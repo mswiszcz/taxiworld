@@ -1,12 +1,14 @@
 import type { Area, CityData, Road, Vec2 } from "./city.ts";
 import { distanceToSegment } from "./perimeter.ts";
 import { decksOf } from "./bridgeDecks.ts";
-import type { BridgeSpan } from "./physics.ts";
+import { pointInPolygon, type BridgeSpan } from "./physics.ts";
 import type { SurfacePoint } from "./terrain.ts";
 
 const CELL = 2;
 const ROAD_CELL = 32;
 const APRON_DEPTH = 14;
+const RISE_PROBES = [9, 13];
+const PROBE_CLEARANCE = 0.5;
 const FLAT_PAVING = 3;
 const WATER_MARGIN = 4;
 const MAP_CUT = 0.3;
@@ -243,6 +245,82 @@ export function openShore(
   });
 }
 
+interface Rise {
+  land: number | undefined;
+  any: number;
+  along: number;
+}
+
+function shoreRises(
+  edges: readonly BankEdge[],
+  river: Vec2[],
+  heightAt: HeightAt,
+): Map<BankEdge, [number, number]> {
+  const shore = shoreGrid(edges, Math.max(...RISE_PROBES) * PROBE_CLEARANCE);
+  const probe = ([x, y]: Vec2, nx: number, ny: number, along: number): Rise => {
+    const probes = RISE_PROBES.map((reach) => [x + nx * reach, y + ny * reach, reach] as const);
+    const dry = probes.filter(
+      ([px, py, reach]) =>
+        !pointInPolygon(px, py, river) && shore(px, py) >= reach * PROBE_CLEARANCE,
+    );
+    return {
+      land: dry.length > 0 ? Math.max(...dry.map(([px, py]) => heightAt(px, py))) : undefined,
+      any: Math.max(...probes.map(([px, py]) => heightAt(px, py))),
+      along,
+    };
+  };
+  const rises = new Map<BankEdge, [number, number]>();
+  for (const chain of shoreChains(edges)) {
+    let along = 0;
+    const ends = chain.flatMap(({ a, b, nx, ny }) => {
+      const start = along;
+      along += Math.hypot(b[0] - a[0], b[1] - a[1]);
+      return [probe(a, nx, ny, start), probe(b, nx, ny, along)];
+    });
+    const known = ends.filter((end) => end.land !== undefined);
+    const rise = (end: Rise): number =>
+      Math.max(end.any, end.land ?? alongShore(known, end.along) ?? end.any);
+    chain.forEach((edge, k) => rises.set(edge, [rise(ends[2 * k]!), rise(ends[2 * k + 1]!)]));
+  }
+  return rises;
+}
+
+function shoreGrid(edges: readonly BankEdge[], reach: number): (x: number, y: number) => number {
+  const cells = new Map<string, BankEdge[]>();
+  const cell = (v: number): number => Math.floor(v / ROAD_CELL);
+  for (const edge of edges) {
+    const { a, b } = edge;
+    for (let y = cell(Math.min(a[1], b[1]) - reach); y <= cell(Math.max(a[1], b[1]) + reach); y++) {
+      for (
+        let x = cell(Math.min(a[0], b[0]) - reach);
+        x <= cell(Math.max(a[0], b[0]) + reach);
+        x++
+      ) {
+        const key = `${x},${y}`;
+        const list = cells.get(key);
+        if (list) list.push(edge);
+        else cells.set(key, [edge]);
+      }
+    }
+  }
+  return (x, y) =>
+    Math.min(
+      reach,
+      ...(cells.get(`${cell(x)},${cell(y)}`) ?? []).map(({ a, b }) =>
+        distanceToSegment(x, y, a, b),
+      ),
+    );
+}
+
+function alongShore(known: readonly Rise[], along: number): number | undefined {
+  const next = known.findIndex((end) => end.along >= along);
+  const after = next === -1 ? undefined : known[next];
+  const before = next === -1 ? known.at(-1) : next > 0 ? known[next - 1] : undefined;
+  if (!before || !after || after.along === before.along) return (after ?? before)?.land;
+  const t = (along - before.along) / (after.along - before.along);
+  return before.land! + (after.land! - before.land!) * t;
+}
+
 export class Waterfront {
   readonly edges: readonly BankEdge[];
   private readonly originX: number;
@@ -263,11 +341,10 @@ export class Waterfront {
     const rows = Math.ceil((bounds.maxY - bounds.minY) / CELL) + 1;
     const nodes = new Map<number, { distance: number; height: number }>();
     const allowed = roadClearance(roads);
-    for (const { a, b, nx, ny } of this.edges) {
-      const rise = ([x, y]: Vec2) =>
-        Math.max(heightAt(x + nx * 9, y + ny * 9), heightAt(x + nx * 13, y + ny * 13));
-      const from = rise(a);
-      const to = rise(b);
+    const rises = shoreRises(this.edges, river.polygon, heightAt);
+    for (const edge of this.edges) {
+      const { a, b, nx, ny } = edge;
+      const [from, to] = rises.get(edge)!;
       const dx = b[0] - a[0];
       const dy = b[1] - a[1];
       const length2 = dx * dx + dy * dy;

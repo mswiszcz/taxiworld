@@ -66,7 +66,7 @@ import {
   setHaze,
 } from "./skyline.ts";
 import { Smashables, SMASHABLE_MODELS } from "./smashables.ts";
-import { StreetLife } from "./streetLife.ts";
+import { StreetLife, type StreetLifeKind } from "./streetLife.ts";
 import { waterfrontProps, type WaterfrontProp } from "./waterfrontProps.ts";
 import { buildTerrainGeometry, meshHeight, waterSurfaceLevel } from "./terrainGeometry.ts";
 import { hazardTexture, waterTexture } from "./textures.ts";
@@ -405,7 +405,7 @@ export class CityView {
       keepouts,
     );
     this.trees = items.filter((item) => item.kind.startsWith("tree")).map((item) => item.position);
-    const scatterModels = new Map<string, BakedModel>();
+    const scatterModels = new Map<StreetLifeKind, BakedModel>();
     for (const kind of [...SCATTER_KINDS, ...WATERFRONT_MODELS]) {
       const model = models.get(kind);
       if (model) scatterModels.set(kind, bakeModel(model));
