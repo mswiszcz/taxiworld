@@ -427,6 +427,7 @@ export class CityView {
       piers: settings.piers,
       waterLevel: (river ? this.surface.waterLevel(river.polygon) : grid.waterLevel) + WATER_LIFT,
       seed: PIER_SEED,
+      river: river?.polygon ?? [],
     });
     this.streetLife = new StreetLife(items, scatterModels, propAtlas, streetHeight, {
       radius: settings.scatterRadius,

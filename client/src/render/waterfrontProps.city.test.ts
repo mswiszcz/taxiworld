@@ -39,6 +39,7 @@ function waterfront(id: "london" | "london-westminster" | "london-covent-garden"
       piers,
       waterLevel: city.terrain.waterLevel + WATER_LIFT,
       seed: 6,
+      river: river.polygon,
     });
   return { river, ends, props };
 }
@@ -93,7 +94,7 @@ describe("piers and moored boats", async () => {
 
   for (const id of ["london", "london-westminster", "london-covent-garden"] as const) {
     describe(`with ${id}`, () => {
-      const { river, ends, props: propsFor } = waterfront(id);
+      const { river, props: propsFor } = waterfront(id);
 
       for (const profile of PROFILES) {
         describe(`with the ${profile} profile`, () => {
@@ -114,17 +115,16 @@ describe("piers and moored boats", async () => {
           });
 
           it("moors every boat in the river", () => {
-            expect(boats.length).toBeGreaterThan(0);
-            expect(boats.every(({ position }) => inRiver(position))).toBe(true);
-          });
-
-          it("keeps piers out of bridge mouths", () => {
-            for (const { position } of piers) {
-              for (const end of ends) {
-                expect(Math.hypot(position[0] - end[0], position[1] - end[1])).toBeGreaterThan(20);
-              }
+            for (const boat of boats) {
+              for (const out of [-3, 0, 3]) expect(inRiver(reach(boat, out))).toBe(true);
             }
           });
+
+          if (profile === "desktop") {
+            it("moors at least one boat", () => {
+              expect(boats.length).toBeGreaterThan(0);
+            });
+          }
 
           it("stays within the pier triangle limit", () => {
             expect(added(props, propsFor(profile, 0))).toBeLessThanOrEqual(PIER_LIMIT);

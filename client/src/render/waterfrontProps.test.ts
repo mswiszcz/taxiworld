@@ -20,7 +20,24 @@ function run(a: Vec2, b: Vec2, topA = 5, topB = topA): ParapetRun {
 }
 
 function options(overrides: Partial<WaterfrontPropOptions> = {}): WaterfrontPropOptions {
-  return { lampSpacing: 18, density: 1, piers: 0, waterLevel: -16, seed: 1, ...overrides };
+  return {
+    lampSpacing: 18,
+    density: 1,
+    piers: 0,
+    waterLevel: -16,
+    seed: 1,
+    river: strip(-1000, 1000),
+    ...overrides,
+  };
+}
+
+function strip(south: number, north: number): Vec2[] {
+  return [
+    [-1000, south],
+    [3000, south],
+    [3000, north],
+    [-1000, north],
+  ];
 }
 
 const near = (values: readonly number[]) => values.map((value) => expect.closeTo(value, 6));
@@ -249,18 +266,82 @@ describe("waterfrontProps", () => {
       expect(ofKind(props, "pier")).toHaveLength(1);
     });
 
-    it("with piers 0 keeps the lamps", () => {
-      const props = waterfrontProps(shore(1200), options({ piers: 0 }));
-      expect(props.every(({ kind }) => kind === "embankment_lamp")).toBe(true);
-      expect(props).toEqual(waterfrontProps(shore(1200), options({ density: 1 })));
+    it("with piers 0 keeps the dropped lamps", () => {
+      const dense = options({ lampSpacing: 2 });
+      const plain = waterfrontProps(shore(1200), dense);
+      const props = waterfrontProps(shore(1200), { ...dense, piers: 3 });
+      const piers = ofKind(props, "pier");
+      const lamps = ofKind(props, "embankment_lamp");
+      const kept = (lamp: WaterfrontProp) =>
+        lamps.some((other) => other.position[0] === lamp.position[0]);
+      const dropped = plain.filter((lamp) => !kept(lamp));
+      expect(plain.every(({ kind }) => kind === "embankment_lamp")).toBe(true);
+      expect(plain.filter(kept)).toEqual(lamps);
+      expect(dropped.length).toBeGreaterThan(0);
+      for (const { position } of dropped) {
+        expect(piers.some((pier) => Math.abs(position[0] - pier.position[0]) < 3)).toBe(true);
+      }
     });
 
-    it("with a far bank 10 m away has no boat", () => {
+    it("with an open bank at 12 m has no boat", () => {
+      const props = waterfrontProps(shore(300), options({ piers: 3, river: strip(-12, 0) }));
+      expect(ofKind(props, "pier").length).toBeGreaterThan(0);
+      expect(ofKind(props, "boat_sail")).toEqual([]);
+    });
+
+    it("with a wall by the hull has no boat", () => {
       const props = waterfrontProps(
-        [run([0, 0], [300, 0]), run([300, -10], [0, -10])],
+        [run([0, 0], [300, 0]), run([300, -15], [0, -15])],
         options({ piers: 3 }),
       );
       expect(ofKind(props, "pier").length).toBeGreaterThan(0);
+      expect(ofKind(props, "boat_sail")).toEqual([]);
+    });
+
+    it("with a 6 m inlet has no pier", () => {
+      const props = waterfrontProps(
+        [run([0, 0], [300, 0]), run([300, -6], [0, -6])],
+        options({ piers: 3 }),
+      );
+      expect(ofKind(props, "pier")).toEqual([]);
+    });
+
+    it("with an open bank at 6 m has no pier", () => {
+      const props = waterfrontProps(shore(300), options({ piers: 3, river: strip(-6, 0) }));
+      expect(ofKind(props, "pier")).toEqual([]);
+    });
+
+    describe("with a corner beside the pier", () => {
+      const walls = [run([0, 0], [64, 0]), run([40, 0], [40, -30])];
+      const hull = ({ position, heading }: WaterfrontProp): Vec2[] =>
+        [-3, 0, 3].map((out) => [
+          position[0] + Math.cos(heading) * out,
+          position[1] + Math.sin(heading) * out,
+        ]);
+      const gap = ([x, y]: Vec2) =>
+        Math.min(
+          ...walls.map(({ a, b }) =>
+            a[0] === b[0]
+              ? Math.hypot(x - a[0], Math.max(0, y - a[1], b[1] - y))
+              : Math.hypot(Math.max(0, a[0] - x, x - b[0]), y - a[1]),
+          ),
+        );
+
+      for (const seed of [1, 2, 3, 4, 5, 6]) {
+        it(`with seed ${seed} moors on the open side`, () => {
+          const props = waterfrontProps(walls, options({ piers: 1, seed }));
+          expect(ofKind(props, "pier")).toHaveLength(1);
+          const boats = ofKind(props, "boat_sail");
+          expect(boats).toHaveLength(1);
+          expect(boats[0]!.position[0]).toBeCloseTo(28);
+          for (const point of hull(boats[0]!)) expect(gap(point)).toBeGreaterThanOrEqual(3);
+        });
+      }
+    });
+
+    it("without a river places no boat", () => {
+      const props = waterfrontProps(shore(1200), options({ piers: 3, river: [] }));
+      expect(ofKind(props, "pier")).toHaveLength(3);
       expect(ofKind(props, "boat_sail")).toEqual([]);
     });
   });
