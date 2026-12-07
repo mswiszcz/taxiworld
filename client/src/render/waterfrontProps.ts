@@ -15,6 +15,8 @@ export interface WaterfrontPropOptions {
 
 const COPING_MIDDLE = 0.24;
 const LAMP_END_CLEARANCE = 2;
+const NOTCH_REACH = 9;
+const NOTCH_DEPTH = 1;
 
 interface Chain {
   runs: readonly ParapetRun[];
@@ -68,16 +70,28 @@ const riverward = ({ shore, run }: Station, out: number): Vec2 => [
 
 const awayFromLand = ({ nx, ny }: ParapetRun): number => Math.atan2(-ny, -nx);
 
+function inNotch(chain: Chain, s: number, top: number): boolean {
+  const around = [s - NOTCH_REACH, s + NOTCH_REACH].map(
+    (at) => stationAt(chain, Math.min(chain.total, Math.max(0, at))).top,
+  );
+  return around.every((neighbour) => top < neighbour - NOTCH_DEPTH);
+}
+
 function lampsAlong(chain: Chain, spacing: number): WaterfrontProp[] {
   if (!(spacing > 0) || chain.total < spacing) return [];
   const count = Math.floor((chain.total - LAMP_END_CLEARANCE - spacing / 2) / spacing) + 1;
-  return Array.from({ length: Math.max(0, count) }, (_, k) => {
-    const station = stationAt(chain, spacing / 2 + k * spacing);
-    return {
-      kind: "embankment_lamp",
-      position: riverward(station, COPING_MIDDLE),
-      base: station.top,
-      heading: awayFromLand(station.run),
-    };
-  });
+  return Array.from({ length: Math.max(0, count) }, (_, k) => spacing / 2 + k * spacing).flatMap(
+    (s): WaterfrontProp[] => {
+      const station = stationAt(chain, s);
+      if (inNotch(chain, s, station.top)) return [];
+      return [
+        {
+          kind: "embankment_lamp",
+          position: riverward(station, COPING_MIDDLE),
+          base: station.top,
+          heading: awayFromLand(station.run),
+        },
+      ];
+    },
+  );
 }

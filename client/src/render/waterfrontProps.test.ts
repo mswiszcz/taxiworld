@@ -63,6 +63,24 @@ describe("waterfrontProps", () => {
     expect(props.map(({ base }) => base)).toEqual(near([5.9, 7.7, 9.5, 11.3, 13.1]));
   });
 
+  it("with a steep ramp keeps every lamp", () => {
+    const props = waterfrontProps([run([0, 0], [90, 0], 5, 50)], options());
+    expect(props.map(({ position }) => position[0])).toEqual(near([9, 27, 45, 63, 81]));
+  });
+
+  it("with a V-shaped dip skips its lamp", () => {
+    const props = waterfrontProps(
+      [
+        run([0, 0], [40, 0]),
+        run([40, 0], [45, 0], 5, 1),
+        run([45, 0], [50, 0], 1, 5),
+        run([50, 0], [90, 0]),
+      ],
+      options(),
+    );
+    expect(props.map(({ position }) => position[0])).toEqual(near([9, 27, 63, 81]));
+  });
+
   it("without runs returns an empty list", () => {
     expect(waterfrontProps([], options())).toEqual([]);
   });

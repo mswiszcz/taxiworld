@@ -11,19 +11,14 @@ import {
   type Texture,
 } from "three";
 import { hash2 } from "./cityMath.ts";
-import type { Vec2 } from "@taxiworld/shared";
 import type { BakedModel } from "./modelBake.ts";
-import type { ScatterItem } from "./scatter.ts";
+import type { ScatterItem, ScatterKind } from "./scatter.ts";
 import { withVertexAo } from "./vertexAo.ts";
+import type { WaterfrontProp } from "./waterfrontProps.ts";
 
-export interface StandingProp {
-  kind: string;
-  position: Vec2;
-  base: number;
-  heading: number;
-}
+export type StreetLifeKind = ScatterKind | WaterfrontProp["kind"];
 
-const TREE_KINDS: ReadonlySet<string> = new Set(["tree_round", "tree_tall", "tree_small"]);
+const TREE_KINDS: ReadonlySet<StreetLifeKind> = new Set(["tree_round", "tree_tall", "tree_small"]);
 const RECULL_DISTANCE = 8;
 const UP = new Vector3(0, 1, 0);
 
@@ -47,10 +42,10 @@ interface Placement {
 }
 
 function parts(
-  models: ReadonlyMap<string, BakedModel>,
+  models: ReadonlyMap<StreetLifeKind, BakedModel>,
   part: keyof BakedModel,
-): Map<string, BufferGeometry> {
-  const found = new Map<string, BufferGeometry>();
+): Map<StreetLifeKind, BufferGeometry> {
+  const found = new Map<StreetLifeKind, BufferGeometry>();
   for (const [kind, model] of models) {
     const geometry = model[part];
     if (geometry) found.set(kind, geometry);
@@ -75,14 +70,14 @@ export class StreetLife {
 
   constructor(
     items: readonly ScatterItem[],
-    models: ReadonlyMap<string, BakedModel>,
+    models: ReadonlyMap<StreetLifeKind, BakedModel>,
     atlas: Texture,
     groundAt: (x: number, y: number) => number,
     {
       radius,
       shadows,
       standing = [],
-    }: { radius: number; shadows: boolean; standing?: readonly StandingProp[] },
+    }: { radius: number; shadows: boolean; standing?: readonly WaterfrontProp[] },
   ) {
     const usable = items.filter((item) => models.get(item.kind)?.solid);
     this.items = usable;
@@ -102,7 +97,12 @@ export class StreetLife {
     this.mesh.receiveShadow = shadows;
     this.root.add(this.mesh, this.glow);
     this.radiusSq = radius * radius;
-    const place = (kind: string, position: Vector3, heading: number, size: number): void => {
+    const place = (
+      kind: StreetLifeKind,
+      position: Vector3,
+      heading: number,
+      size: number,
+    ): void => {
       const id = this.mesh.addInstance(solid.ids.get(kind)!);
       const glowGeometry = glow.ids.get(kind);
       if (glowGeometry !== undefined) this.glowIds.set(id, this.glow.addInstance(glowGeometry));
