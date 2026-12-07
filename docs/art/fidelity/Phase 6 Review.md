@@ -10,13 +10,14 @@ status: awaiting sign-off
 
 # Phase 6 Review
 
-The sign-off pack for [[Low-Poly Fidelity Plan#Phase 6 · Distance, water and landmarks (about 3–4 weeks)]]. The code is on `feat/waterfront-landmarks`, range `0f37ed81..0c08d1f6`. Item 6.3 is done and 6.2 is partial (no piers), as marked in the plan. The plan's own design rules are in [[City and Landmarks]] and [[Terrain and Physics#Thames shore]].
+The sign-off pack for [[Low-Poly Fidelity Plan#Phase 6 · Distance, water and landmarks (about 3–4 weeks)]]. The code is on `feat/waterfront-landmarks`, range `0f37ed81..0c08d1f6`. Items 6.2 and 6.3 are both done, as marked in the plan. The plan's own design rules are in [[City and Landmarks]] and [[Terrain and Physics#Thames shore]].
 
 ## What was built
 
 - **Water colour.** The water texture moves from the old blue-green to saturated blue: trough `#1D7FD8`, swell `#3FA9F5`, and a near-white crest. The terrain's water node colour is `#2A8CE0`.
 - **Thames parapet.** A river-side wall 1.1 m above the top of the bank, with a coping and a band on desktop and phone. Low gets a plain form. The parapet opens where a bridge deck is low enough to drive onto, and each open run ends in a cap. Physics is unchanged for the parapet: the shore edges are the same.
 - **Embankment lamps.** A 3 m lamp on the coping every 18 m on desktop, 30 m on phone and 51 m on low. A lamp is left out in a dip of the coping. Lamps are visual only.
+- **Piers and sailboats.** Viewing piers at promenade level on piles that reach 30.15 m below the coping top, three on desktop and two on phone and low. Each has a moored `boat_sail` on the water. Piers and boats are visual only.
 - **Apron.** The ground at the river uses a 14 m apron that rises from land probes. The apron is also what physics reads, so it changes the drive surface near the Thames.
 - **Elizabeth Tower.** A taller, chunkier belfry, panel-grid courses on the shaft, and a cream clock bezel.
 - **Eye.** Rim, inner rim, braces, spokes and hub are 2 to 2.5 times thicker.
@@ -46,6 +47,14 @@ The sign-off pack for [[Low-Poly Fidelity Plan#Phase 6 · Distance, water and la
 
 ![[t6-footbridge-mouth-desktop.jpg]]
 
+### Promenade, low
+
+![[t9-promenade-low.jpg]]
+
+### Opposite bank, desktop
+
+![[t9-opposite-bank-desktop.jpg]]
+
 ### Embankment, wide, desktop
 
 ![[f3-embankment-wide-desktop.jpg]]
@@ -72,8 +81,7 @@ The river-view calls come from the existing prop batches, which now draw the lam
 
 ## Known gaps
 
-- **No piers.** The Thames wall is about 21 m above the water in every map, so no shore is low enough for a pier to read (measured in T5). The pier prop and its code were removed.
-- **No `boat_sail`.** It is a San Francisco prop, and San Francisco is not in this work.
+- **The moored boat is hidden from the cab.** The parapet hides the `boat_sail` from the cab. It shows from bridges and the far bank (measured in the run).
 - **The far bank is unreadable.** Its coping and lamps are only 2 to 4 px across the 21 m wall (measured in the run). Left for you.
 - **Crest tiling at grazing angles.** Left as is in the visual pass.
 - **Wavy wall top by the palace.** Left as is in the visual pass.
@@ -81,7 +89,7 @@ The river-view calls come from the existing prop batches, which now draw the lam
 ## For you to judge
 
 - **The 21 m river wall.** The wall is about 21 m tall, and the far bank's parapet and lamps are only a few pixels in the captures.
-- **No piers.** The plan asked for them. No shore is low enough for one to show, so item 6.2 stays partial.
+- **Piers on tall piles.** The wall is about 21 m above the water, so the piers stand on piles that reach 30.15 m below the promenade. Judge whether that reads right.
 - **Apron change is a physics change.** `groundAt` reads the apron before the terrain, so the drive surface next to the Thames moves for every cab on the server and the client.
 - **Crest tiling at grazing angles.** The water crests repeat from the tile at low camera angles, and the visual pass left it.
 - **Approach fares take 15 % of spawns from the hotspot share.** This holds only while an approach is open. When none is open, the same roll falls through to the hotspot rule.
@@ -106,11 +114,15 @@ The plan's floor is 8 %. Five other approaches measured 0 % because buildings hi
 | London Eye      | 3,352            | 3,352           | 15,000 |
 | Palace pinnacle | 36               | 36              | 15,000 |
 | Embankment lamp | new              | 38              | 220    |
+| Pier            | new              | 172             | 220    |
+| Sailboat        | new              | 67              | 220    |
 
 - **Turrets:** 11 in `london` and 11 in `london-westminster`, 36 triangles each.
 - **Lamps in `london`:** 205 on desktop, 123 on phone, 73 on low.
 - **River wall (`banks`) in `london`:** 15,696 triangles before; 16,484 with the full parapet; 6,222 with the plain one on low.
 - **Apron change:** 2,803 promenade nodes rose in `london`, 1,722 in `london-westminster` and 953 in `london-covent-garden`, by up to 21 m. No node got lower.
+- **Pier and sailboat triangles:** measured in the run, because `npm run art:check` prints only `ok`.
+- **Triangles added in `london` by piers and boats:** desktop 717, phone 478, low 440 (measured in the run). Draw calls are unchanged in the promenade and far-bank shots (measured in the run).
 
 ## Related
 

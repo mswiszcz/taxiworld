@@ -2,7 +2,7 @@
 
 Branch `feat/waterfront-landmarks`, base `0f37ed81`. Source: [[Low-Poly Fidelity Plan]] items 6.2 and 6.3, [[Fidelity Gap - Environment]] T11 and T13, [[Fidelity Gap - Art Direction]] T10.
 
-Status: closed 2026-12-07. Gate on `731555d4`: 6,812 tests in 327 files, typecheck and lint pass on the homelab box. 6.3 done; 6.2 partial (no piers).
+Status: closed 2026-12-07 with piers (T9, `56f6952a`). 6.2 and 6.3 done. First close: Gate on `731555d4`: 6,812 tests in 327 files, typecheck and lint pass on the homelab box. 6.3 done; 6.2 partial (no piers).
 
 ## Decisions
 
@@ -12,8 +12,7 @@ The user set the goal and asked not to be stopped for questions; these are the l
 - **Models stay Blender scripts.** Landmarks are built by `tools/art/landmarks.py`, props by `tools/art/city_props.py` and `tools/art/prop_atlas.py`. Tripo is not used: every piece here is a tune of a scripted model or a small original prop that fits the existing atlas.
 - **Parapet and physics.** The shore collider already exists: `CollisionWorld.shoreWalls` holds every `Waterfront.edges` segment at zero width. The parapet is drawn on exactly those edges and entirely on the river side of each edge, so the cab stops where the stone starts. Physics does not change.
 - **Lamps stand on the parapet**, on small piers, every 18 m. They are visual only: the cab cannot reach them, so they have no collider and are not smashable.
-- **No piers.** Measured in T5: the Thames wall is about 21 m tall in every map (median 21.4 to 21.8 m; at most 14 m of shore is under 4 m). A pier at the water is a speck under a cliff that no road can see, so the pier prop and its code were removed.
-- **No `boat_sail`.** It is an SF prop and SF is not in work.
+- **Piers at promenade level (T9).** A pier at the water cannot be seen, so the pier is a viewing jetty on tall piles at the coping, with a moored `boat_sail` beside it (ENV-19). The first attempt was removed. Measured in T5: the Thames wall is about 21 m tall in every map (median 21.4 to 21.8 m; at most 14 m of shore is under 4 m). A pier at the water is a speck under a cliff that no road can see, so the pier prop and its code were removed.
 - **Water colour.** Texture ramps from `#1D7FD8` (trough) to `#3FA9F5` (swell) with near-white crests; the terrain's water node colour follows.
 - **Landmark budget.** At most 15,000 triangles per model (`tools/art/budgets.json`), and each tuned model grows by at most 2,000 triangles over today.
 - **Palace turrets** are `palace_pinnacle` instances at three times the pinnacle scale, every 30 to 40 m along the river front only.
@@ -30,19 +29,20 @@ The user set the goal and asked not to be stopped for questions; these are the l
 
 ## Tasks
 
-| #   | Task                                                                   | Tier  | Branch          | Depends | Status  | Verified SHA | Next action      |
-| --- | ---------------------------------------------------------------------- | ----- | --------------- | ------- | ------- | ------------ | ---------------- |
-| T1  | Landmark models: tower, Eye, pinnacles, palace turrets                 | opus  | `wl-landmarks`  |         | merged  | 55f18b51     | none             |
-| T2  | Landmark viewpoints, measured, fed to fare routes                      | opus  | `wl-viewpoints` |         | merged  | 0a00f9e5     | none             |
-| T3  | River-wall parapet and coping                                          | opus  | `wl-parapet`    |         | merged  | 4227c3e4     | none             |
-| T4  | Water colour                                                           | haiku | `wl-water`      |         | merged  | 6a975fc0     | none             |
-| T5  | Embankment lamps and piers                                             | opus  | `wl-lamps`      | T3      | pending |              | after T3         |
-| T6  | Visual pass on the GPU box, all three profiles                         | opus  | integration     | T1–T5   | done    |              | fix round F3     |
-| T7  | Review of the merged range                                             | opus  | integration     | T1–T5   | done    |              | fix round F1, F2 |
-| T8  | Docs                                                                   | haiku | integration     | T7      | done    |              | fix round F1, F2 |
-| F1  | Review fixes: one projection, approach fares, small items              | haiku | `wl-f1`         | T7      | merged  | 5ec01f5b     | none             |
-| F2  | Review fixes: one deck builder, gap rule proven both ways              | opus  | `wl-f2`         | T7      | merged  | 9e640ffd     | none             |
-| F3  | Visual fixes: wall dips, river-view draw calls, turret size, kind type | opus  | `wl-f3`         | T6      | merged  | 4b05b559     | none             |
+| #   | Task                                                                   | Tier  | Branch                  | Depends | Status  | Verified SHA | Next action      |
+| --- | ---------------------------------------------------------------------- | ----- | ----------------------- | ------- | ------- | ------------ | ---------------- |
+| T1  | Landmark models: tower, Eye, pinnacles, palace turrets                 | opus  | `wl-landmarks`          |         | merged  | 55f18b51     | none             |
+| T2  | Landmark viewpoints, measured, fed to fare routes                      | opus  | `wl-viewpoints`         |         | merged  | 0a00f9e5     | none             |
+| T3  | River-wall parapet and coping                                          | opus  | `wl-parapet`            |         | merged  | 4227c3e4     | none             |
+| T4  | Water colour                                                           | haiku | `wl-water`              |         | merged  | 6a975fc0     | none             |
+| T5  | Embankment lamps and piers                                             | opus  | `wl-lamps`              | T3      | pending |              | after T3         |
+| T6  | Visual pass on the GPU box, all three profiles                         | opus  | integration             | T1–T5   | done    |              | fix round F3     |
+| T7  | Review of the merged range                                             | opus  | integration             | T1–T5   | done    |              | fix round F1, F2 |
+| T8  | Docs                                                                   | haiku | integration             | T7      | done    |              | fix round F1, F2 |
+| F1  | Review fixes: one projection, approach fares, small items              | haiku | `wl-f1`                 | T7      | merged  | 5ec01f5b     | none             |
+| F2  | Review fixes: one deck builder, gap rule proven both ways              | opus  | `wl-f2`                 | T7      | merged  | 9e640ffd     | none             |
+| F3  | Visual fixes: wall dips, river-view draw calls, turret size, kind type | opus  | `wl-f3`                 | T6      | merged  | 4b05b559     | none             |
+| T9  | Piers at promenade level with a moored sailboat each                   | opus  | `feat/waterfront-piers` |         | merged  |              | none             |
 
 ## Review of T1–T4 (range `0f37ed81..6debc940`)
 
@@ -70,3 +70,6 @@ Sonnet review: S1/S2/S3 0/0/5; the `string` kind type goes into F3, the rest lef
 | 12  | opus   | visual | T6 visual pass            | 37 min               | clean    | all 8 targets, three profiles, base comparison; found the lamp-in-notch defect and the river-view draw calls that tests and the implementer's own captures missed                                                                                                                                                                                                    |
 | 13  | opus   | impl   | F3 visual fixes           | 45 min, three rounds | fixed    | brief gap: lead fenced physics out before the cause was known, then specified a narrow probe rule that left 144 of 205 sunken run ends; worker measured, stopped twice at the stop conditions and proposed the rule that works. Lead's lamp notch rule failed on the worst dip, worker replaced it. Draw-call finding traced to the existing prop batches (accepted) |
 | 14  | haiku  | docs   | T8 docs                   | 7 min                | fixed    | six files, every claim checked against code; lead fixed 6.3 (marked partial because the measured numbers were only in worker reports, not in the ledger: brief gap) and added the measurements table                                                                                                                                                                 |
+| 15  | opus   | impl   | T9 piers and sailboats    | 19 + 4 min           | fixed    | pier 172 tris, boat 67; +717/478/440 tris in london; draw calls unchanged; one round from review: boat hull and pier end now tested against the river polygon (brief gap: my inlet rule only looked at parapet runs)                                                                                                                                                 |
+| 16  | sonnet | review | T9 diff                   | 3 min                | accurate | S2 1 (boat can land in a wall at a corner), S3 7                                                                                                                                                                                                                                                                                                                     |
+| 17  | haiku  | docs   | piers docs                | 3 min                | fixed    | four files; lead updated the boat rule after the fix round (docs ran beside the fix: lead miss)                                                                                                                                                                                                                                                                      |
