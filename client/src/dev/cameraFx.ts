@@ -42,12 +42,12 @@ const BURST_SECONDS = {
   cheer: 0.3,
 };
 const CHEERERS = [
-  [7, 4.5],
+  [4, 4.5],
+  [6, -4.5],
+  [8, 5],
   [10, -5],
-  [13, 5.5],
-  [16, -4.5],
-  [19, 5],
-  [22, -5.5],
+  [13, 5],
+  [16, -5],
 ] as const;
 const SCRAPE_SPEED = 25;
 const KERB_OFFSET = 3;

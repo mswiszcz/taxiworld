@@ -1,5 +1,6 @@
 import { Matrix4, Quaternion, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
+import { GROUND_LAYERS } from "../groundOcclusion.ts";
 import { RING_SECONDS, ShockRings, ringRadius } from "./shockRings.ts";
 
 const STEP = 1 / 60;
@@ -38,6 +39,14 @@ describe("ShockRings", () => {
   describe("without rings", () => {
     it("draws nothing", () => {
       expect(new ShockRings(false).mesh.visible).toBe(false);
+    });
+  });
+
+  describe("when drawn over the ground", () => {
+    it("comes after every ground layer", () => {
+      expect(new ShockRings(false).mesh.renderOrder).toBeGreaterThan(
+        Math.max(...Object.values(GROUND_LAYERS)),
+      );
     });
   });
 

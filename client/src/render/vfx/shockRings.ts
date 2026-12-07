@@ -7,6 +7,7 @@ import {
   RingGeometry,
   Vector3,
 } from "three";
+import { GROUND_LAYERS } from "../groundOcclusion.ts";
 
 export const RING_SECONDS = 0.3;
 const CAPACITY = 4;
@@ -54,7 +55,7 @@ export class ShockRings {
     this.mesh.castShadow = false;
     this.mesh.receiveShadow = false;
     this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = 1;
+    this.mesh.renderOrder = GROUND_LAYERS.route + 1;
     this.mesh.visible = false;
     this.mesh.count = 0;
     this.x = new Float32Array(capacity);
