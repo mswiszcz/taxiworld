@@ -29,6 +29,7 @@ const PANIC_OUT = 0.5;
 const PANIC_STOP = 0.3;
 const RESUME_FADE = 1.0;
 const STING_DUCK = 0.35;
+const STING_LEVEL = 0.35;
 const DUCK_ATTACK = 0.03;
 const DUCK_RELEASE = 0.25;
 const MIX_SMOOTHING = 0.3;
@@ -258,9 +259,9 @@ export class MusicPlayer {
     const source = context.createBufferSource();
     source.buffer = buffer;
     const gain = context.createGain();
-    gain.gain.value = this.catalogue.stings[id].gain;
+    gain.gain.value = this.catalogue.stings[id].gain * STING_LEVEL;
     source.connect(gain);
-    gain.connect(graph.buses.music);
+    gain.connect(graph.buses.master);
     if (id === "go") this.goPlaying = true;
     source.onended = () => {
       source.disconnect();

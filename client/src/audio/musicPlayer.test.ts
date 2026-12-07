@@ -182,7 +182,20 @@ function setup(options: { missing?: string[]; music?: MusicCatalogue } = {}) {
     await vi.advanceTimersByTimeAsync(50);
     await flush();
   };
-  return { player, context, deck, load, log, deckGain, duck, mix, stingSource, loopSource, tick };
+  return {
+    player,
+    buses,
+    context,
+    deck,
+    load,
+    log,
+    deckGain,
+    duck,
+    mix,
+    stingSource,
+    loopSource,
+    tick,
+  };
 }
 
 beforeEach(() => {
@@ -403,6 +416,16 @@ describe("MusicPlayer stings", () => {
       [0.35, 7, 0.03],
       [1, 9, 0.25],
     ]);
+  });
+
+  it("routes stings to master, not music", async () => {
+    const { player, buses, context, stingSource, tick } = setup();
+    await tick();
+    player.sting("goodResult");
+    const gain = stingSource("goodResult")?.connections[0] as FakeGain;
+    expect(gain.connections).toEqual([buses.master]);
+    expect(gain.gain.value).toBeCloseTo(0.6 * 0.35);
+    expect(context.gains.filter((node) => node.connections.includes(buses.music))).toHaveLength(1);
   });
 
   it("does not duck for go", async () => {
