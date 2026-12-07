@@ -1,6 +1,6 @@
 import type { CityData, Vec2 } from "./city.ts";
 import { CUSTOMERS } from "./constants.ts";
-import type { LatLon } from "./landmarkSolids.ts";
+import { projectLatLon, type LatLon } from "./landmarkSolids.ts";
 import { distanceToSegment } from "./perimeter.ts";
 import { wrapAngle } from "./physics.ts";
 import type { RoadGraph } from "./roadGraph.ts";
@@ -32,14 +32,7 @@ export const VIEWPOINT_ROUTE = {
   turn: 30,
 } as const;
 
-const EARTH_RADIUS = 6_371_008.8;
 const DEG = Math.PI / 180;
-
-export function projectLatLon(origin: LatLon, point: LatLon): Vec2 {
-  const metresPerDegLat = EARTH_RADIUS * DEG;
-  const metresPerDegLon = metresPerDegLat * Math.cos(origin.lat * DEG);
-  return [(point.lon - origin.lon) * metresPerDegLon, (point.lat - origin.lat) * metresPerDegLat];
-}
 
 function pathLength(points: readonly Vec2[]): number {
   let total = 0;

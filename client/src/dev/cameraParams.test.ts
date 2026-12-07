@@ -145,7 +145,9 @@ describe("the cab parameter", () => {
   describe("with a capture shot", () => {
     it("rejects it", () => {
       expect(() => parseCameraParams("?shot=corner&cab=1,2,3")).toThrow(/places its own cab/);
-      expect(() => parseCameraParams("?shot=corner&landmark=big-ben")).toThrow(/masks its own/);
+      expect(() => parseCameraParams("?shot=corner&landmark=big-ben")).toThrow(
+        /has its own landmark mask/,
+      );
     });
   });
 });

@@ -2,12 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { CityData, Road, Vec2 } from "./city.ts";
 import { CUSTOMERS } from "./constants.ts";
 import { RoadGraph } from "./roadGraph.ts";
-import {
-  passesFacing,
-  projectLatLon,
-  viewpointApproaches,
-  type LandmarkViewpoint,
-} from "./viewpoints.ts";
+import { projectLatLon } from "./landmarkSolids.ts";
+import { passesFacing, viewpointApproaches, type LandmarkViewpoint } from "./viewpoints.ts";
 
 const ORIGIN = { lat: 0, lon: 0 };
 const METRES_PER_DEGREE = projectLatLon(ORIGIN, { lat: 1, lon: 0 })[1];

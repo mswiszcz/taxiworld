@@ -506,8 +506,8 @@ describe("viewpoint approaches", () => {
   const towerStop = { landmark: 1, stop: 3 };
   const always = () => 0;
 
-  function approachPool(approaches = [towerStop], share: number = CUSTOMERS.approachShare) {
-    return new CustomerPool(route, routeDropoffs, [], always, approaches, share);
+  function approachPool(approaches = [towerStop]) {
+    return new CustomerPool(route, routeDropoffs, [], always, approaches);
   }
 
   function spawned(customers: CustomerPool, count: number) {
@@ -526,12 +526,13 @@ describe("viewpoint approaches", () => {
       const customers = spawned(approachPool(), 3);
       expect(customers.filter((customer) => customer.position[0] === 600)).toHaveLength(1);
     });
-  });
 
-  describe("with a zero share", () => {
-    it("spawns nobody there", () => {
-      const customers = spawned(approachPool([towerStop], 0), 3);
-      expect(customers.map((customer) => customer.position[0])).toEqual([0, 40, 80]);
+    it("lets a surround spawn there pick its own destination", () => {
+      const customers = approachPool();
+      customers.refresh([], [{ net: 1, position: [400, 0], heading: 0 }], 0);
+      const [first] = customers.all;
+      expect(first).toMatchObject({ position: [600, 0], destinationIndex: 0 });
+      expect(first!.destination.id).toBe("near");
     });
   });
 
