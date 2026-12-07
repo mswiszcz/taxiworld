@@ -2,6 +2,7 @@ import type { CoinSite } from "@taxiworld/shared";
 import { hoopBulbOffsets } from "./coinViewGeometry.ts";
 import { glintPhase } from "./vfx/glint.ts";
 
+export const COIN_RANGE = 320;
 const BOB = 0.12;
 const GLINT_LIFT = 0.55;
 const GLINT_SIDE = 0.25;
@@ -14,6 +15,8 @@ export interface GlintSpot {
   z: number;
   phase: number;
 }
+
+export const coinShown = (distance: number): boolean => distance <= COIN_RANGE;
 
 export const hasHoop = (site: CoinSite): boolean => site.kind === "ramp" || site.kind === "bridge";
 

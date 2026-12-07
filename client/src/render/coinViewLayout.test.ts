@@ -1,6 +1,6 @@
 import { COINS, type CoinSite } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
-import { coinGlintSpot, hasHoop, hoopGlintSpots } from "./coinViewLayout.ts";
+import { COIN_RANGE, coinGlintSpot, coinShown, hasHoop, hoopGlintSpots } from "./coinViewLayout.ts";
 
 const site = (kind: CoinSite["kind"], coins = 40): CoinSite =>
   ({
@@ -37,7 +37,7 @@ describe("coinGlintSpot", () => {
     });
   });
 
-  describe("for a coin index past the site", () => {
+  describe("with a coin index past the site", () => {
     it("gives nothing", () => {
       expect(coinGlintSpot(site("major", 2), 5, 0, 1)).toBeUndefined();
     });
@@ -59,5 +59,16 @@ describe("hasHoop", () => {
     expect(hasHoop(site("ramp"))).toBe(true);
     expect(hasHoop(site("bridge"))).toBe(true);
     expect(hasHoop(site("major"))).toBe(false);
+  });
+});
+
+describe("coinShown", () => {
+  it("shows every coin in range", () => {
+    expect(coinShown(0)).toBe(true);
+    expect(coinShown(COIN_RANGE)).toBe(true);
+  });
+
+  it("drops the coins beyond it", () => {
+    expect(coinShown(COIN_RANGE + 1)).toBe(false);
   });
 });

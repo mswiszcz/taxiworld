@@ -13,6 +13,7 @@ import { SIGN_MIN_RANGE, routeTurns } from "../game/navigation.ts";
 import { dropoffLabel, dropoffPlate, pickupPlate, type PlateText } from "../game/objective.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { hasHoop } from "../render/coinViewLayout.ts";
+import type { Eye } from "../render/nearFade.ts";
 import { CoinView } from "../render/coinView.ts";
 import { DestinationBeacon, PickupRing, type MarkerEffects } from "../render/markers.ts";
 import { Particles } from "../render/particles.ts";
@@ -21,6 +22,7 @@ import type { QualityProfile } from "../render/quality.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
 import { TurnSigns } from "../render/turnSigns.ts";
 import { CabEffects } from "../render/vfx/cabEffects.ts";
+import type { PoolReport } from "../render/vfx/fxDirector.ts";
 import { CabFxTracker, type CabFxInput } from "../render/vfx/cabFx.ts";
 import type { RemoteSource } from "../render/vfx/remoteTrails.ts";
 import type { WorldView } from "../render/worldView.ts";
@@ -33,6 +35,7 @@ const BOOST = { seconds: 0.6, speed: 30 };
 const ARC = { gravity: 9.8, climb: 6 } as const;
 const AIR_GAP = 0.3;
 const LANDING = { airSeconds: 0.75, afterSeconds: 0.2 };
+const WORST = { seconds: 1.4, speed: 24, burstBefore: 0.35 };
 const BURST_SECONDS = {
   pickup: 0.25,
   dropoff: 0.35,
@@ -41,6 +44,7 @@ const BURST_SECONDS = {
   scrape: 0.1,
   splash: 0.2,
   cheer: 0.3,
+  all: 0,
 };
 const SCRAPE_SPEED = 25;
 const KERB_OFFSET = 3;
@@ -82,6 +86,7 @@ export interface FxContext {
 
 export interface StagedFx {
   root: Group;
+  claims(): PoolReport[];
   boostGrade: number;
   count(): number;
   dispose(): void;
@@ -120,6 +125,14 @@ function beats(fx: FxStage, aloft: boolean): Beat[] {
         airborne: aloft,
         airTime: aloft ? (i + 1) * STEP : 0,
       }));
+    case "all":
+      return approach(WORST.seconds, WORST.speed, (i) => ({
+        ...PARKED,
+        speed: WORST.speed,
+        drifting: true,
+        turbo: true,
+        dashCooldown: Math.max(0, 1 - i * STEP),
+      }));
     case "landing":
       return [
         ...Array.from({ length: frames(LANDING.airSeconds) }, (_, i) => ({
@@ -129,7 +142,7 @@ function beats(fx: FxStage, aloft: boolean): Beat[] {
         ...parked(LANDING.afterSeconds),
       ];
     default:
-      return parked(BURST_SECONDS[fx]);
+      return parked(Math.max(BURST_SECONDS[fx], STEP));
   }
 }
 
@@ -194,6 +207,11 @@ function markerEffects({ quality }: FxContext): MarkerEffects {
   return { vfx: quality.vfx, reducedMotion: false, bloom: quality.post === "full" };
 }
 
+function deliver(effects: CabEffects, cab: Pose): void {
+  effects.dropoffBurst(cab.x, cab.z, -cab.y);
+  effects.confetti(cab.x, cab.z, -cab.y, 1);
+}
+
 function plateProp(
   text: PlateText,
   anchor: PlateAnchor,
@@ -207,13 +225,27 @@ function plateProp(
   return plates.root;
 }
 
-function props(
+const WORST_PROPS = ["dropoff", "coins", "route"] as const;
+
+interface Upkeep {
+  disposers: (() => void)[];
+  refreshers: (() => void)[];
+}
+
+function props(fx: FxStage, context: FxContext, effects: CabEffects, upkeep: Upkeep): Object3D[] {
+  if (fx !== "all") return stageProps(fx, context, effects, upkeep, true);
+  return WORST_PROPS.flatMap((part) => stageProps(part, context, effects, upkeep, false));
+}
+
+function stageProps(
   fx: FxStage,
   context: FxContext,
   effects: CabEffects,
-  disposers: (() => void)[],
+  { disposers, refreshers }: Upkeep,
+  burst: boolean,
 ): Object3D[] {
-  const { world, city, cab, time } = context;
+  const { world, city, cab, time, camera } = context;
+  const { director } = effects;
   const at: Vec2 = [cab.x, cab.y];
   switch (fx) {
     case "pickup": {
@@ -229,6 +261,8 @@ function props(
         context,
         disposers,
       );
+      director.measure(ring.root, "pickup ring");
+      director.measure(plate, "world plates");
       return [ring.root, plate];
     }
     case "dropoff": {
@@ -236,14 +270,15 @@ function props(
       const landmark = nearest(city.landmarks, at, (mark) => mark.position);
       beacon.show(cab.x, cab.y, cab.z, dropoffLabel(landmark?.name ?? "", undefined));
       beacon.animate(time, context.camera.position);
-      effects.dropoffBurst(cab.x, cab.z, -cab.y);
-      effects.confetti(cab.x, cab.z, -cab.y, 1);
+      if (burst) deliver(effects, cab);
       const plate = plateProp(
         dropoffPlate(PLATE_FARE * 2),
         { x: cab.x, y: cab.y, z: cab.z },
         context,
         disposers,
       );
+      director.measure(beacon.root, "beacon");
+      director.measure(plate, "world plates");
       return [beacon.root, plate];
     }
     case "coins": {
@@ -251,12 +286,19 @@ function props(
       const hooped = sites.filter(hasHoop);
       const site = nearest(hooped.length > 0 ? hooped : sites, at, (candidate) => candidate.anchor);
       if (!site) return [];
-      const view = new CoinView(sites, false, context.quality.vfx);
-      view.update({
+      const view = new CoinView(
+        sites,
+        false,
+        context.quality.vfx,
+        context.quality.shadowMapSize > 0,
+      );
+      director.measure(view.root, "coins");
+      const frame = {
         time,
         groups: [{ site: site.index, mask: fullMask(site) }],
         hidden: () => false,
-      });
+        eye: undefined as Eye | undefined,
+      };
       const centre = site.coins.reduce((sum, point) => sum + point.z, 0) / site.coins.length;
       const shift = {
         x: cab.x + Math.cos(cab.heading) * COIN_AHEAD - site.anchor[0],
@@ -264,6 +306,16 @@ function props(
         z: cab.z + COIN_HEIGHT - centre,
       };
       view.root.position.set(shift.x, shift.z, -shift.y);
+      const eye = { x: 0, y: 0, z: 0 };
+      const refresh = (): void => {
+        eye.x = camera.position.x - shift.x;
+        eye.y = camera.position.y - shift.z;
+        eye.z = camera.position.z + shift.y;
+        view.update(frame);
+      };
+      frame.eye = eye;
+      refresh();
+      refreshers.push(refresh);
       const coin = nearest(site.coins, at, (point) => [point.x, point.y]);
       if (coin) effects.coinPop(coin.x + shift.x, coin.z + shift.z, -(coin.y + shift.y));
       return [view.root];
@@ -288,6 +340,8 @@ function props(
         () => ribbon.dispose(),
         () => signs.dispose(),
       );
+      director.measure(ribbon.mesh, "route ribbon");
+      director.measure(signs.mesh, "turn signs");
       return [ribbon.mesh, signs.mesh];
     }
     case "splash":
@@ -308,17 +362,20 @@ export function stageFx(fx: FxStage, context: FxContext): StagedFx {
   const effects = new CabEffects(context.quality, particles, random, false, (x, y, z, out) =>
     context.world.groundAt(x, y, z, out),
   );
-  const disposers: (() => void)[] = [];
+  const upkeep: Upkeep = { disposers: [], refreshers: [] };
   const root = new Group().add(
     effects.root,
     particles.points,
-    ...props(fx, context, effects, disposers),
+    ...props(fx, context, effects, upkeep),
   );
   const tracker = new CabFxTracker();
   const { camera, height, cab, rival, world } = context;
   const aloft = cab.z - world.groundHeight(cab.x, cab.y, cab.z) > AIR_GAP;
   if (fx === "scrape") effects.scrape(cab, SCRAPE_SPEED);
-  for (const { input, back } of beats(fx, aloft)) {
+  const sequence = beats(fx, aloft);
+  const burstAt = sequence.length - frames(WORST.burstBefore);
+  for (const [step, { input, back }] of sequence.entries()) {
+    if (fx === "all" && step === burstAt) deliver(effects, cab);
     const earlier = back / BOOST.speed;
     const clearance = cab.z - world.groundHeight(cab.x, cab.y, cab.z);
     const arc = ARC.climb * earlier + 0.5 * ARC.gravity * earlier ** 2;
@@ -326,13 +383,16 @@ export function stageFx(fx: FxStage, context: FxContext): StagedFx {
     if (fx === "boost" && rival) {
       effects.watchRemotes([boosting(behind(rival, back))], (_x, _y, z) => z);
     }
+    for (const refresh of upkeep.refreshers) refresh();
     effects.update(behind(cab, back, drop), tracker.update(input, STEP), STEP, camera, height);
     particles.update(STEP, camera.position);
   }
+  effects.director.resolve();
   return {
     root,
-    boostGrade: fx === "boost" ? 1 : 0,
+    claims: () => effects.director.report(),
+    boostGrade: fx === "boost" || fx === "all" ? 1 : 0,
     count: () => effects.count + particles.count,
-    dispose: () => disposers.forEach((dispose) => dispose()),
+    dispose: () => upkeep.disposers.forEach((dispose) => dispose()),
   };
 }

@@ -100,7 +100,7 @@ describe("SparkStreaks", () => {
   });
 
   describe("when the pool is full", () => {
-    it("recycles the oldest spark", () => {
+    it("stays at its size", () => {
       const streaks = new SparkStreaks(3);
       for (let i = 0; i < 10; i++) streaks.emit(0, 5, 0, 1, 0, 0, 1, 0);
       streaks.update(STEP);
@@ -121,12 +121,11 @@ describe("SparkStreaks", () => {
       const streaks = new SparkStreaks(5);
       streaks.emit(0, 5, 0, 1, 0, 0, 1, 0);
       streaks.update(STEP);
-      expect(lengthOf(streaks, 0)).toBeGreaterThan(0);
       streaks.expire();
       streaks.emit(0, 5, 0, 1, 0, 0, 1, 0);
       streaks.update(STEP);
-      expect(isHidden(streaks, 0)).toBe(true);
-      expect(isHidden(streaks, 1)).toBe(false);
+      expect(streaks.count).toBe(1);
+      expect(streaks.mesh.count).toBe(1);
     });
   });
 
@@ -147,6 +146,32 @@ describe("SparkStreaks", () => {
       expect(streaks.mesh.count).toBe(2);
       streaks.update(0.1);
       expect(streaks.mesh.count).toBe(1);
+    });
+  });
+
+  describe("when a spark in the middle dies", () => {
+    it("closes the gap instead of drawing it", () => {
+      const streaks = new SparkStreaks(100);
+      streaks.emit(0, 5, 0, 1, 0, 0, 1, 0);
+      streaks.emit(0, 5, 0, 1, 0, 0, 0.05, 0);
+      streaks.emit(0, 5, 0, 1, 0, 0, 1, 0);
+      streaks.update(STEP);
+      streaks.update(0.1);
+      expect(streaks.mesh.count).toBe(2);
+      expect(isHidden(streaks, 0)).toBe(false);
+      expect(isHidden(streaks, 1)).toBe(false);
+    });
+  });
+
+  describe("when full of longer-lived sparks", () => {
+    it("replaces the one with least life left", () => {
+      const streaks = new SparkStreaks(3);
+      streaks.emit(0, 5, 0, 1, 0, 0, 5, 0);
+      streaks.emit(0, 5, 0, 1, 0, 0, 0.1, 0);
+      streaks.emit(0, 5, 0, 1, 0, 0, 5, 0);
+      streaks.emit(0, 5, 0, 1, 0, 0, 5, 0);
+      for (let t = 0; t < 0.3; t += STEP) streaks.update(STEP);
+      expect(streaks.count).toBe(3);
     });
   });
 });

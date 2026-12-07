@@ -7,6 +7,7 @@ import {
   DynamicDrawUsage,
   Euler,
   IcosahedronGeometry,
+  OctahedronGeometry,
   InstancedMesh,
   Matrix4,
   MeshLambertMaterial,
@@ -15,6 +16,7 @@ import {
   Vector3,
 } from "three";
 import type { Chunk } from "./shatter.ts";
+import { coverageScale, projectedShare } from "./vfx/fxBudget.ts";
 
 const GRAVITY = 20;
 const BOUNCE = 0.35;
@@ -58,10 +60,18 @@ const CALM_BASE_SCALE = 0.8;
 const CALM_PEAK_SCALE = 0.95;
 const CAMERA_HIDES = 2.5;
 const CAMERA_SHOWS = 6;
+const COVERAGE_CAP = 0.6;
+const PUFF_RADIUS = 0.5;
+const COVERAGE_RANGE = 25;
 const SELF_LIT = 0.8;
 const SELF_TONE = "vec3(0.88, 0.87, 0.97)";
 
 export type ChunkShape = "rock" | "slab" | "puff";
+
+export interface EyeView {
+  tanHalfFov: number;
+  aspect: number;
+}
 
 export function puffScale(age: number, calm = false): number {
   if (age >= 1) return 0;
@@ -75,8 +85,8 @@ export function cameraFade(distance: number): number {
   return Math.min(1, Math.max(0, (distance - CAMERA_HIDES) / (CAMERA_SHOWS - CAMERA_HIDES)));
 }
 
-function roundedPuff(random: () => number): BufferGeometry {
-  const geometry = new IcosahedronGeometry(0.5, 1);
+function roundedPuff(random: () => number, lean: boolean): BufferGeometry {
+  const geometry = lean ? new OctahedronGeometry(0.5, 1) : new IcosahedronGeometry(0.5, 1);
   const position = geometry.getAttribute("position");
   const moved = new Map<string, Vector3>();
   for (let i = 0; i < position.count; i++) {
@@ -124,6 +134,7 @@ const between = (range: readonly [number, number], t: number): number =>
 export class ChunkPool {
   readonly mesh: InstancedMesh;
   private readonly capacity: number;
+  admit: () => boolean = () => true;
   private readonly state: Float32Array;
   private readonly colors: Color[] = [];
   private alive = 0;
@@ -133,6 +144,9 @@ export class ChunkPool {
   private readonly puff: boolean;
   private readonly eye = new Vector3();
   private eyeKnown = false;
+  private view: EyeView | undefined;
+  private covered = 0;
+  private crowd = 1;
   private readonly matrix = new Matrix4();
   private readonly position = new Vector3();
   private readonly rotation = new Quaternion();
@@ -146,6 +160,7 @@ export class ChunkPool {
     shape: ChunkShape = "rock",
     capacity = BASE_CAPACITY,
     private readonly calm = false,
+    leanPuff = false,
   ) {
     this.puff = shape === "puff";
     this.material = this.puff
@@ -155,7 +170,7 @@ export class ChunkPool {
     this.geometry = {
       rock: () => new DodecahedronGeometry(0.5, 0),
       slab: () => new BoxGeometry(1, 1, 1),
-      puff: () => roundedPuff(random),
+      puff: () => roundedPuff(random, leanPuff),
     }[shape]();
     this.capacity = Math.ceil(capacity * vfx);
     this.state = new Float32Array(this.capacity * STRIDE);
@@ -175,6 +190,7 @@ export class ChunkPool {
   }
 
   emit(chunks: readonly Chunk[], floor: number): void {
+    if (!this.admit()) return;
     this.mesh.visible = true;
     for (const chunk of chunks) {
       const slot = this.alive < this.capacity ? this.alive++ : this.recycle();
@@ -201,14 +217,17 @@ export class ChunkPool {
     }
   }
 
-  fadeNearEye(position: Vector3): void {
+  fadeNearEye(position: Vector3, view?: EyeView): void {
     this.eye.copy(position);
     this.eyeKnown = true;
+    this.view = view;
   }
 
   update(dt: number): void {
     if (this.alive === 0 && this.mesh.count === 0) return;
     const s = this.state;
+    this.crowd = coverageScale(this.covered, COVERAGE_CAP);
+    this.covered = 0;
     let i = 0;
     while (i < this.alive) {
       const k = i * STRIDE;
@@ -219,7 +238,13 @@ export class ChunkPool {
       }
       if (this.puff) {
         this.driftPuff(k, dt);
-        this.place(i, k, puffScale(1 - s[k + LIFE]! / s[k + TOTAL]!, this.calm) * this.nearEye(k));
+        const distance = this.eyeKnown ? this.distanceToEye(k) : Infinity;
+        const wanted =
+          puffScale(1 - s[k + LIFE]! / s[k + TOTAL]!, this.calm) *
+          (this.eyeKnown ? cameraFade(distance) : 1);
+        const near = distance <= COVERAGE_RANGE;
+        this.place(i, k, near ? wanted * this.crowd : wanted);
+        if (near) this.cover(k, wanted, distance);
         i++;
         continue;
       }
@@ -274,11 +299,18 @@ export class ChunkPool {
     s[k + RY]! += s[k + SY]! * dt;
   }
 
-  private nearEye(k: number): number {
-    if (!this.eyeKnown) return 1;
+  private distanceToEye(k: number): number {
     const s = this.state;
     const { x, y, z } = this.eye;
-    return cameraFade(Math.hypot(s[k + X]! - x, s[k + Z]! - y, -s[k + Y]! - z));
+    return Math.hypot(s[k + X]! - x, s[k + Z]! - y, -s[k + Y]! - z);
+  }
+
+  private cover(k: number, shrink: number, distance: number): void {
+    if (!this.view) return;
+    const s = this.state;
+    const radius =
+      PUFF_RADIUS * s[k + SIZE]! * shrink * Math.max(s[k + DX]!, s[k + DY]!, s[k + DZ]!);
+    this.covered += projectedShare(radius, distance, this.view.tanHalfFov, this.view.aspect);
   }
 
   private place(slot: number, k: number, shrink: number): void {
@@ -299,7 +331,7 @@ export class ChunkPool {
 
   private shortestLived(): number {
     let shortest = 0;
-    for (let i = 1; i < this.capacity; i++) {
+    for (let i = 1; i < this.alive; i++) {
       if (this.state[i * STRIDE + LIFE]! < this.state[shortest * STRIDE + LIFE]!) shortest = i;
     }
     return shortest;

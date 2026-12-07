@@ -46,12 +46,8 @@ function flicker(clock: number, phase: number): number {
 export class BoostEnvelope {
   strength = 0;
   pop = 0;
-  onset = false;
-  private boosting = false;
 
-  update(boost: boolean, dashed: boolean, dt: number, reducedMotion: boolean): void {
-    this.onset = dashed || (boost && !this.boosting);
-    this.boosting = boost;
+  update(boost: boolean, onset: boolean, dt: number, reducedMotion: boolean): void {
     const rate = boost ? RISE_PER_SECOND : FALL_PER_SECOND;
     const target = boost ? 1 : 0;
     const step = rate * dt;
@@ -59,7 +55,7 @@ export class BoostEnvelope {
       this.strength < target
         ? Math.min(target, this.strength + step)
         : Math.max(target, this.strength - step);
-    this.pop = this.onset && !reducedMotion ? 1 : Math.max(0, this.pop - dt / POP_SECONDS);
+    this.pop = onset && !reducedMotion ? 1 : Math.max(0, this.pop - dt / POP_SECONDS);
   }
 }
 
@@ -122,8 +118,12 @@ export class BoostFlame {
     for (let i = 0; i < exhausts; i++) this.phases.push(this.random() * Math.PI * 2);
   }
 
-  get onset(): boolean {
-    return this.envelope.onset;
+  get active(): boolean {
+    return this.envelope.strength > 0;
+  }
+
+  get pop(): number {
+    return this.envelope.pop;
   }
 
   update(
@@ -131,9 +131,9 @@ export class BoostFlame {
     heading: number,
     dt: number,
     boost: boolean,
-    dashed: boolean,
+    onset: boolean,
   ): void {
-    this.envelope.update(boost, dashed, dt, this.reducedMotion);
+    this.envelope.update(boost, onset, dt, this.reducedMotion);
     this.clock += dt;
     const { strength, pop } = this.envelope;
     this.root.visible = strength > 0;

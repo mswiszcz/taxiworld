@@ -16,6 +16,8 @@ import { PassTimer, type PassTimes } from "../render/passTimer.ts";
 import { createPersonaKit } from "../render/persona/kit.ts";
 import { selectQuality, type QualityProfile } from "../render/quality.ts";
 import { Stage } from "../render/stage.ts";
+import { fxMeshes, type MeshCost } from "./fxMeshes.ts";
+import type { PoolReport } from "../render/vfx/fxDirector.ts";
 import {
   cameraSearch,
   fly,
@@ -60,6 +62,8 @@ interface CameraStats {
   triangles: number;
   dressing: DressingStats;
   fxInstances: number;
+  fxMeshes: MeshCost[];
+  fxClaims: PoolReport[];
   gpu: PassTimes | undefined;
 }
 
@@ -281,6 +285,8 @@ async function start(): Promise<void> {
       triangles: stage.renderer.info.render.triangles,
       dressing,
       fxInstances: staged?.count() ?? 0,
+      fxMeshes: staged ? fxMeshes(staged.root, quality.shadowMapSize > 0) : [],
+      fxClaims: staged?.claims() ?? [],
       gpu: timer?.times,
     };
     const search = cameraSearch(params);

@@ -20,3 +20,40 @@ describe("SkidMarks.clear", () => {
     expect([...position].every((value) => value === 0)).toBe(true);
   });
 });
+
+describe("SkidMarks submission", () => {
+  const INDICES_PER_MARK = 6;
+
+  describe("when nothing is laid", () => {
+    it("stays out of the draw", () => {
+      expect(new SkidMarks(4).mesh.visible).toBe(false);
+    });
+  });
+
+  describe("with laid marks", () => {
+    it("draws only the laid segments", () => {
+      const skids = new SkidMarks(4);
+      skids.mark(0, 0, 0, 0);
+      skids.mark(0, 2, 0, 0);
+      skids.mark(0, 4, 0, 0);
+      expect(skids.mesh.visible).toBe(true);
+      expect(skids.mesh.geometry.drawRange.count).toBe(2 * INDICES_PER_MARK);
+    });
+
+    it("draws the whole ring once it wraps", () => {
+      const skids = new SkidMarks(2);
+      for (let step = 0; step < 6; step++) skids.mark(0, step * 2, 0, 0);
+      expect(skids.mesh.geometry.drawRange.count).toBe(2 * INDICES_PER_MARK);
+    });
+  });
+
+  describe("when cleared", () => {
+    it("leaves the draw again", () => {
+      const skids = new SkidMarks(4);
+      skids.mark(0, 0, 0, 0);
+      skids.mark(0, 2, 0, 0);
+      skids.clear();
+      expect(skids.mesh.visible).toBe(false);
+    });
+  });
+});

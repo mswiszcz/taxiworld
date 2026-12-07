@@ -13,11 +13,13 @@ import { coinFaceTextures, coinGeometry, hoopGeometry, hoopTexture } from "./coi
 import {
   coinBob,
   coinGlintSpot,
+  coinShown,
   coinSpinPhase,
   hasHoop,
   hoopGlintSpots,
   type GlintSpot,
 } from "./coinViewLayout.ts";
+import type { Eye } from "./nearFade.ts";
 import { motionTime } from "./markerGeometry.ts";
 import { GLINT_SHARE, Glints } from "./vfx/glint.ts";
 
@@ -27,6 +29,7 @@ export interface CoinFrame {
   time: number;
   groups: readonly CoinGroupView[];
   hidden: (key: number) => boolean;
+  eye?: Eye;
 }
 
 export class CoinView {
@@ -43,6 +46,7 @@ export class CoinView {
     private readonly sites: readonly CoinSite[],
     private readonly reducedMotion = false,
     vfx = 1,
+    shadows = true,
   ) {
     this.glintShare = GLINT_SHARE * vfx;
     this.glints = new Glints(reducedMotion);
@@ -81,7 +85,7 @@ export class CoinView {
     });
     this.owned.push(colour, relief, texel, coin, rim, faces, hoop, glow);
     this.coins = new InstanceLayer(this.root, coin, [rim, faces], {
-      castShadow: true,
+      castShadow: shadows,
       initialCapacity: 64,
     });
     this.hoops = new InstanceLayer(this.root, hoop, glow, {});
@@ -89,6 +93,7 @@ export class CoinView {
   }
 
   update(frame: CoinFrame): void {
+    const { eye } = frame;
     this.coins.begin();
     this.hoops.begin();
     this.glints.begin();
@@ -102,6 +107,8 @@ export class CoinView {
         height += coin.z;
         if (!coinPresent(group.mask, index) || frame.hidden(coinKey(site.index, index))) return;
         shown++;
+        const distance = eye ? Math.hypot(coin.x - eye.x, coin.z - eye.y, -coin.y - eye.z) : 0;
+        if (!coinShown(distance)) return;
         const bob = coinBob(site.index, index, motion);
         const spin = motion * SPIN_RATE + coinSpinPhase(site.index, index);
         this.coins.push(coin.x, coin.z + bob, -coin.y, spin);
@@ -109,6 +116,7 @@ export class CoinView {
         if (spot) this.glints.push(spot.x, spot.y, spot.z, spot.phase, frame.time);
       });
       if (shown === 0 || !hasHoop(site)) continue;
+      if (eye && !coinShown(Math.hypot(site.anchor[0] - eye.x, -site.anchor[1] - eye.z))) continue;
       const centre = height / site.coins.length;
       this.hoops.push(site.anchor[0], centre, -site.anchor[1], site.heading + Math.PI / 2);
       for (const spot of hoopGlintSpots(site, centre, this.glintShare)) {

@@ -16,6 +16,7 @@ export interface CabFx {
   sparkRate: number;
   skidding: boolean;
   dashed: boolean;
+  onset: boolean;
   landedAfter: number;
   boost: boolean;
   trailReach: number;
@@ -34,6 +35,7 @@ const BOOST_SECONDS = 0.6;
 const LANDING_MIN_AIR = 0.35;
 const LINES_FROM = 0.86;
 const LINES_FULL = 1.05;
+export const ONSET_WAIT_SECONDS = 0.2;
 
 function ramp(value: number, from: number, to: number): number {
   return Math.min(1, Math.max(0, (value - from) / (to - from)));
@@ -44,6 +46,8 @@ export class CabFxTracker {
   private wasAirborne = false;
   private airTime = 0;
   private boostLeft = 0;
+  private wasBoosting = false;
+  private wasTurbo = false;
 
   update(input: CabFxInput, dt: number): CabFx {
     const dashed = input.dashCooldown > this.lastDashCooldown + DASH_JUMP;
@@ -61,6 +65,9 @@ export class CabFxTracker {
     const skidding =
       !input.airborne && (input.drifting || input.handbrake) && speed > SKID_MIN_SPEED;
     const boost = input.turbo || this.boostLeft > 0;
+    const onset = dashed || (boost && !this.wasBoosting) || (input.turbo && !this.wasTurbo);
+    this.wasBoosting = boost;
+    this.wasTurbo = input.turbo;
     const dashPush = this.boostLeft / BOOST_SECONDS;
     return {
       smokeRate: skidding ? SMOKE_BASE + SMOKE_PER_SPEED * Math.min(1, ratio) : 0,
@@ -68,6 +75,7 @@ export class CabFxTracker {
         skidding && speed > SPARK_MIN_SPEED ? SPARK_BASE + SPARK_PER_SPEED * Math.min(1, ratio) : 0,
       skidding,
       dashed,
+      onset,
       landedAfter,
       boost,
       trailReach: trailReach(ratio, boost, this.airTime),
@@ -81,5 +89,33 @@ export class CabFxTracker {
     this.wasAirborne = false;
     this.airTime = 0;
     this.boostLeft = 0;
+    this.wasBoosting = false;
+    this.wasTurbo = false;
+  }
+}
+
+export class OnsetGate {
+  fired = false;
+  private waiting = false;
+  private waited = 0;
+
+  get pending(): boolean {
+    return this.waiting;
+  }
+
+  update(onset: boolean, granted: boolean, dt: number): void {
+    if (onset) {
+      this.waiting = true;
+      this.waited = 0;
+    } else if (this.waiting) {
+      this.waited += dt;
+    }
+    this.fired = this.waiting && (granted || this.waited >= ONSET_WAIT_SECONDS);
+    if (this.fired) this.waiting = false;
+  }
+
+  reset(): void {
+    this.fired = false;
+    this.waiting = false;
   }
 }

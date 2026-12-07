@@ -20,6 +20,7 @@ export class CheerPops {
   private readonly point = new Int32Array(CHEER_CAP);
   private readonly recentIds = new Int32Array(REMEMBERED).fill(-1);
   private readonly recentAt = new Float32Array(REMEMBERED);
+  admit: () => boolean = () => true;
   private cursor = 0;
   private clock = 0;
 
@@ -44,7 +45,7 @@ export class CheerPops {
     }
     if (distance >= CHEER_RANGE || this.popped(id)) return false;
     const slot = this.freeSlot();
-    if (slot < 0) return false;
+    if (slot < 0 || !this.admit()) return false;
     this.left[slot] = CHEER_SECONDS;
     this.owner[slot] = id;
     this.recentIds[this.cursor] = id;

@@ -162,6 +162,7 @@ export class SchoolRun {
       chunks: scene.effects.debris,
       vfx: level.quality.vfx,
     });
+    scene.effects.director.measure(markers.root, "lesson markers");
     scene.stage.scene.add(markers.root, scene.effects.root, smash.shards.mesh, scene.words.root);
     this.audio.sound.setHorn(ride.look.horn);
     scene.effects.setTrailColor(ride.look.trail);
@@ -564,9 +565,7 @@ export class SchoolRun {
     scene.cityView.animate(this.time, stage.camera.position);
     scene.effects.update(pose, fx, dt, stage.camera, stage.height);
     scene.words.update(this.time, stage.camera);
-    this.boostTint?.set(
-      stage.driveSpeedFeel(Math.abs(speed) / spec.maxSpeed, fx.boost, dt, scene.reducedMotion),
-    );
+    this.boostTint?.set(feel.boostCues(fx, Math.abs(speed) / spec.maxSpeed, dt).grade);
     stage.focus(cab.rig.root.position);
     stage.render();
     this.chatter.update(

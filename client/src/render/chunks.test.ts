@@ -142,7 +142,7 @@ describe("ChunkPool puffs", () => {
     });
   });
 
-  describe("over its life", () => {
+  describe("with puffs over their life", () => {
     it("grows, then shrinks to nothing", () => {
       const pool = puffPool();
       pool.emit([puff({ life: 1 })], 0);
@@ -221,7 +221,7 @@ describe("ChunkPool puffs", () => {
     });
   });
 
-  describe("near the camera", () => {
+  describe("with puffs near the camera", () => {
     it("shrinks to nothing", () => {
       const pool = puffPool();
       pool.emit([puff({ x: 0, y: 0, z: 1 })], 0);
@@ -236,6 +236,89 @@ describe("ChunkPool puffs", () => {
       pool.fadeNearEye(new Vector3(0, 1, 30));
       pool.update(STEP);
       expect(sizeOf(pool)).toBeGreaterThan(0);
+    });
+  });
+});
+
+describe("ChunkPool gate", () => {
+  describe("when it refuses", () => {
+    it("takes nothing", () => {
+      const pool = new ChunkPool(1, mulberry32(1));
+      pool.admit = () => false;
+      pool.emit([chunk()], 0);
+      pool.update(STEP);
+      expect(pool.count).toBe(0);
+    });
+  });
+
+  describe("when it admits", () => {
+    it("takes the whole burst", () => {
+      const pool = new ChunkPool(1, mulberry32(1));
+      pool.admit = () => true;
+      pool.emit([chunk(), chunk({ x: 2 })], 0);
+      pool.update(STEP);
+      expect(pool.count).toBe(2);
+    });
+  });
+});
+
+describe("ChunkPool screen coverage", () => {
+  const view = { tanHalfFov: Math.tan((50 * Math.PI) / 360), aspect: 1.6 };
+  const crowd = (count: number, view?: { tanHalfFov: number; aspect: number }): number => {
+    const pool = puffPool(1, 400);
+    pool.emit(
+      Array.from({ length: count }, (_, i) => puff({ x: i * 0.01, y: 0, z: 1, size: 1.2 })),
+      0,
+    );
+    pool.fadeNearEye(new Vector3(0, 7, 0), view);
+    run(pool, STEP * 3);
+    return sizeOf(pool);
+  };
+
+  describe("with few clumps in view", () => {
+    it("leaves them at full size", () => {
+      expect(crowd(1, view)).toBeCloseTo(crowd(1));
+    });
+  });
+
+  describe("with clumps that fill the screen", () => {
+    it("scales them down", () => {
+      expect(crowd(400, view)).toBeLessThan(crowd(400) * 0.8);
+    });
+  });
+
+  describe("with a crowd far from the eye", () => {
+    it("leaves it alone, as it covers little", () => {
+      const farCrowd = (withView: boolean): number => {
+        const pool = puffPool(1, 400);
+        pool.emit(
+          Array.from({ length: 400 }, (_, i) => puff({ x: i * 0.01, y: 0, z: 1, size: 1.2 })),
+          0,
+        );
+        pool.fadeNearEye(new Vector3(0, 60, 0), withView ? view : undefined);
+        run(pool, STEP * 3);
+        return sizeOf(pool);
+      };
+      expect(farCrowd(true)).toBeCloseTo(farCrowd(false));
+    });
+  });
+
+  describe("when the pool refills after a crowd", () => {
+    const refilled = (withView: boolean): number => {
+      const pool = puffPool(1, 400);
+      pool.fadeNearEye(new Vector3(0, 7, 0), withView ? view : undefined);
+      const crowdOf = (life: number) =>
+        Array.from({ length: 400 }, (_, i) => puff({ x: i * 0.01, y: 0, z: 1, size: 1.2, life }));
+      pool.emit(crowdOf(0.05), 0);
+      run(pool, STEP * 6);
+      pool.update(STEP);
+      pool.emit([puff({ x: 0, y: 0, z: 1, size: 1.2 })], 0);
+      run(pool, STEP * 3);
+      return sizeOf(pool);
+    };
+
+    it("starts at full size", () => {
+      expect(refilled(true)).toBeCloseTo(refilled(false));
     });
   });
 });
@@ -274,5 +357,20 @@ describe("selfLitFragment", () => {
 
   it("refuses a shader that lost its anchor", () => {
     expect(() => selfLitFragment("void main() {}")).toThrow(/no longer matches/);
+  });
+});
+
+describe("ChunkPool puff mesh", () => {
+  const trianglesOf = (lean?: boolean): number => {
+    const { geometry } = new ChunkPool(1, mulberry32(1), "puff", 8, false, lean).mesh;
+    return (geometry.index ?? geometry.getAttribute("position")).count / 3;
+  };
+
+  it("has 80 faces by default", () => {
+    expect(trianglesOf()).toBe(80);
+  });
+
+  it("has 32 faces when lean", () => {
+    expect(trianglesOf(true)).toBe(32);
   });
 });

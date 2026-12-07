@@ -40,9 +40,7 @@ export class SparkStreaks {
   private readonly size = new Vector3();
   private readonly position = new Vector3();
   private readonly color = new Color();
-  private cursor = 0;
   private alive = 0;
-  private dirty = false;
 
   constructor(private readonly capacity: number) {
     this.positions = new Float32Array(capacity * 3);
@@ -80,8 +78,7 @@ export class SparkStreaks {
     floor: number,
     size = 1,
   ): void {
-    const i = this.cursor;
-    this.cursor = (this.cursor + 1) % this.capacity;
+    const i = this.alive < this.capacity ? this.alive++ : this.shortestLived();
     const k = i * 3;
     this.positions[k] = x;
     this.positions[k + 1] = y;
@@ -90,20 +87,15 @@ export class SparkStreaks {
     this.velocities[k + 1] = vy;
     this.velocities[k + 2] = vz;
     this.sizes[i] = size;
-    this.mesh.visible = true;
     this.floors[i] = floor;
     this.life[i] = life;
     this.maxLife[i] = life;
-    this.dirty = true;
+    this.mesh.visible = true;
   }
 
   update(dt: number): void {
-    if (this.alive === 0 && !this.dirty) return;
-    this.dirty = false;
-    let alive = 0;
-    let drawn = 0;
-    for (let i = 0; i < this.capacity; i++) {
-      if (this.life[i]! <= 0) continue;
+    let i = 0;
+    while (i < this.alive) {
       const k = i * 3;
       const remaining = this.life[i]! - dt;
       this.velocities[k + 1]! -= GRAVITY * dt;
@@ -111,35 +103,47 @@ export class SparkStreaks {
       this.positions[k + 1]! += this.velocities[k + 1]! * dt;
       this.positions[k + 2]! += this.velocities[k + 2]! * dt;
       if (remaining <= 0 || this.positions[k + 1]! < this.floors[i]!) {
-        this.life[i] = 0;
-        this.mesh.setMatrixAt(i, HIDDEN);
+        this.remove(i);
         continue;
       }
       this.life[i] = remaining;
-      alive++;
-      drawn = i + 1;
       this.draw(i, remaining);
+      i++;
     }
-    this.alive = alive;
-    this.mesh.count = drawn;
-    this.mesh.visible = alive > 0;
+    this.mesh.count = this.alive;
+    this.mesh.visible = this.alive > 0;
+    if (this.alive === 0) return;
     this.mesh.instanceMatrix.needsUpdate = true;
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
   }
 
   expire(): void {
-    this.life.fill(0);
-    for (let i = 0; i < this.capacity; i++) this.mesh.setMatrixAt(i, HIDDEN);
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.mesh.count = 0;
     this.alive = 0;
-    this.dirty = true;
+    this.mesh.count = 0;
+    this.mesh.visible = false;
   }
 
   dispose(): void {
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();
     this.mesh.dispose();
+  }
+
+  private shortestLived(): number {
+    let shortest = 0;
+    for (let i = 1; i < this.alive; i++) if (this.life[i]! < this.life[shortest]!) shortest = i;
+    return shortest;
+  }
+
+  private remove(index: number): void {
+    const last = --this.alive;
+    if (index === last) return;
+    this.positions.copyWithin(index * 3, last * 3, last * 3 + 3);
+    this.velocities.copyWithin(index * 3, last * 3, last * 3 + 3);
+    this.floors[index] = this.floors[last]!;
+    this.sizes[index] = this.sizes[last]!;
+    this.life[index] = this.life[last]!;
+    this.maxLife[index] = this.maxLife[last]!;
   }
 
   private draw(i: number, remaining: number): void {
