@@ -1047,4 +1047,5 @@ def main():
         print(f"intake: tinted {', '.join(f'{zone} {colour}' for zone, colour in zones.items())}")
 
 
-main()
+if __name__ == "__main__":
+    main()

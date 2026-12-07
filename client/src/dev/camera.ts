@@ -152,7 +152,7 @@ async function start(): Promise<void> {
       loadCity(params.city),
       loadCityAssets(quality, Infinity),
       loadFacadeTiles(quality.facadeTile),
-      (shot || params.day || params.cab) && loadLibrary(quality.propAtlas),
+      (shot || params.day || params.cab) && loadLibrary(quality),
       shot && loadVehicleAtlas(quality),
       shot && loadPackAtlas("vehicles", quality),
     ]);

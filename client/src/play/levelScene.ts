@@ -197,7 +197,7 @@ export async function loadLevel(
       timeTask(
         track(
           Promise.all([
-            loadLibrary(quality.propAtlas),
+            loadLibrary(quality),
             loadFacadeTiles(quality.facadeTile),
             cachedVehicleAtlas(quality),
             loadPackAtlas("vehicles", quality),

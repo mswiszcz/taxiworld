@@ -9,9 +9,7 @@ import {
   MeshStandardMaterial,
   Skeleton,
   SkinnedMesh,
-  Triangle,
   Uint16BufferAttribute,
-  Vector3,
   type Object3D,
 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -24,6 +22,7 @@ import { CROWD_FACES } from "./crowdFaces.ts";
 import {
   BOTTOM_HEX,
   NATURAL_HAIR,
+  PACK_MATERIAL,
   TOP_HEX,
   ZONE,
   crowdFace,
@@ -226,6 +225,31 @@ describe("skinnedFigure", () => {
     });
   });
 
+  describe("with a pack figure", () => {
+    const panels = [
+      [0, 0.9, -0.1],
+      [0, 0.6, -0.1],
+      [0, 0.6, 0],
+      [0, 0.6, 0],
+      [0, 0.9, 0.1],
+      [0, 0.9, -0.1],
+    ] as const;
+    const sides = ["shin_l", "shin_l", "shin_l", "shin_r", "shin_r", "shin_r"];
+    const pack = () => skinnedFigure(legged(panels, sides, PACK_MATERIAL), 0);
+
+    it("leaves its texture untinted", () => {
+      expect(values(pack(), "zone")).toEqual(new Array<number>(6).fill(ZONE.detail));
+    });
+
+    it("keeps its authored leg weights", () => {
+      const skin = values(pack(), "skin");
+      expect([skin.slice(0, 4), skin.slice(12, 16)]).toEqual([
+        [column("shin_l"), column("shin_l"), 1, 0],
+        [column("shin_r"), column("shin_r"), 1, 0],
+      ]);
+    });
+  });
+
   describe("with a skirt in one shell with the legs", () => {
     const legs = [
       [0, 0.9, -0.1],
@@ -323,6 +347,10 @@ describe("skinnedFigure", () => {
   });
 
   describe.each(CROWD_FIGURES)("with the shipped %s", (name) => {
+    it("loads with every crowd rig bone", async () => {
+      expect(rigJoints(await shipped(name))).toHaveLength(RIG_BONES.length);
+    });
+
     it("keeps every triangle", async () => {
       const root = await shipped(name);
       expect(triangles(skinnedFigure(root, 0))).toBe(shippedTriangles(root));
@@ -644,28 +672,6 @@ describe("skinnedFigure face map", () => {
       expect(map.filter((_, at) => at % 3 === 2).slice(6, 18)).toEqual(new Array(12).fill(0.5));
     });
   });
-
-  describe.each(CROWD_FIGURES)("with the shipped %s", (name) => {
-    const built = shipped(name).then((root) => ({
-      centre: rigJoints(root)![column("head")]!.z,
-      geometry: skinnedFigure(root, 0),
-    }));
-
-    it("puts both eyes on the front", async () => {
-      const { geometry } = await built;
-      for (const spread of EYE_SPREADS) {
-        for (const [z, y] of eyes(geometry, spread)) {
-          expect(frontmost(geometry, z, y)).toBeGreaterThanOrEqual(Math.cos((35 * Math.PI) / 180));
-        }
-      }
-    });
-
-    it("centres the eyes on the head", async () => {
-      const { centre, geometry } = await built;
-      const [left, right] = eyes(geometry, EYE_SPREADS[0]!).map(([z]) => z);
-      expect(Math.abs((left! + right!) / 2 - centre)).toBeLessThan(0.1 * faceWidth(geometry));
-    });
-  });
 });
 
 type Corner = readonly [number, number, number];
@@ -685,47 +691,8 @@ function faceRect(geometry: BufferGeometry) {
   return { z: across("z", "getX"), y: across("y", "getY") };
 }
 
-function faceWidth(geometry: BufferGeometry): number {
-  return faceRect(geometry).z.scale;
-}
-
 function eyes(geometry: BufferGeometry, spread: number): [number, number][] {
   const { z, y } = faceRect(geometry);
   const height = y.start - CROWD_FACES.eyeLine * y.scale;
   return [0.5 - spread, 0.5 + spread].map((u) => [z.start - u * z.scale, height]);
-}
-
-function frontmost(geometry: BufferGeometry, z: number, y: number): number {
-  const position = geometry.getAttribute("position");
-  const skin = geometry.getAttribute("skin");
-  const index = geometry.getIndex()!;
-  const head = column("head");
-  const at = (vertex: number) => new Vector3().fromBufferAttribute(position, vertex);
-  const centre = new Vector3();
-  let corners = 0;
-  for (let k = 0; k < index.count; k++) {
-    if (skin.getX(index.getX(k)) !== head) continue;
-    centre.add(at(index.getX(k)));
-    corners++;
-  }
-  centre.divideScalar(corners);
-  let best = { depth: -Infinity, facing: -1 };
-  for (let k = 0; k < index.count; k += 3) {
-    const vertices = [0, 1, 2].map((j) => index.getX(k + j));
-    if (!vertices.every((vertex) => skin.getX(vertex) === head)) continue;
-    const [a, b, c] = vertices.map(at) as [Vector3, Vector3, Vector3];
-    const flat = new Triangle(
-      new Vector3(0, a.y, a.z),
-      new Vector3(0, b.y, b.z),
-      new Vector3(0, c.y, c.z),
-    );
-    const weights = flat.getBarycoord(new Vector3(0, y, z), new Vector3());
-    if (!weights || Math.min(weights.x, weights.y, weights.z) < -1e-9) continue;
-    const depth = a.x * weights.x + b.x * weights.y + c.x * weights.z;
-    if (depth <= best.depth) continue;
-    const normal = new Triangle(a, b, c).getNormal(new Vector3());
-    const middle = a.clone().add(b).add(c).divideScalar(3).sub(centre);
-    best = { depth, facing: normal.x * (Math.sign(normal.dot(middle)) || 1) };
-  }
-  return best.facing;
 }

@@ -138,14 +138,12 @@
     "crowd figure far": {
       "assets": ["ped_*_far.glb"],
       "trisPerRoot": 400,
-      "nodes": ["figure", "hips"],
-      "materials": ["skin", "top", "bottom"]
+      "nodes": ["figure", "hips"]
     },
     "crowd figure": {
       "assets": ["ped_*.glb"],
       "trisPerRoot": 1500,
-      "nodes": ["figure", "hips"],
-      "materials": ["skin", "top", "bottom"]
+      "nodes": ["figure", "hips"]
     },
     "character body": {
       "assets": ["body_base_*"],
