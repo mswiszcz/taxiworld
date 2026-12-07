@@ -45,6 +45,7 @@ const LANDING_MIN_CLUMPS = 24;
 const LANDING_ALONG = 2.7;
 const LANDING_ACROSS = 1.6;
 const LANDING_FLATTEN = [1.3, 0.6, 1.3] as const;
+const PUFF_DETAIL = { desktop: 1, phone: 1, low: 0 } as const;
 const PUFF_SIZE = { desktop: 1, phone: 1.3, low: 1 } as const;
 const SMOKE_CLUMP = 5;
 const ROAD_CHUNK = "#7d8088";
@@ -170,7 +171,14 @@ export class CabEffects {
     this.debris = new ChunkPool(quality.vfx, random, "rock");
     this.debris.mesh.visible = false;
     this.pops = new CheerPops(star, reducedMotion);
-    this.smoke = new ChunkPool(smokeDensity, random, "puff", SMOKE_CAPACITY, reducedMotion);
+    this.smoke = new ChunkPool(
+      smokeDensity,
+      random,
+      "puff",
+      SMOKE_CAPACITY,
+      reducedMotion,
+      PUFF_DETAIL[quality.name],
+    );
     this.coins = new SoftPoints({ map: coin, capacity: 64, gravity: 16, drag: 0.4 });
     this.confettiBits = new SoftPoints({
       map: confetti,
@@ -181,7 +189,7 @@ export class CabEffects {
     this.director = new FxDirector(quality.fxBudget, quality.shadowMapSize > 0);
     this.director.watch("pickup", sparks.points, "particles");
     this.sparkClaim = this.director.claim("drift", this.streaks.mesh, "sparks");
-    this.smokeClaim = this.director.claim("drift", this.smoke.mesh, "smoke");
+    this.smokeClaim = this.director.claim("drift", this.smoke.mesh, "smoke", { finish: true });
     this.smokeClaim.growth = this.smoke.capacity * this.smoke.triangles;
     this.sparkClaim.growth = this.streaks.capacity * this.streaks.triangles;
     this.root.add(
@@ -465,7 +473,11 @@ export class CabEffects {
 
   private arbitrate(): void {
     this.director.resolve();
-    this.smoke.setLimit(Math.floor(this.smokeClaim.grant.triangles / this.smoke.triangles));
+    this.smoke.setLimit(
+      this.smokeClaim.grant.shown
+        ? Math.floor(this.smokeClaim.grant.triangles / this.smoke.triangles)
+        : 0,
+    );
     this.streaks.setLimit(Math.floor(this.sparkClaim.grant.triangles / this.streaks.triangles));
   }
 

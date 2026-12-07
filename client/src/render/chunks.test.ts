@@ -255,7 +255,7 @@ describe("ChunkPool puff limit", () => {
   });
 
   describe("when the limit drops under the live count", () => {
-    it("sheds the puffs with least life first", () => {
+    it("lets the live puffs finish, none shed", () => {
       const pool = puffPool(1, 8);
       pool.emit(
         [puff({ life: 5 }), puff({ life: 0.2 }), puff({ life: 4 }), puff({ life: 0.3 })],
@@ -264,9 +264,24 @@ describe("ChunkPool puff limit", () => {
       pool.update(STEP);
       pool.setLimit(2);
       pool.update(STEP);
+      expect(pool.count).toBe(4);
+    });
+
+    it("takes no new puff until it is under the limit", () => {
+      const pool = puffPool(1, 8);
+      pool.emit(
+        [puff({ life: 5 }), puff({ life: 0.2 }), puff({ life: 4 }), puff({ life: 0.3 })],
+        0,
+      );
+      pool.update(STEP);
+      pool.setLimit(2);
+      pool.emit([puff({ life: 5 })], 0);
+      expect(pool.count).toBe(4);
+      pool.update(0.5);
       expect(pool.count).toBe(2);
-      const lives = [0, 1].map((slot) => pool.mesh.getMatrixAt(slot, new Matrix4()).elements[0]!);
-      expect(lives.every((scale) => scale > 0)).toBe(true);
+      pool.emit([puff({ life: 5 })], 0);
+      pool.update(STEP);
+      expect(pool.count).toBe(2);
     });
   });
 
@@ -354,5 +369,18 @@ describe("selfLitFragment", () => {
 
   it("refuses a shader that lost its anchor", () => {
     expect(() => selfLitFragment("void main() {}")).toThrow(/no longer matches/);
+  });
+});
+
+describe("ChunkPool puff mesh", () => {
+  const trianglesOf = (detail?: number): number =>
+    new ChunkPool(1, mulberry32(1), "puff", 8, false, detail).triangles;
+
+  it("has 80 faces by default", () => {
+    expect(trianglesOf()).toBe(80);
+  });
+
+  it("has 20 faces at detail 0", () => {
+    expect(trianglesOf(0)).toBe(20);
   });
 });

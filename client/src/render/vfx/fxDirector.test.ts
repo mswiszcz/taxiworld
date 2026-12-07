@@ -142,4 +142,31 @@ describe("FxDirector", () => {
       expect(report.find((entry) => entry.label === "flame")?.gameplay).toBe(false);
     });
   });
+
+  describe("with a claim that finishes what it has live", () => {
+    const setup = () => {
+      const director = new FxDirector({ calls: 1, triangles: 1000 }, false);
+      director.claim("boost", box());
+      const mesh = box();
+      const claim = director.claim("drift", mesh, "smoke", { finish: true });
+      director.resolve();
+      return { mesh, claim, director };
+    };
+
+    it("refuses it, so it may not start anything new", () => {
+      const { claim } = setup();
+      expect(claim.grant.shown).toBe(false);
+    });
+
+    it("keeps the gate open while it is live", () => {
+      expect(setup().claim.gate.visible).toBe(true);
+    });
+
+    it("is granted again once nothing is live", () => {
+      const { mesh, claim, director } = setup();
+      mesh.visible = false;
+      director.resolve();
+      expect(claim.grant.shown).toBe(true);
+    });
+  });
 });

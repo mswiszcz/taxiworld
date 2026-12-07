@@ -9,7 +9,7 @@ import { liveCost } from "./fxCost.ts";
 import type { RemoteSource } from "./remoteTrails.ts";
 
 const STEP = 1 / 60;
-const PUFF_TRIANGLES = 80;
+const LOW_PUFF_TRIANGLES = 20;
 
 const drifting: CabFx = {
   smokeRate: 34,
@@ -72,8 +72,8 @@ describe("CabEffects smoke", () => {
       const heavy = { ...drifting, sparkRate: 0, smokeRate: 600 };
       const { triangles } = selectQuality(LOW).fxBudget;
       const puffs = play(effectsFor(false, LOW), heavy, 1);
-      expect(puffs).toBeLessThanOrEqual(Math.floor(triangles / PUFF_TRIANGLES));
-      expect(puffs).toBeGreaterThan(triangles / PUFF_TRIANGLES / 2);
+      expect(puffs).toBeLessThanOrEqual(Math.floor(triangles / LOW_PUFF_TRIANGLES));
+      expect(puffs).toBeGreaterThan(triangles / LOW_PUFF_TRIANGLES / 2);
     });
   });
 

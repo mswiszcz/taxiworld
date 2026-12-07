@@ -20,6 +20,7 @@ interface Entry {
   label: string;
   object: Object3D;
   claim: FxClaim | undefined;
+  finish: boolean;
   demand: FxDemand;
 }
 
@@ -38,15 +39,20 @@ export class FxDirector {
     this.shadowFactor = shadows ? 2 : 1;
   }
 
-  claim(category: FxCategory, object: Object3D, label = object.type): FxClaim {
+  claim(
+    category: FxCategory,
+    object: Object3D,
+    label = object.type,
+    { finish = false } = {},
+  ): FxClaim {
     const gate = new Group().add(object);
     const claim: FxClaim = { gate, grant: { shown: true, triangles: Infinity }, growth: 0 };
-    this.register(label, category, gate, claim);
+    this.register(label, category, gate, claim, finish);
     return claim;
   }
 
   watch(category: FxCategory, object: Object3D, label = object.type): void {
-    this.register(label, category, object, undefined);
+    this.register(label, category, object, undefined, false);
   }
 
   measure(object: Object3D, label = object.type): void {
@@ -60,11 +66,11 @@ export class FxDirector {
       demand.growth = claim?.growth ?? 0;
     }
     allocate(this.limits, this.demands, this.grants);
-    this.entries.forEach(({ claim }, i) => {
+    this.entries.forEach(({ claim, finish, demand }, i) => {
       if (!claim) return;
       claim.grant.shown = this.grants[i]!.shown;
       claim.grant.triangles = this.grants[i]!.triangles;
-      claim.gate.visible = claim.grant.shown;
+      claim.gate.visible = claim.grant.shown || (finish && demand.calls > 0);
     });
   }
 
@@ -94,9 +100,10 @@ export class FxDirector {
     category: FxCategory,
     object: Object3D,
     claim: FxClaim | undefined,
+    finish: boolean,
   ): void {
     const demand: FxDemand = { category, calls: 0, triangles: 0, growth: 0 };
-    this.entries.push({ label, object, claim, demand });
+    this.entries.push({ label, object, claim, finish, demand });
     this.demands.push(demand);
     this.grants.push({ shown: true, triangles: 0 });
   }

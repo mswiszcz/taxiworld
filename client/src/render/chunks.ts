@@ -83,8 +83,8 @@ export function cameraFade(distance: number): number {
   return Math.min(1, Math.max(0, (distance - CAMERA_HIDES) / (CAMERA_SHOWS - CAMERA_HIDES)));
 }
 
-function roundedPuff(random: () => number): BufferGeometry {
-  const geometry = new IcosahedronGeometry(0.5, 1);
+function roundedPuff(random: () => number, detail: number): BufferGeometry {
+  const geometry = new IcosahedronGeometry(0.5, detail);
   const position = geometry.getAttribute("position");
   const moved = new Map<string, Vector3>();
   for (let i = 0; i < position.count; i++) {
@@ -159,6 +159,7 @@ export class ChunkPool {
     shape: ChunkShape = "rock",
     capacity = BASE_CAPACITY,
     private readonly calm = false,
+    puffDetail = 1,
   ) {
     this.puff = shape === "puff";
     this.material = this.puff
@@ -168,7 +169,7 @@ export class ChunkPool {
     this.geometry = {
       rock: () => new DodecahedronGeometry(0.5, 0),
       slab: () => new BoxGeometry(1, 1, 1),
-      puff: () => roundedPuff(random),
+      puff: () => roundedPuff(random, puffDetail),
     }[shape]();
     this.capacity = Math.ceil(capacity * vfx);
     this.triangles = (this.geometry.index ?? this.geometry.getAttribute("position")).count / 3;
@@ -197,6 +198,7 @@ export class ChunkPool {
     if (this.limit === 0) return;
     this.mesh.visible = true;
     for (const chunk of chunks) {
+      if (this.alive > this.limit) break;
       const slot = this.alive < this.limit ? this.alive++ : this.recycle();
       const s = this.state;
       const k = slot * STRIDE;
@@ -229,7 +231,6 @@ export class ChunkPool {
 
   update(dt: number): void {
     if (this.alive === 0 && this.mesh.count === 0) return;
-    this.shed();
     const s = this.state;
     this.crowd = coverageScale(this.covered, COVERAGE_CAP);
     this.covered = 0;
@@ -322,10 +323,6 @@ export class ChunkPool {
       this.view.tanHalfFov,
       this.view.aspect,
     );
-  }
-
-  private shed(): void {
-    while (this.alive > this.limit) this.kill(this.shortestLived());
   }
 
   private place(slot: number, k: number, shrink: number): void {
