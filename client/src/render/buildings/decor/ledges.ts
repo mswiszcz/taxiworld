@@ -30,21 +30,23 @@ export interface ProfileFinish {
   band?: { surface: WallSurface; start: number };
 }
 
+export const LEDGE_RISE = 0.18;
+
 const STRING_COURSE: Profile = [
   [0, 0],
   [0.12, 0],
-  [0.12, 0.18],
+  [0.12, LEDGE_RISE],
 ];
 const SHELF: Profile = [
   [0, 0],
   [0.2, 0],
-  [0.2, 0.18],
+  [0.2, LEDGE_RISE],
 ];
 const SHELF_LIP = 0.05;
 const FASCIA_SHELF: Profile = [
   [0, 0],
   [SHOP_MAX_PROJECTION + SHELF_LIP, 0],
-  [SHOP_MAX_PROJECTION + SHELF_LIP, 0.18],
+  [SHOP_MAX_PROJECTION + SHELF_LIP, LEDGE_RISE],
 ];
 
 export const CORNICE: Profile = [

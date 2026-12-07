@@ -108,7 +108,7 @@ function wallRuns(
   }, []);
 }
 
-function windowed(facade: [number, number], look?: PlotLook): [number, number] {
+export function windowed(facade: [number, number], look?: PlotLook): [number, number] {
   if (!look) return facade;
   return [look.windows, facade[1] >= 0 ? look.windows : facade[1]];
 }

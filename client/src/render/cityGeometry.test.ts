@@ -235,6 +235,7 @@ const bare: BuildingDecor = {
     roofDetail: false,
     chimneys: 0,
     dormers: false,
+    projections: "none" as const,
     roadSpan: ROAD_SPAN,
   },
 };
@@ -399,6 +400,7 @@ describe("buildCityGeometry", () => {
       roofDetail: false,
       chimneys: 0,
       dormers: false,
+      projections: "none" as const,
       roadSpan: ROAD_SPAN,
     };
     const chunk = buildCityGeometry(city, slope, { detail }).buildingChunks[0]!;
@@ -422,6 +424,7 @@ describe("buildCityGeometry", () => {
       roofDetail: false,
       chimneys: 0,
       dormers: false,
+      projections: "none" as const,
       roadSpan: ROAD_SPAN,
     };
     const awningNorths = (kerb: number) => {
@@ -1199,6 +1202,7 @@ describe("buildCityGeometry", () => {
           roofDetail: false,
           chimneys: 0,
           dormers: false,
+          projections: "none" as const,
           roadSpan: ROAD_SPAN,
         };
         expect(top({ ...glassy, detail })).toBeGreaterThan(50);
@@ -1402,6 +1406,7 @@ describe("buildCityGeometry", () => {
               roofDetail: false,
               chimneys: 0,
               dormers: false,
+              projections: "none" as const,
               roadSpan: ROAD_SPAN,
             },
           },

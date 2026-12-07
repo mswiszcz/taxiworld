@@ -91,6 +91,14 @@ import {
 } from "./buildings/decor/ledges.ts";
 import { corniceQuads } from "./buildings/decor/cornice.ts";
 import { pilasterQuads } from "./buildings/decor/pilasters.ts";
+import {
+  PROJECTION_KINDS,
+  planProjections,
+  projectionQuads,
+  type Feature,
+  type ProjectionKind,
+  type ProjectionSet,
+} from "./buildings/decor/projections.ts";
 import { roofChimneys, roofDetail } from "./buildings/decor/roofDetail.ts";
 import { DORMER_RISE, slopeDormers } from "./roofKit/dormers.ts";
 import {
@@ -250,6 +258,7 @@ export interface CityDetail {
   roofDetail: boolean;
   chimneys: number;
   dormers: boolean;
+  projections: ProjectionSet;
   roadSpan: number;
 }
 
@@ -260,6 +269,7 @@ export const FULL_DETAIL: CityDetail = {
   roofDetail: true,
   chimneys: 1,
   dormers: true,
+  projections: "all",
   roadSpan: ROAD_SPAN,
 };
 
@@ -285,7 +295,8 @@ export type PieceKind =
   | "awning"
   | "shopSign"
   | "ledge"
-  | "pilaster";
+  | "pilaster"
+  | ProjectionKind;
 
 export interface SliceOutline {
   id: number;
@@ -754,6 +765,7 @@ interface Exposure {
 
 interface SliceDrawing {
   parts: BufferGeometry[];
+  recent: Feature[];
   gables: Gable[];
   outline: RoofLine;
   exposure: Exposure;
@@ -768,6 +780,7 @@ function sliceParts(
   shopfronts: readonly ShopFrontage[],
   fronts: SliceEnvelope,
   plots: SlicePlots,
+  recent: readonly Feature[],
 ): SliceDrawing {
   const { ring, edges, start, wallTop: top, attic, grid } = slice;
   const heightAt = context.surface.surfaceHeight;
@@ -791,6 +804,23 @@ function sliceParts(
   drawn("plinth", plinthPart);
   drawn("coping", copingPart);
   const parts = [body, plinthPart, copingPart].filter((part) => part !== undefined);
+  const { projections, recent: run } = slice.undercroft
+    ? { projections: [], recent: [...recent] }
+    : planProjections(
+        {
+          slice: fronts,
+          exposure: exposed,
+          plots,
+          style,
+          facades,
+          keepOuts,
+          roads: context.roads,
+          footprints: context.footprints,
+          own,
+          recent,
+        },
+        context.detail.projections,
+      );
   if (!slice.undercroft && style.kind !== "glass") {
     const ledges = quadGeometry(
       ledgeQuads(
@@ -811,6 +841,12 @@ function sliceParts(
   );
   if (pilasters) parts.push(pilasters);
   drawn("pilaster", pilasters);
+  const depth = projectionQuads(ring, grid, style, projections);
+  for (const kind of PROJECTION_KINDS) {
+    const geometry = quadGeometry(depth[kind]);
+    if (geometry) parts.push(geometry);
+    drawn(kind, geometry);
+  }
   const shops = shopfrontMeshes(ring, shopfronts, start);
   if (shops) parts.push(shops);
   drawn("shopSign", shops);
@@ -877,7 +913,7 @@ function sliceParts(
     roofed: roof !== undefined,
     record,
   };
-  return { parts, gables: roof?.gables ?? [], outline, exposure };
+  return { parts, recent: run, gables: roof?.gables ?? [], outline, exposure };
 }
 
 function crownExposedWalls(
@@ -1444,6 +1480,7 @@ function buildBuildingChunks(
   const { record } = decor;
   const shopfronts = planShopfronts(env, context.roads, buildings, footprints);
   const looks = new Map<number, PlotLook>();
+  const runs = new Map<number, Feature[]>();
   const planned = new Map<number, Neighbour>();
   const byId = new Map(env.slices.map((slice) => [slice.id, slice]));
   const neighbour = (id: number): Neighbour | undefined => {
@@ -1486,7 +1523,9 @@ function buildBuildingChunks(
       shopfronts.get(slice.id) ?? [],
       fronts,
       plots,
+      runs.get(index) ?? [],
     );
+    runs.set(index, drawing.recent);
     const copings = gableCopings(slice, drawing.gables, exposed.get(slice.id)!, env.slices);
     for (const geometry of copings)
       record?.(index, { kind: "gableCoping", geometry, slice: outline });
