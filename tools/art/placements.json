@@ -338,17 +338,25 @@
           "offset": [-0.074218, -0.001618, -1.068119]
         }
       ],
-      "steps": [{ "step": "scalp" }, { "step": "push", "below": "neck_top" }]
+      "steps": [
+        {
+          "step": "scalp"
+        },
+        {
+          "step": "push",
+          "below": "neck_top"
+        }
+      ]
     },
     "hair_neat": {
-      "raw": "7d5e23fb4935",
+      "raw": "9fdea8fa0449",
       "facing": "+X",
       "parts": [
         {
           "anchor": "skull",
           "rotation": [0.0, 0.0, 0.0],
-          "scale": [1.028059, 1.351432, 2.363317],
-          "offset": [-0.131822, -0.001981, 0.845302]
+          "scale": [1.38854, 1.825301, 3.192007],
+          "offset": [-0.062358, -0.009513, 0.356434]
         }
       ],
       "steps": [
@@ -358,14 +366,14 @@
       ]
     },
     "hair_ponytail": {
-      "raw": "68176b5cbe73",
+      "raw": "10a9a6f1d113",
       "facing": "+X",
       "parts": [
         {
           "anchor": "skull",
           "rotation": [0.0, 0.0, 0.0],
-          "scale": [1.679636, 2.207963, 3.861172],
-          "offset": [-0.350102, 0.05063, 0.443963]
+          "scale": [1.503896, 1.976942, 3.457189],
+          "offset": [-0.062358, -0.009513, 0.311931]
         }
       ],
       "steps": [
@@ -375,14 +383,14 @@
       ]
     },
     "hair_spiky": {
-      "raw": "d0a3ea31fd26",
+      "raw": "fa1d8ebdf280",
       "facing": "+X",
       "parts": [
         {
           "anchor": "skull",
           "rotation": [0.0, 0.0, 0.0],
-          "scale": [1.262262, 1.659305, 2.901707],
-          "offset": [-0.089579, -0.027458, 1.335989]
+          "scale": [1.393881, 1.832322, 3.204284],
+          "offset": [-0.062358, -0.009513, 0.356434]
         }
       ],
       "steps": [
@@ -392,14 +400,14 @@
       ]
     },
     "hair_tousled": {
-      "raw": "f1a358de2db2",
+      "raw": "ac8f3ccc007f",
       "facing": "+X",
       "parts": [
         {
           "anchor": "skull",
           "rotation": [0.0, 0.0, 0.0],
-          "scale": [1.291484, 1.697718, 2.968881],
-          "offset": [0.010584, -0.008415, 0.676733]
+          "scale": [1.393881, 1.832322, 3.204284],
+          "offset": [-0.062358, -0.009513, 0.356434]
         }
       ],
       "steps": [
@@ -660,7 +668,10 @@
         }
       ],
       "steps": [
-        { "step": "lining", "sleeves": true },
+        {
+          "step": "lining",
+          "sleeves": true
+        },
         {
           "step": "sleeves"
         },
