@@ -196,6 +196,8 @@ This is P0-10…P0-13 and P1-01…P1-06. Rule: building additions merge into the
 
 **Gate:** scorecard rows 5, 8 and 9 score 3. A 30 s Whitehall drive shows signals, a rail, a name plate and dressed shops. The P0-21 frame-time trace stays within budget on the D14 devices.
 
+**Review:** [[Review Pack|Phase 3 Review Pack]] (2026-12-07, at `b0dff421`). The gate is not met: row 8 is 3 everywhere, but row 5 misses on corner and air and row 9 on traffic and air; no Whitehall drive was recorded (stills show a signal, rails, a blank plate and dressed shops); no frame-time trace or device exists. Re-measured on the head, 3.10's all-four share is 24.8 % on desktop (19.4 % phone, 11.4 % low). Awaiting the user's sign-off.
+
 ### Phase 4 · Motion and arcade effects (about 3 weeks; can overlap phase 3)
 
 This is P0-04, P0-14 and P0-18. Global VFX budget: ≤ 14 / 10 / 8 draw calls and ≤ 12k / 6k / 3k live tris on desktop / phone / low. No effect casts shadows.

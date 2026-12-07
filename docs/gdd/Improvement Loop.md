@@ -4,7 +4,7 @@ tags:
   - gdd
   - process
 status: living
-updated: 2026-12-06
+updated: 2026-12-07
 ---
 
 # Improvement Loop
@@ -316,6 +316,50 @@ User playtest, 2026-12-06: "it feels too dense, hard to move around sometimes". 
 
 Shares of close-chase frames on desktop: people 86.2 to 83.0 %, trees 74.2 to 57.9 %, vehicle 67.9 to 60.4 %, accent 82.9 to 83.4 %, all four 44.2 to 28.8 %. 3.10 stays unmet.
 
+## Phase 3 result
+
+Phase 3 against [[#Phase 3 baseline]], measured on 2026-12-07 at `b0dff421` (head of `feat/fidelity-phase3`, which also carries `main`'s merged crowd, cab and garage work). Images, cost and decisions: [[Review Pack|Phase 3 Review Pack]]. **The gate is not met:** rows 5 and 9 miss on some presets, no Whitehall drive was recorded and no frame-time trace exists.
+
+**How it was captured.** As the baseline: `npm run remote:capture` on the homelab box, same renderer, 1600 × 900, corner, pickup, traffic and air on desktop, phone and low, plus nine free views at cab height (`--views`, h 3.2 m, pitch −4°, fov 75°). The before set was recaptured from scratch commit `82637c9` (`d292307` plus the corrected pickup camera and the view-capture tool, nothing else); it matches the baseline on corner desktop exactly (222 calls, 0.95 M triangles, 10.0 % saturated). Captures: `tools/art/captures/2026-12-07T01-49-20-82637c9c` (before) and `2026-12-07T01-44-03-b0dff421` (now).
+
+**Scoring.** As the baseline. Corner phone and low were not scored in the baseline; their before scores come from the before capture. Pickup's baseline row 5 (2, 24.0 %) was taken from the old camera inside building 293; at the corrected camera the baseline build reads 32.9 % (3).
+
+### Rows 5, 8 and 9
+
+| Preset  | Profile | Sat > 0.5     | 5 Saturation | 8 Surface calm | 9 Rhythm  | Reason                                                                   |
+| ------- | ------- | ------------- | ------------ | -------------- | --------- | ------------------------------------------------------------------------ |
+| corner  | desktop | 10.0 → 13.0 % | 1 → 1        | 2 → **3**      | 1 → **3** | Dashed façade line gone; plots of 2–4 bays in 5 colours.                 |
+| corner  | phone   | 10.6 → 13.5 % | 1 → 1        | 2 → **3**      | 1 → **3** | As desktop.                                                              |
+| corner  | low     | 10.4 → 12.9 % | 1 → 1        | 2 → **3**      | 1 → **3** | As desktop, shelf only.                                                  |
+| pickup  | desktop | 32.9 → 32.6 % | 3 → 3        | 3 → 3          | 1 → **3** | The pale blue block now shows 3–4 bays between plots.                    |
+| traffic | desktop | 33.9 → 34.1 % | 3 → 3        | 3 → 3          | 1 → 1     | Red and cream blocks unchanged, about 14 and 16 identical bays.          |
+| air     | desktop | 58.9 → 63.2 % | 2 → 2        | 3 → 3          | 1 → **2** | Far terrace in plots, but one front still runs about 6–7 identical bays. |
+
+### Cost
+
+Calls and triangles from `__camera.stats`; GPU ms not measured. Budgets: desktop ≤ 220 calls and ≤ 1.2 M, phone ≤ 140 and ≤ 600 k, low ≤ 110 and ≤ 400 k.
+
+| Preset  | Desktop calls | Desktop tris  | Phone calls | Phone tris    | Low calls | Low tris      |
+| ------- | ------------- | ------------- | ----------- | ------------- | --------- | ------------- |
+| corner  | 222 → 205     | 0.95 → 1.07 M | 205 → 188   | 0.77 → 0.87 M | 132 → 120 | 0.51 → 0.55 M |
+| pickup  | 211 → 194     | 0.90 → 0.98 M | 196 → 181   | 0.76 → 0.82 M | 131 → 120 | 0.54 → 0.56 M |
+| traffic | 211 → 213     | 1.18 → 1.36 M | 189 → 191   | 0.87 → 0.99 M | 130 → 131 | 0.60 → 0.66 M |
+| air     | 234 → 212     | 1.32 → 1.56 M | 213 → 191   | 0.95 → 1.08 M | 141 → 124 | 0.57 → 0.61 M |
+
+Desktop triangles are over budget on traffic and air; phone and low are over on calls and triangles on every preset, as they were before. The nine cab-height views rose 15–23 % (Whitehall 2.05–2.15 M). London building triangles (every building piece, outskirts excluded): desktop 870,066 → 1,261,737, phone 732,870 → 1,029,353, low 678,840 → 874,905. Models 2,330,308 → 3,712,468 bytes (cap 3,932,160), of which Phase 3 adds 225,588.
+
+### Street counts
+
+`npm run density -- <profile>`, share of close-chase frames, before → now (before: `220b568`, see [[#Phase 3 density]]):
+
+| Profile | People ≥ 8    | Trees ≥ 2     | Vehicle ≥ 1   | Accent ≥ 1    | All four      |
+| ------- | ------------- | ------------- | ------------- | ------------- | ------------- |
+| desktop | 78.7 → 72.6 % | 60.6 → 58.0 % | 43.3 → 58.6 % | 86.3 → 83.4 % | 23.0 → 24.8 % |
+| phone   | 78.7 → 74.8 % | 47.4 → 45.2 % | 43.3 → 58.6 % | 83.1 → 80.4 % | 17.8 → 19.4 % |
+| low     | 78.7 → 76.4 % | 33.8 → 32.9 % | 43.3 → 58.6 % | 71.0 → 67.3 % | 10.4 → 11.4 % |
+
+`npm run density:bays` (desktop, 962 frames with at least 4 bays): at most 5 identical bays 26.2 → 63.8 %, at least 3 colours 54.2 → 76.7 %, run median 7 → 5, p90 12 → 10, longest 22.
+
 ## Loop log
 
 | Date       | Branch               | Item                                                                                  | Before                    | After                             | Notes                                |
@@ -327,6 +371,7 @@ Shares of close-chase frames on desktop: people 86.2 to 83.0 %, trees 74.2 to 57
 | 2026-12-06 | feat/passport        | Landmark passport: stamps, gold, marked customers, garage tab                         | —                         | —                                 | Feature only; no measurement         |     |
 | 2026-12-06 | feat/shortcuts       | Real shortcuts: seven London set pieces, tracker, Shortcut tip, signs, minimap dashes | —                         | —                                 | Feature only; no measurement         |
 | 2026-12-06 | p3-baseline          | Fidelity Phase 3 baseline: rows 5, 8 and 9, cost and street counts                    | —                         | [[#Phase 3 baseline]]             | row 9 is 1 on all four presets       |
+| 2026-12-07 | feat/fidelity-phase3 | Fidelity Phase 3: ledges, plots, depth kit, markings, furniture, trees, dressing      | [[#Phase 3 baseline]]     | [[#Phase 3 result]]               | gate not met; rows 5 and 9 miss      |
 
 ## Related
 
