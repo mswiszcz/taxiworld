@@ -40,22 +40,23 @@ import { batchByChunk } from "./groundChunks.ts";
 import { GROUND_LAYERS, groundOcclusionGeometry } from "./groundOcclusion.ts";
 import { eventDressing, type EventFigure } from "./eventDressing.ts";
 import { FIGURE_CAPS, ShutZones, protestCap, type FigureCaps } from "./eventLayout.ts";
-import { dressed } from "./figures.ts";
+import { motionRows, protestMotion } from "./crowdMotion.ts";
+import { dressed, figureLayer } from "./figures.ts";
+import { crowdRig } from "./models/crowdRig.ts";
 import { InstanceLayer } from "./instanceLayer.ts";
 import { LONDON_LANDMARKS, fountainSpots, landmarkModelNames, planLandmarks } from "./landmarks.ts";
 import { LandmarkView } from "./landmarkView.ts";
 import { bakeModel, bakeSingle, type BakedModel } from "./modelBake.ts";
 import { withVertexAo } from "./vertexAo.ts";
-import { crowdMaterial } from "./models/crowdMaterial.ts";
 import { reflectSky } from "./models/parts.ts";
-import { pedestrianFigure } from "./models/people.ts";
+import { figureGeometry } from "./models/people.ts";
 import { loadPropAtlas } from "./propAtlas.ts";
 import type { QualityProfile } from "./quality.ts";
 import { mainRiver, riverPath, riverTerrainMask, waterExits } from "./river.ts";
 import { sinkRoadBed } from "./roadBed.ts";
 import { ShortcutMarkers } from "./shortcutMarkers.ts";
 import { loadSky } from "./sky.ts";
-import { SCATTER_KINDS, scatterStreetLife, type ScatterKind } from "./scatter.ts";
+import { SCATTER_KINDS, scatterStreetLife } from "./scatter.ts";
 import {
   blocksGeometry,
   exitRects,
@@ -66,13 +67,21 @@ import {
   setHaze,
 } from "./skyline.ts";
 import { Smashables, SMASHABLE_MODELS } from "./smashables.ts";
-import { StreetLife } from "./streetLife.ts";
+import { StreetLife, type StreetLifeKind } from "./streetLife.ts";
+import { waterfrontProps, type WaterfrontProp } from "./waterfrontProps.ts";
 import { buildTerrainGeometry, meshHeight, waterSurfaceLevel } from "./terrainGeometry.ts";
 import { hazardTexture, waterTexture } from "./textures.ts";
 
 const TERRAIN_MARGIN = 900;
 export const EVENT_DRESSING = "event-dressing";
 const AMBIENT_MODELS = ["boat_tour", "boat_small", "gull"];
+const WATERFRONT_MODELS: readonly WaterfrontProp["kind"][] = [
+  "embankment_lamp",
+  "pier",
+  "boat_sail",
+];
+const LAMP_SPACING = 18;
+const PIER_SEED = 6;
 const BIG_LANDMARK_KEEPOUT = 16;
 const WATER_REFLECTION = 1;
 
@@ -81,6 +90,7 @@ export const CITY_MODELS: readonly string[] = [
   "fountain",
   "palace_pinnacle",
   ...SCATTER_KINDS,
+  ...WATERFRONT_MODELS,
   ...new Set(Object.values(SMASHABLE_MODELS).map(({ model }) => model)),
   ...CLOSURE_MODELS,
   ...AMBIENT_MODELS,
@@ -401,8 +411,8 @@ export class CityView {
       keepouts,
     );
     this.trees = items.filter((item) => item.kind.startsWith("tree")).map((item) => item.position);
-    const scatterModels = new Map<ScatterKind, BakedModel>();
-    for (const kind of SCATTER_KINDS) {
+    const scatterModels = new Map<StreetLifeKind, BakedModel>();
+    for (const kind of [...SCATTER_KINDS, ...WATERFRONT_MODELS]) {
       const model = models.get(kind);
       if (model) scatterModels.set(kind, bakeModel(model));
     }
@@ -411,9 +421,18 @@ export class CityView {
       world.waterfront?.sample(x, y, streetGround)
         ? streetGround.height
         : this.surface.surfaceHeight(x, y);
+    const standing = waterfrontProps(geometry.parapetRuns, {
+      lampSpacing: LAMP_SPACING,
+      density: settings.density,
+      piers: settings.piers,
+      waterLevel: (river ? this.surface.waterLevel(river.polygon) : grid.waterLevel) + WATER_LIFT,
+      seed: PIER_SEED,
+      river: river?.polygon ?? [],
+    });
     this.streetLife = new StreetLife(items, scatterModels, propAtlas, streetHeight, {
       radius: settings.scatterRadius,
       shadows,
+      standing,
     });
     for (const { solid, glow } of scatterModels.values()) {
       solid?.dispose();
@@ -546,20 +565,20 @@ export class CityView {
   private addEventCrowd(crowd: readonly EventFigure[], shadows: boolean): void {
     const layers = new Map<number, InstanceLayer>();
     const colours = { skin: 0, hair: 0, top: 0, bottom: 0 };
+    const { table } = crowdRig();
     for (const { variant, look, at } of crowd) {
       let layer = layers.get(variant);
       if (!layer) {
-        const geometry = pedestrianFigure(variant);
-        layer = new InstanceLayer(this.root, geometry, crowdMaterial, {
-          zoned: true,
-          castShadow: shadows,
-          receiveShadow: true,
-          name: EVENT_DRESSING,
-        });
+        const geometry = figureGeometry(variant);
+        layer = figureLayer(this.root, geometry, { cast: shadows, receive: true }, EVENT_DRESSING);
         layers.set(variant, layer);
         this.owned.push(layer, geometry);
       }
-      layer.pushZoned(at, dressed(variant, look, undefined, colours));
+      layer.pushZoned(
+        at,
+        dressed(variant, look, undefined, colours),
+        motionRows(table, protestMotion(look)),
+      );
     }
     for (const layer of layers.values()) layer.end();
   }

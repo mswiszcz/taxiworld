@@ -8,6 +8,10 @@ the high model's base colour times its own ambient occlusion onto it (selected-t
 no lights, so the game still does the lighting). Faces of glowing materials bake their emission colour
 and keep a separate emissive material, so the client draws them unlit.
 
+`SWATCHED` props (the embankment lamp, the pier, the moored sailing boat) are not baked: every face of a role is mapped onto one
+flat texel of that role's colour, found in the region of an existing prop (`SWATCHES`), so they cost no atlas space.
+Their faces are smooth so the exporter shares vertices: the client draws props flat-shaded, normals unused.
+
 Writes `<name>.glb` per prop (UVs, untextured white materials `props_atlas` and `props_glow`), the lossless
 atlas `tools/art/source/props_atlas.png`, and `props_atlas-1024/512/256.ktx2` in `<textures_dir>`, encoded by
 tools/art/ktx2.sh; the client loads one KTX2 per quality profile.
@@ -23,7 +27,9 @@ import sys
 
 import bmesh
 import bpy
+import numpy as np
 from mathutils import Vector
+from numpy.lib.stride_tricks import sliding_window_view
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -53,6 +59,18 @@ KTX2_ENCODER = os.path.join(REPO, "tools", "art", "ktx2.sh")
 UNBAKED = (0.18, 0.18, 0.18, 1.0)
 AO_STRENGTH = 0.55
 GLOW_ROLES = {"glow", "lamp_glow", "poster_sky", "poster_warm", "poster_tower"}
+SWATCHES = {
+    "stone": ("planter", "#E8D2A4"),
+    "iron": ("lamp_post", "#1E2124"),
+    "lamp_glow": ("lamp_post", "#FFB23A"),
+    "trunk": ("tree_tall", "#7A5233"),
+    "white": ("stall", "#FFFFFF"),
+    "pillar_red": ("phone_box", "#D21F1A"),
+}
+"""role -> (prop whose atlas region holds the colour, wanted sRGB colour)."""
+SWATCH_WINDOWS = (8, 5, 3)
+SWATCH_SPREAD = 0.04
+SWATCH_DISTANCE = 0.3
 
 
 def drop_floor(obj):
@@ -114,6 +132,134 @@ def column(name, rings, seed, segments=8, jitter=0.1):
     bm.faces.new(loops[-1])
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     return _object(name, bm, M("leaf"))
+
+
+CUBE = {
+    "-x": ((0, 0, 0), (0, 0, 1), (0, 1, 1), (0, 1, 0)),
+    "+x": ((1, 0, 0), (1, 1, 0), (1, 1, 1), (1, 0, 1)),
+    "-y": ((0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)),
+    "+y": ((0, 1, 0), (0, 1, 1), (1, 1, 1), (1, 1, 0)),
+    "-z": ((0, 0, 0), (0, 1, 0), (1, 1, 0), (1, 0, 0)),
+    "+z": ((0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)),
+}
+
+
+def cuboid(name, low, high, role, faces, taper=1.0):
+    """Box from corner `low` to `high` with only the named `faces`; `taper` scales the top about its centre."""
+    centre = [(low[i] + high[i]) / 2 for i in range(2)]
+
+    def corner(ix, iy, iz):
+        scale = taper if iz else 1.0
+        x = centre[0] + ((high[0] if ix else low[0]) - centre[0]) * scale
+        y = centre[1] + ((high[1] if iy else low[1]) - centre[1]) * scale
+        return (x, y, high[2] if iz else low[2])
+
+    bm = bmesh.new()
+    verts = {}
+    for face in faces:
+        bm.faces.new([verts.setdefault(c, bm.verts.new(corner(*c))) for c in CUBE[face]])
+    return _object(name, bm, M(role))
+
+
+def pyramid(name, base, half, height, role):
+    bm = bmesh.new()
+    ring = [bm.verts.new((x * half, y * half, base)) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    apex = bm.verts.new((0, 0, base + height))
+    for i in range(4):
+        bm.faces.new((ring[i], ring[(i + 1) % 4], apex))
+    return _object(name, bm, M(role))
+
+
+def embankment_lamp():
+    sides = ("-x", "+x", "-y", "+y")
+    return [
+        cuboid("foot", (-0.2, -0.2, 0.0), (0.2, 0.2, 0.42), "stone", sides, taper=0.6),
+        cuboid("shaft", (-0.11, -0.11, 0.4), (0.11, 0.11, 2.56), "iron", sides, taper=0.75),
+        cuboid("collar", (-0.18, -0.18, 1.0), (0.18, 0.18, 1.28), "iron", sides, taper=0.6),
+        cuboid("lantern", (-0.28, -0.28, 2.55), (0.28, 0.28, 3.0), "lamp_glow", sides, taper=1.12),
+        cuboid("lantern_base", (-0.28, -0.28, 2.55), (0.28, 0.28, 2.55), "iron", ("-z",)),
+        pyramid("cap", 3.0, 0.28 * 1.12, 0.2, "iron"),
+    ]
+
+
+def beam(name, start, end, half, role):
+    """Square beam of side `2 * half` from `start` to `end`, sides only."""
+    a, b = Vector(start), Vector(end)
+    axis = (b - a).normalized()
+    across = axis.cross(Vector((0, 0, 1)))
+    across = across.normalized() if across.length > 1e-6 else Vector((1, 0, 0))
+    up = across.cross(axis)
+    corners = [(across * su + up * sv) * half for su, sv in ((1, 1), (-1, 1), (-1, -1), (1, -1))]
+    bm = bmesh.new()
+    low = [bm.verts.new(a + c) for c in corners]
+    high = [bm.verts.new(b + c) for c in corners]
+    for j in range(4):
+        k = (j + 1) % 4
+        bm.faces.new((low[k], low[j], high[j], high[k]))
+    return _object(name, bm, M(role))
+
+
+def pier():
+    """Viewing jetty. Origin: middle of the shore end at the coping top; +X out over the river."""
+    length, half, deck = 8.0, 1.5, 0.15
+    post, rail_top, bar = 0.1, deck + 1.0, 0.18
+    pile, pile_bottom = 0.225, deck - 30.3
+    rail_y = half - post
+    parts = [cuboid("deck", (0, -half, -deck), (length, half, deck), "trunk", ("-x", "+x", "-y", "+y", "-z", "+z"))]
+    for side in (-1, 1):
+        y = side * rail_y
+        parts.append(cuboid(f"rail{side}", (0, y - bar / 2, rail_top - bar), (length, y + bar / 2, rail_top), "trunk", ("-x", "+x", "-y", "+y", "-z", "+z")))
+        for x in (post, length / 2, length - post):
+            parts.append(cuboid(f"post{side}{x}", (x - post, y - post, deck), (x + post, y + post, rail_top - bar), "trunk", ("-x", "+x", "-y", "+y")))
+    end = length - post
+    parts.append(cuboid("rail_end", (end - bar / 2, -rail_y + bar / 2, rail_top - bar), (end + bar / 2, rail_y - bar / 2, rail_top), "trunk", ("-x", "+x", "-z", "+z")))
+    piles = [(x, side * (half - pile)) for x in (length / 2, length - pile) for side in (-1, 1)]
+    for x, y in piles:
+        parts.append(cuboid(f"pile{x}{y}", (x - pile, y - pile, pile_bottom), (x + pile, y + pile, -deck), "iron", ("-x", "+x", "-y", "+y")))
+    high, low = -deck - 0.3, -deck - 3.9
+    for p, q in ((piles[0], piles[2]), (piles[1], piles[3]), (piles[2], piles[3])):
+        parts.append(beam(f"brace{p}{q}a", (*p, high), (*q, low), 0.125, "iron"))
+        parts.append(beam(f"brace{p}{q}b", (*p, low), (*q, high), 0.125, "iron"))
+    return parts
+
+
+def boat_sail():
+    """Small moored sailing boat. Origin: hull centre at the waterline; +X is the bow."""
+    sheer = [(-2.9, 0.8, 0.65), (0.3, 1.0, 0.7), (2.0, 0.6, 0.8), (3.0, 0.0, 0.92)]
+    keel = [(-2.7, 0.6, -0.35), (0.3, 0.7, -0.35), (1.9, 0.3, -0.35), (2.6, 0.0, -0.35)]
+
+    def ring(points):
+        return [*points, *[(x, -y, z) for x, y, z in reversed(points[:-1])]]
+
+    top = ring(sheer)
+    stripe = [(x, y, z - 0.22) for x, y, z in top]
+    bottom = ring(keel)
+    bm_parts = []
+    for name, upper, lower, role in (("stripe", top, stripe, "pillar_red"), ("hull", stripe, bottom, "white")):
+        bm = bmesh.new()
+        hi = [bm.verts.new(p) for p in upper]
+        lo = [bm.verts.new(p) for p in lower]
+        for j in range(len(hi)):
+            k = (j + 1) % len(hi)
+            bm.faces.new((lo[k], lo[j], hi[j], hi[k]))
+        bm_parts.append(_object(name, bm, M(role)))
+    deck = bmesh.new()
+    deck.faces.new([deck.verts.new(p) for p in reversed(top)])
+    bm_parts.append(_object("deck", deck, M("white")))
+    mast, boom = 0.4, 1.45
+    return [
+        *bm_parts,
+        cuboid("cabin", (-1.5, -0.55, 0.6), (0.1, 0.55, 1.15), "white", ("-x", "+x", "-y", "+y", "+z")),
+        face_quad("window_l", [(-0.1, 0.56, 0.82), (-1.3, 0.56, 0.82), (-1.3, 0.56, 1.0), (-0.1, 0.56, 1.0)], "iron"),
+        face_quad("window_r", [(-1.3, -0.56, 0.82), (-0.1, -0.56, 0.82), (-0.1, -0.56, 1.0), (-1.3, -0.56, 1.0)], "iron"),
+        beam("mast", (mast, 0, 0.7), (mast, 0, 7.7), 0.07, "iron"),
+        beam("boom", (mast, 0, boom), (-2.6, 0, boom), 0.05, "iron"),
+        pane("mainsail", [(mast - 0.1, 0, boom + 0.08), (-2.55, 0, boom + 0.08), (mast - 0.1, 0, 7.5)], "white"),
+        pane("jib", [(mast + 0.12, 0, 1.25), (2.85, 0, 0.98), (mast + 0.12, 0, 6.6)], "white"),
+    ]
+
+
+SWATCHED = {"embankment_lamp": embankment_lamp, "pier": pier, "boat_sail": boat_sail}
 
 
 def lamp_post_low():
@@ -322,23 +468,65 @@ def export_materials():
     return mats
 
 
-def build_low(name):
-    build = LOW[name][0]
-    obj = join(name, build())
+def build_low(name, parts):
+    obj = join(name, parts)
     triangulate_ngons(obj)
-    glow = [m is not None and m.name in GLOW_ROLES for m in obj.data.materials]
-    flags = [glow[p.material_index] for p in obj.data.polygons]
+    roles = [obj.data.materials[p.material_index].name for p in obj.data.polygons]
+    flags = [role in GLOW_ROLES for role in roles]
     obj.data.materials.clear()
     obj.data.materials.append(M("iron"))
     obj.data.materials.append(M("glow"))
     for poly, lit in zip(obj.data.polygons, flags):
         poly.material_index = 1 if lit else 0
-    return obj
+    return obj, roles
 
 
 def set_materials(obj, mats):
     obj.data.materials[0] = mats[False]
     obj.data.materials[1] = mats[True]
+
+
+def swatch_texels(path, regions):
+    """role -> UV of the centre of a flat window of the role's colour inside its prop's region.
+
+    Tries the widest window first, so the colour survives the smaller KTX2 levels; falls back to the
+    texel whose colour distance plus spread is lowest."""
+    image = bpy.data.images.load(path)
+    width, height = image.size
+    pixels = np.empty(width * height * 4, dtype=np.float32)
+    image.pixels.foreach_get(pixels)
+    bpy.data.images.remove(image)
+    rgb = pixels.reshape(height, width, 4)[:, :, :3]
+    texels = {}
+    for role, (prop, color) in SWATCHES.items():
+        x, y, side = regions[prop]
+        crop = rgb[y : y + side, x : x + side]
+        target = np.array([int(color[i : i + 2], 16) / 255 for i in (1, 3, 5)], dtype=np.float32)
+        for window in SWATCH_WINDOWS:
+            size = 2 * window + 1
+            windows = sliding_window_view(crop, (size, size), axis=(0, 1))
+            centre = crop[window : side - window, window : side - window]
+            spread = np.abs(windows - centre[..., None, None]).max(axis=(2, 3, 4))
+            distance = np.abs(centre - target).sum(axis=2)
+            fit = (spread <= SWATCH_SPREAD) & (distance <= SWATCH_DISTANCE)
+            score = np.where(fit, distance, np.inf) if fit.any() else distance + spread
+            row, col = np.unravel_index(np.argmin(score), score.shape)
+            if fit.any():
+                break
+        px, py = x + window + col, y + window + row
+        print(f"[atlas] swatch {role}: texel {px},{py} window {window} spread {spread[row, col]:.3f} colour {np.round(centre[row, col] * 255)}")
+        texels[role] = ((px + 0.5) / width, (py + 0.5) / height)
+    return texels
+
+
+def build_swatched(name, texels):
+    obj, roles = build_low(name, SWATCHED[name]())
+    uvs = obj.data.uv_layers.new(name="UVMap")
+    for poly, role in zip(obj.data.polygons, roles):
+        poly.use_smooth = True
+        for loop in poly.loop_indices:
+            uvs.data[loop].uv = texels[role]
+    return obj
 
 
 def surface_area(obj):
@@ -519,7 +707,7 @@ def main():
     for name in LOW:
         highs[name] = HIGH[name]()
         highs[name].name = f"{name}_high"
-        lows[name] = build_low(name)
+        lows[name], _ = build_low(name, LOW[name][0]())
         if previews:
             export_glb(os.path.join(previews, f"high-{name}.glb"), highs[name], texcoords=False)
     regions = layout({name: surface_area(low) * LOW[name][2] for name, low in lows.items()})
@@ -540,12 +728,14 @@ def main():
     if previews:
         for name, low in lows.items():
             export_glb(os.path.join(previews, f"low-{name}.glb"), low)
-    bake_vertex_ao(list(lows.values()))
+    texels = swatch_texels(ATLAS_PNG, regions)
+    swatched = {name: build_swatched(name, texels) for name in SWATCHED}
+    bake_vertex_ao([*lows.values(), *swatched.values()])
     plain = export_materials()
-    for name, low in lows.items():
+    for name, low in {**lows, **swatched}.items():
         set_materials(low, plain)
         size = export_glb(os.path.join(models, f"{name}.glb"), low)
-        print(f"[atlas] {name}.glb {size / 1024:.1f} KB")
+        print(f"[atlas] {name}.glb {size / 1024:.1f} KB, {triangles([low])} tris")
     if previews:
         for name, low in lows.items():
             set_materials(low, bake_mats)

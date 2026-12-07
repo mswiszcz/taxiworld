@@ -108,6 +108,12 @@ export function screenBox({ data, width, height }: Frame): ScreenBox | undefined
   };
 }
 
+export function maskCover({ data, width, height }: Frame): number {
+  let opaque = 0;
+  for (let k = 3; k < data.length; k += 4) if (data[k] !== 0) opaque++;
+  return opaque / (width * height);
+}
+
 export function probeColour(
   { data, width, height }: Frame,
   [x, y, w, h]: ProbeBox,

@@ -341,23 +341,50 @@ A figure has four zones the game recolours per person: `skin`, `hair`, `top` and
 Two colours are compared by hue first: the distance is the turn between their hues plus 0.7 of their difference in lightness (`colour_distance`). A shaded fold or the darker ribbing of a jacket stays with its garment, while black, grey and white stay apart.
 
 1. **Skin reference:** the main colour of the face (the front of the head between the top of the neck and the eye line) taken together with the hands, so sunglasses do not outweigh the skin around them.
-2. **Skin:** every face within 0.12 of that reference, wherever it is. Bare arms and bare legs are therefore skin, not top or bottom.
+2. **Skin:** every face within 0.12 of that reference, wherever it is. Bare arms and bare legs are therefore skin, not top or bottom. On the face the limit is 0.3: a jaw in the shadow of the chin is still skin, and nothing else there has a skin hue.
 3. **Hair:** the main colour of the head outside the face. A cap that covers more of the head than the hair does becomes the `hair` zone, and the hair under it is `detail`.
 4. **Bottom:** the main colour of the legs down to the shoes together with the front of the trunk below the chest, which is most of a pair of high shorts. The colour of the arms and the chest is left out, so a long shirt does not win.
 5. **Top:** the main colour of the arms and the front of the trunk, leaving out the colours of hair and bottom. A backpack covers the back, so the back does not count.
-6. **Every other face** joins the zone of its own region if it has that zone's colour (within 0.15), or the neighbouring zone near the line between them: a waistband above the hip joints is `bottom`, a hem below them is `top`, long hair on the shoulders and down the back is `hair`, trouser ends on the shoes are `bottom`. Nothing on the face is `hair`. The rest is `detail`.
+6. **Every other face** joins the zone of its own region if it has that zone's colour (within 0.15), or the neighbouring zone near the line between them: a waistband above the hip joints is `bottom`, a hem below them is `top`, long hair on the shoulders and down the back is `hair`, trouser ends on the shoes are `bottom`. A collar standing up to 4 % of the height above the top of the neck is `top`. Between the shoulders and the top of the neck hair is tried before top, so the ends of hair in the top's own colour stay `hair`. On the face only a fringe above the brow line (52 % of the way from the neck to the crown) can be `hair`; glasses and brows below it never are. The rest is `detail`.
 7. **Hem faces:** a low-poly face on a hem holds two colours, the sleeve and the arm, so its own colour is no zone's. It is asked again texel by texel (`texel_vote`): when at least 60 % of its texels have the colour of skin or of a zone its region may join, it joins the zone most of them have. Without this rule such a face stayed `detail` and showed as a speck of the old colour on a recoloured person.
+8. **Cuffs:** a face on an arm that is still `detail` joins `top` when it is within 0.22 of the top's colour. A turned-up sleeve end is a lighter shade of its shirt, and a fare colour has to cover it. The trunk keeps the 0.15 limit, so a second layer there stays `detail`.
 
 "Main colour" is the largest group of faces within 0.15 of one another, counted by area. So a top and a bottom of the same colour are still two zones, and of an open shirt over a white T-shirt only the bigger one is tinted. Zones are per triangle: a small print on a garment (a star on a crop top) sits inside `top` triangles, turns grey with them and survives only as a lighter or darker mark.
 
-- **In the texture:** the texels of a zone become grey. A texel of the zone's median colour becomes 0.8 and lighter and darker texels scale with their brightness, so painted folds stay while the instance colour reads true. `detail` texels stay as baked. In a hem face (rule 7) a texel with the colour of another zone becomes plain 0.8, so the whole face takes its zone's colour (`neutral_texel`). Skin faces are the exception: the marks on skin are brows, pupils and glasses, and they keep their shade.
+- **In the texture:** the texels of a zone become grey. A texel of the zone's median colour becomes 0.8 and lighter and darker texels scale with their brightness, so painted folds stay while the instance colour reads true. `detail` texels stay as baked. A texel with the colour of another zone is the far side of a hem or a hairline, so it becomes plain 0.8 and the whole face takes its zone's colour (`neutral_texel`). Without this the neck of `ped_cap_man` kept brown stripes of his hair. Skin on the face is the exception (`marked_faces`): the marks there are brows, pupils and glasses, and they keep their shade.
 - **In the file:** each zone is its own white material named `skin`, `hair`, `top`, `bottom` or `detail`, which the game turns into a per-vertex zone ([[Vehicles and Characters#Drawing]]). The colours the zones had before are in `asset.extras.zones` of both files, for example `{"skin": "#f7ede5", "hair": "#89613f", "top": "#f3aa59", "bottom": "#5989e7"}`.
 - **Hair may be missing:** a bald head or one under a hat has no `hair` zone, and the file has no `hair` material.
 - **Skin, top and bottom must exist.** Otherwise intake refuses the figure and names it: `ped_casual_man: no faces in the bottom zone; a crowd figure needs skin, top and bottom, see docs/art/Model Delivery.md`. The usual causes are a garment with a pattern and no main colour, or a face too dark or too small to give a skin reference. A `_far` name in the message means only the far mesh lost the zone.
 - **Skirts and long coats** bridge the legs, so the slice that finds the crotch finds the hem instead. A crotch found below 36 % of the height falls back to 46 % (`crowd_landmarks`), which keeps the hip joints, the leg bones and the `bottom` region in place.
 
 > [!warning] Over the size call
-> Near files are 30 to 34 KB and far files 17 to 19 KB: 303 KB for the twelve, against the 250 KB the design called for. The atlas is 133 KB at 1,024 px and 54 KB at 512 px (the lossless 1,024 px source is about 530 KB); a player downloads one of the two. The old `pedestrians.glb` was 86 KB, so people now cost 436 KB to download on desktop and 357 KB on phone and low, 350 KB and 271 KB more. About 8 KB of each file is JSON (the 18 bones, five materials, 25 accessors). A near figure has about 880 vertices for 600 triangles, because every UV island and zone border splits them; each vertex costs 20 bytes.
+> Near files are 30 to 34 KB and far files 17 to 19 KB: 302 KB for the twelve, against the 250 KB the design called for. The atlas is 125 KB at 1,024 px and 50 KB at 512 px (the lossless 1,024 px source is about 530 KB); a player downloads one of the two. The old `pedestrians.glb` was 86 KB, so people now cost 427 KB to download on desktop and 352 KB on phone and low, 341 KB and 266 KB more. About 8 KB of each file is JSON (the 18 bones, five materials, 25 accessors). A near figure has about 880 vertices for 600 triangles, because every UV island and zone border splits them; each vertex costs 20 bytes.
+
+## Crowd clips
+
+The crowd's animation is one Blender Python script, `tools/art/crowd_anims.py`. It is the source of truth: change a pose there and run
+
+```sh
+npm run art:crowd-anims
+```
+
+It writes `client/public/models/crowd_anims.glb`: the 18-bone skeleton with no mesh, and eight clips.
+
+| Clip      | Length | Keys | Loop | What                                               |
+| --------- | ------ | ---- | ---- | -------------------------------------------------- |
+| `idle`    | 4.0 s  | 12   | yes  | breathing, weight shift                            |
+| `walk`    | 1.0 s  | 16   | yes  | one full cycle over exactly 1 m, feet do not slide |
+| `chat`    | 4.8 s  | 24   | yes  | hand gesture, nod                                  |
+| `hail`    | 1.6 s  | 20   | yes  | arm waving overhead, one hop                       |
+| `cheer`   | 1.05 s | 12   | yes  | both arms pumping, hopping                         |
+| `leap`    | 0.5 s  | 10   | no   | crouch, arms up, knees tucked                      |
+| `recover` | 0.6 s  | 8    | no   | landing, arms out, standing up                     |
+| `sit`     | 1.0 s  | 1    | no   | seated passenger                                   |
+
+- Poses are written as turns about the figure's own axes (forward, left, up), each relative to the parent, so they do not depend on bone rolls and fit all six figures. Planted feet are solved with two-bone IK from where the foot must be on the ground.
+- The skeleton in the file stands at the reference landmarks (`CANON`), with every bone unrotated at rest. The game fits the clips to each figure's own joints ([[Vehicles and Characters#Drawing]]).
+- The file is written by hand, not by Blender's exporter: one time track per clip, rotations as 16-bit normalised quaternions, a translation track for the hips only, and no track for a bone that stays within 1.5° of rest. It is 37.9 KB (9 KB gzipped). The budget family is `crowd animation` in `budgets.json`.
+- To look at the clips, add `--strips <ped file> <folder>` after the output folder: it renders eight frames of every clip, from the side and from the front, on that figure with the game's own retarget.
 
 ## Dry run
 

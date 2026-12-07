@@ -27,8 +27,10 @@
         "door_l",
         "driver_seat",
         "steering_wheel",
-        "fx_exhaust_l",
-        "fx_exhaust_r",
+        "fx_exhaust_0_l",
+        "fx_exhaust_0_r",
+        "fx_exhaust_1_l",
+        "fx_exhaust_1_r",
         "fx_tail_l",
         "fx_tail_r",
         "fx_wheel_rl",
@@ -41,6 +43,7 @@
         "roadster.glb",
         "hatch.glb",
         "float.glb",
+        "icecream.glb",
         "ecar.glb",
         "cabrio.glb",
         "limo.glb",
@@ -60,40 +63,14 @@
         "door_l",
         "driver_seat",
         "steering_wheel",
-        "fx_exhaust_l",
-        "fx_exhaust_r",
+        "fx_exhaust_0_l",
+        "fx_exhaust_0_r",
+        "fx_exhaust_1_l",
+        "fx_exhaust_1_r",
         "fx_tail_l",
         "fx_tail_r",
         "fx_wheel_rl",
         "fx_wheel_rr"
-      ],
-      "materials": [
-        "paint_*",
-        "glass",
-        "light_head",
-        "light_brake",
-        "light_reverse",
-        "rim",
-        "plate",
-        "sign_#*"
-      ]
-    },
-    "car without anchors": {
-      "assets": ["icecream.glb"],
-      "trisPerRoot": 3000,
-      "heaviestTris": 3000,
-      "slots": ["spoiler", "rims", "tyres", "exhaust"],
-      "nodes": [
-        "body",
-        "wheel_fl",
-        "wheel_fr",
-        "wheel_rl",
-        "wheel_rr",
-        "steer_fl",
-        "steer_fr",
-        "door_l",
-        "driver_seat",
-        "steering_wheel"
       ],
       "materials": [
         "paint_*",
@@ -120,8 +97,10 @@
         "door_l",
         "driver_seat",
         "steering_wheel",
-        "fx_exhaust_l",
-        "fx_exhaust_r",
+        "fx_exhaust_0_l",
+        "fx_exhaust_0_r",
+        "fx_exhaust_1_l",
+        "fx_exhaust_1_r",
         "fx_tail_l",
         "fx_tail_r",
         "fx_wheel_rl",
@@ -143,6 +122,10 @@
       "trisPerRoot": 3000,
       "nodes": ["*_wheel_fl", "*_wheel_fr", "*_wheel_rl", "*_wheel_rr"],
       "materials": ["paint_*", "interior", "light_head", "light_brake"]
+    },
+    "crowd animation": {
+      "assets": ["crowd_anims.glb"],
+      "trisPerRoot": 0
     },
     "crowd figure far": {
       "assets": ["ped_*_far.glb"],
@@ -279,6 +262,10 @@
     "tree": {
       "assets": ["tree_round.glb", "tree_small.glb", "tree_tall.glb"],
       "trisPerRoot": 200
+    },
+    "waterfront prop": {
+      "assets": ["embankment_lamp.glb", "pier.glb", "boat_sail.glb"],
+      "trisPerRoot": 220
     }
   },
   "groups": {
@@ -286,11 +273,11 @@
       "families": [
         "cab",
         "car",
-        "car without anchors",
         "trike",
         "traffic",
         "crowd figure",
-        "crowd figure far"
+        "crowd figure far",
+        "crowd animation"
       ],
       "maxBytes": 2097152
     },
@@ -311,13 +298,7 @@
     }
   },
   "textures": {
-    "profiles": {
-      "desktop": 4096,
-      "phone": 2048,
-      "low": 2048
-    },
-    "strips": {
-      "textures/facade/maps": 10
-    }
+    "profiles": { "desktop": 4096, "phone": 2048, "low": 2048 },
+    "strips": { "textures/facade/maps": 10 }
   }
 }

@@ -317,8 +317,10 @@ def anchor_points():
     pipe = (-HALF_LENGTH - 0.2, 0.5, 0.33)
     lamp = (-HALF_LENGTH - 0.035, 0.66, 0.94)
     return {
-        "exhaust_l": pipe,
-        "exhaust_r": (pipe[0], -pipe[1], pipe[2]),
+        "exhaust_0_l": pipe,
+        "exhaust_0_r": (pipe[0], -pipe[1], pipe[2]),
+        "exhaust_1_l": (pipe[0], -pipe[1], pipe[2]),
+        "exhaust_1_r": (pipe[0], -pipe[1], pipe[2]),
         "tail_l": lamp,
         "tail_r": (lamp[0], -lamp[1], lamp[2]),
         "wheel_rl": (REAR_AXLE, TRACK, 0),

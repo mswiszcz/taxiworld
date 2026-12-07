@@ -328,6 +328,7 @@ export class Match {
     this.fauna = new Fauna({
       city,
       world,
+      crowd: scene.worldView.crowd,
       waterLevel: scene.cityView.surface.waterLevel,
       trees: scene.cityView.trees,
       quality: quality.name,

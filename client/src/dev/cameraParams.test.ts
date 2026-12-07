@@ -159,6 +159,42 @@ describe("the day parameter", () => {
   });
 });
 
+describe("the cab parameter", () => {
+  describe("with a placement and a landmark", () => {
+    it("keeps both when shared", () => {
+      const params = parseCameraParams("?cab=-3.5,-420,270&landmark=big-ben");
+      expect(params.cab).toEqual({ x: -3.5, y: -420, heading: -90 });
+      expect(params.landmark).toBe("big-ben");
+      expect(parseCameraParams(cameraSearch(params))).toEqual(params);
+    });
+  });
+
+  describe("without a cab", () => {
+    it("leaves both out of the URL", () => {
+      const search = cameraSearch(parseCameraParams("?x=1"));
+      expect(search).not.toContain("cab");
+      expect(search).not.toContain("landmark");
+    });
+  });
+
+  describe("with a malformed placement", () => {
+    it("rejects it", () => {
+      for (const cab of ["1,2", "1,2,3,4", "1,,3", "a,b,c", ""]) {
+        expect(() => parseCameraParams(`?cab=${cab}`)).toThrow(/"cab"/);
+      }
+    });
+  });
+
+  describe("with a capture shot", () => {
+    it("rejects it", () => {
+      expect(() => parseCameraParams("?shot=corner&cab=1,2,3")).toThrow(/places its own cab/);
+      expect(() => parseCameraParams("?shot=corner&landmark=big-ben")).toThrow(
+        /has its own landmark mask/,
+      );
+    });
+  });
+});
+
 describe("cameraSearch", () => {
   it("round-trips through parseCameraParams", () => {
     const params = { ...CAMERA_DEFAULTS, city: "london-westminster" as const, x: 12.3, yaw: -45 };

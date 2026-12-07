@@ -91,6 +91,12 @@ export const PROBES: Record<CameraShot, Partial<Record<ProbeName, ProbeBox>>> = 
   water: {},
 };
 
+export interface CabPlacement {
+  x: number;
+  y: number;
+  heading: number;
+}
+
 export interface CameraParams {
   city: CityId;
   shot?: CameraShot;
@@ -98,6 +104,8 @@ export interface CameraParams {
   car?: CarId;
   blur?: number;
   day?: string;
+  cab?: CabPlacement;
+  landmark?: string;
   profile: ProfileName;
   x: number;
   y: number;
@@ -156,6 +164,22 @@ function dayParam(query: URLSearchParams): string | undefined {
   return raw !== null && isDayKey(raw) ? raw : undefined;
 }
 
+function cabParam(query: URLSearchParams): CabPlacement | undefined {
+  const raw = query.get("cab");
+  if (raw === null) return undefined;
+  const parts = raw.split(",").map((part) => (part.trim() === "" ? NaN : Number(part)));
+  if (parts.length !== 3 || !parts.every(Number.isFinite)) {
+    throw new Error(`Camera parameter "cab" must be x,y,heading: ${raw}`);
+  }
+  const [x, y, heading] = parts as [number, number, number];
+  return { x, y, heading: wrapDegrees(heading) };
+}
+
+function landmarkParam(query: URLSearchParams): string | undefined {
+  const raw = query.get("landmark")?.trim();
+  return raw ? raw : undefined;
+}
+
 function wrapDegrees(degrees: number): number {
   return ((((degrees + 180) % 360) + 360) % 360) - 180;
 }
@@ -175,9 +199,14 @@ export function parseCameraParams(search: string): CameraParams {
   if (shot !== "free" && city !== "london") {
     throw new Error(`Camera shot "${shot}" uses the full "london" city`);
   }
+  const cab = cabParam(query);
+  if (cab && shot !== "free") throw new Error(`Camera shot "${shot}" places its own cab`);
   const view = shot === "free" ? CAMERA_DEFAULTS : SHOTS[shot];
   const day = dayParam(query);
   const blur = numberParam(query, "blur", 0);
+  const landmark = landmarkParam(query);
+  if (landmark && shot !== "free")
+    throw new Error(`Camera shot "${shot}" has its own landmark mask`);
   return {
     city,
     ...(shot === "free" ? {} : { shot }),
@@ -185,6 +214,8 @@ export function parseCameraParams(search: string): CameraParams {
     ...(car === "cabbie" ? {} : { car }),
     ...(blur > 0 ? { blur: clamp(blur, [0, 1]) } : {}),
     ...(day ? { day } : {}),
+    ...(cab ? { cab } : {}),
+    ...(landmark ? { landmark } : {}),
     profile: choice(query, "profile", PROFILE_NAMES, CAMERA_DEFAULTS.profile),
     x: numberParam(query, "x", view.x),
     y: numberParam(query, "y", view.y),
@@ -212,6 +243,11 @@ export function cameraSearch(params: CameraParams): string {
   if (params.car) query.set("car", params.car);
   if (params.blur) query.set("blur", round(params.blur));
   if (params.day) query.set("day", params.day);
+  if (params.cab) {
+    const { x, y, heading } = params.cab;
+    query.set("cab", [x, y, heading].map(round).join(","));
+  }
+  if (params.landmark) query.set("landmark", params.landmark);
   return query.toString();
 }
 

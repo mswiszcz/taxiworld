@@ -335,6 +335,16 @@ The marks and copy for the landmark passport. Rules: [[Game Rules#Passport]]. Co
 | Results line | One line under the wallet lines: `Passport n/total`, then `+k new`, `g gold` and `+N coins`, each part shown only when above zero. It is hidden when the shift added no stamp and no gold.                                                       |
 | Garage tiles | One tile per landmark on the page, in page order, with the landmark name. Each state has a shape and a label, not colour alone: not stamped (open circle, "not stamped"), stamped (filled circle, "stamped"), gold stamp (star, "gold stamp").   |
 
+## Garage showroom
+
+The garage is the cab in a night room, with the menus laid over it ([[Client#Garage]]). The room is built in code from boxes and planes (`render/showroomRoom.ts`). Its shell is dark purple: wall `#33264f`, skirting `#1f1832`, pillars `#4b3d6b`, floor `#474152` at 84% opacity. The floor shows a mirrored copy of the cab under it.
+
+- **Light colours**: the key light is near-white (`#fff1de`), so the paint reads close to its true colour. It is the only light that casts shadows. Cyan (`#3fe0ff`) and magenta (`#ff3fae`) come from the sides and behind, at low strength. A warm strip of ceiling lights and a faint warm pool on the floor finish the room.
+- **Panels**: the info card and the item tiles are translucent (`--glass`, 58% purple), so the cab shows through them. The panels for Challenges and Passport are more opaque (`--glass-strong`).
+- **Type**: display type is slanted by `--slant` (-10°) with the game's display face, the same as the rest of the UI. The top bar title and the rail labels use it.
+- **Buy stamp**: a finished buy, fit or removal stamps the tile with a word (`Bought`, `Fitted` or `Off`). The word scales from 2.4 times down to 1 over 0.32 s, and the card flashes gold for 0.5 s. Reduced motion removes both.
+- **Balance count**: spending coins counts the Cab Coins balance down to its new value over 0.6 s, with an ease-out curve.
+
 ## Related
 
 - [[Art Direction]]

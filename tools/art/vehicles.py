@@ -361,8 +361,10 @@ def anchor_points(s):
     lamp = (rear - 0.03, lamp_y, s.deck - (0.1 if s.light_bar else 0.13))
     track = s.half_width - 0.14
     return {
-        "exhaust_l": pipe,
-        "exhaust_r": pipe,
+        "exhaust_0_l": pipe,
+        "exhaust_0_r": pipe,
+        "exhaust_1_l": pipe,
+        "exhaust_1_r": pipe,
         "tail_l": lamp,
         "tail_r": (lamp[0], -lamp_y, lamp[2]),
         "wheel_rl": (s.rear_axle, track, 0),
