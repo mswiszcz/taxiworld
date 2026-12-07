@@ -553,11 +553,18 @@ describe("nitro", () => {
     expect(car.nitro).toBeCloseTo(NITRO.igniteMin / 2 - DT / NITRO.burnSeconds, 9);
   });
 
-  it("does not start in reverse", () => {
-    const car = cruising({ vx: -5 });
+  it("starts while rolling backward", () => {
+    const car = cruising({ vx: -3 });
     step(car, { nitro: true });
-    expect(car.boosting).toBe(false);
-    expect(car.nitro).toBe(1);
+    expect(car.boosting).toBe(true);
+  });
+
+  it("keeps a lit burn through a backward bounce", () => {
+    const car = cruising({ vx: -3, boosting: true, nitro: 0.5 });
+    const before = forwardSpeedOf(car);
+    step(car, { nitro: true });
+    expect(car.boosting).toBe(true);
+    expect(forwardSpeedOf(car)).toBeGreaterThan(before);
   });
 
   it("does not start while braking", () => {
@@ -626,6 +633,55 @@ describe("nitro", () => {
     expect(car.boosting).toBe(false);
     expect(speedOf(car)).toBeLessThan(spec.maxSpeed + 0.1);
     expect(speedOf(car)).toBeGreaterThanOrEqual(spec.maxSpeed - 1e-6);
+  });
+
+  describe("with a burn on sloped ground", () => {
+    const BURN_SECONDS = 10;
+    const PLAIN_SECONDS = 30;
+    const EXTENT = 2000;
+    const sloped = (slope: number) =>
+      emptyCity({
+        bounds: { minX: -EXTENT, minY: -EXTENT, maxX: EXTENT, maxY: EXTENT },
+        terrain: terrainOf((x) => 50 + slope * x, 16, EXTENT),
+      });
+    const capFor = (slope: number) =>
+      spec.maxSpeed * Math.min(Math.max(1 - slope * 1.5, 0.5), 1.25);
+    const run = (slope: number, burning: boolean) => {
+      const world = sloped(slope);
+      const car = createCarState([-1000, 0], 0, world);
+      car.vx = spec.maxSpeed;
+      let top = 0;
+      let lastSecondPeak = 0;
+      const steps = Math.round((burning ? BURN_SECONDS : PLAIN_SECONDS) / DT);
+      for (let tick = 0; tick < steps; tick++) {
+        if (burning) car.nitro = 1;
+        stepCar(car, { ...IDLE_INPUT, throttle: 1, nitro: burning }, spec, world, DT);
+        const speed = speedOf(car);
+        top = Math.max(top, speed);
+        if (tick >= steps - Math.round(1 / DT)) lastSecondPeak = Math.max(lastSecondPeak, speed);
+      }
+      return { top, lastSecondPeak };
+    };
+
+    it("holds the ceiling on flat ground", () => {
+      expect(run(0, true).top).toBeLessThanOrEqual(CEILING + 1e-6);
+    });
+
+    it.each([-0.05, -0.1, -1 / 6, -0.3])("caps the burn on slope %s", (slope) => {
+      const plain = run(slope, false).lastSecondPeak;
+      const burn = run(slope, true).top;
+      expect(burn).toBeLessThanOrEqual(CEILING + (plain - capFor(slope)) + 0.1);
+    });
+
+    it("keeps the burn under 1.4 × maxSpeed on the steepest downhill", () => {
+      expect(run(-1 / 6, true).top).toBeLessThan(spec.maxSpeed * 1.4);
+    });
+
+    it("burns above the cap uphill within the ceiling", () => {
+      const burn = run(0.1, true).top;
+      expect(burn).toBeGreaterThan(capFor(0.1));
+      expect(burn).toBeLessThanOrEqual(CEILING + 1e-6);
+    });
   });
 });
 

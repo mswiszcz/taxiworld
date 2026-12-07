@@ -947,7 +947,7 @@ export function stepCar(
   let forward = car.vx * fx + car.vy * fy;
   let lateral = -car.vx * fy + car.vy * fx;
   const grounded = !car.airborne;
-  car.boosting = burnsNitro(car, input, forward, grounded);
+  car.boosting = burnsNitro(car, input, grounded);
   if (!car.boosting) car.nitro = Math.min(1, car.nitro + NITRO.regenPerSecond * dt);
 
   if (grounded) {
@@ -955,13 +955,13 @@ export function stepCar(
     const slope = ground.gx * fx + ground.gy * fy;
     const cap = spec.maxSpeed * clamp(1 - slope * SLOPE_SPEED_LOSS, MIN_SPEED_CAP, MAX_OVERSPEED);
     forward = applyThrottle(forward, input, spec, cap, dt);
+    const limit = car.boosting ? spec.maxSpeed * MAX_OVERSPEED : cap;
     if (car.boosting) {
-      forward += spec.nitroThrust * dt;
+      forward = Math.max(forward, Math.min(limit, forward + spec.nitroThrust * dt));
       car.nitro = Math.max(0, car.nitro - dt / NITRO.burnSeconds);
       car.boosting = car.nitro > 0;
-    } else if (forward > cap) {
-      forward = cap + (forward - cap) * Math.exp(-OVERSPEED_DECAY * dt);
     }
+    if (forward > limit) forward = limit + (forward - limit) * Math.exp(-OVERSPEED_DECAY * dt);
     forward -= GRAVITY * SLOPE_GRAVITY * slope * dt;
     const sliding = car.drifting && Math.abs(input.steer) > 0.3;
     const grip = input.handbrake ? spec.driftGrip : sliding ? spec.driftGrip * 1.3 : spec.grip;
@@ -1082,8 +1082,8 @@ function applyThrottle(
   return Math.max(-spec.reverseSpeed, v);
 }
 
-function burnsNitro(car: CarState, input: DriveInput, forward: number, grounded: boolean): boolean {
-  if (!input.nitro || input.throttle < 0 || forward < 0 || car.nitro <= 0) return false;
+function burnsNitro(car: CarState, input: DriveInput, grounded: boolean): boolean {
+  if (!input.nitro || input.throttle < 0 || car.nitro <= 0) return false;
   return car.boosting || (grounded && car.nitro >= NITRO.igniteMin);
 }
 
