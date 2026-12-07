@@ -246,6 +246,7 @@ export interface Bump {
   x: number;
   y: number;
   z: number;
+  closing: number;
 }
 
 const BUMP_SLACK = 0.25;
@@ -284,6 +285,7 @@ export class BumpWatch {
           x: (a.x + b.x) / 2,
           y: (a.y + b.y) / 2,
           z: Math.max(a.z, b.z),
+          closing,
         });
       }
     }

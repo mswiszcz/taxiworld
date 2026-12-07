@@ -12,7 +12,7 @@ import { MATCH_MENU } from "../game/menuContext.ts";
 import { NITRO_SEGMENTS, type NitroView } from "../game/nitro.ts";
 import type { MinimapMode } from "../game/minimapMode.ts";
 import type { Objective } from "../game/objective.ts";
-import { tickToward } from "../game/presentation.ts";
+import { clockBonusLabel, tickToward } from "../game/presentation.ts";
 import { ComboMeter, TipStack, type TipEntry, type TipPanel } from "../game/tipStack.ts";
 import type { MissionCard } from "../game/wallet.ts";
 import { isTouchMode } from "../input/touchMode.ts";
@@ -31,6 +31,7 @@ import { Speedometer } from "./speedometer.ts";
 
 const TOAST_MS = 2600;
 const NOTICE_SECONDS = 1.5;
+const CLOCK_BONUS_SECONDS = 1.6;
 const BURST_MS = 1600;
 const LOW_TIME = 10;
 const NO_FARE_COLOR = "#9aa0ab";
@@ -153,6 +154,7 @@ export class Hud {
   private readonly prompt = el("button", { type: "button", class: "hud-prompt", hidden: true });
   private readonly toasts = el("div", { class: "hud-toasts", "aria-live": "polite" });
   private readonly notice = new TimedNotice(NOTICE_SECONDS);
+  private readonly clockBonus = new TimedNotice(CLOCK_BONUS_SECONDS);
   private readonly tipList = el("div", { class: "hud-tips", "aria-live": "polite" });
   private readonly tipNodes = new Map<number, HTMLElement>();
   private readonly tips = new TipStack();
@@ -270,6 +272,7 @@ export class Hud {
     const dt = Math.max(0, frame.time - this.now);
     this.now = frame.time;
     this.notice.tick(this.now);
+    this.clockBonus.tick(this.now);
     this.timerPanel.hidden = !frame.onShift;
     this.action.hidden = !frame.onShift;
     setText(this.timer, formatClock(frame.timeLeft));
@@ -307,6 +310,15 @@ export class Hud {
 
   setMaxMph(maxMph: number): void {
     this.speedometer.setMax(maxMph);
+  }
+
+  gainTime(seconds: number): void {
+    const label = clockBonusLabel(seconds);
+    if (!label) return;
+    const chip = el("span", { class: "hud-time-bonus ink", "aria-hidden": "true" }, label);
+    this.timerPanel.append(chip);
+    this.clockBonus.show(chip, this.now);
+    restart(this.timer, "is-bonus");
   }
 
   celebrateMission(): void {

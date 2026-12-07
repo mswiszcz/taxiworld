@@ -1,12 +1,18 @@
+import type { CarState } from "@taxiworld/shared";
 import { describe, expect, it, vi } from "vitest";
 import type { Sound } from "../audio/sound.ts";
 import type { Pose } from "../net/interpolation.ts";
 import type { CabFxInput } from "../render/vfx/cabFx.ts";
+import type { Bump } from "../render/vfx/comicWords.ts";
 import { CabFeel } from "./cabFeel.ts";
+import { IMPACT_COOLDOWN } from "./impact.ts";
 import type { LevelScene } from "./levelScene.ts";
 
 const DT = 1 / 60;
 const pose = { x: 0, y: 0, z: 0, heading: 0 } as Pose;
+const CLEAR = { hitWall: false, splashed: false };
+const WALL = { hitWall: true, splashed: false };
+const SPLASH = { hitWall: false, splashed: true };
 
 const cruising: CabFxInput = {
   speed: 20,
@@ -19,23 +25,44 @@ const cruising: CabFxInput = {
   turbo: false,
 };
 
-function feelFor(reducedMotion: boolean) {
+const car = (vx: number, vy = 0): Pick<CarState, "x" | "y" | "z" | "heading" | "vx" | "vy"> => ({
+  ...pose,
+  vx,
+  vy,
+});
+
+const bump = (overrides: Partial<Bump> = {}): Bump => ({
+  source: 7,
+  own: true,
+  seed: 1,
+  x: 0,
+  y: 2,
+  z: 0,
+  closing: 10,
+  ...overrides,
+});
+
+function feelFor() {
   const kick = vi.fn();
+  const jolt = vi.fn();
   const cue = vi.fn();
+  const impact = vi.fn();
+  const clash = vi.fn();
+  const scrape = vi.fn();
   const scene = {
-    reducedMotion,
-    camera: { kick },
-    effects: { teleported: vi.fn() },
+    camera: { kick, jolt },
+    effects: { teleported: vi.fn(), scrape, clash, splash: vi.fn() },
     words: { hit: vi.fn() },
+    waterSurface: () => 0,
   } as unknown as LevelScene;
-  const sound = { cue, thud: vi.fn() } as unknown as Sound;
-  return { feel: new CabFeel(scene, sound), kick, cue };
+  const sound = { cue, impact, thud: vi.fn() } as unknown as Sound;
+  return { feel: new CabFeel(scene, sound), kick, jolt, cue, impact, clash, scrape };
 }
 
 describe("CabFeel boost onset", () => {
   describe("when a dash starts", () => {
     it("kicks the camera once and whooshes", () => {
-      const { feel, kick, cue } = feelFor(false);
+      const { feel, kick, cue } = feelFor();
       feel.update(pose, { ...cruising, dashCooldown: 1 }, DT, 0, 0);
       feel.update(pose, { ...cruising, dashCooldown: 0.9 }, DT, 0, 0);
       expect(kick).toHaveBeenCalledTimes(1);
@@ -45,7 +72,7 @@ describe("CabFeel boost onset", () => {
 
   describe("when a nitro boost starts without a dash", () => {
     it("kicks the camera on that frame", () => {
-      const { feel, kick, cue } = feelFor(false);
+      const { feel, kick, cue } = feelFor();
       const fx = feel.update(pose, { ...cruising, turbo: true }, DT, 0, 0);
       expect(fx.onset).toBe(true);
       expect(kick).toHaveBeenCalledTimes(1);
@@ -53,19 +80,153 @@ describe("CabFeel boost onset", () => {
     });
 
     it("does not kick again while it lasts", () => {
-      const { feel, kick } = feelFor(false);
+      const { feel, kick } = feelFor();
       feel.update(pose, { ...cruising, turbo: true }, DT, 0, 0);
       feel.update(pose, { ...cruising, turbo: true }, DT, 0, 0);
       expect(kick).toHaveBeenCalledTimes(1);
     });
   });
+});
 
-  describe("with reduced motion", () => {
-    it("never kicks the camera", () => {
-      const { feel, kick, cue } = feelFor(true);
-      feel.update(pose, { ...cruising, turbo: true, dashCooldown: 1 }, DT, 0, 0);
+describe("CabFeel wall hits", () => {
+  describe("when the cab rams a wall", () => {
+    it("clangs louder the harder it hits", () => {
+      const soft = feelFor();
+      soft.feel.step(CLEAR, 10, car(10), 0, 0);
+      soft.feel.step(WALL, 10, car(-3), 0, 0);
+      const hard = feelFor();
+      hard.feel.step(CLEAR, 24, car(24), 0, 0);
+      hard.feel.step(WALL, 24, car(-7), 0, 0);
+      const strength = (spy: typeof soft.impact) => spy.mock.calls[0]![1] as number;
+      expect(soft.impact).toHaveBeenCalledWith("wall", expect.any(Number));
+      expect(strength(hard.impact)).toBeGreaterThan(strength(soft.impact));
+    });
+
+    it("rates a glancing touch below a head-on hit", () => {
+      const glancing = feelFor();
+      glancing.feel.step(CLEAR, 20, car(20, 2), 0, 0);
+      glancing.feel.step(WALL, 20, car(20, -0.6), 0, 0);
+      const headOn = feelFor();
+      headOn.feel.step(CLEAR, 20, car(20), 0, 0);
+      headOn.feel.step(WALL, 20, car(-6), 0, 0);
+      expect(glancing.impact.mock.calls[0]![1]).toBeLessThan(headOn.impact.mock.calls[0]![1]);
+    });
+
+    it("jolts the camera off the wall", () => {
+      const { feel, jolt, kick } = feelFor();
+      feel.step(CLEAR, 20, car(0, 20), 0, 0);
+      feel.step(WALL, 20, car(0, -6), 0, 0);
+      const [x, y] = jolt.mock.calls[0] as [number, number];
+      expect(x).toBeCloseTo(0);
+      expect(y).toBeLessThan(0);
+      expect(kick).toHaveBeenCalledWith(0, expect.any(Number));
+    });
+
+    it("jolts backwards on the very first step", () => {
+      const { feel, jolt } = feelFor();
+      feel.step(WALL, 20, car(-6), 0, 0);
+      expect(jolt.mock.calls[0]![0]).toBeLessThan(0);
+    });
+  });
+
+  describe("when the cab scrapes along a wall", () => {
+    it("clangs once for the whole contact", () => {
+      const { feel, impact } = feelFor();
+      for (let tick = 0; tick < 30; tick++) feel.step(WALL, 20, car(18), tick / 30, 0);
+      expect(impact).toHaveBeenCalledTimes(1);
+    });
+
+    it("stays quiet on a quick second touch", () => {
+      const { feel, impact, scrape } = feelFor();
+      feel.step(WALL, 20, car(18), 0, 0);
+      feel.step(CLEAR, 20, car(18), 0.03, 0);
+      feel.step(WALL, 20, car(18), IMPACT_COOLDOWN / 2, 0);
+      expect(scrape).toHaveBeenCalledTimes(2);
+      expect(impact).toHaveBeenCalledTimes(1);
+    });
+
+    it("clangs again after the cooldown", () => {
+      const { feel, impact } = feelFor();
+      feel.step(WALL, 20, car(18), 0, 0);
+      feel.step(CLEAR, 20, car(18), 0.03, 0);
+      feel.step(WALL, 20, car(18), IMPACT_COOLDOWN, 0);
+      expect(impact).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("when the cab touches a wall slowly", () => {
+    it("stays quiet and still", () => {
+      const { feel, impact, jolt, kick } = feelFor();
+      feel.step(CLEAR, 6.9, car(6.9), 0, 0);
+      feel.step(WALL, 6.9, car(-2), 0, 0);
+      expect(impact).not.toHaveBeenCalled();
+      expect(jolt).not.toHaveBeenCalled();
       expect(kick).not.toHaveBeenCalled();
-      expect(cue).toHaveBeenCalledWith("whoosh");
+    });
+  });
+});
+
+describe("CabFeel bumps", () => {
+  describe("when another car hits the cab", () => {
+    it("thumps, sparks and shoves the camera away", () => {
+      const { feel, impact, clash, jolt } = feelFor();
+      const hit = bump();
+      feel.bump(hit, pose, 0);
+      expect(impact).toHaveBeenCalledWith("bump", expect.any(Number));
+      expect(clash).toHaveBeenCalledWith(hit, 10);
+      const [x, y] = jolt.mock.calls[0] as [number, number];
+      expect(x).toBeCloseTo(0);
+      expect(y).toBeLessThan(0);
+    });
+
+    it("thumps louder at a higher closing speed", () => {
+      const { feel, impact } = feelFor();
+      feel.bump(bump({ closing: 4 }), pose, 0);
+      feel.bump(bump({ closing: 16 }), pose, 1);
+      expect(impact.mock.calls[0]![1]).toBeLessThan(impact.mock.calls[1]![1]);
+    });
+  });
+
+  describe("when bumps pile up", () => {
+    it("plays one for the pile", () => {
+      const { feel, impact, clash, jolt } = feelFor();
+      feel.bump(bump(), pose, 0);
+      feel.bump(bump({ source: 9 }), pose, IMPACT_COOLDOWN / 2);
+      expect(impact).toHaveBeenCalledTimes(1);
+      expect(clash).toHaveBeenCalledTimes(1);
+      expect(jolt).toHaveBeenCalledTimes(1);
+    });
+
+    it("stays quiet right after a wall hit", () => {
+      const { feel, impact } = feelFor();
+      feel.step(WALL, 20, car(-6), 0, 0);
+      feel.bump(bump(), pose, IMPACT_COOLDOWN / 2);
+      expect(impact).toHaveBeenCalledTimes(1);
+    });
+  });
+});
+
+describe("CabFeel splashes", () => {
+  describe("when the cab drops into the water", () => {
+    it("splashes once however long it sinks", () => {
+      const { feel, impact } = feelFor();
+      feel.step(SPLASH, 12, car(12), 0, 0);
+      feel.step(SPLASH, 12, car(12), 0.03, 0);
+      expect(impact).toHaveBeenCalledTimes(1);
+      expect(impact).toHaveBeenCalledWith("splash", expect.any(Number));
+    });
+
+    it("splashes right after a wall hit", () => {
+      const { feel, impact } = feelFor();
+      feel.step(WALL, 20, car(-6), 0, 0);
+      feel.step(SPLASH, 6, car(-6), 0.03, 0);
+      expect(impact).toHaveBeenLastCalledWith("splash", expect.any(Number));
+    });
+
+    it("splashes even at a standstill", () => {
+      const { feel, impact } = feelFor();
+      feel.step(SPLASH, 0, car(0), 0, 0);
+      expect(impact.mock.calls[0]![1]).toBeGreaterThan(0);
     });
   });
 });

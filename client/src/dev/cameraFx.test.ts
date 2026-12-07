@@ -39,6 +39,14 @@ describe("stageFx", () => {
     });
   });
 
+  describe("with the clash stage", () => {
+    it("shows a burst of sparks", () => {
+      const staged = stageFx("clash", contextFor());
+      expect(staged.count()).toBeGreaterThan(0);
+      staged.dispose();
+    });
+  });
+
   describe("with the splash stage", () => {
     it("needs the cab in water", () => {
       expect(() => stageFx("splash", contextFor())).toThrow("shot=water");

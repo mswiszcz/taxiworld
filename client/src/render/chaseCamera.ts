@@ -14,6 +14,7 @@ const KICK_FOV = 9;
 const KICK_DECAY = 3.5;
 const SHAKE_DECAY = 6;
 const SHAKE_METRES = 0.18;
+const JOLT_DECAY = 9;
 const TOP_SPEED = 45;
 const SMOOTH_RATE = 6;
 const AIR_RATE = 3;
@@ -82,6 +83,8 @@ export class ChaseCamera {
   private air = 0;
   private fovKick = 0;
   private shake = 0;
+  private joltX = 0;
+  private joltY = 0;
   private readonly target = new Vector3();
   private readonly pivot: Point3 = { x: 0, y: 0, z: 0 };
   private readonly desired: Point3 = { x: 0, y: 0, z: 0 };
@@ -112,8 +115,15 @@ export class ChaseCamera {
   }
 
   kick(fov: number, shake: number): void {
+    if (this.calm.matches) return;
     this.fovKick = Math.max(this.fovKick, fov);
-    if (!this.calm.matches) this.shake = Math.max(this.shake, shake);
+    this.shake = Math.max(this.shake, shake);
+  }
+
+  jolt(x: number, y: number): void {
+    if (this.calm.matches) return;
+    this.joltX = x;
+    this.joltY = y;
   }
 
   update(pose: ChasePose, drive: CameraDrive, dt: number, airborne = false): void {
@@ -133,6 +143,9 @@ export class ChaseCamera {
     this.air = MathUtils.lerp(this.air, airborne ? 1 : 0, 1 - Math.exp(-AIR_RATE * dt));
     this.fovKick *= Math.exp(-KICK_DECAY * dt);
     this.shake *= Math.exp(-SHAKE_DECAY * dt);
+    const joltLeft = Math.exp(-JOLT_DECAY * dt);
+    this.joltX *= joltLeft;
+    this.joltY *= joltLeft;
 
     const { framing, pivotHeight, raise } = this.fitted;
     const { distance, lag, height, airHeight, lookAhead, lookHeight } = framing;
@@ -146,10 +159,10 @@ export class ChaseCamera {
       z: pose.z + MathUtils.lerp(height, airHeight, this.air),
     });
     const { x, y, z } = this.boom.place(this.pivot, this.desired, dt, this.placed, raise);
-    toScene(x, y, z, this.camera.position);
+    toScene(x + this.joltX, y + this.joltY, z, this.camera.position);
     toScene(
-      pose.x + cos * lookAhead,
-      pose.y + sin * lookAhead,
+      pose.x + cos * lookAhead + this.joltX,
+      pose.y + sin * lookAhead + this.joltY,
       pose.z + lookHeight + AIR_LOOK_LIFT * this.air,
       this.target,
     );
@@ -170,6 +183,8 @@ export class ChaseCamera {
     this.boom.reset();
     this.fovKick = 0;
     this.shake = 0;
+    this.joltX = 0;
+    this.joltY = 0;
   }
 }
 

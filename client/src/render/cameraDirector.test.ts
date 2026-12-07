@@ -573,3 +573,28 @@ describe("CameraDirector driver shot", () => {
     });
   });
 });
+
+describe("CameraDirector impact jolts", () => {
+  function shoved(view: CameraView): number {
+    const rig = buildRig();
+    const { camera, director: cameraDirector } = director(view);
+    settle(cameraDirector, rig);
+    const rest = camera.position.clone();
+    cameraDirector.jolt(0.5, 0);
+    cameraDirector.update(rig, pose, PARKED, FRAME, false);
+    return camera.position.distanceTo(rest);
+  }
+
+  describe("with a chase view", () => {
+    it("shoves the camera", () => {
+      expect(shoved("close")).toBeGreaterThan(0.3);
+    });
+  });
+
+  describe("with a mounted view", () => {
+    it("stays on its mount", () => {
+      expect(shoved("hood")).toBeLessThan(1e-6);
+      expect(shoved("cockpit")).toBeLessThan(1e-6);
+    });
+  });
+});
