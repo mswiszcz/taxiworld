@@ -150,6 +150,7 @@ async function refreshSignIn(): Promise<void> {
 
 function landingShown(refresh: () => void): void {
   refreshLanding = refresh;
+  platform.loadingStop();
   if (signInPending) void refreshSignIn();
 }
 
@@ -274,6 +275,7 @@ function showPartyError(message: string): void {
   back.addEventListener("click", () => goHome());
   mount(screen.root, () => screen.dispose());
   screen.fail(message, back);
+  platform.loadingStop();
 }
 
 async function openParty(code: string | null, notice?: string): Promise<void> {

@@ -21,6 +21,7 @@ export const PRIVACY_NOTICE: readonly NoticeSection[] = [
     heading: "On your device",
     lines: [
       "Your browser's local storage keeps your session, cab name, car and persona, sound setting and last party code.",
+      "Your browser also caches city geometry locally so levels load faster.",
     ],
   },
   {

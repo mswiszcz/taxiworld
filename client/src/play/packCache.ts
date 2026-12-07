@@ -2,20 +2,30 @@ import { CITY_PACK_VERSION, type CityPackQuality, type LevelId } from "@taxiworl
 import { fetchCityPack } from "../app/api.ts";
 import { unpackCityPack, type BakedCityPack } from "../render/cityPack.ts";
 
-const DB_NAME = "taxiworld-city-packs";
+const DB_NAME = "poki_ignore_taxiworld_city_packs";
+const LEGACY_DB_NAME = "taxiworld-city-packs";
 const DB_VERSION = 1;
 const STORE_NAME = "packs";
 const MEMORY_LIMIT = 2;
 
 const bufferCache = new Map<string, Promise<ArrayBuffer | undefined>>();
 let dbPromise: Promise<IDBDatabase | null> | undefined;
+let legacyCleaned = false;
 
 function packKey(level: LevelId, quality: CityPackQuality, hash: string | undefined): string {
-  return `${level}:${quality}:${hash ?? "latest"}:v${CITY_PACK_VERSION}`;
+  return `poki_ignore:${level}:${quality}:${hash ?? "latest"}:v${CITY_PACK_VERSION}`;
 }
 
 function openDatabase(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === "undefined") return Promise.resolve(null);
+  if (!legacyCleaned) {
+    legacyCleaned = true;
+    try {
+      indexedDB.deleteDatabase(LEGACY_DB_NAME);
+    } catch {
+      // Best-effort cleanup of legacy unprefixed database.
+    }
+  }
   dbPromise ??= new Promise((resolve) => {
     try {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
@@ -145,7 +155,7 @@ export async function loadBakedCityPack(
     }
     const resolvedKey = packKey(level, quality, unpacked.cityHash);
     if (!bufferCache.has(resolvedKey)) touchMemory(resolvedKey, Promise.resolve(buffer));
-    void writeIdb(resolvedKey, `${level}:${quality}:`, buffer);
+    void writeIdb(resolvedKey, `poki_ignore:${level}:${quality}:`, buffer);
     return unpacked;
   } catch (error) {
     console.warn(`City pack "${level}/${quality}" failed; falling back to procedural`, error);
