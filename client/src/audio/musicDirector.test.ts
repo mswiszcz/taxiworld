@@ -95,9 +95,10 @@ describe("panicState", () => {
       expect(panicState(true, undefined)).toBe(false);
     });
 
-    it("is not panic when the clock is at zero", () => {
+    it("keeps the prior state at zero", () => {
       expect(panicState(false, 0)).toBe(false);
-      expect(panicState(true, 0)).toBe(false);
+      expect(panicState(true, 0)).toBe(true);
+      expect(panicState(true, -1)).toBe(true);
     });
   });
 

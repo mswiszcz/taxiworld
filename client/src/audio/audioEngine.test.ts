@@ -122,6 +122,22 @@ describe("AudioEngine.unlock", () => {
     expect(context().resumes).toBe(2);
   });
 
+  it("resumes an interrupted context", () => {
+    const engine = new AudioEngine();
+    engine.unlock();
+    context().state = "interrupted" as AudioContextState;
+    engine.unlock();
+    expect(context().resumes).toBe(2);
+  });
+
+  it("leaves a running context alone", () => {
+    const engine = new AudioEngine();
+    engine.unlock();
+    context().state = "running";
+    engine.unlock();
+    expect(context().resumes).toBe(1);
+  });
+
   it("starts master and music levels", () => {
     const engine = new AudioEngine();
     engine.unlock();
@@ -230,13 +246,29 @@ describe("AudioEngine.setPlayerMuted", () => {
 });
 
 describe("AudioEngine.install", () => {
-  it("unlocks on the first gesture only", () => {
+  it("resumes on every gesture", () => {
     const engine = new AudioEngine();
     const target = fakeWindow();
     engine.install(target);
     target.dispatchEvent(new Event("pointerdown"));
     target.dispatchEvent(new Event("keydown"));
+    target.dispatchEvent(new Event("touchend"));
     expect(FakeContext.created).toHaveLength(1);
+    expect(context().resumes).toBe(3);
+  });
+
+  it("calls gesture listeners after unlock", () => {
+    const engine = new AudioEngine();
+    const target = fakeWindow();
+    engine.install(target);
+    const seen: (AudioContextState | undefined)[] = [];
+    const stop = engine.onGesture(() => seen.push(engine.buses?.context.state));
+    target.dispatchEvent(new Event("touchend"));
+    context().state = "running";
+    target.dispatchEvent(new Event("keydown"));
+    stop();
+    target.dispatchEvent(new Event("pointerdown"));
+    expect(seen).toEqual(["suspended", "running"]);
     expect(context().resumes).toBe(1);
   });
 
@@ -266,8 +298,12 @@ describe("AudioEngine.install", () => {
   it("removes every subscription", () => {
     const engine = new AudioEngine();
     const target = fakeWindow();
+    const listener = vi.fn();
+    engine.onGesture(listener);
     engine.install(target)();
     target.dispatchEvent(new Event("keydown"));
+    target.dispatchEvent(new Event("touchend"));
+    expect(listener).not.toHaveBeenCalled();
     expect(FakeContext.created).toHaveLength(0);
     expect(ads.unsubscribed).toBe(1);
     engine.unlock();

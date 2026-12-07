@@ -52,12 +52,7 @@ async function readStoredBlob(url: string): Promise<Blob | undefined> {
 
 async function writeStoredBlob(url: string, blob: Blob): Promise<void> {
   const db = await openDatabase();
-  if (!db) return;
-  try {
-    db.transaction(STORE_NAME, "readwrite").objectStore(STORE_NAME).put(blob, url);
-  } catch {
-    // Best-effort cache: a failed write only costs a refetch next time.
-  }
+  db?.transaction(STORE_NAME, "readwrite").objectStore(STORE_NAME).put(blob, url);
 }
 
 async function fetchBlob(url: string, fetcher: typeof fetch): Promise<Blob | undefined> {
@@ -73,7 +68,7 @@ async function loadClip(url: string, fetcher: typeof fetch): Promise<Blob | unde
   const stored = await readStoredBlob(url);
   if (stored) return stored;
   const blob = await fetchBlob(url, fetcher);
-  if (blob) void writeStoredBlob(url, blob);
+  if (blob) void writeStoredBlob(url, blob).catch(() => undefined);
   return blob;
 }
 

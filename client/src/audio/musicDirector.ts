@@ -52,7 +52,8 @@ export function nextSong(
 }
 
 export function panicState(wasPanic: boolean, timeLeft: number | undefined): boolean {
-  if (timeLeft === undefined || timeLeft <= 0) return false;
+  if (timeLeft === undefined) return false;
+  if (timeLeft <= 0) return wasPanic;
   const threshold = wasPanic ? PANIC_EXIT_SECONDS : PANIC_ENTER_SECONDS;
   return timeLeft <= threshold;
 }
