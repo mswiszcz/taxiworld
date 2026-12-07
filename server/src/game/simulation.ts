@@ -116,6 +116,7 @@ const TIP_STATS: Partial<Record<TipKind, StatKey>> = {
   smash: "smashes",
 };
 
+const SMASH_REFILL_COOLDOWN_SECONDS = 1;
 const CLOCK_EPSILON = 1e-6;
 export const RATING_LIMITS: readonly { rating: FareRating; minTimeLeft: number }[] = [
   { rating: "speedy", minTimeLeft: 0.5 },
@@ -363,6 +364,7 @@ export class Simulation implements ItemContext {
       effects: [],
       lastPoachedAt: -Infinity,
       lastPoachAt: -Infinity,
+      lastSmashRefillAt: -Infinity,
       passport: this.passportFor(profile),
       stamps: new Map(),
     };
@@ -794,7 +796,10 @@ export class Simulation implements ItemContext {
       this.restores.push({ index, at: this.now + PROP_RESPAWN_SECONDS });
     }
     for (const prop of props) this.events.push({ kind: "propBroken", net: cab.net, prop });
-    this.refillNitro(cab);
+    if (this.now - cab.lastSmashRefillAt >= SMASH_REFILL_COOLDOWN_SECONDS) {
+      this.refillNitro(cab);
+      cab.lastSmashRefillAt = this.now;
+    }
     if (!cab.fare || tipFactor(cab.fare) === 0) return;
     this.payFareTip(cab, cab.fare, cab.tips.pay("smash", this.now));
   }
@@ -1005,7 +1010,7 @@ export class Simulation implements ItemContext {
   }
 
   private refillNitro(cab: Cab): void {
-    cab.car.nitro = Math.min(1, cab.car.nitro + NITRO.tipRefill);
+    cab.car.nitro = Math.min(1, cab.car.nitro + NITRO.styleRefill);
   }
 
   private rewardTip(cab: Cab, award: TipAward): void {

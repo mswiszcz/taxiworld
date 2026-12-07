@@ -150,8 +150,36 @@ describe("CabFxTracker", () => {
     it("ignites again on the next burn", () => {
       const tracker = new CabFxTracker();
       tracker.update({ ...cruising, boosting: true }, DT);
-      tracker.update(cruising, DT);
+      for (let frame = 0; frame < 30; frame++) tracker.update(cruising, DT);
       expect(tracker.update({ ...cruising, boosting: true }, DT).ignited).toBe(true);
+    });
+  });
+
+  describe("when a burn drops for a moment and resumes", () => {
+    const run = (tracker: CabFxTracker, boosting: boolean, seconds: number) =>
+      Array.from({ length: Math.round(seconds / DT) }, () =>
+        tracker.update({ ...cruising, boosting }, DT),
+      );
+
+    it("ignites once when it resumes within the afterglow", () => {
+      const tracker = new CabFxTracker();
+      const frames = [
+        ...run(tracker, true, 1),
+        ...run(tracker, false, 0.1),
+        ...run(tracker, true, 1),
+      ];
+      expect(frames.filter((fx) => fx.ignited)).toHaveLength(1);
+      expect(frames.filter((fx) => fx.onset)).toHaveLength(1);
+    });
+
+    it("ignites again when it resumes after the afterglow has faded", () => {
+      const tracker = new CabFxTracker();
+      const frames = [
+        ...run(tracker, true, 1),
+        ...run(tracker, false, 0.5),
+        ...run(tracker, true, 1),
+      ];
+      expect(frames.filter((fx) => fx.ignited)).toHaveLength(2);
     });
   });
 

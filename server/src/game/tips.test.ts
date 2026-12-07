@@ -48,7 +48,7 @@ describe("TipTracker", () => {
       expect(awards).toEqual([]);
     });
 
-    it("keeps the combo for the next fare", () => {
+    it("builds no combo", () => {
       const tracker = new TipTracker();
       driftJumpPass(tracker, false);
       tracker.observe(observation({ now: 2, car: drifting, carryingFare: true }));

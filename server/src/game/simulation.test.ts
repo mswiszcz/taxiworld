@@ -788,7 +788,7 @@ describe("Simulation", () => {
       return stepUntil(
         sim,
         cab,
-        (events, gain) => gain > NITRO.tipRefill / 2 || ofKind(events, "tip").length > 0,
+        (events, gain) => gain > NITRO.styleRefill / 2 || ofKind(events, "tip").length > 0,
       );
     }
 
@@ -799,7 +799,7 @@ describe("Simulation", () => {
       const money = cab.money;
       const { hit, gain, events } = closeShave(sim, cab);
       expect(hit).toBe(true);
-      expect(gain).toBeCloseTo(NITRO.tipRefill, 2);
+      expect(gain).toBeCloseTo(NITRO.styleRefill, 2);
       expect(ofKind(events, "tip")).toEqual([]);
       expect(cab.money).toBe(money);
       expect(cab.stats).toMatchObject({ tips: 0, tipMoney: 0 });
@@ -814,7 +814,7 @@ describe("Simulation", () => {
       const money = cab.money;
       const { hit, gain, events } = closeShave(sim, cab);
       expect(hit).toBe(true);
-      expect(gain).toBeCloseTo(NITRO.tipRefill, 2);
+      expect(gain).toBeCloseTo(NITRO.styleRefill, 2);
       expect(ofKind(events, "tip")).toEqual([]);
       expect(cab.money).toBe(money);
       expect(cab.stats).toMatchObject({ tips: 0, tipMoney: 0 });
@@ -829,7 +829,7 @@ describe("Simulation", () => {
       const { hit, gain, events } = closeShave(sim, cab);
       expect(hit).toBe(true);
       expect(ofKind(events, "tip")).toHaveLength(1);
-      expect(gain).toBeCloseTo(NITRO.tipRefill, 2);
+      expect(gain).toBeCloseTo(NITRO.styleRefill, 2);
     });
 
     it("refills on a smash without a fare", () => {
@@ -845,9 +845,63 @@ describe("Simulation", () => {
         (step) => ofKind(step, "propBroken").length > 0,
       );
       expect(hit).toBe(true);
-      expect(gain).toBeCloseTo(NITRO.tipRefill, 2);
+      expect(gain).toBeCloseTo(NITRO.styleRefill, 2);
       expect(ofKind(events, "tip")).toEqual([]);
       expect(cab.stats.tips).toBe(0);
+    });
+
+    describe("with a row of bins", () => {
+      function rowOf(gap: number): Prop[] {
+        return [bin, { ...bin, position: [-250 + gap, 0] }];
+      }
+
+      function smashBoth(sim: Simulation, cab: Cab) {
+        park(cab, [-280, 0]);
+        cab.car.vx = 20;
+        send(sim, cab.profile.id, { throttle: 1 });
+        const startedAt = sim.now;
+        const before = cab.car.nitro;
+        const events: GameEvent[] = [];
+        const smashedAt: number[] = [];
+        for (let i = 0; i < 300 && smashedAt.length < 2; i++) {
+          const step = sim.step();
+          events.push(...step);
+          smashedAt.push(...ofKind(step, "propBroken").map(() => sim.now));
+        }
+        return {
+          events,
+          smashedAt,
+          gain: cab.car.nitro - before,
+          elapsed: sim.now - startedAt,
+        };
+      }
+
+      it("refills once for smashes 0.2 s apart", () => {
+        const { sim } = setup({}, rowOf(6));
+        const cab = join(sim, "a");
+        cab.car.nitro = 0.2;
+        const { gain, elapsed, smashedAt } = smashBoth(sim, cab);
+        expect(smashedAt[1]! - smashedAt[0]!).toBeCloseTo(0.2, 1);
+        expect(gain).toBeCloseTo(NITRO.styleRefill + NITRO.regenPerSecond * elapsed, 2);
+      });
+
+      it("refills twice for smashes 1.1 s apart", () => {
+        const { sim } = setup({}, rowOf(45));
+        const cab = join(sim, "a");
+        cab.car.nitro = 0.2;
+        const { gain, elapsed, smashedAt } = smashBoth(sim, cab);
+        expect(smashedAt[1]! - smashedAt[0]!).toBeGreaterThan(1.1);
+        expect(gain).toBeCloseTo(2 * NITRO.styleRefill + NITRO.regenPerSecond * elapsed, 2);
+      });
+
+      it("pays a smash tip for each bin with a fare", () => {
+        const { sim } = setup({}, rowOf(6));
+        regularCustomers(sim);
+        const cab = join(sim, "a");
+        carrying(sim, cab);
+        const { events } = smashBoth(sim, cab);
+        expect(ofKind(events, "tip").filter((tip) => tip.tip === "smash")).toHaveLength(2);
+      });
     });
 
     it("leaves nitro alone on a sight tip", () => {
