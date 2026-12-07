@@ -243,6 +243,7 @@ export class GaragePreview {
     if (!director) return;
     director.eye(this.camera.position);
     this.camera.lookAt(director.orbit.target);
+    this.room.follow(this.camera.position);
   }
 
   private readonly grab = (event: PointerEvent): void => {

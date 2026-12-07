@@ -21,7 +21,6 @@ import {
   SpotLight,
   Vector3,
   type BufferGeometry,
-  type Light,
   type Material,
   type Object3D,
   type Texture,
@@ -92,6 +91,7 @@ export const KEY = {
   penumbra: 1,
   at: [0, STRIP_Y - 0.05, 0] as Spot,
 } as const;
+const RIM = { colour: "#e4ecff", intensity: 1.4, across: 8.7, up: 5 } as const;
 const SHADOW = { size: 1024, bias: -0.0005, radius: 4, near: 1, far: 8 } as const;
 
 const EYE = 1.2;
@@ -163,7 +163,14 @@ export async function loadGaragePack(
   return texture;
 }
 
-export function garageLights(shadows: boolean): Light[] {
+export interface GarageLights {
+  key: SpotLight;
+  front: DirectionalLight;
+  rim: DirectionalLight;
+  fill: HemisphereLight;
+}
+
+export function garageLights(shadows: boolean): GarageLights {
   const key = new SpotLight(KEY.colour, KEY.intensity, 0, KEY.angle, KEY.penumbra, 2);
   key.position.set(...KEY.at);
   key.castShadow = shadows;
@@ -175,10 +182,15 @@ export function garageLights(shadows: boolean): Light[] {
   }
   const front = new DirectionalLight("#fff4e4", 0.3);
   front.position.set(5, 4, 7);
-  const rim = new DirectionalLight("#dce6ff", 0.6);
-  rim.position.set(-4, 7, -7);
+  const rim = new DirectionalLight(RIM.colour, RIM.intensity);
   const fill = new HemisphereLight("#d9e2ee", "#5e5246", 0.35);
-  return [key, front, rim, fill];
+  return { key, front, rim, fill };
+}
+
+export function rimSpot({ x, z }: Vector3, out: Vector3): Vector3 {
+  const reach = Math.hypot(x, z);
+  if (reach < 1e-6) return out.set(0, RIM.up, -RIM.across);
+  return out.set((-x / reach) * RIM.across, RIM.up, (-z / reach) * RIM.across);
 }
 
 interface SurfacePack {
@@ -193,6 +205,7 @@ export class ShowroomRoom {
   private readonly resources: { dispose(): void }[] = [];
   private readonly pack: { value: Texture | null } = { value: null };
   private readonly fittings: Fitting[] = [...STRIPS];
+  private readonly rim: DirectionalLight;
 
   constructor(
     renderer: WebGLRenderer,
@@ -204,8 +217,9 @@ export class ShowroomRoom {
     this.root.name = "showroom";
     this.root.visible = false;
     const lights = garageLights(shadows);
-    this.root.add(...lights);
-    this.resources.push(...lights);
+    this.rim = lights.rim;
+    this.root.add(...Object.values(lights));
+    this.resources.push(...Object.values(lights));
     this.shell();
     this.shadow();
     void set.then((pieces) => this.dress(pieces)).catch(() => undefined);
@@ -236,6 +250,10 @@ export class ShowroomRoom {
     for (const resource of made) resource.dispose();
     this.resources.push(environment);
     return environment;
+  }
+
+  follow(eye: Vector3): void {
+    rimSpot(eye, this.rim.position);
   }
 
   dispose(): void {
