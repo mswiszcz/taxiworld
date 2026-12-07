@@ -87,4 +87,4 @@ Wave 1 is S, U, M, C and T in parallel. Then F and P; then R; then G and Q; then
 
 ## Status
 
-Wave 1 is merged: U, C, T, S and M. F (4.3) is running from `993070f4`; P (4.10 plates) is dispatched from the commit that records this. The remote gate is green on the wave 1 merge `da9d659b`. Next action: read the gate; on F's report review and merge, then run the halfway review (opus) over `a63418c8..HEAD` and dispatch R; on P's report review and merge.
+Wave 1 is merged and gated green at `da9d659b`. **Open regression from M, merged:** with the camera inside the drop-off zone (every delivery) the whole frame gets a heavy green-yellow wash, worse than the base's tint; M is fixing it on `p4-markers` from `8b336eb0` (fix round 3: nothing may tint the view from inside). F (4.3) is in fix round 1 (spark look, blue on low, emit order). P (4.10 plates) is in sonnet review at `d123d156`. Next action: on each report review and merge; after F merges run the halfway review (opus) over `a63418c8..HEAD` and dispatch R; gate the merge result.
