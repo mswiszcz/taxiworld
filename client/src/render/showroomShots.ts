@@ -48,9 +48,9 @@ const FIGURE_HEIGHT = 1.9;
 const FIGURE_STEP_OUT = 0.45;
 const END_REACH = 0.35;
 const CONTEXT = {
-  wheel: new Vector3(0.3, 0.3, 0.3),
+  wheel: new Vector3(0.3, 0.15, 0.02),
   roof: new Vector3(0.2, 0.05, 0.2),
-  plate: new Vector3(0.1, 0.35, 0.35),
+  plate: new Vector3(0.02, 0.3, 0.35),
 } as const;
 
 const VIEWS: Record<GarageFocus, { yaw: number; pitch: number }> = {
