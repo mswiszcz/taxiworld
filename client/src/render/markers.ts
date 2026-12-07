@@ -433,6 +433,7 @@ export class PickupRing {
       side: DoubleSide,
       fog: false,
     });
+    material.forceSinglePass = true;
     const { geometry, layout } = pickupGlow(radius, pickupGlowCount(effects.vfx));
     this.layout = layout;
     this.positions = geometry.getAttribute("position").array as Float32Array;

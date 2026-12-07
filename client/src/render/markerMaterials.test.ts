@@ -35,4 +35,8 @@ describe("breathingMaterial", () => {
     expect(shader.vertexShader).toContain("attribute float breath;");
     expect(shader.uniforms.markerTime).toBe(clock);
   });
+
+  it("draws in one pass", () => {
+    expect(breathingMaterial().material.forceSinglePass).toBe(true);
+  });
 });

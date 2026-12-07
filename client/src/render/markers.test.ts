@@ -1,6 +1,6 @@
 import { Vector3, type BufferGeometry, type Mesh, type MeshStandardMaterial } from "three";
 import { describe, expect, it } from "vitest";
-import { GuideArrow, labelPlacement, type LabelView } from "./markers.ts";
+import { GuideArrow, PickupRing, labelPlacement, type LabelView } from "./markers.ts";
 
 const HEADING = 0.7;
 const cab = { x: 10, y: 20, z: 2 };
@@ -171,5 +171,12 @@ describe("labelPlacement", () => {
         expect(Number.isFinite(share({ ...DESKTOP, viewportHeight: 0 }))).toBe(true);
       });
     });
+  });
+});
+
+describe("PickupRing", () => {
+  it("draws its glow in one pass", () => {
+    const glow = new PickupRing().root.children[0] as Mesh;
+    expect((glow.material as MeshStandardMaterial).forceSinglePass).toBe(true);
   });
 });
