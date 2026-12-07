@@ -1,7 +1,7 @@
 import { OutputShader } from "three/examples/jsm/shaders/OutputShader.js";
 import type { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 
-export const BLUR_FROM_SHARE = 0.7;
+const BLUR_FROM_SHARE = 0.7;
 const BLUR_FULL_SHARE = 1;
 const UNTOUCHED_CENTRE = 0.4;
 const TAPS = 6;

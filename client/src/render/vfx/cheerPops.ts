@@ -1,4 +1,5 @@
 import type { Points, Texture, Vector3 } from "three";
+import { FIGURE_HEIGHT } from "../crowd.ts";
 import { SoftPoints } from "./softPoints.ts";
 
 export const CHEER_RANGE = 25;
@@ -6,7 +7,7 @@ export const CHEER_CAP = 8;
 export const CHEER_SECONDS = 0.7;
 export const CHEER_COOLDOWN = 3;
 const REMEMBERED = 32;
-const HEAD = 2.15;
+const HEAD = FIGURE_HEIGHT + 0.4;
 const RISE = 1.1;
 const SIZE = 0.55;
 const GROW = 0.25;

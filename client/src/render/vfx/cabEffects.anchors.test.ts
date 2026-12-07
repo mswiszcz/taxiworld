@@ -80,6 +80,9 @@ function instancesOf(effects: CabEffects, test: (mesh: Mesh) => boolean): Vector
 const flamesOf = (effects: CabEffects): Vector3[] =>
   instancesOf(effects, (mesh) => mesh.geometry.type === "ConeGeometry");
 
+const sparksOf = (effects: CabEffects): Vector3[] =>
+  instancesOf(effects, (mesh) => mesh.geometry.type === "BoxGeometry");
+
 function ribbonVertices(effects: CabEffects): Vector3[] {
   const found: Vector3[] = [];
   effects.root.traverse((child) => {
@@ -260,7 +263,31 @@ describe("CabEffects anchors", () => {
     });
   });
 
+  describe("with a long and a short body", () => {
+    it("spreads landing dust to the body", () => {
+      const reach = (car: CarId): number => {
+        const effects = effectsFor(car);
+        effects.update(POSE, { ...quiet, landedAfter: 1 }, 1e-6, camera, 900);
+        const dust = instancesOf(effects, (mesh) => mesh.material instanceof MeshLambertMaterial);
+        return Math.max(...dust.map((at) => Math.abs(at.x)));
+      };
+      const ratio = nodeAt("limo", "fx_tail_l").x / nodeAt("tuktuk", "fx_tail_l").x;
+      expect(reach("limo") / reach("tuktuk")).toBeCloseTo(ratio, 1);
+    });
+  });
+
   describe("with a double-decker body", () => {
+    it("scrapes from the scaled nose", () => {
+      const nose = (scale: number): number => {
+        const effects = effectsFor("limo");
+        effects.bodyScale = scale;
+        effects.scrape(POSE, 20);
+        effects.update(POSE, quiet, 1e-6, camera, 900);
+        return mean(sparksOf(effects).map((at) => at.x));
+      };
+      expect(nose(DOUBLE_DECKER_SCALE) / nose(1)).toBeCloseTo(DOUBLE_DECKER_SCALE, 3);
+    });
+
     it("scales the flame start with the body", () => {
       const plain = effectsFor("limo");
       const decker = effectsFor("limo");

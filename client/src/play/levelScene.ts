@@ -130,6 +130,7 @@ export class LevelScene {
     this.words = new ComicWords(this.reducedMotion);
     this.plates = new Plates(this.reducedMotion);
     this.effects.director.measure(this.plates.root, "world plates");
+    this.effects.director.measure(this.words.root, "words");
     this.stage.scene.add(this.cityView.root, this.worldView.root, this.dynamic);
     exposeStats(this.stage, this.worldView);
     window.addEventListener("resize", this.onResize);

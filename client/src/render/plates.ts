@@ -329,7 +329,8 @@ export class Plates {
     if (!loaded) {
       void fontReady.then((arrived) => {
         if (!arrived || this.disposed) return;
-        this.paint(PLACEHOLDER, true);
+        if (this.drawn) this.drawn = 0;
+        else this.paint(PLACEHOLDER, true);
       });
     }
     return [this.texture];

@@ -163,6 +163,7 @@ export class SchoolRun {
       vfx: level.quality.vfx,
     });
     scene.effects.director.measure(markers.root, "lesson markers");
+    scene.effects.director.measure(smash.shards.mesh, "shards");
     scene.stage.scene.add(markers.root, scene.effects.root, smash.shards.mesh, scene.words.root);
     this.audio.sound.setHorn(ride.look.horn);
     scene.effects.setTrailColor(ride.look.trail);
@@ -190,7 +191,6 @@ export class SchoolRun {
         "div",
         { class: "game" },
         scene.canvas,
-        el("div", { class: "game-vignette" }),
         tint.root,
         touch.root,
         this.overlay,

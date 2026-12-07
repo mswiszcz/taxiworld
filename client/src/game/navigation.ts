@@ -14,15 +14,15 @@ export const REPLAN_SECONDS = 1.5;
 export const RETRY_SECONDS = 0.5;
 export const LOOK_AHEAD = 32;
 export const CLOSE_RANGE = 40;
-export const TURN_MIN_ANGLE = (35 * Math.PI) / 180;
-export const TURN_BLEND = 8;
-export const TURN_SPAN = 22;
-export const TURN_JITTER = (5 * Math.PI) / 180;
-export const SIGN_RANGE = 40;
+const TURN_MIN_ANGLE = (35 * Math.PI) / 180;
+const TURN_BLEND = 8;
+const TURN_SPAN = 22;
+const TURN_JITTER = (5 * Math.PI) / 180;
+const SIGN_RANGE = 40;
 export const SIGN_MIN_RANGE = 8;
 export const SIGN_COUNT = 3;
-export const SIGN_OFFSETS: readonly number[] = [6, 9, 12];
-export const SIGN_CLEARANCE = 2;
+const SIGN_OFFSETS: readonly number[] = [6, 9, 12];
+const SIGN_CLEARANCE = 2;
 
 export type TurnDirection = "left" | "right";
 

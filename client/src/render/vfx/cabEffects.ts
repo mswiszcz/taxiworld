@@ -1,5 +1,5 @@
 import type { CarId, Ground } from "@taxiworld/shared";
-import { Group, Vector3, type PerspectiveCamera, type Texture } from "three";
+import { Color, Group, Vector3, type PerspectiveCamera, type Texture } from "three";
 import { cabAnchors, singleExhaust, type CabAnchors } from "../cabAnchors.ts";
 import { ChunkPool } from "../chunks.ts";
 import type { Particles } from "../particles.ts";
@@ -24,9 +24,9 @@ const RIGHT = 1;
 const DROPOFF_SPARKS = ["#fff3b0", "#ffc21a", "#ff8a00", "#ff3d00"];
 const SPARKLE = ["#ffffff", "#3be37a", "#fff27a", "#9ef7ff"];
 const LOCAL_RIBBONS = 2;
-const DUST = "#f3efe6";
-const SMOKE = "#f1eff6";
-const PICKUP_PUFF = "#c9e8d4";
+const DUST = new Color("#f3efe6");
+const SMOKE = new Color("#f1eff6");
+const PICKUP_PUFF = new Color("#c9e8d4");
 const CALM_SMOKE = 0.5;
 const CALM_SPARKS = 0.4;
 const SPARK_DENSITY_FLOOR = 0.6;
@@ -34,6 +34,8 @@ const SPARK_LIFE = [0.14, 0.14] as const;
 const SCRAPE_SPARKS = 28;
 const SPARK_SIZE = [0.6, 0.9] as const;
 const SCRAPE_AHEAD = 1.8;
+const STOCK_REAR = 2.285;
+const STOCK_TRACK = 0.78;
 const SCRAPE_CONE = 0.9;
 const SCRAPE_PACE = [0.05, 0.5] as const;
 const SMOKE_DENSITY_FLOOR = 0.6;
@@ -58,6 +60,7 @@ const CHUNK_FLATTEN = [1.3, 0.7, 1] as const;
 const LANDING_RING = [2.8, 2.2] as const;
 const LANDING_RING_COLOR = "#f3efe6";
 const SPLASH_COLOR = "#DFF3FF";
+const SPLASH_PUFF = new Color(SPLASH_COLOR);
 const SPLASH_RING = 3.6;
 const SPLASH_PUFFS = 12;
 const SPLASH_SPEED = [2, 3] as const;
@@ -128,6 +131,19 @@ export class CabEffects {
   private readonly tail = new Vector3();
   private readonly middle = new Vector3();
   private readonly eyeView = { tanHalfFov: 1, aspect: 1 };
+  private readonly puffChunk: Chunk = {
+    x: 0,
+    y: 0,
+    z: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    color: SMOKE,
+    size: 0,
+    life: 0,
+  };
+  private readonly puffBatch = [this.puffChunk];
+  private readonly reach = { along: 1, across: 1 };
   private readonly particlePool: FxPool;
   private readonly coinPool: FxPool;
   private readonly confettiPool: FxPool;
@@ -269,7 +285,7 @@ export class CabEffects {
     const smoking = fx.smokeRate > 0 && this.director.ask(this.smokePool);
     const sparking = fx.sparkRate > 0 && this.director.ask(this.sparkPool);
 
-    for (const side of [LEFT, RIGHT]) {
+    for (let side = LEFT; side <= RIGHT; side++) {
       const point = anchorPoint(
         pose,
         wheel[side]!,
@@ -311,7 +327,7 @@ export class CabEffects {
 
     if (sparking) this.emitSparks(fx.sparkRate, pose, dt);
     else this.sparkDebt = 0;
-    for (const side of [LEFT, RIGHT]) {
+    for (let side = LEFT; side <= RIGHT; side++) {
       anchorPoint(pose, exhaust[side]!, scale, exhaust[side]!.y * scale, this.exhausts[side]!);
     }
     this.flame.update(this.flameTips, pose.heading, dt, burning, fx.onset && burning);
@@ -355,14 +371,15 @@ export class CabEffects {
 
   scrape(pose: CabPoseFx, speed: number): void {
     if (!this.director.ask(this.sparkPool)) return;
+    const ahead = SCRAPE_AHEAD * this.bodyReach().along;
     const count = Math.ceil(SCRAPE_SPARKS * this.sparkScale);
     for (let i = 0; i < count; i++) {
       const heading = pose.heading + (this.random() - 0.5) * 2 * SCRAPE_CONE;
       const pace = speed * (SCRAPE_PACE[0] + this.random() * (SCRAPE_PACE[1] - SCRAPE_PACE[0]));
       this.streaks.emit(
-        pose.x + Math.cos(pose.heading) * SCRAPE_AHEAD,
+        pose.x + Math.cos(pose.heading) * ahead,
         pose.z + 0.4 + this.random() * 0.4,
-        -(pose.y + Math.sin(pose.heading) * SCRAPE_AHEAD),
+        -(pose.y + Math.sin(pose.heading) * ahead),
         Math.cos(heading) * pace,
         1 + this.random() * 3,
         -Math.sin(heading) * pace,
@@ -519,7 +536,7 @@ export class CabEffects {
         Math.cos(angle) * out,
         SPLASH_LIFT[0] + this.random() * SPLASH_LIFT[1],
         -Math.sin(angle) * out,
-        SPLASH_COLOR,
+        SPLASH_PUFF,
         SPLASH_LIFE[0] + this.random() * SPLASH_LIFE[1],
         SPLASH_SIZE[0] + this.random() * SPLASH_SIZE[1],
       );
@@ -583,29 +600,31 @@ export class CabEffects {
     vx: number,
     vHeight: number,
     vz: number,
-    color: string,
+    color: Color,
     life: number,
     size: number,
     dims?: Chunk["dims"],
   ): void {
     const motion = this.smokeMotion;
-    this.smoke.emit(
-      [
-        {
-          x,
-          y: -z,
-          z: height,
-          vx: vx * motion,
-          vy: -vz * motion,
-          vz: vHeight * motion,
-          color,
-          life,
-          size: size * this.puffSize,
-          dims,
-        },
-      ],
-      0,
-    );
+    const chunk = this.puffChunk;
+    chunk.x = x;
+    chunk.y = -z;
+    chunk.z = height;
+    chunk.vx = vx * motion;
+    chunk.vy = -vz * motion;
+    chunk.vz = vHeight * motion;
+    chunk.color = color;
+    chunk.life = life;
+    chunk.size = size * this.puffSize;
+    chunk.dims = dims;
+    this.smoke.emit(this.puffBatch, 0);
+  }
+
+  private bodyReach(): { along: number; across: number } {
+    const { tail, wheel } = this.cab;
+    this.reach.along = (-tail[0].x / STOCK_REAR) * this.bodyScale;
+    this.reach.across = (Math.abs(wheel[0].z) / STOCK_TRACK) * this.bodyScale;
+    return this.reach;
   }
 
   private landing(pose: CabPoseFx, strength: number): void {
@@ -623,13 +642,14 @@ export class CabEffects {
     }
     if (this.reducedMotion || !this.director.ask(this.debrisPool)) return;
     const count = landingChunkCount(strength, this.scale);
+    const reach = this.bodyReach();
     const chunks: Chunk[] = [];
     for (let i = 0; i < count; i++) {
       const angle = (i / count) * Math.PI * 2 + this.random() * 0.6;
       const out = CHUNK_SPEED[0] + this.random() * CHUNK_SPEED[1] * (0.5 + strength);
       chunks.push({
-        x: pose.x + Math.cos(angle) * LANDING_ALONG * 0.7,
-        y: pose.y + Math.sin(angle) * LANDING_ACROSS,
+        x: pose.x + Math.cos(angle) * LANDING_ALONG * 0.7 * reach.along,
+        y: pose.y + Math.sin(angle) * LANDING_ACROSS * reach.across,
         z: pose.z + 0.2,
         vx: Math.cos(angle) * out,
         vy: Math.sin(angle) * out,
@@ -648,13 +668,14 @@ export class CabEffects {
     const count = Math.max(LANDING_MIN_CLUMPS, Math.ceil((22 + 18 * strength) * this.smokeScale));
     const cos = Math.cos(pose.heading);
     const sin = Math.sin(pose.heading);
+    const reach = this.bodyReach();
     for (let i = 0; i < count; i++) {
       const angle = (i / count) * Math.PI * 2 + this.random() * 0.2;
-      const along = Math.cos(angle) * LANDING_ALONG;
-      const across = Math.sin(angle) * LANDING_ACROSS;
+      const along = Math.cos(angle) * LANDING_ALONG * reach.along;
+      const across = Math.sin(angle) * LANDING_ACROSS * reach.across;
       const outX = cos * along - sin * across;
       const outY = sin * along + cos * across;
-      const pace = (2.5 + strength * 2) / Math.hypot(outX, outY);
+      const pace = (2.5 + strength * 2) / Math.sqrt(outX * outX + outY * outY);
       this.puff(
         pose.x + outX,
         pose.z + 0.15,

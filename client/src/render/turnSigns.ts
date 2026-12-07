@@ -16,7 +16,7 @@ import { DECK_REACH, walkDeck, type GroundAt } from "./routeRibbon.ts";
 export const SIGN_WIDTH = 3.2;
 export const SIGN_HEIGHT = 1.6;
 export const SIGN_THICKNESS = 0.3;
-export const SIGN_LIFT = 3.5;
+const SIGN_LIFT = 3.5;
 const CHAMFER = 0.3;
 const BEVEL_INSET = 0.1;
 const BEVEL_DEPTH = 0.08;
