@@ -390,3 +390,32 @@ describe("stats", () => {
     expect(menuView(ctx, browse("paint")).stats).toBeUndefined();
   });
 });
+
+describe("horn preview", () => {
+  const ctx = context();
+  const horns = browse("extras", chipIndex(ctx, "extras", "horn"));
+
+  it("names the focused horn", () => {
+    const state = { ...horns, tile: tileOf(ctx, horns, "hornFoghorn") };
+    expect(menuView(ctx, state).horn).toBe("foghorn");
+  });
+
+  it("plays the stock horn on Stock", () => {
+    expect(menuView(ctx, horns).horn).toBe("classic");
+  });
+
+  it("honks on each step along the strip", () => {
+    expect(step(ctx, horns, "right").cues).toEqual(["tick", "horn"]);
+  });
+
+  it("honks on entering the horn strip", () => {
+    const rail = { ...horns, level: "rail" as const };
+    expect(step(ctx, rail, "right").cues).toContain("horn");
+  });
+
+  describe("outside the horns", () => {
+    it("names no horn", () => {
+      expect(menuView(ctx, browse("paint")).horn).toBeUndefined();
+    });
+  });
+});

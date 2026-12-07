@@ -47,7 +47,11 @@ const FIGURE_RADIUS = 0.35;
 const FIGURE_HEIGHT = 1.9;
 const FIGURE_STEP_OUT = 0.45;
 const END_REACH = 0.35;
-const PADDING = { wheel: 0.2, sign: 0.25, plate: 0.12 } as const;
+const CONTEXT = {
+  wheel: new Vector3(0.3, 0.15, 0.02),
+  roof: new Vector3(0.2, 0.05, 0.2),
+  plate: new Vector3(0.02, 0.3, 0.35),
+} as const;
 
 const VIEWS: Record<GarageFocus, { yaw: number; pitch: number }> = {
   whole: { yaw: 0.72, pitch: 0.17 },
@@ -55,7 +59,7 @@ const VIEWS: Record<GarageFocus, { yaw: number; pitch: number }> = {
   rear: { yaw: Math.PI + 0.62, pitch: 0.24 },
   side: { yaw: -Math.PI / 2 + 0.35, pitch: 0.16 },
   wheel: { yaw: -1.15, pitch: 0.1 },
-  roof: { yaw: 0.55, pitch: 0.95 },
+  roof: { yaw: 0.55, pitch: 0.75 },
   plate: { yaw: Math.PI + 0.3, pitch: 0.14 },
 };
 
@@ -100,6 +104,10 @@ function figureBox(cab: CabBounds): Box3 {
   );
 }
 
+function around(part: Box3, cab: CabBounds, context: Vector3): Box3 {
+  return part.clone().expandByVector(context.clone().multiplyScalar(cab.halfLength));
+}
+
 export function focusSubject(focus: GarageFocus, cab: CabMarks): Box3 {
   switch (focus) {
     case "whole":
@@ -110,11 +118,11 @@ export function focusSubject(focus: GarageFocus, cab: CabMarks): Box3 {
     case "rear":
       return endFace(cab, -1);
     case "wheel":
-      return cab.wheel.clone().expandByScalar(PADDING.wheel);
+      return around(cab.wheel, cab, CONTEXT.wheel);
     case "roof":
-      return cab.sign.clone().expandByScalar(PADDING.sign);
+      return around(cab.sign, cab, CONTEXT.roof);
     case "plate":
-      return cab.plate.clone().expandByScalar(PADDING.plate);
+      return around(cab.plate, cab, CONTEXT.plate);
   }
 }
 
