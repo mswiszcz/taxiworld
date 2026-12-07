@@ -1,10 +1,11 @@
-import { shoreChains, type Vec2 } from "@taxiworld/shared";
+import { SHORE_PARAPET, shoreChains, type Vec2 } from "@taxiworld/shared";
 import { hash2 } from "./cityMath.ts";
 import { pointInsideRing } from "./river.ts";
+import type { ScatterItem } from "./scatter.ts";
 import type { ParapetRun } from "./waterfrontGeometry.ts";
 
 export interface WaterfrontProp {
-  kind: "embankment_lamp" | "pier" | "boat_sail";
+  kind: "pier" | "boat_sail";
   position: Vec2;
   base: number;
   heading: number;
@@ -17,13 +18,22 @@ export interface WaterfrontPropOptions {
   waterLevel: number;
   seed: number;
   river: readonly Vec2[];
+  groundAt: (x: number, y: number) => number;
+  blocked: (x: number, y: number) => boolean;
+  streetLamps: readonly Vec2[];
+}
+
+export interface WaterfrontLayout {
+  lamps: ScatterItem[];
+  standing: WaterfrontProp[];
 }
 
 const COPING_MIDDLE = 0.24;
 const LAMP_END_CLEARANCE = 2;
-const NOTCH_REACH = 9;
-const NOTCH_DEPTH = 1;
-const NOTCH_GRADE = 0.15;
+const LAMP_INLAND = 1;
+const LAMP_DIP = 1;
+const LAMP_WALL_CLEARANCE = 0.9;
+const STREET_LAMP_CLEARANCE = 4;
 const PIER_LENGTH = 8;
 const PIER_STRETCH = 24;
 const PIER_END_CLEARANCE = 20;
@@ -62,19 +72,37 @@ interface PierSite {
 
 export function waterfrontProps(
   runs: readonly ParapetRun[],
-  { lampSpacing, density, piers, waterLevel, seed, river }: WaterfrontPropOptions,
-): WaterfrontProp[] {
+  {
+    lampSpacing,
+    density,
+    piers,
+    waterLevel,
+    seed,
+    river,
+    groundAt,
+    blocked,
+    streetLamps,
+  }: WaterfrontPropOptions,
+): WaterfrontLayout {
   const chains = shoreChains(runs).map(measure);
   const water = { runs, river };
   const sites = pickPiers(chains, piers, seed, water);
   const lamps = chains
-    .flatMap((chain) => lampsAlong(chain, lampSpacing / density))
-    .filter(({ position }) => sites.every(({ pier }) => !beside(pier, position)));
-  return [
-    ...lamps,
-    ...sites.map(({ pier }) => pier),
-    ...sites.flatMap((site) => mooredBoat(site, water, waterLevel)),
-  ];
+    .flatMap((chain) => lampsAlong(chain, lampSpacing / density, groundAt))
+    .filter(
+      ({ position: [x, y] }) =>
+        sites.every(({ pier }) => !beside(pier, [x, y])) &&
+        clearOfWalls(water, [x, y], LAMP_WALL_CLEARANCE) &&
+        !blocked(x, y) &&
+        streetLamps.every(([lx, ly]) => Math.hypot(lx - x, ly - y) >= STREET_LAMP_CLEARANCE),
+    );
+  return {
+    lamps,
+    standing: [
+      ...sites.map(({ pier }) => pier),
+      ...sites.flatMap((site) => mooredBoat(site, water, waterLevel)),
+    ],
+  };
 }
 
 function measure(runs: readonly ParapetRun[]): Chain {
@@ -107,29 +135,20 @@ const riverward = ({ shore, run }: Station, out: number): Vec2 => [
 
 const awayFromLand = ({ nx, ny }: ParapetRun): number => Math.atan2(-ny, -nx);
 
-function inNotch(chain: Chain, s: number, top: number): boolean {
-  const from = Math.max(0, s - NOTCH_REACH);
-  const to = Math.min(chain.total, s + NOTCH_REACH);
-  return [from, to, ...chain.starts.filter((at) => at > from && at < to)].some(
-    (at) => stationAt(chain, at).top - top > NOTCH_DEPTH + NOTCH_GRADE * Math.abs(at - s),
-  );
-}
-
-function lampsAlong(chain: Chain, spacing: number): WaterfrontProp[] {
+function lampsAlong(
+  chain: Chain,
+  spacing: number,
+  groundAt: (x: number, y: number) => number,
+): ScatterItem[] {
   if (!(spacing > 0) || chain.total < spacing) return [];
   const count = Math.floor((chain.total - LAMP_END_CLEARANCE - spacing / 2) / spacing) + 1;
   return Array.from({ length: Math.max(0, count) }, (_, k) => spacing / 2 + k * spacing).flatMap(
-    (s): WaterfrontProp[] => {
+    (s): ScatterItem[] => {
       const station = stationAt(chain, s);
-      if (inNotch(chain, s, station.top)) return [];
-      return [
-        {
-          kind: "embankment_lamp",
-          position: riverward(station, COPING_MIDDLE),
-          base: station.top,
-          heading: awayFromLand(station.run),
-        },
-      ];
+      const position = riverward(station, -LAMP_INLAND);
+      const wallBase = station.top - SHORE_PARAPET;
+      if (groundAt(position[0], position[1]) < wallBase - LAMP_DIP) return [];
+      return [{ kind: "lamp_post", position, heading: awayFromLand(station.run) }];
     },
   );
 }
@@ -226,14 +245,14 @@ function beside(pier: WaterfrontProp, [x, y]: Vec2): boolean {
 
 const inRiver = ({ river }: Water, [x, y]: Vec2): boolean => pointInsideRing(river, x, y);
 
-function clearOfWalls({ runs }: Water, [x, y]: Vec2): boolean {
+function clearOfWalls({ runs }: Water, [x, y]: Vec2, clearance = WALL_CLEARANCE): boolean {
   return runs.every(({ a, b }) => {
     const ex = b[0] - a[0];
     const ey = b[1] - a[1];
     const lengthSq = ex * ex + ey * ey;
     const t =
       lengthSq > 0 ? Math.min(1, Math.max(0, ((x - a[0]) * ex + (y - a[1]) * ey) / lengthSq)) : 0;
-    return Math.hypot(x - (a[0] + ex * t), y - (a[1] + ey * t)) >= WALL_CLEARANCE;
+    return Math.hypot(x - (a[0] + ex * t), y - (a[1] + ey * t)) >= clearance;
   });
 }
 

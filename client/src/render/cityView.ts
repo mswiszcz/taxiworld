@@ -24,6 +24,7 @@ import { platform } from "../platform/index.ts";
 import { AdView } from "./adView.ts";
 import { loadModel } from "./assets.ts";
 import { Ambience } from "./ambience.ts";
+import { RoadIndex } from "./buildings/envelope.ts";
 import { CameraObstacles, buildingWalls } from "./cameraObstacles.ts";
 import {
   CLOSURE_MODELS,
@@ -57,7 +58,7 @@ import { mainRiver, riverPath, riverTerrainMask, waterExits } from "./river.ts";
 import { sinkRoadBed } from "./roadBed.ts";
 import { ShortcutMarkers } from "./shortcutMarkers.ts";
 import { loadSky } from "./sky.ts";
-import { FAR_LOD_KINDS, SCATTER_KINDS, farModelName } from "./scatter.ts";
+import { FAR_LOD_KINDS, SCATTER_KINDS, farModelName, standOff } from "./scatter.ts";
 import { placeStreetLife } from "./streetPlacement.ts";
 import {
   blocksGeometry,
@@ -78,11 +79,7 @@ import { hazardTexture, waterTexture } from "./textures.ts";
 const TERRAIN_MARGIN = 900;
 export const EVENT_DRESSING = "event-dressing";
 const AMBIENT_MODELS = ["boat_tour", "boat_small", "gull"];
-const WATERFRONT_MODELS: readonly WaterfrontProp["kind"][] = [
-  "embankment_lamp",
-  "pier",
-  "boat_sail",
-];
+const WATERFRONT_MODELS: readonly WaterfrontProp["kind"][] = ["pier", "boat_sail"];
 const LAMP_SPACING = 18;
 const PIER_SEED = 6;
 const WATER_REFLECTION = 1;
@@ -426,15 +423,19 @@ export class CityView {
       world.waterfront?.sample(x, y, streetGround)
         ? streetGround.height
         : this.surface.surfaceHeight(x, y);
-    const standing = waterfrontProps(geometry.parapetRuns, {
+    const roads = new RoadIndex(city.roads);
+    const { lamps, standing } = waterfrontProps(geometry.parapetRuns, {
       lampSpacing: LAMP_SPACING,
       density: settings.density,
       piers: settings.piers,
       waterLevel: (river ? this.surface.waterLevel(river.polygon) : grid.waterLevel) + WATER_LIFT,
       seed: PIER_SEED,
       river: river?.polygon ?? [],
+      groundAt: streetHeight,
+      blocked: (x, y) => roads.near(x, y, standOff("lamp_post")) || world.insideBuilding(x, y),
+      streetLamps: items.filter(({ kind }) => kind === "lamp_post").map(({ position }) => position),
     });
-    this.streetLife = new StreetLife(items, scatterModels, propAtlas, streetHeight, {
+    this.streetLife = new StreetLife([...items, ...lamps], scatterModels, propAtlas, streetHeight, {
       radius: settings.scatterRadius,
       shadows,
       lodDistance: settings.treeLodDistance,

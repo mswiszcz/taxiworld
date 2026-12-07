@@ -8,6 +8,8 @@ import type { ScatterItem } from "../render/scatter.ts";
 import { PropGrid } from "../render/propHits.ts";
 import type { StreetLife } from "../render/streetLife.ts";
 import type { CabEffects } from "../render/vfx/cabEffects.ts";
+import type { ParapetRun } from "../render/waterfrontGeometry.ts";
+import { waterfrontProps } from "../render/waterfrontProps.ts";
 import type { ComicWords } from "../render/vfx/comicWords.ts";
 import { StreetSmash, type SmashingCab } from "./streetSmash.ts";
 
@@ -117,6 +119,33 @@ describe("StreetSmash.shatterSlot", () => {
       smash.shatterSlot(wall, [cabAt(-1)], 0, listener);
       expect(smash.shards.count).toBe(0);
       expect([hit, burst].every((spy) => spy.mock.calls.length === 0)).toBe(true);
+    });
+  });
+});
+
+describe("StreetSmash.update", () => {
+  describe("with a river lamp post", () => {
+    const wall: ParapetRun = { a: [-45, 3.5], b: [45, 3.5], nx: 0, ny: 1, topA: 1.1, topB: 1.1 };
+    const { lamps } = waterfrontProps([wall], {
+      lampSpacing: 18,
+      density: 1,
+      piers: 0,
+      waterLevel: -10,
+      seed: 1,
+      river: [],
+      groundAt: () => 0,
+      blocked: () => false,
+      streetLamps: [],
+    });
+    const struck = lamps.findIndex(({ position: [x] }) => Math.abs(x) < 1e-9);
+
+    it("smashes it like a street lamp", () => {
+      const { smash, setBroken, hit } = smashRig(() => 0, lamps);
+      smash.update(0, 0.016, [cabAt(0)], listener);
+      expect(struck).toBeGreaterThanOrEqual(0);
+      expect(smash.broken).toBe(1);
+      expect(setBroken).toHaveBeenCalledWith(struck, true);
+      expect(hit).toHaveBeenCalledOnce();
     });
   });
 });
