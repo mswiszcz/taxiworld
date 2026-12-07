@@ -115,6 +115,8 @@ export class MusicPlayer {
     else setTimeout(preload, TICK_MS);
   }
 
+  warm(_stage: "menu" | "shift"): void {}
+
   setScene(scene: MusicScene): void {
     this.scene = scene;
     if (scene !== "shift" && scene !== "school") this.driveState = undefined;
