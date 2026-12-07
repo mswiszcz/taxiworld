@@ -33,6 +33,10 @@ function wheel(name: string, { radius, width }: FixtureWheels): Group {
   return node;
 }
 
+export function fixtureTrafficNode(file: string, name: string): Object3D | undefined {
+  return file === "traffic" || file === "traffic_pack" ? fixtureTrafficCar(name) : undefined;
+}
+
 export function fixtureTrafficCar(variant: string, wheels = FIXTURE_WHEELS): Object3D {
   const car = new Group();
   car.name = variant;

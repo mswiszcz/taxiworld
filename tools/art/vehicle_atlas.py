@@ -28,11 +28,6 @@ KTX2_SIZES = (512, 256)
 KTX2_ENCODER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ktx2.sh")
 
 CELLS = {
-    "side_van": (4, 4, 196, 128),
-    "side_sedan": (4, 140, 196, 88),
-    "side_estate": (4, 236, 196, 96),
-    "side_hatchback": (208, 4, 196, 104),
-    "side_compact": (208, 116, 196, 104),
     "side_blackcab": (208, 228, 196, 104),
     "white": (412, 4, 40, 40),
     "dark": (460, 4, 48, 40),

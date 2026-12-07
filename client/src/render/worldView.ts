@@ -91,8 +91,10 @@ import {
   trafficAxles,
   trafficLamps,
   trafficLook,
+  trafficFile,
   trafficWheelGeometry,
   trafficWheelSet,
+  type TrafficFile,
   type TrafficVariant,
   type WheelSet,
 } from "./models/traffic.ts";
@@ -284,7 +286,7 @@ export class WorldView {
   private readonly trafficTracks = new Map<number, TrafficTrack>();
   private readonly trafficBrakes = new TrafficBrakes();
   private readonly trafficWheelSets = new Map<TrafficVariant, WheelSet>();
-  private readonly wheels: InstanceLayer;
+  private readonly wheels: Record<TrafficFile, InstanceLayer>;
   private readonly wheelTurns = new TrafficWheels();
   private readonly nearTraffic = new NearestCars(WHEELED_CARS);
   private readonly wheelMatrix = new Matrix4();
@@ -323,6 +325,7 @@ export class WorldView {
     private readonly fullBuildLimit: number,
     private readonly wheelRange: number,
     vehicleAtlas: Texture,
+    packVehicleAtlas: Texture,
     kit: PersonaKit,
     events: readonly CityEvent[],
     private readonly streetProps: Pick<PropGrid, "blocks">,
@@ -330,7 +333,10 @@ export class WorldView {
     this.root.add(this.particles.points);
     this.shadows = new ContactShadows(this.root, world);
     this.halos = new LampHalos(this.root);
-    const trafficMaterial = this.own(createTintMaterial(vehicleAtlas));
+    const materials: Record<TrafficFile, MeshStandardMaterial> = {
+      traffic: this.own(createTintMaterial(vehicleAtlas)),
+      traffic_pack: this.own(createTintMaterial(packVehicleAtlas)),
+    };
     this.traffic = new Map(
       TRAFFIC_VARIANTS.map((variant) => {
         const geometry = trafficGeometry(variant);
@@ -341,14 +347,20 @@ export class WorldView {
         this.trafficWheelSets.set(variant, trafficWheelSet(variant));
         return [
           variant,
-          this.layer(geometry, trafficMaterial, { castShadow: true, colored: true, braking: true }),
+          this.layer(geometry, materials[trafficFile(variant)], {
+            castShadow: true,
+            colored: true,
+            braking: true,
+          }),
         ];
       }),
     );
-    this.wheels = this.layer(trafficWheelGeometry(), trafficMaterial, {
-      initialCapacity: WHEELED_CARS * CORNERS_PER_CAR,
-      name: "trafficWheels",
-    });
+    const wheelLayer = (file: TrafficFile) =>
+      this.layer(trafficWheelGeometry(file), materials[file], {
+        initialCapacity: WHEELED_CARS * CORNERS_PER_CAR,
+        name: "trafficWheels",
+      });
+    this.wheels = { traffic: wheelLayer("traffic"), traffic_pack: wheelLayer("traffic_pack") };
     this.trafficPoses = new TrafficPoses((x, y, fromZ) => world.groundHeight(x, y, fromZ));
     this.figures = new Figures(this.root);
     this.passengers = new SeatedPassengers(this.root);
@@ -780,7 +792,8 @@ export class WorldView {
       const wheels = this.trafficWheelSets.get(look.variant)!;
       const wheeled = near.has(id) && wheels.spots.length > 0;
       this.traffic.get(look.variant)!.pushMatrix(matrix, look.color, braking, wheeled);
-      if (wheeled) this.drawWheels(id, pose, wheels, matrix, dt);
+      if (wheeled)
+        this.drawWheels(id, pose, wheels, matrix, dt, this.wheels[trafficFile(look.variant)]);
       this.halos.push(matrix, this.trafficLamps.get(look.variant)!, braking);
       this.shadows.push(pose.x + shove.x, pose.y + shove.y, z, pose.heading, footprint);
     }
@@ -800,7 +813,14 @@ export class WorldView {
     return near.end();
   }
 
-  private drawWheels(id: number, pose: Pose, wheels: WheelSet, body: Matrix4, dt: number): void {
+  private drawWheels(
+    id: number,
+    pose: Pose,
+    wheels: WheelSet,
+    body: Matrix4,
+    dt: number,
+    layer: InstanceLayer,
+  ): void {
     const { spin, steer } = this.wheelTurns.turn(
       id,
       pose.x,
@@ -819,7 +839,7 @@ export class WorldView {
         .multiply(step.makeRotationY(yaw))
         .multiply(step.makeRotationZ(spot.right ? spin : -spin))
         .multiply(step.makeScale(spot.radius, spot.radius, spot.width));
-      this.wheels.pushMatrix(this.wheelMatrix);
+      layer.pushMatrix(this.wheelMatrix);
     }
   }
 
