@@ -89,6 +89,7 @@ import { buzz, isTouchMode } from "../input/touchMode.ts";
 import { TouchPad } from "../input/touchPad.ts";
 import { INTERPOLATION_DELAY_MS, InterpolationBuffer, type Pose } from "../net/interpolation.ts";
 import { CarPredictor, TrafficTrack } from "../net/prediction.ts";
+import { TrafficLead } from "../net/trafficLead.ts";
 import type { ConnectionStatus } from "../net/socket.ts";
 import { Roster, readSnapshot, type RemoteCab } from "../net/worldModel.ts";
 import { platform } from "../platform/index.ts";
@@ -171,6 +172,7 @@ export class Match {
   private readonly roster = new Roster();
   private readonly cabBuffer = new InterpolationBuffer<number, RemoteCab>();
   private readonly trafficBuffer = new InterpolationBuffer<number, TrafficPose>();
+  private readonly trafficLead = new TrafficLead<TrafficPose>();
   private readonly tags = new NameTags();
   private readonly projected = new Vector3();
   private readonly popups = new WorldPopups();
@@ -515,6 +517,7 @@ export class Match {
     this.seq = 0;
     this.cabBuffer.clear();
     this.trafficBuffer.clear();
+    this.trafficLead.clear();
     this.props?.reset(message.brokenProps);
     this.scene?.cityView.ads.resetReports();
     this.scene?.cityView.ads.apply(message.ads);
@@ -1039,6 +1042,8 @@ export class Match {
       this.seq += 1;
       const before = speedOf(predictor.state);
       const step = predictor.applyInput(this.seq, input);
+      for (const contact of predictor.contacts)
+        if (contact.knocked) this.trafficLead.knock(contact);
       this.feel?.step(step, before, predictor.state, this.time, this.selfNet);
       this.link?.send({ t: "input", seq: this.seq, ...input });
       this.lastInput = input;
@@ -1062,7 +1067,13 @@ export class Match {
 
     const renderTime = now - INTERPOLATION_DELAY_MS;
     const remotes = this.cabBuffer.sample(renderTime);
-    const traffic = this.trafficBuffer.sample(renderTime);
+    const traffic = this.trafficLead.update({
+      delayed: this.trafficBuffer.sample(renderTime),
+      bodies: this.predictor?.trafficBodies ?? [],
+      own: this.predictor?.state,
+      lead: (this.predictor?.pendingCount ?? 0) * TICK_DT + this.accumulator,
+      dt,
+    });
     const pose = this.ownPose(city, world);
     const ownEffects = this.predictor?.activeEffects.map((effect) => effect.kind) ?? [];
     const forward = this.predictor
