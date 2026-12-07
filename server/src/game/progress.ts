@@ -65,5 +65,5 @@ export interface AccountLoadout {
 }
 
 export interface LoadoutSource {
-  load(ownerId: string, guest: boolean, car: CarId): Promise<AccountLoadout>;
+  load(ownerId: string, car: CarId): Promise<AccountLoadout>;
 }

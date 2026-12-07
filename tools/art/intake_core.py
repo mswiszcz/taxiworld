@@ -56,8 +56,11 @@ ZONES = ("skin", "hair", "top", "bottom")
 DETAIL = "detail"
 ZONE_NEUTRAL = 0.8
 FAR_SUFFIX = "_far"
+FAR_SHARE = 0.15
+FACE_TEXELS = 3.0
 SKIN_TOLERANCE = 0.12
 ZONE_TOLERANCE = 0.15
+MIXED_SHARE = 0.6
 ZONE_SPILL = 0.12
 PIECE_TOLERANCE = {"hair": 0.3}
 SHOE_TOP = 0.1
@@ -1124,6 +1127,18 @@ def unfolded(triangles, links):
     return charts
 
 
+def texel_scales(areas, shown, count):
+    """How far to scale the UVs of each face of a joined crowd figure before packing, from the faces' areas.
+
+    The first `count` faces are the near mesh: it keeps 1, but a face of the front of its head (`shown`) gets
+    `FACE_TEXELS`, so that eyes and glasses survive the small atlas. The rest is the far mesh, only seen from a
+    distance: one scale for all of it, such that it fills `FAR_SHARE` of the cell."""
+    near = [FACE_TEXELS if front else 1.0 for front in shown[:count]]
+    spent = sum(scale**2 * area for scale, area in zip(near, areas))
+    far = math.sqrt(FAR_SHARE / (1 - FAR_SHARE) * spent / sum(areas[count:]))
+    return near + [far] * (len(areas) - count)
+
+
 def main_shells(areas, share):
     """Indices of the loose shells of a dressed figure that become geometry: those with at least `share` of the whole
     surface (`MAIN_SHELL` near, `FAR_SHELL` far). Tripo models laces, buttons, zips, eyes and brows as shells of their
@@ -1178,7 +1193,7 @@ def dominant(faces, indices):
 def colour_zones(faces, landmarks, height):
     """The colour zone of each face of a dressed figure: one of `ZONES`, or `DETAIL` for what is never recoloured.
 
-    `faces` are (centre, rgb) or (centre, rgb, area), rgb linear in 0..1; colours are compared with `colour_distance`.
+    `faces` are (centre, rgb), (centre, rgb, area) or (centre, rgb, area, texels), rgb linear in 0..1; colours are compared with `colour_distance`.
 
     Skin: the reference is the dominant colour of the face (the front of the head between the top of the neck and the
     eye line) taken together with the hands, so that sunglasses or a beard do not outweigh the skin around them. A
@@ -1195,6 +1210,9 @@ def colour_zones(faces, landmarks, height):
     chest a waistband is bottom, within `ZONE_SPILL` of the height a hem below the hips is top and hair on the
     shoulders is hair, as is hair down the back to that far above the hips, and trouser ends on the upper half of the shoes are bottom. Nothing on the face is hair, so
     glasses and brows stay detail, as do a second layer, a bag and the shoes.
+
+    A face may carry a fourth entry, a sample of its texels. One whose own colour is no zone's is then asked again
+    texel by texel (`texel_vote`): a face on a hem holds the colours of both sides and joins one of them.
     """
     lm = landmarks
     bones = {bone.name: bone for bone in skeleton(lm)}
@@ -1261,12 +1279,42 @@ def colour_zones(faces, landmarks, height):
         elif first:
             colours[zone] = first
     for i in clothed:
-        centre, colour, *_ = faces[i]
+        centre, colour, *rest = faces[i]
+        near = {zone: colours[zone] for zone in reach(centre) if zone in colours}
         zones[i] = next(
-            (zone for zone in reach(centre) if zone in colours and colour_distance(colour, colours[zone]) <= ZONE_TOLERANCE),
-            DETAIL,
+            (zone for zone in near if colour_distance(colour, near[zone]) <= ZONE_TOLERANCE),
+            texel_vote(rest[1], {**({"skin": skin} if skin else {}), **near}) if len(rest) > 1 else DETAIL,
         )
     return zones
+
+
+def zone_tolerance(zone):
+    return SKIN_TOLERANCE if zone == "skin" else ZONE_TOLERANCE
+
+
+def texel_zone(rgb, colours):
+    """The zone of `colours` (zone -> linear rgb) that `rgb` has the colour of, the closest one, or None."""
+    close = [(colour_distance(rgb, colour), zone) for zone, colour in colours.items()]
+    return min(((gap, zone) for gap, zone in close if gap <= zone_tolerance(zone)), default=(0, None))[1]
+
+
+def texel_vote(texels, colours):
+    """The zone of a face whose own colour is no zone's: a low-poly face on a hem holds two colours, the sleeve and
+    the arm. When at least `MIXED_SHARE` of its `texels` have the colour of one of `colours`, the face joins the zone
+    most of them have; else it is `DETAIL`."""
+    votes = [zone for zone in (texel_zone(texel, colours) for texel in texels) if zone]
+    if not votes or len(votes) < MIXED_SHARE * len(texels):
+        return DETAIL
+    return max(sorted(set(votes)), key=votes.count)
+
+
+def mixed_faces(faces, zones, medians):
+    """Indices of the zoned faces whose own colour is not their zone's: those that joined it by `texel_vote`."""
+    return {
+        i
+        for i, (face, zone) in enumerate(zip(faces, zones))
+        if zone in medians and colour_distance(face[1], medians[zone]) > zone_tolerance(zone)
+    }
 
 
 def zones_problem(name, zones):
@@ -1345,3 +1393,13 @@ def neutral(rgb, zone_median):
     `ZONE_NEUTRAL`, darker and lighter ones scale by luminance, clamped to 1."""
     grey = min(1.0, ZONE_NEUTRAL * dot(rgb, LUMA) / max(dot(zone_median, LUMA), 1e-6))
     return (grey, grey, grey)
+
+
+def neutral_texel(rgb, zone, medians, mixed):
+    """`neutral` for a texel of a face of `zone`. In a `mixed` face a texel with the colour of another zone is the
+    other side of a hem, not shading: it becomes plain `ZONE_NEUTRAL`, so the whole face takes the zone's colour. Skin
+    is the exception: the marks on it are brows, pupils and glasses, which keep their shade."""
+    stray = texel_zone(rgb, medians) if mixed and zone != "skin" else None
+    if stray in (None, zone):
+        return neutral(rgb, medians[zone])
+    return (ZONE_NEUTRAL,) * 3

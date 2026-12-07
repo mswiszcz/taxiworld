@@ -2,6 +2,7 @@ import {
   PARTY_ERRORS,
   cabBody,
   encodePersona,
+  ownsCar,
   sanitisePersona,
   type HelloMessage,
   type PublicCityId,
@@ -37,6 +38,7 @@ export const CLOSE_CODES = {
   helloTimeout: 4408,
   replaced: 4409,
   partyRejected: 4404,
+  carLocked: 4403,
 } as const;
 
 export interface GameSocketDeps {
@@ -139,14 +141,18 @@ class GameConnection implements HostClient {
       this.reject("unauthorized", "Invalid or expired session");
       return;
     }
-    this.connections.get(player.id)?.close(CLOSE_CODES.replaced, "replaced by a newer connection");
-    this.connections.set(player.id, this);
-    this.userId = player.id;
     const [{ loadout, owned }, passport] = await Promise.all([
-      this.deps.loadouts.load(player.id, player.guest, message.car),
+      this.deps.loadouts.load(player.id, message.car),
       message.party === undefined ? this.loadPassport(player.id, message.city) : null,
     ]);
     if (this.phase !== "authenticating") return;
+    if (!ownsCar(owned, message.car)) {
+      this.reject("carLocked", "You don't own that cab", CLOSE_CODES.carLocked, "car locked");
+      return;
+    }
+    this.connections.get(player.id)?.close(CLOSE_CODES.replaced, "replaced by a newer connection");
+    this.connections.set(player.id, this);
+    this.userId = player.id;
     const profile: CabProfile = {
       ...player,
       car: message.car,
@@ -241,12 +247,13 @@ class GameConnection implements HostClient {
   }
 
   private reject(
-    code: "unauthorized",
+    code: "unauthorized" | "carLocked",
     text: string,
     closeCode: number = CLOSE_CODES.unauthorized,
+    closeReason = text,
   ): void {
     this.send({ t: "error", code, message: text });
-    this.close(closeCode, text);
+    this.close(closeCode, closeReason);
   }
 
   private exceedsRate(): boolean {

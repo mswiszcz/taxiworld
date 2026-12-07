@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import {
   BoxGeometry,
   BufferAttribute,
@@ -11,17 +10,31 @@ import {
   Texture,
   Vector3,
 } from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { describe, expect, it, vi } from "vitest";
-import { CAR_IDS, defaultPersona } from "@taxiworld/shared";
+import {
+  CAR_IDS,
+  COSMETIC_IDS,
+  COSMETICS,
+  defaultPersona,
+  fitsCar,
+  partNode,
+  type CarId,
+  type PartSlot,
+} from "@taxiworld/shared";
+import { CHASE_FRAMINGS } from "../../game/framings.ts";
+import { fitFraming } from "../chaseCamera.ts";
 import { DEFAULT_LOOK, type CabLook } from "../../game/cabLook.ts";
 import { DEFAULT_AXLES, wheelGround } from "../groundTilt.ts";
-import { buildCar, glassMaterial, PARKED, takeGlass } from "./car.ts";
+import { buildCar, discSides, glassMaterial, PARKED, takeGlass, type CarRig } from "./car.ts";
 import { modelNode } from "./library.ts";
 import { bakeCabParts } from "./parts.ts";
+import { carModel } from "./testModels.ts";
 import { fixtureKit } from "../persona/testKit.ts";
 
-vi.mock("./library.ts", () => ({ modelNode: vi.fn() }));
+vi.mock(import("./library.ts"), async (original) => ({
+  ...(await original()),
+  modelNode: vi.fn(),
+}));
 
 describe("textured cabs", () => {
   it("keeps the atlas through a paint swap and bake", () => {
@@ -399,16 +412,220 @@ describe("cabin", () => {
   });
 });
 
-async function carModel(id: string): Promise<Object3D | undefined> {
-  const bytes = readFileSync(new URL(`../../../public/models/${id}.glb`, import.meta.url));
-  const gltf = await new GLTFLoader().parseAsync(
-    bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
-    "",
-  );
-  return gltf.scene.getObjectByName(id);
+describe("three-wheeled cabs", () => {
+  function wheel(name: string, x: number, y: number, z: number): Mesh {
+    const mesh = new Mesh(
+      new BoxGeometry(0.44, 0.44, 0.18),
+      new MeshStandardMaterial({ name: "rim" }),
+    );
+    mesh.name = name;
+    mesh.position.set(x, y, z);
+    return mesh;
+  }
+
+  function trike(): CarRig {
+    const model = new Group();
+    const body = new Mesh(
+      new BoxGeometry(2.8, 1, 1.4),
+      new MeshStandardMaterial({ name: "paint" }),
+    );
+    body.name = "body";
+    const steer = new Group();
+    steer.name = "steer_fl";
+    steer.position.set(1, 0.22, 0);
+    steer.add(wheel("wheel_fl", 0, 0, 0));
+    model.add(
+      body,
+      steer,
+      wheel("wheel_rl", -0.85, 0.22, -0.56),
+      wheel("wheel_rr", -0.85, 0.22, 0.56),
+    );
+    vi.mocked(modelNode).mockReturnValueOnce(model);
+    return buildCar("tuktuk", undefined);
+  }
+
+  it("takes its axles from three wheels", () => {
+    const rig = trike();
+    expect(rig.axles).toEqual({ front: 1, rear: -0.85, halfTrack: 0.56 });
+    rig.dispose();
+  });
+
+  it("steers the single front wheel", () => {
+    const rig = trike();
+    rig.update(0.5, { ...PARKED, steer: 1 });
+    expect(rig.root.getObjectByName("steer_fl")!.rotation.y).toBeGreaterThan(0.1);
+    rig.dispose();
+  });
+
+  it("spins all three wheels", () => {
+    const rig = trike();
+    rig.update(0.1, { ...PARKED, forward: 10 });
+    for (const name of ["wheel_fl", "wheel_rl", "wheel_rr"]) {
+      expect(rig.root.getObjectByName(name)!.rotation.z).toBeLessThan(0);
+    }
+    rig.dispose();
+  });
+});
+
+describe("discSides", () => {
+  it("shows a side wheel's blur outside", () => {
+    expect(discSides(0.8)).toEqual([1]);
+    expect(discSides(-0.8)).toEqual([-1]);
+  });
+
+  describe("with a centred wheel", () => {
+    it("shows the blur on both sides", () => {
+      expect(discSides(0)).toEqual([1, -1]);
+    });
+  });
+});
+
+const STOCK_CABS: readonly CarId[] = ["cabbie", "roadster", "hatch"];
+
+function partNames(root: Object3D): string[] {
+  const names: string[] = [];
+  root.traverse((node) => {
+    if (partNode(node.name)) names.push(node.name);
+  });
+  return names;
 }
 
+function fitted(parts: Partial<Record<PartSlot, number>>): CabLook {
+  return { ...DEFAULT_LOOK, parts: { ...DEFAULT_LOOK.parts, ...parts } };
+}
+
+describe("kit on a non-Hackney cab", () => {
+  async function built(id: CarId, look: CabLook): Promise<string[]> {
+    vi.mocked(modelNode).mockReturnValueOnce(await carModel(id));
+    const rig = buildCar(id, undefined, "plain", look);
+    const names = partNames(rig.root);
+    rig.dispose();
+    return names;
+  }
+
+  describe("with Wire Wheels", () => {
+    it("keeps only the wire rims", async () => {
+      const rims = (await built("roadster", fitted({ rims: 3 }))).filter((n) => /^rims/.test(n));
+      expect(rims.sort()).toEqual(["rims_3_fl", "rims_3_fr", "rims_3_rl", "rims_3_rr"]);
+    });
+  });
+
+  describe("with Spoiler Delete", () => {
+    it("keeps no spoiler", async () => {
+      const names = await built("roadster", fitted({ spoiler: 2 }));
+      expect(names.filter((n) => n.startsWith("spoiler"))).toEqual([]);
+    });
+  });
+
+  describe("with the stock kit", () => {
+    it("keeps only variant 0", async () => {
+      const names = await built("pickup", DEFAULT_LOOK);
+      expect(names.length).toBeGreaterThan(0);
+      expect(names.every((n) => partNode(n)![1] === 0)).toBe(true);
+    });
+  });
+
+  describe("with the tuk-tuk", () => {
+    it("keeps three rims", async () => {
+      const rims = (await built("tuktuk", fitted({ rims: 2 }))).filter((n) => /^rims/.test(n));
+      expect(rims.sort()).toEqual(["rims_2_fl", "rims_2_rl", "rims_2_rr"]);
+    });
+  });
+});
+
+const KIT_SLOTS: readonly PartSlot[] = ["rims", "spoiler", "exhaust"];
+const SPOILER_DELETE = "2";
+
+describe("plates", () => {
+  describe("with the rear plate above the front", () => {
+    for (const id of CAR_IDS) {
+      describe(`with the ${id}`, () => {
+        it("fills the texture on each plate", async () => {
+          vi.mocked(modelNode).mockReturnValueOnce(await carModel(id));
+          const rig = buildCar(id, undefined);
+          const sides: Record<"front" | "rear", [number, number][]> = { front: [], rear: [] };
+          rig.root.traverse((node) => {
+            if (
+              !(node instanceof Mesh) ||
+              (node.material as MeshStandardMaterial).name !== "plate"
+            ) {
+              return;
+            }
+            const position = node.geometry.getAttribute("position");
+            const uv = node.geometry.getAttribute("uv");
+            for (let i = 0; i < position.count; i++) {
+              sides[position.getX(i) > 0 ? "front" : "rear"].push([uv.getX(i), uv.getY(i)]);
+            }
+          });
+          for (const corners of Object.values(sides)) {
+            const u = corners.map(([x]) => x);
+            const v = corners.map(([, y]) => y);
+            expect([Math.min(...u), Math.max(...u)]).toEqual([0, 1]);
+            expect([Math.min(...v), Math.max(...v)]).toEqual([0, 1]);
+          }
+          rig.dispose();
+        });
+      });
+    }
+  });
+});
+
+describe("kit nodes in the real models", () => {
+  for (const id of CAR_IDS) {
+    describe(`with the ${id}`, async () => {
+      const names = partNames(await carModel(id));
+      for (const item of COSMETIC_IDS) {
+        const { kind, value } = COSMETICS[item];
+        if (!KIT_SLOTS.includes(kind as PartSlot) || !fitsCar(item, id)) continue;
+        if (kind === "spoiler" && value === SPOILER_DELETE) continue;
+        it(`fits ${item}`, () => {
+          expect(names.some((name) => name.startsWith(`${kind}_${value}`))).toBe(true);
+        });
+      }
+    });
+  }
+});
+
 describe("real car models", () => {
+  for (const id of STOCK_CABS) {
+    describe(`with the stock ${id}`, () => {
+      it("keeps today's chase framing", async () => {
+        vi.mocked(modelNode).mockReturnValueOnce(await carModel(id));
+        const rig = buildCar(id, undefined);
+        for (const framing of Object.values(CHASE_FRAMINGS)) {
+          expect(fitFraming(framing, rig.height)).toEqual({
+            framing,
+            pivotHeight: 1.5,
+            raise: 2.2,
+          });
+        }
+        rig.dispose();
+      });
+    });
+  }
+
+  describe("with the van", () => {
+    it("pulls the chase camera back", async () => {
+      vi.mocked(modelNode).mockReturnValueOnce(await carModel("icecream"));
+      const rig = buildCar("icecream", undefined);
+      const { distance } = fitFraming(CHASE_FRAMINGS.close, rig.height).framing;
+      expect(distance).toBeGreaterThan(CHASE_FRAMINGS.close.distance * 1.3);
+      rig.dispose();
+    });
+  });
+
+  describe("with the tuk-tuk", () => {
+    it("steers its front wheel", async () => {
+      vi.mocked(modelNode).mockReturnValueOnce(await carModel("tuktuk"));
+      const rig = buildCar("tuktuk", undefined);
+      rig.update(0.5, { ...PARKED, steer: 1 });
+      const steer = rig.root.getObjectByName("steer_fl")!;
+      expect(steer.rotation.y).toBeGreaterThan(0.1);
+      expect(steer.getObjectByName("wheel_fl")).toBeDefined();
+      rig.dispose();
+    });
+  });
+
   for (const id of CAR_IDS) {
     describe(`with the ${id}`, () => {
       it("has a passenger seat", async () => {

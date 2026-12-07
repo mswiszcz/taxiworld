@@ -81,6 +81,36 @@ const HORNS: Record<HornVariant, HornVoice> = {
     cutoff: 420,
     bend: 0.94,
   },
+  chime: {
+    wave: "triangle",
+    notes: [
+      [1047, 0.07],
+      [3141, 0.015],
+    ],
+    beats: [
+      [0, 0.14, 1],
+      [0.15, 0.14, 1.26],
+      [0.3, 0.14, 1.12],
+      [0.45, 0.14, 1.5],
+      [0.6, 0.14, 1.33],
+      [0.75, 0.32, 1.68],
+    ],
+    cutoff: 6000,
+    bend: 1,
+  },
+  tuk: {
+    wave: "square",
+    notes: [
+      [1180, 0.06],
+      [1770, 0.025],
+    ],
+    beats: [
+      [0, 0.07, 1],
+      [0.11, 0.07, 1],
+    ],
+    cutoff: 2600,
+    bend: 1,
+  },
 };
 
 export type CrunchKind = "wood" | "glass" | "metal";

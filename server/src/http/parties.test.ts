@@ -50,9 +50,9 @@ async function newParty(token: string): Promise<string> {
   return response.json().code;
 }
 
-async function joinParty(token: string, party: string): Promise<SocketClient> {
+async function joinParty(token: string, party: string, car = "hatch"): Promise<SocketClient> {
   const client = await connectSocket(url);
-  client.send({ t: "hello", token, party, car: "hatch", persona: TEST_PERSONA });
+  client.send({ t: "hello", token, party, car, persona: TEST_PERSONA });
   return client;
 }
 
@@ -144,6 +144,20 @@ describe("party hello", () => {
     expect(both.members.map((member) => member.id)).toEqual([host.id, friend.id]);
     hostClient.socket.close();
     friendClient.socket.close();
+  });
+
+  describe("with a cab the player does not own", () => {
+    it("refuses to join", async () => {
+      const host = await guest("Hosty");
+      const code = await newParty(host.token);
+      const client = await joinParty(host.token, code, "pickup");
+      expect(await client.next("error")).toEqual({
+        t: "error",
+        code: "carLocked",
+        message: "You don't own that cab",
+      });
+      expect(await client.closed).toBe(CLOSE_CODES.carLocked);
+    });
   });
 
   describe("with an unknown code", () => {

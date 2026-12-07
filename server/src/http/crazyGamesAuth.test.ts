@@ -9,6 +9,7 @@ import {
   type JWTVerifyGetKey,
 } from "jose";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { LoadoutRepository } from "../db/loadouts.ts";
 import { WalletRepository } from "../db/wallet.ts";
 import { buildTestApp, registerUser } from "../test/app.ts";
 import { startTestDatabase, type TestDatabase } from "../test/database.ts";
@@ -175,13 +176,23 @@ describe("POST /api/auth/crazygames", () => {
       expect(guestMe.statusCode).toBe(401);
     });
 
-    it("leaves the guest alone for a known account", async () => {
-      await signInWith();
-      const guest = await seedGuest();
-      const response = await signIn({ token: await sign() }, bearer(guest.token));
-      const me = await app.inject({ url: "/api/me", headers: bearer(response.json().token) });
-      expect(me.json().wallet).toBe(0);
-      expect(await new WalletRepository(database.pool).balance(guest.id)).toBe(37);
+    describe("with a known account", () => {
+      it("moves the guest's wallet and cabs", async () => {
+        await signInWith();
+        const guest = await seedGuest();
+        await database.pool.query("INSERT INTO inventory (owner_id, item) VALUES ($1, 'pickup')", [
+          guest.id,
+        ]);
+        const response = await signIn({ token: await sign() }, bearer(guest.token));
+        expect(response.statusCode).toBe(200);
+        const { token, user } = response.json();
+        const me = await app.inject({ url: "/api/me", headers: bearer(token) });
+        expect(me.json().wallet).toBe(37);
+        expect(await new LoadoutRepository(database.pool).owned(user.id)).toEqual(["pickup"]);
+        expect(await new WalletRepository(database.pool).balance(guest.id)).toBe(0);
+        const guestMe = await app.inject({ url: "/api/me", headers: bearer(guest.token) });
+        expect(guestMe.statusCode).toBe(401);
+      });
     });
   });
 

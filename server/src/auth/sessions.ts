@@ -3,9 +3,9 @@ import type { Redis } from "ioredis";
 import { z } from "zod";
 
 export const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
-export const GUEST_SESSION_TTL_SECONDS = 24 * 60 * 60;
+export const GUEST_SESSION_TTL_SECONDS = 400 * 24 * 60 * 60;
 
-type SessionRedis = Pick<Redis, "set" | "get" | "del">;
+type SessionRedis = Pick<Redis, "set" | "get" | "del" | "expire">;
 
 const identitySchema = z.discriminatedUnion("guest", [
   z.object({ guest: z.literal(false), id: z.string() }),
@@ -15,6 +15,15 @@ export type Identity = z.infer<typeof identitySchema>;
 
 function sessionKey(token: string): string {
   return `session:${createHash("sha256").update(token).digest("hex")}`;
+}
+
+function parseIdentity(raw: string): Identity | null {
+  try {
+    const parsed = identitySchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
 }
 
 export class SessionStore {
@@ -33,14 +42,12 @@ export class SessionStore {
   }
 
   async resolve(token: string): Promise<Identity | null> {
-    const raw = await this.redis.get(sessionKey(token));
+    const key = sessionKey(token);
+    const raw = await this.redis.get(key);
     if (!raw) return null;
-    try {
-      const parsed = identitySchema.safeParse(JSON.parse(raw));
-      return parsed.success ? parsed.data : null;
-    } catch {
-      return null;
-    }
+    const identity = parseIdentity(raw);
+    if (identity?.guest) await this.redis.expire(key, GUEST_SESSION_TTL_SECONDS);
+    return identity;
   }
 
   async destroy(token: string): Promise<void> {

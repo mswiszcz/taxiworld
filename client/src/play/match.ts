@@ -30,6 +30,7 @@ import {
   type StampView,
   type Vec2,
   type RosterEntry,
+  type ShopState,
   type WelcomeMessage,
 } from "@taxiworld/shared";
 import { claimAdBonus, fetchCityEvents, postFirstDrive } from "../app/api.ts";
@@ -81,6 +82,7 @@ import { Passport } from "../game/passport.ts";
 import { stampCustomers } from "../game/passportMarks.ts";
 import { tagOpacity, tagScale } from "../game/screenSpace.ts";
 import { missionCard } from "../game/wallet.ts";
+import { resultsBalance } from "../game/nextCab.ts";
 import { Controls } from "../input/controls.ts";
 import { DriveInputSampler, type Action } from "../input/mapping.ts";
 import { buzz, isTouchMode } from "../input/touchMode.ts";
@@ -90,10 +92,12 @@ import { CarPredictor, TrafficTrack } from "../net/prediction.ts";
 import type { ConnectionStatus } from "../net/socket.ts";
 import { Roster, readSnapshot, type RemoteCab } from "../net/worldModel.ts";
 import { platform } from "../platform/index.ts";
+import { cabLabels } from "../render/cabSize.ts";
 import type { CameraDrive } from "../render/chaseCamera.ts";
 import { toScene } from "../render/coords.ts";
 import { Fauna } from "../render/fauna/fauna.ts";
 import { DestinationBeacon, GuideArrow, PickupRing } from "../render/markers.ts";
+import { cabSize } from "../render/models/car.ts";
 import { CUSTOMER_HEX } from "../render/models/people.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
 import { Stage } from "../render/stage.ts";
@@ -129,7 +133,6 @@ import { PropBreaks } from "./propBreaks.ts";
 import { StreetSmash, smashersFrom, type SmashingCab } from "./streetSmash.ts";
 
 const HUD_BADGE_PIXELS = 72;
-const TAG_HEIGHT = 3.4;
 const BURST_HEIGHT = 2.2;
 const DOUBLE_DECKER_SCALE = 1.2;
 const POP = ["#ff5a3c", "#ffd23f", "#ffffff", "#3dff7a"];
@@ -140,12 +143,14 @@ const BUZZ_LONG = 60;
 export interface MatchCallbacks {
   exit: () => void;
   unauthorized: () => void;
+  carLocked: (message: string) => void;
 }
 
 export interface MatchSetup {
   city: CityId;
   day?: string;
   connect: MatchConnector;
+  shop?: ShopState | null;
   party?: {
     startTick: number | null;
     board: () => BoardRow[];
@@ -176,6 +181,7 @@ export class Match {
   private shiftFresh = 0;
   private shiftGold = 0;
   private shiftCoins = 0;
+  private readonly shop: { balance: number; owned: ReadonlySet<string> } | undefined;
   private page: string[] | null = null;
   private stamps: StampView[] | null = null;
   private readonly bumps = new BumpWatch();
@@ -235,7 +241,11 @@ export class Match {
     private readonly kit: PersonaKit,
     private readonly callbacks: MatchCallbacks,
     private readonly setup: MatchSetup,
-  ) {}
+  ) {
+    this.shop = setup.party
+      ? undefined
+      : { balance: setup.shop?.balance ?? 0, owned: new Set(setup.shop?.owned ?? []) };
+  }
 
   private get place(): string {
     return this.setup.party ? PARTY_MAPS[this.setup.city].name : PUBLIC_PLACE;
@@ -436,6 +446,7 @@ export class Match {
         return;
       case "error":
         if (message.code === "unauthorized") this.callbacks.unauthorized();
+        else if (message.code === "carLocked") this.callbacks.carLocked(message.message);
         else console.warn("Server rejected a message:", message.message);
         return;
     }
@@ -684,6 +695,9 @@ export class Match {
   }
 
   private showResults(hud: Hud, event: Extract<GameEvent, { kind: "shiftOver" }>): void {
+    const shop = this.shop;
+    if (!shop) return;
+    shop.balance = resultsBalance(shop.balance, event, this.shiftCoins);
     hud.showResults(
       {
         money: event.money,
@@ -704,6 +718,7 @@ export class Match {
               coins: this.shiftCoins,
             }
           : undefined,
+        shop,
       },
       { resume: () => this.startShift(), exit: () => this.callbacks.exit() },
       { tick: () => this.audio.sound.cue("tick"), slam: () => this.audio.sound.cue("slam") },
@@ -724,7 +739,11 @@ export class Match {
       doubleCoins: () =>
         doubleCoins(
           () => adBreak(() => platform.rewarded()),
-          () => claimAdBonus(token, claim).then((response) => response.wallet),
+          () =>
+            claimAdBonus(token, claim).then((response) => {
+              if (this.shop) this.shop.balance = response.wallet;
+              return response.wallet;
+            }),
         ),
     };
   }
@@ -1163,7 +1182,7 @@ export class Match {
     this.show?.overlay(
       this.time,
       { camera: stage.camera, width: stage.width, height: stage.height },
-      this.predictor ? pose : undefined,
+      this.predictor ? { ...pose, size: ownRig } : undefined,
       hailTarget(
         hailing,
         (customer) => worldView.kerbPoint(customer),
@@ -1214,7 +1233,7 @@ export class Match {
     const crownNet = this.snapshot?.crown?.net;
     const states: TagState[] = [];
     for (const cab of remotes.values()) {
-      toScene(cab.x, cab.y, cab.z + TAG_HEIGHT, this.projected);
+      toScene(cab.x, cab.y, cab.z + cabLabels(cabSize(cab.car)).tag, this.projected);
       const distance = this.projected.distanceTo(camera.position);
       const opacity = tagOpacity(distance);
       if (opacity <= 0) continue;

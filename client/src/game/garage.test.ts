@@ -15,9 +15,31 @@ function shop(overrides: Partial<ShopState> = {}): ShopState {
   return {
     balance: 250,
     owned: [],
-    tuning: { cabbie: {}, roadster: {}, hatch: {} },
+    tuning: {
+      cabbie: {},
+      roadster: {},
+      hatch: {},
+      float: {},
+      tuktuk: {},
+      icecream: {},
+      ecar: {},
+      cabrio: {},
+      limo: {},
+      pickup: {},
+    },
     cosmetics: {},
-    parts: { cabbie: {}, roadster: {}, hatch: {} },
+    parts: {
+      cabbie: {},
+      roadster: {},
+      hatch: {},
+      float: {},
+      tuktuk: {},
+      icecream: {},
+      ecar: {},
+      cabrio: {},
+      limo: {},
+      pickup: {},
+    },
     plate: null,
     persona: null,
     ...overrides,
@@ -27,7 +49,7 @@ function shop(overrides: Partial<ShopState> = {}): ShopState {
 describe("itemView", () => {
   describe("with an affordable item", () => {
     it("offers to buy", () => {
-      expect(itemView(shop(), "streetSlicks", "cabbie", false)).toEqual({
+      expect(itemView(shop(), "streetSlicks", "cabbie")).toEqual({
         action: "buy",
         status: "",
         price: "180 Cab Coins",
@@ -37,7 +59,7 @@ describe("itemView", () => {
 
   describe("with an item over the balance", () => {
     it("says how many coins are missing", () => {
-      const view = itemView(shop(), "torqueCam", "cabbie", false);
+      const view = itemView(shop(), "torqueCam", "cabbie");
       expect(view).toMatchObject({ action: "short", status: "Need 50 more" });
     });
   });
@@ -46,7 +68,7 @@ describe("itemView", () => {
     it("offers to equip", () => {
       const tuning = { ...shop().tuning, roadster: { engine: "torqueCam" as const } };
       const state = shop({ owned: ["torqueCam"], tuning });
-      expect(itemView(state, "torqueCam", "cabbie", false)).toMatchObject({
+      expect(itemView(state, "torqueCam", "cabbie")).toMatchObject({
         action: "equip",
         status: "Owned",
       });
@@ -57,7 +79,7 @@ describe("itemView", () => {
     it("offers to unequip", () => {
       const tuning = { ...shop().tuning, cabbie: { engine: "torqueCam" as const } };
       const state = shop({ owned: ["torqueCam"], tuning });
-      expect(itemView(state, "torqueCam", "cabbie", false)).toMatchObject({
+      expect(itemView(state, "torqueCam", "cabbie")).toMatchObject({
         action: "unequip",
         status: "Equipped",
       });
@@ -67,16 +89,7 @@ describe("itemView", () => {
   describe("with an equipped cosmetic", () => {
     it("is equipped on every car", () => {
       const state = shop({ owned: ["hornDuck"], cosmetics: { horn: "hornDuck" } });
-      expect(itemView(state, "hornDuck", "hatch", false).status).toBe("Equipped");
-    });
-  });
-
-  describe("with a guest", () => {
-    it("asks to register instead of buying", () => {
-      expect(itemView(shop({ balance: 9999 }), "hornDuck", "cabbie", true)).toMatchObject({
-        action: "register",
-        status: "",
-      });
+      expect(itemView(state, "hornDuck", "hatch").status).toBe("Equipped");
     });
   });
 });
@@ -258,8 +271,8 @@ describe("styleLock", () => {
   });
 
   describe("with another car", () => {
-    it("explains body kits are cab-only", () => {
-      expect(styleLock("bodyKit", "roadster", "hackney")).toMatch(/Hackney Classic only/);
+    it("leaves the body kit tab open while kit parts fit every cab", () => {
+      expect(styleLock("bodyKit", "roadster", "hackney")).toBeUndefined();
     });
 
     it("explains decals are cab-only", () => {
@@ -284,7 +297,20 @@ describe("tryOn", () => {
   });
 
   it("adds a part for the chosen car", () => {
-    const state = shop({ parts: { cabbie: { hood: "hoodScoop" }, roadster: {}, hatch: {} } });
+    const state = shop({
+      parts: {
+        cabbie: { hood: "hoodScoop" },
+        roadster: {},
+        hatch: {},
+        float: {},
+        tuktuk: {},
+        icecream: {},
+        ecar: {},
+        cabrio: {},
+        limo: {},
+        pickup: {},
+      },
+    });
     expect(tryOn(state, "cabbie", "rimsDish")).toEqual({ hood: "hoodScoop", rims: "rimsDish" });
   });
 });

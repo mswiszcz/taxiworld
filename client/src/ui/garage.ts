@@ -1,4 +1,5 @@
 import {
+  CAR_IDS,
   CARS,
   COSMETIC_IDS,
   COSMETICS,
@@ -63,7 +64,7 @@ export interface GarageOptions {
   car: () => CarId;
   body: () => CabBody;
   register: (() => void) | undefined;
-  onShopState: (shop: ShopState) => void;
+  onShopState: (shop: ShopState | null) => void;
   onTryOn: (cosmetics: CosmeticLoadout | undefined) => void;
   preview: HTMLElement | undefined;
 }
@@ -143,12 +144,16 @@ const ACTION_VERBS: Partial<Record<ItemView["action"], string>> = {
   unequip: "Unequip",
 };
 
+function perCar<T>(): Record<CarId, T> {
+  return Object.fromEntries(CAR_IDS.map((car) => [car, {}])) as Record<CarId, T>;
+}
+
 const EMPTY_SHOP: ShopState = {
   balance: 0,
   owned: [],
-  tuning: { cabbie: {}, roadster: {}, hatch: {} },
+  tuning: perCar(),
   cosmetics: {},
-  parts: { cabbie: {}, roadster: {}, hatch: {} },
+  parts: perCar(),
   plate: null,
   persona: null,
 };
@@ -224,17 +229,15 @@ export function garage({
 
   function ctaPrompt(): string {
     if (!platform.allowsOwnAccounts)
-      return "Log in with CrazyGames to keep your Cab Coins and shop.";
-    return session
-      ? "Guest coins live on this guest pass only. Register to keep them and unlock the shop."
-      : "Drive a shift as a guest to start earning Cab Coins, or register to keep them.";
+      return "Log in with CrazyGames to keep your cabs on any device and join the leaderboard.";
+    return "Register to keep your cabs on any device and join the leaderboard.";
   }
 
   function registerCta(register: () => void): HTMLElement {
     const button = el(
       "button",
       { type: "button", class: "btn btn-primary" },
-      platform.allowsOwnAccounts ? "Register to keep your Cab Coins and shop" : "Log in",
+      platform.allowsOwnAccounts ? "Register" : "Log in",
     );
     button.addEventListener("click", () => {
       dialog.close("register");
@@ -257,12 +260,16 @@ export function garage({
   }
 
   async function loadShop(): Promise<void> {
-    if (!token) return showBalance();
+    if (!token) {
+      onShopState(null);
+      return showBalance();
+    }
     try {
       accept(await fetchShop(token));
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) token = undefined;
       else setText(status, errorMessage(error));
+      onShopState(null);
     }
     showBalance();
     if (dialog.open && tab !== "challenges" && tab !== "passport") render();
@@ -317,7 +324,7 @@ export function garage({
   }
 
   function itemFooter(item: ShopItemId, name: string): HTMLElement {
-    const view = itemView(shop, item, car(), guest || !token);
+    const view = itemView(shop, item, car());
     const verb = ACTION_VERBS[view.action];
     const button = verb
       ? el(
@@ -411,11 +418,11 @@ export function garage({
       autocomplete: "off",
       spellcheck: "false",
       "aria-describedby": "garage-plate-hint",
-      disabled: guest || !token,
+      disabled: !token,
     });
     const save = el(
       "button",
-      { type: "submit", class: "btn garage-action", disabled: busy || guest || !token },
+      { type: "submit", class: "btn garage-action", disabled: busy || !token },
       "Save plate",
     );
     const form = el(
@@ -426,8 +433,8 @@ export function garage({
       el(
         "p",
         { class: "field-hint", id: "garage-plate-hint" },
-        guest || !token
-          ? "Register to set your own plate."
+        !token
+          ? "Drive once to set your own plate."
           : "2–8 letters, digits, spaces or hyphens. Free. The current UK plate format is refused.",
       ),
     );

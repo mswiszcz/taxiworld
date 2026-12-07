@@ -77,7 +77,8 @@ describe("cabBuild", () => {
   it("drops parts that don't fit the car", () => {
     const { cosmetics } = cabBuild("hatch", "hackney", FULL, undefined);
     expect(cosmetics.hood).toBeUndefined();
-    expect(cosmetics.rims).toBeUndefined();
+    expect(cosmetics.rims).toBe("rimsSplit");
+    expect(cosmetics.decalGraphic).toBeUndefined();
     expect(cosmetics.paint).toBe("paintPillarBoxRed");
   });
 
@@ -96,6 +97,12 @@ describe("encodeBuild", () => {
   it("round-trips a London build", () => {
     const build = cabBuild("cabbie", "london", FULL, undefined);
     expect(cabBuildSchema.parse(encodeBuild(build))).toEqual(build);
+  });
+
+  it("round-trips a new paint and decal", () => {
+    const cosmetics: CosmeticLoadout = { paint: "paintMint", decalGraphic: "graphicStars" };
+    const build = cabBuild("cabbie", "hackney", cosmetics, undefined);
+    expect(cabBuildSchema.parse(encodeBuild(build)).cosmetics).toEqual(cosmetics);
   });
 
   it("leaves the plate off the wire", () => {

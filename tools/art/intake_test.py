@@ -1083,6 +1083,34 @@ class CrowdFigureRules(unittest.TestCase):
         self.assertGreater(green, blue)
         self.assertEqual(colours["top"], core.zone_colours(painted((TORSO[:1], ORANGE)), ["top"])["top"])
 
+    def test_a_hem_face_joins_the_zone_of_most_texels(self):
+        hem = ((0.0, 0.42, 0.98), (0.5, 0.45, 0.7), 1.0, [BLUE] * 5 + [SKIN] * 3)
+        faces = [*painted((FACE, SKIN), (TORSO, BLUE), (LEGS, ORANGE)), hem]
+        self.assertEqual(self.zones(faces)[-1], "top")
+
+    def test_a_face_mostly_of_no_zone_stays_detail(self):
+        badge = (TORSO[0], (0.6, 0.1, 0.3), 1.0, [RED] * 5 + [BLUE] * 3)
+        faces = [*painted((FACE, SKIN), (TORSO, BLUE), (LEGS, ORANGE)), badge]
+        self.assertEqual(self.zones(faces)[-1], "detail")
+
+    def test_a_face_of_another_zones_colour_is_mixed(self):
+        faces = painted((TORSO[:3], BLUE), (TORSO[3:4], SKIN), (FACE[:1], SKIN))
+        zones = ["top"] * 4 + ["skin"]
+        self.assertEqual(core.mixed_faces(faces, zones, {"top": BLUE, "skin": SKIN}), {3})
+
+    def test_stray_skin_in_a_mixed_face_turns_flat(self):
+        medians = {"top": BLUE, "skin": SKIN}
+        self.assertEqual(core.neutral_texel(SKIN, "top", medians, True), (0.8, 0.8, 0.8))
+        self.assertEqual(core.neutral_texel(SKIN, "top", medians, False), (1.0, 1.0, 1.0))
+
+    def test_shading_in_a_mixed_face_is_kept(self):
+        for got in core.neutral_texel(core.mul(BLUE, 0.9), "top", {"top": BLUE, "skin": SKIN}, True):
+            self.assertAlmostEqual(got, 0.72)
+
+    def test_marks_on_skin_are_kept(self):
+        medians = {"skin": SKIN, "bottom": BROWN}
+        self.assertLess(core.neutral_texel(BROWN, "skin", medians, True)[0], 0.3)
+
     def test_neutral_keeps_shading(self):
         for got in core.neutral(ORANGE, ORANGE):
             self.assertAlmostEqual(got, 0.8)
@@ -1280,6 +1308,24 @@ class CrowdUnwrap(unittest.TestCase):
     def test_separate_charts_get_separate_numbers(self):
         chunks = core.unfolded([((0, 0), (1, 0), (0, 1)), ((5, 5), (6, 5), (5, 6))], [set(), set()])
         self.assertEqual(len(set(chunks)), 2)
+
+    def test_the_far_faces_get_their_share_of_the_cell(self):
+        areas = [3.0, 1.0, 2.0, 6.0]
+        scales = core.texel_scales(areas, [False] * 4, 2)
+        spent = [scale**2 * area for scale, area in zip(scales, areas)]
+        self.assertAlmostEqual(sum(spent[2:]) / sum(spent), core.FAR_SHARE)
+        self.assertEqual(scales[2], scales[3])
+
+    def test_the_front_of_the_head_is_denser_than_the_body(self):
+        scales = core.texel_scales([3.0, 1.0, 4.0], [False, True, False], 2)
+        self.assertAlmostEqual(scales[1] / scales[0], core.FACE_TEXELS)
+
+    def test_the_face_does_not_change_the_far_share(self):
+        areas = [3.0, 1.0, 4.0]
+        scales = core.texel_scales(areas, [False, True, True], 2)
+        spent = [scale**2 * area for scale, area in zip(scales, areas)]
+        self.assertAlmostEqual(spent[2] / sum(spent), core.FAR_SHARE)
+        self.assertAlmostEqual(scales[0], 1.0)
 
 
 class CrowdLandmarks(unittest.TestCase):

@@ -1,5 +1,5 @@
 {
-  "totalBytes": 3145728,
+  "totalBytes": 3670016,
   "families": {
     "cab": {
       "assets": ["cabbie.glb"],
@@ -31,9 +31,21 @@
       "materials": ["paint_*", "glass", "light_head", "light_brake", "light_reverse", "rim"]
     },
     "car": {
-      "assets": ["roadster.glb", "hatch.glb"],
+      "assets": [
+        "roadster.glb",
+        "hatch.glb",
+        "float.glb",
+        "icecream.glb",
+        "ecar.glb",
+        "cabrio.glb",
+        "limo.glb",
+        "pickup.glb"
+      ],
       "trisPerRoot": 3000,
+      "heaviestTris": 3000,
+      "slots": ["spoiler", "rims", "tyres", "exhaust"],
       "nodes": [
+        "body",
         "wheel_fl",
         "wheel_fr",
         "wheel_rl",
@@ -44,17 +56,48 @@
         "driver_seat",
         "steering_wheel"
       ],
-      "materials": ["paint_*", "glass", "light_head", "light_brake", "light_reverse", "rim"]
+      "materials": [
+        "paint_*",
+        "glass",
+        "light_head",
+        "light_brake",
+        "light_reverse",
+        "rim",
+        "plate",
+        "sign_#*"
+      ]
+    },
+    "trike": {
+      "assets": ["tuktuk.glb"],
+      "trisPerRoot": 3000,
+      "heaviestTris": 3000,
+      "slots": ["spoiler", "rims", "tyres", "exhaust"],
+      "nodes": [
+        "body",
+        "wheel_fl",
+        "wheel_rl",
+        "wheel_rr",
+        "steer_fl",
+        "door_l",
+        "driver_seat",
+        "steering_wheel"
+      ],
+      "materials": [
+        "paint_*",
+        "glass",
+        "light_head",
+        "light_brake",
+        "light_reverse",
+        "rim",
+        "plate",
+        "sign_#*"
+      ]
     },
     "traffic": {
       "assets": ["traffic.glb"],
       "trisPerRoot": 3000,
       "nodes": ["*_wheel_fl", "*_wheel_fr", "*_wheel_rl", "*_wheel_rr"],
       "materials": ["paint_*", "interior", "light_head", "light_brake"]
-    },
-    "pedestrian": {
-      "assets": ["pedestrians.glb"],
-      "trisPerRoot": 600
     },
     "crowd figure far": {
       "assets": ["ped_*_far.glb"],
@@ -195,8 +238,8 @@
   },
   "groups": {
     "vehicles and characters": {
-      "families": ["cab", "car", "traffic", "pedestrian"],
-      "maxBytes": 1572864
+      "families": ["cab", "car", "trike", "traffic", "crowd figure", "crowd figure far"],
+      "maxBytes": 2097152
     },
     "character kit": {
       "families": [

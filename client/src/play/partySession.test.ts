@@ -10,7 +10,13 @@ import {
   type PartyStateMessage,
   type ServerMessage,
 } from "@taxiworld/shared";
-import { ANOTHER_TAB_NOTICE, CLOSE_REPLACED, type GameSocketHandlers } from "../net/socket.ts";
+import {
+  ANOTHER_TAB_NOTICE,
+  CAR_LOCKED_NOTICE,
+  CLOSE_CAR_LOCKED,
+  CLOSE_REPLACED,
+  type GameSocketHandlers,
+} from "../net/socket.ts";
 import { midgameThen } from "../ui/adBreak.ts";
 import { renderPartyResults, renderWaitingForOthers } from "../ui/partyCards.ts";
 import { renderPartyRoom, type PartyRoomActions } from "../ui/partyRoom.ts";
@@ -79,6 +85,7 @@ function harness(link: Promise<string | null> = Promise.resolve("https://taxi.ex
     leave: vi.fn(),
     fatal: vi.fn(),
     unauthorized: vi.fn(),
+    carLocked: vi.fn(),
     stateChanged: vi.fn(),
   };
   const host = { show: vi.fn(), overlay: vi.fn() };
@@ -413,6 +420,24 @@ describe("PartySession", () => {
       receive({ t: "error", code: "unauthorized", message: "nope" });
       expect(socket.close).toHaveBeenCalledTimes(1);
       expect(callbacks.unauthorized).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("when the cab is locked", () => {
+    it("closes and passes the message on", () => {
+      const { receive, handlers, socket, callbacks } = harness();
+      receive({ t: "error", code: "carLocked", message: "You don't own that cab" });
+      handlers.ended!(CLOSE_CAR_LOCKED);
+      expect(socket.close).toHaveBeenCalledTimes(1);
+      expect(callbacks.carLocked).toHaveBeenCalledExactlyOnceWith("You don't own that cab");
+      expect(callbacks.unauthorized).not.toHaveBeenCalled();
+      expect(callbacks.fatal).not.toHaveBeenCalled();
+    });
+
+    it("reports a bare locked close", () => {
+      const { handlers, callbacks } = harness();
+      handlers.ended!(CLOSE_CAR_LOCKED);
+      expect(callbacks.carLocked).toHaveBeenCalledWith(CAR_LOCKED_NOTICE);
     });
   });
 

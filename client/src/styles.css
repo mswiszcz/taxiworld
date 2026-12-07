@@ -343,6 +343,10 @@ h3 {
   padding: 0;
 }
 
+.choices-cars {
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+}
+
 .choices legend {
   color: var(--taxi);
   font: 400 14px var(--display);
@@ -396,6 +400,35 @@ h3 {
 .choice-name {
   font: 400 14px/1.1 var(--display);
   letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
+}
+
+.choice-price {
+  font: 700 12px var(--body);
+  white-space: nowrap;
+}
+
+.choice-price:empty {
+  display: none;
+}
+
+.choice.is-locked .choice-card {
+  background: linear-gradient(180deg, #3a3550, #1d1a2e);
+}
+
+.choice.is-locked .choice-art {
+  opacity: 0.55;
+}
+
+.buy-row .btn {
+  overflow-wrap: anywhere;
+  width: 100%;
+}
+
+.buy-row .btn:disabled {
+  background: linear-gradient(180deg, #3a3550, #1d1a2e);
+  color: var(--ink);
+  opacity: 1;
 }
 
 .choice:hover .choice-card {
@@ -483,9 +516,14 @@ h3 {
 
 .btn-drive {
   --stroke: 0.12em;
+  overflow-wrap: anywhere;
   font-size: 30px;
   letter-spacing: 0.06em;
   padding: 10px;
+}
+
+.btn-drive.is-standin {
+  font-size: 20px;
 }
 
 .leaderboard-panel {
@@ -536,13 +574,13 @@ h3 {
 
   .garage-screen {
     grid-template-areas: "header" "main" "board";
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     height: auto;
     overflow: visible;
   }
 
   .garage-main {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .preview {
@@ -557,6 +595,12 @@ h3 {
       0 4px 0 var(--outline),
       0 10px 28px rgba(0, 0, 0, 0.6);
     min-height: 60px;
+    position: sticky;
+    z-index: 1;
+  }
+
+  .buy-row {
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 74px);
     position: sticky;
     z-index: 1;
   }
@@ -2529,7 +2573,17 @@ h3 {
   transition: opacity 0.25s ease-out;
 }
 
-.is-staged .results-wallet:not(.is-shown) + .results-passport {
+.results-next-cab {
+  --stroke: 0.2em;
+  color: #ffe58a;
+  font: 400 16px var(--display);
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+  text-align: center;
+  transition: opacity 0.25s ease-out;
+}
+
+.is-staged .results-wallet:not(.is-shown) ~ :is(.results-passport, .results-next-cab) {
   opacity: 0;
 }
 
@@ -2603,6 +2657,33 @@ h3 {
 @media (max-height: 420px) {
   .results-card .banner-slot {
     display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .results-body {
+    gap: 10px;
+  }
+
+  .results-card .results-grade {
+    padding: 8px;
+  }
+
+  .results-card .grade-big {
+    font-size: 64px;
+  }
+
+  .results-stat {
+    gap: 8px;
+    grid-template-columns: 4.6em minmax(0, 1fr);
+  }
+
+  .results dd {
+    font-size: 20px;
+  }
+
+  .results dd.results-money {
+    font-size: 24px;
   }
 }
 
@@ -3685,5 +3766,202 @@ html.touch .menu-option span {
 
   .hud-speedlines {
     display: none;
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) and (min-width: 641px) {
+  .garage-screen {
+    gap: 8px 12px;
+    grid-template-areas:
+      "main header"
+      "main board"
+      "main footer";
+    grid-template-columns: minmax(0, 1fr) clamp(200px, 25vw, 260px);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  .garage-screen.is-party {
+    grid-template-areas:
+      "main header"
+      "main ."
+      "main footer";
+    grid-template-columns: minmax(0, 1fr) clamp(200px, 25vw, 260px);
+  }
+
+  .garage-header {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .logo {
+    font-size: 26px;
+  }
+
+  .city-card-art {
+    width: 56px;
+  }
+
+  .city-card-text {
+    min-width: 0;
+    padding: 2px 10px 2px 8px;
+  }
+
+  .city-card-kicker {
+    font-size: 10px;
+    overflow-wrap: anywhere;
+  }
+
+  .city-card-name {
+    font-size: 17px;
+    overflow-wrap: anywhere;
+  }
+
+  .account {
+    align-items: stretch;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 6px;
+    margin-left: 0;
+  }
+
+  .account .btn {
+    font-size: 13px;
+    min-height: 40px;
+    overflow-wrap: anywhere;
+    padding: 4px 10px;
+  }
+
+  .garage-footer {
+    grid-area: footer;
+  }
+
+  .garage-footer .btn-link {
+    min-height: 40px;
+  }
+
+  .garage-main {
+    gap: 12px;
+    grid-template-columns: minmax(0, 2fr) minmax(300px, 3fr);
+  }
+
+  .garage-picks {
+    display: grid;
+    gap: 6px 8px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto minmax(0, 1fr);
+    padding: 10px 12px;
+  }
+
+  .garage-picks > *,
+  .garage-picks > .btn-friends:last-child,
+  .garage-picks > .btn-drive + .btn-school {
+    grid-column: 1 / -1;
+  }
+
+  .garage-picks > .btn-friends,
+  .garage-picks > .btn-school {
+    grid-column: auto;
+  }
+
+  .garage-picks > .form-error:empty {
+    display: none;
+  }
+
+  .name-field {
+    align-items: center;
+    column-gap: 8px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .name-field > .field-error {
+    grid-column: 1 / -1;
+  }
+
+  .name-field label {
+    font-size: 11px;
+    max-width: 5.5em;
+  }
+
+  .name-field input {
+    font-size: 16px;
+    min-height: 40px;
+    padding: 4px 8px;
+  }
+
+  .name-dice {
+    min-width: 44px;
+    padding: 0 8px;
+  }
+
+  .picks-scroll {
+    gap: 8px;
+    mask-image: linear-gradient(#000 calc(100% - 14px), transparent);
+    padding-bottom: 14px;
+  }
+
+  .choices-cars {
+    flex: none;
+    grid-auto-columns: max(84px, calc((100% - 24px) / 3.5));
+    grid-auto-flow: column;
+    grid-template-columns: none;
+    min-width: 0;
+    overflow-x: auto;
+    padding: 2px 0 8px;
+    scroll-snap-type: x proximity;
+    scrollbar-color: var(--taxi) transparent;
+  }
+
+  .choices-cars .choice {
+    scroll-snap-align: start;
+  }
+
+  .choices-cars .choice-art {
+    height: 24px;
+    width: 36px;
+  }
+
+  .choices-cars .choice-name {
+    font-size: 11px;
+  }
+
+  .buy-row .btn {
+    font-size: 14px;
+    min-height: 40px;
+    padding: 4px 10px;
+  }
+
+  .btn-drive {
+    font-size: 20px;
+    min-height: 44px;
+    padding: 4px 8px;
+  }
+
+  .btn-drive.is-standin {
+    font-size: 15px;
+  }
+
+  .btn-friends,
+  .btn-school {
+    font-size: 12px;
+    min-height: 40px;
+    overflow-wrap: anywhere;
+    padding: 4px 6px;
+  }
+
+  .leaderboard-panel {
+    padding: 10px 12px;
+  }
+
+  .leaderboard-panel h2 {
+    font-size: 15px;
+  }
+
+  .leaderboard-panel .tab {
+    flex: 1 1 auto;
+    font-size: 11px;
+    min-height: 40px;
+    padding: 2px 6px;
   }
 }

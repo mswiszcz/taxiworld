@@ -47,7 +47,7 @@ These gate everything below. Each one is cheap to decide and expensive to revers
 | D4  | **Hero cab:** keep `cabbie.py` (Blender) as the source, with Tripo as reference only? Is the London hero the sedan or the Hackney (`blackcab`)? | Keep Blender (node contract, door, cabin). Producer to pick the silhouette.                                                                            | Phase 2          |
 | D5  | **Toy scale:** compress the storey from 3.5 m to about 3.0 m? A 4 m to 3 m bay change is XL and collides with the façades work.                 | Storey height only, decided before the ledges and plot splits land                                                                                     | Phase 3          |
 | D6  | **Pedestrian height:** 2.06 m to 1.75–1.8 m                                                                                                     | Yes, together with D2. This touches passenger, dodge and ring constants.                                                                               | Phase 2          |
-| D7  | **Model budget:** 1.5 MB ([[Vehicles and Characters]]) or 3 MB ([[Art Direction]]) in total                                                     | One number in `tools/art/budgets.json`                                                                                                                 | Phase 0          |
+| D7  | **Model budget:** 2,097,152 bytes ([[Vehicles and Characters]]) or 3,670,016 bytes ([[Art Direction]]) in total                                 | One number in `tools/art/budgets.json`                                                                                                                 | Phase 0          |
 | D8  | **Render options to delete:** the phone `light` post level (the grade moves into the tone curve), and GTAO if baked AO matches it               | Delete both, per "replace, don't deprecate"                                                                                                            | Phase 1, Phase 5 |
 | D9  | **Low-profile shadows:** a static baked sun map only (soft, about 1.2 m texels), or add a small dynamic map near the cab                        | Static only                                                                                                                                            | Phase 5          |
 | D10 | **Fixed sun:** no day/night cycle planned? (Static shadows and baked AO assume this.)                                                           | Confirm fixed midday                                                                                                                                   | Phase 5          |
@@ -216,12 +216,12 @@ This is P0-09, P0-21, P1-09…P1-11 and P1-19.
 - [ ] **5.1 Static baked sun shadow map.** One render at load over the city bounds: 2048² on desktop and phone, 1024² on low. It blends in past the dynamic box and is low's only shadow (GFX-07; Rendering T9; D9, D10).
 - [x] **5.2 Cullable ground.** Split roads, markings and terrain (about 490k tris that are never culled) into the 256 m chunk grid. Target −40 % chase-view tris (GFX-16; Rendering T10). Done in Phase 1: terrain, roads, markings, areas, contact shading, grass, banks, paving and bridges are `BatchedMesh`es with one culled instance per chunk and draw tier; chase-view triangles −36 to −60 % on every profile, draw calls unchanged (see [[Client#Performance]]).
 - [ ] **5.3 Crowd renderer migration.**
-  - The game draws `pedestrians.glb` until this step. It then switches to the six staged crowd figures ([[Model Delivery#Crowd figures]]) and defines what the client reads from `tools/art/source/crowd/`.
-  - One `InstancedMesh` per variant with baked pose morphs replaces the 5-layer split.
-  - Variety comes from six figures times the four zone colours per instance, not from mixing kit pieces.
+  - Done early (2026-12-06, [[2026-12-06-crowd-swap-design]]): the game draws the six crowd figures of [[Model Delivery#Crowd figures]] from `client/public/models/`, with four zone colours per instance. `pedestrians.glb` and `splitLegs` are gone. The figures are still cut into rigid parts and drawn through the old layers ([[Vehicles and Characters#Drawing]]).
+  - Still open, waiting on 2.3:
+  - One `InstancedMesh` per variant with baked pose morphs replaces the 6-layer split.
   - Add `crowd: {near, far, limit, variants}` to `QualityProfile`, with limits 160 / 100 / 60.
   - About 12 variants come to about 36 draws.
-  - Delete `splitLegs` and `pedestrianParts`.
+  - Delete `cutFigure` and `pedestrianParts`.
   - (VC-27, 28; vehicles T5; after 2.3.)
 - [ ] **5.4 Character kit production.** 8 hair, 4 hats, 3 glasses, 7 tops, 5 bottoms, 4 shoes and accessories, with a second tint mask. The kit is for players (driver, rivals, editor, badge). For P0: the driver; the remaining pieces go to P1-11. The "6 crowd mixes" are no longer kit mixes: they are the six whole crowd figures of [[2026-12-06-crowd-figures-design]] (VC-02…05; vehicles T4).
 - [ ] **5.5 Traffic roster rebuild.**

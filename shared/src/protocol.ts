@@ -669,7 +669,7 @@ export type ServerMessage =
   | SnapshotMessage
   | { t: "events"; events: GameEvent[] }
   | { t: "ads"; ads: AdAssignment[] }
-  | { t: "error"; code: "unauthorized" | "badMessage"; message: string }
+  | { t: "error"; code: "unauthorized" | "badMessage" | "carLocked"; message: string }
   | PartyStateMessage
   | RoundStartMessage
   | RoundEndMessage

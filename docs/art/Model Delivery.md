@@ -11,7 +11,7 @@ date: 2026-12-06
 How to hand over [[Tripo Queue|Tripo]] models so they drop into the game with one command each. Everything below is checked by `tools/art/intake.py` (Blender, headless); a delivery that breaks a rule fails with a message that says which one. The rules themselves are pure Python in `tools/art/intake_core.py`, with unit tests.
 
 > [!info] Scope
-> Character bodies and the kit pieces (hair, hats, glasses, tops, bottoms, shoes, gloves, bags) go through intake. Whole [[#Crowd figures|crowd figures]] (`ped_*`) go through intake too and are staged, like animals ([[#Animals]]). The player cab does **not** go through intake: its cutting into swappable parts is specified in [[Cab Customisation]]; `intake.py` refuses the name `cabbie`.
+> Character bodies and the kit pieces (hair, hats, glasses, tops, bottoms, shoes, gloves, bags) go through intake. Whole [[#Crowd figures|crowd figures]] (`ped_*`) go through intake too and ship under `client/public/`. Animals are staged ([[#Animals]]). The player cab does **not** go through intake: its cutting into swappable parts is specified in [[Cab Customisation]]; `intake.py` refuses the name `cabbie`.
 
 ## Checklist (per file)
 
@@ -384,19 +384,21 @@ What intake does with it:
 
 1. Stands the figure exactly like a body: facing check, 1.75 m for a `*_man` and 1.68 m for a `*_woman`, feet on `z = 0`. `--facing` works as for bodies.
 2. Decimates the same model twice: the near figure (≤ 600 tris) and the far figure (≤ 200 tris). Tripo builds a figure from 12 to 41 loose shells with split vertices, so intake welds them first and models only the shells big enough to survive: at least 0.4 % of the surface for the near figure, 2 % for the far one (`main_shells`). Laces, buttons, eyes, brows and thin glasses are left out of the geometry and reach the figure through the bake. A small shell with nothing behind it (an earring) is lost.
-3. Unwraps both into the figure's 320 px cell of the `crowd` atlas and bakes Tripo's colour once for both, from the whole model. The far figure gets half the texel density of the near one. Two things keep one part from being painted with another's colour: a chart that smart projection folded over itself (an arm landing on the trunk) is cut where it overlaps (`unfolded`), and the bake cage stops halfway to the next part of the figure (`clear_cage`), so a forearm beside the hip is not baked with the hip.
-4. Sorts every face into a [[#Colour zones|colour zone]] and turns the zones grey in the atlas.
+3. Unwraps both into the figure's 320 px cell of the `crowd` atlas and bakes Tripo's colour once for both, from the whole model. The cell is not shared evenly (`texel_scales`): the far figure gets 15 % of it (`FAR_SHARE`), because it is only drawn past 45 m, and the front of the near head gets three times the texel density of the body (`FACE_TEXELS`), so eyes and glasses still read in the 512 px atlas. Every island is first brought to the same density. Two things keep one part from being painted with another's colour: a chart that smart projection folded over itself (an arm landing on the trunk) is cut where it overlaps (`unfolded`), and the bake cage stops halfway to the next part of the figure (`clear_cage`), so a forearm beside the hip is not baked with the hip.
+4. Sorts every face into a [[#Colour zones|colour zone]] and turns the zones grey in the atlas. Then every texel that no face covers takes the colour of the nearest covered one (`flooded`), so the cell has no unbaked texel left to bleed into an island when the atlas is shrunk.
 5. Fits the 18-bone skeleton and the rigid weights of a body to both meshes. Long hair hides the neck, so a dressed figure's neck is found at the throat: the run of slices where the front of the centre line lies furthest back between chest and chin (`throat`); the shoulders sit under it. A limb owns only what lies within 2.2 radii of its bones, so hair or a backpack beside an arm stays with the trunk, and a hand hanging close to the hip stays with the arm. The far figure keeps the skeleton; whether it ships in frozen poses is decided with [[Low-Poly Fidelity Plan]] step 2.3.
 6. Packs the vertex data (`quantized` in `intake_core.py`): positions as normalized 16-bit integers and UVs as normalized unsigned 16-bit integers under `KHR_mesh_quantization` (declared as required; three.js `GLTFLoader` reads it), skin weights as normalized bytes. The transform that puts the positions back is folded into the inverse bind matrices, so the file only works skinned. The character kit is not packed.
-7. Runs the `art:check` rules on both files and stages them.
+7. Runs the `art:check` rules on both files and writes them.
 
-**Output**, staged like animals until [[Low-Poly Fidelity Plan]] step 5.3 defines what the client reads. Nothing is written under `client/public/`, and `npm run art:check` does not read the staged folder; the rules run inside intake.
+**Output**, read by the game ([[Vehicles and Characters#Drawing]]). `npm run art:check` checks the files with the other shipped models.
 
-| File                                        | Holds                                                            |
-| ------------------------------------------- | ---------------------------------------------------------------- |
-| `tools/art/source/crowd/ped_<name>.glb`     | root `ped_<name>`, `rig` with the 18 bones, mesh `figure`        |
-| `tools/art/source/crowd/ped_<name>_far.glb` | root `ped_<name>_far`, the same rig, mesh `figure`               |
-| `tools/art/source/crowd_atlas.png`          | the lossless atlas. No KTX2 is encoded until the client reads it |
+| File                                      | Holds                                                         |
+| ----------------------------------------- | ------------------------------------------------------------- |
+| `client/public/models/ped_<name>.glb`     | root `ped_<name>`, `rig` with the 18 bones, mesh `figure`     |
+| `client/public/models/ped_<name>_far.glb` | root `ped_<name>_far`, the same rig, mesh `figure`            |
+| `tools/art/source/crowd_atlas.png`        | the lossless atlas, 1,024 px                                  |
+| `client/public/textures/crowd-1024.ktx2`  | the atlas for the desktop profile, encoded like the kit atlas |
+| `client/public/textures/crowd-512.ktx2`   | the atlas for the phone and low profiles                      |
 
 ### Colour zones
 
@@ -410,17 +412,18 @@ Two colours are compared by hue first: the distance is the turn between their hu
 4. **Bottom:** the main colour of the legs down to the shoes together with the front of the trunk below the chest, which is most of a pair of high shorts. The colour of the arms and the chest is left out, so a long shirt does not win.
 5. **Top:** the main colour of the arms and the front of the trunk, leaving out the colours of hair and bottom. A backpack covers the back, so the back does not count.
 6. **Every other face** joins the zone of its own region if it has that zone's colour (within 0.15), or the neighbouring zone near the line between them: a waistband above the hip joints is `bottom`, a hem below them is `top`, long hair on the shoulders and down the back is `hair`, trouser ends on the shoes are `bottom`. Nothing on the face is `hair`. The rest is `detail`.
+7. **Hem faces:** a low-poly face on a hem holds two colours, the sleeve and the arm, so its own colour is no zone's. It is asked again texel by texel (`texel_vote`): when at least 60 % of its texels have the colour of skin or of a zone its region may join, it joins the zone most of them have. Without this rule such a face stayed `detail` and showed as a speck of the old colour on a recoloured person.
 
 "Main colour" is the largest group of faces within 0.15 of one another, counted by area. So a top and a bottom of the same colour are still two zones, and of an open shirt over a white T-shirt only the bigger one is tinted. Zones are per triangle: a small print on a garment (a star on a crop top) sits inside `top` triangles, turns grey with them and survives only as a lighter or darker mark.
 
-- **In the texture:** the texels of a zone become grey. A texel of the zone's median colour becomes 0.8 and lighter and darker texels scale with their brightness, so painted folds stay while the instance colour reads true. `detail` texels stay as baked.
-- **In the file:** each zone is its own white material named `skin`, `hair`, `top`, `bottom` or `detail`, the way today's pedestrians mark their `shirt` ([[Vehicles and Characters#Drawing]]). The colours the zones had before are in `asset.extras.zones` of both files, for example `{"skin": "#f7ede5", "hair": "#89613f", "top": "#f3aa59", "bottom": "#5989e7"}`.
+- **In the texture:** the texels of a zone become grey. A texel of the zone's median colour becomes 0.8 and lighter and darker texels scale with their brightness, so painted folds stay while the instance colour reads true. `detail` texels stay as baked. In a hem face (rule 7) a texel with the colour of another zone becomes plain 0.8, so the whole face takes its zone's colour (`neutral_texel`). Skin faces are the exception: the marks on skin are brows, pupils and glasses, and they keep their shade.
+- **In the file:** each zone is its own white material named `skin`, `hair`, `top`, `bottom` or `detail`, which the game turns into a per-vertex zone ([[Vehicles and Characters#Drawing]]). The colours the zones had before are in `asset.extras.zones` of both files, for example `{"skin": "#f7ede5", "hair": "#89613f", "top": "#f3aa59", "bottom": "#5989e7"}`.
 - **Hair may be missing:** a bald head or one under a hat has no `hair` zone, and the file has no `hair` material.
 - **Skin, top and bottom must exist.** Otherwise intake refuses the figure and names it: `ped_casual_man: no faces in the bottom zone; a crowd figure needs skin, top and bottom, see docs/art/Model Delivery.md`. The usual causes are a garment with a pattern and no main colour, or a face too dark or too small to give a skin reference. A `_far` name in the message means only the far mesh lost the zone.
 - **Skirts and long coats** bridge the legs, so the slice that finds the crotch finds the hem instead. A crotch found below 36 % of the height falls back to 46 % (`crowd_landmarks`), which keeps the hip joints, the leg bones and the `bottom` region in place.
 
 > [!warning] Over the size call
-> The six Tripo figures are staged. Near files are 30 to 33 KB and far files 18 to 19 KB: 298 KB for the twelve, against the 250 KB the design called for. The lossless atlas is 530 KB; encoded like the character kit it would be 149 KB at 1,024 px or 60 KB at 512 px. About 8 KB of each file is JSON (the 18 bones, five materials, 25 accessors). A near figure has about 880 vertices for 600 triangles, because every UV island and zone border splits them; each vertex costs 20 bytes.
+> Near files are 30 to 34 KB and far files 17 to 19 KB: 303 KB for the twelve, against the 250 KB the design called for. The atlas is 133 KB at 1,024 px and 54 KB at 512 px (the lossless 1,024 px source is about 530 KB); a player downloads one of the two. The old `pedestrians.glb` was 86 KB, so people now cost 436 KB to download on desktop and 357 KB on phone and low, 350 KB and 271 KB more. About 8 KB of each file is JSON (the 18 bones, five materials, 25 accessors). A near figure has about 880 vertices for 600 triangles, because every UV island and zone border splits them; each vertex costs 20 bytes.
 
 ## Dry run
 

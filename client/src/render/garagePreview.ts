@@ -21,14 +21,15 @@ import { PARKED, buildCar, type CarRig } from "./models/car.ts";
 import { loadLibrary } from "./models/library.ts";
 import { PersonaFigure } from "./persona/figure.ts";
 import type { PersonaKit } from "./persona/kit.ts";
+import { PREVIEW_FOV, STOCK_SHOT, figureSpot, previewShot } from "./previewStage.ts";
+import { deviceTraits, selectQuality } from "./quality.ts";
 
 const SPIN_RATE = 0.5;
-const BESIDE_DOOR = new Vector3(0.3, 0, 1.6);
 
 export class GaragePreview {
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
-  private readonly camera = new PerspectiveCamera(35, 1, 0.1, 100);
+  private readonly camera = new PerspectiveCamera(PREVIEW_FOV, 1, 0.1, 100);
   private readonly turntable = new Group();
   private rig: CarRig | undefined;
   private figure: PersonaFigure | undefined;
@@ -71,14 +72,13 @@ export class GaragePreview {
     floor.receiveShadow = true;
     this.turntable.rotation.y = -0.6;
     this.scene.add(floor, this.turntable);
-    this.camera.position.set(8.5, 3.6, 8.5);
-    this.camera.lookAt(0, 0.9, 0);
+    this.aim();
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(canvas);
     this.resize();
     this.frame = requestAnimationFrame(this.tick);
-    void loadLibrary().then(() => {
+    void loadLibrary(selectQuality(deviceTraits()).propAtlas).then(() => {
       this.ready = true;
       this.rebuild();
     });
@@ -116,6 +116,14 @@ export class GaragePreview {
     this.lamps = carLamps(this.rig.root);
     this.turntable.add(this.rig.root);
     this.stand(persona);
+    this.figure?.root.position.copy(figureSpot(this.rig));
+    this.aim();
+  }
+
+  private aim(): void {
+    const { eye, target } = this.rig ? previewShot(this.rig, this.camera.aspect) : STOCK_SHOT;
+    this.camera.position.copy(eye);
+    this.camera.lookAt(target);
   }
 
   private stand(persona: Persona): void {
@@ -124,7 +132,6 @@ export class GaragePreview {
     this.shownPersona = encoded;
     this.figure?.dispose();
     this.figure = new PersonaFigure(persona, { pose: "standing", detail: "full" }, this.kit);
-    this.figure.root.position.copy(BESIDE_DOOR);
     this.turntable.add(this.figure.root);
   }
 
@@ -141,6 +148,7 @@ export class GaragePreview {
     this.renderer.setSize(clientWidth, clientHeight, false);
     this.camera.aspect = clientWidth / clientHeight;
     this.camera.updateProjectionMatrix();
+    this.aim();
   }
 
   private readonly tick = (now: number): void => {
