@@ -15,6 +15,7 @@ import {
   type ShopState,
   type StyleKind,
 } from "@taxiworld/shared";
+import { audioEngine } from "../audio/audioEngine.ts";
 import type { Cue } from "../audio/sound.ts";
 import {
   ApiError,
@@ -436,7 +437,7 @@ export function garage(options: GarageOptions): Garage {
   function wake(): void {
     if (audio) return;
     audio = new GameAudio();
-    audio.start();
+    audioEngine.unlock();
     window.removeEventListener("keydown", wake, true);
     window.removeEventListener("pointerdown", wake, true);
   }

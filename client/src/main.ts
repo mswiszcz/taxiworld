@@ -131,6 +131,7 @@ function cabName(): string {
 function landingShown(refresh: () => void): void {
   refreshLanding = refresh;
   platform.loadingStop();
+  music.warm("menu");
 }
 
 function expiredNotice(session: Session, again: string): string {
