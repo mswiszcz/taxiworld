@@ -83,7 +83,7 @@ export function prefetchLevel(level: LevelId, kit?: PersonaKit): void {
     .catch(() => undefined);
 
   const assetsPromise = cachedCityAssets(quality, maxTextureSize, dressed);
-  const libraryPromise = loadLibrary(quality.propAtlas).then(() => {
+  const libraryPromise = loadLibrary(quality).then(() => {
     warmFigureGeometries();
     warmTrafficGeometries();
   });

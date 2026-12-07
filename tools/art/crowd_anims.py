@@ -800,4 +800,5 @@ def main():
         strips(args[at + 1], args[at + 2])
 
 
-main()
+if __name__ == "__main__":
+    main()

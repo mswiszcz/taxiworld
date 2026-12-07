@@ -9,11 +9,11 @@ import {
 } from "three";
 import type { TextureLoad } from "../adView.ts";
 import { loadKtx2 } from "../ktx2.ts";
-import type { PropAtlasSize } from "../quality.ts";
+import { loadPackAtlas } from "../packAtlas.ts";
+import type { QualityProfile } from "../quality.ts";
 import { CROWD_FACES } from "./crowdFaces.ts";
 import { REFLECTION, reflectSky } from "./parts.ts";
 
-const SMALLEST_ATLAS = 512;
 const ZONE_NEUTRAL = new Color().setRGB(0.8, 0.8, 0.8, SRGBColorSpace).r;
 
 const ZONE_PARS = `
@@ -161,21 +161,14 @@ crowdFaceMaterial.onBeforeCompile = (shader) => {
 };
 crowdFaceMaterial.customProgramCacheKey = () => "crowd-face";
 
-export async function loadCrowdAtlas(
-  size: PropAtlasSize,
+export async function loadFigureAtlas(
+  quality: Pick<QualityProfile, "packAtlas" | "anisotropy">,
   load: TextureLoad = loadKtx2,
 ): Promise<void> {
   try {
-    const texture = await load(
-      `${import.meta.env.BASE_URL}textures/crowd-${Math.max(size, SMALLEST_ATLAS)}.ktx2`,
-    );
-    texture.colorSpace = SRGBColorSpace;
-    texture.flipY = false;
-    for (const material of [crowdMaterial, crowdFaceMaterial]) {
-      material.map = texture;
-      material.needsUpdate = true;
-    }
+    crowdMaterial.map = await loadPackAtlas("characters", quality, load);
+    crowdMaterial.needsUpdate = true;
   } catch (error) {
-    console.warn("Crowd atlas failed to load; figures are drawn in flat colours", error);
+    console.warn("Character atlas failed to load; figures are drawn in flat colours", error);
   }
 }

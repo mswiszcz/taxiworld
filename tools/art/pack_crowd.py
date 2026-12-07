@@ -1,0 +1,458 @@
+"""Crowd figures from the Poly Pro Universe pack: the source of truth for `client/public/models/ped_*.glb`.
+
+Run: Blender --background --factory-startup --python tools/art/pack_crowd.py -- [--pack DIR] [--out DIR] [--renders DIR]
+The pack is read from `3dmodels/package/src` of the main checkout (it is gitignored, so worktrees have none).
+
+Each figure of `FIGURES` is one pack character from `Characters.fbx` wearing one pack hair attachment. The arms are
+posed from the pack's T-pose down onto the arm line of the crowd clips' reference skeleton (`crowd_anims.CANON`) and the
+pose is applied to the mesh. The pack's 36 skin weights merge into the 18 bones of the crowd rig (`MERGED`), the hair is
+weighted fully to `head`, the figure turns into the contract frame (+X forward, Z up, feet on z = 0) and scales so the
+whole figure, hair included, is `intake_core.body_height` tall. The rig's joints are the pack's own joints.
+
+The near mesh and the far mesh are decimated to the `crowd figure` and `crowd figure far` budgets (the near mesh spares
+the head) and keep the two strongest weights a vertex. UVs stay on the pack
+character atlas; a face whose UVs lie on one flat swatch has them moved to the swatch centre, so mipmaps do not bleed
+the neighbour in. Both meshes carry one material, `pack`, and are written packed (`intake_core.quantized`) as
+`<name>.glb` and `<name>_far.glb`. The atlas is encoded to `<out>/textures/pack_characters-{1024,512}.ktx2`.
+
+With `--renders DIR` the script also writes workbench renders of every near figure, front, back and side, to DIR.
+"""
+
+import argparse
+import json
+import math
+import os
+import subprocess
+import sys
+
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import intake_core as core  # noqa: E402
+from common import BUDGETS, reset_scene, triangles  # noqa: E402
+from contract import art_check, publish, staging  # noqa: E402
+from crowd_anims import CANON  # noqa: E402
+from intake import build_armature, export_glb, select_only  # noqa: E402
+
+REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+GIT_COMMON = ["git", "-C", REPO, "rev-parse", "--path-format=absolute", "--git-common-dir"]
+CHECKOUT = os.path.dirname(subprocess.run(GIT_COMMON, capture_output=True, text=True, check=True).stdout.strip())
+PACK = os.path.join(CHECKOUT, "3dmodels", "package", "src")
+CHARACTERS = os.path.join("FBX", "Individual Assets", "Characters")
+ATLAS = os.path.join("Textures", "T_SimpligonUniverse_02_A_01.png")
+KTX2_ENCODER = os.path.join(REPO, "tools", "art", "ktx2.sh")
+ATLAS_SIZES = (1024, 512)
+MATERIAL = "pack"
+
+FIGURES = {
+    "ped_casual_man": ("SK_Char_Casual_Male_01", "Male_02"),
+    "ped_office_man": ("SK_Char_Professional_Male_02", "Male_11"),
+    "ped_old_man": ("SK_Char_Old_Male", "Male_10"),
+    "ped_casual_woman": ("SK_Char_Casual_Skirt_Female_01", "Female_07"),
+    "ped_office_woman": ("SK_Char_Professional_Female_01", "Female_10"),
+    "ped_gym_woman": ("SK_Char_Gym_Female", "Female_04"),
+}
+
+MERGED = {
+    "spine": "hips",
+    "pelvis": "hips",
+    "spine.01": "spine",
+    "spine.02": "spine",
+    "spine.03": "chest",
+    "shoulder": "chest",
+    "neck": "neck",
+    "head": "head",
+    "upperarm": "upper_arm",
+    "forearm": "forearm",
+    "hand": "hand",
+    "thumb": "hand",
+    "fingerleft": "hand",
+    "fingerright": "hand",
+    "thigh": "thigh",
+    "shin": "shin",
+    "foot": "foot",
+    "toe": "foot",
+}
+JOINTS = {
+    "hips": "spine",
+    "spine": "spine.01",
+    "chest": "spine.03",
+    "neck": "neck",
+    "head": "head",
+    **{
+        f"{part}_{side}": f"{pack}.{side.upper()}"
+        for side in core.SIDES
+        for part, pack in (
+            ("upper_arm", "upperarm"),
+            ("forearm", "forearm"),
+            ("hand", "hand"),
+            ("thigh", "thigh"),
+            ("shin", "shin"),
+            ("foot", "foot"),
+        )
+    },
+}
+TIP = {"hand": "hand", "foot": "toe"}
+TO_CONTRACT = Matrix.Rotation(math.pi / 2, 4, "Z")
+SWATCH = {"tolerance": 0.02, "largest": 160, "inset": 4}
+DECIMATE_TRIES = 12
+HEAD_KEPT = 4.0
+SKIN_BONES = 2
+RENDER_WIDTH = 1600
+
+
+def parse():
+    argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+    parser = argparse.ArgumentParser(prog="pack_crowd")
+    parser.add_argument("--pack", default=PACK, help="the pack's src directory")
+    parser.add_argument("--out", default=os.path.join(REPO, "client", "public"), help="public root: models/ and textures/")
+    parser.add_argument("--renders", help="directory for workbench renders of the near figures")
+    return parser.parse_args(argv)
+
+
+def fail(message):
+    sys.exit(f"pack_crowd: {message}")
+
+
+def imported(path):
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.fbx(filepath=path)
+    return [obj for obj in bpy.data.objects if obj not in before]
+
+
+def our_bone(group):
+    """The crowd rig bone a pack vertex group merges into, or None for a group the rig has no use for."""
+    base, side = (group[:-2], group[-1].lower()) if group.endswith((".L", ".R")) else (group, "")
+    bone = MERGED.get(base if base.startswith("spine") else base.split(".")[0])
+    return bone and (f"{bone}_{side}" if f"{bone}_{side}" in core.BONE_NAMES else bone)
+
+
+def arm_line():
+    """The direction from shoulder to wrist of the left arm of the clips' reference skeleton, contract frame."""
+    bones = {bone.name: bone for bone in core.skeleton(CANON)}
+    return (Vector(bones["hand_l"].head) - Vector(bones["upper_arm_l"].head)).normalized()
+
+
+def lower_arms(rig):
+    """Turns each upper arm about its shoulder so the arm runs along the reference arm line."""
+    to_pack = TO_CONTRACT.inverted().to_3x3()
+    world = rig.matrix_world
+    for side, sign in (("L", 1), ("R", -1)):
+        line = arm_line()
+        wanted = to_pack @ Vector((line.x, sign * line.y, line.z))
+        upper = rig.pose.bones[f"upperarm.{side}"]
+        shoulder = world @ upper.head
+        wrist = world @ rig.pose.bones[f"hand.{side}"].head
+        turn = (wrist - shoulder).rotation_difference(wanted).to_matrix().to_4x4()
+        local = world.inverted() @ turn @ world
+        local.translation = (0, 0, 0)
+        pivot = upper.head.copy()
+        upper.matrix = Matrix.Translation(pivot) @ local @ Matrix.Translation(-pivot) @ upper.matrix
+        bpy.context.view_layer.update()
+
+
+def merged_weights(body):
+    """Replaces the pack's vertex groups with the crowd rig's, summing the weights of every pack bone merged into one."""
+    names = {group.index: our_bone(group.name) for group in body.vertex_groups}
+    shares = []
+    for vertex in body.data.vertices:
+        own = {}
+        for entry in vertex.groups:
+            bone = names.get(entry.group)
+            if bone and entry.weight > 0:
+                own[bone] = own.get(bone, 0.0) + entry.weight
+        if not own:
+            fail(f"{body.name}: vertex {vertex.index} has no weight on a crowd rig bone")
+        shares.append(own)
+    body.vertex_groups.clear()
+    groups = {name: body.vertex_groups.new(name=name) for name in core.BONE_NAMES if name != "root"}
+    for index, own in enumerate(shares):
+        total = sum(own.values())
+        for bone, weight in own.items():
+            groups[bone].add([index], weight / total, "REPLACE")
+
+
+def joints(rig):
+    """Head of every crowd rig bone in the posed pack skeleton, world space."""
+    world = rig.matrix_world
+    heads = {ours: world @ rig.pose.bones[pack].head for ours, pack in JOINTS.items()}
+    tips = {
+        f"{ours}_{side}": world @ rig.pose.bones[f"{pack}.{side.upper()}"].tail
+        for ours, pack in TIP.items()
+        for side in core.SIDES
+    }
+    return heads, tips
+
+
+def skeleton(heads, tips, top):
+    above = {"hips": "root", "spine": "hips", "chest": "spine", "neck": "chest", "head": "neck"}
+    tail = {"hips": "spine", "spine": "chest", "chest": "neck", "neck": "head"}
+    bones = [core.Bone("root", None, (heads["hips"].x, heads["hips"].y, 0.0), tuple(heads["hips"]), 0.0)]
+    for name in ("hips", "spine", "chest", "neck", "head"):
+        end = heads[tail[name]] if name in tail else Vector((heads["head"].x, heads["head"].y, top))
+        bones.append(core.Bone(name, above[name], tuple(heads[name]), tuple(end), 0.0))
+    for side in core.SIDES:
+        for chain, parent in ((("upper_arm", "forearm", "hand"), "chest"), (("thigh", "shin", "foot"), "hips")):
+            for index, part in enumerate(chain):
+                name = f"{part}_{side}"
+                end = heads[f"{chain[index + 1]}_{side}"] if index + 1 < len(chain) else tips[name]
+                bones.append(core.Bone(name, parent, tuple(heads[name]), tuple(end), 0.0))
+                parent = name
+    return bones
+
+
+def apply_modifiers(obj):
+    select_only(obj)
+    for modifier in list(obj.modifiers):
+        bpy.ops.object.modifier_apply(modifier=modifier.name)
+
+
+def with_hair(body, hair_path, head):
+    hair = [obj for obj in imported(hair_path) if obj.type == "MESH"]
+    for obj in hair:
+        obj.location = obj.location + head
+        apply_modifiers(obj)
+        group = obj.vertex_groups.new(name="head")
+        group.add([v.index for v in obj.data.vertices], 1.0, "REPLACE")
+    select_only(body, *hair, active=body)
+    bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    bpy.ops.object.join()
+
+
+def one_material(body):
+    material = bpy.data.materials.new(MATERIAL)
+    body.data.materials.clear()
+    body.data.materials.append(material)
+    for polygon in body.data.polygons:
+        polygon.material_index = 0
+
+
+def figure_mesh(pack, mesh_name, hair, height):
+    """The posed, weighted, hair-wearing figure in the contract frame, and its bones."""
+    reset_scene()
+    objects = imported(os.path.join(pack, CHARACTERS, "Characters.fbx"))
+    rig = next(obj for obj in objects if obj.type == "ARMATURE")
+    body = next((obj for obj in objects if obj.name == mesh_name), None)
+    if body is None:
+        fail(f"Characters.fbx has no mesh {mesh_name}")
+    for obj in objects:
+        if obj.type == "MESH" and obj is not body:
+            bpy.data.objects.remove(obj)
+    head = rig.matrix_world @ rig.data.bones["head"].head_local
+    select_only(rig)
+    bpy.ops.object.mode_set(mode="POSE")
+    lower_arms(rig)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    heads, tips = joints(rig)
+    apply_modifiers(body)
+    merged_weights(body)
+    with_hair(body, os.path.join(pack, CHARACTERS, f"SK_Char_Attachment_Hair_{hair}.fbx"), head)
+    bpy.data.objects.remove(rig)
+    one_material(body)
+    placed = Matrix.Scale(height / max(v.co.z for v in body.data.vertices), 4) @ TO_CONTRACT
+    body.data.transform(placed)
+    heads, tips = ({name: placed @ point for name, point in points.items()} for points in (heads, tips))
+    return body, skeleton(heads, tips, height)
+
+
+def decimated(obj, budget, spare_head):
+    """Collapses `obj` until it is within `budget` triangles, sparing the head (face and hair) when `spare_head`."""
+    have = triangles(obj)
+    if have <= budget:
+        return have
+    modifier = obj.modifiers.new("decimate", "DECIMATE")
+    modifier.use_collapse_triangulate = True
+    if spare_head:
+        modifier.vertex_group = "head"
+        modifier.invert_vertex_group = True
+        modifier.vertex_group_factor = HEAD_KEPT
+    for _ in range(DECIMATE_TRIES):
+        modifier.ratio *= budget / have * 0.995
+        have = triangles_with(obj)
+        if have <= budget:
+            apply_modifiers(obj)
+            obj.data.validate()
+            return triangles(obj)
+    fail(f"{obj.name} does not decimate to {budget} tris")
+
+
+def two_bones(obj):
+    """Keeps the `SKIN_BONES` strongest weights of every vertex, as the crowd shader blends two bones a vertex."""
+    select_only(obj)
+    bpy.ops.object.vertex_group_limit_total(group_select_mode="ALL", limit=SKIN_BONES)
+    bpy.ops.object.vertex_group_normalize_all(lock_active=False)
+
+
+def triangles_with(obj):
+    evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    mesh = evaluated.to_mesh()
+    mesh.calc_loop_triangles()
+    count = len(mesh.loop_triangles)
+    evaluated.to_mesh_clear()
+    return count
+
+
+def load_atlas(pack):
+    image = bpy.data.images.load(os.path.join(pack, ATLAS))
+    width, height = image.size
+    pixels = np.empty(width * height * 4, dtype=np.float32)
+    image.pixels.foreach_get(pixels)
+    return pixels.reshape(height, width, 4)[:, :, :3]
+
+
+def swatch(atlas, u, v):
+    """The texel box (x0, y0, x1, y1) of the flat colour around (u, v), or None when the colour is not a flat swatch."""
+    height, width, _ = atlas.shape
+    x = min(width - 1, max(0, int(u * width)))
+    y = min(height - 1, max(0, int(v * height)))
+    colour = atlas[y, x]
+
+    def reach(dx, dy):
+        steps = 0
+        while steps <= SWATCH["largest"]:
+            nx, ny = x + dx * (steps + 1), y + dy * (steps + 1)
+            if not (0 <= nx < width and 0 <= ny < height) or np.abs(atlas[ny, nx] - colour).max() > SWATCH["tolerance"]:
+                return steps
+            steps += 1
+        return None
+
+    left, right, down, up = reach(-1, 0), reach(1, 0), reach(0, -1), reach(0, 1)
+    if None in (left, right, down, up):
+        return None
+    return x - left, y - down, x + right, y + up
+
+
+def centred_on_swatches(obj, atlas):
+    """Moves the UVs of each face that lies on one flat swatch, but closer than the inset to its edge, to the swatch
+    centre; returns how many faces moved. A face whose UVs span several colours (a pattern, a face) keeps them."""
+    height, width, _ = atlas.shape
+    uv = obj.data.uv_layers.active.data
+    moved = 0
+    for polygon in obj.data.polygons:
+        loops = list(polygon.loop_indices)
+        points = [uv[loop].uv for loop in loops]
+        middle = sum((Vector(point) for point in points), Vector((0, 0))) / len(points)
+        box = swatch(atlas, middle.x % 1.0, middle.y % 1.0)
+        if box is None:
+            continue
+        x0, y0, x1, y1 = box
+
+        def within(margin):
+            return all(
+                x0 + margin <= (p.x % 1.0) * width <= x1 + 1 - margin
+                and y0 + margin <= (p.y % 1.0) * height <= y1 + 1 - margin
+                for p in points
+            )
+
+        if within(SWATCH["inset"]) or not within(-SWATCH["inset"]):
+            continue
+        centre = Vector(((x0 + x1 + 1) / 2 / width, (y0 + y1 + 1) / 2 / height))
+        for loop in loops:
+            uv[loop].uv = centre
+        moved += 1
+    return moved
+
+
+def wrapped_uvs(obj):
+    """Brings every face's UVs into the unit square by whole tiles, as `intake_core.quantized` needs."""
+    uv = obj.data.uv_layers.active.data
+    for polygon in obj.data.polygons:
+        loops = list(polygon.loop_indices)
+        shift = Vector([math.floor(min(uv[loop].uv[k] for loop in loops)) for k in range(2)])
+        for loop in loops:
+            uv[loop].uv = uv[loop].uv - shift
+    for loop in uv:
+        if not (0.0 <= loop.uv.x <= 1.0 and 0.0 <= loop.uv.y <= 1.0):
+            fail(f"{obj.name}: a face spans more than one UV tile")
+
+
+def written(root, output, models, scratch, family):
+    staged = os.path.join(scratch, f"{output}.glb")
+    export_glb(root, staged)
+    with open(staged, "rb") as file:
+        packed = core.quantized(file.read())
+    with open(staged, "wb") as file:
+        file.write(packed)
+    problems = art_check(staged, family)
+    if problems:
+        fail("\n".join(problems) + f"\n{output}.glb not written")
+    return staged, os.path.join(models, f"{output}.glb")
+
+
+def rigged(name, body, bones):
+    root = bpy.data.objects.new(name, None)
+    bpy.context.scene.collection.objects.link(root)
+    rig = build_armature(bones, root)
+    body.name = body.data.name = "figure"
+    body.parent = rig
+    modifier = body.modifiers.new("rig", "ARMATURE")
+    modifier.object = rig
+    return root
+
+
+def render_views(root, name, directory, pack):
+    scene = bpy.context.scene
+    for image in bpy.data.images:
+        image.filepath = os.path.join(pack, ATLAS)
+    material = bpy.data.materials[MATERIAL]
+    nodes = material.node_tree.nodes
+    texture = nodes.new("ShaderNodeTexImage")
+    texture.image = bpy.data.images.load(os.path.join(pack, ATLAS), check_existing=True)
+    material.node_tree.links.new(texture.outputs["Color"], nodes["Principled BSDF"].inputs["Base Color"])
+    scene.render.engine = "BLENDER_WORKBENCH"
+    scene.display.shading.color_type = "TEXTURE"
+    scene.display.shading.light = "STUDIO"
+    scene.view_settings.view_transform = "Standard"
+    scene.render.resolution_x = RENDER_WIDTH
+    scene.render.resolution_y = RENDER_WIDTH
+    camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
+    camera.data.type = "ORTHO"
+    camera.data.ortho_scale = 2.0
+    scene.collection.objects.link(camera)
+    scene.camera = camera
+    for view, angle in (("front", 0.0), ("side", math.pi / 2), ("back", math.pi)):
+        camera.location = (4 * math.cos(angle), 4 * math.sin(angle), 0.9)
+        camera.rotation_euler = (math.pi / 2, 0.0, angle + math.pi / 2)
+        scene.render.filepath = os.path.join(directory, f"{name}_{view}.png")
+        bpy.ops.render.render(write_still=True)
+    bpy.data.objects.remove(camera)
+
+
+def main():
+    args = parse()
+    with open(BUDGETS) as file:
+        budgets = json.load(file)
+    atlas = load_atlas(args.pack)
+    models = os.path.join(args.out, "models")
+    scratch = staging(models)
+    moves = []
+    for name, (mesh_name, hair) in FIGURES.items():
+        far_name = f"{name}{core.FAR_SUFFIX}"
+        for output, family in ((name, "crowd figure"), (far_name, "crowd figure far")):
+            body, bones = figure_mesh(args.pack, mesh_name, hair, core.body_height(name))
+            tris = decimated(body, budgets["families"][family]["trisPerRoot"], output == name)
+            two_bones(body)
+            moved = centred_on_swatches(body, atlas)
+            wrapped_uvs(body)
+            root = rigged(output, body, bones)
+            moves.append(written(root, output, models, scratch, family))
+            print(f"pack_crowd: {output}.glb {tris} tris, {moved} faces centred on their swatch")
+            if args.renders and output == name:
+                os.makedirs(args.renders, exist_ok=True)
+                render_views(root, name, args.renders, args.pack)
+    textures = os.path.join(args.out, "textures")
+    for size in ATLAS_SIZES:
+        staged = os.path.join(scratch, f"pack_characters-{size}.ktx2")
+        subprocess.run([KTX2_ENCODER, "color-uastc", os.path.join(args.pack, ATLAS), staged, str(size)], check=True)
+        moves.append((staged, os.path.join(textures, os.path.basename(staged))))
+    publish(moves, scratch)
+    for _, path in moves:
+        print(f"pack_crowd: wrote {path} ({os.path.getsize(path)} bytes)")
+
+
+if __name__ == "__main__":
+    main()

@@ -58,6 +58,7 @@ const OWN_SHARE = 0.5;
 
 export type OwnColours = Partial<Record<keyof ZoneColours, string>>;
 export const ZONE = { skin: 0, hair: 1, top: 2, bottom: 3, detail: 4 } as const;
+export const PACK_MATERIAL = "pack";
 const STAND_IN = { depth: 0.3, height: 1.75, width: 0.5 } as const;
 const REACH = new Sphere(new Vector3(0, 1.1, 0), 2.2);
 const WELD = 1e-4;
@@ -550,10 +551,12 @@ export function skinnedFigure(root: Object3D, figure: number): BufferGeometry {
   const held: [Held, Held][] = [];
   const indices: number[] = [];
   const point = new Vector3();
+  let authored = true;
   root.traverse((object) => {
     if (!(object instanceof SkinnedMesh)) return;
     const { index, attributes } = object.geometry as BufferGeometry;
     const zone = zoneOf(object.material);
+    authored &&= !Array.isArray(object.material) && object.material.name === PACK_MATERIAL;
     const first = positions.length / 3;
     const count = attributes.position!.count;
     for (let vertex = 0; vertex < count; vertex++) {
@@ -568,8 +571,17 @@ export function skinnedFigure(root: Object3D, figure: number): BufferGeometry {
       indices.push(first + (index ? index.getX(corner) : corner));
     }
   });
-  const bridges = bridgeVertices(positions, indices, zones, held);
   const column = (bone: string) => figure * RIG_BONES.length + Math.max(0, RIG_BONES.indexOf(bone));
+  if (authored) {
+    const skins = held.flatMap(([first, second]) => [
+      column(first.bone),
+      column(second.bone),
+      first.weight,
+      second.weight,
+    ]);
+    return figureAttributes(positions, uvs, zones, skins, indices);
+  }
+  const bridges = bridgeVertices(positions, indices, zones, held);
   const own = held.map(([first, second], vertex) =>
     bridges.has(vertex)
       ? [column("thigh_l"), column("thigh_r"), 0.5, 0.5]
