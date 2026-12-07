@@ -1,5 +1,5 @@
 {
-  "totalBytes": 3145728,
+  "totalBytes": 3153920,
   "families": {
     "cab": {
       "assets": ["cabbie.glb"],
@@ -225,6 +225,10 @@
     "tree": {
       "assets": ["tree_round.glb", "tree_small.glb", "tree_tall.glb"],
       "trisPerRoot": 200
+    },
+    "waterfront prop": {
+      "assets": ["embankment_lamp.glb"],
+      "trisPerRoot": 220
     }
   },
   "groups": {

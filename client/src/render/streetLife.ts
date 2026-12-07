@@ -11,11 +11,19 @@ import {
   type Texture,
 } from "three";
 import { hash2 } from "./cityMath.ts";
+import type { Vec2 } from "@taxiworld/shared";
 import type { BakedModel } from "./modelBake.ts";
-import type { ScatterItem, ScatterKind } from "./scatter.ts";
+import type { ScatterItem } from "./scatter.ts";
 import { withVertexAo } from "./vertexAo.ts";
 
-const TREE_KINDS: ReadonlySet<ScatterKind> = new Set(["tree_round", "tree_tall", "tree_small"]);
+export interface StandingProp {
+  kind: string;
+  position: Vec2;
+  base: number;
+  heading: number;
+}
+
+const TREE_KINDS: ReadonlySet<string> = new Set(["tree_round", "tree_tall", "tree_small"]);
 const RECULL_DISTANCE = 8;
 const UP = new Vector3(0, 1, 0);
 
@@ -39,10 +47,10 @@ interface Placement {
 }
 
 function parts(
-  models: ReadonlyMap<ScatterKind, BakedModel>,
+  models: ReadonlyMap<string, BakedModel>,
   part: keyof BakedModel,
-): Map<ScatterKind, BufferGeometry> {
-  const found = new Map<ScatterKind, BufferGeometry>();
+): Map<string, BufferGeometry> {
+  const found = new Map<string, BufferGeometry>();
   for (const [kind, model] of models) {
     const geometry = model[part];
     if (geometry) found.set(kind, geometry);
@@ -67,21 +75,26 @@ export class StreetLife {
 
   constructor(
     items: readonly ScatterItem[],
-    models: ReadonlyMap<ScatterKind, BakedModel>,
+    models: ReadonlyMap<string, BakedModel>,
     atlas: Texture,
     groundAt: (x: number, y: number) => number,
-    { radius, shadows }: { radius: number; shadows: boolean },
+    {
+      radius,
+      shadows,
+      standing = [],
+    }: { radius: number; shadows: boolean; standing?: readonly StandingProp[] },
   ) {
     const usable = items.filter((item) => models.get(item.kind)?.solid);
     this.items = usable;
+    const fixed = standing.filter((prop) => models.get(prop.kind)?.solid);
     const solids = parts(models, "solid");
     const glows = parts(models, "glow");
     const solid = batchFor(
       solids,
-      usable.length,
+      usable.length + fixed.length,
       withVertexAo(new MeshStandardMaterial({ map: atlas, roughness: 0.8, flatShading: true })),
     );
-    const lit = usable.filter((item) => glows.has(item.kind)).length;
+    const lit = [...usable, ...fixed].filter((item) => glows.has(item.kind)).length;
     const glow = batchFor(glows, lit, new MeshBasicMaterial({ map: atlas }));
     this.mesh = solid.mesh;
     this.glow = glow.mesh;
@@ -89,16 +102,29 @@ export class StreetLife {
     this.mesh.receiveShadow = shadows;
     this.root.add(this.mesh, this.glow);
     this.radiusSq = radius * radius;
-    for (const item of usable) {
-      const [x, y] = item.position;
-      const position = new Vector3(x, groundAt(x, y), -y);
-      const size = TREE_KINDS.has(item.kind) ? 0.85 + hash2(x, y, 81) * 0.35 : 1;
-      const id = this.mesh.addInstance(solid.ids.get(item.kind)!);
-      const glowGeometry = glow.ids.get(item.kind);
+    const place = (kind: string, position: Vector3, heading: number, size: number): void => {
+      const id = this.mesh.addInstance(solid.ids.get(kind)!);
+      const glowGeometry = glow.ids.get(kind);
       if (glowGeometry !== undefined) this.glowIds.set(id, this.glow.addInstance(glowGeometry));
-      this.placements.push({ position, heading: item.heading, size });
+      this.placements.push({ position, heading, size });
       this.near.push(true);
       this.setGrowth(id, 1);
+    };
+    for (const {
+      kind,
+      position: [x, y],
+      heading,
+    } of usable) {
+      const size = TREE_KINDS.has(kind) ? 0.85 + hash2(x, y, 81) * 0.35 : 1;
+      place(kind, new Vector3(x, groundAt(x, y), -y), heading, size);
+    }
+    for (const {
+      kind,
+      position: [x, y],
+      base,
+      heading,
+    } of fixed) {
+      place(kind, new Vector3(x, base, -y), heading, 1);
     }
     this.mesh.computeBoundingSphere();
     this.glow.computeBoundingSphere();

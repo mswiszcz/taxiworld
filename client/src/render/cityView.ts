@@ -55,7 +55,7 @@ import { mainRiver, riverPath, riverTerrainMask, waterExits } from "./river.ts";
 import { sinkRoadBed } from "./roadBed.ts";
 import { ShortcutMarkers } from "./shortcutMarkers.ts";
 import { loadSky } from "./sky.ts";
-import { SCATTER_KINDS, scatterStreetLife, type ScatterKind } from "./scatter.ts";
+import { SCATTER_KINDS, scatterStreetLife } from "./scatter.ts";
 import {
   blocksGeometry,
   exitRects,
@@ -67,12 +67,15 @@ import {
 } from "./skyline.ts";
 import { Smashables, SMASHABLE_MODELS } from "./smashables.ts";
 import { StreetLife } from "./streetLife.ts";
+import { waterfrontProps, type WaterfrontProp } from "./waterfrontProps.ts";
 import { buildTerrainGeometry, meshHeight, waterSurfaceLevel } from "./terrainGeometry.ts";
 import { hazardTexture, waterTexture } from "./textures.ts";
 
 const TERRAIN_MARGIN = 900;
 export const EVENT_DRESSING = "event-dressing";
 const AMBIENT_MODELS = ["boat_tour", "boat_small", "gull"];
+const WATERFRONT_MODELS: readonly WaterfrontProp["kind"][] = ["embankment_lamp"];
+const LAMP_SPACING = 18;
 const BIG_LANDMARK_KEEPOUT = 16;
 const WATER_REFLECTION = 1;
 
@@ -81,6 +84,7 @@ export const CITY_MODELS: readonly string[] = [
   "fountain",
   "palace_pinnacle",
   ...SCATTER_KINDS,
+  ...WATERFRONT_MODELS,
   ...new Set(Object.values(SMASHABLE_MODELS).map(({ model }) => model)),
   ...CLOSURE_MODELS,
   ...AMBIENT_MODELS,
@@ -401,8 +405,8 @@ export class CityView {
       keepouts,
     );
     this.trees = items.filter((item) => item.kind.startsWith("tree")).map((item) => item.position);
-    const scatterModels = new Map<ScatterKind, BakedModel>();
-    for (const kind of SCATTER_KINDS) {
+    const scatterModels = new Map<string, BakedModel>();
+    for (const kind of [...SCATTER_KINDS, ...WATERFRONT_MODELS]) {
       const model = models.get(kind);
       if (model) scatterModels.set(kind, bakeModel(model));
     }
@@ -411,9 +415,14 @@ export class CityView {
       world.waterfront?.sample(x, y, streetGround)
         ? streetGround.height
         : this.surface.surfaceHeight(x, y);
+    const standing = waterfrontProps(geometry.parapetRuns, {
+      lampSpacing: LAMP_SPACING,
+      density: settings.density,
+    });
     this.streetLife = new StreetLife(items, scatterModels, propAtlas, streetHeight, {
       radius: settings.scatterRadius,
       shadows,
+      standing,
     });
     for (const { solid, glow } of scatterModels.values()) {
       solid?.dispose();
