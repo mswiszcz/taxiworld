@@ -17,6 +17,7 @@ const COPING_MIDDLE = 0.24;
 const LAMP_END_CLEARANCE = 2;
 const NOTCH_REACH = 9;
 const NOTCH_DEPTH = 1;
+const NOTCH_GRADE = 0.15;
 
 interface Chain {
   runs: readonly ParapetRun[];
@@ -73,13 +74,9 @@ const awayFromLand = ({ nx, ny }: ParapetRun): number => Math.atan2(-ny, -nx);
 function inNotch(chain: Chain, s: number, top: number): boolean {
   const from = Math.max(0, s - NOTCH_REACH);
   const to = Math.min(chain.total, s + NOTCH_REACH);
-  const ends = [from, to].map((at) => stationAt(chain, at).top);
-  const lowest = Math.min(
-    top,
-    ...ends,
-    ...chain.starts.filter((at) => at > from && at < to).map((at) => stationAt(chain, at).top),
+  return [from, to, ...chain.starts.filter((at) => at > from && at < to)].some(
+    (at) => stationAt(chain, at).top - top > NOTCH_DEPTH + NOTCH_GRADE * Math.abs(at - s),
   );
-  return top < Math.max(...ends) - NOTCH_DEPTH && lowest < Math.min(...ends) - NOTCH_DEPTH;
 }
 
 function lampsAlong(chain: Chain, spacing: number): WaterfrontProp[] {
