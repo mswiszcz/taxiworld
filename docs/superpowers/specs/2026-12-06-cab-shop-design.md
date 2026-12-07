@@ -8,6 +8,8 @@ updated: 2026-12-06
 
 # Cab shop — design
 
+The Double Decker was later replaced; see [[2026-12-06-cab-swap-design]].
+
 ## Intent
 
 Give players a reason to start another shift: things worth saving Cab Coins for. Four new cabs are sold for coins, the garage gets more to buy, and guests (every Poki player) keep what they earn and buy.

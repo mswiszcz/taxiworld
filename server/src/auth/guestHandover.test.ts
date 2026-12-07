@@ -132,21 +132,21 @@ describe("handing over a guest's loadout", () => {
     await seed(userId, "INSERT INTO inventory (owner_id, item) VALUES ($1, 'hornDuck')");
     await seed(
       GUEST,
-      "INSERT INTO inventory (owner_id, item) VALUES ($1, 'hornDuck'), ($1, 'bus')",
+      "INSERT INTO inventory (owner_id, item) VALUES ($1, 'hornDuck'), ($1, 'pickup')",
     );
     await handOver();
-    expect(new Set(await loadouts.owned(userId))).toEqual(new Set(["hornDuck", "bus"]));
+    expect(new Set(await loadouts.owned(userId))).toEqual(new Set(["hornDuck", "pickup"]));
   });
 
   describe("when both bought the same cab", () => {
     it("refunds nothing", async () => {
       for (const ownerId of [userId, GUEST]) {
         await wallet.credit(database.pool, ownerId, 900, "shift", `shift-${ownerId}`);
-        await loadouts.buy(ownerId, "bus");
+        await loadouts.buy(ownerId, "pickup");
       }
       await handOver();
       expect(await wallet.balance(userId)).toBe(0);
-      expect(await loadouts.owned(userId)).toEqual(["bus"]);
+      expect(await loadouts.owned(userId)).toEqual(["pickup"]);
     });
   });
 

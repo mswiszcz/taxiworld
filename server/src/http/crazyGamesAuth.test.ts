@@ -180,7 +180,7 @@ describe("POST /api/auth/crazygames", () => {
       it("moves the guest's wallet and cabs", async () => {
         await signInWith();
         const guest = await seedGuest();
-        await database.pool.query("INSERT INTO inventory (owner_id, item) VALUES ($1, 'bus')", [
+        await database.pool.query("INSERT INTO inventory (owner_id, item) VALUES ($1, 'pickup')", [
           guest.id,
         ]);
         const response = await signIn({ token: await sign() }, bearer(guest.token));
@@ -188,7 +188,7 @@ describe("POST /api/auth/crazygames", () => {
         const { token, user } = response.json();
         const me = await app.inject({ url: "/api/me", headers: bearer(token) });
         expect(me.json().wallet).toBe(37);
-        expect(await new LoadoutRepository(database.pool).owned(user.id)).toEqual(["bus"]);
+        expect(await new LoadoutRepository(database.pool).owned(user.id)).toEqual(["pickup"]);
         expect(await new WalletRepository(database.pool).balance(guest.id)).toBe(0);
         const guestMe = await app.inject({ url: "/api/me", headers: bearer(guest.token) });
         expect(guestMe.statusCode).toBe(401);
