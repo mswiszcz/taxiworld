@@ -1,14 +1,9 @@
 import type { HornVariant } from "../game/cabLook.ts";
 import { Gearbox } from "./gearbox.ts";
-import { Sequencer, midiToHz, type NoteEvent } from "./sequencer.ts";
+import { audioEngine, type AudioBuses, type AudioEngine } from "./audioEngine.ts";
 
-const MASTER = 0.8;
-const MUSIC = 0.15;
-const DUCKED = 0.35;
 const ENGINE_GAIN = 0.055;
 const SCREECH_GAIN = 0.07;
-const TEMPO = 124;
-const LOOKAHEAD = 0.25;
 const COIN_STEP = 1.06;
 const COIN_STEPS = 8;
 const IMPACT_PITCH_SPREAD = 0.16;
@@ -130,10 +125,7 @@ export interface EngineState {
 }
 
 export class Sound {
-  private context: AudioContext | undefined;
-  private master: GainNode | undefined;
-  private sfx: GainNode | undefined;
-  private music: GainNode | undefined;
+  private buses: AudioBuses | undefined;
   private noise: AudioBuffer | undefined;
   private engineLow: OscillatorNode | undefined;
   private engineHigh: OscillatorNode | undefined;
@@ -141,35 +133,21 @@ export class Sound {
   private engineGain: GainNode | undefined;
   private screechGain: GainNode | undefined;
   private screechFilter: BiquadFilterNode | undefined;
+  private screech: AudioBufferSourceNode | undefined;
   private readonly gearbox = new Gearbox();
-  private readonly sequencer = new Sequencer(TEMPO);
-  private playing = false;
   private hornVoice = HORNS.classic;
+  private readonly stopWaiting: () => void;
 
-  constructor(private muted: boolean) {}
+  constructor(private readonly engine: AudioEngine = audioEngine) {
+    this.stopWaiting = engine.onReady((buses) => this.build(buses));
+  }
 
   setHorn(variant: HornVariant): void {
     this.hornVoice = HORNS[variant];
   }
 
-  resume(): void {
-    if (!this.context) this.start();
-    void this.context?.resume();
-  }
-
-  get isMuted(): boolean {
-    return this.muted;
-  }
-
-  setMuted(muted: boolean): void {
-    this.muted = muted;
-    if (this.master && this.context) {
-      this.master.gain.setTargetAtTime(muted ? 0 : MASTER, this.context.currentTime, 0.05);
-    }
-  }
-
   drive(state: EngineState): void {
-    const { context } = this;
+    const context = this.buses?.context;
     if (!context || !this.engineLow || !this.engineHigh || !this.engineGain) return;
     const now = context.currentTime;
     const ratio = Math.min(1.2, Math.max(0, state.speedRatio));
@@ -186,21 +164,9 @@ export class Sound {
     if (note.shifted === 1 && state.throttle > 0) this.shiftPop(now);
   }
 
-  tick(): void {
-    const { context, music } = this;
-    if (!context || !music || context.state !== "running") return;
-    const now = context.currentTime;
-    if (!this.playing) {
-      this.playing = true;
-      this.sequencer.start(now + 0.1);
-    }
-    this.sequencer.resync(now);
-    for (const note of this.sequencer.schedule(now + LOOKAHEAD)) this.playNote(note, music);
-  }
-
   thud(strength: number): void {
-    const context = this.context;
-    if (!context || !this.sfx) return;
+    const context = this.buses?.context;
+    if (!context) return;
     const now = context.currentTime;
     const level = 0.2 + Math.min(1, strength) * 0.35;
     const body = this.tone("sine", 110, now, 0.32, level);
@@ -209,19 +175,19 @@ export class Sound {
   }
 
   cue(cue: Cue): void {
-    const context = this.context;
-    if (!context || !this.sfx) return;
+    const context = this.buses?.context;
+    if (!context) return;
     const now = context.currentTime;
     switch (cue) {
       case "whoosh":
         this.sweep(now, 0.5, 0.3, 350, 2600);
         return;
       case "horn":
-        this.duck(Math.max(0.6, this.horn(now)));
+        this.engine.duckMusic(Math.max(0.6, this.horn(now)));
         return;
       case "kaching":
         this.kaching(now);
-        this.duck(1);
+        this.engine.duckMusic(1);
         return;
       case "click":
         this.tone("square", 1250, now, 0.035, 0.05);
@@ -232,7 +198,7 @@ export class Sound {
       case "go":
         this.tone("triangle", 1320, now, 0.45, 0.24);
         this.tone("triangle", 1980, now + 0.02, 0.4, 0.1);
-        this.duck(0.5);
+        this.engine.duckMusic(0.5);
         return;
       case "tick":
         this.tone("square", 1800, now, 0.025, 0.035);
@@ -240,7 +206,7 @@ export class Sound {
       case "slam":
         this.thud(1);
         this.burst(now + 0.02, 0.7, 0.18, "highpass", 5000);
-        this.duck(0.8);
+        this.engine.duckMusic(0.8);
         return;
       case "fail": {
         const wah = this.tone("sawtooth", 330, now, 0.5, 0.12);
@@ -251,8 +217,8 @@ export class Sound {
   }
 
   coin(step: number): void {
-    const context = this.context;
-    if (!context || !this.sfx) return;
+    const context = this.buses?.context;
+    if (!context) return;
     const now = context.currentTime;
     const pitch = COIN_STEP ** Math.min(step, COIN_STEPS);
     this.tone("square", 988 * pitch, now, 0.06, 0.06);
@@ -260,19 +226,19 @@ export class Sound {
   }
 
   trailBonus(): void {
-    const context = this.context;
-    if (!context || !this.sfx) return;
+    const context = this.buses?.context;
+    if (!context) return;
     const now = context.currentTime;
     [1319, 1568, 1976, 2637].forEach((frequency, i) => {
       this.tone("square", frequency, now + i * 0.06, 0.18, 0.05);
       this.tone("sine", frequency * 2, now + i * 0.06, 0.3, 0.05);
     });
-    this.duck(0.6);
+    this.engine.duckMusic(0.6);
   }
 
   crunch(kind: CrunchKind, level: number): void {
-    const context = this.context;
-    if (!context || !this.sfx) return;
+    const context = this.buses?.context;
+    if (!context) return;
     const now = context.currentTime;
     const body = this.tone("triangle", kind === "wood" ? 140 : 220, now, 0.18, 0.3 * level);
     body.frequency.exponentialRampToValueAtTime(55, now + 0.15);
@@ -291,8 +257,8 @@ export class Sound {
   }
 
   impact(kind: ImpactKind, strength: number): void {
-    const context = this.context;
-    if (!context || !this.sfx || !(strength > 0)) return;
+    const context = this.buses?.context;
+    if (!context || !(strength > 0)) return;
     const now = context.currentTime;
     const level = Math.min(1, strength);
     const pitch = 1 + (Math.random() - 0.5) * IMPACT_PITCH_SPREAD;
@@ -330,7 +296,7 @@ export class Sound {
   }
 
   blip(pitch = 1): void {
-    const context = this.context;
+    const context = this.buses?.context;
     if (!context) return;
     const now = context.currentTime;
     const oscillator = this.tone("square", 660 * pitch, now, 0.2, 0.07);
@@ -338,42 +304,31 @@ export class Sound {
   }
 
   play(voice: (context: AudioContext, out: AudioNode) => void): void {
-    if (this.context?.state === "running" && this.sfx) voice(this.context, this.sfx);
+    if (this.buses?.context.state === "running") voice(this.buses.context, this.buses.sfx);
   }
 
   dispose(): void {
-    void this.context?.close();
-    this.context = undefined;
-  }
-
-  private duck(seconds: number): void {
-    const { context, music } = this;
-    if (!context || !music) return;
-    const now = context.currentTime;
-    music.gain.cancelScheduledValues(now);
-    music.gain.setTargetAtTime(MUSIC * DUCKED, now, 0.03);
-    music.gain.setTargetAtTime(MUSIC, now + seconds, 0.25);
-  }
-
-  private start(): void {
-    try {
-      this.context = new AudioContext();
-    } catch {
-      return;
+    this.stopWaiting();
+    this.engineLow?.stop();
+    this.engineHigh?.stop();
+    this.screech?.stop();
+    for (const node of [
+      this.engineLow,
+      this.engineHigh,
+      this.engineFilter,
+      this.engineGain,
+      this.screech,
+      this.screechFilter,
+      this.screechGain,
+    ]) {
+      node?.disconnect();
     }
-    const context = this.context;
-    const limiter = context.createDynamicsCompressor();
-    limiter.threshold.value = -10;
-    limiter.ratio.value = 6;
-    limiter.connect(context.destination);
-    this.master = context.createGain();
-    this.master.gain.value = this.muted ? 0 : MASTER;
-    this.master.connect(limiter);
-    this.sfx = context.createGain();
-    this.sfx.connect(this.master);
-    this.music = context.createGain();
-    this.music.gain.value = MUSIC;
-    this.music.connect(this.master);
+    this.buses = undefined;
+  }
+
+  private build(buses: AudioBuses): void {
+    const { context, master } = buses;
+    this.buses = buses;
     this.noise = noiseBuffer(context);
 
     this.engineFilter = context.createBiquadFilter();
@@ -382,7 +337,7 @@ export class Sound {
     this.engineFilter.Q.value = 4;
     this.engineGain = context.createGain();
     this.engineGain.gain.value = 0;
-    this.engineFilter.connect(this.engineGain).connect(this.master);
+    this.engineFilter.connect(this.engineGain).connect(master);
     this.engineLow = context.createOscillator();
     this.engineLow.type = "sawtooth";
     this.engineHigh = context.createOscillator();
@@ -395,6 +350,7 @@ export class Sound {
     this.engineHigh.start();
 
     const screech = context.createBufferSource();
+    this.screech = screech;
     screech.buffer = this.noise;
     screech.loop = true;
     this.screechFilter = context.createBiquadFilter();
@@ -403,7 +359,7 @@ export class Sound {
     this.screechFilter.frequency.value = 2000;
     this.screechGain = context.createGain();
     this.screechGain.gain.value = 0;
-    screech.connect(this.screechFilter).connect(this.screechGain).connect(this.master);
+    screech.connect(this.screechFilter).connect(this.screechGain).connect(master);
     screech.start();
   }
 
@@ -413,9 +369,9 @@ export class Sound {
     at: number,
     seconds: number,
     level: number,
-    destination: AudioNode | undefined = this.sfx,
+    destination: AudioNode | undefined = this.buses?.sfx,
   ): OscillatorNode {
-    const context = this.context!;
+    const context = this.buses!.context;
     const oscillator = context.createOscillator();
     const gain = context.createGain();
     oscillator.type = type;
@@ -436,9 +392,9 @@ export class Sound {
     level: number,
     type: BiquadFilterType,
     frequency: number,
-    destination: AudioNode | undefined = this.sfx,
+    destination: AudioNode | undefined = this.buses?.sfx,
   ): BiquadFilterNode {
-    const context = this.context!;
+    const context = this.buses!.context;
     const source = context.createBufferSource();
     source.buffer = this.noise ?? null;
     const filter = context.createBiquadFilter();
@@ -462,12 +418,12 @@ export class Sound {
   }
 
   private horn(at: number): number {
-    const context = this.context!;
+    const context = this.buses!.context;
     const voice = this.hornVoice;
     const filter = context.createBiquadFilter();
     filter.type = "lowpass";
     filter.frequency.value = voice.cutoff;
-    filter.connect(this.sfx!);
+    filter.connect(this.buses!.sfx);
     let end = 0;
     for (const [start, seconds, pitch] of voice.beats) {
       end = Math.max(end, start + seconds);
@@ -498,31 +454,6 @@ export class Sound {
 
   private shiftPop(at: number): void {
     this.burst(at, 0.08, 0.06, "lowpass", 900);
-  }
-
-  private playNote(note: NoteEvent, music: GainNode): void {
-    const at = note.time;
-    const level = note.velocity;
-    switch (note.voice) {
-      case "kick": {
-        const kick = this.tone("sine", 150, at, 0.22, 0.9 * level, music);
-        kick.frequency.exponentialRampToValueAtTime(45, at + 0.15);
-        return;
-      }
-      case "snare":
-        this.burst(at, 0.16, 0.5 * level, "bandpass", 1800, music);
-        this.tone("triangle", 220, at, 0.08, 0.25 * level, music);
-        return;
-      case "hat":
-        this.burst(at, 0.04, 0.16 * level, "highpass", 7500, music);
-        return;
-      case "bass":
-        this.tone("sawtooth", midiToHz(note.midi), at, 0.18, 0.32 * level, music);
-        return;
-      case "lead":
-        this.tone("square", midiToHz(note.midi), at, 0.11, 0.09 * level, music);
-        return;
-    }
   }
 }
 

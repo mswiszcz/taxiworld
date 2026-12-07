@@ -1,0 +1,30 @@
+.mute-toggle {
+  align-items: center;
+  background: var(--taxi);
+  border: 3px solid var(--outline);
+  border-radius: 10px;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  box-shadow: 0 3px 0 rgba(10, 6, 30, 0.85);
+  color: var(--outline);
+  cursor: pointer;
+  display: inline-flex;
+  height: 44px;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0;
+  position: fixed;
+  right: max(12px, env(safe-area-inset-right));
+  width: 44px;
+  z-index: 20;
+}
+
+.mute-toggle svg {
+  height: 24px;
+  width: 24px;
+}
+
+.mute-toggle:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
