@@ -14,6 +14,7 @@ import { wheelGround } from "../render/groundTilt.ts";
 import { buildCar, PARKED } from "../render/models/car.ts";
 import type { Passenger } from "../render/passengers.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
+import type { PropGrid } from "../render/propHits.ts";
 import { WorldView, type Jumper } from "../render/worldView.ts";
 import type { CameraShot } from "./cameraParams.ts";
 
@@ -97,6 +98,7 @@ export function cameraActors(
   fullCabBuilds: number,
   kit: PersonaKit,
   events: readonly CityEvent[],
+  streetProps: PropGrid,
 ) {
   const tableau = TABLEAUX[shot];
   const parked = placed(world, tableau.cab);
@@ -126,7 +128,7 @@ export function cameraActors(
   });
 
   rig.root.updateMatrixWorld(true);
-  const actors = new WorldView(world, roads, 0, fullCabBuilds, kit, events);
+  const actors = new WorldView(world, roads, 0, fullCabBuilds, kit, events, streetProps);
   actors.update({
     time: CAPTURE_TIME,
     dt: 0,
@@ -172,6 +174,7 @@ export function cameraActors(
             tint: passenger.tint,
             yaw: Math.atan2(door[1] - passenger.kerb[1], door[0] - passenger.kerb[0]),
             mood: "leap",
+            progress: 0.58,
           },
         ]
       : [],
