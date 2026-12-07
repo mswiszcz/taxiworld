@@ -47,7 +47,7 @@ export const LESSONS = {
     instruction: "Clear the channel",
     start: { position: [-175, JUMP_LIP[1]], heading: 0 },
     timeLimit: 30,
-    thresholds: [JUMP_COURSE.channel.far + JUMP_COURSE.carLength, 24, 34],
+    thresholds: [JUMP_COURSE.channel.far + JUMP_COURSE.carLength, 24, 34.85],
     lip: JUMP_LIP,
     direction: 0,
   },
@@ -58,7 +58,7 @@ export const LESSONS = {
     instruction: "Three passengers in 60 seconds",
     start: { position: [WEST, SOUTH], heading: Math.PI / 2 },
     timeLimit: 60,
-    thresholds: [0, 27, 36.4],
+    thresholds: [0, 27, 36.75],
     fares: [
       { pickup: [WEST, 30], dropoff: [-60, NORTH] },
       { pickup: [MIDDLE, -10], dropoff: [40, SOUTH] },
