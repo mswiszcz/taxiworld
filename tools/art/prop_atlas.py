@@ -17,7 +17,7 @@ Their faces are smooth so the exporter shares vertices: the client draws props f
 Writes `<name>.glb` per prop (UVs, untextured white materials `props_atlas` and `props_glow`), the lossless
 atlas `tools/art/source/props_atlas.png`, its cell layout `props_atlas.json` (pixels from the top left, read by
 tools/art/check.ts to prove every cell is baked), and `props_atlas-1024/512/256.ktx2` in `<textures_dir>`, encoded by
-tools/art/ktx2.sh; the client loads one KTX2 per quality profile.
+tools/art/ktx2.sh (`KTX2_MODES`: UASTC at 1024, ETC1S below); the client loads one KTX2 per quality profile.
 `--preview` also writes high and textured low GLBs for tools/art/board_render.py and a street sheet.
 """
 
@@ -75,7 +75,8 @@ ATLAS = 1024
 GAP = 12
 PAD = 2
 MARGIN = 6
-KTX2_SIZES = (1024, 512, 256)
+KTX2_MODES = {1024: "color-uastc", 512: "color", 256: "color"}
+"""size -> tools/art/ktx2.sh mode: UASTC on desktop, where ETC1S shifts hues at part edges; ETC1S keeps phone and low small."""
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 ATLAS_LAYOUT = os.path.join(REPO, "tools", "art", "source", "props_atlas.json")
 ATLAS_PNG = os.path.join(REPO, "tools", "art", "source", "props_atlas.png")
@@ -1080,9 +1081,9 @@ def save_atlas(image, folder):
     settings.color_mode = "RGB"
     image.save_render(ATLAS_PNG, scene=scene)
     sizes = {}
-    for size in KTX2_SIZES:
+    for size, mode in KTX2_MODES.items():
         path = os.path.join(folder, f"props_atlas-{size}.ktx2")
-        subprocess.run([KTX2_ENCODER, "color", ATLAS_PNG, path, str(size)], check=True)
+        subprocess.run([KTX2_ENCODER, mode, ATLAS_PNG, path, str(size)], check=True)
         sizes[os.path.basename(path)] = os.path.getsize(path)
     return sizes
 

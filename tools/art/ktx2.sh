@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Usage: tools/art/ktx2.sh color|data IN.png OUT.ktx2 [SIZE|WIDTHxHEIGHT]
+# Usage: tools/art/ktx2.sh color|color-uastc|data IN.png OUT.ktx2 [SIZE|WIDTHxHEIGHT]
 # Encodes IN.png as a mipmapped KTX2 texture with Basis Universal (basisu).
 #   color: ETC1S, sRGB colour data (atlases).
+#   color-uastc: UASTC LDR 4x4, sRGB colour data (the desktop prop atlas, where ETC1S shifts hues at part edges).
 #   data: UASTC LDR 4x4, linear data (packed greyscale channels, resized one channel at a time).
 # With SIZE, IN is first resized to SIZE x SIZE (Lanczos); WIDTHxHEIGHT resizes to that rectangle.
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 color|data IN.png OUT.ktx2 [SIZE|WIDTHxHEIGHT]" >&2
+  echo "usage: $0 color|color-uastc|data IN.png OUT.ktx2 [SIZE|WIDTHxHEIGHT]" >&2
   exit 2
 }
 
@@ -15,6 +16,7 @@ usage() {
 mode=$1 input=$2 output=$3 size=${4:-}
 case $mode in
   color) encoding=(-etc1s -srgb -quality 100 -effort 4) ;;
+  color-uastc) encoding=(-uastc -uastc_level 2 -uastc_rdo_l 3 -srgb) ;;
   data) encoding=(-uastc -uastc_level 2 -uastc_rdo_l 3 -linear) ;;
   *) usage ;;
 esac
