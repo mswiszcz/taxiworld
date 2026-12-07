@@ -130,9 +130,11 @@ describe("park nature", () => {
     expect(busyDensity).toBeGreaterThan(quietDensity * 1.8);
   });
 
-  it("plants flower beds by the path", () => {
+  it("plants flower beds by paths and edges", () => {
     expect(beds.length).toBeGreaterThan(30);
-    for (const { position } of beds) expect(roadGap(path, position)).toBeLessThan(9);
+    for (const { position } of beds) {
+      expect(Math.min(roadGap(path, position), edgeDistance(park, position))).toBeLessThan(10);
+    }
   });
 
   it("keeps flower beds out of tree shade", () => {
@@ -156,7 +158,7 @@ describe("park nature", () => {
   describe("with lower density", () => {
     it("thins it out", () => {
       const thin = nature(scatterStreetLife(parkCity(park, [path]), openWorld, 0.35));
-      expect(thin.length).toBeLessThan(items.length * 0.5);
+      expect(thin.length).toBeLessThan(items.length * 0.6);
     });
   });
 

@@ -498,7 +498,7 @@ const WATERSIDE_THEME: NatureTheme = {
   kinds: ["reeds", "reeds", "grass_clump", "grass_tuft"],
   spread: 1.8,
 };
-const FLOWER_BED_KEEP = 0.8;
+const FLOWER_BED_KEEP = 0.5;
 const FLOWER_BED_PITCH = 0.75;
 const FLOWER_BED_MIN = 1;
 const FLOWER_BED_SPAN = 1;
@@ -1236,11 +1236,12 @@ function placeNatureInPark(placer: Placer, park: Area, density: number): void {
     const x = gx + (hash2(gx, gy, 71) - 0.5) * NATURE_GRID * 0.8;
     const y = gy + (hash2(gx, gy, 72) - 0.5) * NATURE_GRID * 0.8;
     if (!inside(x, y)) continue;
-    const byPath = placer.pathDistance(x, y, NATURE_PATH) !== undefined;
-    const busy = byPath || edgeDistance(ring, x, y) < NATURE_EDGE;
+    const busy =
+      placer.pathDistance(x, y, NATURE_PATH) !== undefined ||
+      edgeDistance(ring, x, y) < NATURE_EDGE;
     if (hash2(x, y, 76) >= (busy ? NATURE_KEEP_BUSY : NATURE_KEEP_QUIET) * density) continue;
     const bed = FLOWER_BED_MIN + hash2(x, y, 63) * FLOWER_BED_SPAN;
-    if (byPath && hash2(x, y, 79) < FLOWER_BED_KEEP && !placer.shaded([x, y], bed)) {
+    if (busy && hash2(x, y, 79) < FLOWER_BED_KEEP * density && !placer.shaded([x, y], bed)) {
       placeFlowerBed(placer, [x, y], bed, inside);
       continue;
     }
