@@ -44,6 +44,8 @@ Replace Tripo and hand-scripted traffic, crowd, street props and trees with mode
 
 ## Worker runs
 
-| #   | Tier  | Kind  | Task                                           | Wall time | Outcome  | Notes |
-| --- | ----- | ----- | ---------------------------------------------- | --------- | -------- | ----- |
-| 1   | haiku | recon | model contracts (traffic, crowd, trees, props) | 4 min     | accurate |       |
+| #   | Tier  | Kind  | Task                                           | Wall time | Outcome  | Notes                                                                                                  |
+| --- | ----- | ----- | ---------------------------------------------- | --------- | -------- | ------------------------------------------------------------------------------------------------------ |
+| 1   | haiku | recon | model contracts (traffic, crowd, trees, props) | 4 min     | accurate |                                                                                                        |
+| 2   | opus  | recon | texture route A vs B                           | 2 min     | accurate |                                                                                                        |
+| 3   | opus  | impl  | T1 traffic                                     | ~35 min   | fixed    | black tail-lamp segments: back-facing lamp faces culled (worker miss); report truncated at 3,000 chars |
