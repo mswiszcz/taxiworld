@@ -93,7 +93,11 @@ export function itemView(shop: ShopState, item: ShopItemId, car: CarId): ItemVie
   if (isEquipped(shop, item, car)) return { action: "unequip", status: "Equipped", price };
   if (shop.owned.includes(item)) return { action: "equip", status: "Owned", price };
   if (shop.balance >= cost) return { action: "buy", status: "", price };
-  return { action: "short", status: `Need ${coinFormat.format(cost - shop.balance)} more`, price };
+  return { action: "short", status: shortStatus(cost, shop.balance), price };
+}
+
+export function shortStatus(cost: number, balance: number): string {
+  return `Need ${coinFormat.format(cost - balance)} more`;
 }
 
 export interface StatDelta {

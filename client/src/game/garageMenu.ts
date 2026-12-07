@@ -1,4 +1,6 @@
 import {
+  CAB_BODIES,
+  CAR_IDS,
   CARS,
   COSMETIC_IDS,
   COSMETICS,
@@ -19,28 +21,45 @@ import {
   type TuningSlot,
 } from "@taxiworld/shared";
 import type { Cue } from "../audio/sound.ts";
+import type { CabPickerView } from "./cabPicker.ts";
 import { HORN_VARIANTS, type HornVariant } from "./cabLook.ts";
 import { carStats, type CarStats } from "./carStats.ts";
-import { itemView, shopCosmetics, STYLE_TABS, styleLock, tryOn, type ItemView } from "./garage.ts";
+import {
+  formatCoins,
+  itemView,
+  shopCosmetics,
+  shortStatus,
+  STYLE_TABS,
+  styleLock,
+  tryOn,
+  type ItemView,
+} from "./garage.ts";
 import type { GarageFocus } from "./garageFocus.ts";
+import type { LandingChoice } from "./landingChoice.ts";
 
-export const CATEGORIES = [
-  "tuning",
-  "paint",
-  "decals",
-  "bodyKit",
-  "extras",
+export const HOME_ENTRIES = [
+  "drive",
+  "friends",
+  "school",
+  "cabs",
+  "customise",
+  "persona",
   "challenges",
   "passport",
+  "leaderboard",
 ] as const;
+export type HomeEntry = (typeof HOME_ENTRIES)[number];
+
+export const CATEGORIES = ["tuning", "paint", "decals", "bodyKit", "extras"] as const;
 export type Category = (typeof CATEGORIES)[number];
 
-export type PanelCategory = "challenges" | "passport";
+export type PanelEntry = "challenges" | "passport" | "leaderboard";
 
 export type Chip =
   | { type: "tuning"; slot: TuningSlot }
   | { type: "cosmetic"; kind: CosmeticKind }
-  | { type: "plate" };
+  | { type: "plate" }
+  | { type: "body"; body: CabBody };
 
 export interface Tile {
   item: ShopItemId | undefined;
@@ -53,27 +72,41 @@ export interface MenuContext {
   shop: ShopState;
   car: CarId;
   body: CabBody;
+  picker: CabPickerView;
+  party: boolean;
+  friends: boolean;
+  school: boolean;
 }
 
-export type Level = "rail" | "strip";
+export type Level = "home" | "cabs" | "panel" | "rail" | "strip";
 
 export interface MenuState {
+  level: Level;
+  entry: HomeEntry;
   category: Category;
   chip: number;
   tile: number;
-  level: Level;
 }
 
 export type ShopRequest =
   { verb: "buy" | "equip" | "unequip"; item: ShopItemId } | { verb: "plate" };
 
 export type MenuAction =
-  ShopRequest | { verb: "short"; item: ShopItemId } | { verb: "enter" } | { verb: "none" };
+  | ShopRequest
+  | { verb: "short"; item: ShopItemId }
+  | { verb: "enter" }
+  | { verb: "drive" }
+  | { verb: "none" };
+
+export type ScreenAction =
+  | { kind: "start"; mode: LandingChoice }
+  | { kind: "persona" }
+  | { kind: "show"; car: CarId; select: boolean }
+  | { kind: "body"; body: CabBody };
 
 export interface RailEntry {
   category: Category;
   locked: boolean;
-  panel: boolean;
 }
 
 export interface StatBar {
@@ -83,6 +116,9 @@ export interface StatBar {
 }
 
 export interface MenuView {
+  home: HomeEntry[];
+  entry: HomeEntry;
+  panel: PanelEntry | undefined;
   rail: RailEntry[];
   category: Category;
   level: Level;
@@ -95,7 +131,6 @@ export interface MenuView {
   tryOn: CosmeticLoadout | undefined;
   focus: GarageFocus;
   action: MenuAction;
-  back: "rail" | "close";
   stats: StatBar[] | undefined;
   horn: HornVariant | undefined;
 }
@@ -109,18 +144,16 @@ export type Intent =
   | "prevChip"
   | "act"
   | "back"
+  | { pick: "entry"; entry: HomeEntry }
   | { pick: "category"; category: Category }
   | { pick: "chip" | "tile"; index: number };
 
 export interface Step {
   state: MenuState;
   request: ShopRequest | undefined;
-  close: boolean;
+  action: ScreenAction | undefined;
   cues: Cue[];
 }
-
-const STYLE_CATEGORIES = ["paint", "decals", "bodyKit", "extras"] as const;
-type StyleCategory = (typeof STYLE_CATEGORIES)[number];
 
 const SWATCH_KINDS: ReadonlySet<CosmeticKind> = new Set([
   "paint",
@@ -152,6 +185,20 @@ const KIND_FOCUS: Record<CosmeticKind, GarageFocus> = {
   roofSign: "roof",
 };
 
+const START_ENTRIES: Partial<Record<HomeEntry, LandingChoice>> = {
+  drive: "drive",
+  friends: "friends",
+  school: "school",
+};
+
+const SUBLEVELS: Partial<Record<HomeEntry, Level>> = {
+  cabs: "cabs",
+  customise: "rail",
+  challenges: "panel",
+  passport: "panel",
+  leaderboard: "panel",
+};
+
 export const DONE_CUES: Record<ShopRequest["verb"], Cue> = {
   buy: "kaching",
   equip: "slam",
@@ -159,16 +206,20 @@ export const DONE_CUES: Record<ShopRequest["verb"], Cue> = {
   plate: "slam",
 };
 
-export function isPanel(category: Category): category is PanelCategory {
-  return category === "challenges" || category === "passport";
+export function isPanel(entry: HomeEntry): entry is PanelEntry {
+  return SUBLEVELS[entry] === "panel";
 }
 
-function isStyle(category: Category): category is StyleCategory {
-  return (STYLE_CATEGORIES as readonly Category[]).includes(category);
+export function homeEntries({ party, friends, school }: MenuContext): HomeEntry[] {
+  const absent = new Set<HomeEntry>();
+  if (party || !friends) absent.add("friends");
+  if (party || !school) absent.add("school");
+  if (party) absent.add("leaderboard");
+  return HOME_ENTRIES.filter((entry) => !absent.has(entry));
 }
 
 function lockOf({ car, body }: MenuContext, category: Category): string | undefined {
-  return isStyle(category) ? styleLock(category, car, body) : undefined;
+  return category === "tuning" ? undefined : styleLock(category, car, body);
 }
 
 function cosmeticsOf(kind: CosmeticKind, car: CarId): CosmeticId[] {
@@ -177,12 +228,16 @@ function cosmeticsOf(kind: CosmeticKind, car: CarId): CosmeticId[] {
 
 export function chipsFor(context: MenuContext, category: Category): Chip[] {
   if (category === "tuning") return TUNING_SLOTS.map((slot) => ({ type: "tuning", slot }));
-  if (!isStyle(category) || lockOf(context, category)) return [];
+  if (lockOf(context, category)) return [];
   const kinds: readonly CosmeticKind[] = STYLE_TABS[category];
   const chips: Chip[] = kinds
     .filter((kind) => cosmeticsOf(kind, context.car).length > 0)
     .map((kind) => ({ type: "cosmetic", kind }));
   return category === "extras" ? [...chips, { type: "plate" }] : chips;
+}
+
+function bodyChips({ picker }: MenuContext): Chip[] {
+  return picker.selected === "cabbie" ? CAB_BODIES.map((body) => ({ type: "body", body })) : [];
 }
 
 function equippedIn({ shop, car }: MenuContext, chip: Chip): ShopItemId | undefined {
@@ -198,7 +253,7 @@ function swatchOf(id: CosmeticId): string | undefined {
 }
 
 function tilesFor(context: MenuContext, chip: Chip | undefined): Tile[] {
-  if (!chip || chip.type === "plate") return [];
+  if (!chip || chip.type === "plate" || chip.type === "body") return [];
   const equipped = equippedIn(context, chip);
   const items: ShopItemId[] =
     chip.type === "tuning"
@@ -215,6 +270,22 @@ function tilesFor(context: MenuContext, chip: Chip | undefined): Tile[] {
   ];
 }
 
+function cabTiles({ picker, shop }: MenuContext): Tile[] {
+  return picker.options.map(({ car, owned, price }) => {
+    const short = !owned && shop.balance < price;
+    return {
+      item: car,
+      view: {
+        action: owned ? "equip" : short ? "short" : "buy",
+        status: owned ? "Owned" : short ? shortStatus(price, shop.balance) : "",
+        price: formatCoins(price),
+      },
+      equipped: car === picker.driving,
+      swatch: CARS[car].color,
+    };
+  });
+}
+
 function equippedTile(tiles: Tile[]): number {
   return Math.max(
     0,
@@ -224,7 +295,11 @@ function equippedTile(tiles: Tile[]): number {
 
 export function enterCategory(context: MenuContext, category: Category = "tuning"): MenuState {
   const tiles = tilesFor(context, chipsFor(context, category)[0]);
-  return { category, chip: 0, tile: equippedTile(tiles), level: "rail" };
+  return { level: "rail", entry: "customise", category, chip: 0, tile: equippedTile(tiles) };
+}
+
+export function homeState(entry: HomeEntry = "drive"): MenuState {
+  return { level: "home", entry, category: "tuning", chip: 0, tile: 0 };
 }
 
 function chipFocus(chip: Chip | undefined): GarageFocus {
@@ -243,19 +318,37 @@ function tryOnFor(context: MenuContext, chip: Chip | undefined, tile: Tile | und
   return withoutKind(shopCosmetics(context.shop, context.car), chip.kind);
 }
 
-function statsFor({ shop, car }: MenuContext, chip: Chip | undefined, tile: Tile | undefined) {
-  if (chip?.type !== "tuning" || !tile) return undefined;
-  const stock = CARS[car];
-  const tuning: TuningLoadout = { ...shop.tuning[car] };
-  const now = carStats(tunedSpec(stock, tuning));
-  if (tile.item) tuning[chip.slot] = tile.item as TuningPartId;
-  else delete tuning[chip.slot];
-  const next = carStats(tunedSpec(stock, tuning));
+function bars(now: CarStats, next: CarStats): StatBar[] {
   return (Object.keys(now) as (keyof CarStats)[]).map((stat) => ({
     stat,
     now: now[stat],
     next: next[stat],
   }));
+}
+
+function statsFor(context: MenuContext, state: MenuState, chip: Chip | undefined, tile?: Tile) {
+  if (state.level === "home" || state.level === "cabs") {
+    const stock = carStats(CARS[context.picker.selected]);
+    return bars(stock, stock);
+  }
+  if (chip?.type !== "tuning" || !tile) return undefined;
+  const { shop, car } = context;
+  const tuning: TuningLoadout = { ...shop.tuning[car] };
+  const now = carStats(tunedSpec(CARS[car], tuning));
+  if (tile.item) tuning[chip.slot] = tile.item as TuningPartId;
+  else delete tuning[chip.slot];
+  return bars(now, carStats(tunedSpec(CARS[car], tuning)));
+}
+
+function cabAction({ picker }: MenuContext): MenuAction {
+  const row = picker.buyRow;
+  if (row === null) return { verb: "drive" };
+  if (row.kind === "buy") return { verb: "buy", item: row.car };
+  return { verb: "short", item: picker.selected };
+}
+
+function homeAction(entry: HomeEntry): MenuAction {
+  return SUBLEVELS[entry] ? { verb: "enter" } : { verb: "none" };
 }
 
 function actionFor(
@@ -265,6 +358,9 @@ function actionFor(
   tile: Tile | undefined,
   lock: string | undefined,
 ): MenuAction {
+  if (state.level === "home") return homeAction(state.entry);
+  if (state.level === "cabs") return cabAction(context);
+  if (state.level === "panel") return { verb: "none" };
   if (state.level === "rail") {
     return chipsFor(context, state.category).length > 0 && !lock
       ? { verb: "enter" }
@@ -280,22 +376,44 @@ function actionFor(
   return { verb: action, item: tile.item };
 }
 
-export function menuView(context: MenuContext, state: MenuState): MenuView {
-  const lock = lockOf(context, state.category);
+function stripOf(context: MenuContext, state: MenuState) {
+  if (state.level === "cabs") {
+    const chips = bodyChips(context);
+    return {
+      chips,
+      chip: Math.max(0, CAB_BODIES.indexOf(context.body)) % Math.max(1, chips.length),
+      tiles: cabTiles(context),
+      tile: CAR_IDS.indexOf(context.picker.selected),
+    };
+  }
+  if (state.level === "home" || state.level === "panel") {
+    return { chips: [], chip: 0, tiles: [], tile: 0 };
+  }
   const chips = chipsFor(context, state.category);
   const chip = Math.min(state.chip, Math.max(0, chips.length - 1));
   const tiles = tilesFor(context, chips[chip]);
-  const tile = Math.min(state.tile, Math.max(0, tiles.length - 1));
+  return { chips, chip, tiles, tile: Math.min(state.tile, Math.max(0, tiles.length - 1)) };
+}
+
+export function menuView(context: MenuContext, state: MenuState): MenuView {
+  const home = homeEntries(context);
+  const entry = home.includes(state.entry) ? state.entry : home[0]!;
+  const level = state.level === "panel" && !isPanel(entry) ? "home" : state.level;
+  const at = { ...state, entry, level };
+  const lock = level === "rail" || level === "strip" ? lockOf(context, state.category) : undefined;
+  const { chips, chip, tiles, tile } = stripOf(context, at);
   const focused = tiles[tile];
-  const browsing = state.level === "strip";
+  const browsing = level === "strip";
   return {
+    home,
+    entry,
+    panel: level === "panel" && isPanel(entry) ? entry : undefined,
     rail: CATEGORIES.map((category) => ({
       category,
       locked: Boolean(lockOf(context, category)),
-      panel: isPanel(category),
     })),
     category: state.category,
-    level: state.level,
+    level,
     lock,
     chips,
     chip,
@@ -304,15 +422,19 @@ export function menuView(context: MenuContext, state: MenuState): MenuView {
     focused,
     tryOn: browsing ? tryOnFor(context, chips[chip], focused) : undefined,
     focus: browsing ? chipFocus(chips[chip]) : "whole",
-    action: actionFor(context, { ...state, chip, tile }, chips[chip], focused, lock),
-    back: browsing ? "rail" : "close",
-    stats: statsFor(context, chips[chip], focused),
+    action: actionFor(context, { ...at, chip, tile }, chips[chip], focused, lock),
+    stats: statsFor(context, at, chips[chip], focused),
     horn: browsing ? hornOf(chips[chip], focused) : undefined,
   };
 }
 
 function wrap(index: number, length: number): number {
   return (index + length) % length;
+}
+
+function moveEntry(view: MenuView, state: MenuState, step: number): MenuState {
+  const index = wrap(view.home.indexOf(view.entry) + step, view.home.length);
+  return { ...state, level: "home", entry: view.home[index]! };
 }
 
 function moveCategory(context: MenuContext, state: MenuState, step: number): MenuState {
@@ -338,16 +460,53 @@ function enterStrip(context: MenuContext, state: MenuState): MenuState {
   return menuView(context, state).action.verb === "enter" ? { ...state, level: "strip" } : state;
 }
 
+function enterEntry(context: MenuContext, view: MenuView, state: MenuState): MenuState {
+  const level = SUBLEVELS[view.entry];
+  if (!level) return state;
+  if (level === "rail") return enterCategory(context, state.category);
+  return { ...state, entry: view.entry, level };
+}
+
+function homeNext(
+  context: MenuContext,
+  view: MenuView,
+  state: MenuState,
+  intent: Intent,
+): MenuState {
+  switch (intent) {
+    case "up":
+      return moveEntry(view, state, -1);
+    case "down":
+      return moveEntry(view, state, 1);
+    case "right":
+    case "act":
+      return view.level === "home" ? enterEntry(context, view, state) : state;
+    case "back":
+      return { ...state, level: "home" };
+    default:
+      return state;
+  }
+}
+
 function next(context: MenuContext, state: MenuState, intent: Intent): MenuState {
   const view = menuView(context, state);
   if (typeof intent === "object") {
+    if (intent.pick === "entry") {
+      const picked = { ...homeState(intent.entry), category: state.category };
+      return enterEntry(context, menuView(context, picked), picked);
+    }
     if (intent.pick === "category") {
       return intent.category === state.category && state.level === "rail"
         ? state
         : enterCategory(context, intent.category);
     }
+    if (view.level === "cabs" || view.level === "home" || view.level === "panel") return state;
     if (intent.pick === "chip") return moveChip(context, state, intent.index);
     return moveTile(context, state, intent.index);
+  }
+  if (view.level === "home" || view.level === "panel" || view.level === "cabs") {
+    const at: MenuState = { ...state, entry: view.entry, level: view.level };
+    return homeNext(context, view, at, intent);
   }
   switch (intent) {
     case "up":
@@ -367,7 +526,7 @@ function next(context: MenuContext, state: MenuState, intent: Intent): MenuState
     case "act":
       return view.level === "rail" ? enterStrip(context, state) : state;
     case "back":
-      return { ...state, level: "rail" };
+      return { ...state, level: view.level === "rail" ? "home" : "rail" };
   }
 }
 
@@ -385,26 +544,74 @@ function hornOf(chip: Chip | undefined, tile: Tile | undefined): HornVariant | u
   return HORN_VARIANTS.find((variant) => variant === value) ?? "classic";
 }
 
-function moveCue(before: MenuState, after: MenuState): Cue | undefined {
+function moveCue(before: MenuView, after: MenuView): Cue | undefined {
+  if (before.entry !== after.entry || before.level !== after.level) return "click";
   if (before.category !== after.category || before.chip !== after.chip) return "click";
-  if (before.level !== after.level) return "click";
   if (before.tile !== after.tile) return "tick";
   return undefined;
 }
 
+function cabStep(context: MenuContext, view: MenuView, intent: Intent): ScreenAction | undefined {
+  const pick = typeof intent === "object" ? intent : undefined;
+  const move = intent === "left" ? -1 : intent === "right" ? 1 : 0;
+  const tile = pick?.pick === "tile" ? pick.index : move === 0 ? undefined : view.tile + move;
+  if (tile !== undefined) {
+    const option = context.picker.options[tile];
+    return option && tile !== view.tile
+      ? { kind: "show", car: option.car, select: option.owned }
+      : undefined;
+  }
+  const turn = intent === "nextChip" ? 1 : intent === "prevChip" ? -1 : 0;
+  const index = pick?.pick === "chip" ? pick.index : turn === 0 ? undefined : view.chip + turn;
+  const chip = index === undefined ? undefined : wrap(index, view.chips.length || 1);
+  const target = chip === undefined ? undefined : view.chips[chip];
+  return target?.type === "body" && chip !== view.chip
+    ? { kind: "body", body: target.body }
+    : undefined;
+}
+
+function screenAction(
+  context: MenuContext,
+  before: MenuView,
+  after: MenuView,
+): ScreenAction | undefined {
+  const { picker } = context;
+  if (after.level === "rail" && before.level !== "rail" && before.level !== "strip") {
+    return picker.selected === picker.driving
+      ? undefined
+      : { kind: "show", car: picker.driving, select: false };
+  }
+  return undefined;
+}
+
+function acted(view: MenuView, state: MenuState): Step | undefined {
+  const empty = { state, request: undefined, action: undefined, cues: [] };
+  const { action } = view;
+  if (view.level === "home") {
+    const mode = START_ENTRIES[view.entry];
+    if (mode) return { ...empty, action: { kind: "start", mode } };
+    if (view.entry === "persona") return { ...empty, action: { kind: "persona" }, cues: ["click"] };
+    return undefined;
+  }
+  if (view.level !== "strip" && view.level !== "cabs") return undefined;
+  if (action.verb === "short") return { ...empty, cues: ["fail"] };
+  if (action.verb === "drive") return { ...empty, action: { kind: "start", mode: "drive" } };
+  if (action.verb === "none" || action.verb === "enter") return empty;
+  return { ...empty, request: action };
+}
+
 export function step(context: MenuContext, state: MenuState, intent: Intent): Step {
   const before = menuView(context, state);
-  if (intent === "back" && before.back === "close") {
-    return { state, request: undefined, close: true, cues: [] };
+  if (intent === "act") {
+    const done = acted(before, state);
+    if (done) return done;
   }
-  if (intent === "act" && before.level === "strip") {
-    const { action } = before;
-    if (action.verb === "short") return { state, request: undefined, close: false, cues: ["fail"] };
-    if (action.verb === "none" || action.verb === "enter") {
-      return { state, request: undefined, close: false, cues: [] };
-    }
-    return { state, request: action, close: false, cues: [] };
+  if (typeof intent === "object" && intent.pick === "entry" && !SUBLEVELS[intent.entry]) {
+    const picked = homeState(intent.entry);
+    const done = acted(menuView(context, picked), picked);
+    if (done) return { ...done, cues: [...new Set<Cue>(["click", ...done.cues])] };
   }
+  const shown = before.level === "cabs" ? cabStep(context, before, intent) : undefined;
   const after = next(context, state, intent);
   const view = menuView(context, after);
   const focusChanged = view.focus !== before.focus;
@@ -412,9 +619,14 @@ export function step(context: MenuContext, state: MenuState, intent: Intent): St
     view.horn !== undefined &&
     (before.horn === undefined || view.tile !== before.tile || view.chip !== before.chip);
   const cues = [
-    moveCue(state, after),
+    shown?.kind === "show" ? "tick" : shown ? "click" : moveCue(before, view),
     focusChanged ? "whoosh" : undefined,
     honk ? "horn" : undefined,
   ].filter((cue): cue is Cue => cue !== undefined);
-  return { state: after, request: undefined, close: false, cues };
+  return {
+    state: after,
+    request: undefined,
+    action: shown ?? screenAction(context, before, view),
+    cues,
+  };
 }
