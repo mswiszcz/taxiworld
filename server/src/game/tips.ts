@@ -11,6 +11,11 @@ export interface TipAward {
   combo: number;
 }
 
+export interface TipObservations {
+  style: TipKind[];
+  awards: TipAward[];
+}
+
 export interface TipObservation {
   now: number;
   dt: number;
@@ -41,14 +46,16 @@ export class TipTracker {
   private readonly passes = new Map<string, Pass>();
   private readonly lastNearMissAt = new Map<string, number>();
 
-  observe(observation: TipObservation): TipAward[] {
-    const earned = [
+  observe(observation: TipObservation): TipObservations {
+    const style = [
       ...this.observeDrift(observation),
       ...this.observeJump(observation),
       ...this.observePasses(observation),
     ];
-    if (!observation.carryingFare) return [];
-    return earned.map((tip) => this.pay(tip, observation.now));
+    const awards = observation.carryingFare
+      ? style.map((tip) => this.pay(tip, observation.now))
+      : [];
+    return { style, awards };
   }
 
   resetCombo(): void {

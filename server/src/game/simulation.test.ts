@@ -7,6 +7,8 @@ import {
   FARE_PER_METER,
   FIRST_SHIFT_SECONDS,
   NEXT_SHIFT_SECONDS,
+  NITRO,
+  TOURIST,
   RECONNECT_GRACE_SECONDS,
   SPLASH_PENALTY_SECONDS,
   TICK_DT,
@@ -773,6 +775,118 @@ describe("Simulation", () => {
       const [dropoff] = ofKind(deliver(sim, cab), "dropoff");
       const base = FARE_BASE + fare.distance * FARE_PER_METER;
       expect(dropoff!.earned).toBeCloseTo(base + TIPS.nearMiss.amount, 2);
+    });
+  });
+
+  describe("when a tip-style event refills nitro", () => {
+    const bin: Prop = { kind: "bin", position: [-250, 0], heading: 0 };
+
+    function stepUntil(
+      sim: Simulation,
+      cab: Cab,
+      happened: (events: GameEvent[], gain: number) => boolean,
+    ): { hit: boolean; gain: number; events: GameEvent[] } {
+      const events: GameEvent[] = [];
+      for (let i = 0; i < 300; i++) {
+        const before = cab.car.nitro;
+        const step = sim.step();
+        events.push(...step);
+        const gain = cab.car.nitro - before;
+        if (happened(step, gain)) return { hit: true, gain, events };
+      }
+      return { hit: false, gain: 0, events };
+    }
+
+    function closeShave(sim: Simulation, cab: Cab) {
+      park(join(sim, "rival"), [0, 6]);
+      park(cab, [-40, 0]);
+      cab.car.vx = 25;
+      send(sim, cab.profile.id, { throttle: 1 });
+      return stepUntil(
+        sim,
+        cab,
+        (events, gain) => gain > NITRO.tipRefill / 2 || ofKind(events, "tip").length > 0,
+      );
+    }
+
+    it("refills on a close shave without a fare", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a");
+      cab.car.nitro = 0.2;
+      const money = cab.money;
+      const { hit, gain, events } = closeShave(sim, cab);
+      expect(hit).toBe(true);
+      expect(gain).toBeCloseTo(NITRO.tipRefill, 2);
+      expect(ofKind(events, "tip")).toEqual([]);
+      expect(cab.money).toBe(money);
+      expect(cab.stats).toMatchObject({ tips: 0, tipMoney: 0 });
+    });
+
+    it("refills on a shave with a nervous fare", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a");
+      waitingCustomer(sim, cab.net).passenger = "nervous";
+      carrying(sim, cab);
+      cab.car.nitro = 0.2;
+      const money = cab.money;
+      const { hit, gain, events } = closeShave(sim, cab);
+      expect(hit).toBe(true);
+      expect(gain).toBeCloseTo(NITRO.tipRefill, 2);
+      expect(ofKind(events, "tip")).toEqual([]);
+      expect(cab.money).toBe(money);
+      expect(cab.stats).toMatchObject({ tips: 0, tipMoney: 0 });
+    });
+
+    it("refills once for a paying fare", () => {
+      const { sim } = setup();
+      regularCustomers(sim);
+      const cab = join(sim, "a");
+      carrying(sim, cab);
+      cab.car.nitro = 0.2;
+      const { hit, gain, events } = closeShave(sim, cab);
+      expect(hit).toBe(true);
+      expect(ofKind(events, "tip")).toHaveLength(1);
+      expect(gain).toBeCloseTo(NITRO.tipRefill, 2);
+    });
+
+    it("refills on a smash without a fare", () => {
+      const { sim } = setup({}, [bin]);
+      const cab = join(sim, "a");
+      cab.car.nitro = 0.2;
+      park(cab, [-280, 0]);
+      cab.car.vx = 20;
+      send(sim, cab.profile.id, { throttle: 1 });
+      const { hit, gain, events } = stepUntil(
+        sim,
+        cab,
+        (step) => ofKind(step, "propBroken").length > 0,
+      );
+      expect(hit).toBe(true);
+      expect(gain).toBeCloseTo(NITRO.tipRefill, 2);
+      expect(ofKind(events, "tip")).toEqual([]);
+      expect(cab.stats.tips).toBe(0);
+    });
+
+    it("leaves nitro alone on a sight tip", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a");
+      waitingCustomer(sim, cab.net).passenger = "tourist";
+      carrying(sim, cab);
+      const landmark = buildTestCity().landmarks[1 - cab.fare!.destinationIndex]!;
+      cab.car.nitro = 0.2;
+      park(cab, [landmark.position[0] + TOURIST.sightRadius - 5, landmark.position[1]]);
+      expect(ofKind(sim.step(), "sight")).toHaveLength(1);
+      expect(cab.car.nitro).toBeCloseTo(0.2, 2);
+    });
+
+    it("never refills nitro above full", () => {
+      const { sim } = setup();
+      regularCustomers(sim);
+      const cab = join(sim, "a");
+      carrying(sim, cab);
+      cab.car.nitro = 0.99;
+      expect(closeShave(sim, cab).hit).toBe(true);
+      expect(cab.car.nitro).toBe(1);
     });
   });
 

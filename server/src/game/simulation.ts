@@ -794,6 +794,7 @@ export class Simulation implements ItemContext {
       this.restores.push({ index, at: this.now + PROP_RESPAWN_SECONDS });
     }
     for (const prop of props) this.events.push({ kind: "propBroken", net: cab.net, prop });
+    this.refillNitro(cab);
     if (!cab.fare || tipFactor(cab.fare) === 0) return;
     this.payFareTip(cab, cab.fare, cab.tips.pay("smash", this.now));
   }
@@ -819,6 +820,7 @@ export class Simulation implements ItemContext {
     for (const shortcut of completed) {
       const fare = cab.fare;
       if (!fare || tipFactor(fare) === 0 || !tracker.claim(fare, shortcut, this.now)) continue;
+      this.refillNitro(cab);
       this.payFareTip(cab, fare, cab.tips.pay("shortcut", this.now), shortcut);
     }
   }
@@ -927,6 +929,7 @@ export class Simulation implements ItemContext {
       cause,
     });
     attacker.stats.poaches++;
+    this.refillNitro(attacker);
     this.rewardTip(attacker, award);
   }
 
@@ -954,7 +957,7 @@ export class Simulation implements ItemContext {
       const touching = cab.spec.radius + obstacle.radius;
       if (distance <= touching + TIPS.nearMiss.distance) near.add(obstacle.key);
     }
-    const awards = cab.tips.observe({
+    const { style, awards } = cab.tips.observe({
       now: this.now,
       dt: TICK_DT,
       car: cab.car,
@@ -966,6 +969,7 @@ export class Simulation implements ItemContext {
       nearObstacles: near,
       collidedObstacles: collided,
     });
+    style.forEach(() => this.refillNitro(cab));
     for (const award of awards) this.payFareTip(cab, cab.fare!, award);
   }
 
@@ -1000,8 +1004,11 @@ export class Simulation implements ItemContext {
     }
   }
 
-  private rewardTip(cab: Cab, award: TipAward): void {
+  private refillNitro(cab: Cab): void {
     cab.car.nitro = Math.min(1, cab.car.nitro + NITRO.tipRefill);
+  }
+
+  private rewardTip(cab: Cab, award: TipAward): void {
     cab.stats.tips++;
     cab.stats.tipMoney = roundCents(cab.stats.tipMoney + award.amount);
     const stat = TIP_STATS[award.tip];
