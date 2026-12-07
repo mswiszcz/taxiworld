@@ -26,7 +26,7 @@ Taxiworld eliminates runtime procedural city generation stalls by pre-baking eve
 
 ## Client Caching, Speculative Preloading & Waterfall Removal
 
-- **Music cache:** `client/src/audio/musicCache.ts` keeps the song and sting clips in IndexedDB (`poki_ignore_taxiworld_music`), excluded from Poki cloud sync like the city packs. Clips load on idle after boot: the stings and panic loop are fetched first and decoded after the first gesture, and songs are fetched only after the first gesture, never before the first frame ([[Client#Music]]).
+- **Music cache:** `client/src/audio/musicCache.ts` keeps the song and sting clips in IndexedDB (`poki_ignore_taxiworld_music`), excluded from Poki cloud sync like the city packs. Music loads in two stages: the stings and panic loop when the landing screen is shown, decoded after the first gesture, and the shift songs once a match or lesson has loaded its level. Nothing loads before the first frame ([[Client#Music]]).
 - **IndexedDB pack cache:** `client/src/play/packCache.ts` caches `.twcity` `ArrayBuffer`s in IndexedDB (`taxiworld-city-packs`) + an in-memory LRU, unpacking fresh `BufferGeometry` views per match (`~0.5–3 ms`).
 - **Garage & lobby preloading:** `client/src/play/preloader.ts` (`prefetchLevel`, `loadDayEvents`) silently warms city JSON, `.twcity` pack, daily events, KTX2 textures, models, and facade tiles while idle in the Garage (`client/src/main.ts`) or `PartySession`.
 - **Single-car Garage preview:** `GaragePreview` (`client/src/render/garagePreview.ts`) loads only the selected car GLB via `loadModelFile()` (`client/src/render/models/library.ts`) instead of blocking on all 24 `MODEL_FILES`.

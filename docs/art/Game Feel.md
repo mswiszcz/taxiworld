@@ -208,7 +208,7 @@ Cues are procedural WebAudio. The music is recorded clips, see [[Client#Music]].
 | UI           | click on any button, beeps for the countdown, ticks and slam on the results card, a falling "wah" when a fare fails                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Music        | Recorded clips, not synthesised: see the mix below and [[Client#Music]], [[Music Direction]]                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
-The `AudioContext` is created on the first key or pointer gesture (autoplay rules).
+The `AudioContext` is created on the first key, pointer or touch gesture (autoplay rules).
 
 What the player hears in the music:
 
