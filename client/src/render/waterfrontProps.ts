@@ -71,10 +71,15 @@ const riverward = ({ shore, run }: Station, out: number): Vec2 => [
 const awayFromLand = ({ nx, ny }: ParapetRun): number => Math.atan2(-ny, -nx);
 
 function inNotch(chain: Chain, s: number, top: number): boolean {
-  const around = [s - NOTCH_REACH, s + NOTCH_REACH].map(
-    (at) => stationAt(chain, Math.min(chain.total, Math.max(0, at))).top,
+  const from = Math.max(0, s - NOTCH_REACH);
+  const to = Math.min(chain.total, s + NOTCH_REACH);
+  const ends = [from, to].map((at) => stationAt(chain, at).top);
+  const lowest = Math.min(
+    top,
+    ...ends,
+    ...chain.starts.filter((at) => at > from && at < to).map((at) => stationAt(chain, at).top),
   );
-  return around.every((neighbour) => top < neighbour - NOTCH_DEPTH);
+  return top < Math.max(...ends) - NOTCH_DEPTH && lowest < Math.min(...ends) - NOTCH_DEPTH;
 }
 
 function lampsAlong(chain: Chain, spacing: number): WaterfrontProp[] {
