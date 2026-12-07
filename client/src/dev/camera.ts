@@ -149,12 +149,6 @@ async function start(): Promise<void> {
   const timer = PassTimer.create(stage.renderer);
   if (timer) stage.measurePasses(timer);
   stage.setSky(assets.sky);
-  stage.setSpeedBlur(
-    speedBlurStrength(
-      params.blur ?? 0,
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-    ),
-  );
   const cityView = new CityView(
     city,
     world,
@@ -252,6 +246,16 @@ async function start(): Promise<void> {
           time: capture.CAPTURE_TIME,
         })
       : undefined;
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const grade = reducedMotion ? 0 : (staged?.boostGrade ?? 0);
+  stage.setBoostGrade(grade);
+  stage.setSpeedBlur(speedBlurStrength(params.blur ?? 0, reducedMotion, grade));
+  if (quality.post === "off") {
+    const tint = document.createElement("div");
+    tint.className = "camera-boost-grade";
+    tint.style.opacity = String(grade);
+    document.body.append(tint);
+  }
   if (staged) {
     stage.scene.add(staged.root);
     window.addEventListener("pagehide", () => staged.dispose(), { once: true });

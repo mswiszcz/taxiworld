@@ -175,10 +175,10 @@ The music sequencer schedules 0.25 s ahead from the render loop and skips ahead 
 
 ## Reduced motion and quality
 
-| Setting                  | Effect                                                                                                                                          |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `prefers-reduced-motion` | no swoop, no punch-in, no shake, no chase roll, no shift-end glide; CSS animations off so callouts and GO! appear static; results shown at once |
-| Quality `vfx` scale      | confetti capacity and counts scale with the profile (desktop 1, phone 0.6, low 0.35)                                                            |
+| Setting                  | Effect                                                                                                                                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `prefers-reduced-motion` | no swoop, no punch-in, no shake, no chase roll, no shift-end glide, no boost colour shift or boost blur floor; CSS animations off so callouts and GO! appear static; results shown at once |
+| Quality `vfx` scale      | confetti capacity and counts scale with the profile (desktop 1, phone 0.6, low 0.35)                                                                                                       |
 
 > [!note] Cost
 > Own cab: +4 blur discs (only drawn above ~16 rad/s), +1 confetti `Points` buffer. Remote cabs: one spring set and matrix compose per cab per frame, no extra draw calls. Callouts and bubbles are a handful of DOM nodes updated only when their text or position changes.

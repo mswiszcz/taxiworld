@@ -97,12 +97,12 @@ import type { CameraDrive } from "../render/chaseCamera.ts";
 import { toScene } from "../render/coords.ts";
 import { Fauna } from "../render/fauna/fauna.ts";
 import { DestinationBeacon, GuideArrow, PickupRing } from "../render/markers.ts";
-import { speedBlurStrength } from "../render/post/speedBlur.ts";
 import { cabSize } from "../render/models/car.ts";
 import { CUSTOMER_HEX } from "../render/models/people.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
 import { TurnSigns } from "../render/turnSigns.ts";
 import { Stage } from "../render/stage.ts";
+import { BoostTint } from "../ui/boostTint.ts";
 import type { CabFx } from "../render/vfx/cabFx.ts";
 import { BumpWatch, type Bump, type HitKind } from "../render/vfx/comicWords.ts";
 import type { TrafficPose } from "../render/trafficPoses.ts";
@@ -201,6 +201,7 @@ export class Match {
   private eventsAnnounced = false;
   private dropoffs: Vec2[] = [];
   private hud: Hud | undefined;
+  private boostTint: BoostTint | undefined;
   private show: Presentation | undefined;
   private loading: LoadingScreen | undefined;
   private touch: TouchControls | undefined;
@@ -310,12 +311,14 @@ export class Match {
       scene.plates,
     );
     this.touch = new TouchControls(this.touchPad);
+    const tint = (this.boostTint = new BoostTint(quality.post === "off"));
     this.container.replaceChildren(
       el(
         "div",
         { class: "game" },
         scene.canvas,
         el("div", { class: "game-vignette" }),
+        tint.root,
         this.touch.root,
         this.hud.root,
         this.touch.rotateOverlay,
@@ -1210,8 +1213,13 @@ export class Match {
     this.scene?.words.update(this.time, stage.camera);
     this.scene?.plates.update(this.time, stage.camera);
 
-    stage.setSpeedBlur(
-      speedBlurStrength(Math.abs(speed) / (this.spec?.maxSpeed || Infinity), scene.reducedMotion),
+    this.boostTint?.set(
+      stage.driveSpeedFeel(
+        Math.abs(speed) / (this.spec?.maxSpeed || Infinity),
+        fx.boost,
+        dt,
+        scene.reducedMotion,
+      ),
     );
     stage.focus(ownRig.root.position);
     stage.render();

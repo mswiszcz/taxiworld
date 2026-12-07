@@ -71,6 +71,7 @@ export interface FxContext {
 
 export interface StagedFx {
   root: Group;
+  boostGrade: number;
   count(): number;
   dispose(): void;
 }
@@ -313,6 +314,7 @@ export function stageFx(fx: FxStage, context: FxContext): StagedFx {
   }
   return {
     root,
+    boostGrade: fx === "boost" ? 1 : 0,
     count: () => effects.count + particles.count,
     dispose: () => disposers.forEach((dispose) => dispose()),
   };

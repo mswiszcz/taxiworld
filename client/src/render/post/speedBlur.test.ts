@@ -1,7 +1,13 @@
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { describe, expect, it } from "vitest";
 import { OutputShader } from "three/examples/jsm/shaders/OutputShader.js";
-import { foldSpeedBlur, patchOutputShader, speedBlurStrength } from "./speedBlur.ts";
+import {
+  BoostGrade,
+  SpeedFeel,
+  foldSpeedBlur,
+  patchOutputShader,
+  speedBlurStrength,
+} from "./speedBlur.ts";
 
 describe("speedBlurStrength", () => {
   describe("below the threshold", () => {
@@ -46,6 +52,96 @@ describe("speedBlurStrength", () => {
   });
 });
 
+describe("speedBlurStrength with boost", () => {
+  it("blurs below the speed threshold", () => {
+    expect(speedBlurStrength(0.2, false, 1)).toBeGreaterThan(0.3);
+  });
+
+  it("keeps the speed ramp above the floor", () => {
+    expect(speedBlurStrength(1, false, 1)).toBe(1);
+  });
+
+  it("matches plain speed without boost", () => {
+    expect(speedBlurStrength(0.2, false, 0)).toBe(0);
+    expect(speedBlurStrength(0.85, false, 0)).toBe(speedBlurStrength(0.85, false));
+  });
+
+  it("scales the floor with the grade", () => {
+    expect(speedBlurStrength(0.2, false, 0.5)).toBeLessThan(speedBlurStrength(0.2, false, 1));
+  });
+
+  it("is zero with reduced motion", () => {
+    expect(speedBlurStrength(1, true, 1)).toBe(0);
+  });
+});
+
+describe("BoostGrade", () => {
+  it("rises to full within a quarter second", () => {
+    const grade = new BoostGrade();
+    for (let i = 0; i < 15; i++) grade.update(true, 1 / 60, false);
+    expect(grade.value).toBe(1);
+  });
+
+  it("is not full after a tenth of a second", () => {
+    const grade = new BoostGrade();
+    for (let i = 0; i < 6; i++) grade.update(true, 1 / 60, false);
+    expect(grade.value).toBeLessThan(1);
+  });
+
+  it("does not move with a zero step", () => {
+    const grade = new BoostGrade();
+    grade.update(true, 0.1, false);
+    const before = grade.value;
+    expect(grade.update(true, 0, false)).toBe(before);
+  });
+
+  it("drops at once when reduced motion turns on", () => {
+    const grade = new BoostGrade();
+    for (let i = 0; i < 30; i++) grade.update(true, 1 / 60, false);
+    expect(grade.update(true, 1 / 60, true)).toBe(0);
+    expect(grade.update(false, 1 / 60, true)).toBe(0);
+  });
+
+  it("falls slower than it rises", () => {
+    const grade = new BoostGrade();
+    for (let i = 0; i < 30; i++) grade.update(true, 1 / 60, false);
+    for (let i = 0; i < 15; i++) grade.update(false, 1 / 60, false);
+    expect(grade.value).toBeGreaterThan(0.5);
+    for (let i = 0; i < 60; i++) grade.update(false, 1 / 60, false);
+    expect(grade.value).toBe(0);
+  });
+
+  it("stays at zero with reduced motion", () => {
+    const grade = new BoostGrade();
+    for (let i = 0; i < 30; i++) grade.update(true, 1 / 60, true);
+    expect(grade.value).toBe(0);
+  });
+});
+
+describe("SpeedFeel", () => {
+  it("blurs a boost below the speed threshold", () => {
+    const feel = new SpeedFeel();
+    for (let i = 0; i < 30; i++) feel.update(0.2, true, 1 / 60, false);
+    expect(feel.grade).toBe(1);
+    expect(feel.blur).toBeGreaterThan(0.3);
+  });
+
+  it("clears blur and grade at once with reduced motion", () => {
+    const feel = new SpeedFeel();
+    for (let i = 0; i < 30; i++) feel.update(1, true, 1 / 60, false);
+    feel.update(1, true, 1 / 60, true);
+    expect(feel.grade).toBe(0);
+    expect(feel.blur).toBe(0);
+  });
+
+  it("fades out after boost ends", () => {
+    const feel = new SpeedFeel();
+    for (let i = 0; i < 30; i++) feel.update(0.2, true, 1 / 60, false);
+    feel.update(0.2, false, 1 / 60, false);
+    expect(feel.grade).toBeGreaterThan(0.9);
+  });
+});
+
 describe("patchOutputShader", () => {
   describe("with the real output shader", () => {
     it("patches it", () => {
@@ -73,6 +169,7 @@ describe("foldSpeedBlur", () => {
     const pass = new OutputPass();
     foldSpeedBlur(pass);
     expect(pass.material.uniforms.speedBlur?.value).toBe(0);
+    expect(pass.material.uniforms.boostGrade?.value).toBe(0);
     pass.dispose();
   });
 });
