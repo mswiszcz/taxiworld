@@ -2,6 +2,8 @@
 
 Branch `feat/waterfront-landmarks`, base `0f37ed81`. Source: [[Low-Poly Fidelity Plan]] items 6.2 and 6.3, [[Fidelity Gap - Environment]] T11 and T13, [[Fidelity Gap - Art Direction]] T10.
 
+Status: closed 2026-12-07. Gate on `731555d4`: 6,812 tests in 327 files, typecheck and lint pass on the homelab box. 6.3 done; 6.2 partial (no piers).
+
 ## Decisions
 
 The user set the goal and asked not to be stopped for questions; these are the lead's calls.
