@@ -17,6 +17,7 @@ export const GARAGE_ITEMS = {
   pallet_stack: [1.2, 1],
 } as const satisfies Record<string, readonly [number, number]>;
 export type GarageItem = keyof typeof GARAGE_ITEMS;
+export type GarageFitting = "strip_light" | "wall_lamp";
 export type GarageWall = "back" | "front" | "east" | "west";
 
 export interface SetPiece {

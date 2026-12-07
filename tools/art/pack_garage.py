@@ -32,6 +32,8 @@ from pack_props import (  # noqa: E402
     centre,
     drop_ground_faces,
     fit_budget,
+    glow_faces,
+    import_fbx,
     load_rgb,
     materials,
     part,
@@ -44,6 +46,7 @@ from pack_props import (  # noqa: E402
 SHOP = "Interiors/Shop/SM_Props_Interior_Shop_"
 GENERIC = "Interiors/Generic/SM_Props_Interior_Generic_"
 CARTON = f"{GENERIC}Warehouse_Carton_Box.fbx"
+OWN_EMISSION = "Textures/T_SimpligonUniverse_01_Emissive.png"
 
 
 class Piece(NamedTuple):
@@ -58,6 +61,7 @@ class Item(NamedTuple):
     turn: int = 0
     """Quarter turns of the joined item so its front faces -Y."""
     hung: bool = False
+    glows: bool = False
 
 
 ITEMS = {
@@ -87,20 +91,33 @@ ITEMS = {
         ),
         460,
     ),
+    "strip_light": Item((Piece(f"{SHOP}Light_CeilingLight_11.fbx"),), 160, hung=True, glows=True),
+    "wall_lamp": Item((Piece(f"{SHOP}Light_WallLight_04.fbx"),), 60, hung=True, glows=True),
 }
 SET_TRIS = 20000
 
 
-def piece(name, spec, pack, rgb, emission, other):
+def own_glow(path, own_emission):
+    probe = import_fbx(path, "probe")
+    lit = glow_faces(probe, own_emission)
+    bpy.data.objects.remove(probe)
+    return lit
+
+
+def piece(name, spec, pack, rgb, emission, other, own_emission=None):
     obj = part(name, Part(spec.path, turn=spec.turn), pack, rgb, emission, other)
+    if own_emission is not None:
+        lit = own_glow(os.path.join(pack, "FBX", "Individual Assets", spec.path), own_emission)
+        obj.data.attributes[LIT].data.foreach_set("value", [int(on) for on in lit])
     centre(obj)
     stand(obj)
     transform(obj, Matrix.Translation(spec.at))
     return obj
 
 
-def build(name, item, pack, rgb, emission, other):
-    pieces = [piece(f"{name}_{i}", spec, pack, rgb, emission, other) for i, spec in enumerate(item.pieces)]
+def build(name, item, pack, rgb, emission, other, own_emission):
+    glow = own_emission if item.glows else None
+    pieces = [piece(f"{name}_{i}", spec, pack, rgb, emission, other, glow) for i, spec in enumerate(item.pieces)]
     bpy.ops.object.select_all(action="DESELECT")
     for obj in pieces:
         obj.select_set(True)
@@ -120,7 +137,7 @@ def build(name, item, pack, rgb, emission, other):
     obj.data.attributes.remove(obj.data.attributes[LIT])
     materials(obj, lit, rgb)
     xs, ys, zs = ([v.co[axis] for v in obj.data.vertices] for axis in range(3))
-    print(f"[garage] {name}: {tris(obj)} tris, {max(xs) - min(xs):.2f} x {max(ys) - min(ys):.2f} x {max(zs):.2f} m")
+    print(f"[garage] {name}: {tris(obj)} tris, {sum(lit)} glowing, {max(xs) - min(xs):.2f} x {max(ys) - min(ys):.2f} x {max(zs):.2f} m")
     return obj
 
 
@@ -130,7 +147,8 @@ def main():
     rgb = load_rgb(os.path.join(pack, ATLAS))
     emission = load_rgb(os.path.join(pack, EMISSION))
     other = load_rgb(os.path.join(pack, OTHER_ATLAS))
-    roots = [build(name, item, pack, rgb, emission, other) for name, item in ITEMS.items()]
+    own_emission = load_rgb(os.path.join(pack, OWN_EMISSION))
+    roots = [build(name, item, pack, rgb, emission, other, own_emission) for name, item in ITEMS.items()]
     total = sum(tris(obj) for obj in roots)
     if total > SET_TRIS:
         sys.exit(f"garage set has {total} tris, over {SET_TRIS}")
