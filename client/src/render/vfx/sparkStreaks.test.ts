@@ -28,6 +28,22 @@ describe("streakLength", () => {
 });
 
 describe("SparkStreaks", () => {
+  describe("when thrown fast", () => {
+    it("slows down under drag", () => {
+      const streaks = new SparkStreaks(1);
+      streaks.emit(0, 100, 0, 40, 0, 0, 1, 0);
+      const x = (): number =>
+        new Vector3().setFromMatrixPosition(streaks.mesh.getMatrixAt(0, new Matrix4())).x;
+      const run = (frames: number): void => {
+        for (let n = 0; n < frames; n++) streaks.update(STEP);
+      };
+      run(6);
+      const early = x();
+      run(6);
+      expect(x() - early).toBeLessThan(early * 0.95);
+    });
+  });
+
   describe("without sparks", () => {
     it("draws nothing", () => {
       expect(new SparkStreaks(10).mesh.visible).toBe(false);

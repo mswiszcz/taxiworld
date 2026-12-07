@@ -116,7 +116,7 @@ describe("shatterChunks", () => {
   it("throws debris up and along the impact", () => {
     const chunks = shatterChunks("bench", IMPACT, 1, seeded(), 1);
     const meanVx = chunks.reduce((sum, chunk) => sum + chunk.vx, 0) / chunks.length;
-    expect(meanVx).toBeGreaterThan(4);
+    expect(meanVx).toBeGreaterThan(IMPACT.vx * 0.8);
     expect(chunks.every((chunk) => chunk.vz > 0)).toBe(true);
   });
 

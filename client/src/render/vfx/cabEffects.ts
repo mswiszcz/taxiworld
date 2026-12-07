@@ -91,7 +91,14 @@ export interface CabPoseFx {
   heading: number;
 }
 
-type SparkPoint = Pick<CabPoseFx, "x" | "y" | "z">;
+export interface Momentum {
+  vx: number;
+  vy: number;
+}
+
+const STILL: Momentum = { vx: 0, vy: 0 };
+
+type SparkPoint = Pick<CabPoseFx, "x" | "y" | "z"> & Momentum;
 
 function anchorPoint(
   pose: CabPoseFx,
@@ -373,13 +380,15 @@ export class CabEffects {
     this.director.resolve(dt);
   }
 
-  scrape(pose: CabPoseFx, speed: number): void {
+  scrape(pose: CabPoseFx & Momentum, speed: number): void {
     const ahead = SCRAPE_AHEAD * this.bodyReach().along;
     this.sparkBurst(
       {
         x: pose.x + Math.cos(pose.heading) * ahead,
         y: pose.y + Math.sin(pose.heading) * ahead,
         z: pose.z,
+        vx: pose.vx,
+        vy: pose.vy,
       },
       pose.heading,
       SCRAPE_CONE,
@@ -408,9 +417,9 @@ export class CabEffects {
         at.x,
         at.z + 0.4 + this.random() * 0.4,
         -at.y,
-        Math.cos(heading) * pace,
+        at.vx + Math.cos(heading) * pace,
         1 + this.random() * 3,
-        -Math.sin(heading) * pace,
+        -at.vy - Math.sin(heading) * pace,
         SPARK_LIFE[0] + this.random() * SPARK_LIFE[1],
         at.z,
         SPARK_SIZE[0] + this.random() * SPARK_SIZE[1],
@@ -531,16 +540,16 @@ export class CabEffects {
     this.sparks.burst(x, y, z, Math.ceil(9 * this.scale), COIN_SPARKS, 6, 0.45, 0.3);
   }
 
-  debrisPuff(x: number, y: number, z: number): void {
+  debrisPuff(x: number, y: number, z: number, carry: Momentum = STILL): void {
     if (!this.director.ask(this.smokePool)) return;
     for (let i = 0; i < 6 * this.smokeScale; i++) {
       this.puff(
         x + (this.random() - 0.5),
         y,
         z + (this.random() - 0.5),
-        (this.random() - 0.5) * 3,
+        carry.vx + (this.random() - 0.5) * 3,
         1 + this.random(),
-        (this.random() - 0.5) * 3,
+        -carry.vy + (this.random() - 0.5) * 3,
         DUST,
         0.8,
         0.9,

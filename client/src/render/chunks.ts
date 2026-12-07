@@ -45,6 +45,7 @@ const STRIDE = 17;
 
 const PUFF_BUOYANCY = 2.2;
 const PUFF_DRAG = 1.8;
+const AIR_DRAG = 0.6;
 const PUFF_SPIN = 1;
 const PUFF_JITTER = 0.07;
 const PUFF_SIZE_SPREAD = [0.6, 1.4] as const;
@@ -226,6 +227,7 @@ export class ChunkPool {
   update(dt: number): void {
     if (this.alive === 0 && this.mesh.count === 0) return;
     const s = this.state;
+    const slow = Math.exp(-AIR_DRAG * dt);
     this.crowd = coverageScale(this.covered, COVERAGE_CAP);
     this.covered = 0;
     let i = 0;
@@ -248,6 +250,8 @@ export class ChunkPool {
         i++;
         continue;
       }
+      s[k + VX]! *= slow;
+      s[k + VY]! *= slow;
       s[k + VZ]! -= GRAVITY * dt;
       s[k + X]! += s[k + VX]! * dt;
       s[k + Y]! += s[k + VY]! * dt;

@@ -10,6 +10,7 @@ import {
 } from "three";
 
 const GRAVITY = 16;
+const DRAG = 3;
 const STREAK_SECONDS = 0.04;
 const MAX_LENGTH = 0.5;
 const MIN_LENGTH = 0.08;
@@ -94,10 +95,14 @@ export class SparkStreaks {
   }
 
   update(dt: number): void {
+    const slow = Math.exp(-DRAG * dt);
     let i = 0;
     while (i < this.alive) {
       const k = i * 3;
       const remaining = this.life[i]! - dt;
+      this.velocities[k]! *= slow;
+      this.velocities[k + 1]! *= slow;
+      this.velocities[k + 2]! *= slow;
       this.velocities[k + 1]! -= GRAVITY * dt;
       this.positions[k]! += this.velocities[k]! * dt;
       this.positions[k + 1]! += this.velocities[k + 1]! * dt;

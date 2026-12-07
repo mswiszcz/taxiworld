@@ -9,6 +9,7 @@ import {
 } from "three";
 import { carContact, type BodyShape } from "@taxiworld/shared";
 import type { TrafficContact } from "../../net/prediction.ts";
+import type { Momentum } from "./cabEffects.ts";
 import { toScene } from "../coords.ts";
 
 export type HitKind =
@@ -250,6 +251,8 @@ export interface Bump {
   y: number;
   z: number;
   closing: number;
+  vx: number;
+  vy: number;
 }
 
 const BUMP_SLACK = 0.25;
@@ -286,6 +289,8 @@ export class BumpWatch {
           y: contact.y,
           z: Math.max(a.z, b.z),
           closing,
+          vx: (a.vx + b.vx) / 2,
+          vy: (a.vy + b.vy) / 2,
         });
       }
     }
@@ -294,10 +299,9 @@ export class BumpWatch {
   }
 }
 
-export function trafficBump(
-  contact: Pick<TrafficContact, "id" | "x" | "y" | "z" | "closing">,
-  source: number,
-): Bump | undefined {
+type ContactHit = Pick<TrafficContact, "id" | "x" | "y" | "z" | "closing" | "after">;
+
+export function trafficBump(contact: ContactHit, source: number, cab: Momentum): Bump | undefined {
   if (contact.closing < BUMP_CLOSING) return undefined;
   return {
     source,
@@ -307,21 +311,19 @@ export function trafficBump(
     y: contact.y,
     z: contact.z,
     closing: contact.closing,
+    vx: (cab.vx + contact.after.vx) / 2,
+    vy: (cab.vy + contact.after.vy) / 2,
   };
 }
 
 export class TrafficHits {
   private touching = new Set<number>();
 
-  update(
-    contacts: readonly Pick<TrafficContact, "id" | "x" | "y" | "z" | "closing">[],
-    source: number,
-    out: Bump[],
-  ): Bump[] {
+  update(contacts: readonly ContactHit[], source: number, cab: Momentum, out: Bump[]): Bump[] {
     out.length = 0;
     for (const contact of contacts) {
       if (this.touching.has(contact.id)) continue;
-      const bump = trafficBump(contact, source);
+      const bump = trafficBump(contact, source, cab);
       if (bump) out.push(bump);
     }
     this.touching = new Set(contacts.map((contact) => contact.id));

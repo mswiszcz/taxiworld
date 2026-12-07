@@ -25,7 +25,7 @@ vi.mock("../models/library.ts", () => ({
 
 const STEP = 1 / 60;
 const DESKTOP = { coarsePointer: false, memoryGb: 16, cores: 8 };
-const POSE = { x: 0, y: 0, z: 0, heading: 0 };
+const POSE = { x: 0, y: 0, z: 0, heading: 0, vx: 0, vy: 0 };
 const REAR_TOLERANCE = 0.4;
 const PACE = 30;
 const HOVER = 0.15;

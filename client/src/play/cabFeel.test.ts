@@ -39,6 +39,8 @@ const bump = (overrides: Partial<Bump> = {}): Bump => ({
   y: 2,
   z: 0,
   closing: 10,
+  vx: 0,
+  vy: 0,
   ...overrides,
 });
 
