@@ -35,7 +35,6 @@ import {
   direction,
   distanceToSegment,
   facesStreet,
-  FRONTAGE_REACH,
   lerp,
   miterNormal,
   ringArea,
@@ -93,7 +92,6 @@ import {
 import { corniceQuads } from "./buildings/decor/cornice.ts";
 import { pilasterQuads } from "./buildings/decor/pilasters.ts";
 import {
-  FRONTING_ROADS,
   PROJECTION_KINDS,
   planProjections,
   projectionQuads,
@@ -147,6 +145,7 @@ import { mountWallAds, wallAdKeepOuts, type WallAdMount } from "./buildings/wall
 import { waterfrontGeometry } from "./waterfrontGeometry.ts";
 
 export const CHUNK_SIZE = 256;
+const FRONTAGE_REACH = 12;
 export const DRAPE_STEP = 3;
 export const WATER_LIFT = 0.35;
 export const KERB_RISE = 0.1;
@@ -671,7 +670,6 @@ function classifyBridgeBuildings(
 
 interface BuildingContext {
   roads: RoadIndex;
-  streets: RoadIndex;
   slices: readonly SliceEnvelope[];
   keepOuts: ReadonlyMap<number, readonly KeepOut[]>;
   surface: CitySurface;
@@ -817,7 +815,6 @@ function sliceParts(
           facades,
           keepOuts,
           roads: context.roads,
-          streets: context.streets,
           footprints: context.footprints,
           own,
           recent,
@@ -1467,7 +1464,6 @@ function buildBuildingChunks(
   const wallAdMounts = mountWallAds(adSlots, env.slices);
   const context: BuildingContext = {
     roads: roadIndex,
-    streets: new RoadIndex(roads.filter(({ kind }) => FRONTING_ROADS.has(kind))),
     slices: env.slices,
     keepOuts: wallAdKeepOuts(wallAdMounts, env.slices),
     surface,

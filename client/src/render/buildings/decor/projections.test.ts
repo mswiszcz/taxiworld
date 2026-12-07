@@ -95,7 +95,6 @@ function frame(overrides: Partial<ProjectionFrame> & { rows?: number } = {}): Pr
     facades: RING.map((): [number, number] => [ATLAS_ROWS.sash, -1]),
     keepOuts: [],
     roads: { near: () => false },
-    streets: { near: (_x, y) => y < 0 },
     footprints: { near: () => new Set() },
     own: RING,
     recent: [],
@@ -217,9 +216,13 @@ describe("planProjections", () => {
     });
   });
 
-  describe("without a driven street before the wall", () => {
+  describe("without a street on the wall", () => {
     it("draws none", () => {
-      expect(plan({ streets: { near: () => false } })).toEqual([]);
+      const slice = {
+        ...frame().slice,
+        edges: frame().slice.edges.map((edge) => ({ ...edge, street: false })),
+      };
+      expect(plan({ slice })).toEqual([]);
     });
   });
 
@@ -402,26 +405,26 @@ describe("projections in a drawn terrace", () => {
       !facadeStyle({ height: 15, base: 0, footprint: footprint(x) }).shops,
   )!;
   const building: Building = { height: 15, base: 0, footprint: footprint(offset) };
-  const road = (kind: Road["kind"]): Road => ({
-    kind,
+  const road: Road = {
+    kind: "minor",
     width: 8,
     bridge: false,
     points: [
       [offset - 20, 4],
       [offset + 60, 4],
     ],
-  });
-  const city = { buildings: [building], roads: [road("minor")], areas: [] };
+  };
+  const city = { buildings: [building], roads: [road], areas: [] };
   const flat = {
     surfaceHeight: () => 0,
     terrainHeight: () => 0,
     deckHeight: () => 0,
     waterLevel: () => 0,
   };
-  const pieces = (profile: keyof typeof CITY_QUALITY, drawn = city) =>
-    drawCity(drawn, flat, { detail: CITY_QUALITY[profile].detail }).pieces;
-  const of = (kind: PieceKind, profile: keyof typeof CITY_QUALITY = "desktop", drawn = city) =>
-    pieces(profile, drawn)
+  const pieces = (profile: keyof typeof CITY_QUALITY) =>
+    drawCity(city, flat, { detail: CITY_QUALITY[profile].detail }).pieces;
+  const of = (kind: PieceKind, profile: keyof typeof CITY_QUALITY = "desktop") =>
+    pieces(profile)
       .filter((piece) => piece.kind === kind)
       .flatMap(({ geometry }) => {
         const position = geometry.getAttribute("position");
@@ -456,14 +459,6 @@ describe("projections in a drawn terrace", () => {
       });
       expect(over.length).toBeGreaterThan(0);
     }
-  });
-
-  describe("with only a service lane in front", () => {
-    it("draws none", () => {
-      const lane = { ...city, roads: [road("service")] };
-      expect(of("bayWindow", "desktop", lane)).toEqual([]);
-      expect(of("balcony", "desktop", lane)).toEqual([]);
-    });
   });
 
   it("passes the building checks", () => {

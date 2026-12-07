@@ -1,6 +1,6 @@
 import { Color } from "three";
-import { pointInPolygon, type RoadKind, type Vec2 } from "@taxiworld/shared";
-import { FRONTAGE_REACH, SpatialGrid, direction, facesStreet, hash2 } from "../../cityMath.ts";
+import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
+import { SpatialGrid, direction, hash2 } from "../../cityMath.ts";
 import { BAY_METRES, wallSpan } from "../../facadeAtlas.ts";
 import { WALL_SURFACE, type FacadeKind, type FacadeStyle } from "../../facades.ts";
 import type { RoadIndex, SliceEnvelope } from "../envelope.ts";
@@ -12,8 +12,6 @@ import { LEDGE_RISE, type KeepOut } from "./ledges.ts";
 import { windowed } from "./walls.ts";
 
 export const PROJECTION_KINDS = ["bayWindow", "balcony"] as const;
-
-export const FRONTING_ROADS: ReadonlySet<RoadKind> = new Set(["major", "minor", "pedestrian"]);
 
 export type ProjectionSet = "all" | "bays" | "none";
 export type ProjectionKind = (typeof PROJECTION_KINDS)[number];
@@ -35,7 +33,6 @@ export interface ProjectionFrame {
   facades: readonly [number, number][];
   keepOuts: readonly KeepOut[];
   roads: Pick<RoadIndex, "near">;
-  streets: Pick<RoadIndex, "near">;
   footprints: Pick<SpatialGrid<Vec2[]>, "near">;
   own: readonly Vec2[];
   recent: readonly Feature[];
@@ -110,14 +107,9 @@ export function planProjections(frame: ProjectionFrame, set: ProjectionSet): Pro
   return { projections, recent: recent.slice(-RUN) };
 }
 
-function street({ slice, streets }: ProjectionFrame, edge: number): boolean {
-  const { ring, edges } = slice;
-  return (
-    edges[edge]!.kind === "open" &&
-    facesStreet(ring[edge]!, ring[(edge + 1) % ring.length]!, (x, y) =>
-      streets.near(x, y, FRONTAGE_REACH),
-    )
-  );
+function street({ slice }: ProjectionFrame, edge: number): boolean {
+  const { kind, street: fronted } = slice.edges[edge]!;
+  return kind === "open" && fronted;
 }
 
 function outline(from: number, to: number, length: number, splayed: boolean): [number, number][] {
