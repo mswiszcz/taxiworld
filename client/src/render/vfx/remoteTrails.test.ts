@@ -1,127 +1,180 @@
 import { Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_LOOK } from "../../game/cabLook.ts";
-import { RemoteTrails, remoteTrailCab, type RemoteTrailCab } from "./remoteTrails.ts";
+import { RemoteTrails, type RemoteSource, type RemoteState } from "./remoteTrails.ts";
 
 const STEP = 1 / 60;
 const EYE = new Vector3(0, 5, 0);
+const ground = (): number => 0;
 
-function cab(net: number, over: Partial<RemoteTrailCab> = {}): RemoteTrailCab {
+interface Fed {
+  slot: number;
+  net: number;
+  reach: number;
+  airborne: boolean;
+}
+
+function cab(net: number, over: Partial<RemoteSource> = {}): RemoteSource {
   return {
     net,
     x: 10 + net,
     y: 0,
     z: 0,
     heading: 0,
-    speed: 20,
-    topSpeed: 40,
-    boost: true,
-    height: 0,
-    trail: undefined,
+    vx: 30,
+    vy: 0,
+    car: "cabbie",
+    effects: ["turbo"],
+    look: { trail: undefined },
     ...over,
   };
 }
 
-function trails(live: (slot: number) => boolean = () => true): RemoteTrails {
-  return new RemoteTrails(live);
+function rig() {
+  const fed: Fed[] = [];
+  const dropped: number[] = [];
+  const live = new Set<number>();
+  const trails = new RemoteTrails({
+    isLive: (slot) => live.has(slot),
+    feed: (slot: number, state: RemoteState, reach: number, airborne: boolean) => {
+      fed.push({ slot, net: state.net, reach, airborne });
+      if (reach > 0) live.add(slot);
+    },
+    drop: (slot) => {
+      dropped.push(slot);
+      live.delete(slot);
+    },
+  });
+  return {
+    fed,
+    dropped,
+    live,
+    step(cabs: RemoteSource[], dt = STEP): Fed[] {
+      fed.length = 0;
+      trails.update(cabs, EYE, dt, ground);
+      return [...fed];
+    },
+  };
 }
 
 describe("RemoteTrails", () => {
   describe("when a cab cruises", () => {
     it("gets no ribbon", () => {
-      const result = trails().update([cab(1, { boost: false })], EYE, STEP);
-      expect(result.ribbons).toEqual([]);
+      expect(rig().step([cab(1, { effects: [], vx: 10 })])).toEqual([]);
     });
   });
 
   describe("when a cab boosts within 60 m", () => {
     it("gets a full ribbon", () => {
-      const result = trails().update([cab(1, { x: 55 })], EYE, STEP);
-      expect(result.ribbons).toHaveLength(1);
-      expect(result.ribbons[0]).toMatchObject({ reach: 10, airborne: false });
+      expect(rig().step([cab(1, { x: 55 })])).toMatchObject([
+        { net: 1, reach: 10, airborne: false },
+      ]);
     });
 
     it("measures range in three dimensions from the camera", () => {
-      const result = trails().update([cab(1, { x: 0, y: 0, z: 66 })], EYE, STEP);
-      expect(result.ribbons).toEqual([]);
+      expect(rig().step([cab(1, { x: 0, y: 0, z: 66 })])).toEqual([]);
     });
   });
 
   describe("when a cab boosts beyond 60 m", () => {
     it("gets no ribbon", () => {
-      expect(trails().update([cab(1, { x: 61 })], EYE, STEP).ribbons).toEqual([]);
+      expect(rig().step([cab(1, { x: 61 })])).toEqual([]);
     });
   });
 
   describe("with more than six boosting cabs", () => {
     it("serves the six nearest", () => {
       const cabs = Array.from({ length: 9 }, (_, i) => cab(i + 1, { x: 50 - i * 4 }));
-      const { ribbons } = trails().update(cabs, EYE, STEP);
-      expect(ribbons).toHaveLength(6);
-      expect(ribbons.map((r) => r.cab.net).sort((a, b) => a - b)).toEqual([4, 5, 6, 7, 8, 9]);
-      expect(new Set(ribbons.map((r) => r.slot)).size).toBe(6);
+      const fed = rig().step(cabs);
+      expect(fed.map((f) => f.net).sort((a, b) => a - b)).toEqual([4, 5, 6, 7, 8, 9]);
+      expect(new Set(fed.map((f) => f.slot)).size).toBe(6);
     });
   });
 
   describe("across frames", () => {
     it("keeps a cab in the same slot", () => {
-      const feed = trails();
-      const first = feed.update([cab(1), cab(2)], EYE, STEP).ribbons;
-      const second = feed.update([cab(2), cab(1), cab(3)], EYE, STEP).ribbons;
-      const slotOf = (ribbons: typeof first, net: number) =>
-        ribbons.find((r) => r.cab.net === net)?.slot;
+      const r = rig();
+      const first = r.step([cab(1), cab(2)]);
+      const second = r.step([cab(2), cab(1), cab(3)]);
+      const slotOf = (fed: Fed[], net: number) => fed.find((f) => f.net === net)?.slot;
       expect(slotOf(second, 1)).toBe(slotOf(first, 1));
       expect(slotOf(second, 2)).toBe(slotOf(first, 2));
     });
 
-    it("releases a cab that leaves range", () => {
-      const feed = trails();
-      const slot = feed.update([cab(1)], EYE, STEP).ribbons[0]!.slot;
-      expect(feed.update([cab(1, { x: 90 })], EYE, STEP).released).toEqual([slot]);
+    it("lets the ribbon of a cab leaving range run out", () => {
+      const r = rig();
+      const slot = r.step([cab(1, { x: 59.5 })])[0]!.slot;
+      const after = r.step([cab(1, { x: 60.5 })]);
+      expect(after).toEqual([{ slot, net: 1, reach: 0, airborne: false }]);
+      expect(r.dropped).toEqual([]);
     });
 
-    it("releases a cab that disappears", () => {
-      const feed = trails();
-      const slot = feed.update([cab(1)], EYE, STEP).ribbons[0]!.slot;
-      expect(feed.update([], EYE, STEP).released).toEqual([slot]);
+    it("lets the ribbon of a vanished cab run out", () => {
+      const r = rig();
+      r.step([cab(1)]);
+      expect(r.step([])).toEqual([]);
+      expect(r.dropped).toEqual([]);
+    });
+
+    it("keeps a retracting ribbon's slot from other cabs", () => {
+      const r = rig();
+      const slot = r.step([cab(1)])[0]!.slot;
+      const fed = r.step([cab(2)]);
+      expect(fed[0]!.slot).not.toBe(slot);
+    });
+
+    it("hands a slot to another cab once its ribbon is gone", () => {
+      const r = rig();
+      const slot = r.step([cab(1)])[0]!.slot;
+      r.live.delete(slot);
+      r.step([]);
+      expect(r.step([cab(2)])[0]!.slot).toBe(slot);
     });
 
     it("lets the ribbon retract after the boost ends", () => {
-      const feed = trails();
-      feed.update([cab(1)], EYE, STEP);
-      const after = feed.update([cab(1, { boost: false })], EYE, STEP);
-      expect(after.ribbons[0]).toMatchObject({ reach: 0 });
-      expect(after.released).toEqual([]);
+      const r = rig();
+      r.step([cab(1)]);
+      expect(r.step([cab(1, { effects: [], vx: 10 })])).toMatchObject([{ reach: 0 }]);
+      expect(r.dropped).toEqual([]);
+    });
+  });
+
+  describe("when a cab jumps further than it can drive", () => {
+    it("drops the old ribbon and starts a new one", () => {
+      const r = rig();
+      const slot = r.step([cab(1, { x: 10 })])[0]!.slot;
+      const after = r.step([cab(1, { x: 55 })]);
+      expect(r.dropped).toEqual([slot]);
+      expect(after).toMatchObject([{ net: 1, reach: 10 }]);
     });
 
-    it("frees the slot once the ribbon has gone", () => {
-      let live = true;
-      const feed = trails(() => live);
-      const slot = feed.update([cab(1)], EYE, STEP).ribbons[0]!.slot;
-      live = false;
-      const after = feed.update([cab(1, { boost: false })], EYE, STEP);
-      expect(after.released).toEqual([slot]);
-      expect(after.ribbons).toEqual([]);
+    it("keeps the ribbon at top speed", () => {
+      const r = rig();
+      r.step([cab(1, { x: 10 })]);
+      r.step([cab(1, { x: 10.5 })]);
+      expect(r.dropped).toEqual([]);
+    });
+
+    it("drops a cab that returns somewhere else", () => {
+      const r = rig();
+      const slot = r.step([cab(1, { x: 10 })])[0]!.slot;
+      r.step([]);
+      r.step([cab(1, { x: 50 })]);
+      expect(r.dropped).toEqual([slot]);
     });
   });
 
   describe("when a cab is airborne", () => {
-    const air = (seconds: number): number => {
-      const feed = trails();
-      let reach = 0;
+    const air = (seconds: number): number | undefined => {
+      const r = rig();
+      let last: Fed[] = [];
       for (let t = 0; t < seconds; t += STEP) {
-        const [ribbon] = feed.update(
-          [cab(1, { boost: false, speed: 5, height: 1 })],
-          EYE,
-          STEP,
-        ).ribbons;
-        reach = ribbon?.reach ?? 0;
+        last = r.step([cab(1, { effects: [], vx: 5, z: 1 })]);
       }
-      return reach;
+      return last[0]?.reach;
     };
 
     it("earns no trail at 0.3 s", () => {
-      expect(air(0.3)).toBe(0);
+      expect(air(0.3)).toBeUndefined();
     });
 
     it("earns the full trail at 0.4 s", () => {
@@ -129,40 +182,11 @@ describe("RemoteTrails", () => {
     });
 
     it("counts only the time off the ground", () => {
-      const feed = trails();
-      for (let i = 0; i < 20; i++)
-        feed.update([cab(1, { boost: false, speed: 5, height: 1 })], EYE, STEP);
-      feed.update([cab(1, { boost: false, speed: 5, height: 0 })], EYE, STEP);
-      const again = feed.update([cab(1, { boost: false, speed: 5, height: 1 })], EYE, STEP);
-      expect(again.ribbons).toEqual([]);
+      const r = rig();
+      const aloft = cab(1, { effects: [], vx: 5, z: 1 });
+      for (let i = 0; i < 20; i++) r.step([aloft]);
+      r.step([{ ...aloft, z: 0 }]);
+      expect(r.step([aloft])).toEqual([]);
     });
-  });
-});
-
-describe("remoteTrailCab", () => {
-  const source = {
-    net: 7,
-    x: 1,
-    y: 2,
-    z: 3,
-    heading: 0.5,
-    vx: 3,
-    vy: 4,
-    car: "cabbie" as const,
-    effects: [] as const,
-    look: { ...DEFAULT_LOOK, trail: "#ff3df0" },
-  };
-
-  it("reads speed, cosmetic trail and height above ground", () => {
-    expect(remoteTrailCab(source, () => 2.5)).toMatchObject({
-      speed: 5,
-      trail: "#ff3df0",
-      height: 0.5,
-      boost: false,
-    });
-  });
-
-  it("boosts with the turbo effect", () => {
-    expect(remoteTrailCab({ ...source, effects: ["turbo"] }, () => 3).boost).toBe(true);
   });
 });

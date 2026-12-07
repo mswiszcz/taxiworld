@@ -105,7 +105,6 @@ import { TurnSigns } from "../render/turnSigns.ts";
 import { Stage } from "../render/stage.ts";
 import type { CabFx } from "../render/vfx/cabFx.ts";
 import { BumpWatch, type Bump, type HitKind } from "../render/vfx/comicWords.ts";
-import { remoteTrailCab } from "../render/vfx/remoteTrails.ts";
 import type { TrafficPose } from "../render/trafficPoses.ts";
 import type { CabPose } from "../render/worldView.ts";
 import { personaBadge } from "../render/persona/badge.ts";
@@ -193,6 +192,8 @@ export class Match {
   private feel: CabFeel | undefined;
   private fauna: Fauna | undefined;
   private world: CollisionWorld | undefined;
+  private readonly groundHeight = (x: number, y: number, z: number): number =>
+    this.world?.groundHeight(x, y, z) ?? z;
   private props: PropBreaks | undefined;
   private city: CityData | undefined;
   private loaded: CityEventsResponse | undefined;
@@ -1181,14 +1182,8 @@ export class Match {
     this.showPickupRing(position, hailing, world);
     this.scene?.cityView.animate(this.time, stage.camera.position);
     this.fauna?.update(this.time, own, stage.camera.position, worldView.carThreats);
-    scene.effects.update(
-      pose,
-      fx,
-      dt,
-      stage.camera,
-      stage.height,
-      [...remotes.values()].map((cab) => remoteTrailCab(cab, world.groundHeight.bind(world))),
-    );
+    scene.effects.watchRemotes(remotes.values(), this.groundHeight);
+    scene.effects.update(pose, fx, dt, stage.camera, stage.height);
     this.scene?.words.update(this.time, stage.camera);
 
     stage.setSpeedBlur(

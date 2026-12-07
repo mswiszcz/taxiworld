@@ -9,7 +9,6 @@ import {
   MeshBasicMaterial,
   Vector3,
 } from "three";
-import { WARM_HIDDEN } from "../warmHidden.ts";
 import { MAX_REACH } from "./trailReach.ts";
 
 const POINTS = 24;
@@ -33,6 +32,7 @@ export function trailHeight(tailHeight: number, grounded: number): number {
   return MathUtils.lerp(tailHeight, HOVER, grounded);
 }
 
+const COSMETIC_GRADIENT_LIMIT = 32;
 const COSMETIC_GRADIENTS = new Map<string, Gradient>();
 
 export function trailGradient(color: string | undefined, boost: boolean): Gradient {
@@ -45,6 +45,9 @@ export function trailGradient(color: string | undefined, boost: boolean): Gradie
     middle,
     middle.clone().multiplyScalar(TAIL_DARKEN),
   ];
+  if (COSMETIC_GRADIENTS.size >= COSMETIC_GRADIENT_LIMIT) {
+    COSMETIC_GRADIENTS.delete(COSMETIC_GRADIENTS.keys().next().value!);
+  }
   COSMETIC_GRADIENTS.set(color, stops);
   return stops;
 }
@@ -56,7 +59,8 @@ function sample(gradient: Gradient, t: number, out: Color): Color {
 }
 
 class Ribbon {
-  readonly history = Array.from({ length: POINTS }, () => new Vector3());
+  private readonly points = new Float32Array(POINTS * 3);
+  private first = 0;
   readonly base = new Vector3();
   tailHeight = 0;
   airborne = false;
@@ -68,6 +72,27 @@ class Ribbon {
   fed = false;
   placed = false;
   drawn = false;
+
+  at(index: number, out: Vector3): Vector3 {
+    return out.fromArray(this.points, ((this.first + index) % POINTS) * 3);
+  }
+
+  fill(point: Vector3): void {
+    for (let i = 0; i < POINTS; i++) point.toArray(this.points, i * 3);
+  }
+
+  push(point: Vector3, advance: boolean): void {
+    if (advance) this.first = (this.first + POINTS - 1) % POINTS;
+    point.toArray(this.points, this.first * 3);
+  }
+
+  forget(): void {
+    this.target = 0;
+    this.length = 0;
+    this.span = 0;
+    this.grounded = 1;
+    this.placed = false;
+  }
 }
 
 export class SpeedTrails {
@@ -81,6 +106,10 @@ export class SpeedTrails {
   private readonly toCamera = new Vector3();
   private readonly along = new Vector3();
   private readonly side = new Vector3();
+  private readonly current = new Vector3();
+  private readonly previous = new Vector3();
+  private readonly next = new Vector3();
+  private readonly usableSpan = { count: 0, length: 0 };
   private sinceSample = 0;
   private clock = 0;
 
@@ -115,7 +144,6 @@ export class SpeedTrails {
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
     this.mesh.castShadow = false;
-    this.mesh.userData[WARM_HIDDEN] = true;
   }
 
   feed(
@@ -140,10 +168,7 @@ export class SpeedTrails {
   }
 
   release(slot: number): void {
-    const ribbon = this.ribbons[slot]!;
-    ribbon.target = 0;
-    ribbon.length = 0;
-    ribbon.placed = false;
+    this.ribbons[slot]!.forget();
   }
 
   update(camera: Vector3, dt: number): void {
@@ -153,19 +178,23 @@ export class SpeedTrails {
     if (shift) this.sinceSample = 0;
     let dirty = false;
     let visible = false;
-    this.ribbons.forEach((ribbon, slot) => {
+    for (let slot = 0; slot < this.ribbons.length; slot++) {
+      const ribbon = this.ribbons[slot]!;
       if (!ribbon.fed) ribbon.target = 0;
       this.advance(ribbon, shift, dt);
       ribbon.fed = false;
       if (ribbon.length < MIN_LENGTH || ribbon.span < MIN_LENGTH) {
-        if (ribbon.drawn) dirty = this.clear(slot, ribbon) || dirty;
-        return;
+        if (ribbon.drawn) {
+          this.clear(slot, ribbon);
+          dirty = true;
+        }
+        continue;
       }
       visible = true;
       dirty = true;
       ribbon.drawn = true;
       this.write(slot, ribbon, camera);
-    });
+    }
     this.mesh.visible = visible;
     if (!dirty) return;
     this.geometry.getAttribute("position").needsUpdate = true;
@@ -193,48 +222,51 @@ export class SpeedTrails {
       : Math.min(1, ribbon.grounded + settle);
     this.head.copy(ribbon.base);
     this.head.y += trailHeight(ribbon.tailHeight, ribbon.grounded);
-    const points = ribbon.history;
     if (!ribbon.placed) {
-      for (const point of points) point.copy(this.head);
+      ribbon.fill(this.head);
       ribbon.placed = true;
     }
-    if (shift) points.unshift(points.pop()!);
-    points[0]!.copy(this.head);
-    ribbon.span = this.clamp(points, ribbon.length);
+    ribbon.push(this.head, shift);
+    ribbon.span = this.usable(ribbon).length;
   }
 
-  private clamp(points: Vector3[], reach: number): number {
+  private usable(ribbon: Ribbon): { count: number; length: number } {
+    const result = this.usableSpan;
     let length = 0;
+    ribbon.at(0, this.previous);
+    result.count = POINTS;
     for (let i = 1; i < POINTS; i++) {
-      const step = points[i]!.distanceTo(points[i - 1]!);
-      if (length + step > reach) {
-        for (let j = i; j < POINTS; j++) points[j]!.copy(points[i - 1]!);
-        return length;
+      ribbon.at(i, this.current);
+      const step = this.current.distanceTo(this.previous);
+      if (length + step > ribbon.length) {
+        result.count = i;
+        break;
       }
       length += step;
+      this.previous.copy(this.current);
     }
-    return length;
+    result.length = length;
+    return result;
   }
 
-  private clear(slot: number, ribbon: Ribbon): boolean {
+  private clear(slot: number, ribbon: Ribbon): void {
     const from = slot * POINTS * 2 * 3;
     this.positions.fill(0, from, from + POINTS * 2 * 3);
     ribbon.drawn = false;
-    return true;
   }
 
   private write(slot: number, ribbon: Ribbon, camera: Vector3): void {
-    const points = ribbon.history;
-    let total = 0;
-    for (let i = 1; i < POINTS; i++) total += points[i]!.distanceTo(points[i - 1]!);
+    const { count, length: total } = this.usable(ribbon);
     let travelled = 0;
+    ribbon.at(0, this.previous);
     for (let i = 0; i < POINTS; i++) {
-      const point = points[i]!;
-      if (i > 0) travelled += point.distanceTo(points[i - 1]!);
-      const next = points[Math.min(POINTS - 1, i + 1)]!;
-      const previous = points[Math.max(0, i - 1)]!;
-      this.along.subVectors(previous, next);
-      this.toCamera.subVectors(camera, point);
+      const at = Math.min(i, count - 1);
+      ribbon.at(at, this.current);
+      if (i > 0 && i < count) travelled += this.current.distanceTo(this.previous);
+      ribbon.at(Math.max(0, at - 1), this.previous);
+      ribbon.at(Math.min(count - 1, at + 1), this.next);
+      this.along.subVectors(this.previous, this.next);
+      this.toCamera.subVectors(camera, this.current);
       this.side.crossVectors(this.along, this.toCamera);
       if (this.side.lengthSq() < 1e-6) this.side.set(0, 1, 0);
       const along = total > 0 ? travelled / total : 1;
@@ -244,17 +276,17 @@ export class SpeedTrails {
       this.side.normalize().multiplyScalar(HALF_WIDTH * (1 - along) * ripple);
       sample(ribbon.gradient, along, this.color);
       const v = (slot * POINTS + i) * 2 * 3;
-      this.positions[v] = point.x + this.side.x;
-      this.positions[v + 1] = point.y + this.side.y;
-      this.positions[v + 2] = point.z + this.side.z;
-      this.positions[v + 3] = point.x - this.side.x;
-      this.positions[v + 4] = point.y - this.side.y;
-      this.positions[v + 5] = point.z - this.side.z;
-      for (const offset of [0, 3]) {
-        this.colors[v + offset] = this.color.r;
-        this.colors[v + offset + 1] = this.color.g;
-        this.colors[v + offset + 2] = this.color.b;
-      }
+      const { positions, colors, current, side, color } = this;
+      positions[v] = current.x + side.x;
+      positions[v + 1] = current.y + side.y;
+      positions[v + 2] = current.z + side.z;
+      positions[v + 3] = current.x - side.x;
+      positions[v + 4] = current.y - side.y;
+      positions[v + 5] = current.z - side.z;
+      colors[v] = colors[v + 3] = color.r;
+      colors[v + 1] = colors[v + 4] = color.g;
+      colors[v + 2] = colors[v + 5] = color.b;
+      ribbon.at(at, this.previous);
     }
   }
 }

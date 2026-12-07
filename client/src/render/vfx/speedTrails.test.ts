@@ -1,3 +1,4 @@
+import { COSMETICS } from "@taxiworld/shared";
 import { Color, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { SpeedTrails, trailGradient, trailHeight } from "./speedTrails.ts";
@@ -147,6 +148,25 @@ describe("SpeedTrails", () => {
     });
   });
 
+  describe("when released and fed again far away", () => {
+    it("draws no stretch to the old place", () => {
+      const trails = new SpeedTrails(1, false);
+      drive(trails, { reach: 10, seconds: 1 });
+      trails.release(0);
+      trails.feed(0, new Vector3(5000, 0, 0), TAIL, false, 10, BLUE);
+      trails.update(EYE, STEP);
+      expect(lengthOf(trails, 0)).toBe(0);
+    });
+
+    it("starts on the ground whatever the ribbon did before", () => {
+      const trails = new SpeedTrails(1, false);
+      drive(trails, { reach: 10, seconds: 1, airborne: true });
+      trails.release(0);
+      drive(trails, { reach: 10, seconds: 0.1 });
+      expect(centre(trails, 0, 0).y).toBeCloseTo(0.15, 1);
+    });
+  });
+
   describe("with several ribbons", () => {
     it("draws them all in one mesh", () => {
       const trails = new SpeedTrails(8, false);
@@ -195,27 +215,37 @@ describe("trailHeight", () => {
 });
 
 describe("trailGradient", () => {
-  it("is blue on boost", () => {
-    const stops = trailGradient(undefined, true);
-    expect(stops).toHaveLength(3);
-    const tail = new Color(stops.at(-1));
-    expect(tail.b).toBeGreaterThan(tail.r);
+  const trailCosmetics = Object.values(COSMETICS).filter((cosmetic) => cosmetic.kind === "trail");
+
+  it.each(trailCosmetics.map((cosmetic) => [cosmetic.id, cosmetic.value]))(
+    "ramps %s from light through itself to dark",
+    (_id, value) => {
+      const [head, middle, tail] = trailGradient(value, true).map((stop) => new Color(stop));
+      const brightness = (c: Color) => c.r + c.g + c.b;
+      expect(middle!.getHexString()).toBe(value!.slice(1).toLowerCase());
+      expect(brightness(head!)).toBeGreaterThan(brightness(middle!));
+      expect(brightness(tail!)).toBeLessThan(brightness(middle!));
+    },
+  );
+
+  it("has the same look fast or boosting with a cosmetic", () => {
+    expect(trailGradient("#ff3df0", true)).toEqual(trailGradient("#ff3df0", false));
   });
 
-  it("is light cyan to white when merely fast", () => {
-    const stops = trailGradient(undefined, false);
-    expect(stops.length).toBeGreaterThanOrEqual(2);
-    expect(stops.length).toBeLessThanOrEqual(3);
-  });
-
-  it("builds a head-to-tail gradient from a cosmetic colour", () => {
-    const [head, middle, tail] = trailGradient("#ff3df0", true).map((stop) => new Color(stop));
-    expect(middle!.getHexString()).toBe("ff3df0");
-    expect(head!.r + head!.g + head!.b).toBeGreaterThan(middle!.r + middle!.g + middle!.b);
-    expect(tail!.r + tail!.g + tail!.b).toBeLessThan(middle!.r + middle!.g + middle!.b);
+  it("gives every colour its own gradient even past a crowd of others", () => {
+    const hexes = Array.from(
+      { length: 80 },
+      (_, i) => `#${(i * 3 + 16).toString(16).padStart(2, "0")}40ff`,
+    );
+    for (const hex of hexes)
+      expect(new Color(trailGradient(hex, false)[1]).getHexString()).toBe(hex.slice(1));
   });
 
   it("falls back to the default for an unknown colour", () => {
     expect(trailGradient("nonsense", true)).toEqual(trailGradient(undefined, true));
+  });
+
+  it("uses a different default for boosting than for fast driving", () => {
+    expect(trailGradient(undefined, true)).not.toEqual(trailGradient(undefined, false));
   });
 });

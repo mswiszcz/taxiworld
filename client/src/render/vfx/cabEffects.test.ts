@@ -5,7 +5,7 @@ import { Particles } from "../particles.ts";
 import { selectQuality } from "../quality.ts";
 import { CabEffects } from "./cabEffects.ts";
 import type { CabFx } from "./cabFx.ts";
-import type { RemoteTrailCab } from "./remoteTrails.ts";
+import type { RemoteSource } from "./remoteTrails.ts";
 
 const STEP = 1 / 60;
 
@@ -149,17 +149,17 @@ describe("CabEffects trails", () => {
   const camera = new PerspectiveCamera();
   camera.position.set(0, 5, 0);
 
-  const remote = (net: number, over: Partial<RemoteTrailCab> = {}): RemoteTrailCab => ({
+  const remote = (net: number, over: Partial<RemoteSource> = {}): RemoteSource => ({
     net,
     x: -20,
     y: 0,
     z: 0,
     heading: 0,
-    speed: 30,
-    topSpeed: 40,
-    boost: true,
-    height: 0,
-    trail: undefined,
+    vx: 30,
+    vy: 0,
+    car: "cabbie",
+    effects: ["turbo"],
+    look: { trail: undefined },
     ...over,
   });
 
@@ -171,17 +171,18 @@ describe("CabEffects trails", () => {
     return meshes;
   }
 
-  function trailsOf(effects: CabEffects, fx: CabFx, remotes: RemoteTrailCab[]): void {
+  function trailsOf(effects: CabEffects, fx: CabFx, remotes: RemoteSource[]): void {
     for (let t = 0; t < 0.5; t += STEP) {
       const moved = remotes.map((cab) => ({ ...cab, x: cab.x + t * 30 }));
-      effects.update({ ...pose, x: t * 30 }, fx, STEP, camera, 900, moved);
+      effects.watchRemotes(moved, () => 0);
+      effects.update({ ...pose, x: t * 30 }, fx, STEP, camera, 900);
     }
   }
 
   describe("when nothing is earned", () => {
     it("draws no trail", () => {
       const effects = effectsFor(false);
-      trailsOf(effects, quiet, [remote(1, { boost: false })]);
+      trailsOf(effects, quiet, [remote(1, { effects: [], vx: 10 })]);
       expect(visibleMeshes(effects)).toBe(0);
     });
   });

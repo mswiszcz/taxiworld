@@ -70,7 +70,7 @@ export class CabFxTracker {
       dashed,
       landedAfter,
       boost,
-      trailReach: trailReach({ ratio, boost, airTime: this.airTime }),
+      trailReach: trailReach(ratio, boost, this.airTime),
       airborne: input.airborne,
       speedLines: input.turbo ? 1 : Math.max(ramp(ratio, LINES_FROM, LINES_FULL), dashPush * 0.7),
     };

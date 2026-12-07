@@ -8,7 +8,7 @@ import { BoostFlame } from "./boostFlame.ts";
 import { SkidMarks } from "./skidMarks.ts";
 import { SoftPoints } from "./softPoints.ts";
 import { SparkStreaks } from "./sparkStreaks.ts";
-import { RemoteTrails, REMOTE_RIBBONS, type RemoteTrailCab } from "./remoteTrails.ts";
+import { RemoteTrails, REMOTE_RIBBONS, type RemoteSource } from "./remoteTrails.ts";
 import { SpeedTrails, trailGradient } from "./speedTrails.ts";
 import { coinTexture, confettiTexture } from "./sprites.ts";
 
@@ -81,6 +81,8 @@ export class CabEffects {
   private readonly smokeScale: number;
   private readonly smokeMotion: number;
   private trailColor: string | undefined;
+  private watched: Iterable<RemoteSource> = [];
+  private watchedGround: (x: number, y: number, z: number) => number = (_x, _y, z) => z;
   private smokeDebt = 0;
   private sparkDebt = 0;
 
@@ -99,7 +101,19 @@ export class CabEffects {
     );
     this.flame = new BoostFlame(random, reducedMotion);
     this.trails = new SpeedTrails(LOCAL_RIBBONS + REMOTE_RIBBONS, reducedMotion);
-    this.remoteTrails = new RemoteTrails((slot) => this.trails.isLive(LOCAL_RIBBONS + slot));
+    this.remoteTrails = new RemoteTrails({
+      isLive: (slot) => this.trails.isLive(LOCAL_RIBBONS + slot),
+      drop: (slot) => this.trails.release(LOCAL_RIBBONS + slot),
+      feed: (slot, cab, reach, airborne) =>
+        this.trails.feed(
+          LOCAL_RIBBONS + slot,
+          tailPoint(cab, TAIL_BACK, 0, 0, this.tail),
+          TAIL_HEIGHT,
+          airborne,
+          reach,
+          trailGradient(cab.trail, cab.boost),
+        ),
+    });
     this.smokeMotion = reducedMotion ? CALM_SMOKE : 1;
     this.puffSize = PUFF_SIZE[quality.name];
     const coin = coinTexture();
@@ -128,14 +142,7 @@ export class CabEffects {
     return this.smoke.count + this.streaks.count + this.coins.count + this.confettiBits.count;
   }
 
-  update(
-    pose: CabPoseFx,
-    fx: CabFx,
-    dt: number,
-    camera: PerspectiveCamera,
-    height: number,
-    remotes: readonly RemoteTrailCab[] = [],
-  ): void {
+  update(pose: CabPoseFx, fx: CabFx, dt: number, camera: PerspectiveCamera, height: number): void {
     const cos = Math.cos(pose.heading);
     const sin = Math.sin(pose.heading);
     const at = (back: number, left: number, up: number, out: Vector3) =>
@@ -184,7 +191,8 @@ export class CabEffects {
     if (fx.landedAfter > 0) this.dust(pose, Math.min(1, fx.landedAfter / 1.5));
 
     const gradient = trailGradient(this.trailColor, fx.boost);
-    [TAIL_HALF, -TAIL_HALF].forEach((left, ribbon) =>
+    for (let ribbon = 0; ribbon < LOCAL_RIBBONS; ribbon++) {
+      const left = ribbon === 0 ? TAIL_HALF : -TAIL_HALF;
       this.trails.feed(
         ribbon,
         at(TAIL_BACK, left, 0, this.tail),
@@ -192,9 +200,10 @@ export class CabEffects {
         fx.airborne,
         fx.trailReach,
         gradient,
-      ),
-    );
-    this.feedRemoteTrails(remotes, camera.position, dt);
+      );
+    }
+    this.remoteTrails.update(this.watched, camera.position, dt, this.watchedGround);
+    this.watched = [];
     this.trails.update(camera.position, dt);
 
     this.coins.setViewport(height, camera.fov);
@@ -228,6 +237,14 @@ export class CabEffects {
         SPARK_SIZE[0] + this.random() * SPARK_SIZE[1],
       );
     }
+  }
+
+  watchRemotes(
+    cabs: Iterable<RemoteSource>,
+    groundHeight: (x: number, y: number, z: number) => number,
+  ): void {
+    this.watched = cabs;
+    this.watchedGround = groundHeight;
   }
 
   setTrailColor(color: string | undefined): void {
@@ -350,21 +367,6 @@ export class CabEffects {
     this.trails.dispose();
     for (const texture of this.textures) texture.dispose();
     this.root.clear();
-  }
-
-  private feedRemoteTrails(remotes: readonly RemoteTrailCab[], eye: Vector3, dt: number): void {
-    const { ribbons, released } = this.remoteTrails.update(remotes, eye, dt);
-    for (const slot of released) this.trails.release(LOCAL_RIBBONS + slot);
-    for (const { slot, cab, reach, airborne } of ribbons) {
-      this.trails.feed(
-        LOCAL_RIBBONS + slot,
-        tailPoint(cab, TAIL_BACK, 0, 0, this.tail),
-        TAIL_HEIGHT,
-        airborne,
-        reach,
-        trailGradient(cab.trail, cab.boost),
-      );
-    }
   }
 
   private emitSparks(

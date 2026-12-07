@@ -21,7 +21,7 @@ import { RouteRibbon } from "../render/routeRibbon.ts";
 import { TurnSigns } from "../render/turnSigns.ts";
 import { CabEffects } from "../render/vfx/cabEffects.ts";
 import { CabFxTracker, type CabFxInput } from "../render/vfx/cabFx.ts";
-import type { RemoteTrailCab } from "../render/vfx/remoteTrails.ts";
+import type { RemoteSource } from "../render/vfx/remoteTrails.ts";
 import type { FxStage } from "./cameraParams.ts";
 
 const STEP = 1 / 60;
@@ -126,15 +126,15 @@ function behind(cab: Pose, back: number, drop = 0): Pose {
   };
 }
 
-function boosting(pose: Pose): RemoteTrailCab {
+function boosting(pose: Pose): RemoteSource {
   return {
     ...pose,
     net: 1,
-    speed: BOOST.speed,
-    topSpeed: CARS.cabbie.maxSpeed,
-    boost: true,
-    height: 0,
-    trail: undefined,
+    vx: Math.cos(pose.heading) * BOOST.speed,
+    vy: Math.sin(pose.heading) * BOOST.speed,
+    car: "cabbie",
+    effects: ["turbo"],
+    look: { trail: undefined },
   };
 }
 
@@ -274,15 +274,10 @@ export function stageFx(fx: FxStage, context: FxContext): StagedFx {
           ARC.climb * earlier + 0.5 * ARC.gravity * earlier ** 2,
         )
       : 0;
-    const remotes = fx === "boost" && rival ? [boosting(behind(rival, back))] : [];
-    effects.update(
-      behind(cab, back, drop),
-      tracker.update(input, STEP),
-      STEP,
-      camera,
-      height,
-      remotes,
-    );
+    if (fx === "boost" && rival) {
+      effects.watchRemotes([boosting(behind(rival, back))], (_x, _y, z) => z);
+    }
+    effects.update(behind(cab, back, drop), tracker.update(input, STEP), STEP, camera, height);
     particles.update(STEP, camera.position);
   }
   return {
