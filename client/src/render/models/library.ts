@@ -17,7 +17,6 @@ export const CROWD_FIGURES = [
   "ped_old_woman",
   "ped_skirt_woman",
 ] as const;
-export type CrowdFigure = (typeof CROWD_FIGURES)[number];
 
 export const CROWD_ANIMS = "crowd_anims";
 
@@ -63,10 +62,6 @@ export function loadLibrary(
     ...MODEL_FILES.map((file) => loadModelFile(file)),
   ]).then(() => undefined);
   return loading;
-}
-
-export function modelExtras(file: ModelFile): Record<string, unknown> | undefined {
-  return scenes.get(file)?.userData.extras as Record<string, unknown> | undefined;
 }
 
 export function modelClips(file: ModelFile): AnimationClip[] {

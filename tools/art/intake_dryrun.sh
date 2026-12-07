@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Usage: tools/art/intake_dryrun.sh [WORKDIR]
 # Proves intake.py on stand-ins built in Blender (tools/art/intake_standin.py): runs every asset path into WORKDIR
-# (default tools/art/tripo/models/_dryrun, git-ignored; it is deleted first, so it must be inside tools/art/tripo/) and refreshes the nine fixtures behind tools/art/intake.test.ts.
+# (default tools/art/tripo/models/_dryrun, git-ignored; it is deleted first, so it must be inside tools/art/tripo/) and refreshes the six fixtures behind tools/art/intake.test.ts.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -34,9 +34,6 @@ run "$work/in/top_jacket.glb"
 run "$work/in/two_colour/top_tshirt.glb"
 cp "$work/public/models/top_tshirt.glb" "$fixtures/top_two_colour.glb"
 run "$work/in/cat.glb" --height 0.45
-run "$work/in/ped_casual_man.glb"
-run "$work/in/ped_casual_woman.glb"
 
 cp "$work/public/models/body_base_male.glb" "$work/public/models/body_base_female.glb" "$work/public/models/hair_neat.glb" "$work/public/models/hair_neat_f.glb" \
-  "$work/public/models/top_jacket.glb" "$work/public/models/ped_casual_man.glb" "$work/public/models/ped_casual_man_far.glb" \
-  "$work/public/models/ped_casual_woman.glb" "$fixtures/"
+  "$work/public/models/top_jacket.glb" "$fixtures/"

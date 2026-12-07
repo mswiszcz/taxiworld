@@ -21,7 +21,7 @@ Steps 1–3 are `tools/art/intake.py` (`npm run art:intake -- tools/art/tripo/mo
 Taxiworld targets phones, so whatever can be baked is baked:
 
 1. Decimate to the triangle budget below and keep only the silhouette as geometry.
-2. UV-unwrap and bake Tripo's texture, plus its relief, into a shared atlas: one for the character kit, one for the crowd figures, one for animals, and the cab on its own.
+2. UV-unwrap and bake Tripo's texture, plus its relief, into a shared atlas: one for the character kit, one for animals, and the cab on its own.
 3. Rename nodes and materials to the client's contract ([[Vehicles and Characters]], [[Animals]]), set the origin, and fix the facing (+X forward).
 4. Clothing and hair must fit the base body of the same height (1.75 m male, 1.68 m female). They are delivered already fitted on `body_base_*`; intake checks the fit ([[Model Delivery#Pieces]]).
 
@@ -57,7 +57,7 @@ Not Tripo: `face_features` is a decal sheet for the face texture, and skin is a 
 > [!info] One jacket, five skins
 > `top_jacket` is a plain waist-length jacket with a low band collar. The game's five jackets (`top_blazer`, `top_bomber`, `top_crop_jacket`, `top_tweed_jacket`, `top_oxford`) are that model with a painted skin each, so they are not Tripo assets: a new jacket is a new painting ([[Model Delivery#Painted skins]]). The four tops that came from the old outfit cosmetics are covered this way (blazer, tweed, varsity) or by a model of their own (`top_hivis`, a Tripo delivery fitted like the other tops). No stand-in ships for any top.
 
-The five driver boards (`driver` and the four `driver_outfit_*`) are assembly references: they show which kit pieces make each named character. They are not Tripo inputs. The six `ped_*` boards are Tripo inputs now, not only assembly references: each one becomes a whole crowd figure ([[#4. Crowd figures (6)]]).
+The five driver boards (`driver` and the four `driver_outfit_*`) are assembly references: they show which kit pieces make each named character. They are not Tripo inputs.
 
 ## 3. Animals (9)
 
@@ -67,20 +67,7 @@ The five driver boards (`driver` and the four `driver_outfit_*`) are assembly re
 
 ## 4. Crowd figures (6)
 
-Pedestrians and customers are six whole dressed figures, one per `ped_*` board, recoloured per person in the game (decided 2026-12-06, [[2026-12-06-crowd-figures-design]]). The character kit stays for players.
-
-| Assets                                                                                                              | Budget                                                                  |
-| ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `ped_cap_man`, `ped_casual_man`, `ped_casual_woman`, `ped_glasses_man`, `ped_purple_hair_woman`, `ped_yellow_woman` | ≤ 600 tris near and ≤ 200 tris far, both made by intake from one model. |
-
-- **One mesh per figure:** clothes, hair, hat and glasses are part of the model. The face is painted in the texture: no separate face parts. Walkers draw a random face over it ([[Model Delivery#Crowd faces]]).
-- **Empty hands:** no bag in the hand, no phone, no cup.
-- **Pose:** the same as the bodies: arms about 35° from vertical, legs apart, facing +X.
-- **Colours:** skin, hair, top and bottom each in one plain colour, because the game recolours those four zones.
-- **Status:** all six are delivered, taken in and drawn by the game since 2026-12-06 ([[2026-12-06-crowd-swap-design]], [[Vehicles and Characters#Drawing]]). `ped_casual_woman` was regenerated on 2026-12-07 for its skirt: one closed knee-length A-line shell, 600 triangles near and 200 far. The prompt is in `tools/art/tripo/assets.tsv`.
-- **Skirts and long coats** hang from the hips while the legs swing under them ([[Vehicles and Characters#Drawing]]), so a new figure in a long coat or dress works without extra modelling. A skirt is one closed shell with a plain hem.
-
-Delivery rules and what intake does with them: [[Model Delivery#Crowd figures]].
+Retired on 2026-12-07: the crowd figures come from the purchased pack ([[Model Delivery#Crowd figures]]), and their `ped_*` rows left `tools/art/tripo/assets.tsv`.
 
 ## Not Tripo (Blender)
 
@@ -88,7 +75,8 @@ Delivery rules and what intake does with them: [[Model Delivery#Crowd figures]].
 - **Car parts:** all seven `part_*` boards.
 - **Props:**
   - Done: the twelve street props on the atlas.
-  - Still to build or rebuild against their board: `banner_pole`, `barrel`, `boat_small`, `boat_tour`, `boost_pad`, `bush`, `chevron_sign`, `coin`, `crate_stack`, `crowd_barrier`, `guardrail`, `hoarding_panel`, `pickup_arch`, `pickup_marker`, `potted_plant`, `ramp`, `road_barrier`, `road_closed_sign`, `traffic_cone`, `traffic_light`, `tree_autumn`, `water_barrier`.
+  - Still to build or rebuild against their board: `banner_pole`, `boat_small`, `boat_tour`, `boost_pad`, `chevron_sign`, `coin`, `crowd_barrier`, `hoarding_panel`, `pickup_arch`, `pickup_marker`, `potted_plant`, `ramp`, `road_barrier`, `road_closed_sign`, `traffic_cone`, `traffic_light`, `water_barrier`.
+  - From the purchased pack, rows removed from `assets.tsv`: trees, `bush`, `lamp_post`, `bench`, `bin`, `bollard`, `crate_stack`, `barrel`, `guardrail`.
 - **Landmarks:** all eleven (`tools/art/landmarks.py`).
 - **Buildings:** `corner_shop`, `office_block`, `terrace_brick`, `townhouse_stucco`. These are references for the baked facade atlas ([[City and Landmarks#Facade kit]]), not models.
 

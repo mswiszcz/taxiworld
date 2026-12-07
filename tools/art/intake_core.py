@@ -4,8 +4,6 @@ No Blender here, so `python3 -m unittest intake_test` runs anywhere. Frame: metr
 feet on z = 0 (the contract of [[Vehicles and Characters]]).
 """
 
-import dataclasses
-import fnmatch
 import json
 import math
 import os
@@ -26,14 +24,8 @@ SIDE_SIGNS = (("l", 1), ("r", -1))
 
 NECK_SEARCH = (0.74, 0.92)
 NECK_FALLBACK = 0.80
-THROAT = 0.015
-THROAT_HALF_WIDTH = 0.03
 CROTCH_SEARCH = (0.20, 0.60)
 CROTCH_FALLBACK = 0.46
-SKIRT_CROTCH = 0.36
-CROWD_CROTCH = 0.42
-MAIN_SHELL = 0.004
-FAR_SHELL = 0.02
 ANKLE = 0.05
 ELBOW = 0.4
 WRIST = 0.8
@@ -45,7 +37,6 @@ FACE_MIRROR = 0.01
 FACE_PART_TRIS = 24
 MOUTH_MIDDLE = 0.25
 FACE_SKIN_MARGIN = 0.01
-EYE_LINE = 0.6
 HAT_LINE = 0.42
 CROWN = 0.10
 HAIR_DROP = 0.22
@@ -54,25 +45,13 @@ HAIR_WIDTH = 0.38
 BEARD_DROP = 0.16
 BEARD_WIDTH = 0.25
 MALE_ONLY = ("beard",)
-FACE_FRONT = 0.05
 
-ZONES = ("skin", "hair", "top", "bottom")
 DETAIL = "detail"
 ZONE_NEUTRAL = 0.8
 FAR_SUFFIX = "_far"
-FAR_SHARE = 0.15
-FACE_TEXELS = 3.0
 SKIN_TOLERANCE = 0.12
 ZONE_TOLERANCE = 0.15
-MIXED_SHARE = 0.6
-FACE_SKIN_TOLERANCE = 0.3
-CUFF_TOLERANCE = 0.22
-COLLAR = 0.04
-BROW_LINE = 0.52
-ZONE_SPILL = 0.12
 PIECE_TOLERANCE = {"hair": 0.3, "beard": 0.3}
-SHOE_TOP = 0.1
-CHEST = 0.65
 SHADE = 0.7
 DARK = 0.02
 CHROMA = 0.5
@@ -99,7 +78,6 @@ KINDS = {
     "gloves": Kind("gloves_", "gloves", "piece", "character_kit", 64),
     "beard": Kind("beard_", "beard", "piece", "character_kit", 64),
     "animal": Kind("", "coat", "body", "animals", 256),
-    "ped": Kind("ped_", DETAIL, "figure", "crowd", 320),
 }
 
 QUEUE = {
@@ -138,14 +116,6 @@ QUEUE = {
         "beard_braid",
     ],
     "animal": ["cat", "dog", "fox", "squirrel", "horse", "duck", "swan", "pigeon", "gull"],
-    "ped": [
-        "ped_cap_man",
-        "ped_casual_man",
-        "ped_casual_woman",
-        "ped_glasses_man",
-        "ped_purple_hair_woman",
-        "ped_yellow_woman",
-    ],
 }
 
 FAMILY_OF_KIND = {
@@ -159,7 +129,6 @@ FAMILY_OF_KIND = {
     "gloves": "character gloves",
     "beard": "character beard",
     "animal": "animal",
-    "ped": "crowd figure",
 }
 
 SKINS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "shared", "src", "skins.json")
@@ -170,7 +139,7 @@ SKIN_SIZE = (1024, 2048)
 SKIN_PAD = 6
 SIDE_ROUNDS = 3
 
-PIECE_KINDS = tuple(kind for kind in KINDS if kind not in ("body", "animal", "ped"))
+PIECE_KINDS = tuple(kind for kind in KINDS if kind not in ("body", "animal"))
 
 
 def kind_of(name):
@@ -361,13 +330,6 @@ def refit_replaces(existing):
     """Whether a male delivery may write its automatic female refit over `existing` (the bytes of the current
     `<name>_f.glb`, or None when there is none)."""
     return existing is None or fit_of(existing) == FIT_AUTO
-
-
-def family_of(budgets, filename):
-    for family, budget in budgets["families"].items():
-        if any(fnmatch.fnmatchcase(filename, pattern) for pattern in budget["assets"]):
-            return family, budget
-    raise ValueError(f"{filename} is not listed in any family of tools/art/budgets.json")
 
 
 def family_for_kind(budgets, kind):
@@ -633,75 +595,6 @@ def fit_landmarks(points):
     return Landmarks(
         height, floor, cx, cy, crotch, leg_x, hip_y, toe_x, neck_bottom, neck_top, shoulder, shoulder_y, tip_l, tip_r
     )
-
-
-def throat(points, lm):
-    """(neck_bottom, neck_top) of a dressed figure, or None. Long hair hides the sides and the back of the neck, so the
-    narrowest slices are no longer the neck. The front of the centre line still shows it: the chest and the chin stand
-    out and the throat lies back between them, so the neck is the run of slices around the one that lies furthest back
-    whose front is within `THROAT` of the height of it."""
-    step = 0.01 * lm.height
-    fronts = []
-    z = lm.floor + NECK_SEARCH[0] * lm.height
-    while z < lm.floor + NECK_SEARCH[1] * lm.height:
-        column = [p[0] for p in points if z <= p[2] < z + step and abs(p[1] - lm.cy) < THROAT_HALF_WIDTH * lm.height]
-        fronts.append((max(column) if column else None, z))
-        z += step
-    filled = [(front, i) for i, (front, _) in enumerate(fronts) if front is not None]
-    if not filled:
-        return None
-    back, deepest = min(filled)
-    low = high = deepest
-    limit = back + THROAT * lm.height
-    while low > 0 and fronts[low - 1][0] is not None and fronts[low - 1][0] <= limit:
-        low -= 1
-    while high + 1 < len(fronts) and fronts[high + 1][0] is not None and fronts[high + 1][0] <= limit:
-        high += 1
-    return fronts[low][1], fronts[high][1] + step
-
-
-def crowd_landmarks(points):
-    """Landmarks of a dressed figure. A skirt or a long coat bridges the legs, so the first filled slice of the centre
-    line is its hem; a crotch found below `SKIRT_CROTCH` of the height falls back to `CROWD_CROTCH`, low enough that a
-    seated passenger's hips meet the cab seat. Every other figure keeps its found crotch. The neck is found at the
-    `throat`, and the shoulders under it."""
-    lm = fit_landmarks(points)
-    if lm.crotch - lm.floor < SKIRT_CROTCH * lm.height:
-        lm = dataclasses.replace(lm, crotch=lm.floor + CROWD_CROTCH * lm.height)
-    neck = throat(points, lm)
-    if neck is None:
-        return lm
-    shoulder, shoulder_y = shoulder_line(points, neck[0], lm.height)
-    return dataclasses.replace(lm, neck_bottom=neck[0], neck_top=neck[1], shoulder=shoulder, shoulder_y=shoulder_y)
-
-
-PRESSED_FACES = {"ped_casual_woman"}
-FACE_PRESS = {"half": 0.055, "ramp": 0.008, "chin": 0.12, "brow": 0.7, "plane": 0.9}
-
-
-def pressed_face(points, lm):
-    """The x of every point after the front of a narrow, faceted face is pressed flat, for the figures in
-    `PRESSED_FACES`. Points in front of the body's centre, within `half` of the height either side of the centre line
-    and between the `chin` and `brow` shares of the head, move forward onto a plane at the `plane` share of their
-    depths; none move back, and the move fades out over `ramp` at every edge, so the outline seen from the front
-    keeps its shape. Crowd faces are drawn on the front-facing part of the head only, so this widens where they fit."""
-    h = lm.height
-    head = lm.top - lm.neck_top
-    low, high = lm.neck_top + FACE_PRESS["chin"] * head, lm.neck_top + FACE_PRESS["brow"] * head
-    ramp = FACE_PRESS["ramp"] * h
-
-    def share(x, y, z):
-        if x <= lm.cx:
-            return 0.0
-        inside = min(FACE_PRESS["half"] * h - abs(y - lm.cy), z - low, high - z)
-        return max(0.0, min(1.0, inside / ramp))
-
-    shares = [share(*p) for p in points]
-    depths = sorted(p[0] for p, w in zip(points, shares) if w == 1.0)
-    if not depths:
-        return [p[0] for p in points]
-    plane = depths[round(FACE_PRESS["plane"] * (len(depths) - 1))]
-    return [max(p[0], p[0] + w * (plane - p[0])) for p, w in zip(points, shares)]
 
 
 @dataclass(frozen=True)
@@ -1225,63 +1118,6 @@ def face_budget_problem(name, face_tris, budget_tris):
     return f"{name}: face parts have {face_tris} tris, leaving nothing of the {budget_tris}-tri budget for the body"
 
 
-def uv_overlap(a, b):
-    """True when two UV triangles cover common ground; touching along an edge or at a corner does not count."""
-    for triangle in (a, b):
-        for i in range(3):
-            (x0, y0), (x1, y1) = triangle[i], triangle[(i + 1) % 3]
-            axis = (y0 - y1, x1 - x0)
-            spans = [[p[0] * axis[0] + p[1] * axis[1] for p in other] for other in (a, b)]
-            slack = 1e-6 * (abs(axis[0]) + abs(axis[1]))
-            if max(spans[0]) <= min(spans[1]) + slack or max(spans[1]) <= min(spans[0]) + slack:
-                return False
-    return True
-
-
-def unfolded(triangles, links):
-    """A chart number for each UV triangle such that no two triangles of one chart overlap.
-
-    `links[i]` are the triangles joined to `i` along a UV edge. Smart projection flattens every run of faces that look
-    the same way with one projection, and an arm joined to the trunk at the shoulder can land on top of the trunk; both
-    would then be painted in the same texels. Each chart grows from a seed over the links and leaves out a triangle
-    that would overlap one it already holds; what is left out seeds further charts."""
-    charts = [None] * len(triangles)
-    count = 0
-    for seed in range(len(triangles)):
-        if charts[seed] is not None:
-            continue
-        members, queue = [seed], [seed]
-        charts[seed] = count
-        while queue:
-            for near in sorted(links[queue.pop()]):
-                if charts[near] is None and not any(uv_overlap(triangles[near], triangles[held]) for held in members):
-                    charts[near] = count
-                    members.append(near)
-                    queue.append(near)
-        count += 1
-    return charts
-
-
-def texel_scales(areas, shown, count):
-    """How far to scale the UVs of each face of a joined crowd figure before packing, from the faces' areas.
-
-    The first `count` faces are the near mesh: it keeps 1, but a face of the front of its head (`shown`) gets
-    `FACE_TEXELS`, so that eyes and glasses survive the small atlas. The rest is the far mesh, only seen from a
-    distance: one scale for all of it, such that it fills `FAR_SHARE` of the cell."""
-    near = [FACE_TEXELS if front else 1.0 for front in shown[:count]]
-    spent = sum(scale**2 * area for scale, area in zip(near, areas))
-    far = math.sqrt(FAR_SHARE / (1 - FAR_SHARE) * spent / sum(areas[count:]))
-    return near + [far] * (len(areas) - count)
-
-
-def main_shells(areas, share):
-    """Indices of the loose shells of a dressed figure that become geometry: those with at least `share` of the whole
-    surface (`MAIN_SHELL` near, `FAR_SHELL` far). Tripo models laces, buttons, zips, eyes and brows as shells of their
-    own; they are too small to survive the triangle budget and reach the figure only through the bake."""
-    total = sum(areas)
-    return [i for i, area in enumerate(areas) if area > 0 and area >= share * total]
-
-
 def median_colour(colours):
     return tuple(statistics.median(colour[i] for colour in colours) for i in range(3))
 
@@ -1325,116 +1161,6 @@ def dominant(faces, indices):
     return best
 
 
-def colour_zones(faces, landmarks, height):
-    """The colour zone of each face of a dressed figure: one of `ZONES`, or `DETAIL` for what is never recoloured.
-
-    `faces` are (centre, rgb), (centre, rgb, area) or (centre, rgb, area, texels), rgb linear in 0..1; colours are compared with `colour_distance`.
-
-    Skin: the reference is the dominant colour of the face (the front of the head between the top of the neck and the
-    eye line) taken together with the hands, so that sunglasses or a beard do not outweigh the skin around them. A
-    face within `SKIN_TOLERANCE` of it is skin wherever it lies, so bare arms and legs are skin.
-
-    Hair, bottom and top, in that order, each take the dominant colour of where that thing always shows: hair of the
-    head outside the face; bottom of the legs down to the shoes (`SHOE_TOP`) and the front of the trunk below the
-    chest (the lower `CHEST` of it), which is most of a pair of high shorts; top of the arms and the front of the
-    trunk (a backpack covers the back). A face that already has the colour of an earlier zone it may join does not
-    count, so long hair over the chest and high shorts are not the top. So that a shirt does not win the bottom, the
-    colour of the arms and the chest is found before the bottom and left out of it, then the top is found again.
-
-    A face then joins the zone of its own region when it has that colour, or else a neighbouring zone: below the
-    chest a waistband is bottom, within `ZONE_SPILL` of the height a hem below the hips is top and hair on the
-    shoulders is hair, as is hair down the back to that far above the hips, and trouser ends on the upper half of the shoes are bottom. Nothing on the face is hair, so
-    glasses and brows stay detail, as do a second layer, a bag and the shoes.
-
-    A face may carry a fourth entry, a sample of its texels. One whose own colour is no zone's is then asked again
-    texel by texel (`texel_vote`): a face on a hem holds the colours of both sides and joins one of them.
-    """
-    lm = landmarks
-    bones = {bone.name: bone for bone in skeleton(lm)}
-    limbs = [(bones[f"upper_arm_{side}"], bones[f"hand_{side}"]) for side in SIDES]
-    spill, shoes = ZONE_SPILL * height, lm.floor + SHOE_TOP * height
-    chest = lm.hip + CHEST * (lm.neck_bottom - lm.hip)
-
-    def on_arm(centre):
-        return any(on_limb_side(centre, arm, DOWN) for arm, _ in limbs)
-
-    def on_hand(centre):
-        return any(
-            on_limb_side(centre, arm, DOWN) and dot(sub(centre, hand.head), sub(hand.tail, hand.head)) > 0
-            for arm, hand in limbs
-        )
-
-    def region(centre):
-        if centre[2] > lm.neck_top:
-            return "head"
-        if centre[2] >= lm.hip or on_arm(centre):
-            return "upper"
-        return "lower" if centre[2] >= shoes else "feet"
-
-    def reach(centre):
-        z, where = centre[2], region(centre)
-        if where == "head":
-            brows = lm.neck_top + BROW_LINE * (lm.top - lm.neck_top)
-            hair = () if face_front(centre, lm, height) and z < brows else ("hair",)
-            return (*hair, *(("top",) if z < lm.neck_top + COLLAR * height else ()))
-        if where == "upper":
-            if z > lm.neck_bottom:
-                return ("hair", "top")
-            hair = ("hair",) if z > lm.neck_bottom - spill or (centre[0] < lm.cx and z > lm.hip + spill) else ()
-            return ("top", *hair, *(("bottom",) if z < chest and not on_arm(centre) else ()))
-        if where == "lower":
-            return ("bottom", *(("top",) if z > lm.hip - spill else ()))
-        return ("bottom",) if z > (lm.floor + shoes) / 2 else ()
-
-    def seeds(seed, centre, colour):
-        where, front = region(centre), centre[0] > lm.cx
-        if any(colour_distance(colour, colours[other]) <= ZONE_TOLERANCE for other in reach(centre) if other in colours):
-            return False
-        if seed == "hair":
-            return where == "head" and not face_front(centre, lm, height)
-        if seed == "bottom":
-            return where == "lower" or (where == "upper" and front and centre[2] < chest and not on_arm(centre))
-        return where == "upper" and (on_arm(centre) or (front and (seed == "top" or centre[2] > chest)))
-
-    shown = [i for i, (centre, *_) in enumerate(faces) if face_front(centre, lm, height)]
-    if shown:
-        shown = dominant(faces, shown + [i for i, (centre, *_) in enumerate(faces) if on_hand(centre)])
-    skin = median_colour([faces[i][1] for i in shown]) if shown else None
-    zones = [
-        "skin"
-        if skin and colour_distance(colour, skin) <= (FACE_SKIN_TOLERANCE if face_front(centre, lm, height) else SKIN_TOLERANCE)
-        else DETAIL
-        for centre, colour, *_ in faces
-    ]
-    clothed = [i for i, zone in enumerate(zones) if zone == DETAIL]
-    colours = {}
-    for zone, seed in (("hair", "hair"), ("top", "chest"), ("bottom", "bottom"), ("top", "top")):
-        first = colours.pop(zone, None)
-        group = dominant(faces, [i for i in clothed if seeds(seed, *faces[i][:2])])
-        if group:
-            colours[zone] = median_colour([faces[i][1] for i in group])
-        elif first:
-            colours[zone] = first
-    for i in clothed:
-        centre, colour, *rest = faces[i]
-        near = {zone: colours[zone] for zone in reach(centre) if zone in colours}
-        zones[i] = next(
-            (zone for zone in near if colour_distance(colour, near[zone]) <= ZONE_TOLERANCE),
-            texel_vote(rest[1], {**({"skin": skin} if skin else {}), **near}) if len(rest) > 1 else DETAIL,
-        )
-        cuff = on_arm(centre) and "top" in near and colour_distance(colour, near["top"]) <= CUFF_TOLERANCE
-        if zones[i] == DETAIL and cuff:
-            zones[i] = "top"
-    return zones
-
-
-def face_front(centre, landmarks, height):
-    """Whether `centre` lies on the face: the front of the head between the top of the neck and the eye line."""
-    lm = landmarks
-    ahead = centre[0] > lm.cx + FACE_FRONT * height and abs(centre[1] - lm.cy) < FACE_FRONT * height
-    return ahead and lm.neck_top < centre[2] < lm.neck_top + EYE_LINE * (lm.top - lm.neck_top)
-
-
 def zone_tolerance(zone):
     return SKIN_TOLERANCE if zone == "skin" else ZONE_TOLERANCE
 
@@ -1445,42 +1171,6 @@ def texel_zone(rgb, colours):
     return min(((gap, zone) for gap, zone in close if gap <= zone_tolerance(zone)), default=(0, None))[1]
 
 
-def texel_vote(texels, colours):
-    """The zone of a face whose own colour is no zone's: a low-poly face on a hem holds two colours, the sleeve and
-    the arm. When at least `MIXED_SHARE` of its `texels` have the colour of one of `colours`, the face joins the zone
-    most of them have; else it is `DETAIL`."""
-    votes = [zone for zone in (texel_zone(texel, colours) for texel in texels) if zone]
-    if not votes or len(votes) < MIXED_SHARE * len(texels):
-        return DETAIL
-    return max(sorted(set(votes)), key=votes.count)
-
-
-def marked_faces(faces, zones, landmarks, height):
-    """Indices of the skin faces on the face (`face_front`): the marks on them are brows, pupils and glasses, which
-    keep their shade. Everywhere else a texel of another zone's colour is a stray (`neutral_texel`)."""
-    return {
-        i
-        for i, (face, zone) in enumerate(zip(faces, zones))
-        if zone == "skin" and face_front(face[0], landmarks, height)
-    }
-
-
-def zones_problem(name, zones):
-    """A crowd figure is recoloured by skin, top and bottom; hair may be missing (a bald head, a hat)."""
-    missing = [zone for zone in ("skin", "top", "bottom") if zone not in zones]
-    if not missing:
-        return None
-    return (
-        f"{name}: no faces in the {', '.join(missing)} zone; a crowd figure needs skin, top and bottom, "
-        "see docs/art/Model Delivery.md"
-    )
-
-
-def zone_medians(faces, zones):
-    """zone -> median linear rgb of its faces, for every zone of `ZONES` that has faces."""
-    return {zone: zone_median(faces, zones, zone) for zone in ZONES if zone in zones}
-
-
 def srgb(value):
     return value * 12.92 if value <= 0.0031308 else 1.055 * value ** (1 / 2.4) - 0.055
 
@@ -1488,11 +1178,6 @@ def srgb(value):
 def hex_colour(rgb):
     """The linear colour `rgb` as sRGB `#rrggbb`."""
     return "#" + "".join(f"{round(255 * srgb(min(1.0, channel))):02x}" for channel in rgb)
-
-
-def zone_colours(faces, zones):
-    """zone -> the median colour of its faces as sRGB `#rrggbb`, for every zone of `ZONES` that has faces."""
-    return {zone: hex_colour(rgb) for zone, rgb in zone_medians(faces, zones).items()}
 
 
 def zone_median(faces, zones, zone):

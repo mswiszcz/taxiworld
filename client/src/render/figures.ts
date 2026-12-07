@@ -1,7 +1,7 @@
 import { Matrix4, Quaternion, Vector3, type BufferGeometry, type Object3D } from "three";
 import { FIGURE_SCALE } from "./crowd.ts";
 import { motionRows, type ClipTable, type Motion } from "./crowdMotion.ts";
-import { InstanceLayer, NO_FACE, type PoseRows, type ZoneColours } from "./instanceLayer.ts";
+import { InstanceLayer, type PoseRows, type ZoneColours } from "./instanceLayer.ts";
 import { crowdDepthMaterial, crowdMaterial } from "./models/crowdMaterial.ts";
 import { crowdRig } from "./models/crowdRig.ts";
 import {
@@ -109,7 +109,6 @@ export class Figures {
       this.base,
       dressed(figure.variant, figure.look, figure.top, this.colours),
       motionRows(this.table, motion, this.rows),
-      NO_FACE,
     );
   }
 

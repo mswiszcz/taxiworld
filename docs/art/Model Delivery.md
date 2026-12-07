@@ -11,7 +11,7 @@ date: 2026-12-07
 How to hand over [[Tripo Queue|Tripo]] models so they drop into the game with one command each. Everything below is checked by `tools/art/intake.py` (Blender, headless); a delivery that breaks a rule fails with a message that says which one. The rules themselves are pure Python in `tools/art/intake_core.py`, with unit tests.
 
 > [!info] Scope
-> Character bodies and the kit pieces (hair, beards, hats, glasses, tops, bottoms, shoes, gloves) go through intake. Whole [[#Crowd figures|crowd figures]] (`ped_*`) go through intake too and ship under `client/public/`. Animals are staged ([[#Animals]]). The player cab does **not** go through intake: its cutting into swappable parts is specified in [[Cab Customisation]]; `intake.py` refuses the name `cabbie`. Cab effect anchors (`fx_*` empties) come from the vehicle scripts: [[Vehicles and Characters#Effect anchors]].
+> Character bodies and the kit pieces (hair, beards, hats, glasses, tops, bottoms, shoes, gloves) go through intake. [[#Crowd figures|Crowd figures]] (`ped_*`) come from the pack, not intake. Animals are staged ([[#Animals]]). The player cab does **not** go through intake: its cutting into swappable parts is specified in [[Cab Customisation]]; `intake.py` refuses the name `cabbie`. Cab effect anchors (`fx_*` empties) come from the vehicle scripts: [[Vehicles and Characters#Effect anchors]].
 
 ## Checklist (per file)
 
@@ -119,7 +119,7 @@ The player recolours hair and clothes, so intake splits every piece into the col
 - The file names the colour the tinted zone had: `asset.extras.zones = {"top": "#152051"}`. It sits beside the `fit` marker, also on the automatic `_f` refit. The run prints it: `intake: tinted top #152051`.
 - The painted jacket `top_jacket` is the exception: it has no zones and nothing baked. All of it is the tinted `top` material and its texture is a painted skin ([[#Painted skins]]).
 
-Before decimating, intake welds the vertices Tripo splits along UV seams, and unwraps a piece like a crowd figure (89° and 3 px between islands). Without the weld a real piece fell apart into hundreds of UV islands that packed to nothing, and nothing was baked. A few wire-thin meshes (`glasses_rimmed`) do not collapse to the budget once welded; intake says so and decimates them with the split seams.
+Before decimating, intake welds the vertices Tripo splits along UV seams, and unwraps a piece at 89° with 3 px between islands. Without the weld a real piece fell apart into hundreds of UV islands that packed to nothing, and nothing was baked. A few wire-thin meshes (`glasses_rimmed`) do not collapse to the budget once welded; intake says so and decimates them with the split seams.
 
 What is checked (`regions` and `fit_problems` in `intake_core.py`, sizes as shares of the body height):
 
@@ -314,22 +314,20 @@ Then `npm run art:check` and commit the GLB, `tools/art/source/character_kit_atl
 | `has eye_l, …; needs all of … or none`                      | a face part is missing (painted or fused); regenerate the model  |
 | `spans z …, the hat region is …`, `… wide`, `centre line`   | refit the piece on the body                                      |
 | `run intake on body_base_male first`                        | process the body before its pieces                               |
-| `no faces in the bottom zone; a crowd figure needs …`       | a [[#Colour zones\|colour zone]] was not found; see there        |
 | `lacks node` / `lacks material` / `over the … budget`       | the contract is broken; see the tables below                     |
 
 ## Texture atlas
 
-One 1,024 px atlas for the character kit (`character_kit`), one for the crowd figures (`crowd`) and one for animals (`animals`). Each asset owns a fixed cell, so re-running one never moves another.
+One 1,024 px atlas for the character kit (`character_kit`) and one for animals (`animals`). Each asset owns a fixed cell, so re-running one never moves another.
 
 | Cell   | Assets                              |
 | ------ | ----------------------------------- |
-| 320 px | a crowd figure (`crowd` atlas)      |
 | 256 px | the two bodies                      |
 | 160 px | tops (not `top_jacket`), bottoms    |
 | 128 px | hair, hats, shoes (animals: 256 px) |
 | 64 px  | glasses, gloves, beards             |
 
-`atlas_slots` in `intake_core.py` packs them (the six crowd cells fill 59 % of their atlas). `top_jacket` has no cell: its texture is the skin sheet ([[#Painted skins]]). Cells are 6 px padded and the bake extends 4 px, so neighbours never bleed. Relief (normal) baking is not part of intake: the character kit ships base colour only.
+`atlas_slots` in `intake_core.py` packs them. `top_jacket` has no cell: its texture is the skin sheet ([[#Painted skins]]). Cells are 6 px padded and the bake extends 4 px, so neighbours never bleed. Relief (normal) baking is not part of intake: the character kit ships base colour only.
 
 ## Painted skins
 
@@ -443,76 +441,7 @@ The cut comes first because the torso radii are wide. Without it the chest took 
 
 ## Crowd figures
 
-Pedestrians and customers are six whole dressed figures, recoloured per person ([[2026-12-06-crowd-figures-design]]). The kit above is for players only.
-
-**Deliver:** one `.glb` per figure, named `ped_cap_man`, `ped_casual_man`, `ped_casual_woman`, `ped_glasses_man`, `ped_purple_hair_woman` or `ped_yellow_woman`, in `tools/art/tripo/models/`.
-
-- The whole figure in one file: clothes, hair, hat and glasses included, hands empty.
-- The pose of the [[#Bodies|bodies]]: arms about 35° from vertical, legs apart, feet flat, facing +X. Scale and origin do not matter.
-- The face is painted in the texture. Intake does not look for face parts and builds no shape keys. Walkers draw a random face over the painted one ([[#Crowd faces]]).
-- Skin, hair, the top and the bottom each in one plain colour, without painted light or shadow.
-- Garments are closed shells. A skirt is one solid piece with a plain hem: an open or layered skirt tears at the hem when the legs swing. The prompt of each figure is in `tools/art/tripo/assets.tsv`.
-
-```sh
-npm run art:intake -- tools/art/tripo/models/ped_casual_man.glb
-```
-
-What intake does with it:
-
-1. Stands the figure exactly like a body: facing check, 1.75 m for a `*_man` and 1.68 m for a `*_woman`, feet on `z = 0`. `--facing` works as for bodies.
-2. Decimates the same model twice: the near figure (≤ 600 tris) and the far figure (≤ 200 tris). Tripo builds a figure from 12 to 41 loose shells with split vertices, so intake welds them first and models only the shells big enough to survive: at least 0.4 % of the surface for the near figure, 2 % for the far one (`main_shells`). Laces, buttons, eyes, brows and thin glasses are left out of the geometry and reach the figure through the bake. A small shell with nothing behind it (an earring) is lost.
-3. Unwraps both into the figure's 320 px cell of the `crowd` atlas and bakes Tripo's colour once for both, from the whole model. The cell is not shared evenly (`texel_scales`): the far figure gets 15 % of it (`FAR_SHARE`), because it is only drawn past 45 m, and the front of the near head gets three times the texel density of the body (`FACE_TEXELS`), so eyes and glasses still read in the 512 px atlas. Every island is first brought to the same density. Two things keep one part from being painted with another's colour: a chart that smart projection folded over itself (an arm landing on the trunk) is cut where it overlaps (`unfolded`), and the bake cage stops halfway to the next part of the figure (`clear_cage`), so a forearm beside the hip is not baked with the hip.
-4. Sorts every face into a [[#Colour zones|colour zone]] and turns the zones grey in the atlas. Then every texel that no face covers takes the colour of the nearest covered one (`flooded`), so the cell has no unbaked texel left to bleed into an island when the atlas is shrunk.
-5. Fits the 18-bone skeleton and the rigid weights of a body to both meshes. Long hair hides the neck, so a dressed figure's neck is found at the throat: the run of slices where the front of the centre line lies furthest back between chest and chin (`throat`); the shoulders sit under it. A limb owns only what lies within 2.2 radii of its bones, so hair or a backpack beside an arm stays with the trunk, and a hand hanging close to the hip stays with the arm. The far figure keeps the skeleton; whether it ships in frozen poses is decided with [[Low-Poly Fidelity Plan]] step 2.3.
-6. Packs the vertex data (`quantized` in `intake_core.py`): positions as normalized 16-bit integers and UVs as normalized unsigned 16-bit integers under `KHR_mesh_quantization` (declared as required; three.js `GLTFLoader` reads it), skin weights as normalized bytes. The transform that puts the positions back is folded into the inverse bind matrices, so the file only works skinned. Kit pieces are packed the same way; the two bodies are not, because they carry shape keys.
-7. Runs the `art:check` rules on both files and writes them.
-
-**Output**, read by the game ([[Vehicles and Characters#Drawing]]). `npm run art:check` checks the files with the other shipped models.
-
-| File                                      | Holds                                                         |
-| ----------------------------------------- | ------------------------------------------------------------- |
-| `client/public/models/ped_<name>.glb`     | root `ped_<name>`, `rig` with the 18 bones, mesh `figure`     |
-| `client/public/models/ped_<name>_far.glb` | root `ped_<name>_far`, the same rig, mesh `figure`            |
-| `tools/art/source/crowd_atlas.png`        | the lossless atlas, 1,024 px                                  |
-| `client/public/textures/crowd-1024.ktx2`  | the atlas for the desktop profile, encoded like the kit atlas |
-| `client/public/textures/crowd-512.ktx2`   | the atlas for the phone and low profiles                      |
-
-### Colour zones
-
-A figure has four zones the game recolours per person: `skin`, `hair`, `top` and `bottom`. Everything else is `detail` and keeps its baked colour: shoes, a bag, glasses, a second layer of clothing. `colour_zones` in `intake_core.py` finds them on the baked mesh from the colour of each face (the median of its texels) and where the face lies:
-
-Two colours are compared by hue first: the distance is the turn between their hues plus 0.7 of their difference in lightness (`colour_distance`). A shaded fold or the darker ribbing of a jacket stays with its garment, while black, grey and white stay apart.
-
-1. **Skin reference:** the main colour of the face (the front of the head between the top of the neck and the eye line) taken together with the hands, so sunglasses do not outweigh the skin around them.
-2. **Skin:** every face within 0.12 of that reference, wherever it is. Bare arms and bare legs are therefore skin, not top or bottom. On the face the limit is 0.3: a jaw in the shadow of the chin is still skin, and nothing else there has a skin hue.
-3. **Hair:** the main colour of the head outside the face. A cap that covers more of the head than the hair does becomes the `hair` zone, and the hair under it is `detail`.
-4. **Bottom:** the main colour of the legs down to the shoes together with the front of the trunk below the chest, which is most of a pair of high shorts. The colour of the arms and the chest is left out, so a long shirt does not win.
-5. **Top:** the main colour of the arms and the front of the trunk, leaving out the colours of hair and bottom. A backpack covers the back, so the back does not count.
-6. **Every other face** joins the zone of its own region if it has that zone's colour (within 0.15), or the neighbouring zone near the line between them: a waistband above the hip joints is `bottom`, a hem below them is `top`, long hair on the shoulders and down the back is `hair`, trouser ends on the shoes are `bottom`. A collar standing up to 4 % of the height above the top of the neck is `top`. Between the shoulders and the top of the neck hair is tried before top, so the ends of hair in the top's own colour stay `hair`. On the face only a fringe above the brow line (52 % of the way from the neck to the crown) can be `hair`; glasses and brows below it never are. The rest is `detail`.
-7. **Hem faces:** a low-poly face on a hem holds two colours, the sleeve and the arm, so its own colour is no zone's. It is asked again texel by texel (`texel_vote`): when at least 60 % of its texels have the colour of skin or of a zone its region may join, it joins the zone most of them have. Without this rule such a face stayed `detail` and showed as a speck of the old colour on a recoloured person.
-8. **Cuffs:** a face on an arm that is still `detail` joins `top` when it is within 0.22 of the top's colour. A turned-up sleeve end is a lighter shade of its shirt, and a fare colour has to cover it. The trunk keeps the 0.15 limit, so a second layer there stays `detail`.
-
-"Main colour" is the largest group of faces within 0.15 of one another, counted by area. So a top and a bottom of the same colour are still two zones, and of an open shirt over a white T-shirt only the bigger one is tinted. Zones are per triangle: a small print on a garment (a star on a crop top) sits inside `top` triangles, turns grey with them and survives only as a lighter or darker mark.
-
-- **In the texture:** the texels of a zone become grey. A texel of the zone's median colour becomes 0.8 and lighter and darker texels scale with their brightness, so painted folds stay while the instance colour reads true. `detail` texels stay as baked. A texel with the colour of another zone is the far side of a hem or a hairline, so it becomes plain 0.8 and the whole face takes its zone's colour (`neutral_texel`). Without this the neck of `ped_cap_man` kept brown stripes of his hair. Skin on the face is the exception (`marked_faces`): the marks there are brows, pupils and glasses, and they keep their shade.
-- **In the file:** each zone is its own white material named `skin`, `hair`, `top`, `bottom` or `detail`, which the game turns into a per-vertex zone ([[Vehicles and Characters#Drawing]]). The colours the zones had before are in `asset.extras.zones` of both files, for example `{"skin": "#f7ede5", "hair": "#89613f", "top": "#f3aa59", "bottom": "#5989e7"}`.
-- **Hair may be missing:** a bald head or one under a hat has no `hair` zone, and the file has no `hair` material.
-- **Skin, top and bottom must exist.** Otherwise intake refuses the figure and names it: `ped_casual_man: no faces in the bottom zone; a crowd figure needs skin, top and bottom, see docs/art/Model Delivery.md`. The usual causes are a garment with a pattern and no main colour, or a face too dark or too small to give a skin reference. A `_far` name in the message means only the far mesh lost the zone.
-- **Skirts and long coats** bridge the legs, so the slice that finds the crotch finds the hem instead. A crotch found below 36 % of the height is a hem: it falls back to 42 % (`CROWD_CROTCH`, `crowd_landmarks`), which keeps the hip joints, the leg bones and the `bottom` region in place and lets a seated passenger's hips meet the cab seat. Every other figure keeps its found crotch. A figure with no crotch found uses 46 % (`CROTCH_FALLBACK`).
-
-> [!warning] Over the size call
-> Near files are 29 to 33 KB and far files 17 to 19 KB: 298 KB for the twelve, against the 250 KB the design called for. The atlas is 140 KB at 1,024 px and 56 KB at 512 px (the lossless 1,024 px source is 309 KB); a player downloads one of the two, so the figures add 438 KB on desktop and 354 KB on phone and low. About 8.5 KB of each file is JSON (the 18 bones, five materials, 26 accessors). A near figure has 780 to 1,010 vertices for 600 triangles, because every UV island and zone border splits them.
-
-### Crowd faces
-
-Walkers draw a random face on the front of the head. Customers and jumpers keep the figure's own painted face, and so does the far figure. The faces sit in the top of the `crowd` atlas, in the face band.
-
-- **Atlas:** 64 px cells in rows 0–255 of the 1,024 px atlas (`CROWD_FACES` in `client/src/render/models/crowdFaces.ts`). Row 0 holds 16 faces, row 64 their bold versions, and row 128 the facial hair styles (moustache, beard, goatee). `art:check` fails any `ped_*` UV in rows 0–255, near or far.
-- **Drawing:** `npm run art:faces` (`tools/art/crowd_faces.ts`) redraws the band and re-encodes `crowd-1024.ktx2` and `crowd-512.ktx2`. `art:check` fails a face cell that still holds the fill colour.
-- **Pick:** `crowdFace(variant, look)` seeds from the member's look and picks one of the 16 faces. Male figures get a facial hair style for 45 % of looks. The same member keeps the same face. The GPU gets `faceLook` = face + 16 × (facial hair + 1), and `NO_FACE` (−1) for customers, jumpers and the far layer.
-- **Placement:** `faceMap` (`render/models/people.ts`) gives each vertex of the near figure its place in the face rectangle. The rectangle is centred on the head bone. Its width is the skin that faces forward at eye height, and it shrinks until both eye centres sit on surfaces within 35° of forward. Its height is 1.1 × its width. Other head skin renders as plain skin.
-- **Shading:** the fine face is drawn at normal distance. As the face gets smaller, between 36 and 18 px wide, it blends into the bold version (solid eyes, thicker mouth, sunglasses) so it reads as eye and mouth marks.
-- **Pressed face:** `ped_casual_woman` is the only figure in `PRESSED_FACES` (`tools/art/intake_core.py`). Its `pressed_face` intake step flattens the front of the narrow head so the face rectangle fits.
+The crowd figures (`ped_*.glb` and `ped_*_far.glb`) come from the purchased pack through `tools/art/pack_crowd.py`, not through intake. They use the pack character atlas (`pack_characters-{1024,512}.ktx2`) and carry the materials `pack`, `top` and `bottom`; the game tints `top` and `bottom` per person.
 
 ## Crowd clips
 
@@ -560,7 +489,7 @@ Street props are modelled in detail, then reduced to low silhouettes that share 
 npm run art:intake:dryrun
 ```
 
-Builds the mannequins (with their face parts as named objects), the kit pieces, two dressed crowd figures (`ped_casual_man`, and `ped_casual_woman` in a skirt) and a cat inside Blender (`intake_standin.py`: no downloads), runs every path of intake into `tools/art/tripo/models/_dryrun/` (a custom work directory must be inside `tools/art/tripo/`, because it is deleted first), and refreshes the fixtures in `tools/art/intake_fixtures/` that `intake.test.ts` loads and runs through the `art:check` rules. Unit tests: `python3 tools/art/intake_test.py` (plain Python, part of `npm test`).
+Builds the mannequins (with their face parts as named objects), the kit pieces and a cat inside Blender (`intake_standin.py`: no downloads), runs every path of intake into `tools/art/tripo/models/_dryrun/` (a custom work directory must be inside `tools/art/tripo/`, because it is deleted first), and refreshes the fixtures in `tools/art/intake_fixtures/` that `intake.test.ts` loads and runs through the `art:check` rules. Unit tests: `python3 tools/art/intake_test.py` (plain Python, part of `npm test`).
 
 ## Related
 

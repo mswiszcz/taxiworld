@@ -9,8 +9,7 @@ The asset name is the file name and must be in the Tripo Queue (`intake_core.QUE
 Every asset: import, stand it in the contract frame (+X forward, Z up, feet on z = 0), decimate to the family budget,
 unwrap into its slot of the shared atlas and bake the Tripo base colour there (Cycles Emit), rename to the contract and
 export `<out>/models/<name>.glb` with UVs and an untextured white material. The atlas is `<source>/<atlas>_atlas.png`,
-encoded to `<out>/textures/<atlas>-{1024,512,256}.ktx2` for the character kit and to
-`<out>/textures/crowd-{1024,512}.ktx2` for the crowd.
+encoded to `<out>/textures/<atlas>-{1024,512,256}.ktx2` for the character kit.
 
 Bodies: scaled to 1.75 m (male) or 1.68 m (female), facing checked, 18-bone armature fitted from the mesh, rigid
 segment weights, expression and eye and mouth preset shape keys when the file carries the face parts `eye_l`, `eye_r`,
@@ -20,15 +19,6 @@ keys. Pieces (hair, hats, tops, ...) are delivered already fitted on the base bo
 weighted to the same skeleton. A piece fitted on the male body is also refitted to the female skeleton as `<name>_f.glb`;
 with `--body female` intake writes only `<name>_f.glb`. A kind of `intake_core.MALE_ONLY` (beards) has no female file:
 it is not refitted and `--body female` is refused. Animals are staged to `<source>/animals/<name>.glb`.
-
-Crowd figures (`ped_<name>`): a whole dressed figure, stood like a body and never split into face parts. The same model
-is decimated to a near and a far mesh, both unwrapped into the figure's cell of the `crowd` atlas and baked together.
-The far mesh gets `intake_core.FAR_SHARE` of the cell and the front of the near head `intake_core.FACE_TEXELS` times
-the texel density of the body (`intake_core.texel_scales`). `intake_core.colour_zones` sorts the faces into skin, hair,
-top, bottom and detail; the zone texels turn neutral grey (`intake_core.neutral_texel`), the texels no face covers
-take the colour of the nearest one that is covered, each zone gets its own white material and the colours the zones
-had go to `asset.extras.zones`. Both meshes are rigged as a body, without shape keys, and written to `<out>/models/` as
-`<name>.glb` and `<name>_far.glb`.
 """
 
 import argparse
@@ -44,7 +34,6 @@ import bmesh
 import bpy
 import numpy as np
 from mathutils import Color, Matrix, Vector
-from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -56,17 +45,15 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 PAD = 6
 MARGIN = 4
 UNBAKED = (0.18, 0.18, 0.18, 1.0)
-KTX2_SIZES = {"character_kit": (1024, 512, 256), "crowd": (1024, 512)}
+KTX2_SIZES = {"character_kit": (1024, 512, 256)}
 KTX2_ENCODER = os.path.join(REPO, "tools", "art", "ktx2.sh")
 POINT_LIMIT = 60000
 WELD = 1e-5
 BAKE_LIMIT = 60000
 SURFACE_LIMIT = 6000
-CROWD_ANGLE = 89
-CROWD_PAD = 4
+PIECE_ANGLE = 89
+PIECE_PAD = 4
 TEXEL_SAMPLE = 48
-CAGE_START = 0.002
-CHART_STEP = 4.0
 FACE_COLOURS = {"eye": "#141418", "brow": "#2A1A12", "mouth": "#5A1E1E", "nose": "#FFFFFF"}
 FACE_PART = re.compile(rf"^({'|'.join((*core.FACE_PARTS, core.NOSE))})(\.\d+)?$")
 
@@ -365,9 +352,8 @@ def emit_base_colour(obj):
         links.new(emit.outputs["Emission"], out.inputs["Surface"])
 
 
-def unwrap(obj, slot, angle=60, pad=PAD, scales=None):
-    """Unwraps `obj` into `slot`. With `scales` every island is first brought to one texel density, then the UVs of
-    each face are scaled by its entry (`core.texel_scales`); faces that part ways become islands of their own."""
+def unwrap(obj, slot, angle=60, pad=PAD):
+    """Unwraps `obj` into `slot`."""
     mesh = obj.data
     for layer in list(mesh.uv_layers):
         mesh.uv_layers.remove(layer)
@@ -378,16 +364,6 @@ def unwrap(obj, slot, angle=60, pad=PAD, scales=None):
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
     bpy.ops.uv.smart_project(angle_limit=math.radians(angle), island_margin=0.0, scale_to_bounds=False)
-    if scales is not None:
-        bpy.ops.uv.select_all(action="SELECT")
-        bpy.ops.uv.average_islands_scale()
-        bpy.ops.object.mode_set(mode="OBJECT")
-        uvs = mesh.uv_layers.active.data
-        for polygon, scale in zip(mesh.polygons, scales):
-            for i in polygon.loop_indices:
-                uvs[i].uv *= scale
-        spread_charts(mesh)
-        bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.uv.select_all(action="SELECT")
     bpy.ops.uv.pack_islands(rotate=True, scale=True, margin_method="FRACTION", margin=pad / slot.size)
     bpy.ops.object.mode_set(mode="OBJECT")
@@ -396,46 +372,9 @@ def unwrap(obj, slot, angle=60, pad=PAD, scales=None):
         loop.uv = ((slot.x + u * slot.size) / core.ATLAS_SIZE, (slot.y + v * slot.size) / core.ATLAS_SIZE)
 
 
-def spread_charts(mesh):
-    """Moves every chart of `core.unfolded` to a place of its own, so that packing lays out no face on another."""
-    uvs = mesh.uv_layers.active.data
-    triangles, edges = [], {}
-    for polygon in mesh.polygons:
-        corners = [tuple(round(c, 6) for c in uvs[i].uv) for i in polygon.loop_indices]
-        triangles.append(corners)
-        for i in range(len(corners)):
-            edges.setdefault(frozenset((corners[i], corners[(i + 1) % len(corners)])), []).append(polygon.index)
-    links = [set() for _ in triangles]
-    for faces in edges.values():
-        for face in faces:
-            links[face].update(other for other in faces if other != face)
-    for polygon, chart in zip(mesh.polygons, core.unfolded(triangles, links)):
-        for i in polygon.loop_indices:
-            uvs[i].uv.x += CHART_STEP * chart
-
-
-def clear_cage(low, count, reach):
-    """A bake cage for the joined crowd `low`: each vertex pushed out along its normal by `reach`, or by half the gap
-    when another part of the same half (the first `count` faces, or the rest) lies nearer, so a forearm that hangs
-    beside the hip is not baked with the colour of the hip."""
-    mesh = low.data
-    points = [vertex.co.copy() for vertex in mesh.vertices]
-    cage = low.copy()
-    cage.data = mesh.copy()
-    cage.name = "cage"
-    bpy.context.scene.collection.objects.link(cage)
-    for polygons in (mesh.polygons[:count], mesh.polygons[count:]):
-        tree = BVHTree.FromPolygons(points, [tuple(polygon.vertices) for polygon in polygons])
-        for index in {i for polygon in polygons for i in polygon.vertices}:
-            normal = mesh.vertices[index].normal
-            _, _, _, gap = tree.ray_cast(points[index] + normal * CAGE_START, normal, 2 * reach)
-            cage.data.vertices[index].co = points[index] + normal * (reach if gap is None else min(reach, gap / 2))
-    return cage
-
-
-def bake(low, high, image, extrusion, cage=None):
+def bake(low, high, image, extrusion):
     """Bakes the colour of `high` onto `low` in passes from a wide cage to a tight one; a later pass overwrites what it
-    hits. With a `cage` object the tight pass uses it instead, and takes the outermost surface inside it."""
+    hits."""
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
@@ -445,21 +384,16 @@ def bake(low, high, image, extrusion, cage=None):
     low.data.materials.append(bake_material(image))
     select_only(high, low, active=low)
     for size, reach in ((extrusion * 4, extrusion * 12), (extrusion, extrusion * 3)):
-        own = cage is not None and size == extrusion
         bpy.ops.object.bake(
             type="EMIT",
             use_selected_to_active=True,
-            use_cage=own,
-            cage_object=cage.name if own else "",
-            cage_extrusion=0.0 if own else size,
-            max_ray_distance=extrusion * 12 if own else reach,
+            cage_extrusion=size,
+            max_ray_distance=reach,
             margin=MARGIN,
             margin_type="EXTEND",
             use_clear=False,
             target="IMAGE_TEXTURES",
         )
-    if cage is not None:
-        bpy.data.objects.remove(cage)
 
 
 def stage_atlas(image, path, encode_to, scratch):
@@ -638,7 +572,7 @@ def reference_skeleton(out, body):
 
 def export_checked(root, output, models, scratch, family, fit=None, zones=None, packed=False):
     """Exports `root` as `<output>.glb` into scratch, marks it with its zone colours and a female piece with how it
-    was fitted, packs the vertex data when `packed` (`core.quantized`, crowd figures and kit pieces), and runs the art:check rules
+    was fitted, packs the vertex data when `packed` (`core.quantized`, kit pieces), and runs the art:check rules
     on it; returns (staged, final)."""
     filename = f"{output}.glb"
     staged = os.path.join(scratch, filename)
@@ -809,120 +743,6 @@ def projected(low, material):
     mesh.materials.append(plain(material, "#FFFFFF"))
 
 
-def halves(low, count):
-    """The joined `low` cut back into its first `count` faces and the rest, as two objects."""
-    rest = low.copy()
-    rest.data = low.data.copy()
-    bpy.context.scene.collection.objects.link(rest)
-    for obj, doomed in ((low, lambda index: index >= count), (rest, lambda index: index < count)):
-        bm = bmesh.new()
-        bm.from_mesh(obj.data)
-        bmesh.ops.delete(bm, geom=[face for face in bm.faces if doomed(face.index)], context="FACES")
-        bm.to_mesh(obj.data)
-        bm.free()
-    return low, rest
-
-
-def main_surface(high, share):
-    """A welded copy of `high` without the loose shells too small to model (`core.main_shells`): what a near or far
-    mesh is decimated from. Tripo splits vertices along UV seams and hard edges, so they are welded first."""
-    main = high.copy()
-    main.data = high.data.copy()
-    main.name = main.data.name = "main"
-    bpy.context.scene.collection.objects.link(main)
-    bm = bmesh.new()
-    bm.from_mesh(main.data)
-    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=WELD)
-    shells = loose_shells(bm)
-    areas = [sum(face.calc_area() for face in {face for vertex in shell for face in vertex.link_faces}) for shell in shells]
-    kept = set(core.main_shells(areas, share))
-    bmesh.ops.delete(bm, geom=[v for i, shell in enumerate(shells) if i not in kept for v in shell], context="VERTS")
-    bm.to_mesh(main.data)
-    bm.free()
-    return main, len(kept), len(shells)
-
-
-def press_face(high):
-    """Moves `high`'s vertices to `core.pressed_face`, in world space."""
-    world = high.matrix_world
-    points = [tuple(world @ v.co) for v in high.data.vertices]
-    fronts = core.pressed_face(points, core.crowd_landmarks(points))
-    inverse = world.inverted()
-    for vertex, point, x in zip(high.data.vertices, points, fronts):
-        vertex.co = inverse @ Vector((x, point[1], point[2]))
-    high.data.update()
-
-
-def crowd_figure(name, high, args, budgets, slot):
-    """Writes a stood dressed figure as `<name>.glb` and `<name>_far.glb` with colour zones; see the module docstring."""
-    spec = core.KINDS["ped"]
-    far_name = f"{name}{core.FAR_SUFFIX}"
-    family, budget = core.family_for_kind(budgets, "ped")
-    far_family, far_budget = core.family_of(budgets, f"{far_name}.glb")
-    if name in core.PRESSED_FACES:
-        press_face(high)
-        print(f"intake: {name} face pressed flat")
-    meshes = []
-    for label, tris, share in (("near", budget["trisPerRoot"], core.MAIN_SHELL), ("far", far_budget["trisPerRoot"], core.FAR_SHELL)):
-        main, kept, shells = main_surface(high, share)
-        meshes.append(decimated(main, tris, label))
-        bpy.data.objects.remove(main)
-        print(f"intake: {name} {label} modelled from {kept} of {shells} loose shells; the rest are baked on")
-    near, far = meshes
-    landmarks = core.crowd_landmarks(points_of([near]))
-    count = len(near.data.polygons)
-    low = join("low", [near, far])
-    image, atlas_path = load_atlas(args.source, spec.atlas, slot)
-    polygons = low.data.polygons
-    shown = [
-        polygon.center.z > landmarks.neck_top and polygon.center.x > landmarks.cx and polygon.normal.x > 0
-        for polygon in polygons
-    ]
-    unwrap(low, slot, CROWD_ANGLE, CROWD_PAD, core.texel_scales([polygon.area for polygon in polygons], shown, count))
-    extrusion = 0.012 * landmarks.height
-    bake(low, high, image, extrusion, clear_cage(low, count, 4 * extrusion))
-    bpy.data.objects.remove(high)
-
-    grid, cell = slot_cell(image, slot)
-    owner = face_texels(low.data, slot)
-    faces = baked_faces(low.data, slot, cell, owner)
-    zones = core.colour_zones(faces, landmarks, landmarks.height)
-    problem = core.zones_problem(name, zones[:count]) or core.zones_problem(far_name, zones[count:])
-    if problem:
-        fail(problem)
-    medians = core.zone_medians(faces, zones)
-    flat = set(range(len(zones))) - core.marked_faces(faces, zones, landmarks, landmarks.height)
-    neutral_zones(cell, owner, zones, medians, flat, 0)
-    store_cell(image, slot, grid, flooded(cell, owner))
-    colours = core.zone_colours(faces, zones)
-    zone_materials(low.data, zones, (*core.ZONES, core.DETAIL))
-    near, far = halves(low, count)
-
-    bones = core.skeleton(landmarks)
-    root = bpy.data.objects.new(name, None)
-    bpy.context.scene.collection.objects.link(root)
-    rig = build_armature(bones, root)
-    models = os.path.join(args.out, "models")
-    scratch = staging(models)
-    written = []
-    for output, obj, own in ((name, near, family), (far_name, far, far_family)):
-        root.name = output
-        obj.name = obj.data.name = spec.mesh
-        obj.parent = rig
-        skin(obj, bones, rig, landmarks.height)
-        written.append((*export_checked(root, output, models, scratch, own, zones=colours, packed=True), triangles(root), own))
-        mesh = obj.data
-        bpy.data.objects.remove(obj)
-        bpy.data.meshes.remove(mesh)
-    publish([*(move[:2] for move in written), *stage_atlas(image, atlas_path, os.path.join(args.out, "textures"), scratch)], scratch)
-    for _, path, tris, own in written:
-        print(
-            f"intake: {os.path.basename(path)} {tris} tris ({own} budget {budgets['families'][own]['trisPerRoot']}), "
-            f"{os.path.getsize(path)} bytes, atlas slot {slot}"
-        )
-    print(f"intake: zones {', '.join(f'{zone} {colour}' for zone, colour in colours.items())}")
-
-
 def main():
     args = parse()
     name = os.path.splitext(os.path.basename(args.input))[0]
@@ -945,9 +765,9 @@ def main():
     female_points = reference_skeleton(args.out, "female") if core.refits(kind, args.body) else None
     output = f"{name}_f" if piece and args.body == "female" else name
     objects = import_meshes(os.path.abspath(args.input))
-    parts = [] if kind == "ped" else [o for o in objects if FACE_PART.match(o.name)]
+    parts = [o for o in objects if FACE_PART.match(o.name)]
     high = join("high", [o for o in objects if o not in parts])
-    if kind in ("body", "animal", "ped"):
+    if kind in ("body", "animal"):
         stand_body(name, kind, [high, *parts], args)
     else:
         lm = core.fit_landmarks(body_points)
@@ -973,8 +793,6 @@ def main():
     if tri_count(high) > BAKE_LIMIT:
         raw, high = high, decimated(high, BAKE_LIMIT, "high")
         bpy.data.objects.remove(raw)
-    if kind == "ped":
-        return crowd_figure(name, high, args, budgets, slot)
     low = collapsed(high, budget["trisPerRoot"], "low", welded=True) if piece else None
     if piece and low is None:
         print(f"intake: {name} does not collapse to the budget welded: decimated with Tripo's split seams")
@@ -984,7 +802,7 @@ def main():
         projected(low, spec.material)
     else:
         image, atlas_path = load_atlas(args.source, spec.atlas, slot)
-        unwrap(low, slot, *((CROWD_ANGLE, CROWD_PAD) if piece else ()))
+        unwrap(low, slot, *((PIECE_ANGLE, PIECE_PAD) if piece else ()))
         height = max(v.co.z for v in low.data.vertices) - min(v.co.z for v in low.data.vertices)
         bake(low, high, image, extrusion=0.012 * height)
         zones = tinted(low, image, slot, spec.material) if piece else None

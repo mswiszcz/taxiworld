@@ -6,7 +6,6 @@ import { PNG } from "pngjs";
 import type { Mesh } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { checkAtlasCells, type AtlasLayout } from "./atlasCells.ts";
-import { faceBandProblems, faceCellProblems } from "./crowd_faces.ts";
 import { checkSkinCells, checkSkinUvs, type SkinSheet } from "./skinCells.ts";
 import { currentStamp, skinFiles } from "./skinEncode.ts";
 import { checkSkinStamp, type SkinStamp } from "./skinSheet.ts";
@@ -51,7 +50,6 @@ function loadTextures(dir: string): TextureReport[] {
 
 const ATLAS_LAYOUT = "tools/art/source/props_atlas.json";
 const ATLAS_PNG = "tools/art/source/props_atlas.png";
-const CROWD_ATLAS_PNG = "tools/art/source/crowd_atlas.png";
 
 async function modelSurface(path: string): Promise<{ positions: number[]; uvs: number[] }> {
   const gltf = await new GLTFLoader().parseAsync(arrayBuffer(readFileSync(path)), "");
@@ -71,25 +69,6 @@ async function modelSurface(path: string): Promise<{ positions: number[]; uvs: n
     triangles.dispose();
   });
   return { positions, uvs };
-}
-
-async function crowdUvs(dir: string): Promise<Record<string, number[]>> {
-  const files = readdirSync(dir).filter((file) => /^ped_.*\.glb$/.test(file));
-  const entries = await Promise.all(
-    files.map(async (file) => {
-      const gltf = await new GLTFLoader().parseAsync(
-        arrayBuffer(readFileSync(join(dir, file))),
-        "",
-      );
-      const uvs: number[] = [];
-      gltf.scene.traverse((node) => {
-        const uv = (node as Mesh).isMesh ? (node as Mesh).geometry.getAttribute("uv") : undefined;
-        for (let i = 0; uv && i < uv.count; i++) uvs.push(uv.getX(i), uv.getY(i));
-      });
-      return [basename(file, ".glb"), uvs] as const;
-    }),
-  );
-  return Object.fromEntries(entries);
 }
 
 export async function checkAtlas(repo = REPO): Promise<string[]> {
@@ -162,8 +141,6 @@ export async function checkArt(repo = REPO): Promise<string[]> {
     ...checkTextures(loadTextures(publicDir), budgets),
     ...(await checkAtlas(repo)),
     ...(await checkSkins(repo)),
-    ...faceCellProblems(PNG.sync.read(readFileSync(join(repo, CROWD_ATLAS_PNG)))),
-    ...faceBandProblems(await crowdUvs(join(publicDir, "models"))),
     ...(await checkTreeTrunks(repo)),
   ];
 }

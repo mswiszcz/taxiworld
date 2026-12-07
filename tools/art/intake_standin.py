@@ -1,13 +1,11 @@
-"""Stand-in Tripo deliveries for intake.py: both mannequins, every kit piece of the Tripo Queue, two dressed crowd
-figures and a cat, no downloads.
+"""Stand-in Tripo deliveries for intake.py: both mannequins, every kit piece of the Tripo Queue and a cat, no downloads.
 
 Run: Blender --background --factory-startup --python tools/art/intake_standin.py -- <out_dir>
 
 Writes the way Tripo exports: a body GLB looks at +X (in Blender too), at its own size and off-centre, with one textured
 material in a neutral light skin tone. The face parts `eye_l`, `eye_r`, `brow_l`, `brow_r`, `mouth` and `nose` travel in
 the body file. Pieces are built straight in the contract frame, as if fitted on `body_base_male`, each in one light
-colour so tints read; silhouettes tell them apart, detail does not. A crowd figure is a mannequin wearing some of those
-pieces in loud colours, delivered whole as `ped_<name>.glb`.
+colour so tints read; silhouettes tell them apart, detail does not.
 """
 
 import math
@@ -27,13 +25,8 @@ SIZE_IN_TRIPO = 1.31
 OFFSET_IN_TRIPO = Vector((0.3, 0.2, 0.15))
 SKIN = (0.93, 0.85, 0.78)
 CLOTH = (0.88, 0.88, 0.86)
-BROWN = (0.25, 0.12, 0.05)
 ORANGE = (0.9, 0.4, 0.1)
 WHITE = (0.95, 0.95, 0.95)
-BLUE = (0.1, 0.25, 0.8)
-RED = (0.8, 0.05, 0.05)
-PINK = (0.9, 0.35, 0.55)
-GREY = (0.4, 0.4, 0.42)
 ARM_ANGLE = math.radians(35)
 
 
@@ -693,27 +686,6 @@ def built(build):
     return bm
 
 
-CROWD = {
-    "ped_casual_man": (
-        1.75,
-        MALE,
-        ((hair_neat, BROWN), (top_tshirt, ORANGE), (chest_panel, WHITE), (bottom_jeans, BLUE), (shoes_sneakers, RED)),
-    ),
-    "ped_casual_woman": (1.68, FEMALE, ((hair_bob, BROWN), (top_tshirt, PINK), (bottom_pleated_skirt, GREY))),
-}
-
-
-def ped(name, height, figure, outfit, folder):
-    """A dressed crowd figure: the mannequin under stand-in pieces, each in one colour, exported as Tripo would."""
-    reset()
-    objects = [new_object("tripo_figure", mannequin_bm(figure), coloured("tripo_skin", SKIN))]
-    for build, rgb in outfit:
-        objects.append(new_object(build.__name__, built(build), coloured(f"tripo_{build.__name__}", rgb)))
-    for obj in objects:
-        obj.data.transform(Matrix.Translation(OFFSET_IN_TRIPO) @ Matrix.Scale(SIZE_IN_TRIPO * height / 1.75, 4))
-    export(objects, os.path.join(folder, f"{name}.glb"))
-
-
 TWO_COLOUR = {"top_tshirt": ((top_tshirt, ORANGE), (chest_panel, WHITE))}
 
 
@@ -750,8 +722,6 @@ def main():
         piece(name, built(build), folder)
     for name, outfit in TWO_COLOUR.items():
         two_colour(name, outfit, folder)
-    for name, (height, figure, outfit) in CROWD.items():
-        ped(name, height, figure, outfit, folder)
     cat(folder)
 
 
