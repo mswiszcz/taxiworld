@@ -248,6 +248,7 @@ describe("CarPredictor with traffic", () => {
     x,
     y: 0,
     z: level.z,
+    heading: 0,
     vx: 0,
     vy: 0,
     lift: 0,
@@ -347,6 +348,73 @@ describe("CarPredictor with traffic", () => {
       );
     });
   });
+
+  function contactsPerStep(predictor: CarPredictor, steps: DriveInput[], from = 1) {
+    return steps.map((step, i) => {
+      predictor.applyInput(from + i, step);
+      return [...predictor.contacts];
+    });
+  }
+
+  describe("when overtaking a car 3 m to the side", () => {
+    it("passes it untouched", () => {
+      const predictor = new CarPredictor(spec, flat, { ...snapshotOf(level), vx: 25 });
+      predictor.setTraffic([parked(2, { y: 3, vx: 10 })]);
+      expect(contactsPerStep(predictor, coast).flat()).toEqual([]);
+      expect(predictor.state.y).toBe(drive([], 25, coast).state.y);
+      expect(predictor.state.x).toBe(drive([], 25, coast).state.x);
+    });
+  });
+
+  describe("when ramming a car", () => {
+    it("reports one new knock", () => {
+      const predictor = new CarPredictor(spec, flat, { ...snapshotOf(level), vx: 15 });
+      predictor.setTraffic([parked(6)]);
+      const steps = contactsPerStep(predictor, coast);
+      const hit = steps.findIndex((contacts) => contacts.length > 0);
+      const contacts = steps.flat();
+      expect(contacts).toHaveLength(1);
+      expect(contacts[0]).toMatchObject({ id: 1, knocked: true });
+      expect(contacts[0]!.closing).toBeCloseTo(drive([], 15, coast.slice(0, hit + 1)).state.vx);
+      expect(contacts[0]!.after.vx).toBeGreaterThan(0);
+    });
+
+    it("clears contacts on an empty step", () => {
+      const predictor = drive([parked(6)], 15, coast);
+      expect(predictor.contacts).toEqual([]);
+    });
+  });
+
+  describe("when touching a car gently", () => {
+    it("reports a contact without a knock", () => {
+      const predictor = new CarPredictor(spec, flat, { ...snapshotOf(level), vx: 0.5 });
+      predictor.setTraffic([parked(4.38)]);
+      predictor.applyInput(1, coast[0]!);
+      expect(predictor.contacts).toMatchObject([{ id: 1, knocked: false }]);
+    });
+  });
+
+  describe("when reconcile replays a contact", () => {
+    it("keeps an empty list empty", () => {
+      const predictor = drive([parked(6)], 15, coast);
+      const early = drive([parked(6)], 15, coast.slice(0, 2)).state;
+      predictor.reconcile(snapshotOf(early), 2, []);
+      expect(predictor.contacts).toEqual([]);
+    });
+
+    it("keeps the last step's contacts", () => {
+      const predictor = new CarPredictor(spec, flat, { ...snapshotOf(level), vx: 15 });
+      predictor.setTraffic([parked(6)]);
+      const steps = contactsPerStep(predictor, coast);
+      const hit = steps.findIndex((contacts) => contacts.length > 0);
+      const replayed = drive([parked(6)], 15, coast.slice(0, hit + 1));
+      const reported = [...replayed.contacts];
+      const early = drive([parked(6)], 15, coast.slice(0, 1)).state;
+      replayed.reconcile(snapshotOf(early), 1, []);
+      expect(replayed.contacts).toEqual(reported);
+      expect(reported).toHaveLength(1);
+    });
+  });
 });
 
 describe("TrafficTrack", () => {
@@ -383,6 +451,12 @@ describe("TrafficTrack", () => {
       waterLevel: -1,
       heights: encodeHeights(Array.from({ length: 121 }, () => 0)),
     },
+  });
+
+  it("keeps the car's heading", () => {
+    expect(new TrafficTrack(world).observe(10, [{ ...car(-100), heading: 1.2 }])[0]!.heading).toBe(
+      1.2,
+    );
   });
 
   it("derives velocity from server ticks", () => {

@@ -22,6 +22,8 @@ export const TRAFFIC_CONTACT_BODY = {
   minKick: 1.5,
   airborne: 1.2,
 } as const;
+export const CAR_WIDTH_SHARE = 0.46;
+export const TRAFFIC_FLING = { base: 1.3, perKick: 0.06, maxSpeed: 45 } as const;
 
 export const PICKUP_RADIUS = 9;
 export const DROPOFF_RADIUS = 14;

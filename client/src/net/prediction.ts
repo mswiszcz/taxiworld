@@ -2,7 +2,9 @@ import {
   DECK_STEP,
   TICK_DT,
   applyEffects,
+  carContact,
   createCarState,
+  flungVelocity,
   resolveCarPair,
   stepCar,
   tickEffects,
@@ -33,10 +35,21 @@ export interface TrafficBody {
   x: number;
   y: number;
   z: number;
+  heading: number;
   vx: number;
   vy: number;
   lift: number;
   knocked: boolean;
+}
+
+export interface TrafficContact {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  closing: number;
+  knocked: boolean;
+  after: { x: number; y: number; vx: number; vy: number };
 }
 
 interface Tracked {
@@ -73,6 +86,7 @@ export class CarPredictor {
   private traffic: readonly TrafficBody[] = [];
   private knocked = new Map<number, number>();
   private ackedKnocks: ReadonlyMap<number, number> = new Map();
+  private touched: TrafficContact[] = [];
   readonly offset: CorrectionOffset = { x: 0, y: 0, z: 0, heading: 0 };
 
   constructor(
@@ -97,12 +111,21 @@ export class CarPredictor {
     return this.pending.length;
   }
 
+  get contacts(): readonly TrafficContact[] {
+    return this.touched;
+  }
+
+  get trafficBodies(): readonly TrafficBody[] {
+    return this.traffic;
+  }
+
   setTraffic(traffic: readonly TrafficBody[]): void {
     this.traffic = traffic;
   }
 
   applyInput(seq: number, input: DriveInput): StepResult {
-    const result = this.step(input, this.pending.length + 1);
+    this.touched = [];
+    const result = this.step(input, this.pending.length + 1, this.touched);
     this.pending.push({ seq, input, after: { ...this.car }, knocked: new Map(this.knocked) });
     return result;
   }
@@ -144,14 +167,14 @@ export class CarPredictor {
     this.offset.heading *= keep;
   }
 
-  private step(input: DriveInput, ticksAhead: number): StepResult {
+  private step(input: DriveInput, ticksAhead: number, touched?: TrafficContact[]): StepResult {
     const driven = applyEffects(this.spec, input, this.effects);
     const result = stepCar(this.car, driven.input, driven.spec, this.world, TICK_DT);
     this.effects = tickEffects(this.effects, TICK_DT);
     this.forgetKnocks();
     const body = applyEffects(this.spec, input, this.effects).spec;
     const { x, y } = this.car;
-    this.meetTraffic(body, Math.min(ticksAhead * TICK_DT, TRAFFIC_CONTACT.lead));
+    this.meetTraffic(body, Math.min(ticksAhead * TICK_DT, TRAFFIC_CONTACT.lead), touched);
     this.world.resolveShore(this.car, x, y, body.radius);
     return result;
   }
@@ -168,17 +191,32 @@ export class CarPredictor {
     }
   }
 
-  private meetTraffic(body: Pick<CarSpec, "radius" | "mass">, ahead: number): void {
+  private meetTraffic(
+    body: Pick<CarSpec, "radius" | "mass">,
+    ahead: number,
+    touched?: TrafficContact[],
+  ): void {
     const reach = body.radius + TRAFFIC_CONTACT.heavy.radius;
     for (const car of this.traffic) {
       if (car.lift > TRAFFIC_CONTACT.airborne || this.knocked.has(car.id)) continue;
       const x = car.x + car.vx * ahead;
       const y = car.y + car.vy * ahead;
       if (Math.abs(x - this.car.x) >= reach || Math.abs(y - this.car.y) >= reach) continue;
-      const other = { ...this.car, x, y, z: car.z, vx: car.vx, vy: car.vy };
+      const other = { ...this.car, x, y, z: car.z, heading: car.heading, vx: car.vx, vy: car.vy };
+      const touch = carContact(this.car, body.radius, other, TRAFFIC_CONTACT.knocked.radius);
       const trial = { ...other };
       const pushed = { ...this.car };
-      if (!resolveCarPair(pushed, body, trial, TRAFFIC_CONTACT.knocked)) continue;
+      if (!touch || !resolveCarPair(pushed, body, trial, TRAFFIC_CONTACT.knocked)) continue;
+      const contact: TrafficContact = {
+        id: car.id,
+        x: touch.x,
+        y: touch.y,
+        z: this.car.z,
+        closing: (this.car.vx - car.vx) * touch.nx + (this.car.vy - car.vy) * touch.ny,
+        knocked: false,
+        after: { x, y, vx: car.vx, vy: car.vy },
+      };
+      touched?.push(contact);
       if (car.knocked) {
         this.car = pushed;
         continue;
@@ -190,6 +228,8 @@ export class CarPredictor {
       }
       this.car = pushed;
       this.knocked.set(car.id, TRAFFIC_CONTACT.memory);
+      contact.knocked = true;
+      contact.after = { x: trial.x, y: trial.y, ...flungVelocity(other, trial) };
     }
   }
 
@@ -231,7 +271,7 @@ export class TrafficTrack {
 
   observe(tick: number, cars: readonly TrafficView[]): TrafficBody[] {
     const seen = new Map<number, Tracked>();
-    const bodies = cars.map(({ id, x, y, lift, knocked, deck }) => {
+    const bodies = cars.map(({ id, x, y, heading, lift, knocked, deck }) => {
       const before = this.seen.get(id);
       const from = before ? before.z + DECK_STEP : Infinity;
       const z =
@@ -245,6 +285,7 @@ export class TrafficTrack {
         x,
         y,
         z,
+        heading,
         vx: moving ? (x - before.x) / seconds : 0,
         vy: moving ? (y - before.y) / seconds : 0,
         lift,

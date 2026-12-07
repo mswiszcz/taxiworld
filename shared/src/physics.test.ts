@@ -6,6 +6,8 @@ import {
   CollisionWorld,
   IDLE_INPUT,
   bridgeSpans,
+  carContact,
+  flungVelocity,
   type BridgeSpan,
   type BridgeStation,
   NITRO,
@@ -16,6 +18,7 @@ import {
   stepCar,
   type DriveInput,
 } from "./physics.ts";
+import { CAR_WIDTH_SHARE } from "./constants.ts";
 import { CARS } from "./roster.ts";
 import { distanceToSegment } from "./perimeter.ts";
 import { encodeHeights } from "./terrain.ts";
@@ -555,6 +558,109 @@ describe("resolveCarPair", () => {
     resolveCarPair(a, spec, b, spec);
     expect(b.vx).toBeGreaterThan(0);
     expect(a.vx).toBeLessThan(20);
+  });
+
+  describe("when passing 3 m to the side", () => {
+    it("leaves both cars alone", () => {
+      const a = { ...createCarState([0, 0]), vx: 20 };
+      const b = createCarState([0, 3]);
+      const before = [{ ...a }, { ...b }];
+      expect(resolveCarPair(a, spec, b, spec)).toBe(false);
+      expect([a, b]).toEqual(before);
+    });
+  });
+
+  describe("when overlapping side by side", () => {
+    it("pushes apart sideways only", () => {
+      const a = createCarState([0, 0]);
+      const b = createCarState([1, 1.5]);
+      expect(resolveCarPair(a, spec, b, spec)).toBe(true);
+      expect([a.x, b.x]).toEqual([0, 1]);
+      expect(b.y - a.y).toBeCloseTo(2 * spec.radius * CAR_WIDTH_SHARE);
+    });
+  });
+
+  it("keeps both headings", () => {
+    const a = { ...createCarState([0, 0], 0.3), vx: 20 };
+    const b = createCarState([3, 1], -1.2);
+    expect(resolveCarPair(a, spec, b, spec)).toBe(true);
+    expect([a.heading, b.heading]).toEqual([0.3, -1.2]);
+  });
+});
+
+describe("carContact", () => {
+  const car = (x: number, y: number, heading = 0) => ({ x, y, heading });
+  const r = spec.radius;
+
+  it("touches nose to tail at both radii", () => {
+    expect(carContact(car(0, 0), r, car(2 * r - 0.01, 0), r)).not.toBeNull();
+    expect(carContact(car(0, 0), r, car(2 * r + 0.01, 0), r)).toBeNull();
+  });
+
+  it("touches side by side under both widths", () => {
+    expect(carContact(car(0, 0), r, car(0.5, 2), r)?.ny).toBeCloseTo(1);
+    expect(carContact(car(0, 0), r, car(0, 2.5), r)).toBeNull();
+  });
+
+  it("pushes a T-bone along the striker", () => {
+    const heading = Math.PI / 3;
+    const contact = carContact(
+      car(0, 0, heading),
+      r,
+      car(3 * Math.cos(heading), 3 * Math.sin(heading), heading + Math.PI / 2),
+      r,
+    );
+    expect(contact?.nx).toBeCloseTo(Math.cos(heading));
+    expect(contact?.ny).toBeCloseTo(Math.sin(heading));
+  });
+
+  it("reports slack as negative overlap", () => {
+    const contact = carContact(car(0, 0), r, car(0, 2.2), r, 0.5);
+    expect(contact?.overlap).toBeCloseTo(2 * r * CAR_WIDTH_SHARE - 2.2);
+    expect(contact?.y).toBeCloseTo(1.1);
+  });
+
+  describe("when the axes cross", () => {
+    it("falls back to the centres", () => {
+      const contact = carContact(car(0, 0), r, car(0.5, 0, Math.PI / 2), r);
+      expect(contact).toEqual({ nx: 1, ny: 0, overlap: 2 * r - 0.5, x: 0.25, y: 0 });
+    });
+  });
+
+  describe("with a smaller car", () => {
+    it("shrinks length and width", () => {
+      const small = CARS.tuktuk.radius;
+      expect(carContact(car(0, 0), r, car(r + small - 0.01, 0), small)).not.toBeNull();
+      expect(carContact(car(0, 0), r, car(r + small + 0.01, 0), small)).toBeNull();
+      const side = (r + small) * CAR_WIDTH_SHARE;
+      expect(carContact(car(0, 0), r, car(0, side - 0.01), small)).not.toBeNull();
+      expect(carContact(car(0, 0), r, car(0, side + 0.01), small)).toBeNull();
+    });
+  });
+
+  describe("with a zero radius", () => {
+    it("still finds a normal", () => {
+      expect(carContact(car(0, 0), 0, car(0, 0), 0, 1)).toEqual({
+        nx: 1,
+        ny: 0,
+        overlap: 0,
+        x: 0,
+        y: 0,
+      });
+    });
+  });
+});
+
+describe("flungVelocity", () => {
+  it("scales a 10 m/s kick by 1.9", () => {
+    const flung = flungVelocity({ vx: 5, vy: 0 }, { vx: 5, vy: 10 });
+    expect(flung.vx).toBeCloseTo(5);
+    expect(flung.vy).toBeCloseTo(19);
+  });
+
+  it("caps the result at 45 m/s", () => {
+    const flung = flungVelocity({ vx: 0, vy: 0 }, { vx: 30, vy: 30 });
+    expect(Math.hypot(flung.vx, flung.vy)).toBeCloseTo(45);
   });
 });
 
