@@ -24,10 +24,8 @@ export function corniceQuads(
   finish: ProfileFinish,
   { plots }: SlicePlots,
 ): Quad[] {
-  const raised = plots.flatMap(({ look, spans: own }) =>
-    look.course > 0
-      ? [{ height: look.course, spans: spans.map((open, i) => clipSpans(open, own[i]!)) }]
-      : [],
+  const raised = plots.flatMap(({ course, spans: own }) =>
+    course > 0 ? [{ height: course, spans: spans.map((open, i) => clipSpans(open, own[i]!)) }] : [],
   );
   const level = spans.map((open, i) =>
     raised.reduce((kept, { spans: steps }) => withoutSpans(kept, steps[i]!), [...open]),

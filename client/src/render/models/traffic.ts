@@ -8,6 +8,7 @@ import {
   type BufferGeometry,
   type Object3D,
 } from "three";
+import { isTrafficBus } from "@taxiworld/shared";
 import type { Footprint } from "../contactShadows.ts";
 import { DEFAULT_AXLES, type Axles } from "../groundTilt.ts";
 import { carLamps, type CarLamp } from "../lampHalos.ts";
@@ -29,7 +30,6 @@ export type TrafficVariant = (typeof TRAFFIC_VARIANTS)[number];
 const CARS: readonly TrafficVariant[] = TRAFFIC_VARIANTS.slice(0, 5);
 const PALETTE = ["#e2231a", "#2f6fe0", "#f2f2f2", "#19b5a5", "#8a4fd8", "#ff8a00"];
 const BLACK_CAB = "#1b1b1f";
-const BUS_EVERY = 9;
 const BLACK_CAB_EVERY = 7;
 const AXLE_SPREAD = 0.32;
 const TRACK_SPREAD = 0.4;
@@ -65,7 +65,7 @@ export interface TrafficLook {
 }
 
 export function trafficLook(id: number): TrafficLook {
-  if (id % BUS_EVERY === 4) return { variant: "bus", color: "#ffffff" };
+  if (isTrafficBus(id)) return { variant: "bus", color: "#ffffff" };
   if (id % BLACK_CAB_EVERY === 2) return { variant: "blackcab", color: BLACK_CAB };
   return {
     variant: CARS[id % CARS.length]!,

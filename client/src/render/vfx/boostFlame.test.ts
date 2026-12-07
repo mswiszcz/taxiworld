@@ -29,7 +29,7 @@ describe("BoostEnvelope", () => {
     });
   });
 
-  describe("with a dash", () => {
+  describe("with a burn onset", () => {
     it("pops, and the pop dies away", () => {
       const envelope = new BoostEnvelope();
       envelope.update(true, true, STEP, false);

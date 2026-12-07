@@ -2,11 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   BumpWatch,
   ComicWords,
+  TrafficHits,
   WallWatch,
   WordPool,
   comicWord,
   everyWord,
   propHitKind,
+  trafficBump,
   wordFrame,
   wordShare,
   type Bump,
@@ -37,7 +39,8 @@ const body = (overrides: Partial<BumpBody> = {}): BumpBody => ({
   z: 0,
   vx: 0,
   vy: 0,
-  radius: 2.2,
+  heading: 0,
+  body: { radius: 2.2 },
   ...overrides,
 });
 
@@ -184,7 +187,7 @@ describe("BumpWatch", () => {
   it("reports cabs closing into contact", () => {
     const { watch, own, other, out } = head();
     expect(watch.update([own, other], out)).toEqual([
-      { source: 7, own: true, seed: 3 * 7919 + 7, x: 2, y: 0, z: 0 },
+      { source: 7, own: true, seed: 3 * 7919 + 7, x: 2, y: 0, z: 0, closing: 10 },
     ]);
   });
 
@@ -219,6 +222,87 @@ describe("BumpWatch", () => {
     const { watch, own, other, out } = head();
     const [bump] = watch.update([{ ...own, own: false, traffic: true, source: -5 }, other], out);
     expect(bump?.source).toBe(3);
+  });
+
+  it("ignores side pass with air between", () => {
+    const watch = new BumpWatch();
+    const out: Bump[] = [];
+    const own = body({ source: 7, own: true, vy: 5 });
+    expect(watch.update([own, body({ source: 3, y: 3 })], out)).toHaveLength(0);
+  });
+
+  it("reports cabs side by side in contact", () => {
+    const watch = new BumpWatch();
+    const out: Bump[] = [];
+    const own = body({ source: 7, own: true, vy: 5 });
+    expect(watch.update([own, body({ source: 3, y: 1.8 })], out)).toHaveLength(1);
+  });
+
+  it("ignores the own cab against traffic", () => {
+    const { watch, own, out } = head();
+    const traffic = body({ source: -4, traffic: true, x: 4 });
+    expect(watch.update([own, traffic], out)).toHaveLength(0);
+  });
+
+  it("reports a remote cab against traffic", () => {
+    const { watch, out } = head();
+    const remote = body({ source: 8, vx: 5 });
+    const traffic = body({ source: -4, traffic: true, x: 4 });
+    expect(watch.update([remote, traffic], out)).toHaveLength(1);
+  });
+});
+
+describe("trafficBump", () => {
+  const contact = { id: 4, x: 2, y: 0, z: 1, closing: 12 };
+
+  it("ignores contact below closing speed", () => {
+    expect(trafficBump({ ...contact, closing: 2.9 }, 7)).toBeUndefined();
+  });
+
+  it("reports a contact closing at speed", () => {
+    expect(trafficBump(contact, 7)).toEqual({
+      source: 7,
+      own: true,
+      seed: 7 * 7919 + 4,
+      x: 2,
+      y: 0,
+      z: 1,
+      closing: 12,
+    });
+  });
+});
+
+describe("TrafficHits", () => {
+  const touch = (closing: number, id = 4) => ({ id, x: 2, y: 0, z: 1, closing });
+  const run = (hits: TrafficHits, steps: ReturnType<typeof touch>[][]) =>
+    steps.flatMap((contacts) => [...hits.update(contacts, 7, [])]);
+
+  it("bumps once while touching", () => {
+    expect(run(new TrafficHits(), [[touch(12)], [touch(9)], [touch(6)]])).toHaveLength(1);
+  });
+
+  it("bumps again after letting go", () => {
+    expect(run(new TrafficHits(), [[touch(12)], [], [touch(12)]])).toHaveLength(2);
+  });
+
+  it("skips a slow first touch", () => {
+    expect(run(new TrafficHits(), [[touch(2)], [touch(5)]])).toEqual([]);
+  });
+
+  it("bumps each car in one step", () => {
+    expect(run(new TrafficHits(), [[touch(12), touch(12, 5)]])).toHaveLength(2);
+  });
+
+  it("forgets the touching cars on clear", () => {
+    const hits = new TrafficHits();
+    hits.update([touch(12)], 7, []);
+    hits.clear();
+    expect(hits.update([touch(12)], 7, [])).toHaveLength(1);
+  });
+
+  it("clears the output list", () => {
+    const out = [trafficBump(touch(12), 7)!];
+    expect(new TrafficHits().update([], 7, out)).toEqual([]);
   });
 });
 

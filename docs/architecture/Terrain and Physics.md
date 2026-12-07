@@ -113,7 +113,7 @@ stateDiagram-v2
   Grounded --> Grounded: snap z to ground, vz = gradient · v
 ```
 
-- **Slopes (grounded)**: `slope = gradient · forward`. The throttle cap is `maxSpeed × clamp(1 − 1.5 × slope, 0.5, 1.25)` — 10 % uphill tops out at 85 %, 10 % downhill at 115 % — and gravity adds `−22 × 0.7 × slope` m/s² along the car. Speed above the cap (downhill, dash) decays toward it at rate 1.2/s instead of being clipped, up to `1.25 × maxSpeed`.
+- **Slopes (grounded)**: `slope = gradient · forward`. The throttle cap is `maxSpeed × clamp(1 − 1.5 × slope, 0.5, 1.25)` — 10 % uphill tops out at 85 %, 10 % downhill at 115 % — and gravity adds `−22 × 0.7 × slope` m/s² along the car. Speed above the cap (downhill) decays toward it at rate 1.2/s instead of being clipped, up to `max(cap, maxSpeed) × 1.25`. During a nitro burn the decay target is `maxSpeed × 1.25` instead of the cap ([[Game Rules#Nitro]]).
 - **Launch**: each grounded tick the car's ballistic position `z + vz·dt − ½g·dt²` is compared with the ground at its new position. More than `LAUNCH_GAP` (0.08 m) above → airborne with the slope-derived `vz` it had. Leaving the top edge of a ramp or a sharp crest at speed launches; crawling over the same crest, or the 8 m grid kinks of gentle London hills, does not.
 - **Airborne**: ballistic (`GRAVITY` 22 m/s²), steering at 25 %, no throttle; lands when `z ≤ groundAt(x, y, z).height`.
 - **Walls**: normal buildings block at every height (no rooftop driving when `!groundAt(...).onDeck`). When a drivable bridge crosses over a low undercroft (`bTop ≤ minDeckH + 1 m`, e.g. Southbank under Waterloo Bridge), the building walls remain solid at ground level with `top` capped below the deck so cabs and `RoadGraph` navigation pass freely on the deck (`onDeck` and 2D `deckAt`). Tall buildings that slice into a drivable bridge deck (`bTop > minDeckH + 1 m`) are excluded cleanly to match rendering. Bridge parapet rails block only near deck height ([[#Bridge decks]]). So do **blockades** (their `width × BLOCKADE_DEPTH` (1.2 m) rectangle, from `blockadeCorners`) and the **perimeter hoarding** polylines: cars bounce off them exactly like a building wall. `clampToBounds` remains the final safety net at the bounds (only reachable through the river gaps).
@@ -135,6 +135,17 @@ stateDiagram-v2
 
 > [!tip] Broken props are world state
 > The server breaks props through `stepCar`, restores them after its respawn delay with `restoreProp(index)` and must broadcast both. The client mirrors with `breakProp` / `restoreProp`; prediction re-running inputs will not report a prop the world already marks broken.
+
+### Car pairs
+
+`carContact` (`shared/src/physics.ts`) decides whether two cars touch. A car body is a capsule on its heading axis:
+
+- Half length is the body's `radius` (the cabbie is 2.2 m). Half width is the body's `halfWidth` when it has one, else `CAR_WIDTH_SHARE` (0.46) × `radius`, so the cabbie is 1.01 m half width, about 2.0 m across. The client draws the cab with a 4.4 m × 2.1 m footprint (`CAB_FOOTPRINT`, `render/worldView.ts`), close to that width. Only the traffic bus has a `halfWidth` ([[Server#Traffic]]). The body types are `BodyShape` (`radius`, optional `halfWidth`) and `ContactBody` (a shape with a `mass`).
+- The axis runs from `radius − half width` behind the centre to the same distance ahead.
+- `carContact`, `firstCarContact` and `resolveCarPair` take the two bodies, not two radii.
+- Two cars touch when the distance between their closest axis points is under the sum of the two half widths plus `slack`. The contact normal runs from one closest point to the other.
+- Where the axes cross, the contact uses the circle rule instead: normal from centre to centre, overlap = sum of the radii − centre distance.
+- The `z` check of `resolveCarPair` (1.2 m) is unchanged. Walls (`resolveWalls`), the shore (`resolveShore`) and the wall and water test of a moving car (`isBlocked`) still take the circle `radius`.
 
 ## Performance
 

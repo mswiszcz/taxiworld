@@ -42,11 +42,6 @@ const MAX_WIDTH_SHARE = 0.68;
 const FAR_SHARE_RATIO = 0.55;
 const NEAR = 14;
 const FAR = 45;
-const FRAME_MARGIN = 0.04;
-const FRAME_BOTTOM = -0.15;
-const FRAME_TOP = 0.9;
-const FALLBACK_DISTANCE = 14;
-const FALLBACK_HEIGHT = 0.45;
 const MIN_AHEAD = 1;
 
 export interface PlateFrame {
@@ -138,7 +133,6 @@ export interface PlatePlacement {
 
 const marker = new Vector3();
 const local = new Vector3();
-const framed = new Vector3();
 
 export function platePlacement(
   anchor: PlateAnchor,
@@ -153,20 +147,6 @@ export function platePlacement(
   const height = depth * share * view;
   out.copy(marker);
   out.y += CAB_CLEARANCE + height / 2;
-  local.copy(out).applyMatrix4(camera.matrixWorldInverse);
-  if (local.z > -MIN_AHEAD) {
-    const reach = Math.tan(MathUtils.degToRad(camera.fov) / 2) * FALLBACK_DISTANCE;
-    local.set(0, reach * FALLBACK_HEIGHT, -FALLBACK_DISTANCE);
-    out.copy(local).applyMatrix4(camera.matrixWorld);
-    const fallbackHeight = FALLBACK_DISTANCE * plateShare(FALLBACK_DISTANCE, camera.aspect) * view;
-    return { position: out, height: fallbackHeight };
-  }
-  framed.copy(out).project(camera);
-  const reachX = Math.max(0, 1 - (share * ASPECT_RATIO) / camera.aspect - FRAME_MARGIN);
-  const reachTop = Math.max(FRAME_BOTTOM, FRAME_TOP - share);
-  const x = MathUtils.clamp(framed.x, -reachX, reachX);
-  const y = MathUtils.clamp(framed.y, FRAME_BOTTOM, reachTop);
-  if (x !== framed.x || y !== framed.y) out.set(x, y, framed.z).unproject(camera);
   return { position: out, height };
 }
 

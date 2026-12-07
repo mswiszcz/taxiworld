@@ -11,6 +11,7 @@ import {
   fitText,
   plateFrame,
   platePlacement,
+  type PlatePlacement,
 } from "./plates.ts";
 
 const text = (kind: PlateText["kind"]): PlateText => ({
@@ -27,8 +28,6 @@ const camera = (aspect = 16 / 9) => {
   view.updateMatrixWorld(true);
   return view;
 };
-
-const ndc = (point: Vector3, view: PerspectiveCamera) => point.clone().project(view);
 
 describe("plateFrame", () => {
   const seconds = PLATE_SECONDS.pickup;
@@ -336,27 +335,41 @@ describe("platePlacement", () => {
     expect(lower.position.y).toBeLessThan(level.position.y);
   });
 
-  it.each([16 / 9, 9 / 19])("keeps a marker off to the side in frame at aspect %f", (aspect) => {
-    const view = camera(aspect);
-    const placed = platePlacement(marker(10, 40), view);
-    const edge = placed.position.clone().add(new Vector3((placed.height * 2) / 2, 0, 0));
-    expect(ndc(edge, view).x).toBeLessThanOrEqual(1);
+  const raised = (placed: PlatePlacement, scene: Vector3) =>
+    new Vector3(scene.x, scene.y + CAB_CLEARANCE + placed.height / 2, scene.z);
+
+  describe("with the marker in view", () => {
+    it("sits on the raised anchor", () => {
+      const placed = platePlacement(marker(12), camera());
+      expect(placed.position.distanceTo(raised(placed, new Vector3(0, 0, -12)))).toBeCloseTo(0);
+    });
   });
 
-  it("keeps a marker high above in frame", () => {
-    const view = camera();
-    const placed = platePlacement({ ...marker(6), z: 30 }, view);
-    const top = placed.position.clone().add(new Vector3(0, placed.height / 2, 0));
-    expect(ndc(top, view).y).toBeLessThanOrEqual(1);
+  describe("with the marker far to the side", () => {
+    it("sits on the raised anchor", () => {
+      const placed = platePlacement(marker(10, 40), camera());
+      expect(placed.position.distanceTo(raised(placed, new Vector3(40, 0, -10)))).toBeCloseTo(0);
+    });
   });
 
-  it("brings a marker behind the eye into view", () => {
-    const view = camera();
-    const placed = platePlacement(marker(-8), view);
-    const point = ndc(placed.position, view);
-    expect(placed.position.clone().applyMatrix4(view.matrixWorldInverse).z).toBeLessThan(0);
-    expect(Math.abs(point.x)).toBeLessThanOrEqual(1);
-    expect(Math.abs(point.y)).toBeLessThanOrEqual(1);
+  describe("with the marker behind the eye", () => {
+    it("sits on the raised anchor", () => {
+      const placed = platePlacement(marker(-8), camera());
+      expect(placed.position.distanceTo(raised(placed, new Vector3(0, 0, 8)))).toBeCloseTo(0);
+    });
+  });
+
+  describe("when the camera turns", () => {
+    it("holds the same spot from any heading", () => {
+      const heading = 0.8;
+      const turned = camera();
+      turned.position.set(12 * Math.sin(heading), 2, -12 + 12 * Math.cos(heading));
+      turned.rotation.y = heading;
+      turned.updateMatrixWorld(true);
+      const anchor = marker(12);
+      const spot = platePlacement(anchor, turned).position;
+      expect(spot.distanceTo(platePlacement(anchor, camera()).position)).toBeCloseTo(0);
+    });
   });
 
   it("takes the same screen share up close", () => {

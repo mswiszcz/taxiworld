@@ -1489,11 +1489,56 @@ class CrowdLandmarks(unittest.TestCase):
 
     def test_a_skirt_hem_is_not_the_crotch(self):
         self.assertLess(core.fit_landmarks(self.skirted).crotch, 0.55)
-        self.assertAlmostEqual(core.crowd_landmarks(self.skirted).crotch, core.CROTCH_FALLBACK * 1.75)
+        self.assertAlmostEqual(core.crowd_landmarks(self.skirted).crotch, core.CROWD_CROTCH * 1.75)
+
+    def test_long_legs_keep_the_found_crotch(self):
+        long_legged = [(x, y, z * 1.25 if z < 0.82 else z + 0.205) for x, y, z in mannequin()]
+        found = core.fit_landmarks(long_legged)
+        self.assertGreater(found.crotch - found.floor, core.CROWD_CROTCH * found.height)
+        self.assertEqual(core.crowd_landmarks(long_legged).crotch, found.crotch)
+
+    def test_a_skirt_on_long_legs_falls_back(self):
+        long_legged = [(x, y, z * 1.25 if z < 0.82 else z + 0.205) for x, y, z in mannequin()]
+        skirted = long_legged + tube((0.0, 0.0, 0.6), (0.0, 0.0, 1.05), 0.25)
+        lm = core.crowd_landmarks(skirted)
+        self.assertLess(core.fit_landmarks(skirted).crotch - lm.floor, core.SKIRT_CROTCH * lm.height)
+        self.assertAlmostEqual(lm.crotch - lm.floor, core.CROWD_CROTCH * lm.height)
 
     def test_the_fallback_follows_a_moved_figure(self):
         lm = core.crowd_landmarks(moved(self.skirted, (1.0, 2.0, 3.0)))
-        self.assertAlmostEqual(lm.crotch, 3.0 + core.CROTCH_FALLBACK * 1.75)
+        self.assertAlmostEqual(lm.crotch, 3.0 + core.CROWD_CROTCH * 1.75)
+
+
+class FacePress(unittest.TestCase):
+    head = mannequin()
+    lm = core.crowd_landmarks(head)
+    eyes = lm.neck_top + 0.5 * (lm.top - lm.neck_top)
+
+    def pressed(self):
+        return [(x, p[1], p[2]) for x, p in zip(core.pressed_face(self.head, self.lm), self.head)]
+
+    def front_width(self, points):
+        row = [p for p in points if abs(p[2] - self.eyes) < 0.02 and p[0] > self.lm.cx]
+        front = max(p[0] for p in row)
+        near = [p[1] for p in row if p[0] > front - 0.01]
+        return max(near) - min(near)
+
+    def test_widens_the_front_at_eye_height(self):
+        self.assertGreater(self.front_width(self.pressed()), self.front_width(self.head) + 0.02)
+
+    def test_no_point_moves_back(self):
+        for before, after in zip(self.head, self.pressed()):
+            self.assertGreaterEqual(after[0], before[0])
+
+    def test_back_and_sides_stay(self):
+        half = core.FACE_PRESS["half"] * self.lm.height
+        for before, after in zip(self.head, self.pressed()):
+            if before[0] <= self.lm.cx or abs(before[1] - self.lm.cy) >= half or before[2] < self.lm.neck_top:
+                self.assertEqual(after, before)
+
+    def test_without_a_face_nothing_moves(self):
+        legs = [p for p in self.head if p[2] < 0.8]
+        self.assertEqual(core.pressed_face(legs, self.lm), [p[0] for p in legs])
 
 
 class PieceZones(unittest.TestCase):

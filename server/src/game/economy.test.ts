@@ -36,7 +36,7 @@ function finish(sim: Simulation, cab: Cab): GameEvent[] {
 }
 
 function passNear(sim: Simulation, cab: Cab): { events: GameEvent[]; nitroBeforeTip: number } {
-  park(join(sim, "b"), [0, 6]);
+  park(join(sim, "b"), [0, 3]);
   park(cab, [-40, 0]);
   cab.car.vx = 25;
   send(sim, cab.profile.id, { throttle: 1 });
@@ -84,7 +84,7 @@ describe("shift economy", () => {
       const { events, nitroBeforeTip } = passNear(sim, cab);
       expect(ofKind(events, "tip")).toHaveLength(1);
       const regen = NITRO.regenPerSecond * TICK_DT;
-      expect(cab.car.nitro).toBeCloseTo(nitroBeforeTip + regen + NITRO.tipRefill, 6);
+      expect(cab.car.nitro).toBeCloseTo(nitroBeforeTip + regen + NITRO.styleRefill, 6);
       expect(sim.selfState(cab).nitro).toBe(cab.car.nitro);
     });
 

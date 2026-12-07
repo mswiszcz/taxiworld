@@ -19,9 +19,12 @@ export type TrafficRoadKind = keyof typeof TRAFFIC_METRES_PER_CAR;
 export const TRAFFIC_CONTACT_BODY = {
   heavy: { radius: 2.2, mass: 1000 },
   knocked: { radius: 2.2, mass: 0.8 },
+  bus: { radius: 4.2, halfWidth: 1.3 },
   minKick: 1.5,
   airborne: 1.2,
 } as const;
+export const CAR_WIDTH_SHARE = 0.46;
+export const TRAFFIC_FLING = { base: 1.3, perKick: 0.06, maxSpeed: 45 } as const;
 
 export const PICKUP_RADIUS = 9;
 export const DROPOFF_RADIUS = 14;
@@ -62,7 +65,7 @@ export const CUSTOMERS = {
 
 export const TIPS = {
   drift: { label: "Drift", amount: 1.5, minSeconds: 0.8 },
-  nearMiss: { label: "Close Shave", amount: 2, distance: 3, minSpeed: 15 },
+  nearMiss: { label: "Close Shave", amount: 2, distance: 1.5, minSpeed: 15 },
   air: { label: "Air Time", amount: 1.5, minAirSeconds: 0.5 },
   smash: { label: "Smash", amount: 0.5 },
   poach: { label: "Poach", amount: 3 },

@@ -5,6 +5,9 @@ import type { PoseRows } from "./instanceLayer.ts";
 export const CLIP_LOOPS = {
   idle: true,
   walk: true,
+  stroll: true,
+  brisk: true,
+  run: true,
   chat: true,
   hail: true,
   cheer: true,
@@ -15,7 +18,36 @@ export const CLIP_LOOPS = {
 export type ClipName = keyof typeof CLIP_LOOPS;
 export const CLIP_NAMES = Object.keys(CLIP_LOOPS) as ClipName[];
 
-export const STRIDE_METRES = FIGURE_SCALE;
+export type Gait = "stroll" | "walk" | "brisk" | "run";
+export const GAIT_STRIDE: Readonly<Record<Gait, number>> = {
+  stroll: 0.8 * FIGURE_SCALE,
+  walk: FIGURE_SCALE,
+  brisk: 1.15 * FIGURE_SCALE,
+  run: 2.1 * FIGURE_SCALE,
+};
+const GAIT_TOP_SPEED: readonly (readonly [Gait, number])[] = [
+  ["stroll", 1],
+  ["walk", 1.55],
+  ["brisk", 2.6],
+];
+
+const GAIT_ORDER: readonly Gait[] = ["stroll", "walk", "brisk", "run"];
+export const GAIT_HYSTERESIS = 0.15;
+export const GAIT_HOLD = 0.5;
+
+export function gaitFor(speed: number): Gait {
+  for (const [gait, top] of GAIT_TOP_SPEED) if (speed < top) return gait;
+  return "run";
+}
+
+export function nextGait(current: Gait, held: number, speed: number): Gait {
+  if (held < GAIT_HOLD) return current;
+  const rank = GAIT_ORDER.indexOf(current);
+  const up = gaitFor(speed);
+  if (GAIT_ORDER.indexOf(up) >= rank) return up;
+  const down = gaitFor(speed + GAIT_HYSTERESIS);
+  return GAIT_ORDER.indexOf(down) < rank ? down : current;
+}
 const RETURN_BLEND_METRES = 0.4;
 
 export interface ClipRows {
@@ -123,7 +155,7 @@ export function figureMotion(
     case "leap":
       return only(out, "leap", age / LEAP_SECONDS);
     case "walk":
-      only(out, "walk", walked / STRIDE_METRES);
+      only(out, "walk", walked / GAIT_STRIDE.walk);
       out.other = "recover";
       out.otherPhase = 1;
       out.share = Math.max(0, 1 - walked / RETURN_BLEND_METRES);
@@ -137,16 +169,17 @@ export function strollMotion(
   table: ClipTable,
   standing: "idle" | "chat",
   time: number,
-  travelled: number,
-  gait: number,
+  gait: Gait,
+  cycles: number,
+  stepping: number,
   out: Motion = idleMotion(),
 ): Motion {
   const stood = time / table.clips[standing].seconds;
-  if (gait <= 0) return only(out, standing, stood);
-  only(out, "walk", travelled / STRIDE_METRES);
+  if (stepping <= 0) return only(out, standing, stood);
+  only(out, gait, cycles);
   out.other = standing;
   out.otherPhase = stood;
-  out.share = Math.max(0, 1 - gait);
+  out.share = Math.max(0, 1 - stepping);
   return out;
 }
 

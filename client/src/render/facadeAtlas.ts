@@ -5,6 +5,7 @@ import {
   SRGBColorSpace,
   type Texture,
 } from "three";
+import type { Vec2 } from "@taxiworld/shared";
 import type { TextureLoad } from "./adView.ts";
 import { loadKtx2 } from "./ktx2.ts";
 import { WALL_OCCLUSION } from "./occlusion.ts";
@@ -62,6 +63,21 @@ const KIT = {
 } as const;
 const WALL_LEVEL = KIT.recess / (KIT.recess + KIT.proud);
 export const BAY_METRES = 4;
+export const MIN_BAY_METRES = BAY_METRES * 0.85;
+export const MAX_BAY_METRES = BAY_METRES * 1.15;
+const FACET_MARGIN = 0.25;
+export const WINDOW_OPENINGS: Readonly<Partial<Record<number, number>>> = {
+  [ATLAS_ROWS.sash]: 1.98,
+  [ATLAS_ROWS.classical]: 2,
+  [ATLAS_ROWS.arched]: 1.98,
+};
+
+export interface BayLayout {
+  length: number;
+  bays: number;
+  width: number;
+  margin: number;
+}
 export const FLOOR_METRES = 3.5;
 export const GROUND_FLOOR_METRES = 4.2;
 export const GOTHIC_STOREY_METRES = 5.25;
@@ -178,8 +194,35 @@ export function shopfrontAtlas(tile: number, anisotropy: number): CanvasTexture 
   return texture;
 }
 
-export function wallSpan(length: number): number {
-  return Math.max(1, Math.round(length / BAY_METRES)) * BAY_METRES;
+export function minFacet(row: number): number | undefined {
+  const opening = WINDOW_OPENINGS[row];
+  return opening === undefined ? undefined : opening + 2 * FACET_MARGIN;
+}
+
+export function edgeLayout(ring: readonly Vec2[], i: number): BayLayout {
+  const a = ring[i]!;
+  const b = ring[(i + 1) % ring.length]!;
+  return bayLayout(Math.hypot(b[0] - a[0], b[1] - a[1]));
+}
+
+export function bayLayout(length: number, row?: number): BayLayout {
+  const fits = [Math.floor(length / BAY_METRES), Math.ceil(length / BAY_METRES)]
+    .filter((n) => n > 0 && length / n >= MIN_BAY_METRES && length / n <= MAX_BAY_METRES)
+    .sort((p, q) => Math.abs(length / p - BAY_METRES) - Math.abs(length / q - BAY_METRES));
+  const bays = fits[0] ?? Math.floor(length / BAY_METRES);
+  const shortest = row === undefined ? undefined : minFacet(row);
+  if (bays === 0 && shortest !== undefined && length >= shortest - 1e-9)
+    return { length, bays: 1, width: BAY_METRES, margin: (length - BAY_METRES) / 2 };
+  const width = fits[0] === undefined ? BAY_METRES : length / bays;
+  return { length, bays, width, margin: fits[0] === undefined ? (length - bays * width) / 2 : 0 };
+}
+
+export function bayEdge({ length, width, margin }: BayLayout, k: number): number {
+  return length > 0 ? Math.min(1, Math.max(0, (margin + k * width) / length)) : 0;
+}
+
+export function wallU({ length, width, margin }: BayLayout, t: number): number {
+  return ((t * length - margin) * BAY_METRES) / width;
 }
 
 export function atlasTile(tile: number, maxTextureSize: number): number {
@@ -262,19 +305,15 @@ export interface FacadeTextures {
   roofs: Texture;
 }
 
-export function facadeMaterial({
-  atlas,
-  shops,
-  maps,
-  walls,
-  wallRelief,
-  wallDetail,
-  roofs,
-}: FacadeTextures): MeshStandardMaterial {
+export function facadeMaterial(
+  { atlas, shops, maps, walls, wallRelief, wallDetail, roofs }: FacadeTextures,
+  { hazed = false }: { hazed?: boolean } = {},
+): MeshStandardMaterial {
   const material = new MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.82,
   });
+  material.customProgramCacheKey = () => "city-facade";
   material.onBeforeCompile = (shader) => {
     shader.uniforms.facadeAtlas = { value: atlas };
     shader.uniforms.shopfrontAtlas = { value: shops };
@@ -284,14 +323,15 @@ export function facadeMaterial({
     shader.uniforms.wallDetail = { value: wallDetail };
     shader.uniforms.roofSurfaces = { value: roofs };
     shader.uniforms.surfaceAnisotropy = { value: Math.max(1, walls.anisotropy) };
+    shader.uniforms.uHazeEnabled = { value: hazed ? 1 : 0 };
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
-        "#include <common>\nattribute vec2 facade;\nattribute float pavement;\nattribute float wallSurface;\nvarying vec2 vFacade;\nvarying vec2 vWall;\nvarying float vPavement;\nvarying float vWallSurface;\nvarying float vUpright;",
+        "#include <common>\nattribute vec2 facade;\nattribute float pavement;\nattribute float wallSurface;\nattribute float haze;\nvarying vec2 vFacade;\nvarying vec2 vWall;\nvarying float vPavement;\nvarying float vWallSurface;\nvarying float vUpright;\nvarying float vHaze;",
       )
       .replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\nvFacade = facade;\nvWall = uv;\nvPavement = pavement;\nvWallSurface = wallSurface;\nvUpright = step(abs(objectNormal.y), 0.5);",
+        "#include <begin_vertex>\nvFacade = facade;\nvWall = uv;\nvPavement = pavement;\nvWallSurface = wallSurface;\nvUpright = step(abs(objectNormal.y), 0.5);\nvHaze = haze;",
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -305,6 +345,8 @@ export function facadeMaterial({
         uniform sampler2D wallDetail;
         uniform sampler2D roofSurfaces;
         uniform float surfaceAnisotropy;
+        uniform float uHazeEnabled;
+        varying float vHaze;
         vec4 shopArt(float variant, vec2 uv, vec2 dx, vec2 dy) {
           vec2 scale = vec2(0.25, 1.0 / ${SHOP_PACKS.length.toFixed(1)});
           vec2 offset = vec2(mod(variant, 4.0), ${(SHOP_PACKS.length - 1).toFixed(1)} - floor(variant / 4.0)) * scale;
@@ -512,6 +554,10 @@ export function facadeMaterial({
           vec3 sky = mix(vec3(0.34, 0.69, 1.0), vec3(0.03, 0.25, 1.0), clamp(bounce.y, 0.0, 1.0));
           totalEmissiveRadiance += sky * fresnel * glassMask * 0.45;
         }`,
+      )
+      .replace(
+        "#include <fog_fragment>",
+        "#include <fog_fragment>\n#ifdef USE_FOG\ngl_FragColor.rgb = mix(gl_FragColor.rgb, fogTint, vHaze * uHazeEnabled);\n#endif",
       );
   };
   return material;

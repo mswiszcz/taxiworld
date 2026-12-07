@@ -842,12 +842,26 @@ def main_surface(high, share):
     return main, len(kept), len(shells)
 
 
+def press_face(high):
+    """Moves `high`'s vertices to `core.pressed_face`, in world space."""
+    world = high.matrix_world
+    points = [tuple(world @ v.co) for v in high.data.vertices]
+    fronts = core.pressed_face(points, core.crowd_landmarks(points))
+    inverse = world.inverted()
+    for vertex, point, x in zip(high.data.vertices, points, fronts):
+        vertex.co = inverse @ Vector((x, point[1], point[2]))
+    high.data.update()
+
+
 def crowd_figure(name, high, args, budgets, slot):
     """Writes a stood dressed figure as `<name>.glb` and `<name>_far.glb` with colour zones; see the module docstring."""
     spec = core.KINDS["ped"]
     far_name = f"{name}{core.FAR_SUFFIX}"
     family, budget = core.family_for_kind(budgets, "ped")
     far_family, far_budget = core.family_of(budgets, f"{far_name}.glb")
+    if name in core.PRESSED_FACES:
+        press_face(high)
+        print(f"intake: {name} face pressed flat")
     meshes = []
     for label, tris, share in (("near", budget["trisPerRoot"], core.MAIN_SHELL), ("far", far_budget["trisPerRoot"], core.FAR_SHELL)):
         main, kept, shells = main_surface(high, share)

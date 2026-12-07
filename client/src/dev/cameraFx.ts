@@ -10,7 +10,6 @@ import {
   type Vec2,
 } from "@taxiworld/shared";
 import { Group, type Object3D, type PerspectiveCamera } from "three";
-import { SIGN_MIN_RANGE, routeTurns } from "../game/navigation.ts";
 import { dropoffLabel, dropoffPlate, pickupPlate, type PlateText } from "../game/objective.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { hasHoop } from "../render/coinViewLayout.ts";
@@ -21,7 +20,6 @@ import { Particles } from "../render/particles.ts";
 import { Plates, type PlateAnchor } from "../render/plates.ts";
 import type { QualityProfile } from "../render/quality.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
-import { TurnSigns } from "../render/turnSigns.ts";
 import { CabEffects } from "../render/vfx/cabEffects.ts";
 import type { PoolReport } from "../render/vfx/fxDirector.ts";
 import { CabFxTracker, type CabFxInput } from "../render/vfx/cabFx.ts";
@@ -32,7 +30,7 @@ import type { FxStage } from "./cameraParams.ts";
 const STEP = 1 / 60;
 const SEED = 1;
 const DRIFT = { seconds: 1.2, speed: 18 };
-const BOOST = { seconds: 0.6, speed: 30 };
+const BOOST = { seconds: 2, speed: 30 };
 const ARC = { gravity: 9.8, climb: 6 } as const;
 const AIR_GAP = 0.3;
 const LANDING = { airSeconds: 0.75, afterSeconds: 0.2 };
@@ -43,18 +41,19 @@ const BURST_SECONDS = {
   coins: 0.2,
   route: 0,
   scrape: 0.1,
+  clash: 0.1,
   splash: 0.2,
   cheer: 0.3,
   all: 0,
 };
 const SCRAPE_SPEED = 25;
+const CLASH = { closing: 12, side: 1.2 };
 const KERB_OFFSET = 3;
 const PLATE_HELD = 0.8;
 const PLATE_FARE = 14.5;
 const ROUTE_AHEAD = 220;
 const COIN_AHEAD = 9;
 const COIN_HEIGHT = 1.4;
-const ROUTE_BEARINGS = [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2.1, -2.1, Math.PI];
 
 const PARKED: CabFxInput = {
   speed: 0,
@@ -63,7 +62,7 @@ const PARKED: CabFxInput = {
   handbrake: false,
   airborne: false,
   airTime: 0,
-  dashCooldown: 0,
+  boosting: false,
   turbo: false,
 };
 
@@ -123,17 +122,17 @@ function beats(fx: FxStage, aloft: boolean): Beat[] {
         ...PARKED,
         speed: BOOST.speed,
         turbo: true,
-        dashCooldown: Math.max(0, 1 - i * STEP),
+        boosting: true,
         airborne: aloft,
         airTime: aloft ? (i + 1) * STEP : 0,
       }));
     case "all":
-      return approach(WORST.seconds, WORST.speed, (i) => ({
+      return approach(WORST.seconds, WORST.speed, () => ({
         ...PARKED,
         speed: WORST.speed,
         drifting: true,
         turbo: true,
-        dashCooldown: Math.max(0, 1 - i * STEP),
+        boosting: true,
       }));
     case "landing":
       return [
@@ -186,23 +185,11 @@ function routePoints({ world, city, cab }: FxContext): Vec2[] {
     (x, y, radius) => world.isBlocked(x, y, radius) || world.isInWater(x, y),
   );
   const from: Vec2 = [cab.x, cab.y];
-  const toward = (bearing: number): Vec2[] => {
-    const heading = cab.heading + bearing;
-    const path = graph.path(from, [
-      cab.x + Math.cos(heading) * ROUTE_AHEAD,
-      cab.y + Math.sin(heading) * ROUTE_AHEAD,
-    ]);
-    return [from, ...(path ?? [])];
-  };
-  for (const bearing of ROUTE_BEARINGS) {
-    const points = toward(bearing);
-    if (routeTurns(points).some((turn) => turn.along >= SIGN_MIN_RANGE)) {
-      console.info(`route fx: bearing ${bearing} rad`);
-      return points;
-    }
-  }
-  console.warn("route fx: no bearing has a turn, showing the straight route");
-  return toward(0);
+  const path = graph.path(from, [
+    cab.x + Math.cos(cab.heading) * ROUTE_AHEAD,
+    cab.y + Math.sin(cab.heading) * ROUTE_AHEAD,
+  ]);
+  return [from, ...(path ?? [])];
 }
 
 function markerEffects({ quality }: FxContext): MarkerEffects {
@@ -331,20 +318,9 @@ function stageProps(
       const points = routePoints(context);
       ribbon.setRoute(points, cab.z);
       ribbon.update(time, 0, false);
-      const signs = new TurnSigns(
-        (x, y, fromZ) => world.groundHeight(x, y, fromZ),
-        (x, y, radius) => !world.isBlocked(x, y, radius),
-        false,
-      );
-      signs.setRoute(points, cab.z);
-      signs.update(time, 0, ROUTE_AHEAD);
-      disposers.push(
-        () => ribbon.dispose(),
-        () => signs.dispose(),
-      );
+      disposers.push(() => ribbon.dispose());
       director.measure(ribbon.mesh, "route ribbon");
-      director.measure(signs.mesh, "turn signs");
-      return [ribbon.mesh, signs.mesh];
+      return [ribbon.mesh];
     }
     case "splash":
       if (!world.isInWater(cab.x, cab.y)) throw new Error('Camera fx "splash" needs shot=water');
@@ -375,6 +351,16 @@ export function stageFx(fx: FxStage, context: FxContext): StagedFx {
   const { camera, height, cab, rival, world } = context;
   const aloft = cab.z - world.groundHeight(cab.x, cab.y, cab.z) > AIR_GAP;
   if (fx === "scrape") effects.scrape(cab, SCRAPE_SPEED);
+  if (fx === "clash") {
+    effects.clash(
+      {
+        x: cab.x - Math.sin(cab.heading) * CLASH.side,
+        y: cab.y + Math.cos(cab.heading) * CLASH.side,
+        z: cab.z,
+      },
+      CLASH.closing,
+    );
+  }
   const sequence = beats(fx, aloft);
   const burstAt = sequence.length - frames(WORST.burstBefore);
   for (const [step, { input, back }] of sequence.entries()) {

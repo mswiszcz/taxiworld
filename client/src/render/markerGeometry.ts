@@ -60,7 +60,18 @@ export const PLAIN_CELL = { col: 6, row: 3 };
 const FLAG_UV = atlasCell(FLAG_CELLS.col, FLAG_CELLS.row, FLAG_CELLS.cols, FLAG_CELLS.rows);
 const FENCE_UV = atlasCell(FENCE_CELLS.col, FENCE_CELLS.row, FENCE_CELLS.cols, FENCE_CELLS.rows);
 const PLAIN_UV = atlasCell(PLAIN_CELL.col, PLAIN_CELL.row, 1, 1, 0.25);
-const FRONT_FACES = [4, 5];
+const FRONT_FACE_GROUPS = [4, 5];
+
+function frontVertices(box: BoxGeometry): Set<number> {
+  const index = box.getIndex();
+  const vertices = new Set<number>();
+  if (!index) return vertices;
+  for (const group of FRONT_FACE_GROUPS) {
+    const { start, count } = box.groups[group]!;
+    for (let i = start; i < start + count; i++) vertices.add(index.getX(i));
+  }
+  return vertices;
+}
 
 function remapUv(geometry: BufferGeometry, rectOf: (vertex: number) => UvRect): BufferGeometry {
   const uv = geometry.getAttribute("uv");
@@ -128,7 +139,8 @@ function flag(radius: number): BufferGeometry[] {
   remapUv(pole, () => PLAIN_UV);
   pole.translate(0, POLE_HEIGHT / 2, 0);
   const cloth = new BoxGeometry(FLAG_SIZE[0], FLAG_SIZE[1], FLAG_THICKNESS, 6, 1, 1);
-  remapUv(cloth, (vertex) => (FRONT_FACES.includes(Math.floor(vertex / 4)) ? FLAG_UV : PLAIN_UV));
+  const front = frontVertices(cloth);
+  remapUv(cloth, (vertex) => (front.has(vertex) ? FLAG_UV : PLAIN_UV));
   cloth.translate(FLAG_SIZE[0] / 2 + 0.1, POLE_HEIGHT - FLAG_SIZE[1] / 2, 0);
   return [
     withSway(strip(pole, ["position", "uv"]), () => 0),

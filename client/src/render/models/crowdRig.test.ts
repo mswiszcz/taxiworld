@@ -172,13 +172,33 @@ describe("sampleClips", () => {
     it("finds every clip the game plays", async () => {
       const { clips } = await shipped();
       expect(clips.map(({ name }) => name).sort()).toEqual(
-        ["chat", "cheer", "hail", "idle", "leap", "recover", "sit", "walk"].sort(),
+        [
+          "brisk",
+          "chat",
+          "cheer",
+          "hail",
+          "idle",
+          "leap",
+          "recover",
+          "run",
+          "sit",
+          "stroll",
+          "walk",
+        ].sort(),
       );
     });
 
     it("drops the closing key of a loop", async () => {
       const { clips } = await shipped();
       expect(clips.find(({ name }) => name === "walk")!.frames).toHaveLength(16);
+    });
+
+    it("leans the runner forward", async () => {
+      const { clips } = await shipped();
+      for (const { turns } of clips.find(({ name }) => name === "run")!.frames) {
+        const up = new Vector3(0, 1, 0).applyQuaternion(turns[RIG_BONES.indexOf("chest")]!);
+        expect(up.x).toBeGreaterThan(0.1);
+      }
     });
 
     it("reads the seated thigh as raised forward", async () => {

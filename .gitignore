@@ -9,6 +9,7 @@ dist-poki/
 *.log
 .DS_Store
 coverage/
+shared/data/.baked/
 tools/mapgen/.cache/
 .impeccable/
 __pycache__/

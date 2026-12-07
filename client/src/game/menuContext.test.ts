@@ -9,7 +9,7 @@ describe("controlRows", () => {
       expect(actions(controlRows(MATCH_MENU, false))).toEqual([
         "Drive",
         "Handbrake",
-        "Crazy Dash",
+        "Nitro",
         "Use item",
         "Next shift",
         "Menu",
@@ -33,7 +33,7 @@ describe("controlRows", () => {
       expect(actions(controlRows(SCHOOL_MENU, false))).toEqual([
         "Drive",
         "Handbrake",
-        "Crazy Dash",
+        "Nitro",
         "Retry lesson",
         "Menu",
         "Camera view",
@@ -48,7 +48,7 @@ describe("controlRows", () => {
       expect(actions(controlRows(SCHOOL_MENU, true))).toEqual([
         "Drive",
         "Handbrake",
-        "Crazy Dash",
+        "Nitro",
         "Menu",
       ]);
     });

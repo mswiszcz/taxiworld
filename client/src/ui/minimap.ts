@@ -10,6 +10,7 @@ import {
 import type { StampState } from "../game/garage.ts";
 import { placeNames, type LandmarkMark } from "../game/landmarkMarks.ts";
 import {
+  boundsOnFrame,
   cityFrame,
   depthScale,
   followFrame,
@@ -27,12 +28,14 @@ const PIXELS_PER_METRE = 0.5;
 const FOLLOW_VIEWS: Partial<Record<MinimapMode, { metres: number; size: number }>> = {
   small: { metres: 600, size: 256 },
   medium: { metres: 1000, size: 512 },
+  overlay: { metres: 1200, size: 768 },
 };
 const FRAME_PADDING_CSS = 24;
 const MAX_PIXEL_RATIO = 2;
 const EDGE_MARGIN = 12;
 const FLAG_RIM = 4;
 const HAZE = "rgba(24, 28, 40, 0.85)";
+const FADE = "rgba(0, 0, 0, 1)";
 const HAZE_DEPTH = 0.42;
 const INK = "#1b1b1f";
 const HUNTING = "#ffc21a";
@@ -49,6 +52,11 @@ const SHORTCUT_STROKES = [
 const EVENT_DASH = 3;
 const EVENT_END_WIDTH = 2;
 const BACKGROUND = "#3c4456";
+const OFF_MAP = "#262b37";
+const OFF_MAP_STRIPE = "#4a5368";
+const SEE_THROUGH_STRIPE = "rgba(24, 28, 40, 0.3)";
+const HATCH_TILE = 16;
+const HATCH_WIDTH = 5;
 const NORTH_PROPERTY = "--minimap-north";
 const STRIP = 2;
 const SEE_THROUGH_ROADS = 0.7;
@@ -119,7 +127,9 @@ export class Minimap {
   private markerScale = 1;
   private north = "";
   private layout: { scale: number; size: number; layout: GroundLayout } | undefined;
-  private haze: { size: number; fill: CanvasGradient } | undefined;
+  private haze: { size: number; seeThrough: boolean; fill: CanvasGradient } | undefined;
+  private seeThroughRoads: HTMLCanvasElement | undefined;
+  private readonly hatches = new Map<string, CanvasPattern | null>();
 
   constructor(city: CityData, events: readonly CityEvent[]) {
     this.city = city;
@@ -172,18 +182,17 @@ export class Minimap {
     context.clearRect(0, 0, width, height);
     this.pointNorth(northAngle(frame));
     if (follow) {
+      const seeThrough = this.current === "overlay";
       context.beginPath();
       context.arc(width / 2, height / 2, width / 2, 0, Math.PI * 2);
       context.clip();
-      this.drawGround(frame);
-      this.drawHaze(width, height);
-    } else if (this.current === "overlay") {
-      context.globalAlpha = SEE_THROUGH_ROADS;
-      context.drawImage(this.frameLayer(frame, scale), 0, 0, width, height);
+      context.globalAlpha = seeThrough ? SEE_THROUGH_ROADS : 1;
+      this.drawGround(frame, seeThrough);
       context.globalAlpha = 1;
+      this.hatchOffMap(frame, width, height, seeThrough ? SEE_THROUGH_STRIPE : OFF_MAP_STRIPE);
+      this.drawHaze(width, height, seeThrough);
     } else {
-      context.fillStyle = BACKGROUND;
-      context.fillRect(0, 0, width, height);
+      this.drawOffMap(frame, width, height);
       context.drawImage(this.frameLayer(frame, scale), 0, 0, width, height);
     }
 
@@ -268,7 +277,50 @@ export class Minimap {
     this.canvas.parentElement?.style.setProperty(NORTH_PROPERTY, value);
   }
 
-  private drawGround(frame: MapFrame): void {
+  private drawOffMap(frame: MapFrame, width: number, height: number): void {
+    const { context } = this;
+    const { bounds } = this.city;
+    const [left, top] = toFramePoint(frame, [bounds.minX, bounds.maxY]);
+    const [right, bottom] = toFramePoint(frame, [bounds.maxX, bounds.minY]);
+    context.fillStyle = OFF_MAP;
+    context.fillRect(0, 0, width, height);
+    context.fillStyle = BACKGROUND;
+    context.fillRect(left, top, right - left, bottom - top);
+    this.hatchOffMap(frame, width, height, OFF_MAP_STRIPE);
+  }
+
+  private hatchOffMap(frame: MapFrame, width: number, height: number, stripe: string): void {
+    const { context } = this;
+    context.beginPath();
+    context.rect(0, 0, width, height);
+    boundsOnFrame(frame, this.city.bounds).forEach(([x, y], i) =>
+      i === 0 ? context.moveTo(x, y) : context.lineTo(x, y),
+    );
+    context.closePath();
+    context.fillStyle = this.hatch(stripe) ?? stripe;
+    context.fill("evenodd");
+  }
+
+  private hatch(stripe: string): CanvasPattern | null {
+    if (!this.hatches.has(stripe)) {
+      const tile = document.createElement("canvas");
+      tile.width = HATCH_TILE;
+      tile.height = HATCH_TILE;
+      const paint = tile.getContext("2d")!;
+      paint.strokeStyle = stripe;
+      paint.lineWidth = HATCH_WIDTH;
+      paint.beginPath();
+      for (const shift of [-HATCH_TILE, 0, HATCH_TILE]) {
+        paint.moveTo(shift, HATCH_TILE);
+        paint.lineTo(shift + HATCH_TILE, 0);
+      }
+      paint.stroke();
+      this.hatches.set(stripe, this.context.createPattern(tile, "repeat"));
+    }
+    return this.hatches.get(stripe) ?? null;
+  }
+
+  private drawGround(frame: MapFrame, seeThrough: boolean): void {
     const { strips, side, ahead, behind, across, along } = this.groundLayout(frame);
     if (this.ground.width !== across || this.ground.height !== along) {
       this.ground.width = across;
@@ -276,7 +328,7 @@ export class Minimap {
     }
     const cabX = across / 2;
     const cabY = ahead * PIXELS_PER_METRE;
-    this.paintGround(frame, cabX, cabY, Math.hypot(Math.max(ahead, behind), side));
+    this.paintGround(frame, cabX, cabY, Math.hypot(Math.max(ahead, behind), side), seeThrough);
     for (const strip of strips) {
       this.context.drawImage(
         this.ground,
@@ -292,15 +344,18 @@ export class Minimap {
     }
   }
 
-  private drawHaze(width: number, height: number): void {
-    if (this.haze?.size !== height) {
-      const fill = this.context.createLinearGradient(0, 0, 0, height * HAZE_DEPTH);
-      fill.addColorStop(0, HAZE);
+  private drawHaze(width: number, height: number, seeThrough: boolean): void {
+    const { context } = this;
+    if (this.haze?.size !== height || this.haze.seeThrough !== seeThrough) {
+      const fill = context.createLinearGradient(0, 0, 0, height * HAZE_DEPTH);
+      fill.addColorStop(0, seeThrough ? FADE : HAZE);
       fill.addColorStop(1, "rgba(24, 28, 40, 0)");
-      this.haze = { size: height, fill };
+      this.haze = { size: height, seeThrough, fill };
     }
-    this.context.fillStyle = this.haze.fill;
-    this.context.fillRect(0, 0, width, height * HAZE_DEPTH);
+    context.fillStyle = this.haze.fill;
+    if (seeThrough) context.globalCompositeOperation = "destination-out";
+    context.fillRect(0, 0, width, height * HAZE_DEPTH);
+    context.globalCompositeOperation = "source-over";
   }
 
   private groundLayout(frame: MapFrame): GroundLayout {
@@ -313,16 +368,26 @@ export class Minimap {
     return layout;
   }
 
-  private paintGround(frame: MapFrame, cabX: number, cabY: number, reach: number): void {
+  private paintGround(
+    frame: MapFrame,
+    cabX: number,
+    cabY: number,
+    reach: number,
+    seeThrough: boolean,
+  ): void {
     const context = this.groundContext;
+    const layer = seeThrough ? this.seeThroughLayer() : this.followLayer;
     const { bounds } = this.city;
     const [x, y] = frame.centre;
     const [cos, sin] = frame.facing;
     const offsetX = (bounds.minX - x) * PIXELS_PER_METRE;
     const offsetY = (bounds.maxY - y) * PIXELS_PER_METRE;
     context.setTransform(1, 0, 0, 1, 0, 0);
-    context.fillStyle = BACKGROUND;
-    context.fillRect(0, 0, this.ground.width, this.ground.height);
+    context.clearRect(0, 0, this.ground.width, this.ground.height);
+    if (!seeThrough) {
+      context.fillStyle = OFF_MAP;
+      context.fillRect(0, 0, this.ground.width, this.ground.height);
+    }
     context.setTransform(
       sin,
       -cos,
@@ -333,18 +398,27 @@ export class Minimap {
     );
     const left = Math.max(0, Math.floor(-offsetX - reach * PIXELS_PER_METRE));
     const top = Math.max(0, Math.floor(offsetY - reach * PIXELS_PER_METRE));
-    const right = Math.min(this.followLayer.width, Math.ceil(-offsetX + reach * PIXELS_PER_METRE));
-    const bottom = Math.min(this.followLayer.height, Math.ceil(offsetY + reach * PIXELS_PER_METRE));
+    const right = Math.min(layer.width, Math.ceil(-offsetX + reach * PIXELS_PER_METRE));
+    const bottom = Math.min(layer.height, Math.ceil(offsetY + reach * PIXELS_PER_METRE));
     if (right <= left || bottom <= top) return;
     const w = right - left;
     const h = bottom - top;
-    context.drawImage(this.followLayer, left, top, w, h, left, top, w, h);
+    if (!seeThrough) {
+      context.fillStyle = BACKGROUND;
+      context.fillRect(left, top, w, h);
+    }
+    context.drawImage(layer, left, top, w, h, left, top, w, h);
+  }
+
+  private seeThroughLayer(): HTMLCanvasElement {
+    this.seeThroughRoads ??= this.cityLayer(this.followLayerFrame(), 1, false, 1);
+    return this.seeThroughRoads;
   }
 
   private frameLayer(frame: MapFrame, scale: number): HTMLCanvasElement {
     const cached = this.frameLayers.get(this.current);
     if (cached) return cached;
-    const layer = this.cityLayer(frame, scale, this.current !== "overlay", FRAME_MARKER_SCALE);
+    const layer = this.cityLayer(frame, scale, true, FRAME_MARKER_SCALE);
     this.frameLayers.set(this.current, layer);
     return layer;
   }

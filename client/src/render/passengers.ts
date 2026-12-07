@@ -5,6 +5,7 @@ import {
   Matrix4,
   type Object3D,
 } from "three";
+import { GROUP } from "@taxiworld/shared";
 import { idleMotion, motionRows } from "./crowdMotion.ts";
 import { dressed, figureLayer } from "./figures.ts";
 import type { InstanceLayer, PoseRows, ZoneColours } from "./instanceLayer.ts";
@@ -17,36 +18,49 @@ export interface Passenger {
   tint: string;
 }
 
+export type Seating = readonly (Passenger | undefined)[];
+
+const RIDER_ID_STRIDE = 1_000_003;
+
+export function riderIds(customerId: number, stops: number): number[] {
+  const count = Math.max(1, Math.min(GROUP.maxStops, Math.floor(stops) || 1));
+  return Array.from({ length: count }, (_, seat) => customerId + seat * RIDER_ID_STRIDE);
+}
+
 export class Riders {
-  private readonly seats = new Map<number, Passenger>();
+  private readonly seats = new Map<number, Passenger[]>();
 
-  board(net: number, passenger: Passenger): void {
-    this.seats.set(net, passenger);
+  board(net: number, passengers: Passenger[]): void {
+    this.seats.set(net, [...passengers]);
   }
 
-  peek(net: number): Passenger | undefined {
-    return this.seats.get(net);
+  aboard(net: number): number {
+    return this.seats.get(net)?.length ?? 0;
   }
 
-  leave(net: number): Passenger | undefined {
-    const passenger = this.peek(net);
-    this.seats.delete(net);
-    return passenger;
+  leave(net: number, count = Infinity): Passenger[] {
+    const aboard = this.seats.get(net) ?? [];
+    const leaving = aboard.splice(Math.max(0, aboard.length - count));
+    if (aboard.length === 0) this.seats.delete(net);
+    return leaving;
   }
 
-  poach(victim: number, attacker: number, fallback: Passenger): Passenger {
-    const passenger = this.leave(victim) ?? fallback;
-    this.seats.set(attacker, passenger);
-    return passenger;
+  poach(victim: number, attacker: number, fallback: Passenger): Passenger[] {
+    const moved = this.leave(victim);
+    const passengers = moved.length > 0 ? moved : [fallback];
+    this.seats.set(attacker, passengers);
+    return passengers;
   }
 
   clear(): void {
     this.seats.clear();
   }
 
-  seated(net: number, hasFare: boolean, jumping: ReadonlySet<number>): Passenger | undefined {
-    const passenger = this.seats.get(net);
-    return passenger && hasFare && !jumping.has(passenger.customerId) ? passenger : undefined;
+  seated(net: number, hasFare: boolean, jumping: ReadonlySet<number>): Seating {
+    if (!hasFare) return [];
+    return (this.seats.get(net) ?? []).map((passenger) =>
+      jumping.has(passenger.customerId) ? undefined : passenger,
+    );
   }
 }
 

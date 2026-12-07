@@ -248,7 +248,19 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   }
 
   if (options.clientDirectory) {
-    await app.register(fastifyStatic, { root: options.clientDirectory });
+    await app.register(fastifyStatic, {
+      root: options.clientDirectory,
+      preCompressed: true,
+      setHeaders: (reply, path) => {
+        if (path.endsWith("/index.html") || path.endsWith("\\index.html")) {
+          reply.header("cache-control", "no-cache");
+        } else if (path.includes("/assets/") || path.includes("\\assets\\")) {
+          reply.header("cache-control", "public, max-age=31536000, immutable");
+        } else {
+          reply.header("cache-control", "public, max-age=86400");
+        }
+      },
+    });
     app.setNotFoundHandler((request, reply) => {
       if (
         request.method !== "GET" ||

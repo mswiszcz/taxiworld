@@ -6,6 +6,8 @@ import {
   CollisionWorld,
   IDLE_INPUT,
   bridgeSpans,
+  carContact,
+  flungVelocity,
   type BridgeSpan,
   type BridgeStation,
   NITRO,
@@ -14,8 +16,10 @@ import {
   resolveCarPair,
   speedOf,
   stepCar,
+  type CarState,
   type DriveInput,
 } from "./physics.ts";
+import { CAR_WIDTH_SHARE, TRAFFIC_FLING } from "./constants.ts";
 import { CARS } from "./roster.ts";
 import { distanceToSegment } from "./perimeter.ts";
 import { encodeHeights } from "./terrain.ts";
@@ -89,16 +93,6 @@ describe("stepCar", () => {
     const { results } = drive(emptyCity(), { throttle: 1, steer: 1, handbrake: true }, 0.5, car);
     expect(results.length).toBeGreaterThan(0);
     expect(car.drifting).toBe(true);
-  });
-
-  it("applies dash once per cooldown", () => {
-    const world = emptyCity();
-    const car = createCarState([0, 0]);
-    stepCar(car, { ...IDLE_INPUT, dash: true }, spec, world, DT);
-    const afterFirst = speedOf(car);
-    stepCar(car, { ...IDLE_INPUT, dash: true }, spec, world, DT);
-    expect(afterFirst).toBeGreaterThan(spec.dashImpulse * 0.9);
-    expect(speedOf(car)).toBeLessThanOrEqual(afterFirst);
   });
 
   describe("with a building ahead", () => {
@@ -492,52 +486,205 @@ describe("forwardSpeedOf", () => {
 });
 
 describe("nitro", () => {
-  const stepDash = (car: ReturnType<typeof createCarState>, world: CollisionWorld) =>
-    stepCar(car, { ...IDLE_INPUT, dash: true }, spec, world, DT);
+  const CEILING = spec.maxSpeed * 1.25;
+  const BURN: Partial<DriveInput> = { throttle: 1, nitro: true };
+  const cruising = (overrides: Partial<CarState> = {}): CarState => ({
+    ...createCarState([0, 0]),
+    vx: spec.maxSpeed,
+    ...overrides,
+  });
+  const step = (car: CarState, input: Partial<DriveInput>, world = emptyCity()) =>
+    stepCar(car, { ...IDLE_INPUT, ...input }, spec, world, DT);
 
   it("starts a new car with full nitro", () => {
     expect(createCarState([0, 0]).nitro).toBe(1);
   });
 
-  it("pays for three dashes and refuses a fourth", () => {
+  it("holds the ceiling at top speed", () => {
+    const { car } = drive(emptyCity(), BURN, 3, cruising());
+    expect(car.boosting).toBe(true);
+    expect(speedOf(car)).toBeGreaterThan(spec.maxSpeed);
+    expect(speedOf(car)).toBeCloseTo(CEILING, 6);
+  });
+
+  it("keeps every car under its ceiling", () => {
     const world = emptyCity();
-    const car = createCarState([0, 0]);
-    for (let dash = 0; dash < 3; dash++) {
-      const before = speedOf(car);
-      stepDash(car, world);
-      expect(speedOf(car)).toBeGreaterThan(before);
-      drive(world, {}, 0.6, car);
+    for (const car of Object.values(CARS)) {
+      const state = createCarState([0, 0]);
+      let fastest = 0;
+      for (let tick = 0; tick < 10 / DT; tick++) {
+        state.nitro = 1;
+        stepCar(state, { ...IDLE_INPUT, ...BURN }, car, world, DT);
+        fastest = Math.max(fastest, speedOf(state));
+      }
+      expect(fastest, car.name).toBeLessThanOrEqual(car.maxSpeed * 1.25 + 1e-6);
     }
-    expect(car.nitro).toBeLessThan(NITRO.dashCost);
-
-    const before = speedOf(car);
-    stepDash(car, world);
-    expect(speedOf(car)).toBeLessThan(before);
-    expect(car.nitro).toBeLessThan(NITRO.dashCost);
   });
 
-  it("regenerates while driving and caps at full", () => {
+  it("empties a full meter in burnSeconds", () => {
     const world = emptyCity();
-    const car = createCarState([0, 0]);
-    car.nitro = 0;
-    drive(world, {}, 10, car);
-    expect(car.nitro).toBeCloseTo(0.5, 2);
-
-    car.nitro = 0.99;
-    drive(world, {}, 5, car);
-    expect(car.nitro).toBe(1);
+    const car = cruising();
+    let ticks = 0;
+    while (car.nitro > 0 && ticks < 1000) {
+      step(car, BURN, world);
+      ticks++;
+    }
+    expect(Math.abs(ticks - NITRO.burnSeconds / DT)).toBeLessThanOrEqual(1);
+    expect(car.boosting).toBe(false);
   });
 
-  it("does not dash or spend nitro below the dash cost", () => {
+  describe("when the meter runs out while held", () => {
+    it("restarts only at igniteMin", () => {
+      const world = emptyCity();
+      const car = cruising({ nitro: 0.01, boosting: true });
+      const levels: number[] = [];
+      for (let tick = 0; tick < 1000 && !(levels.length > 1 && car.boosting); tick++) {
+        levels.push(car.nitro);
+        step(car, BURN, world);
+      }
+      const restart = levels.length - 1;
+      expect(car.boosting).toBe(true);
+      expect(levels[restart]).toBeGreaterThanOrEqual(NITRO.igniteMin);
+      expect(levels[restart - 1]).toBeLessThan(NITRO.igniteMin);
+    });
+  });
+
+  it("keeps a burn going below igniteMin", () => {
+    const car = cruising({ nitro: NITRO.igniteMin / 2, boosting: true });
+    step(car, BURN);
+    expect(car.boosting).toBe(true);
+    expect(car.nitro).toBeCloseTo(NITRO.igniteMin / 2 - DT / NITRO.burnSeconds, 9);
+  });
+
+  it("starts while rolling backward", () => {
+    const car = cruising({ vx: -3 });
+    step(car, { nitro: true });
+    expect(car.boosting).toBe(true);
+  });
+
+  it("keeps a lit burn through a backward bounce", () => {
+    const car = cruising({ vx: -3, boosting: true, nitro: 0.5 });
+    const before = forwardSpeedOf(car);
+    step(car, { nitro: true });
+    expect(car.boosting).toBe(true);
+    expect(forwardSpeedOf(car)).toBeGreaterThan(before);
+  });
+
+  it("does not start while braking", () => {
+    const car = cruising({ nitro: 0.5 });
+    step(car, { throttle: -1, nitro: true });
+    expect(car.boosting).toBe(false);
+  });
+
+  it("ends a burn on the brake", () => {
+    const car = cruising({ boosting: true });
+    step(car, { throttle: -1, nitro: true });
+    expect(car.boosting).toBe(false);
+  });
+
+  describe("when airborne", () => {
+    const flying = () => cruising({ boosting: true, nitro: 0.5, airborne: true, z: 20 });
+
+    it("burns on without thrust or drain", () => {
+      const car = flying();
+      for (let tick = 0; tick < 10; tick++) step(car, BURN);
+      expect(car.airborne).toBe(true);
+      expect(car.boosting).toBe(true);
+      expect(car.nitro).toBe(0.5);
+      expect(speedOf(car)).toBeCloseTo(spec.maxSpeed, 9);
+    });
+
+    it("ends the burn on release", () => {
+      const car = flying();
+      step(car, { throttle: 1 });
+      expect(car.airborne).toBe(true);
+      expect(car.boosting).toBe(false);
+    });
+
+    it("does not start a burn when nitro is held", () => {
+      const car = cruising({ airborne: true, z: 20, nitro: 1 });
+      step(car, BURN);
+      expect(car.boosting).toBe(false);
+      expect(car.nitro).toBe(1);
+    });
+  });
+
+  describe("with passive regen", () => {
+    it("pauses it while boosting", () => {
+      const car = cruising({ nitro: 0.5 });
+      step(car, BURN);
+      expect(car.nitro).toBeCloseTo(0.5 - DT / NITRO.burnSeconds, 9);
+    });
+
+    it("refills 1/60 per second otherwise", () => {
+      const car = cruising({ nitro: 0 });
+      drive(emptyCity(), { throttle: 1 }, 6, car);
+      expect(car.nitro).toBeCloseTo(0.1, 2);
+    });
+
+    it("caps at full", () => {
+      const car = cruising({ nitro: 0.99 });
+      drive(emptyCity(), {}, 5, car);
+      expect(car.nitro).toBe(1);
+    });
+  });
+
+  it("decays back to top speed on release", () => {
     const world = emptyCity();
-    const car = createCarState([0, 0]);
-    car.nitro = 0.2;
-    drive(world, { throttle: 1 }, 1, car);
-    const nitroBefore = car.nitro;
-    const speedBefore = speedOf(car);
-    stepDash(car, world);
-    expect(speedOf(car)).toBeLessThan(speedBefore);
-    expect(car.nitro).toBeCloseTo(nitroBefore + NITRO.regenPerSecond * DT, 6);
+    const { car } = drive(world, BURN, 2, cruising());
+    drive(world, { throttle: 1 }, 4, car);
+    expect(car.boosting).toBe(false);
+    expect(speedOf(car)).toBeLessThan(spec.maxSpeed + 0.1);
+    expect(speedOf(car)).toBeGreaterThanOrEqual(spec.maxSpeed - 1e-6);
+  });
+
+  describe("with a burn on sloped ground", () => {
+    const BURN_SECONDS = 10;
+    const PLAIN_SECONDS = 30;
+    const EXTENT = 2000;
+    const sloped = (slope: number) =>
+      emptyCity({
+        bounds: { minX: -EXTENT, minY: -EXTENT, maxX: EXTENT, maxY: EXTENT },
+        terrain: terrainOf((x) => 50 + slope * x, 16, EXTENT),
+      });
+    const capFor = (slope: number) =>
+      spec.maxSpeed * Math.min(Math.max(1 - slope * 1.5, 0.5), 1.25);
+    const run = (slope: number, burning: boolean) => {
+      const world = sloped(slope);
+      const car = createCarState([-1000, 0], 0, world);
+      car.vx = spec.maxSpeed;
+      let top = 0;
+      let lastSecondPeak = 0;
+      const steps = Math.round((burning ? BURN_SECONDS : PLAIN_SECONDS) / DT);
+      for (let tick = 0; tick < steps; tick++) {
+        if (burning) car.nitro = 1;
+        stepCar(car, { ...IDLE_INPUT, throttle: 1, nitro: burning }, spec, world, DT);
+        const speed = speedOf(car);
+        top = Math.max(top, speed);
+        if (tick >= steps - Math.round(1 / DT)) lastSecondPeak = Math.max(lastSecondPeak, speed);
+      }
+      return { top, lastSecondPeak };
+    };
+
+    it("holds the ceiling on flat ground", () => {
+      expect(run(0, true).top).toBeLessThanOrEqual(CEILING + 1e-6);
+    });
+
+    it.each([-0.05, -0.1, -1 / 6, -0.3])("caps the burn on slope %s", (slope) => {
+      const plain = run(slope, false).lastSecondPeak;
+      const burn = run(slope, true).top;
+      expect(burn).toBeLessThanOrEqual(CEILING + (plain - capFor(slope)) + 0.1);
+    });
+
+    it("keeps the burn under 1.4 × maxSpeed on the steepest downhill", () => {
+      expect(run(-1 / 6, true).top).toBeLessThan(spec.maxSpeed * 1.4);
+    });
+
+    it("burns above the cap uphill within the ceiling", () => {
+      const burn = run(0.1, true).top;
+      expect(burn).toBeGreaterThan(capFor(0.1));
+      expect(burn).toBeLessThanOrEqual(CEILING + 1e-6);
+    });
   });
 });
 
@@ -555,6 +702,169 @@ describe("resolveCarPair", () => {
     resolveCarPair(a, spec, b, spec);
     expect(b.vx).toBeGreaterThan(0);
     expect(a.vx).toBeLessThan(20);
+  });
+
+  describe("when passing 3 m to the side", () => {
+    it("leaves both cars alone", () => {
+      const a = { ...createCarState([0, 0]), vx: 20 };
+      const b = createCarState([0, 3]);
+      const before = [{ ...a }, { ...b }];
+      expect(resolveCarPair(a, spec, b, spec)).toBe(false);
+      expect([a, b]).toEqual(before);
+    });
+  });
+
+  describe("when overlapping side by side", () => {
+    it("pushes apart sideways only", () => {
+      const a = createCarState([0, 0]);
+      const b = createCarState([1, 1.5]);
+      expect(resolveCarPair(a, spec, b, spec)).toBe(true);
+      expect(a.x).toBeCloseTo(0, 9);
+      expect(b.x).toBeCloseTo(1, 9);
+      expect(b.y - a.y).toBeCloseTo(2 * spec.radius * CAR_WIDTH_SHARE);
+    });
+  });
+
+  describe("when a fast head-on is first seen side by side", () => {
+    const pair = () => {
+      const a = { ...createCarState([0, 0]), vx: 12 };
+      const b = { ...createCarState([2.1, 1.5], Math.PI), vx: -40 };
+      return { a, b };
+    };
+
+    it("pushes along the first touch", () => {
+      const { a, b } = pair();
+      expect(resolveCarPair(a, spec, b, spec)).toBe(true);
+      expect(a.vx).toBeLessThan(0);
+      expect(b.vx).toBeGreaterThan(-30);
+    });
+
+    it("keeps the cars apart along the road", () => {
+      const { a, b } = pair();
+      resolveCarPair(a, spec, b, spec);
+      expect(b.x - a.x).toBeGreaterThan(spec.radius);
+    });
+  });
+
+  describe("when squeezing slowly side by side", () => {
+    it("resolves as without the sweep", () => {
+      const squeeze = () => ({
+        a: createCarState([0, 0]),
+        b: { ...createCarState([0.3, 2]), vy: -1 },
+      });
+      const swept = squeeze();
+      const plain = squeeze();
+      resolveCarPair(swept.a, spec, swept.b, spec);
+      resolveCarPair(plain.a, spec, plain.b, spec, 0);
+      expect([swept.a.vy, swept.b.vy]).toEqual([plain.a.vy, plain.b.vy]);
+      expect(swept.b.y - swept.a.y).toBeCloseTo(plain.b.y - plain.a.y, 1);
+      expect([swept.a.x, swept.b.x]).toEqual([plain.a.x, plain.b.x]);
+    });
+  });
+
+  it("keeps both headings", () => {
+    const a = { ...createCarState([0, 0], 0.3), vx: 20 };
+    const b = createCarState([3, 1], -1.2);
+    expect(resolveCarPair(a, spec, b, spec)).toBe(true);
+    expect([a.heading, b.heading]).toEqual([0.3, -1.2]);
+  });
+});
+
+describe("carContact", () => {
+  const car = (x: number, y: number, heading = 0) => ({ x, y, heading });
+  const r = spec.radius;
+  const R = { radius: r };
+
+  it("touches nose to tail at both radii", () => {
+    expect(carContact(car(0, 0), R, car(2 * r - 0.01, 0), R)).not.toBeNull();
+    expect(carContact(car(0, 0), R, car(2 * r + 0.01, 0), R)).toBeNull();
+  });
+
+  it("touches side by side under both widths", () => {
+    expect(carContact(car(0, 0), R, car(0.5, 2), R)?.ny).toBeCloseTo(1);
+    expect(carContact(car(0, 0), R, car(0, 2.5), R)).toBeNull();
+  });
+
+  it("pushes a T-bone along the striker", () => {
+    const heading = Math.PI / 3;
+    const contact = carContact(
+      car(0, 0, heading),
+      R,
+      car(3 * Math.cos(heading), 3 * Math.sin(heading), heading + Math.PI / 2),
+      R,
+    );
+    expect(contact?.nx).toBeCloseTo(Math.cos(heading));
+    expect(contact?.ny).toBeCloseTo(Math.sin(heading));
+  });
+
+  it("reports slack as negative overlap", () => {
+    const contact = carContact(car(0, 0), R, car(0, 2.2), R, 0.5);
+    expect(contact?.overlap).toBeCloseTo(2 * r * CAR_WIDTH_SHARE - 2.2);
+    expect(contact?.y).toBeCloseTo(1.1);
+  });
+
+  describe("when the axes cross", () => {
+    it("falls back to the centres", () => {
+      const contact = carContact(car(0, 0), R, car(0.5, 0, Math.PI / 2), R);
+      expect(contact).toEqual({ nx: 1, ny: 0, overlap: 2 * r - 0.5, x: 0.25, y: 0 });
+    });
+  });
+
+  describe("with a smaller car", () => {
+    it("shrinks length and width", () => {
+      const small = CARS.tuktuk.radius;
+      expect(carContact(car(0, 0), R, car(r + small - 0.01, 0), { radius: small })).not.toBeNull();
+      expect(carContact(car(0, 0), R, car(r + small + 0.01, 0), { radius: small })).toBeNull();
+      const side = (r + small) * CAR_WIDTH_SHARE;
+      expect(carContact(car(0, 0), R, car(0, side - 0.01), { radius: small })).not.toBeNull();
+      expect(carContact(car(0, 0), R, car(0, side + 0.01), { radius: small })).toBeNull();
+    });
+  });
+
+  describe("with parallel cars side by side", () => {
+    it("touches in the middle of the overlap", () => {
+      expect(carContact(car(0, 0), R, car(0, 1.8), R)).toMatchObject({ x: 0, y: 0.9 });
+      const shifted = carContact(car(0, 0), R, car(1, 1.8), R);
+      expect(shifted?.x).toBeCloseTo(0.5);
+      expect(shifted?.y).toBeCloseTo(0.9);
+    });
+  });
+
+  describe("with an explicit half width", () => {
+    it("keeps the width and the length", () => {
+      const bus = { radius: 4.2, halfWidth: 1.3 };
+      const side = 1.3 + r * CAR_WIDTH_SHARE;
+      expect(carContact(car(0, 0), bus, car(3, side - 0.01), R)).not.toBeNull();
+      expect(carContact(car(0, 0), bus, car(3, side + 0.01), R)).toBeNull();
+      expect(carContact(car(0, 0), bus, car(4.2 + r - 0.01, 0), R)).not.toBeNull();
+      expect(carContact(car(0, 0), bus, car(4.2 + r + 0.01, 0), R)).toBeNull();
+    });
+  });
+
+  describe("with a zero radius", () => {
+    it("still finds a normal", () => {
+      expect(carContact(car(0, 0), { radius: 0 }, car(0, 0), { radius: 0 }, 1)).toEqual({
+        nx: 1,
+        ny: 0,
+        overlap: 0,
+        x: 0,
+        y: 0,
+      });
+    });
+  });
+});
+
+describe("flungVelocity", () => {
+  const scaleOf = (kick: number) => flungVelocity({ vx: 0, vy: 0 }, { vx: 0, vy: kick }).vy / kick;
+
+  it("scales a bigger kick up more", () => {
+    expect(scaleOf(10)).toBeGreaterThan(scaleOf(4));
+    expect(scaleOf(4)).toBeGreaterThan(1);
+  });
+
+  it("never exceeds the top speed", () => {
+    const flung = flungVelocity({ vx: 20, vy: 0 }, { vx: 60, vy: 70 });
+    expect(Math.hypot(flung.vx, flung.vy)).toBeLessThanOrEqual(TRAFFIC_FLING.maxSpeed + 1e-9);
   });
 });
 

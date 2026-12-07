@@ -9,15 +9,30 @@ tags:
 
 Seamless tiling textures for the city and the Blender models: wood, brick, stucco, stone, paving, asphalt, roof slate, roof clay, roof felt, zinc, weathering, wall mottle, drip streaks, foliage and painted metal. They are drawn in neutral, almost grey tones, because the game multiplies them by each surface's own colour. So paint colours, tiers and per-building tints keep working.
 
-The city's surface packs hold fourteen of them: brick, stucco, stone, weathering, mottle and drip streaks on walls (the shader reads only the mottle since the clean-walls pass; weathering and drip streaks ride along unread, see [[#Tiles]]); slate, clay, zinc and felt on roofs; and asphalt, paving, stone and foliage on the ground ([[#Surface packs]]). Brick, stucco and stone also give the walls their normal maps ([[#Wall normal maps]]). Wood and painted metal are listed in `textures.tsv`, but no pack uses them and no accepted tile is tracked for them. Foliage is used for grass, not for tree canopies.
+The city's surface packs hold fourteen of them: brick, stucco, stone, weathering, mottle and drip streaks on walls (the shader reads only the mottle since the clean-walls pass; weathering and drip streaks ride along unread, see [[#Tiles]]); slate, clay, zinc and felt on roofs; and asphalt, paving, stone and foliage on the ground ([[#Surface packs]]). Brick, stucco and stone also give the walls their normal maps ([[#Wall normal maps]]). `wood_planks` and `painted_metal` are listed in `textures.tsv`, but no pack uses them and no accepted tile is tracked for them. Foliage is used for grass, and on the prop atlas for leaves (see [[#Prop atlas surfaces]]).
 
 ## Tiles
 
-`tools/art/textures/tiles/` tracks the accepted tiles, fourteen RGB PNGs: `asphalt`, `brick_bold`, `drip_streaks`, `foliage`, `lead_zinc`, `paving_slabs`, `roof_clay_tile`, `roof_felt`, `roof_slate_rows`, `stone_ashlar`, `stone_blocks`, `stucco_aged`, `wall_mottle` and `weathering_macro`. `pack.py` resizes any tile that is not 512 px.
+`tools/art/textures/tiles/` tracks the accepted tiles, twenty-six RGB PNGs: `asphalt`, `barrel_staves`, `bark`, `brick_bold`, `canvas`, `cast_iron`, `cast_stone`, `chalkboard`, `drip_streaks`, `foliage`, `garage_blocks`, `garage_floor`, `lead_zinc`, `paving_slabs`, `painted_steel`, `pegboard`, `roller_shutter`, `roof_clay_tile`, `roof_felt`, `roof_slate_rows`, `stone_ashlar`, `stone_blocks`, `stucco_aged`, `wall_mottle`, `weathering_macro` and `wood_grain`. The eight prop tiles (`wood_grain`, `barrel_staves`, `cast_iron`, `painted_steel`, `canvas`, `cast_stone`, `bark` and `chalkboard`) are generated like the others and used only by the prop atlas. The four garage tiles (`garage_floor`, `garage_blocks`, `roller_shutter` and `pegboard`) are the showroom room's surfaces, and they are generated like the others ([[Client#Garage]]). `pack.py` resizes any tile that is not 512 px.
 
 After the clean-walls pass ([[Graphics Gap#Clean walls (2026-12-06)]]) the shader samples only `wall_mottle` (`walldetail` B, as large soft tone) and the normal maps. The A channels of the walls pack (`weathering_macro`) and of `walldetail` (`drip_streaks`) are shipped but unread, until the packs are rebuilt without them.
 
 `weathering_macro`, `wall_mottle` and `drip_streaks` were painted by Codex on 2026-12-03 for the wall layers. The new `weathering_macro` has rain streaks and three or four soft soot patches, where the old one was an almost even grey. `wall_mottle` is soft blotches of mixed size with no direction. `drip_streaks` is dense vertical stains of varied width and length. Each was accepted on its first roll.
+
+## Prop atlas surfaces
+
+`prop_atlas.py` multiplies a tiling tile into each prop's baked colour before the prop atlas is written. The tile is projected along the three object axes in metres, so the grain or weave keeps its scale on every prop. It is converted to a grey image whose 2nd and 98th percentiles span 0 to 1, then applied as `1 + strength × (2 × sample − 1)`.
+
+Two tables pick the tile per role: `SURFACES` maps a role (for example `iron` or `leaf`) to a tile, its side in metres and its strength, and `PROP_SURFACES` overrides that for one prop and role (for example `barrel` `wood` uses `barrel_staves`). Painted props use strength 0.12, so the paint keeps its colour. The layout and UVs are unchanged, and two bakes are byte-identical.
+
+What shows in the game:
+
+- Wood reads on the bench, `crate_stack`, `cafe_set`, `barrel` and `a_board`.
+- Light paint wear on `post_box`, `phone_box`, the `flower_cart` body and the `bus_stop` roof.
+- Leaf texture on the hedge and the bush.
+- No visible change on the parasol, the black iron and the `flower_cart` canopy.
+
+`wood_planks` and `painted_metal` are not used by the prop atlas.
 
 ## Generate
 
@@ -39,13 +54,14 @@ Needs the `codex` CLI (image generation) and `uv`, and runs outside the Claude C
 
 ## Surface packs
 
-Four greyscale tiles share one RGBA texture per group, one tile per channel:
+Greyscale tiles share one RGBA texture per group, one tile per channel:
 
-| Group    | R                 | G                | B              | A                  |
-| -------- | ----------------- | ---------------- | -------------- | ------------------ |
-| `walls`  | `brick_bold`      | `stucco_aged`    | `stone_ashlar` | `weathering_macro` |
-| `roofs`  | `roof_slate_rows` | `roof_clay_tile` | `lead_zinc`    | `roof_felt`        |
-| `ground` | `asphalt`         | `paving_slabs`   | `stone_blocks` | `foliage`          |
+| Group    | R                 | G                | B                | A                  |
+| -------- | ----------------- | ---------------- | ---------------- | ------------------ |
+| `walls`  | `brick_bold`      | `stucco_aged`    | `stone_ashlar`   | `weathering_macro` |
+| `roofs`  | `roof_slate_rows` | `roof_clay_tile` | `lead_zinc`      | `roof_felt`        |
+| `ground` | `asphalt`         | `paving_slabs`   | `stone_blocks`   | `foliage`          |
+| `garage` | `garage_floor`    | `garage_blocks`  | `roller_shutter` | `pegboard`         |
 
 Two more packs hold the wall layers. A normal map takes two channels, its X and Y, so a pack holds two normal maps, or one plus two greyscale tiles:
 
@@ -60,7 +76,7 @@ Two more packs hold the wall layers. A normal map takes two channels, its X and 
 - Each channel is centred on a mean of 0.5. It is scaled so the larger of the 2nd and 98th percentile deviations from the mean lands 0.3 away from the mean, then clipped to 0 to 1.
 - A normal-map entry (`Normal(tile)` in `PACKS`) fills two channels, as described in [[#Wall normal maps]].
 - The group is written as `<group>_pack.png` in the output folder, and encoded as `<group>-512.ktx2` and `<group>-256.ktx2` in `client/public/textures/surface/`, unless `--no-encode` is given.
-- The shipped files are `walls-512` 246 KB, `roofs-512` 262 KB, `ground-512` 272 KB, `wallrelief-512` 182 KB and `walldetail-512` 246 KB. The 256 px files are 62, 71, 75, 50 and 63 KB.
+- The shipped files are `walls-512` 246 KB, `roofs-512` 262 KB, `ground-512` 272 KB, `wallrelief-512` 182 KB and `walldetail-512` 246 KB and `garage-512` 190 KB. The 256 px files are 62, 71, 75, 50, 63 and 49 KB.
 
 The shaders read one sample per pixel and use it as a multiplier, `1 + strength × (sample − 0.5) × 2`, so a channel at 0.5 leaves the colour alone. How the walls use the two wall-layer packs is in [[City and Landmarks#Buildings]].
 
@@ -91,14 +107,25 @@ Y follows the image rows. KTX2 textures are not flipped, so row 0 is at v = 0, w
 
 `tools/art/ktx2.sh color|data IN.png OUT.ktx2 [SIZE|WIDTHxHEIGHT]` wraps `basisu` (Basis Universal, from Homebrew) and needs ImageMagick for `SIZE`:
 
-| Mode    | Used for                              | Encoding                                  |
-| ------- | ------------------------------------- | ----------------------------------------- |
-| `color` | colour atlases (the prop atlas)       | ETC1S, sRGB, quality 100, effort 4        |
-| `data`  | packed greyscale channels (the packs) | UASTC LDR level 2, RDO 3, linear transfer |
+| Mode          | Used for                                         | Encoding                                  |
+| ------------- | ------------------------------------------------ | ----------------------------------------- |
+| `color`       | colour atlases (the 512 and 256 px prop atlases) | ETC1S, sRGB, quality 100, effort 4        |
+| `color-uastc` | the 1024 px prop atlas (desktop)                 | UASTC LDR level 2, RDO 3, sRGB            |
+| `data`        | packed greyscale channels (the packs)            | UASTC LDR level 2, RDO 3, linear transfer |
 
 Both write a full mip chain. With `SIZE`, the image is first resized to a square; `WIDTHxHEIGHT` resizes to that rectangle, which the facade maps use. `data` resizes with tiled edges, so the packs tile without a seam at the borders. `color` clamps the edges, which suits an atlas.
 
 On devices whose GPU has no BPTC or ASTC, UASTC transcodes to BC3 or ETC2-EAC. Both lose the channel separation in a pack, so the channels bleed into each other.
+
+The prop atlas modes are in `KTX2_MODES` (`prop_atlas.py`): `color-uastc` at 1024 and `color` at 512 and 256. ETC1S gave green fringes on the barrel hoops and red bleed on the flower cart at 1024. UASTC at 1024 fixes both, at a higher size. PSNR at 1024 is 28.2 dB for ETC1S and 39.7 dB for UASTC. Sizes, before and after this change:
+
+| Atlas | Before (ETC1S) | Now               |
+| ----- | -------------- | ----------------- |
+| 1024  | 175,617 B      | 715,376 B (UASTC) |
+| 512   | 71,350 B       | 84,903 B (ETC1S)  |
+| 256   | 24,971 B       | 26,759 B (ETC1S)  |
+
+Desktop GPU memory for the 1024 atlas is unchanged at 1.40 MB.
 
 ## Facade maps
 
@@ -137,9 +164,9 @@ The colour canvas is RGBA, so the row costs `tile² × 4 × 4/3` bytes with its 
 
 ## Rebuild
 
-1. Surface packs: `uv run tools/art/textures/pack.py tools/art/textures/tiles tools/art/source`. This writes `walls_pack.png`, `roofs_pack.png`, `ground_pack.png`, `wallrelief_pack.png` and `walldetail_pack.png` in `tools/art/source/`, then the ten KTX2 files in `client/public/textures/surface/`. `basisu` output is not byte-for-byte stable between runs, so restore any pack whose tiles did not change (`git checkout -- client/public/textures/surface/<group>-*.ktx2`).
+1. Surface packs: `uv run tools/art/textures/pack.py tools/art/textures/tiles tools/art/source`. This writes `walls_pack.png`, `roofs_pack.png`, `ground_pack.png`, `wallrelief_pack.png`, `walldetail_pack.png` and `garage_pack.png` in `tools/art/source/`, then the twelve KTX2 files in `client/public/textures/surface/`. `basisu` output is not byte-for-byte stable between runs, so restore any pack whose tiles did not change (`git checkout -- client/public/textures/surface/<group>-*.ktx2`).
 2. Facade maps: `npm run art:facades` builds the kit, then `tools/art/facade_bake.py` renders the colour tiles and the maps through Blender in background mode.
-3. Prop atlas: `npm run art:props`. `prop_atlas.py` writes the lossless `tools/art/source/props_atlas.png` and the cell layout `tools/art/source/props_atlas.json`, then `props_atlas-{1024,512,256}.ktx2` into `client/public/textures/` through `ktx2.sh color`.
+3. Prop atlas: `npm run art:props`. `prop_atlas.py` writes the lossless `tools/art/source/props_atlas.png` and the cell layout `tools/art/source/props_atlas.json`, then `props_atlas-{1024,512,256}.ktx2` into `client/public/textures/` through `ktx2.sh` (`KTX2_MODES`: `color-uastc` at 1024, `color` below).
 
 The client loads these through `render/ktx2.ts`. See [[Client#Render pipeline]].
 

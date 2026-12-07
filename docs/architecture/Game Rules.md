@@ -106,6 +106,7 @@ Every customer has a kind, `PassengerKind` in `shared/src/passengers.ts`. The ro
 - Each later leg is a random landmark with a drop-off point that is not already in the group. Its drop-off point must be `GROUP.legMinDistance` = **150 m** to `GROUP.legMaxDistance` = **700 m** away in a straight line from the previous leg's drop-off. When no landmark fits, the group keeps the legs it has.
 - A group with no later leg becomes `regular`.
 - `stops` sent to clients = 1 + the number of later legs.
+- A group is that many people: `stops` riders wait at the kerb and get in, and one gets out at each drop-off ([[Vehicles and Characters#Passenger]]). Purely visual: the fare is still one customer.
 - The colour is the tier of the straight-line total of all legs (`tripColor`). Each leg is paid on its own straight-line distance.
 
 ### Pickup
@@ -117,7 +118,7 @@ Every customer has a kind, `PassengerKind` in `shared/src/passengers.ts`. The ro
 ### Tips
 
 - Each style tip paid while carrying (drift, close shave, air, smash, shortcut) is multiplied by the fare's `tipFactor` and rounded to pennies, before it reaches the fare, the `tip` event and the stats. Thrill-Seeker doubles them.
-- `tipFactor` 0 (Nervous) makes the cab count as not carrying for tips. Nothing is awarded: no tip event, no combo step, no nitro refill from tips, no tip stats. A smash pays nothing either.
+- `tipFactor` 0 (Nervous) makes the cab count as not carrying for tips. Nothing is awarded: no tip event, no combo step, no tip stats. Style events still refill nitro ([[#Nitro]]). A smash pays nothing either.
 - The Poach tip is never multiplied.
 
 ### Scares (Nervous)
@@ -340,16 +341,16 @@ Effects tick down at the end of each tick and are re-applied rather than stacked
 
 Tips are paid only while carrying a fare (except the Poach tip, above). They accumulate in `fare.tips`, pay out at dropoff and are lost if the fare fails or is poached.
 
-Each kind multiplies the tips by its `tipFactor`: a Thrill-Seeker's tips are doubled, and a Nervous passenger pays none, not even a combo or nitro refill ([[#Passenger types]]).
+Each kind multiplies the tips by its `tipFactor`: a Thrill-Seeker's tips are doubled, and a Nervous passenger pays none and builds no combo. Style events still refill nitro for a Nervous passenger ([[#Passenger types]], [[#Nitro]]).
 
-| Tip                      | Trigger                                                                                                                                                                                                                                               | Base |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
-| Drift (`drift`)          | Physics `drifting` held continuously for ≥ 0.8 s; awarded on the tick the drift ends.                                                                                                                                                                 | 1.5  |
-| Close Shave (`nearMiss`) | Another cab or traffic car comes within 3 m of the car body (centre distance ≤ both radii + 3) while the cab is going ≥ 15 m/s at some point during that pass, and the pass ends without the two touching. Each obstacle pays at most once every 2 s. | 2    |
-| Air Time (`air`)         | A flight that began with a physics `launched` (terrain crest or ramp) lands after ≥ 0.5 s airborne.                                                                                                                                                   | 1.5  |
-| Smash (`smash`)          | The cab breaks one or more street props (stall, bin, bollard) or ad slots (billboard, post) in a tick; one tip per tick.                                                                                                                              | 0.5  |
-| Poach (`poach`)          | See [[#Poaching]].                                                                                                                                                                                                                                    | 3    |
-| Shortcut (`shortcut`)    | A clean run through one of London's named shortcuts, with a fare aboard. See [[#Shortcuts]].                                                                                                                                                          | 4    |
+| Tip                      | Trigger                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Base |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| Drift (`drift`)          | Physics `drifting` held continuously for ≥ 0.8 s; awarded on the tick the drift ends.                                                                                                                                                                                                                                                                                                                                                                                                                                            | 1.5  |
+| Close Shave (`nearMiss`) | Another cab or traffic car comes within 1.5 m of the cab (`TIPS.nearMiss.distance`, metres of air between the two capsule bodies, measured with `carContact` and that much slack, each obstacle with its own body, a bus with the bus body) while the cab is going ≥ 15 m/s at some point during that pass, and the pass ends without the two touching. A touch is a capsule contact ([[Terrain and Physics#Car pairs]]). A car in the next lane counts; one two lanes away does not. Each obstacle pays at most once every 2 s. | 2    |
+| Air Time (`air`)         | A flight that began with a physics `launched` (terrain crest or ramp) lands after ≥ 0.5 s airborne.                                                                                                                                                                                                                                                                                                                                                                                                                              | 1.5  |
+| Smash (`smash`)          | The cab breaks one or more street props (stall, bin, bollard) or ad slots (billboard, post) in a tick; one tip per tick.                                                                                                                                                                                                                                                                                                                                                                                                         | 0.5  |
+| Poach (`poach`)          | See [[#Poaching]].                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 3    |
+| Shortcut (`shortcut`)    | A clean run through one of London's named shortcuts, with a fare aboard. See [[#Shortcuts]].                                                                                                                                                                                                                                                                                                                                                                                                                                     | 4    |
 
 ### Combo
 
@@ -393,7 +394,7 @@ Seven named shortcuts sit in London. Each is a hand-authored path that the road 
 - A Nervous fare (tip factor 0) pays nothing and does not use up the shortcut's claim. A Thrill-Seeker doubles the amount. Other kinds pay once.
 - Each customer is paid once per shortcut per cab. The cab remembers only the customer it last paid: paying a different customer clears the record, so a customer who comes back later can be paid again once the 60 s cooldown has passed.
 - Each shortcut has a **60 s** cooldown per cab. It applies across customers: a new customer 59 s after a payment is refused.
-- Amount: `TIPS.shortcut.amount` = **£4**, times the passenger's tip factor, rounded to pennies, then the combo multiplier. It refills nitro and counts toward the combo like the other tips.
+- Amount: `TIPS.shortcut.amount` = **£4**, times the passenger's tip factor, rounded to pennies, then the combo multiplier. A paid shortcut refills `styleRefill` of nitro and counts toward the combo like the other tips. A Nervous fare refills nothing here.
 - A group fare pays once for the whole group, because the group keeps one customer id across its legs.
 - The tip goes onto the fare's tips, so it is lost if the fare fails or is poached.
 - Event: `tip` with `tip: "shortcut"`, `amount`, `combo` and `shortcut: <id>` ([[Protocol#Events]]).
@@ -467,7 +468,7 @@ Billboards and posts ([[Advertising]]) break the same way: hitting a billboard l
 - Main roads carry one AI car per 75 m of linked lane and side roads one per 225 m (`TRAFFIC_METRES_PER_CAR`), at most `TRAFFIC_MAX_CARS` (800) per world (London 461). It was one per 150 m before Phase 3, one per 75 m everywhere for a while, and was reduced to this split after the user's playtest, 2026-12-06, because it felt too dense and hard to move around. A car is in view on about 60 % of close-chase frames on major roads; cruise speed uniform in 8–14 m/s, slower on climbs, crests and bends and behind slower cars; offset `min(width / 4, 2)` m left of the centre line. Details in [[Server#Traffic]].
 - Height: the bridge deck (`groundHeight`) on bridge roads, otherwise the bare terrain (`terrainHeight`), so traffic ignores kicker ramps.
 - At a road end they continue onto a random road whose endpoint is within 2 m, never straight back and never against a one-way road; at a two-way dead end they U-turn, at a one-way dead end they respawn at least 150 m from every cab.
-- Hit by a cab, a traffic car gets **knocked** (details in [[Server#Knocks]]): it takes its share of the impulse as a light car (mass 0.8 against cab masses 0.9–1.4), flung 1.3× harder, spins in proportion to how far off its centre line the hit lands, lifts and bounces, slides to a stop within 1.2 s and then steers back onto its lane and drives on. A hard T-bone that throws it 10 m off its lane is back in lane in about 3.5 s.
+- Hit by a cab, a traffic car gets **knocked** (details in [[Server#Knocks]]): it takes its share of the impulse as a light car (mass 0.8 against cab masses 0.9–1.4), flung `1.3 + 0.06 × kick` times harder (`TRAFFIC_FLING`, capped at 45 m/s), spins in proportion to how far off its centre line the hit lands, lifts and bounces, slides to a stop within 1.2 s and then steers back onto its lane and drives on. A hard T-bone that throws it 10 m off its lane is back in lane in about 3.5 s.
 - The cab takes the other share: a glancing hit costs it far less speed than the old immovable traffic did, a head-on at speed still stops it hard.
 - A touch that would change the traffic car's velocity by less than 1.5 m/s does not knock it: the car stays kinematic and pushes the cab away (`resolveCarPair` with mass 1000). The same holds for a cab on a stopped queue.
 - A knocked car that slides into another traffic car knocks that one too; walls stop it.
@@ -501,13 +502,13 @@ Server-only tuning in `server/src/game/bots.ts`.
 
 ## Collisions
 
-- Cab↔cab: `resolveCarPair` with each car's effect-modified `mass` and roster `radius`. A Double-Decker against a normal cab is resolved as an immovable body.
+- Cab↔cab: `resolveCarPair` with each car's effect-modified `mass` and roster `radius`, on capsule bodies ([[Terrain and Physics#Car pairs]]). A Double-Decker against a normal cab is resolved as an immovable body.
 - Walls, bounds and water come from the shared `stepCar` physics.
 
 ## Inputs
 
 - The newest input is used every tick until the next one arrives; inputs with a lower `seq` than the last one are ignored. `lastInputSeq` is echoed in `self` and resets to 0 on resume.
-- `dash` is edge-triggered: applied on the next tick only.
+- `nitro` is a level, like throttle and steer: it burns on each tick its input has it set ([[#Nitro]]).
 
 ## Wallet
 
@@ -594,18 +595,34 @@ A drop-off can earn a stamp, a page bonus, or both.
 
 ## Nitro
 
-The nitro meter is `CarState.nitro`, a value from 0 to 1 that starts full (`createCarState`). The constants are in `NITRO` in `shared/src/physics.ts`.
+The nitro meter is `CarState.nitro`, a value from 0 to 1 that starts full (`createCarState`). The constants are in `NITRO` in `shared/src/physics.ts`. Each car's thrust is `CarSpec.nitroThrust` in `shared/src/roster.ts`.
 
-| Rule             | Value                                     |
-| ---------------- | ----------------------------------------- |
-| Cost of one dash | `dashCost` = 1/3 (three dashes from full) |
-| Regeneration     | `regenPerSecond` = 0.05 (every tick)      |
-| Refill per tip   | `tipRefill` = 0.15, capped at 1           |
-| Dash cooldown    | 0.5 s                                     |
+| Rule                   | Value                                                      |
+| ---------------------- | ---------------------------------------------------------- |
+| Full meter lasts       | `burnSeconds` = 4 s of continuous burn                     |
+| Meter needed to ignite | `igniteMin` = 0.1                                          |
+| Passive regeneration   | `regenPerSecond` = 1/60 per second (empty to full in 60 s) |
+| Refill per style event | `styleRefill` = 0.15, capped at 1                          |
+| Thrust                 | `nitroThrust` per car, 8 to 13.6 m/s²                      |
 
-- A dash needs `nitro ≥ dashCost` and the cooldown at 0. It spends `dashCost` and starts the cooldown. Without enough nitro the dash input is ignored.
-- Every tip paid during a fare (drift, close shave, air, smash) refills `tipRefill`, so style feeds speed. The Poach tip does not.
-- The meter is sent to the owner as `self.nitro`.
+- Hold to burn. `input.nitro` is a level, read on every step.
+- Ignition: a burn starts on a grounded step when `nitro` is held, throttle is ≥ 0 and the meter is at least `igniteMin`.
+- A lit burn carries on while `nitro` is held, throttle is ≥ 0 and the meter is above 0. It needs no `igniteMin` once lit.
+- A burn ends on release, on braking (throttle < 0), or when the meter reaches 0. From empty, the meter must reach `igniteMin` again, which takes 6 s of passive regeneration.
+- Thrust: each grounded step of a burn adds `nitroThrust` × dt to forward speed, with or without throttle and with the handbrake. The meter drops by dt / `burnSeconds`.
+- Top speed: thrust never pushes speed above `maxSpeed × 1.25` (`MAX_OVERSPEED`), on any slope. Speed already above that (downhill gravity) decays toward it at `OVERSPEED_DECAY` 1.2 per second. On release the decay brings speed back to the slope cap.
+- Air: a burn cannot start in the air. A burn that is lit when the cab leaves the ground stays lit (`boosting` stays true), but there is no thrust and no drain until the cab lands. The meter does not regenerate while lit. Releasing in the air ends the burn and regeneration resumes.
+- Spin: an active `spin` effect sets `nitro` false for the step ([[#Effects on physics]]).
+- Passive regeneration runs on every step that is not lit, so it pauses during a burn.
+- Refill sources (`server/src/game/simulation.ts`):
+  - Style events (drift, close shave, air time) refill `styleRefill` each, with or without a fare. Only the tip money needs a paying fare.
+  - Smash refills `styleRefill` at most once per `SMASH_REFILL_COOLDOWN_SECONDS` = 1 s per cab, with or without a fare.
+  - A paid shortcut refills `styleRefill`. A Nervous fare gets no shortcut tip and no refill.
+  - Poach refills `styleRefill` for the attacker.
+  - The Tourist sight tip refills nothing.
+- A style event without a paying fare refills the meter and does nothing else: no money, no combo step and no tip stats.
+- Wire: `self.nitro` is the meter (0 to 1, four decimals) and `self.boosting` is whether a burn is lit ([[Protocol#Snapshot]]).
+- Client: in a match, the client sends `nitro: false` while input is locked (round held, a modal open, an ad break or an input lock). See [[Client#Controls]].
 
 ## Tuning parts
 
@@ -742,8 +759,8 @@ Lesson rules are in `shared/src/school.ts`. Lesson layouts, limits and threshold
 | Lesson                        | Time limit | Score                                      | Maximum | 1 star | 2 stars | 3 stars |
 | ----------------------------- | ---------- | ------------------------------------------ | ------- | ------ | ------- | ------- |
 | Drift Slalom (`drift-slalom`) | 40 s       | Gates hit while drifting                   | 10      | 4      | 7       | 10      |
-| Bridge Jump (`bridge-jump`)   | 30 s       | Landing distance past the lip, to 0.1 m    | 200 m   | 22 m   | 24 m    | 40 m    |
-| Three Fares (`three-fares`)   | 60 s       | Seconds left at the last dropoff, to 0.1 s | 60 s    | 0 s    | 27 s    | 37 s    |
+| Bridge Jump (`bridge-jump`)   | 30 s       | Landing distance past the lip, to 0.1 m    | 200 m   | 22 m   | 24 m    | 34.85 m |
+| Three Fares (`three-fares`)   | 60 s       | Seconds left at the last dropoff, to 0.1 s | 60 s    | 0 s    | 27 s    | 36.75 s |
 
 ### Drift Slalom
 

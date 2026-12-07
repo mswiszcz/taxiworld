@@ -5,6 +5,8 @@ import {
   followFrame,
   groundRow,
   nextMinimapMode,
+  boundsOnFrame,
+  nearestForward,
   northAngle,
   toFramePoint,
 } from "./minimapMode.ts";
@@ -146,6 +148,37 @@ describe("toFramePoint", () => {
 
   it("maps the south-east corner to the bottom right", () => {
     expect(toFramePoint(frame, [1000, -500])).toEqual([1020, 520]);
+  });
+});
+
+describe("boundsOnFrame", () => {
+  describe("with the city map", () => {
+    it("maps the four corners", () => {
+      const frame = cityFrame(bounds, 1040, 540, 20);
+      expect(boundsOnFrame(frame, bounds)).toEqual([
+        [20, 520],
+        [1020, 520],
+        [1020, 20],
+        [20, 20],
+      ]);
+    });
+  });
+
+  describe("when the city starts behind the near edge", () => {
+    it("cuts the outline at the near edge", () => {
+      const frame = followFrame([0, 0], Math.PI / 2, 600, 256);
+      const outline = boundsOnFrame(frame, bounds);
+      const nearRow = toFramePoint(frame, [0, nearestForward(frame)])[1];
+      expect(outline).toHaveLength(4);
+      expect(Math.max(...outline.map(([, row]) => row))).toBeCloseTo(nearRow);
+    });
+  });
+
+  describe("when the city is wholly behind the cab", () => {
+    it("has no outline", () => {
+      const frame = followFrame([0, 5000], Math.PI / 2, 600, 256);
+      expect(boundsOnFrame(frame, bounds)).toEqual([]);
+    });
   });
 });
 

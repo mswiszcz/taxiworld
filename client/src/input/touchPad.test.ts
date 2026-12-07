@@ -92,14 +92,36 @@ describe("TouchPad buttons", () => {
     });
   });
 
-  describe("when dash is tapped between polls", () => {
-    it("still dashes", () => {
+  describe("when nitro is held", () => {
+    it("burns on every sample", () => {
       const pad = new TouchPad();
       const sampler = new DriveInputSampler();
-      pad.press(5, "dash");
+      pad.press(5, "nitro");
+      const samples = [pad.poll(), pad.poll()].map((controls) => {
+        sampler.update(controls);
+        return sampler.sample().nitro;
+      });
+      expect(samples).toEqual([true, true]);
+    });
+  });
+
+  describe("when nitro is lifted", () => {
+    it("stops the burn", () => {
+      const pad = new TouchPad();
+      pad.press(5, "nitro");
+      pad.poll();
       pad.release(5);
-      sampler.update(pad.poll());
-      expect(sampler.sample().dash).toBe(true);
+      expect(pad.poll().nitroHeld).toBe(false);
+    });
+  });
+
+  describe("when the page loses focus on nitro", () => {
+    it("stops the burn", () => {
+      const pad = new TouchPad();
+      pad.press(5, "nitro");
+      pad.poll();
+      pad.releaseAll();
+      expect(pad.poll().nitroHeld).toBe(false);
     });
   });
 
@@ -127,19 +149,19 @@ describe("TouchPad buttons", () => {
     it("releases only that button", () => {
       const pad = new TouchPad();
       pad.press(5, "drift");
-      pad.press(6, "dash");
+      pad.press(6, "nitro");
       pad.release(5);
       pad.poll();
-      expect([pad.isPressed("drift"), pad.isPressed("dash")]).toEqual([false, true]);
+      expect([pad.isPressed("drift"), pad.isPressed("nitro")]).toEqual([false, true]);
     });
   });
 
   describe("when everything is released", () => {
     it("drops stick, buttons and taps", () => {
       const pad = padWithStick(0, -STICK_RADIUS);
-      pad.press(5, "dash");
+      pad.press(5, "nitro");
       pad.releaseAll();
-      expect(pad.poll()).toMatchObject({ throttle: 0, dashHeld: false });
+      expect(pad.poll()).toMatchObject({ throttle: 0, nitroHeld: false });
     });
   });
 });

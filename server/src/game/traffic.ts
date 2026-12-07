@@ -1,11 +1,15 @@
 import {
   createCarState,
   DECK_STEP,
+  flungVelocity,
+  MAX_TRAFFIC_RADIUS,
   TRAFFIC_CONTACT_BODY,
+  TRAFFIC_FLING,
   resolveCarPair,
   speedOf,
   TRAFFIC_METRES_PER_CAR,
-  type CarSpec,
+  trafficBodies,
+  type ContactBody,
   type TrafficRoadKind,
   type CarState,
   type CollisionWorld,
@@ -38,11 +42,7 @@ export const TRAFFIC_SLOWING = {
   turnFloor: 0.45,
 } as const;
 export const TRAFFIC_KNOCK = {
-  body: TRAFFIC_CONTACT_BODY.knocked,
   minKick: TRAFFIC_CONTACT_BODY.minKick,
-  fling: 1.3,
-  flingPerKick: 0.06,
-  maxSpeed: 45,
   spin: 1.4,
   maxSpin: 14,
   hop: 0.5,
@@ -102,8 +102,6 @@ export interface Knock {
   sliding: boolean;
 }
 
-type Body = Pick<CarSpec, "radius" | "mass">;
-
 export interface TrafficCar {
   id: number;
   lane: number;
@@ -128,6 +126,10 @@ interface Spot {
 interface Path {
   starts: number[];
   length: number;
+}
+
+function stretch(car: TrafficCar): number {
+  return trafficBodies(car.id).heavy.radius - TRAFFIC_BODY.radius;
 }
 
 function withinReach(car: TrafficCar, cab: Positioned): boolean {
@@ -212,18 +214,19 @@ export class Traffic {
     this.jostle();
   }
 
-  hit(car: TrafficCar, other: CarState, body: Body): boolean {
+  hit(car: TrafficCar, other: CarState, body: ContactBody): boolean {
     if ((car.knock?.lift ?? 0) > TRAFFIC_CONTACT_BODY.airborne) return false;
+    const own = trafficBodies(car.id);
     const trial = { ...car.state };
     const pushed = { ...other };
-    if (!resolveCarPair(pushed, body, trial, TRAFFIC_KNOCK.body)) return false;
+    if (!resolveCarPair(pushed, body, trial, own.knocked)) return false;
     const kick = Math.hypot(trial.vx - car.state.vx, trial.vy - car.state.vy);
     if (kick < TRAFFIC_KNOCK.minKick) {
       if (car.knock) {
         Object.assign(car.state, { x: trial.x, y: trial.y, vx: trial.vx, vy: trial.vy });
         Object.assign(other, pushed);
       } else {
-        resolveCarPair(other, body, { ...car.state }, TRAFFIC_BODY);
+        resolveCarPair(other, body, { ...car.state }, own.heavy);
       }
       return true;
     }
@@ -249,25 +252,17 @@ export class Traffic {
     const distance = Math.hypot(state.x - from.x, state.y - from.y) || 1;
     const nx = (state.x - from.x) / distance;
     const ny = (state.y - from.y) / distance;
-    const rawX = after.vx - state.vx;
-    const rawY = after.vy - state.vy;
-    const kick = Math.hypot(rawX, rawY);
-    const factor = TRAFFIC_KNOCK.fling + TRAFFIC_KNOCK.flingPerKick * kick;
-    const dvx = rawX * factor;
-    const dvy = rawY * factor;
+    const kick = Math.hypot(after.vx - state.vx, after.vy - state.vy);
+    const factor = TRAFFIC_FLING.base + TRAFFIC_FLING.perKick * kick;
     const applied = kick * factor;
     const forward = nx * Math.cos(state.heading) + ny * Math.sin(state.heading);
     const side = -nx * Math.sin(state.heading) + ny * Math.cos(state.heading);
     const spin = -forward * side * applied * TRAFFIC_KNOCK.spin;
+    const flung = flungVelocity(state, after);
     state.x = after.x;
     state.y = after.y;
-    state.vx += dvx;
-    state.vy += dvy;
-    const speed = speedOf(state);
-    if (speed > TRAFFIC_KNOCK.maxSpeed) {
-      state.vx *= TRAFFIC_KNOCK.maxSpeed / speed;
-      state.vy *= TRAFFIC_KNOCK.maxSpeed / speed;
-    }
+    state.vx = flung.vx;
+    state.vy = flung.vy;
     const knock = car.knock ?? { time: 0, spin: 0, lift: 0, rise: 0, sliding: true };
     knock.time = 0;
     knock.sliding = true;
@@ -361,16 +356,17 @@ export class Traffic {
   }
 
   private jostle(): void {
-    const reach = TRAFFIC_BODY.radius * 2;
     for (const car of this.cars) {
       if (!car.knock) continue;
+      const body = trafficBodies(car.id).knocked;
+      const reach = body.radius + MAX_TRAFFIC_RADIUS;
       for (const other of this.cars) {
         if (other === car) continue;
         if (Math.abs(other.state.x - car.state.x) >= reach) continue;
         if (Math.abs(other.state.y - car.state.y) >= reach) continue;
-        if (!other.knock) this.hit(other, car.state, TRAFFIC_KNOCK.body);
+        if (!other.knock) this.hit(other, car.state, body);
         else if (other.id > car.id)
-          resolveCarPair(car.state, TRAFFIC_KNOCK.body, other.state, TRAFFIC_KNOCK.body);
+          resolveCarPair(car.state, body, other.state, trafficBodies(other.id).knocked);
       }
     }
   }
@@ -527,11 +523,13 @@ export class Traffic {
     cabs: readonly Kinematic[],
   ): Leader {
     let nearest: Leader = { gap: Infinity, speed: 0 };
+    const own = stretch(car);
     const consider = (gap: number, speed: number): void => {
-      if (gap < nearest.gap) nearest = { gap, speed };
+      if (gap - own < nearest.gap) nearest = { gap: gap - own, speed };
     };
     for (const other of groups.get(car.lane * 2 + (car.forward ? 1 : 0)) ?? []) {
-      if (other !== car && other.along > car.along) consider(other.along - car.along, other.speed);
+      if (other !== car && other.along > car.along)
+        consider(other.along - car.along - stretch(other), other.speed);
     }
     for (const cab of cabs) {
       if (!withinReach(car, cab)) continue;
@@ -541,7 +539,7 @@ export class Traffic {
     if (!car.next || car.waited > TRAFFIC_SPACING.patience) return nearest;
     const remaining = this.paths[car.lane]!.length - car.along;
     for (const other of groups.get(car.next.lane * 2 + (car.next.forward ? 1 : 0)) ?? []) {
-      if (other !== car) consider(remaining + other.along, other.speed);
+      if (other !== car) consider(remaining + other.along - stretch(other), other.speed);
     }
     for (const cab of cabs) {
       if (!withinReach(car, cab)) continue;

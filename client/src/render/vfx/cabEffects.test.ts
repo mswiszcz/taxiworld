@@ -25,7 +25,7 @@ const drifting: CabFx = {
   smokeRate: 34,
   sparkRate: 120,
   skidding: true,
-  dashed: false,
+  ignited: false,
   onset: false,
   landedAfter: 0,
   boost: false,
@@ -159,6 +159,46 @@ describe("CabEffects drift sparks", () => {
       const spread = Math.max(...directions.map((d) => d.angleTo(directions[0]!)));
       expect(spread).toBeGreaterThan(0.5);
       expect(Math.max(...lengths) / Math.min(...lengths)).toBeGreaterThan(1.5);
+    });
+  });
+
+  describe("when another car clashes with the cab", () => {
+    const contact = { x: 3, y: 1, z: 0 };
+
+    it("sprays sparks once", () => {
+      const effects = effectsFor(false);
+      effects.clash(contact, 12);
+      expect(play(effects, quiet, STEP)).toBeGreaterThan(0);
+    });
+
+    it("sprays fewer sparks than a wall scrape", () => {
+      const clashed = effectsFor(false);
+      clashed.clash(contact, 25);
+      const scraped = effectsFor(false);
+      scraped.scrape(pose, 25);
+      expect(play(clashed, quiet, STEP)).toBeLessThan(play(scraped, quiet, STEP));
+    });
+
+    it("sprays every way round the contact", () => {
+      const effects = effectsFor(false);
+      effects.clash(contact, 12);
+      play(effects, quiet, STEP);
+      const sides = new Set<string>();
+      effects.root.traverse((child) => {
+        if (!(child instanceof InstancedMesh) || child.geometry.type !== "BoxGeometry") return;
+        for (let i = 0; i < child.count; i++) {
+          const e = child.instanceMatrix.array.slice(i * 16, i * 16 + 16);
+          if (e[8] === 0 && e[10] === 0) continue;
+          sides.add(`${Math.sign(e[8]!)}:${Math.sign(e[10]!)}`);
+        }
+      });
+      expect(sides.size).toBe(4);
+    });
+
+    it("still sparks at a gentle closing speed", () => {
+      const effects = effectsFor(false);
+      effects.clash(contact, 0);
+      expect(play(effects, quiet, STEP)).toBeGreaterThan(0);
     });
   });
 });

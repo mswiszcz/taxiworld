@@ -91,6 +91,7 @@ function haloMaterial(): MeshBasicMaterial {
     blending: AdditiveBlending,
     fog: false,
   });
+  material.customProgramCacheKey = () => "lamp-halo";
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace(
       "#include <project_vertex>",

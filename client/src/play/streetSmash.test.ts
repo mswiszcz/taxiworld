@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { Vector3 } from "three";
-import { adSlotProp, type AdSlot } from "@taxiworld/shared";
+import { adSlotProp, isTrafficBus, type AdSlot } from "@taxiworld/shared";
 import type { Sound } from "../audio/sound.ts";
 import { ChunkPool } from "../render/chunks.ts";
 import type { Particles } from "../render/particles.ts";
@@ -8,15 +8,29 @@ import type { ScatterItem } from "../render/scatter.ts";
 import { PropGrid } from "../render/propHits.ts";
 import type { StreetLife } from "../render/streetLife.ts";
 import type { CabEffects } from "../render/vfx/cabEffects.ts";
-import type { ComicWords } from "../render/vfx/comicWords.ts";
-import { StreetSmash, type SmashingCab } from "./streetSmash.ts";
+import type { ParapetRun } from "../render/waterfrontGeometry.ts";
+import { waterfrontProps } from "../render/waterfrontProps.ts";
+import { BumpWatch, type ComicWords } from "../render/vfx/comicWords.ts";
+import { StreetSmash, smashersFrom, type MovingCab, type SmashingCab } from "./streetSmash.ts";
 
 const billboard: AdSlot = { id: 7, kind: "billboard", position: [0, 0], heading: 0 };
 const wall: AdSlot = { id: 8, kind: "wall", position: [0, 0], heading: 0 };
 const listener = new Vector3(0, 0, 0);
 
 function cabAt(x: number, own = true): SmashingCab {
-  return { source: 3, x, y: 4.5, z: 0, vx: 20, vy: 0, radius: 1, own, traffic: false };
+  return {
+    source: 3,
+    x,
+    y: 4.5,
+    z: 0,
+    vx: 20,
+    vy: 0,
+    heading: 0,
+    radius: 1,
+    body: { radius: 1 },
+    own,
+    traffic: false,
+  };
 }
 
 function smashRig(groundAt: (x: number, y: number) => number = () => 0, items: ScatterItem[] = []) {
@@ -121,6 +135,33 @@ describe("StreetSmash.shatterSlot", () => {
   });
 });
 
+describe("StreetSmash.update", () => {
+  describe("with a river lamp post", () => {
+    const wall: ParapetRun = { a: [-45, 3.5], b: [45, 3.5], nx: 0, ny: 1, topA: 1.1, topB: 1.1 };
+    const { lamps } = waterfrontProps([wall], {
+      lampSpacing: 18,
+      density: 1,
+      piers: 0,
+      waterLevel: -10,
+      seed: 1,
+      river: [],
+      groundAt: () => 0,
+      blocked: () => false,
+      streetLamps: [],
+    });
+    const struck = lamps.findIndex(({ position: [x] }) => Math.abs(x) < 1e-9);
+
+    it("smashes it like a street lamp", () => {
+      const { smash, setBroken, hit } = smashRig(() => 0, lamps);
+      smash.update(0, 0.016, [cabAt(0)], listener);
+      expect(struck).toBeGreaterThanOrEqual(0);
+      expect(smash.broken).toBe(1);
+      expect(setBroken).toHaveBeenCalledWith(struck, true);
+      expect(hit).toHaveBeenCalledOnce();
+    });
+  });
+});
+
 describe("StreetSmash.reset", () => {
   const bench: ScatterItem = { kind: "bench", position: [0, 4.5], heading: 0 };
 
@@ -158,5 +199,37 @@ describe("StreetSmash.reset", () => {
     smash.reset();
     chunks.update(0.016);
     expect(chunks.count).toBe(0);
+  });
+});
+
+describe("smashersFrom", () => {
+  const remote: MovingCab = {
+    net: 2,
+    x: 5.8,
+    y: 0,
+    z: 0,
+    vx: -10,
+    vy: 0,
+    heading: Math.PI,
+    car: "cabbie",
+  };
+  const bumpsWith = (id: number) => {
+    const traffic = new Map([[id, { x: 0, y: 0, z: 0, heading: 0 }]]);
+    return new BumpWatch().update(
+      smashersFrom(undefined, [remote], traffic, () => 0),
+      [],
+    );
+  };
+
+  describe("with a cab at a bus's nose", () => {
+    it("bumps the bus", () => {
+      expect(isTrafficBus(4)).toBe(true);
+      expect(bumpsWith(4)).toHaveLength(1);
+    });
+
+    it("misses a car with the same pose", () => {
+      expect(isTrafficBus(5)).toBe(false);
+      expect(bumpsWith(5)).toHaveLength(0);
+    });
   });
 });

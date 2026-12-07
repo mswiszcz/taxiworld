@@ -1,6 +1,5 @@
 import { Color, ShapeUtils, Vector2 } from "three";
 import type { Vec2 } from "@taxiworld/shared";
-import { BAY_METRES, wallSpan } from "../../facadeAtlas.ts";
 import {
   KIND_SURFACE,
   WALL_SURFACE,
@@ -10,7 +9,8 @@ import {
 } from "../../facades.ts";
 import type { SliceEnvelope } from "../envelope.ts";
 import type { EdgeExposure, Stretch } from "../exposure.ts";
-import { plotAt, storeyBands, type PlotLook, type SlicePlots } from "../plots.ts";
+import { edgePieces, edgeU, frontageBays, type EdgeBays } from "../frontage.ts";
+import { storeyBands } from "../plots.ts";
 import { PLAIN, planUv, type Quad } from "../quads.ts";
 import { gridTop, gridUv, lineAbove, type StoreyGrid } from "../storeys.ts";
 
@@ -21,7 +21,6 @@ interface Run {
   from: number;
   to: number;
   facade: [number, number];
-  look?: PlotLook;
 }
 
 export function bodyQuads(
@@ -29,7 +28,7 @@ export function bodyQuads(
   exposure: readonly EdgeExposure[],
   facades: readonly [number, number][],
   style: FacadeStyle,
-  plots: SlicePlots,
+  frontage: readonly EdgeBays[] = frontageBays(slice.ring, slice.edges, style.windows, exposure),
 ): Quad[] {
   const { ring, start, wallTop, grid } = slice;
   const surface = KIND_SURFACE[style.kind];
@@ -44,49 +43,45 @@ export function bodyQuads(
     const b = ring[(i + 1) % ring.length]!;
     const { length, stretches } = exposure[i]!;
     if (length < DEGENERATE) return [];
-    const span = wallSpan(length);
+    const bays = frontage[i]!;
     const point = (t: number): Vec2 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-    const lookAt = (t: number) => plotAt(plots, i, t)?.look;
     const fronted = slice.edges[i]!.kind === "open" && slice.edges[i]!.street;
-    return wallRuns(length, stretches, facades[i]!, grid, lookAt).flatMap(
-      ({ from, to, facade, look }) =>
-        (fronted ? heights : [start, wallTop]).slice(1).map((high, k, tops): Quad => {
-          const low = k > 0 ? tops[k - 1]! : start;
-          const band = fronted
-            ? bands.find((band) => band.from <= low && high <= band.to)
-            : undefined;
-          return {
-            corners: [
-              at(point(from), low),
-              at(point(to), low),
-              at(point(to), high),
-              at(point(from), high),
-            ],
-            uv: [
-              [from * span, gridUv(grid, low)],
-              [to * span, gridUv(grid, low)],
-              [to * span, gridUv(grid, high)],
-              [from * span, gridUv(grid, high)],
-            ],
-            color: new Color(look?.wall ?? style.wall).multiplyScalar(band?.shade ?? 1),
-            facade:
-              band?.windows !== undefined && facade[0] >= 0 ? [band.windows, facade[1]] : facade,
-            surface,
-          };
-        }),
+    return wallRuns(bays, stretches, facades[i]!, grid).flatMap(({ from, to, facade }) =>
+      (fronted ? heights : [start, wallTop]).slice(1).map((high, k, tops): Quad => {
+        const low = k > 0 ? tops[k - 1]! : start;
+        const band = fronted
+          ? bands.find((band) => band.from <= low && high <= band.to)
+          : undefined;
+        return {
+          corners: [
+            at(point(from), low),
+            at(point(to), low),
+            at(point(to), high),
+            at(point(from), high),
+          ],
+          uv: [
+            [edgeU(bays, from), gridUv(grid, low)],
+            [edgeU(bays, to), gridUv(grid, low)],
+            [edgeU(bays, to), gridUv(grid, high)],
+            [edgeU(bays, from), gridUv(grid, high)],
+          ],
+          color: new Color(style.wall).multiplyScalar(band?.shade ?? 1),
+          facade,
+          surface,
+        };
+      }),
     );
   });
   return slice.roof.inner ? walls : [...walls, ...cap(ring, wallTop, feltColor(style.roof))];
 }
 
 function wallRuns(
-  length: number,
+  bays: EdgeBays,
   stretches: readonly Stretch[],
   facade: [number, number],
   grid: StoreyGrid,
-  lookAt: (t: number) => PlotLook | undefined,
 ): Run[] {
-  const bays = wallSpan(length) / BAY_METRES;
+  const { length } = bays;
   const covered = (from: number, to: number) =>
     Math.max(
       -Infinity,
@@ -96,21 +91,19 @@ function wallRuns(
         )
         .map((stretch) => blankLine(stretch, grid)),
     );
-  return Array.from({ length: bays }, (_, k) => k).reduce<Run[]>((runs, k) => {
-    const [from, to] = [k / bays, (k + 1) / bays];
-    const look = lookAt((from + to) / 2);
-    const bay = facade[0] < 0 ? facade : blanked(windowed(facade, look), covered(from, to), grid);
+  const pieces = edgePieces(bays).map(({ from, to, windowed }): Run => ({
+    from,
+    to,
+    facade: !windowed ? PLAIN : facade[0] < 0 ? facade : blanked(facade, covered(from, to), grid),
+  }));
+  return pieces.reduce<Run[]>((runs, run) => {
+    if ((run.to - run.from) * length < OVERLAP) return runs;
     const last = runs.at(-1);
-    if (last && last.look === look && last.facade[0] === bay[0] && last.facade[1] === bay[1])
-      last.to = to;
-    else runs.push({ from, to, facade: bay, look });
+    if (last && last.facade[0] === run.facade[0] && last.facade[1] === run.facade[1])
+      last.to = run.to;
+    else runs.push({ ...run });
     return runs;
   }, []);
-}
-
-export function windowed(facade: [number, number], look?: PlotLook): [number, number] {
-  if (!look) return facade;
-  return [look.windows, facade[1] >= 0 ? look.windows : facade[1]];
 }
 
 function blankLine({ contact, hiddenTo }: Stretch, grid: StoreyGrid): number {

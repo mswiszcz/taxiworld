@@ -69,7 +69,7 @@ New York's signature: dense traffic, hoops over the avenue, combo counter. The l
 Our first city and the closest target: Westminster, the Eye, a double-decker, a passenger leaping into the cab, drift smoke, minimap.
 
 ![[sf-dropoff.png]]
-Drop-off spectacle: glowing stop ring, passenger jumping out, combo burst, speed blur. Its nitro bar is built: the nitro meter extends Dash ([[Game Rules#Nitro]]).
+Drop-off spectacle: glowing stop ring, passenger jumping out, combo burst, speed blur. Its nitro bar is built: hold the nitro control to burn for extra speed, and style driving refills the meter ([[Game Rules#Nitro]]).
 
 Art detail: [[Art Direction]].
 
@@ -77,7 +77,7 @@ Art detail: [[Art Direction]].
 
 ```mermaid
 flowchart LR
-  L[Landing: name, car, persona, Drive] --> W[Join fullest world of the live city]
+  L[Home showroom: name, cab, persona, Drive] --> W[Join fullest world of the live city]
   W --> S[On shift: 210 s first, 180 s after]
   S --> F[Find a customer: colour = distance, badge = type]
   F --> P[Stop at the customer]
@@ -95,7 +95,7 @@ flowchart LR
   E -- Enter --> S
 ```
 
-- **Land and drive in 5 seconds**, measured from page load to the cab moving. The landing screen has a name (prefilled), car, persona and a big **Drive** button. No account needed. A new player wears a random persona built from free pieces.
+- **Land and drive in 5 seconds**, measured from page load to the cab moving. The home screen is the showroom. It has a name field (prefilled), the cab on its stand, the persona, and a big **Drive** entry that has focus. No account needed. A new player wears a random persona built from free pieces.
 - **Join.** The player goes into the fullest world of the live city with room and spawns on a road, already on shift. A customer always waits close to the spawn.
 - **Shift.** The first shift of a session gets 210 s, every following shift 180 s. Speedy, Normal and Slow drop-offs add +7.5, +3 and +0 s. Splashing into the river costs time. The clock counts down; only drop-off bonuses add time. If the clock reaches zero with a passenger aboard, the shift stays open at 0:00 until that fare ends, and that last drop-off earns no time bonus.
 - **Results.** At zero the results card shows licence grade (E to S), money, fares, poaches and rank in this world. **Enter** (or a tap) starts the next shift at a fresh spawn.
@@ -175,7 +175,7 @@ The city is crowded with real players who are always around and compete hard, li
 A group of friends on a call, or in the same room, can play a private game together. One person creates a party and shares its code or link. Everyone gathers in a waiting room and plays the same rounds at the same time. Rules and numbers: [[Game Rules#Parties]]. Messages: [[Protocol#Parties]].
 
 - **Who it's for.** Small groups who want to play together. Joining needs no account.
-- **Flow.** **Play with friends** on the landing screen creates a party. Opening the link joins it, after the usual name, car and persona step. The host sets the rounds, a district or Random for each round, the bots and the timer, then starts.
+- **Flow.** **Play with friends** on the home screen creates a party. Opening the link joins it, after the usual name, car and persona step. The host sets the rounds, a district or Random for each round, the bots and the timer, then starts.
 - **Rounds.** Everyone starts on the same countdown and drives the same district at the same time. The round ends when every driver's clock has run out, or at a hard cap. An interlude shows the standings and the next district. The winner is the player with the most money over all rounds.
 - **Bots.** The host picks how many cabs fill the district: none, a few, or busy. Bots play the public rules.
 - **Timer.** By default every driver has a personal clock that grows with each drop-off. The host can switch to one shared clock (1 to 5 minutes), so everyone stops together. A driver still carrying a passenger at the end gets 15 seconds of overtime to finish the ride, at a smaller fare.
@@ -291,7 +291,7 @@ Progression is cosmetic and expressive, never power. Inside a shift everyone is 
 
 ### The garage showroom
 
-The garage is where the wallet is spent. The cab fills the screen in a night garage, lit by coloured strips, and the menus sit over it. Categories run down a rail on the left. The items of the chosen category sit on a strip along the bottom, and they fit at once: each one is tried on the cab as the player moves along the strip. The camera moves to the part being changed, such as a wheel for rims or the rear for a spoiler, and the player can drag to look around. One action button on the info card buys, fits or removes the item.
+The garage is where the wallet is spent, and it is the home screen. The cab sits on its stand in a bright workshop, and the menus sit over it. Home lists the entries; **Customise** opens the categories, which run down a rail on the left. The items of the chosen category sit on a strip along the bottom, and they fit at once: each one is tried on the cab as the player moves along the strip. The camera moves to the part being changed, such as a wheel for rims or the rear for a spoiler, and the player can drag to look around. One action button on the info card buys, fits or removes the item.
 
 ### Passport
 
@@ -337,38 +337,38 @@ Content policy for paid ads (not yet enforced in code): no gambling, alcohol, to
 
 Desktop and mobile web are both first-class (**current design**). Keyboard, gamepad and touch all work at once. Bindings: [[Client#Controls]].
 
-| Action           | Role in play                                                                                                                        |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Throttle / brake | Analogue on gamepad and touch; brake turns into reverse                                                                             |
-| Steer            | Analogue on gamepad and touch                                                                                                       |
-| Handbrake        | Starts drifts                                                                                                                       |
-| Dash             | Short burst of speed with a cooldown, paid from the nitro meter. Tips refill the meter ([[Game Rules#Nitro]]).                      |
-| Use item         | Fires the held parcel item                                                                                                          |
-| Next shift       | Enter / Start / tap                                                                                                                 |
-| Camera view      | Cycles Close, Far, Further, Hood and Cockpit (C, or View on a gamepad); the choice is kept on the device ([[Client#Chase camera]]). |
+| Action           | Role in play                                                                                                                          |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Throttle / brake | Analogue on gamepad and touch; brake turns into reverse                                                                               |
+| Steer            | Analogue on gamepad and touch                                                                                                         |
+| Handbrake        | Starts drifts                                                                                                                         |
+| Nitro            | Hold to burn for extra speed, paid from the nitro meter. Drifts, close shaves, air time and smashes refill it ([[Game Rules#Nitro]]). |
+| Use item         | Fires the held parcel item                                                                                                            |
+| Next shift       | Enter / Start / tap                                                                                                                   |
+| Camera view      | Cycles Close, Far, Further, Hood and Cockpit (C, or View on a gamepad); the choice is kept on the device ([[Client#Chase camera]]).   |
 
-- The Crazy Taxi gear-shifter tricks become buttons. The skill moves from input timing to choosing _when_ to dash and drift.
-- **Touch:** a floating stick on the left, DRIFT, DASH and ITEM buttons in a thumb arc on the right, landscape and fullscreen on Drive.
-- **Navigation:** a chevron ribbon on the road shows the planned road route, an optional guide arrow above the cab follows it (off by default, G or the pause menu turns it on), and a **minimap** shows roads, customers by colour, parcels, rivals, landmarks and the route. The small and medium discs turn with the driving direction and tilt away from the driver; full and see-through stay north-up. **M** cycles its size (small, medium, full, see-through). See [[Navigation]].
+- The Crazy Taxi gear-shifter tricks become buttons. The skill moves from input timing to choosing _when_ to burn nitro and drift.
+- **Touch:** a floating stick on the left, DRIFT, NITRO and ITEM buttons in a thumb arc on the right, landscape and fullscreen on Drive.
+- **Navigation:** a chevron ribbon on the road shows the planned road route, an optional guide arrow above the cab follows it (off by default, G or the pause menu turns it on), and a **minimap** shows roads, customers by colour, parcels, rivals, landmarks and the route. The small, medium and see-through discs turn with the driving direction and tilt away from the driver; full stays north-up. Ground beyond the city edge is hatched. **M** cycles its size (small, medium, full, see-through). See [[Navigation]].
 
 ## HUD and feel
 
 The HUD is loud arcade: heavy italic type, slanted dark panels, big numbers, punchy popups, readable at a glance on a phone.
 
-| Element                       | Purpose                                                                                                                              |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Shift clock                   | Biggest number on screen; pulses red near zero; shows time bonuses; reads Last fare at 0:00 while a fare is aboard                   |
-| Money and rank                | Shift money, "#rank of N", fares and poaches                                                                                         |
-| Fare bar                      | Time left on the current fare, coloured Speedy / Normal / Slow                                                                       |
-| Tip stack and combo           | Each tip with its amount; combo counter                                                                                              |
-| Live board                    | Top 5, your row highlighted, crown holder, BOT badges                                                                                |
-| Stamp badge and passport line | Marked customers carry a postmark; the drop-off callout and results card show passport progress                                      |
-| Item slot                     | Held item                                                                                                                            |
-| Minimap and route             | Where to go (guide arrow optional)                                                                                                   |
-| Results card                  | Grade letter slam, money, fares, poaches, rank; one key to go again                                                                  |
-| Pause menu (Esc)              | How to play, controls, settings (camera, GPS, guide arrow, sound); the Driving School opens the same menu and stops the lesson clock |
+| Element                       | Purpose                                                                                                                                                                  |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Shift clock                   | Biggest number on screen; pulses red near zero; shows time bonuses (a punch and a "+Ns" chip, [[Game Feel#Clock bonus]]); reads Last fare at 0:00 while a fare is aboard |
+| Money and rank                | Shift money, "#rank of N", fares and poaches                                                                                                                             |
+| Fare bar                      | Time left on the current fare, coloured Speedy / Normal / Slow                                                                                                           |
+| Tip stack and combo           | Each tip with its amount; combo counter                                                                                                                                  |
+| Live board                    | Top 5, your row highlighted, crown holder, BOT badges                                                                                                                    |
+| Stamp badge and passport line | Marked customers carry a postmark; the drop-off callout and results card show passport progress                                                                          |
+| Item slot                     | Held item                                                                                                                                                                |
+| Minimap and route             | Where to go (guide arrow optional)                                                                                                                                       |
+| Results card                  | Grade letter slam, money, fares, poaches, rank; one key to go again                                                                                                      |
+| Pause menu (Esc)              | How to play, controls, settings (camera, GPS, guide arrow, sound); the Driving School opens the same menu and stops the lesson clock                                     |
 
-Feel targets: the passenger leaps into the cab and out at the drop-off, crowds cheer and leap clear of cars, the camera pulls back and the FOV opens with speed, dashes and landings kick the camera, speed lines appear near top speed, smashed props shatter. Colour is never the only signal: numbers back every colour cue. Reduced motion is respected.
+Feel targets: the passenger leaps into the cab and out at the drop-off, crowds cheer and leap clear of cars, the camera pulls back and the FOV opens with speed, a nitro ignition and landings kick the camera, speed lines appear near top speed, smashed props shatter. Colour is never the only signal: numbers back every colour cue. Reduced motion is respected.
 
 Detail: [[Art Direction]], [[Game Feel]], [[UI and VFX]], [[Vehicles and Characters]], [[City and Landmarks]].
 
@@ -376,7 +376,7 @@ Detail: [[Art Direction]], [[Game Feel]], [[UI and VFX]], [[Vehicles and Charact
 
 - **Original music only.** No licensed tracks and no sound-alikes of specific songs or bands. Energetic, upbeat arcade music.
 - Music sits under the action and ducks for the big moments (pickup horn, drop-off ka-ching, GO!, grade slam).
-- Every style action has a sound: engine, tyre screech on drifts, dash whoosh, landing thud, coin ding rising with a streak, crunch on smashes, ka-ching on delivery.
+- Every style action has a sound: engine, tyre screech on drifts, nitro whoosh, landing thud, coin ding rising with a streak, crunch on smashes, ka-ching on delivery.
 - Current sound recipes: [[Game Feel#Audio]].
 
 ## Legal

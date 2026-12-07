@@ -39,6 +39,7 @@ import {
   dropoffPoints,
   emptyShiftStats,
   hasEffect,
+  carContact,
   isBlockade,
   passportPage,
   pickMission,
@@ -50,9 +51,12 @@ import {
   stampLandmark,
   stepCar,
   tickEffects,
+  trafficBodies,
   trafficCuts,
   tunedSpec,
   viewpointApproaches,
+  type BodyShape,
+  type CarBody,
   type CarView,
   type CityData,
   type CityEvent,
@@ -116,6 +120,7 @@ const TIP_STATS: Partial<Record<TipKind, StatKey>> = {
   smash: "smashes",
 };
 
+const SMASH_REFILL_COOLDOWN_SECONDS = 1;
 const CLOCK_EPSILON = 1e-6;
 export const RATING_LIMITS: readonly { rating: FareRating; minTimeLeft: number }[] = [
   { rating: "speedy", minTimeLeft: 0.5 },
@@ -218,8 +223,8 @@ export function rateFare(timeLeft: number, timeLimit: number): FareRating {
 
 interface Obstacle {
   key: string;
-  car: { x: number; y: number; z: number };
-  radius: number;
+  car: CarBody;
+  body: BodyShape;
 }
 
 export function stampViews(stamps: ReadonlyMap<string, boolean>): StampView[] {
@@ -363,6 +368,7 @@ export class Simulation implements ItemContext {
       effects: [],
       lastPoachedAt: -Infinity,
       lastPoachAt: -Infinity,
+      lastSmashRefillAt: -Infinity,
       passport: this.passportFor(profile),
       stamps: new Map(),
     };
@@ -578,6 +584,7 @@ export class Simulation implements ItemContext {
       ranked: this.standings.ranked,
       lastInputSeq: cab.lastInputSeq,
       nitro: cab.car.nitro,
+      boosting: cab.car.boosting,
       wallet: cab.wallet,
       mission: cab.mission && {
         id: cab.mission.goal.id,
@@ -783,7 +790,6 @@ export class Simulation implements ItemContext {
     const result = stepCar(cab.car, input, spec, this.world, TICK_DT);
     if (cab.shortcuts) this.runShortcuts(cab, cab.shortcuts, { x, y }, result);
     cab.effects = tickEffects(cab.effects, TICK_DT);
-    cab.input = { ...cab.input, dash: false };
     if (result.smashed.length > 0) this.smash(cab, result.smashed);
     if (result.splashed) this.splash(cab);
     return result;
@@ -794,6 +800,10 @@ export class Simulation implements ItemContext {
       this.restores.push({ index, at: this.now + PROP_RESPAWN_SECONDS });
     }
     for (const prop of props) this.events.push({ kind: "propBroken", net: cab.net, prop });
+    if (this.now - cab.lastSmashRefillAt >= SMASH_REFILL_COOLDOWN_SECONDS) {
+      this.refillNitro(cab);
+      cab.lastSmashRefillAt = this.now;
+    }
     if (!cab.fare || tipFactor(cab.fare) === 0) return;
     this.payFareTip(cab, cab.fare, cab.tips.pay("smash", this.now));
   }
@@ -819,6 +829,7 @@ export class Simulation implements ItemContext {
     for (const shortcut of completed) {
       const fare = cab.fare;
       if (!fare || tipFactor(fare) === 0 || !tracker.claim(fare, shortcut, this.now)) continue;
+      this.refillNitro(cab);
       this.payFareTip(cab, fare, cab.tips.pay("shortcut", this.now), shortcut);
     }
   }
@@ -927,21 +938,23 @@ export class Simulation implements ItemContext {
       cause,
     });
     attacker.stats.poaches++;
+    this.refillNitro(attacker);
     this.rewardTip(attacker, award);
   }
 
   private obstaclesAround(cab: Cab): Obstacle[] {
     const obstacles: Obstacle[] = [];
-    const reach = cab.spec.radius + TRAFFIC_BODY.radius + TIPS.nearMiss.distance;
-    const near = (x: number, y: number) =>
-      Math.abs(x - cab.car.x) <= reach && Math.abs(y - cab.car.y) <= reach;
+    const near = (car: CarBody, body: BodyShape) => {
+      const reach = cab.spec.radius + body.radius + TIPS.nearMiss.distance;
+      return Math.abs(car.x - cab.car.x) < reach && Math.abs(car.y - cab.car.y) < reach;
+    };
     for (const other of this.byNet.values()) {
-      if (other === cab || this.benched.has(other) || !near(other.car.x, other.car.y)) continue;
-      obstacles.push({ key: `cab:${other.net}`, car: other.car, radius: other.spec.radius });
+      if (other === cab || this.benched.has(other) || !near(other.car, other.spec)) continue;
+      obstacles.push({ key: `cab:${other.net}`, car: other.car, body: other.spec });
     }
     for (const { id, state } of this.traffic.cars) {
-      if (!near(state.x, state.y)) continue;
-      obstacles.push({ key: `traffic:${id}`, car: state, radius: TRAFFIC_BODY.radius });
+      const body = trafficBodies(id).heavy;
+      if (near(state, body)) obstacles.push({ key: `traffic:${id}`, car: state, body });
     }
     return obstacles;
   }
@@ -949,12 +962,10 @@ export class Simulation implements ItemContext {
   private observeTips(cab: Cab, collided: Set<string>): void {
     if (touchedTraffic(collided)) cab.tips.resetCombo();
     const near = new Set<string>();
-    for (const obstacle of this.obstaclesAround(cab)) {
-      const distance = Math.hypot(obstacle.car.x - cab.car.x, obstacle.car.y - cab.car.y);
-      const touching = cab.spec.radius + obstacle.radius;
-      if (distance <= touching + TIPS.nearMiss.distance) near.add(obstacle.key);
+    for (const { key, car, body } of this.obstaclesAround(cab)) {
+      if (carContact(cab.car, cab.spec, car, body, TIPS.nearMiss.distance)) near.add(key);
     }
-    const awards = cab.tips.observe({
+    const { style, awards } = cab.tips.observe({
       now: this.now,
       dt: TICK_DT,
       car: cab.car,
@@ -966,6 +977,7 @@ export class Simulation implements ItemContext {
       nearObstacles: near,
       collidedObstacles: collided,
     });
+    style.forEach(() => this.refillNitro(cab));
     for (const award of awards) this.payFareTip(cab, cab.fare!, award);
   }
 
@@ -1000,8 +1012,11 @@ export class Simulation implements ItemContext {
     }
   }
 
+  private refillNitro(cab: Cab): void {
+    cab.car.nitro = Math.min(1, cab.car.nitro + NITRO.styleRefill);
+  }
+
   private rewardTip(cab: Cab, award: TipAward): void {
-    cab.car.nitro = Math.min(1, cab.car.nitro + NITRO.tipRefill);
     cab.stats.tips++;
     cab.stats.tipMoney = roundCents(cab.stats.tipMoney + award.amount);
     const stat = TIP_STATS[award.tip];

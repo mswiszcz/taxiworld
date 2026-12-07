@@ -117,7 +117,6 @@ const LABEL_MIN_LIFT = 3;
 const LABEL_SCREEN_SHARE = 0.065;
 const LABEL_MIN_PIXELS = 46;
 const LABEL_REACH = 0.8;
-const LABEL_ACROSS = 0.3;
 
 type Point3 = [number, number, number];
 
@@ -404,9 +403,7 @@ export class DestinationBeacon {
       copyPoint(this.anchorPoint, anchor),
       { viewportHeight: renderer.getSize(this.viewport).y, fov: camera.fov, far: camera.far },
     );
-    const point = this.eye.fromArray(offset).add(anchor).project(camera);
-    if (Math.abs(point.z) < 1) point.x = MathUtils.clamp(point.x, -LABEL_ACROSS, LABEL_ACROSS);
-    label.position.copy(point.unproject(camera).sub(anchor));
+    label.position.fromArray(offset);
     label.scale.set(scale[0], scale[1], 1);
     label.updateMatrixWorld();
   }

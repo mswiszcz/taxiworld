@@ -326,7 +326,7 @@
       "trisPerRoot": 180
     },
     "waterfront prop": {
-      "assets": ["embankment_lamp.glb", "pier.glb", "boat_sail.glb"],
+      "assets": ["pier.glb", "boat_sail.glb"],
       "trisPerRoot": 220
     }
   },

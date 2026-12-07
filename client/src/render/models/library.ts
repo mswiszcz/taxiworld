@@ -33,17 +33,25 @@ export const MODEL_FILES = [
 export type ModelFile = (typeof MODEL_FILES)[number];
 
 const scenes = new Map<ModelFile, Object3D>();
+const fileLoads = new Map<ModelFile, Promise<void>>();
 let loading: Promise<void> | undefined;
+
+export function loadModelFile(file: ModelFile): Promise<void> {
+  let pending = fileLoads.get(file);
+  if (!pending) {
+    pending = loadModel(file).then(
+      (scene) => void scenes.set(file, scene),
+      (error: unknown) => console.warn(`Model "${file}" failed to load; using a stand-in`, error),
+    );
+    fileLoads.set(file, pending);
+  }
+  return pending;
+}
 
 export function loadLibrary(crowdAtlas: PropAtlasSize): Promise<void> {
   loading ??= Promise.all([
     loadCrowdAtlas(crowdAtlas),
-    ...MODEL_FILES.map((file) =>
-      loadModel(file).then(
-        (scene) => void scenes.set(file, scene),
-        (error: unknown) => console.warn(`Model "${file}" failed to load; using a stand-in`, error),
-      ),
-    ),
+    ...MODEL_FILES.map((file) => loadModelFile(file)),
   ]).then(() => undefined);
   return loading;
 }

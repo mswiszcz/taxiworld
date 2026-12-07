@@ -33,6 +33,7 @@ export const FX_STAGES = [
   "coins",
   "route",
   "scrape",
+  "clash",
   "splash",
   "cheer",
   "all",

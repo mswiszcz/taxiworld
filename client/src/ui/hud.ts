@@ -9,10 +9,10 @@ import {
   shortAttribution,
 } from "../game/format.ts";
 import { MATCH_MENU } from "../game/menuContext.ts";
-import { NITRO_SEGMENTS, type NitroView } from "../game/nitro.ts";
+import type { NitroView } from "../game/nitro.ts";
 import type { MinimapMode } from "../game/minimapMode.ts";
 import type { Objective } from "../game/objective.ts";
-import { tickToward } from "../game/presentation.ts";
+import { clockBonusLabel, tickToward } from "../game/presentation.ts";
 import { ComboMeter, TipStack, type TipEntry, type TipPanel } from "../game/tipStack.ts";
 import type { MissionCard } from "../game/wallet.ts";
 import { isTouchMode } from "../input/touchMode.ts";
@@ -31,6 +31,7 @@ import { Speedometer } from "./speedometer.ts";
 
 const TOAST_MS = 2600;
 const NOTICE_SECONDS = 1.5;
+const CLOCK_BONUS_SECONDS = 1.6;
 const BURST_MS = 1600;
 const LOW_TIME = 10;
 const NO_FARE_COLOR = "#9aa0ab";
@@ -109,9 +110,9 @@ export class Hud {
   private readonly money = outlined("hud-panel-value");
   private readonly coins = outlined("hud-panel-value");
   private readonly nitro = el("div", { class: "hud-nitro", hidden: true });
-  private readonly nitroFills: HTMLElement[] = [];
+  private readonly nitroFill = el("span", { class: "hud-nitro-fill" });
   private readonly nitroText = el("span", { class: "sr-only" });
-  private nitroCharges = -1;
+  private nitroPercent = -1;
   private readonly mission = el("div", { class: "hud-mission", hidden: true });
   private readonly missionText = el("span", { class: "hud-mission-text ink" });
   private readonly missionCount = el("span", { class: "hud-mission-count ink" });
@@ -153,6 +154,7 @@ export class Hud {
   private readonly prompt = el("button", { type: "button", class: "hud-prompt", hidden: true });
   private readonly toasts = el("div", { class: "hud-toasts", "aria-live": "polite" });
   private readonly notice = new TimedNotice(NOTICE_SECONDS);
+  private readonly clockBonus = new TimedNotice(CLOCK_BONUS_SECONDS);
   private readonly tipList = el("div", { class: "hud-tips", "aria-live": "polite" });
   private readonly tipNodes = new Map<number, HTMLElement>();
   private readonly tips = new TipStack();
@@ -270,6 +272,7 @@ export class Hud {
     const dt = Math.max(0, frame.time - this.now);
     this.now = frame.time;
     this.notice.tick(this.now);
+    this.clockBonus.tick(this.now);
     this.timerPanel.hidden = !frame.onShift;
     this.action.hidden = !frame.onShift;
     setText(this.timer, formatClock(frame.timeLeft));
@@ -307,6 +310,15 @@ export class Hud {
 
   setMaxMph(maxMph: number): void {
     this.speedometer.setMax(maxMph);
+  }
+
+  gainTime(seconds: number): void {
+    const label = clockBonusLabel(seconds);
+    if (!label) return;
+    const chip = el("span", { class: "hud-time-bonus ink", "aria-hidden": "true" }, label);
+    this.timerPanel.append(chip);
+    this.clockBonus.show(chip, this.now);
+    restart(this.timer, "is-bonus");
   }
 
   celebrateMission(): void {
@@ -408,14 +420,9 @@ export class Hud {
   }
 
   private buildNitro(): void {
-    const segments = Array.from({ length: NITRO_SEGMENTS }, () => {
-      const fill = el("span", { class: "hud-nitro-fill" });
-      this.nitroFills.push(fill);
-      return el("span", { class: "hud-nitro-seg" }, fill);
-    });
     this.nitro.append(
       el("span", { class: "hud-nitro-label ink", "aria-hidden": "true" }, "Nitro"),
-      el("span", { class: "hud-nitro-track", "aria-hidden": "true" }, ...segments),
+      el("span", { class: "hud-nitro-track", "aria-hidden": "true" }, this.nitroFill),
       this.nitroText,
     );
   }
@@ -423,14 +430,14 @@ export class Hud {
   private renderNitro(nitro: NitroView | undefined): void {
     this.nitro.hidden = !nitro;
     if (!nitro) return;
-    nitro.fills.forEach((fill, index) => {
-      this.nitroFills[index]?.style.setProperty("transform", `scaleX(${fill.toFixed(3)})`);
-    });
+    this.nitroFill.style.setProperty("transform", `scaleX(${nitro.shown.toFixed(3)})`);
     this.nitro.classList.toggle("is-low", !nitro.ready);
+    this.nitro.classList.toggle("is-burning", nitro.boosting);
     if (nitro.refilled) restart(this.nitro, "is-refill");
-    if (nitro.charges === this.nitroCharges) return;
-    this.nitroCharges = nitro.charges;
-    setText(this.nitroText, `Nitro: ${nitro.charges} of ${NITRO_SEGMENTS} dash charges`);
+    const percent = Math.round(nitro.shown * 10) * 10;
+    if (percent === this.nitroPercent) return;
+    this.nitroPercent = percent;
+    setText(this.nitroText, `Nitro: ${percent}%`);
   }
 
   private renderMission(mission: MissionCard | undefined): void {

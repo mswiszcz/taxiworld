@@ -54,6 +54,7 @@ function skySphere(panorama: Texture): Mesh<SphereGeometry, MeshBasicMaterial> {
       depthWrite: false,
     }),
   );
+  sphere.material.customProgramCacheKey = () => "sky-sphere";
   sphere.material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace(
       "#include <project_vertex>",

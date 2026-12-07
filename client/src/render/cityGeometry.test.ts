@@ -34,6 +34,7 @@ import {
   type FacadeStyle,
 } from "./facades.ts";
 import { PITCH_SLOPE } from "./buildings/roofShape.ts";
+import { BAY_METRES, MIN_BAY_METRES } from "./facadeAtlas.ts";
 import { DORMER_RISE } from "./roofKit/dormers.ts";
 import { AWNING_TOP } from "./buildings/decor/awnings.ts";
 import { checkPieces, type Invariant } from "./buildings/check.ts";
@@ -260,7 +261,7 @@ describe("buildCityGeometry", () => {
 
     it("emits walls, roof and edge, no floor", () => {
       const total = buildingChunks.reduce((sum, chunk) => sum + triangles(chunk), 0);
-      expect(total).toBe(158);
+      expect(total).toBe(206);
     });
 
     it("maps north to negative z", () => {
@@ -377,10 +378,7 @@ describe("buildCityGeometry", () => {
   });
 
   describe("with shop awnings on a slope", () => {
-    const footprint = Array.from({ length: 40 }, (_, k) => square(k * 7, 10, 20)).find(
-      (ring) => facadeStyle({ height: 15, base: 0, footprint: ring }).shops,
-    )!;
-    const city: CityFixture = {
+    const city = (footprint: Vec2[]): CityFixture => ({
       ...emptyCity,
       buildings: [{ height: 15, base: 0, footprint }],
       roads: [
@@ -394,7 +392,7 @@ describe("buildCityGeometry", () => {
           ],
         },
       ],
-    };
+    });
     const detail: CityDetail = {
       cornices: false,
       ledges: "shelf" as const,
@@ -406,10 +404,18 @@ describe("buildCityGeometry", () => {
       roadSpan: ROAD_SPAN,
       waterfront: "full",
     };
-    const chunk = buildCityGeometry(city, slope, { detail }).buildingChunks[0]!;
+    const awningsOn = (footprint: Vec2[]) =>
+      heightsWhere(
+        buildCityGeometry(city(footprint), slope, { detail }).buildingChunks[0]!,
+        (facade) => facade === ATLAS_ROWS.awning,
+      );
+    const footprint = Array.from({ length: 40 }, (_, k) => square(k * 7, 10, 20)).find(
+      (ring) =>
+        facadeStyle({ height: 15, base: 0, footprint: ring }).shops && awningsOn(ring).length > 0,
+    )!;
 
     it("hangs them from the facade floor", () => {
-      const awnings = heightsWhere(chunk, (facade) => facade === ATLAS_ROWS.awning);
+      const awnings = awningsOn(footprint);
       const floor = (footprint[0]![0] + 20) * 0.1 + PLINTH_MIN;
       expect(awnings.length).toBeGreaterThan(0);
       expect(Math.max(...awnings)).toBeCloseTo(floor + AWNING_TOP);
@@ -1744,6 +1750,7 @@ describe("buildCityGeometry", () => {
           const facade = geometry.getAttribute("facade");
           return Array.from({ length: position.count / 3 }, (_, k) => k * 3)
             .filter((i) => [0, 1, 2].every((v) => position.getX(i + v) > 9.9))
+            .filter((i) => facade.getX(i) >= 0)
             .map((i) => readGroundBand(facade.getY(i)));
         });
         expect(bands.length).toBeGreaterThan(0);
@@ -2599,6 +2606,110 @@ describe("pilasters on undercroft slices", () => {
 
   it("stands none on the house under a bridge deck", () => {
     expect(pilasters([street, bridge])).toBe(0);
+  });
+});
+
+describe("one look per terrace", () => {
+  const street = {
+    kind: "minor" as const,
+    width: 6,
+    bridge: false,
+    points: [
+      [-70, 204],
+      [70, 204],
+    ] as Vec2[],
+  };
+  const WALLED: ReadonlySet<string> = new Set(["body", "bayWindow"]);
+  const draw = (footprint: Vec2[]) => {
+    const seen = {
+      walls: new Set<string>(),
+      surfaces: new Set<number>(),
+      rows: new Set<number>(),
+      roofs: new Set<string>(),
+    };
+    const counts = { pilasters: 0, bays: 0 };
+    buildCityGeometry({ ...cityOf({ base: 0, height: 15, footprint }), roads: [street] }, flat, {
+      detail: FULL_DETAIL,
+      record: (_, { kind, geometry }) => {
+        if (kind === "pilaster") counts.pilasters++;
+        if (kind === "bayWindow") counts.bays++;
+        if (!WALLED.has(kind) && kind !== "roof") return;
+        const facade = geometry.getAttribute("facade");
+        for (const [f, { normal, color, surface }] of faces(geometry).entries()) {
+          if (WALLED.has(kind) && Math.abs(normal.y) < 0.1) {
+            seen.walls.add(color.getHexString());
+            seen.surfaces.add(surface);
+            if (facade.getX(3 * f) >= 0) seen.rows.add(facade.getX(3 * f));
+          }
+          if (kind === "roof" && normal.y > 0.2 && normal.y < 0.99)
+            seen.roofs.add(color.getHexString());
+        }
+      },
+    });
+    return { seen, ...counts };
+  };
+  const { seen, pilasters, bays } = draw(
+    styledFootprint(
+      "brick",
+      15,
+      (i) => terrace(-30 + i * 0.01, 208, 60, 10),
+      ({ roofShape }) => roofShape === "pitched",
+    ),
+  );
+
+  it("splits the frontage into plots", () => {
+    expect(pilasters).toBeGreaterThan(0);
+    expect(bays).toBeGreaterThan(0);
+  });
+
+  it("builds bays from the wall's material", () => {
+    expect([...seen.surfaces]).toHaveLength(1);
+  });
+
+  it("paints every wall in one colour", () => {
+    expect([...seen.walls]).toHaveLength(1);
+  });
+
+  it("draws one window row on every wall", () => {
+    expect([...seen.rows]).toHaveLength(1);
+  });
+
+  it("tiles every roof slope in one colour", () => {
+    expect([...seen.roofs]).toHaveLength(1);
+  });
+});
+
+describe("windows on a curved frontage", () => {
+  const arc = Array.from({ length: 13 }, (_, k): Vec2 => {
+    const turn = (k / 12) * (Math.PI / 2);
+    return [300 + 20 * Math.cos(turn), 300 + 20 * Math.sin(turn)];
+  });
+  const house = { base: 0, height: 14, footprint: [[300, 300] as Vec2, ...arc] };
+  const drawn: Face[] = [];
+  buildCityGeometry(cityOf(house), flat, {
+    record: (_, { kind, geometry }) => {
+      if (kind !== "body") return;
+      const facade = geometry.getAttribute("facade");
+      faces(geometry).forEach((face, f) => {
+        if (Math.abs(face.normal.y) < 0.1 && facade.getX(3 * f) >= 0) drawn.push(face);
+      });
+    },
+  });
+  const widths = drawn.flatMap(({ points, uvs }) =>
+    [0, 1, 2].flatMap((k) => {
+      const [p, q] = [points[k]!, points[(k + 1) % 3]!];
+      const along = Math.hypot(q.x - p.x, q.z - p.z);
+      const u = Math.abs(uvs[(k + 1) % 3]![0] - uvs[k]![0]);
+      return along > 0.1 && u > 1e-6 ? [(along / u) * BAY_METRES] : [];
+    }),
+  );
+
+  it("keeps windows on the long walls", () => {
+    expect(widths.length).toBeGreaterThan(0);
+  });
+
+  it("never squeezes a window past 15 %", () => {
+    expect(Math.min(...widths)).toBeGreaterThanOrEqual(MIN_BAY_METRES - 1e-6);
   });
 });
 

@@ -24,6 +24,7 @@ import { platform } from "../platform/index.ts";
 import { AdView } from "./adView.ts";
 import { loadModel } from "./assets.ts";
 import { Ambience } from "./ambience.ts";
+import { RoadIndex } from "./buildings/envelope.ts";
 import { CameraObstacles, buildingWalls } from "./cameraObstacles.ts";
 import {
   CLOSURE_MODELS,
@@ -32,6 +33,12 @@ import {
   closureMaterial,
   type ClosureModel,
 } from "./closures.ts";
+import {
+  buildBatchedLayer,
+  riverMaskTexture,
+  type BakedCityPack,
+  type BatchLayerName,
+} from "./cityPack.ts";
 import { ROAD_LIFT, WATER_LIFT, buildCityGeometry, type CitySurface } from "./cityGeometry.ts";
 import { CITY_QUALITY } from "./cityQuality.ts";
 import { facadeAtlas, facadeMaterial, loadFacadeMaps, shopfrontAtlas } from "./facadeAtlas.ts";
@@ -57,7 +64,7 @@ import { mainRiver, riverPath, riverTerrainMask, waterExits } from "./river.ts";
 import { sinkRoadBed } from "./roadBed.ts";
 import { ShortcutMarkers } from "./shortcutMarkers.ts";
 import { loadSky } from "./sky.ts";
-import { FAR_LOD_KINDS, SCATTER_KINDS, farModelName } from "./scatter.ts";
+import { FAR_LOD_KINDS, RADIUS, SCATTER_KINDS, farModelName, standOff } from "./scatter.ts";
 import { placeStreetLife } from "./streetPlacement.ts";
 import {
   blocksGeometry,
@@ -78,27 +85,32 @@ import { hazardTexture, waterTexture } from "./textures.ts";
 const TERRAIN_MARGIN = 900;
 export const EVENT_DRESSING = "event-dressing";
 const AMBIENT_MODELS = ["boat_tour", "boat_small", "gull"];
-const WATERFRONT_MODELS: readonly WaterfrontProp["kind"][] = [
-  "embankment_lamp",
-  "pier",
-  "boat_sail",
-];
+const WATERFRONT_MODELS: readonly WaterfrontProp["kind"][] = ["pier", "boat_sail"];
 const LAMP_SPACING = 18;
 const PIER_SEED = 6;
 const WATER_REFLECTION = 1;
 
-export const CITY_MODELS: readonly string[] = [
-  ...landmarkModelNames(LONDON_LANDMARKS),
-  "fountain",
-  "palace_pinnacle",
+const SCHOOL_MODELS: readonly string[] = [
   ...SCATTER_KINDS,
-  ...WATERFRONT_MODELS,
   ...FAR_LOD_KINDS.map(farModelName),
   ...Object.values(SIGNAL_LAMPS),
   ...new Set(Object.values(SMASHABLE_MODELS).map(({ model }) => model)),
   ...CLOSURE_MODELS,
   ...AMBIENT_MODELS,
 ];
+
+export const CITY_MODELS: readonly string[] = [
+  ...landmarkModelNames(LONDON_LANDMARKS),
+  "fountain",
+  "palace_pinnacle",
+  ...WATERFRONT_MODELS,
+  ...SCHOOL_MODELS,
+];
+
+export interface CityViewOptions {
+  pack?: BakedCityPack;
+  ownsAssets?: boolean;
+}
 
 export interface CityAssets {
   models: ReadonlyMap<string, Object3D>;
@@ -116,7 +128,9 @@ export interface CityAssets {
 export async function loadCityAssets(
   quality: QualityProfile,
   maxTextureSize: number,
+  options: { dressed?: boolean } = {},
 ): Promise<CityAssets> {
+  const modelList = options.dressed === false ? SCHOOL_MODELS : CITY_MODELS;
   const [
     entries,
     propAtlas,
@@ -129,7 +143,7 @@ export async function loadCityAssets(
     groundSurfaces,
     sky,
   ] = await Promise.all([
-    Promise.all(CITY_MODELS.map(async (name) => [name, await loadModel(name)] as const)),
+    Promise.all(modelList.map(async (name) => [name, await loadModel(name)] as const)),
     loadPropAtlas(quality),
     loadDecalAtlas(quality),
     loadFacadeMaps(quality, maxTextureSize),
@@ -189,7 +203,9 @@ export class CityView {
     maxTextureSize: number,
     events: readonly CityEvent[],
     dressed = true,
+    options: CityViewOptions = {},
   ) {
+    const { pack, ownsAssets = true } = options;
     const settings = CITY_QUALITY[quality.name];
     const shadows = quality.shadowMapSize > 0;
     const heights = decodeHeights(city.terrain.heights);
@@ -201,51 +217,79 @@ export class CityView {
       deckHeight: (x, y) => world.groundHeight(x, y),
       waterLevel: (polygon) => waterSurfaceLevel(grid, heights, polygon, grid.waterLevel),
     };
-    const plan = planLandmarks(city, LONDON_LANDMARKS, this.surface.surfaceHeight);
-    const geometry = buildCityGeometry(city, this.surface, {
-      hidden: plan.hidden,
-      restyled: plan.restyled,
-      cutouts: plan.cutouts,
-      detail: settings.detail,
-    });
-    this.cameraObstacles = new CameraObstacles(buildingWalls(city.buildings, geometry.drawnTops));
+    const plan = pack
+      ? pack.plan
+      : planLandmarks(city, LONDON_LANDMARKS, this.surface.surfaceHeight);
+    const geometry = pack
+      ? undefined
+      : buildCityGeometry(city, this.surface, {
+          hidden: plan.hidden,
+          restyled: plan.restyled,
+          cutouts: plan.cutouts,
+          detail: settings.detail,
+        });
+    const drawnTops = pack ? pack.drawnTops : geometry!.drawnTops;
+    const wallAdMounts = pack ? pack.wallAdMounts : geometry!.wallAdMounts;
+    this.cameraObstacles = new CameraObstacles(buildingWalls(city.buildings, drawnTops));
     const atlas = facadeAtlas(quality.facadeTile, quality.anisotropy, maxTextureSize);
     const shops = shopfrontAtlas(quality.facadeTile, quality.anisotropy);
     this.water = waterTexture();
-    this.owned.push(
-      atlas,
-      shops,
-      facadeMaps,
-      this.water,
-      propAtlas,
-      wallSurfaces,
-      roofSurfaces,
-      groundSurfaces,
-      sky,
-    );
+    this.owned.push(atlas, shops, this.water);
+    if (ownsAssets) {
+      this.owned.push(facadeMaps, propAtlas, wallSurfaces, roofSurfaces, groundSurfaces, sky);
+    }
+
+    const mountBatch = (
+      name: BatchLayerName,
+      procedural: BufferGeometry | undefined,
+      material: Material,
+      shadowOpts: { cast: boolean; receive: boolean },
+      renderOrder = 0,
+    ) => {
+      const prebuilt = pack?.batches[name];
+      if (prebuilt) {
+        this.addPreBatched(prebuilt, material, shadowOpts, renderOrder);
+      } else if (procedural) {
+        this.addChunked(procedural, material, shadowOpts, renderOrder);
+      }
+    };
 
     const terrainMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 1 });
-    const river = mainRiver(city.areas);
+    const river = pack ? undefined : mainRiver(city.areas);
     const riverEdges = river ? waterExits(river.polygon, city.bounds) : [];
-    const terrainMask =
-      river && geometry.banks ? riverTerrainMask(river.polygon, city.bounds, true) : undefined;
+    const terrainMask = pack
+      ? pack.riverMask
+        ? riverMaskTexture(pack.riverMask)
+        : undefined
+      : river && geometry?.banks
+        ? riverTerrainMask(river.polygon, city.bounds, true)
+        : undefined;
     if (terrainMask) this.owned.push(terrainMask.texture);
     applyGroundDetail(terrainMaterial, groundSurfaces, { riverMask: terrainMask });
-    const terrain = buildTerrainGeometry(
-      grid,
-      sinkRoadBed(grid, heights, city.roads),
-      city.areas.filter((area) => area.kind === "water"),
-      [...hazeRings(settings.outskirts), TERRAIN_MARGIN],
-      heights,
-    );
-    setHaze(terrain, city.bounds, settings.outskirts);
-    this.addChunked(terrain, hazed(terrainMaterial), { cast: false, receive: true });
-    const occlusion = groundOcclusionGeometry(
-      city.buildings.filter((_, index) => !plan.hidden.has(index)),
-      this.surface.surfaceHeight,
-    );
-    if (occlusion) {
-      this.addChunked(
+    const terrain = pack
+      ? undefined
+      : (() => {
+          const built = buildTerrainGeometry(
+            grid,
+            sinkRoadBed(grid, heights, city.roads),
+            city.areas.filter((area) => area.kind === "water"),
+            [...hazeRings(settings.outskirts), TERRAIN_MARGIN],
+            heights,
+          );
+          setHaze(built, city.bounds, settings.outskirts);
+          return built;
+        })();
+    mountBatch("terrain", terrain, hazed(terrainMaterial), { cast: false, receive: true });
+
+    const occlusion = pack
+      ? undefined
+      : groundOcclusionGeometry(
+          city.buildings.filter((_, index) => !plan.hidden.has(index)),
+          this.surface.surfaceHeight,
+        );
+    if (pack?.batches.occlusion || occlusion) {
+      mountBatch(
+        "occlusion",
         occlusion,
         new MeshBasicMaterial({
           vertexColors: true,
@@ -270,11 +314,20 @@ export class CityView {
       roofs: roofSurfaces,
     };
     const buildingMaterial = facadeMaterial(facadeTextures);
-    for (const chunk of geometry.buildingChunks) {
-      this.add(chunk, buildingMaterial, { cast: shadows, receive: true });
+    if (pack) {
+      for (const { minX, minY, minZ, scale, geometry: chunk } of pack.buildingChunks) {
+        const mesh = this.add(chunk, buildingMaterial, { cast: shadows, receive: true });
+        mesh.position.set(minX, minY, minZ);
+        mesh.scale.setScalar(scale);
+        mesh.updateMatrix();
+      }
+    } else {
+      for (const chunk of geometry!.buildingChunks) {
+        this.add(chunk, buildingMaterial, { cast: shadows, receive: true });
+      }
     }
 
-    if (geometry.areas) {
+    if (pack?.batches.areas || geometry?.areas) {
       const areaMaterial = new MeshStandardMaterial({
         vertexColors: true,
         roughness: 0.95,
@@ -284,22 +337,24 @@ export class CityView {
         polygonOffsetUnits: -2,
       });
       applyGroundDetail(areaMaterial, groundSurfaces);
-      this.addChunked(
-        geometry.areas,
+      mountBatch(
+        "areas",
+        geometry?.areas,
         areaMaterial,
         { cast: false, receive: true },
         GROUND_LAYERS.areas,
       );
     }
 
-    if (geometry.grass) {
-      this.addChunked(
-        geometry.grass,
+    if (pack?.batches.grass || geometry?.grass) {
+      mountBatch(
+        "grass",
+        geometry?.grass,
         new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }),
         { cast: false, receive: false },
       );
     }
-    if (geometry.bankPaving) {
+    if (pack?.batches.bankPaving || geometry?.bankPaving) {
       const paving = new MeshStandardMaterial({
         vertexColors: true,
         roughness: 0.95,
@@ -308,19 +363,19 @@ export class CityView {
         polygonOffsetUnits: -2,
       });
       applyGroundDetail(paving, groundSurfaces);
-      this.addChunked(geometry.bankPaving, paving, { cast: false, receive: true });
+      mountBatch("bankPaving", geometry?.bankPaving, paving, { cast: false, receive: true });
     }
-    if (geometry.banks) {
+    if (pack?.batches.banks || geometry?.banks) {
       const bankMaterial = new MeshStandardMaterial({
         vertexColors: true,
         roughness: 0.94,
         side: DoubleSide,
       });
       applyGroundDetail(bankMaterial, groundSurfaces, { triplanar: true, stoneCourses: true });
-      this.addChunked(geometry.banks, bankMaterial, { cast: false, receive: true });
+      mountBatch("banks", geometry?.banks, bankMaterial, { cast: false, receive: true });
     }
 
-    if (geometry.roads) {
+    if (pack?.batches.roads || geometry?.roads) {
       const roadMaterial = new MeshStandardMaterial({
         vertexColors: true,
         roughness: 0.95,
@@ -330,16 +385,18 @@ export class CityView {
         polygonOffsetUnits: -4,
       });
       applyGroundDetail(roadMaterial, groundSurfaces);
-      this.addChunked(
-        geometry.roads,
+      mountBatch(
+        "roads",
+        geometry?.roads,
         roadMaterial,
         { cast: false, receive: true },
         GROUND_LAYERS.roads,
       );
     }
-    if (geometry.markings) {
-      this.addChunked(
-        geometry.markings,
+    if (pack?.batches.markings || geometry?.markings) {
+      mountBatch(
+        "markings",
+        geometry?.markings,
         new MeshStandardMaterial({
           map: decalAtlas,
           alphaTest: 0.5,
@@ -354,10 +411,10 @@ export class CityView {
         GROUND_LAYERS.markings,
       );
     }
-    if (geometry.bridges) {
+    if (pack?.batches.bridges || geometry?.bridges) {
       const bridgeMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
       applyGroundDetail(bridgeMaterial, groundSurfaces, { triplanar: true });
-      this.addChunked(geometry.bridges, bridgeMaterial, { cast: shadows, receive: true });
+      mountBatch("bridges", geometry?.bridges, bridgeMaterial, { cast: shadows, receive: true });
     }
 
     const waterMaterial = reflectSky(
@@ -369,27 +426,39 @@ export class CityView {
       }),
       WATER_REFLECTION,
     );
-    if (geometry.water) this.add(geometry.water, waterMaterial, { cast: false, receive: false });
+    const waterMesh = pack ? pack.singles.water : geometry?.water;
+    if (waterMesh) this.add(waterMesh, waterMaterial, { cast: false, receive: false });
 
-    const exits = exitRects(riverEdges, city.bounds, settings.outskirts);
-    const outerWater = rectsGeometry(exits, grid.waterLevel + WATER_LIFT);
+    const outerWater = pack
+      ? pack.singles.outerWater
+      : rectsGeometry(
+          exitRects(riverEdges, city.bounds, settings.outskirts),
+          grid.waterLevel + WATER_LIFT,
+        );
     if (outerWater) this.add(outerWater, waterMaterial, { cast: false, receive: false });
-    const outskirts = blocksGeometry(
-      outskirtBlocks(city.bounds, settings.outskirts, exits),
-      this.surface.surfaceHeight,
-      settings.outskirtRoofs,
-    );
+    const outskirts = pack
+      ? pack.singles.outskirts
+      : (() => {
+          const exits = exitRects(riverEdges, city.bounds, settings.outskirts);
+          const built = blocksGeometry(
+            outskirtBlocks(city.bounds, settings.outskirts, exits),
+            this.surface.surfaceHeight,
+            settings.outskirtRoofs,
+          );
+          if (built) setHaze(built, city.bounds, settings.outskirts);
+          return built;
+        })();
     if (outskirts) {
-      setHaze(outskirts, city.bounds, settings.outskirts);
-      const hazeMaterial = hazed(facadeMaterial(facadeTextures));
+      const hazeMaterial = facadeMaterial(facadeTextures, { hazed: true });
       this.add(outskirts, hazeMaterial, { cast: false, receive: false });
     }
 
-    if (geometry.ramps) {
+    const rampsMesh = pack ? pack.singles.ramps : geometry?.ramps;
+    if (rampsMesh) {
       const hazard = hazardTexture();
       this.owned.push(hazard);
       this.add(
-        geometry.ramps,
+        rampsMesh,
         [
           new MeshStandardMaterial({ map: hazard, roughness: 0.6, side: DoubleSide }),
           new MeshStandardMaterial({ color: "#E2231A", roughness: 0.7, side: DoubleSide }),
@@ -403,13 +472,23 @@ export class CityView {
       plan,
       models,
       this.surface,
+      buildingMaterial,
       shadows,
       settings.detail.roofDetail,
     );
     this.root.add(this.landmarks.root);
 
     const shut = new ShutZones(events);
-    const items = placeStreetLife(city, plan, world, shut, geometry, settings.density, dressed);
+    const streetGround = { height: 0, gx: 0, gy: 0 };
+    const streetHeight = (x: number, y: number) =>
+      world.waterfront?.sample(x, y, streetGround)
+        ? streetGround.height
+        : this.surface.surfaceHeight(x, y);
+    const items = pack
+      ? pack.streetItems.filter(
+          (item) => !shut.contains(item.position[0], item.position[1], RADIUS[item.kind]),
+        )
+      : placeStreetLife(city, plan, world, shut, geometry!, settings.density, dressed);
     this.trees = items.filter((item) => item.kind.startsWith("tree")).map((item) => item.position);
     const scatterModels = new Map<string, BakedModel>();
     for (const name of [
@@ -421,20 +500,28 @@ export class CityView {
       const model = models.get(name);
       if (model) scatterModels.set(name, bakeModel(model));
     }
-    const streetGround = { height: 0, gx: 0, gy: 0 };
-    const streetHeight = (x: number, y: number) =>
-      world.waterfront?.sample(x, y, streetGround)
-        ? streetGround.height
-        : this.surface.surfaceHeight(x, y);
-    const standing = waterfrontProps(geometry.parapetRuns, {
-      lampSpacing: LAMP_SPACING,
-      density: settings.density,
-      piers: settings.piers,
-      waterLevel: (river ? this.surface.waterLevel(river.polygon) : grid.waterLevel) + WATER_LIFT,
-      seed: PIER_SEED,
-      river: river?.polygon ?? [],
-    });
-    this.streetLife = new StreetLife(items, scatterModels, propAtlas, streetHeight, {
+    let lamps;
+    let standing;
+    if (pack) {
+      lamps = pack.waterfrontLamps;
+      standing = pack.waterfrontStanding;
+    } else {
+      const roads = new RoadIndex(city.roads);
+      ({ lamps, standing } = waterfrontProps(geometry!.parapetRuns, {
+        lampSpacing: LAMP_SPACING,
+        density: settings.density,
+        piers: settings.piers,
+        waterLevel: (river ? this.surface.waterLevel(river.polygon) : grid.waterLevel) + WATER_LIFT,
+        seed: PIER_SEED,
+        river: river?.polygon ?? [],
+        groundAt: streetHeight,
+        blocked: (x, y) => roads.near(x, y, standOff("lamp_post")) || world.insideBuilding(x, y),
+        streetLamps: items
+          .filter(({ kind }) => kind === "lamp_post")
+          .map(({ position }) => position),
+      }));
+    }
+    this.streetLife = new StreetLife([...items, ...lamps], scatterModels, propAtlas, streetHeight, {
       radius: settings.scatterRadius,
       shadows,
       lodDistance: settings.treeLodDistance,
@@ -454,7 +541,11 @@ export class CityView {
     this.ambience = new Ambience(
       city,
       ambientGeometries,
-      river ? riverPath(river.polygon, city.bounds) : { points: [], halfWidths: [] },
+      pack
+        ? pack.riverPath
+        : river
+          ? riverPath(river.polygon, city.bounds)
+          : { points: [], halfWidths: [] },
       this.surface.surfaceHeight,
       { ...settings.ambience, horizon: quality.fogFar },
     );
@@ -478,7 +569,7 @@ export class CityView {
     this.addClosures(city, events, world, models, painted, shadows);
     this.addEventDressing(events, painted, FIGURE_CAPS[quality.name], shadows);
     this.ads = new AdView(city.adSlots, (x, y) => world.groundHeight(x, y), {
-      wallMounts: geometry.wallAdMounts,
+      wallMounts: wallAdMounts,
       billboards: platform.billboards,
     });
     this.root.add(this.ads.group);
@@ -610,6 +701,17 @@ export class CityView {
   ): void {
     const batch = batchByChunk(geometry, material);
     geometry.dispose();
+    this.place(batch, shadows, renderOrder);
+    this.owned.push(batch, material);
+  }
+
+  private addPreBatched(
+    chunks: readonly BufferGeometry[],
+    material: Material,
+    shadows: { cast: boolean; receive: boolean },
+    renderOrder = 0,
+  ): void {
+    const batch = buildBatchedLayer(chunks, material);
     this.place(batch, shadows, renderOrder);
     this.owned.push(batch, material);
   }

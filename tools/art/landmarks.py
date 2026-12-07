@@ -27,7 +27,9 @@ PALETTE = {
     "gold": "#E8B84A",
     "bronze": "#6E5A3A",
     "dark_bronze": "#4A3F33",
-    "glass": "#3B4A66",
+    "glass_lancet": "#3B4A66",
+    "glass_arched": "#3B4A66",
+    "glass_sash": "#3B4A66",
     "white": "#F5F7FA",
     "light_glass": "#BFE6FF",
     "ink": "#262A36",
@@ -257,12 +259,12 @@ def chamfered(half, cut):
 
 
 def elizabeth_tower():
-    sand, cream, slate, gold, glass, ink = (mat(k) for k in ("sand", "cream", "slate", "gold", "glass", "ink"))
+    sand, cream, slate, gold, glass, ink = (mat(k) for k in ("sand", "cream", "slate", "gold", "glass_lancet", "ink"))
     face = material("clock_face", "#FFF6DC", 0.6, emission="#FFE9A8", strength=1.5)
     box("plinth", (15, 15, 2.5), (0, 0, 0), cream)
     box("shaft", (13.4, 13.4, 50), (0, 0, 2), sand)
     for z in (2.5, 9.9, 17.2, 24.5, 32.8, 40.8, 48.0):
-        box("course", (14.4, 14.4, 0.6), (0, 0, z), cream)
+        box("course", (14.6, 14.6, 0.6), (0, 0, z), cream)
     for sx in (-1, 1):
         for sy in (-1, 1):
             box("buttress", (1.4, 1.4, 49.5), (sx * 6.5, sy * 6.5, 2.5), sand)
@@ -467,7 +469,7 @@ def fountain():
 
 def abbey_west_front():
     stone, sand, slate = mat("portland"), mat("sand"), mat("slate")
-    glass, lead, gold = mat("glass"), mat("ink"), mat("gold")
+    glass, lead, gold = mat("glass_lancet"), mat("ink"), mat("gold")
     for s in (-1, 1):
         cy = s * 11
         box("tower", (10, 10, 58), (-5, cy, 0), stone)
@@ -514,7 +516,8 @@ def abbey_west_front():
 
 
 def gallery_portico():
-    stone, accent, lead, glass, gold = mat("cream"), mat("sand"), mat("lead", 0.6), mat("glass"), mat("gold")
+    stone, accent, lead, glass, gold = mat("cream"), mat("sand"), mat("lead", 0.6), mat("glass_sash"), mat("gold")
+    arched_glass = mat("glass_arched")
     portico([-13 + k * 26 / 7 for k in range(8)], 14, stone, accent)
     box("facade", (2, 40, 15.2), (-7, 0, 0), stone)
     box("facade_cornice", (2.4, 40.6, 0.6), (-7, 0, 15.2), accent)
@@ -537,7 +540,7 @@ def gallery_portico():
     lathe("drum", [(6.0, 16.8), (6.0, 21.7)], stone, 16, (cx, 0, 0), math.pi / 16)
     lathe("drum_cornice", [(6.5, 21.6), (6.5, 22.25)], accent, 16, (cx, 0, 0), math.pi / 16)
     around(lambda _: [box("drum_pilaster", (0.5, 0.7, 4.9), (cx + 6.0, 0, 16.8), accent)], 8, (cx, 0))
-    around(lambda _: [slab("drum_window", round_arch(1.5, 3.2), 0.2, glass, (cx + 5.85, 0, 17.6))], 8, (cx, 0), math.pi / 8)
+    around(lambda _: [slab("drum_window", round_arch(1.5, 3.2), 0.2, arched_glass, (cx + 5.85, 0, 17.6))], 8, (cx, 0), math.pi / 8)
     profile = [(6.0, 22.2), (5.65, 24.6), (4.65, 26.8), (3.1, 28.6), (1.5, 29.7), (1.3, 30.0)]
     lathe("dome", profile, lead, 16, (cx, 0, 0), math.pi / 16)
 
@@ -547,12 +550,12 @@ def gallery_portico():
 
     around(rib, 8, (cx, 0))
     lathe("lantern", [(1.3, 29.9), (1.3, 31.4), (1.6, 31.6), (1.6, 31.9), (0.6, 32.4), (0, 32.6)], stone, 8, (cx, 0, 0))
-    around(lambda _: [slab("lantern_light", round_arch(0.6, 1.1, 1), 0.1, glass, (cx + 1.18, 0, 30.1))], 4, (cx, 0), math.pi / 8)
+    around(lambda _: [slab("lantern_light", round_arch(0.6, 1.1, 1), 0.1, arched_glass, (cx + 1.18, 0, 30.1))], 4, (cx, 0), math.pi / 8)
     sphere("lantern_ball", 0.32, (cx, 0, 32.72), gold)
 
 
 def st_martin_steeple():
-    stone, accent, slate, gold, glass, ink = (mat(k) for k in ("portland", "sand", "slate", "gold", "glass", "ink"))
+    stone, accent, slate, gold, glass, ink = (mat(k) for k in ("portland", "sand", "slate", "gold", "glass_lancet", "ink"))
     portico([-10 + k * 4 for k in range(6)], 11, stone, accent)
     box("nave", (20, 22.4, 14.2), (-16, 0, 0), stone)
     box("nave_cornice", (20.4, 23, 0.5), (-16, 0, 13.9), accent)
@@ -625,7 +628,7 @@ def cleopatras_needle():
 
 
 def victoria_tower():
-    sand, cream, glass, gold = mat("sand"), mat("cream"), mat("glass"), mat("gold")
+    sand, cream, glass, gold = mat("sand"), mat("cream"), mat("glass_lancet"), mat("gold")
     red, white = mat("flag", 0.7), mat("white", 0.5)
     box("plinth", (20.6, 20.6, 1.5), (0, 0, 0), cream)
     box("body", (20, 20, 88), (0, 0, 0), sand)
@@ -664,7 +667,7 @@ def victoria_tower():
 
 
 def palace_spire():
-    sand, cream, slate, gold, glass = (mat(k) for k in ("sand", "cream", "slate", "gold", "glass"))
+    sand, cream, slate, gold, glass = (mat(k) for k in ("sand", "cream", "slate", "gold", "glass_lancet"))
     phase = math.pi / 8
     apothem = 7 * math.cos(phase)
     lathe("base", [(7, 0), (7, 14)], sand, 8, phase=phase)

@@ -1,0 +1,148 @@
+import { CITY_PACK_VERSION, type CityPackQuality, type LevelId } from "@taxiworld/shared";
+import { fetchCityPack } from "../app/api.ts";
+import { unpackCityPack, type BakedCityPack } from "../render/cityPack.ts";
+
+const DB_NAME = "taxiworld-city-packs";
+const DB_VERSION = 1;
+const STORE_NAME = "packs";
+const MEMORY_LIMIT = 2;
+
+const bufferCache = new Map<string, Promise<ArrayBuffer | undefined>>();
+let dbPromise: Promise<IDBDatabase | null> | undefined;
+
+function packKey(level: LevelId, quality: CityPackQuality, hash: string | undefined): string {
+  return `${level}:${quality}:${hash ?? "latest"}:v${CITY_PACK_VERSION}`;
+}
+
+function openDatabase(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === "undefined") return Promise.resolve(null);
+  dbPromise ??= new Promise((resolve) => {
+    try {
+      const request = indexedDB.open(DB_NAME, DB_VERSION);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(STORE_NAME)) db.createObjectStore(STORE_NAME);
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => {
+          db.close();
+          dbPromise = undefined;
+        };
+        resolve(db);
+      };
+      request.onerror = () => {
+        dbPromise = undefined;
+        resolve(null);
+      };
+    } catch {
+      dbPromise = undefined;
+      resolve(null);
+    }
+  });
+  return dbPromise;
+}
+
+async function readIdb(key: string): Promise<ArrayBuffer | undefined> {
+  const db = await openDatabase();
+  if (!db) return undefined;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME, "readonly");
+      const req = tx.objectStore(STORE_NAME).get(key);
+      req.onsuccess = () => resolve(req.result instanceof ArrayBuffer ? req.result : undefined);
+      req.onerror = () => resolve(undefined);
+    } catch {
+      resolve(undefined);
+    }
+  });
+}
+
+async function writeIdb(key: string, stalePrefix: string, buffer: ArrayBuffer): Promise<void> {
+  const db = await openDatabase();
+  if (!db) return;
+  try {
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    const store = tx.objectStore(STORE_NAME);
+    const keysReq = store.getAllKeys();
+    keysReq.onsuccess = () => {
+      for (const existing of keysReq.result) {
+        if (typeof existing === "string" && existing.startsWith(stalePrefix) && existing !== key) {
+          store.delete(existing);
+        }
+      }
+      store.put(buffer, key);
+    };
+  } catch {
+    // Best-effort persistent cache.
+  }
+}
+
+function touchMemory(key: string, promise: Promise<ArrayBuffer | undefined>): void {
+  bufferCache.delete(key);
+  bufferCache.set(key, promise);
+  for (const oldest of bufferCache.keys()) {
+    if (bufferCache.size <= MEMORY_LIMIT) break;
+    bufferCache.delete(oldest);
+  }
+}
+
+function loadPackBuffer(
+  level: LevelId,
+  quality: CityPackQuality,
+  hash?: string,
+): Promise<ArrayBuffer | undefined> {
+  const key = packKey(level, quality, hash);
+  const cached = bufferCache.get(key);
+  if (cached) {
+    touchMemory(key, cached);
+    return cached;
+  }
+
+  const task = (async (): Promise<ArrayBuffer | undefined> => {
+    try {
+      if (hash) {
+        const stored = await readIdb(key);
+        if (stored) return stored;
+      }
+      const downloaded = await fetchCityPack(level, quality, hash);
+      if (!downloaded) return undefined;
+      return downloaded;
+    } catch {
+      return undefined;
+    }
+  })();
+
+  touchMemory(key, task);
+  void task.then((result) => {
+    if (!result && bufferCache.get(key) === task) bufferCache.delete(key);
+  });
+  return task;
+}
+
+/**
+ * Loads and unpacks a pre-baked binary city pack from memory, IndexedDB, or the server.
+ * Unpacks fresh Three.js BufferGeometries per call (~0.2 ms) so scene disposal never corrupts cache.
+ */
+export async function loadBakedCityPack(
+  level: LevelId,
+  quality: CityPackQuality,
+  hash?: string,
+): Promise<BakedCityPack | undefined> {
+  const buffer = await loadPackBuffer(level, quality, hash);
+  if (!buffer) return undefined;
+  try {
+    const unpacked = unpackCityPack(buffer);
+    if (hash && unpacked.cityHash !== hash) {
+      bufferCache.delete(packKey(level, quality, hash));
+      return undefined;
+    }
+    const resolvedKey = packKey(level, quality, unpacked.cityHash);
+    if (!bufferCache.has(resolvedKey)) touchMemory(resolvedKey, Promise.resolve(buffer));
+    void writeIdb(resolvedKey, `${level}:${quality}:`, buffer);
+    return unpacked;
+  } catch (error) {
+    console.warn(`City pack "${level}/${quality}" failed; falling back to procedural`, error);
+    return undefined;
+  }
+}

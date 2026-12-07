@@ -59,6 +59,13 @@ describe("applyEffects", () => {
       expect(Math.abs(input.steer)).toBe(1);
     });
 
+    it("suppresses nitro", () => {
+      const { input } = applyEffects(spec, { ...flooring, nitro: true }, [
+        { kind: "spin", remaining: 1 },
+      ]);
+      expect(input.nitro).toBe(false);
+    });
+
     it("oscillates the steering over time", () => {
       const steers = [1.1, 0.9, 0.7, 0.5, 0.3].map(
         (remaining) => under({ kind: "spin", remaining }).input.steer,

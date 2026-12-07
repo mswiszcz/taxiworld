@@ -3,7 +3,21 @@ import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
 import type { PieceKind } from "../cityGeometry.ts";
 import { distanceToSegment } from "../cityMath.ts";
 
-export const INVARIANTS = ["I1", "I2", "I3", "I4", "I5", "I6", "I7", "I9", "I10", "I11"] as const;
+export const INVARIANTS = [
+  "I1",
+  "I2",
+  "I3",
+  "I4",
+  "I5",
+  "I6",
+  "I7",
+  "I9",
+  "I10",
+  "I11",
+  "I12",
+  "I13",
+  "I14",
+] as const;
 export type ProfileInvariant = (typeof INVARIANTS)[number];
 export type Invariant = ProfileInvariant | "I8";
 

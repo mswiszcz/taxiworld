@@ -34,7 +34,7 @@ import type { CabPose } from "../render/worldView.ts";
 import { BoostTint } from "../ui/boostTint.ts";
 import { el } from "../ui/dom.ts";
 import { renderLessonResults, type LessonResultsView } from "../ui/lessonResults.ts";
-import { LoadingScreen } from "../ui/loadingScreen.ts";
+import { LoadingScreen, WARM_PROGRESS } from "../ui/loadingScreen.ts";
 import type { MenuSettings } from "../game/menuContext.ts";
 import { SchoolHud } from "../ui/schoolHud.ts";
 import { TouchControls } from "../ui/touchControls.ts";
@@ -44,7 +44,7 @@ import { Chatter } from "./chatter.ts";
 import { GameAudio } from "./gameAudio.ts";
 import type { LessonSaver } from "./lessonSaver.ts";
 import { LessonSession } from "./lessonSession.ts";
-import { LevelScene, loadLevel, type LoadedLevel } from "./levelScene.ts";
+import { LevelScene, loadLevel, nextPaint, type LoadedLevel } from "./levelScene.ts";
 import { OwnCab } from "./ownCab.ts";
 import { PropBreaks } from "./propBreaks.ts";
 import { StreetSmash, smashersFrom } from "./streetSmash.ts";
@@ -180,7 +180,7 @@ export class SchoolRun {
       props: new PropBreaks(level.city, world, scene, smash),
       boarding: new Boarding({
         world,
-        kerbPoint: (customer) => scene.worldView.kerbPoint(customer),
+        kerbSpots: (customer) => scene.worldView.kerbSpots(customer),
         cabPose: () => this.session?.car,
         swingDoor: () => cab.rig.swingDoor(),
       }),
@@ -195,14 +195,15 @@ export class SchoolRun {
         touch.root,
         this.overlay,
         touch.rotateOverlay,
+        loading.root,
       ),
     );
+    loading.progress(WARM_PROGRESS, "Warming up the engine…");
     try {
       await scene.warm();
-    } finally {
-      platform.loadingStop();
-      loading.dispose();
-      this.loading = undefined;
+    } catch (error) {
+      this.reveal();
+      throw error;
     }
     if (this.disposed) return;
     this.audio.listen(this.container);
@@ -210,6 +211,16 @@ export class SchoolRun {
     this.begin(this.lesson);
     this.lastFrame = performance.now();
     this.frame = requestAnimationFrame(this.tick);
+    await nextPaint();
+    await nextPaint();
+    if (this.disposed) return;
+    this.reveal();
+  }
+
+  private reveal(): void {
+    platform.loadingStop();
+    this.loading?.dispose();
+    this.loading = undefined;
   }
 
   dispose(): void {
@@ -352,14 +363,14 @@ export class SchoolRun {
     if (before.riding?.id === after.riding?.id) return;
     const time = this.time;
     if (before.riding) {
-      ready.boarding.alight(SELF, time, false);
+      ready.boarding.alight(SELF, time, 0);
       ready.scene.worldView.cheer(time);
       this.chatter.say("thanks", before.riding.id, time);
       this.moments.punch(time);
     }
     if (after.riding) {
       const rider = after.riding;
-      ready.boarding.board(SELF, rider.id, rider, time);
+      ready.boarding.board(SELF, rider.id, rider.stops, rider, time);
       this.chatter.say("board", rider.id, time, nameFromSeed(rider.id));
       this.moments.punch(time);
     }
@@ -540,7 +551,7 @@ export class SchoolRun {
         handbrake: input.handbrake,
         airborne: car.airborne,
         airTime: car.airTime,
-        dashCooldown: car.dashCooldown,
+        boosting: car.boosting,
         turbo: false,
       },
       dt,
@@ -590,7 +601,7 @@ export class SchoolRun {
           },
     );
     this.audio.sound.tick();
-    touch.setDashReady(this.nitro.update(car.nitro, dt).ready);
+    touch.setNitroReady(this.nitro.update(car.nitro, car.boosting, dt).ready);
   }
 }
 

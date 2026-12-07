@@ -6,7 +6,7 @@ import { controlIcon, itemIcon } from "./icons.ts";
 
 const ACTION_BUTTONS: readonly [Exclude<TouchButton, "item" | "pause">, string][] = [
   ["drift", "Drift"],
-  ["dash", "Dash"],
+  ["nitro", "Nitro"],
 ];
 
 export interface TouchOptions {
@@ -30,7 +30,7 @@ export class TouchControls {
   private readonly pause: HTMLButtonElement;
   private readonly portrait = window.matchMedia("(orientation: portrait)");
   private itemShown: ItemId | null | undefined;
-  private dashReady: boolean | undefined;
+  private nitroReady: boolean | undefined;
 
   constructor(
     private readonly pad: TouchPad,
@@ -88,13 +88,13 @@ export class TouchControls {
     this.pause.hidden = !shown;
   }
 
-  setDashReady(ready: boolean): void {
-    if (ready === this.dashReady) return;
-    this.dashReady = ready;
-    const dash = this.buttons.get("dash");
-    if (!dash) return;
-    dash.classList.toggle("is-disabled", !ready);
-    dash.setAttribute("aria-disabled", String(!ready));
+  setNitroReady(ready: boolean): void {
+    if (ready === this.nitroReady) return;
+    this.nitroReady = ready;
+    const nitro = this.buttons.get("nitro");
+    if (!nitro) return;
+    nitro.classList.toggle("is-disabled", !ready);
+    nitro.setAttribute("aria-disabled", String(!ready));
   }
 
   flashItem(): void {

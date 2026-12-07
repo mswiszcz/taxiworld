@@ -131,7 +131,7 @@ Shared, in `shared/src/cosmetics.ts`:
 
 ## London black cab
 
-- A body option on the landing screen for the Hackney Classic's handling. It uses the cab mesh in the existing black-cab traffic look: black gloss paint, no checker band, stock kit, amber sign.
+- A body option in the home screen's cab strip for the Hackney Classic's handling. It uses the cab mesh in the existing black-cab traffic look: black gloss paint, no checker band, stock kit, amber sign.
 - The garage locks the paint, decal and body-kit categories with an explanation. Roof sign, trail, horn and the plate (Extras category) still apply.
 - Decals, bumpers, skirts and the hood list only the cab in `cars` (roadster and hatch have no UV1 decal space). On other cars the Decals category is locked and `cabBuild` drops decals; bumpers, skirts and hood are never fitted there.
 

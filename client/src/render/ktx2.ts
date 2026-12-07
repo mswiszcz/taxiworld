@@ -71,17 +71,39 @@ export function probeCompressionSupport(
 }
 
 let loader: KTX2Loader | undefined;
+let releaseTimer: ReturnType<typeof setTimeout> | undefined;
+
+function workerCount(): number {
+  const cores = typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 4 : 4;
+  return Math.min(Math.max(cores, 2), 6);
+}
 
 function createLoader(): KTX2Loader {
-  return new KTX2Loader().detectSupport(probeCompressionSupport() as never).setWorkerLimit(2);
+  return new KTX2Loader()
+    .detectSupport(probeCompressionSupport() as never)
+    .setWorkerLimit(workerCount());
 }
 
 export function releaseKtx2(): void {
+  if (releaseTimer !== undefined) {
+    clearTimeout(releaseTimer);
+    releaseTimer = undefined;
+  }
   loader?.dispose();
   loader = undefined;
 }
 
+/** Keeps KTX2 WASM workers warm across immediate transitions, releasing after idle. */
+export function scheduleKtx2Release(delayMs = 30_000): void {
+  if (releaseTimer !== undefined) clearTimeout(releaseTimer);
+  releaseTimer = setTimeout(releaseKtx2, delayMs);
+}
+
 export async function loadKtx2(url: string): Promise<CompressedTexture> {
+  if (releaseTimer !== undefined) {
+    clearTimeout(releaseTimer);
+    releaseTimer = undefined;
+  }
   loader ??= createLoader();
   try {
     return await loader.loadAsync(url);

@@ -66,6 +66,10 @@ export class CameraDirector {
     if (!isMounted(this.current) && !this.shot.active) this.chase.kick(fov, shake);
   }
 
+  jolt(x: number, y: number): void {
+    if (!isMounted(this.current) && !this.shot.active) this.chase.jolt(x, y);
+  }
+
   update(cab: ShotCab, pose: ChasePose, drive: CameraDrive, dt: number, airborne: boolean): void {
     this.follow(cab, pose, drive, dt, airborne);
     if (this.shot.active) this.shot.update(this.mountsOf(cab), this.driver, pose.heading, dt);

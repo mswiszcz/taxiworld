@@ -1,7 +1,7 @@
 ---
 tags:
   - ledger
-status: open
+status: merged
 ---
 
 # Player persona
@@ -94,7 +94,8 @@ Decided by the user. Branch `feat/persona-beards`, cut from `art/persona-kit-ref
 
 ## Open at close
 
-- Not merged to `main`: the user decides (stand-in art replaces the three drivers).
+- Merged to `main`: the ledger was closed at a green gate in `a000d25f`, and the persona sync fix is in `09b12288`. The open items below are what remains.
+- Stand-in art still replaces the three drivers until the Tripo deliveries land.
 - `tools/art` is owned by the Tripo-bodies session (`art/tripo-bodies`) from 2026-12-06; it merges this branch. A real body needs every piece re-run through intake and a pose recheck.
 - Kit art: tall hair and hats reach the headliner when seated; `glasses_heart` renders near-black; hair shows through hats; `bottom_pleated_skirt` splits when seated.
 - From the chase camera the seat back hides most of the driver.

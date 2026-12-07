@@ -30,6 +30,7 @@ export function createTintMaterial(map?: Texture): MeshStandardMaterial {
     ),
   );
   material.map = map ?? null;
+  material.customProgramCacheKey = () => "vehicle-tint";
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace(

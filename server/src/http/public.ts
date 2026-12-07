@@ -1,4 +1,12 @@
-import { CITIES, LEADERBOARD_PERIODS, LEVEL_IDS, PUBLIC_CITIES, isDayKey } from "@taxiworld/shared";
+import { brotliDecompressSync, gunzipSync } from "node:zlib";
+import {
+  CITIES,
+  CITY_PACK_QUALITIES,
+  LEADERBOARD_PERIODS,
+  LEVEL_IDS,
+  PUBLIC_CITIES,
+  isDayKey,
+} from "@taxiworld/shared";
 import type { FastifyInstance } from "fastify";
 import type { Redis } from "ioredis";
 import type { Pool } from "pg";
@@ -17,6 +25,8 @@ const leaderboardQuery = z.object({
 });
 
 const levelParams = z.object({ id: z.enum(LEVEL_IDS) });
+const packParams = z.object({ id: z.enum(LEVEL_IDS), quality: z.enum(CITY_PACK_QUALITIES) });
+const packQuery = z.object({ v: z.string().optional() });
 const cityParams = z.object({ id: z.enum(CITIES) });
 const eventsQuery = z.object({ day: z.string().refine(isDayKey).optional() });
 
@@ -55,6 +65,32 @@ export function registerPublicRoutes(
     reply.header("cache-control", "no-cache").header("etag", city.etag);
     if (request.headers["if-none-match"] === city.etag) return reply.code(304).send();
     return reply.type("application/json").send(city.json);
+  });
+
+  app.get("/api/cities/:id/pack/:quality", async (request, reply) => {
+    const params = packParams.safeParse(request.params);
+    if (!params.success) return reply.code(404).send({ error: "Unknown city pack" });
+    const pack = await cities.pack(params.data.id, params.data.quality);
+    if (!pack) return reply.code(404).send({ error: "City pack is not available" });
+    const query = packQuery.safeParse(request.query);
+    const versioned = query.success && query.data.v === pack.hash;
+    reply
+      .header("vary", "accept-encoding")
+      .header("etag", pack.etag)
+      .header("cache-control", versioned ? "public, max-age=31536000, immutable" : "no-cache");
+    if (request.headers["if-none-match"] === pack.etag) return reply.code(304).send();
+    const accept = request.headers["accept-encoding"] ?? "";
+    if (pack.br && accept.includes("br")) {
+      return reply.header("content-encoding", "br").type("application/octet-stream").send(pack.br);
+    }
+    if (pack.gz && accept.includes("gzip")) {
+      return reply
+        .header("content-encoding", "gzip")
+        .type("application/octet-stream")
+        .send(pack.gz);
+    }
+    const raw = pack.br ? brotliDecompressSync(pack.br) : gunzipSync(pack.gz!);
+    return reply.type("application/octet-stream").send(raw);
   });
 
   app.get("/api/cities/:id/events", async (request, reply) => {

@@ -83,6 +83,7 @@ function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
       ranked: 12,
       lastInputSeq: 99,
       nitro: 0.67,
+      boosting: true,
       wallet: 15,
       mission: {
         id: "m-fares-3",
@@ -218,17 +219,21 @@ describe("clientMessageSchema", () => {
     expect(clientMessageSchema.safeParse({ t: "teleport" }).success).toBe(false);
   });
 
-  it("ignores a legacy hop flag", () => {
-    const parsed = clientMessageSchema.parse({
-      t: "input",
-      seq: 1,
-      throttle: 1,
-      steer: 0,
-      handbrake: false,
-      dash: false,
-      hop: true,
+  describe("with an input", () => {
+    const input = { t: "input", seq: 1, throttle: 1, steer: 0, handbrake: false };
+
+    it("accepts a held nitro", () => {
+      expect(clientMessageSchema.parse({ ...input, nitro: true })).toMatchObject({ nitro: true });
     });
-    expect(parsed).not.toHaveProperty("hop");
+
+    it("rejects a dash without nitro", () => {
+      expect(clientMessageSchema.safeParse({ ...input, dash: true }).success).toBe(false);
+    });
+
+    it("ignores a legacy hop flag", () => {
+      const parsed = clientMessageSchema.parse({ ...input, nitro: false, hop: true });
+      expect(parsed).not.toHaveProperty("hop");
+    });
   });
 });
 

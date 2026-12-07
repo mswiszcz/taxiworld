@@ -2,13 +2,19 @@
 title: Landmark passport — ledger
 tags:
   - ledger
-status: running
-updated: 2026-12-06
+status: merged
+updated: 2026-12-07
 ---
 
 # Landmark passport — ledger
 
 Spec: [[2026-12-06-passport-design]]. Integration branch `feat/passport`, cut from `feat/passenger-types` (`3803023`). Advisor: off.
+
+## Status
+
+- The passport is on `main` in `705e9b93` (Add the landmark passport). It holds the coin payment at save (`payStamps` in `server/src/db/shiftSink.ts`) and the passport in the garage (`client/src/game/garageMenu.ts`, `client/src/game/passport.ts`).
+- The tips `3fdb525`, `0e8d101`, `4022c11` and `33cece3` are on no branch and are not ancestors of `main`. Treat them as superseded by `705e9b93`.
+- The visual pass (`5da8e6e`) is not on `main`. Whether `705e9b93` contains its changes is unverified.
 
 ## Decisions
 

@@ -17,25 +17,25 @@ Integration branch `feat/ads-market`, worktree `.claude/worktrees/ads-market`. S
 
 ## Tasks
 
-| Task                            | Tier  | Depends  | Status     | Branch          | SHA     | Next   |
-| ------------------------------- | ----- | -------- | ---------- | --------------- | ------- | ------ |
-| C contracts                     | lead  | –        | merged     | feat/ads-market | 16ca3a0 | –      |
-| T1 accounts + guards            | opus  | C        | merged     | ads-t1          | b44fee6 | –      |
-| T2 PNG check                    | haiku | C        | merged     | ads-t2          | ae65412 | –      |
-| T3 selection + catalog          | haiku | C        | merged     | ads-t3          | 0beffe2 | –      |
-| T4 visibility + sightBlocked    | haiku | C        | merged     | ads-t4          | merged  | –      |
-| T5 ledger + impression store    | opus  | C        | merged     | ads-t5          | 3acfdb6 | –      |
-| T11 client adsLoaded            | haiku | C        | merged     | ads-t11         | c32aed1 | –      |
-| P1 portal scaffold + auth pages | haiku | C        | merged     | ads-p1          | 0beffe2 | –      |
-| T6 creative routes              | haiku | T1,T2    | merged     | ads-t6          | merged  | –      |
-| T7 campaign routes + report     | haiku | T1       | merged     | ads-t7          | merged  | –      |
-| T8 Stripe + billing + refunds   | opus  | T1,T5    | merged     | ads-t8          | merged  | –      |
-| T9 admin moderation             | haiku | T6,T10   | dispatched | ads-t9          |         | verify |
-| T10 world integration + wiring  | opus  | T3,T4,T5 | merged     | ads-t10         | merged  | –      |
-| P2 creatives + campaigns pages  | haiku | P1       | merged     | ads-p2          | merged  | –      |
-| P3 billing + admin pages        | haiku | P1       | merged     | ads-p3          | merged  | –      |
-| DOC docs                        | haiku | all code | waiting    |                 |         |        |
-| R review                        | opus  | DOC      | waiting    |                 |         |        |
+| Task                            | Tier  | Depends  | Status  | Branch          | SHA      | Next |
+| ------------------------------- | ----- | -------- | ------- | --------------- | -------- | ---- |
+| C contracts                     | lead  | –        | merged  | feat/ads-market | 16ca3a0  | –    |
+| T1 accounts + guards            | opus  | C        | merged  | ads-t1          | b44fee6  | –    |
+| T2 PNG check                    | haiku | C        | merged  | ads-t2          | ae65412  | –    |
+| T3 selection + catalog          | haiku | C        | merged  | ads-t3          | 0beffe2  | –    |
+| T4 visibility + sightBlocked    | haiku | C        | merged  | ads-t4          | merged   | –    |
+| T5 ledger + impression store    | opus  | C        | merged  | ads-t5          | 3acfdb6  | –    |
+| T11 client adsLoaded            | haiku | C        | merged  | ads-t11         | c32aed1  | –    |
+| P1 portal scaffold + auth pages | haiku | C        | merged  | ads-p1          | 0beffe2  | –    |
+| T6 creative routes              | haiku | T1,T2    | merged  | ads-t6          | merged   | –    |
+| T7 campaign routes + report     | haiku | T1       | merged  | ads-t7          | merged   | –    |
+| T8 Stripe + billing + refunds   | opus  | T1,T5    | merged  | ads-t8          | merged   | –    |
+| T9 admin moderation             | haiku | T6,T10   | merged  | ads-t9          | 6cfe9026 | –    |
+| T10 world integration + wiring  | opus  | T3,T4,T5 | merged  | ads-t10         | merged   | –    |
+| P2 creatives + campaigns pages  | haiku | P1       | merged  | ads-p2          | merged   | –    |
+| P3 billing + admin pages        | haiku | P1       | merged  | ads-p3          | merged   | –    |
+| DOC docs                        | haiku | all code | waiting |                 |          |      |
+| R review                        | opus  | DOC      | waiting |                 |          |      |
 
 ## Worker runs
 

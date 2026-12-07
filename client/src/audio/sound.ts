@@ -11,6 +11,8 @@ const TEMPO = 124;
 const LOOKAHEAD = 0.25;
 const COIN_STEP = 1.06;
 const COIN_STEPS = 8;
+const IMPACT_PITCH_SPREAD = 0.16;
+const IMPACT_DULLEST = 0.4;
 
 interface HornVoice {
   wave: OscillatorType;
@@ -114,6 +116,8 @@ const HORNS: Record<HornVariant, HornVoice> = {
 };
 
 export type CrunchKind = "wood" | "glass" | "metal";
+
+export type ImpactKind = "wall" | "bump" | "splash" | "spin";
 
 export type Cue =
   "whoosh" | "horn" | "kaching" | "click" | "beep" | "go" | "tick" | "slam" | "fail";
@@ -284,6 +288,45 @@ export class Sound {
       this.burst(now + 0.01, 0.3, 0.2 * level, "highpass", 6000);
     }
     if (kind === "metal") this.tone("square", 620, now, 0.2, 0.05 * level);
+  }
+
+  impact(kind: ImpactKind, strength: number): void {
+    const context = this.context;
+    if (!context || !this.sfx || !(strength > 0)) return;
+    const now = context.currentTime;
+    const level = Math.min(1, strength);
+    const pitch = 1 + (Math.random() - 0.5) * IMPACT_PITCH_SPREAD;
+    const bright = (IMPACT_DULLEST + (1 - IMPACT_DULLEST) * level) * pitch;
+    switch (kind) {
+      case "wall": {
+        const body = this.tone("sine", 95 * pitch, now, 0.22, 0.4 * level);
+        body.frequency.exponentialRampToValueAtTime(42, now + 0.18);
+        this.burst(now, 0.16, 0.45 * level, "bandpass", 2800 * bright);
+        this.tone("square", 415 * pitch, now, 0.14, 0.07 * level);
+        this.tone("square", 623 * pitch, now, 0.1, 0.05 * level * bright);
+        return;
+      }
+      case "bump": {
+        const body = this.tone("triangle", 180 * pitch, now, 0.16, 0.35 * level);
+        body.frequency.exponentialRampToValueAtTime(70, now + 0.12);
+        this.burst(now, 0.1, 0.3 * level, "lowpass", 1500 * bright);
+        return;
+      }
+      case "splash": {
+        const plunge = this.tone("sine", 160 * pitch, now, 0.4, 0.3 * level);
+        plunge.frequency.exponentialRampToValueAtTime(45, now + 0.35);
+        const spray = this.burst(now, 0.7, 0.4 * level, "bandpass", 3200 * bright);
+        spray.Q.value = 0.8;
+        spray.frequency.exponentialRampToValueAtTime(500, now + 0.6);
+        return;
+      }
+      case "spin": {
+        const whirl = this.tone("sawtooth", 700 * pitch, now, 0.6, 0.09 * level);
+        whirl.frequency.exponentialRampToValueAtTime(180 * pitch, now + 0.55);
+        this.sweep(now, 0.6, 0.2 * level, 1400 * pitch, 2600 * bright);
+        return;
+      }
+    }
   }
 
   blip(pitch = 1): void {

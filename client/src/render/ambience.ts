@@ -181,6 +181,7 @@ export class Ambience {
       ),
       this.hazeMaterial,
     );
+    this.hazeMaterial.customProgramCacheKey = () => `ambient-haze-${wallHaze().toFixed(3)}`;
     this.hazeMaterial.onBeforeCompile = (shader) => {
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", "#include <common>\nvarying vec3 vSight;")

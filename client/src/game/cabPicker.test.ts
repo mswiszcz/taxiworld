@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import { CAR_IDS, CARS, type CarId, type ShopState } from "@taxiworld/shared";
 import { cabPickerView, settledCar } from "./cabPicker.ts";
 
-const FLOAT = CARS.float.price;
-
 function shop(balance: number, owned: string[] = []): ShopState {
   const empty = {
     cabbie: {},
@@ -67,38 +65,14 @@ describe("cabPickerView", () => {
   });
 
   describe("with an owned cab selected", () => {
-    it("shows no buy row and plain Drive", () => {
+    it("says plain Drive", () => {
       const picked = view("roadster", "roadster", shop(0));
-      expect(picked.buyRow).toBeNull();
       expect(picked.driveLabel).toBe("Drive");
       expect(picked.driving).toBe("roadster");
     });
   });
 
   describe("with a locked cab selected", () => {
-    it("offers to buy when affordable", () => {
-      expect(view("float", "hatch", shop(FLOAT + 1)).buyRow).toEqual({
-        kind: "buy",
-        car: "float",
-        label: `Buy · ${FLOAT}`,
-      });
-    });
-
-    it("offers to buy at exactly the price", () => {
-      expect(view("float", "hatch", shop(FLOAT)).buyRow).toEqual({
-        kind: "buy",
-        car: "float",
-        label: `Buy · ${FLOAT}`,
-      });
-    });
-
-    it("tells how many coins are missing", () => {
-      expect(view("float", "hatch", shop(FLOAT - 150)).buyRow).toEqual({
-        kind: "short",
-        label: "Need 150 more Cab Coins",
-      });
-    });
-
     it("drives the owned cab and names it", () => {
       const picked = view("float", "hatch", shop(0));
       expect(picked.selected).toBe("float");
@@ -111,7 +85,6 @@ describe("cabPickerView", () => {
     it("counts paid cabs as locked at 0", () => {
       const picked = view("float", "cabbie", null);
       expect(picked.options.find((option) => option.car === "float")?.owned).toBe(false);
-      expect(picked.buyRow).toEqual({ kind: "short", label: `Need ${FLOAT} more Cab Coins` });
     });
 
     it("never drives an unconfirmed paid cab", () => {
@@ -126,14 +99,13 @@ describe("cabPickerView", () => {
     it("drives it", () => {
       const picked = view("pickup", "pickup", shop(0, ["pickup"]));
       expect(picked.driving).toBe("pickup");
-      expect(picked.buyRow).toBeNull();
     });
   });
 
-  describe("with every cab owned", () => {
-    it("shows no buy row", () => {
-      const all = shop(0, ["pickup", "float", "tuktuk", "icecream", "ecar", "cabrio", "limo"]);
-      expect(CAR_IDS.every((car) => view(car, "cabbie", all).buyRow === null)).toBe(true);
+  describe("with an owned cab shown and another driven", () => {
+    it("names the driven cab", () => {
+      const picked = view("float", "hatch", shop(0, ["float"]));
+      expect(picked.driveLabel).toBe(`Drive the ${CARS.hatch.name}`);
     });
   });
 });

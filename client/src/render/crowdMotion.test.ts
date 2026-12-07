@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { LEAP_SECONDS, RECOVER_SECONDS } from "./crowdMood.ts";
 import {
-  STRIDE_METRES,
+  GAIT_STRIDE,
   clipFrames,
   figureMotion,
+  gaitFor,
   layoutClips,
   motionRows,
   protestMotion,
@@ -20,6 +21,9 @@ const TABLE = layoutClips([
   { name: "leap", frames: 10, seconds: 0.5 },
   { name: "recover", frames: 8, seconds: 0.6 },
   { name: "sit", frames: 2, seconds: 1 },
+  { name: "stroll", frames: 16, seconds: 1.15 },
+  { name: "brisk", frames: 16, seconds: 0.73 },
+  { name: "run", frames: 16, seconds: 0.67 },
 ]);
 
 function motion(over: Partial<Motion>): Motion {
@@ -33,7 +37,7 @@ describe("layoutClips", () => {
   });
 
   it("counts every row", () => {
-    expect(TABLE.rows).toBe(104);
+    expect(TABLE.rows).toBe(152);
   });
 
   describe("without any clip", () => {
@@ -171,7 +175,7 @@ describe("figureMotion", () => {
 
   describe("when walking back", () => {
     it("steps with the ground covered", () => {
-      const out = figureMotion(TABLE, "walk", 9, 3, STRIDE_METRES * 2.25);
+      const out = figureMotion(TABLE, "walk", 9, 3, GAIT_STRIDE.walk * 2.25);
       expect(out.clip).toBe("walk");
       expect(out.phase).toBeCloseTo(2.25);
       expect(out.share).toBe(0);
@@ -186,19 +190,39 @@ describe("figureMotion", () => {
   });
 });
 
+describe("gaitFor", () => {
+  it.each([
+    [0.8, "stroll"],
+    [1.3, "walk"],
+    [1.8, "brisk"],
+    [2.4, "brisk"],
+    [3.6, "run"],
+  ] as const)("steps %f m/s as %s", (speed, gait) => {
+    expect(gaitFor(speed)).toBe(gait);
+  });
+});
+
 describe("strollMotion", () => {
   describe("when walking at full gait", () => {
     it("only walks", () => {
-      const out = strollMotion(TABLE, "idle", 2, STRIDE_METRES * 3.5, 1);
+      const out = strollMotion(TABLE, "idle", 2, "walk", 3.5, 1);
       expect(out.clip).toBe("walk");
       expect(out.phase).toBeCloseTo(3.5);
       expect(out.share).toBe(0);
     });
   });
 
+  describe("when running", () => {
+    it("plays the run at its cycle", () => {
+      const out = strollMotion(TABLE, "idle", 2, "run", 1.25, 1);
+      expect(out.clip).toBe("run");
+      expect(out.phase).toBeCloseTo(1.25);
+    });
+  });
+
   describe("when slowing to a stop", () => {
     it("shares the pose with the standing clip", () => {
-      const out = strollMotion(TABLE, "chat", 2.4, 1, 0.25);
+      const out = strollMotion(TABLE, "chat", 2.4, "walk", 1, 0.25);
       expect(out.other).toBe("chat");
       expect(out.otherPhase).toBeCloseTo(0.5);
       expect(out.share).toBeCloseTo(0.75);
@@ -207,7 +231,7 @@ describe("strollMotion", () => {
 
   describe("when standing", () => {
     it("only stands", () => {
-      const out = strollMotion(TABLE, "chat", 2.4, 1, 0);
+      const out = strollMotion(TABLE, "chat", 2.4, "walk", 1, 0);
       expect(out.clip).toBe("chat");
       expect(out.phase).toBeCloseTo(0.5);
       expect(out.share).toBe(0);

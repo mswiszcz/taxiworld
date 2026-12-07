@@ -16,7 +16,7 @@ const CHEVRON_REACH = 0.96;
 const GLOW_ALPHA = 0.1;
 const CORE_WHITE = 0.1;
 const CORE_GAIN = 1.2;
-export const DECK_REACH = 1.5;
+const DECK_REACH = 1.5;
 const ROUTE_STEP: Record<QualityProfile["name"], number> = { desktop: 2, phone: 3, low: 4 };
 const HUNTING = new Color("#ffc21a");
 const CARRYING = new Color("#3be37a");
@@ -24,7 +24,7 @@ const OUTLINE = new Color("#1B1B1F");
 
 export type GroundAt = (x: number, y: number, fromZ: number) => number;
 
-export function walkDeck(
+function walkDeck(
   line: readonly Vec2[],
   groundAt: GroundAt,
   startZ: number,

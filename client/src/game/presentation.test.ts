@@ -2,6 +2,7 @@ import type { PassengerKind } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import {
   CalloutQueue,
+  clockBonusLabel,
   countUp,
   dropoffBreakdown,
   fareQuote,
@@ -232,5 +233,39 @@ describe("resultsReveal", () => {
   it("finishes within three seconds", () => {
     expect(resultsDone(3)).toBe(true);
     expect(resultsDone(1)).toBe(false);
+  });
+});
+
+describe("clockBonusLabel", () => {
+  describe("with time gained", () => {
+    it("shows whole seconds plainly", () => {
+      expect(clockBonusLabel(3)).toBe("+3s");
+    });
+
+    it("keeps a half second", () => {
+      expect(clockBonusLabel(7.5)).toBe("+7.5s");
+    });
+
+    it("rounds to a tenth", () => {
+      expect(clockBonusLabel(3.75)).toBe("+3.8s");
+    });
+  });
+
+  describe("without time gained", () => {
+    it("shows nothing for zero", () => {
+      expect(clockBonusLabel(0)).toBeUndefined();
+    });
+
+    it("shows nothing for lost time", () => {
+      expect(clockBonusLabel(-5)).toBeUndefined();
+    });
+
+    it("shows nothing below a tenth", () => {
+      expect(clockBonusLabel(0.04)).toBeUndefined();
+    });
+
+    it("shows nothing for a broken value", () => {
+      expect(clockBonusLabel(Number.NaN)).toBeUndefined();
+    });
   });
 });

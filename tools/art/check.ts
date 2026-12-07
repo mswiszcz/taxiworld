@@ -6,6 +6,7 @@ import { PNG } from "pngjs";
 import type { Mesh } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { checkAtlasCells, type AtlasLayout } from "./atlasCells.ts";
+import { faceBandProblems, faceCellProblems } from "./crowd_faces.ts";
 import { checkSkinCells, checkSkinUvs, type SkinSheet } from "./skinCells.ts";
 import { currentStamp, skinFiles } from "./skinEncode.ts";
 import { checkSkinStamp, type SkinStamp } from "./skinSheet.ts";
@@ -50,15 +51,45 @@ function loadTextures(dir: string): TextureReport[] {
 
 const ATLAS_LAYOUT = "tools/art/source/props_atlas.json";
 const ATLAS_PNG = "tools/art/source/props_atlas.png";
+const CROWD_ATLAS_PNG = "tools/art/source/crowd_atlas.png";
 
-async function modelUvs(path: string): Promise<number[]> {
+async function modelSurface(path: string): Promise<{ positions: number[]; uvs: number[] }> {
   const gltf = await new GLTFLoader().parseAsync(arrayBuffer(readFileSync(path)), "");
+  gltf.scene.updateMatrixWorld(true);
+  const positions: number[] = [];
   const uvs: number[] = [];
   gltf.scene.traverse((node) => {
-    const uv = (node as Mesh).geometry?.getAttribute("uv");
-    for (let i = 0; uv && i < uv.count; i++) uvs.push(uv.getX(i), uv.getY(i));
+    const mesh = node as Mesh;
+    if (!mesh.isMesh || !mesh.geometry.getAttribute("uv")) return;
+    const triangles = mesh.geometry.toNonIndexed().applyMatrix4(mesh.matrixWorld);
+    const position = triangles.getAttribute("position");
+    const uv = triangles.getAttribute("uv");
+    for (let i = 0; i < uv.count; i++) {
+      positions.push(position.getX(i), position.getY(i), position.getZ(i));
+      uvs.push(uv.getX(i), uv.getY(i));
+    }
+    triangles.dispose();
   });
-  return uvs;
+  return { positions, uvs };
+}
+
+async function crowdUvs(dir: string): Promise<Record<string, number[]>> {
+  const files = readdirSync(dir).filter((file) => /^ped_.*\.glb$/.test(file));
+  const entries = await Promise.all(
+    files.map(async (file) => {
+      const gltf = await new GLTFLoader().parseAsync(
+        arrayBuffer(readFileSync(join(dir, file))),
+        "",
+      );
+      const uvs: number[] = [];
+      gltf.scene.traverse((node) => {
+        const uv = (node as Mesh).isMesh ? (node as Mesh).geometry.getAttribute("uv") : undefined;
+        for (let i = 0; uv && i < uv.count; i++) uvs.push(uv.getX(i), uv.getY(i));
+      });
+      return [basename(file, ".glb"), uvs] as const;
+    }),
+  );
+  return Object.fromEntries(entries);
 }
 
 export async function checkAtlas(repo = REPO): Promise<string[]> {
@@ -66,7 +97,7 @@ export async function checkAtlas(repo = REPO): Promise<string[]> {
   const entries = await Promise.all(
     Object.keys(layout).map(
       async (name) =>
-        [name, await modelUvs(join(repo, "client/public/models", `${name}.glb`))] as const,
+        [name, await modelSurface(join(repo, "client/public/models", `${name}.glb`))] as const,
     ),
   );
   const image = PNG.sync.read(readFileSync(join(repo, ATLAS_PNG)));
@@ -82,7 +113,9 @@ export async function checkSkins(repo = REPO): Promise<string[]> {
   const image = PNG.sync.read(readFileSync(join(repo, "tools/art/source", `${skins.sheet}.png`)));
   const models = [skins.model, `${skins.model}_f`];
   const uvs = await Promise.all(
-    models.map((name) => modelUvs(join(repo, "client/public/models", `${name}.glb`))),
+    models.map(
+      async (name) => (await modelSurface(join(repo, "client/public/models", `${name}.glb`))).uvs,
+    ),
   );
   const stamp = JSON.parse(readFileSync(skinFiles().stamp, "utf8")) as SkinStamp;
   return [
@@ -138,6 +171,8 @@ export async function checkArt(repo = REPO): Promise<string[]> {
     ...checkTextures(loadTextures(publicDir), budgets),
     ...(await checkAtlas(repo)),
     ...(await checkSkins(repo)),
+    ...faceCellProblems(PNG.sync.read(readFileSync(join(repo, CROWD_ATLAS_PNG)))),
+    ...faceBandProblems(await crowdUvs(join(publicDir, "models"))),
     ...(await checkTreeTrunks(repo)),
   ];
 }

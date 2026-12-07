@@ -3,19 +3,21 @@
 Run: Blender --background --factory-startup --python tools/art/prop_atlas.py -- <models_dir> <textures_dir> [--preview <dir>]
 
 Every prop in `city_props.HIGH` is the bake source for a LOW silhouette built here. Each low prop is
-UV-unwrapped into its own square region of one 1024 px atlas, regions `GAP` px apart. Cycles bakes
-the high model's base colour times its own ambient occlusion onto it (selected-to-active, Emit pass,
-no lights, so the game still does the lighting). Faces of glowing materials bake their emission colour
+UV-unwrapped into its own square region of one 1024 px atlas, regions `GAP` px apart, the region's area set by the
+prop's surface times its texel density weight in `LOW`. Faces only seen from below the chase camera and flat glass
+get a smaller share of the region (`texel_scales`). Cycles bakes the high model's base colour times its own ambient
+occlusion, times a tiling surface tile projected in metres (`SURFACES`: wood grain, staves, paint, stone, canvas), onto it (selected-to-active, Emit pass, no lights, so the game still does the lighting); `TIGHT_BAKE`
+props bake over their own role colours through a tight cage only (`bake`). Faces of glowing materials bake their emission colour
 and keep a separate emissive material, so the client draws them unlit.
 
-`SWATCHED` props (the embankment lamp, the pier, the moored sailing boat) are not baked: every face of a role is mapped onto one
+`SWATCHED` props (the pier and the moored sailing boat) are not baked: every face of a role is mapped onto one
 flat texel of that role's colour, found in the region of an existing prop (`SWATCHES`), so they cost no atlas space.
 Their faces are smooth so the exporter shares vertices: the client draws props flat-shaded, normals unused.
 
 Writes `<name>.glb` per prop (UVs, untextured white materials `props_atlas` and `props_glow`), the lossless
 atlas `tools/art/source/props_atlas.png`, its cell layout `props_atlas.json` (pixels from the top left, read by
 tools/art/check.ts to prove every cell is baked), and `props_atlas-1024/512/256.ktx2` in `<textures_dir>`, encoded by
-tools/art/ktx2.sh; the client loads one KTX2 per quality profile.
+tools/art/ktx2.sh (`KTX2_MODES`: UASTC at 1024, ETC1S below); the client loads one KTX2 per quality profile.
 `--preview` also writes high and textured low GLBs for tools/art/board_render.py and a street sheet.
 """
 
@@ -24,12 +26,14 @@ import json
 import math
 import os
 import random
+import re
 import subprocess
 import sys
 
 import bmesh
 import bpy
 import numpy as np
+from bpy_extras.bmesh_utils import bmesh_linked_uv_islands
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.interpolate import poly_3d_calc
@@ -45,6 +49,7 @@ from city_props import (  # noqa: E402
     barrel_parts,
     block,
     banner_pole_parts,
+    bench_slats,
     bike_rack_parts,
     cafe_set_parts,
     canopy_arc,
@@ -70,7 +75,8 @@ ATLAS = 1024
 GAP = 12
 PAD = 2
 MARGIN = 6
-KTX2_SIZES = (1024, 512, 256)
+KTX2_MODES = {1024: "color-uastc", 512: "color", 256: "color"}
+"""size -> tools/art/ktx2.sh mode: UASTC on desktop, where ETC1S shifts hues at part edges; ETC1S keeps phone and low small."""
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 ATLAS_LAYOUT = os.path.join(REPO, "tools", "art", "source", "props_atlas.json")
 ATLAS_PNG = os.path.join(REPO, "tools", "art", "source", "props_atlas.png")
@@ -79,9 +85,7 @@ UNBAKED = (0.18, 0.18, 0.18, 1.0)
 AO_STRENGTH = 0.55
 GLOW_ROLES = {"glow", "lamp_glow", "poster_sky", "poster_warm", "poster_tower", "signal_red", "signal_amber", "signal_green"}
 SWATCHES = {
-    "stone": ("planter", "#E8D2A4"),
     "iron": ("lamp_post", "#1E2124"),
-    "lamp_glow": ("lamp_post", "#FFB23A"),
     "trunk": ("tree_tall", "#7A5233"),
     "white": ("stall", "#FFFFFF"),
     "pillar_red": ("phone_box", "#D21F1A"),
@@ -92,18 +96,45 @@ SWATCH_SPREAD = 0.04
 SWATCH_DISTANCE = 0.3
 
 
-def drop_floor(obj):
+def drop_faces(obj, doomed):
     bm = bmesh.new()
     bm.from_mesh(obj.data)
-    floor = [f for f in bm.faces if f.normal.z < -0.99 and all(v.co.z < 1e-3 for v in f.verts)]
-    bmesh.ops.delete(bm, geom=floor, context="FACES_ONLY")
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if doomed(f)], context="FACES_ONLY")
     bm.to_mesh(obj.data)
     bm.free()
     return obj
 
 
+def drop_floor(obj):
+    return drop_faces(obj, lambda f: f.normal.z < -0.99 and all(v.co.z < 1e-3 for v in f.verts))
+
+
+def drop_ends(obj):
+    """Without the faces along Y at its two ends, hidden against a bench end."""
+    return drop_faces(obj, lambda f: abs(f.normal.y) > 0.99)
+
+
 def turned(profile, segments, name="body"):
     return drop_floor(lathe(name, [(r, z, "iron") for r, z in profile], segments, "iron", math.pi / segments))
+
+
+def canonical(bm):
+    """The same mesh with its faces in a fixed order, each starting at its lowest vertex index.
+
+    bmesh's primitive ops keep their vertex order but not their face and loop order from one Blender process to
+    the next, and the unwrap follows face order, so without this the UVs change from bake to bake."""
+    bm.verts.index_update()
+    faces = []
+    for face in bm.faces:
+        ring = [v.index for v in face.verts]
+        start = ring.index(min(ring))
+        faces.append(ring[start:] + ring[:start])
+    out = bmesh.new()
+    verts = [out.verts.new(v.co) for v in bm.verts]
+    for ring in sorted(faces):
+        out.faces.new([verts[i] for i in ring])
+    bm.free()
+    return out
 
 
 def blob(name, at, radii, seed, rings=4, segments=6, jitter=0.1):
@@ -113,7 +144,7 @@ def blob(name, at, radii, seed, rings=4, segments=6, jitter=0.1):
     for v in bm.verts:
         k = 1 + rng.uniform(-jitter, jitter)
         v.co = Vector((v.co.x * radii[0] * k + at[0], v.co.y * radii[1] * k + at[1], v.co.z * radii[2] * k + at[2]))
-    return _object(name, bm, M("leaf"))
+    return _object(name, canonical(bm), M("leaf"))
 
 
 def pane(name, corners, role="glass"):
@@ -157,42 +188,17 @@ CUBE = {
 }
 
 
-def cuboid(name, low, high, role, faces, taper=1.0):
-    """Box from corner `low` to `high` with only the named `faces`; `taper` scales the top about its centre."""
-    centre = [(low[i] + high[i]) / 2 for i in range(2)]
+def cuboid(name, low, high, role, faces):
+    """Box from corner `low` to `high` with only the named `faces`."""
 
     def corner(ix, iy, iz):
-        scale = taper if iz else 1.0
-        x = centre[0] + ((high[0] if ix else low[0]) - centre[0]) * scale
-        y = centre[1] + ((high[1] if iy else low[1]) - centre[1]) * scale
-        return (x, y, high[2] if iz else low[2])
+        return (high[0] if ix else low[0], high[1] if iy else low[1], high[2] if iz else low[2])
 
     bm = bmesh.new()
     verts = {}
     for face in faces:
         bm.faces.new([verts.setdefault(c, bm.verts.new(corner(*c))) for c in CUBE[face]])
     return _object(name, bm, M(role))
-
-
-def pyramid(name, base, half, height, role):
-    bm = bmesh.new()
-    ring = [bm.verts.new((x * half, y * half, base)) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-    apex = bm.verts.new((0, 0, base + height))
-    for i in range(4):
-        bm.faces.new((ring[i], ring[(i + 1) % 4], apex))
-    return _object(name, bm, M(role))
-
-
-def embankment_lamp():
-    sides = ("-x", "+x", "-y", "+y")
-    return [
-        cuboid("foot", (-0.2, -0.2, 0.0), (0.2, 0.2, 0.42), "stone", sides, taper=0.6),
-        cuboid("shaft", (-0.11, -0.11, 0.4), (0.11, 0.11, 2.56), "iron", sides, taper=0.75),
-        cuboid("collar", (-0.18, -0.18, 1.0), (0.18, 0.18, 1.28), "iron", sides, taper=0.6),
-        cuboid("lantern", (-0.28, -0.28, 2.55), (0.28, 0.28, 3.0), "lamp_glow", sides, taper=1.12),
-        cuboid("lantern_base", (-0.28, -0.28, 2.55), (0.28, 0.28, 2.55), "iron", ("-z",)),
-        pyramid("cap", 3.0, 0.28 * 1.12, 0.2, "iron"),
-    ]
 
 
 def beam(name, start, end, half, role):
@@ -272,7 +278,7 @@ def boat_sail():
     ]
 
 
-SWATCHED = {"embankment_lamp": embankment_lamp, "pier": pier, "boat_sail": boat_sail}
+SWATCHED = {"pier": pier, "boat_sail": boat_sail}
 
 
 def lamp_post_low():
@@ -320,10 +326,7 @@ def post_box_low():
 
 def bench_low():
     end = [(0.34, 0.0), (0.33, 0.42), (0.3, 0.6), (0.3, 0.7), (-0.05, 0.73), (-0.42, 0.98), (-0.36, 0.42), (-0.34, 0.0), (-0.22, 0.0), (0.0, 0.25), (0.22, 0.0)]
-    parts = [
-        block("seat", (0.52, 1.84, 0.06), (0.03, 0, 0.45), "bench_wood"),
-        block("back", (0.07, 1.84, 0.46), (-0.33, 0, 0.73), "bench_wood", (0, -0.27, 0)),
-    ]
+    parts = [drop_ends(slat) for slat in bench_slats()]
     for y in (-0.95, 0.95):
         parts.append(drop_floor(prism(f"end{y}", end, "XZ", 0.05, "iron", y)))
     return parts
@@ -527,13 +530,7 @@ def flower_planter_low():
 
 
 def drop_top(obj, z):
-    bm = bmesh.new()
-    bm.from_mesh(obj.data)
-    top = [f for f in bm.faces if f.normal.z > 0.99 and all(abs(v.co.z - z) < 1e-3 for v in f.verts)]
-    bmesh.ops.delete(bm, geom=top, context="FACES_ONLY")
-    bm.to_mesh(obj.data)
-    bm.free()
-    return obj
+    return drop_faces(obj, lambda f: f.normal.z > 0.99 and all(abs(v.co.z - z) < 1e-3 for v in f.verts))
 
 
 def furniture(parts, capped_at=None):
@@ -544,35 +541,35 @@ def furniture(parts, capped_at=None):
 LOW = {
     "lamp_post": (lamp_post_low, 0.08, 1.0),
     "phone_box": (phone_box_low, 0.1, 1.3),
-    "post_box": (post_box_low, 0.08, 1.2),
-    "bench": (bench_low, 0.1, 1.0),
-    "bus_stop": (bus_stop_low, 0.1, 1.0),
+    "post_box": (post_box_low, 0.08, 2.25),
+    "bench": (bench_low, 0.01, 5.0),
+    "bus_stop": (bus_stop_low, 0.1, 0.75),
     "planter": (planter_low, 0.15, 1.0),
-    "stall": (stall_low, 0.12, 1.3),
-    "bin": (bin_low, 0.06, 1.2),
-    "bollard": (bollard_low, 0.06, 1.2),
-    "tree_round": (tree_round_low, 0.5, 0.2),
-    "tree_autumn": (tree_autumn_low, 0.5, 0.2),
-    "tree_tall": (tree_tall_low, 0.5, 0.2),
-    "tree_small": (tree_small_low, 0.5, 0.2),
-    "tree_round_far": (tree_round_far, 0.6, 0.04),
-    "tree_autumn_far": (tree_autumn_far, 0.6, 0.04),
-    "tree_tall_far": (tree_tall_far, 0.6, 0.04),
-    "tree_small_far": (tree_small_far, 0.6, 0.04),
-    "bush": (bush_low, 0.2, 0.5),
-    "hedge": (hedge_low, 0.15, 0.7),
-    "flower_planter": (flower_planter_low, 0.15, 1.0),
-    "traffic_light": (furniture(traffic_light_parts), 0.06, 1.0),
-    "guard_rail": (furniture(guard_rail_parts), 0.06, 1.0),
-    "street_sign": (furniture(street_sign_parts, capped_at=2.3), 0.05, 1.0),
-    "banner_pole": (furniture(banner_pole_parts), 0.08, 1.0),
-    "bike_rack": (furniture(bike_rack_parts), 0.1, 1.0),
-    "cafe_set": (furniture(cafe_set_parts), 0.06, 0.3),
-    "parasol": (furniture(parasol_parts), 0.08, 0.1),
-    "a_board": (furniture(a_board_parts), 0.04, 0.4),
-    "crate_stack": (furniture(crate_stack_parts), 0.05, 0.3),
-    "barrel": (furniture(barrel_parts), 0.05, 0.25),
-    "flower_cart": (furniture(flower_cart_parts), 0.06, 0.3),
+    "stall": (stall_low, 0.12, 1.5),
+    "bin": (bin_low, 0.06, 2.25),
+    "bollard": (bollard_low, 0.06, 2.25),
+    "tree_round": (tree_round_low, 0.5, 0.12),
+    "tree_autumn": (tree_autumn_low, 0.5, 0.12),
+    "tree_tall": (tree_tall_low, 0.5, 0.12),
+    "tree_small": (tree_small_low, 0.5, 0.12),
+    "tree_round_far": (tree_round_far, 0.6, 0.025),
+    "tree_autumn_far": (tree_autumn_far, 0.6, 0.025),
+    "tree_tall_far": (tree_tall_far, 0.6, 0.025),
+    "tree_small_far": (tree_small_far, 0.6, 0.025),
+    "bush": (bush_low, 0.2, 1.0),
+    "hedge": (hedge_low, 0.15, 1.0),
+    "flower_planter": (flower_planter_low, 0.15, 1.3),
+    "traffic_light": (furniture(traffic_light_parts), 0.02, 1.5),
+    "guard_rail": (furniture(guard_rail_parts), 0.02, 1.4),
+    "street_sign": (furniture(street_sign_parts, capped_at=2.3), 0.02, 3.0),
+    "banner_pole": (furniture(banner_pole_parts), 0.02, 1.0),
+    "bike_rack": (furniture(bike_rack_parts), 0.02, 1.4),
+    "cafe_set": (furniture(cafe_set_parts), 0.02, 4.0),
+    "parasol": (furniture(parasol_parts), 0.02, 0.55),
+    "a_board": (furniture(a_board_parts), 0.02, 4.0),
+    "crate_stack": (furniture(crate_stack_parts), 0.015, 3.0),
+    "barrel": (furniture(barrel_parts), 0.03, 3.0),
+    "flower_cart": (furniture(flower_cart_parts), 0.01, 2.25),
     **{role: ((lambda role=role: signal_lamp(role)), 0.03, 12.0) for role in SIGNAL_LENSES},
 }
 """name -> (low builder, cage extrusion in metres, texel density weight)."""
@@ -580,12 +577,60 @@ LOW = {
 BAKE_SOURCE = {"tree_round_far": "tree_round", "tree_autumn_far": "tree_autumn", "tree_tall_far": "tree_tall", "tree_small_far": "tree_small"}
 """Far LODs bake from the high model of the tree they stand in for."""
 
+TIGHT_BAKE = {"bench", "traffic_light", "guard_rail", "street_sign", "banner_pole", "bike_rack", "cafe_set", "parasol", "a_board", "crate_stack", "barrel", "flower_cart"}
+"""Props whose low model follows the high one closely: they bake through the tight cage only, over their own role colours."""
+BASE_SHADE = 0.7
+BASE_CAGE = 0.005
+SEEN_BELOW = 2.6
+UNSEEN_SCALE = 0.25
+FLAT_SCALES = {"glass": 0.6}
+TILES = os.path.join(REPO, "tools", "art", "textures", "tiles")
+SURFACE_SHARPNESS = 4.0
+SURFACES = {
+    "bench_wood": ("wood_grain", 0.45, 0.5),
+    "wood": ("wood_grain", 0.45, 0.45),
+    "crate_wood": ("wood_grain", 0.5, 0.35),
+    "crate_dark": ("wood_grain", 0.5, 0.35),
+    "trunk": ("bark", 1.2, 0.3),
+    "iron": ("cast_iron", 0.5, 0.6),
+    "frame": ("cast_iron", 0.5, 0.5),
+    "black": ("cast_iron", 0.5, 0.5),
+    "pillar_red": ("painted_steel", 1.5, 0.12),
+    "cart_yellow": ("painted_steel", 1.5, 0.12),
+    "cart_yellow_dark": ("painted_steel", 1.5, 0.12),
+    "shelter_roof": ("painted_steel", 1.5, 0.12),
+    "banner": ("canvas", 0.5, 0.3),
+    "sandstone": ("cast_stone", 1.2, 0.15),
+    "sandstone_dark": ("cast_stone", 1.2, 0.15),
+    "chalk": ("chalkboard", 0.6, 0.6),
+    "leaf": ("foliage", 1.5, 0.25),
+    "leaf_dark": ("foliage", 1.5, 0.25),
+    "leaf_light": ("foliage", 1.5, 0.25),
+    "leaf_under": ("foliage", 1.5, 0.25),
+    "autumn": ("foliage", 1.5, 0.25),
+    "autumn_dark": ("foliage", 1.5, 0.25),
+    "autumn_light": ("foliage", 1.5, 0.25),
+    "autumn_under": ("foliage", 1.5, 0.25),
+    "blossom": ("foliage", 1.5, 0.25),
+    "blossom_light": ("foliage", 1.5, 0.25),
+    "blossom_dark": ("foliage", 1.5, 0.25),
+}
+"""role -> (tile in `TILES`, its side in metres, strength): the surface multiplied into the role's baked colour."""
+PROP_SURFACES = {
+    ("barrel", "wood"): ("barrel_staves", 0.8, 0.55),
+    ("cafe_set", "white"): ("painted_steel", 1.5, 0.12),
+    ("parasol", "white"): ("canvas", 0.5, 0.3),
+    ("stall", "red"): ("canvas", 0.5, 0.3),
+    ("stall", "white"): ("canvas", 0.5, 0.3),
+    ("flower_cart", "orange"): ("canvas", 0.5, 0.3),
+}
+"""(prop, role) -> surface, where a role means another material on this prop."""
+
 
 def bake_materials(image):
     mats = {}
     for name, glow in (("props_atlas", False), ("props_glow", True)):
         mat = bpy.data.materials.new(f"{name}_bake")
-        mat.use_nodes = True
         nodes, links = mat.node_tree.nodes, mat.node_tree.links
         bsdf = nodes["Principled BSDF"]
         tex = nodes.new("ShaderNodeTexImage")
@@ -604,7 +649,6 @@ def export_materials():
     mats = {}
     for name, glow in (("props_atlas", False), ("props_glow", True)):
         mat = bpy.data.materials.new(name)
-        mat.use_nodes = True
         bsdf = mat.node_tree.nodes["Principled BSDF"]
         bsdf.inputs["Base Color"].default_value = (1, 1, 1, 1)
         bsdf.inputs["Roughness"].default_value = 0.8
@@ -689,8 +733,13 @@ def build_swatched(name, texels):
     return obj
 
 
-def surface_area(obj):
-    return sum(p.area for p in obj.data.polygons)
+def texel_scales(obj, roles):
+    """Per face, the share of its prop's texel density: small for faces only seen from below the chase camera and for flat glass."""
+    return [UNSEEN_SCALE if poly.normal.z < -0.5 and poly.center.z < SEEN_BELOW else FLAT_SCALES.get(role, 1.0) for poly, role in zip(obj.data.polygons, roles)]
+
+
+def surface_area(obj, scales):
+    return sum(p.area * scale * scale for p, scale in zip(obj.data.polygons, scales))
 
 
 def layout(weights):
@@ -736,13 +785,48 @@ def select_only(*objects, active=None):
     bpy.context.view_layer.objects.active = active or objects[0]
 
 
-def unwrap(obj, region):
+def scale_islands(obj, scales):
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bm.faces.ensure_lookup_table()
+    uv = bm.loops.layers.uv.active
+    for island in bmesh_linked_uv_islands(bm, uv):
+        scale = max(scales[face.index] for face in island)
+        if scale == 1.0:
+            continue
+        loops = [loop for face in island for loop in face.loops]
+        centre = sum((loop[uv].uv for loop in loops), Vector((0, 0))) / len(loops)
+        for loop in loops:
+            loop[uv].uv = centre + (loop[uv].uv - centre) * scale
+    bm.to_mesh(obj.data)
+    bm.free()
+
+
+def uv_centre(obj):
+    """Area-weighted centre of `obj`'s UVs in atlas pixels from the top left: art:check matches it against the shipped
+    model, so a model from one bake never ships with the atlas of another."""
+    obj.data.calc_loop_triangles()
+    uv = obj.data.uv_layers.active.data
+    total, x, y = 0.0, 0.0, 0.0
+    for tri in obj.data.loop_triangles:
+        centre = sum((uv[i].uv for i in tri.loops), Vector((0, 0))) / 3
+        total += tri.area
+        x += tri.area * centre.x
+        y += tri.area * centre.y
+    return [round(x / total * ATLAS, 2), round(ATLAS - y / total * ATLAS, 2)]
+
+
+def unwrap(obj, region, scales):
     x, y, side = region
     select_only(obj)
     obj.data.uv_layers.new(name="UVMap")
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
     bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.0, scale_to_bounds=False)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    scale_islands(obj, scales)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
     bpy.ops.uv.select_all(action="SELECT")
     bpy.ops.uv.pack_islands(rotate=True, scale=True, margin_method="FRACTION", margin=PAD / side)
     bpy.ops.object.mode_set(mode="OBJECT")
@@ -751,55 +835,222 @@ def unwrap(obj, region):
         loop.uv = ((x + u * side) / ATLAS, (y + v * side) / ATLAS)
 
 
-def bake_source(high, ao_distance):
+def surface_tile(tile):
+    """The tile `tile` from `TILES` as a linear grey image whose 2nd to 98th percentile spans 0 to 1 around a mean of 0.5."""
+    name = f"surface_{tile}"
+    if name in bpy.data.images:
+        return bpy.data.images[name]
+    source = bpy.data.images.load(os.path.join(TILES, f"{tile}.png"))
+    source.colorspace_settings.name = "Non-Color"
+    width, height = source.size
+    pixels = np.empty(width * height * 4, dtype=np.float32)
+    source.pixels.foreach_get(pixels)
+    bpy.data.images.remove(source)
+    rgb = pixels.reshape(-1, 4)[:, :3].astype(np.float64)
+    grey = rgb @ np.array([0.2126, 0.7152, 0.0722])
+    mean = grey.mean()
+    spread = max(abs(np.percentile(grey, 2) - mean), abs(np.percentile(grey, 98) - mean))
+    grey = np.clip(0.5 + 0.5 * (grey - mean) / spread, 0.0, 1.0).astype(np.float32)
+    image = bpy.data.images.new(name, width, height, alpha=False, float_buffer=True)
+    image.colorspace_settings.name = "Non-Color"
+    image.pixels.foreach_set(np.repeat(grey, 4))
+    return image
+
+
+def surface_factor(nodes, links, tile, metres, strength):
+    """Socket of `1 + strength * (2 * sample - 1)`: the grey tile projected on the object along its three axes, `metres` a side, blended by the normal."""
+    coords = nodes.new("ShaderNodeTexCoord")
+    point = nodes.new("ShaderNodeSeparateXYZ")
+    links.new(coords.outputs["Object"], point.inputs["Vector"])
+    normal = nodes.new("ShaderNodeSeparateXYZ")
+    links.new(coords.outputs["Normal"], normal.inputs["Vector"])
+    image = surface_tile(tile)
+
+    def op(operation, *values):
+        node = nodes.new("ShaderNodeMath")
+        node.operation = operation
+        for socket, value in zip(node.inputs, values):
+            if isinstance(value, float):
+                socket.default_value = value
+            else:
+                links.new(value, socket)
+        return node.outputs["Value"]
+
+    samples, weights = [], []
+    for axis, (u, v) in enumerate((("Y", "Z"), ("X", "Z"), ("Y", "X"))):
+        plane = nodes.new("ShaderNodeCombineXYZ")
+        links.new(point.outputs[u], plane.inputs["X"])
+        links.new(point.outputs[v], plane.inputs["Y"])
+        scaled = nodes.new("ShaderNodeVectorMath")
+        scaled.operation = "SCALE"
+        scaled.inputs["Scale"].default_value = 1.0 / metres
+        links.new(plane.outputs["Vector"], scaled.inputs[0])
+        tex = nodes.new("ShaderNodeTexImage")
+        tex.image = image
+        tex.interpolation = "Linear"
+        links.new(scaled.outputs["Vector"], tex.inputs["Vector"])
+        grey = nodes.new("ShaderNodeSeparateColor")
+        links.new(tex.outputs["Color"], grey.inputs["Color"])
+        weight = op("POWER", op("ABSOLUTE", normal.outputs[axis]), SURFACE_SHARPNESS)
+        weights.append(weight)
+        samples.append(op("MULTIPLY", grey.outputs["Red"], weight))
+    total = op("ADD", op("ADD", samples[0], samples[1]), samples[2])
+    norm = op("ADD", op("ADD", weights[0], weights[1]), weights[2])
+    return op("MULTIPLY_ADD", op("DIVIDE", total, norm), 2 * strength, 1 - strength)
+
+
+def surface(prop, role):
+    return PROP_SURFACES.get((prop, role), SURFACES.get(role))
+
+
+def emissive(mat, ao_distance, shade=1.0, finish=None):
+    """Turn `mat` into an Emission of its base colour times its own AO, scaled by `shade`, and times the `finish`
+    (tile, metres, strength) surface tile when given; glowing materials emit their glow."""
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    bsdf = nodes.get("Principled BSDF")
+    if bsdf is None:
+        for node in nodes:
+            if node.bl_idname == "ShaderNodeAmbientOcclusion":
+                node.inputs["Distance"].default_value = ao_distance
+        return mat
+    out = nodes["Material Output"]
+    emit = nodes.new("ShaderNodeEmission")
+    strength = bsdf.inputs["Emission Strength"].default_value
+    if strength > 0:
+        emit.inputs["Color"].default_value = bsdf.inputs["Emission Color"].default_value
+    else:
+        ao = nodes.new("ShaderNodeAmbientOcclusion")
+        ao.only_local = True
+        ao.samples = 16
+        ao.inputs["Distance"].default_value = ao_distance
+        light = nodes.new("ShaderNodeMath")
+        light.operation = "MULTIPLY_ADD"
+        links.new(ao.outputs["AO"], light.inputs[0])
+        light.inputs[1].default_value = AO_STRENGTH * shade
+        light.inputs[2].default_value = (1 - AO_STRENGTH) * shade
+        tint = nodes.new("ShaderNodeVectorMath")
+        tint.operation = "SCALE"
+        tint.inputs[0].default_value = bsdf.inputs["Base Color"].default_value[:3]
+        links.new(light.outputs["Value"], tint.inputs["Scale"])
+        if finish:
+            textured = nodes.new("ShaderNodeVectorMath")
+            textured.operation = "SCALE"
+            links.new(tint.outputs["Vector"], textured.inputs[0])
+            links.new(surface_factor(nodes, links, *finish), textured.inputs["Scale"])
+            tint = textured
+        links.new(tint.outputs["Vector"], emit.inputs["Color"])
+    nodes.remove(bsdf)
+    links.new(emit.outputs["Emission"], out.inputs["Surface"])
+    return mat
+
+
+def bake_source(high, ao_distance, prop):
     for slot in high.material_slots:
-        mat = slot.material
-        nodes, links = mat.node_tree.nodes, mat.node_tree.links
-        bsdf = nodes.get("Principled BSDF")
-        if bsdf is None:
-            for node in nodes:
-                if node.bl_idname == "ShaderNodeAmbientOcclusion":
-                    node.inputs["Distance"].default_value = ao_distance
-            continue
-        out = nodes["Material Output"]
-        emit = nodes.new("ShaderNodeEmission")
-        strength = bsdf.inputs["Emission Strength"].default_value
-        if strength > 0:
-            emit.inputs["Color"].default_value = bsdf.inputs["Emission Color"].default_value
-        else:
-            ao = nodes.new("ShaderNodeAmbientOcclusion")
-            ao.only_local = True
-            ao.samples = 16
-            ao.inputs["Distance"].default_value = ao_distance
-            shade = nodes.new("ShaderNodeMath")
-            shade.operation = "MULTIPLY_ADD"
-            links.new(ao.outputs["AO"], shade.inputs[0])
-            shade.inputs[1].default_value = AO_STRENGTH
-            shade.inputs[2].default_value = 1 - AO_STRENGTH
-            tint = nodes.new("ShaderNodeVectorMath")
-            tint.operation = "SCALE"
-            tint.inputs[0].default_value = bsdf.inputs["Base Color"].default_value[:3]
-            links.new(shade.outputs["Value"], tint.inputs["Scale"])
-            links.new(tint.outputs["Vector"], emit.inputs["Color"])
-        nodes.remove(bsdf)
-        links.new(emit.outputs["Emission"], out.inputs["Surface"])
+        slot.material = emissive(slot.material.copy(), ao_distance, finish=surface(prop, slot.material.name))
 
 
-def bake(low, high, extrusion, ao_distance):
-    """Bake twice into the same pixels: a wide cage first, so rays the tight cage misses keep a colour."""
-    bake_source(high, ao_distance)
-    select_only(high, low, active=low)
-    for cage, reach in ((extrusion * 4, extrusion * 12), (extrusion, extrusion * 3)):
-        bpy.ops.object.bake(
-            type="EMIT",
-            use_selected_to_active=True,
-            cage_extrusion=cage,
-            max_ray_distance=reach,
-            margin=MARGIN,
-            margin_type="EXTEND",
-            use_clear=False,
-            target="IMAGE_TEXTURES",
-        )
+def faceted_copy(low):
+    """A copy of `low` with every edge split, so the bake cage grows along face normals and its rays meet the surface square on."""
+    target = low.copy()
+    target.data = low.data.copy()
+    bpy.context.scene.collection.objects.link(target)
+    bm = bmesh.new()
+    bm.from_mesh(target.data)
+    bmesh.ops.split_edges(bm, edges=bm.edges)
+    bm.to_mesh(target.data)
+    bm.free()
+    return target
+
+
+def shaded_copy(low, roles, ao_distance, prop):
+    """A copy of `low` painted with its own role colours times its own AO, darkened by BASE_SHADE: what a ray that misses the high model sees."""
+    base = low.copy()
+    base.data = low.data.copy()
+    bpy.context.scene.collection.objects.link(base)
+    order = list(dict.fromkeys(roles))
+    base.data.materials.clear()
+    for role in order:
+        base.data.materials.append(emissive(M(role).copy(), ao_distance, BASE_SHADE, surface(prop, role)))
+    for poly, role in zip(base.data.polygons, roles):
+        poly.material_index = order.index(role)
+    return base
+
+
+def bake_pass(cage, reach, margin=MARGIN):
+    bpy.ops.object.bake(
+        type="EMIT",
+        use_selected_to_active=True,
+        cage_extrusion=cage,
+        max_ray_distance=reach,
+        margin=margin,
+        margin_type="EXTEND",
+        use_clear=False,
+        target="IMAGE_TEXTURES",
+    )
+
+
+def bake(prop, low, high, extrusion, ao_distance, roles=None):
+    """Bake into the same pixels pass by pass. With `roles`, a faceted copy of the low model takes its own shaded colours
+    first and the high model follows through the tight cage only and without a margin, so no ray reaches another part
+    and texels it misses keep their own colour. Without, a wide cage goes first, so rays the tight cage misses keep a
+    colour."""
+    if not roles:
+        bake_source(high, ao_distance, prop)
+        select_only(high, low, active=low)
+        for cage, reach in ((extrusion * 4, extrusion * 12), (extrusion, extrusion * 3)):
+            bake_pass(cage, reach)
+        return
+    target = faceted_copy(low)
+    base = shaded_copy(target, roles, ao_distance, prop)
+    select_only(base, target, active=target)
+    bake_pass(BASE_CAGE, BASE_CAGE * 2)
+    bpy.data.objects.remove(base)
+    bake_source(high, ao_distance, prop)
+    select_only(high, target, active=target)
+    bake_pass(extrusion, extrusion * 2, margin=0)
+    bpy.data.objects.remove(target)
+
+
+def island_mask(objs, size):
+    """Atlas pixels whose centres fall inside a UV triangle of `objs`, rows from the bottom like `image.pixels`."""
+    mask = np.zeros((size, size), dtype=bool)
+    for obj in objs:
+        mesh = obj.data
+        mesh.calc_loop_triangles()
+        uv = mesh.uv_layers.active.data
+        for tri in mesh.loop_triangles:
+            a, b, c = (np.array(uv[i].uv) * size for i in tri.loops)
+            lo = np.floor(np.minimum(np.minimum(a, b), c)).astype(int)
+            hi = np.ceil(np.maximum(np.maximum(a, b), c)).astype(int)
+            xs, ys = np.meshgrid(np.arange(lo[0], hi[0]) + 0.5, np.arange(lo[1], hi[1]) + 0.5)
+            d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+            if abs(d) < 1e-12:
+                continue
+            u = ((b[1] - c[1]) * (xs - c[0]) + (c[0] - b[0]) * (ys - c[1])) / d
+            v = ((c[1] - a[1]) * (xs - c[0]) + (a[0] - c[0]) * (ys - c[1])) / d
+            inside = (u >= 0) & (v >= 0) & (u + v <= 1)
+            mask[lo[1] : hi[1], lo[0] : hi[0]] |= inside
+    return mask
+
+
+def extend_islands(image, objs, steps=MARGIN):
+    """Refill the margin around the islands of `objs` from their own baked texels, as Blender's margin would after
+    the last pass, so the filtered edge of an island never shows the colour a missed ray left there."""
+    size = image.size[0]
+    pixels = np.empty(size * size * 4, dtype=np.float32)
+    image.pixels.foreach_get(pixels)
+    rgba = pixels.reshape(size, size, 4)
+    filled = island_mask(objs, size)
+    for _ in range(steps):
+        total = np.zeros_like(rgba)
+        count = np.zeros((size, size), dtype=np.float32)
+        for axis, shift in ((0, 1), (0, -1), (1, 1), (1, -1)):
+            total += np.roll(rgba * filled[..., None], shift, axis)
+            count += np.roll(filled, shift, axis)
+        grow = ~filled & (count > 0)
+        rgba[grow] = total[grow] / count[grow][:, None]
+        filled |= grow
+    image.pixels.foreach_set(rgba.ravel())
 
 
 def export_glb(path, obj, texcoords=True):
@@ -830,9 +1081,9 @@ def save_atlas(image, folder):
     settings.color_mode = "RGB"
     image.save_render(ATLAS_PNG, scene=scene)
     sizes = {}
-    for size in KTX2_SIZES:
+    for size, mode in KTX2_MODES.items():
         path = os.path.join(folder, f"props_atlas-{size}.ktx2")
-        subprocess.run([KTX2_ENCODER, "color", ATLAS_PNG, path, str(size)], check=True)
+        subprocess.run([KTX2_ENCODER, mode, ATLAS_PNG, path, str(size)], check=True)
         sizes[os.path.basename(path)] = os.path.getsize(path)
     return sizes
 
@@ -864,27 +1115,28 @@ def main():
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
     scene.cycles.samples = 24
-    highs, lows = {}, {}
+    highs, lows, roles, scales = {}, {}, {}, {}
     for name in LOW:
         highs[name] = HIGH[BAKE_SOURCE.get(name, name)]()
         highs[name].name = f"{name}_high"
-        lows[name], _ = build_low(name, LOW[name][0]())
+        lows[name], roles[name] = build_low(name, LOW[name][0]())
+        scales[name] = texel_scales(lows[name], roles[name])
         if previews:
             export_glb(os.path.join(previews, f"high-{name}.glb"), highs[name], texcoords=False)
-    regions = layout({name: surface_area(low) * LOW[name][2] for name, low in lows.items()})
+    regions = layout({name: surface_area(low, scales[name]) * LOW[name][2] for name, low in lows.items()})
     print(f"[atlas] atlas {ATLAS} px")
-    with open(ATLAS_LAYOUT, "w") as out:
-        json.dump({name: {"x": x, "y": ATLAS - y - side, "side": side} for name, (x, y, side) in regions.items()}, out, indent=2)
-        out.write("\n")
     image = bpy.data.images.new("props_atlas", ATLAS, ATLAS, alpha=False)
     image.generated_color = UNBAKED
     bake_mats = bake_materials(image)
     for name, low in lows.items():
-        unwrap(low, regions[name])
+        unwrap(low, regions[name], scales[name])
         set_materials(low, bake_mats)
+    cells = {name: {"x": x, "y": ATLAS - y - side, "side": side, "uvCentre": uv_centre(lows[name])} for name, (x, y, side) in regions.items()}
+    with open(ATLAS_LAYOUT, "w") as out:
+        out.write(re.sub(r"\[\s+([-\d.]+),\s+([-\d.]+)\s+\]", r"[\1, \2]", json.dumps(cells, indent=2)) + "\n")
     for name, low in lows.items():
-        extrusion = LOW[name][1]
-        bake(low, highs[name], extrusion, 0.6 if name.startswith("tree") else 0.25)
+        bake(name, low, highs[name], LOW[name][1], 0.6 if name.startswith("tree") else 0.25, roles[name] if name in TIGHT_BAKE else None)
+    extend_islands(image, [lows[name] for name in TIGHT_BAKE])
     for name, low in lows.items():
         x, y, side = regions[name]
         print(f"[atlas] {name}: {triangles([highs[name]])} -> {triangles([low])} tris, region {side}px at {x},{y}")

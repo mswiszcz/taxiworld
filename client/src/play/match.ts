@@ -33,7 +33,7 @@ import {
   type ShopState,
   type WelcomeMessage,
 } from "@taxiworld/shared";
-import { claimAdBonus, fetchCityEvents, postFirstDrive } from "../app/api.ts";
+import { claimAdBonus, postFirstDrive } from "../app/api.ts";
 import {
   loadGps,
   loadGuideArrow,
@@ -84,11 +84,12 @@ import { tagOpacity, tagScale } from "../game/screenSpace.ts";
 import { missionCard } from "../game/wallet.ts";
 import { resultsBalance } from "../game/nextCab.ts";
 import { Controls } from "../input/controls.ts";
-import { DriveInputSampler, type Action } from "../input/mapping.ts";
+import { DriveInputSampler, lockedInput, type Action } from "../input/mapping.ts";
 import { buzz, isTouchMode } from "../input/touchMode.ts";
 import { TouchPad } from "../input/touchPad.ts";
 import { INTERPOLATION_DELAY_MS, InterpolationBuffer, type Pose } from "../net/interpolation.ts";
 import { CarPredictor, TrafficTrack } from "../net/prediction.ts";
+import { TrafficLead } from "../net/trafficLead.ts";
 import type { ConnectionStatus } from "../net/socket.ts";
 import { Roster, readSnapshot, type RemoteCab } from "../net/worldModel.ts";
 import { platform } from "../platform/index.ts";
@@ -100,10 +101,9 @@ import { DestinationBeacon, GuideArrow, PickupRing } from "../render/markers.ts"
 import { cabSize } from "../render/models/car.ts";
 import { CUSTOMER_HEX } from "../render/models/people.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
-import { TurnSigns } from "../render/turnSigns.ts";
 import { Stage } from "../render/stage.ts";
 import { BoostTint } from "../ui/boostTint.ts";
-import { BumpWatch, type Bump, type HitKind } from "../render/vfx/comicWords.ts";
+import { BumpWatch, TrafficHits, type Bump, type HitKind } from "../render/vfx/comicWords.ts";
 import type { TrafficPose } from "../render/trafficPoses.ts";
 import type { CabPose } from "../render/worldView.ts";
 import { personaBadge } from "../render/persona/badge.ts";
@@ -114,7 +114,7 @@ import { bannerSlot } from "../ui/bannerSlot.ts";
 import { el } from "../ui/dom.ts";
 import { Hud } from "../ui/hud.ts";
 import type { MenuSettings } from "../game/menuContext.ts";
-import { LoadingScreen } from "../ui/loadingScreen.ts";
+import { LoadingScreen, WARM_PROGRESS } from "../ui/loadingScreen.ts";
 import { Minimap } from "../ui/minimap.ts";
 import { NameTags, type TagState } from "../ui/nameTags.ts";
 import { WorldPopups } from "../ui/popups.ts";
@@ -126,6 +126,7 @@ import { CabFeel, type BoostCues } from "./cabFeel.ts";
 import { CoinRun } from "./coinRun.ts";
 import { GameAudio } from "./gameAudio.ts";
 import { LevelScene, loadLevel, nextPaint, type LoadedLevel } from "./levelScene.ts";
+import { loadDayEvents } from "./preloader.ts";
 import { MAX_STEPS_PER_FRAME } from "./lessonSession.ts";
 import { OwnCab } from "./ownCab.ts";
 import type { MatchConnector, MatchLink } from "./partyRounds.ts";
@@ -135,6 +136,7 @@ import { PropBreaks } from "./propBreaks.ts";
 import { StreetSmash, smashersFrom, type SmashingCab } from "./streetSmash.ts";
 
 const HUD_BADGE_PIXELS = 72;
+const CAB_PROGRESS = 0.98;
 const BURST_HEIGHT = 2.2;
 const POP = ["#ff5a3c", "#ffd23f", "#ffffff", "#3dff7a"];
 const TOP_SPEED_FACTOR = 1.25;
@@ -171,6 +173,8 @@ export class Match {
   private readonly roster = new Roster();
   private readonly cabBuffer = new InterpolationBuffer<number, RemoteCab>();
   private readonly trafficBuffer = new InterpolationBuffer<number, TrafficPose>();
+  private readonly trafficLead = new TrafficLead<TrafficPose>();
+  private readonly trafficHits = new TrafficHits();
   private readonly tags = new NameTags();
   private readonly projected = new Vector3();
   private readonly popups = new WorldPopups();
@@ -202,6 +206,7 @@ export class Match {
   private boostTint: BoostTint | undefined;
   private show: Presentation | undefined;
   private loading: LoadingScreen | undefined;
+  private onDrivable: (() => void) | undefined;
   private touch: TouchControls | undefined;
   private minimap: Minimap | undefined;
   private link: MatchLink | undefined;
@@ -217,7 +222,6 @@ export class Match {
   private passengerName: string | undefined;
   private readonly navigator = new Navigator();
   private routeRibbon: RouteRibbon | undefined;
-  private turnSigns: TurnSigns | undefined;
   private routeRevision = -1;
   private predictor: CarPredictor | undefined;
   private trafficTrack: TrafficTrack | undefined;
@@ -266,12 +270,33 @@ export class Match {
     this.audio.start();
     let level: LoadedLevel;
     let loaded: CityEventsResponse;
-    const dayEvents = fetchCityEvents(this.setup.city, this.setup.day);
+    const dayEvents = loadDayEvents(this.setup.city, this.setup.day);
+    let linkReady = false;
+    const queuedMessages: ServerMessage[] = [];
+    const connectEarly = (day: string) => {
+      if (this.disposed || this.link) return;
+      this.link = this.setup.connect(
+        {
+          message: (message) => {
+            if (linkReady) this.onMessage(message);
+            else queuedMessages.push(message);
+          },
+          status: (status) => (this.status = status),
+        },
+        day,
+      );
+    };
+    void dayEvents.then(
+      (day) => connectEarly(day.day),
+      () => undefined,
+    );
     try {
       level = await loadLevel(this.setup.city, loading, this.place, dayEvents);
       loaded = await dayEvents;
     } catch (error) {
       console.error(error);
+      this.link?.close();
+      this.link = undefined;
       platform.loadingStop();
       loading.fail("Couldn't load the city. Is the server running?", this.backButton());
       return;
@@ -319,6 +344,7 @@ export class Match {
         this.touch.root,
         this.hud.root,
         this.touch.rotateOverlay,
+        loading.root,
       ),
     );
 
@@ -358,7 +384,7 @@ export class Match {
     this.props = new PropBreaks(city, world, scene, this.smash);
     this.boarding = new Boarding({
       world,
-      kerbPoint: (customer) => scene.worldView.kerbPoint(customer),
+      kerbSpots: (customer) => scene.worldView.kerbSpots(customer),
       cabPose: (net) => this.cabPose(net),
       swingDoor: (net) => {
         if (net === this.selfNet) this.ownCab?.rig.swingDoor();
@@ -369,14 +395,8 @@ export class Match {
       (x, y, fromZ) => world.groundHeight(x, y, fromZ),
       scene.reducedMotion,
     );
-    this.turnSigns = new TurnSigns(
-      (x, y, fromZ) => world.groundHeight(x, y, fromZ),
-      (x, y, radius) => !world.isBlocked(x, y, radius),
-      scene.reducedMotion,
-    );
     const { director } = scene.effects;
     director.measure(this.routeRibbon.mesh, "route ribbon");
-    director.measure(this.turnSigns.mesh, "turn signs");
     director.measure(beacon.root, "beacon");
     director.measure(pickupRing.root, "pickup ring");
     director.measure(this.coinRun.view.root, "coins");
@@ -385,7 +405,6 @@ export class Match {
       this.fauna.root,
       this.arrow.root,
       this.routeRibbon.mesh,
-      this.turnSigns.mesh,
       beacon.root,
       pickupRing.root,
       scene.effects.root,
@@ -398,23 +417,20 @@ export class Match {
       persona: parsedPersona(this.roster.get(this.selfNet)?.persona ?? this.loadout.persona),
       kit: this.kit,
     }));
+    loading.progress(WARM_PROGRESS, "Warming up the engine…");
     try {
       await scene.warm();
-    } finally {
-      platform.loadingStop();
-      loading.dispose();
-      this.loading = undefined;
+    } catch (error) {
+      this.reveal();
+      throw error;
     }
     if (this.disposed) return;
 
     this.audio.listen(this.container);
-    this.link = this.setup.connect(
-      {
-        message: (message) => this.onMessage(message),
-        status: (status) => (this.status = status),
-      },
-      loaded.day,
-    );
+    connectEarly(loaded.day);
+    linkReady = true;
+    for (const queued of queuedMessages) this.onMessage(queued);
+    queuedMessages.length = 0;
     this.lastFrame = performance.now();
     this.frame = requestAnimationFrame(this.tick);
     await nextPaint();
@@ -428,6 +444,34 @@ export class Match {
     this.page = passportPage(city.landmarks, rawDropoffs);
     this.dropoffs = rawDropoffs.map((point, i) => point ?? city.landmarks[i]!.position);
     this.rebuildPassport();
+    await this.untilDrivable();
+    await nextPaint();
+    await nextPaint();
+    if (this.disposed) return;
+    this.reveal();
+  }
+
+  private untilDrivable(): Promise<void> {
+    if (this.predictor) return Promise.resolve();
+    return new Promise((resolve) => (this.onDrivable = resolve));
+  }
+
+  private reveal(): void {
+    platform.loadingStop();
+    this.loading?.dispose();
+    this.loading = undefined;
+  }
+
+  private showLoadingStatus(): void {
+    const { loading } = this;
+    if (!loading) return;
+    if (this.status.kind === "closed") {
+      this.loading = undefined;
+      platform.loadingStop();
+      loading.fail("Lost the dispatcher. Is the server running?", this.backButton());
+      return;
+    }
+    loading.progress(CAB_PROGRESS, this.bannerText() ?? "Waiting for the dispatcher…");
   }
 
   private rebuildPassport(): void {
@@ -450,7 +494,6 @@ export class Match {
     this.coinRun?.dispose();
     this.smash?.dispose();
     this.routeRibbon?.dispose();
-    this.turnSigns?.dispose();
     this.beacon?.dispose();
     this.arrow.dispose();
     this.pickupRing?.dispose();
@@ -515,6 +558,8 @@ export class Match {
     this.seq = 0;
     this.cabBuffer.clear();
     this.trafficBuffer.clear();
+    this.trafficLead.clear();
+    this.trafficHits.clear();
     this.props?.reset(message.brokenProps);
     this.scene?.cityView.ads.resetReports();
     this.scene?.cityView.ads.apply(message.ads);
@@ -546,13 +591,15 @@ export class Match {
     }
     const traffic = this.trafficTrack?.observe(snapshot.tick, snapshot.traffic) ?? [];
     if (own && this.world && this.spec) {
-      const server = { ...own, nitro: snapshot.self.nitro };
+      const server = { ...own, nitro: snapshot.self.nitro, boosting: snapshot.self.boosting };
       if (this.predictor) {
         this.predictor.setTraffic(traffic);
         this.predictor.reconcile(server, snapshot.self.lastInputSeq, snapshot.self.effects);
       } else {
         this.predictor = new CarPredictor(this.spec, this.world, server, snapshot.self.effects);
         this.scene?.camera.reset();
+        this.onDrivable?.();
+        this.onDrivable = undefined;
       }
     }
     this.cabBuffer.push(now, snapshot.tick, frame.remotes);
@@ -604,8 +651,10 @@ export class Match {
         return;
       case "spun":
         this.wordAtCab(event.net, event.cause, event.net);
-        if (mine)
+        if (mine) {
           hud.toast(event.cause === "slick" ? "Oil slick! Spun out." : "Pigeon strike!", "bad");
+          this.audio.sound.impact("spin", 1);
+        }
         return;
       case "coin":
       case "coinTrail":
@@ -665,6 +714,7 @@ export class Match {
         const followUp = dropoffFollowUp(event, (index) => this.landmarkName(index));
         if (followUp.resetCombo) hud.resetCombo();
         if (followUp.toast) hud.toast(followUp.toast);
+        hud.gainTime(event.timeBonus);
         this.effectAtCab((x, y, z) => {
           this.scene?.effects.dropoffBurst(x, y, z);
           this.scene?.effects.confetti(x, y, z, event.rating === "speedy" ? 1 : 0.6);
@@ -807,9 +857,9 @@ export class Match {
     if (event.kind === "fareFailed") this.boarding?.riders.leave(event.net);
     if (event.kind === "pickup") {
       const customer = this.snapshot?.customers.find((c) => c.id === event.customerId);
-      this.boarding?.board(event.net, event.customerId, customer, this.time);
+      this.boarding?.board(event.net, event.customerId, event.stops, customer, this.time);
     }
-    if (event.kind === "dropoff") this.boarding?.alight(event.net, this.time, event.stopsLeft > 0);
+    if (event.kind === "dropoff") this.boarding?.alight(event.net, this.time, event.stopsLeft);
     if (mine && event.kind === "dropoff") this.scene?.worldView.cheer(this.time);
   }
 
@@ -971,6 +1021,7 @@ export class Match {
     this.lastFrame = now;
     this.time += dt;
 
+    this.showLoadingStatus();
     this.sampler.update(this.controls.poll());
     const commands = this.controls.takeCommands();
     if (!adBreakActive()) for (const command of commands) this.runCommand(command);
@@ -981,14 +1032,16 @@ export class Match {
   };
 
   private syncGameplay(): void {
-    const playing = inGameplay({
-      connection: this.status.kind,
-      drivable: Boolean(this.predictor),
-      onShift: this.snapshot?.self.onShift ?? false,
-      paused: this.hud?.modal.open ?? false,
-      covered: this.setup.party?.covered() ?? false,
-      adBreak: adBreakActive(),
-    });
+    const playing =
+      !this.loading &&
+      inGameplay({
+        connection: this.status.kind,
+        drivable: Boolean(this.predictor),
+        onShift: this.snapshot?.self.onShift ?? false,
+        paused: this.hud?.modal.open ?? false,
+        covered: this.setup.party?.covered() ?? false,
+        adBreak: adBreakActive(),
+      });
     if (playing) platform.gameplayStart();
     else platform.gameplayStop();
   }
@@ -1030,13 +1083,16 @@ export class Match {
       this.accumulator -= TICK_DT;
       const held =
         locked || this.hud?.modal.open || adBreakActive() || this.show?.inputLocked(this.time);
-      const input = held
-        ? { ...this.sampler.sample(), throttle: 0, steer: 0 }
-        : this.sampler.sample();
+      const input = held ? lockedInput(this.sampler.sample()) : this.sampler.sample();
       this.seq += 1;
       const before = speedOf(predictor.state);
       const step = predictor.applyInput(this.seq, input);
+      for (const contact of predictor.contacts)
+        if (contact.knocked) this.trafficLead.knock(contact);
       this.feel?.step(step, before, predictor.state, this.time, this.selfNet);
+      for (const bump of this.trafficHits.update(predictor.contacts, this.selfNet, [])) {
+        this.showTrafficHit(bump, predictor.state);
+      }
       this.link?.send({ t: "input", seq: this.seq, ...input });
       this.lastInput = input;
       if (!this.setup.party) this.reportFirstDrive(input.throttle);
@@ -1059,7 +1115,14 @@ export class Match {
 
     const renderTime = now - INTERPOLATION_DELAY_MS;
     const remotes = this.cabBuffer.sample(renderTime);
-    const traffic = this.trafficBuffer.sample(renderTime);
+    const traffic = this.trafficLead.update({
+      delayed: this.trafficBuffer.sample(renderTime),
+      bodies: this.predictor?.trafficBodies ?? [],
+      knocked: this.predictor?.knockedCars ?? new Set(),
+      own: this.predictor?.state,
+      lead: (this.predictor?.pendingCount ?? 0) * TICK_DT + this.accumulator,
+      dt,
+    });
     const pose = this.ownPose(city, world);
     const ownEffects = this.predictor?.activeEffects.map((effect) => effect.kind) ?? [];
     const forward = this.predictor
@@ -1116,7 +1179,7 @@ export class Match {
       remotes: [...remotes.values()].map((cab) => ({
         ...cab,
         vip: cab.vip,
-        passenger: boarding.riders.seated(cab.net, cab.hasFare, jumping.hidden),
+        passengers: boarding.riders.seated(cab.net, cab.hasFare, jumping.hidden),
       })),
       traffic,
       customers: snapshot?.customers ?? [],
@@ -1136,7 +1199,7 @@ export class Match {
     );
     this.scene?.words.focus(pose.x, pose.y);
     this.props?.sync(smashers, this.time, stage.camera.position);
-    this.wordBumps(smashers);
+    this.showBumps(smashers, pose);
     const ownCar = this.predictor && self?.onShift ? this.predictor.state : undefined;
     this.coinRun?.predict(
       ownCar && this.spec && { ...ownCar, radius: this.spec.radius },
@@ -1175,7 +1238,7 @@ export class Match {
         handbrake: this.lastInput.handbrake,
         airborne: state?.airborne ?? false,
         airTime: state?.airTime ?? 0,
-        dashCooldown: state?.dashCooldown ?? 0,
+        boosting: state?.boosting ?? false,
         turbo,
       },
       dt,
@@ -1265,10 +1328,16 @@ export class Match {
     });
   }
 
-  private wordBumps(smashers: readonly SmashingCab[]): void {
+  private showBumps(smashers: readonly SmashingCab[], own: Pose): void {
     for (const bump of this.bumps.update(smashers, this.bumpHits)) {
       this.scene?.words.hit({ ...bump, kind: "bump" }, this.time);
+      if (bump.own) this.feel?.bump(bump, own, this.time);
     }
+  }
+
+  private showTrafficHit(bump: Bump, own: Pick<Pose, "x" | "y">): void {
+    this.scene?.words.hit({ ...bump, kind: "bump" }, this.time);
+    this.feel?.bump(bump, own, this.time);
   }
 
   private wordAtCab(net: number, kind: HitKind, source: number): void {
@@ -1342,20 +1411,16 @@ export class Match {
 
   private showRoute(along: number | undefined, z: number, carrying: boolean): void {
     const ribbon = this.routeRibbon;
-    const signs = this.turnSigns;
-    if (!ribbon || !signs) return;
+    if (!ribbon) return;
     if (along === undefined) {
       this.routeRevision = -1;
-      signs.setRoute(undefined, z);
       return ribbon.hide();
     }
     if (this.navigator.revision !== this.routeRevision) {
       this.routeRevision = this.navigator.revision;
       ribbon.setRoute(this.navigator.route?.points, z);
-      signs.setRoute(this.navigator.route?.points, z);
     }
     ribbon.update(this.time, along, carrying);
-    signs.update(this.time, along);
   }
 
   private ownPose(city: CityData, world: CollisionWorld): Pose {
@@ -1388,7 +1453,7 @@ export class Match {
       this.passengerName = undefined;
     }
     const nitro = this.predictor
-      ? this.nitroGauge.update(this.predictor.state.nitro, dt)
+      ? this.nitroGauge.update(this.predictor.state.nitro, this.predictor.state.boosting, dt)
       : undefined;
     const party = this.setup.party;
     const partyRows = party?.board();
@@ -1450,7 +1515,7 @@ export class Match {
     );
     hud.setBanner(this.bannerText());
     this.touch?.setItem(self?.item ?? null);
-    this.touch?.setDashReady(nitro ? nitro.ready : true);
+    this.touch?.setNitroReady(nitro ? nitro.ready : true);
   }
 
   private hudMode(self: SelfState | undefined): HudMode {

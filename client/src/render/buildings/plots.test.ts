@@ -1,26 +1,10 @@
-import { Color } from "three";
 import { describe, expect, it } from "vitest";
 import type { Vec2 } from "@taxiworld/shared";
-import { BAY_METRES, wallSpan } from "../facadeAtlas.ts";
-import {
-  ATLAS_ROWS,
-  WALL_PALETTES,
-  roofFamily,
-  type FacadeKind,
-  type FacadeStyle,
-} from "../facades.ts";
+import { bayEdge, bayLayout } from "../facadeAtlas.ts";
+import { ATLAS_ROWS, type FacadeKind, type FacadeStyle } from "../facades.ts";
 import type { Edge, EdgeKind } from "./envelope.ts";
 import type { EdgeExposure, Stretch } from "./exposure.ts";
-import {
-  COLOUR_GAP,
-  besideWalls,
-  colourDistance,
-  nearestPlot,
-  planPlots,
-  plotAt,
-  storeyBands,
-  type SlicePlots,
-} from "./plots.ts";
+import { planPlots, storeyBands, type SlicePlots } from "./plots.ts";
 
 const style = (kind: FacadeKind, wall = "#C8553D"): FacadeStyle => ({
   kind,
@@ -113,13 +97,38 @@ describe("planPlots", () => {
     }
   });
 
+  describe("with a short street wall beside a long one", () => {
+    it("never plans a plot under 8 m", () => {
+      for (const width of sweep(25, 70)) {
+        const ring: Vec2[] = [
+          [0, 0],
+          [width, 0],
+          [width, 10],
+          [width - 3, 10],
+          [width - 3, 12],
+          [0, 12],
+        ];
+        const { slice, exposure } = frontage(
+          ring,
+          ["open", "party", "open", "party", "party", "party"],
+          [true, false, true, false, false, false],
+        );
+        const plan = planPlots(slice, exposure, [], style("brick"));
+        const lengths = exposure.map(({ length }) => length);
+        for (const plotWidth of widths(plan, lengths))
+          expect(plotWidth).toBeGreaterThanOrEqual(8 - 1e-6);
+      }
+    });
+  });
+
   it("puts every joint on a bay edge", () => {
     for (const width of sweep(25, 90)) {
       const { slice, exposure } = terrace(width * 3.1, width);
-      const bays = wallSpan(exposure[0]!.length) / BAY_METRES;
+      const layout = bayLayout(exposure[0]!.length);
+      const edges = Array.from({ length: layout.bays + 1 }, (_, k) => bayEdge(layout, k));
       for (const { edge, at } of planPlots(slice, exposure, [], style("stucco")).joints) {
         expect(edge).toBe(0);
-        expect(at * bays).toBeCloseTo(Math.round(at * bays), 9);
+        expect(Math.min(...edges.map((t) => Math.abs(t - at)))).toBeLessThan(1e-9);
       }
     }
   });
@@ -162,26 +171,6 @@ describe("planPlots", () => {
     });
   });
 
-  it("never gives neighbouring plots the same colour", () => {
-    for (const kind of ["townhouse", "brick", "stucco"] as const) {
-      for (const width of sweep(25, 120)) {
-        const { slice, exposure } = terrace(width * 11, width);
-        const { plots } = planPlots(slice, exposure, [], style(kind, WALL_PALETTES[kind][0]!));
-        plots.slice(1).forEach(({ look }, p) => {
-          const before = new Color(plots[p]!.look.wall);
-          expect(colourDistance(new Color(look.wall), before)).toBeGreaterThanOrEqual(COLOUR_GAP);
-        });
-      }
-    }
-  });
-
-  it("keeps the building's look on the first plot", () => {
-    const { slice, exposure } = terrace(0, 60);
-    const own = style("brick", "#B5543F");
-    const [first] = planPlots(slice, exposure, [], own).plots;
-    expect(first!.look).toMatchObject({ wall: own.wall, windows: own.windows, roof: own.roof });
-  });
-
   it("plans the same plots every time", () => {
     const first = terrace(40, 70);
     const second = terrace(40, 70);
@@ -211,7 +200,7 @@ describe("planPlots", () => {
           [],
           style("brick"),
         );
-        expect([plots[0]!.look.course, plots.at(-1)!.look.course]).toEqual([0, 0]);
+        expect([plots[0]!.course, plots.at(-1)!.course]).toEqual([0, 0]);
       }
     });
   });
@@ -226,7 +215,7 @@ describe("planPlots", () => {
           [true, false, false, false],
         );
         const { plots } = planPlots(slice, exposure, [], style("brick"));
-        expect([plots[0]!.look.course, plots.at(-1)!.look.course]).toEqual([0, 0]);
+        expect([plots[0]!.course, plots.at(-1)!.course]).toEqual([0, 0]);
       }
     });
   });
@@ -236,7 +225,7 @@ describe("planPlots", () => {
       const ends = sweep(30, 70).flatMap((width) => {
         const { slice, exposure } = terrace(width * 3, width);
         const { plots } = planPlots(slice, exposure, [], style("brick"));
-        return [plots[0]!.look.course, plots.at(-1)!.look.course];
+        return [plots[0]!.course, plots.at(-1)!.course];
       });
       expect(ends.some((course) => course > 0)).toBe(true);
     });
@@ -251,7 +240,7 @@ describe("planPlots", () => {
           [true, false, false, false],
         );
         const { plots } = planPlots(slice, exposure, [], style("brick"));
-        expect(plots.every(({ look }) => look.course === 0)).toBe(true);
+        expect(plots.every(({ course }) => course === 0)).toBe(true);
       }
     });
   });
@@ -266,7 +255,7 @@ describe("planPlots", () => {
           [true, false, false, false],
         );
         const { plots } = planPlots(slice, exposure, [], style("brick"));
-        expect([plots[0]!.look.course, plots.at(-1)!.look.course]).toEqual([0, 0]);
+        expect([plots[0]!.course, plots.at(-1)!.course]).toEqual([0, 0]);
       }
     });
   });
@@ -281,7 +270,9 @@ describe("planPlots", () => {
       );
       const plan = planPlots(slice, exposure, [], style("brick"));
       expect(plan.joints.every(({ at }) => at > 0 && at < 1)).toBe(true);
-      expect(plotAt(plan, 0, 1)).toBe(plotAt(plan, 1, 0));
+      const at = (edge: number, t: number) =>
+        plan.plots.find(({ spans }) => spans[edge]!.some(([from, to]) => from <= t && t <= to));
+      expect(at(0, 1)).toBe(at(1, 0));
     });
   });
 
@@ -317,59 +308,6 @@ describe("planPlots", () => {
     });
   });
 
-  describe("with an earlier slice of the same building", () => {
-    const before = { wall: "#C8553D", windows: ATLAS_ROWS.sash, roof: "#5A6272", course: 0 };
-
-    it("gives a short slice a new colour", () => {
-      const { slice, exposure } = terrace(0, 12);
-      const { plots } = planPlots(slice, exposure, [], style("brick"), before);
-      expect(plots).toHaveLength(1);
-      expect(
-        colourDistance(new Color(plots[0]!.look.wall), new Color(before.wall)),
-      ).toBeGreaterThanOrEqual(COLOUR_GAP);
-    });
-
-    it("starts a long slice in a new colour", () => {
-      const { slice, exposure } = terrace(0, 50);
-      const { plots } = planPlots(slice, exposure, [], style("brick"), before);
-      expect(
-        colourDistance(new Color(plots[0]!.look.wall), new Color(before.wall)),
-      ).toBeGreaterThanOrEqual(COLOUR_GAP);
-    });
-  });
-
-  describe("with a neighbour in the same colour", () => {
-    const same = "#C8553D";
-    const beside = () => same;
-
-    it("moves the first and last plot off it", () => {
-      for (const width of sweep(30, 70)) {
-        const { slice, exposure } = terrace(width * 5, width);
-        const { plots } = planPlots(slice, exposure, [], style("brick", same), undefined, beside);
-        for (const plot of [plots[0]!, plots.at(-1)!])
-          expect(colourDistance(new Color(plot.look.wall), new Color(same))).toBeGreaterThanOrEqual(
-            COLOUR_GAP,
-          );
-      }
-    });
-  });
-
-  describe("with a large mansard", () => {
-    it("keeps every plot roof in the building's family", () => {
-      const mansard = { ...style("stucco"), roofShape: "mansard" as const, roof: "#88837B" };
-      for (const width of sweep(30, 70)) {
-        const { slice, exposure } = terrace(width * 6, width);
-        const { plots } = planPlots(
-          { ...slice, roof: { inner: slice.ring } },
-          exposure,
-          [],
-          mansard,
-        );
-        for (const { look } of plots) expect(roofFamily(mansard)).toContain(look.roof);
-      }
-    });
-  });
-
   it("gives every plot its own seed", () => {
     const { slice, exposure } = terrace(0, 70);
     const seeds = planPlots(slice, exposure, [], style("brick")).plots.map(({ seed }) => seed);
@@ -377,7 +315,7 @@ describe("planPlots", () => {
   });
 
   describe("with streets all round", () => {
-    it("starts the loop at a corner and closes it in a new colour", () => {
+    it("plans the loop without empty spans", () => {
       const ring = box(0, 0, 40, 30);
       const { slice, exposure } = frontage(
         ring,
@@ -385,10 +323,7 @@ describe("planPlots", () => {
         [true, true, true, true],
       );
       const { plots } = planPlots(slice, exposure, [], style("brick"));
-      const [first, last] = [plots[0]!, plots.at(-1)!];
-      expect(colourDistance(new Color(first.look.wall), new Color(last.look.wall))).toBeGreaterThan(
-        COLOUR_GAP,
-      );
+      expect(plots.length).toBeGreaterThan(1);
       expect(plots.flatMap(({ spans }) => spans.flat()).every(([a, b]) => b > a)).toBe(true);
     });
   });
@@ -421,15 +356,6 @@ describe("storeyBands", () => {
     expect(bands[1]!.shade).toBeGreaterThan(1);
   });
 
-  it("swaps the civic top storey's windows", () => {
-    const civic = { ...style("civic"), windows: ATLAS_ROWS.classical };
-    expect(storeyBands(civic, "city", grid)[1]!.windows).toBe(ATLAS_ROWS.arched);
-  });
-
-  it("keeps the window row of an office", () => {
-    expect(storeyBands(style("office"), "city", grid)[1]!.windows).toBeUndefined();
-  });
-
   describe("without shops", () => {
     it("has only a base band over two storeys", () => {
       const bands = storeyBands(style("office"), "city", { ...grid, ground: 0, rows: 2 });
@@ -440,62 +366,5 @@ describe("storeyBands", () => {
   it("leaves terraces and landmarks unbanded", () => {
     expect(storeyBands(style("brick"), "city", grid)).toEqual([]);
     expect(storeyBands(style("civic"), "landmark", grid)).toEqual([]);
-  });
-});
-
-describe("nearestPlot", () => {
-  it("finds the plot in front of a point behind the frontage", () => {
-    const { slice, exposure } = terrace(0, 50);
-    const plan = planPlots(slice, exposure, [], style("brick"));
-    for (const plot of plan.plots) {
-      const [from, to] = plot.spans[0]![0]!;
-      const middle: Vec2 = [((from + to) / 2) * 50, 10];
-      expect(nearestPlot(plan, slice.ring, middle)).toBe(plot);
-    }
-  });
-});
-
-describe("besideWalls", () => {
-  const ring = box(0, 0, 40);
-  const neighbour = terrace(-40.2, 40);
-  const plan = planPlots(neighbour.slice, neighbour.exposure, [], style("brick", "#B5651D"));
-  const touching = (sibling: boolean): EdgeExposure[] =>
-    ring.map((_, i) => ({
-      length: 40,
-      stretches: [
-        i === 3
-          ? {
-              ...street(),
-              contact: { kind: "solid", slice: 7, sibling },
-              hiddenTo: 12,
-              clearance: 0,
-            }
-          : street(),
-      ],
-    }));
-  const kinds: Pick<Edge, "kind">[] = ["open", "party", "open", "party"].map((kind) => ({
-    kind: kind as EdgeKind,
-  }));
-  const lookup = (slice: number) =>
-    slice === 7
-      ? { ring: neighbour.slice.ring, style: style("brick", "#B5651D"), plan }
-      : undefined;
-
-  it("reads the neighbour's plot at the shared corner", () => {
-    const beside = besideWalls(ring, kinds, touching(false), lookup);
-    const corner = nearestPlot(plan, neighbour.slice.ring, ring[0]!)!;
-    expect(beside(3, 1)).toBe(corner.look.wall);
-  });
-
-  describe("with a sibling slice", () => {
-    it("reads nothing", () => {
-      expect(besideWalls(ring, kinds, touching(true), lookup)(3, 1)).toBeUndefined();
-    });
-  });
-
-  describe("with an open wall", () => {
-    it("reads nothing", () => {
-      expect(besideWalls(ring, kinds, touching(false), lookup)(0, 1)).toBeUndefined();
-    });
   });
 });
