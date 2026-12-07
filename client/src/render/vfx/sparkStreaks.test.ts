@@ -28,7 +28,7 @@ describe("SparkStreaks", () => {
   describe("when a spark is emitted", () => {
     it("shows until its life runs out", () => {
       const streaks = new SparkStreaks(10);
-      streaks.emit(0, 1, 0, 5, 2, 0, 0.3);
+      streaks.emit(0, 1, 0, 5, 2, 0, 0.3, 0);
       streaks.update(STEP);
       expect(streaks.count).toBe(1);
       expect(streaks.mesh.visible).toBe(true);
@@ -40,8 +40,8 @@ describe("SparkStreaks", () => {
     it("stretches along its velocity", () => {
       const slow = new SparkStreaks(10);
       const fast = new SparkStreaks(10);
-      slow.emit(0, 1, 0, 3, 0, 0, 0.5);
-      fast.emit(0, 1, 0, 12, 0, 0, 0.5);
+      slow.emit(0, 1, 0, 3, 0, 0, 0.5, 0);
+      fast.emit(0, 1, 0, 12, 0, 0, 0.5, 0);
       slow.update(STEP);
       fast.update(STEP);
       expect(lengthOf(fast, 0)).toBeGreaterThan(lengthOf(slow, 0));
@@ -49,7 +49,7 @@ describe("SparkStreaks", () => {
 
     it("shrinks to nothing before it vanishes", () => {
       const streaks = new SparkStreaks(10);
-      streaks.emit(0, 5, 0, 8, 0, 0, 0.4);
+      streaks.emit(0, 5, 0, 8, 0, 0, 0.4, 0);
       streaks.update(STEP);
       const fresh = lengthOf(streaks, 0);
       for (let t = 0; t < 0.36; t += STEP) streaks.update(STEP);
@@ -58,7 +58,16 @@ describe("SparkStreaks", () => {
 
     it("falls under gravity and dies on the ground", () => {
       const streaks = new SparkStreaks(10);
-      streaks.emit(0, 0.3, 0, 0, 0, 0, 5);
+      streaks.emit(0, 0.3, 0, 0, 0, 0, 5, 0);
+      for (let t = 0; t < 1; t += STEP) streaks.update(STEP);
+      expect(streaks.count).toBe(0);
+    });
+  });
+
+  describe("when emitted above raised ground", () => {
+    it("dies at its own floor, not at zero", () => {
+      const streaks = new SparkStreaks(10);
+      streaks.emit(0, 20.3, 0, 0, 0, 0, 5, 20);
       for (let t = 0; t < 1; t += STEP) streaks.update(STEP);
       expect(streaks.count).toBe(0);
     });
@@ -67,7 +76,7 @@ describe("SparkStreaks", () => {
   describe("when the pool is full", () => {
     it("recycles the oldest spark instead of growing", () => {
       const streaks = new SparkStreaks(3);
-      for (let i = 0; i < 10; i++) streaks.emit(0, 5, 0, 1, 0, 0, 1);
+      for (let i = 0; i < 10; i++) streaks.emit(0, 5, 0, 1, 0, 0, 1, 0);
       streaks.update(STEP);
       expect(streaks.count).toBe(3);
     });
@@ -76,7 +85,7 @@ describe("SparkStreaks", () => {
   describe("when expired", () => {
     it("clears every spark", () => {
       const streaks = new SparkStreaks(5);
-      streaks.emit(0, 5, 0, 1, 0, 0, 1);
+      streaks.emit(0, 5, 0, 1, 0, 0, 1, 0);
       streaks.expire();
       streaks.update(STEP);
       expect(streaks.count).toBe(0);

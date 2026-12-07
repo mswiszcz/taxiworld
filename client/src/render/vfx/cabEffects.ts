@@ -28,8 +28,8 @@ const PICKUP_PUFF = "#c9e8d4";
 const SMOKE_CAPACITY = 200;
 const CALM_SMOKE = 0.5;
 const CALM_SPARKS = 0.4;
-const SPARK_CAPACITY = 120;
-const SPARK_LIFE = [0.25, 0.2] as const;
+const SPARK_CAPACITY = 160;
+const SPARK_LIFE = [0.3, 0.3] as const;
 const SCRAPE_SPARKS = 18;
 const SCRAPE_AHEAD = 1.8;
 const SMOKE_DENSITY_FLOOR = 0.6;
@@ -199,6 +199,7 @@ export class CabEffects {
         1 + this.random() * 3,
         -sin * pace + (this.random() - 0.5) * 4,
         SPARK_LIFE[0] + this.random() * SPARK_LIFE[1],
+        pose.z,
       );
     }
   }
@@ -345,9 +346,10 @@ export class CabEffects {
         point.y,
         point.z,
         -cos * back - sin * out,
-        1.5 + this.random() * 3,
+        2 + this.random() * 4,
         sin * back - cos * out,
         SPARK_LIFE[0] + this.random() * SPARK_LIFE[1],
+        point.y - 0.1,
       );
     }
   }
