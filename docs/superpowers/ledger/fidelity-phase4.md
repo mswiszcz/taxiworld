@@ -90,4 +90,4 @@ Wave 1 is S, U, M, C and T in parallel. Then F and P; then R; then G and Q; then
 
 ## Status
 
-Merged: U, C, T, S, M, F, P, X, R (trails merge commit recorded below this line's commit; typecheck, lint and scoped tests green). Remote gate green at `7ce4a148` (before R). R is in fix round 2 (trail hop). X has a look follow-up on `p4-halfway-fixes` (drop-off marks on low, scrape spray). G and Q are dispatched from the commit that records this. Next action: read the gate; on reports review and merge; gate; then write the B brief and dispatch B.
+Merged: U, C, T, S, M, F, P, X, R (trails merge commit recorded below this line's commit; typecheck, lint and scoped tests green). Remote gate green at `7ce4a148` (before R). X has a look follow-up on `p4-halfway-fixes` (drop-off marks on low, scrape spray). G and Q are dispatched from the commit that records this. Next action: read the gate; on reports review and merge; gate; then write the B brief and dispatch B.
