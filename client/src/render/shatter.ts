@@ -1,4 +1,5 @@
 import { AD_FACES } from "@taxiworld/shared";
+import type { ColorRepresentation } from "three";
 import type { CrunchKind } from "../audio/sound.ts";
 import { PROP_BODIES } from "./propHits.ts";
 import type { ScatterKind } from "./scatter.ts";
@@ -142,7 +143,7 @@ export interface Chunk {
   vx: number;
   vy: number;
   vz: number;
-  color: string;
+  color: ColorRepresentation;
   size: number;
   life: number;
   dims?: ChunkDims;

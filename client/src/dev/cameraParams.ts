@@ -1,4 +1,4 @@
-import { CITIES, isDayKey, type CityId } from "@taxiworld/shared";
+import { CAR_IDS, CITIES, isDayKey, type CarId, type CityId } from "@taxiworld/shared";
 import type { DeviceTraits, QualityProfile } from "../render/quality.ts";
 import type { ProbeBox } from "./lookMetrics.ts";
 
@@ -18,18 +18,24 @@ const SHOTS = {
   stamps: { x: 38.3, y: -494, h: 5, yaw: -92, pitch: -10, fov: 60 },
   shortcut: { x: 612, y: 663.5, h: 3, yaw: -158, pitch: 5, fov: 55 },
   fare: { x: 42.5, y: -505.5, h: 1.6, yaw: 150, pitch: -4, fov: 45 },
+  water: { x: 244, y: -537, h: 11, yaw: 90, pitch: -19, fov: 50 },
 } as const;
 export type CameraShot = keyof typeof SHOTS;
 const SHOT_NAMES = Object.keys(SHOTS) as CameraShot[];
 
 export const FX_STAGES = [
   "drift",
+  "topdrift",
   "boost",
   "landing",
   "pickup",
   "dropoff",
   "coins",
   "route",
+  "scrape",
+  "splash",
+  "cheer",
+  "all",
 ] as const;
 export type FxStage = (typeof FX_STAGES)[number];
 
@@ -83,6 +89,7 @@ export const PROBES: Record<CameraShot, Partial<Record<ProbeName, ProbeBox>>> = 
   stamps: {},
   shortcut: {},
   fare: {},
+  water: {},
 };
 
 export interface CabPlacement {
@@ -95,6 +102,9 @@ export interface CameraParams {
   city: CityId;
   shot?: CameraShot;
   fx?: FxStage;
+  car?: CarId;
+  exhaust?: number;
+  blur?: number;
   day?: string;
   cab?: CabPlacement;
   landmark?: string;
@@ -183,6 +193,12 @@ export function parseCameraParams(search: string): CameraParams {
   if (fx !== "none" && shot === "free") {
     throw new Error(`Camera fx "${fx}" needs a capture shot`);
   }
+  const car = choice(query, "car", CAR_IDS, "cabbie");
+  if (car !== "cabbie" && shot === "free") {
+    throw new Error(`Camera car "${car}" needs a capture shot`);
+  }
+  const exhaust = numberParam(query, "exhaust", 0);
+  if (exhaust !== 0 && exhaust !== 1) throw new Error(`Camera exhaust must be 0 or 1: ${exhaust}`);
   const city = choice(query, "city", CITIES, CAMERA_DEFAULTS.city);
   if (shot !== "free" && city !== "london") {
     throw new Error(`Camera shot "${shot}" uses the full "london" city`);
@@ -191,6 +207,7 @@ export function parseCameraParams(search: string): CameraParams {
   if (cab && shot !== "free") throw new Error(`Camera shot "${shot}" places its own cab`);
   const view = shot === "free" ? CAMERA_DEFAULTS : SHOTS[shot];
   const day = dayParam(query);
+  const blur = numberParam(query, "blur", 0);
   const landmark = landmarkParam(query);
   if (landmark && shot !== "free")
     throw new Error(`Camera shot "${shot}" has its own landmark mask`);
@@ -198,6 +215,9 @@ export function parseCameraParams(search: string): CameraParams {
     city,
     ...(shot === "free" ? {} : { shot }),
     ...(fx === "none" ? {} : { fx }),
+    ...(car === "cabbie" ? {} : { car }),
+    ...(exhaust === 0 ? {} : { exhaust }),
+    ...(blur > 0 ? { blur: clamp(blur, [0, 1]) } : {}),
     ...(day ? { day } : {}),
     ...(cab ? { cab } : {}),
     ...(landmark ? { landmark } : {}),
@@ -225,6 +245,9 @@ export function cameraSearch(params: CameraParams): string {
   });
   if (params.shot) query.set("shot", params.shot);
   if (params.fx) query.set("fx", params.fx);
+  if (params.car) query.set("car", params.car);
+  if (params.exhaust) query.set("exhaust", String(params.exhaust));
+  if (params.blur) query.set("blur", round(params.blur));
   if (params.day) query.set("day", params.day);
   if (params.cab) {
     const { x, y, heading } = params.cab;

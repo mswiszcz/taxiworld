@@ -14,27 +14,6 @@ function paint(draw: (context: CanvasRenderingContext2D) => void): Texture {
   return texture;
 }
 
-export function puffTexture(): Texture {
-  return paint((context) => {
-    const blobs: [number, number, number][] = [
-      [32, 34, 20],
-      [22, 30, 13],
-      [42, 28, 14],
-      [30, 22, 12],
-    ];
-    for (const [x, y, r] of blobs) {
-      const gradient = context.createRadialGradient(x - r * 0.3, y - r * 0.3, 1, x, y, r);
-      gradient.addColorStop(0, "rgba(255,255,255,1)");
-      gradient.addColorStop(0.6, "rgba(236,240,246,0.9)");
-      gradient.addColorStop(1, "rgba(220,228,238,0)");
-      context.fillStyle = gradient;
-      context.beginPath();
-      context.arc(x, y, r, 0, Math.PI * 2);
-      context.fill();
-    }
-  });
-}
-
 export function coinTexture(): Texture {
   return paint((context) => {
     context.fillStyle = "#b86a00";
@@ -65,5 +44,26 @@ export function confettiTexture(): Texture {
     context.fillRect(-14, -8, 28, 16);
     context.fillStyle = "rgba(0,0,0,0.18)";
     context.fillRect(-14, 2, 28, 6);
+  });
+}
+
+export function starTexture(): Texture {
+  return paint((context) => {
+    const points = 5;
+    context.translate(32, 33);
+    const outline = (reach: number, inner: number) => {
+      context.beginPath();
+      for (let i = 0; i < points * 2; i++) {
+        const angle = (i * Math.PI) / points - Math.PI / 2;
+        const radius = i % 2 === 0 ? reach : inner;
+        context.lineTo(Math.cos(angle) * radius, Math.sin(angle) * radius);
+      }
+      context.closePath();
+      context.fill();
+    };
+    context.fillStyle = "#2a1600";
+    outline(31, 13);
+    context.fillStyle = "#ffffff";
+    outline(22, 9.5);
   });
 }

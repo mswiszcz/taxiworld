@@ -30,6 +30,7 @@ import {
   DestinationBeacon,
   GuideArrow,
   PickupRing,
+  type MarkerEffects,
   canvasTexture,
 } from "./markers.ts";
 
@@ -92,8 +93,8 @@ export class LessonMarkers {
   readonly root = new Group();
   private readonly course = new Group();
   private readonly arrow = new GuideArrow(true);
-  private readonly beacon = new DestinationBeacon(SCHOOL.ringRadius);
-  private readonly ring = new PickupRing(SCHOOL.ringRadius);
+  private readonly beacon: DestinationBeacon;
+  private readonly ring: PickupRing;
   private readonly cones: Cones;
   private readonly owned: (Material | Texture | PlaneGeometry)[] = [];
 
@@ -101,7 +102,10 @@ export class LessonMarkers {
     private readonly world: CollisionWorld,
     models: ReadonlyMap<string, Object3D>,
     shadows: boolean,
+    effects?: MarkerEffects,
   ) {
+    this.beacon = new DestinationBeacon(SCHOOL.ringRadius, effects);
+    this.ring = new PickupRing(SCHOOL.ringRadius, effects);
     this.cones = new Cones(this.root, models, shadows);
     this.root.add(this.course, this.arrow.root, this.beacon.root, this.ring.root);
   }
@@ -114,7 +118,7 @@ export class LessonMarkers {
   update(run: LessonRun, view: MarkerView): void {
     const { lesson } = run;
     this.cones.draw(lesson.kind === "slalom" ? this.gateCones(lesson, run) : []);
-    this.showFare(run, view.time);
+    this.showFare(run, view.time, view.viewer);
     const target = lessonTarget(run);
     this.arrow.update(
       view.x,
@@ -149,7 +153,7 @@ export class LessonMarkers {
     });
   }
 
-  private showFare(run: LessonRun, time: number): void {
+  private showFare(run: LessonRun, time: number, viewer: Vector3): void {
     const target = run.lesson.kind === "fares" ? lessonTarget(run) : null;
     const pickup = run.step % 2 === 0;
     if (target && pickup) this.ring.show(...this.ground(target), time);
@@ -157,7 +161,7 @@ export class LessonMarkers {
     if (target && !pickup)
       this.beacon.show(...this.ground(target), dropoffLabel(DROPOFF_LABEL, undefined));
     else this.beacon.hide();
-    this.beacon.animate(time);
+    this.beacon.animate(time, viewer);
   }
 
   private ground([x, y]: Vec2): [number, number, number] {

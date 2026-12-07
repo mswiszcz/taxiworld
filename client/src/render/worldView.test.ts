@@ -592,3 +592,31 @@ describe("WorldView rival drivers", () => {
     });
   });
 });
+
+describe("WorldView cheering", () => {
+  const DT = 1 / 60;
+
+  function cheered(cheering: boolean): number[] {
+    const world = view();
+    const distances: number[] = [];
+    world.onCheer = (_id, x, y, _z, distance) => {
+      expect(distance).toBeCloseTo(Math.hypot(x - cab.x, y - cab.y), 6);
+      distances.push(distance);
+    };
+    if (cheering) world.cheer(1);
+    for (let i = 0; i < 30; i++) world.update(frame({ time: 1 + i * DT, dt: DT, own: cab }));
+    return distances;
+  }
+
+  describe("when the cab scores", () => {
+    it("reports pedestrians in the cheer mood", () => {
+      expect(cheered(true).length).toBeGreaterThan(0);
+    });
+  });
+
+  describe("without a cheer", () => {
+    it("reports nobody", () => {
+      expect(cheered(false)).toEqual([]);
+    });
+  });
+});

@@ -19,6 +19,7 @@ from common import (  # noqa: E402
     clear_materials,
     cylinder,
     decal,
+    effect_anchors,
     empty,
     export,
     lettering,
@@ -352,6 +353,25 @@ def exhausts(s, root, mats):
     oval.object("exhaust_1", root)
 
 
+def anchor_points(s):
+    rear = -s.length / 2
+    _, pipe_y, pipe_z = exhaust_at(s)
+    pipe = (rear - 0.27, pipe_y, pipe_z)
+    lamp_y = s.half_width - (0.3 if s.light_bar else 0.28)
+    lamp = (rear - 0.03, lamp_y, s.deck - (0.1 if s.light_bar else 0.13))
+    track = s.half_width - 0.14
+    return {
+        "exhaust_0_l": pipe,
+        "exhaust_0_r": pipe,
+        "exhaust_1_l": pipe,
+        "exhaust_1_r": pipe,
+        "tail_l": lamp,
+        "tail_r": (lamp[0], -lamp_y, lamp[2]),
+        "wheel_rl": (s.rear_axle, track, 0),
+        "wheel_rr": (s.rear_axle, -track, 0),
+    }
+
+
 def spoilers(s, root, mats):
     rear = -s.length / 2
     if s.spoiler:
@@ -653,6 +673,7 @@ def vehicle(name, s, prefix=""):
         steering_wheel(s, root, mats)
         spoilers(s, root, mats)
         exhausts(s, root, mats)
+        effect_anchors(root, anchor_points(s))
     wheels(s, root, mats, prefix)
     return root
 

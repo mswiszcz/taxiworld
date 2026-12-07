@@ -1,3 +1,5 @@
+import { trailReach } from "./trailReach.ts";
+
 export interface CabFxInput {
   speed: number;
   topSpeed: number;
@@ -11,22 +13,26 @@ export interface CabFxInput {
 
 export interface CabFx {
   smokeRate: number;
+  sparkRate: number;
   skidding: boolean;
   dashed: boolean;
+  onset: boolean;
   landedAfter: number;
   boost: boolean;
-  streaks: number;
+  trailReach: number;
+  airborne: boolean;
   speedLines: number;
 }
 
 const SKID_MIN_SPEED = 8;
 const SMOKE_BASE = 12;
 const SMOKE_PER_SPEED = 22;
+const SPARK_MIN_SPEED = 14;
+const SPARK_BASE = 220;
+const SPARK_PER_SPEED = 200;
 const DASH_JUMP = 0.25;
 const BOOST_SECONDS = 0.6;
 const LANDING_MIN_AIR = 0.35;
-const STREAK_FROM = 0.72;
-const STREAK_FULL = 0.98;
 const LINES_FROM = 0.86;
 const LINES_FULL = 1.05;
 
@@ -39,6 +45,8 @@ export class CabFxTracker {
   private wasAirborne = false;
   private airTime = 0;
   private boostLeft = 0;
+  private wasBoosting = false;
+  private wasTurbo = false;
 
   update(input: CabFxInput, dt: number): CabFx {
     const dashed = input.dashCooldown > this.lastDashCooldown + DASH_JUMP;
@@ -56,16 +64,21 @@ export class CabFxTracker {
     const skidding =
       !input.airborne && (input.drifting || input.handbrake) && speed > SKID_MIN_SPEED;
     const boost = input.turbo || this.boostLeft > 0;
+    const onset = dashed || (boost && !this.wasBoosting) || (input.turbo && !this.wasTurbo);
+    this.wasBoosting = boost;
+    this.wasTurbo = input.turbo;
     const dashPush = this.boostLeft / BOOST_SECONDS;
     return {
       smokeRate: skidding ? SMOKE_BASE + SMOKE_PER_SPEED * Math.min(1, ratio) : 0,
+      sparkRate:
+        skidding && speed > SPARK_MIN_SPEED ? SPARK_BASE + SPARK_PER_SPEED * Math.min(1, ratio) : 0,
       skidding,
       dashed,
+      onset,
       landedAfter,
       boost,
-      streaks: input.turbo
-        ? 1
-        : Math.max(ramp(ratio, STREAK_FROM, STREAK_FULL), dashPush * ramp(ratio, 0.2, 0.5)),
+      trailReach: trailReach(ratio, boost, this.airTime),
+      airborne: input.airborne,
       speedLines: input.turbo ? 1 : Math.max(ramp(ratio, LINES_FROM, LINES_FULL), dashPush * 0.7),
     };
   }
@@ -75,5 +88,7 @@ export class CabFxTracker {
     this.wasAirborne = false;
     this.airTime = 0;
     this.boostLeft = 0;
+    this.wasBoosting = false;
+    this.wasTurbo = false;
   }
 }

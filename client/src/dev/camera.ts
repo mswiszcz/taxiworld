@@ -11,10 +11,14 @@ import { CityView, EVENT_DRESSING, loadCityAssets } from "../render/cityView.ts"
 import { loadFacadeTiles } from "../render/facadeAtlas.ts";
 import { releaseKtx2 } from "../render/ktx2.ts";
 import { loadLibrary } from "../render/models/library.ts";
+import { waterSurface } from "../render/waterSurface.ts";
+import { speedBlurStrength } from "../render/post/speedBlur.ts";
 import { PassTimer, type PassTimes } from "../render/passTimer.ts";
 import { createPersonaKit } from "../render/persona/kit.ts";
 import { selectQuality, type QualityProfile } from "../render/quality.ts";
 import { Stage } from "../render/stage.ts";
+import { fxMeshes, type MeshCost } from "./fxMeshes.ts";
+import type { PoolReport } from "../render/vfx/fxDirector.ts";
 import {
   cameraSearch,
   fly,
@@ -26,6 +30,7 @@ import {
   type CameraParams,
   type ProbeName,
 } from "./cameraParams.ts";
+import { BoostTint } from "../ui/boostTint.ts";
 import { landmarkMask } from "./cameraLandmark.ts";
 import { maskLayer, readFrame, readMask } from "./cameraLook.ts";
 import {
@@ -70,6 +75,8 @@ interface CameraStats {
   triangles: number;
   dressing: DressingStats;
   fxInstances: number;
+  fxMeshes: MeshCost[];
+  fxPools: PoolReport[];
   gpu: PassTimes | undefined;
 }
 
@@ -152,9 +159,8 @@ async function start(): Promise<void> {
 
   const canvas = document.createElement("canvas");
   canvas.className = "camera-canvas";
-  const vignette = document.createElement("div");
-  vignette.className = "camera-vignette";
-  document.body.replaceChildren(canvas, vignette);
+  const tint = new BoostTint(quality.post === "off");
+  document.body.replaceChildren(canvas, tint.root);
   const world = new CollisionWorld(city);
   const stage = new Stage(canvas, quality);
   const timer = PassTimer.create(stage.renderer);
@@ -180,7 +186,10 @@ async function start(): Promise<void> {
       quality.fullCabBuilds,
       createPersonaKit(quality.propAtlas),
       events,
+      stage.camera.position,
       cityView.streetLife.grid,
+      params.car ?? "cabbie",
+      params.exhaust ?? 0,
     );
   if (actors) {
     stage.scene.add(actors.root);
@@ -223,6 +232,7 @@ async function start(): Promise<void> {
       -(params.y + Math.sin((params.yaw * Math.PI) / 180) * SHADOW_FOCUS_AHEAD),
     );
     stage.focus(actors ? actors.focus : focus);
+    actors?.faceCamera();
   };
 
   const held = keyboard();
@@ -280,12 +290,25 @@ async function start(): Promise<void> {
           world,
           city,
           cab: actors.pose,
+          car: params.car ?? "cabbie",
+          exhaust: params.exhaust ?? 0,
+          rival: actors.rival,
+          cheer: actors.cheer,
+          water: waterSurface(city.areas, cityView.surface, city.terrain.waterLevel),
           camera: stage.camera,
           height: stage.height,
           time: capture.CAPTURE_TIME,
         })
       : undefined;
-  if (staged) stage.scene.add(staged.root);
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const grade = reducedMotion ? 0 : (staged?.boostGrade ?? 0);
+  stage.setBoostGrade(grade);
+  stage.setSpeedBlur(speedBlurStrength(params.blur ?? 0, reducedMotion, grade));
+  tint.set(grade);
+  if (staged) {
+    stage.scene.add(staged.root);
+    window.addEventListener("pagehide", () => staged.dispose(), { once: true });
+  }
   await stage.warm([]);
   let frames = 0;
   let last = performance.now();
@@ -304,6 +327,8 @@ async function start(): Promise<void> {
       triangles: stage.renderer.info.render.triangles,
       dressing,
       fxInstances: staged?.count() ?? 0,
+      fxMeshes: staged ? fxMeshes(staged.root, quality.shadowMapSize > 0) : [],
+      fxPools: staged?.pools() ?? [],
       gpu: timer?.times,
     };
     const search = cameraSearch(params);

@@ -28,6 +28,7 @@ export class Particles {
   private readonly material: PointsMaterial;
   private cursor = 0;
   private alive = 0;
+  private drawn = 0;
   private pending = false;
 
   constructor(
@@ -56,6 +57,7 @@ export class Particles {
     this.points = new Points(this.geometry, this.material);
     this.points.frustumCulled = false;
     this.points.renderOrder = 5;
+    this.points.visible = false;
   }
 
   get count(): number {
@@ -87,6 +89,9 @@ export class Particles {
     this.maxLife[i] = life;
     this.weight[i] = weight;
     this.pending = true;
+    this.points.visible = true;
+    this.drawn = Math.max(this.drawn, i + 1);
+    this.geometry.setDrawRange(0, this.drawn);
   }
 
   burst(
@@ -121,6 +126,7 @@ export class Particles {
     if (this.alive === 0 && !this.pending) return;
     this.pending = false;
     let alive = 0;
+    let last = -1;
     for (let i = 0; i < this.capacity; i++) {
       if (this.life[i]! <= 0) continue;
       const remaining = this.life[i]! - dt;
@@ -131,6 +137,7 @@ export class Particles {
         continue;
       }
       alive++;
+      last = i;
       this.velocities[k + 1]! -= GRAVITY * this.weight[i]! * dt;
       this.positions[k]! += this.velocities[k]! * dt;
       this.positions[k + 1]! += this.velocities[k + 1]! * dt;
@@ -143,6 +150,9 @@ export class Particles {
       this.colors[k + 2] = this.base[k + 2]! * fade;
     }
     this.alive = alive;
+    this.drawn = last + 1;
+    this.geometry.setDrawRange(0, this.drawn);
+    this.points.visible = alive > 0;
     this.geometry.getAttribute("position").needsUpdate = true;
     this.geometry.getAttribute("color").needsUpdate = true;
   }

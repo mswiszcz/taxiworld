@@ -25,6 +25,7 @@ import { EXPOSURE } from "./toneCurve.ts";
 import { UNTIMED, type PassTiming } from "./passTimer.ts";
 import { PostChain } from "./post/postChain.ts";
 import { postSettings } from "./post/postSettings.ts";
+import { SpeedFeel } from "./post/speedBlur.ts";
 import type { QualityProfile } from "./quality.ts";
 import { FAR_BEYOND_FOG, FOG_NEAR, horizonFog } from "./sky.ts";
 import { hazeWalls } from "./fogTint.ts";
@@ -87,6 +88,7 @@ export class Stage {
   readonly camera = new PerspectiveCamera(65, 1, 1);
   private readonly sun = new DirectionalLight(SUN.color, SUN.intensity);
   private readonly post: PostChain | undefined;
+  private readonly speedFeel = new SpeedFeel();
   private timing: PassTiming = UNTIMED;
   private readonly ahead = new Vector3();
   private readonly focusPoint = new Vector3();
@@ -181,6 +183,21 @@ export class Stage {
     );
     this.sun.target.position.copy(this.focusPoint);
     this.sun.position.copy(this.focusPoint).addScaledVector(SUN_DIRECTION, SUN_DISTANCE);
+  }
+
+  driveSpeedFeel(speedShare: number, boost: boolean, dt: number, reducedMotion: boolean): number {
+    this.speedFeel.update(speedShare, boost, dt, reducedMotion);
+    this.setSpeedBlur(this.speedFeel.blur);
+    this.setBoostGrade(this.speedFeel.grade);
+    return this.speedFeel.grade;
+  }
+
+  setSpeedBlur(strength: number): void {
+    this.post?.setSpeedBlur(strength);
+  }
+
+  setBoostGrade(grade: number): void {
+    this.post?.setBoostGrade(grade);
   }
 
   async warm(textures: readonly Texture[]): Promise<void> {

@@ -92,7 +92,7 @@ import { CarPredictor, TrafficTrack } from "../net/prediction.ts";
 import type { ConnectionStatus } from "../net/socket.ts";
 import { Roster, readSnapshot, type RemoteCab } from "../net/worldModel.ts";
 import { platform } from "../platform/index.ts";
-import { cabLabels } from "../render/cabSize.ts";
+import { cabLabels, DOUBLE_DECKER_SCALE } from "../render/cabSize.ts";
 import type { CameraDrive } from "../render/chaseCamera.ts";
 import { toScene } from "../render/coords.ts";
 import { Fauna } from "../render/fauna/fauna.ts";
@@ -100,8 +100,9 @@ import { DestinationBeacon, GuideArrow, PickupRing } from "../render/markers.ts"
 import { cabSize } from "../render/models/car.ts";
 import { CUSTOMER_HEX } from "../render/models/people.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
+import { TurnSigns } from "../render/turnSigns.ts";
 import { Stage } from "../render/stage.ts";
-import type { CabFx } from "../render/vfx/cabFx.ts";
+import { BoostTint } from "../ui/boostTint.ts";
 import { BumpWatch, type Bump, type HitKind } from "../render/vfx/comicWords.ts";
 import type { TrafficPose } from "../render/trafficPoses.ts";
 import type { CabPose } from "../render/worldView.ts";
@@ -121,20 +122,20 @@ import type { ResultsExtras } from "../ui/resultsCard.ts";
 import { TouchControls } from "../ui/touchControls.ts";
 import { Boarding } from "./boarding.ts";
 import { hailTarget } from "./chatter.ts";
-import { CabFeel } from "./cabFeel.ts";
+import { CabFeel, type BoostCues } from "./cabFeel.ts";
 import { CoinRun } from "./coinRun.ts";
 import { GameAudio } from "./gameAudio.ts";
 import { LevelScene, loadLevel, nextPaint, type LoadedLevel } from "./levelScene.ts";
 import { MAX_STEPS_PER_FRAME } from "./lessonSession.ts";
 import { OwnCab } from "./ownCab.ts";
 import type { MatchConnector, MatchLink } from "./partyRounds.ts";
+import type { PlateAnchor } from "../render/plates.ts";
 import { Presentation } from "./presentation.ts";
 import { PropBreaks } from "./propBreaks.ts";
 import { StreetSmash, smashersFrom, type SmashingCab } from "./streetSmash.ts";
 
 const HUD_BADGE_PIXELS = 72;
 const BURST_HEIGHT = 2.2;
-const DOUBLE_DECKER_SCALE = 1.2;
 const POP = ["#ff5a3c", "#ffd23f", "#ffffff", "#3dff7a"];
 const TOP_SPEED_FACTOR = 1.25;
 const BUZZ_SHORT = 25;
@@ -190,12 +191,15 @@ export class Match {
   private feel: CabFeel | undefined;
   private fauna: Fauna | undefined;
   private world: CollisionWorld | undefined;
+  private readonly groundHeight = (x: number, y: number, z: number): number =>
+    this.world?.groundHeight(x, y, z) ?? z;
   private props: PropBreaks | undefined;
   private city: CityData | undefined;
   private loaded: CityEventsResponse | undefined;
   private eventsAnnounced = false;
   private dropoffs: Vec2[] = [];
   private hud: Hud | undefined;
+  private boostTint: BoostTint | undefined;
   private show: Presentation | undefined;
   private loading: LoadingScreen | undefined;
   private touch: TouchControls | undefined;
@@ -207,12 +211,13 @@ export class Match {
   private readonly nitroGauge = new NitroGauge();
   private readonly arrow = new GuideArrow(loadGuideArrow());
   private personalGps = loadGps();
-  private beacon = new DestinationBeacon();
-  private pickupRing = new PickupRing();
+  private beacon: DestinationBeacon | undefined;
+  private pickupRing: PickupRing | undefined;
   private passengerColor: string | undefined;
   private passengerName: string | undefined;
   private readonly navigator = new Navigator();
   private routeRibbon: RouteRibbon | undefined;
+  private turnSigns: TurnSigns | undefined;
   private routeRevision = -1;
   private predictor: CarPredictor | undefined;
   private trafficTrack: TrafficTrack | undefined;
@@ -281,6 +286,13 @@ export class Match {
 
     const scene = new LevelScene(level, world, this.kit);
     this.scene = scene;
+    const markerEffects = {
+      vfx: quality.vfx,
+      reducedMotion: scene.reducedMotion,
+      bloom: quality.post === "full",
+    };
+    const beacon = (this.beacon = new DestinationBeacon(undefined, markerEffects));
+    const pickupRing = (this.pickupRing = new PickupRing(undefined, markerEffects));
     this.feel = new CabFeel(scene, this.audio.sound);
     this.minimap = new Minimap(city, level.events);
     this.hud = new Hud({
@@ -290,14 +302,20 @@ export class Match {
       badge: personaBadge(parsedPersona(this.loadout.persona), HUD_BADGE_PIXELS, this.kit),
       onPrompt: () => this.startShift(),
     });
-    this.show = new Presentation(this.hud, this.audio.sound, Boolean(this.setup.party));
+    this.show = new Presentation(
+      this.hud,
+      this.audio.sound,
+      Boolean(this.setup.party),
+      scene.plates,
+    );
     this.touch = new TouchControls(this.touchPad);
+    const tint = (this.boostTint = new BoostTint(quality.post === "off"));
     this.container.replaceChildren(
       el(
         "div",
         { class: "game" },
         scene.canvas,
-        el("div", { class: "game-vignette" }),
+        tint.root,
         this.touch.root,
         this.hud.root,
         this.touch.rotateOverlay,
@@ -322,6 +340,9 @@ export class Match {
       popups: this.popups,
       particles: scene.worldView.particles,
       effects: () => this.scene?.effects,
+      reducedMotion: scene.reducedMotion,
+      vfx: quality.vfx,
+      shadows: quality.shadowMapSize > 0,
     });
     this.smash = new StreetSmash({
       streetLife: scene.cityView.streetLife,
@@ -331,8 +352,8 @@ export class Match {
       effects: () => this.scene?.effects,
       particles: scene.worldView.particles,
       shake: (amount) => this.scene?.camera.kick(0, amount),
+      chunks: scene.effects.debris,
       vfx: quality.vfx,
-      shadows: quality.shadowMapSize > 0,
     });
     this.props = new PropBreaks(city, world, scene, this.smash);
     this.boarding = new Boarding({
@@ -348,17 +369,30 @@ export class Match {
       (x, y, fromZ) => world.groundHeight(x, y, fromZ),
       scene.reducedMotion,
     );
+    this.turnSigns = new TurnSigns(
+      (x, y, fromZ) => world.groundHeight(x, y, fromZ),
+      (x, y, radius) => !world.isBlocked(x, y, radius),
+      scene.reducedMotion,
+    );
+    const { director } = scene.effects;
+    director.measure(this.routeRibbon.mesh, "route ribbon");
+    director.measure(this.turnSigns.mesh, "turn signs");
+    director.measure(beacon.root, "beacon");
+    director.measure(pickupRing.root, "pickup ring");
+    director.measure(this.coinRun.view.root, "coins");
+    director.measure(this.smash.shards.mesh, "shards");
     scene.stage.scene.add(
       this.fauna.root,
       this.arrow.root,
       this.routeRibbon.mesh,
-      this.beacon.root,
-      this.pickupRing.root,
+      this.turnSigns.mesh,
+      beacon.root,
+      pickupRing.root,
       scene.effects.root,
       this.coinRun.view.root,
-      this.smash.chunks.mesh,
       this.smash.shards.mesh,
       scene.words.root,
+      scene.plates.root,
     );
     this.ownCab = new OwnCab(scene, this.loadout, () => ({
       persona: parsedPersona(this.roster.get(this.selfNet)?.persona ?? this.loadout.persona),
@@ -416,9 +450,10 @@ export class Match {
     this.coinRun?.dispose();
     this.smash?.dispose();
     this.routeRibbon?.dispose();
-    this.beacon.dispose();
+    this.turnSigns?.dispose();
+    this.beacon?.dispose();
     this.arrow.dispose();
-    this.pickupRing.dispose();
+    this.pickupRing?.dispose();
     this.fauna?.dispose();
     this.minimap?.dispose();
     this.scene?.dispose();
@@ -621,7 +656,12 @@ export class Match {
           if (after.gold > before.gold) this.shiftGold += 1;
           this.shiftCoins += event.stampCoins;
         }
-        this.show?.dropoff(this.time, event, stampText);
+        this.show?.dropoff(
+          this.time,
+          event,
+          this.plateAnchor(this.dropoffs[event.landmark]),
+          stampText,
+        );
         const followUp = dropoffFollowUp(event, (index) => this.landmarkName(index));
         if (followUp.resetCombo) hud.resetCombo();
         if (followUp.toast) hud.toast(followUp.toast);
@@ -801,7 +841,14 @@ export class Match {
       landmark?.name ?? "the destination",
       event.passenger,
       event.stops,
+      this.plateAnchor(customer && from),
     );
+  }
+
+  private plateAnchor(at: Vec2 | undefined): PlateAnchor {
+    const cab = this.predictor?.state;
+    const [x, y] = at ?? [cab?.x ?? 0, cab?.y ?? 0];
+    return { x, y, z: this.world?.groundHeight(x, y) ?? cab?.z ?? 0 };
   }
 
   private customerColor(id: number): string | undefined {
@@ -989,7 +1036,7 @@ export class Match {
       this.seq += 1;
       const before = speedOf(predictor.state);
       const step = predictor.applyInput(this.seq, input);
-      this.feel?.wall(step.hitWall, before, predictor.state, this.time, this.selfNet);
+      this.feel?.step(step, before, predictor.state, this.time, this.selfNet);
       this.link?.send({ t: "input", seq: this.seq, ...input });
       this.lastInput = input;
       if (!this.setup.party) this.reportFirstDrive(input.throttle);
@@ -1027,6 +1074,7 @@ export class Match {
     ownRig.root.visible = Boolean(this.predictor);
     const state = this.predictor?.state;
     const braking = this.lastInput.handbrake || (this.lastInput.throttle < 0 && forward > 0.5);
+    const bodyScale = ownEffects.includes("doubleDecker") ? DOUBLE_DECKER_SCALE : 1;
     ownCab.place(
       pose,
       dt,
@@ -1039,7 +1087,7 @@ export class Match {
         drifting: state?.drifting ?? false,
       },
       worldView.spinAngle(ownEffects, this.time),
-      ownEffects.includes("doubleDecker") ? DOUBLE_DECKER_SCALE : 1,
+      bodyScale,
     );
     const own: CabPose | undefined = this.predictor
       ? {
@@ -1094,7 +1142,7 @@ export class Match {
       ownCar && this.spec && { ...ownCar, radius: this.spec.radius },
       this.time,
     );
-    this.coinRun?.draw(this.time);
+    this.coinRun?.draw(this.time, stage.camera.position);
     this.smash?.update(this.time, dt, smashers, stage.camera.position);
 
     const speed = this.predictor ? speedOf(this.predictor.state) : 0;
@@ -1154,22 +1202,27 @@ export class Match {
     );
     if (destination) {
       const [x, y] = destination.position;
-      this.beacon.show(
+      this.beacon?.show(
         x,
         y,
         world.groundHeight(x, y),
         dropoffLabel(destination.landmark.name, metres),
       );
     } else {
-      this.beacon.hide();
+      this.beacon?.hide();
     }
-    this.beacon.animate(this.time);
+    this.beacon?.animate(this.time, stage.camera.position);
     this.showPickupRing(position, hailing, world);
     this.scene?.cityView.animate(this.time, stage.camera.position);
     this.fauna?.update(this.time, own, stage.camera.position, worldView.carThreats);
+    scene.effects.watchRemotes(remotes.values(), this.groundHeight);
+    scene.effects.bodyScale = bodyScale;
     scene.effects.update(pose, fx, dt, stage.camera, stage.height);
     this.scene?.words.update(this.time, stage.camera);
+    this.scene?.plates.update(this.time, stage.camera);
 
+    const cues = feel.boostCues(fx, Math.abs(speed) / (this.spec?.maxSpeed || Infinity), dt);
+    this.boostTint?.set(cues.grade);
     stage.focus(ownRig.root.position);
     stage.render();
 
@@ -1197,7 +1250,7 @@ export class Match {
       airborne: state?.airborne ?? false,
     });
     this.audio.sound.tick();
-    this.updateHud(hud, dt, speed, destination?.landmark, self, fogged, fx, waiting.length);
+    this.updateHud(hud, dt, speed, destination?.landmark, self, fogged, cues, waiting.length);
     minimap.draw({
       position,
       heading: pose.heading,
@@ -1267,10 +1320,10 @@ export class Match {
     world: CollisionWorld,
   ): void {
     if (!customer || Math.hypot(customer.x - cx, customer.y - cy) > CLOSE_RANGE) {
-      this.pickupRing.hide();
+      this.pickupRing?.hide();
       return;
     }
-    this.pickupRing.show(
+    this.pickupRing?.show(
       customer.x,
       customer.y,
       world.groundHeight(customer.x, customer.y),
@@ -1289,16 +1342,20 @@ export class Match {
 
   private showRoute(along: number | undefined, z: number, carrying: boolean): void {
     const ribbon = this.routeRibbon;
-    if (!ribbon) return;
+    const signs = this.turnSigns;
+    if (!ribbon || !signs) return;
     if (along === undefined) {
       this.routeRevision = -1;
+      signs.setRoute(undefined, z);
       return ribbon.hide();
     }
     if (this.navigator.revision !== this.routeRevision) {
       this.routeRevision = this.navigator.revision;
       ribbon.setRoute(this.navigator.route?.points, z);
+      signs.setRoute(this.navigator.route?.points, z);
     }
     ribbon.update(this.time, along, carrying);
+    signs.update(this.time, along);
   }
 
   private ownPose(city: CityData, world: CollisionWorld): Pose {
@@ -1322,7 +1379,7 @@ export class Match {
     destination: Landmark | undefined,
     self: SelfState | undefined,
     fogged: boolean,
-    fx: CabFx,
+    cues: BoostCues,
     waiting: number,
   ): void {
     const fare = self?.fare;
@@ -1376,8 +1433,8 @@ export class Match {
         boardRows(this.snapshot?.board ?? [], this.roster, this.selfNet, this.snapshot?.crown?.net),
       boardShown: mode.guides,
       fogged,
-      boost: fx.boost,
-      speedLines: fx.speedLines,
+      boost: cues.hudBoost,
+      speedLines: cues.speedLines,
     });
     hud.setPrompt(
       !this.setup.party &&

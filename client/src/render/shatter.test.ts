@@ -1,3 +1,4 @@
+import type { ColorRepresentation } from "three";
 import { describe, expect, it } from "vitest";
 import { AD_FACES } from "@taxiworld/shared";
 import { PROP_BODIES, PropGrid } from "./propHits.ts";
@@ -87,7 +88,9 @@ describe("shatterChunks", () => {
   });
 
   it("uses only the prop's colours", () => {
-    const colours = new Set(BREAK_RECIPES.phone_box.parts.map((part) => part.color));
+    const colours = new Set<ColorRepresentation>(
+      BREAK_RECIPES.phone_box.parts.map((part) => part.color),
+    );
     const chunks = shatterChunks("phone_box", IMPACT, 1, seeded());
     expect(chunks.every((chunk) => colours.has(chunk.color))).toBe(true);
   });

@@ -19,7 +19,9 @@ import { deviceTraits, selectQuality, type QualityProfile } from "../render/qual
 import type { PersonaKit } from "../render/persona/kit.ts";
 import { Stage } from "../render/stage.ts";
 import { CabEffects } from "../render/vfx/cabEffects.ts";
+import { Plates } from "../render/plates.ts";
 import { ComicWords } from "../render/vfx/comicWords.ts";
+import { waterSurface } from "../render/waterSurface.ts";
 import { WorldView } from "../render/worldView.ts";
 import { el } from "../ui/dom.ts";
 import type { LoadingScreen } from "../ui/loadingScreen.ts";
@@ -78,7 +80,9 @@ export class LevelScene {
   readonly camera: CameraDirector;
   readonly worldView: WorldView;
   readonly effects: CabEffects;
+  readonly waterSurface: (x: number, y: number) => number;
   readonly words: ComicWords;
+  readonly plates: Plates;
   readonly dynamic = new Group();
   readonly reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   private disposed = false;
@@ -104,6 +108,7 @@ export class LevelScene {
       this.cityView.surface.surfaceHeight,
       this.cityView.cameraObstacles,
     );
+    this.waterSurface = waterSurface(city.areas, this.cityView.surface, city.terrain.waterLevel);
     this.worldView = new WorldView(
       world,
       city.roads,
@@ -113,8 +118,19 @@ export class LevelScene {
       events,
       this.cityView.streetLife.grid,
     );
-    this.effects = new CabEffects(quality, this.worldView.particles);
+    this.effects = new CabEffects(
+      quality,
+      this.worldView.particles,
+      Math.random,
+      this.reducedMotion,
+      (x, y, z, out) => world.groundAt(x, y, z, out),
+    );
+    this.worldView.onCheer = (id, x, y, z, distance) =>
+      this.effects.pops.offer(id, x, y, z, distance);
     this.words = new ComicWords(this.reducedMotion);
+    this.plates = new Plates(this.reducedMotion);
+    this.effects.director.measure(this.plates.root, "world plates");
+    this.effects.director.measure(this.words.root, "words");
     this.stage.scene.add(this.cityView.root, this.worldView.root, this.dynamic);
     exposeStats(this.stage, this.worldView);
     window.addEventListener("resize", this.onResize);
@@ -122,9 +138,9 @@ export class LevelScene {
 
   async warm(): Promise<void> {
     this.world.insideBuilding(0, 0);
-    const words = await this.words.prepare();
+    const textures = (await Promise.all([this.words.prepare(), this.plates.prepare()])).flat();
     if (this.disposed) return;
-    await this.stage.warm(words);
+    await this.stage.warm(textures);
     if (this.disposed) return;
     this.stage.render();
   }
@@ -133,6 +149,7 @@ export class LevelScene {
     this.effects.expire();
     this.worldView.particles.expire();
     this.words.expire();
+    this.plates.expire();
   }
 
   dispose(): void {
@@ -141,6 +158,7 @@ export class LevelScene {
     this.camera.dispose();
     this.effects.dispose();
     this.words.dispose();
+    this.plates.dispose();
     this.worldView.dispose();
     this.cityView.dispose();
     this.stage.dispose();

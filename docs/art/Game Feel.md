@@ -9,28 +9,28 @@ tags:
 
 # Game Feel
 
-Presentation layer that makes a shift feel like an arcade run: the cab body on springs, the start ceremony, pickup and drop-off moments, the results card, the loading screen and procedural audio. Targets the GO!, PICK UP and DROP-OFF COMPLETE panels of `docs/gdd/reference/storyboard.png`. Wiring lives in [[Client]]; HUD and VFX basics in [[UI and VFX]].
+Presentation layer that makes a shift feel like an arcade run: the cab body on springs, the start ceremony, pickup and drop-off moments, the results card, the loading screen and procedural audio. Targets the GO!, PICK UP and drop-off panels of `docs/gdd/reference/storyboard.png` (PICK UP and DROP-OFF are world plates now, see [[UI and VFX#World plates]]). Wiring lives in [[Client]]; HUD and VFX basics in [[UI and VFX]].
 
 > [!info] Rules of thumb
 > Nothing here touches gameplay or the server clock. Input is held back for at most 1.2 s (first shift only). Everything respects `prefers-reduced-motion` and the quality profile.
 
 ## Modules
 
-| Module                    | Kind | Role                                                                                                      |
-| ------------------------- | ---- | --------------------------------------------------------------------------------------------------------- |
-| `render/suspension.ts`    | pure | `Spring` (semi-implicit, sub-stepped) and `BodyDynamics`: pose samples → roll, pitch, heave, squash       |
-| `game/ceremony.ts`        | pure | Countdown plan and frame, swoop path, camera punch envelope                                               |
-| `game/presentation.ts`    | pure | `countUp`, `fareQuote`, `dropoffBreakdown`, `CalloutQueue`, results reveal schedule                       |
-| `game/speech.ts`          | pure | Speech line pools, `SpeechPicker` (stable per customer, no back-to-back repeats), `hailShown` rhythm      |
-| `audio/gearbox.ts`        | pure | Five-gear engine pitch with hysteresis and throttle load                                                  |
-| `audio/sequencer.ts`      | pure | 4-bar music loop (bass, drums, arpeggio) as 16th-note events                                              |
-| `render/cameraMoments.ts` | glue | Intro swoop and punch-in applied **after** `CameraDirector.update` (the chase camera itself is untouched) |
-| `play/presentation.ts`    | glue | `Presentation`: owns ceremony, callouts, speech bubbles, camera moments and sound cues for `Match`        |
-| `ui/callouts.ts`          | glue | Countdown beats, PICK UP / DROP-OFF COMPLETE callouts, `aria-live` announcer                              |
-| `ui/speechBubbles.ts`     | glue | World-anchored DOM bubbles (projected each frame)                                                         |
-| `ui/resultsCard.ts`       | glue | Staged results card                                                                                       |
-| `ui/loadingScreen.ts`     | glue | Logo, London card, progress bar, rotating tips                                                            |
-| `audio/sound.ts`          | glue | WebAudio graph: engine, screech, cues, music bus with ducking                                             |
+| Module                    | Kind | Role                                                                                                            |
+| ------------------------- | ---- | --------------------------------------------------------------------------------------------------------------- |
+| `render/suspension.ts`    | pure | `Spring` (semi-implicit, sub-stepped) and `BodyDynamics`: pose samples → roll, pitch, heave, squash             |
+| `game/ceremony.ts`        | pure | Countdown plan and frame, swoop path, camera punch envelope                                                     |
+| `game/presentation.ts`    | pure | `countUp`, `fareQuote`, `dropoffBreakdown`, `CalloutQueue`, results reveal schedule                             |
+| `game/speech.ts`          | pure | Speech line pools, `SpeechPicker` (stable per customer, no back-to-back repeats), `hailShown` rhythm            |
+| `audio/gearbox.ts`        | pure | Five-gear engine pitch with hysteresis and throttle load                                                        |
+| `audio/sequencer.ts`      | pure | 4-bar music loop (bass, drums, arpeggio) as 16th-note events                                                    |
+| `render/cameraMoments.ts` | glue | Intro swoop and punch-in applied **after** `CameraDirector.update` (the chase camera itself is untouched)       |
+| `play/presentation.ts`    | glue | `Presentation`: owns ceremony, callouts, speech bubbles, camera moments and sound cues for `Match`              |
+| `ui/callouts.ts`          | glue | Countdown beats, the drop-off tally and mission callouts, `aria-live` announcer (also used for the pickup line) |
+| `ui/speechBubbles.ts`     | glue | World-anchored DOM bubbles (projected each frame)                                                               |
+| `ui/resultsCard.ts`       | glue | Staged results card                                                                                             |
+| `ui/loadingScreen.ts`     | glue | Logo, London card, progress bar, rotating tips                                                                  |
+| `audio/sound.ts`          | glue | WebAudio graph: engine, screech, cues, music bus with ducking                                                   |
 
 ## Cab body dynamics
 
@@ -86,14 +86,18 @@ gantt
 
 Close, Far and Further lean with the cab's lateral acceleration (the suspension's smoothed forward speed × yaw rate, so the lean is the same at any frame rate): 0.004 rad per m/s², capped at 3°, faded in between 4 and 10 m/s so walking pace does not jitter, and spring-smoothed (stiffness 40, damping 10). The camera rolls with the body, so the horizon tilts against the turn. The roll is zero when airborne, when reversing and with reduced motion. Hood and Cockpit are mounted and do not roll. The rule is `chaseRollTarget` in `render/chaseCamera.ts`.
 
+## Boost onset kick
+
+On the one frame a dash or a nitro boost starts (`CabFx.onset`), `CabFeel` calls the chase camera's existing `kick(1, 0.35)`. The kick is momentary: it adds up to 9° (`KICK_FOV`) and decays at 3.5/s (`KICK_DECAY`), on top of the 50° to 56° speed range, so near top speed the field of view briefly peaks at about 65° and settles back within a second. Nitro used to give no kick, only a dash did; both now do, by decision, and a nitro started in the tail of a dash kicks again. With reduced motion there is no kick at all. The camera itself is unchanged. The rest of the onset ([[UI and VFX#Boost onset]]) fires on the same frame.
+
 ## Pickup and drop-off moments
 
-| Moment   | Callout                                                                                          | World                                    | Camera                           | Sound                 |
-| -------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------- | -------------------------------- | --------------------- |
-| Pickup   | "PICK UP!" + fare quote (`5 + distance × 0.02`) + destination, 1.9 s                             | sparkles, door swing                     | punch-in (FOV −10 %, dolly 12 %) | horn, music ducks     |
-| Drop-off | "DROP-OFF COMPLETE!", rating stamp, rows Fare / Style tips / Time bonus / Total counting up, 3 s | coins + confetti (more on Speedy), cheer | punch-in                         | ka-ching, music ducks |
+| Moment   | Callout                                                                                                                  | World                                                                                          | Camera                           | Sound                 |
+| -------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- | -------------------------------- | --------------------- |
+| Pickup   | world plate "PICK UP!" + fare quote (`5 + distance × 0.02`) + destination, 1.9 s ([[UI and VFX#World plates]])           | sparkles, door swing                                                                           | punch-in (FOV −10 %, dolly 12 %) | horn, music ducks     |
+| Drop-off | world plate "DROP-OFF!" + total, then the HUD rating stamp, rows Fare / Style tips / Time bonus / Total counting up, 3 s | coins + confetti (more on Speedy), crowd cheer with star pops ([[UI and VFX#Secondary beats]]) | punch-in                         | ka-ching, music ducks |
 
-`CalloutQueue`: a higher priority callout (drop-off) interrupts, equal ones queue (max 2 waiting). Style tips come from the last snapshot's `fare.tips`. Every callout is also announced through an `aria-live="assertive"` region.
+`CalloutQueue`: a higher priority callout (drop-off) interrupts, equal ones queue (max 2 waiting). Style tips come from the last snapshot's `fare.tips`. Every callout is also announced through an `aria-live="assertive"` region, and so is the pickup, which has no callout any more.
 
 On desktop the drop-off panel sits right of the cab (storyboard panel 9); on touch it is centred and scaled.
 
@@ -104,21 +108,21 @@ World-anchored DOM bubbles with original, London-flavoured lines:
 | Pool     | When                                                           | Lines (sample)                                     |
 | -------- | -------------------------------------------------------------- | -------------------------------------------------- |
 | `hail`   | the customer the arrow points at, within 90 m, 2 s every 4.5 s | "TAXI!", "Over here, love!", "I'm late for tea!"   |
-| `board`  | beside the cab as the PICK UP callout fades                    | "Let's go!", "Beat the clock!", "Step on it, guv!" |
+| `board`  | beside the cab as the PICK UP plate leaves                     | "Let's go!", "Beat the clock!", "Step on it, guv!" |
 | `thanks` | beside the cab as the drop-off callout fades                   | "Cheers, drive!", "Ta very much!"                  |
 
 ## Coins
 
 Server rules in [[Game Rules#Coins]]; the client side lives in `play/coinRun.ts` (glue), `render/coinView.ts` and `game/coinPrediction.ts` (pure).
 
-| Piece      | Look and feel                                                                                                                                                                                                                    |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Coin       | 1.24 m gold disc, "£" on both faces (the parcel-pop coin texture, UVs laid flat so it reads upright), rim emissive 2.2 so it catches the high-threshold bloom; spins at 3.2 rad/s and bobs 0.12 m, phase-shifted along the trail |
-| Ring       | the same coins on a 1.6 m hoop plus a thin glowing torus, facing along the road or ramp, drawn while any coin of it is left                                                                                                      |
-| Collect    | coin sprite flips up, 9 gold sparks, a world-anchored "+£0.20" popup (0.9 s, rises 1.6 m, fades from 55 %), two-note square "ding" whose pitch rises 6 % per coin in a quick streak (≤ 1.2 s apart, capped at 8 steps)           |
-| Rivals     | 8 pale-gold sparks where a nearby cab took a coin                                                                                                                                                                                |
-| Bonus      | TRAIL BONUS tip panel (+£1.00), a green popup over the group, rising four-note arpeggio, music ducks 0.6 s                                                                                                                       |
-| Money tick | the HUD money climbs to the new amount (10 /s exponential, at least £2/s) in taxi yellow and 12 % larger while it is still counting; drops (new shift) snap at once                                                              |
+| Piece      | Look and feel                                                                                                                                                                                                                                                                                       |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Coin       | 1.24 m bevelled gold lathe coin (16 segments, 192 triangles): a rim with emissive 2.2 so it catches the high-threshold bloom, and an embossed "£" on both faces; spins at 3.2 rad/s and bobs 0.12 m, phase-shifted along the trail. About one coin in six carries a star glint ([[UI and VFX#VFX]]) |
+| Ring       | the same coins on a 1.6 m ring inside a visual-only hoop of 2.42 m (a 0.16 m tube with 12 glowing bulbs), facing along the road or ramp, drawn while any coin of it is left                                                                                                                         |
+| Collect    | coin sprite flips up, 9 gold sparks, a world-anchored "+£0.20" popup (0.9 s, rises 1.6 m, fades from 55 %), two-note square "ding" whose pitch rises 6 % per coin in a quick streak (≤ 1.2 s apart, capped at 8 steps)                                                                              |
+| Rivals     | 8 pale-gold sparks where a nearby cab took a coin                                                                                                                                                                                                                                                   |
+| Bonus      | TRAIL BONUS tip panel (+£1.00), a green popup over the group, rising four-note arpeggio, music ducks 0.6 s                                                                                                                                                                                          |
+| Money tick | the HUD money climbs to the new amount (10 /s exponential, at least £2/s) in taxi yellow and 12 % larger while it is still counting; drops (new shift) snap at once                                                                                                                                 |
 
 ### Prediction
 
@@ -134,16 +138,16 @@ Events are sent before the snapshot of the same tick, so a confirmation never ar
 
 Trees, lamp posts, phone boxes, post boxes, benches, bus stops and planters (the ~5,100 street-life props) shatter when any cab drives into them: your own (predicted pose), remote cabs (interpolated) and traffic. It is **purely cosmetic and local**: no server message, no physics, no money. The server's smashables (stall, bin, bollard) keep their own server-driven break and Smash tip; scatter never places props within 1.5 m of them, so the two never overlap.
 
-| Step    | Rule                                                                                                                                                                                                                                                                                                              |
-| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Hit     | `PropGrid` (8 m spatial grid): centre distance < 0.75 × cab radius + the prop's trunk/body radius (`PROP_BODIES`: tree 0.45–0.6, lamp 0.3, phone box 0.65, bench 0.9, bus stop 1.4 m), unless the cab flies higher than the prop                                                                                  |
-| Hide    | the `BatchedMesh` instance is hidden (`StreetLife.setBroken`), combined with the distance cull                                                                                                                                                                                                                    |
-| Chunks  | `shatterChunks`: 12–28 low-poly chunks per prop × quality `vfx`, at least 4, coloured and placed by part (leaves high and green, trunk low and brown; lamp glass glow + black iron + gold; phone box red panels + glass), thrown up 3–8 m/s, outwards 2–6 m/s and along the cab's velocity (45 % of up to 25 m/s) |
-| Physics | `ChunkPool`: one `InstancedMesh` of dodecahedra, gravity 20 m/s², bounce 0.35 on the prop's ground height, friction 0.7, tumbling spin; 1.6–2.4 s life, shrinking over the last 0.4 s; capacity 480 × `vfx` (oldest recycled)                                                                                     |
-| Feel    | dust puff (`CabEffects.debrisPuff`); own cab: crunch (wood thunk, glass tinkle or metal clank), camera shake 0.3 and a comic hit word ([[UI and VFX#Hit words]]); others within 60 m: the crunch at 35 %                                                                                                          |
-| Regrow  | after **45 s** the prop scales back in over 0.6 s with an ease-out-back overshoot (`ShatterClock`, `growScale`)                                                                                                                                                                                                   |
+| Step    | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hit     | `PropGrid` (8 m spatial grid): centre distance < 0.75 × cab radius + the prop's trunk/body radius (`PROP_BODIES`: tree 0.45–0.6, lamp 0.3, phone box 0.65, bench 0.9, bus stop 1.4 m), unless the cab flies higher than the prop                                                                                                                                                                                                                                                        |
+| Hide    | the `BatchedMesh` instance is hidden (`StreetLife.setBroken`), combined with the distance cull                                                                                                                                                                                                                                                                                                                                                                                          |
+| Chunks  | `shatterChunks`: 12–28 low-poly chunks per prop × quality `vfx`, at least 4, coloured and placed by part (leaves high and green, trunk low and brown; lamp glass glow + black iron + gold; phone box red panels + glass), thrown up 3–8 m/s, outwards 2–6 m/s and along the cab's velocity (45 % of up to 25 m/s)                                                                                                                                                                       |
+| Physics | `ChunkPool` in its `rock` shape, the pool `CabEffects.debris` that landings also use: one `InstancedMesh` of dodecahedra, gravity 20 m/s², bounce 0.35 on the prop's ground height, friction 0.7, tumbling spin; 1.6–2.4 s life, shrinking over the last 0.4 s; capacity `fxPools.debris` (49 / 20 / 14), shared and arbitrated by the effect director ([[UI and VFX#Effect budget]]), the least-lived chunk recycled when full. Ad-slot shards use their own 128 × `vfx` pool of boxes |
+| Feel    | dust puff (`CabEffects.debrisPuff`); own cab: crunch (wood thunk, glass tinkle or metal clank), camera shake 0.3 and a comic hit word ([[UI and VFX#Hit words]]); others within 60 m: the crunch at 35 %                                                                                                                                                                                                                                                                                |
+| Regrow  | after **45 s** the prop scales back in over 0.6 s with an ease-out-back overshoot (`ShatterClock`, `growScale`)                                                                                                                                                                                                                                                                                                                                                                         |
 
-Hits are tested once per rendered frame for every cab in the interest radius; a cab moving 30 m/s at 60 fps advances 0.5 m per frame, well inside the smallest reach. Chunk bursts use `Math.random`, so two clients see the same prop break but not the same debris.
+Hits are tested once per rendered frame for every cab in the interest radius; a cab moving 30 m/s at 60 fps advances 0.5 m per frame, well inside the smallest reach. The game feeds the chunk pools `Math.random`, so two clients see the same prop break but not the same debris; the dev camera stages feed a seeded generator so captures repeat.
 
 ## Results card
 
@@ -175,10 +179,10 @@ The music sequencer schedules 0.25 s ahead from the render loop and skips ahead 
 
 ## Reduced motion and quality
 
-| Setting                  | Effect                                                                                                                                          |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `prefers-reduced-motion` | no swoop, no punch-in, no shake, no chase roll, no shift-end glide; CSS animations off so callouts and GO! appear static; results shown at once |
-| Quality `vfx` scale      | confetti capacity and counts scale with the profile (desktop 1, phone 0.6, low 0.35)                                                            |
+| Setting                  | Effect                                                                                                                                                                                                                                                          |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `prefers-reduced-motion` | no swoop, no punch-in, no shake, no chase roll, no shift-end glide, no boost kick, pop, colour shift or blur floor and no speed lines; plates, rings, coins and markers hold still; CSS animations off so callouts and GO! appear static; results shown at once |
+| Quality `vfx` scale      | confetti capacity and counts scale with the profile (desktop 1, phone 0.6, low 0.35)                                                                                                                                                                            |
 
 > [!note] Cost
 > Own cab: +4 blur discs (only drawn above ~16 rad/s), +1 confetti `Points` buffer. Remote cabs: one spring set and matrix compose per cab per frame, no extra draw calls. Callouts and bubbles are a handful of DOM nodes updated only when their text or position changes.

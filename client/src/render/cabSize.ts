@@ -21,6 +21,7 @@ interface Band {
   high: number;
 }
 
+export const DOUBLE_DECKER_SCALE = 1.2;
 export const STOCK_HEIGHTS: Band = { low: 2.05, high: 2.4 };
 const STOCK_HALF_WIDTHS: Band = { low: 1.08, high: 1.16 };
 const TAG_HEIGHT = 3.4;
@@ -48,7 +49,7 @@ function spareVariant(node: Object3D, model: Object3D): boolean {
   return false;
 }
 
-export function measureCab(model: Object3D): CabBounds {
+export function cabBox(model: Object3D): Box3 {
   model.updateMatrixWorld(true);
   const bounds = new Box3();
   const piece = new Box3();
@@ -57,6 +58,11 @@ export function measureCab(model: Object3D): CabBounds {
     node.geometry.computeBoundingBox();
     bounds.union(piece.copy(node.geometry.boundingBox!).applyMatrix4(node.matrixWorld));
   });
+  return bounds;
+}
+
+export function measureCab(model: Object3D): CabBounds {
+  const bounds = cabBox(model);
   return {
     height: bounds.max.y,
     halfWidth: Math.max(bounds.max.z, -bounds.min.z),

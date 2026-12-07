@@ -1,6 +1,7 @@
 import {
   defaultPersona,
   encodePersona,
+  type CarId,
   type CityEvent,
   type CollisionWorld,
   type CustomerView,
@@ -15,7 +16,7 @@ import { buildCar, PARKED } from "../render/models/car.ts";
 import type { Passenger } from "../render/passengers.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
 import type { PropGrid } from "../render/propHits.ts";
-import { WorldView, type Jumper } from "../render/worldView.ts";
+import { WorldView, type Jumper, type WorldViewFrame } from "../render/worldView.ts";
 import type { CameraShot } from "./cameraParams.ts";
 
 type Placement = readonly [x: number, y: number, heading: number];
@@ -78,6 +79,10 @@ const TABLEAUX: Record<CameraShot, Tableau> = {
     cab: [596, 657, -158],
     traffic: [],
   },
+  water: {
+    cab: [244, -520, 90],
+    traffic: [],
+  },
   fare: {
     cab: [38, -502, -92],
     rider: { customerId: 2, tint: "#ff3b30" },
@@ -98,7 +103,10 @@ export function cameraActors(
   fullCabBuilds: number,
   kit: PersonaKit,
   events: readonly CityEvent[],
+  eye: Vector3,
   streetProps: PropGrid,
+  car: CarId,
+  exhaust: number,
 ) {
   const tableau = TABLEAUX[shot];
   const parked = placed(world, tableau.cab);
@@ -106,7 +114,10 @@ export function cameraActors(
   const door = riderDoor(cab, 1);
   const passenger = tableau.passenger;
   const persona = defaultPersona("male");
-  const rig = buildCar("cabbie", { persona, kit });
+  const rig = buildCar(car, { persona, kit }, "plain", {
+    ...DEFAULT_LOOK,
+    parts: { ...DEFAULT_LOOK.parts, exhaust },
+  });
   rig.root.position.set(cab.x, cab.z, -cab.y);
   rig.root.rotation.y = cab.heading;
   if (tableau.passenger) rig.swingDoor();
@@ -129,7 +140,8 @@ export function cameraActors(
 
   rig.root.updateMatrixWorld(true);
   const actors = new WorldView(world, roads, 0, fullCabBuilds, kit, events, streetProps);
-  actors.update({
+  const frame: WorldViewFrame = {
+    eye,
     time: CAPTURE_TIME,
     dt: 0,
     own: {
@@ -137,7 +149,7 @@ export function cameraActors(
       net: 0,
       vx: 0,
       vy: 0,
-      car: "cabbie",
+      car,
       persona: encodePersona(persona),
       tier: "plain",
       effects: [],
@@ -181,9 +193,23 @@ export function cameraActors(
     parcels: [],
     slicks: [],
     pigeons: [],
-  });
+  };
+  actors.update(frame);
   const root = new Group().add(rig.root, actors.root);
-  return { root, cab: rig.root, pose: cab, focus: new Vector3(cab.x, cab.z, -cab.y) };
+  return {
+    root,
+    cab: rig.root,
+    pose: cab,
+    rival: tableau.rival && placed(world, tableau.rival),
+    focus: new Vector3(cab.x, cab.z, -cab.y),
+    faceCamera: () => actors.update(frame),
+    cheer: (onCheer: NonNullable<WorldView["onCheer"]>) => {
+      actors.cheer(CAPTURE_TIME);
+      actors.onCheer = onCheer;
+      actors.update(frame);
+      actors.onCheer = undefined;
+    },
+  };
 }
 
 export function parkedCab(

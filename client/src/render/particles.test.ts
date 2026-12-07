@@ -72,6 +72,35 @@ describe("Particles uploads", () => {
   });
 });
 
+describe("Particles drawing", () => {
+  describe("without sparks", () => {
+    it("is not drawn", () => {
+      const particles = new Particles(4);
+      particles.update(STEP);
+      expect(particles.points.visible).toBe(false);
+    });
+  });
+
+  describe("when emitted before the frame's update", () => {
+    it("is already drawn", () => {
+      const particles = new Particles(4);
+      particles.emit(at.x, at.y, at.z, 0, 0, 0, "#ffffff", 1);
+      expect(particles.points.visible).toBe(true);
+    });
+  });
+
+  describe("when sparks live", () => {
+    it("is drawn until the last one dies", () => {
+      const particles = new Particles(4);
+      particles.emit(at.x, at.y, at.z, 0, 0, 0, "#ffffff", STEP * 1.5);
+      particles.update(STEP);
+      expect(particles.points.visible).toBe(true);
+      particles.update(STEP);
+      expect(particles.points.visible).toBe(false);
+    });
+  });
+});
+
 describe("Particles bursts", () => {
   function burstPositions(seed: number): number[] {
     const particles = new Particles(16, mulberry32(seed));
@@ -102,5 +131,39 @@ describe("Particles.expire", () => {
     particles.update(STEP);
     expect(particles.count).toBe(0);
     expect(particles.points.geometry.getAttribute("color").getX(0)).toBe(0);
+  });
+});
+
+describe("Particles draw range", () => {
+  const spark = (particles: Particles, life: number): void =>
+    particles.emit(0, 0, 0, 0, 0, 0, "#ffffff", life);
+
+  describe("when few particles live in a big pool", () => {
+    it("draws only up to the last live one", () => {
+      const particles = new Particles(1000);
+      spark(particles, 1);
+      spark(particles, 1);
+      particles.update(STEP);
+      expect(particles.points.geometry.drawRange.count).toBe(2);
+    });
+  });
+
+  describe("when the last particle dies", () => {
+    it("shrinks the range to what is left", () => {
+      const particles = new Particles(1000);
+      spark(particles, 1);
+      spark(particles, 0.05);
+      particles.update(STEP);
+      particles.update(0.1);
+      expect(particles.points.geometry.drawRange.count).toBe(1);
+    });
+  });
+
+  describe("when emitted before the update", () => {
+    it("is already inside the range", () => {
+      const particles = new Particles(1000);
+      spark(particles, 1);
+      expect(particles.points.geometry.drawRange.count).toBeGreaterThanOrEqual(1);
+    });
   });
 });

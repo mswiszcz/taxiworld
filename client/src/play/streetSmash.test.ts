@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Vector3 } from "three";
 import { adSlotProp, type AdSlot } from "@taxiworld/shared";
 import type { Sound } from "../audio/sound.ts";
+import { ChunkPool } from "../render/chunks.ts";
 import type { Particles } from "../render/particles.ts";
 import type { ScatterItem } from "../render/scatter.ts";
 import { PropGrid } from "../render/propHits.ts";
@@ -26,6 +27,7 @@ function smashRig(groundAt: (x: number, y: number) => number = () => 0, items: S
   const crunch = vi.fn();
   const shake = vi.fn();
   const debrisPuff = vi.fn();
+  const chunks = new ChunkPool(1, () => 0.5);
   const smash = new StreetSmash({
     streetLife: {
       items,
@@ -39,10 +41,10 @@ function smashRig(groundAt: (x: number, y: number) => number = () => 0, items: S
     effects: () => ({ debrisPuff }) as unknown as CabEffects,
     particles: { burst } as unknown as Particles,
     shake,
+    chunks,
     vfx: 1,
-    shadows: false,
   });
-  return { smash, hit, burst, crunch, shake, debrisPuff, setBroken, setGrowth };
+  return { smash, chunks, hit, burst, crunch, shake, debrisPuff, setBroken, setGrowth };
 }
 
 describe("StreetSmash.shatterSlot", () => {
@@ -135,6 +137,13 @@ describe("StreetSmash.reset", () => {
     expect(setGrowth).toHaveBeenLastCalledWith(0, 1);
   });
 
+  it("shows a hidden debris pool on the first break", () => {
+    const { smash, chunks } = smashRig(() => 0, [bench]);
+    chunks.mesh.visible = false;
+    smash.update(0, 0.016, [cabAt(0)], listener);
+    expect(chunks.mesh.visible).toBe(true);
+  });
+
   it("lets the same item break again", () => {
     const { smash, hit } = brokenBench();
     smash.reset();
@@ -144,9 +153,9 @@ describe("StreetSmash.reset", () => {
   });
 
   it("drops the flying debris", () => {
-    const { smash } = brokenBench();
+    const { smash, chunks } = brokenBench();
     smash.reset();
-    smash.update(0.1, 0.016, [], listener);
-    expect(smash.chunks.count).toBe(0);
+    chunks.update(0.016);
+    expect(chunks.count).toBe(0);
   });
 });

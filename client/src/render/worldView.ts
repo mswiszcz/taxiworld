@@ -31,7 +31,7 @@ import { parsedPersona } from "../game/parsedPersona.ts";
 import { fullBuilds, staleBuilds } from "./cabBuilds.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { ContactShadows, footprintOf, type Footprint } from "./contactShadows.ts";
-import { CrowdSpots, FIGURE_SCALE, crowdLod } from "./crowd.ts";
+import { CrowdSpots, FIGURE_HEIGHT, FIGURE_SCALE, PASSENGER_HEIGHT, crowdLod } from "./crowd.ts";
 import {
   Reactions,
   carsNear,
@@ -54,6 +54,7 @@ import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
 import { withVertexAo } from "./vertexAo.ts";
 import { InstanceLayer } from "./instanceLayer.ts";
 import { TrafficBrakes } from "./trafficBrake.ts";
+import { DOUBLE_DECKER_SCALE } from "./cabSize.ts";
 import { buildCar, glassMaterial, takeGlass } from "./models/car.ts";
 import {
   birdGeometry,
@@ -70,7 +71,8 @@ import {
   reflectSky,
   withBakedAo,
 } from "./models/parts.ts";
-import { CUSTOMER_HEX, customerMarkerGeometry, customerRingGeometry } from "./models/people.ts";
+import { CUSTOMER_HEX, customerRingGeometry } from "./models/people.ts";
+import { customerMarkerGeometry, customerMarkerMaterial, facingYaw } from "./models/peoplePin.ts";
 import { tintMaterial } from "./models/tint.ts";
 import { ShutZones } from "./eventLayout.ts";
 import {
@@ -84,7 +86,7 @@ import {
 import { TrafficPoses } from "./trafficPoses.ts";
 import { kerbside } from "./kerbside.ts";
 import { Particles } from "./particles.ts";
-import { PASSENGER_HEIGHT, SeatedPassengers, type Passenger } from "./passengers.ts";
+import { SeatedPassengers, type Passenger } from "./passengers.ts";
 import { DetailLevels, projectedHeight, SEATED_HEIGHT } from "./persona/detail.ts";
 import type { PersonaKit } from "./persona/kit.ts";
 import { RivalDrivers } from "./persona/rivals.ts";
@@ -163,27 +165,15 @@ export interface WorldViewFrame {
 }
 
 const SPIN_RATE = 14;
-const DOUBLE_DECKER_SCALE = 1.2;
 const SAME_LEVEL = 1.2;
 const FLOCK = 7;
 const PIGEON_HEIGHT = 4;
 const PIGEON_SMOOTHING = 12;
 const PARCEL_HEIGHT = 1.4;
 const SLICK_FADE = 2;
-const TRAIL_RATE: Record<CabTier, number> = { plain: 0, chrome: 0, gold: 22, royal: 50 };
-const TRAIL_COLORS: Record<CabTier, string[]> = {
-  plain: [],
-  chrome: [],
-  gold: ["#ffd86b", "#ffb42e"],
-  royal: ["#c39bff", "#ffd86b", "#ff7bd5"],
-};
-const LOOK_TRAIL_RATE = 26;
-const LOOK_TRAIL_FROM = 10;
-const LOOK_TRAIL_FULL = 22;
-const EXHAUST_COLORS = ["#ffcf3f", "#ff7a1a", "#ff3d00"];
 const CAB_FOOTPRINT: Footprint = { length: 4.4, width: 2.1 };
 const PERSON_FOOTPRINT: Footprint = { length: 0.8 * FIGURE_SCALE, width: 0.8 * FIGURE_SCALE };
-const HEAD_RISE = PASSENGER_HEIGHT * (FIGURE_SCALE - 1);
+const HEAD_RISE = FIGURE_HEIGHT - PASSENGER_HEIGHT;
 const MARKER_HEIGHT = 2.7 + HEAD_RISE;
 const EMBLEM_HEIGHT = 4.3 + HEAD_RISE;
 const STAMP_HEIGHT = 6 + HEAD_RISE;
@@ -283,6 +273,7 @@ export class WorldView {
   private readonly cabPlacement: Placed = { x: 0, y: 0, heading: 0 };
   private readonly cabFootprint: Footprint = { length: 0, width: 0 };
   private cheerUntil = 0;
+  onCheer: ((id: number, x: number, y: number, z: number, distance: number) => void) | undefined;
   private readonly customerRings: InstanceLayer;
   private readonly customerMarkers: InstanceLayer;
   private readonly emblems = new Map<EmblemKind, InstanceLayer>();
@@ -295,7 +286,6 @@ export class WorldView {
   private readonly glows: InstanceLayer;
   private readonly kerbPoints = new Map<number, Vec2>();
   private readonly pigeonPositions = new Map<number, [number, number]>();
-  private readonly trailDebt = new Map<number, number>();
   private readonly bodies = new Map<number, BodyDynamics>();
   private readonly tilts = new Map<number, TiltFollower>();
   private sampleAbove = 0;
@@ -349,9 +339,13 @@ export class WorldView {
       this.own(new MeshBasicMaterial({ transparent: true, opacity: 0.75, depthWrite: false })),
       { colored: true },
     );
-    this.customerMarkers = this.layer(customerMarkerGeometry(), this.own(new MeshBasicMaterial()), {
-      colored: true,
-    });
+    this.customerMarkers = this.layer(
+      customerMarkerGeometry(),
+      this.own(customerMarkerMaterial()),
+      {
+        colored: true,
+      },
+    );
     const parcelMap = parcelTexture();
     this.owned.push(parcelMap);
     this.parcels = this.layer(
@@ -547,7 +541,6 @@ export class WorldView {
       this.glows.push(cab.x, cab.z + 0.08, -cab.y, 0, pulse);
     }
     if (!own && cab.vip) this.drawEmblem("vip", frame, cab.x, cab.y, cab.z + 3.4, 1.2);
-    this.emitTrail(cab, frame.dt);
   }
 
   private drawDriver(cab: CabPose, body: Matrix4, frame: WorldViewFrame): void {
@@ -616,44 +609,6 @@ export class WorldView {
       this.bodies.delete(net);
       this.tilts.delete(net);
       this.driverLevels.forget(net);
-    }
-  }
-
-  private emitTrail(cab: CabPose, dt: number): void {
-    const turbo = cab.effects.includes("turbo");
-    const trail = cab.look.trail;
-    const speed = Math.hypot(cab.vx, cab.vy);
-    const lookRate = trail
-      ? LOOK_TRAIL_RATE *
-        Math.min(1, Math.max(0, (speed - LOOK_TRAIL_FROM) / (LOOK_TRAIL_FULL - LOOK_TRAIL_FROM)))
-      : 0;
-    const baseRate = Math.max(TRAIL_RATE[cab.tier], lookRate);
-    const rate = baseRate + (turbo ? 70 : 0);
-    if (rate === 0) return;
-    const debt = (this.trailDebt.get(cab.net) ?? 0) + rate * dt;
-    const count = Math.floor(debt);
-    this.trailDebt.set(cab.net, debt - count);
-    const cos = Math.cos(cab.heading);
-    const sin = Math.sin(cab.heading);
-    for (let i = 0; i < count; i++) {
-      const exhaust = turbo && (baseRate === 0 || i % 2 === 0);
-      const back = 2.4 + Math.random() * 0.3;
-      const side = (Math.random() - 0.5) * (exhaust ? 0.4 : 1.6);
-      const x = cab.x - cos * back - sin * side;
-      const y = cab.y - sin * back + cos * side;
-      const palette = exhaust ? EXHAUST_COLORS : trail ? [trail] : TRAIL_COLORS[cab.tier];
-      const color = palette[i % palette.length]!;
-      const push = exhaust ? 6 : 0.6;
-      this.particles.emit(
-        x,
-        cab.z + (exhaust ? 0.5 : 0.7 + Math.random() * 0.5),
-        -y,
-        -cos * push + (Math.random() - 0.5),
-        exhaust ? 0.4 : 0.6 + Math.random() * 0.4,
-        sin * push + (Math.random() - 0.5),
-        color,
-        exhaust ? 0.35 : cab.tier === "royal" ? 1.1 : 0.7,
-      );
     }
   }
 
@@ -846,7 +801,8 @@ export class WorldView {
       this.shadows.push(x, y, z, 0, PERSON_FOOTPRINT);
       if (cue.ring) this.customerRings.push(x, z + 0.18, -y, 0, 1, tint);
       if (cue.marker) {
-        this.customerMarkers.push(x, z + MARKER_HEIGHT + bob, -y, frame.time * 2, 1, tint);
+        const pinYaw = frame.eye ? facingYaw(frame.eye, x, -y) : frame.time * 2;
+        this.customerMarkers.push(x, z + MARKER_HEIGHT + bob, -y, pinYaw, 1, tint);
         const emblem = emblemFor(waiting.passenger);
         if (emblem) this.drawEmblem(emblem, frame, x, y, z + EMBLEM_HEIGHT + bob, 1);
         if (frame.stampCustomers.has(waiting.id)) {
@@ -976,6 +932,15 @@ export class WorldView {
         figure.y = clear.y;
         const z = this.world.groundHeight(clear.x, clear.y);
         figure.z = z;
+        if (reaction.mood === "cheer") {
+          this.onCheer?.(
+            member.id,
+            clear.x,
+            clear.y,
+            z,
+            Math.hypot(clear.x - cab.x, clear.y - cab.y),
+          );
+        }
         figure.yaw =
           reaction.facing ??
           (facesCab(reaction.mood)

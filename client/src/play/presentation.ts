@@ -8,15 +8,22 @@ import {
   type CeremonyKind,
   type CeremonyPlan,
 } from "../game/ceremony.ts";
+import { dropoffPlate, pickupPlate, type PlateText } from "../game/objective.ts";
+import { formatMoney } from "../game/format.ts";
 import { dropoffBreakdown, fareQuote, type DropoffResult } from "../game/presentation.ts";
 import { passengerLabel, pickupPitch } from "../game/passengerCopy.ts";
 import { CameraMoments, type MomentPose } from "../render/cameraMoments.ts";
-import { Callouts, dropoffCallout, missionCallout, pickupCallout } from "../ui/callouts.ts";
+import { PLATE_SECONDS, type PlateAnchor } from "../render/plates.ts";
+import { Callouts, dropoffCallout, missionCallout } from "../ui/callouts.ts";
 import type { Hud } from "../ui/hud.ts";
 import { Chatter, type ChatterCab, type HailTarget, type Viewport } from "./chatter.ts";
 
 const CALLOUT_FADE = 0.85;
 const COUNTDOWN_KEY = -1;
+
+export interface PlateSink {
+  show(text: PlateText, anchor: PlateAnchor, time: number): void;
+}
 
 interface Ceremony {
   plan: CeremonyPlan;
@@ -37,7 +44,8 @@ export class Presentation {
   constructor(
     hud: Hud,
     private readonly sound: Sound,
-    private readonly synced = false,
+    private readonly synced: boolean,
+    private readonly plates: PlateSink,
   ) {
     hud.layer(this.chatter.root, this.callouts.root, this.callouts.live);
   }
@@ -76,25 +84,34 @@ export class Presentation {
     destination: string,
     passenger: PassengerKind,
     stops: number,
+    anchor: PlateAnchor,
   ): void {
+    const quote = fareQuote(from, to, passenger);
     const pitch = pickupPitch(passenger, stops);
-    const passengerLine = pitch
-      ? `${passengerLabel(passenger).toUpperCase()}: ${pitch}`
-      : undefined;
-    const callout = pickupCallout(fareQuote(from, to, passenger), destination, passengerLine);
-    this.callouts.push(callout, time);
+    this.plates.show(
+      pickupPlate(
+        quote,
+        destination,
+        pitch && `${passengerLabel(passenger).toUpperCase()}: ${pitch}`,
+      ),
+      anchor,
+      time,
+    );
+    this.callouts.announce(`Pick up! ${formatMoney(quote)} fare to ${destination}`);
     this.chatter.say(
       "board",
       customerId,
-      time + callout.seconds * CALLOUT_FADE,
+      time + PLATE_SECONDS.pickup * CALLOUT_FADE,
       nameFromSeed(customerId),
     );
     this.moments.punch(time);
     this.sound.cue("horn");
   }
 
-  dropoff(time: number, result: DropoffResult, stampLine?: string): void {
-    const callout = dropoffCallout(dropoffBreakdown(result), stampLine);
+  dropoff(time: number, result: DropoffResult, anchor: PlateAnchor, stampLine?: string): void {
+    const breakdown = dropoffBreakdown(result);
+    const callout = dropoffCallout(breakdown, stampLine);
+    this.plates.show(dropoffPlate(breakdown.total), anchor, time);
     this.callouts.push(callout, time);
     this.chatter.say(
       "thanks",

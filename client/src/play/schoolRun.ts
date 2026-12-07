@@ -31,6 +31,7 @@ import type { CameraDrive } from "../render/chaseCamera.ts";
 import { LessonMarkers } from "../render/lessonMarkers.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
 import type { CabPose } from "../render/worldView.ts";
+import { BoostTint } from "../ui/boostTint.ts";
 import { el } from "../ui/dom.ts";
 import { renderLessonResults, type LessonResultsView } from "../ui/lessonResults.ts";
 import { LoadingScreen } from "../ui/loadingScreen.ts";
@@ -101,6 +102,7 @@ export class SchoolRun {
   private lesson: Lesson;
   private session: LessonSession | undefined;
   private hud: SchoolHud | undefined;
+  private boostTint: BoostTint | undefined;
   private results: LessonResultsView | undefined;
   private input: DriveInput = IDLE_INPUT;
   private countdownShown: number | null | undefined;
@@ -144,7 +146,11 @@ export class SchoolRun {
     const cab = new OwnCab(scene, this.setup.loadout, () => seated, ride.look);
     cab.rig.root.visible = true;
     const shadows = level.quality.shadowMapSize > 0;
-    const markers = new LessonMarkers(world, level.assets.models, shadows);
+    const markers = new LessonMarkers(world, level.assets.models, shadows, {
+      vfx: level.quality.vfx,
+      reducedMotion: scene.reducedMotion,
+      bloom: level.quality.post === "full",
+    });
     const smash = new StreetSmash({
       streetLife: scene.cityView.streetLife,
       groundAt: scene.cityView.surface.surfaceHeight,
@@ -153,16 +159,12 @@ export class SchoolRun {
       effects: () => scene.effects,
       particles: scene.worldView.particles,
       shake: (amount) => scene.camera.kick(0, amount),
+      chunks: scene.effects.debris,
       vfx: level.quality.vfx,
-      shadows,
     });
-    scene.stage.scene.add(
-      markers.root,
-      scene.effects.root,
-      smash.chunks.mesh,
-      smash.shards.mesh,
-      scene.words.root,
-    );
+    scene.effects.director.measure(markers.root, "lesson markers");
+    scene.effects.director.measure(smash.shards.mesh, "shards");
+    scene.stage.scene.add(markers.root, scene.effects.root, smash.shards.mesh, scene.words.root);
     this.audio.sound.setHorn(ride.look.horn);
     scene.effects.setTrailColor(ride.look.trail);
     const touch = new TouchControls(this.touchPad, { items: false });
@@ -183,12 +185,13 @@ export class SchoolRun {
         swingDoor: () => cab.rig.swingDoor(),
       }),
     };
+    const tint = (this.boostTint = new BoostTint(level.quality.post === "off"));
     this.container.replaceChildren(
       el(
         "div",
         { class: "game" },
         scene.canvas,
-        el("div", { class: "game-vignette" }),
+        tint.root,
         touch.root,
         this.overlay,
         touch.rotateOverlay,
@@ -242,7 +245,7 @@ export class SchoolRun {
     this.overlay.replaceChildren(this.chatter.root, this.hud.element);
     this.session = new LessonSession(lesson, ready.spec, ready.scene.world, {
       step: (result, speedBefore, car) =>
-        ready.feel.wall(result.hitWall, speedBefore, car, this.time, SELF),
+        ready.feel.step(result, speedBefore, car, this.time, SELF),
       event: (event) => {
         this.cheer(event);
         this.recast();
@@ -562,6 +565,7 @@ export class SchoolRun {
     scene.cityView.animate(this.time, stage.camera.position);
     scene.effects.update(pose, fx, dt, stage.camera, stage.height);
     scene.words.update(this.time, stage.camera);
+    this.boostTint?.set(feel.boostCues(fx, Math.abs(speed) / spec.maxSpeed, dt).grade);
     stage.focus(cab.rig.root.position);
     stage.render();
     this.chatter.update(

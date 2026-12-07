@@ -64,6 +64,16 @@ Models face **+x** (three.js), stand on `y = 0`; driver's side is the right (+z,
 | `traffic.glb` | `sedan`, `hatchback`, `van`, `estate`, `compact`, `blackcab`, `bus` | children prefixed with the root name (baked whole, never animated) |
 | `ped_<name>.glb`, `ped_<name>_far.glb` | `ped_<name>`, `ped_<name>_far` | `rig` with the 18 bones and the skinned mesh `figure`; six figures, a near and a far file each, made by intake ([[Model Delivery#Crowd figures]]) |
 
+### Effect anchors
+
+Every cab carries eight empty nodes: `fx_exhaust_0_l/r`, `fx_exhaust_1_l/r`, `fx_tail_l/r` and `fx_wheel_rl/rr`. `effect_anchors` (`tools/art/common.py`) writes them from `anchor_points` in `vehicles.py` and `cabbie.py`, and `tools/art/budgets.json` lists them among the required nodes, so `art:check` fails a cab without them. They are empties: no geometry, nothing to draw. `cabAnchors(car, exhaustVariant)` (`render/cabAnchors.ts`) reads them once per model and variant, in model space (x forward, y up, z right). `CabEffects` and `RemoteTrails` place smoke, sparks, skid marks, flames and ribbons from them.
+
+- `fx_exhaust_<variant>_*`: the flame starts here, with the pipes of the equipped `exhaust` part (`CabEffects.setCab(car, look.parts.exhaust)`). `x` is the rear face of the body, so the cone leaves the bumper instead of starting inside it (`vehicles.py` bumpers reach 0.25 m behind the body, the stock tailpipe ends inside them). A cab with one tailpipe puts both anchors on it and draws one flame (`singleExhaust`): every cab but the stock cabbie, whose oval variant also has one pipe.
+- `fx_tail_*`: the tail lamps. The two local ribbons start behind them in plan, a remote cab's single ribbon halfway between them. A grounded ribbon lies on the road (0.15 m); in the air it rides at the lamp height.
+- `fx_wheel_rl/rr`: the rear tyres' contact points, at `y = 0` under the wheel centres. Smoke, drift sparks and skid marks start here.
+
+The effects scale the anchors with the body (`DOUBLE_DECKER_SCALE`, 1.2, in `render/cabSize.ts`). If a model is missing from the library, or lacks a node, `cabAnchors` returns the anchors of the stand-in box instead.
+
 Material names are part of the contract:
 
 | Material          | Client behaviour                                                                                                                                                                                                               |

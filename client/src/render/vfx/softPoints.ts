@@ -57,6 +57,8 @@ export class SoftPoints {
   private readonly attributes: BufferAttribute[];
   private cursor = 0;
   private alive = 0;
+  private spanFirst = 0;
+  private spanLast = -1;
   private pending = false;
 
   constructor(options: SoftPointsOptions) {
@@ -117,6 +119,7 @@ export class SoftPoints {
     this.points = new Points(this.geometry, this.material);
     this.points.frustumCulled = false;
     this.points.renderOrder = 4;
+    this.points.visible = false;
   }
 
   get count(): number {
@@ -128,7 +131,7 @@ export class SoftPoints {
       heightPixels / (2 * Math.tan((fovDegrees * Math.PI) / 360));
   }
 
-  emit(point: SoftPoint): void {
+  emit(point: SoftPoint): number {
     const i = this.cursor;
     this.cursor = (this.cursor + 1) % this.capacity;
     const k = i * 3;
@@ -147,6 +150,15 @@ export class SoftPoints {
     this.sizes[i] = point.size;
     this.alphas[i] = this.peak[i]!;
     this.pending = true;
+    this.points.visible = true;
+    this.widenSpan(i, i);
+    return i;
+  }
+
+  follow(index: number, x: number, z: number): void {
+    this.positions[index * 3] = x;
+    this.positions[index * 3 + 2] = z;
+    this.pending = true;
   }
 
   update(dt: number, eye?: Eye): void {
@@ -155,6 +167,8 @@ export class SoftPoints {
     let alive = 0;
     let first = this.capacity;
     let last = -1;
+    let liveFirst = this.capacity;
+    let liveLast = -1;
     const damping = Math.exp(-this.drag * dt);
     for (let i = 0; i < this.capacity; i++) {
       if (this.life[i]! <= 0) continue;
@@ -167,6 +181,8 @@ export class SoftPoints {
         continue;
       }
       alive++;
+      liveFirst = Math.min(liveFirst, i);
+      liveLast = i;
       const k = i * 3;
       this.velocities[k]! *= damping;
       this.velocities[k + 1] = this.velocities[k + 1]! * damping - this.gravity * dt;
@@ -183,6 +199,10 @@ export class SoftPoints {
         nearFade(eye, this.positions[k]!, this.positions[k + 1]!, this.positions[k + 2]!);
     }
     this.alive = alive;
+    this.points.visible = alive > 0;
+    this.spanFirst = liveFirst;
+    this.spanLast = liveLast;
+    if (alive > 0) this.geometry.setDrawRange(liveFirst, liveLast - liveFirst + 1);
     if (last < 0) return;
     for (const attribute of this.attributes) {
       const size = attribute.itemSize;
@@ -190,6 +210,12 @@ export class SoftPoints {
       attribute.addUpdateRange(first * size, (last - first + 1) * size);
       attribute.needsUpdate = true;
     }
+  }
+
+  private widenSpan(first: number, last: number): void {
+    this.spanFirst = this.spanLast < 0 ? first : Math.min(this.spanFirst, first);
+    this.spanLast = Math.max(this.spanLast, last);
+    this.geometry.setDrawRange(this.spanFirst, this.spanLast - this.spanFirst + 1);
   }
 
   expire(): void {

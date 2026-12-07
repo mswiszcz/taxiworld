@@ -65,6 +65,10 @@ export interface Point {
 export type CrowdLod = "near" | "far";
 
 export const FIGURE_SCALE = 1.15;
+export const PASSENGER_HIP = 0.66;
+export const PASSENGER_SHOULDER = 1.18;
+export const PASSENGER_HEIGHT = 1.75;
+export const FIGURE_HEIGHT = PASSENGER_HEIGHT * FIGURE_SCALE;
 export const FIGURE_WIDTH = 0.6;
 export const NEAR_DISTANCE = 45;
 export const MEMBER_GAP = FIGURE_WIDTH * FIGURE_SCALE + 0.15;

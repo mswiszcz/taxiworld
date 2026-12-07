@@ -12,6 +12,7 @@ import type { Sound } from "../audio/sound.ts";
 import { CoinPrediction, coinKey, splitCoinKey } from "../game/coinPrediction.ts";
 import { formatCoins } from "../game/format.ts";
 import { CoinView } from "../render/coinView.ts";
+import type { Eye } from "../render/nearFade.ts";
 import type { Particles } from "../render/particles.ts";
 import type { CabEffects } from "../render/vfx/cabEffects.ts";
 import type { Hud } from "../ui/hud.ts";
@@ -35,6 +36,9 @@ export interface CoinRunDeps {
   popups: WorldPopups;
   particles: Particles;
   effects: () => CabEffects | undefined;
+  reducedMotion: boolean;
+  vfx: number;
+  shadows: boolean;
 }
 
 type CoinEvent = Extract<GameEvent, { kind: "coin" | "coinTrail" }>;
@@ -48,7 +52,7 @@ export class CoinRun {
   private lastCoinAt = -Infinity;
 
   constructor(private readonly deps: CoinRunDeps) {
-    this.view = new CoinView(deps.sites);
+    this.view = new CoinView(deps.sites, deps.reducedMotion, deps.vfx, deps.shadows);
   }
 
   reset(): void {
@@ -95,8 +99,13 @@ export class CoinRun {
     if (!this.prediction.confirm(coinKey(site.index, event.coin), now)) this.collected(coin, now);
   }
 
-  draw(time: number): void {
-    this.view.update({ time, groups: this.groups, hidden: (key) => this.prediction.hidden(key) });
+  draw(time: number, eye: Eye): void {
+    this.view.update({
+      time,
+      groups: this.groups,
+      hidden: (key) => this.prediction.hidden(key),
+      eye,
+    });
   }
 
   dispose(): void {

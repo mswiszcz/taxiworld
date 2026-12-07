@@ -59,6 +59,10 @@ describe("parseCameraParams", () => {
       expect(parseCameraParams(cameraSearch(staged))).toEqual(staged);
     });
 
+    it("accepts the scrape stage", () => {
+      expect(parseCameraParams("?shot=corner&fx=scrape").fx).toBe("scrape");
+    });
+
     it("rejects an unknown stage", () => {
       expect(() => parseCameraParams("?shot=corner&fx=lasers")).toThrow(/"fx"/);
     });
@@ -67,6 +71,55 @@ describe("parseCameraParams", () => {
       it("rejects it", () => {
         expect(() => parseCameraParams("?fx=drift")).toThrow(/needs a capture shot/);
       });
+    });
+  });
+
+  describe("with a car", () => {
+    it("keeps it when shared", () => {
+      const staged = parseCameraParams("?shot=corner&fx=drift&car=limo");
+      expect(staged.car).toBe("limo");
+      expect(parseCameraParams(cameraSearch(staged))).toEqual(staged);
+    });
+
+    it("omits the default cab from the URL", () => {
+      expect(parseCameraParams("?shot=corner").car).toBeUndefined();
+      expect(cameraSearch(parseCameraParams("?shot=corner&car=cabbie"))).not.toContain("car");
+    });
+
+    it("keeps the second exhaust when shared", () => {
+      const staged = parseCameraParams("?shot=corner&exhaust=1");
+      expect(staged.exhaust).toBe(1);
+      expect(parseCameraParams(cameraSearch(staged))).toEqual(staged);
+    });
+
+    it("rejects an unknown exhaust", () => {
+      expect(() => parseCameraParams("?shot=corner&exhaust=2")).toThrow(/exhaust/);
+    });
+
+    it("rejects an unknown car", () => {
+      expect(() => parseCameraParams("?shot=corner&car=submarine")).toThrow(/"car"/);
+    });
+
+    it("rejects it without a capture shot", () => {
+      expect(() => parseCameraParams("?car=limo")).toThrow(/needs a capture shot/);
+    });
+  });
+
+  describe("with a speed share for the blur", () => {
+    it("keeps it when shared", () => {
+      const staged = parseCameraParams("?shot=corner&blur=0.8");
+      expect(staged.blur).toBe(0.8);
+      expect(parseCameraParams(cameraSearch(staged))).toEqual(staged);
+    });
+
+    it("clamps it to 1", () => {
+      expect(parseCameraParams("?shot=corner&blur=3").blur).toBe(1);
+    });
+  });
+
+  describe("without a speed share", () => {
+    it("omits blur from the URL", () => {
+      expect(cameraSearch(parseCameraParams("?shot=air"))).not.toContain("blur");
     });
   });
 

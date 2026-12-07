@@ -65,6 +65,14 @@ The guide arrow row and the `G` key are held while GPS is off. `arrowHold` (`cli
 - Shader: chevrons every 4.5 m pointing toward the target and flowing toward it at 1.4 periods/s, solid arrowheads with a dark `#1B1B1F` outline of about 12 % and a brighter core, a faint glow across the width (alpha 0.1, so the asphalt shows through and the colour never mixes to brown), alpha fading from 110 to 150 m ahead of and behind the cab (`cab` uniform = distance along the route). With `prefers-reduced-motion` the chevrons are static.
 - Transparent, no depth writes, drawn after the road layers (see [[Client#Render pipeline]]).
 
+## Turn signs (`client/src/render/turnSigns.ts`)
+
+- `routeTurns` (`game/navigation.ts`) finds the turns of a route: a bend sharper than 35° (`TURN_MIN_ANGLE`). Bends in one direction within 8 m of each other (`TURN_BLEND`) and within a 22 m span from the first (`TURN_SPAN`) add up to one turn, so a rounded corner drawn as many small vertices is one turn and a long gentle arc is none. An opposite bend under 5° (`TURN_JITTER`) inside a corner is subtracted, not a split. Two turns closer than 8 m keep only the sharper.
+- `turnSignSpots` puts each sign on the outside of its turn: 6 m, then 9 m, then 12 m from the road vertex along the outer bisector, at the first spot `CollisionWorld.isBlocked` reports clear (2 m radius). A turn with no clear spot gets no sign, on purpose. The sign faces the approaching cab.
+- `TurnSigns` is one `InstancedMesh` pooled at 3 (`SIGN_COUNT`), one draw call, 48 triangles each: a 3.2 × 1.6 × 0.3 m chamfered, bevelled slab, flat shaded. The front face carries the canvas texture (yellow board, black border, three black `>` chevrons) as an emissive map, so it reads without bloom; the back and edges sample the black border texel and are lit dark grey. A left turn rolls the instance 180° about its normal: the board is point symmetric, `>` becomes `<`, and no mirroring or negative scale is involved. It floats 3.5 m above the ground and bobs 0.12 m, still under reduced motion. No shadows.
+- Ground height: `routeLevels` walks the route the way `RouteRibbon` does (2 m drape steps, each height sampled from the previous one plus 1.5 m), so a route on the road under a bridge puts its signs over that road and a route on a deck puts them over the deck.
+- `signsAhead` shows the next three turns between 8 m (`SIGN_MIN_RANGE`, which also drops the kink where a route leaves the cab) and 40 m (`SIGN_RANGE`) ahead of the cab along the route. `Match.showRoute` rebuilds the signs with the ribbon when the route revision changes.
+
 ## Daily events
 
 The route is planned on the day's road graph. The client builds it from the city after `applyCityEvents` (`client/src/play/match.ts`); the server builds the same graph in `createCityRuntime` (`server/src/game/simulation.ts`). Event rules: [[City Pipeline#Daily events]].
