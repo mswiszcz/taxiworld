@@ -6,6 +6,7 @@ import {
   type CityId,
 } from "@taxiworld/shared";
 import { InstancedMesh, Mesh, Vector3, type Object3D } from "three";
+import { ChaseCamera } from "../render/chaseCamera.ts";
 import { CityView, EVENT_DRESSING, loadCityAssets } from "../render/cityView.ts";
 import { loadFacadeTiles } from "../render/facadeAtlas.ts";
 import { releaseKtx2 } from "../render/ktx2.ts";
@@ -29,9 +30,11 @@ import {
   type CameraParams,
   type ProbeName,
 } from "./cameraParams.ts";
+import { landmarkMask } from "./cameraLandmark.ts";
 import { maskLayer, readFrame, readMask } from "./cameraLook.ts";
 import {
   lookStats,
+  maskCover,
   probeColour,
   screenBox,
   type LookStats,
@@ -45,9 +48,18 @@ const BOOST = 4;
 const DRAG_DEGREES_PER_PIXEL = 0.2;
 const SHADOW_FOCUS_AHEAD = 40;
 const SETTLE_FRAMES = 3;
+const STILL = { speed: 0, forward: 0, lateral: 0 };
+const CHASE_STEP = 1 / 60;
+
+interface LandmarkLook {
+  whole?: ScreenBox;
+  visible?: ScreenBox;
+  visibleShare: number;
+}
 
 interface Look extends LookStats {
   cab?: ScreenBox;
+  landmark?: LandmarkLook;
   probes?: Partial<Record<ProbeName, ProbeColour>>;
 }
 
@@ -135,7 +147,7 @@ async function start(): Promise<void> {
       loadCity(params.city),
       loadCityAssets(quality, Infinity),
       loadFacadeTiles(quality.facadeTile),
-      (shot || params.day) && loadLibrary(quality.propAtlas),
+      (shot || params.day || params.cab) && loadLibrary(quality.propAtlas),
     ]);
   } finally {
     releaseKtx2();
@@ -175,15 +187,36 @@ async function start(): Promise<void> {
       createPersonaKit(quality.propAtlas),
       events,
       stage.camera.position,
+      cityView.streetLife.grid,
     );
   if (actors) {
     stage.scene.add(actors.root);
     maskLayer(actors.cab);
   }
+  const parked =
+    params.cab &&
+    (await import("./cameraActors.ts")).parkedCab(
+      world,
+      params.cab,
+      createPersonaKit(quality.propAtlas),
+    );
+  if (parked) stage.scene.add(parked.root);
+  const chase =
+    parked &&
+    new ChaseCamera(stage.camera, cityView.surface.surfaceHeight, cityView.cameraObstacles);
+  const landmark =
+    params.landmark &&
+    landmarkMask(city, assets.models, cityView.surface.surfaceHeight, params.landmark);
+  if (landmark) stage.scene.add(landmark);
 
   const direction = new Vector3();
   const focus = new Vector3();
   const place = (): void => {
+    if (parked && chase) {
+      chase.update(parked.pose, STILL, CHASE_STEP);
+      stage.focus(focus.set(parked.pose.x, parked.pose.z, -parked.pose.y));
+      return;
+    }
     const ground = shot
       ? world.groundHeight(params.x, params.y)
       : cityView.surface.surfaceHeight(params.x, params.y);
@@ -226,6 +259,16 @@ async function start(): Promise<void> {
     draw(performance.now());
     const frame = readFrame(stage.renderer);
     const look: Look = lookStats(frame);
+    if (landmark) {
+      const whole = readMask(stage);
+      const visible = readMask(stage, true);
+      const cover = maskCover(whole);
+      look.landmark = {
+        whole: screenBox(whole),
+        visible: screenBox(visible),
+        visibleShare: cover > 0 ? maskCover(visible) / cover : 0,
+      };
+    }
     if (!shot || !actors) return look;
     look.probes = Object.fromEntries(
       Object.entries(PROBES[shot]).map(([name, box]) => [

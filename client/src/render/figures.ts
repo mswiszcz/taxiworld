@@ -1,18 +1,17 @@
 import { Matrix4, Quaternion, Vector3, type BufferGeometry, type Object3D } from "three";
-import type { FigurePose } from "./crowdMood.ts";
-import { InstanceLayer, type ZoneColours } from "./instanceLayer.ts";
-import { crowdMaterial } from "./models/crowdMaterial.ts";
+import { FIGURE_SCALE } from "./crowd.ts";
+import { motionRows, type ClipTable, type Motion } from "./crowdMotion.ts";
+import { InstanceLayer, type PoseRows, type ZoneColours } from "./instanceLayer.ts";
+import { crowdDepthMaterial, crowdMaterial } from "./models/crowdMaterial.ts";
+import { crowdRig } from "./models/crowdRig.ts";
 import {
   PEDESTRIAN_VARIANTS,
-  figureGeometries,
+  figureGeometry,
   packedColour,
-  pedestrianFigure,
-  pedestrianParts,
   personColours,
-  type FigureParts,
 } from "./models/people.ts";
 
-export interface Figure extends FigurePose {
+export interface Figure {
   variant: number;
   look: number;
   top?: string | undefined;
@@ -22,19 +21,9 @@ export interface Figure extends FigurePose {
   yaw: number;
 }
 
-const UP = new Vector3(0, 1, 0);
-const ARM_SWING = 0.8;
+export type FigureDetail = "near" | "far";
 
-interface VariantLayers {
-  parts: FigureParts;
-  far: BufferGeometry;
-  body: InstanceLayer;
-  armLeft: InstanceLayer;
-  armRight: InstanceLayer;
-  legLeft: InstanceLayer;
-  legRight: InstanceLayer;
-  whole: InstanceLayer;
-}
+const UP = new Vector3(0, 1, 0);
 
 export function dressed(
   variant: number,
@@ -50,86 +39,84 @@ export function dressed(
   return target;
 }
 
+export function figureLayer(
+  parent: Object3D,
+  geometry: BufferGeometry,
+  shadows: { cast: boolean; receive?: boolean },
+  name?: string,
+): InstanceLayer {
+  return new InstanceLayer(parent, geometry, crowdMaterial, {
+    zoned: true,
+    castShadow: shadows.cast,
+    receiveShadow: shadows.receive ?? false,
+    depthMaterial: crowdDepthMaterial,
+    ...(name === undefined ? {} : { name }),
+  });
+}
+
+interface VariantLayers {
+  geometries: BufferGeometry[];
+  near: InstanceLayer;
+  far: InstanceLayer;
+}
+
 export class Figures {
+  readonly table: ClipTable = crowdRig().table;
   private readonly variants: VariantLayers[];
   private readonly base = new Matrix4();
-  private readonly joint = new Matrix4();
-  private readonly swing = new Matrix4();
   private readonly position = new Vector3();
   private readonly rotation = new Quaternion();
-  private readonly one = new Vector3(1, 1, 1);
+  private readonly size = new Vector3().setScalar(FIGURE_SCALE);
   private readonly colours: ZoneColours = { skin: 0, hair: 0, top: 0, bottom: 0 };
+  private readonly rows: PoseRows = { a: 0, b: 0, mix: 0 };
 
   constructor(parent: Object3D) {
     this.variants = Array.from({ length: PEDESTRIAN_VARIANTS }, (_, variant) => {
-      const parts = pedestrianParts(variant);
-      const far = pedestrianFigure(variant, "far");
-      const layer = (geometry: BufferGeometry, castShadow: boolean) =>
-        new InstanceLayer(parent, geometry, crowdMaterial, { zoned: true, castShadow });
+      const near = figureGeometry(variant);
+      const far = figureGeometry(variant, "far");
       return {
-        parts,
-        far,
-        body: layer(parts.body, true),
-        armLeft: layer(parts.armLeft, false),
-        armRight: layer(parts.armRight, false),
-        legLeft: layer(parts.legLeft, true),
-        legRight: layer(parts.legRight, true),
-        whole: layer(far, false),
+        geometries: [near, far],
+        near: figureLayer(parent, near, { cast: true }),
+        far: figureLayer(parent, far, { cast: false }),
       };
     });
   }
 
   get drawn(): number {
-    return this.variants.reduce((total, v) => total + v.body.drawn + v.whole.drawn, 0);
+    return this.variants.reduce((total, v) => total + v.near.drawn + v.far.drawn, 0);
   }
 
   begin(): void {
-    for (const v of this.variants) for (const layer of this.layers(v)) layer.begin();
+    for (const v of this.variants) {
+      v.near.begin();
+      v.far.begin();
+    }
   }
 
   end(): void {
-    for (const v of this.variants) for (const layer of this.layers(v)) layer.end();
+    for (const v of this.variants) {
+      v.near.end();
+      v.far.end();
+    }
   }
 
-  push(figure: Figure): void {
+  push(figure: Figure, motion: Motion, lift = 0, detail: FigureDetail = "near"): void {
     const v = this.variants[figure.variant % PEDESTRIAN_VARIANTS]!;
-    const colours = dressed(figure.variant, figure.look, figure.top, this.colours);
-    this.compose(figure, figure.lift);
-    v.body.pushZoned(this.base, colours);
-    const swing = figure.stride * ARM_SWING;
-    this.pushLimb(v.armLeft, v.parts.shoulderLeft, figure.armLeft, -swing);
-    this.pushLimb(v.armRight, v.parts.shoulderRight, -figure.armRight, swing);
-    this.pushLimb(v.legLeft, v.parts.hipLeft, 0, figure.stride);
-    this.pushLimb(v.legRight, v.parts.hipRight, 0, -figure.stride);
-  }
-
-  pushStill(figure: Omit<Figure, keyof FigurePose>): void {
-    const v = this.variants[figure.variant % PEDESTRIAN_VARIANTS]!;
-    this.compose(figure, 0);
-    v.whole.pushZoned(this.base, dressed(figure.variant, figure.look, figure.top, this.colours));
+    this.position.set(figure.x, figure.z + lift, -figure.y);
+    this.rotation.setFromAxisAngle(UP, figure.yaw);
+    this.base.compose(this.position, this.rotation, this.size);
+    v[detail].pushZoned(
+      this.base,
+      dressed(figure.variant, figure.look, figure.top, this.colours),
+      motionRows(this.table, motion, this.rows),
+    );
   }
 
   dispose(): void {
     for (const v of this.variants) {
-      for (const layer of this.layers(v)) layer.dispose();
-      for (const geometry of [...figureGeometries(v.parts), v.far]) geometry.dispose();
+      v.near.dispose();
+      v.far.dispose();
+      for (const geometry of v.geometries) geometry.dispose();
     }
-  }
-
-  private layers(v: VariantLayers): InstanceLayer[] {
-    return [v.body, v.armLeft, v.armRight, v.legLeft, v.legRight, v.whole];
-  }
-
-  private compose(figure: { x: number; y: number; z: number; yaw: number }, lift: number): void {
-    this.position.set(figure.x, figure.z + lift, -figure.y);
-    this.rotation.setFromAxisAngle(UP, figure.yaw);
-    this.base.compose(this.position, this.rotation, this.one);
-  }
-
-  private pushLimb(layer: InstanceLayer, joint: Vector3, raise: number, swing: number): void {
-    this.joint.makeTranslation(joint.x, joint.y, joint.z).premultiply(this.base);
-    this.joint.multiply(this.swing.makeRotationZ(swing));
-    this.joint.multiply(this.swing.makeRotationX(raise));
-    layer.pushZoned(this.joint, this.colours);
   }
 }

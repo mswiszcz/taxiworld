@@ -55,6 +55,7 @@ import {
   kerbProfiles,
   parapetRing,
   type BuildingDecor,
+  type CityDetail,
   type CitySurface,
 } from "./cityGeometry.ts";
 import { PARAPET_RISE, PLINTH_MIN } from "./buildings/envelope.ts";
@@ -231,6 +232,7 @@ const bare: BuildingDecor = {
     awnings: false,
     roofDetail: false,
     roadSpan: ROAD_SPAN,
+    waterfront: "full",
   },
 };
 
@@ -387,11 +389,12 @@ describe("buildCityGeometry", () => {
         },
       ],
     };
-    const detail = {
+    const detail: CityDetail = {
       cornices: false,
       awnings: true,
       roofDetail: false,
       roadSpan: ROAD_SPAN,
+      waterfront: "full",
     };
     const chunk = buildCityGeometry(city, slope, { detail }).buildingChunks[0]!;
 
@@ -407,11 +410,12 @@ describe("buildCityGeometry", () => {
     const footprint = Array.from({ length: 40 }, (_, k) => square(k * 7, 10, 20)).find(
       (ring) => facadeStyle({ height: 15, base: 0, footprint: ring }).shops,
     )!;
-    const detail = {
+    const detail: CityDetail = {
       cornices: false,
       awnings: true,
       roofDetail: false,
       roadSpan: ROAD_SPAN,
+      waterfront: "full",
     };
     const awningNorths = (kerb: number) => {
       const x = footprint[0]![0];
@@ -1107,7 +1111,7 @@ describe("buildCityGeometry", () => {
 
   describe("with an uncorniced flat roof", () => {
     const glassy: BuildingDecor = {
-      restyled: new Map([[0, { facade: "glass", height: 50, pinnacles: false }]]),
+      restyled: new Map([[0, { facade: "glass", height: 50, pinnacles: false, turrets: false }]]),
     };
     const city = {
       ...emptyCity,
@@ -1125,11 +1129,12 @@ describe("buildCityGeometry", () => {
 
     describe("without roof detail", () => {
       it("still trims the roof edge", () => {
-        const detail = {
+        const detail: CityDetail = {
           cornices: true,
           awnings: true,
           roofDetail: false,
           roadSpan: ROAD_SPAN,
+          waterfront: "full",
         };
         expect(top({ ...glassy, detail })).toBeGreaterThan(50);
         expect(top({ ...glassy, detail })).toBeLessThan(51);
@@ -1330,6 +1335,7 @@ describe("buildCityGeometry", () => {
               awnings: false,
               roofDetail: false,
               roadSpan: ROAD_SPAN,
+              waterfront: "full",
             },
           },
         ).buildingChunks[0]!;

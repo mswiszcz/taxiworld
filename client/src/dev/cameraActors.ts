@@ -14,6 +14,7 @@ import { wheelGround } from "../render/groundTilt.ts";
 import { buildCar, PARKED } from "../render/models/car.ts";
 import type { Passenger } from "../render/passengers.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
+import type { PropGrid } from "../render/propHits.ts";
 import { WorldView, type Jumper, type WorldViewFrame } from "../render/worldView.ts";
 import type { CameraShot } from "./cameraParams.ts";
 
@@ -102,6 +103,7 @@ export function cameraActors(
   kit: PersonaKit,
   events: readonly CityEvent[],
   eye: Vector3,
+  streetProps: PropGrid,
 ) {
   const tableau = TABLEAUX[shot];
   const parked = placed(world, tableau.cab);
@@ -131,7 +133,7 @@ export function cameraActors(
   });
 
   rig.root.updateMatrixWorld(true);
-  const actors = new WorldView(world, roads, 0, fullCabBuilds, kit, events);
+  const actors = new WorldView(world, roads, 0, fullCabBuilds, kit, events, streetProps);
   const frame: WorldViewFrame = {
     eye,
     time: CAPTURE_TIME,
@@ -178,6 +180,7 @@ export function cameraActors(
             tint: passenger.tint,
             yaw: Math.atan2(door[1] - passenger.kerb[1], door[0] - passenger.kerb[0]),
             mood: "leap",
+            progress: 0.58,
           },
         ]
       : [],
@@ -201,4 +204,29 @@ export function cameraActors(
       actors.onCheer = undefined;
     },
   };
+}
+
+export function parkedCab(
+  world: CollisionWorld,
+  { x, y, heading }: { x: number; y: number; heading: number },
+  kit: PersonaKit,
+) {
+  const pose = placed(world, [x, y, heading]);
+  const rig = buildCar("cabbie", { persona: defaultPersona("male"), kit });
+  rig.root.position.set(pose.x, pose.z, -pose.y);
+  rig.root.rotation.y = pose.heading;
+  rig.update(0.35, {
+    ...PARKED,
+    heading: pose.heading,
+    z: pose.z,
+    ground: wheelGround(
+      (gx, gy) => world.groundHeight(gx, gy, pose.z),
+      pose.x,
+      pose.y,
+      pose.z,
+      pose.heading,
+      rig.axles,
+    ),
+  });
+  return { root: rig.root, pose };
 }

@@ -508,6 +508,9 @@ export function renderLandingScreen(
       trying = cosmetics;
       showLook();
     },
+    onShowroom: (open) => preview?.showroom(open),
+    onFocus: (focus) => preview?.focus(focus),
+    onSafeArea: (insets) => preview?.safeArea(insets),
     preview: previewBox,
   });
   shop.entry.addEventListener("click", () => {

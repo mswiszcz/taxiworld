@@ -81,15 +81,46 @@ describe("InstanceLayer zones", () => {
     return Array.from(attribute.array.slice(0, count * 4));
   }
 
+  const rows = (seed: number) => ({ a: seed, b: seed + 1, mix: 0.5 });
+
+  function motionValues(geometry: BoxGeometry, count: number): number[] {
+    const attribute = geometry.getAttribute("motion") as InstancedBufferAttribute;
+    return Array.from(attribute.array.slice(0, count * 3));
+  }
+
   describe("with zones enabled", () => {
+    it("stores the pose rows per instance", () => {
+      const geometry = new BoxGeometry();
+      const layer = new InstanceLayer(new Group(), geometry, new MeshBasicMaterial(), {
+        zoned: true,
+      });
+      layer.begin();
+      layer.pushZoned(identity, person(10), rows(4));
+      layer.pushZoned(identity, person(20), rows(7));
+      layer.end();
+      expect(motionValues(geometry, 2)).toEqual([4, 5, 0.5, 7, 8, 0.5]);
+    });
+
+    it("keeps the pose rows when the layer grows", () => {
+      const geometry = new BoxGeometry();
+      const layer = new InstanceLayer(new Group(), geometry, new MeshBasicMaterial(), {
+        zoned: true,
+        initialCapacity: 1,
+      });
+      layer.begin();
+      for (let i = 0; i < 3; i++) layer.pushZoned(identity, person(i), rows(i));
+      layer.end();
+      expect(motionValues(geometry, 3)).toEqual([0, 1, 0.5, 1, 2, 0.5, 2, 3, 0.5]);
+    });
+
     it("stores four colours per instance", () => {
       const geometry = new BoxGeometry();
       const layer = new InstanceLayer(new Group(), geometry, new MeshBasicMaterial(), {
         zoned: true,
       });
       layer.begin();
-      layer.pushZoned(identity, person(10));
-      layer.pushZoned(identity, person(20));
+      layer.pushZoned(identity, person(10), rows(1));
+      layer.pushZoned(identity, person(20), rows(2));
       layer.end();
       expect(zoneValues(geometry, 2)).toEqual([10, 11, 12, 13, 20, 21, 22, 23]);
     });
@@ -101,7 +132,7 @@ describe("InstanceLayer zones", () => {
         initialCapacity: 1,
       });
       layer.begin();
-      for (let i = 0; i < 3; i++) layer.pushZoned(identity, person(i * 10));
+      for (let i = 0; i < 3; i++) layer.pushZoned(identity, person(i * 10), rows(i));
       layer.end();
       expect(zoneValues(geometry, 3)).toEqual([0, 1, 2, 3, 10, 11, 12, 13, 20, 21, 22, 23]);
       expect(layer.drawn).toBe(3);
@@ -113,7 +144,7 @@ describe("InstanceLayer zones", () => {
       const geometry = new BoxGeometry();
       const layer = new InstanceLayer(new Group(), geometry, new MeshBasicMaterial());
       layer.begin();
-      layer.pushZoned(identity, person(1));
+      layer.pushZoned(identity, person(1), rows(1));
       expect(geometry.getAttribute("zones")).toBeUndefined();
     });
   });

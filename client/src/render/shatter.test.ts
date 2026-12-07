@@ -59,6 +59,17 @@ describe("PropGrid", () => {
     });
   });
 
+  describe("with someone on foot", () => {
+    it("blocks the prop's body plus their radius", () => {
+      expect(grid.blocks(0, 51.2, 0.4)).toBe(true);
+      expect(grid.blocks(0, 51.4, 0.4)).toBe(false);
+    });
+
+    it("finds a prop across grid cells", () => {
+      expect(grid.blocks(32.5, 0, 2)).toBe(true);
+    });
+  });
+
   it("measures height from the prop base", () => {
     const hilly = new PropGrid([item("bench", 0, 0)], () => 20);
     expect(hilly.hits({ x: 0, y: 0, z: 20.5, radius: 2 })).toEqual([0]);

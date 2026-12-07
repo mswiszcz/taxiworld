@@ -58,7 +58,7 @@ export const STYLE_TABS = {
   bodyKit: PART_SLOTS,
   extras: ["roofSign", "trail", "horn"],
 } as const satisfies Record<string, readonly CosmeticKind[]>;
-export type StyleTab = keyof typeof STYLE_TABS;
+type StyleTab = keyof typeof STYLE_TABS;
 
 const CAR_LIMITED_TABS: Partial<Record<StyleTab, string>> = {
   decals: "Decals",

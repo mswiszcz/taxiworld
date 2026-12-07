@@ -11,6 +11,7 @@ import {
   IDLE_INPUT,
   INTEREST_RADIUS,
   ITEMS,
+  LANDMARK_VIEWPOINTS,
   MISSIONS,
   NEXT_SHIFT_SECONDS,
   NITRO,
@@ -51,6 +52,7 @@ import {
   tickEffects,
   trafficCuts,
   tunedSpec,
+  viewpointApproaches,
   type CarView,
   type CityData,
   type CityEvent,
@@ -69,6 +71,7 @@ import {
   type StepResult,
   type TipKind,
   type Vec2,
+  type ViewpointApproach,
 } from "@taxiworld/shared";
 import { BotPilot, BOT_PLANS_PER_TICK, type BotWorld } from "./bots.ts";
 import type { Cab, CabProfile, Fare } from "./cab.ts";
@@ -127,6 +130,7 @@ export interface CityRuntime {
   dropoffs: readonly (Vec2 | null)[];
   fareTimes: FareTimes;
   hotspots: readonly string[];
+  approaches: readonly ViewpointApproach[];
   coinSites: readonly CoinSite[];
 }
 
@@ -155,6 +159,7 @@ export function createCityRuntime(
     dropoffs,
     fareTimes: new FareTimes(graph, data.spawnPoints, dropoffs),
     hotspots: CITY_HOTSPOTS[id],
+    approaches: viewpointApproaches(data, graph, dropoffs, LANDMARK_VIEWPOINTS[id] ?? []),
     coinSites: coinSites(data, world),
   };
 }
@@ -283,7 +288,13 @@ export class Simulation implements ItemContext {
     this.botTarget = options.botTarget ?? WORLD_BOT_FILL;
     const { data, hotspots } = options.city;
     this.page = passportPage(data.landmarks, options.city.dropoffs);
-    this.customers = new CustomerPool(data, options.city.dropoffs, hotspots, this.random);
+    this.customers = new CustomerPool(
+      data,
+      options.city.dropoffs,
+      hotspots,
+      this.random,
+      options.city.approaches,
+    );
     this.parcels = new ParcelField(data.spawnPoints, this.random);
     const hotspotSpots = data.landmarks
       .filter((landmark) => hotspots.includes(landmark.id))

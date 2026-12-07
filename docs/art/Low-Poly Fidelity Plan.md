@@ -5,7 +5,7 @@ tags:
   - production
   - plan
 status: proposed
-updated: 2026-12-06
+updated: 2026-12-07
 baseline: main @ 3d0ca11
 ---
 
@@ -216,13 +216,12 @@ This is P0-09, P0-21, P1-09…P1-11 and P1-19.
 - [ ] **5.1 Static baked sun shadow map.** One render at load over the city bounds: 2048² on desktop and phone, 1024² on low. It blends in past the dynamic box and is low's only shadow (GFX-07; Rendering T9; D9, D10).
 - [x] **5.2 Cullable ground.** Split roads, markings and terrain (about 490k tris that are never culled) into the 256 m chunk grid. Target −40 % chase-view tris (GFX-16; Rendering T10). Done in Phase 1: terrain, roads, markings, areas, contact shading, grass, banks, paving and bridges are `BatchedMesh`es with one culled instance per chunk and draw tier; chase-view triangles −36 to −60 % on every profile, draw calls unchanged (see [[Client#Performance]]).
 - [ ] **5.3 Crowd renderer migration.**
-  - Done early (2026-12-06, [[2026-12-06-crowd-swap-design]]): the game draws the six crowd figures of [[Model Delivery#Crowd figures]] from `client/public/models/`, with four zone colours per instance. `pedestrians.glb` and `splitLegs` are gone. The figures are still cut into rigid parts and drawn through the old layers ([[Vehicles and Characters#Drawing]]).
-  - Still open, waiting on 2.3:
-  - One `InstancedMesh` per variant with baked pose morphs replaces the 6-layer split.
+  - Done early (2026-12-06, [[2026-12-06-crowd-swap-design]]): the game draws the six crowd figures of [[Model Delivery#Crowd figures]] from `client/public/models/`, with four zone colours per instance. `pedestrians.glb` and `splitLegs` are gone.
+  - Done (2026-12-07): one `InstancedMesh` per figure file, skinned in the vertex shader from a bone texture, playing clips authored in Blender ([[Vehicles and Characters#Drawing]], [[Model Delivery#Crowd clips]]). This replaces the baked pose morphs planned here. `cutFigure`, `pedestrianParts` and the 6-layer split are deleted. Six figures come to 12 draws plus 6 shadow draws.
+  - Still open:
   - Add `crowd: {near, far, limit, variants}` to `QualityProfile`, with limits 160 / 100 / 60.
-  - About 12 variants come to about 36 draws.
-  - Delete `cutFigure` and `pedestrianParts`.
-  - (VC-27, 28; vehicles T5; after 2.3.)
+  - About 12 variants (24 draws).
+  - (VC-27, 28; vehicles T5.)
 - [ ] **5.4 Character kit production.** 8 hair, 4 hats, 3 glasses, 7 tops, 5 bottoms, 4 shoes and accessories, with a second tint mask. The kit is for players (driver, rivals, editor, badge). For P0: the driver; the remaining pieces go to P1-11. The "6 crowd mixes" are no longer kit mixes: they are the six whole crowd figures of [[2026-12-06-crowd-figures-design]] (VC-02…05; vehicles T4).
 - [ ] **5.5 Traffic roster rebuild.**
   - 7 shapes at 2.0–2.4k tris with the cab's chamfer, lamp and wheel functions.
@@ -247,14 +246,16 @@ This is P0-09, P0-21, P1-09…P1-11 and P1-19.
 This is P1-04 and P1-08.
 
 - [ ] **6.1 Skyline.** Far towers as clean bands with hashed crowns. Outskirt height and colour variety. 2–3 stylised towers on the City bearing (ENV-20; environment T12).
-- [ ] **6.2 Waterfront.** River-wall parapet and coping, embankment lamps every 18 m, piers. Water colour moves to saturated blue `#3FA9F5` → `#1D7FD8` with a brighter crest. Physics must agree on the parapet (ENV-18, 19; environment T11).
-- [ ] **6.3 Landmarks.**
+- [x] **6.2 Waterfront.** River-wall parapet and coping, embankment lamps every 18 m, piers. Water colour moves to saturated blue `#3FA9F5` → `#1D7FD8` with a brighter crest. Physics must agree on the parapet (ENV-18, 19; environment T11). Done: the parapet, coping, face band, caps and bridge-mouth gaps; lamps every 18 m on desktop (30 m on phone, 51 m on low); piers (3 on desktop, 2 on phone, 2 on low) as viewing jetties at promenade level, because the Thames wall is about 21 m tall, each with a moored `boat_sail`; the water colour; and physics agrees because the parapet is drawn on the river side of the shore collider. The far bank's coping and lamps are only 2 to 4 px across the tall wall (measured in the run).
+- [x] **6.3 Landmarks.** Done: the tower, the Eye, the thicker pinnacles, 11 palace turrets on the river front and three viewpoints fed to fare routes. Elizabeth Tower is 4,130 triangles and the Eye 3,352, against 15,000 each. The viewpoints measure 22 %, 42 % and 37 % of frame height at the Close framing on desktop and phone ([[Phase 6 Review]]).
   - Elizabeth Tower: panel-grid shaft, chunkier belfry, clock bezel.
   - Parliament: turrets every 30–40 m, pinnacles twice as thick.
   - Eye: rim and spokes ×2–2.5 thicker.
   - Each ≤ 15k tris.
   - Plus 3 gameplay viewpoints where a landmark fills ≥ 8 % of frame height, fed to fare routes.
   - (ENV-21; AD-19; environment T13.)
+
+**Review:** [[Phase 6 Review]]. Items 6.2 and 6.3 are done, as marked above. Awaiting your judgement on the captures and the open points in the review.
 
 ### Later (P2, after London passes P1)
 

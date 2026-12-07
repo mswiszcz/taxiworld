@@ -15,7 +15,7 @@ from mathutils import Matrix, Vector
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from citykit import _object as from_bmesh  # noqa: E402
-from citykit import box, cylinder, export, join, material, reset, sphere, triangles, turntable  # noqa: E402
+from citykit import box, cylinder, export, join, material, polygon_prism, reset, sphere, triangles, turntable  # noqa: E402
 
 TAU = math.tau
 
@@ -102,8 +102,8 @@ def strut(name, a, b, radius, mat_, top_radius=None, segments=8):
     return from_bmesh(name, bm, mat_)
 
 
-def lathe(name, profile, mat_, segments=12, at=(0, 0, 0), phase=0.0, closed=False, notch=1.0):
-    """Revolve (radius, z) points around Z; radius 0 makes a pole, `notch` fluting."""
+def lathe(name, profile, mat_, segments=12, at=(0, 0, 0), phase=0.0, closed=False, notch=1.0, caps=True):
+    """Revolve (radius, z) points around Z; radius 0 makes a pole, `notch` fluting, `caps` closes the open ends."""
     bm = bmesh.new()
     rings = []
     for radius, z in profile:
@@ -123,7 +123,7 @@ def lathe(name, profile, mat_, segments=12, at=(0, 0, 0), phase=0.0, closed=Fals
             face = list(dict.fromkeys((lo[i % len(lo)], lo[j % len(lo)], hi[j % len(hi)], hi[i % len(hi)])))
             if len(face) >= 3:
                 bm.faces.new(face)
-    if not closed:
+    if caps and not closed:
         for ring in (rings[0], rings[-1]):
             if len(ring) > 2:
                 bm.faces.new(ring)
@@ -251,22 +251,27 @@ def sphinx(x0, z0, body, head):
     return parts
 
 
+def chamfered(half, cut):
+    corner = [(half, -half + cut), (half, half - cut), (half - cut, half), (-half + cut, half)]
+    return corner + [(-x, -y) for x, y in corner]
+
+
 def elizabeth_tower():
     sand, cream, slate, gold, glass, ink = (mat(k) for k in ("sand", "cream", "slate", "gold", "glass", "ink"))
     face = material("clock_face", "#FFF6DC", 0.6, emission="#FFE9A8", strength=1.5)
     box("plinth", (15, 15, 2.5), (0, 0, 0), cream)
-    box("shaft", (14, 14, 50), (0, 0, 2), sand)
-    for z in (2.5, 17.2, 32.8):
+    box("shaft", (13.4, 13.4, 50), (0, 0, 2), sand)
+    for z in (2.5, 9.9, 17.2, 24.5, 32.8, 40.8, 48.0):
         box("course", (14.4, 14.4, 0.6), (0, 0, z), cream)
     for sx in (-1, 1):
         for sy in (-1, 1):
-            box("buttress", (1.6, 1.6, 49.5), (sx * 6.7, sy * 6.7, 2.5), sand)
+            box("buttress", (1.4, 1.4, 49.5), (sx * 6.5, sy * 6.5, 2.5), sand)
 
     def shaft_side(_):
-        parts = [box("rib", (0.7, 0.6, 48.5), (7.0, y, 3.1), cream) for y in (-4.5, -1.5, 1.5, 4.5)]
+        parts = [box("rib", (0.6, 0.8, 48.5), (6.9, y, 3.1), cream) for y in (-4.5, -1.5, 1.5, 4.5)]
         for z, h in ((5.0, 9.5), (19.0, 11.0), (34.6, 12.5)):
             for y in (-3, 0, 3):
-                parts.append(slab("window", arch(1.4, h), 0.25, glass, (6.95, y, z)))
+                parts.append(slab("window", arch(1.4, h), 0.2, glass, (6.65, y, z)))
         return parts
 
     around(shaft_side)
@@ -277,7 +282,10 @@ def elizabeth_tower():
     def clock_side(_):
         parts = [
             box("surround", (0.3, 9.8, 9.8), (8.15, 0, 53.1), gold),
-            cylinder("bezel", 4.15, 0.3, (8.3, 0, 58), ink, segments=24, axis="X"),
+            *place(
+                [lathe("bezel", [(3.55, 0), (3.55, 0.8), (4.35, 0.8), (4.35, 0)], cream, 24, caps=False)],
+                T(8.3, 0, 58) @ R(math.pi / 2, "Y"),
+            ),
             cylinder("clock_face", 3.5, 0.3, (8.45, 0, 58), face, segments=24, axis="X"),
             cylinder("boss", 0.4, 0.4, (8.75, 0, 58), gold, segments=8, axis="X"),
         ]
@@ -306,27 +314,28 @@ def elizabeth_tower():
         for sy in (-1, 1):
             lathe("turret", [(0.85, 56), (0.85, 66.4)], sand, 8, (sx * 7.7, sy * 7.7, 0))
             lathe("turret_cap", [(1.0, 66.4), (0, 70.4)], gold, 8, (sx * 7.7, sy * 7.7, 0))
-    box("belfry", (13, 13, 8.4), (0, 0, 64.6), sand)
+    polygon_prism("belfry", chamfered(7.8, 1.6), 64.6, 8.4, sand)
 
     def belfry_side(_):
         parts = []
-        for y in (-3.8, 0, 3.8):
-            parts.append(slab("belfry_frame", arch(2.7, 6.4), 0.2, gold, (6.45, y, 65.5)))
-            parts.append(slab("belfry_opening", arch(1.9, 5.5), 0.2, ink, (6.55, y, 65.9)))
-        parts.append(box("lucarne", (1.6, 2.2, 2.4), (5.4, 0, 76.4), cream))
-        parts.append(slab("lucarne_glass", rect(1.2, 1.6), 0.1, ink, (6.2, 0, 76.8)))
-        parts.append(slab("lucarne_gable", triangle(1.25, 0, 1.4), 1.8, gold, (4.5, 0, 78.8)))
+        for y in (-3.7, 0, 3.7):
+            parts.append(slab("belfry_frame", arch(3.1, 6.6), 0.45, gold, (7.75, y, 65.5)))
+            parts.append(slab("belfry_opening", arch(1.9, 5.6), 0.4, ink, (7.85, y, 65.9)))
+            parts.append(beam("belfry_mullion", (8.4, y, 65.9), (8.4, y, 71.2), (0.45, 0.3), gold, up=(1, 0, 0)))
+        parts.append(box("lucarne", (1.6, 2.2, 2.4), (5.8, 0, 76.4), cream))
+        parts.append(slab("lucarne_glass", rect(1.2, 1.6), 0.1, ink, (6.6, 0, 76.8)))
+        parts.append(slab("lucarne_gable", triangle(1.25, 0, 1.4), 1.8, gold, (4.9, 0, 78.8)))
         for y in (-3.4, 3.4):
-            parts.append(lathe("spikelet", [(0.35, 73.6), (0, 76.8)], gold, 4, (6.3, y, 0)))
+            parts.append(lathe("spikelet", [(0.35, 73.7), (0, 76.9)], gold, 4, (7.4, y, 0)))
         return parts
 
     around(belfry_side)
-    box("belfry_band", (13.8, 13.8, 0.7), (0, 0, 73.0), gold)
-    box("roof", (13.4, 13.4, 16.4), (0, 0, 73.6), slate, taper=0.17)
+    polygon_prism("belfry_band", chamfered(8.1, 1.6), 73.0, 0.7, gold)
+    box("roof", (14.4, 14.4, 16.4), (0, 0, 73.7), slate, taper=0.158)
     for sx in (-1, 1):
         for sy in (-1, 1):
-            lathe("pinnacle", [(0.6, 73.6), (0.6, 77.6)], cream, 8, (sx * 6.3, sy * 6.3, 0))
-            lathe("pinnacle_cap", [(0.75, 77.6), (0, 82)], gold, 8, (sx * 6.3, sy * 6.3, 0))
+            lathe("pinnacle", [(0.6, 73.7), (0.6, 77.7)], cream, 8, (sx * 6.8, sy * 6.8, 0))
+            lathe("pinnacle_cap", [(0.75, 77.7), (0, 82.1)], gold, 8, (sx * 6.8, sy * 6.8, 0))
     box("lantern", (2.4, 2.4, 2.4), (0, 0, 89.6), gold)
     around(lambda _: [slab("lantern_light", arch(0.8, 1.5), 0.1, ink, (1.2, 0, 90.1))])
     lathe("spire", [(1.0, 92), (0, 95.3)], gold, 8)
@@ -343,18 +352,18 @@ def london_eye():
 
     wheel = []
     for x in (-1.4, 1.4):
-        wheel += [beam("rim", rim(radius, k, x, 48), rim(radius, k + 1, x, 48), (0.9, 0.9), white, (1, 0, 0)) for k in range(48)]
-    wheel += [beam("rim_inner", rim(inner, k, 0, nodes), rim(inner, k + 1, 0, nodes), (0.6, 0.6), white, (1, 0, 0)) for k in range(nodes)]
+        wheel += [beam("rim", rim(radius, k, x, 48), rim(radius, k + 1, x, 48), (2.0, 2.0), white, (1, 0, 0)) for k in range(48)]
+    wheel += [beam("rim_inner", rim(inner, k, 0, nodes), rim(inner, k + 1, 0, nodes), (1.35, 1.35), white, (1, 0, 0)) for k in range(nodes)]
     for k in range(nodes):
         node = rim(inner, k, 0, nodes)
         for x in (-1.4, 1.4):
-            wheel.append(beam("rim_brace", node, rim(radius, k, x, nodes), (0.4, 0.4), white, (1, 0, 0)))
-        wheel.append(beam("spoke", rim(3.6, k, 2.0 if k % 2 else -2.0, nodes), node, (0.3, 0.3), white, (1, 0, 0)))
+            wheel.append(beam("rim_brace", node, rim(radius, k, x, nodes), (0.9, 0.9), white, (1, 0, 0)))
+        wheel.append(beam("spoke", rim(7.2, k, 4.0 if k % 2 else -4.0, nodes), node, (0.7, 0.7), white, (1, 0, 0)))
     wheel += place(
         [
-            lathe("hub", [(2.2, -2.5), (3.2, -1.7), (3.2, 1.7), (2.2, 2.5)], white, 12),
-            lathe("hub_flange", [(4.2, -2.3), (4.2, -1.8)], white, 16),
-            lathe("hub_flange", [(4.2, 1.8), (4.2, 2.3)], white, 16),
+            lathe("hub", [(4.4, -5.0), (6.4, -3.4), (6.4, 3.4), (4.4, 5.0)], white, 12),
+            lathe("hub_flange", [(8.4, -4.6), (8.4, -3.6)], white, 16),
+            lathe("hub_flange", [(8.4, 3.6), (8.4, 4.6)], white, 16),
         ],
         R(math.pi / 2, "Y"),
     )

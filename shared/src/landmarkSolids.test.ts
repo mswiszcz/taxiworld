@@ -1,5 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { solidFootprint, type LandmarkSolid } from "./landmarkSolids.ts";
+import { projectLatLon, solidFootprint, type LandmarkSolid } from "./landmarkSolids.ts";
+
+describe("projectLatLon", () => {
+  const origin = { lat: 51.5, lon: -0.1 };
+  const at = (metresNorth: number) => ({
+    lat: origin.lat + metresNorth / 111_195.08,
+    lon: origin.lon,
+  });
+
+  it("maps the origin to zero", () => {
+    expect(projectLatLon(origin, origin)).toEqual([0, 0]);
+  });
+
+  it("maps north to positive y", () => {
+    expect(projectLatLon(origin, at(100))[1]).toBeCloseTo(100, 3);
+  });
+});
 
 const solid: LandmarkSolid = {
   landmark: "church",

@@ -20,6 +20,7 @@ export interface LayerOptions {
   colored?: boolean;
   braking?: boolean;
   zoned?: boolean;
+  depthMaterial?: Material;
   initialCapacity?: number;
   renderOrder?: number;
   name?: string;
@@ -32,10 +33,17 @@ export interface ZoneColours {
   bottom: number;
 }
 
+export interface PoseRows {
+  a: number;
+  b: number;
+  mix: number;
+}
+
 export class InstanceLayer {
   private mesh: InstancedMesh;
   private brake: InstancedBufferAttribute | undefined;
   private zones: InstancedBufferAttribute | undefined;
+  private motion: InstancedBufferAttribute | undefined;
   private capacity = 0;
   private count = 0;
   private readonly matrix = new Matrix4();
@@ -92,10 +100,11 @@ export class InstanceLayer {
     this.count++;
   }
 
-  pushZoned(matrix: Matrix4, { skin, hair, top, bottom }: ZoneColours): void {
+  pushZoned(matrix: Matrix4, { skin, hair, top, bottom }: ZoneColours, rows: PoseRows): void {
     if (this.count >= this.capacity) this.grow();
     this.mesh.setMatrixAt(this.count, matrix);
     this.zones?.setXYZW(this.count, skin, hair, top, bottom);
+    this.motion?.setXYZ(this.count, rows.a, rows.b, rows.mix);
     this.count++;
   }
 
@@ -106,6 +115,7 @@ export class InstanceLayer {
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
     if (this.brake) this.brake.needsUpdate = true;
     if (this.zones) this.zones.needsUpdate = true;
+    if (this.motion) this.motion.needsUpdate = true;
     if (this.count > 0) this.mesh.computeBoundingSphere();
   }
 
@@ -118,7 +128,11 @@ export class InstanceLayer {
     const mesh = new InstancedMesh(this.geometry, this.material, capacity);
     mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     if (this.options.braking) this.brake = this.perInstance("brake", 1, capacity, this.brake);
-    if (this.options.zoned) this.zones = this.perInstance("zones", 4, capacity, this.zones);
+    if (this.options.zoned) {
+      this.zones = this.perInstance("zones", 4, capacity, this.zones);
+      this.motion = this.perInstance("motion", 3, capacity, this.motion);
+    }
+    if (this.options.depthMaterial) mesh.customDepthMaterial = this.options.depthMaterial;
     if (this.options.colored) mesh.setColorAt(0, this.color.set("#ffffff"));
     mesh.name = this.options.name ?? "";
     mesh.renderOrder = this.options.renderOrder ?? 0;
