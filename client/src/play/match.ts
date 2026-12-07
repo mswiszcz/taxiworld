@@ -111,7 +111,6 @@ import { personaBadge } from "../render/persona/badge.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
 import { parsedPersona } from "../game/parsedPersona.ts";
 import { adBreak, adBreakActive, midgameThen } from "../ui/adBreak.ts";
-import { bannerSlot } from "../ui/bannerSlot.ts";
 import { el } from "../ui/dom.ts";
 import { Hud } from "../ui/hud.ts";
 import type { MenuSettings } from "../game/menuContext.ts";
@@ -288,7 +287,6 @@ export class Match {
     );
     this.loading = loading;
     this.container.replaceChildren(loading.root);
-    platform.loadingStart();
     this.audio.start();
     let level: LoadedLevel;
     let loaded: CityEventsResponse;
@@ -884,12 +882,10 @@ export class Match {
   }
 
   private resultsExtras(event: Extract<GameEvent, { kind: "shiftOver" }>): ResultsExtras {
-    const banner = bannerSlot("results-banner");
     const token = this.session.token;
     const challenges = this.setup.party ? undefined : fetchChallenges(token).catch(() => undefined);
-    const portalBuild =
-      import.meta.env.VITE_PLATFORM === "crazygames" || import.meta.env.VITE_PLATFORM === "poki";
-    if (!portalBuild) return { banner, challenges };
+    const portalBuild = import.meta.env.VITE_PLATFORM === "poki";
+    if (!portalBuild) return { challenges };
     const claim = claimableBonus(event.bonus, platform.adsAvailable);
     const doubleCoinsClaim = claim
       ? () =>
@@ -927,12 +923,7 @@ export class Match {
             },
           }
         : undefined;
-    return {
-      banner,
-      challenges,
-      doubleCoins: doubleCoinsClaim,
-      testDrive,
-    };
+    return { challenges, doubleCoins: doubleCoinsClaim, testDrive };
   }
 
   private onPoach(event: Extract<GameEvent, { kind: "poach" }>): void {

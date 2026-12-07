@@ -107,21 +107,16 @@ export function shortAttribution(full: string): string {
   return rest.length > 0 ? `${first!.trim()} · more credits in the pause menu` : full;
 }
 
-type Accounts = Pick<Platform, "allowsOwnAccounts" | "accountsAvailable">;
-
-function canLogIn(accounts: Accounts): boolean {
-  return accounts.allowsOwnAccounts || accounts.accountsAvailable;
-}
+type Accounts = Pick<Platform, "allowsOwnAccounts">;
 
 export function guestKeepPrompt(accounts: Accounts): string | undefined {
-  if (!canLogIn(accounts)) return undefined;
   return accounts.allowsOwnAccounts
     ? "Register to keep your cabs on any device and join the leaderboard."
-    : "Log in with CrazyGames to keep your cabs on any device and join the leaderboard.";
+    : undefined;
 }
 
 export function guestLoginHint(accounts: Accounts): string | undefined {
-  return canLogIn(accounts)
+  return accounts.allowsOwnAccounts
     ? "Playing as a guest. Log in from the garage to keep scores."
     : undefined;
 }

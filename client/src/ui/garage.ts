@@ -47,7 +47,6 @@ import {
   type ShopRequest,
   type Tile,
 } from "../game/garageMenu.ts";
-import { platform } from "../platform/index.ts";
 import type { SafeArea } from "../render/showroomShots.ts";
 import { GameAudio } from "../play/gameAudio.ts";
 import { el, setText } from "./dom.ts";
@@ -87,7 +86,6 @@ export interface GarageOptions {
   account: HTMLElement;
   profile: HTMLElement;
   footer: HTMLElement;
-  banner: HTMLElement | undefined;
   preview: HTMLElement;
   onShopState: (shop: ShopState | null) => void;
   onTryOn: (cosmetics: CosmeticLoadout | undefined) => void;
@@ -378,7 +376,7 @@ export function garage(options: GarageOptions): Garage {
   const element = el(
     "main",
     {
-      class: `screen showroom-screen${options.party ? " is-party" : ""}${options.banner ? " has-banner" : ""}`,
+      class: `screen showroom-screen${options.party ? " is-party" : ""}`,
     },
     stage,
     top,
@@ -389,7 +387,6 @@ export function garage(options: GarageOptions): Garage {
     panels.element,
     homeCard,
     cta,
-    options.banner,
     el("div", { class: "showroom-foot" }, back, options.footer, hints),
   );
 
@@ -403,7 +400,6 @@ export function garage(options: GarageOptions): Garage {
     card,
     panels.element,
     homeCard,
-    options.banner,
     element.querySelector<HTMLElement>(".showroom-foot"),
   ].filter((region) => region !== null && region !== undefined);
 
@@ -422,20 +418,15 @@ export function garage(options: GarageOptions): Garage {
     };
   }
 
-  function ctaPrompt(): string {
-    if (!platform.allowsOwnAccounts)
-      return "Log in with CrazyGames to keep your cabs on any device and join the leaderboard.";
-    return "Register to keep your cabs on any device and join the leaderboard.";
-  }
-
   function registerCta(register: () => void): HTMLElement {
-    const button = el(
-      "button",
-      { type: "button", class: "btn btn-primary" },
-      platform.allowsOwnAccounts ? "Register" : "Log in",
-    );
+    const button = el("button", { type: "button", class: "btn btn-primary" }, "Register");
     button.addEventListener("click", register);
-    return el("div", { class: "garage-cta" }, el("p", {}, ctaPrompt()), button);
+    return el(
+      "div",
+      { class: "garage-cta" },
+      el("p", {}, "Register to keep your cabs on any device and join the leaderboard."),
+      button,
+    );
   }
 
   function play(cues: readonly Cue[]): void {

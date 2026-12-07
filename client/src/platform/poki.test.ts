@@ -12,7 +12,6 @@ async function expectOffline(platform: Platform): Promise<void> {
   expect(platform).toMatchObject({
     id: "web",
     allowsOwnAccounts: false,
-    accountsAvailable: false,
     adsAvailable: false,
     billboards: "parody",
   });

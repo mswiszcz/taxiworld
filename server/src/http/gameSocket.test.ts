@@ -417,7 +417,7 @@ describe("WebSocket /ws origin", () => {
   beforeEach(async () => {
     guarded = (
       await buildTestApp(database, {
-        corsOrigins: ["https://*.crazygames.com", "https://*.poki-gdn.com"],
+        corsOrigins: ["https://*.poki-gdn.com"],
       })
     ).app;
     const address = await guarded.listen({ port: 0, host: "127.0.0.1" });
@@ -439,9 +439,7 @@ describe("WebSocket /ws origin", () => {
 
   describe("with allowed origins", () => {
     it("accepts a listed origin", async () => {
-      expect((await join(guardedUrl, "https://www.crazygames.com")).welcome).toMatchObject(
-        WELCOMED,
-      );
+      expect((await join(guardedUrl, "https://game.poki-gdn.com")).welcome).toMatchObject(WELCOMED);
     });
 
     it("accepts its own host", async () => {
@@ -456,26 +454,6 @@ describe("WebSocket /ws origin", () => {
       await expect(
         connectSocket(guardedUrl, { origin: "https://evil.example.com" }),
       ).rejects.toThrow("403");
-    });
-  });
-
-  describe("with a CrazyGames hello", () => {
-    it("plays as CrazyGames from a portal", async () => {
-      const joined = await join(guardedUrl, "https://www.crazygames.com", "crazygames");
-      expect(joined.platform).toBe("crazygames");
-    });
-
-    it("plays as web from its own host", async () => {
-      expect((await join(guardedUrl, `http://${host}`, "crazygames")).platform).toBe("web");
-    });
-
-    it("plays as web without an Origin", async () => {
-      expect((await join(guardedUrl, undefined, "crazygames")).platform).toBe("web");
-    });
-
-    it("plays as web without allowed origins", async () => {
-      const joined = await join(url, "https://www.crazygames.com", "crazygames");
-      expect(joined.platform).toBe("web");
     });
   });
 

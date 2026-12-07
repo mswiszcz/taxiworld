@@ -487,7 +487,7 @@ Billboards and posts ([[Advertising]]) break the same way: hitting a billboard l
 
 Every build shares one player pool, so a name typed anywhere shows above cabs and on leaderboards everywhere.
 
-- `isOffensiveName` (`shared/src/nameFilter.ts`) screens guest names, registrations and CrazyGames usernames. The server rejects with `400 "Pick a different name."`; the web client shows the same text before submitting. A CrazyGames name that fails falls back as an unusable one does ([[Server#CrazyGames sign-in]]).
+- `isOffensiveName` (`shared/src/nameFilter.ts`) screens guest names and registrations. The server rejects with `400 "Pick a different name."`; the web client shows the same text before submitting.
 - Word list: `shared/src/badWords.ts`. `BAD_WORDS` is the [badwords](https://github.com/MauriceButler/badwords) list (MIT, © 2013 Maurice Butler, see `NOTICE`). `WHOLE_WORD_ONLY` holds the listed words that hide inside clean ones (`ass` in _Cassie_, `sex` in _Essex_, `cock` in _Hancock_). Extend either array to change the filter.
 - Matching ignores case, reads leetspeak (`0`→o, `1`→i or l, `3`→e, `4`→a, `5`→s, `7`→t, `@`→a, `$`→s, `!`→i, `+`→t), drops separators and accepts a letter stretched to three or more (`fuuuck`). A doubled letter is not a stretch, so `god` does not match _good_.
 - Most words match anywhere in the name (`xXfuckXx`). `WHOLE_WORD_ONLY` words match only the whole name or one of its parts split at underscores and camelCase (`Big_Ass`, `BigAss`, `SwiftDicks`).
@@ -540,7 +540,7 @@ Cab Coins are the only in-game currency. Nothing else pays into them.
 - The shift's collected coins and mission reward accumulate in the cab's `wallet` and are credited once, at bank time, together with the payout (`walletEarned + payout`).
 - Shop purchases spend from the balance. A purchase that would take the balance below 0 is refused (`402`, see [[#Shop]]).
 - Every credit and spend is a row in `wallet_ledger` keyed by `(owner, reason, ref)`, so a shift or challenge reward cannot be paid twice. Ref for a shift is `<owner>:<played at ISO>`; for a challenge `<period key>:<goal id>`.
-- Guests earn, keep and spend under their guest id. Registering, logging in or signing in with CrazyGames while holding a guest session moves the ledger rows (and their coins), challenge progress, school stars, passport stamps, shop items and persona to the account, and ends the guest session. A shift the guest banks later is paid to the account. Details: [[Server#Guest handover]].
+- Guests earn, keep and spend under their guest id. Registering or logging in while holding a guest session moves the ledger rows (and their coins), challenge progress, school stars, passport stamps, shop items and persona to the account, and ends the guest session. A shift the guest banks later is paid to the account. Details: [[Server#Guest handover]].
 
 ### Shift payout
 
@@ -557,8 +557,8 @@ Paid at bank time by `shiftPayout(grade, rank, ranked, fares)` in `shared/src/ec
 - **First-shift bonus**: every account/guest's very first banked shift pays `+100 Cab Coins` (`WALLET.firstShiftBonus`, ledger reason `firstShift`, ref `first-shift`).
 - **2× Cab Coins Booster**: watching a rewarded ad in the Garage (or winning the wheel's boost slice) grants `WALLET.coinBoostShifts` = **2** boosted shifts stored in Redis (`AdPerksStore`). Each banked public shift decrements the counter and pays an extra `coinBoostBonus` equal to the shift's coins (`walletEarned + payout`, reason `coinBoost`).
 - **Free 1-Shift Test Drive**: watching a rewarded ad in the Garage Cabs picker or Results Card (`POST /api/wallet/ad-test-drive`) grants a 10-minute Redis permission (`AdPerksStore`) to launch one public shift driving any unowned cab (`testDrive: true`), ending cleanly back on the player's owned cab.
-- **Daily Mystery Wheel**: every player gets 1 free spin per UTC day across `WHEEL_SLICES` (coins, Mystery cosmetic, or 2× Coins shift boost via `wheel_spins`), plus up to `WHEEL_MAX_AD_SPINS` = **3** rewarded-ad extra spins/day on portal builds.
-- **Double coins (`adBonus`)**: Portal builds (`poki` / `crazygames`) offer goal-anchored "Double coins (+N) · Unlocks `<Cab>`!" on the Results Card when the shift paid more than 0 Cab Coins (`shiftOver.bonus`), paying `walletEarned + payout` once via `POST /api/wallet/ad-bonus`. Party shifts and web players never get it.
+- **Daily Mystery Wheel**: every player gets 1 free spin per UTC day across `WHEEL_SLICES` (coins, Mystery cosmetic, or 2× Coins shift boost via `wheel_spins`), plus up to `WHEEL_MAX_AD_SPINS` = **3** rewarded-ad extra spins/day on the Poki build.
+- **Double coins (`adBonus`)**: The Poki build (`poki`) offers goal-anchored "Double coins (+N) · Unlocks `<Cab>`!" on the Results Card when the shift paid more than 0 Cab Coins (`shiftOver.bonus`), paying `walletEarned + payout` once via `POST /api/wallet/ad-bonus`. Party shifts and web players never get it.
 
 ### Missions
 
@@ -590,7 +590,7 @@ A drop-off can earn a stamp, a page bonus, or both.
 - **Not the wallet yet.** The drop-off event carries `stampCoins` for the callout and the results line. The cab's `wallet` does not change then.
 - **Paid at shift save.** The [[Server#Shift sink]] credits the coins when the shift is saved. Reasons: `passport` and `passport-gold` with ref `<city>:<landmark>`; `passport-page` and `passport-gold-page` with ref `<city>`. The ledger's unique `(owner, reason, ref)` key means each reward pays once, even when a landmark is stamped again later.
 - **Not in the shift numbers.** Passport coins are not in `walletEarned`, `stats.coins` or shift money. The [[#Ad bonus]] doubles `walletEarned + payout` only, so it never doubles them.
-- **Guests.** Guest stamps and their ledger rows move to the account on registering, logging in or CrazyGames sign-in ([[Server#Guest handover]]).
+- **Guests.** Guest stamps and their ledger rows move to the account on registering or logging in ([[Server#Guest handover]]).
 
 ## Challenges
 

@@ -1,8 +1,9 @@
 import type { Platform } from "./platform.ts";
 import type { PokiSDK } from "./pokiSdk.d.ts";
 import { attempt, attemptAsync, toggle } from "./sdkCalls.ts";
-import { AD_TIMEOUT_MS } from "./sdkPlatform.ts";
 import { withoutSdk } from "./web.ts";
+
+export const AD_TIMEOUT_MS = 60_000;
 
 function within<T>(request: Promise<T>, fallback: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;

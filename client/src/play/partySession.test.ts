@@ -86,7 +86,6 @@ function harness(link: Promise<string | null> = Promise.resolve("https://taxi.ex
     fatal: vi.fn(),
     unauthorized: vi.fn(),
     carLocked: vi.fn(),
-    stateChanged: vi.fn(),
   };
   const host = { show: vi.fn(), overlay: vi.fn() };
   const match = { start: vi.fn(() => Promise.resolve()), dispose: vi.fn() };
@@ -96,7 +95,7 @@ function harness(link: Promise<string | null> = Promise.resolve("https://taxi.ex
     link,
     session: { token: "t0k", user: { id: "me", username: "me", guest: true } },
     loadout: { car: "cabbie", persona: PERSONA, body: "hackney" },
-    platform: "crazygames",
+    platform: "poki",
     host,
     connect: (next) => {
       handlers = next;
@@ -142,7 +141,7 @@ describe("PartySession", () => {
       car: "cabbie",
       persona: PERSONA,
       body: "hackney",
-      platform: "crazygames",
+      platform: "poki",
     });
   });
 
@@ -162,13 +161,6 @@ describe("PartySession", () => {
         expect.objectContaining({ link: "https://taxi.example/p/K7QX" }),
       );
     });
-  });
-
-  it("reports each party state", () => {
-    const { receive, callbacks } = harness();
-    const message = state();
-    receive(message);
-    expect(callbacks.stateChanged).toHaveBeenCalledWith(message);
   });
 
   it("shows the room on the first state", () => {

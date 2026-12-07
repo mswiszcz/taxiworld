@@ -7,7 +7,7 @@ tags:
 
 # Poki build: design
 
-A Poki build of Taxiworld for Poki's Player Fit and Web Fit tests, built on the same platform seam as [[CrazyGames]]. Research: [[Poki]] and [[Distribution Platforms]]. The SDK digest is in `2026-12-03-poki-sdk-reference.md`, next to this file.
+A Poki build of Taxiworld for Poki's Player Fit and Web Fit tests, built on the same platform seam as the CrazyGames build (dropped 2026-12-07). Research: [[Poki]] and [[Distribution Platforms]]. The SDK digest is in `2026-12-03-poki-sdk-reference.md`, next to this file.
 
 ## Decisions (user, 2026-12-03)
 

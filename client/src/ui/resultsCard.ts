@@ -18,7 +18,6 @@ import { doubleCoinsGoalLabel, nextCab, nextCabLine } from "../game/nextCab.ts";
 import { resultsPassportLine, type ShiftPassport } from "../game/passportCopy.ts";
 import { platform } from "../platform/index.ts";
 import { shiftPayoutLines, type Payout } from "../game/wallet.ts";
-import type { BannerSlot } from "./bannerSlot.ts";
 import { el, setText } from "./dom.ts";
 import { videoIcon } from "./icons.ts";
 
@@ -54,7 +53,6 @@ export interface ResultsExtras {
   doubleCoins?: () => Promise<DoubleCoinsOutcome>;
   testDrive?: ResultsTestDrive;
   challenges?: Promise<ChallengesResponse | undefined>;
-  banner?: BannerSlot;
 }
 
 export interface ResultsView {
@@ -270,7 +268,6 @@ export function resultsView(
     testDriveBtn,
     ...rest,
     (extras.doubleCoins || extras.testDrive) && notice,
-    extras.banner?.element,
   );
 
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -325,7 +322,6 @@ export function resultsView(
     dispose: () => {
       disposed = true;
       cancelAnimationFrame(frame);
-      extras.banner?.dispose();
     },
   };
 }

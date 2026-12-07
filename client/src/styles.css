@@ -348,19 +348,6 @@ h3 {
   }
 }
 
-.banner-slot {
-  height: 250px;
-  max-width: 100%;
-  width: 300px;
-}
-
-@media (max-width: 640px), (max-width: 900px) and (orientation: portrait) {
-  .banner-slot {
-    height: 50px;
-    width: 320px;
-  }
-}
-
 .loading {
   align-items: center;
   display: flex;
@@ -2433,30 +2420,6 @@ h3 {
 
 .results-notice:empty {
   display: none;
-}
-
-.results-card:has(.banner-slot) {
-  max-width: 520px;
-}
-
-.results-card .banner-slot {
-  align-self: center;
-  flex: none;
-  height: 60px;
-  max-width: 728px;
-  width: 100%;
-}
-
-@media (max-width: 560px), (max-height: 600px) {
-  .results-card .banner-slot {
-    height: 50px;
-  }
-}
-
-@media (max-height: 420px) {
-  .results-card .banner-slot {
-    display: none;
-  }
 }
 
 @media (max-width: 480px) {

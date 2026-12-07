@@ -123,7 +123,6 @@ export class SchoolRun {
     const loading = new LoadingScreen({ kicker: "Driving School", name: this.lesson.name });
     this.loading = loading;
     this.container.replaceChildren(loading.root);
-    platform.loadingStart();
     this.audio.start();
     let level: LoadedLevel;
     let ride: SchoolCab;

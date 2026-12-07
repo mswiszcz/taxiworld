@@ -3,14 +3,7 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   {
-    ignores: [
-      "**/dist/**",
-      "**/dist-crazygames/**",
-      "**/dist-poki/**",
-      "**/node_modules/**",
-      "**/*.json",
-      ".claude/**",
-    ],
+    ignores: ["**/dist/**", "**/dist-poki/**", "**/node_modules/**", "**/*.json", ".claude/**"],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

@@ -32,7 +32,6 @@ import { personaBadge } from "../render/persona/badge.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
 import { PersonaStage } from "../render/persona/stage.ts";
 import { accountArea, authDialog } from "./accountArea.ts";
-import { bannerSlot } from "./bannerSlot.ts";
 import { adBreak } from "./adBreak.ts";
 import { cityCard } from "./cityCard.ts";
 import { el } from "./dom.ts";
@@ -55,7 +54,6 @@ export interface LandingCallbacks {
   onTestDrive?: (car: CarId, shop: ShopState | null) => void;
   authenticated: (session: Session) => void;
   logout: () => void;
-  login?: () => void;
 }
 
 export interface LandingOptions {
@@ -263,19 +261,10 @@ export function renderLandingScreen(
 
   const guestToken = session?.user.guest ? session.token : undefined;
   const auth = ownAccounts ? authDialog(callbacks.authenticated, guestToken) : undefined;
-  const register = auth ? () => auth.open("register") : callbacks.login;
+  const register = auth ? () => auth.open("register") : undefined;
   const privacy = privacyNotice();
-  const banner = bannerSlot("garage-banner", () => {
-    shop.element.classList.remove("has-banner");
-    bannerArea?.remove();
-  });
-  const bannerArea =
-    banner &&
-    el("aside", { class: "garage-banner", "aria-label": "Advertisement" }, banner.element);
 
-  const portalAds =
-    (import.meta.env.VITE_PLATFORM === "crazygames" || import.meta.env.VITE_PLATFORM === "poki") &&
-    platform.adsAvailable;
+  const portalAds = import.meta.env.VITE_PLATFORM === "poki" && platform.adsAvailable;
   let wheelState: WheelState = {
     freeAvailable: false,
     adSpinsLeft: 0,
@@ -300,12 +289,10 @@ export function renderLandingScreen(
       account,
       ownAccounts,
       auth,
-      login: callbacks.login,
       logout: callbacks.logout,
     }),
     profile: el("div", { class: "home-card-profile" }, personaBox, name.element),
     footer: el("footer", { class: "showroom-footer" }, privacy.button, alertLine),
-    banner: bannerArea,
     preview: previewBox,
     portalAds,
     onOpenWheel: () => {
@@ -430,7 +417,6 @@ export function renderLandingScreen(
       wheelModal?.dispose();
       shop.dispose();
       preview?.dispose();
-      banner?.dispose();
     },
   };
 }

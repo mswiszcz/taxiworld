@@ -31,7 +31,7 @@ beforeEach(async () => {
   wallet = new WalletRepository(database.pool);
   school = new SchoolRepository(database.pool);
   loadouts = new LoadoutRepository(database.pool);
-  userId = (await users.create("school_grad", null))!.id;
+  userId = (await users.create("school_grad", "hash"))!.id;
 });
 
 async function earn(ownerId: string, stars: number): Promise<void> {

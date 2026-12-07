@@ -2,35 +2,35 @@ import { describe, expect, it } from "vitest";
 import { classifySocketOrigin, isOriginPattern, originMatcher } from "./origins.ts";
 
 describe("originMatcher", () => {
-  const allows = originMatcher(["https://play.example.com", "https://*.crazygames.com"]);
+  const allows = originMatcher(["https://play.example.com", "https://*.poki-gdn.com"]);
 
   it("allows an exact origin", () => {
     expect(allows("https://play.example.com")).toBe(true);
   });
 
   it("allows any subdomain depth", () => {
-    expect(allows("https://www.crazygames.com")).toBe(true);
-    expect(allows("https://a.b.crazygames.com")).toBe(true);
+    expect(allows("https://www.poki-gdn.com")).toBe(true);
+    expect(allows("https://a.b.poki-gdn.com")).toBe(true);
   });
 
   it("rejects the apex for a wildcard", () => {
-    expect(allows("https://crazygames.com")).toBe(false);
+    expect(allows("https://poki-gdn.com")).toBe(false);
   });
 
   it("rejects a lookalike host", () => {
-    expect(allows("https://evilcrazygames.com")).toBe(false);
-    expect(allows("https://crazygames.com.evil.io")).toBe(false);
+    expect(allows("https://evilpoki-gdn.com")).toBe(false);
+    expect(allows("https://poki-gdn.com.evil.io")).toBe(false);
     expect(allows("https://play.example.com.evil.io")).toBe(false);
   });
 
   it("rejects a scheme mismatch", () => {
     expect(allows("http://play.example.com")).toBe(false);
-    expect(allows("http://www.crazygames.com")).toBe(false);
+    expect(allows("http://www.poki-gdn.com")).toBe(false);
   });
 
   it("rejects a different port", () => {
     expect(allows("https://play.example.com:8443")).toBe(false);
-    expect(allows("https://www.crazygames.com:8443")).toBe(false);
+    expect(allows("https://www.poki-gdn.com:8443")).toBe(false);
   });
 
   it("rejects malformed and opaque origins", () => {
@@ -70,7 +70,7 @@ describe("isOriginPattern", () => {
   it("accepts origins and leading wildcards", () => {
     expect(isOriginPattern("https://play.example.com")).toBe(true);
     expect(isOriginPattern("http://localhost:5173")).toBe(true);
-    expect(isOriginPattern("https://*.crazygames.com")).toBe(true);
+    expect(isOriginPattern("https://*.poki-gdn.com")).toBe(true);
   });
 
   it("rejects anything that is not an origin", () => {
@@ -87,7 +87,7 @@ describe("isOriginPattern", () => {
 });
 
 describe("classifySocketOrigin", () => {
-  const allows = originMatcher(["https://*.crazygames.com", "https://play.example.com"]);
+  const allows = originMatcher(["https://*.poki-gdn.com", "https://play.example.com"]);
   const HOST = "play.example.com";
 
   it("treats a request without an Origin as direct", () => {
@@ -95,7 +95,7 @@ describe("classifySocketOrigin", () => {
   });
 
   it("treats a listed foreign origin as a portal", () => {
-    expect(classifySocketOrigin("https://www.crazygames.com", HOST, { allows })).toBe("portal");
+    expect(classifySocketOrigin("https://www.poki-gdn.com", HOST, { allows })).toBe("portal");
   });
 
   it("refuses an unlisted foreign origin", () => {

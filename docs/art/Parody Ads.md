@@ -9,7 +9,7 @@ aliases:
 
 # Parody Ads
 
-Fictional pun brands for in-world billboards, posts and wall murals. They exist for builds that must not show anything with an advertising purpose (Poki: no paid ads, no promos of our own features), and every other build shows them too: CrazyGames allows no ads outside its SDK, and a local run should look like the portals ([[Advertising#Billboard modes]]). The ids are `PARODY_CREATIVES` in `shared/src/ads.ts`; the server serves the WebP files from `server/ads/` and assigns them to every slot without an eligible paid campaign.
+Fictional pun brands for in-world billboards, posts and wall murals. They exist for builds that must not show anything with an advertising purpose (Poki: no paid ads, no promos of our own features), and the web build shows them too, so a local run looks like the Poki build ([[Advertising#Billboard modes]]). The ids are `PARODY_CREATIVES` in `shared/src/ads.ts`; the server serves the WebP files from `server/ads/` and assigns them to every slot without an eligible paid campaign.
 
 > [!warning] Rules for every parody
 >

@@ -5,7 +5,6 @@ import {
   LESSON_IDS,
   PARTY_ERRORS,
   cabBuild,
-  parsePartyCode,
   tunedSpec,
   type CarId,
   type LessonId,
@@ -15,7 +14,6 @@ import {
 } from "@taxiworld/shared";
 import {
   ApiError,
-  crazyGamesSignIn,
   createGuest,
   createParty,
   fetchMe,
@@ -25,13 +23,7 @@ import {
   lookupParty,
   postLessonResult,
 } from "./app/api.ts";
-import {
-  bootDestination,
-  pendingGate,
-  portalGuestName,
-  portalSession,
-  roomJoinable,
-} from "./app/portalFlow.ts";
+import { bootDestination, portalGuestName } from "./app/portalFlow.ts";
 import {
   loadLoadout,
   loadName,
@@ -74,14 +66,10 @@ import { LoadingScreen } from "./ui/loadingScreen.ts";
 import { renderSchoolScreen, type SchoolScreen } from "./ui/schoolScreen.ts";
 
 const app = document.querySelector<HTMLElement>("#app")!;
-const pathRouting =
-  import.meta.env.VITE_PLATFORM !== "crazygames" && import.meta.env.VITE_PLATFORM !== "poki";
+const pathRouting = import.meta.env.VITE_PLATFORM !== "poki";
 let teardown: (() => void) | undefined;
 let generation = 0;
 let refreshLanding: (() => void) | undefined;
-let signInPending = false;
-const signIn = pendingGate();
-let activeParty: string | undefined;
 const personaSession = new PersonaSession();
 const kit = createPersonaKit(selectQuality(deviceTraits()).propAtlas);
 const PARTY_BADGE_PIXELS = 80;
@@ -112,7 +100,6 @@ async function guestSession(name: string): Promise<Session> {
 }
 
 async function sessionFor(requested: string | undefined): Promise<Session> {
-  await signIn.settled();
   const name = platform.allowsOwnAccounts || !accountSession() ? requested : undefined;
   if (name !== undefined) saveName(name);
   const session = name === undefined ? accountSession() : await guestSession(name);
@@ -122,42 +109,15 @@ async function sessionFor(requested: string | undefined): Promise<Session> {
 
 function forgetSession(session: Session): void {
   if (loadSession()?.token === session.token) saveSession(undefined);
-  if (!platform.allowsOwnAccounts && !session.user.guest) signInPending = true;
 }
 
 function cabName(): string {
   return platform.allowsOwnAccounts ? loadName() : portalGuestName(loadSession(), loadName());
 }
 
-function portalPlaySession(): Promise<Session> {
-  return sessionFor(accountSession() ? undefined : cabName());
-}
-
-async function platformSignIn(): Promise<void> {
-  saveSession(
-    await portalSession({
-      token: () => platform.accountToken(),
-      exchange: crazyGamesSignIn,
-      stored: loadSession(),
-    }),
-  );
-}
-
-async function refreshSignIn(): Promise<void> {
-  signInPending = false;
-  await signIn.run(platformSignIn);
-  refreshLanding?.();
-}
-
 function landingShown(refresh: () => void): void {
   refreshLanding = refresh;
   platform.loadingStop();
-  if (signInPending) void refreshSignIn();
-}
-
-function loginAction(): (() => void) | undefined {
-  if (!platform.accountsAvailable || accountSession()) return undefined;
-  return () => void platform.promptLogin();
 }
 
 function expiredNotice(session: Session, again: string): string {
@@ -222,7 +182,6 @@ function showLanding(notice?: string): void {
         saveSession(undefined);
         showLanding();
       },
-      login: loginAction(),
     },
   );
   mount(landing.element, landing.dispose);
@@ -266,7 +225,6 @@ function showPartyInvite(code: string, party: PartyLookupResponse, notice?: stri
         saveSession(undefined);
         showPartyInvite(code, party);
       },
-      login: loginAction(),
     },
   );
   mount(invite.element, invite.dispose);
@@ -322,25 +280,9 @@ async function openParty(code: string | null, notice?: string): Promise<void> {
 async function portalJoinSession(): Promise<Session | undefined> {
   if (platform.allowsOwnAccounts) return undefined;
   try {
-    return await portalPlaySession();
+    return await sessionFor(cabName());
   } catch {
     return undefined;
-  }
-}
-
-async function startInstantParty(): Promise<void> {
-  const screen = new LoadingScreen({ kicker: "Party", name: "New party" });
-  mount(screen.root, () => screen.dispose());
-  screen.progress(0, "Starting a party…");
-  const opened = generation;
-  try {
-    const session = await portalPlaySession();
-    const party = await createParty(session.token);
-    if (opened !== generation) return;
-    joinParty(party.code, party.ws, session, loadLoadout());
-  } catch (error) {
-    if (opened !== generation) return;
-    showLanding(error instanceof ApiError ? error.message : undefined);
   }
 }
 
@@ -348,7 +290,6 @@ function joinParty(code: string, ws: string, session: Session, loadout: Loadout)
   savePartyCode(code);
   const stage = new PartyStage(code);
   const url = gameSocketUrl(ws);
-  let joinable: boolean | undefined;
   const unauthorized = () => {
     forgetSession(session);
     void openParty(code, expiredNotice(session, "Join"));
@@ -400,21 +341,12 @@ function joinParty(code: string, ws: string, session: Session, loadout: Loadout)
       },
       unauthorized,
       carLocked,
-      stateChanged: (state) => {
-        const next = roomJoinable(state);
-        if (next === joinable) return;
-        joinable = next;
-        platform.updateRoom({ code, joinable });
-      },
     },
   });
   mount(stage.root, () => {
     party.dispose();
     stage.dispose();
-    activeParty = undefined;
-    platform.leftRoom();
   });
-  activeParty = code;
 }
 
 async function renewGuest(
@@ -592,17 +524,6 @@ async function verifyAccount(): Promise<boolean> {
   }
 }
 
-function listenToPlatform(): void {
-  platform.onLogin(() => {
-    signInPending = true;
-    if (refreshLanding) void refreshSignIn();
-  });
-  platform.onJoinRoom((party) => {
-    const code = parsePartyCode(party);
-    if (code === null || code !== activeParty) void openParty(code);
-  });
-}
-
 async function boot(): Promise<void> {
   await initPlatform();
   if (platform.id !== "web") setTouchMode(platform.touchDevice);
@@ -611,18 +532,14 @@ async function boot(): Promise<void> {
     void verifyAccount().then((cleared) => {
       if (cleared) refreshLanding?.();
     });
-  } else {
-    await platformSignIn();
   }
-  listenToPlatform();
   if (pathRouting) window.addEventListener("popstate", route);
-  const destination = bootDestination({
-    route: pathRouting ? parseRoute(window.location.pathname) : { kind: "landing" },
-    invite: platform.inviteParty,
-    instant: platform.instantMultiplayer,
-  });
-  if (destination.kind === "instant") void startInstantParty();
-  else show(destination);
+  show(
+    bootDestination({
+      route: pathRouting ? parseRoute(window.location.pathname) : { kind: "landing" },
+      invite: platform.inviteParty,
+    }),
+  );
 }
 
 void boot();

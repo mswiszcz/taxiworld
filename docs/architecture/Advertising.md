@@ -81,10 +81,10 @@ Counts go to Redis (`adimp:<campaign>:<market>:<day>`) and are flushed to Postgr
 
 Each client build chooses what its billboards draw with `platform.billboards`. The server is unchanged: it still sends its normal assignment, and the client substitutes what it draws.
 
-| Mode     | Builds                                         | Drawn                                                                                    |
-| -------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `paid`   | none at the moment                             | The assigned creative as it is.                                                          |
-| `parody` | web, [[Poki]], [[CrazyGames]], offline portals | A parody creative ([[Parody Ads]]) on every slot, assigned or not, ignoring assignments. |
+| Mode     | Builds                        | Drawn                                                                                    |
+| -------- | ----------------------------- | ---------------------------------------------------------------------------------------- |
+| `paid`   | none at the moment            | The assigned creative as it is.                                                          |
+| `parody` | web, [[Poki]], offline portal | A parody creative ([[Parody Ads]]) on every slot, assigned or not, ignoring assignments. |
 
 - `drawnCreative(kind, slotId, assigned, billboards)` (`client/src/game/drawnCreative.ts`):
   - `parody` always draws `parodyCreativeFor(kind, slotId)`, so the same slot always shows the same parody, and a slot is filled before any assignment arrives.

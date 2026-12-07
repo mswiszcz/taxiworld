@@ -6,7 +6,6 @@ import { platform, type Unsubscribe } from "../platform/index.ts";
 export class GameAudio {
   private readonly mute: MuteSources = {
     player: loadMuted(import.meta.env.DEV),
-    platform: platform.muted,
     ad: false,
   };
   readonly sound = new Sound(effectiveMute(this.mute));
@@ -18,11 +17,7 @@ export class GameAudio {
   }
 
   start(): void {
-    this.update({ platform: platform.muted });
-    this.unsubscribes.push(
-      platform.onMutedChange((muted) => this.update({ platform: muted })),
-      platform.onAdPlaying((ad) => this.update({ ad })),
-    );
+    this.unsubscribes.push(platform.onAdPlaying((ad) => this.update({ ad })));
     this.sound.resume();
   }
 

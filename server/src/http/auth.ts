@@ -121,7 +121,7 @@ export function registerAuthRoutes(
     if (!parsed.success) return reply.code(400).send({ error: "Username and password required" });
     const { username, password } = parsed.data;
     const user = await users.findByUsername(username);
-    if (!user?.passwordHash) {
+    if (!user) {
       await verifyAgainstDecoy(password);
       return reply.code(401).send({ error: INVALID_CREDENTIALS });
     }

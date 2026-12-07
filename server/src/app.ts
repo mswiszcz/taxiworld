@@ -16,7 +16,6 @@ import { AdLedger } from "./ads/ledger.ts";
 import type { Payments } from "./ads/types.ts";
 import { CampaignCatalog } from "./ads/catalog.ts";
 import { ImpressionStore, type ImpressionRedis } from "./ads/impressions.ts";
-import type { CrazyGamesAuth } from "./auth/crazyGames.ts";
 import { SessionStore } from "./auth/sessions.ts";
 import { CityStore } from "./cities/cityStore.ts";
 import { todayFrom, type Today } from "./cities/days.ts";
@@ -45,7 +44,6 @@ import { registerAdBillingRoutes } from "./http/adBilling.ts";
 import { registerAuthRoutes } from "./http/auth.ts";
 import { registerChallengeRoutes } from "./http/challenges.ts";
 import { registerPassportRoutes } from "./http/passport.ts";
-import { registerCrazyGamesAuthRoutes } from "./http/crazyGamesAuth.ts";
 import { registerAdCreativeRoutes } from "./http/adCreatives.ts";
 import { registerAdModerationRoutes } from "./http/adModeration.ts";
 import { registerGameSocket } from "./http/gameSocket.ts";
@@ -72,7 +70,6 @@ export interface AppOptions {
   corsOrigins?: readonly string[];
   publicUrl?: string;
   trustProxy?: boolean | string[];
-  crazyGames?: CrazyGamesAuth;
   clientDirectory?: string;
   portalDirectory?: string;
   logger?: FastifyServerOptions["logger"];
@@ -201,21 +198,6 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     wheel,
     adPerks,
   });
-  if (options.crazyGames) {
-    registerCrazyGamesAuthRoutes(app, {
-      pool: options.pool,
-      users,
-      sessions,
-      wallet,
-      challenges,
-      passport,
-      school,
-      loadouts,
-      wheel,
-      adPerks,
-      crazyGames: options.crazyGames,
-    });
-  }
   registerAccountRoutes(app, { users, shifts, sessions, wallet });
   registerShopRoutes(app, { sessions, loadouts });
   registerWalletRoutes(app, {

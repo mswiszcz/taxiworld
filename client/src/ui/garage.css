@@ -12,12 +12,11 @@
     "top top top"
     "menu cta cta"
     "menu mid card"
-    "menu mid ad"
     "chips chips chips"
     "strip strip strip"
     "foot foot foot";
   grid-template-columns: minmax(240px, 320px) minmax(0, 1fr) minmax(270px, 340px);
-  grid-template-rows: auto auto minmax(0, 1fr) auto auto auto auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto auto;
   height: 100dvh;
   min-height: 0;
   overflow: hidden;
@@ -63,7 +62,6 @@
 .showroom-screen:not([data-level="home"]) .showroom-home,
 .showroom-screen:not([data-level="rail"], [data-level="strip"]) .garage-rail,
 .showroom-screen:not([data-level="home"]) .home-card,
-.showroom-screen:not([data-level="home"]) .garage-banner,
 .showroom-screen[data-level="home"] .showroom-back,
 .showroom-screen:is([data-level="home"], [data-level="panel"]) .garage-cta {
   display: none;
@@ -282,12 +280,6 @@
   display: inline-flex;
   font: 700 12px var(--body);
   padding: 5px 10px;
-}
-
-.garage-banner {
-  display: flex;
-  grid-area: ad;
-  justify-content: flex-end;
 }
 
 .showroom-foot {
@@ -1134,10 +1126,9 @@ html.touch .garage-chip {
       "chips"
       "strip"
       "card"
-      "ad"
       "foot";
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto minmax(0, 1fr) auto auto auto auto auto auto;
+    grid-template-rows: auto auto minmax(0, 1fr) auto auto auto auto auto;
     padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
       max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
   }
@@ -1148,7 +1139,6 @@ html.touch .garage-chip {
       "cta"
       "mid"
       "card"
-      "ad"
       "menu"
       "chips"
       "strip"
@@ -1263,10 +1253,6 @@ html.touch .garage-chip {
     flex: none;
     font: italic 400 16px var(--display);
     white-space: nowrap;
-  }
-
-  .garage-banner {
-    justify-content: center;
   }
 
   .showroom-footer {
@@ -1506,10 +1492,6 @@ html.touch .garage-chip {
   .home-card .name-dice {
     min-width: 44px;
     padding: 0 8px;
-  }
-
-  .showroom-screen.has-banner .home-card-cab {
-    display: none;
   }
 
   .garage-cta {
