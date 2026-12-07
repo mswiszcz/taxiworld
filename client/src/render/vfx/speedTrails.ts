@@ -68,6 +68,7 @@ class Ribbon {
   target = 0;
   length = 0;
   span = 0;
+  count = 0;
   gradient: Gradient = FAST_STOPS;
   fed = false;
   placed = false;
@@ -90,6 +91,7 @@ class Ribbon {
     this.target = 0;
     this.length = 0;
     this.span = 0;
+    this.count = 0;
     this.grounded = 1;
     this.placed = false;
   }
@@ -109,7 +111,6 @@ export class SpeedTrails {
   private readonly current = new Vector3();
   private readonly previous = new Vector3();
   private readonly next = new Vector3();
-  private readonly usableSpan = { count: 0, length: 0 };
   private sinceSample = 0;
   private clock = 0;
 
@@ -212,8 +213,7 @@ export class SpeedTrails {
         ? ribbon.target
         : Math.max(ribbon.target, ribbon.length - RETRACT_PER_SECOND * dt);
     if (ribbon.length < MIN_LENGTH) {
-      ribbon.placed = false;
-      ribbon.span = 0;
+      ribbon.forget();
       return;
     }
     const settle = SETTLE_PER_SECOND * dt;
@@ -227,26 +227,24 @@ export class SpeedTrails {
       ribbon.placed = true;
     }
     ribbon.push(this.head, shift);
-    ribbon.span = this.usable(ribbon).length;
+    this.measure(ribbon);
   }
 
-  private usable(ribbon: Ribbon): { count: number; length: number } {
-    const result = this.usableSpan;
+  private measure(ribbon: Ribbon): void {
     let length = 0;
     ribbon.at(0, this.previous);
-    result.count = POINTS;
+    ribbon.count = POINTS;
     for (let i = 1; i < POINTS; i++) {
       ribbon.at(i, this.current);
       const step = this.current.distanceTo(this.previous);
       if (length + step > ribbon.length) {
-        result.count = i;
+        ribbon.count = i;
         break;
       }
       length += step;
       this.previous.copy(this.current);
     }
-    result.length = length;
-    return result;
+    ribbon.span = length;
   }
 
   private clear(slot: number, ribbon: Ribbon): void {
@@ -256,7 +254,7 @@ export class SpeedTrails {
   }
 
   private write(slot: number, ribbon: Ribbon, camera: Vector3): void {
-    const { count, length: total } = this.usable(ribbon);
+    const { count, span: total } = ribbon;
     let travelled = 0;
     ribbon.at(0, this.previous);
     for (let i = 0; i < POINTS; i++) {

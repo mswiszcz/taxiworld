@@ -68,7 +68,6 @@ export class RemoteTrails {
     boost: false,
     trail: undefined,
   }));
-  private readonly seen = new Array<number>(REMOTE_RIBBONS).fill(-1);
   private readonly pending: Candidate[] = Array.from({ length: REMOTE_RIBBONS }, () => ({
     cab: undefined,
     distance: 0,
@@ -124,7 +123,6 @@ export class RemoteTrails {
       if (distance <= REMOTE_RANGE && reach > 0) this.enqueue(cab, distance, reach, airborne);
       return;
     }
-    this.seen[slot] = this.frame;
     this.refresh(this.states[slot]!, cab, boost);
     this.sink.feed(slot, this.states[slot]!, distance > REMOTE_RANGE ? 0 : reach, airborne);
   }
@@ -178,10 +176,10 @@ export class RemoteTrails {
   private assign(candidate: Candidate): void {
     const slot = this.slotOf(FREE);
     const cab = candidate.cab;
+    candidate.cab = undefined;
     if (slot === FREE || !cab) return;
     const state = this.states[slot]!;
     state.net = cab.net;
-    this.seen[slot] = this.frame;
     this.refresh(state, cab, cab.effects.includes("turbo"));
     this.sink.feed(slot, state, candidate.reach, candidate.airborne);
   }
