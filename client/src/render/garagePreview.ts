@@ -79,7 +79,10 @@ export class GaragePreview {
     this.renderer.shadowMap.enabled = true;
 
     const quality = selectQuality(deviceTraits());
-    this.room = new ShowroomRoom(this.renderer, loadGaragePack(quality).catch(() => null));
+    this.room = new ShowroomRoom(
+      this.renderer,
+      loadGaragePack(quality).catch(() => null),
+    );
     this.scene.add(this.room.root, this.podium);
     this.scene.environment = this.room.environment;
     this.scene.environmentIntensity = ENVIRONMENT_STRENGTH;
