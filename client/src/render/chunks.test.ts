@@ -263,6 +263,57 @@ describe("ChunkPool puff limit", () => {
     });
   });
 
+  describe("when more room is allowed", () => {
+    it("takes a burst past the limit", () => {
+      const pool = puffPool(1, 40);
+      pool.setLimit(2);
+      pool.allow(10);
+      pool.emit(
+        Array.from({ length: 12 }, () => puff()),
+        0,
+      );
+      pool.update(STEP);
+      expect(pool.count).toBe(10);
+    });
+
+    it("counts the live puffs first", () => {
+      const pool = puffPool(1, 40);
+      pool.setLimit(5);
+      pool.emit(
+        Array.from({ length: 5 }, () => puff()),
+        0,
+      );
+      pool.allow(3);
+      pool.emit(
+        Array.from({ length: 6 }, () => puff()),
+        0,
+      );
+      pool.update(STEP);
+      expect(pool.count).toBe(8);
+    });
+
+    it("never passes the pool", () => {
+      const pool = puffPool(1, 4);
+      pool.setLimit(2);
+      pool.allow(99);
+      pool.emit(
+        Array.from({ length: 9 }, () => puff()),
+        0,
+      );
+      pool.update(STEP);
+      expect(pool.count).toBe(4);
+    });
+
+    it("does not lift a limit of zero", () => {
+      const pool = puffPool(1, 8);
+      pool.setLimit(0);
+      pool.allow(5);
+      pool.emit([puff()], 0);
+      pool.update(STEP);
+      expect(pool.count).toBe(0);
+    });
+  });
+
   describe("with a limit at the pool", () => {
     it("recycles the shortest-lived puff", () => {
       const pool = puffPool(1, 2);

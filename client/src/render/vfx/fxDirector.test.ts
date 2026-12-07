@@ -276,6 +276,37 @@ describe("FxDirector", () => {
     });
   });
 
+  describe("with triangles to lend", () => {
+    it("lends what is left over", () => {
+      const director = new FxDirector({ calls: 5, triangles: 1000 }, false);
+      director.claim("ambient", box());
+      director.resolve();
+      expect(director.lend(300)).toBe(300);
+    });
+
+    it("lends no more than is left", () => {
+      const director = new FxDirector({ calls: 5, triangles: 100 }, false);
+      director.claim("ambient", box());
+      director.resolve();
+      expect(director.lend(300)).toBe(100 - BOX_TRIANGLES);
+    });
+
+    it("lends each triangle once a frame", () => {
+      const director = new FxDirector({ calls: 5, triangles: 100 }, false);
+      director.resolve();
+      director.lend(80);
+      expect(director.lend(80)).toBe(20);
+    });
+
+    it("lends again the next frame", () => {
+      const director = new FxDirector({ calls: 5, triangles: 100 }, false);
+      director.resolve();
+      director.lend(100);
+      director.resolve();
+      expect(director.lend(50)).toBe(50);
+    });
+  });
+
   describe("with a gameplay object", () => {
     it("never touches it", () => {
       const director = new FxDirector({ calls: 0, triangles: 0 }, false);

@@ -196,6 +196,11 @@ export class ChunkPool {
     this.limit = Math.min(this.capacity, Math.max(0, limit));
   }
 
+  allow(extra: number): void {
+    if (this.limit === 0) return;
+    this.limit = Math.min(this.capacity, Math.max(this.limit, this.alive + extra));
+  }
+
   emit(chunks: readonly Chunk[], floor: number): void {
     if (this.limit === 0) return;
     this.mesh.visible = true;

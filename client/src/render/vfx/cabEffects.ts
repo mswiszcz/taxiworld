@@ -33,7 +33,7 @@ const SMOKE_CAPACITY = 200;
 const CALM_SMOKE = 0.5;
 const CALM_SPARKS = 0.4;
 const SPARK_CAPACITY = 120;
-const SMOKE_GROWTH = 64;
+const SMOKE_GROWTH = 16;
 const SPARK_GROWTH = 24;
 const SPARK_DENSITY_FLOOR = 0.6;
 const SPARK_LIFE = [0.14, 0.14] as const;
@@ -376,6 +376,7 @@ export class CabEffects {
   pickupBurst(x: number, y: number, z: number): void {
     this.sparks.burst(x, y + 1, z, Math.ceil(40 * this.scale), SPARKLE, 8, 1.1, 0.6);
     const puffing = this.director.wake(this.smokeClaim, "pickup");
+    if (puffing) this.lendPuffs(10 * this.smokeScale);
     for (let i = 0; puffing && i < 10 * this.smokeScale; i++) {
       const angle = (i / 10) * Math.PI * 2;
       this.puff(
@@ -451,6 +452,7 @@ export class CabEffects {
 
   debrisPuff(x: number, y: number, z: number): void {
     if (!this.director.wake(this.smokeClaim)) return;
+    this.lendPuffs(6 * this.smokeScale);
     for (let i = 0; i < 6 * this.smokeScale; i++) {
       this.puff(
         x + (this.random() - 0.5),
@@ -471,6 +473,7 @@ export class CabEffects {
       this.rings.emit(pose.x, pose.y, pose.z, SPLASH_RING, SPLASH_COLOR, 0, 0);
     if (!this.director.wake(this.smokeClaim)) return;
     const count = Math.ceil(SPLASH_PUFFS * this.smokeScale);
+    this.lendPuffs(count);
     for (let i = 0; i < count; i++) {
       const angle = (i / count) * Math.PI * 2 + this.random() * 0.4;
       const out = SPLASH_SPEED[0] + this.random() * SPLASH_SPEED[1];
@@ -509,6 +512,11 @@ export class CabEffects {
     this.streaks.setLimit(Math.floor(this.sparkClaim.grant.triangles / this.streaks.triangles));
     this.debris.setLimit(this.debrisClaim.grant.shown ? this.debris.capacity : 0);
     this.pops.open = this.popClaim.grant.shown;
+  }
+
+  private lendPuffs(count: number): void {
+    const lent = this.director.lend(Math.ceil(count) * this.smoke.triangles);
+    this.smoke.allow(Math.floor(lent / this.smoke.triangles));
   }
 
   private trailing(reach: number): number {
@@ -614,6 +622,7 @@ export class CabEffects {
   private dust(pose: CabPoseFx, strength: number): void {
     if (!this.director.wake(this.smokeClaim)) return;
     const count = Math.max(LANDING_MIN_CLUMPS, Math.ceil((22 + 18 * strength) * this.smokeScale));
+    this.lendPuffs(count);
     const cos = Math.cos(pose.heading);
     const sin = Math.sin(pose.heading);
     for (let i = 0; i < count; i++) {

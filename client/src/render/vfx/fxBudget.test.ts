@@ -6,6 +6,7 @@ import {
   lodShare,
   projectedShare,
   type FxCategory,
+  type FxCost,
   type FxDemand,
   type FxGrant,
 } from "./fxBudget.ts";
@@ -192,24 +193,37 @@ describe("with a refused entry that is still drawn", () => {
   });
 });
 
-describe("the calls left over", () => {
-  const leftOver = (demands: FxDemand[], limits = LIMITS): number =>
+describe("what is left over", () => {
+  const leftOver = (demands: FxDemand[], limits = LIMITS): FxCost => {
+    const spare = { calls: -1, triangles: -1 };
     allocate(
       limits,
       demands,
       demands.map(() => ({ shown: false, triangles: 0 })),
+      spare,
     );
+    return spare;
+  };
 
   it("is the whole limit with nothing drawn", () => {
-    expect(leftOver([])).toBe(3);
+    expect(leftOver([])).toEqual({ calls: 3, triangles: 1000 });
   });
 
   it("is what every live demand leaves", () => {
-    expect(leftOver([demand("boost", { calls: 2 }), demand("ambient", { calls: 0 })])).toBe(1);
+    const spare = leftOver([demand("boost", { calls: 2 }), demand("ambient", { calls: 0 })]);
+    expect(spare).toEqual({ calls: 1, triangles: 200 });
   });
 
   it("never goes below zero", () => {
-    expect(leftOver([demand("delivery", { calls: 9 })])).toBe(0);
+    expect(leftOver([demand("delivery", { calls: 9, triangles: 9000 })])).toEqual({
+      calls: 0,
+      triangles: 0,
+    });
+  });
+
+  it("is what growth has not taken", () => {
+    const spare = leftOver([demand("drift", { calls: 0, triangles: 0, growth: 300 })]);
+    expect(spare.triangles).toBe(700);
   });
 });
 

@@ -22,7 +22,12 @@ export interface LodBand {
   share: number;
 }
 
-export function allocate(limits: FxCost, demands: readonly FxDemand[], grants: FxGrant[]): number {
+export function allocate(
+  limits: FxCost,
+  demands: readonly FxDemand[],
+  grants: FxGrant[],
+  spare?: FxCost,
+): void {
   let calls = limits.calls;
   let triangles = limits.triangles;
   for (const category of FX_PRIORITY) {
@@ -51,7 +56,10 @@ export function allocate(limits: FxCost, demands: readonly FxDemand[], grants: F
       triangles -= extra;
     }
   }
-  return calls;
+  if (spare) {
+    spare.calls = calls;
+    spare.triangles = triangles;
+  }
 }
 
 export function lodShare(distance: number, bands: readonly LodBand[]): number {

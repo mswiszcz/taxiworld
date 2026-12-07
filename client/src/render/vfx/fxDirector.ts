@@ -51,7 +51,7 @@ export class FxDirector {
   private readonly grants: FxGrant[] = [];
   private readonly gameplay: Measured[] = [];
   private readonly entryOf = new Map<FxClaim, Entry>();
-  private spare: number;
+  private readonly spare: FxCost;
   private clock = 0;
 
   private readonly costOptions: CostOptions;
@@ -61,7 +61,7 @@ export class FxDirector {
     shadows: boolean,
   ) {
     this.costOptions = { shadows };
-    this.spare = limits.calls;
+    this.spare = { ...limits };
   }
 
   claim(category: FxCategory, object: Object3D, label = object.type, { rank = 0 } = {}): FxClaim {
@@ -84,10 +84,16 @@ export class FxDirector {
     if (!forced && !claim.grant.shown) return false;
     if (!entry.idle || entry.woken) return true;
     const need = entry.demand.need ?? 1;
-    if (!forced && this.spare < need) return false;
+    if (!forced && this.spare.calls < need) return false;
     entry.woken = true;
-    this.spare = Math.max(0, this.spare - need);
+    this.spare.calls = Math.max(0, this.spare.calls - need);
     return true;
+  }
+
+  lend(triangles: number): number {
+    const lent = Math.min(triangles, this.spare.triangles);
+    this.spare.triangles -= lent;
+    return lent;
   }
 
   resolve(dt = 0): void {
@@ -101,7 +107,7 @@ export class FxDirector {
       demand.need = Math.max(demand.need ?? 1, demand.calls);
       demand.growth = claim?.growth ?? 0;
     }
-    this.spare = allocate(this.limits, this.demands, this.grants);
+    allocate(this.limits, this.demands, this.grants, this.spare);
     for (let i = 0; i < this.entries.length; i++) {
       const { claim, demand, hold } = this.entries[i]!;
       const grant = this.grants[i]!;
