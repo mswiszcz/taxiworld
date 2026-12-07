@@ -207,8 +207,8 @@ describe("CabEffects drift sparks", () => {
       for (const at of sparksAfter(0.1, along)) expect(-at.z).toBeLessThanOrEqual(corner + 1e-6);
     });
 
-    it("keeps most sparks alive for 0.4 s", () => {
-      expect(sparksAfter(0.4, along).length).toBeGreaterThan(sparksAfter(STEP, along).length / 2);
+    it("keeps most sparks in the air for 0.55 s", () => {
+      expect(sparksAfter(0.55, along).length).toBeGreaterThan(sparksAfter(STEP, along).length / 2);
     });
   });
 

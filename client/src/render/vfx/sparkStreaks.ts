@@ -10,7 +10,7 @@ import {
 } from "three";
 
 const GRAVITY = 16;
-const DRAG = 3;
+const DRAG = 1.5;
 const STREAK_SECONDS = 0.04;
 const MAX_LENGTH = 0.5;
 const MIN_LENGTH = 0.08;
