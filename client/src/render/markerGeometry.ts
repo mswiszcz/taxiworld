@@ -337,7 +337,7 @@ function poseShafts(
   }
 }
 
-export function glintPhase(index: number, count: number, time: number): number {
+export function glintCycle(index: number, count: number, time: number): number {
   return fract(time / GLINT_PERIOD + index / count);
 }
 
@@ -348,7 +348,7 @@ function poseGlints(
   time: number,
 ): void {
   for (let i = 0; i < count; i++) {
-    const phase = glintPhase(i, count, time);
+    const phase = glintCycle(i, count, time);
     const size = GLINT_SIZE * Math.sin(Math.PI * phase);
     const angle = i * GOLDEN_ANGLE;
     const reach =

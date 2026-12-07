@@ -11,7 +11,7 @@ import {
   flagSway,
   motionTime,
   ringBreath,
-  glintPhase,
+  glintCycle,
   pickupGlow,
   poseGlow,
 } from "./markerGeometry.ts";
@@ -224,7 +224,7 @@ describe("pickup glints", () => {
 
   it("start at zero size", () => {
     const start = glintVertices(6, 0).slice(0, 6);
-    expect(glintPhase(0, 6, 0)).toBe(0);
+    expect(glintCycle(0, 6, 0)).toBe(0);
     for (const vertex of start) expect(vertex).toEqual(start[0]);
   });
 

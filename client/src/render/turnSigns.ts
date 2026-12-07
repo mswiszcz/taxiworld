@@ -11,7 +11,7 @@ import type { Vec2 } from "@taxiworld/shared";
 import { SIGN_COUNT, signsAhead, turnSignSpots, type TurnSignSpot } from "../game/navigation.ts";
 import { drapeLine } from "./cityGeometry.ts";
 import { toScene } from "./coords.ts";
-import type { GroundAt } from "./routeRibbon.ts";
+import { DECK_REACH, walkDeck, type GroundAt } from "./routeRibbon.ts";
 
 export const SIGN_WIDTH = 3.2;
 export const SIGN_HEIGHT = 1.6;
@@ -23,7 +23,6 @@ const BEVEL_DEPTH = 0.08;
 const BOB = 0.12;
 const BOB_RATE = 3;
 const LEVEL_STEP = 2;
-const DECK_REACH = 1.5;
 const FACE_SIZE = { width: 256, height: 128 };
 const YELLOW = "#ffc21a";
 const BLACK = "#1B1B1F";
@@ -119,11 +118,7 @@ export function routeLevels(
   const line = drapeLine(points, LEVEL_STEP);
   const alongs: number[] = [];
   const heights: number[] = [];
-  let along = 0;
-  let height = startZ;
-  line.forEach(([x, y], i) => {
-    if (i > 0) along += Math.hypot(x - line[i - 1]![0], y - line[i - 1]![1]);
-    height = i === 0 ? startZ : groundAt(x, y, height + DECK_REACH);
+  walkDeck(line, groundAt, startZ, (_point, _index, along, height) => {
     alongs.push(along);
     heights.push(height);
   });
