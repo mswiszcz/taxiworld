@@ -49,7 +49,9 @@ CROWN = 0.10
 HAIR_DROP = 0.22
 HAIR_RISE = 0.15
 HAIR_WIDTH = 0.38
-BAG_DEPTH = 0.25
+BEARD_DROP = 0.16
+BEARD_WIDTH = 0.25
+MALE_ONLY = ("beard",)
 FACE_FRONT = 0.05
 
 ZONES = ("skin", "hair", "top", "bottom")
@@ -66,7 +68,7 @@ CUFF_TOLERANCE = 0.22
 COLLAR = 0.04
 BROW_LINE = 0.52
 ZONE_SPILL = 0.12
-PIECE_TOLERANCE = {"hair": 0.3}
+PIECE_TOLERANCE = {"hair": 0.3, "beard": 0.3}
 SHOE_TOP = 0.1
 CHEST = 0.65
 SHADE = 0.7
@@ -93,7 +95,7 @@ KINDS = {
     "bottom": Kind("bottom_", "bottom", "piece", "character_kit", 160),
     "shoes": Kind("shoes_", "shoes", "piece", "character_kit", 128),
     "gloves": Kind("gloves_", "gloves", "piece", "character_kit", 64),
-    "bag": Kind("bag_", "bag", "piece", "character_kit", 128),
+    "beard": Kind("beard_", "beard", "piece", "character_kit", 64),
     "animal": Kind("", "coat", "body", "animals", 256),
     "ped": Kind("ped_", DETAIL, "figure", "crowd", 320),
 }
@@ -128,7 +130,15 @@ QUEUE = {
     "bottom": ["bottom_jeans", "bottom_cargo", "bottom_chinos", "bottom_denim_shorts", "bottom_pleated_skirt"],
     "shoes": ["shoes_lightning", "shoes_sneakers", "shoes_dress", "shoes_boots"],
     "gloves": ["gloves_fingerless"],
-    "bag": ["bag_backpack", "bag_shopping"],
+    "beard": [
+        "beard_moustache",
+        "beard_goatee",
+        "beard_chin",
+        "beard_short",
+        "beard_full",
+        "beard_long",
+        "beard_braid",
+    ],
     "animal": ["cat", "dog", "fox", "squirrel", "horse", "duck", "swan", "pigeon", "gull"],
     "ped": [
         "ped_cap_man",
@@ -149,7 +159,7 @@ FAMILY_OF_KIND = {
     "bottom": "character bottom",
     "shoes": "character shoes",
     "gloves": "character gloves",
-    "bag": "character bag",
+    "beard": "character beard",
     "animal": "animal",
     "ped": "crowd figure",
 }
@@ -325,6 +335,20 @@ def fit_of(data):
     file without the marker counts as hand-fitted, so nothing we cannot identify is replaced."""
     extras = glb_json(data)["asset"].get("extras") or {}
     return FIT_AUTO if extras.get("fit") == FIT_AUTO else FIT_HAND
+
+
+def body_problem(name, kind, body):
+    """Why a piece of `kind` cannot be delivered or fitted on `body`, "male" or "female" (None when it can): a kind of
+    `MALE_ONLY` has no female version."""
+    if body == "female" and kind in MALE_ONLY:
+        return f"{name}: a {kind} is made for the male body only; there is no female {kind}"
+    return None
+
+
+def refits(kind, body):
+    """Whether a delivery of `kind` on `body` is also refitted to the female skeleton: a piece delivered on the male
+    body, unless its kind is of `MALE_ONLY`."""
+    return kind in PIECE_KINDS and body == "male" and kind not in MALE_ONLY
 
 
 def refit_replaces(existing):
@@ -741,7 +765,7 @@ PIECE_BONES = {
     "bottom": ("hips", "spine", *LEG),
     "shoes": ("shin", "foot"),
     "gloves": ("forearm", "hand"),
-    "bag": TORSO,
+    "beard": ("head",),
 }
 
 
@@ -796,7 +820,7 @@ def regions(lm):
         "bottom": Region((lm.floor, lm.hip + 0.12 * h), (0.15 * h, 0.40 * h)),
         "shoes": Region((lm.floor - 0.03 * h, lm.ankle + 0.12 * h), (0.12 * h, 0.45 * h)),
         "gloves": Region((lm.tip_l[2] - 0.05 * h, lm.shoulder), (0.30 * h, 2 * abs(lm.tip_l[1] - lm.cy) + 0.1 * h)),
-        "bag": Region((lm.floor, lm.top), (0.04 * h, 0.5 * h)),
+        "beard": Region((lm.neck_top - BEARD_DROP * h, lm.top), (0.02 * h, BEARD_WIDTH * h)),
     }
 
 
@@ -804,9 +828,7 @@ def fit_problems(name, kind, points, lm):
     """Why a piece does not sit on the body it was delivered for (empty when it does).
 
     The piece must lie in the region of its kind (`regions`), be centred on the body within 5 % of the height side to
-    side and 20 % front to back, and a hat's front must stay above `HAT_LINE` of the head. A bag is the exception to
-    the centring: it hangs from a hand, so it may sit as far to the side as the hand tips plus the 5 %, or on the
-    back, up to `BAG_DEPTH` of the height from the body axis."""
+    side and 20 % front to back, and a hat's front must stay above `HAT_LINE` of the head."""
     lows, highs = bounds(points)
     region = regions(lm)[kind]
     width = highs[1] - lows[1]
@@ -819,11 +841,9 @@ def fit_problems(name, kind, points, lm):
         problems.append(
             f"{name}: {width:.2f} m wide, the {kind} region is {region.width[0]:.2f}..{region.width[1]:.2f} m wide"
         )
-    aside = 0.05 * lm.height + (abs(lm.tip_l[1] - lm.cy) if kind == "bag" else 0.0)
-    if abs((lows[1] + highs[1]) / 2 - lm.cy) > aside:
+    if abs((lows[1] + highs[1]) / 2 - lm.cy) > 0.05 * lm.height:
         problems.append(f"{name}: off the body centre line by {abs((lows[1] + highs[1]) / 2 - lm.cy):.2f} m")
-    depth = (BAG_DEPTH if kind == "bag" else 0.2) * lm.height
-    if abs((lows[0] + highs[0]) / 2 - lm.cx) > depth:
+    if abs((lows[0] + highs[0]) / 2 - lm.cx) > 0.2 * lm.height:
         problems.append(f"{name}: not centred front to back on the body")
     if kind == "hat":
         eyes = lm.neck_top + HAT_LINE * (lm.top - lm.neck_top)

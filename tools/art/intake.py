@@ -18,7 +18,8 @@ segment weights, expression and eye and mouth preset shape keys when the file ca
 `intake_core.face_shells` recognises), nose preset keys when it carries the optional object `nose`, and mitten-hand shape
 keys. Pieces (hair, hats, tops, ...) are delivered already fitted on the base body; they are checked against it, then
 weighted to the same skeleton. A piece fitted on the male body is also refitted to the female skeleton as `<name>_f.glb`;
-with `--body female` intake writes only `<name>_f.glb`. Animals are staged to `<source>/animals/<name>.glb`.
+with `--body female` intake writes only `<name>_f.glb`. A kind of `intake_core.MALE_ONLY` (beards) has no female file:
+it is not refitted and `--body female` is refused. Animals are staged to `<source>/animals/<name>.glb`.
 
 Crowd figures (`ped_<name>`): a whole dressed figure, stood like a body and never split into face parts. The same model
 is decimated to a near and a far mesh, both unwrapped into the figure's cell of the `crowd` atlas and baked together.
@@ -900,8 +901,11 @@ def main():
 
     reset_scene()
     piece = kind in core.PIECE_KINDS
+    problem = core.body_problem(name, kind, args.body)
+    if problem:
+        fail(problem)
     body_points = reference_skeleton(args.out, args.body) if piece else None
-    female_points = reference_skeleton(args.out, "female") if piece and args.body == "male" else None
+    female_points = reference_skeleton(args.out, "female") if core.refits(kind, args.body) else None
     output = f"{name}_f" if piece and args.body == "female" else name
     objects = import_meshes(os.path.abspath(args.input))
     parts = [] if kind == "ped" else [o for o in objects if FACE_PART.match(o.name)]

@@ -223,18 +223,6 @@ def waisted_shoe(y):
     )
 
 
-def backpack():
-    """A raw backpack: the pack behind, the straps standing out at the front."""
-    samples = box((-0.4, -0.35, 0.0), (0.0, 0.35, 0.9), steps=10)
-    for y in (-0.2, 0.2):
-        samples += box((0.0, y - 0.05, 0.1), (0.25, y + 0.05, 0.8), steps=3)
-    return samples
-
-
-def shopping_bag():
-    return box((-0.1, -0.4, 0.0), (0.1, 0.4, 0.8)) + box((-0.02, -0.2, 0.8), (0.02, 0.2, 1.0))
-
-
 PIECES = {
     "hair_neat": hair,
     "hat_cap_plain": lambda: cap(brim=0.4),
@@ -242,11 +230,8 @@ PIECES = {
     "top_tshirt": top,
     "bottom_jeans": bottom,
     "shoes_sneakers": lambda: shoe(0.25) + shoe(-0.25),
-    "bag_backpack": backpack,
 }
 
-
-ANCHOR = {"bag_backpack": "back", "bag_shopping": "hand_r"}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -264,8 +249,8 @@ def fitted(name, samples, on=MALE):
     """(Fitted, placed points): `samples` proposed on `on`, then applied on it through its anchors and shaped."""
     points, normals = split(samples)
     kind = core.kind_of(name)
-    anchor = ANCHOR.get(name, fit.KIND_ANCHOR.get(kind))
-    result = fit.fit(kind, name, anchor, points, normals, on)
+    anchor = fit.KIND_ANCHOR[kind]
+    result = fit.fit(kind, name, points, normals, on)
     frames = fit.anchors(on)
     entry = fit.entry_from_fit(result, anchor, frames, on.lm.cy, "raw", ())
     placed = fit.apply(entry, frames, points)
@@ -295,46 +280,38 @@ class TestEveryKind(unittest.TestCase):
                 self.assertGreater(min(face), on.eyes[2])
 
     def test_every_piece_kind_is_covered(self):
-        self.assertEqual({core.kind_of(name) for name in PIECES} | {"gloves"}, set(core.PIECE_KINDS))
+        self.assertEqual({core.kind_of(name) for name in PIECES} | {"gloves", "beard"}, set(core.PIECE_KINDS))
 
     def test_gloves_are_never_fitted(self):
         with self.assertRaises(ValueError):
-            fit.fit(
-                "gloves",
-                "gloves_fingerless",
-                None,
-                [(0.0, 0.0, 0.0)],
-                [(0.0, 0.0, 1.0)],
-                MALE,
-            )
+            fit.fit("gloves", "gloves_fingerless", [(0.0, 0.0, 0.0)], [(0.0, 0.0, 1.0)], MALE)
+
+    def test_a_beard_has_no_solver_rule(self):
+        points, normals = split(box((-0.05, -0.08, 0.0), (0.05, 0.08, 0.1)))
+        with self.assertRaisesRegex(ValueError, "beard_full: no solver rule for beard: write the placement by hand"):
+            fit.fit("beard", "beard_full", points, normals, MALE)
 
 
 class TestFacing(unittest.TestCase):
     def test_a_top_turned_left_is_found(self):
-        self.assertEqual(fit.facing("top", "torso", split(turn(top(), 90))[0])[0], "+Y")
+        self.assertEqual(fit.facing("top", split(turn(top(), 90))[0])[0], "+Y")
 
     def test_hair_turned_round_is_found(self):
-        self.assertEqual(fit.facing("hair", "skull", split(turn(hair(), 180))[0])[0], "-X")
+        self.assertEqual(fit.facing("hair", split(turn(hair(), 180))[0])[0], "-X")
 
     def test_a_cap_peak_marks_its_front(self):
-        self.assertEqual(fit.facing("hat", "skull", split(turn(cap(brim=0.4), -90))[0])[0], "-Y")
+        self.assertEqual(fit.facing("hat", split(turn(cap(brim=0.4), -90))[0])[0], "-Y")
 
     def test_shoe_collars_mark_the_back(self):
         pair = turn(shoe(0.25) + shoe(-0.25), 180)
-        self.assertEqual(fit.facing("shoes", "foot_l", split(pair)[0])[0], "-X")
+        self.assertEqual(fit.facing("shoes", split(pair)[0])[0], "-X")
 
     def test_glasses_arms_run_back(self):
-        self.assertEqual(fit.facing("glasses", "eyes", split(turn(glasses(), 180))[0])[0], "-X")
-
-    def test_backpack_straps_face_the_back(self):
-        self.assertEqual(fit.facing("bag", "back", split(turn(backpack(), 180))[0])[0], "-X")
+        self.assertEqual(fit.facing("glasses", split(turn(glasses(), 180))[0])[0], "-X")
 
     def test_without_a_cue_the_delivery_stands(self):
-        look, cue = fit.facing("bottom", "pelvis", split(turn(bottom(), 90))[0])
+        look, cue = fit.facing("bottom", split(turn(bottom(), 90))[0])
         self.assertEqual((look, cue), ("+X", "no cue: delivered facing"))
-
-    def test_shopping_bag_turns_narrow_to_leg(self):
-        self.assertEqual(fit.facing("bag", "hand_r", split(shopping_bag())[0])[0], "+Y")
 
     def test_turned_undoes_the_facing(self):
         self.assertEqual(
@@ -444,7 +421,7 @@ class TestGlasses(unittest.TestCase):
         for degrees, look in ((90, "+Y"), (-90, "-Y"), (180, "-X")):
             with self.subTest(degrees=degrees):
                 self.assertEqual(
-                    fit.facing("glasses", "eyes", split(turn(glasses(), degrees))[0])[0],
+                    fit.facing("glasses", split(turn(glasses(), degrees))[0])[0],
                     look,
                 )
 
@@ -846,27 +823,6 @@ class TestTempleReach(unittest.TestCase):
         self.assertEqual(fit.temple_reach((0.1, 0.06), -0.05, [(-0.09, 0.2)], 0.002), 0.06)
 
 
-class TestBags(unittest.TestCase):
-    def test_a_backpack_sits_behind_the_back(self):
-        _, moved = fitted("bag_backpack", backpack())
-        self.assertLess(max(p[0] for p in moved), MALE.lm.cx)
-
-    def test_the_contact_face_ignores_straps(self):
-        pack = [s[0] for s in box((-0.3, -0.15, 0.0), (-0.1, 0.15, 0.4), steps=12)]
-        straps = [s[0] for y in (-0.1, 0.1) for s in box((-0.1, y - 0.02, 0.1), (0.05, y + 0.02, 0.4), steps=12)]
-        self.assertAlmostEqual(fit.contact(pack + straps), -0.1, delta=0.02)
-
-    def test_the_pack_top_ignores_strap_loops(self):
-        pack = [s[0] for s in box((-0.3, -0.15, 0.0), (-0.1, 0.15, 0.4), steps=12)]
-        loops = [s[0] for y in (-0.1, 0.1) for s in box((-0.2, y - 0.02, 0.4), (-0.15, y + 0.02, 0.5), steps=12)]
-        self.assertAlmostEqual(fit.contact(pack + loops, 2), 0.4, delta=0.03)
-
-    def test_the_shopping_bag_hangs_at_right(self):
-        _, moved = fitted("bag_shopping", shopping_bag())
-        middle = core.mean([p[1] for p in moved])
-        self.assertAlmostEqual(middle, MALE.lm.tip_r[1], delta=0.05)
-
-
 def line_near(count, spacing, radius):
     def near(i):
         return [
@@ -1020,7 +976,7 @@ class TestParts(unittest.TestCase):
         cases = (
             ("skull", turned_scale((0.4, 0.3, 0.3), 90.0)),
             ("foot_r", turned_scale((0.2, -0.25, 0.2), 0.0)),
-            ("hand_r", turned_scale((0.5, 0.5, 0.5), 180.0)),
+            ("eyes", turned_scale((0.5, 0.5, 0.5), 180.0)),
         )
         for anchor, linear in cases:
             with self.subTest(anchor=anchor):
@@ -1066,6 +1022,16 @@ class TestApply(unittest.TestCase):
         result, _ = fitted("shoes_sneakers", shoe(0.0))
         frames = FRAMES["male"]
         self.assertEqual([fit.mirrors(c, frames) for c in fit.copies(result.entry)], [False, True])
+
+    def test_a_hand_written_beard_lands_under_the_eyes(self):
+        part = {"anchor": "skull", "rotation": [0.0, 0.0, 0.0], "scale": [0.3, 0.6, 0.6], "offset": [0.4, 0.0, -1.0]}
+        entry = fit.entry_of({"raw": "abc", "facing": "+X", "parts": [part], "steps": []})
+        raw = split(box((-0.5, -0.5, -0.5), (0.5, 0.5, 0.5)))[0]
+        for name, on in (("male", MALE), ("other", OTHER)):
+            with self.subTest(body=name):
+                moved = fit.apply(entry, FRAMES[name], raw)[0]
+                self.assertEqual(core.fit_problems("beard_short", "beard", moved, on.lm), [])
+                self.assertLess(max(p[2] for p in moved), on.eye_top)
 
 
 class TestNudge(unittest.TestCase):

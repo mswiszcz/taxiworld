@@ -152,7 +152,7 @@ class TestBudgets(unittest.TestCase):
             core.family_of(BUDGETS, "mystery.glb")
 
     def test_a_full_figure_fits_the_hero_tier(self):
-        pieces = ("body", "hair", "hat", "glasses", "top", "bottom", "shoes", "bag")
+        pieces = ("body", "hair", "beard", "hat", "glasses", "top", "bottom", "shoes")
         total = sum(core.family_for_kind(BUDGETS, kind)[1]["trisPerRoot"] for kind in pieces)
         self.assertLessEqual(total, 3200)
 
@@ -528,27 +528,26 @@ class TestPieceFit(unittest.TestCase):
         glasses = block((0.1, -0.08, 1.6), (0.18, 0.08, 1.75 + 0.08 * 1.75))
         self.assertTrue(any("spans z" in p for p in core.fit_problems("glasses_rimmed", "glasses", glasses, self.lm)))
 
-    def test_a_backpack_behind_the_back_fits(self):
-        pack = block((-0.22 * 1.75 - 0.1, -0.15, 1.0), (-0.22 * 1.75 + 0.1, 0.15, 1.4))
-        self.assertEqual(core.fit_problems("bag_backpack", "bag", pack, self.lm), [])
-
-    def test_a_backpack_trailing_far_behind_does_not_fit(self):
-        pack = block((-0.3 * 1.75 - 0.1, -0.15, 1.0), (-0.3 * 1.75 + 0.1, 0.15, 1.4))
-        self.assertTrue(any("front to back" in p for p in core.fit_problems("bag_backpack", "bag", pack, self.lm)))
-
     def test_a_top_that_far_behind_does_not_fit(self):
         top = block((-0.22 * 1.75 - 0.14, -0.30, 0.95), (-0.22 * 1.75 + 0.14, 0.30, 1.42))
         self.assertTrue(any("front to back" in p for p in core.fit_problems("top_tshirt", "top", top, self.lm)))
 
-    def test_a_bag_in_the_hand_fits(self):
-        reach = abs(self.lm.tip_r[1] - self.lm.cy)
-        bag = block((-0.1, -reach - 0.1, 0.45), (0.1, -reach + 0.2, 0.85))
-        self.assertEqual(core.fit_problems("bag_shopping", "bag", bag, self.lm), [])
+    def bearded(self, drop, half_width=0.07):
+        beard = block((0.06, -half_width, self.lm.neck_top - drop * 1.75), (0.16, half_width, self.lm.neck_top + 0.1))
+        return core.fit_problems("beard_long", "beard", beard, self.lm)
 
-    def test_a_bag_out_past_the_hand_is_off_the_centre_line(self):
-        reach = abs(self.lm.tip_r[1] - self.lm.cy)
-        bag = block((-0.1, -reach - 0.35, 0.45), (0.1, -reach - 0.05, 0.85))
-        self.assertTrue(any("centre line" in p for p in core.fit_problems("bag_shopping", "bag", bag, self.lm)))
+    def test_a_moustache_fits(self):
+        moustache = block((0.1, -0.045, self.lm.neck_top + 0.08), (0.14, 0.045, self.lm.neck_top + 0.1))
+        self.assertEqual(core.fit_problems("beard_moustache", "beard", moustache, self.lm), [])
+
+    def test_a_beard_to_the_chest_fits(self):
+        self.assertEqual(self.bearded(0.15), [])
+
+    def test_a_beard_below_the_chest_is_too_long(self):
+        self.assertTrue(any("spans z" in p for p in self.bearded(0.17)))
+
+    def test_a_beard_wider_than_the_head_does_not_fit(self):
+        self.assertTrue(any("wide" in p for p in self.bearded(0.05, half_width=0.13 * 1.75)))
 
     def test_a_piece_off_to_the_side_is_reported(self):
         top = block((-0.14, 0.5, 0.95), (0.14, 1.1, 1.42))
@@ -756,6 +755,30 @@ def glb(asset, binary=b"\x01\x02\x03\x04"):
 
 
 class TestFemaleFit(unittest.TestCase):
+    def test_a_male_delivery_is_refitted(self):
+        self.assertTrue(core.refits("hair", "male"))
+
+    def test_a_female_delivery_is_not_refitted(self):
+        self.assertFalse(core.refits("hair", "female"))
+
+    def test_a_body_is_not_refitted(self):
+        self.assertFalse(core.refits("body", "male"))
+
+    def test_a_beard_gets_no_female_refit(self):
+        self.assertFalse(core.refits("beard", "male"))
+
+    def test_a_beard_on_the_male_body_is_accepted(self):
+        self.assertIsNone(core.body_problem("beard_full", "beard", "male"))
+
+    def test_a_beard_on_the_female_body_is_refused(self):
+        problem = core.body_problem("beard_full", "beard", "female")
+        self.assertEqual(problem, "beard_full: a beard is made for the male body only; there is no female beard")
+
+    def test_other_pieces_go_on_the_female_body(self):
+        for kind in core.PIECE_KINDS:
+            if kind != "beard":
+                self.assertIsNone(core.body_problem(f"{kind}_x", kind, "female"))
+
     def test_without_a_file_the_refit_writes(self):
         self.assertTrue(core.refit_replaces(None))
 

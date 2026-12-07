@@ -3,7 +3,7 @@ title: Model Delivery
 tags:
   - art
   - tools
-date: 2026-12-06
+date: 2026-12-07
 ---
 
 # Model Delivery
@@ -11,7 +11,7 @@ date: 2026-12-06
 How to hand over [[Tripo Queue|Tripo]] models so they drop into the game with one command each. Everything below is checked by `tools/art/intake.py` (Blender, headless); a delivery that breaks a rule fails with a message that says which one. The rules themselves are pure Python in `tools/art/intake_core.py`, with unit tests.
 
 > [!info] Scope
-> Character bodies and the kit pieces (hair, hats, glasses, tops, bottoms, shoes, gloves, bags) go through intake. Whole [[#Crowd figures|crowd figures]] (`ped_*`) go through intake too and ship under `client/public/`. Animals are staged ([[#Animals]]). The player cab does **not** go through intake: its cutting into swappable parts is specified in [[Cab Customisation]]; `intake.py` refuses the name `cabbie`. Cab effect anchors (`fx_*` empties) come from the vehicle scripts: [[Vehicles and Characters#Effect anchors]].
+> Character bodies and the kit pieces (hair, beards, hats, glasses, tops, bottoms, shoes, gloves) go through intake. Whole [[#Crowd figures|crowd figures]] (`ped_*`) go through intake too and ship under `client/public/`. Animals are staged ([[#Animals]]). The player cab does **not** go through intake: its cutting into swappable parts is specified in [[Cab Customisation]]; `intake.py` refuses the name `cabbie`. Cab effect anchors (`fx_*` empties) come from the vehicle scripts: [[Vehicles and Characters#Effect anchors]].
 
 ## Checklist (per file)
 
@@ -97,7 +97,7 @@ The **nose** is an optional sixth part and only a named object: an object called
 
 ## Pieces
 
-Hair, hats, glasses, tops, bottoms, shoes, gloves and bags are delivered **on the body they fit**, because Tripo makes each model alone and only the fitted position tells the game where a piece goes.
+Hair, beards, hats, glasses, tops, bottoms, shoes and gloves are delivered **on the body they fit**, because Tripo makes each model alone and only the fitted position tells the game where a piece goes.
 
 1. Import `client/public/models/body_base_male.glb` (once it is in the game) into Blender, or any tool that exports glTF.
 2. Move and scale the piece onto it: hair on the skull, a top over the torso with its sleeves along the A-pose arms, shoes on the feet.
@@ -109,11 +109,11 @@ Intake checks the piece against the body's landmarks and fails with the region i
 
 The player recolours hair and clothes, so intake splits every piece into the colour that is tinted and the rest (`piece_zones` in `intake_core.py`, `tinted` in `intake.py`). Nothing has to be prepared in the model.
 
-- **The tinted colour** is the colour that covers the most surface. Its faces keep the material named after the kind (`hair`, `hat`, `glasses`, `top`, `bottom`, `shoes`, `gloves`, `bag`). In the atlas they are baked as a neutral grey that keeps the shading (the zone's median colour becomes 0.8), so the game multiplies a clean tint over them.
+- **The tinted colour** is the colour that covers the most surface. Its faces keep the material named after the kind (`hair`, `beard`, `hat`, `glasses`, `top`, `bottom`, `shoes`, `gloves`). In the atlas they are baked as a neutral grey that keeps the shading (the zone's median colour becomes 0.8), so the game multiplies a clean tint over them.
 - **Everything else** keeps its baked colours and gets the material `detail`: a shirt under a blazer, buttons, a print, the reflective bands of a hi-vis vest. The game does not tint it.
 - **Only one colour is tinted, with its shades.** A grey hoodie under a hi-vis vest tints the hoodie; the vest stays as painted. A darker or lighter shade of the tinted colour's hue is tinted with it, because the grey keeps its brightness: the navy brim of a blue cap turns a darker shade of the player's colour. Shades count only between clear colours (both at least half-way from grey, hues within 0.15), so black, grey and white are never shades of one another and white lenses stay `detail` on a black frame.
 - **Zones are per triangle.** A pattern drawn inside the tinted colour's triangles (the checker panel of `hat_cap_checker`, which the hat's dome does not cut along) turns grey with them and keeps only its light and dark; a triangle that is mostly pattern stays `detail`.
-- **Hair** is tinted whole, highlights included (its colour tolerance is twice as wide, 0.3). Only a clearly different colour, a band or a clip, stays `detail`.
+- **Hair and beards** are tinted whole, highlights included (their colour tolerance is twice as wide, 0.3). Only a clearly different colour, a band or a clip, stays `detail`. A beard has its own material, `beard`, so the game gives it a colour of its own.
 - **Glasses** tint the colour that reaches furthest, which is the frame with its temples; lenses of another colour stay `detail`. Glasses of one colour are tinted whole.
 - A piece of one colour has only its kind material, also when it arrives low-poly in flat materials already named after its kind (fitted gloves, glasses, hats). A piece never has more than these two materials, and the triangle budgets are unchanged. `detail` is allowed in `budgets.json` families, never required.
 - The file names the colour the tinted zone had: `asset.extras.zones = {"top": "#152051"}`. It sits beside the `fit` marker, also on the automatic `_f` refit. The run prints it: `intake: tinted top #152051`.
@@ -122,13 +122,13 @@ Before decimating, intake welds the vertices Tripo splits along UV seams, and un
 
 What is checked (`regions` and `fit_problems` in `intake_core.py`, sizes as shares of the body height):
 
-| Check         | Rule                                                                                                                                                                                                   |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Height        | inside the region of the kind. Hats may rise 10 % above the top of the head (a beanie); hair 15 % (spikes, a topknot) and may hang 22 % below the top of the neck (long hair, a ponytail); glasses 6 % |
-| Width         | inside the region of the kind: hair up to 38 % wide; a top up to the span between the hand tips plus 10 %, as sleeves follow the A-pose arms to the wrists                                             |
-| Side to side  | centred on the body within 5 %. A bag may sit as far out as the hand tips plus 5 %, because a shopping bag hangs from a hand                                                                           |
-| Front to back | centred on the body axis within 20 %; a bag within 25 %, because a backpack sits behind the back                                                                                                       |
-| Hat front     | no lower than 42 % of the head (from the top of the neck to the top of the head). The eyes of the real 1.75 m body sit at 51 %, so a peak may come down over the eyes a little, as a cap's does        |
+| Check         | Rule                                                                                                                                                                                                                                                                                                               |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Height        | inside the region of the kind. Hats may rise 10 % above the top of the head (a beanie); hair 15 % (spikes, a topknot) and may hang 22 % below the top of the neck (long hair, a ponytail); glasses 6 %. A beard stays below the top of the head and may hang 16 % below the top of the neck (a beard to the chest) |
+| Width         | inside the region of the kind: hair up to 38 % wide; a beard 2 % to 25 % (a moustache to a full beard); a top up to the span between the hand tips plus 10 %, as sleeves follow the A-pose arms to the wrists                                                                                                      |
+| Side to side  | centred on the body within 5 %                                                                                                                                                                                                                                                                                     |
+| Front to back | centred on the body axis within 20 %                                                                                                                                                                                                                                                                               |
+| Hat front     | no lower than 42 % of the head (from the top of the neck to the top of the head). The eyes of the real 1.75 m body sit at 51 %, so a peak may come down over the eyes a little, as a cap's does                                                                                                                    |
 
 ### Female fit
 
@@ -142,6 +142,8 @@ Each `_f` file records how it was made in `asset.extras.fit`:
 | `hand` | a delivery with `--body female` | keeps it and prints `<name>_f.glb is hand-fitted: kept` |
 
 A file without the marker counts as hand-fitted. `--body female` writes only `<name>_f.glb`. To go back to the automatic fit, delete the `_f` file and run the male piece again.
+
+Beards are male only (`MALE_ONLY` in `intake_core.py`): a beard is delivered on `body_base_male`, intake writes no `_f` file for it, and `--body female` is refused (`a beard is made for the male body only; there is no female beard`). `art:fit` refuses `--kind-body female` for a beard the same way.
 
 > [!warning] A new body moves every piece
 > The `_f` files are rigged to the skeleton fitted from the current `body_base_female.glb` (and the male pieces from `body_base_male.glb`). After replacing a body, run intake again for every piece, or the pieces keep the old body's proportions.
@@ -164,28 +166,26 @@ A piece is placed once. Its placement is data in `tools/art/placements.json`, an
 `tools/art/fit.py` has three commands. Each takes the raw Tripo piece (any size, centred anywhere, Y up) by path; the asset name is the file name and must be in the [[Tripo Queue]]. A body is an intake output with a mesh `body` and eye parts in material `eye`; `--kind-body male|female` (default `male`) names it, and the run refuses a body whose height is more than 2% off.
 
 - **apply** (`art:fit`) reads the piece's entry, carries the raw piece onto the body through the body's anchors, runs the entry's steps and exports `<out>/<name>.glb`. It never runs the solver. It refuses, naming the piece, when there is no entry (`no placement saved: run art:fit:propose`) or when the raw file's hash is not the entry's (`raw model changed: run art:fit:propose`). The result is checked against the region of its kind, as intake checks it: a piece outside writes `<out>/_rejected/<name>.glb` for the sheet only, prints the region it missed, and exits non-zero.
-- **propose** (`art:fit:propose`) runs the solver on the reference body only and writes the entry. It refuses to overwrite a saved entry without `--replace`; with it the placement and hash are replaced and the entry's steps are kept, since they were chosen for the piece. `--anchor` picks the anchor when it is not the kind's (the backpack: `--anchor back`). It also saves the reference body's anchors in the file.
+- **propose** (`art:fit:propose`) runs the solver on the reference body only and writes the entry. It refuses to overwrite a saved entry without `--replace`; with it the placement and hash are replaced and the entry's steps are kept, since they were chosen for the piece. It also saves the reference body's anchors in the file. A beard has no solver rule: propose refuses it (`no solver rule for beard: write the placement by hand`) and its entry is written by hand ([[#Placements]]).
 - **nudge** (`art:fit:nudge -- <name>`) edits one entry: `--up`, `--forward`, `--left` in millimetres on the reference body (converted to the anchor's units with the saved reference anchors, so the same nudge moves a smaller body less), `--scale` in percent, `--turn` and `--tilt` in degrees about the anchor's up and left axes through the raw piece's centre. Moves go the body's way on every part; a turn on a right-side anchor, a mirror of the left one, is mirrored, so a pair of shoes turns toes out together. It does not need Blender's scene or a body.
 
 The rules live in `tools/art/fit_core.py` (pure Python, tested by `python3 tools/art/fit_test.py`, part of `npm test`). Landmarks, regions, kinds and facing turns come from `intake_core`. Nothing in `fit.py` or `fit_core.py` names a piece: whatever is specific to one piece is in its entry.
 
-`tools/art/fit_sheet.py` renders two cells per fitted piece on the grey body, front three-quarter and back three-quarter, and a third straight from the side for hair, hats and glasses; the camera at the piece's height, evenly lit, piece in its texture, smooth-shaded (fitted files carry no normals) except hats and glasses, which are built at their triangle budget ([[#Built for the budget]]) and shown flat, rejected pieces labelled `REJECTED` in red. Each cell frames the piece and what it sits on: head and shoulders for hair, hats and glasses, the left hand for gloves, the lower legs for shoes, the whole figure otherwise. The sheet is what the fit is judged by.
+`tools/art/fit_sheet.py` renders two cells per fitted piece on the grey body, front three-quarter and back three-quarter, and a third straight from the side for hair, beards, hats and glasses; the camera at the piece's height, evenly lit, piece in its texture, smooth-shaded (fitted files carry no normals) except hats and glasses, which are built at their triangle budget ([[#Built for the budget]]) and shown flat, rejected pieces labelled `REJECTED` in red. Each cell frames the piece and what it sits on: head and shoulders for hair, beards, hats and glasses, the left hand for gloves, the lower legs for shoes, the whole figure otherwise. The sheet is what the fit is judged by.
 
 #### Anchors
 
 `fit_core.anchors(body)` gives each anchor an origin, three orthonormal axes (forward, left, up) and a size along each, from that body's landmarks, bones and measured head, trunk and feet. A point in anchor units is carried to another body by putting it at the same units on that body's anchor: a map with a scale per axis and no shear.
 
-| Anchor             | Used by              | Origin                                                                                                                                                                 | Sizes (forward, left, up)                                                                                                                             | Scale    |
-| ------------------ | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| `skull`            | hair, hats           | the top of the eyes, middle of the cranium's deepest slab                                                                                                              | the cranium's depth and width (from the forehead line, 2.5% of the height over the eye centres, up, so no ear counts), the top of the eyes to the top | per axis |
-| `eyes`             | glasses              | the midpoint of the eye centres, on the face before them (the foremost brow or cheek within a frame 90% of the head wide and 5% of the height tall, the nose left out) | the head's width at eye height, ears left out                                                                                                         | uniform  |
-| `torso`            | tops                 | the waist on the centre line                                                                                                                                           | the chest's depth, the shoulder joints' span, waist to neck base                                                                                      | per axis |
-| `pelvis`           | bottoms              | the floor under the waist                                                                                                                                              | the waist's depth and width, floor to waist                                                                                                           | per axis |
-| `foot_l`, `foot_r` | shoes                | the heel on the floor, in the middle of the foot                                                                                                                       | the foot's length, width and toe height                                                                                                               | per axis |
-| `hand_l`, `hand_r` | a bag held in a hand | the grip, halfway along the hand bone; up is back along the bone                                                                                                       | the hand bone's length                                                                                                                                | uniform  |
-| `back`             | the backpack         | the back of the chest at shoulder height                                                                                                                               | the shoulder joints' span                                                                                                                             | uniform  |
+| Anchor             | Used by            | Origin                                                                                                                                                                 | Sizes (forward, left, up)                                                                                                                             | Scale    |
+| ------------------ | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| `skull`            | hair, hats, beards | the top of the eyes, middle of the cranium's deepest slab                                                                                                              | the cranium's depth and width (from the forehead line, 2.5% of the height over the eye centres, up, so no ear counts), the top of the eyes to the top | per axis |
+| `eyes`             | glasses            | the midpoint of the eye centres, on the face before them (the foremost brow or cheek within a frame 90% of the head wide and 5% of the height tall, the nose left out) | the head's width at eye height, ears left out                                                                                                         | uniform  |
+| `torso`            | tops               | the waist on the centre line                                                                                                                                           | the chest's depth, the shoulder joints' span, waist to neck base                                                                                      | per axis |
+| `pelvis`           | bottoms            | the floor under the waist                                                                                                                                              | the waist's depth and width, floor to waist                                                                                                           | per axis |
+| `foot_l`, `foot_r` | shoes              | the heel on the floor, in the middle of the foot                                                                                                                       | the foot's length, width and toe height                                                                                                               | per axis |
 
-A right-side anchor's left axis points right, so it is the mirror of the left one, and a shoe placed on `foot_l` lands the same way on `foot_r`. Uniform or per axis follows the two base bodies (female over male, forward / left / up): the skull 0.93 / 1.06 / 1.08, the torso 0.82 / 0.86 / 0.96, the pelvis 0.93 / 1.04 / 0.93, the feet 0.80 / 0.90 / 0.95 (7% to 20% apart), so these scale per axis. The skull's up size runs from the top of the eyes, not their centres: the female eyes are 66 mm tall against the male's 40, so a hat rim placed by the centres came down over them. Glasses keep their shape (uniform by the head's width, 1.05), and so do bags (the hand 0.82, the shoulders 0.86).
+A right-side anchor's left axis points right, so it is the mirror of the left one, and a shoe placed on `foot_l` lands the same way on `foot_r`. Uniform or per axis follows the two base bodies (female over male, forward / left / up): the skull 0.93 / 1.06 / 1.08, the torso 0.82 / 0.86 / 0.96, the pelvis 0.93 / 1.04 / 0.93, the feet 0.80 / 0.90 / 0.95 (7% to 20% apart), so these scale per axis. The skull's up size runs from the top of the eyes, not their centres: the female eyes are 66 mm tall against the male's 40, so a hat rim placed by the centres came down over them. Glasses keep their shape (uniform by the head's width, 1.05).
 
 #### Placements
 
@@ -197,14 +197,15 @@ A right-side anchor's left axis points right, so it is the mirror of the left on
 - `steps`: the ordered repairs and shaping, each `{"step": name}` plus its parameters where they differ from the step's defaults;
 - `built: true` for a piece made from the body instead of a raw shape (the raw lends only its colour): the gloves and the buzz cut.
 
-propose writes the kind's steps: hair `scalp`, hats `dome` (with `"brim": true` when the placed hat reaches 8% of the height ahead of the forehead), glasses `glasses`, tops `sleeves` and `push`, bottoms `legs` and `push`, gloves `hands`; shoes and bags none. Steps for one piece are added by hand: `hair_bob` has `lining`, `closed_back`, `scalp`; `hair_buzz` is built, `scalp` with `"lower": 0.15, "offset": 0.005`; `hat_beanie`'s dome has `"cuff": true`, `hat_cap_checker`'s `"panel": true`; `bag_backpack` has `strapless`; `top_hivis` has `lining` with `"sleeves": true` (Tripo painted vest yellow on the hoodie sleeve's side that hung against the vest, which the turned and pushed sleeve shows); `hair_long_wavy` has `push` with `"below": "neck_top"` (its rigid locks hang through the shoulders).
+A beard's entry is written by hand, since propose has no rule for it: `raw` from `shasum -a 256` of the raw GLB, `facing`, one part on `skull` and no steps. `art:fit:nudge` and the sheet then correct it like any other entry.
+
+propose writes the kind's steps: hair `scalp`, hats `dome` (with `"brim": true` when the placed hat reaches 8% of the height ahead of the forehead), glasses `glasses`, tops `sleeves` and `push`, bottoms `legs` and `push`, gloves `hands`; shoes none. Steps for one piece are added by hand: `hair_bob` has `lining`, `closed_back`, `scalp`; `hair_buzz` is built, `scalp` with `"lower": 0.15, "offset": 0.005`; `hat_beanie`'s dome has `"cuff": true`, `hat_cap_checker`'s `"panel": true`; `top_hivis` has `lining` with `"sleeves": true` (Tripo painted vest yellow on the hoodie sleeve's side that hung against the vest, which the turned and pushed sleeve shows); `hair_long_wavy` has `push` with `"below": "neck_top"` (its rigid locks hang through the shoulders).
 
 | Step          | Does                                                                                                                          | Parameters (default)                                             |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
 | `scalp`       | a scalp under the hair ([[#Built for the budget]]); on a built piece the scalp alone                                          | `lower` (0), `offset` (0.003)                                    |
 | `lining`      | faces far off the piece's colour recoloured ([[#Repairs]]); with `sleeves`, only the sleeves' faces, against their own colour | `sleeves` (false)                                                |
 | `closed_back` | a patch over an open back ([[#Repairs]])                                                                                      |                                                                  |
-| `strapless`   | a backpack's straps cut off ahead of its contact face and above its top ([[#Per kind]])                                       |                                                                  |
 | `dome`        | a hat rebuilt low-poly ([[#Built for the budget]])                                                                            | `brim`, `cuff`, `panel` (all false)                              |
 | `glasses`     | glasses rebuilt low-poly ([[#Built for the budget]])                                                                          |                                                                  |
 | `sleeves`     | sleeves laid onto this body's arms ([[#Per kind]])                                                                            |                                                                  |
@@ -214,7 +215,7 @@ propose writes the kind's steps: hair `scalp`, hats `dome` (with `"brim": true` 
 
 #### What depends on the body
 
-- **Rigid kinds** (hair, hats, glasses, bags, shoes) are placed by the anchor only: no solve per body, no push, no edge splitting, no deformation. Their steps may read the body: the dome's rays from the middle of the head and the brim's floor, the glasses' arms to this body's ears, the closed back's rays, the scalp. Hair needs no push over the skull: the scalp under it is hair-coloured, so a raw shell that dips into the skull shows nothing. Long hair whose rigid locks hang through the shoulders is the one exception: its entry pushes only what lies below the top of the neck.
+- **Rigid kinds** (hair, beards, hats, glasses, shoes) are placed by the anchor only: no solve per body, no push, no edge splitting, no deformation. Their steps may read the body: the dome's rays from the middle of the head and the brim's floor, the glasses' arms to this body's ears, the closed back's rays, the scalp. Hair needs no push over the skull: the scalp under it is hair-coloured, so a raw shell that dips into the skull shows nothing. Long hair whose rigid locks hang through the shoulders is the one exception: its entry pushes only what lies below the top of the neck.
 - **Tops and bottoms** are placed by the anchor, then shaped for the body by their steps: sleeves to the arms, legs to the legs, and the local push. The shaping is measured on the placed raw piece's own surface samples.
 - **Gloves and the buzz cut** are built from the body.
 
@@ -222,16 +223,15 @@ propose writes the kind's steps: hair `scalp`, hats `dome` (with `"brim": true` 
 
 The mirror plane of the piece gives its left-right axis (a tie keeps Y, Tripo's own). The sign along the other axis comes from a cue per kind; a cue that leads by 4% of the depth or less counts as none.
 
-| Kind     | Front cue                                                    |
-| -------- | ------------------------------------------------------------ |
-| hair     | the lower half hangs behind the face opening                 |
-| hat      | the rim reaches further from the crown at the front (a peak) |
-| top      | the neckline on the centre line dips at the front            |
-| shoes    | the collar is behind the toes                                |
-| glasses  | the frame is at the front, the arms behind                   |
-| backpack | seen from the side, the strap half is emptier than the pack  |
+| Kind    | Front cue                                                    |
+| ------- | ------------------------------------------------------------ |
+| hair    | the lower half hangs behind the face opening                 |
+| hat     | the rim reaches further from the crown at the front (a peak) |
+| top     | the neckline on the centre line dips at the front            |
+| shoes   | the collar is behind the toes                                |
+| glasses | the frame is at the front, the arms behind                   |
 
-Bottoms have no reliable cue, and a cue too weak to decide counts as none: the delivered facing (+X) is trusted and the run prints `no cue: delivered facing`. The shopping bag has no front: its narrow side is turned to the leg.
+Bottoms have no reliable cue, and a cue too weak to decide counts as none: the delivered facing (+X) is trusted and the run prints `no cue: delivered facing`.
 
 #### Per kind
 
@@ -245,7 +245,7 @@ The solver, which only propose runs, on the reference body. Its result becomes t
 - **Bottoms.** The waistband (its top 5%) is fitted to the body's waist, the narrowest trunk slab above the hips, plus 3%; front to back never less than the waist's depth. Trousers, whose hem would land below the knee, are stretched or shrunk in height only so the hem meets the ankle; shorts and the skirt keep their own length. Where the garment has two separate legs, each leg is then moved onto the body's leg (matched at the knee, or just above the hem of shorts), the move fading in from nothing at the crotch; the skirt (one tube) is left as it is.
 - **Shoes.** A pair (a nearly empty middle side to side) is split; each shoe goes on its foot, soles on the floor, 12% longer than the foot and centred on it along the length. It is then made tall and wide enough to hold the foot, not just its bounds, since a sole says nothing of a shoe that narrows at its waist: over the foot's front half, in 10 slices, the shoe's top clears the foot's top by 0.3% of the height; on a 10 by 10 grid over the foot's length and height, in every cell the shoe and the foot share, the shoe reaches 0.3% of the height past the foot on both sides, at the narrowest width that does, shifted sideways to the middle of the room left. Height and width are never under 85% of the length scale. A single shoe goes on the left foot and is mirrored.
 - **Gloves.** Not fitted (the entry is `built`, step `hands`): the raw Tripo glove gives only its colour (the median of its texture). Each glove is cut from the body's own hand, so it fits both bodies exactly. Faces whose corners are all weighted at least half to one hand and its forearm are kept; they are cut across the hand (the line from the hand bone's head at the wrist to the landmarks' fingertip) at 15% of its length up the forearm and 70% down the hand, the first finger joints. After the cuts every face lies wholly on one side of each plane, so a face stays when its centre lies between them, and the glove ends in two straight edges, one across the wrist and one across the knuckles. The body is welded along its UV seams first so the shell stays closed. The faces are pushed out along their normals by 0.4% of the body height, the cuff and finger openings closed, and given the material `gloves` in that flat colour.
-- **Bags.** The backpack is as wide as the shoulder joints are apart, its strap side on the back of the chest, its top at the shoulders. Its contact face (`fit_core.contact`: cut into 20 slabs from the front, the first slab that fills at least half as many cells of a 16 × 16 grid over the two other axes as the fullest slab) sits on the back, at most 5 mm into it on either body (`bag_backpack` is nudged 5 mm forward of propose's seat: 1.9 mm clear on the male body, 1.7 mm in on the female). Tripo's straps are rigid loops standing off that face, so they cannot wrap the shoulders; step `strapless` removes every face ahead of the contact face and above the pack's top, found the same way from above. Short strap roots, 1 to 2 cm, stay where the loops meet the pack's rounded top. The shopping bag hangs from the middle of the right hand down to the knee.
+- **Beards.** No solver rule. The entry is written by hand on the `skull` anchor ([[#Placements]]), which carries it like hair; it has no steps and is never refined or pushed. Beards are fitted on the male body only ([[#Female fit]]).
 
 #### Repairs
 
@@ -313,13 +313,13 @@ Then `npm run art:check` and commit the GLB, `tools/art/source/character_kit_atl
 
 One 1,024 px atlas for the character kit (`character_kit`), one for the crowd figures (`crowd`) and one for animals (`animals`). Each asset owns a fixed cell, so re-running one never moves another.
 
-| Cell   | Assets                                    |
-| ------ | ----------------------------------------- |
-| 320 px | a crowd figure (`crowd` atlas)            |
-| 256 px | the two bodies                            |
-| 160 px | tops, bottoms                             |
-| 128 px | hair, hats, shoes, bags (animals: 256 px) |
-| 64 px  | glasses, gloves                           |
+| Cell   | Assets                              |
+| ------ | ----------------------------------- |
+| 320 px | a crowd figure (`crowd` atlas)      |
+| 256 px | the two bodies                      |
+| 160 px | tops, bottoms                       |
+| 128 px | hair, hats, shoes (animals: 256 px) |
+| 64 px  | glasses, gloves, beards             |
 
 `atlas_slots` in `intake_core.py` packs them (about 81 % of the kit atlas; the six crowd cells fill 59 % of theirs). Cells are 6 px padded and the bake extends 4 px, so neighbours never bleed. Relief (normal) baking is not part of intake: the character kit ships base colour only.
 
@@ -337,11 +337,11 @@ Budgets live in `tools/art/budgets.json` like every other model ([[Art Direction
 | `character bottom`  | `bottom_*`    | 350           |
 | `character shoes`   | `shoes_*`     | 200           |
 | `character gloves`  | `gloves_*`    | 150           |
-| `character bag`     | `bag_*`       | 150           |
+| `character beard`   | `beard_*`     | 150           |
 | `crowd figure far`  | `ped_*_far`   | 200           |
 | `crowd figure`      | `ped_*`       | 600           |
 
-A full hero figure (body, hair, hat, glasses, top, bottom, shoes and one bag) adds up to 3,150, inside the H0 tier of 3,200. The crowd does not wear the kit: its tiers (C1 ≤ 600, C2 ≤ 200) are the two meshes of a [[#Crowd figures|crowd figure]]. In `budgets.json` the far family is listed before the near one, because `ped_*.glb` also matches a `_far` file and the first match wins.
+A full hero figure (body, hair, beard, hat, glasses, top, bottom and shoes) adds up to 3,150, inside the H0 tier of 3,200. The crowd does not wear the kit: its tiers (C1 ≤ 600, C2 ≤ 200) are the two meshes of a [[#Crowd figures|crowd figure]]. In `budgets.json` the far family is listed before the near one, because `ped_*.glb` also matches a `_far` file and the first match wins.
 
 Contract of every output (the same names `art:check` demands):
 

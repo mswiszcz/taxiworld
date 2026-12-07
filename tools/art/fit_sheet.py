@@ -26,7 +26,7 @@ CELL = 400
 COLUMNS = 6
 VIEWS = (("front", Vector((1.0, -0.8, 0.12)).normalized()), ("back", Vector((-1.0, -0.8, 0.12)).normalized()))
 SIDE = ("side", Vector((0.0, -1.0, 0.05)).normalized())
-HEAD_KINDS = ("hair", "hat", "glasses")
+HEAD_KINDS = ("hair", "hat", "glasses", "beard")
 BUILT_KINDS = ("hat", "glasses")
 MARGIN = 1.15
 GREY = (0.7, 0.7, 0.7, 1.0)
@@ -78,7 +78,7 @@ def world_points(objects):
 def framed(kind, piece, body, lm):
     """The points a cell frames: the piece and the part of the body it sits on."""
     h = lm.height
-    if kind in ("hair", "hat", "glasses"):
+    if kind in HEAD_KINDS:
         return piece + [p for p in body if p[2] > lm.shoulder - 0.04 * h]
     if kind == "gloves":
         glove = [p for p in piece if p[1] > lm.cy]

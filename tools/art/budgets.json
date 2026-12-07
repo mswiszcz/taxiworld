@@ -208,11 +208,11 @@
       "nodes": ["piece", "hips"],
       "materials": ["gloves"]
     },
-    "character bag": {
-      "assets": ["bag_*"],
+    "character beard": {
+      "assets": ["beard_*"],
       "trisPerRoot": 150,
       "nodes": ["piece", "hips"],
-      "materials": ["bag"]
+      "materials": ["beard"]
     },
     "animal": {
       "assets": ["animals.glb"],
@@ -353,7 +353,7 @@
         "character bottom",
         "character shoes",
         "character gloves",
-        "character bag"
+        "character beard"
       ],
       "maxBytes": 1660000,
       "onDemand": true

@@ -65,9 +65,6 @@ CROWN = 0.3
 SEAT_GROWTH = 1.1
 SEAT_LIMIT = 2.0
 SEAT_STEPS = 4
-CONTACT_SLABS = 20
-CONTACT_BINS = 16
-CONTACT_SHARE = 0.5
 
 
 @dataclass(frozen=True)
@@ -179,11 +176,11 @@ def decided(lead, depth):
     return None if abs(lead) <= CUE_MIN * depth else (1 if lead > 0 else -1)
 
 
-def front_cue(kind, anchor, points):
+def front_cue(kind, points):
     """+1 when the front of a piece already turned with its left-right axis on Y lies at +X, -1 at -X, None when the
     kind has no reliable cue. Cues: hair hangs behind its face opening; a cap's peak reaches further than its back; a
     top's neckline dips at the front; a shoe's collar is behind its toes; glasses carry their frame at the front and
-    thin arms behind; a backpack's side view is fuller on the pack than on the strap side, worn against the back."""
+    thin arms behind."""
     lows, highs = core.bounds(points)
     depth, height = highs[0] - lows[0], highs[2] - lows[2]
     cx = centre(lows, highs, 0)
@@ -206,31 +203,16 @@ def front_cue(kind, anchor, points):
         return decided(cx - core.mean(collar), depth)
     if kind == "glasses":
         return decided(core.mean([p[0] for p in points]) - cx, depth)
-    if anchor == "back":
-        cells = {
-            (
-                min(MIRROR_BINS - 1, int((p[0] - lows[0]) / depth * MIRROR_BINS)),
-                int((p[2] - lows[2]) / height * MIRROR_BINS),
-            )
-            for p in points
-        }
-        back = sum(1 for c in cells if c[0] < MIRROR_BINS // 2)
-        return decided((2 * back - len(cells)) / len(cells), 1.0)
     return None
 
 
-def facing(kind, anchor, points):
+def facing(kind, points):
     """(facing, cue): the direction the raw piece looks to in Blender, as a key of `intake_core.FACING_TURN`.
 
     The mirror plane gives the left-right axis, the kind's cue (`front_cue`) the sign along the other one. Without a cue
-    the delivered facing (+X) is trusted. A bag held in a hand has no front: it is turned so its narrow side faces the
-    leg it hangs beside."""
-    if anchor in HANDS:
-        lows, highs = core.bounds(points)
-        wide_on_y = highs[1] - lows[1] > highs[0] - lows[0]
-        return ("+Y" if wide_on_y else "+X"), "narrow side to the leg"
+    the delivered facing (+X) is trusted."""
     primary, opposite = ("+X", "-X") if side_axis(points) == 1 else ("+Y", "-Y")
-    sign = front_cue(kind, anchor, turned(points, primary))
+    sign = front_cue(kind, turned(points, primary))
     if sign is None:
         return "+X", "no cue: delivered facing"
     return (primary if sign > 0 else opposite), f"{kind} cue"
@@ -1012,42 +994,6 @@ def span(points, axis):
     return max(p[axis] for p in points) - min(p[axis] for p in points)
 
 
-def fit_bag(anchor, points, body):
-    """A bag on the `back` anchor sits between the shoulders (as wide as the shoulder joints are apart), its strap side
-    on the back of the chest, its top at the shoulders. A bag on a hand anchor hangs from that hand: handles at the
-    middle of the hand, bottom at the knee."""
-    lm = body.lm
-    lows, highs = core.bounds(points)
-    cx, cy = centre(lows, highs, 0), centre(lows, highs, 1)
-    if anchor == "back":
-        s = 2 * lm.shoulder_y / (highs[1] - lows[1])
-        chest = [
-            p[0]
-            for p in slab(
-                body.points,
-                (lm.hip + lm.shoulder) / 2,
-                lm.shoulder - (lm.hip + lm.shoulder) / 2,
-            )
-            if abs(p[1] - lm.cy) < lm.shoulder_y
-        ]
-        back = min(chest)
-        return Placement(
-            uniform(s),
-            (
-                back - GAP * lm.height - s * highs[0],
-                lm.cy - s * cy,
-                lm.shoulder - s * highs[2],
-            ),
-        )
-    bones = {bone.name: bone for bone in core.skeleton(lm)}
-    side = anchor[-1]
-    hand = bones[f"hand_{side}"]
-    grip = core.lerp(hand.head, hand.tail, 0.5)
-    knee = bones[f"thigh_{side}"].tail[2]
-    s = (grip[2] - knee) / (highs[2] - lows[2])
-    return Placement(uniform(s), (grip[0] - s * cx, grip[1] - s * cy, grip[2] - s * highs[2]))
-
-
 def hand_side(weights):
     """ "l" or "r" when a body vertex is weighted at least half to that hand and its forearm (`weights` {bone name:
     weight}), else None: only those can lie under a glove."""
@@ -1066,14 +1012,15 @@ def on_glove(point, wrist, tip):
     return -WRIST_CUFF <= reach <= FINGER_JOINT
 
 
-def fit(kind, name, anchor, points, normals, body):
+def fit(kind, name, points, normals, body):
     """The solver: the `Fit` of a raw piece onto `body` (`points` and `normals` are its surface samples as delivered).
-    Only `propose` calls it, on the reference body; `anchor` picks the bag rule."""
+    Only `propose` calls it, on the reference body. A kind without a rule here (a beard) is placed by a hand-written
+    entry."""
     if kind not in core.PIECE_KINDS:
         raise ValueError(f"{name}: a {kind} is not a kit piece")
     if kind == "gloves":
         raise ValueError(f"{name}: gloves are built from the body's hands (`hand_side`, `on_glove`), not fitted")
-    look, cue = facing(kind, anchor, points)
+    look, cue = facing(kind, points)
     points, normals = turned(points, look), turned(normals, look)
     lows, highs = core.bounds(points)
     split = centre(lows, highs, 1)
@@ -1089,7 +1036,7 @@ def fit(kind, name, anchor, points, normals, body):
     elif kind == "shoes":
         split, placements, mirror = fit_shoes(points, body)
     else:
-        placements = (fit_bag(anchor, points, body),)
+        raise ValueError(f"{name}: no solver rule for {kind}: write the placement by hand")
     return Fit(look, cue, split, placements, mirror)
 
 
@@ -1291,11 +1238,10 @@ KIND_ANCHOR = {
     "top": "torso",
     "bottom": "pelvis",
     "shoes": "foot_l",
-    "bag": "hand_r",
+    "beard": "skull",
 }
 SIDE_ANCHOR = {1: "foot_l", -1: "foot_r"}
-TWIN = {"foot_l": "foot_r", "hand_l": "hand_r"}
-HANDS = ("hand_l", "hand_r")
+TWIN = {"foot_l": "foot_r"}
 ORTHOGONAL = 1e-6
 X_AXIS, Y_AXIS, Z_AXIS = (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)
 
@@ -1336,11 +1282,7 @@ def anchors(body):
       to the neck's base.
     - `pelvis`: the floor under the waist; sizes the waist's depth and width and the floor to the waist.
     - `foot_l`, `foot_r`: the heel on the floor in the middle of the foot (the body below the ankle on that side);
-      sizes the foot's length, width and toe height (`toe_height`).
-    - `hand_l`, `hand_r`: the grip, halfway along the hand bone; up is back along the bone, forward is world forward
-      square to it; uniform, the hand bone's length.
-    - `back`: the back of the chest (its rearmost point between the shoulder joints, from the trunk's middle to the
-      shoulders) at shoulder height; uniform, the shoulder joints' span."""
+      sizes the foot's length, width and toe height (`toe_height`)."""
     lm = body.lm
     world = (X_AXIS, Y_AXIS, Z_AXIS)
     width, depth, middle, _ = cranium(body, body.eyes[2] + HAT_BAND * lm.height)
@@ -1370,38 +1312,7 @@ def anchors(body):
             (X_AXIS, (0.0, float(sign), 0.0), Z_AXIS),
             (highs[0] - lows[0], highs[1] - lows[1], toe_height(feet[sign])),
         )
-    bones = {bone.name: bone for bone in core.skeleton(lm)}
-    for name in HANDS:
-        hand = bones[name]
-        up = core.unit(core.sub(hand.head, hand.tail))
-        ahead = core.unit(core.sub(X_AXIS, core.mul(up, core.dot(X_AXIS, up))))
-        length = core.length(core.sub(hand.tail, hand.head))
-        frames[name] = Frame(
-            core.lerp(hand.head, hand.tail, 0.5),
-            (ahead, core.cross(up, ahead), up),
-            (length,) * 3,
-        )
-    mid = (lm.hip + lm.shoulder) / 2
-    chest_back = min(p[0] for p in slab(body.points, mid, lm.shoulder - mid) if abs(p[1] - lm.cy) < lm.shoulder_y)
-    frames["back"] = Frame((chest_back, lm.cy, lm.shoulder), world, (2 * lm.shoulder_y,) * 3)
     return frames
-
-
-def contact(points, axis=0):
-    """Where a pack's own face, the side worn against the body (`axis` 0, +X) or its top (`axis` 2, +Z), begins
-    along `axis`: cut into `CONTACT_SLABS` slabs from that end, the outer side of the first slab that fills at least
-    `CONTACT_SHARE` as many cells of a `CONTACT_BINS` grid over the two other axes as the fullest slab does. Straps
-    standing off the pack fill only a few cells."""
-    lows, highs = core.bounds(points)
-    size = [max(highs[i] - lows[i], 1e-9) for i in range(3)]
-    across = [i for i in range(3) if i != axis]
-    slabs = [set() for _ in range(CONTACT_SLABS)]
-    for p in points:
-        k = min(CONTACT_SLABS - 1, int((highs[axis] - p[axis]) / size[axis] * CONTACT_SLABS))
-        slabs[k].add(tuple(min(CONTACT_BINS - 1, int((p[i] - lows[i]) / size[i] * CONTACT_BINS)) for i in across))
-    fullest = max(len(cells) for cells in slabs)
-    first = next(k for k, cells in enumerate(slabs) if len(cells) >= CONTACT_SHARE * fullest)
-    return highs[axis] - first * size[axis] / CONTACT_SLABS
 
 
 def matmul(a, b):

@@ -12,12 +12,12 @@ Every asset still missing before the game reaches the concept frames ([[Graphics
 
 Rule for all of it: Taxiworld targets phones. Model the silhouette; bake detail, relief and painted art into shared texture atlases ([[Art Direction]]).
 
-## 1. Tripo (46)
+## 1. Tripo (51)
 
 The full list, budgets and cleanup steps are in [[Tripo Queue]]:
 
 - the player cab
-- the character kit: 2 bodies, 8 hair styles, 4 hats, 3 glasses, 7 tops, 5 bottoms, 4 shoes, gloves, 2 bags
+- the character kit: 2 bodies, 8 hair styles, 4 hats, 3 glasses, 7 tops, 5 bottoms, 4 shoes, gloves, 7 beards
 - 9 animals
 
 ## 2. Boards still to draw with Codex (4)

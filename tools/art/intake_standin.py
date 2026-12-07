@@ -612,21 +612,55 @@ def gloves_fingerless(bm):
         tube(bm, arm(MALE, sign, ARM_LENGTH - 0.06), arm(MALE, sign, ARM_LENGTH - 0.025), MALE.arm + 0.015, segments=8)
 
 
-def bag_backpack(bm):
-    cube(bm, (-front(0.08), 0, 1.06), (0.16, 0.28, 0.34), bevel=0.02)
-    cube(bm, (-front(0.17), 0, 0.98), (0.04, 0.2, 0.14))
-    for sign in (1, -1):
-        cube(bm, (front(0.02), sign * 0.09, 1.1), (0.02, 0.04, 0.4))
-        cube(bm, (0, sign * 0.09, NECK_Z + 0.025), (2 * front(0.015), 0.04, 0.02))
+CHIN_X = 0.12
+CHIN_Z = REFERENCE_HEAD_Z - 0.145
 
 
-def bag_shopping(bm):
-    y = -(MALE.torso[1] + 0.06)
-    cube(bm, (0.0, y, 0.76), (0.26, 0.08, 0.3))
-    for x in (-0.07, 0.07):
-        bar(bm, (x, y, 0.91), (0.0, y, 0.97), 0.012, 0.012)
-    bar(bm, (front(0.01), 0.16, NECK_Z - 0.02), (front(0.01), y + 0.03, 0.92), 0.04, 0.012)
-    bar(bm, (-front(0.0), 0.16, NECK_Z - 0.02), (-0.04, y + 0.02, 0.92), 0.04, 0.012)
+def moustache(bm):
+    cube(bm, (0.16, 0, REFERENCE_HEAD_Z - 0.035), (0.03, 0.1, 0.025))
+
+
+def jaw(bm):
+    cube(bm, (0.06, 0, CHIN_Z + 0.02), (0.22, 0.28, 0.07), bevel=0.02)
+
+
+def tuft(bm, length, width=0.07):
+    """Chin hair hanging `length` metres down from the chin."""
+    cube(bm, (CHIN_X, 0, CHIN_Z - length / 2), (0.07, width, length))
+
+
+def beard_moustache(bm):
+    moustache(bm)
+
+
+def beard_chin(bm):
+    tuft(bm, 0.05)
+
+
+def beard_goatee(bm):
+    moustache(bm)
+    tuft(bm, 0.05)
+
+
+def beard_short(bm):
+    moustache(bm)
+    jaw(bm)
+
+
+def beard_full(bm):
+    beard_short(bm)
+    tuft(bm, 0.08, width=0.16)
+
+
+def beard_long(bm):
+    beard_short(bm)
+    tuft(bm, 0.22, width=0.14)
+
+
+def beard_braid(bm):
+    beard_short(bm)
+    tuft(bm, 0.22, width=0.05)
+    cube(bm, (CHIN_X, 0, CHIN_Z - 0.2), (0.085, 0.065, 0.02))
 
 
 PIECES = {
@@ -668,8 +702,13 @@ PIECES = {
         shoes_dress,
         shoes_lightning,
         gloves_fingerless,
-        bag_backpack,
-        bag_shopping,
+        beard_moustache,
+        beard_goatee,
+        beard_chin,
+        beard_short,
+        beard_full,
+        beard_long,
+        beard_braid,
     )
 }
 
@@ -682,7 +721,7 @@ def built(build):
     """The bmesh of one stand-in piece; head pieces are moved onto the stand-in head."""
     bm = bmesh.new()
     build(bm)
-    if build.__name__.startswith(("hair_", "hat_", "glasses_")):
+    if build.__name__.startswith(("hair_", "hat_", "glasses_", "beard_")):
         place(bm, bm.verts, ONTO_HEAD)
     return bm
 

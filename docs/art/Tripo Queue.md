@@ -3,7 +3,7 @@ title: Tripo Queue
 tags:
   - art
   - tools
-date: 2026-12-06
+date: 2026-12-07
 ---
 
 # Tripo Queue
@@ -34,20 +34,23 @@ Taxiworld targets phones, so whatever can be baked is baked:
 > [!info] Cab atlas import
 > Export a neutral base-colour atlas on UV0 for paint surfaces. The selected paint colour multiplies the atlas. Use a single shared atlas for remote instancing. Authored roughness and normal maps are used on the close rig; remote batches carry the base-colour atlas and tint. The current Hackney uses a temporary projected finish until the authored UVs and maps arrive.
 
-## 2. Character kit (40)
+## 2. Character kit (45)
 
 The kit is for players: the driver, rivals, the persona editor and the badge. Characters are fully customisable: face, skin, hair and clothing are separate pieces on a base body. The crowd does not use the kit; it has its own whole figures ([[#4. Crowd figures (6)]]). The current pedestrian budget is ≤ 600 tris for a whole assembled figure. Suggested split: body 300, hair 80, top 100, bottom 70, shoes 30, one accessory 20.
 
-| Group            | Assets                                                                                                                                                                  |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Bodies (2)       | `body_base_male`, `body_base_female`                                                                                                                                    |
-| Hair (8)         | `hair_neat`, `hair_spiky`, `hair_tousled`, `hair_ponytail`, `hair_bob`, `hair_buzz`, `hair_curly`, `hair_long_wavy`                                                     |
-| Hats (4)         | `hat_flat_cap`, `hat_cap_plain`, `hat_cap_checker`, `hat_beanie`                                                                                                        |
-| Glasses (3)      | `glasses_sunglasses`, `glasses_rimmed`, `glasses_heart`                                                                                                                 |
-| Tops (11)        | `top_tshirt`, `top_open_shirt`, `top_crop_jacket`, `top_bomber`, `top_tank`, `top_hoodie`, `top_crop_star`, `top_blazer`, `top_tweed_jacket`, `top_hivis`, `top_oxford` |
-| Bottoms (5)      | `bottom_jeans`, `bottom_cargo`, `bottom_chinos`, `bottom_denim_shorts`, `bottom_pleated_skirt`                                                                          |
-| Shoes (4)        | `shoes_lightning`, `shoes_sneakers`, `shoes_dress`, `shoes_boots`                                                                                                       |
-| Gloves, bags (3) | `gloves_fingerless`, `bag_backpack`, `bag_shopping`                                                                                                                     |
+| Group       | Assets                                                                                                                                                                  |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bodies (2)  | `body_base_male`, `body_base_female`                                                                                                                                    |
+| Hair (8)    | `hair_neat`, `hair_spiky`, `hair_tousled`, `hair_ponytail`, `hair_bob`, `hair_buzz`, `hair_curly`, `hair_long_wavy`                                                     |
+| Hats (4)    | `hat_flat_cap`, `hat_cap_plain`, `hat_cap_checker`, `hat_beanie`                                                                                                        |
+| Glasses (3) | `glasses_sunglasses`, `glasses_rimmed`, `glasses_heart`                                                                                                                 |
+| Tops (11)   | `top_tshirt`, `top_open_shirt`, `top_crop_jacket`, `top_bomber`, `top_tank`, `top_hoodie`, `top_crop_star`, `top_blazer`, `top_tweed_jacket`, `top_hivis`, `top_oxford` |
+| Bottoms (5) | `bottom_jeans`, `bottom_cargo`, `bottom_chinos`, `bottom_denim_shorts`, `bottom_pleated_skirt`                                                                          |
+| Shoes (4)   | `shoes_lightning`, `shoes_sneakers`, `shoes_dress`, `shoes_boots`                                                                                                       |
+| Gloves (1)  | `gloves_fingerless`                                                                                                                                                     |
+| Beards (7)  | `beard_moustache`, `beard_goatee`, `beard_chin`, `beard_short`, `beard_full`, `beard_long`, `beard_braid`                                                               |
+
+Beards are for the male body only: intake writes no female file for them ([[Model Delivery#Female fit]]). Each is one piece of at most 150 triangles in a 64 px atlas cell, material `beard`, placed by hand on the `skull` anchor ([[Model Delivery#Placements]]) and tinted like hair with a colour of its own.
 
 Not Tripo: `face_features` is a decal sheet for the face texture, and skin is a tint.
 

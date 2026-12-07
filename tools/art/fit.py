@@ -1,7 +1,7 @@
 """Automatic fit: a raw Tripo kit piece placed on a base body from its saved placement, ready for intake.
 
 Run: npm run art:fit -- <raw.glb> --body <body.glb> [--kind-body male|female] --out <dir>
-     npm run art:fit:propose -- <raw.glb> --body <body_base_male.glb> [--anchor NAME] [--replace]
+     npm run art:fit:propose -- <raw.glb> --body <body_base_male.glb> [--replace]
      npm run art:fit:nudge -- <name> [--up mm] [--forward mm] [--left mm] [--scale pct] [--turn deg] [--tilt deg]
 
 The asset name is the file name and must be in the Tripo Queue. The body is an intake output (mesh `body`, eye parts
@@ -108,7 +108,6 @@ def parse():
         )
     commands.choices["apply"].add_argument("--out", required=True, help="directory for <name>.glb")
     propose = commands.choices["propose"]
-    propose.add_argument("--anchor", help="the anchor, when not the kind's (`fit_core.KIND_ANCHOR`)")
     propose.add_argument(
         "--replace",
         action="store_true",
@@ -444,22 +443,6 @@ def lining(piece, ctx, sleeves=False):
             polygon.material_index = slot
             recoloured += 1
     ctx.notes.append(f"{recoloured} faces recoloured")
-    return piece
-
-
-def strapless(piece, ctx):
-    """Step `strapless`: a pack worn on the back loses every face ahead of the face it turns to the body and above
-    its top (`fit_core.contact`): straps that stand off it as rigid loops instead of wrapping the shoulders."""
-    points, _ = samples(piece, PIECE_SAMPLES)
-    front, top = fit_core.contact(points, 0), fit_core.contact(points, 2)
-    mesh = bmesh.new()
-    mesh.from_mesh(piece.data)
-    loose = [f for f in mesh.faces if (c := f.calc_center_median()).x > front or c.z > top]
-    bmesh.ops.delete(mesh, geom=loose, context="FACES")
-    mesh.to_mesh(piece.data)
-    mesh.free()
-    piece.data.update()
-    ctx.notes.append(f"straps cut ahead of x {front:.3f} and above z {top:.3f}")
     return piece
 
 
@@ -1193,7 +1176,6 @@ STEPS = {
     "scalp": scalped,
     "lining": lining,
     "closed_back": closed_back,
-    "strapless": strapless,
     "dome": rebuilt_hat,
     "glasses": rebuilt_glasses,
     "sleeves": sleeves,
@@ -1280,14 +1262,17 @@ def frame_of(data):
     )
 
 
-def named(path):
-    name = os.path.splitext(os.path.basename(path))[0]
+def named(args):
+    name = os.path.splitext(os.path.basename(args.input))[0]
     try:
         kind = core.kind_of(name)
     except ValueError as error:
         fail(str(error))
     if kind not in core.PIECE_KINDS:
         fail(f"{name}: a {kind} is not a kit piece; only pieces are fitted")
+    problem = core.body_problem(name, kind, args.kind_body)
+    if problem:
+        fail(problem)
     return name, kind
 
 
@@ -1304,8 +1289,9 @@ def setup(args, name):
 def propose(args):
     """The solver (`fit_core.fit`) run on the reference body, its result saved as the piece's `fit_core.Entry`, with the
     kind's steps (`DEFAULT_STEPS`); a glasses placement takes the move that seats its lenses (`glasses_snap`), a hat
-    reaching `BRIM_MIN` ahead of the forehead gets a brim. Gloves are built, not placed."""
-    name, kind = named(args.input)
+    reaching `BRIM_MIN` ahead of the forehead gets a brim. Gloves are built, not placed. A beard has no solver rule and
+    is refused: its entry is written by hand."""
+    name, kind = named(args)
     if args.kind_body != fit_core.REFERENCE:
         fail(f"{name}: placements are proposed on the reference body, body_base_{fit_core.REFERENCE}")
     body_obj, body, piece = setup(args, name)
@@ -1317,12 +1303,10 @@ def propose(args):
         entry = fit_core.Entry(raw, steps=steps, built=True)
         summary = "built from the body's hands"
     else:
-        anchor = args.anchor or fit_core.KIND_ANCHOR[kind]
-        if anchor not in frames:
-            fail(f"{name}: no anchor {anchor}; the anchors are {', '.join(frames)}")
+        anchor = fit_core.KIND_ANCHOR[kind]
         points, normals = samples(piece, PIECE_SAMPLES)
         try:
-            fitted = fit_core.fit(kind, name, anchor, points, normals, body)
+            fitted = fit_core.fit(kind, name, points, normals, body)
         except ValueError as error:
             fail(f"{name}: cannot be fitted: {error}")
         entry = fit_core.entry_from_fit(fitted, anchor, frames, lm.cy, raw, steps)
@@ -1380,7 +1364,7 @@ def nudge(args):
 def apply(args):
     """The saved entry applied on the body: the raw piece carried through the body's anchors (`place_piece`), then the
     entry's steps in order. It never runs the solver."""
-    name, kind = named(args.input)
+    name, kind = named(args)
     try:
         entry = fit_core.saved(load_placements().get("pieces", {}), name, digest(args.input))
     except ValueError as error:
