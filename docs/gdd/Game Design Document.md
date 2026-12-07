@@ -349,7 +349,7 @@ Desktop and mobile web are both first-class (**current design**). Keyboard, game
 
 - The Crazy Taxi gear-shifter tricks become buttons. The skill moves from input timing to choosing _when_ to burn nitro and drift.
 - **Touch:** a floating stick on the left, DRIFT, NITRO and ITEM buttons in a thumb arc on the right, landscape and fullscreen on Drive.
-- **Navigation:** a chevron ribbon on the road shows the planned road route, an optional guide arrow above the cab follows it (off by default, G or the pause menu turns it on), and a **minimap** shows roads, customers by colour, parcels, rivals, landmarks and the route. The small and medium discs turn with the driving direction and tilt away from the driver; full and see-through stay north-up. **M** cycles its size (small, medium, full, see-through). See [[Navigation]].
+- **Navigation:** a chevron ribbon on the road shows the planned road route, an optional guide arrow above the cab follows it (off by default, G or the pause menu turns it on), and a **minimap** shows roads, customers by colour, parcels, rivals, landmarks and the route. The small, medium and see-through discs turn with the driving direction and tilt away from the driver; full stays north-up. Ground beyond the city edge is hatched. **M** cycles its size (small, medium, full, see-through). See [[Navigation]].
 
 ## HUD and feel
 

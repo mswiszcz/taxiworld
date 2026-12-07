@@ -45,12 +45,16 @@ body {
   overscroll-behavior: none;
 }
 
-body {
-  background:
+:root {
+  --backdrop:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 160'%3E%3Cg fill='%23ffffff' fill-opacity='0.06'%3E%3Cpath d='M0 160V110h40V96h30v14h24V88h36v22h30V70h20V40l14-32 14 32v30h20v40h40V100h34v10h26V92h44v18h30v50z'/%3E%3Cpath d='M560 160V118h28V104h40v14h36V96h30v22h44v42z'/%3E%3Ccircle cx='840' cy='96' r='54' fill='none' stroke='%23ffffff' stroke-opacity='0.06' stroke-width='6'/%3E%3Cpath d='M834 150l6-54 6 54z M790 160V140h100v20z'/%3E%3Cpath d='M900 160V112h30V96h26v16h40V84h20V54l10-18 10 18v30h20v76z M1046 160V104h50v12h40V96h64v64z'/%3E%3C/g%3E%3C/svg%3E")
       bottom / auto 22vh repeat-x,
     repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.025) 0 18px, transparent 18px 36px),
     linear-gradient(170deg, #241a78, #2a1466 55%, #160d40);
+}
+
+body {
+  background: var(--backdrop);
   background-attachment: fixed;
   color: var(--ink);
   font: 15px/1.45 var(--body);
@@ -241,7 +245,6 @@ h3 {
   border-radius: 14px;
   box-shadow:
     0 0 0 3px var(--outline),
-    0 0 22px rgba(255, 194, 26, 0.55),
     0 6px 0 3px var(--outline);
   display: flex;
   overflow: hidden;
@@ -351,6 +354,13 @@ h3 {
   align-items: center;
   display: flex;
   justify-content: center;
+}
+
+.game > .loading {
+  background: var(--backdrop);
+  inset: 0;
+  position: absolute;
+  z-index: 50;
 }
 
 .loading-card {
@@ -1677,29 +1687,30 @@ h3 {
 }
 
 .hud[data-map="overlay"] .hud-minimap {
-  inset: 25%;
+  height: min(60vh, 50vw);
+  inset: 0;
+  margin: auto;
+  width: min(60vh, 50vw);
 }
 
 .hud[data-map="full"] .minimap,
 .hud[data-map="overlay"] .minimap {
-  border-radius: 16px;
   height: 100%;
   width: 100%;
+}
+
+.hud[data-map="full"] .minimap {
+  border-radius: 16px;
 }
 
 .hud[data-map="overlay"] .minimap {
   background: transparent;
   border: 0;
-  border-radius: 0;
   box-shadow: none;
 }
 
 .hud[data-map="full"] .hud-minimap-north {
   top: -9px;
-}
-
-.hud[data-map="overlay"] .hud-minimap-compass {
-  display: none;
 }
 
 .hud[data-map="full"] .hud-toasts,
@@ -1974,7 +1985,6 @@ h3 {
   border-color: var(--outline);
   box-shadow:
     0 0 0 3px var(--taxi),
-    0 0 30px rgba(255, 194, 26, 0.45),
     0 8px 0 3px var(--outline);
 }
 
@@ -2502,7 +2512,7 @@ h3 {
 
 .name-tag.tier-royal {
   border-color: #b58cff;
-  box-shadow: 0 0 12px rgba(181, 140, 255, 0.8);
+  box-shadow: 0 0 0 2px #b58cff;
   color: #e6d6ff;
 }
 
@@ -3110,7 +3120,7 @@ html.touch .menu-option span {
 
 @keyframes nitro-refill {
   0% {
-    box-shadow: 0 0 14px 4px rgba(47, 208, 255, 0.95);
+    box-shadow: 0 0 0 4px rgba(47, 208, 255, 0.95);
     filter: brightness(1.9);
   }
   100% {

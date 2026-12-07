@@ -99,6 +99,28 @@ export function groundRow(frame: MapFrame, row: number): GroundRow {
   return { forward, stretch: stretchAt(frame, forward) };
 }
 
+export function boundsOnFrame(frame: MapFrame, bounds: CityData["bounds"]): Vec2[] {
+  const corners: Vec2[] = [
+    [bounds.minX, bounds.minY],
+    [bounds.maxX, bounds.minY],
+    [bounds.maxX, bounds.maxY],
+    [bounds.minX, bounds.maxY],
+  ];
+  const limit = Number.isFinite(frame.depth) ? nearestForward(frame) : -Infinity;
+  const ahead = (point: Vec2) => toFrameGround(frame, point)[1] - limit;
+  const kept: Vec2[] = [];
+  corners.forEach((point, i) => {
+    const next = corners[(i + 1) % corners.length]!;
+    const [here, there] = [ahead(point), ahead(next)];
+    if (here >= 0) kept.push(point);
+    if (here >= 0 !== there >= 0) {
+      const t = here / (here - there);
+      kept.push([point[0] + (next[0] - point[0]) * t, point[1] + (next[1] - point[1]) * t]);
+    }
+  });
+  return kept.map((point) => toFramePoint(frame, point));
+}
+
 export function nearestForward(frame: MapFrame): number {
   return (-NEAR_SHARE * frame.depth) / Math.sin(frame.tilt);
 }
