@@ -35,6 +35,7 @@ import { WARM_HIDDEN } from "./warmHidden.ts";
 import {
   ATLAS_SIZE,
   beaconColumnGeometry,
+  columnFade,
   beaconGlowGeometry,
   beaconSolidGeometry,
   FENCE_CELLS,
@@ -314,6 +315,13 @@ export class DestinationBeacon {
     const columnMat = columnMaterial();
     const columnGeometry = beaconColumnGeometry(radius);
     const column = new Mesh(columnGeometry, columnMat);
+    column.onBeforeRender = (_renderer, _scene, camera) => {
+      const distance = Math.hypot(
+        camera.position.x - this.root.position.x,
+        camera.position.z - this.root.position.z,
+      );
+      columnMat.opacity = columnFade(distance, radius);
+    };
 
     const atlas = markerAtlas();
     const swaying = swayingMaterial(atlas);
