@@ -18,6 +18,7 @@ import {
   hoopGlintSpots,
   type GlintSpot,
 } from "./coinViewLayout.ts";
+import { motionTime } from "./markerGeometry.ts";
 import { GLINT_SHARE, Glints } from "./vfx/glint.ts";
 
 const SPIN_RATE = 3.2;
@@ -40,7 +41,7 @@ export class CoinView {
 
   constructor(
     private readonly sites: readonly CoinSite[],
-    reducedMotion = false,
+    private readonly reducedMotion = false,
     vfx = 1,
   ) {
     this.glintShare = GLINT_SHARE * vfx;
@@ -91,6 +92,7 @@ export class CoinView {
     this.coins.begin();
     this.hoops.begin();
     this.glints.begin();
+    const motion = motionTime(frame.time, this.reducedMotion);
     for (const group of frame.groups) {
       const site = this.sites[group.site];
       if (!site) continue;
@@ -100,10 +102,10 @@ export class CoinView {
         height += coin.z;
         if (!coinPresent(group.mask, index) || frame.hidden(coinKey(site.index, index))) return;
         shown++;
-        const bob = coinBob(site.index, index, frame.time);
-        const spin = frame.time * SPIN_RATE + coinSpinPhase(site.index, index);
+        const bob = coinBob(site.index, index, motion);
+        const spin = motion * SPIN_RATE + coinSpinPhase(site.index, index);
         this.coins.push(coin.x, coin.z + bob, -coin.y, spin);
-        const spot = coinGlintSpot(site, index, frame.time, this.glintShare, this.spot);
+        const spot = coinGlintSpot(site, index, motion, this.glintShare, this.spot);
         if (spot) this.glints.push(spot.x, spot.y, spot.z, spot.phase, frame.time);
       });
       if (shown === 0 || !hasHoop(site)) continue;

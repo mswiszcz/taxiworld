@@ -565,7 +565,7 @@ export class SchoolRun {
     scene.cityView.animate(this.time, stage.camera.position);
     scene.effects.update(pose, fx, dt, stage.camera, stage.height);
     scene.words.update(this.time, stage.camera);
-    stage.setSpeedBlur(speedBlurStrength(speed / spec.maxSpeed, scene.reducedMotion));
+    stage.setSpeedBlur(speedBlurStrength(Math.abs(speed) / spec.maxSpeed, scene.reducedMotion));
     stage.focus(cab.rig.root.position);
     stage.render();
     this.chatter.update(
