@@ -189,7 +189,8 @@ const groundShape = (kind: ScatterKind, position: Vec2, heading: number): Ground
     ? rail(position, heading)
     : disc(position, TRUNK_FOOTPRINT[kind] ?? RADIUS[kind]);
 
-const standOff = (kind: ScatterKind): number => ROAD_CLEARANCE[kind] + RADIUS[kind] * 0.5 + 0.05;
+export const standOff = (kind: ScatterKind): number =>
+  ROAD_CLEARANCE[kind] + RADIUS[kind] * 0.5 + 0.05;
 
 const MAX_CANOPY_REACH = 3.5;
 export const CROWN_WALL_OVERLAP = 0.3;
