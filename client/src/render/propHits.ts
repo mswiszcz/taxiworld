@@ -19,6 +19,7 @@ export const PROP_BODIES: Record<ScatterKind, PropBody> = {
 };
 
 export const BODY_FACTOR = 0.75;
+const MAX_HIT_RADIUS = Math.max(...Object.values(PROP_BODIES).map((body) => body.hitRadius));
 const CELL = 8;
 
 export interface Smasher {
@@ -57,5 +58,13 @@ export class PropGrid {
       found.push(prop.index);
     }
     return found.sort((a, b) => a - b);
+  }
+
+  blocks(x: number, y: number, radius: number): boolean {
+    for (const prop of this.grid.near(x, y, radius + MAX_HIT_RADIUS)) {
+      const reach = radius + PROP_BODIES[prop.kind].hitRadius;
+      if (Math.hypot(prop.x - x, prop.y - y) < reach) return true;
+    }
+    return false;
   }
 }

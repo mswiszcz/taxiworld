@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { Road } from "@taxiworld/shared";
-import { CrowdSpots, crowdLod, NEAR_DISTANCE } from "./crowd.ts";
+import { CrowdSpots, GROUP_HALF_WIDTH, crowdLod, NEAR_DISTANCE } from "./crowd.ts";
 
 function road(points: [number, number][], overrides: Partial<Road> = {}): Road {
   return { kind: "major", width: 10, bridge: false, points, ...overrides };
 }
 
-const open = { isFree: () => true, heightAt: () => 2 };
+const open = { isFree: () => true, isObstructed: () => false, heightAt: () => 2 };
 const everyone = { density: 4, spacing: 4 };
 
 describe("CrowdSpots", () => {
@@ -93,7 +93,7 @@ describe("CrowdSpots", () => {
 
   describe("when buildings block the pavement", () => {
     it("places nobody there", () => {
-      const site = { isFree: (_x: number, y: number) => y < 0, heightAt: () => 0 };
+      const site = { ...open, isFree: (_x: number, y: number) => y < 0 };
       const crowd = new CrowdSpots(
         [
           road([
@@ -105,6 +105,82 @@ describe("CrowdSpots", () => {
         everyone,
       );
       expect(crowd.near(100, 0, 100, 500).every((spot) => spot.y < 0)).toBe(true);
+    });
+  });
+
+  describe("when a prop stands on a lane line", () => {
+    const crowd = new CrowdSpots(
+      [
+        road([
+          [0, 0],
+          [200, 0],
+        ]),
+      ],
+      { ...open, isObstructed: (x: number, y: number) => Math.hypot(x - 100, y - 6.6) < 1.4 },
+      everyone,
+    );
+
+    it("ends the lane before the prop", () => {
+      expect(crowd.lane(0, 1, 0, 100)).toBeUndefined();
+      expect(crowd.lane(0, 1, 0, 90)).toMatchObject({ to: expect.closeTo(98 - GROUP_HALF_WIDTH) });
+    });
+
+    it("starts the lane again past the prop", () => {
+      expect(crowd.lane(0, 1, 0, 110)).toMatchObject({
+        from: expect.closeTo(102 + GROUP_HALF_WIDTH),
+      });
+    });
+
+    it("stands nobody in the prop", () => {
+      const reach = crowd
+        .near(100, 0, 60, 500)
+        .map((spot) => Math.hypot(spot.x - 100, spot.y - 6.6));
+      expect(Math.min(...reach)).toBeGreaterThanOrEqual(1.4);
+    });
+  });
+
+  describe("when a prop stands at the kerb", () => {
+    it("keeps the lane behind it", () => {
+      const crowd = new CrowdSpots(
+        [
+          road([
+            [0, 0],
+            [200, 0],
+          ]),
+        ],
+        { ...open, isObstructed: (x: number, y: number) => Math.hypot(x - 100, y - 5.9) < 0.6 },
+        everyone,
+      );
+      expect(crowd.lane(0, 1, 0, 100)).toMatchObject({
+        from: GROUP_HALF_WIDTH,
+        to: 200 - GROUP_HALF_WIDTH,
+      });
+    });
+  });
+
+  describe("when something stands on the carriageway", () => {
+    const site = {
+      ...open,
+      isObstructed: (x: number, y: number) => Math.hypot(x - 100, y - 2) < 1.5,
+    };
+    const crowd = new CrowdSpots(
+      [
+        road([
+          [0, 0],
+          [200, 0],
+        ]),
+      ],
+      site,
+      everyone,
+    );
+    const lane = crowd.lane(0, 1, 0, 100)!;
+
+    it("lets nobody cross through it", () => {
+      expect(crowd.crossable(lane, 100)).toBe(false);
+    });
+
+    it("still lets people cross beside it", () => {
+      expect(crowd.crossable(lane, 105)).toBe(true);
     });
   });
 

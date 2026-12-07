@@ -149,6 +149,7 @@ export class Boarding {
           ...riderArc(jumper.from, target, t, jumper.height, jumper.transfer),
           yaw: Math.atan2(target[1] - fromY, target[0] - fromX),
           mood: t < 1 ? "leap" : "cheer",
+          progress: t,
           tint: jumper.tint,
         },
       ];

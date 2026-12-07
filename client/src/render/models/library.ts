@@ -1,4 +1,4 @@
-import type { Object3D } from "three";
+import type { AnimationClip, Object3D } from "three";
 import { loadModel } from "../assets.ts";
 import type { PropAtlasSize } from "../quality.ts";
 import { loadCrowdAtlas } from "./crowdMaterial.ts";
@@ -13,6 +13,8 @@ export const CROWD_FIGURES = [
 ] as const;
 export type CrowdFigure = (typeof CROWD_FIGURES)[number];
 
+export const CROWD_ANIMS = "crowd_anims";
+
 export const MODEL_FILES = [
   "cabbie",
   "roadster",
@@ -26,6 +28,7 @@ export const MODEL_FILES = [
   "pickup",
   "traffic",
   ...CROWD_FIGURES.flatMap((name) => [name, `${name}_far`] as const),
+  CROWD_ANIMS,
 ] as const;
 export type ModelFile = (typeof MODEL_FILES)[number];
 
@@ -47,6 +50,10 @@ export function loadLibrary(crowdAtlas: PropAtlasSize): Promise<void> {
 
 export function modelExtras(file: ModelFile): Record<string, unknown> | undefined {
   return scenes.get(file)?.userData.extras as Record<string, unknown> | undefined;
+}
+
+export function modelClips(file: ModelFile): AnimationClip[] {
+  return scenes.get(file)?.animations ?? [];
 }
 
 export function modelNode(file: ModelFile, name: string): Object3D | undefined {

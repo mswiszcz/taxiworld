@@ -61,6 +61,10 @@ FACE_TEXELS = 3.0
 SKIN_TOLERANCE = 0.12
 ZONE_TOLERANCE = 0.15
 MIXED_SHARE = 0.6
+FACE_SKIN_TOLERANCE = 0.3
+CUFF_TOLERANCE = 0.22
+COLLAR = 0.04
+BROW_LINE = 0.52
 ZONE_SPILL = 0.12
 PIECE_TOLERANCE = {"hair": 0.3}
 SHOE_TOP = 0.1
@@ -1201,13 +1205,8 @@ def colour_zones(faces, landmarks, height):
     lm = landmarks
     bones = {bone.name: bone for bone in skeleton(lm)}
     limbs = [(bones[f"upper_arm_{side}"], bones[f"hand_{side}"]) for side in SIDES]
-    eyes = lm.neck_top + EYE_LINE * (lm.top - lm.neck_top)
     spill, shoes = ZONE_SPILL * height, lm.floor + SHOE_TOP * height
     chest = lm.hip + CHEST * (lm.neck_bottom - lm.hip)
-
-    def on_face(centre):
-        ahead = centre[0] > lm.cx + FACE_FRONT * height and abs(centre[1] - lm.cy) < FACE_FRONT * height
-        return ahead and lm.neck_top < centre[2] < eyes
 
     def on_arm(centre):
         return any(on_limb_side(centre, arm, DOWN) for arm, _ in limbs)
@@ -1228,8 +1227,12 @@ def colour_zones(faces, landmarks, height):
     def reach(centre):
         z, where = centre[2], region(centre)
         if where == "head":
-            return () if on_face(centre) else ("hair",)
+            brows = lm.neck_top + BROW_LINE * (lm.top - lm.neck_top)
+            hair = () if face_front(centre, lm, height) and z < brows else ("hair",)
+            return (*hair, *(("top",) if z < lm.neck_top + COLLAR * height else ()))
         if where == "upper":
+            if z > lm.neck_bottom:
+                return ("hair", "top")
             hair = ("hair",) if z > lm.neck_bottom - spill or (centre[0] < lm.cx and z > lm.hip + spill) else ()
             return ("top", *hair, *(("bottom",) if z < chest and not on_arm(centre) else ()))
         if where == "lower":
@@ -1241,17 +1244,20 @@ def colour_zones(faces, landmarks, height):
         if any(colour_distance(colour, colours[other]) <= ZONE_TOLERANCE for other in reach(centre) if other in colours):
             return False
         if seed == "hair":
-            return where == "head" and not on_face(centre)
+            return where == "head" and not face_front(centre, lm, height)
         if seed == "bottom":
             return where == "lower" or (where == "upper" and front and centre[2] < chest and not on_arm(centre))
         return where == "upper" and (on_arm(centre) or (front and (seed == "top" or centre[2] > chest)))
 
-    shown = [i for i, (centre, *_) in enumerate(faces) if on_face(centre)]
+    shown = [i for i, (centre, *_) in enumerate(faces) if face_front(centre, lm, height)]
     if shown:
         shown = dominant(faces, shown + [i for i, (centre, *_) in enumerate(faces) if on_hand(centre)])
     skin = median_colour([faces[i][1] for i in shown]) if shown else None
     zones = [
-        "skin" if skin and colour_distance(colour, skin) <= SKIN_TOLERANCE else DETAIL for _, colour, *_ in faces
+        "skin"
+        if skin and colour_distance(colour, skin) <= (FACE_SKIN_TOLERANCE if face_front(centre, lm, height) else SKIN_TOLERANCE)
+        else DETAIL
+        for centre, colour, *_ in faces
     ]
     clothed = [i for i, zone in enumerate(zones) if zone == DETAIL]
     colours = {}
@@ -1269,7 +1275,17 @@ def colour_zones(faces, landmarks, height):
             (zone for zone in near if colour_distance(colour, near[zone]) <= ZONE_TOLERANCE),
             texel_vote(rest[1], {**({"skin": skin} if skin else {}), **near}) if len(rest) > 1 else DETAIL,
         )
+        cuff = on_arm(centre) and "top" in near and colour_distance(colour, near["top"]) <= CUFF_TOLERANCE
+        if zones[i] == DETAIL and cuff:
+            zones[i] = "top"
     return zones
+
+
+def face_front(centre, landmarks, height):
+    """Whether `centre` lies on the face: the front of the head between the top of the neck and the eye line."""
+    lm = landmarks
+    ahead = centre[0] > lm.cx + FACE_FRONT * height and abs(centre[1] - lm.cy) < FACE_FRONT * height
+    return ahead and lm.neck_top < centre[2] < lm.neck_top + EYE_LINE * (lm.top - lm.neck_top)
 
 
 def zone_tolerance(zone):
@@ -1292,12 +1308,13 @@ def texel_vote(texels, colours):
     return max(sorted(set(votes)), key=votes.count)
 
 
-def mixed_faces(faces, zones, medians):
-    """Indices of the zoned faces whose own colour is not their zone's: those that joined it by `texel_vote`."""
+def marked_faces(faces, zones, landmarks, height):
+    """Indices of the skin faces on the face (`face_front`): the marks on them are brows, pupils and glasses, which
+    keep their shade. Everywhere else a texel of another zone's colour is a stray (`neutral_texel`)."""
     return {
         i
         for i, (face, zone) in enumerate(zip(faces, zones))
-        if zone in medians and colour_distance(face[1], medians[zone]) > zone_tolerance(zone)
+        if zone == "skin" and face_front(face[0], landmarks, height)
     }
 
 
@@ -1376,11 +1393,11 @@ def neutral(rgb, zone_median):
     return (grey, grey, grey)
 
 
-def neutral_texel(rgb, zone, medians, mixed):
-    """`neutral` for a texel of a face of `zone`. In a `mixed` face a texel with the colour of another zone is the
-    other side of a hem, not shading: it becomes plain `ZONE_NEUTRAL`, so the whole face takes the zone's colour. Skin
-    is the exception: the marks on it are brows, pupils and glasses, which keep their shade."""
-    stray = texel_zone(rgb, medians) if mixed and zone != "skin" else None
+def neutral_texel(rgb, zone, medians, flatten):
+    """`neutral` for a texel of a face of `zone`. With `flatten` a texel with the colour of another zone is the other
+    side of a hem or a hairline, not shading: it becomes plain `ZONE_NEUTRAL`, so the whole face takes the zone's
+    colour and no blotch of the neighbour's old colour shows through."""
+    stray = texel_zone(rgb, medians) if flatten else None
     if stray in (None, zone):
         return neutral(rgb, medians[zone])
     return (ZONE_NEUTRAL,) * 3

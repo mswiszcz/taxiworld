@@ -262,6 +262,45 @@ describe("stepCar", () => {
     });
   });
 
+  describe("with someone on foot near a prop", () => {
+    const world = emptyCity({
+      props: [{ kind: "bin", position: [10, 0], heading: 0 }],
+      adSlots: [
+        { id: 1, kind: "billboard", position: [30, 0], heading: 0 },
+        { id: 2, kind: "post", position: [60, 0], heading: 0 },
+        { id: 3, kind: "wall", position: [90, 0], heading: 0 },
+      ],
+    });
+
+    it("stops them at the prop's edge", () => {
+      expect(world.hitsProp(10.85, 0, 0.4)).toBe(true);
+      expect(world.hitsProp(10.95, 0, 0.4)).toBe(false);
+    });
+
+    it("stops them at a billboard leg", () => {
+      expect(world.hitsProp(29.6, 4.5, 0.4)).toBe(true);
+    });
+
+    it("lets them under the billboard panel", () => {
+      expect(world.hitsProp(29.8, 0, 0.4)).toBe(false);
+    });
+
+    it("stops them across a post panel", () => {
+      expect(world.hitsProp(59.8, 0.5, 0.4)).toBe(true);
+      expect(world.hitsProp(59.8, 1.3, 0.4)).toBe(false);
+    });
+
+    it("lets them past a wall ad", () => {
+      expect(world.hitsProp(90, 0, 0.4)).toBe(false);
+    });
+
+    it("still stops them at a broken prop", () => {
+      const broken = emptyCity({ props: [{ kind: "bin", position: [10, 0], heading: 0 }] });
+      broken.breakProp(0);
+      expect(broken.hitsProp(10, 0, 0.4)).toBe(true);
+    });
+  });
+
   describe("with a wall ad slot alone", () => {
     const world = emptyCity({
       adSlots: [{ id: 3, kind: "wall", position: [30, 0], heading: 0 }],

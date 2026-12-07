@@ -1,4 +1,12 @@
-import { Color, DoubleSide, MeshStandardMaterial, SRGBColorSpace } from "three";
+import {
+  Color,
+  DoubleSide,
+  MeshDepthMaterial,
+  MeshStandardMaterial,
+  SRGBColorSpace,
+  type DataTexture,
+  type WebGLProgramParametersWithUniforms,
+} from "three";
 import type { TextureLoad } from "../adView.ts";
 import { loadKtx2 } from "../ktx2.ts";
 import type { PropAtlasSize } from "../quality.ts";
@@ -20,11 +28,52 @@ const ZONE_VERTEX = `
 float packedZone = zone < 0.5 ? zones.x : zone < 1.5 ? zones.y : zone < 2.5 ? zones.z : zones.w;
 vZoneTint = zone > 3.5 ? vec3(1.0) : zoneColour(packedZone) / ${ZONE_NEUTRAL.toFixed(4)};`;
 
+const SKIN_ANCHOR = "#include <begin_vertex>";
+
+const SKIN_PARS = `
+uniform highp sampler2D crowdBones;
+attribute vec4 skin;
+attribute vec3 motion;
+mat4 crowdBone(float bone, float row) {
+  int x = int(bone) * 3;
+  int y = int(row);
+  vec4 a = texelFetch(crowdBones, ivec2(x, y), 0);
+  vec4 b = texelFetch(crowdBones, ivec2(x + 1, y), 0);
+  vec4 c = texelFetch(crowdBones, ivec2(x + 2, y), 0);
+  return mat4(a.x, b.x, c.x, 0.0, a.y, b.y, c.y, 0.0, a.z, b.z, c.z, 0.0, a.w, b.w, c.w, 1.0);
+}
+vec3 crowdPosed(vec3 rest, float row) {
+  vec4 point = vec4(rest, 1.0);
+  vec3 posed = (crowdBone(skin.x, row) * point).xyz * skin.z;
+  if (skin.w > 0.0) posed += (crowdBone(skin.y, row) * point).xyz * skin.w;
+  return posed;
+}`;
+
+const SKIN_VERTEX = `
+transformed = mix(crowdPosed(transformed, motion.x), crowdPosed(transformed, motion.y), motion.z);`;
+
+export const crowdBones: { value: DataTexture | null } = { value: null };
+
+function skinned(shader: WebGLProgramParametersWithUniforms): void {
+  if (!shader.vertexShader.includes(SKIN_ANCHOR)) {
+    throw new Error("Vertex shader no longer has the begin_vertex chunk crowd skinning expects");
+  }
+  shader.uniforms.crowdBones = crowdBones;
+  shader.vertexShader = shader.vertexShader
+    .replace("#include <common>", `#include <common>${SKIN_PARS}`)
+    .replace(SKIN_ANCHOR, `${SKIN_ANCHOR}${SKIN_VERTEX}`);
+}
+
+export const crowdDepthMaterial = new MeshDepthMaterial();
+crowdDepthMaterial.onBeforeCompile = skinned;
+crowdDepthMaterial.customProgramCacheKey = () => "crowd-depth";
+
 export const crowdMaterial = reflectSky(
   new MeshStandardMaterial({ roughness: 0.8, flatShading: true, side: DoubleSide }),
   REFLECTION.baked,
 );
 crowdMaterial.onBeforeCompile = (shader) => {
+  skinned(shader);
   shader.vertexShader = shader.vertexShader
     .replace("#include <common>", `#include <common>${ZONE_PARS}`)
     .replace("#include <begin_vertex>", `#include <begin_vertex>${ZONE_VERTEX}`);
