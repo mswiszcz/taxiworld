@@ -73,3 +73,34 @@ export function kerbside(
   }
   return stop;
 }
+
+export function kerbGroup(
+  kerb: Vec2,
+  count: number,
+  roads: readonly Road[],
+  isClear: (x: number, y: number) => boolean,
+  seed: number,
+  gap: number,
+): Vec2[] {
+  const group: Vec2[] = [kerb];
+  if (count <= 1) return group;
+  const [x, y] = kerb;
+  const near = nearestSegment(x, y, roads);
+  const first = seed % 2 === 0 ? 1 : -1;
+  const along: Vec2[] = near
+    ? [1, -1, 2, -2].map((step) => [near.ny * step * first, -near.nx * step * first])
+    : [];
+  const around = Array.from({ length: JUNCTION_BEARINGS }, (_, k): Vec2 => {
+    const angle = ((k + seed) / JUNCTION_BEARINGS) * Math.PI * 2;
+    return [Math.cos(angle), Math.sin(angle)];
+  });
+  for (const [dx, dy] of [...along, ...around]) {
+    const spot: Vec2 = [x + dx * gap, y + dy * gap];
+    const spaced = group.every(([gx, gy]) => Math.hypot(spot[0] - gx, spot[1] - gy) >= gap * 0.9);
+    if (!spaced || !isClear(spot[0], spot[1]) || onAnyRoad(spot[0], spot[1], roads)) continue;
+    group.push(spot);
+    if (group.length === count) return group;
+  }
+  while (group.length < count) group.push(kerb);
+  return group;
+}

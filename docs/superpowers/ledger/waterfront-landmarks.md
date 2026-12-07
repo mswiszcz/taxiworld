@@ -2,7 +2,7 @@
 
 Branch `feat/waterfront-landmarks`, base `0f37ed81`. Source: [[Low-Poly Fidelity Plan]] items 6.2 and 6.3, [[Fidelity Gap - Environment]] T11 and T13, [[Fidelity Gap - Art Direction]] T10.
 
-Status: closed 2026-12-07 with piers (T9, `56f6952a`). 6.2 and 6.3 done. First close: Gate on `731555d4`: 6,812 tests in 327 files, typecheck and lint pass on the homelab box. 6.3 done; 6.2 partial (no piers).
+Status: closed 2026-12-07 with piers (T9, `56f6952a`). 6.2 and 6.3 done. First close: Gate on `731555d4`: 6,812 tests in 327 files, typecheck and lint pass on the homelab box. 6.3 done; 6.2 was partial (no piers) until T9 landed on `main` in `56f6952a`.
 
 ## Decisions
 

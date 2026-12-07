@@ -23,6 +23,7 @@ const CUSHION_WIDTH = 0.42;
 const HEADREST = { depth: 0.12, height: 0.14, width: 0.24 } as const;
 const BENCH = { back: 0.28, front: 0.3, depth: 0.16, inset: 0.08, gap: 0.02 } as const;
 const HEADLINER = { drop: 0.06, thickness: 0.03 } as const;
+const RIDER_HALF_WIDTH = 0.24;
 
 export const CAB_INTERIOR = new MeshStandardMaterial({
   name: "cab_interior",
@@ -92,7 +93,16 @@ export function passengerSpot({ rear, roof, seat }: CabinLayout): Vector3 {
   return new Vector3(rear + HEAD_ROOM, y, -seat.z);
 }
 
-export function furnishCabin(model: Object3D, layout: CabinLayout): Group {
+export function riderSpots(layout: CabinLayout): Vector3[] {
+  const spot = passengerSpot(layout);
+  const kerbside = Math.sign(spot.z) || -1;
+  const room =
+    Math.min(layout.halfWidth - BENCH.inset, layout.roof?.halfWidth ?? Infinity) - RIDER_HALF_WIDTH;
+  const reach = Math.max(Math.abs(spot.z), room);
+  return [kerbside, -kerbside, 0].map((side) => spot.clone().setZ(side * reach));
+}
+
+export function furnishCabin(model: Object3D, layout: CabinLayout): Group[] {
   const { seat, halfWidth, backTop, roof, rear } = layout;
   const back = seat.x - SEAT_BACK[0];
   for (const side of [seat.z, -seat.z]) {
@@ -135,11 +145,16 @@ export function furnishCabin(model: Object3D, layout: CabinLayout): Group {
       ]),
     );
   }
-  const passengerSeat = new Group();
-  passengerSeat.name = "passenger_seat";
-  passengerSeat.position.copy(spot);
-  model.add(passengerSeat);
-  return passengerSeat;
+  const bench = new Group();
+  bench.name = "passenger_seat";
+  model.add(bench);
+  return riderSpots(layout).map((at) => {
+    const seat = new Group();
+    seat.name = "rider_seat";
+    seat.position.copy(at);
+    bench.add(seat);
+    return seat;
+  });
 }
 
 function points(model: Object3D, material: string, toModel: Matrix4): Vector3[] {

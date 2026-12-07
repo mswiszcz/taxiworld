@@ -1,7 +1,9 @@
 import { type Mesh } from "three";
 import { describe, expect, it } from "vitest";
 import {
+  ATLAS_SIZE,
   beaconGlowGeometry,
+  FLAG_CELLS,
   beaconSolidGeometry,
   COLUMN_HEIGHT,
   beaconColumnGeometry,
@@ -64,6 +66,14 @@ describe("beaconSolidGeometry", () => {
       expect(uv.getY(i)).toBeGreaterThanOrEqual(0);
       expect(uv.getY(i)).toBeLessThanOrEqual(1);
     }
+  });
+
+  it("paints the flag cloth front and back with the chequer", () => {
+    const uv = beaconSolidGeometry(RADIUS, 24).getAttribute("uv");
+    const chequerEdge = FLAG_CELLS.cols / ATLAS_SIZE[0];
+    let chequered = 0;
+    for (let i = 0; i < uv.count; i++) if (uv.getX(i) < chequerEdge) chequered++;
+    expect(chequered).toBe(2 * 12);
   });
 
   it("stands just outside the stop zone", () => {

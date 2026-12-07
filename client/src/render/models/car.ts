@@ -36,7 +36,7 @@ import {
   type Axles,
   type WheelGround,
 } from "../groundTilt.ts";
-import { passengerFigure, type Passenger } from "../passengers.ts";
+import { passengerFigure, type Passenger, type Seating } from "../passengers.ts";
 import { PersonaFigure } from "../persona/figure.ts";
 import type { PersonaKit } from "../persona/kit.ts";
 import { BodyDynamics } from "../suspension.ts";
@@ -182,11 +182,11 @@ export interface CarRig extends CabBounds {
   body: Object3D;
   lateral: number;
   axles: Axles;
-  passengerSeat: Matrix4 | undefined;
+  passengerSeats: Matrix4[];
   driverSeat: Matrix4 | undefined;
   driver: PersonaFigure | undefined;
   update(dt: number, frame: CarFrame): void;
-  seat(passenger: Passenger | undefined): void;
+  seat(passengers: Seating): void;
   celebrate(): void;
   swingDoor(): void;
   dispose(): void;
@@ -555,7 +555,7 @@ export function buildCar(
       ? new PersonaFigure(driver.persona, { pose: "seated", detail: "cab" }, driver.kit)
       : undefined;
   if (figure) seat?.add(figure.root);
-  const passengerSeat = cabin && furnishCabin(model, cabin);
+  const riderSeats = cabin ? furnishCabin(model, cabin) : [];
   shadeWithAo(model);
   const door = model.getObjectByName("door_l");
   const steering = model.getObjectByName("steering_wheel");
@@ -570,10 +570,10 @@ export function buildCar(
   );
   const chassis = onChassis(model);
   root.updateMatrixWorld(true);
-  const seatMatrix = passengerSeat?.matrixWorld.clone();
+  const seatMatrices = riderSeats.map((riderSeat) => riderSeat.matrixWorld.clone());
   const driverSeat = seat?.matrixWorld.clone();
-  let rider: Passenger | undefined;
-  let riderFigure: InstancedMesh | undefined;
+  const riders: (Passenger | undefined)[] = [];
+  const riderFigures: (InstancedMesh | undefined)[] = [];
   const suspension = new BodyDynamics();
   const tilt = new TiltFollower();
   const discs = typeof document === "undefined" ? [] : buildDiscs();
@@ -615,16 +615,23 @@ export function buildCar(
       return suspension.lateralAccel;
     },
     axles,
-    passengerSeat: seatMatrix,
+    passengerSeats: seatMatrices,
     driverSeat,
     driver: figure,
-    seat(passenger) {
-      if (passenger?.customerId === rider?.customerId && passenger?.tint === rider?.tint) return;
-      rider = passenger;
-      riderFigure?.removeFromParent();
-      riderFigure?.dispose();
-      riderFigure = passenger && passengerSeat ? passengerFigure(passenger) : undefined;
-      if (riderFigure) passengerSeat?.add(riderFigure);
+    seat(passengers) {
+      riderSeats.forEach((riderSeat, index) => {
+        const passenger = passengers[index];
+        const before = riders[index];
+        if (passenger?.customerId === before?.customerId && passenger?.tint === before?.tint) {
+          return;
+        }
+        riders[index] = passenger;
+        riderFigures[index]?.removeFromParent();
+        riderFigures[index]?.dispose();
+        const figure = passenger && passengerFigure(passenger);
+        riderFigures[index] = figure;
+        if (figure) riderSeat.add(figure);
+      });
     },
     update(dt, frame) {
       steerShown += (frame.steer - steerShown) * (1 - Math.exp(-STEER_RATE * dt));
@@ -663,7 +670,7 @@ export function buildCar(
       doorTime = 0;
     },
     dispose() {
-      riderFigure?.dispose();
+      for (const riderFigure of riderFigures) riderFigure?.dispose();
       figure?.dispose();
       for (const resource of owned) resource.dispose();
     },

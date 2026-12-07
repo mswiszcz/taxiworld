@@ -44,7 +44,7 @@ const STRIPE_COLORS = ["#ffffff", "#ffd23f", "#3dff7a"] as const;
 const SIGN_HEIGHT = 3.2;
 const SIGN_SCALE: [number, number] = [5, 2.2];
 const SIGN_OUTSIDE = 2;
-const DROPOFF_LABEL = "Drop-off";
+const SCHOOL_NAME = "Driving School";
 
 export interface MarkerView {
   x: number;
@@ -159,7 +159,7 @@ export class LessonMarkers {
     if (target && pickup) this.ring.show(...this.ground(target), time);
     else this.ring.hide();
     if (target && !pickup)
-      this.beacon.show(...this.ground(target), dropoffLabel(DROPOFF_LABEL, undefined));
+      this.beacon.show(...this.ground(target), dropoffLabel(SCHOOL_NAME, undefined));
     else this.beacon.hide();
     this.beacon.animate(time, viewer);
   }

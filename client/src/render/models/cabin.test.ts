@@ -15,7 +15,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { CAR_IDS, type CarId } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import { PASSENGER_HEIGHT, PASSENGER_HIP, PASSENGER_SHOULDER } from "../crowd.ts";
-import { cabinLayout, furnishCabin, passengerSpot } from "./cabin.ts";
+import { cabinLayout, furnishCabin, passengerSpot, riderSpots } from "./cabin.ts";
 
 const DRIVER_SEAT = { x: 0.1, y: 1, z: 0.42 };
 const HEADREST_HEIGHT = 0.14;
@@ -120,13 +120,42 @@ describe("cabinLayout", () => {
   });
 });
 
+describe("riderSpots", () => {
+  const layout = cabinLayout(cab())!;
+  const spots = riderSpots(layout);
+  const RIDER_WIDTH = 0.45;
+
+  it("has a seat for each of three riders", () => {
+    expect(spots).toHaveLength(3);
+  });
+
+  it("seats the first rider kerbside", () => {
+    expect(Math.sign(spots[0]!.z)).toBe(-Math.sign(DRIVER_SEAT.z));
+  });
+
+  it("puts the riders side by side", () => {
+    const across = spots.map((spot) => spot.z).sort((a, b) => a - b);
+    expect(across[1]! - across[0]!).toBeGreaterThanOrEqual(RIDER_WIDTH - 0.05);
+    expect(across[2]! - across[1]!).toBeGreaterThanOrEqual(RIDER_WIDTH - 0.05);
+  });
+
+  it("keeps every rider on the bench", () => {
+    for (const spot of spots) {
+      expect(spot.x).toBeCloseTo(passengerSpot(layout).x);
+      expect(Math.abs(spot.z) + RIDER_WIDTH / 2).toBeLessThan(layout.halfWidth);
+    }
+  });
+});
+
 describe("furnishCabin", () => {
-  it("adds the seat at the passenger spot", () => {
+  it("adds a seat at each rider spot", () => {
     const model = cab();
     const layout = cabinLayout(model)!;
-    const seat = furnishCabin(model, layout);
-    expect(seat.position.toArray()).toEqual(passengerSpot(layout).toArray());
-    expect(model.getObjectByName("passenger_seat")).toBe(seat);
+    const seats = furnishCabin(model, layout);
+    expect(seats.map((seat) => seat.position.toArray())).toEqual(
+      riderSpots(layout).map((spot) => spot.toArray()),
+    );
+    expect(seats.every((seat) => seat.parent?.name === "passenger_seat")).toBe(true);
   });
 
   describe("without a roof", () => {
@@ -229,7 +258,8 @@ async function realCab(id: CarId) {
   return {
     layout: cabinLayout(model)!,
     driver: model.getObjectByName("driver_seat")!.position.x,
-    spot: model.getObjectByName("passenger_seat")!.position,
+    spot: model.getObjectByName("rider_seat")!.position,
+    seats: model.getObjectByName("passenger_seat")!.children.map((seat) => seat.position),
     windows: extents(glass),
     roofLine: extents(glass.filter((p) => p.y > roof - ROOF_BAND)),
     headliner: boxes.reduce((top, box) => (box.max.y > top.max.y ? box : top)),
@@ -253,11 +283,13 @@ describe("real car models", () => {
 
   for (const id of CLOSED_CAR_IDS) {
     describe(`with the closed ${id}`, async () => {
-      const { spot, windows, roofLine, headliner } = await realCab(id);
+      const { seats, windows, roofLine, headliner } = await realCab(id);
 
-      it("seats the rider inside the windows", () => {
-        expect(spot.x).toBeGreaterThan(windows.minX);
-        expect(Math.abs(spot.z)).toBeLessThan(windows.halfWidth);
+      it("seats every rider inside the windows", () => {
+        for (const seat of seats) {
+          expect(seat.x).toBeGreaterThan(windows.minX);
+          expect(Math.abs(seat.z)).toBeLessThan(roofLine.halfWidth);
+        }
       });
 
       it("keeps the headliner under the roof", () => {
