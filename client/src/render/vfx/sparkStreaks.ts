@@ -1,0 +1,132 @@
+import {
+  BoxGeometry,
+  Color,
+  DynamicDrawUsage,
+  InstancedMesh,
+  Matrix4,
+  MeshBasicMaterial,
+  Quaternion,
+  Vector3,
+} from "three";
+import { WARM_HIDDEN } from "../warmHidden.ts";
+
+const GRAVITY = 16;
+const STREAK_SECONDS = 0.05;
+const MIN_LENGTH = 0.14;
+const THICKNESS = 0.075;
+const SHRINK_SECONDS = 0.12;
+const HOT = new Color("#fff3b0");
+const WARM = new Color("#ff8a00");
+const FORWARD = new Vector3(0, 0, 1);
+const HIDDEN = new Matrix4().makeScale(0, 0, 0);
+
+export function streakLength(speed: number): number {
+  return Math.max(MIN_LENGTH, speed * STREAK_SECONDS);
+}
+
+export class SparkStreaks {
+  readonly mesh: InstancedMesh<BoxGeometry, MeshBasicMaterial>;
+  private readonly positions: Float32Array;
+  private readonly velocities: Float32Array;
+  private readonly life: Float32Array;
+  private readonly maxLife: Float32Array;
+  private readonly matrix = new Matrix4();
+  private readonly orientation = new Quaternion();
+  private readonly direction = new Vector3();
+  private readonly size = new Vector3();
+  private readonly position = new Vector3();
+  private readonly color = new Color();
+  private cursor = 0;
+  private alive = 0;
+  private dirty = false;
+
+  constructor(private readonly capacity: number) {
+    this.positions = new Float32Array(capacity * 3);
+    this.velocities = new Float32Array(capacity * 3);
+    this.life = new Float32Array(capacity);
+    this.maxLife = new Float32Array(capacity).fill(1);
+    this.mesh = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial(), capacity);
+    this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
+    this.mesh.castShadow = false;
+    this.mesh.receiveShadow = false;
+    this.mesh.visible = false;
+    this.mesh.count = 0;
+    this.mesh.userData[WARM_HIDDEN] = true;
+    this.color.copy(HOT);
+    for (let i = 0; i < capacity; i++) {
+      this.mesh.setMatrixAt(i, HIDDEN);
+      this.mesh.setColorAt(i, this.color);
+    }
+  }
+
+  get count(): number {
+    return this.alive;
+  }
+
+  emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number): void {
+    const i = this.cursor;
+    this.cursor = (this.cursor + 1) % this.capacity;
+    this.positions.set([x, y, z], i * 3);
+    this.velocities.set([vx, vy, vz], i * 3);
+    this.life[i] = life;
+    this.maxLife[i] = life;
+    this.dirty = true;
+  }
+
+  update(dt: number): void {
+    if (this.alive === 0 && !this.dirty) return;
+    this.dirty = false;
+    let alive = 0;
+    for (let i = 0; i < this.capacity; i++) {
+      if (this.life[i]! <= 0) continue;
+      const k = i * 3;
+      const remaining = this.life[i]! - dt;
+      this.velocities[k + 1]! -= GRAVITY * dt;
+      this.positions[k]! += this.velocities[k]! * dt;
+      this.positions[k + 1]! += this.velocities[k + 1]! * dt;
+      this.positions[k + 2]! += this.velocities[k + 2]! * dt;
+      if (remaining <= 0 || this.positions[k + 1]! < 0) {
+        this.life[i] = 0;
+        this.mesh.setMatrixAt(i, HIDDEN);
+        continue;
+      }
+      this.life[i] = remaining;
+      alive++;
+      this.draw(i, remaining);
+    }
+    this.alive = alive;
+    this.mesh.count = this.capacity;
+    this.mesh.visible = alive > 0;
+    this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
+
+  expire(): void {
+    this.life.fill(0);
+    this.alive = 0;
+    this.dirty = true;
+  }
+
+  dispose(): void {
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
+    this.mesh.dispose();
+  }
+
+  private draw(i: number, remaining: number): void {
+    const k = i * 3;
+    const vx = this.velocities[k]!;
+    const vy = this.velocities[k + 1]!;
+    const vz = this.velocities[k + 2]!;
+    const speed = Math.hypot(vx, vy, vz);
+    this.direction.set(vx / speed, vy / speed, vz / speed);
+    this.orientation.setFromUnitVectors(FORWARD, this.direction);
+    const shrink = Math.min(1, remaining / SHRINK_SECONDS);
+    this.size.set(THICKNESS * shrink, THICKNESS * shrink, streakLength(speed) * shrink);
+    this.position.set(this.positions[k]!, this.positions[k + 1]!, this.positions[k + 2]!);
+    this.matrix.compose(this.position, this.orientation, this.size);
+    this.mesh.setMatrixAt(i, this.matrix);
+    this.mesh.setColorAt(i, this.color.copy(WARM).lerp(HOT, remaining / this.maxLife[i]!));
+  }
+}

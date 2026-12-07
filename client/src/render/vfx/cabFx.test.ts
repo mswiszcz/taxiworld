@@ -37,6 +37,34 @@ describe("CabFxTracker", () => {
     });
   });
 
+  describe("when sliding above spark speed", () => {
+    it("throws sparks, more the faster it goes", () => {
+      const tracker = new CabFxTracker();
+      const slow = tracker.update({ ...cruising, speed: 16, drifting: true }, DT);
+      const fast = tracker.update({ ...cruising, speed: 36, drifting: true }, DT);
+      expect(slow.sparkRate).toBeGreaterThan(0);
+      expect(fast.sparkRate).toBeGreaterThan(slow.sparkRate);
+    });
+  });
+
+  describe("when sliding below spark speed", () => {
+    it("throws no sparks", () => {
+      const fx = new CabFxTracker().update({ ...cruising, speed: 12, drifting: true }, DT);
+      expect(fx.skidding).toBe(true);
+      expect(fx.sparkRate).toBe(0);
+    });
+  });
+
+  describe("when airborne and sliding", () => {
+    it("throws no sparks", () => {
+      const fx = new CabFxTracker().update(
+        { ...cruising, speed: 30, drifting: true, airborne: true },
+        DT,
+      );
+      expect(fx.sparkRate).toBe(0);
+    });
+  });
+
   describe("when handbraking at a crawl", () => {
     it("does not skid", () => {
       const fx = new CabFxTracker().update({ ...cruising, speed: 3, handbrake: true }, DT);

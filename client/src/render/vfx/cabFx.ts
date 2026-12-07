@@ -11,6 +11,7 @@ export interface CabFxInput {
 
 export interface CabFx {
   smokeRate: number;
+  sparkRate: number;
   skidding: boolean;
   dashed: boolean;
   landedAfter: number;
@@ -22,6 +23,9 @@ export interface CabFx {
 const SKID_MIN_SPEED = 8;
 const SMOKE_BASE = 12;
 const SMOKE_PER_SPEED = 22;
+const SPARK_MIN_SPEED = 14;
+const SPARK_BASE = 60;
+const SPARK_PER_SPEED = 90;
 const DASH_JUMP = 0.25;
 const BOOST_SECONDS = 0.6;
 const LANDING_MIN_AIR = 0.35;
@@ -59,6 +63,8 @@ export class CabFxTracker {
     const dashPush = this.boostLeft / BOOST_SECONDS;
     return {
       smokeRate: skidding ? SMOKE_BASE + SMOKE_PER_SPEED * Math.min(1, ratio) : 0,
+      sparkRate:
+        skidding && speed > SPARK_MIN_SPEED ? SPARK_BASE + SPARK_PER_SPEED * Math.min(1, ratio) : 0,
       skidding,
       dashed,
       landedAfter,

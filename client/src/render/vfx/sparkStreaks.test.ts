@@ -1,0 +1,85 @@
+import { Matrix4, Quaternion, Vector3 } from "three";
+import { describe, expect, it } from "vitest";
+import { SparkStreaks, streakLength } from "./sparkStreaks.ts";
+
+const STEP = 1 / 60;
+
+function lengthOf(streaks: SparkStreaks, index: number): number {
+  const matrix = new Matrix4();
+  streaks.mesh.getMatrixAt(index, matrix);
+  const scale = new Vector3();
+  matrix.decompose(new Vector3(), new Quaternion(), scale);
+  return scale.z;
+}
+
+describe("streakLength", () => {
+  it("grows with speed", () => {
+    expect(streakLength(12)).toBeGreaterThan(streakLength(6));
+  });
+});
+
+describe("SparkStreaks", () => {
+  describe("without sparks", () => {
+    it("draws nothing", () => {
+      expect(new SparkStreaks(10).mesh.visible).toBe(false);
+    });
+  });
+
+  describe("when a spark is emitted", () => {
+    it("shows until its life runs out", () => {
+      const streaks = new SparkStreaks(10);
+      streaks.emit(0, 1, 0, 5, 2, 0, 0.3);
+      streaks.update(STEP);
+      expect(streaks.count).toBe(1);
+      expect(streaks.mesh.visible).toBe(true);
+      for (let t = 0; t < 0.4; t += STEP) streaks.update(STEP);
+      expect(streaks.count).toBe(0);
+      expect(streaks.mesh.visible).toBe(false);
+    });
+
+    it("stretches along its velocity", () => {
+      const slow = new SparkStreaks(10);
+      const fast = new SparkStreaks(10);
+      slow.emit(0, 1, 0, 3, 0, 0, 0.5);
+      fast.emit(0, 1, 0, 12, 0, 0, 0.5);
+      slow.update(STEP);
+      fast.update(STEP);
+      expect(lengthOf(fast, 0)).toBeGreaterThan(lengthOf(slow, 0));
+    });
+
+    it("shrinks to nothing before it vanishes", () => {
+      const streaks = new SparkStreaks(10);
+      streaks.emit(0, 5, 0, 8, 0, 0, 0.4);
+      streaks.update(STEP);
+      const fresh = lengthOf(streaks, 0);
+      for (let t = 0; t < 0.36; t += STEP) streaks.update(STEP);
+      expect(lengthOf(streaks, 0)).toBeLessThan(fresh / 2);
+    });
+
+    it("falls under gravity and dies on the ground", () => {
+      const streaks = new SparkStreaks(10);
+      streaks.emit(0, 0.3, 0, 0, 0, 0, 5);
+      for (let t = 0; t < 1; t += STEP) streaks.update(STEP);
+      expect(streaks.count).toBe(0);
+    });
+  });
+
+  describe("when the pool is full", () => {
+    it("recycles the oldest spark instead of growing", () => {
+      const streaks = new SparkStreaks(3);
+      for (let i = 0; i < 10; i++) streaks.emit(0, 5, 0, 1, 0, 0, 1);
+      streaks.update(STEP);
+      expect(streaks.count).toBe(3);
+    });
+  });
+
+  describe("when expired", () => {
+    it("clears every spark", () => {
+      const streaks = new SparkStreaks(5);
+      streaks.emit(0, 5, 0, 1, 0, 0, 1);
+      streaks.expire();
+      streaks.update(STEP);
+      expect(streaks.count).toBe(0);
+    });
+  });
+});
