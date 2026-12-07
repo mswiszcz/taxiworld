@@ -362,32 +362,12 @@ Style: polished stylised low-poly 3D game asset, toy-like arcade look, rendered 
 Framing: exactly one object, one view only: a straight-on FRONT view, true orthographic with no perspective, camera at the object's mid-height. The whole object is visible, centred, filling about 80% of the frame with an even margin all round. Plain flat light-grey (#E6E6E6) background, even neutral lighting, no cast shadow, no floor or ground plane, no scenery, no props, no labels, no captions, no grid, no border, no watermark.
 ```
 
-## Gloves and bags (3)
+## Gloves (1)
 
 ### `gloves_fingerless` · landscape 3:2
 
 ```text
 Subject: a pair of fingerless driving gloves on their own, with no hands inside, shown side by side as a mirrored left and right pair, hanging upright with the wrist openings at the top and the backs of the hands toward the viewer: black leather, cut off straight across the knuckles with one wide hollow opening for the fingers and a separate short hollow thumb sleeve on each, a round cut-out on the back of the hand and a small wrist strap with a silver stud.
-
-Style: polished stylised low-poly 3D game asset, toy-like arcade look, rendered like a professional 3D model sheet. Faceted geometry with crisp bevelled edges and clean secondary detail, large clear colour blocks instead of fine print or tiny patterns. Soft studio key light, gentle gradients and soft ambient occlusion in the creases, slight gloss on paint, plastic and glass. Saturated, vibrant, cheerful palette. Not photorealistic, not flat vector art, not voxel or blocky cube style, not clay.
-
-Framing: exactly one object, one view only: a straight-on FRONT view, true orthographic with no perspective, camera at the object's mid-height. The whole object is visible, centred, filling about 80% of the frame with an even margin all round. Plain flat light-grey (#E6E6E6) background, even neutral lighting, no cast shadow, no floor or ground plane, no scenery, no props, no labels, no captions, no grid, no border, no watermark.
-```
-
-### `bag_backpack` · square 1:1
-
-```text
-Subject: a chunky school-style backpack on its own, standing upright with its front toward the viewer: a rounded main compartment with a zip line across the top, a large front pocket with its own zip, a short grab handle on top and the edges of two padded shoulder straps just visible at the sides, in one main red colour with darker red trim and grey zips, no logo.
-
-Style: polished stylised low-poly 3D game asset, toy-like arcade look, rendered like a professional 3D model sheet. Faceted geometry with crisp bevelled edges and clean secondary detail, large clear colour blocks instead of fine print or tiny patterns. Soft studio key light, gentle gradients and soft ambient occlusion in the creases, slight gloss on paint, plastic and glass. Saturated, vibrant, cheerful palette. Not photorealistic, not flat vector art, not voxel or blocky cube style, not clay.
-
-Framing: exactly one object, one view only: a straight-on FRONT view, true orthographic with no perspective, camera at the object's mid-height. The whole object is visible, centred, filling about 80% of the frame with an even margin all round. Plain flat light-grey (#E6E6E6) background, even neutral lighting, no cast shadow, no floor or ground plane, no scenery, no props, no labels, no captions, no grid, no border, no watermark.
-```
-
-### `bag_shopping` · square 1:1
-
-```text
-Subject: a paper shopping bag on its own, standing upright with one broad flat face toward the viewer: a tall rectangular bag with crisp folded side creases, a folded top edge and two short twisted rope handles standing up from the top, in one main pink colour with white rope handles, completely blank with no text or logo.
 
 Style: polished stylised low-poly 3D game asset, toy-like arcade look, rendered like a professional 3D model sheet. Faceted geometry with crisp bevelled edges and clean secondary detail, large clear colour blocks instead of fine print or tiny patterns. Soft studio key light, gentle gradients and soft ambient occlusion in the creases, slight gloss on paint, plastic and glass. Saturated, vibrant, cheerful palette. Not photorealistic, not flat vector art, not voxel or blocky cube style, not clay.
 

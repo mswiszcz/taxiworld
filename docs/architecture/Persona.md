@@ -226,7 +226,7 @@ Intake for a piece:
 
 ## Budgets
 
-`tools/art/budgets.json` has a `character kit` group: the nine character families (body, hair, hat, glasses, top, bottom, shoes, gloves, bag). Its `maxBytes` is 1,660,000. It is marked `onDemand`. Vehicles and characters have their own group.
+`tools/art/budgets.json` has a `character kit` group: the nine character families (body, hair, beard, hat, glasses, top, bottom, shoes, gloves). Its `maxBytes` is 1,660,000. It is marked `onDemand`. Vehicles and characters have their own group.
 
 ## Known limits
 
