@@ -1427,7 +1427,6 @@ export class Match {
       drifting: state?.drifting ?? false,
       airborne: state?.airborne ?? false,
     });
-    this.audio.sound.tick();
     this.updateHud(hud, dt, speed, destination?.landmark, self, fogged, cues, waiting.length);
     if (this.time - this.lastMinimapAt >= 1 / 30 || minimap.mode !== this.lastMinimapMode) {
       this.lastMinimapAt = this.time;

@@ -23,6 +23,7 @@ import {
   lookupParty,
   postLessonResult,
 } from "./app/api.ts";
+import { audioEngine } from "./audio/audioEngine.ts";
 import { bootDestination, portalGuestName } from "./app/portalFlow.ts";
 import {
   loadLoadout,
@@ -526,6 +527,7 @@ async function verifyAccount(): Promise<boolean> {
 
 async function boot(): Promise<void> {
   await initPlatform();
+  audioEngine.install(window);
   if (platform.id !== "web") setTouchMode(platform.touchDevice);
   else watchTouchMode();
   if (platform.allowsOwnAccounts) {
