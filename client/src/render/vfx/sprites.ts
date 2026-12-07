@@ -46,3 +46,24 @@ export function confettiTexture(): Texture {
     context.fillRect(-14, 2, 28, 6);
   });
 }
+
+export function starTexture(): Texture {
+  return paint((context) => {
+    const points = 5;
+    context.translate(32, 33);
+    const outline = (reach: number, inner: number) => {
+      context.beginPath();
+      for (let i = 0; i < points * 2; i++) {
+        const angle = (i * Math.PI) / points - Math.PI / 2;
+        const radius = i % 2 === 0 ? reach : inner;
+        context.lineTo(Math.cos(angle) * radius, Math.sin(angle) * radius);
+      }
+      context.closePath();
+      context.fill();
+    };
+    context.fillStyle = "#2a1600";
+    outline(31, 13);
+    context.fillStyle = "#ffffff";
+    outline(22, 9.5);
+  });
+}

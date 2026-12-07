@@ -250,7 +250,7 @@ On touch, `TouchControls` is built with `{ items: false }`. The run shows the fl
 | `launch`                        | `whoosh` cue                                     |
 | `landed`, `finished`, `timeout` | none from `cheer`                                |
 
-`CabFeel` adds the cab's own feedback in every run. A wall clang shows a "wall" comic word ahead of the cab. A landing plays a thud and a camera kick, and air time of 0.8 s or more shows a landing word. A dash plays `whoosh` and a camera kick. The engine sound follows the speed every frame.
+`CabFeel` adds the cab's own feedback in every run. A wall clang shows a "wall" comic word ahead of the cab. A landing plays a thud and a camera kick, and air time of 0.8 s or more shows a landing word. Entering deep water (the predicted step's `splashed`, once per entry through `SplashWatch`) plays the splash ring and puffs. A dash plays `whoosh` and a camera kick. The engine sound follows the speed every frame.
 
 ### End of a run
 

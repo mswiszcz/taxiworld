@@ -23,6 +23,7 @@ import { TurnSigns } from "../render/turnSigns.ts";
 import { CabEffects } from "../render/vfx/cabEffects.ts";
 import { CabFxTracker, type CabFxInput } from "../render/vfx/cabFx.ts";
 import type { RemoteSource } from "../render/vfx/remoteTrails.ts";
+import type { WorldView } from "../render/worldView.ts";
 import type { FxStage } from "./cameraParams.ts";
 
 const STEP = 1 / 60;
@@ -32,7 +33,15 @@ const BOOST = { seconds: 0.6, speed: 30 };
 const ARC = { gravity: 9.8, climb: 6 } as const;
 const AIR_GAP = 0.3;
 const LANDING = { airSeconds: 0.75, afterSeconds: 0.2 };
-const BURST_SECONDS = { pickup: 0.25, dropoff: 0.35, coins: 0.2, route: 0, scrape: 0.1 };
+const BURST_SECONDS = {
+  pickup: 0.25,
+  dropoff: 0.35,
+  coins: 0.2,
+  route: 0,
+  scrape: 0.1,
+  splash: 0.2,
+  cheer: 0.3,
+};
 const SCRAPE_SPEED = 25;
 const KERB_OFFSET = 3;
 const PLATE_HELD = 0.8;
@@ -64,6 +73,8 @@ export interface FxContext {
   city: CityData;
   cab: Pose;
   rival?: Pose | undefined;
+  cheer: (onCheer: NonNullable<WorldView["onCheer"]>) => void;
+  water: (x: number, y: number) => number;
   camera: PerspectiveCamera;
   height: number;
   time: number;
@@ -279,6 +290,13 @@ function props(
       );
       return [ribbon.mesh, signs.mesh];
     }
+    case "splash":
+      if (!world.isInWater(cab.x, cab.y)) throw new Error('Camera fx "splash" needs shot=water');
+      effects.splash({ ...cab, z: context.water(cab.x, cab.y) });
+      return [];
+    case "cheer":
+      context.cheer((id, x, y, z, distance) => effects.pops.offer(id, x, y, z, distance));
+      return [];
     default:
       return [];
   }
@@ -287,7 +305,9 @@ function props(
 export function stageFx(fx: FxStage, context: FxContext): StagedFx {
   const random = mulberry32(SEED);
   const particles = new Particles(undefined, random);
-  const effects = new CabEffects(context.quality, particles, random);
+  const effects = new CabEffects(context.quality, particles, random, false, (x, y, z, out) =>
+    context.world.groundAt(x, y, z, out),
+  );
   const disposers: (() => void)[] = [];
   const root = new Group().add(
     effects.root,
@@ -300,12 +320,9 @@ export function stageFx(fx: FxStage, context: FxContext): StagedFx {
   if (fx === "scrape") effects.scrape(cab, SCRAPE_SPEED);
   for (const { input, back } of beats(fx, aloft)) {
     const earlier = back / BOOST.speed;
-    const drop = aloft
-      ? Math.min(
-          cab.z - world.groundHeight(cab.x, cab.y, cab.z),
-          ARC.climb * earlier + 0.5 * ARC.gravity * earlier ** 2,
-        )
-      : 0;
+    const clearance = cab.z - world.groundHeight(cab.x, cab.y, cab.z);
+    const arc = ARC.climb * earlier + 0.5 * ARC.gravity * earlier ** 2;
+    const drop = aloft ? (fx === "landing" ? clearance : Math.min(clearance, arc)) : 0;
     if (fx === "boost" && rival) {
       effects.watchRemotes([boosting(behind(rival, back))], (_x, _y, z) => z);
     }

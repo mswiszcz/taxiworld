@@ -1,9 +1,9 @@
 import { mulberry32 } from "@taxiworld/shared";
-import { InstancedMesh, Mesh, PerspectiveCamera, Vector3 } from "three";
+import { InstancedMesh, Matrix4, Mesh, PerspectiveCamera, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Particles } from "../particles.ts";
 import { selectQuality } from "../quality.ts";
-import { CabEffects } from "./cabEffects.ts";
+import { CabEffects, landingChunkCount } from "./cabEffects.ts";
 import type { CabFx } from "./cabFx.ts";
 import type { RemoteSource } from "./remoteTrails.ts";
 
@@ -256,6 +256,121 @@ describe("CabEffects trails", () => {
       const effects = effectsFor(false);
       trailsOf(effects, quiet, [remote(1, { x: -90 })]);
       expect(visibleMeshes(effects)).toBe(0);
+    });
+  });
+});
+
+describe("CabEffects secondary beats", () => {
+  beforeEach(() => {
+    const context = new Proxy({}, { get: () => () => ({ addColorStop() {} }) });
+    vi.stubGlobal("document", {
+      createElement: () => ({ getContext: () => context }),
+    });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  describe("landingChunkCount", () => {
+    it("gives six to ten chunks on desktop", () => {
+      expect(landingChunkCount(0, 1)).toBeGreaterThanOrEqual(6);
+      expect(landingChunkCount(1, 1)).toBeLessThanOrEqual(10);
+    });
+
+    it("grows with the impact", () => {
+      expect(landingChunkCount(0.8, 1)).toBeGreaterThan(landingChunkCount(0.2, 1));
+    });
+
+    it("shrinks with the quality profile", () => {
+      expect(landingChunkCount(1, selectQuality(LOW).vfx)).toBeLessThan(landingChunkCount(1, 1));
+      expect(landingChunkCount(0, selectQuality(LOW).vfx)).toBeGreaterThan(0);
+    });
+  });
+
+  describe("when the cab lands", () => {
+    it("rings the ground and throws chunks", () => {
+      const effects = effectsFor(false);
+      play(effects, landing, STEP);
+      expect(effects.rings.count).toBe(1);
+      expect(effects.debris.count).toBe(landingChunkCount(1 / 1.5, 1));
+    });
+
+    it("scales the chunks to the low profile", () => {
+      const effects = effectsFor(false, LOW);
+      play(effects, landing, STEP);
+      expect(effects.debris.count).toBe(landingChunkCount(1 / 1.5, selectQuality(LOW).vfx));
+    });
+
+    it("draws them only while they live", () => {
+      const effects = effectsFor(false);
+      expect(effects.debris.mesh.visible).toBe(false);
+      play(effects, landing, STEP);
+      expect(effects.debris.mesh.visible).toBe(true);
+      expect(effects.rings.mesh.visible).toBe(true);
+      play(effects, quiet, 2);
+      expect(effects.debris.mesh.visible).toBe(false);
+      expect(effects.rings.mesh.visible).toBe(false);
+    });
+  });
+
+  describe("when the cab is put back on the road", () => {
+    it("drops a ring still on show", () => {
+      const effects = effectsFor(false);
+      play(effects, landing, STEP);
+      effects.expire();
+      expect(effects.rings.count).toBe(0);
+      expect(effects.rings.mesh.visible).toBe(false);
+    });
+  });
+
+  describe("when the cab lands on a slope", () => {
+    it("tilts the ring along the ground", () => {
+      const slope = 0.4;
+      const effects = new CabEffects(
+        selectQuality(DESKTOP),
+        new Particles(undefined, mulberry32(1)),
+        mulberry32(1),
+        false,
+        (_x, _y, _z, out) => Object.assign(out, { gx: slope, gy: 0 }),
+      );
+      play(effects, landing, STEP);
+      const matrix = new Matrix4();
+      effects.rings.mesh.getMatrixAt(0, matrix);
+      const uphill = new Vector3(1, 0, 0).applyMatrix4(matrix);
+      const downhill = new Vector3(-1, 0, 0).applyMatrix4(matrix);
+      expect(uphill.y).toBeGreaterThan(downhill.y);
+    });
+  });
+
+  describe("when the cab lands with reduced motion", () => {
+    it("leaves a static ring, no chunks", () => {
+      const effects = effectsFor(true);
+      play(effects, landing, STEP);
+      expect(effects.rings.count).toBe(1);
+      expect(effects.debris.count).toBe(0);
+    });
+  });
+
+  describe("when the cab splashes into water", () => {
+    it("rings the surface and lifts puffs", () => {
+      const effects = effectsFor(false);
+      effects.splash(pose);
+      expect(effects.rings.count).toBe(1);
+      expect(play(effects, quiet, STEP)).toBeGreaterThanOrEqual(6);
+    });
+
+    it("keeps a static ring", () => {
+      const effects = effectsFor(true);
+      effects.splash(pose);
+      expect(effects.rings.count).toBe(1);
+    });
+  });
+
+  describe("when a pedestrian cheers", () => {
+    it("pops a star over them within range only", () => {
+      const effects = effectsFor(false);
+      expect(effects.pops.offer(1, 3, 0, 0, 10)).toBe(true);
+      expect(effects.pops.offer(2, 30, 0, 0, 30)).toBe(false);
+      expect(play(effects, quiet, STEP)).toBe(1);
     });
   });
 });

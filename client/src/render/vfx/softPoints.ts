@@ -128,7 +128,7 @@ export class SoftPoints {
       heightPixels / (2 * Math.tan((fovDegrees * Math.PI) / 360));
   }
 
-  emit(point: SoftPoint): void {
+  emit(point: SoftPoint): number {
     const i = this.cursor;
     this.cursor = (this.cursor + 1) % this.capacity;
     const k = i * 3;
@@ -146,6 +146,13 @@ export class SoftPoints {
     this.peak[i] = point.opacity ?? 1;
     this.sizes[i] = point.size;
     this.alphas[i] = this.peak[i]!;
+    this.pending = true;
+    return i;
+  }
+
+  follow(index: number, x: number, z: number): void {
+    this.positions[index * 3] = x;
+    this.positions[index * 3 + 2] = z;
     this.pending = true;
   }
 

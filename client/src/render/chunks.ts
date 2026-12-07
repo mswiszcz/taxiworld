@@ -175,6 +175,7 @@ export class ChunkPool {
   }
 
   emit(chunks: readonly Chunk[], floor: number): void {
+    this.mesh.visible = true;
     for (const chunk of chunks) {
       const slot = this.alive < this.capacity ? this.alive++ : this.recycle();
       const s = this.state;

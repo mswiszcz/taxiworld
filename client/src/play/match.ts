@@ -353,6 +353,7 @@ export class Match {
       effects: () => this.scene?.effects,
       particles: scene.worldView.particles,
       shake: (amount) => this.scene?.camera.kick(0, amount),
+      chunks: scene.effects.debris,
       vfx: quality.vfx,
     });
     this.props = new PropBreaks(city, world, scene, this.smash);
@@ -383,7 +384,6 @@ export class Match {
       pickupRing.root,
       scene.effects.root,
       this.coinRun.view.root,
-      this.smash.chunks.mesh,
       this.smash.shards.mesh,
       scene.words.root,
       scene.plates.root,
@@ -1030,7 +1030,7 @@ export class Match {
       this.seq += 1;
       const before = speedOf(predictor.state);
       const step = predictor.applyInput(this.seq, input);
-      this.feel?.wall(step.hitWall, before, predictor.state, this.time, this.selfNet);
+      this.feel?.step(step, before, predictor.state, this.time, this.selfNet);
       this.link?.send({ t: "input", seq: this.seq, ...input });
       this.lastInput = input;
       if (!this.setup.party) this.reportFirstDrive(input.throttle);

@@ -159,15 +159,10 @@ export class SchoolRun {
       effects: () => scene.effects,
       particles: scene.worldView.particles,
       shake: (amount) => scene.camera.kick(0, amount),
+      chunks: scene.effects.debris,
       vfx: level.quality.vfx,
     });
-    scene.stage.scene.add(
-      markers.root,
-      scene.effects.root,
-      smash.chunks.mesh,
-      smash.shards.mesh,
-      scene.words.root,
-    );
+    scene.stage.scene.add(markers.root, scene.effects.root, smash.shards.mesh, scene.words.root);
     this.audio.sound.setHorn(ride.look.horn);
     scene.effects.setTrailColor(ride.look.trail);
     const touch = new TouchControls(this.touchPad, { items: false });
@@ -249,7 +244,7 @@ export class SchoolRun {
     this.overlay.replaceChildren(this.chatter.root, this.hud.element);
     this.session = new LessonSession(lesson, ready.spec, ready.scene.world, {
       step: (result, speedBefore, car) =>
-        ready.feel.wall(result.hitWall, speedBefore, car, this.time, SELF),
+        ready.feel.step(result, speedBefore, car, this.time, SELF),
       event: (event) => {
         this.cheer(event);
         this.recast();

@@ -271,6 +271,7 @@ export class WorldView {
   private readonly cabPlacement: Placed = { x: 0, y: 0, heading: 0 };
   private readonly cabFootprint: Footprint = { length: 0, width: 0 };
   private cheerUntil = 0;
+  onCheer: ((id: number, x: number, y: number, z: number, distance: number) => void) | undefined;
   private readonly customerRings: InstanceLayer;
   private readonly customerMarkers: InstanceLayer;
   private readonly emblems = new Map<EmblemKind, InstanceLayer>();
@@ -909,6 +910,15 @@ export class WorldView {
         figure.y = clear.y;
         const z = this.world.groundHeight(clear.x, clear.y);
         figure.z = z;
+        if (reaction.mood === "cheer") {
+          this.onCheer?.(
+            member.id,
+            clear.x,
+            clear.y,
+            z,
+            Math.hypot(clear.x - cab.x, clear.y - cab.y),
+          );
+        }
         figure.yaw =
           reaction.facing ??
           (facesCab(reaction.mood)

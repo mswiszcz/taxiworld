@@ -82,12 +82,12 @@ export interface StreetSmashDeps {
   effects: () => CabEffects | undefined;
   particles: Particles;
   shake: (amount: number) => void;
+  chunks: ChunkPool;
   vfx: number;
   random?: () => number;
 }
 
 export class StreetSmash {
-  readonly chunks: ChunkPool;
   readonly shards: ChunkPool;
   private readonly grid: PropGrid;
   private readonly clock = new ShatterClock();
@@ -99,7 +99,6 @@ export class StreetSmash {
     const { streetLife, groundAt } = deps;
     this.grid = new PropGrid(streetLife.items, groundAt);
     this.bases = streetLife.items.map((item) => groundAt(item.position[0], item.position[1]));
-    this.chunks = new ChunkPool(deps.vfx, this.random);
     this.shards = new ChunkPool(deps.vfx, this.random, "slab", SHARD_CAPACITY);
   }
 
@@ -116,7 +115,6 @@ export class StreetSmash {
       this.deps.streetLife.setBroken(index, false);
     }
     for (const index of restored) this.deps.streetLife.setGrowth(index, 1);
-    this.chunks.update(dt);
     this.shards.update(dt);
   }
 
@@ -129,12 +127,11 @@ export class StreetSmash {
       this.deps.streetLife.setGrowth(index, 1);
       this.deps.streetLife.setBroken(index, false);
     }
-    this.chunks.expire();
+    this.deps.chunks.expire();
     this.shards.expire();
   }
 
   dispose(): void {
-    this.chunks.dispose();
     this.shards.dispose();
   }
 
@@ -190,7 +187,7 @@ export class StreetSmash {
     const base = this.bases[index]!;
     streetLife.setBroken(index, true);
     const impact = { x, y, base, vx: cab.vx, vy: cab.vy };
-    this.chunks.emit(shatterChunks(item.kind, impact, this.deps.vfx, this.random), base);
+    this.deps.chunks.emit(shatterChunks(item.kind, impact, this.deps.vfx, this.random), base);
     this.deps.effects()?.debrisPuff(x, base + 0.4, -y);
     const kind = propHitKind(item.kind);
     words.hit({ kind, seed: index, source: cab.source, own: cab.own, x, y, z: base }, time);
