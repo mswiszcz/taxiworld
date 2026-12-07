@@ -10,32 +10,39 @@ Spec: `docs/superpowers/specs/2026-12-07-music-system-design.md`. Integration br
 - Lead: every clip gets its source take's gain to -16 LUFS integrated at encode (stings keep their song's level), so catalogue gains start at 1.
 - Lead: match and school mount set scene `silent`; GO plays the `go` sting then the shift/school song; `shiftOver` sets `results` and plays `timeUp`; the grade slam plays `goodResult` (grade S, A or B) or `badResult` (C, D, E).
 - Lead: source takes stay in the repo-root `music/`, untracked; only encoded clips are committed. `.gitignore` is NOT edited on this branch: the user has uncommitted edits to it in the main checkout, and a merge touching it would be refused.
-- Lead: `AudioEngine.install(window)` (called once from `main.ts`) owns the first-gesture unlock, tab-hidden suspend and ad mute; the music bus starts at 0.35 (songs are -16 LUFS, the old synth loop sat at 0.15), to be tuned by ear.
+- Lead: stings go to `buses.master` through their own gain at the music level, NOT `buses.music`: the synth GO and slam cues duck the music bus at the same moment the go and result stings play.
+- Lead: `AudioEngine.install(window)` (called once from `main.ts` `boot()` after `initPlatform()`) owns the first-gesture unlock, tab-hidden suspend and ad mute; the music bus starts at 0.35 (songs are -16 LUFS, the old synth loop sat at 0.15), to be tuned by ear.
 
 ## Pitfalls
 
 - `music/` source files live only in the main checkout: `/Users/mswiszcz/Labs/Taxiworld/music/`. Read them there; never copy them into git.
 - In the Claude Code sandbox prefix npm/npx with `npm_config_cache=$TMPDIR/npm-cache`.
-- jsdom has no `AudioContext`: anything constructed at module load must not touch Web Audio, `window` listeners or timers (the `audioEngine` and player singletons are imported by `match.ts`, which tests import).
+- Client tests run in vitest's node environment (no jsdom, no DOM): stub `document`, `window` and Web Audio with fakes as `client/src/play/chatter.test.ts:87` does; never add jsdom. There is no `AudioContext` in tests: anything constructed at module load must not touch Web Audio, `window` listeners or timers (the `audioEngine` and player singletons are imported by `match.ts`, which tests import).
 - Run `npx prettier --write` on every file you touch, Markdown included.
 
 ## Tasks
 
-| Task | Tier  | What                                                                              | Depends   | Status  | Next action |
-| ---- | ----- | --------------------------------------------------------------------------------- | --------- | ------- | ----------- |
-| T1   | opus  | `AudioEngine`; `Sound` on shared buses; `GameAudio` thin; sequencer removed       | -         | pending | dispatch    |
-| T2   | haiku | `musicDirector.ts` pure rules + tests                                             | -         | pending | dispatch    |
-| T3   | haiku | `musicCache.ts` IndexedDB blob cache + tests                                      | -         | pending | dispatch    |
-| T4   | haiku | cut script, encoded clips in `client/src/audio/music/`, `tracks.ts` catalogue     | -         | pending | dispatch    |
-| T5   | opus  | `musicPlayer.ts`: decks, crossfades, panic, stings, mix, preload                  | contracts | pending | dispatch    |
-| T7   | haiku | `ui/muteButton.ts` component + css + test                                         | contracts | pending | dispatch    |
-| T6   | opus  | wiring: `main.ts` scenes + mute button mount, match and school hooks              | T1–T5, T7 | pending | wait        |
-| D    | haiku | docs from code                                                                    | T6        | pending | wait        |
-| R    | opus  | review of the merged range                                                        | T6        | pending | wait        |
-| V    | opus  | box run: console clean, music requests, IndexedDB filled, mute button screenshots | T6        | pending | wait        |
-| G    | lead  | gate on the merge result with `main`                                              | D, R, V   | pending | wait        |
+| Task | Tier  | What                                                                              | Depends   | Status                                                                                | Next action   |
+| ---- | ----- | --------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------------- | ------------- |
+| T1   | opus  | `AudioEngine`; `Sound` on shared buses; `GameAudio` thin; sequencer removed       | -         | merged 9fc0a724 (install in boot() after initPlatform: platform is swapped there)     | none          |
+| T2   | haiku | `musicDirector.ts` pure rules + tests                                             | -         | merged 96a2072f                                                                       | none          |
+| T3   | haiku | `musicCache.ts` IndexedDB blob cache + tests                                      | -         | merged 11cfff96                                                                       | none          |
+| T4   | haiku | cut script, encoded clips in `client/src/audio/music/`, `tracks.ts` catalogue     | -         | merged 554f5b1e; panic loop 161.5 BPM, 15 bars (0.023–22.314 s), user to check by ear | none          |
+| T5   | opus  | `musicPlayer.ts`: decks, crossfades, panic, stings, mix, preload                  | contracts | running ms/t5 (base 2addec64)                                                         | verify report |
+| T7   | haiku | `ui/muteButton.ts` component + css + test                                         | contracts | merged f0384dbf                                                                       | none          |
+| T6   | opus  | wiring: `main.ts` scenes + mute button mount, match and school hooks              | T1–T5, T7 | pending                                                                               | wait          |
+| D    | haiku | docs from code                                                                    | T6        | pending                                                                               | wait          |
+| R    | opus  | review of the merged range                                                        | T6        | pending                                                                               | wait          |
+| V    | opus  | box run: console clean, music requests, IndexedDB filled, mute button screenshots | T6        | pending                                                                               | wait          |
+| G    | lead  | gate on the merge result with `main`                                              | D, R, V   | pending                                                                               | wait          |
 
 ## Worker runs
 
-| #   | Tier | Kind | Task | Wall time | Outcome | Notes |
-| --- | ---- | ---- | ---- | --------- | ------- | ----- |
+| #   | Tier  | Kind | Task                            | Wall time | Outcome | Notes                                                                                                                                                     |
+| --- | ----- | ---- | ------------------------------- | --------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | haiku | impl | T2 director rules               | 9 min     | clean   | 41 tests, 12 mutation checks; one equivalent mutant (spin `max`) reported honestly                                                                        |
+| 2   | haiku | impl | T4 cut script, clips, catalogue | 10 min    | clean   | clips at -16.5 LUFS measured by lead; 8.7 MB total; loop 15 bars exactly (may break a phrase: user ear check)                                             |
+| 3   | haiku | impl | T7 mute button, first pass      | 8 min     | blocked | tests needed a DOM; brief said jsdom, client tests run in node (brief gap)                                                                                |
+| 4   | haiku | impl | T3 music cache                  | 9 min     | clean   | 10 tests, 8 mutation checks; one redundant `typeof indexedDB` guard kept (harmless)                                                                       |
+| 5   | haiku | impl | T7 mute button, fix round       | 6 min     | fixed   | fake document per chatter.test.ts; 9 tests, 5 mutation checks                                                                                             |
+| 6   | opus  | impl | T1 audio engine                 | 14 min    | clean   | 4,835 client tests green on lead re-run; moved install into boot() for the Poki platform swap (good call); exposed a sting-vs-duck seam (lead design gap) |
