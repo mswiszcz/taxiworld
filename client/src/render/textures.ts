@@ -1,11 +1,4 @@
-import {
-  CanvasTexture,
-  RepeatWrapping,
-  SRGBColorSpace,
-  Sprite,
-  SpriteMaterial,
-  type Texture,
-} from "three";
+import { CanvasTexture, RepeatWrapping, SRGBColorSpace, type Texture } from "three";
 
 function canvas(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const element = document.createElement("canvas");
@@ -54,38 +47,6 @@ export function waterTexture(): Texture {
   }
   context.putImageData(pixels, 0, 0);
   return repeating(new CanvasTexture(element), 38, 30);
-}
-
-export function labelSprite(text: string, color = "#ffffff", background = "rgba(10,14,20,0.8)") {
-  const [element, context] = canvas(512, 128);
-  context.fillStyle = background;
-  context.beginPath();
-  context.roundRect(4, 4, 504, 120, 28);
-  context.fill();
-  context.fillStyle = color;
-  context.font = "bold 56px system-ui, sans-serif";
-  context.textAlign = "center";
-  context.textBaseline = "middle";
-  context.fillText(text, 256, 66, 480);
-  const texture = new CanvasTexture(element);
-  texture.colorSpace = SRGBColorSpace;
-  const sprite = new Sprite(new SpriteMaterial({ map: texture, depthTest: false, fog: false }));
-  sprite.renderOrder = 10;
-  return sprite;
-}
-
-export function taxiSignTexture(): Texture {
-  const [element, context] = canvas(128, 32);
-  context.fillStyle = "#ffd23f";
-  context.fillRect(0, 0, 128, 32);
-  context.fillStyle = "#1b1b1f";
-  context.font = "bold 26px system-ui, sans-serif";
-  context.textAlign = "center";
-  context.textBaseline = "middle";
-  context.fillText("TAXI", 64, 17);
-  const texture = new CanvasTexture(element);
-  texture.colorSpace = SRGBColorSpace;
-  return texture;
 }
 
 export function hazardTexture(): Texture {
