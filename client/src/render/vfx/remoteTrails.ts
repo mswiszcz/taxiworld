@@ -10,7 +10,7 @@ import { DOUBLE_DECKER_SCALE } from "../cabSize.ts";
 import { lodShare, type LodBand } from "./fxBudget.ts";
 import { trailReach } from "./trailReach.ts";
 
-export const REMOTE_RANGE = 60;
+const REMOTE_RANGE = 60;
 export const REMOTE_RIBBONS = 6;
 const REMOTE_BANDS: readonly LodBand[] = [
   { within: 30, share: 1 },
@@ -62,7 +62,7 @@ interface Airtime {
   frame: number;
 }
 
-export function jumpLimit(topSpeed: number, dt: number): number {
+function jumpLimit(topSpeed: number, dt: number): number {
   return topSpeed * TURBO_MAX_SPEED_FACTOR * Math.max(dt, TICK_DT);
 }
 

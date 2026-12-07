@@ -7,7 +7,7 @@ import type { QualityProfile } from "./quality.ts";
 
 export const ROUTE_WIDTH = 3.2;
 export const ROUTE_LIFT = 0.22;
-export const ROUTE_FADE: readonly [number, number] = [110, 150];
+const ROUTE_FADE: readonly [number, number] = [110, 150];
 const CHEVRON_SPACING = 4.5;
 const CHEVRON_SPEED = 1.4;
 const CHEVRON_LENGTH = 0.3;
