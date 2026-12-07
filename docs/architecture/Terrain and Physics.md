@@ -136,6 +136,16 @@ stateDiagram-v2
 > [!tip] Broken props are world state
 > The server breaks props through `stepCar`, restores them after its respawn delay with `restoreProp(index)` and must broadcast both. The client mirrors with `breakProp` / `restoreProp`; prediction re-running inputs will not report a prop the world already marks broken.
 
+### Car pairs
+
+`carContact` (`shared/src/physics.ts`) decides whether two cars touch. A car body is a capsule on its heading axis:
+
+- Half length is the roster `radius` (the cabbie is 2.2 m). Half width is `CAR_WIDTH_SHARE` (0.46) × `radius`, so the cabbie is 1.01 m half width, about 2.0 m across. The client draws the cab with a 4.4 m × 2.1 m footprint (`CAB_FOOTPRINT`, `render/worldView.ts`), close to that width.
+- The axis runs from `radius − half width` behind the centre to the same distance ahead.
+- Two cars touch when the distance between their closest axis points is under the sum of the two half widths plus `slack`. The contact normal runs from one closest point to the other.
+- Where the axes cross, the contact uses the circle rule instead: normal from centre to centre, overlap = sum of the radii − centre distance.
+- The `z` check of `resolveCarPair` (1.2 m) is unchanged. Walls (`resolveWalls`), the shore (`resolveShore`) and the wall and water test of a moving car (`isBlocked`) still take the circle `radius`.
+
 ## Performance
 
 Spatial grids (32 m cells) index walls, decks, ramps and smashables; ground queries read one cell without allocating. Building footprints get their own grid on the first `insideBuilding` or `keepOutside` call, so a server world that never calls them skips it; the client builds it behind the loading screen (`Match.start`). London: world build ≈ 10 ms, footprint grid ≈ 85 ms once per world; 120 cars × 900 ticks ≈ 270 ms on a laptop (≈ 0.3 ms per server tick).
