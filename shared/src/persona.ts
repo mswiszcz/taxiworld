@@ -86,8 +86,10 @@ type ClothRow = readonly [
   name: string,
   color: string,
   price: number,
+  second?: string,
 ];
 
+// A row's sixth entry is its second colour: the areas a painted skin marks for it take that colour, not the first.
 // Hair rows take `Persona.hairColor` and beard rows `Persona.beardColor`; every other row is one
 // model in one fixed colour.
 const ITEM_ROWS = [
@@ -164,9 +166,9 @@ const ITEM_ROWS = [
   ["top_tweed_jacket", "green", "Green Tweed Jacket", "#44633f", 120],
   ["top_hivis", "grey", "Hi-Vis Vest", "#6f7680", 100],
   ["top_hivis", "black", "Night Shift Hi-Vis", "#1b1b1f", 100],
-  ["top_oxford", "red", "Oxford Red Varsity", "#7a1f2b", 200],
-  ["top_oxford", "navy", "Navy Varsity", "#1f2a44", 200],
-  ["top_oxford", "green", "Green Varsity", "#44633f", 200],
+  ["top_oxford", "red", "Oxford Red Varsity", "#7a1f2b", 200, "#f4f1ea"],
+  ["top_oxford", "navy", "Navy Varsity", "#1f2a44", 200, "#f4f1ea"],
+  ["top_oxford", "green", "Green Varsity", "#44633f", 200, "#f2d48a"],
   ["bottom_jeans", "blue", "Blue Jeans", "#3a5f9a", 0],
   ["bottom_jeans", "navy", "Dark Jeans", "#1f2a44", 0],
   ["bottom_jeans", "black", "Black Jeans", "#1b1b1f", 0],
@@ -213,6 +215,7 @@ export interface PersonaItem {
   slot: PersonaSlot;
   name: string;
   color: string | null;
+  second: string | null;
   price: number;
 }
 
@@ -223,11 +226,19 @@ function slotOf(id: PersonaPieceId): PersonaSlot {
 function itemOf(row: TraitRow | ClothRow): PersonaItem {
   if (row.length === 3) {
     const [piece, name, price] = row;
-    return { id: piece as PersonaItemId, piece, slot: slotOf(piece), name, color: null, price };
+    return {
+      id: piece as PersonaItemId,
+      piece,
+      slot: slotOf(piece),
+      name,
+      color: null,
+      second: null,
+      price,
+    };
   }
-  const [piece, variant, name, color, price] = row;
+  const [piece, variant, name, color, price, second] = row;
   const id = `${piece}_${variant}` as PersonaItemId;
-  return { id, piece, slot: slotOf(piece), name, color, price };
+  return { id, piece, slot: slotOf(piece), name, color, second: second ?? null, price };
 }
 
 const ITEM_LIST: readonly PersonaItem[] = ITEM_ROWS.map(itemOf);

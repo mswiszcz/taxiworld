@@ -10,6 +10,7 @@ import {
   HAIR_COLORS,
   PERSONA_ITEMS,
   pieceModel,
+  pieceSkin,
   SKIN_ROWS,
   SKIN_SHEET,
   SKIN_TONES,
@@ -22,6 +23,7 @@ import type { TextureLoad } from "../adView.ts";
 import { loadModel } from "../assets.ts";
 import { loadKtx2 } from "../ktx2.ts";
 import type { PropAtlasSize } from "../quality.ts";
+import { tintTwice } from "./skinTint.ts";
 
 export const FACE_KINDS: ReadonlySet<string> = new Set(["eye", "brow", "mouth", "nose"]);
 
@@ -70,6 +72,18 @@ export function pieceMaterialTint(
   return isDetail(material) ? "#ffffff" : itemTint(item, persona);
 }
 
+/** A painted piece's row of the skin sheet and the colour of the areas the skin marks as second. */
+export interface PieceSkin {
+  row: number;
+  second?: string;
+}
+
+export function itemSkin(item: PersonaItemId): PieceSkin | undefined {
+  const { piece, second } = PERSONA_ITEMS[item];
+  const row = pieceSkin(piece);
+  return row === undefined ? undefined : { row, ...(second && { second }) };
+}
+
 /** The sheet narrowed to one skin's row: a painted piece's UVs span a whole row, front and back. */
 export function skinRow(sheet: Texture, skin: number): Texture {
   const row = sheet.clone();
@@ -98,22 +112,28 @@ export class PersonaKit {
   }
 
   /**
-   * One material per (kind, colour, skin), shared by every figure; textured ones get their texture
-   * once it loads: the kit atlas, or row `skin` of the skin sheet for a painted piece.
+   * One material per (kind, colour, skin, second colour), shared by every figure; textured ones
+   * get their texture once it loads: the kit atlas, or for a painted piece its row of the skin
+   * sheet, drawn in the tint and, where the skin marks it, in `skin.second`.
    */
-  material(source: Material, tint: string | undefined, textured: boolean, skin?: number): Material {
+  material(
+    source: Material,
+    tint: string | undefined,
+    textured: boolean,
+    skin?: PieceSkin,
+  ): Material {
     if (!(source instanceof MeshStandardMaterial)) return source;
     const kind = materialKind(source);
     const color = tint ?? `#${source.color.getHexString()}`;
-    const key = `${kind}:${color}:${skin ?? ""}`;
+    const key = `${kind}:${color}:${skin ? `${skin.row}:${skin.second ?? ""}` : ""}`;
     let material = this.materials.get(key);
     if (!material) {
       material = source.clone();
       material.name = kind;
       material.color.set(color);
       this.materials.set(key, material);
-      if (textured)
-        this.texture(material, skin === undefined ? this.atlasMap() : this.skinMap(skin));
+      if (skin) tintTwice(material, skin.second ?? color);
+      if (textured) this.texture(material, skin ? this.skinMap(skin.row) : this.atlasMap());
     }
     return material;
   }

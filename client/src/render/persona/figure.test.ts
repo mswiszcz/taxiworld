@@ -1,5 +1,6 @@
 import {
   Bone,
+  Color,
   BufferGeometry,
   Matrix4,
   Mesh,
@@ -361,6 +362,56 @@ describe("PersonaFigure", () => {
       const olive = await skinMap((await built(wearing("top_bomber_olive"), FULL, kit)).root);
       const navy = await skinMap((await built(wearing("top_bomber_navy"), FULL, kit)).root);
       expect(navy).toBe(olive);
+    });
+
+    function compiled(root: Object3D): { second: string; fragment: string } {
+      const shader = {
+        uniforms: {} as Record<string, { value: Color }>,
+        fragmentShader: "#include <common>\n#include <map_fragment>",
+      };
+      material(root, "tint").onBeforeCompile(shader as never, undefined as never);
+      return {
+        second: shader.uniforms.secondTint!.value.getHexString(),
+        fragment: shader.fragmentShader,
+      };
+    }
+
+    it("draws the marked areas in the item's second colour", async () => {
+      const { root } = await built(wearing("top_oxford_red"), FULL, twoToneKit(["top_jacket"]));
+      const { second, fragment } = compiled(root);
+      expect(second).toBe(new Color(PERSONA_ITEMS.top_oxford_red.second!).getHexString());
+      expect(fragment).toContain("mix( diffuseColor.rgb, secondTint, skinTexel.g )");
+    });
+
+    it("keeps the main colour on the rest", async () => {
+      const { root } = await built(wearing("top_oxford_red"), FULL, twoToneKit(["top_jacket"]));
+      expect(material(root, "tint").color.getHexString()).toBe(
+        hex(PERSONA_ITEMS.top_oxford_red.color!),
+      );
+    });
+
+    it("keeps items with different second colours apart", async () => {
+      const kit = twoToneKit(["top_jacket"]);
+      const navy = await built(wearing("top_oxford_navy"), FULL, kit);
+      const green = await built(wearing("top_oxford_green"), FULL, kit);
+      expect(compiled(green.root).second).not.toBe(compiled(navy.root).second);
+    });
+
+    describe("without a second colour", () => {
+      it("draws the marked areas in the main colour", async () => {
+        const { root } = await built(wearing("top_bomber_olive"), FULL, twoToneKit(["top_jacket"]));
+        expect(compiled(root).second).toBe(material(root, "tint").color.getHexString());
+      });
+    });
+
+    describe("when three.js drops the shader anchors", () => {
+      it("fails loudly", async () => {
+        const { root } = await built(wearing("top_bomber_olive"), FULL, twoToneKit(["top_jacket"]));
+        const shader = { uniforms: {}, fragmentShader: "void main() {}" };
+        expect(() =>
+          material(root, "tint").onBeforeCompile(shader as never, undefined as never),
+        ).toThrow("anchors");
+      });
     });
 
     it("leaves the kit atlas on other pieces", async () => {
