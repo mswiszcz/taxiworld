@@ -1,5 +1,13 @@
 import type { Vector3 } from "three";
-import { AD_FACES, AD_FRAMES, CARS, adSlotProp, type AdSlot, type CarId } from "@taxiworld/shared";
+import {
+  AD_FACES,
+  AD_FRAMES,
+  CARS,
+  TRAFFIC_CONTACT_BODY,
+  adSlotProp,
+  type AdSlot,
+  type CarId,
+} from "@taxiworld/shared";
 import type { CrunchKind, Sound } from "../audio/sound.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { ChunkPool } from "../render/chunks.ts";
@@ -20,7 +28,6 @@ import { propHitKind, type BumpBody, type ComicWords } from "../render/vfx/comic
 const HEARD_WITHIN = 60;
 const DISTANT_LEVEL = 0.35;
 const SMASH_SHAKE = 0.3;
-const TRAFFIC_RADIUS = 2.2;
 const TRAFFIC_SPEED = 11;
 const AD_CULPRIT_RANGE = 8;
 const SHARD_CAPACITY = 128;
@@ -40,6 +47,7 @@ export interface MovingCab {
   z: number;
   vx: number;
   vy: number;
+  heading: number;
   car: CarId;
 }
 
@@ -66,7 +74,8 @@ export function smashersFrom(
       z: groundAt(pose.x, pose.y),
       vx: Math.cos(pose.heading) * TRAFFIC_SPEED,
       vy: Math.sin(pose.heading) * TRAFFIC_SPEED,
-      radius: TRAFFIC_RADIUS,
+      heading: pose.heading,
+      radius: TRAFFIC_CONTACT_BODY.heavy.radius,
       own: false,
       traffic: true,
     });

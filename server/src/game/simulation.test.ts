@@ -709,7 +709,7 @@ describe("Simulation", () => {
     it("pays nothing for a crash", () => {
       const { sim } = setup();
       const cab = carrier(sim);
-      park(join(sim, "b"), [0, 2]);
+      park(join(sim, "b"), [0, 1.5]);
       expect(ofKind(passBy(sim, cab, 0), "tip")).toEqual([]);
     });
 
