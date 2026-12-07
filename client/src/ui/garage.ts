@@ -4,29 +4,22 @@ import {
   COSMETICS,
   TUNING_PARTS,
   WALLET,
+  isCar,
   isPartSlot,
   isTuningPart,
   type CabBody,
   type CarId,
-  type ChallengeBoard,
-  type ChallengesResponse,
   type CityId,
   type CosmeticId,
-  type CosmeticKind,
   type CosmeticLoadout,
-  type PassportResponse,
-  type ShopItemId,
   type ShopState,
   type StyleKind,
-  type TuningSlot,
 } from "@taxiworld/shared";
 import type { Cue } from "../audio/sound.ts";
 import {
   ApiError,
   buyItem,
   equipItem,
-  fetchChallenges,
-  fetchPassport,
   fetchShop,
   savePlate,
   unequipCosmetic,
@@ -34,32 +27,23 @@ import {
   unequipTuning,
 } from "../app/api.ts";
 import type { Session } from "../app/storage.ts";
-import type { CarStats } from "../game/carStats.ts";
-import {
-  challengeRow,
-  endsIn,
-  formatCoins,
-  partDeltas,
-  passportView,
-  STAMP_STATE_TEXT,
-  type PassportTile,
-  type StampState,
-} from "../game/garage.ts";
+import type { CabPickerView } from "../game/cabPicker.ts";
+import { formatCoins, partDeltas } from "../game/garage.ts";
 import type { GarageFocus } from "../game/garageFocus.ts";
 import {
   CATEGORIES,
   DONE_CUES,
-  isPanel,
+  homeState,
   menuView,
-  enterCategory,
   plateDraft,
   step,
-  type Category,
   type Chip,
+  type HomeEntry,
   type Intent,
+  type MenuContext,
   type MenuState,
   type MenuView,
-  type PanelCategory,
+  type ScreenAction,
   type ShopRequest,
   type Tile,
 } from "../game/garageMenu.ts";
@@ -67,110 +51,59 @@ import { platform } from "../platform/index.ts";
 import type { SafeArea } from "../render/showroomShots.ts";
 import { GameAudio } from "../play/gameAudio.ts";
 import { el, setText } from "./dom.ts";
+import {
+  ACTION_VERBS,
+  CATEGORY_ICONS,
+  CATEGORY_LABELS,
+  CATEGORY_NOTES,
+  HOME_ICONS,
+  HOME_LABELS,
+  KIND_GLYPHS,
+  TUNING_NOTE,
+  cabArt,
+  chipLabel,
+  icon,
+  itemName,
+  statBars,
+  tileName,
+  tileState,
+} from "./garageLabels.ts";
+import { garagePanels } from "./garagePanels.ts";
+import { safeInsets } from "./showroomLayout.ts";
 import "./garage.css";
 
 export interface GarageOptions {
   session: Session | undefined;
   city: CityId;
-  car: () => CarId;
   body: () => CabBody;
+  picker: () => CabPickerView;
+  party: boolean;
+  friends: boolean;
+  school: boolean;
+  highlight: string | undefined;
   register: (() => void) | undefined;
+  brand: HTMLElement;
+  account: HTMLElement;
+  profile: HTMLElement;
+  footer: HTMLElement;
+  banner: HTMLElement | undefined;
+  preview: HTMLElement;
   onShopState: (shop: ShopState | null) => void;
   onTryOn: (cosmetics: CosmeticLoadout | undefined) => void;
-  onShowroom: (open: boolean) => void;
+  onAction: (action: ScreenAction) => void;
   onFocus: (focus: GarageFocus) => void;
   onSafeArea: (insets: SafeArea) => void;
-  preview: HTMLElement | undefined;
 }
 
 export interface Garage {
-  entry: HTMLButtonElement;
-  dialog: HTMLDialogElement;
+  element: HTMLElement;
   /** Takes a shop state answered elsewhere (a persona item bought in the editor). */
   receive(state: ShopState): void;
+  focus(): void;
+  home(): void;
+  starting(on: boolean): void;
+  dispose(): void;
 }
-
-const CATEGORY_LABELS: Record<Category, [long: string, short: string]> = {
-  tuning: ["Tuning", "Tune"],
-  paint: ["Paint", "Paint"],
-  decals: ["Decals", "Decals"],
-  bodyKit: ["Body kit", "Kit"],
-  extras: ["Extras", "Extras"],
-  challenges: ["Challenges", "Goals"],
-  passport: ["Passport", "Stamps"],
-};
-
-const CATEGORY_ICONS: Record<Category, string> = {
-  tuning: "M4 17a8 8 0 1 1 16 0M12 17l4-6",
-  paint: "M12 3c3 5 6 8 6 11a6 6 0 0 1-12 0c0-3 3-6 6-11z",
-  decals: "M12 3l2.6 5.6 6 .6-4.5 4 1.3 6L12 16.1 6.6 19.2l1.3-6-4.5-4 6-.6z",
-  bodyKit: "M3 15l3-6h12l3 6v3H3zM7 18v2M17 18v2",
-  extras: "M8 5h8l2 4H6zM4 9h16v7H4zM8 12h8",
-  challenges: "M6 21V4M6 4h12l-2 4 2 4H6",
-  passport: "M6 3h11v18H6zM12 9.5a2.5 2.5 0 1 0 0 .1M9 16h6",
-};
-
-const CATEGORY_NOTES: Partial<Record<Category, string>> = {
-  paint: "Paint, finish and tints show on every car you drive.",
-  decals: "Decals layer in order: chequer band, then stripes, then a graphic.",
-  bodyKit: "Body-kit parts are fitted per car and change looks only, never handling.",
-  extras: "Roof sign, trail, horn and your plate show on every car, the London cab too.",
-};
-
-const SLOT_LABELS: Record<TuningSlot, string> = {
-  engine: "Engine",
-  suspension: "Suspension",
-  tyres: "Tyres",
-  body: "Body",
-};
-
-const KIND_LABELS: Record<CosmeticKind, string> = {
-  paint: "Paint",
-  roofSign: "Roof sign",
-  trail: "Trail",
-  horn: "Horn",
-  finish: "Paint finish",
-  windowTint: "Window tint",
-  lightTint: "Lamp tint",
-  decalBand: "Chequer band",
-  decalStripe: "Stripes",
-  decalGraphic: "Graphics",
-  frontBumper: "Front bumper",
-  rearBumper: "Rear bumper",
-  skirts: "Side skirts",
-  hood: "Bonnet",
-  spoiler: "Spoiler",
-  rims: "Rims",
-  tyres: "Tyre profile",
-  mirrors: "Mirrors",
-  exhaust: "Exhaust tips",
-};
-
-const NONE_KINDS: ReadonlySet<CosmeticKind> = new Set([
-  "decalBand",
-  "decalStripe",
-  "decalGraphic",
-  "trail",
-]);
-
-const KIND_GLYPHS: Partial<Record<CosmeticKind, string>> = {
-  horn: "♪",
-  finish: "◐",
-  decalBand: "▦",
-};
-
-const STAT_LABELS: Record<keyof CarStats, string> = {
-  speed: "Speed",
-  acceleration: "Acceleration",
-  handling: "Handling",
-};
-
-const STAMP_MARKS: Record<StampState, string> = { empty: "○", stamped: "●", gold: "★" };
-
-const ACTION_VERBS = { buy: "Buy", equip: "Equip", unequip: "Unequip" } as const;
-
-const TUNING_NOTE = (name: string) =>
-  `Tuning the ${name}. Parts fit every car and are equipped per car; pick another car on the main screen to tune it.`;
 
 const KEY_INTENTS: Record<string, Intent> = {
   ArrowUp: "up",
@@ -183,12 +116,25 @@ const KEY_INTENTS: Record<string, Intent> = {
   E: "nextChip",
 };
 
+const HINTS: Record<"home" | "browse", [string, string][]> = {
+  home: [
+    ["↑↓", "Menu"],
+    ["Enter", "Select"],
+  ],
+  browse: [
+    ["↑↓", "Menu"],
+    ["←→", "Browse"],
+    ["Q E", "Slot"],
+    ["Enter", "Buy / fit"],
+    ["Esc", "Back"],
+  ],
+};
+
 const BALANCE_MS = 600;
 const STAMP_MS = 1400;
-const SVG = "http://www.w3.org/2000/svg";
 
-function tileKey({ category, chip, tile }: Pick<MenuState, "category" | "chip" | "tile">): string {
-  return `${category}/${chip}/${tile}`;
+function tileKey({ level, category, chip, tile }: MenuView): string {
+  return `${level}/${category}/${chip}/${tile}`;
 }
 
 function perCar<T>(): Record<CarId, T> {
@@ -209,69 +155,19 @@ function errorMessage(error: unknown): string {
   return error instanceof ApiError ? error.message : "Something went wrong. Please try again.";
 }
 
-function itemName(item: ShopItemId): string {
-  return isTuningPart(item) ? TUNING_PARTS[item].name : COSMETICS[item as CosmeticId].name;
-}
-
-function chipLabel(chip: Chip): string {
-  if (chip.type === "tuning") return SLOT_LABELS[chip.slot];
-  if (chip.type === "cosmetic") return KIND_LABELS[chip.kind];
-  return "Plate";
-}
-
-function stockName(chip: Chip | undefined): string {
-  return chip?.type === "cosmetic" && NONE_KINDS.has(chip.kind) ? "None" : "Stock";
-}
-
-function tileName(tile: Tile, chip: Chip | undefined): string {
-  return tile.item ? itemName(tile.item) : stockName(chip);
-}
-
-function tileState(tile: Tile): string {
-  if (tile.equipped) return "Equipped";
-  if (!tile.view) return "";
-  if (tile.view.action === "equip") return tile.view.status;
-  if (tile.view.action === "short") return `${tile.view.price}, ${tile.view.status}`;
-  return tile.view.price;
-}
-
-function icon(path: string): SVGSVGElement {
-  const svg = document.createElementNS(SVG, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("aria-hidden", "true");
-  svg.classList.add("garage-icon");
-  const line = document.createElementNS(SVG, "path");
-  line.setAttribute("d", path);
-  svg.append(line);
-  return svg;
-}
-
 function reducedMotion(): boolean {
   return matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-export function garage({
-  session,
-  city,
-  car,
-  body,
-  register,
-  onShopState,
-  onTryOn,
-  onShowroom,
-  onFocus,
-  onSafeArea,
-  preview,
-}: GarageOptions): Garage {
+export function garage(options: GarageOptions): Garage {
+  const { session, picker, body } = options;
   let token = session?.token;
   const guest = !session || session.user.guest;
   let shop: ShopState = EMPTY_SHOP;
   let loaded = false;
   let busy = false;
-  let menu: MenuState = enterCategory(context());
-  let shownPanel: PanelCategory | undefined;
-  let challenges: Promise<ChallengesResponse> | undefined;
-  let passport: Promise<PassportResponse> | undefined;
+  let launching = false;
+  let menu: MenuState = homeState();
   let audio: GameAudio | undefined;
   let lastTryOn: string | undefined;
   let lastFocus: GarageFocus | undefined;
@@ -279,65 +175,77 @@ export function garage({
   let shownPlate: string | null | undefined;
   let shownBalance = 0;
   let balanceFrame = 0;
+  let measureFrame = 0;
   let stamp: { key: string; word: string } | undefined;
   let stampTimer = 0;
 
-  const entryBalance = el("span", { class: "garage-entry-balance" }, "…");
-  const entry = el(
-    "button",
-    { type: "button", class: "btn garage-entry", "aria-haspopup": "dialog" },
-    el("span", { class: "garage-entry-label" }, "Garage"),
-    entryBalance,
-  );
-
-  const cabName = el("span", { class: "garage-cab" });
   const balance = el("p", { class: "garage-balance" });
   const balanceLive = el("span", { class: "sr-only", "aria-live": "polite" });
-  const close = el(
-    "button",
-    { type: "button", class: "btn garage-close", "aria-label": "Close" },
-    el("span", { "aria-hidden": "true" }, "✕"),
-  );
   const top = el(
     "header",
-    { class: "garage-top" },
-    el(
-      "h2",
-      { id: "garage-title", class: "garage-title ink" },
-      "Garage",
-      el("span", { class: "garage-dot" }, " · "),
-      cabName,
-    ),
-    balance,
-    balanceLive,
-    close,
+    { class: "showroom-top" },
+    options.brand,
+    el("div", { class: "showroom-wallet" }, balance, balanceLive, options.account),
   );
-  const cta = guest && register ? registerCta(register) : null;
+  const cta = guest && options.register ? registerCta(options.register) : null;
   const status = el("p", { class: "garage-status", role: "status", "aria-live": "polite" });
+  const back = el(
+    "button",
+    { type: "button", class: "btn showroom-back", "aria-label": "Back" },
+    el("span", { "aria-hidden": "true" }, "B"),
+    el("span", { class: "showroom-back-label" }, "Back"),
+  );
+
+  const homeButtons = new Map<HomeEntry, HTMLButtonElement>();
+  const homeMenu = el("nav", {
+    class: "showroom-home",
+    role: "menu",
+    "aria-label": "Main menu",
+    "aria-orientation": "vertical",
+  });
+
+  function homeButton(entry: HomeEntry): HTMLButtonElement {
+    const path = HOME_ICONS[entry];
+    const button = el(
+      "button",
+      {
+        type: "button",
+        role: "menuitem",
+        class: `showroom-entry showroom-entry-${entry}`,
+        id: `showroom-${entry}`,
+      },
+      path ? icon(path) : null,
+      el("span", { class: "showroom-entry-label" }, HOME_LABELS[entry]),
+    );
+    button.addEventListener("click", () => apply({ pick: "entry", entry }));
+    return button;
+  }
 
   const railTabs = CATEGORIES.map((category) => {
     const [long, short] = CATEGORY_LABELS[category];
-    return el(
+    const tab = el(
       "button",
       {
         type: "button",
         role: "tab",
-        class: `garage-rail-tab${isPanel(category) ? " is-panel-tab" : ""}`,
+        class: "garage-rail-tab",
         id: `garage-tab-${category}`,
         "aria-label": long,
-        "aria-controls": isPanel(category) ? "garage-panel" : "garage-shop",
+        "aria-controls": "garage-shop",
       },
       icon(CATEGORY_ICONS[category]),
       el("span", { class: "garage-rail-long" }, long),
       el("span", { class: "garage-rail-short", "aria-hidden": "true" }, short),
     );
+    tab.addEventListener("click", () => apply({ pick: "category", category }));
+    return tab;
   });
   const rail = el(
     "nav",
     {
       class: "garage-rail",
       role: "tablist",
-      "aria-label": "Garage",
+      "aria-label": "Customise",
       "aria-orientation": "vertical",
     },
     ...railTabs,
@@ -409,43 +317,56 @@ export function garage({
     strip,
     card,
   );
-  const panelTitle = el("h3", { class: "garage-panel-title" });
-  const panelBody = el("div", { class: "garage-panel-body" });
-  const panel = el(
-    "section",
-    { class: "garage-panel", id: "garage-panel", role: "tabpanel", tabindex: 0 },
-    panelTitle,
-    panelBody,
+  const panels = garagePanels({
+    token: () => token,
+    city: options.city,
+    highlight: options.highlight,
+    message: errorMessage,
+  });
+  const homeName = el("h2", { class: "home-card-name" });
+  const homeTagline = el("p", { class: "home-card-tagline" });
+  const homeStats = el("div", { class: "garage-stats home-card-stats" });
+  const homeCoins = el("span", { class: "home-card-coins", "aria-hidden": "true" });
+  const homeCard = el(
+    "aside",
+    { class: "home-card", "aria-label": "Your cab" },
+    el("div", { class: "home-card-cab" }, homeName, homeTagline, homeStats),
+    options.profile,
+    homeCoins,
   );
-  const hints = el(
-    "p",
-    { class: "garage-hints", "aria-hidden": "true" },
-    ...[
-      ["↑↓", "Menu"],
-      ["←→", "Browse"],
-      ["Q E", "Slot"],
-      ["Enter", "Buy / fit"],
-      ["Esc", "Back"],
-    ].map(([key, label]) => el("span", {}, el("kbd", {}, key!), ` ${label}`)),
-  );
-  const stage = el("div", { class: "garage-stage", "aria-label": "Live preview" });
-  let previewHome: { parent: Node; next: Node | null } | undefined;
+  const hints = el("p", { class: "garage-hints", "aria-hidden": "true" });
+  const stage = el("div", { class: "garage-stage", "aria-label": "Live preview" }, options.preview);
 
-  const dialog = el(
-    "dialog",
-    { class: "garage-dialog", "aria-labelledby": "garage-title" },
+  const element = el(
+    "main",
+    {
+      class: `screen showroom-screen${options.party ? " is-party" : ""}${options.banner ? " has-banner" : ""}`,
+    },
     stage,
+    top,
+    homeMenu,
     rail,
     status,
     shopRegion,
-    panel,
+    panels.element,
+    homeCard,
     cta,
-    top,
-    hints,
+    back,
+    options.banner,
+    el("div", { class: "showroom-foot" }, options.footer, hints),
   );
 
-  function context() {
-    return { shop, car: car(), body: body() };
+  function context(): MenuContext {
+    const view = picker();
+    return {
+      shop,
+      car: view.driving,
+      body: body(),
+      picker: view,
+      party: options.party,
+      friends: options.friends,
+      school: options.school,
+    };
   }
 
   function ctaPrompt(): string {
@@ -460,15 +381,20 @@ export function garage({
       { type: "button", class: "btn btn-primary" },
       platform.allowsOwnAccounts ? "Register" : "Log in",
     );
-    button.addEventListener("click", () => {
-      dialog.close("register");
-      register();
-    });
+    button.addEventListener("click", register);
     return el("div", { class: "garage-cta" }, el("p", {}, ctaPrompt()), button);
   }
 
   function play(cues: readonly Cue[]): void {
     for (const cue of cues) audio?.sound.cue(cue);
+  }
+
+  function wake(): void {
+    if (audio) return;
+    audio = new GameAudio();
+    audio.start();
+    window.removeEventListener("keydown", wake, true);
+    window.removeEventListener("pointerdown", wake, true);
   }
 
   function balanceText(amount: number): string {
@@ -478,7 +404,7 @@ export function garage({
   function countTo(target: number): void {
     cancelAnimationFrame(balanceFrame);
     const from = shownBalance;
-    if (!dialog.open || from === target || reducedMotion()) {
+    if (from === target || reducedMotion() || !loaded) {
       shownBalance = target;
       return setText(balance, balanceText(target));
     }
@@ -496,38 +422,42 @@ export function garage({
 
   function showBalance(): void {
     const text = balanceText(shop.balance);
-    setText(entryBalance, text);
-    entry.setAttribute("aria-label", `Garage, ${text}`);
-    if (dialog.open && loaded && shownBalance !== shop.balance) setText(balanceLive, text);
+    setText(homeCoins, text);
+    if (loaded && shownBalance !== shop.balance) setText(balanceLive, text);
     countTo(shop.balance);
   }
 
   function accept(state: ShopState): void {
     shop = state;
     loaded = true;
-    onShopState(shop);
+    onShop(shop);
+  }
+
+  function onShop(state: ShopState | null): void {
+    options.onShopState(state);
   }
 
   async function loadShop(): Promise<void> {
     if (!token) {
-      onShopState(null);
-      return showBalance();
+      onShop(null);
+      showBalance();
+      return void render();
     }
     try {
       accept(await fetchShop(token));
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) token = undefined;
       else setText(status, errorMessage(error));
-      onShopState(null);
+      onShop(null);
     }
     showBalance();
-    if (dialog.open) render();
+    render();
   }
 
   function setBusy(on: boolean): void {
     busy = on;
-    if (on) dialog.setAttribute("aria-busy", "true");
-    else dialog.removeAttribute("aria-busy");
+    if (on) shopRegion.setAttribute("aria-busy", "true");
+    else shopRegion.removeAttribute("aria-busy");
   }
 
   function stampResult(key: string, word: string | undefined): void {
@@ -538,7 +468,7 @@ export function garage({
     card.classList.add("is-flash");
     stampTimer = window.setTimeout(() => {
       clearStamp();
-      if (dialog.open) render();
+      render();
     }, STAMP_MS);
   }
 
@@ -553,14 +483,16 @@ export function garage({
     done: string,
     cue: Cue,
     word?: string,
+    after?: () => void,
   ): Promise<void> {
     if (busy) return;
-    const key = tileKey(menu);
+    const key = tileKey(menuView(context(), menu));
     setBusy(true);
     render();
     setText(status, "Working…");
     try {
       accept(await request());
+      after?.();
       setText(status, done);
       play([cue]);
       stampResult(key, word);
@@ -570,7 +502,7 @@ export function garage({
     } finally {
       setBusy(false);
       showBalance();
-      if (dialog.open) render();
+      render();
     }
   }
 
@@ -578,10 +510,15 @@ export function garage({
     if (request.verb === "plate") return plateInput.focus();
     if (!token) return;
     const auth = token;
-    const target = car();
+    const target = context().car;
     const { item } = request;
     const name = itemName(item);
     const cue = DONE_CUES[request.verb];
+    if (request.verb === "buy" && isCar(item)) {
+      const drive = () => options.onAction({ kind: "show", car: item, select: true });
+      void run(() => buyItem(auth, item), `Bought ${name}.`, cue, "Bought", drive);
+      return;
+    }
     if (request.verb === "buy") {
       void run(() => buyItem(auth, item), `Bought ${name}. Equip it to use it.`, cue, "Bought");
       return;
@@ -607,41 +544,79 @@ export function garage({
   }
 
   function navigationOwner(view: MenuView): HTMLElement {
+    if (view.level === "home") return homeButtons.get(view.entry)!;
+    if (view.level === "panel") return panels.element;
     if (view.level === "rail") return railTabs[CATEGORIES.indexOf(view.category)]!;
     if (view.tiles.length > 0) return strip;
-    return chipRow.children[view.chip] as HTMLElement;
+    return (chipRow.children[view.chip] as HTMLElement | undefined) ?? back;
   }
 
   function isNavigation(target: Element | null): boolean {
     return (
       !target ||
       target === document.body ||
-      target === dialog ||
+      target === element ||
       target === strip ||
+      target === back ||
       railTabs.includes(target as HTMLButtonElement) ||
+      homeMenu.contains(target) ||
       chipRow.contains(target)
     );
   }
 
   function apply(intent: Intent): void {
+    const before = menuView(context(), menu);
+    if (launching && intent === "act" && (before.level === "home" || before.level === "cabs"))
+      return;
     if (busy && intent === "act") return;
     const result = step(context(), menu, intent);
-    if (result.close) return dialog.close();
+    if (launching && result.action?.kind === "start") return;
     const keep = isNavigation(document.activeElement);
-    if (result.state.category !== menu.category) setText(status, "");
+    if (result.state.category !== menu.category || result.state.level !== menu.level) {
+      setText(status, "");
+    }
     menu = result.state;
+    const early = result.action?.kind === "show" || result.action?.kind === "body";
+    if (early) options.onAction(result.action!);
     if (result.cues.includes("fail")) setText(status, action.textContent ?? "");
     const view = render();
-    onFocus(view.focus);
     if (view.horn) audio?.sound.setHorn(view.horn);
     play(result.cues);
     if (keep) navigationOwner(view).focus({ preventScroll: true });
     if (result.request) perform(result.request);
+    if (result.action && !early) options.onAction(result.action);
   }
 
   function actOnCard(): void {
-    menu = { ...menu, level: "strip" };
+    if (menu.level === "rail") menu = { ...menu, level: "strip" };
     apply("act");
+  }
+
+  function renderHome(view: MenuView): void {
+    const shown = new Set(view.home);
+    for (const entry of view.home)
+      if (!homeButtons.has(entry)) homeButtons.set(entry, homeButton(entry));
+    homeMenu.replaceChildren(...view.home.map((entry) => homeButtons.get(entry)!));
+    const cab = picker();
+    const drive = homeButtons.get("drive")!;
+    const label = drive.querySelector(".showroom-entry-label") as HTMLElement;
+    setText(label, options.party ? "Join party" : cab.driveLabel);
+    drive.classList.toggle("is-standin", !options.party && cab.selected !== cab.driving);
+    for (const [entry, button] of homeButtons) {
+      if (!shown.has(entry)) continue;
+      const current = entry === view.entry;
+      button.tabIndex = current ? 0 : -1;
+      button.classList.toggle("is-current", current && view.level !== "home");
+      button.classList.toggle("is-focused", current);
+      if (launching) button.setAttribute("aria-disabled", "true");
+      else button.removeAttribute("aria-disabled");
+    }
+    if (launching) homeMenu.setAttribute("aria-busy", "true");
+    else homeMenu.removeAttribute("aria-busy");
+    const spec = CARS[cab.selected];
+    setText(homeName, spec.name);
+    setText(homeTagline, spec.tagline);
+    homeStats.replaceChildren(...statBars(view.level === "home" ? (view.stats ?? []) : []));
   }
 
   function renderRail(view: MenuView): void {
@@ -653,13 +628,17 @@ export function garage({
       tab.classList.toggle("is-locked", entry.locked);
       tab.classList.toggle("is-active", selected && view.level === "rail");
     });
-    scrollInto(rail, railTabs[CATEGORIES.indexOf(view.category)]!);
-    const label = `garage-tab-${view.category}`;
-    shopRegion.setAttribute("aria-labelledby", label);
-    panel.setAttribute("aria-labelledby", label);
+    if (view.level === "rail" || view.level === "strip") {
+      scrollInto(rail, railTabs[CATEGORIES.indexOf(view.category)]!);
+    }
+    shopRegion.setAttribute(
+      "aria-labelledby",
+      view.level === "cabs" ? "showroom-cabs" : `garage-tab-${view.category}`,
+    );
   }
 
   function renderChips(view: MenuView): void {
+    chipRow.setAttribute("aria-label", view.level === "cabs" ? "Body" : "Slots");
     chipRow.replaceChildren(
       ...view.chips.map((chip, index) => {
         const button = el(
@@ -676,11 +655,13 @@ export function garage({
         return button;
       }),
     );
+    chipRow.hidden = view.chips.length === 0;
     const current = chipRow.children[view.chip] as HTMLElement | undefined;
     if (current) scrollInto(chipRow, current);
   }
 
-  function tileFace(tile: Tile, chip: Chip | undefined): HTMLElement {
+  function tileFace(view: MenuView, tile: Tile, chip: Chip | undefined): Element {
+    if (view.level === "cabs") return cabArt(tile.swatch ?? "#ffffff");
     if (tile.swatch) {
       return el("span", { class: "garage-swatch", style: `--swatch:${tile.swatch}` });
     }
@@ -692,15 +673,24 @@ export function garage({
     return el("span", { class: "garage-swatch garage-swatch-glyph" }, glyph);
   }
 
+  function tileFoot(view: MenuView, tile: Tile, locked: boolean): string {
+    if (tile.equipped) return view.level === "cabs" ? "✔ Driving" : "✔ Fitted";
+    if (locked) return `🔒 ${tile.view ? tile.view.price.replace(` ${WALLET.currency}`, "") : ""}`;
+    return tile.view?.status ?? "";
+  }
+
   function renderStrip(view: MenuView): void {
-    const chip = view.chips[view.chip];
-    strip.setAttribute("aria-label", chip ? chipLabel(chip) : "Items");
+    const chip = view.level === "cabs" ? undefined : view.chips[view.chip];
+    strip.setAttribute(
+      "aria-label",
+      view.level === "cabs" ? HOME_LABELS.cabs : chip ? chipLabel(chip) : "Items",
+    );
     strip.replaceChildren(
       ...view.tiles.map((tile, index) => {
         const focused = index === view.tile;
         const stamped = stamp?.key === tileKey({ ...view, tile: index });
         const name = tileName(tile, chip);
-        const state = tileState(tile);
+        const state = tileState(tile, view.level === "cabs" ? "Driving" : "Equipped");
         const locked = tile.view?.action === "buy" || tile.view?.action === "short";
         const li = el(
           "li",
@@ -712,18 +702,12 @@ export function garage({
             "aria-selected": String(focused),
             "aria-label": state ? `${name}, ${state}` : name,
           },
-          tileFace(tile, chip),
+          tileFace(view, tile, chip),
           el("span", { class: "garage-tile-name" }, name),
           el(
             "span",
             { class: "garage-tile-foot", "aria-hidden": "true" },
-            tile.equipped
-              ? "✔ Fitted"
-              : locked
-                ? `🔒 ${shopPriceText(tile)}`
-                : tile.view
-                  ? tile.view.status
-                  : "",
+            tileFoot(view, tile, locked),
           ),
         );
         li.addEventListener("click", () => apply({ pick: "tile", index }));
@@ -738,10 +722,6 @@ export function garage({
     } else strip.removeAttribute("aria-activedescendant");
   }
 
-  function shopPriceText(tile: Tile): string {
-    return tile.view ? tile.view.price.replace(` ${WALLET.currency}`, "") : "";
-  }
-
   function scrollInto(container: HTMLElement, child: HTMLElement): void {
     const left = child.offsetLeft;
     const right = left + child.offsetWidth;
@@ -752,37 +732,9 @@ export function garage({
     }
   }
 
-  function statBars(view: MenuView): HTMLElement[] {
-    return (view.stats ?? []).map(({ stat, now, next }) => {
-      const base = Math.min(now, next);
-      const change = Math.abs(next - now);
-      const percent = (value: number) => `${Math.round(value * 1000) / 10}%`;
-      const label = STAT_LABELS[stat];
-      const text =
-        change === 0
-          ? `${label} ${Math.round(now * 100)}%`
-          : `${label} ${Math.round(now * 100)}% to ${Math.round(next * 100)}%`;
-      return el(
-        "div",
-        { class: "garage-stat", role: "img", "aria-label": text },
-        el("span", { class: "garage-stat-label" }, label),
-        el(
-          "span",
-          { class: "garage-stat-track" },
-          el("span", { class: "garage-stat-fill", style: `width:${percent(base)}` }),
-          change > 0
-            ? el("span", {
-                class: `garage-stat-change ${next > now ? "is-gain" : "is-loss"}`,
-                style: `left:${percent(base)};width:${percent(change)}`,
-              })
-            : null,
-        ),
-      );
-    });
-  }
-
   function renderCard(view: MenuView): void {
-    const chip = view.chips[view.chip];
+    const cabs = view.level === "cabs";
+    const chip = cabs ? undefined : view.chips[view.chip];
     const tile = view.focused;
     const plate = chip?.type === "plate";
     lockNote.hidden = !view.lock;
@@ -795,9 +747,10 @@ export function garage({
     const name = tileName(tile, chip);
     setText(cardName, name);
     setText(cardNote, cardNoteText(view, tile));
-    cardStats.replaceChildren(...statBars(view));
+    cardStats.replaceChildren(...statBars(view.stats ?? []));
     cardStats.hidden = !view.stats;
-    const deltas = tile.item && isTuningPart(tile.item) ? partDeltas(CARS[car()], tile.item) : [];
+    const deltas =
+      tile.item && isTuningPart(tile.item) ? partDeltas(CARS[context().car], tile.item) : [];
     cardDeltas.replaceChildren(
       ...deltas.map((delta) =>
         el(
@@ -809,36 +762,49 @@ export function garage({
     );
     cardDeltas.hidden = deltas.length === 0;
     setText(cardPrice, tile.view?.price ?? "");
-    setText(cardState, tile.equipped ? "Equipped" : (tile.view?.status ?? ""));
+    const equipped = cabs ? "Driving" : "Equipped";
+    setText(cardState, tile.equipped ? equipped : (tile.view?.status ?? ""));
     cardState.className = `garage-state garage-state-${tile.equipped ? "unequip" : (tile.view?.action ?? "stock")}`;
     renderAction(view, name);
   }
 
   function cardNoteText(view: MenuView, tile: Tile): string {
+    if (view.level === "cabs" && tile.item && isCar(tile.item)) return CARS[tile.item].tagline;
     if (tile.item && isTuningPart(tile.item)) return TUNING_PARTS[tile.item].blurb;
-    if (view.category === "tuning") return TUNING_NOTE(CARS[car()].name);
+    if (view.category === "tuning") return TUNING_NOTE(CARS[context().car].name);
     return CATEGORY_NOTES[view.category] ?? "";
+  }
+
+  function holdAction(on: boolean): void {
+    if (on) action.setAttribute("aria-disabled", "true");
+    else action.removeAttribute("aria-disabled");
   }
 
   function renderAction(view: MenuView, name: string): void {
     const verb = view.action.verb;
-    if (verb === "buy" || verb === "equip" || verb === "unequip") {
-      const target = itemName(view.action.item);
-      action.hidden = false;
+    const row = picker().buyRow;
+    action.hidden = verb === "none" || verb === "enter" || verb === "plate";
+    action.classList.toggle("is-short", verb === "short");
+    if (verb === "drive") {
+      action.textContent = options.party ? "Join party" : "Drive this";
+      action.setAttribute("aria-label", `${action.textContent}: ${name}`);
+      holdAction(launching);
+    } else if (verb === "buy" && view.level === "cabs") {
+      action.textContent = row?.label ?? ACTION_VERBS.buy;
+      action.setAttribute("aria-label", `Buy ${name}`);
+      holdAction(busy);
+    } else if (verb === "buy" || verb === "equip" || verb === "unequip") {
       action.textContent = ACTION_VERBS[verb];
-      action.setAttribute("aria-label", `${ACTION_VERBS[verb]} ${target}`);
-      action.classList.toggle("is-short", false);
-      if (busy) action.setAttribute("aria-disabled", "true");
-      else action.removeAttribute("aria-disabled");
+      action.setAttribute("aria-label", `${ACTION_VERBS[verb]} ${itemName(view.action.item)}`);
+      holdAction(busy);
     } else if (verb === "short") {
-      const tile = view.focused!;
-      action.hidden = false;
-      action.textContent = `${tile.view!.status} ${WALLET.currency}`;
-      action.setAttribute("aria-label", `Buy ${name}: ${tile.view!.status} ${WALLET.currency}`);
-      action.classList.toggle("is-short", true);
-      action.setAttribute("aria-disabled", "true");
-    } else {
-      action.hidden = true;
+      const text =
+        view.level === "cabs"
+          ? (row?.label ?? "")
+          : `${view.focused!.view!.status} ${WALLET.currency}`;
+      action.textContent = text;
+      action.setAttribute("aria-label", `Buy ${name}: ${text}`);
+      holdAction(true);
     }
   }
 
@@ -857,142 +823,22 @@ export function garage({
     );
   }
 
-  function board(title: string, data: ChallengeBoard): HTMLElement {
-    const rows = data.goals.map((goal) => {
-      const row = challengeRow(goal);
-      const percent = Math.round(row.fraction * 100);
-      return el(
-        "li",
-        { class: `garage-challenge${row.done ? " is-done" : ""}` },
-        el("span", { class: "garage-challenge-text" }, row.text),
-        el(
-          "span",
-          {
-            class: "garage-progress",
-            role: "progressbar",
-            "aria-label": row.text,
-            "aria-valuemin": 0,
-            "aria-valuemax": 100,
-            "aria-valuenow": percent,
-            "aria-valuetext": row.progress,
-          },
-          el("span", { class: "garage-progress-fill", style: `width:${percent}%` }),
-        ),
-        el(
-          "span",
-          { class: "garage-challenge-meta" },
-          el("span", {}, row.progress),
-          el("span", { class: "garage-reward" }, row.done ? "Done · paid" : row.reward),
-        ),
-      );
-    });
-    return el(
-      "section",
-      { class: "garage-group" },
-      el(
-        "h3",
-        {},
-        title,
-        el("span", { class: "garage-ends" }, ` · ${endsIn(data.endsAt, new Date())}`),
-      ),
-      el("ol", { class: "garage-challenges" }, ...rows),
+  function renderHints(view: MenuView): void {
+    const set = HINTS[view.level === "home" ? "home" : "browse"];
+    hints.replaceChildren(
+      ...set.map(([key, label]) => el("span", {}, el("kbd", {}, key), ` ${label}`)),
     );
-  }
-
-  function stampTile(tile: PassportTile): HTMLElement {
-    return el(
-      "li",
-      { class: `garage-stamp is-${tile.state}`, title: tile.label },
-      el("span", { class: "garage-stamp-mark", "aria-hidden": "true" }, STAMP_MARKS[tile.state]),
-      el("span", { class: "garage-stamp-name" }, tile.name),
-      el("span", { class: "sr-only" }, `: ${STAMP_STATE_TEXT[tile.state]}`),
-    );
-  }
-
-  function renderPassportPage(response: PassportResponse): HTMLElement[] {
-    const page = passportView(response);
-    return [
-      el("p", { class: "muted garage-note" }, page.rewards),
-      el(
-        "section",
-        { class: "garage-group" },
-        el(
-          "h3",
-          {},
-          "London",
-          el("span", { class: "garage-ends" }, ` · ${page.progress} · ${page.gold} gold`),
-        ),
-        el("ol", { class: "garage-passport" }, ...page.tiles.map(stampTile)),
-      ),
-    ];
-  }
-
-  function renderPassport(): HTMLElement[] {
-    if (!token) {
-      return [el("p", { class: "muted" }, "Drive a shift to start your passport.")];
-    }
-    passport ??= fetchPassport(token, city);
-    const pending = passport;
-    pending
-      .then((response) => {
-        if (shownPanel !== "passport" || pending !== passport) return;
-        panelBody.replaceChildren(...renderPassportPage(response));
-      })
-      .catch((error: unknown) => {
-        if (shownPanel !== "passport" || pending !== passport) return;
-        passport = undefined;
-        panelBody.replaceChildren(el("p", { class: "muted" }, errorMessage(error)));
-      });
-    return [el("p", { class: "muted" }, "Loading passport…")];
-  }
-
-  function renderChallenges(): HTMLElement[] {
-    if (!token) {
-      return [el("p", { class: "muted" }, "Drive a shift to start tracking challenges.")];
-    }
-    challenges ??= fetchChallenges(token);
-    const pending = challenges;
-    pending
-      .then((response) => {
-        if (shownPanel !== "challenges" || pending !== challenges) return;
-        panelBody.replaceChildren(
-          el(
-            "p",
-            { class: "muted garage-note" },
-            "Same goals for every driver. Paid on completion.",
-          ),
-          board("Daily", response.daily),
-          board("Weekly", response.weekly),
-        );
-      })
-      .catch((error: unknown) => {
-        if (shownPanel !== "challenges" || pending !== challenges) return;
-        challenges = undefined;
-        panelBody.replaceChildren(el("p", { class: "muted" }, errorMessage(error)));
-      });
-    return [el("p", { class: "muted" }, "Loading challenges…")];
-  }
-
-  function renderPanel(view: MenuView): void {
-    const category = isPanel(view.category) ? view.category : undefined;
-    panel.hidden = !category;
-    shopRegion.hidden = Boolean(category);
-    if (category === shownPanel) return;
-    shownPanel = category;
-    if (!category) return panelBody.replaceChildren();
-    setText(panelTitle, CATEGORY_LABELS[category][0]);
-    panelBody.replaceChildren(...(category === "passport" ? renderPassport() : renderChallenges()));
   }
 
   function emit(view: MenuView): void {
     const tried = JSON.stringify(view.tryOn ?? null);
     if (tried !== lastTryOn) {
       lastTryOn = tried;
-      onTryOn(view.tryOn);
+      options.onTryOn(view.tryOn);
     }
     if (view.focus !== lastFocus) {
       lastFocus = view.focus;
-      onFocus(view.focus);
+      options.onFocus(view.focus);
     }
   }
 
@@ -1001,66 +847,86 @@ export function garage({
     const heldChip = [...chipRow.children].indexOf(held as Element);
     const ctx = context();
     const view = menuView(ctx, menu);
-    setText(cabName, CARS[ctx.car].name);
-    dialog.dataset.level = view.level;
+    const shopping = view.level === "rail" || view.level === "strip" || view.level === "cabs";
+    element.dataset.level = view.level;
+    renderHome(view);
     renderRail(view);
-    renderPanel(view);
+    panels.show(view.panel);
+    shopRegion.hidden = !shopping;
     renderChips(view);
     renderStrip(view);
-    renderCard(view.level === "strip" ? view : menuView(ctx, { ...menu, level: "strip" }));
+    renderCard(view.level === "rail" ? menuView(ctx, { ...menu, level: "strip" }) : view);
+    renderHints(view);
     emit(view);
-    requestAnimationFrame(measure);
+    scheduleMeasure();
     keepFocus(held, chipRow.children[heldChip] as HTMLElement | undefined, view);
     return view;
   }
 
   function keepFocus(held: Element | null, chip: HTMLElement | undefined, view: MenuView): void {
-    if (!dialog.open || dialog.contains(document.activeElement)) return;
+    if (!element.isConnected || element.contains(document.activeElement)) return;
+    if (held && held !== document.body && !element.contains(held) && held.isConnected) return;
     (chip ?? (held instanceof HTMLElement ? held : undefined))?.focus({ preventScroll: true });
-    if (!dialog.contains(document.activeElement))
+    if (!element.contains(document.activeElement))
       navigationOwner(view).focus({ preventScroll: true });
   }
 
-  function visibleRect(element: HTMLElement): DOMRect | undefined {
-    const rect = element.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0 ? rect : undefined;
+  function scheduleMeasure(): void {
+    cancelAnimationFrame(measureFrame);
+    measureFrame = requestAnimationFrame(measure);
   }
 
   function measure(): void {
-    if (!dialog.open || dialog.classList.contains("is-entering")) return;
-    const width = window.innerWidth;
-    const height = window.innerHeight;
-    const railRect = visibleRect(rail);
-    const vertical = railRect !== undefined && railRect.height > railRect.width;
-    const bottomRects = [chipRow, strip, hints, ...(vertical ? [] : [rail])]
-      .map(visibleRect)
-      .filter((rect) => rect !== undefined);
-    const bottomTop = Math.min(height, ...bottomRects.map((rect) => rect.top));
-    const sides = [card, panel].map(visibleRect).filter((rect) => rect !== undefined);
-    const side = sides.filter((rect) => rect.left > width / 2 && rect.bottom <= bottomTop + 1);
-    const below = sides.filter((rect) => !side.includes(rect)).map((rect) => rect.top);
-    const topRects = [top, cta].map((element) => element && visibleRect(element));
-    const fraction = (value: number, total: number) =>
-      Math.round(Math.min(1, Math.max(0, value / total)) * 100) / 100;
-    const insets: SafeArea = {
-      left: fraction(vertical ? railRect.right : 0, width),
-      right: fraction(
-        side.length > 0 ? width - Math.min(...side.map((rect) => rect.left)) : 0,
-        width,
-      ),
-      top: fraction(Math.max(0, ...topRects.map((rect) => rect?.bottom ?? 0)), height),
-      bottom: fraction(height - Math.min(bottomTop, ...below), height),
-    };
+    if (!element.isConnected) return;
+    const insets = safeInsets(element, [
+      top,
+      cta,
+      homeMenu,
+      rail,
+      chipRow,
+      strip,
+      card,
+      panels.element,
+      homeCard,
+      back,
+      options.banner,
+      element.querySelector<HTMLElement>(".showroom-foot"),
+    ]);
     const key = JSON.stringify(insets);
     if (key === lastInsets) return;
     lastInsets = key;
-    onSafeArea(insets);
+    options.onSafeArea(insets);
   }
 
-  railTabs.forEach((tab, index) => {
-    tab.addEventListener("click", () => apply({ pick: "category", category: CATEGORIES[index]! }));
-  });
+  function onKey(event: KeyboardEvent): void {
+    const target = event.target as HTMLElement;
+    if (!element.isConnected || target.closest("dialog")) return;
+    const typing = target instanceof HTMLInputElement;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      if (typing) return navigationOwner(menuView(context(), menu)).focus();
+      return apply("back");
+    }
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (typing) {
+      if (event.key === "Enter" && homeCard.contains(target)) {
+        event.preventDefault();
+        apply({ pick: "entry", entry: "drive" });
+      }
+      return;
+    }
+    if (event.key === "Enter" && isNavigation(target)) {
+      event.preventDefault();
+      return apply("act");
+    }
+    const intent = KEY_INTENTS[event.key];
+    if (!intent || !isNavigation(target)) return;
+    event.preventDefault();
+    apply(intent);
+  }
+
   action.addEventListener("click", actOnCard);
+  back.addEventListener("click", () => apply("back"));
   plateForm.addEventListener("submit", (event) => {
     event.preventDefault();
     if (!token) return;
@@ -1068,86 +934,47 @@ export function garage({
     const plate = plateInput.value;
     void run(() => savePlate(auth, plate), "Plate saved.", DONE_CUES.plate);
   });
+  window.addEventListener("keydown", onKey);
+  window.addEventListener("keydown", wake, true);
+  window.addEventListener("pointerdown", wake, true);
+  window.addEventListener("resize", scheduleMeasure);
+  const resizes = new ResizeObserver(scheduleMeasure);
+  resizes.observe(element);
 
-  dialog.addEventListener("keydown", (event) => {
-    const target = event.target as HTMLElement;
-    const typing = target instanceof HTMLInputElement;
-    if (event.key === "Escape") {
-      event.preventDefault();
-      if (typing) return navigationOwner(menuView(context(), menu)).focus();
-      return apply("back");
-    }
-    if (typing || event.altKey || event.ctrlKey || event.metaKey) return;
-    if (event.key === "Enter" && target !== dialog && isNavigation(target)) {
-      event.preventDefault();
-      return apply("act");
-    }
-    const intent = KEY_INTENTS[event.key];
-    if (!intent || panel.contains(target)) return;
-    event.preventDefault();
-    apply(intent);
-  });
-  dialog.addEventListener("cancel", (event) => {
-    event.preventDefault();
-    apply("back");
-  });
-
-  entry.addEventListener("click", () => {
-    challenges = undefined;
-    passport = undefined;
-    shownPanel = undefined;
-    lastInsets = "";
-    shownPlate = undefined;
-    setText(status, "");
-    dialog.returnValue = "";
-    audio = new GameAudio();
-    audio.start();
-    menu = enterCategory(context(), menu.category);
-    shownBalance = shop.balance;
-    setText(balance, balanceText(shop.balance));
-    if (preview?.parentNode) {
-      previewHome = { parent: preview.parentNode, next: preview.nextSibling };
-      stage.append(preview);
-    }
-    dialog.classList.toggle("is-entering", !reducedMotion());
-    const view = render();
-    dialog.showModal();
-    if (previewHome) onShowroom(true);
-    navigationOwner(view).focus();
-    window.addEventListener("resize", measure);
-  });
-  dialog.addEventListener("animationend", (event) => {
-    if (event.target !== rail) return;
-    dialog.classList.remove("is-entering");
-    measure();
-  });
-  close.addEventListener("click", () => dialog.close());
-  dialog.addEventListener("close", () => {
-    window.removeEventListener("resize", measure);
-    cancelAnimationFrame(balanceFrame);
-    clearStamp();
-    lastTryOn = undefined;
-    lastFocus = undefined;
-    onTryOn(undefined);
-    if (preview && previewHome) {
-      previewHome.parent.insertBefore(preview, previewHome.next);
-      previewHome = undefined;
-      onShowroom(false);
-    }
-    audio?.dispose();
-    audio = undefined;
-    if (dialog.returnValue !== "register") entry.focus();
-  });
-
+  shownBalance = shop.balance;
   showBalance();
+  render();
   void loadShop();
   return {
-    entry,
-    dialog,
+    element,
     receive(state) {
       accept(state);
       showBalance();
-      if (dialog.open) render();
+      render();
+    },
+    focus() {
+      navigationOwner(menuView(context(), menu)).focus();
+      scheduleMeasure();
+    },
+    home() {
+      menu = { ...menu, level: "home", entry: "drive" };
+      render();
+    },
+    starting(on) {
+      launching = on;
+      render();
+    },
+    dispose() {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", wake, true);
+      window.removeEventListener("pointerdown", wake, true);
+      window.removeEventListener("resize", scheduleMeasure);
+      resizes.disconnect();
+      cancelAnimationFrame(balanceFrame);
+      cancelAnimationFrame(measureFrame);
+      clearStamp();
+      audio?.dispose();
+      audio = undefined;
     },
   };
 }
