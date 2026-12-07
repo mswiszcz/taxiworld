@@ -278,7 +278,7 @@ function cabTiles({ picker, shop }: MenuContext): Tile[] {
       view: {
         action: owned ? "equip" : short ? "short" : "buy",
         status: owned ? "Owned" : short ? shortStatus(price, shop.balance) : "",
-        price: formatCoins(price),
+        price: owned ? "" : formatCoins(price),
       },
       equipped: car === picker.driving,
       swatch: CARS[car].color,

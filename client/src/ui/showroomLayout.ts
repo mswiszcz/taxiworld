@@ -1,5 +1,7 @@
 import type { SafeArea } from "../render/showroomShots.ts";
 
+const WIDE = 0.6;
+
 interface Box {
   left: number;
   top: number;
@@ -26,19 +28,19 @@ function fraction(value: number, total: number): number {
 
 export function safeInsets(
   root: HTMLElement,
-  regions: readonly (HTMLElement | null | undefined)[],
+  regions: readonly HTMLElement[],
 ): SafeArea {
   const width = root.clientWidth;
   const height = root.clientHeight;
   const boxes = regions
-    .filter((region): region is HTMLElement => Boolean(region))
     .map((region) => layoutBox(root, region))
     .filter((box) => box !== undefined);
-  const tops = boxes.filter((box) => box.top < height * 0.2 && box.bottom < height * 0.4);
-  const rest = boxes.filter((box) => !tops.includes(box));
-  const lefts = rest.filter((box) => box.right <= width / 2 && box.top < height * 0.7);
-  const rights = rest.filter((box) => box.left >= width / 2 && box.top < height * 0.7);
-  const bottoms = rest.filter((box) => !lefts.includes(box) && !rights.includes(box));
+  const across = boxes.filter((box) => box.right - box.left >= width * WIDE);
+  const sides = boxes.filter((box) => !across.includes(box));
+  const lefts = sides.filter((box) => box.left + box.right < width);
+  const rights = sides.filter((box) => !lefts.includes(box));
+  const tops = across.filter((box) => box.top + box.bottom < height);
+  const bottoms = across.filter((box) => !tops.includes(box));
   return {
     left: fraction(Math.max(0, ...lefts.map((box) => box.right)), width),
     right: fraction(width - Math.min(width, ...rights.map((box) => box.left)), width),

@@ -16,7 +16,7 @@
     "chips chips chips"
     "strip strip strip"
     "foot foot foot";
-  grid-template-columns: minmax(200px, 260px) minmax(0, 1fr) minmax(270px, 340px);
+  grid-template-columns: minmax(240px, 320px) minmax(0, 1fr) minmax(270px, 340px);
   grid-template-rows: auto auto minmax(0, 1fr) auto auto auto auto;
   height: 100dvh;
   min-height: 0;
@@ -60,7 +60,7 @@
   opacity: 0.6;
 }
 
-.showroom-screen:is([data-level="rail"], [data-level="strip"]) .showroom-home,
+.showroom-screen:not([data-level="home"]) .showroom-home,
 .showroom-screen:not([data-level="rail"], [data-level="strip"]) .garage-rail,
 .showroom-screen:not([data-level="home"]) .home-card,
 .showroom-screen:not([data-level="home"]) .garage-banner,
@@ -133,7 +133,7 @@
   color: var(--ink);
   cursor: pointer;
   display: flex;
-  font: italic 400 clamp(17px, 2.8vh, 24px) var(--display);
+  font: italic 400 clamp(17px, 2.6vh, 23px) var(--display);
   gap: 10px;
   letter-spacing: 0.02em;
   min-height: 44px;
@@ -141,6 +141,7 @@
   text-align: left;
   text-transform: uppercase;
   transform: skewX(var(--slant));
+  white-space: nowrap;
 }
 
 .showroom-entry:hover {
@@ -203,7 +204,7 @@
   box-shadow: 0 6px 0 rgba(10, 6, 30, 0.6);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 14px;
   grid-area: card;
   max-height: 100%;
   min-height: 0;
@@ -819,9 +820,11 @@
   background: var(--glass-strong);
   border: var(--edge);
   border-top: 5px solid var(--cyan);
+  align-self: start;
   grid-column: 2 / 4;
   grid-row: 3 / 6;
   justify-self: end;
+  max-height: 100%;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
@@ -1111,10 +1114,6 @@ html.touch .garage-chip {
       "foot";
   }
 
-  .showroom-screen:not([data-level="home"]) .showroom-home {
-    display: none;
-  }
-
   .showroom-screen[data-level="home"] .garage-balance {
     display: none;
   }
@@ -1319,6 +1318,11 @@ html.touch .garage-chip {
   .garage-card-name {
     align-self: center;
     font-size: 20px;
+    overflow-wrap: anywhere;
+  }
+
+  .garage-state-short {
+    display: none;
   }
 
   .garage-card-note,
@@ -1366,8 +1370,8 @@ html.touch .garage-chip {
   }
 
   .showroom-screen {
-    --tile-w: 96px;
-    --tile-h: 64px;
+    --tile-w: 104px;
+    --tile-h: 68px;
     gap: 4px 10px;
     grid-template-columns: auto minmax(0, 1fr) minmax(190px, 230px);
     padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
@@ -1410,7 +1414,7 @@ html.touch .garage-chip {
     align-content: start;
     display: grid;
     gap: 4px;
-    grid-template-columns: repeat(2, 118px);
+    grid-template-columns: repeat(2, 132px);
     margin-top: 0;
     padding-left: 4px;
   }
@@ -1418,7 +1422,9 @@ html.touch .garage-chip {
   .showroom-entry {
     font-size: 13px;
     gap: 6px;
+    line-height: 1;
     padding: 2px 8px;
+    white-space: normal;
   }
 
   .showroom-entry .garage-icon {
@@ -1532,11 +1538,14 @@ html.touch .garage-chip {
     font-size: 11px;
   }
 
-  .garage-swatch,
-  .garage-cab-art {
+  .garage-swatch {
     font-size: 14px;
     height: 20px;
     width: 34px;
+  }
+
+  .garage-cab-art {
+    display: none;
   }
 
   .garage-card {
@@ -1570,7 +1579,7 @@ html.touch .garage-chip {
 
   .garage-panel {
     grid-row: 3 / -2;
-    width: min(460px, 60vw);
+    width: min(460px, 52vw);
   }
 
   .garage-plate label,

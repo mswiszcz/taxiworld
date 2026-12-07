@@ -351,10 +351,23 @@ export function garage(options: GarageOptions): Garage {
     panels.element,
     homeCard,
     cta,
-    back,
     options.banner,
-    el("div", { class: "showroom-foot" }, options.footer, hints),
+    el("div", { class: "showroom-foot" }, back, options.footer, hints),
   );
+
+  const regions = [
+    top,
+    cta,
+    homeMenu,
+    rail,
+    chipRow,
+    strip,
+    card,
+    panels.element,
+    homeCard,
+    options.banner,
+    element.querySelector<HTMLElement>(".showroom-foot"),
+  ].filter((region) => region !== null && region !== undefined);
 
   function context(): MenuContext {
     const view = picker();
@@ -593,17 +606,16 @@ export function garage(options: GarageOptions): Garage {
   }
 
   function renderHome(view: MenuView): void {
-    const shown = new Set(view.home);
-    for (const entry of view.home)
-      if (!homeButtons.has(entry)) homeButtons.set(entry, homeButton(entry));
-    homeMenu.replaceChildren(...view.home.map((entry) => homeButtons.get(entry)!));
+    if (homeButtons.size === 0) {
+      for (const entry of view.home) homeButtons.set(entry, homeButton(entry));
+      homeMenu.append(...homeButtons.values());
+    }
     const cab = picker();
     const drive = homeButtons.get("drive")!;
     const label = drive.querySelector(".showroom-entry-label") as HTMLElement;
     setText(label, options.party ? "Join party" : cab.driveLabel);
     drive.classList.toggle("is-standin", !options.party && cab.selected !== cab.driving);
     for (const [entry, button] of homeButtons) {
-      if (!shown.has(entry)) continue;
       const current = entry === view.entry;
       button.tabIndex = current ? 0 : -1;
       button.classList.toggle("is-current", current && view.level !== "home");
@@ -878,20 +890,7 @@ export function garage(options: GarageOptions): Garage {
 
   function measure(): void {
     if (!element.isConnected) return;
-    const insets = safeInsets(element, [
-      top,
-      cta,
-      homeMenu,
-      rail,
-      chipRow,
-      strip,
-      card,
-      panels.element,
-      homeCard,
-      back,
-      options.banner,
-      element.querySelector<HTMLElement>(".showroom-foot"),
-    ]);
+    const insets = safeInsets(element, regions);
     const key = JSON.stringify(insets);
     if (key === lastInsets) return;
     lastInsets = key;
@@ -925,6 +924,12 @@ export function garage(options: GarageOptions): Garage {
     apply(intent);
   }
 
+  homeMenu.addEventListener("focusin", (event) => {
+    const entry = [...homeButtons].find(([, button]) => button === event.target)?.[0];
+    if (!entry || entry === menu.entry || menu.level !== "home") return;
+    menu = { ...menu, entry };
+    render();
+  });
   action.addEventListener("click", actOnCard);
   back.addEventListener("click", () => apply("back"));
   plateForm.addEventListener("submit", (event) => {
@@ -939,7 +944,7 @@ export function garage(options: GarageOptions): Garage {
   window.addEventListener("pointerdown", wake, true);
   window.addEventListener("resize", scheduleMeasure);
   const resizes = new ResizeObserver(scheduleMeasure);
-  resizes.observe(element);
+  for (const region of [element, ...regions]) resizes.observe(region);
 
   shownBalance = shop.balance;
   showBalance();
