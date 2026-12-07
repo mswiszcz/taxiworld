@@ -15,13 +15,12 @@ export interface FxPool {
 
 export interface PoolOptions {
   rank?: number;
-  lasting?: boolean;
 }
 
 export interface PoolReport extends FxCost {
   label: string;
-  gameplay: boolean;
-  category: FxCategory | "gameplay";
+  measured: boolean;
+  category: FxCategory | "measured";
   state: PoolState;
   fixed: FxCost;
 }
@@ -32,7 +31,6 @@ interface Pool extends FxPool {
   readonly live: FxCost;
   readonly order: number;
   readonly forced: boolean;
-  readonly lasting: boolean;
   until: number;
 }
 
@@ -49,7 +47,7 @@ const isLive = (cost: FxCost): boolean => cost.calls > 0 || cost.triangles > 0;
 
 export class FxDirector {
   private readonly pools: Pool[] = [];
-  private readonly gameplay: Measured[] = [];
+  private readonly measured: Measured[] = [];
   private readonly options: CostOptions;
   private readonly held: FxCost = { calls: 0, triangles: 0 };
   private clock = 0;
@@ -65,7 +63,7 @@ export class FxDirector {
     category: FxCategory,
     object: Object3D,
     label = object.type,
-    { rank = 0, lasting = false }: PoolOptions = {},
+    { rank = 0 }: PoolOptions = {},
   ): FxPool {
     const pool: Pool = {
       label,
@@ -75,7 +73,6 @@ export class FxDirector {
       live: { calls: 0, triangles: 0 },
       order: FX_PRIORITY.indexOf(category) * RANKS + rank,
       forced: FORCED.has(category),
-      lasting,
       state: "idle",
       until: 0,
     };
@@ -85,7 +82,7 @@ export class FxDirector {
   }
 
   measure(object: Object3D, label = object.type): void {
-    this.gameplay.push({ label, object, cost: { calls: 0, triangles: 0 } });
+    this.measured.push({ label, object, cost: { calls: 0, triangles: 0 } });
   }
 
   ask(handle: FxPool, as: FxCategory = handle.category): boolean {
@@ -102,7 +99,7 @@ export class FxDirector {
 
   resolve(dt = 0): void {
     this.clock += dt;
-    for (const { object, cost } of this.gameplay) liveCost(object, cost, this.options);
+    for (const { object, cost } of this.measured) liveCost(object, cost, this.options);
     for (const pool of this.pools) {
       liveCost(pool.object, pool.live, this.options);
       if (isLive(pool.live)) {
@@ -124,16 +121,16 @@ export class FxDirector {
   report(): PoolReport[] {
     const effects = this.pools.map(({ label, category, live, state, cost }) => ({
       label,
-      gameplay: false,
+      measured: false,
       category,
       ...live,
       state,
       fixed: { ...cost },
     }));
-    const objects = this.gameplay.map(({ label, cost }) => ({
+    const objects = this.measured.map(({ label, cost }) => ({
       label,
-      gameplay: true,
-      category: "gameplay" as const,
+      measured: true,
+      category: "measured" as const,
       ...cost,
       state: "reserved" as const,
       fixed: { ...cost },
@@ -144,10 +141,9 @@ export class FxDirector {
   private fits(pool: Pool): boolean {
     let calls = pool.cost.calls;
     let triangles = pool.cost.triangles;
-    let above = true;
     for (const other of this.pools) {
-      if (other === pool) above = false;
-      if (other === pool || other.state === "idle" || !(above || other.lasting)) continue;
+      if (other === pool) break;
+      if (other.state === "idle") continue;
       calls += other.cost.calls;
       triangles += other.cost.triangles;
     }
@@ -165,7 +161,7 @@ export class FxDirector {
     }
     for (let i = this.pools.length - 1; i >= 0 && this.over(held); i--) {
       const pool = this.pools[i]!;
-      if (pool === granted || pool.state !== "reserved" || pool.forced || pool.lasting) continue;
+      if (pool === granted || pool.state !== "reserved" || pool.forced) continue;
       pool.state = "revoked";
       held.calls -= pool.cost.calls;
       held.triangles -= pool.cost.triangles;
