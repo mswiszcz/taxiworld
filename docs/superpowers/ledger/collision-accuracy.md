@@ -145,7 +145,7 @@ See `briefs/ca-T3-feedback.md`.
 | D1  | haiku  | docs from code                                                                 | RV      | running           | verify on report |
 | G   | lead   | gate on the merge result with current `main`                                   | D1      | pending           | —                |
 | F1  | opus   | review fixes: swept first touch, cheap reject, heading lead, flight end, tests | RV      | merged `f9e4ef65` | none             |
-| F2  | opus   | drive fixes: one bump per touching episode, braking-aware lead, despawn jump   | V1      | running           | verify on report |
+| F2  | opus   | drive fixes: one bump per touching episode, braking-aware lead, despawn jump   | V1      | merged `87a53a16` | none             |
 
 ## Drive on the box, `9582b34a` against base `6f9d0f5c` (London free roam, read-only probe)
 
@@ -156,6 +156,13 @@ See `briefs/ca-T3-feedback.md`.
 - Smoothness, 6,321 samples over 19 cars within 30 m: per-frame speed change median 0.08 m/s, 95th percentile 1.36, 99th 4.3. Defect: stopping cars slide back 0.4 to 1.1 m, six times in 150 s (F2 item 2). A knocked car jumps back about 1.5 m in its last frame (F2 item 3).
 - Brake lights not judged (cars seen from the front only). Console clean.
 - Outside this change: a traffic bus has the same body as every traffic car (radius 2.2), so its ends can be driven through. Not fixed; a per-variant traffic body is a separate task.
+
+### F2 results (`87a53a16`)
+
+- One bump per touching episode with a traffic car (`TrafficHits`).
+- Braking-aware lead: `TrafficBody.slowing`, `trafficAhead` used by `meetTraffic` and `TrafficLead`. Lane cars brake at 7 m/s² and accelerate at 2.5 m/s². Measured backward travel 0 m at 7 and at 3.5 m/s²; error 0.5 s after the stop 0.074 m and 0.037 m.
+- Left open: a lane car whose gap to its leader (a cab included) drops under 8 m stops in one tick on the server (`Traffic.nextSpeed`). The drawn car then slides back 1.68 m, error 0.52 m after 0.5 s. Only a finite braking rate on the server removes it, and that lets traffic run into a cab that cuts in: a gameplay decision for the user.
+- Despawn jump: the body left one snapshot before the delayed pose, so the car was drawn at the delayed pose for about 100 ms. The drawn car now keeps its last offset when the body is gone or more than 30 m away.
 
 ## Review of `9582b34a` (Opus): S1 1, S2 2, S3 6
 
@@ -181,3 +188,5 @@ See `briefs/ca-T3-feedback.md`.
 | F1  | opus   | impl   | 7 review fixes                      | 11 min    | clean    | resumed T1 worker; chose rewind, impulse, forward again over a plain rewind and said why                                                                                                                                                                                                                                    |
 | VF  | sonnet | verify | F1                                  | 2 min     | accurate | reran the done check (975 + 747), ran the S1 matrix wider than briefed, one naming S3 fixed by the lead at merge                                                                                                                                                                                                            |
 | V1  | opus   | drive  | box check with a read-only probe    | 30 min    | accurate | base comparison by the same method; found 3 defects tests did not: repeated bumps, backward slide, despawn jump                                                                                                                                                                                                             |
+| F2  | opus   | impl   | 3 drive fixes                       | 7 min     | clean    | resumed T2 worker; found the server's one-tick stop as the remaining cause and stayed in the fence                                                                                                                                                                                                                          |
+| D1  | haiku  | docs   | six doc files from code             | 6 min     | clean    | looks-wrong list: remote cab against traffic uses an assumed 11 m/s; cab footprint is 4.4 × 2.1 m in `worldView.ts`, 2.0 in the docs                                                                                                                                                                                        |
