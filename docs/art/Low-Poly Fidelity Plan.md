@@ -229,7 +229,7 @@ This is P0-09, P0-21, P1-09…P1-11 and P1-19.
   - A double-decker ≤ 2.9k with pane rows.
   - A shared 512² vehicle atlas.
   - Spinning, steering instanced wheels within 40 m.
-  - Done: cars 2,004–2,152 tris and the bus 2,424; one vehicle atlas at 512² (256² on low); one instanced wheel layer for the 24 nearest cars, within 40 m (25 m on low), one draw call in total. Busy-scene triangles grew by 8.8k on desktop and phone and 3.9k on low, measured before the inner rims were removed. See [[Vehicles and Characters#Traffic]].
+  - Done: cars 2,004–2,152 tris and the bus 2,424; one vehicle atlas at 512² (256² on low); one instanced wheel layer for the 24 nearest cars, within 40 m (25 m on low), one draw call in total. Busy-scene triangles grew by 7.1k on desktop and 3.1k on low (limit 40k). Not yet run on a real phone. See [[Vehicles and Characters#Traffic]].
   - (VC-23…25; vehicles T8.)
 - [ ] **5.6 Cab atlas and decals.** A 1024² neutral atlas with paint and decal masks, and checker as texture (saves about 600 tris). An optional original livery slot (VC-20, 32; vehicles T9).
 - [ ] **5.7 Rival driver gestures.** Remote drivers become H1 instanced figures, no longer baked into the remote cab geometry (VC-26; vehicles T10).

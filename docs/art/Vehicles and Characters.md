@@ -162,15 +162,18 @@ Near traffic cars draw their wheels from one instanced layer. The baked wheels o
 - Steer: the front wheels turn by `atan(wheelbase × yaw rate / speed)`, clamped to ±0.55 rad and smoothed over 0.2 s. Below 1 m/s they stay straight.
 - A car that leaves range and comes back starts its wheels from zero.
 
-Measured on the homelab GPU with the dev camera at 1600 × 900, from base `0f37ed81` to `90f402f2`. The inner rims were removed after that run, so the current triangle growth is smaller than these figures and is not re-measured:
+Measured on the homelab GPU with the dev camera at 1600 × 900, from base `0f37ed81` to `e2b46a87` (phone was not re-measured at the final commit):
 
-| Profile | Draw calls (traffic preset) | Triangles (traffic preset) |
-| ------- | --------------------------- | -------------------------- |
-| desktop | 213 → 214                   | 1,201,078 → 1,209,902      |
-| phone   | 191 → 192                   | 890,063 → 898,887          |
-| low     | 131 → 131                   | 606,722 → 610,614          |
+| View      | Profile | Draw calls | Triangles             |
+| --------- | ------- | ---------- | --------------------- |
+| traffic   | desktop | 213 → 214  | 1,201,078 → 1,208,150 |
+| car close | desktop | 194 → 195  | 757,731 → 766,715     |
+| bus close | desktop | 163 → 164  | 950,401 → 959,089     |
+| traffic   | low     | 131 → 131  | 606,722 → 609,854     |
+| car close | low     | 116 → 117  | 426,913 → 431,957     |
+| bus close | low     | 79 → 80    | 421,822 → 425,762     |
 
-Close views add one draw call on every profile. None of this has run on a real phone. The in-game sheets are `docs/art/fidelity/phase5/traffic-roster-ingame.jpg` (base left, head right) and `traffic-roster-before.jpg`; the Blender contact sheet is `traffic-roster-cars.jpg` in the same folder.
+The low traffic preset has no car within 25 m, so the wheel layer draws nothing there. Close views add one draw call on every profile. None of this has run on a real phone. The in-game sheets are `docs/art/fidelity/phase5/traffic-roster-ingame.jpg` (base left, head right) and `traffic-roster-before.jpg`; the Blender contact sheet is `traffic-roster-cars.jpg` in the same folder.
 
 ## Crowds and customers
 
