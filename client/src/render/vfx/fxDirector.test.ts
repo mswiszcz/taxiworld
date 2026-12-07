@@ -68,31 +68,22 @@ describe("FxDirector", () => {
   });
 
   describe("with a lower pool asking", () => {
-    it("refuses it when the higher ones hold the room", () => {
+    it("refuses it when higher ones hold room", () => {
       const director = new FxDirector({ calls: 1, triangles: 10_000 }, false);
       director.ask(director.pool("boost", box()));
       expect(director.ask(director.pool("drift", quiet()))).toBe(false);
     });
   });
 
-  describe("with a lasting pool below", () => {
-    it("counts its room as taken", () => {
-      const director = new FxDirector({ calls: 1, triangles: 10_000 }, false);
-      director.ask(director.pool("drift", box(), "skids", { rank: 2, lasting: true }));
-      expect(director.ask(director.pool("drift", quiet(), "sparks", { rank: 1 }))).toBe(false);
-    });
-  });
-
   describe("with a higher pool asking", () => {
     const crowded = () => {
-      const director = new FxDirector({ calls: 3, triangles: 10_000 }, false);
+      const director = new FxDirector({ calls: 2, triangles: 10_000 }, false);
       const smoke = director.pool("drift", box(), "smoke", { rank: 0 });
       const sparks = director.pool("drift", box(), "sparks", { rank: 1 });
-      const skids = director.pool("drift", box(), "skids", { rank: 2, lasting: true });
       const rings = director.pool("ambient", box(), "rings");
       const flame = director.pool("boost", quiet(), "flame");
-      [smoke, skids, rings].forEach((pool) => director.ask(pool));
-      return { director, smoke, sparks, skids, rings, flame };
+      [smoke, rings].forEach((pool) => director.ask(pool));
+      return { director, smoke, sparks, rings, flame };
     };
 
     it("grants it at once", () => {
@@ -101,21 +92,54 @@ describe("FxDirector", () => {
     });
 
     it("revokes the lowest priority first", () => {
-      const { director, flame, smoke, skids, rings } = crowded();
+      const { director, flame, smoke, rings } = crowded();
       director.ask(flame);
-      expect(states([smoke, skids, rings])).toEqual(["reserved", "reserved", "revoked"]);
+      expect(states([smoke, rings])).toEqual(["reserved", "revoked"]);
     });
 
-    it("then the lowest rank, past a lasting one", () => {
-      const { director, flame, smoke, sparks, skids, rings } = crowded();
+    it("then the lowest rank", () => {
+      const { director, flame, smoke, sparks, rings } = crowded();
       director.ask(sparks);
       director.ask(flame);
-      expect(states([smoke, sparks, skids, rings])).toEqual([
-        "reserved",
-        "revoked",
-        "reserved",
-        "revoked",
-      ]);
+      expect(states([smoke, sparks, rings])).toEqual(["reserved", "revoked", "revoked"]);
+    });
+  });
+
+  describe("with a higher pool empty in its hold", () => {
+    const held = () => {
+      const director = new FxDirector({ calls: 1, triangles: 10_000 }, false);
+      const sparks = director.pool("drift", quiet(), "sparks");
+      director.ask(sparks);
+      director.resolve(STEP);
+      return { director, sparks, debris: director.pool("ambient", quiet(), "debris") };
+    };
+
+    it("yields it to a lower asker", () => {
+      const { director, sparks, debris } = held();
+      expect(director.ask(debris)).toBe(true);
+      expect(sparks.state).toBe("idle");
+    });
+
+    it("keeps it when asked this frame", () => {
+      const { director, sparks, debris } = held();
+      director.ask(sparks);
+      expect(director.ask(debris)).toBe(false);
+    });
+
+    it("revokes the lower one when asked again", () => {
+      const { director, sparks, debris } = held();
+      director.ask(debris);
+      expect(director.ask(sparks)).toBe(true);
+      expect(debris.state).toBe("revoked");
+    });
+  });
+
+  describe("with a higher pool still drawing", () => {
+    it("never yields it", () => {
+      const director = new FxDirector({ calls: 1, triangles: 10_000 }, false);
+      director.ask(director.pool("drift", box(), "sparks"));
+      director.resolve(STEP);
+      expect(director.ask(director.pool("ambient", quiet(), "debris"))).toBe(false);
     });
   });
 
@@ -261,12 +285,12 @@ describe("FxDirector", () => {
       director.resolve();
       const report = director.report();
       expect(report.find((entry) => entry.label === "route")).toMatchObject({
-        gameplay: true,
+        measured: true,
         calls: 1,
         triangles: BOX_TRIANGLES,
       });
       expect(report.find((entry) => entry.label === "flame")).toMatchObject({
-        gameplay: false,
+        measured: false,
         state: "reserved",
         fixed: { calls: 1, triangles: BOX_TRIANGLES },
       });

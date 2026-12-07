@@ -75,7 +75,7 @@ interface CameraStats {
   dressing: DressingStats;
   fxInstances: number;
   fxMeshes: MeshCost[];
-  fxClaims: PoolReport[];
+  fxPools: PoolReport[];
   gpu: PassTimes | undefined;
 }
 
@@ -333,7 +333,7 @@ async function start(): Promise<void> {
       dressing,
       fxInstances: staged?.count() ?? 0,
       fxMeshes: staged ? fxMeshes(staged.root, quality.shadowMapSize > 0) : [],
-      fxClaims: staged?.claims() ?? [],
+      fxPools: staged?.pools() ?? [],
       gpu: timer?.times,
     };
     const search = cameraSearch(params);

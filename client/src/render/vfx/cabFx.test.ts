@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CabFxTracker, ONSET_WAIT_SECONDS, OnsetGate, type CabFxInput } from "./cabFx.ts";
+import { CabFxTracker, type CabFxInput } from "./cabFx.ts";
 
 const cruising: CabFxInput = {
   speed: 10,
@@ -190,72 +190,6 @@ describe("CabFxTracker", () => {
       tracker.update({ ...cruising, turbo: true }, DT);
       tracker.reset();
       expect(tracker.update({ ...cruising, turbo: true }, DT).onset).toBe(true);
-    });
-  });
-});
-
-describe("OnsetGate", () => {
-  const FRAME = 1 / 60;
-
-  describe("with the flame granted", () => {
-    it("fires on the onset frame", () => {
-      const gate = new OnsetGate();
-      gate.update(true, true, FRAME);
-      expect(gate.fired).toBe(true);
-      expect(gate.pending).toBe(false);
-    });
-
-    it("fires once", () => {
-      const gate = new OnsetGate();
-      gate.update(true, true, FRAME);
-      gate.update(false, true, FRAME);
-      expect(gate.fired).toBe(false);
-    });
-  });
-
-  describe("with the flame refused", () => {
-    it("waits", () => {
-      const gate = new OnsetGate();
-      gate.update(true, false, FRAME);
-      expect(gate.fired).toBe(false);
-      expect(gate.pending).toBe(true);
-    });
-
-    it("fires the frame it is granted", () => {
-      const gate = new OnsetGate();
-      gate.update(true, false, FRAME);
-      gate.update(false, false, FRAME);
-      gate.update(false, true, FRAME);
-      expect(gate.fired).toBe(true);
-    });
-
-    it("fires without it after the wait", () => {
-      const gate = new OnsetGate();
-      gate.update(true, false, FRAME);
-      let frames = 0;
-      while (!gate.fired && frames < 60) {
-        gate.update(false, false, FRAME);
-        frames++;
-      }
-      expect(frames * FRAME).toBeCloseTo(ONSET_WAIT_SECONDS, 1);
-    });
-  });
-
-  describe("without an onset", () => {
-    it("never fires", () => {
-      const gate = new OnsetGate();
-      gate.update(false, true, FRAME);
-      expect(gate.fired).toBe(false);
-    });
-  });
-
-  describe("when reset", () => {
-    it("drops a waiting onset", () => {
-      const gate = new OnsetGate();
-      gate.update(true, false, FRAME);
-      gate.reset();
-      gate.update(false, true, FRAME);
-      expect(gate.fired).toBe(false);
     });
   });
 });

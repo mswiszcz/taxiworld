@@ -89,7 +89,7 @@ export interface FxContext {
 
 export interface StagedFx {
   root: Group;
-  claims(): PoolReport[];
+  pools(): PoolReport[];
   boostGrade: number;
   count(): number;
   dispose(): void;
@@ -114,11 +114,10 @@ function parked(seconds: number): Beat[] {
 function beats(fx: FxStage, aloft: boolean): Beat[] {
   switch (fx) {
     case "drift":
-      return approach(DRIFT.seconds, DRIFT.speed, () => ({
-        ...PARKED,
-        speed: DRIFT.speed,
-        drifting: true,
-      }));
+    case "topdrift": {
+      const speed = fx === "drift" ? DRIFT.speed : PARKED.topSpeed;
+      return approach(DRIFT.seconds, speed, () => ({ ...PARKED, speed, drifting: true }));
+    }
     case "boost":
       return approach(BOOST.seconds, BOOST.speed, (i) => ({
         ...PARKED,
@@ -394,7 +393,7 @@ export function stageFx(fx: FxStage, context: FxContext): StagedFx {
   effects.director.resolve();
   return {
     root,
-    claims: () => effects.director.report(),
+    pools: () => effects.director.report(),
     boostGrade: fx === "boost" || fx === "all" ? 1 : 0,
     count: () => effects.count + particles.count,
     dispose: () => upkeep.disposers.forEach((dispose) => dispose()),

@@ -19,7 +19,6 @@ import type { PoolReport } from "./fxDirector.ts";
 import type { RemoteSource } from "./remoteTrails.ts";
 
 const STEP = 1 / 60;
-const LOW_PUFF_TRIANGLES = 32;
 const FLAME_CALLS = 2;
 
 const drifting: CabFx = {
@@ -85,16 +84,6 @@ describe("CabEffects smoke", () => {
   describe("when drifting", () => {
     it("trails clumps behind the cab", () => {
       expect(smokeAfter(false, drifting, 0.5)).toBeGreaterThan(0);
-    });
-  });
-
-  describe("with heavy smoke on a low profile", () => {
-    it("fills the triangle budget and no more", () => {
-      const heavy = { ...drifting, sparkRate: 0, smokeRate: 600 };
-      const { triangles } = selectQuality(LOW).fxBudget;
-      const puffs = play(effectsFor(false, LOW), heavy, 1);
-      expect(puffs).toBeLessThanOrEqual(Math.floor(triangles / LOW_PUFF_TRIANGLES));
-      expect(puffs).toBeGreaterThan(triangles / LOW_PUFF_TRIANGLES / 2);
     });
   });
 
@@ -614,7 +603,7 @@ describe("CabEffects reservations", () => {
   const cosmetic = (effects: CabEffects) => {
     const total = { calls: 0, triangles: 0, tail: false };
     for (const entry of effects.director.report()) {
-      if (entry.gameplay) continue;
+      if (entry.measured) continue;
       total.calls += entry.calls;
       total.triangles += entry.triangles;
       if (entry.state === "revoked" && entry.calls > 0) total.tail = true;
@@ -626,7 +615,7 @@ describe("CabEffects reservations", () => {
     const drive = () => {
       const effects = effectsOn(device);
       const moving = { ...pose };
-      const trace = { lag: 0, sparks: Infinity, shrank: false };
+      const trace = { lag: 0, sparks: Infinity, shrank: false, fullest: 0 };
       let marks = 0;
       for (let frame = 0; frame < 6 / STEP; frame++) {
         moving.x += TOP_SPEED * STEP;
@@ -634,6 +623,7 @@ describe("CabEffects reservations", () => {
         if (frame * STEP < 0.5) continue;
         trace.lag = Math.max(trace.lag, moving.x - 1.25 - frontPuff(smokeOf(effects)));
         trace.sparks = Math.min(trace.sparks, sparksOf(effects));
+        trace.fullest = Math.max(trace.fullest, smokeOf(effects).count);
         const now = skidMarksOf(effects);
         trace.shrank ||= now < marks;
         marks = now;
@@ -651,6 +641,71 @@ describe("CabEffects reservations", () => {
 
     it("never drops the skid history", () => {
       expect(drive().shrank).toBe(false);
+    });
+
+    it("leaves room for a whole spawn", () => {
+      expect(drive().fullest + 5).toBeLessThanOrEqual(selectQuality(device).fxPools.smoke);
+    });
+  });
+
+  describe.each(PROFILES)("with a landing after a drift on %s", (_name, device) => {
+    it("throws its road chunks", () => {
+      const effects = effectsOn(device);
+      const moving = { ...pose };
+      const step = (fx: CabFx) => {
+        moving.x += TOP_SPEED * STEP;
+        effects.update(moving, fx, STEP, camera, 900);
+      };
+      for (let t = 0; t < 2; t += STEP) step(topDrift);
+      for (let t = 0; t < 3; t += STEP) step(quiet);
+      for (let t = 0; t < 0.7; t += STEP) step({ ...quiet, airborne: true, trailReach: 10 });
+      step({ ...quiet, landedAfter: 0.7 });
+      expect(effects.debris.count).toBeGreaterThan(0);
+    });
+  });
+
+  describe.each(PROFILES)("with a hop straight out of a drift on %s", (_name, device) => {
+    it.each([0.4, 0.7])("throws chunks after %s s of air", (air) => {
+      const effects = effectsOn(device);
+      const moving = { ...pose };
+      const step = (fx: CabFx) => {
+        moving.x += TOP_SPEED * STEP;
+        effects.update(moving, fx, STEP, camera, 900);
+      };
+      for (let t = 0; t < 2; t += STEP) step(topDrift);
+      for (let t = 0; t < air; t += STEP) step({ ...quiet, airborne: true, trailReach: 10 });
+      step({ ...quiet, landedAfter: air });
+      expect(effects.debris.count).toBeGreaterThan(0);
+    });
+  });
+
+  describe.each(PROFILES)("with a drift at any speed on %s", (_name, device) => {
+    it.each([0.2, 0.5, 1])("lays whole clumps at %s of top", (share) => {
+      const effects = effectsOn(device);
+      play(effects, { ...topDrift, smokeRate: 12 + 22 * share, sparkRate: 0 }, 0.3);
+      const puffs = smokeOf(effects).count;
+      expect(puffs).toBeGreaterThan(0);
+      expect(puffs % 5).toBe(0);
+    });
+  });
+
+  describe.each(PROFILES)("with a boosted drift on %s", (_name, device) => {
+    it("holds smoke, sparks, flame and trails", () => {
+      const effects = effectsOn(device);
+      play(effects, { ...topDrift, boost: true, trailReach: 10 }, 2);
+      const held = ["smoke", "sparks", "flame", "trails"].map((label) => poolOf(effects, label));
+      expect(held.map((entry) => entry.state)).toEqual(Array(4).fill("reserved"));
+    });
+  });
+
+  describe.each(PROFILES)("with every forced pool alive on %s", (_name, device) => {
+    it("still pops the flame at the onset", () => {
+      const effects = effectsOn(device);
+      effects.dropoffBurst(0, 0, 0);
+      effects.confetti(0, 0, 0, 1);
+      effects.pickupBurst(0, 0, 0);
+      play(effects, { ...quiet, boost: true, onset: true }, STEP);
+      expect(effects.flamePop).toBe(1);
     });
   });
 
@@ -682,10 +737,10 @@ describe("CabEffects reservations", () => {
     });
   });
 
-  describe("with a delivery in a boosted drift on low", () => {
+  describe.each(PROFILES)("with a delivery in a boosted drift on %s", (_name, device) => {
     const boostedDrift = { ...topDrift, boost: true, trailReach: 10 };
     const deliver = () => {
-      const effects = effectsOn(LOW);
+      const effects = effectsOn(device);
       const moving = { ...pose };
       const step = () => {
         moving.x += TOP_SPEED * STEP;
@@ -698,7 +753,7 @@ describe("CabEffects reservations", () => {
       return { effects, step };
     };
 
-    it("revokes only the sparks", () => {
+    it("keeps every boost and drift pool", () => {
       const { effects } = deliver();
       const states = Object.fromEntries(
         effects.director.report().map((entry) => [entry.label, entry.state]),
@@ -710,17 +765,17 @@ describe("CabEffects reservations", () => {
         flame: "reserved",
         trails: "reserved",
         smoke: "reserved",
-        sparks: "revoked",
-        skids: "reserved",
+        sparks: "reserved",
       });
     });
 
-    it("is inside the budget once they end", () => {
+    it("stays inside the budget", () => {
       const { effects, step } = deliver();
+      const { fxBudget } = selectQuality(device);
       for (let t = 0; t < 0.3; t += STEP) step();
       const { calls, triangles } = cosmetic(effects);
-      expect(calls).toBeLessThanOrEqual(8);
-      expect(triangles).toBeLessThanOrEqual(3000);
+      expect(calls).toBeLessThanOrEqual(fxBudget.calls);
+      expect(triangles).toBeLessThanOrEqual(fxBudget.triangles);
     });
   });
 
@@ -793,34 +848,8 @@ describe("CabEffects reservations", () => {
       play(effects, { ...topDrift, boost: true, trailReach: 10 }, 0.5);
       effects.expire();
       expect(
-        effects.director.report().every((entry) => entry.gameplay || entry.state === "idle"),
+        effects.director.report().every((entry) => entry.measured || entry.state === "idle"),
       ).toBe(true);
-    });
-  });
-
-  describe("with a boost onset held back", () => {
-    const held = () => {
-      const effects = effectsOn(DESKTOP, { calls: 2, triangles: 12_000 });
-      effects.dropoffBurst(0, 0, 0);
-      effects.confetti(0, 0, 0, 1);
-      play(effects, { ...quiet, boost: true, onset: true }, STEP);
-      return effects;
-    };
-
-    it("waits while the flame is refused", () => {
-      expect(held().boostPending).toBe(true);
-    });
-
-    it("drops it on a respawn", () => {
-      const effects = held();
-      effects.teleported();
-      expect(effects.boostPending).toBe(false);
-    });
-
-    it("drops it on a lesson restart", () => {
-      const effects = held();
-      effects.expire();
-      expect(effects.boostPending).toBe(false);
     });
   });
 
@@ -828,6 +857,7 @@ describe("CabEffects reservations", () => {
     it("starts with nothing reserved", () => {
       const states = effectsOn(LOW)
         .director.report()
+        .filter((entry) => !entry.measured)
         .map((entry) => entry.state);
       expect(new Set(states)).toEqual(new Set(["idle"]));
     });

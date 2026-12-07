@@ -5,7 +5,7 @@ import { ChunkPool } from "../chunks.ts";
 import type { Particles } from "../particles.ts";
 import type { QualityProfile } from "../quality.ts";
 import type { Chunk } from "../shatter.ts";
-import { OnsetGate, type CabFx } from "./cabFx.ts";
+import type { CabFx } from "./cabFx.ts";
 import { BoostFlame } from "./boostFlame.ts";
 import { CheerPops } from "./cheerPops.ts";
 import { FxDirector, type FxPool } from "./fxDirector.ts";
@@ -44,6 +44,8 @@ const LANDING_FLATTEN = [1.3, 0.6, 1.3] as const;
 const LEAN_PUFF = { desktop: false, phone: false, low: true } as const;
 const PUFF_SIZE = { desktop: 1, phone: 1.3, low: 1 } as const;
 const SMOKE_CLUMP = 5;
+const SMOKE_STEADY_LIFE = 0.86;
+const SMOKE_LIFE_FALLOFF = 1.3;
 const ROAD_CHUNK = "#7d8088";
 const CHUNK_MIN = 4;
 const CHUNK_BASE = 6;
@@ -133,16 +135,14 @@ export class CabEffects {
   private readonly trailPool: FxPool;
   private readonly smokePool: FxPool;
   private readonly sparkPool: FxPool;
-  private readonly skidPool: FxPool;
   private readonly ringPool: FxPool;
   private readonly debrisPool: FxPool;
   private readonly popPool: FxPool;
-  private readonly onset = new OnsetGate();
-  private ignited = false;
   private readonly scale: number;
   private readonly puffSize: number;
   private readonly smokeScale: number;
   private readonly smokeMotion: number;
+  private readonly smokeCeiling: number;
   private trailColor: string | undefined;
   private watched: Iterable<RemoteSource> = [];
   private watchedGround: (x: number, y: number, z: number) => number = (_x, _y, z) => z;
@@ -182,6 +182,7 @@ export class CabEffects {
       },
     });
     this.smokeMotion = reducedMotion ? CALM_SMOKE : 1;
+    this.smokeCeiling = quality.fxPools.smoke / (SMOKE_CLUMP * SMOKE_STEADY_LIFE);
     this.puffSize = PUFF_SIZE[quality.name];
     const coin = coinTexture();
     const confetti = confettiTexture();
@@ -217,10 +218,10 @@ export class CabEffects {
     this.trailPool = director.pool("boost", this.trails.mesh, "trails", { rank: 1 });
     this.smokePool = director.pool("drift", this.smoke.mesh, "smoke", { rank: 0 });
     this.sparkPool = director.pool("drift", this.streaks.mesh, "sparks", { rank: 1 });
-    this.skidPool = director.pool("drift", this.skids.mesh, "skids", { rank: 2, lasting: true });
     this.ringPool = director.pool("ambient", this.rings.mesh, "rings", { rank: 0 });
     this.debrisPool = director.pool("ambient", this.debris.mesh, "debris", { rank: 1 });
     this.popPool = director.pool("ambient", this.pops.points, "pops", { rank: 2 });
+    director.measure(this.skids.mesh, "skids");
     this.debris.admit = () => director.ask(this.debrisPool);
     this.pops.admit = () => director.ask(this.popPool);
     this.root.add(
@@ -246,19 +247,6 @@ export class CabEffects {
     return this.flame.pop;
   }
 
-  get boostOnset(): boolean {
-    return this.onset.fired;
-  }
-
-  get boostPending(): boolean {
-    return this.onset.pending;
-  }
-
-  ignite(fx: CabFx, dt: number): void {
-    this.ignited = true;
-    this.onset.update(fx.onset, fx.boost && this.director.ask(this.flamePool), dt);
-  }
-
   get count(): number {
     return (
       this.smoke.count +
@@ -276,13 +264,10 @@ export class CabEffects {
     const sin = Math.sin(pose.heading);
     const { exhaust, tail, wheel } = this.cab;
     const scale = this.bodyScale;
-    if (!this.ignited) this.ignite(fx, dt);
-    this.ignited = false;
     const burning = fx.boost && this.director.ask(this.flamePool);
     const trailReach = this.trailing(fx.trailReach);
     const smoking = fx.smokeRate > 0 && this.director.ask(this.smokePool);
     const sparking = fx.sparkRate > 0 && this.director.ask(this.sparkPool);
-    const skidding = fx.skidding && this.director.ask(this.skidPool);
 
     for (const side of [LEFT, RIGHT]) {
       const point = anchorPoint(
@@ -292,11 +277,13 @@ export class CabEffects {
         wheel[side]!.y * scale,
         this.wheels[side]!,
       );
-      if (skidding) this.skids.mark(side, point.x, point.y, point.z);
+      if (fx.skidding) this.skids.mark(side, point.x, point.y, point.z);
       else this.skids.lift(side);
     }
 
-    this.smokeDebt = smoking ? this.smokeDebt + fx.smokeRate * this.smokeScale * dt : 0;
+    const smokeRate = fx.smokeRate * this.smokeScale;
+    const life = Math.min(1, this.smokeCeiling / smokeRate) ** SMOKE_LIFE_FALLOFF;
+    this.smokeDebt = smoking ? this.smokeDebt + smokeRate * dt : 0;
     while (this.smokeDebt >= 1) {
       this.smokeDebt -= 1;
       const side = this.random() < 0.5 ? LEFT : RIGHT;
@@ -316,7 +303,7 @@ export class CabEffects {
           0.6 + this.random() * 0.8,
           (this.random() - 0.5) * 2 + sin * 1.5,
           SMOKE,
-          0.6 + this.random() * 0.3,
+          (0.6 + this.random() * 0.3) * life,
           0.7,
         );
       }
@@ -327,7 +314,7 @@ export class CabEffects {
     for (const side of [LEFT, RIGHT]) {
       anchorPoint(pose, exhaust[side]!, scale, exhaust[side]!.y * scale, this.exhausts[side]!);
     }
-    this.flame.update(this.flameTips, pose.heading, dt, burning, this.onset.fired && burning);
+    this.flame.update(this.flameTips, pose.heading, dt, burning, fx.onset && burning);
     if (fx.landedAfter > 0) {
       const strength = Math.min(1, fx.landedAfter / 1.5);
       this.dust(pose, strength);
@@ -399,7 +386,6 @@ export class CabEffects {
   }
 
   teleported(): void {
-    this.onset.reset();
     for (let ribbon = 0; ribbon < LOCAL_RIBBONS; ribbon++) this.trails.release(ribbon);
     this.skids.lift(0);
     this.skids.lift(1);
