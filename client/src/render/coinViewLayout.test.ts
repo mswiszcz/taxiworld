@@ -1,13 +1,6 @@
 import { COINS, type CoinSite } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
-import {
-  COIN_NEAR,
-  coinGlintSpot,
-  coinShown,
-  hasHoop,
-  hoopGlintSpots,
-  hoopShown,
-} from "./coinViewLayout.ts";
+import { COIN_RANGE, coinGlintSpot, coinShown, hasHoop, hoopGlintSpots } from "./coinViewLayout.ts";
 
 const site = (kind: CoinSite["kind"], coins = 40): CoinSite =>
   ({
@@ -70,39 +63,12 @@ describe("hasHoop", () => {
 });
 
 describe("coinShown", () => {
-  const shownAt = (distance: number): number =>
-    Array.from({ length: 400 }, (_, index) => coinShown(7, index, distance)).filter(Boolean).length;
-
-  describe("when within 150 m of the eye", () => {
-    it("shows every coin", () => {
-      expect(COIN_NEAR).toBe(150);
-      expect(shownAt(COIN_NEAR)).toBe(400);
-    });
+  it("shows every coin in range", () => {
+    expect(coinShown(0)).toBe(true);
+    expect(coinShown(COIN_RANGE)).toBe(true);
   });
 
-  describe("when further out", () => {
-    it("thins the coins with distance", () => {
-      expect(shownAt(COIN_NEAR + 20)).toBeLessThan(400);
-      expect(shownAt(COIN_NEAR + 20)).toBeGreaterThan(shownAt(COIN_NEAR + 150));
-    });
-
-    it("drops them all past the last band", () => {
-      expect(shownAt(1000)).toBe(0);
-    });
-
-    it("keeps the same coins from frame to frame", () => {
-      const pick = () => Array.from({ length: 50 }, (_, i) => coinShown(7, i, 200));
-      expect(pick()).toEqual(pick());
-    });
-  });
-});
-
-describe("hoopShown", () => {
-  it("shows a hoop in range", () => {
-    expect(hoopShown(100)).toBe(true);
-  });
-
-  it("drops a hoop out of range", () => {
-    expect(hoopShown(5000)).toBe(false);
+  it("drops the coins beyond it", () => {
+    expect(coinShown(COIN_RANGE + 1)).toBe(false);
   });
 });

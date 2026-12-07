@@ -17,7 +17,6 @@ import {
   coinSpinPhase,
   hasHoop,
   hoopGlintSpots,
-  hoopShown,
   type GlintSpot,
 } from "./coinViewLayout.ts";
 import type { Eye } from "./nearFade.ts";
@@ -109,7 +108,7 @@ export class CoinView {
         if (!coinPresent(group.mask, index) || frame.hidden(coinKey(site.index, index))) return;
         shown++;
         const distance = eye ? Math.hypot(coin.x - eye.x, coin.z - eye.y, -coin.y - eye.z) : 0;
-        if (!coinShown(site.index, index, distance)) return;
+        if (!coinShown(distance)) return;
         const bob = coinBob(site.index, index, motion);
         const spin = motion * SPIN_RATE + coinSpinPhase(site.index, index);
         this.coins.push(coin.x, coin.z + bob, -coin.y, spin);
@@ -117,7 +116,7 @@ export class CoinView {
         if (spot) this.glints.push(spot.x, spot.y, spot.z, spot.phase, frame.time);
       });
       if (shown === 0 || !hasHoop(site)) continue;
-      if (eye && !hoopShown(Math.hypot(site.anchor[0] - eye.x, -site.anchor[1] - eye.z))) continue;
+      if (eye && !coinShown(Math.hypot(site.anchor[0] - eye.x, -site.anchor[1] - eye.z))) continue;
       const centre = height / site.coins.length;
       this.hoops.push(site.anchor[0], centre, -site.anchor[1], site.heading + Math.PI / 2);
       for (const spot of hoopGlintSpots(site, centre, this.glintShare)) {

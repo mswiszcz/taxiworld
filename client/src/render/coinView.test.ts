@@ -71,11 +71,10 @@ describe("CoinView", () => {
       expect(drawn(view)).toBe(40);
     });
 
-    it("thins the coins further out", () => {
-      const view = new CoinView([row(200)], false);
+    it("keeps every coin out to its range", () => {
+      const view = new CoinView([row(300)], false);
       view.update(frame);
-      expect(drawn(view)).toBeGreaterThan(0);
-      expect(drawn(view)).toBeLessThan(40);
+      expect(drawn(view)).toBe(40);
     });
 
     it("drops the coins out of sight", () => {
