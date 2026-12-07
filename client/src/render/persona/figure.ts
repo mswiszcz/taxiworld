@@ -13,6 +13,7 @@ import {
   FACE_PRESETS,
   PERSONA_ITEMS,
   PERSONA_SLOTS,
+  pieceSkin,
   type Persona,
   type PersonaSlot,
 } from "@taxiworld/shared";
@@ -231,12 +232,14 @@ export class PersonaFigure {
   }
 
   private attach(slot: PersonaSlot, body: Body, source: Object3D): void {
+    const item = this.persona.wear[slot]!;
+    const skin = pieceSkin(PERSONA_ITEMS[item].piece);
     const meshes = skinnedMeshes(source).flatMap((piece) => {
       const skeleton = skeletonFor(piece.skeleton, body.skeleton);
       if (!skeleton) return [];
       const authored = piece.material as Material;
-      const tint = pieceMaterialTint(authored, this.persona.wear[slot]!, this.persona);
-      const material = this.kit.material(authored, tint, true);
+      const tint = pieceMaterialTint(authored, item, this.persona);
+      const material = this.kit.material(authored, tint, true, skin);
       const mesh = new SkinnedMesh(piece.geometry, material);
       mesh.name = `${slot}:${piece.name}`;
       mesh.castShadow = true;

@@ -9,6 +9,9 @@ import {
   EYE_COLORS,
   HAIR_COLORS,
   PERSONA_ITEMS,
+  pieceModel,
+  SKIN_ROWS,
+  SKIN_SHEET,
   SKIN_TONES,
   type Persona,
   type PersonaBody,
@@ -25,6 +28,7 @@ export const FACE_KINDS: ReadonlySet<string> = new Set(["eye", "brow", "mouth", 
 export interface KitSource {
   model(file: string): Promise<Object3D>;
   atlas(): Promise<Texture>;
+  skins(): Promise<Texture>;
 }
 
 export function bodyFile(body: PersonaBody): string {
@@ -32,7 +36,8 @@ export function bodyFile(body: PersonaBody): string {
 }
 
 export function pieceFile(piece: PersonaPieceId, body: PersonaBody): string {
-  return body === "female" ? `${piece}_f` : piece;
+  const model = pieceModel(piece);
+  return body === "female" ? `${model}_f` : model;
 }
 
 /** Blender suffixes duplicated material names (`eye.001`); the kind is the name without it. */
@@ -65,10 +70,21 @@ export function pieceMaterialTint(
   return isDetail(material) ? "#ffffff" : itemTint(item, persona);
 }
 
+/** The sheet narrowed to one skin's row: a painted piece's UVs span a whole row, front and back. */
+export function skinRow(sheet: Texture, skin: number): Texture {
+  const row = sheet.clone();
+  row.repeat.set(1, 1 / SKIN_ROWS);
+  row.offset.set(0, skin / SKIN_ROWS);
+  row.needsUpdate = true;
+  return row;
+}
+
 export class PersonaKit {
   private readonly materials = new Map<string, MeshStandardMaterial>();
   private readonly warned = new Set<string>();
   private atlas: Promise<Texture | undefined> | undefined;
+  private sheet: Promise<Texture | undefined> | undefined;
+  private readonly rows = new Map<number, Promise<Texture | undefined>>();
 
   constructor(private readonly source: KitSource) {}
 
@@ -81,33 +97,54 @@ export class PersonaKit {
     }
   }
 
-  /** One material per (kind, colour), shared by every figure; textured ones get the atlas once it loads. */
-  material(source: Material, tint: string | undefined, textured: boolean): Material {
+  /**
+   * One material per (kind, colour, skin), shared by every figure; textured ones get their texture
+   * once it loads: the kit atlas, or row `skin` of the skin sheet for a painted piece.
+   */
+  material(source: Material, tint: string | undefined, textured: boolean, skin?: number): Material {
     if (!(source instanceof MeshStandardMaterial)) return source;
     const kind = materialKind(source);
     const color = tint ?? `#${source.color.getHexString()}`;
-    const key = `${kind}:${color}`;
+    const key = `${kind}:${color}:${skin ?? ""}`;
     let material = this.materials.get(key);
     if (!material) {
       material = source.clone();
       material.name = kind;
       material.color.set(color);
       this.materials.set(key, material);
-      if (textured) this.texture(material);
+      if (textured)
+        this.texture(material, skin === undefined ? this.atlasMap() : this.skinMap(skin));
     }
     return material;
   }
 
-  private texture(material: MeshStandardMaterial): void {
-    this.atlas ??= this.source.atlas().catch((error: unknown) => {
-      this.warn("character_kit atlas", error);
-      return undefined;
-    });
-    void this.atlas.then((map) => {
+  private texture(material: MeshStandardMaterial, loading: Promise<Texture | undefined>): void {
+    void loading.then((map) => {
       if (!map) return;
       material.map = map;
       material.needsUpdate = true;
     });
+  }
+
+  private atlasMap(): Promise<Texture | undefined> {
+    this.atlas ??= this.source.atlas().catch((error: unknown) => {
+      this.warn("character_kit atlas", error);
+      return undefined;
+    });
+    return this.atlas;
+  }
+
+  private skinMap(skin: number): Promise<Texture | undefined> {
+    this.sheet ??= this.source.skins().catch((error: unknown) => {
+      this.warn(`${SKIN_SHEET} sheet`, error);
+      return undefined;
+    });
+    let row = this.rows.get(skin);
+    if (!row) {
+      row = this.sheet.then((sheet) => sheet && skinRow(sheet, skin));
+      this.rows.set(skin, row);
+    }
+    return row;
   }
 
   private warn(name: string, error: unknown): void {
@@ -117,16 +154,21 @@ export class PersonaKit {
   }
 }
 
-export async function loadCharacterAtlas(
+export async function loadKitTexture(
+  name: string,
   size: PropAtlasSize,
   load: TextureLoad = loadKtx2,
 ): Promise<Texture> {
-  const texture = await load(`${import.meta.env.BASE_URL}textures/character_kit-${size}.ktx2`);
+  const texture = await load(`${import.meta.env.BASE_URL}textures/${name}-${size}.ktx2`);
   texture.colorSpace = SRGBColorSpace;
   texture.flipY = false;
   return texture;
 }
 
 export function createPersonaKit(atlasSize: PropAtlasSize): PersonaKit {
-  return new PersonaKit({ model: loadModel, atlas: () => loadCharacterAtlas(atlasSize) });
+  return new PersonaKit({
+    model: loadModel,
+    atlas: () => loadKitTexture("character_kit", atlasSize),
+    skins: () => loadKitTexture(SKIN_SHEET, atlasSize),
+  });
 }

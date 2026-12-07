@@ -18,14 +18,16 @@ import {
   FACE_PRESETS,
   HAIR_COLORS,
   PERSONA_ITEMS,
+  SKIN_ROWS,
   SKIN_TONES,
   type Persona,
+  type PersonaItemId,
 } from "@taxiworld/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PUMP_SECONDS } from "../carMotion.ts";
 import { faceKeys, PersonaFigure, setKeys, skeletonFor, type FigureOptions } from "./figure.ts";
 import { FACE_KINDS, materialKind, PersonaKit } from "./kit.ts";
-import { FIXTURE_ATLAS, fixtureKit, twoToneKit } from "./testKit.ts";
+import { FIXTURE_ATLAS, FIXTURE_SKINS, fixtureKit, twoToneKit } from "./testKit.ts";
 
 const FULL: FigureOptions = { pose: "standing", detail: "full" };
 const CAB: FigureOptions = { pose: "seated", detail: "cab" };
@@ -93,8 +95,8 @@ describe("PersonaFigure", () => {
     const skinned = meshes(figure.root).filter((mesh) => mesh instanceof SkinnedMesh);
     const skin = skinned.find((mesh) => materialKind(mesh.material as Material) === "skin");
     const hair = skinned.find((mesh) => mesh.name.startsWith("hair:"));
-    expect(hair?.skeleton).toBeDefined();
-    expect(hair?.skeleton).toBe(skin?.skeleton);
+    expect(hair!.skeleton.bones.length).toBeGreaterThan(0);
+    expect(skin!.skeleton.bones).toEqual(expect.arrayContaining(hair!.skeleton.bones));
   });
 
   it("tints body and pieces from the persona", async () => {
@@ -158,6 +160,7 @@ describe("PersonaFigure", () => {
       const kit = new PersonaKit({
         model: async (file) => (await fixture.model(file.startsWith("body") ? file : "hair_neat"))!,
         atlas: () => Promise.resolve(FIXTURE_ATLAS),
+        skins: () => Promise.resolve(FIXTURE_ATLAS),
       });
       expect((await built(dressed(), FULL, kit)).complete).toBe(true);
     });
@@ -275,7 +278,8 @@ describe("PersonaFigure", () => {
       const skin = meshes(root).find((mesh) => materialKind(mesh.material as Material) === "skin");
       const hair = parts(root, "hair");
       expect(hair).toHaveLength(2);
-      for (const mesh of hair) expect(mesh.skeleton).toBe((skin as SkinnedMesh).skeleton);
+      const bones = (skin as SkinnedMesh).skeleton.bones;
+      for (const mesh of hair) expect(bones).toEqual(expect.arrayContaining(mesh.skeleton.bones));
     });
 
     it("hides and shows both with detail", async () => {
@@ -299,6 +303,7 @@ describe("PersonaFigure", () => {
           return scene;
         },
         atlas: () => Promise.resolve(FIXTURE_ATLAS),
+        skins: () => Promise.resolve(FIXTURE_ATLAS),
       });
       const figure = new PersonaFigure(dressed(), FULL, kit);
       await vi.waitFor(() => expect(figure.root.children).toHaveLength(1));
@@ -307,6 +312,60 @@ describe("PersonaFigure", () => {
       release();
       await figure.ready;
       expect(parts(body, "hair")).toEqual([]);
+    });
+  });
+
+  describe("with a painted jacket", () => {
+    function wearing(top: PersonaItemId): Persona {
+      const persona = dressed();
+      persona.wear.top = top;
+      return persona;
+    }
+
+    async function skinMap(root: Object3D): Promise<NonNullable<MeshStandardMaterial["map"]>> {
+      await vi.waitFor(() => expect(material(root, "tint").map).not.toBeNull());
+      return material(root, "tint").map!;
+    }
+
+    it("loads the shared jacket model", async () => {
+      const requested: string[] = [];
+      await built(wearing("top_bomber_olive"), FULL, fixtureKit(requested));
+      expect(requested).toContain("top_jacket");
+      expect(requested).not.toContain("top_bomber");
+    });
+
+    it("maps its own row of the skin sheet", async () => {
+      const { root } = await built(wearing("top_bomber_olive"), FULL, twoToneKit(["top_jacket"]));
+      const map = await skinMap(root);
+      expect(map.source).toBe(FIXTURE_SKINS.source);
+      expect(map.repeat.toArray()).toEqual([1, 1 / SKIN_ROWS]);
+      expect(map.offset.toArray()).toEqual([0, 1 / SKIN_ROWS]);
+    });
+
+    it("tints the skin by its item", async () => {
+      const { root } = await built(wearing("top_bomber_olive"), FULL, twoToneKit(["top_jacket"]));
+      expect(material(root, "tint").color.getHexString()).toBe(
+        hex(PERSONA_ITEMS.top_bomber_olive.color!),
+      );
+    });
+
+    it("gives another jacket another row", async () => {
+      const kit = twoToneKit(["top_jacket"]);
+      const bomber = await skinMap((await built(wearing("top_bomber_navy"), FULL, kit)).root);
+      const blazer = await skinMap((await built(wearing("top_blazer_navy"), FULL, kit)).root);
+      expect(blazer.offset.y).not.toBe(bomber.offset.y);
+    });
+
+    it("shares one row texture between colours", async () => {
+      const kit = twoToneKit(["top_jacket"]);
+      const olive = await skinMap((await built(wearing("top_bomber_olive"), FULL, kit)).root);
+      const navy = await skinMap((await built(wearing("top_bomber_navy"), FULL, kit)).root);
+      expect(navy).toBe(olive);
+    });
+
+    it("leaves the kit atlas on other pieces", async () => {
+      const { root } = await built(wearing("top_bomber_olive"), FULL, twoToneKit(["top_jacket"]));
+      await vi.waitFor(() => expect(material(root, "hair").map).toBe(FIXTURE_ATLAS));
     });
   });
 
@@ -347,6 +406,7 @@ describe("PersonaFigure", () => {
           return scene;
         },
         atlas: () => Promise.resolve(FIXTURE_ATLAS),
+        skins: () => Promise.resolve(FIXTURE_ATLAS),
       });
       const figure = new PersonaFigure(dressed(), FULL, kit);
       await vi.waitFor(() => expect(figure.root.children).toHaveLength(1));

@@ -8,6 +8,7 @@ import { PersonaKit } from "./kit.ts";
 const FIXTURES = new URL("../../../../tools/art/intake_fixtures/", import.meta.url);
 const FILES = new Set(["body_base_male", "hair_neat"]);
 export const FIXTURE_ATLAS = new Texture();
+export const FIXTURE_SKINS = new Texture();
 const scenes = new Map<string, Promise<Object3D>>();
 
 function parse(file: string): Promise<Object3D> {
@@ -30,6 +31,7 @@ export function fixtureKit(requested: string[] = []): PersonaKit {
       return scene;
     },
     atlas: () => Promise.resolve(FIXTURE_ATLAS),
+    skins: () => Promise.resolve(FIXTURE_SKINS),
   });
 }
 
@@ -63,5 +65,6 @@ export function twoToneKit(files: string[] = ["hair_neat"]): PersonaKit {
       return files.includes(file) ? twoTone(scene) : scene;
     },
     atlas: () => Promise.resolve(FIXTURE_ATLAS),
+    skins: () => Promise.resolve(FIXTURE_SKINS),
   });
 }
