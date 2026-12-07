@@ -7,6 +7,8 @@ import type { Mesh } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { checkAtlasCells, type AtlasLayout } from "./atlasCells.ts";
 import { checkSkinCells, checkSkinUvs, type SkinSheet } from "./skinCells.ts";
+import { currentStamp, skinFiles } from "./skinEncode.ts";
+import { checkSkinStamp, type SkinStamp } from "./skinSheet.ts";
 import { TREE_MODELS, checkBark, checkTrunks } from "./treeTrunks.ts";
 import {
   checkModel,
@@ -82,7 +84,9 @@ export async function checkSkins(repo = REPO): Promise<string[]> {
   const uvs = await Promise.all(
     models.map((name) => modelUvs(join(repo, "client/public/models", `${name}.glb`))),
   );
+  const stamp = JSON.parse(readFileSync(skinFiles().stamp, "utf8")) as SkinStamp;
   return [
+    ...checkSkinStamp(skins.sheet, stamp, currentStamp()),
     ...checkSkinCells(image, skins),
     ...models.flatMap((name, i) => checkSkinUvs(name, uvs[i]!)),
   ];

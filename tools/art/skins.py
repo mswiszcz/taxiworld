@@ -2,11 +2,13 @@
 
 Run: blender --background --factory-startup --python tools/art/skins.py -- refs <out-dir>
      blender --background --factory-startup --python tools/art/skins.py -- bake <piece> <front.png> <back.png>
+     blender --background --factory-startup --python tools/art/skins.py -- encode
 
 `refs` renders the plain model from straight ahead and from straight behind, framed exactly as its UVs read a row of
 the skin sheet (`intake_core.skin_uv`): the pictures an image model repaints as a bomber, a blazer and so on.
-`bake` writes one piece's two repainted views into its row of `tools/art/source/<sheet>.png` as neutral grey, the
-tint's multiplier, and encodes the sheet for the game. See [[Model Delivery#Painted skins]].
+`bake` writes one piece's two repainted views into its row of `tools/art/source/<sheet>.png`: greys where the cloth
+takes the item's main colour, reds where it takes its second colour, and encodes the sheet for the game. `encode`
+only encodes: the step after editing the sheet by hand (`tools/art/skinEncode.ts`). See [[Model Delivery#Painted skins]].
 """
 
 import argparse
@@ -27,9 +29,7 @@ from contract import publish, staging  # noqa: E402
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 MODEL = os.path.join(REPO, "client", "public", "models", f"{core.SKINS['model']}.glb")
 SHEET = os.path.join(REPO, "tools", "art", "source", f"{core.SKINS['sheet']}.png")
-TEXTURES = os.path.join(REPO, "client", "public", "textures")
-KTX2_ENCODER = os.path.join(REPO, "tools", "art", "ktx2.sh")
-KTX2_WIDTHS = (1024, 512, 256)
+ENCODER = os.path.join(REPO, "tools", "art", "skinEncode.ts")
 UNBAKED = 46 / 255
 REF_WIDTH = 1024
 PLAIN = (0.3, 0.3, 0.3, 1.0)
@@ -39,6 +39,9 @@ BACKGROUND = 0.9
 SUBJECT_TEXELS = 3
 OVERSAMPLE = 3
 RIM = 4
+SECOND_FROM = 0.25
+SECOND_FULL = 0.75
+MAIN_LEAD = 24
 
 
 def fail(message):
@@ -51,6 +54,7 @@ def parse():
     commands = parser.add_subparsers(dest="command", required=True)
     refs = commands.add_parser("refs")
     refs.add_argument("out")
+    commands.add_parser("encode")
     bake = commands.add_parser("bake")
     bake.add_argument("piece", choices=core.SKINS["pieces"])
     bake.add_argument("front")
@@ -174,18 +178,32 @@ def bounds_of(subject):
     return (*span(subject.sum(axis=1) >= SUBJECT_TEXELS), *span(subject.sum(axis=0) >= SUBJECT_TEXELS))
 
 
+def second_share(painted):
+    """How much of each texel of a painted view is the second colour: 0 for a grey, 1 for a pure red, by how far
+    green and blue fall below red. Below `SECOND_FROM` it counts as none and above `SECOND_FULL` as all, so the faint
+    tints of an image model's greys mark nothing."""
+    red = np.maximum(painted[..., 0], 1e-3)
+    share = 1 - np.maximum(painted[..., 1], painted[..., 2]) / red
+    return np.clip((share - SECOND_FROM) / (SECOND_FULL - SECOND_FROM), 0.0, 1.0)
+
+
 def seated(painted, inside):
-    """The painted view's luminance laid over the model: the picture's subject (everything darker than its white
-    background) is cut out by its bounds and resized onto the bounds of the mask `inside`, so a repaint that an image
-    model shifted or rescaled a little still lands on the model."""
-    grey = painted[..., :3] @ np.array(core.LUMA, dtype=np.float32)
-    top, bottom, left, right = bounds_of(grey < BACKGROUND)
+    """The painted view laid over the model as (shade, share of the second colour, subject): the picture's subject
+    (everything but its white background) is cut out by its bounds and resized onto the bounds of the mask `inside`,
+    so a repaint that an image model shifted or rescaled a little still lands on the model. The shade is the
+    brightest channel, so a red reads as bright as the grey it stands for."""
+    shade = painted[..., :3].max(axis=2)
+    subject = painted[..., :3].min(axis=2) < BACKGROUND
+    top, bottom, left, right = bounds_of(subject)
     to_top, to_bottom, to_left, to_right = bounds_of(inside)
-    cell = np.ones(inside.shape, dtype=np.float32)
-    cell[to_top:to_bottom, to_left:to_right] = resized(
-        grey[top:bottom, left:right], (to_right - to_left, to_bottom - to_top)
-    )
-    return cell
+    size = (to_right - to_left, to_bottom - to_top)
+
+    def laid(layer, blank):
+        cell = np.full(inside.shape, blank, dtype=np.float32)
+        cell[to_top:to_bottom, to_left:to_right] = resized(layer[top:bottom, left:right], size)
+        return cell
+
+    return laid(shade, 1.0), laid(second_share(painted), 0.0), laid(subject.astype(np.float32), 0.0) > 0.5
 
 
 def shrunk(inside, texels=RIM):
@@ -221,6 +239,19 @@ def flooded(grey, painted):
     return grey if filled.all() else np.full_like(grey, core.ZONE_NEUTRAL)
 
 
+def main_led(second, painted, texels=MAIN_LEAD):
+    """(share, mask) for flooding the second colour's share: the main colour first grows `texels` past the painted
+    cloth on its own. Between a trunk in the main colour and a sleeve in the second, the flank of the wider body
+    reads well into the gap, and it belongs to the trunk."""
+    main = painted & (second < 0.5)
+    for _ in range(texels):
+        grown = main.copy()
+        for axis, shift in ((0, 1), (0, -1), (1, 1), (1, -1)):
+            grown |= np.roll(main, shift, axis)
+        main = grown & (~painted | main)
+    return np.where(main & ~painted, 0.0, second), painted | main
+
+
 def neutral(grey, inside):
     """A view's luminance as the tint's multiplier: scaled so the median over the model is `core.ZONE_NEUTRAL`,
     like a baked piece's tinted zone."""
@@ -234,19 +265,26 @@ def row_span(piece):
     return round(row * height), round((row + 1) * height)
 
 
+def marked(shade, second):
+    """A view as the sheet stores it, easy to read and to repaint by hand: a grey where the cloth takes the item's
+    main colour, a red where it takes the second colour, the red channel the shade of both."""
+    other = shade * (1 - second)
+    return np.stack([shade, other, other], axis=2)
+
+
 def load_sheet():
     width, height = core.SKIN_SIZE
     if not os.path.exists(SHEET):
-        return np.full((height, width), UNBAKED, dtype=np.float32)
-    return pixels(SHEET)[..., 0].copy()
+        return np.full((height, width, 3), UNBAKED, dtype=np.float32)
+    return pixels(SHEET)[..., :3].copy()
 
 
 def save_sheet(sheet, path):
-    height, width = sheet.shape
+    height, width = sheet.shape[:2]
     image = bpy.data.images.new("sheet", width, height, alpha=False)
     image.colorspace_settings.name = "Non-Color"
-    rgba = np.repeat(sheet[::-1, :, None], 4, axis=2)
-    rgba[..., 3] = 1.0
+    rgba = np.ones((height, width, 4), dtype=np.float32)
+    rgba[..., :3] = sheet[::-1]
     image.pixels.foreach_set(rgba.reshape(-1))
     image.filepath_raw = path
     image.file_format = "PNG"
@@ -265,20 +303,22 @@ def bake(piece, front, back):
         mask_path = os.path.join(scratch, f"mask-{name}.png")
         shoot(scene, camera, sun, frame(model), side, mask_path)
         inside = resized(pixels(mask_path)[..., 3], (half, bottom - top)) > MASK_ALPHA
-        cell = seated(pixels(path), inside)
-        painted = shrunk(inside & (cell < BACKGROUND))
-        sheet[top:bottom, column * half : (column + 1) * half] = flooded(neutral(cell, painted), painted)
+        shade, second, subject = seated(pixels(path), inside)
+        painted = shrunk(inside & subject)
+        sheet[top:bottom, column * half : (column + 1) * half] = marked(
+            flooded(neutral(shade, painted), painted), flooded(*main_led(second, painted))
+        )
         os.remove(mask_path)
     staged = os.path.join(scratch, os.path.basename(SHEET))
     save_sheet(sheet, staged)
-    moves = [(staged, SHEET)]
-    for width in KTX2_WIDTHS:
-        name = f"{core.SKINS['sheet']}-{width}.ktx2"
-        size = f"{width}x{width * core.SKIN_SIZE[1] // core.SKIN_SIZE[0]}"
-        subprocess.run([KTX2_ENCODER, "color", staged, os.path.join(scratch, name), size], check=True)
-        moves.append((os.path.join(scratch, name), os.path.join(TEXTURES, name)))
-    publish(moves, scratch)
+    publish([(staged, SHEET)], scratch)
+    encode()
     print(f"skins: baked {piece} into rows {top}..{bottom} of {os.path.relpath(SHEET, REPO)}")
+
+
+def encode():
+    """The sheet as it lies on disk, hand-edited or baked, encoded into the textures the game loads."""
+    subprocess.run(["node", ENCODER], check=True)
 
 
 def main():
@@ -286,6 +326,8 @@ def main():
     reset_scene()
     if args.command == "refs":
         refs(os.path.abspath(args.out))
+    elif args.command == "encode":
+        encode()
     else:
         bake(args.piece, os.path.abspath(args.front), os.path.abspath(args.back))
 
