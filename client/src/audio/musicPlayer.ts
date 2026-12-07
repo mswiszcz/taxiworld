@@ -1,45 +1,433 @@
-import type { AudioEngine } from "./audioEngine.ts";
-import { cachedMusic } from "./musicCache.ts";
-import type { DriveState, MusicScene } from "./musicDirector.ts";
-import { MUSIC, type MusicCatalogue, type StingId } from "./tracks.ts";
+import { audioEngine, type AudioBuses, type AudioEngine } from "./audioEngine.ts";
+import { cachedMusic, pruneMusicCache } from "./musicCache.ts";
+import {
+  MixEnvelope,
+  nextSong,
+  OPEN_CUTOFF,
+  panicState,
+  songRole,
+  type DriveState,
+  type MusicScene,
+  type SongRole,
+} from "./musicDirector.ts";
+import {
+  MUSIC,
+  type ClipEntry,
+  type MusicCatalogue,
+  type SongEntry,
+  type StingId,
+} from "./tracks.ts";
+
+const TICK_MS = 50;
+const MAX_DT = 0.25;
+const CROSSFADE = 1.5;
+const FADE_IN = 0.3;
+const SILENCE_FADE = 0.5;
+const PANIC_SONG_FADE = 0.3;
+const PANIC_IN = 0.2;
+const PANIC_OUT = 0.5;
+const PANIC_STOP = 0.3;
+const RESUME_FADE = 1.0;
+const STING_DUCK = 0.35;
+const STING_LEVEL = 0.35;
+const DUCK_ATTACK = 0.03;
+const DUCK_RELEASE = 0.25;
+const MIX_SMOOTHING = 0.3;
+const CUTOFF_SMOOTHING = 0.08;
+const UNDUCKED_STINGS: ReadonlySet<StingId> = new Set(["go", "panicEnter"]);
+
+interface Deck {
+  audio: HTMLAudioElement;
+  gain: GainNode;
+  song?: SongEntry;
+  objectUrl?: string;
+  stopAt?: number;
+  hiddenPaused: boolean;
+  rotated: boolean;
+}
+
+interface Graph {
+  buses: AudioBuses;
+  filter: BiquadFilterNode;
+  mix: GainNode;
+  duck: GainNode;
+  panicGain: GainNode;
+  decks: [Deck, Deck];
+}
+
+type BufferId = StingId | "panic";
+
+function fadeTo(param: AudioParam, value: number, now: number, seconds: number): void {
+  const from = param.value;
+  param.cancelScheduledValues(now);
+  param.setValueAtTime(from, now);
+  param.linearRampToValueAtTime(value, now + seconds);
+}
+
+function playMedia(audio: HTMLAudioElement): void {
+  void Promise.resolve(audio.play()).catch(() => undefined);
+}
 
 export class MusicPlayer {
+  private started = false;
+  private graph?: Graph;
+  private buffers = new Map<BufferId, AudioBuffer>();
+  private scene: MusicScene = "silent";
+  private audible?: 0 | 1;
+  private lastSongId?: string;
+  private ticket = 0;
+  private pendingRole?: SongRole;
+  private crossfadeUntil = 0;
+  private goPlaying = false;
+  private panic = false;
+  private panicSource?: AudioBufferSourceNode;
+  private panicDeck?: Deck;
+  private timeLeft?: number;
+  private driveState?: DriveState;
+  private paused = false;
+  private lastTick?: number;
+  private readonly envelope = new MixEnvelope();
+
   constructor(
-    _engine: AudioEngine,
-    _catalogue: MusicCatalogue = MUSIC,
-    _load: (url: string) => Promise<Blob | undefined> = cachedMusic,
-    _random: () => number = Math.random,
+    private readonly engine: AudioEngine,
+    private readonly catalogue: MusicCatalogue = MUSIC,
+    private readonly load: (url: string) => Promise<Blob | undefined> = cachedMusic,
+    private readonly random: () => number = Math.random,
+    private readonly createAudio: () => HTMLAudioElement = () => new Audio(),
+    private readonly clock: () => number = () => performance.now() / 1000,
   ) {}
 
   start(): void {
-    throw new Error("not implemented");
+    if (this.started) return;
+    this.started = true;
+    const ready = new Promise<AudioBuses>((resolve) => {
+      this.engine.onReady((buses) => {
+        this.build(buses);
+        resolve(buses);
+      });
+    });
+    setInterval(() => {
+      if (this.graph) this.tick(this.graph);
+    }, TICK_MS);
+    document.addEventListener("visibilitychange", () => this.onVisibility());
+    const preload = () => void this.preload(ready);
+    if (typeof requestIdleCallback === "function") requestIdleCallback(preload);
+    else setTimeout(preload, TICK_MS);
   }
 
-  setScene(_scene: MusicScene): void {
-    throw new Error("not implemented");
+  setScene(scene: MusicScene): void {
+    this.scene = scene;
+    if (scene !== "shift" && scene !== "school") this.driveState = undefined;
+    if (songRole(scene) === undefined) this.timeLeft = undefined;
+    this.applyScene();
   }
 
-  setTimeLeft(_seconds: number | undefined): void {
-    throw new Error("not implemented");
+  setTimeLeft(seconds: number | undefined): void {
+    this.timeLeft = seconds;
   }
 
-  drive(_state: DriveState | undefined): void {
-    throw new Error("not implemented");
+  drive(state: DriveState | undefined): void {
+    this.driveState = state;
   }
 
-  impact(_strength: number): void {
-    throw new Error("not implemented");
+  impact(strength: number): void {
+    this.envelope.impact(strength);
   }
 
   spin(): void {
-    throw new Error("not implemented");
+    this.envelope.spin();
   }
 
-  setPaused(_paused: boolean): void {
-    throw new Error("not implemented");
+  setPaused(paused: boolean): void {
+    this.paused = paused;
   }
 
-  sting(_id: StingId): void {
-    throw new Error("not implemented");
+  sting(id: StingId): void {
+    this.playSting(id);
+  }
+
+  private build(buses: AudioBuses): void {
+    const context = buses.context;
+    const filter = context.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = OPEN_CUTOFF;
+    const mix = context.createGain();
+    const duck = context.createGain();
+    filter.connect(mix);
+    mix.connect(duck);
+    duck.connect(buses.music);
+    const panicGain = context.createGain();
+    panicGain.gain.value = 0;
+    panicGain.connect(filter);
+    const deck = (): Deck => {
+      const audio = this.createAudio();
+      audio.preload = "auto";
+      const gain = context.createGain();
+      gain.gain.value = 0;
+      context.createMediaElementSource(audio).connect(gain);
+      gain.connect(filter);
+      return { audio, gain, hiddenPaused: false, rotated: false };
+    };
+    this.graph = { buses, filter, mix, duck, panicGain, decks: [deck(), deck()] };
+    this.applyScene();
+  }
+
+  private now(graph: Graph): number {
+    return graph.buses.context.currentTime;
+  }
+
+  private audibleDeck(): Deck | undefined {
+    return this.audible === undefined ? undefined : this.graph?.decks[this.audible];
+  }
+
+  private applyScene(): void {
+    const graph = this.graph;
+    if (!graph) return;
+    if (this.scene !== "shift") this.stopPanic(graph);
+    const role = songRole(this.scene);
+    if (role === undefined) {
+      this.silence(graph);
+      return;
+    }
+    if (this.goPlaying || this.pendingRole === role) return;
+    const deck = this.audibleDeck();
+    if (deck?.song?.role === role && !deck.audio.ended) return;
+    void this.startNext(role);
+  }
+
+  private silence(graph: Graph): void {
+    this.ticket += 1;
+    this.pendingRole = undefined;
+    const now = this.now(graph);
+    for (const deck of graph.decks) {
+      if (deck.audio.paused) continue;
+      fadeTo(deck.gain.gain, 0, now, SILENCE_FADE);
+      deck.stopAt = now + SILENCE_FADE;
+    }
+    this.audible = undefined;
+  }
+
+  private async startNext(role: SongRole): Promise<void> {
+    const pool = this.catalogue.songs.filter((song) => song.role === role);
+    const id = nextSong(
+      pool.map((song) => song.id),
+      this.lastSongId,
+      this.random,
+    );
+    const song = pool.find((entry) => entry.id === id);
+    if (!song) return;
+    this.ticket += 1;
+    const ticket = this.ticket;
+    this.pendingRole = role;
+    const blob = await this.load(song.url).catch(() => undefined);
+    if (ticket !== this.ticket) return;
+    this.pendingRole = undefined;
+    if (blob && this.graph) this.playSong(this.graph, song, blob);
+  }
+
+  private playSong(graph: Graph, song: SongEntry, blob: Blob): void {
+    const now = this.now(graph);
+    const from = this.audibleDeck();
+    const index = this.audible === 0 ? 1 : 0;
+    const deck = graph.decks[index];
+    if (deck.objectUrl) URL.revokeObjectURL(deck.objectUrl);
+    deck.objectUrl = URL.createObjectURL(blob);
+    deck.song = song;
+    deck.rotated = false;
+    deck.stopAt = undefined;
+    deck.hiddenPaused = false;
+    deck.audio.src = deck.objectUrl;
+    deck.audio.currentTime = 0;
+    playMedia(deck.audio);
+    const fade = from && !from.audio.paused ? CROSSFADE : FADE_IN;
+    fadeTo(deck.gain.gain, song.gain, now, fade);
+    if (from) {
+      fadeTo(from.gain.gain, 0, now, fade);
+      from.stopAt = now + fade;
+    }
+    this.audible = index;
+    this.lastSongId = song.id;
+    this.crossfadeUntil = now + fade;
+  }
+
+  private playSting(id: StingId, after?: () => void): boolean {
+    const graph = this.graph;
+    const buffer = this.buffers.get(id);
+    if (!graph || !buffer) return false;
+    const context = graph.buses.context;
+    const now = this.now(graph);
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    const gain = context.createGain();
+    gain.gain.value = this.catalogue.stings[id].gain * STING_LEVEL;
+    source.connect(gain);
+    gain.connect(graph.buses.master);
+    if (id === "go") this.goPlaying = true;
+    source.onended = () => {
+      source.disconnect();
+      gain.disconnect();
+      if (id === "go") {
+        this.goPlaying = false;
+        this.applyScene();
+      }
+      after?.();
+    };
+    source.start();
+    if (!UNDUCKED_STINGS.has(id) && this.musicAudible(graph)) {
+      const duck = graph.duck.gain;
+      duck.cancelScheduledValues(now);
+      duck.setTargetAtTime(STING_DUCK, now, DUCK_ATTACK);
+      duck.setTargetAtTime(1, now + buffer.duration, DUCK_RELEASE);
+    }
+    return true;
+  }
+
+  private musicAudible(graph: Graph): boolean {
+    return (
+      this.panicSource !== undefined ||
+      graph.decks.some((deck) => deck.song !== undefined && !deck.audio.paused)
+    );
+  }
+
+  private enterPanic(graph: Graph): void {
+    this.panic = true;
+    if (!this.buffers.has("panic")) return;
+    const now = this.now(graph);
+    const deck = this.audibleDeck();
+    if (deck) {
+      fadeTo(deck.gain.gain, 0, now, PANIC_SONG_FADE);
+      deck.stopAt = now + PANIC_SONG_FADE;
+      this.panicDeck = deck;
+    }
+    const begin = () => {
+      if (this.panic && !this.panicSource) this.startPanicLoop(graph);
+    };
+    if (!this.playSting("panicEnter", begin)) begin();
+  }
+
+  private startPanicLoop(graph: Graph): void {
+    const buffer = this.buffers.get("panic");
+    if (!buffer) return;
+    const { loopStart, loopEnd, gain } = this.catalogue.panic;
+    const source = graph.buses.context.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    source.loopStart = loopStart;
+    source.loopEnd = loopEnd;
+    source.connect(graph.panicGain);
+    source.start();
+    fadeTo(graph.panicGain.gain, gain, this.now(graph), PANIC_IN);
+    this.panicSource = source;
+  }
+
+  private fadePanic(graph: Graph, seconds: number): void {
+    const source = this.panicSource;
+    if (!source) return;
+    const now = this.now(graph);
+    fadeTo(graph.panicGain.gain, 0, now, seconds);
+    source.stop(now + seconds);
+    this.panicSource = undefined;
+  }
+
+  private leavePanic(graph: Graph): void {
+    this.panic = false;
+    this.fadePanic(graph, PANIC_OUT);
+    const deck = this.panicDeck;
+    this.panicDeck = undefined;
+    if (!deck?.song) return;
+    deck.stopAt = undefined;
+    playMedia(deck.audio);
+    fadeTo(deck.gain.gain, deck.song.gain, this.now(graph), RESUME_FADE);
+  }
+
+  private stopPanic(graph: Graph): void {
+    this.panic = false;
+    this.panicDeck = undefined;
+    this.fadePanic(graph, PANIC_STOP);
+  }
+
+  private tick(graph: Graph): void {
+    const now = this.now(graph);
+    const time = this.clock();
+    const dt =
+      this.lastTick === undefined ? 0 : Math.min(MAX_DT, Math.max(0, time - this.lastTick));
+    this.lastTick = time;
+    for (const deck of graph.decks) {
+      if (deck.stopAt === undefined || now < deck.stopAt) continue;
+      deck.audio.pause();
+      deck.stopAt = undefined;
+      deck.hiddenPaused = false;
+    }
+    if (this.scene === "shift") {
+      const panic = panicState(this.panic, this.timeLeft);
+      if (panic && !this.panic) this.enterPanic(graph);
+      else if (!panic && this.panic) this.leavePanic(graph);
+    }
+    this.rotate(now);
+    const target = this.envelope.update(dt, this.driveState, this.paused);
+    graph.mix.gain.setTargetAtTime(target.gain, now, MIX_SMOOTHING);
+    graph.filter.frequency.setTargetAtTime(target.cutoff, now, CUTOFF_SMOOTHING);
+  }
+
+  private rotate(now: number): void {
+    const deck = this.audibleDeck();
+    if (!deck?.song || deck.rotated || this.panic || now < this.crossfadeUntil) return;
+    const { duration, currentTime } = deck.audio;
+    if (!Number.isFinite(duration) || currentTime < duration - CROSSFADE) return;
+    deck.rotated = true;
+    void this.startNext(deck.song.role);
+  }
+
+  private onVisibility(): void {
+    const graph = this.graph;
+    if (!graph) return;
+    for (const deck of graph.decks) {
+      if (document.hidden && !deck.audio.paused) {
+        deck.audio.pause();
+        deck.hiddenPaused = true;
+      } else if (!document.hidden && deck.hiddenPaused) {
+        deck.hiddenPaused = false;
+        playMedia(deck.audio);
+      }
+    }
+  }
+
+  private async preload(ready: Promise<AudioBuses>): Promise<void> {
+    const { stings, panic, songs } = this.catalogue;
+    const clips: [BufferId, ClipEntry][] = [
+      ...(Object.entries(stings) as [StingId, ClipEntry][]),
+      ["panic", panic],
+    ];
+    const blobs = await Promise.all(clips.map(([, clip]) => this.fetchClip(clip.url)));
+    const { context } = await ready;
+    for (const [index, [id, clip]] of clips.entries()) {
+      const blob = blobs[index];
+      if (!blob) continue;
+      try {
+        this.buffers.set(id, await context.decodeAudioData(await blob.arrayBuffer()));
+      } catch (error) {
+        console.warn(`music: cannot decode ${clip.url}`, error);
+      }
+    }
+    for (const role of ["menu", "shift"] as const) {
+      for (const song of songs.filter((entry) => entry.role === role)) {
+        await this.fetchClip(song.url);
+      }
+    }
+    const urls = [...songs.map((song) => song.url), ...clips.map(([, clip]) => clip.url)];
+    await pruneMusicCache(urls).catch(() => undefined);
+  }
+
+  private async fetchClip(url: string): Promise<Blob | undefined> {
+    try {
+      const blob = await this.load(url);
+      if (!blob) console.warn(`music: cannot load ${url}`);
+      return blob;
+    } catch (error) {
+      console.warn(`music: cannot load ${url}`, error);
+      return undefined;
+    }
   }
 }
+
+export const music = new MusicPlayer(audioEngine);
