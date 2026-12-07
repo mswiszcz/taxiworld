@@ -32,7 +32,7 @@ import type { FxStage } from "./cameraParams.ts";
 const STEP = 1 / 60;
 const SEED = 1;
 const DRIFT = { seconds: 1.2, speed: 18 };
-const BOOST = { seconds: 0.6, speed: 30 };
+const BOOST = { seconds: 2, speed: 30 };
 const ARC = { gravity: 9.8, climb: 6 } as const;
 const AIR_GAP = 0.3;
 const LANDING = { airSeconds: 0.75, afterSeconds: 0.2 };
@@ -125,17 +125,17 @@ function beats(fx: FxStage, aloft: boolean): Beat[] {
         ...PARKED,
         speed: BOOST.speed,
         turbo: true,
-        boosting: i * STEP < 1,
+        boosting: true,
         airborne: aloft,
         airTime: aloft ? (i + 1) * STEP : 0,
       }));
     case "all":
-      return approach(WORST.seconds, WORST.speed, (i) => ({
+      return approach(WORST.seconds, WORST.speed, () => ({
         ...PARKED,
         speed: WORST.speed,
         drifting: true,
         turbo: true,
-        boosting: i * STEP < 1,
+        boosting: true,
       }));
     case "landing":
       return [

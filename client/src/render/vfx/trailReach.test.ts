@@ -24,7 +24,7 @@ describe("trailReach", () => {
     });
   });
 
-  describe("when boosting or dashing", () => {
+  describe("when boosting", () => {
     it("shows the full trail at any speed", () => {
       expect(trailReach(0.1, true, 0)).toBe(MAX_REACH);
     });

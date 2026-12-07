@@ -88,9 +88,9 @@ describe("gamepadControls", () => {
     expect(controls.throttle).toBeCloseTo(1 - applyDeadZone(0.5, TRIGGER_DEAD_ZONE));
   });
 
-  it("maps B and X to handbrake and dash", () => {
+  it("maps B and X to handbrake and nitro", () => {
     const controls = gamepadControls(pad([0], { [GAMEPAD_BUTTONS.b]: 1, [GAMEPAD_BUTTONS.x]: 1 }));
-    expect([controls.handbrake, controls.dashHeld]).toEqual([true, true]);
+    expect([controls.handbrake, controls.nitroHeld]).toEqual([true, true]);
   });
 
   it("maps Y to the item", () => {
@@ -116,21 +116,32 @@ describe("mergeControls", () => {
 });
 
 describe("DriveInputSampler", () => {
-  describe("when dash is tapped between ticks", () => {
-    it("still fires on the next sample", () => {
+  const holding = { ...NEUTRAL_CONTROLS, nitroHeld: true };
+
+  describe("when nitro is held", () => {
+    it("sends nitro on every sample", () => {
       const sampler = new DriveInputSampler();
-      sampler.update({ ...NEUTRAL_CONTROLS, dashHeld: true });
-      sampler.update(NEUTRAL_CONTROLS);
-      expect(sampler.sample().nitro).toBe(true);
+      sampler.update(holding);
+      const samples = [sampler.sample(), sampler.sample(), sampler.sample()];
+      expect(samples.map((input) => input.nitro)).toEqual([true, true, true]);
     });
   });
 
-  describe("when released and pressed again", () => {
-    it("fires again", () => {
+  describe("when nitro is released", () => {
+    it("stops on the next sample", () => {
       const sampler = new DriveInputSampler();
-      for (const held of [true, false, true])
-        sampler.update({ ...NEUTRAL_CONTROLS, dashHeld: held });
-      expect(sampler.sample().nitro).toBe(true);
+      sampler.update(holding);
+      sampler.sample();
+      sampler.update(NEUTRAL_CONTROLS);
+      expect(sampler.sample().nitro).toBe(false);
+    });
+  });
+
+  describe("when nitro is tapped between samples", () => {
+    it("does not send it", () => {
+      const sampler = new DriveInputSampler();
+      sampler.update(holding);
+      sampler.update(NEUTRAL_CONTROLS);
       expect(sampler.sample().nitro).toBe(false);
     });
   });

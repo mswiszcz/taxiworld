@@ -6,7 +6,7 @@ export type Action =
   | "left"
   | "right"
   | "handbrake"
-  | "dash"
+  | "nitro"
   | "startShift"
   | "useItem"
   | "menu"
@@ -24,8 +24,8 @@ const KEY_BINDINGS: Readonly<Record<string, Action>> = {
   KeyD: "right",
   ArrowRight: "right",
   Space: "handbrake",
-  ShiftLeft: "dash",
-  ShiftRight: "dash",
+  ShiftLeft: "nitro",
+  ShiftRight: "nitro",
   Enter: "startShift",
   NumpadEnter: "startShift",
   KeyQ: "useItem",
@@ -54,7 +54,7 @@ export interface ControlState {
   throttle: number;
   steer: number;
   handbrake: boolean;
-  dashHeld: boolean;
+  nitroHeld: boolean;
   startHeld: boolean;
   itemHeld: boolean;
   cameraHeld: boolean;
@@ -74,7 +74,7 @@ export const NEUTRAL_CONTROLS: ControlState = {
   throttle: 0,
   steer: 0,
   handbrake: false,
-  dashHeld: false,
+  nitroHeld: false,
   startHeld: false,
   itemHeld: false,
   cameraHeld: false,
@@ -91,7 +91,7 @@ export function keyboardControls(held: ReadonlySet<Action>): ControlState {
     throttle: axis("throttle", "brake"),
     steer: axis("left", "right"),
     handbrake: held.has("handbrake"),
-    dashHeld: held.has("dash"),
+    nitroHeld: held.has("nitro"),
     startHeld: held.has("startShift"),
     itemHeld: held.has("useItem"),
     cameraHeld: held.has("camera"),
@@ -113,7 +113,7 @@ export function gamepadControls(pad: GamepadReading): ControlState {
     throttle: trigger(GAMEPAD_BUTTONS.rightTrigger) - trigger(GAMEPAD_BUTTONS.leftTrigger),
     steer: applyDeadZone(-(pad.axes[0] ?? 0), STICK_DEAD_ZONE),
     handbrake: pressed(GAMEPAD_BUTTONS.b),
-    dashHeld: pressed(GAMEPAD_BUTTONS.x),
+    nitroHeld: pressed(GAMEPAD_BUTTONS.x),
     startHeld: pressed(GAMEPAD_BUTTONS.start),
     itemHeld: pressed(GAMEPAD_BUTTONS.y),
     cameraHeld: pressed(GAMEPAD_BUTTONS.view),
@@ -126,7 +126,7 @@ export function mergeControls(a: ControlState, b: ControlState): ControlState {
     throttle: clampAxis(a.throttle + b.throttle),
     steer: clampAxis(a.steer + b.steer),
     handbrake: a.handbrake || b.handbrake,
-    dashHeld: a.dashHeld || b.dashHeld,
+    nitroHeld: a.nitroHeld || b.nitroHeld,
     startHeld: a.startHeld || b.startHeld,
     itemHeld: a.itemHeld || b.itemHeld,
     cameraHeld: a.cameraHeld || b.cameraHeld,
@@ -150,12 +150,10 @@ export class EdgeTrigger {
 }
 
 export class DriveInputSampler {
-  private readonly dash = new EdgeTrigger();
   private controls: ControlState = NEUTRAL_CONTROLS;
 
   update(controls: ControlState): void {
     this.controls = controls;
-    this.dash.update(controls.dashHeld);
   }
 
   sample(): DriveInput {
@@ -163,7 +161,7 @@ export class DriveInputSampler {
       throttle: this.controls.throttle,
       steer: this.controls.steer,
       handbrake: this.controls.handbrake,
-      nitro: this.dash.consume(),
+      nitro: this.controls.nitroHeld,
     };
   }
 }

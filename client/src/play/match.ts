@@ -1392,7 +1392,7 @@ export class Match {
       this.passengerName = undefined;
     }
     const nitro = this.predictor
-      ? this.nitroGauge.update(this.predictor.state.nitro, dt)
+      ? this.nitroGauge.update(this.predictor.state.nitro, this.predictor.state.boosting, dt)
       : undefined;
     const party = this.setup.party;
     const partyRows = party?.board();
@@ -1454,7 +1454,7 @@ export class Match {
     );
     hud.setBanner(this.bannerText());
     this.touch?.setItem(self?.item ?? null);
-    this.touch?.setDashReady(nitro ? nitro.ready : true);
+    this.touch?.setNitroReady(nitro ? nitro.ready : true);
   }
 
   private hudMode(self: SelfState | undefined): HudMode {

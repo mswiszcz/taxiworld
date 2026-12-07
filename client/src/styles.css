@@ -1915,27 +1915,23 @@ h3 {
   background: rgba(16, 10, 44, 0.88);
   border: 2px solid var(--outline);
   border-radius: 5px;
-  display: grid;
   flex: 1;
-  gap: 3px;
-  grid-template-columns: repeat(3, 1fr);
   height: 100%;
   padding: 2px;
   transform: skewX(var(--slant));
 }
 
-.hud-nitro-seg {
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 2px;
-  overflow: hidden;
-}
-
 .hud-nitro-fill {
   background: linear-gradient(180deg, #c8fbff, var(--cyan) 55%, #1a7fd0);
+  border-radius: 2px;
   display: block;
   height: 100%;
   transform: scaleX(0);
   transform-origin: left center;
+}
+
+.hud-nitro.is-burning .hud-nitro-fill {
+  background: linear-gradient(180deg, var(--ink), var(--taxi) 55%, var(--orange));
 }
 
 .hud-nitro.is-low .hud-nitro-track {
@@ -3083,12 +3079,12 @@ html.touch .touch-controls {
   width: 88px;
 }
 
-.touch-dash {
+.touch-nitro {
   bottom: 0;
   right: 104px;
 }
 
-.touch-dash.is-disabled {
+.touch-nitro.is-disabled {
   filter: grayscale(0.9);
   opacity: 0.45;
 }
