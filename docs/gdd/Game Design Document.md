@@ -77,7 +77,7 @@ Art detail: [[Art Direction]].
 
 ```mermaid
 flowchart LR
-  L[Landing: name, car, persona, Drive] --> W[Join fullest world of the live city]
+  L[Home showroom: name, cab, persona, Drive] --> W[Join fullest world of the live city]
   W --> S[On shift: 210 s first, 180 s after]
   S --> F[Find a customer: colour = distance, badge = type]
   F --> P[Stop at the customer]
@@ -95,7 +95,7 @@ flowchart LR
   E -- Enter --> S
 ```
 
-- **Land and drive in 5 seconds**, measured from page load to the cab moving. The landing screen has a name (prefilled), car, persona and a big **Drive** button. No account needed. A new player wears a random persona built from free pieces.
+- **Land and drive in 5 seconds**, measured from page load to the cab moving. The home screen is the showroom. It has a name field (prefilled), the cab on its stand, the persona, and a big **Drive** entry that has focus. No account needed. A new player wears a random persona built from free pieces.
 - **Join.** The player goes into the fullest world of the live city with room and spawns on a road, already on shift. A customer always waits close to the spawn.
 - **Shift.** The first shift of a session gets 210 s, every following shift 180 s. Speedy, Normal and Slow drop-offs add +7.5, +3 and +0 s. Splashing into the river costs time. The clock counts down; only drop-off bonuses add time. If the clock reaches zero with a passenger aboard, the shift stays open at 0:00 until that fare ends, and that last drop-off earns no time bonus.
 - **Results.** At zero the results card shows licence grade (E to S), money, fares, poaches and rank in this world. **Enter** (or a tap) starts the next shift at a fresh spawn.
@@ -175,7 +175,7 @@ The city is crowded with real players who are always around and compete hard, li
 A group of friends on a call, or in the same room, can play a private game together. One person creates a party and shares its code or link. Everyone gathers in a waiting room and plays the same rounds at the same time. Rules and numbers: [[Game Rules#Parties]]. Messages: [[Protocol#Parties]].
 
 - **Who it's for.** Small groups who want to play together. Joining needs no account.
-- **Flow.** **Play with friends** on the landing screen creates a party. Opening the link joins it, after the usual name, car and persona step. The host sets the rounds, a district or Random for each round, the bots and the timer, then starts.
+- **Flow.** **Play with friends** on the home screen creates a party. Opening the link joins it, after the usual name, car and persona step. The host sets the rounds, a district or Random for each round, the bots and the timer, then starts.
 - **Rounds.** Everyone starts on the same countdown and drives the same district at the same time. The round ends when every driver's clock has run out, or at a hard cap. An interlude shows the standings and the next district. The winner is the player with the most money over all rounds.
 - **Bots.** The host picks how many cabs fill the district: none, a few, or busy. Bots play the public rules.
 - **Timer.** By default every driver has a personal clock that grows with each drop-off. The host can switch to one shared clock (1 to 5 minutes), so everyone stops together. A driver still carrying a passenger at the end gets 15 seconds of overtime to finish the ride, at a smaller fare.
@@ -291,7 +291,7 @@ Progression is cosmetic and expressive, never power. Inside a shift everyone is 
 
 ### The garage showroom
 
-The garage is where the wallet is spent. The cab fills the screen in a night garage, lit by coloured strips, and the menus sit over it. Categories run down a rail on the left. The items of the chosen category sit on a strip along the bottom, and they fit at once: each one is tried on the cab as the player moves along the strip. The camera moves to the part being changed, such as a wheel for rims or the rear for a spoiler, and the player can drag to look around. One action button on the info card buys, fits or removes the item.
+The garage is where the wallet is spent, and it is the home screen. The cab sits on its stand in a bright workshop, and the menus sit over it. Home lists the entries; **Customise** opens the categories, which run down a rail on the left. The items of the chosen category sit on a strip along the bottom, and they fit at once: each one is tried on the cab as the player moves along the strip. The camera moves to the part being changed, such as a wheel for rims or the rear for a spoiler, and the player can drag to look around. One action button on the info card buys, fits or removes the item.
 
 ### Passport
 

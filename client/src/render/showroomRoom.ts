@@ -1,65 +1,111 @@
 import {
-  AdditiveBlending,
   BackSide,
-  BufferAttribute,
-  CircleGeometry,
   BoxGeometry,
+  BufferAttribute,
   Color,
   CylinderGeometry,
+  DataTexture,
   DirectionalLight,
   Group,
   HemisphereLight,
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
-  MeshStandardMaterial,
-  PlaneGeometry,
   PMREMGenerator,
+  PlaneGeometry,
+  RepeatWrapping,
+  RingGeometry,
   Scene,
+  Vector4,
   type BufferGeometry,
   type Material,
   type Object3D,
   type Texture,
   type WebGLRenderer,
 } from "three";
+import type { TextureLoad } from "./adView.ts";
+import { loadKtx2 } from "./ktx2.ts";
+import type { QualityProfile } from "./quality.ts";
 import { ROOM } from "./showroomShots.ts";
 
 type Spot = [number, number, number];
 
+const PACK_MAX = 512;
+const NEUTRAL = 128;
+const FLOOR = 0;
+const BLOCKS = 1;
+const SHUTTER = 2;
+const PEGBOARD = 3;
+
+const PALETTE = {
+  floor: "#bdb5ab",
+  wall: "#f3e6c9",
+  dado: "#8fc6ef",
+  trim: "#5b2bc2",
+  ceiling: "#efe8dc",
+  steel: "#6a4bc9",
+  lamp: "#fff3dc",
+  shutter: "#e2483a",
+  frame: "#4a4752",
+  hazard: "#ffc42e",
+  board: "#d9a066",
+  bay: "#ffc42e",
+};
+
 const PANELS: [string, number, Spot, Spot][] = [
-  ["#2a2040", 1, [0, 0, 0], [26, 12, 22]],
-  ["#3fe0ff", 2.2, [-12, 2.2, 0], [0.2, 1.4, 18]],
-  ["#ff3fae", 2.2, [0, 2.2, 10.5], [20, 1.4, 0.2]],
-  ["#ff3fae", 1.4, [0, 2.2, -10.5], [20, 1, 0.2]],
-  ["#3fe0ff", 1.4, [12, 2.2, 0], [0.2, 1, 18]],
-  ["#fff3dc", 3, [0, 5.8, -4], [18, 0.1, 0.8]],
-  ["#fff3dc", 3, [0, 5.8, 4], [18, 0.1, 0.8]],
-  ["#120c1c", 1, [0, -0.1, 0], [26, 0.1, 22]],
+  [PALETTE.wall, 1, [0, 0, 0], [26, 12, 22]],
+  [PALETTE.dado, 1, [0, -4.8, 0], [25.8, 2.4, 21.8]],
+  [PALETTE.floor, 1, [0, -6, 0], [26, 0.1, 22]],
+  [PALETTE.lamp, 3, [0, 5.8, -4], [18, 0.1, 0.8]],
+  [PALETTE.lamp, 3, [0, 5.8, 4], [18, 0.1, 0.8]],
 ];
-const ENVIRONMENT_BLUR = 0.04;
-const FLOOR_OPACITY = 0.84;
-const SHUTTER_SLATS = 16;
+export const ENVIRONMENT_STRENGTH = 0.15;
+const ENVIRONMENT_BLUR = 0.08;
 const STRIP_ROWS = [-5, 0, 5];
-const SIGN_COUNT = 6;
-const PLATE_COUNT = 7;
+const TIN_COUNT = 6;
 const PILLAR_SPACING = 4.4;
 const SHUTTER_AT = -1.5;
-const POOL_RADIUS = 4.2;
-const HAZE_HEIGHT = 3.2;
+const DADO_HEIGHT = 1.3;
+const BLOB = { length: 3.3, width: 1.7, darkness: 0.42, rings: 10 } as const;
+
+function neutralPack(): Texture {
+  const texture = new DataTexture(new Uint8Array([NEUTRAL, NEUTRAL, NEUTRAL, NEUTRAL]), 1, 1);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+export async function loadGaragePack(
+  { groundTexture, anisotropy }: Pick<QualityProfile, "groundTexture" | "anisotropy">,
+  load: TextureLoad = loadKtx2,
+): Promise<Texture> {
+  const size = Math.min(groundTexture, PACK_MAX);
+  const url = `${import.meta.env.BASE_URL}textures/surface/garage-${size}.ktx2`;
+  const texture = await load(url).catch(() => neutralPack());
+  texture.wrapS = RepeatWrapping;
+  texture.wrapT = RepeatWrapping;
+  texture.anisotropy = anisotropy;
+  return texture;
+}
 
 export class ShowroomRoom {
   readonly root = new Group();
   readonly environment: Texture;
   private readonly resources: { dispose(): void }[] = [];
-  private reflection: Object3D | undefined;
+  private readonly pack: { value: Texture | null } = { value: null };
 
-  constructor(renderer: WebGLRenderer) {
+  constructor(renderer: WebGLRenderer, pack: Promise<Texture>) {
     this.environment = this.reflections(renderer);
     this.root.name = "showroom";
+    this.root.visible = false;
     this.lights();
     this.shell();
-    this.atmosphere();
+    this.shadow();
     this.props();
+    void pack.then((texture) => {
+      this.pack.value = texture;
+      this.resources.push(texture);
+      this.root.visible = true;
+    });
   }
 
   private reflections(renderer: WebGLRenderer): Texture {
@@ -84,35 +130,62 @@ export class ShowroomRoom {
     return environment;
   }
 
-  reflect(model: Object3D | undefined): void {
-    this.reflection?.removeFromParent();
-    this.reflection = model?.clone();
-    if (!this.reflection) return;
-    this.reflection.scale.y = -1;
-    this.reflection.traverse((node) => {
-      node.castShadow = false;
-    });
-    this.root.add(this.reflection);
-  }
-
   dispose(): void {
-    this.reflection?.removeFromParent();
     this.root.removeFromParent();
     for (const resource of this.resources) resource.dispose();
   }
 
-  private material(color: string, roughness: number, glow?: string): MeshStandardMaterial {
-    const material = new MeshStandardMaterial({
-      color,
-      roughness,
-      flatShading: true,
-      dithering: true,
-    });
+  private material(color: string, glow?: string): MeshLambertMaterial {
+    const material = new MeshLambertMaterial({ color, flatShading: true, dithering: true });
     if (glow) {
       material.emissive.set(glow);
-      material.emissiveIntensity = 1.4;
+      material.emissiveIntensity = 0.9;
     }
     this.resources.push(material);
+    return material;
+  }
+
+  private surface(color: string, channel: number, metres: number, strength: number) {
+    const material = this.material(color);
+    const mask = new Vector4(0, 0, 0, 0).setComponent(channel, strength * 2);
+    material.customProgramCacheKey = () => "garage-surface";
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.garagePack = this.pack;
+      shader.uniforms.garageMask = { value: mask };
+      shader.uniforms.garageTile = { value: 1 / metres };
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          "#include <common>",
+          `#include <common>
+          varying vec3 vGaragePos;
+          varying vec3 vGarageNormal;`,
+        )
+        .replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>
+          vGaragePos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+          vGarageNormal = mat3(modelMatrix) * objectNormal;`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          "#include <common>",
+          `#include <common>
+          uniform sampler2D garagePack;
+          uniform vec4 garageMask;
+          uniform float garageTile;
+          varying vec3 vGaragePos;
+          varying vec3 vGarageNormal;`,
+        )
+        .replace(
+          "#include <color_fragment>",
+          `#include <color_fragment>
+          vec3 garageAxis = abs(vGarageNormal);
+          vec2 garageUv = garageAxis.y > 0.5 ? vGaragePos.xz
+            : garageAxis.x > garageAxis.z ? vec2(vGaragePos.z, -vGaragePos.y)
+            : vec2(vGaragePos.x, -vGaragePos.y);
+          diffuseColor.rgb *= 1.0 + dot(texture2D(garagePack, garageUv * garageTile) - 0.5, garageMask);`,
+        );
+    };
     return material;
   }
 
@@ -135,108 +208,36 @@ export class ShowroomRoom {
     return this.piece(new BoxGeometry(...size), material, spot, turn, parent);
   }
 
-  private glow(
-    geometry: BufferGeometry,
-    shade: (x: number, y: number) => number,
-    colour: string,
-  ): Mesh {
-    const tint = new Color(colour);
-    const position = geometry.getAttribute("position");
-    const colours = new Float32Array(position.count * 3);
-    for (let i = 0; i < position.count; i++) {
-      const strength = shade(position.getX(i), position.getY(i));
-      colours.set([tint.r * strength, tint.g * strength, tint.b * strength], i * 3);
-    }
-    geometry.setAttribute("color", new BufferAttribute(colours, 3));
-    const material = new MeshBasicMaterial({
-      vertexColors: true,
-      transparent: true,
-      blending: AdditiveBlending,
-      depthWrite: false,
-      fog: false,
-    });
-    this.resources.push(material);
-    const mesh = this.piece(geometry, material, [0, 0, 0]);
-    mesh.renderOrder = 1;
-    return mesh;
-  }
-
-  private atmosphere(): void {
-    const { halfLength, halfWidth, height } = ROOM;
-    const pool = this.glow(
-      new CircleGeometry(POOL_RADIUS, 48, 0, Math.PI * 2),
-      (x, y) => 0.32 * Math.max(0, 1 - Math.hypot(x, y) / POOL_RADIUS) ** 1.6,
-      "#fff1de",
-    );
-    pool.rotation.x = -Math.PI / 2;
-    pool.position.y = 0.004;
-
-    const walls: [number, number, number, number, string][] = [
-      [0, -halfWidth + 0.5, 0, halfLength * 2, "#ff3fae"],
-      [-halfLength + 0.5, 0, Math.PI / 2, halfWidth * 2, "#3fe0ff"],
-      [halfLength - 0.5, 0, -Math.PI / 2, halfWidth * 2, "#3fe0ff"],
-      [0, halfWidth - 0.5, Math.PI, halfLength * 2, "#ff3fae"],
-    ];
-    for (const [x, z, turn, width, colour] of walls) {
-      const haze = this.glow(
-        new PlaneGeometry(width, HAZE_HEIGHT, 1, 8),
-        (_, y) => 0.17 * (1 - Math.abs(y) / (HAZE_HEIGHT / 2)) ** 2,
-        colour,
-      );
-      haze.position.set(x, 1.15, z);
-      haze.rotation.y = turn;
-    }
-
-    for (const z of STRIP_ROWS) {
-      const halo = this.glow(
-        new PlaneGeometry(halfLength * 1.6, 1.6, 1, 6),
-        (_, y) => 0.35 * (1 - Math.abs(y) / 0.8) ** 2,
-        "#fff3dc",
-      );
-      halo.rotation.x = Math.PI / 2;
-      halo.position.set(0, height - 0.16, z);
-    }
-  }
-
   private lights(): void {
-    const key = new DirectionalLight("#fff1de", 2.4);
+    const key = new DirectionalLight("#fff0da", 2.3);
     key.position.set(5, 9, 6);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
     key.shadow.bias = -0.0005;
+    key.shadow.radius = 4;
     Object.assign(key.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 25 });
-    const back = new DirectionalLight("#fff4e8", 1.7);
+    const back = new DirectionalLight("#e4ecff", 1.1);
     back.position.set(-4, 7, -7);
-    const cyan = new DirectionalLight("#3fe0ff", 0.35);
-    cyan.position.set(-7, 2.5, -3);
-    const magenta = new DirectionalLight("#ff3fae", 0.3);
-    magenta.position.set(-6, 2.5, 6);
-    const fill = new HemisphereLight("#d6d0e4", "#2a2040", 0.7);
-    this.root.add(key, back, cyan, magenta, fill);
-    this.resources.push(key, back, cyan, magenta, fill);
+    const fill = new HemisphereLight("#fff6e6", "#b9a58a", 1.6);
+    this.root.add(key, back, fill);
+    this.resources.push(key, back, fill);
   }
 
   private shell(): void {
     const { halfLength, halfWidth, height } = ROOM;
     const floor = this.piece(
       new PlaneGeometry(halfLength * 2, halfWidth * 2),
-      new MeshLambertMaterial({
-        color: "#474152",
-        dithering: true,
-        transparent: true,
-        opacity: FLOOR_OPACITY,
-      }),
+      this.surface(PALETTE.floor, FLOOR, 4, 0.16),
       [0, 0, 0],
     );
-    this.resources.push(floor.material as Material);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
 
-    const wall = this.material("#33264f", 0.85);
-    const skirting = this.material("#1f1832", 0.9);
-    const neon = this.material("#0c1418", 0.6, "#2fd8ff");
-    const pillar = this.material("#4b3d6b", 0.8);
-    const lamp = this.material("#fff3dc", 0.4, "#ffe2b0");
+    const wall = this.surface(PALETTE.wall, BLOCKS, 2, 0.22);
+    const dado = this.surface(PALETTE.dado, BLOCKS, 2, 0.22);
+    const trim = this.material(PALETTE.trim);
+    const steel = this.material(PALETTE.steel);
+    const lamp = this.material(PALETTE.lamp, "#ffe2b0");
     const walls: [number, number, number, number][] = [
       [-halfLength, 0, Math.PI / 2, halfWidth * 2],
       [halfLength, 0, -Math.PI / 2, halfWidth * 2],
@@ -245,17 +246,17 @@ export class ShowroomRoom {
     ];
     for (const [x, z, turn, width] of walls) {
       this.piece(new PlaneGeometry(width, height), wall, [x, height / 2, z], turn);
-      const inward = 0.06;
+      const inward = 0.03;
       const along: Spot = [x + Math.sin(turn) * inward, 0, z + Math.cos(turn) * inward];
-      this.block([width, 1.1, 0.08], skirting, [along[0], 0.55, along[2]], turn);
-      this.block([width, 0.07, 0.1], neon, [along[0], 1.15, along[2]], turn);
-      this.block([width, 0.4, 0.3], pillar, [along[0], height - 0.2, along[2]], turn);
+      this.block([width, DADO_HEIGHT, 0.04], dado, [along[0], DADO_HEIGHT / 2, along[2]], turn);
+      this.block([width, 0.12, 0.08], trim, [along[0], DADO_HEIGHT, along[2]], turn);
+      this.block([width, 0.4, 0.3], steel, [along[0], height - 0.2, along[2]], turn);
       const tangent = [Math.cos(turn), -Math.sin(turn)] as const;
       for (let u = -width / 2 + 1.5; u < width / 2 - 1; u += PILLAR_SPACING) {
         const px = along[0] + tangent[0] * u;
         const pz = along[2] + tangent[1] * u;
         if (Math.abs(px + halfLength) < 1 && Math.abs(pz - SHUTTER_AT) < 4.5) continue;
-        this.block([0.5, height, 0.3], pillar, [px, height / 2, pz], turn);
+        this.block([0.5, height, 0.3], steel, [px, height / 2, pz], turn);
         this.block(
           [0.3, 0.16, 0.2],
           lamp,
@@ -266,54 +267,75 @@ export class ShowroomRoom {
     }
     const ceiling = this.piece(
       new PlaneGeometry(halfLength * 2, halfWidth * 2),
-      this.material("#191326", 0.95),
+      this.material(PALETTE.ceiling, "#5a544c"),
       [0, height, 0],
     );
     ceiling.rotation.x = Math.PI / 2;
-    const strip = this.material("#fff8ec", 0.4, "#fff3dc");
+    const strip = this.material("#fff8ec", "#fff3dc");
     for (const z of STRIP_ROWS)
       this.block([halfLength * 1.4, 0.08, 0.35], strip, [0, height - 0.1, z]);
 
-    const frame = this.material("#5c5470", 0.6);
-    const slat = this.material("#8f879f", 0.55);
+    this.door();
+    const bay = this.material(PALETTE.bay);
+    for (const z of [-2.2, 2.2]) this.block([8.2, 0.012, 0.14], bay, [0, 0.006, z]);
+    for (const x of [-4.1, 4.1]) this.block([0.14, 0.012, 4.54], bay, [x, 0.006, 0]);
+  }
+
+  private door(): void {
+    const { halfLength } = ROOM;
+    const frame = this.material(PALETTE.frame);
     const shutter = new Group();
     shutter.position.set(-halfLength + 0.08, 0, SHUTTER_AT);
     shutter.rotation.y = Math.PI / 2;
     this.root.add(shutter);
-    const shutterWidth = 7;
-    const shutterHeight = 4.4;
-    for (let i = 0; i < SHUTTER_SLATS; i++) {
-      const y = ((i + 0.5) * shutterHeight) / SHUTTER_SLATS;
-      this.block(
-        [shutterWidth, (shutterHeight / SHUTTER_SLATS) * 0.86, 0.06],
-        slat,
-        [0, y, 0],
-        0,
-        shutter,
-      );
-    }
-    this.block([shutterWidth + 0.6, 0.5, 0.4], frame, [0, shutterHeight + 0.25, 0.1], 0, shutter);
+    const width = 7;
+    const height = 4.4;
+    this.block(
+      [width, height, 0.06],
+      this.surface(PALETTE.shutter, SHUTTER, 2.2, 0.3),
+      [0, height / 2, 0],
+      0,
+      shutter,
+    );
+    this.block([width + 0.6, 0.5, 0.4], frame, [0, height + 0.25, 0.1], 0, shutter);
     for (const side of [-1, 1]) {
       this.block(
-        [0.3, shutterHeight, 0.25],
+        [0.3, height, 0.25],
         frame,
-        [side * (shutterWidth / 2 + 0.15), shutterHeight / 2, 0.05],
+        [side * (width / 2 + 0.15), height / 2, 0.05],
         0,
         shutter,
       );
     }
-    const hazard = this.material("#ffc42e", 0.6);
-    this.block([shutterWidth, 0.12, 0.08], hazard, [0, 0.06, 0.06], 0, shutter);
+    const hazard = this.material(PALETTE.hazard);
+    this.block([width, 0.14, 0.08], hazard, [0, 0.07, 0.06], 0, shutter);
+  }
 
-    const bay = this.material("#ffc42e", 0.7);
-    for (const z of [-2.2, 2.2]) this.block([8.2, 0.012, 0.1], bay, [0, 0.006, z]);
-    for (const x of [-4.1, 4.1]) this.block([0.1, 0.012, 4.5], bay, [x, 0.006, 0]);
+  private shadow(): void {
+    const geometry = new RingGeometry(0, 1, 40, BLOB.rings);
+    const position = geometry.getAttribute("position");
+    const colours = new Float32Array(position.count * 4);
+    for (let i = 0; i < position.count; i++) {
+      const fade = Math.max(0, 1 - Math.hypot(position.getX(i), position.getY(i)));
+      colours[i * 4 + 3] = BLOB.darkness * fade ** 1.4;
+    }
+    geometry.setAttribute("color", new BufferAttribute(colours, 4));
+    const material = new MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+    });
+    this.resources.push(material);
+    const blob = this.piece(geometry, material, [0, 0.003, 0]);
+    blob.rotation.x = -Math.PI / 2;
+    blob.scale.set(BLOB.length, BLOB.width, 1);
+    blob.renderOrder = 1;
   }
 
   private props(): void {
     const { halfLength, halfWidth } = ROOM;
-    const rubber = this.material("#1d1b22", 0.9);
-    const hub = this.material("#b9b4c6", 0.4);
+    const rubber = this.material("#2b2a30");
+    const hub = this.material("#c9c4d4");
     const tyre = new CylinderGeometry(0.42, 0.42, 0.3, 14);
     const tyreHub = new CylinderGeometry(0.2, 0.2, 0.31, 10);
     this.resources.push(tyre, tyreHub);
@@ -334,10 +356,10 @@ export class ShowroomRoom {
     const chest = new Group();
     chest.position.set(-3, 0, -halfWidth + 0.45);
     this.root.add(chest);
-    const red = this.material("#e2231a", 0.5);
-    const handle = this.material("#c8c3d4", 0.3);
+    const red = this.material("#e2231a");
+    const handle = this.material("#d8d3e2");
     this.block([1.6, 1.05, 0.6], red, [0, 0.6, 0], 0, chest);
-    this.block([1.66, 0.08, 0.64], this.material("#2a2433", 0.7), [0, 1.16, 0], 0, chest);
+    this.block([1.66, 0.08, 0.64], this.material("#3a3442"), [0, 1.16, 0], 0, chest);
     for (let i = 0; i < 4; i++)
       this.block([1.3, 0.03, 0.04], handle, [0, 0.3 + i * 0.22, 0.31], 0, chest);
     for (const x of [-0.65, 0.65]) this.block([0.1, 0.1, 0.1], rubber, [x, 0.05, 0], 0, chest);
@@ -346,48 +368,72 @@ export class ShowroomRoom {
     jack.position.set(7, 0, -halfWidth + 1.6);
     jack.rotation.y = 0.5;
     this.root.add(jack);
-    const yellow = this.material("#ffc42e", 0.55);
+    const yellow = this.material("#ffc42e");
     this.block([1.1, 0.16, 0.42], yellow, [0, 0.12, 0], 0, jack);
     this.block([0.3, 0.22, 0.3], yellow, [0.35, 0.3, 0], 0, jack);
     const bar = this.block([1.2, 0.05, 0.05], handle, [-1, 0.32, 0], 0, jack);
     bar.rotation.z = 0.35;
 
-    const shelf = this.material("#4a4060", 0.7);
-    const signY = 3.1;
-    this.block([10, 0.08, 0.4], shelf, [2, signY - 0.2, -halfWidth + 0.22]);
-    const signColours = ["#ffc42e", "#2fd8ff", "#ff3fae", "#ffc42e", "#3be37a", "#ff8a00"];
-    for (let i = 0; i < SIGN_COUNT; i++) {
-      const colour = signColours[i % signColours.length]!;
-      const lit = this.material(colour, 0.4, colour);
-      lit.emissiveIntensity = 0.5;
-      this.block([1, 0.32, 0.26], lit, [-2 + i * 1.6, signY, -halfWidth + 0.25]);
+    const orange = this.material("#ff8a00");
+    const white = this.material("#f5f5f5");
+    const cone = new CylinderGeometry(0.05, 0.22, 0.62, 12);
+    const band = new CylinderGeometry(0.135, 0.165, 0.1, 12);
+    this.resources.push(cone, band);
+    const cones: [number, number][] = [
+      [-halfLength + 1.4, SHUTTER_AT + 4.4],
+      [-halfLength + 2.1, SHUTTER_AT + 4.9],
+      [halfLength - 2.2, -halfWidth + 1.4],
+    ];
+    for (const [x, z] of cones) {
+      const piece = new Group();
+      piece.position.set(x, 0, z);
+      this.root.add(piece);
+      this.block([0.5, 0.05, 0.5], orange, [0, 0.025, 0], 0, piece);
+      const body = new Mesh(cone, orange);
+      body.position.y = 0.36;
+      const stripe = new Mesh(band, white);
+      stripe.position.y = 0.4;
+      piece.add(body, stripe);
     }
 
+    const shelf = this.material(PALETTE.frame);
+    const tinY = 3.1;
+    this.block([10, 0.08, 0.4], shelf, [2, tinY - 0.2, -halfWidth + 0.22]);
+    const tinColours = ["#ffc42e", "#3fa9f5", "#f29bb4", "#ffc42e", "#3be37a", "#ff8a00"];
+    const tin = new CylinderGeometry(0.2, 0.2, 0.36, 12);
+    this.resources.push(tin);
+    for (let i = 0; i < TIN_COUNT; i++) {
+      const colour = tinColours[i % tinColours.length]!;
+      const can = new Mesh(tin, this.material(colour));
+      can.position.set(-2 + i * 1.6, tinY + 0.02, -halfWidth + 0.25);
+      this.root.add(can);
+    }
+
+    const board = this.surface(PALETTE.board, PEGBOARD, 1.2, 0.5);
     const bench = new Group();
     bench.position.set(2.5, 0, halfWidth - 0.45);
     bench.rotation.y = Math.PI;
     this.root.add(bench);
-    const wood = this.material("#8a5a3c", 0.8);
-    const steel = this.material("#5c5470", 0.6);
+    const wood = this.material("#b07a4f");
     this.block([3.2, 0.1, 0.8], wood, [0, 0.95, 0], 0, bench);
-    for (const x of [-1.5, 1.5]) this.block([0.08, 0.95, 0.7], steel, [x, 0.47, 0], 0, bench);
-    this.block([3.2, 1.3, 0.04], this.material("#2f2a3d", 0.8), [0, 2, -0.38], 0, bench);
-    const tools = [handle, yellow, red, handle, this.material("#2fd8ff", 0.5)];
+    for (const x of [-1.5, 1.5]) this.block([0.08, 0.95, 0.7], shelf, [x, 0.47, 0], 0, bench);
+    this.block([3.2, 1.3, 0.04], board, [0, 2, -0.38], 0, bench);
+    const tools = [handle, yellow, red, handle, this.material("#3fa9f5")];
     tools.forEach((tool, i) => {
       this.block([0.12, 0.5 + (i % 2) * 0.2, 0.05], tool, [-1.2 + i * 0.6, 2, -0.34], 0, bench);
     });
 
-    const cream = this.material("#f4f1e6", 0.5);
-    const board = this.material("#2a2236", 0.8);
-    this.block([0.12, 1.6, 6], board, [halfLength - 0.1, 2.6, -2]);
-    for (let i = 0; i < PLATE_COUNT; i++) {
-      const row = Math.floor(i / 4);
-      const column = i % 4;
-      this.block([0.04, 0.24, 1], cream, [
-        halfLength - 0.18,
-        3 - row * 0.6,
-        -4.2 + column * 1.3 + row * 0.6,
-      ]);
-    }
+    this.block([0.08, 1.8, 6], board, [halfLength - 0.08, 2.5, -2]);
+    const hanging: [string, Spot][] = [
+      ["#e2231a", [0.06, 0.7, 0.16]],
+      ["#d8d3e2", [0.06, 0.5, 0.12]],
+      ["#ffc42e", [0.06, 0.9, 0.2]],
+      ["#3fa9f5", [0.06, 0.6, 0.14]],
+      ["#d8d3e2", [0.06, 0.8, 0.12]],
+      ["#3be37a", [0.06, 0.45, 0.3]],
+    ];
+    hanging.forEach(([colour, size], i) => {
+      this.block(size, this.material(colour), [halfLength - 0.15, 2.7, -4.3 + i * 0.9]);
+    });
   }
 }

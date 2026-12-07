@@ -56,6 +56,7 @@ PACKS = {
     "ground": ("asphalt", "paving_slabs", "stone_blocks", "foliage"),
     "wallrelief": (Normal("brick_bold"), Normal("stone_ashlar")),
     "walldetail": (Normal("stucco_aged"), "wall_mottle", "drip_streaks"),
+    "garage": ("garage_floor", "garage_blocks", "roller_shutter", "pegboard"),
 }
 CHANNELS = "RGBA"
 

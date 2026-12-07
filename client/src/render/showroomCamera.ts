@@ -1,5 +1,5 @@
 import { Box3, MathUtils, Ray, Vector3 } from "three";
-import type { PreviewShot } from "./previewStage.ts";
+import type { PreviewShot } from "./showroomShots.ts";
 import { PITCH_LIMITS, ZOOM_LIMITS, eyeOf, roomReach, type Orbit } from "./showroomShots.ts";
 
 const GLIDE_SECONDS = 0.5;

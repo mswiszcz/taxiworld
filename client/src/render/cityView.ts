@@ -400,6 +400,7 @@ export class CityView {
       plan,
       models,
       this.surface,
+      buildingMaterial,
       shadows,
       settings.detail.roofDetail,
     );

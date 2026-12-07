@@ -9,7 +9,11 @@ import {
 } from "three";
 import type { GarageFocus } from "../game/garageFocus.ts";
 import type { CabBounds } from "./cabSize.ts";
-import type { PreviewShot } from "./previewStage.ts";
+
+export interface PreviewShot {
+  eye: Vector3;
+  target: Vector3;
+}
 
 export interface SafeArea {
   left: number;
