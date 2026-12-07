@@ -2,7 +2,7 @@ import type { Object3D, Texture } from "three";
 import { loadModel } from "./assets.ts";
 import { loadPackAtlas } from "./packAtlas.ts";
 import type { QualityProfile } from "./quality.ts";
-import { ROOM } from "./showroomShots.ts";
+import { ROOM, type Orbit } from "./showroomShots.ts";
 
 export const GARAGE_ITEMS = {
   car_lift: [3.87, 1.99],
@@ -83,6 +83,34 @@ export function clearOfCar({ x, z, halfX, halfZ }: Placement, radius = CLEAR_RAD
   const nearX = Math.max(0, Math.abs(x) - halfX);
   const nearZ = Math.max(0, Math.abs(z) - halfZ);
   return Math.hypot(nearX, nearZ) >= radius;
+}
+
+const CAMERA_MARGIN = 0.4;
+const PLACED = placeSet(GARAGE_LAYOUT);
+
+function slab(from: number, along: number, centre: number, half: number): [number, number] {
+  if (Math.abs(along) < 1e-9) {
+    return Math.abs(from - centre) <= half ? [-Infinity, Infinity] : [Infinity, -Infinity];
+  }
+  const a = (centre - half - from) / along;
+  const b = (centre + half - from) / along;
+  return a < b ? [a, b] : [b, a];
+}
+
+export function setReach(
+  { target, yaw, pitch }: Omit<Orbit, "distance">,
+  placed: readonly Placement[] = PLACED,
+): number {
+  const dx = Math.cos(yaw);
+  const dz = Math.sin(yaw);
+  let reach = Infinity;
+  for (const { x, z, halfX, halfZ } of placed) {
+    const [x0, x1] = slab(target.x, dx, x, halfX + CAMERA_MARGIN);
+    const [z0, z1] = slab(target.z, dz, z, halfZ + CAMERA_MARGIN);
+    const enter = Math.max(x0, z0, 0);
+    if (enter <= Math.min(x1, z1)) reach = Math.min(reach, enter);
+  }
+  return reach / Math.cos(pitch);
 }
 
 export interface GarageSet {

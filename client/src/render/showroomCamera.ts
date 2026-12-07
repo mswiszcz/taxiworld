@@ -1,4 +1,5 @@
 import { Box3, MathUtils, Ray, Vector3 } from "three";
+import { setReach } from "./garageSet.ts";
 import type { PreviewShot } from "./showroomShots.ts";
 import { PITCH_LIMITS, ZOOM_LIMITS, eyeOf, roomReach, type Orbit } from "./showroomShots.ts";
 
@@ -56,6 +57,7 @@ export class ShowroomCamera {
     this.rest = orbitOf(shot);
     this.shotDistance = this.rest.distance;
     this.avoid(cab);
+    this.rest = this.clamped(this.rest);
   }
 
   avoid(cab: Box3): void {
@@ -120,8 +122,11 @@ export class ShowroomCamera {
   private go(shot: PreviewShot, cut: boolean): void {
     const to = orbitOf(shot);
     this.shotDistance = to.distance;
-    this.glide = cut ? undefined : { from: this.orbit, to, elapsed: 0, duration: GLIDE_SECONDS };
-    this.rest = to;
+    const clamped = this.clamped(to);
+    this.glide = cut
+      ? undefined
+      : { from: this.orbit, to: clamped, elapsed: 0, duration: GLIDE_SECONDS };
+    this.rest = clamped;
   }
 
   private settle(): void {
@@ -141,6 +146,7 @@ export class ShowroomCamera {
     const distance = Math.min(
       this.clear({ ...orbit, pitch }, zoomed),
       roomReach({ ...orbit, pitch }),
+      setReach({ ...orbit, pitch }),
     );
     return { ...orbit, pitch, distance };
   }

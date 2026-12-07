@@ -1,5 +1,6 @@
 import { Box3, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
+import { GARAGE_LAYOUT, placeSet } from "./garageSet.ts";
 import { DRIFT_AFTER, ShowroomCamera } from "./showroomCamera.ts";
 import { PITCH_LIMITS, ROOM, ZOOM_LIMITS } from "./showroomShots.ts";
 
@@ -140,6 +141,23 @@ describe("ShowroomCamera", () => {
       for (let turn = 0; turn < 36; turn++) {
         camera.drag(30, 0);
         expect(insideRoom(camera.eye()), `turn ${turn}`).toBe(true);
+      }
+    });
+
+    it("keeps out of the set all round", () => {
+      const set = placeSet(GARAGE_LAYOUT);
+      const camera = new ShowroomCamera(WHOLE, CAB);
+      for (let turn = 0; turn < 360; turn++) {
+        camera.drag(3, 0);
+        camera.zoom(1e3);
+        const { x, z } = camera.eye();
+        const inside = set.filter(
+          (piece) => Math.abs(x - piece.x) < piece.halfX && Math.abs(z - piece.z) < piece.halfZ,
+        );
+        expect(
+          inside.map(({ item }) => item),
+          `turn ${turn}`,
+        ).toEqual([]);
       }
     });
 
