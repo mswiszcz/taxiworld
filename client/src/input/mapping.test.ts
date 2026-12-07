@@ -9,6 +9,7 @@ import {
   applyDeadZone,
   gamepadControls,
   keyboardControls,
+  lockedInput,
   mergeControls,
   type Action,
   type GamepadReading,
@@ -143,6 +144,16 @@ describe("DriveInputSampler", () => {
       sampler.update(holding);
       sampler.update(NEUTRAL_CONTROLS);
       expect(sampler.sample().nitro).toBe(false);
+    });
+  });
+});
+
+describe("lockedInput", () => {
+  describe("when nitro, throttle and steer are held", () => {
+    const input = { throttle: 1, steer: -0.5, handbrake: true, nitro: true };
+
+    it("clears throttle, steer and nitro", () => {
+      expect(lockedInput(input)).toEqual({ throttle: 0, steer: 0, handbrake: true, nitro: false });
     });
   });
 });

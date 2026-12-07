@@ -26,8 +26,8 @@ describe("NitroGauge", () => {
     it("flags the refill once", () => {
       const gauge = new NitroGauge();
       gauge.update(0.2, false, DT);
-      expect(gauge.update(0.2 + NITRO.tipRefill / 2, false, DT).refilled).toBe(true);
-      expect(gauge.update(0.2 + NITRO.tipRefill / 2, false, DT).refilled).toBe(false);
+      expect(gauge.update(0.2 + NITRO.styleRefill / 2, false, DT).refilled).toBe(true);
+      expect(gauge.update(0.2 + NITRO.styleRefill / 2, false, DT).refilled).toBe(false);
     });
 
     it("fills the bar smoothly", () => {

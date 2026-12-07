@@ -1,7 +1,7 @@
 import { NITRO } from "@taxiworld/shared";
 import { tickToward } from "./presentation.ts";
 
-const REFILL_JUMP = NITRO.tipRefill / 2;
+const REFILL_JUMP = NITRO.styleRefill / 2;
 
 export interface NitroView {
   shown: number;

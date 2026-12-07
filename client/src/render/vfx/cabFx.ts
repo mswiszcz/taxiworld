@@ -47,7 +47,7 @@ export class CabFxTracker {
   private wasTurbo = false;
 
   update(input: CabFxInput, dt: number): CabFx {
-    const ignited = input.boosting && !this.wasBoosting;
+    const ignited = input.boosting && !this.wasBoosting && this.afterglow === 0;
     this.wasBoosting = input.boosting;
     this.afterglow = input.boosting ? 1 : Math.max(0, this.afterglow - dt / AFTERGLOW_SECONDS);
 

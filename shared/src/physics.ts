@@ -154,7 +154,7 @@ export const NITRO = {
   burnSeconds: 4,
   igniteMin: 0.1,
   regenPerSecond: 1 / 60,
-  tipRefill: 0.15,
+  styleRefill: 0.15,
 } as const;
 const WALL_RESTITUTION = 0.3;
 const WALL_FRICTION = 0.2;

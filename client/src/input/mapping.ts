@@ -165,3 +165,7 @@ export class DriveInputSampler {
     };
   }
 }
+
+export function lockedInput(input: DriveInput): DriveInput {
+  return { ...input, throttle: 0, steer: 0, nitro: false };
+}

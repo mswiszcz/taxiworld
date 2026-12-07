@@ -590,6 +590,13 @@ describe("nitro", () => {
       expect(car.airborne).toBe(true);
       expect(car.boosting).toBe(false);
     });
+
+    it("does not start a burn when nitro is held", () => {
+      const car = cruising({ airborne: true, z: 20, nitro: 1 });
+      step(car, BURN);
+      expect(car.boosting).toBe(false);
+      expect(car.nitro).toBe(1);
+    });
   });
 
   describe("with passive regen", () => {

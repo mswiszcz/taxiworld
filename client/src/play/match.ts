@@ -84,7 +84,7 @@ import { tagOpacity, tagScale } from "../game/screenSpace.ts";
 import { missionCard } from "../game/wallet.ts";
 import { resultsBalance } from "../game/nextCab.ts";
 import { Controls } from "../input/controls.ts";
-import { DriveInputSampler, type Action } from "../input/mapping.ts";
+import { DriveInputSampler, lockedInput, type Action } from "../input/mapping.ts";
 import { buzz, isTouchMode } from "../input/touchMode.ts";
 import { TouchPad } from "../input/touchPad.ts";
 import { INTERPOLATION_DELAY_MS, InterpolationBuffer, type Pose } from "../net/interpolation.ts";
@@ -1033,9 +1033,7 @@ export class Match {
       this.accumulator -= TICK_DT;
       const held =
         locked || this.hud?.modal.open || adBreakActive() || this.show?.inputLocked(this.time);
-      const input = held
-        ? { ...this.sampler.sample(), throttle: 0, steer: 0 }
-        : this.sampler.sample();
+      const input = held ? lockedInput(this.sampler.sample()) : this.sampler.sample();
       this.seq += 1;
       const before = speedOf(predictor.state);
       const step = predictor.applyInput(this.seq, input);

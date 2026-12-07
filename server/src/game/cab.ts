@@ -87,6 +87,7 @@ export interface Cab {
   effects: ActiveEffect[];
   lastPoachedAt: number;
   lastPoachAt: number;
+  lastSmashRefillAt: number;
   passport: Map<string, boolean> | null;
   stamps: Map<string, boolean>;
 }
