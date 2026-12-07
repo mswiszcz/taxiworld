@@ -85,26 +85,32 @@ const DOOR_LAMP = { y: 5, along: 2.6 } as const;
 
 export const KEY = {
   colour: "#eef3ff",
-  intensity: 95,
-  angle: 0.8,
-  penumbra: 0.9,
+  intensity: 120,
+  angle: 0.62,
+  penumbra: 1,
   at: [0, STRIP_Y - 0.05, 0] as Spot,
 } as const;
 const SHADOW = { size: 1024, bias: -0.0005, radius: 4, near: 1, far: 8 } as const;
 
 const ENVIRONMENT_PANELS: [string, number, Spot, Spot][] = [
-  ["#8f8778", 1, [0, 0, 0], [26, 12, 22]],
-  ["#4d555b", 1, [0, -4.8, 0], [25.8, 2.4, 21.8]],
-  ["#9a9288", 1, [0, -6, 0], [26, 0.1, 22]],
-  [GLOW.warm, 2, [-12.9, 0, -1.5], [0.1, 3, 7]],
-  ...STRIPS.map(({ spot: [x, , z] }): [string, number, Spot, Spot] => [
+  ["#6f685d", 1, [0, 0, 0], [26, 12, 22]],
+  ["#3d444a", 1, [0, -4.8, 0], [25.8, 2.4, 21.8]],
+  ["#8a8378", 1, [0, -6, 0], [26, 0.1, 22]],
+  [GLOW.warm, 3, [-12.9, 0, -1.5], [0.1, 3, 7]],
+  ...[...STRIP_ROWS, 0].map((z): [string, number, Spot, Spot] => [
     GLOW.cool,
-    8,
-    [x, 5.6, z],
-    [1.6, 0.1, 0.5],
+    6,
+    [0, 5.4, z],
+    [20, 0.1, 1.1],
+  ]),
+  ...[-1, 1].map((side): [string, number, Spot, Spot] => [
+    GLOW.cool,
+    3,
+    [0, LAMP_Y - 6 + 0.15, side * 10.8],
+    [24, 0.3, 0.1],
   ]),
 ];
-export const ENVIRONMENT_STRENGTH = 0.55;
+export const ENVIRONMENT_STRENGTH = 0.6;
 const ENVIRONMENT_BLUR = 0.05;
 const PILLAR_SPACING = 4.4;
 const SHUTTER_AT = -1.5;
@@ -162,11 +168,11 @@ export function garageLights(shadows: boolean): Light[] {
     key.shadow.radius = SHADOW.radius;
     Object.assign(key.shadow.camera, { near: SHADOW.near, far: SHADOW.far });
   }
-  const front = new DirectionalLight("#fff4e4", 0.35);
+  const front = new DirectionalLight("#fff4e4", 0.3);
   front.position.set(5, 4, 7);
   const rim = new DirectionalLight("#dce6ff", 0.6);
   rim.position.set(-4, 7, -7);
-  const fill = new HemisphereLight("#d9e2ee", "#5e5246", 0.5);
+  const fill = new HemisphereLight("#d9e2ee", "#5e5246", 0.35);
   return [key, front, rim, fill];
 }
 
