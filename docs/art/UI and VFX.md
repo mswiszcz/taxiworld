@@ -204,13 +204,13 @@ Landing, splash and cheer are small extras on top of the dust and puff pools. Ea
 | phone   | 10         | 6,000          |
 | low     | 8          | 3,000          |
 
-Hit words and world plates are outside it. Shadow casters count twice (the shadow pass), a double-sided transparent material without `forceSinglePass` counts twice, and an instanced mesh with no live instance counts zero, because three skips it.
+What the budget counts: the live draw calls and triangles of the cosmetic claims and of the watched `Particles`. Hit words, world plates and gameplay objects are outside it and reported apart. Shadow casters count one extra pass per material, a double-sided transparent material without `forceSinglePass` counts twice, and an instanced mesh with no live instance counts zero, because three skips it.
 
-**Priority.** delivery > pickup > boost > drift > ambient. `allocate` works in two passes. The first charges what each demand draws now, in priority order: a demand whose calls do not fit, or whose triangles do not fit and cannot shrink, is hidden; one that can shrink is granted what is left. Delivery is never hidden, even over the limit, and it takes the room of everything below. The second pass hands the leftover triangles to the demands that can grow, higher priority first, so a growing pool never evicts a fixed mesh of a lower category.
+**Priority.** delivery > pickup > boost > drift > ambient, and inside a category a claim's `rank` (smoke 0, sparks 1, skids 2: the plume carries the drift read, sparks are garnish; registration order breaks a tie). `allocate` charges every claim's _real_ cost in priority order, shown or not: nothing is ever hidden, so a refused claim that is still drawing keeps its calls and triangles out of reach of the claims below it. A claim is granted if its calls fit (an idle one needs as many as it has ever used) and, when it cannot shrink, its triangles fit. A second pass hands the leftover triangles to the claims that can grow, smaller ask first inside a category. Delivery is always granted. `FxDirector.admits(category)` answers whether there is still a call after the categories above, so an emission is judged by its own category, whatever pool carries it.
 
-**How effects join.** `CabEffects.director` holds a claim per effect: the tyre skids, the spark streaks and the smoke (drift), the flame and the trails (boost), the coin and confetti points (delivery), the landing rings, the debris and the cheer pops (ambient), and the shared `Particles` points (pickup, counted but never hidden). `Match` and `SchoolRun` register the gameplay objects through `director.measure`. A claim wraps its object in a `Group`; the director only ever touches that group's `visible`, so an effect's own idle flag is never overwritten. `CabEffects.update` ends with `director.resolve()`.
+**What each category holds.** delivery: coin and confetti points (drop-off burst). pickup: the pickup puff ring, the coin collection pop, and the watched `Particles` (counted, never refused). boost: flame and trails (own and remote). drift: smoke (rank 0), spark streaks (1), skid marks (2). ambient: landing dust, rings and chunks, splash, smash debris, cheer pops. `Match` and `SchoolRun` register the gameplay objects through `director.measure`. The director never touches an object: claims are grants, and every emitter reads its own.
 
-**What a refusal does.** A refused claim stops emitting: its pool limit drops to its grant. The smoke claim is made with `finish`, so its gate stays open while puffs are live: `ChunkPool.setLimit` only stops new puffs (and recycles the shortest-lived at the limit), and the live plume fades out on its own, so nothing pops; the budget is exceeded for that short tail. The spark streaks (`SparkStreaks.setLimit`) drop their shortest-lived sparks when the grant falls.
+**What a refusal does.** A refusal only stops _new_ emission: live puffs, sparks, skid history, debris and pops finish on their own, nothing pops, and their real cost stays charged (so the budget is exceeded for the length of their life, about a second). Smoke and sparks also stop at their triangle grant (`ChunkPool.setLimit`, `SparkStreaks.setLimit` never remove a live one). **Hold.** A claim that is live keeps its grant for at least `HOLD_SECONDS` (0.5 s, a little over the longest puff life of 0.9 s halved, so a plume or burst is never cut mid-flow) once it changes, and a refusal likewise lasts 0.5 s; the category rooms hold the same way. An effect at the budget edge therefore changes state at most twice a second, not every frame.
 
 **Smoke mesh.** Desktop and phone puffs are 80-triangle jittered icosahedra. Low uses a 32-triangle jittered octahedron (`ChunkPool` `leanPuff`), so the 3,000-triangle grant buys the same plume or more; a 20-triangle icosahedron was tried and read as separate faceted rocks.
 
@@ -218,28 +218,27 @@ Hit words and world plates are outside it. Shadow casters count twice (the shado
 
 **Distance LOD** (`lodShare`, bands of `{ within, share }`):
 
-| What                | Bands                                                                                             |
-| ------------------- | ------------------------------------------------------------------------------------------------- |
-| Remote boost ribbon | full reach to 30 m, half to 60 m, none beyond                                                     |
-| Coins               | every coin to 150 m (`COIN_NEAR`, never thinned, whatever the budget), 1/2 to 250 m, 1/4 to 320 m |
-| Hoops               | to 320 m                                                                                          |
+| What                | Bands                                                                                                                                        |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Remote boost ribbon | full reach to 30 m, half to 60 m, none beyond                                                                                                |
+| Coins and hoops     | every one to 320 m (`COIN_RANGE`), none beyond; no thinning (a thinning pattern could not be checked from far, the dev shots pin the camera) |
 
-A far coin keeps or loses its place by a hash of its site and index, so the thinning does not flicker. Coins are gameplay, so the budget plays no part. `CoinView` casts coin shadows only on profiles with a shadow map (desktop), which saves 2 calls and about 1.5k triangles on phone and low.
+Coins are gameplay, so the budget plays no part. `CoinView` casts coin shadows only on profiles with a shadow map (desktop), which saves 2 calls and about 1.5k triangles on phone and low.
 
-**Screen coverage.** `ChunkPool.fadeNearEye(position, view)` also sums the projected screen share of its puffs (`projectedShare`). Past 60 % of the view the whole pool scales down by `coverageScale`, measured on the unscaled sizes so it does not chase its own tail, one frame behind. `fadeNearEye` still hides puffs inside 2.5 m.
+**Screen coverage.** `ChunkPool.fadeNearEye(position, view)` also sums the projected screen share (`projectedShare`) of the puffs within 25 m of the eye. Past 60 % of the view those puffs scale down by `coverageScale`, measured on the unscaled sizes so it does not chase its own tail, one frame behind. Farther puffs are left alone. `fadeNearEye` still hides puffs inside 2.5 m. The pool's capacity (`200 x max(vfx, 0.6)`) is only storage; the live count is capped by the triangle grant.
 
-**Staging.** `&fx=all` fires a boosted drift (24 m/s, 1.4 s), then the drop-off burst and confetti 0.35 s before the end, with the beacon, the nearest coin site and a route with its turn signs in view. `window.__camera.stats` carries `fxMeshes` (calls and triangles per drawn effect mesh) and `fxClaims` (each claim's category, demand, grant and whether it was hidden). Costs are the difference to the same shot with `fx=none`, split into cosmetic and gameplay lines by the claim reports; the world plates are sprites and are subtracted. A stage with no frames (`route`) still shows the smoke pool's one-instance primer, which the first live update drops.
+**Staging.** `&fx=all` fires a boosted drift (24 m/s, 1.4 s), then the drop-off burst and confetti 0.35 s before the end, with the beacon, the nearest coin site and a route with its turn signs in view. `window.__camera.stats` carries `fxMeshes` (calls and triangles per drawn effect mesh) and `fxClaims` (each claim's category, demand, grant and whether it was hidden). Costs are the difference to the same shot with `fx=none`, split into cosmetic and gameplay lines by the claim reports; the world plates are sprites and are subtracted.
 
 ### Boost onset
 
-`CabFxTracker` raises `CabFx.onset` on the one frame a dash starts or boost begins. It is the only trigger. On that frame:
+`CabFxTracker` raises `CabFx.onset` on the one frame a dash starts, boost begins or a nitro starts (also inside a dash's tail). It is the only trigger. On that frame:
 
 - the flame pops (`BoostEnvelope`, 0.2 s),
 - `CabFeel` calls the camera's existing `kick(1, 0.35)` once (nitro without a dash kicks too; before, only a dash did), and the dash whoosh plays,
 - the boost grade starts to rise ([[#Lighting and post]]: up in about 0.2 s, down in about 1 s) and the blur floor with it,
-- the HUD's speed lines show at once, and `speedLineLevel` (`ui/boostTint.ts`) lets them fade with the grade when the boost ends, so they leave over about a second instead of cutting off.
+- the HUD's speed lines show at once, and `speedLineLevel` (`ui/boostTint.ts`) lets them fade with the grade when the boost ends, so they leave over about a second instead of cutting off. The level is `max(lines, grade)`, so there is no step when a boost ends; a dash now peaks at the same full lines as nitro (it was 0.7), and the HUD boost class stays on until the grade has fallen to 0.
 
-The camera is untouched: FOV, roll limit, framing and follow are as before, and `kick` keeps its limits. Under reduced motion there is no kick (so no shake and no FOV kick), no pop and no colour pulse. `boostOnset.test.ts` drives one frame through the tracker, `CabFeel`, `CabEffects` and `SpeedFeel` and checks that every cue starts on it and is visible within three frames.
+The camera is untouched: FOV, roll limit, framing and follow are as before, and `kick` keeps its limits. Under reduced motion there is no kick (so no shake and no FOV kick), no pop and no colour pulse. `CabFeel.boostCues` is the one seam both modes use for the grade and the lines. `boostOnset.test.ts` drives it with the real `CabFeel` and `CabEffects`, and checks that the kick, the flame pop, the HUD class, the lines and the grade all start on the onset frame, so delaying any one by a frame fails it.
 
 ## Hit words
 
