@@ -49,12 +49,6 @@ shoes_dress	outfit	L	a pair of brown leather dress shoes shown on their own side
 shoes_boots	outfit	L	a pair of chunky black ankle boots shown on their own side by side, no feet; in the RIGHT side view both toes point to the RIGHT edge of the image and in the LEFT side view both toes point to the LEFT edge (the two side views are mirror images)
 gloves_fingerless	outfit	L	a pair of black fingerless gloves shown on their own side by side, open palms facing down, no hands
 driver	character	P	the main taxi driver character: a stylised low-poly game character with stylised proportions about six heads tall, 1.75 m (slightly big head, big hands and sneakers), spiky brown hair, expressive confident grin, small silver hoop earring, red baseball cap with a black and white checker front panel, cropped yellow jacket (the swappable outfit layer) with checker sleeve panels and a black lightning bolt on the back over a white t-shirt, dog-tag necklace, black fingerless gloves, baggy dark grey cargo trousers rolled at the ankle with a red strap, chunky red and white sneakers with yellow lightning bolts, standing in a neutral A-pose with arms slightly away from the body
-ped_casual_man	character	P	a pedestrian: a stylised low-poly game character with stylised proportions about six heads tall, 1.75 m and an expressive friendly face, short tousled brown hair, black sunglasses, orange open short-sleeve shirt over a white t-shirt, rolled blue jeans, red sneakers, a grey backpack, standing in a neutral A-pose
-ped_casual_woman	character	P	a pedestrian: a stylised low-poly game character with stylised proportions about six heads tall, 1.75 m and an expressive friendly face, long wavy brown hair, plain pink fitted top, a dark grey knee-length A-line skirt drawn as one smooth solid closed bell shape joined to the waist with a plain straight hem (no pleats, no folds, no slits, no layers, no loose panels), bare legs, black flat shoes, empty hands, standing in a neutral A-pose with arms about 35 degrees from the body and legs slightly apart
-ped_glasses_man	character	P	a pedestrian: a stylised low-poly game character with stylised proportions about six heads tall, 1.75 m and an expressive friendly face, neat black hair, black-rimmed glasses, light blue short-sleeve shirt, charcoal trousers, brown shoes, holding a phone, standing in a neutral A-pose
-ped_purple_hair_woman	character	P	a customer / passenger: a stylised low-poly game character with stylised proportions about six heads tall, 1.75 m and an excited expressive face, magenta-purple wavy hair with heart sunglasses pushed up, star earrings, white crop top with a star, black shorts, purple backpack, white sneakers, standing in a neutral A-pose
-ped_cap_man	character	P	a customer / passenger: a stylised low-poly game character with stylised proportions about six heads tall, 1.75 m and a big grin, blue baseball cap, black sunglasses, red bomber jacket over a white t-shirt, grey trousers, dark sneakers, standing in a neutral A-pose
-ped_yellow_woman	character	P	a pedestrian: a stylised low-poly game character with stylised proportions about six heads tall, 1.75 m and a cheerful expressive face, blonde shoulder-length hair, yellow sleeveless top, light blue denim shorts, white sneakers, standing in a neutral A-pose
 driver_outfit_blazer	character	P	the main taxi driver (same face, red checker cap, spiky brown hair, cargo trousers and red lightning sneakers as the default driver) wearing an alternative outfit: a smart navy blazer with gold buttons over a white t-shirt, stylised proportions about six heads tall, 1.75 m, standing in a neutral A-pose
 driver_outfit_tweed	character	P	the main taxi driver (same face, red checker cap, spiky brown hair, cargo trousers and red lightning sneakers as the default driver) wearing an alternative outfit: a brown tweed jacket with elbow patches over a cream shirt, stylised proportions about six heads tall, 1.75 m, standing in a neutral A-pose
 driver_outfit_hivis	character	P	the main taxi driver (same face, red checker cap, spiky brown hair, cargo trousers and red lightning sneakers as the default driver) wearing an alternative outfit: a fluorescent yellow-green hi-vis vest with silver reflective bands over a grey hoodie, stylised proportions about six heads tall, 1.75 m, standing in a neutral A-pose
@@ -68,26 +62,16 @@ duck	animal	S	a stylised low-poly cartoon mallard drake, glossy green head, whit
 swan	animal	P	a stylised low-poly cartoon mute swan, white body, long S-curved neck, orange beak with a black knob, black feet, standing, wings folded
 horse	animal	P	a stylised low-poly black horse with a mounted ceremonial cavalry rider: red tunic, polished silver helmet with a tall white plume, silver breastplate, white gloves, black boots, horse standing on all four legs
 gull	animal	S	a stylised low-poly cartoon seagull, white body, grey wings with black tips, yellow beak, pink feet, cheeky face, standing, wings folded
-tree_round	prop	P	a stylised low-poly street tree: chunky faceted round canopy made of a few big leafy clusters in bright greens (#7BD35A to #2E9E45) with lighter tops, slightly curved brown trunk with a root flare
-tree_tall	prop	P	a stylised low-poly street tree: tall narrow faceted poplar-like canopy in rich greens with lighter tops, straight brown trunk
-tree_small	prop	P	a stylised low-poly ornamental cherry tree: faceted clusters of pink blossom, short twisting brown trunk
-tree_autumn	prop	P	a stylised low-poly street tree: faceted round canopy of golden-yellow and orange leaves, brown trunk
-bush	prop	S	a stylised low-poly hedge bush: a chunky faceted green shrub in a low grey stone box planter
 potted_plant	prop	S	a stylised low-poly terracotta pot with a leafy green plant and a few small flowers
-lamp_post	prop	P	a Victorian London street lamp post: black cast-iron fluted column on a wider base, ornate collar, glass lantern glowing warm yellow with a black cap on top
 traffic_light	prop	P	a stylised UK traffic light pole: black pole with a yellow-edged black signal head with red, amber and green lights (red glowing), a small push-button box at waist height
 phone_box	prop	P	a stylised red British telephone kiosk: glossy red box with a domed crown roof, many small glass window panes on all sides, a blank white glowing panel near the top on each side with no text
 post_box	prop	P	a stylised red British pillar post box: glossy red cylindrical column, domed cap with a rim, black base, a dark letter slot on the front, no text or crown
-bench	prop	L	a park bench: warm wooden slats on black cast-iron ends with curly armrests
 bus_stop	prop	L	a modern bus shelter: dark grey frame, glass back and side panels, a purple roof canopy, a glowing poster panel showing an abstract colourful city graphic (no text), a narrow bench inside
 planter	prop	S	a square cream stone street planter box filled with a mound of green shrubs and pink and yellow flowers
 stall	prop	L	a street food cart: yellow hot dog cart on two wheels with a red and white striped umbrella, a big painted hot dog picture on the side, condiment bottles and buns on top, no text
-bin	prop	P	a black London street litter bin: cylindrical black body with a gold band near the top, open slot, no text
-bollard	prop	P	a black cast-iron street bollard with a rounded top and a gold ring
 road_barrier	prop	L	a road works barrier: two red and white striped horizontal boards on white posts, black feet, a small amber lamp on top
 water_barrier	prop	L	a plastic water-filled road barrier block in orange and white, chunky interlocking shape
 crowd_barrier	prop	L	a metal crowd control barrier: grey steel frame with vertical bars and flat feet
-guardrail	prop	L	a steel highway guardrail section: grey W-beam rail on two posts
 traffic_cone	prop	P	an orange traffic cone with a white reflective band and a square black base
 road_closed_sign	prop	P	a road closed sign: a rectangular white board with a thick red border and the words ROAD CLOSED in black, on a metal stand with legs held down by sandbags
 hoarding_panel	prop	L	a construction site hoarding panel: a tall flat purple (#5B2BC2) board with a white top cap and a yellow and black hazard stripe along the foot, a support post behind
@@ -97,8 +81,6 @@ ramp	prop	L	an arcade jump ramp: a wooden and steel kicker ramp with an orange d
 pickup_marker	prop	P	an arcade taxi pickup marker: a big glowing yellow map pin with a black taxi icon floating above a glowing yellow ring on the ground
 pickup_arch	prop	L	an arcade checkpoint arch: a big glowing golden arch with black and white checker bands and light bulbs along it, round bases, no text
 coin	prop	S	an arcade cab coin: a thick glossy gold coin with a raised star in the middle and a bevelled rim, standing upright
-crate_stack	prop	S	a stack of three wooden shipping crates, light wood with darker plank edges and metal corners
-barrel	prop	P	a wooden barrel with dark metal hoops
 banner_pole	prop	P	a street banner: a black lamp-style pole with a hanging pink fabric banner showing a simple white star, no text
 boat_tour	prop	L	a Thames river tour boat: long white hull with a blue stripe, an enclosed glass passenger cabin, an open upper deck with railings and seats, no text
 boat_small	prop	L	a small river launch: short white and navy blue motor boat with a small wheelhouse, no text

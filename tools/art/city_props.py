@@ -45,10 +45,7 @@ PALETTE = {
     "gold": ("#E8B84A", 0.45),
     "wood": ("#A8703F", 0.85),
     "glass": ("#BFE6FF", 0.3),
-    "pane": ("#CFE3EE", 0.3),
     "dark_glass": ("#24323F", 0.3),
-    "stone": ("#CFC8BC", 0.9),
-    "kerb": ("#9A9488", 0.9),
     "pink": ("#F29BB4", 0.8),
     "yellow": ("#FFD23F", 0.8),
     "lilac": ("#B9A7F2", 0.8),
@@ -70,7 +67,6 @@ PALETTE = {
     "chrome": ("#C9CED6", 0.3),
     "bun": ("#E7A653", 0.8),
     "sausage": ("#B5452B", 0.7),
-    "void": ("#08090B", 0.9),
     "banner": ("#1FB8B0", 0.8),
 }
 

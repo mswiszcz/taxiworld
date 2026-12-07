@@ -29,7 +29,6 @@
     "art:props": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/art/city_props.py -- client/public/models && /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/art/prop_atlas.py -- client/public/models client/public/textures",
     "art:facades": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/art/facade_kit.py -- tools/art/source && /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/art/facade_bake.py -- tools/art/source/facade_kit.glb client/public/textures/facade",
     "art:decals": "node tools/art/decal_atlas.ts",
-    "art:faces": "node tools/art/crowd_faces.ts",
     "art:crowd-anims": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/art/crowd_anims.py -- client/public/models",
     "art:animals": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/art/animals.py -- client/public/models",
     "art:city": "npm run art:landmarks && npm run art:props && npm run art:facades && npm run art:decals",

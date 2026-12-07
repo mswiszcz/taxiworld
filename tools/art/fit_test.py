@@ -69,6 +69,7 @@ def box(low, high, steps=8):
 
 
 ARM_ANGLE = 30.0
+FACE_FRONT = 0.05
 
 
 def shoulder(sign):
@@ -276,7 +277,7 @@ class TestEveryKind(unittest.TestCase):
         for height, on in BODIES.items():
             with self.subTest(height=height):
                 _, moved = fitted("hat_cap_plain", cap(brim=0.4), on)
-                face = [p[2] for p in moved if p[0] > on.lm.cx + core.FACE_FRONT * on.lm.height]
+                face = [p[2] for p in moved if p[0] > on.lm.cx + FACE_FRONT * on.lm.height]
                 self.assertGreater(min(face), on.eyes[2])
 
     def test_every_piece_kind_is_covered(self):
