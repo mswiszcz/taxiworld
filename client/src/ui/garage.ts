@@ -151,7 +151,7 @@ const EMPTY_SHOP: ShopState = {
   persona: null,
 };
 
-function errorMessage(error: unknown): string {
+export function errorMessage(error: unknown): string {
   return error instanceof ApiError ? error.message : "Something went wrong. Please try again.";
 }
 
@@ -379,6 +379,8 @@ export function garage(options: GarageOptions): Garage {
       party: options.party,
       friends: options.friends,
       school: options.school,
+      busy,
+      launching,
     };
   }
 
@@ -528,7 +530,9 @@ export function garage(options: GarageOptions): Garage {
     const name = itemName(item);
     const cue = DONE_CUES[request.verb];
     if (request.verb === "buy" && isCar(item)) {
-      const drive = () => options.onAction({ kind: "show", car: item, select: true });
+      const drive = () => {
+        if (menu.level === "cabs") options.onAction({ kind: "show", car: item, select: true });
+      };
       void run(() => buyItem(auth, item), `Bought ${name}.`, cue, "Bought", drive);
       return;
     }
@@ -570,7 +574,6 @@ export function garage(options: GarageOptions): Garage {
       target === document.body ||
       target === element ||
       target === strip ||
-      target === back ||
       railTabs.includes(target as HTMLButtonElement) ||
       homeMenu.contains(target) ||
       chipRow.contains(target)
@@ -578,13 +581,9 @@ export function garage(options: GarageOptions): Garage {
   }
 
   function apply(intent: Intent): void {
-    const before = menuView(context(), menu);
-    if (launching && intent === "act" && (before.level === "home" || before.level === "cabs"))
-      return;
-    if (busy && intent === "act") return;
     const result = step(context(), menu, intent);
-    if (launching && result.action?.kind === "start") return;
-    const keep = isNavigation(document.activeElement);
+    const active = document.activeElement;
+    const keep = isNavigation(active) || panels.element.contains(active);
     if (result.state.category !== menu.category || result.state.level !== menu.level) {
       setText(status, "");
     }
@@ -775,7 +774,8 @@ export function garage(options: GarageOptions): Garage {
     cardDeltas.hidden = deltas.length === 0;
     setText(cardPrice, tile.view?.price ?? "");
     const equipped = cabs ? "Driving" : "Equipped";
-    setText(cardState, tile.equipped ? equipped : (tile.view?.status ?? ""));
+    const short = tile.view?.action === "short";
+    setText(cardState, tile.equipped ? equipped : short ? "" : (tile.view?.status ?? ""));
     cardState.className = `garage-state garage-state-${tile.equipped ? "unequip" : (tile.view?.action ?? "stock")}`;
     renderAction(view, name);
   }
@@ -794,26 +794,18 @@ export function garage(options: GarageOptions): Garage {
 
   function renderAction(view: MenuView, name: string): void {
     const verb = view.action.verb;
-    const row = picker().buyRow;
     action.hidden = verb === "none" || verb === "enter" || verb === "plate";
     action.classList.toggle("is-short", verb === "short");
-    if (verb === "drive") {
-      action.textContent = options.party ? "Join party" : "Drive this";
-      action.setAttribute("aria-label", `${action.textContent}: ${name}`);
-      holdAction(launching);
-    } else if (verb === "buy" && view.level === "cabs") {
-      action.textContent = row?.label ?? ACTION_VERBS.buy;
-      action.setAttribute("aria-label", `Buy ${name}`);
+    if (verb === "choose") {
+      action.textContent = "Use this cab";
+      action.setAttribute("aria-label", `Use the ${name}`);
       holdAction(busy);
     } else if (verb === "buy" || verb === "equip" || verb === "unequip") {
       action.textContent = ACTION_VERBS[verb];
       action.setAttribute("aria-label", `${ACTION_VERBS[verb]} ${itemName(view.action.item)}`);
       holdAction(busy);
     } else if (verb === "short") {
-      const text =
-        view.level === "cabs"
-          ? (row?.label ?? "")
-          : `${view.focused!.view!.status} ${WALLET.currency}`;
+      const text = `${view.focused!.view!.status} ${WALLET.currency}`;
       action.textContent = text;
       action.setAttribute("aria-label", `Buy ${name}: ${text}`);
       holdAction(true);

@@ -8,6 +8,7 @@ import {
   TUNING_PARTS,
   TUNING_SLOTS,
   fitsCar,
+  isCar,
   tunedSpec,
   type CabBody,
   type CarId,
@@ -76,6 +77,8 @@ export interface MenuContext {
   party: boolean;
   friends: boolean;
   school: boolean;
+  busy: boolean;
+  launching: boolean;
 }
 
 export type Level = "home" | "cabs" | "panel" | "rail" | "strip";
@@ -95,7 +98,7 @@ export type MenuAction =
   | ShopRequest
   | { verb: "short"; item: ShopItemId }
   | { verb: "enter" }
-  | { verb: "drive" }
+  | { verb: "choose"; car: CarId }
   | { verb: "none" };
 
 export type ScreenAction =
@@ -206,11 +209,11 @@ export const DONE_CUES: Record<ShopRequest["verb"], Cue> = {
   plate: "slam",
 };
 
-export function isPanel(entry: HomeEntry): entry is PanelEntry {
+function isPanel(entry: HomeEntry): entry is PanelEntry {
   return SUBLEVELS[entry] === "panel";
 }
 
-export function homeEntries({ party, friends, school }: MenuContext): HomeEntry[] {
+function homeEntries({ party, friends, school }: MenuContext): HomeEntry[] {
   const absent = new Set<HomeEntry>();
   if (party || !friends) absent.add("friends");
   if (party || !school) absent.add("school");
@@ -340,11 +343,11 @@ function statsFor(context: MenuContext, state: MenuState, chip: Chip | undefined
   return bars(now, carStats(tunedSpec(CARS[car], tuning)));
 }
 
-function cabAction({ picker }: MenuContext): MenuAction {
-  const row = picker.buyRow;
-  if (row === null) return { verb: "drive" };
-  if (row.kind === "buy") return { verb: "buy", item: row.car };
-  return { verb: "short", item: picker.selected };
+function cabAction(tile: Tile | undefined): MenuAction {
+  if (!tile?.item || !isCar(tile.item) || tile.equipped) return { verb: "none" };
+  const { action } = tile.view!;
+  if (action === "equip") return { verb: "choose", car: tile.item };
+  return { verb: action === "buy" ? "buy" : "short", item: tile.item };
 }
 
 function homeAction(entry: HomeEntry): MenuAction {
@@ -359,7 +362,7 @@ function actionFor(
   lock: string | undefined,
 ): MenuAction {
   if (state.level === "home") return homeAction(state.entry);
-  if (state.level === "cabs") return cabAction(context);
+  if (state.level === "cabs") return cabAction(tile);
   if (state.level === "panel") return { verb: "none" };
   if (state.level === "rail") {
     return chipsFor(context, state.category).length > 0 && !lock
@@ -475,9 +478,9 @@ function homeNext(
 ): MenuState {
   switch (intent) {
     case "up":
-      return moveEntry(view, state, -1);
+      return view.level === "home" ? moveEntry(view, state, -1) : state;
     case "down":
-      return moveEntry(view, state, 1);
+      return view.level === "home" ? moveEntry(view, state, 1) : state;
     case "right":
     case "act":
       return view.level === "home" ? enterEntry(context, view, state) : state;
@@ -595,12 +598,25 @@ function acted(view: MenuView, state: MenuState): Step | undefined {
   }
   if (view.level !== "strip" && view.level !== "cabs") return undefined;
   if (action.verb === "short") return { ...empty, cues: ["fail"] };
-  if (action.verb === "drive") return { ...empty, action: { kind: "start", mode: "drive" } };
+  if (action.verb === "choose") {
+    return { ...empty, action: { kind: "show", car: action.car, select: true }, cues: ["click"] };
+  }
   if (action.verb === "none" || action.verb === "enter") return empty;
   return { ...empty, request: action };
 }
 
+function idle(state: MenuState): Step {
+  return { state, request: undefined, action: undefined, cues: [] };
+}
+
 export function step(context: MenuContext, state: MenuState, intent: Intent): Step {
+  if (context.launching) return idle(state);
+  const result = move(context, state, intent);
+  const starts = result.request !== undefined || result.action?.kind === "start";
+  return context.busy && starts ? idle(state) : result;
+}
+
+function move(context: MenuContext, state: MenuState, intent: Intent): Step {
   const before = menuView(context, state);
   if (intent === "act") {
     const done = acted(before, state);

@@ -1,5 +1,5 @@
 import { cabBuild, randomCabName, type CosmeticLoadout, type ShopState } from "@taxiworld/shared";
-import { ApiError, buyItem, savePersona } from "../app/api.ts";
+import { buyItem, savePersona } from "../app/api.ts";
 import { saveLoadout, type Loadout, type Session } from "../app/storage.ts";
 import { validateGuestName } from "../app/validation.ts";
 import { enterPlayMode } from "../input/touchMode.ts";
@@ -19,7 +19,7 @@ import { accountArea, authDialog } from "./accountArea.ts";
 import { bannerSlot } from "./bannerSlot.ts";
 import { cityCard } from "./cityCard.ts";
 import { el } from "./dom.ts";
-import { garage } from "./garage.ts";
+import { errorMessage, garage } from "./garage.ts";
 import { personaEditor } from "./personaEditor.ts";
 import { personaImage } from "./portrait.ts";
 import { privacyNotice } from "./privacy.ts";
@@ -59,7 +59,6 @@ export interface LandingScreen {
 const CARD_BADGE_PIXELS = 128;
 const PERSONA_NOT_SAVED = "Could not save your persona. It is kept on this device.";
 const PERSONA_REPLACED = "Your account's persona replaced the one on this device.";
-const FAILED = "Something went wrong. Please try again.";
 
 interface NameField {
   element: HTMLElement;
@@ -227,7 +226,7 @@ export function renderLandingScreen(
     try {
       await action(driver, { ...loadout, car: pickerView().driving }, shopState);
     } catch (error) {
-      alertLine.textContent = error instanceof ApiError ? error.message : FAILED;
+      alertLine.textContent = errorMessage(error);
       shop.starting(false);
     }
   }
