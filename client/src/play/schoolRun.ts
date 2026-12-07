@@ -148,6 +148,7 @@ export class SchoolRun {
     const markers = new LessonMarkers(world, level.assets.models, shadows, {
       vfx: level.quality.vfx,
       reducedMotion: scene.reducedMotion,
+      bloom: level.quality.post === "full",
     });
     const smash = new StreetSmash({
       streetLife: scene.cityView.streetLife,

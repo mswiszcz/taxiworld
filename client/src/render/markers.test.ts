@@ -187,6 +187,17 @@ describe("labelPlacement", () => {
   });
 });
 
+describe("PickupRing without bloom", () => {
+  it("glows weaker than with bloom", () => {
+    const strength = (bloom: boolean) =>
+      (
+        (new PickupRing(6, { vfx: 1, reducedMotion: false, bloom }).root.children[0] as Mesh)
+          .material as MeshBasicMaterial
+      ).color.g;
+    expect(strength(false)).toBeLessThan(strength(true));
+  });
+});
+
 describe("PickupRing", () => {
   it("draws its glow in one pass", () => {
     const glow = new PickupRing().root.children[0] as Mesh;
