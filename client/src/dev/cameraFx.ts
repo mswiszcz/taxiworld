@@ -142,7 +142,7 @@ function beats(fx: FxStage, aloft: boolean): Beat[] {
         ...parked(LANDING.afterSeconds),
       ];
     default:
-      return parked(BURST_SECONDS[fx]);
+      return parked(Math.max(BURST_SECONDS[fx], STEP));
   }
 }
 

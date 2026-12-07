@@ -8,7 +8,7 @@ import {
   type FxGrant,
   type FxRooms,
 } from "./fxBudget.ts";
-import { liveCost } from "./fxCost.ts";
+import { liveCost, type CostOptions } from "./fxCost.ts";
 
 export const HOLD_SECONDS = 0.5;
 
@@ -67,13 +67,13 @@ export class FxDirector {
   );
   private clock = 0;
 
-  readonly shadowFactor: number;
+  private readonly costOptions: CostOptions;
 
   constructor(
     private readonly limits: FxCost,
-    private readonly shadows: boolean,
+    shadows: boolean,
   ) {
-    this.shadowFactor = shadows ? 2 : 1;
+    this.costOptions = { shadows };
   }
 
   claim(category: FxCategory, object: Object3D, label = object.type, { rank = 0 } = {}): FxClaim {
@@ -96,9 +96,9 @@ export class FxDirector {
 
   resolve(dt = 0): void {
     this.clock += dt;
-    for (const { object, cost } of this.gameplay) liveCost(object, cost, { shadows: this.shadows });
+    for (const { object, cost } of this.gameplay) liveCost(object, cost, this.costOptions);
     for (const { object, demand, claim } of this.entries) {
-      liveCost(object, demand, { shadows: this.shadows });
+      liveCost(object, demand, this.costOptions);
       demand.need = Math.max(demand.need ?? 1, demand.calls);
       demand.growth = claim?.growth ?? 0;
     }

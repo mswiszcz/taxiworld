@@ -16,7 +16,7 @@ import { PassTimer, type PassTimes } from "../render/passTimer.ts";
 import { createPersonaKit } from "../render/persona/kit.ts";
 import { selectQuality, type QualityProfile } from "../render/quality.ts";
 import { Stage } from "../render/stage.ts";
-import { fxMeshes, type MeshCost } from "../render/vfx/fxCost.ts";
+import { fxMeshes, type MeshCost } from "./fxMeshes.ts";
 import type { ClaimReport } from "../render/vfx/fxDirector.ts";
 import {
   cameraSearch,
