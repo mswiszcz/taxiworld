@@ -351,6 +351,14 @@ The five jackets (blazer, bomber, crop jacket, tweed jacket, varsity) are one mo
 
 The game does not read this file. It reads `client/public/textures/character_jackets-{1024,512,256}.ktx2` (the number is the width; the height is twice that), encoded from it by `packSkins` in `tools/art/skinSheet.ts`: the shade goes to the red and blue channels and the share of the second colour to green, stored so that the sampler's sRGB decoding returns the share. Both channels survive ETC1S at all three tiers: the shade keeps its lines, and the share shows faint ghosts of dark details only where the shade is near black, which the product hides.
 
+**Marking sleeves** (`npm run art:skins -- sleeves top_oxford`, Blender, outside the sandbox). The step rewrites which texels of the piece's row are second colour and keeps every shade: the sleeves become second colour, everything else main. It does not read the paint. The boundary comes from the arm joints of the shipped `top_jacket.glb` (`sleeve_share` in `intake_core.py`), flattened onto the plane both views look at, so it is three straight lines per arm and the same lines in the front and the back view:
+
+- the **shoulder seam**: up through a point 29 % of the way down the upper arm (`ARMHOLE_OUT`), leaning out by 0.25 (`SEAM_LEAN`), which follows the varsity's painted piping and keeps the piping on the body's side;
+- the **gap under the arm**: from that point down along the line that halves the angle between the upper arm and the trunk, so the flanks, also the wider female ones, stay main colour;
+- the **cuff**: across the forearm 78 % of the way from the elbow to the wrist (`CUFF_FROM`), the top of the painted cuff rib.
+
+The edge blends over 1.5 texels. The lines also cover the texels past the male outline that the female body reads. The varsity row was marked this way; run the step again after repainting or re-baking that row, since a bake reads the marks from the paintings. (Before this step the varsity sleeves were marked from the tone of the painting and flooded outward, which left notches at the shoulder seam and the cuffs.)
+
 **Editing the sheet by hand:**
 
 1. Open `tools/art/source/character_jackets.png` in any image editor and paint in the piece's row: greys for the main colour, pure reds for the second colour, darker for lines.
@@ -365,6 +373,7 @@ The game does not read this file. It reads `client/public/textures/character_jac
 ```sh
 npm run art:skins -- refs <dir>
 npm run art:skins -- bake top_bomber <front.png> <back.png>
+npm run art:skins -- sleeves top_oxford
 npm run art:skins -- encode
 ```
 
@@ -372,7 +381,7 @@ npm run art:skins -- encode
 2. An image model repaints each view as the jacket (Codex; the front first, then the back with the finished front attached so the two match). The brief: greys only, the main cloth one even light grey, every detail clearly darker and bold enough to survive 256 px, the outline unchanged, the background pure white, the design mirrored left to right. A detail on one sleeve only lands on the wrong arm in one of the views.
 3. `bake` writes the two paintings into the piece's row and then runs the same encode as `encode`:
    - **Seated on the model:** the painting's subject (everything darker than 0.9 against the white background) is cut out by its bounds and resized onto the bounds of the model in that view, so a repaint the image model shifted or rescaled a little still lands on the model.
-   - **Shade and second colour:** the shade is the brightest channel of the painting. A texel counts as second colour by how far its green and blue fall below its red: below a quarter it is all main colour, above three quarters all second, so the faint tints of an image model's greys mark nothing. A painting marks second-colour areas in pure red (the varsity's sleeves were marked from its grey painting by their tone, with a one-off script).
+   - **Shade and second colour:** the shade is the brightest channel of the painting. A texel counts as second colour by how far its green and blue fall below its red: below a quarter it is all main colour, above three quarters all second, so the faint tints of an image model's greys mark nothing. A painting may mark second-colour areas in pure red; sleeves are better marked by the `sleeves` step below.
    - **Neutral:** the shade is scaled so its median over the model is 0.8, like a baked piece's tinted zone, so an olive bomber and an olive T-shirt are the same olive.
    - **Trimmed and flooded:** only texels that are both on the model and on the painting's subject count as painted, less a rim of 4 texels where the outline blends into the white background. Every other texel takes the mean of its filled neighbours, ring by ring out from the painting. So the background never bleeds onto an edge, and what lies just past the painted cloth continues the cloth and the band next to it: a flank edge-on to the view, and the hem of the female fit, which reads a little below the painted hem because one painting serves both bodies. (Filling along the row instead put the dark cuffs under the female hem as a second band.) For the second colour's share, the main colour first grows 24 texels past the cloth on its own: between a trunk in the main colour and a sleeve in the second, the flank of the wider body reads well into the gap and belongs to the trunk.
 

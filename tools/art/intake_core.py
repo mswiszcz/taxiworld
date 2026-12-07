@@ -434,6 +434,47 @@ def skin_uv(point, side, lows, highs):
     return ((u if side > 0 else 1 + u) / 2, pad[1] + up * (1 - 2 * pad[1]))
 
 
+SEAM_LEAN = 0.25
+
+
+def skin_point(u, v, lows, highs):
+    """The inverse of `skin_uv`: (side, point) for a place in a row of the skin sheet, the point on the plane both views
+    look at (x = 0)."""
+    cell = (SKIN_SIZE[0] / 2, SKIN_SIZE[1] / SKINS["rows"])
+    pad = (SKIN_PAD / cell[0], SKIN_PAD / cell[1])
+    side = 1 if u < 0.5 else -1
+    across = ((2 * u if side > 0 else 2 * u - 1) - pad[0]) / (1 - 2 * pad[0])
+    if side < 0:
+        across = 1 - across
+    up = (v - pad[1]) / (1 - 2 * pad[1])
+    return side, (0.0, lows[1] + across * (highs[1] - lows[1]), lows[2] + up * (highs[2] - lows[2]))
+
+
+def sleeve_share(point, arms, soft):
+    """How much of a point of the views' plane is sleeve, from 0 to 1 over a band `soft` wide. `arms` holds
+    (armhole, elbow, cuff) per arm: the top of the armhole seam on the shoulder, the elbow, and the point on the forearm
+    where the cuff starts. A sleeve lies outward of the line up through the armhole that leans out by `SEAM_LEAN` (the
+    seam over the shoulder of a set-in sleeve),
+    beyond the line through it that halves the angle between the upper arm and the trunk (`on_limb_side`: the gap under
+    the arm) and short of the line across the forearm at the cuff. All three are straight lines on the views' plane,
+    and the same lines in the front and in the back view, so the two meet along the silhouette."""
+
+    def flat(vector):
+        return (0.0, vector[1], vector[2])
+
+    def beyond(origin, normal):
+        return dot(sub(flat(point), flat(origin)), unit(flat(normal))) / soft + 0.5
+
+    share = 0.0
+    for armhole, elbow, cuff in arms:
+        along = unit(flat(sub(elbow, armhole)))
+        seam = beyond(armhole, (0.0, 1.0 if along[1] > 0 else -1.0, -SEAM_LEAN))
+        gap = beyond(armhole, sub(along, DOWN))
+        sleeve_end = beyond(cuff, sub(elbow, cuff))
+        share = max(share, min(seam, gap, sleeve_end, 1.0))
+    return max(share, 0.0)
+
+
 Vec = tuple
 
 

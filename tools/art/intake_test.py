@@ -289,6 +289,40 @@ class TestPaintedPiece(unittest.TestCase):
             self.assertAlmostEqual(min(v for _, v in corners), pad_v)
             self.assertAlmostEqual(max(v for _, v in corners), 1 - pad_v)
 
+    def test_a_place_in_the_row_leads_back_to_its_point_in_either_view(self):
+        point = (0.0, 0.2, 1.1)
+        for side in (1, -1):
+            found_side, found = core.skin_point(*core.skin_uv(point, side, self.LOWS, self.HIGHS), self.LOWS, self.HIGHS)
+            self.assertEqual(found_side, side)
+            for got, expected in zip(found, point, strict=True):
+                self.assertAlmostEqual(got, expected)
+
+    ARMS = [((0.0, 0.2, 1.4), (0.0, 0.4, 1.2), (0.0, 0.55, 1.05)), ((0.0, -0.2, 1.4), (0.0, -0.4, 1.2), (0.0, -0.55, 1.05))]
+
+    def sleeve(self, y, z, depth=0.0):
+        return core.sleeve_share((depth, y, z), self.ARMS, 0.01)
+
+    def test_the_upper_arm_is_sleeve_on_both_sides(self):
+        self.assertEqual(self.sleeve(0.32, 1.3), 1.0)
+        self.assertEqual(self.sleeve(-0.32, 1.3), 1.0)
+
+    def test_the_chest_and_the_shoulder_inside_the_seam_are_not(self):
+        self.assertEqual(self.sleeve(0.0, 1.3), 0.0)
+        self.assertEqual(self.sleeve(0.12, 1.45), 0.0)
+
+    def test_the_flank_under_the_arm_is_not(self):
+        self.assertEqual(self.sleeve(0.22, 1.0), 0.0)
+
+    def test_the_sleeve_ends_at_the_cuff(self):
+        self.assertEqual(self.sleeve(0.5, 1.1), 1.0)
+        self.assertEqual(self.sleeve(0.6, 1.0), 0.0)
+
+    def test_the_seam_blends_over_the_soft_band(self):
+        self.assertAlmostEqual(self.sleeve(0.2, 1.4), 0.5)
+
+    def test_the_front_and_the_back_of_a_point_agree(self):
+        self.assertEqual(self.sleeve(0.32, 1.3, depth=0.2), self.sleeve(0.32, 1.3, depth=-0.2))
+
 
 class TestLandmarks(unittest.TestCase):
     def test_the_figure_is_fitted_on_its_proportions(self):

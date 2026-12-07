@@ -2,13 +2,14 @@
 
 Run: blender --background --factory-startup --python tools/art/skins.py -- refs <out-dir>
      blender --background --factory-startup --python tools/art/skins.py -- bake <piece> <front.png> <back.png>
+     blender --background --factory-startup --python tools/art/skins.py -- sleeves <piece>
      blender --background --factory-startup --python tools/art/skins.py -- encode
 
 `refs` renders the plain model from straight ahead and from straight behind, framed exactly as its UVs read a row of
 the skin sheet (`intake_core.skin_uv`): the pictures an image model repaints as a bomber, a blazer and so on.
 `bake` writes one piece's two repainted views into its row of `tools/art/source/<sheet>.png`: greys where the cloth
-takes the item's main colour, reds where it takes its second colour, and encodes the sheet for the game. `encode`
-only encodes: the step after editing the sheet by hand (`tools/art/skinEncode.ts`). See [[Model Delivery#Painted skins]].
+takes the item's main colour, reds where it takes its second colour, and encodes the sheet for the game. `sleeves`
+marks the sleeves of a piece's row as its second-colour areas, by the model's arms. `encode` only encodes: the step after editing the sheet by hand (`tools/art/skinEncode.ts`). See [[Model Delivery#Painted skins]].
 """
 
 import argparse
@@ -42,6 +43,9 @@ RIM = 4
 SECOND_FROM = 0.25
 SECOND_FULL = 0.75
 MAIN_LEAD = 24
+CUFF_FROM = 0.78
+ARMHOLE_OUT = 0.29
+SLEEVE_EDGE_TEXELS = 1.5
 
 
 def fail(message):
@@ -55,6 +59,7 @@ def parse():
     refs = commands.add_parser("refs")
     refs.add_argument("out")
     commands.add_parser("encode")
+    commands.add_parser("sleeves").add_argument("piece", choices=core.SKINS["pieces"])
     bake = commands.add_parser("bake")
     bake.add_argument("piece", choices=core.SKINS["pieces"])
     bake.add_argument("front")
@@ -62,11 +67,31 @@ def parse():
     return parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
 
 
-def load_model():
-    """The shipped painted model in its rest pose, as one plain mesh in world coordinates."""
+def imported():
     if not os.path.exists(MODEL):
         fail(f"{MODEL} is missing; run intake on {core.SKINS['model']} first")
     bpy.ops.import_scene.gltf(filepath=MODEL)
+
+
+def arms():
+    """(armhole, elbow, cuff) per arm of the imported model's rig, for `core.sleeve_share`: the top of the armhole
+    seam, `ARMHOLE_OUT` of the upper arm out along it from the shoulder joint, the elbow, and the point `CUFF_FROM` of
+    the way down the forearm where the sleeve's cuff rib starts."""
+    rig = next(o for o in bpy.data.objects if o.type == "ARMATURE")
+
+    def joint(name):
+        return tuple(rig.matrix_world @ rig.data.bones[name].head_local)
+
+    limbs = []
+    for side in core.SIDES:
+        shoulder, elbow, wrist = joint(f"upper_arm_{side}"), joint(f"forearm_{side}"), joint(f"hand_{side}")
+        limbs.append((core.lerp(shoulder, elbow, ARMHOLE_OUT), elbow, core.lerp(elbow, wrist, CUFF_FROM)))
+    return limbs
+
+
+def load_model():
+    """The shipped painted model in its rest pose, as one plain mesh in world coordinates."""
+    imported()
     source = next(o for o in bpy.data.objects if o.type == "MESH" and o.modifiers)
     graph = bpy.context.evaluated_depsgraph_get()
     mesh = bpy.data.meshes.new_from_object(source.evaluated_get(graph))
@@ -316,6 +341,37 @@ def bake(piece, front, back):
     print(f"skins: baked {piece} into rows {top}..{bottom} of {os.path.relpath(SHEET, REPO)}")
 
 
+def sleeves(piece):
+    """Marks the sleeves in the piece's row as second colour and everything else as main, keeping every shade: the
+    armhole and the cuff's edge are the straight lines of `core.sleeve_share`, the same in both views and in the
+    texels past the model's outline that the other body reads."""
+    imported()
+    limbs = arms()
+    model = load_model()
+    lows, highs = core.bounds([tuple(v.co) for v in model.data.vertices])
+    top, bottom = row_span(piece)
+    width = core.SKIN_SIZE[0]
+    sheet = load_sheet()
+    soft = SLEEVE_EDGE_TEXELS * (highs[2] - lows[2]) / (bottom - top)
+    share = np.array(
+        [
+            [
+                core.sleeve_share(core.skin_point((x + 0.5) / width, 1 - (y + 0.5) / (bottom - top), lows, highs)[1], limbs, soft)
+                for x in range(width)
+            ]
+            for y in range(bottom - top)
+        ],
+        dtype=np.float32,
+    )
+    sheet[top:bottom] = marked(sheet[top:bottom, :, 0], share)
+    scratch = staging(os.path.dirname(SHEET))
+    staged = os.path.join(scratch, os.path.basename(SHEET))
+    save_sheet(sheet, staged)
+    publish([(staged, SHEET)], scratch)
+    encode()
+    print(f"skins: marked the sleeves of {piece} in rows {top}..{bottom} of {os.path.relpath(SHEET, REPO)}")
+
+
 def encode():
     """The sheet as it lies on disk, hand-edited or baked, encoded into the textures the game loads."""
     subprocess.run(["node", ENCODER], check=True)
@@ -328,6 +384,8 @@ def main():
         refs(os.path.abspath(args.out))
     elif args.command == "encode":
         encode()
+    elif args.command == "sleeves":
+        sleeves(args.piece)
     else:
         bake(args.piece, os.path.abspath(args.front), os.path.abspath(args.back))
 
