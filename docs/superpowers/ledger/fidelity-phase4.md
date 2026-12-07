@@ -91,4 +91,4 @@ Wave 1 is S, U, M, C and T in parallel. Then F and P; then R; then G and Q; then
 
 ## Status
 
-Merged and gated at `51dbf540`: U, C, T, S, M, F, P, X, R, G, Q and main. B (`p4-budget`) is in fix round 3 (a room admitting several pools, live flame and trails ignoring a refusal, uncharged bursts and skids). Briefs ready: A (`p4-anchors.md`), V (`p4-review-pack.md`). Next action: on B's report check captures, scoped re-review (opus), merge, gate; then A, V and the final review.
+Merged and gated at `51dbf540`: U, C, T, S, M, F, P, X, R, G, Q and main. B (`p4-budget`) is in round 4 with a new approach and an opus implementer (`briefs/p4-budget-round4.md`): fixed reservations with priority revocation. Briefs ready: A (`p4-anchors.md`), V (`p4-review-pack.md`). Next action: on B's report check captures, scoped re-review (opus), merge, gate; then A, V and the final review.
