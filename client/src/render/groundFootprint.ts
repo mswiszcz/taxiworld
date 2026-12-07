@@ -16,15 +16,23 @@ export const disc = (position: Vec2, radius: number): GroundShape => ({
   radius,
 });
 
-export const rail = (position: Vec2, heading: number): GroundShape => {
-  const dx = Math.cos(heading) * RAIL_HALF_SPAN;
-  const dy = Math.sin(heading) * RAIL_HALF_SPAN;
+export const span = (
+  position: Vec2,
+  heading: number,
+  halfLength: number,
+  radius: number,
+): GroundShape => {
+  const dx = Math.cos(heading) * halfLength;
+  const dy = Math.sin(heading) * halfLength;
   return {
     from: [position[0] - dx, position[1] - dy],
     to: [position[0] + dx, position[1] + dy],
-    radius: RAIL_THICKNESS,
+    radius,
   };
 };
+
+export const rail = (position: Vec2, heading: number): GroundShape =>
+  span(position, heading, RAIL_HALF_SPAN, RAIL_THICKNESS);
 
 const cross = (o: Vec2, a: Vec2, b: Vec2): number =>
   (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);

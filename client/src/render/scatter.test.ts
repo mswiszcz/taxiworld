@@ -13,7 +13,7 @@ import { distanceToSegment, SpatialGrid } from "./cityMath.ts";
 import { rail } from "./groundFootprint.ts";
 import { findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
 import { facadeStyle } from "./facades.ts";
-import { propVariation } from "./vegetation.ts";
+import { NEAR_ONLY, propVariation } from "./vegetation.ts";
 import {
   CANOPY_HALF_WIDTH,
   CROWN_WALL_OVERLAP,
@@ -724,6 +724,7 @@ describe("tree clearance from a keepout", () => {
 });
 
 const DRESSING_KINDS = ["cafe_set", "parasol", "a_board", "crate_stack", "barrel", "flower_cart"];
+const DRESSED_ONLY = [...DRESSING_KINDS, ...NEAR_ONLY];
 
 function countKinds(items: { kind: string }[]): Record<string, number> {
   const counts: Record<string, number> = {};
@@ -747,12 +748,12 @@ describe("block dressing switch", () => {
     const undressed = countKinds(scatterStreetLife(school, openWorld, 1, [], [], [], false));
 
     it("places no dressing kind", () => {
-      for (const kind of DRESSING_KINDS) expect(undressed[kind]).toBeUndefined();
+      for (const kind of DRESSED_ONLY) expect(undressed[kind]).toBeUndefined();
     });
 
     it("leaves every other kind as it was", () => {
       const dressed = countKinds(scatterStreetLife(school, openWorld));
-      for (const kind of DRESSING_KINDS) delete dressed[kind];
+      for (const kind of DRESSED_ONLY) delete dressed[kind];
       expect(undressed).toEqual(dressed);
     });
   });

@@ -51,6 +51,10 @@ const CRATE_DARK = "#8A5E34";
 const TOMATO = "#E8412B";
 const CHALK = "#2B3036";
 const BENCH_WOOD = "#C8742A";
+const SHARD: ChunkDims = [1, 0.67, 0.04];
+const BAR: ChunkDims = [1, 0.1, 0.1];
+const PLAY_BLUE = "#2F4E7A";
+const HOARDING = "#24493F";
 
 const TREE: readonly ChunkPart[] = [
   { color: LEAF, share: 0.35, from: 0.55, to: 1, size: 0.8 },
@@ -64,6 +68,11 @@ const AUTUMN_TREE: readonly ChunkPart[] = [
   { color: AUTUMN_DARK, share: 0.3, from: 0.5, to: 0.95, size: 0.7 },
   { color: AUTUMN_LIGHT, share: 0.15, from: 0.7, to: 1, size: 0.55 },
   { color: TRUNK, share: 0.2, from: 0, to: 0.55, size: 0.45 },
+];
+
+const ROCK: readonly ChunkPart[] = [
+  { color: STONE, share: 0.6, from: 0, to: 1, size: 0.22 },
+  { color: CHALK, share: 0.4, from: 0, to: 0.8, size: 0.18 },
 ];
 
 const FOLIAGE: readonly ChunkPart[] = [
@@ -243,11 +252,52 @@ export const BREAK_RECIPES: Record<ScatterKind, BreakRecipe> = {
       { color: IRON, share: 0.1, from: 0, to: 0.4, size: 0.14 },
     ],
   },
+  rock: { count: 10, sound: "metal", parts: ROCK },
+  rock_flat: { count: 8, sound: "metal", parts: ROCK },
+  grass_tuft: { count: 0, sound: "wood", parts: [] },
+  grass_clump: { count: 0, sound: "wood", parts: [] },
+  flowers_yellow: { count: 0, sound: "wood", parts: [] },
+  flowers_white: { count: 0, sound: "wood", parts: [] },
+  fern: { count: 0, sound: "wood", parts: [] },
+  reeds: { count: 0, sound: "wood", parts: [] },
+  play_slide: {
+    count: 22,
+    sound: "metal",
+    parts: [
+      { color: PLAY_BLUE, share: 0.35, from: 0, to: 1, size: 0.22 },
+      { color: RED, share: 0.2, from: 0.75, to: 1, size: 0.3 },
+      { color: LEAF_DARK, share: 0.25, from: 0, to: 0.5, size: 0.3 },
+      { color: GOLD, share: 0.2, from: 0.3, to: 0.7, size: 0.14 },
+    ],
+  },
+  play_swing: {
+    count: 14,
+    sound: "metal",
+    parts: [
+      { color: PLAY_BLUE, share: 0.7, from: 0, to: 1, size: 0.22 },
+      { color: CHALK, share: 0.3, from: 0.1, to: 0.3, size: 0.18 },
+    ],
+  },
+  play_seesaw: {
+    count: 10,
+    sound: "metal",
+    parts: [
+      { color: PLAY_BLUE, share: 0.5, from: 0, to: 1, size: 0.2 },
+      { color: GOLD, share: 0.5, from: 0.5, to: 1, size: 0.18 },
+    ],
+  },
+  scaffold: {
+    count: 24,
+    sound: "metal",
+    parts: [
+      { color: CHROME, share: 0.45, from: 0, to: 1, size: 0.18, dims: BAR },
+      { color: HOARDING, share: 0.35, from: 0.5, to: 0.8, size: 0.4, dims: SHARD },
+      { color: CRATE_DARK, share: 0.2, from: 0.8, to: 1, size: 0.3 },
+    ],
+  },
 };
 
 const FRAME = "#2B2F3A";
-const SHARD: ChunkDims = [1, 0.67, 0.04];
-const BAR: ChunkDims = [1, 0.1, 0.1];
 const PAPER = "#F2E8CF";
 const INK = "#1F4FA8";
 

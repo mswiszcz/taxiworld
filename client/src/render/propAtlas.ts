@@ -3,7 +3,14 @@ import type { TextureLoad } from "./adView.ts";
 import { loadKtx2 } from "./ktx2.ts";
 import type { QualityProfile } from "./quality.ts";
 
-const PACK_TREES = ["tree_round", "tree_tall", "tree_small", "tree_autumn"];
+const PACK_FARS = [
+  "tree_round",
+  "tree_tall",
+  "tree_small",
+  "tree_autumn",
+  "play_swing",
+  "scaffold",
+];
 
 export const PACK_PROP_MODELS: ReadonlySet<string> = new Set([
   "bench",
@@ -20,8 +27,18 @@ export const PACK_PROP_MODELS: ReadonlySet<string> = new Set([
   "guard_rail",
   "road_barrier",
   "traffic_cone",
-  ...PACK_TREES,
-  ...PACK_TREES.map((tree) => `${tree}_far`),
+  "rock",
+  "rock_flat",
+  "grass_tuft",
+  "grass_clump",
+  "flowers_yellow",
+  "flowers_white",
+  "fern",
+  "reeds",
+  "play_slide",
+  "play_seesaw",
+  ...PACK_FARS,
+  ...PACK_FARS.map((kind) => `${kind}_far`),
 ]);
 
 export async function loadPropAtlas(

@@ -8,8 +8,9 @@ ends up on the pack's `T_SimpligonUniverse_02_A_01` swatch atlas, so the client 
 `pack_glow` (emissive, the faces the pack lights in `T_SimpligonUniverse_02_Emissive_03`).
 
 Each prop in `PROPS` joins its parts, each turned by quarter turns so its back faces `back` and moved to `at`, then is
-scaled by `scale`, centred on its footprint and lifted so its lowest point is at z = 0. A tree keeps the pack's origin,
-the ground line its trunk foot and roots are buried under, and sinks `TREE_SINK` deeper so a slope shows no gap. Parts textured from `OTHER_ATLAS` move each face to the nearest flat swatch of the atlas. Then ground
+scaled by `scale`, centred on its footprint, lifted so its lowest point is at z = 0 and sunk `sink` below it. A tree keeps
+the pack's origin, the ground line its trunk foot and roots are buried under, and sinks `TREE_SINK` deeper so a slope
+shows no gap. Each prop in `FARS` also gets a far LOD `<name>_far.glb`: the near model fitted to its far triangle count. Parts textured from `OTHER_ATLAS` move each face to the nearest flat swatch of the atlas. Then ground
 faces are dropped, the model fitted to its triangle budget, and every UV moved at least `MARGIN` texels inside its flat swatch so smaller atlas levels do not bleed the
 neighbouring swatch in. Glowing faces are moved to the flat swatch nearest `LAMP_LIGHT`. Red faces of `ACCENTED`
 props move to the white swatch with `_tint` 1. Tree crowns
@@ -54,10 +55,17 @@ class Prop(NamedTuple):
     scale: tuple = (1.0, 1.0, 1.0)
     foliage: bool = False
     """Every face is foliage, recoloured like a tree crown."""
+    leaves: bool = False
+    """Faces whose swatch hue is in `LEAF_HUES` are recoloured like a tree crown; petals and stones keep the atlas."""
     centred: bool = True
-    """Footprint centred on the origin and lowest point at z = 0; False keeps the pack's origin and sinks `TREE_SINK`."""
+    """Footprint centred on the origin and lowest point at z = 0; False keeps the pack's origin."""
+    sink: float = 0.0
+    """Depth the model is sunk below z = 0 so a slope shows no gap under it."""
 
 
+NATURE = "Environment/Nature/Generic/SM_Envr_Nature_"
+PLAY = "Props/City/SM_Props_City_PlayGround_Equipment_"
+SHED = "Props/City/SM_Props_Street_Sidewalk_Shed"
 CHAIR = "Interiors/Shop/SM_Props_Interior_Shop_Restaurant_Chair_02.fbx"
 PROPS = {
     "bench": Prop((Part("Props/City/SM_Props_City_Park_Bench_01.fbx", back=math.pi),)),
@@ -80,7 +88,21 @@ PROPS = {
     "guard_rail": Prop((Part("Props/City/SM_Props_Street_Barrier_01.fbx"),), (0.775, 1.0, 1.0)),
     "road_barrier": Prop((Part("Props/Road/SM_Envr_Road_Props_Barrier_03.fbx", turn=1),), (1.0, 1.053, 1.0)),
     "traffic_cone": Prop((Part("Props/Road/SM_Envr_Road_Props_Cone_Small.fbx"),), (0.95, 0.95, 1.6)),
+    "rock": Prop((Part(NATURE + "Rock_01.fbx"),), (0.55, 0.55, 0.55), sink=0.12),
+    "rock_flat": Prop((Part(NATURE + "Rock_03.fbx"),), (0.6, 0.6, 0.6), sink=0.06),
+    "grass_tuft": Prop((Part(NATURE + "Plant_Grass_05.fbx"),), sink=0.03, leaves=True),
+    "grass_clump": Prop((Part(NATURE + "Plant_Grass_06.fbx"),), sink=0.03, leaves=True),
+    "flowers_yellow": Prop((Part(NATURE + "Plant_Flower_Group_04.fbx"),), sink=0.03, leaves=True),
+    "flowers_white": Prop((Part(NATURE + "Plant_Flower_Group_02.fbx"),), sink=0.03, leaves=True),
+    "fern": Prop((Part(NATURE + "Plant_03.fbx"),), sink=0.03, leaves=True),
+    "reeds": Prop((Part(NATURE + "Plant_Reed_03.fbx"),), sink=0.05, leaves=True),
+    "play_slide": Prop((Part(PLAY + "01.fbx"),), sink=0.02),
+    "play_swing": Prop((Part(PLAY + "Swing_01.fbx"),), sink=0.02),
+    "play_seesaw": Prop((Part(PLAY + "SeeSaw.fbx"),), sink=0.02),
+    "scaffold": Prop((Part(SHED + "_Scaffold_01.fbx", turn=1), Part(SHED + ".fbx", turn=1)), sink=0.02),
 }
+FARS = {"play_swing": 300, "scaffold": 300}
+"""Props tall enough to be seen past the far LOD distance -> triangles of their far LOD."""
 ACCENTED = {"parasol"}
 """Props whose red faces move to the white swatch with `_tint` 1, so the instance tint picks their accent colour."""
 ACCENT_HUES = (340, 20)
@@ -409,16 +431,15 @@ def build(name, prop, pack, rgb, emission, other):
     if prop.centred:
         centre(obj)
         stand(obj)
-    else:
-        transform(obj, Matrix.Translation((0, 0, -TREE_SINK)))
+    transform(obj, Matrix.Translation((0, 0, -prop.sink)))
     drop_ground_faces(obj)
     fit_budget(obj, tris_budget(f"{name}.glb")[1])
     settle_uvs(obj, rgb)
     lit = [bool(value.value) for value in obj.data.attributes[LIT].data]
     obj.data.attributes.remove(obj.data.attributes[LIT])
     materials(obj, lit, rgb)
-    if prop.foliage:
-        recolour(obj, rgb, [True] * len(obj.data.polygons), GREEN)
+    if prop.foliage or prop.leaves:
+        recolour(obj, rgb, [True] * len(obj.data.polygons) if prop.foliage else crown_faces(obj, rgb), GREEN)
     if name in ACCENTED:
         accent(obj, rgb)
     return obj
@@ -478,6 +499,16 @@ def coloured_like(far, near, crown, want, rgb):
     for poly in far.data.polygons:
         _, _, index, _ = bvh.find_nearest(poly.center)
         set_face_uv(far, poly, settle(rgb, centres[keep[index]], cache))
+
+
+def far_prop(name, near, budget, rgb):
+    obj = near.copy()
+    obj.data = near.data.copy()
+    obj.name = obj.data.name = name
+    bpy.context.scene.collection.objects.link(obj)
+    fit_budget(obj, budget)
+    settle_uvs(obj, rgb)
+    return obj
 
 
 def far_tree(name, near, crown, rgb, colours):
@@ -555,9 +586,9 @@ def main():
     emission = load_rgb(os.path.join(pack, EMISSION))
     other = load_rgb(os.path.join(pack, OTHER_ATLAS))
     near = {name: build(name, prop, pack, rgb, emission, other) for name, prop in PROPS.items()}
-    fars = {}
+    fars = {f"{name}_far": far_prop(f"{name}_far", near[name], budget, rgb) for name, budget in FARS.items()}
     for name, path in TREES.items():
-        tree = build(name, Prop((Part(path),), centred=False), pack, rgb, emission, other)
+        tree = build(name, Prop((Part(path),), centred=False, sink=TREE_SINK), pack, rgb, emission, other)
         crown = crown_faces(tree, rgb)
         fars[f"{name}_far"] = far_tree(f"{name}_far", tree, crown, rgb, CROWNS[name])
         mark_crown(tree, crown)
