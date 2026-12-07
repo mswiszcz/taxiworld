@@ -28,7 +28,7 @@ const STEP = 1 / 60;
 const SEED = 1;
 const DRIFT = { seconds: 1.2, speed: 18 };
 const BOOST = { seconds: 0.6, speed: 30 };
-const ARC_GRAVITY = 9.8;
+const ARC = { gravity: 9.8, climb: 6 } as const;
 const AIR_GAP = 0.3;
 const LANDING = { airSeconds: 0.75, afterSeconds: 0.2 };
 const BURST_SECONDS = { pickup: 0.25, dropoff: 0.35, coins: 0.2, route: 0 };
@@ -267,7 +267,13 @@ export function stageFx(fx: FxStage, context: FxContext): StagedFx {
   const { camera, height, cab, rival, world } = context;
   const aloft = cab.z - world.groundHeight(cab.x, cab.y, cab.z) > AIR_GAP;
   for (const { input, back } of beats(fx, aloft)) {
-    const drop = aloft ? 0.5 * ARC_GRAVITY * (back / BOOST.speed) ** 2 : 0;
+    const earlier = back / BOOST.speed;
+    const drop = aloft
+      ? Math.min(
+          cab.z - world.groundHeight(cab.x, cab.y, cab.z),
+          ARC.climb * earlier + 0.5 * ARC.gravity * earlier ** 2,
+        )
+      : 0;
     const remotes = fx === "boost" && rival ? [boosting(behind(rival, back))] : [];
     effects.update(
       behind(cab, back, drop),
