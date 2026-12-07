@@ -273,7 +273,7 @@ Coins are gameplay, so the budget plays no part. `CoinView` casts coin shadows o
 
 **Screen coverage.** `ChunkPool.fadeNearEye(position, view)` also sums the projected screen share (`projectedShare`) of the puffs within 25 m of the eye. Past 60 % of the view those puffs scale down by `coverageScale`, measured on the unscaled sizes so it does not chase its own tail, one frame behind. Farther puffs are left alone. `fadeNearEye` still hides puffs inside 2.5 m.
 
-**Staging.** `&fx=all` fires a boosted drift (24 m/s, 1.4 s), then the drop-off burst and confetti 0.35 s before the end, with the beacon, the nearest coin site and a route with its turn signs in view. `window.__camera.stats` carries `fxMeshes` (calls and triangles per drawn effect mesh) and `fxClaims` (each pool's category, live cost, fixed cost and state, and each gameplay object's live cost). Costs are the difference to the same shot with `fx=none`, split into a cosmetic and a gameplay line by those reports.
+**Staging.** `&fx=all` fires a boosted drift (24 m/s, 1.4 s), then the drop-off burst and confetti 0.35 s before the end, with the beacon, the nearest coin site and a route with its turn signs in view. `window.__camera.stats` carries `fxMeshes` (calls and triangles per drawn effect mesh) and `fxPools` (each pool's category, live cost, fixed cost and state, and each gameplay object's live cost). Costs are the difference to the same shot with `fx=none`, split into a cosmetic and a gameplay line by those reports.
 
 ### Boost onset
 
