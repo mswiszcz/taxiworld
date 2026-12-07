@@ -33,7 +33,7 @@ export function checkCrownSupport(name: string, { heights, tint }: BarkVertices)
   return [`${name}.glb: the crown starts ${gap.toFixed(2)} m above the highest bark, so it floats`];
 }
 
-function barkVertices(meshes: readonly Mesh[]): BarkVertices {
+export function barkVertices(meshes: readonly Mesh[]): BarkVertices {
   const heights: number[] = [];
   const tint: number[] = [];
   const point = new Vector3();

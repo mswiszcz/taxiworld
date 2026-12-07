@@ -82,6 +82,12 @@ describe("StreetLife", () => {
       expect(drawn(solid, 0)).toBe(NEAR);
     });
 
+    it("colours the pack models from their materials", () => {
+      const { solid, props } = build([tree, light]);
+      expect((solid.material as MeshStandardMaterial).vertexColors).toBe(true);
+      expect((props.material as MeshStandardMaterial).vertexColors).toBe(false);
+    });
+
     it("draws the light from the prop atlas", () => {
       const { props } = build([tree, light]);
       expect(props.instanceCount).toBe(1);

@@ -11,8 +11,9 @@ Each model is scaled to metres, lifted so its lowest point is at z = 0 (the pack
 of the base or the trunk foot), turned with its back to -X if it is in `FACING_BACK`, its ground faces dropped, fitted
 to its triangle budget, and every UV moved at least `MARGIN` texels inside its flat swatch so smaller atlas levels do not bleed the
 neighbouring swatch in. Glowing faces are moved to the flat swatch nearest `LAMP_LIGHT`. Tree crowns
-(faces whose swatch hue is in `LEAF_HUES`) get `_tint` 1 and the trunk 0, so an instance tint colours only the crown; `AUTUMN` trees move their
-crown faces onto orange and brown swatches by shade. Each tree also gets a far LOD `<name>_far.glb`: its crown's
+(faces whose swatch hue is in `LEAF_HUES`) get `_tint` 1 and the trunk 0, so an instance tint colours only the crown. Crown faces then
+move onto the atlas's white swatch and take one of three `CROWNS` colours by their normal (underside, side, lit top),
+as materials whose colour the client multiplies into the atlas. Each tree also gets a far LOD `<name>_far.glb`: its crown's
 convex hull and a trunk, each face coloured like the nearest part of the near model.
 """
 
@@ -48,8 +49,17 @@ TREES = {
 }
 FACING_BACK = {"bench"}
 """Models turned so their tallest part (a bench back) is at -X, the side away from the street they face."""
-AUTUMN = {"tree_autumn": ("#7E3419", "#B8542A", "#D48A32")}
-"""tree -> crown swatch colours from darkest to lightest shade."""
+GREEN = ("#1F8A5A", "#4CBB4A", "#9BE04F")
+CROWNS = {
+    "tree_round": GREEN,
+    "tree_tall": GREEN,
+    "tree_small": ("#D9468E", "#F27FB5", "#FFB3D5"),
+    "tree_autumn": ("#A8431B", "#E57F1E", "#FFD84A"),
+}
+"""tree -> crown (underside, side, lit top) colours, the palette of the trees the pack replaced."""
+LIT_Z = 0.72
+UNDER_Z = -0.3
+WHITE = "#FFFFFF"
 ATLAS = "Textures/T_SimpligonUniverse_02_A_01.png"
 EMISSION = "Textures/T_SimpligonUniverse_02_Emissive_03.png"
 SIZES = (1024, 512)
@@ -215,14 +225,29 @@ def mark_crown(obj, crown):
     obj.data.attributes.new("_tint", "FLOAT", "POINT").data.foreach_set("value", values)
 
 
-def autumn(obj, rgb, crown, colours):
-    shades = [colour_of(rgb, uv) for uv in face_uvs(obj)]
-    levels = sorted(sum(shades[i]) for i, leaf in enumerate(crown) if leaf)
-    cuts = [levels[len(levels) * k // len(colours)] for k in range(1, len(colours))]
-    targets = [swatch(rgb, hex_rgb(colour)) for colour in colours]
-    for poly, leaf, shade in zip(obj.data.polygons, crown, shades):
+def recolour(obj, rgb, crown, colours):
+    """Crown faces onto the atlas's white swatch, each with the `colours` material its normal picks: lit tops, sides, undersides."""
+    white_uv = swatch(rgb, hex_rgb(WHITE))
+    white = colour_of(rgb, white_uv)
+    first = len(obj.data.materials)
+    for colour in colours:
+        obj.data.materials.append(crown_material(colour, white))
+    for poly, leaf in zip(obj.data.polygons, crown):
         if leaf:
-            set_face_uv(obj, poly, targets[sum(sum(shade) >= cut for cut in cuts)])
+            poly.material_index = first + (poly.normal.z > UNDER_Z) + (poly.normal.z > LIT_Z)
+            set_face_uv(obj, poly, white_uv)
+
+
+def crown_material(colour, white):
+    name = f"crown_{colour[1:]}"
+    if name in bpy.data.materials:
+        return bpy.data.materials[name]
+    mat = bpy.data.materials.new(name)
+    linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in np.minimum(1.0, hex_rgb(colour) / white)]
+    bsdf = mat.node_tree.nodes["Principled BSDF"]
+    bsdf.inputs["Base Color"].default_value = (*linear, 1.0)
+    bsdf.inputs["Roughness"].default_value = 0.8
+    return mat
 
 
 def colour_of(rgb, uv):
@@ -237,6 +262,7 @@ def glow_faces(obj, emission):
 def materials(obj, lit, rgb):
     solid = bpy.data.materials.get("pack_props") or bpy.data.materials.new("pack_props")
     glow = bpy.data.materials.get("pack_glow") or bpy.data.materials.new("pack_glow")
+    solid.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (1, 1, 1, 1)
     solid.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.8
     bsdf = glow.node_tree.nodes["Principled BSDF"]
     bsdf.inputs["Emission Color"].default_value = (1, 1, 1, 1)
@@ -345,12 +371,14 @@ def far_tree(name, near, crown, rgb, colours):
     leaves = [near.data.vertices[v].co.copy() for poly, leaf in zip(near.data.polygons, crown) if leaf for v in poly.vertices]
     canopy = hull(f"{name}_crown", leaves, CROWN_TRIS)
     coloured_like(canopy, near, crown, True, rgb)
-    if colours:
-        autumn(canopy, rgb, [True] * len(canopy.data.polygons), colours)
+    for mat in near.data.materials[:2]:
+        canopy.data.materials.append(mat)
+    recolour(canopy, rgb, [True] * len(canopy.data.polygons), colours)
     stem_points = [near.data.vertices[v].co for poly, leaf in zip(near.data.polygons, crown) if not leaf for v in poly.vertices if TRUNK_BAND[0] < near.data.vertices[v].co.z < TRUNK_BAND[1]]
     radius = float(np.median([Vector((c.x, c.y)).length for c in stem_points]))
     stem = trunk(f"{name}_trunk", axis_bottom(canopy) + TRUNK_INTO_CROWN, radius)
     coloured_like(stem, near, crown, False, rgb)
+    stem.data.materials.append(near.data.materials[0])
     for part, value in ((canopy, 1.0), (stem, 0.0)):
         part.data.attributes.new("_tint", "FLOAT", "POINT").data.foreach_set("value", [value] * len(part.data.vertices))
     bpy.ops.object.select_all(action="DESELECT")
@@ -359,7 +387,6 @@ def far_tree(name, near, crown, rgb, colours):
     bpy.context.view_layer.objects.active = canopy
     bpy.ops.object.join()
     canopy.name = canopy.data.name = name
-    canopy.data.materials.append(near.data.materials[0])
     return canopy
 
 
@@ -418,10 +445,9 @@ def main():
     for name, path in TREES.items():
         tree = build(name, path, pack, rgb, emission)
         crown = crown_faces(tree, rgb)
-        fars[f"{name}_far"] = far_tree(f"{name}_far", tree, crown, rgb, AUTUMN.get(name))
+        fars[f"{name}_far"] = far_tree(f"{name}_far", tree, crown, rgb, CROWNS[name])
         mark_crown(tree, crown)
-        if name in AUTUMN:
-            autumn(tree, rgb, crown, AUTUMN[name])
+        recolour(tree, rgb, crown, CROWNS[name])
         near[name] = tree
     bake_vertex_ao([*near.values(), *fars.values()])
     for far, obj in fars.items():

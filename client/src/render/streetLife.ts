@@ -97,7 +97,14 @@ function layer(
     solids,
     kinds.filter((kind) => solids.has(kind)).length,
     withTintMask(
-      withVertexAo(new MeshStandardMaterial({ map: atlas, roughness: 0.8, flatShading: true })),
+      withVertexAo(
+        new MeshStandardMaterial({
+          map: atlas,
+          roughness: 0.8,
+          flatShading: true,
+          vertexColors: pack,
+        }),
+      ),
     ),
   );
   const glow = batchFor(
