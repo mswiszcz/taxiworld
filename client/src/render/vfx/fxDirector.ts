@@ -91,7 +91,10 @@ export class FxDirector {
     if (pool.state === "revoked") return forced;
     pool.until = this.clock + HOLD_SECONDS;
     if (pool.state === "reserved") return true;
-    if (!forced && !this.fits(pool)) return false;
+    if (!forced && !this.fits(pool, false)) {
+      if (!this.fits(pool, true)) return false;
+      this.yieldAbove(pool);
+    }
     pool.state = "reserved";
     this.revokeBelow(pool);
     return true;
@@ -138,16 +141,29 @@ export class FxDirector {
     return [...effects, ...objects];
   }
 
-  private fits(pool: Pool): boolean {
+  private fits(pool: Pool, yielding: boolean): boolean {
     let calls = pool.cost.calls;
     let triangles = pool.cost.triangles;
     for (const other of this.pools) {
       if (other === pool) break;
-      if (other.state === "idle") continue;
+      if (other.state === "idle" || (yielding && this.yields(other))) continue;
       calls += other.cost.calls;
       triangles += other.cost.triangles;
     }
     return calls <= this.limits.calls && triangles <= this.limits.triangles;
+  }
+
+  private yields(pool: Pool): boolean {
+    return (
+      pool.state === "reserved" && !isLive(pool.live) && pool.until < this.clock + HOLD_SECONDS
+    );
+  }
+
+  private yieldAbove(asker: Pool): void {
+    for (const pool of this.pools) {
+      if (pool === asker) return;
+      if (this.yields(pool)) pool.state = "idle";
+    }
   }
 
   private revokeBelow(granted: Pool): void {

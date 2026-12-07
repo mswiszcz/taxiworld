@@ -105,6 +105,44 @@ describe("FxDirector", () => {
     });
   });
 
+  describe("with a higher pool empty in its hold", () => {
+    const held = () => {
+      const director = new FxDirector({ calls: 1, triangles: 10_000 }, false);
+      const sparks = director.pool("drift", quiet(), "sparks");
+      director.ask(sparks);
+      director.resolve(STEP);
+      return { director, sparks, debris: director.pool("ambient", quiet(), "debris") };
+    };
+
+    it("yields it to a lower asker", () => {
+      const { director, sparks, debris } = held();
+      expect(director.ask(debris)).toBe(true);
+      expect(sparks.state).toBe("idle");
+    });
+
+    it("keeps it when asked this frame", () => {
+      const { director, sparks, debris } = held();
+      director.ask(sparks);
+      expect(director.ask(debris)).toBe(false);
+    });
+
+    it("revokes the lower one when asked again", () => {
+      const { director, sparks, debris } = held();
+      director.ask(debris);
+      expect(director.ask(sparks)).toBe(true);
+      expect(debris.state).toBe("revoked");
+    });
+  });
+
+  describe("with a higher pool still drawing", () => {
+    it("never yields it", () => {
+      const director = new FxDirector({ calls: 1, triangles: 10_000 }, false);
+      director.ask(director.pool("drift", box(), "sparks"));
+      director.resolve(STEP);
+      expect(director.ask(director.pool("ambient", quiet(), "debris"))).toBe(false);
+    });
+  });
+
   describe("with a revoked pool", () => {
     const revoked = () => {
       const director = new FxDirector({ calls: 1, triangles: 10_000 }, false);

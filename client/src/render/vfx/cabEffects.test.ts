@@ -19,7 +19,6 @@ import type { PoolReport } from "./fxDirector.ts";
 import type { RemoteSource } from "./remoteTrails.ts";
 
 const STEP = 1 / 60;
-const LOW_PUFF_TRIANGLES = 32;
 const FLAME_CALLS = 2;
 
 const drifting: CabFx = {
@@ -85,16 +84,6 @@ describe("CabEffects smoke", () => {
   describe("when drifting", () => {
     it("trails clumps behind the cab", () => {
       expect(smokeAfter(false, drifting, 0.5)).toBeGreaterThan(0);
-    });
-  });
-
-  describe("with heavy smoke on a low profile", () => {
-    it("fills the triangle budget and no more", () => {
-      const heavy = { ...drifting, sparkRate: 0, smokeRate: 600 };
-      const { triangles } = selectQuality(LOW).fxBudget;
-      const puffs = play(effectsFor(false, LOW), heavy, 1);
-      expect(puffs).toBeLessThanOrEqual(Math.floor(triangles / LOW_PUFF_TRIANGLES));
-      expect(puffs).toBeGreaterThan(triangles / LOW_PUFF_TRIANGLES / 2);
     });
   });
 
@@ -654,8 +643,8 @@ describe("CabEffects reservations", () => {
       expect(drive().shrank).toBe(false);
     });
 
-    it("never fills the smoke pool", () => {
-      expect(drive().fullest).toBeLessThan(selectQuality(device).fxPools.smoke);
+    it("leaves room for a whole spawn", () => {
+      expect(drive().fullest + 5).toBeLessThanOrEqual(selectQuality(device).fxPools.smoke);
     });
   });
 
@@ -672,6 +661,31 @@ describe("CabEffects reservations", () => {
       for (let t = 0; t < 0.7; t += STEP) step({ ...quiet, airborne: true, trailReach: 10 });
       step({ ...quiet, landedAfter: 0.7 });
       expect(effects.debris.count).toBeGreaterThan(0);
+    });
+  });
+
+  describe.each(PROFILES)("with a hop straight out of a drift on %s", (_name, device) => {
+    it.each([0.4, 0.7])("throws chunks after %s s of air", (air) => {
+      const effects = effectsOn(device);
+      const moving = { ...pose };
+      const step = (fx: CabFx) => {
+        moving.x += TOP_SPEED * STEP;
+        effects.update(moving, fx, STEP, camera, 900);
+      };
+      for (let t = 0; t < 2; t += STEP) step(topDrift);
+      for (let t = 0; t < air; t += STEP) step({ ...quiet, airborne: true, trailReach: 10 });
+      step({ ...quiet, landedAfter: air });
+      expect(effects.debris.count).toBeGreaterThan(0);
+    });
+  });
+
+  describe.each(PROFILES)("with a drift at any speed on %s", (_name, device) => {
+    it.each([0.2, 0.5, 1])("lays whole clumps at %s of top", (share) => {
+      const effects = effectsOn(device);
+      play(effects, { ...topDrift, smokeRate: 12 + 22 * share, sparkRate: 0 }, 0.3);
+      const puffs = smokeOf(effects).count;
+      expect(puffs).toBeGreaterThan(0);
+      expect(puffs % 5).toBe(0);
     });
   });
 

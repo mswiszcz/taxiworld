@@ -47,6 +47,7 @@ const LEAN_PUFF = { desktop: false, phone: false, low: true } as const;
 const PUFF_SIZE = { desktop: 1, phone: 1.3, low: 1 } as const;
 const SMOKE_CLUMP = 5;
 const SMOKE_STEADY_LIFE = 0.86;
+const SMOKE_LIFE_FALLOFF = 1.3;
 const ROAD_CHUNK = "#7d8088";
 const CHUNK_MIN = 4;
 const CHUNK_BASE = 6;
@@ -137,7 +138,6 @@ export class CabEffects {
   private watched: Iterable<RemoteSource> = [];
   private watchedGround: (x: number, y: number, z: number) => number = (_x, _y, z) => z;
   private smokeDebt = 0;
-  private clumpDebt = 0;
   private sparkDebt = 0;
 
   constructor(
@@ -262,14 +262,13 @@ export class CabEffects {
     }
 
     const smokeRate = fx.smokeRate * this.smokeScale;
-    const clumps = SMOKE_CLUMP * Math.min(1, this.smokeCeiling / smokeRate);
+    const life = Math.min(1, this.smokeCeiling / smokeRate) ** SMOKE_LIFE_FALLOFF;
     this.smokeDebt = smoking ? this.smokeDebt + smokeRate * dt : 0;
     while (this.smokeDebt >= 1) {
       this.smokeDebt -= 1;
-      this.clumpDebt += clumps;
       const wheel = this.random() < 0.5 ? TRACK_HALF : -TRACK_HALF;
       const point = at(REAR_AXLE, wheel, 0.2, this.anchors[0]!);
-      for (; this.clumpDebt >= 1; this.clumpDebt--) {
+      for (let clump = 0; clump < SMOKE_CLUMP; clump++) {
         this.puff(
           point.x + (this.random() - 0.5) * 0.6,
           point.y + this.random() * 0.1,
@@ -278,7 +277,7 @@ export class CabEffects {
           0.6 + this.random() * 0.8,
           (this.random() - 0.5) * 2 + sin * 1.5,
           SMOKE,
-          0.6 + this.random() * 0.3,
+          (0.6 + this.random() * 0.3) * life,
           0.7,
         );
       }
