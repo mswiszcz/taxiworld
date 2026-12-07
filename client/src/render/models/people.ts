@@ -6,13 +6,14 @@ import {
   ConeGeometry,
   RingGeometry,
   SkinnedMesh,
+  Sphere,
   Vector3,
   type Material,
   type Object3D,
 } from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { HAIR_COLORS, SKIN_TONES, mulberry32, type CustomerColor } from "@taxiworld/shared";
 import type { ZoneColours } from "../instanceLayer.ts";
+import { RIG_BONES } from "./crowdRig.ts";
 import { CROWD_FIGURES, modelExtras, modelNode } from "./library.ts";
 
 export const CUSTOMER_HEX: Record<CustomerColor, string> = {
@@ -55,41 +56,10 @@ const OWN_SHARE = 0.5;
 
 export type OwnColours = Partial<Record<keyof ZoneColours, string>>;
 export const ZONE = { skin: 0, hair: 1, top: 2, bottom: 3, detail: 4 } as const;
-const ARM_HANG = 0.12;
-const WELD = 1e-4;
-const THIGH = /^thigh_/;
-const FORWARD = new Vector3(1, 0, 0);
 const STAND_IN = { depth: 0.3, height: 1.75, width: 0.5 } as const;
-
-export interface FigureParts {
-  body: BufferGeometry;
-  armLeft: BufferGeometry;
-  armRight: BufferGeometry;
-  legLeft: BufferGeometry;
-  legRight: BufferGeometry;
-  shoulderLeft: Vector3;
-  shoulderRight: Vector3;
-  hipLeft: Vector3;
-  hipRight: Vector3;
-}
-
-type Limb = "armLeft" | "armRight" | "legLeft" | "legRight";
-type Part = Limb | "body";
-
-const LIMB_OF_BONE: Record<string, Limb> = {
-  upper_arm_l: "armLeft",
-  forearm_l: "armLeft",
-  hand_l: "armLeft",
-  upper_arm_r: "armRight",
-  forearm_r: "armRight",
-  hand_r: "armRight",
-  thigh_l: "legLeft",
-  shin_l: "legLeft",
-  foot_l: "legLeft",
-  thigh_r: "legRight",
-  shin_r: "legRight",
-  foot_r: "legRight",
-};
+const REACH = new Sphere(new Vector3(0, 1.1, 0), 2.2);
+const WELD = 1e-4;
+const LEG = /^(thigh|shin|foot)_([lr])$/;
 
 const colour = new Color();
 const people = new Map<number, ZoneColours>();
@@ -98,18 +68,36 @@ export function packedColour(hex: string): number {
   return colour.set(hex).getHex();
 }
 
-function picked(palette: readonly string[], random: () => number): number {
-  return packedColour(palette[Math.floor(random() * palette.length)]!);
+const SKINS = SKIN_TONES.map(packedColour);
+const HAIRS = NATURAL_HAIR.map(packedColour);
+const TOPS = TOP_HEX.map(packedColour);
+const BOTTOMS = BOTTOM_HEX.map(packedColour);
+const SKIN_CONTRAST = 60;
+const OUTFIT_CONTRAST = 30;
+
+function picked(palette: readonly number[], random: () => number): number {
+  return palette[Math.floor(random() * palette.length)]!;
+}
+
+function apart(a: number, b: number): number {
+  return Math.hypot(
+    ((a >> 16) & 255) - ((b >> 16) & 255),
+    ((a >> 8) & 255) - ((b >> 8) & 255),
+    (a & 255) - (b & 255),
+  );
 }
 
 export function dressedPerson(look: number, own: OwnColours | undefined): ZoneColours {
   const random = mulberry32(look);
-  const person = {
-    skin: picked(SKIN_TONES, random),
-    hair: picked(NATURAL_HAIR, random),
-    top: picked(TOP_HEX, random),
-    bottom: picked(BOTTOM_HEX, random),
-  };
+  const skin = picked(SKINS, random);
+  const hair = picked(HAIRS, random);
+  const clothes = (colour: number) => apart(colour, skin) > SKIN_CONTRAST;
+  const top = picked(TOPS.filter(clothes), random);
+  const bottom = picked(
+    BOTTOMS.filter((colour) => clothes(colour) && apart(colour, top) > OUTFIT_CONTRAST),
+    random,
+  );
+  const person = { skin, hair, top, bottom };
   if (!own || random() >= OWN_SHARE) return person;
   for (const zone of ["skin", "hair", "top", "bottom"] as const) {
     if (own[zone]) person[zone] = packedColour(own[zone]);
@@ -128,217 +116,163 @@ export function personColours(variant: number, look: number): ZoneColours {
   return person;
 }
 
-class PartBuilder {
-  private readonly positions: number[] = [];
-  private readonly uvs: number[] = [];
-  private readonly zones: number[] = [];
-
-  add(position: Vector3, u: number, v: number, zone: number): void {
-    this.positions.push(position.x, position.y, position.z);
-    this.uvs.push(u, v);
-    this.zones.push(zone);
-  }
-
-  geometry(): BufferGeometry {
-    const geometry = new BufferGeometry();
-    geometry.setAttribute("position", new BufferAttribute(new Float32Array(this.positions), 3));
-    geometry.setAttribute("uv", new BufferAttribute(new Float32Array(this.uvs), 2));
-    geometry.setAttribute("zone", new BufferAttribute(new Float32Array(this.zones), 1));
-    return geometry;
-  }
-}
-
 function zoneOf(material: Material | Material[]): number {
   const name = Array.isArray(material) ? "" : material.name;
   return name in ZONE ? ZONE[name as keyof typeof ZONE] : ZONE.detail;
 }
 
-function jointIn(root: Object3D, name: string): Vector3 {
-  const joint = root.getObjectByName(name);
-  if (!joint) throw new Error(`Crowd figure "${root.name}" has no ${name} bone`);
-  return root.worldToLocal(joint.getWorldPosition(new Vector3()));
+interface Held {
+  bone: string;
+  weight: number;
 }
 
-function dominantBone(mesh: SkinnedMesh, corners: readonly number[]): string {
+function strongest(mesh: SkinnedMesh, vertex: number): [Held, Held] {
   const { skinIndex, skinWeight } = mesh.geometry.attributes;
-  const weights = new Map<number, number>();
-  for (const corner of corners) {
-    for (let k = 0; k < 4; k++) {
-      const bone = skinIndex!.getComponent(corner, k);
-      weights.set(bone, (weights.get(bone) ?? 0) + skinWeight!.getComponent(corner, k));
-    }
+  const held = [0, 1, 2, 3]
+    .map((k) => ({
+      bone: mesh.skeleton.bones[skinIndex!.getComponent(vertex, k)]?.name ?? "",
+      weight: skinWeight!.getComponent(vertex, k),
+    }))
+    .sort((a, b) => b.weight - a.weight);
+  const [first, second] = [held[0]!, held[1]!];
+  const total = first.weight + second.weight || 1;
+  return [
+    { bone: first.bone, weight: first.weight / total },
+    { bone: second.weight > 0 ? second.bone : first.bone, weight: second.weight / total },
+  ];
+}
+
+function legOf(corners: readonly [Held, Held][]): { side: string; lower: boolean } | undefined {
+  const weights = new Map<string, number>();
+  for (const held of corners) {
+    for (const { bone, weight } of held) weights.set(bone, (weights.get(bone) ?? 0) + weight);
   }
-  let best = 0;
+  let best = "";
   for (const [bone, weight] of weights) if (weight > (weights.get(best) ?? 0)) best = bone;
-  return mesh.skeleton.bones[best]?.name ?? "";
+  const leg = LEG.exec(best);
+  return leg ? { side: leg[2]!, lower: leg[1] !== "thigh" } : undefined;
 }
 
-interface Cut {
-  limb: Limb | undefined;
-  lower: boolean;
-  zone: number;
-  corners: { at: Vector3; u: number; v: number }[];
-}
-
-function edgeKeys({ corners }: Cut): string[] {
-  const keys = corners.map(({ at }) =>
-    at
-      .toArray()
-      .map((value) => Math.round(value / WELD))
-      .join(","),
-  );
-  return keys.map((key, k) => [key, keys[(k + 1) % 3]!].sort().join("|"));
-}
-
-function legBridges(cuts: readonly Cut[]): Set<Cut> {
-  const legs = cuts.filter(({ limb }) => limb === "legLeft" || limb === "legRight");
-  const group = new Map<Cut, Cut>(legs.map((cut) => [cut, cut]));
-  const find = (cut: Cut): Cut => {
-    let top = cut;
-    while (group.get(top) !== top) top = group.get(top)!;
-    group.set(cut, top);
+function bridgeVertices(
+  positions: readonly number[],
+  indices: readonly number[],
+  held: readonly [Held, Held][],
+): Set<number> {
+  const welded = (vertex: number) =>
+    [0, 1, 2].map((k) => Math.round(positions[vertex * 3 + k]! / WELD)).join(",");
+  const legs: { corners: number[]; side: string; lower: boolean }[] = [];
+  for (let first = 0; first < indices.length; first += 3) {
+    const corners = indices.slice(first, first + 3);
+    const leg = legOf(corners.map((vertex) => held[vertex]!));
+    if (leg) legs.push({ corners, ...leg });
+  }
+  const group = legs.map((_, index) => index);
+  const find = (index: number): number => {
+    let top = index;
+    while (group[top] !== top) top = group[top]!;
+    group[index] = top;
     return top;
   };
-  const byEdge = new Map<string, Cut>();
-  for (const cut of legs) {
-    for (const key of edgeKeys(cut)) {
-      const neighbour = byEdge.get(key);
-      if (neighbour) group.set(find(cut), find(neighbour));
-      else byEdge.set(key, cut);
-    }
-  }
-  const sides = new Map<Cut, Set<Limb>>();
-  const grounded = new Set<Cut>();
-  for (const cut of legs) {
-    const top = find(cut);
-    sides.set(top, (sides.get(top) ?? new Set()).add(cut.limb!));
-    if (cut.lower) grounded.add(top);
-  }
-  return new Set(legs.filter((cut) => sides.get(find(cut))!.size > 1 || !grounded.has(find(cut))));
+  const byEdge = new Map<string, number>();
+  legs.forEach(({ corners }, index) => {
+    const keys = corners.map(welded);
+    keys.forEach((key, k) => {
+      const edge = [key, keys[(k + 1) % 3]!].sort().join("|");
+      const neighbour = byEdge.get(edge);
+      if (neighbour === undefined) byEdge.set(edge, index);
+      else group[find(index)] = find(neighbour);
+    });
+  });
+  const sides = new Map<number, Set<string>>();
+  const grounded = new Set<number>();
+  legs.forEach(({ side, lower }, index) => {
+    const top = find(index);
+    sides.set(top, (sides.get(top) ?? new Set()).add(side));
+    if (lower) grounded.add(top);
+  });
+  const bridges = new Set<number>();
+  legs.forEach(({ corners }, index) => {
+    const top = find(index);
+    if (sides.get(top)!.size > 1 || !grounded.has(top)) for (const c of corners) bridges.add(c);
+  });
+  return bridges;
 }
 
-function hangAngle(shoulder: Vector3, hand: Vector3): number {
-  const held = Math.atan2(hand.z - shoulder.z, shoulder.y - hand.y);
-  return held - Math.sign(held) * Math.min(Math.abs(held), ARM_HANG);
+function figureAttributes(
+  positions: number[],
+  uvs: number[],
+  zones: number[],
+  skins: number[],
+  indices: number[],
+): BufferGeometry {
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new BufferAttribute(new Float32Array(positions), 3));
+  geometry.setAttribute("uv", new BufferAttribute(new Float32Array(uvs), 2));
+  geometry.setAttribute("zone", new BufferAttribute(new Float32Array(zones), 1));
+  geometry.setAttribute("skin", new BufferAttribute(new Float32Array(skins), 4));
+  geometry.setIndex(indices);
+  geometry.boundingSphere = REACH.clone();
+  return geometry;
 }
 
-export function cutFigure(root: Object3D): FigureParts {
+export function skinnedFigure(root: Object3D, figure: number): BufferGeometry {
   root.updateWorldMatrix(true, true);
-  const joints = {
-    armLeft: jointIn(root, "upper_arm_l"),
-    armRight: jointIn(root, "upper_arm_r"),
-    legLeft: jointIn(root, "thigh_l"),
-    legRight: jointIn(root, "thigh_r"),
-  };
-  const builders: Record<Part, PartBuilder> = {
-    body: new PartBuilder(),
-    armLeft: new PartBuilder(),
-    armRight: new PartBuilder(),
-    legLeft: new PartBuilder(),
-    legRight: new PartBuilder(),
-  };
-  const hang = {
-    armLeft: hangAngle(joints.armLeft, jointIn(root, "hand_l")),
-    armRight: hangAngle(joints.armRight, jointIn(root, "hand_r")),
-    legLeft: 0,
-    legRight: 0,
-  };
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const zones: number[] = [];
+  const held: [Held, Held][] = [];
+  const indices: number[] = [];
   const point = new Vector3();
-  const corner = [0];
-  const cuts: Cut[] = [];
   root.traverse((object) => {
     if (!(object instanceof SkinnedMesh)) return;
     const { index, attributes } = object.geometry as BufferGeometry;
     const zone = zoneOf(object.material);
-    const corners = [0, 0, 0];
-    const count = index ? index.count : attributes.position!.count;
-    for (let first = 0; first < count; first += 3) {
-      for (let k = 0; k < 3; k++) corners[k] = index ? index.getX(first + k) : first + k;
-      const bone = dominantBone(object, corners);
-      const cut: Cut = { limb: LIMB_OF_BONE[bone], lower: !THIGH.test(bone), zone, corners: [] };
-      for (corner[0] of corners) {
-        root.worldToLocal(object.localToWorld(object.getVertexPosition(corner[0], point)));
-        const own = LIMB_OF_BONE[dominantBone(object, corner)];
-        if (own) point.sub(joints[own]).applyAxisAngle(FORWARD, hang[own]).add(joints[own]);
-        cut.corners.push({
-          at: point.clone(),
-          u: attributes.uv!.getX(corner[0]),
-          v: attributes.uv!.getY(corner[0]),
-        });
-      }
-      cuts.push(cut);
+    const first = positions.length / 3;
+    const count = attributes.position!.count;
+    for (let vertex = 0; vertex < count; vertex++) {
+      root.worldToLocal(object.localToWorld(object.getVertexPosition(vertex, point)));
+      positions.push(point.x, point.y, point.z);
+      uvs.push(attributes.uv!.getX(vertex), attributes.uv!.getY(vertex));
+      zones.push(zone);
+      held.push(strongest(object, vertex));
+    }
+    const corners = index ? index.count : count;
+    for (let corner = 0; corner < corners; corner++) {
+      indices.push(first + (index ? index.getX(corner) : corner));
     }
   });
-  const joined = legBridges(cuts);
-  for (const cut of cuts) {
-    const limb = joined.has(cut) ? undefined : cut.limb;
-    for (const { at, u, v } of cut.corners) {
-      builders[limb ?? "body"].add(limb ? at.sub(joints[limb]) : at, u, v, cut.zone);
-    }
-  }
-  return {
-    body: builders.body.geometry(),
-    armLeft: builders.armLeft.geometry(),
-    armRight: builders.armRight.geometry(),
-    legLeft: builders.legLeft.geometry(),
-    legRight: builders.legRight.geometry(),
-    shoulderLeft: joints.armLeft,
-    shoulderRight: joints.armRight,
-    hipLeft: joints.legLeft,
-    hipRight: joints.legRight,
-  };
+  const bridges = bridgeVertices(positions, indices, held);
+  const column = (bone: string) => figure * RIG_BONES.length + Math.max(0, RIG_BONES.indexOf(bone));
+  const skins = held.flatMap(([first, second], vertex) =>
+    bridges.has(vertex)
+      ? [column("thigh_l"), column("thigh_r"), 0.5, 0.5]
+      : [column(first.bone), column(second.bone), first.weight, second.weight],
+  );
+  return figureAttributes(positions, uvs, zones, skins, indices);
 }
 
-export function wholeFigure(parts: FigureParts): BufferGeometry {
-  const limbs = (
-    [
-      [parts.armLeft, parts.shoulderLeft],
-      [parts.armRight, parts.shoulderRight],
-      [parts.legLeft, parts.hipLeft],
-      [parts.legRight, parts.hipRight],
-    ] as const
-  ).map(([limb, joint]) => limb.clone().translate(joint.x, joint.y, joint.z));
-  const whole = mergeGeometries([parts.body, ...limbs], false);
-  for (const limb of limbs) limb.dispose();
-  return whole;
-}
-
-function standIn(): FigureParts {
+function standIn(figure: number): BufferGeometry {
   const { depth, height, width } = STAND_IN;
-  const body = new BoxGeometry(depth, height, width).translate(0, height / 2, 0).toNonIndexed();
-  body.deleteAttribute("normal");
-  const count = body.getAttribute("position").count;
-  body.setAttribute("zone", new BufferAttribute(new Float32Array(count).fill(ZONE.top), 1));
-  const none = () => new PartBuilder().geometry();
-  return {
-    body,
-    armLeft: none(),
-    armRight: none(),
-    legLeft: none(),
-    legRight: none(),
-    shoulderLeft: new Vector3(0, height * 0.8, -width / 2),
-    shoulderRight: new Vector3(0, height * 0.8, width / 2),
-    hipLeft: new Vector3(0, height * 0.45, -width / 4),
-    hipRight: new Vector3(0, height * 0.45, width / 4),
-  };
+  const box = new BoxGeometry(depth, height, width).translate(0, height / 2, 0);
+  const count = box.getAttribute("position").count;
+  const column = figure * RIG_BONES.length;
+  const geometry = figureAttributes(
+    Array.from(box.getAttribute("position").array),
+    Array.from(box.getAttribute("uv").array),
+    new Array<number>(count).fill(ZONE.top),
+    Array.from({ length: count }, () => [column, column, 1, 0]).flat(),
+    Array.from(box.getIndex()!.array),
+  );
+  box.dispose();
+  return geometry;
 }
 
-export function figureGeometries(parts: FigureParts): BufferGeometry[] {
-  return [parts.body, parts.armLeft, parts.armRight, parts.legLeft, parts.legRight];
-}
-
-export function pedestrianParts(variant: number, detail: "near" | "far" = "near"): FigureParts {
-  const name = CROWD_FIGURES[variant % PEDESTRIAN_VARIANTS]!;
+export function figureGeometry(variant: number, detail: "near" | "far" = "near"): BufferGeometry {
+  const figure = variant % PEDESTRIAN_VARIANTS;
+  const name = CROWD_FIGURES[figure]!;
   const file = detail === "far" ? (`${name}_far` as const) : name;
   const root = modelNode(file, file);
-  return root ? cutFigure(root) : standIn();
-}
-
-export function pedestrianFigure(variant: number, detail: "near" | "far" = "near"): BufferGeometry {
-  const parts = pedestrianParts(variant, detail);
-  const whole = wholeFigure(parts);
-  for (const part of figureGeometries(parts)) part.dispose();
-  return whole;
+  return root ? skinnedFigure(root, figure) : standIn(figure);
 }
 
 export function customerRingGeometry(): BufferGeometry {

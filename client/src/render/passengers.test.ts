@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PASSENGER_HIP, Riders, passengerFigure } from "./passengers.ts";
+import { Riders } from "./passengers.ts";
 
 const CAB = 1;
 const RIVAL = 2;
@@ -77,14 +77,5 @@ describe("Riders.clear", () => {
     const riders = boarded();
     riders.clear();
     expect(riders.seated(CAB, true, NOBODY_JUMPING)).toBeUndefined();
-  });
-});
-
-describe("passengerFigure", () => {
-  it("sits on its hips", () => {
-    const figure = passengerFigure(RIDER);
-    figure.geometry.computeBoundingBox();
-    expect(figure.geometry.boundingBox!.min.y).toBeCloseTo(PASSENGER_HIP);
-    figure.dispose();
   });
 });

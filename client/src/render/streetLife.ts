@@ -12,6 +12,7 @@ import {
 } from "three";
 import { hash2 } from "./cityMath.ts";
 import type { BakedModel } from "./modelBake.ts";
+import { PropGrid } from "./propHits.ts";
 import type { ScatterItem, ScatterKind } from "./scatter.ts";
 import { withVertexAo } from "./vertexAo.ts";
 import type { WaterfrontProp } from "./waterfrontProps.ts";
@@ -56,6 +57,7 @@ function parts(
 export class StreetLife {
   readonly root = new Group();
   readonly items: readonly ScatterItem[];
+  readonly grid: PropGrid;
   private readonly mesh: BatchedMesh;
   private readonly glow: BatchedMesh;
   private readonly glowIds = new Map<number, number>();
@@ -82,6 +84,7 @@ export class StreetLife {
     const usable = items.filter((item) => models.get(item.kind)?.solid);
     this.items = usable;
     const fixed = standing.filter((prop) => models.get(prop.kind)?.solid);
+    this.grid = new PropGrid(usable, groundAt);
     const solids = parts(models, "solid");
     const glows = parts(models, "glow");
     const solid = batchFor(

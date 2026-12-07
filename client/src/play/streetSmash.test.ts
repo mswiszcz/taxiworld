@@ -4,6 +4,7 @@ import { adSlotProp, type AdSlot } from "@taxiworld/shared";
 import type { Sound } from "../audio/sound.ts";
 import type { Particles } from "../render/particles.ts";
 import type { ScatterItem } from "../render/scatter.ts";
+import { PropGrid } from "../render/propHits.ts";
 import type { StreetLife } from "../render/streetLife.ts";
 import type { CabEffects } from "../render/vfx/cabEffects.ts";
 import type { ComicWords } from "../render/vfx/comicWords.ts";
@@ -26,7 +27,12 @@ function smashRig(groundAt: (x: number, y: number) => number = () => 0, items: S
   const shake = vi.fn();
   const debrisPuff = vi.fn();
   const smash = new StreetSmash({
-    streetLife: { items, setBroken, setGrowth } as unknown as StreetLife,
+    streetLife: {
+      items,
+      grid: new PropGrid(items, groundAt),
+      setBroken,
+      setGrowth,
+    } as unknown as StreetLife,
     groundAt,
     sound: { crunch } as unknown as Sound,
     words: { hit } as unknown as ComicWords,

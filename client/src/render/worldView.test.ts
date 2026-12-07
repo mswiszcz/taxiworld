@@ -12,19 +12,25 @@ import {
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CollisionWorld,
+  SMASHABLE_RADIUS,
   defaultPersona,
   encodePersona,
   type CityData,
   type CustomerView,
   type Persona,
   type Road,
+  type SmashableProp,
 } from "@taxiworld/shared";
 import { DEFAULT_LOOK } from "../game/cabLook.ts";
 import type { Pose } from "../net/interpolation.ts";
+import { FIGURE_SCALE } from "./crowd.ts";
 import { LEAP_MAX, LEAP_MIN, LEAP_SECONDS } from "./crowdMood.ts";
 import { kerbside } from "./kerbside.ts";
+import { crowdMaterial } from "./models/crowdMaterial.ts";
 import { modelNode } from "./models/library.ts";
 import { fixtureKit } from "./persona/testKit.ts";
+import { PROP_BODIES, PropGrid } from "./propHits.ts";
+import type { ScatterItem } from "./scatter.ts";
 import { WorldView, type CabPose, type WorldViewFrame } from "./worldView.ts";
 
 vi.mock(import("./models/library.ts"), async (original) => ({
@@ -105,8 +111,10 @@ function frame(overrides: Partial<WorldViewFrame>): WorldViewFrame {
   };
 }
 
-function view(): WorldView {
-  return new WorldView(new CollisionWorld(CITY), ROADS, 0, 10, fixtureKit(), []);
+const NO_STREET_PROPS = new PropGrid([], () => 0);
+
+function view(city: CityData = CITY, streetProps = NO_STREET_PROPS): WorldView {
+  return new WorldView(new CollisionWorld(city), ROADS, 0, 10, fixtureKit(), [], streetProps);
 }
 
 const cab: CabPose = {
@@ -150,6 +158,44 @@ describe("WorldView customers", () => {
       const world = view();
       world.update(frame({ customers: [customer(1), customer(2)], carrying: true }));
       expect(world.drawnPeople).toBeGreaterThanOrEqual(2);
+    });
+  });
+});
+
+function figureScales(world: WorldView): Vector3[] {
+  const scales: Vector3[] = [];
+  const matrix = new Matrix4();
+  world.root.traverse((object) => {
+    if (!(object instanceof InstancedMesh) || object.material !== crowdMaterial) return;
+    for (let i = 0; i < object.count; i++) {
+      object.getMatrixAt(i, matrix);
+      scales.push(new Vector3().setFromMatrixScale(matrix));
+    }
+  });
+  return scales;
+}
+
+describe("WorldView figure size", () => {
+  describe("with waiting customers and a jumper", () => {
+    it("draws every figure at the crowd scale", () => {
+      const world = view();
+      world.update(
+        frame({
+          customers: [customer(1)],
+          jumpers: [
+            { id: 5, x: 3, y: 8, lift: 1, yaw: 0, mood: "leap", tint: "#ffffff", progress: 0.5 },
+          ],
+        }),
+      );
+      const scales = figureScales(world);
+      expect(scales).toHaveLength(2);
+      for (const scale of scales) {
+        expect(scale.toArray()).toEqual([
+          expect.closeTo(FIGURE_SCALE),
+          expect.closeTo(FIGURE_SCALE),
+          expect.closeTo(FIGURE_SCALE),
+        ]);
+      }
     });
   });
 });
@@ -318,6 +364,97 @@ describe("WorldView traffic", () => {
   });
 });
 
+function bodiesAt(world: WorldView): Vector3[] {
+  const bodies: Vector3[] = [];
+  const matrix = new Matrix4();
+  world.root.traverse((object) => {
+    if (!(object instanceof InstancedMesh) || object.material !== crowdMaterial) return;
+    for (let i = 0; i < object.count; i++) {
+      object.getMatrixAt(i, matrix);
+      const at = new Vector3().setFromMatrixPosition(matrix);
+      if (at.y < 0.3) bodies.push(at);
+    }
+  });
+  return bodies;
+}
+
+describe("WorldView street obstacles", () => {
+  const LANES = [6.6, 7.6, 8.6, 9.6, -6.6, -7.6, -8.6, -9.6];
+  const benches: ScatterItem[] = [];
+  const bins: SmashableProp[] = [];
+  for (let x = -90; x <= 90; x += 9) {
+    const y = LANES[((x + 90) / 9) % LANES.length]!;
+    if (((x + 90) / 9) % 2 === 0) benches.push({ kind: "bench", position: [x, y], heading: 0 });
+    else bins.push({ kind: "bin", position: [x, y], heading: 0 });
+  }
+  const city: CityData = { ...CITY, props: bins };
+  const grid = new PropGrid(benches, () => 0);
+  const solids = [
+    ...benches.map(({ position }) => ({ position, radius: PROP_BODIES.bench.hitRadius })),
+    ...bins.map(({ position }) => ({ position, radius: SMASHABLE_RADIUS.bin })),
+  ];
+
+  function depth(at: Vector3): number {
+    return Math.max(
+      ...solids.map(
+        ({ position, radius }) => radius - Math.hypot(at.x - position[0], -at.z - position[1]),
+      ),
+    );
+  }
+
+  describe("with a crowd walking for a minute", () => {
+    it("keeps everyone out of every prop", () => {
+      const world = view(city, grid);
+      let seen = 0;
+      let deepest = -Infinity;
+      for (let step = 0; step < 600; step++) {
+        world.update(frame({ time: step * 0.1, dt: 0.1, own: cab }));
+        for (const body of bodiesAt(world)) {
+          seen++;
+          deepest = Math.max(deepest, depth(body));
+        }
+      }
+      expect(seen).toBeGreaterThan(600);
+      expect(deepest).toBeLessThanOrEqual(0);
+    });
+  });
+
+  describe("with a prop on the kerb point", () => {
+    it("stands the customer on the other kerb", () => {
+      const stop = customer(2);
+      const [kx, ky] = view().kerbPoint(stop);
+      const blocked = new PropGrid([{ kind: "bench", position: [kx, ky], heading: 0 }], () => 0);
+      const [x, y] = view(CITY, blocked).kerbPoint(stop);
+      expect([x, y]).toEqual([expect.closeTo(kx), expect.closeTo(-ky)]);
+    });
+  });
+
+  describe("with props where a leap would land", () => {
+    const DT = 1 / 60;
+
+    it("lands the customer short of them", () => {
+      const stop = customer(2);
+      const [kx, ky] = view().kerbPoint(stop);
+      const landings: SmashableProp[] = [3.4, -3.4].map((dy) => ({
+        kind: "bin",
+        position: [kx, ky + dy],
+        heading: 0,
+      }));
+      const world = view({ ...CITY, props: landings });
+      const traffic = (x: number) => new Map<number, Pose>([[7, { x, y: ky, z: 0, heading: 0 }]]);
+      world.update(frame({ time: 1, dt: DT, customers: [stop], traffic: traffic(kx - 14) }));
+      world.update(
+        frame({ time: 1 + DT, dt: DT, customers: [stop], traffic: traffic(kx - 14 + 20 * DT) }),
+      );
+      world.update(frame({ time: 1 + DT + LEAP_SECONDS + 0.1, dt: DT, customers: [stop] }));
+      const at = firstRingAt(world);
+      const off = Math.hypot(at.x - kx, -at.z - ky);
+      expect(off).toBeGreaterThanOrEqual(1);
+      expect(off).toBeLessThan(3.4 - SMASHABLE_RADIUS.bin);
+    });
+  });
+});
+
 describe("WorldView customers inside a building", () => {
   it("draws a customer standing in a footprint outside it", () => {
     const stop = customer(2);
@@ -337,7 +474,7 @@ describe("WorldView customers inside a building", () => {
         },
       ],
     });
-    const world = new WorldView(collision, ROADS, 0, 10, fixtureKit(), []);
+    const world = new WorldView(collision, ROADS, 0, 10, fixtureKit(), [], NO_STREET_PROPS);
     world.update(frame({ customers: [stop] }));
     const at = firstRingAt(world);
     expect(collision.insideBuilding(at.x, -at.z)).toBe(false);
