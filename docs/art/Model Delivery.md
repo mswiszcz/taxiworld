@@ -341,7 +341,7 @@ Budgets live in `tools/art/budgets.json` like every other model ([[Art Direction
 | `crowd figure far`  | `ped_*_far`   | 200           |
 | `crowd figure`      | `ped_*`       | 600           |
 
-A full hero figure (body, hair, beard, hat, glasses, top, bottom and shoes) adds up to 3,150, inside the H0 tier of 3,200. The crowd does not wear the kit: its tiers (C1 ≤ 600, C2 ≤ 200) are the two meshes of a [[#Crowd figures|crowd figure]]. In `budgets.json` the far family is listed before the near one, because `ped_*.glb` also matches a `_far` file and the first match wins.
+A full hero figure (body, hair, beard, hat, glasses, top, bottom and shoes) adds up to 3,070, inside the H0 tier of 3,200. The crowd does not wear the kit: its tiers (C1 ≤ 600, C2 ≤ 200) are the two meshes of a [[#Crowd figures|crowd figure]]. In `budgets.json` the far family is listed before the near one, because `ped_*.glb` also matches a `_far` file and the first match wins.
 
 Contract of every output (the same names `art:check` demands):
 
