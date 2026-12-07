@@ -186,6 +186,27 @@ describe("CabEffects drift sparks", () => {
       points.reduce((sum, point) => sum + point[axis], 0) / points.length;
     const along = { vx: 30, vy: 0 };
 
+    it("draws thicker streaks than a car clash", () => {
+      const thickest = (effects: CabEffects): number => {
+        play(effects, quiet, STEP);
+        let widest = 0;
+        effects.root.traverse((child) => {
+          if (!(child instanceof InstancedMesh) || child.geometry.type !== "BoxGeometry") return;
+          const matrix = new Matrix4();
+          for (let i = 0; i < child.count; i++) {
+            child.getMatrixAt(i, matrix);
+            widest = Math.max(widest, new Vector3().setFromMatrixScale(matrix).x);
+          }
+        });
+        return widest;
+      };
+      const scraped = effectsFor(false);
+      scraped.scrape({ ...pose, ...along }, 30, LEFT_WALL);
+      const clashed = effectsFor(false);
+      clashed.clash({ x: 3, y: 1, z: 0, vx: 0, vy: 0 }, 30);
+      expect(thickest(scraped)).toBeGreaterThan(thickest(clashed) * 2);
+    });
+
     it("sparks from the wall-side corner", () => {
       expect(mean(sparksAfter(STEP, along), "z")).toBeLessThan(-0.5);
       expect(mean(sparksAfter(STEP, along, { x: 0, y: 1 }), "z")).toBeGreaterThan(0.5);

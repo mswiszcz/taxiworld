@@ -28,6 +28,16 @@ describe("streakLength", () => {
 });
 
 describe("SparkStreaks", () => {
+  describe("with a stretch", () => {
+    it("draws a longer streak at the same speed", () => {
+      const streaks = new SparkStreaks(2);
+      streaks.emit(0, 5, 0, 5, 0, 0, 1, 0, 1, 1);
+      streaks.emit(0, 5, 0, 5, 0, 0, 1, 0, 1, 1.5);
+      streaks.update(STEP);
+      expect(lengthOf(streaks, 1) / lengthOf(streaks, 0)).toBeCloseTo(1.5, 5);
+    });
+  });
+
   describe("when thrown fast", () => {
     it("slows down under drag", () => {
       const streaks = new SparkStreaks(1);

@@ -35,6 +35,8 @@ const SCRAPE_LIFE = [0.6, 0.3] as const;
 const SCRAPE_RISE = [4, 4] as const;
 const CLASH_RISE = [1, 3] as const;
 const SCRAPE_SIDE = 0.9;
+const SCRAPE_THICKNESS = 3;
+const SCRAPE_STRETCH = 1.5;
 const SCRAPE_SPARKS = 28;
 const CLASH_SPARKS = 18;
 const CLASH_PACE_FLOOR = 10;
@@ -116,6 +118,8 @@ interface SparkSpray {
   count: number;
   life: readonly [number, number];
   rise: readonly [number, number];
+  thickness: number;
+  stretch: number;
   wall?: Direction;
 }
 
@@ -426,6 +430,8 @@ export class CabEffects {
         count: SCRAPE_SPARKS,
         life: SCRAPE_LIFE,
         rise: SCRAPE_RISE,
+        thickness: SCRAPE_THICKNESS,
+        stretch: SCRAPE_STRETCH,
         wall: { x: nx, y: ny },
       },
     );
@@ -439,12 +445,14 @@ export class CabEffects {
       count: CLASH_SPARKS,
       life: SPARK_LIFE,
       rise: CLASH_RISE,
+      thickness: 1,
+      stretch: 1,
     });
   }
 
   private sparkBurst(at: SparkPoint, spray: SparkSpray): void {
     if (!this.director.ask(this.sparkPool)) return;
-    const { aim, cone, pace, life, rise, wall } = spray;
+    const { aim, cone, pace, life, rise, thickness, stretch, wall } = spray;
     const count = Math.ceil(spray.count * this.sparkScale);
     for (let i = 0; i < count; i++) {
       const heading = aim + (this.random() - 0.5) * 2 * cone;
@@ -465,7 +473,8 @@ export class CabEffects {
         -at.vy - dy,
         life[0] + this.random() * life[1],
         at.z,
-        SPARK_SIZE[0] + this.random() * SPARK_SIZE[1],
+        (SPARK_SIZE[0] + this.random() * SPARK_SIZE[1]) * thickness,
+        stretch,
       );
     }
   }
