@@ -114,7 +114,7 @@ import { bannerSlot } from "../ui/bannerSlot.ts";
 import { el } from "../ui/dom.ts";
 import { Hud } from "../ui/hud.ts";
 import type { MenuSettings } from "../game/menuContext.ts";
-import { LoadingScreen } from "../ui/loadingScreen.ts";
+import { LoadingScreen, WARM_PROGRESS } from "../ui/loadingScreen.ts";
 import { Minimap } from "../ui/minimap.ts";
 import { NameTags, type TagState } from "../ui/nameTags.ts";
 import { WorldPopups } from "../ui/popups.ts";
@@ -136,6 +136,7 @@ import { PropBreaks } from "./propBreaks.ts";
 import { StreetSmash, smashersFrom, type SmashingCab } from "./streetSmash.ts";
 
 const HUD_BADGE_PIXELS = 72;
+const CAB_PROGRESS = 0.98;
 const BURST_HEIGHT = 2.2;
 const POP = ["#ff5a3c", "#ffd23f", "#ffffff", "#3dff7a"];
 const TOP_SPEED_FACTOR = 1.25;
@@ -205,6 +206,7 @@ export class Match {
   private boostTint: BoostTint | undefined;
   private show: Presentation | undefined;
   private loading: LoadingScreen | undefined;
+  private onDrivable: (() => void) | undefined;
   private touch: TouchControls | undefined;
   private minimap: Minimap | undefined;
   private link: MatchLink | undefined;
@@ -342,6 +344,7 @@ export class Match {
         this.touch.root,
         this.hud.root,
         this.touch.rotateOverlay,
+        loading.root,
       ),
     );
 
@@ -414,12 +417,12 @@ export class Match {
       persona: parsedPersona(this.roster.get(this.selfNet)?.persona ?? this.loadout.persona),
       kit: this.kit,
     }));
+    loading.progress(WARM_PROGRESS, "Warming up the engine…");
     try {
       await scene.warm();
-    } finally {
-      platform.loadingStop();
-      loading.dispose();
-      this.loading = undefined;
+    } catch (error) {
+      this.reveal();
+      throw error;
     }
     if (this.disposed) return;
 
@@ -441,6 +444,34 @@ export class Match {
     this.page = passportPage(city.landmarks, rawDropoffs);
     this.dropoffs = rawDropoffs.map((point, i) => point ?? city.landmarks[i]!.position);
     this.rebuildPassport();
+    await this.untilDrivable();
+    await nextPaint();
+    await nextPaint();
+    if (this.disposed) return;
+    this.reveal();
+  }
+
+  private untilDrivable(): Promise<void> {
+    if (this.predictor) return Promise.resolve();
+    return new Promise((resolve) => (this.onDrivable = resolve));
+  }
+
+  private reveal(): void {
+    platform.loadingStop();
+    this.loading?.dispose();
+    this.loading = undefined;
+  }
+
+  private showLoadingStatus(): void {
+    const { loading } = this;
+    if (!loading) return;
+    if (this.status.kind === "closed") {
+      this.loading = undefined;
+      platform.loadingStop();
+      loading.fail("Lost the dispatcher. Is the server running?", this.backButton());
+      return;
+    }
+    loading.progress(CAB_PROGRESS, this.bannerText() ?? "Waiting for the dispatcher…");
   }
 
   private rebuildPassport(): void {
@@ -567,6 +598,8 @@ export class Match {
       } else {
         this.predictor = new CarPredictor(this.spec, this.world, server, snapshot.self.effects);
         this.scene?.camera.reset();
+        this.onDrivable?.();
+        this.onDrivable = undefined;
       }
     }
     this.cabBuffer.push(now, snapshot.tick, frame.remotes);
@@ -988,6 +1021,7 @@ export class Match {
     this.lastFrame = now;
     this.time += dt;
 
+    this.showLoadingStatus();
     this.sampler.update(this.controls.poll());
     const commands = this.controls.takeCommands();
     if (!adBreakActive()) for (const command of commands) this.runCommand(command);
@@ -998,14 +1032,16 @@ export class Match {
   };
 
   private syncGameplay(): void {
-    const playing = inGameplay({
-      connection: this.status.kind,
-      drivable: Boolean(this.predictor),
-      onShift: this.snapshot?.self.onShift ?? false,
-      paused: this.hud?.modal.open ?? false,
-      covered: this.setup.party?.covered() ?? false,
-      adBreak: adBreakActive(),
-    });
+    const playing =
+      !this.loading &&
+      inGameplay({
+        connection: this.status.kind,
+        drivable: Boolean(this.predictor),
+        onShift: this.snapshot?.self.onShift ?? false,
+        paused: this.hud?.modal.open ?? false,
+        covered: this.setup.party?.covered() ?? false,
+        adBreak: adBreakActive(),
+      });
     if (playing) platform.gameplayStart();
     else platform.gameplayStop();
   }

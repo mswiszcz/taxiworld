@@ -12,6 +12,7 @@ const TIPS = [
   "Hold Shift to burn nitro.",
 ];
 const TIP_SECONDS = 3200;
+export const WARM_PROGRESS = 0.94;
 
 export class LoadingScreen {
   readonly root: HTMLElement;
@@ -83,6 +84,7 @@ export class LoadingScreen {
 
   dispose(): void {
     clearInterval(this.timer);
+    this.root.remove();
   }
 
   private showTip(): void {

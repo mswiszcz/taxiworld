@@ -187,7 +187,7 @@ Staged reveal (`RESULTS_STAGES`): money counts up from 0.35 s with ticks, fares 
 
 ## Loading screen
 
-Logo, London world card, status line, striped progress bar and a tip rotating every 3.2 s. Progress is coarse and honest: 6 % at start, +28 % as each of city JSON, city models and the model library resolves, 90 % while the city geometry builds (one painted frame before the synchronous build).
+Logo, London world card, status line, striped progress bar and a tip rotating every 3.2 s. Progress is coarse and honest: 6 % at start, +28 % as each of city JSON, city models and the model library resolves, 90 % while the city geometry builds (one painted frame before the synchronous build), 94 % while shaders warm, 98 % with the connection status while it waits for the first snapshot. The screen stays over the game view (`.game > .loading`) until the player can drive: in a match until the road graph is built, the own cab is drivable (first snapshot after `welcome`) and two more frames have painted (`Match.reveal`); in the driving school until the lesson has begun and two frames have painted. If the socket closes for good while it waits, the screen shows "Lost the dispatcher" and a back button. `platform.loadingStop()` runs at the reveal, and gameplay is not reported as started while the screen is up.
 
 ## Audio
 

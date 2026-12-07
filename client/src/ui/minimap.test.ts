@@ -4,6 +4,9 @@ import { FLAG_GLYPH } from "../game/minimapRoute.ts";
 import { Minimap, type MinimapState } from "./minimap.ts";
 
 const EVENT_RED = "#e5484d";
+const BACKGROUND = "#3c4456";
+const OFF_MAP = "#262b37";
+const HATCH = { hatch: true };
 const SHORTCUT_GOLD = "#ffd23f";
 const INK = "#1b1b1f";
 const CARRYING = "#3be37a";
@@ -28,9 +31,15 @@ interface Draw {
   transform: Matrix;
 }
 
+interface Fill {
+  style: unknown;
+  rect?: SourceRect;
+}
+
 interface StubContext {
   strokes: Stroke[];
   draws: Draw[];
+  fills: Fill[];
   dashes: number[][];
   properties: Map<string, string>;
 }
@@ -47,6 +56,7 @@ function stubContext(): StubContext {
   const state: Record<string | symbol, unknown> = {
     strokes: [],
     draws: [],
+    fills: [],
     dashes: [],
     lineWidth: 1,
     strokeStyle: "",
@@ -72,6 +82,13 @@ function stubContext(): StubContext {
       transform = next;
     },
     createLinearGradient: () => ({ addColorStop: () => {} }),
+    createPattern: () => HATCH,
+    fillRect: (x: number, y: number, w: number, h: number) => {
+      (state.fills as Fill[]).push({ style: state.fillStyle, rect: [x, y, w, h] });
+    },
+    fill: () => {
+      (state.fills as Fill[]).push({ style: state.fillStyle });
+    },
     drawImage: (_image: unknown, sx: number, sy: number, sw: number, sh: number) => {
       (state.draws as Draw[]).push({ source: [sx, sy, sw, sh], transform });
     },
@@ -205,22 +222,33 @@ describe("Minimap", () => {
     });
   });
 
-  describe.each(["full", "overlay"] as const)("with the %s map", (mode) => {
+  describe("with the full map", () => {
     it("paints the end bars at frame scale", () => {
       const contexts = stubDocument();
       const minimap = new Minimap(city(), [shutEvent()]);
-      minimap.setMode(mode);
+      minimap.setMode("full");
       minimap.draw(state());
-      const layer = contexts.at(-1)!;
-      expect(contexts).toHaveLength(4);
-      expect(endBars(layer.strokes, 3.2)).toHaveLength(2);
+      expect(endBars(contexts.at(-1)!.strokes, 3.2)).toHaveLength(2);
+    });
+
+    it("hatches the frame around the city", () => {
+      const contexts = stubDocument();
+      const minimap = new Minimap(city(), []);
+      minimap.setMode("full");
+      minimap.draw(state());
+      const [offMap, backdrop, hatch] = contexts[0]!.fills;
+      expect(offMap!.style).toBe(OFF_MAP);
+      expect(backdrop!.style).toBe(BACKGROUND);
+      expect(backdrop!.rect![0]).toBeGreaterThan(0);
+      expect(backdrop!.rect![2]).toBeLessThan(offMap!.rect![2]);
+      expect(hatch!.style).toBe(HATCH);
     });
   });
 
   describe.each([0, 0.7, Math.PI / 2, 2.5, Math.PI, -1.2])("when heading %s", (heading) => {
     const bigCity = city({ bounds: { minX: -5000, minY: -5000, maxX: 5000, maxY: 5000 } });
 
-    it.each(["small", "medium"] as const)("fills the %s disc", (mode) => {
+    it.each(["small", "medium", "overlay"] as const)("fills the %s disc", (mode) => {
       const canvases: StubCanvas[] = [];
       const contexts = stubDocument(canvases);
       const minimap = new Minimap(bigCity, []);
@@ -247,18 +275,25 @@ describe("Minimap", () => {
       expect(left + width).toBeLessThanOrEqual(canvases[1]!.width);
       expect(top + height).toBe(canvases[1]!.height);
     });
+
+    it("hatches the disc beyond the city", () => {
+      const contexts = stubDocument();
+      const minimap = new Minimap(city(), []);
+      minimap.draw({ ...state(), position: [0, 0], heading: 0.4 });
+      expect(contexts[2]!.fills.map((fill) => fill.style)).toEqual([OFF_MAP, BACKGROUND]);
+      expect(contexts[0]!.fills.map((fill) => fill.style)).toContain(HATCH);
+    });
   });
 
   describe("with the see-through map", () => {
     it("paints no backdrop", () => {
       const contexts = stubDocument();
-      const fills: string[] = [];
       const minimap = new Minimap(city(), []);
       minimap.setMode("overlay");
-      const visible = contexts[0]! as unknown as Record<string, unknown>;
-      visible.fillRect = () => fills.push(visible.fillStyle as string);
       minimap.draw(state());
-      expect(fills).toEqual([]);
+      const styles = [contexts[0]!, contexts[2]!].flatMap((c) => c.fills.map((f) => f.style));
+      expect(styles).not.toContain(BACKGROUND);
+      expect(styles).toContain(HATCH);
     });
   });
 
