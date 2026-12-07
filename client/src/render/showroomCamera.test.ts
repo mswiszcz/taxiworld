@@ -2,7 +2,14 @@ import { Box3, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { GARAGE_LAYOUT, placeSet } from "./garageSet.ts";
 import { DRIFT_AFTER, ShowroomCamera } from "./showroomCamera.ts";
-import { PITCH_LIMITS, ROOM, ZOOM_LIMITS } from "./showroomShots.ts";
+import {
+  PITCH_LIMITS,
+  ROOM,
+  ZOOM_LIMITS,
+  eyeOf,
+  orbitFits,
+  type SafeArea,
+} from "./showroomShots.ts";
 
 const CAB = new Box3(new Vector3(-2.3, 0, -1.1), new Vector3(2.3, 2.2, 1.1));
 const WHOLE = { eye: new Vector3(7, 3, 6), target: new Vector3(0, 1.1, 0) };
@@ -185,6 +192,21 @@ describe("ShowroomCamera", () => {
       const shot = camera.orbit.distance;
       camera.zoom(0.01);
       expect(camera.orbit.distance).toBeCloseTo(shot * ZOOM_LIMITS.min);
+    });
+  });
+
+  describe("with the distance capped by the room", () => {
+    const aspect = 390 / 844;
+    const safe: SafeArea = { left: 0, right: 0, top: 0.2, bottom: 0.35 };
+    const limo = new Box3(new Vector3(-3.3, 0, -1.05), new Vector3(3.3, 1.8, 1.05));
+    const side = { target: new Vector3(0, 0.9, 0), yaw: Math.PI / 2, pitch: 0.17, distance: 12 };
+
+    it("raises the camera to fit the cab", () => {
+      const director = new ShowroomCamera({ eye: eyeOf(side), target: side.target }, limo);
+      director.fits = (orbit) => orbitFits(orbit, limo, aspect, safe);
+      expect(director.orbit.distance).toBeLessThan(side.distance);
+      expect(director.orbit.pitch).toBeGreaterThan(side.pitch);
+      expect(orbitFits(director.orbit, limo, aspect, safe)).toBe(true);
     });
   });
 
