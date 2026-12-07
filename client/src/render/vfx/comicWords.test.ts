@@ -7,6 +7,7 @@ import {
   comicWord,
   everyWord,
   propHitKind,
+  trafficBump,
   wordFrame,
   wordShare,
   type Bump,
@@ -37,6 +38,7 @@ const body = (overrides: Partial<BumpBody> = {}): BumpBody => ({
   z: 0,
   vx: 0,
   vy: 0,
+  heading: 0,
   radius: 2.2,
   ...overrides,
 });
@@ -219,6 +221,53 @@ describe("BumpWatch", () => {
     const { watch, own, other, out } = head();
     const [bump] = watch.update([{ ...own, own: false, traffic: true, source: -5 }, other], out);
     expect(bump?.source).toBe(3);
+  });
+
+  it("ignores cabs side by side with air between", () => {
+    const watch = new BumpWatch();
+    const out: Bump[] = [];
+    const own = body({ source: 7, own: true, vy: 5 });
+    expect(watch.update([own, body({ source: 3, y: 3 })], out)).toHaveLength(0);
+  });
+
+  it("reports cabs side by side in contact", () => {
+    const watch = new BumpWatch();
+    const out: Bump[] = [];
+    const own = body({ source: 7, own: true, vy: 5 });
+    expect(watch.update([own, body({ source: 3, y: 1.8 })], out)).toHaveLength(1);
+  });
+
+  it("ignores the own cab against traffic", () => {
+    const { watch, own, out } = head();
+    const traffic = body({ source: -4, traffic: true, x: 4 });
+    expect(watch.update([own, traffic], out)).toHaveLength(0);
+  });
+
+  it("reports a remote cab against traffic", () => {
+    const { watch, out } = head();
+    const remote = body({ source: 8, vx: 5 });
+    const traffic = body({ source: -4, traffic: true, x: 4 });
+    expect(watch.update([remote, traffic], out)).toHaveLength(1);
+  });
+});
+
+describe("trafficBump", () => {
+  const contact = { id: 4, x: 2, y: 0, z: 1, closing: 12 };
+
+  it("ignores a contact closing below the threshold", () => {
+    expect(trafficBump({ ...contact, closing: 2.9 }, 7)).toBeUndefined();
+  });
+
+  it("reports a contact closing at speed", () => {
+    expect(trafficBump(contact, 7)).toEqual({
+      source: 7,
+      own: true,
+      seed: 7 * 7919 + 4,
+      x: 2,
+      y: 0,
+      z: 1,
+      closing: 12,
+    });
   });
 });
 

@@ -88,7 +88,7 @@ import { DriveInputSampler, type Action } from "../input/mapping.ts";
 import { buzz, isTouchMode } from "../input/touchMode.ts";
 import { TouchPad } from "../input/touchPad.ts";
 import { INTERPOLATION_DELAY_MS, InterpolationBuffer, type Pose } from "../net/interpolation.ts";
-import { CarPredictor, TrafficTrack } from "../net/prediction.ts";
+import { CarPredictor, TrafficTrack, type TrafficContact } from "../net/prediction.ts";
 import type { ConnectionStatus } from "../net/socket.ts";
 import { Roster, readSnapshot, type RemoteCab } from "../net/worldModel.ts";
 import { platform } from "../platform/index.ts";
@@ -103,7 +103,7 @@ import { RouteRibbon } from "../render/routeRibbon.ts";
 import { TurnSigns } from "../render/turnSigns.ts";
 import { Stage } from "../render/stage.ts";
 import { BoostTint } from "../ui/boostTint.ts";
-import { BumpWatch, type Bump, type HitKind } from "../render/vfx/comicWords.ts";
+import { BumpWatch, trafficBump, type Bump, type HitKind } from "../render/vfx/comicWords.ts";
 import type { TrafficPose } from "../render/trafficPoses.ts";
 import type { CabPose } from "../render/worldView.ts";
 import { personaBadge } from "../render/persona/badge.ts";
@@ -1040,6 +1040,7 @@ export class Match {
       const before = speedOf(predictor.state);
       const step = predictor.applyInput(this.seq, input);
       this.feel?.step(step, before, predictor.state, this.time, this.selfNet);
+      for (const contact of predictor.contacts) this.showTrafficHit(contact, predictor.state);
       this.link?.send({ t: "input", seq: this.seq, ...input });
       this.lastInput = input;
       if (!this.setup.party) this.reportFirstDrive(input.throttle);
@@ -1273,6 +1274,13 @@ export class Match {
       this.scene?.words.hit({ ...bump, kind: "bump" }, this.time);
       if (bump.own) this.feel?.bump(bump, own, this.time);
     }
+  }
+
+  private showTrafficHit(contact: TrafficContact, own: Pick<Pose, "x" | "y">): void {
+    const bump = trafficBump(contact, this.selfNet);
+    if (!bump) return;
+    this.scene?.words.hit({ ...bump, kind: "bump" }, this.time);
+    this.feel?.bump(bump, own, this.time);
   }
 
   private wordAtCab(net: number, kind: HitKind, source: number): void {
