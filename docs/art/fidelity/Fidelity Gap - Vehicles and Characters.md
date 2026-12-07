@@ -219,7 +219,7 @@ Blender actions on the T2 rig, played by an `AnimationMixer` on H0 only. Each cl
 
 ### T8. Traffic roster rebuild (VC-23 to VC-25). Build, about 2.5 weeks, after T1
 
-**Status, done 2026-12-07 (traffic roster):** seven shapes and the double-decker in `vehicles.py`, the vehicle atlas at 512² and 256² (KTX2), and the instanced wheel layer. **Open:** the 64 px greyscale accept check is not in the measured numbers, and the bus's open rear platform is not modelled. See [[Vehicles and Characters#Traffic]].
+**Status, done 2026-12-07 (traffic roster):** seven shapes and the double-decker in `vehicles.py`, the vehicle atlas at 512² and 256² (KTX2), and the instanced wheel layer. In the traffic preset on the homelab GPU, bus, saloon and hatchback are told apart at 64 px in greyscale, and near wheels are seen turning in a live drive. **Open:** front-wheel steer is covered by unit tests but was not clearly seen in a capture, nothing has run on a real phone, and the bus's open rear platform is not modelled. See [[Vehicles and Characters#Traffic]].
 
 - **Models:** rebuild the 7 `vehicles.py` shapes against their boards using T1's chamfer, lamp and wheel functions. Cars get 2,000–2,400 tris. The double-decker gets ≤ 2,900: pane rows, rounded roof, cream band, emissive blind, readable arches.
 - **Atlas:** a shared 512² vehicle atlas on UV0 (the P1-09 vehicle atlas; the tint path needs to accept a map).
