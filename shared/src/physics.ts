@@ -1,5 +1,6 @@
 import { AD_FACES, AD_FRAMES, adSlotProp } from "./ads.ts";
 import type { AdSlot, CityData, Prop, Road, SmashableKind, Vec2 } from "./city.ts";
+import { decksOf, type Deck } from "./bridgeDecks.ts";
 import { blockadeCorners } from "./perimeter.ts";
 import { DEEP_WATER_M2 } from "./constants.ts";
 import type { CarSpec } from "./roster.ts";
@@ -82,11 +83,6 @@ const EXIT_TRIES = 8;
 const EXIT_EPSILON = 1e-6;
 const SHARE_TOLERANCE = 0.05;
 const SHARE_SAMPLES = [0.25, 0.5, 0.75];
-
-interface Deck extends Segment {
-  ha: number;
-  hb: number;
-}
 
 export type HeightAt = (x: number, y: number) => number;
 
@@ -1457,24 +1453,6 @@ function outside(rail: BridgeRail, quads: readonly Vec2[][]): BridgeRail[] {
   return runs.filter((run) => run.points.length > 1);
 }
 
-function decksOf(span: BridgeSpan): Deck[] {
-  const lines = [span.stations, ...span.abutments];
-  return lines.flatMap((line) =>
-    line.slice(1).map((b, k): Deck => {
-      const a = line[k]!;
-      return {
-        ax: (a.left[0] + a.right[0]) / 2,
-        ay: (a.left[1] + a.right[1]) / 2,
-        bx: (b.left[0] + b.right[0]) / 2,
-        by: (b.left[1] + b.right[1]) / 2,
-        halfWidth: Math.max(halfWidthOf(a), halfWidthOf(b)),
-        ha: a.height,
-        hb: b.height,
-      };
-    }),
-  );
-}
-
 function railsOf(span: BridgeSpan): Deck[] {
   return span.rails.flatMap((rail) =>
     rail.points.slice(1).map((b, k): Deck => {
@@ -1494,10 +1472,6 @@ function railsOf(span: BridgeSpan): Deck[] {
 
 function midpointOf(a: Vec2, b: Vec2): Vec2 {
   return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-}
-
-function halfWidthOf(station: BridgeStation): number {
-  return Math.hypot(station.right[0] - station.left[0], station.right[1] - station.left[1]) / 2;
 }
 
 function unit(a: Vec2, b: Vec2): Vec2 {
