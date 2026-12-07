@@ -25,6 +25,7 @@ import { DROPOFF_RADIUS } from "@taxiworld/shared";
 import { approachAngle } from "../game/angles.ts";
 import type { DropoffLabel } from "../game/objective.ts";
 import { toScene } from "./coords.ts";
+import { GROUND_LAYERS } from "./groundOcclusion.ts";
 import {
   breathingMaterial,
   columnMaterial,
@@ -289,6 +290,8 @@ export class GuideArrow {
   }
 }
 
+const COLUMN_RENDER_ORDER = GROUND_LAYERS.route + 1;
+
 export class DestinationBeacon {
   readonly root = new Group();
   private label: Sprite | undefined;
@@ -316,6 +319,7 @@ export class DestinationBeacon {
     const columnMat = columnMaterial();
     const columnGeometry = beaconColumnGeometry(radius);
     const column = new Mesh(columnGeometry, columnMat);
+    column.renderOrder = COLUMN_RENDER_ORDER;
     this.column = column;
     this.columnMaterial = columnMat;
 

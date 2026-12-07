@@ -211,6 +211,12 @@ describe("DestinationBeacon column", () => {
     return beacon.root.children[0] as Mesh;
   }
 
+  describe("when drawn with the route ribbon", () => {
+    it("draws after it", () => {
+      expect(columnSeenFrom(175).renderOrder).toBeGreaterThan(GROUND_LAYERS.route);
+    });
+  });
+
   describe("when the eye is inside the zone", () => {
     it("is not submitted", () => {
       expect(columnSeenFrom(RADIUS / 2).visible).toBe(false);
