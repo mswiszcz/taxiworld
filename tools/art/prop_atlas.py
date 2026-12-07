@@ -8,7 +8,7 @@ the high model's base colour times its own ambient occlusion onto it (selected-t
 no lights, so the game still does the lighting). Faces of glowing materials bake their emission colour
 and keep a separate emissive material, so the client draws them unlit.
 
-`SWATCHED` props (the embankment lamp and the pier) are not baked: every face of a role is mapped onto one
+`SWATCHED` props (the embankment lamp) are not baked: every face of a role is mapped onto one
 flat texel of that role's colour, found in the region of an existing prop (`SWATCHES`), so they cost no atlas space.
 Their faces are smooth so the exporter shares vertices: the client draws props flat-shaded, normals unused.
 
@@ -63,7 +63,6 @@ SWATCHES = {
     "stone": ("planter", "#E8D2A4"),
     "iron": ("lamp_post", "#1E2124"),
     "lamp_glow": ("lamp_post", "#FFB23A"),
-    "bench_wood": ("bench", "#C8742A"),
 }
 """role -> (prop whose atlas region holds the colour, wanted sRGB colour)."""
 SWATCH_WINDOWS = (8, 5, 3)
@@ -159,43 +158,28 @@ def cuboid(name, low, high, role, faces, taper=1.0):
     return _object(name, bm, M(role))
 
 
-def bipyramid(name, centre, radius, segments, role):
+def pyramid(name, base, half, height, role):
     bm = bmesh.new()
-    x, y, z = centre
-    ring = [bm.verts.new((x + radius * math.cos(2 * math.pi * i / segments), y + radius * math.sin(2 * math.pi * i / segments), z)) for i in range(segments)]
-    top = bm.verts.new((x, y, z + radius))
-    bottom = bm.verts.new((x, y, z - radius))
-    for i in range(segments):
-        k = (i + 1) % segments
-        bm.faces.new((ring[i], ring[k], top))
-        bm.faces.new((ring[k], ring[i], bottom))
+    ring = [bm.verts.new((x * half, y * half, base)) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    apex = bm.verts.new((0, 0, base + height))
+    for i in range(4):
+        bm.faces.new((ring[i], ring[(i + 1) % 4], apex))
     return _object(name, bm, M(role))
 
 
 def embankment_lamp():
     sides = ("-x", "+x", "-y", "+y")
     return [
-        cuboid("foot", (-0.2, -0.2, 0.0), (0.2, 0.2, 0.42), "stone", sides, taper=0.4),
-        cuboid("shaft", (-0.055, -0.055, 0.4), (0.055, 0.055, 2.86), "iron", sides, taper=0.8),
-        cuboid("collar", (-0.11, -0.11, 1.05), (0.11, 0.11, 1.27), "iron", (*sides, "+z"), taper=0.75),
-        bipyramid("globe", (0, 0, 3.0), 0.2, 6, "lamp_glow"),
+        cuboid("foot", (-0.2, -0.2, 0.0), (0.2, 0.2, 0.42), "stone", sides, taper=0.6),
+        cuboid("shaft", (-0.11, -0.11, 0.4), (0.11, 0.11, 2.56), "iron", sides, taper=0.75),
+        cuboid("collar", (-0.18, -0.18, 1.0), (0.18, 0.18, 1.28), "iron", sides, taper=0.6),
+        cuboid("lantern", (-0.28, -0.28, 2.55), (0.28, 0.28, 3.0), "lamp_glow", sides, taper=1.12),
+        cuboid("lantern_base", (-0.28, -0.28, 2.55), (0.28, 0.28, 2.55), "iron", ("-z",)),
+        pyramid("cap", 3.0, 0.28 * 1.12, 0.2, "iron"),
     ]
 
 
-def pier():
-    length, half, deck, rail = 8.0, 1.5, 0.25, 0.15
-    parts = [
-        cuboid("deck", (0, -half, -deck), (length, half, 0), "bench_wood", ("+x", "-y", "+y", "+z")),
-    ]
-    for side in (-1, 1):
-        y = side * (half - 0.15)
-        parts.append(cuboid(f"rail{side}", (0, y - 0.15, 0.9 - rail), (length, y + 0.15, 0.9), "bench_wood", ("-x", "+x", "-y", "+y", "+z")))
-        for x in (0.15, length / 2, length - 0.15):
-            parts.append(cuboid(f"pile{side}{x}", (x - 0.15, y - 0.15, -3.0), (x + 0.15, y + 0.15, 0.9 - rail), "iron", ("-x", "+x", "-y", "+y")))
-    return parts
-
-
-SWATCHED = {"embankment_lamp": embankment_lamp, "pier": pier}
+SWATCHED = {"embankment_lamp": embankment_lamp}
 
 
 def lamp_post_low():

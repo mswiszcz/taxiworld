@@ -74,9 +74,8 @@ import { hazardTexture, waterTexture } from "./textures.ts";
 const TERRAIN_MARGIN = 900;
 export const EVENT_DRESSING = "event-dressing";
 const AMBIENT_MODELS = ["boat_tour", "boat_small", "gull"];
-const WATERFRONT_MODELS: readonly WaterfrontProp["kind"][] = ["embankment_lamp", "pier"];
+const WATERFRONT_MODELS: readonly WaterfrontProp["kind"][] = ["embankment_lamp"];
 const LAMP_SPACING = 18;
-const PIER_SEED = 1;
 const BIG_LANDMARK_KEEPOUT = 16;
 const WATER_REFLECTION = 1;
 
@@ -419,8 +418,6 @@ export class CityView {
     const standing = waterfrontProps(geometry.parapetRuns, {
       lampSpacing: LAMP_SPACING,
       density: settings.density,
-      waterLevel: (river ? this.surface.waterLevel(river.polygon) : grid.waterLevel) + WATER_LIFT,
-      seed: PIER_SEED,
     });
     this.streetLife = new StreetLife(items, scatterModels, propAtlas, streetHeight, {
       radius: settings.scatterRadius,
