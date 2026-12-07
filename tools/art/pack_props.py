@@ -3,16 +3,19 @@
 Run: Blender --background --factory-startup --python tools/art/pack_props.py -- <models_dir> <textures_dir> <pack_src>
 
 `<pack_src>` is the pack's `src` folder (FBX and Textures; never committed). Every model in `PROPS` and `TREES`
-uses the pack's `T_SimpligonUniverse_02_A_01` swatch atlas, so the client samples that one texture, encoded as
+ends up on the pack's `T_SimpligonUniverse_02_A_01` swatch atlas, so the client samples that one texture, encoded as
 `pack_props-1024/512.ktx2` in `<textures_dir>`; the GLBs carry UVs into it and white materials `pack_props` and
 `pack_glow` (emissive, the faces the pack lights in `T_SimpligonUniverse_02_Emissive_03`).
 
-Each model is scaled to metres, lifted so its lowest point is at z = 0 (the pack's origin already sits at the centre
-of the base or the trunk foot), turned with its back to -X if it is in `FACING_BACK`, its ground faces dropped, fitted
-to its triangle budget, and every UV moved at least `MARGIN` texels inside its flat swatch so smaller atlas levels do not bleed the
-neighbouring swatch in. Glowing faces are moved to the flat swatch nearest `LAMP_LIGHT`. Tree crowns
-(faces whose swatch hue is in `LEAF_HUES`) get `_tint` 1 and the trunk 0, so an instance tint colours only the crown; `AUTUMN` trees move their
-crown faces onto orange and brown swatches by shade. Each tree also gets a far LOD `<name>_far.glb`: its crown's
+Each prop in `PROPS` joins its parts, each turned by quarter turns so its back faces `back` and moved to `at`, then is
+scaled by `scale`, centred on its footprint and lifted so its lowest point is at z = 0; a tree keeps the pack's origin at
+its trunk foot. Parts textured from `OTHER_ATLAS` move each face to the nearest flat swatch of the atlas. Then ground
+faces are dropped, the model fitted to its triangle budget, and every UV moved at least `MARGIN` texels inside its flat swatch so smaller atlas levels do not bleed the
+neighbouring swatch in. Glowing faces are moved to the flat swatch nearest `LAMP_LIGHT`. Red faces of `ACCENTED`
+props move to the white swatch with `_tint` 1. Tree crowns
+(faces whose swatch hue is in `LEAF_HUES`) get `_tint` 1 and the trunk 0, so an instance tint colours only the crown. Crown faces then
+move onto the atlas's white swatch and take one of three `CROWNS` colours (bushes and hedges, all foliage, `GREEN`) by their normal (underside, side, lit top),
+as materials whose colour the client multiplies into the atlas. Each tree also gets a far LOD `<name>_far.glb`: its crown's
 convex hull and a trunk, each face coloured like the nearest part of the near model.
 """
 
@@ -26,6 +29,8 @@ import sys
 import bmesh
 import bpy
 import numpy as np
+from typing import NamedTuple
+
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.interpolate import poly_3d_calc
@@ -34,23 +39,70 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from common import AO_ATTRIBUTE, bake_vertex_ao, export, tris_budget  # noqa: E402
 
+
+class Part(NamedTuple):
+    path: str
+    at: tuple = (0.0, 0.0)
+    back: float | None = None
+    """Direction (radians) the part's tall back is turned towards, by quarter turns; None keeps the pack's facing."""
+    turn: int = 0
+    """Quarter turns for a part with no tall back, such as an A-board whose faces must look along X."""
+
+
+class Prop(NamedTuple):
+    parts: tuple
+    scale: tuple = (1.0, 1.0, 1.0)
+    foliage: bool = False
+    """Every face is foliage, recoloured like a tree crown."""
+    centred: bool = True
+    """Footprint centred on the origin; trees keep the pack's origin at the trunk foot."""
+
+
+CHAIR = "Interiors/Shop/SM_Props_Interior_Shop_Restaurant_Chair_02.fbx"
 PROPS = {
-    "bench": "Props/City/SM_Props_City_Park_Bench_01.fbx",
-    "bin": "Props/City/SM_Props_Street_Dustbin_01.fbx",
-    "bollard": "Props/City/SM_Props_Street_Bollard.fbx",
-    "lamp_post": "Props/City/SM_Props_City_Park_Light_01.fbx",
+    "bench": Prop((Part("Props/City/SM_Props_City_Park_Bench_01.fbx", back=math.pi),)),
+    "bin": Prop((Part("Props/City/SM_Props_Street_Dustbin_01.fbx"),)),
+    "bollard": Prop((Part("Props/City/SM_Props_Street_Bollard.fbx"),)),
+    "lamp_post": Prop((Part("Props/City/SM_Props_City_Park_Light_01.fbx"),)),
+    "cafe_set": Prop(
+        (
+            Part("Interiors/Shop/SM_Props_Interior_Shop_Restaurant_Table_02.fbx"),
+            Part(CHAIR, (0.0, 0.55), math.pi / 2),
+            Part(CHAIR, (0.0, -0.55), -math.pi / 2),
+        )
+    ),
+    "parasol": Prop((Part("Props/City/SM_Props_City_Beach_Umbrella_03.fbx"),), (0.75, 0.75, 0.95)),
+    "a_board": Prop((Part("Props/City/SM_Props_Street_ShopBoard_02.fbx", turn=1),)),
+    "barrel": Prop((Part("Props/Farm/SM_Props_Farm_Barrel_Wood.fbx"),), (0.67, 0.67, 0.67)),
+    "crate_stack": Prop((Part("Environment/Nature/Farm/SM_Props_Farm_Crate_Filled_Stall_01.fbx", back=math.pi),)),
+    "bush": Prop((Part("Environment/Nature/Generic/SM_Envr_Nature_Plant_Bush_03.fbx"),), (1.05, 1.05, 0.7), True),
+    "hedge": Prop((Part("Environment/Nature/Generic/SM_Envr_Nature_Plant_Bush_Fence.fbx"),), (0.44, 1.0, 1.0), True),
+    "guard_rail": Prop((Part("Props/City/SM_Props_Street_Barrier_01.fbx"),), (0.775, 1.0, 1.0)),
 }
+ACCENTED = {"parasol"}
+"""Props whose red faces move to the white swatch with `_tint` 1, so the instance tint picks their accent colour."""
+ACCENT_HUES = (340, 20)
+LIT = "lit"
 TREES = {
     "tree_round": "Environment/Nature/Generic/SM_Envr_Nature_Tree_03.fbx",
     "tree_tall": "Environment/Nature/Generic/SM_Envr_Nature_Tree_04.fbx",
     "tree_small": "Environment/Nature/Generic/SM_Envr_Nature_Tree_07.fbx",
     "tree_autumn": "Environment/Nature/Generic/SM_Envr_Nature_Tree_06.fbx",
 }
-FACING_BACK = {"bench"}
-"""Models turned so their tallest part (a bench back) is at -X, the side away from the street they face."""
-AUTUMN = {"tree_autumn": ("#7E3419", "#B8542A", "#D48A32")}
-"""tree -> crown swatch colours from darkest to lightest shade."""
+GREEN = ("#1F8A5A", "#4CBB4A", "#9BE04F")
+CROWNS = {
+    "tree_round": GREEN,
+    "tree_tall": GREEN,
+    "tree_small": ("#D9468E", "#F27FB5", "#FFB3D5"),
+    "tree_autumn": ("#A8431B", "#E57F1E", "#FFD84A"),
+}
+"""tree -> crown (underside, side, lit top) colours, the palette of the trees the pack replaced."""
+LIT_Z = 0.72
+UNDER_Z = -0.3
+WHITE = "#FFFFFF"
 ATLAS = "Textures/T_SimpligonUniverse_02_A_01.png"
+OTHER_ATLAS = "Textures/T_SimpligonUniverse_01_A.png"
+"""The pack's other swatch atlas: faces textured from it move to the nearest flat swatch of `ATLAS`."""
 EMISSION = "Textures/T_SimpligonUniverse_02_Emissive_03.png"
 SIZES = (1024, 512)
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
@@ -147,18 +199,28 @@ def import_fbx(path, name):
     return obj
 
 
+def uses(obj, atlas):
+    image = os.path.basename(atlas)
+    return any(node.type == "TEX_IMAGE" and node.image and node.image.filepath.endswith(image) for mat in obj.data.materials if mat and mat.node_tree for node in mat.node_tree.nodes)
+
+
 def transform(obj, matrix):
     obj.data.transform(matrix)
     obj.data.update()
 
 
-def face_street(obj):
-    """Turned by quarter turns so the centroid of its top `1 - BACK_SHARE` of height lies towards -X."""
+def turn_back(obj, direction):
+    """Turned by quarter turns so the centroid of its top `1 - BACK_SHARE` of height lies towards `direction`."""
     top = max(v.co.z for v in obj.data.vertices)
     high = [v.co for v in obj.data.vertices if v.co.z > top * BACK_SHARE]
     back = sum(high, Vector()) / len(high)
-    quarter = round((math.pi - math.atan2(back.y, back.x)) / (math.pi / 2))
+    quarter = round((direction - math.atan2(back.y, back.x)) / (math.pi / 2))
     transform(obj, Matrix.Rotation(quarter * math.pi / 2, 4, "Z"))
+
+
+def centre(obj):
+    xs, ys = ([v.co[axis] for v in obj.data.vertices] for axis in (0, 1))
+    transform(obj, Matrix.Translation((-(min(xs) + max(xs)) / 2, -(min(ys) + max(ys)) / 2, 0)))
 
 
 def stand(obj):
@@ -205,6 +267,19 @@ def crown_faces(obj, rgb):
     return [leafy(rgb[y, x]) for x, y in (texel(rgb, uv) for uv in face_uvs(obj))]
 
 
+def accent(obj, rgb):
+    def red(colour):
+        hue, _, saturation = colorsys.rgb_to_hls(*colour)
+        return (hue * 360 >= ACCENT_HUES[0] or hue * 360 <= ACCENT_HUES[1]) and saturation > 0.3
+
+    faces = [red(colour_of(rgb, uv)) for uv in face_uvs(obj)]
+    white_uv = swatch(rgb, hex_rgb(WHITE))
+    for poly, on in zip(obj.data.polygons, faces):
+        if on:
+            set_face_uv(obj, poly, white_uv)
+    mark_crown(obj, faces)
+
+
 def mark_crown(obj, crown):
     """`_tint` per vertex: 1 on any vertex of a crown face, 0 on the trunk."""
     values = [0.0] * len(obj.data.vertices)
@@ -215,14 +290,29 @@ def mark_crown(obj, crown):
     obj.data.attributes.new("_tint", "FLOAT", "POINT").data.foreach_set("value", values)
 
 
-def autumn(obj, rgb, crown, colours):
-    shades = [colour_of(rgb, uv) for uv in face_uvs(obj)]
-    levels = sorted(sum(shades[i]) for i, leaf in enumerate(crown) if leaf)
-    cuts = [levels[len(levels) * k // len(colours)] for k in range(1, len(colours))]
-    targets = [swatch(rgb, hex_rgb(colour)) for colour in colours]
-    for poly, leaf, shade in zip(obj.data.polygons, crown, shades):
+def recolour(obj, rgb, crown, colours):
+    """Crown faces onto the atlas's white swatch, each with the `colours` material its normal picks: lit tops, sides, undersides."""
+    white_uv = swatch(rgb, hex_rgb(WHITE))
+    white = colour_of(rgb, white_uv)
+    first = len(obj.data.materials)
+    for colour in colours:
+        obj.data.materials.append(crown_material(colour, white))
+    for poly, leaf in zip(obj.data.polygons, crown):
         if leaf:
-            set_face_uv(obj, poly, targets[sum(sum(shade) >= cut for cut in cuts)])
+            poly.material_index = first + (poly.normal.z > UNDER_Z) + (poly.normal.z > LIT_Z)
+            set_face_uv(obj, poly, white_uv)
+
+
+def crown_material(colour, white):
+    name = f"crown_{colour[1:]}"
+    if name in bpy.data.materials:
+        return bpy.data.materials[name]
+    mat = bpy.data.materials.new(name)
+    linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in np.minimum(1.0, hex_rgb(colour) / white)]
+    bsdf = mat.node_tree.nodes["Principled BSDF"]
+    bsdf.inputs["Base Color"].default_value = (*linear, 1.0)
+    bsdf.inputs["Roughness"].default_value = 0.8
+    return mat
 
 
 def colour_of(rgb, uv):
@@ -237,6 +327,7 @@ def glow_faces(obj, emission):
 def materials(obj, lit, rgb):
     solid = bpy.data.materials.get("pack_props") or bpy.data.materials.new("pack_props")
     glow = bpy.data.materials.get("pack_glow") or bpy.data.materials.new("pack_glow")
+    solid.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (1, 1, 1, 1)
     solid.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.8
     bsdf = glow.node_tree.nodes["Principled BSDF"]
     bsdf.inputs["Emission Color"].default_value = (1, 1, 1, 1)
@@ -273,15 +364,58 @@ def tris(obj):
     return sum(len(p.vertices) - 2 for p in obj.data.polygons)
 
 
-def build(name, path, pack, rgb, emission):
-    obj = import_fbx(os.path.join(pack, "FBX", "Individual Assets", path), name)
-    if name in FACING_BACK:
-        face_street(obj)
+def part(name, spec, pack, rgb, emission, other):
+    obj = import_fbx(os.path.join(pack, "FBX", "Individual Assets", spec.path), name)
+    moved = uses(obj, OTHER_ATLAS)
+    lit = [False] * len(obj.data.polygons) if moved else glow_faces(obj, emission)
+    obj.data.attributes.new(LIT, "INT8", "FACE").data.foreach_set("value", [int(on) for on in lit])
+    if moved:
+        move_atlas(obj, other, rgb)
+    if spec.back is not None:
+        turn_back(obj, spec.back)
+    transform(obj, Matrix.Rotation(spec.turn * math.pi / 2, 4, "Z"))
+    transform(obj, Matrix.Translation((*spec.at, 0)))
+    return obj
+
+
+def move_atlas(obj, other, rgb):
+    """Each face onto the flat swatch of `rgb` nearest the colour it samples from `other`; reports the worst colour shift."""
+    cache = {}
+    worst = 0.0
+    for poly, uv in zip(obj.data.polygons, face_uvs(obj)):
+        colour = colour_of(other, uv)
+        key = tuple(np.round(colour * 255).astype(int))
+        if key not in cache:
+            cache[key] = swatch(rgb, colour)
+            worst = max(worst, float(np.abs(colour_of(rgb, cache[key]) - colour).max()))
+        set_face_uv(obj, poly, cache[key])
+    print(f"[pack] {obj.name}: {len(cache)} colours moved from {os.path.basename(OTHER_ATLAS)}, worst shift {worst * 255:.0f}/255")
+
+
+def build(name, prop, pack, rgb, emission, other):
+    pieces = [part(f"{name}_{i}", spec, pack, rgb, emission, other) for i, spec in enumerate(prop.parts)]
+    bpy.ops.object.select_all(action="DESELECT")
+    for piece in pieces:
+        piece.select_set(True)
+    bpy.context.view_layer.objects.active = pieces[0]
+    if len(pieces) > 1:
+        bpy.ops.object.join()
+    obj = pieces[0]
+    obj.name = obj.data.name = name
+    transform(obj, Matrix.Diagonal((*prop.scale, 1)))
+    if prop.centred:
+        centre(obj)
     stand(obj)
     drop_ground_faces(obj)
     fit_budget(obj, tris_budget(f"{name}.glb")[1])
     settle_uvs(obj, rgb)
-    materials(obj, glow_faces(obj, emission), rgb)
+    lit = [bool(value.value) for value in obj.data.attributes[LIT].data]
+    obj.data.attributes.remove(obj.data.attributes[LIT])
+    materials(obj, lit, rgb)
+    if prop.foliage:
+        recolour(obj, rgb, [True] * len(obj.data.polygons), GREEN)
+    if name in ACCENTED:
+        accent(obj, rgb)
     return obj
 
 
@@ -345,12 +479,14 @@ def far_tree(name, near, crown, rgb, colours):
     leaves = [near.data.vertices[v].co.copy() for poly, leaf in zip(near.data.polygons, crown) if leaf for v in poly.vertices]
     canopy = hull(f"{name}_crown", leaves, CROWN_TRIS)
     coloured_like(canopy, near, crown, True, rgb)
-    if colours:
-        autumn(canopy, rgb, [True] * len(canopy.data.polygons), colours)
+    for mat in near.data.materials[:2]:
+        canopy.data.materials.append(mat)
+    recolour(canopy, rgb, [True] * len(canopy.data.polygons), colours)
     stem_points = [near.data.vertices[v].co for poly, leaf in zip(near.data.polygons, crown) if not leaf for v in poly.vertices if TRUNK_BAND[0] < near.data.vertices[v].co.z < TRUNK_BAND[1]]
     radius = float(np.median([Vector((c.x, c.y)).length for c in stem_points]))
     stem = trunk(f"{name}_trunk", axis_bottom(canopy) + TRUNK_INTO_CROWN, radius)
     coloured_like(stem, near, crown, False, rgb)
+    stem.data.materials.append(near.data.materials[0])
     for part, value in ((canopy, 1.0), (stem, 0.0)):
         part.data.attributes.new("_tint", "FLOAT", "POINT").data.foreach_set("value", [value] * len(part.data.vertices))
     bpy.ops.object.select_all(action="DESELECT")
@@ -359,7 +495,6 @@ def far_tree(name, near, crown, rgb, colours):
     bpy.context.view_layer.objects.active = canopy
     bpy.ops.object.join()
     canopy.name = canopy.data.name = name
-    canopy.data.materials.append(near.data.materials[0])
     return canopy
 
 
@@ -413,15 +548,15 @@ def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     rgb = load_rgb(os.path.join(pack, ATLAS))
     emission = load_rgb(os.path.join(pack, EMISSION))
-    near = {name: build(name, path, pack, rgb, emission) for name, path in PROPS.items()}
+    other = load_rgb(os.path.join(pack, OTHER_ATLAS))
+    near = {name: build(name, prop, pack, rgb, emission, other) for name, prop in PROPS.items()}
     fars = {}
     for name, path in TREES.items():
-        tree = build(name, path, pack, rgb, emission)
+        tree = build(name, Prop((Part(path),), centred=False), pack, rgb, emission, other)
         crown = crown_faces(tree, rgb)
-        fars[f"{name}_far"] = far_tree(f"{name}_far", tree, crown, rgb, AUTUMN.get(name))
+        fars[f"{name}_far"] = far_tree(f"{name}_far", tree, crown, rgb, CROWNS[name])
         mark_crown(tree, crown)
-        if name in AUTUMN:
-            autumn(tree, rgb, crown, AUTUMN[name])
+        recolour(tree, rgb, crown, CROWNS[name])
         near[name] = tree
     bake_vertex_ao([*near.values(), *fars.values()])
     for far, obj in fars.items():

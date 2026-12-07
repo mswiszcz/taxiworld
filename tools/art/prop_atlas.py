@@ -6,7 +6,7 @@ Every prop in `city_props.HIGH` is the bake source for a LOW silhouette built he
 UV-unwrapped into its own square region of one 1024 px atlas, regions `GAP` px apart, the region's area set by the
 prop's surface times its texel density weight in `LOW`. Faces only seen from below the chase camera and flat glass
 get a smaller share of the region (`texel_scales`). Cycles bakes the high model's base colour times its own ambient
-occlusion, times a tiling surface tile projected in metres (`SURFACES`: wood grain, staves, paint, stone, canvas), onto it (selected-to-active, Emit pass, no lights, so the game still does the lighting); `TIGHT_BAKE`
+occlusion, times a tiling surface tile projected in metres (`SURFACES`: wood grain, paint, stone, canvas), onto it (selected-to-active, Emit pass, no lights, so the game still does the lighting); `TIGHT_BAKE`
 props bake over their own role colours through a tight cage only (`bake`). Faces of glowing materials bake their emission colour
 and keep a separate emissive material, so the client draws them unlit.
 
@@ -42,19 +42,13 @@ from city_props import (  # noqa: E402
     HIGH,
     M,
     SIGNAL_LENSES,
-    a_board_parts,
-    barrel_parts,
     block,
     banner_pole_parts,
     bike_rack_parts,
-    cafe_set_parts,
     canopy_arc,
-    crate_stack_parts,
     face_quad,
     flower_cart_parts,
-    guard_rail_parts,
     lathe,
-    parasol_parts,
     preview,
     prism,
     signal_lamp,
@@ -335,19 +329,6 @@ def umbrella_low(radius, top, segments):
     return _object("umbrella", bm, M("red"))
 
 
-def bush_low():
-    return [
-        blob("body", (0.0, 0.0, 0.5), (0.85, 0.8, 0.5), 81, rings=4, segments=7),
-        blob("lobe_a", (0.5, 0.35, 0.4), (0.55, 0.55, 0.38), 82, rings=3, segments=6),
-        blob("lobe_b", (-0.5, -0.3, 0.42), (0.55, 0.5, 0.4), 83, rings=3, segments=6),
-    ]
-
-
-def hedge_low():
-    outline = [(-0.42, 0.0), (-0.46, 0.5), (-0.36, 0.95), (-0.15, 1.12), (0.15, 1.12), (0.36, 0.95), (0.46, 0.5), (0.42, 0.0)]
-    return [drop_floor(prism("body", outline, "YZ", 2.0, "leaf_dark"))]
-
-
 def flower_planter_low():
     return [
         drop_floor(block("box", (1.8, 0.62, 0.62), (0, 0, 0.31), "sandstone")),
@@ -371,25 +352,17 @@ LOW = {
     "bus_stop": (bus_stop_low, 0.1, 0.75),
     "planter": (planter_low, 0.15, 1.0),
     "stall": (stall_low, 0.12, 1.5),
-    "bush": (bush_low, 0.2, 1.0),
-    "hedge": (hedge_low, 0.15, 1.0),
     "flower_planter": (flower_planter_low, 0.15, 1.3),
     "traffic_light": (furniture(traffic_light_parts), 0.02, 1.5),
-    "guard_rail": (furniture(guard_rail_parts), 0.02, 1.4),
     "street_sign": (furniture(street_sign_parts, capped_at=2.3), 0.02, 3.0),
     "banner_pole": (furniture(banner_pole_parts), 0.02, 1.0),
     "bike_rack": (furniture(bike_rack_parts), 0.02, 1.4),
-    "cafe_set": (furniture(cafe_set_parts), 0.02, 4.0),
-    "parasol": (furniture(parasol_parts), 0.02, 0.55),
-    "a_board": (furniture(a_board_parts), 0.02, 4.0),
-    "crate_stack": (furniture(crate_stack_parts), 0.015, 3.0),
-    "barrel": (furniture(barrel_parts), 0.03, 3.0),
     "flower_cart": (furniture(flower_cart_parts), 0.01, 2.25),
     **{role: ((lambda role=role: signal_lamp(role)), 0.03, 12.0) for role in SIGNAL_LENSES},
 }
 """name -> (low builder, cage extrusion in metres, texel density weight)."""
 
-TIGHT_BAKE = {"traffic_light", "guard_rail", "street_sign", "banner_pole", "bike_rack", "cafe_set", "parasol", "a_board", "crate_stack", "barrel", "flower_cart"}
+TIGHT_BAKE = {"traffic_light", "street_sign", "banner_pole", "bike_rack", "flower_cart"}
 """Props whose low model follows the high one closely: they bake through the tight cage only, over their own role colours."""
 BASE_SHADE = 0.7
 BASE_CAGE = 0.005
@@ -401,8 +374,6 @@ SURFACE_SHARPNESS = 4.0
 SURFACES = {
     "bench_wood": ("wood_grain", 0.45, 0.5),
     "wood": ("wood_grain", 0.45, 0.45),
-    "crate_wood": ("wood_grain", 0.5, 0.35),
-    "crate_dark": ("wood_grain", 0.5, 0.35),
     "trunk": ("bark", 1.2, 0.3),
     "iron": ("cast_iron", 0.5, 0.6),
     "frame": ("cast_iron", 0.5, 0.5),
@@ -414,7 +385,6 @@ SURFACES = {
     "banner": ("canvas", 0.5, 0.3),
     "sandstone": ("cast_stone", 1.2, 0.15),
     "sandstone_dark": ("cast_stone", 1.2, 0.15),
-    "chalk": ("chalkboard", 0.6, 0.6),
     "leaf": ("foliage", 1.5, 0.25),
     "leaf_dark": ("foliage", 1.5, 0.25),
     "leaf_light": ("foliage", 1.5, 0.25),
@@ -422,9 +392,6 @@ SURFACES = {
 }
 """role -> (tile in `TILES`, its side in metres, strength): the surface multiplied into the role's baked colour."""
 PROP_SURFACES = {
-    ("barrel", "wood"): ("barrel_staves", 0.8, 0.55),
-    ("cafe_set", "white"): ("painted_steel", 1.5, 0.12),
-    ("parasol", "white"): ("canvas", 0.5, 0.3),
     ("stall", "red"): ("canvas", 0.5, 0.3),
     ("stall", "white"): ("canvas", 0.5, 0.3),
     ("flower_cart", "orange"): ("canvas", 0.5, 0.3),
@@ -953,7 +920,7 @@ def main():
         street_sheet(os.path.join(previews, "atlas-street"), [lows[n] for n in SHEET])
 
 
-SHEET = ["phone_box", "post_box", "bus_stop", "planter", "stall", "bush", "hedge", "flower_planter", "traffic_light", "guard_rail", "street_sign", "banner_pole", "bike_rack", "cafe_set", "parasol", "a_board", "crate_stack", "barrel", "flower_cart"]
+SHEET = ["phone_box", "post_box", "bus_stop", "planter", "stall", "flower_planter", "traffic_light", "street_sign", "banner_pole", "bike_rack", "flower_cart"]
 
 if __name__ == "__main__":
     main()

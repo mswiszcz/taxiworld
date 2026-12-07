@@ -73,10 +73,6 @@ PALETTE = {
     "sausage": ("#B5452B", 0.7),
     "void": ("#08090B", 0.9),
     "banner": ("#1FB8B0", 0.8),
-    "crate_wood": ("#C99A5B", 0.85),
-    "crate_dark": ("#8A5E34", 0.85),
-    "tomato": ("#E8412B", 0.8),
-    "chalk": ("#2B3036", 0.9),
 }
 
 
@@ -221,38 +217,6 @@ def two_tone(normal, current):
     if normal.z < -0.3:
         return UNDER.get(current)
     return None
-
-
-def leafy(clusters, seed):
-    return [lump(f"cluster{i}", at, radii, role, seed + i, subdivisions=sub) for i, (at, radii, role, sub) in enumerate(clusters)]
-
-
-def bush():
-    parts = leafy(
-        [
-            ((0.0, 0.0, 0.5), (0.85, 0.8, 0.5), "leaf", 2),
-            ((0.5, 0.35, 0.4), (0.55, 0.55, 0.38), "leaf_dark", 1),
-            ((-0.5, -0.3, 0.42), (0.55, 0.5, 0.4), "leaf_dark", 1),
-            ((0.1, -0.5, 0.35), (0.45, 0.45, 0.32), "leaf", 1),
-            ((-0.2, 0.5, 0.5), (0.5, 0.45, 0.4), "leaf", 1),
-        ],
-        seed=81,
-    )
-    obj = join("bush", parts)
-    paint_by_normal(obj, two_tone)
-    return obj
-
-
-def hedge():
-    outline = [(-0.42, 0.0), (-0.46, 0.5), (-0.36, 0.95), (-0.15, 1.12), (0.15, 1.12), (0.36, 0.95), (0.46, 0.5), (0.42, 0.0)]
-    body = prism("body", outline, "YZ", 2.0, "leaf_dark")
-    parts = [body]
-    for i in range(5):
-        x = -0.8 + i * 0.4
-        parts.append(lump(f"tuft{i}", (x, 0.0, 1.0), (0.32, 0.4, 0.2), "leaf", 90 + i, subdivisions=1))
-    obj = join("hedge", parts)
-    paint_by_normal(obj, two_tone)
-    return obj
 
 
 def flower_planter():
@@ -763,23 +727,6 @@ def traffic_light():
     return join("traffic_light", traffic_light_parts())
 
 
-def guard_rail_parts(detailed=True):
-    parts = [
-        block("post_a", (0.08, 0.08, 1.05), (-0.96, 0, 0.525), "iron"),
-        block("post_b", (0.08, 0.08, 1.05), (0.96, 0, 0.525), "iron"),
-        block("top", (2.0, 0.07, 0.07), (0, 0, 1.0), "white"),
-        block("middle", (1.92, 0.05, 0.05), (0, 0, 0.62), "iron"),
-        block("low", (1.92, 0.05, 0.05), (0, 0, 0.2), "iron"),
-    ]
-    if detailed:
-        parts += [block(f"bar{i}", (0.03, 0.03, 0.86), (-0.6 + 0.4 * i, 0, 0.57), "iron") for i in range(4)]
-    return parts
-
-
-def guard_rail():
-    return join("guard_rail", guard_rail_parts())
-
-
 SIGN_LETTERING = (
     (-0.25, -0.03, 2.415, 2.465, "iron"),
     (0.0, 0.17, 2.415, 2.465, "iron"),
@@ -845,128 +792,6 @@ def bike_rack():
     return join("bike_rack", bike_rack_parts())
 
 
-def cafe_chair(name, y, facing, detailed):
-    """A bistro chair centred at `y`, its back on the far side from the table (`facing` = -1 for y > 0)."""
-    back_y = y - facing * 0.19
-    parts = [
-        block(f"{name}_seat", (0.42, 0.42, 0.05), (0, y, 0.45), "bench_wood"),
-        block(f"{name}_back", (0.42, 0.05, 0.4), (0, back_y, 0.7), "bench_wood"),
-    ]
-    if detailed:
-        parts += [block(f"{name}_leg{sx}{sy}", (0.04, 0.04, 0.43), (0.18 * sx, y + 0.18 * sy, 0.215), "wood") for sx in (-1, 1) for sy in (-1, 1)]
-        parts.append(block(f"{name}_rail", (0.36, 0.03, 0.05), (0, back_y, 0.56), "iron"))
-    else:
-        for sy in (-1, 1):
-            side = [(-0.21, y + 0.18 * sy, 0.0), (0.21, y + 0.18 * sy, 0.0), (0.21, y + 0.18 * sy, 0.43), (-0.21, y + 0.18 * sy, 0.43)]
-            parts += [face_quad(f"{name}_leg{sy}", side, "wood"), face_quad(f"{name}_leg_back{sy}", list(reversed(side)), "wood")]
-    return parts
-
-
-def cafe_set_parts(detailed=True):
-    segments = 10 if detailed else 5
-    parts = [
-        cylinder("table_top", 0.4, 0.04, (0, 0, 0.7), M("white"), segments=segments),
-        strut("pedestal", (0, 0, 0.04), (0, 0, 0.7), 0.035, "iron", 4 if detailed else 3),
-    ]
-    if detailed:
-        parts.append(cylinder("table_base", 0.22, 0.04, (0, 0, 0), M("iron"), segments=10))
-    else:
-        parts.append(block("table_base", (0.3, 0.3, 0.04), (0, 0, 0.02), "iron"))
-    parts += cafe_chair("chair_a", 0.62, -1, detailed) + cafe_chair("chair_b", -0.62, 1, detailed)
-    return parts
-
-
-def cafe_set():
-    return join("cafe_set", cafe_set_parts())
-
-
-def parasol_parts(detailed=True):
-    segments = 8
-    bm = bmesh.new()
-    apex = bm.verts.new((0, 0, 2.62))
-    under = bm.verts.new((0, 0, 2.5))
-    mid = [bm.verts.new((0.6 * math.cos(2 * math.pi * i / segments), 0.6 * math.sin(2 * math.pi * i / segments), 2.5)) for i in range(segments)]
-    rim = [bm.verts.new((1.2 * math.cos(2 * math.pi * i / segments), 1.2 * math.sin(2 * math.pi * i / segments), 2.1)) for i in range(segments)]
-    for i in range(segments):
-        k = (i + 1) % segments
-        bm.faces.new((apex, mid[i], mid[k]))
-        bm.faces.new((mid[i], rim[i], rim[k], mid[k]))
-        bm.faces.new((under, rim[k], rim[i]))
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    parts = [
-        _object("canopy", bm, M("white")),
-        strut("pole", (0, 0, 0.06), (0, 0, 2.55), 0.035, "iron", 4 if detailed else 3),
-        block("base", (0.5, 0.5, 0.06), (0, 0, 0.03), "iron"),
-    ]
-    if detailed:
-        parts.append(sphere("finial", 0.05, (0, 0, 2.66), M("iron"), subdivisions=1))
-    return parts
-
-
-def parasol():
-    return join("parasol", parasol_parts())
-
-
-def a_board_parts(detailed=True):
-    height = 0.86
-
-    def on_panel(side, z, lift):
-        return (0.28 - 0.26 * z / height) * side + lift * side
-
-    parts = []
-    for side in (1, -1):
-        corners = [(on_panel(side, 0.0, 0), -0.26, 0.0), (on_panel(side, 0.0, 0), 0.26, 0.0), (on_panel(side, height, 0), 0.26, height), (on_panel(side, height, 0), -0.26, height)]
-        facing = corners if side > 0 else list(reversed(corners))
-        parts += [face_quad(f"panel_{side}", facing, "wood"), face_quad(f"panel_back_{side}", list(reversed(facing)), "wood")]
-        for name, half, z0, z1, lift, role in (("chalk", 0.21, 0.12, 0.74, 0.012, "chalk"), ("scrawl", 0.13, 0.36, 0.52, 0.02, "white")):
-            quad = [(on_panel(side, z0, lift), -half, z0), (on_panel(side, z0, lift), half, z0), (on_panel(side, z1, lift), half, z1), (on_panel(side, z1, lift), -half, z1)]
-            parts.append(face_quad(f"{name}_{side}", quad if side > 0 else list(reversed(quad)), role))
-    if detailed:
-        parts.append(block("hinge", (0.08, 0.5, 0.04), (0, 0, 0.84), "wood"))
-    return parts
-
-
-def a_board():
-    return join("a_board", a_board_parts())
-
-
-def crate(name, size, centre, role="crate_wood", rot=(0, 0, 0), detailed=True):
-    parts = [block(name, size, centre, role, rot)]
-    if detailed:
-        for dz in (-0.08, 0.08):
-            parts.append(block(f"{name}_slat{dz}", (size[0] + 0.02, size[1] + 0.02, 0.03), (centre[0], centre[1], centre[2] + dz), "crate_dark", rot))
-    return parts
-
-
-def crate_stack_parts(detailed=True):
-    parts = []
-    for i, y in enumerate((-0.32, 0.32)):
-        parts += crate(f"crate{i}", (0.42, 0.6, 0.32), (0, y, 0.16), detailed=detailed)
-    parts += crate("crate_top", (0.42, 0.6, 0.3), (0, 0.0, 0.47), rot=(0, 0, 0.2), detailed=detailed)
-    for i, (y, role) in enumerate(((-0.32, "tomato"), (0.32, "orange"))):
-        if detailed:
-            parts.append(lump(f"produce{i}", (0, y, 0.36), (0.18, 0.26, 0.09), role, 160 + i, subdivisions=1, jitter=0.06))
-        else:
-            parts.append(box(f"produce{i}", (0.34, 0.5, 0.08), (0, y, 0.32), M(role), taper=0.7))
-    return parts
-
-
-def crate_stack():
-    return join("crate_stack", crate_stack_parts())
-
-
-def barrel_parts(detailed=True):
-    if detailed:
-        profile = [(0.27, 0.0, "wood"), (0.33, 0.14, "iron"), (0.34, 0.22, "wood"), (0.36, 0.42, "wood"), (0.355, 0.5, "iron"), (0.34, 0.62, "wood"), (0.33, 0.72, "iron"), (0.27, 0.85, "wood")]
-    else:
-        profile = [(0.27, 0.0, "wood"), (0.355, 0.34, "wood"), (0.355, 0.52, "wood"), (0.27, 0.85, "wood")]
-    return [lathe("barrel", profile, 8, "crate_dark", math.pi / 8)]
-
-
-def barrel():
-    return join("barrel", barrel_parts())
-
-
 def flower_cart_parts(detailed=True):
     parts = [
         block("bed", (0.8, 1.5, 0.3), (0, 0, 0.62), "cart_yellow"),
@@ -994,8 +819,6 @@ def flower_cart():
 
 
 HIGH = {
-    "bush": bush,
-    "hedge": hedge,
     "flower_planter": flower_planter,
     "phone_box": phone_box,
     "post_box": post_box,
@@ -1003,15 +826,9 @@ HIGH = {
     "planter": planter,
     "stall": stall,
     "traffic_light": traffic_light,
-    "guard_rail": guard_rail,
     "street_sign": street_sign,
     "banner_pole": banner_pole,
     "bike_rack": bike_rack,
-    "cafe_set": cafe_set,
-    "parasol": parasol,
-    "a_board": a_board,
-    "crate_stack": crate_stack,
-    "barrel": barrel,
     "flower_cart": flower_cart,
     **{role: (lambda role=role: join(role, signal_lamp(role))) for role in SIGNAL_LENSES},
 }
