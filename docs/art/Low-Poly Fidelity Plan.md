@@ -120,7 +120,7 @@ All constants and shader chunks, zero assets, zero phone cost or a phone saving.
 
 This is P0-05…P0-08. Characters have the longest lead time, so the spike runs in parallel with Phase 1.
 
-- [ ] **2.1 Cab finish pass** (`cabbie.py`, node contract kept, ≤ 6k tris). _Partial:_ chamfers, proud wheels with a dark hub, wraparound tail clusters with a reverse cell, twin headlamps and the two-row checker are in, on the slot-split placeholder cab (5,402 tris). Not done: the door frame, glass and inner card; `fx_*` anchors; wrap-around bumpers. The final mesh is the Tripo cab ([[Phase 2 Review#Waiting on your Tripo models]]).
+- [ ] **2.1 Cab finish pass** (`cabbie.py`, node contract kept, ≤ 6k tris). _Partial:_ chamfers, proud wheels with a dark hub, wraparound tail clusters with a reverse cell, twin headlamps and the two-row checker are in, on the slot-split placeholder cab (5,402 tris). Not done: the door frame, glass and inner card; wrap-around bumpers. The `fx_*` anchors shipped with 4.2. The final mesh is the Tripo cab ([[Phase 2 Review#Waiting on your Tripo models]]).
   - 6–8 cm chamfers on every mass, so paint shows 3–4 value bands.
   - Wheels r 0.45 / w 0.32 with sidewall chamfer, dark hub, standing proud of the body.
   - Wraparound rear clusters with an always-on inner core and a white reverse cell, replacing the client reverse cubes.
@@ -193,21 +193,35 @@ This is P0-10…P0-13 and P1-01…P1-06. Rule: building additions merge into the
 
 This is P0-04, P0-14 and P0-18. Global VFX budget: ≤ 14 / 10 / 8 draw calls and ≤ 12k / 6k / 3k live tris on desktop / phone / low. No effect casts shadows.
 
-- [ ] **4.1 Faceted smoke.** `ChunkPool` puff profile: lit flat-shaded icosahedron clumps with buoyancy and drag, fading by scale, not alpha, so there's no sorting. Tyre smoke, landing dust, debris puffs and the pickup ring all move onto it. Delete `puffTexture` and those `SoftPoints` uses (VFX-02, 03; AD-16; VFX T4).
-- [ ] **4.2 Model-driven effect anchors.** `fx_*` nodes replace the hard-coded `REAR_AXLE`/`TAIL_BACK` constants, which are wrong on 2 of 3 cabs (VFX-06; VFX T5).
-- [ ] **4.3 Boost flame cone and drift sparks.** Nested additive and opaque cones that read without bloom, plus a velocity-stretched spark streak pool (VFX-04, 05; VFX T6; needs D12).
-- [ ] **4.4 Trails and speed lines.** Tapered, gradient, ground-hugging trails, earned only on boost, dash or air. Remote cabs get ribbons, not dots. CSS speed lines become thin white streaks (VFX-07…09; VFX T7).
-- [ ] **4.5 Desktop radial speed blur.** Folded into the output pass: 6 taps, centre 40 % untouched, only above 70 % of top speed. Off on phone, on low and under reduced motion (GFX-13; Rendering T11).
-- [ ] **4.6 Collectibles.** Bevelled lathe coins with an embossed face; hoops with bulbs. Glints need a new star sprite: the unused `sparkleTexture` was deleted in 0.4 (VFX-10, 11, 27; VFX T8).
-- [ ] **4.7 Objective markers.**
+- [x] **4.1 Faceted smoke.** `ChunkPool` puff profile: lit flat-shaded icosahedron clumps with buoyancy and drag, fading by scale, not alpha, so there's no sorting. Tyre smoke, landing dust, debris puffs and the pickup ring all move onto it. Delete `puffTexture` and those `SoftPoints` uses (VFX-02, 03; AD-16; VFX T4).
+  - _Shipped, deviates:_ one 80-triangle round puff (32-triangle octahedron on low) varied by rotation and squash replaces four 20-triangle variants, which read as boulders; 80 % self-lit so facets barely show; buoyancy 2.2 instead of 0.6, which left the wake on the road; density floor `max(vfx, 0.6)`. See [[UI and VFX#Smoke]].
+- [x] **4.2 Model-driven effect anchors.** `fx_*` nodes replace the hard-coded `REAR_AXLE`/`TAIL_BACK` constants, which are wrong on 2 of 3 cabs (VFX-06; VFX T5).
+  - _Shipped, deviates:_ six `fx_*` empties per cab plus `fx_exhaust_<variant>_l/r` per exhaust part, in the procedural Blender builds; flames follow the equipped exhaust and a single-pipe cab draws one flame; the double-decker scales its anchors with the body, covered by tests only (no capture stages it). Icecream was rebuilt because its AO bake is random. See [[Vehicles and Characters#Effect anchors]].
+- [x] **4.3 Boost flame cone and drift sparks.** Nested additive and opaque cones that read without bloom, plus a velocity-stretched spark streak pool (VFX-04, 05; VFX T6; needs D12).
+  - _Shipped, deviates:_ the flame is 1.0–2.2 m long (spec 0.6–1.4 m did not read at chase distance) with a white-to-blue gradient in the opaque core and a gradient rim, not a flat `#2FB8FF`; blue is D12 (reference blue), so only nitro is blue and warm sparks stay warm. A dash adds a 0.2 s pop. See [[UI and VFX#VFX]].
+- [x] **4.4 Trails and speed lines.** Tapered, gradient, ground-hugging trails, earned only on boost, dash or air. Remote cabs get ribbons, not dots. CSS speed lines become thin white streaks (VFX-07…09; VFX T7).
+  - _Shipped:_ 8 ribbons in one opaque mesh (2 local, 6 remote within 60 m, one each); earned on boost, more than 0.35 s in the air or above 80 % of top speed; the old dot trails are gone. Speed lines turn blue on boost and fade with the boost grade.
+- [x] **4.5 Desktop radial speed blur.** Folded into the output pass: 6 taps, centre 40 % untouched, only above 70 % of top speed. Off on phone, on low and under reduced motion (GFX-13; Rendering T11).
+  - _Shipped, deviates:_ reach 6 % of the distance to the centre with per-pixel tap jitter (a fixed six-tap blur at 12 % ghosted the window rows); while boost is on the blur has a floor so boosting reads differently from being fast.
+  - _Added, boost colour shift:_ a reference video sells speed by contrast, so boost also shifts colour. Desktop: a second `OutputPass` uniform beside the blur lifts saturation by up to 50 % and tints blue, weighted to the frame edge (centre 40 % untouched). Phone and low: no shader work; `ui/boostTint.ts` shows a CSS radial blue gradient beside the vignette. No extra pass or draw call on any profile; HUD colours unchanged; off under reduced motion. See [[UI and VFX#Lighting and post]].
+- [x] **4.6 Collectibles.** Bevelled lathe coins with an embossed face; hoops with bulbs. Glints need a new star sprite: the unused `sparkleTexture` was deleted in 0.4 (VFX-10, 11, 27; VFX T8).
+  - _Shipped, deviates:_ the hoop is a visual-only radius of 2.42 m framing the 1.6 m coin ring (shared gameplay data untouched), so it sinks about 0.9 m into a ramp lip or deck; glints are opaque cut-out stars (no sorting, no bloom needed), not additive. Open: the bulbs bloom hard on desktop, judge in the [[Phase 4 Review]].
+- [x] **4.7 Objective markers.**
   - A chunky bevelled customer pin replaces the 0.45 m cone.
   - The pickup ring gets light shafts and glints.
   - The drop-off gets a checkered post fence and a gold ground glow, and keeps its column (VFX-12…14; VFX T9).
-- [ ] **4.8 3D chevron turn signs** at route turns over 35°, pooled at 3 (VFX-16; VFX T10).
-- [ ] **4.9 Effect director.** An `FxBudget` that applies priority (delivery > pickup > boost > drift > ambient), distance LOD and a screen-coverage cap (VFX-21; VFX T11).
-- [ ] **4.10 Secondary beats.** Landing shockwave and chunks, water splash, cheer pops, and world-anchored PICK UP / DROP-OFF plates if UX (P0-18) moves them into the world (VFX-17…20; VFX T12).
+  - _Shipped, deviates:_ the pin faces the camera (about 170 triangles, one call). The pickup ring is one call, the drop-off four (was six). The column fades with camera distance and is hidden inside the zone, so it never tints the view from inside; the fence panels have no collision.
+- [x] **4.8 3D chevron turn signs** at route turns over 35°, pooled at 3 (VFX-16; VFX T10).
+  - _Shipped:_ one instanced mesh, 48 triangles per board, 3.5 m up on the outside of the turn, shown 8–40 m ahead; left turns roll the board 180° instead of mirroring it.
+- [x] **4.9 Effect director.** An `FxBudget` that applies priority (delivery > pickup > boost > drift > ambient), distance LOD and a screen-coverage cap (VFX-21; VFX T11).
+  - _Shipped, deviates:_ `FxDirector` reserves a fixed cost per cosmetic pool and revokes by priority (four rounds: arbitrating live cost ratcheted). Gameplay objects (coins, route, turn signs, markers, plates) are never shed, and skid marks are world decals; both are measured and reported on a second line, so the 14 / 10 / 8 calls and 12k / 6k / 3k triangles bind the cosmetic effects only. Distance LOD exists for remote boost ribbons only; the coverage cap is on smoke. See [[UI and VFX#Effect budget]] and the budget table in the [[Phase 4 Review]].
+  - _Added, synchronised boost onset:_ on the frame a dash, boost or nitro starts, the flame pops, the camera kicks, the speed lines show and the colour shift starts together (about 0.2 s in, about 1 s out), with no shake or kick under reduced motion. One trigger, `CabFx.onset`, and a test that fails if any cue slips a frame. See [[UI and VFX#Boost onset]] and [[Game Feel#Boost onset kick]].
+- [x] **4.10 Secondary beats.** Landing shockwave and chunks, water splash, cheer pops, and world-anchored PICK UP / DROP-OFF plates if UX (P0-18) moves them into the world (VFX-17…20; VFX T12).
+  - _Shipped, all four:_ shock ring (one call, shared with the splash), landing chunks in the shared rock pool, splash through `SplashWatch`, cheer pops as star sprites, and the plates, which replace the HUD pickup callout; the drop-off rating stamp and breakdown stay in the HUD. Open: the cheer stars sit at a fixed 2.15 m while crowd figures are 15 % taller ([[Phase 4 Review]]).
 
 **Gate:** `fx=drift|boost|air|pickup` captures read like `sf-dropoff`, `ny-downtown-rush` and `london-pickup` on all profiles. A real-GPU live clip is required for sign-off, because SwiftShader cannot play a live shift.
+
+_Status:_ the stills, scorecard and budget table are in [[Phase 4 Review]]. The live clip and the device checks listed there are not done, so the gate is open.
 
 ### Phase 5 · Scale it: performance and production kits (about 6–8 weeks)
 

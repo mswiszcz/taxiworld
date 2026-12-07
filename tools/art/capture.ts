@@ -3,9 +3,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { captureName, captureQuery, parseSize } from "./captureSpec.ts";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
-const SIZE = { width: 1600, height: 900 };
 const READY_TIMEOUT_MS = 180_000;
 const POLL_MS = 2000;
 
@@ -16,6 +16,10 @@ const { values } = parseArgs({
     fx: { type: "string", default: "none" },
     cars: { type: "string", default: "cabbie" },
     exhausts: { type: "string", default: "0" },
+    blurs: { type: "string", default: "0" },
+    query: { type: "string", default: "" },
+    tag: { type: "string", default: "" },
+    size: { type: "string", default: "1600x900" },
     profiles: { type: "string", default: "desktop,phone,low" },
     session: { type: "string", default: "tw-capture" },
     out: { type: "string" },
@@ -57,6 +61,7 @@ function stamp(): string {
   return `${new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)}-${commit}`;
 }
 
+const SIZE = parseSize(values.size);
 const out = resolve(values.out ?? join(REPO, "tools/art/captures", stamp()));
 mkdirSync(out, { recursive: true });
 const entries = [];
@@ -67,31 +72,28 @@ try {
     for (const fx of list(values.fx)) {
       for (const car of list(values.cars)) {
         for (const exhaust of list(values.exhausts)) {
-          for (const profile of list(values.profiles)) {
-            const name = [
-              shot,
-              fx === "none" ? undefined : fx,
-              car === "cabbie" ? undefined : car,
-              exhaust === "0" ? undefined : `exhaust${exhaust}`,
-              profile,
-            ]
-              .filter(Boolean)
-              .join("-");
-            const query = new URLSearchParams({
-              shot,
-              profile,
-              ...(fx === "none" ? {} : { fx }),
-              ...(car === "cabbie" ? {} : { car }),
-              ...(exhaust === "0" ? {} : { exhaust }),
-            });
-            browser("open", `${values.url}/dev/camera.html?${query}`);
-            await waitForCamera();
-            const measured = evaluate(
-              "{ look: window.__camera.look(), stats: window.__camera.stats }",
-            );
-            browser("screenshot", join(out, `${name}.png`));
-            entries.push({ name, shot, fx, car, exhaust, profile, ...(measured as object) });
-            console.log(`captured ${name}`);
+          for (const blur of list(values.blurs)) {
+            for (const profile of list(values.profiles)) {
+              const spec = {
+                shot,
+                fx,
+                car,
+                exhaust,
+                blur,
+                profile,
+                query: values.query,
+                tag: values.tag,
+              };
+              const name = captureName(spec);
+              browser("open", `${values.url}/dev/camera.html?${captureQuery(spec)}`);
+              await waitForCamera();
+              const measured = evaluate(
+                "{ look: window.__camera.look(), stats: window.__camera.stats }",
+              );
+              browser("screenshot", join(out, `${name}.png`));
+              entries.push({ name, ...spec, ...(measured as object) });
+              console.log(`captured ${name}`);
+            }
           }
         }
       }
