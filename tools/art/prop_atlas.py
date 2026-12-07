@@ -8,7 +8,7 @@ the high model's base colour times its own ambient occlusion onto it (selected-t
 no lights, so the game still does the lighting). Faces of glowing materials bake their emission colour
 and keep a separate emissive material, so the client draws them unlit.
 
-`SWATCHED` props (the embankment lamp, the pier, the moored sailing boat) are not baked: every face of a role is mapped onto one
+`SWATCHED` props (the pier and the moored sailing boat) are not baked: every face of a role is mapped onto one
 flat texel of that role's colour, found in the region of an existing prop (`SWATCHES`), so they cost no atlas space.
 Their faces are smooth so the exporter shares vertices: the client draws props flat-shaded, normals unused.
 
@@ -79,9 +79,7 @@ UNBAKED = (0.18, 0.18, 0.18, 1.0)
 AO_STRENGTH = 0.55
 GLOW_ROLES = {"glow", "lamp_glow", "poster_sky", "poster_warm", "poster_tower", "signal_red", "signal_amber", "signal_green"}
 SWATCHES = {
-    "stone": ("planter", "#E8D2A4"),
     "iron": ("lamp_post", "#1E2124"),
-    "lamp_glow": ("lamp_post", "#FFB23A"),
     "trunk": ("tree_tall", "#7A5233"),
     "white": ("stall", "#FFFFFF"),
     "pillar_red": ("phone_box", "#D21F1A"),
@@ -157,42 +155,17 @@ CUBE = {
 }
 
 
-def cuboid(name, low, high, role, faces, taper=1.0):
-    """Box from corner `low` to `high` with only the named `faces`; `taper` scales the top about its centre."""
-    centre = [(low[i] + high[i]) / 2 for i in range(2)]
+def cuboid(name, low, high, role, faces):
+    """Box from corner `low` to `high` with only the named `faces`."""
 
     def corner(ix, iy, iz):
-        scale = taper if iz else 1.0
-        x = centre[0] + ((high[0] if ix else low[0]) - centre[0]) * scale
-        y = centre[1] + ((high[1] if iy else low[1]) - centre[1]) * scale
-        return (x, y, high[2] if iz else low[2])
+        return (high[0] if ix else low[0], high[1] if iy else low[1], high[2] if iz else low[2])
 
     bm = bmesh.new()
     verts = {}
     for face in faces:
         bm.faces.new([verts.setdefault(c, bm.verts.new(corner(*c))) for c in CUBE[face]])
     return _object(name, bm, M(role))
-
-
-def pyramid(name, base, half, height, role):
-    bm = bmesh.new()
-    ring = [bm.verts.new((x * half, y * half, base)) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-    apex = bm.verts.new((0, 0, base + height))
-    for i in range(4):
-        bm.faces.new((ring[i], ring[(i + 1) % 4], apex))
-    return _object(name, bm, M(role))
-
-
-def embankment_lamp():
-    sides = ("-x", "+x", "-y", "+y")
-    return [
-        cuboid("foot", (-0.2, -0.2, 0.0), (0.2, 0.2, 0.42), "stone", sides, taper=0.6),
-        cuboid("shaft", (-0.11, -0.11, 0.4), (0.11, 0.11, 2.56), "iron", sides, taper=0.75),
-        cuboid("collar", (-0.18, -0.18, 1.0), (0.18, 0.18, 1.28), "iron", sides, taper=0.6),
-        cuboid("lantern", (-0.28, -0.28, 2.55), (0.28, 0.28, 3.0), "lamp_glow", sides, taper=1.12),
-        cuboid("lantern_base", (-0.28, -0.28, 2.55), (0.28, 0.28, 2.55), "iron", ("-z",)),
-        pyramid("cap", 3.0, 0.28 * 1.12, 0.2, "iron"),
-    ]
 
 
 def beam(name, start, end, half, role):
@@ -272,7 +245,7 @@ def boat_sail():
     ]
 
 
-SWATCHED = {"embankment_lamp": embankment_lamp, "pier": pier, "boat_sail": boat_sail}
+SWATCHED = {"pier": pier, "boat_sail": boat_sail}
 
 
 def lamp_post_low():

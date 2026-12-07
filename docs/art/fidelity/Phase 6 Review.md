@@ -16,7 +16,7 @@ The sign-off pack for [[Low-Poly Fidelity Plan#Phase 6 · Distance, water and la
 
 - **Water colour.** The water texture moves from the old blue-green to saturated blue: trough `#1D7FD8`, swell `#3FA9F5`, and a near-white crest. The terrain's water node colour is `#2A8CE0`.
 - **Thames parapet.** A river-side wall 1.1 m above the top of the bank, with a coping and a band on desktop and phone. Low gets a plain form. The parapet opens where a bridge deck is low enough to drive onto, and each open run ends in a cap. Physics is unchanged for the parapet: the shore edges are the same.
-- **Embankment lamps.** A 3 m lamp on the coping every 18 m on desktop, 30 m on phone and 51 m on low. A lamp is left out in a dip of the coping. Lamps are visual only.
+- **Embankment lamps.** The existing street `lamp_post` on the pavement 1 m inland of the wall, every 18 m on desktop, 30 m on phone and 51 m on low. They collide and smash like any street lamp. A first version, a small lantern on the coping, was removed on request.
 - **Piers and sailboats.** Viewing piers at promenade level on piles that reach 30.15 m below the coping top, three on desktop and two on phone and low. Each has a moored `boat_sail` on the water. Piers and boats are visual only.
 - **Apron.** The ground at the river uses a 14 m apron that rises from land probes. The apron is also what physics reads, so it changes the drive surface near the Thames.
 - **Elizabeth Tower.** A taller, chunkier belfry, panel-grid courses on the shaft, and a cream clock bezel.
@@ -67,6 +67,10 @@ The sign-off pack for [[Low-Poly Fidelity Plan#Phase 6 · Distance, water and la
 
 ![[viewpoint-belvedere-road.jpg]]
 
+### Lamp posts beside the wall, low
+
+![[t10-promenade-low.jpg]]
+
 ## Cost
 
 Chase shots and river views, from the visual pass at `d63b607d` (measured in the run). The ledger gives the triangle change for each profile in chase shots. It gives the draw calls for river views without a profile split.
@@ -113,12 +117,11 @@ The plan's floor is 8 %. Five other approaches measured 0 % because buildings hi
 | Elizabeth Tower | 3,698            | 4,130           | 15,000 |
 | London Eye      | 3,352            | 3,352           | 15,000 |
 | Palace pinnacle | 36               | 36              | 15,000 |
-| Embankment lamp | new              | 38              | 220    |
 | Pier            | new              | 172             | 220    |
 | Sailboat        | new              | 67              | 220    |
 
 - **Turrets:** 11 in `london` and 11 in `london-westminster`, 36 triangles each.
-- **Lamps in `london`:** 205 on desktop, 123 on phone, 73 on low.
+- **Lamps in `london`:** 199 on desktop, 119 on phone, 67 on low, at 204 triangles each (the lantern they replace was 38). Across the whole map that is +32,806 triangles on desktop, +19,602 on phone and +10,932 on low; in the promenade shot, which draws only posts within the scatter radius, +6,820 on desktop and +672 on low. Draw calls are unchanged (measured in the run).
 - **River wall (`banks`) in `london`:** 15,696 triangles before; 16,484 with the full parapet; 6,222 with the plain one on low.
 - **Apron change:** 2,803 promenade nodes rose in `london`, 1,722 in `london-westminster` and 953 in `london-covent-garden`, by up to 21 m. No node got lower.
 - **Pier and sailboat triangles:** measured in the run, because `npm run art:check` prints only `ok`.
