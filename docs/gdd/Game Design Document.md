@@ -283,7 +283,7 @@ Progression is cosmetic and expressive, never power. Inside a shift everyone is 
 
 ### What the wallet buys
 
-- **Cabs:** four paid cabs, 400 to 900 Cab Coins each (see [[#Cars and drivers]]). They are a coin sink, not a reward track.
+- **Cabs:** seven paid cabs, 400 to 1,200 Cab Coins each (see [[#Cars and drivers]]). They are a coin sink, not a reward track.
 - **Cosmetics:** paint (with a gloss, metallic, pearl or matte finish), roof signs, trails, horns, persona pieces (hair, hats, clothes, bags), window and lamp tints, layered decals and a free vanity plate. The Hackney Classic also takes visual body-kit parts in the spirit of NFS: Most Wanted (2005): bumpers, skirts and bonnet. Rims, tyre profile, spoilers and exhaust tips fit every cab. Visual parts never change handling. Emotes are not built. Bought with the wallet only. See [[Cab Customisation]].
 - **New garage content**, one line per kind: paint (six more colours), roof sign (two), trail (two), horn (two voices), window tint (one), lamp tint (one), decal band (one), decal stripe (two), decal graphic (three, Hackney Classic only), rims (Wire Wheels) and spoiler (Big Wing).
 - **London black cab:** a free body choice for the Hackney Classic's handling, in a fixed black livery. It takes a roof sign, trail and horn, but no paint, decals or body kit.
@@ -301,12 +301,15 @@ The passport rewards going everywhere. Each landmark a cab delivers a fare to ge
 
 ### Cars and drivers
 
-Cars carry the handling; the player's persona is cosmetic, and any persona drives any car. Seven cabs, each with its own stats (`shared/src/roster.ts`). Three are free from the start: a balanced heavy cab that wins bumps (Hackney Classic), a fast but loose roadster (Thames Roadster), and a quick, twitchy hatch for tight streets (Soho Hopper). Four are bought with Cab Coins:
+Cars carry the handling; the player's persona is cosmetic, and any persona drives any car. Ten cabs, each with its own stats (`shared/src/roster.ts`). Three are free from the start: a balanced heavy cab that wins bumps (Hackney Classic), a fast but loose roadster (Thames Roadster), and a quick, twitchy hatch for tight streets (Soho Hopper). Seven are bought with Cab Coins:
 
-- **Double Decker** (900): heavy, slow off the line, and nothing argues with it.
 - **Dawn Float** (400): silent, slow, and gone before the lights change.
 - **Brick Lane Tuk-Tuk** (550): fits anywhere, and gets shoved by everything.
 - **Ninety-Nine Van** (700): tall, tippy, born to slide.
+- **Shoreditch Volt** (800): silent, instant, and it stops on a sixpence.
+- **Chelsea Cabrio** (650): roof down, glued to the road.
+- **Mayfair Stretch** (1200): fast in a straight line. Corners by committee.
+- **Big Tex** (900): heavy, loud, and it hits like a freight train.
 
 Every paid cab is a sidegrade. Its performance index sits inside the band the free cabs set, so no paid cab is measurably faster than the best free one, and that keeps the no-pay-to-win line. `shared/src/roster.test.ts` enforces the band and the radius cap. There is no career track: no level, XP or licence unlocks a cab. The player's figure is built in [[Persona]].
 

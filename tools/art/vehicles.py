@@ -68,6 +68,7 @@ class Shape:
     bottom: float = 0.3
     paint: str = TAXI_YELLOW
     round_lights: bool = False
+    grille: bool = False
     spoiler: bool = False
     b_pillar: bool = True
     door: tuple = (0.0, 0.0)
@@ -80,6 +81,12 @@ class Shape:
     handlebar: bool = False
     spoiler_at: tuple | None = None
     electric: bool = False
+    open_top: bool = False
+    light_bar: bool = False
+    disc_rims: bool = False
+    flush_handles: bool = False
+    bevel: float = 0.05
+    rear_plate_z: float | None = None
     extras: list = field(default_factory=list)
 
     @property
@@ -123,9 +130,9 @@ def materials(shape):
         "sign_text": material("sign_text", "#1B1B1F", 0.6),
         "plate": material("plate", "#F4F1E6", 0.5),
         "canvas": material("canvas", "#3E4A36", 0.95),
+        "soft_top": material("soft_top", "#1E1F24", 0.95),
         "cream": material("cream", "#F4ECD8", 0.6),
         "window": material("window", "#1E2A36", 0.15),
-        "display": material("display", "#1B1B1F", 0.4, emission="#FFB21A", strength=0.6),
         "platform": material("platform", "#4A4A50", 0.9),
         "crate": material("crate", "#2F6FD0", 0.7),
         "bottle": material("bottle", "#F7F7F2", 0.3),
@@ -199,6 +206,21 @@ def cabin(s, builder, mats):
         quad([(s.cabin_front, -hw, belt), (s.cabin_front, hw, belt), (front_top, hw, roof), (front_top, -hw, roof)]),
         mats["glass"],
     )
+    if s.open_top:
+        windscreen_frame(s, builder, mats, hw, front_top)
+    else:
+        roof_and_pillars(s, builder, mats, hw, front_top, rear_top)
+    interior(s, builder, mats, hw)
+
+
+def windscreen_frame(s, builder, mats, hw, front_top):
+    for y in (hw, -hw):
+        builder.add(beam((s.cabin_front, y, s.belt), (front_top, y, s.roof), 0.06), mats["paint"])
+    builder.add(beam((front_top, -hw - 0.03, s.roof), (front_top, hw + 0.03, s.roof), 0.06), mats["paint"])
+
+
+def roof_and_pillars(s, builder, mats, hw, front_top, rear_top):
+    belt, roof = s.belt, s.roof
     rear_glass = [(s.cabin_rear, hw, belt), (s.cabin_rear, -hw, belt), (rear_top, -hw, roof), (rear_top, hw, roof)]
     builder.add(quad(rear_glass), mats["glass"])
     for y in (hw, -hw):
@@ -212,7 +234,10 @@ def cabin(s, builder, mats):
         box((roof_length, hw * 2 + 0.1, 0.12), ((front_top + rear_top) / 2, 0, roof + 0.05), bevel=0.04),
         mats[s.roof_material],
     )
-    floor = s.floor
+
+
+def interior(s, builder, mats, hw):
+    belt, floor = s.belt, s.floor
     builder.add(
         box((s.cabin_front - s.cabin_rear, hw * 2, 0.03), ((s.cabin_front + s.cabin_rear) / 2, 0, floor + 0.01)),
         mats["interior"],
@@ -250,19 +275,27 @@ def headlamp(s, builder, mats, at, radius=0.15):
         builder.add(box((0.06, 0.34, 0.16), at, bevel=0.02), mats["light_head"])
 
 
+def side_lamps(s, builder, mats, side, light_z):
+    front, rear = s.length / 2, -s.length / 2
+    y = side * (s.half_width - 0.28)
+    if not s.nose:
+        headlamp(s, builder, mats, (front, y, light_z))
+    tail_z = s.deck - 0.16
+    builder.add(box((0.06, 0.3, 0.13), (rear, y, tail_z + 0.035), bevel=0.02), mats["light_brake"])
+    builder.add(box((0.06, 0.3, 0.07), (rear, y, tail_z - 0.065), bevel=0.01), mats["light_reverse"])
+    builder.add(box((0.06, 0.12, 0.2), (rear, y - side * 0.24, tail_z), bevel=0.01), mats["light_indicator"])
+
+
 def lights(s, builder, mats):
     front, rear = s.length / 2, -s.length / 2
     light_z = (s.hood + max(s.bottom + 0.3, 2 * s.wheel_radius - 0.05)) / 2
     if s.nose:
         headlamp(s, builder, mats, (front, 0, s.hood - 0.11), 0.1)
+    if s.light_bar:
+        light_bars(s, builder, mats)
     for side in (1, -1):
-        y = side * (s.half_width - 0.28)
-        if not s.nose:
-            headlamp(s, builder, mats, (front, y, light_z))
-        tail_z = s.deck - 0.16
-        builder.add(box((0.06, 0.3, 0.13), (rear, y, tail_z + 0.035), bevel=0.02), mats["light_brake"])
-        builder.add(box((0.06, 0.3, 0.07), (rear, y, tail_z - 0.065), bevel=0.01), mats["light_reverse"])
-        builder.add(box((0.06, 0.12, 0.2), (rear, y - side * 0.24, tail_z), bevel=0.01), mats["light_indicator"])
+        if not s.light_bar:
+            side_lamps(s, builder, mats, side, light_z)
         mirror = box((0.12, 0.16, 0.12), (s.cabin_front - 0.05, side * (s.half_width + 0.08), s.belt + 0.08), 0.02)
         builder.add(mirror, mats["paint"])
     bumpers = (rear - 0.13,) if s.nose else (front + 0.13, rear - 0.13)
@@ -274,13 +307,27 @@ def lights(s, builder, mats):
     plate_w, plate_h = PLATE
     plate = rect(-plate_w / 2, -plate_h / 2, plate_w / 2, plate_h / 2)
     front_plate = (front + 0.005, s.arch_top + 0.11) if s.nose else (front + 0.255, s.bottom + 0.12)
-    for (x, z), right in ((front_plate, (0, 1, 0)), ((rear - 0.255, s.bottom + 0.12), (0, -1, 0))):
+    rear_plate = (rear - 0.005, s.rear_plate_z) if s.rear_plate_z else (rear - 0.255, s.bottom + 0.12)
+    for (x, z), right in ((front_plate, (0, 1, 0)), (rear_plate, (0, -1, 0))):
         builder.add(decal((x, 0, z), right, (0, 0, 1), plate), mats["plate"])
+    if s.grille:
+        builder.add(box((0.05, 0.62, 0.3), (front, 0, light_z + 0.02), bevel=0.02), mats["chrome"])
+        builder.add(box((0.05, 0.5, 0.22), (front + 0.012, 0, light_z + 0.02)), mats["trim"])
     strip_start = s.cabin_back if s.rear_step else rear + 0.15
     strip_end = s.cabin_front + 0.1
     for y in (1, -1):
         centre = ((strip_start + strip_end) / 2, y * (s.half_width + 0.012), s.belt - 0.03)
         builder.add(box((strip_end - strip_start, 0.03, 0.04), centre), mats["trim"])
+
+
+def light_bars(s, builder, mats):
+    front, rear = s.length / 2, -s.length / 2
+    width = s.half_width * 2 - 0.12
+    builder.add(box((0.04, width, 0.07), (front + 0.005, 0, s.hood - 0.07)), mats["light_head"])
+    tail_z = s.deck - 0.1
+    builder.add(box((0.04, width, 0.06), (rear - 0.005, 0, tail_z)), mats["light_brake"])
+    for y in (s.half_width - 0.3, -(s.half_width - 0.3)):
+        builder.add(box((0.04, 0.22, 0.05), (rear - 0.005, y, tail_z - 0.09)), mats["light_reverse"])
 
 
 def exhaust_at(s):
@@ -342,10 +389,14 @@ def split_rim(builder, face, side, scale, mats):
 RIM_DESIGNS = (dish_rim, split_rim, wire_rim)
 
 
-def rims(tag, wheel_obj, radius, width, faces, mats):
+def rims(tag, wheel_obj, radius, width, faces, mats, disc=False):
     stock = Builder()
-    stock.add(cylinder(radius * 0.62, width + 0.02, 8, axis="Y"), mats["rim"])
-    stock.add(cylinder(radius * 0.22, width + 0.06, 6, axis="Y"), mats["chrome"])
+    if disc:
+        stock.add(cylinder(radius * 0.74, width + 0.02, 12, axis="Y"), mats["rim"])
+        stock.add(cylinder(radius * 0.12, width + 0.04, 6, axis="Y"), mats["trim"])
+    else:
+        stock.add(cylinder(radius * 0.62, width + 0.02, 8, axis="Y"), mats["rim"])
+        stock.add(cylinder(radius * 0.22, width + 0.06, 6, axis="Y"), mats["chrome"])
     stock.object(f"rims_0_{tag}", wheel_obj)
     for variant, design in enumerate(RIM_DESIGNS, 1):
         fitted = Builder()
@@ -362,11 +413,11 @@ def sign(s, builder, mats):
         lettering("TAXI", (face, 0, roof_top + 0.2), right, (0, 0, 1), 0.17, builder, mats["sign_text"])
 
 
-def wheel(name, parent, loc, radius, mats, width, faces):
+def wheel(name, parent, loc, radius, mats, width, faces, disc):
     builder = Builder()
     builder.add(cylinder(radius, width, 10, axis="Y"), mats["tyre"])
     obj = builder.object(name, parent, loc)
-    rims(name.rsplit("_", 1)[1], obj, radius, width, faces, mats)
+    rims(name.rsplit("_", 1)[1], obj, radius, width, faces, mats, disc)
     return obj
 
 
@@ -377,11 +428,12 @@ def wheels(s, root, mats):
         for y, side in ((0, "l"),) if tag == "f" and s.nose else pair:
             loc = (axle, y, s.wheel_radius)
             faces = (1, -1) if y == 0 else ((1,) if y > 0 else (-1,))
+            fit = (s.wheel_radius, mats, s.tyre_width, faces, s.disc_rims)
             if tag == "f":
                 pivot = empty(f"steer_f{side}", root, loc)
-                wheel(f"wheel_f{side}", pivot, (0, 0, 0), s.wheel_radius, mats, s.tyre_width, faces)
+                wheel(f"wheel_f{side}", pivot, (0, 0, 0), *fit)
             else:
-                wheel(f"wheel_r{side}", root, loc, s.wheel_radius, mats, s.tyre_width, faces)
+                wheel(f"wheel_r{side}", root, loc, *fit)
 
 
 def steering_wheel(s, root, mats):
@@ -405,7 +457,10 @@ def door(s, root, mats):
     height = s.belt - 0.06 - (2 * s.wheel_radius + 0.07)
     panel = box((x1 - x0, 0.04, height), (-(x1 - x0) / 2, 0.0, 2 * s.wheel_radius + 0.07 + height / 2), bevel=0.012)
     builder.add(panel, mats["paint"])
-    builder.add(box((0.14, 0.03, 0.04), (-(x1 - x0) + 0.2, 0.03, s.belt - 0.12)), mats["chrome"])
+    if s.flush_handles:
+        builder.add(box((0.16, 0.012, 0.03), (-(x1 - x0) + 0.2, 0.022, s.belt - 0.12)), mats["trim"])
+    else:
+        builder.add(box((0.14, 0.03, 0.04), (-(x1 - x0) + 0.2, 0.03, s.belt - 0.12)), mats["chrome"])
     return builder, hinge
 
 
@@ -426,28 +481,6 @@ def nose(s, builder, mats):
 
 def panel(builder, mat, x0, x1, y, z0, z1, thickness=0.04):
     builder.add(box((x1 - x0, thickness, z1 - z0), ((x0 + x1) / 2, y, (z0 + z1) / 2)), mat)
-
-
-def double_deck(s, builder, mats):
-    hw, half, base = s.half_width, s.length / 2, s.roof
-    builder.add(box((s.length, hw * 2, 0.3), (0, 0, base + 0.15), bevel=0.04), mats["paint"])
-    builder.add(box((s.length + 0.02, hw * 2 + 0.02, 0.07), (0, 0, base + 0.22)), mats["cream"])
-    builder.add(box((s.length - 0.12, hw * 2 - 0.06, 0.55), (0, 0, base + 0.575)), mats["window"])
-    for i in range(7):
-        x = -half + 0.05 + i * (s.length - 0.1) / 6
-        for y in (hw - 0.03, -(hw - 0.03)):
-            builder.add(box((0.12, 0.06, 0.55), (x, y, base + 0.575)), mats["paint"])
-    builder.add(box((s.length, hw * 2, 0.22), (0, 0, base + 0.96), bevel=0.08), mats["paint"])
-    builder.add(box((0.06, 1.4, 0.2), (half + 0.01, 0, base + 0.12)), mats["display"])
-    for x in (-1.0, -0.1, 0.8, 1.6):
-        for y in (hw - 0.1, -(hw - 0.1)):
-            builder.add(box((0.1, 0.08, s.roof - s.belt), (x, y, (s.roof + s.belt) / 2)), mats["paint"])
-    step = s.cabin_back - 0.08
-    builder.add(box((step + half - 0.04, hw * 2 - 0.1, 0.03), ((step - half) / 2, 0, s.deck + 0.015)), mats["platform"])
-    panel(builder, mats["paint"], -half, step, -(hw - 0.02), s.deck, s.roof)
-    builder.add(box((0.04, hw, s.roof - s.deck), (-half + 0.02, -hw / 2, (s.roof + s.deck) / 2)), mats["paint"])
-    pole = cylinder(0.03, s.roof - s.deck, 6, (-half + 0.08, hw - 0.1, (s.roof + s.deck) / 2))
-    builder.add(pole, mats["chrome"])
 
 
 def milk_bed(s, builder, mats):
@@ -504,6 +537,69 @@ def ice_cream_box(s, builder, mats):
     builder.add(beam((cone_x + 0.06, 0, top + 0.72), (cone_x + 0.16, 0, top + 0.92), 0.06), mats["flake"])
 
 
+def folded_top(s, builder, mats):
+    hw = s.half_width - 0.12
+    x = s.cabin_back - 0.34
+    builder.add(box((0.46, hw * 2, 0.16), (x, 0, s.belt + 0.06), bevel=0.06), mats["soft_top"])
+    builder.add(box((0.3, hw * 2 - 0.1, 0.1), (x - 0.04, 0, s.belt + 0.17), bevel=0.04), mats["soft_top"])
+
+
+LIMO_WINDOWS = 6
+
+
+def limo_trim(s, builder, mats):
+    hw = s.half_width - 0.1
+    front_top, rear_top = s.cabin_front - s.screen_run, s.cabin_rear + s.rear_run
+    belt, roof = s.belt, s.roof
+    for y in (hw, -hw):
+        window = [(s.cabin_front, y, belt), (front_top, y, roof), (rear_top, y, roof), (s.cabin_rear, y, belt)]
+        builder.add(quad(window if y > 0 else list(reversed(window))), mats["glass"])
+        for i in range(1, LIMO_WINDOWS):
+            x = front_top + (rear_top - front_top) * i / LIMO_WINDOWS
+            builder.add(beam((x, y, belt), (x, y, roof), 0.06), mats["paint"])
+        out = y + (0.03 if y > 0 else -0.03)
+        builder.add(beam((front_top, out, roof - 0.02), (rear_top, out, roof - 0.02), 0.03), mats["chrome"])
+        edge = y + (0.02 if y > 0 else -0.02)
+        builder.add(beam((front_top, edge, roof + 0.12), (rear_top, edge, roof + 0.12), 0.03, 0.06), mats["chrome"])
+        builder.add(beam((s.cabin_front, out, belt + 0.01), (s.cabin_rear, out, belt + 0.01), 0.03), mats["chrome"])
+    arch = s.wheel_radius + 0.1
+    sill_front, sill_rear = s.front_axle - arch, s.rear_axle + arch
+    for y in (s.half_width + 0.012, -(s.half_width + 0.012)):
+        centre = ((sill_front + sill_rear) / 2, y, s.bottom + 0.1)
+        builder.add(box((sill_front - sill_rear, 0.03, 0.06), centre), mats["chrome"])
+    aerial = (-s.length / 2 + 0.35, -(hw - 0.2), s.deck)
+    builder.add(beam(aerial, (aerial[0] - 0.08, aerial[1], s.deck + 0.65), 0.015), mats["chrome"])
+
+
+def pickup_bed(s, builder, mats):
+    hw, rear = s.half_width, -s.length / 2
+    step = s.cabin_back - 0.08
+    middle = (step + rear) / 2
+    for y in (hw - 0.03, -(hw - 0.03)):
+        panel(builder, mats["paint"], rear, step, y, s.deck, s.belt, thickness=0.06)
+        builder.add(box((step - rear, 0.1, 0.04), (middle, y, s.belt + 0.02)), mats["trim"])
+    builder.add(box((0.06, hw * 2, s.belt - s.deck), (rear + 0.03, 0, (s.belt + s.deck) / 2)), mats["paint"])
+    builder.add(box((0.08, hw * 2, 0.04), (rear + 0.03, 0, s.belt + 0.02)), mats["trim"])
+    builder.add(box((step - rear - 0.06, hw * 2 - 0.12, 0.02), (middle + 0.03, 0, s.deck + 0.01)), mats["platform"])
+    builder.add(box((0.46, hw * 2 + 0.02, 0.3), (step - 0.27, 0, s.belt + 0.06), bevel=0.02), mats["chrome"])
+    builder.add(box((0.48, hw * 2 + 0.04, 0.03), (step - 0.27, 0, s.belt + 0.1)), mats["trim"])
+
+
+def bull_bar(s, builder, mats):
+    front = s.length / 2
+    low, high = s.bottom + 0.3, s.hood - 0.04
+    middle = (low + high) / 2
+    builder.add(box((0.05, 1.04, high - low), (front + 0.01, 0, middle), bevel=0.02), mats["chrome"])
+    for i in range(4):
+        z = low + 0.07 + i * (high - low - 0.14) / 3
+        builder.add(box((0.04, 0.9, 0.05), (front + 0.03, 0, z)), mats["trim"])
+    x = front + 0.34
+    for y in (0.42, -0.42):
+        builder.add(beam((x, y, s.bottom + 0.02), (x, y, high), 0.07), mats["chrome"])
+    for z in (high, s.bottom + 0.42):
+        builder.add(beam((x, -0.5, z), (x, 0.5, z), 0.07), mats["chrome"])
+
+
 def canvas_trim(s, builder, mats):
     front, rear = s.cabin_front - s.screen_run + 0.07, s.cabin_rear + s.rear_run - 0.07
     edge = s.half_width - 0.05
@@ -517,7 +613,7 @@ def vehicle(name, s):
     root = empty(name)
     body = Builder()
     points, arch_top = side_profile(s)
-    body.add(profile(points, s.half_width, bevel=0.05), mats["paint"])
+    body.add(profile(points, s.half_width, bevel=s.bevel), mats["paint"])
     if s.nose:
         nose(s, body, mats)
     cabin(s, body, mats)
@@ -578,30 +674,6 @@ TAXIS = {
 
 
 CABS = {
-    "bus": Shape(
-        length=5.4,
-        half_width=1.2,
-        wheel_radius=0.45,
-        front_axle=1.85,
-        rear_axle=-1.45,
-        belt=1.3,
-        hood=1.2,
-        deck=0.75,
-        cabin_front=2.45,
-        cabin_rear=-1.95,
-        screen_run=0.05,
-        rear_run=0.0,
-        roof=2.05,
-        seat_x=1.7,
-        paint="#D2232A",
-        b_pillar=False,
-        rear_step=True,
-        tyre_width=0.4,
-        door=(-1.85, -0.75),
-        sign_at=(0.0, 3.12),
-        spoiler_at=(-2.6, 3.12),
-        extras=[double_deck],
-    ),
     "float": Shape(
         length=3.8,
         half_width=0.9,
@@ -672,6 +744,98 @@ CABS = {
         sign_at=(0.45, 2.65),
         spoiler_at=(-2.2, 2.65),
         extras=[ice_cream_box],
+    ),
+    "ecar": Shape(
+        length=4.6,
+        half_width=0.98,
+        wheel_radius=0.34,
+        front_axle=1.5,
+        rear_axle=-1.45,
+        belt=0.95,
+        hood=0.64,
+        deck=1.06,
+        cabin_front=0.88,
+        cabin_rear=-1.6,
+        screen_run=0.98,
+        rear_run=0.75,
+        roof=1.7,
+        seat_x=-0.2,
+        paint="#D5DAE2",
+        bevel=0.015,
+        electric=True,
+        light_bar=True,
+        disc_rims=True,
+        flush_handles=True,
+        roof_material="window",
+        door=(-1.05, -0.2),
+    ),
+    "cabrio": Shape(
+        length=4.4,
+        half_width=0.95,
+        wheel_radius=0.35,
+        front_axle=1.42,
+        rear_axle=-1.35,
+        belt=1.0,
+        hood=0.82,
+        deck=0.98,
+        cabin_front=0.55,
+        cabin_rear=-1.2,
+        screen_run=0.3,
+        rear_run=0.0,
+        roof=1.34,
+        seat_x=-0.05,
+        paint="#E63946",
+        b_pillar=False,
+        open_top=True,
+        door=(-0.85, 0.25),
+        sign_at=(0.25, 1.37),
+        extras=[folded_top],
+    ),
+    "limo": Shape(
+        length=6.0,
+        half_width=1.0,
+        wheel_radius=0.35,
+        front_axle=2.2,
+        rear_axle=-2.1,
+        belt=1.0,
+        hood=0.86,
+        deck=1.0,
+        cabin_front=1.75,
+        cabin_rear=-2.05,
+        screen_run=0.2,
+        rear_run=0.1,
+        roof=1.76,
+        seat_x=0.95,
+        paint="#20222B",
+        grille=True,
+        b_pillar=False,
+        door=(0.45, 1.4),
+        extras=[limo_trim],
+    ),
+    "pickup": Shape(
+        length=5.4,
+        half_width=1.08,
+        wheel_radius=0.47,
+        front_axle=1.78,
+        rear_axle=-1.72,
+        bottom=0.42,
+        belt=1.42,
+        hood=1.32,
+        deck=1.12,
+        cabin_front=1.05,
+        cabin_rear=-0.8,
+        screen_run=0.32,
+        rear_run=0.0,
+        roof=2.14,
+        seat_x=0.3,
+        paint="#2F6FDE",
+        b_pillar=True,
+        rear_step=True,
+        tyre_width=0.42,
+        door=(-0.25, 0.75),
+        rear_plate_z=1.27,
+        spoiler_at=(-2.58, 1.44),
+        extras=[pickup_bed, bull_bar],
     ),
 }
 

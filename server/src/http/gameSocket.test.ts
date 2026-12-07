@@ -284,7 +284,7 @@ describe("WebSocket /ws", () => {
     }
 
     it("refuses it when not owned", async () => {
-      const client = await helloIn(await guestToken(), "bus");
+      const client = await helloIn(await guestToken(), "pickup");
       expect(await client.next("error")).toEqual({
         t: "error",
         code: "carLocked",
@@ -300,7 +300,7 @@ describe("WebSocket /ws", () => {
     });
 
     it("accepts it after purchase", async () => {
-      const client = await helloIn(await guestOwning("bus"), "bus");
+      const client = await helloIn(await guestOwning("pickup"), "pickup");
       expect(await client.next("welcome")).toMatchObject(WELCOMED);
       client.socket.close();
     });
@@ -309,7 +309,7 @@ describe("WebSocket /ws", () => {
       const token = await guestToken();
       const live = await helloIn(token, "hatch");
       await live.next("welcome");
-      const refused = await helloIn(token, "bus");
+      const refused = await helloIn(token, "pickup");
       expect(await refused.closed).toBe(CLOSE_CODES.carLocked);
       await live.next("snapshot");
       expect(live.socket.readyState).toBe(WebSocket.OPEN);

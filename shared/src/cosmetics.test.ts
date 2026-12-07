@@ -26,11 +26,11 @@ describe("ownsCar", () => {
   });
 
   it("refuses a paid cab that was not bought", () => {
-    expect(ownsCar(new Set(), "bus")).toBe(false);
+    expect(ownsCar(new Set(), "pickup")).toBe(false);
   });
 
   it("owns a paid cab that is in the owned set", () => {
-    expect(ownsCar(new Set(["bus"]), "bus")).toBe(true);
+    expect(ownsCar(new Set(["pickup"]), "pickup")).toBe(true);
   });
 });
 
