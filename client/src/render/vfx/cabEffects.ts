@@ -34,6 +34,8 @@ const SPARK_LIFE = [0.14, 0.14] as const;
 const SCRAPE_SPARKS = 28;
 const SPARK_SIZE = [0.6, 0.9] as const;
 const SCRAPE_AHEAD = 1.8;
+const SCRAPE_CONE = 0.9;
+const SCRAPE_PACE = [0.05, 0.5] as const;
 const SMOKE_DENSITY_FLOOR = 0.6;
 const LANDING_MIN_CLUMPS = 24;
 const LANDING_ALONG = 2.7;
@@ -214,18 +216,17 @@ export class CabEffects {
   }
 
   scrape(pose: CabPoseFx, speed: number): void {
-    const cos = Math.cos(pose.heading);
-    const sin = Math.sin(pose.heading);
     const count = Math.ceil(SCRAPE_SPARKS * this.sparkScale);
     for (let i = 0; i < count; i++) {
-      const pace = speed * (0.2 + this.random() * 0.3);
+      const heading = pose.heading + (this.random() - 0.5) * 2 * SCRAPE_CONE;
+      const pace = speed * (SCRAPE_PACE[0] + this.random() * (SCRAPE_PACE[1] - SCRAPE_PACE[0]));
       this.streaks.emit(
-        pose.x + cos * SCRAPE_AHEAD,
+        pose.x + Math.cos(pose.heading) * SCRAPE_AHEAD,
         pose.z + 0.4 + this.random() * 0.4,
-        -(pose.y + sin * SCRAPE_AHEAD),
-        cos * pace + (this.random() - 0.5) * 4,
+        -(pose.y + Math.sin(pose.heading) * SCRAPE_AHEAD),
+        Math.cos(heading) * pace,
         1 + this.random() * 3,
-        -sin * pace + (this.random() - 0.5) * 4,
+        -Math.sin(heading) * pace,
         SPARK_LIFE[0] + this.random() * SPARK_LIFE[1],
         pose.z,
         SPARK_SIZE[0] + this.random() * SPARK_SIZE[1],

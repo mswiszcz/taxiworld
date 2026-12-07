@@ -212,7 +212,7 @@ describe("PickupRing", () => {
 
   describe("with reduced motion", () => {
     it("holds the same pose over time", () => {
-      const ring = new PickupRing(6, { vfx: 1, reducedMotion: true });
+      const ring = new PickupRing(6, { vfx: 1, reducedMotion: true, bloom: true });
       ring.show(0, 0, 0, 1);
       const first = positions(ring);
       ring.show(0, 0, 0, 2.5);

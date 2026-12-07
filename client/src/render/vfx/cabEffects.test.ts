@@ -1,5 +1,5 @@
 import { mulberry32 } from "@taxiworld/shared";
-import { Mesh, PerspectiveCamera } from "three";
+import { InstancedMesh, Mesh, PerspectiveCamera, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Particles } from "../particles.ts";
 import { selectQuality } from "../quality.ts";
@@ -121,6 +121,30 @@ describe("CabEffects drift sparks", () => {
       const effects = effectsFor(false);
       effects.scrape(pose, 20);
       expect(play(effects, quiet, STEP)).toBeGreaterThan(0);
+    });
+
+    it("sprays a cone of varied streaks", () => {
+      const effects = effectsFor(false);
+      effects.scrape(pose, 25);
+      play(effects, quiet, STEP);
+      const streaks = effects.root.children.find(
+        (child): child is InstancedMesh =>
+          child instanceof InstancedMesh &&
+          child.geometry.type === "BoxGeometry" &&
+          child.count > 0,
+      )!;
+      const directions: Vector3[] = [];
+      const lengths: number[] = [];
+      for (let i = 0; i < streaks.count; i++) {
+        const e = streaks.instanceMatrix.array.slice(i * 16, i * 16 + 16);
+        const axis = new Vector3(e[8], e[9], e[10]);
+        if (axis.lengthSq() === 0) continue;
+        lengths.push(axis.length());
+        directions.push(axis.normalize());
+      }
+      const spread = Math.max(...directions.map((d) => d.angleTo(directions[0]!)));
+      expect(spread).toBeGreaterThan(0.5);
+      expect(Math.max(...lengths) / Math.min(...lengths)).toBeGreaterThan(1.5);
     });
   });
 });

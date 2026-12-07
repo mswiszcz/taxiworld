@@ -1,6 +1,6 @@
 import { ShaderLib, type WebGLProgramParametersWithUniforms } from "three";
 import { describe, expect, it } from "vitest";
-import { breathingMaterial, swayingMaterial } from "./markerMaterials.ts";
+import { breathingMaterial, glowStrength, swayingMaterial } from "./markerMaterials.ts";
 import type { Texture } from "three";
 
 function compile(
@@ -38,5 +38,11 @@ describe("breathingMaterial", () => {
 
   it("draws in one pass", () => {
     expect(breathingMaterial().material.forceSinglePass).toBe(true);
+  });
+
+  it("dims the glow without bloom", () => {
+    expect(breathingMaterial(glowStrength(false)).material.color.g).toBeLessThan(
+      breathingMaterial(glowStrength(true)).material.color.g,
+    );
   });
 });

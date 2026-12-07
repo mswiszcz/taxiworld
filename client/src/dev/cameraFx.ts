@@ -179,7 +179,7 @@ function routePoints({ world, city, cab }: FxContext): Vec2[] {
 }
 
 function markerEffects({ quality }: FxContext): MarkerEffects {
-  return { vfx: quality.vfx, reducedMotion: false };
+  return { vfx: quality.vfx, reducedMotion: false, bloom: quality.post === "full" };
 }
 
 function plateProp(

@@ -1,5 +1,6 @@
 import {
   AdditiveBlending,
+  Color,
   DoubleSide,
   FrontSide,
   MeshBasicMaterial,
@@ -10,6 +11,10 @@ import { BREATH, SWAY } from "./markerGeometry.ts";
 
 const COMMON = "#include <common>";
 const BEGIN_VERTEX = "#include <begin_vertex>";
+
+const FLAT_GLOW = 0.3;
+
+export const glowStrength = (bloom: boolean): number => (bloom ? 1 : FLAT_GLOW);
 
 export interface Clock {
   value: number;
@@ -46,8 +51,9 @@ export function swayingMaterial(map: Texture): { material: MeshBasicMaterial; cl
   return { material, clock };
 }
 
-export function breathingMaterial(): { material: MeshBasicMaterial; clock: Clock } {
+export function breathingMaterial(strength = 1): { material: MeshBasicMaterial; clock: Clock } {
   const material = new MeshBasicMaterial({
+    color: new Color().setScalar(strength),
     vertexColors: true,
     transparent: true,
     blending: AdditiveBlending,

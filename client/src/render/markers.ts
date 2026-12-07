@@ -1,6 +1,7 @@
 import {
   AdditiveBlending,
   CanvasTexture,
+  Color,
   DoubleSide,
   ExtrudeGeometry,
   Group,
@@ -28,6 +29,7 @@ import { toScene } from "./coords.ts";
 import { GROUND_LAYERS } from "./groundOcclusion.ts";
 import {
   breathingMaterial,
+  glowStrength,
   columnMaterial,
   swayingMaterial,
   type Clock,
@@ -103,9 +105,10 @@ function markerAtlas(): Texture {
 export interface MarkerEffects {
   vfx: number;
   reducedMotion: boolean;
+  bloom: boolean;
 }
 
-const FULL_EFFECTS: MarkerEffects = { vfx: 1, reducedMotion: false };
+const FULL_EFFECTS: MarkerEffects = { vfx: 1, reducedMotion: false, bloom: true };
 
 const LABEL_WIDTH = 512;
 const LABEL_HEIGHT = 160;
@@ -311,7 +314,7 @@ export class DestinationBeacon {
     private readonly radius = DROPOFF_RADIUS,
     private readonly effects: MarkerEffects = FULL_EFFECTS,
   ) {
-    const glowing = breathingMaterial();
+    const glowing = breathingMaterial(glowStrength(effects.bloom));
     const glowGeometry = beaconGlowGeometry(radius);
     this.glowClock = glowing.clock;
     const glow = new Mesh(glowGeometry, glowing.material);
@@ -433,6 +436,7 @@ export class PickupRing {
     private readonly effects: MarkerEffects = FULL_EFFECTS,
   ) {
     const material = new MeshBasicMaterial({
+      color: new Color().setScalar(glowStrength(effects.bloom)),
       vertexColors: true,
       transparent: true,
       blending: AdditiveBlending,
