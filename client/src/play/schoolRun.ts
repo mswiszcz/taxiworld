@@ -14,6 +14,7 @@ import {
   type LessonRun,
 } from "@taxiworld/shared";
 import type { Loadout } from "../app/storage.ts";
+import { music } from "../audio/musicPlayer.ts";
 import type { CabLook } from "../game/cabLook.ts";
 import { loadView, nextView, saveView, type CameraView } from "../game/cameraView.ts";
 import { NOBODY, lessonPeople } from "../game/lessonPeople.ts";
@@ -172,7 +173,7 @@ export class SchoolRun {
       attribution: level.city.attribution,
       scene,
       cab,
-      feel: new CabFeel(scene, this.audio.sound),
+      feel: new CabFeel(scene, this.audio.sound, music),
       markers,
       touch,
       smash,
@@ -227,6 +228,7 @@ export class SchoolRun {
     cancelAnimationFrame(this.frame);
     this.setPlaying(false);
     platform.loadingStop();
+    music.setPaused(false);
     window.removeEventListener("keydown", this.onKey);
     this.setup.saver.detach();
     this.loading?.dispose();
@@ -298,6 +300,8 @@ export class SchoolRun {
     this.input = IDLE_INPUT;
     const lesson = this.lesson;
     const stars = run.score === null ? 0 : starsFor(lesson, run.score);
+    music.setScene("results");
+    music.sting(stars >= 2 ? "goodResult" : "badResult");
     const next = nextLessonId(lesson.id);
     this.celebrate(stars);
     const results = renderLessonResults(
@@ -428,6 +432,7 @@ export class SchoolRun {
     const hud = this.hud;
     if (!session || !hud) return;
     session.paused = hud.modal.open;
+    music.setPaused(session.paused);
     if (session.paused) this.input = IDLE_INPUT;
     session.frame(dt, () => (this.input = this.sampler.sample()));
     this.showCountdown(session.countdown);
@@ -477,7 +482,11 @@ export class SchoolRun {
     if (value === this.countdownShown) return;
     this.countdownShown = value;
     this.hud?.setCountdown(value);
-    if (value !== null) this.audio.sound.cue(value === 0 ? "go" : "beep");
+    if (value === null) return;
+    this.audio.sound.cue(value === 0 ? "go" : "beep");
+    if (value !== 0) return;
+    music.sting("go");
+    music.setScene("school");
   }
 
   private render(session: LessonSession, dt: number): void {
@@ -597,6 +606,16 @@ export class SchoolRun {
             throttle: input.throttle,
             drifting: car.drifting,
             airborne: car.airborne,
+          },
+    );
+    music.drive(
+      session.paused
+        ? undefined
+        : {
+            speedRatio: speed / spec.maxSpeed,
+            throttle: input.throttle,
+            airborne: car.airborne,
+            boosting: car.boosting,
           },
     );
     touch.setNitroReady(this.nitro.update(car.nitro, car.boosting, dt).ready);

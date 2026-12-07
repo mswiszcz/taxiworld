@@ -24,6 +24,7 @@ import {
   type DriveInput,
   type GameEvent,
   type Landmark,
+  type LicenceGrade,
   type PartySettings,
   type SelfState,
   type ServerMessage,
@@ -44,6 +45,7 @@ import {
   type Session,
 } from "../app/storage.ts";
 import { bark } from "../audio/bark.ts";
+import { music } from "../audio/musicPlayer.ts";
 import { boardRows, type BoardRow } from "../game/board.ts";
 import { cityEventsLine } from "../game/cityEventsLine.ts";
 import type { CabLook } from "../game/cabLook.ts";
@@ -152,6 +154,7 @@ const POP = ["#ff5a3c", "#ffd23f", "#ffffff", "#3dff7a"];
 const TOP_SPEED_FACTOR = 1.25;
 const BUZZ_SHORT = 25;
 const BUZZ_LONG = 60;
+const GOOD_GRADES: ReadonlySet<LicenceGrade> = new Set(["S", "A", "B"]);
 
 export interface MatchCallbacks {
   exit: () => void;
@@ -350,7 +353,7 @@ export class Match {
     const beacon = (this.beacon = new DestinationBeacon(undefined, markerEffects));
     const surgeBeacon = (this.surgeBeacon = new DestinationBeacon(16, markerEffects, "surge"));
     const pickupRing = (this.pickupRing = new PickupRing(undefined, markerEffects));
-    this.feel = new CabFeel(scene, this.audio.sound);
+    this.feel = new CabFeel(scene, this.audio.sound, music);
     const minimapStart = performance.now();
     this.minimap = new Minimap(city, level.events);
     const minimapMs = Math.round(performance.now() - minimapStart);
@@ -539,6 +542,7 @@ export class Match {
     platform.loadingStop();
     platform.gameplayStop();
     this.hud?.modal.close();
+    music.setPaused(false);
     this.loading?.dispose();
     this.link?.close();
     this.controls.dispose();
@@ -709,6 +713,7 @@ export class Match {
         if (mine) {
           hud.toast(event.cause === "slick" ? "Oil slick! Spun out." : "Pigeon strike!", "bad");
           this.audio.sound.impact("spin", 1);
+          music.spin();
         }
         return;
       case "coin":
@@ -790,6 +795,7 @@ export class Match {
         hud.toast("Too slow! Your customer bailed.", "bad");
         hud.resetCombo();
         this.show?.cue("fail");
+        music.sting("fareLost");
         return;
       case "tip":
         this.ownCab?.rig.celebrate();
@@ -825,6 +831,8 @@ export class Match {
         buzz(BUZZ_LONG);
         return;
       case "shiftOver": {
+        music.setScene("results");
+        music.sting("timeUp");
         if (this.setup.party) return;
         this.resultsDue = true;
         const results = () =>
@@ -876,7 +884,13 @@ export class Match {
             : this.startShift(),
         exit: () => this.callbacks.exit(),
       },
-      { tick: () => this.audio.sound.cue("tick"), slam: () => this.audio.sound.cue("slam") },
+      {
+        tick: () => this.audio.sound.cue("tick"),
+        slam: () => {
+          this.audio.sound.cue("slam");
+          music.sting(GOOD_GRADES.has(event.grade) ? "goodResult" : "badResult");
+        },
+      },
       this.resultsExtras(event),
     );
   }
@@ -930,7 +944,10 @@ export class Match {
     const notice = poachNotice(event, this.selfNet, (net) => this.roster.name(net));
     if (notice) {
       this.hud?.burst(notice.lines, notice.tone);
-      if (event.victim === this.selfNet) this.hud?.resetCombo();
+      if (event.victim === this.selfNet) {
+        this.hud?.resetCombo();
+        music.sting("fareLost");
+      }
       this.audio.sound.blip(notice.tone === "good" ? 1.8 : 0.5);
       buzz(BUZZ_LONG);
     }
@@ -1125,6 +1142,7 @@ export class Match {
     const commands = this.controls.takeCommands();
     if (!adBreakActive()) for (const command of commands) this.runCommand(command);
     this.syncGameplay();
+    music.setPaused(this.hud?.modal.open ?? false);
     this.runCountdown(now);
     this.stepPrediction(dt, this.countingDown(now));
     this.render(now, dt);
@@ -1427,6 +1445,13 @@ export class Match {
       drifting: state?.drifting ?? false,
       airborne: state?.airborne ?? false,
     });
+    music.drive({
+      speedRatio: this.spec ? speed / this.spec.maxSpeed : 0,
+      throttle: this.predictor ? this.lastInput.throttle : 0,
+      airborne: state?.airborne ?? false,
+      boosting: state?.boosting ?? false,
+    });
+    music.setTimeLeft(self?.timeLeft);
     this.updateHud(hud, dt, speed, destination?.landmark, self, fogged, cues, waiting.length);
     if (this.time - this.lastMinimapAt >= 1 / 30 || minimap.mode !== this.lastMinimapMode) {
       this.lastMinimapAt = this.time;

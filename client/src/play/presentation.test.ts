@@ -35,6 +35,10 @@ vi.mock("./chatter.ts", () => ({
   },
 }));
 
+const music = vi.hoisted(() => ({ sting: vi.fn(), setScene: vi.fn() }));
+
+vi.mock("../audio/musicPlayer.ts", () => ({ music }));
+
 vi.stubGlobal("window", { matchMedia: () => ({ matches: false }) });
 
 const { Presentation } = await import("./presentation.ts");
@@ -117,6 +121,51 @@ describe("Presentation plates", () => {
       const { show } = setup();
       show.dropoff(8, RESULT, ANCHOR);
       expect(callouts.pushed).toEqual([expect.objectContaining({ kind: "dropoff" })]);
+    });
+  });
+});
+
+describe("Presentation countdown", () => {
+  beforeEach(() => {
+    music.sting.mockClear();
+    music.setScene.mockClear();
+  });
+
+  describe("when a beat counts down", () => {
+    it("leaves the music alone", () => {
+      setup().show.countdown({ index: 0, label: "3", go: false });
+      expect(music.sting).not.toHaveBeenCalled();
+      expect(music.setScene).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the beat is GO", () => {
+    it("stings go, then starts the shift", () => {
+      setup().show.countdown({ index: 3, label: "GO!", go: true });
+      expect(music.sting).toHaveBeenCalledWith("go");
+      expect(music.setScene).toHaveBeenCalledWith("shift");
+      expect(music.sting.mock.invocationCallOrder[0]).toBeLessThan(
+        music.setScene.mock.invocationCallOrder[0]!,
+      );
+    });
+
+    it("fires once while GO holds", () => {
+      const { show } = setup();
+      show.countdown({ index: 3, label: "GO!", go: true });
+      show.countdown({ index: 3, label: "GO!", go: true });
+      expect(music.sting).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("when a solo next shift starts", () => {
+    it("stings go on the ceremony's GO", () => {
+      const { show } = setup();
+      show.shift(true, 0);
+      show.shift(false, 1);
+      show.shift(true, 2);
+      show.overlay(2, {} as never, undefined, undefined);
+      expect(music.sting).toHaveBeenCalledWith("go");
+      expect(music.setScene).toHaveBeenCalledWith("shift");
     });
   });
 });

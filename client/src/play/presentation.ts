@@ -1,5 +1,6 @@
 import type { PerspectiveCamera } from "three";
 import { nameFromSeed, type PassengerKind, type Vec2 } from "@taxiworld/shared";
+import { music } from "../audio/musicPlayer.ts";
 import type { Cue, Sound } from "../audio/sound.ts";
 import {
   ceremonyFrame,
@@ -67,7 +68,7 @@ export class Presentation {
 
   countdown(beat: CeremonyBeat | undefined): void {
     this.callouts.beat(beat, COUNTDOWN_KEY);
-    if (beat && beat.index !== this.countdownBeat) this.sound.cue(beat.go ? "go" : "beep");
+    if (beat && beat.index !== this.countdownBeat) this.beat(beat.go);
     this.countdownBeat = beat?.index ?? -1;
   }
 
@@ -143,6 +144,16 @@ export class Presentation {
     this.chatter.update(time, view, cab, hail);
   }
 
+  private beat(go: boolean): void {
+    if (!go) {
+      this.sound.cue("beep");
+      return;
+    }
+    this.sound.cue("go");
+    music.sting("go");
+    music.setScene("shift");
+  }
+
   private begin(kind: CeremonyKind, time: number): void {
     this.shifts += 1;
     this.ceremony = {
@@ -167,7 +178,7 @@ export class Presentation {
     this.callouts.beat(frame.beat, ceremony.key);
     if (frame.beat && frame.beat.index !== ceremony.beat) {
       ceremony.beat = frame.beat.index;
-      this.sound.cue(frame.beat.go ? "go" : "beep");
+      this.beat(frame.beat.go);
     }
     if (frame.done) {
       this.ceremony = undefined;
