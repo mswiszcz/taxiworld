@@ -140,11 +140,22 @@ See `briefs/ca-T3-feedback.md`.
 | T1  | opus   | capsule contact, traffic heading, predictor contacts, server twin              | B1      | merged `5ed5e725` | none             |
 | T2  | opus   | draw near traffic at the cab's time, predicted knock                           | T1      | merged `fbafc9f5` | none             |
 | T3  | haiku  | feedback from predictor contacts, capsule `BumpWatch`                          | T1      | merged `1311496c` | none             |
-| V1  | opus   | drive on the box: side pass, head-on, rear-end, knock; console clean           | T2, T3  | running           | verify on report |
+| V1  | opus   | drive on the box: side pass, head-on, rear-end, knock; console clean           | T2, T3  | done              | none             |
 | RV  | opus   | review of the merged range                                                     | T2, T3  | done              | none             |
 | D1  | haiku  | docs from code                                                                 | RV      | running           | verify on report |
 | G   | lead   | gate on the merge result with current `main`                                   | D1      | pending           | —                |
 | F1  | opus   | review fixes: swept first touch, cheap reject, heading lead, flight end, tests | RV      | merged `f9e4ef65` | none             |
+| F2  | opus   | drive fixes: one bump per touching episode, braking-aware lead, despawn jump   | V1      | running           | verify on report |
+
+## Drive on the box, `9582b34a` against base `6f9d0f5c` (London free roam, read-only probe)
+
+- Side pass: 13 passes at 15 to 41 m/s with 2.21 to 4.56 m between centres made no contact (capsule gap 0.07 to 1.97 m). At base, side hits happened at 5.6 to 6.7 m between centres.
+- First contact, drawn poses: head-on (10 rams) 3.82 to 4.40 m between centres, capsule gap −0.15 to 0.01 m; rear-end (6 rams) 3.63 to 4.57 m, gap −0.33 to 0.21 m. At base: rear-end contact at 5.77 and 6.5 m (2.1 to 2.3 m of air) and once 1.09 m inside the car; head-on gap up to 1.16 m.
+- Knock reaction: the drawn car changed velocity on the contact frame in 14 of 14 new knocks. At base 12 to 15 frames (211 to 306 ms). A car the server already marks knocked reacts in 1 to 9 frames.
+- Feedback: one bump on the contact frame for 14 of 14 new knocks. Defect: 2 to 4 bumps in 100 ms when ramming an already knocked car (F2 item 1).
+- Smoothness, 6,321 samples over 19 cars within 30 m: per-frame speed change median 0.08 m/s, 95th percentile 1.36, 99th 4.3. Defect: stopping cars slide back 0.4 to 1.1 m, six times in 150 s (F2 item 2). A knocked car jumps back about 1.5 m in its last frame (F2 item 3).
+- Brake lights not judged (cars seen from the front only). Console clean.
+- Outside this change: a traffic bus has the same body as every traffic car (radius 2.2), so its ends can be driven through. Not fixed; a per-variant traffic body is a separate task.
 
 ## Review of `9582b34a` (Opus): S1 1, S2 2, S3 6
 
@@ -169,3 +180,4 @@ See `briefs/ca-T3-feedback.md`.
 | RV  | opus   | review | merged range                        | 9 min     | accurate | S1 1, S2 2, S3 6; ran the bench and a scratch simulation for the S1                                                                                                                                                                                                                                                         |
 | F1  | opus   | impl   | 7 review fixes                      | 11 min    | clean    | resumed T1 worker; chose rewind, impulse, forward again over a plain rewind and said why                                                                                                                                                                                                                                    |
 | VF  | sonnet | verify | F1                                  | 2 min     | accurate | reran the done check (975 + 747), ran the S1 matrix wider than briefed, one naming S3 fixed by the lead at merge                                                                                                                                                                                                            |
+| V1  | opus   | drive  | box check with a read-only probe    | 30 min    | accurate | base comparison by the same method; found 3 defects tests did not: repeated bumps, backward slide, despawn jump                                                                                                                                                                                                             |
