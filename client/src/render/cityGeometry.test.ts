@@ -1111,7 +1111,7 @@ describe("buildCityGeometry", () => {
 
   describe("with an uncorniced flat roof", () => {
     const glassy: BuildingDecor = {
-      restyled: new Map([[0, { facade: "glass", height: 50, pinnacles: false }]]),
+      restyled: new Map([[0, { facade: "glass", height: 50, pinnacles: false, turrets: false }]]),
     };
     const city = {
       ...emptyCity,

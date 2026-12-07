@@ -4,7 +4,6 @@ import {
   fountainSpots,
   landmarkModelNames,
   planLandmarks,
-  projectLatLon,
   riverFront,
   roofline,
   type LandmarkSpec,
@@ -36,16 +35,6 @@ function city(
 }
 
 const flat = () => 5;
-
-describe("projectLatLon", () => {
-  it("maps the origin to zero", () => {
-    expect(projectLatLon(origin, origin)).toEqual([0, 0]);
-  });
-
-  it("maps north to positive y", () => {
-    expect(projectLatLon(origin, at(100))[1]).toBeCloseTo(100, 3);
-  });
-});
 
 describe("planLandmarks", () => {
   const tower: Building = { height: 30, base: 2, footprint: square(0, 100, 5) };

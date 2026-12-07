@@ -290,7 +290,9 @@ describe("buildEnvelope", () => {
     });
 
     it("keeps a landmark's roof height", () => {
-      const restyled = new Map([[0, { facade: "gothic" as const, height: 32, pinnacles: false }]]);
+      const restyled = new Map([
+        [0, { facade: "gothic" as const, height: 32, pinnacles: false, turrets: false }],
+      ]);
       const env = envelope(buildings, slope, { restyled });
       const [slice] = env.slices;
       expect(slice!.owner).toBe("landmark");

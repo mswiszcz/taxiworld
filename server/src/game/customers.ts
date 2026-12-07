@@ -161,7 +161,6 @@ export class CustomerPool {
     hotspotIds: readonly string[],
     private readonly random: () => number,
     approaches: readonly ViewpointApproach[] = [],
-    private readonly approachShare: number = CUSTOMERS.approachShare,
   ) {
     this.landmarks = city.landmarks;
     this.stops = city.spawnPoints
@@ -205,9 +204,9 @@ export class CustomerPool {
     if (this.stops.length === 0) return;
     const occupied = new Set(this.waiting.map((customer) => customer.stop));
     while (this.waiting.length < target) {
-      const stop = this.chooseStop(watchers, occupied);
+      const { stop, destination } = this.chooseStop(watchers, occupied);
       occupied.add(stop);
-      this.spawnAt(stop, now);
+      this.spawnAt(stop, now, destination);
     }
   }
 
@@ -366,9 +365,13 @@ export class CustomerPool {
       )[0];
   }
 
-  private chooseStop(watchers: readonly Watcher[], occupied: ReadonlySet<Stop | null>): Stop {
+  private chooseStop(
+    watchers: readonly Watcher[],
+    occupied: ReadonlySet<Stop | null>,
+  ): { stop: Stop; destination?: Destination } {
     const roll = this.random();
-    const approach = roll < this.approachShare ? this.openApproach(watchers, occupied) : undefined;
+    const approach =
+      roll < CUSTOMERS.approachShare ? this.openApproach(watchers, occupied) : undefined;
     if (approach) return approach;
     let candidates = roll < CUSTOMERS.hotspotShare ? this.hotspotStops : [];
     candidates = candidates.filter(unseen(watchers));
@@ -376,22 +379,21 @@ export class CustomerPool {
     if (candidates.length === 0) candidates = this.stops.filter(clearOf(watchers));
     if (candidates.length === 0) candidates = this.stops;
     const free = candidates.filter((stop) => !occupied.has(stop));
-    return this.pick(free.length > 0 ? free : candidates);
+    return { stop: this.pick(free.length > 0 ? free : candidates) };
   }
 
   private openApproach(
     watchers: readonly Watcher[],
     occupied: ReadonlySet<Stop | null>,
-  ): Stop | undefined {
-    const open = this.approaches
-      .map(({ stop }) => stop)
-      .filter((stop) => !occupied.has(stop) && unseen(watchers)(stop));
+  ): Approach | undefined {
+    const open = this.approaches.filter(
+      ({ stop }) => !occupied.has(stop) && unseen(watchers)(stop),
+    );
     return open.length > 0 ? this.pick(open) : undefined;
   }
 
-  private spawnAt(stop: Stop, now: number): void {
-    const approach = this.approaches.find((candidate) => candidate.stop === stop);
-    const { landmark, index, distance } = approach?.destination ?? this.pick(stop.destinations);
+  private spawnAt(stop: Stop, now: number, destination?: Destination): void {
+    const { landmark, index, distance } = destination ?? this.pick(stop.destinations);
     const lifetime =
       CUSTOMERS.lifetimeMin + this.random() * (CUSTOMERS.lifetimeMax - CUSTOMERS.lifetimeMin);
     const rolled = pickPassenger(this.random());

@@ -1,5 +1,5 @@
 import type { Area, Building, CityData, LatLon, Vec2 } from "@taxiworld/shared";
-import { LANDMARK_SOLIDS, pointInPolygon } from "@taxiworld/shared";
+import { LANDMARK_SOLIDS, pointInPolygon, projectLatLon } from "@taxiworld/shared";
 import {
   FootprintIndex,
   bboxCentre,
@@ -52,7 +52,7 @@ export interface Restyle {
   facade: FacadeKind;
   height: number;
   pinnacles: boolean;
-  turrets?: boolean;
+  turrets: boolean;
 }
 
 export interface LandmarkPlan {
@@ -64,14 +64,7 @@ export interface LandmarkPlan {
 
 type PlanCity = Pick<CityData, "origin" | "landmarks" | "buildings">;
 
-const EARTH_RADIUS = 6_371_008.8;
 const DEG = Math.PI / 180;
-
-export function projectLatLon(origin: LatLon, point: LatLon): Vec2 {
-  const metresPerDegLat = EARTH_RADIUS * DEG;
-  const metresPerDegLon = metresPerDegLat * Math.cos(origin.lat * DEG);
-  return [(point.lon - origin.lon) * metresPerDegLon, (point.lat - origin.lat) * metresPerDegLat];
-}
 
 export function planLandmarks(
   city: PlanCity,

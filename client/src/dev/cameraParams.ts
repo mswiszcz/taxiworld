@@ -192,7 +192,8 @@ export function parseCameraParams(search: string): CameraParams {
   const view = shot === "free" ? CAMERA_DEFAULTS : SHOTS[shot];
   const day = dayParam(query);
   const landmark = landmarkParam(query);
-  if (landmark && shot !== "free") throw new Error(`Camera shot "${shot}" masks its own cab`);
+  if (landmark && shot !== "free")
+    throw new Error(`Camera shot "${shot}" has its own landmark mask`);
   return {
     city,
     ...(shot === "free" ? {} : { shot }),
