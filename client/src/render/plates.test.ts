@@ -17,6 +17,7 @@ const text = (kind: PlateText["kind"]): PlateText => ({
   kind,
   title: kind === "pickup" ? "PICK UP!" : "DROP-OFF!",
   line: "+£10.00",
+  detail: undefined,
   note: undefined,
 });
 
@@ -314,10 +315,18 @@ describe("platePlacement", () => {
     expect(lower.position.y).toBeLessThan(level.position.y);
   });
 
-  it("keeps a marker off to the side in frame", () => {
-    const view = camera();
+  it.each([16 / 9, 9 / 19])("keeps a marker off to the side in frame at aspect %f", (aspect) => {
+    const view = camera(aspect);
     const placed = platePlacement(marker(10, 40), view);
-    expect(Math.abs(ndc(placed.position, view).x)).toBeLessThanOrEqual(0.6);
+    const edge = placed.position.clone().add(new Vector3((placed.height * 2) / 2, 0, 0));
+    expect(ndc(edge, view).x).toBeLessThanOrEqual(1);
+  });
+
+  it("keeps a marker high above in frame", () => {
+    const view = camera();
+    const placed = platePlacement({ ...marker(6), z: 30 }, view);
+    const top = placed.position.clone().add(new Vector3(0, placed.height / 2, 0));
+    expect(ndc(top, view).y).toBeLessThanOrEqual(1);
   });
 
   it("brings a marker behind the camera into view", () => {
@@ -331,9 +340,7 @@ describe("platePlacement", () => {
 
   it("takes the same share of the screen up close", () => {
     const view = camera();
-    const eyeHeight = 2;
-    const share = (distance: number) =>
-      platePlacement(marker(distance), view).height / Math.hypot(distance, eyeHeight);
+    const share = (distance: number) => platePlacement(marker(distance), view).height / distance;
     expect(share(6)).toBeCloseTo(share(10));
   });
 
@@ -341,7 +348,7 @@ describe("platePlacement", () => {
     const view = camera();
     const close = platePlacement(marker(10), view);
     const far = platePlacement(marker(80), view);
-    expect(far.height / Math.hypot(80, 2)).toBeLessThan(close.height / Math.hypot(10, 2));
+    expect(far.height / 80).toBeLessThan(close.height / 10);
   });
 
   it("narrows on a portrait phone view", () => {

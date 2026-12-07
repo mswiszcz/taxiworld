@@ -15,6 +15,7 @@ export interface PlateText {
   kind: "pickup" | "dropoff";
   title: string;
   line: string;
+  detail: string | undefined;
   note: string | undefined;
 }
 
@@ -22,13 +23,20 @@ export function pickupPlate(quote: number, destination: string, pitch: string): 
   return {
     kind: "pickup",
     title: "PICK UP!",
-    line: `+${formatMoney(quote)} to ${destination}`,
+    line: `+${formatMoney(quote)}`,
+    detail: `to ${destination}`,
     note: pitch || undefined,
   };
 }
 
 export function dropoffPlate(total: number): PlateText {
-  return { kind: "dropoff", title: "DROP-OFF!", line: `+${formatMoney(total)}`, note: undefined };
+  return {
+    kind: "dropoff",
+    title: "DROP-OFF!",
+    line: `+${formatMoney(total)}`,
+    detail: undefined,
+    note: undefined,
+  };
 }
 
 export interface ObjectiveFacts {

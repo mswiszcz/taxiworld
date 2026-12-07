@@ -25,7 +25,7 @@ export const CAB_CLEARANCE = 3;
 
 export const FORCED_LEAVE = 0.15;
 export const FONT_WAIT_MS = 2000;
-const NOTE_MIN_ASPECT = 1;
+const WIDE_MIN_ASPECT = 1;
 const POP_SECONDS = 0.2;
 const LEAVE_SECONDS = 0.22;
 const BOB_SPEED = 6;
@@ -43,9 +43,9 @@ const MAX_WIDTH_SHARE = 0.68;
 const FAR_SHARE_RATIO = 0.55;
 const NEAR = 14;
 const FAR = 45;
-const FRAME_X = 0.6;
+const FRAME_MARGIN = 0.04;
 const FRAME_BOTTOM = -0.15;
-const FRAME_TOP = 0.7;
+const FRAME_TOP = 0.9;
 const FALLBACK_DISTANCE = 14;
 const FALLBACK_HEIGHT = 0.45;
 const MIN_AHEAD = 1;
@@ -138,7 +138,6 @@ export interface PlatePlacement {
 }
 
 const marker = new Vector3();
-const eye = new Vector3();
 const local = new Vector3();
 const framed = new Vector3();
 
@@ -149,10 +148,10 @@ export function platePlacement(
 ): PlatePlacement {
   camera.updateMatrixWorld();
   toScene(anchor.x, anchor.y, anchor.z, marker);
-  camera.getWorldPosition(eye);
-  const distance = eye.distanceTo(marker);
+  const depth = Math.max(MIN_AHEAD, -local.copy(marker).applyMatrix4(camera.matrixWorldInverse).z);
   const view = 2 * Math.tan(MathUtils.degToRad(camera.fov) / 2);
-  const height = distance * plateShare(distance, camera.aspect) * view;
+  const share = plateShare(depth, camera.aspect);
+  const height = depth * share * view;
   out.copy(marker);
   out.y += CAB_CLEARANCE + height / 2;
   local.copy(out).applyMatrix4(camera.matrixWorldInverse);
@@ -164,8 +163,10 @@ export function platePlacement(
     return { position: out, height: fallbackHeight };
   }
   framed.copy(out).project(camera);
-  const x = MathUtils.clamp(framed.x, -FRAME_X, FRAME_X);
-  const y = MathUtils.clamp(framed.y, FRAME_BOTTOM, FRAME_TOP);
+  const reachX = Math.max(0, 1 - (share * ASPECT_RATIO) / camera.aspect - FRAME_MARGIN);
+  const reachTop = Math.max(FRAME_BOTTOM, FRAME_TOP - share);
+  const x = MathUtils.clamp(framed.x, -reachX, reachX);
+  const y = MathUtils.clamp(framed.y, FRAME_BOTTOM, reachTop);
   if (x !== framed.x || y !== framed.y) out.set(x, y, framed.z).unproject(camera);
   return { position: out, height };
 }
@@ -221,7 +222,7 @@ function fitted(
   return result;
 }
 
-function drawPlate(context: CanvasRenderingContext2D, text: PlateText, withNote: boolean): void {
+function drawPlate(context: CanvasRenderingContext2D, text: PlateText, wide: boolean): void {
   const look = LOOK[text.kind];
   context.clearRect(0, 0, TEXTURE_WIDTH, TEXTURE_HEIGHT);
   context.lineJoin = "round";
@@ -255,7 +256,8 @@ function drawPlate(context: CanvasRenderingContext2D, text: PlateText, withNote:
   context.stroke();
 
   const cx = SLAB.x + SLAB.width / 2;
-  const note = withNote ? text.note : undefined;
+  const note = wide ? text.note : undefined;
+  const line = wide && text.detail ? `${text.line} ${text.detail}` : text.line;
   context.textAlign = "center";
   context.textBaseline = "middle";
   const title = fitted(context, text.title, 440, 96, 60);
@@ -270,9 +272,9 @@ function drawPlate(context: CanvasRenderingContext2D, text: PlateText, withNote:
   context.roundRect(cx - 224, pillY - 32, 448, 64, 32);
   context.fillStyle = INK;
   context.fill();
-  const line = fitted(context, text.line, 410, 44, 30);
+  const fare = fitted(context, line, 410, 44, 30);
   context.fillStyle = WHITE;
-  context.fillText(line.text, cx, pillY + 2);
+  context.fillText(fare.text, cx, pillY + 2);
 
   if (note) {
     const small = fitted(context, note, 430, 32, 24);
@@ -284,7 +286,8 @@ function drawPlate(context: CanvasRenderingContext2D, text: PlateText, withNote:
 const PLACEHOLDER: PlateText = {
   kind: "pickup",
   title: "PICK UP!",
-  line: "+£0.00 to somewhere",
+  line: "+£0.00",
+  detail: "to somewhere",
   note: undefined,
 };
 
@@ -324,11 +327,11 @@ export class Plates {
     const fontTimedOut = new Promise<false>((resolve) => setTimeout(resolve, FONT_WAIT_MS, false));
     const loaded = await Promise.race([fontReady, fontTimedOut]);
     if (this.disposed) return [];
-    this.paint(PLACEHOLDER, false);
+    this.paint(PLACEHOLDER, true);
     if (!loaded) {
       void fontReady.then((arrived) => {
         if (!arrived || this.disposed) return;
-        this.paint(PLACEHOLDER, false);
+        this.paint(PLACEHOLDER, true);
       });
     }
     return [this.texture];
@@ -349,7 +352,7 @@ export class Plates {
       live && plateFrame(time - live.born, live.seconds, this.reducedMotion, live.leave);
     this.sprite.visible = Boolean(frame?.alive);
     if (!live || !frame?.alive) return;
-    if (live.id !== this.drawn) this.redraw(live, camera.aspect >= NOTE_MIN_ASPECT);
+    if (live.id !== this.drawn) this.redraw(live, camera.aspect >= WIDE_MIN_ASPECT);
     const { position, height } = platePlacement(live.anchor, camera, this.sprite.position);
     position.y += frame.bob * height;
     const scaled = height * frame.scale;
@@ -363,16 +366,16 @@ export class Plates {
     this.root.clear();
   }
 
-  private redraw(live: LivePlate, withNote: boolean): void {
-    this.paint(live.text, withNote);
+  private redraw(live: LivePlate, wide: boolean): void {
+    this.paint(live.text, wide);
     this.drawn = live.id;
   }
 
-  private paint(text: PlateText, withNote: boolean): void {
+  private paint(text: PlateText, wide: boolean): void {
     const canvas = this.texture.image as HTMLCanvasElement;
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Canvas 2D is not available");
-    drawPlate(context, text, withNote);
+    drawPlate(context, text, wide);
     this.texture.needsUpdate = true;
   }
 }

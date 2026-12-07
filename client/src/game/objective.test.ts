@@ -68,7 +68,8 @@ describe("pickupPlate", () => {
     expect(pickupPlate(12.5, "Big Ben", "")).toEqual({
       kind: "pickup",
       title: "PICK UP!",
-      line: "+£12.50 to Big Ben",
+      line: "+£12.50",
+      detail: "to Big Ben",
       note: undefined,
     });
   });
@@ -86,6 +87,7 @@ describe("dropoffPlate", () => {
       kind: "dropoff",
       title: "DROP-OFF!",
       line: "+£31.00",
+      detail: undefined,
       note: undefined,
     });
   });

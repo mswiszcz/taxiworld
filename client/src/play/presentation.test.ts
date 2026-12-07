@@ -86,7 +86,7 @@ describe("Presentation plates", () => {
     it("names the destination on the plate", () => {
       const { show, shown } = setup();
       show.pickup(5, 7, [0, 0], [100, 0], "Big Ben", "regular", 1, ANCHOR);
-      expect(shown[0]?.text.line).toContain("Big Ben");
+      expect(shown[0]?.text.detail).toContain("Big Ben");
     });
 
     it("keeps the pick up announcement for screen readers", () => {
