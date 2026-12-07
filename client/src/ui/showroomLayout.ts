@@ -26,15 +26,10 @@ function fraction(value: number, total: number): number {
   return Math.round(Math.min(1, Math.max(0, value / total)) * 100) / 100;
 }
 
-export function safeInsets(
-  root: HTMLElement,
-  regions: readonly HTMLElement[],
-): SafeArea {
+export function safeInsets(root: HTMLElement, regions: readonly HTMLElement[]): SafeArea {
   const width = root.clientWidth;
   const height = root.clientHeight;
-  const boxes = regions
-    .map((region) => layoutBox(root, region))
-    .filter((box) => box !== undefined);
+  const boxes = regions.map((region) => layoutBox(root, region)).filter((box) => box !== undefined);
   const across = boxes.filter((box) => box.right - box.left >= width * WIDE);
   const sides = boxes.filter((box) => !across.includes(box));
   const lefts = sides.filter((box) => box.left + box.right < width);
