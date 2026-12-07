@@ -30,6 +30,7 @@ import {
   CLOSURE_MODELS,
   cityClosures,
   closureChunks,
+  atlasMaterial,
   closureMaterial,
   type ClosureModel,
 } from "./closures.ts";
@@ -67,12 +68,11 @@ import {
   cachedBakeSingle,
   type BakedModel,
 } from "./modelBake.ts";
-import { withVertexAo } from "./vertexAo.ts";
 import { reflectSky } from "./models/parts.ts";
 import { loadDecalAtlas } from "./decalAtlas.ts";
 import { figureGeometry } from "./models/people.ts";
 import { loadPackAtlas } from "./packAtlas.ts";
-import { loadPropAtlas } from "./propAtlas.ts";
+import { PACK_PROP_MODELS, loadPropAtlas } from "./propAtlas.ts";
 import type { QualityProfile } from "./quality.ts";
 import { mainRiver, riverPath, riverTerrainMask, waterExits } from "./river.ts";
 import { sinkRoadBed } from "./roadBed.ts";
@@ -605,20 +605,19 @@ export class CityView {
     this.root.add(this.ambience.root);
 
     const painted = closureMaterial();
-    const [atlased, packed] = [propAtlas, packAtlas].map((map) =>
-      withVertexAo(new MeshStandardMaterial({ map, roughness: 0.7, flatShading: true })),
-    ) as [MeshStandardMaterial, MeshStandardMaterial];
+    const atlased = atlasMaterial(propAtlas);
+    const packed = atlasMaterial(packAtlas);
     this.owned.push(painted, atlased, packed);
     this.smashables = new Smashables(
       city.props,
       world,
       models,
-      { atlas: atlased, pack: packed, vertex: painted },
+      { atlas: atlased, pack: packed },
       shadows,
     );
     this.propPositions = this.smashables.positions;
     this.root.add(this.smashables.root);
-    this.addClosures(city, events, world, models, painted, shadows, ownsAssets);
+    this.addClosures(city, events, world, models, { painted, packed }, shadows, ownsAssets);
     this.addEventDressing(events, painted, FIGURE_CAPS[quality.name], shadows);
     this.ads = new AdView(city.adSlots, (x, y) => world.groundHeight(x, y), {
       wallMounts: wallAdMounts,
@@ -629,6 +628,7 @@ export class CityView {
       city.shortcuts ?? [],
       (x, y) => world.groundHeight(x, y),
       models,
+      packAtlas,
       shadows,
     );
     this.root.add(this.shortcuts.root);
@@ -667,7 +667,7 @@ export class CityView {
     events: readonly CityEvent[],
     world: CollisionWorld,
     models: ReadonlyMap<string, Object3D>,
-    material: Material,
+    materials: { painted: Material; packed: Material },
     shadows: boolean,
     ownsAssets: boolean,
   ): void {
@@ -678,8 +678,12 @@ export class CityView {
       if (model) baked.set(name, bakeOne(model));
     }
     const placements = cityClosures(city.props, events, city.perimeter);
-    for (const chunk of closureChunks(placements, baked, (x, y) => world.groundHeight(x, y))) {
-      this.add(chunk, material, { cast: shadows, receive: true });
+    for (const pack of [false, true]) {
+      const share = placements.filter(({ model }) => PACK_PROP_MODELS.has(model) === pack);
+      const material = pack ? materials.packed : materials.painted;
+      for (const chunk of closureChunks(share, baked, (x, y) => world.groundHeight(x, y))) {
+        this.add(chunk, material, { cast: shadows, receive: true });
+      }
     }
     if (ownsAssets) {
       for (const geometry of baked.values()) geometry.dispose();

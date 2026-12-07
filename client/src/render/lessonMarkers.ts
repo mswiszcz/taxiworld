@@ -101,12 +101,13 @@ export class LessonMarkers {
   constructor(
     private readonly world: CollisionWorld,
     models: ReadonlyMap<string, Object3D>,
+    packAtlas: Texture,
     shadows: boolean,
     effects?: MarkerEffects,
   ) {
     this.beacon = new DestinationBeacon(SCHOOL.ringRadius, effects);
     this.ring = new PickupRing(SCHOOL.ringRadius, effects);
-    this.cones = new Cones(this.root, models, shadows);
+    this.cones = new Cones(this.root, models, packAtlas, shadows);
     this.root.add(this.course, this.arrow.root, this.beacon.root, this.ring.root);
   }
 

@@ -18,6 +18,8 @@ export const PACK_PROP_MODELS: ReadonlySet<string> = new Set([
   "bush",
   "hedge",
   "guard_rail",
+  "road_barrier",
+  "traffic_cone",
   ...PACK_TREES,
   ...PACK_TREES.map((tree) => `${tree}_far`),
 ]);

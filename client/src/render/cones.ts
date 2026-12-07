@@ -1,5 +1,5 @@
-import { BufferGeometry, type ColorRepresentation, type Object3D } from "three";
-import { closureMaterial, type ClosureModel } from "./closures.ts";
+import { BufferGeometry, type ColorRepresentation, type Object3D, type Texture } from "three";
+import { atlasMaterial, type ClosureModel } from "./closures.ts";
 import { InstanceLayer } from "./instanceLayer.ts";
 import { bakeSingle } from "./modelBake.ts";
 
@@ -15,10 +15,16 @@ export interface PlacedCone {
 
 export class Cones {
   private readonly geometry: BufferGeometry;
-  private readonly material = closureMaterial();
+  private readonly material;
   private readonly layer: InstanceLayer;
 
-  constructor(parent: Object3D, models: ReadonlyMap<string, Object3D>, shadows: boolean) {
+  constructor(
+    parent: Object3D,
+    models: ReadonlyMap<string, Object3D>,
+    packAtlas: Texture,
+    shadows: boolean,
+  ) {
+    this.material = atlasMaterial(packAtlas);
     const model = models.get(CONE_MODEL);
     this.geometry = model ? bakeSingle(model) : new BufferGeometry();
     this.layer = new InstanceLayer(parent, this.geometry, this.material, {
