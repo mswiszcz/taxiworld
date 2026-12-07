@@ -77,6 +77,10 @@ const TABLEAUX: Record<CameraShot, Tableau> = {
     cab: [596, 657, -158],
     traffic: [],
   },
+  water: {
+    cab: [244, -548, 90],
+    traffic: [],
+  },
   fare: {
     cab: [38, -502, -92],
     rider: { customerId: 2, tint: "#ff3b30" },
@@ -190,5 +194,11 @@ export function cameraActors(
     rival: tableau.rival && placed(world, tableau.rival),
     focus: new Vector3(cab.x, cab.z, -cab.y),
     faceCamera: () => actors.update(frame),
+    cheer: (onCheer: NonNullable<WorldView["onCheer"]>) => {
+      actors.cheer(CAPTURE_TIME);
+      actors.onCheer = onCheer;
+      actors.update(frame);
+      actors.onCheer = undefined;
+    },
   };
 }

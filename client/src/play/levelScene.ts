@@ -21,6 +21,7 @@ import { Stage } from "../render/stage.ts";
 import { CabEffects } from "../render/vfx/cabEffects.ts";
 import { Plates } from "../render/plates.ts";
 import { ComicWords } from "../render/vfx/comicWords.ts";
+import { waterSurface } from "../render/waterSurface.ts";
 import { WorldView } from "../render/worldView.ts";
 import { el } from "../ui/dom.ts";
 import type { LoadingScreen } from "../ui/loadingScreen.ts";
@@ -79,6 +80,7 @@ export class LevelScene {
   readonly camera: CameraDirector;
   readonly worldView: WorldView;
   readonly effects: CabEffects;
+  readonly waterSurface: (x: number, y: number) => number;
   readonly words: ComicWords;
   readonly plates: Plates;
   readonly dynamic = new Group();
@@ -106,6 +108,7 @@ export class LevelScene {
       this.cityView.surface.surfaceHeight,
       this.cityView.cameraObstacles,
     );
+    this.waterSurface = waterSurface(city.areas, this.cityView.surface, city.terrain.waterLevel);
     this.worldView = new WorldView(
       world,
       city.roads,
@@ -119,6 +122,7 @@ export class LevelScene {
       this.worldView.particles,
       Math.random,
       this.reducedMotion,
+      (x, y, z, out) => world.groundAt(x, y, z, out),
     );
     this.worldView.onCheer = (id, x, y, z, distance) =>
       this.effects.pops.offer(id, x, y, z, distance);

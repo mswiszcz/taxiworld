@@ -23,6 +23,7 @@ import { TurnSigns } from "../render/turnSigns.ts";
 import { CabEffects } from "../render/vfx/cabEffects.ts";
 import { CabFxTracker, type CabFxInput } from "../render/vfx/cabFx.ts";
 import type { RemoteSource } from "../render/vfx/remoteTrails.ts";
+import type { WorldView } from "../render/worldView.ts";
 import type { FxStage } from "./cameraParams.ts";
 
 const STEP = 1 / 60;
@@ -41,14 +42,6 @@ const BURST_SECONDS = {
   splash: 0.2,
   cheer: 0.3,
 };
-const CHEERERS = [
-  [4, 4.5],
-  [6, -4.5],
-  [8, 5],
-  [10, -5],
-  [13, 5],
-  [16, -5],
-] as const;
 const SCRAPE_SPEED = 25;
 const KERB_OFFSET = 3;
 const PLATE_HELD = 0.8;
@@ -80,6 +73,8 @@ export interface FxContext {
   city: CityData;
   cab: Pose;
   rival?: Pose | undefined;
+  cheer: (onCheer: NonNullable<WorldView["onCheer"]>) => void;
+  water: (x: number, y: number) => number;
   camera: PerspectiveCamera;
   height: number;
   time: number;
@@ -295,14 +290,11 @@ function props(
       return [ribbon.mesh, signs.mesh];
     }
     case "splash":
-      effects.splash({ ...cab, z: world.groundHeight(cab.x, cab.y, cab.z) });
+      if (!world.isInWater(cab.x, cab.y)) throw new Error('Camera fx "splash" needs shot=water');
+      effects.splash({ ...cab, z: context.water(cab.x, cab.y) });
       return [];
     case "cheer":
-      CHEERERS.forEach(([ahead, aside], id) => {
-        const x = cab.x + Math.cos(cab.heading) * ahead - Math.sin(cab.heading) * aside;
-        const y = cab.y + Math.sin(cab.heading) * ahead + Math.cos(cab.heading) * aside;
-        effects.pops.offer(id, x, y, world.groundHeight(x, y, cab.z), Math.hypot(ahead, aside));
-      });
+      context.cheer((id, x, y, z, distance) => effects.pops.offer(id, x, y, z, distance));
       return [];
     default:
       return [];
@@ -312,7 +304,9 @@ function props(
 export function stageFx(fx: FxStage, context: FxContext): StagedFx {
   const random = mulberry32(SEED);
   const particles = new Particles(undefined, random);
-  const effects = new CabEffects(context.quality, particles, random);
+  const effects = new CabEffects(context.quality, particles, random, false, (x, y, z, out) =>
+    context.world.groundAt(x, y, z, out),
+  );
   const disposers: (() => void)[] = [];
   const root = new Group().add(
     effects.root,

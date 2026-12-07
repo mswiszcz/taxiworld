@@ -1,3 +1,4 @@
+import type { Ground } from "@taxiworld/shared";
 import { Group, Vector3, type PerspectiveCamera, type Texture } from "three";
 import { ChunkPool } from "../chunks.ts";
 import type { Particles } from "../particles.ts";
@@ -44,7 +45,6 @@ const LANDING_FLATTEN = [1.3, 0.6, 1.3] as const;
 const PUFF_SIZE = { desktop: 1, phone: 1.3, low: 1 } as const;
 const SMOKE_CLUMP = 5;
 const ROAD_CHUNK = "#7d8088";
-const CHUNK_CAPACITY = 24;
 const CHUNK_MIN = 4;
 const CHUNK_BASE = 6;
 const CHUNK_EXTRA = 4;
@@ -68,6 +68,14 @@ const CONFETTI = ["#ffc21a", "#ff5a3c", "#3be37a", "#2fd0ff", "#b98cff", "#fffff
 export function landingChunkCount(strength: number, vfx: number): number {
   return Math.max(CHUNK_MIN, Math.round((CHUNK_BASE + CHUNK_EXTRA * strength) * vfx));
 }
+
+export type GroundAt = (x: number, y: number, z: number, out: Ground) => Ground;
+
+const LEVEL: GroundAt = (_x, _y, _z, out) => {
+  out.gx = 0;
+  out.gy = 0;
+  return out;
+};
 
 export interface CabPoseFx {
   x: number;
@@ -103,6 +111,7 @@ export class CabEffects {
   private readonly remoteTrails: RemoteTrails;
   private readonly textures: Texture[];
   private readonly anchors = [new Vector3(), new Vector3()];
+  private readonly ground: Ground = { height: 0, gx: 0, gy: 0, onDeck: false };
   private readonly tail = new Vector3();
   private readonly scale: number;
   private readonly puffSize: number;
@@ -119,6 +128,7 @@ export class CabEffects {
     private readonly sparks: Particles,
     private readonly random: () => number = Math.random,
     readonly reducedMotion = false,
+    private readonly groundAt: GroundAt = LEVEL,
   ) {
     this.scale = quality.vfx;
     const smokeDensity = Math.max(quality.vfx, SMOKE_DENSITY_FLOOR);
@@ -150,7 +160,7 @@ export class CabEffects {
     const star = starTexture();
     this.textures = [coin, confetti, star];
     this.rings = new ShockRings(reducedMotion);
-    this.debris = new ChunkPool(quality.vfx, random, "rock", CHUNK_CAPACITY);
+    this.debris = new ChunkPool(quality.vfx, random, "rock");
     this.debris.mesh.visible = false;
     this.pops = new CheerPops(star, reducedMotion);
     this.smoke = new ChunkPool(smokeDensity, random, "puff", SMOKE_CAPACITY, reducedMotion);
@@ -407,7 +417,7 @@ export class CabEffects {
   }
 
   splash(pose: CabPoseFx): void {
-    this.rings.emit(pose.x, pose.y, pose.z, SPLASH_RING, SPLASH_COLOR);
+    this.rings.emit(pose.x, pose.y, pose.z, SPLASH_RING, SPLASH_COLOR, 0, 0);
     const count = Math.ceil(SPLASH_PUFFS * this.smokeScale);
     for (let i = 0; i < count; i++) {
       const angle = (i / count) * Math.PI * 2 + this.random() * 0.4;
@@ -503,12 +513,15 @@ export class CabEffects {
   }
 
   private landing(pose: CabPoseFx, strength: number): void {
+    this.groundAt(pose.x, pose.y, pose.z, this.ground);
     this.rings.emit(
       pose.x,
       pose.y,
       pose.z,
       LANDING_RING[0] + LANDING_RING[1] * strength,
       LANDING_RING_COLOR,
+      this.ground.gx,
+      this.ground.gy,
     );
     if (this.reducedMotion) return;
     const count = landingChunkCount(strength, this.scale);

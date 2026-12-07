@@ -10,6 +10,7 @@ import { CityView, EVENT_DRESSING, loadCityAssets } from "../render/cityView.ts"
 import { loadFacadeTiles } from "../render/facadeAtlas.ts";
 import { releaseKtx2 } from "../render/ktx2.ts";
 import { loadLibrary } from "../render/models/library.ts";
+import { waterSurface } from "../render/waterSurface.ts";
 import { speedBlurStrength } from "../render/post/speedBlur.ts";
 import { PassTimer, type PassTimes } from "../render/passTimer.ts";
 import { createPersonaKit } from "../render/persona/kit.ts";
@@ -247,6 +248,8 @@ async function start(): Promise<void> {
           city,
           cab: actors.pose,
           rival: actors.rival,
+          cheer: actors.cheer,
+          water: waterSurface(city.areas, cityView.surface, city.terrain.waterLevel),
           camera: stage.camera,
           height: stage.height,
           time: capture.CAPTURE_TIME,

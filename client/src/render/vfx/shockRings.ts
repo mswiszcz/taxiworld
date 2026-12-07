@@ -4,6 +4,7 @@ import {
   InstancedMesh,
   Matrix4,
   MeshBasicMaterial,
+  Quaternion,
   RingGeometry,
   Vector3,
 } from "three";
@@ -17,6 +18,7 @@ const LIFT = 0.15;
 const START_SHARE = 0.3;
 const VANISH_FROM = 0.75;
 const CALM_SHARE = 0.85;
+const UP = new Vector3(0, 1, 0);
 
 export function ringRadius(age: number, radius: number, calm: boolean): number {
   if (age >= 1) return 0;
@@ -31,12 +33,17 @@ export class ShockRings {
   private readonly x: Float32Array;
   private readonly y: Float32Array;
   private readonly z: Float32Array;
+  private readonly gradientX: Float32Array;
+  private readonly gradientY: Float32Array;
   private readonly radius: Float32Array;
   private readonly age: Float32Array;
   private readonly colors: Color[] = [];
   private alive = 0;
   private readonly matrix = new Matrix4();
   private readonly position = new Vector3();
+  private readonly normal = new Vector3();
+  private readonly rotation = new Quaternion();
+  private readonly size = new Vector3();
 
   constructor(
     private readonly calm: boolean,
@@ -61,6 +68,8 @@ export class ShockRings {
     this.x = new Float32Array(capacity);
     this.y = new Float32Array(capacity);
     this.z = new Float32Array(capacity);
+    this.gradientX = new Float32Array(capacity);
+    this.gradientY = new Float32Array(capacity);
     this.radius = new Float32Array(capacity);
     this.age = new Float32Array(capacity);
     for (let i = 0; i < capacity; i++) this.colors.push(new Color());
@@ -71,12 +80,22 @@ export class ShockRings {
     return this.alive;
   }
 
-  emit(x: number, y: number, z: number, radius: number, color: string): void {
+  emit(
+    x: number,
+    y: number,
+    z: number,
+    radius: number,
+    color: string,
+    gradientX = 0,
+    gradientY = 0,
+  ): void {
     const slot = this.alive < this.capacity ? this.alive++ : this.oldest();
     this.x[slot] = x;
     this.y[slot] = y;
     this.z[slot] = z;
     this.radius[slot] = radius;
+    this.gradientX[slot] = gradientX;
+    this.gradientY[slot] = gradientY;
     this.age[slot] = 0;
     this.colors[slot]!.set(color);
     this.draw(slot);
@@ -110,11 +129,13 @@ export class ShockRings {
 
   private draw(slot: number): void {
     const radius = ringRadius(this.age[slot]!, this.radius[slot]!, this.calm);
-    this.position.set(this.x[slot]!, this.z[slot]! + LIFT, -this.y[slot]!);
-    this.mesh.setMatrixAt(
-      slot,
-      this.matrix.makeScale(radius, 1, radius).setPosition(this.position),
-    );
+    this.normal.set(-this.gradientX[slot]!, 1, this.gradientY[slot]!).normalize();
+    this.rotation.setFromUnitVectors(UP, this.normal);
+    this.position
+      .set(this.x[slot]!, this.z[slot]!, -this.y[slot]!)
+      .addScaledVector(this.normal, LIFT);
+    this.size.set(radius, 1, radius);
+    this.mesh.setMatrixAt(slot, this.matrix.compose(this.position, this.rotation, this.size));
     this.mesh.setColorAt(slot, this.colors[slot]!);
   }
 
@@ -131,6 +152,8 @@ export class ShockRings {
     this.y[slot] = this.y[last]!;
     this.z[slot] = this.z[last]!;
     this.radius[slot] = this.radius[last]!;
+    this.gradientX[slot] = this.gradientX[last]!;
+    this.gradientY[slot] = this.gradientY[last]!;
     this.age[slot] = this.age[last]!;
     this.colors[slot]!.copy(this.colors[last]!);
   }

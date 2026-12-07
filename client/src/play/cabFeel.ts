@@ -1,3 +1,4 @@
+import type { StepResult } from "@taxiworld/shared";
 import type { Sound } from "../audio/sound.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { CabFxTracker, type CabFx, type CabFxInput } from "../render/vfx/cabFx.ts";
@@ -51,18 +52,17 @@ export class CabFeel {
     return fx;
   }
 
-  splash(splashed: boolean, car: { x: number; y: number; z: number; heading: number }): void {
-    if (this.splashWatch.update(splashed)) this.scene.effects.splash(car);
-  }
-
-  wall(
-    hitWall: boolean,
+  step(
+    result: Pick<StepResult, "hitWall" | "splashed">,
     speedBefore: number,
-    car: { x: number; y: number; z: number; heading: number },
+    car: Pose,
     time: number,
     source: number,
   ): void {
-    if (!this.wallWatch.update(hitWall, speedBefore)) return;
+    if (this.splashWatch.update(result.splashed)) {
+      this.scene.effects.splash({ ...car, z: this.scene.waterSurface(car.x, car.y) });
+    }
+    if (!this.wallWatch.update(result.hitWall, speedBefore)) return;
     this.scene.effects.scrape(car, speedBefore);
     this.scene.words.hit(
       {

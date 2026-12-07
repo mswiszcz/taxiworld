@@ -22,7 +22,7 @@ describe("ringRadius", () => {
     expect(ringRadius(0.5, 4, false)).toBeGreaterThan(ringRadius(0.2, 4, false));
   });
 
-  it("reaches the full radius before it vanishes", () => {
+  it("peaks before it vanishes", () => {
     expect(ringRadius(0.7, 4, false)).toBeCloseTo(4, 1);
     expect(ringRadius(1, 4, false)).toBe(0);
   });
@@ -39,6 +39,22 @@ describe("ShockRings", () => {
   describe("without rings", () => {
     it("draws nothing", () => {
       expect(new ShockRings(false).mesh.visible).toBe(false);
+    });
+  });
+
+  describe("when emitted on a slope", () => {
+    it("lies along the ground, not through it", () => {
+      const rings = new ShockRings(false);
+      const slope = 0.5;
+      rings.emit(0, 0, 10, 4, "#ffffff", slope, 0);
+      const matrix = new Matrix4();
+      rings.mesh.getMatrixAt(0, matrix);
+      const uphill = new Vector3(1, 0, 0).applyMatrix4(matrix);
+      const downhill = new Vector3(-1, 0, 0).applyMatrix4(matrix);
+      expect(uphill.y - (10 + slope * uphill.x)).toBeGreaterThan(0);
+      expect(uphill.y - (10 + slope * uphill.x)).toBeLessThan(0.3);
+      expect(downhill.y - (10 + slope * downhill.x)).toBeGreaterThan(0);
+      expect(downhill.y - (10 + slope * downhill.x)).toBeLessThan(0.3);
     });
   });
 

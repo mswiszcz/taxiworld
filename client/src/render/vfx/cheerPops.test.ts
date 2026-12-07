@@ -45,6 +45,26 @@ describe("CheerPops", () => {
     });
   });
 
+  describe("when the pedestrian walks on while popping", () => {
+    it("follows them", () => {
+      const cheers = pops();
+      cheers.offer(1, 0, 0, 0, 5);
+      run(cheers, STEP);
+      cheers.offer(1, 2, 3, 0, 5);
+      run(cheers, STEP);
+      const position = cheers.points.geometry.getAttribute("position");
+      expect([position.getX(0), position.getZ(0)]).toEqual([2, -3]);
+    });
+  });
+
+  describe("at the edge of the range", () => {
+    it("pops just inside and not at the limit", () => {
+      const cheers = pops();
+      expect(cheers.offer(1, 0, 0, 0, CHEER_RANGE - 0.01)).toBe(true);
+      expect(cheers.offer(2, 0, 0, 0, CHEER_RANGE)).toBe(false);
+    });
+  });
+
   describe("when a pedestrian is out of range", () => {
     it("does not pop", () => {
       const cheers = pops();

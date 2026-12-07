@@ -61,9 +61,9 @@ export function starTexture(): Texture {
       context.closePath();
       context.fill();
     };
-    context.fillStyle = "#b86a00";
-    outline(30, 13);
+    context.fillStyle = "#2a1600";
+    outline(31, 13);
     context.fillStyle = "#ffffff";
-    outline(24, 10);
+    outline(22, 9.5);
   });
 }
