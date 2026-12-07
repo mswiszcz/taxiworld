@@ -29,6 +29,8 @@ Replace Tripo and hand-scripted traffic, crowd, street props and trees with mode
 
 ## Open
 
+- Fare colour: customers no longer wear the fare colour on their shirt (rule 6); ring and marker carry it.
+- `PASSENGER_HIP` 0.66 → 0.74 (pack hips at 0.765–0.803 m).
 - Byte budgets (`totalBytes`, group `vehicles and characters`) will likely be exceeded; the lead raises them at merge from the workers' measured bytes.
 - London localisation of the vehicle atlas (NYC plates, US signs) after the trial is judged.
 - Encrypted model pack (licence) after the trial is judged.
@@ -49,3 +51,4 @@ Replace Tripo and hand-scripted traffic, crowd, street props and trees with mode
 | 1   | haiku | recon | model contracts (traffic, crowd, trees, props) | 4 min     | accurate |                                                                                                        |
 | 2   | opus  | recon | texture route A vs B                           | 2 min     | accurate |                                                                                                        |
 | 3   | opus  | impl  | T1 traffic                                     | ~35 min   | fixed    | black tail-lamp segments: back-facing lamp faces culled (worker miss); report truncated at 3,000 chars |
+| 4   | opus  | impl  | T2 crowd                                       | ~45 min   | clean    | kept pack skin weights (36→18 bones); report truncated at 3,000 chars                                  |
