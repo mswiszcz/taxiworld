@@ -143,15 +143,20 @@ async function flush(): Promise<void> {
 let clockTime = 0;
 let screen: EventTarget & { hidden: boolean };
 
-function setup(options: { missing?: string[]; music?: MusicCatalogue; warm?: boolean } = {}) {
+function setup(
+  options: { missing?: string[]; music?: MusicCatalogue; warm?: boolean; ready?: boolean } = {},
+) {
   const missing = new Set(options.missing);
   const log: string[] = [];
   const context = new FakeContext(log);
   const buses = { context, master: new FakeGain(), sfx: new FakeGain(), music: new FakeGain() };
   const gestures: (() => void)[] = [];
+  const readyListeners: ((value: typeof buses) => void)[] = [];
+  const becomeReady = () => readyListeners.forEach((listener) => listener(buses));
   const engine = {
     onReady: (listener: (value: typeof buses) => void) => {
-      listener(buses);
+      readyListeners.push(listener);
+      if (options.ready !== false) listener(buses);
       return () => undefined;
     },
     onGesture: (listener: () => void) => {
@@ -207,6 +212,7 @@ function setup(options: { missing?: string[]; music?: MusicCatalogue; warm?: boo
     loopSource,
     tick,
     gesture,
+    becomeReady,
   };
 }
 
@@ -792,15 +798,36 @@ describe("MusicPlayer warm", () => {
     expect(load).not.toHaveBeenCalled();
   });
 
-  it("decodes stings before menu songs", async () => {
-    const { log, tick } = setup({ warm: true });
+  it("fetches menu songs without waiting for buses", async () => {
+    const { log, tick } = setup({ warm: true, ready: false });
     await tick();
-    const firstSong = log.findIndex((entry) => entry.startsWith("load song/"));
+    expect(log.filter((entry) => entry.startsWith("load")).sort()).toEqual(
+      [
+        "load loop/panic",
+        ...STING_IDS.map((id) => `load sting/${id}`),
+        "load song/m1",
+        "load song/m2",
+      ].sort(),
+    );
+    expect(log.filter((entry) => entry.startsWith("decode"))).toEqual([]);
+  });
+
+  it("decodes stings and panic once buses are ready", async () => {
+    const { log, becomeReady, tick } = setup({ warm: true, ready: false });
+    await tick();
+    becomeReady();
+    await tick();
     const decodes = log.filter((entry) => entry.startsWith("decode"));
     expect(decodes).toHaveLength(7);
-    expect(log.lastIndexOf(decodes.at(-1) as string)).toBeLessThan(firstSong);
-    expect(log.slice(firstSong)).toEqual(["load song/m1", "load song/m2"]);
     expect(pruneMusicCache).not.toHaveBeenCalled();
+  });
+
+  it("fetches menu songs before decoding", async () => {
+    const { log, tick } = setup({ warm: true });
+    await tick();
+    const firstDecode = log.findIndex((entry) => entry.startsWith("decode"));
+    expect(log.lastIndexOf("load song/m2")).toBeLessThan(firstDecode);
+    expect(log.filter((entry) => entry.startsWith("decode"))).toHaveLength(7);
   });
 
   it("queues shift after the menu", async () => {
