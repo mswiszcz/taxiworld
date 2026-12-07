@@ -491,6 +491,14 @@ describe("CabEffects inside the budget", () => {
     });
   });
 
+  describe("with room for a landing", () => {
+    it("keeps the whole dust ring", () => {
+      const effects = limited(14);
+      play(effects, quiet, STEP);
+      expect(play(effects, landing, STEP)).toBeGreaterThanOrEqual(40);
+    });
+  });
+
   describe("with one call free and a splash", () => {
     it("draws only one pool", () => {
       const effects = limited(1);
