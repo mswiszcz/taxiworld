@@ -5,9 +5,11 @@ import { Particles } from "../particles.ts";
 import { selectQuality } from "../quality.ts";
 import { CabEffects, landingChunkCount } from "./cabEffects.ts";
 import type { CabFx } from "./cabFx.ts";
+import { liveCost } from "./fxCost.ts";
 import type { RemoteSource } from "./remoteTrails.ts";
 
 const STEP = 1 / 60;
+const PUFF_TRIANGLES = 80;
 
 const drifting: CabFx = {
   smokeRate: 34,
@@ -65,10 +67,12 @@ describe("CabEffects smoke", () => {
   });
 
   describe("on a low profile under heavy smoke", () => {
-    it("keeps the clumps it spawns", () => {
+    it("fills the triangle budget and no more", () => {
       const heavy = { ...drifting, sparkRate: 0, smokeRate: 600 };
-      const lowSlots = Math.ceil(200 * selectQuality(LOW).vfx);
-      expect(play(effectsFor(false, LOW), heavy, 1)).toBeGreaterThan(lowSlots);
+      const { triangles } = selectQuality(LOW).fxBudget;
+      const puffs = play(effectsFor(false, LOW), heavy, 1);
+      expect(puffs).toBeLessThanOrEqual(Math.floor(triangles / PUFF_TRIANGLES));
+      expect(puffs).toBeGreaterThan(triangles / PUFF_TRIANGLES / 2);
     });
   });
 
@@ -127,16 +131,15 @@ describe("CabEffects drift sparks", () => {
       const effects = effectsFor(false);
       effects.scrape(pose, 25);
       play(effects, quiet, STEP);
-      const streaks = effects.root.children.find(
-        (child): child is InstancedMesh =>
-          child instanceof InstancedMesh &&
-          child.geometry.type === "BoxGeometry" &&
-          child.count > 0,
-      )!;
+      let streaks: InstancedMesh | undefined;
+      effects.root.traverse((child) => {
+        if (child instanceof InstancedMesh && child.geometry.type === "BoxGeometry")
+          streaks = child;
+      });
       const directions: Vector3[] = [];
       const lengths: number[] = [];
-      for (let i = 0; i < streaks.count; i++) {
-        const e = streaks.instanceMatrix.array.slice(i * 16, i * 16 + 16);
+      for (let i = 0; i < streaks!.count; i++) {
+        const e = streaks!.instanceMatrix.array.slice(i * 16, i * 16 + 16);
         const axis = new Vector3(e[8], e[9], e[10]);
         if (axis.lengthSq() === 0) continue;
         lengths.push(axis.length());
@@ -371,6 +374,34 @@ describe("CabEffects secondary beats", () => {
       expect(effects.pops.offer(1, 3, 0, 0, 10)).toBe(true);
       expect(effects.pops.offer(2, 30, 0, 0, 30)).toBe(false);
       expect(play(effects, quiet, STEP)).toBe(1);
+    });
+  });
+});
+
+describe("CabEffects draw calls", () => {
+  beforeEach(() => {
+    const context = new Proxy({}, { get: () => () => ({ addColorStop() {} }) });
+    vi.stubGlobal("document", { createElement: () => ({ getContext: () => context }) });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  const callsOf = (effects: CabEffects): number =>
+    liveCost(effects.root, { calls: 0, triangles: 0 }).calls;
+
+  describe("with nothing alive", () => {
+    it("submits nothing", () => {
+      const effects = effectsFor(false);
+      play(effects, { ...drifting, smokeRate: 0, sparkRate: 0, skidding: false }, 0.2);
+      expect(callsOf(effects)).toBe(0);
+    });
+  });
+
+  describe("while drifting", () => {
+    it("submits the plume and the sparks", () => {
+      const effects = effectsFor(false);
+      play(effects, drifting, 0.5);
+      expect(callsOf(effects)).toBe(2);
     });
   });
 });

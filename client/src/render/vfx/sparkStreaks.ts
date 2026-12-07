@@ -20,6 +20,7 @@ const COOL_AT = 0.4;
 const WARM = new Color("#ff7a10");
 const MIN_SPEED = 1e-4;
 const FORWARD = new Vector3(0, 0, 1);
+const BOX_TRIANGLES = 12;
 const HIDDEN = new Matrix4().makeScale(0, 0, 0);
 
 export function streakLength(speed: number): number {
@@ -27,6 +28,7 @@ export function streakLength(speed: number): number {
 }
 
 export class SparkStreaks {
+  readonly triangles = BOX_TRIANGLES;
   readonly mesh: InstancedMesh<BoxGeometry, MeshBasicMaterial>;
   private readonly positions: Float32Array;
   private readonly velocities: Float32Array;
@@ -44,7 +46,7 @@ export class SparkStreaks {
   private alive = 0;
   private limit: number;
 
-  constructor(private readonly capacity: number) {
+  constructor(readonly capacity: number) {
     this.limit = capacity;
     this.positions = new Float32Array(capacity * 3);
     this.velocities = new Float32Array(capacity * 3);

@@ -240,6 +240,86 @@ describe("ChunkPool puffs", () => {
   });
 });
 
+describe("ChunkPool puff limit", () => {
+  describe("with a limit below the pool", () => {
+    it("recycles at the limit", () => {
+      const pool = puffPool(1, 8);
+      pool.setLimit(3);
+      pool.emit(
+        Array.from({ length: 6 }, () => puff()),
+        0,
+      );
+      pool.update(STEP);
+      expect(pool.count).toBe(3);
+    });
+  });
+
+  describe("when the limit drops under the live count", () => {
+    it("sheds the puffs with least life first", () => {
+      const pool = puffPool(1, 8);
+      pool.emit(
+        [puff({ life: 5 }), puff({ life: 0.2 }), puff({ life: 4 }), puff({ life: 0.3 })],
+        0,
+      );
+      pool.update(STEP);
+      pool.setLimit(2);
+      pool.update(STEP);
+      expect(pool.count).toBe(2);
+      const lives = [0, 1].map((slot) => pool.mesh.getMatrixAt(slot, new Matrix4()).elements[0]!);
+      expect(lives.every((scale) => scale > 0)).toBe(true);
+    });
+  });
+
+  describe("with a limit of zero", () => {
+    it("takes nothing", () => {
+      const pool = puffPool(1, 8);
+      pool.setLimit(0);
+      pool.emit([puff()], 0);
+      pool.update(STEP);
+      expect(pool.count).toBe(0);
+    });
+  });
+
+  describe("with a limit above the pool", () => {
+    it("stays within the pool", () => {
+      const pool = puffPool(1, 2);
+      pool.setLimit(99);
+      pool.emit(
+        Array.from({ length: 5 }, () => puff()),
+        0,
+      );
+      pool.update(STEP);
+      expect(pool.count).toBe(2);
+    });
+  });
+});
+
+describe("ChunkPool screen coverage", () => {
+  const view = { tanHalfFov: Math.tan((50 * Math.PI) / 360), aspect: 1.6 };
+  const crowd = (count: number, view?: { tanHalfFov: number; aspect: number }): number => {
+    const pool = puffPool(1, 400);
+    pool.emit(
+      Array.from({ length: count }, (_, i) => puff({ x: i * 0.01, y: 0, z: 1, size: 1.2 })),
+      0,
+    );
+    pool.fadeNearEye(new Vector3(0, 7, 0), view);
+    run(pool, STEP * 3);
+    return sizeOf(pool);
+  };
+
+  describe("with few clumps in view", () => {
+    it("leaves them at full size", () => {
+      expect(crowd(1, view)).toBeCloseTo(crowd(1));
+    });
+  });
+
+  describe("with clumps that fill the screen", () => {
+    it("scales them down", () => {
+      expect(crowd(400, view)).toBeLessThan(crowd(400) * 0.8);
+    });
+  });
+});
+
 describe("puffScale", () => {
   it("swells to a peak, then to zero", () => {
     expect(puffScale(0.5)).toBeGreaterThan(puffScale(0));

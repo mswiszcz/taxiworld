@@ -7,6 +7,7 @@ import type { Chunk } from "../shatter.ts";
 import type { CabFx } from "./cabFx.ts";
 import { BoostFlame } from "./boostFlame.ts";
 import { CheerPops } from "./cheerPops.ts";
+import { FxDirector, type FxClaim } from "./fxDirector.ts";
 import { SkidMarks } from "./skidMarks.ts";
 import { ShockRings } from "./shockRings.ts";
 import { SoftPoints } from "./softPoints.ts";
@@ -101,6 +102,7 @@ export class CabEffects {
   readonly rings: ShockRings;
   readonly debris: ChunkPool;
   readonly pops: CheerPops;
+  readonly director: FxDirector;
   private readonly smoke: ChunkPool;
   private readonly streaks: SparkStreaks;
   private readonly flame: BoostFlame;
@@ -115,6 +117,9 @@ export class CabEffects {
   private readonly anchors = [new Vector3(), new Vector3()];
   private readonly ground: Ground = { height: 0, gx: 0, gy: 0, onDeck: false };
   private readonly tail = new Vector3();
+  private readonly eyeView = { tanHalfFov: 1, aspect: 1 };
+  private readonly smokeClaim: FxClaim;
+  private readonly sparkClaim: FxClaim;
   private readonly scale: number;
   private readonly puffSize: number;
   private readonly smokeScale: number;
@@ -173,17 +178,23 @@ export class CabEffects {
       gravity: 5,
       drag: 1.6,
     });
+    this.director = new FxDirector(quality.fxBudget);
+    this.director.watch("pickup", sparks.points);
+    this.smokeClaim = this.director.claim("drift", this.smoke.mesh);
+    this.sparkClaim = this.director.claim("drift", this.streaks.mesh);
+    this.smokeClaim.growth = this.smoke.capacity * this.smoke.triangles;
+    this.sparkClaim.growth = this.streaks.capacity * this.streaks.triangles;
     this.root.add(
-      this.skids.mesh,
-      this.smoke.mesh,
-      this.streaks.mesh,
-      this.flame.root,
-      this.coins.points,
-      this.confettiBits.points,
-      this.trails.mesh,
-      this.rings.mesh,
-      this.debris.mesh,
-      this.pops.points,
+      this.director.claim("drift", this.skids.mesh).gate,
+      this.smokeClaim.gate,
+      this.sparkClaim.gate,
+      this.director.claim("boost", this.flame.root).gate,
+      this.director.claim("delivery", this.coins.points).gate,
+      this.director.claim("delivery", this.confettiBits.points).gate,
+      this.director.claim("boost", this.trails.mesh).gate,
+      this.director.claim("ambient", this.rings.mesh).gate,
+      this.director.claim("ambient", this.debris.mesh).gate,
+      this.director.claim("ambient", this.pops.points).gate,
     );
   }
 
@@ -263,7 +274,9 @@ export class CabEffects {
     this.coins.setViewport(height, camera.fov);
     this.confettiBits.setViewport(height, camera.fov);
     this.pops.setViewport(height, camera.fov);
-    this.smoke.fadeNearEye(camera.position);
+    this.eyeView.tanHalfFov = Math.tan((camera.fov * Math.PI) / 360);
+    this.eyeView.aspect = camera.aspect;
+    this.smoke.fadeNearEye(camera.position, this.eyeView);
     this.smoke.update(dt);
     this.streaks.update(dt);
     this.coins.update(dt, camera.position);
@@ -272,6 +285,7 @@ export class CabEffects {
     this.debris.update(dt);
     this.debris.mesh.visible = this.debris.count > 0;
     this.pops.update(dt, camera.position);
+    this.arbitrate();
   }
 
   get boostOnset(): boolean {
@@ -451,6 +465,12 @@ export class CabEffects {
     this.trails.dispose();
     for (const texture of this.textures) texture.dispose();
     this.root.clear();
+  }
+
+  private arbitrate(): void {
+    this.director.resolve();
+    this.smoke.setLimit(Math.floor(this.smokeClaim.grant.triangles / this.smoke.triangles));
+    this.streaks.setLimit(Math.floor(this.sparkClaim.grant.triangles / this.streaks.triangles));
   }
 
   private emitSparks(

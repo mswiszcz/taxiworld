@@ -15,6 +15,7 @@ import {
   Vector3,
 } from "three";
 import type { Chunk } from "./shatter.ts";
+import { coverageScale, projectedShare } from "./vfx/fxBudget.ts";
 
 const GRAVITY = 20;
 const BOUNCE = 0.35;
@@ -58,10 +59,17 @@ const CALM_BASE_SCALE = 0.8;
 const CALM_PEAK_SCALE = 0.95;
 const CAMERA_HIDES = 2.5;
 const CAMERA_SHOWS = 6;
+const COVERAGE_CAP = 0.6;
+const PUFF_RADIUS = 0.5;
 const SELF_LIT = 0.8;
 const SELF_TONE = "vec3(0.88, 0.87, 0.97)";
 
 export type ChunkShape = "rock" | "slab" | "puff";
+
+export interface EyeView {
+  tanHalfFov: number;
+  aspect: number;
+}
 
 export function puffScale(age: number, calm = false): number {
   if (age >= 1) return 0;
@@ -123,7 +131,8 @@ const between = (range: readonly [number, number], t: number): number =>
 
 export class ChunkPool {
   readonly mesh: InstancedMesh;
-  private readonly capacity: number;
+  readonly capacity: number;
+  readonly triangles: number;
   private readonly state: Float32Array;
   private readonly colors: Color[] = [];
   private alive = 0;
@@ -133,6 +142,10 @@ export class ChunkPool {
   private readonly puff: boolean;
   private readonly eye = new Vector3();
   private eyeKnown = false;
+  private view: EyeView | undefined;
+  private covered = 0;
+  private crowd = 1;
+  private limit: number;
   private readonly matrix = new Matrix4();
   private readonly position = new Vector3();
   private readonly rotation = new Quaternion();
@@ -158,6 +171,8 @@ export class ChunkPool {
       puff: () => roundedPuff(random),
     }[shape]();
     this.capacity = Math.ceil(capacity * vfx);
+    this.triangles = (this.geometry.index ?? this.geometry.getAttribute("position")).count / 3;
+    this.limit = this.capacity;
     this.state = new Float32Array(this.capacity * STRIDE);
     this.mesh = new InstancedMesh(this.geometry, this.material, this.capacity);
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -174,10 +189,15 @@ export class ChunkPool {
     return this.alive;
   }
 
+  setLimit(limit: number): void {
+    this.limit = Math.min(this.capacity, Math.max(0, limit));
+  }
+
   emit(chunks: readonly Chunk[], floor: number): void {
+    if (this.limit === 0) return;
     this.mesh.visible = true;
     for (const chunk of chunks) {
-      const slot = this.alive < this.capacity ? this.alive++ : this.recycle();
+      const slot = this.alive < this.limit ? this.alive++ : this.recycle();
       const s = this.state;
       const k = slot * STRIDE;
       s[k + X] = chunk.x;
@@ -201,14 +221,18 @@ export class ChunkPool {
     }
   }
 
-  fadeNearEye(position: Vector3): void {
+  fadeNearEye(position: Vector3, view?: EyeView): void {
     this.eye.copy(position);
     this.eyeKnown = true;
+    this.view = view;
   }
 
   update(dt: number): void {
     if (this.alive === 0 && this.mesh.count === 0) return;
+    this.shed();
     const s = this.state;
+    this.crowd = coverageScale(this.covered, COVERAGE_CAP);
+    this.covered = 0;
     let i = 0;
     while (i < this.alive) {
       const k = i * STRIDE;
@@ -219,7 +243,9 @@ export class ChunkPool {
       }
       if (this.puff) {
         this.driftPuff(k, dt);
-        this.place(i, k, puffScale(1 - s[k + LIFE]! / s[k + TOTAL]!, this.calm) * this.nearEye(k));
+        const wanted = puffScale(1 - s[k + LIFE]! / s[k + TOTAL]!, this.calm) * this.nearEye(k);
+        this.place(i, k, wanted * this.crowd);
+        this.cover(k, wanted);
         i++;
         continue;
       }
@@ -276,9 +302,30 @@ export class ChunkPool {
 
   private nearEye(k: number): number {
     if (!this.eyeKnown) return 1;
+    return cameraFade(this.distanceToEye(k));
+  }
+
+  private distanceToEye(k: number): number {
     const s = this.state;
     const { x, y, z } = this.eye;
-    return cameraFade(Math.hypot(s[k + X]! - x, s[k + Z]! - y, -s[k + Y]! - z));
+    return Math.hypot(s[k + X]! - x, s[k + Z]! - y, -s[k + Y]! - z);
+  }
+
+  private cover(k: number, shrink: number): void {
+    if (!this.view || !this.eyeKnown) return;
+    const s = this.state;
+    const radius =
+      PUFF_RADIUS * s[k + SIZE]! * shrink * Math.max(s[k + DX]!, s[k + DY]!, s[k + DZ]!);
+    this.covered += projectedShare(
+      radius,
+      this.distanceToEye(k),
+      this.view.tanHalfFov,
+      this.view.aspect,
+    );
+  }
+
+  private shed(): void {
+    while (this.alive > this.limit) this.kill(this.shortestLived());
   }
 
   private place(slot: number, k: number, shrink: number): void {
@@ -299,7 +346,7 @@ export class ChunkPool {
 
   private shortestLived(): number {
     let shortest = 0;
-    for (let i = 1; i < this.capacity; i++) {
+    for (let i = 1; i < this.alive; i++) {
       if (this.state[i * STRIDE + LIFE]! < this.state[shortest * STRIDE + LIFE]!) shortest = i;
     }
     return shortest;
