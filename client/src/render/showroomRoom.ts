@@ -85,9 +85,9 @@ const DOOR_LAMP = { y: 5, along: 2.6 } as const;
 
 export const KEY = {
   colour: "#eef3ff",
-  intensity: 60,
-  angle: 0.85,
-  penumbra: 0.85,
+  intensity: 95,
+  angle: 0.8,
+  penumbra: 0.9,
   at: [0, STRIP_Y - 0.05, 0] as Spot,
 } as const;
 const SHADOW = { size: 1024, bias: -0.0005, radius: 4, near: 1, far: 8 } as const;
@@ -111,7 +111,7 @@ const SHUTTER_AT = -1.5;
 const DADO_HEIGHT = 1.3;
 const BLOB = { length: 3.3, width: 1.7, darkness: 0.42 } as const;
 const DISC_RINGS = 10;
-const FALLOFF = { near: 5, far: 17, depth: 0.45, edge: 1.5, edgeDepth: 0.35 } as const;
+const FALLOFF = { near: 3.5, far: 15, depth: 0.6, edge: 1.5, edgeDepth: 0.35 } as const;
 const DOOR_POOLS: { at: Spot; turn: [number, number]; size: [number, number]; peak: number }[] = [
   { at: [-ROOM.halfLength + 0.16, 4.2, SHUTTER_AT], turn: [0, Math.PI / 2], size: [3.6, 2.6], peak: 0.3 },
   { at: [-ROOM.halfLength + 1.6, 0.004, SHUTTER_AT], turn: [-Math.PI / 2, 0], size: [1.6, 3.4], peak: 0.12 },
@@ -162,11 +162,11 @@ export function garageLights(shadows: boolean): Light[] {
     key.shadow.radius = SHADOW.radius;
     Object.assign(key.shadow.camera, { near: SHADOW.near, far: SHADOW.far });
   }
-  const front = new DirectionalLight("#fff4e4", 0.7);
+  const front = new DirectionalLight("#fff4e4", 0.35);
   front.position.set(5, 4, 7);
-  const rim = new DirectionalLight("#dce6ff", 0.9);
+  const rim = new DirectionalLight("#dce6ff", 0.6);
   rim.position.set(-4, 7, -7);
-  const fill = new HemisphereLight("#e6ecf5", "#6e6152", 0.75);
+  const fill = new HemisphereLight("#d9e2ee", "#5e5246", 0.5);
   return [key, front, rim, fill];
 }
 
