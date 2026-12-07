@@ -158,11 +158,11 @@ The order follows the three P0 photo targets: cab at the corner shop, boarding a
 
 ### T4. Character kit production (VC-02 to VC-05). Build, about 3 weeks, after T2 and T3 sign-off
 
-- **Pieces:** fit the generated Tripo pieces to `body_base_*`: 8 hair, 4 hats, 3 glasses, 7 tops with collars, hems and cuffs, 5 bottoms, 4 shoes, bags and gloves.
+- **Pieces:** fit the generated Tripo pieces to `body_base_*`: 8 hair, 4 hats, 3 glasses, 7 tops (one of them the jacket that five skins share) with collars, hems and cuffs, 5 bottoms, 4 shoes, bags and gloves.
 - **C1 piece budgets:** body 300, hair 80, top 100, bottom 70, shoes 30, accessory 20. H0 gets about 5×.
 - **Presets:** assemble them in a script table, like `LOOKS` (`characters.py:98`): the `driver` board, 4 `driver_outfit_*` boards, 6 `ped_*` boards, and 6–10 crowd mixes.
 - **Tints:** the existing `tint` attribute covers the top. Add a second mask for trousers.
-- **Draw 4 garment boards** for the four carried-over tops, `top_blazer`, `top_tweed_jacket`, `top_hivis` and `top_oxford` ([[Asset Backlog]] gap).
+- **Jackets:** the five jackets are one model with a painted skin each ([[Model Delivery#Painted skins]]); no garment boards are needed for the carried-over tops.
 - **Accept:**
   - The player figure, hailing fare and bystander are identifiable at a glance in the pickup preset and on phone.
   - A 64 px black silhouette test separates at least 8 mixes.

@@ -20,11 +20,9 @@ The full list, budgets and cleanup steps are in [[Tripo Queue]]:
 - the character kit: 2 bodies, 8 hair styles, 4 hats, 3 glasses, 7 tops, 5 bottoms, 4 shoes, gloves, 7 beards
 - 9 animals
 
-## 2. Boards still to draw with Codex (4)
+## 2. Boards still to draw with Codex (0)
 
-| Asset                                                       | Why                                                                                                                                                                                 |
-| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `top_blazer`, `top_tweed_jacket`, `top_hivis`, `top_oxford` | They match the outfit cosmetics that migration 009 turns into tops. Their boards exist only as whole figures (`driver_outfit_*`). The kit needs each top on its own to be wearable. |
+None. The four tops carried over from the old outfit cosmetics need no board: `top_blazer`, `top_tweed_jacket` and `top_oxford` are painted skins of the one jacket model `top_jacket` ([[Model Delivery#Painted skins]]), and `top_hivis` is delivered as its own Tripo model.
 
 ## 3. Blender models
 

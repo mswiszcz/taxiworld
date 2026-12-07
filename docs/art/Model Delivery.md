@@ -30,7 +30,7 @@ How to hand over [[Tripo Queue|Tripo]] models so they drop into the game with on
 `tools/art/tripo/models/` is **git-ignored** (rule added to `.gitignore`).
 
 - Tripo exports are large (a textured model is several MB, 36 of them are hundreds of MB) and every revision would stay in history for ever.
-- What the game needs is small and is committed: `client/public/models/<name>.glb`, the lossless atlas `tools/art/source/character_kit_atlas.png` and `client/public/textures/character_kit-{1024,512,256}.ktx2`.
+- What the game needs is small and is committed: `client/public/models/<name>.glb`, the lossless atlas `tools/art/source/character_kit_atlas.png` and `client/public/textures/character_kit-{1024,512,256}.ktx2`, and for the jackets the skin sheet `tools/art/source/character_jackets.png` with `client/public/textures/character_jackets-{1024,512,256}.ktx2` ([[#Painted skins]]).
 - Tripo is not deterministic, so **keep your own copy of the sources** (cloud drive, zip). Intake re-runs from them; the atlas PNG already holds every earlier bake, so redoing one asset never disturbs the others.
 
 ## Scale, origin and facing
@@ -117,6 +117,7 @@ The player recolours hair and clothes, so intake splits every piece into the col
 - **Glasses** tint the colour that reaches furthest, which is the frame with its temples; lenses of another colour stay `detail`. Glasses of one colour are tinted whole.
 - A piece of one colour has only its kind material, also when it arrives low-poly in flat materials already named after its kind (fitted gloves, glasses, hats). A piece never has more than these two materials, and the triangle budgets are unchanged. `detail` is allowed in `budgets.json` families, never required.
 - The file names the colour the tinted zone had: `asset.extras.zones = {"top": "#152051"}`. It sits beside the `fit` marker, also on the automatic `_f` refit. The run prints it: `intake: tinted top #152051`.
+- The painted jacket `top_jacket` is the exception: it has no zones and nothing baked. All of it is the tinted `top` material and its texture is a painted skin ([[#Painted skins]]).
 
 Before decimating, intake welds the vertices Tripo splits along UV seams, and unwraps a piece like a crowd figure (89° and 3 px between islands). Without the weld a real piece fell apart into hundreds of UV islands that packed to nothing, and nothing was baked. A few wire-thin meshes (`glasses_rimmed`) do not collapse to the budget once welded; intake says so and decimates them with the split seams.
 
@@ -199,19 +200,20 @@ A right-side anchor's left axis points right, so it is the mirror of the left on
 
 A beard's entry is written by hand, since propose has no rule for it: `raw` from `shasum -a 256` of the raw GLB, `facing`, one part on `skull` and no steps. `art:fit:nudge` and the sheet then correct it like any other entry.
 
-propose writes the kind's steps: hair `scalp`, hats `dome` (with `"brim": true` when the placed hat reaches 8% of the height ahead of the forehead), glasses `glasses`, tops `sleeves` and `push`, bottoms `legs` and `push`, gloves `hands`; shoes none. Steps for one piece are added by hand: `hair_bob` has `lining`, `closed_back`, `scalp`; `hair_buzz` is built, `scalp` with `"lower": 0.15, "offset": 0.005`; `hat_beanie`'s dome has `"cuff": true`, `hat_cap_checker`'s `"panel": true`; `top_hivis` has `lining` with `"sleeves": true` (Tripo painted vest yellow on the hoodie sleeve's side that hung against the vest, which the turned and pushed sleeve shows); `hair_long_wavy` has `push` with `"below": "neck_top"` (its rigid locks hang through the shoulders).
+propose writes the kind's steps: hair `scalp`, hats `dome` (with `"brim": true` when the placed hat reaches 8% of the height ahead of the forehead), glasses `glasses`, tops `sleeves` and `push`, bottoms `legs` and `push`, gloves `hands`; shoes none. Steps for one piece are added by hand: `hair_bob` has `lining`, `closed_back`, `scalp`; `hair_buzz` is built, `scalp` with `"lower": 0.15, "offset": 0.005`; `hat_beanie`'s dome has `"cuff": true`, `hat_cap_checker`'s `"panel": true`; `top_hivis` has `lining` with `"sleeves": true` (Tripo painted vest yellow on the hoodie sleeve's side that hung against the vest, which the turned and pushed sleeve shows); `hair_long_wavy` has `push` with `"below": "neck_top"` (its rigid locks hang through the shoulders); `top_jacket` has `push` with `"hands": false` and `"layer": 0.012`, and then `smooth` (its sleeves are thinner than the toy forearms and hands: pushed clear of them the cuffs crumpled and flared, and each sleeve came out lumpy).
 
-| Step          | Does                                                                                                                          | Parameters (default)                                             |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `scalp`       | a scalp under the hair ([[#Built for the budget]]); on a built piece the scalp alone                                          | `lower` (0), `offset` (0.003)                                    |
-| `lining`      | faces far off the piece's colour recoloured ([[#Repairs]]); with `sleeves`, only the sleeves' faces, against their own colour | `sleeves` (false)                                                |
-| `closed_back` | a patch over an open back ([[#Repairs]])                                                                                      |                                                                  |
-| `dome`        | a hat rebuilt low-poly ([[#Built for the budget]])                                                                            | `brim`, `cuff`, `panel` (all false)                              |
-| `glasses`     | glasses rebuilt low-poly ([[#Built for the budget]])                                                                          |                                                                  |
-| `sleeves`     | sleeves laid onto this body's arms ([[#Per kind]])                                                                            |                                                                  |
-| `legs`        | trouser legs moved onto this body's legs ([[#Per kind]])                                                                      |                                                                  |
-| `push`        | refined and pushed clear of the skin ([[#Penetration]])                                                                       | `below` (none): a landmark height, only what lies below it moves |
-| `hands`       | gloves cut from this body's hands ([[#Per kind]])                                                                             |                                                                  |
+| Step          | Does                                                                                                                          | Parameters (default)                                                                                                                                                                                                                                |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scalp`       | a scalp under the hair ([[#Built for the budget]]); on a built piece the scalp alone                                          | `lower` (0), `offset` (0.003)                                                                                                                                                                                                                       |
+| `lining`      | faces far off the piece's colour recoloured ([[#Repairs]]); with `sleeves`, only the sleeves' faces, against their own colour | `sleeves` (false)                                                                                                                                                                                                                                   |
+| `closed_back` | a patch over an open back ([[#Repairs]])                                                                                      |                                                                                                                                                                                                                                                     |
+| `dome`        | a hat rebuilt low-poly ([[#Built for the budget]])                                                                            | `brim`, `cuff`, `panel` (all false)                                                                                                                                                                                                                 |
+| `glasses`     | glasses rebuilt low-poly ([[#Built for the budget]])                                                                          |                                                                                                                                                                                                                                                     |
+| `sleeves`     | sleeves laid onto this body's arms ([[#Per kind]])                                                                            |                                                                                                                                                                                                                                                     |
+| `legs`        | trouser legs moved onto this body's legs ([[#Per kind]])                                                                      |                                                                                                                                                                                                                                                     |
+| `push`        | refined and pushed clear of the skin ([[#Penetration]])                                                                       | `below` (none): a landmark height, only what lies below it moves; `hands` (true): false keeps the hands and the last quarter of the forearms from pushing; `layer` (0): extra room over the skin, a share of the height, everywhere but on the arms |
+| `smooth`      | the surface relaxed, each vertex halfway to the middle of its neighbours, open rims kept ([[#Penetration]])                   | `rounds` (4)                                                                                                                                                                                                                                        |
+| `hands`       | gloves cut from this body's hands ([[#Per kind]])                                                                             |                                                                                                                                                                                                                                                     |
 
 #### What depends on the body
 
@@ -265,6 +267,10 @@ Skin pokes through where the piece passes under a body sample's skin (a ray goin
 
 Tops and bottoms are pushed (step `push`), and long hair below the neck where its entry says so (`"below": "neck_top"`): what lies above that landmark height neither moves nor counts. The push is local. Each vertex of the piece closer to the skin than 0.6% of the body height, or under it, needs to move out to that clearance, at most 6% of the height. The need spreads to every vertex within 3% of the height, fading to nothing at that distance, and each vertex takes the largest need that reaches it, so the move blends into the cloth around it. A vertex further out than the needy one (an outer shell over its lining) takes at least the need less its height above that vertex beyond the 0.6% clearance, fading along the skin (the distance less the difference in depth): it stays outside the lining, so the lining never comes out through it (the grey smudges on `top_crop_star`'s chest on the female body), while a layer standing well off it, such as a hood or a collar, moves no more than the plain fade. Vertices move along the body's normal averaged over the skin within 3% of the height. For hair and hats nothing ahead of the front of the forehead (2.5% of the height above the eye centres) moves or counts: a thin brim would tear and a fringe would lift into a visor. Tripo's meshes are decimated, with faces wider than a shoulder whose corners clear the skin while the flat face cuts through it, so before each push every edge longer than 1.5% of the height is split (up to four times, UVs interpolated). Refining and pushing repeat up to three times, each round measured afresh, because a move stretches faces and the averaged normal is off the needed direction where the skin curves sharply. The run prints the poke, the largest push and the worst left, with how many skin samples still show through.
 
+`"layer"` on the push keeps room for a garment worn under the piece: the skin counts as that share of the height further out (0.012 is about 2 cm), except on the arms (`fit_core.on_arm`: beyond the plane through the shoulder that halves the angle between the upper arm and the trunk). The jacket needs it: fitted to the skin alone, its hem sat under the waistband of the trousers, worst on the female body, and the chest showed through after smoothing.
+
+Two options exist for a thin sleeve. With `"hands": false` on the push, a vertex whose nearest skin lies past a line a quarter of the forearm above the wrist (`fit_core.wrists`) needs no move, so the cuff keeps its round opening and the hand comes out of it. The step `smooth` after the push then relaxes the surface (`rounds` times, each inner vertex halfway to the middle of its neighbours; the hem, the cuffs and the neckline stay), which evens out the lumps left where each vertex was pushed by its own need. Smoothing pulls the cloth in a little, so the run's `worst left` line is read after it.
+
 ## What intake does
 
 ```sh
@@ -277,7 +283,7 @@ Run it outside the Claude Code sandbox (Blender, `basisu`, ImageMagick). Do the 
 1. Imports the GLB and bakes the node transforms.
 2. Bodies: turns to +X, checks the facing, scales to 1.75 / 1.68 m, stands on the floor. Then finds the [[#Faces|face parts]] (named objects, or else the body's loose shells) and reduces each to at most 24 triangles.
 3. Decimates (collapse) the rest to what the face parts leave of the family budget ([[#Budgets and contract]]).
-4. Unwraps the low mesh into the asset's slot of the shared atlas and bakes Tripo's base colour into it (Cycles, Emit pass, selected to active).
+4. Unwraps the low mesh into the asset's slot of the shared atlas and bakes Tripo's base colour into it (Cycles, Emit pass, selected to active). The painted jacket gets projected UVs instead and nothing is baked ([[#Painted skins]]).
 5. Renames to the contract; the material is white and untextured, so the atlas is never duplicated into 36 files.
 6. Bodies and pieces: fits an 18-bone armature, rigid-segment weights. A piece takes the weights of the nearest point of the body it was fitted on.
 7. Bodies: shape keys. Pieces fitted on the male body: the [[#Female fit|female refit]] `<name>_f.glb`. Pieces are exported with packed vertex data (`quantized`, as for crowd figures), so a piece binds to the body by bone name with its own bind matrices.
@@ -299,15 +305,16 @@ Then `npm run art:check` and commit the GLB, `tools/art/source/character_kit_atl
 
 ### Messages
 
-| Message                                                   | Fix                                                              |
-| --------------------------------------------------------- | ---------------------------------------------------------------- |
-| `not in the Tripo Queue`                                  | rename the file, or add the asset to `QUEUE` in `intake_core.py` |
-| `does not face forward after --facing=X`                  | pass the real facing                                             |
-| `has eye_l, …; needs all of … or none`                    | a face part is missing (painted or fused); regenerate the model  |
-| `spans z …, the hat region is …`, `… wide`, `centre line` | refit the piece on the body                                      |
-| `run intake on body_base_male first`                      | process the body before its pieces                               |
-| `no faces in the bottom zone; a crowd figure needs …`     | a [[#Colour zones\|colour zone]] was not found; see there        |
-| `lacks node` / `lacks material` / `over the … budget`     | the contract is broken; see the tables below                     |
+| Message                                                     | Fix                                                              |
+| ----------------------------------------------------------- | ---------------------------------------------------------------- |
+| `not in the Tripo Queue`                                    | rename the file, or add the asset to `QUEUE` in `intake_core.py` |
+| `top_jacket.glb is missing; run intake on top_jacket first` | `art:skins` reads the shipped jacket: deliver it first           |
+| `does not face forward after --facing=X`                    | pass the real facing                                             |
+| `has eye_l, …; needs all of … or none`                      | a face part is missing (painted or fused); regenerate the model  |
+| `spans z …, the hat region is …`, `… wide`, `centre line`   | refit the piece on the body                                      |
+| `run intake on body_base_male first`                        | process the body before its pieces                               |
+| `no faces in the bottom zone; a crowd figure needs …`       | a [[#Colour zones\|colour zone]] was not found; see there        |
+| `lacks node` / `lacks material` / `over the … budget`       | the contract is broken; see the tables below                     |
 
 ## Texture atlas
 
@@ -317,11 +324,50 @@ One 1,024 px atlas for the character kit (`character_kit`), one for the crowd fi
 | ------ | ----------------------------------- |
 | 320 px | a crowd figure (`crowd` atlas)      |
 | 256 px | the two bodies                      |
-| 160 px | tops, bottoms                       |
+| 160 px | tops (not `top_jacket`), bottoms    |
 | 128 px | hair, hats, shoes (animals: 256 px) |
 | 64 px  | glasses, gloves, beards             |
 
-`atlas_slots` in `intake_core.py` packs them (about 81 % of the kit atlas; the six crowd cells fill 59 % of theirs). Cells are 6 px padded and the bake extends 4 px, so neighbours never bleed. Relief (normal) baking is not part of intake: the character kit ships base colour only.
+`atlas_slots` in `intake_core.py` packs them (the six crowd cells fill 59 % of their atlas). `top_jacket` has no cell: its texture is the skin sheet ([[#Painted skins]]). Cells are 6 px padded and the bake extends 4 px, so neighbours never bleed. Relief (normal) baking is not part of intake: the character kit ships base colour only.
+
+## Painted skins
+
+The five jackets (blazer, bomber, crop jacket, tweed jacket, varsity) are one model, `top_jacket`, a plain waist-length jacket with a low band collar, and one painted **skin** each. The game picks the skin by the worn piece and multiplies it by the item's colour ([[Persona#Kit files]]). A new jacket is a new painting, not a new model.
+
+`shared/src/skins.json` is the single source for both sides: the `model`, the `sheet` name, its number of `rows` and the `pieces`, in row order. `intake_core.py` reads it (`SKINS`, `PAINTED`) and so does `shared/src/persona.ts`.
+
+**The model.** `top_jacket` is fitted and delivered like any top (450 triangles, both bodies). Intake gives it no atlas cell and bakes nothing (`projected` in `intake.py`):
+
+- Every face takes the front view or the back view: the sign of its normal along the body's forward axis, after three rounds of averaging with the faces it shares an edge with (`skin_sides`). Decided face by face, the seam between the two views zigzagged under the arms and along the sleeves; averaged, it is one line round the silhouette.
+- A corner's UV is where a camera straight ahead of that view sees it (`skin_uv`): the front view fills the left half of the row and the back view the right half, mirrored as it looks from behind. The model's bounds sit 6 texels inside each half. The UVs span one whole row, 0 to 1 both ways; the game narrows the texture to the row.
+- All faces are the tinted `top` material. The file carries no `zones` marker.
+- The female file uses the same rule on the female fit, so one painting serves both bodies.
+
+**The sheet.** `tools/art/source/character_jackets.png` is 1,024 × 2,048 px: 6 rows of 2 views, each view 512 × 341 px. Row order is `pieces` in `skins.json`; the sixth row is free. It ships as `client/public/textures/character_jackets-{1024,512,256}.ktx2` (the number is the width; the height is twice that).
+
+**Painting a skin** (`tools/art/skins.py`, Blender, run outside the sandbox):
+
+```sh
+npm run art:skins -- refs <dir>
+npm run art:skins -- bake top_bomber <front.png> <back.png>
+```
+
+1. `refs` renders the shipped `top_jacket.glb`, plain grey on white, from straight ahead (`front.png`) and from straight behind (`back.png`), framed exactly as a half row reads it.
+2. An image model repaints each view as the jacket (Codex; the front first, then the back with the finished front attached so the two match). The brief: greys only, the main cloth one even light grey, every detail clearly darker and bold enough to survive 256 px, the outline unchanged, the background pure white, the design mirrored left to right. A detail on one sleeve only lands on the wrong arm in one of the views.
+3. `bake` writes the two paintings into the piece's row and encodes the three KTX2 files:
+   - **Seated on the model:** the painting's subject (everything darker than 0.9 against the white background) is cut out by its bounds and resized onto the bounds of the model in that view, so a repaint the image model shifted or rescaled a little still lands on the model.
+   - **Neutral:** the luminance is scaled so its median over the model is 0.8, like a baked piece's tinted zone, so an olive bomber and an olive T-shirt are the same olive.
+   - **Trimmed and flooded:** only texels that are both on the model and on the painting's subject count as painted, less a rim of 4 texels where the outline blends into the white background. Every other texel takes the nearest painted texel of its own row. So the background never bleeds onto an edge, and a face edge-on to the view (a flank, the side of a sleeve) continues the cloth and the bands beside it instead of a smeared rim.
+
+The paintings themselves are not committed: like the atlas, the sheet PNG holds every earlier bake, and baking one piece changes only its row.
+
+> [!warning] After changing the model
+> The skins are painted on the outline of the shipped `top_jacket.glb`. After a new raw model, a changed placement or a changed step, render `refs` again and look at every skin on the figure: a shifted hem or cuff needs the skins repainted. A small change of width does not: the bake seats each painting on the new outline and floods what it does not cover.
+
+> [!info] Limits of a multiplied grey
+> The game multiplies the skin by one colour, so a skin cannot hold a second colour or anything lighter than the cloth: stripes, lapels and trims are darker shades of the item's colour. Faces that run edge-on to both views (under the arms, the sides of the trunk and sleeves) show the cloth at the outline stretched sideways: plain cloth and level bands carry on, a slanted detail there smears.
+
+`npm run art:check` fails when a listed piece's front or back holds only the unbaked fill colour, or when the UVs of `top_jacket.glb` or `top_jacket_f.glb` leave the row (`checkSkins` in `check.ts`).
 
 ## Budgets and contract
 

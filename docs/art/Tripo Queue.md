@@ -34,28 +34,28 @@ Taxiworld targets phones, so whatever can be baked is baked:
 > [!info] Cab atlas import
 > Export a neutral base-colour atlas on UV0 for paint surfaces. The selected paint colour multiplies the atlas. Use a single shared atlas for remote instancing. Authored roughness and normal maps are used on the close rig; remote batches carry the base-colour atlas and tint. The current Hackney uses a temporary projected finish until the authored UVs and maps arrive.
 
-## 2. Character kit (45)
+## 2. Character kit (41)
 
 The kit is for players: the driver, rivals, the persona editor and the badge. Characters are fully customisable: face, skin, hair and clothing are separate pieces on a base body. The crowd does not use the kit; it has its own whole figures ([[#4. Crowd figures (6)]]). The current pedestrian budget is ≤ 600 tris for a whole assembled figure. Suggested split: body 300, hair 80, top 100, bottom 70, shoes 30, one accessory 20.
 
-| Group       | Assets                                                                                                                                                                  |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Bodies (2)  | `body_base_male`, `body_base_female`                                                                                                                                    |
-| Hair (8)    | `hair_neat`, `hair_spiky`, `hair_tousled`, `hair_ponytail`, `hair_bob`, `hair_buzz`, `hair_curly`, `hair_long_wavy`                                                     |
-| Hats (4)    | `hat_flat_cap`, `hat_cap_plain`, `hat_cap_checker`, `hat_beanie`                                                                                                        |
-| Glasses (3) | `glasses_sunglasses`, `glasses_rimmed`, `glasses_heart`                                                                                                                 |
-| Tops (11)   | `top_tshirt`, `top_open_shirt`, `top_crop_jacket`, `top_bomber`, `top_tank`, `top_hoodie`, `top_crop_star`, `top_blazer`, `top_tweed_jacket`, `top_hivis`, `top_oxford` |
-| Bottoms (5) | `bottom_jeans`, `bottom_cargo`, `bottom_chinos`, `bottom_denim_shorts`, `bottom_pleated_skirt`                                                                          |
-| Shoes (4)   | `shoes_lightning`, `shoes_sneakers`, `shoes_dress`, `shoes_boots`                                                                                                       |
-| Gloves (1)  | `gloves_fingerless`                                                                                                                                                     |
-| Beards (7)  | `beard_moustache`, `beard_goatee`, `beard_chin`, `beard_short`, `beard_full`, `beard_long`, `beard_braid`                                                               |
+| Group       | Assets                                                                                                              |
+| ----------- | ------------------------------------------------------------------------------------------------------------------- |
+| Bodies (2)  | `body_base_male`, `body_base_female`                                                                                |
+| Hair (8)    | `hair_neat`, `hair_spiky`, `hair_tousled`, `hair_ponytail`, `hair_bob`, `hair_buzz`, `hair_curly`, `hair_long_wavy` |
+| Hats (4)    | `hat_flat_cap`, `hat_cap_plain`, `hat_cap_checker`, `hat_beanie`                                                    |
+| Glasses (3) | `glasses_sunglasses`, `glasses_rimmed`, `glasses_heart`                                                             |
+| Tops (7)    | `top_tshirt`, `top_open_shirt`, `top_tank`, `top_hoodie`, `top_crop_star`, `top_hivis`, `top_jacket`                |
+| Bottoms (5) | `bottom_jeans`, `bottom_cargo`, `bottom_chinos`, `bottom_denim_shorts`, `bottom_pleated_skirt`                      |
+| Shoes (4)   | `shoes_lightning`, `shoes_sneakers`, `shoes_dress`, `shoes_boots`                                                   |
+| Gloves (1)  | `gloves_fingerless`                                                                                                 |
+| Beards (7)  | `beard_moustache`, `beard_goatee`, `beard_chin`, `beard_short`, `beard_full`, `beard_long`, `beard_braid`           |
 
 Beards are for the male body only: intake writes no female file for them ([[Model Delivery#Female fit]]). Each is one piece of at most 150 triangles in a 64 px atlas cell, material `beard`, placed by hand on the `skull` anchor ([[Model Delivery#Placements]]) and tinted like hair with a colour of its own.
 
 Not Tripo: `face_features` is a decal sheet for the face texture, and skin is a tint.
 
-> [!question] Gap: the four carried-over tops
-> `top_blazer`, `top_tweed_jacket`, `top_hivis` and `top_oxford` match the outfit cosmetics that migration 009 turns into tops. The boards `driver_outfit_blazer`, `_tweed`, `_hivis` and `_oxford` show whole figures, so the tops have no garment board of their own. Either draw four garment boards with Codex (cheap) or cut the tops out of whole-figure Tripo models (more Blender work). Until they are delivered, `intake_standin.py` ships a stand-in for each.
+> [!info] One jacket, five skins
+> `top_jacket` is a plain waist-length jacket with a low band collar. The game's five jackets (`top_blazer`, `top_bomber`, `top_crop_jacket`, `top_tweed_jacket`, `top_oxford`) are that model with a painted skin each, so they are not Tripo assets: a new jacket is a new painting ([[Model Delivery#Painted skins]]). The four tops that came from the old outfit cosmetics are covered this way (blazer, tweed, varsity) or by a model of their own (`top_hivis`, a Tripo delivery fitted like the other tops). No stand-in ships for any top.
 
 The five driver boards (`driver` and the four `driver_outfit_*`) are assembly references: they show which kit pieces make each named character. They are not Tripo inputs. The six `ped_*` boards are Tripo inputs now, not only assembly references: each one becomes a whole crowd figure ([[#4. Crowd figures (6)]]).
 
