@@ -150,7 +150,7 @@ describe("party hello", () => {
     it("refuses to join", async () => {
       const host = await guest("Hosty");
       const code = await newParty(host.token);
-      const client = await joinParty(host.token, code, "bus");
+      const client = await joinParty(host.token, code, "pickup");
       expect(await client.next("error")).toEqual({
         t: "error",
         code: "carLocked",
