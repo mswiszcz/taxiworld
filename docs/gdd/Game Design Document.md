@@ -375,7 +375,7 @@ Detail: [[Art Direction]], [[Game Feel]], [[UI and VFX]], [[Vehicles and Charact
 
 ## Audio
 
-- **Original music only.** No licensed tracks and no sound-alikes of specific songs or bands. Energetic, upbeat arcade music.
+- **Original music only.** No licensed tracks and no sound-alikes of specific songs or bands. The style is original instrumental British indie garage rock: cocky, deadpan, steady tempo. See [[Music Direction]].
 - Music sits under the action and ducks for the big moments (pickup horn, drop-off ka-ching, GO!, grade slam).
 - Every style action has a sound: engine, tyre screech on drifts, nitro whoosh, landing thud, coin ding rising with a streak, crunch on smashes, ka-ching on delivery.
 - Current sound recipes: [[Game Feel#Audio]].
