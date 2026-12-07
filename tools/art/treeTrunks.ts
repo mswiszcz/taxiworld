@@ -19,6 +19,7 @@ export interface BarkVertices {
 const MAX_GAP = 0.02;
 const FOOT = 0.5;
 const CROWN_TOP_SHARE = 0.9;
+const MIN_SINK = 0.05;
 
 export function checkCrownSupport(name: string, { heights, tint }: BarkVertices): string[] {
   if (!tint) return [];
@@ -31,6 +32,16 @@ export function checkCrownSupport(name: string, { heights, tint }: BarkVertices)
   const gap = crownBottom - barkTop;
   if (crownBottom === Infinity || gap <= MAX_GAP) return [];
   return [`${name}.glb: the crown starts ${gap.toFixed(2)} m above the highest bark, so it floats`];
+}
+
+export function checkTrunkFoot(name: string, { heights, tint }: BarkVertices): string[] {
+  if (!tint) return [];
+  let foot = Infinity;
+  for (let i = 0; i < heights.length; i++) {
+    if (tint[i] === 0) foot = Math.min(foot, heights[i]!);
+  }
+  if (foot === Infinity || foot <= -MIN_SINK) return [];
+  return [`${name}.glb: the trunk foot ends ${foot.toFixed(2)} m from the ground, so the tree floats`];
 }
 
 export function barkVertices(meshes: readonly Mesh[]): BarkVertices {
@@ -50,7 +61,10 @@ export function barkVertices(meshes: readonly Mesh[]): BarkVertices {
 }
 
 export function checkTrunks(meshesOf: (name: string) => readonly Mesh[]): string[] {
-  return TREE_MODELS.flatMap((name) => checkCrownSupport(name, barkVertices(meshesOf(name))));
+  return TREE_MODELS.flatMap((name) => {
+    const bark = barkVertices(meshesOf(name));
+    return [...checkCrownSupport(name, bark), ...checkTrunkFoot(name, bark)];
+  });
 }
 
 export function checkBark(name: string, { heights, tint }: BarkVertices): string[] {
