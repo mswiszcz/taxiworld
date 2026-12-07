@@ -51,7 +51,8 @@ import {
   DONE_CUES,
   isPanel,
   menuView,
-  openMenu,
+  enterCategory,
+  plateDraft,
   step,
   type Category,
   type Chip,
@@ -63,16 +64,10 @@ import {
   type Tile,
 } from "../game/garageMenu.ts";
 import { platform } from "../platform/index.ts";
+import type { SafeArea } from "../render/showroomShots.ts";
 import { GameAudio } from "../play/gameAudio.ts";
 import { el, setText } from "./dom.ts";
 import "./garage.css";
-
-export interface SafeArea {
-  left: number;
-  right: number;
-  top: number;
-  bottom: number;
-}
 
 export interface GarageOptions {
   session: Session | undefined;
@@ -273,7 +268,7 @@ export function garage({
   let shop: ShopState = EMPTY_SHOP;
   let loaded = false;
   let busy = false;
-  let menu: MenuState = openMenu(context());
+  let menu: MenuState = enterCategory(context());
   let shownPanel: PanelCategory | undefined;
   let challenges: Promise<ChallengesResponse> | undefined;
   let passport: Promise<PassportResponse> | undefined;
@@ -281,6 +276,7 @@ export function garage({
   let lastTryOn: string | undefined;
   let lastFocus: GarageFocus | undefined;
   let lastInsets = "";
+  let shownPlate: string | null | undefined;
   let shownBalance = 0;
   let balanceFrame = 0;
   let stamp: { key: string; word: string } | undefined;
@@ -439,12 +435,12 @@ export function garage({
     "dialog",
     { class: "garage-dialog", "aria-labelledby": "garage-title" },
     stage,
-    top,
-    cta,
     rail,
     status,
     shopRegion,
     panel,
+    cta,
+    top,
     hints,
   );
 
@@ -574,7 +570,7 @@ export function garage({
     } finally {
       setBusy(false);
       showBalance();
-      render();
+      if (dialog.open) render();
     }
   }
 
@@ -636,6 +632,7 @@ export function garage({
     menu = result.state;
     if (result.cues.includes("fail")) setText(status, action.textContent ?? "");
     const view = render();
+    onFocus(view.focus);
     if (view.horn) audio?.sound.setHorn(view.horn);
     play(result.cues);
     if (keep) navigationOwner(view).focus({ preventScroll: true });
@@ -656,6 +653,7 @@ export function garage({
       tab.classList.toggle("is-locked", entry.locked);
       tab.classList.toggle("is-active", selected && view.level === "rail");
     });
+    scrollInto(rail, railTabs[CATEGORIES.indexOf(view.category)]!);
     const label = `garage-tab-${view.category}`;
     shopRegion.setAttribute("aria-labelledby", label);
     panel.setAttribute("aria-labelledby", label);
@@ -745,7 +743,7 @@ export function garage({
   }
 
   function scrollInto(container: HTMLElement, child: HTMLElement): void {
-    const left = child.offsetLeft - container.offsetLeft;
+    const left = child.offsetLeft;
     const right = left + child.offsetWidth;
     const pad = 24;
     if (left - pad < container.scrollLeft) container.scrollLeft = Math.max(0, left - pad);
@@ -830,7 +828,8 @@ export function garage({
       action.textContent = ACTION_VERBS[verb];
       action.setAttribute("aria-label", `${ACTION_VERBS[verb]} ${target}`);
       action.classList.toggle("is-short", false);
-      action.removeAttribute("aria-disabled");
+      if (busy) action.setAttribute("aria-disabled", "true");
+      else action.removeAttribute("aria-disabled");
     } else if (verb === "short") {
       const tile = view.focused!;
       action.hidden = false;
@@ -841,13 +840,15 @@ export function garage({
     } else {
       action.hidden = true;
     }
-    action.disabled = busy;
   }
 
   function renderPlate(): void {
-    if (document.activeElement !== plateInput) plateInput.value = shop.plate ?? "";
+    plateInput.value = plateDraft(plateInput.value, shop.plate, shownPlate);
+    shownPlate = shop.plate;
     plateInput.disabled = !token;
-    plateSave.disabled = busy || !token;
+    plateSave.disabled = !token;
+    if (busy) plateSave.setAttribute("aria-disabled", "true");
+    else plateSave.removeAttribute("aria-disabled");
     setText(
       plateHint,
       !token
@@ -996,6 +997,8 @@ export function garage({
   }
 
   function render(): MenuView {
+    const held = document.activeElement;
+    const heldChip = [...chipRow.children].indexOf(held as Element);
     const ctx = context();
     const view = menuView(ctx, menu);
     setText(cabName, CARS[ctx.car].name);
@@ -1007,7 +1010,15 @@ export function garage({
     renderCard(view.level === "strip" ? view : menuView(ctx, { ...menu, level: "strip" }));
     emit(view);
     requestAnimationFrame(measure);
+    keepFocus(held, chipRow.children[heldChip] as HTMLElement | undefined, view);
     return view;
+  }
+
+  function keepFocus(held: Element | null, chip: HTMLElement | undefined, view: MenuView): void {
+    if (!dialog.open || dialog.contains(document.activeElement)) return;
+    (chip ?? (held instanceof HTMLElement ? held : undefined))?.focus({ preventScroll: true });
+    if (!dialog.contains(document.activeElement))
+      navigationOwner(view).focus({ preventScroll: true });
   }
 
   function visibleRect(element: HTMLElement): DOMRect | undefined {
@@ -1016,7 +1027,7 @@ export function garage({
   }
 
   function measure(): void {
-    if (!dialog.open) return;
+    if (!dialog.open || dialog.classList.contains("is-entering")) return;
     const width = window.innerWidth;
     const height = window.innerHeight;
     const railRect = visibleRect(rail);
@@ -1030,7 +1041,7 @@ export function garage({
     const below = sides.filter((rect) => !side.includes(rect)).map((rect) => rect.top);
     const topRects = [top, cta].map((element) => element && visibleRect(element));
     const fraction = (value: number, total: number) =>
-      Math.round(Math.min(1, Math.max(0, value / total)) * 1000) / 1000;
+      Math.round(Math.min(1, Math.max(0, value / total)) * 100) / 100;
     const insets: SafeArea = {
       left: fraction(vertical ? railRect.right : 0, width),
       right: fraction(
@@ -1054,7 +1065,8 @@ export function garage({
     event.preventDefault();
     if (!token) return;
     const auth = token;
-    void run(() => savePlate(auth, plateInput.value), "Plate saved.", DONE_CUES.plate);
+    const plate = plateInput.value;
+    void run(() => savePlate(auth, plate), "Plate saved.", DONE_CUES.plate);
   });
 
   dialog.addEventListener("keydown", (event) => {
@@ -1066,10 +1078,6 @@ export function garage({
       return apply("back");
     }
     if (typing || event.altKey || event.ctrlKey || event.metaKey) return;
-    if (event.key === "Tab" && target === strip && menuView(context(), menu).chips.length > 1) {
-      event.preventDefault();
-      return apply(event.shiftKey ? "prevChip" : "nextChip");
-    }
     if (event.key === "Enter" && target !== dialog && isNavigation(target)) {
       event.preventDefault();
       return apply("act");
@@ -1084,10 +1092,6 @@ export function garage({
     apply("back");
   });
 
-  function onResize(): void {
-    measure();
-  }
-
   entry.addEventListener("click", () => {
     challenges = undefined;
     passport = undefined;
@@ -1095,11 +1099,12 @@ export function garage({
     lastTryOn = undefined;
     lastFocus = undefined;
     lastInsets = "";
+    shownPlate = undefined;
     setText(status, "");
     dialog.returnValue = "";
     audio = new GameAudio();
     audio.start();
-    menu = openMenu(context(), menu.category);
+    menu = enterCategory(context(), menu.category);
     shownBalance = shop.balance;
     setText(balance, balanceText(shop.balance));
     if (preview?.parentNode) {
@@ -1111,21 +1116,23 @@ export function garage({
     dialog.showModal();
     if (previewHome) onShowroom(true);
     navigationOwner(view).focus();
-    window.addEventListener("resize", onResize);
+    window.addEventListener("resize", measure);
   });
   dialog.addEventListener("animationend", (event) => {
-    if (event.target === rail) dialog.classList.remove("is-entering");
+    if (event.target !== rail) return;
+    dialog.classList.remove("is-entering");
+    measure();
   });
   close.addEventListener("click", () => dialog.close());
   dialog.addEventListener("close", () => {
-    window.removeEventListener("resize", onResize);
+    window.removeEventListener("resize", measure);
     cancelAnimationFrame(balanceFrame);
     clearStamp();
     onTryOn(undefined);
     if (preview && previewHome) {
-      onShowroom(false);
       previewHome.parent.insertBefore(preview, previewHome.next);
       previewHome = undefined;
+      onShowroom(false);
     }
     audio?.dispose();
     audio = undefined;

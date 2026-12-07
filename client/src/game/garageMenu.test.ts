@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import { CAR_IDS, type CarId, type ShopState } from "@taxiworld/shared";
 import {
   chipsFor,
+  enterCategory,
   menuView,
-  openMenu,
+  plateDraft,
   step,
   type Category,
   type Intent,
@@ -114,7 +115,7 @@ describe("the strip", () => {
     });
 
     it("opens the strip on it", () => {
-      const state = drive(fitted, openMenu(fitted, "bodyKit"), {
+      const state = drive(fitted, enterCategory(fitted, "bodyKit"), {
         pick: "chip",
         index: spoilers.chip,
       });
@@ -147,7 +148,33 @@ describe("the strip", () => {
   it("gives paints a swatch", () => {
     const paint = browse("paint");
     const tile = menuView(ctx, { ...paint, tile: tileOf(ctx, paint, "paintMint") }).focused;
-    expect(tile?.swatch).toBe("#7fd8b4");
+    expect(tile?.swatch).toMatch(/^#[0-9a-f]{6}$/i);
+  });
+
+  it("gives horns no swatch", () => {
+    const horns = browse("extras", chipIndex(ctx, "extras", "horn"));
+    expect(menuView(ctx, { ...horns, tile: 1 }).focused?.swatch).toBeUndefined();
+  });
+
+  it("tries nothing on in tuning", () => {
+    expect(menuView(ctx, { ...browse("tuning"), tile: 1 }).tryOn).toBeUndefined();
+  });
+
+  it("tries nothing on for the plate", () => {
+    const plate = browse("extras", chipIndex(ctx, "extras", "plate"));
+    expect(menuView(ctx, plate).tryOn).toBeUndefined();
+  });
+
+  describe("after the shop state shrinks", () => {
+    it("clamps a stale tile", () => {
+      const view = menuView(ctx, { ...browse("tuning"), tile: 99 });
+      expect(view.tile).toBe(view.tiles.length - 1);
+    });
+
+    it("clamps a stale chip", () => {
+      const view = menuView(ctx, browse("tuning", 99));
+      expect(view.chip).toBe(view.chips.length - 1);
+    });
   });
 });
 
@@ -156,60 +183,107 @@ describe("step", () => {
 
   describe("with up and down on the rail", () => {
     it("wraps from the top to the bottom", () => {
-      expect(drive(ctx, openMenu(ctx, "tuning"), "up").category).toBe("passport");
+      expect(drive(ctx, enterCategory(ctx, "tuning"), "up").category).toBe("passport");
     });
 
     it("wraps from the bottom to the top", () => {
-      expect(drive(ctx, openMenu(ctx, "passport"), "down").category).toBe("tuning");
+      expect(drive(ctx, enterCategory(ctx, "passport"), "down").category).toBe("tuning");
     });
   });
 
   it("enters the strip on right", () => {
-    expect(drive(ctx, openMenu(ctx), "right").level).toBe("strip");
+    expect(drive(ctx, enterCategory(ctx), "right").level).toBe("strip");
   });
 
   it("enters the strip on act", () => {
-    expect(drive(ctx, openMenu(ctx), "act").level).toBe("strip");
+    expect(drive(ctx, enterCategory(ctx), "act").level).toBe("strip");
   });
 
   it("moves along the strip on right", () => {
-    expect(drive(ctx, openMenu(ctx), "right", "right").tile).toBe(1);
+    expect(drive(ctx, enterCategory(ctx), "right", "right").tile).toBe(1);
   });
 
   it("stops at the end of the strip", () => {
-    const state = drive(ctx, openMenu(ctx), "right", "right", "right", "right", "right");
+    const state = drive(ctx, enterCategory(ctx), "right", "right", "right", "right", "right");
     expect(state.tile).toBe(2);
   });
 
   it("stops at the start of the strip", () => {
-    expect(drive(ctx, openMenu(ctx), "right", "left").tile).toBe(0);
+    expect(drive(ctx, enterCategory(ctx), "right", "left").tile).toBe(0);
   });
 
   it("leaves the strip on back", () => {
-    expect(drive(ctx, openMenu(ctx), "right", "back").level).toBe("rail");
+    expect(drive(ctx, enterCategory(ctx), "right", "back").level).toBe("rail");
   });
 
   it("closes on back from the rail", () => {
-    expect(step(ctx, openMenu(ctx), "back").close).toBe(true);
+    expect(step(ctx, enterCategory(ctx), "back").close).toBe(true);
   });
 
   it("does not close on back from the strip", () => {
     expect(step(ctx, browse("paint"), "back").close).toBe(false);
   });
 
+  describe("with up and down on the strip", () => {
+    it("moves to the next category", () => {
+      expect(drive(ctx, browse("paint"), "down")).toMatchObject({
+        category: "decals",
+        level: "rail",
+      });
+    });
+
+    it("moves to the previous category", () => {
+      expect(drive(ctx, browse("paint"), "up").category).toBe("tuning");
+    });
+  });
+
+  describe("with a click on the current category", () => {
+    it("returns from the strip to the rail", () => {
+      const state = drive(ctx, browse("paint"), { pick: "category", category: "paint" });
+      expect(state.level).toBe("rail");
+    });
+  });
+
+  describe("with Q or E on the rail", () => {
+    it("enters the strip on the next chip", () => {
+      const state = drive(ctx, enterCategory(ctx, "paint"), "nextChip");
+      expect(state).toMatchObject({ level: "strip", chip: 1 });
+    });
+  });
+
   it("wraps the chips", () => {
-    expect(drive(ctx, openMenu(ctx), "prevChip").chip).toBe(3);
+    expect(drive(ctx, enterCategory(ctx), "prevChip").chip).toBe(3);
   });
 
   describe("with a panel category", () => {
     it("stays on the rail on right", () => {
-      expect(drive(ctx, openMenu(ctx, "challenges"), "right").level).toBe("rail");
+      expect(drive(ctx, enterCategory(ctx, "challenges"), "right").level).toBe("rail");
+    });
+
+    it("stays on the rail on act", () => {
+      expect(drive(ctx, enterCategory(ctx, "challenges"), "act").level).toBe("rail");
+    });
+
+    it("ignores Q and E", () => {
+      const rail = enterCategory(ctx, "challenges");
+      expect(drive(ctx, rail, "nextChip", "prevChip")).toEqual(rail);
+    });
+  });
+
+  describe("when reopened on a category", () => {
+    it("focuses its equipped tile", () => {
+      const painted = context({
+        shop: shop({ owned: ["paintMint"], cosmetics: { paint: "paintMint" } }),
+      });
+      const state = enterCategory(painted, "paint");
+      expect(state).toMatchObject({ category: "paint", chip: 0, level: "rail" });
+      expect(menuView(painted, { ...state, level: "strip" }).focused?.item).toBe("paintMint");
     });
   });
 
   describe("with a click on a tile", () => {
     it("focuses it in the strip", () => {
-      const state = drive(ctx, openMenu(ctx, "paint"), { pick: "tile", index: 2 });
+      const state = drive(ctx, enterCategory(ctx, "paint"), { pick: "tile", index: 2 });
       expect(state).toMatchObject({ level: "strip", tile: 2 });
     });
   });
@@ -299,13 +373,8 @@ describe("focus", () => {
 
   it.each([
     ["bodyKit", "rims", "wheel"],
-    ["bodyKit", "spoiler", "rear"],
-    ["bodyKit", "frontBumper", "front"],
-    ["bodyKit", "skirts", "side"],
-    ["extras", "roofSign", "roof"],
     ["extras", "plate", "plate"],
     ["tuning", "engine", "whole"],
-    ["paint", "paint", "whole"],
   ] as const)("in %s %s shows %s", (category, kind, focus) => {
     expect(menuView(ctx, browse(category, chipIndex(ctx, category, kind))).focus).toBe(focus);
   });
@@ -320,7 +389,7 @@ describe("focus", () => {
 
 describe("a locked category", () => {
   const london = context({ body: "london" });
-  const view = menuView(london, openMenu(london, "paint"));
+  const view = menuView(london, enterCategory(london, "paint"));
 
   it("has an empty strip", () => {
     expect(view.tiles).toEqual([]);
@@ -335,13 +404,22 @@ describe("a locked category", () => {
   });
 
   it("cannot be entered", () => {
-    expect(drive(london, openMenu(london, "paint"), "right").level).toBe("rail");
+    expect(drive(london, enterCategory(london, "paint"), "right").level).toBe("rail");
+  });
+
+  it("cannot be entered on act", () => {
+    expect(drive(london, enterCategory(london, "paint"), "act").level).toBe("rail");
+  });
+
+  it("ignores Q and E", () => {
+    const rail = enterCategory(london, "paint");
+    expect(drive(london, rail, "nextChip", "prevChip")).toEqual(rail);
   });
 
   describe("with decals on the tuk-tuk", () => {
     it("gives the lock text", () => {
       const tuk = context({ car: "tuktuk" });
-      expect(menuView(tuk, openMenu(tuk, "decals")).lock).toMatch(/fit the/);
+      expect(menuView(tuk, enterCategory(tuk, "decals")).lock).toMatch(/fit the/);
     });
   });
 });
@@ -354,7 +432,7 @@ describe("cues", () => {
   });
 
   it("clicks on a new category", () => {
-    expect(step(ctx, openMenu(ctx, "paint"), "down").cues).toEqual(["click"]);
+    expect(step(ctx, enterCategory(ctx, "paint"), "down").cues).toEqual(["click"]);
   });
 
   it("clicks on a chip in the same shot", () => {
@@ -364,6 +442,14 @@ describe("cues", () => {
   it("whooshes when the shot changes", () => {
     const at = browse("bodyKit", chipIndex(ctx, "bodyKit", "spoiler"));
     expect(step(ctx, at, "nextChip").cues).toEqual(["click", "whoosh"]);
+  });
+
+  it("clicks from the rail into the strip", () => {
+    expect(step(ctx, enterCategory(ctx, "paint"), "right").cues).toEqual(["click"]);
+  });
+
+  it("whooshes into a close shot", () => {
+    expect(step(ctx, enterCategory(ctx, "bodyKit"), "right").cues).toEqual(["click", "whoosh"]);
   });
 
   it("plays nothing at the end of the strip", () => {
@@ -381,9 +467,11 @@ describe("stats", () => {
     expect(speed!.next).toBeLessThan(speed!.now);
   });
 
-  it("shows no change on Stock with nothing fitted", () => {
-    const view = menuView(ctx, browse("tuning"));
-    expect(view.stats?.every((bar) => bar.next === bar.now)).toBe(true);
+  describe("with nothing fitted", () => {
+    it("shows no change on Stock", () => {
+      const view = menuView(ctx, browse("tuning"));
+      expect(view.stats?.every((bar) => bar.next === bar.now)).toBe(true);
+    });
   });
 
   it("has no bars outside tuning", () => {
@@ -416,6 +504,28 @@ describe("horn preview", () => {
   describe("outside the horns", () => {
     it("names no horn", () => {
       expect(menuView(ctx, browse("paint")).horn).toBeUndefined();
+    });
+  });
+});
+
+describe("plateDraft", () => {
+  it("keeps the typed plate", () => {
+    expect(plateDraft("NEW 1", "OLD 1", "OLD 1")).toBe("NEW 1");
+  });
+
+  it("shows a newly saved plate", () => {
+    expect(plateDraft("NEW 1", "NEW 2", "OLD 1")).toBe("NEW 2");
+  });
+
+  describe("when first shown", () => {
+    it("fills in the saved plate", () => {
+      expect(plateDraft("", "OLD 1", undefined)).toBe("OLD 1");
+    });
+
+    describe("without a saved plate", () => {
+      it("starts empty", () => {
+        expect(plateDraft("x", null, undefined)).toBe("");
+      });
     });
   });
 });

@@ -21,7 +21,7 @@ import {
 import type { Cue } from "../audio/sound.ts";
 import { HORN_VARIANTS, type HornVariant } from "./cabLook.ts";
 import { carStats, type CarStats } from "./carStats.ts";
-import { itemView, shopCosmetics, STYLE_TABS, styleLock, type ItemView } from "./garage.ts";
+import { itemView, shopCosmetics, STYLE_TABS, styleLock, tryOn, type ItemView } from "./garage.ts";
 import type { GarageFocus } from "./garageFocus.ts";
 
 export const CATEGORIES = [
@@ -197,7 +197,7 @@ function swatchOf(id: CosmeticId): string | undefined {
   return /#[0-9a-f]{6}$/i.exec(cosmetic.value)?.[0];
 }
 
-export function tilesFor(context: MenuContext, chip: Chip | undefined): Tile[] {
+function tilesFor(context: MenuContext, chip: Chip | undefined): Tile[] {
   if (!chip || chip.type === "plate") return [];
   const equipped = equippedIn(context, chip);
   const items: ShopItemId[] =
@@ -222,13 +222,9 @@ function equippedTile(tiles: Tile[]): number {
   );
 }
 
-function enterCategory(context: MenuContext, category: Category): MenuState {
+export function enterCategory(context: MenuContext, category: Category = "tuning"): MenuState {
   const tiles = tilesFor(context, chipsFor(context, category)[0]);
   return { category, chip: 0, tile: equippedTile(tiles), level: "rail" };
-}
-
-export function openMenu(context: MenuContext, category: Category = "tuning"): MenuState {
-  return enterCategory(context, category);
 }
 
 function chipFocus(chip: Chip | undefined): GarageFocus {
@@ -243,10 +239,8 @@ function withoutKind(loadout: CosmeticLoadout, kind: CosmeticKind): CosmeticLoad
 
 function tryOnFor(context: MenuContext, chip: Chip | undefined, tile: Tile | undefined) {
   if (chip?.type !== "cosmetic" || !tile) return undefined;
-  const loadout = shopCosmetics(context.shop, context.car);
-  return tile.item
-    ? { ...loadout, [chip.kind]: tile.item as CosmeticId }
-    : withoutKind(loadout, chip.kind);
+  if (tile.item) return tryOn(context.shop, context.car, tile.item as CosmeticId);
+  return withoutKind(shopCosmetics(context.shop, context.car), chip.kind);
 }
 
 function statsFor({ shop, car }: MenuContext, chip: Chip | undefined, tile: Tile | undefined) {
@@ -375,6 +369,14 @@ function next(context: MenuContext, state: MenuState, intent: Intent): MenuState
     case "back":
       return { ...state, level: "rail" };
   }
+}
+
+export function plateDraft(
+  draft: string,
+  saved: string | null,
+  shown: string | null | undefined,
+): string {
+  return saved === shown ? draft : (saved ?? "");
 }
 
 function hornOf(chip: Chip | undefined, tile: Tile | undefined): HornVariant | undefined {

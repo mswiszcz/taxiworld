@@ -49,6 +49,7 @@ export class ShowroomCamera {
   private rest: Orbit;
   private shotDistance: number;
   private idle = 0;
+  private dragged = false;
   private readonly obstacle = new Box3();
 
   constructor(shot: PreviewShot, cab: Box3) {
@@ -71,12 +72,22 @@ export class ShowroomCamera {
     return eyeOf(this.orbit, out);
   }
 
+  get moved(): boolean {
+    return this.dragged;
+  }
+
   aim(shot: PreviewShot, cut: boolean): void {
-    const to = orbitOf(shot);
-    this.shotDistance = to.distance;
     this.idle = 0;
-    this.glide = cut ? undefined : { from: this.orbit, to, elapsed: 0, duration: GLIDE_SECONDS };
-    this.rest = to;
+    this.dragged = false;
+    this.go(shot, cut);
+  }
+
+  reframe(shot: PreviewShot, cut: boolean): void {
+    if (!this.dragged) this.go(shot, cut);
+  }
+
+  nudge(): void {
+    this.idle = 0;
   }
 
   drag(dx: number, dy: number): void {
@@ -106,10 +117,18 @@ export class ShowroomCamera {
     }
   }
 
+  private go(shot: PreviewShot, cut: boolean): void {
+    const to = orbitOf(shot);
+    this.shotDistance = to.distance;
+    this.glide = cut ? undefined : { from: this.orbit, to, elapsed: 0, duration: GLIDE_SECONDS };
+    this.rest = to;
+  }
+
   private settle(): void {
     this.rest = this.orbit;
     this.glide = undefined;
     this.idle = 0;
+    this.dragged = true;
   }
 
   private clamped(orbit: Orbit): Orbit {
