@@ -2,6 +2,7 @@ import type { StepResult } from "@taxiworld/shared";
 import type { Sound } from "../audio/sound.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { CabFxTracker, type CabFx, type CabFxInput } from "../render/vfx/cabFx.ts";
+import { speedLineLevel } from "../ui/boostTint.ts";
 import { WallWatch } from "../render/vfx/comicWords.ts";
 import { SplashWatch } from "../render/vfx/splashWatch.ts";
 import type { LevelScene } from "./levelScene.ts";
@@ -10,6 +11,12 @@ const TELEPORT_METRES = 12;
 const BOOST_KICK: [number, number] = [1, 0.35];
 const WALL_WORD_AHEAD = 2;
 const BIG_LANDING = 0.8;
+
+export interface BoostCues {
+  grade: number;
+  speedLines: number;
+  hudBoost: boolean;
+}
 
 export class CabFeel {
   private readonly tracker = new CabFxTracker();
@@ -25,6 +32,20 @@ export class CabFeel {
 
   get lastAirTime(): number {
     return this.airTime;
+  }
+
+  boostCues(fx: CabFx, speedShare: number, dt: number): BoostCues {
+    const grade = this.scene.stage.driveSpeedFeel(
+      speedShare,
+      fx.boost,
+      dt,
+      this.scene.reducedMotion,
+    );
+    return {
+      grade,
+      speedLines: speedLineLevel(fx.speedLines, grade),
+      hudBoost: fx.boost || grade > 0,
+    };
   }
 
   update(pose: Pose, input: CabFxInput, dt: number, time: number, source: number): CabFx {

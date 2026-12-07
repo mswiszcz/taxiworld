@@ -102,8 +102,7 @@ import { CUSTOMER_HEX } from "../render/models/people.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
 import { TurnSigns } from "../render/turnSigns.ts";
 import { Stage } from "../render/stage.ts";
-import { BoostTint, speedLineLevel } from "../ui/boostTint.ts";
-import type { CabFx } from "../render/vfx/cabFx.ts";
+import { BoostTint } from "../ui/boostTint.ts";
 import { BumpWatch, type Bump, type HitKind } from "../render/vfx/comicWords.ts";
 import type { TrafficPose } from "../render/trafficPoses.ts";
 import type { CabPose } from "../render/worldView.ts";
@@ -123,7 +122,7 @@ import type { ResultsExtras } from "../ui/resultsCard.ts";
 import { TouchControls } from "../ui/touchControls.ts";
 import { Boarding } from "./boarding.ts";
 import { hailTarget } from "./chatter.ts";
-import { CabFeel } from "./cabFeel.ts";
+import { CabFeel, type BoostCues } from "./cabFeel.ts";
 import { CoinRun } from "./coinRun.ts";
 import { GameAudio } from "./gameAudio.ts";
 import { LevelScene, loadLevel, nextPaint, type LoadedLevel } from "./levelScene.ts";
@@ -1220,13 +1219,8 @@ export class Match {
     this.scene?.words.update(this.time, stage.camera);
     this.scene?.plates.update(this.time, stage.camera);
 
-    const boostGrade = stage.driveSpeedFeel(
-      Math.abs(speed) / (this.spec?.maxSpeed || Infinity),
-      fx.boost,
-      dt,
-      scene.reducedMotion,
-    );
-    this.boostTint?.set(boostGrade);
+    const cues = feel.boostCues(fx, Math.abs(speed) / (this.spec?.maxSpeed || Infinity), dt);
+    this.boostTint?.set(cues.grade);
     stage.focus(ownRig.root.position);
     stage.render();
 
@@ -1254,17 +1248,7 @@ export class Match {
       airborne: state?.airborne ?? false,
     });
     this.audio.sound.tick();
-    this.updateHud(
-      hud,
-      dt,
-      speed,
-      destination?.landmark,
-      self,
-      fogged,
-      fx,
-      boostGrade,
-      waiting.length,
-    );
+    this.updateHud(hud, dt, speed, destination?.landmark, self, fogged, cues, waiting.length);
     minimap.draw({
       position,
       heading: pose.heading,
@@ -1393,8 +1377,7 @@ export class Match {
     destination: Landmark | undefined,
     self: SelfState | undefined,
     fogged: boolean,
-    fx: CabFx,
-    boostGrade: number,
+    cues: BoostCues,
     waiting: number,
   ): void {
     const fare = self?.fare;
@@ -1448,8 +1431,8 @@ export class Match {
         boardRows(this.snapshot?.board ?? [], this.roster, this.selfNet, this.snapshot?.crown?.net),
       boardShown: mode.guides,
       fogged,
-      boost: fx.boost,
-      speedLines: speedLineLevel(fx.speedLines, boostGrade),
+      boost: cues.hudBoost,
+      speedLines: cues.speedLines,
     });
     hud.setPrompt(
       !this.setup.party &&

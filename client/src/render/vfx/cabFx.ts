@@ -46,6 +46,7 @@ export class CabFxTracker {
   private airTime = 0;
   private boostLeft = 0;
   private wasBoosting = false;
+  private wasTurbo = false;
 
   update(input: CabFxInput, dt: number): CabFx {
     const dashed = input.dashCooldown > this.lastDashCooldown + DASH_JUMP;
@@ -63,8 +64,9 @@ export class CabFxTracker {
     const skidding =
       !input.airborne && (input.drifting || input.handbrake) && speed > SKID_MIN_SPEED;
     const boost = input.turbo || this.boostLeft > 0;
-    const onset = dashed || (boost && !this.wasBoosting);
+    const onset = dashed || (boost && !this.wasBoosting) || (input.turbo && !this.wasTurbo);
     this.wasBoosting = boost;
+    this.wasTurbo = input.turbo;
     const dashPush = this.boostLeft / BOOST_SECONDS;
     return {
       smokeRate: skidding ? SMOKE_BASE + SMOKE_PER_SPEED * Math.min(1, ratio) : 0,
@@ -87,5 +89,6 @@ export class CabFxTracker {
     this.airTime = 0;
     this.boostLeft = 0;
     this.wasBoosting = false;
+    this.wasTurbo = false;
   }
 }

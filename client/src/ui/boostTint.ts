@@ -19,8 +19,6 @@ export class BoostTint {
   }
 }
 
-const BOOST_LINES = 0.7;
-
 export function speedLineLevel(lines: number, grade: number): number {
-  return Math.max(lines, grade * BOOST_LINES);
+  return Math.max(lines, grade);
 }

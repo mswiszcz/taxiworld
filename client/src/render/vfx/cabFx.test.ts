@@ -176,6 +176,14 @@ describe("CabFxTracker", () => {
     });
   });
 
+  describe("when a nitro starts in the tail of a dash", () => {
+    it("flags an onset for the nitro", () => {
+      const tracker = new CabFxTracker();
+      tracker.update({ ...cruising, dashCooldown: 1 }, DT);
+      expect(tracker.update({ ...cruising, dashCooldown: 0.9, turbo: true }, DT).onset).toBe(true);
+    });
+  });
+
   describe("after a reset", () => {
     it("flags the onset of a boost that was running", () => {
       const tracker = new CabFxTracker();

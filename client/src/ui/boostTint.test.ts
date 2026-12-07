@@ -58,12 +58,12 @@ describe("speedLineLevel", () => {
     expect(speedLineLevel(0.9, 0)).toBe(0.9);
   });
 
-  it("lets the lines fade with the boost grade", () => {
-    expect(speedLineLevel(0, 1)).toBeGreaterThan(speedLineLevel(0, 0.4));
-    expect(speedLineLevel(0, 0.4)).toBeGreaterThan(0);
+  it("follows the boost grade down without a step", () => {
+    expect(speedLineLevel(0, 1)).toBe(1);
+    expect(speedLineLevel(0, 0.4)).toBe(0.4);
   });
 
-  it("never beats the full lines of a held boost", () => {
+  it("never beats the full lines", () => {
     expect(speedLineLevel(1, 1)).toBe(1);
   });
 });
