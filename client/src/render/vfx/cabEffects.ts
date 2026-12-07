@@ -248,7 +248,7 @@ export class CabEffects {
     this.emitSparks(fx.sparkRate, pose.heading, dt, at);
     at(TAIL_BACK, EXHAUST_HALF, EXHAUST_HEIGHT, this.exhausts[0]!);
     at(TAIL_BACK, -EXHAUST_HALF, EXHAUST_HEIGHT, this.exhausts[1]!);
-    this.flame.update(this.exhausts, pose.heading, dt, fx.boost, fx.dashed);
+    this.flame.update(this.exhausts, pose.heading, dt, fx.boost, fx.onset);
     if (fx.landedAfter > 0) {
       const strength = Math.min(1, fx.landedAfter / 1.5);
       this.dust(pose, strength);
@@ -286,10 +286,6 @@ export class CabEffects {
     this.debris.mesh.visible = this.debris.count > 0;
     this.pops.update(dt, camera.position);
     this.arbitrate();
-  }
-
-  get boostOnset(): boolean {
-    return this.flame.onset;
   }
 
   scrape(pose: CabPoseFx, speed: number): void {

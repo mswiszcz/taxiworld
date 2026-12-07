@@ -11,21 +11,6 @@ function run(envelope: BoostEnvelope, boost: boolean, seconds: number, reduced =
 
 describe("BoostEnvelope", () => {
   describe("when boost starts", () => {
-    it("reports the onset on that frame only", () => {
-      const envelope = new BoostEnvelope();
-      envelope.update(true, false, STEP, false);
-      expect(envelope.onset).toBe(true);
-      envelope.update(true, false, STEP, false);
-      expect(envelope.onset).toBe(false);
-    });
-
-    it("reports the onset of a dash during boost", () => {
-      const envelope = new BoostEnvelope();
-      run(envelope, true, 1);
-      envelope.update(true, true, STEP, false);
-      expect(envelope.onset).toBe(true);
-    });
-
     it("reaches full strength within 0.1 s", () => {
       const envelope = new BoostEnvelope();
       run(envelope, true, 0.1);
@@ -55,11 +40,10 @@ describe("BoostEnvelope", () => {
   });
 
   describe("with reduced motion", () => {
-    it("never pops, but still reports the onset", () => {
+    it("never pops", () => {
       const envelope = new BoostEnvelope();
       envelope.update(true, true, STEP, true);
       expect(envelope.pop).toBe(0);
-      expect(envelope.onset).toBe(true);
     });
   });
 });

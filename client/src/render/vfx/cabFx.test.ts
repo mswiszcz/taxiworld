@@ -152,4 +152,36 @@ describe("CabFxTracker", () => {
       expect(tracker.update({ ...air, airTime: 0.4 }, DT).trailReach).toBe(10);
     });
   });
+
+  describe("when boost starts", () => {
+    it("flags the onset on that frame only", () => {
+      const tracker = new CabFxTracker();
+      expect(tracker.update({ ...cruising, turbo: true }, DT).onset).toBe(true);
+      expect(tracker.update({ ...cruising, turbo: true }, DT).onset).toBe(false);
+    });
+
+    it("flags a dash as an onset", () => {
+      const fx = new CabFxTracker().update({ ...cruising, dashCooldown: 1 }, DT);
+      expect(fx).toMatchObject({ dashed: true, boost: true, onset: true });
+    });
+
+    it("flags a dash during boost again", () => {
+      const tracker = new CabFxTracker();
+      tracker.update({ ...cruising, turbo: true }, DT);
+      expect(tracker.update({ ...cruising, turbo: true, dashCooldown: 1 }, DT).onset).toBe(true);
+    });
+
+    it("flags nothing while cruising", () => {
+      expect(new CabFxTracker().update(cruising, DT).onset).toBe(false);
+    });
+  });
+
+  describe("after a reset", () => {
+    it("flags the onset of a boost that was running", () => {
+      const tracker = new CabFxTracker();
+      tracker.update({ ...cruising, turbo: true }, DT);
+      tracker.reset();
+      expect(tracker.update({ ...cruising, turbo: true }, DT).onset).toBe(true);
+    });
+  });
 });

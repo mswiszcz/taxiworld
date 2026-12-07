@@ -16,6 +16,7 @@ const drifting: CabFx = {
   sparkRate: 120,
   skidding: true,
   dashed: false,
+  onset: false,
   landedAfter: 0,
   boost: false,
   trailReach: 0,
@@ -148,28 +149,6 @@ describe("CabEffects drift sparks", () => {
       const spread = Math.max(...directions.map((d) => d.angleTo(directions[0]!)));
       expect(spread).toBeGreaterThan(0.5);
       expect(Math.max(...lengths) / Math.min(...lengths)).toBeGreaterThan(1.5);
-    });
-  });
-});
-
-describe("CabEffects boost", () => {
-  beforeEach(() => {
-    const context = new Proxy({}, { get: () => () => ({ addColorStop() {} }) });
-    vi.stubGlobal("document", {
-      createElement: () => ({ getContext: () => context }),
-    });
-  });
-
-  afterEach(() => vi.unstubAllGlobals());
-
-  describe("when boost starts", () => {
-    it("exposes the onset for one frame", () => {
-      const effects = effectsFor(false);
-      const boosting: CabFx = { ...quiet, boost: true, dashed: true };
-      play(effects, boosting, STEP);
-      expect(effects.boostOnset).toBe(true);
-      play(effects, { ...boosting, dashed: false }, STEP);
-      expect(effects.boostOnset).toBe(false);
     });
   });
 });

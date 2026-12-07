@@ -18,3 +18,9 @@ export class BoostTint {
     this.root.style.setProperty("--grade", (step / GRADE_STEPS).toFixed(2));
   }
 }
+
+const BOOST_LINES = 0.7;
+
+export function speedLineLevel(lines: number, grade: number): number {
+  return Math.max(lines, grade * BOOST_LINES);
+}

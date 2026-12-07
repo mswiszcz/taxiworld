@@ -7,7 +7,7 @@ import { SplashWatch } from "../render/vfx/splashWatch.ts";
 import type { LevelScene } from "./levelScene.ts";
 
 const TELEPORT_METRES = 12;
-const DASH_KICK: [number, number] = [1, 0.35];
+const BOOST_KICK: [number, number] = [1, 0.35];
 const WALL_WORD_AHEAD = 2;
 const BIG_LANDING = 0.8;
 
@@ -45,10 +45,8 @@ export class CabFeel {
         Math.min(1, fx.landedAfter * 0.6),
       );
     }
-    if (fx.dashed) {
-      this.scene.camera.kick(...DASH_KICK);
-      this.sound.cue("whoosh");
-    }
+    if (fx.onset && !this.scene.reducedMotion) this.scene.camera.kick(...BOOST_KICK);
+    if (fx.dashed) this.sound.cue("whoosh");
     return fx;
   }
 

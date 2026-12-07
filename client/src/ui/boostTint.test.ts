@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { BoostTint } from "./boostTint.ts";
+import { BoostTint, speedLineLevel } from "./boostTint.ts";
 
 function fakeRoot() {
   const setProperty = vi.fn();
@@ -50,5 +50,20 @@ describe("BoostTint", () => {
     tint.set(1);
     tint.set(0);
     expect(setProperty).toHaveBeenLastCalledWith("--grade", "0.00");
+  });
+});
+
+describe("speedLineLevel", () => {
+  it("keeps the lines the cab already shows", () => {
+    expect(speedLineLevel(0.9, 0)).toBe(0.9);
+  });
+
+  it("lets the lines fade with the boost grade", () => {
+    expect(speedLineLevel(0, 1)).toBeGreaterThan(speedLineLevel(0, 0.4));
+    expect(speedLineLevel(0, 0.4)).toBeGreaterThan(0);
+  });
+
+  it("never beats the full lines of a held boost", () => {
+    expect(speedLineLevel(1, 1)).toBe(1);
   });
 });

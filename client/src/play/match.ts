@@ -102,7 +102,7 @@ import { CUSTOMER_HEX } from "../render/models/people.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
 import { TurnSigns } from "../render/turnSigns.ts";
 import { Stage } from "../render/stage.ts";
-import { BoostTint } from "../ui/boostTint.ts";
+import { BoostTint, speedLineLevel } from "../ui/boostTint.ts";
 import type { CabFx } from "../render/vfx/cabFx.ts";
 import { BumpWatch, type Bump, type HitKind } from "../render/vfx/comicWords.ts";
 import type { TrafficPose } from "../render/trafficPoses.ts";
@@ -1214,14 +1214,13 @@ export class Match {
     this.scene?.words.update(this.time, stage.camera);
     this.scene?.plates.update(this.time, stage.camera);
 
-    this.boostTint?.set(
-      stage.driveSpeedFeel(
-        Math.abs(speed) / (this.spec?.maxSpeed || Infinity),
-        fx.boost,
-        dt,
-        scene.reducedMotion,
-      ),
+    const boostGrade = stage.driveSpeedFeel(
+      Math.abs(speed) / (this.spec?.maxSpeed || Infinity),
+      fx.boost,
+      dt,
+      scene.reducedMotion,
     );
+    this.boostTint?.set(boostGrade);
     stage.focus(ownRig.root.position);
     stage.render();
 
@@ -1249,7 +1248,17 @@ export class Match {
       airborne: state?.airborne ?? false,
     });
     this.audio.sound.tick();
-    this.updateHud(hud, dt, speed, destination?.landmark, self, fogged, fx, waiting.length);
+    this.updateHud(
+      hud,
+      dt,
+      speed,
+      destination?.landmark,
+      self,
+      fogged,
+      fx,
+      boostGrade,
+      waiting.length,
+    );
     minimap.draw({
       position,
       heading: pose.heading,
@@ -1379,6 +1388,7 @@ export class Match {
     self: SelfState | undefined,
     fogged: boolean,
     fx: CabFx,
+    boostGrade: number,
     waiting: number,
   ): void {
     const fare = self?.fare;
@@ -1433,7 +1443,7 @@ export class Match {
       boardShown: mode.guides,
       fogged,
       boost: fx.boost,
-      speedLines: fx.speedLines,
+      speedLines: speedLineLevel(fx.speedLines, boostGrade),
     });
     hud.setPrompt(
       !this.setup.party &&

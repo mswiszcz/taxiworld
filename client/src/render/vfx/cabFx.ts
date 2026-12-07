@@ -16,6 +16,7 @@ export interface CabFx {
   sparkRate: number;
   skidding: boolean;
   dashed: boolean;
+  onset: boolean;
   landedAfter: number;
   boost: boolean;
   trailReach: number;
@@ -44,6 +45,7 @@ export class CabFxTracker {
   private wasAirborne = false;
   private airTime = 0;
   private boostLeft = 0;
+  private wasBoosting = false;
 
   update(input: CabFxInput, dt: number): CabFx {
     const dashed = input.dashCooldown > this.lastDashCooldown + DASH_JUMP;
@@ -61,6 +63,8 @@ export class CabFxTracker {
     const skidding =
       !input.airborne && (input.drifting || input.handbrake) && speed > SKID_MIN_SPEED;
     const boost = input.turbo || this.boostLeft > 0;
+    const onset = dashed || (boost && !this.wasBoosting);
+    this.wasBoosting = boost;
     const dashPush = this.boostLeft / BOOST_SECONDS;
     return {
       smokeRate: skidding ? SMOKE_BASE + SMOKE_PER_SPEED * Math.min(1, ratio) : 0,
@@ -68,6 +72,7 @@ export class CabFxTracker {
         skidding && speed > SPARK_MIN_SPEED ? SPARK_BASE + SPARK_PER_SPEED * Math.min(1, ratio) : 0,
       skidding,
       dashed,
+      onset,
       landedAfter,
       boost,
       trailReach: trailReach(ratio, boost, this.airTime),
@@ -81,5 +86,6 @@ export class CabFxTracker {
     this.wasAirborne = false;
     this.airTime = 0;
     this.boostLeft = 0;
+    this.wasBoosting = false;
   }
 }
