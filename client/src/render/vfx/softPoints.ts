@@ -117,6 +117,7 @@ export class SoftPoints {
     this.points = new Points(this.geometry, this.material);
     this.points.frustumCulled = false;
     this.points.renderOrder = 4;
+    this.points.visible = false;
   }
 
   get count(): number {
@@ -147,6 +148,7 @@ export class SoftPoints {
     this.sizes[i] = point.size;
     this.alphas[i] = this.peak[i]!;
     this.pending = true;
+    this.points.visible = true;
     return i;
   }
 
@@ -190,6 +192,7 @@ export class SoftPoints {
         nearFade(eye, this.positions[k]!, this.positions[k + 1]!, this.positions[k + 2]!);
     }
     this.alive = alive;
+    this.points.visible = alive > 0;
     if (last < 0) return;
     for (const attribute of this.attributes) {
       const size = attribute.itemSize;

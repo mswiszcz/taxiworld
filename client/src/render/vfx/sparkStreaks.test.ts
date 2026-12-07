@@ -121,12 +121,11 @@ describe("SparkStreaks", () => {
       const streaks = new SparkStreaks(5);
       streaks.emit(0, 5, 0, 1, 0, 0, 1, 0);
       streaks.update(STEP);
-      expect(lengthOf(streaks, 0)).toBeGreaterThan(0);
       streaks.expire();
       streaks.emit(0, 5, 0, 1, 0, 0, 1, 0);
       streaks.update(STEP);
-      expect(isHidden(streaks, 0)).toBe(true);
-      expect(isHidden(streaks, 1)).toBe(false);
+      expect(streaks.count).toBe(1);
+      expect(streaks.mesh.count).toBe(1);
     });
   });
 
@@ -147,6 +146,47 @@ describe("SparkStreaks", () => {
       expect(streaks.mesh.count).toBe(2);
       streaks.update(0.1);
       expect(streaks.mesh.count).toBe(1);
+    });
+  });
+
+  describe("when a spark in the middle dies", () => {
+    it("closes the gap instead of drawing it", () => {
+      const streaks = new SparkStreaks(100);
+      streaks.emit(0, 5, 0, 1, 0, 0, 1, 0);
+      streaks.emit(0, 5, 0, 1, 0, 0, 0.05, 0);
+      streaks.emit(0, 5, 0, 1, 0, 0, 1, 0);
+      streaks.update(STEP);
+      streaks.update(0.1);
+      expect(streaks.mesh.count).toBe(2);
+      expect(isHidden(streaks, 0)).toBe(false);
+      expect(isHidden(streaks, 1)).toBe(false);
+    });
+  });
+
+  describe("with a limit", () => {
+    it("takes no more sparks than the limit", () => {
+      const streaks = new SparkStreaks(10);
+      streaks.setLimit(3);
+      for (let i = 0; i < 8; i++) streaks.emit(0, 5, 0, 1, 0, 0, 1, 0);
+      streaks.update(STEP);
+      expect(streaks.count).toBe(3);
+    });
+
+    it("takes none at zero", () => {
+      const streaks = new SparkStreaks(10);
+      streaks.setLimit(0);
+      streaks.emit(0, 5, 0, 1, 0, 0, 1, 0);
+      streaks.update(STEP);
+      expect(streaks.count).toBe(0);
+      expect(streaks.mesh.visible).toBe(false);
+    });
+
+    it("never exceeds the pool", () => {
+      const streaks = new SparkStreaks(2);
+      streaks.setLimit(50);
+      for (let i = 0; i < 5; i++) streaks.emit(0, 5, 0, 1, 0, 0, 1, 0);
+      streaks.update(STEP);
+      expect(streaks.count).toBe(2);
     });
   });
 });

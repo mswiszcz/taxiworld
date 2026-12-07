@@ -3,6 +3,7 @@ import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Mesh, MeshBasicMater
 const SEGMENT_WIDTH = 0.28;
 const LIFT = 0.04;
 const MIN_STEP = 0.35;
+const INDICES_PER_MARK = 6;
 
 interface Track {
   x: number;
@@ -16,13 +17,14 @@ export class SkidMarks {
   private readonly geometry = new BufferGeometry();
   private readonly tracks: (Track | undefined)[] = [];
   private cursor = 0;
+  private written = 0;
 
   constructor(private readonly capacity = 600) {
     this.positions = new Float32Array(capacity * 4 * 3);
-    const index = new Uint32Array(capacity * 6);
+    const index = new Uint32Array(capacity * INDICES_PER_MARK);
     for (let i = 0; i < capacity; i++) {
       const v = i * 4;
-      index.set([v, v + 1, v + 2, v + 2, v + 1, v + 3], i * 6);
+      index.set([v, v + 1, v + 2, v + 2, v + 1, v + 3], i * INDICES_PER_MARK);
     }
     this.geometry.setAttribute(
       "position",
@@ -42,6 +44,7 @@ export class SkidMarks {
     );
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 1;
+    this.show();
   }
 
   lift(wheel: number): void {
@@ -79,6 +82,8 @@ export class SkidMarks {
       k,
     );
     this.cursor = (this.cursor + 1) % this.capacity;
+    this.written = Math.min(this.capacity, this.written + 1);
+    this.show();
     this.geometry.getAttribute("position").needsUpdate = true;
     this.tracks[wheel] = { x, y, z };
   }
@@ -87,7 +92,14 @@ export class SkidMarks {
     this.positions.fill(0);
     this.tracks.length = 0;
     this.cursor = 0;
+    this.written = 0;
+    this.show();
     this.geometry.getAttribute("position").needsUpdate = true;
+  }
+
+  private show(): void {
+    this.geometry.setDrawRange(0, this.written * INDICES_PER_MARK);
+    this.mesh.visible = this.written > 0;
   }
 
   dispose(): void {

@@ -96,3 +96,31 @@ describe("SoftPoints.expire", () => {
     expect(puffs.points.geometry.getAttribute("alpha").getX(0)).toBe(0);
   });
 });
+
+describe("SoftPoints submission", () => {
+  const puff = { ...at, vx: 0, vy: 0, vz: 0, color: "#ffffff", life: 0.1, size: 1, grow: 0 };
+
+  describe("when nothing is alive", () => {
+    it("stays out of the draw", () => {
+      expect(new SoftPoints({ map: new Texture(), capacity: 4 }).points.visible).toBe(false);
+    });
+  });
+
+  describe("with a live puff", () => {
+    it("draws from the emit on", () => {
+      const puffs = new SoftPoints({ map: new Texture(), capacity: 4 });
+      puffs.emit(puff);
+      expect(puffs.points.visible).toBe(true);
+    });
+  });
+
+  describe("once every puff has died", () => {
+    it("leaves the draw", () => {
+      const puffs = new SoftPoints({ map: new Texture(), capacity: 4 });
+      puffs.emit(puff);
+      puffs.update(0.05);
+      puffs.update(0.1);
+      expect(puffs.points.visible).toBe(false);
+    });
+  });
+});
