@@ -16,21 +16,21 @@ Presentation layer that makes a shift feel like an arcade run: the cab body on s
 
 ## Modules
 
-| Module                    | Kind | Role                                                                                                      |
-| ------------------------- | ---- | --------------------------------------------------------------------------------------------------------- |
-| `render/suspension.ts`    | pure | `Spring` (semi-implicit, sub-stepped) and `BodyDynamics`: pose samples → roll, pitch, heave, squash       |
-| `game/ceremony.ts`        | pure | Countdown plan and frame, swoop path, camera punch envelope                                               |
-| `game/presentation.ts`    | pure | `countUp`, `fareQuote`, `dropoffBreakdown`, `CalloutQueue`, results reveal schedule                       |
-| `game/speech.ts`          | pure | Speech line pools, `SpeechPicker` (stable per customer, no back-to-back repeats), `hailShown` rhythm      |
-| `audio/gearbox.ts`        | pure | Five-gear engine pitch with hysteresis and throttle load                                                  |
-| `audio/sequencer.ts`      | pure | 4-bar music loop (bass, drums, arpeggio) as 16th-note events                                              |
-| `render/cameraMoments.ts` | glue | Intro swoop and punch-in applied **after** `CameraDirector.update` (the chase camera itself is untouched) |
-| `play/presentation.ts`    | glue | `Presentation`: owns ceremony, callouts, speech bubbles, camera moments and sound cues for `Match`        |
-| `ui/callouts.ts`          | glue | Countdown beats, PICK UP / DROP-OFF COMPLETE callouts, `aria-live` announcer                              |
-| `ui/speechBubbles.ts`     | glue | World-anchored DOM bubbles (projected each frame)                                                         |
-| `ui/resultsCard.ts`       | glue | Staged results card                                                                                       |
-| `ui/loadingScreen.ts`     | glue | Logo, London card, progress bar, rotating tips                                                            |
-| `audio/sound.ts`          | glue | WebAudio graph: engine, screech, cues, music bus with ducking                                             |
+| Module                    | Kind | Role                                                                                                            |
+| ------------------------- | ---- | --------------------------------------------------------------------------------------------------------------- |
+| `render/suspension.ts`    | pure | `Spring` (semi-implicit, sub-stepped) and `BodyDynamics`: pose samples → roll, pitch, heave, squash             |
+| `game/ceremony.ts`        | pure | Countdown plan and frame, swoop path, camera punch envelope                                                     |
+| `game/presentation.ts`    | pure | `countUp`, `fareQuote`, `dropoffBreakdown`, `CalloutQueue`, results reveal schedule                             |
+| `game/speech.ts`          | pure | Speech line pools, `SpeechPicker` (stable per customer, no back-to-back repeats), `hailShown` rhythm            |
+| `audio/gearbox.ts`        | pure | Five-gear engine pitch with hysteresis and throttle load                                                        |
+| `audio/sequencer.ts`      | pure | 4-bar music loop (bass, drums, arpeggio) as 16th-note events                                                    |
+| `render/cameraMoments.ts` | glue | Intro swoop and punch-in applied **after** `CameraDirector.update` (the chase camera itself is untouched)       |
+| `play/presentation.ts`    | glue | `Presentation`: owns ceremony, callouts, speech bubbles, camera moments and sound cues for `Match`              |
+| `ui/callouts.ts`          | glue | Countdown beats, the drop-off tally and mission callouts, `aria-live` announcer (also used for the pickup line) |
+| `ui/speechBubbles.ts`     | glue | World-anchored DOM bubbles (projected each frame)                                                               |
+| `ui/resultsCard.ts`       | glue | Staged results card                                                                                             |
+| `ui/loadingScreen.ts`     | glue | Logo, London card, progress bar, rotating tips                                                                  |
+| `audio/sound.ts`          | glue | WebAudio graph: engine, screech, cues, music bus with ducking                                                   |
 
 ## Cab body dynamics
 
@@ -88,12 +88,12 @@ Close, Far and Further lean with the cab's lateral acceleration (the suspension'
 
 ## Pickup and drop-off moments
 
-| Moment   | Callout                                                                                          | World                                    | Camera                           | Sound                 |
-| -------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------- | -------------------------------- | --------------------- |
-| Pickup   | "PICK UP!" + fare quote (`5 + distance × 0.02`) + destination, 1.9 s                             | sparkles, door swing                     | punch-in (FOV −10 %, dolly 12 %) | horn, music ducks     |
-| Drop-off | "DROP-OFF COMPLETE!", rating stamp, rows Fare / Style tips / Time bonus / Total counting up, 3 s | coins + confetti (more on Speedy), cheer | punch-in                         | ka-ching, music ducks |
+| Moment   | Callout                                                                                                                  | World                                    | Camera                           | Sound                 |
+| -------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------- | -------------------------------- | --------------------- |
+| Pickup   | world plate "PICK UP!" + fare quote (`5 + distance × 0.02`) + destination, 1.9 s ([[UI and VFX#World plates]])           | sparkles, door swing                     | punch-in (FOV −10 %, dolly 12 %) | horn, music ducks     |
+| Drop-off | world plate "DROP-OFF!" + total, then the HUD rating stamp, rows Fare / Style tips / Time bonus / Total counting up, 3 s | coins + confetti (more on Speedy), cheer | punch-in                         | ka-ching, music ducks |
 
-`CalloutQueue`: a higher priority callout (drop-off) interrupts, equal ones queue (max 2 waiting). Style tips come from the last snapshot's `fare.tips`. Every callout is also announced through an `aria-live="assertive"` region.
+`CalloutQueue`: a higher priority callout (drop-off) interrupts, equal ones queue (max 2 waiting). Style tips come from the last snapshot's `fare.tips`. Every callout is also announced through an `aria-live="assertive"` region, and so is the pickup, which has no callout any more.
 
 On desktop the drop-off panel sits right of the cab (storyboard panel 9); on touch it is centred and scaled.
 
@@ -104,7 +104,7 @@ World-anchored DOM bubbles with original, London-flavoured lines:
 | Pool     | When                                                           | Lines (sample)                                     |
 | -------- | -------------------------------------------------------------- | -------------------------------------------------- |
 | `hail`   | the customer the arrow points at, within 90 m, 2 s every 4.5 s | "TAXI!", "Over here, love!", "I'm late for tea!"   |
-| `board`  | beside the cab as the PICK UP callout fades                    | "Let's go!", "Beat the clock!", "Step on it, guv!" |
+| `board`  | beside the cab as the PICK UP plate leaves                     | "Let's go!", "Beat the clock!", "Step on it, guv!" |
 | `thanks` | beside the cab as the drop-off callout fades                   | "Cheers, drive!", "Ta very much!"                  |
 
 ## Coins

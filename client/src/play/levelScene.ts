@@ -19,6 +19,7 @@ import { deviceTraits, selectQuality, type QualityProfile } from "../render/qual
 import type { PersonaKit } from "../render/persona/kit.ts";
 import { Stage } from "../render/stage.ts";
 import { CabEffects } from "../render/vfx/cabEffects.ts";
+import { Plates } from "../render/plates.ts";
 import { ComicWords } from "../render/vfx/comicWords.ts";
 import { WorldView } from "../render/worldView.ts";
 import { el } from "../ui/dom.ts";
@@ -79,6 +80,7 @@ export class LevelScene {
   readonly worldView: WorldView;
   readonly effects: CabEffects;
   readonly words: ComicWords;
+  readonly plates: Plates;
   readonly dynamic = new Group();
   readonly reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   private disposed = false;
@@ -119,6 +121,7 @@ export class LevelScene {
       this.reducedMotion,
     );
     this.words = new ComicWords(this.reducedMotion);
+    this.plates = new Plates(this.reducedMotion);
     this.stage.scene.add(this.cityView.root, this.worldView.root, this.dynamic);
     exposeStats(this.stage, this.worldView);
     window.addEventListener("resize", this.onResize);
@@ -126,9 +129,9 @@ export class LevelScene {
 
   async warm(): Promise<void> {
     this.world.insideBuilding(0, 0);
-    const words = await this.words.prepare();
+    const textures = (await Promise.all([this.words.prepare(), this.plates.prepare()])).flat();
     if (this.disposed) return;
-    await this.stage.warm(words);
+    await this.stage.warm(textures);
     if (this.disposed) return;
     this.stage.render();
   }
@@ -137,6 +140,7 @@ export class LevelScene {
     this.effects.expire();
     this.worldView.particles.expire();
     this.words.expire();
+    this.plates.expire();
   }
 
   dispose(): void {
@@ -145,6 +149,7 @@ export class LevelScene {
     this.camera.dispose();
     this.effects.dispose();
     this.words.dispose();
+    this.plates.dispose();
     this.worldView.dispose();
     this.cityView.dispose();
     this.stage.dispose();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dropoffLabel, objective } from "./objective.ts";
+import { dropoffLabel, dropoffPlate, objective, pickupPlate } from "./objective.ts";
 
 describe("dropoffLabel", () => {
   describe("without metres", () => {
@@ -59,6 +59,34 @@ describe("objective", () => {
     it("says when nobody is near", () => {
       const result = objective({ onShift: true, destination: undefined, waiting: 0 });
       expect(result.detail).toBe("Nobody waiting nearby");
+    });
+  });
+});
+
+describe("pickupPlate", () => {
+  it("names the fare and where it goes", () => {
+    expect(pickupPlate(12.5, "Big Ben", "")).toEqual({
+      kind: "pickup",
+      title: "PICK UP!",
+      line: "+£12.50 to Big Ben",
+      note: undefined,
+    });
+  });
+
+  describe("with a passenger pitch", () => {
+    it("carries the pitch as a note", () => {
+      expect(pickupPlate(12, "Big Ben", "Tips doubled").note).toBe("Tips doubled");
+    });
+  });
+});
+
+describe("dropoffPlate", () => {
+  it("shows what the fare paid", () => {
+    expect(dropoffPlate(31)).toEqual({
+      kind: "dropoff",
+      title: "DROP-OFF!",
+      line: "+£31.00",
+      note: undefined,
     });
   });
 });
