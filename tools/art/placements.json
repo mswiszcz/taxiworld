@@ -692,7 +692,8 @@
         {
           "step": "push",
           "hands": false,
-          "layer": 0.012
+          "layer": 0.012,
+          "buckle": 0.02
         },
         {
           "step": "smooth"

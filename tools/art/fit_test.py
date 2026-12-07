@@ -1134,5 +1134,21 @@ class TestOnArm(unittest.TestCase):
         self.assertFalse(fit.on_arm((lm.cx, lm.cy, lm.shoulder), lm))
 
 
+class TestOnBelly(unittest.TestCase):
+    AHEAD, BEHIND = (1.0, 0.0, 0.0), (-1.0, 0.0, 0.0)
+
+    def test_the_front_of_the_waist_is_belly(self):
+        lm = MALE.lm
+        self.assertTrue(fit.on_belly((lm.cx, lm.cy, lm.hip + 0.02 * lm.height), self.AHEAD, lm))
+
+    def test_the_back_of_the_waist_is_not(self):
+        lm = MALE.lm
+        self.assertFalse(fit.on_belly((lm.cx, lm.cy, lm.hip + 0.02 * lm.height), self.BEHIND, lm))
+
+    def test_the_chest_is_not(self):
+        lm = MALE.lm
+        self.assertFalse(fit.on_belly((lm.cx, lm.cy, lm.shoulder - 0.02 * lm.height), self.AHEAD, lm))
+
+
 if __name__ == "__main__":
     unittest.main()

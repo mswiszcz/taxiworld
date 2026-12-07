@@ -200,23 +200,25 @@ def shrunk(inside, texels=RIM):
 
 
 def flooded(grey, painted):
-    """`grey` with every texel outside the mask `painted` given the nearest painted texel of its own row, so the
-    picture's background never bleeds onto the model's edge, and a face edge-on to the view (a flank, the side of a
-    sleeve) continues the cloth and the bands beside it. A row with nothing painted copies the nearest row that has."""
-    grey = grey.copy()
-    columns = np.arange(grey.shape[1])
-    rows = [row for row in range(grey.shape[0]) if painted[row].any()]
-    for row in rows:
-        filled = columns[painted[row]]
-        at = np.clip(np.searchsorted(filled, columns), 1, len(filled) - 1) if len(filled) > 1 else np.zeros_like(columns)
-        left, right = filled[at - 1] if len(filled) > 1 else filled[at], filled[at]
-        grey[row] = grey[row, np.where(columns - left <= right - columns, left, right)]
-    if not rows:
-        return np.full_like(grey, core.ZONE_NEUTRAL)
-    rows = np.array(rows)
-    for row in range(grey.shape[0]):
-        grey[row] = grey[rows[np.argmin(np.abs(rows - row))]]
-    return grey
+    """`grey` with every texel outside the mask `painted` given the mean of its filled neighbours, ring by ring out
+    from the painting, so the picture's background never bleeds onto the model's edge, and what lies just past the
+    painted cloth (a flank edge-on to the view, a hem that hangs lower on the other body) continues the cloth and the
+    band next to it."""
+    grey, filled = grey.copy(), painted.copy()
+    while filled.any() and not filled.all():
+        total = np.zeros_like(grey)
+        count = np.zeros_like(grey)
+        for axis, shift in ((0, 1), (0, -1), (1, 1), (1, -1)):
+            near = np.roll(filled, shift, axis)
+            edge = [slice(None), slice(None)]
+            edge[axis] = 0 if shift == 1 else -1
+            near[tuple(edge)] = False
+            total += np.where(near, np.roll(grey, shift, axis), 0.0)
+            count += near
+        grow = ~filled & (count > 0)
+        grey[grow] = total[grow] / count[grow]
+        filled |= grow
+    return grey if filled.all() else np.full_like(grey, core.ZONE_NEUTRAL)
 
 
 def neutral(grey, inside):

@@ -1229,6 +1229,15 @@ def on_arm(point, lm):
     )
 
 
+BELLY_AHEAD = 0.5
+
+
+def on_belly(point, normal, lm):
+    """Whether a skin point lies on the front of the belly: facing ahead, in the lower half of the trunk between the
+    hips and the shoulders."""
+    return normal[0] > BELLY_AHEAD and point[2] < (lm.hip + lm.shoulder) / 2
+
+
 def pushes(depths, near, height):
     """How far each vertex of a fitted piece moves out along the body's normal. A vertex less than `CLEARANCE` of
     the height outside the skin (or under it: `depths` are signed, negative under the skin) needs to reach that

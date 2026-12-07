@@ -278,20 +278,27 @@ def refine(piece, longest):
     piece.data.update()
 
 
-def push_out(piece, body, height, front, top=math.inf, spared=(), layer=0.0, lm=None):
+def push_out(piece, body, height, front, top=math.inf, spared=(), layer=0.0, buckle=0.0, lm=None):
     """Every vertex of the piece moved by `fit_core.pushes` along the body's normal averaged over the skin within
     `SMOOTHING` of the height of its nearest skin point, a smooth field, so neighbouring vertices move alike. Returns
     the largest move. Vertices ahead of `front` (x) or above `top` (z) neither move nor need to, and neither does one
     whose nearest skin lies past a `spared` joint ((joint, direction) pairs: the hands past the wrists). `layer`, a
     share of the height, is room kept for a garment worn under the piece: the skin counts as that much further out, except on the
-    arms (`fit_core.on_arm` with the landmarks `lm`). Where the skin curves sharply (the shoulder cap) the averaged normal is off the needed
+    arms (`fit_core.on_arm` with the landmarks `lm`). `buckle` adds to it where the belly faces ahead
+    (`fit_core.on_belly`). Where the skin curves sharply (the shoulder cap) the averaged normal is off the needed
     direction, and a move stretches the faces around it, so `main` refines and pushes up to `PUSH_ROUNDS` times, each
     round measured afresh."""
     tree = bvh(body)
     vertices = piece.data.vertices
     nearest = [tree.find_nearest(v.co) for v in vertices]
+
+    def room(hit):
+        if not (layer or buckle) or fit_core.on_arm(tuple(hit[0]), lm):
+            return 0.0
+        return (layer + (buckle if fit_core.on_belly(tuple(hit[0]), tuple(hit[1]), lm) else 0.0)) * height
+
     depths = [
-        (v.co - hit[0]).dot(hit[1]) - (layer * height if layer and not fit_core.on_arm(tuple(hit[0]), lm) else 0.0)
+        (v.co - hit[0]).dot(hit[1]) - room(hit)
         if hit[0] is not None
         and v.co.x <= front
         and v.co.z <= top
@@ -544,21 +551,22 @@ class Context:
     notes: list = dataclasses.field(default_factory=list)
 
 
-def push(piece, ctx, below=None, hands=True, layer=0.0):
+def push(piece, ctx, below=None, hands=True, layer=0.0, buckle=0.0):
     """Step `push`: the piece refined and pushed clear of the skin (`push_out`) up to `PUSH_ROUNDS` times. With
     `below`, the name of a body landmark height (long hair: `neck_top`), only what lies below it moves or counts: the
     locks over the shoulders, while the shell over the skull keeps its shape over the scalp. Without `hands` the skin
     past `fit_core.wrists` pushes nothing: a cuff that ends on the wrist keeps its round opening instead of being
     flared and crumpled by the wider hand. `layer`, a share of the body's height, keeps that much more room over the
     skin everywhere but on the arms: a jacket's hem then sits outside the trousers instead of under their
-    waistband, and its sleeves stay as slim as they were."""
+    waistband, and its sleeves stay as slim as they were. `buckle` adds room on the front of the belly, where a belt
+    buckle stands proud of the trousers."""
     lm = ctx.body.lm
     top = getattr(lm, below) if below else math.inf
     spared = () if hands else fit_core.wrists(lm)
     margin = 0.0
     for _ in range(PUSH_ROUNDS):
         refine(piece, LONGEST_EDGE * lm.height)
-        move = push_out(piece, ctx.body_obj, lm.height, fit_core.held_front(ctx.kind, ctx.body), top, spared, layer, lm)
+        move = push_out(piece, ctx.body_obj, lm.height, fit_core.held_front(ctx.kind, ctx.body), top, spared, layer, buckle, lm)
         margin = max(margin, move)
         if move == 0.0:
             break
