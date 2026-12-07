@@ -16,14 +16,14 @@ describe("cabLabels", () => {
     });
   }
 
-  describe("with the double decker", () => {
+  describe("with the van", () => {
     it("lifts the tag above the roof", async () => {
-      const size = measureCab(await carModel("bus"));
+      const size = measureCab(await carModel("icecream"));
       expect(cabLabels(size).tag).toBeGreaterThan(size.height + 1);
     });
 
     it("puts the bubble beside the body", async () => {
-      const size = measureCab(await carModel("bus"));
+      const size = measureCab(await carModel("icecream"));
       expect(cabLabels(size).bubbleSide).toBeGreaterThan(size.halfWidth);
     });
   });

@@ -50,6 +50,7 @@ export class Riders {
   }
 }
 
+export const PASSENGER_HIP = 0.66;
 export const PASSENGER_SHOULDER = 1.18;
 export const PASSENGER_HEIGHT = 1.75;
 

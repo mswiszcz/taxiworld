@@ -9,7 +9,7 @@ import {
   type Material,
   type Object3D,
 } from "three";
-import { PASSENGER_HEIGHT, PASSENGER_SHOULDER } from "../passengers.ts";
+import { PASSENGER_HEIGHT, PASSENGER_HIP, PASSENGER_SHOULDER } from "../passengers.ts";
 import { box, paint } from "./parts.ts";
 
 const HEAD_ROOM = 0.2;
@@ -41,15 +41,19 @@ const HEADLINER_CLOTH = new MeshStandardMaterial({
   flatShading: true,
 });
 
+export interface Roof {
+  height: number;
+  front: number;
+  halfWidth: number;
+}
+
 export interface CabinLayout {
   seat: Vector3;
   belt: number;
-  roof: number;
   rear: number;
-  front: number;
   halfWidth: number;
-  roofHalfWidth: number;
   backTop: number;
+  roof: Roof | undefined;
 }
 
 export function cabinLayout(model: Object3D): CabinLayout | undefined {
@@ -61,33 +65,35 @@ export function cabinLayout(model: Object3D): CabinLayout | undefined {
   const glass = points(model, "glass", toModel);
   const interior = points(model, "interior", toModel);
   if (glass.length === 0 || interior.length === 0) return undefined;
-  const roof = Math.max(...glass.map((p) => p.y));
-  const top = glass.filter((p) => p.y > roof - ROOF_BAND);
+  const height = Math.max(...glass.map((p) => p.y));
+  const top = glass.filter((p) => p.y > height - ROOF_BAND);
   const behind = top.filter((p) => p.x < seat.x).map((p) => p.x);
   const ahead = top.filter((p) => p.x > seat.x).map((p) => p.x);
-  if (behind.length === 0 || ahead.length === 0) return undefined;
+  const open = behind.length === 0;
+  if (!open && ahead.length === 0) return undefined;
   return {
     seat,
     belt: Math.min(...glass.map((p) => p.y)),
-    roof,
-    rear: Math.min(...behind),
-    front: Math.max(...ahead),
+    rear: open ? Math.min(...interior.map((p) => p.x)) : Math.min(...behind),
     halfWidth: Math.max(...interior.map((p) => Math.abs(p.z))),
-    roofHalfWidth: Math.max(...top.map((p) => Math.abs(p.z))),
     backTop: Math.max(...interior.map((p) => p.y)),
+    roof: open
+      ? undefined
+      : {
+          height,
+          front: Math.max(...ahead),
+          halfWidth: Math.max(...top.map((p) => Math.abs(p.z))),
+        },
   };
 }
 
-export function passengerSpot(layout: CabinLayout): Vector3 {
-  return new Vector3(
-    layout.rear + HEAD_ROOM,
-    layout.roof - HEAD_CLEARANCE - PASSENGER_HEIGHT,
-    -layout.seat.z,
-  );
+export function passengerSpot({ rear, roof, seat }: CabinLayout): Vector3 {
+  const y = roof ? roof.height - HEAD_CLEARANCE - PASSENGER_HEIGHT : seat.y - PASSENGER_HIP;
+  return new Vector3(rear + HEAD_ROOM, y, -seat.z);
 }
 
 export function furnishCabin(model: Object3D, layout: CabinLayout): Group {
-  const { seat, halfWidth, backTop } = layout;
+  const { seat, halfWidth, backTop, roof, rear } = layout;
   const back = seat.x - SEAT_BACK[0];
   for (const side of [seat.z, -seat.z]) {
     model.add(
@@ -119,12 +125,16 @@ export function furnishCabin(model: Object3D, layout: CabinLayout): Group {
       seat.y - CUSHION / 2,
       0,
     ]),
-    box(
-      [layout.front - layout.rear, HEADLINER.thickness, 2 * layout.roofHalfWidth],
-      HEADLINER_CLOTH,
-      [(layout.front + layout.rear) / 2, layout.roof - HEADLINER.drop, 0],
-    ),
   );
+  if (roof) {
+    model.add(
+      box([roof.front - rear, HEADLINER.thickness, 2 * roof.halfWidth], HEADLINER_CLOTH, [
+        (roof.front + rear) / 2,
+        roof.height - HEADLINER.drop,
+        0,
+      ]),
+    );
+  }
   const passengerSeat = new Group();
   passengerSeat.name = "passenger_seat";
   passengerSeat.position.copy(spot);

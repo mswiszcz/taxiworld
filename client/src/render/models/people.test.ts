@@ -15,7 +15,7 @@ import {
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { describe, expect, it } from "vitest";
 import { SKIN_TONES } from "@taxiworld/shared";
-import { PASSENGER_HEIGHT, PASSENGER_SHOULDER } from "../passengers.ts";
+import { PASSENGER_HEIGHT, PASSENGER_HIP, PASSENGER_SHOULDER } from "../passengers.ts";
 import { RIG_BONES, rigJoints } from "./crowdRig.ts";
 import { CROWD_FIGURES } from "./library.ts";
 import { BOTTOM_HEX, NATURAL_HAIR, TOP_HEX, ZONE, dressedPerson, skinnedFigure } from "./people.ts";
@@ -265,6 +265,12 @@ describe("skinnedFigure", () => {
         const own = skin.filter((value, at) => at % 4 === 0 && value === column(bone));
         expect(own.length).toBeGreaterThan(5);
       }
+    });
+
+    it("rests its hips just above the seat", async () => {
+      const hips = rigJoints(await shipped(name))![RIG_BONES.indexOf("hips")]!.y;
+      expect(hips).toBeGreaterThan(PASSENGER_HIP);
+      expect(hips).toBeLessThan(PASSENGER_HIP + 0.1);
     });
 
     it("stands on the ground under the roof line", async () => {

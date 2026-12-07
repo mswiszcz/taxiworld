@@ -440,7 +440,6 @@ export function renderLandingScreen(
       "div",
       { class: "picks-scroll" },
       carGroup,
-      buyRow,
       bodyGroup,
       el(
         "section",
@@ -450,6 +449,7 @@ export function renderLandingScreen(
       ),
       carDetails,
     ),
+    buyRow,
     formError,
     ...actions,
   );
