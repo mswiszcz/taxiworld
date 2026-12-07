@@ -73,7 +73,7 @@ import {
   withBakedAo,
 } from "./models/parts.ts";
 import { CUSTOMER_HEX, customerRingGeometry } from "./models/people.ts";
-import { customerMarkerGeometry, customerMarkerMaterial } from "./models/peoplePin.ts";
+import { customerMarkerGeometry, customerMarkerMaterial, facingYaw } from "./models/peoplePin.ts";
 import { tintMaterial } from "./models/tint.ts";
 import { ShutZones } from "./eventLayout.ts";
 import {
@@ -856,7 +856,8 @@ export class WorldView {
       this.shadows.push(x, y, z, 0, PERSON_FOOTPRINT);
       if (cue.ring) this.customerRings.push(x, z + 0.18, -y, 0, 1, tint);
       if (cue.marker) {
-        this.customerMarkers.push(x, z + 2.7 + bob, -y, frame.time * 2, 1, tint);
+        const pinYaw = frame.eye ? facingYaw(frame.eye, x, -y) : frame.time * 2;
+        this.customerMarkers.push(x, z + 2.7 + bob, -y, pinYaw, 1, tint);
         const emblem = emblemFor(waiting.passenger);
         if (emblem) this.drawEmblem(emblem, frame, x, y, z + 4.3 + bob, 1);
         if (frame.stampCustomers.has(waiting.id)) {

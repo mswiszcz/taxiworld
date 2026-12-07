@@ -185,3 +185,7 @@ export function customerMarkerMaterial(): MeshBasicMaterial {
   material.customProgramCacheKey = () => "customer-marker";
   return material;
 }
+
+export function facingYaw(eye: { x: number; z: number }, x: number, z: number): number {
+  return Math.atan2(eye.x - x, eye.z - z);
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ShaderLib, type WebGLProgramParametersWithUniforms } from "three";
-import { customerMarkerGeometry, customerMarkerMaterial } from "./peoplePin.ts";
+import { customerMarkerGeometry, customerMarkerMaterial, facingYaw } from "./peoplePin.ts";
 
 describe("customerMarkerGeometry", () => {
   const geometry = customerMarkerGeometry();
@@ -50,5 +50,25 @@ describe("customerMarkerMaterial", () => {
 
   it("refuses a shader that lost its anchor", () => {
     expect(() => compile("void main() {}")).toThrow(/no longer matches/);
+  });
+});
+
+describe("facingYaw", () => {
+  const front = (yaw: number) => [Math.sin(yaw), Math.cos(yaw)];
+
+  it.each([
+    ["ahead", { x: 0, z: 10 }],
+    ["behind", { x: 0, z: -10 }],
+    ["east", { x: 10, z: 0 }],
+    ["diagonal", { x: -6, z: 8 }],
+  ])("turns the front face to an eye %s", (_, eye) => {
+    const [fx, fz] = front(facingYaw(eye, 0, 0));
+    const length = Math.hypot(eye.x, eye.z);
+    expect(fx).toBeCloseTo(eye.x / length, 9);
+    expect(fz).toBeCloseTo(eye.z / length, 9);
+  });
+
+  it("measures from the pin, not the origin", () => {
+    expect(facingYaw({ x: 5, z: 5 }, 5, 0)).toBeCloseTo(0, 9);
   });
 });
