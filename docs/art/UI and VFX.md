@@ -59,7 +59,7 @@ flowchart TB
 | Speed lines    | two layers of thin conic streaks (white and a fainter second period, so they do not look like spokes) under a radial mask that leaves the centre clear; opacity follows `speedLines` (top speed, dash, Turbo Tea); nitro blue during boost; hidden under reduced motion. On profiles without an output pass the boost colour shift is a second background layer of `.game-vignette` ([[#Lighting and post]])                                                                                                                                                                                                            |
 | Results card   | "Shift complete!", staged count-up of money, fares and poaches, licence grade slam with ray burst and flash, rank ([[Game Feel#Results card]])                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
-The landing screen's "Your cab name" field starts with a random `randomCabName()` (adjective + first name, 3–16 letters, digits or underscores) unless a name was saved; the 🎲 button (aria-label "Random name") re-rolls it, and the player can still type their own.
+The home card's "Your cab name" field starts with a random `randomCabName()` (adjective + first name, 3–16 letters, digits or underscores) unless a name was saved; the 🎲 button (aria-label "Random name") re-rolls it, and the player can still type their own.
 
 ### Pause menu
 
@@ -348,11 +348,10 @@ The marks and copy for the landmark passport. Rules: [[Game Rules#Passport]]. Co
 
 ## Garage showroom
 
-The garage is the cab in a night room, with the menus laid over it ([[Client#Garage]]). The room is built in code from boxes and planes (`render/showroomRoom.ts`). Its shell is dark purple: wall `#33264f`, skirting `#1f1832`, pillars `#4b3d6b`, floor `#474152` at 84% opacity. The floor shows a mirrored copy of the cab under it.
+The showroom is the home screen ([[Client#Garage]]). The room is a bright, matte cartoon workshop built in code from boxes and planes (`render/showroomRoom.ts`), with its surfaces textured from the garage pack ([[Textures#Surface packs]]). The room colours are cream walls (`#f3e6c9`), a blue dado (`#8fc6ef`), purple trim (`#5b2bc2`), a grey floor (`#bdb5ab`), a red roller shutter (`#e2483a`) and yellow hazard and bay lines (`#ffc42e`).
 
-- **Light colours**: the key light is near-white (`#fff1de`), so the paint reads close to its true colour. It is the only light that casts shadows. Cyan (`#3fe0ff`) and magenta (`#ff3fae`) come from the sides and behind, at low strength. A warm strip of ceiling lights and a faint warm pool on the floor finish the room.
-- **Panels**: the info card and the item tiles are translucent (`--glass`, 58% purple), so the cab shows through them. The panels for Challenges and Passport are more opaque (`--glass-strong`).
-- **Type**: display type is slanted by `--slant` (-10°) with the game's display face, the same as the rest of the UI. The top bar title and the rail labels use it.
+- **Light**: the key light is a warm directional light (`#fff0da`, 2.3) and the only light that casts shadows. A cool back light (`#e4ecff`, 1.1) and a hemisphere fill (1.6) soften it. The ceiling strips are emissive (`#fff3dc`). The room's environment map is applied at 0.15, so reflections stay faint.
+- **Menus**: the menus use the dark glass tokens of `ui/garage.css`. The home card uses `--glass` (`rgba(30, 19, 76, 0.9)`), and the Challenges and Passport panels use `--glass-strong`.
 - **Buy stamp**: a finished buy, fit or removal stamps the tile with a word (`Bought`, `Fitted` or `Off`). The word scales from 2.4 times down to 1 over 0.32 s, and the card flashes gold for 0.5 s. Reduced motion removes both.
 - **Balance count**: spending coins counts the Cab Coins balance down to its new value over 0.6 s, with an ease-out curve.
 

@@ -11,7 +11,7 @@ aliases:
 
 # Persona
 
-A persona is the human figure a player wears in the game. Each player builds one in the editor or takes a random one. It appears in the HUD badge, the landing preview, the party room and the cab they drive. The contract is `shared/src/persona.ts`. Design rationale is in [[2026-12-06-persona-design]].
+A persona is the human figure a player wears in the game. Each player builds one in the editor or takes a random one. It appears in the HUD badge, the showroom preview, the party room and the cab they drive. The contract is `shared/src/persona.ts`. Design rationale is in [[2026-12-06-persona-design]].
 
 ## Data
 
@@ -184,7 +184,7 @@ Rival cabs are not baked with a driver. The cab batch key is `car:tier:look`.
 
 `personaBadge` (`badge.ts`) renders a transparent PNG of the persona at `full` detail, head and shoulders, through one shared small renderer. `BadgeQueue` renders one at a time and caches each result by persona and size. A failed render is not cached. The renderer gives up its WebGL context when the queue drains.
 
-The landing card renders the badge at 128 px. The HUD shows the badge picture, not a live figure.
+The home card renders the badge at 128 px. The HUD shows the badge picture, not a live figure.
 
 ### Editor stage
 

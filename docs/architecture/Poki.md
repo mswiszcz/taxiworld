@@ -107,7 +107,7 @@ As on CrazyGames ([[CrazyGames#Double coins]]): the server puts `shiftOver.bonus
 
 ### Privacy
 
-The garage footer has a **Privacy** button in every build. It opens a modal `<dialog>` with a short notice of what Taxiworld stores. The text lives in `client/src/ui/privacy.ts` (`PRIVACY_NOTICE`). Esc or **Close** closes it.
+The home screen footer has a **Privacy** button in every build. It opens a modal `<dialog>` with a short notice of what Taxiworld stores. The text lives in `client/src/ui/privacy.ts` (`PRIVACY_NOTICE`). Esc or **Close** closes it.
 
 > [!warning] Needs legal review
 > The notice text was written from the code, not by a lawyer. It names no data controller or contact, and Poki also asks for a hosted policy URL when the game talks to an external server.
