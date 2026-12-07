@@ -1107,7 +1107,7 @@ def ears(body):
     lm = body.lm
     width = band(body)[0]
     forehead = body.eyes[2] + HAT_BAND * lm.height
-    return [p for p in body.points if lm.neck_top < p[2] < forehead and abs(p[1] - lm.cy) > width / 2]
+    return [p for p in body.points if lm.neck_top < p[2] < forehead and abs(p[1] - lm.cy) > width / 2 + 1e-9]
 
 
 def head_width(body):
