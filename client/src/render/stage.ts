@@ -187,6 +187,10 @@ export class Stage {
     this.post?.setSpeedBlur(strength);
   }
 
+  setBoostGrade(grade: number): void {
+    this.post?.setBoostGrade(grade);
+  }
+
   async warm(textures: readonly Texture[]): Promise<void> {
     const target = this.post && new WebGLRenderTarget(1, 1, { type: HalfFloatType });
     try {

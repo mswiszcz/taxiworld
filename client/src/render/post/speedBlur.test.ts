@@ -1,7 +1,7 @@
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { describe, expect, it } from "vitest";
 import { OutputShader } from "three/examples/jsm/shaders/OutputShader.js";
-import { foldSpeedBlur, patchOutputShader, speedBlurStrength } from "./speedBlur.ts";
+import { BoostGrade, foldSpeedBlur, patchOutputShader, speedBlurStrength } from "./speedBlur.ts";
 
 describe("speedBlurStrength", () => {
   describe("below the threshold", () => {
@@ -46,6 +46,63 @@ describe("speedBlurStrength", () => {
   });
 });
 
+describe("speedBlurStrength with boost", () => {
+  it("blurs below the speed threshold", () => {
+    expect(speedBlurStrength(0.2, false, 1)).toBeGreaterThan(0.3);
+  });
+
+  it("keeps the speed ramp above the floor", () => {
+    expect(speedBlurStrength(1, false, 1)).toBe(1);
+  });
+
+  it("matches plain speed without boost", () => {
+    expect(speedBlurStrength(0.2, false, 0)).toBe(0);
+    expect(speedBlurStrength(0.85, false, 0)).toBe(speedBlurStrength(0.85, false));
+  });
+
+  it("scales the floor with the grade", () => {
+    expect(speedBlurStrength(0.2, false, 0.5)).toBeLessThan(speedBlurStrength(0.2, false, 1));
+  });
+
+  it("is zero with reduced motion", () => {
+    expect(speedBlurStrength(1, true, 1)).toBe(0);
+  });
+});
+
+describe("BoostGrade", () => {
+  it("rises to full within a quarter second", () => {
+    const grade = new BoostGrade();
+    for (let i = 0; i < 15; i++) grade.update(true, 1 / 60, false);
+    expect(grade.value).toBe(1);
+  });
+
+  it("is part way up after a tenth of a second", () => {
+    const grade = new BoostGrade();
+    for (let i = 0; i < 6; i++) grade.update(true, 1 / 60, false);
+    expect(grade.value).toBeGreaterThan(0.2);
+    expect(grade.value).toBeLessThan(1);
+  });
+
+  it("falls slower than it rises", () => {
+    const grade = new BoostGrade();
+    for (let i = 0; i < 30; i++) grade.update(true, 1 / 60, false);
+    for (let i = 0; i < 15; i++) grade.update(false, 1 / 60, false);
+    expect(grade.value).toBeGreaterThan(0.5);
+    for (let i = 0; i < 60; i++) grade.update(false, 1 / 60, false);
+    expect(grade.value).toBe(0);
+  });
+
+  it("stays at zero with reduced motion", () => {
+    const grade = new BoostGrade();
+    for (let i = 0; i < 30; i++) grade.update(true, 1 / 60, true);
+    expect(grade.value).toBe(0);
+  });
+
+  it("returns its value", () => {
+    expect(new BoostGrade().update(true, 0.05, false)).toBeGreaterThan(0);
+  });
+});
+
 describe("patchOutputShader", () => {
   describe("with the real output shader", () => {
     it("patches it", () => {
@@ -73,6 +130,7 @@ describe("foldSpeedBlur", () => {
     const pass = new OutputPass();
     foldSpeedBlur(pass);
     expect(pass.material.uniforms.speedBlur?.value).toBe(0);
+    expect(pass.material.uniforms.boostGrade?.value).toBe(0);
     pass.dispose();
   });
 });

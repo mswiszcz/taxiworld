@@ -97,7 +97,7 @@ import type { CameraDrive } from "../render/chaseCamera.ts";
 import { toScene } from "../render/coords.ts";
 import { Fauna } from "../render/fauna/fauna.ts";
 import { DestinationBeacon, GuideArrow, PickupRing } from "../render/markers.ts";
-import { speedBlurStrength } from "../render/post/speedBlur.ts";
+import { BoostGrade, speedBlurStrength } from "../render/post/speedBlur.ts";
 import { cabSize } from "../render/models/car.ts";
 import { CUSTOMER_HEX } from "../render/models/people.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
@@ -174,6 +174,7 @@ export class Match {
   private readonly cabBuffer = new InterpolationBuffer<number, RemoteCab>();
   private readonly trafficBuffer = new InterpolationBuffer<number, TrafficPose>();
   private readonly tags = new NameTags();
+  private readonly boostGrade = new BoostGrade();
   private readonly projected = new Vector3();
   private readonly popups = new WorldPopups();
   private coinRun: CoinRun | undefined;
@@ -1206,8 +1207,15 @@ export class Match {
     this.scene?.words.update(this.time, stage.camera);
     this.scene?.plates.update(this.time, stage.camera);
 
+    const grade = this.boostGrade.update(fx.boost, dt, scene.reducedMotion);
+    stage.setBoostGrade(grade);
+    this.hud?.setBoostGrade(grade);
     stage.setSpeedBlur(
-      speedBlurStrength(Math.abs(speed) / (this.spec?.maxSpeed || Infinity), scene.reducedMotion),
+      speedBlurStrength(
+        Math.abs(speed) / (this.spec?.maxSpeed || Infinity),
+        scene.reducedMotion,
+        grade,
+      ),
     );
     stage.focus(ownRig.root.position);
     stage.render();

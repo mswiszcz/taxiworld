@@ -42,6 +42,10 @@ export class PostChain {
     this.output.uniforms.speedBlur!.value = strength;
   }
 
+  setBoostGrade(grade: number): void {
+    this.output.uniforms.boostGrade!.value = grade;
+  }
+
   render(): void {
     this.composer.render();
   }
