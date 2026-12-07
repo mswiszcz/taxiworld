@@ -30,7 +30,7 @@ describe("parsedPersona", () => {
   });
 
   describe("with an invalid string", () => {
-    it.each(["", "garbage", "2m000000", "1m2100001000001819100000"])(
+    it.each(["", "garbage", "2m000000", "2m2100000100000201010000"])(
       "draws the default for %j",
       (text) => {
         expect(parsedPersona(text)).toEqual(defaultPersona("male"));
@@ -40,8 +40,9 @@ describe("parsedPersona", () => {
 
   describe("with out-of-range traits", () => {
     it("falls back per trait", () => {
-      const text = encodePersona(defaultPersona("male")).replace(/^1m./, "1mz");
-      expect(parsedPersona(text).skin).toBe(defaultPersona("male").skin);
+      const valid = encodePersona({ ...defaultPersona("male"), eyes: 3 });
+      const text = `${valid.slice(0, 2)}z${valid.slice(3)}`;
+      expect(parsedPersona(text)).toEqual({ ...defaultPersona("male"), eyes: 3 });
     });
   });
 });

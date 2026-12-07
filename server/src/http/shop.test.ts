@@ -463,6 +463,26 @@ describe("PUT /api/persona", () => {
     expect(await stored()).toBe(encodePersona(hoodie));
   });
 
+  describe("with a beard", () => {
+    const bearded = (body: Persona["body"]): Persona => ({
+      ...defaultPersona(body),
+      beardColor: 6,
+      wear: { ...defaultPersona(body).wear, beard: "beard_short" },
+    });
+
+    it("stores it with its colour on a male body", async () => {
+      await put(encodePersona(bearded("male")));
+      expect(await stored()).toBe(encodePersona(bearded("male")));
+    });
+
+    it("stores a female body without it", async () => {
+      await put(encodePersona(bearded("female")));
+      expect(await stored()).toBe(
+        encodePersona({ ...bearded("female"), wear: defaultPersona("female").wear }),
+      );
+    });
+  });
+
   it("replaces the stored persona", async () => {
     await put(encodePersona(defaultPersona("female")));
     await put(encodePersona(defaultPersona("male")));
@@ -480,7 +500,7 @@ describe("PUT /api/persona", () => {
 
   it.each([
     ["a malformed string", "not-a-persona"],
-    ["a version-1 string", "1m2100001000001819100000"],
+    ["a version-2 string", "2m2100000100000201010000"],
     ["a missing persona", undefined],
     ["a number", 42],
   ])("refuses %s", async (_case, persona) => {

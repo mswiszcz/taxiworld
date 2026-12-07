@@ -35,8 +35,9 @@ function dressed(): Persona {
   persona.skin = 5;
   persona.hairColor = 8;
   persona.eyeColor = 3;
+  persona.beardColor = 4;
   persona.wear.glasses = "glasses_rimmed_tortoise";
-  persona.wear.bag = "bag_backpack_blue";
+  persona.wear.beard = "beard_full";
   return persona;
 }
 
@@ -163,14 +164,20 @@ describe("PersonaFigure", () => {
   });
 
   describe("with cab detail", () => {
-    it("never loads bottom, shoes or bag", async () => {
+    it("never loads bottom or shoes", async () => {
       const requested: string[] = [];
       await built(dressed(), CAB, fixtureKit(requested));
       expect(requested).toEqual(
-        expect.arrayContaining(["body_base_male", "hair_neat", "top_tshirt", "glasses_rimmed"]),
+        expect.arrayContaining([
+          "body_base_male",
+          "hair_neat",
+          "beard_full",
+          "top_tshirt",
+          "glasses_rimmed",
+        ]),
       );
       expect(requested).not.toEqual(
-        expect.arrayContaining([expect.stringMatching(/^(bottom|shoes|bag)_/)]),
+        expect.arrayContaining([expect.stringMatching(/^(bottom|shoes)_/)]),
       );
     });
 
@@ -187,7 +194,7 @@ describe("PersonaFigure", () => {
       await figure.setDetail("full");
       const kinds = meshes(figure.root).map((mesh) => materialKind(mesh.material as Material));
       expect(kinds).toEqual(expect.arrayContaining(["eye", "brow", "mouth"]));
-      expect(requested).toEqual(expect.arrayContaining(["bottom_jeans", "bag_backpack"]));
+      expect(requested).toEqual(expect.arrayContaining(["bottom_jeans", "shoes_sneakers"]));
     });
 
     it("drops the face again back at cab", async () => {
@@ -231,6 +238,12 @@ describe("PersonaFigure", () => {
       expect(material(root, "detail").color.getHexString()).toBe("ffffff");
     });
 
+    it("tints a beard by its own colour", async () => {
+      const { root } = await built(dressed(), FULL, twoToneKit(["beard_full"]));
+      expect(material(root, "tint").color.getHexString()).toBe(hex(HAIR_COLORS[4]));
+      expect(material(root, "hair").color.getHexString()).toBe(hex(HAIR_COLORS[8]));
+    });
+
     it("tints a clothing piece by its item", async () => {
       const { root } = await built(dressed(), FULL, twoToneKit(["top_tshirt"]));
       expect(material(root, "tint").color.getHexString()).toBe(
@@ -266,12 +279,12 @@ describe("PersonaFigure", () => {
     });
 
     it("hides and shows both with detail", async () => {
-      const figure = await built(dressed(), FULL, twoToneKit(["hair_neat", "bag_backpack"]));
-      expect(parts(figure.root, "bag")).toHaveLength(2);
+      const figure = await built(dressed(), FULL, twoToneKit(["hair_neat", "bottom_jeans"]));
+      expect(parts(figure.root, "bottom")).toHaveLength(2);
       await figure.setDetail("cab");
-      expect(parts(figure.root, "bag")).toEqual([]);
+      expect(parts(figure.root, "bottom")).toEqual([]);
       await figure.setDetail("full");
-      expect(parts(figure.root, "bag")).toHaveLength(2);
+      expect(parts(figure.root, "bottom")).toHaveLength(2);
     });
 
     it("attaches neither part after dispose", async () => {

@@ -37,7 +37,7 @@ What this project adds: the persona data, the piece catalogue and unlocks, the e
 
 ## Goals
 
-- A persona editor where the player sets: **gender** (body), **hair**, **eyes**, **mouth**, **nose**, and **clothing** in every slot (hat, glasses, top, bottom, shoes, gloves, bag).
+- A persona editor where the player sets: **gender** (body), **hair**, **eyes**, **mouth**, **nose**, **facial hair** (male body only, with its own colour from the hair palette), and **clothing** in every slot (hat, glasses, top, bottom, shoes, gloves).
 - Some pieces are free; the rest are locked and bought with cabcoins through the existing shop and wallet.
 - The persona is shown:
   - in the HUD badge (top-left),
@@ -99,8 +99,8 @@ Why B: production effort is not the constraint, render cost is. Render cost is h
 └────────────────────────────────────────────────────────────┘
 ```
 
-- Tabs follow the slots. **Face** holds eyes, mouth and nose. **Extras** holds hat, glasses, gloves and bag.
-- Colour palettes: skin tone, hair colour, eye colour, and one colour per clothing piece (_call_; the kit is authored to be tinted).
+- Tabs follow the slots. **Face** holds eyes, mouth and nose. **Hair** holds hair and, for the male body, facial hair. **Extras** holds hat, glasses and gloves.
+- Colour palettes: skin tone, hair colour, beard colour (the hair palette), eye colour, and one colour per clothing piece (_call_; the kit is authored to be tinted).
 - Locked pieces can be tried on in the preview. They show their price, and choosing one offers to buy it. A persona cannot be saved while wearing a piece the player does not own (_call_).
 - In the lobby the persona **stands beside the cab**, so pants and shoes are visible (_call_). In the cab it is seated.
 - The **party room** shows each member's persona badge next to their name (_call_).
@@ -119,7 +119,7 @@ Detail is chosen by **how large the figure is on screen**, which depends on dist
 | Where                                                                 | Tier        | What is drawn                                                                                                                                          |
 | --------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Editor, lobby, end-of-round shot, the render that makes the HUD badge | H0, full    | Every piece, face parts with presets and expressions                                                                                                   |
-| The player's own cab during a shift                                   | H0, reduced | Body, hair, hat, glasses, top, gloves. Face parts, bottom, shoes and bag are not drawn                                                                 |
+| The player's own cab during a shift                                   | H0, reduced | Body, hair, beard, hat, glasses, top, gloves. Face parts, bottom and shoes are not drawn                                                               |
 | Rival cabs, near                                                      | H1          | Instanced figure showing at least body, skin tone, hair colour and top colour. More of the persona only if draw calls stay independent of player count |
 | Rival cabs, far                                                       | none        | No driver                                                                                                                                              |
 
@@ -129,8 +129,8 @@ Detail is chosen by **how large the figure is on screen**, which depends on dist
 
 ### Data
 
-- A persona is plain data in `shared/`: body, skin tone, hair and its colour, eye, mouth and nose choice, eye colour, and one optional piece with a colour per clothing slot. It has a zod schema like the other client messages.
-- A **piece catalogue** in `shared/src/persona.ts` lists every piece with its slot, name and price. Price 0 means free. Every piece fits both bodies (intake refits it, see [[#Decisions]]). At least one piece per required slot (top, bottom, shoes) is free. Face choices and palette colours are free (_call_).
+- A persona is plain data in `shared/`: body, skin tone, hair and its colour, beard and its colour, eye, mouth and nose choice, eye colour, and one optional piece with a colour per clothing slot. It has a zod schema like the other client messages.
+- A **piece catalogue** in `shared/src/persona.ts` lists every piece with its slot, name and price. Price 0 means free. Every piece fits both bodies (intake refits it, see [[#Decisions]]), except beards, which only the male body wears. At least one piece per required slot (top, bottom, shoes) is free. Face choices and palette colours are free (_call_).
 - Ownership uses the existing `inventory` table and shop purchase path. The `outfit` cosmetic kind is removed; clothing pieces replace it.
 - The four outfits players may own today map to the four matching tops (`top_blazer`, `top_tweed_jacket`, `top_hivis`, `top_oxford`), carried over by the migration (_call_). These four are not in the Tripo queue yet and need boards and models.
 - The server validates a persona when it is saved and when a player joins. Any piece that does not exist or is not owned is dropped; a required slot then takes its default.

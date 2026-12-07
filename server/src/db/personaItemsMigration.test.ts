@@ -1,7 +1,6 @@
-import { copyFile, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PERSONA_PIECE_IDS, PIECE_ITEMS } from "@taxiworld/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startTestDatabase, type TestDatabase } from "../test/database.ts";
 import { MIGRATIONS_DIR, migrate } from "./migrate.ts";
@@ -81,20 +80,5 @@ describe("011_persona_items migration", () => {
 
   it("forgets every stored persona", async () => {
     expect(await rows("SELECT * FROM personas WHERE user_id = $1")).toEqual([]);
-  });
-
-  it("maps each piece to its first item", async () => {
-    const sql = await readFile(join(MIGRATIONS_DIR, ITEMS_MIGRATION), "utf8");
-    const pairs = [...sql.matchAll(/\('(\w+)', '(\w+)'\)/g)].map(([, piece, item]) => [
-      piece,
-      item,
-    ]);
-    const deleted = [...sql.split("DELETE FROM inventory")[1]!.matchAll(/'(\w+)'/g)].map(
-      ([, piece]) => piece,
-    );
-    const pieces = PERSONA_PIECE_IDS.filter((piece) => !piece.startsWith("hair_"));
-
-    expect(pairs).toEqual(pieces.map((piece) => [piece, PIECE_ITEMS[piece][0]]));
-    expect(deleted).toEqual(pieces);
   });
 });

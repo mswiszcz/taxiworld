@@ -13,10 +13,12 @@ import {
 } from "@taxiworld/shared";
 import {
   type PersonaTrait,
+  colourTrait,
   lockedItems,
   setBody,
   setTrait,
   slotItems,
+  tabSlots,
   takeOff,
   wear,
 } from "./personaEditor.ts";
@@ -26,6 +28,7 @@ const NONE: ReadonlySet<string> = new Set();
 const TRAIT_CHOICES: Record<PersonaTrait, number> = {
   skin: SKIN_TONES.length,
   hairColor: HAIR_COLORS.length,
+  beardColor: HAIR_COLORS.length,
   eyeColor: EYE_COLORS.length,
   eyes: FACE_PRESETS.eyes.length,
   mouth: FACE_PRESETS.mouth.length,
@@ -107,7 +110,7 @@ describe("slotItems", () => {
   });
 
   it("returns no worn item for an empty slot", () => {
-    const items = slotItems(defaultPersona("male"), "bag", NONE);
+    const items = slotItems(defaultPersona("male"), "gloves", NONE);
 
     expect(items.some((item) => item.worn)).toBe(false);
   });
@@ -133,6 +136,50 @@ describe("wear", () => {
 
     expect(persona).not.toBe(input);
     expect(input.wear.hat).toBeUndefined();
+  });
+
+  it("puts a beard on the male body", () => {
+    expect(wear(defaultPersona("male"), "beard_goatee").wear.beard).toBe("beard_goatee");
+  });
+
+  it("keeps the input for a beard on the female body", () => {
+    const input = deepFreeze(defaultPersona("female"));
+
+    expect(wear(input, "beard_goatee")).toBe(input);
+  });
+});
+
+describe("tabSlots", () => {
+  it("offers the beard beside hair on the male body", () => {
+    expect(tabSlots("hair", "male")).toEqual(["hair", "beard"]);
+  });
+
+  it("offers no beard on the female body", () => {
+    expect(tabSlots("hair", "female")).toEqual(["hair"]);
+  });
+
+  it("offers the same extras to both bodies", () => {
+    expect(tabSlots("extras", "female")).toEqual(tabSlots("extras", "male"));
+  });
+});
+
+describe("colourTrait", () => {
+  const bearded = wear(defaultPersona("male"), "beard_full");
+
+  it("gives hair the hair colour", () => {
+    expect(colourTrait(defaultPersona("male"), "hair")).toBe("hairColor");
+  });
+
+  it("gives a worn beard its own colour", () => {
+    expect(colourTrait(bearded, "beard")).toBe("beardColor");
+  });
+
+  it("gives no colour without a beard", () => {
+    expect(colourTrait(defaultPersona("male"), "beard")).toBeUndefined();
+  });
+
+  it("gives no colour to a clothing slot", () => {
+    expect(colourTrait(wear(bearded, "hat_flat_cap_brown"), "hat")).toBeUndefined();
   });
 });
 
@@ -168,6 +215,7 @@ describe("setTrait", () => {
   it.each<[PersonaTrait, number]>([
     ["skin", 3],
     ["hairColor", 4],
+    ["beardColor", 7],
     ["eyeColor", 2],
     ["eyes", 2],
     ["mouth", 1],
@@ -208,9 +256,21 @@ describe("setBody", () => {
   });
 
   it("keeps every worn item", () => {
-    const input = deepFreeze(wear(defaultPersona("male"), paid("bag")));
+    const input = deepFreeze(wear(defaultPersona("male"), paid("gloves")));
 
     expect(setBody(input, "female").wear).toEqual(input.wear);
+  });
+
+  it("takes the beard off for the female body", () => {
+    const input = deepFreeze(wear(defaultPersona("male"), "beard_long"));
+
+    expect(setBody(input, "female").wear).toEqual(defaultPersona("male").wear);
+  });
+
+  it("keeps the beard on the male body", () => {
+    const input = deepFreeze(wear(defaultPersona("male"), "beard_long"));
+
+    expect(setBody(input, "male").wear.beard).toBe("beard_long");
   });
 
   it("does not mutate the input body", () => {
@@ -224,14 +284,14 @@ describe("setBody", () => {
 
 describe("lockedItems", () => {
   const locked = (): Persona =>
-    deepFreeze(wear(wear(defaultPersona("male"), paid("bag")), paid("hat")));
+    deepFreeze(wear(wear(defaultPersona("male"), paid("gloves")), paid("hat")));
 
   it("lists worn unowned items in slot order", () => {
-    expect(lockedItems(locked(), NONE)).toEqual([paid("hat"), paid("bag")]);
+    expect(lockedItems(locked(), NONE)).toEqual([paid("hat"), paid("gloves")]);
   });
 
   it("leaves out owned items", () => {
-    expect(lockedItems(locked(), new Set([paid("hat")]))).toEqual([paid("bag")]);
+    expect(lockedItems(locked(), new Set([paid("hat")]))).toEqual([paid("gloves")]);
   });
 
   it("lists nothing with free items only", () => {

@@ -7,6 +7,7 @@ import {
   REQUIRED_SLOTS,
   SKIN_TONES,
   SLOT_ITEMS,
+  bodyWears,
   ownsItem,
   type Persona,
   type PersonaBody,
@@ -27,21 +28,23 @@ export const TAB_LABELS: Record<EditorTab, string> = {
   extras: "Extras",
 };
 
-export const TAB_SLOTS: Record<EditorTab, readonly PersonaSlot[]> = {
+const TAB_SLOTS: Record<EditorTab, readonly PersonaSlot[]> = {
   body: [],
-  hair: ["hair"],
+  hair: ["hair", "beard"],
   face: [],
   top: ["top"],
   bottom: ["bottom"],
   shoes: ["shoes"],
-  extras: ["hat", "glasses", "gloves", "bag"],
+  extras: ["hat", "glasses", "gloves"],
 };
 
-export type PersonaTrait = "skin" | "hairColor" | "eyeColor" | "eyes" | "mouth" | "nose";
+export type PersonaTrait =
+  "skin" | "hairColor" | "beardColor" | "eyeColor" | "eyes" | "mouth" | "nose";
 
 const TRAIT_CHOICES: Record<PersonaTrait, number> = {
   skin: SKIN_TONES.length,
   hairColor: HAIR_COLORS.length,
+  beardColor: HAIR_COLORS.length,
   eyeColor: EYE_COLORS.length,
   eyes: FACE_PRESETS.eyes.length,
   mouth: FACE_PRESETS.mouth.length,
@@ -72,8 +75,23 @@ export function slotItems(
   });
 }
 
+export function tabSlots(tab: EditorTab, body: PersonaBody): PersonaSlot[] {
+  return TAB_SLOTS[tab].filter((slot) => bodyWears(body, slot));
+}
+
+/** The `HAIR_COLORS` trait a slot's picker edits: always for hair, for a beard only while one is worn. */
+export function colourTrait(
+  persona: Persona,
+  slot: PersonaSlot,
+): "hairColor" | "beardColor" | undefined {
+  if (slot === "hair") return "hairColor";
+  return slot === "beard" && persona.wear.beard ? "beardColor" : undefined;
+}
+
 export function wear(persona: Persona, item: PersonaItemId): Persona {
-  return { ...persona, wear: { ...persona.wear, [PERSONA_ITEMS[item].slot]: item } };
+  const { slot } = PERSONA_ITEMS[item];
+  if (!bodyWears(persona.body, slot)) return persona;
+  return { ...persona, wear: { ...persona.wear, [slot]: item } };
 }
 
 export function takeOff(persona: Persona, slot: PersonaSlot): Persona {
@@ -89,7 +107,11 @@ export function setTrait(persona: Persona, trait: PersonaTrait, value: number): 
 }
 
 export function setBody(persona: Persona, body: PersonaBody): Persona {
-  return { ...persona, body };
+  const wear = { ...persona.wear };
+  for (const slot of PERSONA_SLOTS) {
+    if (!bodyWears(body, slot)) delete wear[slot];
+  }
+  return { ...persona, body, wear };
 }
 
 export function lockedItems(persona: Persona, owned: ReadonlySet<string>): PersonaItemId[] {

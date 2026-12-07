@@ -48,7 +48,8 @@ export function bodyTint(kind: string, persona: Persona): string | undefined {
 }
 
 export function itemTint(item: PersonaItemId, persona: Persona): string {
-  return PERSONA_ITEMS[item].color ?? HAIR_COLORS[persona.hairColor]!;
+  const { color, slot } = PERSONA_ITEMS[item];
+  return color ?? HAIR_COLORS[slot === "beard" ? persona.beardColor : persona.hairColor]!;
 }
 
 export function isDetail(material: Material): boolean {

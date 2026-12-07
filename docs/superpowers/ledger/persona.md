@@ -23,9 +23,21 @@ Integration branch `feat/persona`, base `d292307` (main); main merged in at `b57
 - Part 5 (end-of-round drift shot) is out of scope.
 - The kit ships as stand-ins for every piece until Tripo deliveries replace them.
 
+## Catalogue change: beards in, bags out (2026-12-07)
+
+Decided by the user. Branch `feat/persona-beards`, cut from `art/persona-kit-refit`.
+
+- New optional slot `beard`, worn by the `male` body only (`bodyWears` in `shared/src/persona.ts`). Seven free pieces, one item per piece like hair: `beard_moustache`, `beard_goatee`, `beard_chin`, `beard_short`, `beard_full`, `beard_long`, `beard_braid`.
+- New trait `beardColor`, an index into `HAIR_COLORS`. `itemTint` reads it for beard items.
+- The `bag` slot, `bag_backpack`, `bag_shopping` and their six items are removed.
+- `PERSONA_VERSION` is `3`; the string is 25 characters. No reader for version 2 exists. Migration `013_persona_beards.sql` deletes owned bag items (no refund) and every stored persona.
+- A beard on a `female` persona is dropped at decode, in `sanitisePersona` (server and client) and by the editor's `setBody`.
+- Choices where the brief was silent: the slot sits after `hair` in `PERSONA_SLOTS` and on the Hair tab; `randomPersona` gives a beard the hair colour; the beard is drawn at `cab` detail and not on rivals.
+- Open: the seven `beard_<style>.glb` files (male only, mesh `piece`, material `beard`) come from the art branch. `tools/art` (`QUEUE`, `budgets.json`) and `docs/art` still list bags and no beards.
+
 ## Pitfalls
 
-- Builds and personas are positional base-36 strings: lists are append-only after this merges.
+- Builds and personas are positional base-36 strings: bump the version when a slot, a trait or an item's place within its slot changes.
 - `ShopState` gains a required field: every place that builds one must set it.
 - The client vitest environment is `node` (no DOM, no WebGL): keep logic in pure modules and test those.
 - Blender, `basisu` and ImageMagick run only outside the sandbox.

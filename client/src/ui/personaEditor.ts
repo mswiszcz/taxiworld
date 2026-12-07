@@ -16,11 +16,12 @@ import {
 import {
   EDITOR_TABS,
   TAB_LABELS,
-  TAB_SLOTS,
+  colourTrait,
   lockedItems,
   setBody,
   setTrait,
   slotItems,
+  tabSlots,
   takeOff,
   wear,
   type EditorItem,
@@ -186,12 +187,12 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
   }
 
   function slotGroup(slot: PersonaSlot): HTMLElement {
-    const colours =
-      slot === "hair"
-        ? swatches(HAIR_COLORS, draft.hairColor, "trait:hairColor", (index) =>
-            update(setTrait(draft, "hairColor", index)),
-          )
-        : undefined;
+    const trait = colourTrait(draft, slot);
+    const colours = trait
+      ? swatches(HAIR_COLORS, draft[trait], `trait:${trait}`, (index) =>
+          update(setTrait(draft, trait, index)),
+        )
+      : undefined;
     return group(capitalise(slot), itemRow(slot), colours);
   }
 
@@ -248,7 +249,7 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
   function tabContent(): HTMLElement[] {
     if (tab === "body") return bodyContent();
     if (tab === "face") return faceContent();
-    return TAB_SLOTS[tab].map(slotGroup);
+    return tabSlots(tab, draft.body).map(slotGroup);
   }
 
   async function buy(item: PersonaItemId): Promise<void> {
