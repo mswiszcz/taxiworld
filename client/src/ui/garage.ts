@@ -1096,8 +1096,6 @@ export function garage({
     challenges = undefined;
     passport = undefined;
     shownPanel = undefined;
-    lastTryOn = undefined;
-    lastFocus = undefined;
     lastInsets = "";
     shownPlate = undefined;
     setText(status, "");
@@ -1128,6 +1126,8 @@ export function garage({
     window.removeEventListener("resize", measure);
     cancelAnimationFrame(balanceFrame);
     clearStamp();
+    lastTryOn = undefined;
+    lastFocus = undefined;
     onTryOn(undefined);
     if (preview && previewHome) {
       previewHome.parent.insertBefore(preview, previewHome.next);
