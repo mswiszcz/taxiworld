@@ -385,6 +385,7 @@ export function stageFx(fx: FxStage, context: FxContext): StagedFx {
     effects.update(behind(cab, back, drop), tracker.update(input, STEP), STEP, camera, height);
     particles.update(STEP, camera.position);
   }
+  effects.director.resolve();
   return {
     root,
     claims: () => effects.director.report(),
