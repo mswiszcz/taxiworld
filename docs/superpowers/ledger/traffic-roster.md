@@ -40,15 +40,15 @@ Lead calls (2026-12-07):
 
 ## Tasks
 
-| ID  | Model | Task                                                                                             | Fence                                                                                                                                               | Branch      | Status  | SHA      | Next       |
-| --- | ----- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------- | -------- | ---------- |
-| A   | opus  | Rebuild the six car shapes, atlas generator, UV export, KTX2 files, budget, contact sheet        | `tools/art/vehicles.py`, new `tools/art/vehicle_atlas.py`, `tools/art/common.py` (export flags), `budgets.json`, art tests, `traffic.glb`, new KTX2 | `tr-art`    | merged  | a34a7c23 |            |
-| B   | opus  | Double-decker ≤ 2,900: pane rows, rounded roof, cream band, emissive blind, arches               | same as A                                                                                                                                           | `tr-art`    | pending |          | after A    |
-| W   | opus  | Instanced wheel layer: spin, steer, baked-wheel hide, `trafficWheelRange` quality field          | `client/src/render/**` traffic and tint files, `quality.ts`, their tests                                                                            | `tr-wheels` | pending |          | dispatch   |
-| M   | haiku | Tint path takes the atlas map; load `vehicles-{size}.ktx2`; wheel layer uses it too              | `tint.ts`, `models/traffic.ts`, loader, tests                                                                                                       | `tr-map`    | pending |          | after A, W |
-| V   | opus  | Visual pass on the box: traffic preset before and after, greyscale 64 px test, stats per profile | —                                                                                                                                                   | —           | pending |          | after M, B |
-| R   | opus  | Review of the merged range                                                                       | —                                                                                                                                                   | —           | pending |          | after M, B |
-| D   | haiku | Docs: plan tick, gap rows, `Vehicles and Characters`, `Client`, budgets table                    | `docs/**`                                                                                                                                           | `tr-docs`   | pending |          | after R    |
+| ID  | Model | Task                                                                                             | Fence                                                                                                                                               | Branch      | Status | SHA      | Next       |
+| --- | ----- | ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------ | -------- | ---------- |
+| A   | opus  | Rebuild the six car shapes, atlas generator, UV export, KTX2 files, budget, contact sheet        | `tools/art/vehicles.py`, new `tools/art/vehicle_atlas.py`, `tools/art/common.py` (export flags), `budgets.json`, art tests, `traffic.glb`, new KTX2 | `tr-art`    | merged | a34a7c23 |            |
+| B   | opus  | Double-decker ≤ 2,900: pane rows, rounded roof, cream band, emissive blind, arches               | same as A                                                                                                                                           | `tr-art`    | merged |          | after A    |
+| W   | opus  | Instanced wheel layer: spin, steer, baked-wheel hide, `trafficWheelRange` quality field          | `client/src/render/**` traffic and tint files, `quality.ts`, their tests                                                                            | `tr-wheels` | merged |          | dispatch   |
+| M   | haiku | Tint path takes the atlas map; load `vehicles-{size}.ktx2`; wheel layer uses it too              | `tint.ts`, `models/traffic.ts`, loader, tests                                                                                                       | `tr-map`    | merged |          | after A, W |
+| V   | opus  | Visual pass on the box: traffic preset before and after, greyscale 64 px test, stats per profile | —                                                                                                                                                   | —           | merged |          | after M, B |
+| R   | opus  | Review of the merged range                                                                       | —                                                                                                                                                   | —           | merged |          | after M, B |
+| D   | haiku | Docs: plan tick, gap rows, `Vehicles and Characters`, `Client`, budgets table                    | `docs/**`                                                                                                                                           | `tr-docs`   | merged |          | after R    |
 
 ## Worker runs
 
@@ -68,3 +68,16 @@ Lead calls (2026-12-07):
 | 12  | opus  | merge  | main (23 commits, cab swap) into the branch | about 3 min  | clean    | One conflict in `vehicles.py`; restored the `grille` field main's limo needs, which git had auto-deleted. Every cab GLB byte-identical to main.                                                                                                          |
 | 13  | haiku | docs   | D                                           | about 6 min  | clean    | Lead corrected one line (the greyscale check had passed) and replaced the cost table with final numbers. Its looks-wrong list had four items, all by design.                                                                                             |
 | 14  | opus  | visual | V second look, final commit                 | about 30 min | accurate | S1/S2/S3 0/0/1 (bus blind has no halo, glyphs not letters). All seven variants checked from both sides; steer seen at its limit. Stalled about 17 min while the gate loaded the box; one nudge woke it.                                                  |
+| —   | lead  | gate   | `7c4dc351` on the homelab box               | 3 min        | green    | 318 files, typecheck, lint. A first run on `e2b46a87` had 3 timeouts (one seen: `scatter.test.ts`, 5 s) while a visual stack and other sessions' stacks loaded the box; the rerun with the stack down passed.                                            |
+
+## Status
+
+Built, reviewed, checked on the homelab GPU and gated on `7c4dc351`. Not merged to `main`: it waits for the user's look at `docs/art/fidelity/phase5/traffic-roster-ingame.jpg` and `traffic-roster-cars.jpg`, as the earlier fidelity phases did.
+
+Open, for the user:
+
+- Nothing has run on a real phone.
+- The bus blind is amber but has no halo, and its lettering is block glyphs.
+- Traffic tyres are cut off slightly at the road line. `main` does the same; the detailed rims make it easier to see.
+- `icecream.glb` changes bytes on every `art:vehicles` run (it predates this work).
+- The bus's open rear platform is not modelled.
