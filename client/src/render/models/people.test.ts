@@ -15,7 +15,7 @@ import {
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { describe, expect, it } from "vitest";
 import { SKIN_TONES } from "@taxiworld/shared";
-import { PASSENGER_HEIGHT, PASSENGER_HIP, PASSENGER_SHOULDER } from "../passengers.ts";
+import { PASSENGER_HEIGHT, PASSENGER_HIP, PASSENGER_SHOULDER } from "../crowd.ts";
 import { RIG_BONES, rigJoints } from "./crowdRig.ts";
 import { CROWD_FIGURES } from "./library.ts";
 import { BOTTOM_HEX, NATURAL_HAIR, TOP_HEX, ZONE, dressedPerson, skinnedFigure } from "./people.ts";

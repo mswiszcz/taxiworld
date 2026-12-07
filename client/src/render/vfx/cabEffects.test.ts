@@ -664,6 +664,47 @@ describe("CabEffects reservations", () => {
     });
   });
 
+  describe.each(PROFILES)("with a boosted landing on %s", (_name, device) => {
+    it("throws its road chunks", () => {
+      const effects = effectsOn(device);
+      const moving = { ...pose };
+      const step = (fx: CabFx) => {
+        moving.x += 30 * STEP;
+        effects.update(moving, fx, STEP, camera, 900);
+      };
+      const flying = { ...quiet, boost: true, airborne: true, trailReach: 10 };
+      for (let t = 0; t < 0.6; t += STEP) step(flying);
+      step({ ...quiet, boost: true, trailReach: 10, landedAfter: 0.6 });
+      expect(effects.debris.count).toBeGreaterThan(0);
+    });
+  });
+
+  describe.each(PROFILES)("with the promised mixes on %s", (_name, device) => {
+    const PROMISED: Record<string, string[]> = {
+      landing: ["smoke", "trails", "rings", "debris"],
+      "boosted landing": ["flame", "trails", "smoke", "rings", "debris"],
+      "boosted drift": ["flame", "trails", "smoke", "sparks"],
+      "delivery in a boosted drift": [
+        "coins",
+        "confetti",
+        "particles",
+        "flame",
+        "trails",
+        "smoke",
+        "sparks",
+      ],
+    };
+
+    it.each(Object.entries(PROMISED))("fits a %s whole", (_mix, labels) => {
+      const { fxBudget } = selectQuality(device);
+      const fixed = labels.map((label) => poolOf(effectsOn(device), label).fixed);
+      const calls = fixed.reduce((sum, cost) => sum + cost.calls, 0);
+      const triangles = fixed.reduce((sum, cost) => sum + cost.triangles, 0);
+      expect(calls).toBeLessThanOrEqual(fxBudget.calls);
+      expect(triangles).toBeLessThanOrEqual(fxBudget.triangles);
+    });
+  });
+
   describe.each(PROFILES)("with a hop straight out of a drift on %s", (_name, device) => {
     it.each([0.4, 0.7])("throws chunks after %s s of air", (air) => {
       const effects = effectsOn(device);

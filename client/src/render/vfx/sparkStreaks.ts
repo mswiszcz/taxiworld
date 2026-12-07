@@ -151,7 +151,7 @@ export class SparkStreaks {
     const vx = this.velocities[k]!;
     const vy = this.velocities[k + 1]!;
     const vz = this.velocities[k + 2]!;
-    const speed = Math.hypot(vx, vy, vz);
+    const speed = Math.sqrt(vx * vx + vy * vy + vz * vz);
     if (speed > MIN_SPEED) {
       this.direction.set(vx / speed, vy / speed, vz / speed);
       this.orientation.setFromUnitVectors(FORWARD, this.direction);

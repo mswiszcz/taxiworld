@@ -142,7 +142,8 @@ export class BoostFlame {
     this.direction.set(-Math.cos(heading), 0, Math.sin(heading));
     this.orientation.setFromUnitVectors(UP, this.direction);
     const width = strength * (1 + (this.reducedMotion ? 0 : pop * 0.5));
-    exhausts.forEach((exhaust, i) => {
+    for (let i = 0; i < exhausts.length; i++) {
+      const exhaust = exhausts[i]!;
       const length = flameLength(
         strength,
         pop,
@@ -151,7 +152,7 @@ export class BoostFlame {
       );
       this.place(this.rim, i, exhaust, RIM_RADIUS * width, length);
       this.place(this.core, i, exhaust, CORE_RADIUS * width, length * CORE_SHARE);
-    });
+    }
     this.rim.instanceMatrix.needsUpdate = true;
     this.core.instanceMatrix.needsUpdate = true;
   }

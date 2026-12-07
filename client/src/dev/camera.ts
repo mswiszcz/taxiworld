@@ -30,6 +30,7 @@ import {
   type CameraParams,
   type ProbeName,
 } from "./cameraParams.ts";
+import { BoostTint } from "../ui/boostTint.ts";
 import { landmarkMask } from "./cameraLandmark.ts";
 import { maskLayer, readFrame, readMask } from "./cameraLook.ts";
 import {
@@ -158,9 +159,8 @@ async function start(): Promise<void> {
 
   const canvas = document.createElement("canvas");
   canvas.className = "camera-canvas";
-  const vignette = document.createElement("div");
-  vignette.className = "camera-vignette";
-  document.body.replaceChildren(canvas, vignette);
+  const tint = new BoostTint(quality.post === "off");
+  document.body.replaceChildren(canvas, tint.root);
   const world = new CollisionWorld(city);
   const stage = new Stage(canvas, quality);
   const timer = PassTimer.create(stage.renderer);
@@ -304,12 +304,7 @@ async function start(): Promise<void> {
   const grade = reducedMotion ? 0 : (staged?.boostGrade ?? 0);
   stage.setBoostGrade(grade);
   stage.setSpeedBlur(speedBlurStrength(params.blur ?? 0, reducedMotion, grade));
-  if (quality.post === "off") {
-    const tint = document.createElement("div");
-    tint.className = "camera-boost-grade";
-    tint.style.opacity = String(grade);
-    document.body.append(tint);
-  }
+  tint.set(grade);
   if (staged) {
     stage.scene.add(staged.root);
     window.addEventListener("pagehide", () => staged.dispose(), { once: true });

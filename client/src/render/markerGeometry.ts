@@ -10,14 +10,14 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 export const COLUMN_HEIGHT = 60;
-export const POLE_HEIGHT = 9;
-export const FLAG_SIZE: [number, number] = [4.2, 2.8];
-export const FENCE_HEIGHT = 0.75;
-export const FENCE_PANEL = 1.2;
-export const FENCE_SPACING = 1.6;
-export const FENCE_MIN_PANELS = 12;
-export const GLINT_RISE = 2.8;
-export const SHAFT_HEIGHT = 3;
+const POLE_HEIGHT = 9;
+const FLAG_SIZE: [number, number] = [4.2, 2.8];
+const FENCE_HEIGHT = 0.75;
+const FENCE_PANEL = 1.2;
+const FENCE_SPACING = 1.6;
+const FENCE_MIN_PANELS = 12;
+const GLINT_RISE = 2.8;
+const SHAFT_HEIGHT = 3;
 
 const ATLAS = { cols: 8, rows: 4 };
 const FENCE_GAP = 0.35;
@@ -43,7 +43,7 @@ export interface UvRect {
   v1: number;
 }
 
-export function atlasCell(col: number, row: number, cols = 1, rows = 1, inset = 0): UvRect {
+function atlasCell(col: number, row: number, cols = 1, rows = 1, inset = 0): UvRect {
   return {
     u0: (col + inset) / ATLAS.cols,
     u1: (col + cols - inset) / ATLAS.cols,
@@ -152,7 +152,7 @@ const COLUMN_ALPHA = { foot: 0.55, top: 0.38 };
 const RING_TINT: Rgb = [0.2, 1.3, 0.58];
 const GLOW_TINT: Rgb = [0.5, 0.38, 0.07];
 const GLOW_BAND = { inner: 0.55, peak: 0.8, outer: 1 };
-export const COLUMN_FADE = { hidden: 1.15, shown: 1.7 };
+const COLUMN_FADE = { hidden: 1.15, shown: 1.7 };
 
 function scaled(tint: Rgb, share: number): Rgb {
   return [tint[0] * share, tint[1] * share, tint[2] * share];

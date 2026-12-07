@@ -14,7 +14,7 @@ import {
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { CAR_IDS, type CarId } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
-import { PASSENGER_HEIGHT, PASSENGER_HIP, PASSENGER_SHOULDER } from "../passengers.ts";
+import { PASSENGER_HEIGHT, PASSENGER_HIP, PASSENGER_SHOULDER } from "../crowd.ts";
 import { cabinLayout, furnishCabin, passengerSpot } from "./cabin.ts";
 
 const DRIVER_SEAT = { x: 0.1, y: 1, z: 0.42 };

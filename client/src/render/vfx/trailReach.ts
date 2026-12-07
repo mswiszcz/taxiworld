@@ -1,5 +1,5 @@
 export const MAX_REACH = 10;
-export const FAST_REACH = 5;
+const FAST_REACH = 5;
 const EARNED_AIR_SECONDS = 0.35;
 const FAST_FROM = 0.8;
 const FAST_FULL = 1;

@@ -31,7 +31,7 @@ import { parsedPersona } from "../game/parsedPersona.ts";
 import { fullBuilds, staleBuilds } from "./cabBuilds.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { ContactShadows, footprintOf, type Footprint } from "./contactShadows.ts";
-import { CrowdSpots, FIGURE_SCALE, crowdLod } from "./crowd.ts";
+import { CrowdSpots, FIGURE_HEIGHT, FIGURE_SCALE, PASSENGER_HEIGHT, crowdLod } from "./crowd.ts";
 import {
   Reactions,
   carsNear,
@@ -86,7 +86,7 @@ import {
 import { TrafficPoses } from "./trafficPoses.ts";
 import { kerbside } from "./kerbside.ts";
 import { Particles } from "./particles.ts";
-import { PASSENGER_HEIGHT, SeatedPassengers, type Passenger } from "./passengers.ts";
+import { SeatedPassengers, type Passenger } from "./passengers.ts";
 import { DetailLevels, projectedHeight, SEATED_HEIGHT } from "./persona/detail.ts";
 import type { PersonaKit } from "./persona/kit.ts";
 import { RivalDrivers } from "./persona/rivals.ts";
@@ -173,7 +173,7 @@ const PARCEL_HEIGHT = 1.4;
 const SLICK_FADE = 2;
 const CAB_FOOTPRINT: Footprint = { length: 4.4, width: 2.1 };
 const PERSON_FOOTPRINT: Footprint = { length: 0.8 * FIGURE_SCALE, width: 0.8 * FIGURE_SCALE };
-const HEAD_RISE = PASSENGER_HEIGHT * (FIGURE_SCALE - 1);
+const HEAD_RISE = FIGURE_HEIGHT - PASSENGER_HEIGHT;
 const MARKER_HEIGHT = 2.7 + HEAD_RISE;
 const EMBLEM_HEIGHT = 4.3 + HEAD_RISE;
 const STAMP_HEIGHT = 6 + HEAD_RISE;

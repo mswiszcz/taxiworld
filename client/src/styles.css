@@ -1146,13 +1146,6 @@ h3 {
   width: 100%;
 }
 
-.game-vignette {
-  background: radial-gradient(circle, transparent 36vh, rgb(0 0 0 / 9%) 84vh);
-  inset: 0;
-  pointer-events: none;
-  position: absolute;
-}
-
 .hud {
   --edge: 18px;
   --top: max(var(--edge), env(safe-area-inset-top));
@@ -2211,15 +2204,6 @@ h3 {
 .hud-speedlines.is-boost {
   --streak: rgba(214, 246, 255, 0.95);
   --streak-far: rgba(47, 208, 255, 0.7);
-}
-
-.boost-tint {
-  --grade: 0;
-  background: radial-gradient(circle at 50% 55%, transparent 40%, rgb(40 150 255 / 55%) 100%);
-  inset: 0;
-  opacity: var(--grade);
-  pointer-events: none;
-  position: absolute;
 }
 
 .hud-attribution {
@@ -3759,10 +3743,6 @@ html.touch .menu-option span {
   }
 
   .hud-speedlines {
-    display: none;
-  }
-
-  .boost-tint {
     display: none;
   }
 }

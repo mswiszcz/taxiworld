@@ -286,6 +286,27 @@ describe("Plates font loading", () => {
     expect(texture!.version).toBeGreaterThan(version);
   });
 
+  it("keeps a live plate when the font is late", async () => {
+    const plates = new Plates(false);
+    const ready = plates.prepare();
+    await vi.advanceTimersByTimeAsync(FONT_WAIT_MS);
+    await ready;
+    const camera = new PerspectiveCamera(50, 16 / 9, 0.1, 500);
+    const fare: PlateText = {
+      kind: "pickup",
+      title: "PICK UP!",
+      line: "+£12.40",
+      detail: "to Big Ben",
+      note: undefined,
+    };
+    plates.show(fare, { x: 0, y: 10, z: 0 }, 0);
+    plates.update(0.1, camera);
+    resolveFont?.();
+    await vi.advanceTimersByTimeAsync(0);
+    plates.update(0.2, camera);
+    expect(drawn.slice(drawn.lastIndexOf("PICK UP!"))).toContain("+£12.40 to Big Ben");
+  });
+
   it("does not repaint after dispose", async () => {
     const plates = new Plates(false);
     const ready = plates.prepare();

@@ -39,7 +39,7 @@ The pack was captured on the homelab box's GPU from `03eaa0aa`, which is the Pha
 - Landing ring: a hard-edged white painted circle on desktop and low.
 - Pickup plate, cut to "Downing Str…", and the 390×844 plates, both at about 70 % width.
 - 175 m column: a pale translucent green column with the roof label and plate, Big Ben behind it, on desktop and low.
-- Cheer: stars sit above the taller crowd heads with a small gap and no overlap. `HEAD` is 2.15 m and the crowd is scaled by `FIGURE_SCALE` 1.15. Only the four figures within 25 m have stars.
+- Cheer: stars sit above the taller crowd heads with a small gap and no overlap. At the pack's SHA `HEAD` was 2.15 m and the crowd is scaled by `FIGURE_SCALE` 1.15; the fix wave since then sets it to `FIGURE_HEIGHT` + 0.4 m (2.41 m), which clears the heads from the start. Only the four figures within 25 m have stars.
 - Water splash: ring and puffs on the river surface. The staging still shows the splash on water after main was merged.
 - Scrape: desktop sparks are clear streaks at the nose.
 - `blur=1`: edges blurred, centre sharp.
@@ -150,5 +150,7 @@ Delta over the same shot at `fx=none`, from `window.__camera.stats` in `metrics.
 |               | measured | 0 / 0                 | 0 / 0              | 0 / 0           |
 | splash        | cosmetic | 2 / 1,000             | 2 / 680            | 2 / 296         |
 |               | measured | 0 / 0                 | 0 / 0              | 0 / 0           |
+
+The pack was captured with debris caps of 52 / 23 / 17. The fix wave lowered them to 49 / 20 / 14 so a boosted landing fits whole: flame, trails, dust, rings and debris are 5 calls and 11,988 / 5,984 / 2,984 triangles at fixed cost, inside every profile's limits. The deltas above are live cost, and the staged landing peak (8 / 5 / 4 chunks) is below both sets of caps, so the table does not change; the boosted landing was not captured. A billboard smash (48 chunks) now shows all 48 on desktop, 20 of 29 on phone and 14 of 17 on low.
 
 Every cosmetic line is inside its budget, including `all` (low is exactly 8 calls). The plan's single number is exceeded only if you add the two lines: `all` is 20 calls and 14,382 triangles on desktop, 20 and 9,696 on phone, 18 and 5,692 on low. Which reading the plan means is a decision for the user.

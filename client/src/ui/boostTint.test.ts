@@ -3,23 +3,28 @@ import { BoostTint, speedLineLevel } from "./boostTint.ts";
 
 function fakeRoot() {
   const setProperty = vi.fn();
-  return { root: { hidden: false, style: { setProperty } } as unknown as HTMLElement, setProperty };
+  const toggle = vi.fn();
+  return {
+    root: { classList: { toggle }, style: { setProperty } } as unknown as HTMLElement,
+    setProperty,
+    toggle,
+  };
 }
 
 describe("BoostTint", () => {
   describe("when the profile has no output pass", () => {
-    it("is shown", () => {
-      const { root } = fakeRoot();
+    it("tints the vignette", () => {
+      const { root, toggle } = fakeRoot();
       new BoostTint(true, root);
-      expect(root.hidden).toBe(false);
+      expect(toggle).toHaveBeenCalledWith("is-tinted", true);
     });
   });
 
   describe("when the shader grades the frame", () => {
-    it("is hidden", () => {
-      const { root } = fakeRoot();
+    it("leaves the vignette plain", () => {
+      const { root, toggle } = fakeRoot();
       new BoostTint(false, root);
-      expect(root.hidden).toBe(true);
+      expect(toggle).toHaveBeenCalledWith("is-tinted", false);
     });
   });
 
