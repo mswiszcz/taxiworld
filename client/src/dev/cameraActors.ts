@@ -78,7 +78,7 @@ const TABLEAUX: Record<CameraShot, Tableau> = {
     traffic: [],
   },
   water: {
-    cab: [244, -522, 90],
+    cab: [244, -545, 90],
     traffic: [],
   },
   fare: {
