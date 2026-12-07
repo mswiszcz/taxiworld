@@ -47,8 +47,13 @@ export class Presentation {
     private readonly sound: Sound,
     private readonly synced: boolean,
     private readonly plates: PlateSink,
+    private readonly onGo: () => void,
   ) {
     hud.layer(this.chatter.root, this.callouts.root, this.callouts.live);
+  }
+
+  get ceremonyRunning(): boolean {
+    return this.ceremony !== undefined;
   }
 
   welcome(resumed: boolean): void {
@@ -151,7 +156,7 @@ export class Presentation {
     }
     this.sound.cue("go");
     music.sting("go");
-    music.setScene("shift");
+    this.onGo();
   }
 
   private begin(kind: CeremonyKind, time: number): void {

@@ -14,6 +14,7 @@ import {
   type LessonRun,
 } from "@taxiworld/shared";
 import type { Loadout } from "../app/storage.ts";
+import { audioEngine } from "../audio/audioEngine.ts";
 import { music } from "../audio/musicPlayer.ts";
 import type { CabLook } from "../game/cabLook.ts";
 import { loadView, nextView, saveView, type CameraView } from "../game/cameraView.ts";
@@ -124,7 +125,7 @@ export class SchoolRun {
     const loading = new LoadingScreen({ kicker: "Driving School", name: this.lesson.name });
     this.loading = loading;
     this.container.replaceChildren(loading.root);
-    this.audio.start();
+    audioEngine.unlock();
     let level: LoadedLevel;
     let ride: SchoolCab;
     try {
@@ -206,6 +207,7 @@ export class SchoolRun {
       throw error;
     }
     if (this.disposed) return;
+    music.warm("shift");
     this.audio.listen(this.container);
     window.addEventListener("keydown", this.onKey);
     this.begin(this.lesson);
@@ -463,7 +465,7 @@ export class SchoolRun {
   }
 
   private settings(): MenuSettings {
-    return { view: this.ready?.scene.camera.view ?? loadView(), muted: this.audio.playerMuted };
+    return { view: this.ready?.scene.camera.view ?? loadView(), muted: audioEngine.playerMuted };
   }
 
   private setView(view: CameraView): void {
@@ -474,7 +476,7 @@ export class SchoolRun {
   }
 
   private setMuted(muted: boolean): void {
-    this.audio.setPlayerMuted(muted);
+    audioEngine.setPlayerMuted(muted);
     this.hud?.modal.syncMenu(this.settings());
   }
 

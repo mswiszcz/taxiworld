@@ -1,4 +1,5 @@
 import type { ItemId, PassengerKind } from "@taxiworld/shared";
+import { PANIC_ENTER_SECONDS } from "../audio/musicDirector.ts";
 import type { BoardRow } from "../game/board.ts";
 import {
   formatClock,
@@ -33,7 +34,6 @@ const TOAST_MS = 2600;
 const NOTICE_SECONDS = 1.5;
 const CLOCK_BONUS_SECONDS = 1.6;
 const BURST_MS = 1600;
-const LOW_TIME = 10;
 const NO_FARE_COLOR = "#9aa0ab";
 
 export type ToastTone = "good" | "bad" | "info";
@@ -297,7 +297,10 @@ export class Hud {
     this.action.hidden = !frame.onShift;
     setText(this.timer, formatClock(frame.timeLeft));
     setText(this.timerLabel, frame.lastFare ? "Last fare" : "Time");
-    this.timerPanel.classList.toggle("is-low", frame.onShift && frame.timeLeft <= LOW_TIME);
+    this.timerPanel.classList.toggle(
+      "is-low",
+      frame.onShift && frame.timeLeft <= PANIC_ENTER_SECONDS,
+    );
     this.timerPanel.classList.toggle("is-last-fare", frame.lastFare);
     if (frame.lastFare && !this.lastFareShown) this.toast("Time's up · finish this fare", "info");
     this.lastFareShown = frame.lastFare;
