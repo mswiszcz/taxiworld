@@ -1,3 +1,4 @@
+import { FIGURE_SCALE } from "./crowd.ts";
 import { LEAP_SECONDS, RECOVER_SECONDS, type Mood } from "./crowdMood.ts";
 import type { PoseRows } from "./instanceLayer.ts";
 
@@ -14,7 +15,7 @@ export const CLIP_LOOPS = {
 export type ClipName = keyof typeof CLIP_LOOPS;
 export const CLIP_NAMES = Object.keys(CLIP_LOOPS) as ClipName[];
 
-export const STRIDE_METRES = 1;
+export const STRIDE_METRES = FIGURE_SCALE;
 const RETURN_BLEND_METRES = 0.4;
 
 export interface ClipRows {

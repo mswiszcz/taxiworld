@@ -41,13 +41,7 @@ export const LEAP_SECONDS = 0.5;
 export const RECOVER_SECONDS = 0.6;
 export const LEAP_MIN = 2;
 export const LEAP_MAX = 4;
-<<<<<<< HEAD
-export const PERSON_WALL_RADIUS = 0.35;
-=======
 export const PERSON_WALL_RADIUS = 0.35 * FIGURE_SCALE;
-export const STRIDE_CYCLE = 1.4;
-export const LEG_SWING = 0.45;
->>>>>>> fix/crowd-size-obstacles
 
 export const CAR_HALF_LENGTH = 2.2;
 export const CAR_HALF_WIDTH = 1;

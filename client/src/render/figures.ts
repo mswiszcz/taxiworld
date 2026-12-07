@@ -1,15 +1,9 @@
 import { Matrix4, Quaternion, Vector3, type BufferGeometry, type Object3D } from "three";
-<<<<<<< HEAD
+import { FIGURE_SCALE } from "./crowd.ts";
 import { motionRows, type ClipTable, type Motion } from "./crowdMotion.ts";
 import { InstanceLayer, type PoseRows, type ZoneColours } from "./instanceLayer.ts";
 import { crowdDepthMaterial, crowdMaterial } from "./models/crowdMaterial.ts";
 import { crowdRig } from "./models/crowdRig.ts";
-=======
-import { FIGURE_SCALE } from "./crowd.ts";
-import type { FigurePose } from "./crowdMood.ts";
-import { InstanceLayer, type ZoneColours } from "./instanceLayer.ts";
-import { crowdMaterial } from "./models/crowdMaterial.ts";
->>>>>>> fix/crowd-size-obstacles
 import {
   PEDESTRIAN_VARIANTS,
   figureGeometry,
@@ -110,7 +104,7 @@ export class Figures {
     const v = this.variants[figure.variant % PEDESTRIAN_VARIANTS]!;
     this.position.set(figure.x, figure.z + lift, -figure.y);
     this.rotation.setFromAxisAngle(UP, figure.yaw);
-    this.base.compose(this.position, this.rotation, this.one);
+    this.base.compose(this.position, this.rotation, this.size);
     v[detail].pushZoned(
       this.base,
       dressed(figure.variant, figure.look, figure.top, this.colours),
@@ -125,24 +119,4 @@ export class Figures {
       for (const geometry of v.geometries) geometry.dispose();
     }
   }
-<<<<<<< HEAD
-=======
-
-  private layers(v: VariantLayers): InstanceLayer[] {
-    return [v.body, v.armLeft, v.armRight, v.legLeft, v.legRight, v.whole];
-  }
-
-  private compose(figure: { x: number; y: number; z: number; yaw: number }, lift: number): void {
-    this.position.set(figure.x, figure.z + lift, -figure.y);
-    this.rotation.setFromAxisAngle(UP, figure.yaw);
-    this.base.compose(this.position, this.rotation, this.size);
-  }
-
-  private pushLimb(layer: InstanceLayer, joint: Vector3, raise: number, swing: number): void {
-    this.joint.makeTranslation(joint.x, joint.y, joint.z).premultiply(this.base);
-    this.joint.multiply(this.swing.makeRotationZ(swing));
-    this.joint.multiply(this.swing.makeRotationX(raise));
-    layer.pushZoned(this.joint, this.colours);
-  }
->>>>>>> fix/crowd-size-obstacles
 }

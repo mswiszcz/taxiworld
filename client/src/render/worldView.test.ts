@@ -177,16 +177,18 @@ function figureScales(world: WorldView): Vector3[] {
 
 describe("WorldView figure size", () => {
   describe("with waiting customers and a jumper", () => {
-    it("draws every body part at the crowd scale", () => {
+    it("draws every figure at the crowd scale", () => {
       const world = view();
       world.update(
         frame({
           customers: [customer(1)],
-          jumpers: [{ id: 5, x: 3, y: 8, lift: 1, yaw: 0, mood: "leap", tint: "#ffffff" }],
+          jumpers: [
+            { id: 5, x: 3, y: 8, lift: 1, yaw: 0, mood: "leap", tint: "#ffffff", progress: 0.5 },
+          ],
         }),
       );
       const scales = figureScales(world);
-      expect(scales).toHaveLength(10);
+      expect(scales).toHaveLength(2);
       for (const scale of scales) {
         expect(scale.toArray()).toEqual([
           expect.closeTo(FIGURE_SCALE),
