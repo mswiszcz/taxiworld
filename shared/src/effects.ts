@@ -57,6 +57,7 @@ export function applyEffects(
       ...input,
       throttle: 0,
       handbrake: true,
+      nitro: false,
       steer: Math.sin(spin * 2 * Math.PI * SPIN_STEER_HZ) >= 0 ? 1 : -1,
     };
   }

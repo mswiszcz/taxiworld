@@ -163,7 +163,7 @@ export class DriveInputSampler {
       throttle: this.controls.throttle,
       steer: this.controls.steer,
       handbrake: this.controls.handbrake,
-      dash: this.dash.consume(),
+      nitro: this.dash.consume(),
     };
   }
 }

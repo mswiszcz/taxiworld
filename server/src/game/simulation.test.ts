@@ -304,13 +304,13 @@ describe("Simulation", () => {
         const held = 2;
         const stalled = INPUT_QUEUE.graceTicks + held;
 
-        function stall(sims: Simulation[], dashSeq = 0): void {
+        function stall(sims: Simulation[]): void {
           for (let i = 0; i < stalled; i++) {
             clock += TICK_DT * 1000;
             for (const sim of sims) sim.step();
           }
           for (let seq = 11; seq <= 11 + stalled; seq++) {
-            send(sims[0]!, "a", { throttle: 1, dash: seq === dashSeq, seq });
+            send(sims[0]!, "a", { throttle: 1, seq });
           }
         }
 
@@ -322,15 +322,6 @@ describe("Simulation", () => {
           sim.step();
           for (let i = 0; i < 3; i++) next = tick(sim, 1, next);
           expect(next - 1 - acked(sim, cab)).toBe(0);
-        });
-
-        it("keeps a dash from shed inputs", () => {
-          const { sim, cab } = clocked();
-          stall([sim], 10 + stalled);
-          clock += TICK_DT * 1000;
-          sim.step();
-          tick(sim, 1, 12 + stalled);
-          expect(cab.car.nitro).toBeLessThan(1);
         });
       });
 
@@ -366,14 +357,6 @@ describe("Simulation", () => {
         queue(sim, 11, INPUT_QUEUE.cap + 1, { throttle: 1 });
         sim.step();
         expect(acked(sim, cab)).toBe(12);
-      });
-
-      it("keeps a dash from a dropped input", () => {
-        const { sim, cab } = rolling();
-        send(sim, "a", { seq: 11, dash: true });
-        queue(sim, 12, INPUT_QUEUE.cap, { throttle: 1 });
-        sim.step();
-        expect(cab.car.nitro).toBeLessThan(1);
       });
     });
 
@@ -414,14 +397,14 @@ describe("Simulation", () => {
       expect(cab.input.handbrake).toBe(true);
     });
 
-    it("applies a dash only once per input", () => {
+    it("keeps nitro held without new input", () => {
       const { sim } = setup();
       const cab = join(sim, "a");
-      send(sim, "a", { dash: true });
+      send(sim, "a", { nitro: true });
       sim.step();
-      const afterDash = cab.car.nitro;
-      run(sim, 1);
-      expect(cab.car.nitro).toBeGreaterThan(afterDash);
+      sim.step();
+      expect(cab.car.boosting).toBe(true);
+      expect(cab.car.nitro).toBeLessThan(1);
     });
   });
 

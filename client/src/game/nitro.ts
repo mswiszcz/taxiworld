@@ -1,7 +1,8 @@
 import { NITRO } from "@taxiworld/shared";
 import { tickToward } from "./presentation.ts";
 
-export const NITRO_SEGMENTS = Math.round(1 / NITRO.dashCost);
+export const NITRO_SEGMENTS = 3;
+const CHARGE = 1 / NITRO_SEGMENTS;
 const REFILL_JUMP = NITRO.tipRefill / 2;
 const EPSILON = 1e-9;
 
@@ -30,7 +31,7 @@ export class NitroGauge {
     const refilled = this.level !== undefined && level - this.level >= REFILL_JUMP;
     this.shown = this.level === undefined ? level : tickToward(this.shown, level, dt);
     this.level = level;
-    const charges = Math.floor(level / NITRO.dashCost + EPSILON);
+    const charges = Math.floor(level / CHARGE + EPSILON);
     return {
       fills: nitroFills(this.shown),
       shown: this.shown,

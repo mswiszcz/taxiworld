@@ -578,6 +578,7 @@ export class Simulation implements ItemContext {
       ranked: this.standings.ranked,
       lastInputSeq: cab.lastInputSeq,
       nitro: cab.car.nitro,
+      boosting: cab.car.boosting,
       wallet: cab.wallet,
       mission: cab.mission && {
         id: cab.mission.goal.id,
@@ -783,7 +784,6 @@ export class Simulation implements ItemContext {
     const result = stepCar(cab.car, input, spec, this.world, TICK_DT);
     if (cab.shortcuts) this.runShortcuts(cab, cab.shortcuts, { x, y }, result);
     cab.effects = tickEffects(cab.effects, TICK_DT);
-    cab.input = { ...cab.input, dash: false };
     if (result.smashed.length > 0) this.smash(cab, result.smashed);
     if (result.splashed) this.splash(cab);
     return result;

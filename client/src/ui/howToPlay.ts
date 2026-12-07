@@ -8,7 +8,6 @@ import {
   ITEMS,
   LICENCE_GRADES,
   NEXT_SHIFT_SECONDS,
-  NITRO,
   PASSENGERS,
   PASSENGER_KINDS,
   PICKUP_RADIUS,
@@ -20,6 +19,7 @@ import {
 } from "@taxiworld/shared";
 import { NORMAL_FRACTION, SPEEDY_FRACTION } from "../game/fare.ts";
 import { formatMoney } from "../game/format.ts";
+import { NITRO_SEGMENTS } from "../game/nitro.ts";
 import { isTouchMode } from "../input/touchMode.ts";
 import { el } from "./dom.ts";
 
@@ -96,7 +96,7 @@ export function howToPlay(): HTMLElement {
       "Tips and stunts",
       `With a passenger aboard, stunts earn tips: ${stuntTips}. Tips close together build a combo.`,
       "Tips are paid at drop-off and lost if the fare fails or is poached.",
-      `Crazy Dash (${key("Shift", "DASH")}) bursts forward on one of ${Math.round(1 / NITRO.dashCost)} nitro charges; nitro refills over time and with every tip.`,
+      `Crazy Dash (${key("Shift", "DASH")}) bursts forward on one of ${NITRO_SEGMENTS} nitro charges; nitro refills over time and with every tip.`,
       `Hitting a traffic car ends your combo. Driving into the river or a lake (water over ${DEEP_WATER_M2} m²) puts you back on a road, ends your combo and costs ${SPLASH_PENALTY_SECONDS} s. Fountains and ponds only slow you down.`,
     ),
     section(

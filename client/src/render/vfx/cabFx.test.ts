@@ -8,7 +8,7 @@ const cruising: CabFxInput = {
   handbrake: false,
   airborne: false,
   airTime: 0,
-  dashCooldown: 0,
+  boosting: false,
   turbo: false,
 };
 
@@ -104,17 +104,17 @@ describe("CabFxTracker", () => {
   });
 
   describe("when dashing", () => {
-    it("fires once as the cooldown starts", () => {
+    it("fires once as the burn starts", () => {
       const tracker = new CabFxTracker();
-      expect(tracker.update({ ...cruising, dashCooldown: 0.5 }, DT).dashed).toBe(true);
-      expect(tracker.update({ ...cruising, dashCooldown: 0.48 }, DT).dashed).toBe(false);
+      expect(tracker.update({ ...cruising, boosting: true }, DT).dashed).toBe(true);
+      expect(tracker.update({ ...cruising, boosting: true }, DT).dashed).toBe(false);
     });
 
     it("boosts briefly then stops", () => {
       const tracker = new CabFxTracker();
-      tracker.update({ ...cruising, dashCooldown: 0.5 }, DT);
-      expect(tracker.update({ ...cruising, dashCooldown: 0.3 }, 0.2).boost).toBe(true);
-      expect(tracker.update({ ...cruising, dashCooldown: 0 }, 0.5).boost).toBe(false);
+      tracker.update({ ...cruising, boosting: true }, DT);
+      expect(tracker.update({ ...cruising, boosting: true }, 0.2).boost).toBe(true);
+      expect(tracker.update({ ...cruising, boosting: false }, 0.5).boost).toBe(false);
     });
   });
 
@@ -136,8 +136,8 @@ describe("CabFxTracker", () => {
   describe("when dashing at low speed", () => {
     it("earns the full trail till boost ends", () => {
       const tracker = new CabFxTracker();
-      expect(tracker.update({ ...cruising, dashCooldown: 0.5 }, DT).trailReach).toBe(10);
-      expect(tracker.update({ ...cruising, dashCooldown: 0 }, 0.7).trailReach).toBe(0);
+      expect(tracker.update({ ...cruising, boosting: true }, DT).trailReach).toBe(10);
+      expect(tracker.update({ ...cruising, boosting: false }, 0.7).trailReach).toBe(0);
     });
   });
 
@@ -161,14 +161,14 @@ describe("CabFxTracker", () => {
     });
 
     it("flags a dash as an onset", () => {
-      const fx = new CabFxTracker().update({ ...cruising, dashCooldown: 1 }, DT);
+      const fx = new CabFxTracker().update({ ...cruising, boosting: true }, DT);
       expect(fx).toMatchObject({ dashed: true, boost: true, onset: true });
     });
 
     it("flags a dash during boost again", () => {
       const tracker = new CabFxTracker();
       tracker.update({ ...cruising, turbo: true }, DT);
-      expect(tracker.update({ ...cruising, turbo: true, dashCooldown: 1 }, DT).onset).toBe(true);
+      expect(tracker.update({ ...cruising, turbo: true, boosting: true }, DT).onset).toBe(true);
     });
 
     it("flags nothing while cruising", () => {
@@ -179,8 +179,8 @@ describe("CabFxTracker", () => {
   describe("when a nitro starts in the tail of a dash", () => {
     it("flags an onset for the nitro", () => {
       const tracker = new CabFxTracker();
-      tracker.update({ ...cruising, dashCooldown: 1 }, DT);
-      expect(tracker.update({ ...cruising, dashCooldown: 0.9, turbo: true }, DT).onset).toBe(true);
+      tracker.update({ ...cruising, boosting: true }, DT);
+      expect(tracker.update({ ...cruising, boosting: true, turbo: true }, DT).onset).toBe(true);
     });
   });
 

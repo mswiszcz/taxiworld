@@ -33,7 +33,7 @@ type Stat =
   | "braking"
   | "mass"
   | "radius"
-  | "dashImpulse";
+  | "nitroThrust";
 
 const strictly = (stat: Stat, sign: 1 | -1) =>
   CAR_IDS.filter((id) =>
@@ -74,7 +74,7 @@ describe("with each cab's character", () => {
   });
 
   it("the pickup is heaviest and hits hardest", () => {
-    expect([...highest("mass"), ...highest("dashImpulse"), ...lowest("acceleration")]).toEqual([
+    expect([...highest("mass"), ...highest("nitroThrust"), ...lowest("acceleration")]).toEqual([
       "pickup",
       "pickup",
       "pickup",

@@ -14,6 +14,7 @@ import {
   resolveCarPair,
   speedOf,
   stepCar,
+  type CarState,
   type DriveInput,
 } from "./physics.ts";
 import { CARS } from "./roster.ts";
@@ -89,16 +90,6 @@ describe("stepCar", () => {
     const { results } = drive(emptyCity(), { throttle: 1, steer: 1, handbrake: true }, 0.5, car);
     expect(results.length).toBeGreaterThan(0);
     expect(car.drifting).toBe(true);
-  });
-
-  it("applies dash once per cooldown", () => {
-    const world = emptyCity();
-    const car = createCarState([0, 0]);
-    stepCar(car, { ...IDLE_INPUT, dash: true }, spec, world, DT);
-    const afterFirst = speedOf(car);
-    stepCar(car, { ...IDLE_INPUT, dash: true }, spec, world, DT);
-    expect(afterFirst).toBeGreaterThan(spec.dashImpulse * 0.9);
-    expect(speedOf(car)).toBeLessThanOrEqual(afterFirst);
   });
 
   describe("with a building ahead", () => {
@@ -492,52 +483,142 @@ describe("forwardSpeedOf", () => {
 });
 
 describe("nitro", () => {
-  const stepDash = (car: ReturnType<typeof createCarState>, world: CollisionWorld) =>
-    stepCar(car, { ...IDLE_INPUT, dash: true }, spec, world, DT);
+  const CEILING = spec.maxSpeed * 1.25;
+  const BURN: Partial<DriveInput> = { throttle: 1, nitro: true };
+  const cruising = (overrides: Partial<CarState> = {}): CarState => ({
+    ...createCarState([0, 0]),
+    vx: spec.maxSpeed,
+    ...overrides,
+  });
+  const step = (car: CarState, input: Partial<DriveInput>, world = emptyCity()) =>
+    stepCar(car, { ...IDLE_INPUT, ...input }, spec, world, DT);
 
   it("starts a new car with full nitro", () => {
     expect(createCarState([0, 0]).nitro).toBe(1);
   });
 
-  it("pays for three dashes and refuses a fourth", () => {
-    const world = emptyCity();
-    const car = createCarState([0, 0]);
-    for (let dash = 0; dash < 3; dash++) {
-      const before = speedOf(car);
-      stepDash(car, world);
-      expect(speedOf(car)).toBeGreaterThan(before);
-      drive(world, {}, 0.6, car);
-    }
-    expect(car.nitro).toBeLessThan(NITRO.dashCost);
-
-    const before = speedOf(car);
-    stepDash(car, world);
-    expect(speedOf(car)).toBeLessThan(before);
-    expect(car.nitro).toBeLessThan(NITRO.dashCost);
+  it("holds the ceiling at top speed", () => {
+    const { car } = drive(emptyCity(), BURN, 3, cruising());
+    expect(car.boosting).toBe(true);
+    expect(speedOf(car)).toBeGreaterThan(spec.maxSpeed);
+    expect(speedOf(car)).toBeCloseTo(CEILING, 6);
   });
 
-  it("regenerates while driving and caps at full", () => {
+  it("keeps every car under its ceiling", () => {
     const world = emptyCity();
-    const car = createCarState([0, 0]);
-    car.nitro = 0;
-    drive(world, {}, 10, car);
-    expect(car.nitro).toBeCloseTo(0.5, 2);
+    for (const car of Object.values(CARS)) {
+      const state = createCarState([0, 0]);
+      let fastest = 0;
+      for (let tick = 0; tick < 10 / DT; tick++) {
+        state.nitro = 1;
+        stepCar(state, { ...IDLE_INPUT, ...BURN }, car, world, DT);
+        fastest = Math.max(fastest, speedOf(state));
+      }
+      expect(fastest, car.name).toBeLessThanOrEqual(car.maxSpeed * 1.25 + 1e-6);
+    }
+  });
 
-    car.nitro = 0.99;
-    drive(world, {}, 5, car);
+  it("empties a full meter in burnSeconds", () => {
+    const world = emptyCity();
+    const car = cruising();
+    let ticks = 0;
+    while (car.nitro > 0 && ticks < 1000) {
+      step(car, BURN, world);
+      ticks++;
+    }
+    expect(Math.abs(ticks - NITRO.burnSeconds / DT)).toBeLessThanOrEqual(1);
+    expect(car.boosting).toBe(false);
+  });
+
+  describe("when the meter runs out while held", () => {
+    it("restarts only at igniteMin", () => {
+      const world = emptyCity();
+      const car = cruising({ nitro: 0.01, boosting: true });
+      const levels: number[] = [];
+      for (let tick = 0; tick < 1000 && !(levels.length > 1 && car.boosting); tick++) {
+        levels.push(car.nitro);
+        step(car, BURN, world);
+      }
+      const restart = levels.length - 1;
+      expect(car.boosting).toBe(true);
+      expect(levels[restart]).toBeGreaterThanOrEqual(NITRO.igniteMin);
+      expect(levels[restart - 1]).toBeLessThan(NITRO.igniteMin);
+    });
+  });
+
+  it("keeps a burn going below igniteMin", () => {
+    const car = cruising({ nitro: NITRO.igniteMin / 2, boosting: true });
+    step(car, BURN);
+    expect(car.boosting).toBe(true);
+    expect(car.nitro).toBeCloseTo(NITRO.igniteMin / 2 - DT / NITRO.burnSeconds, 9);
+  });
+
+  it("does not start in reverse", () => {
+    const car = cruising({ vx: -5 });
+    step(car, { nitro: true });
+    expect(car.boosting).toBe(false);
     expect(car.nitro).toBe(1);
   });
 
-  it("does not dash or spend nitro below the dash cost", () => {
+  it("does not start while braking", () => {
+    const car = cruising({ nitro: 0.5 });
+    step(car, { throttle: -1, nitro: true });
+    expect(car.boosting).toBe(false);
+  });
+
+  it("ends a burn on the brake", () => {
+    const car = cruising({ boosting: true });
+    step(car, { throttle: -1, nitro: true });
+    expect(car.boosting).toBe(false);
+  });
+
+  describe("when airborne", () => {
+    const flying = () => cruising({ boosting: true, nitro: 0.5, airborne: true, z: 20 });
+
+    it("burns on without thrust or drain", () => {
+      const car = flying();
+      for (let tick = 0; tick < 10; tick++) step(car, BURN);
+      expect(car.airborne).toBe(true);
+      expect(car.boosting).toBe(true);
+      expect(car.nitro).toBe(0.5);
+      expect(speedOf(car)).toBeCloseTo(spec.maxSpeed, 9);
+    });
+
+    it("ends the burn on release", () => {
+      const car = flying();
+      step(car, { throttle: 1 });
+      expect(car.airborne).toBe(true);
+      expect(car.boosting).toBe(false);
+    });
+  });
+
+  describe("with passive regen", () => {
+    it("pauses it while boosting", () => {
+      const car = cruising({ nitro: 0.5 });
+      step(car, BURN);
+      expect(car.nitro).toBeCloseTo(0.5 - DT / NITRO.burnSeconds, 9);
+    });
+
+    it("refills 1/60 per second otherwise", () => {
+      const car = cruising({ nitro: 0 });
+      drive(emptyCity(), { throttle: 1 }, 6, car);
+      expect(car.nitro).toBeCloseTo(0.1, 2);
+    });
+
+    it("caps at full", () => {
+      const car = cruising({ nitro: 0.99 });
+      drive(emptyCity(), {}, 5, car);
+      expect(car.nitro).toBe(1);
+    });
+  });
+
+  it("decays back to top speed on release", () => {
     const world = emptyCity();
-    const car = createCarState([0, 0]);
-    car.nitro = 0.2;
-    drive(world, { throttle: 1 }, 1, car);
-    const nitroBefore = car.nitro;
-    const speedBefore = speedOf(car);
-    stepDash(car, world);
-    expect(speedOf(car)).toBeLessThan(speedBefore);
-    expect(car.nitro).toBeCloseTo(nitroBefore + NITRO.regenPerSecond * DT, 6);
+    const { car } = drive(world, BURN, 2, cruising());
+    drive(world, { throttle: 1 }, 4, car);
+    expect(car.boosting).toBe(false);
+    expect(speedOf(car)).toBeLessThan(spec.maxSpeed + 0.1);
+    expect(speedOf(car)).toBeGreaterThanOrEqual(spec.maxSpeed - 1e-6);
   });
 });
 

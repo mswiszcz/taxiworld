@@ -11,7 +11,7 @@ export type TunableStat =
   | "grip"
   | "driftGrip"
   | "mass"
-  | "dashImpulse";
+  | "nitroThrust";
 
 export const TUNING_PART_IDS = [
   "torqueCam",
@@ -128,7 +128,7 @@ export function performanceIndex(spec: CarSpec): number {
     spec.grip ** 0.1 *
     spec.driftGrip ** 0.05 *
     spec.braking ** 0.05 *
-    spec.dashImpulse ** 0.05 *
+    spec.nitroThrust ** 0.05 *
     spec.mass ** 0.05
   );
 }
