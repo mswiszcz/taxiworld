@@ -519,7 +519,7 @@ describe("kit on a non-Hackney cab", () => {
 
   describe("with the stock kit", () => {
     it("keeps only variant 0", async () => {
-      const names = await built("bus", DEFAULT_LOOK);
+      const names = await built("pickup", DEFAULT_LOOK);
       expect(names.length).toBeGreaterThan(0);
       expect(names.every((n) => partNode(n)![1] === 0)).toBe(true);
     });
@@ -535,6 +535,40 @@ describe("kit on a non-Hackney cab", () => {
 
 const KIT_SLOTS: readonly PartSlot[] = ["rims", "spoiler", "exhaust"];
 const SPOILER_DELETE = "2";
+
+describe("plates", () => {
+  describe("with the rear plate above the front", () => {
+    for (const id of CAR_IDS) {
+      describe(`with the ${id}`, () => {
+        it("fills the texture on each plate", async () => {
+          vi.mocked(modelNode).mockReturnValueOnce(await carModel(id));
+          const rig = buildCar(id, undefined);
+          const sides: Record<"front" | "rear", [number, number][]> = { front: [], rear: [] };
+          rig.root.traverse((node) => {
+            if (
+              !(node instanceof Mesh) ||
+              (node.material as MeshStandardMaterial).name !== "plate"
+            ) {
+              return;
+            }
+            const position = node.geometry.getAttribute("position");
+            const uv = node.geometry.getAttribute("uv");
+            for (let i = 0; i < position.count; i++) {
+              sides[position.getX(i) > 0 ? "front" : "rear"].push([uv.getX(i), uv.getY(i)]);
+            }
+          });
+          for (const corners of Object.values(sides)) {
+            const u = corners.map(([x]) => x);
+            const v = corners.map(([, y]) => y);
+            expect([Math.min(...u), Math.max(...u)]).toEqual([0, 1]);
+            expect([Math.min(...v), Math.max(...v)]).toEqual([0, 1]);
+          }
+          rig.dispose();
+        });
+      });
+    }
+  });
+});
 
 describe("kit nodes in the real models", () => {
   for (const id of CAR_IDS) {
@@ -570,10 +604,10 @@ describe("real car models", () => {
     });
   }
 
-  describe("with the double decker", () => {
+  describe("with the van", () => {
     it("pulls the chase camera back", async () => {
-      vi.mocked(modelNode).mockReturnValueOnce(await carModel("bus"));
-      const rig = buildCar("bus", undefined);
+      vi.mocked(modelNode).mockReturnValueOnce(await carModel("icecream"));
+      const rig = buildCar("icecream", undefined);
       const { distance } = fitFraming(CHASE_FRAMINGS.close, rig.height).framing;
       expect(distance).toBeGreaterThan(CHASE_FRAMINGS.close.distance * 1.3);
       rig.dispose();
