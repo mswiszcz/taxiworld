@@ -39,7 +39,7 @@ Replace Tripo and hand-scripted traffic, crowd, street props and trees with mode
 
 - Fare colour: customers no longer wear the fare colour on their shirt (rule 6); ring and marker carry it.
 - `PASSENGER_HIP` 0.66 → 0.74 (pack hips at 0.765–0.803 m).
-- `totalBytes` raised 3,932,160 → 4,325,376 at merge (measured 4,195,942 after T1–T3).
+- `totalBytes` raised 3,932,160 → 4,718,592 and group `vehicles and characters` 2,097,152 → 2,949,120 (now includes `pack traffic`; measured 2,753 KB after T2b).
 - Props and trees use `T_SimpligonUniverse_02_A_01`, the same image as the characters: `pack_props` and `pack_characters` are duplicate files (378 KB each). Merge into one set in cleanup.
 - Pack trees are smaller (4.2–5.75 m vs 5–10.3 m) and darker green than ours; pack bollard is a 0.15 m wooden post, pack lamp 3.68 m vs 4.72 m. User to judge London fit.
 - `scatter.ts` `CANOPY_HALF_WIDTH` 2.5–2.9 m now wider than pack crowns (~2.1 m).
@@ -64,3 +64,6 @@ Replace Tripo and hand-scripted traffic, crowd, street props and trees with mode
 | 3   | opus  | impl  | T1 traffic                                     | ~35 min   | fixed    | black tail-lamp segments: back-facing lamp faces culled (worker miss); report truncated at 3,000 chars |
 | 4   | opus  | impl  | T2 crowd                                       | ~45 min   | clean    | kept pack skin weights (36→18 bones); report truncated at 3,000 chars                                  |
 | 5   | opus  | impl  | T3 props and trees                             | ~50 min   | clean    | re-bake touched 21 other prop GLBs' UVs (forced, reported)                                             |
+| 6   | opus  | impl  | T1b traffic windows + notch                    | ~25 min   | clean    | needed one budgets.json line outside fence (brief gap: lead named `interior` in the family)            |
+| 7   | opus  | impl  | T2b crowd round 2                              | ~35 min   | clean    |                                                                                                        |
+| 8   | opus  | impl  | T3b trees + props                              | ~45 min   | clean    | hedge gaps found and fixed by the worker                                                               |
