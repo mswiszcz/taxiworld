@@ -9,6 +9,7 @@ import {
   Object3D,
   Texture,
   Vector3,
+  type Material,
 } from "three";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -27,7 +28,7 @@ import type { Pose } from "../net/interpolation.ts";
 import { FIGURE_SCALE } from "./crowd.ts";
 import { LEAP_MAX, LEAP_MIN, LEAP_SECONDS } from "./crowdMood.ts";
 import { kerbside } from "./kerbside.ts";
-import { crowdMaterial } from "./models/crowdMaterial.ts";
+import { crowdFaceMaterial, crowdMaterial } from "./models/crowdMaterial.ts";
 import { modelNode } from "./models/library.ts";
 import { TRAFFIC_VARIANTS } from "./models/traffic.ts";
 import { tintMaterial } from "./models/tint.ts";
@@ -180,11 +181,14 @@ describe("WorldView customers", () => {
   });
 });
 
+const FIGURE_MATERIALS = new Set<Material>([crowdMaterial, crowdFaceMaterial]);
+
 function figureScales(world: WorldView): Vector3[] {
   const scales: Vector3[] = [];
   const matrix = new Matrix4();
   world.root.traverse((object) => {
-    if (!(object instanceof InstancedMesh) || object.material !== crowdMaterial) return;
+    if (!(object instanceof InstancedMesh) || !FIGURE_MATERIALS.has(object.material as Material))
+      return;
     for (let i = 0; i < object.count; i++) {
       object.getMatrixAt(i, matrix);
       scales.push(new Vector3().setFromMatrixScale(matrix));
@@ -386,7 +390,8 @@ function bodiesAt(world: WorldView): Vector3[] {
   const bodies: Vector3[] = [];
   const matrix = new Matrix4();
   world.root.traverse((object) => {
-    if (!(object instanceof InstancedMesh) || object.material !== crowdMaterial) return;
+    if (!(object instanceof InstancedMesh) || !FIGURE_MATERIALS.has(object.material as Material))
+      return;
     for (let i = 0; i < object.count; i++) {
       object.getMatrixAt(i, matrix);
       const at = new Vector3().setFromMatrixPosition(matrix);

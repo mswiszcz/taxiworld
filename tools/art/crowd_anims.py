@@ -226,46 +226,111 @@ def joints(solved):
     return at, world
 
 
-def walking_foot(phase):
-    """One foot through a walking cycle that starts at its heel strike: on the ground it moves back at the walking
-    speed, rolls onto the toe, then swings forward."""
-    heel_strike = -0.25 * (1 - ramp(phase, 0.0, 0.1))
-    toe_off = TOE_OFF * ramp(phase, 0.38, STANCE)
-    if phase <= STANCE:
+@dataclass(frozen=True)
+class Gait:
+    """One pace of walking or running: ground covered per cycle, the share of it a foot is on the ground, how high the
+    swinging foot goes, how low the pelvis rides and how far it bobs, the arm swing and elbow bend, the forward bow."""
+
+    stride: float
+    stance: float = 0.6
+    lift: float = 0.07
+    heel: float = 0.25
+    sink: float = 0.022
+    bob: float = 0.028
+    arm: float = 0.42
+    flex: float = 0.3
+    bend: float = 0.04
+
+
+STROLL = Gait(stride=0.8, stance=0.62, lift=0.05, arm=0.3, flex=0.25, bend=0.02)
+WALK = Gait(stride=STRIDE)
+BRISK = Gait(stride=1.15, stance=0.58, lift=0.09, sink=0.045, arm=0.55, flex=0.55, bend=0.07)
+RUN = Gait(stride=2.1, stance=0.3, lift=0.3, heel=0.05, sink=0.07, bob=0.03, arm=0.65, flex=1.5, bend=0.16)
+
+
+def front_of(gait):
+    return FOOT_FRONT - (STRIDE * STANCE - gait.stride * gait.stance) / 2
+
+
+def stepping_foot(phase, gait):
+    """One foot through a cycle that starts at its heel strike: on the ground it moves back at the ground speed,
+    rolls onto the toe, then swings forward and lands moving back at that speed again."""
+    front = front_of(gait)
+    heel_strike = -gait.heel * (1 - ramp(phase, 0.0, 0.1))
+    toe_off = TOE_OFF * ramp(phase, 0.38 * gait.stance / STANCE, gait.stance)
+    if phase <= gait.stance:
         pitch = heel_strike + toe_off
         roll = TOE - bow(toe_off) @ TOE
-        return Planted(Vector((FOOT_FRONT - STRIDE * phase, 0, 0)) + roll, pitch)
+        return Planted(Vector((front - gait.stride * phase, 0, 0)) + roll, pitch)
     lifted = TOE - bow(TOE_OFF) @ TOE
-    start = Vector((FOOT_FRONT - STRIDE * STANCE, 0, 0)) + lifted
-    s = (phase - STANCE) / (1 - STANCE)
-    slope = -STRIDE * (1 - STANCE)
+    start = Vector((front - gait.stride * gait.stance, 0, 0)) + lifted
+    s = (phase - gait.stance) / (1 - gait.stance)
+    slope = -gait.stride * (1 - gait.stance)
     hermite = (
         (2 * s**3 - 3 * s**2 + 1) * start.x
         + (s**3 - 2 * s**2 + s) * slope
-        + (-2 * s**3 + 3 * s**2) * FOOT_FRONT
+        + (-2 * s**3 + 3 * s**2) * front
         + (s**3 - s**2) * slope
     )
-    height = start.z * (1 - smooth(s)) + 0.07 * math.sin(math.pi * s) ** 2
-    pitch = TOE_OFF + (-0.25 - TOE_OFF) * ramp(s, 0.0, 0.8)
+    height = start.z * (1 - smooth(s)) + gait.lift * math.sin(math.pi * s) ** 2
+    pitch = TOE_OFF + (-gait.heel - TOE_OFF) * ramp(s, 0.0, 0.8)
     return Planted(Vector((hermite, 0, height)), pitch)
 
 
-def walk(t):
+def stepping(t, gait):
     beat = math.cos(TAU * t)
     side = math.sin(TAU * t)
     pose = Pose(
-        pelvis=Vector((0, 0.02 * side, -0.022 - 0.028 * (0.5 + 0.5 * math.cos(2 * TAU * t)))),
+        pelvis=Vector((0, 0.02 * side, -gait.sink - gait.bob * (0.5 + 0.5 * math.cos(2 * TAU * t)))),
         hips=twist(-0.1 * beat) @ lean(0.04 * side),
-        spine=bow(0.04) @ twist(0.08 * beat) @ lean(-0.04 * side),
+        spine=bow(gait.bend) @ twist(0.08 * beat) @ lean(-0.04 * side),
         chest=twist(0.1 * beat),
         neck=twist(-0.08 * beat) @ bow(-0.02 + 0.02 * math.cos(2 * TAU * t)),
-        leg_l=walking_foot(t % 1.0),
-        leg_r=walking_foot((t + 0.5) % 1.0),
+        leg_l=stepping_foot(t % 1.0, gait),
+        leg_r=stepping_foot((t + 0.5) % 1.0, gait),
     )
     for name, sign in (("arm_l", -1), ("arm_r", 1)):
         reach = sign * beat
-        setattr(pose, name, Arm(swing=0.42 * reach, out=0.02, flex=0.3 + 0.2 * reach))
-    return solve(pose)
+        setattr(pose, name, Arm(swing=gait.arm * reach, out=0.02, flex=gait.flex + 0.2 * reach))
+    return pose
+
+
+def running(t):
+    """Arms bent and pumping, trunk leaning forward, a short stance and a flight between the steps: the pelvis is
+    lowest at mid-stance and highest in the flight."""
+    beat = math.cos(TAU * t)
+    side = math.sin(TAU * t)
+    bounce = math.cos(2 * TAU * (t - RUN.stance / 2))
+    pose = Pose(
+        pelvis=Vector((0.03, 0.012 * side, -RUN.sink - RUN.bob * bounce)),
+        hips=twist(-0.14 * beat) @ lean(0.03 * side),
+        spine=bow(RUN.bend) @ twist(0.1 * beat) @ lean(-0.03 * side),
+        chest=twist(0.14 * beat) @ bow(0.04),
+        neck=twist(-0.12 * beat) @ bow(-0.14),
+        head=bow(-0.06),
+        leg_l=stepping_foot(t % 1.0, RUN),
+        leg_r=stepping_foot((t + 0.5) % 1.0, RUN),
+    )
+    for name, sign in (("arm_l", -1), ("arm_r", 1)):
+        reach = sign * beat
+        setattr(pose, name, Arm(swing=RUN.arm * reach + 0.15, out=0.08, flex=RUN.flex + 0.25 * reach))
+    return pose
+
+
+def stroll(t):
+    return solve(stepping(t, STROLL))
+
+
+def walk(t):
+    return solve(stepping(t, WALK))
+
+
+def brisk(t):
+    return solve(stepping(t, BRISK))
+
+
+def run(t):
+    return solve(running(t))
 
 
 def idle(t):
@@ -464,6 +529,9 @@ class Clip:
 CLIPS = (
     Clip("idle", idle, 4.0, 12, True),
     Clip("walk", walk, 1.0, 16, True),
+    Clip("stroll", stroll, 1.15, 16, True),
+    Clip("brisk", brisk, 0.73, 16, True),
+    Clip("run", run, 0.67, 16, True),
     Clip("chat", chat, 4.8, 24, True),
     Clip("hail", hail, 1.6, 20, True),
     Clip("cheer", cheer, 1.05, 12, True),
@@ -569,8 +637,31 @@ def write(path):
     print(f"wrote {path} ({total} bytes, {len(text)} of them JSON)")
 
 
+GAITS = {
+    "stroll": (STROLL, lambda t: stepping(t, STROLL)),
+    "walk": (WALK, lambda t: stepping(t, WALK)),
+    "brisk": (BRISK, lambda t: stepping(t, BRISK)),
+    "run": (RUN, running),
+}
+
+
+def slip(gait, describe):
+    """How far, at most, a foot on the ground ends up from where the cycle puts it: what a leg too short pulls in."""
+    worst = 0.0
+    for k in range(64):
+        t = k / 64
+        pose = describe(t)
+        at, _ = joints(solve(pose))
+        for side, shift in (("l", 0.0), ("r", 0.5)):
+            if (t + shift) % 1.0 > gait.stance:
+                continue
+            wanted = HEAD[f"foot_{side}"] + getattr(pose, f"leg_{side}").at
+            worst = max(worst, (at[f"foot_{side}"] - wanted).length)
+    return worst
+
+
 def report():
-    """Prints what the client has to agree with: the ground a walk cycle covers and how far feet sink or float."""
+    """Prints what the client has to agree with: the ground a cycle covers and how far feet sink, float or slip."""
     for clip in CLIPS:
         lows = []
         for mark in phases(clip):
@@ -580,7 +671,9 @@ def report():
                 toe = ankle + world[f"foot_{side}"] @ SOLE
                 lows.append(min(ankle.z - HEAD["foot_l"].z, toe.z - TAIL["foot_l"].z))
         print(f"{clip.name}: {clip.seconds} s, {clip.keys} keys, lowest foot {min(lows) * 100:+.1f} cm")
-    print(f"walk: one cycle covers {STRIDE} m (STRIDE_METRES in client/src/render/crowdMotion.ts)")
+    for name, (gait, describe) in GAITS.items():
+        print(f"{name}: one cycle covers {gait.stride} m (GAIT_STRIDE in client/src/render/crowdMotion.ts), "
+              f"planted foot slips {slip(gait, describe) * 100:.1f} cm")
 
 
 ZONE_COLOURS = {

@@ -57,7 +57,7 @@ import {
   type Point,
   type Reaction,
 } from "./crowdMood.ts";
-import { STRIDE_METRES, figureMotion, idleMotion, strollMotion } from "./crowdMotion.ts";
+import { figureMotion, idleMotion, strollMotion } from "./crowdMotion.ts";
 import { Figures, type Figure } from "./figures.ts";
 import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
 import { withVertexAo } from "./vertexAo.ts";
@@ -960,7 +960,7 @@ export class WorldView {
         figure.variant = member.variant;
         figure.look = member.look;
         const standing = chatting ? "chat" : "idle";
-        const stepped = walker.travelled + (member.phase / (Math.PI * 2)) * STRIDE_METRES;
+        const cycles = walker.cycles + member.phase / (Math.PI * 2);
         const time = frame.time + member.phase;
         if (far) {
           const clear = escapeCars(placement.x, placement.y, this.nearCars, this.escaped);
@@ -971,7 +971,15 @@ export class WorldView {
           figure.yaw = placement.yaw;
           this.figures.push(
             figure,
-            strollMotion(this.figures.table, standing, time, stepped, walker.gait, this.motion),
+            strollMotion(
+              this.figures.table,
+              standing,
+              time,
+              walker.gait,
+              cycles,
+              walker.stepping,
+              this.motion,
+            ),
             0,
             "far",
           );
@@ -1016,7 +1024,7 @@ export class WorldView {
         const { table } = this.figures;
         const motion =
           reaction.mood === "idle"
-            ? strollMotion(table, standing, time, stepped, walker.gait, this.motion)
+            ? strollMotion(table, standing, time, walker.gait, cycles, walker.stepping, this.motion)
             : figureMotion(table, reaction.mood, time, reaction.age, reaction.walked, this.motion);
         this.shadows.push(figure.x, figure.y, z, 0, PERSON_FOOTPRINT);
         this.figures.push(figure, motion, reaction.lift);

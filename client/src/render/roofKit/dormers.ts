@@ -1,6 +1,6 @@
 import type { Color } from "three";
 import type { Vec2 } from "@taxiworld/shared";
-import { BAY_METRES, wallSpan } from "../facadeAtlas.ts";
+import { BAY_METRES, bayLayout } from "../facadeAtlas.ts";
 import { ATLAS_ROWS, NO_ATLAS, type WallSurface } from "../facades.ts";
 import { PLAIN, type Quad } from "../buildings/quads.ts";
 import type { RoofPoint } from "../buildings/roofShape.ts";
@@ -115,13 +115,15 @@ export function slopeDormers(
       .sort((p, q) => along(p) - along(q));
   const [eave, top] = [line(low), line(high)];
   if (eave.length !== 2 || top.length !== 2) return undefined;
+  const layout = bayLayout(wall);
+  if (layout.bays === 0) return undefined;
   return dormerFace({
     eave: [eave[0]!, eave[1]!],
     eaveHeight: low,
     break: [top[0]!, top[1]!],
     breakHeight: high,
-    along0: -along(eave[0]!),
-    bay: (wall * BAY_METRES) / wallSpan(wall),
+    along0: layout.margin - along(eave[0]!),
+    bay: layout.width,
     color,
     surface,
   });

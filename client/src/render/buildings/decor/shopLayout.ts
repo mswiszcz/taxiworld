@@ -1,14 +1,15 @@
 import { pointInPolygon, type Building, type Vec2 } from "@taxiworld/shared";
-import { BAY_METRES, GROUND_FLOOR_METRES, wallSpan } from "../../facadeAtlas.ts";
+import { GROUND_FLOOR_METRES, bayEdge, edgeLayout } from "../../facadeAtlas.ts";
 import { direction, hash2, lerp, type SpatialGrid } from "../../cityMath.ts";
 import { SHOP_VARIANTS } from "../../facades.ts";
+import type { EdgeBays } from "../frontage.ts";
 import { insideStretches } from "../solids.ts";
 import type { CityEnvelope, RoadIndex } from "../envelope.ts";
 
 const SHOP_PLINTH = 1.2;
-const MIN_SHOP_WIDTH = 1.8;
 const RETAIL_COVERAGE = 0.9;
 export const SHOP_MAX_PROJECTION = 0.31;
+export const SHELF_LIP = 0.05;
 export const AWNING_REACHES = [1.4, 1.3, 1.2, 1.1, 1, 0.9, 0.8, 0.7, 0.6] as const;
 
 export interface ShopBay {
@@ -36,10 +37,11 @@ export function shopSites(
       const a = ring[i]!;
       const b = ring[(i + 1) % ring.length]!;
       const [dx, dy] = direction(a, b);
-      const width = Math.hypot(b[0] - a[0], b[1] - a[1]) / bays.length;
+      const layout = edgeLayout(ring, i);
+      const { width } = layout;
       bays.forEach((bay, k) => {
         if (!bay) return;
-        const t = (k + 0.5) / bays.length;
+        const t = bayEdge(layout, k + 0.5);
         sites.push({
           position: [lerp(a[0], b[0], t), lerp(a[1], b[1], t)],
           normal: [dy, -dx],
@@ -57,6 +59,7 @@ export function planShopfronts(
   roads: RoadIndex,
   buildings: readonly Building[],
   footprints: SpatialGrid<Vec2[]>,
+  frontageOf: ReadonlyMap<number, readonly EdgeBays[]>,
 ): Map<number, ShopFrontage[]> {
   const plan = new Map<number, ShopFrontage[]>();
   const streets = new Map<
@@ -72,22 +75,23 @@ export function planShopfronts(
   >();
   for (const { id, building, ring, edges, start, wallTop } of slices) {
     if (!styles[building]?.shops || wallTop - start < GROUND_FLOOR_METRES) continue;
+    const folded = frontageOf.get(id)!.map(({ run }) => run >= 0);
     const frontages = edges.map((edge, i): ShopFrontage => {
-      if (edge.kind !== "open" || !edge.street || start - edge.low > SHOP_PLINTH) return [];
+      if (edge.kind !== "open" || !edge.street || folded[i] || start - edge.low > SHOP_PLINTH)
+        return [];
       const a = ring[i]!;
       const b = ring[(i + 1) % ring.length]!;
-      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      if (length < MIN_SHOP_WIDTH) return [];
+      const layout = edgeLayout(ring, i);
+      const { bays, width } = layout;
+      if (bays === 0) return [];
       const street = roads.frontage(a, b);
       if (!street) return [];
-      const bays = wallSpan(length) / BAY_METRES;
       const [dx, dy] = direction(a, b);
-      const width = length / bays;
       const own = buildings[building]?.footprint;
       const frontage: ShopFrontage = Array.from({ length: bays });
       const candidates = streets.get(street) ?? [];
       for (let bay = 0; bay < bays; bay++) {
-        const t = (bay + 0.5) / bays;
+        const t = bayEdge(layout, bay + 0.5);
         const x = lerp(a[0], b[0], t);
         const y = lerp(a[1], b[1], t);
         const priority = hash2(x, y, 111);
@@ -97,7 +101,7 @@ export function planShopfronts(
         );
         const clear = (depth: number) =>
           hasFrontageClearance(x, y, dx, dy, width, depth, neighbours);
-        if (!clear(SHOP_MAX_PROJECTION)) continue;
+        if (!clear(SHOP_MAX_PROJECTION + SHELF_LIP)) continue;
         const awningReach = AWNING_REACHES.find(clear) ?? 0;
         candidates.push({ frontage, bay, x, y, priority, awningReach });
       }

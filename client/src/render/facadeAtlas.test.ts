@@ -2,11 +2,17 @@ import { readdirSync } from "node:fs";
 import { Texture } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  BAY_METRES,
   FLOOR_METRES,
   GOTHIC_STOREY_METRES,
+  MAX_BAY_METRES,
+  MIN_BAY_METRES,
   atlasTile,
+  bayEdge,
+  bayLayout,
   loadFacadeMaps,
   storeyMetres,
+  wallU,
 } from "./facadeAtlas.ts";
 import { ATLAS_ROWS } from "./facades.ts";
 
@@ -16,6 +22,54 @@ const SHIPPED_TILES = readdirSync(new URL("../../public/textures/facade/", impor
   .filter((file) => file.endsWith(".webp"))
   .sort();
 const decode = vi.fn<(blob: Blob, options: ImageBitmapOptions) => Promise<object>>();
+
+describe("bayLayout", () => {
+  it("keeps every bay within 15 % of its width", () => {
+    for (let length = MIN_BAY_METRES; length < 80; length += 0.01) {
+      const { bays, width } = bayLayout(length);
+      expect(bays).toBeGreaterThan(0);
+      expect(width).toBeGreaterThanOrEqual(MIN_BAY_METRES - 1e-9);
+      expect(width).toBeLessThanOrEqual(MAX_BAY_METRES + 1e-9);
+    }
+  });
+
+  it("centres the bays between plain ends", () => {
+    const layout = (length: number) => {
+      const { bays, width, margin } = bayLayout(length);
+      return [bays, +width.toFixed(6), +margin.toFixed(6)];
+    };
+    expect([6.4, 10.1, 8, 4.4].map(layout)).toEqual([
+      [1, 4, 1.2],
+      [2, 4, 1.05],
+      [2, 4, 0],
+      [1, 4.4, 0],
+    ]);
+  });
+
+  describe("with a wall under 3.4 m", () => {
+    it("lays no bay", () => {
+      expect(bayLayout(3.3).bays).toBe(0);
+    });
+
+    it("crops one bay around a window", () => {
+      expect(bayLayout(3, ATLAS_ROWS.sash)).toEqual({ length: 3, bays: 1, width: 4, margin: -0.5 });
+    });
+
+    it("keeps a facet too short plain", () => {
+      expect(bayLayout(2.4, ATLAS_ROWS.sash).bays).toBe(0);
+    });
+
+    it("crops no row without a centred window", () => {
+      expect(bayLayout(3, ATLAS_ROWS.gothic).bays).toBe(0);
+    });
+  });
+
+  it("maps the first bay edge to u = 0", () => {
+    const layout = bayLayout(6.4);
+    expect(wallU(layout, bayEdge(layout, 0))).toBeCloseTo(0, 9);
+    expect(wallU(layout, bayEdge(layout, 1))).toBeCloseTo(BAY_METRES, 9);
+  });
+});
 
 describe("loadFacadeTiles", () => {
   beforeEach(() => {

@@ -373,8 +373,9 @@ Pedestrians and customers are six whole dressed figures, recoloured per person (
 
 - The whole figure in one file: clothes, hair, hat and glasses included, hands empty.
 - The pose of the [[#Bodies|bodies]]: arms about 35° from vertical, legs apart, feet flat, facing +X. Scale and origin do not matter.
-- The face is painted in the texture. Intake does not look for face parts and builds no shape keys.
+- The face is painted in the texture. Intake does not look for face parts and builds no shape keys. Walkers draw a random face over the painted one ([[#Crowd faces]]).
 - Skin, hair, the top and the bottom each in one plain colour, without painted light or shadow.
+- Garments are closed shells. A skirt is one solid piece with a plain hem: an open or layered skirt tears at the hem when the legs swing. The prompt of each figure is in `tools/art/tripo/assets.tsv`.
 
 ```sh
 npm run art:intake -- tools/art/tripo/models/ped_casual_man.glb
@@ -421,10 +422,21 @@ Two colours are compared by hue first: the distance is the turn between their hu
 - **In the file:** each zone is its own white material named `skin`, `hair`, `top`, `bottom` or `detail`, which the game turns into a per-vertex zone ([[Vehicles and Characters#Drawing]]). The colours the zones had before are in `asset.extras.zones` of both files, for example `{"skin": "#f7ede5", "hair": "#89613f", "top": "#f3aa59", "bottom": "#5989e7"}`.
 - **Hair may be missing:** a bald head or one under a hat has no `hair` zone, and the file has no `hair` material.
 - **Skin, top and bottom must exist.** Otherwise intake refuses the figure and names it: `ped_casual_man: no faces in the bottom zone; a crowd figure needs skin, top and bottom, see docs/art/Model Delivery.md`. The usual causes are a garment with a pattern and no main colour, or a face too dark or too small to give a skin reference. A `_far` name in the message means only the far mesh lost the zone.
-- **Skirts and long coats** bridge the legs, so the slice that finds the crotch finds the hem instead. A crotch found below 36 % of the height falls back to 46 % (`crowd_landmarks`), which keeps the hip joints, the leg bones and the `bottom` region in place.
+- **Skirts and long coats** bridge the legs, so the slice that finds the crotch finds the hem instead. A crotch found below 36 % of the height is a hem: it falls back to 42 % (`CROWD_CROTCH`, `crowd_landmarks`), which keeps the hip joints, the leg bones and the `bottom` region in place and lets a seated passenger's hips meet the cab seat. Every other figure keeps its found crotch. A figure with no crotch found uses 46 % (`CROTCH_FALLBACK`).
 
 > [!warning] Over the size call
-> Near files are 30 to 34 KB and far files 17 to 19 KB: 302 KB for the twelve, against the 250 KB the design called for. The atlas is 125 KB at 1,024 px and 50 KB at 512 px (the lossless 1,024 px source is about 530 KB); a player downloads one of the two. The old `pedestrians.glb` was 86 KB, so people now cost 427 KB to download on desktop and 352 KB on phone and low, 341 KB and 266 KB more. About 8 KB of each file is JSON (the 18 bones, five materials, 25 accessors). A near figure has about 880 vertices for 600 triangles, because every UV island and zone border splits them; each vertex costs 20 bytes.
+> Near files are 29 to 33 KB and far files 17 to 19 KB: 298 KB for the twelve, against the 250 KB the design called for. The atlas is 140 KB at 1,024 px and 56 KB at 512 px (the lossless 1,024 px source is 309 KB); a player downloads one of the two, so the figures add 438 KB on desktop and 354 KB on phone and low. About 8.5 KB of each file is JSON (the 18 bones, five materials, 26 accessors). A near figure has 780 to 1,010 vertices for 600 triangles, because every UV island and zone border splits them.
+
+### Crowd faces
+
+Walkers draw a random face on the front of the head. Customers and jumpers keep the figure's own painted face, and so does the far figure. The faces sit in the top of the `crowd` atlas, in the face band.
+
+- **Atlas:** 64 px cells in rows 0–255 of the 1,024 px atlas (`CROWD_FACES` in `client/src/render/models/crowdFaces.ts`). Row 0 holds 16 faces, row 64 their bold versions, and row 128 the facial hair styles (moustache, beard, goatee). `art:check` fails any `ped_*` UV in rows 0–255, near or far.
+- **Drawing:** `npm run art:faces` (`tools/art/crowd_faces.ts`) redraws the band and re-encodes `crowd-1024.ktx2` and `crowd-512.ktx2`. `art:check` fails a face cell that still holds the fill colour.
+- **Pick:** `crowdFace(variant, look)` seeds from the member's look and picks one of the 16 faces. Male figures get a facial hair style for 45 % of looks. The same member keeps the same face. The GPU gets `faceLook` = face + 16 × (facial hair + 1), and `NO_FACE` (−1) for customers, jumpers and the far layer.
+- **Placement:** `faceMap` (`render/models/people.ts`) gives each vertex of the near figure its place in the face rectangle. The rectangle is centred on the head bone. Its width is the skin that faces forward at eye height, and it shrinks until both eye centres sit on surfaces within 35° of forward. Its height is 1.1 × its width. Other head skin renders as plain skin.
+- **Shading:** the fine face is drawn at normal distance. As the face gets smaller, between 36 and 18 px wide, it blends into the bold version (solid eyes, thicker mouth, sunglasses) so it reads as eye and mouth marks.
+- **Pressed face:** `ped_casual_woman` is the only figure in `PRESSED_FACES` (`tools/art/intake_core.py`). Its `pressed_face` intake step flattens the front of the narrow head so the face rectangle fits.
 
 ## Crowd clips
 
@@ -434,12 +446,15 @@ The crowd's animation is one Blender Python script, `tools/art/crowd_anims.py`. 
 npm run art:crowd-anims
 ```
 
-It writes `client/public/models/crowd_anims.glb`: the 18-bone skeleton with no mesh, and eight clips.
+It writes `client/public/models/crowd_anims.glb`: the 18-bone skeleton with no mesh, and eleven clips. `stroll`, `brisk` and `run` are the gaits of [[Vehicles and Characters#Pace]]; their strides are `GAIT_STRIDE` in `client/src/render/crowdMotion.ts`.
 
 | Clip      | Length | Keys | Loop | What                                               |
 | --------- | ------ | ---- | ---- | -------------------------------------------------- |
 | `idle`    | 4.0 s  | 12   | yes  | breathing, weight shift                            |
 | `walk`    | 1.0 s  | 16   | yes  | one full cycle over exactly 1 m, feet do not slide |
+| `stroll`  | 1.15 s | 16   | yes  | relaxed walk, 0.8 m a cycle at the art size        |
+| `brisk`   | 0.73 s | 16   | yes  | quick walk, 1.15 m a cycle                         |
+| `run`     | 0.67 s | 16   | yes  | run, 2.1 m a cycle                                 |
 | `chat`    | 4.8 s  | 24   | yes  | hand gesture, nod                                  |
 | `hail`    | 1.6 s  | 20   | yes  | arm waving overhead, one hop                       |
 | `cheer`   | 1.05 s | 12   | yes  | both arms pumping, hopping                         |
@@ -449,8 +464,19 @@ It writes `client/public/models/crowd_anims.glb`: the 18-bone skeleton with no m
 
 - Poses are written as turns about the figure's own axes (forward, left, up), each relative to the parent, so they do not depend on bone rolls and fit all six figures. Planted feet are solved with two-bone IK from where the foot must be on the ground.
 - The skeleton in the file stands at the reference landmarks (`CANON`), with every bone unrotated at rest. The game fits the clips to each figure's own joints ([[Vehicles and Characters#Drawing]]).
-- The file is written by hand, not by Blender's exporter: one time track per clip, rotations as 16-bit normalised quaternions, a translation track for the hips only, and no track for a bone that stays within 1.5° of rest. It is 37.9 KB (9 KB gzipped). The budget family is `crowd animation` in `budgets.json`.
+- The file is written by hand, not by Blender's exporter: one time track per clip, rotations as 16-bit normalised quaternions, a translation track for the hips only, and no track for a bone that stays within 1.5° of rest. It is 53.3 KB (13.2 KB gzipped). The budget family is `crowd animation` in `budgets.json`.
 - To look at the clips, add `--strips <ped file> <folder>` after the output folder: it renders eight frames of every clip, from the side and from the front, on that figure with the game's own retarget.
+
+## Street props and the prop atlas
+
+Street props are modelled in detail, then reduced to low silhouettes that share one texture atlas. `tools/art/city_props.py` builds each detailed model (`HIGH`). `tools/art/prop_atlas.py` builds the low model (`LOW`) and bakes the detail into the atlas. [[City and Landmarks#Prop atlas]] describes the layout in full.
+
+- **Command:** `npm run art:props` runs both scripts in Blender. It writes the props to `client/public/models/`, the lossless atlas to `tools/art/source/props_atlas.png` with its cell layout in `props_atlas.json`, and `props_atlas-{1024,512,256}.ktx2` to `client/public/textures/`.
+- **Bake:** props in `TIGHT_BAKE` (bench, traffic light, guard rail, street sign, banner pole, bike rack, café set, parasol, A-board, crate stack, barrel, flower cart) bake through a tight cage on a hard-edged copy, with no margin fill. A ray therefore never reaches another part, and texels it misses keep their own colour. Other props bake through a wide cage first, then a closer one, and the margin fills the texels that were missed.
+- **Cell size:** each prop gets a square region sized by its surface, weighted by its texel density. A face that points down and sits below 2.6 m gets a quarter of the density, because the chase camera only sees it from below. Flat glass gets 0.6, so texels go to faces the player sees. Cell sizes change with every bake, so they are not listed here.
+- **Density floor:** `art:check` fails a prop whose median face (by area) has fewer than 20 texels per metre at 1,024 px. Trees need 8 and far LODs (`_far`) need 4 (`TEXEL_FLOORS` in `tools/art/atlasCells.ts`).
+- **Unbaked texels:** `art:check` fails a prop whose cell is blank, whose UVs leave the cell, or where more than 10 % of its triangle corners sample the fill colour.
+- **Details:** the bench low model has real slats. The street sign carries a plate with generic lettering, and the post box has a plate and a cipher.
 
 ## Dry run
 

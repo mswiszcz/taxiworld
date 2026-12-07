@@ -15,7 +15,7 @@ const ring: Vec2[] = [
 const BASE = 14;
 const TOP = BASE + 1.05;
 const plot = (course: number, spans: Plot["spans"], seed: number): Plot => ({
-  look: { wall: "#C8553D", windows: 0, roof: "#5A6272", course },
+  course,
   spans,
   seed,
 });

@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import type { Quad } from "../buildings/quads.ts";
 import { ATLAS_ROWS, NO_ATLAS, WALL_SURFACE } from "../facades.ts";
 import type { Vec2 } from "@taxiworld/shared";
-import type { Plot, PlotLook, SlicePlots } from "../buildings/plots.ts";
 import { plotRoof } from "../buildings/roofPlots.ts";
 import { roofFaces } from "../buildings/roofShape.ts";
 import { dormerFace, slopeDormers, type SlopeFace } from "./dormers.ts";
@@ -210,20 +209,11 @@ describe("slopeDormers", () => {
       [38.7, 10.7],
       [1.3, 10.7],
     ];
-    const look: PlotLook = { wall: "#C8553D", windows: 0, roof: "#5A6272", course: 0 };
-    const plot = (from: number, to: number, seed: number): Plot => ({
-      look,
-      spans: [[[from, to]], [], [], []],
-      seed,
-    });
-    const plan: SlicePlots = {
-      plots: [plot(0, 0.25, 1), plot(0.25, 0.6, 2), plot(0.6, 1, 3)],
-      joints: [
-        { edge: 0, at: 0.25 },
-        { edge: 0, at: 0.6 },
-      ],
-    };
-    const front = plotRoof(ring, roofFaces(ring, new Set(), inner, 12, 14.4), plan).filter(
+    const joints = [
+      { edge: 0, at: 0.25 },
+      { edge: 0, at: 0.6 },
+    ];
+    const front = plotRoof(ring, roofFaces(ring, new Set(), inner, 12, 14.4), joints).filter(
       ({ edge }) => edge === 0,
     );
     const rows = front.map(({ points }) => ({
@@ -254,6 +244,37 @@ describe("slopeDormers", () => {
             -1e-9,
           );
       }
+    });
+  });
+
+  describe.each([
+    [6.4, [1.2, 5.2]],
+    [10.1, [1.05, 9.05]],
+    [3.3, undefined],
+  ])("with a %s m eave", (width, dormers) => {
+    const points: [Vec2, number][] = [
+      [[0, 0], 12],
+      [[width, 0], 12],
+      [[width, 1.3], 14.4],
+      [[0, 1.3], 14.4],
+    ];
+    const quads = slopeDormers(
+      points,
+      [
+        [0, 0],
+        [width, 0],
+      ],
+      new Color("#4A4F57"),
+      WALL_SURFACE.slate,
+    );
+
+    it("draws dormers at natural width", () => {
+      const eave = (quads && dormer(quads))?.corners.flatMap(([x, h], k) =>
+        h === 12 ? [{ x, u: dormer(quads!).uv[k]![0] }] : [],
+      );
+      expect(eave?.map(({ x }) => +x.toFixed(6)).sort((p, q) => p - q)).toEqual(dormers);
+      if (eave)
+        expect(Math.abs(eave[1]!.u - eave[0]!.u)).toBeCloseTo(Math.abs(eave[1]!.x - eave[0]!.x), 9);
     });
   });
 });

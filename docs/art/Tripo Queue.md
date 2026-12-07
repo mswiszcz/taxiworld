@@ -70,12 +70,12 @@ Pedestrians and customers are six whole dressed figures, one per `ped_*` board, 
 | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `ped_cap_man`, `ped_casual_man`, `ped_casual_woman`, `ped_glasses_man`, `ped_purple_hair_woman`, `ped_yellow_woman` | ≤ 600 tris near and ≤ 200 tris far, both made by intake from one model. |
 
-- **One mesh per figure:** clothes, hair, hat and glasses are part of the model. The face is painted in the texture: no separate face parts.
+- **One mesh per figure:** clothes, hair, hat and glasses are part of the model. The face is painted in the texture: no separate face parts. Walkers draw a random face over it ([[Model Delivery#Crowd faces]]).
 - **Empty hands:** no bag in the hand, no phone, no cup.
 - **Pose:** the same as the bodies: arms about 35° from vertical, legs apart, facing +X.
 - **Colours:** skin, hair, top and bottom each in one plain colour, because the game recolours those four zones.
-- **Status:** all six are delivered, taken in and drawn by the game since 2026-12-06 ([[2026-12-06-crowd-swap-design]], [[Vehicles and Characters#Drawing]]).
-- **Skirts and loose garments** stay on the body while the legs swing under them, so a new figure in a long coat or dress works without extra modelling.
+- **Status:** all six are delivered, taken in and drawn by the game since 2026-12-06 ([[2026-12-06-crowd-swap-design]], [[Vehicles and Characters#Drawing]]). `ped_casual_woman` was regenerated on 2026-12-07 for its skirt: one closed knee-length A-line shell, 600 triangles near and 200 far. The prompt is in `tools/art/tripo/assets.tsv`.
+- **Skirts and long coats** hang from the hips while the legs swing under them ([[Vehicles and Characters#Drawing]]), so a new figure in a long coat or dress works without extra modelling. A skirt is one closed shell with a plain hem.
 
 Delivery rules and what intake does with them: [[Model Delivery#Crowd figures]].
 

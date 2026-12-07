@@ -220,18 +220,32 @@ Not covered: a rider alighting from the cab lands 2.3 m beside it wherever the c
 
 ### Walkers
 
-`Walkers` (pure, `render/walkers.ts`) moves the groups. Every 8 m of cab travel it takes the groups within 100 m, nearest first, up to 160 people, keeping the state of groups it already had. Each step is a small state machine, and every choice is a hash of the group id and its leg count, so the same inputs replay the same paths:
+`Walkers` (pure, `render/walkers.ts`) moves the groups. Every 8 m of cab travel it takes the groups within 100 m, nearest first, up to 160 people, keeping the state of groups it already had. Each step is a small state machine, and every choice is a hash of the group id and its leg count, so the same inputs replay the same paths. A frame longer than 0.1 s advances the crowd by 0.1 s only. The phases are:
 
 | Phase   | What happens                                                                                                                                                                                           |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `walk`  | along the lane at 1.1–1.6 m/s toward a target 4–20 m ahead (25 % turn back first), clamped to the run                                                                                                  |
+| `walk`  | along the lane at the unit's pace ([[#Pace]]) toward a target 4–20 m ahead (25 % turn back first), clamped to the run                                                                                  |
 | `pause` | 1–4 s; a pair turns face to face; a group of three steps into a triangle (0.84 m sides, centred on the lane, the middle one on the road side) and faces its centre, easing in and out with the gait    |
 | `wait`  | at the kerb end of a crossing, facing the road, while any car is within 14 m of the crossing centre (own cab, remote cabs, traffic); gives up and turns back after 12 s                                |
 | `cross` | straight across, perpendicular to the road, at 2.4 m/s, or 4.8 m/s while a car is due (impact under 2 s, re-checked every 0.25 s on the road); the group walks abreast, then continues on the far lane |
 
-After each leg: 30 % pause, 15 % head for a crossing (only on lanes that have one), the rest walk. One crossing in 20 (`JAYWALK_SHARE`) is a jaywalk at a random point mid-block, at least 6 m from a zebra; the rest use the nearest crossing, spread over its 3 m width. A jaywalk that would touch another road falls back to the zebra.
+After each leg: 30 % pause, 15 % head for a crossing (only on lanes that have one), the rest walk. One crossing in 20 (`JAYWALK_SHARE`) is a jaywalk at a random point mid-block, at least 6 m from a zebra; the rest use the nearest crossing, spread along the zebra. A jaywalk that would touch another road falls back to the zebra.
 
 Groups with a leashed dog (`leashed`, at the active quality tier's `leashRate`: 14 % desktop, 10 % phone, 7 % low; `Walkers` takes the same rate as the fauna) stay where they spawn so the dog keeps its owner (see [[Animals]]).
+
+### Pace
+
+A group's pace band comes from a hash of its spot id. Singles: stroll 25 %, walk 35 %, brisk 30 %, run 10 %. Groups of two or three: stroll 45 %, walk 55 %, never brisk or run. Each unit has a speed inside its band (m/s): stroll 0.7–0.9, walk 1.15–1.45, brisk 1.65–1.95, run 3.2–4.0. The speed eases toward that target at 3 m/s² with a ±6 % slow wobble per unit.
+
+### Bodies and avoidance
+
+A person is a disc of radius 0.345 m. A group is one disc of radius (n − 1) / 2 × 0.84 m + 0.345 m: 0.345, 0.765 and 1.185 m for one, two and three people. Discs keep 0.1 m apart, so nobody passes through anybody. Neighbours are found in 8 m cells.
+
+A unit looks ahead 1 m + 1.2 s × its speed for a disc in its path. Overtaking and meeting head-on use opposite sides: a unit passes on the side clear of the unit ahead, and when that unit comes towards it, on the other side. It sidesteps at 0.8 m/s or more (60 % of its pace). If neither side is walkable it follows the unit ahead at a gap. A unit stuck for 3 s turns back. A crosser stuck for 3 s turns back to the kerb it started from. A group waiting at a kerb steps aside for a group crossing towards it.
+
+### Spawns
+
+Once a crowd exists, a group is added only at a spot that lay outside the radius at the previous recull, and only where its discs have room. People walk into view from the edge instead of appearing in front of the cab. The first recull adds every spot.
 
 ### Drawing
 
@@ -240,10 +254,10 @@ People are the six whole crowd figures of [[Model Delivery#Crowd figures]] ([[20
 **Skinning**: every figure is drawn skinned, as one instanced mesh per file. three.js cannot skin an instanced mesh itself, so the crowd has its own small skinning path.
 
 - `skinnedFigure` (`models/people.ts`) turns a figure file into one indexed geometry when the level loads. Positions are in the figure's rest pose (read through the skeleton with `SkinnedMesh.getVertexPosition`, because the packed integers in the file only make sense skinned). Each vertex keeps its two strongest bones and their weights in the `skin` attribute.
-- The clips are authored in Blender ([[Model Delivery#Crowd clips]]) and ship in `crowd_anims.glb`. `crowdRig` (`models/crowdRig.ts`) reads them once and bakes one float texture, `crowdBones`: one row per clip frame, and in each row a 3×4 matrix for every bone of every figure (6 figures × 18 bones × 3 texels = 324 texels wide, 104 rows).
+- The clips are authored in Blender ([[Model Delivery#Crowd clips]]) and ship in `crowd_anims.glb`. `crowdRig` (`models/crowdRig.ts`) reads them once and bakes one float texture, `crowdBones`: one row per clip frame, and in each row a 3×4 matrix for every bone of every figure (6 figures × 18 bones × 3 texels = 324 texels wide, one row per frame of every clip).
 - Each instance carries a `motion` attribute: two rows of the texture and a mix between them. The vertex shader reads the bone matrices of both rows with `texelFetch`, skins the vertex in each and mixes the two results. The shadow pass uses `crowdDepthMaterial`, which skins the same way, so shadows follow the limbs.
 - The clips describe turns about the figure's own axes, so one clip fits all six skeletons. `bakeBones` places each figure's own joints, scales the pelvis travel by its hip height, and turns each arm so it lies where the reference arm lies (the figures are delivered with their arms held out at different angles).
-- A skirt or a long coat joins both legs. Any connected piece of leg-weighted mesh that touches both legs, or that never reaches a shin or a foot, is hung between the two thighs (half of each) instead of following one leg. Without this the skirt of `ped_casual_woman` tore into shards at every step.
+- A skirt or a long coat joins both legs. Leg-weighted mesh that touches both legs hangs between the two thighs (half of each) instead of following one leg, unless each of its colour zones stays on one leg down to a shin or a foot. Mesh on one leg hangs when it never reaches a shin or a foot. Below the hip joint, a garment that reaches under the hips (the skirt of `ped_casual_woman`) follows the thighs by side and depth, so its front lifts with the leading thigh. Without this the skirt tore into shards at every step.
 - If `crowd_anims.glb` fails to load, the texture has one row and everybody stands in the rest pose.
 
 **Motion**: `crowdMood.ts` still decides the mood. `crowdMotion.ts` (pure) turns a mood into a `Motion` (a clip and a phase, and for blends a second clip and its share), and `motionRows` turns that into the two rows and the mix.
@@ -271,7 +285,7 @@ Each frame `WorldView` steps the walkers and draws every member: within 45 m (`c
 
 **Cost**: `Figures` keeps two layers per figure: near (casts shadows) and far. That is at most 12 draws plus 6 shadow draws for the whole crowd, against 36 and 18 for the rigid parts it replaces. Measured on the corner capture, phone profile: 224 → 188 draw calls, triangles and GPU time unchanged ([[Client#Busy scene]]).
 
-**Stride**: each walker counts the metres it has moved (`travelled`, from `walk` and `cross` steps) and eases a `gait` weight toward 1 while moving and 0 while standing (6/s). The walk clip covers 1 m per cycle at the art size, so 1.15 m at the street scale (`STRIDE_METRES`), and its planted foot moves back at that speed, so `strollMotion` sets the clip's phase to the metres travelled and the feet do not slide, whatever the walking speed. `gait` is the share of the walk against the standing clip; each member is offset by its own phase.
+**Stride**: each walker counts the metres it has moved (`travelled`) and the strides that makes in its gait (`cycles`, metres over `GAIT_STRIDE`). `strollMotion` sets the gait clip's phase from `cycles`, so the feet do not slide at any speed. At street size a stride is 0.92 m (stroll), 1.15 m (walk), 1.32 m (brisk) and 2.42 m (run). The gait follows the unit's target speed: stroll under 1 m/s, walk under 1.55, brisk under 2.6, run above. It moves up at once, moves down only when the speed falls 0.15 m/s below the threshold, and holds each gait for at least 0.5 s. Each walker also eases a `stepping` weight toward 1 while moving and 0 while standing (6/s). That weight blends the gait clip with the standing clip, and each member is offset by its own phase.
 
 Moods (`render/crowdMood.ts`):
 

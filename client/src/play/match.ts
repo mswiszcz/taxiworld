@@ -101,7 +101,6 @@ import { DestinationBeacon, GuideArrow, PickupRing } from "../render/markers.ts"
 import { cabSize } from "../render/models/car.ts";
 import { CUSTOMER_HEX } from "../render/models/people.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
-import { TurnSigns } from "../render/turnSigns.ts";
 import { Stage } from "../render/stage.ts";
 import { BoostTint } from "../ui/boostTint.ts";
 import { BumpWatch, TrafficHits, type Bump, type HitKind } from "../render/vfx/comicWords.ts";
@@ -221,7 +220,6 @@ export class Match {
   private passengerName: string | undefined;
   private readonly navigator = new Navigator();
   private routeRibbon: RouteRibbon | undefined;
-  private turnSigns: TurnSigns | undefined;
   private routeRevision = -1;
   private predictor: CarPredictor | undefined;
   private trafficTrack: TrafficTrack | undefined;
@@ -394,14 +392,8 @@ export class Match {
       (x, y, fromZ) => world.groundHeight(x, y, fromZ),
       scene.reducedMotion,
     );
-    this.turnSigns = new TurnSigns(
-      (x, y, fromZ) => world.groundHeight(x, y, fromZ),
-      (x, y, radius) => !world.isBlocked(x, y, radius),
-      scene.reducedMotion,
-    );
     const { director } = scene.effects;
     director.measure(this.routeRibbon.mesh, "route ribbon");
-    director.measure(this.turnSigns.mesh, "turn signs");
     director.measure(beacon.root, "beacon");
     director.measure(pickupRing.root, "pickup ring");
     director.measure(this.coinRun.view.root, "coins");
@@ -410,7 +402,6 @@ export class Match {
       this.fauna.root,
       this.arrow.root,
       this.routeRibbon.mesh,
-      this.turnSigns.mesh,
       beacon.root,
       pickupRing.root,
       scene.effects.root,
@@ -472,7 +463,6 @@ export class Match {
     this.coinRun?.dispose();
     this.smash?.dispose();
     this.routeRibbon?.dispose();
-    this.turnSigns?.dispose();
     this.beacon?.dispose();
     this.arrow.dispose();
     this.pickupRing?.dispose();
@@ -1385,20 +1375,16 @@ export class Match {
 
   private showRoute(along: number | undefined, z: number, carrying: boolean): void {
     const ribbon = this.routeRibbon;
-    const signs = this.turnSigns;
-    if (!ribbon || !signs) return;
+    if (!ribbon) return;
     if (along === undefined) {
       this.routeRevision = -1;
-      signs.setRoute(undefined, z);
       return ribbon.hide();
     }
     if (this.navigator.revision !== this.routeRevision) {
       this.routeRevision = this.navigator.revision;
       ribbon.setRoute(this.navigator.route?.points, z);
-      signs.setRoute(this.navigator.route?.points, z);
     }
     ribbon.update(this.time, along, carrying);
-    signs.update(this.time, along);
   }
 
   private ownPose(city: CityData, world: CollisionWorld): Pose {

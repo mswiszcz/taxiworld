@@ -10,7 +10,6 @@ import {
   type Vec2,
 } from "@taxiworld/shared";
 import { Group, type Object3D, type PerspectiveCamera } from "three";
-import { SIGN_MIN_RANGE, routeTurns } from "../game/navigation.ts";
 import { dropoffLabel, dropoffPlate, pickupPlate, type PlateText } from "../game/objective.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { hasHoop } from "../render/coinViewLayout.ts";
@@ -21,7 +20,6 @@ import { Particles } from "../render/particles.ts";
 import { Plates, type PlateAnchor } from "../render/plates.ts";
 import type { QualityProfile } from "../render/quality.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
-import { TurnSigns } from "../render/turnSigns.ts";
 import { CabEffects } from "../render/vfx/cabEffects.ts";
 import type { PoolReport } from "../render/vfx/fxDirector.ts";
 import { CabFxTracker, type CabFxInput } from "../render/vfx/cabFx.ts";
@@ -56,7 +54,6 @@ const PLATE_FARE = 14.5;
 const ROUTE_AHEAD = 220;
 const COIN_AHEAD = 9;
 const COIN_HEIGHT = 1.4;
-const ROUTE_BEARINGS = [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2.1, -2.1, Math.PI];
 
 const PARKED: CabFxInput = {
   speed: 0,
@@ -188,23 +185,11 @@ function routePoints({ world, city, cab }: FxContext): Vec2[] {
     (x, y, radius) => world.isBlocked(x, y, radius) || world.isInWater(x, y),
   );
   const from: Vec2 = [cab.x, cab.y];
-  const toward = (bearing: number): Vec2[] => {
-    const heading = cab.heading + bearing;
-    const path = graph.path(from, [
-      cab.x + Math.cos(heading) * ROUTE_AHEAD,
-      cab.y + Math.sin(heading) * ROUTE_AHEAD,
-    ]);
-    return [from, ...(path ?? [])];
-  };
-  for (const bearing of ROUTE_BEARINGS) {
-    const points = toward(bearing);
-    if (routeTurns(points).some((turn) => turn.along >= SIGN_MIN_RANGE)) {
-      console.info(`route fx: bearing ${bearing} rad`);
-      return points;
-    }
-  }
-  console.warn("route fx: no bearing has a turn, showing the straight route");
-  return toward(0);
+  const path = graph.path(from, [
+    cab.x + Math.cos(cab.heading) * ROUTE_AHEAD,
+    cab.y + Math.sin(cab.heading) * ROUTE_AHEAD,
+  ]);
+  return [from, ...(path ?? [])];
 }
 
 function markerEffects({ quality }: FxContext): MarkerEffects {
@@ -333,20 +318,9 @@ function stageProps(
       const points = routePoints(context);
       ribbon.setRoute(points, cab.z);
       ribbon.update(time, 0, false);
-      const signs = new TurnSigns(
-        (x, y, fromZ) => world.groundHeight(x, y, fromZ),
-        (x, y, radius) => !world.isBlocked(x, y, radius),
-        false,
-      );
-      signs.setRoute(points, cab.z);
-      signs.update(time, 0, ROUTE_AHEAD);
-      disposers.push(
-        () => ribbon.dispose(),
-        () => signs.dispose(),
-      );
+      disposers.push(() => ribbon.dispose());
       director.measure(ribbon.mesh, "route ribbon");
-      director.measure(signs.mesh, "turn signs");
-      return [ribbon.mesh, signs.mesh];
+      return [ribbon.mesh];
     }
     case "splash":
       if (!world.isInWater(cab.x, cab.y)) throw new Error('Camera fx "splash" needs shot=water');

@@ -24,19 +24,19 @@ Sign-off pack for [[Low-Poly Fidelity Plan#Phase 3 · A street worth driving (ab
 
 ## What changed for the player
 
-| Item                        | Status                   | What you see                                                                                                                       |
-| --------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| 3.1 Ledges, stepped cornice | done                     | String courses on storey lines, a shelf over shops, a two-step cornice. Corner's dashed line across the façade is gone.            |
-| 3.2 Plot subdivision        | partial                  | Long fronts split into plots with their own colour and windows, pilasters at joints. Glass, office and civic fronts are not split. |
-| 3.3 Bold storefront signs   | dropped by user decision | Current shops kept.                                                                                                                |
-| 3.4 Upper-floor depth       | partial                  | Bay windows and stucco balconies on 1st–2nd floors. No 3D window frames, canted corners or far row. Balconies are bare slabs.      |
-| 3.5 Markings, decal atlas   | done                     | Thicker lines, zebras with tactile pads and zig-zags, LOOK RIGHT, manholes. Box hatching on 8 junctions only; LOOK RIGHT blurs.    |
-| 3.6 Junction furniture      | done, partial            | Signals, guard rails, name plates, banner poles, bike racks. Plates are blank; no wall-mounted plates.                             |
-| 3.7 Vegetation              | done, partial            | New trees with far LOD, autumn and blossom, hedges, planters, 60 % of major roads lined. `window_box` dropped.                     |
-| 3.8 Block dressing          | done, two targets missed | Café sets, parasols, A-boards, crates, flower carts by trade. 45 % of London shops dressed.                                        |
-| 3.9 Roof clutter            | reduced by user decision | Dormers on street-facing mansards, chimneys on phone. Not pictured: no capture here shows a dormer row clearly.                    |
-| 3.10 Close-chase density    | unmet (knowingly)        | All four counts together in 24.8 % of desktop frames against 70 %.                                                                 |
-| 3.11 Open-sky value balance | not done                 | Air stays at 12.0 % of pixels above 0.85 (target ≤ 9 %). Sky and clouds are about 8.8 points of it (ledger run 23).                |
+| Item                        | Status                   | What you see                                                                                                                                                                                                          |
+| --------------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 3.1 Ledges, stepped cornice | done                     | String courses on storey lines, a shelf over shops, a two-step cornice. Corner's dashed line across the façade is gone.                                                                                               |
+| 3.2 Plot subdivision        | partial                  | Long fronts split into plots with their own cornice step, roof break and bay or balcony feature, and pilasters at joints. One wall colour and window type per building. Glass, office and civic fronts are not split. |
+| 3.3 Bold storefront signs   | dropped by user decision | Current shops kept.                                                                                                                                                                                                   |
+| 3.4 Upper-floor depth       | partial                  | Bay windows and stucco balconies on 1st–2nd floors. No 3D window frames, canted corners or far row. Balconies are bare slabs.                                                                                         |
+| 3.5 Markings, decal atlas   | done                     | Thicker lines, zebras with tactile pads and zig-zags, LOOK RIGHT, manholes. Box hatching on 8 junctions only; LOOK RIGHT blurs.                                                                                       |
+| 3.6 Junction furniture      | done, partial            | Signals, guard rails, name plates, banner poles, bike racks. Plates are blank; no wall-mounted plates.                                                                                                                |
+| 3.7 Vegetation              | done, partial            | New trees with far LOD, autumn and blossom, hedges, planters, 60 % of major roads lined. `window_box` dropped.                                                                                                        |
+| 3.8 Block dressing          | done, two targets missed | Café sets, parasols, A-boards, crates, flower carts by trade. 45 % of London shops dressed.                                                                                                                           |
+| 3.9 Roof clutter            | reduced by user decision | Dormers on street-facing mansards, chimneys on phone. Not pictured: no capture here shows a dormer row clearly.                                                                                                       |
+| 3.10 Close-chase density    | unmet (knowingly)        | All four counts together in 24.8 % of desktop frames against 70 %.                                                                                                                                                    |
+| 3.11 Open-sky value balance | not done                 | Air stays at 12.0 % of pixels above 0.85 (target ≤ 9 %). Sky and clouds are about 8.8 points of it (ledger run 23).                                                                                                   |
 
 ### Corner, pickup, traffic, air (desktop)
 

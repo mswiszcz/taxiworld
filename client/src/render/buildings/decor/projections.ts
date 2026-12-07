@@ -1,15 +1,15 @@
 import { Color } from "three";
 import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
 import { SpatialGrid, direction, hash2 } from "../../cityMath.ts";
-import { BAY_METRES, wallSpan } from "../../facadeAtlas.ts";
-import { WALL_SURFACE, type FacadeKind, type FacadeStyle } from "../../facades.ts";
+import { bayEdge, edgeLayout, wallU } from "../../facadeAtlas.ts";
+import { KIND_SURFACE, WALL_SURFACE, type FacadeKind, type FacadeStyle } from "../../facades.ts";
 import type { RoadIndex, SliceEnvelope } from "../envelope.ts";
 import type { EdgeExposure } from "../exposure.ts";
-import type { PlotLook, SlicePlots } from "../plots.ts";
+import { frontageBays, type EdgeBays } from "../frontage.ts";
+import { storeyBands, type SlicePlots } from "../plots.ts";
 import { FLAT_UV, PLAIN, type Quad, type Span } from "../quads.ts";
-import { gridUv, type StoreyGrid } from "../storeys.ts";
+import { gridUv } from "../storeys.ts";
 import { LEDGE_RISE, type KeepOut } from "./ledges.ts";
-import { windowed } from "./walls.ts";
 
 export const PROJECTION_KINDS = ["bayWindow", "balcony"] as const;
 
@@ -36,12 +36,12 @@ export interface ProjectionFrame {
   footprints: Pick<SpatialGrid<Vec2[]>, "near">;
   own: readonly Vec2[];
   recent: readonly Feature[];
+  frontage?: readonly EdgeBays[];
 }
 
 interface Owner {
   spans: readonly Span[][];
   seed: number;
-  look?: PlotLook;
 }
 
 const PROJECTION_DEPTH = 0.45;
@@ -57,7 +57,6 @@ const SAMPLE = 0.25;
 const RUN = 2;
 const BAY_STOREYS = 2;
 const BAY_MARGIN = 0.1;
-const MIN_BAY = 3;
 const BALCONY_MARGIN = 0.4;
 const MIN_BALCONY = 3;
 const SLAB = 0.15;
@@ -66,8 +65,6 @@ const RAIL_THICKNESS = 0.05;
 const RAIL_SHADE = 0.9;
 const SOFFIT_SHADE = 0.62;
 const TOP_SHADE = 0.85;
-const FRONT_SHADE = 0.92;
-const CANT_SHADE = 0.84;
 const BAY_PARITY = 32;
 const FIT = 1e-6;
 
@@ -166,16 +163,16 @@ function clear(
 }
 
 function bayWindows(frame: ProjectionFrame, owner: Owner, low: number, high: number): Projection[] {
-  const { exposure, facades } = frame;
+  const { exposure, facades, slice } = frame;
+  const frontage = frame.frontage ?? frontageBays(slice.ring, slice.edges, undefined, exposure);
+  const folded = frontage.map(({ run }) => run >= 0);
   const whole = owner.spans.flatMap((open, edge) => {
-    if (!street(frame, edge)) return [];
-    const { length } = exposure[edge]!;
-    const count = wallSpan(length) / BAY_METRES;
-    if (length / count < MIN_BAY) return [];
-    return Array.from({ length: count }, (_, k): [number, number, number] => [
+    if (!street(frame, edge) || folded[edge]) return [];
+    const layout = edgeLayout(slice.ring, edge);
+    return Array.from({ length: layout.bays }, (_, k): [number, number, number] => [
       edge,
-      k / count,
-      (k + 1) / count,
+      bayEdge(layout, k),
+      bayEdge(layout, k + 1),
     ]).filter(([, from, to]) =>
       open.some(([start, end]) => start <= from + FIT && to <= end + FIT),
     );
@@ -187,7 +184,7 @@ function bayWindows(frame: ProjectionFrame, owner: Owner, low: number, high: num
     const inset = (end - start) * BAY_MARGIN;
     const [from, to] = [start + inset, end - inset];
     if (!clear(frame, edge, [from, to], [low, high], true)) return [];
-    const facade = windowed(facades[edge]!, owner.look);
+    const facade = facades[edge]!;
     return [{ kind: "bayWindow", edge, from, to, low, high, facade }];
   });
 }
@@ -209,12 +206,13 @@ function balconies(frame: ProjectionFrame, owner: Owner, low: number): Projectio
 }
 
 export function projectionQuads(
-  ring: readonly Vec2[],
-  grid: StoreyGrid,
+  { ring, grid, owner }: Pick<SliceEnvelope, "ring" | "grid" | "owner">,
   style: FacadeStyle,
   projections: readonly Projection[],
 ): Record<ProjectionKind, Quad[]> {
   const trim = new Color(style.trim);
+  const wall = new Color(style.wall);
+  const bands = storeyBands(style, owner, grid);
   const drawn: Record<ProjectionKind, Quad[]> = { bayWindow: [], balcony: [] };
   for (const projection of projections) {
     const { edge, from, to } = projection;
@@ -225,34 +223,43 @@ export function projectionQuads(
       a[0] + dx * t * length + dy * out,
       a[1] + dy * t * length - dx * out,
     ];
-    const span = wallSpan(length);
-    const u = (t: number) => t * span;
+    const layout = edgeLayout(ring, edge);
+    const u = (t: number) => wallU(layout, t);
     if (projection.kind === "bayWindow") {
       const { low, high, facade } = projection;
       const corners = outline(from, to, length, true).map(([t, out]) => ({
         at: point(t, out),
         u: u(t),
       }));
-      const faces = corners.slice(1).map((q, k): Quad => {
+      const heights = [
+        low,
+        ...bands.flatMap(({ from, to }) => [from, to]).filter((h) => h > low && h < high),
+        high,
+      ].sort((p, q) => p - q);
+      const faces = corners.slice(1).flatMap((q, k) => {
         const p = corners[k]!;
-        return {
-          ...upright(p.at, q.at, low, high),
-          uv: [
-            [p.u, gridUv(grid, low)],
-            [q.u, gridUv(grid, low)],
-            [q.u, gridUv(grid, high)],
-            [p.u, gridUv(grid, high)],
-          ],
-          color: trim.clone().multiplyScalar(k === 1 ? FRONT_SHADE : CANT_SHADE),
-          facade,
-          surface: WALL_SURFACE.plain,
-        };
+        return heights.slice(1).map((top, m): Quad => {
+          const bottom = heights[m]!;
+          const band = bands.find(({ from, to }) => from <= bottom && top <= to);
+          return {
+            ...upright(p.at, q.at, bottom, top),
+            uv: [
+              [p.u, gridUv(grid, bottom)],
+              [q.u, gridUv(grid, bottom)],
+              [q.u, gridUv(grid, top)],
+              [p.u, gridUv(grid, top)],
+            ],
+            color: wall.clone().multiplyScalar(band?.shade ?? 1),
+            facade,
+            surface: KIND_SURFACE[style.kind],
+          };
+        });
       });
       const plan = corners.map(({ at }) => at);
       drawn.bayWindow.push(
         ...faces,
         flat(plan, high, true, trim.clone().multiplyScalar(TOP_SHADE)),
-        flat(plan, low, false, trim.clone().multiplyScalar(SOFFIT_SHADE)),
+        flat(plan, low, false, wall.clone().multiplyScalar(SOFFIT_SHADE)),
       );
       continue;
     }

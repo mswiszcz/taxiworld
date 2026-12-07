@@ -1,6 +1,7 @@
 import type { Color } from "three";
 import type { Vec2 } from "@taxiworld/shared";
 import { direction, lerp } from "../../cityMath.ts";
+import { edgeLayout } from "../../facadeAtlas.ts";
 import { WALL_SURFACE } from "../../facades.ts";
 import type { SliceEnvelope } from "../envelope.ts";
 import { PILASTER_WIDTH, type Joint } from "../plots.ts";
@@ -29,8 +30,9 @@ export function pilasterQuads(
     return bays[bay < 0 ? bays.length + bay : bay] !== undefined;
   };
   return joints.flatMap(({ edge, at }) => {
-    const bays = shopfronts[edge]?.length ?? 0;
-    const k = Math.round(at * bays);
+    const [a, b] = [ring[edge]!, ring[(edge + 1) % n]!];
+    const { length, width, margin } = edgeLayout(ring, edge);
+    const k = Math.round((at * length - margin) / width);
     const corner = at <= 0 || at >= 1;
     const [before, after] = at <= 0 ? [edge - 1, edge] : at >= 1 ? [edge, edge + 1] : [edge, edge];
     const shopped = corner
@@ -38,7 +40,6 @@ export function pilasterQuads(
       : shop(edge, k - 1) || shop(edge, k);
     const low = shopped ? shelfTop : start;
     if (high <= low) return [];
-    const [a, b] = [ring[edge]!, ring[(edge + 1) % n]!];
     const centre: Vec2 = [lerp(a[0], b[0], at), lerp(a[1], b[1], at)];
     const incoming = direction(ring[(before + n) % n]!, ring[(before + 1) % n]!);
     const outgoing = direction(ring[(after + n) % n]!, ring[(after + 1) % n]!);

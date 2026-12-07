@@ -30,6 +30,7 @@ THROAT_HALF_WIDTH = 0.03
 CROTCH_SEARCH = (0.20, 0.60)
 CROTCH_FALLBACK = 0.46
 SKIRT_CROTCH = 0.36
+CROWD_CROTCH = 0.42
 MAIN_SHELL = 0.004
 FAR_SHELL = 0.02
 ANKLE = 0.05
@@ -557,16 +558,46 @@ def throat(points, lm):
 
 def crowd_landmarks(points):
     """Landmarks of a dressed figure. A skirt or a long coat bridges the legs, so the first filled slice of the centre
-    line is its hem; a crotch found below `SKIRT_CROTCH` of the height falls back to `CROTCH_FALLBACK`. The neck is
-    found at the `throat`, and the shoulders under it."""
+    line is its hem; a crotch found below `SKIRT_CROTCH` of the height falls back to `CROWD_CROTCH`, low enough that a
+    seated passenger's hips meet the cab seat. Every other figure keeps its found crotch. The neck is found at the
+    `throat`, and the shoulders under it."""
     lm = fit_landmarks(points)
     if lm.crotch - lm.floor < SKIRT_CROTCH * lm.height:
-        lm = dataclasses.replace(lm, crotch=lm.floor + CROTCH_FALLBACK * lm.height)
+        lm = dataclasses.replace(lm, crotch=lm.floor + CROWD_CROTCH * lm.height)
     neck = throat(points, lm)
     if neck is None:
         return lm
     shoulder, shoulder_y = shoulder_line(points, neck[0], lm.height)
     return dataclasses.replace(lm, neck_bottom=neck[0], neck_top=neck[1], shoulder=shoulder, shoulder_y=shoulder_y)
+
+
+PRESSED_FACES = {"ped_casual_woman"}
+FACE_PRESS = {"half": 0.055, "ramp": 0.008, "chin": 0.12, "brow": 0.7, "plane": 0.9}
+
+
+def pressed_face(points, lm):
+    """The x of every point after the front of a narrow, faceted face is pressed flat, for the figures in
+    `PRESSED_FACES`. Points in front of the body's centre, within `half` of the height either side of the centre line
+    and between the `chin` and `brow` shares of the head, move forward onto a plane at the `plane` share of their
+    depths; none move back, and the move fades out over `ramp` at every edge, so the outline seen from the front
+    keeps its shape. Crowd faces are drawn on the front-facing part of the head only, so this widens where they fit."""
+    h = lm.height
+    head = lm.top - lm.neck_top
+    low, high = lm.neck_top + FACE_PRESS["chin"] * head, lm.neck_top + FACE_PRESS["brow"] * head
+    ramp = FACE_PRESS["ramp"] * h
+
+    def share(x, y, z):
+        if x <= lm.cx:
+            return 0.0
+        inside = min(FACE_PRESS["half"] * h - abs(y - lm.cy), z - low, high - z)
+        return max(0.0, min(1.0, inside / ramp))
+
+    shares = [share(*p) for p in points]
+    depths = sorted(p[0] for p, w in zip(points, shares) if w == 1.0)
+    if not depths:
+        return [p[0] for p in points]
+    plane = depths[round(FACE_PRESS["plane"] * (len(depths) - 1))]
+    return [max(p[0], p[0] + w * (plane - p[0])) for p, w in zip(points, shares)]
 
 
 @dataclass(frozen=True)

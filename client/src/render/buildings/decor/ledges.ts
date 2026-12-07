@@ -1,13 +1,13 @@
 import { Color } from "three";
 import type { Vec2 } from "@taxiworld/shared";
 import { direction, lerp } from "../../cityMath.ts";
-import { BAY_METRES, wallSpan } from "../../facadeAtlas.ts";
+import { BAY_METRES, bayLayout, wallU } from "../../facadeAtlas.ts";
 import type { WallSurface } from "../../facades.ts";
 import type { SliceEnvelope } from "../envelope.ts";
 import { visibleAt, type EdgeExposure } from "../exposure.ts";
 import { FLAT_UV, PLAIN, faceUv, slabRing, type Quad, type Span } from "../quads.ts";
 import type { StoreyGrid } from "../storeys.ts";
-import { SHOP_MAX_PROJECTION } from "./shopLayout.ts";
+import { SHELF_LIP, SHOP_MAX_PROJECTION } from "./shopLayout.ts";
 
 export type LedgeSet = "every" | "alternate" | "shelf";
 export type Profile = readonly (readonly [out: number, rise: number])[];
@@ -42,7 +42,6 @@ const SHELF: Profile = [
   [0.2, 0],
   [0.2, LEDGE_RISE],
 ];
-const SHELF_LIP = 0.05;
 const FASCIA_SHELF: Profile = [
   [0, 0],
   [SHOP_MAX_PROJECTION + SHELF_LIP, 0],
@@ -190,7 +189,8 @@ export function profileQuads(
         const soffit = rise0 === rise1 && out1 > out0;
         const upright = out0 === out1;
         const [p, q] = [point(out0, i, from), point(out0, i, to)];
-        const span = wallSpan(Math.hypot(q[0] - p[0], q[1] - p[1]));
+        const layout = bayLayout(Math.hypot(q[0] - p[0], q[1] - p[1]));
+        const span = wallU(layout, 1) - wallU(layout, 0);
         return {
           corners,
           uv:
