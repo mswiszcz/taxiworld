@@ -57,7 +57,7 @@ const BLOCKS = 1;
 const SHUTTER = 2;
 
 const PALETTE = {
-  floor: "#bdb5ab",
+  floor: "#aaa298",
   wall: "#f3e6c9",
   dado: "#7e8b93",
   trim: "#33383f",
@@ -79,6 +79,8 @@ const STRIPS: Fitting[] = [
   ...[...BAY_STRIPS, ...SIDE_STRIPS].map((x) => strip(x, 0)),
   ...STRIP_ROWS.flatMap((z) => ROW_STRIPS.map((x) => strip(x, z))),
 ];
+const SHUTTER_AT = -1.5;
+const DADO_HEIGHT = 1.3;
 const LAMP_Y = 3.7;
 const LAMP_OUT = 0.22;
 const DOOR_LAMP = { y: 5, along: 2.6 } as const;
@@ -92,35 +94,38 @@ export const KEY = {
 } as const;
 const SHADOW = { size: 1024, bias: -0.0005, radius: 4, near: 1, far: 8 } as const;
 
+const EYE = 1.2;
 const ENVIRONMENT_PANELS: [string, number, Spot, Spot][] = [
-  ["#6f685d", 1, [0, 0, 0], [26, 12, 22]],
-  ["#3d444a", 1, [0, -4.8, 0], [25.8, 2.4, 21.8]],
-  ["#8a8378", 1, [0, -6, 0], [26, 0.1, 22]],
-  [GLOW.warm, 3, [-12.9, 0, -1.5], [0.1, 3, 7]],
-  ...[...STRIP_ROWS, 0].map((z): [string, number, Spot, Spot] => [
+  ["#6f685d", 1, [0, ROOM.height / 2 - EYE, 0], [26, ROOM.height, 22]],
+  ["#3d444a", 1, [0, DADO_HEIGHT / 2 - EYE, 0], [25.8, DADO_HEIGHT, 21.8]],
+  ["#8a8378", 1, [0, -EYE, 0], [26, 0.1, 22]],
+  [PALETTE.shutter, 1.5, [-12.9, 2.2 - EYE, -1.5], [0.1, 4.4, 7]],
+  ...STRIPS.map(({ spot: [x, , z] }): [string, number, Spot, Spot] => [
     GLOW.cool,
-    6,
-    [0, 5.4, z],
-    [20, 0.1, 1.1],
-  ]),
-  ...[-1, 1].map((side): [string, number, Spot, Spot] => [
-    GLOW.cool,
-    3,
-    [0, LAMP_Y - 6 + 0.15, side * 10.8],
-    [24, 0.3, 0.1],
+    10,
+    [x, STRIP_Y - EYE, z],
+    [2.4, 0.1, 0.7],
   ]),
 ];
 export const ENVIRONMENT_STRENGTH = 0.6;
 const ENVIRONMENT_BLUR = 0.05;
 const PILLAR_SPACING = 4.4;
-const SHUTTER_AT = -1.5;
-const DADO_HEIGHT = 1.3;
 const BLOB = { length: 3.3, width: 1.7, darkness: 0.42 } as const;
 const DISC_RINGS = 10;
-const FALLOFF = { near: 3.5, far: 15, depth: 0.6, edge: 1.5, edgeDepth: 0.35 } as const;
+const FALLOFF = { near: 3.5, far: 13, depth: 0.65, edge: 1.5, edgeDepth: 0.35 } as const;
 const DOOR_POOLS: { at: Spot; turn: [number, number]; size: [number, number]; peak: number }[] = [
-  { at: [-ROOM.halfLength + 0.16, 4.2, SHUTTER_AT], turn: [0, Math.PI / 2], size: [3.6, 2.6], peak: 0.3 },
-  { at: [-ROOM.halfLength + 1.6, 0.004, SHUTTER_AT], turn: [-Math.PI / 2, 0], size: [1.6, 3.4], peak: 0.12 },
+  {
+    at: [-ROOM.halfLength + 0.16, 4.2, SHUTTER_AT],
+    turn: [0, Math.PI / 2],
+    size: [3.8, 2.8],
+    peak: 0.55,
+  },
+  {
+    at: [-ROOM.halfLength + 1.6, 0.004, SHUTTER_AT],
+    turn: [-Math.PI / 2, 0],
+    size: [1.8, 3.6],
+    peak: 0.2,
+  },
 ];
 
 function strip(x: number, z: number): Fitting {
