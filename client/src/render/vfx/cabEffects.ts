@@ -40,6 +40,7 @@ const STOCK_REAR = 2.285;
 const STOCK_TRACK = 0.78;
 const SCRAPE_CONE = 0.9;
 const SCRAPE_PACE = [0.05, 0.5] as const;
+const WALL_SHARE = 0.5;
 const SMOKE_DENSITY_FLOOR = 0.6;
 const LANDING_MIN_CLUMPS = 24;
 const LANDING_ALONG = 2.7;
@@ -387,8 +388,8 @@ export class CabEffects {
         x: pose.x + Math.cos(pose.heading) * ahead,
         y: pose.y + Math.sin(pose.heading) * ahead,
         z: pose.z,
-        vx: pose.vx,
-        vy: pose.vy,
+        vx: pose.vx * WALL_SHARE,
+        vy: pose.vy * WALL_SHARE,
       },
       pose.heading,
       SCRAPE_CONE,

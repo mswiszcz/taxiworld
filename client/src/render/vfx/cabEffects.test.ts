@@ -163,7 +163,7 @@ describe("CabEffects drift sparks", () => {
   });
 
   describe("when the cab scrapes a wall at speed", () => {
-    it("carries the sparks along with the cab", () => {
+    it("carries the sparks, slower than the cab", () => {
       const meanAlong = (vx: number): number => {
         const effects = effectsFor(false);
         effects.scrape({ ...pose, vx }, 25);
@@ -176,7 +176,9 @@ describe("CabEffects drift sparks", () => {
         });
         return along.reduce((sum, x) => sum + x, 0) / along.length;
       };
-      expect(meanAlong(40) - meanAlong(0)).toBeGreaterThan(2);
+      const carried = meanAlong(40) - meanAlong(0);
+      expect(carried).toBeGreaterThan(1);
+      expect(carried).toBeLessThan(40 * 0.1 * 0.6);
     });
   });
 
