@@ -23,6 +23,7 @@ import {
   type AdBreakKind,
 } from "../render/shatter.ts";
 import type { StreetLife } from "../render/streetLife.ts";
+import { isSolid } from "../render/vegetation.ts";
 import type { CabEffects } from "../render/vfx/cabEffects.ts";
 import { propHitKind, type BumpBody, type ComicWords } from "../render/vfx/comicWords.ts";
 
@@ -194,6 +195,7 @@ export class StreetSmash {
   private shatter(index: number, cab: SmashingCab, time: number, listener: Vector3): void {
     const { streetLife, words } = this.deps;
     const item = streetLife.items[index]!;
+    if (!isSolid(item.kind)) return;
     const [x, y] = item.position;
     const base = this.bases[index]!;
     streetLife.setBroken(index, true);

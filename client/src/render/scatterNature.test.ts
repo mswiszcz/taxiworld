@@ -1,10 +1,17 @@
 import fs from "node:fs";
-import { pointInPolygon, type Road, type Vec2 } from "@taxiworld/shared";
+import { pointInPolygon, type Building, type Road, type Vec2 } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
+import type { ShopSite } from "./buildings/decor/shopLayout.ts";
 import { distanceToSegment } from "./cityMath.ts";
-import { scatterStreetLife, type ScatterCity, type ScatterItem } from "./scatter.ts";
+import { facadeStyle } from "./facades.ts";
+import {
+  CANOPY_HALF_WIDTH,
+  scatterStreetLife,
+  type ScatterCity,
+  type ScatterItem,
+} from "./scatter.ts";
 import { emptyScatterCity, openWorld } from "./scatterWorlds.ts";
-import { NEAR_ONLY } from "./vegetation.ts";
+import { NEAR_ONLY, instanceSize } from "./vegetation.ts";
 
 function square(x: number, y: number, size: number): Vec2[] {
   return [
@@ -89,7 +96,12 @@ describe("playground", () => {
 
 describe("park nature", () => {
   const park = square(0, 0, 300);
-  const items = nature(scatterStreetLife(parkCity(park, [path]), openWorld));
+  const placed = scatterStreetLife(parkCity(park, [path]), openWorld);
+  const items = nature(placed);
+  const flowers = items.filter(({ kind }) => kind.startsWith("flowers"));
+  const neighbours = (list: readonly ScatterItem[], [x, y]: Vec2, within: number) =>
+    list.filter(({ position: [ox, oy] }) => Math.hypot(ox - x, oy - y) < within).length - 1;
+  const beds = flowers.filter(({ position }) => neighbours(flowers, position, 1.6) >= 5);
 
   it("grows inside the park", () => {
     expect(items.length).toBeGreaterThan(100);
@@ -116,6 +128,29 @@ describe("park nature", () => {
     const busyDensity = items.filter(busy).length / busyArea;
     const quietDensity = items.filter((item) => !busy(item)).length / (300 * 300 - busyArea);
     expect(busyDensity).toBeGreaterThan(quietDensity * 1.8);
+  });
+
+  it("plants flower beds by the path", () => {
+    expect(beds.length).toBeGreaterThan(30);
+    for (const { position } of beds) expect(roadGap(path, position)).toBeLessThan(9);
+  });
+
+  it("keeps flower beds out of tree shade", () => {
+    for (const { position } of beds) {
+      for (const tree of placed.filter(({ kind }) => kind.startsWith("tree"))) {
+        const reach = CANOPY_HALF_WIDTH[tree.kind]! * instanceSize(tree.kind, ...tree.position);
+        expect(
+          Math.hypot(tree.position[0] - position[0], tree.position[1] - position[1]),
+        ).toBeGreaterThan(reach);
+      }
+    }
+  });
+
+  it("groups the rocks", () => {
+    const rocks = items.filter(({ kind }) => kind.startsWith("rock"));
+    const grouped = rocks.filter(({ position }) => neighbours(rocks, position, 2.4) > 0);
+    expect(rocks.length).toBeGreaterThan(10);
+    expect(grouped.length).toBeGreaterThan(rocks.length * 0.8);
   });
 
   describe("with lower density", () => {
@@ -146,25 +181,39 @@ describe("scaffold", () => {
       [3000, 0],
     ],
   };
-  const street = (front: number) =>
+  const row = (front: number): Building[] =>
+    Array.from({ length: 120 }, (_, i) => ({
+      height: 10,
+      base: 0,
+      footprint: [
+        [i * 25, front],
+        [i * 25 + 20, front],
+        [i * 25 + 20, front + 12],
+        [i * 25, front + 12],
+      ],
+    }));
+  const street = (buildings: Building[], shops: readonly ShopSite[] = []) =>
     ofKind(
       scatterStreetLife(
-        {
-          ...emptyScatterCity,
-          roads: [avenue],
-          buildings: [{ height: 10, base: 0, footprint: square(0, front, 3000) }],
-        },
+        { ...emptyScatterCity, roads: [avenue], buildings },
         openWorld,
+        1,
+        [],
+        [],
+        shops,
       ),
       "scaffold",
     );
+  const behind = (buildings: Building[], [x, y]: Vec2) =>
+    buildings.find(({ footprint }) => pointInPolygon(x, y + 2.5, footprint))!;
 
   describe("with a wide pavement", () => {
-    const scaffolds = street(13);
+    const buildings = row(13);
+    const scaffolds = street(buildings);
 
     it("puts up a few", () => {
       expect(scaffolds.length).toBeGreaterThan(0);
-      expect(scaffolds.length).toBeLessThan(20);
+      expect(scaffolds.length).toBeLessThan(10);
     });
 
     it("stands against the wall", () => {
@@ -174,11 +223,29 @@ describe("scaffold", () => {
     it("faces the road", () => {
       for (const { heading } of scaffolds) expect(Math.sin(heading)).toBeCloseTo(-1, 5);
     });
+
+    it("leaves shop buildings bare", () => {
+      for (const { position } of scaffolds) {
+        expect(facadeStyle(behind(buildings, position)).shops).toBe(false);
+      }
+    });
+  });
+
+  describe("with shopfronts along the wall", () => {
+    it("puts up none", () => {
+      const shops = Array.from({ length: 375 }, (_, i): ShopSite => ({
+        position: [i * 8 + 4, 13],
+        normal: [0, -1],
+        width: 6,
+        variant: 0,
+      }));
+      expect(street(row(13), shops)).toEqual([]);
+    });
   });
 
   describe("with a narrow pavement", () => {
     it("puts up none", () => {
-      expect(street(10)).toEqual([]);
+      expect(street(row(10))).toEqual([]);
     });
   });
 });

@@ -2,7 +2,7 @@ import { AD_FACES } from "@taxiworld/shared";
 import type { ColorRepresentation } from "three";
 import type { CrunchKind } from "../audio/sound.ts";
 import { PROP_BODIES } from "./propHits.ts";
-import type { ScatterKind } from "./scatter.ts";
+import type { SolidKind } from "./vegetation.ts";
 
 export const REGROW_SECONDS = 45;
 export const GROW_SECONDS = 0.6;
@@ -81,7 +81,7 @@ const FOLIAGE: readonly ChunkPart[] = [
   { color: LEAF_LIGHT, share: 0.2, from: 0.5, to: 1, size: 0.22 },
 ];
 
-export const BREAK_RECIPES: Record<ScatterKind, BreakRecipe> = {
+export const BREAK_RECIPES: Record<SolidKind, BreakRecipe> = {
   tree_round: { count: 26, sound: "wood", parts: TREE },
   tree_tall: { count: 28, sound: "wood", parts: TREE },
   tree_small: { count: 18, sound: "wood", parts: TREE },
@@ -254,12 +254,6 @@ export const BREAK_RECIPES: Record<ScatterKind, BreakRecipe> = {
   },
   rock: { count: 10, sound: "metal", parts: ROCK },
   rock_flat: { count: 8, sound: "metal", parts: ROCK },
-  grass_tuft: { count: 0, sound: "wood", parts: [] },
-  grass_clump: { count: 0, sound: "wood", parts: [] },
-  flowers_yellow: { count: 0, sound: "wood", parts: [] },
-  flowers_white: { count: 0, sound: "wood", parts: [] },
-  fern: { count: 0, sound: "wood", parts: [] },
-  reeds: { count: 0, sound: "wood", parts: [] },
   play_slide: {
     count: 22,
     sound: "metal",
@@ -360,12 +354,12 @@ interface Spread {
   heading: number;
 }
 
-export function chunkCount(kind: ScatterKind, budget: number): number {
+export function chunkCount(kind: SolidKind, budget: number): number {
   return Math.max(MIN_CHUNKS, Math.round(BREAK_RECIPES[kind].count * budget));
 }
 
 export function shatterChunks(
-  kind: ScatterKind,
+  kind: SolidKind,
   impact: Impact,
   budget: number,
   random: () => number,
