@@ -604,8 +604,10 @@ export class Match {
         return;
       case "spun":
         this.wordAtCab(event.net, event.cause, event.net);
-        if (mine)
+        if (mine) {
           hud.toast(event.cause === "slick" ? "Oil slick! Spun out." : "Pigeon strike!", "bad");
+          this.audio.sound.impact("spin", 1);
+        }
         return;
       case "coin":
       case "coinTrail":
@@ -1136,7 +1138,7 @@ export class Match {
     );
     this.scene?.words.focus(pose.x, pose.y);
     this.props?.sync(smashers, this.time, stage.camera.position);
-    this.wordBumps(smashers);
+    this.showBumps(smashers, pose);
     const ownCar = this.predictor && self?.onShift ? this.predictor.state : undefined;
     this.coinRun?.predict(
       ownCar && this.spec && { ...ownCar, radius: this.spec.radius },
@@ -1265,9 +1267,10 @@ export class Match {
     });
   }
 
-  private wordBumps(smashers: readonly SmashingCab[]): void {
+  private showBumps(smashers: readonly SmashingCab[], own: Pose): void {
     for (const bump of this.bumps.update(smashers, this.bumpHits)) {
       this.scene?.words.hit({ ...bump, kind: "bump" }, this.time);
+      if (bump.own) this.feel?.bump(bump, own, this.time);
     }
   }
 
