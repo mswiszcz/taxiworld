@@ -18,6 +18,15 @@ Replace Tripo and hand-scripted traffic, crowd, street props and trees with mode
 5. **Budgets:** raise moderately. Cars about 4–5k tris (interiors gone, wheels simplified); crowd figures about 1,500 tris (heavy outfits decimated). Check phone frame rate in the trial.
 6. **Licence:** the pack's models must not ship as plain extractable files. Before release, models go into an encrypted pack loaded by `client/src/render/assets.ts` `loadModel`. Source and derived files never go to a public place. Pack source lives in `3dmodels/package/` (gitignored).
 
+## Decisions, round 3 (2026-12-07)
+
+8. Buildings: rework how buildings are made using the pack's facades; current buildings do not meet the target quality. Design first (recon `rc-buildings`), then decide with the user.
+9. Add the pack's other fitting props and its nature elements (rocks, plants, bushes) to the city.
+10. No coins or animals in the pack. Animals: regenerate in Tripo to match the pack style (text prompts only, no pack renders as input: licence forbids AI use of pack assets); the dog has no leash.
+11. Crowd animation looks stiff: move to Mixamo clips retargeted to the 18-bone rig (clips from a Mixamo stock character, no pack upload).
+12. Normal maps: skipped.
+13. Garage scene: dress the interior with pack interior items.
+
 ## Source facts (measured)
 
 - FBX: `3dmodels/package/src/FBX/Individual Assets/{Vehicle/Land,Characters,Props,Environment,...}`. Blend: `src/Blend/Assets.blend`. Textures: `src/Textures/T_SimpligonUniverse_0N_*.png` (FBX names them `TextureNN.png`: relink).
