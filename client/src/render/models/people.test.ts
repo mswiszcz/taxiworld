@@ -235,15 +235,24 @@ describe("skinnedFigure", () => {
       [0, 0.9, -0.1],
     ] as const;
     const sides = ["shin_l", "shin_l", "shin_l", "shin_r", "shin_r", "shin_r"];
-    const pack = () => skinnedFigure(legged(panels, sides, PACK_MATERIAL), 0);
+    function pack() {
+      const root = legged(panels.slice(0, 3), sides.slice(0, 3), PACK_MATERIAL);
+      for (const mesh of legged(panels, sides).children.filter((c) => c instanceof SkinnedMesh)) {
+        root.add(mesh);
+      }
+      return skinnedFigure(root, 0);
+    }
 
-    it("leaves its texture untinted", () => {
-      expect(values(pack(), "zone")).toEqual(new Array<number>(6).fill(ZONE.detail));
+    it("tints only its garments", () => {
+      expect(values(pack(), "zone")).toEqual([
+        ...new Array<number>(3).fill(ZONE.detail),
+        ...new Array<number>(6).fill(ZONE.bottom),
+      ]);
     });
 
-    it("keeps its authored leg weights", () => {
+    it("keeps the authored weights of a skirt", () => {
       const skin = values(pack(), "skin");
-      expect([skin.slice(0, 4), skin.slice(12, 16)]).toEqual([
+      expect([skin.slice(3 * 4, 4 * 4), skin.slice(6 * 4, 7 * 4)]).toEqual([
         [column("shin_l"), column("shin_l"), 1, 0],
         [column("shin_r"), column("shin_r"), 1, 0],
       ]);
