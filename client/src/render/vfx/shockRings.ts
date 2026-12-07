@@ -12,7 +12,7 @@ export const RING_SECONDS = 0.3;
 const CAPACITY = 4;
 const SEGMENTS = 20;
 const INNER = 0.78;
-const LIFT = 0.07;
+const LIFT = 0.15;
 const START_SHARE = 0.3;
 const VANISH_FROM = 0.75;
 const CALM_SHARE = 0.85;
@@ -43,12 +43,18 @@ export class ShockRings {
   ) {
     const geometry = new RingGeometry(INNER, 1, SEGMENTS, 1);
     geometry.rotateX(-Math.PI / 2);
-    const material = new MeshBasicMaterial({ polygonOffset: true, polygonOffsetFactor: -2 });
+    const material = new MeshBasicMaterial({
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    });
     this.mesh = new InstancedMesh(geometry, material, capacity);
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.mesh.castShadow = false;
     this.mesh.receiveShadow = false;
     this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 1;
     this.mesh.visible = false;
     this.mesh.count = 0;
     this.x = new Float32Array(capacity);

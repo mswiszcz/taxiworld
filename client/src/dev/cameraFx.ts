@@ -295,7 +295,7 @@ function props(
       return [ribbon.mesh, signs.mesh];
     }
     case "splash":
-      effects.splash(cab);
+      effects.splash({ ...cab, z: world.groundHeight(cab.x, cab.y, cab.z) });
       return [];
     case "cheer":
       CHEERERS.forEach(([ahead, aside], id) => {
@@ -325,12 +325,9 @@ export function stageFx(fx: FxStage, context: FxContext): StagedFx {
   if (fx === "scrape") effects.scrape(cab, SCRAPE_SPEED);
   for (const { input, back } of beats(fx, aloft)) {
     const earlier = back / BOOST.speed;
-    const drop = aloft
-      ? Math.min(
-          cab.z - world.groundHeight(cab.x, cab.y, cab.z),
-          ARC.climb * earlier + 0.5 * ARC.gravity * earlier ** 2,
-        )
-      : 0;
+    const clearance = cab.z - world.groundHeight(cab.x, cab.y, cab.z);
+    const arc = ARC.climb * earlier + 0.5 * ARC.gravity * earlier ** 2;
+    const drop = aloft ? (fx === "landing" ? clearance : Math.min(clearance, arc)) : 0;
     if (fx === "boost" && rival) {
       effects.watchRemotes([boosting(behind(rival, back))], (_x, _y, z) => z);
     }
