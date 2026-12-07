@@ -202,3 +202,36 @@ it.each([
   },
   60_000,
 );
+
+it.each(["london", "london-westminster", "london-covent-garden"] as const)(
+  "%s keeps the wall top level with the land",
+  (id) => {
+    const { city, surface } = loadScene(id);
+    const world = new CollisionWorld(city);
+    const waterfront = world.waterfront!;
+    const spans = bridgeSpans(
+      city.roads.filter((r) => r.bridge),
+      surface.terrainHeight,
+    );
+    const { parapetRuns } = buildCityGeometry(city, { ...surface, waterfront });
+    const bank = { height: 0, gx: 0, gy: 0 };
+    const grade = (x: number, y: number): number =>
+      waterfront.sample(x, y, bank) ? bank.height : surface.surfaceHeight(x, y);
+    const open = openShore(waterfront.edges, spans, grade).filter((edge) => edge.open);
+    const nearOpen = ([x, y]: Vec2): boolean =>
+      open.some(({ a, b }) => distanceToSegment(x, y, a, b) <= 8.5);
+    const sunk = parapetRuns.flatMap(({ a, b, nx, ny, topA, topB }) =>
+      (
+        [
+          [a, topA],
+          [b, topB],
+        ] as const
+      ).filter(
+        ([[x, y], top]) =>
+          top - SHORE_PARAPET < grade(x + nx * 1.5, y + ny * 1.5) - 3 && !nearOpen([x, y]),
+      ),
+    );
+    expect(sunk.map(([[x, y]]) => `${x.toFixed(1)}, ${y.toFixed(1)}`)).toEqual([]);
+  },
+  60_000,
+);

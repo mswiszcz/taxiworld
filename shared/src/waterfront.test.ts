@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
-import type { Area, Road, Terrain, Vec2 } from "./city.ts";
-import { bridgeSpans, CollisionWorld, DECK_STEP } from "./physics.ts";
+import london from "../data/london.json" with { type: "json" };
+import type { Area, CityData, Road, Terrain, Vec2 } from "./city.ts";
+import {
+  bridgeSpans,
+  CollisionWorld,
+  createCarState,
+  DECK_STEP,
+  IDLE_INPUT,
+  pointInPolygon,
+  stepCar,
+} from "./physics.ts";
+import { CARS } from "./roster.ts";
+import { distanceToSegment } from "./perimeter.ts";
 import { encodeHeights } from "./terrain.ts";
 import { openShore, PARAPET_CLEARANCE, SHORE_PARAPET, Waterfront } from "./waterfront.ts";
 
@@ -140,5 +151,145 @@ describe("openShore", () => {
       );
       expect(shore.some((edge) => edge.open)).toBe(false);
     });
+  });
+});
+
+describe("Waterfront", () => {
+  const inlet: Vec2[] = [
+    [0, 2],
+    [-12, 2],
+    [-12, -2],
+    [0, -2],
+  ];
+  const spit: Vec2[] = [
+    [0, 2],
+    [12, 2],
+    [12, -2],
+    [0, -2],
+  ];
+  const bank = (cut: Vec2[] = []): Area => ({
+    kind: "water",
+    polygon: [[0, -60], [40, -60], [40, 60], [0, 60], ...cut],
+  });
+  const carved =
+    ({ polygon }: Area, slope = 0) =>
+    (x: number, y: number): number => {
+      if (pointInPolygon(x, y, polygon)) return 0;
+      const shore = Math.min(
+        ...polygon.map((a, i) => distanceToSegment(x, y, a, polygon[(i + 1) % polygon.length]!)),
+      );
+      return slope * y + Math.min(20, shore * 5);
+    };
+  const heightOf = (water: Area, heightAt = carved(water)) => {
+    const waterfront = new Waterfront(water, bounds, [], heightAt);
+    const out = { height: 0, gx: 0, gy: 0 };
+    return (x: number, y: number): number => {
+      expect(waterfront.sample(x, y, out)).toBe(true);
+      return out.height;
+    };
+  };
+
+  describe("with an inlet in the bank", () => {
+    it("lifts its corners to the bank", () => {
+      const height = heightOf(bank(inlet));
+      for (const [x, y] of inlet) {
+        expect(height(x, y)).toBeGreaterThan(height(-14, y) - 0.5);
+      }
+    });
+  });
+
+  describe("with a spit into the river", () => {
+    it("lifts its tip to the bank", () => {
+      const height = heightOf(bank(spit));
+      expect(height(12, 0)).toBeGreaterThan(height(-2, 0) - 0.5);
+    });
+  });
+
+  describe("with high ground under the water", () => {
+    it("never lowers the bank", () => {
+      const water = bank(spit);
+      const height = heightOf(water, (x, y) =>
+        !pointInPolygon(x, y, water.polygon) ? 20 : x < 24 && Math.abs(y) < 16 ? 25 : 0,
+      );
+      for (const [x, y] of spit) expect(height(x, y)).toBeCloseTo(25, 6);
+      expect(height(6, -2)).toBeCloseTo(25, 6);
+    });
+  });
+
+  describe("with a straight bank", () => {
+    it("keeps its heights", () => {
+      const straight = bank();
+      const height = heightOf(straight, carved(straight, 0.1));
+      expect([
+        height(0, 10),
+        height(3, -15),
+        height(-10, 30),
+        height(-13, 0),
+        height(-1, 40),
+      ]).toEqual([21, 18.283396, 23, 20, 24].map((value) => expect.closeTo(value, 5)));
+    });
+  });
+
+  describe("with low land", () => {
+    it("keeps the bank low", () => {
+      for (const cut of [inlet, spit]) {
+        const water = bank(cut);
+        const height = heightOf(water, (x, y) => (pointInPolygon(x, y, water.polygon) ? 0 : 1));
+        for (const [x, y] of cut) expect(height(x, y)).toBeLessThanOrEqual(1);
+      }
+    });
+  });
+});
+
+describe("the london promenade", () => {
+  const world = new CollisionWorld(london as CityData);
+  const drive = (route: Vec2[]): number => {
+    const [[ax, ay], [bx, by]] = route as [Vec2, Vec2];
+    const car = createCarState([ax, ay], Math.atan2(by - ay, bx - ax), world);
+    let worst = 0;
+    let next = 1;
+    for (let step = 0; step < 30 * 30 && next < route.length; step++) {
+      const [tx, ty] = route[next]!;
+      const turn = Math.atan2(ty - car.y, tx - car.x) - car.heading;
+      const steer = Math.max(-1, Math.min(1, 2 * Math.atan2(Math.sin(turn), Math.cos(turn))));
+      stepCar(car, { ...IDLE_INPUT, throttle: 0.5, steer }, CARS.cabbie, world, 1 / 30);
+      const ahead = (reach: number) =>
+        world.groundHeight(
+          car.x + Math.cos(car.heading) * reach,
+          car.y + Math.sin(car.heading) * reach,
+        );
+      worst = Math.max(worst, Math.abs(car.z - (ahead(-4) + ahead(4)) / 2));
+      const [px, py] = route[next - 1]!;
+      if ((tx - car.x) * (tx - px) + (ty - car.y) * (ty - py) <= 0) next++;
+    }
+    expect(next).toBe(route.length);
+    return worst;
+  };
+
+  it.each([
+    [
+      "dip 2",
+      [
+        [255.5, 25],
+        [254, 11.5],
+        [238, 9.5],
+      ],
+    ],
+    [
+      "dip 3",
+      [
+        [1000, 542.7],
+        [955, 542.7],
+      ],
+    ],
+    [
+      "the palace notch",
+      [
+        [403.5, -729],
+        [403.8, -680],
+      ],
+    ],
+  ] as [string, Vec2[]][])("drives level past %s", (_, route) => {
+    expect(drive(route)).toBeLessThan(0.3);
   });
 });
