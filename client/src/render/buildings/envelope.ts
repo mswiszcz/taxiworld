@@ -28,6 +28,9 @@ export const PARAPET_DROP = 0.6;
 export const PARAPET_RISE = 0.45;
 export const PLINTH_SINK = 0.3;
 export const PLINTH_MIN = 0.15;
+export const MAX_PLINTH = 1.2;
+export const STEP_RISE = 0.5;
+const STEP_FIT = 1e-6;
 export const ROOF_EDGE_RISE = 0.5;
 const UNDERCROFT_MIN = 0.5;
 
@@ -312,10 +315,19 @@ function buildingSlices(
     }
     if (baseSlices.length === 0) return [];
   }
-  const pieces =
-    landmark || style.kind === "civic" || style.kind === "gothic"
-      ? baseSlices
-      : baseSlices.flatMap((slice) => splitTerrace(slice, street, heightAt, 0));
+  const uphill =
+    Math.max(
+      ...ring.flatMap((a, i) =>
+        street[i] ? wallSamples(a, ring[(i + 1) % n]!).map(([x, y]) => heightAt(x, y)) : [],
+      ),
+    ) + PLINTH_MIN;
+  const rule = {
+    maxPlinth: MAX_PLINTH,
+    floor: (ground: number) => stepDown(uphill, ground + PLINTH_MIN),
+  };
+  const pieces = landmark
+    ? baseSlices
+    : baseSlices.flatMap((slice) => splitTerrace(slice, street, heightAt, rule));
   const edges = pieces.map((piece) =>
     piece.ring.map((a, i): Edge => {
       const source = piece.edges[i]!;
@@ -332,7 +344,9 @@ function buildingSlices(
       };
     }),
   );
-  const fronts = edges.map(facadeStart);
+  const floors = edges.map(facadeStart);
+  const highest = Math.max(...floors);
+  const fronts = floors.map((front) => stepDown(highest, front));
   const lowest = Math.min(...fronts);
   if (ceiling !== undefined && ceiling <= lowest + UNDERCROFT_MIN) return [];
   const undercroft =
@@ -370,6 +384,10 @@ function buildingSlices(
       ...(undercroft && { undercroft }),
     };
   });
+}
+
+function stepDown(from: number, floor: number): number {
+  return from - Math.floor((from - floor) / STEP_RISE + STEP_FIT) * STEP_RISE;
 }
 
 function facadeStart(edges: readonly Edge[]): number {

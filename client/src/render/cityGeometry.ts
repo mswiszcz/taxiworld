@@ -239,6 +239,7 @@ const FLUSH_CLEARANCE = 0.08;
 const NEIGHBOUR_PROBE = 0.3;
 const EXPOSURE_STEP = 1;
 const EXPOSED = 0.05;
+const SIBLING_REACH = 0.25;
 export interface CitySurface {
   waterfront?: Waterfront;
   surfaceHeight(x: number, y: number): number;
@@ -752,6 +753,7 @@ function groundBand(style: FacadeStyle): number {
 }
 
 interface RoofLine {
+  building: number;
   ring: Vec2[];
   box: [minX: number, minY: number, maxX: number, maxY: number];
   sloped: boolean;
@@ -893,6 +895,7 @@ function sliceParts(
   const xs = ring.map(([x]) => x);
   const ys = ring.map(([, y]) => y);
   const outline: RoofLine = {
+    building: slice.building,
     ring,
     box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
     sloped: slice.roof.inner !== undefined,
@@ -969,10 +972,11 @@ function crownExposedWalls(
           const height = Math.max(
             ...samples.map((t) => outline.heightAt(...out(t, NEIGHBOUR_PROBE)) ?? -Infinity),
           );
+          const reach = outline.building === own.building ? SIBLING_REACH / length : 0;
           if (height >= top - EXPOSED)
             open = clipSpans(open, [
-              [0, low],
-              [high, 1],
+              [0, low - reach],
+              [high + reach, 1],
             ]);
         }
       }

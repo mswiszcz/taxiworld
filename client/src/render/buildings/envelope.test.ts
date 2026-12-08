@@ -4,6 +4,7 @@ import { GOTHIC_STOREY_METRES } from "../facadeAtlas.ts";
 import { facadeStyle, type FacadeKind } from "../facades.ts";
 import type { Restyle } from "../landmarks.ts";
 import {
+  MAX_PLINTH,
   MIN_BUILDING_HEIGHT,
   PARAPET_DROP,
   PARAPET_RISE,
@@ -11,6 +12,7 @@ import {
   PLINTH_SINK,
   ROOF_EDGE_RISE,
   RoadIndex,
+  STEP_RISE,
   buildEnvelope,
   type SliceEnvelope,
 } from "./envelope.ts";
@@ -174,7 +176,18 @@ describe("buildEnvelope", () => {
 
     it("steps the facade down the hill", () => {
       expect(terrace.length).toBeGreaterThan(1);
-      expect(downhill.start).toBeCloseTo(1 + PLINTH_MIN);
+      expect(downhill.start).toBeLessThan(uphill.start);
+    });
+
+    it("keeps the uphill facade in place", () => {
+      expect(uphill.start).toBeCloseTo(4 + PLINTH_MIN);
+    });
+
+    it("steps by whole rises", () => {
+      for (const slice of terrace) {
+        const steps = (uphill.start - slice.start) / STEP_RISE;
+        expect(steps).toBeCloseTo(Math.round(steps));
+      }
     });
 
     it("steps the wall top down with it", () => {
@@ -194,10 +207,43 @@ describe("buildEnvelope", () => {
       expect(downhill.edges.some((edge) => edge.kind === "cut" && edge.source === -1)).toBe(true);
     });
 
-    describe("with a civic style", () => {
+    describe("on a gentle hill", () => {
+      it("keeps every street plinth low", () => {
+        const gentle = slices({ height: 15, base: 0, footprint }, (x) => x * 0.05, [street(5)]);
+        expect(gentle.length).toBeGreaterThan(1);
+        for (const slice of gentle) {
+          const front = slice.edges.find((edge) => edge.street)!;
+          expect(slice.start - front.low).toBeLessThanOrEqual(MAX_PLINTH + 1e-6);
+          expect(slice.start - front.high).toBeGreaterThanOrEqual(PLINTH_MIN - 1e-6);
+        }
+      });
+    });
+
+    describe("on flat ground", () => {
       it("keeps one slice", () => {
+        expect(slices({ height: 15, base: 0, footprint }, flat, [street(5)])).toHaveLength(1);
+      });
+    });
+
+    describe("with a civic style", () => {
+      it("steps it too", () => {
         const civic = styled("civic", 15, (i) => footprint.map(([x, y]): Vec2 => [x, y + i * 13]));
-        expect(slices({ height: 15, base: 0, footprint: civic }, slope)).toHaveLength(1);
+        const road = street(civic[0]![1] - 5);
+        expect(slices({ height: 15, base: 0, footprint: civic }, slope, [road]).length).toBe(
+          terrace.length,
+        );
+      });
+    });
+
+    describe("with a landmark", () => {
+      it("keeps one slice", () => {
+        const restyled = new Map([
+          [0, { facade: "civic" as const, height: 15, pinnacles: false, turrets: false }],
+        ]);
+        expect(
+          envelope([{ height: 15, base: 0, footprint }], slope, { roads: [street(5)], restyled })
+            .slices,
+        ).toHaveLength(1);
       });
     });
   });
