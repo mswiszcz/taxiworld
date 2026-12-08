@@ -11,7 +11,7 @@ import {
   type SmashableProp,
   type Vec2,
 } from "@taxiworld/shared";
-import { round1, signedArea } from "./geometry.ts";
+import { closestPointOnSegment, round1, signedArea } from "./geometry.ts";
 import { hashUnit } from "./hash.ts";
 import {
   CLEARANCE,
@@ -50,6 +50,9 @@ const STALLS_PER_PLAZA = 12;
 const PEDESTRIAN_BIN_SPACING = 20;
 const ROAD_BIN_SPACING = 80;
 const BOLLARD_GAP = 1.6;
+const BIN_KERB = 0.8;
+const BOLLARD_STEP = 0.5;
+const BOLLARD_REACH = 12;
 const MAX_SMASHABLES = 400;
 const SMASHABLE_SPACING = 1.2;
 
@@ -244,6 +247,20 @@ export function alongRoad(
   }
 }
 
+function onCarriageway(roads: readonly Sourced<Road>[], point: Vec2, radius: number): boolean {
+  return roads.some(
+    ({ item: road }) =>
+      road.kind !== "pedestrian" &&
+      !road.bridge &&
+      road.points.some(
+        (b, i) =>
+          i > 0 &&
+          distance(point, closestPointOnSegment(point, road.points[i - 1]!, b)) <
+            road.width / 2 + radius,
+      ),
+  );
+}
+
 function smashableCandidates(site: PropSite): Candidate<SmashableProp>[] {
   const candidates: Candidate<SmashableProp>[] = [];
   const add = (kind: SmashableKind, position: Vec2, heading: number, rank: number): void => {
@@ -289,13 +306,21 @@ function smashableCandidates(site: PropSite): Candidate<SmashableProp>[] {
       ];
       ends.forEach(([end, toward], e) => {
         const angle = Math.atan2(toward[1] - end[1], toward[0] - end[0]);
-        for (const lateral of [-BOLLARD_GAP, 0, BOLLARD_GAP]) {
-          add("bollard", offset(end, angle, 1, lateral), angle, hashUnit(osmId, 300 + e));
+        for (let along = 1; along <= BOLLARD_REACH; along += BOLLARD_STEP) {
+          const row = [-BOLLARD_GAP, 0, BOLLARD_GAP].map((lateral) =>
+            offset(end, angle, along, lateral),
+          );
+          if (row.some((point) => onCarriageway(site.roads, point, SMASHABLE_RADIUS.bollard))) {
+            continue;
+          }
+          for (const point of row) add("bollard", point, angle, hashUnit(osmId, 300 + e));
+          break;
         }
       });
     } else if (road.kind === "major" || road.kind === "minor") {
       alongRoad(road.points, ROAD_BIN_SPACING, (point, angle, i) => {
-        add("bin", offset(point, angle, 0, road.width / 2 - 0.5), angle, hashUnit(osmId, 400 + i));
+        const kerb = road.width / 2 + BIN_KERB;
+        add("bin", offset(point, angle, 0, kerb), angle, hashUnit(osmId, 400 + i));
       });
     }
   }
@@ -320,6 +345,7 @@ function selectSmashables(site: PropSite, ramps: RampProp[]): SmashableProp[] {
     if (ramps.some((r) => distance(r.position, prop.position) < propReach(r) + radius + 2))
       continue;
     if (!keepsDistance(site, prop) || !site.isClear(prop.position, radius + 0.3)) continue;
+    if (onCarriageway(site.roads, prop.position, radius)) continue;
     chosen.push(prop);
   }
   return chosen;

@@ -1,4 +1,14 @@
-import type { Area, Building, Landmark, Prop, RampProp, Road, Vec2 } from "@taxiworld/shared";
+import {
+  SMASHABLE_RADIUS,
+  type Area,
+  type Building,
+  type Landmark,
+  type Prop,
+  type RampProp,
+  type Road,
+  type SmashableProp,
+  type Vec2,
+} from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import { generateProps, longestAxis, type PropSite, type Sourced } from "./props.ts";
 import { flatTerrain } from "./testing/factories.ts";
@@ -181,6 +191,37 @@ describe("generateProps", () => {
       const kinds = props.filter((p) => Math.abs(p.position[1] + 100) < 5).map((p) => p.kind);
       expect(kinds).toContain("bin");
       expect(kinds.filter((k) => k === "bollard")).toHaveLength(6);
+    });
+
+    it("keeps every smashable off the carriageway", () => {
+      const avenue = road(
+        [
+          [0, -250],
+          [0, 250],
+        ],
+        { kind: "major", width: 14 },
+      );
+      const lane = road(
+        [
+          [7, 50],
+          [150, 50],
+        ],
+        { kind: "pedestrian", width: 6 },
+      );
+      const crossing = road(
+        [
+          [-153, -120],
+          [147, -120],
+        ],
+        { kind: "pedestrian", width: 6 },
+      );
+      const placed = generateProps(site({ roads: sourced([avenue, lane, crossing]) })).filter(
+        (p): p is SmashableProp => p.kind in SMASHABLE_RADIUS,
+      );
+      expect(placed.map((p) => p.kind)).toEqual(expect.arrayContaining(["bin", "bollard"]));
+      for (const { kind, position } of placed) {
+        expect(Math.abs(position[0])).toBeGreaterThanOrEqual(7 + SMASHABLE_RADIUS[kind]);
+      }
     });
 
     it("is deterministic regardless of order", () => {
