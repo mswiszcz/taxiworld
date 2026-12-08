@@ -4,28 +4,6 @@ import { hash2, pick, ringCentroid, signedArea } from "./cityMath.ts";
 
 export const SHOP_FASCIA = -10;
 export const SHOP_FACE = -11;
-interface ShopPack {
-  tile: string;
-  fascia: readonly [number, number, number, number];
-  topMargin?: readonly [number, number, number, number];
-}
-export const SHOP_PACKS: readonly ShopPack[] = [
-  { tile: "london-shopfronts", fascia: [0.25, 0.25, 0.25, 0.25] },
-  { tile: "london-shopfronts-2", fascia: [0.3, 0.3, 0.29, 0.29] },
-  { tile: "london-shopfronts-3", fascia: [0.31, 0.31, 0.29, 0.29] },
-  { tile: "london-shopfronts-4", fascia: [0.29, 0.3, 0.27, 0.27] },
-  { tile: "london-shopfronts-5", fascia: [0.265, 0.265, 0.27, 0.27] },
-  { tile: "london-shopfronts-6", fascia: [0.23, 0.23, 0.24, 0.24] },
-  {
-    tile: "london-shopfronts-7",
-    fascia: [0.33, 0.33, 0.28, 0.28],
-    topMargin: [0.075, 0.075, 0.04, 0.04],
-  },
-  { tile: "london-shopfronts-8", fascia: [0.28, 0.28, 0.28, 0.28] },
-  { tile: "london-shopfronts-9", fascia: [0.26, 0.26, 0.25, 0.25] },
-];
-export const SHOP_VARIANTS = SHOP_PACKS.length * 4;
-
 export type Trade = "cafe" | "deli" | "florist" | "other";
 
 const SHOP_TRADES: readonly Trade[] = [
@@ -67,6 +45,7 @@ const SHOP_TRADES: readonly Trade[] = [
   "other",
 ];
 
+export const SHOP_VARIANTS = SHOP_TRADES.length;
 export const shopTrade = (variant: number): Trade => SHOP_TRADES[variant] ?? "other";
 export const SHOP_SIGN_LINE = 0.75;
 export const SHOP_MASONRY_PERIOD = 5;
