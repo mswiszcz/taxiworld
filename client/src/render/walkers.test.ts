@@ -102,7 +102,7 @@ function grid(lines: number, gap: number): Road[] {
 
 function crossingChoices(seconds: number): boolean[] {
   const walkers = new Walkers(
-    new CrowdSpots(grid(10, 100), open, { density: 2 }),
+    new CrowdSpots(grid(10, 100), open, { density: 2, share: 1 }),
     1000,
     100_000,
     0,

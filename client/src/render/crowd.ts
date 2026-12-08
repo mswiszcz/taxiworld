@@ -32,6 +32,7 @@ export interface CrowdOptions {
   kerb: number;
   depth: number;
   density: number;
+  share: number;
 }
 
 export interface PavementSegment {
@@ -65,7 +66,9 @@ export interface Point {
 export type CrowdLod = "near" | "far";
 
 export const CROWD_RADIUS = 100;
-export const CROWD_LIMIT = 160;
+export const PEOPLE_LIMIT = 160;
+export const STREET_SHARE = 0.9;
+export const CROWD_LIMIT = Math.round(PEOPLE_LIMIT * STREET_SHARE);
 export const LANE_CLEARANCE = 0.5;
 export const FIGURE_SCALE = 1.15;
 export const PASSENGER_HIP = 0.74;
@@ -84,6 +87,7 @@ const DEFAULTS: CrowdOptions = {
   kerb: 1.6,
   depth: 3.5,
   density: 0.7,
+  share: STREET_SHARE,
 };
 const VARIANT_SPAN = 1 << 16;
 const SIDEWALK_KINDS: ReadonlySet<RoadKind> = new Set(["major", "minor", "pedestrian"]);
@@ -317,7 +321,7 @@ export class CrowdSpots {
   }
 
   private sample(cx: number, cy: number, nearby: readonly number[]): CrowdSpot[] {
-    const { cell, spacing, density } = this.options;
+    const { cell, spacing, density, share } = this.options;
     const { bands } = this;
     const spots: CrowdSpot[] = [];
     for (const index of nearby) {
@@ -329,7 +333,7 @@ export class CrowdSpots {
         for (const side of [1, -1] as const) {
           const group =
             (index * SAMPLES_PER_SEGMENT + k * 2 + (side > 0 ? 1 : 0)) * SLOTS_PER_GROUP;
-          if (hash01(group) >= density * busy * segment.weight) continue;
+          if (hash01(group) >= Math.min(1, density * busy * segment.weight) * share) continue;
           const s =
             ((k + 0.5) / count) * segment.length + (hash01(group + 1) - 0.5) * spacing * 0.6;
           const band = Math.floor(hash01(group + 2) * bands);

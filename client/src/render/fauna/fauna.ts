@@ -15,7 +15,15 @@ import type { CityData, CollisionWorld, Vec2 } from "@taxiworld/shared";
 import { loadModel } from "../assets.ts";
 import { WATER_LIFT } from "../cityGeometry.ts";
 import { ContactShadows, type Footprint } from "../contactShadows.ts";
-import { FIGURE_SCALE, crowdLod, hash01, leashed, type CrowdSpots } from "../crowd.ts";
+import {
+  CROWD_LIMIT,
+  CROWD_RADIUS,
+  FIGURE_SCALE,
+  crowdLod,
+  hash01,
+  leashed,
+  type CrowdSpots,
+} from "../crowd.ts";
 import {
   PUSH_RADIUS,
   Reactions,
@@ -94,8 +102,6 @@ const BREEDS = [
   { tint: "#D9A74A", scale: 1 },
 ];
 const CAT_COATS = ["#2B2B30", "#E8913A", "#9A9AA2", "#F4F1EA", "#6B5442"];
-const CROWD_RADIUS = 100;
-const CROWD_LIMIT = 160;
 const DOG_WALL_RADIUS = 0.4;
 const EXCITE_RADIUS = 12;
 const EXCITE_SPEED = 3;

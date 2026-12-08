@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Road } from "@taxiworld/shared";
-import { CrowdSpots, GROUP_HALF_WIDTH, crowdLod, NEAR_DISTANCE } from "./crowd.ts";
+import { CrowdSpots, GROUP_HALF_WIDTH, NEAR_DISTANCE, STREET_SHARE, crowdLod } from "./crowd.ts";
 import { CROWD_FIGURES } from "./models/library.ts";
 
 function road(points: [number, number][], overrides: Partial<Road> = {}): Road {
@@ -80,6 +80,33 @@ describe("CrowdSpots", () => {
 
     it("keeps pedestrian streets as busy as minor roads", () => {
       expect(count({ kind: "pedestrian" })).toBe(count({ kind: "minor" }));
+    });
+  });
+
+  describe("with the default street share", () => {
+    const people = (options: { share?: number }) =>
+      new CrowdSpots(
+        [
+          road([
+            [0, 0],
+            [4000, 0],
+          ]),
+          road(
+            [
+              [0, 200],
+              [4000, 200],
+            ],
+            { kind: "minor" },
+          ),
+        ],
+        open,
+        options,
+      )
+        .near(2000, 100, 2200, 100_000)
+        .reduce((total, spot) => total + spot.members.length, 0);
+
+    it("keeps nine in ten pavement people", () => {
+      expect(people({}) / people({ share: 1 })).toBeCloseTo(STREET_SHARE, 1);
     });
   });
 

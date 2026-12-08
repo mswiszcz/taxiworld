@@ -1,13 +1,14 @@
 import {
   defaultPersona,
   encodePersona,
+  type Area,
   type CarId,
   type CityEvent,
   type CollisionWorld,
   type CustomerView,
   type Road,
 } from "@taxiworld/shared";
-import { Group, type Texture, Vector3 } from "three";
+import { Group, Texture, Vector3 } from "three";
 import { DEFAULT_LOOK } from "../game/cabLook.ts";
 import { riderArc, riderDoor } from "../game/riderMotion.ts";
 import type { Pose } from "../net/interpolation.ts";
@@ -15,7 +16,7 @@ import { wheelGround } from "../render/groundTilt.ts";
 import { buildCar, PARKED } from "../render/models/car.ts";
 import type { Passenger } from "../render/passengers.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
-import type { PropGrid } from "../render/propHits.ts";
+import type { StreetLife } from "../render/streetLife.ts";
 import type { QualityProfile } from "../render/quality.ts";
 import { WorldView, type Jumper, type WorldViewFrame } from "../render/worldView.ts";
 import type { CameraShot } from "./cameraParams.ts";
@@ -107,7 +108,8 @@ export function cameraActors(
   kit: PersonaKit,
   events: readonly CityEvent[],
   eye: Vector3,
-  streetProps: PropGrid,
+  streetLife: Pick<StreetLife, "grid" | "items">,
+  areas: readonly Area[],
   car: CarId,
   exhaust: number,
 ) {
@@ -152,7 +154,9 @@ export function cameraActors(
     packVehicleAtlas,
     kit,
     events,
-    streetProps,
+    streetLife.grid,
+    areas,
+    streetLife.items,
   );
   const frame: WorldViewFrame = {
     eye,
@@ -226,10 +230,18 @@ export function cameraActors(
   };
 }
 
+export interface CrowdScene {
+  roads: readonly Road[];
+  areas: readonly Area[];
+  events: readonly CityEvent[];
+  streetLife: Pick<StreetLife, "grid" | "items">;
+}
+
 export function parkedCab(
   world: CollisionWorld,
   { x, y, heading }: { x: number; y: number; heading: number },
   kit: PersonaKit,
+  { roads, areas, events, streetLife }: CrowdScene,
 ) {
   const pose = placed(world, [x, y, heading]);
   const rig = buildCar("cabbie", { persona: defaultPersona("male"), kit });
@@ -248,5 +260,45 @@ export function parkedCab(
       rig.axles,
     ),
   });
-  return { root: rig.root, pose };
+  const crowd = new WorldView(
+    world,
+    roads,
+    0,
+    0,
+    0,
+    new Texture(),
+    new Texture(),
+    kit,
+    events,
+    streetLife.grid,
+    areas,
+    streetLife.items,
+  );
+  crowd.update({
+    time: CAPTURE_TIME,
+    dt: 0,
+    own: {
+      ...pose,
+      net: 0,
+      vx: 0,
+      vy: 0,
+      car: "cabbie",
+      persona: encodePersona(defaultPersona("male")),
+      tier: "plain",
+      effects: [],
+      look: DEFAULT_LOOK,
+      frame: rig.body.matrixWorld,
+    },
+    remotes: [],
+    traffic: new Map(),
+    customers: [],
+    stampCustomers: new Set(),
+    hiddenCustomers: new Set(),
+    carrying: false,
+    jumpers: [],
+    parcels: [],
+    slicks: [],
+    pigeons: [],
+  });
+  return { root: new Group().add(rig.root, crowd.root), pose };
 }

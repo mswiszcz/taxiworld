@@ -197,7 +197,8 @@ async function start(): Promise<void> {
       createPersonaKit(quality.propAtlas),
       events,
       stage.camera.position,
-      cityView.streetLife.grid,
+      cityView.streetLife,
+      city.areas,
       params.car ?? "cabbie",
       params.exhaust ?? 0,
     );
@@ -211,6 +212,7 @@ async function start(): Promise<void> {
       world,
       params.cab,
       createPersonaKit(quality.propAtlas),
+      { roads: city.roads, areas: city.areas, events, streetLife: cityView.streetLife },
     );
   if (parked) stage.scene.add(parked.root);
   const chase =

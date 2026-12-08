@@ -402,6 +402,8 @@ export class LevelScene {
       kit,
       events,
       this.cityView.streetLife.grid,
+      city.areas,
+      this.cityView.streetLife.items,
     );
     const worldViewMs = Math.round(performance.now() - tWorld);
     const tEffects = performance.now();

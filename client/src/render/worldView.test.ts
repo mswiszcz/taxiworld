@@ -24,7 +24,7 @@ import {
 } from "@taxiworld/shared";
 import { DEFAULT_LOOK } from "../game/cabLook.ts";
 import type { Pose } from "../net/interpolation.ts";
-import { FIGURE_SCALE } from "./crowd.ts";
+import { FIGURE_SCALE, PEOPLE_LIMIT } from "./crowd.ts";
 import { LEAP_MAX, LEAP_MIN, LEAP_SECONDS } from "./crowdMood.ts";
 import { kerbside } from "./kerbside.ts";
 import { crowdMaterial } from "./models/crowdMaterial.ts";
@@ -133,6 +133,8 @@ function view(city: CityData = CITY, streetProps = NO_STREET_PROPS): WorldView {
     fixtureKit(),
     [],
     streetProps,
+    city.areas,
+    [],
   );
 }
 
@@ -506,6 +508,8 @@ describe("WorldView traffic atlas", () => {
       fixtureKit(),
       [],
       NO_STREET_PROPS,
+      [],
+      [],
     );
   }
 
@@ -657,6 +661,8 @@ describe("WorldView customers inside a building", () => {
       fixtureKit(),
       [],
       NO_STREET_PROPS,
+      [],
+      [],
     );
     world.update(frame({ customers: [stop] }));
     const at = firstRingAt(world);
@@ -807,6 +813,39 @@ describe("WorldView cheering", () => {
   describe("without a cheer", () => {
     it("reports nobody", () => {
       expect(cheered(false)).toEqual([]);
+    });
+  });
+});
+
+describe("WorldView park crowd", () => {
+  const park: CityData["areas"][number] = {
+    kind: "park",
+    polygon: [
+      [-150, 12],
+      [150, 12],
+      [150, 290],
+      [-150, 290],
+    ],
+  };
+  const drawn = (areas: CityData["areas"]) => {
+    const world = view({ ...CITY, areas });
+    world.update(frame({ own: { ...cab, y: 40 } }));
+    return world.drawnPeople;
+  };
+
+  describe("with a park beside the street", () => {
+    it("adds park people to the street", () => {
+      expect(drawn([park])).toBeGreaterThan(drawn([]) + 40);
+    });
+
+    it("stays inside the people limit", () => {
+      expect(drawn([park])).toBeLessThanOrEqual(PEOPLE_LIMIT);
+    });
+  });
+
+  describe("without a park", () => {
+    it("draws only the street crowd", () => {
+      expect(drawn([{ ...park, kind: "plaza" }])).toBe(drawn([]));
     });
   });
 });

@@ -1,6 +1,7 @@
 import { FIGURE_SCALE } from "./crowd.ts";
 import { LEAP_SECONDS, RECOVER_SECONDS, type Mood } from "./crowdMood.ts";
 import type { PoseRows } from "./instanceLayer.ts";
+import type { ParkPerson } from "./parkCrowd.ts";
 
 export const CLIP_LOOPS = {
   idle: true,
@@ -181,6 +182,30 @@ export function strollMotion(
   out.otherPhase = stood;
   out.share = Math.max(0, 1 - stepping);
   return out;
+}
+
+export function parkMotion(
+  table: ClipTable,
+  person: Pick<ParkPerson, "activity" | "gait" | "cycles" | "look">,
+  time: number,
+  out: Motion = idleMotion(),
+): Motion {
+  switch (person.activity) {
+    case "bench":
+    case "lawn":
+      return only(out, "sit", 0);
+    case "stroll":
+    case "jog":
+      return only(out, person.gait ?? "walk", person.cycles);
+    case "chat":
+      return only(out, "chat", time / table.clips.chat.seconds);
+    case "play":
+      return person.look % 3 === 0
+        ? only(out, "cheer", time / table.clips.cheer.seconds)
+        : only(out, "idle", time / table.clips.idle.seconds);
+    case "idle":
+      return only(out, "idle", time / table.clips.idle.seconds);
+  }
 }
 
 const GOLDEN = 0.618034;
