@@ -41,7 +41,9 @@ export function checkTrunkFoot(name: string, { heights, tint }: BarkVertices): s
     if (tint[i] === 0) foot = Math.min(foot, heights[i]!);
   }
   if (foot === Infinity || foot <= -MIN_SINK) return [];
-  return [`${name}.glb: the trunk foot ends ${foot.toFixed(2)} m from the ground, so the tree floats`];
+  return [
+    `${name}.glb: the trunk foot ends ${foot.toFixed(2)} m from the ground, so the tree floats`,
+  ];
 }
 
 export function barkVertices(meshes: readonly Mesh[]): BarkVertices {

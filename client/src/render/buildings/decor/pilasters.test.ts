@@ -80,9 +80,7 @@ describe("pilasterQuads", () => {
     });
 
     it("carries the wall surface", () => {
-      expect(quads.map(({ surface }) => surface)).toEqual(
-        quads.map(() => KIND_SURFACE.brick),
-      );
+      expect(quads.map(({ surface }) => surface)).toEqual(quads.map(() => KIND_SURFACE.brick));
     });
 
     it("stays under 0.3 m wide", () => {

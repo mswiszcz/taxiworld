@@ -2,12 +2,7 @@ import { Color } from "three";
 import type { Vec2 } from "@taxiworld/shared";
 import { direction, lerp } from "../../cityMath.ts";
 import { BAY_METRES, bayLayout, wallU } from "../../facadeAtlas.ts";
-import {
-  KIND_SURFACE,
-  WALL_SURFACE,
-  type FacadeStyle,
-  type WallSurface,
-} from "../../facades.ts";
+import { KIND_SURFACE, WALL_SURFACE, type FacadeStyle, type WallSurface } from "../../facades.ts";
 import type { SliceEnvelope } from "../envelope.ts";
 import { visibleAt, type EdgeExposure } from "../exposure.ts";
 import { FLAT_UV, PLAIN, faceUv, slabRing, type Quad, type Span } from "../quads.ts";

@@ -89,12 +89,7 @@ function mitred([cx, cy]: Vec2, incoming: Vec2, outgoing: Vec2, half: number): V
   ];
 }
 
-function top(
-  footprint: readonly Vec2[],
-  high: number,
-  color: Color,
-  surface: WallSurface,
-): Quad[] {
+function top(footprint: readonly Vec2[], high: number, color: Color, surface: WallSurface): Quad[] {
   const shade = color.clone().multiplyScalar(TOP_SHADE);
   return footprint.slice(2).map((_, m) => {
     const corners = [footprint[0]!, footprint[m + 1]!, footprint[m + 2]!];
