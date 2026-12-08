@@ -796,8 +796,8 @@ describe("block dressing switch", () => {
 
   describe("with dressing on", () => {
     it("dresses the school plazas", () => {
-      const counts = countKinds(scatterStreetLife(school, openWorld));
-      expect(DRESSING_KINDS.some((kind) => (counts[kind] ?? 0) > 0)).toBe(true);
+      const plain = scatterStreetLife(school, openWorld, 1, [], [], [], false);
+      expect(scatterStreetLife(school, openWorld).length).toBeGreaterThan(plain.length);
     });
   });
 
