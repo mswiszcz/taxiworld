@@ -11,7 +11,7 @@ import {
   type Lane,
   type Point,
 } from "./crowd.ts";
-import { GAIT_STRIDE, nextGait, type Gait } from "./crowdMotion.ts";
+import { CLIP_STRIDE, gaitClip, nextGait, type Gait } from "./crowdMotion.ts";
 import { MOVING_SPEED, impactSeconds, type Mover } from "./crowdMood.ts";
 import { ZEBRA_LENGTH } from "./streetMarkings.ts";
 
@@ -38,7 +38,7 @@ export interface Walker {
   clock: number;
   stuck: number;
   travelled: number;
-  cycles: number;
+  cycles: number[];
   gait: Gait;
   gaitHeld: number;
   intent: number;
@@ -165,7 +165,10 @@ export class Walkers {
       this.locate(walker);
       const moved = Math.hypot(walker.x - fromX, walker.y - fromY);
       walker.travelled += moved;
-      walker.cycles += moved / GAIT_STRIDE[walker.gait];
+      const { members } = walker.spot;
+      for (let k = 0; k < members.length; k++) {
+        walker.cycles[k]! += moved / CLIP_STRIDE[gaitClip(walker.gait, members[k]!)];
+      }
       const blend = Math.min(1, GAIT_RATE * dt);
       if (dt > 0) {
         walker.vx = (walker.x - fromX) / dt;
@@ -318,7 +321,7 @@ export class Walkers {
       clock: 0,
       stuck: 0,
       travelled: 0,
-      cycles: 0,
+      cycles: spot.members.map(() => 0),
       gait: "walk",
       gaitHeld: 0,
       intent: 0,

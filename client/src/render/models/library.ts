@@ -1,4 +1,4 @@
-import type { AnimationClip, Object3D } from "three";
+import type { Object3D } from "three";
 import { loadModel } from "../assets.ts";
 import type { QualityProfile } from "../quality.ts";
 import { loadFigureAtlas } from "./crowdMaterial.ts";
@@ -64,8 +64,8 @@ export function loadLibrary(
   return loading;
 }
 
-export function modelClips(file: ModelFile): AnimationClip[] {
-  return scenes.get(file)?.animations ?? [];
+export function modelData(file: ModelFile): Record<string, unknown> {
+  return scenes.get(file)?.userData ?? {};
 }
 
 export function modelNode(file: ModelFile, name: string): Object3D | undefined {

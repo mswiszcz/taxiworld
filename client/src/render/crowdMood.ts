@@ -1,7 +1,7 @@
 import { TELEPORT_DISTANCE } from "../net/interpolation.ts";
-import { FIGURE_SCALE, FIGURE_WIDTH } from "./crowd.ts";
+import { FIGURE_SCALE, FIGURE_WIDTH, hash01 } from "./crowd.ts";
 
-export type Mood = "idle" | "chat" | "walk" | "cheer" | "scatter" | "hail" | "leap";
+export type Mood = "idle" | "chat" | "walk" | "cheer" | "scatter" | "hail" | "leap" | "dismiss";
 
 export interface Mover {
   x: number;
@@ -43,6 +43,8 @@ export const MOVING_SPEED = 0.5;
 export const DODGE_LOOKAHEAD = 1.2;
 export const LEAP_SECONDS = 0.5;
 export const RECOVER_SECONDS = 0.6;
+export const DISMISS_SECONDS = 2.2;
+export const DISMISS_SHARE = 1 / 3;
 export const LEAP_MIN = 2;
 export const LEAP_MAX = 4;
 export const PERSON_WALL_RADIUS = 0.35 * FIGURE_SCALE;
@@ -174,6 +176,8 @@ interface Dodge extends Leap {
   fromX: number;
   fromY: number;
   back: number;
+  dismiss: boolean;
+  after: number;
 }
 
 interface Threat {
@@ -185,8 +189,16 @@ function easeOut(t: number): number {
   return 1 - (1 - t) ** 3;
 }
 
+function landedSeconds(dodge: Dodge): number {
+  return LEAP_SECONDS + RECOVER_SECONDS + (dodge.dismiss ? DISMISS_SECONDS : 0);
+}
+
 function dodgeSeconds(dodge: Dodge): number {
-  return LEAP_SECONDS + RECOVER_SECONDS + dodge.back / RETURN_SPEED;
+  return landedSeconds(dodge) + dodge.back / RETURN_SPEED;
+}
+
+export function dismisses(id: number): boolean {
+  return hash01(id * 17 + 3) < DISMISS_SHARE;
 }
 
 export class Reactions {
@@ -257,6 +269,8 @@ export class Reactions {
       dirY,
       distance,
       back: Math.hypot(fromX + dirX * distance, fromY + dirY * distance),
+      dismiss: dismisses(id),
+      after: Math.atan2(car.vy, car.vx),
     };
     this.dodges.set(id, dodge);
     return dodge;
@@ -323,7 +337,15 @@ export class Reactions {
       out.facing = Math.atan2(dodge.dirY, dodge.dirX);
       return;
     }
-    const walked = (age - LEAP_SECONDS - RECOVER_SECONDS) * RETURN_SPEED;
+    if (age < landedSeconds(dodge)) {
+      out.mood = "dismiss";
+      out.dx = landX;
+      out.dy = landY;
+      out.walked = 0;
+      out.facing = dodge.after;
+      return;
+    }
+    const walked = (age - landedSeconds(dodge)) * RETURN_SPEED;
     const left = dodge.back > 0 ? Math.max(0, 1 - walked / dodge.back) : 0;
     out.mood = "walk";
     out.dx = landX * left;

@@ -1,72 +1,68 @@
 import { describe, expect, it } from "vitest";
-import { LEAP_SECONDS, RECOVER_SECONDS } from "./crowdMood.ts";
+import { DISMISS_SECONDS, LEAP_SECONDS, RECOVER_SECONDS } from "./crowdMood.ts";
 import {
-  GAIT_STRIDE,
-  clipFrames,
+  CLIP_STRIDE,
+  DRUNK_SHARE,
+  benchClap,
   figureMotion,
+  gaitClip,
   gaitFor,
   layoutClips,
   motionRows,
+  parkGaitClip,
+  parkMotion,
   protestMotion,
   strollMotion,
   type Motion,
 } from "./crowdMotion.ts";
+import { CROWD_FIGURES } from "./models/library.ts";
 
 const TABLE = layoutClips([
-  { name: "idle", frames: 12, seconds: 4 },
-  { name: "walk", frames: 16, seconds: 1 },
-  { name: "chat", frames: 24, seconds: 4.8 },
+  { name: "idle_a", frames: 12, seconds: 4 },
+  { name: "walk_a", frames: 16, seconds: 1 },
+  { name: "chat_a", frames: 24, seconds: 4.8 },
   { name: "hail", frames: 20, seconds: 1.6 },
-  { name: "cheer", frames: 12, seconds: 1.05 },
+  { name: "cheer_a", frames: 12, seconds: 1.05 },
   { name: "leap", frames: 10, seconds: 0.5 },
   { name: "recover", frames: 8, seconds: 0.6 },
   { name: "sit", frames: 2, seconds: 1 },
-  { name: "stroll", frames: 16, seconds: 1.15 },
-  { name: "brisk", frames: 16, seconds: 0.73 },
-  { name: "run", frames: 16, seconds: 0.67 },
+  { name: "run_b", frames: 16, seconds: 0.67 },
+  { name: "bench_a", frames: 30, seconds: 6 },
+  { name: "bench_clap", frames: 27, seconds: 3 },
+  { name: "floor_idle", frames: 54, seconds: 10 },
+  { name: "situps", frames: 27, seconds: 2 },
+  { name: "dance_twist", frames: 113, seconds: 9 },
 ]);
+const MAN = { variant: CROWD_FIGURES.indexOf("ped_casual_man"), look: 0 };
+const WOMAN = { variant: CROWD_FIGURES.indexOf("ped_casual_woman"), look: 0 };
 
 function motion(over: Partial<Motion>): Motion {
-  return { clip: "idle", phase: 0, other: "idle", otherPhase: 0, share: 0, ...over };
+  return { clip: "idle_a", phase: 0, other: "idle_a", otherPhase: 0, share: 0, ...over };
 }
 
 describe("layoutClips", () => {
   it("stacks the clips row after row", () => {
-    expect(TABLE.clips.walk.start).toBe(12);
-    expect(TABLE.clips.chat.start).toBe(28);
+    expect(TABLE.clips.walk_a.start).toBe(12);
+    expect(TABLE.clips.chat_a.start).toBe(28);
   });
 
-  it("counts every row", () => {
-    expect(TABLE.rows).toBe(152);
+  it("counts every row and one rest row for the clips it lacks", () => {
+    expect(TABLE.rows).toBe(371 + 1);
   });
 
   describe("without any clip", () => {
     it("keeps one rest row for all of them", () => {
       const table = layoutClips([]);
       expect(table.rows).toBe(1);
-      expect(table.clips.cheer).toEqual({ start: 0, frames: 1, seconds: 1 });
+      expect(table.clips.cheer_a).toEqual({ start: 0, frames: 1, seconds: 1 });
     });
   });
 
   describe("without a clip the game plays", () => {
     it("stands it on the rest row", () => {
-      const table = layoutClips([{ name: "walk", frames: 16, seconds: 1 }]);
-      expect(table.clips.idle).toEqual({ start: 16, frames: 1, seconds: 1 });
+      const table = layoutClips([{ name: "walk_a", frames: 16, seconds: 1 }]);
+      expect(table.clips.idle_a).toEqual({ start: 16, frames: 1, seconds: 1 });
       expect(table.rows).toBe(17);
-    });
-  });
-});
-
-describe("clipFrames", () => {
-  describe("with a loop", () => {
-    it("drops the closing key", () => {
-      expect(clipFrames("walk", 17)).toBe(16);
-    });
-  });
-
-  describe("with a one-shot", () => {
-    it("keeps every key", () => {
-      expect(clipFrames("leap", 10)).toBe(10);
     });
   });
 });
@@ -74,21 +70,21 @@ describe("clipFrames", () => {
 describe("motionRows", () => {
   describe("with one clip", () => {
     it("mixes the two nearest frames", () => {
-      const rows = motionRows(TABLE, motion({ clip: "walk", phase: 0.53125 }));
+      const rows = motionRows(TABLE, motion({ clip: "walk_a", phase: 0.53125 }));
       expect(rows.a).toBe(12 + 8);
       expect(rows.b).toBe(12 + 9);
       expect(rows.mix).toBeCloseTo(0.5);
     });
 
     it("wraps a loop onto its first frame", () => {
-      const rows = motionRows(TABLE, motion({ clip: "walk", phase: 2.96875 }));
+      const rows = motionRows(TABLE, motion({ clip: "walk_a", phase: 2.96875 }));
       expect(rows.a).toBe(12 + 15);
       expect(rows.b).toBe(12);
       expect(rows.mix).toBeCloseTo(0.5);
     });
 
     it("wraps a loop played backwards", () => {
-      expect(motionRows(TABLE, motion({ clip: "walk", phase: -0.0625 })).a).toBe(12 + 15);
+      expect(motionRows(TABLE, motion({ clip: "walk_a", phase: -0.0625 })).a).toBe(12 + 15);
     });
 
     it("holds a one-shot on its last frame", () => {
@@ -110,9 +106,9 @@ describe("motionRows", () => {
 
   describe("with a second clip", () => {
     const blended = motion({
-      clip: "walk",
+      clip: "walk_a",
       phase: 0.26,
-      other: "idle",
+      other: "idle_a",
       otherPhase: 0.5,
       share: 0.3,
     });
@@ -144,30 +140,63 @@ describe("motionRows", () => {
 describe("figureMotion", () => {
   describe("when standing", () => {
     it("loops the mood over its own length", () => {
-      const out = figureMotion(TABLE, "hail", 0.8, 0, 0);
+      const out = figureMotion(TABLE, "hail", MAN, 0.8, 0, 0);
       expect(out.clip).toBe("hail");
       expect(out.phase).toBeCloseTo(0.5);
       expect(out.share).toBe(0);
+    });
+
+    it("keeps one idle per person", () => {
+      const clips = [0, 1].map((look) => figureMotion(TABLE, "idle", { ...MAN, look }, 0, 0, 0));
+      expect(clips.map(({ clip }) => clip)).toEqual(["idle_a", "idle_b"]);
+    });
+
+    it("spreads the cheers over the crowd", () => {
+      const clips = [0, 1].map((look) => figureMotion(TABLE, "cheer", { ...MAN, look }, 0, 0, 0));
+      expect(clips.map(({ clip }) => clip)).toEqual(["cheer_a", "cheer_b"]);
     });
   });
 
   describe("when diving from a car", () => {
     it("plays the leap while in the air", () => {
-      const out = figureMotion(TABLE, "scatter", 9, LEAP_SECONDS / 2, 0);
+      const out = figureMotion(TABLE, "scatter", MAN, 9, LEAP_SECONDS / 2, 0);
       expect(out.clip).toBe("leap");
       expect(out.phase).toBeCloseTo(0.5);
     });
 
     it("gets up after landing", () => {
-      const out = figureMotion(TABLE, "scatter", 9, LEAP_SECONDS + RECOVER_SECONDS / 4, 0);
+      const out = figureMotion(TABLE, "scatter", MAN, 9, LEAP_SECONDS + RECOVER_SECONDS / 4, 0);
       expect(out.clip).toBe("recover");
+      expect(out.phase).toBeCloseTo(0.25);
+    });
+
+    describe("with a person who was walking", () => {
+      const runner = { ...MAN, runner: true };
+
+      it("jumps out of the run", () => {
+        expect(figureMotion(TABLE, "scatter", runner, 9, 0.1, 0).clip).toBe("leap_run");
+      });
+
+      it("lands out of the run", () => {
+        expect(figureMotion(TABLE, "scatter", runner, 9, LEAP_SECONDS + 0.1, 0).clip).toBe(
+          "recover_run",
+        );
+      });
+    });
+  });
+
+  describe("when waving the cab off", () => {
+    it("spreads the gesture over its seconds", () => {
+      const age = LEAP_SECONDS + RECOVER_SECONDS + DISMISS_SECONDS / 4;
+      const out = figureMotion(TABLE, "dismiss", MAN, 9, age, 0);
+      expect(out.clip).toBe("dismiss");
       expect(out.phase).toBeCloseTo(0.25);
     });
   });
 
   describe("when jumping into a cab", () => {
     it("spreads the leap over the jump", () => {
-      const out = figureMotion(TABLE, "leap", 9, LEAP_SECONDS * 0.4, 0);
+      const out = figureMotion(TABLE, "leap", MAN, 9, LEAP_SECONDS * 0.4, 0);
       expect(out.clip).toBe("leap");
       expect(out.phase).toBeCloseTo(0.4);
     });
@@ -175,18 +204,99 @@ describe("figureMotion", () => {
 
   describe("when walking back", () => {
     it("steps with the ground covered", () => {
-      const out = figureMotion(TABLE, "walk", 9, 3, GAIT_STRIDE.walk * 2.25);
-      expect(out.clip).toBe("walk");
+      const out = figureMotion(TABLE, "walk", MAN, 9, 3, CLIP_STRIDE.walk_a * 2.25);
+      expect(out.clip).toBe("walk_a");
       expect(out.phase).toBeCloseTo(2.25);
       expect(out.share).toBe(0);
     });
 
+    it("steps a woman at her own stride", () => {
+      const out = figureMotion(TABLE, "walk", WOMAN, 9, 3, CLIP_STRIDE.walk_f * 2);
+      expect(out.clip).toBe("walk_f");
+      expect(out.phase).toBeCloseTo(2);
+    });
+
     it("eases out of the stand-up", () => {
-      const out = figureMotion(TABLE, "walk", 9, 3, 0);
+      const out = figureMotion(TABLE, "walk", MAN, 9, 3, 0);
       expect(out.other).toBe("recover");
       expect(out.otherPhase).toBe(1);
       expect(out.share).toBe(1);
     });
+  });
+});
+
+describe("gaitClip", () => {
+  it("gives the men two walks", () => {
+    expect([0, 1].map((look) => gaitClip("walk", { ...MAN, look }))).toEqual(["walk_a", "walk_b"]);
+  });
+
+  it("gives every woman figure the woman's walk", () => {
+    const women = CROWD_FIGURES.flatMap((name, variant) =>
+      name.endsWith("_woman") ? [gaitClip("stroll", { variant, look: 1 })] : [],
+    );
+    expect(new Set(women)).toEqual(new Set(["walk_f"]));
+  });
+
+  it("makes one walker in forty a drunk", () => {
+    const walks = Array.from({ length: DRUNK_SHARE * 3 }, (_, look) =>
+      gaitClip("walk", { ...WOMAN, look }),
+    );
+    expect(walks.filter((clip) => clip === "walk_drunk")).toHaveLength(3);
+  });
+
+  it("sobers a drunk up to run", () => {
+    expect(gaitClip("run", { ...MAN, look: DRUNK_SHARE - 1 })).toBe("run_b");
+  });
+
+  it("splits the brisk between the jog and the slow run", () => {
+    const clips = [0, 1].map((look) => gaitClip("brisk", { ...MAN, look }));
+    expect(clips).toEqual(["jog", "run_a"]);
+  });
+});
+
+describe("parkGaitClip", () => {
+  it("jogs every park jogger", () => {
+    expect(parkGaitClip({ ...MAN, look: 1, activity: "jog", gait: "brisk" })).toBe("jog");
+  });
+
+  it("walks a stroller as the street does", () => {
+    expect(parkGaitClip({ ...WOMAN, activity: "stroll", gait: "stroll" })).toBe("walk_f");
+  });
+});
+
+describe("parkMotion", () => {
+  const at = (activity: Parameters<typeof parkMotion>[1]["activity"], look = 0) =>
+    parkMotion(TABLE, { ...MAN, look, activity, gait: undefined, cycles: 1.5 }, 3);
+
+  it.each([
+    ["bench", 0, "bench_a"],
+    ["bench", 2, "bench_laugh"],
+    ["lawn", 0, "floor_idle"],
+    ["lawn", 1, "floor_pose"],
+    ["exercise", 0, "situps"],
+    ["exercise", 1, "stretch"],
+    ["dance", 0, "dance_twist"],
+    ["dance", 1, "dance_break"],
+    ["chat", 1, "chat_b"],
+    ["idle", 1, "idle_b"],
+  ] as const)("plays %s person %i as %s", (activity, look, clip) => {
+    expect(at(activity, look).clip).toBe(clip);
+  });
+
+  it("loops a resting clip over its own length", () => {
+    expect(at("bench").phase).toBeCloseTo(0.5);
+  });
+
+  it("steps a stroller by the cycles walked", () => {
+    expect(at("stroll").phase).toBe(1.5);
+  });
+});
+
+describe("benchClap", () => {
+  it("claps seated, over the clip's length", () => {
+    const out = benchClap(TABLE, 1.5);
+    expect(out.clip).toBe("bench_clap");
+    expect(out.phase).toBeCloseTo(0.5);
   });
 });
 
@@ -205,8 +315,8 @@ describe("gaitFor", () => {
 describe("strollMotion", () => {
   describe("when walking at full gait", () => {
     it("only walks", () => {
-      const out = strollMotion(TABLE, "idle", 2, "walk", 3.5, 1);
-      expect(out.clip).toBe("walk");
+      const out = strollMotion(TABLE, "idle_a", 2, "walk_a", 3.5, 1);
+      expect(out.clip).toBe("walk_a");
       expect(out.phase).toBeCloseTo(3.5);
       expect(out.share).toBe(0);
     });
@@ -214,16 +324,16 @@ describe("strollMotion", () => {
 
   describe("when running", () => {
     it("plays the run at its cycle", () => {
-      const out = strollMotion(TABLE, "idle", 2, "run", 1.25, 1);
-      expect(out.clip).toBe("run");
+      const out = strollMotion(TABLE, "idle_a", 2, "run_b", 1.25, 1);
+      expect(out.clip).toBe("run_b");
       expect(out.phase).toBeCloseTo(1.25);
     });
   });
 
   describe("when slowing to a stop", () => {
     it("shares the pose with the standing clip", () => {
-      const out = strollMotion(TABLE, "chat", 2.4, "walk", 1, 0.25);
-      expect(out.other).toBe("chat");
+      const out = strollMotion(TABLE, "chat_a", 2.4, "walk_a", 1, 0.25);
+      expect(out.other).toBe("chat_a");
       expect(out.otherPhase).toBeCloseTo(0.5);
       expect(out.share).toBeCloseTo(0.75);
     });
@@ -231,8 +341,8 @@ describe("strollMotion", () => {
 
   describe("when standing", () => {
     it("only stands", () => {
-      const out = strollMotion(TABLE, "chat", 2.4, "walk", 1, 0);
-      expect(out.clip).toBe("chat");
+      const out = strollMotion(TABLE, "chat_a", 2.4, "walk_a", 1, 0);
+      expect(out.clip).toBe("chat_a");
       expect(out.phase).toBeCloseTo(0.5);
       expect(out.share).toBe(0);
     });
@@ -247,11 +357,11 @@ describe("protestMotion", () => {
   });
 
   it("raises the arms of a third", () => {
-    expect(crowd.filter(({ clip }) => clip === "cheer")).toHaveLength(20);
+    expect(crowd.filter(({ clip }) => clip.startsWith("cheer_"))).toHaveLength(20);
   });
 
   it("has the others talking", () => {
-    expect(crowd.filter(({ clip }) => clip === "chat")).toHaveLength(40);
+    expect(crowd.filter(({ clip }) => clip.startsWith("chat_"))).toHaveLength(40);
   });
 
   it("catches neighbours at different moments", () => {

@@ -17,12 +17,33 @@ const ELBOW_POLE = new Vector3(0, -1, 0.6);
 const RAISED = new Vector3(0.15, 1, 0.45).normalize();
 const UP = new Vector3(0, 1, 0);
 const NECK_SHARE = 0.4;
+const STANDING: readonly (readonly [string, readonly [number, number, number]])[] = [
+  ["hips", [-0.263, 0.954, -0.14]],
+  ["spine", [-0.109, 0.991, -0.076]],
+  ["chest", [-0.037, 0.999, -0.036]],
+  ["neck", [0.047, 0.996, -0.078]],
+  ["head", [-0.117, 0.989, -0.091]],
+  ["thigh_l", [0.551, -0.832, 0.057]],
+  ["shin_l", [0.182, -0.919, 0.349]],
+  ["foot_l", [0.959, -0.194, 0.206]],
+  ["upper_arm_l", [-0.031, -0.976, -0.214]],
+  ["forearm_l", [0.134, -0.99, 0.052]],
+  ["hand_l", [0.964, -0.187, -0.19]],
+  ["thigh_r", [0.452, -0.889, -0.076]],
+  ["shin_r", [-0.125, -0.985, -0.118]],
+  ["foot_r", [0.934, -0.351, 0.063]],
+  ["upper_arm_r", [0.081, -0.946, 0.315]],
+  ["forearm_r", [0.193, -0.98, 0.039]],
+  ["hand_r", [0.226, -0.939, 0.259]],
+];
 
 /**
  * Poses the kit's 18-bone rig in code. Directions are in the rig's frame (+X forward, +Y up, the
  * figure's left at −Z) and say where a bone's head-to-tail axis points; bones not named keep their
- * rest rotation relative to their parent. Seated hands reach the steering wheel through a two-bone
- * solve, so both body fits grip the same rim. `seat` is the point placed on the car's `driver_seat`:
+ * rest rotation relative to their parent. Standing is Mixamo's `Male Standing Pose`, leaning back
+ * with the ankles crossed: `STANDING` is printed by `tools/art/crowd_anims.py`, and the hips are
+ * lowered until the lower sole is back on the ground. Seated hands reach the steering wheel through
+ * a two-bone solve, so both body fits grip the same rim. `seat` is the point placed on the car's `driver_seat`:
  * the hips sink below it so the tallest hair and hats stay under the roof. A head turn is a yaw
  * about the frame's up axis shared between neck and head, so every piece skinned to them follows;
  * it outlives `pose` until `turn(0)`.
@@ -31,6 +52,8 @@ export class Rig {
   readonly seat = new Vector3();
   private readonly bones = new Map<string, Bone>();
   private readonly rest: Quaternion[];
+  private readonly hipsRest = new Vector3();
+  private readonly soles: { foot: Bone; points: Vector3[] }[] = [];
   private readonly toFrame = new Matrix4();
   private readonly scratch = new Matrix4();
   private readonly scale = new Vector3();
@@ -44,14 +67,29 @@ export class Rig {
     this.rest = skeleton.bones.map((bone) => bone.quaternion.clone());
     this.refresh();
     const hips = this.bones.get("hips");
-    if (hips) this.position(hips, this.seat).add(SINK);
+    if (hips) {
+      this.position(hips, this.seat).add(SINK);
+      this.hipsRest.copy(hips.position);
+    }
+    for (const [side] of SIDES) {
+      const foot = this.bones.get(`foot_${side}`);
+      if (!foot) continue;
+      const ankle = this.position(foot, new Vector3());
+      const turned = this.orientation(foot, new Quaternion());
+      const toe = BONE_AXIS.clone().applyQuaternion(turned);
+      const points = [new Vector3(0, -ankle.y, 0)];
+      if (toe.y < -1e-3) points.push(toe.multiplyScalar(ankle.y / -toe.y));
+      turned.invert();
+      this.soles.push({ foot, points: points.map((point) => point.applyQuaternion(turned)) });
+    }
   }
 
   pose(pose: PersonaPose, raise = 0): void {
     this.skeleton.bones.forEach((bone, index) => bone.quaternion.copy(this.rest[index]!));
+    this.bones.get("hips")?.position.copy(this.hipsRest);
     this.refresh();
     if (pose === "seated") this.sit();
-    else this.relax();
+    else this.stand();
     if (raise !== 0) this.raise(raise);
     this.turnHead();
   }
@@ -103,11 +141,25 @@ export class Rig {
     }
   }
 
-  private relax(): void {
-    for (const [side, sign] of SIDES) {
-      this.aim(`upper_arm_${side}`, new Vector3(0.05, -1, sign * 0.75));
-      this.aim(`forearm_${side}`, new Vector3(0.1, -1, sign * 0.15));
+  private stand(): void {
+    const direction = new Vector3();
+    for (const [name, aim] of STANDING) this.aim(name, direction.fromArray(aim));
+    const hips = this.bones.get("hips");
+    if (!hips?.parent) return;
+    const turned = new Quaternion();
+    const point = new Vector3();
+    let lowest = Infinity;
+    for (const { foot, points } of this.soles) {
+      this.orientation(foot, turned);
+      const ankle = this.position(foot, new Vector3());
+      for (const sole of points) {
+        lowest = Math.min(lowest, ankle.y + point.copy(sole).applyQuaternion(turned).y);
+      }
     }
+    if (!Number.isFinite(lowest)) return;
+    this.orientation(hips.parent, turned).invert();
+    hips.position.add(point.set(0, -lowest, 0).applyQuaternion(turned).divide(this.scale));
+    hips.updateMatrixWorld(true);
   }
 
   private raise(angle: number): void {

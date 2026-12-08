@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { CollisionWorld } from "@taxiworld/shared";
 import {
   CHEER_RADIUS,
+  DISMISS_SECONDS,
+  DISMISS_SHARE,
   LEAP_MAX,
   LEAP_MIN,
   LEAP_SECONDS,
@@ -9,6 +11,7 @@ import {
   Reactions,
   carsNear,
   customerCue,
+  dismisses,
   escapeCars,
   impactSeconds,
   FACADE_GAP,
@@ -257,6 +260,50 @@ describe("Reactions", () => {
           along < CAB_HALF_LENGTH + PERSON_RADIUS && across < CAB_HALF_WIDTH + PERSON_RADIUS;
         expect(hit && person.lift < 1.4).toBe(false);
       }
+    });
+  });
+});
+
+describe("Reactions after a leap", () => {
+  const LANDED = LEAP_SECONDS + RECOVER_SECONDS;
+  const ids = Array.from({ length: 300 }, (_, id) => id + 1);
+  const dodge = (id: number) => {
+    const reactions = new Reactions();
+    reactions.react(id, 10, 1, parked, [speeding], 0, false);
+    return (time: number) => ({ ...reactions.react(id, 10, 1, parked, [parked], time, false) });
+  };
+
+  it("has a third of the crowd wave the car off", () => {
+    const share = ids.filter(dismisses).length / ids.length;
+    expect(Math.abs(share - DISMISS_SHARE)).toBeLessThan(0.08);
+  });
+
+  describe("with a person who waves the car off", () => {
+    const at = dodge(ids.find(dismisses)!);
+
+    it("gestures where they landed", () => {
+      const landed = at(LANDED - 0.05);
+      const waving = at(LANDED + DISMISS_SECONDS / 2);
+      expect(waving.mood).toBe("dismiss");
+      expect([waving.dx, waving.dy]).toEqual([landed.dx, landed.dy]);
+    });
+
+    it("looks after the car", () => {
+      expect(at(LANDED + 0.1).facing).toBeCloseTo(0);
+    });
+
+    it("walks back once done", () => {
+      const back = at(LANDED + DISMISS_SECONDS + 0.2);
+      expect(back.mood).toBe("walk");
+      expect(back.walked).toBeGreaterThan(0);
+      expect(back.walked).toBeLessThan(0.5);
+    });
+  });
+
+  describe("with a person who does not", () => {
+    it("walks back straight after getting up", () => {
+      const at = dodge(ids.find((id) => !dismisses(id))!);
+      expect(at(LANDED + 0.2).mood).toBe("walk");
     });
   });
 });

@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
-import { Matrix4, Quaternion, Vector3 } from "three";
+import { Group, Matrix4, Quaternion, Vector3 } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { describe, expect, it } from "vitest";
-import { layoutClips } from "../crowdMotion.ts";
+import { CLIP_NAMES, layoutClips } from "../crowdMotion.ts";
 import {
   BONE_TEXELS,
+  KEY_BYTES,
   RIG_BONES,
   bakeBones,
   sampleClips,
@@ -42,7 +43,7 @@ function pose(turned: Record<string, Quaternion> = {}, pelvis = new Vector3()): 
 }
 
 function clip(frames: RigPose[]): ClipPoses[] {
-  return [{ name: "idle", seconds: 1, frames }];
+  return [{ name: "idle_a", seconds: 1, frames }];
 }
 
 function table(clips: readonly ClipPoses[]) {
@@ -158,6 +159,91 @@ describe("bakeBones", () => {
   });
 });
 
+describe("sampleClips with packed keys", () => {
+  const reference = new Group();
+  for (const [index, name] of RIG_BONES.entries()) {
+    const bone = new Group();
+    bone.name = name;
+    bone.position.set(0, index * 0.1, 0);
+    reference.add(bone);
+  }
+
+  function packed(turn: Quaternion, pelvis: readonly [number, number, number], keys = 1) {
+    const buffer = new ArrayBuffer(KEY_BYTES * keys);
+    const view = new DataView(buffer);
+    const parts = turn.toArray();
+    const largest = parts.reduce(
+      (best, part, k) => (Math.abs(part) > Math.abs(parts[best]!) ? k : best),
+      0,
+    );
+    let word = largest;
+    for (const [k, part] of parts.entries()) {
+      if (k === largest) continue;
+      const signed = part * Math.sign(parts[largest]!);
+      word = word * 1024 + Math.round(((signed / Math.SQRT1_2 + 1) / 2) * 1023);
+    }
+    for (let key = 0; key < keys; key++) {
+      const base = key * KEY_BYTES;
+      for (let bone = 0; bone < RIG_BONES.length; bone++)
+        view.setUint32(base + bone * 4, word, true);
+      pelvis.forEach((mm, k) => view.setInt16(base + RIG_BONES.length * 4 + k * 2, mm, true));
+    }
+    return buffer;
+  }
+
+  it.each([
+    ["a turn forward", FORWARD_QUARTER],
+    ["a turn the long way round", new Quaternion(0.6, -0.2, 0.1, -0.76).normalize()],
+    ["no turn", new Quaternion()],
+  ])("reads %s back", (_label, turn) => {
+    const listed = [{ name: "idle_a", seconds: 2, keys: 1 }];
+    const [clip] = sampleClips(reference, listed, packed(turn, [0, 0, 0])).clips;
+    expect(clip!.frames[0]!.turns[3]!.angleTo(turn)).toBeLessThan(0.004);
+  });
+
+  it("reads the pelvis in millimetres", () => {
+    const listed = [{ name: "idle_a", seconds: 2, keys: 1 }];
+    const [clip] = sampleClips(reference, listed, packed(new Quaternion(), [10, -250, 3])).clips;
+    expect(clip!.frames[0]!.pelvis.toArray()).toEqual([0.01, -0.25, 0.003]);
+  });
+
+  it("gives every clip its own keys, skipping one the game does not play", () => {
+    const listed = [
+      { name: "moonwalk", seconds: 1, keys: 2 },
+      { name: "walk_a", seconds: 1.5, keys: 3 },
+    ];
+    const { clips } = sampleClips(reference, listed, packed(new Quaternion(), [0, 0, 0], 5));
+    expect(clips.map(({ name, seconds, frames }) => [name, seconds, frames.length])).toEqual([
+      ["walk_a", 1.5, 3],
+    ]);
+  });
+
+  describe("with fewer keys than the list promises", () => {
+    it("leaves the cut clip out", () => {
+      const listed = [{ name: "walk_a", seconds: 1, keys: 3 }];
+      expect(sampleClips(reference, listed, packed(new Quaternion(), [0, 0, 0], 2)).clips).toEqual(
+        [],
+      );
+    });
+  });
+
+  describe.each([
+    ["without keys", [{ name: "walk_a", seconds: 1, keys: 1 }], undefined],
+    ["without a list", undefined, new ArrayBuffer(KEY_BYTES)],
+    ["with a malformed list", [{ name: "walk_a", keys: -1 }, 7, null], new ArrayBuffer(KEY_BYTES)],
+  ])("%s", (_label, listed, keys) => {
+    it("has no clips", () => {
+      expect(sampleClips(reference, listed, keys).clips).toEqual([]);
+    });
+  });
+
+  describe("without a skeleton", () => {
+    it("refuses to read", () => {
+      expect(() => sampleClips(new Group(), [], new ArrayBuffer(0))).toThrow("no skeleton");
+    });
+  });
+});
+
 describe("sampleClips", () => {
   async function shipped() {
     const bytes = readFileSync(new URL("../../../public/models/crowd_anims.glb", import.meta.url));
@@ -165,37 +251,24 @@ describe("sampleClips", () => {
       bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
       "",
     );
-    return sampleClips(gltf.scene, gltf.animations);
+    const keys: unknown = await gltf.parser.getDependency("bufferView", gltf.userData.clipKeys);
+    return sampleClips(gltf.scene, gltf.userData.clips, keys);
   }
 
   describe("with the shipped clips", () => {
     it("finds every clip the game plays", async () => {
       const { clips } = await shipped();
-      expect(clips.map(({ name }) => name).sort()).toEqual(
-        [
-          "brisk",
-          "chat",
-          "cheer",
-          "hail",
-          "idle",
-          "leap",
-          "recover",
-          "run",
-          "sit",
-          "stroll",
-          "walk",
-        ].sort(),
-      );
+      expect(clips.map(({ name }) => name).sort()).toEqual([...CLIP_NAMES].sort());
     });
 
     it("drops the closing key of a loop", async () => {
       const { clips } = await shipped();
-      expect(clips.find(({ name }) => name === "walk")!.frames).toHaveLength(16);
+      expect(clips.find(({ name }) => name === "walk_a")!.frames).toHaveLength(16);
     });
 
     it("leans the runner forward", async () => {
       const { clips } = await shipped();
-      for (const { turns } of clips.find(({ name }) => name === "run")!.frames) {
+      for (const { turns } of clips.find(({ name }) => name === "run_b")!.frames) {
         const up = new Vector3(0, 1, 0).applyQuaternion(turns[RIG_BONES.indexOf("chest")]!);
         expect(up.x).toBeGreaterThan(0.1);
       }
@@ -215,10 +288,28 @@ describe("sampleClips", () => {
       expect(shin.y).toBeLessThan(-0.9);
     });
 
-    it("lifts the pelvis in the hail hop", async () => {
+    it("lowers the pelvis of a person sitting on the grass", async () => {
+      const { clips, rest } = await shipped();
+      const floor = clips.find(({ name }) => name === "floor_idle")!;
+      const hips = rest[RIG_BONES.indexOf("hips")]!.y;
+      for (const { pelvis } of floor.frames) expect(hips + pelvis.y).toBeLessThan(0.2);
+    });
+
+    it("plays every gait in place", async () => {
       const { clips } = await shipped();
-      const hail = clips.find(({ name }) => name === "hail")!;
-      expect(Math.max(...hail.frames.map(({ pelvis }) => pelvis.y))).toBeGreaterThan(0.2);
+      for (const { name, frames } of clips) {
+        if (!/^(walk|jog|run)/.test(name)) continue;
+        for (const { pelvis } of frames) expect(Math.hypot(pelvis.x, pelvis.z)).toBeLessThan(0.25);
+      }
+    });
+
+    it("turns every bone by a whole rotation", async () => {
+      const { clips } = await shipped();
+      for (const { frames } of clips) {
+        for (const { turns } of frames) {
+          for (const turn of turns) expect(turn.length()).toBeCloseTo(1);
+        }
+      }
     });
 
     it("stands the reference hips above the ground", async () => {

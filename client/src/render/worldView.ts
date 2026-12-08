@@ -64,7 +64,17 @@ import {
   type Reaction,
   type Spaced,
 } from "./crowdMood.ts";
-import { figureMotion, idleMotion, parkMotion, strollMotion, type Motion } from "./crowdMotion.ts";
+import {
+  benchClap,
+  chatClip,
+  figureMotion,
+  gaitClip,
+  idleClip,
+  idleMotion,
+  parkMotion,
+  strollMotion,
+  type Motion,
+} from "./crowdMotion.ts";
 import { Figures, type Figure, type FigureDetail } from "./figures.ts";
 import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
 import { withVertexAo } from "./vertexAo.ts";
@@ -134,7 +144,7 @@ import { cachedParcelTexture, cachedRadialTexture } from "./textures.ts";
 import { clearance, type Placed, type Shove } from "./trafficClearance.ts";
 import { Walkers, type Placement } from "./walkers.ts";
 import type { LeashOwner } from "./fauna/fauna.ts";
-import { ParkCrowd } from "./parkCrowd.ts";
+import { ParkCrowd, type ParkActivity } from "./parkCrowd.ts";
 import type { ScatterItem } from "./scatter.ts";
 
 export interface CabPose {
@@ -212,6 +222,26 @@ interface CrowdScene {
   time: number;
   cheering: boolean;
 }
+
+interface Habit {
+  runner: boolean;
+  cheer: "stand" | "seated" | "never";
+}
+
+const WALKING: Habit = { runner: true, cheer: "stand" };
+const STANDING: Habit = { runner: false, cheer: "stand" };
+const RESTING: Habit = { runner: false, cheer: "never" };
+const PARK_HABITS: Record<ParkActivity, Habit> = {
+  bench: { runner: false, cheer: "seated" },
+  lawn: RESTING,
+  exercise: RESTING,
+  dance: RESTING,
+  chat: STANDING,
+  idle: STANDING,
+  play: STANDING,
+  stroll: WALKING,
+  jog: WALKING,
+};
 
 interface Standing extends Spaced {
   id: number;
@@ -955,6 +985,7 @@ export class WorldView {
         figureMotion(
           this.figures.table,
           jumper.mood,
+          { variant: jumper.id, look: jumper.id },
           frame.time + jumper.id,
           jumper.progress * LEAP_SECONDS,
           0,
@@ -981,7 +1012,15 @@ export class WorldView {
     const yaw = facing ? Math.atan2(facing.y - spotY, facing.x - spotX) : id;
     this.figures.push(
       { variant: id, look: id, top: tint, x, y, z, yaw: reaction.facing ?? yaw },
-      figureMotion(this.figures.table, mood, time + id, reaction.age, reaction.walked, this.motion),
+      figureMotion(
+        this.figures.table,
+        mood,
+        { variant: id, look: id },
+        time + id,
+        reaction.age,
+        reaction.walked,
+        this.motion,
+      ),
       reaction.lift,
     );
     this.shadows.push(x, y, z, 0, PERSON_FOOTPRINT);
@@ -1058,18 +1097,20 @@ export class WorldView {
     for (const walker of this.walkers.active) {
       const members = walker.spot.members;
       const tethered = leashed(walker.spot.id, this.leashRate);
-      const standing = members.length > 1 && walker.phase === "pause" ? "chat" : "idle";
+      const chatting = members.length > 1 && walker.phase === "pause";
       people += members.length;
       for (let k = 0; k < members.length; k++) {
         const member = members[k]!;
         this.walkers.place(walker, k, placement);
         figure.variant = member.variant;
         figure.look = member.look;
-        const cycles = walker.cycles + member.phase / (Math.PI * 2);
+        const cycles = walker.cycles[k]! + member.phase / (Math.PI * 2);
         const time = frame.time + member.phase;
-        strollMotion(table, standing, time, walker.gait, cycles, walker.stepping, this.motion);
+        const standing = chatting ? chatClip(member.look) : idleClip(member.look);
+        const gait = gaitClip(walker.gait, member);
+        strollMotion(table, standing, time, gait, cycles, walker.stepping, this.motion);
         const drawn = this.standingCount;
-        const held = this.drawPerson(member.id, placement, member.phase, 0, scene);
+        const held = this.drawPerson(member.id, placement, member.phase, 0, scene, WALKING);
         if (held > 0) this.walkers.hold(walker, held);
         if (tethered && k === 0 && this.standingCount > drawn) this.holdLead(walker.spot, drawn);
       }
@@ -1084,7 +1125,14 @@ export class WorldView {
       figure.variant = person.variant;
       figure.look = person.look;
       parkMotion(table, person, frame.time + person.phase, this.motion);
-      this.drawPerson(person.id, person, person.phase, person.lift, scene);
+      this.drawPerson(
+        person.id,
+        person,
+        person.phase,
+        person.lift,
+        scene,
+        PARK_HABITS[person.activity],
+      );
     }
     separate(this.standing, this.standingCount, (person) => {
       escapeCars(person.x, person.y, this.nearCars, person);
@@ -1115,6 +1163,7 @@ export class WorldView {
     phase: number,
     lift: number,
     { cab, time: now, cheering }: CrowdScene,
+    habit: Habit,
   ): number {
     const { figure } = this;
     const time = now + phase;
@@ -1134,18 +1183,15 @@ export class WorldView {
     }
     const pushed = Math.hypot(clear.x - wantX, clear.y - wantY) > PUSH_TOLERANCE;
     let raised = lift;
-    if (reaction.mood !== "idle") {
-      figureMotion(
-        this.figures.table,
-        reaction.mood,
-        time,
-        reaction.age,
-        reaction.walked,
-        this.motion,
-      );
+    const mood = reaction.mood === "cheer" && habit.cheer === "never" ? "idle" : reaction.mood;
+    const clapping = mood === "cheer" && habit.cheer === "seated";
+    if (clapping) benchClap(this.figures.table, time, this.motion);
+    else if (mood !== "idle") {
+      const who = { variant: figure.variant, look: figure.look, runner: habit.runner };
+      figureMotion(this.figures.table, mood, who, time, reaction.age, reaction.walked, this.motion);
       raised = reaction.lift;
-    } else if (lift !== 0 && pushed) {
-      figureMotion(this.figures.table, "idle", time, 0, 0, this.motion);
+    } else if (habit.cheer !== "stand" && pushed) {
+      figureMotion(this.figures.table, "idle", figure, time, 0, 0, this.motion);
       raised = 0;
     }
     const person = this.stand();
@@ -1157,11 +1203,11 @@ export class WorldView {
     person.look = figure.look;
     person.raised = raised;
     person.detail = near ? "near" : "far";
-    person.mood = near ? reaction.mood : "idle";
-    person.yaw = !near
-      ? at.yaw
-      : (reaction.facing ??
-        (facesCab(reaction.mood) ? Math.atan2(cab.y - at.y, cab.x - at.x) : at.yaw));
+    person.mood = near ? mood : "idle";
+    person.yaw =
+      !near || clapping
+        ? at.yaw
+        : (reaction.facing ?? (facesCab(mood) ? Math.atan2(cab.y - at.y, cab.x - at.x) : at.yaw));
     Object.assign(person.motion, this.motion);
     return near ? reaction.remaining : 0;
   }
