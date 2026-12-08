@@ -38,11 +38,7 @@ vec3 transformed = vec3(position);
   float c;
   float s;
   if (part > 0.5 && part < 4.5) {
-    #ifdef BOUND_GAIT
-    float offset = part < 2.5 ? 0.0 : 2.2;
-    #else
     float offset = (part < 1.5 || part > 3.5) ? 0.0 : 3.14159;
-    #endif
     float angle = motion.y * sin(motion.x + offset);
     if (part > 2.5) angle += pose.w * 1.4;
     c = cos(angle);
@@ -68,15 +64,14 @@ vec3 transformed = vec3(position);
 }
 `;
 
-export function animalMaterial(bound: boolean): MeshStandardMaterial {
+export function animalMaterial(): MeshStandardMaterial {
   const material = new MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.75,
     flatShading: true,
   });
-  if (bound) material.defines = { BOUND_GAIT: "" };
   withVertexAo(material);
-  material.customProgramCacheKey = () => `animal-${bound}`;
+  material.customProgramCacheKey = () => "animal";
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace(

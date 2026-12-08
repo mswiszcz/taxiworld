@@ -320,7 +320,7 @@ Axles come from the wheel nodes of the car model (`axlesFrom`), falling back to 
 
 ## Related
 
-- [[Animals]] — dogs, birds, cats, foxes, squirrels and cavalry.
+- [[Animals]] — dogs, birds, cats, foxes and cavalry.
 - [[Model Delivery]] — how Tripo characters enter: skeleton, shape keys, atlas, crowd figures.
 - [[Art Direction]]
 - [[Client]]

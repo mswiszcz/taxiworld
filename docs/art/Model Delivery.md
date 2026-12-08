@@ -437,7 +437,7 @@ The cut comes first because the torso radii are wide. Without it the chest took 
 
 ## Animals
 
-`cat`, `dog`, `fox`, `squirrel`, `horse`, `duck`, `swan`, `pigeon` and `gull` follow the same path with `--height`, facing and origin on the ground (animals have no body check, so the facing is trusted). The output is **staged** in `tools/art/source/animals/<name>.glb` (single mesh, ≤ 400 tris, material `coat`, UVs in the `animals` atlas), not shipped: the client reads `animals.glb` with one mesh per animated part ([[Animals#Model]]), and cutting a Tripo animal into those parts is not defined yet.
+`cat`, `dog`, `fox`, `horse`, `duck`, `swan`, `pigeon` and `gull` follow the same path with `--height`, facing and origin on the ground (animals have no body check, so the facing is trusted). The output is **staged** in `tools/art/source/animals/<name>.glb` (single mesh, ≤ 400 tris, material `coat`, UVs in the `animals` atlas), not shipped: the client reads `animals.glb` with one mesh per animated part ([[Animals#Model]]), and cutting a Tripo animal into those parts is not defined yet.
 
 ## Crowd figures
 

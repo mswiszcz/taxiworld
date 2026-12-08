@@ -196,7 +196,6 @@ export class CityView {
   readonly drawn: DrawnGround;
   readonly cameraObstacles: CameraObstacles;
   readonly propPositions: ReadonlyMap<number, Vector3>;
-  readonly trees: Vec2[];
   readonly ads: AdView;
   private readonly water: Texture;
   private readonly owned: (BatchedMesh | BufferGeometry | Material | Texture | InstanceLayer)[] =
@@ -549,7 +548,6 @@ export class CityView {
           (item) => !shut.contains(item.position[0], item.position[1], RADIUS[item.kind]),
         )
       : placeStreetLife(city, plan, world, shut, geometry!, settings.density, dressed);
-    this.trees = items.filter((item) => item.kind.startsWith("tree")).map((item) => item.position);
     const scatterModels = new Map<string, BakedModel>();
     const bakeScatter = ownsAssets ? bakeModel : cachedBakeModel;
     for (const name of [

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  CLIMB_HEIGHT,
   FLEE_SECONDS,
   Startles,
   alongRoute,
@@ -8,10 +7,7 @@ import {
   leashPose,
   loopRoute,
   rearing,
-  squirrelPose,
-  squirrelStartled,
   startles,
-  type SquirrelSpec,
 } from "./behaviour.ts";
 
 const parked = { x: 0, y: 0, vx: 0, vy: 0, heading: 0 };
@@ -108,44 +104,6 @@ describe("loopRoute", () => {
   it("wraps distances around the loop", () => {
     const total = route.lengths.at(-1)!;
     expect(alongRoute(route, total + 20)).toEqual(alongRoute(route, 20));
-  });
-});
-
-describe("squirrelPose", () => {
-  const squirrel: SquirrelSpec = { id: 3, tree: [0, 0], angle: 0, period: 14 };
-
-  it("forages on the ground around the tree", () => {
-    const pose = squirrelPose(squirrel, 0, 2);
-    expect(pose.lift).toBe(0);
-    expect(Math.hypot(pose.x, pose.y)).toBeGreaterThan(1);
-  });
-
-  it("perches up the trunk later", () => {
-    const pose = squirrelPose(squirrel, 0, 10);
-    expect(pose.lift).toBeCloseTo(CLIMB_HEIGHT);
-    expect(pose.pitch).toBeCloseTo(Math.PI / 2);
-    expect(Math.hypot(pose.x, pose.y)).toBeLessThan(0.5);
-  });
-
-  it("comes down head first", () => {
-    expect(squirrelPose(squirrel, 0, 12).pitch).toBeCloseTo(-Math.PI / 2);
-  });
-
-  describe("when startled while foraging", () => {
-    it("darts for the trunk at once", () => {
-      const offset = squirrelStartled(squirrel, 0, 2);
-      const before = squirrelPose(squirrel, 0, 2);
-      const now = squirrelPose(squirrel, offset, 2);
-      expect(now.gait).toBe("run");
-      expect(Math.hypot(now.x - before.x, now.y - before.y)).toBeLessThan(0.05);
-      expect(squirrelPose(squirrel, offset, 4).lift).toBeCloseTo(CLIMB_HEIGHT);
-    });
-  });
-
-  describe("when startled up the tree", () => {
-    it("keeps its timing", () => {
-      expect(squirrelStartled(squirrel, 0, 10)).toBe(0);
-    });
   });
 });
 

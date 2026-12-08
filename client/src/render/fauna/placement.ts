@@ -10,7 +10,7 @@ import {
   signedArea,
   tangentAt,
 } from "../cityMath.ts";
-import { loopRoute, type Route, type SquirrelSpec } from "./behaviour.ts";
+import { loopRoute, type Route } from "./behaviour.ts";
 import type { FlockSpec } from "./flock.ts";
 
 export interface FaunaSite {
@@ -439,24 +439,4 @@ export function waterBirds(areas: readonly Area[], site: FaunaSite, density: num
     }
   });
   return birds;
-}
-
-export function parkSquirrels(
-  trees: readonly Vec2[],
-  areas: readonly Area[],
-  density: number,
-): SquirrelSpec[] {
-  const parks = areas.filter((area) => area.kind === "park").map((area) => area.polygon);
-  const squirrels: SquirrelSpec[] = [];
-  for (const tree of trees) {
-    if (hash2(tree[0], tree[1], 551) >= 0.25 * density) continue;
-    if (!parks.some((polygon) => pointInPolygon(tree[0], tree[1], polygon))) continue;
-    squirrels.push({
-      id: squirrels.length,
-      tree,
-      angle: hash2(tree[0], tree[1], 552) * Math.PI * 2,
-      period: 12 + hash2(tree[0], tree[1], 553) * 6,
-    });
-  }
-  return squirrels;
 }

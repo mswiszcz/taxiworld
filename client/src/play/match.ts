@@ -492,7 +492,6 @@ export class Match {
       ground: scene.cityView.drawn,
       owners: scene.worldView,
       waterLevel: scene.cityView.surface.waterLevel,
-      trees: scene.cityView.trees,
       quality: quality.name,
       bark: (volume) => this.audio.sound.bark(volume),
     });

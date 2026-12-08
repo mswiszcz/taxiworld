@@ -1,15 +1,6 @@
 import type { QualityProfile } from "../quality.ts";
 
-export const SPECIES = [
-  "dog",
-  "cat",
-  "fox",
-  "squirrel",
-  "pigeon",
-  "duck",
-  "swan",
-  "horse",
-] as const;
+export const SPECIES = ["dog", "cat", "fox", "pigeon", "duck", "swan", "horse"] as const;
 export type Species = (typeof SPECIES)[number];
 
 export interface FaunaBudget {
@@ -23,7 +14,6 @@ const DESKTOP_CAPS: Record<Species, number> = {
   dog: 36,
   cat: 16,
   fox: 6,
-  squirrel: 16,
   pigeon: 150,
   duck: 40,
   swan: 12,

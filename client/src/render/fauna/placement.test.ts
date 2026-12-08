@@ -6,7 +6,6 @@ import {
   chainNamed,
   doorstepCats,
   foxRoutes,
-  parkSquirrels,
   pigeonFlocks,
   sentries,
   waterBirds,
@@ -297,19 +296,5 @@ describe("waterBirds", () => {
     const pools = [rect("water", 0, 0, 300, 300), pool];
     const all = waterBirds(pools, { isFree: () => true, isWater: () => true }, 1);
     expect(all.some((bird) => bird.water === 1)).toBe(false);
-  });
-});
-
-describe("parkSquirrels", () => {
-  const park = rect("park", 0, 0, 100, 100);
-  const trees: Vec2[] = Array.from({ length: 100 }, (_, i) => [
-    (i % 10) * 10 + 5,
-    Math.floor(i / 10) * 10 + 5,
-  ]);
-
-  it("lives only in park trees", () => {
-    const street: Vec2[] = trees.map(([x, y]) => [x + 500, y]);
-    expect(parkSquirrels(street, [park], 1)).toEqual([]);
-    expect(parkSquirrels(trees, [park], 1).length).toBeGreaterThan(0);
   });
 });

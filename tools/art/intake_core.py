@@ -115,7 +115,7 @@ QUEUE = {
         "beard_long",
         "beard_braid",
     ],
-    "animal": ["cat", "dog", "fox", "squirrel", "horse", "duck", "swan", "pigeon", "gull"],
+    "animal": ["cat", "dog", "fox", "horse", "duck", "swan", "pigeon", "gull"],
 }
 
 FAMILY_OF_KIND = {

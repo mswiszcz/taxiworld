@@ -37,8 +37,6 @@ def mats():
         "eye_green": material("eye_green", "#B8E04A", 0.4),
         "fox": material("fox", "#E8742A", 0.85),
         "fox_dark": material("fox_dark", "#2A1F1C", 0.85),
-        "squirrel": material("squirrel", "#8F8A84", 0.9),
-        "squirrel_tail": material("squirrel_tail", "#A9A39B", 0.95),
         "pigeon": material("pigeon", "#8C95A8", 0.8),
         "pigeon_dark": material("pigeon_dark", "#4E5566", 0.8),
         "pigeon_neck": material("pigeon_neck", "#5E9A84", 0.5),
@@ -197,43 +195,6 @@ def fox():
         ],
     )
     legs(root, m, (0.2, 0.34), 0.08, 0.34, 0.08, m["fox"], m["fox_dark"])
-    return root
-
-
-def squirrel():
-    m = mats()
-    root = empty("squirrel")
-    part(
-        root,
-        "body",
-        (0, 0, 0),
-        [
-            (box((0.24, 0.15, 0.15), (0, 0, 0.15), bevel=0.02), m["squirrel"]),
-            (box((0.12, 0.12, 0.1), (0.07, 0, 0.12)), m["cream"]),
-        ],
-    )
-    part(
-        root,
-        "head",
-        (0.12, 0, 0.2),
-        [
-            (box((0.13, 0.13, 0.12), (0.05, 0, 0.03)), m["squirrel"]),
-            (box((0.03, 0.04, 0.04), (0.12, 0, 0.02)), m["black"]),
-            (box((0.03, 0.04, 0.07), (0.02, 0.045, 0.12)), m["squirrel"]),
-            (box((0.03, 0.04, 0.07), (0.02, -0.045, 0.12)), m["squirrel"]),
-            *eyes(m, 0.115, 0.06, 0.04, 0.035),
-        ],
-    )
-    part(
-        root,
-        "tail",
-        (-0.12, 0, 0.16),
-        [
-            (beam((0, 0, 0), (-0.1, 0, 0.18), 0.13, 0.13), m["squirrel_tail"]),
-            (beam((-0.1, 0, 0.18), (0.0, 0, 0.36), 0.14, 0.14), m["squirrel_tail"]),
-        ],
-    )
-    legs(root, m, (0.08, 0.1), 0.06, 0.1, 0.05, m["squirrel"], m["squirrel"])
     return root
 
 
@@ -397,7 +358,7 @@ def horse():
 def build():
     reset_scene()
     clear_materials()
-    roots = [dog(), cat(), fox(), squirrel(), pigeon(), duck(), swan(), horse()]
+    roots = [dog(), cat(), fox(), pigeon(), duck(), swan(), horse()]
     bake_vertex_ao(roots)
     export(roots, "animals.glb")
 

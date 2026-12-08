@@ -61,9 +61,9 @@ The five driver boards (`driver` and the four `driver_outfit_*`) are assembly re
 
 ## 3. Animals (9)
 
-| Assets                                                                     | Budget                                                                                                  |
-| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `cat`, `dog`, `fox`, `squirrel`, `horse`, `duck`, `swan`, `pigeon`, `gull` | Each like a pedestrian, ≤ 600 tris; birds less. They need the rig and animation names from [[Animals]]. |
+| Assets                                                         | Budget                                                                                                  |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `cat`, `dog`, `fox`, `horse`, `duck`, `swan`, `pigeon`, `gull` | Each like a pedestrian, ≤ 600 tris; birds less. They need the rig and animation names from [[Animals]]. |
 
 ## 4. Crowd figures (6)
 

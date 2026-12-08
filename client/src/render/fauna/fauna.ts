@@ -32,9 +32,6 @@ import {
   alongRoute,
   leashPose,
   rearing,
-  squirrelPose,
-  squirrelStartled,
-  startles,
   type CritterPose,
   type Gait,
 } from "./behaviour.ts";
@@ -45,7 +42,6 @@ import {
   cavalryPatrols,
   doorstepCats,
   foxRoutes,
-  parkSquirrels,
   pigeonFlocks,
   sentries,
   waterBirds,
@@ -71,7 +67,6 @@ export interface FaunaOptions {
   ground: DrawnGround;
   owners: { readonly leashOwners: readonly LeashOwner[] };
   waterLevel: (polygon: Vec2[]) => number;
-  trees: readonly Vec2[];
   quality: QualityProfile["name"];
   bark?: (volume: number) => void;
 }
@@ -86,14 +81,12 @@ const STRIDES: Record<Species, Stride> = {
   dog: { walk: 9, run: 17, swing: 0.55 },
   cat: { walk: 8, run: 16, swing: 0.5 },
   fox: { walk: 9, run: 16, swing: 0.5 },
-  squirrel: { walk: 14, run: 22, swing: 0.7 },
   pigeon: { walk: 0, run: 0, swing: 0 },
   duck: { walk: 0, run: 0, swing: 0 },
   swan: { walk: 0, run: 0, swing: 0 },
   horse: { walk: 3.4, run: 7, swing: 0.32 },
 };
 
-const BOUND_GAIT: ReadonlySet<Species> = new Set(["squirrel"]);
 const BREEDS = [
   { tint: "#E8973A", scale: 0.85 },
   { tint: "#F4F1EA", scale: 1.05 },
@@ -122,7 +115,6 @@ const FOOTPRINTS: Record<Species, Footprint> = {
   dog: { length: 0.8, width: 0.4 },
   cat: { length: 0.55, width: 0.28 },
   fox: { length: 0.8, width: 0.35 },
-  squirrel: { length: 0.35, width: 0.2 },
   pigeon: { length: 0.35, width: 0.25 },
   duck: { length: 0.5, width: 0.3 },
   swan: { length: 0.9, width: 0.45 },
@@ -143,8 +135,6 @@ export class Fauna {
   private readonly flockMemory = new Map<number, FlockMemory>();
   private readonly cats: Percher[];
   private readonly foxes: Walker[];
-  private readonly squirrels: ReturnType<typeof parkSquirrels>;
-  private readonly squirrelOffsets = new Map<number, number>();
   private readonly paddlers: (Paddler & { level: number })[];
   private readonly patrols: Patrol[];
   private readonly posts: Percher[];
@@ -206,7 +196,6 @@ export class Fauna {
     this.flocks = pigeonFlocks(city, site, roads, density);
     this.cats = doorstepCats(city, site, roads, density);
     this.foxes = foxRoutes(city, site, density);
-    this.squirrels = parkSquirrels(options.trees, city.areas, density);
     this.paddlers = waterBirds(city.areas, site, density).map((bird) => ({
       ...bird,
       level: options.waterLevel(city.areas[bird.water]!.polygon) + WATER_LIFT,
@@ -241,7 +230,6 @@ export class Fauna {
     this.drawLeashDogs(time, cab, threats);
     this.drawCats(time, cab, focus);
     this.drawFoxes(time, cab, focus);
-    this.drawSquirrels(time, cab, focus);
     this.drawPigeons(time, cab, focus);
     this.drawPaddlers(time, cab, focus);
     this.drawCavalry(time, cab, focus);
@@ -270,7 +258,7 @@ export class Fauna {
     if (this.disposed) return;
     this.layers = new Map(
       SPECIES.map((species) => {
-        const material = animalMaterial(BOUND_GAIT.has(species));
+        const material = animalMaterial();
         this.materials.push(material);
         const node = scene.getObjectByName(species);
         const geometry = node ? bakeAnimal(node) : bakeAnimal(new Group());
@@ -495,31 +483,6 @@ export class Fauna {
       motion.tailSwing = 0.15;
       motion.head = -0.1;
       this.add("fox", pose, this.ground.height(x, y), motion);
-    }
-  }
-
-  private drawSquirrels(time: number, cab: Mover | undefined, focus: Vec2): void {
-    const near = nearest(
-      this.squirrels,
-      (s) => s.tree,
-      focus[0],
-      focus[1],
-      this.budget.radius,
-      this.budget.caps.squirrel,
-    );
-    for (const squirrel of near) {
-      let offset = this.squirrelOffsets.get(squirrel.id) ?? squirrel.id * 3.1;
-      let pose = squirrelPose(squirrel, offset, time);
-      if (pose.lift === 0 && startles(pose.x, pose.y, cab)) {
-        offset = squirrelStartled(squirrel, offset, time);
-        pose = squirrelPose(squirrel, offset, time);
-      }
-      this.squirrelOffsets.set(squirrel.id, offset);
-      const motion = this.stride("squirrel", pose.gait, time, squirrel.id);
-      motion.tailPhase = time * 5 + squirrel.id;
-      motion.tailSwing = 0.2;
-      motion.head = pose.gait === "still" && pose.lift === 0 ? -0.3 : 0;
-      this.add("squirrel", pose, this.ground.height(pose.x, pose.y), motion);
     }
   }
 
