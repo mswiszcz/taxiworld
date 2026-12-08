@@ -24,7 +24,7 @@ Each sound is a real recording: a real car, a real object, or a real band hit. N
 | Landing             | `thud` after a jump                             | Suspension bottoming out, body thud                                                      |
 | Wall, bump, spin    | `impact` kinds `wall`, `bump`, `spin`           | Car impacts at light, medium and heavy strength, metal scrapes                           |
 | Splash              | `impact` kind `splash`                          | Car driving into water                                                                   |
-| Horn                | `horn` cue, 5 garage variants                   | 5 real car horns                                                                         |
+| Horn                | `horn` cue, 7 garage variants (`HORN_VARIANTS`) | 7 real horns: classic car, bugle, duck call, bus, foghorn, chime, tuk-tuk                |
 | Passenger in or out | Not in the game yet                             | Car door open, close, slam                                                               |
 
 ## World
