@@ -235,12 +235,19 @@ export class CityView {
     const shadows = quality.shadowMapSize > 0;
     const heights = decodeHeights(city.terrain.heights);
     const grid = city.terrain;
+    const waterLevels = new WeakMap<readonly Vec2[], number>();
     this.surface = {
       waterfront: world.waterfront,
       surfaceHeight: (x, y) => meshHeight(grid, heights, x, y),
       terrainHeight: (x, y) => world.terrainHeight(x, y),
       deckHeight: (x, y) => world.groundHeight(x, y),
-      waterLevel: (polygon) => waterSurfaceLevel(grid, heights, polygon, grid.waterLevel),
+      waterLevel: (polygon) => {
+        const cached = waterLevels.get(polygon);
+        if (cached !== undefined) return cached;
+        const level = waterSurfaceLevel(grid, heights, polygon, grid.waterLevel);
+        waterLevels.set(polygon, level);
+        return level;
+      },
     };
     const plan = pack
       ? pack.plan
