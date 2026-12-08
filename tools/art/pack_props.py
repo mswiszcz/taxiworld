@@ -67,8 +67,10 @@ NATURE = "Environment/Nature/Generic/SM_Envr_Nature_"
 PLAY = "Props/City/SM_Props_City_PlayGround_Equipment_"
 SHED = "Props/City/SM_Props_Street_Sidewalk_Shed"
 CHAIR = "Interiors/Shop/SM_Props_Interior_Shop_Restaurant_Chair_02.fbx"
+BENCH_SCALE = 0.78
+"""The pack bench is 2.5 m wide with a 0.64 m seat; at this scale a seated crowd figure's feet reach the ground."""
 PROPS = {
-    "bench": Prop((Part("Props/City/SM_Props_City_Park_Bench_01.fbx", back=math.pi),)),
+    "bench": Prop((Part("Props/City/SM_Props_City_Park_Bench_01.fbx", back=math.pi),), scale=(BENCH_SCALE,) * 3),
     "bin": Prop((Part("Props/City/SM_Props_Street_Dustbin_01.fbx"),)),
     "bollard": Prop((Part("Props/City/SM_Props_Street_Bollard.fbx"),)),
     "lamp_post": Prop((Part("Props/City/SM_Props_City_Park_Light_01.fbx"),)),

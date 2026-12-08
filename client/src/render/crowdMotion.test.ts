@@ -4,6 +4,8 @@ import {
   CLIP_STRIDE,
   DRUNK_SHARE,
   benchClap,
+  ClipFades,
+  FADE_SECONDS,
   figureMotion,
   gaitClip,
   gaitFor,
@@ -386,5 +388,76 @@ describe("protestMotion", () => {
   it("catches neighbours at different moments", () => {
     const moments = new Set(crowd.map(({ phase }) => phase.toFixed(2)));
     expect(moments.size).toBeGreaterThan(30);
+  });
+});
+
+describe("ClipFades", () => {
+  const playing = (clip: Motion["clip"], phase: number) =>
+    motion({ clip, phase, other: clip, otherPhase: phase });
+
+  describe("when a person cuts to another clip", () => {
+    const cut = () => {
+      const fades = new ClipFades();
+      fades.apply(7, playing("idle_a", 0.4), 10);
+      return fades;
+    };
+
+    it("starts from the old clip, frozen where it was", () => {
+      const out = cut().apply(7, playing("cheer_a", 0.1), 10.016);
+      expect([out.clip, out.phase, out.other, out.otherPhase]).toEqual([
+        "cheer_a",
+        0.1,
+        "idle_a",
+        0.4,
+      ]);
+      expect(out.share).toBe(1);
+    });
+
+    it("is half way after half the fade", () => {
+      const fades = cut();
+      fades.apply(7, playing("cheer_a", 0.1), 10.016);
+      const out = fades.apply(7, playing("cheer_a", 0.2), 10.016 + FADE_SECONDS / 2);
+      expect(out.share).toBeCloseTo(0.5);
+    });
+
+    it("plays the new clip alone once the fade is over", () => {
+      const fades = cut();
+      fades.apply(7, playing("cheer_a", 0.1), 10.016);
+      const out = fades.apply(7, playing("cheer_a", 0.6), 10.016 + FADE_SECONDS);
+      expect([out.clip, out.other, out.share]).toEqual(["cheer_a", "cheer_a", 0]);
+    });
+
+    it("fades each person on their own", () => {
+      const fades = cut();
+      fades.apply(8, playing("cheer_a", 0), 10);
+      fades.apply(7, playing("cheer_a", 0.1), 10.016);
+      expect(fades.apply(8, playing("cheer_a", 0.1), 10.016).share).toBe(0);
+    });
+  });
+
+  describe("when a person is first seen", () => {
+    it("plays their clip at once", () => {
+      expect(new ClipFades().apply(7, playing("cheer_a", 0.1), 10).share).toBe(0);
+    });
+  });
+
+  describe("when the motion blends two clips itself", () => {
+    it("leaves the blend alone as the lead changes", () => {
+      const fades = new ClipFades();
+      const blend = (share: number) =>
+        motion({ clip: "walk_a", phase: 0.2, other: "idle_a", otherPhase: 0.3, share });
+      fades.apply(7, blend(0.6), 10);
+      const out = fades.apply(7, blend(0.4), 10.016);
+      expect([out.clip, out.other, out.share]).toEqual(["walk_a", "idle_a", 0.4]);
+    });
+  });
+
+  describe("when a person has been out of sight", () => {
+    it("forgets them, so they return without a fade", () => {
+      const fades = new ClipFades();
+      fades.apply(7, playing("idle_a", 0.4), 10);
+      fades.prune(12);
+      expect(fades.apply(7, playing("cheer_a", 0.1), 12).share).toBe(0);
+    });
   });
 });

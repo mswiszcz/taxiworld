@@ -193,7 +193,7 @@ describe("Walkers", () => {
       const previous = new Map<Walker, Placement & { phase: string }>();
       const crossing: number[] = [];
       run(
-        60,
+        240,
         (walker, at, { crowd }) => {
           const before = previous.get(walker);
           if (walker.spot.members.length > 1) return;
@@ -315,7 +315,8 @@ describe("Walkers", () => {
       const zebra = crossings.reduce((best, s) =>
         Math.abs(s - walker.crossAt) < Math.abs(best - walker.crossAt) ? s : best,
       );
-      return `${segment}:${side}:${zebra}`;
+      const queuedAt = Math.abs(zebra - walker.crossAt) < ZEBRA_LENGTH ? zebra : walker.crossAt;
+      return `${segment}:${side}:${queuedAt}`;
     }
 
     function count(lines: Map<string, number>, line: string): void {
@@ -332,7 +333,7 @@ describe("Walkers", () => {
       let closest = Infinity;
       let heading = 0;
       let together = 0;
-      for (let step = 0; step * DT < 200; step++) {
+      for (let step = 0; step * DT < 800; step++) {
         walkers.update(0, 0, DT, traffic);
         const placed: Point[] = [];
         const headed = new Map<string, number>();
@@ -406,7 +407,7 @@ describe("Walkers", () => {
       let drift = 0;
       let gait = 0;
       run(60, (walker) => {
-        if (walker.spot.members.length > 1) return;
+        if (walker.spot.members.length !== 2) return;
         const still = walker.phase === "pause" ? (paused.get(walker) ?? 0) + DT : 0;
         paused.set(walker, still);
         if (still > DT && previous.has(walker)) {
@@ -437,6 +438,20 @@ describe("Walkers", () => {
         nearest = Math.min(nearest, Math.hypot(second.x - first.x, second.y - first.y));
       });
       expect(nearest).toBeGreaterThan(FIGURE_WIDTH * FIGURE_SCALE);
+    });
+
+    it("never stops a lone walker mid-walk", () => {
+      const before = new Map<Walker, string>();
+      let alone = 0;
+      let stopped = 0;
+      run(60, (walker) => {
+        if (walker.spot.members.length > 1) return;
+        alone += 1;
+        if (walker.phase === "pause" && before.get(walker) === "walk") stopped += 1;
+        before.set(walker, walker.phase);
+      });
+      expect(alone).toBeGreaterThan(0);
+      expect(stopped).toBe(0);
     });
 
     it("turns a paused pair face to face", () => {

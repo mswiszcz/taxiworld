@@ -203,6 +203,74 @@ export function motionRows(table: ClipTable, motion: Motion, out: PoseRows = res
   return out;
 }
 
+export const FADE_SECONDS = 0.25;
+const FADE_MEMORY_SECONDS = 1;
+
+interface Fade {
+  clip: ClipName;
+  phase: number;
+  other: ClipName;
+  from: ClipName;
+  fromPhase: number;
+  since: number;
+  seen: number;
+}
+
+/**
+ * Cross-fades each person from the clip they were in to the one they switch to.
+ *
+ * A person's lead clip is the one with the larger share. When the lead becomes a clip that was
+ * not part of the previous frame's pose (a cut: idle to cheer, walk to leap), the old lead is
+ * frozen at its last phase and faded out over `FADE_SECONDS`. A lead that changes inside a blend
+ * the motion already makes (walking off from a stand) is left alone.
+ */
+export class ClipFades {
+  private readonly people = new Map<number, Fade>();
+
+  apply(id: number, motion: Motion, now: number): Motion {
+    const second = motion.share >= 0.5;
+    const lead = second ? motion.other : motion.clip;
+    const phase = second ? motion.otherPhase : motion.phase;
+    const other = second ? motion.clip : motion.other;
+    const known = this.people.get(id);
+    if (!known) {
+      this.people.set(id, {
+        clip: lead,
+        phase,
+        other,
+        from: lead,
+        fromPhase: phase,
+        since: -Infinity,
+        seen: now,
+      });
+      return motion;
+    }
+    if (lead !== known.clip && lead !== known.other) {
+      known.from = known.clip;
+      known.fromPhase = known.phase;
+      known.since = now;
+    }
+    known.clip = lead;
+    known.phase = phase;
+    known.other = other;
+    known.seen = now;
+    const done = (now - known.since) / FADE_SECONDS;
+    if (done >= 1) return motion;
+    motion.clip = lead;
+    motion.phase = phase;
+    motion.other = known.from;
+    motion.otherPhase = known.fromPhase;
+    motion.share = 1 - done * done * (3 - 2 * done);
+    return motion;
+  }
+
+  prune(now: number): void {
+    for (const [id, { seen }] of this.people) {
+      if (now - seen > FADE_MEMORY_SECONDS) this.people.delete(id);
+    }
+  }
+}
+
 function only(out: Motion, clip: ClipName, phase: number): Motion {
   out.clip = clip;
   out.phase = phase;
