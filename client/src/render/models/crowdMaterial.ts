@@ -33,7 +33,8 @@ const SKIN_ANCHOR = "#include <begin_vertex>";
 const SKIN_PARS = `
 uniform highp sampler2D crowdBones;
 attribute vec4 skin;
-attribute vec3 motion;
+attribute vec4 motion;
+attribute vec3 motionOther;
 mat4 crowdBone(float bone, float row) {
   int x = int(bone) * 3;
   int y = int(row);
@@ -47,10 +48,15 @@ vec3 crowdPosed(vec3 rest, float row) {
   vec3 posed = (crowdBone(skin.x, row) * point).xyz * skin.z;
   if (skin.w > 0.0) posed += (crowdBone(skin.y, row) * point).xyz * skin.w;
   return posed;
+}
+vec3 crowdKeyed(vec3 rest, vec3 keys) {
+  return mix(crowdPosed(rest, keys.x), crowdPosed(rest, keys.y), keys.z);
 }`;
 
 const SKIN_VERTEX = `
-transformed = mix(crowdPosed(transformed, motion.x), crowdPosed(transformed, motion.y), motion.z);`;
+vec3 crowdRest = transformed;
+transformed = crowdKeyed(crowdRest, motion.xyz);
+if (motion.w > 0.0) transformed = mix(transformed, crowdKeyed(crowdRest, motionOther), motion.w);`;
 
 export const crowdBones: { value: DataTexture | null } = { value: null };
 

@@ -44,7 +44,7 @@ describe("ParkCrowd", () => {
 
     it("fills the park with every activity", () => {
       expect([...activities(people)].sort()).toEqual(
-        ["bench", "chat", "dance", "exercise", "idle", "jog", "lawn", "play", "stroll"].sort(),
+        ["bench", "chat", "dance", "exercise", "jog", "lawn", "play", "stroll"].sort(),
       );
     });
 
