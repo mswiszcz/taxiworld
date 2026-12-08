@@ -37,6 +37,7 @@ const NOOK_REACH = 8;
 const NOOK_DEPTH = 1.2;
 const NOOK_BARE = 8;
 const CAB_HALF = 3;
+const YARD_BACK = 12;
 const DEPTH_PROBE = 0.25;
 
 const treeIsland = (tree: ScatterKind): Piece[] => [
@@ -134,7 +135,8 @@ export function dressForecourts(
           if (hash2(x, y, SALT) >= KEEP * density || !site.forecourt(x, y)) continue;
           if (site.buildingAlong(px, py, nx, ny, d) !== undefined) break;
           const shop = row === 0 && site.shopNear(x, y, CAFE_REACH);
-          const pieces = recipe(hash2(x, y, SALT + 2), { yard, shop, tree });
+          const enclosed = yard && site.buildingAlong(x, y, nx, ny, YARD_BACK) !== undefined;
+          const pieces = recipe(hash2(x, y, SALT + 2), { yard: enclosed, shop, tree });
           setIsland(site, pieces, [x, y], tangent, [nx, ny]);
         }
       }

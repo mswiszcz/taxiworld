@@ -300,9 +300,26 @@ describe("open ground beside a street", () => {
 });
 
 describe("yards behind a service lane", () => {
+  const barrelsOf = (items: readonly ScatterItem[]) =>
+    ofKinds(items, ["barrel"]).filter(({ position }) => Math.abs(position[1]) > 9);
+
+  describe("without a back wall", () => {
+    it("sets no barrels", () => {
+      const items = scatterStreetLife(
+        { ...emptyScatterCity, roads: [street("service", 5)] },
+        openWorld,
+      );
+      expect(barrelsOf(items)).toEqual([]);
+    });
+  });
+
   it("stacks crates and barrels", () => {
     const items = scatterStreetLife(
-      { ...emptyScatterCity, roads: [street("service", 5)] },
+      {
+        ...emptyScatterCity,
+        roads: [street("service", 5)],
+        buildings: [block(24, 40), block(-40, -24)],
+      },
       openWorld,
     );
     const barrels = ofKinds(items, ["barrel"]).filter(({ position }) => Math.abs(position[1]) > 9);
