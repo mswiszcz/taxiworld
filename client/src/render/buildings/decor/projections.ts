@@ -23,7 +23,7 @@ export const PROJECTION_KINDS = ["bayWindow", "balcony"] as const;
 
 export type ProjectionSet = "all" | "few" | "none";
 export type ProjectionKind = (typeof PROJECTION_KINDS)[number];
-export type Railing = "iron" | "glass" | "solid";
+export type Railing = "iron" | "solid";
 
 export type Feature = "bays" | "balcony" | "none";
 export type Projection =
@@ -76,13 +76,11 @@ const TERRACE: Scheme = {
   features: ["bays", "none"],
   spare: { layout: "balconette", share: 0.35 },
 };
-const MODERN: Scheme = { features: ["balcony", "none"], balcony: "slab" };
 const SCHEMES: Partial<Record<FacadeKind, Scheme>> = {
   townhouse: TERRACE,
   brick: TERRACE,
   stucco: { features: ["balcony", "bays", "none"], balcony: "run" },
-  office: MODERN,
-  glass: MODERN,
+  office: { features: ["balcony", "none"], balcony: "slab" },
 };
 const BAKED_BALCONY: Scheme = { features: ["bays", "none"], spare: { layout: "upper", share: 1 } };
 const MANSION: Scheme = { features: ["balcony", "bays"], balcony: "stack" };
@@ -112,7 +110,6 @@ const BALUSTER = 0.03;
 const BALUSTER_STEP = 0.35;
 const PARAPET_THICKNESS = 0.1;
 const IRON = new Color("#2C3034");
-const GLASS = new Color("#52799B");
 const SOFFIT_SHADE = 0.62;
 const TOP_SHADE = 0.85;
 const BAY_PARITY = 32;
@@ -284,7 +281,6 @@ function windowRow(style: FacadeStyle, floor: number, first: number): number {
 }
 
 function railing(style: FacadeStyle): Railing {
-  if (style.kind === "glass") return "glass";
   return style.kind === "office" ? "solid" : "iron";
 }
 
@@ -483,14 +479,12 @@ function balconyQuads(
       ...balusters.flat(),
     ];
   }
-  const [thickness, color] =
-    railing === "glass" ? [RAIL_THICKNESS, GLASS] : [PARAPET_THICKNESS, wall];
-  const side = thickness / length;
+  const side = PARAPET_THICKNESS / length;
   return [
     ...slab,
-    ...box(point, [from, to], [depth - thickness, depth], [deck, top], color, PANEL_FACES),
+    ...box(point, [from, to], [depth - PARAPET_THICKNESS, depth], [deck, top], wall, PANEL_FACES),
     ...[from, to - side].flatMap((t) =>
-      box(point, [t, t + side], [0, depth - thickness], [deck, top], color, SIDE_FACES),
+      box(point, [t, t + side], [0, depth - PARAPET_THICKNESS], [deck, top], wall, SIDE_FACES),
     ),
   ];
 }

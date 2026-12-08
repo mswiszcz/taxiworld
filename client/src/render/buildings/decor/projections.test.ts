@@ -318,7 +318,7 @@ describe("planProjections", () => {
     });
   });
 
-  describe.each(["civic", "gothic"] as const)("with a %s front", (kind) => {
+  describe.each(["civic", "gothic", "glass"] as const)("with a %s front", (kind) => {
     it("draws none", () => {
       expect(plan({ style: style(kind) })).toEqual([]);
     });
@@ -401,11 +401,11 @@ const mansion = {
   plots: { plots: [plot(0.1, 0, 0.5), plot(0.1, 0.5, 1)], joints: [] },
 };
 
-const modern = (kind: "office" | "glass") => ({
-  style: { ...style(kind), windows: ATLAS_ROWS[kind] },
+const office = {
+  style: { ...style("office"), windows: ATLAS_ROWS.office },
   rows: 6,
   plots: { plots: [plot(0.1, 0, 1)], joints: [] },
-});
+};
 
 const stack = { style: { ...style("stucco"), windows: STUCCO_STACK } };
 
@@ -547,18 +547,15 @@ describe("balconies", () => {
     });
   });
 
-  describe.each([
-    ["office", "solid"],
-    ["glass", "glass"],
-  ] as const)("with an %s block", (kind, railing) => {
-    const drawn = balconies(modern(kind));
+  describe("with an office block", () => {
+    const drawn = balconies(office);
 
     it("lays slabs on the upper floors", () => {
       expect(floorsOf(drawn)).toEqual([2, 3, 4]);
     });
 
-    it(`fits ${railing} rails`, () => {
-      for (const balcony of drawn) expect(balcony.railing).toBe(railing);
+    it("fits solid rails", () => {
+      for (const { railing } of drawn) expect(railing).toBe("solid");
     });
 
     it("runs the slab along the front", () => {
@@ -589,8 +586,7 @@ describe("projectionQuads", () => {
 
   describe.each([
     ["a mansion block", mansion, 6],
-    ["an office block", modern("office"), 6],
-    ["a glass block", modern("glass"), 6],
+    ["an office block", office, 6],
   ] as const)("with %s", (_, overrides, rows) => {
     const own = balconies(overrides);
     const quads = projectionQuads(
@@ -783,7 +779,6 @@ describe.each([
   ["mansion block", 21, (s: FacadeStyle) => s.windows === ATLAS_ROWS.mansion],
   ["stucco stack", 15, (s: FacadeStyle) => s.windows === STUCCO_STACK],
   ["office tower", 45, (s: FacadeStyle) => s.kind === "office"],
-  ["glass tower", 45, (s: FacadeStyle) => s.kind === "glass"],
 ] as const)("balconies on a drawn %s", (_, height, wanted) => {
   const footprint = (offset: number): Vec2[] => [
     [offset, 10],
@@ -827,6 +822,29 @@ describe.each([
 
   it("passes the building checks", () => {
     expect(checkPieces(desktop)).toEqual([]);
+  });
+
+  it("hangs every balcony on its own wall", () => {
+    const points = (kind: PieceKind) =>
+      desktop.pieces
+        .filter((piece) => piece.kind === kind)
+        .flatMap(({ geometry }) => {
+          const position = geometry.getAttribute("position");
+          return Array.from({ length: position.count }, (_, i): [number, number, number] => [
+            position.getX(i),
+            -position.getZ(i),
+            position.getY(i),
+          ]);
+        });
+    const top = Math.max(...points("body").map(([, , h]) => h));
+    const ring = footprint(Math.min(...points("body").map(([x]) => x)));
+    for (const [x, y, h] of points("balcony")) {
+      const reach = Math.min(
+        ...ring.map((a, i) => distanceToSegment(x, y, a, ring[(i + 1) % ring.length]!)),
+      );
+      expect(reach).toBeLessThanOrEqual(DEPTH + 1e-6);
+      expect(h).toBeLessThan(top);
+    }
   });
 });
 
