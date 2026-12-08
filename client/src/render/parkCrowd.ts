@@ -55,10 +55,11 @@ interface Park {
 }
 
 export const SIT_SEAT = 0.6;
-export const BENCH_SEAT = 0.62;
+export const BENCH_SEAT = 0.54;
 export const LOOP_INSET = 8.5;
 const LAWN_MARGIN = LOOP_INSET + 2.5;
-const BENCH_BACK = -0.12;
+const LAWN_JITTER = 0.5;
+const BENCH_BACK = -0.25;
 const BENCH_PLACES = [-0.55, 0.55] as const;
 const SEAT_SPREAD = 0.75;
 const PLAY_KINDS: Partial<Record<ScatterKind, number>> = {
@@ -261,8 +262,8 @@ export class ParkCrowd {
       for (let j = j0; j * lawnSpacing < (cy + 1) * cell; j++) {
         const seed = Math.imul(i, 73_856_093) ^ Math.imul(j, 19_349_663);
         if (hash01(seed) >= lawnKeep) continue;
-        const x = (i + hash01(seed + 1) - 0.5) * lawnSpacing;
-        const y = (j + hash01(seed + 2) - 0.5) * lawnSpacing;
+        const x = (i + (hash01(seed + 1) - 0.5) * LAWN_JITTER) * lawnSpacing;
+        const y = (j + (hash01(seed + 2) - 0.5) * LAWN_JITTER) * lawnSpacing;
         const park = parks.find((index) => pointInPolygon(x, y, this.parks[index]!.ring));
         if (park === undefined || edgeDistance(x, y, this.parks[park]!.ring) < LAWN_MARGIN) {
           continue;
