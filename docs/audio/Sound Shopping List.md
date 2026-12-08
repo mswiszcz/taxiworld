@@ -8,7 +8,7 @@ tags:
 
 Every sound effect the game needs, and what to buy or make for each. Use it to judge a sound pack before purchase.
 
-Today every effect is synthesised in `client/src/audio/sound.ts` and `client/src/audio/bark.ts`. Only music is recorded ([[Music Direction]]). Recorded effects from the free GDC 2023 bundle are cut into `client/src/audio/sfx/`, but the game does not play them yet ([[#GDC 2023 import]]). The synthesised UI sounds clash with the live-band soundtrack, so they are replaced by recordings too, not retuned.
+Music is recorded ([[Music Direction]]). Recorded effects from the free GDC 2023 bundle are cut into `client/src/audio/sfx/` and play wherever a clip exists ([[#Wired in]]); the rest is still synthesised in `client/src/audio/sound.ts` and `client/src/audio/bark.ts`. The synthesised UI sounds clash with the live-band soundtrack, so they are replaced by recordings too, not retuned.
 
 ## Rule
 
@@ -25,7 +25,7 @@ Each sound is a real recording: a real car, a real object, or a real band hit. N
 | Wall, bump, spin    | `impact` kinds `wall`, `bump`, `spin`           | Car impacts at light, medium and heavy strength, metal scrapes                           |
 | Splash              | `impact` kind `splash`                          | Car driving into water                                                                   |
 | Horn                | `horn` cue, 7 garage variants (`HORN_VARIANTS`) | 7 real horns: classic car, bugle, duck call, bus, foghorn, chime, tuk-tuk                |
-| Passenger in or out | Not in the game yet                             | Car door open, close, slam                                                               |
+| Passenger in or out | `doorOpen` on pickup, `doorClose` on dropoff    | Car door open, close, slam                                                               |
 
 ## World
 
@@ -101,7 +101,7 @@ Still missing after 2023: drift screech, landing, dog, cash register, and a prop
 ## GDC 2023 import
 
 > [!warning]
-> Nobody has listened to these clips yet. The cut points were picked by analysis alone. Play every clip before it is wired into the game.
+> Nobody has listened to these clips yet. The cut points and gains were picked by analysis alone. They are wired into the game; listen in game before relying on them.
 
 ### Imported
 
@@ -122,12 +122,47 @@ Still missing after 2023: drift screech, landing, dog, cash register, and a prop
 | Meter tick   | Done, but a clock, not a taxi meter                             | `tick`                                                                                                                                                 |
 | Button click | Done                                                            | `click-1` (typewriter key), `click-2` (switch), `click-3` (light switch)                                                                               |
 
+### Wired in
+
+`client/src/audio/sfx.ts` lists the clips per event with a gain each. See [[Client#Sound effects]] for loading, fallback and the engine crossfade.
+
+| Event                                     | Plays                                                                    |
+| ----------------------------------------- | ------------------------------------------------------------------------ |
+| Engine (`drive`)                          | `engine-idle`, `-low`, `-mid`, `-high`, crossfaded by RPM                |
+| Nitro (`whoosh` cue)                      | `whoosh-nitro-1` to `-3`                                                 |
+| `impact` `wall`, `bump`, `splash`         | `impact-wall-*`, `impact-bump-*`, `splash-*`                             |
+| `crunch` `glass`, `wood`, `metal`         | `crunch-glass-*`, `crunch-wood-*`, `crunch-metal-*`                      |
+| `coin`                                    | `coin-1` to `-3`, pitch rising 6 % per streak step (8 steps at most)     |
+| `trailBonus`                              | `trail-bonus`                                                            |
+| `tick` cue                                | `tick`                                                                   |
+| `click` cue                               | `click-1` to `-3`                                                        |
+| `horn` cue, variant `classic`             | `horn-1`                                                                 |
+| Pickup, dropoff (match and school lesson) | `door-open-*` (new `doorOpen` cue), `door-close-*` (new `doorClose` cue) |
+
+Still synthesised: drift screech, landing `thud`, `impact` `spin`, the `kaching`, `fail`, `beep`, `go` and `slam` cues, `blip`, the dog bark, and the six horn variants other than `classic`.
+
+Not used yet: `horn-2`, `horn-3` (no horn variant maps to them), `engine-cv-low`, `engine-cv-high` (Crown Victoria loops; the engine uses the Cruze set only).
+
+Per-clip gain is `10^((level − clip LUFS) / 20)`. The level per event is an estimate of the synth sound it replaces, not a measurement:
+
+| Level (LUFS) | Events                           |
+| ------------ | -------------------------------- |
+| -16          | `wall`, `glass`, `wood`, `metal` |
+| -18          | `bump`, `splash`                 |
+| -20          | `horn`, `doorClose`              |
+| -22          | `doorOpen`, `trailBonus`         |
+| -24          | `coin`, `whoosh`                 |
+| -26          | `click`                          |
+| -28          | `tick`, engine loops             |
+
+Impacts and crunches also scale by their strength, as the synth did. Balance by ear and edit the levels in `sfx.ts`.
+
 ### Cut table
 
 `tools/sfx/cut_sfx.py` holds the cut table (`CUTS`). Run it with `python3 -I tools/sfx/cut_sfx.py [source-folder] [output-folder]`. The defaults are `~/Downloads/sfx/GDC2023` and `client/src/audio/sfx/`. The script is idempotent: a second run writes the same bytes.
 
 - Every clip is mono, encoded as MP3 at 128 kbps and 44.1 kHz. This matches the music settings except for the channel count: the sources are mono or close-miked, and mono halves the size.
-- Every clip is levelled to -16 LUFS integrated, with true peak capped at -1 dBTP. Most one-shots hit the cap first and come out quieter. The LUFS column gives the measured result. Short clips are measured with 1 s of silence padded after them, because the loudness meter needs 400 ms blocks. Set per-clip gains when the clips are wired in.
+- Every clip is levelled to -16 LUFS integrated, with true peak capped at -1 dBTP. Most one-shots hit the cap first and come out quieter. The LUFS column gives the measured result. Short clips are measured with 1 s of silence padded after them, because the loudness meter needs 400 ms blocks. Per-clip gains are set in `sfx.ts` ([[#Wired in]]).
 - One-shots get a 5 ms fade-in and a fade-out over the last 30 % of the clip, capped at 0.3 s.
 - Engine loops are made seamless in the file. The script reads 0.1 s of source before the cut. It trims up to 0.05 s off the end so that the end lines up in phase with that pre-roll, then crossfades the end into the pre-roll. The crossfade law follows how well the two match: linear when they match, equal-power when they do not. 0.05 s of the loop is copied before and after it. Play the loop between `loopStart` and `loopEnd`. Any decoder delay up to 0.05 s still lands inside the copies, so the seam stays clean even when a browser does not trim the MP3 encoder delay.
 - Match is the correlation between the loop end and the pre-roll (1 = same waveform). A low match means the take is noisy or drifts in pitch, so the crossfade blends noise rather than lining up cycles. The script flags a match under 0.9.

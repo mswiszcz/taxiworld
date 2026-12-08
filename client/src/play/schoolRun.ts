@@ -340,11 +340,13 @@ export class SchoolRun {
         return;
       case "pickup":
         sound.cue("horn");
+        sound.cue("doorOpen");
         effects.pickupBurst(x, y, z);
         buzz(BUZZ_SHORT);
         return;
       case "dropoff":
         sound.cue("kaching");
+        sound.cue("doorClose");
         effects.dropoffBurst(x, y, z);
         buzz(BUZZ_LONG);
         return;

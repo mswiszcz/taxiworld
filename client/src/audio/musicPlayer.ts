@@ -10,6 +10,7 @@ import {
   type MusicScene,
   type SongRole,
 } from "./musicDirector.ts";
+import { SFX_URLS } from "./sfx.ts";
 import {
   MUSIC,
   type ClipEntry,
@@ -486,6 +487,7 @@ export class MusicPlayer {
     const urls = [
       ...this.catalogue.songs.map((song) => song.url),
       ...this.clips().map(([, clip]) => clip.url),
+      ...SFX_URLS,
     ];
     await pruneMusicCache(urls).catch(() => undefined);
   }

@@ -894,7 +894,17 @@ The roster carries each cab's effective build as a short string (`RosterEntry.bu
 
 ## Audio
 
-A WebAudio sawtooth through a low-pass filter hums with speed; tips, pickups, dropoffs, parcels, items and poaches play short blips. The music is recorded clips, see [[#Music]]. The pause menu's Sound option toggles mute through `audioEngine`. The effective mute is the player's toggle or an ad playing (`MuteSources { player, ad }` in `audio/mute.ts`, held by `AudioEngine`). Only the player's own choice is saved. The toast says "Sound off" or "Sound on".
+`Sound` (`audio/sound.ts`) plays the effects. Recorded clips play where they exist, synthesis covers the rest ([[#Sound effects]], [[Sound Shopping List#Wired in]]). Tips, parcels, items and poaches play short synth blips. The music is recorded clips, see [[#Music]]. The pause menu's Sound option toggles mute through `audioEngine`. The effective mute is the player's toggle or an ad playing (`MuteSources { player, ad }` in `audio/mute.ts`, held by `AudioEngine`). Only the player's own choice is saved. The toast says "Sound off" or "Sound on".
+
+### Sound effects
+
+**Clips.** `audio/sfx.ts` holds the clip table: per event (`SfxId`) a list of variants, each a URL from `audio/sfx/*.mp3` (an eager `import.meta.glob` with `?url`) and a gain from the clip's measured LUFS and a target level. `ENGINE_LOOPS` adds the four Cruze engine loops with their RPM and `loopStart`/`loopEnd`.
+
+**Loading.** `sfxBank` (`SfxBank`) is one app-wide bank. The first `Sound` calls `warm()`; once the engine is ready (first gesture) the bank fetches every clip through `cachedMusic` (same IndexedDB cache as the music) and decodes it. A failed fetch or decode logs a warning and leaves that clip out. `MusicPlayer`'s prune keeps `SFX_URLS`.
+
+**Playback.** Each effect asks the bank for a decoded variant at random, never the same one twice in a row when there are two or more. The clip plays on the `sfx` bus at its gain × the effect's strength. Until a clip is decoded, or when it failed, the effect plays its old synth sound; the door cues have no synth and stay silent. Coins set `playbackRate` to the streak pitch; wall, bump and splash use the ±8 % random pitch as `playbackRate`. The `classic` horn plays `horn-1` and ducks the music for the clip's length; other variants stay synthesised.
+
+**Engine.** Until all four engine loops are decoded, the old sawtooth engine runs. On the first `drive` after that, `Sound` stops the oscillators and starts the four loops, each on its own gain into the engine gain, into `master`. Every frame the `Gearbox` RPM (0–1) maps to 820–4200 rpm, × 1.12 airborne. `engineMix` finds the two loops around that RPM and weights them equal-power (cos and sin of the position between them); the others are silent. Each loop's `playbackRate` is RPM / the loop's RPM. Throttle and RPM set the engine gain as before (0.55 + 0.45 × throttle, × 0.6 + 0.6 × rpm).
 
 ### Music
 

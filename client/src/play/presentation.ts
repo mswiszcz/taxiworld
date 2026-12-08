@@ -112,6 +112,7 @@ export class Presentation {
     );
     this.moments.punch(time);
     this.sound.cue("horn");
+    this.sound.cue("doorOpen");
   }
 
   dropoff(time: number, result: DropoffResult, anchor: PlateAnchor, stampLine?: string): void {
@@ -126,6 +127,7 @@ export class Presentation {
     );
     this.moments.punch(time);
     this.sound.cue("kaching");
+    this.sound.cue("doorClose");
   }
 
   mission(time: number, text: string, reward: number): void {

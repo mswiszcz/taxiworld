@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AudioEngine } from "./audioEngine.ts";
 import { pruneMusicCache } from "./musicCache.ts";
 import { MusicPlayer } from "./musicPlayer.ts";
+import { SFX_URLS } from "./sfx.ts";
 import type { MusicCatalogue, StingId } from "./tracks.ts";
 
 vi.mock("./musicCache.ts", () => ({
@@ -854,6 +855,7 @@ describe("MusicPlayer warm", () => {
         "song/s2",
         "loop/panic",
         ...STING_IDS.map((id) => `sting/${id}`),
+        ...SFX_URLS,
       ].sort(),
     );
   });
