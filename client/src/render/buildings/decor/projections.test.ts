@@ -37,6 +37,8 @@ const RING: Vec2[] = [
 ];
 const RISE = 0.18;
 const DEPTH = 0.45;
+const BALCONY = 1.2;
+const BALCONETTE = 0.6;
 
 const style = (kind: FacadeKind): FacadeStyle => ({
   kind,
@@ -465,11 +467,24 @@ describe("balconies", () => {
   describe("with a brick terrace", () => {
     const drawn = balconies();
 
-    it("puts shallow ones on the first floor", () => {
+    it("puts small ones on the first floor", () => {
       for (const { low, depth } of drawn) {
         expect(low).toBeCloseTo(3.5 + RISE);
-        expect(depth).toBeLessThan(DEPTH);
+        expect(depth).toBe(BALCONETTE);
       }
+    });
+
+    it("braces each with brackets", () => {
+      for (const { brackets } of drawn) expect(brackets.length).toBeGreaterThanOrEqual(2);
+    });
+
+    describe("with shops below", () => {
+      it("leaves the brackets off", () => {
+        const slice = { ...frame().slice, grid: grid(3, 4.2) };
+        const shopped = balconies({ slice, style: { ...style("brick"), shops: true } });
+        expect(shopped.length).toBeGreaterThan(0);
+        for (const { brackets } of shopped) expect(brackets).toEqual([]);
+      });
     });
 
     it("keeps off the portico", () => {
@@ -490,6 +505,33 @@ describe("balconies", () => {
 
   describe("with a mansion block", () => {
     const drawn = balconies(mansion);
+    const kerb = (edge: number) => ({
+      near: (_: number, y: number, reach: number) => -y + reach > edge,
+    });
+
+    it("reaches well out", () => {
+      for (const { depth } of drawn) expect(depth).toBe(BALCONY);
+    });
+
+    describe("with a narrow pavement", () => {
+      it("shrinks to fit", () => {
+        const narrow = balconies({ ...mansion, roads: kerb(2.1) });
+        expect(narrow.length).toBe(drawn.length);
+        for (const { depth } of narrow) expect(depth).toBe(1);
+      });
+    });
+
+    it("never reaches over the road edge", () => {
+      for (const pavement of [0.5, 1, 1.5, 2, 2.5, 3])
+        for (const { depth } of balconies({ ...mansion, roads: kerb(pavement) }))
+          expect(depth).toBeLessThan(pavement);
+    });
+
+    describe("with a pavement too narrow for any", () => {
+      it("skips them", () => {
+        expect(balconies({ ...mansion, roads: kerb(1.7) })).toEqual([]);
+      });
+    });
 
     it("stacks them up to the floor below the top", () => {
       expect(floorsOf(drawn)).toEqual([1, 2, 3, 4]);
@@ -581,7 +623,7 @@ describe("projectionQuads", () => {
     expect(bays).toBeGreaterThan(0);
     expect(balconies).toBeGreaterThan(0);
     expect(count(drawn.bayWindow) / bays).toBeLessThanOrEqual(150);
-    expect(count(drawn.balcony) / balconies).toBeLessThanOrEqual(150);
+    expect(count(drawn.balcony) / balconies).toBeLessThanOrEqual(300);
   });
 
   describe.each([
@@ -595,23 +637,27 @@ describe("projectionQuads", () => {
       own,
     ).balcony;
 
-    it("keeps each balcony under 150 triangles", () => {
+    it("keeps each balcony under 300 triangles", () => {
       const count = quads.reduce((sum, { corners }) => sum + triangles(corners.length), 0);
       expect(own.length).toBeGreaterThan(0);
-      expect(count / own.length).toBeLessThanOrEqual(150);
+      expect(count / own.length).toBeLessThanOrEqual(300);
     });
 
     it("projects no further than its depth", () => {
       for (const { corners } of quads)
         for (const [x, , z] of corners)
-          expect(distanceToSegment(x, -z, RING[0]!, RING[1]!)).toBeLessThanOrEqual(DEPTH + 1e-9);
+          expect(distanceToSegment(x, -z, RING[0]!, RING[1]!)).toBeLessThanOrEqual(BALCONY + 1e-9);
     });
   });
 
   it("projects no further than its depth", () => {
-    for (const { corners } of [...drawn.bayWindow, ...drawn.balcony])
-      for (const [x, , z] of corners)
-        expect(distanceToSegment(x, -z, RING[0]!, RING[1]!)).toBeLessThanOrEqual(DEPTH + 1e-9);
+    const reach = (quads: typeof drawn.balcony, depth: number) => {
+      for (const { corners } of quads)
+        for (const [x, , z] of corners)
+          expect(distanceToSegment(x, -z, RING[0]!, RING[1]!)).toBeLessThanOrEqual(depth + 1e-9);
+    };
+    reach(drawn.bayWindow, DEPTH);
+    reach(drawn.balcony, BALCONY);
   });
 
   describe("with storey bands on the wall", () => {
@@ -824,25 +870,32 @@ describe.each([
     expect(checkPieces(desktop)).toEqual([]);
   });
 
+  const points = (kind: PieceKind) =>
+    desktop.pieces
+      .filter((piece) => piece.kind === kind)
+      .flatMap(({ geometry }) => {
+        const position = geometry.getAttribute("position");
+        return Array.from({ length: position.count }, (_, i): [number, number, number] => [
+          position.getX(i),
+          -position.getZ(i),
+          position.getY(i),
+        ]);
+      });
+
+  it("keeps off the carriageway", () => {
+    const carriageway = 4 + 8 / 2;
+    expect(points("balcony").length).toBeGreaterThan(0);
+    for (const [, y] of points("balcony")) expect(y).toBeGreaterThan(carriageway);
+  });
+
   it("hangs every balcony on its own wall", () => {
-    const points = (kind: PieceKind) =>
-      desktop.pieces
-        .filter((piece) => piece.kind === kind)
-        .flatMap(({ geometry }) => {
-          const position = geometry.getAttribute("position");
-          return Array.from({ length: position.count }, (_, i): [number, number, number] => [
-            position.getX(i),
-            -position.getZ(i),
-            position.getY(i),
-          ]);
-        });
     const top = Math.max(...points("body").map(([, , h]) => h));
     const ring = footprint(Math.min(...points("body").map(([x]) => x)));
     for (const [x, y, h] of points("balcony")) {
       const reach = Math.min(
         ...ring.map((a, i) => distanceToSegment(x, y, a, ring[(i + 1) % ring.length]!)),
       );
-      expect(reach).toBeLessThanOrEqual(DEPTH + 1e-6);
+      expect(reach).toBeLessThanOrEqual(BALCONY + 1e-6);
       expect(h).toBeLessThan(top);
     }
   });

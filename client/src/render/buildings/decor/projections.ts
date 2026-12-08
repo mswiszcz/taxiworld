@@ -28,7 +28,7 @@ export type Railing = "iron" | "solid";
 export type Feature = "bays" | "balcony" | "none";
 export type Projection =
   | (KeepOut & { kind: "bayWindow"; facade: [number, number] })
-  | (KeepOut & { kind: "balcony"; depth: number; railing: Railing });
+  | (KeepOut & { kind: "balcony"; depth: number; railing: Railing; brackets: number[] });
 
 export interface ProjectionPlan {
   projections: Projection[];
@@ -64,12 +64,13 @@ interface Scheme {
 
 interface LayoutRule {
   floors: (first: number, top: number) => number[];
-  depth: number;
+  depths: readonly number[];
   reach: "window" | "bay" | "run";
 }
 
 const PROJECTION_DEPTH = 0.45;
-const BALCONETTE_DEPTH = 0.3;
+const BALCONY_DEPTHS = [1.2, 1, 0.8] as const;
+const BALCONETTE_DEPTHS = [0.6, 0.45] as const;
 const FIRST_FLOOR_REACH = 7.5;
 
 const TERRACE: Scheme = {
@@ -87,14 +88,15 @@ const MANSION: Scheme = { features: ["balcony", "bays"], balcony: "stack" };
 const span = (from: number, to: number) =>
   Array.from({ length: Math.max(0, to - from + 1) }, (_, k) => from + k);
 const LAYOUTS: Record<Layout, LayoutRule> = {
-  run: { floors: (first) => [first], depth: PROJECTION_DEPTH, reach: "run" },
-  stack: { floors: (first, top) => span(first, top), depth: PROJECTION_DEPTH, reach: "bay" },
-  balconette: { floors: (first) => [first], depth: BALCONETTE_DEPTH, reach: "window" },
-  upper: { floors: (first) => [first + 1], depth: BALCONETTE_DEPTH, reach: "window" },
-  slab: { floors: (first, top) => span(first + 1, top), depth: PROJECTION_DEPTH, reach: "run" },
+  run: { floors: (first) => [first], depths: BALCONY_DEPTHS, reach: "run" },
+  stack: { floors: (first, top) => span(first, top), depths: BALCONY_DEPTHS, reach: "bay" },
+  balconette: { floors: (first) => [first], depths: BALCONETTE_DEPTHS, reach: "window" },
+  upper: { floors: (first) => [first + 1], depths: BALCONETTE_DEPTHS, reach: "window" },
+  slab: { floors: (first, top) => span(first + 1, top), depths: BALCONY_DEPTHS, reach: "run" },
 };
 const FEW_FLOORS = 2;
 const KERB_GAP = 0.2;
+const BALCONY_KERB_GAP = 1;
 const SAMPLE = 0.25;
 const RUN = 2;
 const BAY_STOREYS = 2;
@@ -103,12 +105,17 @@ const WINDOW_MARGIN = 0.12;
 const END_GAP = 0.16;
 const JOINT_GAP = 1;
 const MIN_BALCONY = 3;
-const SLAB = 0.15;
+const SLAB = 0.2;
 const RAIL = 0.85;
 const RAIL_THICKNESS = 0.05;
 const BALUSTER = 0.03;
 const BALUSTER_STEP = 0.35;
 const PARAPET_THICKNESS = 0.1;
+const BRACKET_INSET = 0.08;
+const BRACKET_WIDTH = 0.14;
+const BRACKET_DROP = 0.45;
+const BRACKET_THICKNESS = 0.16;
+const BRACKET_REACH = 0.6;
 const IRON = new Color("#2C3034");
 const SOFFIT_SHADE = 0.62;
 const TOP_SHADE = 0.85;
@@ -203,6 +210,7 @@ function clear(
   [low, high]: Span,
   splayed: boolean,
   depth = PROJECTION_DEPTH,
+  kerb = KERB_GAP,
 ): boolean {
   const { slice, exposure, keepOuts, roads, footprints, own } = frame;
   const { stretches, length } = exposure[edge]!;
@@ -233,7 +241,7 @@ function clear(
     const x = a[0] + dx * t * length + dy * out;
     const y = a[1] + dy * t * length - dx * out;
     return (
-      roads.near(x, y, KERB_GAP) ||
+      roads.near(x, y, kerb) ||
       [...footprints.near(x, y, 0)].some((other) => other !== own && pointInPolygon(x, y, other))
     );
   });
@@ -293,7 +301,7 @@ function balconies(
   low: number,
 ): Projection[] {
   const { slice, style, exposure } = frame;
-  const { depth, reach } = LAYOUTS[layout];
+  const { depths, reach } = LAYOUTS[layout];
   const frontage = frame.frontage ?? frontageBays(slice.ring, slice.edges, style.windows, exposure);
   const high = low + SLAB + RAIL;
   const windows = BAY_WINDOWS[windowRow(style, floor, first)] ?? [];
@@ -338,13 +346,22 @@ function balconies(
     const door = floor === first && !style.shops ? porticoSpan(frontage[edge]!, style) : undefined;
     const cutBefore = slice.edges[(edge - 1 + n) % n]!.kind === "cut";
     const cutAfter = slice.edges[(edge + 1) % n]!.kind === "cut";
+    const rail = railing(style);
+    const braced = rail === "iron" && !(floor === first && style.shops);
+    const under = braced ? low - BRACKET_DROP : low;
+    const inset = BRACKET_INSET / length;
     return pieces.flatMap(([from, to]): Projection[] => {
       if (reach === "run" && (to - from) * length < MIN_BALCONY - FIT) return [];
       if (cutBefore && from * length < JOINT_GAP) return [];
       if (cutAfter && (1 - to) * length < JOINT_GAP) return [];
       if (door && door[0] < to && door[1] > from) return [];
-      if (!clear(frame, edge, [from, to], [low, high], false, depth)) return [];
-      return [{ kind: "balcony", edge, from, to, low, high, depth, railing: railing(style) }];
+      const depth = depths.find((reach) =>
+        clear(frame, edge, [from, to], [under, high], false, reach, BALCONY_KERB_GAP),
+      );
+      if (depth === undefined) return [];
+      const joints = bays.map(([start]) => start).filter((t) => t > from + FIT && t < to - FIT);
+      const brackets = braced ? [from + inset, ...joints, to - inset] : [];
+      return [{ kind: "balcony", edge, from, to, low, high, depth, railing: rail, brackets }];
     });
   });
 }
@@ -432,15 +449,15 @@ type Face = "start" | "front" | "end" | "back" | "top" | "bottom";
 
 const BAR_FACES: readonly Face[] = ["start", "front", "end", "top", "bottom"];
 const RAIL_FACES: readonly Face[] = ["front", "top", "bottom"];
-const START_FACES: readonly Face[] = ["start", "top"];
-const END_FACES: readonly Face[] = ["end", "top"];
+const RETURN_FACES: readonly Face[] = ["start", "end", "top"];
+const POST_FACES: readonly Face[] = ["start", "end"];
 const BALUSTER_FACES: readonly Face[] = ["front"];
 const PANEL_FACES: readonly Face[] = ["start", "front", "end", "top"];
 const SIDE_FACES: readonly Face[] = ["start", "end", "top"];
 
 function balconyQuads(
   point: (t: number, out: number) => Vec2,
-  { from, to, low, depth, railing }: Extract<Projection, { kind: "balcony" }>,
+  { from, to, low, depth, railing, brackets }: Extract<Projection, { kind: "balcony" }>,
   length: number,
   trim: Color,
   wall: Color,
@@ -451,32 +468,41 @@ function balconyQuads(
   if (railing === "iron") {
     const bar = RAIL_THICKNESS / length;
     const rail = top - RAIL_THICKNESS;
+    const back = depth - RAIL_THICKNESS;
     const count = Math.max(1, Math.round(((to - from) * length) / BALUSTER_STEP));
     const half = BALUSTER / length / 2;
-    const balusters = Array.from({ length: count + 1 }, (_, k) => {
+    const front = Array.from({ length: count + 1 }, (_, k) => {
       const t = Math.min(to - half, Math.max(from + half, from + ((to - from) * k) / count));
       return box(
         point,
         [t - half, t + half],
-        [depth - RAIL_THICKNESS, depth - RAIL_THICKNESS + BALUSTER],
+        [back, back + BALUSTER],
         [deck, rail],
         IRON,
         BALUSTER_FACES,
       );
     });
+    const posts = Math.max(1, Math.round(back / BALUSTER_STEP));
+    const sides = [from, to - bar].flatMap((t) => [
+      ...box(point, [t, t + bar], [0, back], [rail, top], IRON, RETURN_FACES),
+      ...Array.from({ length: posts - 1 }, (_, k) => {
+        const out = (back * (k + 1)) / posts;
+        return box(
+          point,
+          [t, t + bar],
+          [out - BALUSTER / 2, out + BALUSTER / 2],
+          [deck, rail],
+          IRON,
+          POST_FACES,
+        );
+      }).flat(),
+    ]);
     return [
       ...slab,
-      ...box(point, [from, to], [depth - RAIL_THICKNESS, depth], [rail, top], IRON, RAIL_FACES),
-      ...box(
-        point,
-        [from, from + bar],
-        [0, depth - RAIL_THICKNESS],
-        [rail, top],
-        IRON,
-        START_FACES,
-      ),
-      ...box(point, [to - bar, to], [0, depth - RAIL_THICKNESS], [rail, top], IRON, END_FACES),
-      ...balusters.flat(),
+      ...box(point, [from, to], [back, depth], [rail, top], IRON, RAIL_FACES),
+      ...sides,
+      ...front.flat(),
+      ...brackets.flatMap((t) => bracket(point, t, length, depth, low, trim)),
     ];
   }
   const side = PARAPET_THICKNESS / length;
@@ -487,6 +513,79 @@ function balconyQuads(
       box(point, [t, t + side], [0, depth - PARAPET_THICKNESS], [deck, top], wall, SIDE_FACES),
     ),
   ];
+}
+
+function bracket(
+  point: (t: number, out: number) => Vec2,
+  t: number,
+  length: number,
+  depth: number,
+  low: number,
+  trim: Color,
+): Quad[] {
+  const half = BRACKET_WIDTH / length / 2;
+  const reach = depth * BRACKET_REACH;
+  const wallLow = low - BRACKET_DROP;
+  const at = (along: number, out: number, h: number): [number, number, number] => {
+    const [x, y] = point(along, out);
+    return [x, h, -y];
+  };
+  const [a, b] = [point(0, 0), point(1, 0)];
+  const along: [number, number, number] = [b[0] - a[0], 0, a[1] - b[1]];
+  const [t0, t1] = [t - half, t + half];
+  const side = (s: number) => [
+    at(s, 0, wallLow),
+    at(s, reach, low - BRACKET_THICKNESS),
+    at(s, reach, low),
+    at(s, 0, wallLow + BRACKET_THICKNESS),
+  ];
+  const faces: [[number, number, number][], [number, number, number]][] = [
+    [side(t0), [-along[0], 0, -along[2]]],
+    [side(t1), along],
+    [
+      [
+        at(t0, 0, wallLow),
+        at(t1, 0, wallLow),
+        at(t1, reach, low - BRACKET_THICKNESS),
+        at(t0, reach, low - BRACKET_THICKNESS),
+      ],
+      [0, -1, 0],
+    ],
+    [
+      [
+        at(t0, 0, wallLow + BRACKET_THICKNESS),
+        at(t1, 0, wallLow + BRACKET_THICKNESS),
+        at(t1, reach, low),
+        at(t0, reach, low),
+      ],
+      [0, 1, 0],
+    ],
+  ];
+  return faces.map(([corners, normal]): Quad => ({
+    corners: facing(corners, normal),
+    uv: FLAT_UV,
+    color: trim.clone().multiplyScalar(normal[1] < 0 ? SOFFIT_SHADE : 1),
+    facade: PLAIN,
+    surface: WALL_SURFACE.plain,
+  }));
+}
+
+function facing(
+  corners: [number, number, number][],
+  [nx, ny, nz]: [number, number, number],
+): [number, number, number][] {
+  const [p, q, r] = corners as [
+    [number, number, number],
+    [number, number, number],
+    [number, number, number],
+  ];
+  const u = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+  const v = [r[0] - p[0], r[1] - p[1], r[2] - p[2]];
+  const dot =
+    (u[1]! * v[2]! - u[2]! * v[1]!) * nx +
+    (u[2]! * v[0]! - u[0]! * v[2]!) * ny +
+    (u[0]! * v[1]! - u[1]! * v[0]!) * nz;
+  return dot >= 0 ? corners : [...corners].reverse();
 }
 
 function upright(p: Vec2, q: Vec2, low: number, high: number): Pick<Quad, "corners"> {
