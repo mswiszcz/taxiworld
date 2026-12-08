@@ -80,6 +80,7 @@ import {
   type ShopSite,
 } from "./buildings/decor/shopLayout.ts";
 import { bodyQuads } from "./buildings/decor/walls.ts";
+import { streetTrims, type TrimPlacement } from "./buildings/decor/streetTrims.ts";
 import { gableCopings, type Gable } from "./buildings/decor/gables.ts";
 import {
   CORNICE,
@@ -255,6 +256,7 @@ export interface CityDetail {
   projections: ProjectionSet;
   roadSpan: number;
   waterfront: WaterfrontStyle;
+  trims: boolean;
 }
 
 export const FULL_DETAIL: CityDetail = {
@@ -267,6 +269,7 @@ export const FULL_DETAIL: CityDetail = {
   projections: "all",
   roadSpan: ROAD_SPAN,
   waterfront: "full",
+  trims: true,
 };
 
 export interface BuildingDecor {
@@ -314,6 +317,7 @@ export interface SliceRing {
 
 export interface CityGeometry {
   buildingChunks: BufferGeometry[];
+  trims: readonly TrimPlacement[];
   wallAdMounts: ReadonlyMap<number, WallAdMount>;
   drawnTops: ReadonlyMap<number, number>;
   sliceRings: readonly SliceRing[];
@@ -333,7 +337,7 @@ export interface CityGeometry {
 
 export function buildCityGeometry(
   city: Pick<CityData, "buildings" | "roads" | "areas"> &
-    Partial<Pick<CityData, "props" | "adSlots" | "bounds">>,
+    Partial<Pick<CityData, "props" | "adSlots" | "bounds" | "origin">>,
   surface: CitySurface,
   decor: BuildingDecor = {},
 ): CityGeometry {
@@ -354,6 +358,7 @@ export function buildCityGeometry(
     skipped,
     ceilings,
     city.adSlots,
+    city.origin,
   );
   const buildingPolys = new PolygonGrid(
     city.buildings.flatMap((b, i) => (skipped.has(i) ? [] : [b.footprint])),
@@ -406,6 +411,7 @@ export function buildCityGeometry(
       : { banks: undefined, bankPaving: undefined, parapetRuns: [] };
   return {
     buildingChunks: buildings.chunks,
+    trims: buildings.trims,
     wallAdMounts: buildings.wallAdMounts,
     drawnTops: buildings.drawnTops,
     shops: buildings.shops,
@@ -764,6 +770,7 @@ interface Exposure {
 
 interface SliceDrawing {
   parts: BufferGeometry[];
+  trims: TrimPlacement[];
   recent: Feature[];
   gables: Gable[];
   outline: RoofLine;
@@ -914,7 +921,19 @@ function sliceParts(
     roofed: roof !== undefined,
     record,
   };
-  return { parts, recent: run, gables: roof?.gables ?? [], outline, exposure };
+  const trims =
+    detail.trims && !slice.undercroft
+      ? streetTrims({
+          slice: fronts,
+          exposure: exposed,
+          style,
+          frontage,
+          keepOuts: [...keepOuts, ...projections],
+          cornice: corniced ? { spans: corniceSpans, base: top - attic } : undefined,
+          groundAt: heightAt,
+        })
+      : [];
+  return { parts, trims, recent: run, gables: roof?.gables ?? [], outline, exposure };
 }
 
 function crownExposedWalls(
@@ -1447,8 +1466,10 @@ function buildBuildingChunks(
   skipped: ReadonlySet<number> = new Set(decor.hidden),
   ceilings: ReadonlyMap<number, number> = new Map(),
   adSlots: CityData["adSlots"] = [],
+  origin?: CityData["origin"],
 ): {
   chunks: BufferGeometry[];
+  trims: TrimPlacement[];
   drawnTops: Map<number, number>;
   sliceRings: SliceRing[];
   wallAdMounts: ReadonlyMap<number, WallAdMount>;
@@ -1476,6 +1497,7 @@ function buildBuildingChunks(
     restyled: decor.restyled,
     ceilings,
     cutouts: decor.cutouts,
+    origin,
   });
   const wallAdMounts = mountWallAds(adSlots, env.slices);
   const context: BuildingContext = {
@@ -1507,6 +1529,7 @@ function buildBuildingChunks(
   );
   const shopfronts = planShopfronts(env, context.roads, buildings, footprints, frontage);
   const runs = new Map<number, Feature[]>();
+  const trims: TrimPlacement[] = [];
   for (const slice of env.slices) {
     const index = slice.building;
     const outline: SliceOutline = { id: slice.id, ring: slice.ring };
@@ -1531,6 +1554,7 @@ function buildBuildingChunks(
       sliceFrontage,
     );
     runs.set(index, drawing.recent);
+    trims.push(...drawing.trims);
     const copings = gableCopings(slice, drawing.gables, exposed.get(slice.id)!, env.slices);
     for (const geometry of copings)
       record?.(index, { kind: "gableCoping", geometry, slice: outline });
@@ -1550,6 +1574,7 @@ function buildBuildingChunks(
   }
   return {
     chunks: [...chunks.values()].flatMap((parts) => mergeAndDispose(parts) ?? []),
+    trims,
     drawnTops: env.tops,
     wallAdMounts,
     sliceRings: env.slices.map(({ building, ring }) => ({ building, ring })),

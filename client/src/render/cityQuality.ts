@@ -2,6 +2,7 @@ import type { AmbienceOptions } from "./ambience.ts";
 import { FULL_DETAIL, type CityDetail } from "./cityGeometry.ts";
 import type { QualityProfile } from "./quality.ts";
 import type { OutskirtRoofs } from "./skyline.ts";
+import type { TrimPiece } from "./buildings/decor/streetTrims.ts";
 
 export interface CityQuality {
   detail: CityDetail;
@@ -9,6 +10,7 @@ export interface CityQuality {
   piers: number;
   scatterRadius: number;
   treeLodDistance: number;
+  trimReach: Record<TrimPiece, number>;
   outskirts: number;
   outskirtRoofs: OutskirtRoofs;
   ambience: Omit<AmbienceOptions, "horizon">;
@@ -23,6 +25,7 @@ export const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
     piers: 3,
     scatterRadius: 300,
     treeLodDistance: 80,
+    trimReach: { trim_portico: 80, trim_modillions: 40 },
     outskirts: 650,
     outskirtRoofs: { detail: SHAPED_ROOFS, reach: 250 },
     ambience: { boats: 6, flocks: 5 },
@@ -38,11 +41,13 @@ export const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
       projections: "bays",
       roadSpan: 3.5,
       waterfront: "full",
+      trims: true,
     },
     density: 0.6,
     piers: 2,
     scatterRadius: 240,
     treeLodDistance: 50,
+    trimReach: { trim_portico: 45, trim_modillions: 25 },
     outskirts: 450,
     outskirtRoofs: { detail: SHAPED_ROOFS, reach: 120 },
     ambience: { boats: 4, flocks: 3 },
@@ -58,11 +63,13 @@ export const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
       projections: "none",
       roadSpan: 5,
       waterfront: "plain",
+      trims: false,
     },
     density: 0.35,
     piers: 2,
     scatterRadius: 170,
     treeLodDistance: 30,
+    trimReach: { trim_portico: 0, trim_modillions: 0 },
     outskirts: 300,
     outskirtRoofs: {
       detail: { cornices: true, roofShapes: false, roofDetail: false, chimneys: 0 },

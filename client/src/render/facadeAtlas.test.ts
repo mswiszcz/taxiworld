@@ -52,11 +52,25 @@ describe("bayLayout", () => {
     });
 
     it("crops one bay around a window", () => {
-      expect(bayLayout(3, ATLAS_ROWS.sash)).toEqual({ length: 3, bays: 1, width: 4, margin: -0.5 });
+      const layout = bayLayout(2.2, ATLAS_ROWS.sash);
+      expect({ ...layout, margin: +layout.margin.toFixed(9) }).toEqual({
+        length: 2.2,
+        bays: 1,
+        width: 4,
+        margin: 0.1,
+      });
     });
 
     it("keeps a facet too short plain", () => {
-      expect(bayLayout(2.4, ATLAS_ROWS.sash).bays).toBe(0);
+      expect(bayLayout(1.6, ATLAS_ROWS.sash).bays).toBe(0);
+    });
+
+    it("snaps a near-zero crop margin", () => {
+      expect(bayLayout(2.06, ATLAS_ROWS.sash).margin).toBe(0);
+    });
+
+    it("centres a wider crop on the bay", () => {
+      expect(bayLayout(3, ATLAS_ROWS.sash)).toEqual({ length: 3, bays: 1, width: 4, margin: -0.5 });
     });
 
     it("crops no row without a centred window", () => {

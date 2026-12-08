@@ -2,7 +2,7 @@ import type { Vec2 } from "@taxiworld/shared";
 import { direction } from "../cityMath.ts";
 import {
   BAY_METRES,
-  WINDOW_OPENINGS,
+  BAY_WINDOWS,
   bayEdge,
   bayLayout,
   wallU,
@@ -126,17 +126,27 @@ function layRun(
   const total = offsets.at(-1)! + lengths[run.at(-1)!]!;
   const joints = offsets.slice(1);
   const base = bayLayout(total, row);
-  const opening = (row === undefined ? undefined : WINDOW_OPENINGS[row]) ?? base.width;
+  const windows = (row === undefined ? undefined : BAY_WINDOWS[row]) ?? [
+    [BAY_METRES / 2, BAY_METRES / 2],
+  ];
   const place = (shift: number) => {
     const layout = { ...base, margin: base.margin + shift };
     const { width, margin } = layout;
+    const scale = width / BAY_METRES;
     const bays: Span[] = [];
     for (let k = Math.floor(-margin / width); k < Math.ceil((total - margin) / width); k++) {
-      const centre = margin + (k + 0.5) * width;
-      const [low, high] = [centre - opening / 2, centre + opening / 2];
-      if (low < -EPSILON || high > total + EPSILON) continue;
-      const crossed = joints.filter((joint) => joint > low + EPSILON && joint < high - EPSILON);
-      if (crossed.length > 1) continue;
+      const start = margin + k * width;
+      const spans = windows.map(([c, half]) => [
+        start + (c - half) * scale,
+        start + (c + half) * scale,
+      ]);
+      if (spans.some(([low, high]) => low! < -EPSILON || high! > total + EPSILON)) continue;
+      const torn = spans.some(
+        ([low, high]) =>
+          joints.filter((joint) => joint > low! + EPSILON && joint < high! - EPSILON).length > 1,
+      );
+      if (torn) continue;
+      const centre = start + width / 2;
       bays.push([Math.max(0, centre - width / 2), Math.min(total, centre + width / 2)]);
     }
     return { layout, bays };

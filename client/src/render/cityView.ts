@@ -92,6 +92,8 @@ import {
 import { SIGNAL_LAMPS } from "./signals.ts";
 import { Smashables, SMASHABLE_MODELS } from "./smashables.ts";
 import { StreetLife } from "./streetLife.ts";
+import { StreetTrimView } from "./buildings/streetTrimView.ts";
+import { TRIM_PIECES } from "./buildings/decor/streetTrims.ts";
 import { waterfrontProps, type WaterfrontProp } from "./waterfrontProps.ts";
 import { buildTerrainGeometry, meshHeight, waterSurfaceLevel } from "./terrainGeometry.ts";
 import { hazardTexture, waterTexture } from "./textures.ts";
@@ -118,6 +120,7 @@ export const CITY_MODELS: readonly string[] = [
   "fountain",
   "palace_pinnacle",
   ...WATERFRONT_MODELS,
+  ...TRIM_PIECES,
   ...SCHOOL_MODELS,
 ];
 
@@ -200,6 +203,7 @@ export class CityView {
   private readonly landmarks: LandmarkView;
   private readonly shortcuts: ShortcutMarkers;
   readonly streetLife: StreetLife;
+  private readonly trims: StreetTrimView;
   private readonly ambience: Ambience;
 
   constructor(
@@ -583,6 +587,19 @@ export class CityView {
     this.root.add(this.streetLife.root);
 
     const bakeOne = ownsAssets ? bakeSingle : cachedBakeSingle;
+    const trimGeometries = new Map(
+      TRIM_PIECES.flatMap((piece) => {
+        const model = models.get(piece);
+        return model ? [[piece, bakeOne(model)] as const] : [];
+      }),
+    );
+    if (ownsAssets) this.owned.push(...trimGeometries.values());
+    this.trims = new StreetTrimView(
+      trimGeometries,
+      pack?.trims ?? geometry!.trims,
+      settings.trimReach,
+    );
+    this.root.add(this.trims.root);
     const ambientGeometries = new Map<string, BufferGeometry>();
     for (const name of AMBIENT_MODELS) {
       const model = models.get(name);
@@ -647,6 +664,7 @@ export class CityView {
     this.water.offset.set(time * 0.022, time * 0.008);
     this.landmarks.animate(time);
     this.streetLife.update(camera);
+    this.trims.update(camera);
     this.streetLife.cycleSignals(time);
     this.ambience.update(time);
   }
@@ -655,6 +673,7 @@ export class CityView {
     for (const resource of this.owned) resource.dispose();
     this.landmarks.dispose();
     this.streetLife.dispose();
+    this.trims.dispose();
     this.ambience.dispose();
     this.ads.dispose();
     this.smashables.dispose();

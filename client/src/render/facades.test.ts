@@ -3,7 +3,9 @@ import { Color, SRGBColorSpace } from "three";
 import type { Building, Vec2 } from "@taxiworld/shared";
 import {
   ATLAS_ROWS,
+  MANSION_HEIGHT,
   NO_ATLAS,
+  STUCCO_STACK,
   SIGN_COLORS,
   TALL_GLASS_HEIGHT,
   WALL_SURFACE,
@@ -15,6 +17,7 @@ import {
   jitterWall,
   readGroundBand,
   roofSurface,
+  stuccoQuarter,
 } from "./facades.ts";
 
 function block(x: number, y: number, size: number, height: number): Building {
@@ -118,12 +121,63 @@ describe("facadeStyle", () => {
     });
   });
 
+  describe("with the stucco quarter", () => {
+    const kinds = (stucco: boolean) =>
+      new Set(
+        Array.from(
+          { length: 60 },
+          (_, i) => facadeStyle(block(i * 37, i * 11, 12, 12), undefined, stucco).kind,
+        ),
+      );
+
+    it("paints the west terraces stucco", () => {
+      expect(kinds(true)).not.toContain("townhouse");
+    });
+
+    it("keeps stucco out of the east", () => {
+      expect(kinds(false)).not.toContain("stucco");
+    });
+
+    it("stacks most stucco terraces", () => {
+      const stucco = sample(12, 12).filter((style) => style.kind === "stucco");
+      expect(stucco.filter((style) => style.windows === STUCCO_STACK).length).toBeGreaterThan(
+        stucco.length / 2,
+      );
+    });
+  });
+
+  describe("with tall brick", () => {
+    it("uses the mansion row", () => {
+      const brick = sample(50, MANSION_HEIGHT).filter((style) => style.kind === "brick");
+      expect(brick.length).toBeGreaterThan(0);
+      expect(brick.every((style) => style.windows === ATLAS_ROWS.mansion)).toBe(true);
+    });
+
+    it("keeps lower brick off it", () => {
+      const brick = sample(12, MANSION_HEIGHT - 1).filter((style) => style.kind === "brick");
+      expect(brick.map((style) => style.windows)).not.toContain(ATLAS_ROWS.mansion);
+    });
+  });
+
   describe("with an override", () => {
     it("uses gothic windows without shops", () => {
       const style = facadeStyle(block(0, 0, 40, 25), "gothic");
       expect(style.windows).toBe(ATLAS_ROWS.gothic);
       expect(style.shops).toBe(false);
     });
+  });
+});
+
+describe("stuccoQuarter", () => {
+  const origin = { lat: 51.5, lon: -0.13 };
+  const at = (x: number) => ({ footprint: block(x, 0, 10, 10).footprint });
+
+  it("takes buildings west of the line", () => {
+    expect(stuccoQuarter(origin, at(-700))).toBe(true);
+  });
+
+  it("leaves buildings east of it", () => {
+    expect(stuccoQuarter(origin, at(-200))).toBe(false);
   });
 });
 

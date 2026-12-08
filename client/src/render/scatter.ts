@@ -29,7 +29,7 @@ import {
   type GroundShape,
 } from "./groundFootprint.ts";
 import type { ShopSite } from "./buildings/decor/shopLayout.ts";
-import { facadeStyle } from "./facades.ts";
+import { facadeStyle, stuccoQuarter } from "./facades.ts";
 import { dressEmbankment, dressPlaza, dressShops, type DressingSite } from "./blockDressing.ts";
 import {
   placeCrossingRails,
@@ -114,7 +114,8 @@ export interface Keepout {
 export type ScatterCity = Pick<
   CityData,
   "roads" | "areas" | "buildings" | "props" | "landmarks" | "spawnPoints" | "shortcuts"
->;
+> &
+  Partial<Pick<CityData, "origin">>;
 
 export const RADIUS: Record<ScatterKind, number> = {
   tree_round: 2.4,
@@ -550,7 +551,11 @@ class Placer implements FurnitureSite, DressingSite {
       });
     }
     this.shopBuildings = new Set(
-      city.buildings.flatMap((building, index) => (facadeStyle(building).shops ? [index] : [])),
+      city.buildings.flatMap((building, index) =>
+        facadeStyle(building, undefined, city.origin && stuccoQuarter(city.origin, building)).shops
+          ? [index]
+          : [],
+      ),
     );
     const snappedRoads = snapRoadEndpoints(
       city.roads,

@@ -240,6 +240,8 @@ const bare: BuildingDecor = {
     projections: "none" as const,
     roadSpan: ROAD_SPAN,
     waterfront: "full",
+
+    trims: false,
   },
 };
 
@@ -403,6 +405,8 @@ describe("buildCityGeometry", () => {
       projections: "none" as const,
       roadSpan: ROAD_SPAN,
       waterfront: "full",
+
+      trims: false,
     };
     const awningsOn = (footprint: Vec2[]) =>
       heightsWhere(
@@ -436,6 +440,8 @@ describe("buildCityGeometry", () => {
       projections: "none" as const,
       roadSpan: ROAD_SPAN,
       waterfront: "full",
+
+      trims: false,
     };
     const awningNorths = (kerb: number) => {
       const x = footprint[0]![0];
@@ -1215,6 +1221,8 @@ describe("buildCityGeometry", () => {
           projections: "none" as const,
           roadSpan: ROAD_SPAN,
           waterfront: "full",
+
+          trims: false,
         };
         expect(top({ ...glassy, detail })).toBeGreaterThan(50);
         expect(top({ ...glassy, detail })).toBeLessThan(51);
@@ -1420,6 +1428,8 @@ describe("buildCityGeometry", () => {
               projections: "none" as const,
               roadSpan: ROAD_SPAN,
               waterfront: "full",
+
+              trims: false,
             },
           },
         ).buildingChunks[0]!;
@@ -2074,14 +2084,17 @@ describe("cornice beside an unmarked neighbour", () => {
   );
   const [x0, y0] = tall[0]!;
   const low = square(x0 + 10, y0, 10);
-  const chunk = buildCityGeometry(
+  const own: [number, number, number][] = [];
+  buildCityGeometry(
     cityOf({ height: 20, base: 0, footprint: tall }, { height: 6, base: 0, footprint: low }),
     flat,
-  ).buildingChunks[0]!;
+    {
+      record: (building, { geometry }) => void (building === 0 && own.push(...vertices(geometry))),
+    },
+  );
 
   it("keeps the parapet off its roof", () => {
-    const over = vertices(chunk).filter(([x, y]) => y > 10 && x > x0 + 10.01);
-    expect(over).toEqual([]);
+    expect(own.filter(([x, y]) => y > 10 && x > x0 + 10.01)).toEqual([]);
   });
 
   describe("with a neighbour along part of the wall", () => {

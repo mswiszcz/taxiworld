@@ -9,6 +9,7 @@ import {
   type RecordedPiece,
 } from "./cityGeometry.ts";
 import { BAND } from "./buildings/decor/ledges.ts";
+import { bayLayout, wallU } from "./facadeAtlas.ts";
 import { PARAPET_DROP, PARAPET_RISE, roofEnvelope } from "./buildings/envelope.ts";
 import { bodyHeight } from "./buildings/storeys.ts";
 import { planUv, quadGeometry, type Quad, type Span } from "./buildings/quads.ts";
@@ -193,17 +194,18 @@ function blockPieces(
   const surface = block.park ? WALL_SURFACE.plain : KIND_SURFACE[style.kind];
   const walls = ring.map((a, i): Quad => {
     const b = ring[(i + 1) % 4]!;
-    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const layout = bayLayout(Math.hypot(b[0] - a[0], b[1] - a[1]), style.windows);
+    const [u0, u1] = [wallU(layout, 0), wallU(layout, 1)];
     return {
       corners: [at(a, bottom), at(b, bottom), at(b, top), at(a, top)],
       uv: [
-        [0, bottom - ground],
-        [length, bottom - ground],
-        [length, top - ground],
-        [0, top - ground],
+        [u0, bottom - ground],
+        [u1, bottom - ground],
+        [u1, top - ground],
+        [u0, top - ground],
       ],
       color: wall,
-      facade,
+      facade: layout.bays > 0 ? facade : PLAIN,
       surface,
     };
   });

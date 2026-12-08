@@ -49,6 +49,7 @@ import {
 import { placeStreetLife } from "./streetPlacement.ts";
 import { buildTerrainGeometry, meshHeight, waterSurfaceLevel } from "./terrainGeometry.ts";
 import { waterfrontProps, type WaterfrontProp } from "./waterfrontProps.ts";
+import { TRIM_PIECES, type TrimPlacement } from "./buildings/decor/streetTrims.ts";
 
 const TERRAIN_MARGIN = 900;
 const LAMP_SPACING = 18;
@@ -150,6 +151,7 @@ interface PackHeader {
   waterfrontLampSignalIdxOffset: number;
   signals: SignalPlan[];
   waterfrontStanding: WaterfrontProp[];
+  trims: { count: number; numsOffset: number; metaOffset: number };
 }
 
 export interface PackedBuildingChunk {
@@ -177,7 +179,11 @@ export interface BakedCityPack {
   streetItems: ScatterItem[];
   waterfrontLamps: ScatterItem[];
   waterfrontStanding: WaterfrontProp[];
+  trims: TrimPlacement[];
 }
+
+const TRIM_NUMS = 5;
+const COLOR_BITS = 24;
 
 class BinaryArena {
   private readonly chunks: Uint8Array[] = [];
@@ -673,6 +679,7 @@ export function bakeCityPack(
     waterfrontLampSignalIdxOffset: lampsPacked.signalIdxOffset,
     signals,
     waterfrontStanding: standing,
+    trims: packTrims(geometry.trims, arena),
   };
 
   const headerBytes = new TextEncoder().encode(JSON.stringify(header));
@@ -914,7 +921,43 @@ export function unpackCityPack(buffer: ArrayBuffer): BakedCityPack {
       baseOffset,
     ),
     waterfrontStanding: header.waterfrontStanding,
+    trims: unpackTrims(header.trims, buffer, baseOffset),
   };
+}
+
+function packTrims(trims: readonly TrimPlacement[], arena: BinaryArena): PackHeader["trims"] {
+  const nums = new Float32Array(trims.length * TRIM_NUMS);
+  const meta = new Uint32Array(trims.length);
+  trims.forEach(({ piece, x, y, h, yaw, along, color }, i) => {
+    nums.set([x, y, h, yaw, along], i * TRIM_NUMS);
+    meta[i] = TRIM_PIECES.indexOf(piece) * 2 ** COLOR_BITS + color;
+  });
+  return {
+    count: trims.length,
+    numsOffset: arena.appendTyped(nums),
+    metaOffset: arena.appendTyped(meta),
+  };
+}
+
+function unpackTrims(
+  { count, numsOffset, metaOffset }: PackHeader["trims"],
+  buffer: ArrayBuffer,
+  baseOffset: number,
+): TrimPlacement[] {
+  const nums = new Float32Array(buffer, baseOffset + numsOffset, count * TRIM_NUMS);
+  const meta = new Uint32Array(buffer, baseOffset + metaOffset, count);
+  return Array.from({ length: count }, (_, i) => {
+    const [x, y, h, yaw, along] = nums.subarray(i * TRIM_NUMS, (i + 1) * TRIM_NUMS);
+    return {
+      piece: TRIM_PIECES[Math.floor(meta[i]! / 2 ** COLOR_BITS)]!,
+      x: x!,
+      y: y!,
+      h: h!,
+      yaw: yaw!,
+      along: along!,
+      color: meta[i]! % 2 ** COLOR_BITS,
+    };
+  });
 }
 
 /**

@@ -3,7 +3,13 @@ import type { Building, Road, Vec2 } from "@taxiworld/shared";
 import type { PieceKind } from "../../cityGeometry.ts";
 import { CITY_QUALITY } from "../../cityQuality.ts";
 import { distanceToSegment } from "../../cityMath.ts";
-import { ATLAS_ROWS, facadeStyle, type FacadeKind, type FacadeStyle } from "../../facades.ts";
+import {
+  ATLAS_ROWS,
+  STUCCO_STACK,
+  facadeStyle,
+  type FacadeKind,
+  type FacadeStyle,
+} from "../../facades.ts";
 import { checkPieces } from "../check.ts";
 import { drawCity } from "../checkCity.ts";
 import { OVERHANG_LIMIT } from "../checkStore.ts";
@@ -328,6 +334,11 @@ describe("planProjections", () => {
 
     it("gives some plots a balcony", () => {
       expect(kinds(plan(stucco))).toContain("balcony");
+    });
+
+    it("leaves balconies to a baked stack", () => {
+      const stack = { style: { ...style("stucco"), windows: STUCCO_STACK } };
+      expect(kinds(plan(stack))).not.toContain("balcony");
     });
 
     it("runs the balcony along its plot", () => {

@@ -615,4 +615,5 @@ def main():
     export("facade_kit", roots)
 
 
-main()
+if __name__ == "__main__":
+    main()
