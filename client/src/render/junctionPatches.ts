@@ -1,5 +1,13 @@
 import { pointInPolygon, type Road, type RoadKind, type Vec2 } from "@taxiworld/shared";
-import { dedupe, distanceToSegment, lerp, ringCentroid, signedArea } from "./cityMath.ts";
+import {
+  dedupe,
+  distanceToSegment,
+  lerp,
+  ringCentroid,
+  signedArea,
+  SpatialGrid,
+} from "./cityMath.ts";
+import { CROWD_DEFAULTS, SIDEWALK_KINDS } from "./crowd.ts";
 import { findJunctions, isContinuation, outgoingArms, type OutgoingArm } from "./streetMarkings.ts";
 
 export interface JunctionPatch {
@@ -261,7 +269,8 @@ export function junctionPatches(
     });
   }
 
-  const pockets = roadPockets(nonBridge, avoid);
+  const footway = footwayAt(nonBridge);
+  const pockets = roadPockets(nonBridge, (x, y) => avoid(x, y) || footway(x, y));
   if (singles.length <= 1) {
     return [
       ...singles.map(({ centre, ring, outerEdges, kind }) => ({ centre, ring, outerEdges, kind })),
@@ -442,4 +451,34 @@ function isSliver(
     }
   }
   return true;
+}
+
+export function footwayAt(roads: readonly Road[]): (x: number, y: number) => boolean {
+  const { kerb, depth } = CROWD_DEFAULTS;
+  const grid = new SpatialGrid<[Vec2, Vec2, Road]>(16);
+  for (const road of roads) {
+    if (road.bridge) continue;
+    const reach = road.width / 2 + kerb + depth;
+    const line = dedupe(road.points);
+    for (let i = 1; i < line.length; i++) {
+      const [a, b] = [line[i - 1]!, line[i]!];
+      grid.insertBox(
+        Math.min(a[0], b[0]) - reach,
+        Math.min(a[1], b[1]) - reach,
+        Math.max(a[0], b[0]) + reach,
+        Math.max(a[1], b[1]) + reach,
+        [a, b, road],
+      );
+    }
+  }
+  return (x, y) => {
+    for (const [a, b, road] of grid.near(x, y, 0)) {
+      const clearance = distanceToSegment(x, y, a, b) - road.width / 2;
+      if (road.kind === "pedestrian" && clearance < 0) return true;
+      if (SIDEWALK_KINDS.has(road.kind) && clearance >= kerb && clearance <= kerb + depth) {
+        return true;
+      }
+    }
+    return false;
+  };
 }

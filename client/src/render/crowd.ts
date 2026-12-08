@@ -81,7 +81,7 @@ export const MEMBER_GAP = FIGURE_WIDTH * FIGURE_SCALE + 0.15;
 export const GROUP_HALF_WIDTH = MEMBER_GAP;
 export const BAND_WIDTH = 0.5;
 
-const DEFAULTS: CrowdOptions = {
+export const CROWD_DEFAULTS: CrowdOptions = {
   spacing: 6,
   cell: 64,
   kerb: 0.9,
@@ -90,7 +90,7 @@ const DEFAULTS: CrowdOptions = {
   share: STREET_SHARE,
 };
 const VARIANT_SPAN = 1 << 16;
-const SIDEWALK_KINDS: ReadonlySet<RoadKind> = new Set(["major", "minor", "pedestrian"]);
+export const SIDEWALK_KINDS: ReadonlySet<RoadKind> = new Set(["major", "minor", "pedestrian"]);
 const MAJOR_WEIGHT = 1.2;
 const ROAD_CLEARANCE = 0.8;
 const WALL_GAP = 0.6;
@@ -142,7 +142,7 @@ export class CrowdSpots {
     private readonly site: CrowdSite,
     options: Partial<CrowdOptions> = {},
   ) {
-    this.options = { ...DEFAULTS, ...options };
+    this.options = { ...CROWD_DEFAULTS, ...options };
     const junctions = findJunctions(roads);
     roads.forEach((road, roadIndex) => {
       const sidewalk = SIDEWALK_KINDS.has(road.kind) && !road.bridge;

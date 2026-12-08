@@ -279,6 +279,35 @@ describe("lane gap infill", () => {
     });
   });
 
+  describe("with a footway down the gap", () => {
+    const lane = (y: number): Road => ({
+      ...major([
+        [0, y],
+        [60, y],
+      ]),
+      kind: "service",
+      width: 6,
+    });
+    const footway: Road = {
+      ...major([
+        [0, 4.5],
+        [60, 4.5],
+      ]),
+      kind: "pedestrian",
+      width: 2,
+    };
+    const coverWith = (roads: Road[]) =>
+      asphaltCover(buildCityGeometry({ buildings: [], areas: [], roads }, flat).roads!);
+
+    it("paves it without the footway", () => {
+      expect(coverWith([lane(0), lane(9)])(30, 4.5)).toBe(true);
+    });
+
+    it("leaves the footway unpaved", () => {
+      expect(coverWith([lane(0), lane(9), footway])(30, 4.5)).toBe(false);
+    });
+  });
+
   describe("with one-way carriageways that bend apart", () => {
     const oneWay = (points: Vec2[]): Road => ({ ...major(points), width: 7, oneway: true });
     const roads = [
@@ -416,8 +445,13 @@ describe("holes where carriageways meet", () => {
   });
 
   describe("with a skewed three-arm node", () => {
-    it("paves the hole at the node", () => {
-      expect(coverOf(skewed)(1.5, 0.25)).toBe(true);
+    it("keeps the island walkers use", () => {
+      expect(coverOf(skewed)(1.5, 0.25)).toBe(false);
+    });
+
+    it("paves it between service lanes", () => {
+      const lanes = skewed.map((road) => ({ ...road, kind: "service" as const }));
+      expect(coverOf(lanes)(1.5, 0.25)).toBe(true);
     });
 
     it("keeps a real island bare", () => {
@@ -438,8 +472,13 @@ describe("holes where carriageways meet", () => {
 });
 
 describe("pockets between carriageways", () => {
-  const loop = (ring: Vec2[]): Road[] =>
-    ring.map((a, i) => ({ ...major([a, ring[(i + 1) % ring.length]!]), width: 7, oneway: true }));
+  const loop = (ring: Vec2[], kind: Road["kind"] = "service"): Road[] =>
+    ring.map((a, i) => ({
+      ...major([a, ring[(i + 1) % ring.length]!]),
+      kind,
+      width: 7,
+      oneway: true,
+    }));
   const coverOf = (roads: Road[], areas: Fixture["areas"] = []) =>
     asphaltCover(buildCityGeometry({ buildings: [], areas, roads }, flat).roads!);
 
@@ -453,6 +492,10 @@ describe("pockets between carriageways", () => {
 
     it("paves the island", () => {
       expect(cover(2.7, 9)).toBe(true);
+    });
+
+    it("keeps it where walkers go", () => {
+      expect(coverOf(loop(ring, "major"))(2.7, 9)).toBe(false);
     });
   });
 
