@@ -495,6 +495,18 @@ describe("resolveOverlaps", () => {
     expect(strips).toContain(line);
   });
 
+  it("drops a stop line crossing a zebra", () => {
+    const across = strip(
+      [
+        [10, -7],
+        [10, 7],
+      ],
+      0.45,
+    );
+    const { strips } = resolveOverlaps([{ strip: across, tier: TIER.stop }], [], [zone]);
+    expect(strips).toEqual([]);
+  });
+
   it("copes with no paint at all", () => {
     expect(resolveOverlaps([], [])).toEqual({ strips: [], decals: [] });
   });

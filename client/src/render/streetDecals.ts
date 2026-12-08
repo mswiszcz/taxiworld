@@ -360,6 +360,7 @@ function clipStrip<S extends MarkedStrip>(strip: S, tier: number, paint: PaintGr
     .slice(1)
     .some((b, i) => paint.blocks(segmentBox(strip.points[i]!, b, strip.width, tier), LINE_TOUCH));
   if (!touches) return [strip];
+  if (tier > TIER.line) return [];
   const points = sampled(strip.points);
   const blocked = points.map((point, i) => {
     const next = points[Math.min(i + 1, points.length - 1)]!;
