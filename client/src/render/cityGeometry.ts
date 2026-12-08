@@ -70,6 +70,7 @@ import { clearOf, exposeCity, type EdgeExposure } from "./buildings/exposure.ts"
 import { insideStretches, landmarkSolids, sliceSolids, solidGrid } from "./buildings/solids.ts";
 import { gridUv, type StoreyGrid } from "./buildings/storeys.ts";
 import { junctionPatches } from "./junctionPatches.ts";
+import { enclosedHoles, triangleGrid, type Triangle } from "./roadHoles.ts";
 import { type FilledGap, findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
 import { snapRoadEndpoints } from "./roadSnap.ts";
 import { shopAwnings } from "./buildings/decor/awnings.ts";
@@ -187,6 +188,8 @@ const CORNICE_DEPTH = 0.28;
 const ABUT_STEPS = 8;
 const ABUT_BURY = 0.1;
 const LANDING = 0.02;
+const STREET_EDGE_PROBE = 0.25;
+const HOLE_PROBE_STEP = 12;
 const PIER_STATIONS = 10;
 const PIER_THICKNESS = 3;
 const PIER_INSET = 1.2;
@@ -1925,6 +1928,24 @@ class RibbonBuilder {
     }
   }
 
+  asphaltTriangles(): Triangle[] {
+    const asphalt = surfaceWeights("asphalt")[0];
+    const triangles: Triangle[] = [];
+    for (let k = 0; k < this.indices.length; k += 3) {
+      const [a, b, c] = [this.indices[k]!, this.indices[k + 1]!, this.indices[k + 2]!];
+      if ([a, b, c].some((v) => this.surfaces[v * 4] !== asphalt)) continue;
+      triangles.push([
+        this.positions[a * 3]!,
+        -this.positions[a * 3 + 2]!,
+        this.positions[b * 3]!,
+        -this.positions[b * 3 + 2]!,
+        this.positions[c * 3]!,
+        -this.positions[c * 3 + 2]!,
+      ]);
+    }
+    return triangles;
+  }
+
   build(): BufferGeometry | undefined {
     if (this.indices.length === 0) return undefined;
     const geometry = new BufferGeometry();
@@ -1952,7 +1973,7 @@ class RibbonBuilder {
 }
 
 export const AREA_LIFT = 0.03;
-const AREA_COLORS = { plaza: "#CBC4B4", park: "#698C4E", parkEdge: "#B3ACA0" } as const;
+const AREA_COLORS = { plaza: "#C2BBB1", park: "#698C4E", parkEdge: "#B3ACA0" } as const;
 const AREA_MAX_EDGE = 32;
 const AREA_MIN_EDGE = 6;
 const AREA_ERR = 0.04;
@@ -2115,7 +2136,7 @@ function buildAreas(
   const parkRings: { ring: Vec2[]; waters: WaterBox[] }[] = [];
   for (const kind of ["plaza", "park"] as const) {
     const color = new Color(AREA_COLORS[kind]);
-    const surf: Surface = kind === "plaza" ? "plaza" : "grass";
+    const surf: Surface = kind === "plaza" ? "slab" : "grass";
     builder.tier();
     for (const area of areas) {
       if (area.kind !== kind) continue;
@@ -2808,7 +2829,54 @@ function buildRoads(
       }
     }
   }
+  fillRoadHoles(builder, roads, surface, avoidJunctionCluster);
   return builder.build();
+}
+
+function fillRoadHoles(
+  builder: RibbonBuilder,
+  roads: readonly Road[],
+  surface: CitySurface,
+  avoid: (x: number, y: number) => boolean,
+): void {
+  const probes = new Map<string, { point: Vec2; kinds: Set<RoadKind> }>();
+  for (const road of roads) {
+    if (road.bridge || road.kind === "pedestrian") continue;
+    for (const [x, y] of drapeLine(road.points, HOLE_PROBE_STEP)) {
+      const cx = Math.round(x / HOLE_PROBE_STEP);
+      const cy = Math.round(y / HOLE_PROBE_STEP);
+      const key = `${cx},${cy}`;
+      const probe = probes.get(key) ?? {
+        point: [cx * HOLE_PROBE_STEP, cy * HOLE_PROBE_STEP] as Vec2,
+        kinds: new Set<RoadKind>(),
+      };
+      probe.kinds.add(road.kind);
+      probes.set(key, probe);
+    }
+  }
+  const shared = [...probes.values()];
+  const holes = enclosedHoles(
+    triangleGrid(builder.asphaltTriangles()),
+    shared.map(({ point }) => point),
+    avoid,
+  );
+  if (holes.length === 0) return;
+  builder.tier();
+  for (const { ring, centre } of holes) {
+    const kind = ROAD_DRAW_ORDER.findLast((k) => shared[centre]!.kinds.has(k))!;
+    const color = new Color(ROAD_COLORS[kind]);
+    for (let i = 1; i + 1 < ring.length; i++) {
+      addAdaptiveTriangle(
+        builder,
+        [ring[0]!, ring[i]!, ring[i + 1]!],
+        [],
+        ROAD_LIFT[kind],
+        surface.surfaceHeight,
+        color,
+        "asphalt",
+      );
+    }
+  }
 }
 
 function isCovered(
@@ -3116,18 +3184,21 @@ function buildBridges(
       ];
       const bankMid = midpoint(bank.left, bank.right);
       const tipMid = midpoint(effTip.left, effTip.right);
+      const shifted = (p: Vec2): Vec2 => [
+        p[0] + tipMid[0] - bankMid[0],
+        p[1] + tipMid[1] - bankMid[1],
+      ];
+      const tipKerbs: [Vec2, Vec2] = [
+        streetEdge(tipMid, effTip.left, shifted(bankKerbs[0]), streets),
+        streetEdge(tipMid, effTip.right, shifted(bankKerbs[1]), streets),
+      ];
       const sections: Slice[] = [];
       for (let k = 0; k <= ABUT_STEPS; k++) {
         const f = k / ABUT_STEPS;
-        const dx = (tipMid[0] - bankMid[0]) * f;
-        const dy = (tipMid[1] - bankMid[1]) * f;
         sections.push({
           left: lerp2(bank.left, effTip.left, f),
           right: lerp2(bank.right, effTip.right, f),
-          kerbs: [
-            [bankKerbs[0][0] + dx, bankKerbs[0][1] + dy],
-            [bankKerbs[1][0] + dx, bankKerbs[1][1] + dy],
-          ],
+          kerbs: [lerp2(bankKerbs[0], tipKerbs[0], f), lerp2(bankKerbs[1], tipKerbs[1], f)],
           top: bank.height + (tip.height - bank.height) * f * fMax + DECK_LIFT,
           bottom: ground - 1,
           ground: surface.surfaceHeight,
@@ -3289,6 +3360,22 @@ function buildParapet(
     }
   }
   return mergeAndDispose(parts)!;
+}
+
+function streetEdge(centre: Vec2, rim: Vec2, fallback: Vec2, streets: readonly Road[]): Vec2 {
+  const span = Math.hypot(rim[0] - centre[0], rim[1] - centre[1]);
+  const steps = Math.ceil(span / STREET_EDGE_PROBE);
+  for (let k = steps; k >= 0; k--) {
+    const t = k / steps;
+    const p: Vec2 = [centre[0] + (rim[0] - centre[0]) * t, centre[1] + (rim[1] - centre[1]) * t];
+    const onStreet = streets.some((road) =>
+      road.points
+        .slice(1)
+        .some((b, i) => distanceToSegment(p[0], p[1], road.points[i]!, b) <= road.width / 2),
+    );
+    if (onStreet) return p;
+  }
+  return fallback;
 }
 
 function landed({ left, right, top }: Slice, groundAt: HeightAt): boolean {

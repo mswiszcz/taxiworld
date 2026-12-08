@@ -10,6 +10,7 @@ import {
 import { buildCityGeometry, type CitySurface } from "./cityGeometry.ts";
 import { SpatialGrid } from "./cityMath.ts";
 import { DECK_SINK } from "./roadSink.ts";
+import { buildTerrainGeometry } from "./terrainGeometry.ts";
 
 type Fixture = Pick<CityData, "buildings" | "roads" | "areas">;
 
@@ -23,8 +24,8 @@ const flat: CitySurface = {
   waterLevel: () => 0,
 };
 
-function major(points: Vec2[], bridge = false): Road {
-  return { kind: "major", width: 10, bridge, points };
+function major(points: Vec2[], bridge = false, width = 10): Road {
+  return { kind: "major", width, bridge, points };
 }
 
 function walk(points: Vec2[]): Road {
@@ -83,21 +84,30 @@ function asphaltCover(geometry: BufferGeometry): (x: number, y: number) => boole
   };
 }
 
-function bridgeCity(bank: (x: number) => number): {
+function bridgeCity(
+  bank: (x: number, y: number) => number,
+  approachWidth = 10,
+): {
   world: CollisionWorld;
   surface: CitySurface;
   bridges: BufferGeometry;
 } {
   const cols = 101;
-  const heights = Array.from({ length: cols * cols }, (_, i) => bank(-200 + (i % cols) * 4));
+  const heights = Array.from({ length: cols * cols }, (_, i) =>
+    bank(-200 + (i % cols) * 4, -200 + Math.floor(i / cols) * 4),
+  );
   const city: Fixture = {
     buildings: [],
     areas: [],
     roads: [
-      major([
-        [-80, 0],
-        [10, 0],
-      ]),
+      major(
+        [
+          [-80, 0],
+          [10, 0],
+        ],
+        false,
+        approachWidth,
+      ),
       major(
         [
           [10, 0],
@@ -196,6 +206,41 @@ describe("bridge joins", () => {
   });
 });
 
+describe("bridge tips", () => {
+  const tipX = 10 - ABUTMENT;
+  const dip = (x: number) => (x >= 20 && x <= 180 ? 0 : x > 6 ? 9 : 7);
+
+  describe("with a street wider than the deck", () => {
+    const { bridges } = bridgeCity(dip, 16);
+    const tip = points(bridges).filter(([x, , , asphalt]) => asphalt && Math.abs(x - tipX) < 1e-3);
+
+    it("meets the street's kerbs", () => {
+      expect(Math.max(...tip.map(([, , y]) => Math.abs(y)))).toBeCloseTo(8, 0);
+    });
+  });
+
+  describe("with a bank sloping across the road", () => {
+    const { world, bridges } = bridgeCity((x, y) => dip(x) - (x <= 6 ? y * 0.1 : 0));
+    const tip = points(bridges).filter(([x]) => Math.abs(x - tipX) < 1e-3);
+
+    it("lands the whole tip on the ground", () => {
+      expect(tip.length).toBeGreaterThan(0);
+      for (const [x, height, y] of tip) {
+        expect(height).toBeLessThanOrEqual(world.terrainHeight(x, y) + 0.02);
+      }
+    });
+
+    it("leaves physics no lip at the tip", () => {
+      for (const y of [-6, -3, 0, 3, 6]) {
+        expect(world.groundHeight(tipX - 0.5, y)).toBeCloseTo(
+          world.terrainHeight(tipX - 0.5, y),
+          2,
+        );
+      }
+    });
+  });
+});
+
 describe("lane gap infill", () => {
   describe("with a carriageway split at a bend", () => {
     const roads = [
@@ -282,6 +327,97 @@ describe("lane gap infill", () => {
   });
 });
 
+describe("holes where carriageways meet", () => {
+  const lane = (kind: "major" | "service", width: number, points: Vec2[]): Road => ({
+    kind,
+    width,
+    bridge: false,
+    oneway: true,
+    points,
+  });
+  const coverOf = (roads: Road[], areas: Fixture["areas"] = []) =>
+    asphaltCover(buildCityGeometry({ buildings: [], areas, roads }, flat).roads!);
+  const fork = [
+    lane("service", 3.5, [
+      [-26.5, -5.2],
+      [-21.4, 0],
+      [-15.9, 2],
+      [-3.8, 1.7],
+      [-1.4, 2.3],
+      [2.6, 4.7],
+      [4.5, 5.1],
+      [28.3, 3.7],
+    ]),
+    lane("service", 3.5, [
+      [3.6, 1.2],
+      [25, 0.1],
+      [29.1, -0.9],
+    ]),
+    lane("service", 3.5, [
+      [-23, -6.6],
+      [-21.2, -4.5],
+      [-18, -2.3],
+      [-15.8, -1.8],
+      [16.8, -3.4],
+    ]),
+  ];
+  const skewed = [
+    lane("major", 7, [
+      [-6.4, -0.5],
+      [-2.6, 3.7],
+      [13, 11.5],
+    ]),
+    lane("major", 7, [
+      [-43.2, -21.9],
+      [-6.4, -0.5],
+    ]),
+    lane("major", 7, [
+      [-6.4, -0.5],
+      [0.3, -4.5],
+      [2.3, -8.4],
+    ]),
+    lane("major", 7, [
+      [30, 15.4],
+      [8.5, 0.9],
+      [4.4, -3.5],
+      [2.3, -8.4],
+    ]),
+    lane("major", 7, [
+      [2.3, -8.4],
+      [2.3, -13],
+      [-1.4, -18.5],
+      [-7.5, -22.3],
+    ]),
+  ];
+
+  describe("with a fork of service lanes", () => {
+    it("paves the hole between them", () => {
+      expect(coverOf(fork)(1, 0.75)).toBe(true);
+    });
+  });
+
+  describe("with a skewed three-arm node", () => {
+    it("paves the hole at the node", () => {
+      expect(coverOf(skewed)(1.5, 0.25)).toBe(true);
+    });
+
+    it("keeps a real island bare", () => {
+      const ring: Vec2[] = [
+        [0, 0],
+        [26, 0],
+        [13, 22.5],
+      ];
+      const loop = ring.map((a, i) => lane("major", 7, [a, ring[(i + 1) % ring.length]!]));
+      expect(coverOf(loop)(13, 7.5)).toBe(false);
+    });
+
+    it("leaves a plaza in the hole alone", () => {
+      const plaza: Fixture["areas"] = [{ kind: "plaza", polygon: square(1, -0.5, 1) }];
+      expect(coverOf(skewed, plaza)(1.5, 0.25)).toBe(false);
+    });
+  });
+});
+
 describe("pockets between carriageways", () => {
   const loop = (ring: Vec2[]): Road[] =>
     ring.map((a, i) => ({ ...major([a, ring[(i + 1) % ring.length]!]), width: 7, oneway: true }));
@@ -324,6 +460,25 @@ describe("pockets between carriageways", () => {
     it("leaves the plaza alone", () => {
       expect(coverOf(loop(ring), plaza)(2.7, 9)).toBe(false);
     });
+  });
+});
+
+describe("plazas", () => {
+  const plaza: Fixture["areas"] = [{ kind: "plaza", polygon: square(0, 0, 20) }];
+  const areas = buildCityGeometry({ buildings: [], areas: plaza, roads: [] }, flat).areas!;
+  const pavement = buildTerrainGeometry(
+    { cellSize: 10, cols: 2, rows: 2, minX: 100, minY: 100 },
+    new Float32Array(4),
+    [],
+  );
+  const look = (g: BufferGeometry) =>
+    ["color", "surface"].map((name) => {
+      const attribute = g.getAttribute(name);
+      return Array.from({ length: attribute.itemSize }, (_, k) => attribute.getComponent(0, k));
+    });
+
+  it("look like the pavement they join", () => {
+    expect(look(areas)).toEqual(look(pavement));
   });
 });
 
