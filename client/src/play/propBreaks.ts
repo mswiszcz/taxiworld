@@ -1,6 +1,7 @@
 import type { Vector3 } from "three";
 import { propAdSlot, type AdSlot, type CityData, type CollisionWorld } from "@taxiworld/shared";
 import { PropMirror } from "../game/propMirror.ts";
+import { SMASHABLE_DEBRIS, debrisColors } from "../render/shatter.ts";
 import { propHitKind } from "../render/vfx/comicWords.ts";
 import type { LevelScene } from "./levelScene.ts";
 import { debrisBurst, nearestSmasher, type SmashingCab, type StreetSmash } from "./streetSmash.ts";
@@ -41,9 +42,11 @@ export class PropBreaks {
         continue;
       }
       const at = cityView.propPositions.get(index);
-      if (at && !this.quiet) {
+      const prop = this.city.props[index];
+      if (at && prop && prop.kind !== "ramp" && prop.kind !== "blockade" && !this.quiet) {
         const culprit = nearestSmasher(smashers, at.x, -at.z, PROP_CULPRIT_RANGE);
-        debrisBurst(worldView.particles, { ...at, y: at.y + 0.6 }, PROP_BURST, culprit);
+        const burst = { ...PROP_BURST, colors: debrisColors(SMASHABLE_DEBRIS[prop.kind]) };
+        debrisBurst(worldView.particles, { ...at, y: at.y + 0.6 }, burst, culprit);
         effects.debrisPuff(at.x, at.y + 0.3, at.z, culprit);
         camera.kick(0, SMASH_SHAKE);
         this.wordAtProp(index, at.x, -at.z, at.y, culprit, time);

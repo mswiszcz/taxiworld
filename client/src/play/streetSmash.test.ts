@@ -4,7 +4,9 @@ import { adSlotProp, mulberry32, isTrafficBus, type AdSlot } from "@taxiworld/sh
 import type { Sound } from "../audio/sound.ts";
 import { ChunkPool } from "../render/chunks.ts";
 import { Particles } from "../render/particles.ts";
-import type { ScatterItem } from "../render/scatter.ts";
+import { SCATTER_KINDS, type ScatterItem } from "../render/scatter.ts";
+import { AD_BREAK_RECIPES, BREAK_RECIPES } from "../render/shatter.ts";
+import { isSolid } from "../render/vegetation.ts";
 import { PropGrid } from "../render/propHits.ts";
 import type { StreetLife } from "../render/streetLife.ts";
 import type { CabEffects } from "../render/vfx/cabEffects.ts";
@@ -13,6 +15,7 @@ import { waterfrontProps } from "../render/waterfrontProps.ts";
 import { BumpWatch, type ComicWords } from "../render/vfx/comicWords.ts";
 import {
   StreetSmash,
+  crashCarry,
   debrisBurst,
   smashersFrom,
   type MovingCab,
@@ -39,6 +42,10 @@ function cabAt(x: number, own = true): SmashingCab {
     own,
     traffic: false,
   };
+}
+
+function burstColors(burst: ReturnType<typeof vi.fn>): Set<unknown> {
+  return new Set(burst.mock.calls.flatMap((call) => call[4] as unknown[]));
 }
 
 function smashRig(groundAt: (x: number, y: number) => number = () => 0, items: ScatterItem[] = []) {
@@ -86,6 +93,13 @@ describe("StreetSmash.shatterSlot", () => {
         expect.objectContaining({ kind: "smash", seed: adSlotProp(7), source: 3, own: true }),
         2,
       );
+    });
+
+    it("bursts in the billboard's colours", () => {
+      const { smash, burst } = smashRig();
+      smash.shatterSlot(billboard, [cabAt(-1)], 0, listener);
+      const recipe = AD_BREAK_RECIPES.billboard.parts.map((part) => part.color);
+      expect(burstColors(burst)).toEqual(new Set(recipe));
     });
 
     it("crunches and shakes the camera", () => {
@@ -183,6 +197,38 @@ describe("StreetSmash.update", () => {
   });
 });
 
+describe("StreetSmash street props", () => {
+  const smashed = (kind: ScatterItem["kind"]) => {
+    const rig = smashRig(() => 0, [{ kind, position: [0, 4.5], heading: 0 }]);
+    rig.chunks.admit = () => false;
+    rig.smash.update(0, 0.016, [cabAt(0)], listener);
+    return rig;
+  };
+
+  describe.each(SCATTER_KINDS.filter(isSolid))("with a %s hit", (kind) => {
+    it("bursts in its recipe's colours", () => {
+      const { burst } = smashed(kind);
+      expect(burst).toHaveBeenCalledOnce();
+      const recipe = BREAK_RECIPES[kind].parts.map((part) => part.color);
+      expect(burstColors(burst)).toEqual(new Set(recipe));
+    });
+  });
+
+  describe("with a tree hit", () => {
+    it("throws leaves and bark", () => {
+      expect(burstColors(smashed("tree_round").burst)).toEqual(
+        new Set(["#4CBB4A", "#2E9E45", "#9BE04F", "#7A5233"]),
+      );
+    });
+  });
+
+  describe("with a bench hit", () => {
+    it("throws wood splinters", () => {
+      expect(burstColors(smashed("bench").burst)).toContain("#A8703F");
+    });
+  });
+});
+
 describe("StreetSmash.reset", () => {
   const bench: ScatterItem = { kind: "bench", position: [0, 4.5], heading: 0 };
 
@@ -258,7 +304,7 @@ describe("smashersFrom", () => {
 describe("debrisBurst", () => {
   const COUNT = 30;
   const at = { x: 0, y: 1, z: 0 };
-  const burst = { count: COUNT, spread: 7, life: 2 };
+  const burst = { count: COUNT, spread: 7, life: 2, colors: ["#ffffff"] };
   const meanAfter = (body: { vx: number; vy: number } | undefined, seconds: number) => {
     const particles = new Particles(COUNT, mulberry32(5));
     debrisBurst(particles, at, burst, body);
@@ -275,6 +321,17 @@ describe("debrisBurst", () => {
   describe("with a culprit driving north", () => {
     it("flies the debris north with it", () => {
       expect(meanAfter({ vx: 0, vy: 40 }, 0.5).z).toBeLessThan(-12);
+    });
+
+    it("carries twice the culprit's speed", () => {
+      expect(crashCarry({ vx: 10, vy: 40 })).toMatchObject({ vx: 20, vz: -80 });
+    });
+
+    it("keeps the spread of the culprit's pace", () => {
+      const particles = new Particles(COUNT, mulberry32(5));
+      const spy = vi.spyOn(particles, "burst");
+      debrisBurst(particles, at, burst, { vx: 0, vy: 40 });
+      expect(spy.mock.calls[0]![5]).toBe(12);
     });
   });
 

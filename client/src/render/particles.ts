@@ -21,6 +21,8 @@ export interface Carry {
   drag: number;
 }
 
+export const MOMENTUM_GAIN = 2;
+
 const STILL: Carry = { vx: 0, vz: 0, drag: 0 };
 
 export class Particles {

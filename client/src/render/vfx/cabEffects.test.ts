@@ -10,7 +10,7 @@ import {
   Vector3,
 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Particles } from "../particles.ts";
+import { MOMENTUM_GAIN, Particles } from "../particles.ts";
 import { selectQuality } from "../quality.ts";
 import { CabEffects, landingChunkCount } from "./cabEffects.ts";
 import type { CabFx } from "./cabFx.ts";
@@ -212,9 +212,9 @@ describe("CabEffects drift sparks", () => {
       expect(mean(sparksAfter(STEP, along, { x: 0, y: 1 }), "z")).toBeGreaterThan(0.5);
     });
 
-    it("carries the cab's pace along the wall", () => {
+    it("carries twice the cab's pace along the wall", () => {
       const still = mean(sparksAfter(0.1, { vx: 0, vy: 0 }), "x");
-      expect(mean(sparksAfter(0.1, along), "x") - still).toBeGreaterThan(1.5);
+      expect(mean(sparksAfter(0.1, along), "x") - still).toBeCloseTo(30 * 0.1 * MOMENTUM_GAIN, 0);
     });
 
     it("drops the pace into the wall", () => {
@@ -284,7 +284,7 @@ describe("CabEffects drift sparks", () => {
       expect(sides.size).toBe(4);
     });
 
-    it("carries the sparks with the crash", () => {
+    it("carries twice the crash's speed", () => {
       const meanAlong = (vx: number): number => {
         const effects = effectsFor(false);
         effects.clash({ ...contact, vx }, 12);
@@ -297,7 +297,7 @@ describe("CabEffects drift sparks", () => {
         });
         return along.reduce((sum, x) => sum + x, 0) / along.length;
       };
-      expect(meanAlong(30) - meanAlong(0)).toBeGreaterThan(1.5);
+      expect(meanAlong(30) - meanAlong(0)).toBeCloseTo(30 * 0.1 * MOMENTUM_GAIN, 0);
     });
 
     it("still sparks at a gentle closing speed", () => {
