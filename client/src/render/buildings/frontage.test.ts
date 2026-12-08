@@ -131,12 +131,11 @@ describe("frontageBays", () => {
   });
 
   describe("with an opening forced over two joints", () => {
-    const ring = facets(Array.from({ length: 4 }, (_, k) => (k % 2) * 10 * DEGREE));
-    const short: Vec2[] = ring.map(([x, y]) => [x * 0.4, y * 0.4]);
+    const short: Vec2[] = wavy.map(([x, y]) => [x / 3, y / 3]);
     const bays = lay(short);
 
     it("leaves that bay plain", () => {
-      expect(bays.slice(0, 4).map((edge) => edge.bays)).toEqual([[], [], [], []]);
+      expect(bays.slice(0, 8).flatMap((edge) => edge.bays)).toEqual([]);
       expect(bays[0]!.run).toBeGreaterThanOrEqual(0);
     });
   });
