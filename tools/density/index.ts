@@ -29,6 +29,7 @@ import { ShutZones } from "../../client/src/render/eventLayout.ts";
 import { LONDON_LANDMARKS, planLandmarks } from "../../client/src/render/landmarks.ts";
 import { loadScene } from "../../client/src/render/buildings/checkCity.ts";
 import { PropGrid } from "../../client/src/render/propHits.ts";
+import { RoadSink } from "../../client/src/render/roadSink.ts";
 import { placeStreetLife } from "../../client/src/render/streetPlacement.ts";
 import { instanceSize } from "../../client/src/render/vegetation.ts";
 
@@ -94,11 +95,13 @@ const props = new PropGrid(
   (x, y) => world.groundHeight(x, y),
   (index) => instanceSize(items[index]!.kind, ...items[index]!.position),
 );
+const asphalt = new RoadSink(geometry.roadMask);
 const crowd = new CrowdSpots(city.roads, {
   isFree: (x, y) => !world.isBlocked(x, y, LANE_CLEARANCE) && !world.isInWater(x, y),
   isObstructed: (x, y) =>
     world.hitsProp(x, y, LANE_CLEARANCE) || props.blocks(x, y, LANE_CLEARANCE),
   heightAt: (x, y) => world.groundHeight(x, y),
+  onAsphalt: (x, y) => asphalt.onAsphalt(x, y),
 });
 const occluders = new Occluders(city.buildings.map((building) => building.footprint));
 const traffic = new Traffic(
