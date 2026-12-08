@@ -213,8 +213,8 @@ export class Match {
   private feel: CabFeel | undefined;
   private fauna: Fauna | undefined;
   private world: CollisionWorld | undefined;
-  private readonly groundHeight = (x: number, y: number, z: number): number =>
-    this.world?.groundHeight(x, y, z) ?? z;
+  private readonly drawnHeight = (x: number, y: number, z = Infinity): number =>
+    this.scene?.cityView.drawn.height(x, y, z) ?? (Number.isFinite(z) ? z : 0);
   private readonly groundHeight2d = (x: number, y: number): number =>
     this.world?.groundHeight(x, y) ?? 0;
   private readonly remotePoses: CabPose[] = [];
@@ -408,7 +408,7 @@ export class Match {
     const coinRunMs = Math.round(performance.now() - coinStart);
     this.smash = new StreetSmash({
       streetLife: scene.cityView.streetLife,
-      groundAt: scene.cityView.surface.surfaceHeight,
+      groundAt: (x, y) => scene.cityView.drawn.height(x, y),
       sound: this.audio.sound,
       words: scene.words,
       effects: () => this.scene?.effects,
@@ -427,7 +427,7 @@ export class Match {
     });
     this.routeRibbon = new RouteRibbon(
       quality.name,
-      (x, y, fromZ) => world.groundHeight(x, y, fromZ),
+      (x, y, fromZ) => scene.cityView.drawn.height(x, y, fromZ),
       scene.reducedMotion,
     );
     const { director } = scene.effects;
@@ -490,6 +490,7 @@ export class Match {
     this.fauna = new Fauna({
       city,
       world,
+      ground: scene.cityView.drawn,
       owners: scene.worldView,
       waterLevel: scene.cityView.surface.waterLevel,
       trees: scene.cityView.trees,
@@ -1032,10 +1033,15 @@ export class Match {
     );
   }
 
+  private drawnRemotes(cabs: Iterable<RemoteCab>, scene: LevelScene): RemoteCab[] {
+    const { drawn } = scene.cityView;
+    return Array.from(cabs, (cab) => ({ ...cab, z: cab.z - drawn.drop(cab.x, cab.y, cab.z) }));
+  }
+
   private plateAnchor(at: Vec2 | undefined): PlateAnchor {
     const cab = this.predictor?.state;
     const [x, y] = at ?? [cab?.x ?? 0, cab?.y ?? 0];
-    return { x, y, z: this.world?.groundHeight(x, y) ?? cab?.z ?? 0 };
+    return { x, y, z: this.scene ? this.drawnHeight(x, y) : (cab?.z ?? 0) };
   }
 
   private customerColor(id: number): string | undefined {
@@ -1052,7 +1058,7 @@ export class Match {
   private burstAtCab(net: number, colors: readonly string[], count: number): void {
     const at = this.cabPosition(net);
     if (!at || !this.world || !this.scene) return;
-    const z = this.world.groundHeight(at[0], at[1]) + 1.2;
+    const z = this.drawnHeight(at[0], at[1]) + 1.2;
     this.scene.worldView.particles.burst(at[0], z, -at[1], count, colors, 7, 0.9);
   }
 
@@ -1377,9 +1383,10 @@ export class Match {
     const mode = this.hudMode(self);
     const aim =
       guidance && gps && this.predictor && !fogged && mode.guides ? guidance.aim : undefined;
+    const drawnPose = ownCab.drawnPose(pose);
     this.showRoute(
       guidance?.route && aim ? guidance.along : undefined,
-      pose.z,
+      drawnPose.z,
       Boolean(self?.fare),
     );
     const fx = feel.update(
@@ -1421,7 +1428,7 @@ export class Match {
       this.beacon?.show(
         x,
         y,
-        world.groundHeight(x, y),
+        this.drawnHeight(x, y),
         dropoffLabel(destination.landmark.name, metres),
       );
     } else {
@@ -1432,7 +1439,7 @@ export class Match {
     const surgeLandmark = surge ? city.landmarks[surge.landmark] : undefined;
     if (surge && surgeLandmark) {
       const [sx, sy] = surgeLandmark.position;
-      this.surgeBeacon?.show(sx, sy, world.groundHeight(sx, sy), {
+      this.surgeBeacon?.show(sx, sy, this.drawnHeight(sx, sy), {
         kicker: "⚡ 2× SURGE",
         title: surgeLandmark.name.toUpperCase(),
       });
@@ -1440,12 +1447,12 @@ export class Match {
       this.surgeBeacon?.hide();
     }
     this.surgeBeacon?.animate(this.time, stage.camera.position);
-    this.showPickupRing(position, hailing, world);
+    this.showPickupRing(position, hailing);
     this.scene?.cityView.animate(this.time, stage.camera.position);
     this.fauna?.update(this.time, own, stage.camera.position, worldView.carThreats);
-    scene.effects.watchRemotes(remotes.values(), this.groundHeight);
+    scene.effects.watchRemotes(this.drawnRemotes(remotes.values(), scene), this.drawnHeight);
     scene.effects.bodyScale = bodyScale;
-    scene.effects.update(pose, fx, dt, stage.camera, stage.height);
+    scene.effects.update(drawnPose, fx, dt, stage.camera, stage.height);
     this.scene?.words.update(this.time, stage.camera);
     this.scene?.plates.update(this.time, stage.camera);
 
@@ -1468,7 +1475,7 @@ export class Match {
       hailTarget(
         hailing,
         (customer) => worldView.kerbPoint(customer),
-        (x, y) => world.groundHeight(x, y),
+        (x, y) => this.drawnHeight(x, y),
       ),
     );
     this.audio.sound.drive({
@@ -1567,11 +1574,7 @@ export class Match {
     return states;
   }
 
-  private showPickupRing(
-    [cx, cy]: Vec2,
-    customer: CustomerView | undefined,
-    world: CollisionWorld,
-  ): void {
+  private showPickupRing([cx, cy]: Vec2, customer: CustomerView | undefined): void {
     if (!customer || Math.hypot(customer.x - cx, customer.y - cy) > CLOSE_RANGE) {
       this.pickupRing?.hide();
       return;
@@ -1579,7 +1582,7 @@ export class Match {
     this.pickupRing?.show(
       customer.x,
       customer.y,
-      world.groundHeight(customer.x, customer.y),
+      this.drawnHeight(customer.x, customer.y),
       this.time,
     );
   }

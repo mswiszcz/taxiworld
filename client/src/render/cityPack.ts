@@ -35,7 +35,7 @@ import {
   type Restyle,
 } from "./landmarks.ts";
 import { mainRiver, riverPath, riverTerrainMask, waterExits, type RiverPath } from "./river.ts";
-import { sinkRoadBed } from "./roadBed.ts";
+import type { RoadMask } from "./roadSink.ts";
 import { SCATTER_KINDS, standOff, type ScatterItem, type ScatterKind } from "./scatter.ts";
 import type { SignalPlan } from "./signals.ts";
 import {
@@ -132,6 +132,13 @@ interface PackHeader {
     offset: number;
     length: number;
   };
+  roadMask?: {
+    cols: number;
+    rows: number;
+    origin: [number, number];
+    cell: number;
+    offset: number;
+  };
   riverPath: RiverPath;
   plan: {
     models: LandmarkPlan["models"];
@@ -172,6 +179,7 @@ export interface BakedCityPack {
   singles: Partial<Record<SingleLayerName, BufferGeometry>>;
   riverMask:
     { data: Uint8Array; cols: number; rows: number; origin: number[]; size: number[] } | undefined;
+  roadMask: RoadMask | undefined;
   riverPath: RiverPath;
   plan: LandmarkPlan;
   drawnTops: ReadonlyMap<number, number>;
@@ -550,10 +558,9 @@ export function bakeCityPack(
     river && geometry.banks ? riverTerrainMask(river.polygon, city.bounds, true) : undefined;
   const terrain = buildTerrainGeometry(
     grid,
-    sinkRoadBed(grid, heights, city.roads),
+    heights,
     city.areas.filter((area) => area.kind === "water"),
     [...hazeRings(settings.outskirts), TERRAIN_MARGIN],
-    heights,
   );
   setHaze(terrain, city.bounds, settings.outskirts);
 
@@ -646,6 +653,14 @@ export function bakeCityPack(
     maskInfo.texture.dispose();
   }
 
+  const roadMask = geometry.roadMask && {
+    cols: geometry.roadMask.cols,
+    rows: geometry.roadMask.rows,
+    origin: geometry.roadMask.origin,
+    cell: geometry.roadMask.cell,
+    offset: arena.appendTyped(geometry.roadMask.data),
+  };
+
   const signals: SignalPlan[] = [];
   const streetPacked = packScatterItems(items, arena, signals);
   const lampsPacked = packScatterItems(lamps, arena, signals);
@@ -660,6 +675,7 @@ export function bakeCityPack(
     batches,
     singles,
     ...(riverMaskHeader && { riverMask: riverMaskHeader }),
+    ...(roadMask && { roadMask }),
     riverPath: river ? riverPath(river.polygon, city.bounds) : { points: [], halfWidths: [] },
     plan: {
       models: plan.models,
@@ -883,6 +899,17 @@ export function unpackCityPack(buffer: ArrayBuffer): BakedCityPack {
         size: header.riverMask.size,
       }
     : undefined;
+  const roadMask = header.roadMask && {
+    data: new Uint8Array(
+      buffer,
+      baseOffset + header.roadMask.offset,
+      header.roadMask.cols * header.roadMask.rows,
+    ),
+    cols: header.roadMask.cols,
+    rows: header.roadMask.rows,
+    origin: header.roadMask.origin,
+    cell: header.roadMask.cell,
+  };
 
   return {
     cityId: header.cityId,
@@ -893,6 +920,7 @@ export function unpackCityPack(buffer: ArrayBuffer): BakedCityPack {
     batches,
     singles,
     riverMask,
+    roadMask,
     riverPath: header.riverPath,
     plan: {
       models: header.plan.models,

@@ -25,6 +25,7 @@ import {
   type Point,
 } from "../crowdMood.ts";
 import type { QualityProfile } from "../quality.ts";
+import type { DrawnGround } from "../roadSink.ts";
 import { AnimalLayer, STILL, animalMaterial, bakeAnimal, type Motion } from "./animalLayer.ts";
 import {
   Startles,
@@ -67,6 +68,7 @@ export interface LeashOwner {
 export interface FaunaOptions {
   city: CityData;
   world: CollisionWorld;
+  ground: DrawnGround;
   owners: { readonly leashOwners: readonly LeashOwner[] };
   waterLevel: (polygon: Vec2[]) => number;
   trees: readonly Vec2[];
@@ -131,6 +133,7 @@ export class Fauna {
   readonly root = new Group();
   private readonly budget: FaunaBudget;
   private readonly world: CollisionWorld;
+  private readonly ground: DrawnGround;
   private readonly bark: ((volume: number) => void) | undefined;
   private readonly owners: FaunaOptions["owners"];
   private readonly nearCars: Mover[] = [];
@@ -177,8 +180,9 @@ export class Fauna {
   }[] = [];
 
   constructor(options: FaunaOptions) {
-    const { city, world } = options;
+    const { city, world, ground } = options;
     this.world = world;
+    this.ground = ground;
     this.bark = options.bark;
     this.budget = faunaBudget(options.quality);
     const density = this.budget.density;
@@ -200,7 +204,7 @@ export class Fauna {
     this.patrols = cavalryPatrols(city, Math.max(2, Math.round(4 * density)));
     this.posts = sentries(city, site);
 
-    this.shadows = new ContactShadows(this.root, world);
+    this.shadows = new ContactShadows(this.root, ground);
     this.leadPositions = new BufferAttribute(new Float32Array(this.budget.caps.dog * 6), 3);
     this.leadPositions.setUsage(DynamicDrawUsage);
     const leadGeometry = new BufferGeometry();
@@ -371,7 +375,7 @@ export class Fauna {
         pitch: leash.sit * 0.5,
         gait: leash.gait,
       };
-      const ground = this.world.groundHeight(x, y);
+      const ground = this.ground.height(x, y);
       this.add(
         "dog",
         pose,
@@ -389,7 +393,7 @@ export class Fauna {
       this.lead(
         handX,
         handY,
-        this.world.groundHeight(owner.x, owner.y) + HAND.height,
+        this.ground.height(owner.x, owner.y) + HAND.height,
         x + Math.cos(heading) * COLLAR.forward * breed.scale,
         y + Math.sin(heading) * COLLAR.forward * breed.scale,
         ground + COLLAR.height * breed.scale * (1 + leash.sit * 0.15),
@@ -438,7 +442,7 @@ export class Fauna {
       this.add(
         "cat",
         { x, y, lift: 0, heading, pitch: sitting * 0.55, gait: flight.gait },
-        this.world.groundHeight(x, y),
+        this.ground.height(x, y),
         {
           ...STILL,
           ...this.stride("cat", flight.gait, time, cat.id),
@@ -472,7 +476,7 @@ export class Fauna {
       const y = at.y + flight.dy;
       const heading = flight.gait === "run" ? Math.atan2(flight.dy, flight.dx) : at.heading;
       const gait: Gait = flight.gait === "run" ? "run" : "walk";
-      this.add("fox", { x, y, lift: 0, heading, pitch: 0, gait }, this.world.groundHeight(x, y), {
+      this.add("fox", { x, y, lift: 0, heading, pitch: 0, gait }, this.ground.height(x, y), {
         ...STILL,
         ...this.stride("fox", gait, time, fox.id),
         tailPhase: time * 4 + fox.id,
@@ -499,7 +503,7 @@ export class Fauna {
         pose = squirrelPose(squirrel, offset, time);
       }
       this.squirrelOffsets.set(squirrel.id, offset);
-      this.add("squirrel", pose, this.world.groundHeight(pose.x, pose.y), {
+      this.add("squirrel", pose, this.ground.height(pose.x, pose.y), {
         ...STILL,
         ...this.stride("squirrel", pose.gait, time, squirrel.id),
         tailPhase: time * 5 + squirrel.id,
@@ -519,7 +523,7 @@ export class Fauna {
       if (layer.full) continue;
       flock.spots.forEach((_, index) => {
         const bird = birdPose(flock, index, memory, time);
-        const z = this.world.groundHeight(bird.x, bird.y);
+        const z = this.ground.height(bird.x, bird.y);
         this.add(
           "pigeon",
           { x: bird.x, y: bird.y, lift: bird.lift, heading: bird.heading, pitch: 0, gait: "still" },
@@ -635,7 +639,7 @@ export class Fauna {
       this.add(
         "horse",
         { x: rider.x, y: rider.y, lift: 0, heading: rider.heading, pitch: rear * 0.35, gait },
-        this.world.groundHeight(rider.x, rider.y),
+        this.ground.height(rider.x, rider.y),
         {
           ...STILL,
           ...this.stride("horse", gait, time, rider.id),

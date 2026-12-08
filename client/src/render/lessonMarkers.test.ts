@@ -35,7 +35,12 @@ describe("LessonMarkers drop-off label", () => {
     it("reads DROP-OFF once", () => {
       const run = startLessonRun(LESSONS["three-fares"]);
       run.step = 1;
-      new LessonMarkers(world, new Map(), new Texture(), false).update(run, view);
+      new LessonMarkers(
+        { height: (x, y) => world.groundHeight(x, y) },
+        new Map(),
+        new Texture(),
+        false,
+      ).update(run, view);
       expect(drawn.filter((text) => text.includes("DROP-OFF"))).toHaveLength(1);
     });
   });

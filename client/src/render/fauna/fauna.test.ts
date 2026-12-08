@@ -2,6 +2,7 @@ import { Group, InstancedMesh, LineSegments, Matrix4, Vector3 } from "three";
 import { describe, expect, it, vi } from "vitest";
 import type { CityData, CollisionWorld, Road, Vec2 } from "@taxiworld/shared";
 import type { Mover } from "../crowdMood.ts";
+import { DrawnGround, RoadSink } from "../roadSink.ts";
 import { Fauna, type LeashOwner } from "./fauna.ts";
 
 vi.mock("../assets.ts", () => ({ loadModel: () => Promise.resolve(new Group()) }));
@@ -75,6 +76,7 @@ async function animals(
   const fauna = new Fauna({
     city,
     world,
+    ground: new DrawnGround(world, new RoadSink()),
     owners,
     waterLevel: () => 0,
     trees: TREES,

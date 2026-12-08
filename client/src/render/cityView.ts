@@ -75,7 +75,7 @@ import { loadPackAtlas } from "./packAtlas.ts";
 import { PACK_PROP_MODELS, loadPropAtlas } from "./propAtlas.ts";
 import type { QualityProfile } from "./quality.ts";
 import { mainRiver, riverPath, riverTerrainMask, waterExits } from "./river.ts";
-import { sinkRoadBed } from "./roadBed.ts";
+import { DrawnGround, RoadSink } from "./roadSink.ts";
 import { ShortcutMarkers } from "./shortcutMarkers.ts";
 import { loadSky } from "./sky.ts";
 import { FAR_LOD_KINDS, RADIUS, SCATTER_KINDS, farModelName, standOff } from "./scatter.ts";
@@ -192,6 +192,8 @@ export async function loadCityAssets(
 export class CityView {
   readonly root = new Group();
   readonly surface: CitySurface;
+  readonly sink: RoadSink;
+  readonly drawn: DrawnGround;
   readonly cameraObstacles: CameraObstacles;
   readonly propPositions: ReadonlyMap<number, Vector3>;
   readonly trees: Vec2[];
@@ -251,6 +253,8 @@ export class CityView {
           cutouts: plan.cutouts,
           detail: settings.detail,
         });
+    this.sink = new RoadSink(pack ? pack.roadMask : geometry!.roadMask);
+    this.drawn = new DrawnGround(world, this.sink);
     const drawnTops = pack ? pack.drawnTops : geometry!.drawnTops;
     const wallAdMounts = pack ? pack.wallAdMounts : geometry!.wallAdMounts;
     this.cameraObstacles = new CameraObstacles(buildingWalls(city.buildings, drawnTops));
@@ -301,16 +305,21 @@ export class CityView {
         ? riverTerrainMask(river.polygon, city.bounds, true)
         : undefined;
     if (terrainMask) this.owned.push(terrainMask.texture);
-    applyGroundDetail(terrainMaterial, groundSurfaces, { riverMask: terrainMask });
+    const roadMask = this.sink.texture();
+    if (roadMask) this.owned.push(roadMask.texture);
+    applyGroundDetail(terrainMaterial, groundSurfaces, {
+      riverMask: terrainMask,
+      roadMask,
+      underRoad: "sink",
+    });
     const terrain = pack
       ? undefined
       : (() => {
           const built = buildTerrainGeometry(
             grid,
-            sinkRoadBed(grid, heights, city.roads),
+            heights,
             city.areas.filter((area) => area.kind === "water"),
             [...hazeRings(settings.outskirts), TERRAIN_MARGIN],
-            heights,
           );
           setHaze(built, city.bounds, settings.outskirts);
           return built;
@@ -372,7 +381,7 @@ export class CityView {
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -2,
       });
-      applyGroundDetail(areaMaterial, groundSurfaces);
+      applyGroundDetail(areaMaterial, groundSurfaces, { roadMask });
       mountBatch(
         "areas",
         geometry?.areas,
@@ -420,7 +429,7 @@ export class CityView {
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -4,
       });
-      applyGroundDetail(roadMaterial, groundSurfaces);
+      applyGroundDetail(roadMaterial, groundSurfaces, { roadMask, underRoad: "footways" });
       mountBatch(
         "roads",
         geometry?.roads,
@@ -527,7 +536,7 @@ export class CityView {
     const streetHeight = (x: number, y: number) =>
       world.waterfront?.sample(x, y, streetGround)
         ? streetGround.height
-        : this.surface.surfaceHeight(x, y);
+        : this.surface.surfaceHeight(x, y) - this.sink.depth(x, y);
     const items = pack
       ? pack.streetItems.filter(
           (item) => !shut.contains(item.position[0], item.position[1], RADIUS[item.kind]),
@@ -627,14 +636,17 @@ export class CityView {
     this.owned.push(painted, atlased, packed);
     this.smashables = new Smashables(
       city.props,
-      world,
+      {
+        hasSmashable: (index) => world.hasSmashable(index),
+        groundHeight: (x, y) => this.drawn.height(x, y),
+      },
       models,
       { atlas: atlased, pack: packed },
       shadows,
     );
     this.propPositions = this.smashables.positions;
     this.root.add(this.smashables.root);
-    this.addClosures(city, events, world, models, { painted, packed }, shadows, ownsAssets);
+    this.addClosures(city, events, models, { painted, packed }, shadows, ownsAssets);
     this.addEventDressing(events, painted, FIGURE_CAPS[quality.name], shadows);
     this.ads = new AdView(city.adSlots, (x, y) => world.groundHeight(x, y), {
       wallMounts: wallAdMounts,
@@ -643,7 +655,7 @@ export class CityView {
     this.root.add(this.ads.group);
     this.shortcuts = new ShortcutMarkers(
       city.shortcuts ?? [],
-      (x, y) => world.groundHeight(x, y),
+      (x, y) => this.drawn.height(x, y),
       models,
       packAtlas,
       shadows,
@@ -684,7 +696,6 @@ export class CityView {
   private addClosures(
     city: CityData,
     events: readonly CityEvent[],
-    world: CollisionWorld,
     models: ReadonlyMap<string, Object3D>,
     materials: { painted: Material; packed: Material },
     shadows: boolean,
@@ -700,7 +711,7 @@ export class CityView {
     for (const pack of [false, true]) {
       const share = placements.filter(({ model }) => PACK_PROP_MODELS.has(model) === pack);
       const material = pack ? materials.packed : materials.painted;
-      for (const chunk of closureChunks(share, baked, (x, y) => world.groundHeight(x, y))) {
+      for (const chunk of closureChunks(share, baked, (x, y) => this.drawn.height(x, y))) {
         this.add(chunk, material, { cast: shadows, receive: true });
       }
     }

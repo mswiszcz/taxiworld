@@ -16,6 +16,7 @@ import { wheelGround } from "../render/groundTilt.ts";
 import { buildCar, PARKED } from "../render/models/car.ts";
 import type { Passenger } from "../render/passengers.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
+import type { DrawnGround } from "../render/roadSink.ts";
 import type { StreetLife } from "../render/streetLife.ts";
 import type { QualityProfile } from "../render/quality.ts";
 import { WorldView, type Jumper, type WorldViewFrame } from "../render/worldView.ts";
@@ -101,6 +102,7 @@ function placed(world: CollisionWorld, [x, y, degrees]: Placement): Pose {
 export function cameraActors(
   shot: CameraShot,
   world: CollisionWorld,
+  ground: DrawnGround,
   roads: readonly Road[],
   quality: QualityProfile,
   vehicleAtlas: Texture,
@@ -134,7 +136,7 @@ export function cameraActors(
     braking: shot === "pickup",
     airborne: tableau.lift !== undefined,
     ground: wheelGround(
-      (x, y) => world.groundHeight(x, y, cab.z),
+      (x, y) => ground.height(x, y, cab.z),
       cab.x,
       cab.y,
       cab.z,
@@ -146,6 +148,7 @@ export function cameraActors(
   rig.root.updateMatrixWorld(true);
   const actors = new WorldView(
     world,
+    ground,
     roads,
     0,
     quality.fullCabBuilds,
@@ -239,6 +242,7 @@ export interface CrowdScene {
 
 export function parkedCab(
   world: CollisionWorld,
+  ground: DrawnGround,
   { x, y, heading }: { x: number; y: number; heading: number },
   kit: PersonaKit,
   { roads, areas, events, streetLife }: CrowdScene,
@@ -252,7 +256,7 @@ export function parkedCab(
     heading: pose.heading,
     z: pose.z,
     ground: wheelGround(
-      (gx, gy) => world.groundHeight(gx, gy, pose.z),
+      (gx, gy) => ground.height(gx, gy, pose.z),
       pose.x,
       pose.y,
       pose.z,
@@ -262,6 +266,7 @@ export function parkedCab(
   });
   const crowd = new WorldView(
     world,
+    ground,
     roads,
     0,
     0,

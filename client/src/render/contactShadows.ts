@@ -9,9 +9,9 @@ import {
   type BufferGeometry,
   type Object3D,
 } from "three";
-import type { CollisionWorld } from "@taxiworld/shared";
 import { GROUND_LAYERS } from "./groundOcclusion.ts";
 import { InstanceLayer } from "./instanceLayer.ts";
+import type { DrawnGround } from "./roadSink.ts";
 
 const LIFT = 0.06;
 const SPREAD = 1.4;
@@ -89,7 +89,7 @@ export class ContactShadows {
 
   constructor(
     parent: Object3D,
-    private readonly world: CollisionWorld,
+    private readonly world: Pick<DrawnGround, "at">,
   ) {
     this.layer = new InstanceLayer(parent, this.geometry, this.material, {
       colored: true,
@@ -104,7 +104,7 @@ export class ContactShadows {
   }
 
   push(x: number, y: number, z: number, heading: number, footprint: Footprint): void {
-    const ground = this.world.groundAt(x, y, z + 0.5, this.ground);
+    const ground = this.world.at(x, y, z + 0.5, this.ground);
     const blob = blobFade(z - ground.height, this.distanceTo(x, y, z));
     if (!blob) return;
     this.normal.set(-ground.gx, 1, ground.gy).normalize();
