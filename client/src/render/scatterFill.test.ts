@@ -229,13 +229,13 @@ describe("open ground beside a street", () => {
   });
 
   describe("with a building beside the islands", () => {
-    it("keeps 5 m off its walls", () => {
+    it("keeps 3.5 m off its walls", () => {
       const shed: Building = {
         height: 6,
         base: 0,
         footprint: [
-          [0, 23],
-          [600, 23],
+          [0, 17],
+          [600, 17],
           [600, 30],
           [0, 30],
         ],
@@ -244,7 +244,7 @@ describe("open ground beside a street", () => {
         { ...emptyScatterCity, roads: [avenue], buildings: [shed] },
         openWorld,
       );
-      const near = islands(items).filter(({ position }) => position[1] > 13 && position[1] < 23);
+      const near = islands(items).filter(({ position }) => position[1] > 10 && position[1] < 17);
       expect(ofKinds(near, ["lamp_post", ...TREES])).toEqual([]);
     });
   });
@@ -256,6 +256,18 @@ describe("open ground beside a street", () => {
         openWorld,
       );
       expect(islands(items)).toEqual([]);
+    });
+  });
+
+  describe("with a plaza there", () => {
+    it("sets tree islands in the plaza", () => {
+      const plaza = { kind: "plaza" as const, polygon: block(6, 60).footprint };
+      const items = scatterStreetLife(
+        { ...emptyScatterCity, roads: [avenue], areas: [plaza] },
+        openWorld,
+      );
+      const lit = ofKinds(islands(items), ["lamp_post"]).filter(({ position }) => position[1] > 0);
+      expect(lit.length).toBeGreaterThan(10);
     });
   });
 
@@ -297,7 +309,7 @@ describe("yards behind a service lane", () => {
 describe("forecourts by shops", () => {
   it("sets out cafe tables", () => {
     const shops = Array.from({ length: 40 }, (_, k) => ({
-      position: [7 + k * 14, 35] as [number, number],
+      position: [7 + k * 14, 28] as [number, number],
       normal: [0, -1] as [number, number],
       width: 6,
       variant: 0,
@@ -311,7 +323,7 @@ describe("forecourts by shops", () => {
       shops,
     );
     const cafes = ofKinds(items, ["cafe_set"]).filter(
-      ({ position }) => Math.abs(position[1] - 20) < 0.1,
+      ({ position }) => Math.abs(position[1] - 14) < 0.1,
     );
     expect(cafes.length).toBeGreaterThan(4);
   });

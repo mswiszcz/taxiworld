@@ -622,6 +622,7 @@ const FLOWER_BED_AREA = 1500;
 
 const DRIVE_HALF = 3;
 const ISLAND_CLEAR = 5;
+const ISLAND_WALL_CLEAR = 3.5;
 const APPROACH_REACH = 60;
 
 class Placer implements FurnitureSite, DressingSite, ForecourtSite {
@@ -641,6 +642,7 @@ class Placer implements FurnitureSite, DressingSite, ForecourtSite {
   private readonly walkways = new SpatialGrid<Keepout>(16);
   private readonly driveLanes = new SpatialGrid<[Vec2, Vec2]>(32);
   private readonly grounds: FootprintIndex;
+  private readonly parks: FootprintIndex;
   readonly junctionNodes: Junction[];
 
   constructor(
@@ -657,6 +659,9 @@ class Placer implements FurnitureSite, DressingSite, ForecourtSite {
     for (const position of [...doors, ...shops.map((shop) => shop.position)]) {
       this.addWalkway({ position, radius: DOOR_CLEAR });
     }
+    this.parks = new FootprintIndex(
+      city.areas.flatMap((area) => (area.kind === "park" ? [area.polygon] : [])),
+    );
     this.grounds = new FootprintIndex(
       city.areas.flatMap((area) =>
         area.kind === "park" || area.kind === "plaza" ? [area.polygon] : [],
@@ -904,11 +909,12 @@ class Placer implements FurnitureSite, DressingSite, ForecourtSite {
   }
 
   forecourt(x: number, y: number): boolean {
-    if (this.footprints.containing(x, y).length > 0 || this.onGrounds(x, y)) return false;
+    if (this.footprints.containing(x, y).length > 0 || this.parks.containing(x, y).length > 0)
+      return false;
     if (this.junctions.containing(x, y).length > 0 || this.world.isWater?.(x, y)) return false;
     if (!this.clearOfRoads(x, y, ISLAND_CLEAR)) return false;
-    for (const [a, b] of this.walls.near(x, y, ISLAND_CLEAR)) {
-      if (distanceToSegment(x, y, a, b) < ISLAND_CLEAR) return false;
+    for (const [a, b] of this.walls.near(x, y, ISLAND_WALL_CLEAR)) {
+      if (distanceToSegment(x, y, a, b) < ISLAND_WALL_CLEAR) return false;
     }
     return true;
   }

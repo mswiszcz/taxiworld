@@ -19,8 +19,8 @@ interface Piece {
 
 export const SERVICE_LANE = 6;
 export const ISLAND_PITCH = 14;
-const STREET_ROWS = [16, 30, 44];
-const LANE_ROWS = [9, 23, 37];
+const STREET_ROWS = [10, 20, 30, 40];
+const LANE_ROWS = [7, 17, 27, 37];
 const FIRST = ISLAND_PITCH / 2;
 const KEEP = 0.8;
 const SALT = 91;
