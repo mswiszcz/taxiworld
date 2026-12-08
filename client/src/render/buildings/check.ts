@@ -35,6 +35,7 @@ export {
 } from "./checkStore.ts";
 
 const SNAP = 10;
+const BALCONY_REACH = 1.5;
 const PULL = 0.01;
 const EXTERIOR = 0.05;
 const BOXES: ReadonlySet<PieceKind> = new Set(["chimney", "roofBox"]);
@@ -314,11 +315,12 @@ function clipToBox(a: Point3, b: Point3, [x0, y0, x1, y1]: Box): [number, number
 
 function overhangDefect(component: Component, ring: readonly Vec2[]): Defect | undefined {
   if (ring.length < 3 || STREET_FURNITURE.has(component.kind)) return undefined;
+  const limit = component.kind === "balcony" ? BALCONY_REACH : OVERHANG_LIMIT;
   let worst: Defect | undefined;
   for (const p of component.points) {
     if (pointInPolygon(p[0], p[1], ring as Vec2[])) continue;
     const reach = distanceToRing(ring, p[0], p[1]);
-    if (reach > OVERHANG_LIMIT && (!worst || reach > worst.size))
+    if (reach > limit && (!worst || reach > worst.size))
       worst = {
         invariant: "I5",
         building: component.building,

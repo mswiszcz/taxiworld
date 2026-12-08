@@ -13,18 +13,14 @@ import type { QualityProfile } from "./quality.ts";
 import {
   ATLAS_ROW_COUNT,
   ATLAS_ROWS,
-  SHOP_FASCIA,
   SHOP_FACE,
   SHOP_MASONRY_PERIOD,
-  SHOP_PACKS,
-  SHOP_SIGN_LINE,
   STUCCO_STACK,
   WALL_SURFACE,
   blankLineGlsl,
 } from "./facades.ts";
 
 const TILE = 128;
-const SHOP_CELL_LIMIT = 192;
 interface SurfaceTexture {
   channel: number;
   metres: number;
@@ -49,7 +45,6 @@ const SURFACES = Object.entries(SURFACE_TEXTURE)
 const TONE = { metres: 16, hue: 0.15, value: 0.09 };
 const GRADIENT = { metres: 24, lift: 0.1 };
 const WALL_RELIEF = { texels: [1, 4], range: [20, 45] } as const;
-const SHOP_MIP_BIAS = 1.6;
 const ATLAS_MIP_BIAS = 1.25;
 const ROOF_RELIEF_FADE = [10, 40] as const;
 const DISTANT_CONTRAST = { fromMip: 1, perMip: 0.45, max: 2.2 };
@@ -120,15 +115,11 @@ const BAKED_TILES = [
 type BakedTile = (typeof BAKED_TILES)[number];
 
 const bakedTiles = new Map<BakedTile, ImageBitmap>();
-const storefronts = new Map<string, ImageBitmap>();
 const shopfrontAtlasCache = new Map<string, CanvasTexture>();
 const facadeAtlasCache = new Map<string, Texture>();
 let loadingTiles: Promise<void> | undefined;
 
-async function decodeTile(
-  name: BakedTile | (typeof SHOP_PACKS)[number]["tile"],
-  tile: number,
-): Promise<ImageBitmap> {
+async function decodeTile(name: BakedTile, tile: number): Promise<ImageBitmap> {
   const response = await fetch(`${import.meta.env.BASE_URL}textures/facade/${name}.webp`);
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return createImageBitmap(await response.blob(), {
@@ -145,13 +136,6 @@ export function loadFacadeTiles(tile: number): Promise<void> {
         (image) => void bakedTiles.set(name, image),
         (error: unknown) =>
           console.warn(`Facade tile "${name}" failed to load; drawing a plain tile`, error),
-      ),
-    ),
-    ...SHOP_PACKS.map(({ tile: name }) =>
-      decodeTile(name, Math.min(tile, SHOP_CELL_LIMIT) * 2).then(
-        (image) => void storefronts.set(name, image),
-        (error: unknown) =>
-          console.warn(`Storefront pack "${name}" failed to load; using the baked shop bay`, error),
       ),
     ),
   ]).then(() => undefined);
@@ -176,41 +160,10 @@ const ROWS: Record<number, Draw> = {
 };
 
 export function shopfrontAtlas(tile: number, anisotropy: number): CanvasTexture {
-  const cell = Math.min(tile, SHOP_CELL_LIMIT);
-  const canvas = document.createElement("canvas");
-  canvas.width = cell * 4;
-  canvas.height = cell * SHOP_PACKS.length;
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Canvas 2D is not available for the shopfront atlas");
-  const signHeight = cell * (1 - SHOP_SIGN_LINE);
-  for (const [row, pack] of SHOP_PACKS.entries()) {
-    const image = storefronts.get(pack.tile);
-    if (!image) continue;
-    const source = image.width / 2;
-    for (const [column, fascia] of pack.fascia.entries()) {
-      const x = (column % 2) * source;
-      const y = Math.floor(column / 2) * source;
-      const top = Math.round(source * fascia);
-      const margin = Math.round(source * (pack.topMargin?.[column] ?? 0));
-      const left = column * cell;
-      const upper = row * cell;
-      context.drawImage(image, x, y + margin, source, top - margin, left, upper, cell, signHeight);
-      context.drawImage(
-        image,
-        x,
-        y + top,
-        source,
-        source - top,
-        left,
-        upper + signHeight,
-        cell,
-        cell - signHeight,
-      );
-    }
-  }
-  const texture = new CanvasTexture(canvas);
+  const texture = new CanvasTexture(document.createElement("canvas"));
   texture.colorSpace = SRGBColorSpace;
   texture.anisotropy = anisotropy;
+  texture.name = `shops-${tile}`;
   return texture;
 }
 
@@ -424,12 +377,6 @@ export function facadeMaterial(
         uniform float surfaceAnisotropy;
         uniform float uHazeEnabled;
         varying float vHaze;
-        vec4 shopArt(float variant, vec2 uv, vec2 dx, vec2 dy) {
-          vec2 scale = vec2(0.25, 1.0 / ${SHOP_PACKS.length.toFixed(1)});
-          vec2 offset = vec2(mod(variant, 4.0), ${(SHOP_PACKS.length - 1).toFixed(1)} - floor(variant / 4.0)) * scale;
-          vec2 insideTile = mix(vec2(0.005), vec2(0.995), clamp(uv, 0.0, 1.0));
-          return textureGrad(shopfrontAtlas, offset + insideTile * scale, dx * scale * ${SHOP_MIP_BIAS.toFixed(2)}, dy * scale * ${SHOP_MIP_BIAS.toFixed(2)});
-        }
         ${channelMasks()}
         ${surfaceTable("metres")}
         ${surfaceTable("strength")}
@@ -589,13 +536,10 @@ export function facadeMaterial(
           baseShade = ${WALL_OCCLUSION.depth.toFixed(2)} * (1.0 - rise * rise * (3.0 - 2.0 * rise));
         }
         diffuseColor.rgb *= 1.0 - baseShade;
-        if (vFacade.x == ${SHOP_FASCIA.toFixed(1)} || vFacade.x == ${SHOP_FACE.toFixed(1)}) {
-          vec4 art = shopArt(vFacade.y, vWall, wallDx, wallDy);
-          if (vFacade.x == ${SHOP_FACE.toFixed(1)} && art.a < 0.01) {
-            vec2 scale = vec2(1.0, 1.0 / ${ATLAS_ROW_COUNT.toFixed(1)});
-            vec2 uv = vec2(vWall.x, ${ATLAS_ROWS.shopfront.toFixed(1)} + vWall.y) * scale;
-            art = textureGrad(facadeAtlas, uv, wallDx * scale * ${ATLAS_MIP_BIAS.toFixed(2)}, wallDy * scale * ${ATLAS_MIP_BIAS.toFixed(2)});
-          }
+        if (vFacade.x == ${SHOP_FACE.toFixed(1)}) {
+          vec2 scale = vec2(1.0, 1.0 / ${ATLAS_ROW_COUNT.toFixed(1)});
+          vec2 uv = vec2(vWall.x, ${ATLAS_ROWS.shopfront.toFixed(1)} + vWall.y) * scale;
+          vec4 art = textureGrad(facadeAtlas, uv, wallDx * scale * ${ATLAS_MIP_BIAS.toFixed(2)}, wallDy * scale * ${ATLAS_MIP_BIAS.toFixed(2)});
           diffuseColor.rgb = mix(diffuseColor.rgb, art.rgb, art.a);
         }`,
       )
