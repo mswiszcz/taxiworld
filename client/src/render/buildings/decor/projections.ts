@@ -72,7 +72,7 @@ interface LayoutRule {
 const PROJECTION_DEPTH = 0.38;
 export const BAY_ROOF_RISE = 0.3;
 export const BAY_EAVES = 0.05;
-export const BAY_TONE = 0.1;
+export const BAY_TONE = 0.11;
 const LEAD = "#5A6272";
 const BALCONY_DEPTHS = [1.2, 1, 0.8] as const;
 const BALCONETTE_DEPTHS = [0.6, 0.45] as const;

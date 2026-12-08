@@ -25,6 +25,7 @@ import type { KeepOut } from "./ledges.ts";
 import { bodyQuads } from "./walls.ts";
 import {
   BAY_EAVES,
+  BAY_TONE,
   bayTone,
   planProjections,
   projectionQuads,
@@ -799,7 +800,7 @@ describe("bayTone", () => {
 
   describe("with a brick wall", () => {
     it("darkens the bay by a step", () => {
-      for (const ratio of steps(style("brick"))) expect(ratio).toBeCloseTo(0.9);
+      for (const ratio of steps(style("brick"))) expect(ratio).toBeCloseTo(1 - BAY_TONE);
     });
   });
 
@@ -816,7 +817,7 @@ describe("bayTone", () => {
   describe("with a white render wall", () => {
     it("darkens rather than clip", () => {
       for (const ratio of steps({ ...style("stucco"), wall: "#F8F4EC" }))
-        expect(ratio).toBeCloseTo(0.9);
+        expect(ratio).toBeCloseTo(1 - BAY_TONE);
     });
   });
 });
