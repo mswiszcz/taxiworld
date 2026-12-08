@@ -67,6 +67,7 @@ import {
 import {
   benchClap,
   chatClip,
+  CLIP_STRIDE,
   ClipFades,
   figureMotion,
   gaitClip,
@@ -146,7 +147,7 @@ import { cachedParcelTexture, cachedRadialTexture } from "./textures.ts";
 import { clearance, type Placed, type Shove } from "./trafficClearance.ts";
 import { Walkers, type Placement } from "./walkers.ts";
 import type { LeashOwner } from "./fauna/fauna.ts";
-import { ParkCrowd, type ParkActivity } from "./parkCrowd.ts";
+import { ParkCrowd, Strays, type ParkActivity } from "./parkCrowd.ts";
 import type { ScatterItem } from "./scatter.ts";
 
 export interface CabPose {
@@ -334,6 +335,7 @@ export class WorldView {
   private readonly fades = new ClipFades();
   private readonly customerFades = new ClipFades();
   private readonly turns = new Turns();
+  private readonly strays = new Strays();
   private readonly customerTurns = new Turns();
   private readonly reactions = new Reactions(
     (x, y) => this.isFree(x, y),
@@ -1151,17 +1153,29 @@ export class WorldView {
     )) {
       figure.variant = person.variant;
       figure.look = person.look;
-      const unseated = person.seat !== undefined && this.propBroken(person.seat);
-      if (unseated)
-        figureMotion(table, "idle", person, frame.time + person.phase, 0, 0, this.motion);
-      else parkMotion(table, person, frame.time + person.phase, this.motion);
+      const stray =
+        person.seat === undefined
+          ? undefined
+          : this.strays.step(person.id, this.propBroken(person.seat), frame.dt);
+      if (stray) {
+        placement.x = person.x + Math.cos(person.yaw) * stray.away;
+        placement.y = person.y + Math.sin(person.yaw) * stray.away;
+        placement.yaw = stray.outward ? person.yaw : person.yaw + Math.PI;
+        const gait = gaitClip("walk", person);
+        const cycles = stray.walked / CLIP_STRIDE[gait];
+        const time = frame.time + person.phase;
+        strollMotion(table, idleClip(person.look), time, gait, cycles, 1, this.motion);
+        this.drawPerson(person.id, placement, person.phase, 0, scene, WALKING);
+        continue;
+      }
+      parkMotion(table, person, frame.time + person.phase, this.motion);
       this.drawPerson(
         person.id,
         person,
         person.phase,
-        unseated ? 0 : person.lift,
+        person.lift,
         scene,
-        unseated ? STANDING : PARK_HABITS[person.activity],
+        PARK_HABITS[person.activity],
       );
     }
     separate(this.standing, this.standingCount, (person) => {

@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { pointInPolygon, type Area } from "@taxiworld/shared";
 import {
   BENCH_LIFT,
+  STRAY_PACE,
+  STRAY_REACH,
+  Strays,
   DANCE_AREA,
   LOOP_INSET,
   ParkCrowd,
@@ -140,6 +143,36 @@ describe("ParkCrowd", () => {
       }
     });
 
+    describe("while they go round the path's corners", () => {
+      const STEP = 0.05;
+      const walking = (time: number) =>
+        new Map(
+          census(crowd, time)
+            .filter((p) => p.activity === "stroll" || p.activity === "jog")
+            .map((p) => [p.id, p]),
+        );
+      let farthest = 0;
+      let backwards = 0;
+      let before = walking(0);
+      for (let step = 1; step * STEP <= 120; step++) {
+        const now = walking(step * STEP);
+        for (const [id, p] of now) {
+          const was = before.get(id)!;
+          farthest = Math.max(farthest, Math.hypot(p.x - was.x, p.y - was.y));
+          if (p.cycles <= was.cycles) backwards += 1;
+        }
+        before = now;
+      }
+
+      it("never jumps a stroller along", () => {
+        expect(farthest).toBeLessThan(0.35);
+      });
+
+      it("always strides forwards", () => {
+        expect(backwards).toBe(0);
+      });
+    });
+
     it("gives everyone a distinct id", () => {
       expect(new Set(people.map((p) => p.id)).size).toBe(people.length);
     });
@@ -238,6 +271,54 @@ describe("ParkCrowd", () => {
 
     it("has no strollers", () => {
       expect(census(crowd)).toEqual([]);
+    });
+  });
+});
+
+describe("Strays", () => {
+  const walk = (strays: Strays, gone: boolean, seconds: number) => {
+    let last = strays.step(7, gone, 0.1);
+    for (let step = 1; step * 0.1 < seconds; step++) last = strays.step(7, gone, 0.1);
+    return last;
+  };
+
+  describe("while the bench stands", () => {
+    it("leaves the sitter seated", () => {
+      expect(new Strays().step(7, false, 0.1)).toBeUndefined();
+    });
+  });
+
+  describe("when the bench is knocked down", () => {
+    it("walks the sitter off at walking pace", () => {
+      const stray = walk(new Strays(), true, 2)!;
+      expect(stray.away).toBeCloseTo(2 * STRAY_PACE);
+      expect(stray.outward).toBe(true);
+    });
+
+    it("turns them back at the end of their reach", () => {
+      const strays = new Strays();
+      let farthest = 0;
+      for (let step = 0; step < 600; step++)
+        farthest = Math.max(farthest, strays.step(7, true, 0.1)!.away);
+      expect(farthest).toBeLessThan(STRAY_REACH + STRAY_PACE * 0.1 + 1e-9);
+    });
+
+    it("keeps them off the seat while it is gone", () => {
+      const strays = new Strays();
+      walk(strays, true, 5);
+      let nearest = Infinity;
+      for (let step = 0; step < 600; step++)
+        nearest = Math.min(nearest, strays.step(7, true, 0.1)!.away);
+      expect(nearest).toBeGreaterThan(2);
+    });
+  });
+
+  describe("when the bench is back", () => {
+    it("walks the sitter back and seats them", () => {
+      const strays = new Strays();
+      walk(strays, true, 4);
+      expect(strays.step(7, false, 0.1)!.outward).toBe(false);
+      expect(walk(strays, false, 6)).toBeUndefined();
     });
   });
 });

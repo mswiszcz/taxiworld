@@ -119,6 +119,45 @@ function person(
   };
 }
 
+export const STRAY_REACH = 10;
+const STRAY_NEAR = 3;
+export const STRAY_PACE = 1.2;
+
+export interface Stray {
+  away: number;
+  walked: number;
+  outward: boolean;
+}
+
+/**
+ * Bench sitters whose bench has been knocked down. Each walks off the way the bench faced, then
+ * paces between `STRAY_NEAR` and `STRAY_REACH` metres from the seat until the bench is back,
+ * walks to the seat and sits. `step` returns how far from the seat a sitter is, or nothing while
+ * they sit.
+ */
+export class Strays {
+  private readonly walking = new Map<number, Stray>();
+
+  step(id: number, gone: boolean, dt: number): Stray | undefined {
+    let stray = this.walking.get(id);
+    if (!stray) {
+      if (!gone) return undefined;
+      stray = { away: 0, walked: 0, outward: true };
+      this.walking.set(id, stray);
+    }
+    if (!gone || stray.away >= STRAY_REACH) stray.outward = false;
+    else if (stray.away <= STRAY_NEAR) stray.outward = true;
+    const pace = STRAY_PACE * dt;
+    stray.away = Math.max(0, stray.away + (stray.outward ? pace : -pace));
+    stray.walked += pace;
+    if (!gone && stray.away === 0) {
+      this.walking.delete(id);
+      return undefined;
+    }
+    return stray;
+  }
+}
+
 function edgeDistance(x: number, y: number, ring: readonly Vec2[]): number {
   let best = Infinity;
   for (let i = 0; i < ring.length; i++) {
@@ -433,15 +472,17 @@ export class ParkCrowd {
     const i = Math.min(Math.floor(f), route.closed ? count - 1 : count - 2);
     const j = route.closed ? (i + 1) % count : i + 1;
     const t = f - i;
-    const tx = (route.xs[j]! - route.xs[i]!) * dir;
-    const ty = (route.ys[j]! - route.ys[i]!) * dir;
+    const from = routeHeading(route, i, HEADING_A);
+    const to = routeHeading(route, j, HEADING_B);
+    const tx = (from.x + (to.x - from.x) * t) * dir;
+    const ty = (from.y + (to.y - from.y) * t) * dir;
     const norm = Math.hypot(tx, ty) || 1;
     const ease = route.closed ? 1 : Math.min(1, s / TURN_EASE, (length - s) / TURN_EASE);
     const lane = stroll.lane * ease;
     person.x = route.xs[i]! + (route.xs[j]! - route.xs[i]!) * t + (ty / norm) * lane;
     person.y = route.ys[i]! + (route.ys[j]! - route.ys[i]!) * t - (tx / norm) * lane;
     person.yaw = Math.atan2(ty, tx);
-    person.cycles = Math.abs(travelled) / CLIP_STRIDE[parkGaitClip(person)];
+    person.cycles = (stroll.start + Math.abs(speed) * time) / CLIP_STRIDE[parkGaitClip(person)];
   }
 }
 
@@ -462,6 +503,21 @@ function danceGroup(seed: number, x: number, y: number): ParkPerson[] {
       angle + Math.PI,
     );
   });
+}
+
+const HEADING_A = { x: 0, y: 0 };
+const HEADING_B = { x: 0, y: 0 };
+
+function routeHeading(route: Route, at: number, out: { x: number; y: number }): typeof out {
+  const count = route.xs.length;
+  const before = route.closed ? (at - 1 + count) % count : Math.max(0, at - 1);
+  const after = route.closed ? (at + 1) % count : Math.min(count - 1, at + 1);
+  const x = route.xs[after]! - route.xs[before]!;
+  const y = route.ys[after]! - route.ys[before]!;
+  const length = Math.hypot(x, y) || 1;
+  out.x = x / length;
+  out.y = y / length;
+  return out;
 }
 
 function route(points: readonly Vec2[], closed: boolean): Route {

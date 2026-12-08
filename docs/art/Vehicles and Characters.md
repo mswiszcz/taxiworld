@@ -330,7 +330,9 @@ Nobody waves at a passing cab: only customers hail. Only `cheer` turns a figure 
 | `chat`, `play`  | lawn groups of two to four (nobody stands alone on a lawn), and round play equipment                                                                                                                   | chat clips; at play a third cheer, a third talk and a third stand |
 | `stroll`, `jog` | the path loop inside the park edge                                                                                                                                                                     | the person's walk; joggers `jog` at 2.0–2.6 m/s                   |
 
-A bench sitter carries the index of their bench in the street items (`seat`). While a cab has knocked that bench down (`StreetLife.isBroken`), `WorldView` draws them standing on the ground in an idle clip; they sit again when the bench grows back.
+A bench sitter carries the index of their bench in the street items (`seat`). While a cab has knocked that bench down (`StreetLife.isBroken`), `Strays` walks them off the way the bench faced at 1.2 m/s, then back and forth between 3 m and 10 m from the seat; when the bench has grown back they walk to the seat and sit.
+
+`locate` puts a stroller or jogger beside the path by a lane offset. The offset turns with the path's heading, which is the direction between the samples before and after each path sample, blended along the step, so the offset swings round a corner over 2 m instead of jumping. Strides count forwards whichever way round the path a person goes.
 
 Everybody dodges cars as on the street. Bench sitters clap seated when the crowd cheers. People on the lawn, exercising or dancing do not react to a cheer (`PARK_HABITS` in `worldView.ts`).
 

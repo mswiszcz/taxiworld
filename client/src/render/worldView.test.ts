@@ -1042,10 +1042,14 @@ describe("WorldView park crowd", () => {
       expect(feet(false).some((y) => y > 0.05)).toBe(true);
     });
 
-    it("stands its sitters on the ground once it is gone", () => {
-      const heights = feet(true);
-      expect(heights.length).toBeGreaterThan(0);
-      expect(heights.every((y) => Math.abs(y) < 1e-6)).toBe(true);
+    it("walks its sitters off once it is gone", () => {
+      const world = view({ ...CITY, areas: [park] }, NO_STREET_PROPS, [bench], 0, () => true);
+      const own = { ...cab, x: bench.position[0] + 30, y: 40 };
+      for (let step = 0; step < 40; step++) world.update(frame({ time: step * 0.1, dt: 0.1, own }));
+      expect(figureFeet(world, bench.position[0], 40, 1.5)).toHaveLength(0);
+      const ahead = figureFeet(world, bench.position[0] + 4.7, 40, 1.5);
+      expect(ahead.length).toBeGreaterThan(0);
+      expect(ahead.every((y) => Math.abs(y) < 1e-6)).toBe(true);
     });
   });
 
