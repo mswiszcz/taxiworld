@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Vec2 } from "@taxiworld/shared";
 import { fasciaSpans } from "./shopSigns.ts";
 
-const shop = { variant: 0, tint: 0, form: 2, awningReach: 1 };
+const shop = { variant: 0, form: 2, awningReach: 1 };
 const RING: Vec2[] = [
   [0, 0],
   [16, 0],

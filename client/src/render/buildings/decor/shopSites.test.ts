@@ -8,7 +8,7 @@ const ring: Vec2[] = [
   [12, 8],
   [0, 8],
 ];
-const bay = (variant: number) => ({ variant, tint: 0, form: 0, awningReach: 1 });
+const bay = (variant: number) => ({ variant, form: 0, awningReach: 1 });
 
 describe("shopSites", () => {
   it("puts one site at the middle of each assigned bay", () => {
