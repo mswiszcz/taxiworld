@@ -80,7 +80,7 @@ Replace Tripo and hand-scripted traffic, crowd, street props and trees with mode
 | Balcony models (B9c)                     | merged           | 1d828b42                               | 4 Blender kit pieces, instanced via StreetTrimView; CITY_PACK_VERSION 4 (instance layout changed). Docs pending                                                  |
 | Projecting parts (B12)                   | merged           | bays merge + slab shadow               | ledges wrap bays, hipped caps, bay brick tint, shadow bias -0.0001 / normal 0.02, balcony slabs cast                                                             |
 | Ledge tone (B12b)                        | merged           | 214b4410                               | user wanted the plot ledges distinct, not bays (lead misread "those parts"): bays back to wall colour, stucco ledges ±12 %                                       |
-| Leash dogs (B13)                         | merged           | e1495cd2                               | dogs drawn only beside owners WorldView drew. Open: ball games have the same fault (ball thrown from an empty hand) — user call                                  |
+| Leash dogs (B13)                         | merged           | e1495cd2                               | dogs drawn only beside owners WorldView drew. Ball games removed (user, B15, 8b79e09f)                                                                           |
 | Flat bridges (B14)                       | merged           | 54b0cb0a                               | CITY_PACK_VERSION 5. Follow-ups: checkCity.ts loads raw JSON (still sees fake bridges); building at (576.8,-809.3) now grazes a 3.5 m service road at (588,-808) |
 | Mixamo crowd clips                       | waiting          |                                        | user downloads clips to `3dmodels/mixamo/`; then brief a retarget worker                                                                                         |
 | Tripo animals                            | not started      |                                        | brief: text prompts only, named parts for `animalLayer`, dog without leash                                                                                       |
@@ -134,3 +134,4 @@ Replace Tripo and hand-scripted traffic, crowd, street props and trees with mode
   | 28 | opus | recon | raised slab cause | ~20 min | accurate | street-level OSM bridge decks |
   | 29 | opus | impl | B13 leash dogs | ~40 min | clean | no in-game capture (dev camera has no fauna) |
   | 30 | opus | impl | B14 flat bridges | ~25 min | clean | |
+  | 31 | haiku | impl | B15 remove ball games | ~15 min | clean | rebuilt animals.glb, updated docs |
