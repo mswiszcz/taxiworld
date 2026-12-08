@@ -46,7 +46,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     name: "desktop",
     maxPixelRatio: 1.75,
     antialias: true,
-    shadowMapSize: 2048,
+    shadowMapSize: 4096,
     fogFar: 850,
     post: "full",
     vfx: 1,
