@@ -13,6 +13,7 @@
     "build": "npm run citybake && npm run build -w client && npm run build -w portal",
     "build:poki": "npm run build -w client -- --mode poki && node tools/poki/package.ts",
     "test": "vitest run && python3 tools/art/intake_test.py && python3 tools/art/fit_test.py && python3 tools/sfx/cut_sfx_test.py",
+    "test:related": "vitest related --run",
     "lint": "eslint . && prettier --check .",
     "typecheck": "tsc -p shared --noEmit && tsc -p server --noEmit && tsc -p client --noEmit && tsc -p tools --noEmit && tsc -p portal --noEmit",
     "format": "prettier --write .",

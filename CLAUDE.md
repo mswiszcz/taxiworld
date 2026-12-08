@@ -27,7 +27,8 @@ Run at the repo root:
 
 - `npm install` — once before first start.
 - `npm run dev` — server on :3000, client on :5173.
-- `npm test` — vitest across all workspaces (`npx vitest run --project server` for one), then the intake unit tests (`python3 tools/art/intake_test.py`, plain Python, no Blender). Whole-city tests (`*.city.test.ts`) run in the `city` project; `--project client` skips them.
+- `npm test` — vitest across all workspaces (`npx vitest run --project server` for one), then the intake unit tests (`python3 tools/art/intake_test.py`, plain Python, no Blender). Whole-city tests (`*.city.test.ts`) run in the `city` project; `--project client` skips them. Outside CI, vitest uses a quarter of the cores.
+- `npm run test:related -- <files>` — the local run for agents: only the test files that import the given source files. The full suite runs on the remote gate.
 - `npm run lint`, `npm run typecheck`.
 - `npm run remote:gate -- [ref]` — the default gate for agents: install, tests, typecheck and lint for a commit on the homelab box (sandbox off). Exit 75 means the box is unreachable: only then run the three commands locally. Uncommitted changes are not shipped.
 - `npm run remote:capture -- [ref]` and `tools/remote/stack.sh` — headless captures and browser e2e on the box's GPU. Agents do browser work there, not with a local dev server and browser: follow `docs/superpowers/ledger/briefs/remote-browser.md` and point worker briefs at it. Local only on exit 75. See `docs/architecture/Remote Offload.md`.
