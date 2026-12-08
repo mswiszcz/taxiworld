@@ -10,7 +10,12 @@ import type {
   RoadKind,
   Vec2,
 } from "@taxiworld/shared";
-import { LANDMARK_SOLIDS, solidFootprint } from "@taxiworld/shared";
+import {
+  LANDMARK_SOLIDS,
+  TerrainSampler,
+  demoteFlatBridges,
+  solidFootprint,
+} from "@taxiworld/shared";
 import polygonClipping, { type Polygon } from "polygon-clipping";
 import type { CityConfig } from "./cities.ts";
 import {
@@ -605,7 +610,6 @@ export function convertCity(
     resolved.map((building) => building.footprint),
   );
   const perimeter = buildPerimeter(bounds, roads, water);
-  const cityRoads = perimeter.roads.map((r) => r.item);
   const { terrain, bases, rawMin, rawMax } = buildTerrain(
     bounds,
     (point) => elevation(unproject(point)),
@@ -613,6 +617,12 @@ export function convertCity(
     config.verticalScale,
     resolved.map((building) => building.footprint),
   );
+  const sampler = TerrainSampler.fromCity(terrain);
+  const cityRoads = demoteFlatBridges(
+    perimeter.roads.map((r) => r.item),
+    (x, y) => sampler.heightAt(x, y),
+  );
+  const sourcedRoads = perimeter.roads.map((road, k) => ({ ...road, item: cityRoads[k]! }));
   const buildings: Building[] = resolved.map((building, k) => ({ ...building, base: bases[k]! }));
   const { isFree, isClear, isSpawnSite } = createSiteChecks({
     bounds,
@@ -645,7 +655,7 @@ export function convertCity(
       }),
     );
   const props: Prop[] = [
-    ...generateProps({ roads: perimeter.roads, areas, landmarks, spawnPoints, isClear }).filter(
+    ...generateProps({ roads: sourcedRoads, areas, landmarks, spawnPoints, isClear }).filter(
       (prop) => prop.kind === "ramp" || !nearQuietPath(prop.position),
     ),
     ...authored,
