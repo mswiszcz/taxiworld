@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CARS, type Area, type Road, type Vec2 } from "@taxiworld/shared";
+import { CARS, type Building, type Road } from "@taxiworld/shared";
 import { closestPointOnSegment } from "./cityMath.ts";
 import type { ShopSite } from "./buildings/decor/shopLayout.ts";
 import { SHOP_VARIANTS, shopTrade, type Trade } from "./facades.ts";
@@ -37,13 +37,30 @@ const shopAt = (x: number, depth: number, variant: number): ShopSite => ({
   variant,
 });
 
+const walled = (face: number): Building[] =>
+  [1, -1].map((side) => ({
+    height: 10,
+    base: 0,
+    footprint: [
+      [-400, side * face],
+      [400, side * face],
+      [400, side * (face + 40)],
+      [-400, side * (face + 40)],
+    ],
+  }));
+
 const run = (
   shops: ShopSite[],
   extra: Partial<ScatterCity> = {},
   options: { keepouts?: Keepout[]; crossings?: ZebraCrossing[]; world?: ScatterWorld } = {},
 ) =>
   scatterStreetLife(
-    { ...emptyScatterCity, roads: [street], ...extra },
+    {
+      ...emptyScatterCity,
+      roads: [street],
+      buildings: walled(shops[0] ? shops[0].position[1] : KERB + 7),
+      ...extra,
+    },
     options.world ?? openWorld,
     1,
     options.keepouts ?? [],
@@ -220,61 +237,6 @@ describe("shop dressing on the pavement", () => {
   });
 });
 
-describe("plaza dressing", () => {
-  const plaza = (size: number): Area => ({
-    kind: "plaza",
-    polygon: [
-      [-size / 2, 100],
-      [size / 2, 100],
-      [size / 2, 100 + size],
-      [-size / 2, 100 + size],
-    ],
-  });
-  const inside = (position: Vec2, size: number) =>
-    Math.abs(position[0]) <= size / 2 && position[1] >= 100 && position[1] <= 100 + size;
-  const farStreet: Road = {
-    ...street,
-    points: [
-      [-400, -300],
-      [400, -300],
-    ],
-  };
-
-  it("sets out clusters inside a plaza with room", () => {
-    const items = dressing(
-      scatterStreetLife({ ...emptyScatterCity, roads: [farStreet], areas: [plaza(40)] }, openWorld),
-    );
-    expect(items.length).toBeGreaterThan(4);
-    for (const { position } of items) expect(inside(position, 40)).toBe(true);
-  });
-
-  it("puts about two clusters in every 400 square metres", () => {
-    const boards = scatterStreetLife(
-      { ...emptyScatterCity, roads: [farStreet], areas: [plaza(60)] },
-      openWorld,
-    ).filter((item) => item.kind === "a_board");
-    expect(boards.length).toBeGreaterThanOrEqual(9);
-    expect(boards.length).toBeLessThanOrEqual(18);
-  });
-
-  it("sets out nothing in a plaza with no room", () => {
-    const items = scatterStreetLife(
-      { ...emptyScatterCity, roads: [farStreet], areas: [plaza(3)] },
-      openWorld,
-    );
-    expect(dressing(items)).toEqual([]);
-  });
-
-  it("sets out nothing in a park", () => {
-    const park: Area = { ...plaza(40), kind: "park" };
-    const items = scatterStreetLife(
-      { ...emptyScatterCity, roads: [farStreet], areas: [park] },
-      openWorld,
-    );
-    expect(dressing(items)).toEqual([]);
-  });
-});
-
 describe("embankment rhythm", () => {
   const embankment: Road = {
     kind: "major",
@@ -358,7 +320,7 @@ describe("dressing on a pedestrian street", () => {
     along.flatMap((x) =>
       dressing(
         scatterStreetLife(
-          { ...emptyScatterCity, roads: [road] },
+          { ...emptyScatterCity, roads: [road], buildings: walled(road.width / 2 + 0.2) },
           openWorld,
           1,
           [],
@@ -391,7 +353,14 @@ describe("dressing on a pedestrian street", () => {
     const farWall = (x: number): ShopSite => shop(x, 8);
     const stand = (shops: ShopSite[]) =>
       dressing(
-        scatterStreetLife({ ...emptyScatterCity, roads: [narrow] }, openWorld, 1, [], [], shops),
+        scatterStreetLife(
+          { ...emptyScatterCity, roads: [narrow], buildings: walled(8) },
+          openWorld,
+          1,
+          [],
+          [],
+          shops,
+        ),
       );
 
     it("dresses nothing against the street itself", () => {

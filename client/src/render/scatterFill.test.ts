@@ -59,8 +59,17 @@ describe("service lane fill", () => {
   });
 
   describe("with a wide training track", () => {
-    it("leaves it bare", () => {
-      expect(scatterStreetLife(city([street("service", 24)]), openWorld)).toEqual([]);
+    it("leaves it bare without dressing", () => {
+      const items = scatterStreetLife(
+        city([street("service", 24)]),
+        openWorld,
+        1,
+        [],
+        [],
+        [],
+        false,
+      );
+      expect(items).toEqual([]);
     });
   });
 
@@ -114,7 +123,9 @@ describe("kerb planters", () => {
         openWorld,
       );
       expect(
-        ofKinds(items, ["planter", "flower_planter"]).filter(({ position }) => position[1] > 0),
+        ofKinds(items, ["planter", "flower_planter"]).filter(
+          ({ position }) => position[1] > 0 && position[1] < 7,
+        ),
       ).toEqual([]);
     });
   });
@@ -326,5 +337,83 @@ describe("forecourts by shops", () => {
       ({ position }) => Math.abs(position[1] - 14) < 0.1,
     );
     expect(cafes.length).toBeGreaterThan(4);
+  });
+});
+
+describe("forecourt kit by context", () => {
+  const items = scatterStreetLife({ ...emptyScatterCity, roads: [street("minor", 8)] }, openWorld);
+
+  it("sets no crates or barrels by a street", () => {
+    expect(ofKinds(items, ["crate_stack", "barrel"])).toEqual([]);
+  });
+
+  it("sets no flower cart away from shops", () => {
+    expect(ofKinds(items, ["flower_cart"])).toEqual([]);
+  });
+});
+
+describe("plaza islands", () => {
+  const angle = Math.PI / 6;
+  const axis: [number, number] = [Math.cos(angle), Math.sin(angle)];
+  const corner = (along: number, out: number): [number, number] => [
+    500 + axis[0] * along - axis[1] * out,
+    500 + axis[1] * along + axis[0] * out,
+  ];
+  const plaza = {
+    kind: "plaza" as const,
+    polygon: [corner(0, 0), corner(140, 0), corner(140, 60), corner(0, 60)],
+  };
+  const items = scatterStreetLife({ ...emptyScatterCity, areas: [plaza] }, openWorld);
+  const lamps = ofKinds(items, ["lamp_post"]);
+
+  it("sets lamps in the plaza", () => {
+    expect(lamps.length).toBeGreaterThan(5);
+  });
+
+  it("aligns them with the long axis", () => {
+    const phases = lamps.map(({ position }) => {
+      const along = (position[0] - 500) * axis[0] + (position[1] - 500) * axis[1];
+      return (((along % 14) + 14) % 14).toFixed(1);
+    });
+    const common = Math.max(
+      ...[...new Set(phases)].map((p) => phases.filter((q) => q === p).length),
+    );
+    expect(common / phases.length).toBeGreaterThan(0.6);
+  });
+
+  it("sets no crates or barrels", () => {
+    expect(ofKinds(items, ["crate_stack", "barrel"])).toEqual([]);
+  });
+});
+
+describe("nooks in a narrow lane", () => {
+  const lane = (wall: number) =>
+    scatterStreetLife(
+      {
+        ...emptyScatterCity,
+        roads: [street("service", 4)],
+        buildings: [block(wall, 30), block(-30, -wall)],
+      },
+      openWorld,
+    );
+  const nooksOf = (items: readonly ScatterItem[], wall: number) =>
+    ofKinds(items, ["planter", "bench"])
+      .filter(({ position }) => wall - Math.abs(position[1]) < 1.2)
+      .sort((a, b) => a.position[0] - b.position[0]);
+  const nooks = nooksOf(lane(6), 6);
+
+  it("sets pieces against the wall", () => {
+    expect(nooks.length).toBeGreaterThan(5);
+  });
+
+  it("sets at most one every 20 m", () => {
+    const gaps = nooks.slice(1).map(({ position }, k) => position[0] - nooks[k]!.position[0]);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(19.9);
+  });
+
+  describe("without room to walk past", () => {
+    it("sets none", () => {
+      expect(nooksOf(lane(4.5), 4.5)).toEqual([]);
+    });
   });
 });

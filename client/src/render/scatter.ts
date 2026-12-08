@@ -34,7 +34,6 @@ import type { ShopSite } from "./buildings/decor/shopLayout.ts";
 import { facadeStyle, stuccoQuarter } from "./facades.ts";
 import {
   dressEmbankment,
-  dressPlaza,
   dressShops,
   zebraLandings,
   LANDING_RADIUS,
@@ -51,7 +50,7 @@ import { junctionPatches } from "./junctionPatches.ts";
 import { type FilledGap, findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
 import { snapRoadEndpoints } from "./roadSnap.ts";
 import { NEAR_ONLY, instanceSize } from "./vegetation.ts";
-import { SERVICE_LANE, dressForecourts, type ForecourtSite } from "./forecourts.ts";
+import { dressForecourts, dressPlazaIslands, type ForecourtSite } from "./forecourts.ts";
 
 export const SCATTER_KINDS = [
   "tree_round",
@@ -404,6 +403,7 @@ const KERB_FILL_RULES: readonly RoadSideRule[] = [
 const kerbPlanter = (unit: number): ScatterKind =>
   unit < 0.4 ? "planter" : unit < 0.75 ? "flower_planter" : "bike_rack";
 
+const SERVICE_LANE = 6;
 const SERVICE_RULES: readonly RoadSideRule[] = [
   {
     kinds: ["service"],
@@ -908,13 +908,22 @@ class Placer implements FurnitureSite, DressingSite, ForecourtSite {
     return this.placeCluster(pieces, true);
   }
 
-  forecourt(x: number, y: number): boolean {
+  forecourt(x: number, y: number, inPlaza = false): boolean {
     if (this.footprints.containing(x, y).length > 0 || this.parks.containing(x, y).length > 0)
       return false;
+    if (!inPlaza && this.onGrounds(x, y)) return false;
     if (this.junctions.containing(x, y).length > 0 || this.world.isWater?.(x, y)) return false;
     if (!this.clearOfRoads(x, y, ISLAND_CLEAR)) return false;
     for (const [a, b] of this.walls.near(x, y, ISLAND_WALL_CLEAR)) {
       if (distanceToSegment(x, y, a, b) < ISLAND_WALL_CLEAR) return false;
+    }
+    return true;
+  }
+
+  bare(x: number, y: number, reach: number): boolean {
+    for (const other of this.occupied.near(x, y, reach)) {
+      if (other.kind === "lamp_post") continue;
+      if (Math.hypot(other.position[0] - x, other.position[1] - y) < reach) return false;
     }
     return true;
   }
@@ -1268,7 +1277,8 @@ export function scatterStreetLife(
   placeRoadRules(placer, city.roads, KERB_FILL_RULES, density);
   if (dressed) {
     dressShops(placer, shops, crossings, density);
-    for (const area of city.areas) if (area.kind === "plaza") dressPlaza(placer, area, density);
+    for (const area of city.areas)
+      if (area.kind === "plaza") dressPlazaIslands(placer, area, density, treeKind);
     for (const road of city.roads) dressEmbankment(placer, road, density);
     for (const area of city.areas)
       if (area.kind === "park") placeNatureInPark(placer, area, density);
