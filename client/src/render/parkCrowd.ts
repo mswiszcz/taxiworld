@@ -53,7 +53,7 @@ interface Park {
   dance: string | undefined;
 }
 
-export const BENCH_SEAT = 0.64;
+export const BENCH_SEAT = 0.5;
 const HIP_OVER_SEAT = 0.085;
 export const BENCH_LIFT = BENCH_SEAT + HIP_OVER_SEAT - CHAIR_SEAT;
 export const EXERCISE_SHARE = 0.4;
@@ -62,8 +62,8 @@ const DANCE_RING = 1.3;
 export const LOOP_INSET = 8.5;
 const LAWN_MARGIN = LOOP_INSET + 2.5;
 const LAWN_JITTER = 0.5;
-const BENCH_BACK = -0.08;
-const BENCH_PLACES = [-0.55, 0.55] as const;
+const BENCH_BACK = -0.06;
+const BENCH_PLACES = [-0.45, 0.45] as const;
 const SEAT_SPREAD = 0.75;
 const PLAY_KINDS: Partial<Record<ScatterKind, number>> = {
   play_slide: 4.2,

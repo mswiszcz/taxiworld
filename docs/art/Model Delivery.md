@@ -481,6 +481,7 @@ It reads the FBX files from `mixamo/` at the repo root and writes `client/public
 How a clip is made:
 
 - **Bones.** Mixamo has 65 bones, the crowd rig 18. Each of ours takes the world turn of one Mixamo bone from its rest pose (`MIXAMO`: `spine` ← `Spine1`, `chest` ← `Spine2`, `upper_arm` ← `Arm`, `thigh` ← `UpLeg`, `shin` ← `Leg`, the rest by name), so shoulders, extra spine joints, toes and fingers fold into the bone above them. Mixamo rests in a T pose and our skeleton with the arms hanging out, so the three arm bones are first turned onto Mixamo's rest arm.
+- **Arms tucked.** Mixamo's actor holds the arms wide (17° out from the body in the idles), which on our one-block hands reads as hands sticking out. Every clip swings each arm 10° towards the body about the chest's fore-aft axis (`ARM_TUCK`). The garage standing pose is taken without it.
 - **Pelvis.** The pelvis is where Mixamo's hips are, scaled by the ratio of hip heights, so heights are real: a clip on the floor has its pelvis near the ground. Nothing is sunk or lifted by a convention of the clip. The ground a clip covers is removed linearly over the clip and the pelvis is centred over the origin, so every clip plays in place and the game moves the figure.
 - **Ground** (`ground` of a source). `feet` (the default) lowers the whole clip until its lowest foot touches z = 0. `flight` does so on every key: a jump keeps its tuck and loses its arc, because the game lifts the figure during a dodge. `kept` trusts the recorded height (floor clips, where a foot is not the lowest part).
 - **Jumps.** Both Mixamo jumps are running jumps. `airborne` finds the highest flight; `part="flight"` is from 0.05 s before take-off to the landing, `part="landing"` from the landing to the end.
@@ -504,6 +505,7 @@ Street props are modelled in detail, then reduced to low silhouettes that share 
 - **Cell size:** each prop gets a square region sized by its surface, weighted by its texel density. A face that points down and sits below 2.6 m gets a quarter of the density, because the chase camera only sees it from below. Flat glass gets 0.6, so texels go to faces the player sees. Cell sizes change with every bake, so they are not listed here.
 - **Density floor:** `art:check` fails a prop whose median face (by area) has fewer than 20 texels per metre at 1,024 px. Trees need 8 and far LODs (`_far`) need 4 (`TEXEL_FLOORS` in `tools/art/atlasCells.ts`).
 - **Unbaked texels:** `art:check` fails a prop whose cell is blank, whose UVs leave the cell, or where more than 10 % of its triangle corners sample the fill colour.
+- **Bench size:** the pack bench is built at 78 % (`BENCH_SCALE` in `pack_props.py`): 1.97 m wide, 1.03 m tall, seat at 0.5 m, so a seated crowd figure's feet reach the ground.
 - **Details:** the bench low model has real slats. The street sign carries a plate with generic lettering, and the post box has a plate and a cipher.
 
 ## Dry run

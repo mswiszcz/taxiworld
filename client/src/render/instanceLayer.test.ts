@@ -108,7 +108,7 @@ describe("InstanceLayer zones", () => {
 
   function motionValues(geometry: BoxGeometry, count: number): number[] {
     const attribute = geometry.getAttribute("motion") as InstancedBufferAttribute;
-    return Array.from(attribute.array.slice(0, count * 4));
+    return Array.from(attribute.array.slice(0, count * 3));
   }
 
   describe("with zones enabled", () => {
@@ -121,9 +121,9 @@ describe("InstanceLayer zones", () => {
       layer.pushZoned(identity, person(10), rows(4));
       layer.pushZoned(identity, person(20), rows(7));
       layer.end();
-      expect(motionValues(geometry, 2)).toEqual([4, 5, 0.5, 0.75, 7, 8, 0.5, 0.75]);
+      expect(motionValues(geometry, 2)).toEqual([4, 5, 0.5, 7, 8, 0.5]);
       const other = geometry.getAttribute("motionOther") as InstancedBufferAttribute;
-      expect(Array.from(other.array.slice(0, 6))).toEqual([6, 7, 0.25, 9, 10, 0.25]);
+      expect(Array.from(other.array.slice(0, 8))).toEqual([0.75, 6, 7, 0.25, 0.75, 9, 10, 0.25]);
     });
 
     it("keeps the pose rows when the layer grows", () => {
@@ -135,9 +135,7 @@ describe("InstanceLayer zones", () => {
       layer.begin();
       for (let i = 0; i < 3; i++) layer.pushZoned(identity, person(i), rows(i));
       layer.end();
-      expect(motionValues(geometry, 3)).toEqual([
-        0, 1, 0.5, 0.75, 1, 2, 0.5, 0.75, 2, 3, 0.5, 0.75,
-      ]);
+      expect(motionValues(geometry, 3)).toEqual([0, 1, 0.5, 1, 2, 0.5, 2, 3, 0.5]);
     });
 
     it("stores four colours per instance", () => {

@@ -73,6 +73,8 @@ ARM = {side: (TAIL[f"hand_{side}"] - HEAD[f"upper_arm_{side}"]).normalized() for
 TURN_RANGE = math.sqrt(0.5)
 PELVIS_UNITS = 1000
 FACING = Quaternion(Z, math.pi / 2)
+ARM_TUCK = math.radians(10)
+"""Each arm is swung this far towards the body about the chest's fore-aft axis: Mixamo's actor holds the arms wide, which on our blocky hands reads as hands sticking out."""
 AIRBORNE = 0.04
 LEAD_IN = 0.05
 MIXAMO = {
@@ -223,7 +225,7 @@ class Capture:
             for part in ("upper_arm", "forearm", "hand"):
                 self.fit[f"{part}_{side}"] = fit
 
-    def pose(self, frame):
+    def pose(self, frame, tuck=ARM_TUCK):
         """Our skeleton at `frame`, as (turns, pelvis); the pelvis is where Mixamo's hips are, in our frame and size."""
         scene = bpy.context.scene
         scene.frame_set(int(frame), subframe=frame - int(frame))
@@ -232,6 +234,10 @@ class Capture:
             now = (self.rig.matrix_world @ self.rig.pose.bones[theirs].matrix).decompose()[1]
             turned = FACING @ now @ self.rest[ours].inverted() @ FACING.inverted()
             world[ours] = turned @ self.fit.get(ours, Quaternion())
+        for side, sign in SIDES:
+            inward = world["chest"] @ Quaternion(X, -sign * tuck) @ world["chest"].inverted()
+            for part in ("upper_arm", "forearm", "hand"):
+                world[f"{part}_{side}"] = inward @ world[f"{part}_{side}"]
         turns = {name: world[PARENT[name]].inverted() @ world[name] if PARENT[name] else world[name] for name in HEAD}
         hips = (self.rig.matrix_world @ self.rig.pose.bones[self.bones["hips"]].matrix).translation
         return turns, (FACING @ hips) * self.scale - HEAD["hips"]
@@ -309,7 +315,7 @@ def capture_all(folder):
 def standing_pose(folder):
     """Prints where every bone of the garage character points in `Male Standing Pose`, in the frame of
     `client/src/render/persona/pose.ts` (+X forward, +Y up, the figure's left at -Z)."""
-    turns, _ = Capture(os.path.join(folder, f"{STANDING_POSE}.fbx")).pose(1)
+    turns, _ = Capture(os.path.join(folder, f"{STANDING_POSE}.fbx")).pose(1, tuck=0)
     world = world_turns(turns)
     print("STANDING in client/src/render/persona/pose.ts:")
     for bone in BONES:

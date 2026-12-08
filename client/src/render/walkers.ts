@@ -386,7 +386,8 @@ export class Walkers {
     const { segment, side, out } = walker.lane;
     const nearest = this.kerbBand(segment, side, walker.s);
     const kerb = this.crowd.laneOut(segment, nearest < 0 ? walker.lane.band : nearest);
-    let aside = walker.heading ? side * (kerb - out) : 0;
+    const kerbside = walker.heading ? side * (kerb - out) : 0;
+    let aside = kerbside;
     let queued = false;
     const seg = this.crowd.segment(segment);
     if (this.findBlocker(walker, sign * seg.tx, sign * seg.ty, walker.speed)) {
@@ -418,7 +419,7 @@ export class Walkers {
       return;
     }
     if (walker.s !== walker.target) return;
-    if (walker.heading && Math.abs(aside - walker.shift) > KERB_TOLERANCE) return;
+    if (walker.heading && Math.abs(kerbside - walker.shift) > KERB_TOLERANCE) return;
     if (walker.heading) {
       walker.phase = "wait";
       walker.timer = 0;
@@ -648,13 +649,14 @@ export class Walkers {
     walker.leg += 1;
     walker.stuck = 0;
     const roll = this.random(walker, 0);
-    if (roll < PAUSE_CHANCE) {
+    const stops = roll < PAUSE_CHANCE;
+    if (stops && walker.spot.members.length > 1) {
       walker.phase = "pause";
       walker.speed = 0;
       walker.timer = PAUSE_MIN + this.random(walker, 1) * PAUSE_SPAN;
       return;
     }
-    if (roll < PAUSE_CHANCE + CROSS_CHANCE && this.headForCrossing(walker)) return;
+    if (!stops && roll < PAUSE_CHANCE + CROSS_CHANCE && this.headForCrossing(walker)) return;
     const { from, to } = walker.lane;
     if (this.random(walker, 2) < TURN_CHANCE) walker.dir = walker.dir === 1 ? -1 : 1;
     const distance = LEG_MIN + this.random(walker, 3) * LEG_SPAN;

@@ -67,6 +67,7 @@ import {
 import {
   benchClap,
   chatClip,
+  ClipFades,
   figureMotion,
   gaitClip,
   idleClip,
@@ -329,6 +330,8 @@ export class WorldView {
   private readonly ownerPool: LeashOwner[] = [];
   private readonly ownerSlots: number[] = [];
   private readonly parks: ParkCrowd;
+  private readonly fades = new ClipFades();
+  private readonly customerFades = new ClipFades();
   private readonly reactions = new Reactions(
     (x, y) => this.isFree(x, y),
     (x, y, radius) => !this.world.isBlocked(x, y, radius),
@@ -969,6 +972,7 @@ export class WorldView {
       }
     }
     this.forgetCustomers(frame);
+    this.customerFades.prune(frame.time);
     for (const jumper of frame.jumpers) {
       const ground = this.ground.height(jumper.x, jumper.y);
       this.shadows.push(jumper.x, jumper.y, ground + jumper.lift, 0, PERSON_FOOTPRINT);
@@ -982,14 +986,18 @@ export class WorldView {
           z: ground,
           yaw: jumper.yaw,
         },
-        figureMotion(
-          this.figures.table,
-          jumper.mood,
-          { variant: jumper.id, look: jumper.id },
-          frame.time + jumper.id,
-          jumper.progress * LEAP_SECONDS,
-          0,
-          this.motion,
+        this.customerFades.apply(
+          jumper.id,
+          figureMotion(
+            this.figures.table,
+            jumper.mood,
+            { variant: jumper.id, look: jumper.id },
+            frame.time + jumper.id,
+            jumper.progress * LEAP_SECONDS,
+            0,
+            this.motion,
+          ),
+          frame.time,
         ),
         jumper.lift,
       );
@@ -1012,14 +1020,18 @@ export class WorldView {
     const yaw = facing ? Math.atan2(facing.y - spotY, facing.x - spotX) : id;
     this.figures.push(
       { variant: id, look: id, top: tint, x, y, z, yaw: reaction.facing ?? yaw },
-      figureMotion(
-        this.figures.table,
-        mood,
-        { variant: id, look: id },
-        time + id,
-        reaction.age,
-        reaction.walked,
-        this.motion,
+      this.customerFades.apply(
+        id,
+        figureMotion(
+          this.figures.table,
+          mood,
+          { variant: id, look: id },
+          time + id,
+          reaction.age,
+          reaction.walked,
+          this.motion,
+        ),
+        time,
       ),
       reaction.lift,
     );
@@ -1089,6 +1101,7 @@ export class WorldView {
     if (!cab) return;
     this.walkers.update(cab.x, cab.y, frame.dt, this.threats);
     this.reactions.prune(frame.time);
+    this.fades.prune(frame.time);
     const scene: CrowdScene = { cab, time: frame.time, cheering: this.cheerUntil > frame.time };
     const { figure, placement } = this;
     const { table } = this.figures;
@@ -1208,6 +1221,7 @@ export class WorldView {
       !near || clapping
         ? at.yaw
         : (reaction.facing ?? (facesCab(mood) ? Math.atan2(cab.y - at.y, cab.x - at.x) : at.yaw));
+    if (near) this.fades.apply(id, this.motion, now);
     Object.assign(person.motion, this.motion);
     return near ? reaction.remaining : 0;
   }
