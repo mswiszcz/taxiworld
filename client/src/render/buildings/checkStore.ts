@@ -17,6 +17,7 @@ export const INVARIANTS = [
   "I12",
   "I13",
   "I14",
+  "I15",
 ] as const;
 export type ProfileInvariant = (typeof INVARIANTS)[number];
 export type Invariant = ProfileInvariant | "I8";

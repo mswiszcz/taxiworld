@@ -672,3 +672,81 @@ describe("checkPieces on roof clutter", () => {
     });
   });
 });
+
+describe("I15 coplanar roof pieces", () => {
+  const deck = ([minX, minY, maxX, maxY]: Rect, top: number) =>
+    quadGeometry([
+      {
+        corners: [
+          at([minX, minY], top),
+          at([maxX, minY], top),
+          at([maxX, maxY], top),
+          at([minX, maxY], top),
+        ],
+        uv: [
+          [0, 0],
+          [1, 0],
+          [1, 1],
+          [0, 1],
+        ],
+        color: WALL,
+        facade: PLAIN,
+      },
+    ])!;
+  const sections = (pieces: Piece[]) =>
+    checkPieces({
+      pieces,
+      footprints: [ring(HOUSE)],
+      slices: [ring([0, 0, 5, 10]), ring([5, 0, 10, 10])],
+      terrainAt: () => 0,
+    }).filter(({ invariant }) => invariant === "I15");
+
+  describe("with neighbours meeting at one height", () => {
+    it("flags the shared plane", () => {
+      const pieces = [
+        piece(0, "parapet", deck([9, 0, 10.6, 10], 12)),
+        piece(1, "parapet", deck([10, 0, 11, 10], 12)),
+      ];
+      expect(check(pieces, [HOUSE, NEIGHBOUR], ["I15"])).toEqual([
+        expect.objectContaining({ invariant: "I15", kind: "parapet" }),
+      ]);
+    });
+  });
+
+  describe("with one rim 2 cm higher", () => {
+    it("flags nothing", () => {
+      const pieces = [
+        piece(0, "parapet", deck([9, 0, 10.6, 10], 12)),
+        piece(1, "parapet", deck([10, 0, 11, 10], 12.02)),
+      ];
+      expect(check(pieces, [HOUSE, NEIGHBOUR], ["I15"])).toEqual([]);
+    });
+  });
+
+  describe("with rims side by side", () => {
+    it("flags nothing", () => {
+      const pieces = [
+        piece(0, "parapet", deck([9, 0, 10, 10], 12)),
+        piece(1, "parapet", deck([10.2, 0, 11, 10], 12)),
+      ];
+      expect(check(pieces, [HOUSE, NEIGHBOUR], ["I15"])).toEqual([]);
+    });
+  });
+
+  describe("with sections of one building", () => {
+    const sliced = (slice: number, rect: Rect): Piece => ({
+      building: 0,
+      slice,
+      kind: "parapet",
+      geometry: deck(rect, 12),
+    });
+
+    it("flags sibling slices", () => {
+      expect(sections([sliced(0, [4, 0, 6, 10]), sliced(1, [5, 0, 7, 10])])).toHaveLength(1);
+    });
+
+    it("leaves one slice alone", () => {
+      expect(sections([sliced(0, [4, 0, 6, 10]), sliced(0, [5, 0, 7, 10])])).toEqual([]);
+    });
+  });
+});
