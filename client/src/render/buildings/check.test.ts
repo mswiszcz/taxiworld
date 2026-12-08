@@ -750,3 +750,31 @@ describe("I15 coplanar roof pieces", () => {
     });
   });
 });
+
+describe("I16 cut windows", () => {
+  const house: Piece = { ...piece(0, "body", walls(HOUSE, 0, 10)), slice: 0 };
+  const front = (maxX: number): Piece =>
+    piece(1, "body", painted(box([-2, -4, maxX, -0.5], 0, 12)));
+  const cut = (pieces: Piece[]) =>
+    check(pieces, [HOUSE, [-2, -4, 12, -0.5]], ["I16"]).map(({ detail }) => detail);
+
+  describe("with a neighbour across part of a window", () => {
+    it("flags the window", () => {
+      expect(cut([house, front(1.8)])).toEqual([
+        expect.stringMatching(/^window \d+ % behind a body$/),
+      ]);
+    });
+  });
+
+  describe("with a neighbour across the whole wall", () => {
+    it("flags nothing", () => {
+      expect(cut([house, front(12)])).toEqual([]);
+    });
+  });
+
+  describe("without anything in front", () => {
+    it("flags nothing", () => {
+      expect(cut([house])).toEqual([]);
+    });
+  });
+});

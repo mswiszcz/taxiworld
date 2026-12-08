@@ -137,7 +137,10 @@ describe("streetTrims modillions", () => {
   it("stretches pieces to fill the span", () => {
     const spans = RING.map(() => [[0, 0.75] as [number, number]]);
     const placed = modillions(streetTrims(frame({ cornice: { spans, base: 9 } })));
-    expect(placed.map(({ along }) => along)).toEqual([1.125, 1.125]);
+    expect(placed.map(({ scale }) => scale)).toEqual([
+      [1, 1, 1.125],
+      [1, 1, 1.125],
+    ]);
   });
 
   it("tints them with the trim colour", () => {

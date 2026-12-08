@@ -141,6 +141,27 @@ describe("bodyQuads", () => {
     });
   });
 
+  describe("with a neighbour face in front", () => {
+    const screened = (from: number, to: number) =>
+      southQuads(
+        south(open()).map((exposure, i) =>
+          i === 0 ? { ...exposure, screens: [{ from, to, top: 20 }] } : exposure,
+        ),
+      );
+
+    it("blanks the bay whose window it cuts", () => {
+      expect(facadeAt(screened(0.05, 0.5), 2)).toEqual(PLAIN);
+    });
+
+    it("keeps a window it hides whole", () => {
+      expect(facadeAt(screened(0.05, 0.5), 9)).toEqual(WINDOWS);
+    });
+
+    it("keeps windows beside a pier it fronts", () => {
+      expect(screened(0.09, 0.11).map(({ facade }) => facade)).toEqual([WINDOWS]);
+    });
+  });
+
   describe("with a zero-length ring edge", () => {
     it("draws no wall on it", () => {
       const doubled: Vec2[] = [

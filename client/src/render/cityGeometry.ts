@@ -82,6 +82,7 @@ import {
 } from "./buildings/decor/shopLayout.ts";
 import { bodyQuads } from "./buildings/decor/walls.ts";
 import { streetTrims, type TrimPlacement } from "./buildings/decor/streetTrims.ts";
+import { balconyPlacements } from "./buildings/decor/balconies.ts";
 import { gableCopings, type Gable } from "./buildings/decor/gables.ts";
 import {
   CORNICE,
@@ -943,8 +944,8 @@ function sliceParts(
     roofed: roof !== undefined,
     record,
   };
-  const trims =
-    detail.trims && !slice.undercroft
+  const trims = [
+    ...(detail.trims && !slice.undercroft
       ? streetTrims({
           slice: fronts,
           exposure: exposed,
@@ -954,7 +955,9 @@ function sliceParts(
           cornice: corniced ? { spans: corniceSpans, base: top - attic } : undefined,
           groundAt: heightAt,
         })
-      : [];
+      : []),
+    ...balconyPlacements(ring, style, projections),
+  ];
   return { parts, trims, recent: run, gables: roof?.gables ?? [], outline, exposure };
 }
 
