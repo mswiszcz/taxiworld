@@ -289,6 +289,8 @@ interface RoadSideRule {
   lined?: number;
   pavement?: number;
   clearOfShops?: boolean;
+  streetOnly?: boolean;
+  maxWidth?: number;
 }
 
 const plazaPlanter = (unit: number): ScatterKind => (unit < 0.5 ? "planter" : "flower_planter");
@@ -305,6 +307,8 @@ const treeKind = (unit: number): ScatterKind =>
 const SIGNAL_RESERVE = 0.6;
 const BANNER_PAVEMENT = 1.8;
 const RACK_PAVEMENT = 2.6;
+const KERB_PLANTER_PAVEMENT = 3.6;
+const SERVICE_LANE = 6;
 
 const CIVIC_RULES: readonly RoadSideRule[] = [
   {
@@ -369,6 +373,21 @@ const KERBSIDE_RULES: readonly RoadSideRule[] = [
     pavement: RACK_PAVEMENT,
     clearOfShops: true,
   },
+];
+
+const KERB_FILL_RULES: readonly RoadSideRule[] = [
+  {
+    kinds: ["major", "minor"],
+    spacing: 32,
+    start: 22,
+    offset: 1.2,
+    keep: 0.4,
+    sides: "one",
+    pick: plazaPlanter,
+    salt: 11,
+    dense: false,
+    pavement: KERB_PLANTER_PAVEMENT,
+  },
   {
     kinds: ["major", "minor"],
     spacing: 36,
@@ -379,6 +398,55 @@ const KERBSIDE_RULES: readonly RoadSideRule[] = [
     pick: () => "bench",
     salt: 10,
     dense: false,
+  },
+];
+
+const kerbPlanter = (unit: number): ScatterKind =>
+  unit < 0.4 ? "planter" : unit < 0.75 ? "flower_planter" : "bike_rack";
+
+const SERVICE_RULES: readonly RoadSideRule[] = [
+  {
+    kinds: ["service"],
+    spacing: 20,
+    start: 8,
+    offset: 0.9,
+    keep: 0.85,
+    sides: "alternate",
+    pick: () => "lamp_post",
+    salt: 81,
+    dense: false,
+    streetOnly: true,
+    maxWidth: SERVICE_LANE,
+  },
+  {
+    kinds: ["service"],
+    spacing: 16,
+    start: 6,
+    offset: 2.2,
+    keep: 0.6,
+    sides: "both",
+    pick: treeKind,
+    salt: 82,
+    dense: true,
+    uniform: 0.75,
+    lined: 0.5,
+    streetOnly: true,
+    maxWidth: SERVICE_LANE,
+  },
+  {
+    kinds: ["service"],
+    spacing: 26,
+    start: 13,
+    offset: 1.2,
+    keep: 0.5,
+    sides: "one",
+    pick: kerbPlanter,
+    salt: 83,
+    dense: false,
+    pavement: RACK_PAVEMENT,
+    clearOfShops: true,
+    streetOnly: true,
+    maxWidth: SERVICE_LANE,
   },
 ];
 
@@ -469,6 +537,7 @@ const SHOPFRONT_GAP = 1.3;
 const SHOPFRONT_KEEP = 0.55;
 const MID_ROW_MIN = 11;
 const OPEN_ROW = 8;
+const OPEN_FAR_ROW = 16;
 const MID_ROW_KEEP = 0.6;
 const MID_ROW_TREE_LINED = 0.4;
 
@@ -702,6 +771,10 @@ class Placer implements FurnitureSite, DressingSite {
     return true;
   }
 
+  onGrounds(x: number, y: number): boolean {
+    return this.grounds.containing(x, y).length > 0;
+  }
+
   hasShops(x: number, y: number): boolean {
     return this.footprints.containing(x, y).some((index) => this.shopBuildings.has(index));
   }
@@ -817,10 +890,7 @@ class Placer implements FurnitureSite, DressingSite {
   private benchHeading(position: Vec2, wanted: number): number | undefined {
     const [x, y] = position;
     const street = this.nearestStreet(x, y);
-    const heading =
-      !street || this.grounds.containing(x, y).length > 0
-        ? wanted
-        : this.pavementBench(position, street);
+    const heading = !street || this.onGrounds(x, y) ? wanted : this.pavementBench(position, street);
     if (heading === undefined || (street && this.atCorner(x, y, street))) return undefined;
     const seat = span(position, heading - Math.PI / 2, BENCH_HALF_LENGTH, BENCH_HALF_DEPTH);
     for (const walkway of this.walkways.near(x, y, BENCH_HALF_LENGTH + LANDING_RADIUS)) {
@@ -1097,6 +1167,7 @@ export function scatterStreetLife(
   }
   reserveSignalSpots(placer);
   placeRoadRules(placer, city.roads, ROAD_RULES, density);
+  placeRoadRules(placer, city.roads, SERVICE_RULES, density);
   for (const road of city.roads) {
     if (!road.bridge && FRONTAGE_ROADS.includes(road.kind)) placeFrontage(placer, road, density);
   }
@@ -1104,6 +1175,7 @@ export function scatterStreetLife(
   placeJunctionFurniture(placer, placer.junctionNodes);
   placeRoadRules(placer, city.roads, KERBSIDE_RULES, density);
   placeCrossingRails(placer, crossings);
+  placeRoadRules(placer, city.roads, KERB_FILL_RULES, density);
   if (dressed) {
     dressShops(placer, shops, crossings, density);
     for (const area of city.areas) if (area.kind === "plaza") dressPlaza(placer, area, density);
@@ -1139,6 +1211,7 @@ function placeRoadRules(
   for (const rule of rules) {
     for (const road of roads) {
       if (road.bridge || !rule.kinds.includes(road.kind)) continue;
+      if (rule.maxWidth !== undefined && road.width > rule.maxWidth) continue;
       placeAlongRoad(placer, road, rule, density);
     }
   }
@@ -1188,6 +1261,7 @@ function placeAlongRoad(placer: Placer, road: Road, rule: RoadSideRule, density:
         continue;
       }
       if (rule.clearOfShops && placer.shopAlong(x, y, -ty * side, tx * side, SHOP_REACH)) continue;
+      if (rule.streetOnly && placer.onGrounds(x, y)) continue;
       placer.place(kind, [x, y], Math.atan2(-tx * side, ty * side));
     }
   }
@@ -1247,15 +1321,36 @@ function placeFrontage(placer: Placer, road: Road, density: number): void {
         }
       }
       if (pavement !== undefined && pavement < MID_ROW_MIN) continue;
-      const d = edge + (pavement === undefined ? OPEN_ROW : pavement / 2);
+      const open = pavement === undefined;
+      const d = edge + (open ? OPEN_ROW : pavement / 2);
       const x = px + nx * d;
       const y = py + ny * d;
+      if (open)
+        placeOpenFar(
+          placer,
+          [px + nx * (edge + OPEN_FAR_ROW), py + ny * (edge + OPEN_FAR_ROW)],
+          step,
+          species,
+          density,
+        );
       if (hash2(x, y, 43) >= MID_ROW_KEEP * density) continue;
-      if (step % 2 === 0 && !lined) continue;
+      if (step % 2 === 0 && !lined && !open) continue;
       const kind = step % 2 === 0 ? treeKind(species) : plazaPlanter(hash2(x, y, 46));
       placer.place(kind, [x, y], toRoad);
     }
   }
+}
+
+function placeOpenFar(
+  placer: Placer,
+  [x, y]: Vec2,
+  step: number,
+  species: number,
+  density: number,
+): void {
+  if (placer.onGrounds(x, y) || hash2(x, y, 47) >= MID_ROW_KEEP * density) return;
+  const kind = step % 2 === 1 ? treeKind(species) : "bush";
+  placer.place(kind, [x, y], hash2(x, y, 48) * Math.PI * 2);
 }
 
 function placeInPlaza(placer: Placer, plaza: Area, density: number): void {

@@ -55,6 +55,11 @@ const bareAvenue: Road = {
 
 const isTree = (item: { kind: string }) => item.kind.startsWith("tree");
 
+const terraces = (front: number): Building[] => [
+  { height: 10, base: 0, footprint: square(0, front, 600) },
+  { height: 10, base: 0, footprint: square(0, -front - 600, 600) },
+];
+
 describe("scatterStreetLife", () => {
   describe("with a major road", () => {
     const items = scatterStreetLife({ ...emptyScatterCity, roads: [avenue] }, openWorld);
@@ -109,7 +114,7 @@ describe("scatterStreetLife", () => {
       const props = shopSide(15);
       expect(props.length).toBeGreaterThan(10);
       for (const { kind, position } of props) {
-        expect(kind === "bench" ? [7.4, 14.4] : [13.7]).toContainEqual(
+        expect(kind === "bench" ? [7.4, 14.4] : [7.5, 13.7]).toContainEqual(
           Number(position[1].toFixed(1)),
         );
       }
@@ -181,7 +186,10 @@ describe("scatterStreetLife", () => {
 
   describe("with a street not picked as tree-lined", () => {
     it("leaves its pavements without trees", () => {
-      const items = scatterStreetLife({ ...emptyScatterCity, roads: [bareAvenue] }, openWorld);
+      const items = scatterStreetLife(
+        { ...emptyScatterCity, roads: [bareAvenue], buildings: terraces(12) },
+        openWorld,
+      );
       expect(items.filter(isTree)).toEqual([]);
     });
   });
@@ -540,9 +548,12 @@ describe("plants", () => {
     });
   });
 
-  describe("with a bare street", () => {
+  describe("with a built-up street", () => {
     it("plants no bushes or hedges", () => {
-      const items = scatterStreetLife({ ...emptyScatterCity, roads: [avenue] }, openWorld);
+      const items = scatterStreetLife(
+        { ...emptyScatterCity, roads: [avenue], buildings: terraces(12) },
+        openWorld,
+      );
       expect(items.filter((item) => ["bush", "hedge"].includes(item.kind))).toEqual([]);
     });
   });
