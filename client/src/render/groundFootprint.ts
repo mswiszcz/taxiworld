@@ -56,3 +56,28 @@ export function shapeGap(a: GroundShape, b: GroundShape): number {
 
 export const occupySameGround = (a: GroundShape, b: GroundShape): boolean =>
   shapeGap(a, b) < a.radius + b.radius;
+
+export interface FootBox {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+export function lowestGround(
+  groundAt: (x: number, y: number) => number,
+  [x, y]: Vec2,
+  heading: number,
+  { minX, maxX, minZ, maxZ }: FootBox,
+  size: number,
+): number {
+  const cos = Math.cos(heading) * size;
+  const sin = Math.sin(heading) * size;
+  let low = groundAt(x, y);
+  for (const lx of [minX, maxX]) {
+    for (const lz of [minZ, maxZ]) {
+      low = Math.min(low, groundAt(x + lx * cos + lz * sin, y + lx * sin - lz * cos));
+    }
+  }
+  return low;
+}

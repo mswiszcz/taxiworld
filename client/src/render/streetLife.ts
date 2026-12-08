@@ -10,6 +10,7 @@ import {
   type Material,
   type Texture,
 } from "three";
+import { lowestGround, type FootBox } from "./groundFootprint.ts";
 import type { BakedModel } from "./modelBake.ts";
 import { PACK_PROP_MODELS } from "./propAtlas.ts";
 import { PropGrid } from "./propHits.ts";
@@ -26,6 +27,23 @@ const CELL_SIZE = 64;
 const CELL_BIAS = 0x8000;
 const CELL_STRIDE = 0x10000;
 const UP = new Vector3(0, 1, 0);
+const FOOT_BAND = 0.15;
+const NO_FOOT: FootBox = { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
+
+export function footBox(geometry: BufferGeometry): FootBox {
+  const position = geometry.getAttribute("position");
+  let floor = Infinity;
+  for (let i = 0; i < position.count; i++) floor = Math.min(floor, position.getY(i));
+  const box = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
+  for (let i = 0; i < position.count; i++) {
+    if (position.getY(i) > floor + FOOT_BAND) continue;
+    box.minX = Math.min(box.minX, position.getX(i));
+    box.maxX = Math.max(box.maxX, position.getX(i));
+    box.minZ = Math.min(box.minZ, position.getZ(i));
+    box.maxZ = Math.max(box.maxZ, position.getZ(i));
+  }
+  return box.minX <= box.maxX ? box : NO_FOOT;
+}
 
 function cellKey(cx: number, cz: number): number {
   return (cx + CELL_BIAS) * CELL_STRIDE + (cz + CELL_BIAS);
@@ -221,12 +239,18 @@ export class StreetLife {
       bucket.push(id);
       return id;
     };
+    const feet = new Map<string, FootBox>();
     for (const item of usable) {
       const [x, y] = item.position;
       const { size, tint } = propVariation(item.kind, x, y);
+      let foot = feet.get(item.kind);
+      if (!foot) {
+        foot = footBox(models.get(item.kind)!.solid!);
+        feet.set(item.kind, foot);
+      }
       const id = place(
         item.kind,
-        new Vector3(x, groundAt(x, y), -y),
+        new Vector3(x, lowestGround(groundAt, item.position, item.heading, foot, size), -y),
         item.heading,
         size,
         NEAR_ONLY.has(item.kind) ? this.lodSq : this.radiusSq,

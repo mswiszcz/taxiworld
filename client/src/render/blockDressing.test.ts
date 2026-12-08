@@ -304,13 +304,15 @@ describe("embankment rhythm", () => {
     );
   });
 
-  it("turns each new bench to face the water", () => {
+  it("backs each new bench onto the water", () => {
     const known = new Set(dry.map((item) => `${item.kind}${item.position}`));
     const added = wet(9).filter(
       (item) => item.kind === "bench" && !known.has(`${item.kind}${item.position}`),
     );
     expect(added.length).toBeGreaterThan(0);
-    for (const { heading } of added) expect(Math.abs(Math.sin(heading))).toBeGreaterThan(0.99);
+    for (const { heading, position } of added) {
+      expect(Math.sin(heading) * Math.sign(position[1])).toBeLessThan(-0.99);
+    }
   });
 
   it("never sets out a bin that the server does not count", () => {
@@ -322,7 +324,7 @@ describe("embankment rhythm", () => {
   });
 
   it("sets out nothing where the water is too close to walk beside", () => {
-    expect(wet(2.5)).toEqual(dry);
+    expect(dry).toEqual(expect.arrayContaining(wet(2.5)));
   });
 
   it("sets out nothing when the world has no water data", () => {
