@@ -1,5 +1,5 @@
 import { Color, SRGBColorSpace } from "three";
-import type { Building } from "@taxiworld/shared";
+import type { Building, CityData } from "@taxiworld/shared";
 import { hash2, pick, ringCentroid, signedArea } from "./cityMath.ts";
 
 export const SHOP_FASCIA = -10;
@@ -83,7 +83,11 @@ export const ATLAS_ROWS = {
   office: 6,
   arched: 7,
   dormer: 8,
+  stucco_ground: 9,
+  stucco_balcony: 10,
+  mansion: 11,
 } as const;
+export const STUCCO_STACK = ATLAS_ROWS.stucco_ground;
 export const ATLAS_ROW_COUNT = Object.keys(ATLAS_ROWS).length;
 export const NO_ATLAS = -1;
 const BLANK_BELOW = -2;
@@ -155,6 +159,9 @@ export interface FacadeStyle {
 }
 
 export const TALL_GLASS_HEIGHT = 40;
+export const MANSION_HEIGHT = 17.5;
+const STUCCO_WEST_OF = -0.135;
+const METRES_PER_DEGREE = 111_320;
 const CIVIC_AREA = 1400;
 const TOWNHOUSE_AREA = 320;
 const PITCHED_AREA = 600;
@@ -217,7 +224,7 @@ const WALL_PALETTES = {
 const WINDOW_PAIRS = {
   townhouse: [ATLAS_ROWS.sash, ATLAS_ROWS.arched],
   brick: [ATLAS_ROWS.sash, ATLAS_ROWS.arched],
-  stucco: [ATLAS_ROWS.classical, ATLAS_ROWS.sash],
+  stucco: [STUCCO_STACK, ATLAS_ROWS.classical],
   civic: [ATLAS_ROWS.classical, ATLAS_ROWS.arched],
 } as const;
 const GREEN_ROOF = "#6E9A4E";
@@ -241,10 +248,23 @@ export function footprintArea(building: Pick<Building, "footprint">): number {
   return Math.abs(signedArea(building.footprint));
 }
 
-export function facadeStyle(building: Building, override?: FacadeKind): FacadeStyle {
+export function stuccoQuarter(
+  origin: CityData["origin"],
+  building: Pick<Building, "footprint">,
+): boolean {
+  const [x] = ringCentroid(building.footprint);
+  const metresPerDegree = METRES_PER_DEGREE * Math.cos((origin.lat * Math.PI) / 180);
+  return origin.lon + x / metresPerDegree < STUCCO_WEST_OF;
+}
+
+export function facadeStyle(
+  building: Building,
+  override?: FacadeKind,
+  stucco?: boolean,
+): FacadeStyle {
   const [cx, cy] = ringCentroid(building.footprint);
   const roll = (salt: number) => hash2(cx, cy, salt);
-  const base = kindStyle(building, override ?? facadeKind(building, roll(1)), roll);
+  const base = kindStyle(building, override ?? facadeKind(building, roll, stucco), roll);
   const style =
     base.kind === "gothic" ? base : { ...base, wall: jitterWall(base.wall, roll(10), roll(11)) };
   if (style.roofShape === "pitched") return { ...style, roof: pick(TILE_ROOFS, roll(3)) };
@@ -294,7 +314,10 @@ function kindStyle(
         ...base,
         wall: pick(WALL_PALETTES.brick, roll(5)),
         trim: "#F6EBD2",
-        windows: WINDOW_PAIRS.brick[roll(6) < 0.8 ? 0 : 1],
+        windows:
+          building.height >= MANSION_HEIGHT
+            ? ATLAS_ROWS.mansion
+            : WINDOW_PAIRS.brick[roll(6) < 0.8 ? 0 : 1],
         cornice: true,
         roofShape: roofShape(roll(8), pitched * 0.5, 0.75),
         roofDetail: "chimneys",
@@ -304,7 +327,7 @@ function kindStyle(
         ...base,
         wall: pick(WALL_PALETTES.stucco, roll(5)),
         trim: "#FFFFFF",
-        windows: WINDOW_PAIRS.stucco[roll(6) < 0.5 ? 0 : 1],
+        windows: WINDOW_PAIRS.stucco[roll(6) < 0.75 ? 0 : 1],
         cornice: true,
         roofShape: roofShape(roll(8), 0, 0.45),
         roofDetail: roll(7) < 0.5 ? "chimneys" : "plant",
@@ -355,7 +378,18 @@ function roofShape(unit: number, pitched: number, mansard: number): RoofShape {
   return unit < pitched ? "pitched" : unit < mansard ? "mansard" : "flat";
 }
 
-function facadeKind(building: Building, unit: number): FacadeKind {
+function facadeKind(
+  building: Building,
+  roll: (salt: number) => number,
+  stucco?: boolean,
+): FacadeKind {
+  const kind = rolledKind(building, roll(1));
+  if (stucco === undefined) return kind;
+  if (stucco) return kind === "townhouse" && roll(2) >= shopChance(kind) ? "stucco" : kind;
+  return kind === "stucco" ? "townhouse" : kind;
+}
+
+function rolledKind(building: Building, unit: number): FacadeKind {
   if (building.height >= TALL_GLASS_HEIGHT) return unit < 0.6 ? "glass" : "office";
   const area = footprintArea(building);
   if (area >= CIVIC_AREA && building.height >= 14) {

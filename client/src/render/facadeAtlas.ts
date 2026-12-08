@@ -18,6 +18,7 @@ import {
   SHOP_MASONRY_PERIOD,
   SHOP_PACKS,
   SHOP_SIGN_LINE,
+  STUCCO_STACK,
   WALL_SURFACE,
   blankLineGlsl,
 } from "./facades.ts";
@@ -66,11 +67,25 @@ export const BAY_METRES = 4;
 export const MIN_BAY_METRES = BAY_METRES * 0.85;
 export const MAX_BAY_METRES = BAY_METRES * 1.15;
 const FACET_MARGIN = 0.25;
-export const WINDOW_OPENINGS: Readonly<Partial<Record<number, number>>> = {
-  [ATLAS_ROWS.sash]: 1.98,
-  [ATLAS_ROWS.classical]: 2,
-  [ATLAS_ROWS.arched]: 1.98,
+const CROP_SNAP = 0.05;
+type Window = readonly [centre: number, half: number];
+const pair = (half: number): readonly Window[] => [
+  [BAY_METRES / 4, half],
+  [(BAY_METRES * 3) / 4, half],
+];
+export const BAY_WINDOWS: Readonly<Partial<Record<number, readonly Window[]>>> = {
+  [ATLAS_ROWS.sash]: pair(0.66),
+  [ATLAS_ROWS.classical]: pair(0.78),
+  [ATLAS_ROWS.arched]: pair(0.84),
+  [STUCCO_STACK]: pair(0.83),
+  [ATLAS_ROWS.mansion]: [[BAY_METRES / 2, 0.97]],
 };
+export const WINDOW_OPENINGS: Readonly<Partial<Record<number, number>>> = Object.fromEntries(
+  Object.entries(BAY_WINDOWS).map(([row, windows]) => [
+    row,
+    Math.max(...windows!.map(([c, h]) => c + h)) - Math.min(...windows!.map(([c, h]) => c - h)),
+  ]),
+);
 
 export interface BayLayout {
   length: number;
@@ -98,6 +113,9 @@ const BAKED_TILES = [
   "office",
   "arched",
   "dormer",
+  "stucco_ground",
+  "stucco_balcony",
+  "mansion",
 ] as const;
 type BakedTile = (typeof BAKED_TILES)[number];
 
@@ -207,8 +225,31 @@ export function cachedShopfrontAtlas(tile: number, anisotropy: number): CanvasTe
 }
 
 export function minFacet(row: number): number | undefined {
-  const opening = WINDOW_OPENINGS[row];
-  return opening === undefined ? undefined : opening + 2 * FACET_MARGIN;
+  const windows = BAY_WINDOWS[row];
+  return windows && Math.min(...windows.map(([, half]) => 2 * half)) + 2 * FACET_MARGIN;
+}
+
+export function inWindow(row: number, u: number, inset = 0): boolean | undefined {
+  const local = ((u % BAY_METRES) + BAY_METRES) % BAY_METRES;
+  return BAY_WINDOWS[row]?.some(([c, half]) => Math.abs(local - c) < half - inset);
+}
+
+function cropCentre(length: number, row: number): number | undefined {
+  const windows = BAY_WINDOWS[row] ?? [];
+  const repeated = [-BAY_METRES, 0, BAY_METRES].flatMap((shift) =>
+    windows.map(([c, half]): Window => [c + shift, half]),
+  );
+  return windows
+    .map(([c]) => c)
+    .find((c) => {
+      const [low, high] = [c - length / 2, c + length / 2];
+      return repeated.every(
+        ([w, half]) =>
+          w + half <= low ||
+          w - half >= high ||
+          (w - half >= low + FACET_MARGIN && w + half <= high - FACET_MARGIN),
+      );
+    });
 }
 
 export function edgeLayout(ring: readonly Vec2[], i: number): BayLayout {
@@ -222,9 +263,19 @@ export function bayLayout(length: number, row?: number): BayLayout {
     .filter((n) => n > 0 && length / n >= MIN_BAY_METRES && length / n <= MAX_BAY_METRES)
     .sort((p, q) => Math.abs(length / p - BAY_METRES) - Math.abs(length / q - BAY_METRES));
   const bays = fits[0] ?? Math.floor(length / BAY_METRES);
-  const shortest = row === undefined ? undefined : minFacet(row);
-  if (bays === 0 && shortest !== undefined && length >= shortest - 1e-9)
-    return { length, bays: 1, width: BAY_METRES, margin: (length - BAY_METRES) / 2 };
+  const centre =
+    bays === 0 && row !== undefined && length >= (minFacet(row) ?? Infinity) - 1e-9
+      ? (cropCentre(length, row) ?? BAY_METRES / 2)
+      : undefined;
+  if (centre !== undefined) {
+    const margin = length / 2 - centre;
+    return {
+      length,
+      bays: 1,
+      width: BAY_METRES,
+      margin: Math.abs(margin) < CROP_SNAP ? 0 : margin,
+    };
+  }
   const width = fits[0] === undefined ? BAY_METRES : length / bays;
   return { length, bays, width, margin: fits[0] === undefined ? (length - bays * width) / 2 : 0 };
 }
@@ -497,6 +548,12 @@ export function facadeMaterial(
             row = ${ATLAS_ROWS.sash.toFixed(1)};
           }
           float lift = shop ? ${GROUND_FLOOR_METRES.toFixed(2)} : blank;
+          if (!ground && row == ${STUCCO_STACK.toFixed(1)}) {
+            float level = shop
+              ? 1.0 + floor((vWall.y - lift) / ${FLOOR_METRES.toFixed(2)} + 0.001)
+              : floor(vWall.y / ${FLOOR_METRES.toFixed(2)} + 0.001);
+            row = level < 0.5 ? ${ATLAS_ROWS.stucco_ground.toFixed(1)} : level < 1.5 ? ${ATLAS_ROWS.stucco_balcony.toFixed(1)} : ${ATLAS_ROWS.classical.toFixed(1)};
+          }
           float storey = storeyOfRow[int(row + 0.5)];
           float storeyHeight = ground ? ${GROUND_FLOOR_METRES.toFixed(2)} : storey;
           vec2 cell = ground
@@ -519,18 +576,9 @@ export function facadeMaterial(
           }
           vec4 texel = textureGrad(facadeAtlas, atlasUv, atlasDx * ${ATLAS_MIP_BIAS.toFixed(2)}, atlasDy * ${ATLAS_MIP_BIAS.toFixed(2)});
           glassMask = smoothstep(0.06, 0.16, texel.b - texel.r) * texel.a;
-          vec2 pane = fract(cell);
           float seed = buildingSeed + row * 7.0;
           float roll = fract(sin(dot(vec3(floor(cell), seed), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-          vec3 curtain = roll < 0.07 ? vec3(0.95, 0.55, 0.45) : roll < 0.14 ? vec3(0.95, 0.85, 0.55) : vec3(0.55, 0.75, 0.6);
-          float upper = ground ? 0.0 : 1.0;
-          float drape = upper * step(roll, 0.2) * smoothstep(0.14, 0.2, abs(pane.x - 0.5));
-          float blind = upper * step(0.2, roll) * step(roll, 0.34) * smoothstep(0.64, 0.7, pane.y);
-          curtain *= mix(0.78, 1.0, pane.y);
-          vec3 tinted = texel.rgb * (0.82 + 0.36 * fract(roll * 7.31));
-          tinted = mix(tinted, curtain, drape * 0.8);
-          tinted = mix(tinted, vec3(0.92, 0.88, 0.78), blind * 0.85);
-          texel.rgb = mix(texel.rgb, tinted, glassMask);
+          texel.rgb = mix(texel.rgb, texel.rgb * (0.82 + 0.36 * fract(roll * 7.31)), glassMask);
           diffuseColor.rgb = mix(diffuseColor.rgb, texel.rgb, texel.a);
           reliefMask = 1.0 - texel.a;
         }

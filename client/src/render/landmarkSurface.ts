@@ -22,8 +22,8 @@ interface WindowTile {
 const BAY_METRES = 4;
 const WINDOW_TILES: readonly WindowTile[] = [
   { material: "glass_lancet", row: ATLAS_ROWS.gothic, across: [1.155, 1.845], up: [0.455, 4.465] },
-  { material: "glass_arched", row: ATLAS_ROWS.arched, across: [1.15, 2.85], up: [0.66, 3.05] },
-  { material: "glass_sash", row: ATLAS_ROWS.sash, across: [1.15, 2.85], up: [0.66, 2.8] },
+  { material: "glass_arched", row: ATLAS_ROWS.arched, across: [0.44, 1.56], up: [0.85, 2.81] },
+  { material: "glass_sash", row: ATLAS_ROWS.sash, across: [0.48, 1.52], up: [0.8, 2.72] },
 ];
 const UPRIGHT_BELOW = 0.5;
 const PANE_MIN = 0.3;

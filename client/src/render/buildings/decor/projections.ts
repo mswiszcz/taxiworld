@@ -2,7 +2,13 @@ import { Color } from "three";
 import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
 import { SpatialGrid, direction, hash2 } from "../../cityMath.ts";
 import { bayEdge, edgeLayout, wallU } from "../../facadeAtlas.ts";
-import { KIND_SURFACE, WALL_SURFACE, type FacadeKind, type FacadeStyle } from "../../facades.ts";
+import {
+  KIND_SURFACE,
+  STUCCO_STACK,
+  WALL_SURFACE,
+  type FacadeKind,
+  type FacadeStyle,
+} from "../../facades.ts";
 import type { RoadIndex, SliceEnvelope } from "../envelope.ts";
 import type { EdgeExposure } from "../exposure.ts";
 import { frontageBays, type EdgeBays } from "../frontage.ts";
@@ -52,6 +58,7 @@ const FEATURES: Partial<Record<FacadeKind, readonly Feature[]>> = {
   brick: ["bays", "none"],
   stucco: ["balcony", "bays", "none"],
 };
+const BAKED_BALCONY: readonly Feature[] = ["bays", "none"];
 const KERB_GAP = 0.2;
 const SAMPLE = 0.25;
 const RUN = 2;
@@ -70,7 +77,7 @@ const FIT = 1e-6;
 
 export function planProjections(frame: ProjectionFrame, set: ProjectionSet): ProjectionPlan {
   const { slice, style, plots } = frame;
-  const features = FEATURES[style.kind];
+  const features = style.windows === STUCCO_STACK ? BAKED_BALCONY : FEATURES[style.kind];
   const none = { projections: [], recent: [...frame.recent] };
   if (set === "none" || slice.owner !== "city" || !features) return none;
   const { grid } = slice;

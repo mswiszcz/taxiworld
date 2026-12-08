@@ -335,9 +335,11 @@ describe("checkPieces on wall tops", () => {
       expect(check([body(11.1), stepped], [HOUSE], ["I2"])).toEqual([]);
     });
 
-    it("reports a stretch ending inside a bay", () => {
-      expect(check([body(10.5, { bays: false })], [HOUSE], ["I2"])).toEqual([
-        { invariant: "I2", kind: "body", detail: "stretch ends 2.00 m off a bay edge" },
+    it("reports a stretch ending in a window", () => {
+      const long: Rect = [0, 0, 11, 10];
+      const walled = piece(0, "body", walls(long, 0, 10.5, { bays: false }));
+      expect(check([walled], [long], ["I2"])).toEqual([
+        { invariant: "I2", kind: "body", detail: "stretch ends 1.00 m off a bay edge" },
       ]);
     });
 
@@ -373,7 +375,7 @@ describe("checkPieces on wall tops", () => {
     });
 
     describe("with a cropped bay", () => {
-      const SLIM: Rect = [0, 0, 3, 3];
+      const SLIM: Rect = [0, 0, 2.2, 2.2];
       const cropped = (start: number) => {
         const corners = ring(SLIM);
         const sides = corners.map((a, i): Quad => {
@@ -382,8 +384,8 @@ describe("checkPieces on wall tops", () => {
             corners: [at(a, 0), at(b, 0), at(b, 10.5), at(a, 10.5)],
             uv: [
               [start, 0],
-              [start + 3, 0],
-              [start + 3, 10.5],
+              [start + 2.2, 0],
+              [start + 2.2, 10.5],
               [start, 10.5],
             ],
             color: WALL,
@@ -395,7 +397,7 @@ describe("checkPieces on wall tops", () => {
       };
 
       it("accepts a crop beside the window", () => {
-        expect(check([cropped(0.5)], [SLIM], ["I2", "I12", "I13"])).toEqual([]);
+        expect(check([cropped(-0.1)], [SLIM], ["I2", "I12", "I13"])).toEqual([]);
       });
 
       it("reports a crop through the window", () => {
@@ -446,7 +448,7 @@ describe("checkPieces on a folded window", () => {
   });
 
   it("reports a tear at the joint", () => {
-    expect(cuts(5)).toContain("stretch ends 2.00 m off a bay edge");
+    expect(cuts(5)).toContain("stretch ends 1.00 m off a bay edge");
   });
 });
 
@@ -508,14 +510,14 @@ describe("checkPieces on blank runs", () => {
         [0, 2],
         [2, 2],
       ];
-      expect(blank(plus)).toEqual([]);
+      expect(blank(plus.map(([x, y]): Vec2 => [x * 0.8, y * 0.8]))).toEqual([]);
     });
   });
 
-  describe("with 2 m facets meeting at 150° spikes", () => {
+  describe("with 1.6 m facets meeting at 150° spikes", () => {
     it("splits the arc at every spike", () => {
       const star = Array.from({ length: 12 }, (_, k): Vec2 => {
-        const radius = k % 2 === 0 ? 2 * Math.SQRT2 : 4 * Math.sin(Math.PI / 12);
+        const radius = 0.8 * (k % 2 === 0 ? 2 * Math.SQRT2 : 4 * Math.sin(Math.PI / 12));
         return [radius * Math.cos((k * Math.PI) / 6), radius * Math.sin((k * Math.PI) / 6)];
       });
       expect(blank(star)).toEqual([]);

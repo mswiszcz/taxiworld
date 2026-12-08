@@ -226,7 +226,7 @@ describe("bodyQuads", () => {
   describe.each([
     [6.4, [[1.2, 5.2]]],
     [10.1, [[1.05, 9.05]]],
-    [3, [[0, 3]]],
+    [2.2, [[0.1, 2.2]]],
     [1.2, []],
   ])("with a %s m street wall", (width, windowed) => {
     const narrow: Vec2[] = [
@@ -256,18 +256,18 @@ describe("bodyQuads", () => {
     });
   });
 
-  describe("with a 3 m street wall", () => {
-    it("crops the bay evenly from both sides", () => {
+  describe("with a 2.2 m street wall", () => {
+    it("centres the crop on one window", () => {
       const quads = facetQuads([
         [0, 0],
-        [3, 0],
-        [3, 10],
+        [2.2, 0],
+        [2.2, 10],
         [0, 10],
       ]).filter(({ facade }) => facade[0] >= 0);
       const us = quads.flatMap(({ corners, uv }) =>
         corners.flatMap(([, , z], k) => (Math.abs(z) < 1e-9 ? [uv[k]![0]] : [])),
       );
-      expect([Math.min(...us), Math.max(...us)].map((u) => +u.toFixed(6))).toEqual([0.5, 3.5]);
+      expect([Math.min(...us), Math.max(...us)].map((u) => +u.toFixed(6))).toEqual([0, 2.1]);
     });
   });
 

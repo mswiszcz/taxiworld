@@ -5,8 +5,8 @@ import { checkPieces, type Piece } from "./buildings/check.ts";
 import type { RecordedPiece } from "./cityGeometry.ts";
 import { PARAPET_DROP } from "./buildings/envelope.ts";
 import { bodyHeight } from "./buildings/storeys.ts";
-import { GROUND_FLOOR_METRES, storeyMetres } from "./facadeAtlas.ts";
-import { WALL_SURFACE, facadeStyle, roofSurface, type RoofShape } from "./facades.ts";
+import { BAY_METRES, GROUND_FLOOR_METRES, storeyMetres } from "./facadeAtlas.ts";
+import { NO_ATLAS, WALL_SURFACE, facadeStyle, roofSurface, type RoofShape } from "./facades.ts";
 import {
   EDGE_MARGIN,
   blocksGeometry,
@@ -259,5 +259,41 @@ describe("setHaze", () => {
 
   it("measures corners diagonally", () => {
     expect(at(bounds.maxX + 100, bounds.maxY + 100)).toBeGreaterThan(at(bounds.maxX + 100, 0));
+  });
+});
+
+describe("blocksGeometry walls", () => {
+  const block = (maxX: number): Block => ({
+    rect: { minX: 0, minY: 0, maxX, maxY: 9 },
+    height: 12,
+    outside: 0,
+    park: false,
+    party: [],
+  });
+  const walls = (geometry: BufferGeometry) => {
+    const normal = geometry.getAttribute("normal");
+    const facade = geometry.getAttribute("facade");
+    const uv = geometry.getAttribute("uv");
+    return Array.from({ length: normal.count }, (_, i) => ({
+      x: normal.getX(i),
+      y: normal.getY(i),
+      row: facade.getX(i),
+      u: uv.getX(i),
+    })).filter(({ y }) => Math.abs(y) < 0.1);
+  };
+
+  describe("with a wall too short for a window", () => {
+    it("keeps it plain", () => {
+      const geometry = blocksGeometry([block(1)], flat, { detail: PHONE, reach: -Infinity })!;
+      const short = walls(geometry).filter(({ x }) => Math.abs(x) < 0.5);
+      expect(short.length).toBeGreaterThan(0);
+      expect(new Set(short.map(({ row }) => row))).toEqual(new Set([NO_ATLAS]));
+    });
+  });
+
+  it("starts each wall on a bay edge", () => {
+    const geometry = blocksGeometry([block(9)], flat, { detail: PHONE, reach: -Infinity })!;
+    for (const { u } of walls(geometry))
+      expect(Math.abs(u - Math.round(u / BAY_METRES) * BAY_METRES)).toBeLessThan(1e-3);
   });
 });

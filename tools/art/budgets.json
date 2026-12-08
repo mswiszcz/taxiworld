@@ -330,6 +330,10 @@
       "assets": ["signal_amber.glb", "signal_green.glb", "signal_red.glb"],
       "trisPerRoot": 8
     },
+    "street trim": {
+      "assets": ["trim_portico.glb", "trim_modillions.glb"],
+      "trisPerRoot": 100
+    },
     "street sign": {
       "assets": ["street_sign.glb"],
       "trisPerRoot": 24
@@ -393,7 +397,7 @@
       "low": 2048
     },
     "strips": {
-      "textures/facade/maps": 9
+      "textures/facade/maps": 12
     }
   }
 }
