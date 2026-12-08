@@ -244,7 +244,7 @@ const SIBLING_REACH = 0.25;
 const CLUTTER_RISE = 0.1;
 const RIM_LIFT = 0.02;
 const RIM_REACH = 1;
-const RIM_TRIES = 6;
+const RIM_TRIES = 4;
 export interface CitySurface {
   waterfront?: Waterfront;
   surfaceHeight(x: number, y: number): number;
@@ -759,6 +759,7 @@ function groundBand(style: FacadeStyle): number {
 
 interface RoofLine {
   building: number;
+  lift: number;
   planes: number[];
   ring: Vec2[];
   box: [minX: number, minY: number, maxX: number, maxY: number];
@@ -903,12 +904,14 @@ function sliceParts(
   const ys = ring.map(([, y]) => y);
   const crowns =
     attic > 0 ? [top - PARAPET_DROP, top, top + PARAPET_RISE] : [top, top + ROOF_EDGE_RISE];
-  const cornice = [...new Set(line.parapets.flatMap(heightsOf))];
-  const lift = slice.roof.inner ? 0 : clearLift(cornice, nearRims(outlines, ring));
-  for (const geometry of line.parapets) geometry.translate(0, lift, 0);
+  const rims = [...line.parapets, ...line.edges];
+  const levels = [...new Set([...rims.flatMap(heightsOf), ...crowns])];
+  const lift = slice.roof.inner || attic === 0 ? 0 : clearLift(levels, nearRims(outlines, ring));
+  for (const geometry of rims) geometry.translate(0, lift, 0);
   const outline: RoofLine = {
     building: slice.building,
-    planes: [...cornice.map((plane) => plane + lift), ...line.edges.flatMap(heightsOf), ...crowns],
+    lift,
+    planes: levels.map((plane) => plane + lift),
     ring,
     box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
     sloped: slice.roof.inner !== undefined,
@@ -1029,6 +1032,7 @@ function crownExposedWalls(
     }),
   ];
   for (const geometry of crown) {
+    geometry.translate(0, own.lift, 0);
     exposure.record?.({ kind: "crown", geometry });
   }
   return crown;

@@ -276,6 +276,28 @@ describe("planPlots", () => {
     });
   });
 
+  describe("with a notch in the frontage", () => {
+    it("keeps the notch plot's cornice level", () => {
+      for (const width of sweep(30, 90)) {
+        const ring: Vec2[] = [
+          [0, 0],
+          [width, 0],
+          [width, 20],
+          [width - 2, 20.5],
+          [width - 2, 34],
+          [0, 34],
+        ];
+        const { slice, exposure } = frontage(
+          ring,
+          ["party", "open", "open", "open", "open", "party"],
+          [false, true, true, true, true, false],
+        );
+        const { plots } = planPlots(slice, exposure, [], style("brick"));
+        expect(plots.find(({ spans }) => spans[2]!.length > 0)!.course).toBe(0);
+      }
+    });
+  });
+
   describe("with a bend in the frontage", () => {
     const bent = (degrees: number) => {
       const turn = (degrees * Math.PI) / 180;
