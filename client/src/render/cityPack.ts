@@ -49,6 +49,7 @@ import {
 import { placeStreetLife } from "./streetPlacement.ts";
 import { buildTerrainGeometry, meshHeight, waterSurfaceLevel } from "./terrainGeometry.ts";
 import { waterfrontProps, type WaterfrontProp } from "./waterfrontProps.ts";
+import { setShoreUvs, type ShoreAtlas } from "./shoreField.ts";
 import { TRIM_PIECES, type TrimPlacement } from "./buildings/decor/streetTrims.ts";
 
 const TERRAIN_MARGIN = 900;
@@ -139,6 +140,7 @@ interface PackHeader {
     cell: number;
     offset: number;
   };
+  shore: { cols: number; rows: number; offset: number };
   riverPath: RiverPath;
   plan: {
     models: LandmarkPlan["models"];
@@ -180,6 +182,7 @@ export interface BakedCityPack {
   riverMask:
     { data: Uint8Array; cols: number; rows: number; origin: number[]; size: number[] } | undefined;
   roadMask: RoadMask | undefined;
+  shore: ShoreAtlas;
   riverPath: RiverPath;
   plan: LandmarkPlan;
   drawnTops: ReadonlyMap<number, number>;
@@ -636,6 +639,7 @@ export function bakeCityPack(
     src.dispose();
   };
   setSingle("water", geometry.water);
+  if (outerWater) setShoreUvs(outerWater, geometry.shore);
   setSingle("outerWater", outerWater);
   setSingle("ramps", geometry.ramps);
 
@@ -676,6 +680,11 @@ export function bakeCityPack(
     singles,
     ...(riverMaskHeader && { riverMask: riverMaskHeader }),
     ...(roadMask && { roadMask }),
+    shore: {
+      cols: geometry.shore.cols,
+      rows: geometry.shore.rows,
+      offset: arena.appendTyped(geometry.shore.data),
+    },
     riverPath: river ? riverPath(river.polygon, city.bounds) : { points: [], halfWidths: [] },
     plan: {
       models: plan.models,
@@ -921,6 +930,15 @@ export function unpackCityPack(buffer: ArrayBuffer): BakedCityPack {
     singles,
     riverMask,
     roadMask,
+    shore: {
+      data: new Uint8Array(
+        buffer,
+        baseOffset + header.shore.offset,
+        header.shore.cols * header.shore.rows,
+      ),
+      cols: header.shore.cols,
+      rows: header.shore.rows,
+    },
     riverPath: header.riverPath,
     plan: {
       models: header.plan.models,

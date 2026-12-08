@@ -144,6 +144,7 @@ import {
   type ZebraCrossing,
 } from "./streetMarkings.ts";
 import { mountWallAds, wallAdKeepOuts, type WallAdMount } from "./buildings/wallAds.ts";
+import { setShoreUvs, shoreField, type ShoreField } from "./shoreField.ts";
 import { waterfrontGeometry, type ParapetRun, type WaterfrontStyle } from "./waterfrontGeometry.ts";
 import {
   DECK_SINK,
@@ -361,6 +362,7 @@ export interface CityGeometry {
   roadHoles: readonly Vec2[][];
   bridges: BufferGeometry | undefined;
   water: BufferGeometry | undefined;
+  shore: ShoreField;
   ramps: BufferGeometry | undefined;
 }
 
@@ -480,7 +482,7 @@ export function buildCityGeometry(
     ),
     roadHoles,
     bridges: buildBridges(city.roads, surface, spans, city.buildings, skipped, buildings.drawnTops),
-    water: buildWater(water, surface),
+    ...buildWater(water, surface, city.bounds),
     ramps: buildRamps(ramps, (x, y) => surface.surfaceHeight(x, y) - sink.depth(x, y)),
   };
 }
@@ -3949,17 +3951,24 @@ function prism(
   return setSurface(geometry, surface);
 }
 
-function buildWater(areas: readonly Area[], surface: CitySurface): BufferGeometry | undefined {
-  const parts: BufferGeometry[] = [];
-  for (const area of areas) {
-    const ring = cleanRing(area.polygon);
-    if (ring.length < 3 || ringArea(ring) < 1) continue;
+function buildWater(
+  areas: readonly Area[],
+  surface: CitySurface,
+  bounds: CityData["bounds"] | undefined,
+): { water: BufferGeometry | undefined; shore: ShoreField } {
+  const rings = areas
+    .map((area) => cleanRing(area.polygon))
+    .filter((ring) => ring.length >= 3 && ringArea(ring) >= 1);
+  const shore = shoreField(rings, bounds);
+  const parts = rings.map((ring, body) => {
     const geometry = new ShapeGeometry(shapeOf(ring));
     geometry.rotateX(-Math.PI / 2);
     geometry.translate(0, surface.waterLevel(ring) + WATER_LIFT, 0);
-    parts.push(geometry);
-  }
-  return mergeAndDispose(parts);
+    geometry.deleteAttribute("uv");
+    setShoreUvs(geometry, shore, body);
+    return geometry;
+  });
+  return { water: mergeAndDispose(parts), shore };
 }
 
 interface RampFaces {

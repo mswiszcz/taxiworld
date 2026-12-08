@@ -68,7 +68,6 @@ import {
   cachedBakeSingle,
   type BakedModel,
 } from "./modelBake.ts";
-import { reflectSky } from "./models/parts.ts";
 import { loadDecalAtlas } from "./decalAtlas.ts";
 import { figureGeometry } from "./models/people.ts";
 import { loadPackAtlas } from "./packAtlas.ts";
@@ -96,7 +95,9 @@ import { StreetTrimView } from "./buildings/streetTrimView.ts";
 import { TRIM_PIECES } from "./buildings/decor/streetTrims.ts";
 import { waterfrontProps, type WaterfrontProp } from "./waterfrontProps.ts";
 import { buildTerrainGeometry, meshHeight, waterSurfaceLevel } from "./terrainGeometry.ts";
-import { hazardTexture, waterTexture } from "./textures.ts";
+import { hazardTexture } from "./textures.ts";
+import { setShoreUvs } from "./shoreField.ts";
+import { shoreTexture, toonWaterMaterial, waterNoiseTexture, type ToonWater } from "./toonWater.ts";
 
 const TERRAIN_MARGIN = 900;
 export const EVENT_DRESSING = "event-dressing";
@@ -104,7 +105,6 @@ const AMBIENT_MODELS = ["boat_tour", "boat_small", "gull"];
 const WATERFRONT_MODELS: readonly WaterfrontProp["kind"][] = ["pier", "boat_sail"];
 const LAMP_SPACING = 18;
 const PIER_SEED = 6;
-const WATER_REFLECTION = 1;
 
 const SCHOOL_MODELS: readonly string[] = [
   ...SCATTER_KINDS,
@@ -197,7 +197,7 @@ export class CityView {
   readonly cameraObstacles: CameraObstacles;
   readonly propPositions: ReadonlyMap<number, Vector3>;
   readonly ads: AdView;
-  private readonly water: Texture;
+  private readonly water: ToonWater;
   private readonly owned: (BatchedMesh | BufferGeometry | Material | Texture | InstanceLayer)[] =
     [];
   private readonly smashables: Smashables;
@@ -270,8 +270,10 @@ export class CityView {
     const shops = ownsAssets
       ? shopfrontAtlas(quality.facadeTile, quality.anisotropy)
       : cachedShopfrontAtlas(quality.facadeTile, quality.anisotropy);
-    this.water = waterTexture();
-    this.owned.push(this.water);
+    const waterNoise = waterNoiseTexture();
+    const shore = shoreTexture(pack ? pack.shore : geometry!.shore);
+    this.water = toonWaterMaterial(waterNoise, shore);
+    this.owned.push(waterNoise, shore);
     if (ownsAssets) {
       this.owned.push(
         atlas,
@@ -468,15 +470,7 @@ export class CityView {
       mountBatch("bridges", geometry?.bridges, bridgeMaterial, { cast: shadows, receive: true });
     }
 
-    const waterMaterial = reflectSky(
-      new MeshStandardMaterial({
-        map: this.water,
-        roughness: 0.38,
-        metalness: 0.05,
-        color: "#ffffff",
-      }),
-      WATER_REFLECTION,
-    );
+    const waterMaterial = this.water.material;
     const waterMesh = pack ? pack.singles.water : geometry?.water;
     if (waterMesh) this.add(waterMesh, waterMaterial, { cast: false, receive: false });
 
@@ -486,6 +480,7 @@ export class CityView {
           exitRects(riverEdges, city.bounds, settings.outskirts),
           grid.waterLevel + WATER_LIFT,
         );
+    if (outerWater && !pack) setShoreUvs(outerWater, geometry!.shore);
     if (outerWater) this.add(outerWater, waterMaterial, { cast: false, receive: false });
     if (pack) {
       if (pack.outskirtsChunks.length > 0) {
@@ -678,7 +673,7 @@ export class CityView {
   }
 
   animate(time: number, camera: Vector3): void {
-    this.water.offset.set(time * 0.022, time * 0.008);
+    this.water.update(time);
     this.landmarks.animate(time);
     this.streetLife.update(camera);
     this.trims.update(camera);
