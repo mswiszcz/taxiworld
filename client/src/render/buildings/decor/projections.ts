@@ -111,10 +111,10 @@ const RAIL_THICKNESS = 0.05;
 const BALUSTER = 0.03;
 const BALUSTER_STEP = 0.35;
 const PARAPET_THICKNESS = 0.1;
-const BRACKET_INSET = 0.06;
-const BRACKET_WIDTH = 0.06;
+const BRACKET_INSET = 0.08;
+const BRACKET_WIDTH = 0.14;
 const BRACKET_DROP = 0.45;
-const BRACKET_THICKNESS = 0.08;
+const BRACKET_THICKNESS = 0.16;
 const BRACKET_REACH = 0.6;
 const IRON = new Color("#2C3034");
 const SOFFIT_SHADE = 0.62;
@@ -502,7 +502,7 @@ function balconyQuads(
       ...box(point, [from, to], [back, depth], [rail, top], IRON, RAIL_FACES),
       ...sides,
       ...front.flat(),
-      ...brackets.flatMap((t) => bracket(point, t, length, depth, low)),
+      ...brackets.flatMap((t) => bracket(point, t, length, depth, low, trim)),
     ];
   }
   const side = PARAPET_THICKNESS / length;
@@ -521,6 +521,7 @@ function bracket(
   length: number,
   depth: number,
   low: number,
+  trim: Color,
 ): Quad[] {
   const half = BRACKET_WIDTH / length / 2;
   const reach = depth * BRACKET_REACH;
@@ -563,7 +564,7 @@ function bracket(
   return faces.map(([corners, normal]): Quad => ({
     corners: facing(corners, normal),
     uv: FLAT_UV,
-    color: IRON,
+    color: trim.clone().multiplyScalar(normal[1] < 0 ? SOFFIT_SHADE : 1),
     facade: PLAIN,
     surface: WALL_SURFACE.plain,
   }));
