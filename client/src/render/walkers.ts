@@ -12,7 +12,7 @@ import {
   type Point,
 } from "./crowd.ts";
 import { GAIT_STRIDE, nextGait, type Gait } from "./crowdMotion.ts";
-import { impactSeconds, type Mover } from "./crowdMood.ts";
+import { MOVING_SPEED, impactSeconds, type Mover } from "./crowdMood.ts";
 import { ZEBRA_LENGTH } from "./streetMarkings.ts";
 
 export type WalkPhase = "walk" | "pause" | "wait" | "cross";
@@ -67,6 +67,8 @@ const HURRY_FACTOR = 2;
 const CROSS_CHECK_SECONDS = 0.25;
 const CROSS_WARNING_SECONDS = 2;
 const GIVE_UP_SECONDS = 12;
+const QUEUE_LIMIT = 2;
+const KERB_TOLERANCE = 0.05;
 
 const PACES: Readonly<Record<Gait, readonly [number, number]>> = {
   stroll: [0.7, 0.9],
@@ -406,6 +408,7 @@ export class Walkers {
       return;
     }
     if (walker.s !== walker.target) return;
+    if (walker.heading && Math.abs(aside - walker.shift) > KERB_TOLERANCE) return;
     if (walker.heading) {
       walker.phase = "wait";
       walker.timer = 0;
@@ -606,7 +609,11 @@ export class Walkers {
 
   private carNear(walker: Walker, threats: readonly Mover[]): boolean {
     const centre = this.crowd.point(walker.lane.segment, walker.crossAt, 0, this.centre);
-    return threats.some((car) => Math.hypot(car.x - centre.x, car.y - centre.y) < CAR_CLEARANCE);
+    return threats.some(
+      (car) =>
+        Math.hypot(car.vx, car.vy) >= MOVING_SPEED &&
+        Math.hypot(car.x - centre.x, car.y - centre.y) < CAR_CLEARANCE,
+    );
   }
 
   private carComing(walker: Walker, threats: readonly Mover[]): boolean {
@@ -649,16 +656,48 @@ export class Walkers {
   private headForCrossing(walker: Walker): boolean {
     const { crossings } = walker.lane;
     if (crossings.length === 0) return false;
-    const crossAt =
-      this.random(walker, 4) < JAYWALK_SHARE
-        ? (this.midBlock(walker) ?? this.atZebra(walker))
-        : this.atZebra(walker);
+    const zebra = this.nearestZebra(walker);
+    if (this.queueNear(walker, zebra, () => ZEBRA_LENGTH).length >= QUEUE_LIMIT) return false;
+    const atZebra = this.queueSlot(walker, this.atZebra(walker, zebra), zebra);
+    if (atZebra === undefined) return false;
+    const jaywalk = this.random(walker, 4) < JAYWALK_SHARE ? this.midBlock(walker) : undefined;
+    const crossAt = jaywalk === undefined ? atZebra : this.queueSlot(walker, jaywalk);
+    if (crossAt === undefined) return false;
     walker.crossAt = crossAt;
     walker.target = crossAt;
     walker.heading = true;
     walker.phase = "walk";
     walker.dir = crossAt > walker.s ? 1 : crossAt < walker.s ? -1 : walker.dir;
     return true;
+  }
+
+  private queueSlot(walker: Walker, crossAt: number, zebra?: number): number | undefined {
+    const queue = this.queueNear(walker, crossAt, () => ZEBRA_LENGTH);
+    const slots = [crossAt];
+    for (const other of queue) {
+      const gap = walker.radius + other.radius + DISC_GAP;
+      const toward = walker.s < other.crossAt ? -1 : 1;
+      slots.push(other.crossAt + toward * gap, other.crossAt - toward * gap);
+    }
+    return slots.find(
+      (slot) =>
+        (zebra === undefined || Math.abs(slot - zebra) <= ZEBRA_LENGTH / 2) &&
+        this.crowd.crossable(walker.lane, slot) &&
+        this.queueNear(walker, slot, (other) => walker.radius + other.radius + DISC_GAP).length ===
+          0,
+    );
+  }
+
+  private queueNear(walker: Walker, s: number, reach: (other: Walker) => number): Walker[] {
+    const { segment, side } = walker.lane;
+    return this.active.filter(
+      (other) =>
+        other !== walker &&
+        other.heading &&
+        other.lane.segment === segment &&
+        other.lane.side === side &&
+        Math.abs(other.crossAt - s) < reach(other),
+    );
   }
 
   private midBlock(walker: Walker): number | undefined {
@@ -668,12 +707,16 @@ export class Walkers {
     return this.crowd.crossable(walker.lane, s) ? s : undefined;
   }
 
-  private atZebra(walker: Walker): number {
+  private nearestZebra(walker: Walker): number {
     const { crossings } = walker.lane;
     let zebra = crossings[0]!;
     for (const crossing of crossings) {
       if (Math.abs(crossing - walker.s) < Math.abs(zebra - walker.s)) zebra = crossing;
     }
+    return zebra;
+  }
+
+  private atZebra(walker: Walker, zebra: number): number {
     const spread = zebra + (this.random(walker, 6) - 0.5) * ZEBRA_SPREAD;
     return this.crowd.crossable(walker.lane, spread) ? spread : zebra;
   }

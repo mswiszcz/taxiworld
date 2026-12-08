@@ -837,6 +837,131 @@ describe("WorldView cheering", () => {
   });
 });
 
+describe("WorldView crowd beside buildings", () => {
+  const block = (x0: number, y0: number, x1: number, y1: number) => ({
+    height: 12,
+    base: 0,
+    footprint: [
+      [x0, y0],
+      [x1, y0],
+      [x1, y1],
+      [x0, y1],
+    ] as [number, number][],
+  });
+
+  describe("with a footway through an arcade", () => {
+    const ARCADE = { x0: -30, x1: 30, y0: -20, y1: 20 };
+    const city: CityData = {
+      ...CITY,
+      buildings: [block(ARCADE.x0, ARCADE.y0, ARCADE.x1, ARCADE.y1)],
+    };
+
+    it("puts no spot inside the building", () => {
+      const spots = view(city).crowd.near(0, 0, 100, 10_000);
+      const inside = spots.filter(
+        ({ x, y }) => x > ARCADE.x0 && x < ARCADE.x1 && y > ARCADE.y0 && y < ARCADE.y1,
+      );
+      expect(spots.length).toBeGreaterThan(0);
+      expect(inside).toEqual([]);
+    });
+  });
+
+  describe("with a pavilion in a park", () => {
+    const park: CityData["areas"][number] = {
+      kind: "park",
+      polygon: [
+        [-80, 12],
+        [80, 12],
+        [80, 90],
+        [-80, 90],
+      ],
+    };
+    const city: CityData = { ...CITY, areas: [park], buildings: [block(-40, 20, 40, 80)] };
+
+    it("puts no park person inside it", () => {
+      const world = view(city);
+      world.update(frame({ own: { ...cab, y: 50 } }));
+      const bodies = figureFeet(world, 0, 50, 100).length;
+      const inside = bodiesAt(world).filter(
+        (body) => Math.abs(body.x) < 40 && -body.z > 20 && -body.z < 80,
+      );
+      expect(bodies).toBeGreaterThan(0);
+      expect(inside).toEqual([]);
+    });
+  });
+
+  describe("with a cab shoving people into a wall", () => {
+    const FACE = 6.45;
+    const city: CityData = { ...CITY, buildings: [block(-120, FACE, 120, 30)] };
+    const CAB_Y = 5.5;
+
+    it("hides them instead of snapping them back", () => {
+      let under = 0;
+      for (let x = -40; x <= 40; x += 2) {
+        const world = view(city);
+        world.update(frame({ own: { ...cab, x, y: CAB_Y } }));
+        under += bodiesAt(world).filter(
+          (body) => Math.abs(body.x - x) < 2.6 && Math.abs(-body.z - CAB_Y) < 1.4,
+        ).length;
+      }
+      expect(under).toBe(0);
+    });
+  });
+});
+
+describe("WorldView dodging on a narrow pavement", () => {
+  const FACADE = 7.8;
+  const terrace = (sign: number) => ({
+    height: 12,
+    base: 0,
+    footprint: [
+      [-120, sign * FACADE],
+      [120, sign * FACADE],
+      [120, sign * 30],
+      [-120, sign * 30],
+    ] as [number, number][],
+  });
+  const city: CityData = { ...CITY, buildings: [terrace(1), terrace(-1)] };
+  const parked = { ...cab, x: 0, y: -2 };
+  const DT = 1 / 30;
+  const CLEAR_OF_CAR = 4;
+
+  function afterKerbRun(): { leapt: number; closest: number; nearestWall: number } {
+    const world = view(city);
+    let leapt = 0;
+    let closest = Infinity;
+    let nearestWall = Infinity;
+    for (let step = 0; step * DT < 9; step++) {
+      const x = -60 + step * DT * 16;
+      const traffic = new Map<number, Pose>(x < 60 ? [[7, { x, y: 6, z: 0, heading: 0 }]] : []);
+      world.update(frame({ time: 1 + step * DT, dt: DT, own: parked, traffic }));
+      leapt += figureFeet(world, 0, 0, 40).filter((feet) => feet > 0.3).length;
+      const bodies = bodiesAt(world).filter(
+        (body) => Math.abs(body.x) < 40 && Math.abs(body.x - x) > CLEAR_OF_CAR,
+      );
+      for (let i = 0; i < bodies.length; i++) {
+        nearestWall = Math.min(nearestWall, FACADE - Math.abs(bodies[i]!.z));
+        for (let j = i + 1; j < bodies.length; j++) {
+          closest = Math.min(closest, bodies[i]!.distanceTo(bodies[j]!));
+        }
+      }
+    }
+    return { leapt, closest, nearestWall };
+  }
+
+  let result: ReturnType<typeof afterKerbRun> | undefined;
+  const kerbRun = () => (result ??= afterKerbRun());
+
+  it("leaves nobody overlapping", () => {
+    expect(kerbRun().leapt).toBeGreaterThan(0);
+    expect(kerbRun().closest).toBeGreaterThanOrEqual(FIGURE_SCALE * 0.6);
+  });
+
+  it("pins nobody to the facade", () => {
+    expect(kerbRun().nearestWall).toBeGreaterThan(0.45);
+  });
+});
+
 describe("WorldView park crowd", () => {
   const park: CityData["areas"][number] = {
     kind: "park",

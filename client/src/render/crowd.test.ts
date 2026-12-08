@@ -170,6 +170,30 @@ describe("CrowdSpots", () => {
     });
   });
 
+  describe("with a narrow pavement", () => {
+    const FREE_TO = 7.7;
+    const crowd = new CrowdSpots(
+      [
+        road([
+          [0, 0],
+          [200, 0],
+        ]),
+      ],
+      { ...open, isFree: (_x: number, y: number) => Math.abs(y) < FREE_TO },
+      everyone,
+    );
+    const spots = crowd.near(100, 0, 120, 10_000);
+
+    it("stands people off the facade", () => {
+      expect(spots.length).toBeGreaterThan(0);
+      expect(Math.max(...spots.map((spot) => Math.abs(spot.y)))).toBeLessThanOrEqual(FREE_TO - 0.6);
+    });
+
+    it("stands people near the kerb", () => {
+      expect(Math.min(...spots.map((spot) => Math.abs(spot.y)))).toBeLessThan(6);
+    });
+  });
+
   describe("when a prop stands on a lane line", () => {
     const crowd = new CrowdSpots(
       [
@@ -210,7 +234,7 @@ describe("CrowdSpots", () => {
             [200, 0],
           ]),
         ],
-        { ...open, isObstructed: (x: number, y: number) => Math.hypot(x - 100, y - 5.9) < 0.6 },
+        { ...open, isObstructed: (x: number, y: number) => Math.hypot(x - 100, y - 5.3) < 0.3 },
         everyone,
       );
       expect(crowd.lane(0, 1, 0, 100)).toMatchObject({

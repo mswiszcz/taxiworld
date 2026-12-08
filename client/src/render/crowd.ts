@@ -84,7 +84,7 @@ export const BAND_WIDTH = 0.5;
 const DEFAULTS: CrowdOptions = {
   spacing: 6,
   cell: 64,
-  kerb: 1.6,
+  kerb: 0.9,
   depth: 3.5,
   density: 0.7,
   share: STREET_SHARE,
@@ -93,6 +93,7 @@ const VARIANT_SPAN = 1 << 16;
 const SIDEWALK_KINDS: ReadonlySet<RoadKind> = new Set(["major", "minor", "pedestrian"]);
 const MAJOR_WEIGHT = 1.2;
 const ROAD_CLEARANCE = 0.8;
+const WALL_GAP = 0.6;
 const SAMPLES_PER_SEGMENT = 50_000;
 const SLOTS_PER_GROUP = 4;
 const LANE_STEP = 1;
@@ -275,6 +276,17 @@ export class CrowdSpots {
     return !this.onRoad(x, y) && this.site.isFree(x, y) && !this.site.isObstructed(x, y);
   }
 
+  private roomyBands(segment: number, side: 1 | -1, s: number): number {
+    let band = 0;
+    while (
+      band < this.bands &&
+      this.walkable(segment, s, side * (this.laneOut(segment, band) + WALL_GAP))
+    ) {
+      band++;
+    }
+    return Math.max(1, band);
+  }
+
   private buildRuns(segment: number, side: 1 | -1, band: number): Lane[] {
     const seg = this.segments[segment]!;
     const out = this.laneOut(segment, band);
@@ -331,7 +343,6 @@ export class CrowdSpots {
 
   private sample(cx: number, cy: number, nearby: readonly number[]): CrowdSpot[] {
     const { cell, spacing, density, share } = this.options;
-    const { bands } = this;
     const spots: CrowdSpot[] = [];
     for (const index of nearby) {
       const segment = this.segments[index]!;
@@ -345,7 +356,7 @@ export class CrowdSpots {
           if (hash01(group) >= Math.min(1, density * busy * segment.weight) * share) continue;
           const s =
             ((k + 0.5) / count) * segment.length + (hash01(group + 1) - 0.5) * spacing * 0.6;
-          const band = Math.floor(hash01(group + 2) * bands);
+          const band = Math.floor(hash01(group + 2) * this.roomyBands(index, side, s));
           const centre = this.point(index, s, side * this.laneOut(index, band), { x: 0, y: 0 });
           if (Math.floor(centre.x / cell) !== cx || Math.floor(centre.y / cell) !== cy) continue;
           if (!this.lane(index, side, band, s)) continue;
