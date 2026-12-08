@@ -12,7 +12,7 @@ export function placeStreetLife(
   plan: Pick<LandmarkPlan, "models">,
   world: Pick<CollisionWorld, "isBlocked" | "isInWater" | "terrainHeight">,
   shut: ShutZones,
-  geometry: Pick<CityGeometry, "crossings" | "shops" | "trims">,
+  geometry: Pick<CityGeometry, "crossings" | "shops" | "trims" | "roadHoles">,
   density: number,
   dressed: boolean,
 ): ScatterItem[] {
@@ -39,5 +39,6 @@ export function placeStreetLife(
     geometry.trims.flatMap(({ piece, x, y }) =>
       piece === "trim_portico" ? [[x, y] as const] : [],
     ),
+    geometry.roadHoles,
   );
 }

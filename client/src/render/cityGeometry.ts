@@ -354,6 +354,7 @@ export interface CityGeometry {
   roadMask: RoadMask | undefined;
   markings: BufferGeometry | undefined;
   crossings: readonly ZebraCrossing[];
+  roadHoles: readonly Vec2[][];
   bridges: BufferGeometry | undefined;
   water: BufferGeometry | undefined;
   ramps: BufferGeometry | undefined;
@@ -411,7 +412,7 @@ export function buildCityGeometry(
     buildingPolys.contains(x, y) ||
     insideWaterBoxes(x, y, wet);
   const droppedKerbs = droppedKerbGrid(markings.crossings);
-  const asphalt = buildRoads(
+  const { geometry: asphalt, holes: roadHoles } = buildRoads(
     snappedRoads.filter((road) => !road.bridge),
     surface,
     (decor.detail ?? FULL_DETAIL).roadSpan,
@@ -473,6 +474,7 @@ export function buildCityGeometry(
     crossings: markings.crossings.filter(
       (crossing) => !isCovered(crossing, ...crossing.centre, plazas, buildingPolys),
     ),
+    roadHoles,
     bridges: buildBridges(city.roads, surface, spans, city.buildings, skipped, buildings.drawnTops),
     water: buildWater(water, surface),
     ramps: buildRamps(ramps, (x, y) => surface.surfaceHeight(x, y) - sink.depth(x, y)),
@@ -2473,7 +2475,7 @@ function buildRoads(
   blockades: readonly Vec2[] = [],
   bounds?: CityData["bounds"],
   dropped: (x: number, y: number) => boolean = () => false,
-): BufferGeometry | undefined {
+): { geometry: BufferGeometry | undefined; holes: Vec2[][] } {
   const builder = new RibbonBuilder(true);
   const filledGaps = fillLaneGaps(roads, roadWidths.effWidth, builder, surface);
   const patches = junctionPatches(roads, avoidJunctionCluster);
@@ -2829,8 +2831,8 @@ function buildRoads(
       }
     }
   }
-  fillRoadHoles(builder, roads, surface, avoidJunctionCluster);
-  return builder.build();
+  const holes = fillRoadHoles(builder, roads, surface, avoidJunctionCluster);
+  return { geometry: builder.build(), holes };
 }
 
 function fillRoadHoles(
@@ -2838,7 +2840,7 @@ function fillRoadHoles(
   roads: readonly Road[],
   surface: CitySurface,
   avoid: (x: number, y: number) => boolean,
-): void {
+): Vec2[][] {
   const probes = new Map<string, { point: Vec2; kinds: Set<RoadKind> }>();
   for (const road of roads) {
     if (road.bridge || road.kind === "pedestrian") continue;
@@ -2860,7 +2862,7 @@ function fillRoadHoles(
     shared.map(({ point }) => point),
     avoid,
   );
-  if (holes.length === 0) return;
+  if (holes.length === 0) return [];
   builder.tier();
   for (const { ring, centre } of holes) {
     const kind = ROAD_DRAW_ORDER.findLast((k) => shared[centre]!.kinds.has(k))!;
@@ -2877,6 +2879,7 @@ function fillRoadHoles(
       );
     }
   }
+  return holes.map(({ ring }) => ring);
 }
 
 function isCovered(

@@ -11,6 +11,9 @@ import { buildCityGeometry, type CitySurface } from "./cityGeometry.ts";
 import { SpatialGrid } from "./cityMath.ts";
 import { DECK_SINK } from "./roadSink.ts";
 import { buildTerrainGeometry } from "./terrainGeometry.ts";
+import { scatterStreetLife } from "./scatter.ts";
+import { emptyScatterCity, openWorld } from "./scatterWorlds.ts";
+import { pointInPolygon } from "@taxiworld/shared";
 
 type Fixture = Pick<CityData, "buildings" | "roads" | "areas">;
 
@@ -389,6 +392,22 @@ describe("holes where carriageways meet", () => {
       [-7.5, -22.3],
     ]),
   ];
+
+  describe("with a prop where a hole is filled", () => {
+    const avenue = lane("major", 10, [
+      [0, 0],
+      [200, 0],
+    ]);
+    const city = { ...emptyScatterCity, roads: [avenue] };
+    const before = scatterStreetLife(city, openWorld);
+    const [px, py] = before[0]!.position;
+    const hole: Vec2[] = square(px - 0.5, py - 0.5, 1);
+    const after = scatterStreetLife(city, openWorld, 1, [], [], [], true, [], [hole]);
+
+    it("keeps props out of the fill", () => {
+      expect(after.some(({ position: [x, y] }) => pointInPolygon(x, y, hole))).toBe(false);
+    });
+  });
 
   describe("with a fork of service lanes", () => {
     it("paves the hole between them", () => {
