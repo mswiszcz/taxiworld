@@ -144,7 +144,7 @@ function configureLighting(scene: Scene, sun: DirectionalLight, quality: Quality
   sun.castShadow = quality.shadowMapSize > 0;
   sun.shadow.mapSize.set(quality.shadowMapSize, quality.shadowMapSize);
   sun.shadow.bias = -0.0001;
-  sun.shadow.normalBias = 0.05;
+  sun.shadow.normalBias = 0.02;
   sun.shadow.radius = 2;
   const shadowCamera = sun.shadow.camera;
   const extent = SHADOW_EXTENT[quality.name];
