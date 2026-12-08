@@ -6,6 +6,7 @@ import {
   Matrix4,
   Quaternion,
   Vector3,
+  type BufferAttribute,
   type BufferGeometry,
   type ColorRepresentation,
   type Material,
@@ -116,12 +117,19 @@ export class InstanceLayer {
   end(): void {
     this.mesh.count = this.count;
     this.mesh.visible = this.count > 0;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
-    if (this.brake) this.brake.needsUpdate = true;
-    if (this.zones) this.zones.needsUpdate = true;
-    if (this.motion) this.motion.needsUpdate = true;
-    if (this.count > 0) this.mesh.computeBoundingSphere();
+    if (this.count === 0) return;
+    this.upload(this.mesh.instanceMatrix, 16);
+    if (this.mesh.instanceColor) this.upload(this.mesh.instanceColor, 3);
+    if (this.brake) this.upload(this.brake, 1);
+    if (this.zones) this.upload(this.zones, 4);
+    if (this.motion) this.upload(this.motion, 3);
+    this.mesh.computeBoundingSphere();
+  }
+
+  private upload(attribute: BufferAttribute, itemSize: number): void {
+    attribute.clearUpdateRanges();
+    attribute.addUpdateRange(0, this.count * itemSize);
+    attribute.needsUpdate = true;
   }
 
   dispose(): void {

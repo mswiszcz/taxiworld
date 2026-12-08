@@ -70,14 +70,18 @@ export function gradedCurve(chunk: string): string {
     CUSTOM_STUB,
     `vec3 CustomToneMapping( vec3 color ) {
       const vec3 lumaWeights = ${vec3([...LUMA])};
-      vec3 tone = pow( max( NeutralToneMapping( color ), 0.0 ), vec3( ${(1 / GAMMA).toFixed(4)} ) );
+      vec3 lin = max( NeutralToneMapping( color ), 0.0 );
+      vec3 v1 = sqrt( sqrt( lin ) );
+      vec3 tone = v1 * ( 0.039858 + v1 * ( 1.204953 + v1 * ( -0.355189 + v1 * 0.110377 ) ) );
       float level = dot( tone, lumaWeights );
       tone = ( mix( vec3( level ), tone, ${SATURATION.toFixed(3)} ) - 0.5 ) * ${CONTRAST.toFixed(3)} + 0.5;
       level = dot( tone, lumaWeights );
       float shadow = ${SHADOWS.amount.toFixed(3)} * ( 1.0 - level ) * ( 1.0 - level );
       tone = mix( tone, level * ${vec3(SHADOW_TINT)}, shadow );
       tone = mix( tone, level * ${vec3(HIGHLIGHT_TINT)}, ${HIGHLIGHTS.amount.toFixed(3)} * level * level );
-      return pow( saturate( tone ), vec3( ${GAMMA.toFixed(1)} ) );
+      vec3 clamped = saturate( tone );
+      vec3 v2 = sqrt( sqrt( clamped ) );
+      return clamped * clamped * v2 * ( 1.351324 + v2 * ( -0.504736 + v2 * 0.153412 ) );
     }`,
   );
 }

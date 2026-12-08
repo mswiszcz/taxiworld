@@ -57,6 +57,7 @@ export function batchFor(
   let vertices = 0;
   for (const geometry of geometries.values()) vertices += geometry.getAttribute("position").count;
   const mesh = new BatchedMesh(Math.max(1, instances), Math.max(3, vertices), 0, material);
+  mesh.sortObjects = false;
   const ids = new Map<string, number>();
   for (const [name, geometry] of geometries) ids.set(name, mesh.addGeometry(geometry));
   return { mesh, ids };
@@ -154,6 +155,7 @@ export class StreetLife {
   private readonly lamps: Partial<Record<SignalAspect, number>> = {};
   private readonly cells = new Map<number, number[]>();
   private readonly activeCells = new Set<number>();
+  private readonly shown: boolean[] = [];
   private culledOnce = false;
   private lastSignalTick = NaN;
   private readonly lastCull = new Vector3(Infinity, 0, 0);
@@ -230,6 +232,7 @@ export class StreetLife {
       });
       this.near.push(true);
       this.far.push(false);
+      this.shown.push(true);
       const key = cellKey(Math.floor(position.x / CELL_SIZE), Math.floor(position.z / CELL_SIZE));
       let bucket = this.cells.get(key);
       if (!bucket) {
@@ -378,6 +381,8 @@ export class StreetLife {
   }
 
   private show(id: number, visible: boolean): void {
+    if (this.shown[id] === visible) return;
+    this.shown[id] = visible;
     const { solid, glow } = this.placements[id]!;
     solid.mesh.setVisibleAt(solid.instance, visible);
     glow?.mesh.setVisibleAt(glow.instance, visible);

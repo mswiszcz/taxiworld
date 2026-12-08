@@ -163,6 +163,16 @@ export class Fauna {
   private readonly position = new Vector3();
   private readonly rotation = new Quaternion();
   private readonly scale = new Vector3();
+  private readonly motionScratch: Motion = { ...STILL };
+  private readonly poseScratch: CritterPose = {
+    x: 0,
+    y: 0,
+    lift: 0,
+    heading: 0,
+    pitch: 0,
+    gait: "still",
+  };
+  private readonly footprintScratch: Footprint = { length: 0, width: 0 };
   private readonly foxScratch: { fox: Walker; at: ReturnType<typeof alongRoute> }[] = [];
   private readonly duckScratch: {
     bird: Paddler & { level: number };
@@ -225,7 +235,7 @@ export class Fauna {
     if (!layers) return;
     const focus: Vec2 = cab ? [cab.x, cab.y] : [camera.x, -camera.z];
     for (const layer of layers.values()) layer.begin();
-    this.shadows.begin();
+    this.shadows.begin(camera);
     this.leadCount = 0;
     this.startles.prune(time);
     this.drawLeashDogs(time, cab, threats);
@@ -238,7 +248,11 @@ export class Fauna {
     for (const layer of layers.values()) layer.end();
     this.shadows.end();
     this.leads.geometry.setDrawRange(0, this.leadCount * 2);
-    this.leadPositions.needsUpdate = true;
+    if (this.leadCount > 0) {
+      this.leadPositions.clearUpdateRanges();
+      this.leadPositions.addUpdateRange(0, this.leadCount * 6);
+      this.leadPositions.needsUpdate = true;
+    }
     this.leads.visible = this.leadCount > 0;
   }
 
@@ -292,19 +306,22 @@ export class Fauna {
     return this.matrix;
   }
 
-  private stride(
-    species: Species,
-    gait: Gait,
-    time: number,
-    phase: number,
-  ): Pick<Motion, "legPhase" | "legSwing"> {
+  private stride(species: Species, gait: Gait, time: number, phase: number): Motion {
+    const motion = this.motionScratch;
+    motion.legPhase = 0;
+    motion.legSwing = 0;
+    motion.tailPhase = 0;
+    motion.tailSwing = 0;
+    motion.head = 0;
+    motion.wingPhase = 0;
+    motion.wingSpread = 0;
+    motion.sit = 0;
+    if (gait === "still") return motion;
     const stride = STRIDES[species];
-    if (gait === "still") return { legPhase: 0, legSwing: 0 };
     const run = gait === "run";
-    return {
-      legPhase: time * (run ? stride.run : stride.walk) + phase,
-      legSwing: stride.swing * (run ? 1.3 : 1),
-    };
+    motion.legPhase = time * (run ? stride.run : stride.walk) + phase;
+    motion.legSwing = stride.swing * (run ? 1.3 : 1);
+    return motion;
   }
 
   private add(
@@ -312,30 +329,22 @@ export class Fauna {
     pose: CritterPose,
     z: number,
     motion: Motion,
-    options: { tint?: string; scale?: number; pivot?: number } = {},
+    tint?: string,
+    scale = 1,
+    pivot = 0,
   ): void {
     const layer = this.layer(species);
     if (layer.full) return;
-    const scale = options.scale ?? 1;
     layer.push(
-      this.place(
-        pose.x,
-        pose.y,
-        z + pose.lift,
-        pose.heading,
-        scale,
-        pose.pitch,
-        options.pivot ?? 0,
-      ),
+      this.place(pose.x, pose.y, z + pose.lift, pose.heading, scale, pose.pitch, pivot),
       motion,
-      options.tint,
+      tint,
     );
     if (pose.lift < 0.5) {
       const footprint = FOOTPRINTS[species];
-      this.shadows.push(pose.x, pose.y, z + pose.lift, pose.heading, {
-        length: footprint.length * scale,
-        width: footprint.width * scale,
-      });
+      this.footprintScratch.length = footprint.length * scale;
+      this.footprintScratch.width = footprint.width * scale;
+      this.shadows.push(pose.x, pose.y, z + pose.lift, pose.heading, this.footprintScratch);
     }
   }
 
@@ -367,29 +376,20 @@ export class Fauna {
       const y = handY + (clear.y - handY) * pull;
       const breed = BREEDS[Math.floor(hash01(id * 7 + 3) * 3)]!;
       const heading = excited ? Math.atan2(cab.y - y, cab.x - x) : owner.yaw + leash.turn;
-      const pose: CritterPose = {
-        x,
-        y,
-        lift: 0,
-        heading,
-        pitch: leash.sit * 0.5,
-        gait: leash.gait,
-      };
+      const pose = this.poseScratch;
+      pose.x = x;
+      pose.y = y;
+      pose.lift = 0;
+      pose.heading = heading;
+      pose.pitch = leash.sit * 0.5;
+      pose.gait = leash.gait;
+      const motion = this.stride("dog", leash.gait, time, phase);
+      motion.tailPhase = time * (excited ? 20 : 11) + phase;
+      motion.tailSwing = 0.6 * leash.wag;
+      motion.head = leash.sniff * -0.7 + (excited ? 0.25 : 0);
+      motion.sit = leash.sit;
       const ground = this.ground.height(x, y);
-      this.add(
-        "dog",
-        pose,
-        ground,
-        {
-          ...STILL,
-          ...this.stride("dog", leash.gait, time, phase),
-          tailPhase: time * (excited ? 20 : 11) + phase,
-          tailSwing: 0.6 * leash.wag,
-          head: leash.sniff * -0.7 + (excited ? 0.25 : 0),
-          sit: leash.sit,
-        },
-        { tint: breed.tint, scale: breed.scale, pivot: -0.2 },
-      );
+      this.add("dog", pose, ground, motion, breed.tint, breed.scale, -0.2);
       this.lead(
         handX,
         handY,
@@ -439,19 +439,26 @@ export class Fauna {
       const heading = !moving ? cat.heading : flight.gait === "run" ? away : away + Math.PI;
       const sitting = flight.age === Infinity ? 1 : 0;
       const flick = Math.max(0, Math.sin(time * 0.7 + cat.id)) ** 6;
+      const pose = this.poseScratch;
+      pose.x = x;
+      pose.y = y;
+      pose.lift = 0;
+      pose.heading = heading;
+      pose.pitch = sitting * 0.55;
+      pose.gait = flight.gait;
+      const motion = this.stride("cat", flight.gait, time, cat.id);
+      motion.tailPhase = time * 9 + cat.id;
+      motion.tailSwing = 0.15 + 0.4 * flick;
+      motion.head = sitting * -0.35;
+      motion.sit = sitting;
       this.add(
         "cat",
-        { x, y, lift: 0, heading, pitch: sitting * 0.55, gait: flight.gait },
+        pose,
         this.ground.height(x, y),
-        {
-          ...STILL,
-          ...this.stride("cat", flight.gait, time, cat.id),
-          tailPhase: time * 9 + cat.id,
-          tailSwing: 0.15 + 0.4 * flick,
-          head: sitting * -0.35,
-          sit: sitting,
-        },
-        { tint: CAT_COATS[cat.look % CAT_COATS.length], pivot: -0.15 },
+        motion,
+        CAT_COATS[cat.look % CAT_COATS.length],
+        1,
+        -0.15,
       );
     }
   }
@@ -476,13 +483,18 @@ export class Fauna {
       const y = at.y + flight.dy;
       const heading = flight.gait === "run" ? Math.atan2(flight.dy, flight.dx) : at.heading;
       const gait: Gait = flight.gait === "run" ? "run" : "walk";
-      this.add("fox", { x, y, lift: 0, heading, pitch: 0, gait }, this.ground.height(x, y), {
-        ...STILL,
-        ...this.stride("fox", gait, time, fox.id),
-        tailPhase: time * 4 + fox.id,
-        tailSwing: 0.15,
-        head: -0.1,
-      });
+      const pose = this.poseScratch;
+      pose.x = x;
+      pose.y = y;
+      pose.lift = 0;
+      pose.heading = heading;
+      pose.pitch = 0;
+      pose.gait = gait;
+      const motion = this.stride("fox", gait, time, fox.id);
+      motion.tailPhase = time * 4 + fox.id;
+      motion.tailSwing = 0.15;
+      motion.head = -0.1;
+      this.add("fox", pose, this.ground.height(x, y), motion);
     }
   }
 
@@ -503,13 +515,11 @@ export class Fauna {
         pose = squirrelPose(squirrel, offset, time);
       }
       this.squirrelOffsets.set(squirrel.id, offset);
-      this.add("squirrel", pose, this.ground.height(pose.x, pose.y), {
-        ...STILL,
-        ...this.stride("squirrel", pose.gait, time, squirrel.id),
-        tailPhase: time * 5 + squirrel.id,
-        tailSwing: 0.2,
-        head: pose.gait === "still" && pose.lift === 0 ? -0.3 : 0,
-      });
+      const motion = this.stride("squirrel", pose.gait, time, squirrel.id);
+      motion.tailPhase = time * 5 + squirrel.id;
+      motion.tailSwing = 0.2;
+      motion.head = pose.gait === "still" && pose.lift === 0 ? -0.3 : 0;
+      this.add("squirrel", pose, this.ground.height(pose.x, pose.y), motion);
     }
   }
 
@@ -521,21 +531,22 @@ export class Fauna {
       const memory = stepFlock(this.flockMemory.get(flock.id) ?? GROUNDED, flock.home, cab, time);
       this.flockMemory.set(flock.id, memory);
       if (layer.full) continue;
-      flock.spots.forEach((_, index) => {
+      for (let index = 0; index < flock.spots.length; index++) {
         const bird = birdPose(flock, index, memory, time);
         const z = this.ground.height(bird.x, bird.y);
-        this.add(
-          "pigeon",
-          { x: bird.x, y: bird.y, lift: bird.lift, heading: bird.heading, pitch: 0, gait: "still" },
-          z,
-          {
-            ...STILL,
-            head: bird.peck,
-            wingPhase: time * 24 + index,
-            wingSpread: bird.flying ? 1 : 0,
-          },
-        );
-      });
+        const pose = this.poseScratch;
+        pose.x = bird.x;
+        pose.y = bird.y;
+        pose.lift = bird.lift;
+        pose.heading = bird.heading;
+        pose.pitch = 0;
+        pose.gait = "still";
+        const motion = this.stride("pigeon", "still", time, 0);
+        motion.head = bird.peck;
+        motion.wingPhase = time * 24 + index;
+        motion.wingSpread = bird.flying ? 1 : 0;
+        this.add("pigeon", pose, z, motion);
+      }
     }
     for (const [id, memory] of this.flockMemory) {
       if (!memory.airborne && time - memory.since > 30) this.flockMemory.delete(id);
@@ -583,6 +594,12 @@ export class Fauna {
             ? Math.sin((Math.PI * cycle) / 1.6)
             : 0;
         const stretch = (time + bird.lag * 3) % 17 < 1;
+        const motion = this.stride(species, "still", time, 0);
+        motion.tailPhase = time * 6 + bird.lag;
+        motion.tailSwing = 0.25;
+        motion.head = species === "swan" ? 0.1 * Math.sin(time * 0.6 + bird.lag) : 0;
+        motion.wingPhase = time * 18;
+        motion.wingSpread = stretch || flight.gait === "run" ? 1 : 0;
         this.layer(species).push(
           this.place(
             x + flight.dx,
@@ -592,14 +609,7 @@ export class Fauna {
             bird.size,
             -1.1 * dabble,
           ),
-          {
-            ...STILL,
-            tailPhase: time * 6 + bird.lag,
-            tailSwing: 0.25,
-            head: species === "swan" ? 0.1 * Math.sin(time * 0.6 + bird.lag) : 0,
-            wingPhase: time * 18,
-            wingSpread: stretch || flight.gait === "run" ? 1 : 0,
-          },
+          motion,
         );
       }
     }
@@ -636,19 +646,18 @@ export class Fauna {
       const rear = flight.age === Infinity ? 0 : rearing(flight.age);
       const gait: Gait = rider.moving ? "walk" : "still";
       const toss = rider.moving ? 0 : Math.max(0, Math.sin(time * 0.9 + rider.id)) ** 8;
-      this.add(
-        "horse",
-        { x: rider.x, y: rider.y, lift: 0, heading: rider.heading, pitch: rear * 0.35, gait },
-        this.ground.height(rider.x, rider.y),
-        {
-          ...STILL,
-          ...this.stride("horse", gait, time, rider.id),
-          tailPhase: time * 1.6 + rider.id,
-          tailSwing: 0.25,
-          head: 0.08 * Math.sin(time * 3.4 + rider.id) + rear * 0.45 + toss * 0.3,
-        },
-        { pivot: -0.55 },
-      );
+      const pose = this.poseScratch;
+      pose.x = rider.x;
+      pose.y = rider.y;
+      pose.lift = 0;
+      pose.heading = rider.heading;
+      pose.pitch = rear * 0.35;
+      pose.gait = gait;
+      const motion = this.stride("horse", gait, time, rider.id);
+      motion.tailPhase = time * 1.6 + rider.id;
+      motion.tailSwing = 0.25;
+      motion.head = 0.08 * Math.sin(time * 3.4 + rider.id) + rear * 0.45 + toss * 0.3;
+      this.add("horse", pose, this.ground.height(rider.x, rider.y), motion, undefined, 1, -0.55);
     }
   }
 }
