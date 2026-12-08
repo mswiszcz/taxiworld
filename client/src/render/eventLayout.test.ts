@@ -371,7 +371,7 @@ describe("street furniture near a shut stretch", () => {
   describe("when sampling pedestrians", () => {
     const spots = new CrowdSpots(
       [street],
-      { isFree: free, isObstructed: () => false, heightAt: () => 0 },
+      { isFree: free, isObstructed: () => false, onAsphalt: () => false, heightAt: () => 0 },
       {
         density: 4,
         spacing: 3,

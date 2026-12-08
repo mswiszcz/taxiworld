@@ -32,6 +32,7 @@ const SIMPLIFY = 0.08;
 const MAX_SPAN = 4;
 const MAX_MITER = 2;
 const ISO = 127.5;
+const ON_ASPHALT = 0.75;
 
 export interface RoadMask {
   data: Uint8Array;
@@ -416,6 +417,10 @@ export class RoadSink {
     return sinkAt(this.coverage(x, y));
   }
 
+  onAsphalt(x: number, y: number): boolean {
+    return this.coverage(x, y) >= ON_ASPHALT;
+  }
+
   texture(): RoadMaskTexture | undefined {
     const mask = this.mask;
     if (!mask) return undefined;
@@ -441,7 +446,7 @@ export class DrawnGround {
 
   constructor(
     private readonly world: GroundSource,
-    private readonly sink: RoadSink,
+    readonly sink: RoadSink,
   ) {}
 
   drop(x: number, y: number, fromZ = Infinity): number {
