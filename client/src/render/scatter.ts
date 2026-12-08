@@ -668,6 +668,7 @@ class Placer implements FurnitureSite, DressingSite, ForecourtSite {
     shops: readonly ShopSite[],
     crossings: readonly ZebraCrossing[],
     doors: readonly Vec2[],
+    roadHoles: readonly Vec2[][],
   ) {
     for (const position of zebraLandings(crossings)) {
       this.addWalkway({ position, radius: LANDING_RADIUS });
@@ -729,12 +730,13 @@ class Placer implements FurnitureSite, DressingSite, ForecourtSite {
     }
     this.filledGaps = findLaneGapStrips(snappedRoads).gaps;
     const areas = new FootprintIndex(city.areas.map((area) => area.polygon));
-    this.junctions = new FootprintIndex(
-      junctionPatches(
+    this.junctions = new FootprintIndex([
+      ...junctionPatches(
         snappedRoads.filter((r) => !r.bridge),
         (x, y) => this.footprints.containing(x, y).length > 0 || areas.containing(x, y).length > 0,
       ).map((patch) => patch.ring),
-    );
+      ...roadHoles,
+    ]);
     this.junctionNodes = [...findJunctions(snappedRoads).values()];
     for (const spawn of city.spawnPoints) this.addDriveLane(spawn, spawn);
     for (const { position } of city.landmarks) {
@@ -1297,8 +1299,9 @@ export function scatterStreetLife(
   shops: readonly ShopSite[] = [],
   dressed = true,
   doors: readonly Vec2[] = [],
+  roadHoles: readonly Vec2[][] = [],
 ): ScatterItem[] {
-  const placer = new Placer(city, world, keepouts, shops, crossings, doors);
+  const placer = new Placer(city, world, keepouts, shops, crossings, doors, roadHoles);
   placeRoadRules(placer, city.roads, CIVIC_RULES, density);
   for (const area of city.areas) {
     if (area.kind === "park") placeInPark(placer, area, density);

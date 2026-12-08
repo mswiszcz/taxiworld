@@ -1477,7 +1477,7 @@ function spanOf(
       const tipRight = reach(right, -BRIDGE.flare);
       return [
         { left, right, height },
-        { left: tipLeft, right: tipRight, height: heightAt(...midpointOf(tipLeft, tipRight)) },
+        { left: tipLeft, right: tipRight, height: lowestAcross(tipLeft, tipRight, heightAt) },
       ];
     });
   const lines: BridgeStation[][] = [stations, ...abutments];
@@ -1657,8 +1657,13 @@ function railsOf(span: BridgeSpan): Deck[] {
   );
 }
 
-function midpointOf(a: Vec2, b: Vec2): Vec2 {
-  return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+function lowestAcross(a: Vec2, b: Vec2, heightAt: HeightAt): number {
+  const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / (BRIDGE.station / 2)));
+  return Math.min(
+    ...Array.from({ length: steps + 1 }, (_, k) =>
+      heightAt(a[0] + ((b[0] - a[0]) * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps),
+    ),
+  );
 }
 
 function unit(a: Vec2, b: Vec2): Vec2 {

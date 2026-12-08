@@ -81,6 +81,18 @@ describe("buildTerrainGeometry", () => {
     });
   });
 
+  describe("with a plaza", () => {
+    const plaza: Area = { kind: "plaza", polygon: square(-1, -1, 11, 11) };
+    const painted = buildTerrainGeometry(grid, heights, [plaza]);
+    const surface = (g: BufferGeometry, i: number) =>
+      Array.from({ length: 4 }, (_, k) => g.getAttribute("surface").getComponent(i, k));
+
+    it("paves plaza nodes like the pavement", () => {
+      expect(colorAt(painted, 0).equals(colorAt(geometry, 8))).toBe(true);
+      expect(surface(painted, 0)).toEqual(surface(geometry, 8));
+    });
+  });
+
   describe("with water nearby", () => {
     it("darkens the bank", () => {
       const pond: Area = { kind: "water", polygon: square(-1, -1, 1, 1) };
