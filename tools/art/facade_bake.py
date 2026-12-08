@@ -16,7 +16,7 @@ one 4 m bay:
   stucco_balcony.webp kit_stucco_balcony  atlas row `stucco_balcony` (4 x 3.5 m)
   mansion.webp        kit_mansion         atlas row `mansion`        (4 x 3.5 m)
 
-and one sheet for the named shops, shops.webp: the SHOP_BAYS faces (kit_shop_<type>, 4 x 3.15 m), each rendered square
+and one sheet for the named shops, shops.webp: the SHOP_BAYS faces (kit_shop_<type>, 4 x 3.5 m), each rendered square
 and scaled to SHOP_CELL px, SHOP_COLUMNS per row in SHOP_BAYS order. A second, emission-only render marks the
 `shop_paint` faces; their alpha becomes 0.5 (everything else is opaque), so the client multiplies those pixels by the
 shop's tint and keeps the display's own colours.
@@ -81,7 +81,7 @@ WALL_LEVEL = RECESS / (RECESS + PROUD)
 FLAT_MAP = f"rgba(128,128,255,{WALL_LEVEL:.4f})"
 MAP_TILES = (512, 256, 128)
 SHOP_BAYS = ("grocer", "cafe", "bakery", "books", "florist", "fashion", "pub", "agent")
-SHOP_FACE = 3.15
+SHOP_FACE = 3.5
 SHOP_COLUMNS = 4
 SHOP_CELL = 256
 KTX2 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ktx2.sh")

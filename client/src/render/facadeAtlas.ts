@@ -31,7 +31,7 @@ const TILE = 128;
 const SHOP_CELL_LIMIT = 256;
 const SHOP_COLUMNS = 4;
 const SHOP_BAY_ROWS = Math.ceil(SHOP_BAYS.length / SHOP_COLUMNS);
-const NAME_ASPECT = 4;
+const NAME_ASPECT = 6;
 const NAME_ROWS = Math.ceil(SHOPS.length / SHOP_COLUMNS);
 const SHOP_ATLAS_CELLS = SHOP_BAY_ROWS + NAME_ROWS / NAME_ASPECT;
 const SHOP_INSET = 0.01;
@@ -39,7 +39,8 @@ const SHOP_MIP_BIAS = 1.25;
 const SHOP_FONT = "Lilita One";
 const SHOP_FONT_WAIT_MS = 3000;
 const NAME_PADDING = 0.07;
-const NAME_SIZES = { line: [0.62, 0.4], wrapped: [0.44, 0.3] } as const;
+const NAME_FILL = 0.9;
+const NAME_SIZES = { line: [0.8, 0.5], wrapped: [0.48, 0.36] } as const;
 const vec3 = (hex: string) =>
   `vec3(${new Color(hex)
     .toArray()
@@ -251,7 +252,7 @@ function drawShopNames(context: CanvasRenderingContext2D, cell: number): void {
   for (const [i, { name }] of SHOPS.entries()) {
     const x = (i % SHOP_COLUMNS) * cell + cell / 2;
     const y = cell * SHOP_BAY_ROWS + (Math.floor(i / SHOP_COLUMNS) + 0.5) * height;
-    const { lines, size } = layoutShopName(measure, name, cell - 2 * padding, height - padding);
+    const { lines, size } = layoutShopName(measure, name, cell - 2 * padding, height * NAME_FILL);
     context.font = `${size}px ${DISPLAY_FONT}`;
     for (const [k, line] of lines.entries()) {
       context.fillText(line, x, y + (k - (lines.length - 1) / 2) * size, cell - 2 * padding);
