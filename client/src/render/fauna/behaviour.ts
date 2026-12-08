@@ -220,68 +220,6 @@ export function squirrelStartled(spec: SquirrelSpec, offset: number, time: numbe
   return DART_AT - time;
 }
 
-export interface BallGameSpec {
-  id: number;
-  from: Vec2;
-  to: Vec2;
-}
-
-export interface BallGamePose {
-  dog: CritterPose;
-  ball: { x: number; y: number; lift: number };
-  carrying: boolean;
-}
-
-const THROW_SECONDS = 1.3;
-const SPRINT = 6;
-const RETURN = 3;
-const WAIT_SECONDS = 1.4;
-const THROW_HEIGHT = 3.5;
-const MOUTH = 0.55;
-
-export function ballCycle(spec: BallGameSpec): number {
-  const distance = Math.hypot(spec.to[0] - spec.from[0], spec.to[1] - spec.from[1]);
-  return Math.max(0.15 + distance / SPRINT, THROW_SECONDS + 0.3) + distance / RETURN + WAIT_SECONDS;
-}
-
-export function ballGame(spec: BallGameSpec, time: number): BallGamePose {
-  const [ax, ay] = spec.from;
-  const [bx, by] = spec.to;
-  const distance = Math.hypot(bx - ax, by - ay);
-  const cycle = ballCycle(spec);
-  const t = (((time + spec.id * 1.7) % cycle) + cycle) % cycle;
-  const out = Math.atan2(by - ay, bx - ax);
-  const pick = Math.max(0.15 + distance / SPRINT, THROW_SECONDS + 0.3);
-  const home = pick + distance / RETURN;
-  const at = (f: number) => ({ x: ax + (bx - ax) * f, y: ay + (by - ay) * f });
-  if (t < pick) {
-    const run = Math.min(1, Math.max(0, (t - 0.15) / (distance / SPRINT)));
-    const flight = Math.min(1, t / THROW_SECONDS);
-    const landed = t - THROW_SECONDS;
-    const lift =
-      flight < 1
-        ? 0.9 * (1 - flight) + THROW_HEIGHT * 4 * flight * (1 - flight)
-        : 0.5 * Math.exp(-3 * landed) * Math.abs(Math.sin(8 * landed));
-    return {
-      dog: { ...at(run), lift: 0, heading: out, pitch: 0, gait: run < 1 ? "run" : "still" },
-      ball: { ...at(flight), lift },
-      carrying: false,
-    };
-  }
-  const back = Math.min(1, (t - pick) / (home - pick));
-  const dog = at(1 - back);
-  const heading = t < home ? out + Math.PI : out;
-  return {
-    dog: { ...dog, lift: 0, heading, pitch: 0, gait: t < home ? "walk" : "still" },
-    ball: {
-      x: dog.x + Math.cos(heading) * MOUTH,
-      y: dog.y + Math.sin(heading) * MOUTH,
-      lift: t < home ? 0.45 : 0,
-    },
-    carrying: t < home,
-  };
-}
-
 export interface LeashPose {
   forward: number;
   left: number;

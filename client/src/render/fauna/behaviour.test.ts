@@ -4,8 +4,6 @@ import {
   FLEE_SECONDS,
   Startles,
   alongRoute,
-  ballCycle,
-  ballGame,
   fleeReach,
   leashPose,
   loopRoute,
@@ -13,7 +11,6 @@ import {
   squirrelPose,
   squirrelStartled,
   startles,
-  type BallGameSpec,
   type SquirrelSpec,
 } from "./behaviour.ts";
 
@@ -149,37 +146,6 @@ describe("squirrelPose", () => {
     it("keeps its timing", () => {
       expect(squirrelStartled(squirrel, 0, 10)).toBe(0);
     });
-  });
-});
-
-describe("ballGame", () => {
-  const game: BallGameSpec = { id: 0, from: [0, 0], to: [12, 0] };
-  const cycle = ballCycle(game);
-
-  it("throws the ball high", () => {
-    expect(ballGame(game, 0.65).ball.lift).toBeGreaterThan(2);
-  });
-
-  it("lands the ball at the far end", () => {
-    expect(ballGame(game, 1.35).ball.x).toBeCloseTo(12);
-  });
-
-  it("sends the dog sprinting after it", () => {
-    const { dog } = ballGame(game, 1);
-    expect(dog.gait).toBe("run");
-    expect(dog.heading).toBeCloseTo(0);
-  });
-
-  it("brings the ball back in its mouth", () => {
-    const pose = ballGame(game, cycle - 3);
-    expect(pose.carrying).toBe(true);
-    expect(Math.cos(pose.dog.heading)).toBeCloseTo(-1);
-    expect(Math.hypot(pose.ball.x - pose.dog.x, pose.ball.y - pose.dog.y)).toBeLessThan(0.6);
-  });
-
-  it("waits at the thrower to go again", () => {
-    const pose = ballGame(game, cycle - 0.5);
-    expect(pose.dog).toMatchObject({ x: 0, y: 0, gait: "still" });
   });
 });
 
