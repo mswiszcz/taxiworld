@@ -10,8 +10,9 @@ import {
   Vector3,
 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MOMENTUM_GAIN, Particles } from "../particles.ts";
+import { Particles } from "../particles.ts";
 import { selectQuality } from "../quality.ts";
+import { shatterChunks } from "../shatter.ts";
 import { CabEffects, landingChunkCount } from "./cabEffects.ts";
 import type { CabFx } from "./cabFx.ts";
 import { liveCost } from "./fxCost.ts";
@@ -212,9 +213,9 @@ describe("CabEffects drift sparks", () => {
       expect(mean(sparksAfter(STEP, along, { x: 0, y: 1 }), "z")).toBeGreaterThan(0.5);
     });
 
-    it("carries twice the cab's pace along the wall", () => {
+    it("carries the cab's pace along the wall", () => {
       const still = mean(sparksAfter(0.1, { vx: 0, vy: 0 }), "x");
-      expect(mean(sparksAfter(0.1, along), "x") - still).toBeCloseTo(30 * 0.1 * MOMENTUM_GAIN, 0);
+      expect(mean(sparksAfter(0.1, along), "x") - still).toBeCloseTo(30 * 0.1, 0);
     });
 
     it("drops the pace into the wall", () => {
@@ -284,7 +285,7 @@ describe("CabEffects drift sparks", () => {
       expect(sides.size).toBe(4);
     });
 
-    it("carries twice the crash's speed", () => {
+    it("carries the crash's speed", () => {
       const meanAlong = (vx: number): number => {
         const effects = effectsFor(false);
         effects.clash({ ...contact, vx }, 12);
@@ -297,7 +298,7 @@ describe("CabEffects drift sparks", () => {
         });
         return along.reduce((sum, x) => sum + x, 0) / along.length;
       };
-      expect(meanAlong(30) - meanAlong(0)).toBeCloseTo(30 * 0.1 * MOMENTUM_GAIN, 0);
+      expect(meanAlong(30) - meanAlong(0)).toBeCloseTo(30 * 0.1, 0);
     });
 
     it("still sparks at a gentle closing speed", () => {
@@ -881,6 +882,31 @@ describe("CabEffects reservations", () => {
       play(effects, { ...topDrift, boost: true, trailReach: 10 }, 2);
       const held = ["smoke", "sparks", "flame", "trails"].map((label) => poolOf(effects, label));
       expect(held.map((entry) => entry.state)).toEqual(Array(4).fill("reserved"));
+    });
+  });
+
+  describe.each(PROFILES)("with a break in a boosted drift on %s", (_name, device) => {
+    const smash = () => {
+      const effects = effectsOn(device);
+      const boostedDrift = { ...topDrift, boost: true, trailReach: 10 };
+      play(effects, boostedDrift, 1);
+      const impact = { x: 0, y: 0, base: 0 };
+      for (const kind of ["tree_tall", "tree_tall", "phone_box"] as const) {
+        effects.debris.emit(shatterChunks(kind, impact, 1, mulberry32(2), 1), 0);
+      }
+      play(effects, boostedDrift, STEP);
+      return effects;
+    };
+
+    it("fills the pool and no further", () => {
+      const { debris } = smash();
+      expect(debris.count).toBe(selectQuality(device).fxPools.debris);
+    });
+
+    it("keeps the drift sparks", () => {
+      const effects = smash();
+      expect(poolOf(effects, "sparks").state).toBe("reserved");
+      expect(sparksOf(effects)).toBeGreaterThan(0);
     });
   });
 

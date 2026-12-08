@@ -158,7 +158,6 @@ export class SchoolRun {
       sound: this.audio.sound,
       words: scene.words,
       effects: () => scene.effects,
-      particles: scene.worldView.particles,
       shake: (amount) => scene.camera.kick(0, amount),
       chunks: scene.effects.debris,
       vfx: level.quality.vfx,

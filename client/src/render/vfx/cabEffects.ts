@@ -2,7 +2,7 @@ import type { CarId, Ground } from "@taxiworld/shared";
 import { Color, Group, Vector3, type PerspectiveCamera, type Texture } from "three";
 import { cabAnchors, singleExhaust, type CabAnchors } from "../cabAnchors.ts";
 import { ChunkPool } from "../chunks.ts";
-import { MOMENTUM_GAIN, type Particles } from "../particles.ts";
+import type { Particles } from "../particles.ts";
 import type { QualityProfile } from "../quality.ts";
 import type { Chunk } from "../shatter.ts";
 import type { CabFx } from "./cabFx.ts";
@@ -272,7 +272,6 @@ export class CabEffects {
     this.debrisPool = director.pool("ambient", this.debris.mesh, "debris", { rank: 1 });
     this.popPool = director.pool("ambient", this.pops.points, "pops", { rank: 2 });
     director.measure(this.skids.mesh, "skids");
-    this.debris.admit = () => director.ask(this.debrisPool);
     this.pops.admit = () => director.ask(this.popPool);
     this.root.add(
       this.skids.mesh,
@@ -468,9 +467,9 @@ export class CabEffects {
         at.x,
         at.z + 0.4 + this.random() * 0.4,
         -at.y,
-        at.vx * MOMENTUM_GAIN + dx,
+        at.vx + dx,
         rise[0] + this.random() * rise[1],
-        -at.vy * MOMENTUM_GAIN - dy,
+        -at.vy - dy,
         life[0] + this.random() * life[1],
         at.z,
         (SPARK_SIZE[0] + this.random() * SPARK_SIZE[1]) * thickness,

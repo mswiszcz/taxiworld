@@ -257,28 +257,6 @@ describe("ChunkPool puffs", () => {
   });
 });
 
-describe("ChunkPool gate", () => {
-  describe("when it refuses", () => {
-    it("takes nothing", () => {
-      const pool = new ChunkPool(1, mulberry32(1));
-      pool.admit = () => false;
-      pool.emit([chunk()], 0);
-      pool.update(STEP);
-      expect(pool.count).toBe(0);
-    });
-  });
-
-  describe("when it admits", () => {
-    it("takes the whole burst", () => {
-      const pool = new ChunkPool(1, mulberry32(1));
-      pool.admit = () => true;
-      pool.emit([chunk(), chunk({ x: 2 })], 0);
-      pool.update(STEP);
-      expect(pool.count).toBe(2);
-    });
-  });
-});
-
 describe("ChunkPool screen coverage", () => {
   const view = { tanHalfFov: Math.tan((50 * Math.PI) / 360), aspect: 1.6 };
   const crowd = (count: number, view?: { tanHalfFov: number; aspect: number }): number => {
