@@ -62,6 +62,7 @@ export function applyGroundDetail(
   const { triplanar, riverMask, roadMask, footwaysOnly, stoneCourses } = options;
   material.customProgramCacheKey = () =>
     `ground-detail-${Boolean(triplanar)}-${Boolean(riverMask)}-${Boolean(roadMask)}-${Boolean(footwaysOnly)}-${Boolean(stoneCourses)}`;
+  const lowersCut = Boolean(roadMask) && !footwaysOnly;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.groundDetail = { value: detail };
     if (riverMask) {
@@ -82,7 +83,13 @@ export function applyGroundDetail(
         attribute vec4 surface;
         varying vec4 vSurface;
         varying vec3 vGroundPos;
+        ${lowersCut ? "varying vec2 vUnderRoad;" : ""}
         ${triplanar ? "varying vec3 vGroundNormal;" : ""}`,
+      )
+      .replace(
+        "#include <project_vertex>",
+        `#include <project_vertex>
+        ${lowersCut ? `vUnderRoad = (projectionMatrix * (mvPosition - viewMatrix * vec4(0.0, ${UNDER_ROAD}, 0.0, 0.0))).zw;` : ""}`,
       )
       .replace(
         "#include <begin_vertex>",
@@ -97,7 +104,8 @@ export function applyGroundDetail(
         `#include <common>
         uniform sampler2D groundDetail;
         ${riverMask ? "uniform sampler2D riverMask; uniform vec2 riverOrigin; uniform vec2 riverSize;" : ""}
-        ${roadMask ? "uniform mat4 projectionMatrix; uniform sampler2D roadMask; uniform vec2 roadOrigin; uniform vec2 roadSize; uniform float roadCut;" : ""}
+        ${lowersCut ? "varying vec2 vUnderRoad;" : ""}
+        ${roadMask ? "uniform sampler2D roadMask; uniform vec2 roadOrigin; uniform vec2 roadSize; uniform float roadCut;" : ""}
         varying vec4 vSurface;
         varying vec3 vGroundPos;
         ${triplanar ? "varying vec3 vGroundNormal;" : ""}
@@ -135,8 +143,7 @@ export function applyGroundDetail(
         ${
           footwaysOnly
             ? "if (onRoad && vSurface.z > 0.5) discard;"
-            : `vec4 underRoad = projectionMatrix * viewMatrix * vec4(vGroundPos.x, vGroundPos.y - ${UNDER_ROAD}, vGroundPos.z, 1.0);
-        gl_FragDepth = onRoad ? 0.5 + 0.5 * underRoad.z / underRoad.w : gl_FragCoord.z;`
+            : "gl_FragDepth = onRoad ? 0.5 + 0.5 * vUnderRoad.x / vUnderRoad.y : gl_FragCoord.z;"
         }`
             : ""
         }
