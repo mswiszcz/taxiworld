@@ -335,24 +335,17 @@ describe("shift economy", () => {
       return { ...setup({ adBonus, ...options }), adBonus };
     }
 
-    function earner(sim: Simulation, platform: Platform = "crazygames"): Cab {
+    function earner(sim: Simulation, platform: Platform = "poki"): Cab {
       const cab = join(sim, "a", { platform });
       cab.wallet = 7;
       return cab;
     }
 
-    it("offers a portal cab with earnings", () => {
+    it("offers a Poki cab with earnings", () => {
       const { sim, recorded, adBonus } = bonusSetup();
       const [over] = ofKind(finish(sim, earner(sim)), "shiftOver");
       expect(over).toMatchObject({ bonus: "claim-token" });
       expect(adBonus.issue).toHaveBeenCalledExactlyOnceWith(recorded[0]);
-    });
-
-    it("offers a Poki cab with earnings", () => {
-      const { sim, adBonus } = bonusSetup();
-      const [over] = ofKind(finish(sim, earner(sim, "poki")), "shiftOver");
-      expect(over).toMatchObject({ bonus: "claim-token" });
-      expect(adBonus.issue).toHaveBeenCalledOnce();
     });
 
     it("never offers a web cab", () => {
@@ -364,7 +357,7 @@ describe("shift economy", () => {
 
     it("never offers an empty shift", () => {
       const { sim, adBonus } = bonusSetup();
-      const [over] = ofKind(finish(sim, join(sim, "a", { platform: "crazygames" })), "shiftOver");
+      const [over] = ofKind(finish(sim, join(sim, "a", { platform: "poki" })), "shiftOver");
       expect(over).not.toHaveProperty("bonus");
       expect(adBonus.issue).not.toHaveBeenCalled();
     });

@@ -1,6 +1,6 @@
-import { TIPS, type CarState, type TipKind } from "@taxiworld/shared";
+import { FARE_COMBO, TIPS, type CarState, type TipKind } from "@taxiworld/shared";
 
-export const COMBO_WINDOW_SECONDS = 3;
+export const COMBO_WINDOW_SECONDS = 5;
 export const COMBO_STEP = 0.25;
 export const MAX_COMBO_MULTIPLIER = 3;
 export const NEAR_MISS_COOLDOWN_SECONDS = 2;
@@ -38,6 +38,11 @@ export function comboMultiplier(combo: number): number {
   return Math.min(MAX_COMBO_MULTIPLIER, 1 + COMBO_STEP * (combo - 1));
 }
 
+export function fareComboMultiplier(combo: number): number {
+  if (combo <= 1) return 1;
+  return Math.min(FARE_COMBO.maxMultiplier, 1 + FARE_COMBO.step * (combo - 1));
+}
+
 export class TipTracker {
   private driftSeconds = 0;
   private launchedFlight = false;
@@ -61,6 +66,10 @@ export class TipTracker {
   resetCombo(): void {
     this.combo = 0;
     this.lastTipAt = -Infinity;
+  }
+
+  currentCombo(now: number): number {
+    return now - this.lastTipAt <= COMBO_WINDOW_SECONDS ? this.combo : 0;
   }
 
   private observeDrift({ car, dt }: TipObservation): TipKind[] {

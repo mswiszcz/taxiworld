@@ -61,9 +61,9 @@ describe("CORS_ORIGINS", () => {
   it("reads comma-separated origins", () => {
     const config = loadConfig({
       ...BASE,
-      CORS_ORIGINS: " https://play.example.com ,, https://*.crazygames.com ",
+      CORS_ORIGINS: " https://play.example.com ,, https://*.poki-gdn.com ",
     });
-    expect(config.CORS_ORIGINS).toEqual(["https://play.example.com", "https://*.crazygames.com"]);
+    expect(config.CORS_ORIGINS).toEqual(["https://play.example.com", "https://*.poki-gdn.com"]);
   });
 
   describe("without the key", () => {

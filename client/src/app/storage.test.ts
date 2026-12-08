@@ -52,8 +52,8 @@ describe("loadGuideArrow", () => {
   describe("without a saved choice", () => {
     beforeEach(() => stubStorage());
 
-    it("keeps the arrow hidden", () => {
-      expect(loadGuideArrow()).toBe(false);
+    it("shows the arrow by default", () => {
+      expect(loadGuideArrow()).toBe(true);
     });
   });
 
@@ -75,16 +75,16 @@ describe("loadGuideArrow", () => {
   describe("with a garbage value", () => {
     beforeEach(() => stubStorage(new Map([["taxiworld.guideArrow", "{oops"]])));
 
-    it("keeps the arrow hidden", () => {
-      expect(loadGuideArrow()).toBe(false);
+    it("shows the arrow by default", () => {
+      expect(loadGuideArrow()).toBe(true);
     });
   });
 
   describe("when storage throws", () => {
     beforeEach(() => stubBrokenStorage());
 
-    it("keeps the arrow hidden", () => {
-      expect(loadGuideArrow()).toBe(false);
+    it("shows the arrow by default", () => {
+      expect(loadGuideArrow()).toBe(true);
     });
 
     it("saves without throwing", () => {

@@ -30,6 +30,8 @@ export interface ShiftOutcome {
   stats: ShiftStats;
   walletEarned: number;
   payout: number;
+  firstShiftBonus?: number;
+  coinBoostBonus?: number;
   party: boolean;
   playedAt: Date;
   metrics: ShiftMetrics;

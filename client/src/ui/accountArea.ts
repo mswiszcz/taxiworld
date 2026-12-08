@@ -50,23 +50,16 @@ export function accountArea(options: {
   account: Session | undefined;
   ownAccounts: boolean;
   auth: AuthDialog | undefined;
-  login: (() => void) | undefined;
   logout: () => void;
 }): HTMLElement {
-  const { account, auth, login } = options;
+  const { account, auth } = options;
+  if (!options.ownAccounts) return el("div", { class: "account" });
   if (account) {
-    if (!options.ownAccounts) return el("div", { class: "account" }, signedIn(account));
     const logout = el("button", { type: "button", class: "btn btn-link" }, "Log out");
     logout.addEventListener("click", options.logout);
     return el("div", { class: "account" }, signedIn(account), logout);
   }
-  if (options.ownAccounts) {
-    const open = el("button", { type: "button", class: "btn" }, "Log in / Register");
-    open.addEventListener("click", () => auth?.open("login"));
-    return el("div", { class: "account" }, open);
-  }
-  if (!login) return el("div", { class: "account" });
-  const button = el("button", { type: "button", class: "btn btn-link" }, "Log in");
-  button.addEventListener("click", login);
-  return el("div", { class: "account" }, button);
+  const open = el("button", { type: "button", class: "btn" }, "Log in / Register");
+  open.addEventListener("click", () => auth?.open("login"));
+  return el("div", { class: "account" }, open);
 }

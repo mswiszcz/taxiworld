@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CARS } from "@taxiworld/shared";
-import { nextCab, nextCabLine, resultsBalance } from "./nextCab.ts";
+import { doubleCoinsGoalLabel, nextCab, nextCabLine, resultsBalance } from "./nextCab.ts";
 
 describe("nextCab", () => {
   it("picks the cheapest cab not owned", () => {
@@ -66,5 +66,29 @@ describe("resultsBalance", () => {
       const adWallet = resultsBalance(100, shift, 5) + 50;
       expect(resultsBalance(adWallet, { walletEarned: 20, payout: 0 }, 0)).toBe(225);
     });
+  });
+
+  it("includes first shift and coin boost bonuses", () => {
+    expect(
+      resultsBalance(
+        0,
+        { walletEarned: 10, payout: 5, firstShiftBonus: 100, coinBoostBonus: 15 },
+        0,
+      ),
+    ).toBe(130);
+  });
+});
+
+describe("doubleCoinsGoalLabel", () => {
+  it("anchors to the next cab unlock when doubling reaches the price", () => {
+    const short = 30;
+    const balance = CARS.float.price - short;
+    expect(doubleCoinsGoalLabel(40, balance, new Set())).toBe(
+      `Double coins (+40) · Unlocks ${CARS.float.name}!`,
+    );
+  });
+
+  it("uses the plain label when still short after doubling", () => {
+    expect(doubleCoinsGoalLabel(20, 0, new Set())).toBe("Double coins (+20)");
   });
 });

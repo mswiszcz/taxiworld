@@ -77,6 +77,8 @@ export interface PoachFacts {
   victim: number;
   tip: number;
   bounty: number;
+  instant?: boolean;
+  revenge?: number;
 }
 
 export function poachNotice(
@@ -85,12 +87,17 @@ export function poachNotice(
   nameOf: (net: number) => string,
 ): PoachNotice | undefined {
   if (event.net === selfNet) {
-    const lines = [`POACHED! +${formatMoney(event.tip)}`];
+    const verb = event.instant ? "YOINKED" : "POACHED";
+    const lines = [`${verb}! +${formatMoney(event.tip)}`];
     if (event.bounty > 0) lines.push(`+${formatMoney(event.bounty)} BOUNTY`);
+    if (event.revenge && event.revenge > 0) lines.push(`+${formatMoney(event.revenge)} REVENGE`);
     return { lines, tone: "good" };
   }
   if (event.victim === selfNet) {
-    return { lines: [`Passenger stolen by ${nameOf(event.net)}!`], tone: "bad" };
+    const line = event.instant
+      ? `Passenger yoinked by ${nameOf(event.net)}!`
+      : `Passenger stolen by ${nameOf(event.net)}!`;
+    return { lines: [line], tone: "bad" };
   }
   return undefined;
 }
@@ -100,21 +107,16 @@ export function shortAttribution(full: string): string {
   return rest.length > 0 ? `${first!.trim()} · more credits in the pause menu` : full;
 }
 
-type Accounts = Pick<Platform, "allowsOwnAccounts" | "accountsAvailable">;
-
-function canLogIn(accounts: Accounts): boolean {
-  return accounts.allowsOwnAccounts || accounts.accountsAvailable;
-}
+type Accounts = Pick<Platform, "allowsOwnAccounts">;
 
 export function guestKeepPrompt(accounts: Accounts): string | undefined {
-  if (!canLogIn(accounts)) return undefined;
   return accounts.allowsOwnAccounts
     ? "Register to keep your cabs on any device and join the leaderboard."
-    : "Log in with CrazyGames to keep your cabs on any device and join the leaderboard.";
+    : undefined;
 }
 
 export function guestLoginHint(accounts: Accounts): string | undefined {
-  return canLogIn(accounts)
+  return accounts.allowsOwnAccounts
     ? "Playing as a guest. Log in from the garage to keep scores."
     : undefined;
 }

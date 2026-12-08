@@ -10,7 +10,7 @@ export const PRIVACY_NOTICE: readonly NoticeSection[] = [
     heading: "What our server stores",
     lines: [
       "As a guest: a random player id, the cab name you choose. Guest progress is kept for as long as this browser keeps its data and you come back within 400 days.",
-      "With an account: your username and a password hash, or your CrazyGames user id if you sign in through CrazyGames. Account sessions expire after 7 days.",
+      "With an account: your username and a password hash. Account sessions expire after 7 days.",
       "Your progress: Cab Coins and their history, the items you own and equip, your saved persona, challenge progress, and your finished shifts (city, car, money, fares, time) for the leaderboards.",
       "Game statistics per shift and loading times, linked to your player id, so we can balance and improve the game.",
       "Which billboards you saw, for 5 minutes, so each billboard view is counted once per advertiser campaign.",
@@ -39,7 +39,7 @@ export const PRIVACY_NOTICE: readonly NoticeSection[] = [
   {
     heading: "Game portals",
     lines: [
-      "When you play on CrazyGames or Poki, their SDK runs inside the game for ads and, on CrazyGames, accounts. Their own privacy policies apply to it.",
+      "When you play on Poki, its SDK runs inside the game for ads. Poki's own privacy policy applies to it.",
     ],
   },
 ];

@@ -1,5 +1,8 @@
 import type {
   AdBonusResponse,
+  AdCoinBoostResponse,
+  AdPerksState,
+  AdTestDriveResponse,
   AuthResponse,
   CarId,
   ChallengesResponse,
@@ -22,6 +25,9 @@ import type {
   ShopItemId,
   ShopState,
   TuningSlot,
+  WheelSpinMode,
+  WheelSpinResponse,
+  WheelState,
 } from "@taxiworld/shared";
 import { serverUrl } from "../net/serverUrl.ts";
 
@@ -78,14 +84,6 @@ export function createGuest(name: string, previousToken?: string): Promise<AuthR
     "/api/auth/guest",
     { method: "POST", body: JSON.stringify({ name }) },
     previousToken,
-  );
-}
-
-export function crazyGamesSignIn(token: string, guestToken?: string): Promise<AuthResponse> {
-  return request(
-    "/api/auth/crazygames",
-    { method: "POST", body: JSON.stringify({ token }) },
-    guestToken,
   );
 }
 
@@ -232,6 +230,26 @@ export function postLessonResult(
 
 export function claimAdBonus(token: string, bonus: string): Promise<AdBonusResponse> {
   return post("/api/wallet/ad-bonus", token, { bonus });
+}
+
+export function fetchPerks(token: string): Promise<AdPerksState> {
+  return request("/api/wallet/perks", {}, token);
+}
+
+export function claimAdTestDrive(token: string, car: CarId): Promise<AdTestDriveResponse> {
+  return post("/api/wallet/ad-test-drive", token, { car });
+}
+
+export function claimAdCoinBoost(token: string): Promise<AdCoinBoostResponse> {
+  return post("/api/wallet/ad-coin-boost", token, {});
+}
+
+export function fetchWheel(token: string): Promise<WheelState> {
+  return request("/api/wheel", {}, token);
+}
+
+export function spinWheel(token: string, mode: WheelSpinMode): Promise<WheelSpinResponse> {
+  return post("/api/wheel/spin", token, { mode });
 }
 
 export function postFirstDrive(token: string, ms: number): Promise<void> {

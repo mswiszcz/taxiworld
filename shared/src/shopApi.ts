@@ -33,3 +33,12 @@ export interface ChallengesResponse {
 export interface AdBonusResponse {
   wallet: number;
 }
+
+export interface AdTestDriveResponse {
+  car: CarId;
+  expiresInSeconds: number;
+}
+
+export interface AdCoinBoostResponse {
+  shiftsLeft: number;
+}

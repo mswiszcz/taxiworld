@@ -4,6 +4,7 @@ import {
   PARTY,
   PARTY_MAPS,
   POACH,
+  SURGE,
   RoadGraph,
   TICK_DT,
   adsLoadedMessages,
@@ -12,6 +13,7 @@ import {
   passportPage,
   forwardSpeedOf,
   speedOf,
+  type CarId,
   type CarSpec,
   type CityData,
   type CityEventsResponse,
@@ -22,6 +24,7 @@ import {
   type DriveInput,
   type GameEvent,
   type Landmark,
+  type LicenceGrade,
   type PartySettings,
   type SelfState,
   type ServerMessage,
@@ -32,7 +35,7 @@ import {
   type ShopState,
   type WelcomeMessage,
 } from "@taxiworld/shared";
-import { claimAdBonus, postFirstDrive } from "../app/api.ts";
+import { claimAdBonus, claimAdTestDrive, fetchChallenges, postFirstDrive } from "../app/api.ts";
 import {
   loadGps,
   loadGuideArrow,
@@ -42,6 +45,9 @@ import {
   type Session,
 } from "../app/storage.ts";
 import { bark } from "../audio/bark.ts";
+import { audioEngine } from "../audio/audioEngine.ts";
+import { PANIC_ENTER_SECONDS, type MusicScene } from "../audio/musicDirector.ts";
+import { music } from "../audio/musicPlayer.ts";
 import { boardRows, type BoardRow } from "../game/board.ts";
 import { cityEventsLine } from "../game/cityEventsLine.ts";
 import type { CabLook } from "../game/cabLook.ts";
@@ -81,7 +87,7 @@ import { Passport } from "../game/passport.ts";
 import { stampCustomers } from "../game/passportMarks.ts";
 import { tagOpacity, tagScale } from "../game/screenSpace.ts";
 import { missionCard } from "../game/wallet.ts";
-import { resultsBalance } from "../game/nextCab.ts";
+import { nextCab, resultsBalance } from "../game/nextCab.ts";
 import { Controls } from "../input/controls.ts";
 import { DriveInputSampler, lockedInput, type Action } from "../input/mapping.ts";
 import { buzz, isTouchMode } from "../input/touchMode.ts";
@@ -109,7 +115,6 @@ import { personaBadge } from "../render/persona/badge.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
 import { parsedPersona } from "../game/parsedPersona.ts";
 import { adBreak, adBreakActive, midgameThen } from "../ui/adBreak.ts";
-import { bannerSlot } from "../ui/bannerSlot.ts";
 import { el } from "../ui/dom.ts";
 import { Hud } from "../ui/hud.ts";
 import type { MenuSettings } from "../game/menuContext.ts";
@@ -151,11 +156,14 @@ const POP = ["#ff5a3c", "#ffd23f", "#ffffff", "#3dff7a"];
 const TOP_SPEED_FACTOR = 1.25;
 const BUZZ_SHORT = 25;
 const BUZZ_LONG = 60;
+const GOOD_GRADES: ReadonlySet<LicenceGrade> = new Set(["S", "A", "B"]);
 
 export interface MatchCallbacks {
   exit: () => void;
   unauthorized: () => void;
   carLocked: (message: string) => void;
+  testDrive?: (car: CarId) => void;
+  nextOwnedShift?: () => void;
 }
 
 export interface MatchSetup {
@@ -163,6 +171,7 @@ export interface MatchSetup {
   day?: string;
   connect: MatchConnector;
   shop?: ShopState | null;
+  testDrive?: boolean;
   party?: {
     startTick: number | null;
     board: () => BoardRow[];
@@ -206,6 +215,10 @@ export class Match {
   private world: CollisionWorld | undefined;
   private readonly groundHeight = (x: number, y: number, z: number): number =>
     this.world?.groundHeight(x, y, z) ?? z;
+  private readonly groundHeight2d = (x: number, y: number): number =>
+    this.world?.groundHeight(x, y) ?? 0;
+  private readonly remotePoses: CabPose[] = [];
+  private readonly tagStateScratch: TagState[] = [];
   private props: PropBreaks | undefined;
   private city: CityData | undefined;
   private loaded: CityEventsResponse | undefined;
@@ -226,6 +239,7 @@ export class Match {
   private readonly arrow = new GuideArrow(loadGuideArrow());
   private personalGps = loadGps();
   private beacon: DestinationBeacon | undefined;
+  private surgeBeacon: DestinationBeacon | undefined;
   private pickupRing: PickupRing | undefined;
   private passengerColor: string | undefined;
   private passengerName: string | undefined;
@@ -253,6 +267,8 @@ export class Match {
   private status: ConnectionStatus = { kind: "connecting" };
   private disposed = false;
   private resultsDue = false;
+  private musicScene: MusicScene = "silent";
+  private partyClockLow = false;
 
   constructor(
     private readonly container: HTMLElement,
@@ -278,8 +294,7 @@ export class Match {
     );
     this.loading = loading;
     this.container.replaceChildren(loading.root);
-    platform.loadingStart();
-    this.audio.start();
+    audioEngine.unlock();
     let level: LoadedLevel;
     let loaded: CityEventsResponse;
     let standbyHit: StandbyLevelScene | undefined;
@@ -340,8 +355,9 @@ export class Match {
       bloom: quality.post === "full",
     };
     const beacon = (this.beacon = new DestinationBeacon(undefined, markerEffects));
+    const surgeBeacon = (this.surgeBeacon = new DestinationBeacon(16, markerEffects, "surge"));
     const pickupRing = (this.pickupRing = new PickupRing(undefined, markerEffects));
-    this.feel = new CabFeel(scene, this.audio.sound);
+    this.feel = new CabFeel(scene, this.audio.sound, music);
     const minimapStart = performance.now();
     this.minimap = new Minimap(city, level.events);
     const minimapMs = Math.round(performance.now() - minimapStart);
@@ -357,6 +373,7 @@ export class Match {
       this.audio.sound,
       Boolean(this.setup.party),
       scene.plates,
+      () => this.setMusicScene("shift"),
     );
     this.touch = new TouchControls(this.touchPad);
     const tint = (this.boostTint = new BoostTint(quality.post === "off"));
@@ -417,6 +434,7 @@ export class Match {
     const { director } = scene.effects;
     director.measure(this.routeRibbon.mesh, "route ribbon");
     director.measure(beacon.root, "beacon");
+    director.measure(surgeBeacon.root, "surge beacon");
     director.measure(pickupRing.root, "pickup ring");
     director.measure(this.coinRun.view.root, "coins");
     director.measure(this.smash.shards.mesh, "shards");
@@ -424,6 +442,7 @@ export class Match {
       this.arrow.root,
       this.routeRibbon.mesh,
       beacon.root,
+      surgeBeacon.root,
       pickupRing.root,
       scene.effects.root,
       this.coinRun.view.root,
@@ -458,6 +477,7 @@ export class Match {
       });
     }
     if (this.disposed) return;
+    music.warm("shift");
 
     this.audio.listen(this.container);
     connectEarly(loaded.day);
@@ -528,6 +548,7 @@ export class Match {
     platform.loadingStop();
     platform.gameplayStop();
     this.hud?.modal.close();
+    music.setPaused(false);
     this.loading?.dispose();
     this.link?.close();
     this.controls.dispose();
@@ -538,6 +559,7 @@ export class Match {
     this.smash?.dispose();
     this.routeRibbon?.dispose();
     this.beacon?.dispose();
+    this.surgeBeacon?.dispose();
     this.arrow.dispose();
     this.pickupRing?.dispose();
     this.fauna?.dispose();
@@ -660,6 +682,7 @@ export class Match {
     this.coinRun?.snapshot(snapshot.coins, this.time);
     const began = this.show?.shift(snapshot.self.onShift, this.time);
     if (began === "first") this.announceEvents();
+    if (snapshot.self.onShift) this.joinShiftMusic(now, snapshot.tick);
     if (this.ownCab && snapshot.self.tier !== this.ownCab.tier) {
       this.ownCab.rebuild(snapshot.self.tier);
     }
@@ -697,6 +720,7 @@ export class Match {
         if (mine) {
           hud.toast(event.cause === "slick" ? "Oil slick! Spun out." : "Pigeon strike!", "bad");
           this.audio.sound.impact("spin", 1);
+          music.spin();
         }
         return;
       case "coin":
@@ -778,6 +802,7 @@ export class Match {
         hud.toast("Too slow! Your customer bailed.", "bad");
         hud.resetCombo();
         this.show?.cue("fail");
+        this.stingFareLost();
         return;
       case "tip":
         this.ownCab?.rig.celebrate();
@@ -813,6 +838,8 @@ export class Match {
         buzz(BUZZ_LONG);
         return;
       case "shiftOver": {
+        this.setMusicScene("results");
+        music.sting("timeUp");
         if (this.setup.party) return;
         this.resultsDue = true;
         const results = () =>
@@ -842,6 +869,9 @@ export class Match {
         grade: event.grade,
         payout: event.payout,
         walletEarned: event.walletEarned,
+        firstShiftBonus: event.firstShiftBonus,
+        coinBoostBonus: event.coinBoostBonus,
+        testDrive: event.testDrive ?? this.setup.testDrive,
         guest: this.session.user.guest,
         passport: this.passport
           ? {
@@ -854,46 +884,111 @@ export class Match {
           : undefined,
         shop,
       },
-      { resume: () => this.startShift(), exit: () => this.callbacks.exit() },
-      { tick: () => this.audio.sound.cue("tick"), slam: () => this.audio.sound.cue("slam") },
-      this.resultsExtras(event.bonus),
+      {
+        resume: () =>
+          this.setup.testDrive && this.callbacks.nextOwnedShift
+            ? this.callbacks.nextOwnedShift()
+            : this.startShift(),
+        exit: () => this.callbacks.exit(),
+      },
+      {
+        tick: () => this.audio.sound.cue("tick"),
+        slam: () => {
+          this.audio.sound.cue("slam");
+          music.sting(GOOD_GRADES.has(event.grade) ? "goodResult" : "badResult");
+        },
+      },
+      this.resultsExtras(event),
     );
   }
 
-  private resultsExtras(bonus: string | undefined): ResultsExtras {
-    const banner = bannerSlot("results-banner");
-    const portalBuild =
-      import.meta.env.VITE_PLATFORM === "crazygames" || import.meta.env.VITE_PLATFORM === "poki";
-    if (!portalBuild) return { banner };
-    const claim = claimableBonus(bonus, platform.adsAvailable);
-    if (!claim) return { banner };
+  private resultsExtras(event: Extract<GameEvent, { kind: "shiftOver" }>): ResultsExtras {
     const token = this.session.token;
-    return {
-      banner,
-      doubleCoins: () =>
-        doubleCoins(
-          () => adBreak(() => platform.rewarded()),
-          () =>
-            claimAdBonus(token, claim).then((response) => {
-              if (this.shop) this.shop.balance = response.wallet;
-              return response.wallet;
-            }),
-        ),
-    };
+    const challenges = this.setup.party ? undefined : fetchChallenges(token).catch(() => undefined);
+    const portalBuild = import.meta.env.VITE_PLATFORM === "poki";
+    if (!portalBuild) return { challenges };
+    const claim = claimableBonus(event.bonus, platform.adsAvailable);
+    const doubleCoinsClaim = claim
+      ? () =>
+          doubleCoins(
+            () => adBreak(() => platform.rewarded()),
+            () =>
+              claimAdBonus(token, claim).then((response) => {
+                if (this.shop) this.shop.balance = response.wallet;
+                return response.wallet;
+              }),
+          )
+      : undefined;
+    const nextUnowned =
+      platform.adsAvailable &&
+      !event.testDrive &&
+      !this.setup.testDrive &&
+      this.callbacks.testDrive &&
+      this.shop
+        ? nextCab(this.shop.balance, this.shop.owned)
+        : null;
+    const testDrive =
+      nextUnowned && this.callbacks.testDrive
+        ? {
+            car: nextUnowned.car,
+            name: nextUnowned.name,
+            run: async (): Promise<"started" | "unavailable" | "failed"> => {
+              if (!(await adBreak(() => platform.rewarded()))) return "unavailable";
+              try {
+                await claimAdTestDrive(token, nextUnowned.car);
+                this.callbacks.testDrive?.(nextUnowned.car);
+                return "started";
+              } catch {
+                return "failed";
+              }
+            },
+          }
+        : undefined;
+    return { challenges, doubleCoins: doubleCoinsClaim, testDrive };
+  }
+
+  private setMusicScene(scene: MusicScene): void {
+    this.musicScene = scene;
+    music.setScene(scene);
+  }
+
+  private joinShiftMusic(now: number, tick: number): void {
+    if (this.musicScene === "shift" || this.musicScene === "results") return;
+    const beforeGo = this.setup.party ? !this.pastGo(now, tick) : this.show?.ceremonyRunning;
+    if (!beforeGo) this.setMusicScene("shift");
+  }
+
+  private stingFareLost(): void {
+    if ((this.snapshot?.self.timeLeft ?? 0) > 0) music.sting("fareLost");
+  }
+
+  private musicTimeLeft(self: Snapshot["self"] | undefined): number | undefined {
+    if (!this.setup.party || !self?.onShift) return self?.timeLeft;
+    if (self.timeLeft <= PANIC_ENTER_SECONDS) this.partyClockLow = true;
+    return this.partyClockLow ? Math.min(self.timeLeft, PANIC_ENTER_SECONDS) : self.timeLeft;
   }
 
   private onPoach(event: Extract<GameEvent, { kind: "poach" }>): void {
     const notice = poachNotice(event, this.selfNet, (net) => this.roster.name(net));
     if (notice) {
       this.hud?.burst(notice.lines, notice.tone);
-      if (event.victim === this.selfNet) this.hud?.resetCombo();
+      if (event.victim === this.selfNet) {
+        this.hud?.resetCombo();
+        this.stingFareLost();
+      }
       this.audio.sound.blip(notice.tone === "good" ? 1.8 : 0.5);
       buzz(BUZZ_LONG);
     }
-    if (event.victim === this.selfNet) {
+    if (event.victim === this.selfNet && !event.instant) {
       this.poachHolds.set(event.customerId, this.time + POACH.prioritySeconds);
     }
-    this.boarding?.poach(event.victim, event.net, event.customerId, this.time);
+    this.boarding?.poach(
+      event.victim,
+      event.net,
+      event.customerId,
+      this.time,
+      Boolean(event.instant),
+    );
   }
 
   private animateRiders(event: GameEvent, mine: boolean): void {
@@ -964,7 +1059,13 @@ export class Match {
 
   private startShift(): void {
     this.hud?.modal.close();
-    if (this.setup.party || this.snapshot?.self.onShift || adBreakActive() || this.resultsDue)
+    if (
+      this.setup.party ||
+      this.setup.testDrive ||
+      this.snapshot?.self.onShift ||
+      adBreakActive() ||
+      this.resultsDue
+    )
       return;
     this.releaseShiftShot();
     this.shiftFresh = 0;
@@ -1019,7 +1120,7 @@ export class Match {
       gps: this.gps(),
       partyGpsOff: this.partyGpsOff(),
       guideArrow: this.arrow.shown,
-      muted: this.audio.playerMuted,
+      muted: audioEngine.playerMuted,
     };
   }
 
@@ -1054,7 +1155,7 @@ export class Match {
   }
 
   private setMuted(muted: boolean): void {
-    this.hud?.toast(this.audio.setPlayerMuted(muted));
+    this.hud?.toast(audioEngine.setPlayerMuted(muted));
     this.hud?.modal.syncMenu(this.settings());
   }
 
@@ -1069,6 +1170,7 @@ export class Match {
     const commands = this.controls.takeCommands();
     if (!adBreakActive()) for (const command of commands) this.runCommand(command);
     this.syncGameplay();
+    music.setPaused(this.hud?.modal.open ?? false);
     this.runCountdown(now);
     this.stepPrediction(dt, this.countingDown(now));
     this.render(now, dt);
@@ -1213,17 +1315,21 @@ export class Match {
     const jumping = boarding.animate(this.time);
     ownRig.seat(boarding.riders.seated(this.selfNet, Boolean(snapshot?.self.fare), jumping.hidden));
     stampCustomers(this.marked, snapshot?.customers ?? [], city.landmarks, this.passport);
+    this.remotePoses.length = 0;
+    for (const cab of remotes.values()) {
+      this.remotePoses.push({
+        ...cab,
+        vip: cab.vip,
+        passengers: boarding.riders.seated(cab.net, cab.hasFare, jumping.hidden),
+      });
+    }
     worldView.update({
       eye: stage.camera.position,
       lens: { fov: stage.camera.fov, height: stage.height },
       time: this.time,
       dt,
       own,
-      remotes: [...remotes.values()].map((cab) => ({
-        ...cab,
-        vip: cab.vip,
-        passengers: boarding.riders.seated(cab.net, cab.hasFare, jumping.hidden),
-      })),
+      remotes: this.remotePoses,
       traffic,
       customers: snapshot?.customers ?? [],
       stampCustomers: this.marked,
@@ -1238,7 +1344,7 @@ export class Match {
       own && { ...own, z: this.predictor?.state.z ?? pose.z },
       remotes.values(),
       traffic,
-      world.groundHeight.bind(world),
+      this.groundHeight2d,
     );
     this.scene?.words.focus(pose.x, pose.y);
     this.props?.sync(smashers, this.time, stage.camera.position);
@@ -1318,6 +1424,18 @@ export class Match {
       this.beacon?.hide();
     }
     this.beacon?.animate(this.time, stage.camera.position);
+    const surge = snapshot?.surge;
+    const surgeLandmark = surge ? city.landmarks[surge.landmark] : undefined;
+    if (surge && surgeLandmark) {
+      const [sx, sy] = surgeLandmark.position;
+      this.surgeBeacon?.show(sx, sy, world.groundHeight(sx, sy), {
+        kicker: "⚡ 2× SURGE",
+        title: surgeLandmark.name.toUpperCase(),
+      });
+    } else {
+      this.surgeBeacon?.hide();
+    }
+    this.surgeBeacon?.animate(this.time, stage.camera.position);
     this.showPickupRing(position, hailing, world);
     this.scene?.cityView.animate(this.time, stage.camera.position);
     this.fauna?.update(this.time, own, stage.camera.position, worldView.carThreats);
@@ -1355,7 +1473,13 @@ export class Match {
       drifting: state?.drifting ?? false,
       airborne: state?.airborne ?? false,
     });
-    this.audio.sound.tick();
+    music.drive({
+      speedRatio: this.spec ? speed / this.spec.maxSpeed : 0,
+      throttle: this.predictor ? this.lastInput.throttle : 0,
+      airborne: state?.airborne ?? false,
+      boosting: state?.boosting ?? false,
+    });
+    music.setTimeLeft(this.musicTimeLeft(self));
     this.updateHud(hud, dt, speed, destination?.landmark, self, fogged, cues, waiting.length);
     if (this.time - this.lastMinimapAt >= 1 / 30 || minimap.mode !== this.lastMinimapMode) {
       this.lastMinimapAt = this.time;
@@ -1371,6 +1495,12 @@ export class Match {
         routed: gps,
         cabs: [...remotes.values()],
         landmarks: this.landmarks,
+        surge:
+          surge && surgeLandmark
+            ? { position: surgeLandmark.position, radius: SURGE.radius }
+            : undefined,
+        revengeNet: self?.revengeTarget ?? undefined,
+        time: this.time,
       });
     }
   }
@@ -1401,7 +1531,9 @@ export class Match {
     const width = stage.width;
     const height = stage.height;
     const crownNet = this.snapshot?.crown?.net;
-    const states: TagState[] = [];
+    const revengeNet = this.snapshot?.self.revengeTarget;
+    const states = this.tagStateScratch;
+    states.length = 0;
     for (const cab of remotes.values()) {
       toScene(cab.x, cab.y, cab.z + cabLabels(cabSize(cab.car)).tag, this.projected);
       const distance = this.projected.distanceTo(camera.position);
@@ -1420,6 +1552,7 @@ export class Match {
         name: cab.name,
         bot: cab.bot,
         crown: cab.net === crownNet,
+        revenge: revengeNet !== undefined && cab.net === revengeNet,
         tier: cab.tier,
         x: ((this.projected.x + 1) / 2) * width,
         y: ((1 - this.projected.y) / 2) * height,
@@ -1547,9 +1680,17 @@ export class Match {
       fogged,
       boost: cues.hudBoost,
       speedLines: cues.speedLines,
+      surge: this.snapshot?.surge
+        ? {
+            landmark: this.landmarkName(this.snapshot.surge.landmark) ?? "Surge Zone",
+            timeLeft: this.snapshot.surge.remaining,
+          }
+        : undefined,
+      coinBoost: self?.coinBoost,
     });
     hud.setPrompt(
       !this.setup.party &&
+        !this.setup.testDrive &&
         this.predictor &&
         self &&
         !self.onShift &&

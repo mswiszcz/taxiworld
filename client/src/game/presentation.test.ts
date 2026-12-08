@@ -164,6 +164,14 @@ describe("dropoffBreakdown", () => {
       expect(fare!.amount).toBe(0);
     });
   });
+
+  describe("with surge and combo multipliers", () => {
+    it("carries surge and comboMult onto the breakdown", () => {
+      const breakdown = dropoffBreakdown(dropoff({ earned: 24, surge: true, comboMult: 1.3 }));
+      expect(breakdown.surge).toBe(true);
+      expect(breakdown.comboMult).toBe(1.3);
+    });
+  });
 });
 
 describe("CalloutQueue", () => {

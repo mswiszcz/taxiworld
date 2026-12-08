@@ -519,7 +519,7 @@ describe("Simulation", () => {
       const fare = pickUp(sim, cab);
       fare.timeLeft = fare.timeLimit * 0.05;
       const [dropoff] = ofKind(deliver(sim, cab), "dropoff");
-      expect(dropoff).toMatchObject({ rating: "slow", timeBonus: 0 });
+      expect(dropoff).toMatchObject({ rating: "slow", timeBonus: TIME_BONUS.slow });
     });
 
     it("does not drop off away from the destination", () => {

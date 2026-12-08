@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Platform } from "./platform.ts";
 import type { PokiDeviceInfo, PokiSDK } from "./pokiSdk.d.ts";
-import { pokiPlatform } from "./pokiPlatform.ts";
-import { AD_TIMEOUT_MS } from "./sdkPlatform.ts";
+import { AD_TIMEOUT_MS, pokiPlatform } from "./pokiPlatform.ts";
 
 const fallback = { touchDevice: false } as Platform;
 
@@ -75,9 +74,7 @@ describe("pokiPlatform", () => {
 
     it("finishes loading only once", () => {
       const { sdk, platform } = fakeSdk();
-      platform.loadingStart();
       platform.loadingStop();
-      platform.loadingStart();
       platform.loadingStop();
       expect(sdk.gameLoadingFinished).toHaveBeenCalledOnce();
     });
@@ -249,15 +246,9 @@ describe("pokiPlatform", () => {
     });
   });
 
-  describe("without Poki banners or accounts", () => {
-    it("collapses every banner", async () => {
-      await expect(fakeSdk().platform.showBanner("results-banner")).resolves.toBe(false);
-    });
-
-    it("plays as a guest", async () => {
-      const { platform } = fakeSdk();
-      expect(platform).toMatchObject({ accountsAvailable: false, allowsOwnAccounts: false });
-      await expect(platform.accountToken()).resolves.toBeNull();
+  describe("without Poki accounts", () => {
+    it("plays as a guest", () => {
+      expect(fakeSdk().platform.allowsOwnAccounts).toBe(false);
     });
   });
 });

@@ -36,6 +36,8 @@ import {
 } from "./markerMaterials.ts";
 import {
   ATLAS_SIZE,
+  GOLD_COLUMN_RGB,
+  GOLD_RING_TINT,
   beaconColumnGeometry,
   columnFade,
   beaconGlowGeometry,
@@ -157,11 +159,16 @@ export function labelPlacement(eye: Point3, anchor: Point3, view: LabelView): La
   };
 }
 
-function drawArcadeLabel(context: CanvasRenderingContext2D, kicker: string, title: string): void {
+function drawArcadeLabel(
+  context: CanvasRenderingContext2D,
+  kicker: string,
+  title: string,
+  accent = "#3be37a",
+): void {
   context.translate(256, 80);
   context.transform(1, 0, -0.18, 1, 0, 0);
   context.fillStyle = "rgba(27,18,64,0.92)";
-  context.strokeStyle = "#3be37a";
+  context.strokeStyle = accent;
   context.lineWidth = 8;
   context.beginPath();
   context.roundRect(-236, -58, 472, 116, 22);
@@ -171,7 +178,7 @@ function drawArcadeLabel(context: CanvasRenderingContext2D, kicker: string, titl
   context.textAlign = "center";
   context.textBaseline = "middle";
   context.font = `40px ${DISPLAY_FONT}`;
-  context.fillStyle = "#3be37a";
+  context.fillStyle = accent;
   context.fillText(kicker, 256, 50, 420);
   context.font = `48px ${DISPLAY_FONT}`;
   context.lineWidth = 10;
@@ -294,6 +301,8 @@ export class GuideArrow {
 
 const COLUMN_RENDER_ORDER = GROUND_LAYERS.route + 1;
 
+export type BeaconTheme = "dropoff" | "surge";
+
 export class DestinationBeacon {
   readonly root = new Group();
   private label: Sprite | undefined;
@@ -312,14 +321,19 @@ export class DestinationBeacon {
   constructor(
     private readonly radius = DROPOFF_RADIUS,
     private readonly effects: MarkerEffects = FULL_EFFECTS,
+    private readonly theme: BeaconTheme = "dropoff",
   ) {
     const glowing = breathingMaterial(glowStrength(effects.bloom));
-    const glowGeometry = beaconGlowGeometry(radius);
+    const glowGeometry =
+      theme === "surge" ? beaconGlowGeometry(radius, GOLD_RING_TINT) : beaconGlowGeometry(radius);
     this.glowClock = glowing.clock;
     const glow = new Mesh(glowGeometry, glowing.material);
 
     const columnMat = columnMaterial();
-    const columnGeometry = beaconColumnGeometry(radius);
+    const columnGeometry =
+      theme === "surge"
+        ? beaconColumnGeometry(radius, GOLD_COLUMN_RGB)
+        : beaconColumnGeometry(radius);
     const column = new Mesh(columnGeometry, columnMat);
     column.renderOrder = COLUMN_RENDER_ORDER;
     this.column = column;
@@ -340,7 +354,11 @@ export class DestinationBeacon {
       solidGeometry,
     );
 
-    this.root.add(column, glow, solid);
+    if (theme === "surge") {
+      this.root.add(column, glow);
+    } else {
+      this.root.add(column, glow, solid);
+    }
     this.root.visible = false;
   }
 
@@ -376,10 +394,11 @@ export class DestinationBeacon {
   }
 
   private createLabel(label: DropoffLabel): void {
+    const accent = this.theme === "surge" ? "#ffc21a" : "#3be37a";
     this.label = new Sprite(
       new SpriteMaterial({
         map: canvasTexture(LABEL_WIDTH, LABEL_HEIGHT, (context) =>
-          drawArcadeLabel(context, label.kicker, label.title),
+          drawArcadeLabel(context, label.kicker, label.title, accent),
         ),
         depthTest: false,
         fog: false,
@@ -415,7 +434,12 @@ export class DestinationBeacon {
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Canvas 2D is not available");
     context.clearRect(0, 0, LABEL_WIDTH, LABEL_HEIGHT);
-    drawArcadeLabel(context, label.kicker, label.title);
+    drawArcadeLabel(
+      context,
+      label.kicker,
+      label.title,
+      this.theme === "surge" ? "#ffc21a" : "#3be37a",
+    );
     texture.needsUpdate = true;
     this.drawnLabel = label;
   }

@@ -11,6 +11,8 @@ export const WALLET = {
     { maxRank: 10, coins: 8 },
   ],
   minRankedForPlacement: 5,
+  firstShiftBonus: 100,
+  coinBoostShifts: 2,
 } as const satisfies { gradePayout: Record<LicenceGrade, number>; [key: string]: unknown };
 
 export function shiftPayout(

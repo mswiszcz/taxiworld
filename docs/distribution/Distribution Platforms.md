@@ -17,7 +17,7 @@ Where Taxiworld can ship besides its own site, ranked for a multiplayer game tha
 - [[Armor Games and Newgrounds]]: both portals in depth.
 - [[Poki]]: process, exclusivity terms, conflicts with our features, and revenue benchmarks.
 
-Already shipped: [[CrazyGames]].
+Already built: the [[Poki build]], the only portal build. A finished CrazyGames build was dropped on 2026-12-07.
 
 > [!warning] Self-reported numbers
 > Audience figures are mostly the portals' own claims or Semrush/Similarweb estimates. Use them for ordering, not forecasting.
@@ -41,7 +41,6 @@ Full notes: [[Poki]].
 
 - **Our first shift is 210 s** (next shifts 180 s), so one full first shift already clears the 3-minute mark. Shifts were lengthened from 135 s / 90 s for this test ([[Game Rules#Shifts]]).
 - **Exclusivity** is 5 years on the open web, explicitly including Discord and YouTube Playables. It very likely covers our own website as well (unverified). Games already on other portals only get a flat fee.
-- **CrazyGames can keep the game up for a year** after we terminate (CrazyGames developer terms §9.2). We would need to negotiate an early removal before signing with Poki. Testing on Poki while on CrazyGames is fine, as long as we don't take CrazyGames' 2-month exclusivity bonus.
 - **Also not allowed on Poki:** links to our own site, our own email or Google login, advertiser billboards, in-game purchases, our own banners and text chat. Usernames need strict profanity filtering, and our WebSocket host needs Poki's approval and a privacy policy.
 - **What Poki provides instead:**
   - Poki login (verifiable on our server).
@@ -54,7 +53,6 @@ Score = (multiplayer audience × fit) ÷ effort. Effort is in our [[Client#Platf
 
 | #   | Platform               | Audience                                                                  | Money for us                                         | Identity we can verify server-side      | Effort | Notes                                                                                                                                                                                  |
 | --- | ---------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------- | --------------------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| —   | **CrazyGames**         | tens of millions                                                          | ad share                                             | JWT                                     | done   | Ready to submit                                                                                                                                                                        |
 | 1   | **GameDistribution**   | claims 300M users across ~2,000 publisher sites                           | ads, ~33% (third-party figure)                       | none                                    | S      | One build, thousands of sites. The iframe keeps one origin, so one `CORS_ORIGINS` entry covers the network                                                                             |
 | 2   | **Y8**                 | claims 30M+ monthly players                                               | 50% of ads                                           | Y8 accounts (verification undocumented) | S–M    | Non-exclusive; its SDK has accounts and multiplayer                                                                                                                                    |
 | 3   | **Discord Activities** | 200M+ Discord MAU                                                         | IAP only, no ads                                     | OAuth code exchange                     | M      | Best multiplayer fit: everyone in a launch shares an `instanceId`, which becomes our room. Unverified apps only run in servers with fewer than 25 members                              |
@@ -74,25 +72,25 @@ Not worth it now:
 - **MSN Games**: reach it through Playgama.
 - **YouTube Playables**: **blocked**, because playables "must not make any external calls".
 - **Steam**: later, once the game is proven. It does not conflict with Poki.
+- **CrazyGames**: a finished build was dropped. Not a target.
 
 ## Recommended order
 
 If we **stay off Poki**:
 
-1. CrazyGames: submit the build we have.
-2. GameDistribution, then Y8. Small adapters, the widest reach.
-3. Discord Activities, in parallel, because it is a different code path. It is the best place for friends to play together.
-4. Newgrounds and itch.io: cheap reach.
-5. Playgama, then Kongregate once its five questions are answered (see [[Kongregate#Questions to send to developers@kongregate.com before building]]).
-6. Pitch Armor Games for a deal. Leave Telegram for later.
+1. GameDistribution, then Y8. Small adapters, the widest reach.
+2. Discord Activities, in parallel, because it is a different code path. It is the best place for friends to play together.
+3. Newgrounds and itch.io: cheap reach.
+4. Playgama, then Kongregate once its five questions are answered (see [[Kongregate#Questions to send to developers@kongregate.com before building]]).
+5. Pitch Armor Games for a deal. Leave Telegram for later.
 
 If we **go with Poki**: apply first, ship only Poki on the open web, and add Discord (and later Steam) alongside it.
 
 ## Cross-cutting work every new portal needs
 
-- **An adapter** in `client/src/platform/` and a build mode, the way [[CrazyGames]] is done.
+- **An adapter** in `client/src/platform/` and a build mode, the way the [[Poki build]] is done.
 - **Origins**: the portal's game host goes in `CORS_ORIGINS`. Never `*` for the WebSocket.
-- **A server-side identity verifier** per portal that has one, linking to the existing `user_identities` table:
+- **A server-side identity verifier** per portal that has one, plus a table linking portal ids to accounts (there is none today: every account has a password, [[Server#Postgres schema]]):
   - Poki: user token
   - Discord: OAuth code exchange
   - Kongregate: `authenticate.json`

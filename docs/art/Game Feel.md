@@ -9,7 +9,7 @@ tags:
 
 # Game Feel
 
-Presentation layer that makes a shift feel like an arcade run: the cab body on springs, the start ceremony, pickup and drop-off moments, the results card, the loading screen and procedural audio. Targets the GO!, PICK UP and drop-off panels of `docs/gdd/reference/storyboard.png` (PICK UP and DROP-OFF are world plates now, see [[UI and VFX#World plates]]). Wiring lives in [[Client]]; HUD and VFX basics in [[UI and VFX]].
+Presentation layer that makes a shift feel like an arcade run: the cab body on springs, the start ceremony, pickup and drop-off moments, the results card, the loading screen and the audio. Targets the GO!, PICK UP and drop-off panels of `docs/gdd/reference/storyboard.png` (PICK UP and DROP-OFF are world plates now, see [[UI and VFX#World plates]]). Wiring lives in [[Client]]; HUD and VFX basics in [[UI and VFX]].
 
 > [!info] Rules of thumb
 > Nothing here touches gameplay or the server clock. Input is held back for at most 1.2 s (first shift only). Everything respects `prefers-reduced-motion` and the quality profile.
@@ -23,7 +23,7 @@ Presentation layer that makes a shift feel like an arcade run: the cab body on s
 | `game/presentation.ts`    | pure | `countUp`, `fareQuote`, `dropoffBreakdown`, `CalloutQueue`, results reveal schedule                             |
 | `game/speech.ts`          | pure | Speech line pools, `SpeechPicker` (stable per customer, no back-to-back repeats), `hailShown` rhythm            |
 | `audio/gearbox.ts`        | pure | Five-gear engine pitch with hysteresis and throttle load                                                        |
-| `audio/sequencer.ts`      | pure | 4-bar music loop (bass, drums, arpeggio) as 16th-note events                                                    |
+| `audio/musicDirector.ts`  | pure | Music scene roles, song choice, panic hysteresis and the reactive mix envelope ([[Client#Music]])               |
 | `play/impact.ts`          | pure | Impact strength from speed, the camera jolt vector and the cooldown between impacts ([[#Collisions]])           |
 | `render/cameraMoments.ts` | glue | Intro swoop and punch-in applied **after** `CameraDirector.update` (the chase camera itself is untouched)       |
 | `play/presentation.ts`    | glue | `Presentation`: owns ceremony, callouts, speech bubbles, camera moments and sound cues for `Match`              |
@@ -31,7 +31,7 @@ Presentation layer that makes a shift feel like an arcade run: the cab body on s
 | `ui/speechBubbles.ts`     | glue | World-anchored DOM bubbles (projected each frame)                                                               |
 | `ui/resultsCard.ts`       | glue | Staged results card                                                                                             |
 | `ui/loadingScreen.ts`     | glue | Logo, London card, progress bar, rotating tips                                                                  |
-| `audio/sound.ts`          | glue | WebAudio graph: engine, screech, cues, music bus with ducking                                                   |
+| `audio/sound.ts`          | glue | Cue voices (engine, screech, impacts, UI) on the engine's buses, with ducking of the music bus                  |
 
 ## Cab body dynamics
 
@@ -191,7 +191,7 @@ Logo, London world card, status line, striped progress bar and a tip rotating ev
 
 ## Audio
 
-All procedural WebAudio, no files. `master → compressor → destination`, with a music bus at 0.15 that ducks to 35 % under horn, ka-ching, GO! and the grade slam.
+Cues are procedural WebAudio. The music is recorded clips, see [[Client#Music]]. `master → compressor → destination`, with a music bus at 0.35 that ducks to 35 % under horn, ka-ching, GO! and the grade slam.
 
 | Sound        | Recipe                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -206,9 +206,20 @@ All procedural WebAudio, no files. `master → compressor → destination`, with
 | Impact       | `Sound.impact(kind, strength)`: level follows strength, filters open from 40 % to 100 % with it, and every hit is detuned at random within ±8 %. Wall: sine drop 95 → 42 Hz, band-passed noise around 2.8 kHz, two square partials (415 and 623 Hz). Car: triangle drop 180 → 70 Hz and low-passed noise under 1.5 kHz, no ring. Splash: sine plunge 160 → 45 Hz under a 0.7 s noise sweep from 3.2 kHz down to 500 Hz. Spin-out: sawtooth whirl 700 → 180 Hz with a noise squeal sweep, 0.6 s. None of them ducks the music |
 | Crunch       | falling triangle thunk + band-passed noise; glass adds three high sine tinkles and a hiss, metal a short square clank                                                                                                                                                                                                                                                                                                                                                                                                        |
 | UI           | click on any button, beeps for the countdown, ticks and slam on the results card, a falling "wah" when a fare fails                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Music        | 124 BPM, A–F♯m–D–E, four-on-the-floor kick, claps on 2 and 4, hats, root/octave bass, eighth-note square arpeggio two octaves up                                                                                                                                                                                                                                                                                                                                                                                             |
+| Music        | Recorded clips, not synthesised: see the mix below and [[Client#Music]], [[Music Direction]]                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
-The music sequencer schedules 0.25 s ahead from the render loop and skips ahead instead of bursting if the tab was hidden. The `AudioContext` is created on Drive and resumed on the first key or pointer gesture (autoplay rules); music starts once the context runs. The pause menu's Sound option mutes everything. The choice is saved in `localStorage` (`taxiworld.muted`); with no saved choice, sound starts muted on the Vite dev server (`import.meta.env.DEV`) and on in production builds.
+The `AudioContext` is created on the first key, pointer or touch gesture (autoplay rules).
+
+What the player hears in the music:
+
+- **Throttle:** the music dips up to 29 % at full throttle and top speed.
+- **Boost:** the music rises 19 %.
+- **Air:** the low-pass closes to 800 Hz until the cab lands.
+- **Crash:** an impact of at least 0.35 strength cuts the music to 63 % and closes the filter to 1200 Hz for 0.4 s.
+- **Spin-out:** the same cut for 0.9 s.
+- **Pause:** the filter closes to 1500 Hz while the pause menu is open.
+- **Last 10 s:** the song gives way to the panic loop, and returns below 15 s left ([[Client#Music]]).
+- **Stings:** GO!, panic entry, time up, the grade slam (good or bad) and a failed fare play over the music. The pause menu's Sound option mutes everything. The choice is saved in `localStorage` (`taxiworld.muted`); with no saved choice, sound starts muted on the Vite dev server (`import.meta.env.DEV`) and on in production builds.
 
 ## Reduced motion and quality
 

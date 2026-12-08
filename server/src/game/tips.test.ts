@@ -1,6 +1,12 @@
-import { createCarState, type CarState } from "@taxiworld/shared";
+import { FARE_COMBO, createCarState, type CarState } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
-import { TipTracker, type TipObservation, type TipObservations } from "./tips.ts";
+import {
+  COMBO_WINDOW_SECONDS,
+  TipTracker,
+  fareComboMultiplier,
+  type TipObservation,
+  type TipObservations,
+} from "./tips.ts";
 
 function observation(overrides: Partial<TipObservation> = {}): TipObservation {
   return {
@@ -63,5 +69,22 @@ describe("TipTracker", () => {
       expect(style).toEqual(["drift", "air", "nearMiss"]);
       expect(awards.map((award) => award.tip)).toEqual(style);
     });
+
+    it("tracks currentCombo within the window and expires outside it", () => {
+      const tracker = new TipTracker();
+      tracker.pay("drift", 10);
+      tracker.pay("air", 12);
+      expect(tracker.currentCombo(12 + COMBO_WINDOW_SECONDS)).toBe(2);
+      expect(tracker.currentCombo(12 + COMBO_WINDOW_SECONDS + 0.1)).toBe(0);
+    });
+  });
+});
+
+describe("fareComboMultiplier", () => {
+  it("returns 1 at combo 0 or 1 and scales up to the cap", () => {
+    expect(fareComboMultiplier(0)).toBe(1);
+    expect(fareComboMultiplier(1)).toBe(1);
+    expect(fareComboMultiplier(3)).toBeCloseTo(1 + FARE_COMBO.step * 2);
+    expect(fareComboMultiplier(20)).toBe(FARE_COMBO.maxMultiplier);
   });
 });

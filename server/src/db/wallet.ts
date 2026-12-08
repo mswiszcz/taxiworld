@@ -12,6 +12,14 @@ export class WalletRepository {
     return rows[0]?.coins ?? 0;
   }
 
+  async hasFirstShiftBonus(ownerId: string): Promise<boolean> {
+    const { rowCount } = await this.pool.query(
+      "SELECT 1 FROM wallet_ledger WHERE owner_id = $1 AND reason = 'firstShift' AND ref = 'first-shift'",
+      [ownerId],
+    );
+    return (rowCount ?? 0) > 0;
+  }
+
   async credit(
     client: Queryable,
     ownerId: string,

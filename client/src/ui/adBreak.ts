@@ -44,8 +44,7 @@ export async function adBreak<T>(request: () => Promise<T>): Promise<T> {
 }
 
 export function midgameThen(moment: MidgameMoment, show: () => void): void {
-  const portalBuild =
-    import.meta.env.VITE_PLATFORM === "crazygames" || import.meta.env.VITE_PLATFORM === "poki";
+  const portalBuild = import.meta.env.VITE_PLATFORM === "poki";
   if (!portalBuild || platform.id === "web" || !midgameDue(platform.midgameAt, moment)) {
     show();
     return;

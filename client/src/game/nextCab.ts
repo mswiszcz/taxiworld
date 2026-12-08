@@ -24,10 +24,34 @@ export function nextCabLine(next: NextCab): string {
     : `You can afford the ${next.name}!`;
 }
 
+export function doubleCoinsGoalLabel(
+  amount: number,
+  balance: number,
+  owned: ReadonlySet<string>,
+): string {
+  const next = nextCab(balance, owned);
+  if (next && next.short > 0 && next.short <= amount) {
+    return `Double coins (+${amount}) · Unlocks ${next.name}!`;
+  }
+  return `Double coins (+${amount})`;
+}
+
 export function resultsBalance(
   start: number,
-  shift: { walletEarned: number; payout: number },
+  shift: {
+    walletEarned: number;
+    payout: number;
+    firstShiftBonus?: number;
+    coinBoostBonus?: number;
+  },
   stampCoins: number,
 ): number {
-  return start + shiftPayoutLines(shift.walletEarned, shift.payout).total + stampCoins;
+  return (
+    start +
+    shiftPayoutLines(shift.walletEarned, shift.payout, {
+      firstShiftBonus: shift.firstShiftBonus,
+      coinBoostBonus: shift.coinBoostBonus,
+    }).total +
+    stampCoins
+  );
 }

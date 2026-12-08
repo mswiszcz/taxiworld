@@ -31,6 +31,9 @@ export interface CabProfile {
   platform: Platform;
   loadout: Loadout;
   passport: StampView[] | null;
+  testDrive?: boolean;
+  firstShiftEligible?: boolean;
+  coinBoostShifts?: number;
 }
 
 export interface Fare {
@@ -48,6 +51,7 @@ export interface Fare {
   stops: number;
   lastScareAt: number;
   seen: Set<number>;
+  surge: boolean;
 }
 
 export interface Mission {
@@ -88,6 +92,10 @@ export interface Cab {
   lastPoachedAt: number;
   lastPoachAt: number;
   lastSmashRefillAt: number;
+  revengeTarget: number | null;
+  revengeUntil: number;
+  firstShiftEligible: boolean;
+  coinBoostShifts: number;
   passport: Map<string, boolean> | null;
   stamps: Map<string, boolean>;
 }

@@ -35,6 +35,11 @@ vi.mock("./chatter.ts", () => ({
   },
 }));
 
+const music = vi.hoisted(() => ({ sting: vi.fn() }));
+const onGo = vi.fn();
+
+vi.mock("../audio/musicPlayer.ts", () => ({ music }));
+
 vi.stubGlobal("window", { matchMedia: () => ({ matches: false }) });
 
 const { Presentation } = await import("./presentation.ts");
@@ -57,9 +62,13 @@ const ANCHOR = { x: 4, y: 9, z: 1 };
 
 function setup() {
   const shown: { text: PlateText; anchor: PlateAnchor; time: number }[] = [];
-  const show = new Presentation({ layer() {} } as never, { cue() {} } as never, false, {
-    show: (text, anchor, time) => shown.push({ text, anchor, time }),
-  });
+  const show = new Presentation(
+    { layer() {} } as never,
+    { cue() {} } as never,
+    false,
+    { show: (text, anchor, time) => shown.push({ text, anchor, time }) },
+    onGo,
+  );
   return { show, shown };
 }
 
@@ -117,6 +126,71 @@ describe("Presentation plates", () => {
       const { show } = setup();
       show.dropoff(8, RESULT, ANCHOR);
       expect(callouts.pushed).toEqual([expect.objectContaining({ kind: "dropoff" })]);
+    });
+  });
+});
+
+describe("Presentation countdown", () => {
+  beforeEach(() => {
+    music.sting.mockClear();
+    onGo.mockClear();
+  });
+
+  describe("when a beat counts down", () => {
+    it("leaves the music alone", () => {
+      setup().show.countdown({ index: 0, label: "3", go: false });
+      expect(music.sting).not.toHaveBeenCalled();
+      expect(onGo).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the beat is GO", () => {
+    it("stings go, then starts the shift", () => {
+      setup().show.countdown({ index: 3, label: "GO!", go: true });
+      expect(music.sting).toHaveBeenCalledWith("go");
+      expect(onGo).toHaveBeenCalledOnce();
+      expect(music.sting.mock.invocationCallOrder[0]).toBeLessThan(
+        onGo.mock.invocationCallOrder[0]!,
+      );
+    });
+
+    it("fires once while GO holds", () => {
+      const { show } = setup();
+      show.countdown({ index: 3, label: "GO!", go: true });
+      show.countdown({ index: 3, label: "GO!", go: true });
+      expect(music.sting).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("when a solo next shift starts", () => {
+    it("stings go on the ceremony's GO", () => {
+      const { show } = setup();
+      show.shift(true, 0);
+      show.shift(false, 1);
+      show.shift(true, 2);
+      show.overlay(2, {} as never, undefined, undefined);
+      expect(music.sting).toHaveBeenCalledWith("go");
+      expect(onGo).toHaveBeenCalledOnce();
+    });
+  });
+});
+
+describe("Presentation ceremony", () => {
+  describe("when a fresh shift starts", () => {
+    it("runs the ceremony", () => {
+      const { show } = setup();
+      show.welcome(false);
+      show.shift(true, 0);
+      expect(show.ceremonyRunning).toBe(true);
+    });
+  });
+
+  describe("when the welcome resumes a shift", () => {
+    it("skips the ceremony", () => {
+      const { show } = setup();
+      show.welcome(true);
+      show.shift(true, 0);
+      expect(show.ceremonyRunning).toBe(false);
     });
   });
 });

@@ -3,6 +3,7 @@ import {
   CUSTOMER_TIERS,
   GROUP,
   INTEREST_RADIUS,
+  SURGE,
   pickPassenger,
   type CityData,
   type CustomerColor,
@@ -38,6 +39,7 @@ export interface Customer {
   carried: CarriedFare | null;
   passenger: PassengerKind;
   later: Leg[];
+  surge?: boolean;
 }
 
 export interface Watcher {
@@ -73,6 +75,7 @@ export interface Release {
   reservedUntil: number;
   passenger: PassengerKind;
   later: Leg[];
+  surge?: boolean;
 }
 
 export const CAB_CLEARANCE = 30;
@@ -200,13 +203,18 @@ export class CustomerPool {
     return this.hotspotStops.length;
   }
 
-  replenish(target: number, watchers: readonly Watcher[], now: number): void {
+  replenish(
+    target: number,
+    watchers: readonly Watcher[],
+    now: number,
+    surgeCenter: Vec2 | null = null,
+  ): void {
     if (this.stops.length === 0) return;
     const occupied = new Set(this.waiting.map((customer) => customer.stop));
     while (this.waiting.length < target) {
-      const { stop, destination } = this.chooseStop(watchers, occupied);
+      const { stop, destination } = this.chooseStop(watchers, occupied, surgeCenter);
       occupied.add(stop);
-      this.spawnAt(stop, now, destination);
+      this.spawnAt(stop, now, destination, surgeCenter);
     }
   }
 
@@ -260,6 +268,7 @@ export class CustomerPool {
       carried: release.carried,
       passenger: release.passenger,
       later: release.later,
+      ...(release.surge && { surge: true }),
     };
     this.waiting.push(customer);
     return customer;
@@ -274,6 +283,7 @@ export class CustomerPool {
       destination: customer.destinationIndex,
       passenger: customer.passenger,
       stops: 1 + customer.later.length,
+      ...(customer.surge && { surge: true }),
     };
   }
 
@@ -368,8 +378,20 @@ export class CustomerPool {
   private chooseStop(
     watchers: readonly Watcher[],
     occupied: ReadonlySet<Stop | null>,
+    surgeCenter: Vec2 | null = null,
   ): { stop: Stop; destination?: Destination } {
     const roll = this.random();
+    if (surgeCenter && roll < SURGE.spawnShare) {
+      const surgeStops = this.stops.filter(
+        (stop) => distance(stop.position, surgeCenter) <= SURGE.radius,
+      );
+      if (surgeStops.length > 0) {
+        const unseenSurge = surgeStops.filter(unseen(watchers));
+        const pool = unseenSurge.length > 0 ? unseenSurge : surgeStops;
+        const free = pool.filter((stop) => !occupied.has(stop));
+        return { stop: this.pick(free.length > 0 ? free : pool) };
+      }
+    }
     const approach =
       roll < CUSTOMERS.approachShare ? this.openApproach(watchers, occupied) : undefined;
     if (approach) return approach;
@@ -392,26 +414,33 @@ export class CustomerPool {
     return open.length > 0 ? this.pick(open) : undefined;
   }
 
-  private spawnAt(stop: Stop, now: number, destination?: Destination): void {
-    const { landmark, index, distance } = destination ?? this.pick(stop.destinations);
+  private spawnAt(
+    stop: Stop,
+    now: number,
+    destination?: Destination,
+    surgeCenter: Vec2 | null = null,
+  ): void {
+    const { landmark, index, distance: fareDistance } = destination ?? this.pick(stop.destinations);
     const lifetime =
       CUSTOMERS.lifetimeMin + this.random() * (CUSTOMERS.lifetimeMax - CUSTOMERS.lifetimeMin);
     const rolled = pickPassenger(this.random());
     const later = rolled === "group" ? this.laterLegs(index) : [];
+    const inSurge = surgeCenter ? distance(stop.position, surgeCenter) <= SURGE.radius : false;
     const customer: Customer = {
       id: this.nextId++,
       position: [stop.position[0], stop.position[1]],
       stop,
       destination: landmark,
       destinationIndex: index,
-      distance,
-      color: tripColor(distance, later),
+      distance: fareDistance,
+      color: tripColor(fareDistance, later),
       reservedFor: null,
       reservedUntil: 0,
       expiresAt: now + lifetime,
       carried: null,
       passenger: rolled === "group" && later.length === 0 ? "regular" : rolled,
       later,
+      ...(inSurge && { surge: true }),
     };
     this.waiting.push(customer);
   }

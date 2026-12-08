@@ -7,7 +7,6 @@ import {
   type PartyClientMessage,
   type PartyResultsMessage,
   type PartySettings,
-  type PartyStateMessage,
   type ServerMessage,
 } from "@taxiworld/shared";
 import type { Loadout, Session } from "../app/storage.ts";
@@ -48,7 +47,6 @@ export interface PartyCallbacks {
   fatal: (message: string) => void;
   unauthorized: () => void;
   carLocked: (message: string) => void;
-  stateChanged: (state: PartyStateMessage) => void;
 }
 
 export interface PartySessionOptions {
@@ -170,10 +168,7 @@ export class PartySession {
     }
     this.run(this.flow.receive(message, this.options.now()));
     if (this.closed) return;
-    if (message.t === "partyState") {
-      this.latestSettings = message.settings;
-      this.options.callbacks.stateChanged(message);
-    }
+    if (message.t === "partyState") this.latestSettings = message.settings;
     if (
       message.t === "welcome" ||
       message.t === "snapshot" ||

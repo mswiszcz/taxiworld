@@ -142,12 +142,25 @@ describe("poachNotice", () => {
       const notice = poachNotice({ ...poach, bounty: 10 }, 1, names);
       expect(notice?.lines).toEqual(["POACHED! +£3.00", "+£10.00 BOUNTY"]);
     });
+
+    it("shouts yoinked and revenge when present", () => {
+      const notice = poachNotice({ ...poach, instant: true, revenge: 25 }, 1, names);
+      expect(notice).toEqual({
+        lines: ["YOINKED! +£3.00", "+£25.00 REVENGE"],
+        tone: "good",
+      });
+    });
   });
 
   describe("when you are the victim", () => {
     it("names the attacker", () => {
       const notice = poachNotice({ ...poach, net: 2, victim: 1 }, 1, names);
       expect(notice).toEqual({ lines: ["Passenger stolen by Rival!"], tone: "bad" });
+    });
+
+    it("notes instant yoinks", () => {
+      const notice = poachNotice({ ...poach, net: 2, victim: 1, instant: true }, 1, names);
+      expect(notice).toEqual({ lines: ["Passenger yoinked by Rival!"], tone: "bad" });
     });
   });
 
@@ -161,25 +174,15 @@ describe("poachNotice", () => {
 describe("guestKeepPrompt", () => {
   describe("with own accounts", () => {
     it("asks to register", () => {
-      expect(guestKeepPrompt({ allowsOwnAccounts: true, accountsAvailable: false })).toBe(
+      expect(guestKeepPrompt({ allowsOwnAccounts: true })).toBe(
         "Register to keep your cabs on any device and join the leaderboard.",
-      );
-    });
-  });
-
-  describe("with portal accounts", () => {
-    it("asks to log in with CrazyGames", () => {
-      expect(guestKeepPrompt({ allowsOwnAccounts: false, accountsAvailable: true })).toBe(
-        "Log in with CrazyGames to keep your cabs on any device and join the leaderboard.",
       );
     });
   });
 
   describe("without any accounts", () => {
     it("asks nothing", () => {
-      expect(
-        guestKeepPrompt({ allowsOwnAccounts: false, accountsAvailable: false }),
-      ).toBeUndefined();
+      expect(guestKeepPrompt({ allowsOwnAccounts: false })).toBeUndefined();
     });
   });
 });
@@ -187,15 +190,7 @@ describe("guestKeepPrompt", () => {
 describe("guestLoginHint", () => {
   describe("with own accounts", () => {
     it("points to the garage", () => {
-      expect(guestLoginHint({ allowsOwnAccounts: true, accountsAvailable: false })).toBe(
-        "Playing as a guest. Log in from the garage to keep scores.",
-      );
-    });
-  });
-
-  describe("with portal accounts", () => {
-    it("points to the garage", () => {
-      expect(guestLoginHint({ allowsOwnAccounts: false, accountsAvailable: true })).toBe(
+      expect(guestLoginHint({ allowsOwnAccounts: true })).toBe(
         "Playing as a guest. Log in from the garage to keep scores.",
       );
     });
@@ -203,9 +198,7 @@ describe("guestLoginHint", () => {
 
   describe("without any accounts", () => {
     it("says nothing", () => {
-      expect(
-        guestLoginHint({ allowsOwnAccounts: false, accountsAvailable: false }),
-      ).toBeUndefined();
+      expect(guestLoginHint({ allowsOwnAccounts: false })).toBeUndefined();
     });
   });
 });

@@ -37,7 +37,7 @@ describe("HostedWorld", () => {
   describe("when a portal shift ends with earnings", () => {
     it("relays shift and bonus before shiftOver", async () => {
       const { world, nextBatch } = hostedWorld();
-      world.connect(profileFor("a", { platform: "crazygames" }), 3);
+      world.connect(profileFor("a", { platform: "poki" }), 3);
       const cab = world.simulation.find("a")!;
       cab.wallet = 7;
       cab.timeLeft = 1 / TICK_RATE / 2;

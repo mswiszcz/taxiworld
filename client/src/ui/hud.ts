@@ -1,4 +1,5 @@
 import type { ItemId, PassengerKind } from "@taxiworld/shared";
+import { PANIC_ENTER_SECONDS } from "../audio/musicDirector.ts";
 import type { BoardRow } from "../game/board.ts";
 import {
   formatClock,
@@ -33,7 +34,6 @@ const TOAST_MS = 2600;
 const NOTICE_SECONDS = 1.5;
 const CLOCK_BONUS_SECONDS = 1.6;
 const BURST_MS = 1600;
-const LOW_TIME = 10;
 const NO_FARE_COLOR = "#9aa0ab";
 
 export type ToastTone = "good" | "bad" | "info";
@@ -71,6 +71,8 @@ export interface HudFrame {
   fogged: boolean;
   boost: boolean;
   speedLines: number;
+  surge?: { landmark: string; timeLeft: number } | undefined;
+  coinBoost?: number | undefined;
 }
 
 export interface MenuActions {
@@ -165,13 +167,29 @@ export class Hud {
   private readonly action = el("div", { class: "hud-action" }, this.combo, this.tipList);
   private readonly bursts = el("div", { class: "hud-bursts", "aria-live": "assertive" });
   private readonly banner = el("div", { class: "hud-banner", role: "status", hidden: true });
+  private readonly surgeBanner = el("div", { class: "hud-surge", role: "status", hidden: true });
+  private readonly boostBadge = el("span", { class: "hud-boost-badge ink", hidden: true });
   private readonly fog = el("div", { class: "hud-fog", hidden: true });
-  private readonly speedLines = el("div", { class: "hud-speedlines", "aria-hidden": "true" });
+  private readonly speedLines = el("div", {
+    class: "hud-speedlines",
+    "aria-hidden": "true",
+    hidden: true,
+  });
   private readonly minimap: HTMLElement;
   readonly modal: ModalLayer;
   private now = 0;
   private shownMoney = 0;
   private shownCoins = 0;
+  private lastSpeedLines = "";
+  private lastNitroTransform = "";
+  private lastMissionTransform = "";
+  private lastFareTransform = "";
+  private lastFareRating = "";
+  private lastFarePassenger: string | undefined;
+  private lastObjectiveKind = "";
+  private anchorX = 0;
+  private anchorY = 0;
+  private lastBurstTransform = "";
 
   constructor(options: HudOptions) {
     this.modal = new ModalLayer(MATCH_MENU, options.attribution);
@@ -230,6 +248,7 @@ export class Hud {
       options.tags,
       this.fog,
       this.banner,
+      this.surgeBanner,
       this.action,
       el(
         "div",
@@ -251,6 +270,7 @@ export class Hud {
           { class: "hud-coins" },
           el("span", { class: "sr-only" }, "Cab Coins"),
           this.coins,
+          this.boostBadge,
         ),
         this.stats,
       ),
@@ -277,7 +297,10 @@ export class Hud {
     this.action.hidden = !frame.onShift;
     setText(this.timer, formatClock(frame.timeLeft));
     setText(this.timerLabel, frame.lastFare ? "Last fare" : "Time");
-    this.timerPanel.classList.toggle("is-low", frame.onShift && frame.timeLeft <= LOW_TIME);
+    this.timerPanel.classList.toggle(
+      "is-low",
+      frame.onShift && frame.timeLeft <= PANIC_ENTER_SECONDS,
+    );
     this.timerPanel.classList.toggle("is-last-fare", frame.lastFare);
     if (frame.lastFare && !this.lastFareShown) this.toast("Time's up · finish this fare", "info");
     this.lastFareShown = frame.lastFare;
@@ -304,8 +327,26 @@ export class Hud {
     this.renderCombo();
     this.fog.hidden = !frame.fogged;
     this.minimap.hidden = frame.fogged;
-    this.speedLines.style.setProperty("--lines", frame.speedLines.toFixed(2));
-    this.speedLines.classList.toggle("is-boost", frame.boost);
+    const speedLinesShown = frame.speedLines > 0;
+    this.speedLines.hidden = !speedLinesShown;
+    if (speedLinesShown) {
+      const lines = frame.speedLines.toFixed(2);
+      if (lines !== this.lastSpeedLines) {
+        this.lastSpeedLines = lines;
+        this.speedLines.style.setProperty("--lines", lines);
+      }
+      this.speedLines.classList.toggle("is-boost", frame.boost);
+    }
+    this.surgeBanner.hidden = !frame.surge;
+    if (frame.surge) {
+      setText(
+        this.surgeBanner,
+        `⚡ 2× SURGE · ${frame.surge.landmark} · ${Math.max(1, Math.ceil(frame.surge.timeLeft))}s`,
+      );
+    }
+    const boostShifts = frame.coinBoost ?? 0;
+    this.boostBadge.hidden = boostShifts <= 0;
+    if (boostShifts > 0) setText(this.boostBadge, `2× (${boostShifts})`);
   }
 
   setMaxMph(maxMph: number): void {
@@ -330,7 +371,13 @@ export class Hud {
   }
 
   anchor(x: number, y: number): void {
-    this.bursts.style.transform = `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px)`;
+    this.anchorX = x;
+    this.anchorY = y;
+    if (this.bursts.childElementCount === 0) return;
+    const transform = `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px)`;
+    if (transform === this.lastBurstTransform) return;
+    this.lastBurstTransform = transform;
+    this.bursts.style.transform = transform;
   }
 
   flashItem(): void {
@@ -392,6 +439,11 @@ export class Hud {
       ),
     );
     this.bursts.replaceChildren(burst);
+    const transform = `translate(${this.anchorX.toFixed(0)}px, ${this.anchorY.toFixed(0)}px)`;
+    if (transform !== this.lastBurstTransform) {
+      this.lastBurstTransform = transform;
+      this.bursts.style.transform = transform;
+    }
     setTimeout(() => burst.remove(), BURST_MS);
   }
 
@@ -430,7 +482,11 @@ export class Hud {
   private renderNitro(nitro: NitroView | undefined): void {
     this.nitro.hidden = !nitro;
     if (!nitro) return;
-    this.nitroFill.style.setProperty("transform", `scaleX(${nitro.shown.toFixed(3)})`);
+    const transform = `scaleX(${nitro.shown.toFixed(3)})`;
+    if (transform !== this.lastNitroTransform) {
+      this.lastNitroTransform = transform;
+      this.nitroFill.style.setProperty("transform", transform);
+    }
     this.nitro.classList.toggle("is-low", !nitro.ready);
     this.nitro.classList.toggle("is-burning", nitro.boosting);
     if (nitro.refilled) restart(this.nitro, "is-refill");
@@ -450,7 +506,11 @@ export class Hud {
     setText(this.missionCount, mission.count);
     setText(this.missionReward, mission.reward);
     setText(this.missionSpoken, mission.spoken);
-    this.missionFill.style.transform = `scaleX(${mission.fraction.toFixed(3)})`;
+    const transform = `scaleX(${mission.fraction.toFixed(3)})`;
+    if (transform !== this.lastMissionTransform) {
+      this.lastMissionTransform = transform;
+      this.missionFill.style.transform = transform;
+    }
     this.mission.classList.toggle("is-done", mission.done);
     if (this.missionProgress >= 0 && mission.progress > this.missionProgress) {
       restart(this.mission, "is-bump");
@@ -461,15 +521,29 @@ export class Hud {
   private renderFare(fare: HudFrame["fare"]): void {
     this.fareMeter.hidden = !fare;
     if (!fare) {
-      delete this.fareMeter.dataset.passenger;
+      if (this.lastFarePassenger !== undefined) {
+        this.lastFarePassenger = undefined;
+        delete this.fareMeter.dataset.passenger;
+      }
       return;
     }
     const share = fare.timeLimit > 0 ? Math.max(0, fare.timeLeft / fare.timeLimit) : 0;
-    this.fareFill.style.transform = `scaleX(${share.toFixed(3)})`;
+    const transform = `scaleX(${share.toFixed(3)})`;
+    if (transform !== this.lastFareTransform) {
+      this.lastFareTransform = transform;
+      this.fareFill.style.transform = transform;
+    }
     setText(this.fareTime, formatClock(fare.timeLeft));
     setText(this.fareRating, fare.rating);
-    this.fareMeter.dataset.rating = fare.rating.toLowerCase();
-    this.fareMeter.dataset.passenger = fare.passenger;
+    const rating = fare.rating.toLowerCase();
+    if (rating !== this.lastFareRating) {
+      this.lastFareRating = rating;
+      this.fareMeter.dataset.rating = rating;
+    }
+    if (fare.passenger !== this.lastFarePassenger) {
+      this.lastFarePassenger = fare.passenger;
+      this.fareMeter.dataset.passenger = fare.passenger;
+    }
     setText(this.fareKind, fare.label);
     this.fareKind.hidden = fare.label === "";
     setText(this.fareReadout, fare.readout ?? "");
@@ -486,7 +560,10 @@ export class Hud {
     const passenger = objective.kind === "deliver" ? name : undefined;
     setText(this.passengerName, passenger ?? "");
     this.passengerName.hidden = passenger === undefined;
-    this.objectiveChip.dataset.kind = objective.kind;
+    if (objective.kind !== this.lastObjectiveKind) {
+      this.lastObjectiveKind = objective.kind;
+      this.objectiveChip.dataset.kind = objective.kind;
+    }
     const avatarColor = objective.kind === "deliver" ? (color ?? NO_FARE_COLOR) : undefined;
     if (avatarColor === this.objectiveColor) return;
     this.objectiveColor = avatarColor;

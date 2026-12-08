@@ -6,7 +6,7 @@ import { isOriginPattern } from "./http/origins.ts";
 const STRIPE_NEEDS_PUBLIC_URL = "PUBLIC_URL is required when Stripe is configured";
 const ADMIN_ID_RULE = "AD_ADMIN_IDS must list advertiser ids (UUIDs), comma-separated";
 const ORIGIN_RULE =
-  "CORS_ORIGINS must list origins like https://play.example.com or https://*.crazygames.com, comma-separated";
+  "CORS_ORIGINS must list origins like https://play.example.com or https://*.poki-gdn.com, comma-separated";
 
 const TRUST_PROXY_RULE =
   "TRUST_PROXY must be true, false, or comma-separated proxy IPs/CIDRs (Fastify ignores hop counts)";
@@ -61,11 +61,6 @@ const envSchema = z
           .union([z.boolean(), z.array(z.string().refine(isProxyAddress, TRUST_PROXY_RULE))])
           .optional(),
       )
-      .optional(),
-    CRAZYGAMES_GAME_ID: z
-      .string()
-      .trim()
-      .transform((value) => value || undefined)
       .optional(),
     WORLD_WORKERS: z
       .string()

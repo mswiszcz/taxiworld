@@ -120,10 +120,30 @@ export class Boarding {
     });
   }
 
-  poach(victim: number, attacker: number, customerId: number, time: number): void {
+  poach(victim: number, attacker: number, customerId: number, time: number, instant = false): void {
     const riders = this.riders.poach(victim, attacker, { customerId, tint: RIDER_TINT });
     const from = this.deps.cabPose(victim);
     if (!from) return;
+    if (instant) {
+      this.deps.swingDoor(attacker);
+      riders.forEach((rider, index) => {
+        this.jumpers.push({
+          customerId: rider.customerId,
+          from: [from.x, from.y],
+          to: () => {
+            const moving = this.deps.cabPose(attacker);
+            return moving && riderDoor(moving, 1);
+          },
+          started: time + index * RIDER_STAGGER,
+          seconds: BOARD_SECONDS,
+          height: JUMP_HEIGHT,
+          linger: 0,
+          tint: rider.tint,
+          transfer: "board",
+        });
+      });
+      return;
+    }
     const to = this.deps.cabPose(attacker);
     const dx = (to?.x ?? from.x + 1) - from.x;
     const dy = (to?.y ?? from.y) - from.y;

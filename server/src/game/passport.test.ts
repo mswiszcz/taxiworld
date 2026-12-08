@@ -133,9 +133,6 @@ describe("passport", () => {
       park(poacher, [-4.3, 0]);
       poacher.car.vx = 15;
       const [poach] = ofKind(sim.step(), "poach");
-      const customer = sim.customers.all.find((c) => c.id === poach!.customerId)!;
-      park(poacher, [customer.position[0] + 3, customer.position[1]]);
-      sim.step();
       expect(poacher.fare?.customerId).toBe(poach!.customerId);
       aimAt(poacher, TOWER, NORMAL);
       expect(ofKind(deliver(sim, poacher), "dropoff")[0]).toMatchObject({ stamp: "stamp" });

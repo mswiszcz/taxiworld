@@ -4,7 +4,7 @@ Spec: [[2026-12-03-poki-design]]. Integration branch `feat/crazygames` (worktree
 
 ## Decisions
 
-See the spec. The pitfalls are the same as [[crazygames#Pitfalls (paste into every brief)]].
+See the spec. The pitfalls are the same as in the CrazyGames ledger (deleted with the dropped CrazyGames build).
 
 ## Tasks
 

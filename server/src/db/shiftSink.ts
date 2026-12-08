@@ -6,6 +6,7 @@ import {
   type CityId,
 } from "@taxiworld/shared";
 import type { Pool } from "pg";
+import type { AdPerksStore } from "../game/adPerksStore.ts";
 import { shiftWalletRef, type ShiftOutcome, type ShiftSink } from "../game/progress.ts";
 import { ChallengeRepository } from "./challenges.ts";
 import { MetricsRepository } from "./metrics.ts";
@@ -36,6 +37,7 @@ export class DatabaseShiftSink implements ShiftSink {
     private readonly pool: Pool,
     private readonly log: SinkLogger,
     private readonly pages: PassportPages,
+    private readonly adPerks?: Pick<AdPerksStore, "consumeCoinBoost">,
   ) {
     this.shifts = new ShiftRepository(pool);
     this.metrics = new MetricsRepository(pool);
@@ -99,6 +101,25 @@ export class DatabaseShiftSink implements ShiftSink {
     const earned = outcome.walletEarned + outcome.payout;
     if (earned > 0) {
       await this.wallet.credit(client, outcome.ownerId, earned, "shift", shiftWalletRef(outcome));
+    }
+    if (outcome.firstShiftBonus && outcome.firstShiftBonus > 0) {
+      await this.wallet.credit(
+        client,
+        outcome.ownerId,
+        outcome.firstShiftBonus,
+        "firstShift",
+        "first-shift",
+      );
+    }
+    if (outcome.coinBoostBonus && outcome.coinBoostBonus > 0) {
+      const credited = await this.wallet.credit(
+        client,
+        outcome.ownerId,
+        outcome.coinBoostBonus,
+        "coinBoost",
+        shiftWalletRef(outcome),
+      );
+      if (credited) void this.adPerks?.consumeCoinBoost(outcome.ownerId).catch(() => undefined);
     }
     for (const period of PERIODS) {
       const key = periodKey(period, outcome.playedAt);

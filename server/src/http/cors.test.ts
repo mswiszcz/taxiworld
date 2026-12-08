@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { buildTestApp } from "../test/app.ts";
 import { startTestDatabase, type TestDatabase } from "../test/database.ts";
 
-const ALLOWED = "https://www.crazygames.com";
+const ALLOWED = "https://www.poki-gdn.com";
 const FOREIGN = "https://evil.example.com";
 const CREATIVE = "/api/ads/creatives/parody-crack-on-wide.webp";
 
@@ -41,7 +41,7 @@ function preflight(origin: string) {
 
 describe("CORS", () => {
   describe("with allowed origins", () => {
-    beforeEach(async () => start(["https://*.crazygames.com"]));
+    beforeEach(async () => start(["https://*.poki-gdn.com"]));
 
     it("answers a preflight from an allowed origin", async () => {
       const response = await preflight(ALLOWED);

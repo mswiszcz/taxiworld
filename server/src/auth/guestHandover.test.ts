@@ -7,6 +7,7 @@ import { SchoolRepository } from "../db/school.ts";
 import { inTransaction } from "../db/transaction.ts";
 import { UserRepository } from "../db/users.ts";
 import { WalletRepository } from "../db/wallet.ts";
+import { WheelRepository } from "../db/wheel.ts";
 import { startTestDatabase, type TestDatabase } from "../test/database.ts";
 import { handOverGuest } from "./guestHandover.ts";
 
@@ -30,7 +31,7 @@ beforeEach(async () => {
   wallet = new WalletRepository(database.pool);
   school = new SchoolRepository(database.pool);
   loadouts = new LoadoutRepository(database.pool);
-  userId = (await users.create("school_grad", null))!.id;
+  userId = (await users.create("school_grad", "hash"))!.id;
 });
 
 async function earn(ownerId: string, stars: number): Promise<void> {
@@ -57,6 +58,7 @@ function handOver(): Promise<void> {
         school,
         passport: new PassportRepository(database.pool),
         loadouts,
+        wheel: new WheelRepository(database.pool),
       },
       GUEST,
       userId,
@@ -177,6 +179,18 @@ describe("handing over a guest's loadout", () => {
       expect(guest).toMatchObject({ cosmetics: {}, plate: null, persona: null });
       expect(guest.tuning.cabbie).toEqual({});
       expect(guest.parts.cabbie).toEqual({});
+    });
+  });
+
+  it("merges daily wheel spins from guest to account", async () => {
+    const wheel = new WheelRepository(database.pool);
+    await wheel.consumeSpin(database.pool, GUEST, "2026-12-07", "free");
+    await wheel.consumeSpin(database.pool, GUEST, "2026-12-07", "ad");
+    await wheel.consumeSpin(database.pool, userId, "2026-12-07", "ad");
+    await handOver();
+    expect(await wheel.state(userId, "2026-12-07")).toEqual({
+      freeAvailable: false,
+      adSpinsLeft: 1,
     });
   });
 });

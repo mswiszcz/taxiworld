@@ -13,7 +13,10 @@ aliases:
 
 # Poki
 
-The Poki build is the same codebase as the web game, built in its own mode and uploaded to Poki for Developers (P4D) for the Player Fit and Web Fit tests. It runs in an iframe on Poki's domain and talks to **our** server over HTTPS and WebSocket, like the [[CrazyGames]] build. Poki players are guests with generated names. Billboards show fictional parody brands ([[Parody Ads]]), never paid ads or our own promos.
+The Poki build is the same codebase as the web game, built in its own mode and uploaded to Poki for Developers (P4D) for the Player Fit and Web Fit tests. Poki is the only portal build. It runs in an iframe on Poki's domain and talks to **our** server over HTTPS and WebSocket, so the server is public and allows Poki's origins. Poki players are guests with generated names. Billboards show fictional parody brands ([[Parody Ads]]), never paid ads or our own promos.
+
+> [!note] Not the advertiser portal
+> The [[Portal]] is the web app advertisers use. On this page "portal build" means the Poki build, and "portal embed" means a WebSocket opened from a page on an origin listed in `CORS_ORIGINS`.
 
 Design decisions: `docs/superpowers/specs/2026-12-03-poki-design.md`. The SDK digest: `docs/superpowers/specs/2026-12-03-poki-sdk-reference.md`.
 
@@ -25,8 +28,8 @@ VITE_SERVER_URL=https://play.example.com npm run build:poki
 
 The root script (`package.json`) runs two steps:
 
-1. `npm run build -w client -- --mode poki`: `client/vite.config.ts` treats every mode listed in `PORTALS` (`crazygames`, `poki`) as a portal build. It sets `base: "./"`, `outDir: "dist-poki"`, and bakes in `VITE_PLATFORM=poki` and `VITE_SERVER_URL`. The build fails with a message when `VITE_SERVER_URL` is empty.
-2. `node tools/crazygames/package.ts poki`: zips `client/dist-poki` into `dist/taxiworld-poki.zip` with `index.html` at the zip root, then prints the file count, unpacked bytes and zipped bytes. The script takes the target (`crazygames` or `poki`). Only the `crazygames` target checks the CrazyGames upload limits; Poki publishes none.
+1. `npm run build -w client -- --mode poki`: in mode `poki`, `client/vite.config.ts` sets `base: "./"` (relative paths only), `outDir: "dist-poki"`, and bakes in `VITE_PLATFORM=poki` and `VITE_SERVER_URL` (trailing slashes dropped). The build fails with a message when `VITE_SERVER_URL` is empty; the dev server does not check it. The default mode is the web build: `base: "/"`, `dist`, platform `web`.
+2. `node tools/poki/package.ts`: zips `client/dist-poki` into `dist/taxiworld-poki.zip` with `index.html` at the zip root (uses the system `zip` command), then prints the file count, unpacked bytes and zipped bytes. It takes no argument and checks no size limits; Poki publishes none.
 
 The web build contains no Poki SDK code. The Poki adapter is a dynamic import behind `VITE_PLATFORM === "poki"`, and the SDK script is injected at runtime, never written into `index.html`.
 
@@ -35,26 +38,26 @@ The web build contains no Poki SDK code. The Poki adapter is a dynamic import be
 
 ## Settings
 
-| Setting           | Where            | Meaning                                                                                                                                                                                        |
-| ----------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `VITE_SERVER_URL` | client build env | Absolute origin of the game server. Required by `build:poki`.                                                                                                                                  |
-| `CORS_ORIGINS`    | server env       | Add `https://*.poki-gdn.com,https://*.gdn.poki.com` (Poki's game hosts, taken from SDK code and not verified). Add `https://inspector-uploads.poki-user-content.com` to test in the Inspector. |
-| `TRUST_PROXY`     | server env       | As for CrazyGames ([[CrazyGames#Settings]]).                                                                                                                                                   |
-| `PUBLIC_URL`      | server env       | As for CrazyGames.                                                                                                                                                                             |
+| Setting           | Where            | Meaning                                                                                                                                                                                                                               |
+| ----------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VITE_SERVER_URL` | client build env | Absolute origin of the game server. Required by `build:poki`.                                                                                                                                                                         |
+| `CORS_ORIGINS`    | server env       | Add `https://*.poki-gdn.com,https://*.gdn.poki.com` (Poki's game hosts, taken from SDK code and not verified). Add `https://inspector-uploads.poki-user-content.com` to test in the Inspector. Pattern rules: [[Server#Environment]]. |
+| `TRUST_PROXY`     | server env       | Set it behind a reverse proxy, or every rate limit keys on the proxy's address ([[Server#Environment]]).                                                                                                                              |
+| `PUBLIC_URL`      | server env       | The server's own origin for the WebSocket origin check. Set it when `Host` can differ from it, so the server does not mistake its own origin for a portal ([[Server#WebSocket origins]]).                                             |
 
 Poki needs no server key. Poki sign-in needs a team API key that only an account manager hands out, so it waits for a deal.
 
 ## Platform seam
 
-The Poki build plugs into the same `Platform` interface as CrazyGames ([[Client#Platform]], [[CrazyGames#Platform seam]]).
+The Poki build plugs into the `Platform` interface ([[Client#Platform]]), so no other module touches `window.PokiSDK`. `PlatformId` is `web` or `poki`. `index.ts` holds `platform` (it starts as `webPlatform`) and `initPlatform()`, which swaps it in the poki build only, through a dynamic import.
 
-| File              | Role                                                                                                                                                      |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `poki.ts`         | Loads `https://game-cdn.poki.com/scripts/v2/poki-sdk.js`, awaits `PokiSDK.init()`, and builds the platform.                                               |
-| `pokiPlatform.ts` | `pokiPlatform(sdk, fallback)`: maps the `Platform` calls onto the SDK. A call that throws or rejects is ignored.                                          |
-| `pokiSdk.d.ts`    | Hand-written types for the SDK methods we call.                                                                                                           |
-| `portalBoot.ts`   | `injectScript` and `bootPortal`, shared with `crazygames.ts`: the init timeout and the fallback to the offline portal.                                    |
-| `sdkCalls.ts`     | `attempt`, `attemptAsync` and `toggle`, shared with `sdkPlatform.ts` (CrazyGames). `toggle` drops a repeated start or stop, so gameplay events alternate. |
+| File              | Role                                                                                                                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `poki.ts`         | Loads `https://game-cdn.poki.com/scripts/v2/poki-sdk.js`, awaits `PokiSDK.init()`, and builds the platform.                                 |
+| `pokiPlatform.ts` | `pokiPlatform(sdk, fallback)`: maps the `Platform` calls onto the SDK, and holds `AD_TIMEOUT_MS`. A call that throws or rejects is ignored. |
+| `pokiSdk.d.ts`    | Hand-written types for the SDK methods we call.                                                                                             |
+| `portalBoot.ts`   | `injectScript` and `bootPortal`: the init timeout and the fallback to the offline portal.                                                   |
+| `sdkCalls.ts`     | `attempt`, `attemptAsync` and `toggle`. `toggle` drops a repeated start or stop, so gameplay events alternate.                              |
 
 Loading:
 
@@ -66,19 +69,16 @@ Behaviour on the `poki` platform:
 
 | Concern             | Behaviour                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Loading             | `loadingStop` sends `gameLoadingFinished()` once per page load. Later matches (party rounds) do not send it again. `loadingStart` does nothing.                                                                                                                                                                                                                                                                                                                                                               |
+| Loading             | `loadingStop` sends `gameLoadingFinished()` once per page load. Later matches (party rounds) do not send it again.                                                                                                                                                                                                                                                                                                                                                                                            |
 | Gameplay            | `gameplayStart` / `gameplayStop`, each dropped when already in that state. The SDK ignores all events after about 10 rapid misfires, so they never fire twice in a row.                                                                                                                                                                                                                                                                                                                                       |
-| Mute                | Poki has no mute setting, so `muted` is false. A running ad mutes the game.                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Midgame             | `midgameAt: "nextShift"`: `commercialBreak()` when the player starts the next shift (**Next shift**, Enter or the start prompt), before `startShift` is sent; in a party, when the between-rounds interlude starts and when the player goes back to the room after results. Never during a round. The results card and the party podium show at once. No break before the first `gameplayStart` of the page (no preroll, so C2P is not hurt). No cooldown: Poki decides when an ad plays. See [[#Ad timing]]. |
 | Rewarded            | `rewardedBreak()` resolves the reward boolean. No reward unless it resolves true.                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Ad mute and overlay | The ad mute starts **before** the request (Poki's `onStart` callback may never run) and ends when the promise settles. The ad blocker overlay blocks input for the same span.                                                                                                                                                                                                                                                                                                                                 |
+| Ad mute and overlay | Poki has no mute setting of its own; only the player's toggle and a running ad mute the game. The ad mute starts **before** the request (Poki's `onStart` callback may never run) and ends when the promise settles. The ad blocker overlay blocks input for the same span.                                                                                                                                                                                                                                   |
 | Stuck ads           | A break that has not settled after 60 s (`AD_TIMEOUT_MS`) is given up. A second request while one runs resolves at once with no ad.                                                                                                                                                                                                                                                                                                                                                                           |
 | `adsAvailable`      | True when the SDK initialised. `isAdBlocked()` is unreliable, so it is not used. An ad blocker shows up as rewarded resolving false ("No ad available right now").                                                                                                                                                                                                                                                                                                                                            |
-| Banners             | None. `bannerSlot` only builds banner elements on the crazygames platform, so the Poki build has no banner slots at all.                                                                                                                                                                                                                                                                                                                                                                                      |
-| Accounts            | `accountsAvailable` and `allowsOwnAccounts` are false. Every player is a guest with a generated cab name, and there is no register, login or logout UI.                                                                                                                                                                                                                                                                                                                                                       |
+| Accounts            | `allowsOwnAccounts` is false. Every player is a guest with a generated cab name, and there is no register, login or logout UI.                                                                                                                                                                                                                                                                                                                                                                                |
 | Invites             | `inviteLink(code)` is `shareableURL({ party: code })` (it also rewrites the poki.com address bar). `null` if it rejects: the room then shows only the code.                                                                                                                                                                                                                                                                                                                                                   |
-| Joining by invite   | At boot `getURLParam("party")` (Poki forwards `?gdparty=` from the poki.com URL) opens that party. No join listener and no instant multiplayer.                                                                                                                                                                                                                                                                                                                                                               |
-| Rooms               | `updateRoom` and `leftRoom` do nothing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Joining by invite   | At boot `getURLParam("party")` (Poki forwards `?gdparty=` from the poki.com URL) opens that party.                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Touch               | `getDeviceInfo().category` is `mobile` or `tablet` → touch controls; `desktop` → keyboard. Falls back to the web detection if the call throws.                                                                                                                                                                                                                                                                                                                                                                |
 | Fullscreen          | Never requested (`ownsFullscreen`). Poki's page has its own.                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Billboards          | `billboards: "parody"`: every slot shows a parody creative of its kind ([[Advertising#Billboard modes]]). Nothing is reported as `adsLoaded`.                                                                                                                                                                                                                                                                                                                                                                 |
@@ -87,9 +87,9 @@ Behaviour on the `poki` platform:
 
 ### Ad timing
 
-Each portal has its own rule for when a midgame may run, so the platform says when: `platform.midgameAt` (`shiftEnd` on CrazyGames, `nextShift` on Poki). `midgameDue(midgameAt, moment)` (`client/src/game/midgame.ts`) is the pure decision, and `midgameThen(moment, show)` (`client/src/ui/adBreak.ts`) asks it at five moments:
+The platform says when a midgame may run: `platform.midgameAt` is `nextShift` on Poki. The web platform's value is `shiftEnd`, which never shows an ad because web has none. `midgameDue(midgameAt, moment)` (`client/src/game/midgame.ts`) is the pure decision, and `midgameThen(moment, show)` (`client/src/ui/adBreak.ts`) asks it at five moments:
 
-| Moment           | Where                                                                          | `shiftEnd` (CrazyGames) | `nextShift` (Poki) |
+| Moment           | Where                                                                          | `shiftEnd` (web, no ad) | `nextShift` (Poki) |
 | ---------------- | ------------------------------------------------------------------------------ | ----------------------- | ------------------ |
 | `shiftEnd`       | `match.ts`, `shiftOver` before the results                                     | break                   | —                  |
 | `nextShift`      | `match.ts` `startShift`, before `startShift`                                   | —                       | break              |
@@ -97,13 +97,18 @@ Each portal has its own rule for when a midgame may run, so the platform says wh
 | `partyInterlude` | `partyFlow.ts`, when the phase turns to `interlude` (before round 2 and later) | —                       | break              |
 | `partyRoom`      | `partyFlow.ts` `backToRoom`, leaving the podium for the room                   | —                       | break              |
 
-While a break runs, the ad blocker overlay blocks input and gameplay stays stopped, as on CrazyGames ([[CrazyGames#SDK touch points]]). `startShift` is ignored while a break runs, so a double press cannot queue two breaks.
+While a break runs (`midgameThen`, `client/src/ui/adBreak.ts`), the ad blocker overlay (`.ad-blocker` in `client/src/styles.css`) covers the screen, `gameplayStop` runs, all key presses are swallowed, game commands are skipped and drive input is held at zero. `startShift` is ignored while a break runs, so a double press cannot queue two breaks.
 
 The party moments are `midgame` effects from the pure `PartyFlow`, which `PartySession` hands to `midgameThen`. A break never delays a round: the round's clock is the server's, so if an interlude ad is still running when the next round starts, the round mounts and starts behind the overlay, and the overlay goes away when the ad ends.
 
-### Double coins
+### Rewarded placements
 
-As on CrazyGames ([[CrazyGames#Double coins]]): the server puts `shiftOver.bonus` on a `poki` cab's public shift with earnings, the results card offers "Double coins", and `rewardedBreak()` resolving true unlocks `POST /api/wallet/ad-bonus`. A cab plays as `poki` only when its `hello` says so and its socket is a portal embed ([[Server#WebSocket origins]]).
+All rewarded buttons on Poki use the non-green `.btn-reward` amber-orange style with the `videoIcon`, keep the primary continue action equal/larger, show a neutral `"No ad available right now"` message when unfilled, and grant zero reward unless `rewardedBreak()` resolves `true`.
+
+1. **Double coins (Results Card):** The server puts `shiftOver.bonus` on a `poki` cab's public shift with earnings, the results card offers `"Double coins (+N)"` (goal-anchored with `"· Unlocks <Cab>!"` when doubling reaches the next unowned cab), and `rewardedBreak()` unlocks `POST /api/wallet/ad-bonus`. A cab plays as `poki` only when its `hello` says so and its socket is a portal embed ([[Server#WebSocket origins]]).
+2. **Free 1-Shift Test Drive (Garage Cabs picker & Results Card):** `rewardedBreak()` unlocks `POST /api/wallet/ad-test-drive` (Redis 10-minute permission for one unowned cab shift).
+3. **2× Cab Coins Booster (Garage home card):** `rewardedBreak()` unlocks `POST /api/wallet/ad-coin-boost` (+2 shifts of 2× coins; cosmetic currency only, zero pay-to-win).
+4. **Daily Mystery Wheel extra spins (Garage Mystery Wheel modal):** After the daily free spin (`GET /api/wheel`), up to 3 extra spins/day unlock via `rewardedBreak()` + `POST /api/wheel/spin` (`mode: "ad"`).
 
 ### Privacy
 
@@ -136,7 +141,8 @@ The SDK turns debug mode on by itself on `localhost`, `127.0.0.1` and `[::1]`, a
 
 - [ ] The server is public on **HTTPS**, with `/ws` on the same host.
 - [ ] `CORS_ORIGINS` includes `https://*.poki-gdn.com,https://*.gdn.poki.com` (and `https://inspector-uploads.poki-user-content.com` for the Inspector). Confirm the real `Origin` from the server logs on the first Inspector or Preview run.
-- [ ] `TRUST_PROXY` and `PUBLIC_URL` are set as for CrazyGames.
+- [ ] `TRUST_PROXY` is set when a reverse proxy is in front, and `PUBLIC_URL` is the server's own origin ([[#Settings]]).
+- [ ] `/health` answers 200 and `GET /api/cities/london` returns the city.
 - [ ] **External-request approval.** In P4D → the game → Settings → CSP, request our exact API origin (`https://<host>`) and WebSocket origin (`wss://<host>`), explaining: "multiplayer game server: game state over WebSocket, sessions, leaderboards, city data and billboard images over HTTPS". After approval, re-upload the build so the cache resets. The approval must be in place **before** Player Fit, or the 500 testers hit a blocked connection.
 
 ### Build and files
@@ -158,11 +164,11 @@ The SDK turns debug mode on by itself on `localhost`, `127.0.0.1` and `[::1]`, a
 - **Pointer lock and space-to-pause.** The game uses no pointer lock. The pause key is Esc or P, not Space.
 - **The shareable URL path is untested end to end.** `?gdparty=` forwarding into the iframe is read from SDK code. Verify it in Preview.
 - **Origins are unverified.** The Poki host wildcards come from SDK code.
-- **Ad bonus abuse is bounded, not prevented**, as on CrazyGames.
+- **Ad bonus abuse is bounded, not prevented.** The server cannot prove an ad was watched, and a non-browser client can forge the `Origin` header to look like a portal embed. The damage is one claim per shift and at most the shift's own earnings (`walletEarned + payout`), because the claim is single-use and keyed to the shift's ledger ref ([[Server#Ad bonus]]).
 
 ## Related
 
-- [[CrazyGames]] for the shared portal mechanics.
+- [[Server]] for the ad bonus, WebSocket origins and CORS.
 - [[Client]] for the platform seam.
 - [[Advertising]] for billboard modes.
 - [[Parody Ads]] for the creatives.

@@ -164,3 +164,48 @@ describe("POST /api/wallet/ad-bonus", () => {
     });
   });
 });
+
+describe("rewarded ad perks routes", () => {
+  it("grants and peeks a test drive for a paid unowned cab", async () => {
+    const { token } = await registerUser(app);
+    const freeRes = await app.inject({
+      method: "POST",
+      url: "/api/wallet/ad-test-drive",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { car: "cabbie" },
+    });
+    expect(freeRes.statusCode).toBe(400);
+
+    const grant = await app.inject({
+      method: "POST",
+      url: "/api/wallet/ad-test-drive",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { car: "pickup" },
+    });
+    expect(grant.statusCode).toBe(200);
+    expect(grant.json()).toMatchObject({ car: "pickup" });
+
+    const perks = await app.inject({
+      url: "/api/wallet/perks",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(perks.json()).toEqual({ coinBoostShifts: 0, testDriveCar: "pickup" });
+  });
+
+  it("grants 2x coin boost shifts", async () => {
+    const { token } = await registerUser(app);
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/wallet/ad-coin-boost",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ shiftsLeft: 2 });
+
+    const perks = await app.inject({
+      url: "/api/wallet/perks",
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(perks.json()).toEqual({ coinBoostShifts: 2, testDriveCar: null });
+  });
+});

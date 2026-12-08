@@ -71,7 +71,7 @@ export const partySettingsSchema = z
     path: ["maps"],
   }) satisfies z.ZodType<PartySettings>;
 
-export const PLATFORMS = ["web", "crazygames", "poki"] as const;
+export const PLATFORMS = ["web", "poki"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
 const helloFields = {
@@ -204,6 +204,7 @@ export interface CustomerView {
   destination: number;
   passenger: PassengerKind;
   stops: number;
+  surge?: boolean;
 }
 
 export interface ParcelView {
@@ -242,6 +243,11 @@ export interface CrownView {
   y: number;
 }
 
+export interface SurgeView {
+  landmark: number;
+  remaining: number;
+}
+
 export interface SelfState {
   net: number;
   timeLeft: number;
@@ -269,6 +275,9 @@ export interface SelfState {
   nitro: number;
   boosting: boolean;
   wallet: number;
+  combo?: number;
+  revengeTarget?: number | null;
+  coinBoost?: number;
   mission: null | {
     id: string;
     text: string;
@@ -290,6 +299,7 @@ export interface Snapshot {
   coins: CoinGroupView[];
   board: BoardEntry[];
   crown: CrownView | null;
+  surge?: SurgeView | null;
   self: SelfState;
 }
 
@@ -311,6 +321,7 @@ export type TrafficTuple =
 
 const TRAFFIC_KNOCKED = 1;
 const TRAFFIC_DECK = 2;
+const CUSTOMER_SURGE = 1;
 export type CustomerTuple =
   | [id: number, x: number, y: number, color: number, destination: number]
   | [
@@ -321,6 +332,16 @@ export type CustomerTuple =
       destination: number,
       passenger: number,
       stops: number,
+    ]
+  | [
+      id: number,
+      x: number,
+      y: number,
+      color: number,
+      destination: number,
+      passenger: number,
+      stops: number,
+      flags: number,
     ];
 export type ParcelTuple = [id: number, x: number, y: number];
 export type SlickTuple = [id: number, x: number, y: number, remaining: number];
@@ -328,6 +349,7 @@ export type PigeonTuple = [id: number, x: number, y: number, target: number];
 export type CoinTuple = [site: number, mask: number];
 export type BoardTuple = [net: number, money: number];
 export type CrownTuple = [net: number, x: number, y: number];
+export type SurgeTuple = [landmark: number, remaining: number];
 
 export interface SnapshotMessage {
   t: "snapshot";
@@ -341,6 +363,7 @@ export interface SnapshotMessage {
   m: CoinTuple[];
   b: BoardTuple[];
   w: CrownTuple | null;
+  z?: SurgeTuple | null;
   s: SelfState;
 }
 
@@ -433,8 +456,14 @@ export function encodeCustomer(customer: CustomerView): CustomerTuple {
     CUSTOMER_COLORS.indexOf(customer.color),
     customer.destination,
   ];
-  if (customer.passenger === "regular" && customer.stops === 1) return base;
-  return [...base, PASSENGER_KINDS.indexOf(customer.passenger), customer.stops];
+  const flags = customer.surge ? CUSTOMER_SURGE : 0;
+  if (flags === 0 && customer.passenger === "regular" && customer.stops === 1) return base;
+  const withKind: [number, number, number, number, number, number, number] = [
+    ...base,
+    PASSENGER_KINDS.indexOf(customer.passenger),
+    customer.stops,
+  ];
+  return flags === 0 ? withKind : [...withKind, flags];
 }
 
 export function encodeParcel(parcel: ParcelView): ParcelTuple {
@@ -481,6 +510,12 @@ export function encodeSnapshot(snapshot: Snapshot): SnapshotMessage {
     m: snapshot.coins.map(encodeCoins),
     b: snapshot.board.map((entry) => [entry.net, entry.money]),
     w: snapshot.crown && [snapshot.crown.net, cm(snapshot.crown.x), cm(snapshot.crown.y)],
+    ...(snapshot.surge !== undefined && {
+      z: snapshot.surge && [
+        snapshot.surge.landmark,
+        Math.round(snapshot.surge.remaining * 10) / 10,
+      ],
+    }),
     s: encodeSelf(snapshot.self),
   };
 }
@@ -498,7 +533,7 @@ export function decodeSnapshot(message: SnapshotMessage): Snapshot {
       knocked: (flags & TRAFFIC_KNOCKED) !== 0,
       deck: (flags & TRAFFIC_DECK) !== 0,
     })),
-    customers: message.u.map(([id, x, y, color, destination, passenger, stops]) => ({
+    customers: message.u.map(([id, x, y, color, destination, passenger, stops, flags = 0]) => ({
       id,
       x,
       y,
@@ -506,6 +541,7 @@ export function decodeSnapshot(message: SnapshotMessage): Snapshot {
       destination,
       passenger: PASSENGER_KINDS[passenger ?? 0] ?? "regular",
       stops: stops ?? 1,
+      ...((flags & CUSTOMER_SURGE) !== 0 && { surge: true }),
     })),
     parcels: message.p.map(([id, x, y]) => ({ id, x, y })),
     slicks: message.o.map(([id, x, y, remaining]) => ({ id, x, y, remaining })),
@@ -513,6 +549,7 @@ export function decodeSnapshot(message: SnapshotMessage): Snapshot {
     coins: message.m.map(([site, mask]) => ({ site, mask })),
     board: message.b.map(([net, money]) => ({ net, money })),
     crown: message.w && { net: message.w[0], x: message.w[1], y: message.w[2] },
+    surge: message.z ? { landmark: message.z[0], remaining: message.z[1] } : null,
     self: message.s,
   };
 }
@@ -536,6 +573,8 @@ export type GameEvent =
       landmark: number;
       stamp: StampKind | null;
       stampCoins: number;
+      comboMult?: number;
+      surge?: boolean;
     }
   | { kind: "scare"; net: number; bonus: number }
   | { kind: "sight"; net: number; landmark: number; amount: number; bonus: number }
@@ -550,6 +589,8 @@ export type GameEvent =
       tip: number;
       bounty: number;
       cause: "ram" | "pigeon";
+      instant?: boolean;
+      revenge?: number;
     }
   | { kind: "parcel"; net: number; item: ItemId }
   | { kind: "itemUsed"; net: number; item: ItemId }
@@ -569,6 +610,9 @@ export type GameEvent =
       payout: number;
       walletEarned: number;
       bonus?: string;
+      firstShiftBonus?: number;
+      coinBoostBonus?: number;
+      testDrive?: boolean;
     }
   | { kind: "propBroken"; net: number; prop: number }
   | { kind: "propRestored"; prop: number }

@@ -9,8 +9,8 @@ export const RECONNECT_GRACE_SECONDS = 10;
 export const INTEREST_RADIUS = 250;
 export const LIVE_BOARD_SIZE = 5;
 
-export const FIRST_SHIFT_SECONDS = 210;
-export const NEXT_SHIFT_SECONDS = 180;
+export const FIRST_SHIFT_SECONDS = 90;
+export const NEXT_SHIFT_SECONDS = 90;
 export const SPLASH_PENALTY_SECONDS = 3;
 export const DEEP_WATER_M2 = 2000;
 export const TRAFFIC_MAX_CARS = 800;
@@ -28,12 +28,12 @@ export const TRAFFIC_FLING = { base: 1.3, perKick: 0.06, maxSpeed: 45 } as const
 
 export const PICKUP_RADIUS = 9;
 export const DROPOFF_RADIUS = 14;
-export const STOPPED_SPEED = 2.5;
+export const STOPPED_SPEED = 4.5;
 
 export const FARE_BASE = 5;
 export const FARE_PER_METER = 0.02;
 
-export const TIME_BONUS = { speedy: 7.5, normal: 3, slow: 0 } as const;
+export const TIME_BONUS = { speedy: 12, normal: 6, slow: 2 } as const;
 export type FareRating = keyof typeof TIME_BONUS;
 
 export const CUSTOMER_TIERS = [
@@ -68,10 +68,24 @@ export const TIPS = {
   nearMiss: { label: "Close Shave", amount: 2, distance: 1.5, minSpeed: 15 },
   air: { label: "Air Time", amount: 1.5, minAirSeconds: 0.5 },
   smash: { label: "Smash", amount: 0.5 },
-  poach: { label: "Poach", amount: 3 },
+  poach: { label: "Poach", amount: 10 },
   shortcut: { label: "Shortcut", amount: 4 },
 } as const;
 export type TipKind = keyof typeof TIPS;
+
+export const FARE_COMBO = {
+  step: 0.15,
+  maxMultiplier: 2.5,
+} as const;
+
+export const SURGE = {
+  intervalSeconds: 75,
+  durationSeconds: 45,
+  radius: 120,
+  fareMultiplier: 2,
+  spawnShare: 0.6,
+  botPullRadius: 400,
+} as const;
 
 export const POACH = {
   minClosingSpeed: 12,
@@ -80,6 +94,8 @@ export const POACH = {
   jumpOutDistance: 4,
   prioritySeconds: 1.5,
   crownBounty: 10,
+  revengeBounty: 25,
+  revengeWindowSeconds: 45,
   botCooldownSeconds: 30,
 } as const;
 
@@ -164,14 +180,30 @@ export const CAB_TIERS = [
 export type CabTier = (typeof CAB_TIERS)[number]["tier"];
 
 export const LICENCE_GRADES = [
-  { grade: "S", minMoney: 1175 },
-  { grade: "A", minMoney: 775 },
-  { grade: "B", minMoney: 550 },
-  { grade: "C", minMoney: 300 },
-  { grade: "D", minMoney: 150 },
+  { grade: "S", minMoney: 600 },
+  { grade: "A", minMoney: 400 },
+  { grade: "B", minMoney: 275 },
+  { grade: "C", minMoney: 150 },
+  { grade: "D", minMoney: 75 },
   { grade: "E", minMoney: 0 },
 ] as const;
 export type LicenceGrade = (typeof LICENCE_GRADES)[number]["grade"];
+
+export function nextLicenceGrade(
+  money: number,
+): { grade: LicenceGrade; remaining: number; floor: number; target: number } | null {
+  const currentIndex = LICENCE_GRADES.findIndex((entry) => money >= entry.minMoney);
+  const resolvedIndex = currentIndex === -1 ? LICENCE_GRADES.length - 1 : currentIndex;
+  if (resolvedIndex === 0) return null;
+  const current = LICENCE_GRADES[resolvedIndex]!;
+  const next = LICENCE_GRADES[resolvedIndex - 1]!;
+  return {
+    grade: next.grade,
+    remaining: Math.max(0, Math.round((next.minMoney - money) * 100) / 100),
+    floor: current.minMoney,
+    target: next.minMoney,
+  };
+}
 
 export const PUBLIC_CITIES = ["london"] as const;
 export type PublicCityId = (typeof PUBLIC_CITIES)[number];
