@@ -900,7 +900,7 @@ The roster carries each cab's effective build as a short string (`RosterEntry.bu
 
 **Clips.** `audio/sfx.ts` holds the clip table: per event (`SfxId`) a list of variants, each a URL from `audio/sfx/*.mp3` (an eager `import.meta.glob` with `?url`) and a gain from the clip's measured LUFS and a target level. `ENGINE_LOOPS` adds the four Cruze engine loops with their RPM and `loopStart`/`loopEnd`.
 
-**Loading.** `sfxBank` (`SfxBank`) is one app-wide bank. The first `Sound` calls `warm()`; once the engine is ready (first gesture) the bank fetches every clip through `cachedMusic` (same IndexedDB cache as the music) and decodes it. A failed fetch or decode logs a warning and leaves that clip out. `MusicPlayer`'s prune keeps `SFX_URLS`.
+**Loading.** `sfxBank` (`SfxBank`) is one app-wide bank. `warm()` runs when the landing screen is shown (`landingShown` in `main.ts`, next to `music.warm("menu")`) and from every `Sound` constructor; only the first call counts. Once the engine is ready (first gesture) the bank fetches every clip through `cachedMusic` (same IndexedDB cache as the music) and decodes it. A failed fetch or decode logs a warning and leaves that clip out. `MusicPlayer`'s prune keeps `SFX_URLS`.
 
 **Playback.** Each effect asks the bank for a decoded variant at random, never the same one twice in a row when there are two or more. The clip plays on the `sfx` bus at its gain × the effect's strength. Until a clip is decoded, or when it failed, the effect plays its old synth sound; the door cues have no synth and stay silent. Coins set `playbackRate` to the streak pitch; wall, bump and splash use the ±8 % random pitch as `playbackRate`. The `classic` horn plays `horn-1` and ducks the music for the clip's length; other variants stay synthesised.
 

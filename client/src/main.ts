@@ -26,6 +26,7 @@ import {
 import { audioEngine } from "./audio/audioEngine.ts";
 import type { MusicScene } from "./audio/musicDirector.ts";
 import { music } from "./audio/musicPlayer.ts";
+import { sfxBank } from "./audio/sfx.ts";
 import { bootDestination, portalGuestName } from "./app/portalFlow.ts";
 import {
   loadLoadout,
@@ -132,6 +133,7 @@ function landingShown(refresh: () => void): void {
   refreshLanding = refresh;
   platform.loadingStop();
   music.warm("menu");
+  sfxBank.warm();
 }
 
 function expiredNotice(session: Session, again: string): string {
