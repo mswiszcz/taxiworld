@@ -8,7 +8,7 @@ import type { EdgeExposure } from "./exposure.ts";
 import type { Span } from "./quads.ts";
 import { gridTop, type StoreyGrid } from "./storeys.ts";
 
-export const PILASTER_WIDTH = 0.45;
+export const PILASTER_WIDTH = 0.28;
 
 const PLOT_FRONTAGE = 24;
 const COURSES = [0, 0.6, 1] as const;

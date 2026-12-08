@@ -1,24 +1,27 @@
-import type { Color } from "three";
+import { Color } from "three";
 import type { Vec2 } from "@taxiworld/shared";
 import { direction, lerp } from "../../cityMath.ts";
 import { edgeLayout } from "../../facadeAtlas.ts";
-import { WALL_SURFACE } from "../../facades.ts";
+import { KIND_SURFACE, type FacadeStyle, type WallSurface } from "../../facades.ts";
 import type { SliceEnvelope } from "../envelope.ts";
 import { PILASTER_WIDTH, type Joint } from "../plots.ts";
 import { PLAIN, boxQuads, planUv, type Quad } from "../quads.ts";
-import { CORNICE, ledgeLines } from "./ledges.ts";
+import { ledgeLines } from "./ledges.ts";
 import type { ShopFrontage } from "./shopLayout.ts";
 
-const PILASTER_DEPTH = CORNICE[1]![0];
+const PILASTER_DEPTH = 0.075;
+const RELIEF_SHADE = 0.85;
 const TOP_SHADE = 0.85;
 
 export function pilasterQuads(
   { ring, start, wallTop, attic, grid }: SliceEnvelope,
   joints: readonly Joint[],
   shopfronts: readonly ShopFrontage[],
-  color: Color,
+  style: FacadeStyle,
 ): Quad[] {
   const n = ring.length;
+  const color = new Color(style.wall).multiplyScalar(RELIEF_SHADE);
+  const surface = KIND_SURFACE[style.kind];
   const [shelf] = ledgeLines(grid, "shelf");
   const shelfTop = shelf
     ? shelf.height + Math.max(...shelf.profile.map(([, rise]) => rise))
@@ -52,9 +55,9 @@ export function pilasterQuads(
       high,
       start,
       color,
-      WALL_SURFACE.plain,
+      surface,
     );
-    return [...sides.slice(corner ? 1 : 0, -1), ...top(footprint, high, color)];
+    return [...sides.slice(corner ? 1 : 0, -1), ...top(footprint, high, color, surface)];
   });
 }
 
@@ -86,7 +89,12 @@ function mitred([cx, cy]: Vec2, incoming: Vec2, outgoing: Vec2, half: number): V
   ];
 }
 
-function top(footprint: readonly Vec2[], high: number, color: Color): Quad[] {
+function top(
+  footprint: readonly Vec2[],
+  high: number,
+  color: Color,
+  surface: WallSurface,
+): Quad[] {
   const shade = color.clone().multiplyScalar(TOP_SHADE);
   return footprint.slice(2).map((_, m) => {
     const corners = [footprint[0]!, footprint[m + 1]!, footprint[m + 2]!];
@@ -95,7 +103,7 @@ function top(footprint: readonly Vec2[], high: number, color: Color): Quad[] {
       uv: corners.map(planUv),
       color: shade,
       facade: PLAIN,
-      surface: WALL_SURFACE.plain,
+      surface,
     };
   });
 }
