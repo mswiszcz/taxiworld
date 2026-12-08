@@ -1,5 +1,7 @@
 import {
+  decodeHeights,
   encodeHeights,
+  pointInPolygon,
   type CityData,
   type LatLon,
   type Terrain,
@@ -87,4 +89,15 @@ export function flatTerrain(bounds: CityData["bounds"], cellSize = 8): Terrain {
     waterLevel: 0,
     heights: encodeHeights(new Float32Array(cols * rows)),
   };
+}
+
+export function waterTerrain(bounds: CityData["bounds"], water: Vec2[], level: number): Terrain {
+  const terrain = flatTerrain(bounds);
+  const heights = decodeHeights(terrain.heights);
+  heights.forEach((_, i) => {
+    const x = terrain.minX + (i % terrain.cols) * terrain.cellSize;
+    const y = terrain.minY + Math.floor(i / terrain.cols) * terrain.cellSize;
+    if (pointInPolygon(x, y, water)) heights[i] = level;
+  });
+  return { ...terrain, waterLevel: level, heights: encodeHeights(heights) };
 }

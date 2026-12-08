@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { AdSlotKind, CityData, Shortcut, Vec2 } from "@taxiworld/shared";
 import { createSiteChecks, createSpotCheck, validateCity } from "./validate.ts";
-import { flatTerrain, square } from "./testing/factories.ts";
+import { flatTerrain, square, waterTerrain } from "./testing/factories.ts";
 
 const ring = (cx: number, cy: number, half: number): Vec2[] => square(cx, cy, half).slice(0, 4);
 
 const BOUNDS = { minX: -500, minY: -500, maxX: 500, maxY: 500 };
+const RIVER = ring(300, 300, 100);
 
 function buildCity(overrides: Partial<CityData> = {}): CityData {
   return {
@@ -26,13 +27,13 @@ function buildCity(overrides: Partial<CityData> = {}): CityData {
       },
     ],
     buildings: [{ height: 20, base: 0, footprint: ring(0, 0, 50) }],
-    areas: [{ kind: "water", polygon: ring(300, 300, 100) }],
+    areas: [{ kind: "water", polygon: RIVER }],
     landmarks: [{ id: "square", name: "Square", position: [-200, 0] }],
     spawnPoints: [
       [-200, 10],
       [-200, 20],
     ],
-    terrain: flatTerrain(BOUNDS),
+    terrain: waterTerrain(BOUNDS, RIVER, -20),
     props: [
       { kind: "ramp", position: [-300, -300], heading: 0, length: 10, width: 6, height: 2 },
       { kind: "bin", position: [-250, -250], heading: 0 },
@@ -258,6 +259,26 @@ describe("validateCity props", () => {
     });
   });
 
+  describe("when a bank sits under the water", () => {
+    it("reports the lowest bank of the body", () => {
+      const terrain = waterTerrain(BOUNDS, RIVER, -1);
+      expect(validateCity(buildCity({ terrain }), true)).toEqual([
+        "Water body 0 bank at 196,204 is 0.0 m, under its -1.0 m water plus 1.5 m",
+      ]);
+    });
+
+    describe("with a small pool", () => {
+      it("accepts a bank level with the water", () => {
+        const pool = ring(300, 300, 20);
+        const city = buildCity({
+          areas: [{ kind: "water", polygon: pool }],
+          terrain: waterTerrain(BOUNDS, pool, 0),
+        });
+        expect(validateCity(city, false)).toEqual([]);
+      });
+    });
+  });
+
   describe("with a bridge over the water", () => {
     const bridge = {
       kind: "minor" as const,
@@ -270,16 +291,16 @@ describe("validateCity props", () => {
     };
 
     it("accepts a high deck", () => {
-      const terrain = { ...flatTerrain(BOUNDS), waterLevel: -20 };
       const roads = [...buildCity().roads, bridge];
-      expect(validateCity(buildCity({ roads, terrain }), true)).toEqual([]);
+      expect(validateCity(buildCity({ roads }), true)).toEqual([]);
     });
 
     describe("when the deck skims the water", () => {
       it("reports it", () => {
         const roads = [...buildCity().roads, bridge];
-        expect(validateCity(buildCity({ roads }), true)).toEqual([
-          "Bridge deck at 200,306 is under 12 m above the water",
+        const terrain = waterTerrain(BOUNDS, RIVER, -2);
+        expect(validateCity(buildCity({ roads, terrain }), true)).toEqual([
+          "Bridge deck at 200,306 is under 3.5 m above the water",
         ]);
       });
     });
@@ -293,7 +314,6 @@ describe("validateCity props", () => {
         bridge: true,
         points,
       });
-      const terrain = { ...flatTerrain(BOUNDS), waterLevel: -20 };
       const roads = [
         ...buildCity().roads,
         bridge([
@@ -305,7 +325,7 @@ describe("validateCity props", () => {
           [230, 320],
         ]),
       ];
-      expect(validateCity(buildCity({ roads, terrain }), true)).toEqual([
+      expect(validateCity(buildCity({ roads }), true)).toEqual([
         "Bridge road 1 has no deck (no outer end on one side of its crossing)",
         "Bridge road 2 has no deck (no outer end on one side of its crossing)",
       ]);
@@ -321,7 +341,6 @@ describe("validateCity props", () => {
         name,
         points,
       });
-      const terrain = { ...flatTerrain(BOUNDS), waterLevel: -20 };
       const street = {
         kind: "minor" as const,
         width: 8,
@@ -332,14 +351,14 @@ describe("validateCity props", () => {
         street,
         bridge("North", [
           [180, 300],
-          [380, 300],
+          [420, 300],
         ]),
         bridge("South", [
           [180, 312],
-          [380, 385],
+          [420, 400],
         ]),
       ];
-      expect(validateCity(buildCity({ roads, terrain }), true)).toEqual([
+      expect(validateCity(buildCity({ roads }), true)).toEqual([
         'Bridge road 1 "North" strays from its span axis by more than its width',
         'Bridge road 2 "South" strays from its span axis by more than its width',
       ]);
@@ -357,13 +376,12 @@ describe("validateCity props", () => {
           [420, y],
         ] as Vec2[],
       });
-      const terrain = { ...flatTerrain(BOUNDS), waterLevel: -20 };
       const roads = [
         ...buildCity().roads,
         carriageway(300),
         { ...carriageway(308), parapets: false as const },
       ];
-      expect(validateCity(buildCity({ roads, terrain }), true)).toContain(
+      expect(validateCity(buildCity({ roads }), true)).toContain(
         "Bridge road 2 has no parapets but shares its span with railed roads",
       );
     });
@@ -377,7 +395,6 @@ describe("validateCity props", () => {
         bridge: true,
         points,
       });
-      const terrain = { ...flatTerrain(BOUNDS), waterLevel: -20 };
       const roads = [
         ...buildCity().roads,
         bridge([
@@ -389,7 +406,7 @@ describe("validateCity props", () => {
           [300, 420],
         ]),
       ];
-      const errors = validateCity(buildCity({ roads, terrain }), true);
+      const errors = validateCity(buildCity({ roads }), true);
       expect(errors.some((error) => error.endsWith("crosses road 1"))).toBe(true);
       expect(errors.some((error) => error.endsWith("crosses road 2"))).toBe(true);
     });
@@ -455,9 +472,8 @@ describe("validateCity shortcuts", () => {
         parapets: false as const,
         points: swim.path,
       };
-      const terrain = { ...flatTerrain(BOUNDS), waterLevel: -20 };
       const roads = [...buildCity().roads, deck];
-      expect(validateCity(buildCity({ roads, terrain, shortcuts: [swim] }), false)).toEqual([]);
+      expect(validateCity(buildCity({ roads, shortcuts: [swim] }), false)).toEqual([]);
     });
   });
 

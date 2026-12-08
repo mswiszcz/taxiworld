@@ -123,7 +123,7 @@ export const BRIDGE = {
   railBelow: 1,
   railAbove: 2.5,
   railDrop: 2,
-  clearance: 12,
+  clearance: 3.5,
 } as const;
 
 interface Ramp {

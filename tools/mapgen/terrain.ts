@@ -11,6 +11,8 @@ import { round1, signedArea, type Rect } from "./geometry.ts";
 
 export const CELL_SIZE = 8;
 export const MAX_SLOPE = 0.11;
+export const RIVER_DROP = 4.5;
+export const BANK_FREEBOARD = 1.5;
 const BLUR_SIGMA_CELLS = 4;
 const SETTLE_ROUNDS = 8;
 const EDGE_INSET = 0.05;
@@ -102,13 +104,32 @@ export function waterClasses(grid: Grid, water: Vec2[][], bounds: Rect): Int32Ar
   return classes;
 }
 
-const SIDES = [
+export const SIDES = [
   [-1, 0],
   [1, 0],
   [0, -1],
   [0, 1],
 ] as const;
 const AROUND = [...SIDES, [-1, -1], [1, -1], [-1, 1], [1, 1]] as const;
+
+function median(values: number[]): number {
+  const sorted = values.toSorted((a, b) => a - b);
+  const middle = sorted.length / 2;
+  return sorted.length % 2 === 1
+    ? sorted[Math.floor(middle)]!
+    : (sorted[middle - 1]! + sorted[middle]!) / 2;
+}
+
+function slopeNeighbours(maxSlope: number, cellSize: number) {
+  const straight = maxSlope * cellSize;
+  const diagonal = straight * Math.SQRT2;
+  return [
+    [-1, 0, straight],
+    [-1, -1, diagonal],
+    [0, -1, straight],
+    [1, -1, diagonal],
+  ] as const;
+}
 
 export function flattenWater(
   grid: Grid,
@@ -117,7 +138,7 @@ export function flattenWater(
 ): number[] {
   const { cols, rows, values } = grid;
   const lowest = new Array<number>(shallow.length).fill(Infinity);
-  const rim = new Array<number>(shallow.length).fill(Infinity);
+  const rims = shallow.map((): number[] => []);
   classes.forEach((body, i) => {
     if (body < 0) return;
     lowest[body] = Math.min(lowest[body]!, values[i]!);
@@ -127,16 +148,68 @@ export function flattenWater(
       const c = col + dc;
       const r = row + dr;
       if (c < 0 || c >= cols || r < 0 || r >= rows || classes[r * cols + c]! >= 0) continue;
-      rim[body] = Math.min(rim[body]!, values[r * cols + c]!);
+      rims[body]!.push(values[r * cols + c]!);
     }
   });
-  const levels = shallow.map((small, body) =>
-    small && Number.isFinite(rim[body]) ? rim[body]! : Math.min(lowest[body]!, rim[body]!),
-  );
+  const levels = rims.map((rim, body) => {
+    if (rim.length === 0) return lowest[body]!;
+    return shallow[body] ? Math.min(...rim) : median(rim) - RIVER_DROP;
+  });
   classes.forEach((body, i) => {
     if (body >= 0) values[i] = levels[body]!;
   });
   return levels;
+}
+
+export function raiseBanks(
+  grid: Grid,
+  classes: Int32Array,
+  levels: readonly number[],
+  shallow: readonly boolean[],
+  maxSlope: number,
+): void {
+  const { cols, rows, values } = grid;
+  const floor = new Float32Array(values.length).fill(-Infinity);
+  classes.forEach((body, i) => {
+    if (body < 0 || shallow[body]) return;
+    const row = Math.floor(i / cols);
+    const col = i % cols;
+    for (const [dc, dr] of SIDES) {
+      const c = col + dc;
+      const r = row + dr;
+      if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
+      const k = r * cols + c;
+      if (classes[k]! < 0) floor[k] = Math.max(floor[k]!, levels[body]! + BANK_FREEBOARD);
+    }
+  });
+  const behind = slopeNeighbours(maxSlope, grid.cellSize);
+  const spread = (row: number, col: number, sign: number): boolean => {
+    const i = row * cols + col;
+    if (classes[i]! >= 0) return false;
+    let target = floor[i]!;
+    for (const [dc, dr, rise] of behind) {
+      const c = col + dc * sign;
+      const r = row + dr * sign;
+      if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
+      target = Math.max(target, floor[r * cols + c]! - rise);
+    }
+    if (target <= floor[i]!) return false;
+    floor[i] = target;
+    return true;
+  };
+  for (let sweep = 0; sweep < cols + rows; sweep++) {
+    let changed = false;
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) changed = spread(row, col, 1) || changed;
+    }
+    for (let row = rows - 1; row >= 0; row--) {
+      for (let col = cols - 1; col >= 0; col--) changed = spread(row, col, -1) || changed;
+    }
+    if (!changed) break;
+  }
+  floor.forEach((least, i) => {
+    if (least > values[i]!) values[i] = least;
+  });
 }
 
 export function limitSlope(
@@ -145,15 +218,8 @@ export function limitSlope(
   maxSlope: number,
   shallow: readonly boolean[],
 ): boolean {
-  const { cols, rows, cellSize, values } = grid;
-  const straight = maxSlope * cellSize;
-  const diagonal = straight * Math.SQRT2;
-  const behind = [
-    [-1, 0, straight],
-    [-1, -1, diagonal],
-    [0, -1, straight],
-    [1, -1, diagonal],
-  ] as const;
+  const { cols, rows, values } = grid;
+  const behind = slopeNeighbours(maxSlope, grid.cellSize);
   const relax = (row: number, col: number, sign: number): boolean => {
     const i = row * cols + col;
     if (classes[i]! >= 0) return false;
@@ -234,13 +300,18 @@ export function buildTerrain(
   for (let i = 0; i < grid.values.length; i++) {
     grid.values[i] = (grid.values[i]! - rawMin) * verticalScale;
   }
-  flattenWater(grid, classes, shallow);
+  const settleWater = (): number[] => {
+    const levels = flattenWater(grid, classes, shallow);
+    raiseBanks(grid, classes, levels, shallow, MAX_SLOPE);
+    return levels;
+  };
+  settleWater();
   limitSlope(grid, classes, MAX_SLOPE, shallow);
   grid = blur(grid, BLUR_SIGMA_CELLS, classes);
-  let levels = flattenWater(grid, classes, shallow);
+  let levels = settleWater();
   let round = 0;
   while (round++ < SETTLE_ROUNDS && limitSlope(grid, classes, MAX_SLOPE, shallow)) {
-    levels = flattenWater(grid, classes, shallow);
+    levels = settleWater();
   }
   const largest = areas.indexOf(Math.max(...areas));
   const terrain: Terrain = {

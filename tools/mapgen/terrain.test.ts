@@ -1,12 +1,15 @@
 import { TerrainSampler, decodeHeights, type Terrain, type Vec2 } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import {
+  BANK_FREEBOARD,
   MAX_SLOPE,
+  RIVER_DROP,
   blur,
   buildTerrain,
   buildingBase,
   flattenWater,
   limitSlope,
+  raiseBanks,
   sampleGrid,
   waterClasses,
   type Grid,
@@ -133,6 +136,21 @@ describe("buildTerrain", () => {
       expect(Math.abs(sampler.heightAt(4, -28) - dry.heightAt(4, -28))).toBeLessThan(0.2);
     });
 
+    it("keeps every river bank above the water", () => {
+      const heights = decodeHeights(terrain.heights);
+      const grid = { ...terrain, values: heights };
+      const classes = waterClasses(grid, [river], bounds);
+      const banks = [...heights].filter(
+        (_, i) =>
+          classes[i]! < 0 &&
+          [-1, 1, -terrain.cols, terrain.cols].some((step) => classes[i + step] === 0),
+      );
+      expect(banks.length).toBeGreaterThan(0);
+      for (const bank of banks) {
+        expect(bank).toBeGreaterThanOrEqual(terrain.waterLevel + BANK_FREEBOARD - 0.1);
+      }
+    });
+
     it("keeps the river without the pond", () => {
       const alone = buildTerrain(bounds, slope, [river], 3, []).terrain;
       const heights = decodeHeights(alone.heights);
@@ -177,10 +195,10 @@ describe("flattenWater", () => {
   const box = { minX: 0, minY: 0, maxX: 32, maxY: 32 };
   const fromCentre = ([x, y]: Vec2) => Math.abs(x - 16) + Math.abs(y - 16);
 
-  it("levels a body at its lowest node", () => {
+  it("sinks a deep body below its banks", () => {
     const grid = sampleGrid(box, 8, fromCentre);
     const classes = Int32Array.from(grid.values, (v) => (v <= 8 ? 0 : -1));
-    expect(flattenWater(grid, classes, [false])).toEqual([0]);
+    expect(flattenWater(grid, classes, [false])).toEqual([16 - RIVER_DROP]);
   });
 
   describe("with a small body", () => {
@@ -198,11 +216,67 @@ describe("flattenWater", () => {
     });
   });
 
-  it("sinks a pond to its lowest bank", () => {
+  it("sinks a deep body on a hilltop", () => {
     const grid = sampleGrid(box, 8, (point) => 40 - fromCentre(point));
     const classes = Int32Array.from(grid.values, (v) => (v === 40 ? 0 : -1));
-    expect(flattenWater(grid, classes, [false])).toEqual([32]);
-    expect(grid.values[12]).toBe(32);
+    expect(flattenWater(grid, classes, [false])).toEqual([32 - RIVER_DROP]);
+    expect(grid.values[12]).toBe(32 - RIVER_DROP);
+  });
+});
+
+describe("with a river between two banks", () => {
+  const box = { minX: 0, minY: 0, maxX: 64, maxY: 64 };
+  const dip = new Set(["32,0", "32,8", "32,16"]);
+  const river = () => {
+    const grid = sampleGrid(box, 8, ([x, y]) => {
+      if (y >= 24 && y <= 40) return 0;
+      return dip.has(`${x},${y}`) ? 5 : 20;
+    });
+    const classes = Int32Array.from(grid.values, (_, i) => {
+      const row = Math.floor(i / grid.cols);
+      return row >= 3 && row <= 5 ? 0 : -1;
+    });
+    return { grid, classes };
+  };
+  const at = (grid: Grid, x: number, y: number) => grid.values[(y / 8) * grid.cols + x / 8]!;
+
+  describe("flattenWater", () => {
+    it("ignores a single low bank node", () => {
+      const { grid, classes } = river();
+      expect(flattenWater(grid, classes, [false])).toEqual([20 - RIVER_DROP]);
+    });
+  });
+
+  describe("raiseBanks", () => {
+    const settled = (shallow: boolean) => {
+      const { grid, classes } = river();
+      const levels = flattenWater(grid, classes, [shallow]);
+      raiseBanks(grid, classes, levels, [shallow], MAX_SLOPE);
+      return { grid, level: levels[0]! };
+    };
+
+    it("lifts a low bank above the water", () => {
+      const { grid, level } = settled(false);
+      expect(at(grid, 32, 16)).toBeCloseTo(level + BANK_FREEBOARD, 5);
+    });
+
+    it("ramps the land behind it at the slope limit", () => {
+      const { grid, level } = settled(false);
+      expect(at(grid, 32, 8)).toBeCloseTo(level + BANK_FREEBOARD - MAX_SLOPE * 8, 5);
+      expect(at(grid, 32, 0)).toBeCloseTo(level + BANK_FREEBOARD - MAX_SLOPE * 16, 5);
+    });
+
+    it("leaves higher banks alone", () => {
+      const { grid } = settled(false);
+      expect([at(grid, 24, 16), at(grid, 40, 48)]).toEqual([20, 20]);
+    });
+
+    describe("with a small body", () => {
+      it("leaves its banks alone", () => {
+        const { grid } = settled(true);
+        expect(at(grid, 32, 16)).toBe(5);
+      });
+    });
   });
 });
 

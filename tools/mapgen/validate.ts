@@ -5,6 +5,8 @@ import {
   CollisionWorld,
   bridgeSpans,
   DECK_STEP,
+  DEEP_WATER_M2,
+  decodeHeights,
   SMASHABLE_RADIUS,
   insidePerimeter,
   isBlockade,
@@ -27,6 +29,7 @@ import { overlappingPairs } from "./footprints.ts";
 import { closestPointOnSegment, samplePolyline, signedArea } from "./geometry.ts";
 import { uncoveredCrossings } from "./perimeter.ts";
 import { createRunCheck } from "./roads.ts";
+import { BANK_FREEBOARD, SIDES, waterClasses } from "./terrain.ts";
 
 export const CLEARANCE = 2.5;
 export const LANDMARK_PROP_DISTANCE = 10;
@@ -52,6 +55,7 @@ export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const SHORTCUT_CAB_RADIUS = Math.max(...Object.values(CARS).map((car) => car.radius));
 const SHORTCUT_SAMPLE_STEP = 1;
 const GATE_PATH_TOLERANCE = 2;
+const HEIGHT_STEP = 0.1;
 
 interface Box {
   polygon: Vec2[];
@@ -346,11 +350,63 @@ function bentRoads(span: BridgeSpan): Road[] {
     .map(({ source }) => source);
 }
 
-function bridgeErrors(city: CityData, world: CollisionWorld): string[] {
-  const inWater = insidePolygons(
-    city.areas.filter((a) => a.kind === "water").map((a) => a.polygon),
-  );
-  const floor = city.terrain.waterLevel + BRIDGE.clearance;
+interface WaterBody {
+  polygon: Vec2[];
+  level: number;
+  deep: boolean;
+}
+
+interface Water {
+  bodies: WaterBody[];
+  classes: Int32Array;
+  heights: Float32Array;
+}
+
+function waterOf(city: CityData): Water {
+  const { terrain } = city;
+  const heights = decodeHeights(terrain.heights);
+  const polygons = city.areas.filter((a) => a.kind === "water").map((a) => a.polygon);
+  const classes = waterClasses({ ...terrain, values: heights }, polygons, city.bounds);
+  const levels = polygons.map(() => Infinity);
+  classes.forEach((body, i) => {
+    if (body >= 0) levels[body] = Math.min(levels[body]!, heights[i]!);
+  });
+  const bodies = polygons.map((polygon, body) => ({
+    polygon,
+    level: Number.isFinite(levels[body]) ? levels[body]! : terrain.waterLevel,
+    deep: Math.abs(signedArea(polygon)) >= DEEP_WATER_M2,
+  }));
+  return { bodies, classes, heights };
+}
+
+function bankErrors(city: CityData, { bodies, classes, heights }: Water): string[] {
+  const { cols, rows, minX, minY, cellSize } = city.terrain;
+  const lowest = bodies.map(() => ({ height: Infinity, at: [0, 0] as Vec2 }));
+  classes.forEach((body, i) => {
+    if (body < 0) return;
+    const row = Math.floor(i / cols);
+    const col = i % cols;
+    for (const [dc, dr] of SIDES) {
+      const c = col + dc;
+      const r = row + dr;
+      if (c < 0 || c >= cols || r < 0 || r >= rows || classes[r * cols + c]! >= 0) continue;
+      const height = heights[r * cols + c]!;
+      if (height < lowest[body]!.height) {
+        lowest[body] = { height, at: [minX + c * cellSize, minY + r * cellSize] };
+      }
+    }
+  });
+  return bodies.flatMap(({ level, deep }, body) => {
+    const freeboard = deep ? BANK_FREEBOARD : 0;
+    const { height, at } = lowest[body]!;
+    if (height >= level + freeboard - HEIGHT_STEP) return [];
+    return [
+      `Water body ${body} bank at ${at.map(Math.round).join(",")} is ${height.toFixed(1)} m, under its ${level.toFixed(1)} m water plus ${freeboard} m`,
+    ];
+  });
+}
+
+function bridgeErrors(city: CityData, world: CollisionWorld, { bodies }: Water): string[] {
   const bridges = city.roads.filter((road) => road.bridge);
   const spans = bridgeSpans(bridges, (x, y) => world.terrainHeight(x, y));
   const spanned = new Set(spans.flatMap((span) => span.roads));
@@ -368,7 +424,11 @@ function bridgeErrors(city: CityData, world: CollisionWorld): string[] {
         (station.left[0] + station.right[0]) / 2,
         (station.left[1] + station.right[1]) / 2,
       ];
-      return inWater(centre) && station.height < floor;
+      return bodies.some(
+        ({ polygon, level }) =>
+          station.height < level + BRIDGE.clearance &&
+          pointInPolygon(centre[0], centre[1], polygon),
+      );
     });
     if (!station) return [];
     const at = station.left.map((v) => Math.round(v)).join(",");
@@ -527,7 +587,9 @@ export function validateCity(city: CityData, expectWater: boolean): string[] {
     errors.push(`Road crosses the perimeter at ${point} without a blockade`);
   }
 
-  errors.push(...bridgeErrors(city, world));
+  const water = waterOf(city);
+  errors.push(...bankErrors(city, water));
+  errors.push(...bridgeErrors(city, world, water));
   errors.push(...shortcutErrors(city, world));
 
   city.props.forEach((prop, i) => {
