@@ -155,7 +155,7 @@ const PASTELS = [
   "#F5A38E",
   "#8FD6D0",
 ];
-const BRICKS = ["#C8553D", "#B5543F", "#A84B3A", "#C96A4A", "#9E4232", "#D0784F", "#8F5440"];
+export const BRICKS = ["#C8553D", "#B5543F", "#A84B3A", "#C96A4A", "#9E4232", "#D0784F", "#8F5440"];
 const STUCCO = ["#F7C6D3", "#C9EBDB", "#D8CEF6", "#FFD9B8", "#C8E3F7", "#FFEDA8", "#F4CDBE"];
 const STONE = ["#ECE6D6", "#F1DDB0", "#D9B77E", "#E4D3AE"];
 const GLASS = ["#BFD8E6", "#C9DDE8", "#AFC9DA"];

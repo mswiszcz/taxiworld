@@ -4,6 +4,7 @@ import { SpatialGrid, direction, hash2, signedArea } from "../../cityMath.ts";
 import { BAY_METRES, BAY_WINDOWS, bayEdge, edgeLayout, wallU } from "../../facadeAtlas.ts";
 import {
   ATLAS_ROWS,
+  BRICKS,
   KIND_SURFACE,
   STUCCO_STACK,
   WALL_SURFACE,
@@ -58,10 +59,11 @@ interface Scheme {
   spare?: { layout: Layout; share: number };
 }
 
-const PROJECTION_DEPTH = 0.38;
+const PROJECTION_DEPTH = 0.45;
 export const BAY_ROOF_RISE = 0.3;
 export const BAY_EAVES = 0.05;
-export const BAY_TONE = 0.11;
+export const BAY_TONE = 0.135;
+export const BRICK_STEP = 0.12;
 const LEAD = "#5A6272";
 const TONE_SALT = 953;
 const FIRST_FLOOR_REACH = 7.5;
@@ -295,13 +297,27 @@ export function bayParts(
 }
 
 export function bayTone(style: FacadeStyle, building: number): Color {
-  const { r, g, b } = new Color(style.wall).getRGB(new Color(), SRGBColorSpace);
-  const lighter =
-    KIND_SURFACE[style.kind] !== WALL_SURFACE.brick &&
-    hash2(building, 0, TONE_SALT) < 0.5 &&
-    Math.max(r, g, b) * (1 + BAY_TONE) <= 1;
+  const wall = new Color(style.wall);
+  const roll = hash2(building, 0, TONE_SALT);
+  if (KIND_SURFACE[style.kind] === WALL_SURFACE.brick) return brickTint(wall, roll);
+  const { r, g, b } = wall.getRGB(new Color(), SRGBColorSpace);
+  const lighter = roll < 0.5 && Math.max(r, g, b) * (1 + BAY_TONE) <= 1;
   const scale = lighter ? 1 + BAY_TONE : 1 - BAY_TONE;
   return new Color().setRGB(r * scale, g * scale, b * scale, SRGBColorSpace);
+}
+
+function colourValue(color: Color): number {
+  const { r, g, b } = color.getRGB(new Color(), SRGBColorSpace);
+  return Math.max(r, g, b);
+}
+
+function brickTint(wall: Color, roll: number): Color {
+  const value = colourValue(wall);
+  const bricks = BRICKS.map((hex) => new Color(hex));
+  const deeper = bricks.filter((brick) => colourValue(brick) <= value * (1 - BRICK_STEP));
+  const lighter = bricks.filter((brick) => colourValue(brick) >= value * (1 + BRICK_STEP));
+  const pool = deeper.length > 0 ? deeper : lighter;
+  return pool[Math.floor(roll * pool.length)] ?? wall.clone().multiplyScalar(1 - BRICK_STEP);
 }
 
 interface EdgeFrame {

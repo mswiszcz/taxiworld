@@ -6,6 +6,7 @@ import { CITY_QUALITY } from "../../cityQuality.ts";
 import { distanceToSegment } from "../../cityMath.ts";
 import {
   ATLAS_ROWS,
+  BRICKS,
   STUCCO_STACK,
   WALL_SURFACE,
   facadeStyle,
@@ -26,6 +27,7 @@ import { bodyQuads } from "./walls.ts";
 import {
   BAY_EAVES,
   BAY_TONE,
+  BRICK_STEP,
   bayTone,
   planProjections,
   projectionQuads,
@@ -42,7 +44,7 @@ const RING: Vec2[] = [
   [0, 10],
 ];
 const RISE = 0.18;
-const DEPTH = 0.38;
+const DEPTH = 0.45;
 const BALCONY = 1.2;
 const BALCONETTE = 0.6;
 const SASH_SILL = 0.8;
@@ -819,11 +821,28 @@ describe("bayTone", () => {
       (_, building) => value(bayTone(wall, building)) / value(new Color(wall.wall)),
     );
   const within = (ratio: number) =>
-    (ratio >= 0.88 && ratio <= 0.92) || (ratio >= 1.08 && ratio <= 1.12);
+    (ratio >= 0.85 && ratio <= 0.88) || (ratio >= 1.12 && ratio <= 1.15);
+  const tints = (wall: string) =>
+    Array.from({ length: 40 }, (_, building) => bayTone({ ...style("brick"), wall }, building));
+  const palette = BRICKS.map((hex) => hex.slice(1).toLowerCase());
 
   describe("with a brick wall", () => {
-    it("darkens the bay by a step", () => {
-      for (const ratio of steps(style("brick"))) expect(ratio).toBeCloseTo(1 - BAY_TONE);
+    const red = tints("#B5543F");
+
+    it("picks another brick from the palette", () => {
+      for (const tint of red) expect(palette).toContain(tint.getHexString());
+    });
+
+    it("picks a deeper brick when it can", () => {
+      for (const tint of red)
+        expect(value(tint) / value(new Color("#B5543F"))).toBeLessThanOrEqual(1 - BRICK_STEP);
+    });
+  });
+
+  describe("with the darkest brick wall", () => {
+    it("picks a lighter brick", () => {
+      for (const tint of tints("#8F5440"))
+        expect(value(tint) / value(new Color("#8F5440"))).toBeGreaterThanOrEqual(1 + BRICK_STEP);
     });
   });
 

@@ -248,6 +248,30 @@ describe("checkPieces", () => {
     });
   });
 
+  describe("with a course round a bay", () => {
+    const house = piece(0, "body", box(HOUSE, 0, 10));
+    const bay = piece(0, "bayWindow", box([3, -0.45, 6, 0], 3, 6));
+    const course = (out: number) => piece(0, "ledge", box([2.9, -out, 6.1, 0], 4.5, 4.68));
+
+    it("allows the wrapped reach", () => {
+      expect(check([house, bay, course(0.57)])).toEqual([]);
+    });
+
+    it("reports a course past its own reach", () => {
+      expect(check([house, bay, course(0.65)])).toEqual([
+        { invariant: "I5", kind: "ledge", detail: "0.65 m outside its footprint" },
+      ]);
+    });
+
+    describe("without the bay", () => {
+      it("reports the overhang", () => {
+        expect(check([house, course(0.57)])).toEqual([
+          { invariant: "I5", kind: "ledge", detail: "0.57 m outside its footprint" },
+        ]);
+      });
+    });
+  });
+
   describe("with an awning over the street", () => {
     it("allows it past the footprint", () => {
       const awning = piece(0, "awning", box([-1.4, 2, 0, 6], 2.7, 3.3));
