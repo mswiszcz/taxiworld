@@ -20,7 +20,10 @@ function model(): Group {
 }
 
 const models = new Map(KINDS.map((kind) => [SMASHABLE_MODELS[kind].model, model()]));
-const materials = { atlas: new MeshBasicMaterial(), vertex: new MeshBasicMaterial() };
+const materials = {
+  atlas: new MeshBasicMaterial(),
+  pack: new MeshBasicMaterial(),
+};
 const world = { hasSmashable: () => true, groundHeight: () => 0 };
 
 function scaleAt(smashables: Smashables, kindOrder: number): number {
@@ -60,11 +63,10 @@ describe("Smashables", () => {
     });
   }
 
-  it("paints cones and barriers like the closure kit", () => {
+  it("paints bins, cones and barriers from the pack", () => {
     const smashables = new Smashables(props, world, models, materials, false);
     const byMaterial = smashables.root.children.map((child) => (child as InstancedMesh).material);
-    expect(byMaterial.filter((material) => material === materials.vertex)).toHaveLength(2);
-    expect(byMaterial.filter((material) => material === materials.atlas)).toHaveLength(1);
+    expect(byMaterial).toEqual([materials.pack, materials.pack, materials.pack]);
   });
 });
 

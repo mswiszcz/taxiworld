@@ -1,32 +1,44 @@
 import { Texture } from "three";
-import { describe, expect, it } from "vitest";
-import { loadCrowdAtlas } from "./crowdMaterial.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { crowdMaterial, loadFigureAtlas } from "./crowdMaterial.ts";
 
-async function fetched(size: 1024 | 512 | 256): Promise<string[]> {
-  const urls: string[] = [];
-  await loadCrowdAtlas(size, (url) => {
-    urls.push(url);
-    return Promise.resolve(new Texture());
-  });
-  return urls;
-}
+afterEach(() => {
+  crowdMaterial.map = null;
+  vi.restoreAllMocks();
+});
 
-describe("loadCrowdAtlas", () => {
-  describe("with the desktop size", () => {
-    it("fetches the full 1024 atlas", async () => {
-      expect(await fetched(1024)).toEqual(["/textures/crowd-1024.ktx2"]);
+describe("loadFigureAtlas", () => {
+  describe("with the desktop quality", () => {
+    it("maps the 1024 character atlas", async () => {
+      const atlas = new Texture();
+      const urls: string[] = [];
+      await loadFigureAtlas({ packAtlas: 1024, anisotropy: 16 }, (url) => {
+        urls.push(url);
+        return Promise.resolve(atlas);
+      });
+      expect(urls).toEqual(["/textures/pack_characters-1024.ktx2"]);
+      expect(crowdMaterial.map).toBe(atlas);
     });
   });
 
-  describe("with the phone size", () => {
-    it("fetches the 512 atlas", async () => {
-      expect(await fetched(512)).toEqual(["/textures/crowd-512.ktx2"]);
+  describe("with the low quality", () => {
+    it("maps the 512 character atlas", async () => {
+      const urls: string[] = [];
+      await loadFigureAtlas({ packAtlas: 512, anisotropy: 2 }, (url) => {
+        urls.push(url);
+        return Promise.resolve(new Texture());
+      });
+      expect(urls).toEqual(["/textures/pack_characters-512.ktx2"]);
     });
   });
 
-  describe("with the low size", () => {
-    it("stays at 512 so faces still read", async () => {
-      expect(await fetched(256)).toEqual(["/textures/crowd-512.ktx2"]);
+  describe("when the atlas fails to load", () => {
+    it("leaves the figures unmapped", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      await loadFigureAtlas({ packAtlas: 1024, anisotropy: 3 }, () =>
+        Promise.reject(new Error("offline")),
+      );
+      expect(crowdMaterial.map).toBeNull();
     });
   });
 });

@@ -85,10 +85,6 @@ function trunkDepth(scene: Object3D): { middle: number; hips: number } {
   return { middle: (front + back) / 2, hips: hips.x };
 }
 
-function channels(hex: string): [number, number, number] {
-  return [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)) as [number, number, number];
-}
-
 function moves(mesh: SkinnedMesh, key: string): boolean {
   const delta = mesh.geometry.morphAttributes.position![mesh.morphTargetDictionary![key]!]!;
   return Array.from(delta.array as Float32Array).some((value) => Math.abs(value) > 1e-6);
@@ -119,9 +115,6 @@ describe("intake output", () => {
       (await load("hair_neat_f.glb")).report,
       (await load("top_jacket.glb")).report,
       (await load("top_two_colour.glb")).report,
-      (await load("ped_casual_man.glb")).report,
-      (await load("ped_casual_man_far.glb")).report,
-      (await load("ped_casual_woman.glb")).report,
     ];
     const own = checkModels(reports, BUDGETS).filter((problem) =>
       reports.some((report) => problem.startsWith(report.file)),
@@ -308,74 +301,6 @@ describe("intake output", () => {
       expect(hair.skeleton.bones.map((bone) => bone.name).sort()).toEqual(
         body.skeleton.bones.map((bone) => bone.name).sort(),
       );
-    });
-  });
-
-  describe("for a crowd figure", () => {
-    it("is a figure on the body's 18 bones", async () => {
-      const { gltf, report } = await load("ped_casual_man.glb");
-      const body = skinned((await load("body_base_male.glb")).gltf.scene);
-      expect(report.roots[0]!.nodes).toContain("figure");
-      expect(skinned(gltf.scene).skeleton.bones.map((bone) => bone.name)).toEqual(
-        body.skeleton.bones.map((bone) => bone.name),
-      );
-    });
-
-    it("stays within 600 tris", async () => {
-      const { report } = await load("ped_casual_man.glb");
-      expect(report.roots[0]!.tris).toBeLessThanOrEqual(600);
-      expect(report.roots[0]!.tris).toBeGreaterThan(200);
-    });
-
-    it("has one material per zone", async () => {
-      const { report } = await load("ped_casual_man.glb");
-      expect([...report.materials].sort()).toEqual(["bottom", "detail", "hair", "skin", "top"]);
-    });
-
-    it("has no shape keys", async () => {
-      const { gltf } = await load("ped_casual_man.glb");
-      for (const mesh of skinnedMeshes(gltf.scene)) {
-        expect(mesh.morphTargetDictionary).toBeUndefined();
-      }
-    });
-
-    it("names the colour its zones were", async () => {
-      for (const file of ["ped_casual_man.glb", "ped_casual_man_far.glb"]) {
-        const zones = (await load(file)).gltf.asset.extras.zones as Record<string, string>;
-        const [topRed, topGreen, topBlue] = channels(zones.top!);
-        expect(topRed, file).toBeGreaterThan(topGreen);
-        expect(topGreen, file).toBeGreaterThan(topBlue);
-        const [bottomRed, bottomGreen, bottomBlue] = channels(zones.bottom!);
-        expect(bottomBlue, file).toBeGreaterThan(Math.max(bottomRed, bottomGreen));
-      }
-    });
-
-    it("with the far figure, stays within 200 tris", async () => {
-      const { report } = await load("ped_casual_man_far.glb");
-      expect(report.roots[0]!.tris).toBeLessThanOrEqual(200);
-    });
-
-    it("with the far figure, shares the bone names", async () => {
-      const near = skinned((await load("ped_casual_man.glb")).gltf.scene);
-      const far = skinned((await load("ped_casual_man_far.glb")).gltf.scene);
-      expect(far.skeleton.bones.map((bone) => bone.name)).toEqual(
-        near.skeleton.bones.map((bone) => bone.name),
-      );
-    });
-
-    it("with a skirt, weights every vertex", async () => {
-      const { gltf } = await load("ped_casual_woman.glb");
-      const meshes = skinnedMeshes(gltf.scene);
-      expect(meshes.length).toBeGreaterThan(0);
-      for (const mesh of meshes) {
-        const weights = mesh.geometry.getAttribute("skinWeight");
-        for (let i = 0; i < weights.count; i++) {
-          expect(weights.getX(i) + weights.getY(i) + weights.getZ(i) + weights.getW(i)).toBeCloseTo(
-            1,
-            2,
-          );
-        }
-      }
     });
   });
 });

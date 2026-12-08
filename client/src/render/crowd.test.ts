@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Road } from "@taxiworld/shared";
-import { CrowdSpots, GROUP_HALF_WIDTH, crowdLod, NEAR_DISTANCE } from "./crowd.ts";
+import { CrowdSpots, GROUP_HALF_WIDTH, NEAR_DISTANCE, STREET_SHARE, crowdLod } from "./crowd.ts";
+import { CROWD_FIGURES } from "./models/library.ts";
 
 function road(points: [number, number][], overrides: Partial<Road> = {}): Road {
   return { kind: "major", width: 10, bridge: false, points, ...overrides };
@@ -39,6 +40,15 @@ describe("CrowdSpots", () => {
       expect(spots.every((spot) => spot.z === 2)).toBe(true);
     });
 
+    it("dresses people as every figure", () => {
+      const figures = new Set(
+        spots.flatMap((spot) =>
+          spot.members.map((member) => member.variant % CROWD_FIGURES.length),
+        ),
+      );
+      expect(figures.size).toBe(CROWD_FIGURES.length);
+    });
+
     it("returns the same spots every time", () => {
       expect(crowd.near(100, 0, 60, 500)).toEqual(spots);
     });
@@ -70,6 +80,33 @@ describe("CrowdSpots", () => {
 
     it("keeps pedestrian streets as busy as minor roads", () => {
       expect(count({ kind: "pedestrian" })).toBe(count({ kind: "minor" }));
+    });
+  });
+
+  describe("with the default street share", () => {
+    const people = (options: { share?: number }) =>
+      new CrowdSpots(
+        [
+          road([
+            [0, 0],
+            [4000, 0],
+          ]),
+          road(
+            [
+              [0, 200],
+              [4000, 200],
+            ],
+            { kind: "minor" },
+          ),
+        ],
+        open,
+        options,
+      )
+        .near(2000, 100, 2200, 100_000)
+        .reduce((total, spot) => total + spot.members.length, 0);
+
+    it("keeps nine in ten pavement people", () => {
+      expect(people({}) / people({ share: 1 })).toBeCloseTo(STREET_SHARE, 1);
     });
   });
 
@@ -133,6 +170,30 @@ describe("CrowdSpots", () => {
     });
   });
 
+  describe("with a narrow pavement", () => {
+    const FREE_TO = 7.7;
+    const crowd = new CrowdSpots(
+      [
+        road([
+          [0, 0],
+          [200, 0],
+        ]),
+      ],
+      { ...open, isFree: (_x: number, y: number) => Math.abs(y) < FREE_TO },
+      everyone,
+    );
+    const spots = crowd.near(100, 0, 120, 10_000);
+
+    it("stands people off the facade", () => {
+      expect(spots.length).toBeGreaterThan(0);
+      expect(Math.max(...spots.map((spot) => Math.abs(spot.y)))).toBeLessThanOrEqual(FREE_TO - 0.6);
+    });
+
+    it("stands people near the kerb", () => {
+      expect(Math.min(...spots.map((spot) => Math.abs(spot.y)))).toBeLessThan(6);
+    });
+  });
+
   describe("when a prop stands on a lane line", () => {
     const crowd = new CrowdSpots(
       [
@@ -173,7 +234,7 @@ describe("CrowdSpots", () => {
             [200, 0],
           ]),
         ],
-        { ...open, isObstructed: (x: number, y: number) => Math.hypot(x - 100, y - 5.9) < 0.6 },
+        { ...open, isObstructed: (x: number, y: number) => Math.hypot(x - 100, y - 5.3) < 0.3 },
         everyone,
       );
       expect(crowd.lane(0, 1, 0, 100)).toMatchObject({

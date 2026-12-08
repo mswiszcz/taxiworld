@@ -10,6 +10,10 @@ function contextFor(over: Partial<FxContext> = {}): FxContext {
   return {
     quality: selectQuality({ coarsePointer: false, memoryGb: 16, cores: 8 }),
     world: { groundHeight: () => 0, isInWater: () => false } as never,
+    ground: {
+      height: () => 0,
+      at: (_x: number, _y: number, _z: number, out: never) => out,
+    } as never,
     city: undefined as never,
     cab,
     car: "cabbie",

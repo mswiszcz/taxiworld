@@ -85,6 +85,23 @@ describe("ChunkPool", () => {
   });
 });
 
+describe("ChunkPool solid chunks", () => {
+  describe("when thrown fast", () => {
+    it("slows down in the air", () => {
+      const pool = new ChunkPool(1, mulberry32(1), "rock", 1);
+      pool.emit([chunk({ z: 1000, vx: 40, life: 5 })], 0);
+      const x = (): number => new Vector3().setFromMatrixPosition(matrixOf(pool)).x;
+      const run = (frames: number): void => {
+        for (let n = 0; n < frames; n++) pool.update(STEP);
+      };
+      run(30);
+      const early = x();
+      run(30);
+      expect(x() - early).toBeLessThan(early * 0.9);
+    });
+  });
+});
+
 describe("ChunkPool.expire", () => {
   it("drops every live chunk next update", () => {
     const pool = new ChunkPool(1, mulberry32(1));
@@ -236,28 +253,6 @@ describe("ChunkPool puffs", () => {
       pool.fadeNearEye(new Vector3(0, 1, 30));
       pool.update(STEP);
       expect(sizeOf(pool)).toBeGreaterThan(0);
-    });
-  });
-});
-
-describe("ChunkPool gate", () => {
-  describe("when it refuses", () => {
-    it("takes nothing", () => {
-      const pool = new ChunkPool(1, mulberry32(1));
-      pool.admit = () => false;
-      pool.emit([chunk()], 0);
-      pool.update(STEP);
-      expect(pool.count).toBe(0);
-    });
-  });
-
-  describe("when it admits", () => {
-    it("takes the whole burst", () => {
-      const pool = new ChunkPool(1, mulberry32(1));
-      pool.admit = () => true;
-      pool.emit([chunk(), chunk({ x: 2 })], 0);
-      pool.update(STEP);
-      expect(pool.count).toBe(2);
     });
   });
 });

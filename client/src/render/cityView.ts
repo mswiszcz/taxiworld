@@ -30,6 +30,7 @@ import {
   CLOSURE_MODELS,
   cityClosures,
   closureChunks,
+  atlasMaterial,
   closureMaterial,
   type ClosureModel,
 } from "./closures.ts";
@@ -67,14 +68,14 @@ import {
   cachedBakeSingle,
   type BakedModel,
 } from "./modelBake.ts";
-import { withVertexAo } from "./vertexAo.ts";
 import { reflectSky } from "./models/parts.ts";
 import { loadDecalAtlas } from "./decalAtlas.ts";
 import { figureGeometry } from "./models/people.ts";
-import { loadPropAtlas } from "./propAtlas.ts";
+import { loadPackAtlas } from "./packAtlas.ts";
+import { PACK_PROP_MODELS, loadPropAtlas } from "./propAtlas.ts";
 import type { QualityProfile } from "./quality.ts";
 import { mainRiver, riverPath, riverTerrainMask, waterExits } from "./river.ts";
-import { sinkRoadBed } from "./roadBed.ts";
+import { DrawnGround, RoadSink } from "./roadSink.ts";
 import { ShortcutMarkers } from "./shortcutMarkers.ts";
 import { loadSky } from "./sky.ts";
 import { FAR_LOD_KINDS, RADIUS, SCATTER_KINDS, farModelName, standOff } from "./scatter.ts";
@@ -91,6 +92,8 @@ import {
 import { SIGNAL_LAMPS } from "./signals.ts";
 import { Smashables, SMASHABLE_MODELS } from "./smashables.ts";
 import { StreetLife } from "./streetLife.ts";
+import { StreetTrimView } from "./buildings/streetTrimView.ts";
+import { TRIM_PIECES } from "./buildings/decor/streetTrims.ts";
 import { waterfrontProps, type WaterfrontProp } from "./waterfrontProps.ts";
 import { buildTerrainGeometry, meshHeight, waterSurfaceLevel } from "./terrainGeometry.ts";
 import { hazardTexture, waterTexture } from "./textures.ts";
@@ -117,6 +120,7 @@ export const CITY_MODELS: readonly string[] = [
   "fountain",
   "palace_pinnacle",
   ...WATERFRONT_MODELS,
+  ...TRIM_PIECES,
   ...SCHOOL_MODELS,
 ];
 
@@ -128,6 +132,7 @@ export interface CityViewOptions {
 export interface CityAssets {
   models: ReadonlyMap<string, Object3D>;
   propAtlas: Texture;
+  packAtlas: Texture;
   decalAtlas: Texture;
   facadeMaps: Texture;
   wallSurfaces: Texture;
@@ -147,6 +152,7 @@ export async function loadCityAssets(
   const [
     entries,
     propAtlas,
+    packAtlas,
     decalAtlas,
     facadeMaps,
     wallSurfaces,
@@ -158,6 +164,7 @@ export async function loadCityAssets(
   ] = await Promise.all([
     Promise.all(modelList.map(async (name) => [name, await loadModel(name)] as const)),
     loadPropAtlas(quality),
+    loadPackAtlas("props", quality),
     loadDecalAtlas(quality),
     loadFacadeMaps(quality, maxTextureSize),
     loadSurfacePack("walls", quality),
@@ -170,6 +177,7 @@ export async function loadCityAssets(
   return {
     models: new Map(entries),
     propAtlas,
+    packAtlas,
     decalAtlas,
     facadeMaps,
     wallSurfaces,
@@ -181,9 +189,27 @@ export async function loadCityAssets(
   };
 }
 
+const EMPTY_CPU_ARRAY = new Uint8Array(0);
+
+function dropCpuArray(this: { array: ArrayLike<number> }): void {
+  this.array = EMPTY_CPU_ARRAY;
+}
+
+function releaseStaticCpuData(geometry: BufferGeometry): void {
+  const index = geometry.getIndex();
+  if (index) index.onUpload(dropCpuArray);
+  for (const attr of Object.values(geometry.attributes)) {
+    if ("onUpload" in attr && typeof attr.onUpload === "function") {
+      attr.onUpload(dropCpuArray);
+    }
+  }
+}
+
 export class CityView {
   readonly root = new Group();
   readonly surface: CitySurface;
+  readonly sink: RoadSink;
+  readonly drawn: DrawnGround;
   readonly cameraObstacles: CameraObstacles;
   readonly propPositions: ReadonlyMap<number, Vector3>;
   readonly trees: Vec2[];
@@ -195,6 +221,7 @@ export class CityView {
   private readonly landmarks: LandmarkView;
   private readonly shortcuts: ShortcutMarkers;
   readonly streetLife: StreetLife;
+  private readonly trims: StreetTrimView;
   private readonly ambience: Ambience;
 
   constructor(
@@ -203,6 +230,7 @@ export class CityView {
     {
       models,
       propAtlas,
+      packAtlas,
       decalAtlas,
       facadeMaps,
       wallSurfaces,
@@ -241,6 +269,8 @@ export class CityView {
           cutouts: plan.cutouts,
           detail: settings.detail,
         });
+    this.sink = new RoadSink(pack ? pack.roadMask : geometry!.roadMask);
+    this.drawn = new DrawnGround(world, this.sink);
     const drawnTops = pack ? pack.drawnTops : geometry!.drawnTops;
     const wallAdMounts = pack ? pack.wallAdMounts : geometry!.wallAdMounts;
     this.cameraObstacles = new CameraObstacles(buildingWalls(city.buildings, drawnTops));
@@ -291,16 +321,21 @@ export class CityView {
         ? riverTerrainMask(river.polygon, city.bounds, true)
         : undefined;
     if (terrainMask) this.owned.push(terrainMask.texture);
-    applyGroundDetail(terrainMaterial, groundSurfaces, { riverMask: terrainMask });
+    const roadMask = this.sink.texture();
+    if (roadMask) this.owned.push(roadMask.texture);
+    applyGroundDetail(terrainMaterial, groundSurfaces, {
+      riverMask: terrainMask,
+      roadMask,
+      underRoad: "sink",
+    });
     const terrain = pack
       ? undefined
       : (() => {
           const built = buildTerrainGeometry(
             grid,
-            sinkRoadBed(grid, heights, city.roads),
+            heights,
             city.areas.filter((area) => area.kind === "water"),
             [...hazeRings(settings.outskirts), TERRAIN_MARGIN],
-            heights,
           );
           setHaze(built, city.bounds, settings.outskirts);
           return built;
@@ -362,7 +397,7 @@ export class CityView {
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -2,
       });
-      applyGroundDetail(areaMaterial, groundSurfaces);
+      applyGroundDetail(areaMaterial, groundSurfaces, { roadMask });
       mountBatch(
         "areas",
         geometry?.areas,
@@ -410,7 +445,7 @@ export class CityView {
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -4,
       });
-      applyGroundDetail(roadMaterial, groundSurfaces);
+      applyGroundDetail(roadMaterial, groundSurfaces, { roadMask, underRoad: "footways" });
       mountBatch(
         "roads",
         geometry?.roads,
@@ -517,7 +552,7 @@ export class CityView {
     const streetHeight = (x: number, y: number) =>
       world.waterfront?.sample(x, y, streetGround)
         ? streetGround.height
-        : this.surface.surfaceHeight(x, y);
+        : this.surface.surfaceHeight(x, y) - this.sink.depth(x, y);
     const items = pack
       ? pack.streetItems.filter(
           (item) => !shut.contains(item.position[0], item.position[1], RADIUS[item.kind]),
@@ -556,12 +591,18 @@ export class CityView {
           .map(({ position }) => position),
       }));
     }
-    this.streetLife = new StreetLife([...items, ...lamps], scatterModels, propAtlas, streetHeight, {
-      radius: settings.scatterRadius,
-      shadows,
-      lodDistance: settings.treeLodDistance,
-      standing,
-    });
+    this.streetLife = new StreetLife(
+      [...items, ...lamps],
+      scatterModels,
+      { props: propAtlas, pack: packAtlas },
+      streetHeight,
+      {
+        radius: settings.scatterRadius,
+        shadows,
+        lodDistance: settings.treeLodDistance,
+        standing,
+      },
+    );
     if (ownsAssets) {
       for (const { solid, glow } of scatterModels.values()) {
         solid?.dispose();
@@ -571,6 +612,19 @@ export class CityView {
     this.root.add(this.streetLife.root);
 
     const bakeOne = ownsAssets ? bakeSingle : cachedBakeSingle;
+    const trimGeometries = new Map(
+      TRIM_PIECES.flatMap((piece) => {
+        const model = models.get(piece);
+        return model ? [[piece, bakeOne(model)] as const] : [];
+      }),
+    );
+    if (ownsAssets) this.owned.push(...trimGeometries.values());
+    this.trims = new StreetTrimView(
+      trimGeometries,
+      pack?.trims ?? geometry!.trims,
+      settings.trimReach,
+    );
+    this.root.add(this.trims.root);
     const ambientGeometries = new Map<string, BufferGeometry>();
     for (const name of AMBIENT_MODELS) {
       const model = models.get(name);
@@ -593,20 +647,22 @@ export class CityView {
     this.root.add(this.ambience.root);
 
     const painted = closureMaterial();
-    const atlased = withVertexAo(
-      new MeshStandardMaterial({ map: propAtlas, roughness: 0.7, flatShading: true }),
-    );
-    this.owned.push(painted, atlased);
+    const atlased = atlasMaterial(propAtlas);
+    const packed = atlasMaterial(packAtlas);
+    this.owned.push(painted, atlased, packed);
     this.smashables = new Smashables(
       city.props,
-      world,
+      {
+        hasSmashable: (index) => world.hasSmashable(index),
+        groundHeight: (x, y) => this.drawn.height(x, y),
+      },
       models,
-      { atlas: atlased, vertex: painted },
+      { atlas: atlased, pack: packed },
       shadows,
     );
     this.propPositions = this.smashables.positions;
     this.root.add(this.smashables.root);
-    this.addClosures(city, events, world, models, painted, shadows, ownsAssets);
+    this.addClosures(city, events, models, { painted, packed }, shadows, ownsAssets);
     this.addEventDressing(events, painted, FIGURE_CAPS[quality.name], shadows);
     this.ads = new AdView(city.adSlots, (x, y) => world.groundHeight(x, y), {
       wallMounts: wallAdMounts,
@@ -615,8 +671,9 @@ export class CityView {
     this.root.add(this.ads.group);
     this.shortcuts = new ShortcutMarkers(
       city.shortcuts ?? [],
-      (x, y) => world.groundHeight(x, y),
+      (x, y) => this.drawn.height(x, y),
       models,
+      packAtlas,
       shadows,
     );
     this.root.add(this.shortcuts.root);
@@ -635,6 +692,7 @@ export class CityView {
     this.water.offset.set(time * 0.022, time * 0.008);
     this.landmarks.animate(time);
     this.streetLife.update(camera);
+    this.trims.update(camera);
     this.streetLife.cycleSignals(time);
     this.ambience.update(time);
   }
@@ -643,6 +701,7 @@ export class CityView {
     for (const resource of this.owned) resource.dispose();
     this.landmarks.dispose();
     this.streetLife.dispose();
+    this.trims.dispose();
     this.ambience.dispose();
     this.ads.dispose();
     this.smashables.dispose();
@@ -653,9 +712,8 @@ export class CityView {
   private addClosures(
     city: CityData,
     events: readonly CityEvent[],
-    world: CollisionWorld,
     models: ReadonlyMap<string, Object3D>,
-    material: Material,
+    materials: { painted: Material; packed: Material },
     shadows: boolean,
     ownsAssets: boolean,
   ): void {
@@ -666,8 +724,12 @@ export class CityView {
       if (model) baked.set(name, bakeOne(model));
     }
     const placements = cityClosures(city.props, events, city.perimeter);
-    for (const chunk of closureChunks(placements, baked, (x, y) => world.groundHeight(x, y))) {
-      this.add(chunk, material, { cast: shadows, receive: true });
+    for (const pack of [false, true]) {
+      const share = placements.filter(({ model }) => PACK_PROP_MODELS.has(model) === pack);
+      const material = pack ? materials.packed : materials.painted;
+      for (const chunk of closureChunks(share, baked, (x, y) => this.drawn.height(x, y))) {
+        this.add(chunk, material, { cast: shadows, receive: true });
+      }
     }
     if (ownsAssets) {
       for (const geometry of baked.values()) geometry.dispose();
@@ -765,6 +827,7 @@ export class CityView {
     shadows: { cast: boolean; receive: boolean },
     renderOrder: number,
   ): void {
+    releaseStaticCpuData(mesh.geometry);
     mesh.renderOrder = renderOrder;
     mesh.castShadow = shadows.cast;
     mesh.receiveShadow = shadows.receive;

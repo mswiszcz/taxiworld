@@ -35,7 +35,7 @@ import {
   type Restyle,
 } from "./landmarks.ts";
 import { mainRiver, riverPath, riverTerrainMask, waterExits, type RiverPath } from "./river.ts";
-import { sinkRoadBed } from "./roadBed.ts";
+import type { RoadMask } from "./roadSink.ts";
 import { SCATTER_KINDS, standOff, type ScatterItem, type ScatterKind } from "./scatter.ts";
 import type { SignalPlan } from "./signals.ts";
 import {
@@ -49,6 +49,7 @@ import {
 import { placeStreetLife } from "./streetPlacement.ts";
 import { buildTerrainGeometry, meshHeight, waterSurfaceLevel } from "./terrainGeometry.ts";
 import { waterfrontProps, type WaterfrontProp } from "./waterfrontProps.ts";
+import { TRIM_PIECES, type TrimPlacement } from "./buildings/decor/streetTrims.ts";
 
 const TERRAIN_MARGIN = 900;
 const LAMP_SPACING = 18;
@@ -131,6 +132,13 @@ interface PackHeader {
     offset: number;
     length: number;
   };
+  roadMask?: {
+    cols: number;
+    rows: number;
+    origin: [number, number];
+    cell: number;
+    offset: number;
+  };
   riverPath: RiverPath;
   plan: {
     models: LandmarkPlan["models"];
@@ -150,6 +158,7 @@ interface PackHeader {
   waterfrontLampSignalIdxOffset: number;
   signals: SignalPlan[];
   waterfrontStanding: WaterfrontProp[];
+  trims: { count: number; numsOffset: number; metaOffset: number };
 }
 
 export interface PackedBuildingChunk {
@@ -170,6 +179,7 @@ export interface BakedCityPack {
   singles: Partial<Record<SingleLayerName, BufferGeometry>>;
   riverMask:
     { data: Uint8Array; cols: number; rows: number; origin: number[]; size: number[] } | undefined;
+  roadMask: RoadMask | undefined;
   riverPath: RiverPath;
   plan: LandmarkPlan;
   drawnTops: ReadonlyMap<number, number>;
@@ -177,7 +187,11 @@ export interface BakedCityPack {
   streetItems: ScatterItem[];
   waterfrontLamps: ScatterItem[];
   waterfrontStanding: WaterfrontProp[];
+  trims: TrimPlacement[];
 }
+
+const TRIM_NUMS = 7;
+const COLOR_BITS = 24;
 
 class BinaryArena {
   private readonly chunks: Uint8Array[] = [];
@@ -544,10 +558,9 @@ export function bakeCityPack(
     river && geometry.banks ? riverTerrainMask(river.polygon, city.bounds, true) : undefined;
   const terrain = buildTerrainGeometry(
     grid,
-    sinkRoadBed(grid, heights, city.roads),
+    heights,
     city.areas.filter((area) => area.kind === "water"),
     [...hazeRings(settings.outskirts), TERRAIN_MARGIN],
-    heights,
   );
   setHaze(terrain, city.bounds, settings.outskirts);
 
@@ -640,6 +653,14 @@ export function bakeCityPack(
     maskInfo.texture.dispose();
   }
 
+  const roadMask = geometry.roadMask && {
+    cols: geometry.roadMask.cols,
+    rows: geometry.roadMask.rows,
+    origin: geometry.roadMask.origin,
+    cell: geometry.roadMask.cell,
+    offset: arena.appendTyped(geometry.roadMask.data),
+  };
+
   const signals: SignalPlan[] = [];
   const streetPacked = packScatterItems(items, arena, signals);
   const lampsPacked = packScatterItems(lamps, arena, signals);
@@ -654,6 +675,7 @@ export function bakeCityPack(
     batches,
     singles,
     ...(riverMaskHeader && { riverMask: riverMaskHeader }),
+    ...(roadMask && { roadMask }),
     riverPath: river ? riverPath(river.polygon, city.bounds) : { points: [], halfWidths: [] },
     plan: {
       models: plan.models,
@@ -673,6 +695,7 @@ export function bakeCityPack(
     waterfrontLampSignalIdxOffset: lampsPacked.signalIdxOffset,
     signals,
     waterfrontStanding: standing,
+    trims: packTrims(geometry.trims, arena),
   };
 
   const headerBytes = new TextEncoder().encode(JSON.stringify(header));
@@ -876,6 +899,17 @@ export function unpackCityPack(buffer: ArrayBuffer): BakedCityPack {
         size: header.riverMask.size,
       }
     : undefined;
+  const roadMask = header.roadMask && {
+    data: new Uint8Array(
+      buffer,
+      baseOffset + header.roadMask.offset,
+      header.roadMask.cols * header.roadMask.rows,
+    ),
+    cols: header.roadMask.cols,
+    rows: header.roadMask.rows,
+    origin: header.roadMask.origin,
+    cell: header.roadMask.cell,
+  };
 
   return {
     cityId: header.cityId,
@@ -886,6 +920,7 @@ export function unpackCityPack(buffer: ArrayBuffer): BakedCityPack {
     batches,
     singles,
     riverMask,
+    roadMask,
     riverPath: header.riverPath,
     plan: {
       models: header.plan.models,
@@ -914,7 +949,43 @@ export function unpackCityPack(buffer: ArrayBuffer): BakedCityPack {
       baseOffset,
     ),
     waterfrontStanding: header.waterfrontStanding,
+    trims: unpackTrims(header.trims, buffer, baseOffset),
   };
+}
+
+function packTrims(trims: readonly TrimPlacement[], arena: BinaryArena): PackHeader["trims"] {
+  const nums = new Float32Array(trims.length * TRIM_NUMS);
+  const meta = new Uint32Array(trims.length);
+  trims.forEach(({ piece, x, y, h, yaw, scale, color }, i) => {
+    nums.set([x, y, h, yaw, ...scale], i * TRIM_NUMS);
+    meta[i] = TRIM_PIECES.indexOf(piece) * 2 ** COLOR_BITS + color;
+  });
+  return {
+    count: trims.length,
+    numsOffset: arena.appendTyped(nums),
+    metaOffset: arena.appendTyped(meta),
+  };
+}
+
+function unpackTrims(
+  { count, numsOffset, metaOffset }: PackHeader["trims"],
+  buffer: ArrayBuffer,
+  baseOffset: number,
+): TrimPlacement[] {
+  const nums = new Float32Array(buffer, baseOffset + numsOffset, count * TRIM_NUMS);
+  const meta = new Uint32Array(buffer, baseOffset + metaOffset, count);
+  return Array.from({ length: count }, (_, i) => {
+    const [x, y, h, yaw, out, up, along] = nums.subarray(i * TRIM_NUMS, (i + 1) * TRIM_NUMS);
+    return {
+      piece: TRIM_PIECES[Math.floor(meta[i]! / 2 ** COLOR_BITS)]!,
+      x: x!,
+      y: y!,
+      h: h!,
+      yaw: yaw!,
+      scale: [out!, up!, along!],
+      color: meta[i]! % 2 ** COLOR_BITS,
+    };
+  });
 }
 
 /**

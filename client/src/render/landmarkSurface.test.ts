@@ -140,7 +140,7 @@ describe("dressLandmark windows", () => {
         const [left, right] = span(wall(), from, 0);
         return Number((right! - left!).toFixed(3));
       });
-      expect(widths).toEqual([1.7, 1.7]);
+      expect(widths).toEqual([1.04, 1.04]);
     });
 
     it("gives each pane its own bay", () => {

@@ -8,17 +8,17 @@ import {
   type Material,
   type Object3D,
 } from "three";
-import type { CityData, CollisionWorld, SmashableKind, SmashableProp } from "@taxiworld/shared";
+import type { CityData, SmashableKind, SmashableProp } from "@taxiworld/shared";
 import { bakeSingle } from "./modelBake.ts";
 
-type SmashablePaint = "atlas" | "vertex";
+type SmashablePaint = "atlas" | "pack";
 
 export const SMASHABLE_MODELS: Record<SmashableKind, { model: string; paint: SmashablePaint }> = {
   stall: { model: "stall", paint: "atlas" },
-  bin: { model: "bin", paint: "atlas" },
-  bollard: { model: "bollard", paint: "atlas" },
-  cone: { model: "traffic_cone", paint: "vertex" },
-  barrier: { model: "road_barrier", paint: "vertex" },
+  bin: { model: "bin", paint: "pack" },
+  bollard: { model: "bollard", paint: "pack" },
+  cone: { model: "traffic_cone", paint: "pack" },
+  barrier: { model: "road_barrier", paint: "pack" },
 };
 
 const HIDDEN = new Matrix4().makeScale(0, 0, 0);
@@ -44,7 +44,10 @@ export class Smashables {
 
   constructor(
     props: CityData["props"],
-    world: Pick<CollisionWorld, "hasSmashable" | "groundHeight">,
+    world: {
+      hasSmashable(index: number): boolean;
+      groundHeight(x: number, y: number): number;
+    },
     models: ReadonlyMap<string, Object3D>,
     materials: Record<SmashablePaint, Material>,
     shadows: boolean,

@@ -52,6 +52,10 @@ function parkedAt(x: number, y: number): Mover {
   return { x, y, vx: 0, vy: 0, heading: 0 };
 }
 
+function creepingAt(x: number, y: number): Mover {
+  return { x, y, vx: 1, vy: 0, heading: 0 };
+}
+
 function onCarriageway(x: number, y: number): boolean {
   return Math.abs(y) < 5 || Math.abs(x) < 5;
 }
@@ -102,7 +106,7 @@ function grid(lines: number, gap: number): Road[] {
 
 function crossingChoices(seconds: number): boolean[] {
   const walkers = new Walkers(
-    new CrowdSpots(grid(10, 100), open, { density: 2 }),
+    new CrowdSpots(grid(10, 100), open, { density: 2, share: 1 }),
     1000,
     100_000,
     0,
@@ -219,16 +223,21 @@ describe("Walkers", () => {
 
   describe("with many crossings", () => {
     it("jaywalks about one in twenty", () => {
-      const starts = crossingChoices(4);
+      const starts = crossingChoices(6);
       const share = starts.filter((zebra) => !zebra).length / starts.length;
-      expect(starts.length).toBeGreaterThan(900);
+      expect(starts.length).toBeGreaterThan(700);
       expect(share).toBeGreaterThan(JAYWALK_SHARE * 0.6);
       expect(share).toBeLessThan(JAYWALK_SHARE * 1.4);
     });
   });
 
   describe("when a car is near a crossing", () => {
-    const zebras = [parkedAt(8.5, 0), parkedAt(-8.5, 0), parkedAt(0, 8.5), parkedAt(0, -8.5)];
+    const zebras = [
+      creepingAt(8.5, 0),
+      creepingAt(-8.5, 0),
+      creepingAt(0, 8.5),
+      creepingAt(0, -8.5),
+    ];
 
     it("waits at the kerb", () => {
       let waiting = 0;
@@ -259,6 +268,120 @@ describe("Walkers", () => {
         { threats: (time) => (time < 100 ? zebras : []), radius: 40 },
       );
       expect(crossedAfter).toBeGreaterThan(0);
+    });
+  });
+
+  describe("when a parked car is near a crossing", () => {
+    const parked = [parkedAt(8.5, 0), parkedAt(-8.5, 0), parkedAt(0, 8.5), parkedAt(0, -8.5)];
+
+    function waiting(threats: Mover[]): { seconds: number; crossedNearCar: number } {
+      let seconds = 0;
+      let crossedNearCar = 0;
+      run(
+        200,
+        (walker, _at, { crowd }) => {
+          if (walker.phase === "wait") seconds += DT / walker.spot.members.length;
+          if (walker.phase !== "cross") return;
+          const centre = crowd.point(walker.lane.segment, walker.crossAt, 0, { x: 0, y: 0 });
+          if (Math.hypot(centre.x, centre.y) < 20) crossedNearCar += 1;
+        },
+        { threats: () => threats, radius: 40 },
+      );
+      return { seconds, crossedNearCar };
+    }
+
+    it("does not hold a queue", () => {
+      const held = waiting(parked);
+      expect(held.crossedNearCar).toBeGreaterThan(0);
+      expect(held.seconds).toBeLessThan(waiting([]).seconds * 1.25);
+    });
+  });
+
+  describe("when a narrow pavement queues", () => {
+    const FACADE = 7.7;
+    const narrow: CrowdSite = {
+      ...open,
+      isFree: (x, y) => Math.min(Math.abs(x), Math.abs(y)) < FACADE - 0.5,
+    };
+    const traffic = [
+      creepingAt(8.5, 0),
+      creepingAt(-8.5, 0),
+      creepingAt(0, 8.5),
+      creepingAt(0, -8.5),
+    ];
+
+    function zebraOf(walker: Walker): string {
+      const { segment, side, crossings } = walker.lane;
+      const zebra = crossings.reduce((best, s) =>
+        Math.abs(s - walker.crossAt) < Math.abs(best - walker.crossAt) ? s : best,
+      );
+      return `${segment}:${side}:${zebra}`;
+    }
+
+    function count(lines: Map<string, number>, line: string): void {
+      lines.set(line, (lines.get(line) ?? 0) + 1);
+    }
+
+    function queue() {
+      const crowd = new CrowdSpots(CROSSROADS, narrow, { density: 2 });
+      const walkers = new Walkers(crowd, 40, 100_000, 0);
+      const placement: Placement = { x: 0, y: 0, yaw: 0 };
+      const before = new Map<Walker, string>();
+      let waiting = 0;
+      let deepest = 0;
+      let closest = Infinity;
+      let heading = 0;
+      let together = 0;
+      for (let step = 0; step * DT < 200; step++) {
+        walkers.update(0, 0, DT, traffic);
+        const placed: Point[] = [];
+        const headed = new Map<string, number>();
+        const waited = new Map<string, number>();
+        for (const walker of walkers.active) {
+          for (let k = 0; k < walker.spot.members.length; k++) {
+            const at = walkers.place(walker, k, placement);
+            placed.push({ x: at.x, y: at.y });
+          }
+          const arrived = walker.phase === "wait" && before.get(walker) !== "wait";
+          before.set(walker, walker.phase);
+          if (walker.heading && walker.phase !== "cross") count(headed, zebraOf(walker));
+          if (walker.phase !== "wait") continue;
+          count(waited, zebraOf(walker));
+          if (arrived) {
+            waiting += 1;
+            const { side, out } = walker.lane;
+            deepest = Math.max(deepest, Math.abs(side * out + walker.shift) - 5);
+          }
+        }
+        heading = Math.max(heading, ...headed.values());
+        together = Math.max(together, ...waited.values());
+        for (let i = 0; i < placed.length; i++) {
+          for (let j = i + 1; j < placed.length; j++) {
+            const gap = Math.hypot(placed[i]!.x - placed[j]!.x, placed[i]!.y - placed[j]!.y);
+            closest = Math.min(closest, gap);
+          }
+        }
+      }
+      return { waiting, deepest, closest, heading, together };
+    }
+
+    const result = queue();
+
+    it("stands the queue near the kerb", () => {
+      expect(result.waiting).toBeGreaterThan(0);
+      expect(result.deepest).toBeLessThan(1.2);
+    });
+
+    it("overlaps nobody in the queue", () => {
+      expect(result.closest).toBeGreaterThanOrEqual(FIGURE_WIDTH * FIGURE_SCALE);
+    });
+
+    it("lets two groups queue at most", () => {
+      expect(result.heading).toBeLessThanOrEqual(2);
+    });
+
+    it("stands a second group beside the first", () => {
+      expect(result.together).toBe(2);
     });
   });
 

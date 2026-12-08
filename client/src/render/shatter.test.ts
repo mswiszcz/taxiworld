@@ -1,11 +1,14 @@
 import type { ColorRepresentation } from "three";
 import { describe, expect, it } from "vitest";
 import { AD_FACES } from "@taxiworld/shared";
+import { SMASHABLE_MODELS } from "./smashables.ts";
 import { PROP_BODIES, PropGrid } from "./propHits.ts";
 import type { ScatterItem } from "./scatter.ts";
 import {
   BREAK_RECIPES,
   GROW_SECONDS,
+  DEBRIS_LEAD,
+  SMASHABLE_BREAKS,
   MIN_CHUNKS,
   REGROW_SECONDS,
   ShatterClock,
@@ -13,6 +16,7 @@ import {
   growScale,
   shatterAdChunks,
   shatterChunks,
+  shatterSmashableChunks,
 } from "./shatter.ts";
 
 function item(kind: ScatterItem["kind"], x: number, y: number): ScatterItem {
@@ -27,7 +31,13 @@ function seeded(seed = 7): () => number {
   };
 }
 
-const IMPACT = { x: 0, y: 0, base: 10, vx: 20, vy: 0 };
+const CAB = { x: -2, y: 0, vx: 20, vy: 0, heading: 0 };
+const IMPACT = { x: 0, y: 0, base: 10, culprit: CAB };
+
+const mean = (chunks: readonly { vx: number; vy: number }[]) => ({
+  vx: chunks.reduce((sum, chunk) => sum + chunk.vx, 0) / chunks.length,
+  vy: chunks.reduce((sum, chunk) => sum + chunk.vy, 0) / chunks.length,
+});
 
 describe("PropGrid", () => {
   const props = [item("lamp_post", 0, 0), item("tree_round", 30, 0), item("bench", 0, 50)];
@@ -115,9 +125,33 @@ describe("shatterChunks", () => {
 
   it("throws debris up and along the impact", () => {
     const chunks = shatterChunks("bench", IMPACT, 1, seeded(), 1);
-    const meanVx = chunks.reduce((sum, chunk) => sum + chunk.vx, 0) / chunks.length;
-    expect(meanVx).toBeGreaterThan(4);
+    expect(mean(chunks).vx).toBeGreaterThan(CAB.vx);
     expect(chunks.every((chunk) => chunk.vz > 0)).toBe(true);
+  });
+
+  it("carries the cab's speed plus 5 m/s", () => {
+    const chunks = shatterChunks("tree_round", IMPACT, 1, seeded(), 1);
+    expect(Math.abs(mean(chunks).vx - (CAB.vx + DEBRIS_LEAD))).toBeLessThan(1);
+  });
+
+  describe("with a cab driving diagonally", () => {
+    it("adds 5 m/s along its travel", () => {
+      const culprit = { x: -2, y: -2, vx: 30, vy: 40, heading: 0.93 };
+      const chunks = shatterChunks("tree_tall", { ...IMPACT, culprit }, 1, seeded(), 1);
+      const { vx, vy } = mean(chunks);
+      expect(Math.abs(Math.hypot(vx, vy) - 55)).toBeLessThan(1);
+      expect(Math.abs(Math.atan2(vy, vx) - Math.atan2(40, 30))).toBeLessThan(0.05);
+    });
+  });
+
+  describe("with a stationary cab", () => {
+    it("throws 5 m/s away from the cab", () => {
+      const culprit = { x: -3, y: -4, vx: 0, vy: 0, heading: 0 };
+      const chunks = shatterChunks("tree_tall", { ...IMPACT, culprit }, 1, seeded(), 1);
+      const { vx, vy } = mean(chunks);
+      expect(Math.abs(vx - 3)).toBeLessThan(1);
+      expect(Math.abs(vy - 4)).toBeLessThan(1);
+    });
   });
 
   describe("with a grown prop", () => {
@@ -131,12 +165,11 @@ describe("shatterChunks", () => {
     });
   });
 
-  describe("without impact speed", () => {
+  describe("without a culprit", () => {
     it("bursts evenly", () => {
-      const still = { ...IMPACT, vx: 0, vy: 0 };
-      const chunks = shatterChunks("tree_round", still, 1, seeded(), 1);
-      const meanVx = chunks.reduce((sum, chunk) => sum + chunk.vx, 0) / chunks.length;
-      expect(Math.abs(meanVx)).toBeLessThan(2);
+      const alone = { x: 0, y: 0, base: 10 };
+      const { vx, vy } = mean(shatterChunks("tree_round", alone, 1, seeded(), 1));
+      expect(Math.hypot(vx, vy)).toBeLessThan(2);
     });
   });
 });
@@ -239,5 +272,23 @@ describe("ShatterClock.clear", () => {
     expect(clock.clear()).toEqual([4, 9]);
     expect(clock.count).toBe(0);
     expect(clock.break(4, 2)).toBe(true);
+  });
+});
+
+describe("shatterSmashableChunks", () => {
+  const kinds = Object.keys(SMASHABLE_MODELS) as (keyof typeof SMASHABLE_MODELS)[];
+
+  it.each(kinds)("breaks a %s into its colours", (kind) => {
+    const colours = new Set<ColorRepresentation>(
+      SMASHABLE_BREAKS[kind]?.parts.map((part) => part.color),
+    );
+    const chunks = shatterSmashableChunks(kind, IMPACT, 1, seeded());
+    expect(chunks.length).toBeGreaterThanOrEqual(MIN_CHUNKS);
+    expect(chunks.every((chunk) => colours.has(chunk.color))).toBe(true);
+  });
+
+  it("carries the cab's speed plus 5 m/s", () => {
+    const chunks = shatterSmashableChunks("stall", IMPACT, 1, seeded());
+    expect(Math.abs(mean(chunks).vx - (CAB.vx + DEBRIS_LEAD))).toBeLessThan(1.5);
   });
 });

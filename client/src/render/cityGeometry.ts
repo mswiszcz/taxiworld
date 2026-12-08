@@ -1,4 +1,5 @@
 import {
+  Box3,
   BoxGeometry,
   BufferAttribute,
   BufferGeometry,
@@ -80,10 +81,13 @@ import {
   type ShopSite,
 } from "./buildings/decor/shopLayout.ts";
 import { bodyQuads } from "./buildings/decor/walls.ts";
+import { streetTrims, type TrimPlacement } from "./buildings/decor/streetTrims.ts";
+import { balconyPlacements } from "./buildings/decor/balconies.ts";
 import { gableCopings, type Gable } from "./buildings/decor/gables.ts";
 import {
   CORNICE,
   ledgeLines,
+  ledgeColor,
   ledgeQuads,
   solidParts,
   type KeepOut,
@@ -94,6 +98,7 @@ import { corniceQuads } from "./buildings/decor/cornice.ts";
 import { pilasterQuads } from "./buildings/decor/pilasters.ts";
 import {
   PROJECTION_KINDS,
+  bayParts,
   planProjections,
   projectionQuads,
   type Feature,
@@ -137,16 +142,26 @@ import {
 } from "./streetMarkings.ts";
 import { mountWallAds, wallAdKeepOuts, type WallAdMount } from "./buildings/wallAds.ts";
 import { waterfrontGeometry, type ParapetRun, type WaterfrontStyle } from "./waterfrontGeometry.ts";
+import {
+  DECK_SINK,
+  ROAD_SINK,
+  RoadSink,
+  rasteriseRoadMask,
+  skirtRoads,
+  type RoadMask,
+} from "./roadSink.ts";
 
 export const CHUNK_SIZE = 256;
 const FRONTAGE_REACH = 12;
 export const DRAPE_STEP = 3;
 export const WATER_LIFT = 0.35;
-export const KERB_RISE = 0.1;
 export const KERB_BEVEL = 0.03;
 export const KERB_WIDTH = 0.45;
 export const KERB_FOOT = 0.02;
+export const KERB_APRON = 0.5;
+export const KERB_RISE = KERB_FOOT + DECK_SINK;
 export const KERB_STEP = 2.5;
+const DROPPED_KERB = 1;
 export const ROAD_SPAN = 2.5;
 export const MARKING_LIFT = 0.03;
 export const PARAPET_OVERHANG = 0.35;
@@ -200,11 +215,11 @@ const ZINC = new Color("#8E949A");
 
 export const ROAD_LIFT: Record<RoadKind, number> = {
   pedestrian: 0.04,
-  service: 0.11,
-  minor: 0.12,
-  major: 0.13,
+  service: -0.01 - ROAD_SINK,
+  minor: -ROAD_SINK,
+  major: 0.01 - ROAD_SINK,
 };
-const DECK_LIFT = ROAD_LIFT.major + 0.01;
+const DECK_LIFT = -DECK_SINK;
 
 const ROAD_COLORS: Record<RoadKind, string> = {
   major: "#6D6B74",
@@ -215,6 +230,7 @@ const ROAD_COLORS: Record<RoadKind, string> = {
 const PAVEMENT_BLEND = new Color("#C2BBB1");
 const ROAD_RANK: Record<RoadKind, number> = { pedestrian: 0, service: 1, minor: 2, major: 3 };
 const KERB_SHADE = [
+  new Color("#C2BBB1"),
   new Color("#CFC5B6"),
   new Color("#E4DCCD"),
   new Color("#99928B"),
@@ -237,6 +253,11 @@ const FLUSH_CLEARANCE = 0.08;
 const NEIGHBOUR_PROBE = 0.3;
 const EXPOSURE_STEP = 1;
 const EXPOSED = 0.05;
+const SIBLING_REACH = 0.25;
+const CLUTTER_RISE = 0.1;
+const RIM_LIFT = 0.02;
+const RIM_REACH = 1;
+const RIM_TRIES = 4;
 export interface CitySurface {
   waterfront?: Waterfront;
   surfaceHeight(x: number, y: number): number;
@@ -255,6 +276,7 @@ export interface CityDetail {
   projections: ProjectionSet;
   roadSpan: number;
   waterfront: WaterfrontStyle;
+  trims: boolean;
 }
 
 export const FULL_DETAIL: CityDetail = {
@@ -267,6 +289,7 @@ export const FULL_DETAIL: CityDetail = {
   projections: "all",
   roadSpan: ROAD_SPAN,
   waterfront: "full",
+  trims: true,
 };
 
 export interface BuildingDecor {
@@ -314,6 +337,7 @@ export interface SliceRing {
 
 export interface CityGeometry {
   buildingChunks: BufferGeometry[];
+  trims: readonly TrimPlacement[];
   wallAdMounts: ReadonlyMap<number, WallAdMount>;
   drawnTops: ReadonlyMap<number, number>;
   sliceRings: readonly SliceRing[];
@@ -324,6 +348,7 @@ export interface CityGeometry {
   bankPaving: BufferGeometry | undefined;
   parapetRuns: readonly ParapetRun[];
   roads: BufferGeometry | undefined;
+  roadMask: RoadMask | undefined;
   markings: BufferGeometry | undefined;
   crossings: readonly ZebraCrossing[];
   bridges: BufferGeometry | undefined;
@@ -333,7 +358,7 @@ export interface CityGeometry {
 
 export function buildCityGeometry(
   city: Pick<CityData, "buildings" | "roads" | "areas"> &
-    Partial<Pick<CityData, "props" | "adSlots" | "bounds">>,
+    Partial<Pick<CityData, "props" | "adSlots" | "bounds" | "origin">>,
   surface: CitySurface,
   decor: BuildingDecor = {},
 ): CityGeometry {
@@ -354,6 +379,7 @@ export function buildCityGeometry(
     skipped,
     ceilings,
     city.adSlots,
+    city.origin,
   );
   const buildingPolys = new PolygonGrid(
     city.buildings.flatMap((b, i) => (skipped.has(i) ? [] : [b.footprint])),
@@ -381,7 +407,8 @@ export function buildCityGeometry(
     parks.contains(x, y) ||
     buildingPolys.contains(x, y) ||
     insideWaterBoxes(x, y, wet);
-  const roads = buildRoads(
+  const droppedKerbs = droppedKerbGrid(markings.crossings);
+  const asphalt = buildRoads(
     snappedRoads.filter((road) => !road.bridge),
     surface,
     (decor.detail ?? FULL_DETAIL).roadSpan,
@@ -394,6 +421,20 @@ export function buildCityGeometry(
       .filter((p): p is Extract<Prop, { kind: "blockade" }> => p.kind === "blockade")
       .map((p) => p.position),
     city.bounds,
+    (x, y) =>
+      [...droppedKerbs.near(x, y, 0)].some(([kx, ky]) => Math.hypot(kx - x, ky - y) < DROPPED_KERB),
+  );
+  const roadMask = rasteriseRoadMask(asphalt);
+  const decks = new PolygonGrid(spans.flatMap(deckQuads));
+  const roads = withTier(
+    asphalt,
+    asphalt &&
+      roadMask &&
+      skirtRoads(asphalt, roadMask, {
+        heightAt: surface.surfaceHeight,
+        color: PAVEMENT_BLEND,
+        blocked: (x, y) => decks.contains(x, y),
+      }),
   );
   const banks =
     shore && river
@@ -404,8 +445,10 @@ export function buildCityGeometry(
           { roads, spans, style: (decor.detail ?? FULL_DETAIL).waterfront },
         )
       : { banks: undefined, bankPaving: undefined, parapetRuns: [] };
+  const sink = new RoadSink(roadMask);
   return {
     buildingChunks: buildings.chunks,
+    trims: buildings.trims,
     wallAdMounts: buildings.wallAdMounts,
     drawnTops: buildings.drawnTops,
     shops: buildings.shops,
@@ -422,14 +465,52 @@ export function buildCityGeometry(
     ),
     ...banks,
     roads,
+    roadMask,
     markings: buildMarkings(markings, surface, plazas, buildingPolys),
     crossings: markings.crossings.filter(
       (crossing) => !isCovered(crossing, ...crossing.centre, plazas, buildingPolys),
     ),
     bridges: buildBridges(city.roads, surface, spans, city.buildings, skipped, buildings.drawnTops),
     water: buildWater(water, surface),
-    ramps: buildRamps(ramps, surface),
+    ramps: buildRamps(ramps, (x, y) => surface.surfaceHeight(x, y) - sink.depth(x, y)),
   };
+}
+
+function droppedKerbGrid(crossings: readonly ZebraCrossing[]): SpatialGrid<Vec2> {
+  const grid = new SpatialGrid<Vec2>(32);
+  for (const { centre, tangent, kerbs, bridge } of crossings) {
+    if (bridge) continue;
+    for (const kerb of kerbs) {
+      const x = centre[0] - tangent[1] * kerb;
+      const y = centre[1] + tangent[0] * kerb;
+      grid.insertBox(x - DROPPED_KERB, y - DROPPED_KERB, x + DROPPED_KERB, y + DROPPED_KERB, [
+        x,
+        y,
+      ]);
+    }
+  }
+  return grid;
+}
+
+function deckQuads(span: BridgeSpan): Vec2[][] {
+  return [span.stations, ...span.abutments].flatMap((line) =>
+    line.slice(1).map((b, i) => [line[i]!.left, line[i]!.right, b.right, b.left]),
+  );
+}
+
+function withTier(
+  base: BufferGeometry | undefined,
+  extra: BufferGeometry | undefined,
+): BufferGeometry | undefined {
+  if (!base || !extra) return base;
+  const tiers = base.groups.length > 0 ? base.groups : [{ start: 0, count: base.index!.count }];
+  const merged = mergeGeometries([base, extra], false)!;
+  for (const { start, count } of tiers) merged.addGroup(start, count, 0);
+  merged.addGroup(base.index!.count, extra.index!.count, 0);
+  merged.computeBoundingSphere();
+  base.dispose();
+  extra.dispose();
+  return merged;
 }
 
 export function drapeLine(points: readonly Vec2[], maxStep = DRAPE_STEP): Vec2[] {
@@ -745,6 +826,9 @@ function groundBand(style: FacadeStyle): number {
 }
 
 interface RoofLine {
+  building: number;
+  lift: number;
+  planes: number[];
   ring: Vec2[];
   box: [minX: number, minY: number, maxX: number, maxY: number];
   sloped: boolean;
@@ -764,6 +848,7 @@ interface Exposure {
 
 interface SliceDrawing {
   parts: BufferGeometry[];
+  trims: TrimPlacement[];
   recent: Feature[];
   gables: Gable[];
   outline: RoofLine;
@@ -781,6 +866,7 @@ function sliceParts(
   plots: SlicePlots,
   recent: readonly Feature[],
   frontage: readonly EdgeBays[],
+  outlines: SpatialGrid<RoofLine>,
 ): SliceDrawing {
   const { ring, edges, start, wallTop: top, attic, grid } = slice;
   const heightAt = context.surface.surfaceHeight;
@@ -831,7 +917,8 @@ function sliceParts(
         context.slices,
         keepOuts,
         fasciaSpans(ring, shopfronts),
-        new Color(style.trim),
+        ledgeColor(style),
+        bayParts(ring, projections),
       ),
     );
     if (ledges) parts.push(ledges);
@@ -839,7 +926,7 @@ function sliceParts(
   }
   const pilasters = slice.undercroft
     ? undefined
-    : quadGeometry(pilasterQuads(slice, plots.joints, shopfronts, new Color(style.trim)));
+    : quadGeometry(pilasterQuads(slice, plots.joints, shopfronts, style));
   if (pilasters) parts.push(pilasters);
   drawn("pilaster", pilasters);
   const depth = projectionQuads(slice, style, projections);
@@ -884,7 +971,16 @@ function sliceParts(
   }
   const xs = ring.map(([x]) => x);
   const ys = ring.map(([, y]) => y);
+  const crowns =
+    attic > 0 ? [top - PARAPET_DROP, top, top + PARAPET_RISE] : [top, top + ROOF_EDGE_RISE];
+  const rims = [...line.parapets, ...line.edges];
+  const levels = [...new Set([...rims.flatMap(heightsOf), ...crowns])];
+  const lift = slice.roof.inner || attic === 0 ? 0 : clearLift(levels, nearRims(outlines, ring));
+  for (const geometry of rims) geometry.translate(0, lift, 0);
   const outline: RoofLine = {
+    building: slice.building,
+    lift,
+    planes: levels.map((plane) => plane + lift),
     ring,
     box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
     sloped: slice.roof.inner !== undefined,
@@ -914,7 +1010,21 @@ function sliceParts(
     roofed: roof !== undefined,
     record,
   };
-  return { parts, recent: run, gables: roof?.gables ?? [], outline, exposure };
+  const trims = [
+    ...(detail.trims && !slice.undercroft
+      ? streetTrims({
+          slice: fronts,
+          exposure: exposed,
+          style,
+          frontage,
+          keepOuts: [...keepOuts, ...projections],
+          cornice: corniced ? { spans: corniceSpans, base: top - attic } : undefined,
+          groundAt: heightAt,
+        })
+      : []),
+    ...balconyPlacements(ring, style, projections),
+  ];
+  return { parts, trims, recent: run, gables: roof?.gables ?? [], outline, exposure };
 }
 
 function crownExposedWalls(
@@ -949,10 +1059,11 @@ function crownExposedWalls(
           const height = Math.max(
             ...samples.map((t) => outline.heightAt(...out(t, NEIGHBOUR_PROBE)) ?? -Infinity),
           );
+          const reach = outline.building === own.building ? SIBLING_REACH / length : 0;
           if (height >= top - EXPOSED)
             open = clipSpans(open, [
-              [0, low],
-              [high, 1],
+              [0, low - reach],
+              [high + reach, 1],
             ]);
         }
       }
@@ -992,9 +1103,45 @@ function crownExposedWalls(
     }),
   ];
   for (const geometry of crown) {
+    geometry.translate(0, own.lift, 0);
     exposure.record?.({ kind: "crown", geometry });
   }
   return crown;
+}
+
+function nearRims(outlines: SpatialGrid<RoofLine>, ring: readonly Vec2[]): number[] {
+  const xs = ring.map(([x]) => x);
+  const ys = ring.map(([, y]) => y);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  return [
+    ...outlines.near((x0 + x1) / 2, (y0 + y1) / 2, Math.hypot(x1 - x0, y1 - y0) / 2 + RIM_REACH),
+  ]
+    .filter(
+      ({ box }) =>
+        box[2] >= x0 - RIM_REACH &&
+        box[0] <= x1 + RIM_REACH &&
+        box[3] >= y0 - RIM_REACH &&
+        box[1] <= y1 + RIM_REACH,
+    )
+    .flatMap(({ planes }) => planes);
+}
+
+function clearLift(own: readonly number[], others: readonly number[]): number {
+  const clashes = (lift: number) =>
+    own.filter((plane) => others.some((other) => Math.abs(other - plane - lift) < RIM_LIFT - 1e-6))
+      .length;
+  let best = 0;
+  for (let k = 1; k <= RIM_TRIES && clashes(best) > 0; k++)
+    if (clashes(k * RIM_LIFT) < clashes(best)) best = k * RIM_LIFT;
+  return best;
+}
+
+function heightsOf(geometry: BufferGeometry): number[] {
+  const position = geometry.getAttribute("position");
+  return Array.from(
+    { length: position.count },
+    (_, i) => Math.round(position.getY(i) * 1000) / 1000,
+  );
 }
 
 function nearOutlines(
@@ -1069,8 +1216,23 @@ export function roofline(
   const chimneys = roofChimneys(ring, deck, style, start, share);
   if (!detail) return { parapets, roof, edges: [], chimneys, boxes: [] };
   const edges = !roof && !corniced ? roofEdge(ring, top, style, party) : [];
-  const boxes = roofDetail(ring, deck, style, start, top - start, roof);
+  const stacks = chimneys.map(bounds);
+  const boxes = roofDetail(ring, deck, style, start, top - start, roof).filter((box) => {
+    const own = bounds(box);
+    return !stacks.some((stack) => clash(own, stack));
+  });
   return { parapets, roof, edges, chimneys, boxes };
+}
+
+function bounds(geometry: BufferGeometry): Box3 {
+  geometry.computeBoundingBox();
+  return geometry.boundingBox!;
+}
+
+function clash(a: Box3, b: Box3): boolean {
+  const span = (axis: "x" | "y" | "z") =>
+    Math.min(a.max[axis], b.max[axis]) - Math.max(a.min[axis], b.min[axis]);
+  return span("x") > 0 && span("z") > 0 && span("y") > CLUTTER_RISE;
 }
 
 function setPavement(geometry: BufferGeometry, heightAt: (x: number, y: number) => number): void {
@@ -1447,8 +1609,10 @@ function buildBuildingChunks(
   skipped: ReadonlySet<number> = new Set(decor.hidden),
   ceilings: ReadonlyMap<number, number> = new Map(),
   adSlots: CityData["adSlots"] = [],
+  origin?: CityData["origin"],
 ): {
   chunks: BufferGeometry[];
+  trims: TrimPlacement[];
   drawnTops: Map<number, number>;
   sliceRings: SliceRing[];
   wallAdMounts: ReadonlyMap<number, WallAdMount>;
@@ -1476,6 +1640,7 @@ function buildBuildingChunks(
     restyled: decor.restyled,
     ceilings,
     cutouts: decor.cutouts,
+    origin,
   });
   const wallAdMounts = mountWallAds(adSlots, env.slices);
   const context: BuildingContext = {
@@ -1507,6 +1672,7 @@ function buildBuildingChunks(
   );
   const shopfronts = planShopfronts(env, context.roads, buildings, footprints, frontage);
   const runs = new Map<number, Feature[]>();
+  const trims: TrimPlacement[] = [];
   for (const slice of env.slices) {
     const index = slice.building;
     const outline: SliceOutline = { id: slice.id, ring: slice.ring };
@@ -1529,8 +1695,10 @@ function buildBuildingChunks(
       plots,
       runs.get(index) ?? [],
       sliceFrontage,
+      outlines,
     );
     runs.set(index, drawing.recent);
+    trims.push(...drawing.trims);
     const copings = gableCopings(slice, drawing.gables, exposed.get(slice.id)!, env.slices);
     for (const geometry of copings)
       record?.(index, { kind: "gableCoping", geometry, slice: outline });
@@ -1550,6 +1718,7 @@ function buildBuildingChunks(
   }
   return {
     chunks: [...chunks.values()].flatMap((parts) => mergeAndDispose(parts) ?? []),
+    trims,
     drawnTops: env.tops,
     wallAdMounts,
     sliceRings: env.slices.map(({ building, ring }) => ({ building, ring })),
@@ -1580,19 +1749,20 @@ export function carriageway(width: number, lift: number, span = ROAD_SPAN): Sect
 export function kerbProfiles(width: number, roadLift: number): Section[][] {
   const inner = width / 2;
   const outer = inner + KERB_WIDTH;
-  const top = roadLift + KERB_RISE;
   return [
     [
+      [outer + KERB_APRON, 0],
       [outer, KERB_FOOT],
-      [inner + KERB_BEVEL, top],
-      [inner, top - KERB_BEVEL],
+      [inner + KERB_BEVEL, KERB_FOOT],
+      [inner, KERB_FOOT - KERB_BEVEL],
       [inner, roadLift],
     ],
     [
       [-inner, roadLift],
-      [-inner, top - KERB_BEVEL],
-      [-inner - KERB_BEVEL, top],
+      [-inner, KERB_FOOT - KERB_BEVEL],
+      [-inner - KERB_BEVEL, KERB_FOOT],
       [-outer, KERB_FOOT],
+      [-outer - KERB_APRON, 0],
     ],
   ];
 }
@@ -1604,6 +1774,7 @@ class RibbonBuilder {
   private indices: number[] = [];
   private tierStarts: number[] = [];
   private uvs: number[] = [];
+  private lastRibbon = Infinity;
 
   constructor(
     private readonly textured = false,
@@ -1626,6 +1797,7 @@ class RibbonBuilder {
     const line = dedupe(points);
     if (line.length < 2 || sections.length < 2) return;
     const base = this.positions.length / 3;
+    this.lastRibbon = base;
     const weights = surfaceWeights(surface);
     for (let i = 0; i < line.length; i++) {
       const [nx, ny, scale] = miterNormal(line, i);
@@ -1656,6 +1828,32 @@ class RibbonBuilder {
         const a = base + i * stride + k;
         const c = a + stride;
         this.indices.push(a, a + 1, c, a + 1, c + 1, c);
+      }
+    }
+  }
+
+  capEnds(sections: readonly Section[]): void {
+    const stride = sections.length;
+    const count = this.positions.length / 3;
+    if (count < this.lastRibbon + 2 * stride) return;
+    const floor = Math.min(...sections.map(([, lift]) => lift));
+    for (const end of [this.lastRibbon, count - stride]) {
+      const bottom = this.positions.length / 3;
+      for (let k = 0; k < stride; k++) {
+        const v = (end + k) * 3;
+        this.positions.push(
+          this.positions[v]!,
+          this.positions[v + 1]! - sections[k]![1] + floor,
+          this.positions[v + 2]!,
+        );
+        this.colors.push(this.colors[v]!, this.colors[v + 1]!, this.colors[v + 2]!);
+        if (this.textured)
+          this.surfaces.push(...this.surfaces.slice((end + k) * 4, (end + k) * 4 + 4));
+      }
+      for (let k = 0; k < stride - 1; k++) {
+        const a = end + k;
+        const b = bottom + k;
+        this.indices.push(a, a + 1, b, a + 1, b + 1, b, a, b, a + 1, a + 1, b, b + 1);
       }
     }
   }
@@ -2123,7 +2321,8 @@ function addTrimmedKerb(
   buildingPolys: PolygonGrid,
   surface: CitySurface,
   colors: readonly Color[],
-  halfs?: readonly number[],
+  halfs: readonly number[] | undefined,
+  dropped: (x: number, y: number) => boolean,
 ): void {
   let run: Vec2[] = [];
   let runHalfs: number[] = [];
@@ -2133,6 +2332,7 @@ function addTrimmedKerb(
         ? { halfs: runHalfs, base: halfWidth, mode: "shift" as const }
         : undefined;
       builder.add(run, profile, surface.surfaceHeight, colors, "slab", true, widthProfile);
+      builder.capEnds(profile);
     }
     run = [];
     runHalfs = [];
@@ -2156,6 +2356,7 @@ function addTrimmedKerb(
       const px = cx + nx * probeOffset;
       const py = cy + ny * probeOffset;
       return (
+        dropped(cx + nx * hm * sideSign, cy + ny * hm * sideSign) ||
         roadIndex.insideOther(px, py, road, 0.15) ||
         insideFilledGap(px, py, filledGaps) ||
         junctionGrid.contains(px, py) ||
@@ -2252,6 +2453,7 @@ function buildRoads(
   avoidJunctionCluster: (x: number, y: number) => boolean,
   blockades: readonly Vec2[] = [],
   bounds?: CityData["bounds"],
+  dropped: (x: number, y: number) => boolean = () => false,
 ): BufferGeometry | undefined {
   const builder = new RibbonBuilder(true);
   const filledGaps = fillLaneGaps(roads, roadWidths.effWidth, builder, surface);
@@ -2402,6 +2604,7 @@ function buildRoads(
         surface,
         KERB_SHADE,
         run.halfs,
+        dropped,
       );
       addTrimmedKerb(
         builder,
@@ -2417,6 +2620,7 @@ function buildRoads(
         surface,
         KERB_SHADE_REV,
         run.halfs,
+        dropped,
       );
       emitEndCapKerb(run.pts[0]!, run.pts[1]!, run.halfs ? run.halfs[0]! : half, road);
       emitEndCapKerb(run.pts.at(-1)!, run.pts.at(-2)!, run.halfs ? run.halfs.at(-1)! : half, road);
@@ -3607,9 +3811,9 @@ export function rampFaces(ramp: RampProp, groundAt: HeightAt): RampFaces {
   };
 }
 
-function buildRamps(ramps: readonly RampProp[], surface: CitySurface): BufferGeometry | undefined {
+function buildRamps(ramps: readonly RampProp[], groundAt: HeightAt): BufferGeometry | undefined {
   if (ramps.length === 0) return undefined;
-  const faces = ramps.map((ramp) => rampFaces(ramp, surface.surfaceHeight));
+  const faces = ramps.map((ramp) => rampFaces(ramp, groundAt));
   const striped = faces.flatMap((face) => face.striped);
   const sides = faces.flatMap((face) => face.sides);
   const uv = [

@@ -21,7 +21,7 @@ export class OwnCab {
   private readonly ground = emptyGround();
   private groundAbove = 0;
   private readonly groundBelow: HeightAt = (x, y) =>
-    this.scene.world.groundHeight(x, y, this.groundAbove);
+    this.scene.cityView.drawn.height(x, y, this.groundAbove);
 
   constructor(
     private readonly scene: LevelScene,
@@ -76,6 +76,10 @@ export class OwnCab {
       ),
     });
     rig.body.updateWorldMatrix(true, false);
+  }
+
+  drawnPose(pose: Pose): Pose {
+    return { ...pose, z: pose.z - this.scene.cityView.drawn.drop(pose.x, pose.y, pose.z) };
   }
 
   detailDriver(stage: Stage): void {

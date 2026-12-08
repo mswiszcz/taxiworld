@@ -147,18 +147,23 @@ export class SchoolRun {
     const cab = new OwnCab(scene, this.setup.loadout, () => seated, ride.look);
     cab.rig.root.visible = true;
     const shadows = level.quality.shadowMapSize > 0;
-    const markers = new LessonMarkers(world, level.assets.models, shadows, {
-      vfx: level.quality.vfx,
-      reducedMotion: scene.reducedMotion,
-      bloom: level.quality.post === "full",
-    });
+    const markers = new LessonMarkers(
+      scene.cityView.drawn,
+      level.assets.models,
+      level.assets.packAtlas,
+      shadows,
+      {
+        vfx: level.quality.vfx,
+        reducedMotion: scene.reducedMotion,
+        bloom: level.quality.post === "full",
+      },
+    );
     const smash = new StreetSmash({
       streetLife: scene.cityView.streetLife,
-      groundAt: scene.cityView.surface.surfaceHeight,
+      groundAt: (x, y) => scene.cityView.drawn.height(x, y),
       sound: this.audio.sound,
       words: scene.words,
       effects: () => scene.effects,
-      particles: scene.worldView.particles,
       shake: (amount) => scene.camera.kick(0, amount),
       chunks: scene.effects.debris,
       vfx: level.quality.vfx,
@@ -586,7 +591,7 @@ export class SchoolRun {
       mountHeading: camera.seated ? pose.heading : undefined,
     });
     scene.cityView.animate(this.time, stage.camera.position);
-    scene.effects.update(pose, fx, dt, stage.camera, stage.height);
+    scene.effects.update(cab.drawnPose(pose), fx, dt, stage.camera, stage.height);
     scene.words.update(this.time, stage.camera);
     this.boostTint?.set(feel.boostCues(fx, Math.abs(speed) / spec.maxSpeed, dt).grade);
     stage.focus(cab.rig.root.position);
@@ -599,7 +604,7 @@ export class SchoolRun {
         id: waiting.id,
         x: waiting.x,
         y: waiting.y,
-        z: scene.world.groundHeight(waiting.x, waiting.y),
+        z: scene.cityView.drawn.height(waiting.x, waiting.y),
       },
     );
     this.audio.sound.drive(

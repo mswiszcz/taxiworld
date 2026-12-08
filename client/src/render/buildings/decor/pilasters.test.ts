@@ -1,6 +1,7 @@
 import { Color } from "three";
 import { describe, expect, it } from "vitest";
 import type { Vec2 } from "@taxiworld/shared";
+import { KIND_SURFACE, type FacadeStyle } from "../../facades.ts";
 import { roofEnvelope, type Edge, type SliceEnvelope } from "../envelope.ts";
 import type { Joint } from "../plots.ts";
 import type { Quad } from "../quads.ts";
@@ -8,7 +9,19 @@ import { pilasterQuads } from "./pilasters.ts";
 import type { ShopBay, ShopFrontage } from "./shopLayout.ts";
 
 const edge: Edge = { kind: "open", source: 0, street: true, low: 0, high: 0 };
-const trim = new Color("#F6EBD2");
+const style: FacadeStyle = {
+  kind: "brick",
+  wall: "#A0482E",
+  trim: "#F6EBD2",
+  roof: "#5A5A66",
+  windows: 0,
+  shops: false,
+  sign: 0,
+  awning: "#336699",
+  cornice: true,
+  roofShape: "flat",
+  roofDetail: "none",
+};
 
 function slice(ring: Vec2[], ground: 0 | 4.2): SliceEnvelope {
   return {
@@ -54,17 +67,39 @@ const plan = (quads: Quad[]): Vec2[] =>
 describe("pilasterQuads", () => {
   const joint: Joint = { edge: 0, at: 0.5 };
 
+  describe("with a brick wall and white trim", () => {
+    const quads = pilasterQuads(slice(box, 0), [joint], [], style);
+    const wall = new Color(style.wall);
+    const sides = quads.filter(({ corners }) => new Set(corners.map(([, h]) => h)).size > 1);
+
+    it("takes a darker wall colour", () => {
+      for (const { color } of sides) {
+        expect(color.getHex()).toBe(wall.clone().multiplyScalar(0.85).getHex());
+        expect(color.getHex()).not.toBe(new Color(style.trim).getHex());
+      }
+    });
+
+    it("carries the wall surface", () => {
+      expect(quads.map(({ surface }) => surface)).toEqual(quads.map(() => KIND_SURFACE.brick));
+    });
+
+    it("stays under 0.3 m wide", () => {
+      const along = plan(quads).map(([x]) => x);
+      expect(Math.max(...along) - Math.min(...along)).toBeLessThan(0.3);
+    });
+  });
+
   describe("between shop bays", () => {
     it("starts above the shelf", () => {
       const shops: ShopFrontage[] = [[undefined, undefined, shop, shop, undefined, undefined]];
-      expect(lowest(pilasterQuads(slice(box, 4.2), [joint], shops, trim))).toBeGreaterThan(4.2);
+      expect(lowest(pilasterQuads(slice(box, 4.2), [joint], shops, style))).toBeGreaterThan(4.2);
     });
   });
 
   describe("without a shop beside the joint", () => {
     it("starts at the facade base", () => {
       const shops: ShopFrontage[] = [[shop, undefined, undefined, undefined, undefined, shop]];
-      expect(lowest(pilasterQuads(slice(box, 4.2), [joint], shops, trim))).toBe(0);
+      expect(lowest(pilasterQuads(slice(box, 4.2), [joint], shops, style))).toBe(0);
     });
   });
 
@@ -76,7 +111,7 @@ describe("pilasterQuads", () => {
   for (const degrees of [15, -15]) {
     describe(`on a ${degrees > 0 ? "convex" : "concave"} bend`, () => {
       const ring = bent(degrees);
-      const points = plan(pilasterQuads(slice(ring, 0), [{ edge: 0, at: 1 }], [], trim));
+      const points = plan(pilasterQuads(slice(ring, 0), [{ edge: 0, at: 1 }], [], style));
       const first = points.map((p) => out(p, ring[0]!, ring[1]!));
       const second = points.map((p) => out(p, ring[1]!, ring[2]!));
 
@@ -90,7 +125,7 @@ describe("pilasterQuads", () => {
 
       it("faces both walls at the pilaster depth", () => {
         const at = (offsets: number[]) =>
-          offsets.filter((offset) => Math.abs(offset - 0.15) < 1e-6).length;
+          offsets.filter((offset) => Math.abs(offset - 0.075) < 1e-6).length;
         expect(at(first)).toBeGreaterThanOrEqual(2);
         expect(at(second)).toBeGreaterThanOrEqual(2);
       });

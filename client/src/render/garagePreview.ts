@@ -1,7 +1,7 @@
 import {
   Color,
+  CustomToneMapping,
   Group,
-  NeutralToneMapping,
   PerspectiveCamera,
   Scene,
   SRGBColorSpace,
@@ -11,6 +11,7 @@ import {
 import { encodePersona, type CarId, type Persona } from "@taxiworld/shared";
 import { DEFAULT_LOOK, type CabLook } from "../game/cabLook.ts";
 import type { GarageFocus } from "../game/garageFocus.ts";
+import { loadGarageSet } from "./garageSet.ts";
 import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
 import { PARKED, buildCar, type CarRig } from "./models/car.ts";
 import { loadModelFile } from "./models/library.ts";
@@ -18,22 +19,25 @@ import { PersonaFigure } from "./persona/figure.ts";
 import type { PersonaKit } from "./persona/kit.ts";
 import { deviceTraits, selectQuality } from "./quality.ts";
 import { ShowroomCamera } from "./showroomCamera.ts";
+import { EXPOSURE } from "./toneCurve.ts";
 import { ENVIRONMENT_STRENGTH, ShowroomRoom, loadGaragePack } from "./showroomRoom.ts";
 import {
   FULL_VIEW,
   cabBox,
   markCab,
+  orbitFits,
   showroomLens,
   showroomFigureSpot,
   showroomShot,
   type CabMarks,
+  type Orbit,
   type PreviewShot,
   type SafeArea,
 } from "./showroomShots.ts";
 
 const START_FOV = 40;
 const WHEEL_ZOOM = 0.0012;
-const SHOWROOM_BACKDROP = new Color("#f3e6c9");
+const SHOWROOM_BACKDROP = new Color("#4a463f");
 const SETTLE_STEPS = 10;
 const SETTLE_STEP = 0.05;
 const LENS_RATE = 10;
@@ -75,11 +79,18 @@ export class GaragePreview {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = SRGBColorSpace;
-    this.renderer.toneMapping = NeutralToneMapping;
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.toneMapping = CustomToneMapping;
+    this.renderer.toneMappingExposure = EXPOSURE;
 
     const quality = selectQuality(deviceTraits());
-    this.room = new ShowroomRoom(this.renderer, loadGaragePack(quality));
+    const shadows = quality.name === "desktop";
+    this.renderer.shadowMap.enabled = shadows;
+    this.room = new ShowroomRoom(
+      this.renderer,
+      loadGaragePack(quality),
+      loadGarageSet(quality),
+      shadows,
+    );
     this.scene.add(this.room.root, this.podium);
     this.scene.environment = this.room.environment;
     this.scene.environmentIntensity = ENVIRONMENT_STRENGTH;
@@ -210,12 +221,20 @@ export class GaragePreview {
     return showroomShot(this.shotFocus, this.marks, this.camera.aspect, this.safe);
   }
 
+  private wholeFits(orbit: Orbit): boolean {
+    if (this.shotFocus !== "whole" || !this.rig) return true;
+    return orbitFits(orbit, cabBox(this.rig), this.camera.aspect, this.lensSafe);
+  }
+
   private frameShot(cut: boolean): void {
     const shot = this.shot();
     if (!shot || !this.rig) return;
     if (cut) this.snapLens();
     if (this.director) this.director.aim(shot, cut);
-    else this.director = new ShowroomCamera(shot, cabBox(this.rig));
+    else {
+      this.director = new ShowroomCamera(shot, cabBox(this.rig));
+      this.director.fits = (orbit) => this.wholeFits(orbit);
+    }
     this.place();
   }
 
@@ -224,6 +243,7 @@ export class GaragePreview {
     if (!director) return;
     director.eye(this.camera.position);
     this.camera.lookAt(director.orbit.target);
+    this.room.follow(this.camera.position);
   }
 
   private readonly grab = (event: PointerEvent): void => {

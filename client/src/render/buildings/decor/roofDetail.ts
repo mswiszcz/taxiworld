@@ -1,5 +1,5 @@
 import { BufferGeometry, Color } from "three";
-import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
+import { pointInPolygon, segmentsCross, type Vec2 } from "@taxiworld/shared";
 import { hash2, longestEdgeAngle, ringArea, ringCentroid } from "../../cityMath.ts";
 import {
   PLINTH_STONE,
@@ -97,7 +97,10 @@ export function roofDetail(
   if (furniture.length === 0 && style.roofDetail === "plant") {
     const frame = roofFrame(flatTop);
     const size: [number, number, number] = [3, 1.4, 2.2];
-    if (frame.inside(0, 0, size[0] / 2, size[2] / 2) && frame.area > 150) {
+    if (
+      frame.inside(0, 0, size[0] / 2 + ROOF_MARGIN, size[2] / 2 + ROOF_MARGIN) &&
+      frame.area > 150
+    ) {
       const plant: RoofBox = {
         at: frame.world(0, 0),
         angle: frame.angle,
@@ -142,7 +145,7 @@ function roofFrame(ring: Vec2[]): RoofFrame {
   const angle = longestEdgeAngle(ring);
   const [ux, uy] = [Math.cos(angle), Math.sin(angle)];
   const [cx, cy] = ringCentroid(ring);
-  const local = ring.map(([x, y]) => [
+  const local = ring.map(([x, y]): Vec2 => [
     (x - cx) * ux + (y - cy) * uy,
     -(x - cx) * uy + (y - cy) * ux,
   ]);
@@ -158,6 +161,7 @@ function roofFrame(ring: Vec2[]): RoofFrame {
     world,
     inside: (u, v, halfU, halfV) =>
       local.every(([pu, pv]) => Math.abs(pu! - u) >= halfU || Math.abs(pv! - v) >= halfV) &&
+      !rectCrossed(local, u, v, halfU, halfV) &&
       [
         [u, v],
         [u - halfU, v - halfV],
@@ -168,6 +172,20 @@ function roofFrame(ring: Vec2[]): RoofFrame {
         [u, v + halfV],
       ].every(([pu, pv]) => pointInPolygon(...world(pu!, pv!), ring)),
   };
+}
+
+function rectCrossed(ring: Vec2[], u: number, v: number, halfU: number, halfV: number): boolean {
+  const corners: Vec2[] = [
+    [u - halfU, v - halfV],
+    [u + halfU, v - halfV],
+    [u + halfU, v + halfV],
+    [u - halfU, v + halfV],
+  ];
+  return ring.some((a, i) =>
+    corners.some((c, k) =>
+      segmentsCross(a, ring[(i + 1) % ring.length]!, c, corners[(k + 1) % 4]!),
+    ),
+  );
 }
 
 function bandCount(frame: RoofFrame): number {

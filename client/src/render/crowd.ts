@@ -32,7 +32,7 @@ export interface CrowdOptions {
   kerb: number;
   depth: number;
   density: number;
-  variants: number;
+  share: number;
 }
 
 export interface PavementSegment {
@@ -66,10 +66,12 @@ export interface Point {
 export type CrowdLod = "near" | "far";
 
 export const CROWD_RADIUS = 100;
-export const CROWD_LIMIT = 160;
+export const PEOPLE_LIMIT = 160;
+export const STREET_SHARE = 0.9;
+export const CROWD_LIMIT = Math.round(PEOPLE_LIMIT * STREET_SHARE);
 export const LANE_CLEARANCE = 0.5;
 export const FIGURE_SCALE = 1.15;
-export const PASSENGER_HIP = 0.66;
+export const PASSENGER_HIP = 0.74;
 export const PASSENGER_SHOULDER = 1.18;
 export const PASSENGER_HEIGHT = 1.75;
 export const FIGURE_HEIGHT = PASSENGER_HEIGHT * FIGURE_SCALE;
@@ -82,14 +84,16 @@ export const BAND_WIDTH = 0.5;
 const DEFAULTS: CrowdOptions = {
   spacing: 6,
   cell: 64,
-  kerb: 1.6,
+  kerb: 0.9,
   depth: 3.5,
   density: 0.7,
-  variants: 6,
+  share: STREET_SHARE,
 };
+const VARIANT_SPAN = 1 << 16;
 const SIDEWALK_KINDS: ReadonlySet<RoadKind> = new Set(["major", "minor", "pedestrian"]);
 const MAJOR_WEIGHT = 1.2;
 const ROAD_CLEARANCE = 0.8;
+const WALL_GAP = 0.6;
 const SAMPLES_PER_SEGMENT = 50_000;
 const SLOTS_PER_GROUP = 4;
 const LANE_STEP = 1;
@@ -101,6 +105,15 @@ export function hash01(value: number): number {
   h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
   h ^= h >>> 16;
   return (h >>> 0) / 4294967296;
+}
+
+export function crowdMember(id: number): CrowdMember {
+  return {
+    id,
+    variant: Math.floor(hash01(id * 7 + 1) * VARIANT_SPAN),
+    look: Math.floor(hash01(id * 13 + 2) * 1024),
+    phase: hash01(id * 3 + 5) * Math.PI * 2,
+  };
 }
 
 export function leashed(spotId: number, rate: number): boolean {
@@ -263,6 +276,17 @@ export class CrowdSpots {
     return !this.onRoad(x, y) && this.site.isFree(x, y) && !this.site.isObstructed(x, y);
   }
 
+  private roomyBands(segment: number, side: 1 | -1, s: number): number {
+    let band = 0;
+    while (
+      band < this.bands &&
+      this.walkable(segment, s, side * (this.laneOut(segment, band) + WALL_GAP))
+    ) {
+      band++;
+    }
+    return Math.max(1, band);
+  }
+
   private buildRuns(segment: number, side: 1 | -1, band: number): Lane[] {
     const seg = this.segments[segment]!;
     const out = this.laneOut(segment, band);
@@ -318,8 +342,7 @@ export class CrowdSpots {
   }
 
   private sample(cx: number, cy: number, nearby: readonly number[]): CrowdSpot[] {
-    const { cell, spacing, density } = this.options;
-    const { bands } = this;
+    const { cell, spacing, density, share } = this.options;
     const spots: CrowdSpot[] = [];
     for (const index of nearby) {
       const segment = this.segments[index]!;
@@ -330,10 +353,10 @@ export class CrowdSpots {
         for (const side of [1, -1] as const) {
           const group =
             (index * SAMPLES_PER_SEGMENT + k * 2 + (side > 0 ? 1 : 0)) * SLOTS_PER_GROUP;
-          if (hash01(group) >= density * busy * segment.weight) continue;
+          if (hash01(group) >= Math.min(1, density * busy * segment.weight) * share) continue;
           const s =
             ((k + 0.5) / count) * segment.length + (hash01(group + 1) - 0.5) * spacing * 0.6;
-          const band = Math.floor(hash01(group + 2) * bands);
+          const band = Math.floor(hash01(group + 2) * this.roomyBands(index, side, s));
           const centre = this.point(index, s, side * this.laneOut(index, band), { x: 0, y: 0 });
           if (Math.floor(centre.x / cell) !== cx || Math.floor(centre.y / cell) !== cy) continue;
           if (!this.lane(index, side, band, s)) continue;
@@ -347,21 +370,12 @@ export class CrowdSpots {
             side,
             band,
             s,
-            members: Array.from({ length: size }, (_, member) => this.member(group + member)),
+            members: Array.from({ length: size }, (_, member) => crowdMember(group + member)),
           });
         }
       }
     }
     return spots;
-  }
-
-  private member(id: number): CrowdMember {
-    return {
-      id,
-      variant: Math.floor(hash01(id * 7 + 1) * this.options.variants),
-      look: Math.floor(hash01(id * 13 + 2) * 1024),
-      phase: hash01(id * 3 + 5) * Math.PI * 2,
-    };
   }
 }
 

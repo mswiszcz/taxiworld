@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
+import { pointInPolygon, segmentsCross, type Vec2 } from "@taxiworld/shared";
 import { WALL_SURFACE } from "../../facades.ts";
 import { roofFurniture, roofPatches } from "./roofDetail.ts";
 
@@ -108,6 +108,59 @@ describe("roofFurniture", () => {
         });
         expect(covered).toEqual([]);
       }
+    });
+  });
+
+  describe("with a notch between samples", () => {
+    it("keeps every box clear of its edges", () => {
+      const notch: Vec2[] = [
+        [0, 0],
+        [40, 0],
+        [40, 40],
+        [19, 40],
+        [20, 25],
+        [15, 40],
+        [0, 40],
+      ];
+      for (const box of roofFurniture(notch, ROOF)) {
+        const outline = corners(box);
+        const crossed = notch.some((a, i) =>
+          outline.some((p, k) =>
+            segmentsCross(a, notch[(i + 1) % notch.length]!, p, outline[(k + 1) % 4]!),
+          ),
+        );
+        expect(crossed).toBe(false);
+      }
+    });
+  });
+
+  describe("with roofs of every shape", () => {
+    it("keeps boxes 1 m back from the edge", () => {
+      const strip: Vec2[] = [
+        [0, 0],
+        [48, -1.5],
+        [48.2, 6],
+        [0, 7.5],
+      ];
+      const away = ([x, y]: Vec2, ring: readonly Vec2[]) =>
+        Math.min(
+          ...ring.map(([ax, ay], i) => {
+            const [bx, by] = ring[(i + 1) % ring.length]!;
+            const [dx, dy] = [bx - ax, by - ay];
+            const t = Math.max(
+              0,
+              Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)),
+            );
+            return Math.hypot(x - ax - t * dx, y - ay - t * dy);
+          }),
+        );
+      const roofs = [
+        strip,
+        ...Array.from({ length: 20 }, (_, i) => square(i * 53, i * 29, 18 + i * 2)),
+      ];
+      for (const ring of roofs)
+        for (const box of roofFurniture(ring, ROOF))
+          for (const corner of corners(box)) expect(away(corner, ring)).toBeGreaterThan(0.999);
     });
   });
 

@@ -12,6 +12,8 @@ export const FLUSH = 0.08;
 const SLIVER = 1e-3;
 const PROBES = [PROBE_OUT / 2, PROBE_OUT];
 const FACING = [CONTACT_MIN / 2, CONTACT_MIN];
+const SCREEN_NEAR = 0.02;
+const NUDGE = 0.05;
 
 export type Contact =
   | { kind: "street" }
@@ -26,9 +28,16 @@ export interface Stretch {
   clearance: number;
 }
 
+export interface Screen {
+  from: number;
+  to: number;
+  top: number;
+}
+
 export interface EdgeExposure {
   length: number;
   stretches: Stretch[];
+  screens?: Screen[];
 }
 
 export type CityExposure = ReadonlyMap<number, EdgeExposure[]>;
@@ -132,6 +141,7 @@ function exposeEdge(
   const street = slice.edges[i]!.street;
   return {
     length,
+    screens: screensOf(solids, slice.id, a, b),
     stretches: runs.flatMap((run) => {
       const { solid } = run[0]!;
       const level = run.reduce<Piece[]>((merged, piece) => {
@@ -174,6 +184,58 @@ function exposeEdge(
       }));
     }),
   };
+}
+
+function screensOf(solids: SolidGrid, slice: number, a: Vec2, b: Vec2): Screen[] {
+  const [dx, dy] = direction(a, b);
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const local = ([x, y]: Vec2): Vec2 => [
+    (x - a[0]) * dx + (y - a[1]) * dy,
+    (x - a[0]) * dy - (y - a[1]) * dx,
+  ];
+  const world = ([s, d]: Vec2): Vec2 => [a[0] + dx * s + dy * d, a[1] + dy * s - dx * d];
+  const [mx, my] = world([length / 2, CONTACT_MIN / 2]);
+  return [...solids.near(mx, my, length / 2 + CONTACT_MIN)]
+    .filter((solid) => solid.slice !== slice)
+    .flatMap((solid) =>
+      solid.ring.flatMap((p, k): Screen[] => {
+        const q = solid.ring[(k + 1) % solid.ring.length]!;
+        const ends = clip(local(p), local(q), length);
+        if (!ends) return [];
+        const [nx, ny] = direction(p, q);
+        const heights = ends.flatMap((end) => {
+          const [x, y] = world(end);
+          return [NUDGE, -NUDGE].flatMap(
+            (side) => solid.heightAt(x - ny * side, y + nx * side) ?? [],
+          );
+        });
+        const top = heights.length > 0 ? Math.max(...heights) : Infinity;
+        const [from, to] = [ends[0][0] / length, ends[1][0] / length].sort((u, v) => u - v);
+        return [{ from: from!, to: to!, top }];
+      }),
+    );
+}
+
+function clip(p: Vec2, q: Vec2, length: number): [Vec2, Vec2] | undefined {
+  const delta: Vec2 = [q[0] - p[0], q[1] - p[1]];
+  let [enter, leave] = [0, 1];
+  const bounds: Vec2[] = [
+    [-delta[0], p[0]],
+    [delta[0], length - p[0]],
+    [-delta[1], p[1] - SCREEN_NEAR],
+    [delta[1], CONTACT_MIN - p[1]],
+  ];
+  for (const [rate, room] of bounds) {
+    if (Math.abs(rate) < 1e-12) {
+      if (room < 0) return undefined;
+      continue;
+    }
+    if (rate < 0) enter = Math.max(enter, room / rate);
+    else leave = Math.min(leave, room / rate);
+    if (enter > leave) return undefined;
+  }
+  const at = (t: number): Vec2 => [p[0] + delta[0] * t, p[1] + delta[1] * t];
+  return [at(enter), at(leave)];
 }
 
 function facingCovers(

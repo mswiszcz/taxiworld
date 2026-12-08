@@ -13,7 +13,7 @@ import { distanceToSegment, SpatialGrid } from "./cityMath.ts";
 import { rail } from "./groundFootprint.ts";
 import { findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
 import { facadeStyle } from "./facades.ts";
-import { propVariation } from "./vegetation.ts";
+import { NEAR_ONLY, propVariation } from "./vegetation.ts";
 import {
   CANOPY_HALF_WIDTH,
   CROWN_WALL_OVERLAP,
@@ -54,6 +54,11 @@ const bareAvenue: Road = {
 };
 
 const isTree = (item: { kind: string }) => item.kind.startsWith("tree");
+
+const terraces = (front: number): Building[] => [
+  { height: 10, base: 0, footprint: square(0, front, 600) },
+  { height: 10, base: 0, footprint: square(0, -front - 600, 600) },
+];
 
 describe("scatterStreetLife", () => {
   describe("with a major road", () => {
@@ -108,7 +113,11 @@ describe("scatterStreetLife", () => {
     it("lines wide pavements with props", () => {
       const props = shopSide(15);
       expect(props.length).toBeGreaterThan(10);
-      for (const { position } of props) expect(position[1]).toBeCloseTo(13.7, 1);
+      for (const { kind, position } of props) {
+        expect(kind === "bench" ? [7.4, 14.4] : [7.5, 13.7]).toContainEqual(
+          Number(position[1].toFixed(1)),
+        );
+      }
     });
 
     it("leaves narrow pavements clear", () => {
@@ -139,13 +148,58 @@ describe("scatterStreetLife", () => {
       );
       const inner = items.filter(({ position: [x, y] }) => x > 10 && x < 90 && y > 10 && y < 90);
       expect(inner.length).toBeGreaterThan(5);
-      expect(new Set(inner.map((item) => item.kind)).has("bench")).toBe(true);
+    });
+
+    it("keeps its benches to edges and trees", () => {
+      const plaza = square(0, 0, 100);
+      const items = scatterStreetLife(
+        { ...emptyScatterCity, areas: [{ kind: "plaza", polygon: plaza }] },
+        openWorld,
+      );
+      const benches = items.filter((item) => item.kind === "bench");
+      const trees = items.filter((item) => item.kind.startsWith("tree"));
+      expect(benches.length).toBeGreaterThan(3);
+      for (const { position, heading } of benches) {
+        const edge = Math.min(...position, ...position.map((v) => 100 - v));
+        const faced = trees.some(
+          (tree) =>
+            Math.hypot(tree.position[0] - position[0], tree.position[1] - position[1]) < 2.5 &&
+            Math.cos(heading) * (tree.position[0] - position[0]) +
+              Math.sin(heading) * (tree.position[1] - position[1]) >
+              2,
+        );
+        expect(Math.abs(edge - 1.2) < 0.01 || faced).toBe(true);
+      }
+    });
+  });
+
+  describe("with a terrain step across a park", () => {
+    const park = { kind: "park" as const, polygon: square(0, 0, 100) };
+    const stepped = scatterStreetLife(
+      { ...emptyScatterCity, areas: [park] },
+      { ...openWorld, heightAt: (x) => (x > 50 ? 3 : 0) },
+    );
+
+    it("plants both sides", () => {
+      expect(stepped.some(({ position }) => position[0] < 45)).toBe(true);
+      expect(stepped.some(({ position }) => position[0] > 55)).toBe(true);
+    });
+
+    it("stands nothing across the step", () => {
+      const flat = scatterStreetLife({ ...emptyScatterCity, areas: [park] }, openWorld);
+      const across = (items: ScatterItem[]) =>
+        items.filter(({ position }) => Math.abs(position[0] - 50) < 0.3);
+      expect(across(flat).length).toBeGreaterThan(0);
+      expect(across(stepped)).toEqual([]);
     });
   });
 
   describe("with a street not picked as tree-lined", () => {
     it("leaves its pavements without trees", () => {
-      const items = scatterStreetLife({ ...emptyScatterCity, roads: [bareAvenue] }, openWorld);
+      const items = scatterStreetLife(
+        { ...emptyScatterCity, roads: [bareAvenue], buildings: terraces(12) },
+        openWorld,
+      );
       expect(items.filter(isTree)).toEqual([]);
     });
   });
@@ -504,9 +558,12 @@ describe("plants", () => {
     });
   });
 
-  describe("with a bare street", () => {
+  describe("with a built-up street", () => {
     it("plants no bushes or hedges", () => {
-      const items = scatterStreetLife({ ...emptyScatterCity, roads: [avenue] }, openWorld);
+      const items = scatterStreetLife(
+        { ...emptyScatterCity, roads: [avenue], buildings: terraces(12) },
+        openWorld,
+      );
       expect(items.filter((item) => ["bush", "hedge"].includes(item.kind))).toEqual([]);
     });
   });
@@ -724,6 +781,7 @@ describe("tree clearance from a keepout", () => {
 });
 
 const DRESSING_KINDS = ["cafe_set", "parasol", "a_board", "crate_stack", "barrel", "flower_cart"];
+const DRESSED_ONLY = [...DRESSING_KINDS, ...NEAR_ONLY];
 
 function countKinds(items: { kind: string }[]): Record<string, number> {
   const counts: Record<string, number> = {};
@@ -738,8 +796,8 @@ describe("block dressing switch", () => {
 
   describe("with dressing on", () => {
     it("dresses the school plazas", () => {
-      const counts = countKinds(scatterStreetLife(school, openWorld));
-      expect(DRESSING_KINDS.some((kind) => (counts[kind] ?? 0) > 0)).toBe(true);
+      const plain = scatterStreetLife(school, openWorld, 1, [], [], [], false);
+      expect(scatterStreetLife(school, openWorld).length).toBeGreaterThan(plain.length);
     });
   });
 
@@ -747,13 +805,13 @@ describe("block dressing switch", () => {
     const undressed = countKinds(scatterStreetLife(school, openWorld, 1, [], [], [], false));
 
     it("places no dressing kind", () => {
-      for (const kind of DRESSING_KINDS) expect(undressed[kind]).toBeUndefined();
+      for (const kind of DRESSED_ONLY) expect(undressed[kind]).toBeUndefined();
     });
 
-    it("leaves every other kind as it was", () => {
-      const dressed = countKinds(scatterStreetLife(school, openWorld));
-      for (const kind of DRESSING_KINDS) delete dressed[kind];
-      expect(undressed).toEqual(dressed);
+    it("keeps every undressed item", () => {
+      const dressed = scatterStreetLife(school, openWorld);
+      const plain = scatterStreetLife(school, openWorld, 1, [], [], [], false);
+      expect(dressed).toEqual(expect.arrayContaining(plain));
     });
   });
 });

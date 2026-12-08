@@ -9,7 +9,6 @@ export const SPECIES = [
   "duck",
   "swan",
   "horse",
-  "ball",
 ] as const;
 export type Species = (typeof SPECIES)[number];
 
@@ -29,7 +28,6 @@ const DESKTOP_CAPS: Record<Species, number> = {
   duck: 40,
   swan: 12,
   horse: 12,
-  ball: 6,
 };
 
 function scaled(factor: number): Record<Species, number> {

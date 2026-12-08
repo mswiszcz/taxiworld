@@ -7,14 +7,41 @@ export interface PropVariation {
   tint: Color | undefined;
 }
 
-const HUE_TINTED: ReadonlySet<ScatterKind> = new Set(["tree_round", "tree_tall", "bush", "hedge"]);
-const VALUE_TINTED: ReadonlySet<ScatterKind> = new Set(["tree_small", "tree_autumn"]);
+const GROUND_COVER_KINDS = [
+  "grass_tuft",
+  "grass_clump",
+  "flowers_yellow",
+  "flowers_white",
+  "fern",
+  "reeds",
+] as const satisfies readonly ScatterKind[];
+export type SolidKind = Exclude<ScatterKind, (typeof GROUND_COVER_KINDS)[number]>;
+
+export const GROUND_COVER: ReadonlySet<ScatterKind> = new Set(GROUND_COVER_KINDS);
+export const isSolid = (kind: ScatterKind): kind is SolidKind => !GROUND_COVER.has(kind);
+
+export const NEAR_ONLY: ReadonlySet<ScatterKind> = new Set([...GROUND_COVER, "rock", "rock_flat"]);
+
+const HUE_TINTED: ReadonlySet<ScatterKind> = new Set([
+  "tree_round",
+  "tree_tall",
+  "bush",
+  "hedge",
+  ...GROUND_COVER,
+]);
+const VALUE_TINTED: ReadonlySet<ScatterKind> = new Set([
+  "tree_small",
+  "tree_autumn",
+  "rock",
+  "rock_flat",
+]);
 const SCALED: ReadonlySet<ScatterKind> = new Set([
   "tree_round",
   "tree_tall",
   "tree_small",
   "tree_autumn",
   "bush",
+  ...NEAR_ONLY,
 ]);
 
 const ACCENT_TINTED: ReadonlySet<ScatterKind> = new Set(["parasol"]);

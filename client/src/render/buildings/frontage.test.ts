@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { Vec2 } from "@taxiworld/shared";
-import { BAY_METRES, WINDOW_OPENINGS } from "../facadeAtlas.ts";
+import { BAY_METRES, BAY_WINDOWS } from "../facadeAtlas.ts";
 import { ATLAS_ROWS } from "../facades.ts";
 import type { EdgeExposure } from "./exposure.ts";
 import { edgePieces, edgeU, frontageBays } from "./frontage.ts";
 
 const SASH = ATLAS_ROWS.sash;
-const OPENING = WINDOW_OPENINGS[SASH]!;
+const WINDOWS = BAY_WINDOWS[SASH]!;
 const DEGREE = Math.PI / 180;
 
 function facets(headings: readonly number[], lengths = headings.map(() => 1.5)): Vec2[] {
@@ -70,11 +70,12 @@ describe("frontageBays", () => {
     });
 
     it("folds each opening over one joint at most", () => {
-      for (const centre of centres) {
-        const middle = (centre + 0.5) * BAY_METRES;
-        const crossed = joints.filter((u) => Math.abs(u - middle) < OPENING / 2 - 1e-6);
-        expect(crossed.length).toBeLessThanOrEqual(1);
-      }
+      for (const centre of centres)
+        for (const [c, half] of WINDOWS) {
+          const middle = centre * BAY_METRES + c;
+          const crossed = joints.filter((u) => Math.abs(u - middle) < half - 1e-6);
+          expect(crossed.length).toBeLessThanOrEqual(1);
+        }
     });
 
     it("lays out the same every time", () => {
@@ -130,12 +131,11 @@ describe("frontageBays", () => {
   });
 
   describe("with an opening forced over two joints", () => {
-    const ring = facets(Array.from({ length: 4 }, (_, k) => (k % 2) * 10 * DEGREE));
-    const short: Vec2[] = ring.map(([x, y]) => [x * 0.6, y * 0.6]);
+    const short: Vec2[] = wavy.map(([x, y]) => [x / 3, y / 3]);
     const bays = lay(short);
 
     it("leaves that bay plain", () => {
-      expect(bays.slice(0, 4).map((edge) => edge.bays)).toEqual([[], [], [], []]);
+      expect(bays.slice(0, 8).flatMap((edge) => edge.bays)).toEqual([]);
       expect(bays[0]!.run).toBeGreaterThanOrEqual(0);
     });
   });

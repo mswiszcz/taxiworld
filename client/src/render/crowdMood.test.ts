@@ -11,8 +11,12 @@ import {
   customerCue,
   escapeCars,
   impactSeconds,
+  FACADE_GAP,
+  PERSON_GAP,
   PERSON_WALL_RADIUS,
   moodFor,
+  separate,
+  type Spaced,
   trackMover,
   type Mover,
 } from "./crowdMood.ts";
@@ -295,6 +299,90 @@ describe("Reactions beside buildings", () => {
 
   it("does not leap when boxed in", () => {
     expect(react([speeding], 0, new Reactions(() => false)).mood).toBe("idle");
+  });
+
+  describe("with a facade beyond the leap", () => {
+    const FACADE_Y = 4.5;
+    const isOpen = (_x: number, y: number, radius: number) => y + radius < FACADE_Y;
+
+    it("lands at least the facade gap off it", () => {
+      const reactions = new Reactions(() => true, isOpen);
+      react([speeding], 0, reactions);
+      const landed = react([parked], LEAP_SECONDS, reactions);
+      expect(FACADE_Y - (1 + landed.dy)).toBeGreaterThanOrEqual(FACADE_GAP);
+    });
+  });
+});
+
+describe("Reactions walking back", () => {
+  const RETURN_AT = LEAP_SECONDS + RECOVER_SECONDS + 0.1;
+
+  function walkingBack(car: Mover) {
+    const reactions = new Reactions();
+    react([speeding], 0, reactions);
+    const back = react([], RETURN_AT, reactions);
+    const at = { x: 10 + back.dx, y: 1 + back.dy };
+    return react([{ ...car, x: at.x - car.x, y: at.y }], RETURN_AT, reactions);
+  }
+
+  it("keeps walking while a car is far", () => {
+    expect(walkingBack({ ...speeding, x: 18 }).mood).toBe("walk");
+  });
+
+  it("leaps again when a car is close", () => {
+    expect(walkingBack({ ...speeding, x: 4 }).mood).toBe("scatter");
+  });
+});
+
+describe("separate", () => {
+  const settleNothing = () => {};
+  const person = (x: number, y: number, moved: boolean): Spaced => ({ x, y, moved });
+
+  function closest(people: readonly Spaced[]): number {
+    let least = Infinity;
+    for (let i = 0; i < people.length; i++) {
+      for (let j = i + 1; j < people.length; j++) {
+        least = Math.min(
+          least,
+          Math.hypot(people[i]!.x - people[j]!.x, people[i]!.y - people[j]!.y),
+        );
+      }
+    }
+    return least;
+  }
+
+  describe("with leapers landed on one spot", () => {
+    it("spreads them a body apart", () => {
+      const people = [person(0, 0, true), person(0.1, 0, true), person(0, 0.1, true)];
+      separate(people, people.length, settleNothing);
+      expect(closest(people)).toBeGreaterThanOrEqual(PERSON_GAP - 0.05);
+    });
+  });
+
+  describe("with a leaper on a standing person", () => {
+    it("moves only the leaper", () => {
+      const standing = person(0, 0, false);
+      const leaper = person(0.2, 0, true);
+      separate([standing, leaper], 2, settleNothing);
+      expect(standing).toEqual({ x: 0, y: 0, moved: false });
+      expect(leaper.x).toBeCloseTo(PERSON_GAP);
+    });
+  });
+
+  describe("with a wall behind them", () => {
+    it("settles each moved person", () => {
+      const people = [person(0, 0, true), person(0, 0.2, true)];
+      separate(people, 2, (moved) => (moved.y = Math.min(moved.y, 0.3)));
+      expect(Math.max(...people.map(({ y }) => y))).toBeLessThanOrEqual(0.3);
+    });
+  });
+
+  describe("with only the first people counted", () => {
+    it("leaves the rest alone", () => {
+      const people = [person(0, 0, true), person(0, 0, true)];
+      separate(people, 1, settleNothing);
+      expect(people[1]).toEqual({ x: 0, y: 0, moved: true });
+    });
   });
 });
 

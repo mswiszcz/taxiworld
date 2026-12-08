@@ -10,6 +10,7 @@ import { cityHashOf, fetchCityEvents } from "../app/api.ts";
 import { CITY_QUALITY } from "../render/cityQuality.ts";
 import { cachedFacadeAtlas, cachedShopfrontAtlas, loadFacadeTiles } from "../render/facadeAtlas.ts";
 import { scheduleKtx2Release } from "../render/ktx2.ts";
+import { loadPackAtlas } from "../render/packAtlas.ts";
 import { LONDON_LANDMARKS, planLandmarks } from "../render/landmarks.ts";
 import { warmLandmarkGeometries } from "../render/landmarkView.ts";
 import { loadLibrary } from "../render/models/library.ts";
@@ -83,7 +84,7 @@ export function prefetchLevel(level: LevelId, kit?: PersonaKit): void {
     .catch(() => undefined);
 
   const assetsPromise = cachedCityAssets(quality, maxTextureSize, dressed);
-  const libraryPromise = loadLibrary(quality.propAtlas).then(() => {
+  const libraryPromise = loadLibrary(quality).then(() => {
     warmFigureGeometries();
     warmTrafficGeometries();
   });
@@ -92,6 +93,7 @@ export function prefetchLevel(level: LevelId, kit?: PersonaKit): void {
     cachedShopfrontAtlas(quality.facadeTile, quality.anisotropy);
   });
   const vehicleAtlasPromise = cachedVehicleAtlas(quality);
+  const packVehicleAtlasPromise = loadPackAtlas("vehicles", quality);
 
   void Promise.all([
     cityAndPack,
@@ -99,8 +101,9 @@ export function prefetchLevel(level: LevelId, kit?: PersonaKit): void {
     libraryPromise,
     facadeTilesPromise,
     vehicleAtlasPromise,
+    packVehicleAtlasPromise,
   ])
-    .then(([cityInfo, assets, , , vehicleAtlas]) => {
+    .then(([cityInfo, assets, , , vehicleAtlas, packVehicleAtlas]) => {
       scheduleKtx2Release();
       if (!cityInfo) return;
       const { city, world, pack, day } = cityInfo;
@@ -116,6 +119,7 @@ export function prefetchLevel(level: LevelId, kit?: PersonaKit): void {
               events: day.events,
               assets,
               vehicleAtlas,
+              packVehicleAtlas,
               quality,
               dressed,
               pack,

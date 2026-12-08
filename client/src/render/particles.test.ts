@@ -166,4 +166,17 @@ describe("Particles draw range", () => {
       expect(particles.points.geometry.drawRange.count).toBeGreaterThanOrEqual(1);
     });
   });
+
+  describe("upload ranges", () => {
+    it("bounds position and color uploads to active slots rather than full capacity", () => {
+      const particles = new Particles(1000);
+      spark(particles, 1);
+      spark(particles, 1);
+      particles.update(STEP);
+      const pos = particles.points.geometry.getAttribute("position") as BufferAttribute;
+      const col = particles.points.geometry.getAttribute("color") as BufferAttribute;
+      expect(pos.updateRanges).toEqual([{ start: 0, count: 6 }]);
+      expect(col.updateRanges).toEqual([{ start: 0, count: 6 }]);
+    });
+  });
 });

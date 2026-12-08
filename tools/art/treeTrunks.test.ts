@@ -1,51 +1,30 @@
-import { BoxGeometry, Mesh, MeshBasicMaterial } from "three";
 import { describe, expect, it } from "vitest";
-import { axisSpans, checkBark, checkTrunk } from "./treeTrunks.ts";
+import { checkBark, checkCrownSupport, checkTrunkFoot } from "./treeTrunks.ts";
 
-function box(height: number, bottom: number, width = 1): Mesh {
-  const mesh = new Mesh(new BoxGeometry(width, height, width), new MeshBasicMaterial());
-  mesh.position.y = bottom + height / 2;
-  mesh.updateMatrixWorld(true);
-  return mesh;
-}
-
-describe("axisSpans", () => {
-  it("lists the solid stretches along the axis", () => {
-    expect(axisSpans([box(2, 0), box(1, 3)], 0.03, 0.02)).toEqual([
-      [0, 2],
-      [3, 4],
-    ]);
+describe("checkCrownSupport", () => {
+  it("passes bark that reaches into the crown", () => {
+    const vertices = { heights: [0, 3.2, 3, 5], tint: [0, 0, 1, 1] };
+    expect(checkCrownSupport("tree_x", vertices)).toEqual([]);
   });
 
-  it("merges overlapping parts into one stretch", () => {
-    expect(axisSpans([box(3, 0, 0.3), box(2, 2, 2)], 0.03, 0.02)).toEqual([[0, 4]]);
+  it("passes forks that end inside the crown", () => {
+    const vertices = { heights: [0, 2, 4.1, 4.1, 4, 6], tint: [0, 0, 0, 0, 1, 1] };
+    expect(checkCrownSupport("tree_x", vertices)).toEqual([]);
   });
 
-  it("leaves a mesh's material as it was", () => {
-    const [trunk] = [box(2, 0)];
-    axisSpans([trunk!], 0.03, 0.02);
-    expect((trunk!.material as MeshBasicMaterial).side).toBe(0);
-  });
-});
-
-describe("checkTrunk", () => {
-  it("passes a trunk that runs into the crown", () => {
-    expect(checkTrunk("tree_x", [[0, 4]])).toEqual([]);
-  });
-
-  it("fails a crown that starts above the trunk top", () => {
-    expect(
-      checkTrunk("tree_x", [
-        [0, 2.4],
-        [2.74, 5],
-      ]),
-    ).toEqual([
-      "tree_x.glb: the crown starts 0.34 m above the trunk top, so it floats on the axis",
+  it("fails a crown above the highest bark", () => {
+    const vertices = { heights: [0, 2.4, 2.74, 5], tint: [0, 0, 1, 1] };
+    expect(checkCrownSupport("tree_x", vertices)).toEqual([
+      "tree_x.glb: the crown starts 0.34 m above the highest bark, so it floats",
     ]);
   });
 
   it("passes a bare trunk", () => {
-    expect(checkTrunk("tree_x", [[0, 2]])).toEqual([]);
+    expect(checkCrownSupport("tree_x", { heights: [0, 2], tint: [0, 0] })).toEqual([]);
+  });
+
+  it("leaves a model with no mask to checkBark", () => {
+    expect(checkCrownSupport("tree_x", { heights: [0, 2], tint: undefined })).toEqual([]);
   });
 });
 
@@ -72,5 +51,35 @@ describe("checkBark", () => {
     expect(checkBark("tree_x", { heights, tint: [0, 0, 0, 0, 0, 0] })).toEqual([
       "tree_x.glb: a crown vertex near the top ignores the instance tint",
     ]);
+  });
+});
+
+describe("checkTrunkFoot", () => {
+  it("passes a foot sunk below the ground", () => {
+    const vertices = { heights: [-0.3, 0, 3, 5], tint: [0, 0, 1, 1] };
+    expect(checkTrunkFoot("tree_x", vertices)).toEqual([]);
+  });
+
+  it("passes a foot sunk to the limit", () => {
+    const vertices = { heights: [-0.05, 3, 5], tint: [0, 0, 1] };
+    expect(checkTrunkFoot("tree_x", vertices)).toEqual([]);
+  });
+
+  it("fails a foot resting on the ground", () => {
+    const vertices = { heights: [0, 3, 5], tint: [0, 0, 1] };
+    expect(checkTrunkFoot("tree_x", vertices)).toEqual([
+      "tree_x.glb: the trunk foot ends 0.00 m from the ground, so the tree floats",
+    ]);
+  });
+
+  it("ignores crown vertices below the foot", () => {
+    const vertices = { heights: [-1, 0.2, 3], tint: [1, 0, 0] };
+    expect(checkTrunkFoot("tree_x", vertices)).toEqual([
+      "tree_x.glb: the trunk foot ends 0.20 m from the ground, so the tree floats",
+    ]);
+  });
+
+  it("leaves a model with no mask to checkBark", () => {
+    expect(checkTrunkFoot("tree_x", { heights: [0, 2], tint: undefined })).toEqual([]);
   });
 });

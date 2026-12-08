@@ -7,7 +7,7 @@ import {
   GROUND_FLOOR_METRES,
   MAX_BAY_METRES,
   MIN_BAY_METRES,
-  WINDOW_OPENINGS,
+  inWindow,
   minFacet,
   storeyMetres,
 } from "../facadeAtlas.ts";
@@ -299,10 +299,7 @@ function wallDefect(
 }
 
 function throughOpening(row: number, u: number): boolean {
-  const opening = WINDOW_OPENINGS[row];
-  if (opening === undefined) return true;
-  const local = ((u % BAY_METRES) + BAY_METRES) % BAY_METRES;
-  return Math.abs(local - BAY_METRES / 2) < opening / 2 - STOREY_LINE;
+  return inWindow(row, u, STOREY_LINE) ?? true;
 }
 
 function storeyMiss({ row, ground }: WallFace, v: number): number {

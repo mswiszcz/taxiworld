@@ -1,8 +1,8 @@
-import { Color } from "three";
+import { Color, SRGBColorSpace } from "three";
 import type { Vec2 } from "@taxiworld/shared";
 import { direction, lerp } from "../../cityMath.ts";
 import { BAY_METRES, bayLayout, wallU } from "../../facadeAtlas.ts";
-import type { WallSurface } from "../../facades.ts";
+import { KIND_SURFACE, WALL_SURFACE, type FacadeStyle, type WallSurface } from "../../facades.ts";
 import type { SliceEnvelope } from "../envelope.ts";
 import { visibleAt, type EdgeExposure } from "../exposure.ts";
 import { FLAT_UV, PLAIN, faceUv, slabRing, type Quad, type Span } from "../quads.ts";
@@ -25,17 +25,27 @@ export interface KeepOut {
   high: number;
 }
 
+export interface ProjectingPart {
+  edge: number;
+  outline: readonly (readonly [t: number, out: number])[];
+  low: number;
+  eaves: number;
+  top: number;
+  reach: Span;
+}
+
 export interface ProfileFinish {
   color: Color;
   band?: { surface: WallSurface; start: number };
 }
 
 export const LEDGE_RISE = 0.18;
+export const COURSE_DEPTH = 0.12;
 
 const STRING_COURSE: Profile = [
   [0, 0],
-  [0.12, 0],
-  [0.12, LEDGE_RISE],
+  [COURSE_DEPTH, 0],
+  [COURSE_DEPTH, LEDGE_RISE],
 ];
 const SHELF: Profile = [
   [0, 0],
@@ -71,6 +81,15 @@ const JOIN = 1e-6;
 const SOFFIT_SHADE = 0.62;
 const SLIVER = 4e-4;
 
+const LEDGE_STEP = 0.12;
+
+export function ledgeColor({ kind, wall, trim }: FacadeStyle): Color {
+  if (KIND_SURFACE[kind] !== WALL_SURFACE.stucco) return new Color(trim);
+  const { r, g, b } = new Color(wall).getRGB(new Color(), SRGBColorSpace);
+  const scale = Math.max(r, g, b) * (1 + LEDGE_STEP) <= 1 ? 1 + LEDGE_STEP : 1 - LEDGE_STEP;
+  return new Color().setRGB(r * scale, g * scale, b * scale, SRGBColorSpace);
+}
+
 export function ledgeLines(grid: StoreyGrid, set: LedgeSet): LedgeLine[] {
   const { origin, ground, storey, rows } = grid;
   const step = STEPS[set];
@@ -89,6 +108,7 @@ export function ledgeQuads(
   keepOuts: readonly KeepOut[],
   fascias: readonly Span[][],
   color: Color,
+  parts: readonly ProjectingPart[] = [],
 ): Quad[] {
   const { ring, edges } = slice;
   const n = ring.length;
@@ -123,16 +143,41 @@ export function ledgeQuads(
     };
     const fronted = profile === SHELF && fascias.some((spans) => spans.length > 0);
     const depth = Math.max(...(fronted ? FASCIA_SHELF : profile).map(([out]) => out));
-    const runs = setBack(streetRuns(spans, lengths, street), lengths, depth, beyond);
-    const parts: [Profile, Span[][]][] = fronted
+    const set = setBack(streetRuns(spans, lengths, street), lengths, depth, beyond);
+    const meeting = parts.filter(({ low, top: roof }) => height < roof - JOIN && top > low + JOIN);
+    const wraps = meeting.filter(
+      (part) =>
+        top <= part.eaves + JOIN &&
+        depth < Math.max(...part.outline.map(([, out]) => out)) &&
+        set[part.edge]!.some(([from, to]) => from <= extent(part)[0] && extent(part)[1] <= to),
+    );
+    const runs = set.map((open, i) =>
+      meeting
+        .filter(({ edge }) => edge === i)
+        .reduce(
+          (kept, part) =>
+            cut(kept, outside([top <= part.eaves + JOIN ? extent(part) : part.reach])),
+          open,
+        ),
+    );
+    const shapes: [Profile, Span[][]][] = fronted
       ? [
           [SHELF, runs.map((open, i) => cut(open, outside(fascias[i] ?? [])))],
           [FASCIA_SHELF, runs.map((open, i) => cut(open, fascias[i] ?? []))],
         ]
       : [[profile, runs]];
-    return parts.flatMap(([shape, pieces]) =>
-      profileQuads(ring, pieces, height, shape, { color }, ledgeSegments(ring, pieces), () => true),
-    );
+    return shapes.flatMap(([shape, pieces]) => {
+      const [path, open] = splice(ring, pieces, wraps);
+      return profileQuads(
+        path,
+        open,
+        height,
+        shape,
+        { color },
+        ledgeSegments(path, open),
+        () => true,
+      );
+    });
   });
 }
 
@@ -290,6 +335,56 @@ function ledgeSegments(ring: readonly Vec2[], spans: readonly Span[][]): Segment
     };
     return [end1(0, start, -1), end1(1, end, 1)];
   };
+}
+
+function extent({ outline }: ProjectingPart): Span {
+  return [outline[0]![0], outline.at(-1)![0]];
+}
+
+function splice(
+  ring: readonly Vec2[],
+  spans: readonly Span[][],
+  parts: readonly ProjectingPart[],
+): [Vec2[], Span[][]] {
+  if (parts.length === 0) return [[...ring], [...spans]];
+  const n = ring.length;
+  const path: Vec2[] = [];
+  const open: Span[][] = [];
+  ring.forEach((a, i) => {
+    const b = ring[(i + 1) % n]!;
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const [dx, dy] = direction(a, b);
+    const at = ([t, out]: readonly [number, number]): Vec2 => [
+      a[0] + dx * t * length + dy * out,
+      a[1] + dy * t * length - dx * out,
+    ];
+    let [cursor, start] = [0, a];
+    const wall = (to: number) => {
+      if ((to - cursor) * length <= DEGENERATE) return;
+      path.push(start);
+      open.push(remap(spans[i]!, cursor, to));
+    };
+    for (const part of parts
+      .filter(({ edge }) => edge === i)
+      .sort((p, q) => extent(p)[0] - extent(q)[0])) {
+      const corners = part.outline.map(at);
+      wall(extent(part)[0]);
+      corners.slice(0, -1).forEach((corner) => {
+        path.push(corner);
+        open.push([[0, 1]]);
+      });
+      [cursor, start] = [extent(part)[1], corners.at(-1)!];
+    }
+    wall(1);
+  });
+  return [path, open];
+}
+
+function remap(spans: readonly Span[], from: number, to: number): Span[] {
+  return cut(spans, [[from, to]]).map(([s, e]): Span => [
+    (s - from) / (to - from),
+    (e - from) / (to - from),
+  ]);
 }
 
 function outside(spans: readonly Span[]): Span[] {

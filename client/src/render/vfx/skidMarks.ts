@@ -86,7 +86,9 @@ export class SkidMarks {
     this.cursor = (this.cursor + 1) % this.capacity;
     this.written = Math.min(this.capacity, this.written + 1);
     this.show();
-    this.geometry.getAttribute("position").needsUpdate = true;
+    const position = this.geometry.getAttribute("position") as BufferAttribute;
+    position.addUpdateRange(k, FLOATS_PER_MARK);
+    position.needsUpdate = true;
     last.x = x;
     last.y = y;
     last.z = z;
@@ -98,7 +100,9 @@ export class SkidMarks {
     this.cursor = 0;
     this.written = 0;
     this.show();
-    this.geometry.getAttribute("position").needsUpdate = true;
+    const position = this.geometry.getAttribute("position") as BufferAttribute;
+    position.clearUpdateRanges();
+    position.needsUpdate = true;
   }
 
   private show(): void {

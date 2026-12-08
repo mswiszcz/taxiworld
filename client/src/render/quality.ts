@@ -13,6 +13,7 @@ export interface QualityProfile {
   facadeTile: number;
   propAtlas: PropAtlasSize;
   vehicleAtlas: VehicleAtlasSize;
+  packAtlas: PackAtlasSize;
   groundTexture: number;
   anisotropy: number;
   groundAnisotropy: number;
@@ -31,6 +32,7 @@ export interface FxPoolSizes {
 export type PostLevel = "full" | "off";
 export type PropAtlasSize = 1024 | 512 | 256;
 export type VehicleAtlasSize = 512 | 256;
+export type PackAtlasSize = 1024 | 512;
 export type SkyTextureSize = 4096 | 2048;
 
 export interface DeviceTraits {
@@ -53,6 +55,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     facadeTile: 512,
     propAtlas: 1024,
     vehicleAtlas: 512,
+    packAtlas: 1024,
     groundTexture: 1024,
     anisotropy: 16,
     groundAnisotropy: 16,
@@ -73,6 +76,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     facadeTile: 256,
     propAtlas: 512,
     vehicleAtlas: 512,
+    packAtlas: 1024,
     groundTexture: 512,
     anisotropy: 4,
     groundAnisotropy: 8,
@@ -93,6 +97,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     facadeTile: 128,
     propAtlas: 256,
     vehicleAtlas: 256,
+    packAtlas: 512,
     groundTexture: 256,
     anisotropy: 2,
     groundAnisotropy: 2,

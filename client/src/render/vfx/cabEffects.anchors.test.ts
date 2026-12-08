@@ -281,7 +281,7 @@ describe("CabEffects anchors", () => {
       const nose = (scale: number): number => {
         const effects = effectsFor("limo");
         effects.bodyScale = scale;
-        effects.scrape(POSE, 20);
+        effects.scrape({ ...POSE, vx: 0, vy: 0 }, 20, { x: 0, y: -1 });
         effects.update(POSE, quiet, 1e-6, camera, 900);
         return mean(sparksOf(effects).map((at) => at.x));
       };

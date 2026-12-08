@@ -1,4 +1,5 @@
 import { Box3, MathUtils, Ray, Vector3 } from "three";
+import { setReach } from "./garageSet.ts";
 import type { PreviewShot } from "./showroomShots.ts";
 import { PITCH_LIMITS, ZOOM_LIMITS, eyeOf, roomReach, type Orbit } from "./showroomShots.ts";
 
@@ -8,12 +9,17 @@ const DRIFT_RATE = 0.12;
 const DRAG_TURN = 0.006;
 const CLEARANCE = 0.3;
 const FAR_SIDE = 100;
+const LIFT_STEP = 0.01;
 
 interface Glide {
   from: Orbit;
   to: Orbit;
   elapsed: number;
   duration: number;
+}
+
+function reach(orbit: Orbit): number {
+  return Math.min(roomReach(orbit), setReach(orbit));
 }
 
 function orbitOf({ eye, target }: PreviewShot): Orbit {
@@ -51,11 +57,13 @@ export class ShowroomCamera {
   private idle = 0;
   private dragged = false;
   private readonly obstacle = new Box3();
+  fits: (orbit: Orbit) => boolean = () => true;
 
   constructor(shot: PreviewShot, cab: Box3) {
     this.rest = orbitOf(shot);
     this.shotDistance = this.rest.distance;
     this.avoid(cab);
+    this.rest = this.clamped(this.rest);
   }
 
   avoid(cab: Box3): void {
@@ -63,6 +71,10 @@ export class ShowroomCamera {
   }
 
   get orbit(): Orbit {
+    return this.fitted(this.planned);
+  }
+
+  private get planned(): Orbit {
     const glide = this.glide;
     if (!glide) return this.rest;
     return blend(glide.from, glide.to, easeOut(Math.min(1, glide.elapsed / glide.duration)));
@@ -120,12 +132,15 @@ export class ShowroomCamera {
   private go(shot: PreviewShot, cut: boolean): void {
     const to = orbitOf(shot);
     this.shotDistance = to.distance;
-    this.glide = cut ? undefined : { from: this.orbit, to, elapsed: 0, duration: GLIDE_SECONDS };
-    this.rest = to;
+    const clamped = this.clamped(to);
+    this.glide = cut
+      ? undefined
+      : { from: this.planned, to: clamped, elapsed: 0, duration: GLIDE_SECONDS };
+    this.rest = clamped;
   }
 
   private settle(): void {
-    this.rest = this.orbit;
+    this.rest = this.planned;
     this.glide = undefined;
     this.idle = 0;
     this.dragged = true;
@@ -138,11 +153,23 @@ export class ShowroomCamera {
       this.shotDistance * ZOOM_LIMITS.min,
       this.shotDistance * ZOOM_LIMITS.max,
     );
-    const distance = Math.min(
-      this.clear({ ...orbit, pitch }, zoomed),
-      roomReach({ ...orbit, pitch }),
-    );
-    return { ...orbit, pitch, distance };
+    return { ...orbit, pitch, distance: zoomed };
+  }
+
+  private fitted(orbit: Orbit): Orbit {
+    const at = (pitch: number): Orbit => {
+      const lifted = { ...orbit, pitch };
+      return { ...lifted, distance: Math.min(this.clear(lifted, orbit.distance), reach(lifted)) };
+    };
+    let fitted = at(orbit.pitch);
+    while (
+      fitted.distance < orbit.distance &&
+      fitted.pitch < PITCH_LIMITS.max &&
+      !this.fits(fitted)
+    ) {
+      fitted = at(Math.min(PITCH_LIMITS.max, fitted.pitch + LIFT_STEP));
+    }
+    return fitted;
   }
 
   private clear(orbit: Orbit, distance: number): number {

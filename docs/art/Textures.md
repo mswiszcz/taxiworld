@@ -13,7 +13,7 @@ The city's surface packs hold fourteen of them: brick, stucco, stone, weathering
 
 ## Tiles
 
-`tools/art/textures/tiles/` tracks the accepted tiles, twenty-six RGB PNGs: `asphalt`, `barrel_staves`, `bark`, `brick_bold`, `canvas`, `cast_iron`, `cast_stone`, `chalkboard`, `drip_streaks`, `foliage`, `garage_blocks`, `garage_floor`, `lead_zinc`, `paving_slabs`, `painted_steel`, `pegboard`, `roller_shutter`, `roof_clay_tile`, `roof_felt`, `roof_slate_rows`, `stone_ashlar`, `stone_blocks`, `stucco_aged`, `wall_mottle`, `weathering_macro` and `wood_grain`. The eight prop tiles (`wood_grain`, `barrel_staves`, `cast_iron`, `painted_steel`, `canvas`, `cast_stone`, `bark` and `chalkboard`) are generated like the others and used only by the prop atlas. The four garage tiles (`garage_floor`, `garage_blocks`, `roller_shutter` and `pegboard`) are the showroom room's surfaces, and they are generated like the others ([[Client#Garage]]). `pack.py` resizes any tile that is not 512 px.
+`tools/art/textures/tiles/` tracks the accepted tiles, twenty-four RGB PNGs: `asphalt`, `bark`, `brick_bold`, `canvas`, `cast_iron`, `cast_stone`, `drip_streaks`, `foliage`, `garage_blocks`, `garage_floor`, `lead_zinc`, `paving_slabs`, `painted_steel`, `pegboard`, `roller_shutter`, `roof_clay_tile`, `roof_felt`, `roof_slate_rows`, `stone_ashlar`, `stone_blocks`, `stucco_aged`, `wall_mottle`, `weathering_macro` and `wood_grain`. The six prop tiles (`wood_grain`, `cast_iron`, `painted_steel`, `canvas`, `cast_stone` and `bark`) are generated like the others and used only by the prop atlas. The four garage tiles (`garage_floor`, `garage_blocks`, `roller_shutter` and `pegboard`) are the showroom room's surfaces, and they are generated like the others ([[Client#Garage]]). `pack.py` resizes any tile that is not 512 px.
 
 After the clean-walls pass ([[Graphics Gap#Clean walls (2026-12-06)]]) the shader samples only `wall_mottle` (`walldetail` B, as large soft tone) and the normal maps. The A channels of the walls pack (`weathering_macro`) and of `walldetail` (`drip_streaks`) are shipped but unread, until the packs are rebuilt without them.
 
@@ -23,14 +23,12 @@ After the clean-walls pass ([[Graphics Gap#Clean walls (2026-12-06)]]) the shade
 
 `prop_atlas.py` multiplies a tiling tile into each prop's baked colour before the prop atlas is written. The tile is projected along the three object axes in metres, so the grain or weave keeps its scale on every prop. It is converted to a grey image whose 2nd and 98th percentiles span 0 to 1, then applied as `1 + strength × (2 × sample − 1)`.
 
-Two tables pick the tile per role: `SURFACES` maps a role (for example `iron` or `leaf`) to a tile, its side in metres and its strength, and `PROP_SURFACES` overrides that for one prop and role (for example `barrel` `wood` uses `barrel_staves`). Painted props use strength 0.12, so the paint keeps its colour. The layout and UVs are unchanged, and two bakes are byte-identical.
+Two tables pick the tile per role: `SURFACES` maps a role (for example `iron` or `leaf`) to a tile, its side in metres and its strength, and `PROP_SURFACES` overrides that for one prop and role (for example `stall` `red` uses `canvas`). Painted props use strength 0.12, so the paint keeps its colour. The layout and UVs are unchanged, and two bakes are byte-identical.
 
 What shows in the game:
 
-- Wood reads on the bench, `crate_stack`, `cafe_set`, `barrel` and `a_board`.
 - Light paint wear on `post_box`, `phone_box`, the `flower_cart` body and the `bus_stop` roof.
-- Leaf texture on the hedge and the bush.
-- No visible change on the parasol, the black iron and the `flower_cart` canopy.
+- No visible change on the black iron and the `flower_cart` canopy.
 
 `wood_planks` and `painted_metal` are not used by the prop atlas.
 

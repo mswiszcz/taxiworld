@@ -248,6 +248,30 @@ describe("checkPieces", () => {
     });
   });
 
+  describe("with a course round a bay", () => {
+    const house = piece(0, "body", box(HOUSE, 0, 10));
+    const bay = piece(0, "bayWindow", box([3, -0.45, 6, 0], 3, 6));
+    const course = (out: number) => piece(0, "ledge", box([2.9, -out, 6.1, 0], 4.5, 4.68));
+
+    it("allows the wrapped reach", () => {
+      expect(check([house, bay, course(0.57)])).toEqual([]);
+    });
+
+    it("reports a course past its own reach", () => {
+      expect(check([house, bay, course(0.65)])).toEqual([
+        { invariant: "I5", kind: "ledge", detail: "0.65 m outside its footprint" },
+      ]);
+    });
+
+    describe("without the bay", () => {
+      it("reports the overhang", () => {
+        expect(check([house, course(0.57)])).toEqual([
+          { invariant: "I5", kind: "ledge", detail: "0.57 m outside its footprint" },
+        ]);
+      });
+    });
+  });
+
   describe("with an awning over the street", () => {
     it("allows it past the footprint", () => {
       const awning = piece(0, "awning", box([-1.4, 2, 0, 6], 2.7, 3.3));
@@ -335,9 +359,11 @@ describe("checkPieces on wall tops", () => {
       expect(check([body(11.1), stepped], [HOUSE], ["I2"])).toEqual([]);
     });
 
-    it("reports a stretch ending inside a bay", () => {
-      expect(check([body(10.5, { bays: false })], [HOUSE], ["I2"])).toEqual([
-        { invariant: "I2", kind: "body", detail: "stretch ends 2.00 m off a bay edge" },
+    it("reports a stretch ending in a window", () => {
+      const long: Rect = [0, 0, 11, 10];
+      const walled = piece(0, "body", walls(long, 0, 10.5, { bays: false }));
+      expect(check([walled], [long], ["I2"])).toEqual([
+        { invariant: "I2", kind: "body", detail: "stretch ends 1.00 m off a bay edge" },
       ]);
     });
 
@@ -373,7 +399,7 @@ describe("checkPieces on wall tops", () => {
     });
 
     describe("with a cropped bay", () => {
-      const SLIM: Rect = [0, 0, 3, 3];
+      const SLIM: Rect = [0, 0, 2.2, 2.2];
       const cropped = (start: number) => {
         const corners = ring(SLIM);
         const sides = corners.map((a, i): Quad => {
@@ -382,8 +408,8 @@ describe("checkPieces on wall tops", () => {
             corners: [at(a, 0), at(b, 0), at(b, 10.5), at(a, 10.5)],
             uv: [
               [start, 0],
-              [start + 3, 0],
-              [start + 3, 10.5],
+              [start + 2.2, 0],
+              [start + 2.2, 10.5],
               [start, 10.5],
             ],
             color: WALL,
@@ -395,7 +421,7 @@ describe("checkPieces on wall tops", () => {
       };
 
       it("accepts a crop beside the window", () => {
-        expect(check([cropped(0.5)], [SLIM], ["I2", "I12", "I13"])).toEqual([]);
+        expect(check([cropped(-0.1)], [SLIM], ["I2", "I12", "I13"])).toEqual([]);
       });
 
       it("reports a crop through the window", () => {
@@ -446,7 +472,7 @@ describe("checkPieces on a folded window", () => {
   });
 
   it("reports a tear at the joint", () => {
-    expect(cuts(5)).toContain("stretch ends 2.00 m off a bay edge");
+    expect(cuts(5)).toContain("stretch ends 1.00 m off a bay edge");
   });
 });
 
@@ -508,14 +534,14 @@ describe("checkPieces on blank runs", () => {
         [0, 2],
         [2, 2],
       ];
-      expect(blank(plus)).toEqual([]);
+      expect(blank(plus.map(([x, y]): Vec2 => [x * 0.8, y * 0.8]))).toEqual([]);
     });
   });
 
-  describe("with 2 m facets meeting at 150° spikes", () => {
+  describe("with 1.6 m facets meeting at 150° spikes", () => {
     it("splits the arc at every spike", () => {
       const star = Array.from({ length: 12 }, (_, k): Vec2 => {
-        const radius = k % 2 === 0 ? 2 * Math.SQRT2 : 4 * Math.sin(Math.PI / 12);
+        const radius = 0.8 * (k % 2 === 0 ? 2 * Math.SQRT2 : 4 * Math.sin(Math.PI / 12));
         return [radius * Math.cos((k * Math.PI) / 6), radius * Math.sin((k * Math.PI) / 6)];
       });
       expect(blank(star)).toEqual([]);
@@ -667,6 +693,112 @@ describe("checkPieces on roof clutter", () => {
       expect(check(pieces, [HOUSE], ["I11"])).toEqual([
         { invariant: "I11", kind: "roofBox", detail: "runs into its parapet" },
       ]);
+    });
+  });
+});
+
+describe("I15 coplanar roof pieces", () => {
+  const deck = ([minX, minY, maxX, maxY]: Rect, top: number) =>
+    quadGeometry([
+      {
+        corners: [
+          at([minX, minY], top),
+          at([maxX, minY], top),
+          at([maxX, maxY], top),
+          at([minX, maxY], top),
+        ],
+        uv: [
+          [0, 0],
+          [1, 0],
+          [1, 1],
+          [0, 1],
+        ],
+        color: WALL,
+        facade: PLAIN,
+      },
+    ])!;
+  const sections = (pieces: Piece[]) =>
+    checkPieces({
+      pieces,
+      footprints: [ring(HOUSE)],
+      slices: [ring([0, 0, 5, 10]), ring([5, 0, 10, 10])],
+      terrainAt: () => 0,
+    }).filter(({ invariant }) => invariant === "I15");
+
+  describe("with neighbours meeting at one height", () => {
+    it("flags the shared plane", () => {
+      const pieces = [
+        piece(0, "parapet", deck([9, 0, 10.6, 10], 12)),
+        piece(1, "parapet", deck([10, 0, 11, 10], 12)),
+      ];
+      expect(check(pieces, [HOUSE, NEIGHBOUR], ["I15"])).toEqual([
+        expect.objectContaining({ invariant: "I15", kind: "parapet" }),
+      ]);
+    });
+  });
+
+  describe("with one rim 2 cm higher", () => {
+    it("flags nothing", () => {
+      const pieces = [
+        piece(0, "parapet", deck([9, 0, 10.6, 10], 12)),
+        piece(1, "parapet", deck([10, 0, 11, 10], 12.02)),
+      ];
+      expect(check(pieces, [HOUSE, NEIGHBOUR], ["I15"])).toEqual([]);
+    });
+  });
+
+  describe("with rims side by side", () => {
+    it("flags nothing", () => {
+      const pieces = [
+        piece(0, "parapet", deck([9, 0, 10, 10], 12)),
+        piece(1, "parapet", deck([10.2, 0, 11, 10], 12)),
+      ];
+      expect(check(pieces, [HOUSE, NEIGHBOUR], ["I15"])).toEqual([]);
+    });
+  });
+
+  describe("with sections of one building", () => {
+    const sliced = (slice: number, rect: Rect): Piece => ({
+      building: 0,
+      slice,
+      kind: "parapet",
+      geometry: deck(rect, 12),
+    });
+
+    it("flags sibling slices", () => {
+      expect(sections([sliced(0, [4, 0, 6, 10]), sliced(1, [5, 0, 7, 10])])).toHaveLength(1);
+    });
+
+    it("leaves one slice alone", () => {
+      expect(sections([sliced(0, [4, 0, 6, 10]), sliced(0, [5, 0, 7, 10])])).toEqual([]);
+    });
+  });
+});
+
+describe("I16 cut windows", () => {
+  const house: Piece = { ...piece(0, "body", walls(HOUSE, 0, 10)), slice: 0 };
+  const front = (maxX: number): Piece =>
+    piece(1, "body", painted(box([-2, -4, maxX, -0.5], 0, 12)));
+  const cut = (pieces: Piece[]) =>
+    check(pieces, [HOUSE, [-2, -4, 12, -0.5]], ["I16"]).map(({ detail }) => detail);
+
+  describe("with a neighbour across part of a window", () => {
+    it("flags the window", () => {
+      expect(cut([house, front(1.8)])).toEqual([
+        expect.stringMatching(/^window \d+ % behind a body$/),
+      ]);
+    });
+  });
+
+  describe("with a neighbour across the whole wall", () => {
+    it("flags nothing", () => {
+      expect(cut([house, front(12)])).toEqual([]);
+    });
+  });
+
+  describe("without anything in front", () => {
+    it("flags nothing", () => {
+      expect(cut([house])).toEqual([]);
     });
   });
 });

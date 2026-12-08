@@ -14,6 +14,7 @@ import {
 import {
   ITEMS,
   forwardSpeedOf,
+  type Area,
   type CabTier,
   type CarId,
   type CityEvent,
@@ -40,7 +41,10 @@ import {
   LANE_CLEARANCE,
   MEMBER_GAP,
   PASSENGER_HEIGHT,
+  PEOPLE_LIMIT,
   crowdLod,
+  leashed,
+  type CrowdSpot,
 } from "./crowd.ts";
 import {
   Reactions,
@@ -51,15 +55,17 @@ import {
   LEAP_SECONDS,
   PERSON_WALL_RADIUS,
   idleReaction,
+  separate,
   trackMover,
   type Mood,
   type Mover,
   PUSH_RADIUS,
   type Point,
   type Reaction,
+  type Spaced,
 } from "./crowdMood.ts";
-import { figureMotion, idleMotion, strollMotion } from "./crowdMotion.ts";
-import { Figures, type Figure } from "./figures.ts";
+import { figureMotion, idleMotion, parkMotion, strollMotion, type Motion } from "./crowdMotion.ts";
+import { Figures, type Figure, type FigureDetail } from "./figures.ts";
 import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
 import { withVertexAo } from "./vertexAo.ts";
 import { InstanceLayer } from "./instanceLayer.ts";
@@ -91,11 +97,14 @@ import {
   trafficAxles,
   trafficLamps,
   trafficLook,
+  trafficFile,
   trafficWheelGeometry,
   trafficWheelSet,
+  type TrafficFile,
   type TrafficVariant,
   type WheelSet,
 } from "./models/traffic.ts";
+import type { DrawnGround } from "./roadSink.ts";
 import { TrafficPoses } from "./trafficPoses.ts";
 import { NearestCars, TrafficWheels } from "./trafficWheels.ts";
 import { kerbGroup, kerbside } from "./kerbside.ts";
@@ -124,6 +133,9 @@ import type { PropGrid } from "./propHits.ts";
 import { cachedParcelTexture, cachedRadialTexture } from "./textures.ts";
 import { clearance, type Placed, type Shove } from "./trafficClearance.ts";
 import { Walkers, type Placement } from "./walkers.ts";
+import type { LeashOwner } from "./fauna/fauna.ts";
+import { ParkCrowd } from "./parkCrowd.ts";
+import type { ScatterItem } from "./scatter.ts";
 
 export interface CabPose {
   net: number;
@@ -192,6 +204,25 @@ const MARKER_HEIGHT = 2.7 + HEAD_RISE;
 const EMBLEM_HEIGHT = 4.3 + HEAD_RISE;
 const STAMP_HEIGHT = 6 + HEAD_RISE;
 const CHEER_SECONDS = 2.2;
+const PUSH_TOLERANCE = 0.05;
+const UNMOVED = idleReaction();
+
+interface CrowdScene {
+  cab: Mover;
+  time: number;
+  cheering: boolean;
+}
+
+interface Standing extends Spaced {
+  id: number;
+  variant: number;
+  look: number;
+  yaw: number;
+  raised: number;
+  detail: FigureDetail;
+  mood: Mood;
+  motion: Motion;
+}
 const BODY_PIVOT = 0.55;
 const AIR_GAP = 0.3;
 const WHEELED_CARS = 24;
@@ -265,7 +296,14 @@ export class WorldView {
   private readonly driverMatrix = new Matrix4();
   readonly crowd: CrowdSpots;
   private readonly walkers: Walkers;
-  private readonly reactions = new Reactions((x, y) => this.isFree(x, y));
+  readonly leashOwners: LeashOwner[] = [];
+  private readonly ownerPool: LeashOwner[] = [];
+  private readonly ownerSlots: number[] = [];
+  private readonly parks: ParkCrowd;
+  private readonly reactions = new Reactions(
+    (x, y) => this.isFree(x, y),
+    (x, y, radius) => !this.world.isBlocked(x, y, radius),
+  );
   private readonly customerReactions = new Reactions((x, y) => this.isFree(x, y));
   private readonly reaction: Reaction = idleReaction();
   private readonly motion = idleMotion();
@@ -281,10 +319,12 @@ export class WorldView {
   private readonly threats: Mover[] = [];
   private readonly nearCars: Mover[] = [];
   private readonly escaped: Point = { x: 0, y: 0 };
+  private readonly standing: Standing[] = [];
+  private standingCount = 0;
   private readonly trafficTracks = new Map<number, TrafficTrack>();
   private readonly trafficBrakes = new TrafficBrakes();
   private readonly trafficWheelSets = new Map<TrafficVariant, WheelSet>();
-  private readonly wheels: InstanceLayer;
+  private readonly wheels: Record<TrafficFile, InstanceLayer>;
   private readonly wheelTurns = new TrafficWheels();
   private readonly nearTraffic = new NearestCars(WHEELED_CARS);
   private readonly wheelMatrix = new Matrix4();
@@ -308,8 +348,7 @@ export class WorldView {
   private readonly bodies = new Map<number, BodyDynamics>();
   private readonly tilts = new Map<number, TiltFollower>();
   private sampleAbove = 0;
-  private readonly groundBelow: HeightAt = (x, y) =>
-    this.world.groundHeight(x, y, this.sampleAbove);
+  private readonly groundBelow: HeightAt = (x, y) => this.ground.height(x, y, this.sampleAbove);
   private readonly cabAxles = new Map<CarId, Axles>();
   private readonly cabSeats = new Map<CarId, Matrix4[]>();
   private readonly driverSeats = new Map<CarId, Matrix4>();
@@ -318,19 +357,26 @@ export class WorldView {
 
   constructor(
     private readonly world: CollisionWorld,
+    private readonly ground: DrawnGround,
     private readonly roads: readonly Road[],
-    leashRate: number,
+    private readonly leashRate: number,
     private readonly fullBuildLimit: number,
     private readonly wheelRange: number,
     vehicleAtlas: Texture,
+    packVehicleAtlas: Texture,
     kit: PersonaKit,
     events: readonly CityEvent[],
     private readonly streetProps: Pick<PropGrid, "blocks">,
+    areas: readonly Area[],
+    streetItems: readonly ScatterItem[],
   ) {
     this.root.add(this.particles.points);
-    this.shadows = new ContactShadows(this.root, world);
+    this.shadows = new ContactShadows(this.root, ground);
     this.halos = new LampHalos(this.root);
-    const trafficMaterial = this.own(createTintMaterial(vehicleAtlas));
+    const materials: Record<TrafficFile, MeshStandardMaterial> = {
+      traffic: this.own(createTintMaterial(vehicleAtlas)),
+      traffic_pack: this.own(createTintMaterial(packVehicleAtlas)),
+    };
     this.traffic = new Map(
       TRAFFIC_VARIANTS.map((variant) => {
         const geometry = trafficGeometry(variant);
@@ -341,26 +387,42 @@ export class WorldView {
         this.trafficWheelSets.set(variant, trafficWheelSet(variant));
         return [
           variant,
-          this.layer(geometry, trafficMaterial, { castShadow: true, colored: true, braking: true }),
+          this.layer(geometry, materials[trafficFile(variant)], {
+            castShadow: true,
+            colored: true,
+            braking: true,
+          }),
         ];
       }),
     );
-    this.wheels = this.layer(trafficWheelGeometry(), trafficMaterial, {
-      initialCapacity: WHEELED_CARS * CORNERS_PER_CAR,
-      name: "trafficWheels",
-    });
-    this.trafficPoses = new TrafficPoses((x, y, fromZ) => world.groundHeight(x, y, fromZ));
+    const wheelLayer = (file: TrafficFile) =>
+      this.layer(trafficWheelGeometry(file), materials[file], {
+        initialCapacity: WHEELED_CARS * CORNERS_PER_CAR,
+        name: "trafficWheels",
+      });
+    this.wheels = { traffic: wheelLayer("traffic"), traffic_pack: wheelLayer("traffic_pack") };
+    this.trafficPoses = new TrafficPoses((x, y, fromZ) => ground.height(x, y, fromZ));
     this.figures = new Figures(this.root);
     this.passengers = new SeatedPassengers(this.root);
     this.drivers = new RivalDrivers(this.root, kit);
     const shut = new ShutZones(events);
+    const isFree = (x: number, y: number) =>
+      !world.isBlocked(x, y, LANE_CLEARANCE) &&
+      !world.isInWater(x, y) &&
+      !world.insideBuilding(x, y) &&
+      !shut.contains(x, y);
+    const isObstructed = (x: number, y: number) => this.obstructed(x, y, LANE_CLEARANCE);
     this.crowd = new CrowdSpots(roads, {
-      isFree: (x, y) =>
-        !world.isBlocked(x, y, LANE_CLEARANCE) && !world.isInWater(x, y) && !shut.contains(x, y),
-      isObstructed: (x, y) => this.obstructed(x, y, LANE_CLEARANCE),
-      heightAt: (x, y) => world.groundHeight(x, y),
+      isFree,
+      isObstructed,
+      heightAt: (x, y) => ground.height(x, y),
     });
-    this.walkers = new Walkers(this.crowd, CROWD_RADIUS, CROWD_LIMIT, leashRate);
+    this.walkers = new Walkers(this.crowd, CROWD_RADIUS, CROWD_LIMIT, this.leashRate);
+    this.parks = new ParkCrowd(areas, streetItems, {
+      isFree,
+      isObstructed,
+      onRoad: (x, y) => this.crowd.onRoad(x, y),
+    });
     this.customerRings = this.layer(
       customerRingGeometry(),
       this.own(new MeshBasicMaterial({ transparent: true, opacity: 0.75, depthWrite: false })),
@@ -542,7 +604,13 @@ export class WorldView {
   private drawCab(cab: CabPose, frame: WorldViewFrame, own: boolean): void {
     const yaw = cab.heading + this.spinAngle(cab.effects, frame.time);
     const decker = cab.effects.includes("doubleDecker");
-    this.shadows.push(cab.x, cab.y, cab.z, yaw, CAB_FOOTPRINT);
+    this.shadows.push(
+      cab.x,
+      cab.y,
+      cab.z - this.ground.drop(cab.x, cab.y, cab.z),
+      yaw,
+      CAB_FOOTPRINT,
+    );
     if (own) {
       if (cab.frame) this.halos.push(cab.frame, this.lampsOf(cab.car), cab.braking);
     } else {
@@ -590,7 +658,7 @@ export class WorldView {
       this.tilts.set(cab.net, tilt);
     }
     this.sampleAbove = cab.z;
-    const airborne = cab.z - this.groundBelow(cab.x, cab.y) > AIR_GAP;
+    const airborne = cab.z - this.world.groundHeight(cab.x, cab.y, cab.z) > AIR_GAP;
     const pose = body.update(
       {
         forward: forwardSpeedOf(cab),
@@ -780,7 +848,8 @@ export class WorldView {
       const wheels = this.trafficWheelSets.get(look.variant)!;
       const wheeled = near.has(id) && wheels.spots.length > 0;
       this.traffic.get(look.variant)!.pushMatrix(matrix, look.color, braking, wheeled);
-      if (wheeled) this.drawWheels(id, pose, wheels, matrix, dt);
+      if (wheeled)
+        this.drawWheels(id, pose, wheels, matrix, dt, this.wheels[trafficFile(look.variant)]);
       this.halos.push(matrix, this.trafficLamps.get(look.variant)!, braking);
       this.shadows.push(pose.x + shove.x, pose.y + shove.y, z, pose.heading, footprint);
     }
@@ -800,7 +869,14 @@ export class WorldView {
     return near.end();
   }
 
-  private drawWheels(id: number, pose: Pose, wheels: WheelSet, body: Matrix4, dt: number): void {
+  private drawWheels(
+    id: number,
+    pose: Pose,
+    wheels: WheelSet,
+    body: Matrix4,
+    dt: number,
+    layer: InstanceLayer,
+  ): void {
     const { spin, steer } = this.wheelTurns.turn(
       id,
       pose.x,
@@ -819,7 +895,7 @@ export class WorldView {
         .multiply(step.makeRotationY(yaw))
         .multiply(step.makeRotationZ(spot.right ? spin : -spin))
         .multiply(step.makeScale(spot.radius, spot.radius, spot.width));
-      this.wheels.pushMatrix(this.wheelMatrix);
+      layer.pushMatrix(this.wheelMatrix);
     }
   }
 
@@ -864,7 +940,7 @@ export class WorldView {
     }
     this.forgetCustomers(frame);
     for (const jumper of frame.jumpers) {
-      const ground = this.world.groundHeight(jumper.x, jumper.y);
+      const ground = this.ground.height(jumper.x, jumper.y);
       this.shadows.push(jumper.x, jumper.y, ground + jumper.lift, 0, PERSON_FOOTPRINT);
       this.figures.push(
         {
@@ -901,7 +977,7 @@ export class WorldView {
     const clear = escapeCars(spotX + reaction.dx, spotY + reaction.dy, this.nearCars, this.escaped);
     this.world.keepOutside(clear.x, clear.y, PERSON_WALL_RADIUS, clear);
     const { x, y } = clear;
-    const z = this.world.groundHeight(x, y);
+    const z = this.ground.height(x, y);
     const yaw = facing ? Math.atan2(facing.y - spotY, facing.x - spotX) : id;
     this.figures.push(
       { variant: id, look: id, top: tint, x, y, z, yaw: reaction.facing ?? yaw },
@@ -968,92 +1044,168 @@ export class WorldView {
   }
 
   private drawCrowd(frame: WorldViewFrame): void {
+    this.leashOwners.length = 0;
+    this.ownerSlots.length = 0;
     const cab = frame.own;
     if (!cab) return;
     this.walkers.update(cab.x, cab.y, frame.dt, this.threats);
     this.reactions.prune(frame.time);
-    const cheering = this.cheerUntil > frame.time;
-    const { figure, placement, reaction } = this;
+    const scene: CrowdScene = { cab, time: frame.time, cheering: this.cheerUntil > frame.time };
+    const { figure, placement } = this;
+    const { table } = this.figures;
+    this.standingCount = 0;
+    let people = 0;
     for (const walker of this.walkers.active) {
-      const far = crowdLod(Math.hypot(walker.x - cab.x, walker.y - cab.y)) === "far";
       const members = walker.spot.members;
-      const chatting = members.length > 1 && walker.phase === "pause";
+      const tethered = leashed(walker.spot.id, this.leashRate);
+      const standing = members.length > 1 && walker.phase === "pause" ? "chat" : "idle";
+      people += members.length;
       for (let k = 0; k < members.length; k++) {
         const member = members[k]!;
         this.walkers.place(walker, k, placement);
         figure.variant = member.variant;
         figure.look = member.look;
-        const standing = chatting ? "chat" : "idle";
         const cycles = walker.cycles + member.phase / (Math.PI * 2);
         const time = frame.time + member.phase;
-        if (far) {
-          const clear = escapeCars(placement.x, placement.y, this.nearCars, this.escaped);
-          this.world.keepOutside(clear.x, clear.y, PERSON_WALL_RADIUS, clear);
-          figure.x = clear.x;
-          figure.y = clear.y;
-          figure.z = this.world.groundHeight(clear.x, clear.y);
-          figure.yaw = placement.yaw;
-          this.figures.push(
-            figure,
-            strollMotion(
-              this.figures.table,
-              standing,
-              time,
-              walker.gait,
-              cycles,
-              walker.stepping,
-              this.motion,
-            ),
-            0,
-            "far",
-          );
-          continue;
-        }
-        this.reactions.react(
-          member.id,
-          placement.x,
-          placement.y,
-          cab,
-          this.nearCars,
-          frame.time,
-          cheering,
-          reaction,
-        );
-        if (reaction.remaining > 0) this.walkers.hold(walker, reaction.remaining);
-        const clear = escapeCars(
-          placement.x + reaction.dx,
-          placement.y + reaction.dy,
-          this.nearCars,
-          this.escaped,
-        );
-        this.world.keepOutside(clear.x, clear.y, PERSON_WALL_RADIUS, clear);
-        figure.x = clear.x;
-        figure.y = clear.y;
-        const z = this.world.groundHeight(clear.x, clear.y);
-        figure.z = z;
-        if (reaction.mood === "cheer") {
-          this.onCheer?.(
-            member.id,
-            clear.x,
-            clear.y,
-            z,
-            Math.hypot(clear.x - cab.x, clear.y - cab.y),
-          );
-        }
-        figure.yaw =
-          reaction.facing ??
-          (facesCab(reaction.mood)
-            ? Math.atan2(cab.y - placement.y, cab.x - placement.x)
-            : placement.yaw);
-        const { table } = this.figures;
-        const motion =
-          reaction.mood === "idle"
-            ? strollMotion(table, standing, time, walker.gait, cycles, walker.stepping, this.motion)
-            : figureMotion(table, reaction.mood, time, reaction.age, reaction.walked, this.motion);
-        this.shadows.push(figure.x, figure.y, z, 0, PERSON_FOOTPRINT);
-        this.figures.push(figure, motion, reaction.lift);
+        strollMotion(table, standing, time, walker.gait, cycles, walker.stepping, this.motion);
+        const drawn = this.standingCount;
+        const held = this.drawPerson(member.id, placement, member.phase, 0, scene);
+        if (held > 0) this.walkers.hold(walker, held);
+        if (tethered && k === 0 && this.standingCount > drawn) this.holdLead(walker.spot, drawn);
       }
     }
+    for (const person of this.parks.near(
+      cab.x,
+      cab.y,
+      CROWD_RADIUS,
+      PEOPLE_LIMIT - people,
+      frame.time,
+    )) {
+      figure.variant = person.variant;
+      figure.look = person.look;
+      parkMotion(table, person, frame.time + person.phase, this.motion);
+      this.drawPerson(person.id, person, person.phase, person.lift, scene);
+    }
+    separate(this.standing, this.standingCount, (person) => {
+      escapeCars(person.x, person.y, this.nearCars, person);
+      this.world.keepOutside(person.x, person.y, PERSON_WALL_RADIUS, person);
+    });
+    for (let i = 0; i < this.standingCount; i++) this.drawStanding(this.standing[i]!, cab);
+    this.leashOwners.forEach((owner, i) => {
+      const person = this.standing[this.ownerSlots[i]!]!;
+      owner.x = person.x;
+      owner.y = person.y;
+      owner.yaw = person.yaw;
+      owner.mood = person.mood;
+    });
+  }
+
+  private holdLead(spot: CrowdSpot, slot: number): void {
+    const index = this.leashOwners.length;
+    const owner = (this.ownerPool[index] ??= { id: 0, phase: 0, x: 0, y: 0, yaw: 0, mood: "idle" });
+    owner.id = spot.id;
+    owner.phase = spot.members[0]!.phase;
+    this.leashOwners.push(owner);
+    this.ownerSlots.push(slot);
+  }
+
+  private drawPerson(
+    id: number,
+    at: Placement,
+    phase: number,
+    lift: number,
+    { cab, time: now, cheering }: CrowdScene,
+  ): number {
+    const { figure } = this;
+    const time = now + phase;
+    const near = crowdLod(Math.hypot(at.x - cab.x, at.y - cab.y)) === "near";
+    const reaction = near
+      ? this.reactions.react(id, at.x, at.y, cab, this.nearCars, now, cheering, this.reaction)
+      : UNMOVED;
+    const wantX = at.x + reaction.dx;
+    const wantY = at.y + reaction.dy;
+    const clear = escapeCars(wantX, wantY, this.nearCars, this.escaped);
+    const inside = this.world.insideBuilding(clear.x, clear.y);
+    const escapedX = clear.x;
+    const escapedY = clear.y;
+    this.world.keepOutside(clear.x, clear.y, PERSON_WALL_RADIUS, clear);
+    if (inside && Math.hypot(clear.x - escapedX, clear.y - escapedY) > 2 * PERSON_WALL_RADIUS) {
+      return 0;
+    }
+    const pushed = Math.hypot(clear.x - wantX, clear.y - wantY) > PUSH_TOLERANCE;
+    let raised = lift;
+    if (reaction.mood !== "idle") {
+      figureMotion(
+        this.figures.table,
+        reaction.mood,
+        time,
+        reaction.age,
+        reaction.walked,
+        this.motion,
+      );
+      raised = reaction.lift;
+    } else if (lift !== 0 && pushed) {
+      figureMotion(this.figures.table, "idle", time, 0, 0, this.motion);
+      raised = 0;
+    }
+    const person = this.stand();
+    person.id = id;
+    person.x = clear.x;
+    person.y = clear.y;
+    person.moved = reaction.dx !== 0 || reaction.dy !== 0 || pushed;
+    person.variant = figure.variant;
+    person.look = figure.look;
+    person.raised = raised;
+    person.detail = near ? "near" : "far";
+    person.mood = near ? reaction.mood : "idle";
+    person.yaw = !near
+      ? at.yaw
+      : (reaction.facing ??
+        (facesCab(reaction.mood) ? Math.atan2(cab.y - at.y, cab.x - at.x) : at.yaw));
+    Object.assign(person.motion, this.motion);
+    return near ? reaction.remaining : 0;
+  }
+
+  private stand(): Standing {
+    const person = this.standing[this.standingCount++];
+    if (person) return person;
+    const fresh: Standing = {
+      id: 0,
+      x: 0,
+      y: 0,
+      moved: false,
+      variant: 0,
+      look: 0,
+      yaw: 0,
+      raised: 0,
+      detail: "near",
+      mood: "idle",
+      motion: idleMotion(),
+    };
+    this.standing.push(fresh);
+    return fresh;
+  }
+
+  private drawStanding(person: Standing, cab: Mover): void {
+    const { figure } = this;
+    const z = this.ground.height(person.x, person.y);
+    figure.variant = person.variant;
+    figure.look = person.look;
+    figure.x = person.x;
+    figure.y = person.y;
+    figure.z = z;
+    figure.yaw = person.yaw;
+    if (person.mood === "cheer") {
+      this.onCheer?.(
+        person.id,
+        person.x,
+        person.y,
+        z,
+        Math.hypot(person.x - cab.x, person.y - cab.y),
+      );
+    }
+    if (person.detail === "near") this.shadows.push(person.x, person.y, z, 0, PERSON_FOOTPRINT);
+    this.figures.push(figure, person.motion, person.raised, person.detail);
   }
 
   private collectCars(frame: WorldViewFrame): void {
@@ -1097,7 +1249,7 @@ export class WorldView {
 
   private drawParcels(frame: WorldViewFrame): void {
     for (const parcel of frame.parcels) {
-      const z = this.world.groundHeight(parcel.x, parcel.y);
+      const z = this.ground.height(parcel.x, parcel.y);
       const bob = Math.sin(frame.time * 2.5 + parcel.id) * 0.25;
       this.parcels.push(parcel.x, z + PARCEL_HEIGHT + bob, -parcel.y, frame.time * 1.6 + parcel.id);
     }
@@ -1105,7 +1257,7 @@ export class WorldView {
 
   private drawSlicks(slicks: readonly SlickView[]): void {
     for (const slick of slicks) {
-      const z = this.world.groundHeight(slick.x, slick.y);
+      const z = this.ground.height(slick.x, slick.y);
       const radius = ITEMS.oilSlick.radius * Math.min(1, slick.remaining / SLICK_FADE + 0.15);
       this.slicks.push(slick.x, z + 0.16, -slick.y, slick.id, [radius, 1, radius]);
     }
@@ -1123,7 +1275,7 @@ export class WorldView {
       current[1] += dy * blend;
       this.pigeonPositions.set(pigeon.id, current);
       const heading = Math.atan2(dy, dx);
-      const base = this.world.groundHeight(current[0], current[1]) + PIGEON_HEIGHT;
+      const base = this.ground.height(current[0], current[1]) + PIGEON_HEIGHT;
       for (let i = 0; i < FLOCK; i++) {
         const angle = (i / FLOCK) * Math.PI * 2 + frame.time * 2;
         const spread = 0.6 + (i % 3) * 0.5;

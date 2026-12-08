@@ -3,6 +3,7 @@ import {
   CollisionWorld,
   applyCityEvents,
   coinSites,
+  withFlatBridgesDemoted,
   type CityData,
   type CityEvent,
   type CityEventsResponse,
@@ -22,6 +23,7 @@ import { PassTimer } from "../render/passTimer.ts";
 import { deviceTraits, selectQuality, type QualityProfile } from "../render/quality.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
 import { Stage } from "../render/stage.ts";
+import { loadPackAtlas } from "../render/packAtlas.ts";
 import { loadVehicleAtlas } from "../render/vehicleAtlas.ts";
 import { CabEffects } from "../render/vfx/cabEffects.ts";
 import { Plates } from "../render/plates.ts";
@@ -89,7 +91,7 @@ export function cachedCollisionWorld(
     collisionWorldCache.push(hit!);
     return { city: hit!.city, world: hit!.world };
   }
-  const city = applyCityEvents(base, events);
+  const city = applyCityEvents(withFlatBridgesDemoted(base), events);
   const world = new CollisionWorld(city);
   world.insideBuilding(0, 0);
   cachedCoinSites(city, world);
@@ -109,6 +111,7 @@ export interface LoadedLevel {
   events: readonly CityEvent[];
   assets: CityAssets;
   vehicleAtlas: Texture;
+  packVehicleAtlas: Texture;
   quality: QualityProfile;
   dressed: boolean;
   pack: BakedCityPack | undefined;
@@ -195,9 +198,10 @@ export async function loadLevel(
       timeTask(
         track(
           Promise.all([
-            loadLibrary(quality.propAtlas),
+            loadLibrary(quality),
             loadFacadeTiles(quality.facadeTile),
             cachedVehicleAtlas(quality),
+            loadPackAtlas("vehicles", quality),
           ]),
           "Cabs washed and waxed",
         ),
@@ -207,7 +211,7 @@ export async function loadLevel(
     const pack = packTimed.value;
     const day = dayTimed?.value;
     const assets = assetsTimed.value;
-    const [, , vehicleAtlas] = libraryTimed.value;
+    const [, , vehicleAtlas, packVehicleAtlas] = libraryTimed.value;
     if (!pack) {
       if (import.meta.env.DEV) {
         console.warn(
@@ -237,6 +241,7 @@ export async function loadLevel(
       events,
       assets,
       vehicleAtlas,
+      packVehicleAtlas,
       quality,
       dressed,
       pack,
@@ -350,7 +355,7 @@ export class LevelScene {
   private disposed = false;
 
   constructor(
-    { city, events, assets, vehicleAtlas, quality, dressed, pack }: LoadedLevel,
+    { city, events, assets, vehicleAtlas, packVehicleAtlas, quality, dressed, pack }: LoadedLevel,
     readonly world: CollisionWorld,
     kit: PersonaKit,
     options: { standby?: boolean } = {},
@@ -389,14 +394,18 @@ export class LevelScene {
     const tWorld = performance.now();
     this.worldView = new WorldView(
       world,
+      this.cityView.drawn,
       city.roads,
       faunaBudget(quality.name).leashRate,
       quality.fullCabBuilds,
       quality.trafficWheelRange,
       vehicleAtlas,
+      packVehicleAtlas,
       kit,
       events,
       this.cityView.streetLife.grid,
+      city.areas,
+      this.cityView.streetLife.items,
     );
     const worldViewMs = Math.round(performance.now() - tWorld);
     const tEffects = performance.now();
@@ -405,7 +414,7 @@ export class LevelScene {
       this.worldView.particles,
       Math.random,
       this.reducedMotion,
-      (x, y, z, out) => world.groundAt(x, y, z, out),
+      (x, y, z, out) => this.cityView.drawn.at(x, y, z, out),
     );
     this.worldView.onCheer = (id, x, y, z, distance) =>
       this.effects.pops.offer(id, x, y, z, distance);

@@ -1,13 +1,15 @@
 import {
+  AdditiveBlending,
   BackSide,
   BoxGeometry,
   BufferAttribute,
   Color,
-  CylinderGeometry,
   DataTexture,
   DirectionalLight,
   Group,
   HemisphereLight,
+  InstancedMesh,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
@@ -16,7 +18,8 @@ import {
   RepeatWrapping,
   RingGeometry,
   Scene,
-  Vector4,
+  SpotLight,
+  Vector3,
   type BufferGeometry,
   type Material,
   type Object3D,
@@ -24,54 +27,127 @@ import {
   type WebGLRenderer,
 } from "three";
 import type { TextureLoad } from "./adView.ts";
+import { atlasMaterial } from "./closures.ts";
+import {
+  GARAGE_LAYOUT,
+  placeSet,
+  type GarageFitting,
+  type GarageItem,
+  type GarageSet,
+} from "./garageSet.ts";
 import { loadKtx2 } from "./ktx2.ts";
+import { bakeModel } from "./modelBake.ts";
 import type { QualityProfile } from "./quality.ts";
 import { ROOM } from "./showroomShots.ts";
 
 type Spot = [number, number, number];
+
+interface Fitting {
+  item: GarageFitting;
+  spot: Spot;
+  turn: number;
+  warm: boolean;
+}
 
 const PACK_MAX = 512;
 const NEUTRAL = 128;
 const FLOOR = 0;
 const BLOCKS = 1;
 const SHUTTER = 2;
-const PEGBOARD = 3;
 
 const PALETTE = {
-  floor: "#bdb5ab",
+  floor: "#aaa298",
   wall: "#f3e6c9",
-  dado: "#8fc6ef",
-  trim: "#5b2bc2",
+  dado: "#7e8b93",
+  trim: "#33383f",
   ceiling: "#efe8dc",
-  steel: "#6a4bc9",
-  lamp: "#fff3dc",
+  steel: "#55606b",
   shutter: "#e2483a",
   frame: "#4a4752",
   hazard: "#ffc42e",
-  board: "#d9a066",
   bay: "#ffc42e",
 };
 
-const PANELS: [string, number, Spot, Spot][] = [
-  [PALETTE.wall, 1, [0, 0, 0], [26, 12, 22]],
-  [PALETTE.dado, 1, [0, -4.8, 0], [25.8, 2.4, 21.8]],
-  [PALETTE.floor, 1, [0, -6, 0], [26, 0.1, 22]],
-  [PALETTE.lamp, 3, [0, 5.8, -4], [18, 0.1, 0.8]],
-  [PALETTE.lamp, 3, [0, 5.8, 4], [18, 0.1, 0.8]],
+const GLOW = { cool: "#eef4ff", warm: "#ffb35c", strength: 3 } as const;
+const STRIP_Y = ROOM.height - 0.78;
+const BAY_STRIPS = [-0.7, 0.7];
+const SIDE_STRIPS = [-8, 8];
+const ROW_STRIPS = [-9, -4.5, 0, 4.5, 9];
+const STRIP_ROWS = [-6, 6];
+const STRIPS: Fitting[] = [
+  ...[...BAY_STRIPS, ...SIDE_STRIPS].map((x) => strip(x, 0)),
+  ...STRIP_ROWS.flatMap((z) => ROW_STRIPS.map((x) => strip(x, z))),
 ];
-export const ENVIRONMENT_STRENGTH = 0.15;
-const ENVIRONMENT_BLUR = 0.08;
-const STRIP_ROWS = [-5, 0, 5];
-const TIN_COUNT = 6;
-const PILLAR_SPACING = 4.4;
 const SHUTTER_AT = -1.5;
 const DADO_HEIGHT = 1.3;
-const BLOB = { length: 3.3, width: 1.7, darkness: 0.42, rings: 10 } as const;
+const LAMP_Y = 3.7;
+const LAMP_OUT = 0.22;
+const DOOR_LAMP = { y: 5, along: 2.6 } as const;
+
+const KEY = {
+  colour: "#eef3ff",
+  intensity: 120,
+  angle: 0.62,
+  penumbra: 1,
+  at: [0, STRIP_Y - 0.05, 0] as Spot,
+} as const;
+const RIM = { colour: "#e4ecff", intensity: 1.4, across: 8.7, up: 5 } as const;
+const SHADOW = { size: 1024, bias: -0.0005, radius: 4, near: 1, far: 8 } as const;
+
+const EYE = 1.2;
+const ENVIRONMENT_PANELS: [string, number, Spot, Spot][] = [
+  ["#6f685d", 1, [0, ROOM.height / 2 - EYE, 0], [26, ROOM.height, 22]],
+  ["#3d444a", 1, [0, DADO_HEIGHT / 2 - EYE, 0], [25.8, DADO_HEIGHT, 21.8]],
+  ["#8a8378", 1, [0, -EYE, 0], [26, 0.1, 22]],
+  [PALETTE.shutter, 1.5, [0.1 - ROOM.halfLength, 2.2 - EYE, SHUTTER_AT], [0.1, 4.4, 7]],
+  ...STRIPS.map(({ spot: [x, , z] }): [string, number, Spot, Spot] => [
+    GLOW.cool,
+    10,
+    [x, STRIP_Y - EYE, z],
+    [2.4, 0.1, 0.7],
+  ]),
+];
+export const ENVIRONMENT_STRENGTH = 0.6;
+const ENVIRONMENT_BLUR = 0.05;
+const PILLAR_SPACING = 4.4;
+const BLOB = { length: 3.3, width: 1.7, darkness: 0.42 } as const;
+const DISC_RINGS = 10;
+const FALLOFF = { near: 3.5, far: 13, depth: 0.65, edge: 1.5, edgeDepth: 0.35 } as const;
+const DOOR_POOLS: { at: Spot; turn: [number, number]; size: [number, number]; peak: number }[] = [
+  {
+    at: [-ROOM.halfLength + 0.16, 4.2, SHUTTER_AT],
+    turn: [0, Math.PI / 2],
+    size: [3.8, 2.8],
+    peak: 0.55,
+  },
+  {
+    at: [-ROOM.halfLength + 1.6, 0.004, SHUTTER_AT],
+    turn: [-Math.PI / 2, 0],
+    size: [1.8, 3.6],
+    peak: 0.2,
+  },
+];
+
+function strip(x: number, z: number): Fitting {
+  return { item: "strip_light", spot: [x, STRIP_Y, z], turn: 0, warm: false };
+}
 
 function neutralPack(): Texture {
   const texture = new DataTexture(new Uint8Array([NEUTRAL, NEUTRAL, NEUTRAL, NEUTRAL]), 1, 1);
   texture.needsUpdate = true;
   return texture;
+}
+
+function disc(peak: number, shade: number): RingGeometry {
+  const geometry = new RingGeometry(0, 1, 40, DISC_RINGS);
+  const position = geometry.getAttribute("position");
+  const colours = new Float32Array(position.count * 4).fill(shade);
+  for (let i = 0; i < position.count; i++) {
+    const fade = Math.max(0, 1 - Math.hypot(position.getX(i), position.getY(i)));
+    colours[i * 4 + 3] = peak * fade ** 1.4;
+  }
+  geometry.setAttribute("color", new BufferAttribute(colours, 4));
+  return geometry;
 }
 
 export async function loadGaragePack(
@@ -87,20 +163,66 @@ export async function loadGaragePack(
   return texture;
 }
 
+export interface GarageLights {
+  key: SpotLight;
+  front: DirectionalLight;
+  rim: DirectionalLight;
+  fill: HemisphereLight;
+}
+
+export function garageLights(shadows: boolean): GarageLights {
+  const key = new SpotLight(KEY.colour, KEY.intensity, 0, KEY.angle, KEY.penumbra, 2);
+  key.position.set(...KEY.at);
+  key.castShadow = shadows;
+  if (shadows) {
+    key.shadow.mapSize.set(SHADOW.size, SHADOW.size);
+    key.shadow.bias = SHADOW.bias;
+    key.shadow.radius = SHADOW.radius;
+    Object.assign(key.shadow.camera, { near: SHADOW.near, far: SHADOW.far });
+  }
+  const front = new DirectionalLight("#fff4e4", 0.3);
+  front.position.set(5, 4, 7);
+  const rim = new DirectionalLight(RIM.colour, RIM.intensity);
+  const fill = new HemisphereLight("#d9e2ee", "#5e5246", 0.35);
+  return { key, front, rim, fill };
+}
+
+export function rimSpot({ x, z }: Vector3, out: Vector3): Vector3 {
+  const reach = Math.hypot(x, z);
+  if (reach < 1e-6) return out.set(0, RIM.up, -RIM.across);
+  return out.set((-x / reach) * RIM.across, RIM.up, (-z / reach) * RIM.across);
+}
+
+interface SurfacePack {
+  channel: number;
+  metres: number;
+  strength: number;
+}
+
 export class ShowroomRoom {
   readonly root = new Group();
   readonly environment: Texture;
   private readonly resources: { dispose(): void }[] = [];
   private readonly pack: { value: Texture | null } = { value: null };
+  private readonly fittings: Fitting[] = [...STRIPS];
+  private readonly rim: DirectionalLight;
 
-  constructor(renderer: WebGLRenderer, pack: Promise<Texture>) {
+  constructor(
+    renderer: WebGLRenderer,
+    pack: Promise<Texture>,
+    set: Promise<GarageSet>,
+    shadows: boolean,
+  ) {
     this.environment = this.reflections(renderer);
     this.root.name = "showroom";
     this.root.visible = false;
-    this.lights();
+    const lights = garageLights(shadows);
+    this.rim = lights.rim;
+    this.root.add(...Object.values(lights));
+    this.resources.push(...Object.values(lights));
     this.shell();
     this.shadow();
-    this.props();
+    void set.then((pieces) => this.dress(pieces)).catch(() => undefined);
     void pack.then((texture) => {
       this.pack.value = texture;
       this.resources.push(texture);
@@ -111,7 +233,7 @@ export class ShowroomRoom {
   private reflections(renderer: WebGLRenderer): Texture {
     const backdrop = new Scene();
     const made: { dispose(): void }[] = [];
-    for (const [colour, glow, spot, size] of PANELS) {
+    for (const [colour, glow, spot, size] of ENVIRONMENT_PANELS) {
       const geometry = new BoxGeometry(...size);
       const material = new MeshBasicMaterial({
         color: new Color(colour).multiplyScalar(glow),
@@ -130,29 +252,26 @@ export class ShowroomRoom {
     return environment;
   }
 
+  follow(eye: Vector3): void {
+    rimSpot(eye, this.rim.position);
+  }
+
   dispose(): void {
     this.root.removeFromParent();
     for (const resource of this.resources) resource.dispose();
   }
 
-  private material(color: string, glow?: string): MeshLambertMaterial {
+  private material(color: string, pack?: SurfacePack): MeshLambertMaterial {
     const material = new MeshLambertMaterial({ color, flatShading: true, dithering: true });
-    if (glow) {
-      material.emissive.set(glow);
-      material.emissiveIntensity = 0.9;
-    }
     this.resources.push(material);
-    return material;
-  }
-
-  private surface(color: string, channel: number, metres: number, strength: number) {
-    const material = this.material(color);
-    const mask = new Vector4(0, 0, 0, 0).setComponent(channel, strength * 2);
-    material.customProgramCacheKey = () => "garage-surface";
+    const mask = new Vector3();
+    if (pack) mask.setComponent(pack.channel, pack.strength * 2);
+    const tile = pack ? 1 / pack.metres : 0;
+    material.customProgramCacheKey = () => "garage-room";
     material.onBeforeCompile = (shader) => {
       shader.uniforms.garagePack = this.pack;
       shader.uniforms.garageMask = { value: mask };
-      shader.uniforms.garageTile = { value: 1 / metres };
+      shader.uniforms.garageTile = { value: tile };
       shader.vertexShader = shader.vertexShader
         .replace(
           "#include <common>",
@@ -171,7 +290,7 @@ export class ShowroomRoom {
           "#include <common>",
           `#include <common>
           uniform sampler2D garagePack;
-          uniform vec4 garageMask;
+          uniform vec3 garageMask;
           uniform float garageTile;
           varying vec3 vGaragePos;
           varying vec3 vGarageNormal;`,
@@ -183,7 +302,16 @@ export class ShowroomRoom {
           vec2 garageUv = garageAxis.y > 0.5 ? vGaragePos.xz
             : garageAxis.x > garageAxis.z ? vec2(vGaragePos.z, -vGaragePos.y)
             : vec2(vGaragePos.x, -vGaragePos.y);
-          diffuseColor.rgb *= 1.0 + dot(texture2D(garagePack, garageUv * garageTile) - 0.5, garageMask);`,
+          diffuseColor.rgb *= 1.0 + dot(texture2D(garagePack, garageUv * garageTile).rgb - 0.5, garageMask);
+          float garageLight = 1.0 - ${FALLOFF.depth.toFixed(2)}
+            * smoothstep(${FALLOFF.near.toFixed(1)}, ${FALLOFF.far.toFixed(1)}, length(vGaragePos.xz));
+          if (vGarageNormal.y > 0.5) {
+            float garageEdge = min(${ROOM.halfLength.toFixed(1)} - abs(vGaragePos.x),
+              ${ROOM.halfWidth.toFixed(1)} - abs(vGaragePos.z));
+            garageLight *= 1.0 - ${FALLOFF.edgeDepth.toFixed(2)}
+              * (1.0 - smoothstep(0.0, ${FALLOFF.edge.toFixed(1)}, garageEdge));
+          }
+          diffuseColor.rgb *= garageLight;`,
         );
     };
     return material;
@@ -208,36 +336,20 @@ export class ShowroomRoom {
     return this.piece(new BoxGeometry(...size), material, spot, turn, parent);
   }
 
-  private lights(): void {
-    const key = new DirectionalLight("#fff0da", 2.3);
-    key.position.set(5, 9, 6);
-    key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
-    key.shadow.bias = -0.0005;
-    key.shadow.radius = 4;
-    Object.assign(key.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 25 });
-    const back = new DirectionalLight("#e4ecff", 1.1);
-    back.position.set(-4, 7, -7);
-    const fill = new HemisphereLight("#fff6e6", "#b9a58a", 1.6);
-    this.root.add(key, back, fill);
-    this.resources.push(key, back, fill);
-  }
-
   private shell(): void {
     const { halfLength, halfWidth, height } = ROOM;
     const floor = this.piece(
       new PlaneGeometry(halfLength * 2, halfWidth * 2),
-      this.surface(PALETTE.floor, FLOOR, 4, 0.16),
+      this.material(PALETTE.floor, { channel: FLOOR, metres: 4, strength: 0.16 }),
       [0, 0, 0],
     );
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
 
-    const wall = this.surface(PALETTE.wall, BLOCKS, 2, 0.22);
-    const dado = this.surface(PALETTE.dado, BLOCKS, 2, 0.22);
+    const wall = this.material(PALETTE.wall, { channel: BLOCKS, metres: 2, strength: 0.22 });
+    const dado = this.material(PALETTE.dado, { channel: BLOCKS, metres: 2, strength: 0.22 });
     const trim = this.material(PALETTE.trim);
     const steel = this.material(PALETTE.steel);
-    const lamp = this.material(PALETTE.lamp, "#ffe2b0");
     const walls: [number, number, number, number][] = [
       [-halfLength, 0, Math.PI / 2, halfWidth * 2],
       [halfLength, 0, -Math.PI / 2, halfWidth * 2],
@@ -257,23 +369,20 @@ export class ShowroomRoom {
         const pz = along[2] + tangent[1] * u;
         if (Math.abs(px + halfLength) < 1 && Math.abs(pz - SHUTTER_AT) < 4.5) continue;
         this.block([0.5, height, 0.3], steel, [px, height / 2, pz], turn);
-        this.block(
-          [0.3, 0.16, 0.2],
-          lamp,
-          [px + Math.sin(turn) * 0.2, 3.9, pz + Math.cos(turn) * 0.2],
+        this.fittings.push({
+          item: "wall_lamp",
+          spot: [px + Math.sin(turn) * LAMP_OUT, LAMP_Y, pz + Math.cos(turn) * LAMP_OUT],
           turn,
-        );
+          warm: false,
+        });
       }
     }
     const ceiling = this.piece(
       new PlaneGeometry(halfLength * 2, halfWidth * 2),
-      this.material(PALETTE.ceiling, "#5a544c"),
+      this.material(PALETTE.ceiling),
       [0, height, 0],
     );
     ceiling.rotation.x = Math.PI / 2;
-    const strip = this.material("#fff8ec", "#fff3dc");
-    for (const z of STRIP_ROWS)
-      this.block([halfLength * 1.4, 0.08, 0.35], strip, [0, height - 0.1, z]);
 
     this.door();
     const bay = this.material(PALETTE.bay);
@@ -292,7 +401,7 @@ export class ShowroomRoom {
     const height = 4.4;
     this.block(
       [width, height, 0.06],
-      this.surface(PALETTE.shutter, SHUTTER, 2.2, 0.3),
+      this.material(PALETTE.shutter, { channel: SHUTTER, metres: 2.2, strength: 0.3 }),
       [0, height / 2, 0],
       0,
       shutter,
@@ -306,134 +415,91 @@ export class ShowroomRoom {
         0,
         shutter,
       );
+      this.fittings.push({
+        item: "wall_lamp",
+        spot: [-halfLength + 0.1, DOOR_LAMP.y, SHUTTER_AT + side * DOOR_LAMP.along],
+        turn: Math.PI / 2,
+        warm: true,
+      });
     }
     const hazard = this.material(PALETTE.hazard);
     this.block([width, 0.14, 0.08], hazard, [0, 0.07, 0.06], 0, shutter);
+    const warm = new MeshBasicMaterial({
+      color: GLOW.warm,
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+    });
+    this.resources.push(warm);
+    for (const { at, turn, size, peak } of DOOR_POOLS) {
+      const pool = this.piece(disc(peak, 1), warm, at);
+      pool.rotation.set(turn[0], turn[1], 0);
+      pool.scale.set(size[0], size[1], 1);
+      pool.renderOrder = 1;
+    }
   }
 
   private shadow(): void {
-    const geometry = new RingGeometry(0, 1, 40, BLOB.rings);
-    const position = geometry.getAttribute("position");
-    const colours = new Float32Array(position.count * 4);
-    for (let i = 0; i < position.count; i++) {
-      const fade = Math.max(0, 1 - Math.hypot(position.getX(i), position.getY(i)));
-      colours[i * 4 + 3] = BLOB.darkness * fade ** 1.4;
-    }
-    geometry.setAttribute("color", new BufferAttribute(colours, 4));
     const material = new MeshBasicMaterial({
       vertexColors: true,
       transparent: true,
       depthWrite: false,
     });
     this.resources.push(material);
-    const blob = this.piece(geometry, material, [0, 0.003, 0]);
+    const blob = this.piece(disc(BLOB.darkness, 0), material, [0, 0.003, 0]);
     blob.rotation.x = -Math.PI / 2;
     blob.scale.set(BLOB.length, BLOB.width, 1);
     blob.renderOrder = 1;
   }
 
-  private props(): void {
-    const { halfLength, halfWidth } = ROOM;
-    const rubber = this.material("#2b2a30");
-    const hub = this.material("#c9c4d4");
-    const tyre = new CylinderGeometry(0.42, 0.42, 0.3, 14);
-    const tyreHub = new CylinderGeometry(0.2, 0.2, 0.31, 10);
-    this.resources.push(tyre, tyreHub);
-    const stacks: [number, number, number][] = [
-      [-halfLength + 1.2, -halfWidth + 1.1, 5],
-      [-halfLength + 2.2, -halfWidth + 0.9, 3],
-      [halfLength - 1.3, halfWidth - 1.1, 4],
-    ];
-    for (const [x, z, count] of stacks) {
-      for (let i = 0; i < count; i++) {
-        const layer = new Group();
-        layer.position.set(x + (i % 2) * 0.04, 0.15 + i * 0.3, z);
-        layer.add(new Mesh(tyre, rubber), new Mesh(tyreHub, hub));
-        this.root.add(layer);
+  private dress({ model, atlas }: GarageSet): void {
+    const material = atlasMaterial(atlas);
+    this.resources.push(material);
+    const shapes = new Map<GarageItem, BufferGeometry>();
+    for (const { item, x, y, z, turn } of placeSet(GARAGE_LAYOUT)) {
+      let shape = shapes.get(item);
+      if (!shape) {
+        const node = model.getObjectByName(item);
+        shape = node && bakeModel(node, { local: true, glowSplit: false }).solid;
+        if (!shape) continue;
+        shapes.set(item, shape);
+        this.resources.push(shape);
+      }
+      const mesh = new Mesh(shape, material);
+      mesh.position.set(x, y, z);
+      mesh.rotation.y = turn;
+      this.root.add(mesh);
+    }
+    this.light(model, material);
+  }
+
+  private light(model: Object3D, material: Material): void {
+    const glow = new MeshBasicMaterial({
+      color: new Color("#ffffff").multiplyScalar(GLOW.strength),
+    });
+    this.resources.push(glow);
+    const tint = { cool: new Color(GLOW.cool), warm: new Color(GLOW.warm) };
+    const matrix = new Matrix4();
+    const items = new Set(this.fittings.map(({ item }) => item));
+    for (const item of items) {
+      const node = model.getObjectByName(item);
+      if (!node) continue;
+      const fittings = this.fittings.filter((fitting) => fitting.item === item);
+      const baked = bakeModel(node, { local: true });
+      for (const [shape, look] of [
+        [baked.solid, material],
+        [baked.glow, glow],
+      ] as const) {
+        if (!shape) continue;
+        const mesh = new InstancedMesh(shape, look, fittings.length);
+        fittings.forEach(({ spot, turn, warm }, i) => {
+          mesh.setMatrixAt(i, matrix.makeRotationY(turn).setPosition(...spot));
+          if (look === glow) mesh.setColorAt(i, warm ? tint.warm : tint.cool);
+        });
+        this.resources.push(shape, mesh);
+        this.root.add(mesh);
       }
     }
-
-    const chest = new Group();
-    chest.position.set(-3, 0, -halfWidth + 0.45);
-    this.root.add(chest);
-    const red = this.material("#e2231a");
-    const handle = this.material("#d8d3e2");
-    this.block([1.6, 1.05, 0.6], red, [0, 0.6, 0], 0, chest);
-    this.block([1.66, 0.08, 0.64], this.material("#3a3442"), [0, 1.16, 0], 0, chest);
-    for (let i = 0; i < 4; i++)
-      this.block([1.3, 0.03, 0.04], handle, [0, 0.3 + i * 0.22, 0.31], 0, chest);
-    for (const x of [-0.65, 0.65]) this.block([0.1, 0.1, 0.1], rubber, [x, 0.05, 0], 0, chest);
-
-    const jack = new Group();
-    jack.position.set(7, 0, -halfWidth + 1.6);
-    jack.rotation.y = 0.5;
-    this.root.add(jack);
-    const yellow = this.material("#ffc42e");
-    this.block([1.1, 0.16, 0.42], yellow, [0, 0.12, 0], 0, jack);
-    this.block([0.3, 0.22, 0.3], yellow, [0.35, 0.3, 0], 0, jack);
-    const bar = this.block([1.2, 0.05, 0.05], handle, [-1, 0.32, 0], 0, jack);
-    bar.rotation.z = 0.35;
-
-    const orange = this.material("#ff8a00");
-    const white = this.material("#f5f5f5");
-    const cone = new CylinderGeometry(0.05, 0.22, 0.62, 12);
-    const band = new CylinderGeometry(0.135, 0.165, 0.1, 12);
-    this.resources.push(cone, band);
-    const cones: [number, number][] = [
-      [-halfLength + 1.4, SHUTTER_AT + 4.4],
-      [-halfLength + 2.1, SHUTTER_AT + 4.9],
-      [halfLength - 2.2, -halfWidth + 1.4],
-    ];
-    for (const [x, z] of cones) {
-      const piece = new Group();
-      piece.position.set(x, 0, z);
-      this.root.add(piece);
-      this.block([0.5, 0.05, 0.5], orange, [0, 0.025, 0], 0, piece);
-      const body = new Mesh(cone, orange);
-      body.position.y = 0.36;
-      const stripe = new Mesh(band, white);
-      stripe.position.y = 0.4;
-      piece.add(body, stripe);
-    }
-
-    const shelf = this.material(PALETTE.frame);
-    const tinY = 3.1;
-    this.block([10, 0.08, 0.4], shelf, [2, tinY - 0.2, -halfWidth + 0.22]);
-    const tinColours = ["#ffc42e", "#3fa9f5", "#f29bb4", "#ffc42e", "#3be37a", "#ff8a00"];
-    const tin = new CylinderGeometry(0.2, 0.2, 0.36, 12);
-    this.resources.push(tin);
-    for (let i = 0; i < TIN_COUNT; i++) {
-      const colour = tinColours[i % tinColours.length]!;
-      const can = new Mesh(tin, this.material(colour));
-      can.position.set(-2 + i * 1.6, tinY + 0.02, -halfWidth + 0.25);
-      this.root.add(can);
-    }
-
-    const board = this.surface(PALETTE.board, PEGBOARD, 1.2, 0.5);
-    const bench = new Group();
-    bench.position.set(2.5, 0, halfWidth - 0.45);
-    bench.rotation.y = Math.PI;
-    this.root.add(bench);
-    const wood = this.material("#b07a4f");
-    this.block([3.2, 0.1, 0.8], wood, [0, 0.95, 0], 0, bench);
-    for (const x of [-1.5, 1.5]) this.block([0.08, 0.95, 0.7], shelf, [x, 0.47, 0], 0, bench);
-    this.block([3.2, 1.3, 0.04], board, [0, 2, -0.38], 0, bench);
-    const tools = [handle, yellow, red, handle, this.material("#3fa9f5")];
-    tools.forEach((tool, i) => {
-      this.block([0.12, 0.5 + (i % 2) * 0.2, 0.05], tool, [-1.2 + i * 0.6, 2, -0.34], 0, bench);
-    });
-
-    this.block([0.08, 1.8, 6], board, [halfLength - 0.08, 2.5, -2]);
-    const hanging: [string, Spot][] = [
-      ["#e2231a", [0.06, 0.7, 0.16]],
-      ["#d8d3e2", [0.06, 0.5, 0.12]],
-      ["#ffc42e", [0.06, 0.9, 0.2]],
-      ["#3fa9f5", [0.06, 0.6, 0.14]],
-      ["#d8d3e2", [0.06, 0.8, 0.12]],
-      ["#3be37a", [0.06, 0.45, 0.3]],
-    ];
-    hanging.forEach(([colour, size], i) => {
-      this.block(size, this.material(colour), [halfLength - 0.15, 2.7, -4.3 + i * 0.9]);
-    });
   }
 }

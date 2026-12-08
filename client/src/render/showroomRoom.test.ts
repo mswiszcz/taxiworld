@@ -1,6 +1,6 @@
-import { DataTexture, RepeatWrapping, Texture } from "three";
+import { DataTexture, RepeatWrapping, Texture, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { loadGaragePack } from "./showroomRoom.ts";
+import { garageLights, loadGaragePack, rimSpot } from "./showroomRoom.ts";
 
 function loader(): { load: (url: string) => Promise<Texture>; urls: string[] } {
   const urls: string[] = [];
@@ -49,6 +49,50 @@ describe("loadGaragePack", () => {
       );
       expect(pack).toBeInstanceOf(DataTexture);
       expect([...(pack.image as { data: Uint8Array }).data]).toEqual([128, 128, 128, 128]);
+    });
+  });
+});
+
+function casting(shadows: boolean): string[] {
+  return Object.entries(garageLights(shadows))
+    .filter(([, light]) => light.castShadow)
+    .map(([name]) => name);
+}
+
+describe("garageLights", () => {
+  describe("with shadows", () => {
+    it("casts from the bay key only", () => {
+      expect(casting(true)).toEqual(["key"]);
+    });
+  });
+
+  describe("without shadows", () => {
+    it("casts from no light", () => {
+      expect(casting(false)).toEqual([]);
+    });
+  });
+});
+
+describe("rimSpot", () => {
+  describe("with the eye east of the car", () => {
+    it("sits west of the car, raised", () => {
+      const spot = rimSpot(new Vector3(6, 2, 0), new Vector3());
+      expect([Math.sign(spot.x), spot.y > 0, Math.abs(spot.z)]).toEqual([-1, true, 0]);
+    });
+  });
+
+  describe("with the eye on a diagonal", () => {
+    it("mirrors the eye through the car", () => {
+      const spot = rimSpot(new Vector3(3, 2, 4), new Vector3());
+      expect(spot.x / spot.z).toBeCloseTo(3 / 4);
+      expect(spot.x).toBeLessThan(0);
+    });
+  });
+
+  describe("with the eye straight above the car", () => {
+    it("falls back to a fixed raised spot", () => {
+      const spot = rimSpot(new Vector3(0, 5, 0), new Vector3());
+      expect([Number.isFinite(spot.x), spot.y > 0]).toEqual([true, true]);
     });
   });
 });

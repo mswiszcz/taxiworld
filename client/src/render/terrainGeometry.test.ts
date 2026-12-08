@@ -90,20 +90,6 @@ describe("buildTerrainGeometry", () => {
       );
     });
   });
-
-  describe("with normalHeights", () => {
-    it("preserves unsunk normals when road vertices are lowered", () => {
-      const flat = new Float32Array(9).fill(1);
-      const sunk = Float32Array.from([1, 1, 1, 1, 0, 1, 1, 1, 1]);
-      const geom = buildTerrainGeometry(grid, sunk, [], [], flat);
-      const normal = geom.getAttribute("normal");
-      for (let i = 0; i < normal.count; i++) {
-        expect(normal.getX(i)).toBeCloseTo(0, 5);
-        expect(normal.getY(i)).toBeCloseTo(1, 5);
-        expect(normal.getZ(i)).toBeCloseTo(0, 5);
-      }
-    });
-  });
 });
 
 describe("classifyNodes", () => {

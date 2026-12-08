@@ -16,6 +16,7 @@ import {
   CITY_PACK_VERSION,
   LEVEL_IDS,
   cityPackFilename,
+  withFlatBridgesDemoted,
   type CityData,
   type LevelId,
 } from "@taxiworld/shared";
@@ -69,7 +70,7 @@ function main(): void {
       continue;
     }
     const json = readFileSync(jsonPath, "utf8");
-    const city = JSON.parse(json) as CityData;
+    const city = withFlatBridgesDemoted(JSON.parse(json) as CityData);
     const hash = createHash("sha256").update(json).digest("base64url").slice(0, 22);
     removeStale(id, `${id}-${hash}-v${CITY_PACK_VERSION}-`);
 

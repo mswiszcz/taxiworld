@@ -13,19 +13,16 @@ vi.mock(import("three/examples/jsm/loaders/GLTFLoader.js"), () => ({
 describe("loadModel", () => {
   it("loads a model once", async () => {
     const scene = new Group();
-    loadAsync.mockResolvedValueOnce({ scene, asset: { extras: { zones: { top: "#cc1717" } } } });
+    loadAsync.mockResolvedValueOnce({ scene });
     expect(await loadModel("cached")).toBe(scene);
     expect(await loadModel("cached")).toBe(scene);
-    expect(scene.userData.extras).toEqual({ zones: { top: "#cc1717" } });
     expect(loadAsync).toHaveBeenCalledOnce();
   });
 
   describe("when a load fails", () => {
     it("retries on the next request", async () => {
       const scene = new Group();
-      loadAsync
-        .mockRejectedValueOnce(new Error("offline"))
-        .mockResolvedValueOnce({ scene, asset: {} });
+      loadAsync.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ scene });
       await expect(loadModel("flaky")).rejects.toThrow("offline");
       expect(await loadModel("flaky")).toBe(scene);
     });

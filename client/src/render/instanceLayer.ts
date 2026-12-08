@@ -6,6 +6,7 @@ import {
   Matrix4,
   Quaternion,
   Vector3,
+  type BufferAttribute,
   type BufferGeometry,
   type ColorRepresentation,
   type Material,
@@ -13,7 +14,6 @@ import {
 } from "three";
 
 const UP = new Vector3(0, 1, 0);
-export const NO_FACE = -1;
 
 export interface LayerOptions {
   castShadow?: boolean;
@@ -21,7 +21,6 @@ export interface LayerOptions {
   colored?: boolean;
   braking?: boolean;
   zoned?: boolean;
-  faced?: boolean;
   depthMaterial?: Material;
   initialCapacity?: number;
   renderOrder?: number;
@@ -46,7 +45,6 @@ export class InstanceLayer {
   private brake: InstancedBufferAttribute | undefined;
   private zones: InstancedBufferAttribute | undefined;
   private motion: InstancedBufferAttribute | undefined;
-  private face: InstancedBufferAttribute | undefined;
   private capacity = 0;
   private count = 0;
   private readonly matrix = new Matrix4();
@@ -108,30 +106,30 @@ export class InstanceLayer {
     this.count++;
   }
 
-  pushZoned(
-    matrix: Matrix4,
-    { skin, hair, top, bottom }: ZoneColours,
-    rows: PoseRows,
-    face = NO_FACE,
-  ): void {
+  pushZoned(matrix: Matrix4, { skin, hair, top, bottom }: ZoneColours, rows: PoseRows): void {
     if (this.count >= this.capacity) this.grow();
     this.mesh.setMatrixAt(this.count, matrix);
     this.zones?.setXYZW(this.count, skin, hair, top, bottom);
     this.motion?.setXYZ(this.count, rows.a, rows.b, rows.mix);
-    this.face?.setX(this.count, face);
     this.count++;
   }
 
   end(): void {
     this.mesh.count = this.count;
     this.mesh.visible = this.count > 0;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
-    if (this.brake) this.brake.needsUpdate = true;
-    if (this.zones) this.zones.needsUpdate = true;
-    if (this.motion) this.motion.needsUpdate = true;
-    if (this.face) this.face.needsUpdate = true;
-    if (this.count > 0) this.mesh.computeBoundingSphere();
+    if (this.count === 0) return;
+    this.upload(this.mesh.instanceMatrix, 16);
+    if (this.mesh.instanceColor) this.upload(this.mesh.instanceColor, 3);
+    if (this.brake) this.upload(this.brake, 1);
+    if (this.zones) this.upload(this.zones, 4);
+    if (this.motion) this.upload(this.motion, 3);
+    this.mesh.computeBoundingSphere();
+  }
+
+  private upload(attribute: BufferAttribute, itemSize: number): void {
+    attribute.clearUpdateRanges();
+    attribute.addUpdateRange(0, this.count * itemSize);
+    attribute.needsUpdate = true;
   }
 
   dispose(): void {
@@ -147,7 +145,6 @@ export class InstanceLayer {
       this.zones = this.perInstance("zones", 4, capacity, this.zones);
       this.motion = this.perInstance("motion", 3, capacity, this.motion);
     }
-    if (this.options.faced) this.face = this.perInstance("faceLook", 1, capacity, this.face);
     if (this.options.depthMaterial) mesh.customDepthMaterial = this.options.depthMaterial;
     if (this.options.colored) mesh.setColorAt(0, this.color.set("#ffffff"));
     mesh.name = this.options.name ?? "";

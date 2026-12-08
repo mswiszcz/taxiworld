@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { Area, Landmark, Road, Vec2 } from "@taxiworld/shared";
 import {
   RoadIndex,
-  ballGames,
   cavalryPatrols,
   chainNamed,
   doorstepCats,
@@ -312,21 +311,5 @@ describe("parkSquirrels", () => {
     const street: Vec2[] = trees.map(([x, y]) => [x + 500, y]);
     expect(parkSquirrels(street, [park], 1)).toEqual([]);
     expect(parkSquirrels(trees, [park], 1).length).toBeGreaterThan(0);
-  });
-});
-
-describe("ballGames", () => {
-  const park = rect("park", 0, 0, 80, 80);
-
-  it("throws inside the park", () => {
-    const games = ballGames([park], open, 1);
-    for (const game of games) {
-      expect(inside(park, game.from)).toBe(true);
-      expect(inside(park, game.to)).toBe(true);
-    }
-  });
-
-  it("skips small gardens", () => {
-    expect(ballGames([rect("park", 0, 0, 20, 20)], open, 1)).toEqual([]);
   });
 });

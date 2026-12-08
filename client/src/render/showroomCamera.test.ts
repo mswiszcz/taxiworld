@@ -1,7 +1,15 @@
 import { Box3, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
+import { GARAGE_LAYOUT, placeSet } from "./garageSet.ts";
 import { DRIFT_AFTER, ShowroomCamera } from "./showroomCamera.ts";
-import { PITCH_LIMITS, ROOM, ZOOM_LIMITS } from "./showroomShots.ts";
+import {
+  PITCH_LIMITS,
+  ROOM,
+  ZOOM_LIMITS,
+  eyeOf,
+  orbitFits,
+  type SafeArea,
+} from "./showroomShots.ts";
 
 const CAB = new Box3(new Vector3(-2.3, 0, -1.1), new Vector3(2.3, 2.2, 1.1));
 const WHOLE = { eye: new Vector3(7, 3, 6), target: new Vector3(0, 1.1, 0) };
@@ -143,6 +151,23 @@ describe("ShowroomCamera", () => {
       }
     });
 
+    it("keeps out of the set all round", () => {
+      const set = placeSet(GARAGE_LAYOUT);
+      const camera = new ShowroomCamera(WHOLE, CAB);
+      for (let turn = 0; turn < 360; turn++) {
+        camera.drag(3, 0);
+        camera.zoom(1e3);
+        const { x, z } = camera.eye();
+        const inside = set.filter(
+          (piece) => Math.abs(x - piece.x) < piece.halfX && Math.abs(z - piece.z) < piece.halfZ,
+        );
+        expect(
+          inside.map(({ item }) => item),
+          `turn ${turn}`,
+        ).toEqual([]);
+      }
+    });
+
     it("keeps out of the cab", () => {
       const camera = new ShowroomCamera(WHEEL, CAB);
       for (let turn = 0; turn < 36; turn++) {
@@ -167,6 +192,21 @@ describe("ShowroomCamera", () => {
       const shot = camera.orbit.distance;
       camera.zoom(0.01);
       expect(camera.orbit.distance).toBeCloseTo(shot * ZOOM_LIMITS.min);
+    });
+  });
+
+  describe("with the distance capped by the room", () => {
+    const aspect = 390 / 844;
+    const safe: SafeArea = { left: 0, right: 0, top: 0.2, bottom: 0.35 };
+    const limo = new Box3(new Vector3(-3.3, 0, -1.05), new Vector3(3.3, 1.8, 1.05));
+    const side = { target: new Vector3(0, 0.9, 0), yaw: Math.PI / 2, pitch: 0.17, distance: 12 };
+
+    it("raises the camera to fit the cab", () => {
+      const director = new ShowroomCamera({ eye: eyeOf(side), target: side.target }, limo);
+      director.fits = (orbit) => orbitFits(orbit, limo, aspect, safe);
+      expect(director.orbit.distance).toBeLessThan(side.distance);
+      expect(director.orbit.pitch).toBeGreaterThan(side.pitch);
+      expect(orbitFits(director.orbit, limo, aspect, safe)).toBe(true);
     });
   });
 

@@ -1,13 +1,14 @@
 import { SpatialGrid } from "./cityMath.ts";
 import { disc, occupySameGround, rail, type GroundShape } from "./groundFootprint.ts";
-import type { ScatterItem, ScatterKind } from "./scatter.ts";
+import type { ScatterItem } from "./scatter.ts";
+import { isSolid, type SolidKind } from "./vegetation.ts";
 
 export interface PropBody {
   hitRadius: number;
   height: number;
 }
 
-export const PROP_BODIES: Record<ScatterKind, PropBody> = {
+export const PROP_BODIES: Record<SolidKind, PropBody> = {
   tree_round: { hitRadius: 0.6, height: 7 },
   tree_tall: { hitRadius: 0.55, height: 10.4 },
   tree_small: { hitRadius: 0.45, height: 5 },
@@ -32,6 +33,12 @@ export const PROP_BODIES: Record<ScatterKind, PropBody> = {
   crate_stack: { hitRadius: 0.55, height: 0.65 },
   barrel: { hitRadius: 0.35, height: 0.85 },
   flower_cart: { hitRadius: 0.85, height: 2.1 },
+  rock: { hitRadius: 0.5, height: 0.6 },
+  rock_flat: { hitRadius: 0.55, height: 0.6 },
+  play_slide: { hitRadius: 1.6, height: 4.6 },
+  play_swing: { hitRadius: 1.4, height: 3.2 },
+  play_seesaw: { hitRadius: 1.2, height: 1 },
+  scaffold: { hitRadius: 1.6, height: 4.4 },
 };
 
 export const BODY_FACTOR = 0.75;
@@ -46,7 +53,7 @@ export interface Smasher {
 
 interface Placed {
   index: number;
-  kind: ScatterKind;
+  kind: SolidKind;
   size: number;
   x: number;
   y: number;
@@ -64,17 +71,19 @@ export class PropGrid {
     sizeOf: (index: number) => number,
   ) {
     items.forEach((item, index) => {
+      const { kind } = item;
+      if (!isSolid(kind)) return;
       const [x, y] = item.position;
       const size = sizeOf(index);
       const foot =
-        item.kind === "guard_rail"
+        kind === "guard_rail"
           ? rail(item.position, item.heading)
-          : disc(item.position, PROP_BODIES[item.kind].hitRadius * size);
+          : disc(item.position, PROP_BODIES[kind].hitRadius * size);
       const extent = Math.hypot(foot.from[0] - x, foot.from[1] - y) + foot.radius;
       this.reach = Math.max(this.reach, extent);
       this.grid.insertBox(x, y, x, y, {
         index,
-        kind: item.kind,
+        kind,
         size,
         x,
         y,

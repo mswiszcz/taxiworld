@@ -14,7 +14,6 @@ import {
 import {
   SCHOOL,
   lessonTarget,
-  type CollisionWorld,
   type JumpLesson,
   type Lesson,
   type LessonRun,
@@ -22,6 +21,7 @@ import {
   type Vec2,
 } from "@taxiworld/shared";
 import { dropoffLabel } from "../game/objective.ts";
+import type { DrawnGround } from "./roadSink.ts";
 import { bearingTo } from "../game/navigation.ts";
 import { Cones, type PlacedCone } from "./cones.ts";
 import { toScene } from "./coords.ts";
@@ -99,14 +99,15 @@ export class LessonMarkers {
   private readonly owned: (Material | Texture | PlaneGeometry)[] = [];
 
   constructor(
-    private readonly world: CollisionWorld,
+    private readonly world: Pick<DrawnGround, "height">,
     models: ReadonlyMap<string, Object3D>,
+    packAtlas: Texture,
     shadows: boolean,
     effects?: MarkerEffects,
   ) {
     this.beacon = new DestinationBeacon(SCHOOL.ringRadius, effects);
     this.ring = new PickupRing(SCHOOL.ringRadius, effects);
-    this.cones = new Cones(this.root, models, shadows);
+    this.cones = new Cones(this.root, models, packAtlas, shadows);
     this.root.add(this.course, this.arrow.root, this.beacon.root, this.ring.root);
   }
 
@@ -147,7 +148,7 @@ export class LessonMarkers {
       return [gate.left, gate.right].map(([x, y]) => ({
         x,
         y,
-        z: this.world.groundHeight(x, y),
+        z: this.world.height(x, y),
         ...look,
       }));
     });
@@ -165,7 +166,7 @@ export class LessonMarkers {
   }
 
   private ground([x, y]: Vec2): [number, number, number] {
-    return [x, y, this.world.groundHeight(x, y)];
+    return [x, y, this.world.height(x, y)];
   }
 
   private paintJumpLines(lesson: JumpLesson): void {
@@ -176,7 +177,7 @@ export class LessonMarkers {
       const color = STRIPE_COLORS[index] ?? "#ffffff";
       const x = lipX + forward[0] * distance;
       const y = lipY + forward[1] * distance;
-      const z = this.world.groundHeight(x, y);
+      const z = this.world.height(x, y);
 
       const texture = stripeTexture(stars, color);
       const geometry = new PlaneGeometry(STRIPE_SPAN, STRIPE_DEPTH);

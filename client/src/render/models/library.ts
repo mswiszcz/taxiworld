@@ -1,17 +1,22 @@
 import type { AnimationClip, Object3D } from "three";
 import { loadModel } from "../assets.ts";
-import type { PropAtlasSize } from "../quality.ts";
-import { loadCrowdAtlas } from "./crowdMaterial.ts";
+import type { QualityProfile } from "../quality.ts";
+import { loadFigureAtlas } from "./crowdMaterial.ts";
 
 export const CROWD_FIGURES = [
-  "ped_cap_man",
   "ped_casual_man",
+  "ped_office_man",
+  "ped_old_man",
+  "ped_jacket_man",
+  "ped_suit_man",
+  "ped_street_man",
   "ped_casual_woman",
-  "ped_glasses_man",
-  "ped_purple_hair_woman",
-  "ped_yellow_woman",
+  "ped_office_woman",
+  "ped_gym_woman",
+  "ped_jacket_woman",
+  "ped_old_woman",
+  "ped_skirt_woman",
 ] as const;
-export type CrowdFigure = (typeof CROWD_FIGURES)[number];
 
 export const CROWD_ANIMS = "crowd_anims";
 
@@ -27,6 +32,7 @@ export const MODEL_FILES = [
   "limo",
   "pickup",
   "traffic",
+  "traffic_pack",
   ...CROWD_FIGURES.flatMap((name) => [name, `${name}_far`] as const),
   CROWD_ANIMS,
 ] as const;
@@ -48,16 +54,14 @@ export function loadModelFile(file: ModelFile): Promise<void> {
   return pending;
 }
 
-export function loadLibrary(crowdAtlas: PropAtlasSize): Promise<void> {
+export function loadLibrary(
+  quality: Pick<QualityProfile, "packAtlas" | "anisotropy">,
+): Promise<void> {
   loading ??= Promise.all([
-    loadCrowdAtlas(crowdAtlas),
+    loadFigureAtlas(quality),
     ...MODEL_FILES.map((file) => loadModelFile(file)),
   ]).then(() => undefined);
   return loading;
-}
-
-export function modelExtras(file: ModelFile): Record<string, unknown> | undefined {
-  return scenes.get(file)?.userData.extras as Record<string, unknown> | undefined;
 }
 
 export function modelClips(file: ModelFile): AnimationClip[] {

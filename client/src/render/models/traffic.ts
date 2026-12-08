@@ -27,14 +27,19 @@ export const TRAFFIC_VARIANTS = [
 ] as const;
 export type TrafficVariant = (typeof TRAFFIC_VARIANTS)[number];
 
+export type TrafficFile = "traffic" | "traffic_pack";
+
 const CARS: readonly TrafficVariant[] = TRAFFIC_VARIANTS.slice(0, 5);
-const PALETTE = ["#e2231a", "#2f6fe0", "#f2f2f2", "#19b5a5", "#8a4fd8", "#ff8a00"];
+const PALETTE = ["#2f6fe0", "#f2f2f2", "#19b5a5", "#8a4fd8", "#ff8a00"];
 const BLACK_CAB = "#1b1b1f";
 const BLACK_CAB_EVERY = 7;
 const AXLE_SPREAD = 0.32;
 const TRACK_SPREAD = 0.4;
 const CORNERS = ["fl", "fr", "rl", "rr"] as const;
-const WHEEL_SOURCE = { variant: "sedan", corner: "fl" } as const;
+const WHEEL_SOURCE: Record<TrafficFile, TrafficVariant> = {
+  traffic: "blackcab",
+  traffic_pack: "sedan",
+};
 type Corner = (typeof CORNERS)[number];
 
 export interface WheelSpot {
@@ -73,10 +78,18 @@ export function trafficLook(id: number): TrafficLook {
   };
 }
 
+export function trafficFile(variant: TrafficVariant): TrafficFile {
+  return CARS.includes(variant) ? "traffic_pack" : "traffic";
+}
+
+function trafficNode(variant: TrafficVariant): Object3D | undefined {
+  return modelNode(trafficFile(variant), variant);
+}
+
 const cachedTraffic = new WeakMap<Object3D, BufferGeometry>();
 
 export function trafficGeometry(variant: TrafficVariant): BufferGeometry {
-  const node = modelNode("traffic", variant);
+  const node = trafficNode(variant);
   if (!node) {
     return bakeTinted(new Group(), (name) => (name === "interior" ? CAB_INTERIOR : undefined));
   }
@@ -90,7 +103,7 @@ export function trafficGeometry(variant: TrafficVariant): BufferGeometry {
 
 export function warmTrafficGeometries(): void {
   for (const variant of TRAFFIC_VARIANTS) {
-    const node = modelNode("traffic", variant);
+    const node = trafficNode(variant);
     if (node && !cachedTraffic.has(node)) {
       cachedTraffic.set(
         node,
@@ -101,7 +114,7 @@ export function warmTrafficGeometries(): void {
 }
 
 export function trafficLamps(variant: TrafficVariant): CarLamp[] {
-  return carLamps(modelNode("traffic", variant) ?? new Group());
+  return carLamps(trafficNode(variant) ?? new Group());
 }
 
 export function trafficAxles({ length, width }: Footprint): Axles {
@@ -141,7 +154,7 @@ function wheelSpot(car: Object3D, node: Object3D, corner: Corner): WheelSpot | u
 }
 
 export function trafficWheelSet(variant: TrafficVariant): WheelSet {
-  const car = modelNode("traffic", variant);
+  const car = trafficNode(variant);
   const spots = CORNERS.flatMap((corner) => {
     const node = car?.getObjectByName(`${variant}_wheel_${corner}`);
     const spot = car && node && wheelSpot(car, node, corner);
@@ -157,10 +170,10 @@ export function trafficWheelSet(variant: TrafficVariant): WheelSet {
   };
 }
 
-export function trafficWheelGeometry(): BufferGeometry {
-  const { variant, corner } = WHEEL_SOURCE;
-  const car = modelNode("traffic", variant);
-  const node = car?.getObjectByName(`${variant}_wheel_${corner}`);
+export function trafficWheelGeometry(file: TrafficFile): BufferGeometry {
+  const variant = WHEEL_SOURCE[file];
+  const car = trafficNode(variant);
+  const node = car?.getObjectByName(`${variant}_wheel_fl`);
   if (!car || !node) return bakeTinted(new Group());
   const { center, radius, width } = wheelBox(car, node);
   const geometry = bakeTinted(node)

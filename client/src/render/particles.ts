@@ -29,6 +29,7 @@ export class Particles {
   private cursor = 0;
   private alive = 0;
   private drawn = 0;
+  private highWater = 0;
   private pending = false;
 
   constructor(
@@ -90,6 +91,7 @@ export class Particles {
     this.weight[i] = weight;
     this.pending = true;
     this.points.visible = true;
+    this.highWater = Math.max(this.highWater, i + 1);
     this.drawn = Math.max(this.drawn, i + 1);
     this.geometry.setDrawRange(0, this.drawn);
   }
@@ -125,9 +127,11 @@ export class Particles {
   update(dt: number, eye?: Eye): void {
     if (this.alive === 0 && !this.pending) return;
     this.pending = false;
+    const prevDrawn = this.drawn;
+    const limit = this.highWater;
     let alive = 0;
     let last = -1;
-    for (let i = 0; i < this.capacity; i++) {
+    for (let i = 0; i < limit; i++) {
       if (this.life[i]! <= 0) continue;
       const remaining = this.life[i]! - dt;
       this.life[i] = remaining;
@@ -151,10 +155,20 @@ export class Particles {
     }
     this.alive = alive;
     this.drawn = last + 1;
+    this.highWater = this.drawn;
     this.geometry.setDrawRange(0, this.drawn);
     this.points.visible = alive > 0;
-    this.geometry.getAttribute("position").needsUpdate = true;
-    this.geometry.getAttribute("color").needsUpdate = true;
+    const uploadFloats = Math.max(prevDrawn, this.drawn) * 3;
+    if (uploadFloats > 0) {
+      const posAttr = this.geometry.getAttribute("position") as BufferAttribute;
+      const colAttr = this.geometry.getAttribute("color") as BufferAttribute;
+      posAttr.clearUpdateRanges();
+      posAttr.addUpdateRange(0, uploadFloats);
+      posAttr.needsUpdate = true;
+      colAttr.clearUpdateRanges();
+      colAttr.addUpdateRange(0, uploadFloats);
+      colAttr.needsUpdate = true;
+    }
   }
 
   expire(): void {

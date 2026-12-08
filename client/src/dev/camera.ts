@@ -2,6 +2,7 @@ import {
   CollisionWorld,
   applyCityEvents,
   pickCityEvents,
+  withFlatBridgesDemoted,
   type CityData,
   type CityId,
 } from "@taxiworld/shared";
@@ -10,6 +11,7 @@ import { ChaseCamera } from "../render/chaseCamera.ts";
 import { CityView, EVENT_DRESSING, loadCityAssets } from "../render/cityView.ts";
 import { loadFacadeTiles } from "../render/facadeAtlas.ts";
 import { releaseKtx2 } from "../render/ktx2.ts";
+import { loadPackAtlas } from "../render/packAtlas.ts";
 import { loadVehicleAtlas } from "../render/vehicleAtlas.ts";
 import { loadLibrary } from "../render/models/library.ts";
 import { waterSurface } from "../render/waterSurface.ts";
@@ -145,20 +147,22 @@ async function start(): Promise<void> {
   let base: CityData;
   let assets: Awaited<ReturnType<typeof loadCityAssets>>;
   let vehicleAtlas: Texture | undefined;
+  let packVehicleAtlas: Texture | undefined;
   try {
-    [base, assets, , , vehicleAtlas] = await Promise.all([
+    [base, assets, , , vehicleAtlas, packVehicleAtlas] = await Promise.all([
       loadCity(params.city),
       loadCityAssets(quality, Infinity),
       loadFacadeTiles(quality.facadeTile),
-      (shot || params.day || params.cab) && loadLibrary(quality.propAtlas),
+      (shot || params.day || params.cab) && loadLibrary(quality),
       shot && loadVehicleAtlas(quality),
+      shot && loadPackAtlas("vehicles", quality),
     ]);
   } finally {
     releaseKtx2();
   }
   const events = params.day ? pickCityEvents(base, params.day) : [];
   const capture = shot && (await import("./cameraActors.ts"));
-  const city = applyCityEvents(base, events);
+  const city = applyCityEvents(withFlatBridgesDemoted(base), events);
 
   const canvas = document.createElement("canvas");
   canvas.className = "camera-canvas";
@@ -183,16 +187,20 @@ async function start(): Promise<void> {
     shot &&
     capture &&
     vehicleAtlas &&
+    packVehicleAtlas &&
     capture.cameraActors(
       shot,
       world,
+      cityView.drawn,
       city.roads,
       quality,
       vehicleAtlas,
+      packVehicleAtlas,
       createPersonaKit(quality.propAtlas),
       events,
       stage.camera.position,
-      cityView.streetLife.grid,
+      cityView.streetLife,
+      city.areas,
       params.car ?? "cabbie",
       params.exhaust ?? 0,
     );
@@ -204,8 +212,10 @@ async function start(): Promise<void> {
     params.cab &&
     (await import("./cameraActors.ts")).parkedCab(
       world,
+      cityView.drawn,
       params.cab,
       createPersonaKit(quality.propAtlas),
+      { roads: city.roads, areas: city.areas, events, streetLife: cityView.streetLife },
     );
   if (parked) stage.scene.add(parked.root);
   const chase =
@@ -293,6 +303,7 @@ async function start(): Promise<void> {
       ? (await import("./cameraFx.ts")).stageFx(params.fx, {
           quality,
           world,
+          ground: cityView.drawn,
           city,
           cab: actors.pose,
           car: params.car ?? "cabbie",

@@ -1,6 +1,7 @@
 import {
   BoxGeometry,
   Group,
+  type InstancedMesh,
   Matrix4,
   MeshBasicMaterial,
   type InstancedBufferAttribute,
@@ -160,6 +161,27 @@ describe("InstanceLayer zones", () => {
       layer.begin();
       layer.pushZoned(identity, person(1), rows(1));
       expect(geometry.getAttribute("zones")).toBeUndefined();
+    });
+  });
+
+  describe("upload ranges", () => {
+    it("skips GPU upload when zero instances are pushed and bounds updateRanges otherwise", () => {
+      const parent = new Group();
+      const layer = new InstanceLayer(parent, new BoxGeometry(), new MeshBasicMaterial(), {
+        initialCapacity: 16,
+      });
+      const mesh = parent.children[0] as InstancedMesh;
+      const before = mesh.instanceMatrix.version;
+      layer.begin();
+      layer.end();
+      expect(mesh.instanceMatrix.version).toBe(before);
+
+      layer.begin();
+      layer.pushMatrix(identity);
+      layer.pushMatrix(identity);
+      layer.end();
+      expect(mesh.instanceMatrix.version).toBe(before + 1);
+      expect(mesh.instanceMatrix.updateRanges).toEqual([{ start: 0, count: 32 }]);
     });
   });
 });

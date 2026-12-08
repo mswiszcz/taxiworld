@@ -10,7 +10,7 @@ import {
   signedArea,
   tangentAt,
 } from "../cityMath.ts";
-import { loopRoute, type BallGameSpec, type Route, type SquirrelSpec } from "./behaviour.ts";
+import { loopRoute, type Route, type SquirrelSpec } from "./behaviour.ts";
 import type { FlockSpec } from "./flock.ts";
 
 export interface FaunaSite {
@@ -56,8 +56,6 @@ const PAVEMENT_KINDS = new Set<Road["kind"]>(["major", "minor", "pedestrian"]);
 const QUIET_KINDS = new Set<Road["kind"]>(["minor", "service"]);
 const ROAD_MARGIN = 0.6;
 const LAKE_MIN_AREA = 1500;
-const BALL_PARK_AREA = 2500;
-const THROW = 13;
 const HERO_PLAZA = "trafalgar-square";
 const HERO_REACH = 50;
 const SENTRY_LANDMARK = "horse-guards";
@@ -461,28 +459,4 @@ export function parkSquirrels(
     });
   }
   return squirrels;
-}
-
-export function ballGames(
-  areas: readonly Area[],
-  site: FaunaSite,
-  density: number,
-): BallGameSpec[] {
-  const games: BallGameSpec[] = [];
-  areas.forEach((area, p) => {
-    if (area.kind !== "park" || Math.abs(signedArea(area.polygon)) < BALL_PARK_AREA) return;
-    if (hash2(p, 0, 561) >= 0.6 * density) return;
-    const inside = ([x, y]: Vec2) => pointInPolygon(x, y, area.polygon) && site.isFree(x, y, 1.2);
-    for (let tries = 0; tries < 12; tries++) {
-      const from = insidePoint(area.polygon, p * 31 + tries);
-      if (!from) continue;
-      const angle = hash2(p, tries, 562) * Math.PI * 2;
-      const to: Vec2 = [from[0] + Math.cos(angle) * THROW, from[1] + Math.sin(angle) * THROW];
-      const mid: Vec2 = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
-      if (!inside(from) || !inside(to) || !inside(mid)) continue;
-      games.push({ id: games.length, from, to });
-      return;
-    }
-  });
-  return games;
 }

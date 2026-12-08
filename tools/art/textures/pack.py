@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["pillow>=11", "numpy>=2"]
 # ///
-"""Pack surface tiles into the RGBA channels of one texture per surface group.
+"""Pack surface tiles into the RGB or RGBA channels of one texture per surface group.
 
 A plain tile name fills one channel: the tile's luminance centred on 0.5 and scaled so its
 2nd-98th percentile spread spans 0.3 either side of the mean. Normal(name) fills two channels with
@@ -56,7 +56,7 @@ PACKS = {
     "ground": ("asphalt", "paving_slabs", "stone_blocks", "foliage"),
     "wallrelief": (Normal("brick_bold"), Normal("stone_ashlar")),
     "walldetail": (Normal("stucco_aged"), "wall_mottle", "drip_streaks"),
-    "garage": ("garage_floor", "garage_blocks", "roller_shutter", "pegboard"),
+    "garage": ("garage_floor", "garage_blocks", "roller_shutter"),
 }
 CHANNELS = "RGBA"
 
@@ -110,8 +110,8 @@ def channels(tiles: Path, source: str | Normal) -> np.ndarray:
 
 def pack(tiles: Path, group: str, sources: tuple[str | Normal, ...]) -> np.ndarray:
     packed = np.concatenate([channels(tiles, source) for source in sources], axis=-1)
-    if packed.shape[-1] != len(CHANNELS):
-        sys.exit(f"{group}: {packed.shape[-1]} channels, expected {len(CHANNELS)}")
+    if packed.shape[-1] not in (3, 4):
+        sys.exit(f"{group}: {packed.shape[-1]} channels, expected RGB or RGBA")
     for letter, channel in zip(CHANNELS, np.moveaxis(packed, -1, 0)):
         p2, p98 = np.percentile(channel, [2, 98])
         print(f"{group} {letter} mean={channel.mean():.2f} p2={p2:.2f} p98={p98:.2f}")

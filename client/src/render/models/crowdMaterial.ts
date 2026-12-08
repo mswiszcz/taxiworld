@@ -9,11 +9,10 @@ import {
 } from "three";
 import type { TextureLoad } from "../adView.ts";
 import { loadKtx2 } from "../ktx2.ts";
-import type { PropAtlasSize } from "../quality.ts";
-import { CROWD_FACES } from "./crowdFaces.ts";
+import { loadPackAtlas } from "../packAtlas.ts";
+import type { QualityProfile } from "../quality.ts";
 import { REFLECTION, reflectSky } from "./parts.ts";
 
-const SMALLEST_ATLAS = 512;
 const ZONE_NEUTRAL = new Color().setRGB(0.8, 0.8, 0.8, SRGBColorSpace).r;
 
 const ZONE_PARS = `
@@ -69,55 +68,6 @@ export const crowdDepthMaterial = new MeshDepthMaterial();
 crowdDepthMaterial.onBeforeCompile = skinned;
 crowdDepthMaterial.customProgramCacheKey = () => "crowd-depth";
 
-const LIGHT_DEADZONE = 0.08;
-const FACE_PIXELS = { fine: 36, bold: 18, sharpen: 0.5 } as const;
-const span = (pixels: number) => (pixels / CROWD_FACES.atlas).toFixed(6);
-
-const FACE_PARS = `
-attribute vec3 faceMap;
-attribute float faceLook;
-varying vec2 vFaceUv;
-varying float vFaceMask;
-varying vec2 vFaceCell;
-varying vec2 vHairCell;`;
-
-const FACE_VERTEX = `
-float faced = faceLook < 0.0 ? 0.0 : faceMap.z;
-float facialHair = floor(max(faceLook, 0.0) / ${CROWD_FACES.faces.toFixed(1)}) - 1.0;
-vFaceUv = faceMap.xy;
-vFaceMask = faced;
-vFaceCell = vec2(mod(max(faceLook, 0.0), ${CROWD_FACES.faces.toFixed(1)}) * ${span(CROWD_FACES.cell)}, ${span(CROWD_FACES.faceRow)});
-vHairCell = vec2(facialHair * ${span(CROWD_FACES.cell)}, facialHair < 0.0 ? -1.0 : ${span(CROWD_FACES.hairRow)});
-if (faced > 0.25) vZoneTint = zoneColour(zones.x) / ${ZONE_NEUTRAL.toFixed(4)};`;
-
-const FACE_FRAGMENT = `
-#ifdef USE_MAP
-vec4 sampledDiffuseColor = texture2D(map, vMapUv);
-vec2 faceUvDx = dFdx(vFaceUv);
-vec2 faceUvDy = dFdy(vFaceUv);
-vec2 faceDx = faceUvDx * ${span(CROWD_FACES.cell)};
-vec2 faceDy = faceUvDy * ${span(CROWD_FACES.cell)};
-float facePixels = 1.0 / max(max(length(faceUvDx), length(faceUvDy)), 1e-6);
-if (vFaceMask > 0.25) {
-  float bold = 1.0 - smoothstep(${FACE_PIXELS.bold.toFixed(1)}, ${FACE_PIXELS.fine.toFixed(1)}, facePixels);
-  vec2 faceAt = clamp(vFaceUv, 0.02, 0.98) * ${span(CROWD_FACES.cell)};
-  vec2 boldCell = vec2(vFaceCell.x, ${span(CROWD_FACES.boldRow)});
-  vec4 fine = textureGrad(map, vFaceCell + faceAt, faceDx, faceDy);
-  vec4 sharp = textureGrad(map, boldCell + faceAt, faceDx * ${FACE_PIXELS.sharpen}, faceDy * ${FACE_PIXELS.sharpen});
-  sampledDiffuseColor = vFaceMask > 0.75 ? mix(fine, sharp, bold) : vec4(${ZONE_NEUTRAL.toFixed(4)});
-  if (vFaceMask > 0.75 && vHairCell.y >= 0.0) sampledDiffuseColor = min(sampledDiffuseColor, textureGrad(map, vHairCell + faceAt, faceDx * ${FACE_PIXELS.sharpen}, faceDy * ${FACE_PIXELS.sharpen}));
-  vec3 neutral = vec3(${ZONE_NEUTRAL.toFixed(4)});
-  vec3 skin = neutral * vZoneTint;
-  vec3 light = mix(skin, vec3(1.0), clamp((sampledDiffuseColor.rgb - neutral - ${LIGHT_DEADZONE}) / (1.0 - neutral - ${LIGHT_DEADZONE}), 0.0, 1.0));
-  diffuseColor.rgb *= mix(sampledDiffuseColor.rgb * vZoneTint, light, step(neutral, sampledDiffuseColor.rgb));
-} else {
-  diffuseColor *= sampledDiffuseColor;
-  diffuseColor.rgb *= vZoneTint;
-}
-#else
-diffuseColor.rgb *= vZoneTint;
-#endif`;
-
 function zoned(shader: WebGLProgramParametersWithUniforms): void {
   skinned(shader);
   shader.vertexShader = shader.vertexShader
@@ -129,14 +79,10 @@ function zoned(shader: WebGLProgramParametersWithUniforms): void {
   );
 }
 
-function crowdSurface(): MeshStandardMaterial {
-  return reflectSky(
-    new MeshStandardMaterial({ roughness: 0.8, flatShading: true, side: DoubleSide }),
-    REFLECTION.baked,
-  );
-}
-
-export const crowdMaterial = crowdSurface();
+export const crowdMaterial = reflectSky(
+  new MeshStandardMaterial({ roughness: 0.8, flatShading: true, side: DoubleSide }),
+  REFLECTION.baked,
+);
 crowdMaterial.onBeforeCompile = (shader) => {
   zoned(shader);
   shader.fragmentShader = shader.fragmentShader.replace(
@@ -146,36 +92,14 @@ crowdMaterial.onBeforeCompile = (shader) => {
 };
 crowdMaterial.customProgramCacheKey = () => "crowd-skinned";
 
-export const crowdFaceMaterial = crowdSurface();
-crowdFaceMaterial.onBeforeCompile = (shader) => {
-  zoned(shader);
-  shader.vertexShader = shader.vertexShader
-    .replace("#include <common>", `#include <common>${FACE_PARS}`)
-    .replace(ZONE_VERTEX, `${ZONE_VERTEX}${FACE_VERTEX}`);
-  shader.fragmentShader = shader.fragmentShader
-    .replace(
-      "#include <common>",
-      "#include <common>\nvarying vec2 vFaceUv;\nvarying float vFaceMask;\nvarying vec2 vFaceCell;\nvarying vec2 vHairCell;",
-    )
-    .replace("#include <map_fragment>", FACE_FRAGMENT);
-};
-crowdFaceMaterial.customProgramCacheKey = () => "crowd-face";
-
-export async function loadCrowdAtlas(
-  size: PropAtlasSize,
+export async function loadFigureAtlas(
+  quality: Pick<QualityProfile, "packAtlas" | "anisotropy">,
   load: TextureLoad = loadKtx2,
 ): Promise<void> {
   try {
-    const texture = await load(
-      `${import.meta.env.BASE_URL}textures/crowd-${Math.max(size, SMALLEST_ATLAS)}.ktx2`,
-    );
-    texture.colorSpace = SRGBColorSpace;
-    texture.flipY = false;
-    for (const material of [crowdMaterial, crowdFaceMaterial]) {
-      material.map = texture;
-      material.needsUpdate = true;
-    }
+    crowdMaterial.map = await loadPackAtlas("characters", quality, load);
+    crowdMaterial.needsUpdate = true;
   } catch (error) {
-    console.warn("Crowd atlas failed to load; figures are drawn in flat colours", error);
+    console.warn("Character atlas failed to load; figures are drawn in flat colours", error);
   }
 }

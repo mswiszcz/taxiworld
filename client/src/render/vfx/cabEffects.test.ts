@@ -12,6 +12,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Particles } from "../particles.ts";
 import { selectQuality } from "../quality.ts";
+import { shatterChunks } from "../shatter.ts";
 import { CabEffects, landingChunkCount } from "./cabEffects.ts";
 import type { CabFx } from "./cabFx.ts";
 import { liveCost } from "./fxCost.ts";
@@ -37,6 +38,7 @@ const drifting: CabFx = {
 const landing: CabFx = { ...drifting, smokeRate: 0, sparkRate: 0, skidding: false, landedAfter: 1 };
 
 const pose = { x: 0, y: 0, z: 0, heading: 0 };
+const LEFT_WALL = { x: 0, y: -1 };
 
 const DESKTOP = { coarsePointer: false, memoryGb: 16, cores: 8 };
 const PHONE = { coarsePointer: true, memoryGb: 8, cores: 8 };
@@ -134,13 +136,13 @@ describe("CabEffects drift sparks", () => {
   describe("when the cab scrapes a wall", () => {
     it("sprays sparks once", () => {
       const effects = effectsFor(false);
-      effects.scrape(pose, 20);
+      effects.scrape({ ...pose, vx: 0, vy: 0 }, 20, LEFT_WALL);
       expect(play(effects, quiet, STEP)).toBeGreaterThan(0);
     });
 
     it("sprays a cone of varied streaks", () => {
       const effects = effectsFor(false);
-      effects.scrape(pose, 25);
+      effects.scrape({ ...pose, vx: 0, vy: 0 }, 25, LEFT_WALL);
       play(effects, quiet, STEP);
       let streaks: InstancedMesh | undefined;
       effects.root.traverse((child) => {
@@ -162,8 +164,96 @@ describe("CabEffects drift sparks", () => {
     });
   });
 
+  describe("when the cab scrapes a wall at speed", () => {
+    const sparksAfter = (
+      seconds: number,
+      velocity: { vx: number; vy: number },
+      wall = LEFT_WALL,
+    ): Vector3[] => {
+      const effects = effectsFor(false);
+      effects.scrape({ ...pose, ...velocity }, 30, wall);
+      play(effects, quiet, seconds);
+      const found: Vector3[] = [];
+      effects.root.traverse((child) => {
+        if (!(child instanceof InstancedMesh) || child.geometry.type !== "BoxGeometry") return;
+        for (let i = 0; i < child.count; i++) {
+          const e = child.instanceMatrix.array;
+          found.push(new Vector3(e[i * 16 + 12], e[i * 16 + 13], e[i * 16 + 14]));
+        }
+      });
+      return found;
+    };
+    const mean = (points: Vector3[], axis: "x" | "z"): number =>
+      points.reduce((sum, point) => sum + point[axis], 0) / points.length;
+    const along = { vx: 30, vy: 0 };
+
+    it("draws thicker streaks than a car clash", () => {
+      const thickest = (effects: CabEffects): number => {
+        play(effects, quiet, STEP);
+        let widest = 0;
+        effects.root.traverse((child) => {
+          if (!(child instanceof InstancedMesh) || child.geometry.type !== "BoxGeometry") return;
+          const matrix = new Matrix4();
+          for (let i = 0; i < child.count; i++) {
+            child.getMatrixAt(i, matrix);
+            widest = Math.max(widest, new Vector3().setFromMatrixScale(matrix).x);
+          }
+        });
+        return widest;
+      };
+      const scraped = effectsFor(false);
+      scraped.scrape({ ...pose, ...along }, 30, LEFT_WALL);
+      const clashed = effectsFor(false);
+      clashed.clash({ x: 3, y: 1, z: 0, vx: 0, vy: 0 }, 30);
+      expect(thickest(scraped)).toBeGreaterThan(thickest(clashed) * 2);
+    });
+
+    it("sparks from the wall-side corner", () => {
+      expect(mean(sparksAfter(STEP, along), "z")).toBeLessThan(-0.5);
+      expect(mean(sparksAfter(STEP, along, { x: 0, y: 1 }), "z")).toBeGreaterThan(0.5);
+    });
+
+    it("carries the cab's pace along the wall", () => {
+      const still = mean(sparksAfter(0.1, { vx: 0, vy: 0 }), "x");
+      expect(mean(sparksAfter(0.1, along), "x") - still).toBeCloseTo(30 * 0.1, 0);
+    });
+
+    it("drops the pace into the wall", () => {
+      const glancing = sparksAfter(0.1, { vx: 30, vy: 12 });
+      const straight = sparksAfter(0.1, along);
+      expect(mean(glancing, "z")).toBeCloseTo(mean(straight, "z"), 6);
+    });
+
+    it("throws no spark into the wall", () => {
+      const corner = Math.max(...sparksAfter(STEP, along).map((at) => -at.z));
+      for (const at of sparksAfter(0.1, along)) expect(-at.z).toBeLessThanOrEqual(corner + 1e-6);
+    });
+
+    it("keeps most sparks in the air for 0.55 s", () => {
+      expect(sparksAfter(0.55, along).length).toBeGreaterThan(sparksAfter(STEP, along).length / 2);
+    });
+  });
+
+  describe("with a debris puff from a moving smasher", () => {
+    it("carries the dust along with it", () => {
+      const meanNorth = (vy: number): number => {
+        const effects = effectsFor(false);
+        effects.debrisPuff(0, 0, 0, { vx: 0, vy });
+        play(effects, quiet, 0.2);
+        const north: number[] = [];
+        effects.root.traverse((child) => {
+          if (!(child instanceof InstancedMesh) || child.geometry.type === "BoxGeometry") return;
+          for (let i = 0; i < child.count; i++)
+            north.push(-child.instanceMatrix.array[i * 16 + 14]!);
+        });
+        return north.reduce((sum, y) => sum + y, 0) / north.length;
+      };
+      expect(meanNorth(30) - meanNorth(0)).toBeGreaterThan(2);
+    });
+  });
+
   describe("when another car clashes with the cab", () => {
-    const contact = { x: 3, y: 1, z: 0 };
+    const contact = { x: 3, y: 1, z: 0, vx: 0, vy: 0 };
 
     it("sprays sparks once", () => {
       const effects = effectsFor(false);
@@ -175,7 +265,7 @@ describe("CabEffects drift sparks", () => {
       const clashed = effectsFor(false);
       clashed.clash(contact, 25);
       const scraped = effectsFor(false);
-      scraped.scrape(pose, 25);
+      scraped.scrape({ ...pose, vx: 0, vy: 0 }, 25, LEFT_WALL);
       expect(play(clashed, quiet, STEP)).toBeLessThan(play(scraped, quiet, STEP));
     });
 
@@ -193,6 +283,22 @@ describe("CabEffects drift sparks", () => {
         }
       });
       expect(sides.size).toBe(4);
+    });
+
+    it("carries the crash's speed", () => {
+      const meanAlong = (vx: number): number => {
+        const effects = effectsFor(false);
+        effects.clash({ ...contact, vx }, 12);
+        play(effects, quiet, 0.1);
+        const along: number[] = [];
+        effects.root.traverse((child) => {
+          if (!(child instanceof InstancedMesh) || child.geometry.type !== "BoxGeometry") return;
+          for (let i = 0; i < child.count; i++)
+            along.push(child.instanceMatrix.array[i * 16 + 12]!);
+        });
+        return along.reduce((sum, x) => sum + x, 0) / along.length;
+      };
+      expect(meanAlong(30) - meanAlong(0)).toBeCloseTo(30 * 0.1, 0);
     });
 
     it("still sparks at a gentle closing speed", () => {
@@ -779,6 +885,31 @@ describe("CabEffects reservations", () => {
     });
   });
 
+  describe.each(PROFILES)("with a break in a boosted drift on %s", (_name, device) => {
+    const smash = () => {
+      const effects = effectsOn(device);
+      const boostedDrift = { ...topDrift, boost: true, trailReach: 10 };
+      play(effects, boostedDrift, 1);
+      const impact = { x: 0, y: 0, base: 0 };
+      for (const kind of ["tree_tall", "tree_tall", "phone_box"] as const) {
+        effects.debris.emit(shatterChunks(kind, impact, 1, mulberry32(2), 1), 0);
+      }
+      play(effects, boostedDrift, STEP);
+      return effects;
+    };
+
+    it("fills the pool and no further", () => {
+      const { debris } = smash();
+      expect(debris.count).toBe(selectQuality(device).fxPools.debris);
+    });
+
+    it("keeps the drift sparks", () => {
+      const effects = smash();
+      expect(poolOf(effects, "sparks").state).toBe("reserved");
+      expect(sparksOf(effects)).toBeGreaterThan(0);
+    });
+  });
+
   describe.each(PROFILES)("with every forced pool alive on %s", (_name, device) => {
     it("still pops the flame at the onset", () => {
       const effects = effectsOn(device);
@@ -811,7 +942,7 @@ describe("CabEffects reservations", () => {
       const boosting = { ...quiet, boost: true };
       play(effects, boosting, 0.3);
       play(effects, quiet, 1.5);
-      effects.scrape(pose, 25);
+      effects.scrape({ ...pose, vx: 0, vy: 0 }, 25, LEFT_WALL);
       effects.debrisPuff(0, 0, 0);
       play(effects, { ...boosting, onset: true }, STEP);
       expect(effects.flamePop).toBe(1);
@@ -888,7 +1019,8 @@ describe("CabEffects reservations", () => {
           trailReach: boost ? 10 : 0,
           landedAfter: frame === Math.round(2.5 / STEP) ? 1.2 : 0,
         };
-        if (frame === Math.round(0.5 / STEP)) effects.scrape(moving, 25);
+        if (frame === Math.round(0.5 / STEP))
+          effects.scrape({ ...moving, vx: 0, vy: 0 }, 25, LEFT_WALL);
         if (frame === Math.round(1.5 / STEP)) effects.pickupBurst(moving.x, 0, 0);
         if (frame === Math.round(1.8 / STEP)) {
           effects.dropoffBurst(moving.x, 0, 0);

@@ -10,11 +10,13 @@ import {
   type Material,
   type Texture,
 } from "three";
+import { lowestGround, type FootBox } from "./groundFootprint.ts";
 import type { BakedModel } from "./modelBake.ts";
+import { PACK_PROP_MODELS } from "./propAtlas.ts";
 import { PropGrid } from "./propHits.ts";
 import { farModelName, type ScatterItem } from "./scatter.ts";
 import { SIGNAL_LAMPS, signalAspect, type SignalAspect, type SignalPlan } from "./signals.ts";
-import { propVariation } from "./vegetation.ts";
+import { NEAR_ONLY, propVariation } from "./vegetation.ts";
 import { withTintMask, withVertexAo } from "./vertexAo.ts";
 import type { WaterfrontProp } from "./waterfrontProps.ts";
 
@@ -25,6 +27,23 @@ const CELL_SIZE = 64;
 const CELL_BIAS = 0x8000;
 const CELL_STRIDE = 0x10000;
 const UP = new Vector3(0, 1, 0);
+const FOOT_BAND = 0.15;
+const NO_FOOT: FootBox = { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
+
+export function footBox(geometry: BufferGeometry): FootBox {
+  const position = geometry.getAttribute("position");
+  let floor = Infinity;
+  for (let i = 0; i < position.count; i++) floor = Math.min(floor, position.getY(i));
+  const box = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
+  for (let i = 0; i < position.count; i++) {
+    if (position.getY(i) > floor + FOOT_BAND) continue;
+    box.minX = Math.min(box.minX, position.getX(i));
+    box.maxX = Math.max(box.maxX, position.getX(i));
+    box.minZ = Math.min(box.minZ, position.getZ(i));
+    box.maxZ = Math.max(box.maxZ, position.getZ(i));
+  }
+  return box.minX <= box.maxX ? box : NO_FOOT;
+}
 
 function cellKey(cx: number, cz: number): number {
   return (cx + CELL_BIAS) * CELL_STRIDE + (cz + CELL_BIAS);
@@ -38,15 +57,36 @@ export function batchFor(
   let vertices = 0;
   for (const geometry of geometries.values()) vertices += geometry.getAttribute("position").count;
   const mesh = new BatchedMesh(Math.max(1, instances), Math.max(3, vertices), 0, material);
+  mesh.sortObjects = false;
   const ids = new Map<string, number>();
   for (const [name, geometry] of geometries) ids.set(name, mesh.addGeometry(geometry));
   return { mesh, ids };
 }
 
+export interface StreetAtlases {
+  props: Texture;
+  pack: Texture;
+}
+
+interface Layer {
+  solid: BatchedMesh;
+  glow: BatchedMesh;
+  solidIds: Map<string, number>;
+  glowIds: Map<string, number>;
+}
+
+interface Slot {
+  mesh: BatchedMesh;
+  instance: number;
+}
+
 interface Placement {
+  solid: Slot;
+  glow: Slot | undefined;
   position: Vector3;
   heading: number;
   size: number;
+  reachSq: number;
   nearGeometry: number;
   farGeometry: number | undefined;
 }
@@ -54,13 +94,45 @@ interface Placement {
 function parts(
   models: ReadonlyMap<string, BakedModel>,
   part: keyof BakedModel,
+  pack: boolean,
 ): Map<string, BufferGeometry> {
   const found = new Map<string, BufferGeometry>();
   for (const [kind, model] of models) {
     const geometry = model[part];
-    if (geometry) found.set(kind, geometry);
+    if (geometry && PACK_PROP_MODELS.has(kind) === pack) found.set(kind, geometry);
   }
   return found;
+}
+
+function layer(
+  models: ReadonlyMap<string, BakedModel>,
+  pack: boolean,
+  atlas: Texture,
+  kinds: readonly string[],
+  extraGlows: number,
+): Layer {
+  const solids = parts(models, "solid", pack);
+  const glows = parts(models, "glow", pack);
+  const solid = batchFor(
+    solids,
+    kinds.filter((kind) => solids.has(kind)).length,
+    withTintMask(
+      withVertexAo(
+        new MeshStandardMaterial({
+          map: atlas,
+          roughness: 0.8,
+          flatShading: true,
+          vertexColors: pack,
+        }),
+      ),
+    ),
+  );
+  const glow = batchFor(
+    glows,
+    kinds.filter((kind) => glows.has(kind)).length + extraGlows,
+    new MeshBasicMaterial({ map: atlas }),
+  );
+  return { solid: solid.mesh, glow: glow.mesh, solidIds: solid.ids, glowIds: glow.ids };
 }
 
 interface Signal {
@@ -73,9 +145,8 @@ export class StreetLife {
   readonly root = new Group();
   readonly items: readonly ScatterItem[];
   readonly grid: PropGrid;
-  private readonly mesh: BatchedMesh;
-  private readonly glow: BatchedMesh;
-  private readonly glowIds = new Map<number, number>();
+  private readonly props: Layer;
+  private readonly pack: Layer;
   private readonly placements: Placement[] = [];
   private readonly near: boolean[] = [];
   private readonly far: boolean[] = [];
@@ -84,6 +155,7 @@ export class StreetLife {
   private readonly lamps: Partial<Record<SignalAspect, number>> = {};
   private readonly cells = new Map<number, number[]>();
   private readonly activeCells = new Set<number>();
+  private readonly shown: boolean[] = [];
   private culledOnce = false;
   private lastSignalTick = NaN;
   private readonly lastCull = new Vector3(Infinity, 0, 0);
@@ -98,7 +170,7 @@ export class StreetLife {
   constructor(
     items: readonly ScatterItem[],
     models: ReadonlyMap<string, BakedModel>,
-    atlas: Texture,
+    atlases: StreetAtlases,
     groundAt: (x: number, y: number) => number,
     {
       radius,
@@ -115,29 +187,20 @@ export class StreetLife {
     const usable = items.filter((item) => models.get(item.kind)?.solid);
     this.items = usable;
     const fixed = standing.filter((prop) => models.get(prop.kind)?.solid);
-    const solids = parts(models, "solid");
-    const glows = parts(models, "glow");
-    const solid = batchFor(
-      solids,
-      usable.length + fixed.length,
-      withTintMask(
-        withVertexAo(new MeshStandardMaterial({ map: atlas, roughness: 0.8, flatShading: true })),
-      ),
-    );
-    const glow = batchFor(
-      glows,
-      usable.filter((item) => glows.has(item.kind) || item.signal).length +
-        fixed.filter((prop) => glows.has(prop.kind)).length,
-      new MeshBasicMaterial({ map: atlas }),
-    );
+    const kinds = [...usable, ...fixed].map(({ kind }) => kind);
+    const signals = usable.filter((item) => item.signal).length;
+    const props = layer(models, false, atlases.props, kinds, signals);
+    const pack = layer(models, true, atlases.pack, kinds, 0);
     for (const [aspect, name] of Object.entries(SIGNAL_LAMPS)) {
-      this.lamps[aspect as SignalAspect] = glow.ids.get(name);
+      this.lamps[aspect as SignalAspect] = props.glowIds.get(name);
     }
-    this.mesh = solid.mesh;
-    this.glow = glow.mesh;
-    this.mesh.castShadow = shadows;
-    this.mesh.receiveShadow = shadows;
-    this.root.add(this.mesh, this.glow);
+    this.props = props;
+    this.pack = pack;
+    for (const { solid, glow } of [props, pack]) {
+      solid.castShadow = shadows;
+      solid.receiveShadow = shadows;
+      this.root.add(solid, glow);
+    }
     this.radius = radius;
     this.radiusSq = radius * radius;
     this.lodSq = lodDistance * lodDistance;
@@ -147,15 +210,29 @@ export class StreetLife {
       position: Vector3,
       heading: number,
       size: number,
-      farGeometry?: number,
+      reachSq: number,
+      farModel?: string,
     ): number => {
-      const nearGeometry = solid.ids.get(kind)!;
-      const id = this.mesh.addInstance(nearGeometry);
-      const glowGeometry = glow.ids.get(kind);
-      if (glowGeometry !== undefined) this.glowIds.set(id, this.glow.addInstance(glowGeometry));
-      this.placements.push({ position, heading, size, nearGeometry, farGeometry });
+      const own = PACK_PROP_MODELS.has(kind) ? pack : props;
+      const nearGeometry = own.solidIds.get(kind)!;
+      const glowGeometry = own.glowIds.get(kind);
+      const id = this.placements.length;
+      this.placements.push({
+        solid: { mesh: own.solid, instance: own.solid.addInstance(nearGeometry) },
+        glow:
+          glowGeometry === undefined
+            ? undefined
+            : { mesh: own.glow, instance: own.glow.addInstance(glowGeometry) },
+        position,
+        heading,
+        size,
+        reachSq,
+        nearGeometry,
+        farGeometry: farModel === undefined ? undefined : own.solidIds.get(farModel),
+      });
       this.near.push(true);
       this.far.push(false);
+      this.shown.push(true);
       const key = cellKey(Math.floor(position.x / CELL_SIZE), Math.floor(position.z / CELL_SIZE));
       let bucket = this.cells.get(key);
       if (!bucket) {
@@ -165,18 +242,26 @@ export class StreetLife {
       bucket.push(id);
       return id;
     };
+    const feet = new Map<string, FootBox>();
     for (const item of usable) {
       const [x, y] = item.position;
       const { size, tint } = propVariation(item.kind, x, y);
+      let foot = feet.get(item.kind);
+      if (!foot) {
+        foot = footBox(models.get(item.kind)!.solid!);
+        feet.set(item.kind, foot);
+      }
       const id = place(
         item.kind,
-        new Vector3(x, groundAt(x, y), -y),
+        new Vector3(x, lowestGround(groundAt, item.position, item.heading, foot, size), -y),
         item.heading,
         size,
-        solid.ids.get(farModelName(item.kind)),
+        NEAR_ONLY.has(item.kind) ? this.lodSq : this.radiusSq,
+        farModelName(item.kind),
       );
-      if (tint) this.mesh.setColorAt(id, tint);
-      if (item.signal && !this.glowIds.has(id)) this.addSignal(id, item.signal);
+      const { solid, glow } = this.placements[id]!;
+      if (tint) solid.mesh.setColorAt(solid.instance, tint);
+      if (item.signal && !glow) this.addSignal(id, item.signal);
       this.setGrowth(id, 1);
     }
     for (const {
@@ -185,11 +270,13 @@ export class StreetLife {
       base,
       heading,
     } of fixed) {
-      this.setGrowth(place(kind, new Vector3(x, base, -y), heading, 1), 1);
+      this.setGrowth(place(kind, new Vector3(x, base, -y), heading, 1, this.radiusSq), 1);
     }
     this.grid = new PropGrid(usable, groundAt, (index) => this.sizeOf(index));
-    this.mesh.computeBoundingSphere();
-    this.glow.computeBoundingSphere();
+    for (const { solid, glow } of [props, pack]) {
+      solid.computeBoundingSphere();
+      glow.computeBoundingSphere();
+    }
   }
 
   sizeOf(id: number): number {
@@ -210,20 +297,19 @@ export class StreetLife {
       const aspect = signalAspect(time, signal.plan);
       if (aspect === signal.aspect) continue;
       signal.aspect = aspect;
-      this.glow.setGeometryIdAt(signal.glowId, this.lamps[aspect]!);
+      this.props.glow.setGeometryIdAt(signal.glowId, this.lamps[aspect]!);
     }
   }
 
   setGrowth(id: number, growth: number): void {
-    const { position, heading, size } = this.placements[id]!;
+    const { solid, glow, position, heading, size } = this.placements[id]!;
     this.matrix.compose(
       position,
       this.rotation.setFromAxisAngle(UP, heading),
       this.scale.setScalar(size * growth),
     );
-    this.mesh.setMatrixAt(id, this.matrix);
-    const glowId = this.glowIds.get(id);
-    if (glowId !== undefined) this.glow.setMatrixAt(glowId, this.matrix);
+    solid.mesh.setMatrixAt(solid.instance, this.matrix);
+    glow?.mesh.setMatrixAt(glow.instance, this.matrix);
   }
 
   update(camera: Vector3): void {
@@ -262,24 +348,24 @@ export class StreetLife {
         if (!bucket) continue;
         this.activeCells.add(key);
         for (const id of bucket) {
-          const { position, nearGeometry, farGeometry } = this.placements[id]!;
+          const { solid, position, reachSq, nearGeometry, farGeometry } = this.placements[id]!;
           const dx = position.x - camera.x;
           const dz = position.z - camera.z;
           const distanceSq = dx * dx + dz * dz;
-          this.near[id] = distanceSq < this.radiusSq;
+          this.near[id] = distanceSq < reachSq;
           this.show(id, this.near[id]! && !this.broken.has(id));
           if (farGeometry === undefined) continue;
           const far = this.far[id] ? distanceSq >= this.lodSq : distanceSq > this.farSq;
           if (far === this.far[id]) continue;
           this.far[id] = far;
-          this.mesh.setGeometryIdAt(id, far ? farGeometry : nearGeometry);
+          solid.mesh.setGeometryIdAt(solid.instance, far ? farGeometry : nearGeometry);
         }
       }
     }
   }
 
   dispose(): void {
-    for (const mesh of [this.mesh, this.glow]) {
+    for (const mesh of [this.props, this.pack].flatMap(({ solid, glow }) => [solid, glow])) {
       mesh.dispose();
       (mesh.material as Material).dispose();
     }
@@ -289,14 +375,16 @@ export class StreetLife {
     const aspect = signalAspect(0, plan);
     const lamp = this.lamps[aspect];
     if (lamp === undefined) return;
-    const glowId = this.glow.addInstance(lamp);
-    this.glowIds.set(id, glowId);
+    const glowId = this.props.glow.addInstance(lamp);
+    this.placements[id]!.glow = { mesh: this.props.glow, instance: glowId };
     this.signals.push({ glowId, plan, aspect });
   }
 
   private show(id: number, visible: boolean): void {
-    this.mesh.setVisibleAt(id, visible);
-    const glowId = this.glowIds.get(id);
-    if (glowId !== undefined) this.glow.setVisibleAt(glowId, visible);
+    if (this.shown[id] === visible) return;
+    this.shown[id] = visible;
+    const { solid, glow } = this.placements[id]!;
+    solid.mesh.setVisibleAt(solid.instance, visible);
+    glow?.mesh.setVisibleAt(glow.instance, visible);
   }
 }

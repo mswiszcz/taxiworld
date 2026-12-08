@@ -2,9 +2,16 @@ import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import { convertCity } from "./convert.ts";
 import { buildShortcut, type CityOverlay } from "./overlay.ts";
-import { buildConfig, buildNode, buildWay, square } from "./testing/factories.ts";
+import {
+  METRES_PER_DEGREE,
+  buildConfig,
+  buildNode,
+  buildWay,
+  square,
+} from "./testing/factories.ts";
 
-const level = (): number => 10;
+const level = ({ lat }: { lat: number }): number =>
+  Math.abs(lat * METRES_PER_DEGREE + 80) < 20 ? 6 : 10;
 const elements = [
   buildWay(1, { natural: "water" }, [
     [-300, -100],

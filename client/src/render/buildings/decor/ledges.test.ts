@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { Color } from "three";
-import type { Vec2 } from "@taxiworld/shared";
+import { Color, SRGBColorSpace } from "three";
+import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
 import {
   GOTHIC_STOREY_METRES,
   GROUND_FLOOR_METRES,
@@ -10,15 +10,19 @@ import { roofEnvelope, type Edge, type SliceEnvelope } from "../envelope.ts";
 import type { EdgeExposure, Stretch } from "../exposure.ts";
 import type { Quad, Span } from "../quads.ts";
 import { lineAbove, type StoreyGrid } from "../storeys.ts";
+import type { FacadeStyle } from "../../facades.ts";
 import { AWNING_TOP } from "./awnings.ts";
 import { SHOP_MAX_PROJECTION } from "./shopLayout.ts";
 import {
   CORNICE,
+  LEDGE_RISE,
   ledgeLines,
+  ledgeColor,
   ledgeQuads,
   profileQuads,
   type KeepOut,
   type LedgeLine,
+  type ProjectingPart,
 } from "./ledges.ts";
 
 type Point = [number, number, number];
@@ -109,10 +113,20 @@ function draw(
     kinds = ring.map((): Edge["kind"] => "open"),
     lines = LINE,
     fascias = [] as Span[][],
+    parts = [] as ProjectingPart[],
   } = {},
 ): Quad[] {
   const slice = sliceOf(ring, street, kinds);
-  return ledgeQuads(slice, exposureOf(ring, stretches), lines, [slice], keepOuts, fascias, TRIM);
+  return ledgeQuads(
+    slice,
+    exposureOf(ring, stretches),
+    lines,
+    [slice],
+    keepOuts,
+    fascias,
+    TRIM,
+    parts,
+  );
 }
 
 const fronts = (quads: Quad[]) =>
@@ -333,6 +347,75 @@ describe("ledgeQuads", () => {
   });
 });
 
+describe("ledgeQuads round a projecting part", () => {
+  const COURSE = 0.12;
+  const BAY = 0.4;
+  const part = (eaves: number, top = eaves + 0.3): ProjectingPart => ({
+    edge: 0,
+    outline: [
+      [0.4, 0],
+      [0.42, BAY],
+      [0.58, BAY],
+      [0.6, 0],
+    ],
+    low: 2,
+    eaves,
+    top,
+    reach: [0.39, 0.61],
+  });
+  const plan: Vec2[] = part(9).outline.map(([t, out]) => [t * 20, -out]);
+  const corners = (quads: Quad[]) => quads.flatMap(({ corners }) => corners);
+  const along = (quads: Quad[]) => corners(quads).map(([x]) => x);
+
+  describe("with a line across its walls", () => {
+    const quads = draw(RECT, undefined, { parts: [part(9)] });
+
+    it("wraps its three faces", () => {
+      const front = corners(quads).filter(([, , z]) => Math.abs(z - (BAY + COURSE)) < 1e-6);
+      expect(new Set(front.map(([x]) => x.toFixed(3))).size).toBeGreaterThanOrEqual(2);
+      expect(Math.min(...front.map(([x]) => x))).toBeLessThan(8.4);
+      expect(Math.max(...front.map(([x]) => x))).toBeGreaterThan(11.6);
+    });
+
+    it("keeps the line at one height", () => {
+      for (const [, h] of corners(quads)) expect([4.5, 4.5 + LEDGE_RISE]).toContainEqual(h);
+    });
+
+    it("runs nothing inside it", () => {
+      const inside = corners(quads).filter(
+        ([x, , z]) => pointInPolygon(x, -z + 1e-3, plan) && pointInPolygon(x, -z - 1e-3, plan),
+      );
+      expect(inside).toEqual([]);
+    });
+
+    it("leaves no open end", () => {
+      expect(caps(quads)).toEqual([]);
+    });
+  });
+
+  describe("with a line across its roof", () => {
+    const quads = draw(RECT, undefined, { parts: [part(4.4)] });
+    const front = quads.filter(({ corners }) => corners.every(([, , z]) => z <= COURSE + 1e-6));
+
+    it("stops the line at its sides", () => {
+      expect(along(front).filter((x) => x > 7.8 + 1e-6 && x < 12.2 - 1e-6)).toEqual([]);
+    });
+
+    it("caps both ends", () => {
+      const ends = along(caps(quads)).map((x) => Number(x.toFixed(4)));
+      expect(ends).toEqual(expect.arrayContaining([7.8, 12.2]));
+    });
+  });
+
+  describe("with a part below the line", () => {
+    const quads = draw(RECT, undefined, { parts: [part(3.5, 4)] });
+
+    it("runs the line straight over it", () => {
+      expect(draw(RECT)).toEqual(quads);
+    });
+  });
+});
+
 describe("profileQuads", () => {
   describe("with the cornice profile", () => {
     const quads = profileQuads(
@@ -358,6 +441,46 @@ describe("profileQuads", () => {
     it("tops out at the parapet rise", () => {
       const tops = quads.flatMap(({ corners }) => corners.map(([, h]) => h));
       expect(Math.max(...tops)).toBeCloseTo(11.05);
+    });
+  });
+});
+
+describe("ledgeColor", () => {
+  const style = (kind: FacadeStyle["kind"], wall: string): FacadeStyle => ({
+    kind,
+    wall,
+    trim: "#F6EBD2",
+    roof: "#5A5A66",
+    windows: 0,
+    shops: false,
+    sign: 0,
+    awning: "#336699",
+    cornice: true,
+    roofShape: "flat",
+    roofDetail: "none",
+  });
+
+  describe("with a mid-tone render wall", () => {
+    it("steps the wall colour up by 12 %", () => {
+      const wall = new Color("#8FB8D8").getRGB(new Color(), SRGBColorSpace);
+      const ledge = ledgeColor(style("townhouse", "#8FB8D8")).getRGB(new Color(), SRGBColorSpace);
+      expect(Math.max(ledge.r, ledge.g, ledge.b)).toBeCloseTo(
+        1.12 * Math.max(wall.r, wall.g, wall.b),
+        2,
+      );
+    });
+  });
+
+  describe("with a white render wall", () => {
+    it("steps darker rather than clip at white", () => {
+      const ledge = ledgeColor(style("stucco", "#FFFFFF")).getRGB(new Color(), SRGBColorSpace);
+      for (const channel of [ledge.r, ledge.g, ledge.b]) expect(channel).toBeCloseTo(0.88, 2);
+    });
+  });
+
+  describe("with a brick wall", () => {
+    it("keeps the stone trim", () => {
+      expect(ledgeColor(style("brick", "#A0482E")).getHex()).toBe(0xf6ebd2);
     });
   });
 });

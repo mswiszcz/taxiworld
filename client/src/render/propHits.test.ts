@@ -1,11 +1,32 @@
 import { describe, expect, it } from "vitest";
 import { PROP_BODIES, PropGrid } from "./propHits.ts";
 import { SCATTER_KINDS, scatterStreetLife } from "./scatter.ts";
+import { GROUND_COVER } from "./vegetation.ts";
 import type { ZebraCrossing } from "./streetMarkings.ts";
 import { emptyScatterCity, openWorld } from "./scatterWorlds.ts";
 
 describe("PropGrid", () => {
-  describe.each(SCATTER_KINDS)("with a %s", (kind) => {
+  describe.each([...GROUND_COVER])("with ground cover %s", (kind) => {
+    it("lets a cab drive through", () => {
+      const grid = new PropGrid(
+        [{ kind, position: [10, 20], heading: 0 }],
+        () => 0,
+        () => 1,
+      );
+      expect(grid.hits({ x: 10, y: 20, z: 0.2, radius: 1.5 })).toEqual([]);
+    });
+
+    it("lets a walker step through", () => {
+      const grid = new PropGrid(
+        [{ kind, position: [10, 20], heading: 0 }],
+        () => 0,
+        () => 1,
+      );
+      expect(grid.blocks(10, 20, 0.3)).toBe(false);
+    });
+  });
+
+  describe.each(SCATTER_KINDS.filter((kind) => !GROUND_COVER.has(kind)))("with a %s", (kind) => {
     const grid = new PropGrid(
       [{ kind, position: [10, 20], heading: 0 }],
       () => 0,
