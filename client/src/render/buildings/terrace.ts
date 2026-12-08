@@ -20,8 +20,13 @@ export interface TerraceSlice {
 }
 
 export interface StepRule {
-  maxPlinth: number;
-  floor: (ground: number) => number;
+  maxDrop: number;
+  minStep: number;
+}
+
+interface Section {
+  top: number | undefined;
+  excess: number;
 }
 
 interface Plan {
@@ -73,13 +78,22 @@ export function splitTerrace(
   const ground = fronts.flatMap(([a, b]) =>
     wallSamples(a, b).map((p): GroundSample => ({ along: along(p), height: heightAt(...p) })),
   );
-  if (plinth(ground, -Infinity, Infinity, rule.floor) <= rule.maxPlinth) return [slice];
+  const heights = ground.map(({ height }) => height);
+  if (Math.max(...heights) - Math.min(...heights) <= rule.maxDrop) return [slice];
   const positions = ring.map(along);
+  const candidates = stepCandidates(steepest, fronts, along).map((at) =>
+    positions.some((corner) => Math.abs(corner - at) < CORNER_CLEAR) ? at + CORNER_CLEAR : at,
+  );
+  const edgeGround = fronts.flatMap(([a, b]) =>
+    candidates.flatMap((at): GroundSample[] => {
+      const t = (at - along(a)) / (along(b) - along(a));
+      if (!(t >= 0 && t <= 1)) return [];
+      return [{ along: at, height: heightAt(lerp(a[0], b[0], t), lerp(a[1], b[1], t)) }];
+    }),
+  );
   const cuts = stepCuts(
-    ground,
-    stepCandidates(steepest, fronts, along).map((at) =>
-      positions.some((corner) => Math.abs(corner - at) < CORNER_CLEAR) ? at + CORNER_CLEAR : at,
-    ),
+    [...ground, ...edgeGround],
+    candidates,
     [Math.min(...positions), Math.max(...positions)],
     rule,
   );
@@ -115,43 +129,63 @@ function stepCuts(
   ground: readonly GroundSample[],
   candidates: readonly number[],
   [from, to]: [number, number],
-  { maxPlinth, floor }: StepRule,
+  { maxDrop, minStep }: StepRule,
 ): number[] {
   const points = [from, ...candidates.filter((at) => at > from + FIT && at < to - FIT), to];
   const last = points.length - 1;
-  const best: Plan[] = [{ excess: 0, sections: 0, previous: -1 }];
+  const key = (i: number, j: number) => i * points.length + j;
+  const sections = new Map<number, Section>();
+  const section = (i: number, j: number): Section => {
+    const known = sections.get(key(i, j));
+    if (known) return known;
+    const heights = ground
+      .filter(({ along }) => along >= points[i]! - FIT && along <= points[j]! + FIT)
+      .map(({ height }) => height);
+    const top = heights.length > 0 ? Math.max(...heights) : undefined;
+    const drop = top === undefined ? 0 : top - Math.min(...heights);
+    const found = { top, excess: Math.max(0, drop - maxDrop) * (points[j]! - points[i]!) };
+    sections.set(key(i, j), found);
+    return found;
+  };
+  const stepped = (low?: number, high?: number) =>
+    low === undefined || high === undefined || Math.abs(low - high) >= minStep - FIT;
+  const best = new Map<number, Plan>();
   for (let j = 1; j <= last; j++) {
     for (let i = 0; i < j; i++) {
-      const width = points[j]! - points[i]!;
-      const whole = i === 0 && j === last;
-      const prior = best[i];
-      if (!prior || (width < MIN_WIDTH - FIT && !whole)) continue;
-      const excess = Math.max(0, plinth(ground, points[i]!, points[j]!, floor) - maxPlinth) * width;
-      const plan = { excess: prior.excess + excess, sections: prior.sections + 1, previous: i };
-      const current = best[j];
-      if (
-        !current ||
-        plan.excess < current.excess - FIT ||
-        (plan.excess <= current.excess + FIT && plan.sections < current.sections)
-      )
-        best[j] = plan;
+      if (points[j]! - points[i]! < MIN_WIDTH - FIT && !(i === 0 && j === last)) continue;
+      const here = section(i, j);
+      let chosen: Plan | undefined =
+        i === 0 ? { excess: here.excess, sections: 1, previous: -1 } : undefined;
+      for (let k = 0; k < i; k++) {
+        const prior = best.get(key(k, i));
+        if (!prior || !stepped(section(k, i).top, here.top)) continue;
+        const plan = {
+          excess: prior.excess + here.excess,
+          sections: prior.sections + 1,
+          previous: k,
+        };
+        if (better(plan, chosen)) chosen = plan;
+      }
+      if (chosen) best.set(key(i, j), chosen);
     }
   }
+  let end = -1;
+  for (let i = 0; i < last; i++) {
+    const plan = best.get(key(i, last));
+    if (plan && (end < 0 || better(plan, best.get(key(end, last))))) end = i;
+  }
   const cuts: number[] = [];
-  for (let k = best[last]!.previous; k > 0; k = best[k]!.previous) cuts.unshift(points[k]!);
+  for (let [i, j] = [end, last]; i > 0; [i, j] = [best.get(key(i, j))!.previous, i])
+    cuts.unshift(points[i]!);
   return cuts;
 }
 
-function plinth(
-  ground: readonly GroundSample[],
-  low: number,
-  high: number,
-  floor: (ground: number) => number,
-): number {
-  const heights = ground
-    .filter(({ along }) => along >= low - FIT && along <= high + FIT)
-    .map(({ height }) => height);
-  return heights.length > 0 ? floor(Math.max(...heights)) - Math.min(...heights) : 0;
+function better(plan: Plan, than: Plan | undefined): boolean {
+  return (
+    !than ||
+    plan.excess < than.excess - FIT ||
+    (plan.excess <= than.excess + FIT && plan.sections < than.sections)
+  );
 }
 
 interface CutNode {

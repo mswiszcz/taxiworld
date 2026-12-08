@@ -315,16 +315,7 @@ function buildingSlices(
     }
     if (baseSlices.length === 0) return [];
   }
-  const uphill =
-    Math.max(
-      ...ring.flatMap((a, i) =>
-        street[i] ? wallSamples(a, ring[(i + 1) % n]!).map(([x, y]) => heightAt(x, y)) : [],
-      ),
-    ) + PLINTH_MIN;
-  const rule = {
-    maxPlinth: MAX_PLINTH,
-    floor: (ground: number) => stepDown(uphill, ground + PLINTH_MIN),
-  };
+  const rule = { maxDrop: MAX_PLINTH - PLINTH_MIN, minStep: STEP_RISE };
   const pieces = landmark
     ? baseSlices
     : baseSlices.flatMap((slice) => splitTerrace(slice, street, heightAt, rule));
@@ -344,9 +335,7 @@ function buildingSlices(
       };
     }),
   );
-  const floors = edges.map(facadeStart);
-  const highest = Math.max(...floors);
-  const fronts = floors.map((front) => stepDown(highest, front));
+  const fronts = snapSteps(edges.map(facadeStart));
   const lowest = Math.min(...fronts);
   if (ceiling !== undefined && ceiling <= lowest + UNDERCROFT_MIN) return [];
   const undercroft =
@@ -386,8 +375,13 @@ function buildingSlices(
   });
 }
 
-function stepDown(from: number, floor: number): number {
-  return from - Math.floor((from - floor) / STEP_RISE + STEP_FIT) * STEP_RISE;
+function snapSteps(floors: readonly number[]): number[] {
+  const levels: number[] = [];
+  for (const floor of [...floors].sort((p, q) => q - p))
+    if (!levels.some((level) => level - floor < STEP_RISE - STEP_FIT)) levels.push(floor);
+  return floors.map((floor) =>
+    levels.find((level) => level >= floor && level - floor < STEP_RISE - STEP_FIT)!,
+  );
 }
 
 function facadeStart(edges: readonly Edge[]): number {

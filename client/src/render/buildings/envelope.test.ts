@@ -183,11 +183,10 @@ describe("buildEnvelope", () => {
       expect(uphill.start).toBeCloseTo(4 + PLINTH_MIN);
     });
 
-    it("steps by whole rises", () => {
-      for (const slice of terrace) {
-        const steps = (uphill.start - slice.start) / STEP_RISE;
-        expect(steps).toBeCloseTo(Math.round(steps));
-      }
+    it("steps by at least a rise", () => {
+      const starts = terrace.map((slice) => slice.start).sort((p, q) => p - q);
+      for (let k = 1; k < starts.length; k++)
+        expect(starts[k]! - starts[k - 1]!).toBeGreaterThanOrEqual(STEP_RISE - 1e-6);
     });
 
     it("steps the wall top down with it", () => {
