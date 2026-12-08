@@ -100,3 +100,4 @@ Replace Tripo and hand-scripted traffic, crowd, street props and trees with mode
 | 10  | opus  | impl  | B3 London facade kit (2 phases)                | ~2.5 h    | clean     | merge bar met in terrace and stucco, curve and shopping about equal; I2 low 1258→1445 explained        |
 | 11  | opus  | impl  | B4 plot pilasters + string courses             | ~20 min   | fixed     | round 2 for horizontal ledges: brief gap (user said "ledges", brief scoped them to doubled bands only) |
 | 12  | opus  | impl  | B6 debris + 2× momentum                        | ~35 min   | clean     | propBreaks.ts outside fence (4 lines, reported); no capture possible for smashes                       |
+| 13  | opus  | impl  | B6b debris only, speed + 5 m/s                 | ~25 min   | fixed     | round 2 removed dead code in match/schoolRun/chunks (outside fence, cleared by lead)                   |
