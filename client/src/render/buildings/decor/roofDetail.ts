@@ -97,7 +97,10 @@ export function roofDetail(
   if (furniture.length === 0 && style.roofDetail === "plant") {
     const frame = roofFrame(flatTop);
     const size: [number, number, number] = [3, 1.4, 2.2];
-    if (frame.inside(0, 0, size[0] / 2, size[2] / 2) && frame.area > 150) {
+    if (
+      frame.inside(0, 0, size[0] / 2 + ROOF_MARGIN, size[2] / 2 + ROOF_MARGIN) &&
+      frame.area > 150
+    ) {
       const plant: RoofBox = {
         at: frame.world(0, 0),
         angle: frame.angle,

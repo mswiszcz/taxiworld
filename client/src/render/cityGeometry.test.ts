@@ -2111,6 +2111,16 @@ describe("buildCityGeometry chimneys", () => {
   });
 });
 
+describe("rims of neighbours at one height", () => {
+  it("lifts one off the other's plane", () => {
+    const city = cityOf(
+      { height: 15, base: 0, footprint: square(0, 0, 10) },
+      { height: 15, base: 0, footprint: square(10.2, -5, 9.8) },
+    );
+    expect(defectsOf(city, { detail: FULL_DETAIL }, "I15")).toEqual([]);
+  });
+});
+
 describe("roof furniture by a chimney", () => {
   it("keeps boxes off the stack", () => {
     const footprint: Vec2[] = [

@@ -134,6 +134,36 @@ describe("roofFurniture", () => {
     });
   });
 
+  describe("with roofs of every shape", () => {
+    it("keeps boxes 1 m back from the edge", () => {
+      const strip: Vec2[] = [
+        [0, 0],
+        [48, -1.5],
+        [48.2, 6],
+        [0, 7.5],
+      ];
+      const away = ([x, y]: Vec2, ring: readonly Vec2[]) =>
+        Math.min(
+          ...ring.map(([ax, ay], i) => {
+            const [bx, by] = ring[(i + 1) % ring.length]!;
+            const [dx, dy] = [bx - ax, by - ay];
+            const t = Math.max(
+              0,
+              Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)),
+            );
+            return Math.hypot(x - ax - t * dx, y - ay - t * dy);
+          }),
+        );
+      const roofs = [
+        strip,
+        ...Array.from({ length: 20 }, (_, i) => square(i * 53, i * 29, 18 + i * 2)),
+      ];
+      for (const ring of roofs)
+        for (const box of roofFurniture(ring, ROOF))
+          for (const corner of corners(box)) expect(away(corner, ring)).toBeGreaterThan(0.999);
+    });
+  });
+
   describe("with a banded roof", () => {
     it("adds a ridge between bands", () => {
       const ridges = roofFurniture(square(0, 0, 60), ROOF).filter((box) => box.size[0] < 1);

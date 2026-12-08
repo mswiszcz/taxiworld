@@ -242,6 +242,9 @@ const EXPOSURE_STEP = 1;
 const EXPOSED = 0.05;
 const SIBLING_REACH = 0.25;
 const CLUTTER_RISE = 0.1;
+const RIM_LIFT = 0.02;
+const RIM_REACH = 1;
+const RIM_TRIES = 4;
 export interface CitySurface {
   waterfront?: Waterfront;
   surfaceHeight(x: number, y: number): number;
@@ -756,6 +759,8 @@ function groundBand(style: FacadeStyle): number {
 
 interface RoofLine {
   building: number;
+  lift: number;
+  planes: number[];
   ring: Vec2[];
   box: [minX: number, minY: number, maxX: number, maxY: number];
   sloped: boolean;
@@ -793,6 +798,7 @@ function sliceParts(
   plots: SlicePlots,
   recent: readonly Feature[],
   frontage: readonly EdgeBays[],
+  outlines: SpatialGrid<RoofLine>,
 ): SliceDrawing {
   const { ring, edges, start, wallTop: top, attic, grid } = slice;
   const heightAt = context.surface.surfaceHeight;
@@ -896,8 +902,16 @@ function sliceParts(
   }
   const xs = ring.map(([x]) => x);
   const ys = ring.map(([, y]) => y);
+  const crowns =
+    attic > 0 ? [top - PARAPET_DROP, top, top + PARAPET_RISE] : [top, top + ROOF_EDGE_RISE];
+  const rims = [...line.parapets, ...line.edges];
+  const levels = [...new Set([...rims.flatMap(heightsOf), ...crowns])];
+  const lift = slice.roof.inner || attic === 0 ? 0 : clearLift(levels, nearRims(outlines, ring));
+  for (const geometry of rims) geometry.translate(0, lift, 0);
   const outline: RoofLine = {
     building: slice.building,
+    lift,
+    planes: levels.map((plane) => plane + lift),
     ring,
     box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
     sloped: slice.roof.inner !== undefined,
@@ -1018,9 +1032,45 @@ function crownExposedWalls(
     }),
   ];
   for (const geometry of crown) {
+    geometry.translate(0, own.lift, 0);
     exposure.record?.({ kind: "crown", geometry });
   }
   return crown;
+}
+
+function nearRims(outlines: SpatialGrid<RoofLine>, ring: readonly Vec2[]): number[] {
+  const xs = ring.map(([x]) => x);
+  const ys = ring.map(([, y]) => y);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  return [
+    ...outlines.near((x0 + x1) / 2, (y0 + y1) / 2, Math.hypot(x1 - x0, y1 - y0) / 2 + RIM_REACH),
+  ]
+    .filter(
+      ({ box }) =>
+        box[2] >= x0 - RIM_REACH &&
+        box[0] <= x1 + RIM_REACH &&
+        box[3] >= y0 - RIM_REACH &&
+        box[1] <= y1 + RIM_REACH,
+    )
+    .flatMap(({ planes }) => planes);
+}
+
+function clearLift(own: readonly number[], others: readonly number[]): number {
+  const clashes = (lift: number) =>
+    own.filter((plane) => others.some((other) => Math.abs(other - plane - lift) < RIM_LIFT - 1e-6))
+      .length;
+  let best = 0;
+  for (let k = 1; k <= RIM_TRIES && clashes(best) > 0; k++)
+    if (clashes(k * RIM_LIFT) < clashes(best)) best = k * RIM_LIFT;
+  return best;
+}
+
+function heightsOf(geometry: BufferGeometry): number[] {
+  const position = geometry.getAttribute("position");
+  return Array.from(
+    { length: position.count },
+    (_, i) => Math.round(position.getY(i) * 1000) / 1000,
+  );
 }
 
 function nearOutlines(
@@ -1574,6 +1624,7 @@ function buildBuildingChunks(
       plots,
       runs.get(index) ?? [],
       sliceFrontage,
+      outlines,
     );
     runs.set(index, drawing.recent);
     trims.push(...drawing.trims);

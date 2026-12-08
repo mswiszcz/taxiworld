@@ -136,6 +136,30 @@ describe("terraceSlices", () => {
     });
   });
 
+  describe("with a notch beside a cut", () => {
+    const ring: Vec2[] = [
+      [0, 0],
+      [40.18, -3.77],
+      [41.4, 9.23],
+      [17.23, 11.5],
+      [17.09, 10.23],
+      [10.69, 10.83],
+      [10.81, 12.1],
+      [1.22, 13],
+    ];
+    const fronts = [true, false, false, true, false, true, false, false];
+    const slices = terraceSlices(ring, fronts, (x, y) => (x + y * 0.3) * 0.0832, RULE);
+
+    it("leaves no stub wall", () => {
+      expect(slices.length).toBeGreaterThan(1);
+      for (const { ring: piece } of slices)
+        piece.forEach((a, i) => {
+          const b = piece[(i + 1) % piece.length]!;
+          expect(Math.hypot(b[0] - a[0], b[1] - a[1])).toBeGreaterThan(0.1);
+        });
+    });
+  });
+
   describe("with a concave footprint", () => {
     const ring: Vec2[] = [
       [0, 0],

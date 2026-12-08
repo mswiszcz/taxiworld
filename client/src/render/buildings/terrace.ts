@@ -87,7 +87,7 @@ export function splitTerrace(
       ? at + CORNER_CLEAR
       : at;
     const gaps = positions.map((corner) => Math.abs(corner - cut));
-    return gaps.some((gap) => gap > 2 * CORNER_CLEAR && gap < SLIVER) ? [] : [cut];
+    return gaps.some((gap) => gap < SLIVER && Math.abs(gap - CORNER_CLEAR) > FIT) ? [] : [cut];
   });
   const edgeGround = fronts.flatMap(([a, b]) =>
     candidates.flatMap((at): GroundSample[] => {

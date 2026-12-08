@@ -1,5 +1,5 @@
 import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
-import { direction, hash2, lerp, pick } from "../cityMath.ts";
+import { direction, hash2, lerp, pick, signedArea } from "../cityMath.ts";
 import type { FacadeKind, FacadeStyle } from "../facades.ts";
 import type { KeepOut } from "./decor/ledges.ts";
 import type { SliceEnvelope } from "./envelope.ts";
@@ -101,7 +101,9 @@ export function planPlots(
       [plots.at(-1), flush(edges.at(-1)! + 1)],
     ] as const;
     for (const [plot, level] of ends) if (plot && level && !loop) plot.course = 0;
-    for (const plot of plots) if (!deepBehind(slice.ring, plot.spans)) plot.course = 0;
+    for (const plot of plots)
+      if (!deepBehind(slice.ring, plot.spans) || wrapsInside(slice.ring, plot.spans))
+        plot.course = 0;
     plan.plots.push(...plots);
     plan.joints.push(...joints);
   }
@@ -122,6 +124,19 @@ export function storeyBands(
     { from: -Infinity, to: base, shade: BASE_SHADE },
     ...(attic > base + FIT ? [{ from: attic, to: Infinity, shade: TOP_SHADE }] : []),
   ];
+}
+
+function wrapsInside(ring: Vec2[], spans: readonly Span[][]): boolean {
+  const n = ring.length;
+  const sense = Math.sign(signedArea(ring));
+  return ring.some((corner, i) => {
+    const before = (i + n - 1) % n;
+    if (!spans[before]!.some(([, to]) => to > 1 - FIT) || !spans[i]!.some(([from]) => from < FIT))
+      return false;
+    const [ax, ay] = direction(ring[before]!, corner);
+    const [bx, by] = direction(corner, ring[(i + 1) % n]!);
+    return (ax * by - ay * bx) * sense < -DEGENERATE;
+  });
 }
 
 function deepBehind(ring: Vec2[], spans: readonly Span[][]): boolean {

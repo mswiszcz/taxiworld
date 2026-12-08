@@ -1,6 +1,7 @@
 import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
 import type { PieceKind } from "../cityGeometry.ts";
 import { clutterDefects } from "./checkClutter.ts";
+import { coplanarDefects } from "./checkCoplanar.ts";
 import {
   FootprintGrid,
   OVERHANG_LIMIT,
@@ -159,7 +160,12 @@ export function checkPieces({ pieces, footprints, slices = [], terrainAt }: Chec
     footprints,
     tops: new TopIndex(store, components, TOPS),
   };
-  defects.push(...wallDefects(scene), ...surfaceDefects(scene), ...clutterDefects(scene));
+  defects.push(
+    ...wallDefects(scene),
+    ...surfaceDefects(scene),
+    ...clutterDefects(scene),
+    ...coplanarDefects(scene),
+  );
   return defects;
 }
 
