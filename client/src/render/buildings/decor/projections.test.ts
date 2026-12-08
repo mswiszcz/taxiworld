@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
-import type { Building, Road, Vec2 } from "@taxiworld/shared";
+import { Color, SRGBColorSpace } from "three";
+import { pointInPolygon, type Building, type Road, type Vec2 } from "@taxiworld/shared";
 import type { PieceKind } from "../../cityGeometry.ts";
 import { CITY_QUALITY } from "../../cityQuality.ts";
 import { distanceToSegment } from "../../cityMath.ts";
 import {
   ATLAS_ROWS,
   STUCCO_STACK,
+  WALL_SURFACE,
   facadeStyle,
   type FacadeKind,
   type FacadeStyle,
@@ -22,6 +24,8 @@ import type { StoreyGrid } from "../storeys.ts";
 import type { KeepOut } from "./ledges.ts";
 import { bodyQuads } from "./walls.ts";
 import {
+  BAY_EAVES,
+  bayTone,
   planProjections,
   projectionQuads,
   type Projection,
@@ -36,7 +40,7 @@ const RING: Vec2[] = [
   [0, 10],
 ];
 const RISE = 0.18;
-const DEPTH = 0.45;
+const DEPTH = 0.38;
 const BALCONY = 1.2;
 const BALCONETTE = 0.6;
 
@@ -609,7 +613,7 @@ describe("balconies", () => {
 describe("projectionQuads", () => {
   const projections = plan({ style: style("stucco") });
   const drawn = projectionQuads(
-    { ring: RING, grid: grid(4), owner: "city" },
+    { ring: RING, grid: grid(4), owner: "city", building: 0 },
     style("stucco"),
     projections,
   );
@@ -632,7 +636,7 @@ describe("projectionQuads", () => {
   ] as const)("with %s", (_, overrides, rows) => {
     const own = balconies(overrides);
     const quads = projectionQuads(
-      { ring: RING, grid: grid(rows), owner: "city" },
+      { ring: RING, grid: grid(rows), owner: "city", building: 0 },
       overrides.style,
       own,
     ).balcony;
@@ -656,13 +660,13 @@ describe("projectionQuads", () => {
         for (const [x, , z] of corners)
           expect(distanceToSegment(x, -z, RING[0]!, RING[1]!)).toBeLessThanOrEqual(depth + 1e-9);
     };
-    reach(drawn.bayWindow, DEPTH);
+    reach(drawn.bayWindow, DEPTH + BAY_EAVES);
     reach(drawn.balcony, BALCONY);
   });
 
   describe("with storey bands on the wall", () => {
     const civic = style("civic");
-    const banded = { ring: RING, grid: grid(4, 4.2), owner: "city" as const };
+    const banded = { ring: RING, grid: grid(4, 4.2), owner: "city" as const, building: 0 };
     const bay: Projection = {
       kind: "bayWindow",
       edge: 0,
@@ -692,23 +696,79 @@ describe("projectionQuads", () => {
       civic,
     );
     const shadeAt = (h: number) =>
-      body
-        .find(({ corners }) => {
-          const heights = corners.map(([, y]) => y);
-          return Math.min(...heights) <= h && h <= Math.max(...heights);
-        })!
-        .color.getHexString();
+      body.find(({ corners }) => {
+        const heights = corners.map(([, y]) => y);
+        return Math.min(...heights) <= h && h <= Math.max(...heights);
+      })!.color;
 
     it("shades each bay face like the wall behind it", () => {
       const faces = projectionQuads(banded, civic, [bay]).bayWindow.filter(
-        ({ corners }) => new Set(corners.map(([, y]) => y)).size === 2,
+        ({ corners, surface }) =>
+          surface !== WALL_SURFACE.slate && new Set(corners.map(([, y]) => y)).size === 2,
       );
+      const tone = bayTone(civic, 0);
+      const wall = new Color(civic.wall);
       expect(faces.length).toBeGreaterThan(0);
       for (const { corners, color } of faces) {
         const heights = corners.map(([, y]) => y);
         const middle = (Math.min(...heights) + Math.max(...heights)) / 2;
-        expect(color.getHexString()).toBe(shadeAt(middle));
+        const shade = shadeAt(middle).r / wall.r;
+        expect(color.r).toBeCloseTo(tone.r * shade);
+        expect(color.g).toBeCloseTo(tone.g * shade);
+        expect(color.b).toBeCloseTo(tone.b * shade);
       }
+    });
+  });
+
+  describe("with a bay window", () => {
+    const bay: Projection = {
+      kind: "bayWindow",
+      edge: 0,
+      from: 0.1,
+      to: 0.2,
+      low: 2,
+      high: 9,
+      facade: [ATLAS_ROWS.sash, -1],
+    };
+    const quads = projectionQuads(
+      { ring: RING, grid: grid(4), owner: "city", building: 0 },
+      style("brick"),
+      [bay],
+    ).bayWindow;
+    const upward = quads.filter(({ corners: [p, q, r] }) => {
+      const [ux, , uz] = [q![0] - p![0], q![1] - p![1], q![2] - p![2]];
+      const [vx, , vz] = [r![0] - p![0], r![1] - p![1], r![2] - p![2]];
+      return uz * vx - ux * vz > 1e-9;
+    });
+
+    it("roofs it with no open top", () => {
+      const samples = Array.from({ length: 21 }, (_, i) =>
+        Array.from({ length: 5 }, (_, j): Vec2 => {
+          const out = (DEPTH * (j + 0.5)) / 5;
+          const splay = out + 0.01;
+          return [3.2 + splay + ((3.2 - 2 * splay) * i) / 20, -out];
+        }),
+      ).flat();
+      for (const [x, y] of samples) {
+        const covered = upward.some(({ corners }) =>
+          pointInPolygon(
+            x,
+            y,
+            corners.map(([px, , pz]): Vec2 => [px, -pz]),
+          ),
+        );
+        expect(covered).toBe(true);
+      }
+    });
+
+    it("rises from the wall tops to a ridge", () => {
+      const walls = quads.filter(({ surface }) => surface === WALL_SURFACE.brick);
+      const roof = quads.filter(({ surface }) => surface === WALL_SURFACE.slate);
+      const tops = walls.flatMap(({ corners }) => corners.map(([, h]) => h));
+      const eaves = roof.flatMap(({ corners }) => corners.map(([, h]) => h));
+      expect(roof.length).toBeGreaterThan(0);
+      expect(Math.min(...eaves)).toBeCloseTo(Math.max(...tops));
+      expect(Math.max(...eaves)).toBeGreaterThan(Math.max(...tops));
     });
   });
 
@@ -721,6 +781,43 @@ describe("projectionQuads", () => {
       expect(uv[0]![0]).toBeCloseTo(corners[0]![0]);
       expect(uv[0]![1]).toBeCloseTo(corners[0]![1]);
     }
+  });
+});
+
+describe("bayTone", () => {
+  const value = (color: Color) => {
+    const { r, g, b } = color.getRGB(new Color(), SRGBColorSpace);
+    return Math.max(r, g, b);
+  };
+  const steps = (wall: FacadeStyle) =>
+    Array.from(
+      { length: 40 },
+      (_, building) => value(bayTone(wall, building)) / value(new Color(wall.wall)),
+    );
+  const within = (ratio: number) =>
+    (ratio >= 0.88 && ratio <= 0.92) || (ratio >= 1.08 && ratio <= 1.12);
+
+  describe("with a brick wall", () => {
+    it("darkens the bay by a step", () => {
+      for (const ratio of steps(style("brick"))) expect(ratio).toBeCloseTo(0.9);
+    });
+  });
+
+  describe("with a render wall", () => {
+    const ratios = steps(style("stucco"));
+
+    it("steps lighter or darker", () => {
+      for (const ratio of ratios) expect(within(ratio)).toBe(true);
+      expect(ratios.some((ratio) => ratio > 1)).toBe(true);
+      expect(ratios.some((ratio) => ratio < 1)).toBe(true);
+    });
+  });
+
+  describe("with a white render wall", () => {
+    it("darkens rather than clip", () => {
+      for (const ratio of steps({ ...style("stucco"), wall: "#F8F4EC" }))
+        expect(ratio).toBeCloseTo(0.9);
+    });
   });
 });
 
@@ -771,26 +868,10 @@ describe("projections in a drawn terrace", () => {
     expect(of("bayWindow").length).toBeGreaterThan(0);
   });
 
-  it("runs string courses over bay windows", () => {
-    const groups = (points: [number, number, number][], size: number) =>
-      Array.from({ length: points.length / size }, (_, k) =>
-        points.slice(k * size, (k + 1) * size),
-      );
-    const front = (points: [number, number, number][]) => points.every(([, y]) => y <= 10.01);
-    const bays = groups(of("bayWindow"), 30).filter(front);
-    const ledges = groups(of("ledge"), 3).filter(front);
-    const range = (points: number[]) => [Math.min(...points), Math.max(...points)] as const;
-    expect(bays.length).toBeGreaterThan(0);
-    for (const bay of bays) {
-      const [left, right] = range(bay.map(([x]) => x));
-      const [, high] = range(bay.map(([, , h]) => h));
-      const over = ledges.filter((triangle) => {
-        const [x0, x1] = range(triangle.map(([x]) => x));
-        const [h0, h1] = range(triangle.map(([, , h]) => h));
-        return x0 < left && x1 > right && h0 >= high - 0.01 && h1 <= high + RISE + 0.01;
-      });
-      expect(over.length).toBeGreaterThan(0);
-    }
+  it("wraps string courses round bay windows", () => {
+    const course = 0.12;
+    const wrapped = of("ledge").filter(([, y]) => Math.abs(y - (10 - DEPTH - course)) < 1e-3);
+    expect(wrapped.length).toBeGreaterThan(0);
   });
 
   it("passes the building checks", () => {

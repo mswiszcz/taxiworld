@@ -97,6 +97,7 @@ import { corniceQuads } from "./buildings/decor/cornice.ts";
 import { pilasterQuads } from "./buildings/decor/pilasters.ts";
 import {
   PROJECTION_KINDS,
+  bayParts,
   planProjections,
   projectionQuads,
   type Feature,
@@ -850,6 +851,7 @@ function sliceParts(
         keepOuts,
         fasciaSpans(ring, shopfronts),
         ledgeColor(style),
+        bayParts(ring, projections),
       ),
     );
     if (ledges) parts.push(ledges);
