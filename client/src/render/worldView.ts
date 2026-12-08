@@ -198,6 +198,8 @@ const MARKER_HEIGHT = 2.7 + HEAD_RISE;
 const EMBLEM_HEIGHT = 4.3 + HEAD_RISE;
 const STAMP_HEIGHT = 6 + HEAD_RISE;
 const CHEER_SECONDS = 2.2;
+const PUSH_TOLERANCE = 0.05;
+const UNMOVED = idleReaction();
 
 interface CrowdScene {
   cab: Mover;
@@ -1053,32 +1055,22 @@ export class WorldView {
     lift: number,
     { cab, time: now, cheering }: CrowdScene,
   ): number {
-    const { figure, reaction } = this;
-    if (crowdLod(Math.hypot(at.x - cab.x, at.y - cab.y)) === "far") {
-      const clear = escapeCars(at.x, at.y, this.nearCars, this.escaped);
-      this.world.keepOutside(clear.x, clear.y, PERSON_WALL_RADIUS, clear);
-      figure.x = clear.x;
-      figure.y = clear.y;
-      figure.z = this.world.groundHeight(clear.x, clear.y);
-      figure.yaw = at.yaw;
-      this.figures.push(figure, this.motion, lift, "far");
-      return 0;
-    }
-    this.reactions.react(id, at.x, at.y, cab, this.nearCars, now, cheering, reaction);
-    const clear = escapeCars(at.x + reaction.dx, at.y + reaction.dy, this.nearCars, this.escaped);
+    const { figure } = this;
+    const time = now + phase;
+    const near = crowdLod(Math.hypot(at.x - cab.x, at.y - cab.y)) === "near";
+    const reaction = near
+      ? this.reactions.react(id, at.x, at.y, cab, this.nearCars, now, cheering, this.reaction)
+      : UNMOVED;
+    const wantX = at.x + reaction.dx;
+    const wantY = at.y + reaction.dy;
+    const clear = escapeCars(wantX, wantY, this.nearCars, this.escaped);
     this.world.keepOutside(clear.x, clear.y, PERSON_WALL_RADIUS, clear);
     figure.x = clear.x;
     figure.y = clear.y;
     const z = this.world.groundHeight(clear.x, clear.y);
     figure.z = z;
-    if (reaction.mood === "cheer") {
-      this.onCheer?.(id, clear.x, clear.y, z, Math.hypot(clear.x - cab.x, clear.y - cab.y));
-    }
-    figure.yaw =
-      reaction.facing ??
-      (facesCab(reaction.mood) ? Math.atan2(cab.y - at.y, cab.x - at.x) : at.yaw);
+    let raised = lift;
     if (reaction.mood !== "idle") {
-      const time = now + phase;
       figureMotion(
         this.figures.table,
         reaction.mood,
@@ -1087,9 +1079,24 @@ export class WorldView {
         reaction.walked,
         this.motion,
       );
+      raised = reaction.lift;
+    } else if (lift !== 0 && Math.hypot(clear.x - wantX, clear.y - wantY) > PUSH_TOLERANCE) {
+      figureMotion(this.figures.table, "idle", time, 0, 0, this.motion);
+      raised = 0;
     }
+    if (!near) {
+      figure.yaw = at.yaw;
+      this.figures.push(figure, this.motion, raised, "far");
+      return 0;
+    }
+    if (reaction.mood === "cheer") {
+      this.onCheer?.(id, clear.x, clear.y, z, Math.hypot(clear.x - cab.x, clear.y - cab.y));
+    }
+    figure.yaw =
+      reaction.facing ??
+      (facesCab(reaction.mood) ? Math.atan2(cab.y - at.y, cab.x - at.x) : at.yaw);
     this.shadows.push(figure.x, figure.y, z, 0, PERSON_FOOTPRINT);
-    this.figures.push(figure, this.motion, reaction.mood === "idle" ? lift : reaction.lift);
+    this.figures.push(figure, this.motion, raised);
     return reaction.remaining;
   }
 

@@ -1,6 +1,6 @@
 import { pointInPolygon, type Area, type Vec2 } from "@taxiworld/shared";
 import { distanceToSegment, offsetRing, signedArea } from "./cityMath.ts";
-import { FIGURE_SCALE, MEMBER_GAP, PASSENGER_HIP, hash01, type CrowdMember } from "./crowd.ts";
+import { FIGURE_SCALE, MEMBER_GAP, hash01, type CrowdMember } from "./crowd.ts";
 import type { Gait } from "./crowdMotion.ts";
 import type { ScatterItem, ScatterKind } from "./scatter.ts";
 
@@ -54,7 +54,7 @@ interface Park {
   strolls: Stroll[] | undefined;
 }
 
-export const SIT_HIP = PASSENGER_HIP * FIGURE_SCALE;
+export const SIT_SEAT = 0.6;
 export const BENCH_SEAT = 0.62;
 export const LOOP_INSET = 8.5;
 const LAWN_MARGIN = LOOP_INSET + 2.5;
@@ -288,7 +288,7 @@ export class ParkCrowd {
           x - Math.sin(yaw) * side,
           y + Math.cos(yaw) * side,
           yaw,
-          -SIT_HIP,
+          -SIT_SEAT,
         );
       });
     }
@@ -327,7 +327,7 @@ export class ParkCrowd {
               x + fx * BENCH_BACK + fy * along,
               y + fy * BENCH_BACK - fx * along,
               item.heading,
-              BENCH_SEAT - SIT_HIP,
+              BENCH_SEAT - SIT_SEAT,
             ),
           );
         });

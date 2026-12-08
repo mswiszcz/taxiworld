@@ -4,7 +4,7 @@ import {
   BENCH_SEAT,
   LOOP_INSET,
   ParkCrowd,
-  SIT_HIP,
+  SIT_SEAT,
   type ParkActivity,
   type ParkPerson,
   type ParkSite,
@@ -62,13 +62,13 @@ describe("ParkCrowd", () => {
       for (const sitter of sitters) {
         expect(Math.hypot(sitter.x - 100, sitter.y - 6)).toBeLessThan(0.8);
         expect(sitter.yaw).toBe(BENCH.heading);
-        expect(sitter.lift).toBeCloseTo(BENCH_SEAT - SIT_HIP);
+        expect(sitter.lift).toBeCloseTo(BENCH_SEAT - SIT_SEAT);
       }
     });
 
     it("sits lawn people on the grass", () => {
       const lawn = people.filter((p) => p.activity === "lawn");
-      expect(lawn.every((p) => p.lift === -SIT_HIP)).toBe(true);
+      expect(lawn.every((p) => p.lift === -SIT_SEAT)).toBe(true);
     });
 
     it("turns chatting groups to each other", () => {
