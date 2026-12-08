@@ -89,7 +89,7 @@ $$\text{Total Speedup} = \underbrace{3\text{–}6\times}_{\text{Overdraw + Early
 
 - **P1-1 (`instanceLayer.ts`, `animalLayer.ts`, `particles.ts`, `skidMarks.ts`):** Dynamic buffers uploaded full capacity every frame (even when `count === 0`) without `addUpdateRange()`, and `InstanceLayer.end()` / `AnimalLayer.end()` ran `computeBoundingSphere()` on CPU every frame across ~30+ layers. `Particles.update()` scanned all 4,096 slots even when empty/nearly empty.
 - **P1-2 (`crowdMaterial.ts`, `figures.ts`, `worldView.ts`):** `DoubleSide` disables backface culling on crowd meshes, 12 `texelFetch` per vertex in main & depth passes, 12 separate instanced draw calls across 6 variants × near/far, and redundant per-frame `keepOutside`/`groundHeight` calls for stationary/far pedestrians.
-- **P1-3 (`fauna.ts`):** Second independent `ContactShadows` instance (and missing camera culling), per-frame `this.crowd.near(...)` allocation + sort for leashed dogs, per-frame `Motion`/array allocations, and 9 separate `AnimalLayer` draw calls.
+- **P1-3 (`fauna.ts`):** Second independent `ContactShadows` instance (and missing camera culling), per-frame `Motion`/array allocations, and 8 separate `AnimalLayer` draw calls (leash dogs now follow the owners `WorldView` drew, so there is no crowd query left to cache).
 - **P1-4 (`car.ts`, `adView.ts`, `landmarkView.ts`):** Own cab issues ~25–45 draw calls (`cabbie.glb` has 37 meshes / 96 primitives); `AdView` creates 15–40+ un-atlased instanced meshes; `LandmarkView` merges all 50 landmarks into one city-wide mesh.
 - **P1-5 (`match.ts`, `worldView.ts`, `prediction.ts`):** Per-frame `.map()`, `.bind()`, and `Set` allocations causing minor GC pauses; unconditional pending-input replay in `CarPredictor.reconcile()`.
 - **P1-6 (`minimap.ts`):** 128–384 Canvas2D `drawImage()` strip loops at 30 Hz for perspective tilt instead of a single GPU quad.
@@ -106,7 +106,7 @@ $$\text{Total Speedup} = \underbrace{3\text{–}6\times}_{\text{Overdraw + Early
 2. Add bounded `addUpdateRange` uploads, skip empty uploads, and drop per-frame `computeBoundingSphere()` in `InstanceLayer`, `AnimalLayer`, `Particles`, and `SkidMarks`.
 3. Replace `pow()` calls in `toneCurve.ts` `gradedCurve()` with `< 0.1 / 255` `sqrt` polynomial evaluation.
 4. Early-out `speedBlur.ts` inside the untouched center (`edge <= 0.001`).
-5. Cache `Fauna` leashed crowd spots on an 8m recull, pass `camera` to `Fauna` `ContactShadows`, bound `leadPositions` uploads, and eliminate per-frame `Fauna` scratch allocations.
+5. Pass `camera` to `Fauna` `ContactShadows`, bound `leadPositions` uploads, and eliminate per-frame `Fauna` scratch allocations.
 6. Release static city geometry CPU buffers after WebGL upload via `onUpload` in `CityView`.
 7. Dirty-check `Hud` DOM/CSS mutations, keep `.hud-speedlines` hidden when inactive, animate `Speedometer` live arc via `stroke-dashoffset` instead of re-tessellating `<path d>`, add `will-change` compositor hints, and remove per-frame closure/array allocations in `Match.render()`.
 
