@@ -3,7 +3,6 @@ import { InstanceLayer } from "../instanceLayer.ts";
 import { TRIM_PIECES, type TrimPiece, type TrimPlacement } from "./decor/streetTrims.ts";
 
 const CELL = 32;
-const SHADOWED: ReadonlySet<TrimPiece> = new Set(["trim_portico", "balcony_slab"]);
 const REFRESH = 3;
 
 export class StreetTrimView {
@@ -30,7 +29,7 @@ export class StreetTrimView {
           piece,
           new InstanceLayer(this.root, geometry, this.material, {
             colored: true,
-            castShadow: SHADOWED.has(piece),
+            castShadow: piece === "trim_portico",
             receiveShadow: true,
             name: piece,
           }),
