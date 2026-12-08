@@ -12,7 +12,6 @@ export interface LaneGapStrip {
   rightRun: Vec2[];
   kind: RoadKind;
   lift: number;
-  avgGap: number;
 }
 
 const DEFAULT_RANK: Record<RoadKind, number> = {
@@ -173,7 +172,6 @@ export function findLaneGapStrips(
       let rightRun: Vec2[] = [];
       let midStart: Vec2 | undefined;
       let midEnd: Vec2 | undefined;
-      let runGapSum = 0;
       let runGapMax = 0;
 
       let runStartS = 0;
@@ -212,7 +210,6 @@ export function findLaneGapStrips(
             rightRun,
             kind,
             lift,
-            avgGap: runGapSum / leftRun.length,
           });
           const half = Math.max(runGapMax * 0.5 + 0.35, 0.8);
           gaps.insertBox(
@@ -227,7 +224,6 @@ export function findLaneGapStrips(
         rightRun = [];
         midStart = undefined;
         midEnd = undefined;
-        runGapSum = 0;
         runGapMax = 0;
         runStartS = 0;
         runEndS = 0;
@@ -265,7 +261,6 @@ export function findLaneGapStrips(
         }
         midEnd = mid;
         runEndS = s;
-        runGapSum += Math.max(0, gap);
         runGapMax = Math.max(runGapMax, gap);
       }
       flush();

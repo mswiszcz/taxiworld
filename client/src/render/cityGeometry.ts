@@ -184,7 +184,9 @@ const PILASTER_ABOVE = 0.14;
 const DECK_DEPTH = 1.8;
 const CORNICE_OUT = 0.25;
 const CORNICE_DEPTH = 0.28;
-const ABUT_STEPS = 4;
+const ABUT_STEPS = 8;
+const ABUT_BURY = 0.1;
+const LANDING = 0.02;
 const PIER_STATIONS = 10;
 const PIER_THICKNESS = 3;
 const PIER_INSET = 1.2;
@@ -192,8 +194,6 @@ const PIER_MIN_DROP = 1.5;
 const CUTWATER_REACH = 1.4;
 const CAP_OVERHANG = 0.5;
 const CAP_DEPTH = 0.8;
-const TIP_SINK = 0.8;
-const TIP_RUN = 4;
 const SUPERSTRUCTURE_SPAN = 150;
 const SUPERSTRUCTURE_CLEARANCE = 5.5;
 const SUPERSTRUCTURE_MIN_DROP = 4;
@@ -413,7 +413,7 @@ export function buildCityGeometry(
     surface,
     (decor.detail ?? FULL_DETAIL).roadSpan,
     roadIndex,
-    plazas,
+    (x, y) => plazas.contains(x, y) || !parks.contains(x, y),
     buildingPolys,
     roadWidths,
     avoidJunctionCluster,
@@ -2202,15 +2202,12 @@ function fillLaneGaps(
     effWidth,
   });
   for (const strip of strips) {
-    const color = new Color(ROAD_COLORS[strip.kind]).multiplyScalar(
-      strip.avgGap > 1.0 ? 0.95 : 1.0,
-    );
     builder.strip(
       strip.leftRun,
       strip.rightRun,
       strip.lift,
       surface.surfaceHeight,
-      color,
+      new Color(ROAD_COLORS[strip.kind]),
       "asphalt",
     );
   }
@@ -2384,6 +2381,7 @@ interface LineRun {
 }
 
 const MIN_ORPHAN_SERVICE_LEN = 25;
+const JOINT_SIDES = 12;
 
 function polylineLength(pts: readonly Vec2[]): number {
   let len = 0;
@@ -2447,7 +2445,7 @@ function buildRoads(
   surface: CitySurface,
   span: number,
   roadIndex: DrivableSegmentIndex,
-  plazas: PolygonGrid,
+  paved: (x: number, y: number) => boolean,
   buildingPolys: PolygonGrid,
   roadWidths: RoadWidthPlan,
   avoidJunctionCluster: (x: number, y: number) => boolean,
@@ -2577,6 +2575,34 @@ function buildRoads(
     }
   };
 
+  const emitJoint = (node: Vec2, half: number, road: Road, color: Color): void => {
+    const rim = Array.from({ length: JOINT_SIDES }, (_, k): Vec2 => {
+      const angle = (2 * Math.PI * k) / JOINT_SIDES;
+      return [node[0] + Math.cos(angle) * half, node[1] + Math.sin(angle) * half];
+    });
+    for (let k = 0; k < JOINT_SIDES; k++) {
+      addAdaptiveTriangle(
+        builder,
+        [node, rim[k]!, rim[(k + 1) % JOINT_SIDES]!],
+        [],
+        ROAD_LIFT[road.kind],
+        surface.surfaceHeight,
+        color,
+        "asphalt",
+      );
+    }
+  };
+  const emitJoints = (road: Road, run: readonly Vec2[], halfs: readonly number[], color: Color) => {
+    const line = road.points;
+    const samePoint = (a: Vec2, b: Vec2): boolean => a[0] === b[0] && a[1] === b[1];
+    if (roadWidths.contStart.has(road) && samePoint(run[0]!, line[0]!)) {
+      emitJoint(run[0]!, halfs[0]!, road, color);
+    }
+    if (roadWidths.contEnd.has(road) && samePoint(run.at(-1)!, line.at(-1)!)) {
+      emitJoint(run.at(-1)!, halfs.at(-1)!, road, color);
+    }
+  };
+
   for (const road of roads) {
     if (road.kind === "pedestrian") continue;
     const line = drapeLine(road.points, KERB_STEP);
@@ -2695,7 +2721,7 @@ function buildRoads(
           const mx = (a[0] + b[0]) * 0.5;
           const my = (a[1] + b[1]) * 0.5;
           const skip =
-            plazas.contains(mx, my) ||
+            paved(mx, my) ||
             buildingPolys.contains(mx, my) ||
             roadIndex.insideOther(mx, my, road, 0.5);
           if (skip) {
@@ -2743,6 +2769,7 @@ function buildRoads(
             road,
             color,
           );
+          emitJoints(road, run.pts, run.halfs ?? [baseWidth / 2, baseWidth / 2], color);
         }
         continue;
       }
@@ -2758,6 +2785,7 @@ function buildRoads(
         road,
         color,
       );
+      emitJoints(road, line, halfs ?? [baseWidth / 2, baseWidth / 2], color);
     }
     builder.tier();
     for (const patch of patches) {
@@ -2839,7 +2867,8 @@ interface Slice {
   right: Vec2;
   top: number;
   bottom: number;
-  kerbRise?: number;
+  ground?: HeightAt;
+  kerbs?: [Vec2, Vec2];
 }
 
 class BridgeMeshBuilder {
@@ -3080,27 +3109,34 @@ function buildBridges(
       const ground = Math.min(
         ...[bank, effTip].flatMap((s) => [s.left, s.right].map((p) => surface.surfaceHeight(...p))),
       );
-      const abutLen = Math.max(1, fMax * BRIDGE.abutment);
-      const runT = Math.max(0.5, 1 - Math.min(TIP_RUN, abutLen * 0.5) / abutLen);
-      const runStation = {
-        left: lerp2(bank.left, effTip.left, runT),
-        right: lerp2(bank.right, effTip.right, runT),
-      };
-      const runTop = level(runStation) + DECK_LIFT;
-      const tipTop = level(effTip) - TIP_SINK;
+      const [ax, ay] = direction(bank.left, bank.right);
+      const bankKerbs: [Vec2, Vec2] = [
+        [bank.left[0] + ax * BRIDGE.footway, bank.left[1] + ay * BRIDGE.footway],
+        [bank.right[0] - ax * BRIDGE.footway, bank.right[1] - ay * BRIDGE.footway],
+      ];
+      const bankMid = midpoint(bank.left, bank.right);
+      const tipMid = midpoint(effTip.left, effTip.right);
       const sections: Slice[] = [];
       for (let k = 0; k <= ABUT_STEPS; k++) {
         const f = k / ABUT_STEPS;
-        const left = lerp2(bank.left, effTip.left, f);
-        const right = lerp2(bank.right, effTip.right, f);
-        const top =
-          f <= runT
-            ? level({ left, right }) + DECK_LIFT
-            : runTop + ((tipTop - runTop) * (f - runT)) / (1 - runT);
-        const kerbRise = f <= 0.5 ? KERB_RISE : KERB_RISE * Math.max(0, 1 - (f - 0.5) * 2);
-        sections.push({ left, right, top, bottom: ground - 1, kerbRise });
+        const dx = (tipMid[0] - bankMid[0]) * f;
+        const dy = (tipMid[1] - bankMid[1]) * f;
+        sections.push({
+          left: lerp2(bank.left, effTip.left, f),
+          right: lerp2(bank.right, effTip.right, f),
+          kerbs: [
+            [bankKerbs[0][0] + dx, bankKerbs[0][1] + dy],
+            [bankKerbs[1][0] + dx, bankKerbs[1][1] + dy],
+          ],
+          top: bank.height + (tip.height - bank.height) * f * fMax + DECK_LIFT,
+          bottom: ground - 1,
+          ground: surface.surfaceHeight,
+        });
       }
-      solids.push(deckSlab(sections, surfaceColor, false));
+      const raised = sections.findLastIndex((section) => !landed(section, surface.surfaceHeight));
+      if (raised >= 0) {
+        solids.push(deckSlab(sections.slice(0, Math.max(2, raised + 2)), surfaceColor, false));
+      }
     }
     const builtPiers: BridgeStation[] = [];
     for (const station of pierStations(stations, westminster)) {
@@ -3255,6 +3291,11 @@ function buildParapet(
   return mergeAndDispose(parts)!;
 }
 
+function landed({ left, right, top }: Slice, groundAt: HeightAt): boolean {
+  const ramp = top - DECK_LIFT;
+  return [left, midpoint(left, right), right].every((p) => ramp <= groundAt(...p) + LANDING);
+}
+
 function deckSlab(
   sections: readonly Slice[],
   surfaceColor: string,
@@ -3262,22 +3303,50 @@ function deckSlab(
 ): BufferGeometry {
   const builder = new BridgeMeshBuilder();
   const roadColor = new Color(surfaceColor);
-  const gutterColor = roadColor.clone().multiplyScalar(0.88);
+  const gutterColor = roadColor.clone().multiplyScalar(GUTTER_AO);
   const footColor = new Color(FOOTWAY);
   const kerbColor = new Color(BRIDGE_KERB);
   const fasciaColor = new Color(FASCIA);
   const corniceColor = new Color(CORNICE_COLOR);
   const at = (p: Vec2, h: number): Vector3 => new Vector3(p[0], h, -p[1]);
+  const widest = Math.max(
+    ...sections.map(({ left, right }) => Math.hypot(right[0] - left[0], right[1] - left[1])),
+  );
+  const lanes = Math.max(1, Math.ceil((widest - 2 * BRIDGE.footway) / ROAD_SPAN));
+  const laneColors = Array.from({ length: lanes + 1 }, (_, k) =>
+    k === 0 || k === lanes ? gutterColor : roadColor,
+  );
 
   const geom = sections.map((slice) => {
     const [dx, dy] = direction(slice.left, slice.right);
-    const il: Vec2 = [slice.left[0] + dx * BRIDGE.footway, slice.left[1] + dy * BRIDGE.footway];
-    const ir: Vec2 = [slice.right[0] - dx * BRIDGE.footway, slice.right[1] - dy * BRIDGE.footway];
-    const cl: Vec2 = [slice.left[0] - dx * CORNICE_OUT, slice.left[1] - dy * CORNICE_OUT];
-    const cr: Vec2 = [slice.right[0] + dx * CORNICE_OUT, slice.right[1] + dy * CORNICE_OUT];
-    const mid = midpoint(il, ir);
-    const kerbTop = slice.top + (slice.kerbRise ?? KERB_RISE);
-    return { ...slice, il, ir, cl, cr, mid, kerbTop };
+    const shift = (p: Vec2, d: number): Vec2 => [p[0] + dx * d, p[1] + dy * d];
+    const [il, ir] = slice.kerbs ?? [
+      shift(slice.left, BRIDGE.footway),
+      shift(slice.right, -BRIDGE.footway),
+    ];
+    const ground = slice.ground;
+    const buried = (p: Vec2): number => (ground ? ground(...p) + DECK_LIFT - ABUT_BURY : -Infinity);
+    const road = (p: Vec2): number => Math.max(slice.top, buried(p));
+    const foot = (p: Vec2): number => Math.max(slice.top + KERB_RISE, buried(p));
+    const lane = Array.from({ length: lanes + 1 }, (_, k): Vec2 => [
+      il[0] + ((ir[0] - il[0]) * k) / lanes,
+      il[1] + ((ir[1] - il[1]) * k) / lanes,
+    ]);
+    return {
+      left: slice.left,
+      right: slice.right,
+      bottom: slice.bottom,
+      il,
+      ir,
+      cl: shift(slice.left, -CORNICE_OUT),
+      cr: shift(slice.right, CORNICE_OUT),
+      lane,
+      laneTop: lane.map(road),
+      footLeft: foot(slice.left),
+      footIl: foot(il),
+      footIr: foot(ir),
+      footRight: foot(slice.right),
+    };
   });
 
   for (let k = 1; k < geom.length; k++) {
@@ -3286,23 +3355,21 @@ function deckSlab(
     const across = at(p.left, 0).sub(at(p.right, 0));
     const back = across.clone().negate();
 
-    // Carriageway (two halves with baked gutter AO along inner kerb bases)
-    builder.quad(
-      [at(p.il, p.top), at(p.mid, p.top), at(q.mid, q.top), at(q.il, q.top)],
-      builder.upDir,
-      roadColor,
-      "asphalt",
-      [gutterColor, roadColor, roadColor, gutterColor],
-    );
-    builder.quad(
-      [at(p.mid, p.top), at(p.ir, p.top), at(q.ir, q.top), at(q.mid, q.top)],
-      builder.upDir,
-      roadColor,
-      "asphalt",
-      [roadColor, gutterColor, gutterColor, roadColor],
-    );
+    for (let j = 1; j <= lanes; j++) {
+      builder.quad(
+        [
+          at(p.lane[j - 1]!, p.laneTop[j - 1]!),
+          at(p.lane[j]!, p.laneTop[j]!),
+          at(q.lane[j]!, q.laneTop[j]!),
+          at(q.lane[j - 1]!, q.laneTop[j - 1]!),
+        ],
+        builder.upDir,
+        roadColor,
+        "asphalt",
+        [laneColors[j - 1]!, laneColors[j]!, laneColors[j]!, laneColors[j - 1]!],
+      );
+    }
 
-    // Underside soffit
     builder.quad(
       [at(p.left, p.bottom), at(p.right, p.bottom), at(q.right, q.bottom), at(q.left, q.bottom)],
       builder.downDir,
@@ -3310,39 +3377,42 @@ function deckSlab(
       "plaza",
     );
 
-    // Raised footways
     builder.quad(
-      [at(p.left, p.kerbTop), at(p.il, p.kerbTop), at(q.il, q.kerbTop), at(q.left, q.kerbTop)],
+      [at(p.left, p.footLeft), at(p.il, p.footIl), at(q.il, q.footIl), at(q.left, q.footLeft)],
       builder.upDir,
       footColor,
       "slab",
     );
     builder.quad(
-      [at(p.ir, p.kerbTop), at(p.right, p.kerbTop), at(q.right, q.kerbTop), at(q.ir, q.kerbTop)],
+      [at(p.ir, p.footIr), at(p.right, p.footRight), at(q.right, q.footRight), at(q.ir, q.footIr)],
       builder.upDir,
       footColor,
       "slab",
     );
 
-    // Inner granite kerb risers
-    if (p.kerbTop > p.top + 1e-4 || q.kerbTop > q.top + 1e-4) {
+    const pRoadL = p.laneTop[0]!;
+    const qRoadL = q.laneTop[0]!;
+    const pRoadR = p.laneTop[lanes]!;
+    const qRoadR = q.laneTop[lanes]!;
+    if (p.footIl > pRoadL + 1e-4 || q.footIl > qRoadL + 1e-4) {
       builder.quad(
-        [at(p.il, p.top), at(p.il, p.kerbTop), at(q.il, q.kerbTop), at(q.il, q.top)],
+        [at(p.il, pRoadL), at(p.il, p.footIl), at(q.il, q.footIl), at(q.il, qRoadL)],
         back,
         kerbColor,
         "slab",
       );
+    }
+    if (p.footIr > pRoadR + 1e-4 || q.footIr > qRoadR + 1e-4) {
       builder.quad(
-        [at(p.ir, p.top), at(p.ir, p.kerbTop), at(q.ir, q.kerbTop), at(q.ir, q.top)],
+        [at(p.ir, pRoadR), at(p.ir, p.footIr), at(q.ir, q.footIr), at(q.ir, qRoadR)],
         across,
         kerbColor,
         "slab",
       );
     }
 
-    // Outer stone fascias
     builder.quad(
-      [at(p.left, p.bottom), at(p.left, p.kerbTop), at(q.left, q.kerbTop), at(q.left, q.bottom)],
+      [at(p.left, p.bottom), at(p.left, p.footLeft), at(q.left, q.footLeft), at(q.left, q.bottom)],
       across,
       fasciaColor,
       "plaza",
@@ -3350,8 +3420,8 @@ function deckSlab(
     builder.quad(
       [
         at(p.right, p.bottom),
-        at(p.right, p.kerbTop),
-        at(q.right, q.kerbTop),
+        at(p.right, p.footRight),
+        at(q.right, q.footRight),
         at(q.right, q.bottom),
       ],
       back,
@@ -3360,18 +3430,20 @@ function deckSlab(
     );
 
     if (withCornice) {
-      for (const [edge, outer, outward] of [
-        ["left", "cl", across],
-        ["right", "cr", back],
+      for (const [edge, outer, top, outward] of [
+        ["left", "cl", "footLeft", across],
+        ["right", "cr", "footRight", back],
       ] as const) {
         const pe = p[edge];
         const po = p[outer];
         const qe = q[edge];
         const qo = q[outer];
-        const pLow = p.kerbTop - CORNICE_DEPTH;
-        const qLow = q.kerbTop - CORNICE_DEPTH;
+        const pTop = p[top];
+        const qTop = q[top];
+        const pLow = pTop - CORNICE_DEPTH;
+        const qLow = qTop - CORNICE_DEPTH;
         builder.quad(
-          [at(po, p.kerbTop), at(pe, p.kerbTop), at(qe, q.kerbTop), at(qo, q.kerbTop)],
+          [at(po, pTop), at(pe, pTop), at(qe, qTop), at(qo, qTop)],
           builder.upDir,
           corniceColor,
           "plaza",
@@ -3383,7 +3455,7 @@ function deckSlab(
           "plaza",
         );
         builder.quad(
-          [at(po, pLow), at(po, p.kerbTop), at(qo, q.kerbTop), at(qo, qLow)],
+          [at(po, pLow), at(po, pTop), at(qo, qTop), at(qo, qLow)],
           outward,
           corniceColor,
           "plaza",
@@ -3392,21 +3464,29 @@ function deckSlab(
     }
   }
 
-  // End caps
-  const first = geom[0]!;
-  const second = geom[1]!;
-  const last = geom.at(-1)!;
-  const beforeLast = geom.at(-2)!;
   const cap = (s: (typeof geom)[number], outward: Vector3): void => {
-    builder.quad(
-      [at(s.left, s.bottom), at(s.left, s.kerbTop), at(s.right, s.kerbTop), at(s.right, s.bottom)],
-      outward,
-      fasciaColor,
-      "plaza",
-    );
+    const rim: [Vec2, number][] = [
+      [s.left, s.footLeft],
+      [s.il, s.footIl],
+      ...s.lane.map((p, j): [Vec2, number] => [p, s.laneTop[j]!]),
+      [s.ir, s.footIr],
+      [s.right, s.footRight],
+    ];
+    for (let j = 1; j < rim.length; j++) {
+      const [a, ha] = rim[j - 1]!;
+      const [b, hb] = rim[j]!;
+      builder.quad(
+        [at(a, s.bottom), at(a, ha), at(b, hb), at(b, s.bottom)],
+        outward,
+        fasciaColor,
+        "plaza",
+      );
+    }
   };
-  cap(first, at(first.left, 0).sub(at(second.left, 0)));
-  cap(last, at(last.left, 0).sub(at(beforeLast.left, 0)));
+  const first = geom[0]!;
+  const last = geom.at(-1)!;
+  cap(first, at(first.left, 0).sub(at(geom[1]!.left, 0)));
+  cap(last, at(last.left, 0).sub(at(geom.at(-2)!.left, 0)));
 
   return builder.build();
 }
