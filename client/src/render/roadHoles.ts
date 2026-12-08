@@ -5,6 +5,7 @@ import { convexHull } from "./junctionPatches.ts";
 const CELL = 0.5;
 const WINDOW = 12;
 const MAX_HOLE_AREA = 12;
+const MARGIN = 2 * CELL;
 const SIDE = (2 * WINDOW) / CELL;
 
 export type Triangle = readonly [number, number, number, number, number, number];
@@ -63,10 +64,10 @@ export function enclosedHoles(
         centre: index,
         ring: convexHull(
           cells.flatMap(([x, y]): Vec2[] => [
-            [x - CELL, y - CELL],
-            [x + CELL, y - CELL],
-            [x + CELL, y + CELL],
-            [x - CELL, y + CELL],
+            [x - MARGIN, y - MARGIN],
+            [x + MARGIN, y - MARGIN],
+            [x + MARGIN, y + MARGIN],
+            [x - MARGIN, y + MARGIN],
           ]),
         ),
       });
