@@ -1,6 +1,6 @@
 import type { Color } from "three";
 import type { Vec2 } from "@taxiworld/shared";
-import { BAY_METRES, bayLayout } from "../facadeAtlas.ts";
+import { BAY_METRES, wallLayout } from "../facadeAtlas.ts";
 import { ATLAS_ROWS, NO_ATLAS, type WallSurface } from "../facades.ts";
 import { PLAIN, type Quad } from "../buildings/quads.ts";
 import type { RoofPoint } from "../buildings/roofShape.ts";
@@ -9,6 +9,7 @@ export const DORMER_RISE = 35;
 
 const EPSILON = 1e-6;
 const MIN_PIECE = 0.05;
+const DORMER_HEAD = 0.9;
 
 export interface SlopeFace {
   eave: [Vec2, Vec2];
@@ -58,41 +59,29 @@ export function dormerFace(face: SlopeFace): Quad[] | undefined {
     const m = eaveAt(s);
     return Math.hypot(end[0] - m[0], end[1] - m[1]) <= MIN_PIECE ? end : m;
   };
+  const breakAt = (s: number): Vec2 => {
+    const k = (s - t0) / (t1 - t0);
+    return [b0[0] + (b1[0] - b0[0]) * k, b0[1] + (b1[1] - b0[1]) * k];
+  };
+  const head = (s: number): [Vec2, number] => {
+    const [m, b] = [eaveAt(s), breakAt(s)];
+    return [
+      [m[0] + (b[0] - m[0]) * DORMER_HEAD, m[1] + (b[1] - m[1]) * DORMER_HEAD],
+      eaveH + (breakH - eaveH) * DORMER_HEAD,
+    ];
+  };
   const [m0, m1] = [snap(s0, e0), snap(s1, e1)];
+  const [flush0, flush1] = [m0 === e0, m1 === e1];
+  const [q0, q1] = [head(s0), head(s1)];
+  const c0: [Vec2, number] = flush0 ? [b0, breakH] : q0;
+  const c1: [Vec2, number] = flush1 ? [b1, breakH] : q1;
+  const ridge: [Vec2, number][] = [c0, c1, [b1, breakH], [b0, breakH]];
+  const crown = ridge.filter(([p], k) => ridge.findIndex(([q]) => q === p) === k);
   return [
-    ...(m0 !== e0
-      ? [
-          piece(
-            [
-              [e0, eaveH],
-              [m0, eaveH],
-              [b0, breakH],
-            ],
-            PLAIN,
-          ),
-        ]
-      : []),
-    piece(
-      [
-        [m0, eaveH],
-        [m1, eaveH],
-        [b1, breakH],
-        [b0, breakH],
-      ],
-      [ATLAS_ROWS.dormer, NO_ATLAS],
-    ),
-    ...(m1 !== e1
-      ? [
-          piece(
-            [
-              [m1, eaveH],
-              [e1, eaveH],
-              [b1, breakH],
-            ],
-            PLAIN,
-          ),
-        ]
-      : []),
+    ...(flush0 ? [] : [piece([[e0, eaveH], [m0, eaveH], q0, [b0, breakH]], PLAIN)]),
+    piece([[m0, eaveH], [m1, eaveH], c1, c0], [ATLAS_ROWS.dormer, NO_ATLAS]),
+    ...(crown.length > 2 ? [piece(crown, PLAIN)] : []),
+    ...(flush1 ? [] : [piece([[m1, eaveH], [e1, eaveH], [b1, breakH], q1], PLAIN)]),
   ];
 }
 
@@ -115,7 +104,7 @@ export function slopeDormers(
       .sort((p, q) => along(p) - along(q));
   const [eave, top] = [line(low), line(high)];
   if (eave.length !== 2 || top.length !== 2) return undefined;
-  const layout = bayLayout(wall);
+  const layout = wallLayout(wall);
   if (layout.bays === 0) return undefined;
   return dormerFace({
     eave: [eave[0]!, eave[1]!],

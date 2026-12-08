@@ -78,16 +78,20 @@ const facadeAt = (quads: Quad[], x: number) =>
 
 describe("bodyQuads", () => {
   describe("with an open street wall", () => {
-    const [wall, ...rest] = southQuads(south(open()));
+    const quads = southQuads(south(open()));
+    const wall = quads[1];
 
-    it("draws it as one quad", () => {
-      expect(rest).toEqual([]);
-      expect(along(wall!)).toEqual([0, 20]);
+    it("draws windows between plain ends", () => {
+      expect(quads.map(along).map((span) => span.map((x) => +x.toFixed(6)))).toEqual([
+        [0, 0.3],
+        [0.3, 19.7],
+        [19.7, 20],
+      ]);
+      expect(quads.map(({ facade }) => facade)).toEqual([PLAIN, WINDOWS, PLAIN]);
     });
 
-    it("keeps its facade and bay layout", () => {
-      expect(wall!.facade).toEqual(WINDOWS);
-      expect(wall!.uv).toEqual([
+    it("keeps its bay layout", () => {
+      expect(wall!.uv.map(([u, v]) => [+u.toFixed(6), v])).toEqual([
         [0, 0],
         [20, 0],
         [20, 14],
@@ -112,14 +116,18 @@ describe("bodyQuads", () => {
     });
 
     it("splits the wall at bay edges only", () => {
-      expect(quads.map(along)).toEqual([
-        [0, 16],
-        [16, 20],
+      expect(quads.map(along).map((span) => span.map((x) => +x.toFixed(6)))).toEqual([
+        [0, 0.3],
+        [0.3, 15.82],
+        [15.82, 19.7],
+        [19.7, 20],
       ]);
     });
 
     it("keeps the wall's u along each piece", () => {
-      expect(quads.map(({ uv }) => [uv[0]![0], uv[1]![0]])).toEqual([
+      expect(
+        quads.slice(1, 3).map(({ uv }) => [+uv[0]![0].toFixed(6), +uv[1]![0].toFixed(6)]),
+      ).toEqual([
         [0, 16],
         [16, 20],
       ]);
@@ -137,7 +145,7 @@ describe("bodyQuads", () => {
   describe("with a neighbour touching a corner", () => {
     it("keeps windows down the wall", () => {
       const quads = southQuads(south(open(0, 0.97), solid(0.97, 1, 15, "corner")));
-      expect(quads.map(({ facade }) => facade)).toEqual([WINDOWS]);
+      expect(quads.map(({ facade }) => facade)).toEqual([PLAIN, WINDOWS, PLAIN]);
     });
   });
 
@@ -158,7 +166,7 @@ describe("bodyQuads", () => {
     });
 
     it("keeps windows beside a pier it fronts", () => {
-      expect(screened(0.09, 0.11).map(({ facade }) => facade)).toEqual([WINDOWS]);
+      expect(screened(0.09, 0.11).map(({ facade }) => facade)).toEqual([PLAIN, WINDOWS, PLAIN]);
     });
   });
 
@@ -180,9 +188,9 @@ describe("bodyQuads", () => {
         doubled.map(() => WINDOWS),
         style,
       ).filter(({ corners }) => corners.length === 4);
-      expect(quads.map(({ corners: [a, b] }) => Math.hypot(b![0] - a![0], b![2] - a![2]))).toEqual([
-        20, 1, 8, 1, 20, 1, 8, 1,
-      ]);
+      expect(
+        quads.map(({ corners: [a, b] }) => +Math.hypot(b![0] - a![0], b![2] - a![2]).toFixed(6)),
+      ).toEqual([0.3, 19.4, 0.3, 1, 8, 1, 0.3, 19.4, 0.3, 1, 8, 1]);
     });
   });
 
@@ -222,7 +230,9 @@ describe("bodyQuads", () => {
       south(open()),
       ring.map(() => WINDOWS),
       civic,
-    ).filter(({ corners }) => corners.every(([, , z]) => Math.abs(z) < 1e-9));
+    ).filter(
+      ({ corners, facade }) => facade[0] >= 0 && corners.every(([, , z]) => Math.abs(z) < 1e-9),
+    );
     const heights = quads.map(({ corners }) => [corners[0]![1], corners[2]![1]]);
 
     it("splits the wall into storey bands", () => {

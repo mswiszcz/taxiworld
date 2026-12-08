@@ -22,7 +22,6 @@ import {
 } from "@taxiworld/shared";
 import {
   ATLAS_ROWS,
-  NO_ATLAS,
   SHOP_FASCIA,
   SHOP_FACE,
   SHOP_VARIANTS,
@@ -34,7 +33,7 @@ import {
   type FacadeStyle,
 } from "./facades.ts";
 import { PITCH_SLOPE } from "./buildings/roofShape.ts";
-import { BAY_METRES, MIN_BAY_METRES } from "./facadeAtlas.ts";
+import { BAY_METRES, MIN_BAY_METRES, WALL_END } from "./facadeAtlas.ts";
 import { DORMER_RISE } from "./roofKit/dormers.ts";
 import { AWNING_TOP } from "./buildings/decor/awnings.ts";
 import { checkPieces, type Invariant } from "./buildings/check.ts";
@@ -51,6 +50,7 @@ import {
   KERB_WIDTH,
   MARKING_LIFT,
   BASEMENT_SILL,
+  PLINTH_RISE,
   ROAD_LIFT,
   PARAPET_OVERHANG,
   ROAD_SPAN,
@@ -297,9 +297,31 @@ describe("buildCityGeometry", () => {
     };
     const chunk = buildCityGeometry(city, slope, bare).buildingChunks[0]!;
 
-    it("keeps the plinth top level", () => {
-      const plain = heightsWhere(chunk, (facade) => facade === NO_ATLAS).filter((y) => y < 5);
-      expect([...new Set(plain.map((y) => y.toFixed(2)))].sort()).toEqual(["-0.30", "2.15"]);
+    const uprights = (surface: (kind: number) => boolean) => {
+      const normal = chunk.getAttribute("normal");
+      const position = chunk.getAttribute("position");
+      const kinds = chunk.getAttribute("wallSurface");
+      return vertices(chunk).filter(
+        (_, i) => Math.abs(normal.getY(i)) < 0.1 && position.getY(i) < 5 && surface(kinds.getX(i)),
+      );
+    };
+
+    it("keeps the stone low over the ground", () => {
+      const stone = uprights((kind) => kind === WALL_SURFACE.stone);
+      expect(stone.length).toBeGreaterThan(0);
+      for (const [x, y] of stone) expect(y - x * 0.1).toBeLessThanOrEqual(PLINTH_RISE + 1e-6);
+    });
+
+    it("fills the rest with wall downhill", () => {
+      const wall = uprights((kind) => kind !== WALL_SURFACE.stone).filter(
+        ([, y]) => y < 2.15 - 1e-3,
+      );
+      expect(Math.min(...wall.map(([x, y]) => y - x * 0.1))).toBeCloseTo(PLINTH_RISE);
+    });
+
+    it("keeps the facade start level", () => {
+      const windows = heightsWhere(chunk, (facade) => facade >= 0);
+      expect(Math.min(...windows)).toBeCloseTo(2 + PLINTH_MIN);
     });
 
     it("measures pavement from the ground", () => {
@@ -1935,13 +1957,13 @@ describe("buildCityGeometry", () => {
       };
 
       it("keeps window rows from the ground on the open stretch", () => {
-        const open = east().filter(({ y }) => y > 16.5);
+        const open = east().filter(({ y }) => y > 16.5 && y < 20 - WALL_END);
         expect(open.length).toBeGreaterThan(0);
         expect(open.every(({ band, row }) => band !== "blank" && row >= 0)).toBe(true);
       });
 
       it("blanks the covered stretch below the neighbour", () => {
-        const covered = east().filter(({ y }) => y < 13.5);
+        const covered = east().filter(({ y }) => y > WALL_END && y < 13.5);
         expect(covered.length).toBeGreaterThan(0);
         expect(covered.every(({ band }) => band === "blank")).toBe(true);
       });

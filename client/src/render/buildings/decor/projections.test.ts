@@ -15,7 +15,7 @@ import {
 import { checkPieces } from "../check.ts";
 import { drawCity } from "../checkCity.ts";
 import { OVERHANG_LIMIT } from "../checkStore.ts";
-import { BAY_WINDOWS } from "../../facadeAtlas.ts";
+import { BAY_WINDOWS, WALL_END } from "../../facadeAtlas.ts";
 import { PILASTER_WIDTH, type Plot, type SlicePlots } from "../plots.ts";
 import { roofEnvelope, type Edge } from "../envelope.ts";
 import type { EdgeExposure, Stretch } from "../exposure.ts";
@@ -33,12 +33,16 @@ import {
 } from "./projections.ts";
 import { BUILDS } from "./balconies.ts";
 
+const SPAN = 32;
+const LENGTH = SPAN + 2 * WALL_END;
 const RING: Vec2[] = [
   [0, 0],
-  [32, 0],
-  [32, 10],
+  [LENGTH, 0],
+  [LENGTH, 10],
   [0, 10],
 ];
+const t = (grid: number) => (WALL_END + grid) / LENGTH;
+const m = (along: number) => along * LENGTH - WALL_END;
 const RISE = 0.18;
 const DEPTH = 0.45;
 const BALCONY = 1.2;
@@ -104,7 +108,12 @@ function frame(overrides: Partial<ProjectionFrame> & { rows?: number } = {}): Pr
       return { length: Math.hypot(b[0] - a[0], b[1] - a[1]), stretches: [street()] };
     }),
     plots: {
-      plots: [plot(0.1, 0, 0.25), plot(0.1, 0.25, 0.5), plot(0.1, 0.5, 0.75), plot(0.1, 0.75, 1)],
+      plots: [
+        plot(0.1, 0, t(8)),
+        plot(0.1, t(8), t(16)),
+        plot(0.1, t(16), t(24)),
+        plot(0.1, t(24), 1),
+      ],
       joints: [],
     },
     style: style("brick"),
@@ -129,11 +138,14 @@ const bays = (overrides?: Parameters<typeof frame>[0], set: ProjectionSet = "all
 
 const plotted = (projections: readonly Projection[], count: number) =>
   Array.from({ length: count }, (_, p) =>
-    projections.some(({ from }) => from >= p / count && from < (p + 1) / count),
+    projections.some(
+      ({ from }) => from >= t((p * SPAN) / count) && from < t(((p + 1) * SPAN) / count),
+    ),
   );
 
 const plotsOf = (...widths: number[]) => {
-  const bounds = widths.reduce((ends, width) => [...ends, ends.at(-1)! + width / 32], [0]);
+  const bounds = widths.reduce((ends, width) => [...ends, ends.at(-1)! + width], [0]).map(t);
+  bounds[0] = 0;
   return { plots: widths.map((_, k) => plot(0.1, bounds[k]!, bounds[k + 1]!)), joints: [] };
 };
 
@@ -202,7 +214,7 @@ describe("planProjections", () => {
   describe("with a three-bay plot", () => {
     it("centres its bay", () => {
       const [bay] = bays({ plots: plotsOf(12) });
-      expect(((bay!.from + bay!.to) / 2) * 32).toBeCloseTo(6);
+      expect(m((bay!.from + bay!.to) / 2)).toBeCloseTo(6);
     });
   });
 
@@ -315,9 +327,9 @@ describe("planProjections", () => {
   describe("with sash windows behind it", () => {
     it("spans each opening whole", () => {
       for (const { from, to } of bays()) {
-        const start = Math.floor((from * 32) / 4) * 4;
-        expect(from * 32).toBeLessThanOrEqual(start + 0.34);
-        expect(to * 32).toBeGreaterThanOrEqual(start + 3.66);
+        const start = Math.floor(m(from) / 4) * 4;
+        expect(m(from)).toBeLessThanOrEqual(start + 0.34);
+        expect(m(to)).toBeGreaterThanOrEqual(start + 3.66);
       }
     });
   });
@@ -338,8 +350,8 @@ describe("planProjections", () => {
     it("drops the bay facing the wing", () => {
       const wing: Vec2[] = [
         [0, 0],
-        [32, 0],
-        [32, -3],
+        [LENGTH, 0],
+        [LENGTH, -3],
         [40, -3],
         [40, 10],
         [0, 10],
@@ -354,15 +366,15 @@ describe("planProjections", () => {
         facades: wing.map((): [number, number] => [ATLAS_ROWS.sash, -1]),
         own: wing,
       }).filter(({ edge }) => edge === 0);
-      expect(bays().some(({ to }) => to * 32 > 31)).toBe(true);
-      expect(winged).toEqual(bays().filter(({ to }) => to * 32 < 31));
+      expect(bays().some(({ to }) => m(to) > 31)).toBe(true);
+      expect(winged).toEqual(bays().filter(({ to }) => m(to) < 31));
     });
   });
 
   describe("with a shallow neighbour beside a bay", () => {
     it("drops that bay", () => {
       const [bay, ...rest] = bays();
-      const x = bay!.from * 32;
+      const x = bay!.from * LENGTH;
       const other: Vec2[] = [
         [x - 5, -0.3],
         [x + 0.2, -0.3],
@@ -407,7 +419,7 @@ describe("planProjections", () => {
 
     it("runs the balcony along its plot", () => {
       for (const { from, to } of plan(stucco).filter(({ kind }) => kind === "balcony"))
-        expect((to - from) * 32).toBeGreaterThan(6);
+        expect((to - from) * LENGTH).toBeGreaterThan(6);
     });
 
     describe("with the phone profile", () => {
@@ -453,7 +465,7 @@ const floorsOf = (drawn: readonly Balcony[], origin = 0) =>
 const mansion = {
   style: { ...style("brick"), windows: ATLAS_ROWS.mansion },
   rows: 6,
-  plots: { plots: [plot(0.1, 0, 0.5), plot(0.1, 0.5, 1)], joints: [] },
+  plots: { plots: [plot(0.1, 0, t(16)), plot(0.1, t(16), 1)], joints: [] },
 };
 
 const office = {
@@ -480,23 +492,23 @@ describe("balconies", () => {
     it("keeps its ends off the windows", () => {
       for (const { from, to } of drawn)
         for (const window of openings(row)) {
-          expect(inside(from * 32, window)).toBe(false);
-          expect(inside(to * 32, window)).toBe(false);
+          expect(inside(m(from), window)).toBe(false);
+          expect(inside(m(to), window)).toBe(false);
         }
     });
 
     it("fronts at least one window", () => {
       for (const { from, to } of drawn)
-        expect(
-          openings(row).some(([w0, w1]) => from * 32 <= w0 + 1e-6 && w1 <= to * 32 + 1e-6),
-        ).toBe(true);
+        expect(openings(row).some(([w0, w1]) => m(from) <= w0 + 1e-6 && w1 <= m(to) + 1e-6)).toBe(
+          true,
+        );
     });
 
     it("keeps clear of the plot pilasters", () => {
       for (const { from, to } of drawn)
-        for (const joint of [0, 8, 16, 24, 32]) {
-          expect(Math.abs(from * 32 - joint)).toBeGreaterThan(PILASTER_WIDTH / 2);
-          expect(Math.abs(to * 32 - joint)).toBeGreaterThan(PILASTER_WIDTH / 2);
+        for (const joint of [-WALL_END, 8, 16, 24, SPAN + WALL_END]) {
+          expect(Math.abs(m(from) - joint)).toBeGreaterThan(PILASTER_WIDTH / 2);
+          expect(Math.abs(m(to) - joint)).toBeGreaterThan(PILASTER_WIDTH / 2);
         }
     });
 
@@ -532,8 +544,8 @@ describe("balconies", () => {
     });
 
     it("keeps off the portico", () => {
-      const door: Span = [(17 - 1.1) / 32, (17 + 1.1) / 32];
-      expect(drawn.some(({ from }) => from >= 0.5 && from < 0.75)).toBe(true);
+      const door: Span = [t(17 - 1.1), t(17 + 1.1)];
+      expect(drawn.some(({ from }) => from >= t(16) && from < t(24))).toBe(true);
       for (const { from, to } of drawn) expect(to <= door[0] || from >= door[1]).toBe(true);
     });
 
@@ -605,19 +617,6 @@ describe("balconies", () => {
       });
     });
 
-    describe("with a stepped section beside it", () => {
-      it("keeps a metre off the joint", () => {
-        const edges = frame().slice.edges.map((edge, i): Edge =>
-          i === 1 ? { ...edge, kind: "cut" } : edge,
-        );
-        const slice = { ...frame().slice, edges };
-        expect(drawn.some(({ to }) => (1 - to) * 32 < 1)).toBe(true);
-        const stepped = balconies({ ...mansion, slice });
-        expect(stepped.length).toBeGreaterThan(0);
-        for (const { to } of stepped) expect((1 - to) * 32).toBeGreaterThanOrEqual(1);
-      });
-    });
-
     describe("with a section on a raised grid", () => {
       it("follows the section's storeys", () => {
         const slice = { ...frame().slice, grid: { ...grid(6), origin: 1.5 }, foot: 1.5 };
@@ -639,9 +638,24 @@ describe("balconies", () => {
       const runs = balconies({ style: style("stucco") });
       expect(runs.length).toBeGreaterThan(0);
       for (const { from, to } of runs) {
-        expect((from * 32 - 0.16) % 4).toBeCloseTo(0);
-        expect((to * 32 + 0.16) % 4).toBeCloseTo(0);
+        expect((m(from) - 0.16) % 4).toBeCloseTo(0);
+        expect((m(to) + 0.16) % 4).toBeCloseTo(0);
       }
+    });
+
+    describe("with a stepped section beside it", () => {
+      it("keeps a metre off the joint", () => {
+        const plots = [plot(0.1, 0, t(8)), plot(0.1, t(8), t(24)), plot(0.1, t(24), 1)];
+        const stucco = { style: style("stucco"), plots: { plots, joints: [] } };
+        const edges = frame().slice.edges.map((edge, i): Edge =>
+          i === 1 ? { ...edge, kind: "cut" } : edge,
+        );
+        const slice = { ...frame().slice, edges };
+        expect(balconies(stucco).some(({ to }) => (1 - to) * LENGTH < 1)).toBe(true);
+        const stepped = balconies({ ...stucco, slice });
+        expect(stepped.length).toBeGreaterThan(0);
+        for (const { to } of stepped) expect((1 - to) * LENGTH).toBeGreaterThanOrEqual(1);
+      });
     });
   });
 
@@ -657,7 +671,7 @@ describe("balconies", () => {
     });
 
     it("runs the slab along the front", () => {
-      for (const { from, to } of drawn) expect((to - from) * 32).toBeCloseTo(32 - 0.32);
+      for (const { from, to } of drawn) expect((to - from) * LENGTH).toBeCloseTo(SPAN - 0.32);
     });
   });
 });
@@ -797,7 +811,7 @@ describe("projectionQuads", () => {
     );
     expect(fronts.length).toBeGreaterThan(0);
     for (const { corners, uv } of fronts) {
-      expect(uv[0]![0]).toBeCloseTo(corners[0]![0]);
+      expect(uv[0]![0]).toBeCloseTo(corners[0]![0] - WALL_END);
       expect(uv[0]![1]).toBeCloseTo(corners[0]![1]);
     }
   });

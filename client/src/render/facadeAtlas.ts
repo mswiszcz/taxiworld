@@ -63,6 +63,7 @@ export const MIN_BAY_METRES = BAY_METRES * 0.85;
 export const MAX_BAY_METRES = BAY_METRES * 1.15;
 const FACET_MARGIN = 0.25;
 const CROP_SNAP = 0.05;
+export const WALL_END = 0.3;
 type Window = readonly [centre: number, half: number];
 const pair = (half: number): readonly Window[] => [
   [BAY_METRES / 4, half],
@@ -208,7 +209,14 @@ function cropCentre(length: number, row: number): number | undefined {
 export function edgeLayout(ring: readonly Vec2[], i: number): BayLayout {
   const a = ring[i]!;
   const b = ring[(i + 1) % ring.length]!;
-  return bayLayout(Math.hypot(b[0] - a[0], b[1] - a[1]));
+  return wallLayout(Math.hypot(b[0] - a[0], b[1] - a[1]));
+}
+
+export function wallLayout(length: number, row?: number): BayLayout {
+  const layout = bayLayout(length, row);
+  const inset = Math.min(WALL_END, Math.max(0, (length - layout.bays * MIN_BAY_METRES) / 2));
+  if (layout.margin !== 0 || inset < CROP_SNAP) return layout;
+  return { ...layout, width: (length - 2 * inset) / layout.bays, margin: inset };
 }
 
 export function bayLayout(length: number, row?: number): BayLayout {

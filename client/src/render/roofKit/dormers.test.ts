@@ -1,6 +1,6 @@
 import { Color } from "three";
 import { describe, expect, it } from "vitest";
-import type { Quad } from "../buildings/quads.ts";
+import { PLAIN, type Quad } from "../buildings/quads.ts";
 import { ATLAS_ROWS, NO_ATLAS, WALL_SURFACE } from "../facades.ts";
 import type { Vec2 } from "@taxiworld/shared";
 import { plotRoof } from "../buildings/roofPlots.ts";
@@ -54,25 +54,32 @@ describe("dormerFace", () => {
 
   describe("with a straight mansard slope", () => {
     const quads = dormerFace(slope())!;
-    const [left, middle, right] = quads;
+    const [left, middle, crown, right] = quads;
 
     it("aligns the dormers to along0", () => {
-      expect(middle!.corners.slice(0, 2).map(([x]) => x)).toEqual([1, 9]);
+      expect(middle!.corners.map(([x]) => x)).toEqual([1, 9, 9, 1]);
+    });
+
+    it("stops the dormers under the break", () => {
+      expect(middle!.corners.slice(2).map(([, h]) => h)).toEqual([
+        expect.closeTo(14.16),
+        expect.closeTo(14.16),
+      ]);
     });
 
     it("keeps the break line whole", () => {
-      expect(middle!.corners.slice(2).map(([x]) => x)).toEqual([10, 0]);
+      expect(crown!.corners.slice(2).map(([x, h]) => [x, h])).toEqual([
+        [10, 14.4],
+        [0, 14.4],
+      ]);
     });
 
     it("uses the dormer row without ground", () => {
       expect(middle!.facade).toEqual([ATLAS_ROWS.dormer, NO_ATLAS]);
     });
 
-    it("keeps the ends plain", () => {
-      expect([left!.facade, right!.facade]).toEqual([
-        [NO_ATLAS, NO_ATLAS],
-        [NO_ATLAS, NO_ATLAS],
-      ]);
+    it("keeps the rest plain", () => {
+      expect([left, crown, right].map((quad) => quad!.facade)).toEqual([PLAIN, PLAIN, PLAIN]);
     });
 
     it("covers the face exactly", () => {
@@ -80,36 +87,31 @@ describe("dormerFace", () => {
       expect(total).toBeCloseTo(13);
     });
 
-    it("abuts the ends to the dormers", () => {
-      expect(left!.corners[1]).toEqual(middle!.corners[0]);
-      expect(left!.corners[2]).toEqual(middle!.corners[3]);
-      expect(right!.corners[0]).toEqual(middle!.corners[1]);
-      expect(right!.corners[2]).toEqual(middle!.corners[2]);
+    it("abuts the pieces to the dormers", () => {
+      expect(left!.corners.slice(1, 3)).toEqual([middle!.corners[0], middle!.corners[3]]);
+      expect(crown!.corners.slice(0, 2)).toEqual([middle!.corners[3], middle!.corners[2]]);
+      expect([right!.corners[0], right!.corners[3]]).toEqual(middle!.corners.slice(1, 3));
     });
 
     it("starts v at the eave", () => {
       expect(middle!.uv.map(([, v]) => v)).toEqual([
         0,
         0,
-        expect.closeTo(SLANT),
-        expect.closeTo(SLANT),
+        expect.closeTo(0.9 * SLANT),
+        expect.closeTo(0.9 * SLANT),
       ]);
     });
 
     it("runs the uv on across the ends", () => {
       expect(left!.uv[1]).toEqual(middle!.uv[0]);
-      expect(right!.uv[2]).toEqual(middle!.uv[2]);
+      expect(right!.uv[3]).toEqual(middle!.uv[2]);
     });
   });
 
   describe("with a clay mansard", () => {
     it("keeps clay on every piece", () => {
       const quads = dormerFace(slope({ surface: WALL_SURFACE.clay }))!;
-      expect(quads.map(({ surface }) => surface)).toEqual([
-        WALL_SURFACE.clay,
-        WALL_SURFACE.clay,
-        WALL_SURFACE.clay,
-      ]);
+      expect(new Set(quads.map(({ surface }) => surface))).toEqual(new Set([WALL_SURFACE.clay]));
     });
   });
 
@@ -159,7 +161,7 @@ describe("dormerFace", () => {
     const quads = dormerFace(slope({ along0: 0.03 }))!;
 
     it("runs the dormers to the end", () => {
-      expect(quads).toHaveLength(2);
+      expect(quads).toHaveLength(3);
       expect(dormer(quads).corners[0]![0]).toBe(0);
     });
 
@@ -181,11 +183,11 @@ describe("dormerFace", () => {
     const quads = dormerFace(slope({ eave, break: ridge, along0: 0 }))!;
 
     it("keeps the bays under the break", () => {
-      expect(
-        dormer(quads)
-          .corners.slice(0, 2)
-          .map(([x]) => x),
-      ).toEqual([4, 8]);
+      expect(dormer(quads).corners.map(([x]) => x)).toEqual([4, 8, 8, 4]);
+    });
+
+    it("shows no part bay beside a hip", () => {
+      expect(dormer(quads).uv.map(([u]) => u)).toEqual([4, 8, 8, 4]);
     });
 
     it("covers the trapezoid exactly", () => {
