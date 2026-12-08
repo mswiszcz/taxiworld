@@ -1,10 +1,9 @@
-import { Color, SRGBColorSpace } from "three";
+import { Color } from "three";
 import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
 import { SpatialGrid, direction, hash2, signedArea } from "../../cityMath.ts";
 import { BAY_METRES, BAY_WINDOWS, bayEdge, edgeLayout, wallU } from "../../facadeAtlas.ts";
 import {
   ATLAS_ROWS,
-  BRICKS,
   KIND_SURFACE,
   STUCCO_STACK,
   WALL_SURFACE,
@@ -62,10 +61,7 @@ interface Scheme {
 const PROJECTION_DEPTH = 0.45;
 export const BAY_ROOF_RISE = 0.3;
 export const BAY_EAVES = 0.05;
-export const BAY_TONE = 0.135;
-export const BRICK_STEP = 0.12;
 const LEAD = "#5A6272";
-const TONE_SALT = 953;
 const FIRST_FLOOR_REACH = 7.5;
 
 const TERRACE: Scheme = {
@@ -296,30 +292,6 @@ export function bayParts(
   });
 }
 
-export function bayTone(style: FacadeStyle, building: number): Color {
-  const wall = new Color(style.wall);
-  const roll = hash2(building, 0, TONE_SALT);
-  if (KIND_SURFACE[style.kind] === WALL_SURFACE.brick) return brickTint(wall, roll);
-  const { r, g, b } = wall.getRGB(new Color(), SRGBColorSpace);
-  const lighter = roll < 0.5 && Math.max(r, g, b) * (1 + BAY_TONE) <= 1;
-  const scale = lighter ? 1 + BAY_TONE : 1 - BAY_TONE;
-  return new Color().setRGB(r * scale, g * scale, b * scale, SRGBColorSpace);
-}
-
-function colourValue(color: Color): number {
-  const { r, g, b } = color.getRGB(new Color(), SRGBColorSpace);
-  return Math.max(r, g, b);
-}
-
-function brickTint(wall: Color, roll: number): Color {
-  const value = colourValue(wall);
-  const bricks = BRICKS.map((hex) => new Color(hex));
-  const deeper = bricks.filter((brick) => colourValue(brick) <= value * (1 - BRICK_STEP));
-  const lighter = bricks.filter((brick) => colourValue(brick) >= value * (1 + BRICK_STEP));
-  const pool = deeper.length > 0 ? deeper : lighter;
-  return pool[Math.floor(roll * pool.length)] ?? wall.clone().multiplyScalar(1 - BRICK_STEP);
-}
-
 interface EdgeFrame {
   length: number;
   point: (t: number, out: number) => Vec2;
@@ -342,11 +314,11 @@ function roofBase(plan: readonly Vec2[]): Vec2[] {
 }
 
 export function projectionQuads(
-  { ring, grid, owner, building }: Pick<SliceEnvelope, "ring" | "grid" | "owner" | "building">,
+  { ring, grid, owner }: Pick<SliceEnvelope, "ring" | "grid" | "owner">,
   style: FacadeStyle,
   projections: readonly Projection[],
 ): Record<ProjectionKind, Quad[]> {
-  const tone = bayTone(style, building);
+  const wall = new Color(style.wall);
   const bands = storeyBands(style, owner, grid);
   const drawn: Record<ProjectionKind, Quad[]> = { bayWindow: [] };
   for (const projection of projections) {
@@ -379,7 +351,7 @@ export function projectionQuads(
               [q.u, gridUv(grid, top)],
               [p.u, gridUv(grid, top)],
             ],
-            color: tone.clone().multiplyScalar(band?.shade ?? 1),
+            color: wall.clone().multiplyScalar(band?.shade ?? 1),
             facade,
             surface: KIND_SURFACE[style.kind],
           };
@@ -388,7 +360,7 @@ export function projectionQuads(
       const plan = corners.map(({ at }) => at);
       drawn.bayWindow.push(
         ...faces,
-        flat(plan, low, false, tone.clone().multiplyScalar(SOFFIT_SHADE)),
+        flat(plan, low, false, wall.clone().multiplyScalar(SOFFIT_SHADE)),
         ...bayRoof(plan, eaves, style),
       );
     }

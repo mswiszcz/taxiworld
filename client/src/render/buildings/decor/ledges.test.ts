@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Color } from "three";
+import { Color, SRGBColorSpace } from "three";
 import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
 import {
   GOTHIC_STOREY_METRES,
@@ -460,17 +460,21 @@ describe("ledgeColor", () => {
     roofDetail: "none",
   });
 
-  describe("with a painted render wall", () => {
-    it("lifts the wall colour", () => {
-      const wall = new Color("#8FB8D8");
-      expect(ledgeColor(style("townhouse", "#8FB8D8")).getHex()).toBe(
-        wall.multiplyScalar(1.06).getHex(),
+  describe("with a mid-tone render wall", () => {
+    it("steps the wall colour up by 12 %", () => {
+      const wall = new Color("#8FB8D8").getRGB(new Color(), SRGBColorSpace);
+      const ledge = ledgeColor(style("townhouse", "#8FB8D8")).getRGB(new Color(), SRGBColorSpace);
+      expect(Math.max(ledge.r, ledge.g, ledge.b)).toBeCloseTo(
+        1.12 * Math.max(wall.r, wall.g, wall.b),
+        2,
       );
     });
+  });
 
-    it("clamps a white wall at white", () => {
-      const { r, g, b } = ledgeColor(style("stucco", "#FFFFFF"));
-      expect([r, g, b]).toEqual([1, 1, 1]);
+  describe("with a white render wall", () => {
+    it("steps darker rather than clip at white", () => {
+      const ledge = ledgeColor(style("stucco", "#FFFFFF")).getRGB(new Color(), SRGBColorSpace);
+      for (const channel of [ledge.r, ledge.g, ledge.b]) expect(channel).toBeCloseTo(0.88, 2);
     });
   });
 
