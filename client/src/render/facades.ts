@@ -264,7 +264,7 @@ export function facadeStyle(
 ): FacadeStyle {
   const [cx, cy] = ringCentroid(building.footprint);
   const roll = (salt: number) => hash2(cx, cy, salt);
-  const base = kindStyle(building, override ?? facadeKind(building, roll(1), stucco), roll);
+  const base = kindStyle(building, override ?? facadeKind(building, roll, stucco), roll);
   const style =
     base.kind === "gothic" ? base : { ...base, wall: jitterWall(base.wall, roll(10), roll(11)) };
   if (style.roofShape === "pitched") return { ...style, roof: pick(TILE_ROOFS, roll(3)) };
@@ -378,10 +378,14 @@ function roofShape(unit: number, pitched: number, mansard: number): RoofShape {
   return unit < pitched ? "pitched" : unit < mansard ? "mansard" : "flat";
 }
 
-function facadeKind(building: Building, unit: number, stucco?: boolean): FacadeKind {
-  const kind = rolledKind(building, unit);
+function facadeKind(
+  building: Building,
+  roll: (salt: number) => number,
+  stucco?: boolean,
+): FacadeKind {
+  const kind = rolledKind(building, roll(1));
   if (stucco === undefined) return kind;
-  if (stucco) return kind === "townhouse" ? "stucco" : kind;
+  if (stucco) return kind === "townhouse" && roll(2) >= shopChance(kind) ? "stucco" : kind;
   return kind === "stucco" ? "townhouse" : kind;
 }
 

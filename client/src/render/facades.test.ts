@@ -122,20 +122,23 @@ describe("facadeStyle", () => {
   });
 
   describe("with the stucco quarter", () => {
-    const kinds = (stucco: boolean) =>
-      new Set(
-        Array.from(
-          { length: 60 },
-          (_, i) => facadeStyle(block(i * 37, i * 11, 12, 12), undefined, stucco).kind,
-        ),
+    const styles = (stucco: boolean) =>
+      Array.from({ length: 300 }, (_, i) =>
+        facadeStyle(block(i * 37, i * 11, 12, 12), undefined, stucco),
       );
 
-    it("paints the west terraces stucco", () => {
-      expect(kinds(true)).not.toContain("townhouse");
+    it("renders the west's houses in stucco", () => {
+      const houses = styles(true).filter((style) => !style.shops);
+      expect(houses.map((style) => style.kind)).not.toContain("townhouse");
+    });
+
+    it("keeps west shop terraces in brick", () => {
+      const shops = styles(true).filter((style) => style.shops);
+      expect(shops.map((style) => style.kind)).toContain("townhouse");
     });
 
     it("keeps stucco out of the east", () => {
-      expect(kinds(false)).not.toContain("stucco");
+      expect(styles(false).map((style) => style.kind)).not.toContain("stucco");
     });
 
     it("stacks most stucco terraces", () => {
