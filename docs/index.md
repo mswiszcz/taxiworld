@@ -37,6 +37,7 @@ Multiplayer arcade taxi game in the browser, set in real cities generated from O
 - [[Distribution Platforms]] — where else to ship: ranked portals, the Poki exclusivity decision, and what each new portal needs.
 - [[Local Setup]] — running the stack locally.
 - [[Remote Offload]] — run the gate, headless captures and browser e2e on the homelab box.
+- [[Test Suite]] — vitest projects (`client`, `city`), local runs with `test:related`, the local worker cap and measured suite times.
 
 ## Art
 
