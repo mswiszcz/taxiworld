@@ -55,6 +55,11 @@ const bareAvenue: Road = {
 
 const isTree = (item: { kind: string }) => item.kind.startsWith("tree");
 
+const terraces = (front: number): Building[] => [
+  { height: 10, base: 0, footprint: square(0, front, 600) },
+  { height: 10, base: 0, footprint: square(0, -front - 600, 600) },
+];
+
 describe("scatterStreetLife", () => {
   describe("with a major road", () => {
     const items = scatterStreetLife({ ...emptyScatterCity, roads: [avenue] }, openWorld);
@@ -108,7 +113,11 @@ describe("scatterStreetLife", () => {
     it("lines wide pavements with props", () => {
       const props = shopSide(15);
       expect(props.length).toBeGreaterThan(10);
-      for (const { position } of props) expect(position[1]).toBeCloseTo(13.7, 1);
+      for (const { kind, position } of props) {
+        expect(kind === "bench" ? [7.4, 14.4] : [7.5, 13.7]).toContainEqual(
+          Number(position[1].toFixed(1)),
+        );
+      }
     });
 
     it("leaves narrow pavements clear", () => {
@@ -139,13 +148,48 @@ describe("scatterStreetLife", () => {
       );
       const inner = items.filter(({ position: [x, y] }) => x > 10 && x < 90 && y > 10 && y < 90);
       expect(inner.length).toBeGreaterThan(5);
-      expect(new Set(inner.map((item) => item.kind)).has("bench")).toBe(true);
+    });
+
+    it("keeps its benches to the edges", () => {
+      const plaza = square(0, 0, 100);
+      const benches = scatterStreetLife(
+        { ...emptyScatterCity, areas: [{ kind: "plaza", polygon: plaza }] },
+        openWorld,
+      ).filter((item) => item.kind === "bench");
+      expect(benches.length).toBeGreaterThan(3);
+      for (const { position } of benches) {
+        expect(Math.min(...position, ...position.map((v) => 100 - v))).toBeCloseTo(1.2);
+      }
+    });
+  });
+
+  describe("with a terrain step across a park", () => {
+    const park = { kind: "park" as const, polygon: square(0, 0, 100) };
+    const stepped = scatterStreetLife(
+      { ...emptyScatterCity, areas: [park] },
+      { ...openWorld, heightAt: (x) => (x > 50 ? 3 : 0) },
+    );
+
+    it("plants both sides", () => {
+      expect(stepped.some(({ position }) => position[0] < 45)).toBe(true);
+      expect(stepped.some(({ position }) => position[0] > 55)).toBe(true);
+    });
+
+    it("stands nothing across the step", () => {
+      const flat = scatterStreetLife({ ...emptyScatterCity, areas: [park] }, openWorld);
+      const across = (items: ScatterItem[]) =>
+        items.filter(({ position }) => Math.abs(position[0] - 50) < 0.3);
+      expect(across(flat).length).toBeGreaterThan(0);
+      expect(across(stepped)).toEqual([]);
     });
   });
 
   describe("with a street not picked as tree-lined", () => {
     it("leaves its pavements without trees", () => {
-      const items = scatterStreetLife({ ...emptyScatterCity, roads: [bareAvenue] }, openWorld);
+      const items = scatterStreetLife(
+        { ...emptyScatterCity, roads: [bareAvenue], buildings: terraces(12) },
+        openWorld,
+      );
       expect(items.filter(isTree)).toEqual([]);
     });
   });
@@ -504,9 +548,12 @@ describe("plants", () => {
     });
   });
 
-  describe("with a bare street", () => {
+  describe("with a built-up street", () => {
     it("plants no bushes or hedges", () => {
-      const items = scatterStreetLife({ ...emptyScatterCity, roads: [avenue] }, openWorld);
+      const items = scatterStreetLife(
+        { ...emptyScatterCity, roads: [avenue], buildings: terraces(12) },
+        openWorld,
+      );
       expect(items.filter((item) => ["bush", "hedge"].includes(item.kind))).toEqual([]);
     });
   });

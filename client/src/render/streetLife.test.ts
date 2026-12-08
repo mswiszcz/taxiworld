@@ -26,6 +26,21 @@ function geometry(vertices: number): BufferGeometry {
   return result;
 }
 
+const BENCH_FEET: readonly [number, number, number][] = [
+  [-0.45, 0, -1.26],
+  [0.45, 0, -1.26],
+  [-0.45, 0, 1.26],
+  [0.45, 0, 1.26],
+  [-0.4, 1.3, 2.4],
+  [0.4, 1.3, -2.4],
+];
+
+function benchGeometry(): BufferGeometry {
+  const result = geometry(BENCH_FEET.length);
+  BENCH_FEET.forEach(([x, y, z], i) => result.getAttribute("position").setXYZ(i, x, y, z));
+  return result;
+}
+
 const NEAR = 30;
 const FAR = 9;
 const models = new Map<string, BakedModel>([
@@ -34,6 +49,7 @@ const models = new Map<string, BakedModel>([
   ["lamp_post", { solid: geometry(12), glow: geometry(6) }],
   ["traffic_light", { solid: geometry(21), glow: undefined }],
   ["grass_clump", { solid: geometry(6), glow: undefined }],
+  ["bench", { solid: benchGeometry(), glow: undefined }],
   ["signal_red", { solid: undefined, glow: geometry(3) }],
   ["signal_amber", { solid: undefined, glow: geometry(4) }],
   ["signal_green", { solid: undefined, glow: geometry(5) }],
@@ -56,8 +72,13 @@ function drawn(mesh: BatchedMesh, id: number): number {
   return mesh.getGeometryRangeAt(mesh.getGeometryIdAt(id)).vertexCount;
 }
 
-function build(items: readonly ScatterItem[], lodDistance = 80, radius = 300) {
-  const life = new StreetLife(items, models, atlases, () => 0, {
+function build(
+  items: readonly ScatterItem[],
+  lodDistance = 80,
+  radius = 300,
+  groundAt: (x: number, y: number) => number = () => 0,
+) {
+  const life = new StreetLife(items, models, atlases, groundAt, {
     radius,
     shadows: false,
     lodDistance,
@@ -74,6 +95,33 @@ function build(items: readonly ScatterItem[], lodDistance = 80, radius = 300) {
 const eye = (distance: number) => new Vector3(0, 0, -distance);
 
 describe("StreetLife", () => {
+  describe("with benches on a slope", () => {
+    const slope = (x: number, y: number) => 0.08 * x + 0.12 * y;
+    const benches: ScatterItem[] = [0, 0.7, Math.PI / 2, 2.5, Math.PI].map((heading, k) => ({
+      kind: "bench",
+      position: [k * 10, 5],
+      heading,
+    }));
+    const { solid } = build(benches, 80, 300, slope);
+    const feet = (id: number) => {
+      const matrix = solid.getMatrixAt(id, new Matrix4());
+      return BENCH_FEET.slice(0, 4).map(([x, y, z]) => {
+        const foot = new Vector3(x, y, z).applyMatrix4(matrix);
+        return foot.y - slope(foot.x, -foot.z);
+      });
+    };
+
+    it("never lets a foot float", () => {
+      for (let id = 0; id < benches.length; id++) {
+        for (const lift of feet(id)) expect(lift).toBeLessThanOrEqual(1e-6);
+      }
+    });
+
+    it("stands each on its lowest foot", () => {
+      for (let id = 0; id < benches.length; id++) expect(Math.max(...feet(id))).toBeCloseTo(0, 6);
+    });
+  });
+
   describe("with a tree and a traffic light", () => {
     const light: ScatterItem = { kind: "traffic_light", position: [6, 0], heading: 0 };
 

@@ -10,9 +10,9 @@ const FOUNTAIN_KEEPOUT = 9;
 export function placeStreetLife(
   city: ScatterCity,
   plan: Pick<LandmarkPlan, "models">,
-  world: Pick<CollisionWorld, "isBlocked" | "isInWater">,
+  world: Pick<CollisionWorld, "isBlocked" | "isInWater" | "terrainHeight">,
   shut: ShutZones,
-  geometry: Pick<CityGeometry, "crossings" | "shops">,
+  geometry: Pick<CityGeometry, "crossings" | "shops" | "trims">,
   density: number,
   dressed: boolean,
 ): ScatterItem[] {
@@ -29,11 +29,15 @@ export function placeStreetLife(
       isFree: (x, y, r) =>
         !world.isBlocked(x, y, r) && !world.isInWater(x, y) && !shut.contains(x, y, r),
       isWater: (x, y) => world.isInWater(x, y),
+      heightAt: (x, y) => world.terrainHeight(x, y),
     },
     density,
     keepouts,
     geometry.crossings,
     geometry.shops,
     dressed,
+    geometry.trims.flatMap(({ piece, x, y }) =>
+      piece === "trim_portico" ? [[x, y] as const] : [],
+    ),
   );
 }

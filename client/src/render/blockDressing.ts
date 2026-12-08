@@ -120,21 +120,18 @@ function dressShop(site: DressingSite, shop: ShopSite, density: number): void {
   }
 }
 
-const LANDING_RADIUS = 2.4;
+export const LANDING_RADIUS = 2.4;
 const LANDING_REACH = 1.5;
 
-function keepZebraLandingsClear(site: DressingSite, crossings: readonly ZebraCrossing[]) {
-  for (const { centre, tangent, kerbs, bridge } of crossings) {
-    if (bridge) continue;
-    kerbs.forEach((kerb, index) => {
-      const lateral = kerb + (index === 0 ? -1 : 1) * LANDING_REACH;
-      site.reserve(
-        [centre[0] - tangent[1] * lateral, centre[1] + tangent[0] * lateral],
-        LANDING_RADIUS,
-      );
-    });
-  }
-}
+export const zebraLandings = (crossings: readonly ZebraCrossing[]): Vec2[] =>
+  crossings.flatMap(({ centre, tangent, kerbs, bridge }) =>
+    bridge
+      ? []
+      : kerbs.map((kerb, index): Vec2 => {
+          const lateral = kerb + (index === 0 ? -1 : 1) * LANDING_REACH;
+          return [centre[0] - tangent[1] * lateral, centre[1] + tangent[0] * lateral];
+        }),
+  );
 
 export function dressShops(
   site: DressingSite,
@@ -142,7 +139,7 @@ export function dressShops(
   crossings: readonly ZebraCrossing[],
   density: number,
 ): void {
-  keepZebraLandingsClear(site, crossings);
+  for (const landing of zebraLandings(crossings)) site.reserve(landing, LANDING_RADIUS);
   for (const shop of shops) dressShop(site, shop, density);
 }
 
@@ -197,7 +194,7 @@ const EMBANKMENT_STEP = 4;
 const EMBANKMENT_START = 6;
 const EMBANKMENT_REACH = 14;
 const EMBANKMENT_MIN_WALK = 4.8;
-const EMBANKMENT_BENCH_SETBACK = 1;
+const EMBANKMENT_BENCH_SETBACK = 0.7;
 const EMBANKMENT_KEEP = 0.9;
 const EMBANKMENT_SALT = 74;
 
@@ -229,7 +226,7 @@ export function dressEmbankment(site: DressingSite, road: Road, density: number)
         {
           kind: "bench",
           position: [bench.x, bench.y],
-          heading: Math.atan2(bench.tx * side, -bench.ty * side),
+          heading: toRoad(bench.tx, bench.ty),
         },
       ]);
     }
