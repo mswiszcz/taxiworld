@@ -13,9 +13,10 @@ import {
 import { checkPieces } from "../check.ts";
 import { drawCity } from "../checkCity.ts";
 import { OVERHANG_LIMIT } from "../checkStore.ts";
+import { BAY_WINDOWS } from "../../facadeAtlas.ts";
+import { PILASTER_WIDTH, type Plot, type SlicePlots } from "../plots.ts";
 import { roofEnvelope, type Edge } from "../envelope.ts";
 import type { EdgeExposure, Stretch } from "../exposure.ts";
-import type { Plot, SlicePlots } from "../plots.ts";
 import type { Span } from "../quads.ts";
 import type { StoreyGrid } from "../storeys.ts";
 import type { KeepOut } from "./ledges.ts";
@@ -112,6 +113,12 @@ function frame(overrides: Partial<ProjectionFrame> & { rows?: number } = {}): Pr
 const plan = (overrides?: Parameters<typeof frame>[0], set: ProjectionSet = "all") =>
   planProjections(frame(overrides), set).projections;
 
+const baysOf = (projections: readonly Projection[]) =>
+  projections.filter(({ kind }) => kind === "bayWindow");
+
+const bays = (overrides?: Parameters<typeof frame>[0], set: ProjectionSet = "all") =>
+  baysOf(plan(overrides, set));
+
 const plotted = (projections: readonly Projection[], count: number) =>
   Array.from({ length: count }, (_, p) =>
     projections.some(({ from }) => from >= p / count && from < (p + 1) / count),
@@ -126,7 +133,7 @@ const kinds = (projections: readonly Projection[]) => projections.map(({ kind })
 
 describe("planProjections", () => {
   describe("with a plotted brick terrace", () => {
-    const projections = plan();
+    const projections = bays();
 
     it("puts bay windows on the street wall", () => {
       expect(projections.length).toBeGreaterThan(0);
@@ -158,13 +165,13 @@ describe("planProjections", () => {
     });
 
     it("draws the same bays every time", () => {
-      expect(plan()).toEqual(projections);
+      expect(bays()).toEqual(projections);
     });
   });
 
   describe("when the last slice ended on two bays", () => {
     it("carries the run on", () => {
-      const run = plan({ recent: ["bays", "bays"] });
+      const run = bays({ recent: ["bays", "bays"] });
       expect(plotted(run, 4)).toEqual([false, true, true, false]);
     });
   });
@@ -180,13 +187,13 @@ describe("planProjections", () => {
     [16, 2],
   ])("with a %s m plot", (width, count) => {
     it(`draws ${count} bay windows`, () => {
-      expect(plan({ plots: plotsOf(width) })).toHaveLength(count);
+      expect(bays({ plots: plotsOf(width) })).toHaveLength(count);
     });
   });
 
   describe("with a three-bay plot", () => {
     it("centres its bay", () => {
-      const [bay] = plan({ plots: plotsOf(12) });
+      const [bay] = bays({ plots: plotsOf(12) });
       expect(((bay!.from + bay!.to) / 2) * 32).toBeCloseTo(6);
     });
   });
@@ -194,7 +201,7 @@ describe("planProjections", () => {
   describe("with shops below", () => {
     it("starts on the shelf over the shop floor", () => {
       const slice = { ...frame().slice, grid: grid(3, 4.2) };
-      const projections = plan({ slice });
+      const projections = bays({ slice });
       expect(projections.length).toBeGreaterThan(0);
       for (const { low, high } of projections) {
         expect(low).toBeCloseTo(4.2 + RISE);
@@ -205,7 +212,7 @@ describe("planProjections", () => {
 
   describe("with three storeys", () => {
     it("keeps the bay to the first floor", () => {
-      for (const { high } of plan({ rows: 3 })) expect(high).toBeCloseTo(7);
+      for (const { high } of bays({ rows: 3 })) expect(high).toBeCloseTo(7);
     });
   });
 
@@ -259,7 +266,7 @@ describe("planProjections", () => {
             }
           : edge,
       );
-      const projections = plan({ exposure });
+      const projections = bays({ exposure });
       expect(projections.length).toBeGreaterThan(0);
       for (const { from } of projections) expect(from).toBeGreaterThanOrEqual(0.5);
     });
@@ -267,7 +274,7 @@ describe("planProjections", () => {
 
   describe("with a wall ad", () => {
     it("keeps off it", () => {
-      const ad: KeepOut = { edge: 0, from: 0, to: 1, low: 5, high: 8 };
+      const ad: KeepOut = { edge: 0, from: 0, to: 1, low: 3, high: 8 };
       expect(plan({ keepOuts: [ad] })).toEqual([]);
     });
   });
@@ -299,7 +306,7 @@ describe("planProjections", () => {
 
   describe("with a shallow neighbour beside a bay", () => {
     it("drops that bay", () => {
-      const [bay, ...rest] = plan();
+      const [bay, ...rest] = bays();
       const x = bay!.from * 32;
       const other: Vec2[] = [
         [x - 5, -0.3],
@@ -307,11 +314,11 @@ describe("planProjections", () => {
         [x + 0.2, -0.01],
         [x - 5, -0.01],
       ];
-      expect(plan({ footprints: { near: () => new Set([other]) } })).toEqual(rest);
+      expect(bays({ footprints: { near: () => new Set([other]) } })).toEqual(rest);
     });
   });
 
-  describe.each(["civic", "office", "glass", "gothic"] as const)("with a %s front", (kind) => {
+  describe.each(["civic", "gothic", "glass"] as const)("with a %s front", (kind) => {
     it("draws none", () => {
       expect(plan({ style: style(kind) })).toEqual([]);
     });
@@ -336,9 +343,11 @@ describe("planProjections", () => {
       expect(kinds(plan(stucco))).toContain("balcony");
     });
 
-    it("leaves balconies to a baked stack", () => {
+    it("leaves the first floor to a baked stack", () => {
       const stack = { style: { ...style("stucco"), windows: STUCCO_STACK } };
-      expect(kinds(plan(stack))).not.toContain("balcony");
+      const balconies = plan(stack).filter(({ kind }) => kind === "balcony");
+      expect(balconies.length).toBeGreaterThan(0);
+      for (const { low } of balconies) expect(low).toBeCloseTo(7 + RISE);
     });
 
     it("runs the balcony along its plot", () => {
@@ -348,8 +357,7 @@ describe("planProjections", () => {
 
     describe("with the phone profile", () => {
       it("keeps the same bay windows", () => {
-        const full = plan(stucco).filter(({ kind }) => kind === "bayWindow");
-        expect(plan(stucco, "bays")).toEqual(full);
+        expect(bays(stucco, "few")).toEqual(bays(stucco));
       });
     });
   });
@@ -365,6 +373,193 @@ describe("planProjections", () => {
       });
       expect(fronts.some((projections) => projections.length > 0)).toBe(true);
       expect(fronts.some((projections) => projections.length === 0)).toBe(true);
+    });
+  });
+});
+
+type Balcony = Extract<Projection, { kind: "balcony" }>;
+
+const balconiesOf = (projections: readonly Projection[]) =>
+  projections.filter((projection): projection is Balcony => projection.kind === "balcony");
+
+const balconies = (overrides?: Parameters<typeof frame>[0], set: ProjectionSet = "all") =>
+  balconiesOf(plan(overrides, set));
+
+const openings = (row: number) =>
+  Array.from({ length: 8 }, (_, k) =>
+    (BAY_WINDOWS[row] ?? []).map(([c, half]): Span => [4 * k + c - half, 4 * k + c + half]),
+  ).flat();
+
+const inside = (u: number, [from, to]: Span) => u > from + 1e-6 && u < to - 1e-6;
+
+const floorsOf = (drawn: readonly Balcony[], origin = 0) =>
+  [...new Set(drawn.map(({ low }) => Math.round((low - origin - RISE) / 3.5)))].sort();
+
+const mansion = {
+  style: { ...style("brick"), windows: ATLAS_ROWS.mansion },
+  rows: 6,
+  plots: { plots: [plot(0.1, 0, 0.5), plot(0.1, 0.5, 1)], joints: [] },
+};
+
+const office = {
+  style: { ...style("office"), windows: ATLAS_ROWS.office },
+  rows: 6,
+  plots: { plots: [plot(0.1, 0, 1)], joints: [] },
+};
+
+const stack = { style: { ...style("stucco"), windows: STUCCO_STACK } };
+
+describe("balconies", () => {
+  describe.each([
+    ["a brick terrace", {}, ATLAS_ROWS.sash],
+    ["a mansion block", mansion, ATLAS_ROWS.mansion],
+    ["a stucco terrace", { style: style("stucco") }, ATLAS_ROWS.sash],
+    ["a baked stucco stack", stack, ATLAS_ROWS.classical],
+  ] as const)("with %s", (_, overrides, row) => {
+    const drawn = balconies(overrides);
+
+    it("draws some", () => {
+      expect(drawn.length).toBeGreaterThan(0);
+    });
+
+    it("keeps its ends off the windows", () => {
+      for (const { from, to } of drawn)
+        for (const window of openings(row)) {
+          expect(inside(from * 32, window)).toBe(false);
+          expect(inside(to * 32, window)).toBe(false);
+        }
+    });
+
+    it("fronts at least one window", () => {
+      for (const { from, to } of drawn)
+        expect(
+          openings(row).some(([w0, w1]) => from * 32 <= w0 + 1e-6 && w1 <= to * 32 + 1e-6),
+        ).toBe(true);
+    });
+
+    it("keeps clear of the plot pilasters", () => {
+      for (const { from, to } of drawn)
+        for (const joint of [0, 8, 16, 24, 32]) {
+          expect(Math.abs(from * 32 - joint)).toBeGreaterThan(PILASTER_WIDTH / 2);
+          expect(Math.abs(to * 32 - joint)).toBeGreaterThan(PILASTER_WIDTH / 2);
+        }
+    });
+
+    it("keeps off the bay windows", () => {
+      const all = plan(overrides);
+      for (const balcony of balconiesOf(all))
+        for (const bay of baysOf(all))
+          expect(
+            bay.to <= balcony.from ||
+              bay.from >= balcony.to ||
+              bay.high <= balcony.low ||
+              bay.low >= balcony.high,
+          ).toBe(true);
+    });
+
+    it("hangs iron rails", () => {
+      for (const { railing } of drawn) expect(railing).toBe("iron");
+    });
+  });
+
+  describe("with a brick terrace", () => {
+    const drawn = balconies();
+
+    it("puts shallow ones on the first floor", () => {
+      for (const { low, depth } of drawn) {
+        expect(low).toBeCloseTo(3.5 + RISE);
+        expect(depth).toBeLessThan(DEPTH);
+      }
+    });
+
+    it("keeps off the portico", () => {
+      const door: Span = [(17 - 1.1) / 32, (17 + 1.1) / 32];
+      expect(drawn.some(({ from }) => from >= 0.5 && from < 0.75)).toBe(true);
+      for (const { from, to } of drawn) expect(to <= door[0] || from >= door[1]).toBe(true);
+    });
+
+    describe("with shops below", () => {
+      it("starts over the shop fascia", () => {
+        const slice = { ...frame().slice, grid: grid(3, 4.2) };
+        const shopped = balconies({ slice, style: { ...style("brick"), shops: true } });
+        expect(shopped.length).toBeGreaterThan(0);
+        for (const { low } of shopped) expect(low).toBeCloseTo(4.2 + RISE);
+      });
+    });
+  });
+
+  describe("with a mansion block", () => {
+    const drawn = balconies(mansion);
+
+    it("stacks them up to the floor below the top", () => {
+      expect(floorsOf(drawn)).toEqual([1, 2, 3, 4]);
+    });
+
+    it("takes every other bay", () => {
+      const bayIndex = drawn.map(({ from }) => Math.floor(from * 8));
+      expect(new Set(bayIndex.map((k) => k % 2)).size).toBe(1);
+      expect(new Set(bayIndex).size).toBe(4);
+    });
+
+    describe("with the phone profile", () => {
+      it("keeps the two lowest floors", () => {
+        expect(floorsOf(balconies(mansion, "few"))).toEqual([1, 2]);
+      });
+    });
+
+    describe("with a stepped section beside it", () => {
+      it("keeps a metre off the joint", () => {
+        const edges = frame().slice.edges.map((edge, i): Edge =>
+          i === 1 ? { ...edge, kind: "cut" } : edge,
+        );
+        const slice = { ...frame().slice, edges };
+        expect(drawn.some(({ to }) => (1 - to) * 32 < 1)).toBe(true);
+        const stepped = balconies({ ...mansion, slice });
+        expect(stepped.length).toBeGreaterThan(0);
+        for (const { to } of stepped) expect((1 - to) * 32).toBeGreaterThanOrEqual(1);
+      });
+    });
+
+    describe("with a section on a raised grid", () => {
+      it("follows the section's storeys", () => {
+        const slice = { ...frame().slice, grid: { ...grid(6), origin: 1.5 }, foot: 1.5 };
+        const raised = balconies({ ...mansion, slice });
+        expect(raised).toHaveLength(drawn.length);
+        raised.forEach(({ low }, k) => expect(low - 1.5).toBeCloseTo(drawn[k]!.low));
+      });
+    });
+
+    describe("with a pavement too narrow for it", () => {
+      it("draws none", () => {
+        expect(balconies({ ...mansion, roads: { near: () => true } })).toEqual([]);
+      });
+    });
+  });
+
+  describe("with a stucco terrace", () => {
+    it("ends each run on a pier", () => {
+      const runs = balconies({ style: style("stucco") });
+      expect(runs.length).toBeGreaterThan(0);
+      for (const { from, to } of runs) {
+        expect((from * 32 - 0.16) % 4).toBeCloseTo(0);
+        expect((to * 32 + 0.16) % 4).toBeCloseTo(0);
+      }
+    });
+  });
+
+  describe("with an office block", () => {
+    const drawn = balconies(office);
+
+    it("lays slabs on the upper floors", () => {
+      expect(floorsOf(drawn)).toEqual([2, 3, 4]);
+    });
+
+    it("fits solid rails", () => {
+      for (const { railing } of drawn) expect(railing).toBe("solid");
+    });
+
+    it("runs the slab along the front", () => {
+      for (const { from, to } of drawn) expect((to - from) * 32).toBeCloseTo(32 - 0.32);
     });
   });
 });
@@ -387,6 +582,30 @@ describe("projectionQuads", () => {
     expect(balconies).toBeGreaterThan(0);
     expect(count(drawn.bayWindow) / bays).toBeLessThanOrEqual(150);
     expect(count(drawn.balcony) / balconies).toBeLessThanOrEqual(150);
+  });
+
+  describe.each([
+    ["a mansion block", mansion, 6],
+    ["an office block", office, 6],
+  ] as const)("with %s", (_, overrides, rows) => {
+    const own = balconies(overrides);
+    const quads = projectionQuads(
+      { ring: RING, grid: grid(rows), owner: "city" },
+      overrides.style,
+      own,
+    ).balcony;
+
+    it("keeps each balcony under 150 triangles", () => {
+      const count = quads.reduce((sum, { corners }) => sum + triangles(corners.length), 0);
+      expect(own.length).toBeGreaterThan(0);
+      expect(count / own.length).toBeLessThanOrEqual(150);
+    });
+
+    it("projects no further than its depth", () => {
+      for (const { corners } of quads)
+        for (const [x, , z] of corners)
+          expect(distanceToSegment(x, -z, RING[0]!, RING[1]!)).toBeLessThanOrEqual(DEPTH + 1e-9);
+    });
   });
 
   it("projects no further than its depth", () => {
@@ -553,6 +772,79 @@ describe("projections in a drawn terrace", () => {
       expect(of("bayWindow", "low")).toEqual([]);
       expect(of("balcony", "low")).toEqual([]);
     });
+  });
+});
+
+describe.each([
+  ["mansion block", 21, (s: FacadeStyle) => s.windows === ATLAS_ROWS.mansion],
+  ["stucco stack", 15, (s: FacadeStyle) => s.windows === STUCCO_STACK],
+  ["office tower", 45, (s: FacadeStyle) => s.kind === "office"],
+] as const)("balconies on a drawn %s", (_, height, wanted) => {
+  const footprint = (offset: number): Vec2[] => [
+    [offset, 10],
+    [offset + 40, 10],
+    [offset + 40, 22],
+    [offset, 22],
+  ];
+  const flat = {
+    surfaceHeight: () => 0,
+    terrainHeight: () => 0,
+    deckHeight: () => 0,
+    waterLevel: () => 0,
+  };
+  const drawing = (profile: keyof typeof CITY_QUALITY) =>
+    Array.from({ length: 400 }, (_, k) => k * 61)
+      .map((offset) => {
+        const building: Building = { height, base: 0, footprint: footprint(offset) };
+        const road: Road = {
+          kind: "minor",
+          width: 8,
+          bridge: false,
+          points: [
+            [offset - 20, 4],
+            [offset + 60, 4],
+          ],
+        };
+        return { building, road };
+      })
+      .filter(({ building }) => wanted(facadeStyle(building)))
+      .map(({ building, road }) =>
+        drawCity({ buildings: [building], roads: [road] }, flat, {
+          detail: CITY_QUALITY[profile].detail,
+        }),
+      )
+      .find((drawn) => drawn.pieces.some(({ kind }) => kind === "balcony"))!;
+  const desktop = drawing("desktop");
+
+  it("draws balconies", () => {
+    expect(desktop).toBeDefined();
+  });
+
+  it("passes the building checks", () => {
+    expect(checkPieces(desktop)).toEqual([]);
+  });
+
+  it("hangs every balcony on its own wall", () => {
+    const points = (kind: PieceKind) =>
+      desktop.pieces
+        .filter((piece) => piece.kind === kind)
+        .flatMap(({ geometry }) => {
+          const position = geometry.getAttribute("position");
+          return Array.from({ length: position.count }, (_, i): [number, number, number] => [
+            position.getX(i),
+            -position.getZ(i),
+            position.getY(i),
+          ]);
+        });
+    const top = Math.max(...points("body").map(([, , h]) => h));
+    const ring = footprint(Math.min(...points("body").map(([x]) => x)));
+    for (const [x, y, h] of points("balcony")) {
+      const reach = Math.min(
+        ...ring.map((a, i) => distanceToSegment(x, y, a, ring[(i + 1) % ring.length]!)),
+      );
+      expect(reach).toBeLessThanOrEqual(DEPTH + 1e-6);
+      expect(h).toBeLessThan(top);
+    }
   });
 });
 

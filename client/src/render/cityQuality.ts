@@ -38,7 +38,7 @@ export const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
       roofDetail: false,
       chimneys: 0.2,
       dormers: true,
-      projections: "bays",
+      projections: "few",
       roadSpan: 3.5,
       waterfront: "full",
       trims: true,
