@@ -135,7 +135,6 @@ const between = (range: readonly [number, number], t: number): number =>
 export class ChunkPool {
   readonly mesh: InstancedMesh;
   private readonly capacity: number;
-  admit: () => boolean = () => true;
   private readonly state: Float32Array;
   private readonly colors: Color[] = [];
   private alive = 0;
@@ -191,7 +190,6 @@ export class ChunkPool {
   }
 
   emit(chunks: readonly Chunk[], floor: number): void {
-    if (!this.admit()) return;
     this.mesh.visible = true;
     for (const chunk of chunks) {
       const slot = this.alive < this.capacity ? this.alive++ : this.recycle();

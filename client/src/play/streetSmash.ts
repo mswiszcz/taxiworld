@@ -13,7 +13,6 @@ import {
 import type { CrunchKind, Sound } from "../audio/sound.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { ChunkPool } from "../render/chunks.ts";
-import type { Particles } from "../render/particles.ts";
 import type { Smasher } from "../render/propHits.ts";
 import {
   AD_BREAK_RECIPES,
@@ -87,7 +86,6 @@ export interface StreetSmashDeps {
   sound: Sound;
   words: ComicWords;
   effects: () => CabEffects | undefined;
-  particles: Particles;
   shake: (amount: number) => void;
   chunks: ChunkPool;
   vfx: number;

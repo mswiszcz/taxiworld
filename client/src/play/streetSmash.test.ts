@@ -3,7 +3,6 @@ import { Texture, Vector3 } from "three";
 import { adSlotProp, isTrafficBus, type AdSlot } from "@taxiworld/shared";
 import type { Sound } from "../audio/sound.ts";
 import { ChunkPool } from "../render/chunks.ts";
-import type { Particles } from "../render/particles.ts";
 import { SCATTER_KINDS, type ScatterItem } from "../render/scatter.ts";
 import { BREAK_RECIPES, DEBRIS_LEAD, SMASHABLE_BREAKS, type Chunk } from "../render/shatter.ts";
 import { SMASHABLE_MODELS } from "../render/smashables.ts";
@@ -48,7 +47,6 @@ function smashRig(groundAt: (x: number, y: number) => number = () => 0, items: S
   const setBroken = vi.fn();
   const setGrowth = vi.fn();
   const hit = vi.fn();
-  const burst = vi.fn();
   const crunch = vi.fn();
   const shake = vi.fn();
   const debrisPuff = vi.fn();
@@ -65,21 +63,19 @@ function smashRig(groundAt: (x: number, y: number) => number = () => 0, items: S
     sound: { crunch } as unknown as Sound,
     words: { hit } as unknown as ComicWords,
     effects: () => ({ debrisPuff }) as unknown as CabEffects,
-    particles: { burst } as unknown as Particles,
     shake,
     chunks,
     vfx: 1,
   });
-  return { smash, chunks, hit, burst, crunch, shake, debrisPuff, setBroken, setGrowth };
+  return { smash, chunks, hit, crunch, shake, debrisPuff, setBroken, setGrowth };
 }
 
 describe("StreetSmash.shatterSlot", () => {
   describe("with the culprit's own cab", () => {
-    it("throws chunks and no burst", () => {
-      const { smash, burst } = smashRig();
+    it("throws chunks", () => {
+      const { smash } = smashRig();
       smash.shatterSlot(billboard, [cabAt(-1)], 0, listener);
       expect(smash.shards.count).toBeGreaterThan(20);
-      expect(burst).not.toHaveBeenCalled();
     });
 
     it("pops a smash word at the slot", () => {
@@ -139,10 +135,10 @@ describe("StreetSmash.shatterSlot", () => {
 
   describe("with a wall mural", () => {
     it("does nothing", () => {
-      const { smash, hit, burst } = smashRig();
+      const { smash, hit } = smashRig();
       smash.shatterSlot(wall, [cabAt(-1)], 0, listener);
       expect(smash.shards.count).toBe(0);
-      expect([hit, burst].every((spy) => spy.mock.calls.length === 0)).toBe(true);
+      expect(hit).not.toHaveBeenCalled();
     });
   });
 });
@@ -200,10 +196,6 @@ describe("StreetSmash street props", () => {
       expect(thrown.length).toBeGreaterThan(0);
       expect(thrown.every((chunk) => recipe.has(chunk.color as string))).toBe(true);
     });
-
-    it("bursts no particles", () => {
-      expect(smashed(kind).burst).not.toHaveBeenCalled();
-    });
   });
 
   describe("with a cab at 20 m/s", () => {
@@ -220,14 +212,13 @@ describe("StreetSmash.shatterSmashable", () => {
 
   describe.each(kinds)("with a %s hit", (kind) => {
     it("throws chunks in its colours", () => {
-      const { smash, chunks, burst } = smashRig();
+      const { smash, chunks } = smashRig();
       const thrown = thrownBy(chunks, () =>
         smash.shatterSmashable(kind, new Vector3(0, 2, -4.5), cabAt(-1)),
       );
       const recipe = new Set(SMASHABLE_BREAKS[kind].parts.map((part) => part.color));
       expect(thrown.length).toBeGreaterThan(0);
       expect(thrown.every((chunk) => recipe.has(chunk.color as string))).toBe(true);
-      expect(burst).not.toHaveBeenCalled();
     });
   });
 

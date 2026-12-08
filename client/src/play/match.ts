@@ -412,7 +412,6 @@ export class Match {
       sound: this.audio.sound,
       words: scene.words,
       effects: () => this.scene?.effects,
-      particles: scene.worldView.particles,
       shake: (amount) => this.scene?.camera.kick(0, amount),
       chunks: scene.effects.debris,
       vfx: quality.vfx,
