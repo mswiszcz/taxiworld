@@ -63,10 +63,10 @@ Replace Tripo and hand-scripted traffic, crowd, street props and trees with mode
 | Garage interior + light | merged | e0a924ee, ec8c4fcd, 90cf0be5 | none |
 | Trees on ground | merged | 1b0cbe6c | none |
 | Nature 1–2 | merged | b38284b3, 0ea7461c | none |
-| Facades (kit, B3) | merged | 81d8da68 | lead bumps `CITY_PACK_VERSION` to 3 at final merge (trims block added) |
+| Facades (kit, B3) | merged | 81d8da68 | `CITY_PACK_VERSION` 3 bumped early so the trial rejects main's v2 packs (done) |
 | Mixamo crowd clips | waiting | | user downloads clips to `3dmodels/mixamo/`; then brief a retarget worker |
 | Tripo animals | not started | | brief: text prompts only, named parts for `animalLayer`, dog without leash |
-| Final | not started | | bump pack version + rebake, merge main, Opus review, remote gate, user judges on :5175 |
+| Final | not started | | merge main, citybake, Opus review, remote gate, user judges on :5175 |
 | Docs | after final | | include stale lines `docs/art/Textures.md` 16, 62 and `docs/architecture/Client.md` 178, 427; `art:trims` script |
 
 ## Tasks
