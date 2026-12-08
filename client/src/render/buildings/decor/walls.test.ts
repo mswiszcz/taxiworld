@@ -3,6 +3,7 @@ import type { Vec2 } from "@taxiworld/shared";
 import { ATLAS_ROWS, NO_ATLAS, WALL_SURFACE, facadeStyle, readGroundBand } from "../../facades.ts";
 import { roofEnvelope, type Edge, type SliceEnvelope } from "../envelope.ts";
 import type { EdgeExposure, Stretch } from "../exposure.ts";
+import { bayEdge, wallLayout } from "../../facadeAtlas.ts";
 import { PLAIN, type Quad } from "../quads.ts";
 import { bodyQuads } from "./walls.ts";
 
@@ -73,6 +74,16 @@ const along = ({ corners }: Quad): [number, number] => [
   Math.max(...corners.map(([x]) => x)),
 ];
 
+const pieces = (length: number, cuts: number[] = []) => {
+  const layout = wallLayout(length);
+  const edges = [0, ...cuts, layout.bays].map((k) => bayEdge(layout, k) * length);
+  return [0, ...edges, length]
+    .slice(1)
+    .map((to, k, ends): [number, number] => [k > 0 ? ends[k - 1]! : 0, to]);
+};
+const close = (spans: [number, number][]) =>
+  spans.map((span) => span.map((x) => expect.closeTo(x)));
+
 const facadeAt = (quads: Quad[], x: number) =>
   quads.find((quad) => along(quad)[0] <= x && x <= along(quad)[1])!.facade;
 
@@ -82,11 +93,7 @@ describe("bodyQuads", () => {
     const wall = quads[1];
 
     it("draws windows between plain ends", () => {
-      expect(quads.map(along).map((span) => span.map((x) => +x.toFixed(6)))).toEqual([
-        [0, 0.3],
-        [0.3, 19.7],
-        [19.7, 20],
-      ]);
+      expect(quads.map(along)).toEqual(close(pieces(20)));
       expect(quads.map(({ facade }) => facade)).toEqual([PLAIN, WINDOWS, PLAIN]);
     });
 
@@ -116,12 +123,7 @@ describe("bodyQuads", () => {
     });
 
     it("splits the wall at bay edges only", () => {
-      expect(quads.map(along).map((span) => span.map((x) => +x.toFixed(6)))).toEqual([
-        [0, 0.3],
-        [0.3, 15.82],
-        [15.82, 19.7],
-        [19.7, 20],
-      ]);
+      expect(quads.map(along)).toEqual(close(pieces(20, [4])));
     });
 
     it("keeps the wall's u along each piece", () => {
@@ -188,9 +190,10 @@ describe("bodyQuads", () => {
         doubled.map(() => WINDOWS),
         style,
       ).filter(({ corners }) => corners.length === 4);
-      expect(
-        quads.map(({ corners: [a, b] }) => +Math.hypot(b![0] - a![0], b![2] - a![2]).toFixed(6)),
-      ).toEqual([0.3, 19.4, 0.3, 1, 8, 1, 0.3, 19.4, 0.3, 1, 8, 1]);
+      const widths = [20, 10, 20, 10].flatMap((length) => pieces(length).map(([a, b]) => b - a));
+      expect(quads.map(({ corners: [a, b] }) => Math.hypot(b![0] - a![0], b![2] - a![2]))).toEqual(
+        widths.map((width) => expect.closeTo(width)),
+      );
     });
   });
 

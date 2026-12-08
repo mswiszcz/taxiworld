@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Vec2 } from "@taxiworld/shared";
+import { BAY_METRES, BAY_WINDOWS, edgeLayout } from "../../facadeAtlas.ts";
 import { ATLAS_ROWS, type FacadeStyle } from "../../facades.ts";
 import type { Edge } from "../envelope.ts";
 import type { EdgeExposure, Stretch } from "../exposure.ts";
@@ -66,9 +67,13 @@ const modillions = (placements: TrimPlacement[]) =>
 describe("streetTrims porticos", () => {
   it("puts one on each street wall", () => {
     const placed = porticos(streetTrims(frame({}, [0, 2])));
-    expect(placed.map(({ x, y }) => [+x.toFixed(6), y])).toEqual([
-      [5.05, 0],
-      [6.95, 10],
+    const layout = edgeLayout(RING, 0);
+    const [centre] = BAY_WINDOWS[STYLE.windows]![0]!;
+    const middle = Math.floor(layout.bays / 2) + centre / BAY_METRES;
+    const x = layout.margin + middle * layout.width;
+    expect(placed.map(({ x, y }) => [x, y])).toEqual([
+      [expect.closeTo(x), 0],
+      [expect.closeTo(12 - x), 10],
     ]);
   });
 
