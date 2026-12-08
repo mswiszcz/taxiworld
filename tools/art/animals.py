@@ -59,7 +59,6 @@ def mats():
         "skin": material("skin", "#E8B796", 0.7),
         "cloth": material("cloth", "#1F2A5A", 0.85),
         "gold": material("gold", "#E8B84A", 0.45, 0.3),
-        "ball": material("ball", "#D7F04A", 0.7),
     }
 
 
@@ -395,17 +394,10 @@ def horse():
     return root
 
 
-def ball():
-    m = mats()
-    root = empty("ball")
-    part(root, "body", (0, 0, 0), [(box((0.16, 0.16, 0.16), (0, 0, 0.08), bevel=0.04), m["ball"])])
-    return root
-
-
 def build():
     reset_scene()
     clear_materials()
-    roots = [dog(), cat(), fox(), squirrel(), pigeon(), duck(), swan(), horse(), ball()]
+    roots = [dog(), cat(), fox(), squirrel(), pigeon(), duck(), swan(), horse()]
     bake_vertex_ao(roots)
     export(roots, "animals.glb")
 

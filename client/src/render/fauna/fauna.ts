@@ -29,7 +29,6 @@ import { AnimalLayer, STILL, animalMaterial, bakeAnimal, type Motion } from "./a
 import {
   Startles,
   alongRoute,
-  ballGame,
   leashPose,
   rearing,
   squirrelPose,
@@ -42,7 +41,6 @@ import { SPECIES, faunaBudget, nearest, type FaunaBudget, type Species } from ".
 import { GROUNDED, birdPose, stepFlock, type FlockMemory, type FlockSpec } from "./flock.ts";
 import {
   RoadIndex,
-  ballGames,
   cavalryPatrols,
   doorstepCats,
   foxRoutes,
@@ -91,7 +89,6 @@ const STRIDES: Record<Species, Stride> = {
   duck: { walk: 0, run: 0, swing: 0 },
   swan: { walk: 0, run: 0, swing: 0 },
   horse: { walk: 3.4, run: 7, swing: 0.32 },
-  ball: { walk: 0, run: 0, swing: 0 },
 };
 
 const BOUND_GAIT: ReadonlySet<Species> = new Set(["squirrel"]);
@@ -128,7 +125,6 @@ const FOOTPRINTS: Record<Species, Footprint> = {
   duck: { length: 0.5, width: 0.3 },
   swan: { length: 0.9, width: 0.45 },
   horse: { length: 2, width: 0.8 },
-  ball: { length: 0.2, width: 0.2 },
 };
 
 export class Fauna {
@@ -146,7 +142,6 @@ export class Fauna {
   private readonly foxes: Walker[];
   private readonly squirrels: ReturnType<typeof parkSquirrels>;
   private readonly squirrelOffsets = new Map<number, number>();
-  private readonly games: ReturnType<typeof ballGames>;
   private readonly paddlers: (Paddler & { level: number })[];
   private readonly patrols: Patrol[];
   private readonly posts: Percher[];
@@ -198,7 +193,6 @@ export class Fauna {
     this.cats = doorstepCats(city, site, roads, density);
     this.foxes = foxRoutes(city, site, density);
     this.squirrels = parkSquirrels(options.trees, city.areas, density);
-    this.games = ballGames(city.areas, site, density);
     this.paddlers = waterBirds(city.areas, site, density).map((bird) => ({
       ...bird,
       level: options.waterLevel(city.areas[bird.water]!.polygon) + WATER_LIFT,
@@ -231,7 +225,6 @@ export class Fauna {
     this.leadCount = 0;
     this.startles.prune(time);
     this.drawLeashDogs(time, cab, threats);
-    this.drawBallGames(time, focus);
     this.drawCats(time, cab, focus);
     this.drawFoxes(time, cab, focus);
     this.drawSquirrels(time, cab, focus);
@@ -420,42 +413,6 @@ export class Fauna {
     const i = this.leadCount++ * 2;
     this.leadPositions.setXYZ(i, ax, az, -ay);
     this.leadPositions.setXYZ(i + 1, bx, bz, -by);
-  }
-
-  private drawBallGames(time: number, focus: Vec2): void {
-    const games = nearest(
-      this.games,
-      (g) => g.from,
-      focus[0],
-      focus[1],
-      this.budget.radius,
-      this.budget.caps.ball,
-    );
-    for (const game of games) {
-      const { dog, ball, carrying } = ballGame(game, time);
-      const breed = BREEDS[game.id % BREEDS.length]!;
-      const z = this.world.groundHeight(dog.x, dog.y);
-      this.add(
-        "dog",
-        dog,
-        z,
-        {
-          ...STILL,
-          ...this.stride("dog", dog.gait, time, game.id),
-          tailPhase: time * 16 + game.id,
-          tailSwing: 0.55,
-          head: carrying ? 0.1 : 0,
-        },
-        { tint: breed.tint, scale: breed.scale },
-      );
-      const ballZ = this.world.groundHeight(ball.x, ball.y);
-      this.add(
-        "ball",
-        { x: ball.x, y: ball.y, lift: ball.lift, heading: time * 4, pitch: 0, gait: "still" },
-        ballZ,
-        STILL,
-      );
-    }
   }
 
   private drawCats(time: number, cab: Mover | undefined, focus: Vec2): void {

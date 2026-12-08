@@ -876,7 +876,7 @@ Cars and traffic are GLBs authored as Blender Python scripts in `tools/art/`; pe
 - **Traffic**: sedan, hatchback, van, estate, compact (red, blue, white, teal, purple, orange), black cab and red double-decker. Traffic uses the vehicle atlas, and the wheels of near cars are drawn apart from the body ([[Vehicles and Characters#Traffic]]).
 - **Pedestrians and customers**: six whole dressed figures, skinned and animated by the clips of `crowd_anims.glb` (`stroll`, `walk`, `brisk` and `run` for walkers); skin, hair, top and bottom tinted per person.
 - **Props**: GLB hot-dog cart (`stall`), litter bin and bollard; ramps hazard-striped.
-- **Animals** (`animals.glb`): dog, cat, fox, squirrel, pigeon, duck, swan, horse with rider, ball; see [[Animals]].
+- **Animals** (`animals.glb`): dog, cat, fox, squirrel, pigeon, duck, swan, horse with rider; see [[Animals]].
 - **Overlays** (procedural): red double-decker body, striped umbrella dome, pea-soup cloud, pigeon flock, royal glow.
 
 ## Cosmetics rendering
