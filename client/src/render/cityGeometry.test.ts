@@ -2810,9 +2810,9 @@ describe("one look per terrace", () => {
     expect([...seen.walls]).toHaveLength(1);
   });
 
-  it("tones every bay alike off the wall", () => {
+  it("paints every bay in the wall's colour", () => {
     expect([...seen.bays]).toHaveLength(1);
-    expect(seen.walls.has([...seen.bays][0]!)).toBe(false);
+    expect(seen.walls.has([...seen.bays][0]!)).toBe(true);
   });
 
   it("draws one window row on every wall", () => {
