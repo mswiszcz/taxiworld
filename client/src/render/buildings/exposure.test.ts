@@ -44,6 +44,27 @@ function expose(
 const top = (env: ReturnType<typeof expose>["env"], building: number) => env.tops.get(building)!;
 
 describe("exposeCity", () => {
+  describe("with a neighbour's face 0.6 m in front", () => {
+    const screens = (x: number) => {
+      const { env, exposure } = expose([
+        { height: 20, base: 0, footprint: square(0, 0, 10) },
+        { height: 7, base: 0, footprint: square(x, 2, 4) },
+      ]);
+      return exposure.get(env.slices.find(({ building }) => building === 0)!.id)![1]!.screens;
+    };
+
+    it("screens the span it fronts", () => {
+      const face = screens(10.6)!.find(({ to, from }) => to - from > 0.1)!;
+      expect(face.from).toBeCloseTo(0.2);
+      expect(face.to).toBeCloseTo(0.6);
+      expect(face.top).toBeGreaterThanOrEqual(7);
+    });
+
+    it("ignores one more than 1 m away", () => {
+      expect(screens(11.2)).toEqual([]);
+    });
+  });
+
   describe("with a lower party neighbour across a 0.2 m gap", () => {
     const { env, edge } = expose([
       { height: 20, base: 0, footprint: square(0, 0, 10), party: [1] },

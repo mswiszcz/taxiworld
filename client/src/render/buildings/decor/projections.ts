@@ -1,6 +1,6 @@
 import { Color } from "three";
 import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
-import { SpatialGrid, direction, hash2 } from "../../cityMath.ts";
+import { SpatialGrid, direction, hash2, signedArea } from "../../cityMath.ts";
 import { BAY_METRES, BAY_WINDOWS, bayEdge, edgeLayout, wallU } from "../../facadeAtlas.ts";
 import {
   ATLAS_ROWS,
@@ -101,6 +101,9 @@ const SAMPLE = 0.25;
 const RUN = 2;
 const BAY_STOREYS = 2;
 const BAY_MARGIN = 0.1;
+const BAY_CLEAR = 0.05;
+const FACE_GAP = 1;
+const FACE_END = 0.05;
 const WINDOW_MARGIN = 0.12;
 const END_GAP = 0.16;
 const JOINT_GAP = 1;
@@ -240,12 +243,30 @@ function clear(
   const blocked = samples.some(([t, out]) => {
     const x = a[0] + dx * t * length + dy * out;
     const y = a[1] + dy * t * length - dx * out;
+    const others = [...footprints.near(x, y, splayed ? FACE_GAP : 0)].filter(
+      (other) => other !== own,
+    );
     return (
       roads.near(x, y, kerb) ||
-      [...footprints.near(x, y, 0)].some((other) => other !== own && pointInPolygon(x, y, other))
+      others.some((other) => pointInPolygon(x, y, other)) ||
+      (splayed && (others.some((other) => facesWall(other, x, y)) || facesWall(ring, x, y, edge)))
     );
   });
   return open && kept && !blocked;
+}
+
+function facesWall(ring: readonly Vec2[], x: number, y: number, skip = -1): boolean {
+  const sense = Math.sign(signedArea(ring));
+  return ring.some((a, i) => {
+    if (i === skip) return false;
+    const b = ring[(i + 1) % ring.length]!;
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const length = Math.hypot(dx, dy);
+    if (length < FACE_END * 2) return false;
+    const along = ((x - a[0]) * dx + (y - a[1]) * dy) / length;
+    const out = (sense * (dy * (x - a[0]) - dx * (y - a[1]))) / length;
+    return along > FACE_END && along < length - FACE_END && out > 0 && out < FACE_GAP;
+  });
 }
 
 function bayParity(count: number, owner: Owner): number {
@@ -270,7 +291,12 @@ function bayWindows(frame: ProjectionFrame, owner: Owner, low: number, high: num
   const parity = bayParity(whole.length, owner);
   return whole.flatMap(([edge, start, end], j): Projection[] => {
     if (j % 2 !== parity) return [];
-    const inset = (end - start) * BAY_MARGIN;
+    const windows = BAY_WINDOWS[facades[edge]![0]] ?? [];
+    const opening = Math.min(
+      BAY_MARGIN,
+      ...windows.map(([c, half]) => (c - half - BAY_CLEAR) / BAY_METRES),
+    );
+    const inset = (end - start) * Math.max(0, opening);
     const [from, to] = [start + inset, end - inset];
     if (!clear(frame, edge, [from, to], [low, high], true)) return [];
     const facade = facades[edge]!;
