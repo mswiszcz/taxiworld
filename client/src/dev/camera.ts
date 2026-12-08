@@ -2,6 +2,7 @@ import {
   CollisionWorld,
   applyCityEvents,
   pickCityEvents,
+  withFlatBridgesDemoted,
   type CityData,
   type CityId,
 } from "@taxiworld/shared";
@@ -161,7 +162,7 @@ async function start(): Promise<void> {
   }
   const events = params.day ? pickCityEvents(base, params.day) : [];
   const capture = shot && (await import("./cameraActors.ts"));
-  const city = applyCityEvents(base, events);
+  const city = applyCityEvents(withFlatBridgesDemoted(base), events);
 
   const canvas = document.createElement("canvas");
   canvas.className = "camera-canvas";

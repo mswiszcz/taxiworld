@@ -37,6 +37,7 @@ import {
   applyCityEvents,
   applyEffects,
   baseFare,
+  withFlatBridgesDemoted,
   coinSites,
   createCarState,
   dropoffPoints,
@@ -149,7 +150,7 @@ export function createCityRuntime(
   base: CityData,
   events: readonly CityEvent[] = [],
 ): CityRuntime {
-  const data = applyCityEvents(base, events);
+  const data = applyCityEvents(withFlatBridgesDemoted(base), events);
   const world = new CollisionWorld(data);
   const graph = new RoadGraph(
     data.roads,

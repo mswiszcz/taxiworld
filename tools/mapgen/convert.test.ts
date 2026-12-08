@@ -439,6 +439,29 @@ describe("convertCity", () => {
     expect(city.buildings[0]!.footprint.every(([x]) => x >= 25)).toBe(true);
   });
 
+  it("demotes a bridge over flat ground", () => {
+    const { city } = convertCity(
+      [
+        buildWay(1, { highway: "primary" }, [
+          [-90, 0],
+          [-20, 0],
+        ]),
+        buildWay(2, { highway: "primary", bridge: "yes" }, [
+          [-20, 0],
+          [20, 0],
+        ]),
+        buildWay(3, { highway: "primary" }, [
+          [20, 0],
+          [90, 0],
+        ]),
+      ],
+      buildConfig(100),
+      () => 0,
+    );
+    expect(city.roads.length).toBeGreaterThan(0);
+    expect(city.roads.some((road) => road.bridge)).toBe(false);
+  });
+
   const river = buildRelation(1, { natural: "water", water: "river" }, [
     {
       role: "outer",
