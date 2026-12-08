@@ -1235,7 +1235,12 @@ export class Match {
       for (const contact of predictor.contacts)
         if (contact.knocked) this.trafficLead.knock(contact);
       this.feel?.step(step, before, predictor.state, this.time, this.selfNet);
-      for (const bump of this.trafficHits.update(predictor.contacts, this.selfNet, [])) {
+      for (const bump of this.trafficHits.update(
+        predictor.contacts,
+        this.selfNet,
+        predictor.state,
+        [],
+      )) {
         this.showTrafficHit(bump, predictor.state);
       }
       this.link?.send({ t: "input", seq: this.seq, ...input });

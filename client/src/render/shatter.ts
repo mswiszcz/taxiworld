@@ -320,8 +320,7 @@ export const AD_BREAK_RECIPES: Record<AdBreakKind, BreakRecipe> = {
 };
 
 export const MIN_CHUNKS = 4;
-const MAX_PUSH = 25;
-const PUSH_SHARE = 0.45;
+const MAX_PUSH = 50;
 
 export interface Chunk {
   x: number;
@@ -399,7 +398,7 @@ function spray(
   const alongX = -Math.sin(heading);
   const alongY = Math.cos(heading);
   const speed = Math.hypot(impact.vx, impact.vy);
-  const push = Math.min(speed, MAX_PUSH) * PUSH_SHARE;
+  const push = Math.min(speed, MAX_PUSH);
   const dirX = speed > 0 ? impact.vx / speed : 0;
   const dirY = speed > 0 ? impact.vy / speed : 0;
   const chunks: Chunk[] = [];

@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { Vector3 } from "three";
-import { adSlotProp, isTrafficBus, type AdSlot } from "@taxiworld/shared";
+import { Texture, Vector3 } from "three";
+import { adSlotProp, mulberry32, isTrafficBus, type AdSlot } from "@taxiworld/shared";
 import type { Sound } from "../audio/sound.ts";
 import { ChunkPool } from "../render/chunks.ts";
-import type { Particles } from "../render/particles.ts";
+import { Particles } from "../render/particles.ts";
 import type { ScatterItem } from "../render/scatter.ts";
 import { PropGrid } from "../render/propHits.ts";
 import type { StreetLife } from "../render/streetLife.ts";
@@ -11,7 +11,15 @@ import type { CabEffects } from "../render/vfx/cabEffects.ts";
 import type { ParapetRun } from "../render/waterfrontGeometry.ts";
 import { waterfrontProps } from "../render/waterfrontProps.ts";
 import { BumpWatch, type ComicWords } from "../render/vfx/comicWords.ts";
-import { StreetSmash, smashersFrom, type MovingCab, type SmashingCab } from "./streetSmash.ts";
+import {
+  StreetSmash,
+  debrisBurst,
+  smashersFrom,
+  type MovingCab,
+  type SmashingCab,
+} from "./streetSmash.ts";
+
+vi.mock("../render/textures.ts", () => ({ radialTexture: () => new Texture() }));
 
 const billboard: AdSlot = { id: 7, kind: "billboard", position: [0, 0], heading: 0 };
 const wall: AdSlot = { id: 8, kind: "wall", position: [0, 0], heading: 0 };
@@ -100,6 +108,7 @@ describe("StreetSmash.shatterSlot", () => {
           expect.closeTo(x!, 6),
           expect.closeTo(height!, 6),
           expect.closeTo(z!, 6),
+          expect.objectContaining({ vx: 20, vy: 0 }),
         );
       }
     });
@@ -242,6 +251,37 @@ describe("smashersFrom", () => {
     it("misses a car with the same pose", () => {
       expect(isTrafficBus(5)).toBe(false);
       expect(bumpsWith(5)).toHaveLength(0);
+    });
+  });
+});
+
+describe("debrisBurst", () => {
+  const COUNT = 30;
+  const at = { x: 0, y: 1, z: 0 };
+  const burst = { count: COUNT, spread: 7, life: 2 };
+  const meanAfter = (body: { vx: number; vy: number } | undefined, seconds: number) => {
+    const particles = new Particles(COUNT, mulberry32(5));
+    debrisBurst(particles, at, burst, body);
+    for (let t = 0; t < seconds; t += 1 / 60) particles.update(1 / 60);
+    const position = particles.points.geometry.getAttribute("position");
+    const mean = { x: 0, z: 0 };
+    for (let i = 0; i < COUNT; i++) {
+      mean.x += position.getX(i) / COUNT;
+      mean.z += position.getZ(i) / COUNT;
+    }
+    return mean;
+  };
+
+  describe("with a culprit driving north", () => {
+    it("flies the debris north with it", () => {
+      expect(meanAfter({ vx: 0, vy: 40 }, 0.5).z).toBeLessThan(-12);
+    });
+  });
+
+  describe("without a culprit", () => {
+    it("bursts in place", () => {
+      const mean = meanAfter(undefined, 0.5);
+      expect(Math.hypot(mean.x, mean.z)).toBeLessThan(1);
     });
   });
 });

@@ -350,13 +350,18 @@ export function stageFx(fx: FxStage, context: FxContext): StagedFx {
   const tracker = new CabFxTracker();
   const { camera, height, cab, rival, world } = context;
   const aloft = cab.z - world.groundHeight(cab.x, cab.y, cab.z) > AIR_GAP;
-  if (fx === "scrape") effects.scrape(cab, SCRAPE_SPEED);
+  if (fx === "scrape") {
+    const wallOnLeft = { x: Math.sin(cab.heading), y: -Math.cos(cab.heading) };
+    effects.scrape({ ...cab, vx: 0, vy: 0 }, SCRAPE_SPEED, wallOnLeft);
+  }
   if (fx === "clash") {
     effects.clash(
       {
         x: cab.x - Math.sin(cab.heading) * CLASH.side,
         y: cab.y + Math.cos(cab.heading) * CLASH.side,
         z: cab.z,
+        vx: 0,
+        vy: 0,
       },
       CLASH.closing,
     );

@@ -96,7 +96,7 @@ export class CabFeel {
     const bounceY = before ? car.vy - before.vy : -Math.sin(car.heading) * speedBefore;
     const strength = impactStrength("wall", Math.min(speedBefore, Math.hypot(bounceX, bounceY)));
     this.impact("wall", strength, bounceX, bounceY, time);
-    this.scene.effects.scrape(car, speedBefore);
+    this.scene.effects.scrape(car, speedBefore, { x: bounceX, y: bounceY });
     this.scene.words.hit(
       {
         kind: "wall",

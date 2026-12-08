@@ -31,6 +31,12 @@ const CALM_SMOKE = 0.5;
 const CALM_SPARKS = 0.4;
 const SPARK_DENSITY_FLOOR = 0.6;
 const SPARK_LIFE = [0.14, 0.14] as const;
+const SCRAPE_LIFE = [0.6, 0.3] as const;
+const SCRAPE_RISE = [4, 4] as const;
+const CLASH_RISE = [1, 3] as const;
+const SCRAPE_SIDE = 0.9;
+const SCRAPE_THICKNESS = 3;
+const SCRAPE_STRETCH = 1.5;
 const SCRAPE_SPARKS = 28;
 const CLASH_SPARKS = 18;
 const CLASH_PACE_FLOOR = 10;
@@ -91,7 +97,31 @@ export interface CabPoseFx {
   heading: number;
 }
 
-type SparkPoint = Pick<CabPoseFx, "x" | "y" | "z">;
+export interface Momentum {
+  vx: number;
+  vy: number;
+}
+
+const STILL: Momentum = { vx: 0, vy: 0 };
+
+type SparkPoint = Pick<CabPoseFx, "x" | "y" | "z"> & Momentum;
+
+export interface Direction {
+  x: number;
+  y: number;
+}
+
+interface SparkSpray {
+  aim: number;
+  cone: number;
+  pace: number;
+  count: number;
+  life: readonly [number, number];
+  rise: readonly [number, number];
+  thickness: number;
+  stretch: number;
+  wall?: Direction;
+}
 
 function anchorPoint(
   pose: CabPoseFx,
@@ -373,47 +403,78 @@ export class CabEffects {
     this.director.resolve(dt);
   }
 
-  scrape(pose: CabPoseFx, speed: number): void {
-    const ahead = SCRAPE_AHEAD * this.bodyReach().along;
+  scrape(pose: CabPoseFx & Momentum, speed: number, away: Direction): void {
+    const reach = this.bodyReach();
+    const cos = Math.cos(pose.heading);
+    const sin = Math.sin(pose.heading);
+    const length = Math.hypot(away.x, away.y);
+    const nx = length > 0 ? away.x / length : -cos;
+    const ny = length > 0 ? away.y / length : -sin;
+    const side = (nx * sin - ny * cos >= 0 ? 1 : -1) * SCRAPE_SIDE * reach.across;
+    const ahead = SCRAPE_AHEAD * reach.along;
+    const into = pose.vx * nx + pose.vy * ny;
+    const vx = pose.vx - into * nx;
+    const vy = pose.vy - into * ny;
     this.sparkBurst(
       {
-        x: pose.x + Math.cos(pose.heading) * ahead,
-        y: pose.y + Math.sin(pose.heading) * ahead,
+        x: pose.x + cos * ahead - sin * side,
+        y: pose.y + sin * ahead + cos * side,
         z: pose.z,
+        vx,
+        vy,
       },
-      pose.heading,
-      SCRAPE_CONE,
-      speed,
-      SCRAPE_SPARKS,
+      {
+        aim: Math.hypot(vx, vy) > 0 ? Math.atan2(vy, vx) : pose.heading,
+        cone: SCRAPE_CONE,
+        pace: speed,
+        count: SCRAPE_SPARKS,
+        life: SCRAPE_LIFE,
+        rise: SCRAPE_RISE,
+        thickness: SCRAPE_THICKNESS,
+        stretch: SCRAPE_STRETCH,
+        wall: { x: nx, y: ny },
+      },
     );
   }
 
   clash(at: SparkPoint, closing: number): void {
-    this.sparkBurst(at, 0, Math.PI, Math.max(closing, CLASH_PACE_FLOOR), CLASH_SPARKS);
+    this.sparkBurst(at, {
+      aim: 0,
+      cone: Math.PI,
+      pace: Math.max(closing, CLASH_PACE_FLOOR),
+      count: CLASH_SPARKS,
+      life: SPARK_LIFE,
+      rise: CLASH_RISE,
+      thickness: 1,
+      stretch: 1,
+    });
   }
 
-  private sparkBurst(
-    at: SparkPoint,
-    aim: number,
-    cone: number,
-    speed: number,
-    sparks: number,
-  ): void {
+  private sparkBurst(at: SparkPoint, spray: SparkSpray): void {
     if (!this.director.ask(this.sparkPool)) return;
-    const count = Math.ceil(sparks * this.sparkScale);
+    const { aim, cone, pace, life, rise, thickness, stretch, wall } = spray;
+    const count = Math.ceil(spray.count * this.sparkScale);
     for (let i = 0; i < count; i++) {
       const heading = aim + (this.random() - 0.5) * 2 * cone;
-      const pace = speed * (SCRAPE_PACE[0] + this.random() * (SCRAPE_PACE[1] - SCRAPE_PACE[0]));
+      const speed = pace * (SCRAPE_PACE[0] + this.random() * (SCRAPE_PACE[1] - SCRAPE_PACE[0]));
+      let dx = Math.cos(heading) * speed;
+      let dy = Math.sin(heading) * speed;
+      if (wall) {
+        const inward = Math.min(0, dx * wall.x + dy * wall.y);
+        dx -= 2 * inward * wall.x;
+        dy -= 2 * inward * wall.y;
+      }
       this.streaks.emit(
         at.x,
         at.z + 0.4 + this.random() * 0.4,
         -at.y,
-        Math.cos(heading) * pace,
-        1 + this.random() * 3,
-        -Math.sin(heading) * pace,
-        SPARK_LIFE[0] + this.random() * SPARK_LIFE[1],
+        at.vx + dx,
+        rise[0] + this.random() * rise[1],
+        -at.vy - dy,
+        life[0] + this.random() * life[1],
         at.z,
-        SPARK_SIZE[0] + this.random() * SPARK_SIZE[1],
+        (SPARK_SIZE[0] + this.random() * SPARK_SIZE[1]) * thickness,
+        stretch,
       );
     }
   }
@@ -531,16 +592,16 @@ export class CabEffects {
     this.sparks.burst(x, y, z, Math.ceil(9 * this.scale), COIN_SPARKS, 6, 0.45, 0.3);
   }
 
-  debrisPuff(x: number, y: number, z: number): void {
+  debrisPuff(x: number, y: number, z: number, carry: Momentum = STILL): void {
     if (!this.director.ask(this.smokePool)) return;
     for (let i = 0; i < 6 * this.smokeScale; i++) {
       this.puff(
         x + (this.random() - 0.5),
         y,
         z + (this.random() - 0.5),
-        (this.random() - 0.5) * 3,
+        carry.vx + (this.random() - 0.5) * 3,
         1 + this.random(),
-        (this.random() - 0.5) * 3,
+        -carry.vy + (this.random() - 0.5) * 3,
         DUST,
         0.8,
         0.9,

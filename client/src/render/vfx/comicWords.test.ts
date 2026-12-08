@@ -187,7 +187,7 @@ describe("BumpWatch", () => {
   it("reports cabs closing into contact", () => {
     const { watch, own, other, out } = head();
     expect(watch.update([own, other], out)).toEqual([
-      { source: 7, own: true, seed: 3 * 7919 + 7, x: 2, y: 0, z: 0, closing: 10 },
+      { source: 7, own: true, seed: 3 * 7919 + 7, x: 2, y: 0, z: 0, closing: 10, vx: 5, vy: 0 },
     ]);
   });
 
@@ -253,14 +253,16 @@ describe("BumpWatch", () => {
 });
 
 describe("trafficBump", () => {
-  const contact = { id: 4, x: 2, y: 0, z: 1, closing: 12 };
+  const after = { x: 2, y: 0, vx: 8, vy: 2 };
+  const contact = { id: 4, x: 2, y: 0, z: 1, closing: 12, after };
+  const cab = { vx: 20, vy: 0 };
 
   it("ignores contact below closing speed", () => {
-    expect(trafficBump({ ...contact, closing: 2.9 }, 7)).toBeUndefined();
+    expect(trafficBump({ ...contact, closing: 2.9 }, 7, cab)).toBeUndefined();
   });
 
   it("reports a contact closing at speed", () => {
-    expect(trafficBump(contact, 7)).toEqual({
+    expect(trafficBump(contact, 7, cab)).toEqual({
       source: 7,
       own: true,
       seed: 7 * 7919 + 4,
@@ -268,14 +270,24 @@ describe("trafficBump", () => {
       y: 0,
       z: 1,
       closing: 12,
+      vx: 14,
+      vy: 1,
     });
   });
 });
 
 describe("TrafficHits", () => {
-  const touch = (closing: number, id = 4) => ({ id, x: 2, y: 0, z: 1, closing });
+  const still = { vx: 0, vy: 0 };
+  const touch = (closing: number, id = 4) => ({
+    id,
+    x: 2,
+    y: 0,
+    z: 1,
+    closing,
+    after: { x: 2, y: 0, ...still },
+  });
   const run = (hits: TrafficHits, steps: ReturnType<typeof touch>[][]) =>
-    steps.flatMap((contacts) => [...hits.update(contacts, 7, [])]);
+    steps.flatMap((contacts) => [...hits.update(contacts, 7, still, [])]);
 
   it("bumps once while touching", () => {
     expect(run(new TrafficHits(), [[touch(12)], [touch(9)], [touch(6)]])).toHaveLength(1);
@@ -295,14 +307,14 @@ describe("TrafficHits", () => {
 
   it("forgets the touching cars on clear", () => {
     const hits = new TrafficHits();
-    hits.update([touch(12)], 7, []);
+    hits.update([touch(12)], 7, still, []);
     hits.clear();
-    expect(hits.update([touch(12)], 7, [])).toHaveLength(1);
+    expect(hits.update([touch(12)], 7, still, [])).toHaveLength(1);
   });
 
   it("clears the output list", () => {
-    const out = [trafficBump(touch(12), 7)!];
-    expect(new TrafficHits().update([], 7, out)).toEqual([]);
+    const out = [trafficBump(touch(12), 7, still)!];
+    expect(new TrafficHits().update([], 7, still, out)).toEqual([]);
   });
 });
 

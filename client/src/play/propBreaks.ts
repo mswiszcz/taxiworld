@@ -3,10 +3,11 @@ import { propAdSlot, type AdSlot, type CityData, type CollisionWorld } from "@ta
 import { PropMirror } from "../game/propMirror.ts";
 import { propHitKind } from "../render/vfx/comicWords.ts";
 import type { LevelScene } from "./levelScene.ts";
-import { DEBRIS, nearestSmasher, type SmashingCab, type StreetSmash } from "./streetSmash.ts";
+import { debrisBurst, nearestSmasher, type SmashingCab, type StreetSmash } from "./streetSmash.ts";
 
 const SMASH_SHAKE = 0.25;
 const PROP_CULPRIT_RANGE = 8;
+const PROP_BURST = { count: 26, spread: 7, life: 1.1 };
 
 export class PropBreaks {
   readonly mirror: PropMirror;
@@ -41,10 +42,11 @@ export class PropBreaks {
       }
       const at = cityView.propPositions.get(index);
       if (at && !this.quiet) {
-        worldView.particles.burst(at.x, at.y + 0.6, at.z, 26, DEBRIS, 7, 1.1);
-        effects.debrisPuff(at.x, at.y + 0.3, at.z);
+        const culprit = nearestSmasher(smashers, at.x, -at.z, PROP_CULPRIT_RANGE);
+        debrisBurst(worldView.particles, { ...at, y: at.y + 0.6 }, PROP_BURST, culprit);
+        effects.debrisPuff(at.x, at.y + 0.3, at.z, culprit);
         camera.kick(0, SMASH_SHAKE);
-        this.wordAtProp(index, at.x, -at.z, at.y, smashers, time);
+        this.wordAtProp(index, at.x, -at.z, at.y, culprit, time);
       }
     }
     this.quiet = false;
@@ -60,10 +62,9 @@ export class PropBreaks {
     x: number,
     y: number,
     z: number,
-    smashers: readonly SmashingCab[],
+    culprit: SmashingCab | undefined,
     time: number,
   ): void {
-    const culprit = nearestSmasher(smashers, x, y, PROP_CULPRIT_RANGE);
     const kind = this.city.props[index]?.kind;
     if (!culprit || !kind) return;
     this.scene.words.hit(

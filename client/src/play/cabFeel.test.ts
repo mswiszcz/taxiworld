@@ -39,6 +39,8 @@ const bump = (overrides: Partial<Bump> = {}): Bump => ({
   y: 2,
   z: 0,
   closing: 10,
+  vx: 0,
+  vy: 0,
   ...overrides,
 });
 
@@ -143,6 +145,15 @@ describe("CabFeel wall hits", () => {
       const { feel, impact } = feelFor();
       for (let tick = 0; tick < 30; tick++) feel.step(WALL, 20, car(18), tick / 30, 0);
       expect(impact).toHaveBeenCalledTimes(1);
+    });
+
+    it("sparks off the wall it hit", () => {
+      const { feel, scrape } = feelFor();
+      feel.step(CLEAR, 20, car(20), 0, 0);
+      feel.step(WALL, 20, car(-6), 0.03, 0);
+      const [, , away] = scrape.mock.calls[0]!;
+      expect(away.x).toBeLessThan(0);
+      expect(away.y).toBeCloseTo(0);
     });
 
     it("stays quiet on a quick second touch", () => {

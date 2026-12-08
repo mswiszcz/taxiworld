@@ -37,6 +37,53 @@ describe("Particles near the camera", () => {
   });
 });
 
+describe("Particles burst momentum", () => {
+  const COUNT = 40;
+  const meanX = (particles: Particles): number => {
+    const position = particles.points.geometry.getAttribute("position");
+    let sum = 0;
+    for (let i = 0; i < COUNT; i++) sum += position.getX(i);
+    return sum / COUNT;
+  };
+  const fly = (particles: Particles, seconds: number): void => {
+    for (let t = 0; t < seconds - 1e-9; t += STEP) particles.update(STEP);
+  };
+  const burstFrom = (vx: number, drag: number): Particles => {
+    const particles = new Particles(COUNT, mulberry32(3));
+    particles.burst(at.x, at.y, at.z, COUNT, ["#ffffff"], 7, 2, 0, { vx, vz: 0, drag });
+    return particles;
+  };
+
+  describe("with a carrier moving at speed", () => {
+    it("travels ahead along its motion", () => {
+      const particles = burstFrom(40, 1);
+      fly(particles, 0.5);
+      expect(meanX(particles) - at.x).toBeGreaterThan(12);
+    });
+
+    it("slows down under drag", () => {
+      const particles = burstFrom(40, 1);
+      fly(particles, 0.25);
+      const early = meanX(particles) - at.x;
+      fly(particles, 0.25);
+      const late = meanX(particles) - at.x - early;
+      expect(late).toBeLessThan(early * 0.85);
+    });
+  });
+
+  describe("without a carrier", () => {
+    it("stays centred and keeps its pace", () => {
+      const particles = new Particles(COUNT, mulberry32(3));
+      particles.burst(at.x, at.y, at.z, COUNT, ["#ffffff"], 7, 2, 0);
+      fly(particles, 0.25);
+      const early = meanX(particles) - at.x;
+      fly(particles, 0.25);
+      expect(Math.abs(early)).toBeLessThan(1);
+      expect(meanX(particles) - at.x).toBeCloseTo(early * 2, 4);
+    });
+  });
+});
+
 describe("Particles uploads", () => {
   const versions = (particles: Particles): number[] =>
     ["position", "color"].map(
