@@ -34,7 +34,6 @@ import type { ShopSite } from "./buildings/decor/shopLayout.ts";
 import { facadeStyle, stuccoQuarter } from "./facades.ts";
 import {
   dressEmbankment,
-  dressPlaza,
   dressShops,
   zebraLandings,
   LANDING_RADIUS,
@@ -51,6 +50,7 @@ import { junctionPatches } from "./junctionPatches.ts";
 import { type FilledGap, findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
 import { snapRoadEndpoints } from "./roadSnap.ts";
 import { NEAR_ONLY, instanceSize } from "./vegetation.ts";
+import { dressForecourts, dressPlazaIslands, type ForecourtSite } from "./forecourts.ts";
 
 export const SCATTER_KINDS = [
   "tree_round",
@@ -308,7 +308,6 @@ const SIGNAL_RESERVE = 0.6;
 const BANNER_PAVEMENT = 1.8;
 const RACK_PAVEMENT = 2.6;
 const KERB_PLANTER_PAVEMENT = 3.6;
-const SERVICE_LANE = 6;
 
 const CIVIC_RULES: readonly RoadSideRule[] = [
   {
@@ -404,6 +403,7 @@ const KERB_FILL_RULES: readonly RoadSideRule[] = [
 const kerbPlanter = (unit: number): ScatterKind =>
   unit < 0.4 ? "planter" : unit < 0.75 ? "flower_planter" : "bike_rack";
 
+const SERVICE_LANE = 6;
 const SERVICE_RULES: readonly RoadSideRule[] = [
   {
     kinds: ["service"],
@@ -537,7 +537,6 @@ const SHOPFRONT_GAP = 1.3;
 const SHOPFRONT_KEEP = 0.55;
 const MID_ROW_MIN = 11;
 const OPEN_ROW = 8;
-const OPEN_FAR_ROW = 16;
 const MID_ROW_KEEP = 0.6;
 const MID_ROW_TREE_LINED = 0.4;
 
@@ -621,7 +620,12 @@ const PARK_GRID_KEEP = 0.75;
 const PARK_BUSH_SHARE = 0.2;
 const FLOWER_BED_AREA = 1500;
 
-class Placer implements FurnitureSite, DressingSite {
+const DRIVE_HALF = 3;
+const ISLAND_CLEAR = 5;
+const ISLAND_WALL_CLEAR = 3.5;
+const APPROACH_REACH = 60;
+
+class Placer implements FurnitureSite, DressingSite, ForecourtSite {
   private readonly items: ScatterItem[] = [];
   private readonly occupied = new SpatialGrid<ScatterItem>(16);
   private readonly roads = new SpatialGrid<[Vec2, Vec2, number, Road]>(32);
@@ -636,7 +640,9 @@ class Placer implements FurnitureSite, DressingSite {
   private readonly shopBuildings: ReadonlySet<number>;
   private readonly shopFronts = new SpatialGrid<ShopSite>(16);
   private readonly walkways = new SpatialGrid<Keepout>(16);
+  private readonly driveLanes = new SpatialGrid<[Vec2, Vec2]>(32);
   private readonly grounds: FootprintIndex;
+  private readonly parks: FootprintIndex;
   readonly junctionNodes: Junction[];
 
   constructor(
@@ -653,6 +659,9 @@ class Placer implements FurnitureSite, DressingSite {
     for (const position of [...doors, ...shops.map((shop) => shop.position)]) {
       this.addWalkway({ position, radius: DOOR_CLEAR });
     }
+    this.parks = new FootprintIndex(
+      city.areas.flatMap((area) => (area.kind === "park" ? [area.polygon] : [])),
+    );
     this.grounds = new FootprintIndex(
       city.areas.flatMap((area) =>
         area.kind === "park" || area.kind === "plaza" ? [area.polygon] : [],
@@ -710,6 +719,11 @@ class Placer implements FurnitureSite, DressingSite {
       ).map((patch) => patch.ring),
     );
     this.junctionNodes = [...findJunctions(snappedRoads).values()];
+    for (const spawn of city.spawnPoints) this.addDriveLane(spawn, spawn);
+    for (const { position } of city.landmarks) {
+      const approach = this.nearestCarriageway(position, APPROACH_REACH);
+      if (approach) this.addDriveLane(position, approach);
+    }
     for (const junction of this.junctionNodes) {
       this.addKeepout({ position: junction.point, radius: JUNCTION_KEEPOUT });
     }
@@ -788,11 +802,14 @@ class Placer implements FurnitureSite, DressingSite {
     return open;
   }
 
-  placeCluster(pieces: readonly { kind: ScatterKind; position: Vec2; heading: number }[]): boolean {
+  placeCluster(
+    pieces: readonly { kind: ScatterKind; position: Vec2; heading: number }[],
+    anchored = false,
+  ): boolean {
     const seated = pieces.map(({ kind, position, heading }) => ({
       kind,
       position,
-      heading: this.seat(kind, position, heading),
+      heading: this.seat(kind, position, heading, anchored),
     }));
     if (
       !seated.every(
@@ -883,8 +900,49 @@ class Placer implements FurnitureSite, DressingSite {
     return true;
   }
 
-  private seat(kind: ScatterKind, position: Vec2, heading: number): number | undefined {
-    return kind === "bench" ? this.benchHeading(position, heading) : heading;
+  placeIsland(pieces: readonly { kind: ScatterKind; position: Vec2; heading: number }[]): boolean {
+    for (const { kind, position, heading } of pieces) {
+      const shape = groundShape(kind, position, heading);
+      if (this.inDriveLane(shape)) return false;
+    }
+    return this.placeCluster(pieces, true);
+  }
+
+  forecourt(x: number, y: number, inPlaza = false): boolean {
+    if (this.footprints.containing(x, y).length > 0 || this.parks.containing(x, y).length > 0)
+      return false;
+    if (!inPlaza && this.onGrounds(x, y)) return false;
+    if (this.junctions.containing(x, y).length > 0 || this.world.isWater?.(x, y)) return false;
+    if (!this.clearOfRoads(x, y, ISLAND_CLEAR)) return false;
+    for (const [a, b] of this.walls.near(x, y, ISLAND_WALL_CLEAR)) {
+      if (distanceToSegment(x, y, a, b) < ISLAND_WALL_CLEAR) return false;
+    }
+    return true;
+  }
+
+  bare(x: number, y: number, reach: number): boolean {
+    for (const other of this.occupied.near(x, y, reach)) {
+      if (other.kind === "lamp_post") continue;
+      if (Math.hypot(other.position[0] - x, other.position[1] - y) < reach) return false;
+    }
+    return true;
+  }
+
+  shopNear(x: number, y: number, reach: number): boolean {
+    for (const shop of this.shopFronts.near(x, y, reach)) {
+      if (Math.hypot(shop.position[0] - x, shop.position[1] - y) < reach) return true;
+    }
+    return false;
+  }
+
+  private seat(
+    kind: ScatterKind,
+    position: Vec2,
+    heading: number,
+    anchored = false,
+  ): number | undefined {
+    if (kind !== "bench") return heading;
+    return anchored ? this.benchClear(position, heading) : this.benchHeading(position, heading);
   }
 
   private benchHeading(position: Vec2, wanted: number): number | undefined {
@@ -892,11 +950,52 @@ class Placer implements FurnitureSite, DressingSite {
     const street = this.nearestStreet(x, y);
     const heading = !street || this.onGrounds(x, y) ? wanted : this.pavementBench(position, street);
     if (heading === undefined || (street && this.atCorner(x, y, street))) return undefined;
+    return this.benchClear(position, heading);
+  }
+
+  private benchClear(position: Vec2, heading: number): number | undefined {
     const seat = span(position, heading - Math.PI / 2, BENCH_HALF_LENGTH, BENCH_HALF_DEPTH);
-    for (const walkway of this.walkways.near(x, y, BENCH_HALF_LENGTH + LANDING_RADIUS)) {
-      if (shapeGap(seat, disc(walkway.position, 0)) < walkway.radius) return undefined;
-    }
+    if (this.onWalkway(seat)) return undefined;
     return this.shopDoorAt(position, seat) ? undefined : heading;
+  }
+
+  private onWalkway(shape: GroundShape): boolean {
+    const [x, y] = shape.from;
+    const reach = Math.hypot(shape.to[0] - x, shape.to[1] - y) + shape.radius + LANDING_RADIUS;
+    for (const walkway of this.walkways.near(x, y, reach)) {
+      if (shapeGap(shape, disc(walkway.position, 0)) < walkway.radius + shape.radius) return true;
+    }
+    return false;
+  }
+
+  private inDriveLane(shape: GroundShape): boolean {
+    const [x, y] = shape.from;
+    const reach = Math.hypot(shape.to[0] - x, shape.to[1] - y) + shape.radius + DRIVE_HALF;
+    for (const [a, b] of this.driveLanes.near(x, y, reach)) {
+      if (shapeGap(shape, { from: a, to: b, radius: 0 }) < DRIVE_HALF + shape.radius) return true;
+    }
+    return false;
+  }
+
+  private addDriveLane(a: Vec2, b: Vec2): void {
+    this.driveLanes.insertBox(
+      Math.min(a[0], b[0]),
+      Math.min(a[1], b[1]),
+      Math.max(a[0], b[0]),
+      Math.max(a[1], b[1]),
+      [a, b],
+    );
+  }
+
+  private nearestCarriageway([x, y]: Vec2, reach: number): Vec2 | undefined {
+    let best: { gap: number; at: Vec2 } | undefined;
+    for (const [a, b, , road] of this.roads.near(x, y, reach)) {
+      if (road.kind === "pedestrian" || road.bridge) continue;
+      const at = closestPointOnSegment(x, y, a, b);
+      const gap = Math.hypot(at[0] - x, at[1] - y);
+      if (gap < reach && (!best || gap < best.gap)) best = { gap, at };
+    }
+    return best?.at;
   }
 
   private pavementBench([x, y]: Vec2, street: Street): number | undefined {
@@ -1178,10 +1277,12 @@ export function scatterStreetLife(
   placeRoadRules(placer, city.roads, KERB_FILL_RULES, density);
   if (dressed) {
     dressShops(placer, shops, crossings, density);
-    for (const area of city.areas) if (area.kind === "plaza") dressPlaza(placer, area, density);
+    for (const area of city.areas)
+      if (area.kind === "plaza") dressPlazaIslands(placer, area, density, treeKind);
     for (const road of city.roads) dressEmbankment(placer, road, density);
     for (const area of city.areas)
       if (area.kind === "park") placeNatureInPark(placer, area, density);
+    for (const road of city.roads) dressForecourts(placer, road, density, treeKind);
   }
   return placer.placed;
 }
@@ -1325,32 +1426,12 @@ function placeFrontage(placer: Placer, road: Road, density: number): void {
       const d = edge + (open ? OPEN_ROW : pavement / 2);
       const x = px + nx * d;
       const y = py + ny * d;
-      if (open)
-        placeOpenFar(
-          placer,
-          [px + nx * (edge + OPEN_FAR_ROW), py + ny * (edge + OPEN_FAR_ROW)],
-          step,
-          species,
-          density,
-        );
       if (hash2(x, y, 43) >= MID_ROW_KEEP * density) continue;
       if (step % 2 === 0 && !lined && !open) continue;
       const kind = step % 2 === 0 ? treeKind(species) : plazaPlanter(hash2(x, y, 46));
       placer.place(kind, [x, y], toRoad);
     }
   }
-}
-
-function placeOpenFar(
-  placer: Placer,
-  [x, y]: Vec2,
-  step: number,
-  species: number,
-  density: number,
-): void {
-  if (placer.onGrounds(x, y) || hash2(x, y, 47) >= MID_ROW_KEEP * density) return;
-  const kind = step % 2 === 1 ? treeKind(species) : "bush";
-  placer.place(kind, [x, y], hash2(x, y, 48) * Math.PI * 2);
 }
 
 function placeInPlaza(placer: Placer, plaza: Area, density: number): void {

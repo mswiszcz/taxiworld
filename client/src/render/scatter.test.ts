@@ -150,15 +150,25 @@ describe("scatterStreetLife", () => {
       expect(inner.length).toBeGreaterThan(5);
     });
 
-    it("keeps its benches to the edges", () => {
+    it("keeps its benches to edges and trees", () => {
       const plaza = square(0, 0, 100);
-      const benches = scatterStreetLife(
+      const items = scatterStreetLife(
         { ...emptyScatterCity, areas: [{ kind: "plaza", polygon: plaza }] },
         openWorld,
-      ).filter((item) => item.kind === "bench");
+      );
+      const benches = items.filter((item) => item.kind === "bench");
+      const trees = items.filter((item) => item.kind.startsWith("tree"));
       expect(benches.length).toBeGreaterThan(3);
-      for (const { position } of benches) {
-        expect(Math.min(...position, ...position.map((v) => 100 - v))).toBeCloseTo(1.2);
+      for (const { position, heading } of benches) {
+        const edge = Math.min(...position, ...position.map((v) => 100 - v));
+        const faced = trees.some(
+          (tree) =>
+            Math.hypot(tree.position[0] - position[0], tree.position[1] - position[1]) < 2.5 &&
+            Math.cos(heading) * (tree.position[0] - position[0]) +
+              Math.sin(heading) * (tree.position[1] - position[1]) >
+              2,
+        );
+        expect(Math.abs(edge - 1.2) < 0.01 || faced).toBe(true);
       }
     });
   });
@@ -786,8 +796,8 @@ describe("block dressing switch", () => {
 
   describe("with dressing on", () => {
     it("dresses the school plazas", () => {
-      const counts = countKinds(scatterStreetLife(school, openWorld));
-      expect(DRESSING_KINDS.some((kind) => (counts[kind] ?? 0) > 0)).toBe(true);
+      const plain = scatterStreetLife(school, openWorld, 1, [], [], [], false);
+      expect(scatterStreetLife(school, openWorld).length).toBeGreaterThan(plain.length);
     });
   });
 
@@ -798,10 +808,10 @@ describe("block dressing switch", () => {
       for (const kind of DRESSED_ONLY) expect(undressed[kind]).toBeUndefined();
     });
 
-    it("leaves every other kind as it was", () => {
-      const dressed = countKinds(scatterStreetLife(school, openWorld));
-      for (const kind of DRESSED_ONLY) delete dressed[kind];
-      expect(undressed).toEqual(dressed);
+    it("keeps every undressed item", () => {
+      const dressed = scatterStreetLife(school, openWorld);
+      const plain = scatterStreetLife(school, openWorld, 1, [], [], [], false);
+      expect(dressed).toEqual(expect.arrayContaining(plain));
     });
   });
 });

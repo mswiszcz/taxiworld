@@ -1,5 +1,4 @@
-import type { Area, Road, Vec2 } from "@taxiworld/shared";
-import { pointInPolygon } from "@taxiworld/shared";
+import type { Road, Vec2 } from "@taxiworld/shared";
 import type { ShopSite } from "./buildings/decor/shopLayout.ts";
 import { cumulativeLengths, dedupe, hash2, pointAlong, tangentAt } from "./cityMath.ts";
 import { shopTrade, type Trade } from "./facades.ts";
@@ -141,51 +140,6 @@ export function dressShops(
 ): void {
   for (const landing of zebraLandings(crossings)) site.reserve(landing, LANDING_RADIUS);
   for (const shop of shops) dressShop(site, shop, density);
-}
-
-const PLAZA_CELL = 14;
-const PLAZA_KEEP = 0.9;
-const PLAZA_SALT = 73;
-const PLAZA_TERRACE: readonly Piece[] = [
-  { kind: "cafe_set", along: -1.1, out: 0 },
-  { kind: "parasol", along: -1.1, out: 0 },
-  { kind: "cafe_set", along: 1.1, out: 0 },
-  { kind: "parasol", along: 1.1, out: 0 },
-  { kind: "a_board", along: 0, out: -1.4 },
-];
-const PLAZA_MARKET: readonly Piece[] = [
-  { kind: "flower_cart", along: -1.4, out: 0 },
-  { kind: "crate_stack", along: 1.4, out: 0 },
-  { kind: "barrel", along: 2.4, out: 0 },
-  { kind: "a_board", along: 0, out: 1.7 },
-];
-
-export function dressPlaza(site: DressingSite, plaza: Area, density: number): void {
-  const xs = plaza.polygon.map((p) => p[0]);
-  const ys = plaza.polygon.map((p) => p[1]);
-  const maxX = Math.max(...xs);
-  const maxY = Math.max(...ys);
-  for (let gx = Math.ceil(Math.min(...xs) / PLAZA_CELL) * PLAZA_CELL; gx < maxX; gx += PLAZA_CELL) {
-    for (
-      let gy = Math.ceil(Math.min(...ys) / PLAZA_CELL) * PLAZA_CELL;
-      gy < maxY;
-      gy += PLAZA_CELL
-    ) {
-      if (hash2(gx, gy, PLAZA_SALT) >= PLAZA_KEEP * density) continue;
-      const x = gx + (hash2(gx, gy, PLAZA_SALT + 1) - 0.5) * PLAZA_CELL * 0.6;
-      const y = gy + (hash2(gx, gy, PLAZA_SALT + 2) - 0.5) * PLAZA_CELL * 0.6;
-      const turn = Math.floor(hash2(gx, gy, PLAZA_SALT + 3) * 4) * (Math.PI / 2);
-      const pieces = hash2(gx, gy, PLAZA_SALT + 4) < 0.5 ? PLAZA_TERRACE : PLAZA_MARKET;
-      const placed = pieces.map(({ kind, along, out }): Placement => {
-        const dx = out * Math.cos(turn) - along * Math.sin(turn);
-        const dy = out * Math.sin(turn) + along * Math.cos(turn);
-        return { kind, position: [x + dx, y + dy], heading: turn };
-      });
-      if (placed.every(({ position }) => pointInPolygon(position[0], position[1], plaza.polygon))) {
-        site.placeCluster(placed);
-      }
-    }
-  }
 }
 
 const EMBANKMENT_ROADS: readonly Road["kind"][] = ["major", "minor"];
