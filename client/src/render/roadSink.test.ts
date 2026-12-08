@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { BufferGeometry } from "three";
 import {
   CARS,
   CollisionWorld,
@@ -10,12 +11,14 @@ import {
 } from "@taxiworld/shared";
 import {
   KERB_APRON,
+  KERB_FOOT,
   KERB_WIDTH,
   MARKING_LIFT,
   ROAD_LIFT,
   buildCityGeometry,
   type CitySurface,
 } from "./cityGeometry.ts";
+import { findJunctions, hasZebra } from "./streetMarkings.ts";
 import { routeRibbonGeometry } from "./routeRibbon.ts";
 import { DECK_SINK, DrawnGround, ROAD_SINK, RoadSink, rasteriseRoadMask } from "./roadSink.ts";
 
@@ -55,9 +58,29 @@ const CITY: CityData = {
   adSlots: [],
 };
 
-function sinkFor(roads: Road[]): RoadSink {
-  const { roads: drawn } = buildCityGeometry({ buildings: [], areas: [], roads }, flat);
-  return new RoadSink(rasteriseRoadMask(drawn));
+function sinkFor(roads: Road[], bounds?: CityData["bounds"]): RoadSink {
+  return new RoadSink(
+    buildCityGeometry({ buildings: [], areas: [], roads, bounds }, flat).roadMask,
+  );
+}
+
+function topAt(geometry: BufferGeometry, x: number, y: number): number {
+  const position = geometry.getAttribute("position");
+  const index = geometry.getIndex()!;
+  let top = -Infinity;
+  for (let k = 0; k < index.count; k += 3) {
+    const [a, b, c] = [0, 1, 2].map((o) => {
+      const v = index.getX(k + o);
+      return [position.getX(v), -position.getZ(v), position.getY(v)] as const;
+    }) as unknown as [readonly number[], readonly number[], readonly number[]];
+    const area = (b[0]! - a[0]!) * (c[1]! - a[1]!) - (b[1]! - a[1]!) * (c[0]! - a[0]!);
+    if (Math.abs(area) < 1e-9) continue;
+    const u = ((b[0]! - x) * (c[1]! - y) - (b[1]! - y) * (c[0]! - x)) / area;
+    const v = ((c[0]! - x) * (a[1]! - y) - (c[1]! - y) * (a[0]! - x)) / area;
+    if (u < -1e-6 || v < -1e-6 || u + v > 1 + 1e-6) continue;
+    top = Math.max(top, u * a[2]! + v * b[2]! + (1 - u - v) * c[2]!);
+  }
+  return top;
 }
 
 describe("RoadSink", () => {
@@ -114,6 +137,87 @@ describe("RoadSink", () => {
       expect(sink.depth(0, 0)).toBe(0);
       expect(sink.texture()).toBeUndefined();
     });
+  });
+});
+
+describe("with a kerbless street end", () => {
+  const bounds = { minX: -1, minY: -50, maxX: 200, maxY: 50 };
+  const roads = [street(120)];
+  const { roads: drawn } = buildCityGeometry({ buildings: [], areas: [], roads, bounds }, flat);
+  const sink = sinkFor(roads, bounds);
+  const reaches = Array.from({ length: 12 }, (_, k) => 1 - k * 0.25);
+
+  it("ramps the road up to the ground", () => {
+    const heights = reaches.map((x) => topAt(drawn!, x, 0));
+    expect(heights[0]).toBeCloseTo(ROAD_LIFT.minor, 2);
+    expect(heights.at(-1)).toBeCloseTo(0, 2);
+    heights.slice(1).forEach((h, k) => expect(h).toBeGreaterThanOrEqual(heights[k]! - 0.011));
+  });
+
+  it("leaves no step steeper than the ramp", () => {
+    const heights = reaches.map((x) => topAt(drawn!, x, 0));
+    heights.slice(1).forEach((h, k) => expect(h - heights[k]!).toBeLessThan(0.08));
+  });
+
+  it("lifts cars with the ramp", () => {
+    for (const x of reaches) {
+      expect(-sink.depth(x, 0)).toBeCloseTo(Math.min(0, topAt(drawn!, x, 0)), 1);
+    }
+  });
+});
+
+describe("with a zebra crossing", () => {
+  const cross = (x: number): Road[] => [
+    {
+      kind: "major",
+      width: 12,
+      bridge: false,
+      points: [
+        [x - 100, 0],
+        [x, 0],
+        [x + 100, 0],
+      ],
+    },
+    {
+      kind: "minor",
+      width: 8,
+      bridge: false,
+      points: [
+        [x, -100],
+        [x, 0],
+        [x, 100],
+      ],
+    },
+  ];
+  const at = Array.from({ length: 60 }, (_, k) => k * 10).find((x) =>
+    hasZebra(findJunctions(cross(x)).get(`${x},0`)!),
+  )!;
+  const { roads, crossings } = buildCityGeometry(
+    { buildings: [], areas: [], roads: cross(at) },
+    flat,
+  );
+  const ends = crossings.flatMap(({ centre, tangent, kerbs }) =>
+    kerbs.map((kerb) => {
+      const out = Math.sign(kerb);
+      const away = Math.sign((centre[0] - at) * tangent[0] + centre[1] * tangent[1]);
+      return {
+        x: (reach: number, along = 0) =>
+          centre[0] - tangent[1] * (kerb + out * reach) + tangent[0] * along * away,
+        y: (reach: number, along = 0) =>
+          centre[1] + tangent[0] * (kerb + out * reach) + tangent[1] * along * away,
+      };
+    }),
+  );
+
+  it("drops the kerb at each end", () => {
+    expect(ends.length).toBeGreaterThan(0);
+    for (const end of ends) expect(topAt(roads!, end.x(0.2), end.y(0.2))).toBeLessThan(0);
+  });
+
+  it("keeps the kerb beside the crossing", () => {
+    for (const end of ends) {
+      expect(topAt(roads!, end.x(0.2, 3), end.y(0.2, 3))).toBeCloseTo(KERB_FOOT, 3);
+    }
   });
 });
 

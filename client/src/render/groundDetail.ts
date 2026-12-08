@@ -12,12 +12,24 @@ const PAVING_WARMTH = 0.03;
 const RELIEF_STRENGTH = 0.14;
 const RELIEF_NEAR = 12;
 const RELIEF_FAR = 45;
+const SUNK_GROUND = 0.3;
+const UNDER_ROAD = {
+  footways: "if (onRoad && vSurface.z > 0.5) discard;",
+  hide: "if (onRoad) discard;",
+  sink: `gl_FragDepth = gl_FragCoord.z;
+        if (onRoad) {
+          float drop = max(cameraPosition.y - vGroundPos.y, 0.05);
+          vec3 sunk = cameraPosition + (vGroundPos - cameraPosition) * ((drop + ${SUNK_GROUND.toFixed(2)}) / drop);
+          vec4 clip = projectionMatrix * viewMatrix * vec4(sunk, 1.0);
+          gl_FragDepth = clamp(0.5 + 0.5 * clip.z / clip.w, 0.0, 1.0);
+        }`,
+} as const;
 
 export interface GroundDetailOptions {
   triplanar?: boolean;
   riverMask?: { texture: Texture; origin: number[]; size: number[] };
   roadMask?: RoadMaskTexture;
-  footwaysOnly?: boolean;
+  underRoad?: "footways" | "hide" | "sink";
   stoneCourses?: boolean;
 }
 
@@ -58,9 +70,9 @@ export function applyGroundDetail(
   detail: Texture,
   options: GroundDetailOptions = {},
 ): void {
-  const { triplanar, riverMask, roadMask, footwaysOnly, stoneCourses } = options;
+  const { triplanar, riverMask, roadMask, underRoad = "hide", stoneCourses } = options;
   material.customProgramCacheKey = () =>
-    `ground-detail-${Boolean(triplanar)}-${Boolean(riverMask)}-${Boolean(roadMask)}-${Boolean(footwaysOnly)}-${Boolean(stoneCourses)}`;
+    `ground-detail-${Boolean(triplanar)}-${Boolean(riverMask)}-${Boolean(roadMask)}-${underRoad}-${Boolean(stoneCourses)}`;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.groundDetail = { value: detail };
     if (riverMask) {
@@ -96,7 +108,7 @@ export function applyGroundDetail(
         `#include <common>
         uniform sampler2D groundDetail;
         ${riverMask ? "uniform sampler2D riverMask; uniform vec2 riverOrigin; uniform vec2 riverSize;" : ""}
-        ${roadMask ? "uniform sampler2D roadMask; uniform vec2 roadOrigin; uniform vec2 roadSize; uniform float roadCut;" : ""}
+        ${roadMask ? "uniform mat4 projectionMatrix; uniform sampler2D roadMask; uniform vec2 roadOrigin; uniform vec2 roadSize; uniform float roadCut;" : ""}
         varying vec4 vSurface;
         varying vec3 vGroundPos;
         ${triplanar ? "varying vec3 vGroundNormal;" : ""}
@@ -130,8 +142,8 @@ export function applyGroundDetail(
           roadMask
             ? `vec2 roadUv = (vec2(vGroundPos.x, -vGroundPos.z) - roadOrigin) / roadSize;
         bool onRoad = all(greaterThan(roadUv, vec2(0.0))) && all(lessThan(roadUv, vec2(1.0))) &&
-            texture2D(roadMask, roadUv).r > ${footwaysOnly ? "0.5" : "roadCut"};
-        if (onRoad${footwaysOnly ? " && vSurface.z > 0.5" : ""}) discard;`
+            texture2D(roadMask, roadUv).r > ${underRoad === "footways" ? "0.5" : "roadCut"};
+        ${UNDER_ROAD[underRoad]}`
             : ""
         }
         vec2 groundUv = vGroundPos.xz;

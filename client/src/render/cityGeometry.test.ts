@@ -91,6 +91,14 @@ function triangles(geometry: BufferGeometry): number {
   return (geometry.index?.count ?? geometry.getAttribute("position").count) / 3;
 }
 
+function bodyVertices(geometry: BufferGeometry): [number, number, number][] {
+  const position = geometry.getAttribute("position");
+  const index = geometry.index!;
+  const used = new Set<number>();
+  for (let i = 0; i < geometry.groups.at(-1)!.start; i++) used.add(index.getX(i));
+  return [...used].map((i) => [position.getX(i), position.getY(i), position.getZ(i)]);
+}
+
 function vertices(geometry: BufferGeometry): [number, number, number][] {
   const position = geometry.getAttribute("position");
   return Array.from({ length: position.count }, (_, i) => [
@@ -705,12 +713,13 @@ describe("buildCityGeometry", () => {
       const kerbRows = Math.ceil(100 / KERB_STEP) + Math.ceil(50 / KERB_STEP);
       const asphalt = rows * Math.ceil(10 / ROAD_SPAN) * 2;
       const kerbs = kerbRows * 8 * 2;
-      expect(triangles(geometry.roads!)).toBe(asphalt + kerbs);
+      const caps = 2 * 2 * 4 * 4;
+      expect(geometry.roads!.groups.at(-1)!.start / 3).toBe(asphalt + kerbs + caps);
     });
 
     it("drapes every vertex on the ground", () => {
       const lifts = [ROAD_LIFT.major, KERB_FOOT - KERB_BEVEL, KERB_FOOT, 0];
-      for (const [x, y] of vertices(geometry.roads!)) {
+      for (const [x, y] of bodyVertices(geometry.roads!)) {
         expect(lifts.some((h) => Math.abs(y - x * 0.1 - h) < 1e-4)).toBe(true);
       }
     });
@@ -721,7 +730,7 @@ describe("buildCityGeometry", () => {
     });
 
     it("sinks the road below the pavement", () => {
-      const lifts = vertices(geometry.roads!).map(([x, y]) => y - x * 0.1);
+      const lifts = bodyVertices(geometry.roads!).map(([x, y]) => y - x * 0.1);
       expect(Math.min(...lifts)).toBeCloseTo(ROAD_LIFT.major, 4);
       expect(-ROAD_LIFT.minor).toBeCloseTo(ROAD_SINK, 6);
     });
@@ -762,8 +771,9 @@ describe("buildCityGeometry", () => {
         return lifts;
       });
 
-      it("tiers kerbs, minor, then major", () => {
-        expect(mixed.groups.length).toBe(3);
+      it("tiers kerbs, minor, major, then skirts", () => {
+        expect(mixed.groups.length).toBe(4);
+        expect(Math.max(...tierLifts[3]!)).toBeLessThanOrEqual(0);
         expect(tierLifts[0]!.has(Math.round(KERB_FOOT * 1000))).toBe(true);
         expect([...tierLifts[1]!]).toEqual([Math.round(ROAD_LIFT.minor * 1000)]);
         expect([...tierLifts[2]!]).toEqual([Math.round(ROAD_LIFT.major * 1000)]);
@@ -1134,10 +1144,10 @@ describe("buildCityGeometry", () => {
       slope,
     );
 
-    it("draws major asphalt last", () => {
+    it("draws major asphalt before skirts", () => {
       const positions = roads!.getAttribute("position");
       const surfaces = roads!.getAttribute("surface");
-      const last = roads!.index!.getX(roads!.index!.count - 1);
+      const last = roads!.index!.getX(roads!.groups.at(-1)!.start - 1);
       const ground = slope.surfaceHeight(positions.getX(last), -positions.getZ(last));
       expect(surfaces.getX(last)).toBe(1);
       expect(positions.getY(last) - ground).toBeCloseTo(ROAD_LIFT.major, 4);

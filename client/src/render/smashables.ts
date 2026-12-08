@@ -8,7 +8,7 @@ import {
   type Material,
   type Object3D,
 } from "three";
-import type { CityData, CollisionWorld, SmashableKind, SmashableProp } from "@taxiworld/shared";
+import type { CityData, SmashableKind, SmashableProp } from "@taxiworld/shared";
 import { bakeSingle } from "./modelBake.ts";
 
 type SmashablePaint = "atlas" | "pack";
@@ -44,7 +44,10 @@ export class Smashables {
 
   constructor(
     props: CityData["props"],
-    world: Pick<CollisionWorld, "hasSmashable" | "groundHeight">,
+    world: {
+      hasSmashable(index: number): boolean;
+      groundHeight(x: number, y: number): number;
+    },
     models: ReadonlyMap<string, Object3D>,
     materials: Record<SmashablePaint, Material>,
     shadows: boolean,

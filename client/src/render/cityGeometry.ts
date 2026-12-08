@@ -142,7 +142,14 @@ import {
 } from "./streetMarkings.ts";
 import { mountWallAds, wallAdKeepOuts, type WallAdMount } from "./buildings/wallAds.ts";
 import { waterfrontGeometry, type ParapetRun, type WaterfrontStyle } from "./waterfrontGeometry.ts";
-import { DECK_SINK, ROAD_SINK, RoadSink, rasteriseRoadMask, type RoadMask } from "./roadSink.ts";
+import {
+  DECK_SINK,
+  ROAD_SINK,
+  RoadSink,
+  rasteriseRoadMask,
+  skirtRoads,
+  type RoadMask,
+} from "./roadSink.ts";
 
 export const CHUNK_SIZE = 256;
 const FRONTAGE_REACH = 12;
@@ -154,6 +161,7 @@ export const KERB_FOOT = 0.02;
 export const KERB_APRON = 0.5;
 export const KERB_RISE = KERB_FOOT + DECK_SINK;
 export const KERB_STEP = 2.5;
+const DROPPED_KERB = 1;
 export const ROAD_SPAN = 2.5;
 export const MARKING_LIFT = 0.03;
 export const PARAPET_OVERHANG = 0.35;
@@ -399,7 +407,8 @@ export function buildCityGeometry(
     parks.contains(x, y) ||
     buildingPolys.contains(x, y) ||
     insideWaterBoxes(x, y, wet);
-  const roads = buildRoads(
+  const droppedKerbs = droppedKerbGrid(markings.crossings);
+  const asphalt = buildRoads(
     snappedRoads.filter((road) => !road.bridge),
     surface,
     (decor.detail ?? FULL_DETAIL).roadSpan,
@@ -412,6 +421,20 @@ export function buildCityGeometry(
       .filter((p): p is Extract<Prop, { kind: "blockade" }> => p.kind === "blockade")
       .map((p) => p.position),
     city.bounds,
+    (x, y) =>
+      [...droppedKerbs.near(x, y, 0)].some(([kx, ky]) => Math.hypot(kx - x, ky - y) < DROPPED_KERB),
+  );
+  const roadMask = rasteriseRoadMask(asphalt);
+  const decks = new PolygonGrid(spans.flatMap(deckQuads));
+  const roads = withTier(
+    asphalt,
+    asphalt &&
+      roadMask &&
+      skirtRoads(asphalt, roadMask, {
+        heightAt: surface.surfaceHeight,
+        color: PAVEMENT_BLEND,
+        blocked: (x, y) => decks.contains(x, y),
+      }),
   );
   const banks =
     shore && river
@@ -422,7 +445,6 @@ export function buildCityGeometry(
           { roads, spans, style: (decor.detail ?? FULL_DETAIL).waterfront },
         )
       : { banks: undefined, bankPaving: undefined, parapetRuns: [] };
-  const roadMask = rasteriseRoadMask(roads);
   const sink = new RoadSink(roadMask);
   return {
     buildingChunks: buildings.chunks,
@@ -452,6 +474,43 @@ export function buildCityGeometry(
     water: buildWater(water, surface),
     ramps: buildRamps(ramps, (x, y) => surface.surfaceHeight(x, y) - sink.depth(x, y)),
   };
+}
+
+function droppedKerbGrid(crossings: readonly ZebraCrossing[]): SpatialGrid<Vec2> {
+  const grid = new SpatialGrid<Vec2>(32);
+  for (const { centre, tangent, kerbs, bridge } of crossings) {
+    if (bridge) continue;
+    for (const kerb of kerbs) {
+      const x = centre[0] - tangent[1] * kerb;
+      const y = centre[1] + tangent[0] * kerb;
+      grid.insertBox(x - DROPPED_KERB, y - DROPPED_KERB, x + DROPPED_KERB, y + DROPPED_KERB, [
+        x,
+        y,
+      ]);
+    }
+  }
+  return grid;
+}
+
+function deckQuads(span: BridgeSpan): Vec2[][] {
+  return [span.stations, ...span.abutments].flatMap((line) =>
+    line.slice(1).map((b, i) => [line[i]!.left, line[i]!.right, b.right, b.left]),
+  );
+}
+
+function withTier(
+  base: BufferGeometry | undefined,
+  extra: BufferGeometry | undefined,
+): BufferGeometry | undefined {
+  if (!base || !extra) return base;
+  const tiers = base.groups.length > 0 ? base.groups : [{ start: 0, count: base.index!.count }];
+  const merged = mergeGeometries([base, extra], false)!;
+  for (const { start, count } of tiers) merged.addGroup(start, count, 0);
+  merged.addGroup(base.index!.count, extra.index!.count, 0);
+  merged.computeBoundingSphere();
+  base.dispose();
+  extra.dispose();
+  return merged;
 }
 
 export function drapeLine(points: readonly Vec2[], maxStep = DRAPE_STEP): Vec2[] {
@@ -1715,6 +1774,7 @@ class RibbonBuilder {
   private indices: number[] = [];
   private tierStarts: number[] = [];
   private uvs: number[] = [];
+  private lastRibbon = Infinity;
 
   constructor(
     private readonly textured = false,
@@ -1737,6 +1797,7 @@ class RibbonBuilder {
     const line = dedupe(points);
     if (line.length < 2 || sections.length < 2) return;
     const base = this.positions.length / 3;
+    this.lastRibbon = base;
     const weights = surfaceWeights(surface);
     for (let i = 0; i < line.length; i++) {
       const [nx, ny, scale] = miterNormal(line, i);
@@ -1767,6 +1828,32 @@ class RibbonBuilder {
         const a = base + i * stride + k;
         const c = a + stride;
         this.indices.push(a, a + 1, c, a + 1, c + 1, c);
+      }
+    }
+  }
+
+  capEnds(sections: readonly Section[]): void {
+    const stride = sections.length;
+    const count = this.positions.length / 3;
+    if (count < this.lastRibbon + 2 * stride) return;
+    const floor = Math.min(...sections.map(([, lift]) => lift));
+    for (const end of [this.lastRibbon, count - stride]) {
+      const bottom = this.positions.length / 3;
+      for (let k = 0; k < stride; k++) {
+        const v = (end + k) * 3;
+        this.positions.push(
+          this.positions[v]!,
+          this.positions[v + 1]! - sections[k]![1] + floor,
+          this.positions[v + 2]!,
+        );
+        this.colors.push(this.colors[v]!, this.colors[v + 1]!, this.colors[v + 2]!);
+        if (this.textured)
+          this.surfaces.push(...this.surfaces.slice((end + k) * 4, (end + k) * 4 + 4));
+      }
+      for (let k = 0; k < stride - 1; k++) {
+        const a = end + k;
+        const b = bottom + k;
+        this.indices.push(a, a + 1, b, a + 1, b + 1, b, a, b, a + 1, a + 1, b, b + 1);
       }
     }
   }
@@ -2234,7 +2321,8 @@ function addTrimmedKerb(
   buildingPolys: PolygonGrid,
   surface: CitySurface,
   colors: readonly Color[],
-  halfs?: readonly number[],
+  halfs: readonly number[] | undefined,
+  dropped: (x: number, y: number) => boolean,
 ): void {
   let run: Vec2[] = [];
   let runHalfs: number[] = [];
@@ -2244,6 +2332,7 @@ function addTrimmedKerb(
         ? { halfs: runHalfs, base: halfWidth, mode: "shift" as const }
         : undefined;
       builder.add(run, profile, surface.surfaceHeight, colors, "slab", true, widthProfile);
+      builder.capEnds(profile);
     }
     run = [];
     runHalfs = [];
@@ -2267,6 +2356,7 @@ function addTrimmedKerb(
       const px = cx + nx * probeOffset;
       const py = cy + ny * probeOffset;
       return (
+        dropped(cx + nx * hm * sideSign, cy + ny * hm * sideSign) ||
         roadIndex.insideOther(px, py, road, 0.15) ||
         insideFilledGap(px, py, filledGaps) ||
         junctionGrid.contains(px, py) ||
@@ -2363,6 +2453,7 @@ function buildRoads(
   avoidJunctionCluster: (x: number, y: number) => boolean,
   blockades: readonly Vec2[] = [],
   bounds?: CityData["bounds"],
+  dropped: (x: number, y: number) => boolean = () => false,
 ): BufferGeometry | undefined {
   const builder = new RibbonBuilder(true);
   const filledGaps = fillLaneGaps(roads, roadWidths.effWidth, builder, surface);
@@ -2513,6 +2604,7 @@ function buildRoads(
         surface,
         KERB_SHADE,
         run.halfs,
+        dropped,
       );
       addTrimmedKerb(
         builder,
@@ -2528,6 +2620,7 @@ function buildRoads(
         surface,
         KERB_SHADE_REV,
         run.halfs,
+        dropped,
       );
       emitEndCapKerb(run.pts[0]!, run.pts[1]!, run.halfs ? run.halfs[0]! : half, road);
       emitEndCapKerb(run.pts.at(-1)!, run.pts.at(-2)!, run.halfs ? run.halfs.at(-1)! : half, road);

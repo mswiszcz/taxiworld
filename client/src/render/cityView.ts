@@ -189,8 +189,6 @@ export async function loadCityAssets(
   };
 }
 
-const WHOLE = { start: 0, count: Infinity };
-
 export class CityView {
   readonly root = new Group();
   readonly surface: CitySurface;
@@ -287,11 +285,13 @@ export class CityView {
       material: Material,
       shadowOpts: { cast: boolean; receive: boolean },
       renderOrder = 0,
-    ): BatchedMesh | undefined => {
+    ) => {
       const prebuilt = pack?.batches[name];
-      if (prebuilt) return this.addPreBatched(prebuilt, material, shadowOpts, renderOrder);
-      if (procedural) return this.addChunked(procedural, material, shadowOpts, renderOrder);
-      return undefined;
+      if (prebuilt) {
+        this.addPreBatched(prebuilt, material, shadowOpts, renderOrder);
+      } else if (procedural) {
+        this.addChunked(procedural, material, shadowOpts, renderOrder);
+      }
     };
 
     const terrainMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 1 });
@@ -307,7 +307,11 @@ export class CityView {
     if (terrainMask) this.owned.push(terrainMask.texture);
     const roadMask = this.sink.texture();
     if (roadMask) this.owned.push(roadMask.texture);
-    applyGroundDetail(terrainMaterial, groundSurfaces, { riverMask: terrainMask, roadMask });
+    applyGroundDetail(terrainMaterial, groundSurfaces, {
+      riverMask: terrainMask,
+      roadMask,
+      underRoad: "sink",
+    });
     const terrain = pack
       ? undefined
       : (() => {
@@ -425,15 +429,14 @@ export class CityView {
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -4,
       });
-      applyGroundDetail(roadMaterial, groundSurfaces, { roadMask, footwaysOnly: true });
-      const roads = mountBatch(
+      applyGroundDetail(roadMaterial, groundSurfaces, { roadMask, underRoad: "footways" });
+      mountBatch(
         "roads",
         geometry?.roads,
         roadMaterial,
         { cast: false, receive: true },
         GROUND_LAYERS.roads,
       );
-      if (roads) this.writeDepth(roads, roadMaterial);
     }
     if (pack?.batches.markings || geometry?.markings) {
       mountBatch(
@@ -633,7 +636,10 @@ export class CityView {
     this.owned.push(painted, atlased, packed);
     this.smashables = new Smashables(
       city.props,
-      world,
+      {
+        hasSmashable: (index) => world.hasSmashable(index),
+        groundHeight: (x, y) => this.drawn.height(x, y),
+      },
       models,
       { atlas: atlased, pack: packed },
       shadows,
@@ -649,7 +655,7 @@ export class CityView {
     this.root.add(this.ads.group);
     this.shortcuts = new ShortcutMarkers(
       city.shortcuts ?? [],
-      (x, y) => world.groundHeight(x, y),
+      (x, y) => this.drawn.height(x, y),
       models,
       packAtlas,
       shadows,
@@ -782,12 +788,11 @@ export class CityView {
     material: Material,
     shadows: { cast: boolean; receive: boolean },
     renderOrder = 0,
-  ): BatchedMesh {
+  ): void {
     const batch = batchByChunk(geometry, material);
     geometry.dispose();
     this.place(batch, shadows, renderOrder);
     this.owned.push(batch, material);
-    return batch;
   }
 
   private addPreBatched(
@@ -795,24 +800,10 @@ export class CityView {
     material: Material,
     shadows: { cast: boolean; receive: boolean },
     renderOrder = 0,
-  ): BatchedMesh {
+  ): void {
     const batch = buildBatchedLayer(chunks, material);
     this.place(batch, shadows, renderOrder);
     this.owned.push(batch, material);
-    return batch;
-  }
-
-  private writeDepth(batch: BatchedMesh, colour: MeshStandardMaterial): void {
-    const depth = new MeshBasicMaterial({
-      colorWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: colour.polygonOffsetFactor,
-      polygonOffsetUnits: colour.polygonOffsetUnits,
-    });
-    this.owned.push(depth);
-    batch.onAfterRender = (renderer, scene, camera, geometry) => {
-      renderer.renderBufferDirect(camera, scene, geometry, depth, batch, WHOLE);
-    };
   }
 
   private place(
