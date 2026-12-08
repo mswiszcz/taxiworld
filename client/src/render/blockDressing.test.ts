@@ -295,13 +295,10 @@ describe("embankment rhythm", () => {
   const kinds = (items: ScatterItem[]) => items.map((item) => item.kind);
 
   it("repeats a lamp and a bench along a river wall", () => {
-    const items = wet(9);
-    expect(items.filter((item) => item.kind === "bench").length).toBeGreaterThan(
-      dry.filter((item) => item.kind === "bench").length,
-    );
-    expect(items.filter((item) => item.kind === "lamp_post").length).toBeGreaterThan(
-      dry.filter((item) => item.kind === "lamp_post").length,
-    );
+    const walk = (items: ScatterItem[], kind: string) =>
+      items.filter((item) => item.kind === kind && Math.abs(item.position[1]) < 14).length;
+    expect(walk(wet(9), "bench")).toBeGreaterThan(walk(dry, "bench"));
+    expect(walk(wet(9), "lamp_post")).toBeGreaterThan(walk(dry, "lamp_post"));
   });
 
   it("backs each new bench onto the water", () => {

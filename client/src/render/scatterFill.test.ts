@@ -1,5 +1,6 @@
 import type { Building, Road } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
+import type { ZebraCrossing } from "./streetMarkings.ts";
 import { distanceToSegment } from "./cityMath.ts";
 import { scatterStreetLife, type ScatterCity, type ScatterItem } from "./scatter.ts";
 import { emptyScatterCity, openWorld } from "./scatterWorlds.ts";
@@ -121,8 +122,8 @@ describe("kerb planters", () => {
 
 describe("open ground beside a street", () => {
   const avenue = street("minor", 8);
-  const farRow = (items: readonly ScatterItem[]) =>
-    items.filter(({ position }) => Math.abs(Math.abs(position[1]) - 20) < 0.1);
+  const islands = (items: readonly ScatterItem[]) =>
+    items.filter(({ position }) => Math.abs(position[1]) > 13);
 
   describe("without buildings", () => {
     const items = scatterStreetLife({ ...emptyScatterCity, roads: [avenue] }, openWorld);
@@ -132,30 +133,186 @@ describe("open ground beside a street", () => {
       expect(ofKinds(near, TREES).length).toBeGreaterThan(10);
     });
 
-    it("plants a far row of trees and bushes", () => {
-      expect(ofKinds(farRow(items), TREES).length).toBeGreaterThan(5);
-      expect(ofKinds(farRow(items), ["bush"]).length).toBeGreaterThan(5);
+    it("sets benches facing a tree", () => {
+      const trees = ofKinds(islands(items), TREES);
+      const facing = ofKinds(islands(items), ["bench"]).filter(({ position, heading }) =>
+        trees.some(
+          (tree) =>
+            Math.abs(tree.position[0] - position[0]) < 0.01 &&
+            Math.abs(Math.abs(tree.position[1] - position[1]) - 2.4) < 0.01 &&
+            Math.sign(Math.sin(heading)) === Math.sign(tree.position[1] - position[1]),
+        ),
+      );
+      expect(facing.length).toBeGreaterThan(10);
+    });
+
+    it("lights the islands", () => {
+      expect(ofKinds(islands(items), ["lamp_post"]).length).toBeGreaterThan(10);
+    });
+
+    it("leaves 6 m lanes between islands", () => {
+      const row = islands(items)
+        .filter(({ position }) => position[1] > 0 && position[1] < 26)
+        .map(({ position }) => position[0])
+        .sort((a, b) => a - b);
+      const gaps = row.slice(1).map((x, k) => x - row[k]!);
+      expect(gaps.filter((gap) => gap > 6).length).toBeGreaterThan(10);
+      expect(gaps.every((gap) => gap < 4.5 || gap > 6)).toBe(true);
     });
   });
 
-  describe("with buildings", () => {
-    it("plants no far row", () => {
+  describe("with dressing off", () => {
+    it("sets out no islands", () => {
+      const items = scatterStreetLife(
+        { ...emptyScatterCity, roads: [avenue] },
+        openWorld,
+        1,
+        [],
+        [],
+        [],
+        false,
+      );
+      expect(islands(items)).toEqual([]);
+    });
+  });
+
+  describe("with a spawn point and a landmark", () => {
+    const spawn: [number, number] = [151, 20];
+    const landmark = { id: "l", name: "L", position: [301, 50] as [number, number] };
+    const items = scatterStreetLife(
+      {
+        ...emptyScatterCity,
+        roads: [avenue],
+        spawnPoints: [spawn],
+        landmarks: [landmark],
+      } as ScatterCity,
+      openWorld,
+    );
+
+    it("keeps a 6 m lane to the spawn", () => {
+      for (const { position } of islands(items)) {
+        expect(Math.hypot(position[0] - spawn[0], position[1] - spawn[1])).toBeGreaterThan(3);
+      }
+    });
+
+    it("keeps a 6 m lane to the landmark", () => {
+      for (const { position } of islands(items)) {
+        if (position[1] > 4 && position[1] < 50)
+          expect(Math.abs(position[0] - 301)).toBeGreaterThan(3);
+      }
+    });
+  });
+
+  describe("with crossings at the islands", () => {
+    it("keeps every landing clear", () => {
+      const crossings: ZebraCrossing[] = Array.from({ length: 43 }, (_, k) => ({
+        centre: [7 + k * 14, 20],
+        tangent: [1, 0],
+        kerbs: [1.5, -1.5],
+        bridge: false,
+      }));
+      const items = scatterStreetLife(
+        { ...emptyScatterCity, roads: [avenue] },
+        openWorld,
+        1,
+        [],
+        crossings,
+      );
+      const blocking = ofKinds(islands(items), ["bench", "lamp_post", "planter", ...TREES]).filter(
+        ({ position }) =>
+          crossings.some(
+            ({ centre }) => Math.hypot(centre[0] - position[0], centre[1] - position[1]) < 2.4,
+          ),
+      );
+      expect(blocking).toEqual([]);
+    });
+  });
+
+  describe("with a building beside the islands", () => {
+    it("keeps 5 m off its walls", () => {
+      const shed: Building = {
+        height: 6,
+        base: 0,
+        footprint: [
+          [0, 23],
+          [600, 23],
+          [600, 30],
+          [0, 30],
+        ],
+      };
+      const items = scatterStreetLife(
+        { ...emptyScatterCity, roads: [avenue], buildings: [shed] },
+        openWorld,
+      );
+      const near = islands(items).filter(({ position }) => position[1] > 13 && position[1] < 23);
+      expect(ofKinds(near, ["lamp_post", ...TREES])).toEqual([]);
+    });
+  });
+
+  describe("with buildings close by", () => {
+    it("sets out no islands", () => {
       const items = scatterStreetLife(
         { ...emptyScatterCity, roads: [avenue], buildings: [block(10, 30), block(-30, -10)] },
         openWorld,
       );
-      expect(farRow(items)).toEqual([]);
+      expect(islands(items)).toEqual([]);
     });
   });
 
   describe("with a park there", () => {
     it("leaves the park to its own rules", () => {
       const park = { kind: "park" as const, polygon: block(14, 60).footprint };
+      const plain = scatterStreetLife({ ...emptyScatterCity, areas: [park] }, openWorld);
       const withStreet = scatterStreetLife(
         { ...emptyScatterCity, roads: [avenue], areas: [park] },
         openWorld,
       );
-      expect(farRow(withStreet).filter(({ position }) => position[1] > 0)).toEqual([]);
+      const inPark = (items: readonly ScatterItem[]) =>
+        ofKinds(items, ["bench", "lamp_post", "bike_rack", "barrel"]).filter(
+          ({ position }) => position[1] > 16,
+        );
+      expect(inPark(withStreet).length).toBeLessThanOrEqual(inPark(plain).length);
     });
+  });
+});
+
+describe("yards behind a service lane", () => {
+  it("stacks crates and barrels", () => {
+    const items = scatterStreetLife(
+      { ...emptyScatterCity, roads: [street("service", 5)] },
+      openWorld,
+    );
+    const barrels = ofKinds(items, ["barrel"]).filter(({ position }) => Math.abs(position[1]) > 9);
+    const paired = barrels.filter(({ position }) =>
+      barrels.some(
+        (other) =>
+          other.position !== position &&
+          Math.hypot(other.position[0] - position[0], other.position[1] - position[1]) < 1,
+      ),
+    );
+    expect(paired.length).toBeGreaterThan(10);
+  });
+});
+
+describe("forecourts by shops", () => {
+  it("sets out cafe tables", () => {
+    const shops = Array.from({ length: 40 }, (_, k) => ({
+      position: [7 + k * 14, 35] as [number, number],
+      normal: [0, -1] as [number, number],
+      width: 6,
+      variant: 0,
+    }));
+    const items = scatterStreetLife(
+      { ...emptyScatterCity, roads: [street("minor", 8)] },
+      openWorld,
+      1,
+      [],
+      [],
+      shops,
+    );
+    const cafes = ofKinds(items, ["cafe_set"]).filter(
+      ({ position }) => Math.abs(position[1] - 20) < 0.1,
+    );
+    expect(cafes.length).toBeGreaterThan(4);
   });
 });
