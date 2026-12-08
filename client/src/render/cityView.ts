@@ -189,6 +189,8 @@ export async function loadCityAssets(
   };
 }
 
+const WHOLE = { start: 0, count: Infinity };
+
 export class CityView {
   readonly root = new Group();
   readonly surface: CitySurface;
@@ -285,13 +287,11 @@ export class CityView {
       material: Material,
       shadowOpts: { cast: boolean; receive: boolean },
       renderOrder = 0,
-    ) => {
+    ): BatchedMesh | undefined => {
       const prebuilt = pack?.batches[name];
-      if (prebuilt) {
-        this.addPreBatched(prebuilt, material, shadowOpts, renderOrder);
-      } else if (procedural) {
-        this.addChunked(procedural, material, shadowOpts, renderOrder);
-      }
+      if (prebuilt) return this.addPreBatched(prebuilt, material, shadowOpts, renderOrder);
+      if (procedural) return this.addChunked(procedural, material, shadowOpts, renderOrder);
+      return undefined;
     };
 
     const terrainMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 1 });
@@ -426,13 +426,14 @@ export class CityView {
         polygonOffsetUnits: -4,
       });
       applyGroundDetail(roadMaterial, groundSurfaces, { roadMask, footwaysOnly: true });
-      mountBatch(
+      const roads = mountBatch(
         "roads",
         geometry?.roads,
         roadMaterial,
         { cast: false, receive: true },
         GROUND_LAYERS.roads,
       );
+      if (roads) this.writeDepth(roads, roadMaterial);
     }
     if (pack?.batches.markings || geometry?.markings) {
       mountBatch(
@@ -781,11 +782,12 @@ export class CityView {
     material: Material,
     shadows: { cast: boolean; receive: boolean },
     renderOrder = 0,
-  ): void {
+  ): BatchedMesh {
     const batch = batchByChunk(geometry, material);
     geometry.dispose();
     this.place(batch, shadows, renderOrder);
     this.owned.push(batch, material);
+    return batch;
   }
 
   private addPreBatched(
@@ -793,10 +795,24 @@ export class CityView {
     material: Material,
     shadows: { cast: boolean; receive: boolean },
     renderOrder = 0,
-  ): void {
+  ): BatchedMesh {
     const batch = buildBatchedLayer(chunks, material);
     this.place(batch, shadows, renderOrder);
     this.owned.push(batch, material);
+    return batch;
+  }
+
+  private writeDepth(batch: BatchedMesh, colour: MeshStandardMaterial): void {
+    const depth = new MeshBasicMaterial({
+      colorWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: colour.polygonOffsetFactor,
+      polygonOffsetUnits: colour.polygonOffsetUnits,
+    });
+    this.owned.push(depth);
+    batch.onAfterRender = (renderer, scene, camera, geometry) => {
+      renderer.renderBufferDirect(camera, scene, geometry, depth, batch, WHOLE);
+    };
   }
 
   private place(
