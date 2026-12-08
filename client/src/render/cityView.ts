@@ -5,9 +5,8 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
-  Sphere,
   Vector3,
-  BatchedMesh,
+  type BatchedMesh,
   type BufferGeometry,
   type Material,
   type Object3D,
@@ -188,29 +187,6 @@ export async function loadCityAssets(
     groundSurfaces,
     sky,
   };
-}
-
-const EMPTY_CPU_ARRAY = new Uint8Array(0);
-
-function dropCpuArray(this: { array: ArrayLike<number> }): void {
-  this.array = EMPTY_CPU_ARRAY;
-}
-
-function cacheBatchBounds(batch: BatchedMesh): void {
-  const sphere = new Sphere();
-  for (let id = 0; batch.getBoundingSphereAt(id, sphere); id++);
-}
-
-export function releaseStaticCpuData(mesh: Mesh | BatchedMesh): void {
-  if (mesh instanceof BatchedMesh) cacheBatchBounds(mesh);
-  const { geometry } = mesh;
-  const index = geometry.getIndex();
-  if (index) index.onUpload(dropCpuArray);
-  for (const attr of Object.values(geometry.attributes)) {
-    if ("onUpload" in attr && typeof attr.onUpload === "function") {
-      attr.onUpload(dropCpuArray);
-    }
-  }
 }
 
 export class CityView {
@@ -835,7 +811,6 @@ export class CityView {
     shadows: { cast: boolean; receive: boolean },
     renderOrder: number,
   ): void {
-    releaseStaticCpuData(mesh);
     mesh.renderOrder = renderOrder;
     mesh.castShadow = shadows.cast;
     mesh.receiveShadow = shadows.receive;

@@ -1,14 +1,6 @@
-import {
-  BoxGeometry,
-  type BufferAttribute,
-  CompressedTexture,
-  Group,
-  MeshBasicMaterial,
-  Sphere,
-} from "three";
+import { CompressedTexture, Group } from "three";
 import { describe, expect, it, vi } from "vitest";
-import { buildBatchedLayer } from "./cityPack.ts";
-import { loadCityAssets, releaseStaticCpuData } from "./cityView.ts";
+import { loadCityAssets } from "./cityView.ts";
 import { loadKtx2 } from "./ktx2.ts";
 import { selectQuality } from "./quality.ts";
 
@@ -62,18 +54,5 @@ describe("loadCityAssets", () => {
       );
       expect(assets.facadeMaps.name).toBe("/textures/facade/maps-256.ktx2");
     });
-  });
-});
-
-describe("releaseStaticCpuData", () => {
-  it("keeps batch bounds after the upload", () => {
-    const far = new BoxGeometry(2, 2, 2).translate(100, 0, 0);
-    const batch = buildBatchedLayer([new BoxGeometry(2, 2, 2), far], new MeshBasicMaterial());
-    releaseStaticCpuData(batch);
-    const position = batch.geometry.getAttribute("position") as BufferAttribute;
-    position.onUploadCallback.call(position);
-    const sphere = new Sphere();
-    expect(batch.getBoundingSphereAt(1, sphere)!.center.x).toBeCloseTo(100);
-    expect(sphere.radius).toBeCloseTo(Math.sqrt(3));
   });
 });
