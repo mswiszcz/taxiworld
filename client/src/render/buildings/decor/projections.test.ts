@@ -309,6 +309,53 @@ describe("planProjections", () => {
     });
   });
 
+  describe("with sash windows behind it", () => {
+    it("spans each opening whole", () => {
+      for (const { from, to } of bays()) {
+        const start = Math.floor((from * 32) / 4) * 4;
+        expect(from * 32).toBeLessThanOrEqual(start + 0.34);
+        expect(to * 32).toBeGreaterThanOrEqual(start + 3.66);
+      }
+    });
+  });
+
+  describe("with a neighbour's wall facing it", () => {
+    it("draws none", () => {
+      const other: Vec2[] = [
+        [-1, -5],
+        [40, -5],
+        [40, -0.8],
+        [-1, -0.8],
+      ];
+      expect(bays({ footprints: { near: () => new Set([other]) } })).toEqual([]);
+    });
+  });
+
+  describe("with its own wing beside a bay", () => {
+    it("drops the bay facing the wing", () => {
+      const wing: Vec2[] = [
+        [0, 0],
+        [32, 0],
+        [32, -3],
+        [40, -3],
+        [40, 10],
+        [0, 10],
+      ];
+      const base = frame();
+      const winged = bays({
+        slice: { ...base.slice, ring: wing, edges: wing.map(() => base.slice.edges[0]!) },
+        exposure: wing.map((a, i): EdgeExposure => {
+          const b = wing[(i + 1) % wing.length]!;
+          return { length: Math.hypot(b[0] - a[0], b[1] - a[1]), stretches: [street()] };
+        }),
+        facades: wing.map((): [number, number] => [ATLAS_ROWS.sash, -1]),
+        own: wing,
+      }).filter(({ edge }) => edge === 0);
+      expect(bays().some(({ to }) => to * 32 > 31)).toBe(true);
+      expect(winged).toEqual(bays().filter(({ to }) => to * 32 < 31));
+    });
+  });
+
   describe("with a shallow neighbour beside a bay", () => {
     it("drops that bay", () => {
       const [bay, ...rest] = bays();
