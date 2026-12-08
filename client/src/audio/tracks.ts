@@ -1,3 +1,5 @@
+import { dbToGain, mixStore } from "./mix.ts";
+import type { MusicId } from "./mixFile.ts";
 import type { SongRole } from "./musicDirector.ts";
 import themeA from "./music/theme-a.mp3?url";
 import themeB from "./music/theme-b.mp3?url";
@@ -33,19 +35,32 @@ export interface MusicCatalogue {
   stings: Readonly<Record<StingId, ClipEntry>>;
 }
 
+function clip(id: MusicId, url: string): ClipEntry {
+  return {
+    url,
+    get gain() {
+      return dbToGain(mixStore.levels.music[id]);
+    },
+  };
+}
+
+function song(id: MusicId, url: string, role: SongRole): SongEntry {
+  return Object.assign(clip(id, url), { id, role });
+}
+
 export const MUSIC: MusicCatalogue = {
   songs: [
-    { id: "theme-a", url: themeA, role: "shift", gain: 1 },
-    { id: "theme-b", url: themeB, role: "shift", gain: 1 },
-    { id: "garage", url: garage, role: "menu", gain: 1 },
+    song("theme-a", themeA, "shift"),
+    song("theme-b", themeB, "shift"),
+    song("garage", garage, "menu"),
   ],
-  panic: { url: panic, gain: 1, loopStart: 0.023, loopEnd: 22.314 },
+  panic: Object.assign(clip("panic", panic), { loopStart: 0.023, loopEnd: 22.314 }),
   stings: {
-    go: { url: go, gain: 1 },
-    panicEnter: { url: panicEnter, gain: 1 },
-    timeUp: { url: timeUp, gain: 1 },
-    goodResult: { url: goodResult, gain: 1 },
-    badResult: { url: badResult, gain: 1 },
-    fareLost: { url: fareLost, gain: 1 },
+    go: clip("go", go),
+    panicEnter: clip("panicEnter", panicEnter),
+    timeUp: clip("timeUp", timeUp),
+    goodResult: clip("goodResult", goodResult),
+    badResult: clip("badResult", badResult),
+    fareLost: clip("fareLost", fareLost),
   },
 };

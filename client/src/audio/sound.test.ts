@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AudioBuses, AudioEngine } from "./audioEngine.ts";
+import { MixStore, mixStore } from "./mix.ts";
 import { ENGINE_LOOPS, SFX, SfxBank, SFX_URLS } from "./sfx.ts";
 import { engineMix, Sound } from "./sound.ts";
 
@@ -17,7 +18,9 @@ class FakeParam {
 }
 
 class FakeNode {
+  outputs: unknown[] = [];
   connect<T>(node: T): T {
+    this.outputs.push(node);
     return node;
   }
   disconnect(): void {}
@@ -119,8 +122,19 @@ function setup(decoded: readonly string[] = SFX_URLS, load?: (url: string) => Pr
   const loader =
     load ?? ((url: string) => Promise.resolve(decoded.includes(url) ? fakeBlob(url) : undefined));
   const bank = new SfxBank(engine, SFX_URLS, loader, () => 0);
-  const sound = new Sound(engine, bank);
-  return { context, engine, sound };
+  const mix = new MixStore(structuredClone(mixStore.levels));
+  const sound = new Sound(engine, bank, mix);
+  return { context, engine, sound, mix };
+}
+
+const SIX_DB = 20 * Math.log10(2);
+
+function outputGain(node: FakeNode): number {
+  return (node.outputs[0] as FakeGain).gain.value;
+}
+
+function lastToneVoice(context: FakeContext): number {
+  return outputGain(context.oscillators.at(-1)!.outputs[0] as FakeGain);
 }
 
 function playedUrls(context: FakeContext): string[] {
@@ -238,6 +252,49 @@ describe("Sound", () => {
       expect(loops[0]!.playbackRate.value).toBeGreaterThan(slow);
       expect(loops[0]!.loopStart).toBe(ENGINE_LOOPS[0]!.loopStart);
       expect(loops[0]!.loopEnd).toBe(ENGINE_LOOPS[0]!.loopEnd);
+    });
+  });
+
+  describe("with a level raised by 6 dB", () => {
+    it("doubles the gain of the next clip", async () => {
+      const { context, sound, mix } = setup();
+      await flush();
+      sound.cue("tick");
+      const before = outputGain(context.sources.at(-1)!);
+      mix.set("sfx", "tick", mix.levels.sfx.tick + SIX_DB);
+      sound.cue("tick");
+      expect(outputGain(context.sources.at(-1)!) / before).toBeCloseTo(2);
+    });
+
+    it("doubles the running engine loops", async () => {
+      const { context, sound, mix } = setup();
+      await flush();
+      const state = { speedRatio: 0.3, throttle: 1, drifting: false, airborne: false };
+      sound.drive(state);
+      const loops = context.sources.filter((source) => source.loop && source.buffer?.url);
+      const before = loops.map(outputGain);
+      mix.set("sfx", "engine", mix.levels.sfx.engine + SIX_DB);
+      sound.drive(state);
+      loops.forEach((loop, i) => expect(outputGain(loop)).toBeCloseTo(before[i]! * 2));
+      expect(before.some((gain) => gain > 0)).toBe(true);
+    });
+
+    it("doubles a synth-only cue", () => {
+      const { context, sound, mix } = setup([]);
+      sound.cue("beep");
+      const before = lastToneVoice(context);
+      mix.set("sfx", "beep", mix.levels.sfx.beep + SIX_DB);
+      sound.cue("beep");
+      expect(lastToneVoice(context) / before).toBeCloseTo(2);
+    });
+
+    it("doubles the synth fallback of a clip", () => {
+      const { context, sound, mix } = setup([]);
+      sound.cue("tick");
+      const before = lastToneVoice(context);
+      mix.set("sfx", "tick", mix.levels.sfx.tick + SIX_DB);
+      sound.cue("tick");
+      expect(lastToneVoice(context) / before).toBeCloseTo(2);
     });
   });
 

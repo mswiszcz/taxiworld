@@ -44,7 +44,6 @@ import {
   type Loadout,
   type Session,
 } from "../app/storage.ts";
-import { bark } from "../audio/bark.ts";
 import { audioEngine } from "../audio/audioEngine.ts";
 import { PANIC_ENTER_SECONDS, type MusicScene } from "../audio/musicDirector.ts";
 import { music } from "../audio/musicPlayer.ts";
@@ -495,7 +494,7 @@ export class Match {
       waterLevel: scene.cityView.surface.waterLevel,
       trees: scene.cityView.trees,
       quality: quality.name,
-      bark: (volume) => this.audio.sound.play((context, out) => bark(context, out, volume)),
+      bark: (volume) => this.audio.sound.bark(volume),
     });
     scene.stage.scene.add(this.fauna.root);
     const graph = new RoadGraph(

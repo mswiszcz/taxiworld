@@ -690,6 +690,17 @@ City geometry detail per profile lives in `CITY_QUALITY.detail` (`render/cityQua
 
 With post on (desktop), the canvas is created without antialiasing and the composer's render target carries the MSAA samples instead. Texture detail per profile: facade atlas tile 512 / 256 / 128 px, surface packs 512² / 512² / 256², vehicle atlas 512 / 512 / 256 px, anisotropy cap 16 / 4 / 2 (three clamps it to the GPU limit). Traffic wheels are drawn within 40 / 40 / 25 m. `Stage` resets `renderer.info` once per frame, so `__taxiworld.stats()` counts every pass, not just the last one.
 
+## Dev panel
+
+Dev builds only (`import.meta.env.DEV`): `main.ts` imports `dev/devTools.ts` dynamically, so production bundles hold none of it. Press `` ` `` (Backquote, not bound to any game control) or click the **DEV** button in the bottom-left corner to show or hide it over the running game. The panel (`dev/devPanel.ts`) has a tab per tool; Audio is the only one.
+
+**Audio mixer** (`dev/audioMixerPanel.ts` view, `dev/mixerRows.ts` rows and save). One row per entry of `mix.json` ([[#Mix levels]]): label, slider (−60 to +12 dB, 0.5 dB steps), number field and a play button. Play previews the effect through a separate `Sound`, or the sting through `music.sting`. The engine, screech, songs and panic loop have no preview: drive or wait for the scene. Changes apply live while driving. After a slider or button is used the panel drops focus, so the driving keys work again.
+
+- **Save** posts the levels to `/__dev/mix`. The panel shows the reply.
+- **Revert** goes back to the last saved or loaded file.
+
+**Endpoint.** `mixSavePlugin` (`dev/mixEndpoint.ts`, wired in `client/vite.config.ts`, `apply: "serve"`) serves only `POST /__dev/mix` on the Vite dev server. It refuses other paths (404), methods (405), a foreign `Origin` (403), a body over 64 KiB (413), a non-JSON content type (415), broken JSON (400) and a mix the schema rejects (422, with zod's message). A valid mix is written to `client/src/audio/mix.json` only, as two-space JSON with a trailing newline (Prettier-clean). Commit the file with git like any other change. Agents can post the same JSON with `curl`, or edit the file.
+
 ## Dev camera
 
 `client/dev/camera.html` (script `src/dev/camera.ts`) renders a city through the real `CityView` and `Stage` from a camera set by the URL. It needs no server, database or Redis. Vite imports `shared/data/<city>.json` directly. The default view shows static city scenery. The optional London capture presets add game cabs, traffic and people through the production rig and `WorldView`.
@@ -898,13 +909,35 @@ The roster carries each cab's effective build as a short string (`RosterEntry.bu
 
 ### Sound effects
 
-**Clips.** `audio/sfx.ts` holds the clip table: per event (`SfxId`) a list of variants, each a URL from `audio/sfx/*.mp3` (an eager `import.meta.glob` with `?url`) and a gain from the clip's measured LUFS and a target level. `ENGINE_LOOPS` adds the four Cruze engine loops with their RPM and `loopStart`/`loopEnd`.
+**Clips.** `audio/sfx.ts` holds the clip table: per event (`SfxId`) a list of variants, each a URL from `audio/sfx/*.mp3` (an eager `import.meta.glob` with `?url`) and the clip's measured LUFS. The gain is worked out at play time from the event's level in `audio/mix.json` ([[#Mix levels]]). `ENGINE_LOOPS` adds the four Cruze engine loops with their RPM and `loopStart`/`loopEnd`.
 
 **Loading.** `sfxBank` (`SfxBank`) is one app-wide bank. `warm()` runs when the landing screen is shown (`landingShown` in `main.ts`, next to `music.warm("menu")`) and from every `Sound` constructor; only the first call counts. Once the engine is ready (first gesture) the bank fetches every clip through `cachedMusic` (same IndexedDB cache as the music) and decodes it. A failed fetch or decode logs a warning and leaves that clip out. `MusicPlayer`'s prune keeps `SFX_URLS`.
 
 **Playback.** Each effect asks the bank for a decoded variant at random, never the same one twice in a row when there are two or more. The clip plays on the `sfx` bus at its gain × the effect's strength. Until a clip is decoded, or when it failed, the effect plays its old synth sound; the door cues have no synth and stay silent. Coins set `playbackRate` to the streak pitch; wall, bump and splash use the ±8 % random pitch as `playbackRate`. The `classic` horn plays `horn-1` and ducks the music for the clip's length; other variants stay synthesised.
 
-**Engine.** Until all four engine loops are decoded, the old sawtooth engine runs. On the first `drive` after that, `Sound` stops the oscillators and starts the four loops, each on its own gain into the engine gain, into `master`. Every frame the `Gearbox` RPM (0–1) maps to 820–4200 rpm, × 1.12 airborne. `engineMix` finds the two loops around that RPM and weights them equal-power (cos and sin of the position between them); the others are silent. Each loop's `playbackRate` is RPM / the loop's RPM. Throttle and RPM set the engine gain as before (0.55 + 0.45 × throttle, × 0.6 + 0.6 × rpm).
+**Engine.** Until all four engine loops are decoded, the old sawtooth engine runs. On the first `drive` after that, `Sound` stops the oscillators and starts the four loops, each on its own gain into the engine gain, into the `sfx` bus (the screech too). Every frame the `Gearbox` RPM (0–1) maps to 820–4200 rpm, × 1.12 airborne. `engineMix` finds the two loops around that RPM and weights them equal-power (cos and sin of the position between them); the others are silent. Each loop's `playbackRate` is RPM / the loop's RPM. Throttle and RPM set the engine gain as before (0.55 + 0.45 × throttle, × 0.6 + 0.6 × rpm).
+
+### Mix levels
+
+`client/src/audio/mix.json` is the one source of mix levels, in dB, read by every build. Edit it by hand, from an agent, or through the dev mixer ([[#Dev panel]]).
+
+```json
+{
+  "buses": { "master": 0, "sfx": 0, "music": 0 },
+  "clips": { "trim": -10 },
+  "sfx": { "engine": -28, "screech": 0, "tick": -28, "beep": 0 },
+  "music": { "theme-a": 0, "panic": 0, "go": 0 }
+}
+```
+
+(Shortened: `sfx` and `music` must list every id.)
+
+- `buses`: dB on top of the built-in bus gains (master 0.8, music 0.35, sfx 1).
+- `clips.trim`: added to every recorded clip's level.
+- `sfx`: one entry per sound event. For an event with recorded clips it is the target LUFS before the trim ([[Sound Shopping List#Wired in]]); for a synth-only event it is a gain, 0 = as built.
+- `music`: per song, the panic loop and each sting ([[#Music]]).
+
+`audio/mixFile.ts` holds the zod schema (every id required, no unknown keys, −60 to +12 dB), the id lists and `formatMix`. `audio/mix.ts` parses the file into `mixStore` (`MixStore`), which `Sound`, `AudioEngine` and the music catalogue read when they play, so a change reaches the next sound at once and the engine, screech, buses, playing song and panic loop within a frame. In dev, `mix.ts` accepts HMR updates of `mix.json`: an edit to the file replaces the levels live, with no page reload; an invalid file logs a warning and keeps the current levels.
 
 ### Music
 
@@ -915,6 +948,8 @@ The roster carries each cab's effective build as a short string (`RosterEntry.bu
 On each gesture the player replays a deck that the browser blocked, if it should be playing. On the first gesture it primes the two decks that have no song (plays and pauses them), which iOS needs before later `play()` calls work.
 
 **Scenes.** `setScene` takes `menu`, `shift`, `school`, `results` or `silent`. `menu` plays the garage song pool; `shift` and `school` play the shift pool; `results` and `silent` fade the music out over 0.5 s. `main.ts` sets `menu` and `silent` for its screens. A match sets `shift` when GO fires (`Presentation` calls `onGo`, and `Match` wires it to `setMusicScene("shift")`), and `SchoolRun` sets `school`. `Match` sets `results` at the end of a shift and `SchoolRun` does the same for a lesson. Joining or reloading a match mid-shift switches to shift music at once, with no go sting. A song is never repeated back to back when the pool has more than one. A song rotates to the next one 1.5 s before its end (a crossfade).
+
+**Levels.** Each song, the panic loop and each sting has a level in `mix.json` (`music`, dB, 0 = the clip as mastered). The `gain` of a `tracks.ts` entry reads it, so the next song or sting picks up a change, and `MusicPlayer` moves the playing song and the panic loop at once (0.05 s glide). Per track rather than the bus alone because the stings bypass the music bus and the catalogue already had a gain per entry.
 
 **Stings.** `go` plays before the shift or school song and holds it back until it ends. `panicEnter` starts the panic loop. `timeUp` plays at the end of a shift. `goodResult` (grades S, A and B, or two or more stars in a lesson) and `badResult` (C, D and E) play on the grade slam. `fareLost` plays when a fare fails, unless the own clock is already at 0. Matches and lessons send these through `music.sting`.
 

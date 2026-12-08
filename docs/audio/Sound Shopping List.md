@@ -124,7 +124,7 @@ Still missing after 2023: drift screech, landing, dog, cash register, and a prop
 
 ### Wired in
 
-`client/src/audio/sfx.ts` lists the clips per event with a gain each. See [[Client#Sound effects]] for loading, fallback and the engine crossfade.
+`client/src/audio/sfx.ts` lists the clips per event with each clip's measured LUFS. The level per event and the trim live in `client/src/audio/mix.json`, tuned in game with the dev mixer ([[Client#Dev panel]]). See [[Client#Sound effects]] for loading, fallback and the engine crossfade.
 
 | Event                                     | Plays                                                                    |
 | ----------------------------------------- | ------------------------------------------------------------------------ |
@@ -143,7 +143,7 @@ Still synthesised: drift screech, landing `thud`, `impact` `spin`, the `kaching`
 
 Not used yet: `horn-2`, `horn-3` (no horn variant maps to them), `engine-cv-low`, `engine-cv-high` (Crown Victoria loops; the engine uses the Cruze set only).
 
-Per-clip gain is `10^((level + trim − clip LUFS) / 20)`, with `TRIM` = −10 dB on every clip: in game the levels below played far too loud (2026-12-08). The level per event is an estimate of the synth sound it replaces, not a measurement:
+Per-clip gain is `10^((level + trim − clip LUFS) / 20)`. `level` is the event's entry in `mix.json` (`sfx`), `trim` is `clips.trim` = −10 dB on every clip: in game the levels below played far too loud (2026-12-08). The level per event is an estimate of the synth sound it replaces, not a measurement. Seed values in `mix.json`:
 
 | Level (LUFS) | Events                           |
 | ------------ | -------------------------------- |
@@ -155,7 +155,7 @@ Per-clip gain is `10^((level + trim − clip LUFS) / 20)`, with `TRIM` = −10 d
 | -26          | `click`                          |
 | -28          | `tick`, engine loops             |
 
-Impacts and crunches also scale by their strength, as the synth did. Each crunch plays at a random pitch within ±15 %, so a single clip does not repeat audibly. Balance by ear and edit the levels in `sfx.ts`.
+Impacts and crunches also scale by their strength, as the synth did. Each crunch plays at a random pitch within ±15 %, so a single clip does not repeat audibly. Balance by ear in the dev mixer, or edit `mix.json` directly. A synth fallback of a recorded event moves with its level: it plays at its built-in volume at the level in the table above (`FALLBACK_LEVEL` in `sound.ts`), louder or softer by the same dB as the level moves. Synth-only events (screech, thud, spin, kaching, beep, go, slam, fail, blip, bark) are 0 dB = their built-in volume.
 
 ### Cut table
 

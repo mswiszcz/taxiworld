@@ -1,4 +1,5 @@
 import { audioEngine, type AudioEngine } from "./audioEngine.ts";
+import { dbToGain } from "./mix.ts";
 import { cachedMusic } from "./musicCache.ts";
 
 const FILES = import.meta.glob<string>("./sfx/*.mp3", {
@@ -25,7 +26,7 @@ export type SfxId =
 
 export interface SfxClip {
   url: string;
-  gain: number;
+  lufs: number;
 }
 
 export interface EngineLoop extends SfxClip {
@@ -41,15 +42,12 @@ export interface PickedClip {
 
 type Loader = (url: string) => Promise<Blob | undefined>;
 
-const ENGINE_LEVEL = -28;
-const TRIM = -10;
-
-function clip(name: string, lufs: number, level: number): SfxClip {
-  return { url: FILES[`./sfx/${name}.mp3`]!, gain: 10 ** ((level + TRIM - lufs) / 20) };
+function clipUrl(name: string): string {
+  return FILES[`./sfx/${name}.mp3`]!;
 }
 
-function group(level: number, ...clips: [name: string, lufs: number][]): SfxClip[] {
-  return clips.map(([name, lufs]) => clip(name, lufs, level));
+function clips(...entries: [name: string, lufs: number][]): SfxClip[] {
+  return entries.map(([name, lufs]) => ({ url: clipUrl(name), lufs }));
 }
 
 function loop(
@@ -59,34 +57,28 @@ function loop(
   loopStart: number,
   loopEnd: number,
 ): EngineLoop {
-  return { ...clip(name, lufs, ENGINE_LEVEL), rpm, loopStart, loopEnd };
+  return { url: clipUrl(name), lufs, rpm, loopStart, loopEnd };
+}
+
+export function clipGain(clip: SfxClip, level: number, trim: number): number {
+  return dbToGain(level + trim - clip.lufs);
 }
 
 export const SFX: Record<SfxId, readonly SfxClip[]> = {
-  doorOpen: group(-22, ["door-open-1", -23.2], ["door-open-2", -23.2]),
-  doorClose: group(-20, ["door-close-1", -19.3], ["door-close-2", -20.6]),
-  wall: group(-16, ["impact-wall-1", -22.1], ["impact-wall-2", -28.1]),
-  bump: group(-18, ["impact-bump-1", -27.9], ["impact-bump-2", -23.3], ["impact-bump-3", -16.9]),
-  splash: group(-18, ["splash-1", -23.7], ["splash-2", -21.3]),
-  glass: group(
-    -16,
-    ["crunch-glass-1", -20.2],
-    ["crunch-glass-2", -16.4],
-    ["crunch-glass-3", -23.4],
-  ),
-  wood: group(-16, ["crunch-wood-1", -17.4], ["crunch-wood-2", -25.9]),
-  metal: group(-16, ["crunch-metal-1", -17.2]),
-  coin: group(-24, ["coin-1", -25.6], ["coin-2", -27.3], ["coin-3", -21.5]),
-  trailBonus: group(-22, ["trail-bonus", -32.8]),
-  tick: group(-28, ["tick", -24.7]),
-  click: group(-26, ["click-1", -29.3], ["click-2", -24.1], ["click-3", -28.9]),
-  whoosh: group(
-    -24,
-    ["whoosh-nitro-1", -20.4],
-    ["whoosh-nitro-2", -18.8],
-    ["whoosh-nitro-3", -17.2],
-  ),
-  horn: group(-20, ["horn-1", -16.4]),
+  doorOpen: clips(["door-open-1", -23.2], ["door-open-2", -23.2]),
+  doorClose: clips(["door-close-1", -19.3], ["door-close-2", -20.6]),
+  wall: clips(["impact-wall-1", -22.1], ["impact-wall-2", -28.1]),
+  bump: clips(["impact-bump-1", -27.9], ["impact-bump-2", -23.3], ["impact-bump-3", -16.9]),
+  splash: clips(["splash-1", -23.7], ["splash-2", -21.3]),
+  glass: clips(["crunch-glass-1", -20.2], ["crunch-glass-2", -16.4], ["crunch-glass-3", -23.4]),
+  wood: clips(["crunch-wood-1", -17.4], ["crunch-wood-2", -25.9]),
+  metal: clips(["crunch-metal-1", -17.2]),
+  coin: clips(["coin-1", -25.6], ["coin-2", -27.3], ["coin-3", -21.5]),
+  trailBonus: clips(["trail-bonus", -32.8]),
+  tick: clips(["tick", -24.7]),
+  click: clips(["click-1", -29.3], ["click-2", -24.1], ["click-3", -28.9]),
+  whoosh: clips(["whoosh-nitro-1", -20.4], ["whoosh-nitro-2", -18.8], ["whoosh-nitro-3", -17.2]),
+  horn: clips(["horn-1", -16.4]),
 };
 
 export const ENGINE_LOOPS: readonly EngineLoop[] = [

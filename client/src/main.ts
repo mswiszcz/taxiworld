@@ -554,6 +554,7 @@ async function boot(): Promise<void> {
   audioEngine.install(window);
   music.start();
   document.body.append(muteButton);
+  if (import.meta.env.DEV) void import("./dev/devTools.ts").then((dev) => dev.mountDevTools());
   if (platform.id !== "web") setTouchMode(platform.touchDevice);
   else watchTouchMode();
   if (platform.allowsOwnAccounts) {

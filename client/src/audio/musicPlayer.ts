@@ -1,4 +1,5 @@
 import { audioEngine, type AudioBuses, type AudioEngine } from "./audioEngine.ts";
+import { mixStore } from "./mix.ts";
 import { cachedMusic, pruneMusicCache } from "./musicCache.ts";
 import {
   MixEnvelope,
@@ -35,6 +36,7 @@ const DUCK_ATTACK = 0.03;
 const DUCK_RELEASE = 0.25;
 const MIX_SMOOTHING = 0.3;
 const CUTOFF_SMOOTHING = 0.08;
+const LEVEL_GLIDE = 0.05;
 const RETRY_SECONDS = 5;
 const MAX_FAILED_LOADS = 3;
 const UNDUCKED_STINGS: ReadonlySet<StingId> = new Set(["go", "panicEnter"]);
@@ -131,6 +133,9 @@ export class MusicPlayer {
       this.resolveReady(buses);
     });
     this.engine.onGesture(() => this.onGesture());
+    mixStore.onChange(() => {
+      if (this.graph) this.applyLevels(this.graph);
+    });
     setInterval(() => {
       if (this.graph) this.tick(this.graph);
     }, TICK_MS);
@@ -230,6 +235,17 @@ export class MusicPlayer {
     };
     this.graph = { buses, filter, mix, duck, panicGain, decks: [deck(), deck()] };
     this.applyScene();
+  }
+
+  private applyLevels(graph: Graph): void {
+    const now = this.now(graph);
+    const deck = this.audibleDeck();
+    if (deck?.song && deck.stopAt === undefined && now >= this.crossfadeUntil) {
+      deck.gain.gain.setTargetAtTime(deck.song.gain, now, LEVEL_GLIDE);
+    }
+    if (this.panicSource) {
+      graph.panicGain.gain.setTargetAtTime(this.catalogue.panic.gain, now, LEVEL_GLIDE);
+    }
   }
 
   private now(graph: Graph): number {

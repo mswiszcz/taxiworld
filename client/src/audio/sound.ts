@@ -1,7 +1,10 @@
 import type { HornVariant } from "../game/cabLook.ts";
 import { Gearbox } from "./gearbox.ts";
 import { audioEngine, type AudioBuses, type AudioEngine } from "./audioEngine.ts";
-import { ENGINE_LOOPS, SFX, sfxBank, type SfxBank, type SfxId } from "./sfx.ts";
+import { bark } from "./bark.ts";
+import { dbToGain, mixStore, type MixStore } from "./mix.ts";
+import type { SoundId } from "./mixFile.ts";
+import { clipGain, ENGINE_LOOPS, SFX, sfxBank, type SfxBank, type SfxId } from "./sfx.ts";
 
 const ENGINE_GAIN = 0.055;
 const SCREECH_GAIN = 0.07;
@@ -13,6 +16,22 @@ const IMPACT_DULLEST = 0.4;
 const ENGINE_IDLE_RPM = 820;
 const ENGINE_REDLINE_RPM = 4200;
 const AIRBORNE_REV = 1.12;
+
+const FALLBACK_LEVEL: Partial<Record<SoundId, number>> = {
+  engine: -28,
+  wall: -16,
+  bump: -18,
+  splash: -18,
+  glass: -16,
+  wood: -16,
+  metal: -16,
+  coin: -24,
+  trailBonus: -22,
+  whoosh: -24,
+  horn: -20,
+  click: -26,
+  tick: -28,
+};
 
 interface HornVoice {
   wave: OscillatorType;
@@ -179,6 +198,7 @@ export class Sound {
   constructor(
     private readonly engine: AudioEngine = audioEngine,
     private readonly bank: SfxBank = sfxBank,
+    private readonly mix: MixStore = mixStore,
   ) {
     bank.warm();
     this.stopWaiting = engine.onReady((buses) => this.build(buses));
@@ -202,7 +222,7 @@ export class Sound {
       engineMix(rpm, ENGINE_LOOPS).forEach(({ weight, rate }, i) => {
         const voice = loops[i]!;
         voice.source.playbackRate.setTargetAtTime(rate, now, glide);
-        voice.gain.gain.setTargetAtTime(weight * ENGINE_LOOPS[i]!.gain, now, glide);
+        voice.gain.gain.setTargetAtTime(weight * this.engineLoopGain(i), now, glide);
       });
     } else {
       const frequency = note.frequency * rev;
@@ -211,22 +231,19 @@ export class Sound {
       this.engineFilter?.frequency.setTargetAtTime(300 + note.rpm * 900, now, 0.08);
     }
     const load = 0.55 + 0.45 * Math.max(0, state.throttle);
-    const level = (loops ? 1 : ENGINE_GAIN) * load * (0.6 + note.rpm * 0.6);
+    const base = loops ? 1 : ENGINE_GAIN * this.synthGain("engine");
+    const level = base * load * (0.6 + note.rpm * 0.6);
     this.engineGain.gain.setTargetAtTime(level, now, 0.1);
     const screech = state.drifting && !state.airborne ? Math.min(1, ratio * 1.6) : 0;
-    this.screechGain?.gain.setTargetAtTime(SCREECH_GAIN * screech, now, screech > 0 ? 0.05 : 0.12);
+    const screechLevel = SCREECH_GAIN * this.synthGain("screech") * screech;
+    this.screechGain?.gain.setTargetAtTime(screechLevel, now, screech > 0 ? 0.05 : 0.12);
     this.screechFilter?.frequency.setTargetAtTime(1700 + ratio * 900, now, 0.1);
     if (note.shifted === 1 && state.throttle > 0) this.shiftPop(now);
   }
 
   thud(strength: number): void {
     const context = this.buses?.context;
-    if (!context) return;
-    const now = context.currentTime;
-    const level = 0.2 + Math.min(1, strength) * 0.35;
-    const body = this.tone("sine", 110, now, 0.32, level);
-    body.frequency.exponentialRampToValueAtTime(38, now + 0.25);
-    this.burst(now, 0.12, level * 0.6, "lowpass", 600);
+    if (context) this.thudVoice(context.currentTime, strength, this.out("thud"));
   }
 
   cue(cue: Cue): void {
@@ -235,7 +252,7 @@ export class Sound {
     const now = context.currentTime;
     switch (cue) {
       case "whoosh":
-        if (!this.clip("whoosh")) this.sweep(now, 0.5, 0.3, 350, 2600);
+        if (!this.clip("whoosh")) this.sweep(now, 0.5, 0.3, 350, 2600, this.out("whoosh"));
         return;
       case "horn": {
         const recorded = this.hornVariant === "classic" ? this.clip("horn") : undefined;
@@ -247,26 +264,30 @@ export class Sound {
         this.engine.duckMusic(1);
         return;
       case "click":
-        if (!this.clip("click")) this.tone("square", 1250, now, 0.035, 0.05);
+        if (!this.clip("click")) this.tone("square", 1250, now, 0.035, 0.05, this.out("click"));
         return;
       case "beep":
-        this.tone("triangle", 660, now, 0.16, 0.22);
+        this.tone("triangle", 660, now, 0.16, 0.22, this.out("beep"));
         return;
-      case "go":
-        this.tone("triangle", 1320, now, 0.45, 0.24);
-        this.tone("triangle", 1980, now + 0.02, 0.4, 0.1);
+      case "go": {
+        const out = this.out("go");
+        this.tone("triangle", 1320, now, 0.45, 0.24, out);
+        this.tone("triangle", 1980, now + 0.02, 0.4, 0.1, out);
         this.engine.duckMusic(0.5);
         return;
+      }
       case "tick":
-        if (!this.clip("tick")) this.tone("square", 1800, now, 0.025, 0.035);
+        if (!this.clip("tick")) this.tone("square", 1800, now, 0.025, 0.035, this.out("tick"));
         return;
-      case "slam":
-        this.thud(1);
-        this.burst(now + 0.02, 0.7, 0.18, "highpass", 5000);
+      case "slam": {
+        const out = this.out("slam");
+        this.thudVoice(now, 1, out);
+        this.burst(now + 0.02, 0.7, 0.18, "highpass", 5000, out);
         this.engine.duckMusic(0.8);
         return;
+      }
       case "fail": {
-        const wah = this.tone("sawtooth", 330, now, 0.5, 0.12);
+        const wah = this.tone("sawtooth", 330, now, 0.5, 0.12, this.out("fail"));
         wah.frequency.exponentialRampToValueAtTime(140, now + 0.45);
         return;
       }
@@ -283,8 +304,9 @@ export class Sound {
     const now = context.currentTime;
     const pitch = COIN_STEP ** Math.min(step, COIN_STEPS);
     if (this.clip("coin", 1, pitch)) return;
-    this.tone("square", 988 * pitch, now, 0.06, 0.06);
-    this.tone("square", 1319 * pitch, now + 0.055, 0.22, 0.06);
+    const out = this.out("coin");
+    this.tone("square", 988 * pitch, now, 0.06, 0.06, out);
+    this.tone("square", 1319 * pitch, now + 0.055, 0.22, 0.06, out);
   }
 
   trailBonus(): void {
@@ -292,9 +314,10 @@ export class Sound {
     if (!context) return;
     const now = context.currentTime;
     if (!this.clip("trailBonus")) {
+      const out = this.out("trailBonus");
       [1319, 1568, 1976, 2637].forEach((frequency, i) => {
-        this.tone("square", frequency, now + i * 0.06, 0.18, 0.05);
-        this.tone("sine", frequency * 2, now + i * 0.06, 0.3, 0.05);
+        this.tone("square", frequency, now + i * 0.06, 0.18, 0.05, out);
+        this.tone("sine", frequency * 2, now + i * 0.06, 0.3, 0.05, out);
       });
     }
     this.engine.duckMusic(0.6);
@@ -304,20 +327,21 @@ export class Sound {
     const context = this.buses?.context;
     if (!context || this.clip(kind, level, 1 + (Math.random() - 0.5) * CRUNCH_PITCH_SPREAD)) return;
     const now = context.currentTime;
-    const body = this.tone("triangle", kind === "wood" ? 140 : 220, now, 0.18, 0.3 * level);
+    const out = this.out(kind);
+    const body = this.tone("triangle", kind === "wood" ? 140 : 220, now, 0.18, 0.3 * level, out);
     body.frequency.exponentialRampToValueAtTime(55, now + 0.15);
-    this.burst(now, 0.22, 0.4 * level, "bandpass", kind === "wood" ? 900 : 1600);
+    this.burst(now, 0.22, 0.4 * level, "bandpass", kind === "wood" ? 900 : 1600, out);
     if (kind === "glass") {
       for (const [frequency, delay] of [
         [3520, 0.02],
         [4699, 0.06],
         [3951, 0.11],
       ] as const) {
-        this.tone("sine", frequency, now + delay, 0.25, 0.05 * level);
+        this.tone("sine", frequency, now + delay, 0.25, 0.05 * level, out);
       }
-      this.burst(now + 0.01, 0.3, 0.2 * level, "highpass", 6000);
+      this.burst(now + 0.01, 0.3, 0.2 * level, "highpass", 6000, out);
     }
-    if (kind === "metal") this.tone("square", 620, now, 0.2, 0.05 * level);
+    if (kind === "metal") this.tone("square", 620, now, 0.2, 0.05 * level, out);
   }
 
   impact(kind: ImpactKind, strength: number): void {
@@ -328,33 +352,34 @@ export class Sound {
     const pitch = 1 + (Math.random() - 0.5) * IMPACT_PITCH_SPREAD;
     if (kind !== "spin" && this.clip(kind, level, pitch)) return;
     const bright = (IMPACT_DULLEST + (1 - IMPACT_DULLEST) * level) * pitch;
+    const out = this.out(kind);
     switch (kind) {
       case "wall": {
-        const body = this.tone("sine", 95 * pitch, now, 0.22, 0.4 * level);
+        const body = this.tone("sine", 95 * pitch, now, 0.22, 0.4 * level, out);
         body.frequency.exponentialRampToValueAtTime(42, now + 0.18);
-        this.burst(now, 0.16, 0.45 * level, "bandpass", 2800 * bright);
-        this.tone("square", 415 * pitch, now, 0.14, 0.07 * level);
-        this.tone("square", 623 * pitch, now, 0.1, 0.05 * level * bright);
+        this.burst(now, 0.16, 0.45 * level, "bandpass", 2800 * bright, out);
+        this.tone("square", 415 * pitch, now, 0.14, 0.07 * level, out);
+        this.tone("square", 623 * pitch, now, 0.1, 0.05 * level * bright, out);
         return;
       }
       case "bump": {
-        const body = this.tone("triangle", 180 * pitch, now, 0.16, 0.35 * level);
+        const body = this.tone("triangle", 180 * pitch, now, 0.16, 0.35 * level, out);
         body.frequency.exponentialRampToValueAtTime(70, now + 0.12);
-        this.burst(now, 0.1, 0.3 * level, "lowpass", 1500 * bright);
+        this.burst(now, 0.1, 0.3 * level, "lowpass", 1500 * bright, out);
         return;
       }
       case "splash": {
-        const plunge = this.tone("sine", 160 * pitch, now, 0.4, 0.3 * level);
+        const plunge = this.tone("sine", 160 * pitch, now, 0.4, 0.3 * level, out);
         plunge.frequency.exponentialRampToValueAtTime(45, now + 0.35);
-        const spray = this.burst(now, 0.7, 0.4 * level, "bandpass", 3200 * bright);
+        const spray = this.burst(now, 0.7, 0.4 * level, "bandpass", 3200 * bright, out);
         spray.Q.value = 0.8;
         spray.frequency.exponentialRampToValueAtTime(500, now + 0.6);
         return;
       }
       case "spin": {
-        const whirl = this.tone("sawtooth", 700 * pitch, now, 0.6, 0.09 * level);
+        const whirl = this.tone("sawtooth", 700 * pitch, now, 0.6, 0.09 * level, out);
         whirl.frequency.exponentialRampToValueAtTime(180 * pitch, now + 0.55);
-        this.sweep(now, 0.6, 0.2 * level, 1400 * pitch, 2600 * bright);
+        this.sweep(now, 0.6, 0.2 * level, 1400 * pitch, 2600 * bright, out);
         return;
       }
     }
@@ -364,12 +389,12 @@ export class Sound {
     const context = this.buses?.context;
     if (!context) return;
     const now = context.currentTime;
-    const oscillator = this.tone("square", 660 * pitch, now, 0.2, 0.07);
+    const oscillator = this.tone("square", 660 * pitch, now, 0.2, 0.07, this.out("blip"));
     oscillator.frequency.exponentialRampToValueAtTime(1320 * pitch, now + 0.12);
   }
 
-  play(voice: (context: AudioContext, out: AudioNode) => void): void {
-    if (this.buses?.context.state === "running") voice(this.buses.context, this.buses.sfx);
+  bark(volume: number): void {
+    if (this.buses?.context.state === "running") bark(this.buses.context, this.out("bark"), volume);
   }
 
   dispose(): void {
@@ -393,7 +418,7 @@ export class Sound {
   }
 
   private build(buses: AudioBuses): void {
-    const { context, master } = buses;
+    const { context, sfx } = buses;
     this.buses = buses;
     this.noise = noiseBuffer(context);
 
@@ -403,7 +428,7 @@ export class Sound {
     this.engineFilter.Q.value = 4;
     this.engineGain = context.createGain();
     this.engineGain.gain.value = 0;
-    this.engineFilter.connect(this.engineGain).connect(master);
+    this.engineFilter.connect(this.engineGain).connect(sfx);
     this.engineLow = context.createOscillator();
     this.engineLow.type = "sawtooth";
     this.engineHigh = context.createOscillator();
@@ -425,7 +450,7 @@ export class Sound {
     this.screechFilter.frequency.value = 2000;
     this.screechGain = context.createGain();
     this.screechGain.gain.value = 0;
-    screech.connect(this.screechFilter).connect(this.screechGain).connect(master);
+    screech.connect(this.screechFilter).connect(this.screechGain).connect(sfx);
     screech.start();
   }
 
@@ -473,7 +498,7 @@ export class Sound {
     source.buffer = picked.buffer;
     source.playbackRate.value = rate;
     const gain = context.createGain();
-    gain.gain.value = picked.clip.gain * level;
+    gain.gain.value = clipGain(picked.clip, this.mix.levels.sfx[id], this.trim) * level;
     source.connect(gain).connect(sfx);
     source.onended = () => {
       source.disconnect();
@@ -489,7 +514,7 @@ export class Sound {
     at: number,
     seconds: number,
     level: number,
-    destination: AudioNode | undefined = this.buses?.sfx,
+    out: AudioNode,
   ): OscillatorNode {
     const context = this.buses!.context;
     const oscillator = context.createOscillator();
@@ -499,8 +524,7 @@ export class Sound {
     gain.gain.setValueAtTime(0.0001, at);
     gain.gain.exponentialRampToValueAtTime(level, at + 0.008);
     gain.gain.exponentialRampToValueAtTime(0.0001, at + seconds);
-    oscillator.connect(gain);
-    if (destination) gain.connect(destination);
+    oscillator.connect(gain).connect(out);
     oscillator.start(at);
     oscillator.stop(at + seconds + 0.02);
     return oscillator;
@@ -512,7 +536,7 @@ export class Sound {
     level: number,
     type: BiquadFilterType,
     frequency: number,
-    destination: AudioNode | undefined = this.buses?.sfx,
+    out: AudioNode,
   ): BiquadFilterNode {
     const context = this.buses!.context;
     const source = context.createBufferSource();
@@ -523,15 +547,21 @@ export class Sound {
     const gain = context.createGain();
     gain.gain.setValueAtTime(level, at);
     gain.gain.exponentialRampToValueAtTime(0.0001, at + seconds);
-    source.connect(filter).connect(gain);
-    if (destination) gain.connect(destination);
+    source.connect(filter).connect(gain).connect(out);
     source.start(at, Math.random());
     source.stop(at + seconds + 0.02);
     return filter;
   }
 
-  private sweep(at: number, seconds: number, level: number, from: number, to: number): void {
-    const filter = this.burst(at, seconds, level, "bandpass", from);
+  private sweep(
+    at: number,
+    seconds: number,
+    level: number,
+    from: number,
+    to: number,
+    out: AudioNode,
+  ): void {
+    const filter = this.burst(at, seconds, level, "bandpass", from, out);
     filter.Q.value = 1.4;
     filter.frequency.exponentialRampToValueAtTime(to, at + seconds * 0.35);
     filter.frequency.exponentialRampToValueAtTime(from, at + seconds);
@@ -543,7 +573,7 @@ export class Sound {
     const filter = context.createBiquadFilter();
     filter.type = "lowpass";
     filter.frequency.value = voice.cutoff;
-    filter.connect(this.buses!.sfx);
+    filter.connect(this.out("horn"));
     let end = 0;
     for (const [start, seconds, pitch] of voice.beats) {
       end = Math.max(end, start + seconds);
@@ -561,19 +591,47 @@ export class Sound {
   }
 
   private kaching(at: number): void {
-    this.burst(at, 0.07, 0.35, "highpass", 2500);
-    this.tone("square", 220, at, 0.06, 0.12);
+    const out = this.out("kaching");
+    this.burst(at, 0.07, 0.35, "highpass", 2500, out);
+    this.tone("square", 220, at, 0.06, 0.12, out);
     for (const [frequency, delay] of [
       [1568, 0.07],
       [2093, 0.09],
       [3136, 0.11],
     ] as const) {
-      this.tone("sine", frequency, at + delay, 0.75, 0.16);
+      this.tone("sine", frequency, at + delay, 0.75, 0.16, out);
     }
   }
 
+  private thudVoice(at: number, strength: number, out: AudioNode): void {
+    const level = 0.2 + Math.min(1, strength) * 0.35;
+    const body = this.tone("sine", 110, at, 0.32, level, out);
+    body.frequency.exponentialRampToValueAtTime(38, at + 0.25);
+    this.burst(at, 0.12, level * 0.6, "lowpass", 600, out);
+  }
+
   private shiftPop(at: number): void {
-    this.burst(at, 0.08, 0.06, "lowpass", 900);
+    this.burst(at, 0.08, 0.06, "lowpass", 900, this.out("engine"));
+  }
+
+  private get trim(): number {
+    return this.mix.levels.clips.trim;
+  }
+
+  private engineLoopGain(index: number): number {
+    return clipGain(ENGINE_LOOPS[index]!, this.mix.levels.sfx.engine, this.trim);
+  }
+
+  private synthGain(id: SoundId): number {
+    return dbToGain(this.mix.levels.sfx[id] - (FALLBACK_LEVEL[id] ?? 0));
+  }
+
+  private out(id: SoundId): GainNode {
+    const { context, sfx } = this.buses!;
+    const gain = context.createGain();
+    gain.gain.value = this.synthGain(id);
+    gain.connect(sfx);
+    return gain;
   }
 }
 

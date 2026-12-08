@@ -1,0 +1,49 @@
+{
+  "buses": {
+    "master": 0,
+    "sfx": 0,
+    "music": 0
+  },
+  "clips": {
+    "trim": -10
+  },
+  "sfx": {
+    "engine": -28,
+    "screech": 0,
+    "thud": 0,
+    "wall": -16,
+    "bump": -18,
+    "splash": -18,
+    "spin": 0,
+    "glass": -16,
+    "wood": -16,
+    "metal": -16,
+    "coin": -24,
+    "trailBonus": -22,
+    "whoosh": -24,
+    "horn": -20,
+    "kaching": 0,
+    "click": -26,
+    "beep": 0,
+    "go": 0,
+    "tick": -28,
+    "slam": 0,
+    "fail": 0,
+    "doorOpen": -22,
+    "doorClose": -20,
+    "blip": 0,
+    "bark": 0
+  },
+  "music": {
+    "theme-a": 0,
+    "theme-b": 0,
+    "garage": 0,
+    "panic": 0,
+    "go": 0,
+    "panicEnter": 0,
+    "timeUp": 0,
+    "goodResult": 0,
+    "badResult": 0,
+    "fareLost": 0
+  }
+}
