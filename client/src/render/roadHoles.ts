@@ -1,4 +1,4 @@
-import type { Vec2 } from "@taxiworld/shared";
+import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
 import { SpatialGrid } from "./cityMath.ts";
 import { convexHull } from "./junctionPatches.ts";
 
@@ -59,21 +59,30 @@ export function enclosedHoles(
       if (seen.has(key)) continue;
       seen.add(key);
       if (cells.length * CELL * CELL > MAX_HOLE_AREA) continue;
-      if (cells.some(([x, y]) => avoid(x, y))) continue;
-      holes.push({
-        centre: index,
-        ring: convexHull(
-          cells.flatMap(([x, y]): Vec2[] => [
-            [x - MARGIN, y - MARGIN],
-            [x + MARGIN, y - MARGIN],
-            [x + MARGIN, y + MARGIN],
-            [x - MARGIN, y + MARGIN],
-          ]),
-        ),
-      });
+      const ring = convexHull(
+        cells.flatMap(([x, y]): Vec2[] => [
+          [x - MARGIN, y - MARGIN],
+          [x + MARGIN, y - MARGIN],
+          [x + MARGIN, y + MARGIN],
+          [x - MARGIN, y + MARGIN],
+        ]),
+      );
+      if (touches(ring, avoid)) continue;
+      holes.push({ centre: index, ring });
     }
   }
   return holes;
+}
+
+function touches(ring: readonly Vec2[], avoid: (x: number, y: number) => boolean): boolean {
+  const xs = ring.map(([x]) => x);
+  const ys = ring.map(([, y]) => y);
+  for (let x = Math.min(...xs); x <= Math.max(...xs); x += CELL / 2) {
+    for (let y = Math.min(...ys); y <= Math.max(...ys); y += CELL / 2) {
+      if (pointInPolygon(x, y, ring as Vec2[]) && avoid(x, y)) return true;
+    }
+  }
+  return false;
 }
 
 function rasterise(

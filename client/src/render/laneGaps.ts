@@ -1,5 +1,6 @@
 import type { Road, RoadKind, Vec2 } from "@taxiworld/shared";
 import { SpatialGrid, dedupe, distanceToSegment } from "./cityMath.ts";
+import { footwayAt } from "./junctionPatches.ts";
 
 export interface FilledGap {
   a: Vec2;
@@ -117,6 +118,7 @@ export function findLaneGapStrips(
     return false;
   };
 
+  const footway = footwayAt(roads.filter((road) => road.kind === "pedestrian"));
   const gaps = new SpatialGrid<FilledGap>(32);
   const strips: LaneGapStrip[] = [];
 
@@ -243,6 +245,10 @@ export function findLaneGapStrips(
         const ptA: Vec2 = [ax + ux * s + nx * offA, ay + uy * s + ny * offA];
         const ptB: Vec2 = [ax + ux * s + nx * offB, ay + uy * s + ny * offB];
         const mid: Vec2 = [(ptA[0] + ptB[0]) * 0.5, (ptA[1] + ptB[1]) * 0.5];
+        if (footway(mid[0], mid[1])) {
+          flush(false);
+          continue;
+        }
         if (insideOther(mid[0], mid[1], pair, -0.2)) {
           flush(true);
           hitOtherStart = true;

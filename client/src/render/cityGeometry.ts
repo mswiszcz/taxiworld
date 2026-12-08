@@ -71,7 +71,7 @@ import { clearOf, exposeCity, type EdgeExposure } from "./buildings/exposure.ts"
 import { insideStretches, landmarkSolids, sliceSolids, solidGrid } from "./buildings/solids.ts";
 import { wallSamples } from "./buildings/terrace.ts";
 import { gridUv, type StoreyGrid } from "./buildings/storeys.ts";
-import { junctionPatches } from "./junctionPatches.ts";
+import { footwayAt, junctionPatches } from "./junctionPatches.ts";
 import { enclosedHoles, triangleGrid, type Triangle } from "./roadHoles.ts";
 import { type FilledGap, findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
 import { snapRoadEndpoints } from "./roadSnap.ts";
@@ -2892,10 +2892,11 @@ function fillRoadHoles(
     }
   }
   const shared = [...probes.values()];
+  const footway = footwayAt(roads);
   const holes = enclosedHoles(
     triangleGrid(builder.asphaltTriangles()),
     shared.map(({ point }) => point),
-    avoid,
+    (x, y) => avoid(x, y) || footway(x, y),
   );
   if (holes.length === 0) return [];
   builder.tier();
