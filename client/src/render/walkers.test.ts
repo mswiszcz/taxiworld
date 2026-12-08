@@ -106,7 +106,7 @@ function grid(lines: number, gap: number): Road[] {
 
 function crossingChoices(seconds: number): boolean[] {
   const walkers = new Walkers(
-    new CrowdSpots(grid(10, 100), open, { density: 2, share: 1 }),
+    new CrowdSpots(grid(16, 100), open, { density: 1, share: 1 }),
     1000,
     100_000,
     0,
@@ -225,7 +225,7 @@ describe("Walkers", () => {
 
   describe("with many crossings", () => {
     it("jaywalks about one in forty", () => {
-      const starts = crossingChoices(20);
+      const starts = crossingChoices(3);
       const share = starts.filter((zebra) => !zebra).length / starts.length;
       expect(starts.length).toBeGreaterThan(700);
       expect(share).toBeGreaterThan(JAYWALK_SHARE * 0.6);
