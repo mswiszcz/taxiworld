@@ -5,8 +5,9 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  Sphere,
   Vector3,
-  type BatchedMesh,
+  BatchedMesh,
   type BufferGeometry,
   type Material,
   type Object3D,
@@ -195,7 +196,14 @@ function dropCpuArray(this: { array: ArrayLike<number> }): void {
   this.array = EMPTY_CPU_ARRAY;
 }
 
-function releaseStaticCpuData(geometry: BufferGeometry): void {
+function cacheBatchBounds(batch: BatchedMesh): void {
+  const sphere = new Sphere();
+  for (let id = 0; batch.getBoundingSphereAt(id, sphere); id++);
+}
+
+export function releaseStaticCpuData(mesh: Mesh | BatchedMesh): void {
+  if (mesh instanceof BatchedMesh) cacheBatchBounds(mesh);
+  const { geometry } = mesh;
   const index = geometry.getIndex();
   if (index) index.onUpload(dropCpuArray);
   for (const attr of Object.values(geometry.attributes)) {
@@ -827,7 +835,7 @@ export class CityView {
     shadows: { cast: boolean; receive: boolean },
     renderOrder: number,
   ): void {
-    releaseStaticCpuData(mesh.geometry);
+    releaseStaticCpuData(mesh);
     mesh.renderOrder = renderOrder;
     mesh.castShadow = shadows.cast;
     mesh.receiveShadow = shadows.receive;
