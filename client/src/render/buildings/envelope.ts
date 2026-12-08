@@ -28,6 +28,9 @@ export const PARAPET_DROP = 0.6;
 export const PARAPET_RISE = 0.45;
 export const PLINTH_SINK = 0.3;
 export const PLINTH_MIN = 0.15;
+export const MAX_PLINTH = 1.2;
+export const STEP_RISE = 0.5;
+const STEP_FIT = 1e-6;
 export const ROOF_EDGE_RISE = 0.5;
 const UNDERCROFT_MIN = 0.5;
 
@@ -312,10 +315,10 @@ function buildingSlices(
     }
     if (baseSlices.length === 0) return [];
   }
-  const pieces =
-    landmark || style.kind === "civic" || style.kind === "gothic"
-      ? baseSlices
-      : baseSlices.flatMap((slice) => splitTerrace(slice, street, heightAt, 0));
+  const rule = { maxDrop: MAX_PLINTH - PLINTH_MIN, minStep: STEP_RISE };
+  const pieces = landmark
+    ? baseSlices
+    : baseSlices.flatMap((slice) => splitTerrace(slice, street, heightAt, rule));
   const edges = pieces.map((piece) =>
     piece.ring.map((a, i): Edge => {
       const source = piece.edges[i]!;
@@ -332,7 +335,7 @@ function buildingSlices(
       };
     }),
   );
-  const fronts = edges.map(facadeStart);
+  const fronts = snapSteps(edges.map(facadeStart));
   const lowest = Math.min(...fronts);
   if (ceiling !== undefined && ceiling <= lowest + UNDERCROFT_MIN) return [];
   const undercroft =
@@ -370,6 +373,15 @@ function buildingSlices(
       ...(undercroft && { undercroft }),
     };
   });
+}
+
+function snapSteps(floors: readonly number[]): number[] {
+  const levels: number[] = [];
+  for (const floor of [...floors].sort((p, q) => q - p))
+    if (!levels.some((level) => level - floor < STEP_RISE - STEP_FIT)) levels.push(floor);
+  return floors.map((floor) =>
+    levels.find((level) => level >= floor && level - floor < STEP_RISE - STEP_FIT)!,
+  );
 }
 
 function facadeStart(edges: readonly Edge[]): number {

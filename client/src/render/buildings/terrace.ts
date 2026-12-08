@@ -1,23 +1,44 @@
 import type { Vec2 } from "@taxiworld/shared";
-import { direction, ringArea } from "../cityMath.ts";
+import { direction, lerp, ringArea } from "../cityMath.ts";
+import { MIN_BAY_METRES, bayEdge, bayLayout } from "../facadeAtlas.ts";
 
 const GROUND_STEP = 1;
 
-const STEEP_DROP = 1.5;
-
-const SLICE_DROP = 1;
-
-const MAX_SLICES = 8;
-
-const MIN_SLICE_WIDTH = 4;
-
 const SPLIT_DEPTH = 2;
+
+const FIT = 1e-6;
+
+const CORNER_CLEAR = 0.02;
+const SLIVER = 0.5;
+
+const MIN_WIDTH = 2 * MIN_BAY_METRES;
 
 export const CUT = -1;
 
 export interface TerraceSlice {
   ring: Vec2[];
   edges: number[];
+}
+
+export interface StepRule {
+  maxDrop: number;
+  minStep: number;
+}
+
+interface Section {
+  top: number | undefined;
+  excess: number;
+}
+
+interface Plan {
+  excess: number;
+  sections: number;
+  previous: number;
+}
+
+interface GroundSample {
+  along: number;
+  height: number;
 }
 
 export function wallSamples(a: Vec2, b: Vec2): Vec2[] {
@@ -32,55 +53,144 @@ export function terraceSlices(
   ring: readonly Vec2[],
   street: readonly boolean[],
   heightAt: (x: number, y: number) => number,
+  rule: StepRule,
 ): TerraceSlice[] {
-  return splitTerrace({ ring: [...ring], edges: ring.map((_, i) => i) }, street, heightAt, 0);
+  return splitTerrace({ ring: [...ring], edges: ring.map((_, i) => i) }, street, heightAt, rule);
 }
 
 export function splitTerrace(
   slice: TerraceSlice,
   street: readonly boolean[],
   heightAt: (x: number, y: number) => number,
-  depth: number,
+  rule: StepRule,
+  depth = 0,
 ): TerraceSlice[] {
   const { ring, edges } = slice;
   const fronts = ring.flatMap((a, i) =>
     edges[i] !== CUT && street[edges[i]!] ? [[a, ring[(i + 1) % ring.length]!] as const] : [],
   );
   if (fronts.length === 0 || depth >= SPLIT_DEPTH) return [slice];
-  const heights = fronts.flatMap(([a, b]) => wallSamples(a, b).map(([x, y]) => heightAt(x, y)));
-  const drop = Math.max(...heights) - Math.min(...heights);
-  if (drop <= STEEP_DROP) return [slice];
   const fall = ([a, b]: readonly [Vec2, Vec2]) => heightAt(...b) - heightAt(...a);
   const steepest = fronts.reduce((best, front) =>
     Math.abs(fall(front)) > Math.abs(fall(best)) ? front : best,
   );
-  const [ux, uy] = direction(...steepest);
-  const sign = Math.sign(fall(steepest)) || 1;
-  const [dx, dy] = [ux * sign, uy * sign];
-  const along = ring.map(([x, y]) => x * dx + y * dy);
-  const from = Math.min(...along);
-  const extent = Math.max(...along) - from;
-  const count = Math.min(
-    MAX_SLICES,
-    Math.ceil(drop / SLICE_DROP),
-    Math.floor(extent / MIN_SLICE_WIDTH),
+  const [dx, dy] = direction(...steepest);
+  const along = ([x, y]: Vec2) => x * dx + y * dy;
+  const ground = fronts.flatMap(([a, b]) =>
+    wallSamples(a, b).map((p): GroundSample => ({ along: along(p), height: heightAt(...p) })),
   );
-  if (count < 2) return [slice];
-  const slices: TerraceSlice[] = [];
-  for (let k = 0; k < count; k++) {
+  const heights = ground.map(({ height }) => height);
+  if (Math.max(...heights) - Math.min(...heights) <= rule.maxDrop) return [slice];
+  const positions = ring.map(along);
+  const candidates = stepCandidates(steepest, fronts, along).flatMap((at) => {
+    const cut = positions.some((corner) => Math.abs(corner - at) < CORNER_CLEAR)
+      ? at + CORNER_CLEAR
+      : at;
+    const gaps = positions.map((corner) => Math.abs(corner - cut));
+    return gaps.some((gap) => gap > 2 * CORNER_CLEAR && gap < SLIVER) ? [] : [cut];
+  });
+  const edgeGround = fronts.flatMap(([a, b]) =>
+    candidates.flatMap((at): GroundSample[] => {
+      const t = (at - along(a)) / (along(b) - along(a));
+      if (!(t >= 0 && t <= 1)) return [];
+      return [{ along: at, height: heightAt(lerp(a[0], b[0], t), lerp(a[1], b[1], t)) }];
+    }),
+  );
+  const cuts = stepCuts(
+    [...ground, ...edgeGround],
+    candidates,
+    [Math.min(...positions), Math.max(...positions)],
+    rule,
+  );
+  if (cuts.length === 0) return [slice];
+  const bounds = [-Infinity, ...cuts, Infinity];
+  const sections = bounds.slice(1).flatMap((high, k) => {
+    const low = bounds[k]!;
     let pieces = [slice];
-    if (k > 0)
-      pieces = pieces.flatMap((piece) => clipSlice(piece, [dx, dy], from + (extent * k) / count));
-    if (k < count - 1)
-      pieces = pieces.flatMap((piece) =>
-        clipSlice(piece, [-dx, -dy], -(from + (extent * (k + 1)) / count)),
-      );
-    for (const piece of pieces) {
-      if (piece.ring.length >= 3 && ringArea(piece.ring) >= 1)
-        slices.push(...splitTerrace(piece, street, heightAt, depth + 1));
+    if (low > -Infinity) pieces = pieces.flatMap((piece) => clipSlice(piece, [dx, dy], low));
+    if (high < Infinity) pieces = pieces.flatMap((piece) => clipSlice(piece, [-dx, -dy], -high));
+    return pieces;
+  });
+  return sections
+    .filter((piece) => piece.ring.length >= 3 && ringArea(piece.ring) >= 1)
+    .flatMap((piece) => splitTerrace(piece, street, heightAt, rule, depth + 1));
+}
+
+function stepCandidates(
+  [a, b]: readonly [Vec2, Vec2],
+  fronts: readonly (readonly [Vec2, Vec2])[],
+  along: (point: Vec2) => number,
+): number[] {
+  const layout = bayLayout(Math.hypot(b[0] - a[0], b[1] - a[1]));
+  const bays = Array.from({ length: layout.bays + 1 }, (_, k) => {
+    const t = bayEdge(layout, k);
+    return along([lerp(a[0], b[0], t), lerp(a[1], b[1], t)]);
+  });
+  const corners = fronts.flatMap((front) => front.map(along));
+  return [...new Set([...bays, ...corners])].sort((p, q) => p - q);
+}
+
+function stepCuts(
+  ground: readonly GroundSample[],
+  candidates: readonly number[],
+  [from, to]: [number, number],
+  { maxDrop, minStep }: StepRule,
+): number[] {
+  const points = [from, ...candidates.filter((at) => at > from + FIT && at < to - FIT), to];
+  const last = points.length - 1;
+  const key = (i: number, j: number) => i * points.length + j;
+  const sections = new Map<number, Section>();
+  const section = (i: number, j: number): Section => {
+    const known = sections.get(key(i, j));
+    if (known) return known;
+    const heights = ground
+      .filter(({ along }) => along >= points[i]! - FIT && along <= points[j]! + FIT)
+      .map(({ height }) => height);
+    const top = heights.length > 0 ? Math.max(...heights) : undefined;
+    const drop = top === undefined ? 0 : top - Math.min(...heights);
+    const found = { top, excess: Math.max(0, drop - maxDrop) * (points[j]! - points[i]!) };
+    sections.set(key(i, j), found);
+    return found;
+  };
+  const stepped = (low?: number, high?: number) =>
+    low === undefined || high === undefined || Math.abs(low - high) >= minStep - FIT;
+  const best = new Map<number, Plan>();
+  for (let j = 1; j <= last; j++) {
+    for (let i = 0; i < j; i++) {
+      if (points[j]! - points[i]! < MIN_WIDTH - FIT && !(i === 0 && j === last)) continue;
+      const here = section(i, j);
+      let chosen: Plan | undefined =
+        i === 0 ? { excess: here.excess, sections: 1, previous: -1 } : undefined;
+      for (let k = 0; k < i; k++) {
+        const prior = best.get(key(k, i));
+        if (!prior || !stepped(section(k, i).top, here.top)) continue;
+        const plan = {
+          excess: prior.excess + here.excess,
+          sections: prior.sections + 1,
+          previous: k,
+        };
+        if (better(plan, chosen)) chosen = plan;
+      }
+      if (chosen) best.set(key(i, j), chosen);
     }
   }
-  return slices;
+  let end = -1;
+  for (let i = 0; i < last; i++) {
+    const plan = best.get(key(i, last));
+    if (plan && (end < 0 || better(plan, best.get(key(end, last))))) end = i;
+  }
+  const cuts: number[] = [];
+  for (let [i, j] = [end, last]; i > 0; [i, j] = [best.get(key(i, j))!.previous, i])
+    cuts.unshift(points[i]!);
+  return cuts;
+}
+
+function better(plan: Plan, than: Plan | undefined): boolean {
+  return (
+    !than ||
+    plan.excess < than.excess - FIT ||
+    (plan.excess <= than.excess + FIT && plan.sections < than.sections)
+  );
 }
 
 interface CutNode {

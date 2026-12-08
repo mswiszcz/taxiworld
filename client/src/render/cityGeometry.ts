@@ -1,4 +1,5 @@
 import {
+  Box3,
   BoxGeometry,
   BufferAttribute,
   BufferGeometry,
@@ -239,6 +240,8 @@ const FLUSH_CLEARANCE = 0.08;
 const NEIGHBOUR_PROBE = 0.3;
 const EXPOSURE_STEP = 1;
 const EXPOSED = 0.05;
+const SIBLING_REACH = 0.25;
+const CLUTTER_RISE = 0.1;
 export interface CitySurface {
   waterfront?: Waterfront;
   surfaceHeight(x: number, y: number): number;
@@ -752,6 +755,7 @@ function groundBand(style: FacadeStyle): number {
 }
 
 interface RoofLine {
+  building: number;
   ring: Vec2[];
   box: [minX: number, minY: number, maxX: number, maxY: number];
   sloped: boolean;
@@ -893,6 +897,7 @@ function sliceParts(
   const xs = ring.map(([x]) => x);
   const ys = ring.map(([, y]) => y);
   const outline: RoofLine = {
+    building: slice.building,
     ring,
     box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
     sloped: slice.roof.inner !== undefined,
@@ -969,10 +974,11 @@ function crownExposedWalls(
           const height = Math.max(
             ...samples.map((t) => outline.heightAt(...out(t, NEIGHBOUR_PROBE)) ?? -Infinity),
           );
+          const reach = outline.building === own.building ? SIBLING_REACH / length : 0;
           if (height >= top - EXPOSED)
             open = clipSpans(open, [
-              [0, low],
-              [high, 1],
+              [0, low - reach],
+              [high + reach, 1],
             ]);
         }
       }
@@ -1089,8 +1095,23 @@ export function roofline(
   const chimneys = roofChimneys(ring, deck, style, start, share);
   if (!detail) return { parapets, roof, edges: [], chimneys, boxes: [] };
   const edges = !roof && !corniced ? roofEdge(ring, top, style, party) : [];
-  const boxes = roofDetail(ring, deck, style, start, top - start, roof);
+  const stacks = chimneys.map(bounds);
+  const boxes = roofDetail(ring, deck, style, start, top - start, roof).filter((box) => {
+    const own = bounds(box);
+    return !stacks.some((stack) => clash(own, stack));
+  });
   return { parapets, roof, edges, chimneys, boxes };
+}
+
+function bounds(geometry: BufferGeometry): Box3 {
+  geometry.computeBoundingBox();
+  return geometry.boundingBox!;
+}
+
+function clash(a: Box3, b: Box3): boolean {
+  const span = (axis: "x" | "y" | "z") =>
+    Math.min(a.max[axis], b.max[axis]) - Math.max(a.min[axis], b.min[axis]);
+  return span("x") > 0 && span("z") > 0 && span("y") > CLUTTER_RISE;
 }
 
 function setPavement(geometry: BufferGeometry, heightAt: (x: number, y: number) => number): void {

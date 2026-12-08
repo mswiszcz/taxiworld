@@ -61,7 +61,7 @@ import {
   type CityDetail,
   type CitySurface,
 } from "./cityGeometry.ts";
-import { PARAPET_RISE, PLINTH_MIN } from "./buildings/envelope.ts";
+import { PARAPET_RISE, PLINTH_MIN, RoadIndex, buildEnvelope } from "./buildings/envelope.ts";
 import { AdView } from "./adView.ts";
 
 type CityFixture = Pick<CityData, "buildings" | "roads" | "areas"> &
@@ -379,6 +379,93 @@ describe("buildCityGeometry", () => {
     });
   });
 
+  describe("with a stepped terrace on a skewed plot", () => {
+    const hill: CitySurface = { ...slope, surfaceHeight: (x) => x * 0.06 };
+    const footprint: Vec2[] = [
+      [0, 10],
+      [18.7, 10.1],
+      [37.3, 10],
+      [50, 23.4],
+      [4.9, 23.4],
+    ];
+    const city: CityFixture = {
+      ...emptyCity,
+      buildings: [{ height: 15, base: 0, footprint }],
+      roads: [
+        {
+          kind: "minor",
+          width: 8,
+          bridge: false,
+          points: [
+            [-60, 5],
+            [200, 5],
+          ],
+        },
+      ],
+    };
+    const input = drawCity(city, hill);
+    const found = (invariant: Invariant) =>
+      checkPieces(input).filter((defect) => defect.invariant === invariant);
+
+    it("steps it", () => {
+      expect(input.slices!.length).toBeGreaterThan(1);
+    });
+
+    it("closes every step top", () => {
+      expect(found("I1")).toEqual([]);
+    });
+
+    it("crowns no step a sibling hides", () => {
+      expect(found("I10")).toEqual([]);
+    });
+  });
+
+  describe("with door porticos on a slope", () => {
+    const city = (footprint: Vec2[]): CityFixture => ({
+      ...emptyCity,
+      buildings: [{ height: 15, base: 0, footprint }],
+      roads: [
+        {
+          kind: "minor",
+          width: 8,
+          bridge: false,
+          points: [
+            [footprint[0]![0] - 30, 5],
+            [footprint[0]![0] + 70, 5],
+          ],
+        },
+      ],
+    });
+    const floorsOf = (footprint: Vec2[]) => {
+      const fixture = city(footprint);
+      const { slices } = buildEnvelope({
+        buildings: fixture.buildings,
+        roads: new RoadIndex(fixture.roads),
+        heightAt: slope.surfaceHeight,
+      });
+      const porticos = buildCityGeometry(fixture, slope).trims.filter(
+        ({ piece }) => piece === "trim_portico",
+      );
+      return porticos.map(({ x, h }) => {
+        const section = slices.find(({ ring }) => {
+          const xs = ring.map(([px]) => px);
+          return x > Math.min(...xs) && x < Math.max(...xs);
+        })!;
+        return [h, section.grid.origin] as const;
+      });
+    };
+    const footprint = Array.from({ length: 60 }, (_, k): Vec2[] => [
+      [k * 7, 10],
+      [k * 7 + 40, 10],
+      [k * 7 + 40, 22],
+      [k * 7, 22],
+    ]).find((ring) => new Set(floorsOf(ring).map(([, floor]) => floor)).size > 1)!;
+
+    it("stands each on its section floor", () => {
+      for (const [h, floor] of floorsOf(footprint)) expect(h).toBeCloseTo(floor);
+    });
+  });
+
   describe("with shop awnings on a slope", () => {
     const city = (footprint: Vec2[]): CityFixture => ({
       ...emptyCity,
@@ -408,21 +495,37 @@ describe("buildCityGeometry", () => {
 
       trims: false,
     };
-    const awningsOn = (footprint: Vec2[]) =>
-      heightsWhere(
-        buildCityGeometry(city(footprint), slope, { detail }).buildingChunks[0]!,
-        (facade) => facade === ATLAS_ROWS.awning,
-      );
-    const footprint = Array.from({ length: 40 }, (_, k) => square(k * 7, 10, 20)).find(
+    const hungOn = (footprint: Vec2[]) => {
+      const fixture = city(footprint);
+      const chunk = buildCityGeometry(fixture, slope, { detail }).buildingChunks[0]!;
+      const facade = chunk.getAttribute("facade");
+      const awnings = vertices(chunk).filter((_, i) => facade.getX(i) === ATLAS_ROWS.awning);
+      const { slices } = buildEnvelope({
+        buildings: fixture.buildings,
+        roads: new RoadIndex(fixture.roads),
+        heightAt: slope.surfaceHeight,
+      });
+      return slices.flatMap((section) => {
+        const xs = section.ring.map(([x]) => x);
+        const [low, high] = [Math.min(...xs), Math.max(...xs)];
+        const tops = awnings.filter(([x]) => x > low + 0.5 && x < high - 0.5).map(([, y]) => y);
+        return tops.length > 0 ? [[Math.max(...tops), section.start + AWNING_TOP] as const] : [];
+      });
+    };
+    const footprint = Array.from({ length: 40 }, (_, k): Vec2[] => [
+      [k * 7, 10],
+      [k * 7 + 32, 10],
+      [k * 7 + 32, 30],
+      [k * 7, 30],
+    ]).find(
       (ring) =>
-        facadeStyle({ height: 15, base: 0, footprint: ring }).shops && awningsOn(ring).length > 0,
+        facadeStyle({ height: 15, base: 0, footprint: ring }).shops && hungOn(ring).length > 1,
     )!;
 
-    it("hangs them from the facade floor", () => {
-      const awnings = awningsOn(footprint);
-      const floor = (footprint[0]![0] + 20) * 0.1 + PLINTH_MIN;
-      expect(awnings.length).toBeGreaterThan(0);
-      expect(Math.max(...awnings)).toBeCloseTo(floor + AWNING_TOP);
+    it("hangs them from their section floor", () => {
+      const hung = hungOn(footprint);
+      expect(new Set(hung.map(([, floor]) => floor)).size).toBeGreaterThan(1);
+      for (const [top, floor] of hung) expect(top).toBeCloseTo(floor);
     });
   });
 
@@ -2005,6 +2108,19 @@ describe("buildCityGeometry chimneys", () => {
     const top = stack.filter(({ normal }) => normal.y > 0.99);
     expect(top.length).toBeGreaterThan(0);
     expect(new Set(top.map((face) => face.surface))).toEqual(new Set([WALL_SURFACE.stone]));
+  });
+});
+
+describe("roof furniture by a chimney", () => {
+  it("keeps boxes off the stack", () => {
+    const footprint: Vec2[] = [
+      [2880, 0],
+      [2924, 0],
+      [2924, 35.2],
+      [2880, 35.2],
+    ];
+    const city = cityOf({ height: 15, base: 0, footprint });
+    expect(defectsOf(city, { detail: FULL_DETAIL }, "I11")).toEqual([]);
   });
 });
 
