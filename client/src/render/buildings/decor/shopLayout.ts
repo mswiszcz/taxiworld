@@ -1,7 +1,7 @@
 import { pointInPolygon, type Building, type Vec2 } from "@taxiworld/shared";
 import { GROUND_FLOOR_METRES, bayEdge, edgeLayout } from "../../facadeAtlas.ts";
 import { direction, hash2, lerp, type SpatialGrid } from "../../cityMath.ts";
-import { SHOP_VARIANTS } from "../../facades.ts";
+import { SHOP_TINTS, SHOP_VARIANTS } from "../../facades.ts";
 import type { EdgeBays } from "../frontage.ts";
 import { insideStretches } from "../solids.ts";
 import type { CityEnvelope, RoadIndex } from "../envelope.ts";
@@ -14,6 +14,7 @@ export const AWNING_REACHES = [1.4, 1.3, 1.2, 1.1, 1, 0.9, 0.8, 0.7, 0.6] as con
 
 export interface ShopBay {
   variant: number;
+  tint: number;
   form: number;
   awningReach: number;
 }
@@ -112,11 +113,15 @@ export function planShopfronts(
   }
   for (const candidates of streets.values()) {
     const variants = Array.from({ length: SHOP_VARIANTS }, (_, i) => i);
+    let tints: number[] = [];
     candidates.sort((a, b) => a.priority - b.priority || a.x - b.x || a.y - b.y);
     for (const { x, y, frontage, bay, awningReach } of candidates.slice(0, variants.length)) {
       const index = Math.floor(hash2(x, y, 593) * variants.length);
+      if (tints.length === 0) tints = Array.from({ length: SHOP_TINTS.length }, (_, i) => i);
+      const tint = Math.floor(hash2(x, y, 619) * tints.length);
       frontage[bay] = {
         variant: variants.splice(index, 1)[0]!,
+        tint: tints.splice(tint, 1)[0]!,
         form: Math.floor(hash2(x, y, 947) * 3),
         awningReach,
       };

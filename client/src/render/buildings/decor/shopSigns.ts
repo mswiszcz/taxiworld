@@ -2,48 +2,11 @@ import { Color, type BufferGeometry } from "three";
 import type { Vec2 } from "@taxiworld/shared";
 import { direction } from "../../cityMath.ts";
 import { GROUND_FLOOR_METRES, bayEdge, edgeLayout } from "../../facadeAtlas.ts";
-import { SHOP_FASCIA, SHOP_FACE, SHOP_SIGN_LINE } from "../../facades.ts";
+import { SHOP_FASCIA, SHOP_FACE, SHOP_SIGN_LINE, SHOP_TINTS, shopBay } from "../../facades.ts";
 import { faceUv, FLAT_UV, PLAIN, quadGeometry, type Quad, type Span } from "../quads.ts";
 import { SHOP_MAX_PROJECTION, type ShopFrontage } from "./shopLayout.ts";
 
-const SIDE_PAINT = [
-  "#722830",
-  "#193f46",
-  "#335530",
-  "#233852",
-  "#944221",
-  "#53366e",
-  "#8a2d25",
-  "#3c5029",
-  "#203f60",
-  "#913323",
-  "#284935",
-  "#643455",
-  "#58456f",
-  "#654635",
-  "#596a71",
-  "#864553",
-  "#80623c",
-  "#456954",
-  "#775975",
-  "#354257",
-  "#763f4a",
-  "#566440",
-  "#534e33",
-  "#2f465b",
-  "#802a28",
-  "#57304e",
-  "#627c95",
-  "#3d5531",
-  "#344a8d",
-  "#63554b",
-  "#826539",
-  "#92594c",
-  "#2c7377",
-  "#53756a",
-  "#9c793a",
-  "#644650",
-].map((hex) => new Color(hex));
+const PAINTS = SHOP_TINTS.map((hex) => new Color(hex));
 
 const FORMS = [
   { panel: 0.032, trim: 0.11, depth: 0.15, bevel: 0.035, border: 0.048 },
@@ -76,9 +39,9 @@ export function shopfrontMeshes(
     ];
     for (const [bay, shop] of bays.entries()) {
       if (!shop) continue;
-      const { variant, form } = shop;
+      const { variant, tint, form } = shop;
       const { panel, trim, depth, bevel, border } = FORMS[form]!;
-      const paint = SIDE_PAINT[variant]!;
+      const paint = PAINTS[tint]!;
       const dark = paint.clone().multiplyScalar(0.65);
       const left = margin + bay * width + 0.022;
       const right = margin + (bay + 1) * width - 0.022;
@@ -91,7 +54,7 @@ export function shopfrontMeshes(
         corners: face,
         uv: faceUv(1, 0, SHOP_SIGN_LINE),
         color: paint,
-        facade: [SHOP_FACE, variant],
+        facade: [SHOP_FACE, shopBay(variant)],
       });
       addReturns(quads, base, face, dark);
       for (const [lo, hi] of [
