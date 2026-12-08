@@ -63,7 +63,7 @@ Replace Tripo and hand-scripted traffic, crowd, street props and trees with mode
 | Garage interior + light | merged | e0a924ee, ec8c4fcd, 90cf0be5 | none |
 | Trees on ground | merged | 1b0cbe6c | none |
 | Nature 1–2 | merged | b38284b3, 0ea7461c | none |
-| Facades (kit, B3) | merged | 81d8da68 | `CITY_PACK_VERSION` 3 bumped early so the trial rejects main's v2 packs (done) |
+| Facades (kit, B3) + pilasters (B4) | merged | 81d8da68, f8905d8d | `CITY_PACK_VERSION` 3 bumped early so the trial rejects main's v2 packs (done) |
 | Mixamo crowd clips | waiting | | user downloads clips to `3dmodels/mixamo/`; then brief a retarget worker |
 | Tripo animals | not started | | brief: text prompts only, named parts for `animalLayer`, dog without leash |
 | Final | not started | | merge main, citybake, Opus review, remote gate, user judges on :5175 |
@@ -92,3 +92,4 @@ Replace Tripo and hand-scripted traffic, crowd, street props and trees with mode
 | 8   | opus  | impl  | T3b trees + props                              | ~45 min   | clean    | hedge gaps found and fixed by the worker                                                               |
 | 9   | opus  | impl  | B1 facades rounds 1–2 (pack bakes + 3D fronts) | ~3 h      | discarded | lost London character, 17× tri budget, sill wedges, fence breach (reported) |
 | 10  | opus  | impl  | B3 London facade kit (2 phases)                | ~2.5 h    | clean    | merge bar met in terrace and stucco, curve and shopping about equal; I2 low 1258→1445 explained |
+| 11  | opus  | impl  | B4 plot pilasters + string courses             | ~20 min   | fixed    | round 2 for horizontal ledges: brief gap (user said "ledges", brief scoped them to doubled bands only) |
