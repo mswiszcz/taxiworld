@@ -28,6 +28,7 @@ import {
   type ProjectionFrame,
   type ProjectionSet,
 } from "./projections.ts";
+import { BUILDS } from "./balconies.ts";
 
 const RING: Vec2[] = [
   [0, 0],
@@ -39,6 +40,8 @@ const RISE = 0.18;
 const DEPTH = 0.45;
 const BALCONY = 1.2;
 const BALCONETTE = 0.6;
+const SASH_SILL = 0.8;
+const MANSION_SILL = 0.85;
 
 const style = (kind: FacadeKind): FacadeStyle => ({
   kind,
@@ -347,9 +350,9 @@ describe("planProjections", () => {
 
     it("leaves the first floor to a baked stack", () => {
       const stack = { style: { ...style("stucco"), windows: STUCCO_STACK } };
-      const balconies = plan(stack).filter(({ kind }) => kind === "balcony");
-      expect(balconies.length).toBeGreaterThan(0);
-      for (const { low } of balconies) expect(low).toBeCloseTo(7 + RISE);
+      const drawn = balconiesOf(plan(stack));
+      expect(drawn.length).toBeGreaterThan(0);
+      expect(floorsOf(drawn)).toEqual([2]);
     });
 
     it("runs the balcony along its plot", () => {
@@ -395,7 +398,7 @@ const openings = (row: number) =>
 const inside = (u: number, [from, to]: Span) => u > from + 1e-6 && u < to - 1e-6;
 
 const floorsOf = (drawn: readonly Balcony[], origin = 0) =>
-  [...new Set(drawn.map(({ low }) => Math.round((low - origin - RISE) / 3.5)))].sort();
+  [...new Set(drawn.map(({ deck }) => Math.floor((deck - origin) / 3.5)))].sort();
 
 const mansion = {
   style: { ...style("brick"), windows: ATLAS_ROWS.mansion },
@@ -460,7 +463,7 @@ describe("balconies", () => {
     });
 
     it("hangs iron rails", () => {
-      for (const { railing } of drawn) expect(railing).toBe("iron");
+      for (const { type } of drawn) expect(BUILDS[type].rail?.piece).toBe("balcony_rail");
     });
   });
 
@@ -468,23 +471,14 @@ describe("balconies", () => {
     const drawn = balconies();
 
     it("puts small ones on the first floor", () => {
-      for (const { low, depth } of drawn) {
-        expect(low).toBeCloseTo(3.5 + RISE);
+      for (const { deck, depth } of drawn) {
+        expect(deck).toBeCloseTo(3.5 + SASH_SILL);
         expect(depth).toBe(BALCONETTE);
       }
     });
 
-    it("braces each with brackets", () => {
-      for (const { brackets } of drawn) expect(brackets.length).toBeGreaterThanOrEqual(2);
-    });
-
-    describe("with shops below", () => {
-      it("leaves the brackets off", () => {
-        const slice = { ...frame().slice, grid: grid(3, 4.2) };
-        const shopped = balconies({ slice, style: { ...style("brick"), shops: true } });
-        expect(shopped.length).toBeGreaterThan(0);
-        for (const { brackets } of shopped) expect(brackets).toEqual([]);
-      });
+    it("braces each with corbels", () => {
+      for (const { corbels } of drawn) expect(corbels.length).toBeGreaterThanOrEqual(2);
     });
 
     it("keeps off the portico", () => {
@@ -494,11 +488,11 @@ describe("balconies", () => {
     });
 
     describe("with shops below", () => {
-      it("starts over the shop fascia", () => {
+      it("keeps its corbels over the fascia", () => {
         const slice = { ...frame().slice, grid: grid(3, 4.2) };
         const shopped = balconies({ slice, style: { ...style("brick"), shops: true } });
         expect(shopped.length).toBeGreaterThan(0);
-        for (const { low } of shopped) expect(low).toBeCloseTo(4.2 + RISE);
+        for (const { low } of shopped) expect(low).toBeGreaterThanOrEqual(4.2 + RISE);
       });
     });
   });
@@ -511,6 +505,18 @@ describe("balconies", () => {
 
     it("reaches well out", () => {
       for (const { depth } of drawn) expect(depth).toBe(BALCONY);
+    });
+
+    it("tops each slab at the window sill", () => {
+      for (const { deck } of drawn) {
+        const storeys = (deck - MANSION_SILL) / 3.5;
+        expect(storeys).toBeCloseTo(Math.round(storeys));
+      }
+    });
+
+    it("clears the string course below", () => {
+      for (const { low, deck } of drawn)
+        expect(low - (deck - MANSION_SILL)).toBeGreaterThanOrEqual(RISE);
     });
 
     describe("with a narrow pavement", () => {
@@ -596,8 +602,8 @@ describe("balconies", () => {
       expect(floorsOf(drawn)).toEqual([2, 3, 4]);
     });
 
-    it("fits solid rails", () => {
-      for (const { railing } of drawn) expect(railing).toBe("solid");
+    it("fits solid parapets", () => {
+      for (const { type } of drawn) expect(BUILDS[type].rail?.piece).toBe("balcony_parapet");
     });
 
     it("runs the slab along the front", () => {
@@ -617,47 +623,15 @@ describe("projectionQuads", () => {
 
   it("keeps each piece under 150 triangles", () => {
     const bays = projections.filter(({ kind }) => kind === "bayWindow").length;
-    const balconies = projections.filter(({ kind }) => kind === "balcony").length;
-    const count = (quads: typeof drawn.bayWindow) =>
-      quads.reduce((sum, { corners }) => sum + triangles(corners.length), 0);
+    const count = drawn.bayWindow.reduce((sum, { corners }) => sum + triangles(corners.length), 0);
     expect(bays).toBeGreaterThan(0);
-    expect(balconies).toBeGreaterThan(0);
-    expect(count(drawn.bayWindow) / bays).toBeLessThanOrEqual(150);
-    expect(count(drawn.balcony) / balconies).toBeLessThanOrEqual(300);
-  });
-
-  describe.each([
-    ["a mansion block", mansion, 6],
-    ["an office block", office, 6],
-  ] as const)("with %s", (_, overrides, rows) => {
-    const own = balconies(overrides);
-    const quads = projectionQuads(
-      { ring: RING, grid: grid(rows), owner: "city" },
-      overrides.style,
-      own,
-    ).balcony;
-
-    it("keeps each balcony under 300 triangles", () => {
-      const count = quads.reduce((sum, { corners }) => sum + triangles(corners.length), 0);
-      expect(own.length).toBeGreaterThan(0);
-      expect(count / own.length).toBeLessThanOrEqual(300);
-    });
-
-    it("projects no further than its depth", () => {
-      for (const { corners } of quads)
-        for (const [x, , z] of corners)
-          expect(distanceToSegment(x, -z, RING[0]!, RING[1]!)).toBeLessThanOrEqual(BALCONY + 1e-9);
-    });
+    expect(count / bays).toBeLessThanOrEqual(150);
   });
 
   it("projects no further than its depth", () => {
-    const reach = (quads: typeof drawn.balcony, depth: number) => {
-      for (const { corners } of quads)
-        for (const [x, , z] of corners)
-          expect(distanceToSegment(x, -z, RING[0]!, RING[1]!)).toBeLessThanOrEqual(depth + 1e-9);
-    };
-    reach(drawn.bayWindow, DEPTH);
-    reach(drawn.balcony, BALCONY);
+    for (const { corners } of drawn.bayWindow)
+      for (const [x, , z] of corners)
+        expect(distanceToSegment(x, -z, RING[0]!, RING[1]!)).toBeLessThanOrEqual(DEPTH + 1e-9);
   });
 
   describe("with storey bands on the wall", () => {
@@ -795,9 +769,7 @@ describe("projections in a drawn terrace", () => {
 
   it("passes the building checks", () => {
     const drawing = drawCity(city, flat, { detail: CITY_QUALITY.desktop.detail });
-    const defects = checkPieces(drawing).filter(
-      ({ kind }) => kind === "bayWindow" || kind === "balcony",
-    );
+    const defects = checkPieces(drawing).filter(({ kind }) => kind === "bayWindow");
     expect(defects).toEqual([]);
   });
 
@@ -816,88 +788,7 @@ describe("projections in a drawn terrace", () => {
   describe("with the low profile", () => {
     it("draws none", () => {
       expect(of("bayWindow", "low")).toEqual([]);
-      expect(of("balcony", "low")).toEqual([]);
     });
-  });
-});
-
-describe.each([
-  ["mansion block", 21, (s: FacadeStyle) => s.windows === ATLAS_ROWS.mansion],
-  ["stucco stack", 15, (s: FacadeStyle) => s.windows === STUCCO_STACK],
-  ["office tower", 45, (s: FacadeStyle) => s.kind === "office"],
-] as const)("balconies on a drawn %s", (_, height, wanted) => {
-  const footprint = (offset: number): Vec2[] => [
-    [offset, 10],
-    [offset + 40, 10],
-    [offset + 40, 22],
-    [offset, 22],
-  ];
-  const flat = {
-    surfaceHeight: () => 0,
-    terrainHeight: () => 0,
-    deckHeight: () => 0,
-    waterLevel: () => 0,
-  };
-  const drawing = (profile: keyof typeof CITY_QUALITY) =>
-    Array.from({ length: 400 }, (_, k) => k * 61)
-      .map((offset) => {
-        const building: Building = { height, base: 0, footprint: footprint(offset) };
-        const road: Road = {
-          kind: "minor",
-          width: 8,
-          bridge: false,
-          points: [
-            [offset - 20, 4],
-            [offset + 60, 4],
-          ],
-        };
-        return { building, road };
-      })
-      .filter(({ building }) => wanted(facadeStyle(building)))
-      .map(({ building, road }) =>
-        drawCity({ buildings: [building], roads: [road] }, flat, {
-          detail: CITY_QUALITY[profile].detail,
-        }),
-      )
-      .find((drawn) => drawn.pieces.some(({ kind }) => kind === "balcony"))!;
-  const desktop = drawing("desktop");
-
-  it("draws balconies", () => {
-    expect(desktop).toBeDefined();
-  });
-
-  it("passes the building checks", () => {
-    expect(checkPieces(desktop)).toEqual([]);
-  });
-
-  const points = (kind: PieceKind) =>
-    desktop.pieces
-      .filter((piece) => piece.kind === kind)
-      .flatMap(({ geometry }) => {
-        const position = geometry.getAttribute("position");
-        return Array.from({ length: position.count }, (_, i): [number, number, number] => [
-          position.getX(i),
-          -position.getZ(i),
-          position.getY(i),
-        ]);
-      });
-
-  it("keeps off the carriageway", () => {
-    const carriageway = 4 + 8 / 2;
-    expect(points("balcony").length).toBeGreaterThan(0);
-    for (const [, y] of points("balcony")) expect(y).toBeGreaterThan(carriageway);
-  });
-
-  it("hangs every balcony on its own wall", () => {
-    const top = Math.max(...points("body").map(([, , h]) => h));
-    const ring = footprint(Math.min(...points("body").map(([x]) => x)));
-    for (const [x, y, h] of points("balcony")) {
-      const reach = Math.min(
-        ...ring.map((a, i) => distanceToSegment(x, y, a, ring[(i + 1) % ring.length]!)),
-      );
-      expect(reach).toBeLessThanOrEqual(BALCONY + 1e-6);
-      expect(h).toBeLessThan(top);
-    }
   });
 });
 

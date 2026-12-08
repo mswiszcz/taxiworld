@@ -17,18 +17,15 @@ import { storeyBands, type SlicePlots } from "../plots.ts";
 import { FLAT_UV, PLAIN, type Quad, type Span } from "../quads.ts";
 import { gridUv } from "../storeys.ts";
 import { LEDGE_RISE, type KeepOut } from "./ledges.ts";
-import { LAYOUTS, balconies, balconyQuads, type Layout } from "./balconies.ts";
+import { LAYOUTS, balconies, type Balcony, type Layout } from "./balconies.ts";
 
-export const PROJECTION_KINDS = ["bayWindow", "balcony"] as const;
+export const PROJECTION_KINDS = ["bayWindow"] as const;
 
 export type ProjectionSet = "all" | "few" | "none";
 export type ProjectionKind = (typeof PROJECTION_KINDS)[number];
-export type Railing = "iron" | "solid";
 
 export type Feature = "bays" | "balcony" | "none";
-export type Projection =
-  | (KeepOut & { kind: "bayWindow"; facade: [number, number] })
-  | (KeepOut & { kind: "balcony"; depth: number; railing: Railing; brackets: number[] });
+export type Projection = (KeepOut & { kind: "bayWindow"; facade: [number, number] }) | Balcony;
 
 export interface ProjectionPlan {
   projections: Projection[];
@@ -81,8 +78,8 @@ const SAMPLE = 0.25;
 const RUN = 2;
 const BAY_STOREYS = 2;
 const BAY_MARGIN = 0.1;
-export const SOFFIT_SHADE = 0.62;
-export const TOP_SHADE = 0.85;
+const SOFFIT_SHADE = 0.62;
+const TOP_SHADE = 0.85;
 const BAY_PARITY = 32;
 const SPARE_SALT = 951;
 export const FIT = 1e-6;
@@ -135,7 +132,7 @@ export function planProjections(frame: ProjectionFrame, set: ProjectionSet): Pro
     const rule = LAYOUTS[layout];
     const floors = rule.floors(first, grid.rows - 2).filter((k) => k <= grid.rows - 2);
     return (set === "few" ? floors.slice(0, FEW_FLOORS) : floors).flatMap((floor) =>
-      balconies(frame, owner, layout, floor, first, line(floor) + LEDGE_RISE),
+      balconies(frame, owner, layout, floor, first, line(floor)),
     );
   });
   return { projections, recent: recent.slice(-RUN) };
@@ -249,7 +246,7 @@ export function projectionQuads(
   const trim = new Color(style.trim);
   const wall = new Color(style.wall);
   const bands = storeyBands(style, owner, grid);
-  const drawn: Record<ProjectionKind, Quad[]> = { bayWindow: [], balcony: [] };
+  const drawn: Record<ProjectionKind, Quad[]> = { bayWindow: [] };
   for (const projection of projections) {
     const { edge, from, to } = projection;
     const [a, b] = [ring[edge]!, ring[(edge + 1) % ring.length]!];
@@ -297,14 +294,12 @@ export function projectionQuads(
         flat(plan, high, true, trim.clone().multiplyScalar(TOP_SHADE)),
         flat(plan, low, false, wall.clone().multiplyScalar(SOFFIT_SHADE)),
       );
-      continue;
     }
-    drawn.balcony.push(...balconyQuads(point, projection, length, trim, wall));
   }
   return drawn;
 }
 
-export function upright(p: Vec2, q: Vec2, low: number, high: number): Pick<Quad, "corners"> {
+function upright(p: Vec2, q: Vec2, low: number, high: number): Pick<Quad, "corners"> {
   return {
     corners: [
       [p[0], low, -p[1]],
@@ -315,7 +310,7 @@ export function upright(p: Vec2, q: Vec2, low: number, high: number): Pick<Quad,
   };
 }
 
-export function flat(points: readonly Vec2[], h: number, up: boolean, color: Color): Quad {
+function flat(points: readonly Vec2[], h: number, up: boolean, color: Color): Quad {
   const area = points.reduce((sum, [x, y], k) => {
     const [nx, ny] = points[(k + 1) % points.length]!;
     return sum + x * ny - nx * y;

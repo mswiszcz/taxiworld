@@ -3,6 +3,7 @@ import { InstanceLayer } from "../instanceLayer.ts";
 import { TRIM_PIECES, type TrimPiece, type TrimPlacement } from "./decor/streetTrims.ts";
 
 const CELL = 32;
+const SHADOWED: ReadonlySet<TrimPiece> = new Set(["trim_portico", "balcony_slab"]);
 const REFRESH = 3;
 
 export class StreetTrimView {
@@ -29,7 +30,7 @@ export class StreetTrimView {
           piece,
           new InstanceLayer(this.root, geometry, this.material, {
             colored: true,
-            castShadow: piece === "trim_portico",
+            castShadow: SHADOWED.has(piece),
             receiveShadow: true,
             name: piece,
           }),
@@ -54,10 +55,10 @@ export class StreetTrimView {
     const [cx, cy] = [Math.floor(x / CELL), Math.floor(y / CELL)];
     for (let i = cx - span; i <= cx + span; i++)
       for (let j = cy - span; j <= cy + span; j++)
-        for (const { piece, x: px, y: py, h, yaw, along, color } of this.cells.get(`${i},${j}`) ??
+        for (const { piece, x: px, y: py, h, yaw, scale, color } of this.cells.get(`${i},${j}`) ??
           []) {
           if (Math.hypot(px - x, py - y) > this.reach[piece]) continue;
-          this.layers.get(piece)?.push(px, h, -py, yaw, [1, 1, along], color);
+          this.layers.get(piece)?.push(px, h, -py, yaw, scale, color);
         }
     for (const layer of this.layers.values()) layer.end();
   }

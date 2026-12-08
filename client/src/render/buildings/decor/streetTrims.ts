@@ -8,7 +8,13 @@ import type { EdgeBays } from "../frontage.ts";
 import type { Span } from "../quads.ts";
 import type { KeepOut } from "./ledges.ts";
 
-export const TRIM_PIECES = ["trim_portico", "trim_modillions"] as const;
+export const BALCONY_PIECES = [
+  "balcony_slab",
+  "balcony_rail",
+  "balcony_corbel",
+  "balcony_parapet",
+] as const;
+export const TRIM_PIECES = ["trim_portico", "trim_modillions", ...BALCONY_PIECES] as const;
 export type TrimPiece = (typeof TRIM_PIECES)[number];
 
 export interface TrimPlacement {
@@ -17,7 +23,7 @@ export interface TrimPlacement {
   y: number;
   h: number;
   yaw: number;
-  along: number;
+  scale: [out: number, up: number, along: number];
   color: number;
 }
 
@@ -114,5 +120,13 @@ function place(
   color: number,
 ): TrimPlacement {
   const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
-  return { piece, x: a[0] + dx * t, y: a[1] + dy * t, h, yaw: Math.atan2(-dx, dy), along, color };
+  return {
+    piece,
+    x: a[0] + dx * t,
+    y: a[1] + dy * t,
+    h,
+    yaw: Math.atan2(-dx, dy),
+    scale: [1, 1, along],
+    color,
+  };
 }
