@@ -10,11 +10,13 @@ import { roofEnvelope, type Edge, type SliceEnvelope } from "../envelope.ts";
 import type { EdgeExposure, Stretch } from "../exposure.ts";
 import type { Quad, Span } from "../quads.ts";
 import { lineAbove, type StoreyGrid } from "../storeys.ts";
+import type { FacadeStyle } from "../../facades.ts";
 import { AWNING_TOP } from "./awnings.ts";
 import { SHOP_MAX_PROJECTION } from "./shopLayout.ts";
 import {
   CORNICE,
   ledgeLines,
+  ledgeColor,
   ledgeQuads,
   profileQuads,
   type KeepOut,
@@ -358,6 +360,42 @@ describe("profileQuads", () => {
     it("tops out at the parapet rise", () => {
       const tops = quads.flatMap(({ corners }) => corners.map(([, h]) => h));
       expect(Math.max(...tops)).toBeCloseTo(11.05);
+    });
+  });
+});
+
+describe("ledgeColor", () => {
+  const style = (kind: FacadeStyle["kind"], wall: string): FacadeStyle => ({
+    kind,
+    wall,
+    trim: "#F6EBD2",
+    roof: "#5A5A66",
+    windows: 0,
+    shops: false,
+    sign: 0,
+    awning: "#336699",
+    cornice: true,
+    roofShape: "flat",
+    roofDetail: "none",
+  });
+
+  describe("with a painted render wall", () => {
+    it("lifts the wall colour", () => {
+      const wall = new Color("#8FB8D8");
+      expect(ledgeColor(style("townhouse", "#8FB8D8")).getHex()).toBe(
+        wall.multiplyScalar(1.06).getHex(),
+      );
+    });
+
+    it("clamps a white wall at white", () => {
+      const { r, g, b } = ledgeColor(style("stucco", "#FFFFFF"));
+      expect([r, g, b]).toEqual([1, 1, 1]);
+    });
+  });
+
+  describe("with a brick wall", () => {
+    it("keeps the stone trim", () => {
+      expect(ledgeColor(style("brick", "#A0482E")).getHex()).toBe(0xf6ebd2);
     });
   });
 });

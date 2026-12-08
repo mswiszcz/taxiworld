@@ -2,7 +2,12 @@ import { Color } from "three";
 import type { Vec2 } from "@taxiworld/shared";
 import { direction, lerp } from "../../cityMath.ts";
 import { BAY_METRES, bayLayout, wallU } from "../../facadeAtlas.ts";
-import type { WallSurface } from "../../facades.ts";
+import {
+  KIND_SURFACE,
+  WALL_SURFACE,
+  type FacadeStyle,
+  type WallSurface,
+} from "../../facades.ts";
 import type { SliceEnvelope } from "../envelope.ts";
 import { visibleAt, type EdgeExposure } from "../exposure.ts";
 import { FLAT_UV, PLAIN, faceUv, slabRing, type Quad, type Span } from "../quads.ts";
@@ -64,12 +69,20 @@ export const BAND: Profile = [
   [0, 1.05],
 ];
 
+const PAINT_LIFT = 1.06;
+
 const STEPS: Record<LedgeSet, number> = { every: 1, alternate: 2, shelf: 0 };
 const MIN_RUN = BAY_METRES;
 const DEGENERATE = 1e-3;
 const JOIN = 1e-6;
 const SOFFIT_SHADE = 0.62;
 const SLIVER = 4e-4;
+
+export function ledgeColor({ kind, wall, trim }: FacadeStyle): Color {
+  if (KIND_SURFACE[kind] !== WALL_SURFACE.stucco) return new Color(trim);
+  const { r, g, b } = new Color(wall).multiplyScalar(PAINT_LIFT);
+  return new Color(Math.min(r, 1), Math.min(g, 1), Math.min(b, 1));
+}
 
 export function ledgeLines(grid: StoreyGrid, set: LedgeSet): LedgeLine[] {
   const { origin, ground, storey, rows } = grid;

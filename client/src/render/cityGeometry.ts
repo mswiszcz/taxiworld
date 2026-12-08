@@ -85,6 +85,7 @@ import { gableCopings, type Gable } from "./buildings/decor/gables.ts";
 import {
   CORNICE,
   ledgeLines,
+  ledgeColor,
   ledgeQuads,
   solidParts,
   type KeepOut,
@@ -838,7 +839,7 @@ function sliceParts(
         context.slices,
         keepOuts,
         fasciaSpans(ring, shopfronts),
-        new Color(style.trim),
+        ledgeColor(style),
       ),
     );
     if (ledges) parts.push(ledges);
@@ -846,7 +847,7 @@ function sliceParts(
   }
   const pilasters = slice.undercroft
     ? undefined
-    : quadGeometry(pilasterQuads(slice, plots.joints, shopfronts, new Color(style.trim)));
+    : quadGeometry(pilasterQuads(slice, plots.joints, shopfronts, style));
   if (pilasters) parts.push(pilasters);
   drawn("pilaster", pilasters);
   const depth = projectionQuads(slice, style, projections);
