@@ -23,6 +23,9 @@ import {
   lookupParty,
   postLessonResult,
 } from "./app/api.ts";
+import { audioEngine } from "./audio/audioEngine.ts";
+import type { MusicScene } from "./audio/musicDirector.ts";
+import { music } from "./audio/musicPlayer.ts";
 import { bootDestination, portalGuestName } from "./app/portalFlow.ts";
 import {
   loadLoadout,
@@ -61,6 +64,7 @@ import { personaBadge } from "./render/persona/badge.ts";
 import { createPersonaKit } from "./render/persona/kit.ts";
 import { deviceTraits, selectQuality } from "./render/quality.ts";
 import { el } from "./ui/dom.ts";
+import { createMuteButton } from "./ui/muteButton.ts";
 import { renderLandingScreen } from "./ui/landingScreen.ts";
 import { LoadingScreen } from "./ui/loadingScreen.ts";
 import { renderSchoolScreen, type SchoolScreen } from "./ui/schoolScreen.ts";
@@ -73,12 +77,21 @@ let refreshLanding: (() => void) | undefined;
 const personaSession = new PersonaSession();
 const kit = createPersonaKit(selectQuality(deviceTraits()).propAtlas);
 const PARTY_BADGE_PIXELS = 80;
+const muteButton = createMuteButton(audioEngine).element;
 
-function mount(element: HTMLElement, dispose?: () => void): void {
+type ScreenScene = Extract<MusicScene, "menu" | "silent">;
+
+function enterScene(scene: ScreenScene): void {
+  music.setScene(scene);
+  muteButton.hidden = scene === "silent";
+}
+
+function mount(element: HTMLElement, scene: ScreenScene, dispose?: () => void): void {
   teardown?.();
   generation += 1;
   teardown = dispose;
   refreshLanding = undefined;
+  enterScene(scene);
   app.replaceChildren(element);
 }
 
@@ -118,6 +131,7 @@ function cabName(): string {
 function landingShown(refresh: () => void): void {
   refreshLanding = refresh;
   platform.loadingStop();
+  music.warm("menu");
 }
 
 function expiredNotice(session: Session, again: string): string {
@@ -184,7 +198,7 @@ function showLanding(notice?: string): void {
       },
     },
   );
-  mount(landing.element, landing.dispose);
+  mount(landing.element, "menu", landing.dispose);
   landing.focus();
   landingShown(() => showLanding());
   schedulePrefetch();
@@ -227,7 +241,7 @@ function showPartyInvite(code: string, party: PartyLookupResponse, notice?: stri
       },
     },
   );
-  mount(invite.element, invite.dispose);
+  mount(invite.element, "menu", invite.dispose);
   invite.focus();
   landingShown(() => showPartyInvite(code, party));
 }
@@ -236,7 +250,7 @@ function showPartyError(message: string): void {
   const screen = new LoadingScreen();
   const back = el("button", { type: "button", class: "btn" }, "Back to garage");
   back.addEventListener("click", () => goHome());
-  mount(screen.root, () => screen.dispose());
+  mount(screen.root, "menu", () => screen.dispose());
   screen.fail(message, back);
   platform.loadingStop();
 }
@@ -250,7 +264,7 @@ async function openParty(code: string | null, notice?: string): Promise<void> {
     history.replaceState(null, "", partyPath(code));
   }
   const screen = new LoadingScreen({ kicker: "Party", name: code });
-  mount(screen.root, () => screen.dispose());
+  mount(screen.root, "menu", () => screen.dispose());
   screen.progress(0, `Looking for party ${code}…`);
   const opened = generation;
   let party: PartyLookupResponse;
@@ -307,8 +321,9 @@ function joinParty(code: string, ws: string, session: Session, loadout: Loadout)
     platform: platform.id,
     host: stage,
     connect: (handlers) => new GameSocket(url, handlers),
-    rounds: (round, connect) =>
-      new Match(
+    rounds: (round, connect) => {
+      enterScene("silent");
+      const match = new Match(
         stage.stage,
         session,
         loadout,
@@ -325,7 +340,15 @@ function joinParty(code: string, ws: string, session: Session, loadout: Loadout)
             settings: () => party.settings(),
           },
         },
-      ),
+      );
+      return {
+        start: () => match.start(),
+        dispose: () => {
+          match.dispose();
+          enterScene("menu");
+        },
+      };
+    },
     prefetch: (map) => prefetchLevel(map, kit),
     copy: async (text) => navigator.clipboard.writeText(text),
     badge: (persona) => personaBadge(parsedPersona(persona), PARTY_BADGE_PIXELS, kit),
@@ -343,7 +366,7 @@ function joinParty(code: string, ws: string, session: Session, loadout: Loadout)
       carLocked,
     },
   });
-  mount(stage.root, () => {
+  mount(stage.root, "menu", () => {
     party.dispose();
     stage.dispose();
   });
@@ -414,7 +437,7 @@ function play(
         }),
     },
   );
-  mount(container, () => match.dispose());
+  mount(container, "silent", () => match.dispose());
   void match.start();
 }
 
@@ -465,14 +488,14 @@ function openSchool(session: Session, loadout: Loadout, renewed = false): void {
       },
       { back: showScreen },
     );
-    mount(container, () => run.dispose());
+    mount(container, "silent", () => run.dispose());
     schoolGeneration = generation;
     void run.start();
   };
 
   function showScreen(): void {
     screen = renderSchoolScreen(stars, { drive: runLesson, back: () => goHome() });
-    mount(screen.element);
+    mount(screen.element, "menu");
     screenGeneration = generation;
     schoolGeneration = generation;
   }
@@ -526,6 +549,9 @@ async function verifyAccount(): Promise<boolean> {
 
 async function boot(): Promise<void> {
   await initPlatform();
+  audioEngine.install(window);
+  music.start();
+  document.body.append(muteButton);
   if (platform.id !== "web") setTouchMode(platform.touchDevice);
   else watchTouchMode();
   if (platform.allowsOwnAccounts) {

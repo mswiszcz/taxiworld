@@ -24,6 +24,7 @@ import {
   type DriveInput,
   type GameEvent,
   type Landmark,
+  type LicenceGrade,
   type PartySettings,
   type SelfState,
   type ServerMessage,
@@ -44,6 +45,9 @@ import {
   type Session,
 } from "../app/storage.ts";
 import { bark } from "../audio/bark.ts";
+import { audioEngine } from "../audio/audioEngine.ts";
+import { PANIC_ENTER_SECONDS, type MusicScene } from "../audio/musicDirector.ts";
+import { music } from "../audio/musicPlayer.ts";
 import { boardRows, type BoardRow } from "../game/board.ts";
 import { cityEventsLine } from "../game/cityEventsLine.ts";
 import type { CabLook } from "../game/cabLook.ts";
@@ -152,6 +156,7 @@ const POP = ["#ff5a3c", "#ffd23f", "#ffffff", "#3dff7a"];
 const TOP_SPEED_FACTOR = 1.25;
 const BUZZ_SHORT = 25;
 const BUZZ_LONG = 60;
+const GOOD_GRADES: ReadonlySet<LicenceGrade> = new Set(["S", "A", "B"]);
 
 export interface MatchCallbacks {
   exit: () => void;
@@ -262,6 +267,8 @@ export class Match {
   private status: ConnectionStatus = { kind: "connecting" };
   private disposed = false;
   private resultsDue = false;
+  private musicScene: MusicScene = "silent";
+  private partyClockLow = false;
 
   constructor(
     private readonly container: HTMLElement,
@@ -287,7 +294,7 @@ export class Match {
     );
     this.loading = loading;
     this.container.replaceChildren(loading.root);
-    this.audio.start();
+    audioEngine.unlock();
     let level: LoadedLevel;
     let loaded: CityEventsResponse;
     let standbyHit: StandbyLevelScene | undefined;
@@ -350,7 +357,7 @@ export class Match {
     const beacon = (this.beacon = new DestinationBeacon(undefined, markerEffects));
     const surgeBeacon = (this.surgeBeacon = new DestinationBeacon(16, markerEffects, "surge"));
     const pickupRing = (this.pickupRing = new PickupRing(undefined, markerEffects));
-    this.feel = new CabFeel(scene, this.audio.sound);
+    this.feel = new CabFeel(scene, this.audio.sound, music);
     const minimapStart = performance.now();
     this.minimap = new Minimap(city, level.events);
     const minimapMs = Math.round(performance.now() - minimapStart);
@@ -366,6 +373,7 @@ export class Match {
       this.audio.sound,
       Boolean(this.setup.party),
       scene.plates,
+      () => this.setMusicScene("shift"),
     );
     this.touch = new TouchControls(this.touchPad);
     const tint = (this.boostTint = new BoostTint(quality.post === "off"));
@@ -469,6 +477,7 @@ export class Match {
       });
     }
     if (this.disposed) return;
+    music.warm("shift");
 
     this.audio.listen(this.container);
     connectEarly(loaded.day);
@@ -539,6 +548,7 @@ export class Match {
     platform.loadingStop();
     platform.gameplayStop();
     this.hud?.modal.close();
+    music.setPaused(false);
     this.loading?.dispose();
     this.link?.close();
     this.controls.dispose();
@@ -672,6 +682,7 @@ export class Match {
     this.coinRun?.snapshot(snapshot.coins, this.time);
     const began = this.show?.shift(snapshot.self.onShift, this.time);
     if (began === "first") this.announceEvents();
+    if (snapshot.self.onShift) this.joinShiftMusic(now, snapshot.tick);
     if (this.ownCab && snapshot.self.tier !== this.ownCab.tier) {
       this.ownCab.rebuild(snapshot.self.tier);
     }
@@ -709,6 +720,7 @@ export class Match {
         if (mine) {
           hud.toast(event.cause === "slick" ? "Oil slick! Spun out." : "Pigeon strike!", "bad");
           this.audio.sound.impact("spin", 1);
+          music.spin();
         }
         return;
       case "coin":
@@ -790,6 +802,7 @@ export class Match {
         hud.toast("Too slow! Your customer bailed.", "bad");
         hud.resetCombo();
         this.show?.cue("fail");
+        this.stingFareLost();
         return;
       case "tip":
         this.ownCab?.rig.celebrate();
@@ -825,6 +838,8 @@ export class Match {
         buzz(BUZZ_LONG);
         return;
       case "shiftOver": {
+        this.setMusicScene("results");
+        music.sting("timeUp");
         if (this.setup.party) return;
         this.resultsDue = true;
         const results = () =>
@@ -876,7 +891,13 @@ export class Match {
             : this.startShift(),
         exit: () => this.callbacks.exit(),
       },
-      { tick: () => this.audio.sound.cue("tick"), slam: () => this.audio.sound.cue("slam") },
+      {
+        tick: () => this.audio.sound.cue("tick"),
+        slam: () => {
+          this.audio.sound.cue("slam");
+          music.sting(GOOD_GRADES.has(event.grade) ? "goodResult" : "badResult");
+        },
+      },
       this.resultsExtras(event),
     );
   }
@@ -926,11 +947,35 @@ export class Match {
     return { challenges, doubleCoins: doubleCoinsClaim, testDrive };
   }
 
+  private setMusicScene(scene: MusicScene): void {
+    this.musicScene = scene;
+    music.setScene(scene);
+  }
+
+  private joinShiftMusic(now: number, tick: number): void {
+    if (this.musicScene === "shift" || this.musicScene === "results") return;
+    const beforeGo = this.setup.party ? !this.pastGo(now, tick) : this.show?.ceremonyRunning;
+    if (!beforeGo) this.setMusicScene("shift");
+  }
+
+  private stingFareLost(): void {
+    if ((this.snapshot?.self.timeLeft ?? 0) > 0) music.sting("fareLost");
+  }
+
+  private musicTimeLeft(self: Snapshot["self"] | undefined): number | undefined {
+    if (!this.setup.party || !self?.onShift) return self?.timeLeft;
+    if (self.timeLeft <= PANIC_ENTER_SECONDS) this.partyClockLow = true;
+    return this.partyClockLow ? Math.min(self.timeLeft, PANIC_ENTER_SECONDS) : self.timeLeft;
+  }
+
   private onPoach(event: Extract<GameEvent, { kind: "poach" }>): void {
     const notice = poachNotice(event, this.selfNet, (net) => this.roster.name(net));
     if (notice) {
       this.hud?.burst(notice.lines, notice.tone);
-      if (event.victim === this.selfNet) this.hud?.resetCombo();
+      if (event.victim === this.selfNet) {
+        this.hud?.resetCombo();
+        this.stingFareLost();
+      }
       this.audio.sound.blip(notice.tone === "good" ? 1.8 : 0.5);
       buzz(BUZZ_LONG);
     }
@@ -1075,7 +1120,7 @@ export class Match {
       gps: this.gps(),
       partyGpsOff: this.partyGpsOff(),
       guideArrow: this.arrow.shown,
-      muted: this.audio.playerMuted,
+      muted: audioEngine.playerMuted,
     };
   }
 
@@ -1110,7 +1155,7 @@ export class Match {
   }
 
   private setMuted(muted: boolean): void {
-    this.hud?.toast(this.audio.setPlayerMuted(muted));
+    this.hud?.toast(audioEngine.setPlayerMuted(muted));
     this.hud?.modal.syncMenu(this.settings());
   }
 
@@ -1125,6 +1170,7 @@ export class Match {
     const commands = this.controls.takeCommands();
     if (!adBreakActive()) for (const command of commands) this.runCommand(command);
     this.syncGameplay();
+    music.setPaused(this.hud?.modal.open ?? false);
     this.runCountdown(now);
     this.stepPrediction(dt, this.countingDown(now));
     this.render(now, dt);
@@ -1427,7 +1473,13 @@ export class Match {
       drifting: state?.drifting ?? false,
       airborne: state?.airborne ?? false,
     });
-    this.audio.sound.tick();
+    music.drive({
+      speedRatio: this.spec ? speed / this.spec.maxSpeed : 0,
+      throttle: this.predictor ? this.lastInput.throttle : 0,
+      airborne: state?.airborne ?? false,
+      boosting: state?.boosting ?? false,
+    });
+    music.setTimeLeft(this.musicTimeLeft(self));
     this.updateHud(hud, dt, speed, destination?.landmark, self, fogged, cues, waiting.length);
     if (this.time - this.lastMinimapAt >= 1 / 30 || minimap.mode !== this.lastMinimapMode) {
       this.lastMinimapAt = this.time;

@@ -56,7 +56,8 @@ function feelFor() {
     waterSurface: () => 0,
   } as unknown as LevelScene;
   const sound = { cue, impact, thud: vi.fn() } as unknown as Sound;
-  return { feel: new CabFeel(scene, sound), kick, jolt, cue, impact, clash, scrape };
+  const music = { impact: vi.fn() };
+  return { feel: new CabFeel(scene, sound, music), kick, jolt, cue, impact, clash, scrape, music };
 }
 
 describe("CabFeel boost onset", () => {
@@ -102,6 +103,12 @@ describe("CabFeel wall hits", () => {
       const strength = (spy: typeof soft.impact) => spy.mock.calls[0]![1] as number;
       expect(soft.impact).toHaveBeenCalledWith("wall", expect.any(Number));
       expect(strength(hard.impact)).toBeGreaterThan(strength(soft.impact));
+    });
+
+    it("lifts the music with the same strength", () => {
+      const { feel, impact, music } = feelFor();
+      feel.step(WALL, 20, car(-6), 0, 0);
+      expect(music.impact).toHaveBeenCalledWith(impact.mock.calls[0]![1]);
     });
 
     it("rates a glancing touch below a head-on hit", () => {
@@ -216,6 +223,14 @@ describe("CabFeel splashes", () => {
       feel.step(SPLASH, 12, car(12), 0.03, 0);
       expect(impact).toHaveBeenCalledTimes(1);
       expect(impact).toHaveBeenCalledWith("splash", expect.any(Number));
+    });
+
+    it("lifts the music once", () => {
+      const { feel, impact, music } = feelFor();
+      feel.step(SPLASH, 12, car(12), 0, 0);
+      feel.step(SPLASH, 12, car(12), 0.03, 0);
+      expect(music.impact).toHaveBeenCalledTimes(1);
+      expect(music.impact).toHaveBeenCalledWith(impact.mock.calls[0]![1]);
     });
 
     it("splashes right after a wall hit", () => {

@@ -39,7 +39,9 @@ function drive(reducedMotion: boolean) {
       },
     },
   } as unknown as LevelScene;
-  const feel = new CabFeel(scene, { cue: vi.fn(), thud: vi.fn() } as unknown as Sound);
+  const feel = new CabFeel(scene, { cue: vi.fn(), thud: vi.fn() } as unknown as Sound, {
+    impact: vi.fn(),
+  });
   const effects = new CabEffects(
     selectQuality({ coarsePointer: false, memoryGb: 16, cores: 8 }),
     new Particles(undefined, mulberry32(1)),

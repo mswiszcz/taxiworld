@@ -1,4 +1,5 @@
 import type { CarState, StepResult } from "@taxiworld/shared";
+import type { MusicPlayer } from "../audio/musicPlayer.ts";
 import type { ImpactKind, Sound } from "../audio/sound.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { CabFxTracker, type CabFx, type CabFxInput } from "../render/vfx/cabFx.ts";
@@ -31,6 +32,7 @@ export class CabFeel {
   constructor(
     private readonly scene: LevelScene,
     private readonly sound: Sound,
+    private readonly music: Pick<MusicPlayer, "impact">,
   ) {}
 
   get lastAirTime(): number {
@@ -85,7 +87,9 @@ export class CabFeel {
     this.lastVelocity = { vx: car.vx, vy: car.vy };
     if (this.splashWatch.update(result.splashed)) {
       this.scene.effects.splash({ ...car, z: this.scene.waterSurface(car.x, car.y) });
-      this.sound.impact("splash", impactStrength("splash", speedBefore));
+      const strength = impactStrength("splash", speedBefore);
+      this.sound.impact("splash", strength);
+      this.music.impact(strength);
     }
     if (!this.wallWatch.update(result.hitWall, speedBefore)) return;
     const bounceX = before ? car.vx - before.vx : -Math.cos(car.heading) * speedBefore;
@@ -123,6 +127,7 @@ export class CabFeel {
   ): boolean {
     if (!this.cooldown.ready(time)) return false;
     this.sound.impact(kind, strength);
+    this.music.impact(strength);
     this.scene.camera.kick(0, strength * IMPACT_SHAKE);
     this.scene.camera.jolt(...impactJolt(awayX, awayY, strength));
     return true;
