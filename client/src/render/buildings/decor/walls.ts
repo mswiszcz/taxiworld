@@ -8,10 +8,11 @@ import {
   type FacadeStyle,
 } from "../../facades.ts";
 import type { SliceEnvelope } from "../envelope.ts";
-import type { EdgeExposure, Stretch } from "../exposure.ts";
+import type { EdgeExposure, Screen, Stretch } from "../exposure.ts";
 import { edgePieces, edgeU, frontageBays, type EdgeBays } from "../frontage.ts";
 import { storeyBands } from "../plots.ts";
-import { PLAIN, planUv, type Quad } from "../quads.ts";
+import { BAY_METRES, BAY_WINDOWS } from "../../facadeAtlas.ts";
+import { PLAIN, planUv, type Quad, type Span } from "../quads.ts";
 import { gridTop, gridUv, lineAbove, type StoreyGrid } from "../storeys.ts";
 
 const OVERLAP = 1e-3;
@@ -46,30 +47,31 @@ export function bodyQuads(
     const bays = frontage[i]!;
     const point = (t: number): Vec2 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
     const fronted = slice.edges[i]!.kind === "open" && slice.edges[i]!.street;
-    return wallRuns(bays, stretches, facades[i]!, grid).flatMap(({ from, to, facade }) =>
-      (fronted ? heights : [start, wallTop]).slice(1).map((high, k, tops): Quad => {
-        const low = k > 0 ? tops[k - 1]! : start;
-        const band = fronted
-          ? bands.find((band) => band.from <= low && high <= band.to)
-          : undefined;
-        return {
-          corners: [
-            at(point(from), low),
-            at(point(to), low),
-            at(point(to), high),
-            at(point(from), high),
-          ],
-          uv: [
-            [edgeU(bays, from), gridUv(grid, low)],
-            [edgeU(bays, to), gridUv(grid, low)],
-            [edgeU(bays, to), gridUv(grid, high)],
-            [edgeU(bays, from), gridUv(grid, high)],
-          ],
-          color: new Color(style.wall).multiplyScalar(band?.shade ?? 1),
-          facade,
-          surface,
-        };
-      }),
+    return wallRuns(bays, stretches, exposure[i]!.screens ?? [], facades[i]!, grid).flatMap(
+      ({ from, to, facade }) =>
+        (fronted ? heights : [start, wallTop]).slice(1).map((high, k, tops): Quad => {
+          const low = k > 0 ? tops[k - 1]! : start;
+          const band = fronted
+            ? bands.find((band) => band.from <= low && high <= band.to)
+            : undefined;
+          return {
+            corners: [
+              at(point(from), low),
+              at(point(to), low),
+              at(point(to), high),
+              at(point(from), high),
+            ],
+            uv: [
+              [edgeU(bays, from), gridUv(grid, low)],
+              [edgeU(bays, to), gridUv(grid, low)],
+              [edgeU(bays, to), gridUv(grid, high)],
+              [edgeU(bays, from), gridUv(grid, high)],
+            ],
+            color: new Color(style.wall).multiplyScalar(band?.shade ?? 1),
+            facade,
+            surface,
+          };
+        }),
     );
   });
   return slice.roof.inner ? walls : [...walls, ...cap(ring, wallTop, feltColor(style.roof))];
@@ -78,18 +80,22 @@ export function bodyQuads(
 function wallRuns(
   bays: EdgeBays,
   stretches: readonly Stretch[],
+  screens: readonly Screen[],
   facade: [number, number],
   grid: StoreyGrid,
 ): Run[] {
   const { length } = bays;
+  const over = (from: number, to: number) => (span: { from: number; to: number }) =>
+    (Math.min(to, span.to) - Math.max(from, span.from)) * length > OVERLAP;
   const covered = (from: number, to: number) =>
     Math.max(
       -Infinity,
-      ...stretches
-        .filter(
-          (stretch) => (Math.min(to, stretch.to) - Math.max(from, stretch.from)) * length > OVERLAP,
+      ...stretches.filter(over(from, to)).map((stretch) => blankLine(stretch, grid)),
+      ...screens
+        .filter((screen) =>
+          cuts(bays, facade[0], Math.max(from, screen.from), Math.min(to, screen.to), [from, to]),
         )
-        .map((stretch) => blankLine(stretch, grid)),
+        .map(({ top }) => (top > grid.origin ? lineAbove(grid, top) : -Infinity)),
     );
   const pieces = edgePieces(bays).map(({ from, to, windowed }): Run => ({
     from,
@@ -104,6 +110,26 @@ function wallRuns(
     else runs.push({ ...run });
     return runs;
   }, []);
+}
+
+function cuts(bays: EdgeBays, row: number, from: number, to: number, piece: Span): boolean {
+  if ((to - from) * bays.length <= OVERLAP) return false;
+  const [u0, u1] = [edgeU(bays, from), edgeU(bays, to)].sort((p, q) => p - q) as [number, number];
+  const [p0, p1] = [edgeU(bays, piece[0]), edgeU(bays, piece[1])].sort((p, q) => p - q) as [
+    number,
+    number,
+  ];
+  const windows = BAY_WINDOWS[row];
+  const openings: Span[] = windows
+    ? Array.from(
+        { length: Math.ceil(p1 / BAY_METRES) - Math.floor(p0 / BAY_METRES) },
+        (_, k) => (Math.floor(p0 / BAY_METRES) + k) * BAY_METRES,
+      ).flatMap((start) => windows.map(([c, half]): Span => [start + c - half, start + c + half]))
+    : [[p0, p1]];
+  return openings.some(
+    ([o0, o1]) =>
+      Math.min(u1, o1) - Math.max(u0, o0) > OVERLAP && (u0 > o0 + OVERLAP || u1 < o1 - OVERLAP),
+  );
 }
 
 function blankLine({ contact, hiddenTo }: Stretch, grid: StoreyGrid): number {
