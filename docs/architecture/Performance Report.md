@@ -107,7 +107,7 @@ $$\text{Total Speedup} = \underbrace{3\text{–}6\times}_{\text{Overdraw + Early
 3. Replace `pow()` calls in `toneCurve.ts` `gradedCurve()` with `< 0.1 / 255` `sqrt` polynomial evaluation.
 4. Early-out `speedBlur.ts` inside the untouched center (`edge <= 0.001`).
 5. Pass `camera` to `Fauna` `ContactShadows`, bound `leadPositions` uploads, and eliminate per-frame `Fauna` scratch allocations.
-6. Release static city geometry CPU buffers after WebGL upload via `onUpload` in `CityView`.
+6. ~~Release static city geometry CPU buffers after WebGL upload via `onUpload` in `CityView`.~~ Tried and reverted (2026-12-08): the road and ground stopped drawing.
 7. Dirty-check `Hud` DOM/CSS mutations, keep `.hud-speedlines` hidden when inactive, animate `Speedometer` live arc via `stroke-dashoffset` instead of re-tessellating `<path d>`, add `will-change` compositor hints, and remove per-frame closure/array allocations in `Match.render()`.
 
 ### Phase 2 — High-Impact GPU Pipeline Overhaul
