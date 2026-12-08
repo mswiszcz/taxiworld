@@ -211,12 +211,12 @@ const measure = (text: string, size: number) => text.length * size * EM;
 
 describe("layoutShopName", () => {
   it("keeps a short name on one line", () => {
-    expect(layoutShopName(measure, "Odd Bean", 220, 38)).toEqual({ lines: ["Odd Bean"], size: 30 });
+    expect(layoutShopName(measure, "Odd Bean", 220, 46)).toEqual({ lines: ["Odd Bean"], size: 28 });
   });
 
   describe("with a name too wide for one line", () => {
     it("wraps at the middle space", () => {
-      expect(layoutShopName(measure, "Frame by Frame Studio", 120, 38).lines).toEqual([
+      expect(layoutShopName(measure, "Frame by Frame Studio", 120, 46).lines).toEqual([
         "Frame by",
         "Frame Studio",
       ]);
@@ -225,7 +225,7 @@ describe("layoutShopName", () => {
 
   describe("with one word too wide at any size", () => {
     it("falls to the smallest size", () => {
-      expect(layoutShopName(measure, "Supercalifragilistic", 60, 38)).toEqual({
+      expect(layoutShopName(measure, "Supercalifragilistic", 60, 46)).toEqual({
         lines: ["Supercalifragilistic"],
         size: 19,
       });
@@ -234,7 +234,7 @@ describe("layoutShopName", () => {
 
   it.each([256, 128])("fits every shop in a %i px cell", (cell) => {
     const width = cell * 0.86;
-    const height = (cell / 6) * 0.9;
+    const height = cell / 4 - cell * 0.07;
     for (const { name } of SHOPS) {
       const { lines, size } = layoutShopName(measure, name, width, height);
       expect(lines.join(" ")).toBe(name);
@@ -283,12 +283,12 @@ describe("shopfrontAtlas", () => {
       };
       const canvas = stubCanvas(context);
       shopfrontAtlas(512, 4);
-      expect(canvas).toMatchObject({ width: 1024, height: 896 });
+      expect(canvas).toMatchObject({ width: 1024, height: 1088 });
       for (const [i, { name }] of SHOPS.entries()) {
         const left = (i % 4) * 256;
-        const top = 512 + (Math.floor(i / 4) * 256) / 6;
+        const top = 512 + Math.floor(i / 4) * 64;
         const lines = written.filter(
-          ({ x, y }) => x > left && x < left + 256 && y > top && y < top + 256 / 6,
+          ({ x, y }) => x > left && x < left + 256 && y > top && y < top + 64,
         );
         expect(lines.map(({ text }) => text).join(" ")).toBe(name);
         for (const { max } of lines) expect(max).toBeLessThan(256);

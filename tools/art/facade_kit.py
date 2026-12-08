@@ -15,7 +15,7 @@ from the pack's T_SimpligonUniverse_01_A swatches), relief that bakes to soft oc
   kit_glass           modern office storey: storey-height glazing on 1 m aluminium mullions over a spandrel
   kit_gothic          gothic storey (4 x 5.25 m)
   kit_shopfront       Victorian shopfront (4 x 4.2 m) in dark paint with a blank fascia board: the generic retail bay
-  kit_shop_<type>     shop bay faces (4 x 3.5 m, below the fascia) for the named shops: the shopfront frame
+  kit_shop_<type>     shop bay faces (4 x 3.15 m, below the fascia) for the named shops: the shopfront frame
                       (pilasters, stall riser, glazing bars, transom lights, recessed door left, right or centre) in
                       `shop_paint`, which the client tints per shop, and a window display in flat colour blocks:
                       grocer, cafe, bakery, books, florist, fashion, pub, agent (SHOP_BAYS)
@@ -56,6 +56,7 @@ PALETTE = {
     "steel": ("#99A0A2", 0.45),
     "shop_frame": ("#3F4951", 0.5),
     "shop_glass": ("#73A2B4", 0.2),
+    "shop_glare": ("#BDC3C7", 0.2),
     "door_paint": ("#3F4951", 0.45),
     "door_wood": ("#7A5B45", 0.7),
     "gold": ("#D6AD3B", 0.4),
@@ -66,8 +67,7 @@ PALETTE = {
     "gothic_glass": ("#2A3A5C", 0.25),
     "lead": ("#6A6A65", 0.55),
     "shop_paint": ("#EEEEEE", 0.55),
-    "shop_back": ("#C6BEB5", 0.9, 0.25),
-    "shop_floor": ("#A1947B", 0.8),
+    "shop_back": ("#646566", 0.9),
     "shop_warm": ("#B4956E", 0.9, 0.35),
     "lamp": ("#D29531", 0.6, 1.5),
     "crate": ("#705846", 0.8),
@@ -486,7 +486,7 @@ def kit_door():
     return piece.build("kit_door")
 
 
-SHOP = {"pier": 0.2, "riser": 0.55, "transom": 2.95, "head": 3.35, "top": 3.5, "door": 0.95, "post": 0.07}
+SHOP = {"pier": 0.2, "riser": 0.55, "transom": 2.6, "head": 3.0, "top": 3.15, "door": 0.95, "post": 0.07}
 SHOP_DOORS = {"left": -1, "centre": 0, "right": 1}
 INSIDE = (-RECESS + 0.01, -0.03)
 
@@ -527,19 +527,12 @@ def shop_frame(piece, door, paint, back="shop_back"):
         (0, 0, -1),
     )
     piece.box((left, right), (0.0, 0.05), (recess, 0.06), "step")
-    glass = (left + 0.13, right - 0.13, 1.1, transom - 0.2)
     piece.pane(
-        [(glass[0], glass[2]), (glass[1], glass[2]), (glass[1], glass[3]), (glass[0], glass[3])], recess + 0.01, back
+        [(left + 0.13, 1.1), (right - 0.13, 1.1), (right - 0.13, transom - 0.2), (left + 0.13, transom - 0.2)],
+        recess + 0.01,
+        "shop_glass",
     )
-    for y0, y1, z0, z1 in (
-        (glass[0] - 0.04, glass[0], glass[2] - 0.04, glass[3] + 0.04),
-        (glass[1], glass[1] + 0.04, glass[2] - 0.04, glass[3] + 0.04),
-        (glass[0], glass[1], glass[2] - 0.04, glass[2]),
-        (glass[0], glass[1], glass[3], glass[3] + 0.04),
-    ):
-        piece.box((y0, y1), (z0, z1), (recess, recess + 0.04), paint)
-    piece.box((left + 0.13, right - 0.13), (0.35, 0.95), (recess, recess + 0.03), paint)
-    piece.box((left + 0.06, right - 0.06), (0.06, 0.24), (recess, recess + 0.02), "steel")
+    piece.box((left + 0.13, right - 0.13), (0.3, 0.9), (recess, recess + 0.03), paint)
     knob = right - 0.1 if SHOP_DOORS[door] <= 0 else left + 0.05
     piece.box((knob, knob + 0.05), (1.0, 1.12), (recess, recess + 0.05), "gold")
     spans = [(lo, hi) for lo, hi in ((-edge, left - post), (right + post, edge)) if hi - lo > 0.2]
@@ -553,7 +546,10 @@ def shop_frame(piece, door, paint, back="shop_back"):
         if hi - lo > 1.6:
             mid = (lo + hi) / 2
             piece.box((mid - 0.03, mid + 0.03), (riser, transom), (0.0, 0.06), paint)
-        piece.box((lo, hi), (riser, riser + 0.08), (INSIDE[0], INSIDE[0] + 0.12), "shop_floor")
+        w, z0, z1 = hi - lo, riser + 0.2, transom - 0.2
+        piece.pane(
+            [(lo + 0.1 * w, z0), (lo + 0.13 * w, z0), (lo + 0.38 * w, z1), (lo + 0.35 * w, z1)], -0.005, "shop_glare"
+        )
     return spans
 
 
@@ -663,32 +659,15 @@ def display_florist(piece, spans):
             piece.box((y - 0.16, y + 0.16), (2.0, 2.35), (INSIDE[0] + 0.01, INSIDE[0] + 0.05), "leaf")
 
 
-def bolts(piece, lo, hi):
-    colours = ("book_blue", "fruit_red", "fruit_yellow", "book_green", "bloom_pink", "book_purple", "cup")
-    for row, z in enumerate((0.95, 1.6, 2.25)):
-        shelf(piece, lo + 0.04, hi - 0.04, z)
-        count = max(2, int((hi - lo - 0.08) / 0.34))
-        step = (hi - lo - 0.08) / count
-        for k in range(count):
-            y = lo + 0.04 + step * (k + 0.5)
-            for level in range(3):
-                bottom = z + level * 0.12
-                tone = colours[(row * 5 + k * 2 + level) % 7]
-                piece.box((y - 0.14, y + 0.14), (bottom, bottom + 0.11), (INSIDE[0] + 0.02, INSIDE[0] + 0.1), tone)
-
-
 def display_fashion(piece, spans):
     clothes = ("book_blue", "book_oxblood", "cup", "fruit_yellow", "book_green")
     for i, (lo, hi) in enumerate(spans):
-        if i:
-            bolts(piece, lo, hi)
-            continue
         piece.box((lo + 0.08, hi - 0.08), (2.2, 2.23), (INSIDE[0], INSIDE[0] + 0.03), "iron")
         count = max(3, int((hi - lo) / 0.2))
         for k in range(count):
             y = lo + 0.12 + (hi - lo - 0.24) * (k + 0.5) / count
             piece.box((y - 0.07, y + 0.07), (1.45, 2.18), (INSIDE[0] + 0.005, INSIDE[0] + 0.02), clothes[(k + i) % 5])
-        m = (lo + hi) / 2 - 0.2
+        m = (lo + hi) / 2 + (0.2 if i else -0.2)
         piece.box((m - 0.18, m + 0.18), (0.55, 0.62), (INSIDE[0] + 0.03, INSIDE[0] + 0.12), "iron")
         piece.box((m - 0.02, m + 0.02), (0.62, 1.05), (INSIDE[0] + 0.06, INSIDE[0] + 0.09), "iron")
         piece.prism(

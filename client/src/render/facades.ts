@@ -38,16 +38,16 @@ export const SHOPS: readonly { name: string; bay: ShopBayKind }[] = [
   { name: "Gilt Frame", bay: "agent" },
   { name: "Basil & Salt", bay: "grocer" },
   { name: "Cloud Nine", bay: "cafe" },
-  { name: "Hush Music", bay: "agent" },
+  { name: "Hush Music", bay: "pub" },
   { name: "Ink & Oak", bay: "books" },
   { name: "Moss & Mortar", bay: "florist" },
   { name: "Sunnyside Deli", bay: "grocer" },
   { name: "Brass Lantern", bay: "pub" },
   { name: "Map & Compass", bay: "books" },
-  { name: "Night Owl", bay: "books" },
+  { name: "Night Owl", bay: "pub" },
   { name: "Sunday Best", bay: "fashion" },
   { name: "Lime House", bay: "cafe" },
-  { name: "Odd Bean", bay: "cafe" },
+  { name: "Odd Bean", bay: "bakery" },
   { name: "Dovetail", bay: "agent" },
   { name: "Frame by Frame", bay: "agent" },
   { name: "Peach Tree", bay: "cafe" },
@@ -62,13 +62,11 @@ export const SHOP_TINTS = [
   "#497138",
   "#3D5578",
   "#8F3736",
+  "#353535",
   "#D5D2CF",
   "#4D7484",
   "#BA9536",
   "#858583",
-  "#82897E",
-  "#649BB0",
-  "#DDC59C",
 ] as const;
 
 const BAY_TRADES: Partial<Record<ShopBayKind, Trade>> = {
@@ -86,7 +84,7 @@ export function shopBay(variant: number): number {
 
 export const shopTrade = (variant: number): Trade =>
   BAY_TRADES[SHOPS[variant]?.bay ?? "agent"] ?? "other";
-export const SHOP_SIGN_LINE = 5 / 6;
+export const SHOP_SIGN_LINE = 0.75;
 export const SHOP_MASONRY_PERIOD = 5;
 
 export type FacadeKind = "townhouse" | "brick" | "stucco" | "civic" | "glass" | "office" | "gothic";
