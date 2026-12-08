@@ -15,7 +15,6 @@ Multiplayer arcade taxi game in the browser, set in real cities generated from O
 - [[Production Quality Backlog]] — reference-board audit, London quality milestones, and acceptance gates for city expansion.
 - [[Crazy Taxi Analysis]] — research on Crazy Taxi 1 and 3 that the design adapts, with sources.
 - [[Music Direction]] — the soundtrack's style, how the clips were generated and cut, and how to add a track.
-
 > [!note]
 > Numbers in the design come from `shared/src/` (constants, roster, physics, protocol). When code changes a rule, update the GDD in the same change.
 
@@ -29,6 +28,7 @@ Multiplayer arcade taxi game in the browser, set in real cities generated from O
 - [[Persona]] — the player's figure: data, wire string, sanitising, storage, the shop, the character kit, detail levels, the badge.
 - [[Client]] — three.js render pipeline, netcode (prediction + interpolation), controls, party screens, procedural models.
 - [[Instant Load]] — pre-baked `.twcity` binary packs, IndexedDB + HTTP caching, speculative Garage preloading, and waterfall removal.
+- [[Performance Report]] — measured London city pack bottlenecks, zero-loss 20×–100× GPU/CPU optimization architecture, and phased implementation roadmap.
 - [[Navigation]] — shared road graph, route planning, guide arrow, route ribbon and minimap route.
 - [[Poki]] — the Poki test build: parody billboards, guest-only players, SDK touch points, privacy notice, test-upload checklist.
 - [[Launch Plan]] — Poki-first launch strategy, build status and the to-do list.

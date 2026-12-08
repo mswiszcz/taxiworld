@@ -21,7 +21,7 @@ const GRADED_SAMPLE = /* glsl */ `
 	if ( speedBlur > 0.0 || boostGrade > 0.0 ) {
 		vec2 fromCentre = vUv - 0.5;
 		float edge = smoothstep( ${UNTOUCHED_CENTRE.toFixed(2)}, 1.0, length( fromCentre ) * 1.4142 );
-		if ( speedBlur > 0.0 ) {
+		if ( speedBlur > 0.0 && edge > 0.001 ) {
 			vec2 stride = fromCentre * edge * speedBlur * ${REACH.toFixed(2)} / ${TAPS.toFixed(1)};
 			float grain = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
 			vec4 sum = vec4( 0.0 );

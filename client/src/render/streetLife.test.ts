@@ -257,4 +257,12 @@ describe("StreetLife", () => {
       expect(glow.instanceCount).toBe(1);
     });
   });
+
+  describe("opaque batch sorting", () => {
+    it("disables per-instance CPU sorting on solid and glow batches", () => {
+      const { solid, glow } = build([tree, lamp]);
+      expect(solid.sortObjects).toBe(false);
+      expect(glow.sortObjects).toBe(false);
+    });
+  });
 });

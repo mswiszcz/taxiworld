@@ -1,3 +1,4 @@
+import type { BufferAttribute } from "three";
 import { describe, expect, it } from "vitest";
 import { SkidMarks } from "./skidMarks.ts";
 
@@ -54,6 +55,16 @@ describe("SkidMarks submission", () => {
       skids.mark(0, 2, 0, 0);
       skids.clear();
       expect(skids.mesh.visible).toBe(false);
+    });
+  });
+
+  describe("upload ranges", () => {
+    it("records a bounded update range for the newly written skid segment", () => {
+      const skids = new SkidMarks(100);
+      skids.mark(0, 0, 0, 0);
+      skids.mark(0, 2, 0, 0);
+      const pos = skids.mesh.geometry.getAttribute("position") as BufferAttribute;
+      expect(pos.updateRanges).toEqual([{ start: 0, count: 12 }]);
     });
   });
 });

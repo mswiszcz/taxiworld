@@ -31,7 +31,19 @@ export class Speedometer {
   readonly root: HTMLElement;
   private readonly value = el("span", { class: "speedo-value" });
   private readonly needle = node("g", { class: "speedo-needle" });
-  private readonly live = node("path", { class: "speedo-live", d: "" });
+  private readonly live = node("path", {
+    class: "speedo-live",
+    d: arcPath(
+      CENTRE,
+      CENTRE,
+      ARC_RADIUS,
+      DIAL_START_DEGREES,
+      DIAL_START_DEGREES + DIAL_SWEEP_DEGREES,
+    ),
+    pathLength: 1,
+    "stroke-dasharray": 1,
+    "stroke-dashoffset": 1,
+  });
   private readonly ticks = node("g", {});
   private maxMph = 0;
   private shownMph = -1;
@@ -102,8 +114,9 @@ export class Speedometer {
     this.shownMph = mph;
     setText(this.value, String(mph));
     this.root.setAttribute("aria-label", `Speed ${mph} mph`);
-    const angle = needleDegrees(dialFraction(mph, this.maxMph));
+    const fraction = dialFraction(mph, this.maxMph);
+    const angle = needleDegrees(fraction);
     this.needle.setAttribute("transform", `rotate(${angle.toFixed(1)} ${CENTRE} ${CENTRE})`);
-    this.live.setAttribute("d", arcPath(CENTRE, CENTRE, ARC_RADIUS, DIAL_START_DEGREES, angle));
+    this.live.style.strokeDashoffset = (1 - fraction).toFixed(4);
   }
 }

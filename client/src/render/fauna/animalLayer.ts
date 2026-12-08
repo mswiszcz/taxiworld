@@ -200,6 +200,7 @@ export class AnimalLayer {
     geometry.setAttribute("pose", this.pose);
     this.mesh = new InstancedMesh(geometry, material, capacity);
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
     this.mesh.setColorAt(0, this.color.set("#ffffff"));
     this.mesh.count = 0;
     this.mesh.visible = false;
@@ -226,11 +227,17 @@ export class AnimalLayer {
   end(): void {
     this.mesh.count = this.count;
     this.mesh.visible = this.count > 0;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
-    this.motion.needsUpdate = true;
-    this.pose.needsUpdate = true;
-    if (this.count > 0) this.mesh.computeBoundingSphere();
+    if (this.count === 0) return;
+    this.upload(this.mesh.instanceMatrix, 16);
+    if (this.mesh.instanceColor) this.upload(this.mesh.instanceColor, 3);
+    this.upload(this.motion, 4);
+    this.upload(this.pose, 4);
+  }
+
+  private upload(attribute: BufferAttribute, itemSize: number): void {
+    attribute.clearUpdateRanges();
+    attribute.addUpdateRange(0, this.count * itemSize);
+    attribute.needsUpdate = true;
   }
 
   dispose(): void {

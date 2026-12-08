@@ -181,6 +181,22 @@ export async function loadCityAssets(
   };
 }
 
+const EMPTY_CPU_ARRAY = new Uint8Array(0);
+
+function dropCpuArray(this: { array: ArrayLike<number> }): void {
+  this.array = EMPTY_CPU_ARRAY;
+}
+
+function releaseStaticCpuData(geometry: BufferGeometry): void {
+  const index = geometry.getIndex();
+  if (index) index.onUpload(dropCpuArray);
+  for (const attr of Object.values(geometry.attributes)) {
+    if ("onUpload" in attr && typeof attr.onUpload === "function") {
+      attr.onUpload(dropCpuArray);
+    }
+  }
+}
+
 export class CityView {
   readonly root = new Group();
   readonly surface: CitySurface;
@@ -765,6 +781,7 @@ export class CityView {
     shadows: { cast: boolean; receive: boolean },
     renderOrder: number,
   ): void {
+    releaseStaticCpuData(mesh.geometry);
     mesh.renderOrder = renderOrder;
     mesh.castShadow = shadows.cast;
     mesh.receiveShadow = shadows.receive;
