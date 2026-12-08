@@ -7,6 +7,7 @@ import {
   isContinuation,
   isTrueCrossing,
   outgoingArms,
+  signalised,
   type Junction,
   type OutgoingArm,
   type ZebraCrossing,
@@ -30,9 +31,6 @@ const RAIL_GAP = 1.2;
 const RAIL_PITCH = 2.05;
 const RAIL_MIN_PIECES = 3;
 const RAIL_EXTRA_PIECES = 3;
-const MAJOR_ARMS = 3;
-const MAJOR_ARMS_AT_CROSSROADS = 2;
-const CROSSROADS = 4;
 const SLIDES = [0, 1.5, 3];
 const SAME_AXIS = 0.7;
 const SIGNAL_SALT = 61;
@@ -48,11 +46,6 @@ function approaches(junction: Junction, arms: readonly OutgoingArm[]): OutgoingA
       APPROACH_ROADS.has(arm.road.kind) &&
       cumulativeLengths(arm.path).at(-1)! >= reach,
   );
-}
-
-function signalised(arms: readonly OutgoingArm[]): boolean {
-  const major = arms.filter((arm) => arm.road.kind === "major").length;
-  return major >= MAJOR_ARMS || (arms.length >= CROSSROADS && major >= MAJOR_ARMS_AT_CROSSROADS);
 }
 
 function kerbSpot(

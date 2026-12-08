@@ -90,21 +90,26 @@ const GLYPHS: Record<string, readonly string[]> = {
   G: [".XXX.", "X...X", "X....", "X.XXX", "X...X", "X...X", ".XXXX"],
   H: ["X...X", "X...X", "X...X", "XXXXX", "X...X", "X...X", "X...X"],
   T: ["XXXXX", "..X..", "..X..", "..X..", "..X..", "..X..", "..X.."],
+  E: ["XXXXX", "X....", "X....", "XXXX.", "X....", "X....", "XXXXX"],
+  F: ["XXXXX", "X....", "X....", "XXXX.", "X....", "X....", "X...."],
+  ">": ["..X..", "...X.", "....X", "XXXXX", "....X", "...X.", "..X.."],
+  "<": ["..X..", ".X...", "X....", "XXXXX", "X....", ".X...", "..X.."],
 };
-const TEXT = "LOOK RIGHT";
-const PITCH = 0.35;
-const GLYPH_WIDTH = 0.28;
-const GLYPH_HEIGHT = 0.7;
+const PITCH = 0.25;
+const GLYPH_WIDTH = 0.2;
+const GLYPH_HEIGHT = 0.6;
 
-const lookRight: Ink = (x, y) => {
-  const slot = Math.floor((x + (TEXT.length * PITCH) / 2) / PITCH);
-  const glyph = GLYPHS[TEXT[slot] ?? " "];
-  if (!glyph) return undefined;
-  const gx = (x + (TEXT.length * PITCH) / 2) / PITCH - slot - (1 - GLYPH_WIDTH / PITCH) / 2;
-  const column = Math.floor((gx * PITCH * 5) / GLYPH_WIDTH);
-  const row = Math.floor((GLYPH_HEIGHT / 2 - y) * (7 / GLYPH_HEIGHT));
-  return glyph[row]?.[column] === "X" ? WHITE : undefined;
-};
+const lettering =
+  (text: string): Ink =>
+  (x, y) => {
+    const slot = Math.floor((x + (text.length * PITCH) / 2) / PITCH);
+    const glyph = GLYPHS[text[slot] ?? " "];
+    if (!glyph) return undefined;
+    const gx = (x + (text.length * PITCH) / 2) / PITCH - slot - (1 - GLYPH_WIDTH / PITCH) / 2;
+    const column = Math.floor((gx * PITCH * 5) / GLYPH_WIDTH);
+    const row = Math.floor((GLYPH_HEIGHT / 2 - y) * (7 / GLYPH_HEIGHT));
+    return glyph[row]?.[column] === "X" ? WHITE : undefined;
+  };
 
 const INKS: Record<DecalKind, Ink> = {
   solid: () => WHITE,
@@ -115,7 +120,8 @@ const INKS: Record<DecalKind, Ink> = {
   tactile,
   zigzag,
   hatch,
-  lookRight,
+  lookRight: lettering("LOOK RIGHT >"),
+  lookLeft: lettering("< LOOK LEFT"),
 };
 
 interface Texel {

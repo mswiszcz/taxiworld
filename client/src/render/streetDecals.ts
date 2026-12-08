@@ -28,8 +28,9 @@ const ZIGZAG_FROM = 3.4;
 const ZIGZAG_PIECES = 2;
 const KERB_INSET = 0.45;
 const TEXT_MIN_WIDTH = 7;
-const TEXT_ALONG = 5.1;
-const TEXT_INSET = 2;
+const TEXT_GAP = 0.15;
+const TEXT_STRIPE_SHIFT = 0.75;
+const ARROW_GAP = 2;
 const TACTILE_INSET = 0.25;
 const MANHOLE_GAP = 30;
 const MANHOLE_SPREAD = 30;
@@ -109,12 +110,23 @@ export function laneArrows(
   });
 }
 
+export type KerbFlows = readonly [low: 1 | -1, high: 1 | -1];
+
+export function lookShift(vMin: number, vMax: number, flows: KerbFlows | undefined): number {
+  return flows && vMax - vMin >= TEXT_MIN_WIDTH ? TEXT_STRIPE_SHIFT : 0;
+}
+
+export function zigzagClearance(zebraCentre: number): number {
+  return zebraCentre + ZIGZAG_FROM + ZIGZAG_PIECES * DECALS.zigzag.height + ARROW_GAP - ARROW_REACH;
+}
+
 export function zebraDecals(
   frame: RoadLine,
   centreS: number,
   side: -1 | 1,
   vMin: number,
   vMax: number,
+  flows: KerbFlows | undefined,
   clear: Clear,
 ): DecalPlacement[] {
   const { road } = frame;
@@ -146,14 +158,15 @@ export function zebraDecals(
       if (clear(centre)) placements.push(decal("zigzag", centre, at.tangent, "white", road));
     }
   }
-  const textS = centreS + side * (ZIGZAG_FROM + TEXT_ALONG);
-  if (road.oneway || road.width < TEXT_MIN_WIDTH || textS < 0 || textS > total) return placements;
-  const at = frameAt(frame, textS);
-  for (const kerb of kerbs) {
-    const centre = shifted(at.point, left(at.tangent), kerb - Math.sign(kerb) * TEXT_INSET);
-    const facing = shifted([0, 0], left(at.tangent), -Math.sign(kerb));
-    if (clear(centre)) placements.push(decal("lookRight", centre, facing, "white", road));
-  }
+  if (lookShift(vMin, vMax, flows) === 0) return placements;
+  ([vMin, vMax] as const).forEach((kerb, i) => {
+    const toKerb = i === 0 ? -1 : 1;
+    const inset = TACTILE_INSET * 2 + TEXT_GAP + DECALS.lookRight.height / 2;
+    const centre = shifted(point, left(tangent), kerb - toKerb * inset);
+    const up = shifted([0, 0], left(tangent), -toKerb);
+    const kind = flows![i]! * toKerb > 0 ? "lookRight" : "lookLeft";
+    if (clear(centre)) placements.push(decal(kind, centre, up, "white", road));
+  });
   return placements;
 }
 
@@ -247,68 +260,158 @@ export function boxHatch(centre: Vec2, arms: readonly HatchArm[]): DecalPlacemen
   return placements;
 }
 
-const MANHOLE_RADIUS = DECALS.manhole.width / 2;
+export interface PaintBox {
+  centre: Vec2;
+  axis: Vec2;
+  along: number;
+  across: number;
+  tier: number;
+}
 
-function distanceToPolyline(point: Vec2, points: readonly Vec2[]): number {
-  let nearest = Infinity;
+export interface TieredStrip<S extends MarkedStrip> {
+  strip: S;
+  tier: number;
+}
+
+export const TIER = { ironwork: 0, line: 1, arrow: 2, zigzag: 3, stop: 4, crossing: 5 } as const;
+
+const DECAL_TIER: Partial<Record<DecalKind, number>> = {
+  manhole: TIER.ironwork,
+  arrow: TIER.arrow,
+  arrowTurn: TIER.arrow,
+  zigzag: TIER.zigzag,
+  hatch: TIER.stop,
+  tactile: TIER.crossing,
+  lookRight: TIER.crossing,
+  lookLeft: TIER.crossing,
+};
+
+const PAINT_CELL = 8;
+const PAINT_GAP = 0.1;
+const LINE_TOUCH = -0.05;
+const CLIP_STEP = 0.25;
+const MIN_PIECE = 0.8;
+
+function decalBox({ kind, centre, up }: DecalPlacement, tier: number): PaintBox {
+  const { width, height } = DECALS[kind];
+  return { centre, axis: up, along: height / 2, across: width / 2, tier };
+}
+
+function segmentBox(a: Vec2, b: Vec2, width: number, tier: number): PaintBox {
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const axis: Vec2 = length > 0 ? [(b[0] - a[0]) / length, (b[1] - a[1]) / length] : [1, 0];
+  const centre: Vec2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  return { centre, axis, along: length / 2, across: width / 2, tier };
+}
+
+const radiusOn = ({ axis, along, across }: PaintBox, [lx, ly]: Vec2) =>
+  along * Math.abs(axis[0] * lx + axis[1] * ly) + across * Math.abs(axis[1] * lx - axis[0] * ly);
+
+function boxesOverlap(a: PaintBox, b: PaintBox, gap: number): boolean {
+  const dx = b.centre[0] - a.centre[0];
+  const dy = b.centre[1] - a.centre[1];
+  return [a.axis, left(a.axis), b.axis, left(b.axis)].every(
+    (axis) => Math.abs(dx * axis[0] + dy * axis[1]) < radiusOn(a, axis) + radiusOn(b, axis) + gap,
+  );
+}
+
+const reachOf = ({ along, across }: PaintBox) => along + across;
+
+class PaintGrid {
+  private readonly grid = new SpatialGrid<PaintBox>(PAINT_CELL);
+
+  add(box: PaintBox): void {
+    const reach = reachOf(box);
+    const [x, y] = box.centre;
+    this.grid.insertBox(x - reach, y - reach, x + reach, y + reach, box);
+  }
+
+  blocks(box: PaintBox, gap = PAINT_GAP): boolean {
+    for (const other of this.grid.near(box.centre[0], box.centre[1], reachOf(box))) {
+      if (other.tier > box.tier && boxesOverlap(other, box, gap)) return true;
+    }
+    return false;
+  }
+}
+
+function sampled(points: readonly Vec2[]): Vec2[] {
+  const out: Vec2[] = [points[0]!];
   for (let i = 1; i < points.length; i++) {
     const [ax, ay] = points[i - 1]!;
     const [bx, by] = points[i]!;
-    const dx = bx - ax;
-    const dy = by - ay;
-    const length2 = dx * dx + dy * dy;
-    const t =
-      length2 === 0
-        ? 0
-        : Math.max(0, Math.min(1, ((point[0] - ax) * dx + (point[1] - ay) * dy) / length2));
-    nearest = Math.min(nearest, Math.hypot(point[0] - ax - dx * t, point[1] - ay - dy * t));
+    const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / CLIP_STEP));
+    for (let k = 1; k <= steps; k++)
+      out.push([ax + ((bx - ax) * k) / steps, ay + ((by - ay) * k) / steps]);
   }
-  return nearest;
+  return out;
 }
 
-interface Paint {
-  points: readonly Vec2[];
-  half: number;
+function pieceLength(points: readonly Vec2[]): number {
+  let sum = 0;
+  for (let i = 1; i < points.length; i++) {
+    sum += Math.hypot(points[i]![0] - points[i - 1]![0], points[i]![1] - points[i - 1]![1]);
+  }
+  return sum;
 }
 
-function footprint({ kind, centre, up }: DecalPlacement): Paint {
-  const { width, height } = DECALS[kind];
-  return {
-    points: [shifted(centre, up, -height / 2), shifted(centre, up, height / 2)],
-    half: width / 2,
+function clipStrip<S extends MarkedStrip>(strip: S, tier: number, paint: PaintGrid): S[] {
+  if (strip.points.length < 2) return [];
+  const touches = strip.points
+    .slice(1)
+    .some((b, i) => paint.blocks(segmentBox(strip.points[i]!, b, strip.width, tier), LINE_TOUCH));
+  if (!touches) return [strip];
+  const points = sampled(strip.points);
+  const blocked = points.map((point, i) => {
+    const next = points[Math.min(i + 1, points.length - 1)]!;
+    const prev = points[Math.max(i - 1, 0)]!;
+    const box = { ...segmentBox(prev, next, strip.width, tier), centre: point, along: 0 };
+    return paint.blocks(box, LINE_TOUCH);
+  });
+  if (!blocked.some(Boolean)) return [strip];
+  const pieces: S[] = [];
+  let run: Vec2[] = [];
+  const flush = () => {
+    if (run.length >= 2 && pieceLength(run) >= MIN_PIECE) pieces.push({ ...strip, points: run });
+    run = [];
   };
+  points.forEach((point, i) => (blocked[i] ? flush() : run.push(point)));
+  flush();
+  return pieces;
 }
 
-const LANE_PAINT: ReadonlySet<DecalKind> = new Set(["arrow", "arrowTurn"]);
-
-const PAINT_CELL = 8;
-
-export function dropBlockedManholes(
+export function resolveOverlaps<S extends MarkedStrip>(
+  strips: readonly TieredStrip<S>[],
   decals: readonly DecalPlacement[],
-  strips: readonly MarkedStrip[],
-): DecalPlacement[] {
-  const grid = new SpatialGrid<Paint>(PAINT_CELL);
-  const paints: Paint[] = [
-    ...strips.map(({ points, width }) => ({ points, half: width / 2 })),
-    ...decals.filter(({ kind }) => LANE_PAINT.has(kind)).map(footprint),
-  ];
-  for (const paint of paints) {
-    const xs = paint.points.map(([x]) => x);
-    const ys = paint.points.map(([, y]) => y);
-    const reach = paint.half + MANHOLE_RADIUS;
-    grid.insertBox(
-      Math.min(...xs) - reach,
-      Math.min(...ys) - reach,
-      Math.max(...xs) + reach,
-      Math.max(...ys) + reach,
-      paint,
-    );
+  zones: readonly PaintBox[] = [],
+): { strips: S[]; decals: DecalPlacement[] } {
+  const paint = new PaintGrid();
+  for (const zone of zones) paint.add(zone);
+  const keptStrips = new Map<number, S[]>();
+  const keptDecals = new Set<number>();
+  const tiers = [...new Set([...strips.map(({ tier }) => tier), ...Object.values(DECAL_TIER)])];
+  for (const tier of tiers.sort((a, b) => b - a)) {
+    const placed: PaintBox[] = [];
+    decals.forEach((placement, i) => {
+      if (DECAL_TIER[placement.kind] !== tier) return;
+      const box = decalBox(placement, tier);
+      if (paint.blocks(box)) return;
+      keptDecals.add(i);
+      placed.push(box);
+    });
+    strips.forEach(({ strip, tier: stripTier }, i) => {
+      if (stripTier !== tier) return;
+      const pieces = clipStrip(strip, tier, paint);
+      keptStrips.set(i, pieces);
+      for (const piece of pieces) {
+        for (let k = 1; k < piece.points.length; k++) {
+          placed.push(segmentBox(piece.points[k - 1]!, piece.points[k]!, piece.width, tier));
+        }
+      }
+    });
+    for (const box of placed) paint.add(box);
   }
-  return decals.filter(
-    ({ kind, centre }) =>
-      kind !== "manhole" ||
-      [...grid.near(centre[0], centre[1], 0)].every(
-        ({ points, half }) => distanceToPolyline(centre, points) > half + MANHOLE_RADIUS,
-      ),
-  );
+  return {
+    strips: strips.flatMap((_, i) => keptStrips.get(i) ?? []),
+    decals: decals.filter(({ kind }, i) => DECAL_TIER[kind] === undefined || keptDecals.has(i)),
+  };
 }

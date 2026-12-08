@@ -12,7 +12,8 @@ export type DecalKind =
   | "tactile"
   | "zigzag"
   | "hatch"
-  | "lookRight";
+  | "lookRight"
+  | "lookLeft";
 
 export interface DecalSpec {
   col: number;
@@ -32,7 +33,8 @@ export const DECALS: Record<DecalKind, DecalSpec> = {
   tactile: { col: 5, row: 0, cols: 1, rows: 1, width: 1.2, height: 0.5 },
   zigzag: { col: 6, row: 0, cols: 1, rows: 1, width: 0.8, height: 4 },
   hatch: { col: 7, row: 0, cols: 1, rows: 1, width: 2, height: 2 },
-  lookRight: { col: 0, row: 1, cols: 4, rows: 1, width: 3.6, height: 0.9 },
+  lookRight: { col: 0, row: 1, cols: 4, rows: 1, width: 3, height: 0.75 },
+  lookLeft: { col: 4, row: 1, cols: 4, rows: 1, width: 3, height: 0.75 },
 };
 
 export interface UvRect {

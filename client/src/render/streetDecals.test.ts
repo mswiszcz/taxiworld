@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { Road, Vec2 } from "@taxiworld/shared";
 import { cumulativeLengths, dedupe } from "./cityMath.ts";
+import type { DecalKind, DecalPlacement } from "./decalLayout.ts";
 import {
+  TIER,
   boxHatch,
-  dropBlockedManholes,
   kerbDecals,
   laneArrows,
+  lookShift,
+  resolveOverlaps,
   turnsFor,
   zebraDecals,
+  zigzagClearance,
   type RoadLine,
 } from "./streetDecals.ts";
 
@@ -254,8 +258,10 @@ describe("kerbDecals", () => {
 
 describe("zebraDecals", () => {
   const centreS = 100;
-  const placed = zebraDecals(east(), centreS, 1, -4, 4, open);
+  const placed = zebraDecals(east(), centreS, 1, -4, 4, undefined, open);
   const kinds = (kind: string) => placed.filter((decal) => decal.kind === kind);
+  const text = (decals: DecalPlacement[]) =>
+    decals.filter((decal) => decal.kind === "lookRight" || decal.kind === "lookLeft");
 
   it("puts a tactile pad at each end of the crossing", () => {
     const pads = kinds("tactile");
@@ -273,40 +279,74 @@ describe("zebraDecals", () => {
   });
 
   it("mirrors the approach on the other side of the junction", () => {
-    const other = zebraDecals(east(), centreS, -1, -4, 4, open);
+    const other = zebraDecals(east(), centreS, -1, -4, 4, undefined, open);
     for (const zigzag of other.filter((decal) => decal.kind === "zigzag")) {
       expect(zigzag.centre[0]).toBeLessThan(centreS - 3);
     }
   });
 
-  it("writes LOOK RIGHT by each kerb facing the road", () => {
-    const text = kinds("lookRight");
-    expect(text).toHaveLength(2);
-    for (const entry of text) {
-      expect(Math.sign(entry.up[1])).toBe(-Math.sign(entry.centre[1]));
-    }
+  describe("with two-way traffic", () => {
+    it("writes no LOOK text", () => {
+      expect(text(placed)).toEqual([]);
+    });
+  });
+
+  describe("with one-way traffic", () => {
+    const oneway = east(200, 8, { oneway: true });
+    const signs = text(zebraDecals(oneway, centreS, 1, -4, 4, [1, 1], open));
+
+    it("says LOOK RIGHT at the left kerb", () => {
+      const sign = signs.find((decal) => decal.centre[1] > 0)!;
+      expect(sign.kind).toBe("lookRight");
+    });
+
+    it("says LOOK LEFT at the right kerb", () => {
+      const sign = signs.find((decal) => decal.centre[1] < 0)!;
+      expect(sign.kind).toBe("lookLeft");
+    });
+
+    it("sits on the crossing by the kerb", () => {
+      for (const sign of signs) {
+        expect(sign.centre[0]).toBeCloseTo(centreS);
+        expect(Math.abs(sign.centre[1])).toBeGreaterThan(4 - 1.5);
+        expect(Math.abs(sign.centre[1])).toBeLessThan(4 - 0.5);
+      }
+    });
+
+    it("reads from the kerb toward the road", () => {
+      for (const sign of signs) expect(Math.sign(sign.up[1])).toBe(-Math.sign(sign.centre[1]));
+    });
+
+    it("leaves room for the text", () => {
+      expect(lookShift(-4, 4, [1, 1])).toBeGreaterThan(0);
+    });
+  });
+
+  describe("with traffic against the tangent", () => {
+    it("swaps the two signs", () => {
+      const signs = text(zebraDecals(east(), centreS, 1, -4, 4, [-1, -1], open));
+      expect(signs.find((decal) => decal.centre[1] > 0)!.kind).toBe("lookLeft");
+      expect(signs.find((decal) => decal.centre[1] < 0)!.kind).toBe("lookRight");
+    });
+  });
+
+  describe("with a dual carriageway", () => {
+    it("says LOOK RIGHT at both kerbs", () => {
+      const signs = text(zebraDecals(east(), centreS, 1, -10, 4, [-1, 1], open));
+      expect(signs.map((decal) => decal.kind)).toEqual(["lookRight", "lookRight"]);
+    });
   });
 
   describe("with a narrow road", () => {
     it("leaves the text off", () => {
-      expect(
-        zebraDecals(east(200, 6), centreS, 1, -3, 3, open).some((d) => d.kind === "lookRight"),
-      ).toBe(false);
-    });
-  });
-
-  describe("with a one-way road", () => {
-    it("leaves the text off", () => {
-      const oneway = east(200, 8, { oneway: true });
-      expect(zebraDecals(oneway, centreS, 1, -4, 4, open).some((d) => d.kind === "lookRight")).toBe(
-        false,
-      );
+      expect(text(zebraDecals(east(200, 6), centreS, 1, -3, 3, [1, 1], open))).toEqual([]);
+      expect(lookShift(-3, 3, [1, 1])).toBe(0);
     });
   });
 
   describe("near the end of the road", () => {
     it("drops the approach pieces that would run off it", () => {
-      const short = zebraDecals(east(105), centreS, 1, -4, 4, open);
+      const short = zebraDecals(east(105), centreS, 1, -4, 4, undefined, open);
       expect(short.some((decal) => decal.kind === "zigzag")).toBe(false);
       expect(short.some((decal) => decal.kind === "tactile")).toBe(true);
     });
@@ -314,54 +354,149 @@ describe("zebraDecals", () => {
 
   describe("when another road lies on the kerb", () => {
     it("keeps only the pads", () => {
-      const blocked = zebraDecals(east(), centreS, 1, -4, 4, () => false);
+      const blocked = zebraDecals(east(), centreS, 1, -4, 4, [1, 1], () => false);
       expect(blocked.every((decal) => decal.kind === "tactile")).toBe(true);
     });
   });
 });
 
-describe("dropBlockedManholes", () => {
-  const road = { kind: "minor", width: 6, bridge: false } as const;
-  const at = (kind: "manhole" | "gully" | "arrow", centre: Vec2) => ({
+describe("zigzagClearance", () => {
+  it("puts arrows past the zig-zags", () => {
+    const zebra = 10;
+    const arrows = laneArrows(east(), 100, zigzagClearance(zebra), -1, noTurns, open);
+    const zigzags = zebraDecals(east(), 100 - zebra, -1, -4, 4, undefined, open).filter(
+      (decal) => decal.kind === "zigzag",
+    );
+    const farthest = Math.min(...zigzags.map((zigzag) => zigzag.centre[0] - 2));
+    for (const arrow of arrows) expect(arrow.centre[0] + 1.5).toBeLessThan(farthest);
+  });
+});
+
+describe("resolveOverlaps", () => {
+  const road = { kind: "minor", width: 8, bridge: false } as const;
+  const at = (kind: DecalKind, centre: Vec2, up: Vec2 = [1, 0]): DecalPlacement => ({
     kind,
     centre,
-    up: [1, 0] as Vec2,
-    tint: "none" as const,
+    up,
+    tint: "none",
     road,
   });
-  const dash = {
-    points: [
-      [0, 0],
-      [4.5, 0],
-    ] as Vec2[],
-    width: 0.4,
+  const strip = (points: Vec2[], width = 0.4) => ({ points, width });
+  const dash = strip([
+    [0, 0],
+    [4.5, 0],
+  ]);
+  const stop = strip(
+    [
+      [6, -3],
+      [6, 3],
+    ],
+    0.45,
+  );
+  const zone = {
+    centre: [10, 0] as Vec2,
+    axis: [1, 0] as Vec2,
+    along: 1.5,
+    across: 4,
+    tier: TIER.crossing,
   };
 
   it("keeps a manhole in clear road", () => {
-    expect(dropBlockedManholes([at("manhole", [2, 2])], [dash])).toHaveLength(1);
+    const { decals } = resolveOverlaps([{ strip: dash, tier: TIER.line }], [at("manhole", [2, 2])]);
+    expect(decals).toHaveLength(1);
   });
 
   it("drops a manhole that touches a line", () => {
-    expect(dropBlockedManholes([at("manhole", [2, 0.4])], [dash])).toEqual([]);
+    const { decals } = resolveOverlaps(
+      [{ strip: dash, tier: TIER.line }],
+      [at("manhole", [2, 0.4])],
+    );
+    expect(decals).toEqual([]);
   });
 
   it("drops a manhole that lands on an arrow", () => {
     const arrow = at("arrow", [10, 2]);
-    expect(dropBlockedManholes([arrow, at("manhole", [10.5, 2.3])], [])).toEqual([arrow]);
+    expect(resolveOverlaps([], [arrow, at("manhole", [10.5, 2.3])]).decals).toEqual([arrow]);
   });
 
   it("keeps a manhole beside an arrow lane", () => {
-    expect(dropBlockedManholes([at("arrow", [10, 2]), at("manhole", [10, 3.4])], [])).toHaveLength(
-      2,
-    );
+    const decals = [at("arrow", [10, 2]), at("manhole", [10, 3.4])];
+    expect(resolveOverlaps([], decals).decals).toHaveLength(2);
   });
 
   it("leaves gullies alone", () => {
-    expect(dropBlockedManholes([at("gully", [2, 0])], [dash])).toHaveLength(1);
+    const { decals } = resolveOverlaps([{ strip: dash, tier: TIER.line }], [at("gully", [2, 0])]);
+    expect(decals).toHaveLength(1);
+  });
+
+  it("drops an arrow on a crossing", () => {
+    expect(resolveOverlaps([], [at("arrow", [10, 2])], [zone]).decals).toEqual([]);
+  });
+
+  it("drops a zig-zag on a stop line", () => {
+    const { decals } = resolveOverlaps(
+      [{ strip: stop, tier: TIER.stop }],
+      [at("zigzag", [6.5, 2.5])],
+    );
+    expect(decals).toEqual([]);
+  });
+
+  it("keeps the higher of two marks", () => {
+    const { strips } = resolveOverlaps([{ strip: stop, tier: TIER.stop }], [], [zone]);
+    expect(strips).toEqual([stop]);
+  });
+
+  it("cuts a lane line around a stop line", () => {
+    const line = strip([
+      [0, 0],
+      [12, 0],
+    ]);
+    const { strips } = resolveOverlaps(
+      [
+        { strip: line, tier: TIER.line },
+        { strip: stop, tier: TIER.stop },
+      ],
+      [],
+    );
+    const pieces = strips.filter((kept) => kept !== stop);
+    expect(pieces).toHaveLength(2);
+    for (const piece of pieces) {
+      for (const [x] of piece.points) expect(Math.abs(x - 6)).toBeGreaterThan(0.2);
+    }
+  });
+
+  it("drops a line piece shorter than 0.8 m", () => {
+    const line = strip([
+      [5.3, 0],
+      [7, 0],
+    ]);
+    const { strips } = resolveOverlaps(
+      [
+        { strip: line, tier: TIER.line },
+        { strip: stop, tier: TIER.stop },
+      ],
+      [],
+    );
+    expect(strips).toEqual([stop]);
+  });
+
+  it("lets a line end against a stop line", () => {
+    const line = strip([
+      [0, 0],
+      [6 - 0.225, 0],
+    ]);
+    const { strips } = resolveOverlaps(
+      [
+        { strip: line, tier: TIER.line },
+        { strip: stop, tier: TIER.stop },
+      ],
+      [],
+    );
+    expect(strips).toContain(line);
   });
 
   it("copes with no paint at all", () => {
-    expect(dropBlockedManholes([], [])).toEqual([]);
+    expect(resolveOverlaps([], [])).toEqual({ strips: [], decals: [] });
   });
 });
 

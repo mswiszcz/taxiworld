@@ -9,6 +9,7 @@ import {
   hasZebra,
   outgoingArms,
   roadMarkings as layoutMarkings,
+  type MarkingStrip,
 } from "./streetMarkings.ts";
 
 const roadMarkings = (roads: Road[]) => layoutMarkings(roads).strips;
@@ -210,12 +211,12 @@ describe("roadMarkings", () => {
     )!;
     const zebras = (x: number) => roadMarkings(crossing(x)).filter((strip) => strip.width > 0.5);
 
-    it("keeps lines out of the junction", () => {
+    it("keeps the junction box clear", () => {
       const lines = roadMarkings(crossing(plainAt));
-      const near = lines.filter((strip) =>
-        strip.points.some(([x, y]) => Math.hypot(x - plainAt, y) < 4 + 2),
+      const inBox = lines.filter((strip) =>
+        strip.points.some(([x, y]) => Math.abs(x - plainAt) < 4 && Math.abs(y) < 4),
       );
-      expect(near).toEqual([]);
+      expect(inBox).toEqual([]);
     });
 
     it("rolls a zebra on most crossings", () => {
@@ -417,29 +418,23 @@ describe("roadMarkings", () => {
       ),
     )!;
 
-    it("keeps lane lines clear of zebra stop lines", () => {
+    it("ends lane lines at zebra stop lines", () => {
+      const stem = road("minor", [
+        [zebraAt, 0],
+        [zebraAt, 100],
+      ]);
       const strips = roadMarkings([
         road("major", [
           [zebraAt - 100, 0],
           [zebraAt, 0],
           [zebraAt + 100, 0],
         ]),
-        road("minor", [
-          [zebraAt, 0],
-          [zebraAt, 100],
-        ]),
+        stem,
       ]);
-      const stopLines = strips.filter((s) => Math.abs(s.width - 0.45) < 0.01);
-      const lineStrips = strips.filter((s) => s.width < 0.42);
-      expect(stopLines.length).toBeGreaterThan(0);
-      for (const sl of stopLines) {
-        const mx = (sl.points[0]![0] + sl.points[1]![0]) * 0.5;
-        const my = (sl.points[0]![1] + sl.points[1]![1]) * 0.5;
-        for (const ls of lineStrips) {
-          if (ls.road !== sl.road) continue;
-          expect(ls.points.some(([x, y]) => Math.hypot(x - mx, y - my) < 1.5)).toBe(false);
-        }
-      }
+      const stop = strips.find((s) => s.road === stem && Math.abs(s.width - 0.45) < 0.01)!;
+      const centre = strips.filter((s) => s.road === stem && s.width === 0.4);
+      const nearest = Math.min(...centre.flatMap((s) => s.points.map(([, y]) => y)));
+      expect(nearest).toBeCloseTo(stop.points[0]![1] + 0.45 / 2, 2);
     });
 
     it("clips lower-priority road dashes out of higher-priority carriageways", () => {
@@ -576,7 +571,22 @@ describe("decals from roadMarkings", () => {
     const found = kinds(crossing(zebraAt));
 
     it("adds the crossing furniture", () => {
-      for (const kind of ["tactile", "zigzag", "lookRight", "arrow"]) expect(found).toContain(kind);
+      for (const kind of ["tactile", "zigzag", "arrow"]) expect(found).toContain(kind);
+    });
+
+    it("puts arrows past the zig-zags", () => {
+      const { decals } = layoutMarkings(crossing(zebraAt));
+      const reach = (d: { centre: Vec2 }) =>
+        Math.max(Math.abs(d.centre[0] - zebraAt), Math.abs(d.centre[1]));
+      const zigzags = decals.filter((d) => d.kind === "zigzag");
+      const arrows = decals.filter((d) => d.kind === "arrow" || d.kind === "arrowTurn");
+      expect(arrows.length).toBeGreaterThan(0);
+      const farthest = Math.max(...zigzags.map(reach)) + 2;
+      for (const arrow of arrows) expect(reach(arrow) - 1.5).toBeGreaterThan(farthest);
+    });
+
+    it("writes no LOOK text on two-way roads", () => {
+      expect(found.has("lookRight") || found.has("lookLeft")).toBe(false);
     });
 
     it("keeps manholes and gullies out of the junction", () => {
@@ -586,6 +596,46 @@ describe("decals from roadMarkings", () => {
           Math.hypot(d.centre[0] - zebraAt, d.centre[1]) < 8,
       );
       expect(near).toEqual([]);
+    });
+  });
+
+  describe("with a one-way road through a zebra", () => {
+    const build = (x: number): Road[] => [
+      {
+        ...road(
+          "major",
+          [
+            [x - 150, 0],
+            [x, 0],
+            [x + 150, 0],
+          ],
+          10,
+        ),
+        oneway: true,
+      },
+      road("minor", [
+        [x, -150],
+        [x, 0],
+        [x, 150],
+      ]),
+    ];
+    const x = Array.from({ length: 50 }, (_, k) => k * 10).find((at) =>
+      hasZebra(findJunctions(build(at)).get(`${at},0`)!),
+    )!;
+    const { decals, strips } = layoutMarkings(build(x));
+    const signs = decals.filter((d) => d.kind === "lookRight" || d.kind === "lookLeft");
+
+    it("says which way to look at each kerb", () => {
+      const onRoad = signs.filter((d) => Math.abs(d.centre[1]) < 5);
+      expect(onRoad.filter((d) => d.centre[1] > 0).every((d) => d.kind === "lookRight")).toBe(true);
+      expect(onRoad.filter((d) => d.centre[1] < 0).every((d) => d.kind === "lookLeft")).toBe(true);
+      expect(onRoad.length).toBeGreaterThan(0);
+    });
+
+    it("keeps the stripes off the text", () => {
+      const stripes = strips.filter((s) => s.width === 0.6 && Math.abs(s.points[0]![0] - x) > 5);
+      const edge = Math.max(...stripes.map((s) => Math.abs(s.points[0]![1]) + 0.3));
+      expect(edge).toBeLessThan(5 - 1.4);
     });
   });
 
@@ -803,6 +853,139 @@ describe("outgoingArms", () => {
         ]),
       );
       expect(arms.find((arm) => arm.ux > 0)!.inbound).toBe(true);
+    });
+  });
+});
+
+describe("junction lines", () => {
+  const giveWays = (strips: MarkingStrip[]) =>
+    strips.filter((strip) => strip.width === 0.25 && strip.color === "white");
+  const stopLines = (strips: MarkingStrip[]) => strips.filter((strip) => strip.width === 0.45);
+  const plain = (build: (x: number) => Road[]) =>
+    Array.from({ length: 50 }, (_, k) => k * 10).find(
+      (x) => ![...findJunctions(build(x)).values()].some(hasZebra),
+    )!;
+  const tee = (x: number, kind: Road["kind"] = "minor"): Road[] => [
+    road("major", [
+      [x - 100, 0],
+      [x, 0],
+      [x + 100, 0],
+    ]),
+    road(kind, [
+      [x, 0],
+      [x, 100],
+    ]),
+  ];
+
+  describe("with a side road joining a main road", () => {
+    const x = plain(tee);
+    const roads = tee(x);
+    const strips = roadMarkings(roads);
+    const lines = giveWays(strips);
+
+    it("gives way on the side road only", () => {
+      expect(lines.length).toBeGreaterThan(0);
+      expect(lines.every((strip) => strip.road === roads[1])).toBe(true);
+    });
+
+    it("covers only the inbound lane", () => {
+      for (const [px] of lines.flatMap((strip) => strip.points)) {
+        expect(px - x).toBeGreaterThan(0);
+        expect(px - x).toBeLessThanOrEqual(4);
+      }
+    });
+
+    it("sets the line back from the main road", () => {
+      for (const [, py] of lines.flatMap((strip) => strip.points)) expect(py).toBeGreaterThan(6);
+    });
+
+    it("paints a double broken line", () => {
+      expect(new Set(lines.map((strip) => strip.points[0]![1].toFixed(2))).size).toBe(2);
+      expect(lines.length).toBeGreaterThan(4);
+    });
+
+    it("ends the centre line at the line", () => {
+      const centre = strips.filter((strip) => strip.road === roads[1] && strip.width === 0.4);
+      const start = Math.min(...centre.flatMap((strip) => strip.points.map(([, py]) => py)));
+      const back = Math.max(...lines.map((strip) => strip.points[0]![1])) + 0.25 / 2;
+      expect(start).toBeCloseTo(back, 2);
+    });
+
+    it("keeps main road lines off the mouth", () => {
+      const across = strips.filter(
+        (strip) =>
+          strip.road === roads[0] && strip.points.some(([px]) => Math.abs(px - x) < 4 + 0.25),
+      );
+      expect(across).toEqual([]);
+    });
+  });
+
+  describe("with three main roads", () => {
+    it("paints a stop line on every arm", () => {
+      const x = plain((at) => tee(at, "major"));
+      const lines = stopLines(roadMarkings(tee(x, "major")));
+      expect(lines).toHaveLength(3);
+      expect(giveWays(roadMarkings(tee(x, "major")))).toEqual([]);
+    });
+  });
+
+  describe("with a one-way side road leaving", () => {
+    it("paints no line on it", () => {
+      const build = (at: number): Road[] => [
+        tee(at)[0]!,
+        {
+          ...road("minor", [
+            [at, 0],
+            [at, 100],
+          ]),
+          oneway: true,
+        },
+      ];
+      const x = plain(build);
+      expect(giveWays(roadMarkings(build(x)))).toEqual([]);
+    });
+  });
+
+  describe("with two roads meeting at a bend", () => {
+    it("paints no line", () => {
+      const bend = [
+        road("minor", [
+          [-100, 0],
+          [0, 0],
+        ]),
+        road("minor", [
+          [0, 0],
+          [0, 100],
+        ]),
+      ];
+      const strips = roadMarkings(bend);
+      expect([...giveWays(strips), ...stopLines(strips)]).toEqual([]);
+    });
+  });
+
+  describe("with equal roads crossing", () => {
+    it("gives way on one road", () => {
+      const build = (at: number): Road[] => [
+        road("minor", [
+          [at - 100, 0],
+          [at, 0],
+          [at + 100, 0],
+        ]),
+        road("minor", [
+          [at, -100],
+          [at, 0],
+          [at, 100],
+        ]),
+      ];
+      const x = plain(build);
+      const roads = build(x);
+      const lines = giveWays(roadMarkings(roads));
+      expect(lines.length).toBeGreaterThan(0);
+      expect(new Set(lines.map((strip) => strip.road)).size).toBe(1);
+      const sides = new Set(
+        lines.map((strip) => Math.sign(strip.points[0]![0] - x + strip.points[0]![1])),
+      );
+      expect(sides.size).toBe(2);
     });
   });
 });
