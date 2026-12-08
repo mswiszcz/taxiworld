@@ -2,7 +2,7 @@ import type { CarId, Ground } from "@taxiworld/shared";
 import { Color, Group, Vector3, type PerspectiveCamera, type Texture } from "three";
 import { cabAnchors, singleExhaust, type CabAnchors } from "../cabAnchors.ts";
 import { ChunkPool } from "../chunks.ts";
-import type { Particles } from "../particles.ts";
+import { MOMENTUM_GAIN, type Particles } from "../particles.ts";
 import type { QualityProfile } from "../quality.ts";
 import type { Chunk } from "../shatter.ts";
 import type { CabFx } from "./cabFx.ts";
@@ -468,9 +468,9 @@ export class CabEffects {
         at.x,
         at.z + 0.4 + this.random() * 0.4,
         -at.y,
-        at.vx + dx,
+        at.vx * MOMENTUM_GAIN + dx,
         rise[0] + this.random() * rise[1],
-        -at.vy - dy,
+        -at.vy * MOMENTUM_GAIN - dy,
         life[0] + this.random() * life[1],
         at.z,
         (SPARK_SIZE[0] + this.random() * SPARK_SIZE[1]) * thickness,

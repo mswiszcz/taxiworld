@@ -1,6 +1,7 @@
-import { AD_FACES } from "@taxiworld/shared";
+import { AD_FACES, type SmashableKind } from "@taxiworld/shared";
 import type { ColorRepresentation } from "three";
 import type { CrunchKind } from "../audio/sound.ts";
+import { MOMENTUM_GAIN } from "./particles.ts";
 import { PROP_BODIES } from "./propHits.ts";
 import type { SolidKind } from "./vegetation.ts";
 
@@ -9,9 +10,12 @@ export const GROW_SECONDS = 0.6;
 
 export type ChunkDims = readonly [x: number, y: number, z: number];
 
-interface ChunkPart {
+interface Tint {
   color: string;
   share: number;
+}
+
+interface ChunkPart extends Tint {
   from: number;
   to: number;
   size: number;
@@ -319,6 +323,45 @@ export const AD_BREAK_RECIPES: Record<AdBreakKind, BreakRecipe> = {
   },
 };
 
+export const SMASHABLE_DEBRIS: Record<SmashableKind, readonly Tint[]> = {
+  stall: [
+    { color: WOOD, share: 0.3 },
+    { color: WHITE, share: 0.2 },
+    { color: RED, share: 0.2 },
+    { color: TOMATO, share: 0.1 },
+    { color: LEAF, share: 0.1 },
+    { color: YELLOW, share: 0.1 },
+  ],
+  bin: [
+    { color: CHROME, share: 0.5 },
+    { color: IRON, share: 0.3 },
+    { color: WHITE, share: 0.2 },
+  ],
+  bollard: [
+    { color: CHROME, share: 0.4 },
+    { color: IRON, share: 0.4 },
+    { color: GOLD, share: 0.2 },
+  ],
+  cone: [
+    { color: ORANGE, share: 0.6 },
+    { color: WHITE, share: 0.3 },
+    { color: CHALK, share: 0.1 },
+  ],
+  barrier: [
+    { color: RED, share: 0.45 },
+    { color: WHITE, share: 0.4 },
+    { color: IRON, share: 0.15 },
+  ],
+};
+
+const PALETTE_SLOTS = 10;
+
+export function debrisColors(tints: readonly Tint[]): string[] {
+  return tints.flatMap(({ color, share }) =>
+    Array.from({ length: Math.max(1, Math.round(share * PALETTE_SLOTS)) }, () => color),
+  );
+}
+
 export const MIN_CHUNKS = 4;
 const MAX_PUSH = 50;
 
@@ -398,7 +441,7 @@ function spray(
   const alongX = -Math.sin(heading);
   const alongY = Math.cos(heading);
   const speed = Math.hypot(impact.vx, impact.vy);
-  const push = Math.min(speed, MAX_PUSH);
+  const push = Math.min(speed, MAX_PUSH) * MOMENTUM_GAIN;
   const dirX = speed > 0 ? impact.vx / speed : 0;
   const dirY = speed > 0 ? impact.vy / speed : 0;
   const chunks: Chunk[] = [];

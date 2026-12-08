@@ -1,4 +1,4 @@
-import type { Vector3 } from "three";
+import type { ColorRepresentation, Vector3 } from "three";
 import {
   AD_FACES,
   AD_FRAMES,
@@ -12,12 +12,14 @@ import {
 import type { CrunchKind, Sound } from "../audio/sound.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { ChunkPool } from "../render/chunks.ts";
-import type { Smasher } from "../render/propHits.ts";
-import type { Carry, Particles } from "../render/particles.ts";
+import { PROP_BODIES, type Smasher } from "../render/propHits.ts";
+import { MOMENTUM_GAIN, type Carry, type Particles } from "../render/particles.ts";
 import {
   AD_BREAK_RECIPES,
   BREAK_RECIPES,
   ShatterClock,
+  chunkCount,
+  debrisColors,
   shatterAdChunks,
   shatterChunks,
   type AdBreakKind,
@@ -38,8 +40,9 @@ const AD_BURST: Record<AdBreakKind, { count: number; spread: number }> = {
   post: { count: 30, spread: 8 },
 };
 const AD_BURST_LIFE = 1.3;
+const PROP_BURST = { spread: 6, life: 1.1 };
+const PROP_BURST_CEILING = 2;
 
-export const DEBRIS = ["#ff8a00", "#e2231a", "#3be37a", "#ffc21a", "#ffffff"];
 export const CRASH_DRAG = 1;
 const SPREAD_SHARE = 0.3;
 
@@ -47,21 +50,25 @@ export interface DebrisBurst {
   count: number;
   spread: number;
   life: number;
+  colors: readonly ColorRepresentation[];
 }
 
 export function crashCarry(body: Momentum | undefined): Carry {
-  return { vx: body?.vx ?? 0, vz: -(body?.vy ?? 0), drag: CRASH_DRAG };
+  return {
+    vx: (body?.vx ?? 0) * MOMENTUM_GAIN,
+    vz: -(body?.vy ?? 0) * MOMENTUM_GAIN,
+    drag: CRASH_DRAG,
+  };
 }
 
 export function debrisBurst(
   particles: Particles,
   at: { x: number; y: number; z: number },
-  { count, spread, life }: DebrisBurst,
+  { count, spread, life, colors }: DebrisBurst,
   body: Momentum | undefined,
 ): void {
-  const carry = crashCarry(body);
-  const pace = Math.max(spread, Math.hypot(carry.vx, carry.vz) * SPREAD_SHARE);
-  particles.burst(at.x, at.y, at.z, count, DEBRIS, pace, life, 1, carry);
+  const pace = Math.max(spread, Math.hypot(body?.vx ?? 0, body?.vy ?? 0) * SPREAD_SHARE);
+  particles.burst(at.x, at.y, at.z, count, colors, pace, life, 1, crashCarry(body));
 }
 
 export interface SmashingCab extends Smasher, BumpBody {}
@@ -200,7 +207,12 @@ export class StreetSmash {
     debrisBurst(
       particles,
       { x, y: middle, z: -y },
-      { count: Math.ceil(burst.count * vfx), spread: burst.spread, life: AD_BURST_LIFE },
+      {
+        count: Math.ceil(burst.count * vfx),
+        spread: burst.spread,
+        life: AD_BURST_LIFE,
+        colors: debrisColors(AD_BREAK_RECIPES[slot.kind].parts),
+      },
       culprit,
     );
     const effects = this.deps.effects();
@@ -222,16 +234,25 @@ export class StreetSmash {
   }
 
   private shatter(index: number, cab: SmashingCab, time: number, listener: Vector3): void {
-    const { streetLife, words } = this.deps;
+    const { streetLife, words, particles, vfx } = this.deps;
     const item = streetLife.items[index]!;
     if (!isSolid(item.kind)) return;
     const [x, y] = item.position;
     const base = this.bases[index]!;
+    const size = streetLife.sizeOf(index);
     streetLife.setBroken(index, true);
     const impact = { x, y, base, vx: cab.vx, vy: cab.vy };
-    this.deps.chunks.emit(
-      shatterChunks(item.kind, impact, this.deps.vfx, this.random, streetLife.sizeOf(index)),
-      base,
+    this.deps.chunks.emit(shatterChunks(item.kind, impact, vfx, this.random, size), base);
+    const middle = Math.min((PROP_BODIES[item.kind].height * size) / 2, PROP_BURST_CEILING);
+    debrisBurst(
+      particles,
+      { x, y: base + middle, z: -y },
+      {
+        ...PROP_BURST,
+        count: chunkCount(item.kind, vfx),
+        colors: debrisColors(BREAK_RECIPES[item.kind].parts),
+      },
+      cab,
     );
     this.deps.effects()?.debrisPuff(x, base + 0.4, -y, cab);
     const kind = propHitKind(item.kind);
