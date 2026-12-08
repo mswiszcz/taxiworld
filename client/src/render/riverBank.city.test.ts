@@ -13,12 +13,29 @@ import {
   SHORE_PARAPET,
   stepCar,
   throughRiver,
+  type CityId,
   type Vec2,
 } from "@taxiworld/shared";
-import { loadScene } from "./buildings/checkCity.ts";
-import { buildCityGeometry, WATER_LIFT } from "./cityGeometry.ts";
+import { loadScene, type CityScene } from "./buildings/checkCity.ts";
+import { buildCityGeometry, WATER_LIFT, type CityGeometry } from "./cityGeometry.ts";
 import { pointInsideRing } from "./river.ts";
 import { waterfrontGeometry } from "./waterfrontGeometry.ts";
+
+type RiverCity = CityScene & { world: CollisionWorld; geometry: CityGeometry };
+
+const riverCities = new Map<CityId, RiverCity>();
+
+function riverCity(id: CityId): RiverCity {
+  let built = riverCities.get(id);
+  if (!built) {
+    const { city, surface } = loadScene(id);
+    const world = new CollisionWorld(city);
+    const geometry = buildCityGeometry(city, { ...surface, waterfront: world.waterfront });
+    built = { city, surface, world, geometry };
+    riverCities.set(id, built);
+  }
+  return built;
+}
 
 it.each([
   ["london", [[377, 270]], [164.12667, -561.79407]],
@@ -34,13 +51,13 @@ it.each([
 ] as const)(
   "%s keeps paving joined to the bank",
   (id, dry, road) => {
-    const { city, surface } = loadScene(id);
-    const world = new CollisionWorld(city);
+    const {
+      city,
+      surface,
+      world,
+      geometry: { banks, bankPaving, roads, parapetRuns },
+    } = riverCity(id);
     const river = throughRiver(city.areas, city.bounds)!;
-    const { banks, bankPaving, roads, parapetRuns } = buildCityGeometry(city, {
-      ...surface,
-      waterfront: world.waterfront,
-    });
     expect(banks).toBeDefined();
     expect(bankPaving).toBeDefined();
     const paving = bankPaving!.getAttribute("position");
@@ -127,8 +144,6 @@ it.each([
     expect(banks!.index!.count / 3 - before).toBeLessThanOrEqual(25_000);
     expect(plain.index!.count / 3 - before).toBeLessThanOrEqual(10_000);
     plain.dispose();
-    banks!.dispose();
-    bankPaving!.dispose();
   },
   60_000,
 );
@@ -206,14 +221,17 @@ it.each([
 it.each(["london", "london-westminster", "london-covent-garden"] as const)(
   "%s keeps the wall top level with the land",
   (id) => {
-    const { city, surface } = loadScene(id);
-    const world = new CollisionWorld(city);
+    const {
+      city,
+      surface,
+      world,
+      geometry: { parapetRuns },
+    } = riverCity(id);
     const waterfront = world.waterfront!;
     const spans = bridgeSpans(
       city.roads.filter((r) => r.bridge),
       surface.terrainHeight,
     );
-    const { parapetRuns } = buildCityGeometry(city, { ...surface, waterfront });
     const bank = { height: 0, gx: 0, gy: 0 };
     const grade = (x: number, y: number): number =>
       waterfront.sample(x, y, bank) ? bank.height : surface.surfaceHeight(x, y);
