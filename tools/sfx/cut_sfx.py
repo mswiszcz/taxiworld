@@ -74,8 +74,6 @@ CUTS = (
     Cut("crunch-wood-1.mp3", "BluezoneCorp - Forest Textures/Bluezone_BC0279_forest_wood_log_debris_falling_3_007.wav", 0.2, 1.61),
     Cut("crunch-wood-2.mp3", "Eneas Mentzel - Debris & Rubble/DESTRCrsh_scrap wood falling  interior perspective_Eneas Mentzel_Debris & Rubble_05.wav", 1.79, 2.62),
     Cut("crunch-metal-1.mp3", "BluezoneCorp - Demolisher - Robot/Bluezone_BC0290_demolisher_metal_impact_002.wav", 0.05, 1.1),
-    Cut("crunch-metal-2.mp3", "Justsoundeffects - Stones and Debris/CERMCrsh_Debris Falling On Ceramic Roof Tile With Metal Trash_JSE_SD.wav", 0.5, 1.2),
-    Cut("crunch-metal-3.mp3", "InspectorJ - Essentials 04 Chains/CHAINImpt_InsJ_Chains_Metal_Dropping_Close_01-03.wav", 0.75, 2.05),
     Cut("coin-1.mp3", COINS + "coins_9.wav", 0.03, 0.45),
     Cut("coin-2.mp3", COINS + "handling_coins_7.wav", 0.03, 0.5),
     Cut("coin-3.mp3", COINS + "many_coins_12.wav", 0.03, 0.5),

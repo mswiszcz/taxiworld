@@ -116,7 +116,7 @@ Still missing after 2023: drift screech, landing, dog, cash register, and a prop
 | Car door     | Done                                                            | `door-open-1`, `-2`, `door-close-1`, `-2` (Opel Zafira driver's door)                                                                                  |
 | Glass        | Done                                                            | `crunch-glass-1` to `-3`                                                                                                                               |
 | Wood         | Done                                                            | `crunch-wood-1`, `-2`                                                                                                                                  |
-| Metal        | Done                                                            | `crunch-metal-1` to `-3`                                                                                                                               |
+| Metal        | Done                                                            | `crunch-metal-1`                                                                                                                                       |
 | Coins        | Done                                                            | `coin-1` to `-3`                                                                                                                                       |
 | Coin spill   | Done                                                            | `trail-bonus`                                                                                                                                          |
 | Meter tick   | Done, but a clock, not a taxi meter                             | `tick`                                                                                                                                                 |
@@ -131,7 +131,7 @@ Still missing after 2023: drift screech, landing, dog, cash register, and a prop
 | Engine (`drive`)                          | `engine-idle`, `-low`, `-mid`, `-high`, crossfaded by RPM                |
 | Nitro (`whoosh` cue)                      | `whoosh-nitro-1` to `-3`                                                 |
 | `impact` `wall`, `bump`, `splash`         | `impact-wall-*`, `impact-bump-*`, `splash-*`                             |
-| `crunch` `glass`, `wood`, `metal`         | `crunch-glass-*`, `crunch-wood-*`, `crunch-metal-*`                      |
+| `crunch` `glass`, `wood`, `metal`         | `crunch-glass-*`, `crunch-wood-*`, `crunch-metal-1`                      |
 | `coin`                                    | `coin-1` to `-3`, pitch rising 6 % per streak step (8 steps at most)     |
 | `trailBonus`                              | `trail-bonus`                                                            |
 | `tick` cue                                | `tick`                                                                   |
@@ -143,7 +143,7 @@ Still synthesised: drift screech, landing `thud`, `impact` `spin`, the `kaching`
 
 Not used yet: `horn-2`, `horn-3` (no horn variant maps to them), `engine-cv-low`, `engine-cv-high` (Crown Victoria loops; the engine uses the Cruze set only).
 
-Per-clip gain is `10^((level − clip LUFS) / 20)`. The level per event is an estimate of the synth sound it replaces, not a measurement:
+Per-clip gain is `10^((level + trim − clip LUFS) / 20)`, with `TRIM` = −10 dB on every clip: in game the levels below played far too loud (2026-12-08). The level per event is an estimate of the synth sound it replaces, not a measurement:
 
 | Level (LUFS) | Events                           |
 | ------------ | -------------------------------- |
@@ -155,7 +155,7 @@ Per-clip gain is `10^((level − clip LUFS) / 20)`. The level per event is an es
 | -26          | `click`                          |
 | -28          | `tick`, engine loops             |
 
-Impacts and crunches also scale by their strength, as the synth did. Balance by ear and edit the levels in `sfx.ts`.
+Impacts and crunches also scale by their strength, as the synth did. Each crunch plays at a random pitch within ±15 %, so a single clip does not repeat audibly. Balance by ear and edit the levels in `sfx.ts`.
 
 ### Cut table
 
@@ -202,8 +202,6 @@ Folder and file names are shortened in the table; `CUTS` holds the full paths. P
 | `crunch-wood-1.mp3`  | BluezoneCorp - Forest Textures / `Bluezone_BC0279_forest_wood_log_debris_falling_3_007`           | 0.2      | 1.61   | no          | -17.4 |                                                                                |
 | `crunch-wood-2.mp3`  | Eneas Mentzel - Debris & Rubble / `DESTRCrsh_scrap wood falling interior perspective_05`          | 1.79     | 2.62   | no          | -25.9 | The last and loudest crash of the take                                         |
 | `crunch-metal-1.mp3` | BluezoneCorp - Demolisher - Robot / `Bluezone_BC0290_demolisher_metal_impact_002`                 | 0.05     | 1.1    | no          | -17.2 |                                                                                |
-| `crunch-metal-2.mp3` | JSE Stones and Debris / `CERMCrsh_Debris Falling On Ceramic Roof Tile With Metal Trash`           | 0.5      | 1.2    | no          | -24.0 | First isolated crash                                                           |
-| `crunch-metal-3.mp3` | InspectorJ - Essentials 04 Chains / `CHAINImpt_InsJ_Chains_Metal_Dropping_Close_01-03`            | 0.75     | 2.05   | no          | -16.5 |                                                                                |
 | `coin-1.mp3`         | CB Sound Design - Essential Sounds Vol.01 Coins / `coins_9`                                       | 0.03     | 0.45   | no          | -25.6 | First hit and its jingle                                                       |
 | `coin-2.mp3`         | same library / `handling_coins_7`                                                                 | 0.03     | 0.5    | no          | -27.3 |                                                                                |
 | `coin-3.mp3`         | same library / `many_coins_12`                                                                    | 0.03     | 0.5    | no          | -21.5 |                                                                                |
@@ -226,6 +224,7 @@ Least certain, listen to these first: `engine-cv-low` (weak match, level drift),
 
 ### Rejected candidates
 
+- `crunch-metal-2` (metal trash on roof tile) and `crunch-metal-3` (chains dropping): removed after the in-game listen on 2026-12-08. They rattled like a purse, not a hit.
 - Aston Martin DB9 `t8` horn: the horn sits only 16 dB over the engine and road noise inside the car. The pure tones at 1, 2 and 3 kHz in the same take are a warning chime, not a horn.
 - Horns inside VW Golf Diesel `t2`, Volvo V70 `t3` and Polaris `t3` drive takes: masked by the engine or mixed into a fast pass-by.
 - Ford Crown Victoria `t6` from 20 to 40 s: the engine is quiet under road noise and has no steady pitch.

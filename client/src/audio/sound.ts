@@ -8,6 +8,7 @@ const SCREECH_GAIN = 0.07;
 const COIN_STEP = 1.06;
 const COIN_STEPS = 8;
 const IMPACT_PITCH_SPREAD = 0.16;
+const CRUNCH_PITCH_SPREAD = 0.3;
 const IMPACT_DULLEST = 0.4;
 const ENGINE_IDLE_RPM = 820;
 const ENGINE_REDLINE_RPM = 4200;
@@ -301,7 +302,7 @@ export class Sound {
 
   crunch(kind: CrunchKind, level: number): void {
     const context = this.buses?.context;
-    if (!context || this.clip(kind, level)) return;
+    if (!context || this.clip(kind, level, 1 + (Math.random() - 0.5) * CRUNCH_PITCH_SPREAD)) return;
     const now = context.currentTime;
     const body = this.tone("triangle", kind === "wood" ? 140 : 220, now, 0.18, 0.3 * level);
     body.frequency.exponentialRampToValueAtTime(55, now + 0.15);

@@ -42,9 +42,10 @@ export interface PickedClip {
 type Loader = (url: string) => Promise<Blob | undefined>;
 
 const ENGINE_LEVEL = -28;
+const TRIM = -10;
 
 function clip(name: string, lufs: number, level: number): SfxClip {
-  return { url: FILES[`./sfx/${name}.mp3`]!, gain: 10 ** ((level - lufs) / 20) };
+  return { url: FILES[`./sfx/${name}.mp3`]!, gain: 10 ** ((level + TRIM - lufs) / 20) };
 }
 
 function group(level: number, ...clips: [name: string, lufs: number][]): SfxClip[] {
@@ -74,12 +75,7 @@ export const SFX: Record<SfxId, readonly SfxClip[]> = {
     ["crunch-glass-3", -23.4],
   ),
   wood: group(-16, ["crunch-wood-1", -17.4], ["crunch-wood-2", -25.9]),
-  metal: group(
-    -16,
-    ["crunch-metal-1", -17.2],
-    ["crunch-metal-2", -24.0],
-    ["crunch-metal-3", -16.5],
-  ),
+  metal: group(-16, ["crunch-metal-1", -17.2]),
   coin: group(-24, ["coin-1", -25.6], ["coin-2", -27.3], ["coin-3", -21.5]),
   trailBonus: group(-22, ["trail-bonus", -32.8]),
   tick: group(-28, ["tick", -24.7]),
