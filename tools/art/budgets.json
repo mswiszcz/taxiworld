@@ -334,6 +334,15 @@
       "assets": ["trim_portico.glb", "trim_modillions.glb"],
       "trisPerRoot": 100
     },
+    "balcony": {
+      "assets": [
+        "balcony_slab.glb",
+        "balcony_rail.glb",
+        "balcony_corbel.glb",
+        "balcony_parapet.glb"
+      ],
+      "trisPerRoot": 80
+    },
     "street sign": {
       "assets": ["street_sign.glb"],
       "trisPerRoot": 24

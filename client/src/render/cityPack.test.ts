@@ -154,10 +154,11 @@ describe("cityPack", () => {
     expect(procedural.trims.length).toBeGreaterThan(0);
     expect(pack.trims).toHaveLength(procedural.trims.length);
     pack.trims.forEach((trim, i) => {
-      const { piece, color, ...nums } = procedural.trims[i]!;
+      const { piece, color, scale, ...nums } = procedural.trims[i]!;
       expect([trim.piece, trim.color]).toEqual([piece, color]);
       for (const [key, value] of Object.entries(nums))
         expect(trim[key as keyof typeof nums]).toBeCloseTo(value, 3);
+      trim.scale.forEach((value, axis) => expect(value).toBeCloseTo(scale[axis]!, 3));
     });
 
     let procTris = 0;

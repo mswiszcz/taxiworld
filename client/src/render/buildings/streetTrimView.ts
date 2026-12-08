@@ -54,10 +54,10 @@ export class StreetTrimView {
     const [cx, cy] = [Math.floor(x / CELL), Math.floor(y / CELL)];
     for (let i = cx - span; i <= cx + span; i++)
       for (let j = cy - span; j <= cy + span; j++)
-        for (const { piece, x: px, y: py, h, yaw, along, color } of this.cells.get(`${i},${j}`) ??
+        for (const { piece, x: px, y: py, h, yaw, scale, color } of this.cells.get(`${i},${j}`) ??
           []) {
           if (Math.hypot(px - x, py - y) > this.reach[piece]) continue;
-          this.layers.get(piece)?.push(px, h, -py, yaw, [1, 1, along], color);
+          this.layers.get(piece)?.push(px, h, -py, yaw, scale, color);
         }
     for (const layer of this.layers.values()) layer.end();
   }
