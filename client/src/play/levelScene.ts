@@ -3,6 +3,7 @@ import {
   CollisionWorld,
   applyCityEvents,
   coinSites,
+  withFlatBridgesDemoted,
   type CityData,
   type CityEvent,
   type CityEventsResponse,
@@ -90,7 +91,7 @@ export function cachedCollisionWorld(
     collisionWorldCache.push(hit!);
     return { city: hit!.city, world: hit!.world };
   }
-  const city = applyCityEvents(base, events);
+  const city = applyCityEvents(withFlatBridgesDemoted(base), events);
   const world = new CollisionWorld(city);
   world.insideBuilding(0, 0);
   cachedCoinSites(city, world);

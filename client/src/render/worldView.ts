@@ -43,6 +43,8 @@ import {
   PASSENGER_HEIGHT,
   PEOPLE_LIMIT,
   crowdLod,
+  leashed,
+  type CrowdSpot,
 } from "./crowd.ts";
 import {
   Reactions,
@@ -131,6 +133,7 @@ import type { PropGrid } from "./propHits.ts";
 import { cachedParcelTexture, cachedRadialTexture } from "./textures.ts";
 import { clearance, type Placed, type Shove } from "./trafficClearance.ts";
 import { Walkers, type Placement } from "./walkers.ts";
+import type { LeashOwner } from "./fauna/fauna.ts";
 import { ParkCrowd } from "./parkCrowd.ts";
 import type { ScatterItem } from "./scatter.ts";
 
@@ -217,7 +220,7 @@ interface Standing extends Spaced {
   yaw: number;
   raised: number;
   detail: FigureDetail;
-  cheer: boolean;
+  mood: Mood;
   motion: Motion;
 }
 const BODY_PIVOT = 0.55;
@@ -293,6 +296,9 @@ export class WorldView {
   private readonly driverMatrix = new Matrix4();
   readonly crowd: CrowdSpots;
   private readonly walkers: Walkers;
+  readonly leashOwners: LeashOwner[] = [];
+  private readonly ownerPool: LeashOwner[] = [];
+  private readonly ownerSlots: number[] = [];
   private readonly parks: ParkCrowd;
   private readonly reactions = new Reactions(
     (x, y) => this.isFree(x, y),
@@ -353,7 +359,7 @@ export class WorldView {
     private readonly world: CollisionWorld,
     private readonly ground: DrawnGround,
     private readonly roads: readonly Road[],
-    leashRate: number,
+    private readonly leashRate: number,
     private readonly fullBuildLimit: number,
     private readonly wheelRange: number,
     vehicleAtlas: Texture,
@@ -411,7 +417,7 @@ export class WorldView {
       isObstructed,
       heightAt: (x, y) => ground.height(x, y),
     });
-    this.walkers = new Walkers(this.crowd, CROWD_RADIUS, CROWD_LIMIT, leashRate);
+    this.walkers = new Walkers(this.crowd, CROWD_RADIUS, CROWD_LIMIT, this.leashRate);
     this.parks = new ParkCrowd(areas, streetItems, {
       isFree,
       isObstructed,
@@ -1038,6 +1044,8 @@ export class WorldView {
   }
 
   private drawCrowd(frame: WorldViewFrame): void {
+    this.leashOwners.length = 0;
+    this.ownerSlots.length = 0;
     const cab = frame.own;
     if (!cab) return;
     this.walkers.update(cab.x, cab.y, frame.dt, this.threats);
@@ -1049,6 +1057,7 @@ export class WorldView {
     let people = 0;
     for (const walker of this.walkers.active) {
       const members = walker.spot.members;
+      const tethered = leashed(walker.spot.id, this.leashRate);
       const standing = members.length > 1 && walker.phase === "pause" ? "chat" : "idle";
       people += members.length;
       for (let k = 0; k < members.length; k++) {
@@ -1059,8 +1068,10 @@ export class WorldView {
         const cycles = walker.cycles + member.phase / (Math.PI * 2);
         const time = frame.time + member.phase;
         strollMotion(table, standing, time, walker.gait, cycles, walker.stepping, this.motion);
+        const drawn = this.standingCount;
         const held = this.drawPerson(member.id, placement, member.phase, 0, scene);
         if (held > 0) this.walkers.hold(walker, held);
+        if (tethered && k === 0 && this.standingCount > drawn) this.holdLead(walker.spot, drawn);
       }
     }
     for (const person of this.parks.near(
@@ -1080,6 +1091,22 @@ export class WorldView {
       this.world.keepOutside(person.x, person.y, PERSON_WALL_RADIUS, person);
     });
     for (let i = 0; i < this.standingCount; i++) this.drawStanding(this.standing[i]!, cab);
+    this.leashOwners.forEach((owner, i) => {
+      const person = this.standing[this.ownerSlots[i]!]!;
+      owner.x = person.x;
+      owner.y = person.y;
+      owner.yaw = person.yaw;
+      owner.mood = person.mood;
+    });
+  }
+
+  private holdLead(spot: CrowdSpot, slot: number): void {
+    const index = this.leashOwners.length;
+    const owner = (this.ownerPool[index] ??= { id: 0, phase: 0, x: 0, y: 0, yaw: 0, mood: "idle" });
+    owner.id = spot.id;
+    owner.phase = spot.members[0]!.phase;
+    this.leashOwners.push(owner);
+    this.ownerSlots.push(slot);
   }
 
   private drawPerson(
@@ -1130,7 +1157,7 @@ export class WorldView {
     person.look = figure.look;
     person.raised = raised;
     person.detail = near ? "near" : "far";
-    person.cheer = near && reaction.mood === "cheer";
+    person.mood = near ? reaction.mood : "idle";
     person.yaw = !near
       ? at.yaw
       : (reaction.facing ??
@@ -1152,7 +1179,7 @@ export class WorldView {
       yaw: 0,
       raised: 0,
       detail: "near",
-      cheer: false,
+      mood: "idle",
       motion: idleMotion(),
     };
     this.standing.push(fresh);
@@ -1168,7 +1195,7 @@ export class WorldView {
     figure.y = person.y;
     figure.z = z;
     figure.yaw = person.yaw;
-    if (person.cheer) {
+    if (person.mood === "cheer") {
       this.onCheer?.(
         person.id,
         person.x,

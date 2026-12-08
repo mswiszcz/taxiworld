@@ -491,7 +491,7 @@ export class Match {
       city,
       world,
       ground: scene.cityView.drawn,
-      crowd: scene.worldView.crowd,
+      owners: scene.worldView,
       waterLevel: scene.cityView.surface.waterLevel,
       trees: scene.cityView.trees,
       quality: quality.name,

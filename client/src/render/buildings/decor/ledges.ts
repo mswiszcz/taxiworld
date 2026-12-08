@@ -1,4 +1,4 @@
-import { Color } from "three";
+import { Color, SRGBColorSpace } from "three";
 import type { Vec2 } from "@taxiworld/shared";
 import { direction, lerp } from "../../cityMath.ts";
 import { BAY_METRES, bayLayout, wallU } from "../../facadeAtlas.ts";
@@ -74,8 +74,6 @@ export const BAND: Profile = [
   [0, 1.05],
 ];
 
-const PAINT_LIFT = 1.06;
-
 const STEPS: Record<LedgeSet, number> = { every: 1, alternate: 2, shelf: 0 };
 const MIN_RUN = BAY_METRES;
 const DEGENERATE = 1e-3;
@@ -83,10 +81,13 @@ const JOIN = 1e-6;
 const SOFFIT_SHADE = 0.62;
 const SLIVER = 4e-4;
 
+const LEDGE_STEP = 0.12;
+
 export function ledgeColor({ kind, wall, trim }: FacadeStyle): Color {
   if (KIND_SURFACE[kind] !== WALL_SURFACE.stucco) return new Color(trim);
-  const { r, g, b } = new Color(wall).multiplyScalar(PAINT_LIFT);
-  return new Color(Math.min(r, 1), Math.min(g, 1), Math.min(b, 1));
+  const { r, g, b } = new Color(wall).getRGB(new Color(), SRGBColorSpace);
+  const scale = Math.max(r, g, b) * (1 + LEDGE_STEP) <= 1 ? 1 + LEDGE_STEP : 1 - LEDGE_STEP;
+  return new Color().setRGB(r * scale, g * scale, b * scale, SRGBColorSpace);
 }
 
 export function ledgeLines(grid: StoreyGrid, set: LedgeSet): LedgeLine[] {

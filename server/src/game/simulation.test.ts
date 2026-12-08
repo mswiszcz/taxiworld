@@ -1394,3 +1394,19 @@ describe("fare timer", () => {
     });
   });
 });
+
+describe("createCityRuntime", () => {
+  it("demotes a bridge over flat ground", () => {
+    const city = buildTestCity();
+    city.roads.push({
+      kind: "minor",
+      width: 8,
+      bridge: true,
+      points: [
+        [-20, 400],
+        [20, 400],
+      ],
+    });
+    expect(createCityRuntime("london", city).data.roads.at(-1)!.bridge).toBe(false);
+  });
+});

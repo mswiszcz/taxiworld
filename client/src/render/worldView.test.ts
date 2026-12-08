@@ -127,13 +127,14 @@ function view(
   city: CityData = CITY,
   streetProps = NO_STREET_PROPS,
   streetItems: readonly ScatterItem[] = [],
+  leashRate = 0,
 ): WorldView {
   const collision = new CollisionWorld(city);
   return new WorldView(
     collision,
     new DrawnGround(collision, new RoadSink()),
     ROADS,
-    0,
+    leashRate,
     10,
     40,
     new Texture(),
@@ -1021,6 +1022,64 @@ describe("WorldView park crowd", () => {
   describe("without a park", () => {
     it("draws only the street crowd", () => {
       expect(drawn([{ ...park, kind: "plaza" }])).toBe(drawn([]));
+    });
+  });
+});
+
+describe("WorldView leash owners", () => {
+  const unheld = (world: WorldView) => {
+    const bodies = bodiesAt(world);
+    return world.leashOwners.filter(
+      (owner, i) =>
+        !bodies.some((body) => Math.hypot(body.x - owner.x, -body.z - owner.y) < 0.01) ||
+        world.leashOwners.some(
+          (other, j) => j < i && Math.hypot(other.x - owner.x, other.y - owner.y) < 0.01,
+        ),
+    );
+  };
+
+  describe("with the cab driving past the crowd", () => {
+    it("lists only owners it drew", () => {
+      const world = view(CITY, NO_STREET_PROPS, [], 1);
+      let owners = 0;
+      for (let step = 0; step < 120; step++) {
+        const x = -100 + step * 2;
+        world.update(frame({ time: step * 0.1, dt: 0.1, own: { ...cab, x, vx: 20 } }));
+        owners += world.leashOwners.length;
+        expect(unheld(world)).toEqual([]);
+      }
+      expect(owners).toBeGreaterThan(0);
+    });
+  });
+
+  describe("with a cab shoving owners into a wall", () => {
+    const FACE = 6.45;
+    const wall = {
+      height: 12,
+      base: 0,
+      footprint: [
+        [-120, FACE],
+        [120, FACE],
+        [120, 30],
+        [-120, 30],
+      ] as [number, number][],
+    };
+    const city: CityData = { ...CITY, buildings: [wall] };
+
+    it("drops the hidden ones", () => {
+      for (let x = -40; x <= 40; x += 2) {
+        const world = view(city, NO_STREET_PROPS, [], 1);
+        world.update(frame({ own: { ...cab, x, y: 5.5 } }));
+        expect(unheld(world)).toEqual([]);
+      }
+    });
+  });
+
+  describe("without dogs", () => {
+    it("lists no owner", () => {
+      const world = view();
+      world.update(frame({ own: cab }));
+      expect(world.leashOwners).toEqual([]);
     });
   });
 });
