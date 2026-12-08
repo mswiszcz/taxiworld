@@ -74,6 +74,7 @@ import {
   idleMotion,
   parkMotion,
   strollMotion,
+  Turns,
   type Motion,
 } from "./crowdMotion.ts";
 import { Figures, type Figure, type FigureDetail } from "./figures.ts";
@@ -332,6 +333,8 @@ export class WorldView {
   private readonly parks: ParkCrowd;
   private readonly fades = new ClipFades();
   private readonly customerFades = new ClipFades();
+  private readonly turns = new Turns();
+  private readonly customerTurns = new Turns();
   private readonly reactions = new Reactions(
     (x, y) => this.isFree(x, y),
     (x, y, radius) => !this.world.isBlocked(x, y, radius),
@@ -401,6 +404,7 @@ export class WorldView {
     private readonly streetProps: Pick<PropGrid, "blocks">,
     areas: readonly Area[],
     streetItems: readonly ScatterItem[],
+    private readonly propBroken: (index: number) => boolean = () => false,
   ) {
     this.root.add(this.particles.points);
     this.shadows = new ContactShadows(this.root, ground);
@@ -973,6 +977,7 @@ export class WorldView {
     }
     this.forgetCustomers(frame);
     this.customerFades.prune(frame.time);
+    this.customerTurns.prune(frame.time);
     for (const jumper of frame.jumpers) {
       const ground = this.ground.height(jumper.x, jumper.y);
       this.shadows.push(jumper.x, jumper.y, ground + jumper.lift, 0, PERSON_FOOTPRINT);
@@ -1019,7 +1024,15 @@ export class WorldView {
     const z = this.ground.height(x, y);
     const yaw = facing ? Math.atan2(facing.y - spotY, facing.x - spotX) : id;
     this.figures.push(
-      { variant: id, look: id, top: tint, x, y, z, yaw: reaction.facing ?? yaw },
+      {
+        variant: id,
+        look: id,
+        top: tint,
+        x,
+        y,
+        z,
+        yaw: this.customerTurns.apply(id, reaction.facing ?? yaw, time),
+      },
       this.customerFades.apply(
         id,
         figureMotion(
@@ -1102,6 +1115,7 @@ export class WorldView {
     this.walkers.update(cab.x, cab.y, frame.dt, this.threats);
     this.reactions.prune(frame.time);
     this.fades.prune(frame.time);
+    this.turns.prune(frame.time);
     const scene: CrowdScene = { cab, time: frame.time, cheering: this.cheerUntil > frame.time };
     const { figure, placement } = this;
     const { table } = this.figures;
@@ -1137,14 +1151,17 @@ export class WorldView {
     )) {
       figure.variant = person.variant;
       figure.look = person.look;
-      parkMotion(table, person, frame.time + person.phase, this.motion);
+      const unseated = person.seat !== undefined && this.propBroken(person.seat);
+      if (unseated)
+        figureMotion(table, "idle", person, frame.time + person.phase, 0, 0, this.motion);
+      else parkMotion(table, person, frame.time + person.phase, this.motion);
       this.drawPerson(
         person.id,
         person,
         person.phase,
-        person.lift,
+        unseated ? 0 : person.lift,
         scene,
-        PARK_HABITS[person.activity],
+        unseated ? STANDING : PARK_HABITS[person.activity],
       );
     }
     separate(this.standing, this.standingCount, (person) => {
@@ -1217,10 +1234,11 @@ export class WorldView {
     person.raised = raised;
     person.detail = near ? "near" : "far";
     person.mood = near ? mood : "idle";
-    person.yaw =
+    const facing =
       !near || clapping
         ? at.yaw
         : (reaction.facing ?? (facesCab(mood) ? Math.atan2(cab.y - at.y, cab.x - at.x) : at.yaw));
+    person.yaw = near ? this.turns.apply(id, facing, now) : facing;
     if (near) this.fades.apply(id, this.motion, now);
     Object.assign(person.motion, this.motion);
     return near ? reaction.remaining : 0;

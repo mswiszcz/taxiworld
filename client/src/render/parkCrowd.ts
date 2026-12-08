@@ -27,6 +27,12 @@ export interface ParkPerson extends CrowdMember {
   lift: number;
   gait: Gait | undefined;
   cycles: number;
+  seat: number | undefined;
+}
+
+interface Placed {
+  item: ScatterItem;
+  index: number;
 }
 
 interface Route {
@@ -100,7 +106,17 @@ function person(
   yaw: number,
   lift = 0,
 ): ParkPerson {
-  return { ...crowdMember(id), activity, x, y, yaw, lift, gait: undefined, cycles: 0 };
+  return {
+    ...crowdMember(id),
+    activity,
+    x,
+    y,
+    yaw,
+    lift,
+    gait: undefined,
+    cycles: 0,
+    seat: undefined,
+  };
 }
 
 function edgeDistance(x: number, y: number, ring: readonly Vec2[]): number {
@@ -115,7 +131,7 @@ export class ParkCrowd {
   readonly options: ParkOptions;
   private readonly parks: Park[] = [];
   private readonly grid = new Map<string, number[]>();
-  private readonly props = new Map<string, ScatterItem[]>();
+  private readonly props = new Map<string, Placed[]>();
   private readonly statics = new Map<string, ParkPerson[]>();
   private readonly found: { person: ParkPerson; distance: number }[] = [];
   private readonly chosen: ParkPerson[] = [];
@@ -163,15 +179,15 @@ export class ParkCrowd {
         }
       }
     }
-    for (const item of items) {
-      if (item.kind !== "bench" && PLAY_KINDS[item.kind] === undefined) continue;
+    items.forEach((item, index) => {
+      if (item.kind !== "bench" && PLAY_KINDS[item.kind] === undefined) return;
       const [x, y] = item.position;
-      if (this.parkAt(x, y) < 0) continue;
+      if (this.parkAt(x, y) < 0) return;
       const key = `${Math.floor(x / CELL)},${Math.floor(y / CELL)}`;
       const list = this.props.get(key);
-      if (list) list.push(item);
-      else this.props.set(key, [item]);
-    }
+      if (list) list.push({ item, index });
+      else this.props.set(key, [{ item, index }]);
+    });
   }
 
   parkAt(x: number, y: number): number {
@@ -296,9 +312,9 @@ export class ParkCrowd {
     });
   }
 
-  private atProps(items: readonly ScatterItem[]): ParkPerson[] {
+  private atProps(placed: readonly Placed[]): ParkPerson[] {
     const people: ParkPerson[] = [];
-    for (const item of items) {
+    for (const { item, index } of placed) {
       const [x, y] = item.position;
       const seed = Math.floor(x * 92_821) ^ Math.floor(y * 68_917);
       if (item.kind === "bench") {
@@ -307,16 +323,16 @@ export class ParkCrowd {
         const fy = Math.sin(item.heading);
         const places = hash01(seed + 1) < 0.5 ? BENCH_PLACES : [BENCH_PLACES[seed & 1]!];
         places.forEach((along, k) => {
-          people.push(
-            person(
-              personId("bench", seed, k),
-              "bench",
-              x + fx * BENCH_BACK + fy * along,
-              y + fy * BENCH_BACK - fx * along,
-              item.heading,
-              BENCH_LIFT,
-            ),
+          const sitter = person(
+            personId("bench", seed, k),
+            "bench",
+            x + fx * BENCH_BACK + fy * along,
+            y + fy * BENCH_BACK - fx * along,
+            item.heading,
+            BENCH_LIFT,
           );
+          sitter.seat = index;
+          people.push(sitter);
         });
         continue;
       }

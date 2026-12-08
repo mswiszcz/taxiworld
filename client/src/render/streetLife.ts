@@ -299,6 +299,10 @@ export class StreetLife {
     return this.placements[id]!.size;
   }
 
+  isBroken(id: number): boolean {
+    return this.broken.has(id);
+  }
+
   setBroken(id: number, broken: boolean): void {
     if (broken) this.broken.add(id);
     else this.broken.delete(id);

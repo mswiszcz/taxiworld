@@ -271,6 +271,36 @@ export class ClipFades {
   }
 }
 
+export const TURN_RATE = 5;
+
+/**
+ * Turns each person towards the way they should face at no more than `TURN_RATE` radians a
+ * second, so a walker who turns back or a stander who looks at the cab swings round instead of
+ * snapping. A person first seen, or unseen for longer than the fades remember, faces their way at once.
+ */
+export class Turns {
+  private readonly people = new Map<number, { yaw: number; seen: number }>();
+
+  apply(id: number, yaw: number, now: number): number {
+    const known = this.people.get(id);
+    if (!known) {
+      this.people.set(id, { yaw, seen: now });
+      return yaw;
+    }
+    const reach = TURN_RATE * Math.max(0, now - known.seen);
+    const off = Math.atan2(Math.sin(yaw - known.yaw), Math.cos(yaw - known.yaw));
+    known.yaw += Math.max(-reach, Math.min(reach, off));
+    known.seen = now;
+    return known.yaw;
+  }
+
+  prune(now: number): void {
+    for (const [id, { seen }] of this.people) {
+      if (now - seen > FADE_MEMORY_SECONDS) this.people.delete(id);
+    }
+  }
+}
+
 function only(out: Motion, clip: ClipName, phase: number): Motion {
   out.clip = clip;
   out.phase = phase;

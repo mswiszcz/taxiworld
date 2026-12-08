@@ -128,6 +128,7 @@ function view(
   streetProps = NO_STREET_PROPS,
   streetItems: readonly ScatterItem[] = [],
   leashRate = 0,
+  propBroken: (index: number) => boolean = () => false,
 ): WorldView {
   const collision = new CollisionWorld(city);
   return new WorldView(
@@ -144,6 +145,7 @@ function view(
     streetProps,
     city.areas,
     streetItems,
+    propBroken,
   );
 }
 
@@ -1014,6 +1016,34 @@ describe("WorldView park crowd", () => {
       const world = view({ ...CITY, areas: [park] }, NO_STREET_PROPS, [bench]);
       world.update(frame({ own: { ...cab, x: bench.position[0], y: 40 } }));
       const heights = figureFeet(world, bench.position[0], 40, 4);
+      expect(heights.length).toBeGreaterThan(0);
+      expect(heights.every((y) => Math.abs(y) < 1e-6)).toBe(true);
+    });
+  });
+
+  describe("with a bench a cab knocked down", () => {
+    const open = { isFree: () => true, isObstructed: () => false, onRoad: () => false };
+    const bench = Array.from({ length: 50 }, (_, k): ScatterItem => ({
+      kind: "bench",
+      position: [-100 + k * 4, 40],
+      heading: 0,
+    })).find((item) =>
+      new ParkCrowd([park], [item], open)
+        .near(item.position[0], 40, 3, 10, 0)
+        .some((person) => person.activity === "bench"),
+    )!;
+    const feet = (broken: boolean) => {
+      const world = view({ ...CITY, areas: [park] }, NO_STREET_PROPS, [bench], 0, () => broken);
+      world.update(frame({ own: { ...cab, x: bench.position[0] + 30, y: 40 } }));
+      return figureFeet(world, bench.position[0], 40, 1.5);
+    };
+
+    it("keeps its sitters seated while it stands", () => {
+      expect(feet(false).some((y) => y > 0.05)).toBe(true);
+    });
+
+    it("stands its sitters on the ground once it is gone", () => {
+      const heights = feet(true);
       expect(heights.length).toBeGreaterThan(0);
       expect(heights.every((y) => Math.abs(y) < 1e-6)).toBe(true);
     });

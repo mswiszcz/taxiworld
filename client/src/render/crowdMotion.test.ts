@@ -15,6 +15,8 @@ import {
   parkMotion,
   protestMotion,
   strollMotion,
+  TURN_RATE,
+  Turns,
   type Motion,
 } from "./crowdMotion.ts";
 import { CROWD_FIGURES } from "./models/library.ts";
@@ -458,6 +460,52 @@ describe("ClipFades", () => {
       fades.apply(7, playing("idle_a", 0.4), 10);
       fades.prune(12);
       expect(fades.apply(7, playing("cheer_a", 0.1), 12).share).toBe(0);
+    });
+  });
+});
+
+describe("Turns", () => {
+  describe("when a person is first seen", () => {
+    it("faces their way at once", () => {
+      expect(new Turns().apply(7, 2, 10)).toBe(2);
+    });
+  });
+
+  describe("when the way to face jumps", () => {
+    const turning = () => {
+      const turns = new Turns();
+      turns.apply(7, 0, 10);
+      return turns;
+    };
+
+    it("turns no faster than the turn rate", () => {
+      expect(turning().apply(7, Math.PI, 10.1)).toBeCloseTo(TURN_RATE * 0.1);
+    });
+
+    it("arrives and stays", () => {
+      const turns = turning();
+      turns.apply(7, 1, 10.1);
+      expect(turns.apply(7, 1, 11)).toBeCloseTo(1);
+    });
+
+    it("turns the short way round", () => {
+      const turns = new Turns();
+      turns.apply(7, 3, 10);
+      expect(turns.apply(7, -3, 10.01)).toBeCloseTo(3 + TURN_RATE * 0.01);
+    });
+
+    it("turns each person on their own", () => {
+      const turns = turning();
+      expect(turns.apply(8, Math.PI, 10.1)).toBe(Math.PI);
+    });
+  });
+
+  describe("when a person has been out of sight", () => {
+    it("forgets them, so they return facing their way", () => {
+      const turns = new Turns();
+      turns.apply(7, 0, 10);
+      turns.prune(12);
+      expect(turns.apply(7, 2, 12)).toBe(2);
     });
   });
 });

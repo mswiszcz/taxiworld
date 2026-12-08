@@ -71,6 +71,19 @@ describe("ParkCrowd", () => {
       expect(sitters.every((p) => p.lift === BENCH_LIFT)).toBe(true);
     });
 
+    it("names each sitter's bench by its place in the item list", () => {
+      const second = new ParkCrowd([PARK], [SLIDE, BENCH], open, everyone);
+      const seats = census(second)
+        .filter((p) => p.activity === "bench")
+        .map((p) => p.seat);
+      expect(seats).toEqual([1, 1]);
+    });
+
+    it("gives nobody else a bench", () => {
+      const others = people.filter((p) => p.activity !== "bench");
+      expect(others.every((p) => p.seat === undefined)).toBe(true);
+    });
+
     it("sits lawn people on the grass", () => {
       const lawn = people.filter((p) => p.activity === "lawn");
       expect(lawn.every((p) => p.lift === 0)).toBe(true);
