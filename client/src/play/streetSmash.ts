@@ -1,4 +1,4 @@
-import type { ColorRepresentation, Vector3 } from "three";
+import type { Vector3 } from "three";
 import {
   AD_FACES,
   AD_FRAMES,
@@ -8,25 +8,24 @@ import {
   trafficBodies,
   type AdSlot,
   type CarId,
+  type SmashableKind,
 } from "@taxiworld/shared";
 import type { CrunchKind, Sound } from "../audio/sound.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { ChunkPool } from "../render/chunks.ts";
-import { PROP_BODIES, type Smasher } from "../render/propHits.ts";
-import { MOMENTUM_GAIN, type Carry, type Particles } from "../render/particles.ts";
+import type { Particles } from "../render/particles.ts";
+import type { Smasher } from "../render/propHits.ts";
 import {
   AD_BREAK_RECIPES,
   BREAK_RECIPES,
   ShatterClock,
-  chunkCount,
-  debrisColors,
   shatterAdChunks,
   shatterChunks,
-  type AdBreakKind,
+  shatterSmashableChunks,
 } from "../render/shatter.ts";
 import type { StreetLife } from "../render/streetLife.ts";
 import { isSolid } from "../render/vegetation.ts";
-import type { CabEffects, Momentum } from "../render/vfx/cabEffects.ts";
+import type { CabEffects } from "../render/vfx/cabEffects.ts";
 import { propHitKind, type BumpBody, type ComicWords } from "../render/vfx/comicWords.ts";
 
 const HEARD_WITHIN = 60;
@@ -35,42 +34,6 @@ const SMASH_SHAKE = 0.3;
 const TRAFFIC_SPEED = 11;
 const AD_CULPRIT_RANGE = 8;
 const SHARD_CAPACITY = 128;
-const AD_BURST: Record<AdBreakKind, { count: number; spread: number }> = {
-  billboard: { count: 90, spread: 13 },
-  post: { count: 30, spread: 8 },
-};
-const AD_BURST_LIFE = 1.3;
-const PROP_BURST = { spread: 6, life: 1.1 };
-const PROP_BURST_CEILING = 2;
-
-export const CRASH_DRAG = 1;
-const SPREAD_SHARE = 0.3;
-
-export interface DebrisBurst {
-  count: number;
-  spread: number;
-  life: number;
-  colors: readonly ColorRepresentation[];
-}
-
-export function crashCarry(body: Momentum | undefined): Carry {
-  return {
-    vx: (body?.vx ?? 0) * MOMENTUM_GAIN,
-    vz: -(body?.vy ?? 0) * MOMENTUM_GAIN,
-    drag: CRASH_DRAG,
-  };
-}
-
-export function debrisBurst(
-  particles: Particles,
-  at: { x: number; y: number; z: number },
-  { count, spread, life, colors }: DebrisBurst,
-  body: Momentum | undefined,
-): void {
-  const pace = Math.max(spread, Math.hypot(body?.vx ?? 0, body?.vy ?? 0) * SPREAD_SHARE);
-  particles.burst(at.x, at.y, at.z, count, colors, pace, life, 1, crashCarry(body));
-}
-
 export interface SmashingCab extends Smasher, BumpBody {}
 
 export interface MovingCab {
@@ -185,36 +148,17 @@ export class StreetSmash {
     listener: Vector3,
   ): void {
     if (slot.kind === "wall") return;
-    const { groundAt, particles, vfx } = this.deps;
+    const { groundAt, vfx } = this.deps;
     const [x, y] = slot.position;
     const base = groundAt(x, y);
     const face = AD_FACES[slot.kind];
     const reach = AD_CULPRIT_RANGE + face.width / 2;
     const culprit = nearestSmasher(smashers, x, y, reach);
-    const impact = {
-      x,
-      y,
-      base,
-      vx: culprit?.vx ?? 0,
-      vy: culprit?.vy ?? 0,
-      heading: slot.heading,
-    };
+    const impact = { x, y, base, culprit, heading: slot.heading };
     for (const shard of shatterAdChunks(slot.kind, impact, vfx, this.random)) {
       this.shards.emit([shard], groundAt(shard.x, shard.y));
     }
-    const burst = AD_BURST[slot.kind];
     const middle = base + face.elevation + face.height / 2;
-    debrisBurst(
-      particles,
-      { x, y: middle, z: -y },
-      {
-        count: Math.ceil(burst.count * vfx),
-        spread: burst.spread,
-        life: AD_BURST_LIFE,
-        colors: debrisColors(AD_BREAK_RECIPES[slot.kind].parts),
-      },
-      culprit,
-    );
     const effects = this.deps.effects();
     const { legs, setback } = AD_FRAMES[slot.kind];
     const cos = Math.cos(slot.heading);
@@ -234,30 +178,25 @@ export class StreetSmash {
   }
 
   private shatter(index: number, cab: SmashingCab, time: number, listener: Vector3): void {
-    const { streetLife, words, particles, vfx } = this.deps;
+    const { streetLife, words, vfx } = this.deps;
     const item = streetLife.items[index]!;
     if (!isSolid(item.kind)) return;
     const [x, y] = item.position;
     const base = this.bases[index]!;
     const size = streetLife.sizeOf(index);
     streetLife.setBroken(index, true);
-    const impact = { x, y, base, vx: cab.vx, vy: cab.vy };
+    const impact = { x, y, base, culprit: cab };
     this.deps.chunks.emit(shatterChunks(item.kind, impact, vfx, this.random, size), base);
-    const middle = Math.min((PROP_BODIES[item.kind].height * size) / 2, PROP_BURST_CEILING);
-    debrisBurst(
-      particles,
-      { x, y: base + middle, z: -y },
-      {
-        ...PROP_BURST,
-        count: chunkCount(item.kind, vfx),
-        colors: debrisColors(BREAK_RECIPES[item.kind].parts),
-      },
-      cab,
-    );
     this.deps.effects()?.debrisPuff(x, base + 0.4, -y, cab);
     const kind = propHitKind(item.kind);
     words.hit({ kind, seed: index, source: cab.source, own: cab.own, x, y, z: base }, time);
     this.crunch(BREAK_RECIPES[item.kind].sound, cab, x, y, listener);
+  }
+
+  shatterSmashable(kind: SmashableKind, at: Vector3, culprit: SmashingCab | undefined): void {
+    const impact = { x: at.x, y: -at.z, base: at.y, culprit };
+    const chunks = shatterSmashableChunks(kind, impact, this.deps.vfx, this.random);
+    this.deps.chunks.emit(chunks, at.y);
   }
 
   private crunch(

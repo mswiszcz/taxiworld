@@ -15,16 +15,6 @@ const GRAVITY = 14;
 const EXPIRING = 1e-6;
 const scratch = new Color();
 
-export interface Carry {
-  vx: number;
-  vz: number;
-  drag: number;
-}
-
-export const MOMENTUM_GAIN = 2;
-
-const STILL: Carry = { vx: 0, vz: 0, drag: 0 };
-
 export class Particles {
   readonly points: Points;
   private readonly positions: Float32Array;
@@ -34,7 +24,6 @@ export class Particles {
   private readonly life: Float32Array;
   private readonly maxLife: Float32Array;
   private readonly weight: Float32Array;
-  private readonly drag: Float32Array;
   private readonly geometry = new BufferGeometry();
   private readonly material: PointsMaterial;
   private cursor = 0;
@@ -53,7 +42,6 @@ export class Particles {
     this.life = new Float32Array(capacity);
     this.maxLife = new Float32Array(capacity).fill(1);
     this.weight = new Float32Array(capacity);
-    this.drag = new Float32Array(capacity);
     const position = new BufferAttribute(this.positions, 3).setUsage(DynamicDrawUsage);
     const color = new BufferAttribute(this.colors, 3).setUsage(DynamicDrawUsage);
     this.geometry.setAttribute("position", position);
@@ -86,7 +74,6 @@ export class Particles {
     color: ColorRepresentation,
     life: number,
     weight = 0,
-    drag = 0,
   ): void {
     const i = this.cursor;
     this.cursor = (this.cursor + 1) % this.capacity;
@@ -97,7 +84,6 @@ export class Particles {
     this.velocities[k] = vx;
     this.velocities[k + 1] = vy;
     this.velocities[k + 2] = vz;
-    this.drag[i] = drag;
     scratch.set(color).toArray(this.base, i * 3);
     this.life[i] = life;
     this.maxLife[i] = life;
@@ -117,7 +103,6 @@ export class Particles {
     speed: number,
     life: number,
     weight = 1,
-    carry: Carry = STILL,
   ): void {
     for (let n = 0; n < count; n++) {
       const angle = this.random() * Math.PI * 2;
@@ -127,13 +112,12 @@ export class Particles {
         x,
         y,
         z,
-        carry.vx + Math.cos(angle) * pace,
+        Math.cos(angle) * pace,
         lift * speed,
-        carry.vz + Math.sin(angle) * pace,
+        Math.sin(angle) * pace,
         colors[n % colors.length]!,
         life * (0.6 + this.random() * 0.4),
         weight,
-        carry.drag,
       );
     }
   }
@@ -154,10 +138,6 @@ export class Particles {
       }
       alive++;
       last = i;
-      const slow = Math.exp(-this.drag[i]! * dt);
-      this.velocities[k]! *= slow;
-      this.velocities[k + 1]! *= slow;
-      this.velocities[k + 2]! *= slow;
       this.velocities[k + 1]! -= GRAVITY * this.weight[i]! * dt;
       this.positions[k]! += this.velocities[k]! * dt;
       this.positions[k + 1]! += this.velocities[k + 1]! * dt;

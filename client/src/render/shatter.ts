@@ -1,7 +1,7 @@
 import { AD_FACES, type SmashableKind } from "@taxiworld/shared";
 import type { ColorRepresentation } from "three";
 import type { CrunchKind } from "../audio/sound.ts";
-import { MOMENTUM_GAIN } from "./particles.ts";
+import type { Mover } from "./crowdMood.ts";
 import { PROP_BODIES } from "./propHits.ts";
 import type { SolidKind } from "./vegetation.ts";
 
@@ -10,12 +10,9 @@ export const GROW_SECONDS = 0.6;
 
 export type ChunkDims = readonly [x: number, y: number, z: number];
 
-interface Tint {
+interface ChunkPart {
   color: string;
   share: number;
-}
-
-interface ChunkPart extends Tint {
   from: number;
   to: number;
   size: number;
@@ -323,47 +320,65 @@ export const AD_BREAK_RECIPES: Record<AdBreakKind, BreakRecipe> = {
   },
 };
 
-export const SMASHABLE_DEBRIS: Record<SmashableKind, readonly Tint[]> = {
-  stall: [
-    { color: WOOD, share: 0.3 },
-    { color: WHITE, share: 0.2 },
-    { color: RED, share: 0.2 },
-    { color: TOMATO, share: 0.1 },
-    { color: LEAF, share: 0.1 },
-    { color: YELLOW, share: 0.1 },
-  ],
-  bin: [
-    { color: CHROME, share: 0.5 },
-    { color: IRON, share: 0.3 },
-    { color: WHITE, share: 0.2 },
-  ],
-  bollard: [
-    { color: CHROME, share: 0.4 },
-    { color: IRON, share: 0.4 },
-    { color: GOLD, share: 0.2 },
-  ],
-  cone: [
-    { color: ORANGE, share: 0.6 },
-    { color: WHITE, share: 0.3 },
-    { color: CHALK, share: 0.1 },
-  ],
-  barrier: [
-    { color: RED, share: 0.45 },
-    { color: WHITE, share: 0.4 },
-    { color: IRON, share: 0.15 },
-  ],
-};
-
-const PALETTE_SLOTS = 10;
-
-export function debrisColors(tints: readonly Tint[]): string[] {
-  return tints.flatMap(({ color, share }) =>
-    Array.from({ length: Math.max(1, Math.round(share * PALETTE_SLOTS)) }, () => color),
-  );
+interface SmashableRecipe {
+  count: number;
+  height: number;
+  parts: readonly ChunkPart[];
 }
 
+export const SMASHABLE_BREAKS: Record<SmashableKind, SmashableRecipe> = {
+  stall: {
+    count: 20,
+    height: 2.4,
+    parts: [
+      { color: WOOD, share: 0.3, from: 0, to: 0.6, size: 0.3 },
+      { color: WHITE, share: 0.2, from: 0.8, to: 1, size: 0.45, dims: SHARD },
+      { color: RED, share: 0.2, from: 0.8, to: 1, size: 0.45, dims: SHARD },
+      { color: TOMATO, share: 0.1, from: 0.35, to: 0.55, size: 0.16 },
+      { color: LEAF, share: 0.1, from: 0.35, to: 0.55, size: 0.16 },
+      { color: YELLOW, share: 0.1, from: 0.35, to: 0.55, size: 0.16 },
+    ],
+  },
+  bin: {
+    count: 10,
+    height: 1,
+    parts: [
+      { color: CHROME, share: 0.5, from: 0, to: 1, size: 0.22 },
+      { color: IRON, share: 0.3, from: 0, to: 0.4, size: 0.2 },
+      { color: WHITE, share: 0.2, from: 0.6, to: 1, size: 0.14 },
+    ],
+  },
+  bollard: {
+    count: 6,
+    height: 1,
+    parts: [
+      { color: CHROME, share: 0.4, from: 0.3, to: 1, size: 0.18 },
+      { color: IRON, share: 0.4, from: 0, to: 0.6, size: 0.2 },
+      { color: GOLD, share: 0.2, from: 0.8, to: 1, size: 0.12 },
+    ],
+  },
+  cone: {
+    count: 6,
+    height: 0.7,
+    parts: [
+      { color: ORANGE, share: 0.6, from: 0, to: 1, size: 0.2 },
+      { color: WHITE, share: 0.3, from: 0.4, to: 0.8, size: 0.15 },
+      { color: CHALK, share: 0.1, from: 0, to: 0.1, size: 0.3, dims: SHARD },
+    ],
+  },
+  barrier: {
+    count: 10,
+    height: 1.1,
+    parts: [
+      { color: RED, share: 0.45, from: 0.4, to: 1, size: 0.35, dims: SHARD },
+      { color: WHITE, share: 0.4, from: 0.4, to: 1, size: 0.35, dims: SHARD },
+      { color: IRON, share: 0.15, from: 0, to: 0.5, size: 0.3, dims: BAR },
+    ],
+  },
+};
+
 export const MIN_CHUNKS = 4;
-const MAX_PUSH = 50;
+export const DEBRIS_LEAD = 5;
 
 export interface Chunk {
   x: number;
@@ -382,8 +397,7 @@ export interface Impact {
   x: number;
   y: number;
   base: number;
-  vx: number;
-  vy: number;
+  culprit?: Mover;
 }
 
 export interface AdImpact extends Impact {
@@ -396,8 +410,11 @@ interface Spread {
   heading: number;
 }
 
+const budgeted = (count: number, budget: number): number =>
+  Math.max(MIN_CHUNKS, Math.round(count * budget));
+
 export function chunkCount(kind: SolidKind, budget: number): number {
-  return Math.max(MIN_CHUNKS, Math.round(BREAK_RECIPES[kind].count * budget));
+  return budgeted(BREAK_RECIPES[kind].count, budget);
 }
 
 export function shatterChunks(
@@ -412,7 +429,7 @@ export function shatterChunks(
 }
 
 export function adChunkCount(kind: AdBreakKind, budget: number): number {
-  return Math.max(MIN_CHUNKS, Math.round(AD_BREAK_RECIPES[kind].count * budget));
+  return budgeted(AD_BREAK_RECIPES[kind].count, budget);
 }
 
 export function shatterAdChunks(
@@ -430,6 +447,28 @@ export function shatterAdChunks(
   return spray(AD_BREAK_RECIPES[kind].parts, adChunkCount(kind, budget), spread, impact, random, 1);
 }
 
+export function shatterSmashableChunks(
+  kind: SmashableKind,
+  impact: Impact,
+  budget: number,
+  random: () => number,
+): Chunk[] {
+  const { count, height, parts } = SMASHABLE_BREAKS[kind];
+  const spread = { height, halfSpan: 0, heading: 0 };
+  return spray(parts, budgeted(count, budget), spread, impact, random, 1);
+}
+
+export function debrisCarry({ x, y, culprit }: Impact): { vx: number; vy: number } {
+  if (!culprit) return { vx: 0, vy: 0 };
+  const speed = Math.hypot(culprit.vx, culprit.vy);
+  const dx = speed > 0 ? culprit.vx : x - culprit.x;
+  const dy = speed > 0 ? culprit.vy : y - culprit.y;
+  const length = Math.hypot(dx, dy);
+  if (length === 0) return { vx: 0, vy: 0 };
+  const carried = (speed + DEBRIS_LEAD) / length;
+  return { vx: dx * carried, vy: dy * carried };
+}
+
 function spray(
   parts: readonly ChunkPart[],
   count: number,
@@ -440,10 +479,7 @@ function spray(
 ): Chunk[] {
   const alongX = -Math.sin(heading);
   const alongY = Math.cos(heading);
-  const speed = Math.hypot(impact.vx, impact.vy);
-  const push = Math.min(speed, MAX_PUSH) * MOMENTUM_GAIN;
-  const dirX = speed > 0 ? impact.vx / speed : 0;
-  const dirY = speed > 0 ? impact.vy / speed : 0;
+  const carry = debrisCarry(impact);
   const chunks: Chunk[] = [];
   let cursor = 0;
   for (const part of parts) {
@@ -458,8 +494,8 @@ function spray(
         x: impact.x + Math.cos(angle) * 0.4 + alongX * along,
         y: impact.y + Math.sin(angle) * 0.4 + alongY * along,
         z: impact.base + height * band,
-        vx: dirX * push * (0.6 + random() * 0.8) + Math.cos(angle) * outward,
-        vy: dirY * push * (0.6 + random() * 0.8) + Math.sin(angle) * outward,
+        vx: carry.vx + Math.cos(angle) * outward,
+        vy: carry.vy + Math.sin(angle) * outward,
         vz: 3 + random() * 5,
         color: part.color,
         size: part.size * size * (0.7 + random() * 0.6),
