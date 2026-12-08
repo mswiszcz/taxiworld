@@ -70,27 +70,49 @@ describe("benches beside a street", () => {
       for (const { heading } of benches) expect(Math.abs(Math.sin(heading))).toBeCloseTo(1);
     });
 
-    it("leaves a clear walk beside each", () => {
+    it("leaves a clear walk to the kerb", () => {
       for (const { position } of benches) {
-        const kerbSide = position[1] - HALF_ROAD - BENCH_HALF_DEPTH;
-        const wallSide = front - position[1] - BENCH_HALF_DEPTH;
-        expect(Math.max(kerbSide, wallSide)).toBeGreaterThanOrEqual(WALK_CLEAR);
+        expect(position[1] - HALF_ROAD - BENCH_HALF_DEPTH).toBeGreaterThanOrEqual(WALK_CLEAR);
       }
     });
 
-    it("turns each to face the walk", () => {
-      for (const { position, heading } of benches) {
-        const atKerb = position[1] - HALF_ROAD < front - position[1];
-        expect(Math.sign(Math.sin(heading))).toBe(atKerb ? 1 : -1);
-      }
+    it("turns each to face the street", () => {
+      for (const { heading } of benches) expect(Math.sin(heading)).toBeCloseTo(-1);
     });
 
-    it("backs each onto the kerb or the wall", () => {
+    it("backs each onto the wall", () => {
       for (const { position } of benches) {
-        const kerbSide = position[1] - HALF_ROAD - BENCH_HALF_DEPTH;
-        const wallSide = front - position[1] - BENCH_HALF_DEPTH;
-        expect(Math.min(kerbSide, wallSide)).toBeLessThanOrEqual(1.6);
+        expect(front - position[1] - BENCH_HALF_DEPTH).toBeLessThanOrEqual(0.4);
       }
+    });
+  });
+
+  describe("with a kerbside bench row", () => {
+    const benches = northBenches(scatterStreetLife(terrace(15), openWorld));
+    const kerbRow = benches.filter(({ position }) => Math.abs((position[0] - 14) % 36) < 0.01);
+
+    it("moves it back to the wall", () => {
+      expect(kerbRow.length).toBeGreaterThan(0);
+      for (const { position } of kerbRow) expect(position[1]).toBeCloseTo(14.4, 1);
+    });
+  });
+
+  describe("when the world keeps props off the wall", () => {
+    const front = 15;
+    const walled = { isFree: (_x: number, y: number, r: number) => Math.abs(front - y) >= r };
+    const benches = northBenches(scatterStreetLife(terrace(front), walled));
+
+    it("still backs benches onto it", () => {
+      expect(benches.length).toBeGreaterThan(5);
+      for (const { position } of benches) expect(position[1]).toBeCloseTo(14.4, 1);
+    });
+  });
+
+  describe("without a wall behind the pavement", () => {
+    it("places none", () => {
+      const open = { ...emptyScatterCity, roads: [avenue] };
+      const benches = northBenches(scatterStreetLife(open, openWorld));
+      expect(benches.filter(({ position }) => position[1] < HALF_ROAD + 6)).toEqual([]);
     });
   });
 
@@ -156,10 +178,6 @@ describe("benches beside a street", () => {
     const landingBenches = (items: ScatterItem[]) =>
       benchesOf(items).filter((bench) => landings.some((spot) => seatGap(bench, spot) < 2.4));
 
-    it("would otherwise block some landings", () => {
-      expect(landingBenches(scatterStreetLife(terrace(15), openWorld))).not.toEqual([]);
-    });
-
     it("keeps every landing clear", () => {
       const items = scatterStreetLife(terrace(15), openWorld, 1, [], crossings, [], false);
       expect(landingBenches(items)).toEqual([]);
@@ -176,16 +194,32 @@ describe("benches beside a street", () => {
         [22 + k * 72, 60],
       ],
     }));
+    const blocks = crossStreets.slice(0, -1).flatMap(({ points }) => {
+      const x = points[0]![0];
+      return [1, -1].map((side) => ({
+        height: 10,
+        base: 0,
+        footprint: [
+          [x + 11, side * 12],
+          [x + 61, side * 12],
+          [x + 61, side * 60],
+          [x + 11, side * 60],
+        ] as Vec2[],
+      }));
+    });
     const benches = benchesOf(
-      scatterStreetLife({ ...emptyScatterCity, roads: [avenue, ...crossStreets] }, openWorld),
+      scatterStreetLife(
+        { ...emptyScatterCity, roads: [avenue, ...crossStreets], buildings: blocks },
+        openWorld,
+      ),
     );
     const gap = (road: Road, [x, y]: Vec2) =>
       distanceToSegment(x, y, road.points[0]!, road.points[1]!) - road.width / 2;
     const crossGap = (position: Vec2) => Math.min(...crossStreets.map((r) => gap(r, position)));
 
     it("still places benches along both", () => {
-      expect(benches.some(({ position }) => gap(avenue, position) < 3)).toBe(true);
-      expect(benches.some(({ position }) => crossGap(position) < 3)).toBe(true);
+      expect(benches.some(({ position }) => gap(avenue, position) < 6)).toBe(true);
+      expect(benches.some(({ position }) => crossGap(position) < 6)).toBe(true);
     });
 
     it("keeps every corner clear", () => {

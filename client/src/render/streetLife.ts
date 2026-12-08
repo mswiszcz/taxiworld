@@ -10,7 +10,7 @@ import {
   type Material,
   type Texture,
 } from "three";
-import { lowestGround, type FootBox } from "./groundFootprint.ts";
+import { groundFit, lowestGround, type FootBox } from "./groundFootprint.ts";
 import type { BakedModel } from "./modelBake.ts";
 import { PACK_PROP_MODELS } from "./propAtlas.ts";
 import { PropGrid } from "./propHits.ts";
@@ -29,6 +29,8 @@ const CELL_STRIDE = 0x10000;
 const UP = new Vector3(0, 1, 0);
 const FOOT_BAND = 0.15;
 const NO_FOOT: FootBox = { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
+const TILTED: ReadonlySet<string> = new Set(["bench"]);
+const tilt = new Vector3();
 
 export function footBox(geometry: BufferGeometry): FootBox {
   const position = geometry.getAttribute("position");
@@ -84,7 +86,7 @@ interface Placement {
   solid: Slot;
   glow: Slot | undefined;
   position: Vector3;
-  heading: number;
+  rotation: Quaternion;
   size: number;
   reachSq: number;
   nearGeometry: number;
@@ -164,7 +166,6 @@ export class StreetLife {
   private readonly lodSq: number;
   private readonly farSq: number;
   private readonly matrix = new Matrix4();
-  private readonly rotation = new Quaternion();
   private readonly scale = new Vector3();
 
   constructor(
@@ -208,7 +209,7 @@ export class StreetLife {
     const place = (
       kind: string,
       position: Vector3,
-      heading: number,
+      rotation: Quaternion,
       size: number,
       reachSq: number,
       farModel?: string,
@@ -224,7 +225,7 @@ export class StreetLife {
             ? undefined
             : { mesh: own.glow, instance: own.glow.addInstance(glowGeometry) },
         position,
-        heading,
+        rotation,
         size,
         reachSq,
         nearGeometry,
@@ -251,10 +252,24 @@ export class StreetLife {
         foot = footBox(models.get(item.kind)!.solid!);
         feet.set(item.kind, foot);
       }
+      const yaw = new Quaternion().setFromAxisAngle(UP, item.heading);
+      let height: number;
+      if (TILTED.has(item.kind)) {
+        const fit = groundFit(groundAt, item.position, item.heading, foot, size);
+        height = fit.height;
+        yaw.multiply(
+          new Quaternion().setFromUnitVectors(
+            UP,
+            tilt.set(-fit.slopeX, 1, -fit.slopeZ).normalize(),
+          ),
+        );
+      } else {
+        height = lowestGround(groundAt, item.position, item.heading, foot, size);
+      }
       const id = place(
         item.kind,
-        new Vector3(x, lowestGround(groundAt, item.position, item.heading, foot, size), -y),
-        item.heading,
+        new Vector3(x, height, -y),
+        yaw,
         size,
         NEAR_ONLY.has(item.kind) ? this.lodSq : this.radiusSq,
         farModelName(item.kind),
@@ -270,7 +285,8 @@ export class StreetLife {
       base,
       heading,
     } of fixed) {
-      this.setGrowth(place(kind, new Vector3(x, base, -y), heading, 1, this.radiusSq), 1);
+      const yaw = new Quaternion().setFromAxisAngle(UP, heading);
+      this.setGrowth(place(kind, new Vector3(x, base, -y), yaw, 1, this.radiusSq), 1);
     }
     this.grid = new PropGrid(usable, groundAt, (index) => this.sizeOf(index));
     for (const { solid, glow } of [props, pack]) {
@@ -302,12 +318,8 @@ export class StreetLife {
   }
 
   setGrowth(id: number, growth: number): void {
-    const { solid, glow, position, heading, size } = this.placements[id]!;
-    this.matrix.compose(
-      position,
-      this.rotation.setFromAxisAngle(UP, heading),
-      this.scale.setScalar(size * growth),
-    );
+    const { solid, glow, position, rotation, size } = this.placements[id]!;
+    this.matrix.compose(position, rotation, this.scale.setScalar(size * growth));
     solid.mesh.setMatrixAt(solid.instance, this.matrix);
     glow?.mesh.setMatrixAt(glow.instance, this.matrix);
   }

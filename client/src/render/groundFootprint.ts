@@ -81,3 +81,37 @@ export function lowestGround(
   }
   return low;
 }
+
+export interface GroundFit {
+  height: number;
+  slopeX: number;
+  slopeZ: number;
+}
+
+const MAX_SLOPE = 0.3;
+
+const clampSlope = (slope: number): number => Math.max(-MAX_SLOPE, Math.min(MAX_SLOPE, slope));
+
+export function groundFit(
+  groundAt: (x: number, y: number) => number,
+  [x, y]: Vec2,
+  heading: number,
+  { minX, maxX, minZ, maxZ }: FootBox,
+  size: number,
+): GroundFit {
+  const cos = Math.cos(heading) * size;
+  const sin = Math.sin(heading) * size;
+  const at = (lx: number, lz: number) => groundAt(x + lx * cos + lz * sin, y + lx * sin - lz * cos);
+  const [a, b, c, d] = [at(minX, minZ), at(maxX, minZ), at(minX, maxZ), at(maxX, maxZ)];
+  const spanX = (maxX - minX) * size;
+  const spanZ = (maxZ - minZ) * size;
+  const slopeX = spanX > 0 ? clampSlope((b + d - a - c) / (2 * spanX)) : 0;
+  const slopeZ = spanZ > 0 ? clampSlope((c + d - a - b) / (2 * spanZ)) : 0;
+  const middleX = ((minX + maxX) / 2) * size;
+  const middleZ = ((minZ + maxZ) / 2) * size;
+  return {
+    height: (a + b + c + d) / 4 - slopeX * middleX - slopeZ * middleZ,
+    slopeX,
+    slopeZ,
+  };
+}

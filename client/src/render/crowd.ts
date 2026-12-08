@@ -1,5 +1,5 @@
 import type { Road, RoadKind } from "@taxiworld/shared";
-import { JUNCTION_MARGIN, ZEBRA_LENGTH, findJunctions } from "./streetMarkings.ts";
+import { JUNCTION_MARGIN, ZEBRA_LENGTH, findJunctions, hasZebra } from "./streetMarkings.ts";
 
 export interface CrowdMember {
   id: number;
@@ -154,8 +154,8 @@ export class CrowdSpots {
         const mouths: number[] = [];
         const start = junctions.get(`${ax},${ay}`);
         const end = junctions.get(`${bx},${by}`);
-        if (start) mouths.push(start.clearance + ZEBRA_CENTRE);
-        if (end) mouths.push(length - end.clearance - ZEBRA_CENTRE);
+        if (start && hasZebra(start)) mouths.push(start.clearance + ZEBRA_CENTRE);
+        if (end && hasZebra(end)) mouths.push(length - end.clearance - ZEBRA_CENTRE);
         this.register({
           ax,
           ay,

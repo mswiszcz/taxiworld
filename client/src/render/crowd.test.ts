@@ -270,6 +270,33 @@ describe("CrowdSpots", () => {
     });
   });
 
+  describe("with junction crossings", () => {
+    const crossroads = (x: number) => [
+      road([
+        [x - 200, 0],
+        [x, 0],
+        [x + 200, 0],
+      ]),
+      road([
+        [x, -200],
+        [x, 0],
+        [x, 200],
+      ]),
+    ];
+    const crossings = (x: number) => {
+      const crowd = new CrowdSpots(crossroads(x), open, everyone);
+      return crowd.lane(0, 1, 0, 150)!.crossings;
+    };
+
+    it("crosses where a zebra is painted", () => {
+      expect(crossings(0)).toHaveLength(1);
+    });
+
+    it("never crosses where none is painted", () => {
+      expect(crossings(10)).toEqual([]);
+    });
+  });
+
   describe("when a spot lands on another road", () => {
     it("skips it", () => {
       const roads = [

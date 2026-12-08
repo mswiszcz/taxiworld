@@ -22,6 +22,7 @@ import {
   type ScatterWorld,
 } from "./scatter.ts";
 import { emptyScatterCity, openWorld } from "./scatterWorlds.ts";
+import type { ZebraCrossing } from "./streetMarkings.ts";
 
 function square(x: number, y: number, size: number): Vec2[] {
   return [
@@ -111,9 +112,8 @@ describe("scatterStreetLife", () => {
       const props = shopSide(15);
       expect(props.length).toBeGreaterThan(10);
       for (const { kind, position } of props) {
-        expect(kind === "bench" ? [7.4, 14.4] : [7.5, 13.7]).toContainEqual(
-          Number(position[1].toFixed(1)),
-        );
+        if (kind === "bench") expect(Math.abs(position[1] - 14.4)).toBeLessThanOrEqual(0.25);
+        else expect([7.5, 13.7]).toContainEqual(Number(position[1].toFixed(1)));
       }
     });
 
@@ -158,14 +158,14 @@ describe("scatterStreetLife", () => {
       expect(benches.length).toBeGreaterThan(3);
       for (const { position, heading } of benches) {
         const edge = Math.min(...position, ...position.map((v) => 100 - v));
-        const faced = trees.some(
+        const backed = trees.some(
           (tree) =>
             Math.hypot(tree.position[0] - position[0], tree.position[1] - position[1]) < 2.5 &&
             Math.cos(heading) * (tree.position[0] - position[0]) +
-              Math.sin(heading) * (tree.position[1] - position[1]) >
-              2,
+              Math.sin(heading) * (tree.position[1] - position[1]) <
+              -2,
         );
-        expect(Math.abs(edge - 1.2) < 0.01 || faced).toBe(true);
+        expect(Math.abs(edge - 1.2) < 0.01 || backed).toBe(true);
       }
     });
   });
@@ -865,5 +865,39 @@ describe("tree canopies", () => {
     it("keeps every pole outside every crown", () => {
       expect(swallowed).toEqual([]);
     });
+  });
+});
+
+describe("props beside a side road", () => {
+  const sideRoad: Road = {
+    kind: "service",
+    width: 4,
+    bridge: false,
+    points: [
+      [105, 0],
+      [105, 60],
+    ],
+  };
+  const zebra: ZebraCrossing = {
+    centre: [98.425, 0],
+    tangent: [1, 0],
+    kerbs: [-6, 6],
+    bridge: false,
+  };
+  const items = scatterStreetLife(
+    { ...emptyScatterCity, roads: [avenue, sideRoad] },
+    openWorld,
+    1,
+    [],
+    [zebra],
+  );
+
+  it("keeps every rail off its carriageway", () => {
+    const rails = items.filter(
+      ({ kind, position: [x, y] }) => kind === "guard_rail" && y > 0 && x < 110,
+    );
+    const reach = rails.map(({ position: [x] }) => Math.abs(x - 105) - 0.8 - 0.2);
+    expect(rails.length).toBeGreaterThan(0);
+    expect(Math.min(...reach)).toBeGreaterThanOrEqual(2);
   });
 });

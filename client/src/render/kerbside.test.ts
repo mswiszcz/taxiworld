@@ -56,7 +56,7 @@ describe("kerbside", () => {
       expect(Math.hypot(x - 100, y)).toBeLessThanOrEqual(6.2 + 1e-9);
     });
 
-    it("stays put beside another road", () => {
+    it("keeps to the road edge beside another", () => {
       const cross = [
         road(),
         road({
@@ -72,7 +72,9 @@ describe("kerbside", () => {
           ],
         }),
       ];
-      expect(kerbside([100, 0], cross, open, 0)).toEqual([100, 0]);
+      const [x, y] = kerbside([100, 0], cross, open, 0);
+      expect(x).toBeCloseTo(100);
+      expect(Math.abs(y)).toBeCloseTo(4.5);
     });
 
     it("stays within the pickup radius", () => {
@@ -89,8 +91,35 @@ describe("kerbside", () => {
   });
 
   describe("with a road wider than 14 m", () => {
-    it("stays put", () => {
-      expect(kerbside([100, 0], [road({ width: 15 })], open, 0)).toEqual([100, 0]);
+    it("moves to the pavement", () => {
+      const [x, y] = kerbside([100, 0], [road({ width: 15 })], open, 0);
+      expect(Math.abs(y)).toBeGreaterThan(7.5);
+      expect(Math.hypot(x - 100, y)).toBeLessThanOrEqual(PICKUP_RADIUS);
+    });
+  });
+
+  describe("with the pavement out of reach", () => {
+    it("keeps within the pickup radius", () => {
+      const [x, y] = kerbside([100, 0], [road({ width: 24 })], open, 0);
+      expect(x).toBeCloseTo(100);
+      expect(Math.abs(y)).toBeCloseTo(8.5);
+    });
+  });
+
+  describe("without a clear kerb on either side", () => {
+    it("finds pavement round the corner", () => {
+      const side = road({
+        width: 6,
+        points: [
+          [104, 0],
+          [104, 100],
+        ],
+      });
+      const wall = (x: number, y: number) => x >= 108 || x <= 100 || y < 0;
+      const [x, y] = kerbside([102, 3], [road(), side], (cx, cy) => !wall(cx, cy), 0);
+      expect(x).toBeGreaterThan(100);
+      expect(x).toBeLessThan(108);
+      expect(y).toBeGreaterThan(5);
     });
   });
 

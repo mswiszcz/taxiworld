@@ -49,7 +49,8 @@ import { findJunctions, type Junction, type ZebraCrossing } from "./streetMarkin
 import { junctionPatches } from "./junctionPatches.ts";
 import { type FilledGap, findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
 import { snapRoadEndpoints } from "./roadSnap.ts";
-import { NEAR_ONLY, instanceSize } from "./vegetation.ts";
+import { NEAR_ONLY, instanceSize, isSolid } from "./vegetation.ts";
+import { PROP_BODIES } from "./propHits.ts";
 import { dressForecourts, dressPlazaIslands, type ForecourtSite } from "./forecourts.ts";
 
 export const SCATTER_KINDS = [
@@ -109,6 +110,13 @@ export interface ScatterItem {
   heading: number;
   signal?: SignalPlan;
 }
+
+interface Seat {
+  position: Vec2;
+  heading: number;
+}
+
+type SeatMode = "anchored" | "fixed" | "snapped";
 
 export interface ScatterWorld {
   isFree(x: number, y: number, radius: number): boolean;
@@ -251,7 +259,14 @@ const groundShape = (kind: ScatterKind, position: Vec2, heading: number): Ground
     ? rail(position, heading)
     : kind === "scaffold"
       ? span(position, heading + Math.PI / 2, SCAFFOLD_HALF_LENGTH, SCAFFOLD_HALF_DEPTH)
-      : disc(position, TRUNK_FOOTPRINT[kind] ?? RADIUS[kind]);
+      : kind === "bench"
+        ? span(position, heading - Math.PI / 2, BENCH_HALF_LENGTH, BENCH_HALF_DEPTH)
+        : disc(position, TRUNK_FOOTPRINT[kind] ?? RADIUS[kind]);
+
+const bodyShape = (kind: ScatterKind, position: Vec2, heading: number): GroundShape =>
+  kind === "bench" || kind === "guard_rail" || kind === "scaffold" || !isSolid(kind)
+    ? groundShape(kind, position, heading)
+    : disc(position, PROP_BODIES[kind].hitRadius);
 
 export const standOff = (kind: ScatterKind): number =>
   ROAD_CLEARANCE[kind] + RADIUS[kind] * 0.5 + 0.05;
@@ -568,7 +583,7 @@ export const WALK_CLEAR = 1.8;
 const BENCH_STREET_REACH = 10;
 const BENCH_WALL_GAP = BENCH_HALF_DEPTH + 0.15;
 const WALL_BACK = 0.6;
-const KERB_STRIP = 1.6;
+const WALL_REFINE = 5;
 const CORNER_REACH = 6;
 const CORNER_TURN = 0.7;
 const DOOR_CLEAR = 1.6;
@@ -629,6 +644,7 @@ class Placer implements FurnitureSite, DressingSite, ForecourtSite {
   private readonly items: ScatterItem[] = [];
   private readonly occupied = new SpatialGrid<ScatterItem>(16);
   private readonly roads = new SpatialGrid<[Vec2, Vec2, number, Road]>(32);
+  private readonly widestHalf: number;
   private readonly filledGaps: SpatialGrid<FilledGap>;
   private readonly footprints: FootprintIndex;
   private readonly junctions: FootprintIndex;
@@ -696,6 +712,7 @@ class Placer implements FurnitureSite, DressingSite, ForecourtSite {
       city.roads,
       (x, y) => this.footprints.containing(x, y).length > 0,
     );
+    this.widestHalf = Math.max(0, ...snappedRoads.map((road) => road.width / 2));
     for (const road of snappedRoads) {
       const line = dedupe(road.points);
       for (let i = 1; i < line.length; i++) {
@@ -808,20 +825,12 @@ class Placer implements FurnitureSite, DressingSite, ForecourtSite {
   ): boolean {
     const seated = pieces.map(({ kind, position, heading }) => ({
       kind,
-      position,
-      heading: this.seat(kind, position, heading, anchored),
+      seat: this.seat(kind, position, heading, anchored ? "anchored" : "fixed"),
     }));
-    if (
-      !seated.every(
-        ({ kind, position, heading }) =>
-          heading !== undefined && this.fits(kind, position, heading),
-      )
-    ) {
+    if (!seated.every(({ kind, seat }) => seat && this.fits(kind, seat.position, seat.heading))) {
       return false;
     }
-    for (const { kind, position, heading } of seated) {
-      this.insert({ kind, position, heading: heading! });
-    }
+    for (const { kind, seat } of seated) this.insert({ kind, ...seat! });
     return true;
   }
 
@@ -894,9 +903,9 @@ class Placer implements FurnitureSite, DressingSite, ForecourtSite {
   }
 
   place(kind: ScatterKind, position: Vec2, wanted: number, signal?: SignalPlan): boolean {
-    const heading = this.seat(kind, position, wanted);
-    if (heading === undefined || !this.fits(kind, position, heading)) return false;
-    this.insert(signal ? { kind, position, heading, signal } : { kind, position, heading });
+    const seat = this.seat(kind, position, wanted, "snapped");
+    if (!seat || !this.fits(kind, seat.position, seat.heading)) return false;
+    this.insert(signal ? { kind, ...seat, signal } : { kind, ...seat });
     return true;
   }
 
@@ -939,24 +948,28 @@ class Placer implements FurnitureSite, DressingSite, ForecourtSite {
     kind: ScatterKind,
     position: Vec2,
     heading: number,
-    anchored = false,
-  ): number | undefined {
-    if (kind !== "bench") return heading;
-    return anchored ? this.benchClear(position, heading) : this.benchHeading(position, heading);
+    mode: SeatMode,
+  ): Seat | undefined {
+    if (kind !== "bench") return { position, heading };
+    return mode === "anchored"
+      ? this.benchClear({ position, heading })
+      : this.benchSeat(position, heading, mode === "snapped");
   }
 
-  private benchHeading(position: Vec2, wanted: number): number | undefined {
+  private benchSeat(position: Vec2, wanted: number, snapped: boolean): Seat | undefined {
     const [x, y] = position;
     const street = this.nearestStreet(x, y);
-    const heading = !street || this.onGrounds(x, y) ? wanted : this.pavementBench(position, street);
-    if (heading === undefined || (street && this.atCorner(x, y, street))) return undefined;
-    return this.benchClear(position, heading);
+    if (!street || this.onGrounds(x, y)) return this.benchClear({ position, heading: wanted });
+    const seat = this.pavementBench(position, street, snapped);
+    if (!seat || this.atCorner(seat.position[0], seat.position[1], street)) return undefined;
+    return this.benchClear(seat);
   }
 
-  private benchClear(position: Vec2, heading: number): number | undefined {
-    const seat = span(position, heading - Math.PI / 2, BENCH_HALF_LENGTH, BENCH_HALF_DEPTH);
-    if (this.onWalkway(seat)) return undefined;
-    return this.shopDoorAt(position, seat) ? undefined : heading;
+  private benchClear(seat: Seat): Seat | undefined {
+    const { position, heading } = seat;
+    const shape = span(position, heading - Math.PI / 2, BENCH_HALF_LENGTH, BENCH_HALF_DEPTH);
+    if (this.onWalkway(shape)) return undefined;
+    return this.shopDoorAt(position, shape) ? undefined : seat;
   }
 
   private onWalkway(shape: GroundShape): boolean {
@@ -998,16 +1011,30 @@ class Placer implements FurnitureSite, DressingSite, ForecourtSite {
     return best?.at;
   }
 
-  private pavementBench([x, y]: Vec2, street: Street): number | undefined {
+  private pavementBench([x, y]: Vec2, street: Street, snapped: boolean): Seat | undefined {
     const [nx, ny] = street.normal;
-    const kerbGap = street.edge - BENCH_HALF_DEPTH;
-    const wall = this.pavementDepth(x, y, nx, ny) - PAVEMENT_PROBE;
-    const wallGap = wall - BENCH_HALF_DEPTH;
-    if (wall < PAVEMENT_REACH - PAVEMENT_PROBE && wallGap <= WALL_BACK && kerbGap >= WALK_CLEAR) {
-      return Math.atan2(-ny, -nx);
+    const pavement = this.backWall(x - nx * street.edge, y - ny * street.edge, nx, ny);
+    if (pavement === undefined || pavement < SHOPFRONT_MIN) return undefined;
+    const wall = pavement - street.edge;
+    const shift = snapped ? wall - BENCH_WALL_GAP : 0;
+    if (wall - shift - BENCH_HALF_DEPTH > WALL_BACK) return undefined;
+    if (street.edge + shift - BENCH_HALF_DEPTH < WALK_CLEAR) return undefined;
+    return { position: [x + nx * shift, y + ny * shift], heading: Math.atan2(-ny, -nx) };
+  }
+
+  private backWall(x: number, y: number, nx: number, ny: number): number | undefined {
+    const solid = (d: number) =>
+      this.footprints.containing(x + nx * d, y + ny * d).length > 0 ||
+      this.world.isWater?.(x + nx * d, y + ny * d) === true;
+    const depth = this.pavementDepth(x, y, nx, ny);
+    if (depth >= PAVEMENT_REACH || !solid(depth)) return undefined;
+    let [open, wall] = [depth - PAVEMENT_PROBE, depth];
+    for (let i = 0; i < WALL_REFINE; i++) {
+      const mid = (open + wall) / 2;
+      if (solid(mid)) wall = mid;
+      else open = mid;
     }
-    if (kerbGap <= KERB_STRIP && wallGap >= WALK_CLEAR) return Math.atan2(ny, nx);
-    return undefined;
+    return open;
   }
 
   private nearestStreet(x: number, y: number): Street | undefined {
@@ -1078,9 +1105,12 @@ class Placer implements FurnitureSite, DressingSite, ForecourtSite {
         ? RAIL_SIDE_CLEARANCE
         : kind === "scaffold"
           ? SCAFFOLD_FREE_RADIUS
-          : RADIUS[kind];
+          : kind === "bench"
+            ? BENCH_HALF_DEPTH
+            : RADIUS[kind];
     const walkable = DRESSING.has(kind);
     if (!this.clearOfRoads(x, y, ROAD_CLEARANCE[kind] + RADIUS[kind] * 0.5, walkable)) return false;
+    if (this.onCarriageway(bodyShape(kind, position, heading))) return false;
     if (insideFilledGap(x, y, this.filledGaps, radius + 0.4)) return false;
     if (this.inNarrowMedian(x, y)) return false;
     if (this.footprints.containing(x, y).length > 0) return false;
@@ -1193,6 +1223,16 @@ class Placer implements FurnitureSite, DressingSite, ForecourtSite {
       if (distanceToSegment(x, y, a, b) < reach + clearance) return false;
     }
     return true;
+  }
+
+  private onCarriageway(shape: GroundShape): boolean {
+    const [x, y] = shape.from;
+    const reach = Math.hypot(shape.to[0] - x, shape.to[1] - y) + shape.radius + this.widestHalf;
+    for (const [a, b, half, road] of this.roads.near(x, y, reach)) {
+      if (road.kind === "pedestrian" || road.bridge) continue;
+      if (shapeGap(shape, { from: a, to: b, radius: 0 }) < half + shape.radius) return true;
+    }
+    return false;
   }
 
   private onShortcut(shape: GroundShape, [x, y]: Vec2, reach: number): boolean {
