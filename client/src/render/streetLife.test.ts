@@ -111,14 +111,21 @@ describe("StreetLife", () => {
       });
     };
 
-    it("never lets a foot float", () => {
+    it("stands every foot on the ground", () => {
       for (let id = 0; id < benches.length; id++) {
-        for (const lift of feet(id)) expect(lift).toBeLessThanOrEqual(1e-6);
+        for (const lift of feet(id)) expect(lift).toBeCloseTo(0, 5);
       }
     });
+  });
 
-    it("stands each on its lowest foot", () => {
-      for (let id = 0; id < benches.length; id++) expect(Math.max(...feet(id))).toBeCloseTo(0, 6);
+  describe("with a bench across a kerb step", () => {
+    const step = (x: number) => (x > 0 ? 2 : 0);
+    const { solid } = build([{ kind: "bench", position: [0, 0], heading: 0 }], 80, 300, step);
+    const matrix = solid.getMatrixAt(0, new Matrix4());
+    const up = new Vector3(0, 1, 0).transformDirection(matrix);
+
+    it("leans no more than the slope cap", () => {
+      expect(up.angleTo(new Vector3(0, 1, 0))).toBeLessThanOrEqual(Math.atan(0.3) + 1e-6);
     });
   });
 
