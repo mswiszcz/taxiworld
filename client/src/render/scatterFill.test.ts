@@ -144,17 +144,25 @@ describe("open ground beside a street", () => {
       expect(ofKinds(near, TREES).length).toBeGreaterThan(10);
     });
 
-    it("sets benches facing a tree", () => {
+    it("backs benches onto a tree", () => {
       const trees = ofKinds(islands(items), TREES);
-      const facing = ofKinds(islands(items), ["bench"]).filter(({ position, heading }) =>
+      const benches = ofKinds(islands(items), ["bench"]);
+      const backed = benches.filter(({ position, heading }) =>
         trees.some(
           (tree) =>
             Math.abs(tree.position[0] - position[0]) < 0.01 &&
             Math.abs(Math.abs(tree.position[1] - position[1]) - 2.4) < 0.01 &&
-            Math.sign(Math.sin(heading)) === Math.sign(tree.position[1] - position[1]),
+            Math.sign(Math.sin(heading)) === -Math.sign(tree.position[1] - position[1]),
         ),
       );
-      expect(facing.length).toBeGreaterThan(10);
+      expect(backed.length).toBeGreaterThan(10);
+      expect(backed).toEqual(benches);
+    });
+
+    it("faces every island bench to the street", () => {
+      for (const { position, heading } of ofKinds(islands(items), ["bench"])) {
+        expect(Math.sign(Math.sin(heading))).toBe(-Math.sign(position[1]));
+      }
     });
 
     it("lights the islands", () => {

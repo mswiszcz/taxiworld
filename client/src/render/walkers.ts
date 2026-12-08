@@ -56,17 +56,20 @@ export interface Placement extends Point {
   yaw: number;
 }
 
-export const JAYWALK_SHARE = 1 / 20;
+export const JAYWALK_SHARE = 1 / 40;
 export const RUN_SHARE = 0.1;
 const BODY_RADIUS = (FIGURE_WIDTH * FIGURE_SCALE) / 2;
 const DISC_GAP = 0.1;
 const STUCK_SECONDS = 3;
-const CAR_CLEARANCE = 14;
+const CAR_CLEARANCE = 25;
+const CLEAR_SECONDS = 6;
+const LOOK_WAIT = 1.5;
+const LOOK_WAIT_SPAN = 2;
 export const HURRY_SPEED = 2.4;
 const HURRY_FACTOR = 2;
 const CROSS_CHECK_SECONDS = 0.25;
 const CROSS_WARNING_SECONDS = 2;
-const GIVE_UP_SECONDS = 12;
+const GIVE_UP_SECONDS = 30;
 const QUEUE_LIMIT = 2;
 const KERB_TOLERANCE = 0.05;
 
@@ -90,7 +93,7 @@ const FOLLOW_GAP = 0.5;
 const ONCOMING_SPEED = 0.2;
 const STALL_SHARE = 0.25;
 const PAUSE_CHANCE = 0.3;
-const CROSS_CHANCE = 0.15;
+const CROSS_CHANCE = 0.08;
 const TURN_CHANCE = 0.25;
 const PAUSE_MIN = 1;
 const PAUSE_SPAN = 3;
@@ -341,7 +344,12 @@ export class Walkers {
         return;
       case "wait":
         if (this.makeWay(walker, dt)) return;
-        if (!this.carNear(walker, threats) && this.crossingClear(walker)) {
+        walker.timer += dt;
+        if (
+          walker.timer >= LOOK_WAIT + this.random(walker, 7) * LOOK_WAIT_SPAN &&
+          !this.carNear(walker, threats) &&
+          this.crossingClear(walker)
+        ) {
           walker.across = this.offset(walker);
           walker.goal = this.kerbGoal(walker);
           walker.phase = "cross";
@@ -351,7 +359,6 @@ export class Walkers {
           walker.hurry = false;
           return;
         }
-        walker.timer += dt;
         if (walker.timer < GIVE_UP_SECONDS) return;
         walker.heading = false;
         walker.dir = walker.dir === 1 ? -1 : 1;
@@ -608,12 +615,16 @@ export class Walkers {
   }
 
   private carNear(walker: Walker, threats: readonly Mover[]): boolean {
-    const centre = this.crowd.point(walker.lane.segment, walker.crossAt, 0, this.centre);
-    return threats.some(
-      (car) =>
-        Math.hypot(car.vx, car.vy) >= MOVING_SPEED &&
-        Math.hypot(car.x - centre.x, car.y - centre.y) < CAR_CLEARANCE,
-    );
+    const { segment, out } = walker.lane;
+    for (const offset of [-out, 0, out]) {
+      const at = this.crowd.point(segment, walker.crossAt, offset, this.centre);
+      for (const car of threats) {
+        if (Math.hypot(car.vx, car.vy) < MOVING_SPEED) continue;
+        if (Math.hypot(car.x - at.x, car.y - at.y) < CAR_CLEARANCE) return true;
+        if (impactSeconds(at.x, at.y, car) < CLEAR_SECONDS) return true;
+      }
+    }
+    return false;
   }
 
   private carComing(walker: Walker, threats: readonly Mover[]): boolean {

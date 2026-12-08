@@ -29,7 +29,6 @@ const KEEP = 0.8;
 const PLAZA_KEEP = 0.7;
 const SALT = 91;
 const CAFE_REACH = 18;
-const HALF_TURN = Math.PI;
 const QUARTER_TURN = Math.PI / 2;
 export const NOOK_PITCH = 20;
 export const NOOK_WALK = 1.5;
@@ -42,8 +41,7 @@ const DEPTH_PROBE = 0.25;
 
 const treeIsland = (tree: ScatterKind): Piece[] => [
   { kind: tree, along: 0, out: 0, turn: 0 },
-  { kind: "bench", along: 0, out: -2.4, turn: HALF_TURN },
-  { kind: "bench", along: 0, out: 2.4, turn: 0 },
+  { kind: "bench", along: 0, out: -2.4, turn: 0 },
   { kind: "lamp_post", along: 4.4, out: 0, turn: 0 },
 ];
 

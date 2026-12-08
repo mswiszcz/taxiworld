@@ -1,8 +1,9 @@
-import { BOT_ROAD_KINDS, type Road, type Vec2 } from "@taxiworld/shared";
+import { BOT_ROAD_KINDS, PICKUP_RADIUS, type Road, type Vec2 } from "@taxiworld/shared";
 import { closestPointOnSegment, distanceToSegment } from "./cityMath.ts";
 
 export const KERB_STEP = 1.2;
-const MAX_ROAD_WIDTH = 14;
+const KERB_REACH = PICKUP_RADIUS - 0.5;
+const RING_STEP = 0.5;
 const JUNCTION_BEARINGS = 16;
 
 interface Nearest {
@@ -53,25 +54,43 @@ export function kerbside(
   seed: number,
 ): Vec2 {
   const [x, y] = stop;
+  if (!onAnyRoad(x, y, roads)) return stop;
+  const standable = (cx: number, cy: number) => isClear(cx, cy) && !onAnyRoad(cx, cy, roads);
   const near = nearestSegment(x, y, roads);
-  if (!near) return stop;
+  if (near) {
+    const offset = near.road.width / 2 + KERB_STEP;
+    for (const side of seed % 2 === 0 ? [1, -1] : [-1, 1]) {
+      const cx = near.px + near.nx * offset * side;
+      const cy = near.py + near.ny * offset * side;
+      if (Math.hypot(cx - x, cy - y) <= KERB_REACH && standable(cx, cy)) return [cx, cy];
+    }
+  }
+  for (let reach = KERB_STEP; reach <= KERB_REACH; reach += RING_STEP) {
+    for (let k = 0; k < JUNCTION_BEARINGS; k++) {
+      const angle = ((k + seed) / JUNCTION_BEARINGS) * Math.PI * 2;
+      const cx = x + Math.cos(angle) * reach;
+      const cy = y + Math.sin(angle) * reach;
+      if (standable(cx, cy)) return [cx, cy];
+    }
+  }
+  return near ? (roadEdge(stop, near, isClear, seed) ?? stop) : stop;
+}
+
+function roadEdge(
+  [x, y]: Vec2,
+  near: Nearest,
+  isClear: (x: number, y: number) => boolean,
+  seed: number,
+): Vec2 | undefined {
   const half = near.road.width / 2;
-  if (near.distance > half || near.road.width > MAX_ROAD_WIDTH) return stop;
-  const offset = half + KERB_STEP;
-  const sides = seed % 2 === 0 ? [1, -1] : [-1, 1];
-  for (const side of sides) {
-    const cx = near.px + near.nx * offset * side;
-    const cy = near.py + near.ny * offset * side;
-    if (Math.hypot(cx - x, cy - y) > offset) continue;
-    if (isClear(cx, cy) && !onAnyRoad(cx, cy, roads)) return [cx, cy];
+  for (let inset = RING_STEP; inset < half; inset += RING_STEP) {
+    for (const side of seed % 2 === 0 ? [1, -1] : [-1, 1]) {
+      const cx = near.px + near.nx * (half - inset) * side;
+      const cy = near.py + near.ny * (half - inset) * side;
+      if (Math.hypot(cx - x, cy - y) <= KERB_REACH && isClear(cx, cy)) return [cx, cy];
+    }
   }
-  for (let k = 0; k < JUNCTION_BEARINGS; k++) {
-    const angle = ((k + seed) / JUNCTION_BEARINGS) * Math.PI * 2;
-    const cx = x + Math.cos(angle) * offset;
-    const cy = y + Math.sin(angle) * offset;
-    if (isClear(cx, cy) && !onAnyRoad(cx, cy, roads)) return [cx, cy];
-  }
-  return stop;
+  return undefined;
 }
 
 export function kerbGroup(
