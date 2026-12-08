@@ -74,6 +74,7 @@ describe("motionRows", () => {
       expect(rows.a).toBe(12 + 8);
       expect(rows.b).toBe(12 + 9);
       expect(rows.mix).toBeCloseTo(0.5);
+      expect(rows.share).toBe(0);
     });
 
     it("wraps a loop onto its first frame", () => {
@@ -113,19 +114,35 @@ describe("motionRows", () => {
       share: 0.3,
     });
 
-    it("takes the nearest frame of each", () => {
+    it("mixes the two frames around the first", () => {
       const rows = motionRows(TABLE, blended);
-      expect(rows.a).toBe(12 + 4);
-      expect(rows.b).toBe(6);
+      expect([rows.a, rows.b]).toEqual([12 + 4, 12 + 5]);
+      expect(rows.mix).toBeCloseTo(0.16);
     });
 
-    it("mixes by the share of the second", () => {
-      expect(motionRows(TABLE, blended).mix).toBeCloseTo(0.3);
+    it("mixes the two frames around the second", () => {
+      const rows = motionRows(TABLE, blended);
+      expect([rows.otherA, rows.otherB]).toEqual([6, 7]);
+      expect(rows.otherMix).toBeCloseTo(0);
     });
 
-    it("rounds a loop's last frame up to its first", () => {
+    it("shares by the weight of the second", () => {
+      expect(motionRows(TABLE, blended).share).toBeCloseTo(0.3);
+    });
+
+    it("wraps the first loop onto its first frame", () => {
       const rows = motionRows(TABLE, { ...blended, phase: 0.99 });
-      expect(rows.a).toBe(12);
+      expect([rows.a, rows.b]).toEqual([12 + 15, 12]);
+    });
+  });
+
+  describe("with the second clip at full weight", () => {
+    it("plays the second alone", () => {
+      const rows = motionRows(
+        TABLE,
+        motion({ clip: "walk_a", phase: 0.26, other: "idle_a", otherPhase: 0.5, share: 1 }),
+      );
+      expect([rows.a, rows.b, rows.share]).toEqual([6, 7, 0]);
     });
   });
 
@@ -278,7 +295,9 @@ describe("parkMotion", () => {
     ["dance", 0, "dance_twist"],
     ["dance", 1, "dance_break"],
     ["chat", 1, "chat_b"],
-    ["idle", 1, "idle_b"],
+    ["play", 0, "cheer_a"],
+    ["play", 1, "chat_b"],
+    ["play", 2, "idle_a"],
   ] as const)("plays %s person %i as %s", (activity, look, clip) => {
     expect(at(activity, look).clip).toBe(clip);
   });

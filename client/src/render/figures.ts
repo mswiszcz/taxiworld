@@ -1,7 +1,7 @@
 import { Matrix4, Quaternion, Vector3, type BufferGeometry, type Object3D } from "three";
 import { FIGURE_SCALE } from "./crowd.ts";
 import { motionRows, type ClipTable, type Motion } from "./crowdMotion.ts";
-import { InstanceLayer, type PoseRows, type ZoneColours } from "./instanceLayer.ts";
+import { InstanceLayer, restRows, type PoseRows, type ZoneColours } from "./instanceLayer.ts";
 import { crowdDepthMaterial, crowdMaterial } from "./models/crowdMaterial.ts";
 import { crowdRig } from "./models/crowdRig.ts";
 import {
@@ -68,7 +68,7 @@ export class Figures {
   private readonly rotation = new Quaternion();
   private readonly size = new Vector3().setScalar(FIGURE_SCALE);
   private readonly colours: ZoneColours = { skin: 0, hair: 0, top: 0, bottom: 0 };
-  private readonly rows: PoseRows = { a: 0, b: 0, mix: 0 };
+  private readonly rows: PoseRows = restRows();
 
   constructor(parent: Object3D) {
     this.variants = Array.from({ length: PEDESTRIAN_VARIANTS }, (_, variant) => {

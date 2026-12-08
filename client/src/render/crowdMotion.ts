@@ -1,6 +1,6 @@
 import { FIGURE_SCALE } from "./crowd.ts";
 import { DISMISS_SECONDS, LEAP_SECONDS, RECOVER_SECONDS, type Mood } from "./crowdMood.ts";
-import type { PoseRows } from "./instanceLayer.ts";
+import { restRows, type PoseRows } from "./instanceLayer.ts";
 import { CROWD_FIGURES } from "./models/library.ts";
 import type { ParkPerson } from "./parkCrowd.ts";
 
@@ -79,6 +79,11 @@ export function idleClip(look: number): ClipName {
 
 export function chatClip(look: number): ClipName {
   return pick(CHATS, look);
+}
+
+function watchClip(look: number): ClipName {
+  const turn = look % 3;
+  return turn === 0 ? pick(CHEERS, look) : turn === 1 ? chatClip(look) : idleClip(look);
 }
 
 export function gaitClip(gait: Gait, { variant, look }: Who): GaitClip {
@@ -167,29 +172,34 @@ function wrapped(name: ClipName, { frames }: ClipRows, frame: number): number {
   return CLIP_LOOPS[name] ? frame % frames : Math.min(frame, frames - 1);
 }
 
-function nearestRow(table: ClipTable, name: ClipName, phase: number): number {
+const keys = { a: 0, b: 0, mix: 0 };
+
+function keysAt(table: ClipTable, name: ClipName, phase: number): typeof keys {
   const rows = table.clips[name];
-  return rows.start + wrapped(name, rows, Math.round(framePosition(name, rows, phase)));
+  const position = framePosition(name, rows, phase);
+  const frame = wrapped(name, rows, Math.floor(position));
+  keys.a = rows.start + frame;
+  keys.b = rows.start + wrapped(name, rows, frame + 1);
+  keys.mix = position - Math.floor(position);
+  return keys;
 }
 
-export function motionRows(
-  table: ClipTable,
-  motion: Motion,
-  out: PoseRows = { a: 0, b: 0, mix: 0 },
-): PoseRows {
-  if (motion.share > 0 && motion.share < 1) {
-    out.a = nearestRow(table, motion.clip, motion.phase);
-    out.b = nearestRow(table, motion.other, motion.otherPhase);
-    out.mix = motion.share;
-    return out;
-  }
-  const name = motion.share >= 1 ? motion.other : motion.clip;
-  const rows = table.clips[name];
-  const position = framePosition(name, rows, motion.share >= 1 ? motion.otherPhase : motion.phase);
-  const frame = wrapped(name, rows, Math.floor(position));
-  out.a = rows.start + frame;
-  out.b = rows.start + wrapped(name, rows, frame + 1);
-  out.mix = position - Math.floor(position);
+export function motionRows(table: ClipTable, motion: Motion, out: PoseRows = restRows()): PoseRows {
+  const blended = motion.share > 0 && motion.share < 1;
+  const whole = motion.share >= 1;
+  const first = keysAt(
+    table,
+    whole ? motion.other : motion.clip,
+    whole ? motion.otherPhase : motion.phase,
+  );
+  out.a = first.a;
+  out.b = first.b;
+  out.mix = first.mix;
+  out.share = blended ? motion.share : 0;
+  const second = blended ? keysAt(table, motion.other, motion.otherPhase) : first;
+  out.otherA = second.a;
+  out.otherB = second.b;
+  out.otherMix = second.mix;
   return out;
 }
 
@@ -289,9 +299,7 @@ export function parkMotion(
     case "chat":
       return looped(table, out, chatClip(look), time);
     case "play":
-      return looped(table, out, look % 3 === 0 ? pick(CHEERS, look) : idleClip(look), time);
-    case "idle":
-      return looped(table, out, idleClip(look), time);
+      return looped(table, out, watchClip(look), time);
   }
 }
 

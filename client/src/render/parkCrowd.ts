@@ -6,7 +6,7 @@ import type { ScatterItem, ScatterKind } from "./scatter.ts";
 import { RECULL_DISTANCE } from "./walkers.ts";
 
 export type ParkActivity =
-  "bench" | "lawn" | "exercise" | "dance" | "chat" | "idle" | "play" | "stroll" | "jog";
+  "bench" | "lawn" | "exercise" | "dance" | "chat" | "play" | "stroll" | "jog";
 
 export interface ParkSite {
   isFree(x: number, y: number): boolean;
@@ -53,15 +53,16 @@ interface Park {
   dance: string | undefined;
 }
 
-export const BENCH_SEAT = 0.54;
-export const BENCH_LIFT = BENCH_SEAT - CHAIR_SEAT;
+export const BENCH_SEAT = 0.64;
+const HIP_OVER_SEAT = 0.085;
+export const BENCH_LIFT = BENCH_SEAT + HIP_OVER_SEAT - CHAIR_SEAT;
 export const EXERCISE_SHARE = 0.4;
 export const DANCE_AREA = 4000;
 const DANCE_RING = 1.3;
 export const LOOP_INSET = 8.5;
 const LAWN_MARGIN = LOOP_INSET + 2.5;
 const LAWN_JITTER = 0.5;
-const BENCH_BACK = -0.25;
+const BENCH_BACK = -0.08;
 const BENCH_PLACES = [-0.55, 0.55] as const;
 const SEAT_SPREAD = 0.75;
 const PLAY_KINDS: Partial<Record<ScatterKind, number>> = {
@@ -281,21 +282,18 @@ export class ParkCrowd {
         return person(id(k), "lawn", x - Math.sin(yaw) * side, y + Math.cos(yaw) * side, yaw);
       });
     }
-    if (roll < 0.85) {
-      const size = 2 + Math.floor(hash01(seed + 5) * 3);
-      const ring = (MEMBER_GAP * 0.7) / (2 * Math.sin(Math.PI / size));
-      return Array.from({ length: size }, (_, k) => {
-        const angle = yaw + (k / size) * Math.PI * 2;
-        return person(
-          id(k),
-          "chat",
-          x + Math.cos(angle) * ring,
-          y + Math.sin(angle) * ring,
-          angle + Math.PI,
-        );
-      });
-    }
-    return [person(id(0), "idle", x, y, yaw)];
+    const size = 2 + Math.floor(hash01(seed + 5) * 3);
+    const ring = (MEMBER_GAP * 0.7) / (2 * Math.sin(Math.PI / size));
+    return Array.from({ length: size }, (_, k) => {
+      const angle = yaw + (k / size) * Math.PI * 2;
+      return person(
+        id(k),
+        "chat",
+        x + Math.cos(angle) * ring,
+        y + Math.sin(angle) * ring,
+        angle + Math.PI,
+      );
+    });
   }
 
   private atProps(items: readonly ScatterItem[]): ParkPerson[] {

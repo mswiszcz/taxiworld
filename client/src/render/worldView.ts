@@ -237,7 +237,6 @@ const PARK_HABITS: Record<ParkActivity, Habit> = {
   exercise: RESTING,
   dance: RESTING,
   chat: STANDING,
-  idle: STANDING,
   play: STANDING,
   stroll: WALKING,
   jog: WALKING,
