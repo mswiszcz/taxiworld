@@ -142,15 +142,17 @@ import {
 } from "./streetMarkings.ts";
 import { mountWallAds, wallAdKeepOuts, type WallAdMount } from "./buildings/wallAds.ts";
 import { waterfrontGeometry, type ParapetRun, type WaterfrontStyle } from "./waterfrontGeometry.ts";
+import { DECK_SINK, ROAD_SINK, RoadSink, rasteriseRoadMask, type RoadMask } from "./roadSink.ts";
 
 export const CHUNK_SIZE = 256;
 const FRONTAGE_REACH = 12;
 export const DRAPE_STEP = 3;
 export const WATER_LIFT = 0.35;
-export const KERB_RISE = 0.1;
 export const KERB_BEVEL = 0.03;
 export const KERB_WIDTH = 0.45;
 export const KERB_FOOT = 0.02;
+export const KERB_APRON = 0.5;
+export const KERB_RISE = KERB_FOOT + DECK_SINK;
 export const KERB_STEP = 2.5;
 export const ROAD_SPAN = 2.5;
 export const MARKING_LIFT = 0.03;
@@ -205,11 +207,11 @@ const ZINC = new Color("#8E949A");
 
 export const ROAD_LIFT: Record<RoadKind, number> = {
   pedestrian: 0.04,
-  service: 0.11,
-  minor: 0.12,
-  major: 0.13,
+  service: -0.01 - ROAD_SINK,
+  minor: -ROAD_SINK,
+  major: 0.01 - ROAD_SINK,
 };
-const DECK_LIFT = ROAD_LIFT.major + 0.01;
+const DECK_LIFT = -DECK_SINK;
 
 const ROAD_COLORS: Record<RoadKind, string> = {
   major: "#6D6B74",
@@ -220,6 +222,7 @@ const ROAD_COLORS: Record<RoadKind, string> = {
 const PAVEMENT_BLEND = new Color("#C2BBB1");
 const ROAD_RANK: Record<RoadKind, number> = { pedestrian: 0, service: 1, minor: 2, major: 3 };
 const KERB_SHADE = [
+  new Color("#C2BBB1"),
   new Color("#CFC5B6"),
   new Color("#E4DCCD"),
   new Color("#99928B"),
@@ -337,6 +340,7 @@ export interface CityGeometry {
   bankPaving: BufferGeometry | undefined;
   parapetRuns: readonly ParapetRun[];
   roads: BufferGeometry | undefined;
+  roadMask: RoadMask | undefined;
   markings: BufferGeometry | undefined;
   crossings: readonly ZebraCrossing[];
   bridges: BufferGeometry | undefined;
@@ -418,6 +422,8 @@ export function buildCityGeometry(
           { roads, spans, style: (decor.detail ?? FULL_DETAIL).waterfront },
         )
       : { banks: undefined, bankPaving: undefined, parapetRuns: [] };
+  const roadMask = rasteriseRoadMask(roads);
+  const sink = new RoadSink(roadMask);
   return {
     buildingChunks: buildings.chunks,
     trims: buildings.trims,
@@ -437,13 +443,14 @@ export function buildCityGeometry(
     ),
     ...banks,
     roads,
+    roadMask,
     markings: buildMarkings(markings, surface, plazas, buildingPolys),
     crossings: markings.crossings.filter(
       (crossing) => !isCovered(crossing, ...crossing.centre, plazas, buildingPolys),
     ),
     bridges: buildBridges(city.roads, surface, spans, city.buildings, skipped, buildings.drawnTops),
     water: buildWater(water, surface),
-    ramps: buildRamps(ramps, surface),
+    ramps: buildRamps(ramps, (x, y) => surface.surfaceHeight(x, y) - sink.depth(x, y)),
   };
 }
 
@@ -1683,19 +1690,20 @@ export function carriageway(width: number, lift: number, span = ROAD_SPAN): Sect
 export function kerbProfiles(width: number, roadLift: number): Section[][] {
   const inner = width / 2;
   const outer = inner + KERB_WIDTH;
-  const top = roadLift + KERB_RISE;
   return [
     [
+      [outer + KERB_APRON, 0],
       [outer, KERB_FOOT],
-      [inner + KERB_BEVEL, top],
-      [inner, top - KERB_BEVEL],
+      [inner + KERB_BEVEL, KERB_FOOT],
+      [inner, KERB_FOOT - KERB_BEVEL],
       [inner, roadLift],
     ],
     [
       [-inner, roadLift],
-      [-inner, top - KERB_BEVEL],
-      [-inner - KERB_BEVEL, top],
+      [-inner, KERB_FOOT - KERB_BEVEL],
+      [-inner - KERB_BEVEL, KERB_FOOT],
       [-outer, KERB_FOOT],
+      [-outer - KERB_APRON, 0],
     ],
   ];
 }
@@ -3710,9 +3718,9 @@ export function rampFaces(ramp: RampProp, groundAt: HeightAt): RampFaces {
   };
 }
 
-function buildRamps(ramps: readonly RampProp[], surface: CitySurface): BufferGeometry | undefined {
+function buildRamps(ramps: readonly RampProp[], groundAt: HeightAt): BufferGeometry | undefined {
   if (ramps.length === 0) return undefined;
-  const faces = ramps.map((ramp) => rampFaces(ramp, surface.surfaceHeight));
+  const faces = ramps.map((ramp) => rampFaces(ramp, groundAt));
   const striped = faces.flatMap((face) => face.striped);
   const sides = faces.flatMap((face) => face.sides);
   const uv = [

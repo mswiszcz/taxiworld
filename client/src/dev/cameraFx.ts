@@ -23,6 +23,7 @@ import { RouteRibbon } from "../render/routeRibbon.ts";
 import { CabEffects } from "../render/vfx/cabEffects.ts";
 import type { PoolReport } from "../render/vfx/fxDirector.ts";
 import { CabFxTracker, type CabFxInput } from "../render/vfx/cabFx.ts";
+import type { DrawnGround } from "../render/roadSink.ts";
 import type { RemoteSource } from "../render/vfx/remoteTrails.ts";
 import type { WorldView } from "../render/worldView.ts";
 import type { FxStage } from "./cameraParams.ts";
@@ -74,6 +75,7 @@ interface Beat {
 export interface FxContext {
   quality: QualityProfile;
   world: CollisionWorld;
+  ground: DrawnGround;
   city: CityData;
   cab: Pose;
   rival?: Pose | undefined;
@@ -312,7 +314,7 @@ function stageProps(
     case "route": {
       const ribbon = new RouteRibbon(
         context.quality.name,
-        (x, y, fromZ) => world.groundHeight(x, y, fromZ),
+        (x, y, fromZ) => context.ground.height(x, y, fromZ),
         false,
       );
       const points = routePoints(context);
@@ -338,7 +340,7 @@ export function stageFx(fx: FxStage, context: FxContext): StagedFx {
   const random = mulberry32(SEED);
   const particles = new Particles(undefined, random);
   const effects = new CabEffects(context.quality, particles, random, false, (x, y, z, out) =>
-    context.world.groundAt(x, y, z, out),
+    context.ground.at(x, y, z, out),
   );
   effects.setCab(context.car, context.exhaust);
   const upkeep: Upkeep = { disposers: [], refreshers: [] };

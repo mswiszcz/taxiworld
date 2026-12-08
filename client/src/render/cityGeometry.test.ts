@@ -43,10 +43,12 @@ import {
   CHUNK_SIZE,
   DRAPE_STEP,
   FULL_DETAIL,
+  KERB_APRON,
   KERB_BEVEL,
   KERB_FOOT,
   KERB_RISE,
   KERB_STEP,
+  KERB_WIDTH,
   MARKING_LIFT,
   BASEMENT_SILL,
   ROAD_LIFT,
@@ -63,6 +65,7 @@ import {
 } from "./cityGeometry.ts";
 import { PARAPET_RISE, PLINTH_MIN, RoadIndex, buildEnvelope } from "./buildings/envelope.ts";
 import { AdView } from "./adView.ts";
+import { ROAD_SINK } from "./roadSink.ts";
 
 type CityFixture = Pick<CityData, "buildings" | "roads" | "areas"> &
   Partial<Pick<CityData, "props">>;
@@ -701,30 +704,26 @@ describe("buildCityGeometry", () => {
       const rows = Math.ceil(100 / DRAPE_STEP) + Math.ceil(50 / DRAPE_STEP);
       const kerbRows = Math.ceil(100 / KERB_STEP) + Math.ceil(50 / KERB_STEP);
       const asphalt = rows * Math.ceil(10 / ROAD_SPAN) * 2;
-      const kerbs = kerbRows * 6 * 2;
+      const kerbs = kerbRows * 8 * 2;
       expect(triangles(geometry.roads!)).toBe(asphalt + kerbs);
     });
 
     it("drapes every vertex on the ground", () => {
-      const lifts = [
-        ROAD_LIFT.major,
-        ROAD_LIFT.major + KERB_RISE - KERB_BEVEL,
-        ROAD_LIFT.major + KERB_RISE,
-        KERB_FOOT,
-      ];
+      const lifts = [ROAD_LIFT.major, KERB_FOOT - KERB_BEVEL, KERB_FOOT, 0];
       for (const [x, y] of vertices(geometry.roads!)) {
         expect(lifts.some((h) => Math.abs(y - x * 0.1 - h) < 1e-4)).toBe(true);
       }
     });
 
-    it("raises kerbs above the carriageway", () => {
+    it("tops kerbs flush with the pavement", () => {
       const lifts = vertices(geometry.roads!).map(([x, y]) => y - x * 0.1);
-      expect(Math.max(...lifts)).toBeCloseTo(ROAD_LIFT.major + KERB_RISE, 4);
+      expect(Math.max(...lifts)).toBeCloseTo(KERB_FOOT, 4);
     });
 
-    it("slopes kerbs down to the pavement", () => {
+    it("sinks the road below the pavement", () => {
       const lifts = vertices(geometry.roads!).map(([x, y]) => y - x * 0.1);
-      expect(Math.min(...lifts)).toBeCloseTo(KERB_FOOT, 4);
+      expect(Math.min(...lifts)).toBeCloseTo(ROAD_LIFT.major, 4);
+      expect(-ROAD_LIFT.minor).toBeCloseTo(ROAD_SINK, 6);
     });
 
     describe("with a major and a minor road", () => {
@@ -781,28 +780,32 @@ describe("buildCityGeometry", () => {
     });
 
     describe("with kerb profiles", () => {
-      const profiles = kerbProfiles(10, 1);
+      const profiles = kerbProfiles(10, -1);
       const plus = profiles[0]!;
       const minus = profiles[1]!;
 
-      it("gives each side four points", () => {
-        expect(plus).toHaveLength(4);
-        expect(minus).toHaveLength(4);
+      it("gives each side five points", () => {
+        expect(plus).toHaveLength(5);
+        expect(minus).toHaveLength(5);
       });
 
-      it("tops each side at the raised kerb", () => {
-        expect(Math.max(...plus.map(([, h]) => h))).toBeCloseTo(1 + KERB_RISE, 4);
-        expect(Math.max(...minus.map(([, h]) => h))).toBeCloseTo(1 + KERB_RISE, 4);
+      it("keeps the kerb top flat", () => {
+        expect(plus[1]).toEqual([5 + KERB_WIDTH, KERB_FOOT]);
+        expect(plus[2]).toEqual([5 + KERB_BEVEL, KERB_FOOT]);
+        expect(minus[2]).toEqual([-5 - KERB_BEVEL, KERB_FOOT]);
+        expect(minus[3]).toEqual([-5 - KERB_WIDTH, KERB_FOOT]);
       });
 
-      it("bevels the kerb top away from the road", () => {
-        expect(plus[1]).toEqual([5 + KERB_BEVEL, 1 + KERB_RISE]);
-        expect(minus[2]).toEqual([-5 - KERB_BEVEL, 1 + KERB_RISE]);
+      it("steps straight down to the road", () => {
+        expect(plus[3]).toEqual([5, KERB_FOOT - KERB_BEVEL]);
+        expect(plus[4]).toEqual([5, -1]);
+        expect(minus[0]).toEqual([-5, -1]);
+        expect(minus[1]).toEqual([-5, KERB_FOOT - KERB_BEVEL]);
       });
 
-      it("drops the road edge below the bevel", () => {
-        expect(plus[2]![1]).toBeCloseTo(1 + KERB_RISE - KERB_BEVEL, 4);
-        expect(minus[1]![1]).toBeCloseTo(1 + KERB_RISE - KERB_BEVEL, 4);
+      it("lays an apron onto the pavement", () => {
+        expect(plus[0]).toEqual([5 + KERB_WIDTH + KERB_APRON, 0]);
+        expect(minus[4]).toEqual([-5 - KERB_WIDTH - KERB_APRON, 0]);
       });
     });
 
@@ -1144,7 +1147,7 @@ describe("buildCityGeometry", () => {
       const color = roads!.getAttribute("color");
       const first = roads!.index!.getX(0);
       const painted = new Color(color.getX(first), color.getY(first), color.getZ(first));
-      expect(painted.getHexString()).toBe("cfc5b6");
+      expect(painted.getHexString()).toBe("c2bbb1");
     });
   });
 

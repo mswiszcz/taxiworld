@@ -393,6 +393,7 @@ export class LevelScene {
     const tWorld = performance.now();
     this.worldView = new WorldView(
       world,
+      this.cityView.drawn,
       city.roads,
       faunaBudget(quality.name).leashRate,
       quality.fullCabBuilds,
@@ -412,7 +413,7 @@ export class LevelScene {
       this.worldView.particles,
       Math.random,
       this.reducedMotion,
-      (x, y, z, out) => world.groundAt(x, y, z, out),
+      (x, y, z, out) => this.cityView.drawn.at(x, y, z, out),
     );
     this.worldView.onCheer = (id, x, y, z, distance) =>
       this.effects.pops.offer(id, x, y, z, distance);

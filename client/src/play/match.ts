@@ -427,7 +427,7 @@ export class Match {
     });
     this.routeRibbon = new RouteRibbon(
       quality.name,
-      (x, y, fromZ) => world.groundHeight(x, y, fromZ),
+      (x, y, fromZ) => scene.cityView.drawn.height(x, y, fromZ),
       scene.reducedMotion,
     );
     const { director } = scene.effects;
@@ -490,6 +490,7 @@ export class Match {
     this.fauna = new Fauna({
       city,
       world,
+      ground: scene.cityView.drawn,
       crowd: scene.worldView.crowd,
       waterLevel: scene.cityView.surface.waterLevel,
       trees: scene.cityView.trees,
@@ -1377,9 +1378,10 @@ export class Match {
     const mode = this.hudMode(self);
     const aim =
       guidance && gps && this.predictor && !fogged && mode.guides ? guidance.aim : undefined;
+    const drawnPose = ownCab.drawnPose(pose);
     this.showRoute(
       guidance?.route && aim ? guidance.along : undefined,
-      pose.z,
+      drawnPose.z,
       Boolean(self?.fare),
     );
     const fx = feel.update(
@@ -1445,7 +1447,7 @@ export class Match {
     this.fauna?.update(this.time, own, stage.camera.position, worldView.carThreats);
     scene.effects.watchRemotes(remotes.values(), this.groundHeight);
     scene.effects.bodyScale = bodyScale;
-    scene.effects.update(pose, fx, dt, stage.camera, stage.height);
+    scene.effects.update(drawnPose, fx, dt, stage.camera, stage.height);
     this.scene?.words.update(this.time, stage.camera);
     this.scene?.plates.update(this.time, stage.camera);
 

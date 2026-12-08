@@ -2,6 +2,7 @@ import { Group, InstancedMesh, Matrix4, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import type { CollisionWorld } from "@taxiworld/shared";
 import { ContactShadows, blobFade } from "./contactShadows.ts";
+import { DrawnGround, RoadSink } from "./roadSink.ts";
 
 const FOOTPRINT = { length: 4, width: 2 };
 
@@ -14,7 +15,7 @@ function worldWith(height: number, gx = 0, gy = 0): CollisionWorld {
 
 function shadows(world: CollisionWorld): { blobs: ContactShadows; mesh: () => InstancedMesh } {
   const parent = new Group();
-  const blobs = new ContactShadows(parent, world);
+  const blobs = new ContactShadows(parent, new DrawnGround(world, new RoadSink()));
   return { blobs, mesh: () => parent.children[0] as InstancedMesh };
 }
 

@@ -36,6 +36,7 @@ import { fixtureKit } from "./persona/testKit.ts";
 import { PROP_BODIES, PropGrid } from "./propHits.ts";
 import type { ScatterItem } from "./scatter.ts";
 import { ParkCrowd } from "./parkCrowd.ts";
+import { DrawnGround, RoadSink } from "./roadSink.ts";
 import { WorldView, type CabPose, type WorldViewFrame } from "./worldView.ts";
 
 vi.mock(import("./models/library.ts"), async (original) => ({
@@ -127,8 +128,10 @@ function view(
   streetProps = NO_STREET_PROPS,
   streetItems: readonly ScatterItem[] = [],
 ): WorldView {
+  const collision = new CollisionWorld(city);
   return new WorldView(
-    new CollisionWorld(city),
+    collision,
+    new DrawnGround(collision, new RoadSink()),
     ROADS,
     0,
     10,
@@ -517,8 +520,10 @@ describe("WorldView traffic atlas", () => {
   const packAtlas = new Texture();
 
   function world(): WorldView {
+    const collision = new CollisionWorld(CITY);
     return new WorldView(
-      new CollisionWorld(CITY),
+      collision,
+      new DrawnGround(collision, new RoadSink()),
       ROADS,
       0,
       10,
@@ -672,6 +677,7 @@ describe("WorldView customers inside a building", () => {
     });
     const world = new WorldView(
       collision,
+      new DrawnGround(collision, new RoadSink()),
       ROADS,
       0,
       10,

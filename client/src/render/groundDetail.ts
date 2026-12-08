@@ -2,6 +2,7 @@ import { RepeatWrapping, type MeshStandardMaterial, type Texture } from "three";
 import type { TextureLoad } from "./adView.ts";
 import { loadKtx2 } from "./ktx2.ts";
 import type { QualityProfile } from "./quality.ts";
+import type { RoadMaskTexture } from "./roadSink.ts";
 
 const GROUND_TILE_METRES = 4;
 const PATCH_METRES = 37;
@@ -15,6 +16,8 @@ const RELIEF_FAR = 45;
 export interface GroundDetailOptions {
   triplanar?: boolean;
   riverMask?: { texture: Texture; origin: number[]; size: number[] };
+  roadMask?: RoadMaskTexture;
+  footwaysOnly?: boolean;
   stoneCourses?: boolean;
 }
 
@@ -55,15 +58,21 @@ export function applyGroundDetail(
   detail: Texture,
   options: GroundDetailOptions = {},
 ): void {
-  const { triplanar, riverMask, stoneCourses } = options;
+  const { triplanar, riverMask, roadMask, footwaysOnly, stoneCourses } = options;
   material.customProgramCacheKey = () =>
-    `ground-detail-${Boolean(triplanar)}-${Boolean(riverMask)}-${Boolean(stoneCourses)}`;
+    `ground-detail-${Boolean(triplanar)}-${Boolean(riverMask)}-${Boolean(roadMask)}-${Boolean(footwaysOnly)}-${Boolean(stoneCourses)}`;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.groundDetail = { value: detail };
     if (riverMask) {
       shader.uniforms.riverMask = { value: riverMask.texture };
       shader.uniforms.riverOrigin = { value: riverMask.origin };
       shader.uniforms.riverSize = { value: riverMask.size };
+    }
+    if (roadMask) {
+      shader.uniforms.roadMask = { value: roadMask.texture };
+      shader.uniforms.roadOrigin = { value: roadMask.origin };
+      shader.uniforms.roadSize = { value: roadMask.size };
+      shader.uniforms.roadCut = { value: roadMask.threshold };
     }
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -87,6 +96,7 @@ export function applyGroundDetail(
         `#include <common>
         uniform sampler2D groundDetail;
         ${riverMask ? "uniform sampler2D riverMask; uniform vec2 riverOrigin; uniform vec2 riverSize;" : ""}
+        ${roadMask ? "uniform sampler2D roadMask; uniform vec2 roadOrigin; uniform vec2 roadSize; uniform float roadCut;" : ""}
         varying vec4 vSurface;
         varying vec3 vGroundPos;
         ${triplanar ? "varying vec3 vGroundNormal;" : ""}
@@ -114,6 +124,13 @@ export function applyGroundDetail(
             ? `vec2 riverUv = (vec2(vGroundPos.x, -vGroundPos.z) - riverOrigin) / riverSize;
         if (all(greaterThan(riverUv, vec2(0.0))) && all(lessThan(riverUv, vec2(1.0))) &&
             texture2D(riverMask, riverUv).r > 0.001) discard;`
+            : ""
+        }
+        ${
+          roadMask
+            ? `vec2 roadUv = (vec2(vGroundPos.x, -vGroundPos.z) - roadOrigin) / roadSize;
+        if (all(greaterThan(roadUv, vec2(0.0))) && all(lessThan(roadUv, vec2(1.0))) &&
+            ${footwaysOnly ? "vSurface.z > 0.5 &&" : ""} texture2D(roadMask, roadUv).r > roadCut) discard;`
             : ""
         }
         vec2 groundUv = vGroundPos.xz;

@@ -116,7 +116,6 @@ export function buildTerrainGeometry(
   heights: Float32Array,
   areas: readonly Area[],
   skirt: readonly number[] = [],
-  normalHeights?: Float32Array,
 ): BufferGeometry {
   const classes = classifyNodes(grid, areas);
   const banks = bankDistance(grid, classes);
@@ -129,7 +128,6 @@ export function buildTerrainGeometry(
   const colors = new Float32Array(cols * rows * 3);
   const surfaces = new Uint8Array(cols * rows * 4);
   const color = new Color();
-  const normSource = normalHeights ?? heights;
 
   for (let row = 0; row < rows; row++) {
     const gridRow = Math.min(grid.rows - 1, Math.max(0, row - ring));
@@ -138,7 +136,7 @@ export function buildTerrainGeometry(
       const node = gridRow * grid.cols + gridCol;
       const vertex = row * cols + col;
       positions[vertex * 3] = xs[col]!;
-      positions[vertex * 3 + 1] = normSource[node]!;
+      positions[vertex * 3 + 1] = heights[node]!;
       positions[vertex * 3 + 2] = -ys[row]!;
       const edge = gridRow !== row - ring || gridCol !== col - ring;
       (edge ? color.copy(OUTSKIRTS_COLOR) : nodeColor(classes, banks, node, color)).toArray(
@@ -173,17 +171,6 @@ export function buildTerrainGeometry(
   geometry.setAttribute("surface", new BufferAttribute(surfaces, 4, true));
   geometry.setIndex(new BufferAttribute(indices, 1));
   geometry.computeVertexNormals();
-  if (normalHeights) {
-    for (let row = 0; row < rows; row++) {
-      const gridRow = Math.min(grid.rows - 1, Math.max(0, row - ring));
-      for (let col = 0; col < cols; col++) {
-        const gridCol = Math.min(grid.cols - 1, Math.max(0, col - ring));
-        const node = gridRow * grid.cols + gridCol;
-        const vertex = row * cols + col;
-        positions[vertex * 3 + 1] = heights[node]!;
-      }
-    }
-  }
   geometry.computeBoundingSphere();
   return geometry;
 }

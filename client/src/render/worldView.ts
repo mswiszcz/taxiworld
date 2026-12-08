@@ -102,6 +102,7 @@ import {
   type TrafficVariant,
   type WheelSet,
 } from "./models/traffic.ts";
+import type { DrawnGround } from "./roadSink.ts";
 import { TrafficPoses } from "./trafficPoses.ts";
 import { NearestCars, TrafficWheels } from "./trafficWheels.ts";
 import { kerbGroup, kerbside } from "./kerbside.ts";
@@ -341,8 +342,7 @@ export class WorldView {
   private readonly bodies = new Map<number, BodyDynamics>();
   private readonly tilts = new Map<number, TiltFollower>();
   private sampleAbove = 0;
-  private readonly groundBelow: HeightAt = (x, y) =>
-    this.world.groundHeight(x, y, this.sampleAbove);
+  private readonly groundBelow: HeightAt = (x, y) => this.ground.height(x, y, this.sampleAbove);
   private readonly cabAxles = new Map<CarId, Axles>();
   private readonly cabSeats = new Map<CarId, Matrix4[]>();
   private readonly driverSeats = new Map<CarId, Matrix4>();
@@ -351,6 +351,7 @@ export class WorldView {
 
   constructor(
     private readonly world: CollisionWorld,
+    private readonly ground: DrawnGround,
     private readonly roads: readonly Road[],
     leashRate: number,
     private readonly fullBuildLimit: number,
@@ -364,7 +365,7 @@ export class WorldView {
     streetItems: readonly ScatterItem[],
   ) {
     this.root.add(this.particles.points);
-    this.shadows = new ContactShadows(this.root, world);
+    this.shadows = new ContactShadows(this.root, ground);
     this.halos = new LampHalos(this.root);
     const materials: Record<TrafficFile, MeshStandardMaterial> = {
       traffic: this.own(createTintMaterial(vehicleAtlas)),
@@ -394,7 +395,7 @@ export class WorldView {
         name: "trafficWheels",
       });
     this.wheels = { traffic: wheelLayer("traffic"), traffic_pack: wheelLayer("traffic_pack") };
-    this.trafficPoses = new TrafficPoses((x, y, fromZ) => world.groundHeight(x, y, fromZ));
+    this.trafficPoses = new TrafficPoses((x, y, fromZ) => ground.height(x, y, fromZ));
     this.figures = new Figures(this.root);
     this.passengers = new SeatedPassengers(this.root);
     this.drivers = new RivalDrivers(this.root, kit);
@@ -408,7 +409,7 @@ export class WorldView {
     this.crowd = new CrowdSpots(roads, {
       isFree,
       isObstructed,
-      heightAt: (x, y) => world.groundHeight(x, y),
+      heightAt: (x, y) => ground.height(x, y),
     });
     this.walkers = new Walkers(this.crowd, CROWD_RADIUS, CROWD_LIMIT, leashRate);
     this.parks = new ParkCrowd(areas, streetItems, {
@@ -597,7 +598,13 @@ export class WorldView {
   private drawCab(cab: CabPose, frame: WorldViewFrame, own: boolean): void {
     const yaw = cab.heading + this.spinAngle(cab.effects, frame.time);
     const decker = cab.effects.includes("doubleDecker");
-    this.shadows.push(cab.x, cab.y, cab.z, yaw, CAB_FOOTPRINT);
+    this.shadows.push(
+      cab.x,
+      cab.y,
+      cab.z - this.ground.drop(cab.x, cab.y, cab.z),
+      yaw,
+      CAB_FOOTPRINT,
+    );
     if (own) {
       if (cab.frame) this.halos.push(cab.frame, this.lampsOf(cab.car), cab.braking);
     } else {
@@ -645,7 +652,7 @@ export class WorldView {
       this.tilts.set(cab.net, tilt);
     }
     this.sampleAbove = cab.z;
-    const airborne = cab.z - this.groundBelow(cab.x, cab.y) > AIR_GAP;
+    const airborne = cab.z - this.world.groundHeight(cab.x, cab.y, cab.z) > AIR_GAP;
     const pose = body.update(
       {
         forward: forwardSpeedOf(cab),
@@ -927,7 +934,7 @@ export class WorldView {
     }
     this.forgetCustomers(frame);
     for (const jumper of frame.jumpers) {
-      const ground = this.world.groundHeight(jumper.x, jumper.y);
+      const ground = this.ground.height(jumper.x, jumper.y);
       this.shadows.push(jumper.x, jumper.y, ground + jumper.lift, 0, PERSON_FOOTPRINT);
       this.figures.push(
         {
@@ -964,7 +971,7 @@ export class WorldView {
     const clear = escapeCars(spotX + reaction.dx, spotY + reaction.dy, this.nearCars, this.escaped);
     this.world.keepOutside(clear.x, clear.y, PERSON_WALL_RADIUS, clear);
     const { x, y } = clear;
-    const z = this.world.groundHeight(x, y);
+    const z = this.ground.height(x, y);
     const yaw = facing ? Math.atan2(facing.y - spotY, facing.x - spotX) : id;
     this.figures.push(
       { variant: id, look: id, top: tint, x, y, z, yaw: reaction.facing ?? yaw },
@@ -1154,7 +1161,7 @@ export class WorldView {
 
   private drawStanding(person: Standing, cab: Mover): void {
     const { figure } = this;
-    const z = this.world.groundHeight(person.x, person.y);
+    const z = this.ground.height(person.x, person.y);
     figure.variant = person.variant;
     figure.look = person.look;
     figure.x = person.x;
@@ -1215,7 +1222,7 @@ export class WorldView {
 
   private drawParcels(frame: WorldViewFrame): void {
     for (const parcel of frame.parcels) {
-      const z = this.world.groundHeight(parcel.x, parcel.y);
+      const z = this.ground.height(parcel.x, parcel.y);
       const bob = Math.sin(frame.time * 2.5 + parcel.id) * 0.25;
       this.parcels.push(parcel.x, z + PARCEL_HEIGHT + bob, -parcel.y, frame.time * 1.6 + parcel.id);
     }
@@ -1223,7 +1230,7 @@ export class WorldView {
 
   private drawSlicks(slicks: readonly SlickView[]): void {
     for (const slick of slicks) {
-      const z = this.world.groundHeight(slick.x, slick.y);
+      const z = this.ground.height(slick.x, slick.y);
       const radius = ITEMS.oilSlick.radius * Math.min(1, slick.remaining / SLICK_FADE + 0.15);
       this.slicks.push(slick.x, z + 0.16, -slick.y, slick.id, [radius, 1, radius]);
     }
@@ -1241,7 +1248,7 @@ export class WorldView {
       current[1] += dy * blend;
       this.pigeonPositions.set(pigeon.id, current);
       const heading = Math.atan2(dy, dx);
-      const base = this.world.groundHeight(current[0], current[1]) + PIGEON_HEIGHT;
+      const base = this.ground.height(current[0], current[1]) + PIGEON_HEIGHT;
       for (let i = 0; i < FLOCK; i++) {
         const angle = (i / FLOCK) * Math.PI * 2 + frame.time * 2;
         const spread = 0.6 + (i % 3) * 0.5;

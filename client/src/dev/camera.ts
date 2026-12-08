@@ -190,6 +190,7 @@ async function start(): Promise<void> {
     capture.cameraActors(
       shot,
       world,
+      cityView.drawn,
       city.roads,
       quality,
       vehicleAtlas,
@@ -210,6 +211,7 @@ async function start(): Promise<void> {
     params.cab &&
     (await import("./cameraActors.ts")).parkedCab(
       world,
+      cityView.drawn,
       params.cab,
       createPersonaKit(quality.propAtlas),
       { roads: city.roads, areas: city.areas, events, streetLife: cityView.streetLife },
@@ -300,6 +302,7 @@ async function start(): Promise<void> {
       ? (await import("./cameraFx.ts")).stageFx(params.fx, {
           quality,
           world,
+          ground: cityView.drawn,
           city,
           cab: actors.pose,
           car: params.car ?? "cabbie",

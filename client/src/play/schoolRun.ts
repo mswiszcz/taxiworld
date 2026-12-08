@@ -583,7 +583,7 @@ export class SchoolRun {
       mountHeading: camera.seated ? pose.heading : undefined,
     });
     scene.cityView.animate(this.time, stage.camera.position);
-    scene.effects.update(pose, fx, dt, stage.camera, stage.height);
+    scene.effects.update(cab.drawnPose(pose), fx, dt, stage.camera, stage.height);
     scene.words.update(this.time, stage.camera);
     this.boostTint?.set(feel.boostCues(fx, Math.abs(speed) / spec.maxSpeed, dt).grade);
     stage.focus(cab.rig.root.position);
