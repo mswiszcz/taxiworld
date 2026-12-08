@@ -1,5 +1,5 @@
 import { TELEPORT_DISTANCE } from "../net/interpolation.ts";
-import { FIGURE_SCALE } from "./crowd.ts";
+import { FIGURE_SCALE, FIGURE_WIDTH } from "./crowd.ts";
 
 export type Mood = "idle" | "chat" | "walk" | "cheer" | "scatter" | "hail" | "leap";
 
@@ -27,6 +27,10 @@ export interface Reaction {
   facing: number | undefined;
 }
 
+export interface Spaced extends Point {
+  moved: boolean;
+}
+
 export interface CustomerCue {
   mood: Extract<Mood, "hail" | "idle">;
   facesCab: boolean;
@@ -42,6 +46,8 @@ export const RECOVER_SECONDS = 0.6;
 export const LEAP_MIN = 2;
 export const LEAP_MAX = 4;
 export const PERSON_WALL_RADIUS = 0.35 * FIGURE_SCALE;
+export const PERSON_GAP = FIGURE_WIDTH * FIGURE_SCALE + 0.1;
+export const FACADE_GAP = 1.5;
 
 export const CAR_HALF_LENGTH = 2.2;
 export const CAR_HALF_WIDTH = 1;
@@ -55,6 +61,7 @@ const CLEAR_LATERAL = 3.4;
 const SHORT_LEAPS = [4, 3, 2, 1];
 const LEAP_HEIGHT = 1.1;
 const RETURN_SPEED = 1.6;
+const SEPARATE_PASSES = 4;
 const HAILING: CustomerCue = { mood: "hail", facesCab: true, ring: true, marker: true };
 const STANDING: CustomerCue = { mood: "idle", facesCab: false, ring: false, marker: false };
 
@@ -185,7 +192,10 @@ function dodgeSeconds(dodge: Dodge): number {
 export class Reactions {
   private readonly dodges = new Map<number, Dodge>();
 
-  constructor(private readonly isFree: (x: number, y: number) => boolean = () => true) {}
+  constructor(
+    private readonly isFree: (x: number, y: number) => boolean = () => true,
+    private readonly isOpen: (x: number, y: number, radius: number) => boolean = () => true,
+  ) {}
 
   react(
     id: number,
@@ -206,8 +216,9 @@ export class Reactions {
     else rest(out, moodFor(x, y, cab, cheering));
     const threat = nearestThreat(x + out.dx, y + out.dy, threats);
     if (!threat) return out;
-    if (dodge && out.mood !== "walk" && threat.seconds >= dodge.impact - (time - dodge.started)) {
-      return out;
+    if (dodge) {
+      const settled = out.mood === "walk" ? LEAP_SECONDS : dodge.impact - (time - dodge.started);
+      if (threat.seconds >= settled) return out;
     }
     const next = this.dodge(id, x + out.dx, y + out.dy, out.dx, out.dy, threat, time);
     if (next) this.pose(next, 0, out);
@@ -283,6 +294,7 @@ export class Reactions {
     const landX = x + dirX * distance;
     const landY = y + dirY * distance;
     if (!this.isFree(midX, midY) || !this.isFree(landX, landY)) return undefined;
+    if (!this.isOpen(landX, landY, FACADE_GAP)) return undefined;
     return { dirX, dirY, distance };
   }
 
@@ -331,6 +343,39 @@ function nearestThreat(x: number, y: number, threats: readonly Mover[]): Threat 
     }
   }
   return nearest;
+}
+
+export function separate(
+  people: readonly Spaced[],
+  count: number,
+  settle: (person: Spaced) => void,
+): void {
+  for (let pass = 0; pass < SEPARATE_PASSES; pass++) {
+    let pushed = false;
+    for (let i = 0; i < count; i++) {
+      const a = people[i]!;
+      if (!a.moved) continue;
+      for (let j = 0; j < count; j++) {
+        const b = people[j]!;
+        if (j === i || (b.moved && j < i)) continue;
+        const dx = a.x - b.x;
+        const dy = a.y - b.y;
+        const distance = Math.hypot(dx, dy);
+        if (distance >= PERSON_GAP) continue;
+        const angle = distance > 1e-6 ? Math.atan2(dy, dx) : i - j;
+        const push = (PERSON_GAP - distance) * (b.moved ? 0.5 : 1);
+        a.x += Math.cos(angle) * push;
+        a.y += Math.sin(angle) * push;
+        if (b.moved) {
+          b.x -= Math.cos(angle) * push;
+          b.y -= Math.sin(angle) * push;
+        }
+        pushed = true;
+      }
+    }
+    for (let i = 0; i < count; i++) if (people[i]!.moved) settle(people[i]!);
+    if (!pushed) return;
+  }
 }
 
 export function idleReaction(): Reaction {

@@ -266,7 +266,9 @@ export class Fauna {
         this.materials.push(material);
         const node = scene.getObjectByName(species);
         const geometry = node ? bakeAnimal(node) : bakeAnimal(new Group());
-        return [species, new AnimalLayer(this.root, geometry, material, this.budget.caps[species])];
+        const layer = new AnimalLayer(this.root, geometry, material, this.budget.caps[species]);
+        layer.mesh.name = species;
+        return [species, layer];
       }),
     );
   }
@@ -392,10 +394,11 @@ export class Fauna {
         pitch: leash.sit * 0.5,
         gait: leash.gait,
       };
+      const ground = this.world.groundHeight(x, y);
       this.add(
         "dog",
         pose,
-        spot.z,
+        ground,
         {
           ...STILL,
           ...this.stride("dog", leash.gait, time, phase),
@@ -409,10 +412,10 @@ export class Fauna {
       this.lead(
         ownerX + fx * HAND.forward - fy * HAND.left,
         ownerY + fy * HAND.forward + fx * HAND.left,
-        spot.z + HAND.height,
+        this.world.groundHeight(ownerX, ownerY) + HAND.height,
         x + Math.cos(heading) * COLLAR.forward * breed.scale,
         y + Math.sin(heading) * COLLAR.forward * breed.scale,
-        spot.z + COLLAR.height * breed.scale * (1 + leash.sit * 0.15),
+        ground + COLLAR.height * breed.scale * (1 + leash.sit * 0.15),
       );
       if (excited && distance < BARK_RADIUS && hash01(spot.id * 5 + 1) < 0.6) {
         this.maybeBark(spot.id, time, distance);
@@ -555,7 +558,7 @@ export class Fauna {
         pose = squirrelPose(squirrel, offset, time);
       }
       this.squirrelOffsets.set(squirrel.id, offset);
-      this.add("squirrel", pose, this.world.groundHeight(squirrel.tree[0], squirrel.tree[1]), {
+      this.add("squirrel", pose, this.world.groundHeight(pose.x, pose.y), {
         ...STILL,
         ...this.stride("squirrel", pose.gait, time, squirrel.id),
         tailPhase: time * 5 + squirrel.id,

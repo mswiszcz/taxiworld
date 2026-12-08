@@ -53,15 +53,17 @@ import {
   LEAP_SECONDS,
   PERSON_WALL_RADIUS,
   idleReaction,
+  separate,
   trackMover,
   type Mood,
   type Mover,
   PUSH_RADIUS,
   type Point,
   type Reaction,
+  type Spaced,
 } from "./crowdMood.ts";
-import { figureMotion, idleMotion, parkMotion, strollMotion } from "./crowdMotion.ts";
-import { Figures, type Figure } from "./figures.ts";
+import { figureMotion, idleMotion, parkMotion, strollMotion, type Motion } from "./crowdMotion.ts";
+import { Figures, type Figure, type FigureDetail } from "./figures.ts";
 import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
 import { withVertexAo } from "./vertexAo.ts";
 import { InstanceLayer } from "./instanceLayer.ts";
@@ -206,6 +208,17 @@ interface CrowdScene {
   time: number;
   cheering: boolean;
 }
+
+interface Standing extends Spaced {
+  id: number;
+  variant: number;
+  look: number;
+  yaw: number;
+  raised: number;
+  detail: FigureDetail;
+  cheer: boolean;
+  motion: Motion;
+}
 const BODY_PIVOT = 0.55;
 const AIR_GAP = 0.3;
 const WHEELED_CARS = 24;
@@ -280,7 +293,10 @@ export class WorldView {
   readonly crowd: CrowdSpots;
   private readonly walkers: Walkers;
   private readonly parks: ParkCrowd;
-  private readonly reactions = new Reactions((x, y) => this.isFree(x, y));
+  private readonly reactions = new Reactions(
+    (x, y) => this.isFree(x, y),
+    (x, y, radius) => !this.world.isBlocked(x, y, radius),
+  );
   private readonly customerReactions = new Reactions((x, y) => this.isFree(x, y));
   private readonly reaction: Reaction = idleReaction();
   private readonly motion = idleMotion();
@@ -296,6 +312,8 @@ export class WorldView {
   private readonly threats: Mover[] = [];
   private readonly nearCars: Mover[] = [];
   private readonly escaped: Point = { x: 0, y: 0 };
+  private readonly standing: Standing[] = [];
+  private standingCount = 0;
   private readonly trafficTracks = new Map<number, TrafficTrack>();
   private readonly trafficBrakes = new TrafficBrakes();
   private readonly trafficWheelSets = new Map<TrafficVariant, WheelSet>();
@@ -1017,6 +1035,7 @@ export class WorldView {
     const scene: CrowdScene = { cab, time: frame.time, cheering: this.cheerUntil > frame.time };
     const { figure, placement } = this;
     const { table } = this.figures;
+    this.standingCount = 0;
     let people = 0;
     for (const walker of this.walkers.active) {
       const members = walker.spot.members;
@@ -1046,6 +1065,10 @@ export class WorldView {
       parkMotion(table, person, frame.time + person.phase, this.motion);
       this.drawPerson(person.id, person, person.phase, person.lift, scene);
     }
+    separate(this.standing, this.standingCount, (person) =>
+      this.world.keepOutside(person.x, person.y, PERSON_WALL_RADIUS, person),
+    );
+    for (let i = 0; i < this.standingCount; i++) this.drawStanding(this.standing[i]!, cab);
   }
 
   private drawPerson(
@@ -1065,10 +1088,7 @@ export class WorldView {
     const wantY = at.y + reaction.dy;
     const clear = escapeCars(wantX, wantY, this.nearCars, this.escaped);
     this.world.keepOutside(clear.x, clear.y, PERSON_WALL_RADIUS, clear);
-    figure.x = clear.x;
-    figure.y = clear.y;
-    const z = this.world.groundHeight(clear.x, clear.y);
-    figure.z = z;
+    const pushed = Math.hypot(clear.x - wantX, clear.y - wantY) > PUSH_TOLERANCE;
     let raised = lift;
     if (reaction.mood !== "idle") {
       figureMotion(
@@ -1080,24 +1100,68 @@ export class WorldView {
         this.motion,
       );
       raised = reaction.lift;
-    } else if (lift !== 0 && Math.hypot(clear.x - wantX, clear.y - wantY) > PUSH_TOLERANCE) {
+    } else if (lift !== 0 && pushed) {
       figureMotion(this.figures.table, "idle", time, 0, 0, this.motion);
       raised = 0;
     }
-    if (!near) {
-      figure.yaw = at.yaw;
-      this.figures.push(figure, this.motion, raised, "far");
-      return 0;
+    const person = this.stand();
+    person.id = id;
+    person.x = clear.x;
+    person.y = clear.y;
+    person.moved = reaction.dx !== 0 || reaction.dy !== 0 || pushed;
+    person.variant = figure.variant;
+    person.look = figure.look;
+    person.raised = raised;
+    person.detail = near ? "near" : "far";
+    person.cheer = near && reaction.mood === "cheer";
+    person.yaw = !near
+      ? at.yaw
+      : (reaction.facing ??
+        (facesCab(reaction.mood) ? Math.atan2(cab.y - at.y, cab.x - at.x) : at.yaw));
+    Object.assign(person.motion, this.motion);
+    return near ? reaction.remaining : 0;
+  }
+
+  private stand(): Standing {
+    const person = this.standing[this.standingCount++];
+    if (person) return person;
+    const fresh: Standing = {
+      id: 0,
+      x: 0,
+      y: 0,
+      moved: false,
+      variant: 0,
+      look: 0,
+      yaw: 0,
+      raised: 0,
+      detail: "near",
+      cheer: false,
+      motion: idleMotion(),
+    };
+    this.standing.push(fresh);
+    return fresh;
+  }
+
+  private drawStanding(person: Standing, cab: Mover): void {
+    const { figure } = this;
+    const z = this.world.groundHeight(person.x, person.y);
+    figure.variant = person.variant;
+    figure.look = person.look;
+    figure.x = person.x;
+    figure.y = person.y;
+    figure.z = z;
+    figure.yaw = person.yaw;
+    if (person.cheer) {
+      this.onCheer?.(
+        person.id,
+        person.x,
+        person.y,
+        z,
+        Math.hypot(person.x - cab.x, person.y - cab.y),
+      );
     }
-    if (reaction.mood === "cheer") {
-      this.onCheer?.(id, clear.x, clear.y, z, Math.hypot(clear.x - cab.x, clear.y - cab.y));
-    }
-    figure.yaw =
-      reaction.facing ??
-      (facesCab(reaction.mood) ? Math.atan2(cab.y - at.y, cab.x - at.x) : at.yaw);
-    this.shadows.push(figure.x, figure.y, z, 0, PERSON_FOOTPRINT);
-    this.figures.push(figure, this.motion, raised);
-    return reaction.remaining;
+    if (person.detail === "near") this.shadows.push(person.x, person.y, z, 0, PERSON_FOOTPRINT);
+    this.figures.push(figure, person.motion, person.raised, person.detail);
   }
 
   private collectCars(frame: WorldViewFrame): void {

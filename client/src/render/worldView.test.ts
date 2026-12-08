@@ -837,6 +837,59 @@ describe("WorldView cheering", () => {
   });
 });
 
+describe("WorldView dodging on a narrow pavement", () => {
+  const FACADE = 7.8;
+  const terrace = (sign: number) => ({
+    height: 12,
+    base: 0,
+    footprint: [
+      [-120, sign * FACADE],
+      [120, sign * FACADE],
+      [120, sign * 30],
+      [-120, sign * 30],
+    ] as [number, number][],
+  });
+  const city: CityData = { ...CITY, buildings: [terrace(1), terrace(-1)] };
+  const parked = { ...cab, x: 0, y: -2 };
+  const DT = 1 / 30;
+  const CLEAR_OF_CAR = 4;
+
+  function afterKerbRun(): { leapt: number; closest: number; nearestWall: number } {
+    const world = view(city);
+    let leapt = 0;
+    let closest = Infinity;
+    let nearestWall = Infinity;
+    for (let step = 0; step * DT < 9; step++) {
+      const x = -60 + step * DT * 16;
+      const traffic = new Map<number, Pose>(x < 60 ? [[7, { x, y: 6, z: 0, heading: 0 }]] : []);
+      world.update(frame({ time: 1 + step * DT, dt: DT, own: parked, traffic }));
+      leapt += figureFeet(world, 0, 0, 40).filter((feet) => feet > 0.3).length;
+      const bodies = bodiesAt(world).filter(
+        (body) => Math.abs(body.x) < 40 && Math.abs(body.x - x) > CLEAR_OF_CAR,
+      );
+      for (let i = 0; i < bodies.length; i++) {
+        nearestWall = Math.min(nearestWall, FACADE - Math.abs(bodies[i]!.z));
+        for (let j = i + 1; j < bodies.length; j++) {
+          closest = Math.min(closest, bodies[i]!.distanceTo(bodies[j]!));
+        }
+      }
+    }
+    return { leapt, closest, nearestWall };
+  }
+
+  let result: ReturnType<typeof afterKerbRun> | undefined;
+  const kerbRun = () => (result ??= afterKerbRun());
+
+  it("leaves nobody overlapping", () => {
+    expect(kerbRun().leapt).toBeGreaterThan(0);
+    expect(kerbRun().closest).toBeGreaterThanOrEqual(FIGURE_SCALE * 0.6);
+  });
+
+  it("pins nobody to the facade", () => {
+    expect(kerbRun().nearestWall).toBeGreaterThan(0.45);
+  });
+});
+
 describe("WorldView park crowd", () => {
   const park: CityData["areas"][number] = {
     kind: "park",
