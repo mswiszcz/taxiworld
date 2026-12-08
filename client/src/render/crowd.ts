@@ -106,6 +106,15 @@ export function hash01(value: number): number {
   return (h >>> 0) / 4294967296;
 }
 
+export function crowdMember(id: number): CrowdMember {
+  return {
+    id,
+    variant: Math.floor(hash01(id * 7 + 1) * VARIANT_SPAN),
+    look: Math.floor(hash01(id * 13 + 2) * 1024),
+    phase: hash01(id * 3 + 5) * Math.PI * 2,
+  };
+}
+
 export function leashed(spotId: number, rate: number): boolean {
   return hash01(spotId * 31 + 17) < rate;
 }
@@ -350,21 +359,12 @@ export class CrowdSpots {
             side,
             band,
             s,
-            members: Array.from({ length: size }, (_, member) => this.member(group + member)),
+            members: Array.from({ length: size }, (_, member) => crowdMember(group + member)),
           });
         }
       }
     }
     return spots;
-  }
-
-  private member(id: number): CrowdMember {
-    return {
-      id,
-      variant: Math.floor(hash01(id * 7 + 1) * VARIANT_SPAN),
-      look: Math.floor(hash01(id * 13 + 2) * 1024),
-      phase: hash01(id * 3 + 5) * Math.PI * 2,
-    };
   }
 }
 

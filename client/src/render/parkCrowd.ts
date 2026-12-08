@@ -1,8 +1,9 @@
 import { pointInPolygon, type Area, type Vec2 } from "@taxiworld/shared";
 import { distanceToSegment, offsetRing, signedArea } from "./cityMath.ts";
-import { FIGURE_SCALE, MEMBER_GAP, hash01, type CrowdMember } from "./crowd.ts";
-import type { Gait } from "./crowdMotion.ts";
+import { MEMBER_GAP, crowdMember, hash01, type CrowdMember } from "./crowd.ts";
+import { GAIT_STRIDE, type Gait } from "./crowdMotion.ts";
 import type { ScatterItem, ScatterKind } from "./scatter.ts";
+import { RECULL_DISTANCE } from "./walkers.ts";
 
 export type ParkActivity = "bench" | "lawn" | "chat" | "idle" | "play" | "stroll" | "jog";
 
@@ -13,11 +14,8 @@ export interface ParkSite {
 }
 
 export interface ParkOptions {
-  lawnSpacing: number;
   lawnKeep: number;
   benchKeep: number;
-  strollGap: number;
-  cell: number;
 }
 
 export interface ParkPerson extends CrowdMember {
@@ -42,7 +40,6 @@ interface Stroll {
   start: number;
   speed: number;
   lane: number;
-  stride: number;
 }
 
 interface Park {
@@ -79,32 +76,14 @@ const PACES: Record<"stroll" | "walk" | "run", readonly [number, number]> = {
   walk: [1.15, 1.4],
   run: [2.8, 3.6],
 };
-const STRIDES: Record<"stroll" | "walk" | "run", number> = {
-  stroll: 0.8 * FIGURE_SCALE,
-  walk: FIGURE_SCALE,
-  run: 2.1 * FIGURE_SCALE,
-};
-const DEFAULTS: ParkOptions = {
-  lawnSpacing: 11,
-  lawnKeep: 0.3,
-  benchKeep: 0.7,
-  strollGap: 22,
-  cell: 64,
-};
-const RECULL_DISTANCE = 8;
+const DEFAULTS: ParkOptions = { lawnKeep: 0.3, benchKeep: 0.7 };
+const CELL = 64;
+const LAWN_SPACING = 11;
+const STROLL_GAP = 22;
 const SOURCES = { lawn: 0, bench: 1, play: 2, stroll: 3 } as const;
 
 function personId(source: keyof typeof SOURCES, seed: number, slot: number): number {
   return -(((seed >>> 0) * 8 + slot) * 4 + SOURCES[source] + 1);
-}
-
-function member(id: number): CrowdMember {
-  return {
-    id,
-    variant: Math.floor(hash01(id * 7 + 1) * (1 << 16)),
-    look: Math.floor(hash01(id * 13 + 2) * 1024),
-    phase: hash01(id * 3 + 5) * Math.PI * 2,
-  };
 }
 
 function person(
@@ -115,7 +94,7 @@ function person(
   yaw: number,
   lift = 0,
 ): ParkPerson {
-  return { ...member(id), activity, x, y, yaw, lift, gait: undefined, cycles: 0 };
+  return { ...crowdMember(id), activity, x, y, yaw, lift, gait: undefined, cycles: 0 };
 }
 
 function edgeDistance(x: number, y: number, ring: readonly Vec2[]): number {
@@ -147,7 +126,6 @@ export class ParkCrowd {
     options: Partial<ParkOptions> = {},
   ) {
     this.options = { ...DEFAULTS, ...options };
-    const { cell } = this.options;
     for (const area of areas) {
       if (area.kind !== "park" || area.polygon.length < 3) continue;
       const ring = signedArea(area.polygon) < 0 ? [...area.polygon].reverse() : area.polygon;
@@ -163,8 +141,8 @@ export class ParkCrowd {
           strolls: undefined,
         }) - 1;
       const park = this.parks[index]!;
-      for (let cx = Math.floor(park.minX / cell); cx <= Math.floor(park.maxX / cell); cx++) {
-        for (let cy = Math.floor(park.minY / cell); cy <= Math.floor(park.maxY / cell); cy++) {
+      for (let cx = Math.floor(park.minX / CELL); cx <= Math.floor(park.maxX / CELL); cx++) {
+        for (let cy = Math.floor(park.minY / CELL); cy <= Math.floor(park.maxY / CELL); cy++) {
           const key = `${cx},${cy}`;
           const list = this.grid.get(key);
           if (list) list.push(index);
@@ -176,7 +154,7 @@ export class ParkCrowd {
       if (item.kind !== "bench" && PLAY_KINDS[item.kind] === undefined) continue;
       const [x, y] = item.position;
       if (this.parkAt(x, y) < 0) continue;
-      const key = `${Math.floor(x / cell)},${Math.floor(y / cell)}`;
+      const key = `${Math.floor(x / CELL)},${Math.floor(y / CELL)}`;
       const list = this.props.get(key);
       if (list) list.push(item);
       else this.props.set(key, [item]);
@@ -184,8 +162,7 @@ export class ParkCrowd {
   }
 
   parkAt(x: number, y: number): number {
-    const { cell } = this.options;
-    for (const index of this.grid.get(`${Math.floor(x / cell)},${Math.floor(y / cell)}`) ?? []) {
+    for (const index of this.grid.get(`${Math.floor(x / CELL)},${Math.floor(y / CELL)}`) ?? []) {
       if (pointInPolygon(x, y, this.parks[index]!.ring)) return index;
     }
     return -1;
@@ -216,12 +193,11 @@ export class ParkCrowd {
     this.lastX = x;
     this.lastY = y;
     this.lastRadius = radius;
-    const { cell } = this.options;
     const reach = radius + RECULL_DISTANCE;
     const parks = new Set<number>();
     this.resting.length = 0;
-    for (let cx = Math.floor((x - reach) / cell); cx <= Math.floor((x + reach) / cell); cx++) {
-      for (let cy = Math.floor((y - reach) / cell); cy <= Math.floor((y + reach) / cell); cy++) {
+    for (let cx = Math.floor((x - reach) / CELL); cx <= Math.floor((x + reach) / CELL); cx++) {
+      for (let cy = Math.floor((y - reach) / CELL); cy <= Math.floor((y + reach) / CELL); cy++) {
         for (const index of this.grid.get(`${cx},${cy}`) ?? []) parks.add(index);
         for (const resting of this.cellPeople(cx, cy)) {
           if (Math.hypot(resting.x - x, resting.y - y) <= reach) this.resting.push(resting);
@@ -252,18 +228,18 @@ export class ParkCrowd {
   }
 
   private lawn(cx: number, cy: number): ParkPerson[] {
-    const { cell, lawnSpacing, lawnKeep } = this.options;
+    const { lawnKeep } = this.options;
     const people: ParkPerson[] = [];
     const parks = this.grid.get(`${cx},${cy}`) ?? [];
     if (parks.length === 0) return people;
-    const i0 = Math.ceil((cx * cell) / lawnSpacing);
-    const j0 = Math.ceil((cy * cell) / lawnSpacing);
-    for (let i = i0; i * lawnSpacing < (cx + 1) * cell; i++) {
-      for (let j = j0; j * lawnSpacing < (cy + 1) * cell; j++) {
+    const i0 = Math.ceil((cx * CELL) / LAWN_SPACING);
+    const j0 = Math.ceil((cy * CELL) / LAWN_SPACING);
+    for (let i = i0; i * LAWN_SPACING < (cx + 1) * CELL; i++) {
+      for (let j = j0; j * LAWN_SPACING < (cy + 1) * CELL; j++) {
         const seed = Math.imul(i, 73_856_093) ^ Math.imul(j, 19_349_663);
         if (hash01(seed) >= lawnKeep) continue;
-        const x = (i + (hash01(seed + 1) - 0.5) * LAWN_JITTER) * lawnSpacing;
-        const y = (j + (hash01(seed + 2) - 0.5) * LAWN_JITTER) * lawnSpacing;
+        const x = (i + (hash01(seed + 1) - 0.5) * LAWN_JITTER) * LAWN_SPACING;
+        const y = (j + (hash01(seed + 2) - 0.5) * LAWN_JITTER) * LAWN_SPACING;
         const park = parks.find((index) => pointInPolygon(x, y, this.parks[index]!.ring));
         if (park === undefined || edgeDistance(x, y, this.parks[park]!.ring) < LAWN_MARGIN) {
           continue;
@@ -388,7 +364,7 @@ export class ParkCrowd {
 
   private strollers(route: Route, park: number, index: number): Stroll[] {
     const length = route.xs.length * ROUTE_STEP;
-    const count = Math.max(1, Math.floor(length / this.options.strollGap));
+    const count = Math.max(1, Math.floor(length / STROLL_GAP));
     const strolls: Stroll[] = [];
     for (let k = 0; k < count; k++) {
       const seed = (park * 4096 + index) * 1024 + k;
@@ -407,7 +383,6 @@ export class ParkCrowd {
           start: ((k + 0.5) / count) * length,
           speed,
           lane: (jog ? JOG_LANE : STROLL_LANE) + m * MEMBER_GAP,
-          stride: STRIDES[band],
         });
       }
     }
@@ -440,7 +415,7 @@ export class ParkCrowd {
     person.x = route.xs[i]! + (route.xs[j]! - route.xs[i]!) * t + (ty / norm) * lane;
     person.y = route.ys[i]! + (route.ys[j]! - route.ys[i]!) * t - (tx / norm) * lane;
     person.yaw = Math.atan2(ty, tx);
-    person.cycles = Math.abs(travelled) / stroll.stride;
+    person.cycles = Math.abs(travelled) / GAIT_STRIDE[person.gait ?? "walk"];
   }
 }
 
