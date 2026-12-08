@@ -129,8 +129,9 @@ export function applyGroundDetail(
         ${
           roadMask
             ? `vec2 roadUv = (vec2(vGroundPos.x, -vGroundPos.z) - roadOrigin) / roadSize;
-        if (all(greaterThan(roadUv, vec2(0.0))) && all(lessThan(roadUv, vec2(1.0))) &&
-            ${footwaysOnly ? "vSurface.z > 0.5 &&" : ""} texture2D(roadMask, roadUv).r > roadCut) discard;`
+        bool onRoad = all(greaterThan(roadUv, vec2(0.0))) && all(lessThan(roadUv, vec2(1.0))) &&
+            texture2D(roadMask, roadUv).r > roadCut;
+        ${footwaysOnly ? "if (onRoad && vSurface.z > 0.5) discard;" : "gl_FragDepth = onRoad ? 1.0 : gl_FragCoord.z;"}`
             : ""
         }
         vec2 groundUv = vGroundPos.xz;
