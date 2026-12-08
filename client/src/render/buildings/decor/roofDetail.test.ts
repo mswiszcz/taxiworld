@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
+import { pointInPolygon, segmentsCross, type Vec2 } from "@taxiworld/shared";
 import { WALL_SURFACE } from "../../facades.ts";
 import { roofFurniture, roofPatches } from "./roofDetail.ts";
 
@@ -107,6 +107,29 @@ describe("roofFurniture", () => {
           );
         });
         expect(covered).toEqual([]);
+      }
+    });
+  });
+
+  describe("with a notch between samples", () => {
+    it("keeps every box clear of its edges", () => {
+      const notch: Vec2[] = [
+        [0, 0],
+        [40, 0],
+        [40, 40],
+        [19, 40],
+        [20, 25],
+        [15, 40],
+        [0, 40],
+      ];
+      for (const box of roofFurniture(notch, ROOF)) {
+        const outline = corners(box);
+        const crossed = notch.some((a, i) =>
+          outline.some((p, k) =>
+            segmentsCross(a, notch[(i + 1) % notch.length]!, p, outline[(k + 1) % 4]!),
+          ),
+        );
+        expect(crossed).toBe(false);
       }
     });
   });

@@ -2111,6 +2111,19 @@ describe("buildCityGeometry chimneys", () => {
   });
 });
 
+describe("roof furniture by a chimney", () => {
+  it("keeps boxes off the stack", () => {
+    const footprint: Vec2[] = [
+      [2880, 0],
+      [2924, 0],
+      [2924, 35.2],
+      [2880, 35.2],
+    ];
+    const city = cityOf({ height: 15, base: 0, footprint });
+    expect(defectsOf(city, { detail: FULL_DETAIL }, "I11")).toEqual([]);
+  });
+});
+
 describe("roof furniture footing", () => {
   const footing = (footprint: Vec2[]) => {
     const all = faces(

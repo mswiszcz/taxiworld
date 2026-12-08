@@ -9,6 +9,7 @@ const SPLIT_DEPTH = 2;
 const FIT = 1e-6;
 
 const CORNER_CLEAR = 0.02;
+const SLIVER = 0.5;
 
 const MIN_WIDTH = 2 * MIN_BAY_METRES;
 
@@ -81,9 +82,13 @@ export function splitTerrace(
   const heights = ground.map(({ height }) => height);
   if (Math.max(...heights) - Math.min(...heights) <= rule.maxDrop) return [slice];
   const positions = ring.map(along);
-  const candidates = stepCandidates(steepest, fronts, along).map((at) =>
-    positions.some((corner) => Math.abs(corner - at) < CORNER_CLEAR) ? at + CORNER_CLEAR : at,
-  );
+  const candidates = stepCandidates(steepest, fronts, along).flatMap((at) => {
+    const cut = positions.some((corner) => Math.abs(corner - at) < CORNER_CLEAR)
+      ? at + CORNER_CLEAR
+      : at;
+    const gaps = positions.map((corner) => Math.abs(corner - cut));
+    return gaps.some((gap) => gap > 2 * CORNER_CLEAR && gap < SLIVER) ? [] : [cut];
+  });
   const edgeGround = fronts.flatMap(([a, b]) =>
     candidates.flatMap((at): GroundSample[] => {
       const t = (at - along(a)) / (along(b) - along(a));

@@ -1,4 +1,5 @@
 import {
+  Box3,
   BoxGeometry,
   BufferAttribute,
   BufferGeometry,
@@ -240,6 +241,7 @@ const NEIGHBOUR_PROBE = 0.3;
 const EXPOSURE_STEP = 1;
 const EXPOSED = 0.05;
 const SIBLING_REACH = 0.25;
+const CLUTTER_RISE = 0.1;
 export interface CitySurface {
   waterfront?: Waterfront;
   surfaceHeight(x: number, y: number): number;
@@ -1093,8 +1095,23 @@ export function roofline(
   const chimneys = roofChimneys(ring, deck, style, start, share);
   if (!detail) return { parapets, roof, edges: [], chimneys, boxes: [] };
   const edges = !roof && !corniced ? roofEdge(ring, top, style, party) : [];
-  const boxes = roofDetail(ring, deck, style, start, top - start, roof);
+  const stacks = chimneys.map(bounds);
+  const boxes = roofDetail(ring, deck, style, start, top - start, roof).filter((box) => {
+    const own = bounds(box);
+    return !stacks.some((stack) => clash(own, stack));
+  });
   return { parapets, roof, edges, chimneys, boxes };
+}
+
+function bounds(geometry: BufferGeometry): Box3 {
+  geometry.computeBoundingBox();
+  return geometry.boundingBox!;
+}
+
+function clash(a: Box3, b: Box3): boolean {
+  const span = (axis: "x" | "y" | "z") =>
+    Math.min(a.max[axis], b.max[axis]) - Math.max(a.min[axis], b.min[axis]);
+  return span("x") > 0 && span("z") > 0 && span("y") > CLUTTER_RISE;
 }
 
 function setPavement(geometry: BufferGeometry, heightAt: (x: number, y: number) => number): void {
