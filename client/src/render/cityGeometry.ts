@@ -59,6 +59,7 @@ import {
   MIN_BUILDING_HEIGHT,
   PARAPET_DROP,
   PARAPET_RISE,
+  PLINTH_MIN,
   ROOF_EDGE_RISE,
   RoadIndex,
   buildEnvelope,
@@ -68,6 +69,7 @@ import {
 } from "./buildings/envelope.ts";
 import { clearOf, exposeCity, type EdgeExposure } from "./buildings/exposure.ts";
 import { insideStretches, landmarkSolids, sliceSolids, solidGrid } from "./buildings/solids.ts";
+import { wallSamples } from "./buildings/terrace.ts";
 import { gridUv, type StoreyGrid } from "./buildings/storeys.ts";
 import { junctionPatches } from "./junctionPatches.ts";
 import { type FilledGap, findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
@@ -166,6 +168,8 @@ export const ROAD_SPAN = 2.5;
 export const MARKING_LIFT = 0.03;
 export const PARAPET_OVERHANG = 0.35;
 export const BASEMENT_SILL = 0.6;
+export const PLINTH_RISE = 0.6;
+const PLINTH_SNAP = 0.02;
 const COPING_OVERHANG = 0.12;
 const COPING_DEPTH = 0.18;
 const COPING_TONE = 1.15;
@@ -1259,6 +1263,7 @@ function plinth(
 ): BufferGeometry | undefined {
   const stone = plinthStone(style);
   const wallColor = new Color(style.wall);
+  const wall = KIND_SURFACE[style.kind];
   const { origin: start, storey } = grid;
   const at = ([x, y]: Vec2, h: number): [number, number, number] => [x, h, -y];
   const quads: Quad[] = [];
@@ -1268,45 +1273,75 @@ function plinth(
     const b = ring[(i + 1) % ring.length]!;
     const bays = frontage[i]!;
     const point = (t: number): Vec2 => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
-    const storeys = Math.max(0, Math.floor((start - edge.high - BASEMENT_SILL) / storey));
-    const basement: StoreyGrid = {
-      origin: start - storeys * storey,
-      ground: 0,
-      storey,
-      rows: storeys,
-    };
     const face = (
-      [from, to]: [number, number],
       [left, right]: [number, number],
+      [lowLeft, lowRight]: [number, number],
+      [highLeft, highRight]: [number, number],
       uv: StoreyGrid,
       color: Color,
       facade: [number, number],
       surface: WallSurface,
     ) => {
-      if (right - left < 1e-6) return;
+      if (right - left < 1e-6 || Math.max(highLeft - lowLeft, highRight - lowRight) < 1e-6) return;
       const [p, q] = [point(left), point(right)];
       const [u0, u1] = [edgeU(bays, left), edgeU(bays, right)];
+      const corners: [Vec2, number, number][] = [
+        [p, lowLeft, u0],
+        [q, lowRight, u1],
+        [q, highRight, u1],
+        [p, highLeft, u0],
+      ];
+      const kept = corners.filter(([, h], k) => k < 2 || Math.abs(h - corners[3 - k]![1]) > 1e-6);
       quads.push({
-        corners: [at(p, from), at(q, from), at(q, to), at(p, to)],
-        uv: [
-          [u0, gridUv(uv, from)],
-          [u1, gridUv(uv, from)],
-          [u1, gridUv(uv, to)],
-          [u0, gridUv(uv, to)],
-        ],
+        corners: kept.map(([c, h]) => at(c, h)),
+        uv: kept.map(([, h, u]) => [u, gridUv(uv, h)]),
         color,
         facade,
         surface,
       });
     };
-    face([bottom, basement.origin], [0, 1], grid, stone, PLAIN, WALL_SURFACE.stone);
-    if (storeys > 0) {
-      const wall = KIND_SURFACE[style.kind];
-      for (const { from, to, windowed } of edgePieces(bays))
+    const columns = edgePieces(bays).map(({ from, to, windowed }) => {
+      const ground = wallSamples(point(from), point(to)).map(([x, y]) => heightAt(x, y));
+      const storeys = Math.max(
+        0,
+        Math.floor((start - Math.max(...ground) - BASEMENT_SILL) / storey),
+      );
+      const origin = start - storeys * storey;
+      const [first, last] = [ground[0]!, ground.at(-1)!];
+      const lift = Math.max(
+        0,
+        ...ground.map(
+          (h, k) => h + PLINTH_MIN - lerp(first, last, k / (ground.length - 1)) - PLINTH_RISE,
+        ),
+      );
+      const below = (h: number) => (h < origin - PLINTH_SNAP ? h : origin);
+      const top: [number, number] = [
+        below(first + PLINTH_RISE + lift),
+        below(last + PLINTH_RISE + lift),
+      ];
+      return { from, to, windowed, storeys, origin, top };
+    });
+    const stones = columns.reduce<{ from: number; to: number; top: [number, number] }[]>(
+      (runs, { from, to, top }) => {
+        const last = runs.at(-1);
+        const level = top[0] === top[1];
+        if (last && level && last.top[0] === last.top[1] && last.top[1] === top[0]) last.to = to;
+        else runs.push({ from, to, top });
+        return runs;
+      },
+      [],
+    );
+    for (const { from, to, top } of stones)
+      face([from, to], [bottom, bottom], top, grid, stone, PLAIN, WALL_SURFACE.stone);
+    for (const { from, to, windowed, storeys, origin, top } of columns) {
+      const level: [number, number] = [origin, origin];
+      face([from, to], top, level, grid, wallColor, PLAIN, wall);
+      if (storeys > 0)
         face(
-          [basement.origin, start],
           [from, to],
-          basement,
+          level,
+          [start, start],
+          { origin, ground: 0, storey, rows: storeys },
           wallColor,
           windowed ? [style.windows, NO_ATLAS] : PLAIN,
           wall,

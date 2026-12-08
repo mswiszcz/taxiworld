@@ -22,7 +22,6 @@ import {
 } from "@taxiworld/shared";
 import {
   ATLAS_ROWS,
-  NO_ATLAS,
   SHOP_FASCIA,
   SHOP_FACE,
   SHOP_VARIANTS,
@@ -51,6 +50,7 @@ import {
   KERB_WIDTH,
   MARKING_LIFT,
   BASEMENT_SILL,
+  PLINTH_RISE,
   ROAD_LIFT,
   PARAPET_OVERHANG,
   ROAD_SPAN,
@@ -297,9 +297,31 @@ describe("buildCityGeometry", () => {
     };
     const chunk = buildCityGeometry(city, slope, bare).buildingChunks[0]!;
 
-    it("keeps the plinth top level", () => {
-      const plain = heightsWhere(chunk, (facade) => facade === NO_ATLAS).filter((y) => y < 5);
-      expect([...new Set(plain.map((y) => y.toFixed(2)))].sort()).toEqual(["-0.30", "2.15"]);
+    const uprights = (surface: (kind: number) => boolean) => {
+      const normal = chunk.getAttribute("normal");
+      const position = chunk.getAttribute("position");
+      const kinds = chunk.getAttribute("wallSurface");
+      return vertices(chunk).filter(
+        (_, i) => Math.abs(normal.getY(i)) < 0.1 && position.getY(i) < 5 && surface(kinds.getX(i)),
+      );
+    };
+
+    it("keeps the stone low over the ground", () => {
+      const stone = uprights((kind) => kind === WALL_SURFACE.stone);
+      expect(stone.length).toBeGreaterThan(0);
+      for (const [x, y] of stone) expect(y - x * 0.1).toBeLessThanOrEqual(PLINTH_RISE + 1e-6);
+    });
+
+    it("fills the rest with wall downhill", () => {
+      const wall = uprights((kind) => kind !== WALL_SURFACE.stone).filter(
+        ([, y]) => y < 2.15 - 1e-3,
+      );
+      expect(Math.min(...wall.map(([x, y]) => y - x * 0.1))).toBeCloseTo(PLINTH_RISE);
+    });
+
+    it("keeps the facade start level", () => {
+      const windows = heightsWhere(chunk, (facade) => facade >= 0);
+      expect(Math.min(...windows)).toBeCloseTo(2 + PLINTH_MIN);
     });
 
     it("measures pavement from the ground", () => {
