@@ -52,6 +52,7 @@ export interface Defect {
 export const TOLERANCE = 0.1;
 export const PIERCE = 0.02;
 export const OVERHANG_LIMIT = Math.SQRT2 * 0.35 + 0.02;
+export const BAY_COURSE_REACH = 0.6;
 export const STEP = 0.5;
 const WELD = 1000;
 const CELL = 4;

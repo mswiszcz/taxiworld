@@ -5,6 +5,7 @@ import { coplanarDefects } from "./checkCoplanar.ts";
 import { windowDefects } from "./checkWindows.ts";
 import {
   FootprintGrid,
+  BAY_COURSE_REACH,
   OVERHANG_LIMIT,
   PIERCE,
   STEP,
@@ -35,6 +36,7 @@ export {
 } from "./checkStore.ts";
 
 const SNAP = 10;
+const BAY_COURSE_WRAP = 0.2;
 const PULL = 0.01;
 const EXTERIOR = 0.05;
 const BOXES: ReadonlySet<PieceKind> = new Set(["chimney", "roofBox"]);
@@ -150,7 +152,9 @@ export function checkPieces({ pieces, footprints, slices = [], terrainAt }: Chec
       undefined,
     );
     if (pierced) defects.push(pierced);
-    const overhang = overhangDefect(component, ring);
+    const overhang = overhangDefect(component, ring, (p) =>
+      wrapsBay(store, components, component, p),
+    );
     if (overhang) defects.push(overhang);
   });
   const scene: Scene = {
@@ -311,13 +315,38 @@ function clipToBox(a: Point3, b: Point3, [x0, y0, x1, y1]: Box): [number, number
   return from <= to ? [from, to] : undefined;
 }
 
-function overhangDefect(component: Component, ring: readonly Vec2[]): Defect | undefined {
+function wrapsBay(
+  store: TriangleStore,
+  components: readonly Component[],
+  { building, kind }: Component,
+  p: Point3,
+): boolean {
+  return (
+    kind === "ledge" &&
+    store.near(
+      building,
+      p[0],
+      p[1],
+      BAY_COURSE_WRAP,
+      (triangle) =>
+        components[store.owner[triangle]!]!.kind === "bayWindow" &&
+        store.within(triangle, p, BAY_COURSE_WRAP),
+    )
+  );
+}
+
+function overhangDefect(
+  component: Component,
+  ring: readonly Vec2[],
+  wrapsBay: (p: Point3) => boolean,
+): Defect | undefined {
   if (ring.length < 3 || STREET_FURNITURE.has(component.kind)) return undefined;
   let worst: Defect | undefined;
   for (const p of component.points) {
     if (pointInPolygon(p[0], p[1], ring as Vec2[])) continue;
     const reach = distanceToRing(ring, p[0], p[1]);
-    if (reach > OVERHANG_LIMIT && (!worst || reach > worst.size))
+    const limit = reach > OVERHANG_LIMIT && wrapsBay(p) ? BAY_COURSE_REACH : OVERHANG_LIMIT;
+    if (reach > limit && (!worst || reach > worst.size))
       worst = {
         invariant: "I5",
         building: component.building,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Color } from "three";
-import type { Vec2 } from "@taxiworld/shared";
+import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
 import {
   GOTHIC_STOREY_METRES,
   GROUND_FLOOR_METRES,
@@ -15,12 +15,14 @@ import { AWNING_TOP } from "./awnings.ts";
 import { SHOP_MAX_PROJECTION } from "./shopLayout.ts";
 import {
   CORNICE,
+  LEDGE_RISE,
   ledgeLines,
   ledgeColor,
   ledgeQuads,
   profileQuads,
   type KeepOut,
   type LedgeLine,
+  type ProjectingPart,
 } from "./ledges.ts";
 
 type Point = [number, number, number];
@@ -111,10 +113,20 @@ function draw(
     kinds = ring.map((): Edge["kind"] => "open"),
     lines = LINE,
     fascias = [] as Span[][],
+    parts = [] as ProjectingPart[],
   } = {},
 ): Quad[] {
   const slice = sliceOf(ring, street, kinds);
-  return ledgeQuads(slice, exposureOf(ring, stretches), lines, [slice], keepOuts, fascias, TRIM);
+  return ledgeQuads(
+    slice,
+    exposureOf(ring, stretches),
+    lines,
+    [slice],
+    keepOuts,
+    fascias,
+    TRIM,
+    parts,
+  );
 }
 
 const fronts = (quads: Quad[]) =>
@@ -331,6 +343,75 @@ describe("ledgeQuads", () => {
     it("caps both cut ends", () => {
       const ends = caps(quads).map(({ corners: [apex] }) => apex![0].toFixed(2));
       expect([...new Set(ends)].sort()).toEqual(["14.00", "6.00"]);
+    });
+  });
+});
+
+describe("ledgeQuads round a projecting part", () => {
+  const COURSE = 0.12;
+  const BAY = 0.4;
+  const part = (eaves: number, top = eaves + 0.3): ProjectingPart => ({
+    edge: 0,
+    outline: [
+      [0.4, 0],
+      [0.42, BAY],
+      [0.58, BAY],
+      [0.6, 0],
+    ],
+    low: 2,
+    eaves,
+    top,
+    reach: [0.39, 0.61],
+  });
+  const plan: Vec2[] = part(9).outline.map(([t, out]) => [t * 20, -out]);
+  const corners = (quads: Quad[]) => quads.flatMap(({ corners }) => corners);
+  const along = (quads: Quad[]) => corners(quads).map(([x]) => x);
+
+  describe("with a line across its walls", () => {
+    const quads = draw(RECT, undefined, { parts: [part(9)] });
+
+    it("wraps its three faces", () => {
+      const front = corners(quads).filter(([, , z]) => Math.abs(z - (BAY + COURSE)) < 1e-6);
+      expect(new Set(front.map(([x]) => x.toFixed(3))).size).toBeGreaterThanOrEqual(2);
+      expect(Math.min(...front.map(([x]) => x))).toBeLessThan(8.4);
+      expect(Math.max(...front.map(([x]) => x))).toBeGreaterThan(11.6);
+    });
+
+    it("keeps the line at one height", () => {
+      for (const [, h] of corners(quads)) expect([4.5, 4.5 + LEDGE_RISE]).toContainEqual(h);
+    });
+
+    it("runs nothing inside it", () => {
+      const inside = corners(quads).filter(
+        ([x, , z]) => pointInPolygon(x, -z + 1e-3, plan) && pointInPolygon(x, -z - 1e-3, plan),
+      );
+      expect(inside).toEqual([]);
+    });
+
+    it("leaves no open end", () => {
+      expect(caps(quads)).toEqual([]);
+    });
+  });
+
+  describe("with a line across its roof", () => {
+    const quads = draw(RECT, undefined, { parts: [part(4.4)] });
+    const front = quads.filter(({ corners }) => corners.every(([, , z]) => z <= COURSE + 1e-6));
+
+    it("stops the line at its sides", () => {
+      expect(along(front).filter((x) => x > 7.8 + 1e-6 && x < 12.2 - 1e-6)).toEqual([]);
+    });
+
+    it("caps both ends", () => {
+      const ends = along(caps(quads)).map((x) => Number(x.toFixed(4)));
+      expect(ends).toEqual(expect.arrayContaining([7.8, 12.2]));
+    });
+  });
+
+  describe("with a part below the line", () => {
+    const quads = draw(RECT, undefined, { parts: [part(3.5, 4)] });
+
+    it("runs the line straight over it", () => {
+      expect(draw(RECT)).toEqual(quads);
     });
   });
 });

@@ -1,12 +1,14 @@
-import { Color } from "three";
+import { Color, SRGBColorSpace } from "three";
 import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
 import { SpatialGrid, direction, hash2, signedArea } from "../../cityMath.ts";
 import { BAY_METRES, BAY_WINDOWS, bayEdge, edgeLayout, wallU } from "../../facadeAtlas.ts";
 import {
   ATLAS_ROWS,
+  BRICKS,
   KIND_SURFACE,
   STUCCO_STACK,
   WALL_SURFACE,
+  roofSurface,
   type FacadeKind,
   type FacadeStyle,
 } from "../../facades.ts";
@@ -14,9 +16,9 @@ import type { RoadIndex, SliceEnvelope } from "../envelope.ts";
 import type { EdgeExposure } from "../exposure.ts";
 import { frontageBays, type EdgeBays } from "../frontage.ts";
 import { storeyBands, type SlicePlots } from "../plots.ts";
-import { FLAT_UV, PLAIN, type Quad, type Span } from "../quads.ts";
+import { FLAT_UV, PLAIN, overhangRing, type Quad, type Span } from "../quads.ts";
 import { gridUv } from "../storeys.ts";
-import { LEDGE_RISE, type KeepOut } from "./ledges.ts";
+import { COURSE_DEPTH, LEDGE_RISE, type KeepOut, type ProjectingPart } from "./ledges.ts";
 import { LAYOUTS, balconies, type Balcony, type Layout } from "./balconies.ts";
 
 export const PROJECTION_KINDS = ["bayWindow"] as const;
@@ -58,6 +60,12 @@ interface Scheme {
 }
 
 const PROJECTION_DEPTH = 0.45;
+export const BAY_ROOF_RISE = 0.3;
+export const BAY_EAVES = 0.05;
+export const BAY_TONE = 0.135;
+export const BRICK_STEP = 0.12;
+const LEAD = "#5A6272";
+const TONE_SALT = 953;
 const FIRST_FLOOR_REACH = 7.5;
 
 const TERRACE: Scheme = {
@@ -82,7 +90,6 @@ const BAY_CLEAR = 0.05;
 const FACE_GAP = 1;
 const FACE_END = 0.05;
 const SOFFIT_SHADE = 0.62;
-const TOP_SHADE = 0.85;
 const BAY_PARITY = 32;
 const SPARE_SALT = 951;
 export const FIT = 1e-6;
@@ -258,42 +265,106 @@ function bayWindows(frame: ProjectionFrame, owner: Owner, low: number, high: num
     );
     const inset = (end - start) * Math.max(0, opening);
     const [from, to] = [start + inset, end - inset];
-    if (!clear(frame, edge, [from, to], [low, high], true)) return [];
+    if (!clear(frame, edge, [from, to], [low, high], true, PROJECTION_DEPTH + COURSE_DEPTH))
+      return [];
     const facade = facades[edge]!;
     return [{ kind: "bayWindow", edge, from, to, low, high, facade }];
   });
 }
 
+export function bayParts(
+  ring: readonly Vec2[],
+  projections: readonly Projection[],
+): ProjectingPart[] {
+  return projections.flatMap((projection): ProjectingPart[] => {
+    if (projection.kind !== "bayWindow") return [];
+    const { edge, from, to, low, high } = projection;
+    const frame = edgeFrame(ring, edge);
+    const eaves = high + LEDGE_RISE;
+    const plan = outline(from, to, frame.length, true);
+    const [start, , , end] = roofBase(plan.map(([t, out]) => frame.point(t, out)));
+    return [
+      {
+        edge,
+        outline: plan,
+        low,
+        eaves,
+        top: eaves + BAY_ROOF_RISE,
+        reach: [frame.along(start!), frame.along(end!)],
+      },
+    ];
+  });
+}
+
+export function bayTone(style: FacadeStyle, building: number): Color {
+  const wall = new Color(style.wall);
+  const roll = hash2(building, 0, TONE_SALT);
+  if (KIND_SURFACE[style.kind] === WALL_SURFACE.brick) return brickTint(wall, roll);
+  const { r, g, b } = wall.getRGB(new Color(), SRGBColorSpace);
+  const lighter = roll < 0.5 && Math.max(r, g, b) * (1 + BAY_TONE) <= 1;
+  const scale = lighter ? 1 + BAY_TONE : 1 - BAY_TONE;
+  return new Color().setRGB(r * scale, g * scale, b * scale, SRGBColorSpace);
+}
+
+function colourValue(color: Color): number {
+  const { r, g, b } = color.getRGB(new Color(), SRGBColorSpace);
+  return Math.max(r, g, b);
+}
+
+function brickTint(wall: Color, roll: number): Color {
+  const value = colourValue(wall);
+  const bricks = BRICKS.map((hex) => new Color(hex));
+  const deeper = bricks.filter((brick) => colourValue(brick) <= value * (1 - BRICK_STEP));
+  const lighter = bricks.filter((brick) => colourValue(brick) >= value * (1 + BRICK_STEP));
+  const pool = deeper.length > 0 ? deeper : lighter;
+  return pool[Math.floor(roll * pool.length)] ?? wall.clone().multiplyScalar(1 - BRICK_STEP);
+}
+
+interface EdgeFrame {
+  length: number;
+  point: (t: number, out: number) => Vec2;
+  along: (point: Vec2) => number;
+}
+
+function edgeFrame(ring: readonly Vec2[], edge: number): EdgeFrame {
+  const [a, b] = [ring[edge]!, ring[(edge + 1) % ring.length]!];
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const [dx, dy] = direction(a, b);
+  return {
+    length,
+    point: (t, out) => [a[0] + dx * t * length + dy * out, a[1] + dy * t * length - dx * out],
+    along: ([x, y]) => ((x - a[0]) * dx + (y - a[1]) * dy) / length,
+  };
+}
+
+function roofBase(plan: readonly Vec2[]): Vec2[] {
+  return overhangRing(plan, [BAY_EAVES, BAY_EAVES, BAY_EAVES, 0]);
+}
+
 export function projectionQuads(
-  { ring, grid, owner }: Pick<SliceEnvelope, "ring" | "grid" | "owner">,
+  { ring, grid, owner, building }: Pick<SliceEnvelope, "ring" | "grid" | "owner" | "building">,
   style: FacadeStyle,
   projections: readonly Projection[],
 ): Record<ProjectionKind, Quad[]> {
-  const trim = new Color(style.trim);
-  const wall = new Color(style.wall);
+  const tone = bayTone(style, building);
   const bands = storeyBands(style, owner, grid);
   const drawn: Record<ProjectionKind, Quad[]> = { bayWindow: [] };
   for (const projection of projections) {
     const { edge, from, to } = projection;
-    const [a, b] = [ring[edge]!, ring[(edge + 1) % ring.length]!];
-    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const [dx, dy] = direction(a, b);
-    const point = (t: number, out: number): Vec2 => [
-      a[0] + dx * t * length + dy * out,
-      a[1] + dy * t * length - dx * out,
-    ];
+    const { length, point } = edgeFrame(ring, edge);
     const layout = edgeLayout(ring, edge);
     const u = (t: number) => wallU(layout, t);
     if (projection.kind === "bayWindow") {
       const { low, high, facade } = projection;
+      const eaves = high + LEDGE_RISE;
       const corners = outline(from, to, length, true).map(([t, out]) => ({
         at: point(t, out),
         u: u(t),
       }));
       const heights = [
         low,
-        ...bands.flatMap(({ from, to }) => [from, to]).filter((h) => h > low && h < high),
-        high,
+        ...bands.flatMap(({ from, to }) => [from, to]).filter((h) => h > low && h < eaves),
+        eaves,
       ].sort((p, q) => p - q);
       const faces = corners.slice(1).flatMap((q, k) => {
         const p = corners[k]!;
@@ -308,7 +379,7 @@ export function projectionQuads(
               [q.u, gridUv(grid, top)],
               [p.u, gridUv(grid, top)],
             ],
-            color: wall.clone().multiplyScalar(band?.shade ?? 1),
+            color: tone.clone().multiplyScalar(band?.shade ?? 1),
             facade,
             surface: KIND_SURFACE[style.kind],
           };
@@ -317,12 +388,67 @@ export function projectionQuads(
       const plan = corners.map(({ at }) => at);
       drawn.bayWindow.push(
         ...faces,
-        flat(plan, high, true, trim.clone().multiplyScalar(TOP_SHADE)),
-        flat(plan, low, false, wall.clone().multiplyScalar(SOFFIT_SHADE)),
+        flat(plan, low, false, tone.clone().multiplyScalar(SOFFIT_SHADE)),
+        ...bayRoof(plan, eaves, style),
       );
     }
   }
   return drawn;
+}
+
+function bayRoof(plan: readonly Vec2[], eaves: number, style: FacadeStyle): Quad[] {
+  const [start, left, right, end] = roofBase(plan) as [Vec2, Vec2, Vec2, Vec2];
+  const [a, b] = [plan[0]!, plan[3]!];
+  const [dx, dy] = direction(a, b);
+  const onWall = ([x, y]: Vec2): Vec2 => {
+    const t = (x - a[0]) * dx + (y - a[1]) * dy;
+    return [a[0] + dx * t, a[1] + dy * t];
+  };
+  const ridge = eaves + BAY_ROOF_RISE;
+  const slate = roofSurface(style.roof) === WALL_SURFACE.slate;
+  const color = new Color(slate ? style.roof : LEAD);
+  const facets: [Vec2, number][][] = [
+    [
+      [start, eaves],
+      [left, eaves],
+      [onWall(left), ridge],
+    ],
+    [
+      [left, eaves],
+      [right, eaves],
+      [onWall(right), ridge],
+      [onWall(left), ridge],
+    ],
+    [
+      [right, eaves],
+      [end, eaves],
+      [onWall(right), ridge],
+    ],
+  ];
+  return facets.map((facet): Quad => {
+    const corners = facet.map(([[x, y], h]): [number, number, number] => [x, h, -y]);
+    const ordered = upward(corners);
+    return {
+      corners: ordered,
+      uv: ordered.map(([x, h, z]): [number, number] => {
+        const [px, py] = [x - a[0], -z - a[1]];
+        return [px * dx + py * dy, Math.hypot(px * dy - py * dx, h - eaves)];
+      }),
+      color,
+      facade: PLAIN,
+      surface: WALL_SURFACE.slate,
+    };
+  });
+}
+
+function upward(corners: [number, number, number][]): [number, number, number][] {
+  const [p, q, r] = corners as [
+    [number, number, number],
+    [number, number, number],
+    [number, number, number],
+  ];
+  const rise = (q[2] - p[2]) * (r[0] - p[0]) - (q[0] - p[0]) * (r[2] - p[2]);
+  return rise >= 0 ? corners : [...corners].reverse();
 }
 
 function upright(p: Vec2, q: Vec2, low: number, high: number): Pick<Quad, "corners"> {

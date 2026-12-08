@@ -2762,6 +2762,7 @@ describe("one look per terrace", () => {
   const draw = (footprint: Vec2[]) => {
     const seen = {
       walls: new Set<string>(),
+      bays: new Set<string>(),
       surfaces: new Set<number>(),
       rows: new Set<number>(),
       roofs: new Set<string>(),
@@ -2776,7 +2777,7 @@ describe("one look per terrace", () => {
         const facade = geometry.getAttribute("facade");
         for (const [f, { normal, color, surface }] of faces(geometry).entries()) {
           if (WALLED.has(kind) && Math.abs(normal.y) < 0.1) {
-            seen.walls.add(color.getHexString());
+            seen[kind === "body" ? "walls" : "bays"].add(color.getHexString());
             seen.surfaces.add(surface);
             if (facade.getX(3 * f) >= 0) seen.rows.add(facade.getX(3 * f));
           }
@@ -2807,6 +2808,11 @@ describe("one look per terrace", () => {
 
   it("paints every wall in one colour", () => {
     expect([...seen.walls]).toHaveLength(1);
+  });
+
+  it("tones every bay alike off the wall", () => {
+    expect([...seen.bays]).toHaveLength(1);
+    expect(seen.walls.has([...seen.bays][0]!)).toBe(false);
   });
 
   it("draws one window row on every wall", () => {
