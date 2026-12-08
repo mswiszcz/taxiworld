@@ -45,7 +45,12 @@ const CROSSROADS = [
     [0, 200],
   ]),
 ];
-const open: CrowdSite = { isFree: () => true, isObstructed: () => false, heightAt: () => 0 };
+const open: CrowdSite = {
+  isFree: () => true,
+  isObstructed: () => false,
+  onAsphalt: () => false,
+  heightAt: () => 0,
+};
 const DT = 0.1;
 
 function parkedAt(x: number, y: number): Mover {

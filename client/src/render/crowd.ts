@@ -23,6 +23,7 @@ export interface CrowdSpot {
 export interface CrowdSite {
   isFree(x: number, y: number): boolean;
   isObstructed(x: number, y: number): boolean;
+  onAsphalt(x: number, y: number): boolean;
   heightAt(x: number, y: number): number;
 }
 
@@ -277,7 +278,12 @@ export class CrowdSpots {
 
   private walkable(segment: number, s: number, offset: number): boolean {
     const { x, y } = this.point(segment, s, offset, this.probe);
-    return !this.onRoad(x, y) && this.site.isFree(x, y) && !this.site.isObstructed(x, y);
+    return (
+      !this.onRoad(x, y) &&
+      !this.site.onAsphalt(x, y) &&
+      this.site.isFree(x, y) &&
+      !this.site.isObstructed(x, y)
+    );
   }
 
   private roomyBands(segment: number, side: 1 | -1, s: number): number {

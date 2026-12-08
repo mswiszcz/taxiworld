@@ -445,6 +445,7 @@ export class WorldView {
     this.crowd = new CrowdSpots(roads, {
       isFree,
       isObstructed,
+      onAsphalt: (x, y) => ground.sink.onAsphalt(x, y),
       heightAt: (x, y) => ground.height(x, y),
     });
     this.walkers = new Walkers(this.crowd, CROWD_RADIUS, CROWD_LIMIT, this.leashRate);

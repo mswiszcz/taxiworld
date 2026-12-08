@@ -1,13 +1,20 @@
 import { describe, expect, it } from "vitest";
 import type { Road } from "@taxiworld/shared";
+import { buildCityGeometry } from "./cityGeometry.ts";
 import { CrowdSpots, GROUP_HALF_WIDTH, NEAR_DISTANCE, STREET_SHARE, crowdLod } from "./crowd.ts";
+import { RoadSink } from "./roadSink.ts";
 import { CROWD_FIGURES } from "./models/library.ts";
 
 function road(points: [number, number][], overrides: Partial<Road> = {}): Road {
   return { kind: "major", width: 10, bridge: false, points, ...overrides };
 }
 
-const open = { isFree: () => true, isObstructed: () => false, heightAt: () => 2 };
+const open = {
+  isFree: () => true,
+  isObstructed: () => false,
+  onAsphalt: () => false,
+  heightAt: () => 2,
+};
 const everyone = { density: 4, spacing: 4 };
 
 describe("CrowdSpots", () => {
@@ -336,6 +343,44 @@ describe("CrowdSpots", () => {
         ),
       ];
       expect(new CrowdSpots(roads, open, everyone).near(100, 50, 200, 500)).toEqual([]);
+    });
+  });
+
+  describe("with a dual carriageway", () => {
+    const flat = {
+      surfaceHeight: () => 0,
+      terrainHeight: () => 0,
+      deckHeight: () => 0,
+      waterLevel: () => -5,
+    };
+    const innerLane = (gap: number) => {
+      const roads = [
+        road([
+          [0, 0],
+          [80, 0],
+        ]),
+        road([
+          [80, 10 + gap],
+          [0, 10 + gap],
+        ]),
+      ];
+      const sink = new RoadSink(
+        buildCityGeometry({ buildings: [], areas: [], roads }, flat).roadMask,
+      );
+      const crowd = new CrowdSpots(roads, { ...open, onAsphalt: (x, y) => sink.onAsphalt(x, y) });
+      return (side: 1 | -1) => crowd.lane(0, side, 0, 40);
+    };
+
+    it("walks no paved median", () => {
+      expect(innerLane(2)(1)).toBeUndefined();
+    });
+
+    it("keeps the outer pavement", () => {
+      expect(innerLane(2)(-1)).toBeDefined();
+    });
+
+    it("walks a pavement island", () => {
+      expect(innerLane(8)(1)).toBeDefined();
     });
   });
 
