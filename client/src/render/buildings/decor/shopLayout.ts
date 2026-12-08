@@ -1,5 +1,5 @@
 import { pointInPolygon, type Building, type Vec2 } from "@taxiworld/shared";
-import { GROUND_FLOOR_METRES, MAX_BAY_METRES, bayEdge, edgeLayout } from "../../facadeAtlas.ts";
+import { GROUND_FLOOR_METRES, bayEdge, edgeLayout } from "../../facadeAtlas.ts";
 import { direction, hash2, lerp, type SpatialGrid } from "../../cityMath.ts";
 import { SHOP_TINTS, SHOP_VARIANTS } from "../../facades.ts";
 import type { EdgeBays } from "../frontage.ts";
@@ -8,8 +8,6 @@ import type { CityEnvelope, RoadIndex } from "../envelope.ts";
 
 const SHOP_PLINTH = 1.2;
 const RETAIL_COVERAGE = 0.9;
-const TINT_NEIGHBOURS = MAX_BAY_METRES + 0.5;
-const ALL_TINTS = SHOP_TINTS.map((_, i) => i);
 export const SHOP_MAX_PROJECTION = 0.31;
 export const SHELF_LIP = 0.05;
 export const AWNING_REACHES = [1.4, 1.3, 1.2, 1.1, 1, 0.9, 0.8, 0.7, 0.6] as const;
@@ -115,22 +113,15 @@ export function planShopfronts(
   }
   for (const candidates of streets.values()) {
     const variants = Array.from({ length: SHOP_VARIANTS }, (_, i) => i);
-    const tints: number[] = [];
-    const placed: { x: number; y: number; tint: number }[] = [];
+    let tints: number[] = [];
     candidates.sort((a, b) => a.priority - b.priority || a.x - b.x || a.y - b.y);
     for (const { x, y, frontage, bay, awningReach } of candidates.slice(0, variants.length)) {
       const index = Math.floor(hash2(x, y, 593) * variants.length);
-      const taken = new Set(
-        placed.filter((p) => Math.hypot(p.x - x, p.y - y) < TINT_NEIGHBOURS).map((p) => p.tint),
-      );
-      if (tints.every((t) => taken.has(t))) tints.push(...ALL_TINTS);
-      const free = tints.filter((t) => !taken.has(t));
-      const tint = free[Math.floor(hash2(x, y, 619) * free.length)]!;
-      tints.splice(tints.indexOf(tint), 1);
-      placed.push({ x, y, tint });
+      if (tints.length === 0) tints = Array.from({ length: SHOP_TINTS.length }, (_, i) => i);
+      const tint = Math.floor(hash2(x, y, 619) * tints.length);
       frontage[bay] = {
         variant: variants.splice(index, 1)[0]!,
-        tint,
+        tint: tints.splice(tint, 1)[0]!,
         form: Math.floor(hash2(x, y, 947) * 3),
         awningReach,
       };

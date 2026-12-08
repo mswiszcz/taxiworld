@@ -59,14 +59,14 @@ export const SHOPS: readonly { name: string; bay: ShopBayKind }[] = [
 export const SHOP_VARIANTS = SHOPS.length;
 
 export const SHOP_TINTS = [
-  "#497138",
-  "#3D5578",
-  "#8F3736",
-  "#353535",
-  "#D5D2CF",
-  "#4D7484",
-  "#BA9536",
-  "#858583",
+  "#3C6134",
+  "#324B67",
+  "#733435",
+  "#2A2A2A",
+  "#C6BEB5",
+  "#396872",
+  "#AD8636",
+  "#646566",
 ] as const;
 
 const BAY_TRADES: Partial<Record<ShopBayKind, Trade>> = {
