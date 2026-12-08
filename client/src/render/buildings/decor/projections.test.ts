@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { Color, SRGBColorSpace } from "three";
+import { Color } from "three";
 import { pointInPolygon, type Building, type Road, type Vec2 } from "@taxiworld/shared";
 import type { PieceKind } from "../../cityGeometry.ts";
 import { CITY_QUALITY } from "../../cityQuality.ts";
 import { distanceToSegment } from "../../cityMath.ts";
 import {
   ATLAS_ROWS,
-  BRICKS,
   STUCCO_STACK,
   WALL_SURFACE,
   facadeStyle,
@@ -26,9 +25,6 @@ import type { KeepOut } from "./ledges.ts";
 import { bodyQuads } from "./walls.ts";
 import {
   BAY_EAVES,
-  BAY_TONE,
-  BRICK_STEP,
-  bayTone,
   planProjections,
   projectionQuads,
   type Projection,
@@ -669,7 +665,7 @@ describe("balconies", () => {
 describe("projectionQuads", () => {
   const projections = plan({ style: style("stucco") });
   const drawn = projectionQuads(
-    { ring: RING, grid: grid(4), owner: "city", building: 0 },
+    { ring: RING, grid: grid(4), owner: "city" },
     style("stucco"),
     projections,
   );
@@ -732,16 +728,15 @@ describe("projectionQuads", () => {
         ({ corners, surface }) =>
           surface !== WALL_SURFACE.slate && new Set(corners.map(([, y]) => y)).size === 2,
       );
-      const tone = bayTone(civic, 0);
       const wall = new Color(civic.wall);
       expect(faces.length).toBeGreaterThan(0);
       for (const { corners, color } of faces) {
         const heights = corners.map(([, y]) => y);
         const middle = (Math.min(...heights) + Math.max(...heights)) / 2;
         const shade = shadeAt(middle).r / wall.r;
-        expect(color.r).toBeCloseTo(tone.r * shade);
-        expect(color.g).toBeCloseTo(tone.g * shade);
-        expect(color.b).toBeCloseTo(tone.b * shade);
+        expect(color.r).toBeCloseTo(wall.r * shade);
+        expect(color.g).toBeCloseTo(wall.g * shade);
+        expect(color.b).toBeCloseTo(wall.b * shade);
       }
     });
   });
@@ -756,11 +751,9 @@ describe("projectionQuads", () => {
       high: 9,
       facade: [ATLAS_ROWS.sash, -1],
     };
-    const quads = projectionQuads(
-      { ring: RING, grid: grid(4), owner: "city", building: 0 },
-      style("brick"),
-      [bay],
-    ).bayWindow;
+    const quads = projectionQuads({ ring: RING, grid: grid(4), owner: "city" }, style("brick"), [
+      bay,
+    ]).bayWindow;
     const upward = quads.filter(({ corners: [p, q, r] }) => {
       const [ux, , uz] = [q![0] - p![0], q![1] - p![1], q![2] - p![2]];
       const [vx, , vz] = [r![0] - p![0], r![1] - p![1], r![2] - p![2]];
@@ -807,60 +800,6 @@ describe("projectionQuads", () => {
       expect(uv[0]![0]).toBeCloseTo(corners[0]![0]);
       expect(uv[0]![1]).toBeCloseTo(corners[0]![1]);
     }
-  });
-});
-
-describe("bayTone", () => {
-  const value = (color: Color) => {
-    const { r, g, b } = color.getRGB(new Color(), SRGBColorSpace);
-    return Math.max(r, g, b);
-  };
-  const steps = (wall: FacadeStyle) =>
-    Array.from(
-      { length: 40 },
-      (_, building) => value(bayTone(wall, building)) / value(new Color(wall.wall)),
-    );
-  const within = (ratio: number) =>
-    (ratio >= 0.85 && ratio <= 0.88) || (ratio >= 1.12 && ratio <= 1.15);
-  const tints = (wall: string) =>
-    Array.from({ length: 40 }, (_, building) => bayTone({ ...style("brick"), wall }, building));
-  const palette = BRICKS.map((hex) => hex.slice(1).toLowerCase());
-
-  describe("with a brick wall", () => {
-    const red = tints("#B5543F");
-
-    it("picks another brick from the palette", () => {
-      for (const tint of red) expect(palette).toContain(tint.getHexString());
-    });
-
-    it("picks a deeper brick when it can", () => {
-      for (const tint of red)
-        expect(value(tint) / value(new Color("#B5543F"))).toBeLessThanOrEqual(1 - BRICK_STEP);
-    });
-  });
-
-  describe("with the darkest brick wall", () => {
-    it("picks a lighter brick", () => {
-      for (const tint of tints("#8F5440"))
-        expect(value(tint) / value(new Color("#8F5440"))).toBeGreaterThanOrEqual(1 + BRICK_STEP);
-    });
-  });
-
-  describe("with a render wall", () => {
-    const ratios = steps(style("stucco"));
-
-    it("steps lighter or darker", () => {
-      for (const ratio of ratios) expect(within(ratio)).toBe(true);
-      expect(ratios.some((ratio) => ratio > 1)).toBe(true);
-      expect(ratios.some((ratio) => ratio < 1)).toBe(true);
-    });
-  });
-
-  describe("with a white render wall", () => {
-    it("darkens rather than clip", () => {
-      for (const ratio of steps({ ...style("stucco"), wall: "#F8F4EC" }))
-        expect(ratio).toBeCloseTo(1 - BAY_TONE);
-    });
   });
 });
 
