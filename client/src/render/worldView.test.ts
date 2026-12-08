@@ -35,6 +35,7 @@ import { FIXTURE_WHEELS, fixtureTrafficNode } from "./models/testTraffic.ts";
 import { fixtureKit } from "./persona/testKit.ts";
 import { PROP_BODIES, PropGrid } from "./propHits.ts";
 import type { ScatterItem } from "./scatter.ts";
+import { ParkCrowd } from "./parkCrowd.ts";
 import { WorldView, type CabPose, type WorldViewFrame } from "./worldView.ts";
 
 vi.mock(import("./models/library.ts"), async (original) => ({
@@ -121,7 +122,11 @@ const NO_STREET_PROPS = new PropGrid(
   () => 1,
 );
 
-function view(city: CityData = CITY, streetProps = NO_STREET_PROPS): WorldView {
+function view(
+  city: CityData = CITY,
+  streetProps = NO_STREET_PROPS,
+  streetItems: readonly ScatterItem[] = [],
+): WorldView {
   return new WorldView(
     new CollisionWorld(city),
     ROADS,
@@ -134,7 +139,7 @@ function view(city: CityData = CITY, streetProps = NO_STREET_PROPS): WorldView {
     [],
     streetProps,
     city.areas,
-    [],
+    streetItems,
   );
 }
 
@@ -384,6 +389,21 @@ describe("WorldView traffic", () => {
     });
   });
 });
+
+function figureFeet(world: WorldView, x: number, y: number, reach: number): number[] {
+  const feet: number[] = [];
+  const matrix = new Matrix4();
+  const at = new Vector3();
+  world.root.traverse((object) => {
+    if (!(object instanceof InstancedMesh) || object.material !== crowdMaterial) return;
+    for (let i = 0; i < object.count; i++) {
+      object.getMatrixAt(i, matrix);
+      at.setFromMatrixPosition(matrix);
+      if (Math.hypot(at.x - x, -at.z - y) < reach) feet.push(at.y);
+    }
+  });
+  return feet;
+}
 
 function bodiesAt(world: WorldView): Vector3[] {
   const bodies: Vector3[] = [];
@@ -827,9 +847,10 @@ describe("WorldView park crowd", () => {
       [-150, 290],
     ],
   };
+  const south = { ...park, polygon: park.polygon.map(([x, y]): [number, number] => [x, -y]) };
   const drawn = (areas: CityData["areas"]) => {
     const world = view({ ...CITY, areas });
-    world.update(frame({ own: { ...cab, y: 40 } }));
+    world.update(frame({ own: cab }));
     return world.drawnPeople;
   };
 
@@ -837,9 +858,32 @@ describe("WorldView park crowd", () => {
     it("adds park people to the street", () => {
       expect(drawn([park])).toBeGreaterThan(drawn([]) + 40);
     });
+  });
 
+  describe("with parks on both sides", () => {
     it("stays inside the people limit", () => {
-      expect(drawn([park])).toBeLessThanOrEqual(PEOPLE_LIMIT);
+      expect(drawn([park, south])).toBeLessThanOrEqual(PEOPLE_LIMIT);
+    });
+  });
+
+  describe("with the cab parked on an occupied bench", () => {
+    const open = { isFree: () => true, isObstructed: () => false, onRoad: () => false };
+    const bench = Array.from({ length: 50 }, (_, k): ScatterItem => ({
+      kind: "bench",
+      position: [-100 + k * 4, 40],
+      heading: 0,
+    })).find((item) =>
+      new ParkCrowd([park], [item], open)
+        .near(item.position[0], 40, 3, 10, 0)
+        .some((person) => person.activity === "bench"),
+    )!;
+
+    it("stands the pushed sitters up", () => {
+      const world = view({ ...CITY, areas: [park] }, NO_STREET_PROPS, [bench]);
+      world.update(frame({ own: { ...cab, x: bench.position[0], y: 40 } }));
+      const heights = figureFeet(world, bench.position[0], 40, 4);
+      expect(heights.length).toBeGreaterThan(0);
+      expect(heights.every((y) => Math.abs(y) < 1e-6)).toBe(true);
     });
   });
 

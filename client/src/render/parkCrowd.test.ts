@@ -58,12 +58,17 @@ describe("ParkCrowd", () => {
 
     it("seats bench sitters on the bench", () => {
       const sitters = people.filter((p) => p.activity === "bench");
+      const [bx, by] = BENCH.position;
+      const fx = Math.cos(BENCH.heading);
+      const fy = Math.sin(BENCH.heading);
+      const ahead = sitters.map((p) => (p.x - bx) * fx + (p.y - by) * fy);
+      const along = sitters.map((p) => (p.x - bx) * fy - (p.y - by) * fx);
       expect(sitters).toHaveLength(2);
-      for (const sitter of sitters) {
-        expect(Math.hypot(sitter.x - 100, sitter.y - 6)).toBeLessThan(0.8);
-        expect(sitter.yaw).toBe(BENCH.heading);
-        expect(sitter.lift).toBeCloseTo(BENCH_SEAT - SIT_SEAT);
-      }
+      expect(ahead.every((d) => d < 0 && d > -0.45)).toBe(true);
+      expect(along.every((d) => Math.abs(d) < 1.1)).toBe(true);
+      expect(Math.abs(along[0]! - along[1]!)).toBeGreaterThan(0.8);
+      expect(sitters.every((p) => p.yaw === BENCH.heading)).toBe(true);
+      expect(sitters.every((p) => p.lift === BENCH_SEAT - SIT_SEAT)).toBe(true);
     });
 
     it("sits lawn people on the grass", () => {
