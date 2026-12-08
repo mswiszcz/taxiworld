@@ -9,7 +9,7 @@ import {
   type Material,
   type Object3D,
 } from "three";
-import { PASSENGER_HEIGHT, PASSENGER_HIP, PASSENGER_SHOULDER } from "../crowd.ts";
+import { SEATED_HEIGHT, SEATED_HIP, SEATED_SHOULDER } from "../crowd.ts";
 import { box, paint } from "./parts.ts";
 
 const HEAD_ROOM = 0.2;
@@ -89,7 +89,7 @@ export function cabinLayout(model: Object3D): CabinLayout | undefined {
 }
 
 export function passengerSpot({ rear, roof, seat }: CabinLayout): Vector3 {
-  const y = roof ? roof.height - HEAD_CLEARANCE - PASSENGER_HEIGHT : seat.y - PASSENGER_HIP;
+  const y = roof ? roof.height - HEAD_CLEARANCE - SEATED_HEIGHT : seat.y - SEATED_HIP;
   return new Vector3(rear + HEAD_ROOM, y, -seat.z);
 }
 
@@ -123,7 +123,7 @@ export function furnishCabin(model: Object3D, layout: CabinLayout): Group[] {
   const width = 2 * (halfWidth - BENCH.inset);
   const benchBack = spot.x - BENCH.back;
   const benchFront = Math.min(spot.x + BENCH.front, back - BENCH.gap);
-  const benchTop = spot.y + PASSENGER_SHOULDER - SHOULDER_SHOWN;
+  const benchTop = spot.y + SEATED_SHOULDER - SHOULDER_SHOWN;
   model.add(
     box([BENCH.depth, benchTop - seat.y, width], SEAT_LEATHER, [
       benchBack + BENCH.depth / 2,

@@ -1,11 +1,12 @@
 import { pointInPolygon, type Area, type Vec2 } from "@taxiworld/shared";
 import { distanceToSegment, offsetRing, signedArea } from "./cityMath.ts";
 import { MEMBER_GAP, crowdMember, hash01, type CrowdMember } from "./crowd.ts";
-import { GAIT_STRIDE, type Gait } from "./crowdMotion.ts";
+import { CHAIR_SEAT, CLIP_STRIDE, parkGaitClip, type Gait } from "./crowdMotion.ts";
 import type { ScatterItem, ScatterKind } from "./scatter.ts";
 import { RECULL_DISTANCE } from "./walkers.ts";
 
-export type ParkActivity = "bench" | "lawn" | "chat" | "idle" | "play" | "stroll" | "jog";
+export type ParkActivity =
+  "bench" | "lawn" | "exercise" | "dance" | "chat" | "idle" | "play" | "stroll" | "jog";
 
 export interface ParkSite {
   isFree(x: number, y: number): boolean;
@@ -49,10 +50,14 @@ interface Park {
   maxX: number;
   maxY: number;
   strolls: Stroll[] | undefined;
+  dance: string | undefined;
 }
 
-export const SIT_SEAT = 0.6;
 export const BENCH_SEAT = 0.54;
+export const BENCH_LIFT = BENCH_SEAT - CHAIR_SEAT;
+export const EXERCISE_SHARE = 0.4;
+export const DANCE_AREA = 4000;
+const DANCE_RING = 1.3;
 export const LOOP_INSET = 8.5;
 const LAWN_MARGIN = LOOP_INSET + 2.5;
 const LAWN_JITTER = 0.5;
@@ -71,10 +76,10 @@ const STROLL_LANE = 0.6;
 const JOG_LANE = 1.2;
 const JOG_SHARE = 0.18;
 const PAIR_SHARE = 0.35;
-const PACES: Record<"stroll" | "walk" | "run", readonly [number, number]> = {
+const PACES: Record<"stroll" | "walk" | "brisk", readonly [number, number]> = {
   stroll: [0.7, 0.9],
   walk: [1.15, 1.4],
-  run: [2.8, 3.6],
+  brisk: [2, 2.6],
 };
 const DEFAULTS: ParkOptions = { lawnKeep: 0.3, benchKeep: 0.7 };
 const CELL = 64;
@@ -139,6 +144,13 @@ export class ParkCrowd {
           maxX: Math.max(...xs),
           maxY: Math.max(...ys),
           strolls: undefined,
+          dance:
+            Math.abs(signedArea(ring)) >= DANCE_AREA
+              ? lawnKey(
+                  (Math.min(...xs) + Math.max(...xs)) / 2,
+                  (Math.min(...ys) + Math.max(...ys)) / 2,
+                )
+              : undefined,
         }) - 1;
       const park = this.parks[index]!;
       for (let cx = Math.floor(park.minX / CELL); cx <= Math.floor(park.maxX / CELL); cx++) {
@@ -232,19 +244,23 @@ export class ParkCrowd {
     const people: ParkPerson[] = [];
     const parks = this.grid.get(`${cx},${cy}`) ?? [];
     if (parks.length === 0) return people;
+    const dancing = new Set(parks.map((index) => this.parks[index]!.dance));
     const i0 = Math.ceil((cx * CELL) / LAWN_SPACING);
     const j0 = Math.ceil((cy * CELL) / LAWN_SPACING);
     for (let i = i0; i * LAWN_SPACING < (cx + 1) * CELL; i++) {
       for (let j = j0; j * LAWN_SPACING < (cy + 1) * CELL; j++) {
         const seed = Math.imul(i, 73_856_093) ^ Math.imul(j, 19_349_663);
-        if (hash01(seed) >= lawnKeep) continue;
+        const kept = hash01(seed) < lawnKeep;
+        if (!kept && !dancing.has(`${i},${j}`)) continue;
         const x = (i + (hash01(seed + 1) - 0.5) * LAWN_JITTER) * LAWN_SPACING;
         const y = (j + (hash01(seed + 2) - 0.5) * LAWN_JITTER) * LAWN_SPACING;
         const park = parks.find((index) => pointInPolygon(x, y, this.parks[index]!.ring));
         if (park === undefined || edgeDistance(x, y, this.parks[park]!.ring) < LAWN_MARGIN) {
           continue;
         }
-        const group = this.lawnGroup(seed, x, y);
+        const dance = this.parks[park]!.dance === `${i},${j}`;
+        if (!kept && !dance) continue;
+        const group = dance ? danceGroup(seed, x, y) : this.lawnGroup(seed, x, y);
         if (group.every((p) => this.standable(p.x, p.y))) people.push(...group);
       }
     }
@@ -257,16 +273,12 @@ export class ParkCrowd {
     const id = (k: number) => personId("lawn", seed, k);
     if (roll < 0.45) {
       const size = 1 + Math.floor(hash01(seed + 5) * 3);
+      if (size === 1 && hash01(seed + 6) < EXERCISE_SHARE) {
+        return [person(id(0), "exercise", x, y, yaw)];
+      }
       return Array.from({ length: size }, (_, k) => {
         const side = (k - (size - 1) / 2) * SEAT_SPREAD;
-        return person(
-          id(k),
-          "lawn",
-          x - Math.sin(yaw) * side,
-          y + Math.cos(yaw) * side,
-          yaw,
-          -SIT_SEAT,
-        );
+        return person(id(k), "lawn", x - Math.sin(yaw) * side, y + Math.cos(yaw) * side, yaw);
       });
     }
     if (roll < 0.85) {
@@ -304,7 +316,7 @@ export class ParkCrowd {
               x + fx * BENCH_BACK + fy * along,
               y + fy * BENCH_BACK - fx * along,
               item.heading,
-              BENCH_SEAT - SIT_SEAT,
+              BENCH_LIFT,
             ),
           );
         });
@@ -369,7 +381,7 @@ export class ParkCrowd {
     for (let k = 0; k < count; k++) {
       const seed = (park * 4096 + index) * 1024 + k;
       const jog = hash01(seed) < JOG_SHARE;
-      const band = jog ? "run" : hash01(seed + 1) < 0.5 ? "stroll" : "walk";
+      const band = jog ? "brisk" : hash01(seed + 1) < 0.5 ? "stroll" : "walk";
       const [low, high] = PACES[band];
       const speed = (low + hash01(seed + 2) * (high - low)) * (hash01(seed + 3) < 0.5 ? 1 : -1);
       const size = !jog && hash01(seed + 4) < PAIR_SHARE ? 2 : 1;
@@ -415,8 +427,27 @@ export class ParkCrowd {
     person.x = route.xs[i]! + (route.xs[j]! - route.xs[i]!) * t + (ty / norm) * lane;
     person.y = route.ys[i]! + (route.ys[j]! - route.ys[i]!) * t - (tx / norm) * lane;
     person.yaw = Math.atan2(ty, tx);
-    person.cycles = Math.abs(travelled) / GAIT_STRIDE[person.gait ?? "walk"];
+    person.cycles = Math.abs(travelled) / CLIP_STRIDE[parkGaitClip(person)];
   }
+}
+
+function lawnKey(x: number, y: number): string {
+  return `${Math.round(x / LAWN_SPACING)},${Math.round(y / LAWN_SPACING)}`;
+}
+
+function danceGroup(seed: number, x: number, y: number): ParkPerson[] {
+  const size = 2 + Math.floor(hash01(seed + 7) * 3);
+  const turn = hash01(seed + 8) * Math.PI * 2;
+  return Array.from({ length: size }, (_, k) => {
+    const angle = turn + (k / size) * Math.PI * 2;
+    return person(
+      personId("lawn", seed, k),
+      "dance",
+      x + Math.cos(angle) * DANCE_RING,
+      y + Math.sin(angle) * DANCE_RING,
+      angle + Math.PI,
+    );
+  });
 }
 
 function route(points: readonly Vec2[], closed: boolean): Route {

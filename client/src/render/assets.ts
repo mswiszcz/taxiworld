@@ -11,8 +11,12 @@ function modelUrl(name: string): string {
 export function loadModel(name: string): Promise<Object3D> {
   let scene = scenes.get(name);
   if (!scene) {
-    scene = loader.loadAsync(modelUrl(name)).then((gltf) => {
-      gltf.scene.animations = gltf.animations;
+    scene = loader.loadAsync(modelUrl(name)).then(async (gltf) => {
+      const { clips, clipKeys } = gltf.userData;
+      if (typeof clipKeys === "number") {
+        const keys: unknown = await gltf.parser.getDependency("bufferView", clipKeys);
+        Object.assign(gltf.scene.userData, { clips, clipKeys: keys });
+      }
       return gltf.scene;
     });
     scene.catch(() => scenes.delete(name));

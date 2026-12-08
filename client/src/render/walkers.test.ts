@@ -12,7 +12,7 @@ import {
   type CrowdSpot,
   type Point,
 } from "./crowd.ts";
-import { GAIT_HOLD, nextGait, type Gait } from "./crowdMotion.ts";
+import { CLIP_STRIDE, GAIT_HOLD, gaitClip, nextGait, type Gait } from "./crowdMotion.ts";
 import type { Mover } from "./crowdMood.ts";
 import { faunaBudget } from "./fauna/budget.ts";
 import { ZEBRA_LENGTH } from "./streetMarkings.ts";
@@ -702,24 +702,28 @@ describe("paceOf", () => {
 
 describe("Walkers in motion", () => {
   describe("with every pace band", () => {
-    it("covers more ground per cycle when faster", () => {
-      const before = new Map<Walker, { cycles: number; travelled: number; gait: Gait }>();
-      const perCycle: Partial<Record<Gait, number>> = {};
+    it("steps every member by the stride of their own clip", () => {
+      const before = new Map<Walker, { cycles: number[]; travelled: number; gait: Gait }>();
+      const gaits = new Set<Gait>();
+      let slip = 0;
       run(90, (walker) => {
         const last = before.get(walker);
-        const cycles = last ? walker.cycles - last.cycles : 0;
-        if (last && cycles > 0 && last.gait === walker.gait) {
-          perCycle[walker.gait] = (walker.travelled - last.travelled) / cycles;
+        if (last && last.gait === walker.gait && walker.travelled > last.travelled) {
+          gaits.add(walker.gait);
+          walker.spot.members.forEach((member, k) => {
+            const covered =
+              (walker.cycles[k]! - last.cycles[k]!) * CLIP_STRIDE[gaitClip(walker.gait, member)];
+            slip = Math.max(slip, Math.abs(covered - (walker.travelled - last.travelled)));
+          });
         }
         before.set(walker, {
-          cycles: walker.cycles,
+          cycles: [...walker.cycles],
           travelled: walker.travelled,
           gait: walker.gait,
         });
       });
-      expect(perCycle.walk!).toBeGreaterThan(perCycle.stroll!);
-      expect(perCycle.brisk!).toBeGreaterThan(perCycle.walk!);
-      expect(perCycle.run!).toBeGreaterThan(perCycle.brisk!);
+      expect([...gaits].sort()).toEqual(["brisk", "run", "stroll", "walk"]);
+      expect(slip).toBeLessThan(1e-9);
     });
 
     it("holds the phase while standing", () => {
@@ -730,9 +734,9 @@ describe("Walkers in motion", () => {
         const last = before.get(walker);
         if (last?.phase === "pause" && walker.phase === "pause") {
           standing += 1;
-          drift = Math.max(drift, Math.abs(walker.cycles - last.cycles));
+          drift = Math.max(drift, Math.abs(walker.cycles[0]! - last.cycles));
         }
-        before.set(walker, { cycles: walker.cycles, phase: walker.phase });
+        before.set(walker, { cycles: walker.cycles[0]!, phase: walker.phase });
       });
       expect(standing).toBeGreaterThan(1000);
       expect(drift).toBe(0);

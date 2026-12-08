@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { pointInPolygon, type Area } from "@taxiworld/shared";
 import {
-  BENCH_SEAT,
+  BENCH_LIFT,
+  DANCE_AREA,
   LOOP_INSET,
   ParkCrowd,
-  SIT_SEAT,
   type ParkActivity,
   type ParkPerson,
   type ParkSite,
@@ -44,7 +44,7 @@ describe("ParkCrowd", () => {
 
     it("fills the park with every activity", () => {
       expect([...activities(people)].sort()).toEqual(
-        ["bench", "chat", "idle", "jog", "lawn", "play", "stroll"].sort(),
+        ["bench", "chat", "dance", "exercise", "idle", "jog", "lawn", "play", "stroll"].sort(),
       );
     });
 
@@ -68,12 +68,33 @@ describe("ParkCrowd", () => {
       expect(along.every((d) => Math.abs(d) < 1.1)).toBe(true);
       expect(Math.abs(along[0]! - along[1]!)).toBeGreaterThan(0.8);
       expect(sitters.every((p) => p.yaw === BENCH.heading)).toBe(true);
-      expect(sitters.every((p) => p.lift === BENCH_SEAT - SIT_SEAT)).toBe(true);
+      expect(sitters.every((p) => p.lift === BENCH_LIFT)).toBe(true);
     });
 
     it("sits lawn people on the grass", () => {
       const lawn = people.filter((p) => p.activity === "lawn");
-      expect(lawn.every((p) => p.lift === -SIT_SEAT)).toBe(true);
+      expect(lawn.every((p) => p.lift === 0)).toBe(true);
+    });
+
+    it("leaves everyone who exercises alone", () => {
+      const alone = people.filter((p) => p.activity === "exercise");
+      const nearest = alone.map((p) =>
+        Math.min(...people.filter((o) => o !== p).map((o) => Math.hypot(o.x - p.x, o.y - p.y))),
+      );
+      expect(alone.length).toBeGreaterThan(0);
+      expect(Math.min(...nearest)).toBeGreaterThan(1.5);
+    });
+
+    it("gathers one group of dancers round a centre", () => {
+      const dancers = people.filter((p) => p.activity === "dance");
+      const cx = dancers.reduce((sum, p) => sum + p.x, 0) / dancers.length;
+      const cy = dancers.reduce((sum, p) => sum + p.y, 0) / dancers.length;
+      expect(dancers.length).toBeGreaterThanOrEqual(2);
+      expect(dancers.length).toBeLessThanOrEqual(4);
+      for (const p of dancers) {
+        expect(Math.hypot(p.x - cx, p.y - cy)).toBeLessThan(2);
+        expect(Math.cos(p.yaw) * (cx - p.x) + Math.sin(p.yaw) * (cy - p.y)).toBeGreaterThan(0);
+      }
     });
 
     it("turns chatting groups to each other", () => {
@@ -116,6 +137,30 @@ describe("ParkCrowd", () => {
       const closer = people.filter((p) => Math.hypot(p.x - 100, p.y - 100) < cut);
       expect(nearest).toHaveLength(10);
       expect(closer.length).toBeLessThanOrEqual(10);
+    });
+  });
+
+  describe("with a park too small to dance in", () => {
+    const side = Math.sqrt(DANCE_AREA) - 1;
+    const crowd = new ParkCrowd([square("park", 0, 0, side)], [], open, everyone);
+
+    it("has no dancers", () => {
+      expect(census(crowd).some((p) => p.activity === "dance")).toBe(false);
+    });
+  });
+
+  describe("with several parks", () => {
+    const parks = [0, 1, 2].map((k) => square("park", k * 300, 0, 200));
+    const people = new ParkCrowd(parks, [], open, everyone)
+      .near(400, 100, 2000, 100_000, 0)
+      .filter((p) => p.activity === "dance");
+
+    it("dances in one place per park", () => {
+      for (const [k] of parks.entries()) {
+        const here = people.filter((p) => p.x > k * 300 && p.x < k * 300 + 200);
+        expect(here.length).toBeGreaterThanOrEqual(2);
+        expect(here.length).toBeLessThanOrEqual(4);
+      }
     });
   });
 

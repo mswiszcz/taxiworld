@@ -1,31 +1,97 @@
 import { FIGURE_SCALE } from "./crowd.ts";
-import { LEAP_SECONDS, RECOVER_SECONDS, type Mood } from "./crowdMood.ts";
+import { DISMISS_SECONDS, LEAP_SECONDS, RECOVER_SECONDS, type Mood } from "./crowdMood.ts";
 import type { PoseRows } from "./instanceLayer.ts";
+import { CROWD_FIGURES } from "./models/library.ts";
 import type { ParkPerson } from "./parkCrowd.ts";
 
 export const CLIP_LOOPS = {
-  idle: true,
-  walk: true,
-  stroll: true,
-  brisk: true,
-  run: true,
-  chat: true,
+  idle_a: true,
+  idle_b: true,
+  walk_a: true,
+  walk_b: true,
+  walk_f: true,
+  walk_drunk: true,
+  jog: true,
+  run_a: true,
+  run_b: true,
+  chat_a: true,
+  chat_b: true,
+  chat_c: true,
   hail: true,
-  cheer: true,
+  cheer_a: true,
+  cheer_b: true,
   leap: false,
   recover: false,
+  leap_run: false,
+  recover_run: false,
+  dismiss: false,
   sit: false,
+  bench_a: true,
+  bench_b: true,
+  bench_laugh: true,
+  bench_clap: true,
+  floor_idle: true,
+  floor_pose: false,
+  situps: true,
+  stretch: true,
+  dance_twist: true,
+  dance_break: true,
 } as const;
 export type ClipName = keyof typeof CLIP_LOOPS;
 export const CLIP_NAMES = Object.keys(CLIP_LOOPS) as ClipName[];
 
 export type Gait = "stroll" | "walk" | "brisk" | "run";
-export const GAIT_STRIDE: Readonly<Record<Gait, number>> = {
-  stroll: 0.8 * FIGURE_SCALE,
-  walk: FIGURE_SCALE,
-  brisk: 1.15 * FIGURE_SCALE,
-  run: 2.1 * FIGURE_SCALE,
-};
+export const CLIP_STRIDE = {
+  walk_a: 1.14 * FIGURE_SCALE,
+  walk_b: 1.24 * FIGURE_SCALE,
+  walk_f: 1.01 * FIGURE_SCALE,
+  walk_drunk: 1.77 * FIGURE_SCALE,
+  jog: 3.45 * FIGURE_SCALE,
+  run_a: 1.46 * FIGURE_SCALE,
+  run_b: 2.26 * FIGURE_SCALE,
+} as const satisfies Partial<Record<ClipName, number>>;
+export type GaitClip = keyof typeof CLIP_STRIDE;
+export const CHAIR_SEAT = 0.42 * FIGURE_SCALE;
+export const DRUNK_SHARE = 40;
+const IDLES = ["idle_a", "idle_b"] as const;
+const CHATS = ["chat_a", "chat_b", "chat_c"] as const;
+const CHEERS = ["cheer_a", "cheer_b"] as const;
+const BENCHES = ["bench_a", "bench_b", "bench_laugh"] as const;
+const LAWNS = ["floor_idle", "floor_pose"] as const;
+const EXERCISES = ["situps", "stretch"] as const;
+const DANCES = ["dance_twist", "dance_break"] as const;
+const MEN_WALKS = ["walk_a", "walk_b"] as const;
+const BRISKS = ["jog", "run_a"] as const;
+const WOMEN = CROWD_FIGURES.map((name) => name.endsWith("_woman"));
+
+export interface Who {
+  variant: number;
+  look: number;
+}
+
+function pick<T>(clips: readonly T[], look: number): T {
+  return clips[look % clips.length]!;
+}
+
+export function idleClip(look: number): ClipName {
+  return pick(IDLES, look);
+}
+
+export function chatClip(look: number): ClipName {
+  return pick(CHATS, look);
+}
+
+export function gaitClip(gait: Gait, { variant, look }: Who): GaitClip {
+  if (gait === "run") return "run_b";
+  if (gait === "brisk") return pick(BRISKS, look);
+  if (look % DRUNK_SHARE === DRUNK_SHARE - 1) return "walk_drunk";
+  return WOMEN[variant % WOMEN.length] ? "walk_f" : pick(MEN_WALKS, look);
+}
+
+export function parkGaitClip(person: Pick<ParkPerson, "activity" | "gait"> & Who): GaitClip {
+  return person.activity === "jog" ? "jog" : gaitClip(person.gait ?? "walk", person);
+}
+
 const GAIT_TOP_SPEED: readonly (readonly [Gait, number])[] = [
   ["stroll", 1],
   ["walk", 1.55],
@@ -76,10 +142,6 @@ export interface Motion {
   share: number;
 }
 
-export function clipFrames(name: ClipName, keys: number): number {
-  return CLIP_LOOPS[name] ? keys - 1 : keys;
-}
-
 export function layoutClips(sampled: readonly SampledClip[]): ClipTable {
   const clips = {} as Record<ClipName, ClipRows>;
   let rows = 0;
@@ -93,7 +155,7 @@ export function layoutClips(sampled: readonly SampledClip[]): ClipTable {
 }
 
 export function idleMotion(): Motion {
-  return { clip: "idle", phase: 0, other: "idle", otherPhase: 0, share: 0 };
+  return { clip: "idle_a", phase: 0, other: "idle_a", otherPhase: 0, share: 0 };
 }
 
 function framePosition(name: ClipName, { frames }: ClipRows, phase: number): number {
@@ -140,37 +202,58 @@ function only(out: Motion, clip: ClipName, phase: number): Motion {
   return out;
 }
 
+function looped(table: ClipTable, out: Motion, clip: ClipName, time: number): Motion {
+  return only(out, clip, time / table.clips[clip].seconds);
+}
+
 export function figureMotion(
   table: ClipTable,
   mood: Mood,
+  who: Who & { runner?: boolean },
   time: number,
   age: number,
   walked: number,
   out: Motion = idleMotion(),
 ): Motion {
+  const leap = who.runner ? "leap_run" : "leap";
+  const recover = who.runner ? "recover_run" : "recover";
   switch (mood) {
     case "scatter":
       return age < LEAP_SECONDS
-        ? only(out, "leap", age / LEAP_SECONDS)
-        : only(out, "recover", (age - LEAP_SECONDS) / RECOVER_SECONDS);
+        ? only(out, leap, age / LEAP_SECONDS)
+        : only(out, recover, (age - LEAP_SECONDS) / RECOVER_SECONDS);
     case "leap":
-      return only(out, "leap", age / LEAP_SECONDS);
-    case "walk":
-      only(out, "walk", walked / GAIT_STRIDE.walk);
-      out.other = "recover";
+      return only(out, leap, age / LEAP_SECONDS);
+    case "dismiss":
+      return only(out, "dismiss", (age - LEAP_SECONDS - RECOVER_SECONDS) / DISMISS_SECONDS);
+    case "walk": {
+      const clip = gaitClip("walk", who);
+      only(out, clip, walked / CLIP_STRIDE[clip]);
+      out.other = recover;
       out.otherPhase = 1;
       out.share = Math.max(0, 1 - walked / RETURN_BLEND_METRES);
       return out;
-    default:
-      return only(out, mood, time / table.clips[mood].seconds);
+    }
+    case "idle":
+      return looped(table, out, idleClip(who.look), time);
+    case "chat":
+      return looped(table, out, chatClip(who.look), time);
+    case "cheer":
+      return looped(table, out, pick(CHEERS, who.look), time);
+    case "hail":
+      return looped(table, out, "hail", time);
   }
+}
+
+export function benchClap(table: ClipTable, time: number, out: Motion = idleMotion()): Motion {
+  return looped(table, out, "bench_clap", time);
 }
 
 export function strollMotion(
   table: ClipTable,
-  standing: "idle" | "chat",
+  standing: ClipName,
   time: number,
-  gait: Gait,
+  gait: GaitClip,
   cycles: number,
   stepping: number,
   out: Motion = idleMotion(),
@@ -186,30 +269,38 @@ export function strollMotion(
 
 export function parkMotion(
   table: ClipTable,
-  person: Pick<ParkPerson, "activity" | "gait" | "cycles" | "look">,
+  person: Pick<ParkPerson, "activity" | "gait" | "cycles" | "look" | "variant">,
   time: number,
   out: Motion = idleMotion(),
 ): Motion {
+  const { look } = person;
   switch (person.activity) {
     case "bench":
+      return looped(table, out, pick(BENCHES, look), time);
     case "lawn":
-      return only(out, "sit", 0);
+      return looped(table, out, pick(LAWNS, look), time);
+    case "exercise":
+      return looped(table, out, pick(EXERCISES, look), time);
+    case "dance":
+      return looped(table, out, pick(DANCES, look), time);
     case "stroll":
     case "jog":
-      return only(out, person.gait ?? "walk", person.cycles);
+      return only(out, parkGaitClip(person), person.cycles);
     case "chat":
-      return only(out, "chat", time / table.clips.chat.seconds);
+      return looped(table, out, chatClip(look), time);
     case "play":
-      return person.look % 3 === 0
-        ? only(out, "cheer", time / table.clips.cheer.seconds)
-        : only(out, "idle", time / table.clips.idle.seconds);
+      return looped(table, out, look % 3 === 0 ? pick(CHEERS, look) : idleClip(look), time);
     case "idle":
-      return only(out, "idle", time / table.clips.idle.seconds);
+      return looped(table, out, idleClip(look), time);
   }
 }
 
 const GOLDEN = 0.618034;
 
 export function protestMotion(look: number): Motion {
-  return only(idleMotion(), look % 3 === 0 ? "cheer" : "chat", (look * GOLDEN) % 1);
+  return only(
+    idleMotion(),
+    look % 3 === 0 ? pick(CHEERS, look) : chatClip(look),
+    (look * GOLDEN) % 1,
+  );
 }

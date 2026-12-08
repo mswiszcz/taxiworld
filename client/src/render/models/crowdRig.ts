@@ -6,18 +6,11 @@ import {
   Quaternion,
   RGBAFormat,
   Vector3,
-  type AnimationClip,
   type Object3D,
 } from "three";
-import {
-  CLIP_NAMES,
-  clipFrames,
-  layoutClips,
-  type ClipName,
-  type ClipTable,
-} from "../crowdMotion.ts";
+import { CLIP_NAMES, layoutClips, type ClipName, type ClipTable } from "../crowdMotion.ts";
 import { crowdBones } from "./crowdMaterial.ts";
-import { CROWD_ANIMS, CROWD_FIGURES, modelClips, modelNode } from "./library.ts";
+import { CROWD_ANIMS, CROWD_FIGURES, modelData, modelNode } from "./library.ts";
 
 const SIDES = ["l", "r"] as const;
 const LIMB = ["upper_arm", "forearm", "hand", "thigh", "shin", "foot"] as const;
@@ -84,53 +77,86 @@ export function rigJoints(root: Object3D): Vector3[] | undefined {
   return joints;
 }
 
+export interface PackedClip {
+  name: string;
+  seconds: number;
+  keys: number;
+}
+
+const TURN_BYTES = 4;
+const PELVIS_BYTES = 6;
+export const KEY_BYTES = RIG_BONES.length * TURN_BYTES + PELVIS_BYTES;
+const TURN_RANGE = Math.SQRT1_2;
+const PELVIS_UNITS = 1000;
+
+function unpackTurn(word: number, out: Quaternion): Quaternion {
+  const parts = [0, 0, 0, 0];
+  const largest = word >>> 30;
+  let rest = 1;
+  let shift = 20;
+  for (let k = 0; k < 4; k++) {
+    if (k === largest) continue;
+    const part = ((((word >>> shift) & 1023) / 1023) * 2 - 1) * TURN_RANGE;
+    parts[k] = part;
+    rest -= part * part;
+    shift -= 10;
+  }
+  parts[largest] = Math.sqrt(Math.max(0, rest));
+  return out.fromArray(parts).normalize();
+}
+
+function packedClips(value: unknown): PackedClip[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (clip): clip is PackedClip =>
+      typeof clip?.name === "string" &&
+      typeof clip.seconds === "number" &&
+      Number.isInteger(clip.keys) &&
+      clip.keys > 0,
+  );
+}
+
+/**
+ * Reads the clips `tools/art/crowd_anims.py` packs into `crowd_anims.glb`: `listed` names them in
+ * file order and `keys` holds their keys end to end, `KEY_BYTES` each. A key is the world turn of
+ * every bone from its rest pose, in `RIG_BONES` order, as 32 bits (the index of the largest of
+ * x, y, z, w, then the other three at 10 bits), followed by the pelvis offset in millimetres as
+ * three 16-bit integers. Clips the game does not play, and clips the buffer is too short for,
+ * are left out.
+ */
 export function sampleClips(
   reference: Object3D,
-  animations: readonly AnimationClip[],
+  listed: unknown,
+  keys: unknown,
 ): { rest: Vector3[]; clips: ClipPoses[] } {
   const rest = rigJoints(reference);
   if (!rest) throw new Error("Crowd clips have no skeleton to play on");
-  const bones = RIG_BONES.map((name) => reference.getObjectByName(name)!);
-  const restLocal = bones.map((bone) => ({
-    position: bone.position.clone(),
-    quaternion: bone.quaternion.clone(),
-  }));
-  const restWorld = bones.map((bone) => bone.getWorldQuaternion(new Quaternion()).invert());
-  const hipsRest = bones[HIPS]!.getWorldPosition(new Vector3());
   const clips: ClipPoses[] = [];
-  for (const animation of animations) {
-    const name = CLIP_NAMES.find((clip) => clip === animation.name);
-    const keys = animation.tracks[0]?.times.length;
-    if (!name || !keys) continue;
+  if (!(keys instanceof ArrayBuffer)) return { rest, clips };
+  const view = new DataView(keys);
+  let at = 0;
+  for (const { name: label, seconds, keys: count } of packedClips(listed)) {
+    const start = at;
+    at += count * KEY_BYTES;
+    const name = CLIP_NAMES.find((clip) => clip === label);
+    if (!name || at > view.byteLength) continue;
     const frames: RigPose[] = [];
-    for (let frame = 0; frame < clipFrames(name, keys); frame++) {
-      bones.forEach((bone, index) => {
-        bone.position.copy(restLocal[index]!.position);
-        bone.quaternion.copy(restLocal[index]!.quaternion);
-      });
-      for (const track of animation.tracks) {
-        const dot = track.name.lastIndexOf(".");
-        const bone = bones[RIG_BONES.indexOf(track.name.slice(0, dot))];
-        const size = track.getValueSize();
-        if (track.name.endsWith(".quaternion"))
-          bone?.quaternion.fromArray(track.values, frame * size);
-        else if (track.name.endsWith(".position"))
-          bone?.position.fromArray(track.values, frame * size);
-      }
-      reference.updateMatrixWorld(true);
+    for (let key = 0; key < count; key++) {
+      const base = start + key * KEY_BYTES;
+      const pelvis = base + RIG_BONES.length * TURN_BYTES;
       frames.push({
-        turns: bones.map((bone, index) =>
-          bone.getWorldQuaternion(new Quaternion()).multiply(restWorld[index]!),
+        turns: RIG_BONES.map((_, bone) =>
+          unpackTurn(view.getUint32(base + bone * TURN_BYTES, true), new Quaternion()),
         ),
-        pelvis: bones[HIPS]!.getWorldPosition(new Vector3()).sub(hipsRest),
+        pelvis: new Vector3(
+          view.getInt16(pelvis, true),
+          view.getInt16(pelvis + 2, true),
+          view.getInt16(pelvis + 4, true),
+        ).divideScalar(PELVIS_UNITS),
       });
     }
-    clips.push({ name, seconds: animation.duration, frames });
+    clips.push({ name, seconds, frames });
   }
-  bones.forEach((bone, index) => {
-    bone.position.copy(restLocal[index]!.position);
-    bone.quaternion.copy(restLocal[index]!.quaternion);
-  });
   return { rest, clips };
 }
 
@@ -207,9 +233,8 @@ let rig: CrowdRig | undefined;
 export function crowdRig(): CrowdRig {
   if (rig) return rig;
   const reference = modelNode(CROWD_ANIMS, CROWD_ANIMS);
-  const sampled = reference
-    ? sampleClips(reference, modelClips(CROWD_ANIMS))
-    : { rest: [], clips: [] };
+  const { clips, clipKeys } = modelData(CROWD_ANIMS);
+  const sampled = reference ? sampleClips(reference, clips, clipKeys) : { rest: [], clips: [] };
   const table = layoutClips(
     sampled.clips.map(({ name, seconds, frames }) => ({ name, seconds, frames: frames.length })),
   );
