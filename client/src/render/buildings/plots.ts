@@ -1,6 +1,6 @@
 import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
 import { direction, hash2, lerp, pick, signedArea } from "../cityMath.ts";
-import { WALL_END } from "../facadeAtlas.ts";
+import { bayLayout } from "../facadeAtlas.ts";
 import type { FacadeKind, FacadeStyle } from "../facades.ts";
 import type { KeepOut } from "./decor/ledges.ts";
 import type { SliceEnvelope } from "./envelope.ts";
@@ -58,6 +58,7 @@ export interface StoreyBand {
 
 interface Cut extends Joint {
   offset: number;
+  grid: number;
 }
 
 interface Chain {
@@ -184,15 +185,23 @@ function planChain({ edges, ring, lengths, frontage, blocked }: Chain, kind: Plo
   const total = edges.reduce((sum, edge) => sum + lengths[edge]!, 0);
   if (total <= PLOT_FRONTAGE) return { plots: [], joints: [] };
   const offsets: number[] = [];
+  const grids: number[] = [];
   const cuts = edges.reduce<Cut[]>((found, edge, k) => {
     const offset = k > 0 ? offsets[k - 1]! + lengths[edges[k - 1]!]! : 0;
+    const grid = k > 0 ? grids[k - 1]! + gridAt(frontage[edges[k - 1]!]!, 1) : 0;
     offsets.push(offset);
+    grids.push(grid);
     const length = lengths[edge]!;
     if (length < DEGENERATE) return found;
     const { bays, run } = frontage[edge]!;
     for (const [, at] of bays)
       if (at < 1 - FIT && bays.some(([from]) => Math.abs(from - at) < FIT) && !blocked(edge, at))
-        found.push({ edge, at, offset: offset + at * length });
+        found.push({
+          edge,
+          at,
+          offset: offset + at * length,
+          grid: grid + gridAt(frontage[edge]!, at),
+        });
     const next = edges[k + 1];
     if (
       next !== undefined &&
@@ -202,13 +211,18 @@ function planChain({ edges, ring, lengths, frontage, blocked }: Chain, kind: Plo
       !blocked(edge, 1) &&
       !blocked(next, 0)
     )
-      found.push({ edge, at: 1, offset: offset + length });
+      found.push({ edge, at: 1, offset: offset + length, grid: grid + gridAt(frontage[edge]!, 1) });
     return found;
   }, []);
   const [x0, y0] = ring[edges[0]!]!;
   const roll = (salt: number) => hash2(x0, y0, salt);
   const points = [0, ...cuts.map(({ offset }) => offset), total];
-  const chosen = partition(points, PLOT_WIDTHS[kind], roll) ?? partition(points, ANY_WIDTH, roll);
+  const measure = [
+    0,
+    ...cuts.map(({ grid }) => grid),
+    grids.at(-1)! + gridAt(frontage[edges.at(-1)!]!, 1),
+  ];
+  const chosen = partition(measure, PLOT_WIDTHS[kind], roll) ?? partition(measure, ANY_WIDTH, roll);
   if (!chosen) return { plots: [], joints: [] };
   const bounds = [0, ...chosen];
   const plots = chosen.map((_, p): Plot => {
@@ -232,6 +246,15 @@ function planChain({ edges, ring, lengths, frontage, blocked }: Chain, kind: Plo
   return { plots, joints };
 }
 
+function gridAt({ layout, offset, length }: EdgeBays, at: number): number {
+  const natural = bayLayout(layout.length);
+  if (natural.bays !== layout.bays) return at * length;
+  const scale = natural.width / layout.width;
+  const place = (p: number) =>
+    Math.min(layout.length, Math.max(0, natural.margin + (p - layout.margin) * scale));
+  return place(offset + at * length) - place(offset);
+}
+
 function partition(
   points: readonly number[],
   [min, max]: readonly [number, number],
@@ -240,7 +263,7 @@ function partition(
   const last = points.length - 1;
   const fits = (j: number, k: number) => {
     const width = points[k]! - points[j]!;
-    return width >= min - FIT && width <= max + 2 * WALL_END + FIT;
+    return width >= min - FIT && width <= max + FIT;
   };
   const feasible = points.map((_, j) => j === last);
   for (let j = last - 1; j >= 0; j--) {

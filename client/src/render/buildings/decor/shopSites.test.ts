@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Vec2 } from "@taxiworld/shared";
+import { bayEdge, edgeLayout } from "../../facadeAtlas.ts";
 import { shopSites, type ShopFrontage } from "./shopLayout.ts";
 
 const ring: Vec2[] = [
@@ -14,12 +15,14 @@ describe("shopSites", () => {
   it("puts one site at the middle of each assigned bay", () => {
     const frontage: ShopFrontage = [bay(5), undefined, bay(9)];
     const sites = shopSites([{ id: 1, ring }], new Map([[1, [frontage]]]));
-    expect(sites.map(({ position: [x, y] }) => [+x.toFixed(6), y])).toEqual([
-      [2.2, 0],
-      [9.8, 0],
+    const layout = edgeLayout(ring, 0);
+    const middle = (k: number) => ((bayEdge(layout, k) + bayEdge(layout, k + 1)) / 2) * 12;
+    expect(sites.map(({ position: [x, y] }) => [x, y])).toEqual([
+      [expect.closeTo(middle(0)), 0],
+      [expect.closeTo(middle(2)), 0],
     ]);
     expect(sites.map(({ variant }) => variant)).toEqual([5, 9]);
-    expect(sites.map(({ width }) => +width.toFixed(6))).toEqual([3.8, 3.8]);
+    for (const { width } of sites) expect(width).toBeCloseTo(layout.width);
   });
 
   it("faces each site out of the building", () => {

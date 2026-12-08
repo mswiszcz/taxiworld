@@ -15,7 +15,7 @@ import {
 import { checkPieces } from "../check.ts";
 import { drawCity } from "../checkCity.ts";
 import { OVERHANG_LIMIT } from "../checkStore.ts";
-import { BAY_WINDOWS, WALL_END } from "../../facadeAtlas.ts";
+import { BAY_METRES, BAY_WINDOWS, WALL_END, wallLayout, wallU } from "../../facadeAtlas.ts";
 import { PILASTER_WIDTH, type Plot, type SlicePlots } from "../plots.ts";
 import { roofEnvelope, type Edge } from "../envelope.ts";
 import type { EdgeExposure, Stretch } from "../exposure.ts";
@@ -41,8 +41,9 @@ const RING: Vec2[] = [
   [LENGTH, 10],
   [0, 10],
 ];
-const t = (grid: number) => (WALL_END + grid) / LENGTH;
-const m = (along: number) => along * LENGTH - WALL_END;
+const LAYOUT = wallLayout(LENGTH);
+const t = (grid: number) => (LAYOUT.margin + (grid * LAYOUT.width) / BAY_METRES) / LENGTH;
+const m = (along: number) => wallU(LAYOUT, along);
 const RISE = 0.18;
 const DEPTH = 0.45;
 const BALCONY = 1.2;
@@ -506,7 +507,7 @@ describe("balconies", () => {
 
     it("keeps clear of the plot pilasters", () => {
       for (const { from, to } of drawn)
-        for (const joint of [-WALL_END, 8, 16, 24, SPAN + WALL_END]) {
+        for (const joint of [m(0), 8, 16, 24, m(1)]) {
           expect(Math.abs(m(from) - joint)).toBeGreaterThan(PILASTER_WIDTH / 2);
           expect(Math.abs(m(to) - joint)).toBeGreaterThan(PILASTER_WIDTH / 2);
         }
@@ -811,7 +812,7 @@ describe("projectionQuads", () => {
     );
     expect(fronts.length).toBeGreaterThan(0);
     for (const { corners, uv } of fronts) {
-      expect(uv[0]![0]).toBeCloseTo(corners[0]![0] - WALL_END);
+      expect(uv[0]![0]).toBeCloseTo(m(corners[0]![0] / LENGTH));
       expect(uv[0]![1]).toBeCloseTo(corners[0]![1]);
     }
   });

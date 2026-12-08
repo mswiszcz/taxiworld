@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Vec2 } from "@taxiworld/shared";
-import { bayEdge, wallLayout } from "../facadeAtlas.ts";
+import { WALL_END, bayEdge, wallLayout } from "../facadeAtlas.ts";
 import { ATLAS_ROWS, type FacadeKind, type FacadeStyle } from "../facades.ts";
 import type { Edge, EdgeKind } from "./envelope.ts";
 import type { EdgeExposure, Stretch } from "./exposure.ts";
@@ -83,7 +83,7 @@ describe("planPlots", () => {
     expect(planPlots(slice, exposure, [], style("brick")).plots.length).toBeGreaterThan(1);
   });
 
-  it("keeps plot widths within 8 to 16 m", () => {
+  it("keeps plot widths in their bounds", () => {
     for (const width of sweep(25, 90)) {
       const { slice, exposure } = terrace(width * 7.3, width);
       const plan = planPlots(slice, exposure, [], style("brick"));
@@ -91,14 +91,14 @@ describe("planPlots", () => {
         plan,
         exposure.map(({ length }) => length),
       )) {
-        expect(plotWidth).toBeGreaterThanOrEqual(8 - 1e-6);
+        expect(plotWidth).toBeGreaterThanOrEqual(8 - 2 * WALL_END - 1e-6);
         expect(plotWidth).toBeLessThanOrEqual(16 + 1e-6);
       }
     }
   });
 
   describe("with a short street wall beside a long one", () => {
-    it("never plans a plot under 8 m", () => {
+    it("never plans a plot under the minimum", () => {
       for (const width of sweep(25, 70)) {
         const ring: Vec2[] = [
           [0, 0],
@@ -116,7 +116,7 @@ describe("planPlots", () => {
         const plan = planPlots(slice, exposure, [], style("brick"));
         const lengths = exposure.map(({ length }) => length);
         for (const plotWidth of widths(plan, lengths))
-          expect(plotWidth).toBeGreaterThanOrEqual(8 - 1e-6);
+          expect(plotWidth).toBeGreaterThanOrEqual(8 - 2 * WALL_END - 1e-6);
       }
     });
   });
@@ -145,6 +145,17 @@ describe("planPlots", () => {
       return all.reduce((sum, w) => sum + w, 0) / all.length;
     };
     expect(mean("stucco")).toBeGreaterThan(mean("brick") + 2);
+  });
+
+  describe("with a stucco wall of whole bays", () => {
+    it("splits it into three-bay plots", () => {
+      const length = 36;
+      const { slice, exposure } = terrace(0, length);
+      const { width } = wallLayout(length);
+      const plan = planPlots(slice, exposure, [], style("stucco"));
+      const lengths = exposure.map(({ length }) => length);
+      expect(widths(plan, lengths).map((w) => Math.round(w / width))).toEqual([3, 3, 3]);
+    });
   });
 
   describe("with a wall ad on the frontage", () => {
