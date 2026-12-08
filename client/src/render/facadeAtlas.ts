@@ -36,6 +36,7 @@ const NAME_ROWS = Math.ceil(SHOPS.length / SHOP_COLUMNS);
 const SHOP_ATLAS_CELLS = SHOP_BAY_ROWS + NAME_ROWS / NAME_ASPECT;
 const SHOP_INSET = 0.01;
 const SHOP_MIP_BIAS = 1.25;
+const SHOP_FONT = "Lilita One";
 const SHOP_FONT_WAIT_MS = 3000;
 const NAME_PADDING = 0.07;
 const NAME_SIZES = { line: [0.62, 0.4], wrapped: [0.44, 0.3] } as const;
@@ -155,9 +156,13 @@ async function decodeTile(name: string, width: number, height = width): Promise<
 }
 
 function loadShopFont(): Promise<void> {
-  if (typeof document === "undefined") return Promise.resolve();
-  const loaded = document.fonts.load(`48px ${DISPLAY_FONT}`).then(
-    () => undefined,
+  if (typeof FontFace === "undefined") return Promise.resolve();
+  const face = new FontFace(
+    SHOP_FONT,
+    `url(${import.meta.env.BASE_URL}fonts/lilita-one-latin.woff2)`,
+  );
+  const loaded = face.load().then(
+    (font) => void document.fonts.add(font),
     (error: unknown) => console.warn("Shop name font failed to load; using a fallback", error),
   );
   return Promise.race([loaded, new Promise<void>((done) => setTimeout(done, SHOP_FONT_WAIT_MS))]);

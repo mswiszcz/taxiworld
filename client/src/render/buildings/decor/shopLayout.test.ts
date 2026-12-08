@@ -4,7 +4,7 @@ import { SpatialGrid } from "../../cityMath.ts";
 import { SHOP_TINTS, SHOPS, facadeStyle, shopBay } from "../../facades.ts";
 import { RoadIndex, buildEnvelope } from "../envelope.ts";
 import { frontageBays } from "../frontage.ts";
-import { planShopfronts, type ShopBay } from "./shopLayout.ts";
+import { planShopfronts, type ShopBay, type ShopFrontage } from "./shopLayout.ts";
 
 const box = (x: number): Vec2[] => [
   [x, 10],
@@ -54,7 +54,7 @@ describe("planShopfronts", () => {
   });
 });
 
-function streetShops(length: number): ShopBay[] {
+function streetFrontages(length: number): ShopFrontage[] {
   const box = (x: number): Vec2[] => [
     [x, 10],
     [x + length, 10],
@@ -84,10 +84,13 @@ function streetShops(length: number): ShopBay[] {
       frontageBays(slice.ring, slice.edges).map((edge) => ({ ...edge, run: -1 })),
     ]),
   );
-  return [...planShopfronts(envelope, index, row, grid, frontage).values()]
-    .flat(2)
-    .filter((bay): bay is ShopBay => bay !== undefined);
+  return [...planShopfronts(envelope, index, row, grid, frontage).values()].flat();
 }
+
+const streetShops = (length: number) =>
+  streetFrontages(length)
+    .flat()
+    .filter((bay): bay is ShopBay => bay !== undefined);
 
 describe("shop identity", () => {
   describe("with a long shopping street", () => {
@@ -106,9 +109,17 @@ describe("shop identity", () => {
       expect(new Set(shops.map(({ variant }) => variant)).size).toBe(shops.length);
     });
 
-    it("spreads the tints evenly", () => {
-      const uses = SHOP_TINTS.map((_, i) => shops.filter(({ tint }) => tint === i).length);
-      expect(Math.max(...uses) - Math.min(...uses)).toBeLessThanOrEqual(1);
+    it("uses every tint", () => {
+      expect(new Set(shops.map(({ tint }) => tint)).size).toBe(SHOP_TINTS.length);
+    });
+
+    it("never paints next-door shops alike", () => {
+      const pairs = streetFrontages(160).flatMap((bays) =>
+        bays.slice(1).map((bay, k) => [bays[k], bay] as const),
+      );
+      const neighbours = pairs.filter(([a, b]) => a && b);
+      expect(neighbours.length).toBeGreaterThan(SHOP_TINTS.length);
+      for (const [a, b] of neighbours) expect(a!.tint).not.toBe(b!.tint);
     });
   });
 

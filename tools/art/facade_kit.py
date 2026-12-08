@@ -67,7 +67,7 @@ PALETTE = {
     "gothic_glass": ("#2A3A5C", 0.25),
     "lead": ("#6A6A65", 0.55),
     "shop_paint": ("#EEEEEE", 0.55),
-    "shop_back": ("#474A53", 0.9),
+    "shop_back": ("#646566", 0.9),
     "shop_warm": ("#B4956E", 0.9, 0.35),
     "lamp": ("#D29531", 0.6, 1.5),
     "crate": ("#705846", 0.8),
