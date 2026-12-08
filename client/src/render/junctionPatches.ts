@@ -7,7 +7,7 @@ import {
   signedArea,
   SpatialGrid,
 } from "./cityMath.ts";
-import { CROWD_DEFAULTS, SIDEWALK_KINDS } from "./crowd.ts";
+import { CROWD_OPTIONS, SIDEWALK_KINDS } from "./crowd.ts";
 import { findJunctions, isContinuation, outgoingArms, type OutgoingArm } from "./streetMarkings.ts";
 
 export interface JunctionPatch {
@@ -454,7 +454,7 @@ function isSliver(
 }
 
 export function footwayAt(roads: readonly Road[]): (x: number, y: number) => boolean {
-  const { kerb, depth } = CROWD_DEFAULTS;
+  const { kerb, depth } = CROWD_OPTIONS;
   const grid = new SpatialGrid<[Vec2, Vec2, Road]>(16);
   for (const road of roads) {
     if (road.bridge) continue;

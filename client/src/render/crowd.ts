@@ -81,7 +81,7 @@ export const MEMBER_GAP = FIGURE_WIDTH * FIGURE_SCALE + 0.15;
 export const GROUP_HALF_WIDTH = MEMBER_GAP;
 export const BAND_WIDTH = 0.5;
 
-export const CROWD_DEFAULTS: CrowdOptions = {
+export const CROWD_OPTIONS: CrowdOptions = {
   spacing: 6,
   cell: 64,
   kerb: 0.9,
@@ -142,7 +142,7 @@ export class CrowdSpots {
     private readonly site: CrowdSite,
     options: Partial<CrowdOptions> = {},
   ) {
-    this.options = { ...CROWD_DEFAULTS, ...options };
+    this.options = { ...CROWD_OPTIONS, ...options };
     const junctions = findJunctions(roads);
     roads.forEach((road, roadIndex) => {
       const sidewalk = SIDEWALK_KINDS.has(road.kind) && !road.bridge;
