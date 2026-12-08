@@ -1,5 +1,7 @@
 import {
   CanvasTexture,
+  Color,
+  DataTexture,
   LinearMipmapLinearFilter,
   MeshStandardMaterial,
   SRGBColorSpace,
@@ -8,23 +10,43 @@ import {
 import type { Vec2 } from "@taxiworld/shared";
 import type { TextureLoad } from "./adView.ts";
 import { loadKtx2 } from "./ktx2.ts";
+import { DISPLAY_FONT } from "./markers.ts";
 import { WALL_OCCLUSION } from "./occlusion.ts";
 import type { QualityProfile } from "./quality.ts";
 import {
   ATLAS_ROW_COUNT,
   ATLAS_ROWS,
+  SHOP_BAYS,
   SHOP_FASCIA,
   SHOP_FACE,
   SHOP_MASONRY_PERIOD,
-  SHOP_PACKS,
   SHOP_SIGN_LINE,
+  SHOPS,
   STUCCO_STACK,
   WALL_SURFACE,
   blankLineGlsl,
 } from "./facades.ts";
 
 const TILE = 128;
-const SHOP_CELL_LIMIT = 192;
+const SHOP_CELL_LIMIT = 256;
+const SHOP_COLUMNS = 4;
+const SHOP_BAY_ROWS = Math.ceil(SHOP_BAYS.length / SHOP_COLUMNS);
+const NAME_ASPECT = 6;
+const NAME_ROWS = Math.ceil(SHOPS.length / SHOP_COLUMNS);
+const SHOP_ATLAS_CELLS = SHOP_BAY_ROWS + NAME_ROWS / NAME_ASPECT;
+const SHOP_INSET = 0.01;
+const SHOP_MIP_BIAS = 1.25;
+const SHOP_FONT = "Lilita One";
+const SHOP_FONT_WAIT_MS = 3000;
+const NAME_PADDING = 0.07;
+const NAME_FILL = 0.9;
+const NAME_SIZES = { line: [0.8, 0.5], wrapped: [0.48, 0.36] } as const;
+const vec3 = (hex: string) =>
+  `vec3(${new Color(hex)
+    .toArray()
+    .map((c) => c.toFixed(4))
+    .join(", ")})`;
+const NAME_INK = { light: vec3("#ECEAE9"), dark: vec3("#2A2A2A"), threshold: 0.2 };
 interface SurfaceTexture {
   channel: number;
   metres: number;
@@ -49,7 +71,6 @@ const SURFACES = Object.entries(SURFACE_TEXTURE)
 const TONE = { metres: 16, hue: 0.15, value: 0.09 };
 const GRADIENT = { metres: 24, lift: 0.1 };
 const WALL_RELIEF = { texels: [1, 4], range: [20, 45] } as const;
-const SHOP_MIP_BIAS = 1.6;
 const ATLAS_MIP_BIAS = 1.25;
 const ROOF_RELIEF_FADE = [10, 40] as const;
 const DISTANT_CONTRAST = { fromMip: 1, perMip: 0.45, max: 2.2 };
@@ -120,25 +141,36 @@ const BAKED_TILES = [
 type BakedTile = (typeof BAKED_TILES)[number];
 
 const bakedTiles = new Map<BakedTile, ImageBitmap>();
-const storefronts = new Map<string, ImageBitmap>();
-const shopfrontAtlasCache = new Map<string, CanvasTexture>();
+let shopBays: ImageBitmap | undefined;
+const shopfrontAtlasCache = new Map<string, Texture>();
 const facadeAtlasCache = new Map<string, Texture>();
 let loadingTiles: Promise<void> | undefined;
 
-async function decodeTile(
-  name: BakedTile | (typeof SHOP_PACKS)[number]["tile"],
-  tile: number,
-): Promise<ImageBitmap> {
+async function decodeTile(name: string, width: number, height = width): Promise<ImageBitmap> {
   const response = await fetch(`${import.meta.env.BASE_URL}textures/facade/${name}.webp`);
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return createImageBitmap(await response.blob(), {
-    resizeWidth: tile,
-    resizeHeight: tile,
+    resizeWidth: width,
+    resizeHeight: height,
     resizeQuality: "high",
   });
 }
 
+function loadShopFont(): Promise<void> {
+  if (typeof FontFace === "undefined") return Promise.resolve();
+  const face = new FontFace(
+    SHOP_FONT,
+    `url(${import.meta.env.BASE_URL}fonts/lilita-one-latin.woff2)`,
+  );
+  const loaded = face.load().then(
+    (font) => void document.fonts.add(font),
+    (error: unknown) => console.warn("Shop name font failed to load; using a fallback", error),
+  );
+  return Promise.race([loaded, new Promise<void>((done) => setTimeout(done, SHOP_FONT_WAIT_MS))]);
+}
+
 export function loadFacadeTiles(tile: number): Promise<void> {
+  const cell = Math.min(tile, SHOP_CELL_LIMIT);
   loadingTiles ??= Promise.all([
     ...BAKED_TILES.map((name) =>
       decodeTile(name, tile).then(
@@ -147,13 +179,12 @@ export function loadFacadeTiles(tile: number): Promise<void> {
           console.warn(`Facade tile "${name}" failed to load; drawing a plain tile`, error),
       ),
     ),
-    ...SHOP_PACKS.map(({ tile: name }) =>
-      decodeTile(name, Math.min(tile, SHOP_CELL_LIMIT) * 2).then(
-        (image) => void storefronts.set(name, image),
-        (error: unknown) =>
-          console.warn(`Storefront pack "${name}" failed to load; using the baked shop bay`, error),
-      ),
+    decodeTile("shops", cell * SHOP_COLUMNS, cell * SHOP_BAY_ROWS).then(
+      (image) => void (shopBays = image),
+      (error: unknown) =>
+        console.warn('Shop sheet "shops" failed to load; using the baked shop bay', error),
     ),
+    loadShopFont(),
   ]).then(() => undefined);
   return loadingTiles;
 }
@@ -175,46 +206,81 @@ const ROWS: Record<number, Draw> = {
   [ATLAS_ROWS.awning]: awningStripes,
 };
 
-export function shopfrontAtlas(tile: number, anisotropy: number): CanvasTexture {
-  const cell = Math.min(tile, SHOP_CELL_LIMIT);
-  const canvas = document.createElement("canvas");
-  canvas.width = cell * 4;
-  canvas.height = cell * SHOP_PACKS.length;
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Canvas 2D is not available for the shopfront atlas");
-  const signHeight = cell * (1 - SHOP_SIGN_LINE);
-  for (const [row, pack] of SHOP_PACKS.entries()) {
-    const image = storefronts.get(pack.tile);
-    if (!image) continue;
-    const source = image.width / 2;
-    for (const [column, fascia] of pack.fascia.entries()) {
-      const x = (column % 2) * source;
-      const y = Math.floor(column / 2) * source;
-      const top = Math.round(source * fascia);
-      const margin = Math.round(source * (pack.topMargin?.[column] ?? 0));
-      const left = column * cell;
-      const upper = row * cell;
-      context.drawImage(image, x, y + margin, source, top - margin, left, upper, cell, signHeight);
-      context.drawImage(
-        image,
-        x,
-        y + top,
-        source,
-        source - top,
-        left,
-        upper + signHeight,
-        cell,
-        cell - signHeight,
-      );
+export interface NameLayout {
+  lines: string[];
+  size: number;
+}
+
+export function layoutShopName(
+  measure: (text: string, size: number) => number,
+  name: string,
+  width: number,
+  height: number,
+): NameLayout {
+  const fits = (lines: string[], size: number) =>
+    lines.every((line) => measure(line, size) <= width);
+  const largest = (lines: string[], [from, to]: readonly [number, number]) => {
+    for (let size = Math.floor(height * from); size >= Math.ceil(height * to); size--) {
+      if (fits(lines, size)) return size;
+    }
+    return undefined;
+  };
+  const single = largest([name], NAME_SIZES.line);
+  if (single !== undefined) return { lines: [name], size: single };
+  const spaces = [...name.matchAll(/ /g)].map(({ index }) => index);
+  const split = spaces.sort(
+    (a, b) => Math.abs(a - name.length / 2) - Math.abs(b - name.length / 2),
+  )[0];
+  if (split === undefined) return { lines: [name], size: Math.ceil(height * NAME_SIZES.line[1]) };
+  const lines = [name.slice(0, split), name.slice(split + 1)];
+  return {
+    lines,
+    size: largest(lines, NAME_SIZES.wrapped) ?? Math.ceil(height * NAME_SIZES.wrapped[1]),
+  };
+}
+
+function drawShopNames(context: CanvasRenderingContext2D, cell: number): void {
+  const height = cell / NAME_ASPECT;
+  const padding = cell * NAME_PADDING;
+  const measure = (text: string, size: number) => {
+    context.font = `${size}px ${DISPLAY_FONT}`;
+    return context.measureText(text).width;
+  };
+  context.fillStyle = "#FFFFFF";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  for (const [i, { name }] of SHOPS.entries()) {
+    const x = (i % SHOP_COLUMNS) * cell + cell / 2;
+    const y = cell * SHOP_BAY_ROWS + (Math.floor(i / SHOP_COLUMNS) + 0.5) * height;
+    const { lines, size } = layoutShopName(measure, name, cell - 2 * padding, height * NAME_FILL);
+    context.font = `${size}px ${DISPLAY_FONT}`;
+    for (const [k, line] of lines.entries()) {
+      context.fillText(line, x, y + (k - (lines.length - 1) / 2) * size, cell - 2 * padding);
     }
   }
+}
+
+export function shopfrontAtlas(tile: number, anisotropy: number): Texture {
+  const cell = Math.min(tile, SHOP_CELL_LIMIT);
+  const canvas = document.createElement("canvas");
+  canvas.width = cell * SHOP_COLUMNS;
+  canvas.height = Math.round(cell * SHOP_ATLAS_CELLS);
+  const context = canvas.getContext("2d");
+  if (!context) {
+    console.warn("Canvas 2D is not available; shops use the baked bay and plain fascias");
+    const blank = new DataTexture(new Uint8Array(4), 1, 1);
+    blank.needsUpdate = true;
+    return blank;
+  }
+  if (shopBays) context.drawImage(shopBays, 0, 0, cell * SHOP_COLUMNS, cell * SHOP_BAY_ROWS);
+  drawShopNames(context, cell);
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
   texture.anisotropy = anisotropy;
   return texture;
 }
 
-export function cachedShopfrontAtlas(tile: number, anisotropy: number): CanvasTexture {
+export function cachedShopfrontAtlas(tile: number, anisotropy: number): Texture {
   const key = `${tile}:${anisotropy}`;
   let cached = shopfrontAtlasCache.get(key);
   if (!cached) {
@@ -424,11 +490,12 @@ export function facadeMaterial(
         uniform float surfaceAnisotropy;
         uniform float uHazeEnabled;
         varying float vHaze;
-        vec4 shopArt(float variant, vec2 uv, vec2 dx, vec2 dy) {
-          vec2 scale = vec2(0.25, 1.0 / ${SHOP_PACKS.length.toFixed(1)});
-          vec2 offset = vec2(mod(variant, 4.0), ${(SHOP_PACKS.length - 1).toFixed(1)} - floor(variant / 4.0)) * scale;
-          vec2 insideTile = mix(vec2(0.005), vec2(0.995), clamp(uv, 0.0, 1.0));
-          return textureGrad(shopfrontAtlas, offset + insideTile * scale, dx * scale * ${SHOP_MIP_BIAS.toFixed(2)}, dy * scale * ${SHOP_MIP_BIAS.toFixed(2)});
+        vec4 shopTexel(float index, float rows, float lift, vec2 uv, vec2 dx, vec2 dy) {
+          vec2 size = vec2(${(1 / SHOP_COLUMNS).toFixed(4)}, 1.0 / (${SHOP_ATLAS_CELLS.toFixed(4)} * rows));
+          vec2 origin = vec2(mod(index, ${SHOP_COLUMNS.toFixed(1)}), lift + floor(index / ${SHOP_COLUMNS.toFixed(1)})) * size;
+          vec2 inside = mix(vec2(${SHOP_INSET.toFixed(3)}), vec2(${(1 - SHOP_INSET).toFixed(3)}), clamp(uv, 0.0, 1.0));
+          vec2 at = vec2(origin.x + inside.x * size.x, 1.0 - origin.y - size.y + inside.y * size.y);
+          return textureGrad(shopfrontAtlas, at, dx * size * ${SHOP_MIP_BIAS.toFixed(2)}, dy * size * ${SHOP_MIP_BIAS.toFixed(2)});
         }
         ${channelMasks()}
         ${surfaceTable("metres")}
@@ -589,14 +656,25 @@ export function facadeMaterial(
           baseShade = ${WALL_OCCLUSION.depth.toFixed(2)} * (1.0 - rise * rise * (3.0 - 2.0 * rise));
         }
         diffuseColor.rgb *= 1.0 - baseShade;
-        if (vFacade.x == ${SHOP_FASCIA.toFixed(1)} || vFacade.x == ${SHOP_FACE.toFixed(1)}) {
-          vec4 art = shopArt(vFacade.y, vWall, wallDx, wallDy);
-          if (vFacade.x == ${SHOP_FACE.toFixed(1)} && art.a < 0.01) {
+        if (vFacade.x == ${SHOP_FACE.toFixed(1)}) {
+          vec2 stretch = vec2(1.0, ${(1 / SHOP_SIGN_LINE).toFixed(4)});
+          vec4 art = shopTexel(vFacade.y, 1.0, 0.0, vWall * stretch, wallDx * stretch, wallDy * stretch);
+          if (art.a < 0.01) {
             vec2 scale = vec2(1.0, 1.0 / ${ATLAS_ROW_COUNT.toFixed(1)});
             vec2 uv = vec2(vWall.x, ${ATLAS_ROWS.shopfront.toFixed(1)} + vWall.y) * scale;
             art = textureGrad(facadeAtlas, uv, wallDx * scale * ${ATLAS_MIP_BIAS.toFixed(2)}, wallDy * scale * ${ATLAS_MIP_BIAS.toFixed(2)});
+            diffuseColor.rgb = mix(diffuseColor.rgb, art.rgb, art.a);
+          } else {
+            diffuseColor.rgb = mix(diffuseColor.rgb * art.rgb, art.rgb, clamp(art.a * 2.0 - 1.0, 0.0, 1.0));
           }
-          diffuseColor.rgb = mix(diffuseColor.rgb, art.rgb, art.a);
+        }
+        if (vFacade.x == ${SHOP_FASCIA.toFixed(1)}) {
+          vec2 stretch = vec2(1.0, ${(1 / (1 - SHOP_SIGN_LINE)).toFixed(4)});
+          vec2 board = vec2(vWall.x, vWall.y - ${SHOP_SIGN_LINE.toFixed(4)}) * stretch;
+          vec4 lettering = shopTexel(vFacade.y, ${NAME_ASPECT.toFixed(1)}, ${(SHOP_BAY_ROWS * NAME_ASPECT).toFixed(1)}, board, wallDx * stretch, wallDy * stretch);
+          bool paleBoard = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)) > ${NAME_INK.threshold.toFixed(2)};
+          vec3 ink = paleBoard ? ${NAME_INK.dark} : ${NAME_INK.light};
+          diffuseColor.rgb = mix(diffuseColor.rgb, ink, lettering.a);
         }`,
       )
       .replace(

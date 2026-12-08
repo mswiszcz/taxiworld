@@ -4,71 +4,89 @@ import { hash2, pick, ringCentroid, signedArea } from "./cityMath.ts";
 
 export const SHOP_FASCIA = -10;
 export const SHOP_FACE = -11;
-interface ShopPack {
-  tile: string;
-  fascia: readonly [number, number, number, number];
-  topMargin?: readonly [number, number, number, number];
-}
-export const SHOP_PACKS: readonly ShopPack[] = [
-  { tile: "london-shopfronts", fascia: [0.25, 0.25, 0.25, 0.25] },
-  { tile: "london-shopfronts-2", fascia: [0.3, 0.3, 0.29, 0.29] },
-  { tile: "london-shopfronts-3", fascia: [0.31, 0.31, 0.29, 0.29] },
-  { tile: "london-shopfronts-4", fascia: [0.29, 0.3, 0.27, 0.27] },
-  { tile: "london-shopfronts-5", fascia: [0.265, 0.265, 0.27, 0.27] },
-  { tile: "london-shopfronts-6", fascia: [0.23, 0.23, 0.24, 0.24] },
-  {
-    tile: "london-shopfronts-7",
-    fascia: [0.33, 0.33, 0.28, 0.28],
-    topMargin: [0.075, 0.075, 0.04, 0.04],
-  },
-  { tile: "london-shopfronts-8", fascia: [0.28, 0.28, 0.28, 0.28] },
-  { tile: "london-shopfronts-9", fascia: [0.26, 0.26, 0.25, 0.25] },
-];
-export const SHOP_VARIANTS = SHOP_PACKS.length * 4;
-
 export type Trade = "cafe" | "deli" | "florist" | "other";
 
-const SHOP_TRADES: readonly Trade[] = [
+export const SHOP_BAYS = [
+  "grocer",
   "cafe",
-  "other",
+  "bakery",
+  "books",
   "florist",
-  "other",
-  "cafe",
-  "other",
-  "other",
-  "deli",
-  "other",
-  "cafe",
-  "other",
-  "other",
-  "other",
-  "other",
-  "deli",
-  "other",
-  "other",
-  "deli",
-  "cafe",
-  "other",
-  "other",
-  "florist",
-  "deli",
-  "other",
-  "other",
-  "other",
-  "other",
-  "cafe",
-  "cafe",
-  "other",
-  "other",
-  "cafe",
-  "florist",
-  "other",
-  "cafe",
-  "other",
-];
+  "fashion",
+  "pub",
+  "agent",
+] as const;
+export type ShopBayKind = (typeof SHOP_BAYS)[number];
 
-export const shopTrade = (variant: number): Trade => SHOP_TRADES[variant] ?? "other";
-export const SHOP_SIGN_LINE = 0.75;
+export const SHOPS: readonly { name: string; bay: ShopBayKind }[] = [
+  { name: "Bun & Butter", bay: "bakery" },
+  { name: "Fox & Folio", bay: "books" },
+  { name: "Petal Post", bay: "florist" },
+  { name: "Thread & Co", bay: "fashion" },
+  { name: "Kettle & Bean", bay: "cafe" },
+  { name: "Roundabout Records", bay: "books" },
+  { name: "Spoke Works", bay: "agent" },
+  { name: "Market Mile", bay: "grocer" },
+  { name: "Tide & Timber", bay: "books" },
+  { name: "Steam Street", bay: "cafe" },
+  { name: "Tick & Tock", bay: "agent" },
+  { name: "Paper Parade", bay: "books" },
+  { name: "Orbit Optics", bay: "agent" },
+  { name: "Wren & Wire", bay: "agent" },
+  { name: "Parkside Grocer", bay: "grocer" },
+  { name: "The Button Box", bay: "fashion" },
+  { name: "Gilt Frame", bay: "agent" },
+  { name: "Basil & Salt", bay: "grocer" },
+  { name: "Cloud Nine", bay: "cafe" },
+  { name: "Hush Music", bay: "agent" },
+  { name: "Ink & Oak", bay: "books" },
+  { name: "Moss & Mortar", bay: "florist" },
+  { name: "Sunnyside Deli", bay: "grocer" },
+  { name: "Brass Lantern", bay: "pub" },
+  { name: "Map & Compass", bay: "books" },
+  { name: "Night Owl", bay: "books" },
+  { name: "Sunday Best", bay: "fashion" },
+  { name: "Lime House", bay: "cafe" },
+  { name: "Odd Bean", bay: "cafe" },
+  { name: "Dovetail", bay: "agent" },
+  { name: "Frame by Frame", bay: "agent" },
+  { name: "Peach Tree", bay: "cafe" },
+  { name: "Bloomfield", bay: "florist" },
+  { name: "Relay Sports", bay: "fashion" },
+  { name: "Lark & Loaf", bay: "bakery" },
+  { name: "Soft Fold", bay: "agent" },
+];
+export const SHOP_VARIANTS = SHOPS.length;
+
+export const SHOP_TINTS = [
+  "#497138",
+  "#3D5578",
+  "#8F3736",
+  "#D5D2CF",
+  "#4D7484",
+  "#BA9536",
+  "#858583",
+  "#82897E",
+  "#649BB0",
+  "#DDC59C",
+] as const;
+
+const BAY_TRADES: Partial<Record<ShopBayKind, Trade>> = {
+  grocer: "deli",
+  cafe: "cafe",
+  bakery: "cafe",
+  florist: "florist",
+};
+
+export function shopBay(variant: number): number {
+  const shop = SHOPS[variant];
+  if (!shop) throw new RangeError(`no shop for variant ${variant}`);
+  return SHOP_BAYS.indexOf(shop.bay);
+}
+
+export const shopTrade = (variant: number): Trade =>
+  BAY_TRADES[SHOPS[variant]?.bay ?? "agent"] ?? "other";
+export const SHOP_SIGN_LINE = 5 / 6;
 export const SHOP_MASONRY_PERIOD = 5;
 
 export type FacadeKind = "townhouse" | "brick" | "stucco" | "civic" | "glass" | "office" | "gothic";

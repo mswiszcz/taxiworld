@@ -10,11 +10,13 @@ import {
   atlasTile,
   bayEdge,
   bayLayout,
+  layoutShopName,
   loadFacadeMaps,
+  shopfrontAtlas,
   storeyMetres,
   wallU,
 } from "./facadeAtlas.ts";
-import { ATLAS_ROWS } from "./facades.ts";
+import { ATLAS_ROWS, SHOPS } from "./facades.ts";
 
 const fetchTile =
   vi.fn<(url: string) => Promise<{ ok: boolean; status: number; blob: () => Promise<Blob> }>>();
@@ -115,8 +117,10 @@ describe("loadFacadeTiles", () => {
     await loadFacadeTiles(256);
     expect(decode).toHaveBeenCalledTimes(SHIPPED_TILES.length);
     for (const [image, options] of decode.mock.calls) {
-      const size = (await image.text()).includes("/london-shopfronts") ? 384 : 256;
-      expect(options).toMatchObject({ resizeWidth: size, resizeHeight: size });
+      const sheet = (await image.text()).endsWith("/shops.webp");
+      expect(options).toMatchObject(
+        sheet ? { resizeWidth: 1024, resizeHeight: 512 } : { resizeWidth: 256, resizeHeight: 256 },
+      );
     }
   });
 
@@ -198,6 +202,97 @@ describe("atlasTile", () => {
   describe("with an 8192 texture limit", () => {
     it("keeps the 512 tile", () => {
       expect(atlasTile(512, 8192)).toBe(512);
+    });
+  });
+});
+
+const EM = 0.62;
+const measure = (text: string, size: number) => text.length * size * EM;
+
+describe("layoutShopName", () => {
+  it("keeps a short name on one line", () => {
+    expect(layoutShopName(measure, "Odd Bean", 220, 38)).toEqual({ lines: ["Odd Bean"], size: 30 });
+  });
+
+  describe("with a name too wide for one line", () => {
+    it("wraps at the middle space", () => {
+      expect(layoutShopName(measure, "Frame by Frame Studio", 120, 38).lines).toEqual([
+        "Frame by",
+        "Frame Studio",
+      ]);
+    });
+  });
+
+  describe("with one word too wide at any size", () => {
+    it("falls to the smallest size", () => {
+      expect(layoutShopName(measure, "Supercalifragilistic", 60, 38)).toEqual({
+        lines: ["Supercalifragilistic"],
+        size: 19,
+      });
+    });
+  });
+
+  it.each([256, 128])("fits every shop in a %i px cell", (cell) => {
+    const width = cell * 0.86;
+    const height = (cell / 6) * 0.9;
+    for (const { name } of SHOPS) {
+      const { lines, size } = layoutShopName(measure, name, width, height);
+      expect(lines.join(" ")).toBe(name);
+      expect(lines.length * size).toBeLessThanOrEqual(height);
+      for (const line of lines) expect(measure(line, size)).toBeLessThanOrEqual(width);
+    }
+  });
+});
+
+describe("shopfrontAtlas", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  function stubCanvas(context: object | null) {
+    const canvas = { width: 0, height: 0, getContext: () => context };
+    vi.stubGlobal("document", { createElement: () => canvas });
+    return canvas;
+  }
+
+  describe("without a 2D canvas", () => {
+    it("returns a blank texture and warns", () => {
+      stubCanvas(null);
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const texture = shopfrontAtlas(512, 4);
+      expect(texture.image).toMatchObject({ width: 1, height: 1 });
+      expect(warn).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe("with a 2D canvas", () => {
+    it("writes every name inside its cell", () => {
+      const written: { text: string; x: number; y: number; max: number }[] = [];
+      const context = {
+        font: "",
+        fillStyle: "",
+        textAlign: "",
+        textBaseline: "",
+        measureText(text: string) {
+          return { width: measure(text, Number.parseFloat(this.font)) };
+        },
+        fillText: (text: string, x: number, y: number, max: number) =>
+          written.push({ text, x, y, max }),
+        drawImage: vi.fn(),
+      };
+      const canvas = stubCanvas(context);
+      shopfrontAtlas(512, 4);
+      expect(canvas).toMatchObject({ width: 1024, height: 896 });
+      for (const [i, { name }] of SHOPS.entries()) {
+        const left = (i % 4) * 256;
+        const top = 512 + (Math.floor(i / 4) * 256) / 6;
+        const lines = written.filter(
+          ({ x, y }) => x > left && x < left + 256 && y > top && y < top + 256 / 6,
+        );
+        expect(lines.map(({ text }) => text).join(" ")).toBe(name);
+        for (const { max } of lines) expect(max).toBeLessThan(256);
+      }
     });
   });
 });

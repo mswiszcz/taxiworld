@@ -16,6 +16,11 @@ one 4 m bay:
   stucco_balcony.webp kit_stucco_balcony  atlas row `stucco_balcony` (4 x 3.5 m)
   mansion.webp        kit_mansion         atlas row `mansion`        (4 x 3.5 m)
 
+and one sheet for the named shops, shops.webp: the SHOP_BAYS faces (kit_shop_<type>, 4 x 3.5 m), each rendered square
+and scaled to SHOP_CELL px, SHOP_COLUMNS per row in SHOP_BAYS order. A second, emission-only render marks the
+`shop_paint` faces; their alpha becomes 0.5 (everything else is opaque), so the client multiplies those pixels by the
+shop's tint and keeps the display's own colours.
+
 Top of the image is the top of the storey, left is -Y. The kit's `wall` faces (the wall plane around the openings
 and the reveals) become a shadow catcher: wall pixels are transparent and the shadows and occlusion the relief throws
 onto the wall become semi-transparent black. Neighbour bays are rendered too, so shadows tile across bay edges.
@@ -75,6 +80,10 @@ PROUD = 0.3
 WALL_LEVEL = RECESS / (RECESS + PROUD)
 FLAT_MAP = f"rgba(128,128,255,{WALL_LEVEL:.4f})"
 MAP_TILES = (512, 256, 128)
+SHOP_BAYS = ("grocer", "cafe", "bakery", "books", "florist", "fashion", "pub", "agent")
+SHOP_FACE = 3.5
+SHOP_COLUMNS = 4
+SHOP_CELL = 256
 KTX2 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ktx2.sh")
 
 
@@ -270,6 +279,67 @@ def encode_maps(atlas, out):
         print(f"[facade_bake] {target} ({os.path.getsize(target) // 1024} KB)")
 
 
+def bake_shop(glb, name, out, size):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = scene_setup(size, SHOP_FACE)
+    bpy.ops.import_scene.gltf(filepath=glb)
+    root = f"kit_shop_{name}"
+    for other in [o for o in bpy.context.selected_objects if o.name != root]:
+        bpy.data.objects.remove(other)
+    piece = bpy.data.objects[root]
+    colour = os.path.join(out, f"{name}_colour.png")
+    scene.render.filepath = colour
+    bpy.ops.render.render(write_still=True)
+    tint, keep = emission_material("tint"), emission_material("keep")
+    tint[1].inputs["Color"].default_value = (1, 1, 1, 1)
+    keep[1].inputs["Color"].default_value = (0, 0, 0, 1)
+    for slot in piece.material_slots:
+        slot.material = tint[0] if slot.material.name.startswith("shop_paint") else keep[0]
+    maps_setup(scene)
+    mask = os.path.join(out, f"{name}_mask.png")
+    scene.render.filepath = mask
+    bpy.ops.render.render(write_still=True)
+    tile = os.path.join(out, f"{name}_tile.png")
+    subprocess.run(
+        [
+            "magick",
+            colour,
+            "(",
+            mask,
+            "-colorspace",
+            "gray",
+            "-evaluate",
+            "multiply",
+            "0.5",
+            "-negate",
+            ")",
+            "-alpha",
+            "off",
+            "-compose",
+            "CopyOpacity",
+            "-composite",
+            f"PNG32:{tile}",
+        ],
+        check=True,
+    )
+    print(f"[facade_bake] shop {name} from {root} ({size} px, {BAY:g} x {SHOP_FACE:g} m)")
+    return tile
+
+
+def bake_shops(glb, out, size):
+    with tempfile.TemporaryDirectory() as scratch:
+        tiles = [bake_shop(glb, name, scratch, size) for name in SHOP_BAYS]
+        rows = [tiles[k : k + SHOP_COLUMNS] for k in range(0, len(tiles), SHOP_COLUMNS)]
+        cell = f"{SHOP_CELL}x{SHOP_CELL}!"
+        sources = [
+            arg for row in rows for arg in ("(", *[a for t in row for a in (t, "-resize", cell)], "+append", ")")
+        ]
+        sheet = os.path.join(scratch, "shops.png")
+        subprocess.run(["magick", *sources, "-append", "+repage", f"PNG32:{sheet}"], check=True)
+        quantise(sheet, os.path.join(out, "shops.webp"))
+    print(f"[facade_bake] shops.webp ({len(SHOP_BAYS)} bays, {SHOP_COLUMNS} x {len(rows)} cells of {SHOP_CELL} px)")
+
+
 def main():
     args = sys.argv[sys.argv.index("--") + 1 :]
     glb, out = args[0], args[1]
@@ -282,6 +352,7 @@ def main():
         atlas = os.path.join(os.path.dirname(os.path.abspath(glb)), "facade_maps.png")
         stack_maps(tiles, size, atlas)
     encode_maps(atlas, out)
+    bake_shops(glb, out, size)
 
 
 main()
