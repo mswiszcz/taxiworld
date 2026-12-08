@@ -13,13 +13,18 @@ const RELIEF_STRENGTH = 0.14;
 const RELIEF_NEAR = 12;
 const RELIEF_FAR = 45;
 const SUNK_GROUND = 0.3;
+const MAX_SINK_PUSH = 20;
 const UNDER_ROAD = {
   footways: "if (onRoad && vSurface.z > 0.5) discard;",
   hide: "if (onRoad) discard;",
   sink: `gl_FragDepth = gl_FragCoord.z;
+        vec3 slope = cross(dFdx(vGroundPos), dFdy(vGroundPos));
         if (onRoad) {
-          float drop = max(cameraPosition.y - vGroundPos.y, 0.05);
-          vec3 sunk = cameraPosition + (vGroundPos - cameraPosition) * ((drop + ${SUNK_GROUND.toFixed(2)}) / drop);
+          vec3 sight = normalize(vGroundPos - cameraPosition);
+          vec3 facing = dot(slope, slope) > 1e-12 ? normalize(slope) : vec3(0.0, 1.0, 0.0);
+          float gap = ${SUNK_GROUND.toFixed(2)} * abs(facing.y);
+          float push = min(gap / max(abs(dot(sight, facing)), 1e-3), ${MAX_SINK_PUSH.toFixed(1)});
+          vec3 sunk = vGroundPos + sight * push;
           vec4 clip = projectionMatrix * viewMatrix * vec4(sunk, 1.0);
           gl_FragDepth = clamp(0.5 + 0.5 * clip.z / clip.w, 0.0, 1.0);
         }`,

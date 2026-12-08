@@ -1,5 +1,5 @@
-import { type Road, type RoadKind, type Vec2 } from "@taxiworld/shared";
-import { dedupe, lerp, ringCentroid, signedArea } from "./cityMath.ts";
+import { pointInPolygon, type Road, type RoadKind, type Vec2 } from "@taxiworld/shared";
+import { dedupe, distanceToSegment, lerp, ringCentroid, signedArea } from "./cityMath.ts";
 import { findJunctions, isContinuation, outgoingArms, type OutgoingArm } from "./streetMarkings.ts";
 
 export interface JunctionPatch {
@@ -14,6 +14,10 @@ const CLUSTER_DIST = 14;
 const CLUSTER_LINK_LEN = 18;
 const MAX_CLUSTER_DIAG = 36;
 const MAX_CLUSTER_AREA = 900;
+const POCKET_MAX_AREA = 400;
+const POCKET_REACH = 2.5;
+const POCKET_MAX_STEPS = 64;
+const POCKET_PROBE = 0.5;
 
 function cross(o: Vec2, a: Vec2, b: Vec2): number {
   return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
@@ -257,13 +261,12 @@ export function junctionPatches(
     });
   }
 
+  const pockets = roadPockets(nonBridge, avoid);
   if (singles.length <= 1) {
-    return singles.map(({ centre, ring, outerEdges, kind }) => ({
-      centre,
-      ring,
-      outerEdges,
-      kind,
-    }));
+    return [
+      ...singles.map(({ centre, ring, outerEdges, kind }) => ({ centre, ring, outerEdges, kind })),
+      ...pockets,
+    ];
   }
 
   // Union-find to cluster closely spaced junction nodes (dual carriageways, staggered crossroads)
@@ -344,5 +347,99 @@ export function junctionPatches(
     );
     patches.push({ centre, ring: hull, outerEdges, kind });
   }
-  return patches;
+  return [...patches, ...pockets];
+}
+
+interface Spoke {
+  to: string;
+  road: Road;
+  angle: number;
+}
+
+function roadPockets(
+  roads: readonly Road[],
+  avoid: (x: number, y: number) => boolean,
+): JunctionPatch[] {
+  const nodes = new Map<string, { point: Vec2; spokes: Spoke[] }>();
+  const nodeOf = (point: Vec2) => {
+    const key = `${point[0]},${point[1]}`;
+    let node = nodes.get(key);
+    if (!node) nodes.set(key, (node = { point, spokes: [] }));
+    return { key, node };
+  };
+  for (const road of roads) {
+    if (road.kind === "pedestrian") continue;
+    const line = dedupe(road.points);
+    for (let i = 1; i < line.length; i++) {
+      const a = nodeOf(line[i - 1]!);
+      const b = nodeOf(line[i]!);
+      const angle = Math.atan2(line[i]![1] - line[i - 1]![1], line[i]![0] - line[i - 1]![0]);
+      a.node.spokes.push({ to: b.key, road, angle });
+      b.node.spokes.push({ to: a.key, road, angle: angle + Math.PI });
+    }
+  }
+  for (const { spokes } of nodes.values()) {
+    for (const spoke of spokes)
+      spoke.angle = Math.atan2(Math.sin(spoke.angle), Math.cos(spoke.angle));
+    spokes.sort((a, b) => a.angle - b.angle);
+  }
+
+  const walked = new Set<string>();
+  const pockets: JunctionPatch[] = [];
+  for (const [start, { spokes }] of nodes) {
+    for (const first of spokes) {
+      if (walked.has(`${start}>${first.to}`)) continue;
+      const keys = [start];
+      const sides: Road[] = [];
+      let from = start;
+      let spoke = first;
+      for (let step = 0; step < POCKET_MAX_STEPS; step++) {
+        walked.add(`${from}>${spoke.to}`);
+        sides.push(spoke.road);
+        if (spoke.to === start) break;
+        keys.push(spoke.to);
+        const around = nodes.get(spoke.to)!.spokes;
+        const back = around.findIndex((s) => s.to === from && s.road === spoke.road);
+        from = spoke.to;
+        spoke = around[(back - 1 + around.length) % around.length]!;
+      }
+      if (spoke.to !== start || new Set(keys).size !== keys.length) continue;
+      const ring = keys.map((key) => nodes.get(key)!.point);
+      const area = signedArea(ring);
+      if (area <= 1e-3 || area > POCKET_MAX_AREA) continue;
+      if (!isSliver(ring, sides, avoid)) continue;
+      pockets.push({
+        centre: ringCentroid(ring),
+        ring,
+        outerEdges: [],
+        kind: sides.reduce(
+          (best, road) => (RANK[road.kind] > RANK[best] ? road.kind : best),
+          sides[0]!.kind,
+        ),
+      });
+    }
+  }
+  return pockets;
+}
+
+function isSliver(
+  ring: readonly Vec2[],
+  sides: readonly Road[],
+  avoid: (x: number, y: number) => boolean,
+): boolean {
+  const xs = ring.map(([x]) => x);
+  const ys = ring.map(([, y]) => y);
+  for (let x = Math.min(...xs); x <= Math.max(...xs); x += POCKET_PROBE) {
+    for (let y = Math.min(...ys); y <= Math.max(...ys); y += POCKET_PROBE) {
+      if (!pointInPolygon(x, y, ring as Vec2[])) continue;
+      if (avoid(x, y)) return false;
+      const reach = Math.min(
+        ...ring.map(
+          (a, i) => distanceToSegment(x, y, a, ring[(i + 1) % ring.length]!) - sides[i]!.width / 2,
+        ),
+      );
+      if (reach > POCKET_REACH) return false;
+    }
+  }
+  return true;
 }
