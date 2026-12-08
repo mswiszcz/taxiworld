@@ -14,12 +14,12 @@ describe("shopSites", () => {
   it("puts one site at the middle of each assigned bay", () => {
     const frontage: ShopFrontage = [bay(5), undefined, bay(9)];
     const sites = shopSites([{ id: 1, ring }], new Map([[1, [frontage]]]));
-    expect(sites.map(({ position }) => position)).toEqual([
-      [2, 0],
-      [10, 0],
+    expect(sites.map(({ position: [x, y] }) => [+x.toFixed(6), y])).toEqual([
+      [2.2, 0],
+      [9.8, 0],
     ]);
     expect(sites.map(({ variant }) => variant)).toEqual([5, 9]);
-    expect(sites.every(({ width }) => width === 4)).toBe(true);
+    expect(sites.map(({ width }) => +width.toFixed(6))).toEqual([3.8, 3.8]);
   });
 
   it("faces each site out of the building", () => {

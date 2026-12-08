@@ -1,5 +1,6 @@
 import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
 import { direction, hash2, lerp, pick, signedArea } from "../cityMath.ts";
+import { WALL_END } from "../facadeAtlas.ts";
 import type { FacadeKind, FacadeStyle } from "../facades.ts";
 import type { KeepOut } from "./decor/ledges.ts";
 import type { SliceEnvelope } from "./envelope.ts";
@@ -239,7 +240,7 @@ function partition(
   const last = points.length - 1;
   const fits = (j: number, k: number) => {
     const width = points[k]! - points[j]!;
-    return width >= min - FIT && width <= max + FIT;
+    return width >= min - FIT && width <= max + 2 * WALL_END + FIT;
   };
   const feasible = points.map((_, j) => j === last);
   for (let j = last - 1; j >= 0; j--) {

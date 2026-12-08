@@ -33,7 +33,7 @@ import {
   type FacadeStyle,
 } from "./facades.ts";
 import { PITCH_SLOPE } from "./buildings/roofShape.ts";
-import { BAY_METRES, MIN_BAY_METRES } from "./facadeAtlas.ts";
+import { BAY_METRES, MIN_BAY_METRES, WALL_END } from "./facadeAtlas.ts";
 import { DORMER_RISE } from "./roofKit/dormers.ts";
 import { AWNING_TOP } from "./buildings/decor/awnings.ts";
 import { checkPieces, type Invariant } from "./buildings/check.ts";
@@ -1957,13 +1957,13 @@ describe("buildCityGeometry", () => {
       };
 
       it("keeps window rows from the ground on the open stretch", () => {
-        const open = east().filter(({ y }) => y > 16.5);
+        const open = east().filter(({ y }) => y > 16.5 && y < 20 - WALL_END);
         expect(open.length).toBeGreaterThan(0);
         expect(open.every(({ band, row }) => band !== "blank" && row >= 0)).toBe(true);
       });
 
       it("blanks the covered stretch below the neighbour", () => {
-        const covered = east().filter(({ y }) => y < 13.5);
+        const covered = east().filter(({ y }) => y > WALL_END && y < 13.5);
         expect(covered.length).toBeGreaterThan(0);
         expect(covered.every(({ band }) => band === "blank")).toBe(true);
       });

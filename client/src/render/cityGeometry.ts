@@ -50,7 +50,7 @@ import {
   type FacadeStyle,
   type WallSurface,
 } from "./facades.ts";
-import { BAY_METRES, bayLayout, wallU } from "./facadeAtlas.ts";
+import { BAY_METRES, bayLayout, wallLayout, wallU } from "./facadeAtlas.ts";
 import { edgePieces, edgeU, frontageBays, type EdgeBays } from "./buildings/frontage.ts";
 import { surfaceWeights, type Surface } from "./groundDetail.ts";
 import { grassGeometry } from "./grass.ts";
@@ -1419,7 +1419,7 @@ function roofGeometry(
     const [a, b] = [ring[i]!, ring[j]!];
     const d = direction(a, b);
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const scale = BAY_METRES / bayLayout(length).width;
+    const scale = BAY_METRES / wallLayout(length).width;
     const outward: Vec2 = [d[1], -d[0]];
     const rake: [Vec2, number][] = [
       [a, eaves],

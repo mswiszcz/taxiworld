@@ -66,9 +66,9 @@ const modillions = (placements: TrimPlacement[]) =>
 describe("streetTrims porticos", () => {
   it("puts one on each street wall", () => {
     const placed = porticos(streetTrims(frame({}, [0, 2])));
-    expect(placed.map(({ x, y }) => [x, y])).toEqual([
-      [5, 0],
-      [7, 10],
+    expect(placed.map(({ x, y }) => [+x.toFixed(6), y])).toEqual([
+      [5.05, 0],
+      [6.95, 10],
     ]);
   });
 

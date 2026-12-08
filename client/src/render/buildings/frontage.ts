@@ -4,7 +4,7 @@ import {
   BAY_METRES,
   BAY_WINDOWS,
   bayEdge,
-  bayLayout,
+  wallLayout,
   wallU,
   type BayLayout,
 } from "../facadeAtlas.ts";
@@ -68,7 +68,7 @@ export function frontageBays(
     return Math.hypot(b[0] - a[0], b[1] - a[1]);
   });
   const result = lengths.map((length): EdgeBays => {
-    const layout = bayLayout(length, row);
+    const layout = wallLayout(length, row);
     const bays = Array.from({ length: layout.bays }, (_, k): Span => [
       bayEdge(layout, k),
       bayEdge(layout, k + 1),
@@ -125,7 +125,7 @@ function layRun(
   const offsets = run.map((_, k) => run.slice(0, k).reduce((sum, i) => sum + lengths[i]!, 0));
   const total = offsets.at(-1)! + lengths[run.at(-1)!]!;
   const joints = offsets.slice(1);
-  const base = bayLayout(total, row);
+  const base = wallLayout(total, row);
   const windows = (row === undefined ? undefined : BAY_WINDOWS[row]) ?? [
     [BAY_METRES / 2, BAY_METRES / 2],
   ];

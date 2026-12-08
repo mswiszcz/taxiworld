@@ -10,6 +10,8 @@ import {
   atlasTile,
   bayEdge,
   bayLayout,
+  WALL_END,
+  wallLayout,
   loadFacadeMaps,
   storeyMetres,
   wallU,
@@ -82,6 +84,55 @@ describe("bayLayout", () => {
     const layout = bayLayout(6.4);
     expect(wallU(layout, bayEdge(layout, 0))).toBeCloseTo(0, 9);
     expect(wallU(layout, bayEdge(layout, 1))).toBeCloseTo(BAY_METRES, 9);
+  });
+});
+
+describe("wallLayout", () => {
+  const layout = (length: number) => {
+    const { bays, width, margin } = wallLayout(length);
+    return [bays, +width.toFixed(6), +margin.toFixed(6)];
+  };
+
+  it("keeps plain wall at both ends", () => {
+    for (let length = MIN_BAY_METRES; length < 80; length += 0.01) {
+      const walled = wallLayout(length);
+      const ends = [bayEdge(walled, 0), 1 - bayEdge(walled, walled.bays)].map((t) => t * length);
+      for (const end of ends)
+        if (end < WALL_END - 1e-9)
+          expect(end < 1e-9 || Math.abs(walled.width - MIN_BAY_METRES) < 1e-9).toBe(true);
+    }
+  });
+
+  it("insets whole bays by the wall end", () => {
+    expect([8, 4.4].map(layout)).toEqual([
+      [2, 3.7, 0.3],
+      [1, 3.8, 0.3],
+    ]);
+  });
+
+  it("keeps centred bays where they are", () => {
+    expect([6.4, 10.1].map(layout)).toEqual([
+      [1, 4, 1.2],
+      [2, 4, 1.05],
+    ]);
+  });
+
+  describe("with a wall just over one bay", () => {
+    it("narrows the ends to keep the bay", () => {
+      expect(layout(3.5)).toEqual([1, 3.4, 0.05]);
+    });
+  });
+
+  describe("with under 5 cm to spare", () => {
+    it("keeps the ends flush", () => {
+      expect(layout(10.202)).toEqual([3, 3.400667, 0]);
+    });
+  });
+
+  describe("with a cropped bay", () => {
+    it("keeps the crop", () => {
+      expect(wallLayout(2.06, ATLAS_ROWS.sash)).toEqual(bayLayout(2.06, ATLAS_ROWS.sash));
+    });
   });
 });
 

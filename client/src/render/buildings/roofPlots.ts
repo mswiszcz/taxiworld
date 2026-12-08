@@ -8,6 +8,7 @@ const CONVEX_SLACK = 1e-6;
 const EAVE_SLACK = 0.5;
 const SLIVER = 1e-6;
 const SAME_POINT = 1e-6;
+const ON_LINE = 1e-3;
 const EAVE = 0;
 const TOP = 2;
 
@@ -60,7 +61,8 @@ function cutFace(points: readonly RoofPoint[], lines: readonly CutLine[]): RoofP
 }
 
 function side({ through, normal }: CutLine, [[x, y]]: RoofPoint): number {
-  return (x - through[0]) * normal[0] + (y - through[1]) * normal[1];
+  const offset = (x - through[0]) * normal[0] + (y - through[1]) * normal[1];
+  return Math.abs(offset) < ON_LINE ? 0 : offset;
 }
 
 function cutLine(ring: readonly Vec2[], { edge, at }: Joint): CutLine {

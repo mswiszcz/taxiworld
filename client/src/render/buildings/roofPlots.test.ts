@@ -97,6 +97,16 @@ describe("plotRoof", () => {
     });
   });
 
+  describe("with a joint a hair off a ridge corner", () => {
+    it("leaves no sliver in a piece", () => {
+      for (const { points } of plotRoof(ring, faces, [{ edge: 0, at: 0.95 - 0.0004 / 40 }]))
+        points.forEach(([[x, y]], k) => {
+          const [[nx, ny]] = points[(k + 1) % points.length]!;
+          expect(Math.hypot(nx - x, ny - y)).toBeGreaterThan(1e-3);
+        });
+    });
+  });
+
   describe("without joints", () => {
     it("keeps every face whole", () => {
       expect(plotRoof(ring, faces, [])).toEqual(faces.map((face) => ({ ...face, cut: false })));

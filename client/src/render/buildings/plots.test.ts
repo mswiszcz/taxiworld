@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Vec2 } from "@taxiworld/shared";
-import { bayEdge, bayLayout } from "../facadeAtlas.ts";
+import { bayEdge, wallLayout } from "../facadeAtlas.ts";
 import { ATLAS_ROWS, type FacadeKind, type FacadeStyle } from "../facades.ts";
 import type { Edge, EdgeKind } from "./envelope.ts";
 import type { EdgeExposure, Stretch } from "./exposure.ts";
@@ -124,7 +124,7 @@ describe("planPlots", () => {
   it("puts every joint on a bay edge", () => {
     for (const width of sweep(25, 90)) {
       const { slice, exposure } = terrace(width * 3.1, width);
-      const layout = bayLayout(exposure[0]!.length);
+      const layout = wallLayout(exposure[0]!.length);
       const edges = Array.from({ length: layout.bays + 1 }, (_, k) => bayEdge(layout, k));
       for (const { edge, at } of planPlots(slice, exposure, [], style("stucco")).joints) {
         expect(edge).toBe(0);
