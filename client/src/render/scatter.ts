@@ -259,14 +259,14 @@ const groundShape = (kind: ScatterKind, position: Vec2, heading: number): Ground
     ? rail(position, heading)
     : kind === "scaffold"
       ? span(position, heading + Math.PI / 2, SCAFFOLD_HALF_LENGTH, SCAFFOLD_HALF_DEPTH)
-      : disc(position, TRUNK_FOOTPRINT[kind] ?? RADIUS[kind]);
+      : kind === "bench"
+        ? span(position, heading - Math.PI / 2, BENCH_HALF_LENGTH, BENCH_HALF_DEPTH)
+        : disc(position, TRUNK_FOOTPRINT[kind] ?? RADIUS[kind]);
 
 const bodyShape = (kind: ScatterKind, position: Vec2, heading: number): GroundShape =>
-  kind === "bench"
-    ? span(position, heading - Math.PI / 2, BENCH_HALF_LENGTH, BENCH_HALF_DEPTH)
-    : kind === "guard_rail" || kind === "scaffold" || !isSolid(kind)
-      ? groundShape(kind, position, heading)
-      : disc(position, PROP_BODIES[kind].hitRadius);
+  kind === "bench" || kind === "guard_rail" || kind === "scaffold" || !isSolid(kind)
+    ? groundShape(kind, position, heading)
+    : disc(position, PROP_BODIES[kind].hitRadius);
 
 export const standOff = (kind: ScatterKind): number =>
   ROAD_CLEARANCE[kind] + RADIUS[kind] * 0.5 + 0.05;
@@ -1105,7 +1105,9 @@ class Placer implements FurnitureSite, DressingSite, ForecourtSite {
         ? RAIL_SIDE_CLEARANCE
         : kind === "scaffold"
           ? SCAFFOLD_FREE_RADIUS
-          : RADIUS[kind];
+          : kind === "bench"
+            ? BENCH_HALF_DEPTH
+            : RADIUS[kind];
     const walkable = DRESSING.has(kind);
     if (!this.clearOfRoads(x, y, ROAD_CLEARANCE[kind] + RADIUS[kind] * 0.5, walkable)) return false;
     if (this.onCarriageway(bodyShape(kind, position, heading))) return false;

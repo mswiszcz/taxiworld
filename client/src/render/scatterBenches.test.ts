@@ -97,6 +97,17 @@ describe("benches beside a street", () => {
     });
   });
 
+  describe("when the world keeps props off the wall", () => {
+    const front = 15;
+    const walled = { isFree: (_x: number, y: number, r: number) => Math.abs(front - y) >= r };
+    const benches = northBenches(scatterStreetLife(terrace(front), walled));
+
+    it("still backs benches onto it", () => {
+      expect(benches.length).toBeGreaterThan(5);
+      for (const { position } of benches) expect(position[1]).toBeCloseTo(14.4, 1);
+    });
+  });
+
   describe("without a wall behind the pavement", () => {
     it("places none", () => {
       const open = { ...emptyScatterCity, roads: [avenue] };
