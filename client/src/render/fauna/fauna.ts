@@ -188,7 +188,8 @@ export class Fauna {
     this.budget = faunaBudget(options.quality);
     const density = this.budget.density;
     const site: FaunaSite = {
-      isFree: (x, y, radius) => !world.isBlocked(x, y, radius) && !world.isInWater(x, y),
+      isFree: (x, y, radius) =>
+        !world.isBlocked(x, y, radius) && !world.isInWater(x, y) && !world.insideBuilding(x, y),
       isWater: (x, y) => world.isInWater(x, y),
     };
     const roads = new RoadIndex(city.roads);

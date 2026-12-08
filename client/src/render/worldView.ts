@@ -400,7 +400,10 @@ export class WorldView {
     this.drivers = new RivalDrivers(this.root, kit);
     const shut = new ShutZones(events);
     const isFree = (x: number, y: number) =>
-      !world.isBlocked(x, y, LANE_CLEARANCE) && !world.isInWater(x, y) && !shut.contains(x, y);
+      !world.isBlocked(x, y, LANE_CLEARANCE) &&
+      !world.isInWater(x, y) &&
+      !world.insideBuilding(x, y) &&
+      !shut.contains(x, y);
     const isObstructed = (x: number, y: number) => this.obstructed(x, y, LANE_CLEARANCE);
     this.crowd = new CrowdSpots(roads, {
       isFree,
@@ -1065,9 +1068,10 @@ export class WorldView {
       parkMotion(table, person, frame.time + person.phase, this.motion);
       this.drawPerson(person.id, person, person.phase, person.lift, scene);
     }
-    separate(this.standing, this.standingCount, (person) =>
-      this.world.keepOutside(person.x, person.y, PERSON_WALL_RADIUS, person),
-    );
+    separate(this.standing, this.standingCount, (person) => {
+      escapeCars(person.x, person.y, this.nearCars, person);
+      this.world.keepOutside(person.x, person.y, PERSON_WALL_RADIUS, person);
+    });
     for (let i = 0; i < this.standingCount; i++) this.drawStanding(this.standing[i]!, cab);
   }
 
@@ -1087,7 +1091,13 @@ export class WorldView {
     const wantX = at.x + reaction.dx;
     const wantY = at.y + reaction.dy;
     const clear = escapeCars(wantX, wantY, this.nearCars, this.escaped);
+    const inside = this.world.insideBuilding(clear.x, clear.y);
+    const escapedX = clear.x;
+    const escapedY = clear.y;
     this.world.keepOutside(clear.x, clear.y, PERSON_WALL_RADIUS, clear);
+    if (inside && Math.hypot(clear.x - escapedX, clear.y - escapedY) > 2 * PERSON_WALL_RADIUS) {
+      return 0;
+    }
     const pushed = Math.hypot(clear.x - wantX, clear.y - wantY) > PUSH_TOLERANCE;
     let raised = lift;
     if (reaction.mood !== "idle") {

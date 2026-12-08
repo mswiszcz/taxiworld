@@ -56,7 +56,7 @@ const TREES: Vec2[] = Array.from({ length: 40 }, (_, k): Vec2 => [
 const city = { roads: [STREET], areas: [PARK], landmarks: [] } as unknown as CityData;
 const cab: Mover = { x: 0, y: 0, vx: 0, vy: 0, heading: 0 };
 
-async function animals(): Promise<Fauna> {
+async function animals(world: CollisionWorld = hillside): Promise<Fauna> {
   const crowd = new CrowdSpots([STREET], {
     isFree: () => true,
     isObstructed: () => false,
@@ -64,7 +64,7 @@ async function animals(): Promise<Fauna> {
   });
   const fauna = new Fauna({
     city,
-    world: hillside,
+    world,
     crowd,
     waterLevel: () => 0,
     trees: TREES,
@@ -113,5 +113,31 @@ describe("Fauna on a hillside", () => {
       }
     }
     expect(climbing).toBeGreaterThan(0);
+  });
+});
+
+describe("Fauna beside a terrace", () => {
+  const FACE = 7;
+  const terrace = {
+    ...hillside,
+    insideBuilding: (_x: number, y: number) => Math.abs(y) > FACE,
+    groundHeight: () => 0,
+    groundAt: () => ({ height: 0, gx: 0, gy: 0, onDeck: false }),
+  } as unknown as CollisionWorld;
+
+  it("keeps cats and foxes out of the building", async () => {
+    const fauna = await animals(terrace);
+    let seen = 0;
+    for (let time = 0; time < 10; time += 0.5) {
+      fauna.update(time, cab, new Vector3(), [cab]);
+      for (const species of ["cat", "fox"]) {
+        for (const at of placed(fauna, species)) {
+          seen += 1;
+          expect(Math.abs(at.z)).toBeLessThanOrEqual(FACE);
+        }
+      }
+    }
+    expect(placed(fauna, "cat").length).toBeGreaterThan(0);
+    expect(seen).toBeGreaterThan(0);
   });
 });
