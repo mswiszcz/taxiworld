@@ -7,6 +7,7 @@ import {
   checkProfile,
   drawStreets,
   loadScene,
+  type CityScene,
   type ProfileName,
   type StreetDrawing,
 } from "./checkCity.ts";
@@ -20,24 +21,36 @@ const BASELINE: Record<string, CityBaseline> = baseline;
 const LOWER = "counts may only fall: lower checkBaseline.json when they do";
 const TIMEOUT = 120_000;
 
-export function ratchet(id: CityId): void {
-  const scene = loadScene(id);
-  const memo = new Map<ProfileName, StreetDrawing>();
-  const streetsFor = (profile: ProfileName): StreetDrawing => {
-    let streets = memo.get(profile);
-    if (!streets) {
-      streets = drawStreets(scene, profile);
-      memo.set(profile, streets);
-    }
-    return streets;
-  };
+const scenes = new Map<CityId, CityScene>();
+const drawings = new Map<string, StreetDrawing>();
+
+function sceneOf(id: CityId): CityScene {
+  let scene = scenes.get(id);
+  if (!scene) {
+    scene = loadScene(id);
+    scenes.set(id, scene);
+  }
+  return scene;
+}
+
+function streetsOf(id: CityId, profile: ProfileName): StreetDrawing {
+  const key = `${id}/${profile}`;
+  let streets = drawings.get(key);
+  if (!streets) {
+    streets = drawStreets(sceneOf(id), profile);
+    drawings.set(key, streets);
+  }
+  return streets;
+}
+
+export function ratchetProfiles(id: CityId, profiles: readonly ProfileName[]): void {
   describe(`building check on ${id}`, () => {
-    for (const profile of PROFILES) {
+    for (const profile of profiles) {
       describe(`with the ${profile} profile`, () => {
         it(
           "adds no defects",
           () => {
-            const defects = checkProfile(scene, profile, streetsFor(profile));
+            const defects = checkProfile(sceneOf(id), profile, streetsOf(id, profile));
             const counts = Object.fromEntries(
               INVARIANTS.map((invariant) => [
                 invariant,
@@ -51,16 +64,19 @@ export function ratchet(id: CityId): void {
       });
     }
   });
+}
+
+export function ratchetShapes(id: CityId): void {
   describe(`building shapes on ${id}`, () => {
     describe("across the profiles", () => {
       it(
         "adds no differences",
         () => {
-          const drawings = PROFILES.map((profile): [string, StreetDrawing] => [
+          const shapes = PROFILES.map((profile): [string, StreetDrawing] => [
             profile,
-            streetsFor(profile),
+            streetsOf(id, profile),
           ]);
-          expect({ I8: profileDefects(drawings).length }, LOWER).toEqual(BASELINE[id]!.profiles);
+          expect({ I8: profileDefects(shapes).length }, LOWER).toEqual(BASELINE[id]!.profiles);
         },
         TIMEOUT,
       );

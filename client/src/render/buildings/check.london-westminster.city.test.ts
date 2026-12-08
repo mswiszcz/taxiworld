@@ -1,3 +1,5 @@
-import { ratchet } from "./ratchet.ts";
+import { PROFILES } from "./checkCity.ts";
+import { ratchetProfiles, ratchetShapes } from "./ratchet.ts";
 
-ratchet("london-westminster");
+ratchetProfiles("london-westminster", PROFILES);
+ratchetShapes("london-westminster");
