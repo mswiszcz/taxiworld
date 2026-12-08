@@ -6,6 +6,7 @@ import type { RoadMaskTexture } from "./roadSink.ts";
 
 const GROUND_TILE_METRES = 4;
 const PATCH_METRES = 37;
+const UNDER_ROAD = 0.25;
 const SURFACE_PACK_MAX = 512;
 const STRENGTH = { asphalt: 0.22, slab: 0.44, plaza: 0.42, grass: 0.32, patch: 0.34, paving: 0.26 };
 const PAVING_WARMTH = 0.03;
@@ -96,7 +97,7 @@ export function applyGroundDetail(
         `#include <common>
         uniform sampler2D groundDetail;
         ${riverMask ? "uniform sampler2D riverMask; uniform vec2 riverOrigin; uniform vec2 riverSize;" : ""}
-        ${roadMask ? "uniform sampler2D roadMask; uniform vec2 roadOrigin; uniform vec2 roadSize; uniform float roadCut;" : ""}
+        ${roadMask ? "uniform mat4 projectionMatrix; uniform sampler2D roadMask; uniform vec2 roadOrigin; uniform vec2 roadSize; uniform float roadCut;" : ""}
         varying vec4 vSurface;
         varying vec3 vGroundPos;
         ${triplanar ? "varying vec3 vGroundNormal;" : ""}
@@ -130,8 +131,13 @@ export function applyGroundDetail(
           roadMask
             ? `vec2 roadUv = (vec2(vGroundPos.x, -vGroundPos.z) - roadOrigin) / roadSize;
         bool onRoad = all(greaterThan(roadUv, vec2(0.0))) && all(lessThan(roadUv, vec2(1.0))) &&
-            texture2D(roadMask, roadUv).r > roadCut;
-        ${footwaysOnly ? "if (onRoad && vSurface.z > 0.5) discard;" : "gl_FragDepth = onRoad ? 1.0 : gl_FragCoord.z;"}`
+            texture2D(roadMask, roadUv).r > ${footwaysOnly ? "0.5" : "roadCut"};
+        ${
+          footwaysOnly
+            ? "if (onRoad && vSurface.z > 0.5) discard;"
+            : `vec4 underRoad = projectionMatrix * viewMatrix * vec4(vGroundPos.x, vGroundPos.y - ${UNDER_ROAD}, vGroundPos.z, 1.0);
+        gl_FragDepth = onRoad ? 0.5 + 0.5 * underRoad.z / underRoad.w : gl_FragCoord.z;`
+        }`
             : ""
         }
         vec2 groundUv = vGroundPos.xz;
