@@ -116,6 +116,23 @@ describe("Lobby", () => {
     expect(lobby.worldsFor("london")).toEqual([]);
   });
 
+  it("opens a new world once existing worlds pass the 15 s join window", async () => {
+    quietLobby();
+    await fill(1, "early");
+    await vi.advanceTimersByTimeAsync(16_000);
+    await fill(1, "fresh");
+    expect(lobby.worldsFor("london").map((world) => world.humans)).toEqual([1, 1]);
+  });
+
+  it("exposes hotDrop on welcome for late joiners inside the join window", async () => {
+    quietLobby();
+    await fill(1, "starter");
+    await vi.advanceTimersByTimeAsync(4_000);
+    const { messages, client } = hostRecorder();
+    await lobby.join("london", TEST_DAY, profileFor("late"), client);
+    expect(messages[0]).toMatchObject({ t: "welcome", hotDrop: true });
+  });
+
   describe("when reconnecting within the grace period", () => {
     it("resumes the parked cab", async () => {
       quietLobby();

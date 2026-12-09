@@ -6,12 +6,14 @@ export interface ActiveSurge {
   landmark: number;
   position: Vec2;
   remaining: number;
+  mega: boolean;
 }
 
 interface SurgeZone {
   landmark: number;
   position: Vec2;
   endsAt: number;
+  mega: boolean;
 }
 
 export class SurgeDirector {
@@ -20,6 +22,7 @@ export class SurgeDirector {
   private current: SurgeZone | null = null;
   private nextAt = FIRST_SURGE_SECONDS;
   private lastLandmark = -1;
+  private megaFired = false;
 
   constructor(
     city: {
@@ -41,19 +44,28 @@ export class SurgeDirector {
     this.eligible = hotspots.length > 0 ? hotspots : fallback;
   }
 
+  reset(now: number): void {
+    this.current = null;
+    this.nextAt = now + FIRST_SURGE_SECONDS;
+    this.megaFired = false;
+  }
+
   step(now: number): void {
     if (!this.enabled || this.eligible.length === 0) return;
     if (this.current && now >= this.current.endsAt) {
       this.current = null;
     }
-    if (now < this.nextAt) return;
+    const megaDue = !this.megaFired && now >= SURGE.megaAtSeconds && this.current === null;
+    if (!megaDue && now < this.nextAt) return;
     const pool =
       this.eligible.length > 1
         ? this.eligible.filter((index) => index !== this.lastLandmark)
         : this.eligible;
     const landmark = pool[Math.floor(this.random() * pool.length)]!;
     const position = this.dropoffs[landmark]!;
-    this.current = { landmark, position, endsAt: now + SURGE.durationSeconds };
+    const mega = !this.megaFired && now >= SURGE.megaAtSeconds;
+    if (mega) this.megaFired = true;
+    this.current = { landmark, position, endsAt: now + SURGE.durationSeconds, mega };
     this.lastLandmark = landmark;
     this.nextAt = now + SURGE.intervalSeconds;
   }
@@ -64,12 +76,19 @@ export class SurgeDirector {
       landmark: this.current.landmark,
       position: this.current.position,
       remaining: Math.max(0, this.current.endsAt - now),
+      mega: this.current.mega,
     };
   }
 
-  inSurge(point: Vec2, now: number): boolean {
+  surgeAt(point: Vec2, now: number): ActiveSurge | null {
     const zone = this.active(now);
-    if (!zone) return false;
-    return Math.hypot(point[0] - zone.position[0], point[1] - zone.position[1]) <= SURGE.radius;
+    if (!zone) return null;
+    return Math.hypot(point[0] - zone.position[0], point[1] - zone.position[1]) <= SURGE.radius
+      ? zone
+      : null;
+  }
+
+  inSurge(point: Vec2, now: number): boolean {
+    return this.surgeAt(point, now) !== null;
   }
 }

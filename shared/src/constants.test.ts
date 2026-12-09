@@ -1,23 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { nextLicenceGrade } from "./constants.ts";
+import { CAB_TIERS, cabTierBonus, nextLicenceGrade } from "./constants.ts";
 
 describe("nextLicenceGrade", () => {
   it("returns D with full gap at £0", () => {
-    expect(nextLicenceGrade(0)).toEqual({ grade: "D", remaining: 75, floor: 0, target: 75 });
+    expect(nextLicenceGrade(0)).toEqual({ grade: "D", remaining: 150, floor: 0, target: 150 });
   });
 
   it("computes remaining pounds for intermediate grades", () => {
-    expect(nextLicenceGrade(110)).toEqual({ grade: "C", remaining: 40, floor: 75, target: 150 });
-    expect(nextLicenceGrade(358.25)).toEqual({
+    expect(nextLicenceGrade(200)).toEqual({ grade: "C", remaining: 125, floor: 150, target: 325 });
+    expect(nextLicenceGrade(708.25)).toEqual({
       grade: "A",
-      remaining: 41.75,
-      floor: 275,
-      target: 400,
+      remaining: 141.75,
+      floor: 550,
+      target: 850,
     });
   });
 
   it("returns null once grade S is reached", () => {
-    expect(nextLicenceGrade(600)).toBeNull();
-    expect(nextLicenceGrade(950)).toBeNull();
+    expect(nextLicenceGrade(1200)).toBeNull();
+    expect(nextLicenceGrade(1650)).toBeNull();
+  });
+});
+
+describe("cabTierBonus", () => {
+  it("returns the streak bonus fraction for each tier", () => {
+    expect(CAB_TIERS.map((entry) => cabTierBonus(entry.tier))).toEqual([0, 0.15, 0.35, 0.6]);
   });
 });

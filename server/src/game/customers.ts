@@ -37,6 +37,7 @@ export interface Customer {
   passenger: PassengerKind;
   later: Leg[];
   surge?: boolean;
+  megaSurge?: boolean;
 }
 
 export interface Watcher {
@@ -74,6 +75,7 @@ export interface Release {
   passenger: PassengerKind;
   later: Leg[];
   surge?: boolean;
+  megaSurge?: boolean;
 }
 
 export const CAB_CLEARANCE = 30;
@@ -271,6 +273,7 @@ export class CustomerPool {
       passenger: release.passenger,
       later: release.later,
       ...(release.surge && { surge: true }),
+      ...(release.megaSurge && { megaSurge: true }),
     };
     this.waiting.push(customer);
     return customer;

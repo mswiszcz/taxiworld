@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { join, setup } from "../test/simulation.ts";
-import { Standings, cabTier, dropOneTier, licenceGrade } from "./rank.ts";
+import { Standings, cabTier, dropOneTier, licenceGrade, streakBonus } from "./rank.ts";
 
 describe("cabTier", () => {
   it.each([
@@ -23,16 +23,22 @@ describe("dropOneTier", () => {
   });
 });
 
+describe("streakBonus", () => {
+  it("maps streaks to tier fare bonuses", () => {
+    expect([0, 1, 2, 4, 7].map(streakBonus)).toEqual([0, 0, 0.15, 0.35, 0.6]);
+  });
+});
+
 describe("licenceGrade", () => {
   it.each([
     [0, "E"],
-    [74.99, "E"],
-    [75, "D"],
-    [150, "C"],
-    [275, "B"],
-    [400, "A"],
-    [599.99, "A"],
-    [600, "S"],
+    [149.99, "E"],
+    [150, "D"],
+    [325, "C"],
+    [550, "B"],
+    [850, "A"],
+    [1199.99, "A"],
+    [1200, "S"],
   ])("grades £%f as %s", (money, grade) => {
     expect(licenceGrade(money)).toBe(grade);
   });

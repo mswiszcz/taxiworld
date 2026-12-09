@@ -233,6 +233,7 @@ export interface CrownView {
 export interface SurgeView {
   landmark: number;
   remaining: number;
+  mega?: boolean;
 }
 
 export interface SelfState {
@@ -323,7 +324,8 @@ export type ParcelTuple = [id: number, x: number, y: number, item: number];
 export type CoinTuple = [site: number, mask: number];
 export type BoardTuple = [net: number, money: number];
 export type CrownTuple = [net: number, x: number, y: number];
-export type SurgeTuple = [landmark: number, remaining: number];
+export type SurgeTuple =
+  [landmark: number, remaining: number] | [landmark: number, remaining: number, mega: 1];
 
 export interface SnapshotMessage {
   t: "snapshot";
@@ -478,10 +480,11 @@ export function encodeSnapshot(snapshot: Snapshot): SnapshotMessage {
     b: snapshot.board.map((entry) => [entry.net, entry.money]),
     w: snapshot.crown && [snapshot.crown.net, cm(snapshot.crown.x), cm(snapshot.crown.y)],
     ...(snapshot.surge !== undefined && {
-      z: snapshot.surge && [
-        snapshot.surge.landmark,
-        Math.round(snapshot.surge.remaining * 10) / 10,
-      ],
+      z:
+        snapshot.surge &&
+        (snapshot.surge.mega
+          ? [snapshot.surge.landmark, Math.round(snapshot.surge.remaining * 10) / 10, 1]
+          : [snapshot.surge.landmark, Math.round(snapshot.surge.remaining * 10) / 10]),
     }),
     s: encodeSelf(snapshot.self),
   };
@@ -518,7 +521,13 @@ export function decodeSnapshot(message: SnapshotMessage): Snapshot {
     coins: message.m.map(([site, mask]) => ({ site, mask })),
     board: message.b.map(([net, money]) => ({ net, money })),
     crown: message.w && { net: message.w[0], x: message.w[1], y: message.w[2] },
-    surge: message.z ? { landmark: message.z[0], remaining: message.z[1] } : null,
+    surge: message.z
+      ? {
+          landmark: message.z[0],
+          remaining: message.z[1],
+          ...(message.z[2] ? { mega: true } : {}),
+        }
+      : null,
     self: message.s,
   };
 }
@@ -543,7 +552,11 @@ export type GameEvent =
       stamp: StampKind | null;
       stampCoins: number;
       comboMult?: number;
+      streakBonus?: number;
+      speedBonus?: number;
+      rushHour?: boolean;
       surge?: boolean;
+      megaSurge?: boolean;
     }
   | { kind: "scare"; net: number; bonus: number }
   | { kind: "sight"; net: number; landmark: number; amount: number; bonus: number }
@@ -607,6 +620,7 @@ export interface WelcomeMessage {
   spec: CarSpec;
   ads: AdAssignment[];
   passport: StampView[] | null;
+  hotDrop?: boolean;
 }
 
 export interface PartyMemberView {

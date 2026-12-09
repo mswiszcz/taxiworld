@@ -200,7 +200,7 @@ describe("using items", () => {
   });
 
   describe("with Freeze Clock", () => {
-    it("pauses the shift and fare clocks", () => {
+    it("pauses the fare clock while the synchronized round clock keeps ticking", () => {
       const { sim } = setup();
       const cab = join(sim, "a");
       carrying(sim, cab);
@@ -208,7 +208,7 @@ describe("using items", () => {
       const fareLeft = cab.fare!.timeLeft;
       cab.effects.push({ kind: "freezeClock", remaining: 3 });
       run(sim, 1);
-      expect(cab.timeLeft).toBeCloseTo(shiftLeft, 5);
+      expect(cab.timeLeft).toBeCloseTo(shiftLeft - 1, 5);
       expect(cab.fare!.timeLeft).toBeCloseTo(fareLeft, 5);
     });
 

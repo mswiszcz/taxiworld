@@ -39,7 +39,7 @@ Full notes: [[Poki]].
 
   Failed tests can be retried for free. Poki does not publish its acceptance rate.
 
-- **Our first shift is 210 s** (next shifts 180 s), so one full first shift already clears the 3-minute mark. Shifts were lengthened from 135 s / 90 s for this test ([[Game Rules#Shifts]]).
+- **Every public shift is a synchronized 3:00 (180 s) wave**, so one full round clears the 3-minute mark while finishing everyone on a shared podium / Poki commercial break moment ([[Game Rules#Shifts]]).
 - **Exclusivity** is 5 years on the open web, explicitly including Discord and YouTube Playables. It very likely covers our own website as well (unverified). Games already on other portals only get a flat fee.
 - **Also not allowed on Poki:** links to our own site, our own email or Google login, advertiser billboards, in-game purchases, our own banners and text chat. Usernames need strict profanity filtering, and our WebSocket host needs Poki's approval and a privacy policy.
 - **What Poki provides instead:**

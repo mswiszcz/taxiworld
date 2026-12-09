@@ -200,6 +200,13 @@ describe("settle", () => {
     );
   });
 
+  it("pools streak, speed, and rush bonuses up to the cap and pays mega surge", () => {
+    const mega = fare("regular", { surge: true, megaSurge: true });
+    expect(
+      settle(mega, "speedy", 2.5, { streakBonus: 0.6, speedBonus: 0.3, rushBonus: 0.5 }).fareMoney,
+    ).toBe(roundCents(base * SURGE.megaMultiplier * 3.5));
+  });
+
   describe("with a group", () => {
     it("pays no bonus before the last stop", () => {
       expect(settle(fare("group", { later: [leg] }), "speedy")).toEqual({

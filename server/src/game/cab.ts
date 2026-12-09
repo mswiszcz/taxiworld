@@ -53,6 +53,7 @@ export interface Fare {
   lastScareAt: number;
   seen: Set<number>;
   surge: boolean;
+  megaSurge?: boolean;
 }
 
 export interface Mission {
@@ -73,6 +74,7 @@ export interface Cab {
   parkedSeconds: number;
   onShift: boolean;
   timeLeft: number;
+  lastFareSeconds: number;
   shiftSeconds: number;
   money: number;
   wallet: number;

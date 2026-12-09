@@ -1,5 +1,7 @@
 import {
   LICENCE_GRADES,
+  cabTierBonus,
+  type CabTier,
   type FareRating,
   type ItemId,
   type PassengerKind,
@@ -92,7 +94,9 @@ export interface HudFrame {
   frozen: boolean;
   boost: boolean;
   speedLines: number;
-  surge?: { landmark: string; timeLeft: number } | undefined;
+  tier?: CabTier | undefined;
+  rushHour?: boolean | undefined;
+  surge?: { landmark: string; timeLeft: number; mega?: boolean } | undefined;
   coinBoost?: number | undefined;
 }
 
@@ -225,6 +229,7 @@ export class Hud {
   private readonly banner = el("div", { class: "hud-banner", role: "status", hidden: true });
   private readonly surgeBanner = el("div", { class: "hud-surge", role: "status", hidden: true });
   private readonly boostBadge = el("span", { class: "hud-boost-badge ink", hidden: true });
+  private readonly streakBadge = el("span", { class: "hud-streak-badge ink", hidden: true });
   private readonly speedLines = el("div", {
     class: "hud-speedlines",
     "aria-hidden": "true",
@@ -244,6 +249,7 @@ export class Hud {
   private lastFareRating = "";
   private lastFarePassenger: string | undefined;
   private lastObjectiveKind = "";
+  private lastStreakTier: CabTier = "plain";
   private anchorX = 0;
   private anchorY = 0;
   private lastBurstTransform = "";
@@ -310,6 +316,7 @@ export class Hud {
           personaImage(options.badge, "Your persona", "persona-badge"),
         ),
         this.timerPanel,
+        this.streakBadge,
         el(
           "div",
           { class: "hud-panel hud-money", "aria-label": "Money" },
@@ -395,11 +402,31 @@ export class Hud {
       }
       this.speedLines.classList.toggle("is-boost", frame.boost);
     }
+    this.root.classList.toggle("is-rush-hour", Boolean(frame.rushHour));
+    const tier = frame.tier ?? "plain";
+    const bonus = cabTierBonus(tier);
+    this.streakBadge.hidden = !frame.onShift || bonus <= 0;
+    if (frame.onShift && bonus > 0) {
+      setText(this.streakBadge, `${tier.toUpperCase()} +${Math.round(bonus * 100)}%`);
+      this.streakBadge.dataset.tier = tier;
+      if (tier !== this.lastStreakTier) {
+        springAnimate(
+          this.streakBadge,
+          (s) => ({
+            transform: `skewX(var(--slant)) scale(${(0.75 + s * 0.25).toFixed(3)})`,
+          }),
+          { duration: 340, stiffness: 380, damping: 14 },
+        );
+      }
+    }
+    this.lastStreakTier = tier;
     this.surgeBanner.hidden = !frame.surge;
     if (frame.surge) {
+      this.surgeBanner.classList.toggle("is-mega", Boolean(frame.surge.mega));
+      const multLabel = frame.surge.mega ? "👑 3× MEGA SURGE" : "⚡ 2× SURGE";
       setText(
         this.surgeBanner,
-        `⚡ 2× SURGE · ${frame.surge.landmark} · ${Math.max(1, Math.ceil(frame.surge.timeLeft))}s`,
+        `${multLabel} · ${frame.surge.landmark} · ${Math.max(1, Math.ceil(frame.surge.timeLeft))}s`,
       );
     }
     const boostShifts = frame.coinBoost ?? 0;
@@ -636,7 +663,7 @@ export class Hud {
     const again = el(
       "button",
       { type: "button", class: "btn btn-primary" },
-      isTouchMode() ? "Next shift" : "Next shift (Enter)",
+      isTouchMode() ? "Next round" : "Next round (Enter)",
     );
     const exit = el("button", { type: "button", class: "btn" }, "Back to garage");
     again.addEventListener("click", actions.resume);

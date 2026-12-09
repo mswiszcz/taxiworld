@@ -3,6 +3,7 @@ import {
   AD_SAMPLE_MS,
   MAX_PLAYERS_PER_WORLD,
   PARODY_CREATIVES,
+  PUBLIC_ROUND,
   SNAPSHOT_RATE,
   TICK_RATE,
   adSlotProp,
@@ -93,6 +94,10 @@ export class World {
   add(profile: CabProfile, client: WorldClient): void {
     const resumed = this.simulation.resume(profile.id);
     const cab = resumed ?? this.simulation.join(profile);
+    const hotDrop =
+      !this.options.party &&
+      !resumed &&
+      this.simulation.roundElapsed >= PUBLIC_ROUND.hotDropThresholdSeconds;
     this.clients.set(profile.id, client);
     this.loaded.delete(profile.id);
     client.send({
@@ -109,6 +114,7 @@ export class World {
       spec: cab.spec,
       ads: this.ads,
       passport: cab.passport && stampViews(cab.passport),
+      ...(hotDrop && { hotDrop: true }),
     });
   }
 

@@ -23,15 +23,15 @@ Taxiworld is a browser .io arcade taxi game. One real city, built from OpenStree
 
 ## Identity
 
-| Item       | Decision                                                                                                                                         |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Genre      | Arcade taxi driving, .io multiplayer                                                                                                             |
-| Platform   | Web browser, desktop and mobile both first-class. No install.                                                                                    |
-| Session    | Drive within 5 s of landing. Shifts of 210 s, then 180 s, extended by fast deliveries.                                                           |
-| World      | One live city for everyone. Central London is the only city at release; other cities, weekly rotation and the city vote come after release.      |
-| Look       | Chunky low-poly, saturated colours, expressive characters, recognisable landmarks, dramatic camera, playful arcade UI, exaggerated speed effects |
-| Score      | Pounds (£) earned in a shift: fares plus tips. Nothing else.                                                                                     |
-| Monetising | Cosmetics only. Nothing a player buys or grinds makes them faster, tougher or richer per shift.                                                  |
+| Item       | Decision                                                                                                                                                                         |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Genre      | Arcade taxi driving, .io multiplayer                                                                                                                                             |
+| Platform   | Web browser, desktop and mobile both first-class. No install.                                                                                                                    |
+| Session    | Drive within 5 s of landing into synchronized 3:00 (180 s) on-demand .io waves with ≤ 15 s join windows, escalating 3-Act surges, and synchronized finish + Next Round re-queue. |
+| World      | One live city for everyone. Central London is the only city at release; other cities, weekly rotation and the city vote come after release.                                      |
+| Look       | Chunky low-poly, saturated colours, expressive characters, recognisable landmarks, dramatic camera, playful arcade UI, exaggerated speed effects                                 |
+| Score      | Pounds (£) earned in a shift: fares plus tips. Nothing else.                                                                                                                     |
+| Monetising | Cosmetics only. Nothing a player buys or grinds makes them faster, tougher or richer per shift.                                                                                  |
 
 The storyboard loop is the whole game in nine panels: pick a city, hit the streets, find a passenger, race through traffic, pull off stunts, drop off at speed, collect the style reward.
 
@@ -77,28 +77,28 @@ Art detail: [[Art Direction]].
 
 ```mermaid
 flowchart LR
-  L[Home showroom: name, cab, persona, Drive] --> W[Join fullest world of the live city]
-  W --> S[On shift: 210 s first, 180 s after]
+  L[Home showroom: name, cab, persona, Drive] --> W[Join live wave <= 15 s in, or open fresh 180 s wave]
+  W --> S[Synchronized 3:00 shift: 3-Act escalation]
   S --> F[Find a customer: colour and badge = passenger type]
   F --> P[Stop at the customer]
   P --> D[Drive to the landmark: tips, coins, rivals]
   D --> O{Stopped at the drop-off\nbefore the fare timer ends?}
-  O -- yes --> R[Paid fare + tips\n+7.5 / +3 / +0 s]
+  O -- yes --> R[Paid fare + additive bonus pool\nSpeed bonus: +30% + Nitro / +10% / +0%]
   O -- no --> X[Fare failed, tips lost]
   R --> F
   X --> F
   D -. rammed .-> Y[Passenger stolen]
   Y --> F
-  S -. clock hits 0, no fare aboard .-> E[Results card: grade, money, rank]
-  S -. clock hits 0, fare aboard .-> L[Last fare at 0:00]
+  S -. clock hits 0, no fare aboard .-> E[Synchronized Podium & Results card]
+  S -. clock hits 0, fare aboard .-> L[Up to 15 s last-fare finish]
   L -. fare ends .-> E
   E -- Enter --> S
 ```
 
 - **Land and drive in 5 seconds**, measured from page load to the cab moving. The home screen is the showroom. It has a name field (prefilled), the cab on its stand, the persona, and a big **Drive** entry that has focus. No account needed. A new player wears a random persona built from free pieces.
-- **Join.** The player goes into the fullest world of the live city with room and spawns on a road, already on shift. A customer always waits close to the spawn.
-- **Shift.** The first shift of a session gets 210 s, every following shift 180 s. Speedy, Normal and Slow drop-offs add +7.5, +3 and +0 s. Splashing into the river costs time. The clock counts down; only drop-off bonuses add time. If the clock reaches zero with a passenger aboard, the shift stays open at 0:00 until that fare ends, and that last drop-off earns no time bonus.
-- **Results.** At zero the results card shows licence grade (E to S), money, fares, poaches and rank in this world. **Enter** (or a tap) starts the next shift at a fresh spawn.
+- **Join.** The player goes into the fullest live wave within its 15 s join window (or opens a fresh wave), spawning on a road already on shift. Late joiners (≥ 3 s in) get a Hot Drop full Nitro tank. A customer always waits close to the spawn.
+- **Shift.** Public waves run a shared 180 s (3:00) clock across three escalating acts: opening 2× Surge, Act-2 **3× Mega-Surge** (1:15), and Act-3 **Rush Hour** (final 30 s, +50% fares & 1.5× tips). Speedy and Normal drop-offs pay **+30% (+ Nitro refill)** and **+10%** fare bonuses rather than adding personal time, and splashing hits the fare timer rather than the shared clock. Drivers still carrying a passenger at 0:00 get up to 15 s to finish that final fare.
+- **Results.** At zero the synchronized podium / results card shows licence grade (E to S), money, fares, poaches and wave rank. Clicking **Next Round** re-queues into a fresh live wave so rewarded-ad viewers never hold back players starting immediately.
 - **Leave.** Leaving is instant. A dropped connection gets a short grace period to resume the same cab.
 
 This is the Crazy Taxi loop with one change that drives everything else: the city is shared, so the customer you are heading for can be taken, and the passenger you carry can be stolen.
@@ -114,7 +114,7 @@ Design level only. Formulas, amounts and thresholds: [[Game Rules#Customers]], [
 - **Pickup and drop-off** need a near-stop inside a ring, on the ground. A near-stop rather than a full stop suits analogue physics and network latency. Drop-off rings are larger because landmarks have no single door.
 - Every customer is visible to everyone. The first cab to stop gets them; on a tie, the slower cab wins.
 - **Pay** = a base fare fixed by distance at pickup, plus tips earned on the way. Taking the long way never pays more, except for a tourist, who pays for landmarks passed.
-- The **fare timer** scales with the driving route to the destination, with 10 % to spare. The share of time left at drop-off decides Speedy, Normal or Slow and the time bonus.
+- The **fare timer** routes a brisk human drive (`route / 12.5 + 7.5`) with 10 % to spare. Finishing with > 50 % left earns **Speedy** (+30 % fare + Nitro refill).
 
 ### Passenger types
 
@@ -156,12 +156,12 @@ The city is crowded with real players who are always around and compete hard, li
 
 | System           | Design intent                                                                                                                                                                                                                                                |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Worlds           | Up to 100 humans per world. New players join the fullest world with room, so worlds feel busy. Shifts are personal and asynchronous: a world never waits.                                                                                                    |
+| Worlds           | Up to 100 humans per wave. On-demand waves group arrivals within a 15 s join window before opening the next wave, so everyone competes on a fair 3:00 scoreboard without lobby waiting.                                                                      |
 | Shared customers | Racing a rival to the same green customer is the core multiplayer moment.                                                                                                                                                                                    |
 | Poaching         | Ram a cab carrying a passenger hard enough and the passenger jumps out for you. The victim loses tips, combo and a rank tier. A fresh pickup is briefly immune and a victim cannot be farmed.                                                                |
 | Parcels          | Mystery parcels on the roads hold one item each (Juggernaut Bus, Fare & Coin Magnet, Shockwave Blast, Overdrive Ghost, Freeze Clock). The poorer you are in the world, the better your odds of a rare item: a catch-up tool.                                 |
 | Coins            | Spinning Cab Coins in trails along roads and rings over ramps and bridges give every street a line worth taking. Collecting a whole trail or ring in one go pays a bonus.                                                                                    |
-| Visible rank     | A streak of good drop-offs upgrades your cab from plain to chrome, gold and royal. A bad fare or a poach drops a tier. Others can see who is hot.                                                                                                            |
+| Visible rank     | A streak of Speedy/Normal drop-offs upgrades your cab (`plain` → `chrome` +15% → `gold` +35% → `royal` +60% fare multiplier). A bad fare or a poach drops a tier. Others can see who is hot.                                                                 |
 | Crown            | The richest cab on shift wears a crown, visible on name tags and on the live board. Poaching the crown pays a bounty, so the leader is everyone's target.                                                                                                    |
 | Live board       | Top 5 earners on shift in this world, plus your own "#rank of N", always on screen.                                                                                                                                                                          |
 | Bots             | Bots fill every world to 20 cabs and step aside as humans join. They play by the same rules, carry a **BOT** tag and never appear on persistent boards. A new player is never alone.                                                                         |

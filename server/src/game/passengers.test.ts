@@ -1,8 +1,8 @@
 import {
   GROUP,
   NERVOUS,
+  SPEED_BONUS,
   TICK_DT,
-  TIME_BONUS,
   TIPS,
   TOURIST,
   baseFare,
@@ -89,9 +89,10 @@ describe("passengers", () => {
       const [dropoff] = ofKind(deliver(sim, cab), "dropoff");
       expect(dropoff).toMatchObject({
         passenger: "impatient",
-        earned: roundCents(baseFare(fare.distance) * 2.5 + 2.2),
+        earned: roundCents(baseFare(fare.distance) * 2.5 * (1 + SPEED_BONUS.speedy) + 2.2),
         tips: 2.2,
         bonus: 0,
+        speedBonus: SPEED_BONUS.speedy,
       });
     });
   });
@@ -107,7 +108,9 @@ describe("passengers", () => {
       expect(fare.tips).toBe(doubled);
       expect(cab.stats.tipMoney).toBe(doubled);
       const [dropoff] = ofKind(deliver(sim, cab), "dropoff");
-      expect(dropoff!.earned).toBe(roundCents(baseFare(fare.distance) + doubled));
+      expect(dropoff!.earned).toBe(
+        roundCents(baseFare(fare.distance) * (1 + SPEED_BONUS.speedy) + doubled),
+      );
     });
   });
 
@@ -287,7 +290,7 @@ describe("passengers", () => {
       const [dropoff] = ofKind(deliver(sim, cab), "dropoff");
       expect(dropoff).toMatchObject({
         passenger: "nervous",
-        earned: roundCents(baseFare(fare.distance) + full),
+        earned: roundCents(baseFare(fare.distance) * (1 + SPEED_BONUS.speedy) + full),
         bonus: full,
       });
     });
@@ -346,7 +349,7 @@ describe("passengers", () => {
       visit(sim, cab, otherLandmark(cab));
       const [dropoff] = ofKind(deliver(sim, cab), "dropoff");
       expect(dropoff).toMatchObject({
-        earned: roundCents(baseFare(fare.distance) + TOURIST.sightTip),
+        earned: roundCents(baseFare(fare.distance) * (1 + SPEED_BONUS.speedy) + TOURIST.sightTip),
         bonus: TOURIST.sightTip,
       });
     });
@@ -389,8 +392,8 @@ describe("passengers", () => {
         kind: "dropoff",
         net: cab.net,
         rating: "speedy",
-        earned: roundCents(baseFare(first.distance) + 1.5),
-        timeBonus: TIME_BONUS.speedy * GROUP.timeBonusFactor,
+        earned: roundCents(baseFare(first.distance) * (1 + SPEED_BONUS.speedy) + 1.5),
+        timeBonus: 0,
         overtimeCut: 0,
         passenger: "group",
         tips: 1.5,
@@ -400,6 +403,7 @@ describe("passengers", () => {
         landmark: first.index,
         stamp: null,
         stampCoins: 0,
+        speedBonus: SPEED_BONUS.speedy,
       });
       expect(cab.fare).toBe(fare);
       const limit = fareTimeLimit(runtime.graph, from, to);
@@ -417,8 +421,8 @@ describe("passengers", () => {
       const [last] = ofKind(deliver(sim, cab), "dropoff");
       const bonus = GROUP.bonusPerStop * 2;
       expect(last).toMatchObject({
-        earned: roundCents(baseFare(leg.distance) + bonus),
-        timeBonus: TIME_BONUS.speedy * GROUP.timeBonusFactor,
+        earned: roundCents(baseFare(leg.distance) * (1 + SPEED_BONUS.speedy) + bonus),
+        timeBonus: 0,
         bonus,
         stopsLeft: 0,
         next: null,
@@ -450,7 +454,7 @@ describe("passengers", () => {
       const [dropoff] = ofKind(deliver(sim, cab), "dropoff");
       expect(dropoff).toMatchObject({
         passenger: "vip",
-        earned: roundCents(baseFare(fare.distance) * 2),
+        earned: roundCents(baseFare(fare.distance) * 2 * (1 + SPEED_BONUS.speedy)),
       });
     });
   });

@@ -1,5 +1,7 @@
 import { readFile } from "node:fs/promises";
 import {
+  BONUS_POOL,
+  CAB_TIERS,
   CUSTOMERS,
   DROPOFF_RADIUS,
   FARE_BASE,
@@ -8,11 +10,14 @@ import {
   NEXT_SHIFT_SECONDS,
   NITRO,
   POACH,
+  PUBLIC_ROUND,
+  RUSH_HOUR,
+  SPEED_BONUS,
+  SURGE,
   TOURIST,
   RECONNECT_GRACE_SECONDS,
   SPLASH_PENALTY_SECONDS,
   TICK_DT,
-  TIME_BONUS,
   TIPS,
   TICK_RATE,
   CARS,
@@ -492,13 +497,15 @@ describe("Simulation", () => {
       const [x, y] = dropoffOf(cab);
       park(cab, [x + DROPOFF_RADIUS - 1, y]);
       const [dropoff] = ofKind(sim.step(), "dropoff");
-      const earned = Math.round((FARE_BASE + fare.distance * FARE_PER_METER) * 100) / 100;
+      const earned =
+        Math.round((FARE_BASE + fare.distance * FARE_PER_METER) * (1 + SPEED_BONUS.speedy) * 100) /
+        100;
       expect(dropoff).toEqual({
         kind: "dropoff",
         net: cab.net,
         rating: "speedy",
         earned,
-        timeBonus: TIME_BONUS.speedy,
+        timeBonus: 0,
         overtimeCut: 0,
         passenger: "regular",
         tips: 0,
@@ -508,8 +515,9 @@ describe("Simulation", () => {
         landmark: fare.destinationIndex,
         stamp: null,
         stampCoins: 0,
+        speedBonus: SPEED_BONUS.speedy,
       });
-      expect(cab.timeLeft).toBeCloseTo(timeBefore + TIME_BONUS.speedy - TICK_DT);
+      expect(cab.timeLeft).toBeCloseTo(timeBefore - TICK_DT);
       expect(sim.selfState(cab)).toMatchObject({ money: earned, fares: 1, fare: null });
     });
 
@@ -519,7 +527,7 @@ describe("Simulation", () => {
       const fare = pickUp(sim, cab);
       fare.timeLeft = fare.timeLimit * 0.05;
       const [dropoff] = ofKind(deliver(sim, cab), "dropoff");
-      expect(dropoff).toMatchObject({ rating: "slow", timeBonus: TIME_BONUS.slow });
+      expect(dropoff).toMatchObject({ rating: "slow", timeBonus: 0 });
     });
 
     it("does not drop off away from the destination", () => {
@@ -842,7 +850,10 @@ describe("Simulation", () => {
       const fare = cab.fare!;
       const [dropoff] = ofKind(deliver(sim, cab), "dropoff");
       const base = FARE_BASE + fare.distance * FARE_PER_METER;
-      expect(dropoff!.earned).toBeCloseTo(base + TIPS.nearMiss.amount, 2);
+      expect(dropoff!.earned).toBeCloseTo(
+        base * (1 + SPEED_BONUS.speedy) + TIPS.nearMiss.amount,
+        2,
+      );
     });
   });
 
@@ -1015,13 +1026,16 @@ describe("Simulation", () => {
   });
 
   describe("when a car lands in water", () => {
-    it("respawns at the nearest spawn point", () => {
+    it("respawns at the nearest spawn point and penalizes the active fare timer", () => {
       const { sim } = setup();
       const cab = join(sim, "a");
+      const fare = carrying(sim, cab);
+      const fareBefore = fare.timeLeft;
       park(cab, [150, 150]);
       expect(ofKind(sim.step(), "splash")).toEqual([{ kind: "splash", net: cab.net }]);
       expect([cab.car.x, cab.car.y]).toEqual([150, -300]);
-      expect(cab.timeLeft).toBeCloseTo(FIRST_SHIFT_SECONDS - SPLASH_PENALTY_SECONDS - TICK_DT);
+      expect(cab.timeLeft).toBeCloseTo(FIRST_SHIFT_SECONDS - 2 * TICK_DT);
+      expect(fare.timeLeft).toBeCloseTo(fareBefore - SPLASH_PENALTY_SECONDS - TICK_DT);
     });
   });
 
@@ -1058,7 +1072,7 @@ describe("Simulation", () => {
       regularCustomers(sim);
       pickUp(sim, cab);
       deliver(sim, cab);
-      return run(sim, FIRST_SHIFT_SECONDS + TIME_BONUS.speedy);
+      return run(sim, FIRST_SHIFT_SECONDS);
     }
 
     it("reports the run with a licence grade", () => {
@@ -1099,9 +1113,7 @@ describe("Simulation", () => {
           grade: "E",
         }),
       ]);
-      expect(
-        Math.abs(recorded[0]!.durationSeconds - (FIRST_SHIFT_SECONDS + TIME_BONUS.speedy)),
-      ).toBeLessThanOrEqual(1);
+      expect(Math.abs(recorded[0]!.durationSeconds - FIRST_SHIFT_SECONDS)).toBeLessThanOrEqual(1);
     });
   });
 
@@ -1137,7 +1149,10 @@ describe("Simulation", () => {
       const [dropoff] = ofKind(events, "dropoff");
       expect(kinds.indexOf("dropoff")).toBeLessThan(kinds.indexOf("shiftOver"));
       expect(ofKind([...events, ...run(sim, 1)], "shiftOver")).toHaveLength(1);
-      expect(dropoff!.earned).toBeCloseTo(baseFare(fare.distance));
+      expect(dropoff!.earned).toBeCloseTo(
+        baseFare(fare.distance) * (1 + SPEED_BONUS.speedy + RUSH_HOUR.fareBonus),
+        2,
+      );
       expect(cab.money).toBe(dropoff!.earned);
       expect(sim.selfState(cab)).toMatchObject({ onShift: false, fares: 1 });
     });
@@ -1288,7 +1303,8 @@ describe("Simulation", () => {
       run(sim, FIRST_SHIFT_SECONDS);
       park(cab, [999, 999]);
       sim.startShift("a");
-      expect(cab).toMatchObject({ onShift: true, timeLeft: NEXT_SHIFT_SECONDS, money: 0 });
+      expect(cab).toMatchObject({ onShift: true, money: 0 });
+      expect(cab.timeLeft).toBeCloseTo(NEXT_SHIFT_SECONDS, 5);
       expect(buildTestCity().spawnPoints).toContainEqual([cab.car.x, cab.car.y]);
     });
 
@@ -1395,7 +1411,7 @@ describe("fare timer", () => {
         ratings.push(outcome?.kind === "dropoff" ? outcome.rating : "failed");
       }
       expect(
-        ratings.filter((rating) => rating === "speedy").length,
+        ratings.filter((rating) => rating !== "failed").length,
         ratings.join(),
       ).toBeGreaterThanOrEqual(7);
     });
@@ -1450,6 +1466,105 @@ describe("createCityRuntime", () => {
       expect(new SnapshotFrame(sim).messageFor(rookie).u.map(([id]) => id)).toContain(customer.id);
       sim.step();
       expect(rookie.fare?.passenger).toBe("nervous");
+    });
+  });
+
+  describe("R1-03 synchronized public waves and 3-act shifts", () => {
+    it("gives late joiners the remaining wave clock and full hot-drop nitro", () => {
+      const { sim } = setup();
+      join(sim, "early");
+      run(sim, PUBLIC_ROUND.hotDropThresholdSeconds + 2);
+      const late = join(sim, "late");
+      expect(late.timeLeft).toBeCloseTo(
+        FIRST_SHIFT_SECONDS - PUBLIC_ROUND.hotDropThresholdSeconds - 2,
+        1,
+      );
+      expect(late.car.nitro).toBe(1);
+    });
+
+    it("caps synchronized overtime for carried fares at 15 seconds", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a");
+      regularCustomers(sim);
+      carrying(sim, cab);
+      cab.fare!.timeLeft = 999;
+      cab.timeLeft = TICK_DT / 2;
+      sim.step();
+      expect(cab.onShift).toBe(true);
+      const events = run(sim, PUBLIC_ROUND.overtimeSeconds);
+      expect(ofKind(events, "shiftOver")).toHaveLength(1);
+      expect(cab.onShift).toBe(false);
+    });
+
+    it("applies CAB_TIERS streak bonuses and caps the additive bonus pool at 3.5x", () => {
+      const gold = CAB_TIERS.find((entry) => entry.tier === "gold")!;
+      const royal = CAB_TIERS.find((entry) => entry.tier === "royal")!;
+
+      const { sim: simA } = setup();
+      const cabA = join(simA, "a");
+      cabA.streak = gold.minStreak;
+      const fareA = carrying(simA, cabA);
+      const [goldDrop] = ofKind(deliver(simA, cabA), "dropoff");
+      expect(goldDrop).toMatchObject({
+        streakBonus: gold.bonus,
+        speedBonus: SPEED_BONUS.speedy,
+        earned:
+          Math.round(baseFare(fareA.distance) * (1 + gold.bonus + SPEED_BONUS.speedy) * 100) / 100,
+      });
+
+      const { sim } = setup();
+      const cab = join(sim, "b");
+      cab.streak = royal.minStreak;
+      cab.timeLeft = RUSH_HOUR.seconds - 1;
+      for (let i = 0; i < 11; i++) cab.tips.pay("drift", sim.now);
+      const fare = carrying(sim, cab);
+      const [cappedDrop] = ofKind(deliver(sim, cab), "dropoff");
+      expect(cappedDrop).toMatchObject({
+        streakBonus: royal.bonus,
+        speedBonus: SPEED_BONUS.speedy,
+        rushHour: true,
+        earned: Math.round(baseFare(fare.distance) * BONUS_POOL.maxMultiplier * 100) / 100,
+      });
+    });
+
+    it("fires a 3x Mega-Surge in Act 2 and pays 1.5x Rush Hour tips in Act 3", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a");
+      run(sim, SURGE.megaAtSeconds + 1);
+      const surge = sim.activeSurge();
+      expect(surge).toMatchObject({ mega: true });
+
+      regularCustomers(sim);
+      const customer = waitingCustomer(sim, cab.net);
+      customer.position = [...surge!.position];
+      park(cab, [...surge!.position]);
+      sim.step();
+      expect(cab.fare?.megaSurge).toBe(true);
+      const fareDistance = cab.fare!.distance;
+      cab.fare!.timeLeft = cab.fare!.timeLimit * 0.3;
+      const [megaDrop] = ofKind(deliver(sim, cab), "dropoff");
+      expect(megaDrop).toMatchObject({
+        megaSurge: true,
+        surge: true,
+        speedBonus: SPEED_BONUS.normal,
+        earned:
+          Math.round(
+            baseFare(fareDistance) * SURGE.megaMultiplier * (1 + SPEED_BONUS.normal) * 100,
+          ) / 100,
+      });
+
+      cab.timeLeft = RUSH_HOUR.seconds - 1;
+      carrying(sim, cab);
+      const rival = join(sim, "b");
+      const width = (cab.spec.radius + rival.spec.radius) * CAR_WIDTH_SHARE;
+      park(rival, [0, width + 1]);
+      park(cab, [-10, 0], 0);
+      cab.car.vx = 25;
+      send(sim, "a", { throttle: 1 });
+      const tipEvents = ofKind(run(sim, 1), "tip");
+      expect(tipEvents[0]?.amount).toBe(
+        Math.round(TIPS.nearMiss.amount * RUSH_HOUR.tipMultiplier * 100) / 100,
+      );
     });
   });
 });

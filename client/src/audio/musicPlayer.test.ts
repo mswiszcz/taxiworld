@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AudioEngine } from "./audioEngine.ts";
 import { pruneMusicCache } from "./musicCache.ts";
-import { RUSH_MAX_RATE } from "./musicDirector.ts";
+import { RUSH_MAX_RATE, RUSH_START_SECONDS } from "./musicDirector.ts";
 import { MusicPlayer } from "./musicPlayer.ts";
 import { SFX_URLS } from "./sfx.ts";
 import type { MusicCatalogue, StingId } from "./tracks.ts";
@@ -515,7 +515,7 @@ describe("MusicPlayer rush", () => {
     player.setScene("shift");
     await flush();
     await tick(0.05);
-    player.setTimeLeft(20);
+    player.setTimeLeft(RUSH_START_SECONDS + 5);
     await tick(0.2);
     expect(deck(0).playbackRate).toBe(1);
 
@@ -528,8 +528,8 @@ describe("MusicPlayer rush", () => {
     await tick(0.2);
     expect(deck(0).playbackRate).toBeCloseTo(RUSH_MAX_RATE, 2);
 
-    // Speedy drop-off adds time above threshold: rate eases back toward 1.
-    player.setTimeLeft(18);
+    // Time above rush threshold eases rate back toward 1.
+    player.setTimeLeft(RUSH_START_SECONDS + 5);
     for (let i = 0; i < 10; i += 1) await tick(0.2);
     expect(deck(0).playbackRate).toBeCloseTo(1, 2);
   });

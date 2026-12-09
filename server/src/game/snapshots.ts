@@ -87,7 +87,11 @@ export class SnapshotFrame {
       Math.round(crown.car.y * 100) / 100,
     ];
     const surge = simulation.activeSurge();
-    this.surge = surge && [surge.landmark, Math.round(surge.remaining * 10) / 10];
+    this.surge = surge && [
+      surge.landmark,
+      Math.round(surge.remaining * 10) / 10,
+      ...(surge.mega ? ([1] as const) : ([] as const)),
+    ];
   }
 
   messageFor(cab: Cab): SnapshotMessage {

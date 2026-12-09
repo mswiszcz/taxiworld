@@ -9,8 +9,15 @@ export const RECONNECT_GRACE_SECONDS = 10;
 export const INTEREST_RADIUS = 250;
 export const LIVE_BOARD_SIZE = 5;
 
-export const FIRST_SHIFT_SECONDS = 90;
-export const NEXT_SHIFT_SECONDS = 90;
+export const PUBLIC_ROUND = {
+  seconds: 180,
+  joinWindowSeconds: 15,
+  overtimeSeconds: 15,
+  hotDropThresholdSeconds: 3,
+} as const;
+
+export const FIRST_SHIFT_SECONDS = PUBLIC_ROUND.seconds;
+export const NEXT_SHIFT_SECONDS = PUBLIC_ROUND.seconds;
 export const SPLASH_PENALTY_SECONDS = 3;
 export const DEEP_WATER_M2 = 2000;
 export const TRAFFIC_MAX_CARS = 800;
@@ -35,6 +42,13 @@ export const FARE_PER_METER = 0.02;
 
 export const TIME_BONUS = { speedy: 12, normal: 6, slow: 2 } as const;
 export type FareRating = keyof typeof TIME_BONUS;
+export const SPEED_BONUS: Record<FareRating, number> = {
+  speedy: 0.3,
+  normal: 0.1,
+  slow: 0,
+};
+export const RUSH_HOUR = { seconds: 30, fareBonus: 0.5, tipMultiplier: 1.5 } as const;
+export const BONUS_POOL = { maxMultiplier: 3.5 } as const;
 
 export const CUSTOMERS = {
   base: 12,
@@ -69,10 +83,12 @@ export const FARE_COMBO = {
 } as const;
 
 export const SURGE = {
-  intervalSeconds: 75,
-  durationSeconds: 45,
+  intervalSeconds: 65,
+  durationSeconds: 40,
   radius: 120,
   fareMultiplier: 2,
+  megaMultiplier: 3,
+  megaAtSeconds: 75,
   spawnShare: 0.6,
   botPullRadius: 400,
 } as const;
@@ -179,19 +195,23 @@ export const ITEM_COLORS: Record<ItemId, string> = {
 export const PROP_RESPAWN_SECONDS = 30;
 
 export const CAB_TIERS = [
-  { tier: "plain", minStreak: 0 },
-  { tier: "chrome", minStreak: 2 },
-  { tier: "gold", minStreak: 4 },
-  { tier: "royal", minStreak: 7 },
+  { tier: "plain", minStreak: 0, bonus: 0 },
+  { tier: "chrome", minStreak: 2, bonus: 0.15 },
+  { tier: "gold", minStreak: 4, bonus: 0.35 },
+  { tier: "royal", minStreak: 7, bonus: 0.6 },
 ] as const;
 export type CabTier = (typeof CAB_TIERS)[number]["tier"];
 
+export function cabTierBonus(tier: CabTier): number {
+  return CAB_TIERS.find((entry) => entry.tier === tier)?.bonus ?? 0;
+}
+
 export const LICENCE_GRADES = [
-  { grade: "S", minMoney: 600 },
-  { grade: "A", minMoney: 400 },
-  { grade: "B", minMoney: 275 },
-  { grade: "C", minMoney: 150 },
-  { grade: "D", minMoney: 75 },
+  { grade: "S", minMoney: 1200 },
+  { grade: "A", minMoney: 850 },
+  { grade: "B", minMoney: 550 },
+  { grade: "C", minMoney: 325 },
+  { grade: "D", minMoney: 150 },
   { grade: "E", minMoney: 0 },
 ] as const;
 export type LicenceGrade = (typeof LICENCE_GRADES)[number]["grade"];

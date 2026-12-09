@@ -6,16 +6,19 @@ import {
   PARTY_MAPS,
   PASSENGERS,
   POACH,
+  RUSH_HOUR,
   SURGE,
   RoadGraph,
   TICK_DT,
   adsLoadedMessages,
+  cabTierBonus,
   dropoffPoints,
   nameFromSeed,
   passportPage,
   forwardSpeedOf,
   speedOf,
   tierForRep,
+  type CabTier,
   type CarId,
   type CarSpec,
   type CityData,
@@ -286,6 +289,8 @@ export class Match {
   private status: ConnectionStatus = { kind: "connecting" };
   private disposed = false;
   private resultsDue = false;
+  private rushAnnounced = false;
+  private lastStreakTier: CabTier = "plain";
   private passengerIntroContinue: (() => void) | undefined;
   private musicScene: MusicScene = "silent";
   private partyClockLow = false;
@@ -678,6 +683,18 @@ export class Match {
     this.shiftFresh = 0;
     this.shiftGold = 0;
     this.shiftCoins = 0;
+    this.rushAnnounced = false;
+    this.lastStreakTier = "plain";
+    if (message.hotDrop) {
+      this.hud?.shout({
+        main: "HOT DROP!",
+        value: "FULL NITRO",
+        tag: "WAVE LIVE",
+        sub: "GO CATCH THE LEADERS!",
+        tone: "pickup",
+        durationMs: 2200,
+      });
+    }
   }
 
   private sendAdsLoaded(ads: AdAssignment[]): void {
@@ -849,11 +866,21 @@ export class Match {
               ? "CLEAN RUN"
               : "JUST IN TIME";
         const dropName = (landmark?.name ?? "DROP-OFF").toUpperCase();
+        const tags = [dropName, ratingSub];
+        if (event.rushHour) tags.push("RUSH HOUR +50%");
+        if (event.megaSurge) tags.push("3× MEGA SURGE");
+        const speedPct = event.speedBonus ? Math.round(event.speedBonus * 100) : 0;
+        const value =
+          event.timeBonus > 0
+            ? `+${Math.round(event.timeBonus)}s`
+            : speedPct > 0
+              ? `+${speedPct}% SPEED`
+              : "";
         hud.shout({
           main: `+${formatMoney(event.earned)}!`,
-          value: event.timeBonus > 0 ? `+${Math.round(event.timeBonus)}s` : "",
+          value,
           tag: ratingLabel(event.rating),
-          sub: `${dropName} · ${ratingSub}`,
+          sub: tags.join(" · "),
           tone: "dropoff",
           durationMs: 2600,
         });
@@ -1285,6 +1312,8 @@ export class Match {
     this.shiftFresh = 0;
     this.shiftGold = 0;
     this.shiftCoins = 0;
+    this.rushAnnounced = false;
+    this.lastStreakTier = "plain";
     midgameThen("nextShift", () => {
       if (!this.disposed && !this.snapshot?.self.onShift) this.link?.send({ t: "startShift" });
     });
@@ -1926,6 +1955,31 @@ export class Match {
     const partyRows = party?.board();
     const standing = partyRows && partyRank(partyRows);
     const mode = this.hudMode(self);
+    const rushHour = mode.onShift && (self?.timeLeft ?? Infinity) <= RUSH_HOUR.seconds;
+    if (rushHour && !this.rushAnnounced && (self?.timeLeft ?? 0) > 0) {
+      this.rushAnnounced = true;
+      hud.shout({
+        main: "RUSH HOUR!",
+        value: "+50%",
+        tag: `FINAL ${RUSH_HOUR.seconds}s`,
+        sub: "FARES & TIPS BOOSTED",
+        tone: "dropoff",
+        durationMs: 2600,
+      });
+    } else if (!mode.onShift) {
+      this.rushAnnounced = false;
+    }
+    const streakTier = self?.tier ?? "plain";
+    if (mode.onShift && streakTier !== this.lastStreakTier) {
+      const bonus = cabTierBonus(streakTier);
+      if (bonus > cabTierBonus(this.lastStreakTier)) {
+        hud.toast(
+          `${streakTier.toUpperCase()} STREAK · +${Math.round(bonus * 100)}% FARES`,
+          "info",
+        );
+      }
+    }
+    this.lastStreakTier = mode.onShift ? streakTier : "plain";
     hud.update({
       time: this.time,
       onShift: mode.onShift,
@@ -1967,10 +2021,13 @@ export class Match {
       frozen,
       boost: cues.hudBoost,
       speedLines: cues.speedLines,
+      tier: streakTier,
+      rushHour,
       surge: this.snapshot?.surge
         ? {
             landmark: this.landmarkName(this.snapshot.surge.landmark) ?? "Surge Zone",
             timeLeft: this.snapshot.surge.remaining,
+            mega: this.snapshot.surge.mega,
           }
         : undefined,
       coinBoost: self?.coinBoost,

@@ -215,6 +215,15 @@ describe("snapshot encoding", () => {
     });
     expect(decodeSnapshot(encodeSnapshot(original))).toEqual(original);
   });
+
+  it("round-trips a mega surge zone", () => {
+    const original = snapshot({
+      surge: { landmark: 2, remaining: 24.5, mega: true },
+    });
+    const encoded = encodeSnapshot(original);
+    expect(encoded.z).toEqual([2, 24.5, 1]);
+    expect(decodeSnapshot(encoded)).toEqual(original);
+  });
 });
 
 describe("effect bits", () => {

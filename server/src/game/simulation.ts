@@ -7,7 +7,6 @@ import {
   CITY_HOTSPOTS,
   CollisionWorld,
   DROPOFF_RADIUS,
-  FIRST_SHIFT_SECONDS,
   IDLE_INPUT,
   INTEREST_RADIUS,
   ITEMS,
@@ -20,8 +19,11 @@ import {
   PICKUP_RADIUS,
   POACH,
   PROP_RESPAWN_SECONDS,
+  PUBLIC_ROUND,
   RECONNECT_GRACE_SECONDS,
+  RUSH_HOUR,
   RoadGraph,
+  SPEED_BONUS,
   SPLASH_PENALTY_SECONDS,
   STOPPED_SPEED,
   SURGE,
@@ -123,7 +125,7 @@ import {
   ramShakedowns,
   rammer,
 } from "./poaching.ts";
-import { Standings, cabTier, dropOneTier, licenceGrade } from "./rank.ts";
+import { Standings, cabTier, dropOneTier, licenceGrade, streakBonus } from "./rank.ts";
 import { RoadNetwork, headingAlongNearestRoad } from "./roadNetwork.ts";
 import { PartyRound } from "./rounds.ts";
 import { farthestPoint, innerSpawnPoints } from "./spawns.ts";
@@ -323,6 +325,7 @@ export class Simulation implements ItemContext {
   private readonly benched = new Set<Cab>();
   private readonly benchedAway = new Set<Cab>();
   private round: PartyRound | null = null;
+  private roundEnd: number = PUBLIC_ROUND.seconds;
   private nextNet = 1;
   private planSlots = 0;
   private events: GameEvent[] = [];
@@ -351,6 +354,22 @@ export class Simulation implements ItemContext {
     this.surge = new SurgeDirector(options.city, !options.party, this.random);
     this.balanceBots();
     this.refill();
+  }
+
+  get roundElapsed(): number {
+    return this.now;
+  }
+
+  private isPublicRound(): boolean {
+    return !this.options.party;
+  }
+
+  private isSharedClock(cab: Cab): boolean {
+    return this.isPublicRound() || this.sharesClock(cab);
+  }
+
+  private inRushHour(cab: Cab): boolean {
+    return cab.onShift && cab.timeLeft <= RUSH_HOUR.seconds;
   }
 
   activeSurge(): ActiveSurge | null {
@@ -393,6 +412,7 @@ export class Simulation implements ItemContext {
       parkedSeconds: 0,
       onShift: false,
       timeLeft: 0,
+      lastFareSeconds: 0,
       shiftSeconds: 0,
       money: 0,
       wallet: 0,
@@ -425,8 +445,18 @@ export class Simulation implements ItemContext {
     this.byId.set(profile.id, cab);
     this.byNet.set(cab.net, cab);
     if (profile.bot) this.pilots.set(cab.net, new BotPilot(this.random));
-    if (this.options.party) this.placeApart(cab);
-    else this.beginShift(cab, FIRST_SHIFT_SECONDS);
+    if (this.options.party) {
+      this.placeApart(cab);
+    } else {
+      this.beginShift(cab, Math.max(0, this.roundEnd - this.now));
+      if (
+        !profile.bot &&
+        this.now >= PUBLIC_ROUND.hotDropThresholdSeconds &&
+        this.now < this.roundEnd
+      ) {
+        cab.car.nitro = 1;
+      }
+    }
     this.events.push({ kind: "joined", net: cab.net, player: this.rosterEntry(cab) });
     if (!profile.bot) this.balanceBots();
     return cab;
@@ -491,7 +521,15 @@ export class Simulation implements ItemContext {
   startShift(id: string): void {
     if (this.options.party) return;
     const cab = this.byId.get(id);
-    if (cab && !cab.onShift && !cab.profile.testDrive) this.beginShift(cab, NEXT_SHIFT_SECONDS);
+    if (!cab || cab.onShift || cab.profile.testDrive) return;
+    const anyHumanActive = [...this.byNet.values()].some(
+      (candidate) => !candidate.profile.bot && candidate.onShift,
+    );
+    if (this.now >= this.roundEnd - CLOCK_EPSILON && !anyHumanActive) {
+      this.roundEnd = this.now + NEXT_SHIFT_SECONDS;
+      this.surge.reset(this.now);
+    }
+    this.beginShift(cab, Math.max(0, this.roundEnd - this.now));
   }
 
   // contract — startRound
@@ -767,6 +805,7 @@ export class Simulation implements ItemContext {
       car: createCarState(position, this.roadHeading(position), this.world),
       onShift: true,
       timeLeft: seconds,
+      lastFareSeconds: 0,
       shiftSeconds: 0,
       money: 0,
       wallet: 0,
@@ -890,7 +929,12 @@ export class Simulation implements ItemContext {
     const world = this.botWorld();
     for (const [net, pilot] of this.pilots) {
       const cab = this.byNet.get(net)!;
-      if (!cab.onShift) this.beginShift(cab, NEXT_SHIFT_SECONDS);
+      if (!cab.onShift && (!this.isPublicRound() || this.now < this.roundEnd - CLOCK_EPSILON)) {
+        this.beginShift(
+          cab,
+          this.isPublicRound() ? Math.max(0, this.roundEnd - this.now) : NEXT_SHIFT_SECONDS,
+        );
+      }
       const decision = pilot.decide(cab, world, TICK_DT);
       cab.input = decision.input;
       cab.itemRequested = decision.useItem;
@@ -994,7 +1038,13 @@ export class Simulation implements ItemContext {
   private splash(cab: Cab): void {
     const position = this.nearestSpawnPoint(cab.car);
     cab.car = createCarState(position, this.roadHeading(position), this.world);
-    if (cab.onShift) cab.timeLeft = Math.max(0, cab.timeLeft - SPLASH_PENALTY_SECONDS);
+    if (cab.onShift) {
+      if (this.isSharedClock(cab)) {
+        if (cab.fare) cab.fare.timeLeft = Math.max(0, cab.fare.timeLeft - SPLASH_PENALTY_SECONDS);
+      } else {
+        cab.timeLeft = Math.max(0, cab.timeLeft - SPLASH_PENALTY_SECONDS);
+      }
+    }
     cab.tips.resetCombo();
     this.events.push({ kind: "splash", net: cab.net });
   }
@@ -1117,6 +1167,7 @@ export class Simulation implements ItemContext {
             : [],
         ),
         surge: fare.surge,
+        ...(fare.megaSurge && { megaSurge: true }),
       };
       customerId = fare.customerId;
     } else {
@@ -1138,6 +1189,7 @@ export class Simulation implements ItemContext {
         reservedFor: attacker.net,
         reservedUntil: this.now + POACH.prioritySeconds,
         surge: fare.surge,
+        ...(fare.megaSurge && { megaSurge: true }),
       });
       customerId = customer.id;
     }
@@ -1212,9 +1264,10 @@ export class Simulation implements ItemContext {
 
   private payFareTip(cab: Cab, fare: Fare, award: TipAward, shortcut?: string): void {
     const base = fareTip(fare, award);
-    const tip = hasEffect(cab.effects, "freezeClock")
-      ? { ...base, amount: roundCents(base.amount * ITEMS.freezeClock.tipMultiplier) }
-      : base;
+    const mult =
+      (hasEffect(cab.effects, "freezeClock") ? ITEMS.freezeClock.tipMultiplier : 1) *
+      (this.inRushHour(cab) ? RUSH_HOUR.tipMultiplier : 1);
+    const tip = mult !== 1 ? { ...base, amount: roundCents(base.amount * mult) } : base;
     fare.tips = roundCents(fare.tips + tip.amount);
     this.events.push({ kind: "tip", net: cab.net, ...tip, ...(shortcut && { shortcut }) });
     this.rewardTip(cab, tip);
@@ -1337,7 +1390,11 @@ export class Simulation implements ItemContext {
       this.allowedPassengers(cab),
     );
     if (!customer) return;
-    if (this.surge.inSurge(customer.position, this.now)) customer.surge = true;
+    const activeSurge = this.surge.surgeAt(customer.position, this.now);
+    if (activeSurge) {
+      customer.surge = true;
+      if (activeSurge.mega) customer.megaSurge = true;
+    }
     if (this.contested(cab, customer.position)) cab.contestedPickups++;
     cab.fare = openFare(
       customer,
@@ -1367,18 +1424,35 @@ export class Simulation implements ItemContext {
     if (Math.hypot(dx - cab.car.x, dy - cab.car.y) > radius) return;
     const lastFare = this.onLastFare(cab);
     const rating = rateFare(fare.timeLeft, fare.timeLimit);
-    const shared = this.sharesClock(cab);
-    const overtime = shared && this.inOvertime(cab);
+    const partyShared = this.sharesClock(cab);
+    const shared = this.isSharedClock(cab);
+    const overtime = partyShared && this.inOvertime(cab);
     const combo = tipFactor(fare) > 0 ? cab.tips.currentCombo(this.now) : 0;
     const comboMult = fareComboMultiplier(combo);
-    const { fareMoney, tips, bonus, timeBonus: earnedTime } = settle(fare, rating, comboMult);
+    const streak = streakBonus(cab.streak);
+    const speedBonus = shared ? SPEED_BONUS[rating] : 0;
+    const rushHour = this.inRushHour(cab);
+    const rushBonus = rushHour ? RUSH_HOUR.fareBonus : 0;
+    const {
+      fareMoney,
+      tips,
+      bonus,
+      timeBonus: earnedTime,
+    } = settle(fare, rating, comboMult, {
+      streakBonus: streak,
+      speedBonus,
+      rushBonus,
+    });
     const overtimeCut = overtime ? roundCents(fareMoney * PARTY.overtimeFareCut) : 0;
     const earned = roundCents(fareMoney - overtimeCut);
     const timeBonus = shared || lastFare ? 0 : earnedTime;
     cab.money = roundCents(cab.money + earned);
     cab.timeLeft += timeBonus;
     cab.streak = rating === "slow" ? dropOneTier(cab.streak) : cab.streak + 1;
-    if (rating === "speedy") cab.stats.speedy++;
+    if (rating === "speedy") {
+      cab.stats.speedy++;
+      if (shared) this.refillNitro(cab);
+    }
     const { stamp, coins: stampCoins } = this.stampPassport(cab, landmark, rating);
     const continues = fare.later.length > 0 && !overtime && !lastFare;
     if (continues) nextLeg(fare, (from, to) => this.legTime(from, to));
@@ -1399,7 +1473,11 @@ export class Simulation implements ItemContext {
       stamp,
       stampCoins,
       ...(comboMult > 1 && { comboMult }),
+      ...(streak > 0 && { streakBonus: streak }),
+      ...(speedBonus > 0 && { speedBonus }),
+      ...(rushHour && { rushHour: true }),
       ...(fare.surge && { surge: true }),
+      ...(fare.megaSurge && { megaSurge: true }),
     });
     if (continues) return;
     cab.stats.fares++;
@@ -1462,6 +1540,12 @@ export class Simulation implements ItemContext {
         this.events.push({ kind: "fareFailed", net: cab.net });
       }
     }
+    if (this.isPublicRound()) {
+      if (cab.timeLeft <= CLOCK_EPSILON && cab.fare !== null) cab.lastFareSeconds += TICK_DT;
+      cab.timeLeft = Math.max(0, cab.timeLeft - TICK_DT);
+      if (cab.timeLeft <= CLOCK_EPSILON && !this.onLastFare(cab)) this.endShift(cab);
+      return;
+    }
     cab.timeLeft = this.sharesClock(cab)
       ? Math.max(0, this.sharedClockEnd(cab) - cab.shiftSeconds)
       : Math.max(0, cab.timeLeft - (frozen ? 0 : TICK_DT));
@@ -1469,10 +1553,18 @@ export class Simulation implements ItemContext {
   }
 
   private onLastFare(cab: Cab): boolean {
-    return cab.onShift && !cab.parked && cab.fare !== null && this.outOfOwnTime(cab);
+    if (!cab.onShift || cab.parked || cab.fare === null) return false;
+    if (this.isPublicRound()) {
+      return (
+        cab.timeLeft <= CLOCK_EPSILON &&
+        cab.lastFareSeconds < PUBLIC_ROUND.overtimeSeconds - CLOCK_EPSILON
+      );
+    }
+    return this.outOfOwnTime(cab);
   }
 
   private outOfOwnTime(cab: Cab): boolean {
+    if (this.isPublicRound()) return cab.timeLeft <= CLOCK_EPSILON;
     return cab.timeLeft <= CLOCK_EPSILON && !this.sharesClock(cab);
   }
 

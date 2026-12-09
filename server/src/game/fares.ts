@@ -1,4 +1,5 @@
 import {
+  BONUS_POOL,
   GROUP,
   NERVOUS,
   PASSENGERS,
@@ -57,6 +58,7 @@ export function openFare(
     lastScareAt: -Infinity,
     seen: new Set(passenger === "tourist" ? landmarksNear(landmarks, at) : []),
     surge: Boolean(customer.surge),
+    ...(customer.megaSurge && { megaSurge: true }),
   };
 }
 
@@ -90,17 +92,32 @@ export function sight(fare: Fare, landmarks: readonly Landmark[], at: Vec2): num
   return paid;
 }
 
-export function settle(fare: Fare, rating: FareRating, comboMult = 1): Settlement {
+export interface SettleBonusOptions {
+  streakBonus?: number;
+  speedBonus?: number;
+  rushBonus?: number;
+}
+
+export function settle(
+  fare: Fare,
+  rating: FareRating,
+  comboMult = 1,
+  { streakBonus = 0, speedBonus = 0, rushBonus = 0 }: SettleBonusOptions = {},
+): Settlement {
   const group = fare.passenger === "group";
   const bonus = group
     ? fare.later.length === 0
       ? GROUP.bonusPerStop * fare.stops
       : 0
     : fare.bonus;
-  const surgeMult = fare.surge ? SURGE.fareMultiplier : 1;
+  const surgeMult = fare.surge ? (fare.megaSurge ? SURGE.megaMultiplier : SURGE.fareMultiplier) : 1;
+  const pooledBonus = Math.min(
+    BONUS_POOL.maxMultiplier,
+    1 + Math.max(0, comboMult - 1) + streakBonus + speedBonus + rushBonus,
+  );
   return {
     fareMoney: roundCents(
-      baseFare(fare.distance) * PASSENGERS[fare.passenger].fareFactor * surgeMult * comboMult +
+      baseFare(fare.distance) * PASSENGERS[fare.passenger].fareFactor * surgeMult * pooledBonus +
         fare.tips +
         bonus,
     ),

@@ -596,3 +596,26 @@ describe("WebSocket /ws test drive", () => {
     expect(await second.closed).toBe(CLOSE_CODES.carLocked);
   });
 });
+
+describe("WebSocket /ws next public round", () => {
+  beforeEach(() => serve(0));
+
+  it("re-queues an off-shift player into a fresh public wave on startShift", async () => {
+    const joinSpy = vi.spyOn(Lobby.prototype, "join");
+    const client = await connectSocket(url);
+    client.send(hello(await guestToken()));
+    const first = await client.next("welcome");
+    const firstWorld = (await joinSpy.mock.results[0]!.value) as WorldHandle;
+    const cabSpy = vi.spyOn(firstWorld, "find").mockReturnValue({ money: 25, onShift: false });
+
+    client.send({ t: "startShift" });
+    const second = await client.next("welcome");
+    expect(second).toMatchObject({ t: "welcome", city: "london", resumed: false });
+    expect(joinSpy).toHaveBeenCalledTimes(2);
+    expect(joinSpy.mock.calls[1]?.[4]).toBe(firstWorld.id);
+    expect(first.t).toBe("welcome");
+    cabSpy.mockRestore();
+    joinSpy.mockRestore();
+    client.socket.close();
+  });
+});

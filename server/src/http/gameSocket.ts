@@ -84,6 +84,8 @@ class GameConnection implements HostClient {
   private phase: Phase = "awaitingHello";
   private world: WorldHandle | null = null;
   private party: Party | null = null;
+  private publicJoin: { city: PublicCityId; day: string; profile: CabProfile } | null = null;
+  private requeueing = false;
   private userId: string | null = null;
   private badMessages = 0;
   private windowStart = Date.now();
@@ -118,6 +120,16 @@ class GameConnection implements HostClient {
   private receive(raw: string, isBinary: boolean): void {
     if (this.phase === "closed" || this.exceedsRate()) return;
     if (!isBinary && this.phase === "playing" && this.world && this.userId) {
+      if (this.publicJoin && raw.includes("startShift")) {
+        const parsed = parseClientMessage(raw);
+        if (parsed?.t === "startShift") {
+          const cab = this.world.find(this.userId);
+          if (cab && !cab.onShift && !this.publicJoin.profile.testDrive) {
+            void this.requeuePublicWave();
+            return;
+          }
+        }
+      }
       this.world.handleRaw(this.userId, raw);
       return;
     }
@@ -218,8 +230,54 @@ class GameConnection implements HostClient {
       this.lost("unavailable");
       return;
     }
+    this.publicJoin = { city, day, profile };
     this.world = world;
     this.phase = "playing";
+  }
+
+  private async requeuePublicWave(): Promise<void> {
+    const joined = this.publicJoin;
+    const oldWorld = this.world;
+    const userId = this.userId;
+    if (!joined || !oldWorld || !userId || this.requeueing || this.phase !== "playing") return;
+    this.requeueing = true;
+    try {
+      const [{ rep }, passport, coinBoostShifts] = await Promise.all([
+        this.deps.loadouts.load(userId, joined.profile.car),
+        this.loadPassport(userId, joined.city),
+        this.deps.adPerks ? this.deps.adPerks.getCoinBoost(userId) : 0,
+      ]);
+      if (this.phase !== "playing") return;
+      const nextProfile: CabProfile = {
+        ...joined.profile,
+        firstShiftEligible: false,
+        coinBoostShifts,
+        ...(rep !== undefined && { rep }),
+        ...(passport !== null && { passport }),
+      };
+      this.publicJoin = { ...joined, profile: nextProfile };
+      oldWorld.disconnect(userId);
+      const nextWorld = await this.deps.lobby.join(
+        joined.city,
+        joined.day,
+        nextProfile,
+        this,
+        oldWorld.id,
+      );
+      if (this.phase !== "playing") {
+        nextWorld?.disconnect(userId);
+        return;
+      }
+      if (!nextWorld) {
+        this.lost("unavailable");
+        return;
+      }
+      this.world = nextWorld;
+    } catch (error) {
+      this.log.error({ err: error, userId }, "public wave requeue failed");
+    } finally {
+      this.requeueing = false;
+    }
   }
 
   private async identify(token: string): Promise<Player | null> {

@@ -1,9 +1,9 @@
 import type { RoadGraph, Vec2 } from "@taxiworld/shared";
 
 export const FARE_TIME = {
-  cruiseSpeed: 8.8,
-  overheadSeconds: 11,
-  detourFactor: 1.4,
+  cruiseSpeed: 12.5,
+  overheadSeconds: 7.5,
+  detourFactor: 1.35,
   extra: 0.1,
 };
 

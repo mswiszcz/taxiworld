@@ -15,7 +15,7 @@ export interface MixTarget {
 }
 
 export const PANIC_ENTER_SECONDS = 10;
-export const RUSH_START_SECONDS = 15;
+export const RUSH_START_SECONDS = 30;
 export const RUSH_FULL_SECONDS = 5;
 export const RUSH_MAX_RATE = 1.07;
 export const OPEN_CUTOFF = 20000;

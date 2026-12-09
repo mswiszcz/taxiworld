@@ -12,6 +12,10 @@ export function cabTier(streak: number): CabTier {
   return CAB_TIERS.findLast((entry) => streak >= entry.minStreak)!.tier;
 }
 
+export function streakBonus(streak: number): number {
+  return CAB_TIERS.findLast((entry) => streak >= entry.minStreak)!.bonus;
+}
+
 export function dropOneTier(streak: number): number {
   const index = CAB_TIERS.findLastIndex((entry) => streak >= entry.minStreak);
   return CAB_TIERS[Math.max(0, index - 1)]!.minStreak;

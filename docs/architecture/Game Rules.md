@@ -15,14 +15,14 @@ The exact rules the [[Server]] simulation enforces, implementing [[Game Design D
 ## Worlds
 
 - One world holds at most `MAX_PLAYERS_PER_WORLD` = **100** humans. Parked (disconnected) humans count toward the cap during their grace period; bots never do.
-- A joining player goes to the **fullest** world of the city that still has room; when all are full a new world opens. A world with no humans left stops and is dropped.
+- A joining player goes to the **fullest** live wave of the city that opened within `PUBLIC_ROUND.joinWindowSeconds` = **15 s** and still has room; otherwise a fresh public wave opens (waves past 15 s stay closed to new arrivals). A world with no humans left stops and is dropped.
 - Bots fill every world to `WORLD_BOT_FILL` = **20** cabs: bots = max(0, 20 − humans). One bot leaves per human above that, and returns when a human leaves.
 
 ## Shifts
 
-- Joining spawns the cab at a random spawn point (on the main road network, with at least 40 m of open road both ways; see [[City Pipeline]]), facing along the nearest non-pedestrian road, **already on shift** with `FIRST_SHIFT_SECONDS` = **90 s**.
-- When the clock reaches 0 the shift ends: `shiftOver { money, fares, poaches, rank, ranked, grade, payout, walletEarned, bonus?, firstShiftBonus?, coinBoostBonus?, testDrive? }`, and the cab stays in the world off shift (results card). A shift with a fare aboard is the exception, in public play and in party rounds without a shared clock: the shift stays on at 0:00 (`onLastFare` in `server/src/game/simulation.ts`) until that fare ends by drop-off, fare timer or poach, and `shiftOver` follows on the next tick. A parked cab never gets this: it is banked as a full shift once its clock is at zero, including one that disconnected during its last fare. The last drop-off pays in full with no time bonus and no next leg ([[#Dropoff]]). Shared-clock party rounds keep their overtime ([[#Shared clock]]). `rank` is the cab's position by money at the banking tick, counting the money earned on that tick (`positionByMoneyNow` in `server/src/game/rank.ts`), not the last [[#Live board]] snapshot; `ranked` counts cabs on shift (at least `rank`). `payout` is the [[#Shift payout]]; `walletEarned` is the Cab Coins collected this shift ([[#Wallet]]).
-- `startShift` (ignored while on shift or after a 1-shift `testDrive`) starts the next shift with `NEXT_SHIFT_SECONDS` = **90 s** at a fresh random spawn point. Money, fares, poaches, streak, held item, effects, shift wallet and stats reset, and a new [[#Missions|mission]] is picked.
+- Joining spawns the cab at a random spawn point (on the main road network, with at least 40 m of open road both ways; see [[City Pipeline]]), facing along the nearest non-pedestrian road, **already on shift** on the wave's synchronized `PUBLIC_ROUND.seconds` = **180 s** (`3:00`) clock (`FIRST_SHIFT_SECONDS`). Late joiners arriving at or after `PUBLIC_ROUND.hotDropThresholdSeconds` = **3 s** receive a **Hot Drop** full nitro tank (`nitro = 1`, `welcome.hotDrop = true`).
+- When the shared wave clock reaches 0 the shift ends: `shiftOver { money, fares, poaches, rank, ranked, grade, payout, walletEarned, bonus?, firstShiftBonus?, coinBoostBonus?, testDrive? }`, and the cab stays in the world off shift (synchronized podium / results card). A cab with a fare aboard gets up to `PUBLIC_ROUND.overtimeSeconds` = **15 s** of synchronized overtime grace (`lastFareSeconds < 15 s`, `onLastFare` in `server/src/game/simulation.ts`) until that fare ends by drop-off, fare timer, poach or the 15 s cap, and `shiftOver` follows on the next tick. A parked cab never gets this: it is banked as a full shift once its clock is at zero, including one that disconnected during its last fare. The last drop-off pays with `SPEED_BONUS[rating]` and `timeBonus = 0` with no next leg ([[#Dropoff]]). Shared-clock party rounds keep their overtime ([[#Shared clock]]). `rank` is the cab's position by money at the banking tick, counting the money earned on that tick (`positionByMoneyNow` in `server/src/game/rank.ts`), not the last [[#Live board]] snapshot; `ranked` counts cabs on shift (at least `rank`). `payout` is the [[#Shift payout]]; `walletEarned` is the Cab Coins collected this shift ([[#Wallet]]).
+- `startShift` (ignored while on shift or after a 1-shift `testDrive`) re-queues the player through the lobby into a fresh public wave (excluding the finished world) on a fresh `NEXT_SHIFT_SECONDS` = **180 s** round (`requeuePublicWave` in `server/src/http/gameSocket.ts`), so rewarded-ad viewers never delay players clicking Next Round immediately. Money, fares, poaches, streak, held item, effects, shift wallet and stats reset, and a new [[#Missions|mission]] is picked.
 - Bots start their next shift on the following tick.
 - A new shift reserves no customer: the empty cab is surrounded by interested people (see [[#Interested people around empty cabs]]). Shift spawn points with a waiting customer within `CAB_CLEARANCE` = **30 m** are skipped (all spawns if none are clear).
 
@@ -35,16 +35,16 @@ A banked human shift is recorded through the `ShiftSink` (`game/progress.ts`). W
 | Grade | Money from |
 | ----- | ---------- |
 | E     | £0         |
-| D     | £75        |
-| C     | £150       |
-| B     | £275       |
-| A     | £400       |
-| S     | £600       |
+| D     | £150       |
+| C     | £325       |
+| B     | £550       |
+| A     | £850       |
+| S     | £1200      |
 
 `LICENCE_GRADES` and `nextLicenceGrade()`; computed by `licenceGrade()` in `server/src/game/rank.ts`. One table serves both shifts and drives the Results Card next-grade progress bar.
 
 > [!note] Shift length
-> Shifts use `FIRST_SHIFT_SECONDS` = `NEXT_SHIFT_SECONDS` = **90 s** (party rounds **90 s**, hard cap **240 s**) paired with generous drop-off time bonuses (**+12 s / +6 s / +2 s**) so fast, risky runs chain past 3 minutes while average sessions stay snappy.
+> Public shifts use synchronized 3:00 on-demand waves (`PUBLIC_ROUND.seconds` = `FIRST_SHIFT_SECONDS` = `NEXT_SHIFT_SECONDS` = **180 s**, **15 s** join window, **15 s** overtime grace; party rounds default to **90 s**, hard cap **240 s**), ensuring everyone starts and finishes within the same wave and clearing Poki's 3-minute session target in a single round.
 
 ## Reconnect grace
 
@@ -149,7 +149,7 @@ earned    = fareMoney − overtimeCut
 
 - `bonus` is the calm bonus left (Nervous), the sightseeing money earned (Tourist), or the group bonus (Group). Other kinds have no bonus.
 - Group bonus: `GROUP.bonusPerStop` = **£4** × stops, paid on the last drop-off only. Earlier drop-offs carry 0.
-- Time bonus: `TIME_BONUS[rating]` on every drop-off, times `GROUP.timeBonusFactor` = **0.5** for a group. Under a shared clock the time bonus is 0.
+- Time bonus: under shared/synchronized clocks (all public waves and shared-clock parties) personal shift time bonus is **0**; instead `SPEED_BONUS[rating]` pays cash (**+30 % / +10 % / +0 %**) and a Speedy drop-off refills Nitro. Unshared party rounds still add `TIME_BONUS[rating]` (× `GROUP.timeBonusFactor` = **0.5** for a group).
 - `overtimeCut` is the shared-clock cut ([[#Shared clock]]).
 
 ### Group continuation
@@ -193,46 +193,46 @@ Cabs are checked slowest first, so when two qualify on the same tick the slower 
 ## Fare timer
 
 ```
-fareTime = 1.10 × (route / 8.8 + 11)        (FARE_TIME in server/src/game/fareTime.ts)
+fareTime = 1.10 × (route / 12.5 + 7.5)       (FARE_TIME in server/src/game/fareTime.ts)
 ```
 
-`route` is the driving length in metres from the customer's position to the destination's **drop-off point** along the bot road graph (major, minor and service roads), plus the straight gaps from the customer to the road and from the road to the drop-off point. `route / 8.8 + 11` is the expected drive time for a human-paced driver in the slowest cab (`cruiseSpeed` **8.8 m/s**, `overheadSeconds` **11 s**); the timer gives **10 %** on top (`extra`). If the graph has no route, `route` = straight line × **1.4** (`detourFactor`, the median route/straight ratio over the four London maps). Fare times are computed at pickup and cached per city in `FareTimes`, a `Float64Array` indexed by stop index × landmark count + destination index (about 0.1 ms per first lookup on `london`; 1390 stops × 50 landmarks ≈ 0.56 MB).
-
-Calibration (2026-11-30): a bot in the Soho Hopper drove 386 seeded fares across the four London maps. In the 376 clean runs (no stuck time) the route/straight ratio was 1.15 / 1.41 / 2.16 (p10 / p50 / p90) and drive time was 15 / 32 / 62 s. `route / 8.8 + 11` covers 375 of them (99.7 %). Bots follow the route perfectly at 0.85 × top speed, so the extra slack is for human drivers who have to find their way.
-
-No fare gets less time than the old straight-line timer `12 + distance / 8`: a route is never shorter than the straight line, and 1.10 / 8.8 = 1 / 8 and 1.10 × 11 ≥ 12. Over the sample, new/old is 1.005 / 1.12 / 1.32 / 1.85 / 3.77 (p0 / p10 / p50 / p90 / max).
+`route` is the driving length in metres from the customer's position to the destination's **drop-off point** along the bot road graph (major, minor and service roads), plus the straight gaps from the customer to the road and from the road to the drop-off point. `route / 12.5 + 7.5` (`cruiseSpeed` **12.5 m/s**, `overheadSeconds` **7.5 s**) gives **10 %** slack on top (`extra`), making Speedy (> 50 % time left) a reward for clean apex driving and boost use rather than an automatic baseline. If the graph has no route, `route` = straight line × **1.35** (`detourFactor`). Fare times are computed at pickup and cached per city in `FareTimes`, a `Float64Array` indexed by stop index × landmark count + destination index (about 0.1 ms per first lookup on `london`; 1390 stops × 50 landmarks ≈ 0.56 MB).
 
 The fare timer runs alongside the shift clock; at 0: `fareFailed`, the customer is gone and its tips are lost. A poached passenger keeps their `fareTime` and remaining time; the clock is frozen while they wait. Pay uses the straight-line `distance` from the stop to the drop-off point (see [[#Customers]] and [[#Dropoff]]).
 
 At pickup, the time above is multiplied by the passenger kind's `timeFactor` ([[#Passenger types]]).
 
 > [!example]
-> A stop 600 m from its destination as the crow flies, 850 m by road, gives 1.10 × (850 / 8.8 + 11) = **118 s** (the old timer gave 87 s).
+> A stop 600 m from its destination as the crow flies, 850 m by road, gives 1.10 × (850 / 12.5 + 7.5) = **83.1 s**.
 
 ## Dropoff
 
 Stopped (same rules as pickup) within `DROPOFF_RADIUS` (**14 m**) of the destination's **drop-off point**, not the landmark anchor itself. The rating comes from the fraction of fare time left:
 
-| Rating   | Fare time left | Time bonus |
-| -------- | -------------- | ---------- |
-| `speedy` | > 50 %         | +12 s      |
-| `normal` | > 20 %         | +6 s       |
-| `slow`   | ≤ 20 %         | +2 s       |
+| Rating   | Fare time left | Shared-clock cash bonus (`SPEED_BONUS`) | Party unshared time bonus |
+| -------- | -------------- | --------------------------------------- | ------------------------- |
+| `speedy` | > 50 %         | +30 % base fare + Nitro refill          | +12 s                     |
+| `normal` | > 20 %         | +10 % base fare                         | +6 s                      |
+| `slow`   | ≤ 20 %         | +0 %                                    | +2 s                      |
 
 ```
-earned = roundCents(baseFare(distance) × fareFactor × surgeMultiplier × comboMultiplier + tips + bonus) − overtimeCut
+bonusPool = min(BONUS_POOL.maxMultiplier, 1 + (comboMult − 1) + streakBonus + speedBonus + rushBonus)
+earned    = roundCents(baseFare(distance) × fareFactor × surgeMultiplier × bonusPool + tips + bonus) − overtimeCut
 ```
 
-This is the regular fare. `surgeMultiplier` is `SURGE.fareMultiplier` (**2×**) when the passenger was picked up inside an active Surge Zone, and `comboMultiplier` comes from `FARE_COMBO` (`1 + 0.15 × (combo − 1)`, capped at **2.5×**). Every kind multiplies the base by `fareFactor` and may add a bonus; see [[#Passenger types]] for the formula that applies to each drop-off.
+This is the regular fare. `surgeMultiplier` is `SURGE.fareMultiplier` (**2×**) for a normal Surge pickup or `SURGE.megaMultiplier` (**3×**) for an Act-2 Mega-Surge pickup; `comboMultiplier` comes from `FARE_COMBO` (`1 + 0.15 × (combo − 1)`, capped at **2.5×**); `streakBonus` comes from `CAB_TIERS` (`0 / +15% / +35% / +60%`); `speedBonus` comes from `SPEED_BONUS` (`+30% / +10% / 0%`); and `rushBonus` is `RUSH_HOUR.fareBonus` (**+50%**) during the final `RUSH_HOUR.seconds` = **30 s** of the round. The additive bonus pool is capped at `BONUS_POOL.maxMultiplier` = **3.5×** before `tips` and `bonus`. Every kind multiplies the base by `fareFactor` and may add a bonus; see [[#Passenger types]] for the formula that applies to each drop-off.
 
-### Surge zones
+### Surge zones & 3-act shifts
 
-Public worlds spawn a rotating **2× fare Surge Zone** (`SurgeDirector` in `server/src/game/surge.ts`, constants `SURGE` in `shared/src/constants.ts`; off in party worlds):
+Public worlds escalate across three acts over the **180 s** round and spawn rotating Surge Zones (`SurgeDirector` in `server/src/game/surge.ts`, constants `SURGE` and `RUSH_HOUR` in `shared/src/constants.ts`; surges off in party worlds):
 
-- First surge starts **20 s** after world boot; subsequent surges start every `SURGE.intervalSeconds` = **75 s** on a random landmark hotspot (no immediate repeat) and stay active for `SURGE.durationSeconds` = **45 s**.
-- Any customer standing within `SURGE.radius` = **120 m** of the active landmark carries `surge = true`, paying `SURGE.fareMultiplier` = **2×** base fare on drop-off.
+- First surge starts **20 s** after world boot; subsequent surges start every `SURGE.intervalSeconds` = **65 s** on a random landmark hotspot (no immediate repeat) and stay active for `SURGE.durationSeconds` = **40 s**.
+- **Act 1 (0:00–1:15)**: warm-up fares plus the opening `2×` Surge Zone (`20 s–60 s`).
+- **Act 2 (1:15+ `3× Mega-Surge`)**: at `SURGE.megaAtSeconds` = **75 s**, the wave triggers one **3× Mega-Surge** zone (`SURGE.megaMultiplier` = **3**, `mega = true`).
+- **Act 3 (final `30 s` Rush Hour)**: when `cab.timeLeft <= RUSH_HOUR.seconds` = **30 s**, fares add `+50 %` to the bonus pool (`RUSH_HOUR.fareBonus`) and style tips pay `RUSH_HOUR.tipMultiplier` = **1.5×**.
+- Any customer standing within `SURGE.radius` = **120 m** of the active landmark carries `surge = true` (plus `megaSurge = true` when triggered by the Mega-Surge).
 - While active, `SURGE.spawnShare` = **60 %** of new customer spawns bias toward stops inside the Surge Zone, and idle bots within `SURGE.botPullRadius` = **400 m** strongly prefer Surge pickups (`0.45×` effective distance weight).
-- Snapshots carry `z: { landmark, remaining }` (`Snapshot.surge`), rendered in-world as a gold Surge beacon, a pulsing gold ring on the minimap, a top-center HUD pill banner, and a `⚡ 2× SURGE!` badge on drop-off callouts.
+- Snapshots carry `z: { landmark, remaining, mega? }` (`Snapshot.surge`), rendered in-world as a Surge beacon (magenta for Mega-Surge), a pulsing ring on the minimap, a top-center HUD pill banner (`⚡ 2× SURGE` / `⚡ 3× MEGA SURGE`), and badges on drop-off callouts.
 
 On a last fare ([[#Shifts]]) the time bonus is 0 and a group fare does not continue to its next leg. The fare pays in full, because the overtime cut only applies to a shared clock.
 
@@ -273,12 +273,12 @@ After a drop-off nobody is reserved for the cab and nothing guides it: it is emp
 
 Speedy and Normal dropoffs add 1 to the streak. A Slow dropoff, a failed fare or being poached drops the cab **one tier**: the streak falls to the lowest streak of the tier below.
 
-| Streak | Tier     |
-| ------ | -------- |
-| 0–1    | `plain`  |
-| 2–3    | `chrome` |
-| 4–6    | `gold`   |
-| 7+     | `royal`  |
+| Streak | Tier     | Fare bonus (`bonus`) |
+| ------ | -------- | -------------------- |
+| 0–1    | `plain`  | +0 %                 |
+| 2–3    | `chrome` | +15 %                |
+| 4–6    | `gold`   | +35 %                |
+| 7+     | `royal`  | +60 %                |
 
 ### Live board
 
@@ -334,13 +334,13 @@ Weights interpolate linearly; the item is uniform within its tier.
 
 - `useItem` uses the held item on the next tick (`itemUsed` event) and only on shift.
 
-| Item               | Tier     | Effect                                                                                                            |
-| ------------------ | -------- | ----------------------------------------------------------------------------------------------------------------- |
-| Juggernaut Bus     | rare     | `juggernaut` 7 s: mass x4, immovable in bumps, smashes traffic/props without slowing, +£3 smash tip, poach-proof. |
-| Fare & Coin Magnet | common   | `magnet` 8 s: coin reach 25 m, drive-by pickup/dropoff within 22 m at any speed.                                  |
-| Shockwave Blast    | uncommon | Instant: flings traffic and rival cabs within 35 m, breaks props, poaches rivals in range (`cause: shockwave`).   |
-| Overdrive Ghost    | uncommon | `overdrive` 6 s: max speed x1.45, acceleration x2.2, nitro held full, phases through traffic with near-miss tips. |
-| Freeze Clock       | rare     | `freezeClock` 8 s: shift and fare clocks pause, style tips x2.                                                    |
+| Item               | Tier     | Effect                                                                                                                              |
+| ------------------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Juggernaut Bus     | rare     | `juggernaut` 7 s: mass x4, immovable in bumps, smashes traffic/props without slowing, +£3 smash tip, poach-proof.                   |
+| Fare & Coin Magnet | common   | `magnet` 8 s: coin reach 25 m, drive-by pickup/dropoff within 22 m at any speed.                                                    |
+| Shockwave Blast    | uncommon | Instant: flings traffic and rival cabs within 35 m, breaks props, poaches rivals in range (`cause: shockwave`).                     |
+| Overdrive Ghost    | uncommon | `overdrive` 6 s: max speed x1.45, acceleration x2.2, nitro held full, phases through traffic with near-miss tips.                   |
+| Freeze Clock       | rare     | `freezeClock` 8 s: pauses active fare timer (and unshared party shift clock; synchronized wave clock keeps ticking), style tips x2. |
 
 ### Effects on physics
 
@@ -465,7 +465,7 @@ The `coins` stat (used by [[#Missions]] and [[#Challenges]]) adds every Cab Coin
 
 ## Water
 
-Ending a tick on **deep** water (not a bridge) triggers `splash`: the cab respawns at the nearest spawn point, at rest, facing along the nearest road. On shift it costs `SPLASH_PENALTY_SECONDS` = **3 s** (never below 0). The fare continues; the combo resets. Deep water is any water area of at least `DEEP_WATER_M2` = **2000 m²**: the Thames and St James's Park lake.
+Ending a tick on **deep** water (not a bridge) triggers `splash`: the cab respawns at the nearest spawn point, at rest, facing along the nearest road. In synchronized public rounds (and shared-clock parties) it subtracts `SPLASH_PENALTY_SECONDS` = **3 s** from the active fare timer rather than desyncing the shared shift clock; in unshared party rounds it subtracts 3 s from `cab.timeLeft` (never below 0). The fare continues; the combo resets. Deep water is any water area of at least `DEEP_WATER_M2` = **2000 m²**: the Thames and St James's Park lake.
 
 **Shallow** water (fountains and ornamental pools, such as the two in Trafalgar Square) never resets the cab and costs no time: the cab drives through and only slows down (see [[Terrain and Physics]]). No event is sent.
 
@@ -736,7 +736,7 @@ When the host picks a shared clock length (`partyRoundMode` in `server/src/game/
   - `hardCap`: the hard cap is reached. Humans still on shift are banked on that tick.
   - `abandoned`: a listed human who had not finished leaves (their reconnect grace ran out) and fewer than `minHumans` listed humans remain, on shift or benched. A human who has finished their clock and then leaves never abandons.
 - When a human's clock runs out, the shift is banked and the cab is **benched**: parked off the road, with no collisions, pickups, parcels, coins, items or poaching. Benched cabs still count as in the round.
-- A bot restarts its shift after it ends, for `NEXT_SHIFT_SECONDS` (90 s), as in public. Bots never appear in standings.
+- A bot restarts its shift after it ends, for `NEXT_SHIFT_SECONDS` (180 s), as in public. Bots never appear in standings.
 - Each listed human's round money is recorded at round end. An abandoned round counts too.
 - After `clock` or `hardCap`: the interlude, then the next countdown. After the last round: results.
 - After `abandoned`: results at once. The game ends early, and the client shows `PARTY_NOTICES.endedEarly`.
