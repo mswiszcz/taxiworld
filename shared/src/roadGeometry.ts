@@ -203,7 +203,12 @@ interface CornerTrim {
   t2: number;
 }
 
-function solveCornerTrim(curr: RoadNodeArm, next: RoadNodeArm): CornerTrim {
+function solveCornerTrim(
+  curr: RoadNodeArm,
+  next: RoadNodeArm,
+  maxT1Cap = curr.length * 0.45,
+  maxT2Cap = next.length * 0.45,
+): CornerTrim {
   const sweep = (((next.angle - curr.angle) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
   if (sweep < 1e-4) return { t1: 0, t2: 0 };
 
@@ -220,8 +225,8 @@ function solveCornerTrim(curr: RoadNodeArm, next: RoadNodeArm): CornerTrim {
   if (sweep < Math.PI - 0.12) {
     const leftCurr: Vec2 = [-curr.uy * curr.half, curr.ux * curr.half];
     const rightNext: Vec2 = [next.uy * next.half, -next.ux * next.half];
-    const maxT1 = Math.min(curr.length * 0.45, Math.max(curr.half, next.half) * 3.0);
-    const maxT2 = Math.min(next.length * 0.45, Math.max(curr.half, next.half) * 3.0);
+    const maxT1 = Math.min(maxT1Cap, Math.max(curr.half, next.half) * 3.0);
+    const maxT2 = Math.min(maxT2Cap, Math.max(curr.half, next.half) * 3.0);
     const det = curr.uy * next.ux - curr.ux * next.uy;
     if (Math.abs(det) > 0.12) {
       const dx = rightNext[0] - leftCurr[0];
@@ -390,6 +395,101 @@ function splitAtSharedVertices(roads: readonly Road[]): RawSplitPiece[] {
   return pieces;
 }
 
+function pieceLen(pts: readonly Vec2[]): number {
+  let len = 0;
+  for (let i = 1; i < pts.length; i++) {
+    len += Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]);
+  }
+  return len;
+}
+
+/**
+ * Absorb short degree-2 junction throat stubs (e.g. a 3–5 m width-change segment between a
+ * multi-way intersection and a continuing street) into their longer collinear continuation so
+ * intersection corner fillets don't pinch into a bowtie.
+ */
+function dissolveShortJunctionStubs(
+  input: readonly RawSplitPiece[],
+  nearBridgeEnd: (p: Vec2) => boolean,
+): RawSplitPiece[] {
+  let pieces = input.map((p) => ({ ...p, points: [...p.points] }));
+  for (;;) {
+    interface EndRef {
+      idx: number;
+      atStart: boolean;
+      otherKey: string;
+      outDir: Vec2;
+      len: number;
+      half: number;
+    }
+    const atVertex = new Map<string, EndRef[]>();
+    pieces.forEach((p, idx) => {
+      if (p.points.length < 2) return;
+      const ks = keyOf(p.points[0]!);
+      const ke = keyOf(p.points.at(-1)!);
+      if (ks === ke) return;
+      const len = pieceLen(p.points);
+      const half = p.road.width / 2;
+      const pushRef = (k: string, ref: EndRef): void => {
+        let list = atVertex.get(k);
+        if (!list) atVertex.set(k, (list = []));
+        list.push(ref);
+      };
+      pushRef(ks, { idx, atStart: true, otherKey: ke, outDir: dir(p.points[0]!, p.points[1]!), len, half });
+      pushRef(ke, {
+        idx,
+        atStart: false,
+        otherKey: ks,
+        outDir: dir(p.points.at(-1)!, p.points.at(-2)!),
+        len,
+        half,
+      });
+    });
+
+    let merged = false;
+    for (const refs of atVertex.values()) {
+      if (refs.length !== 2) continue;
+      const [a, b] = refs as [EndRef, EndRef];
+      const mPt = a.atStart ? pieces[a.idx]!.points[0]! : pieces[a.idx]!.points.at(-1)!;
+      if (nearBridgeEnd(mPt)) continue;
+      if (a.outDir[0] * b.outDir[0] + a.outDir[1] * b.outDir[1] > -0.7) continue;
+
+      const short = a.len <= b.len ? a : b;
+      const cont = a.len <= b.len ? b : a;
+      if (cont.len <= short.len) continue;
+      if (short.otherKey === cont.otherKey) continue;
+
+      const jRefs = atVertex.get(short.otherKey);
+      if (!jRefs || jRefs.length < 3) continue;
+      const jPt = short.atStart
+        ? pieces[short.idx]!.points.at(-1)!
+        : pieces[short.idx]!.points[0]!;
+      if (nearBridgeEnd(jPt)) continue;
+
+      const maxHalf = Math.max(...jRefs.map((r) => r.half));
+      if (short.len >= maxHalf + 3.5) continue;
+
+      const pShort = pieces[short.idx]!;
+      const pCont = pieces[cont.idx]!;
+      // Orient short piece away from shared vertex M toward junction J.
+      const shortFromM = short.atStart ? pShort.points : [...pShort.points].reverse();
+      const jEndFlag = short.atStart ? pShort.isEndOfRoad : pShort.isStartOfRoad;
+      if (cont.atStart) {
+        pCont.points = dedupePts([...[...shortFromM].reverse(), ...pCont.points.slice(1)]);
+        pCont.isStartOfRoad = jEndFlag;
+      } else {
+        pCont.points = dedupePts([...pCont.points, ...shortFromM.slice(1)]);
+        pCont.isEndOfRoad = jEndFlag;
+      }
+      pieces.splice(short.idx, 1);
+      merged = true;
+      break;
+    }
+    if (!merged) break;
+  }
+  return pieces;
+}
+
 export function buildRoadLayout(
   roads: readonly Road[],
   bounds?: CityData["bounds"],
@@ -400,7 +500,7 @@ export function buildRoadLayout(
   const nearBridgeEnd = (p: Vec2): boolean =>
     bridgeEnds.some((b) => Math.hypot(p[0] - b[0], p[1] - b[1]) <= 2.5);
 
-  const pieces = splitAtSharedVertices(roads);
+  const pieces = dissolveShortJunctionStubs(splitAtSharedVertices(roads), nearBridgeEnd);
   const nodes: RoadNodeLayout[] = [];
   const nodeByKey = new Map<string, number>();
 
@@ -496,16 +596,22 @@ export function buildRoadLayout(
       if (dot <= -0.82 && Math.abs(a.half - b.half) < 0.05) continue;
     }
 
-    const trims = node.arms.map((arm, i) =>
-      solveCornerTrim(arm, node.arms[(i + 1) % node.arms.length]!),
-    );
+    const capOf = (arm: RoadNodeArm): number => {
+      const e = working[arm.edgeIndex]!;
+      const farId = arm.atStart ? e.v : e.u;
+      return nodes[farId]!.arms.length === 1 ? Math.max(0, arm.length - 0.5) : arm.length * 0.45;
+    };
+    const trims = node.arms.map((arm, i) => {
+      const nextArm = node.arms[(i + 1) % node.arms.length]!;
+      return solveCornerTrim(arm, nextArm, capOf(arm), capOf(nextArm));
+    });
     cornerTrims.set(node.id, trims);
 
     for (let i = 0; i < node.arms.length; i++) {
       const arm = node.arms[i]!;
       const prevTrim = trims[(i - 1 + node.arms.length) % node.arms.length]!;
       const currTrim = trims[i]!;
-      let trim = Math.min(arm.length * 0.45, Math.max(prevTrim.t2, currTrim.t1));
+      let trim = Math.min(capOf(arm), Math.max(prevTrim.t2, currTrim.t1));
       if (trim < 0.05) trim = 0;
       arm.trim = trim;
       const e = working[arm.edgeIndex]!;

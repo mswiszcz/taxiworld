@@ -1623,6 +1623,94 @@ function crossingRoadUnder(mid: Vec2, axis: Vec2, underRoads: readonly Road[]): 
   return false;
 }
 
+interface BridgeApproach {
+  dir: Vec2;
+  length: number;
+  halfWidth: number;
+}
+
+function findBridgeApproach(
+  end: Vec2,
+  outward: Vec2,
+  bankHalf: number,
+  underRoads: readonly Road[],
+): BridgeApproach | null {
+  if (underRoads.length === 0) return null;
+  let best: { road: Road; seq: Vec2[]; d0: Vec2; dot: number } | null = null;
+  for (const road of underRoads) {
+    const pts = road.points;
+    if (pts.length < 2) continue;
+    for (let idx = 0; idx < pts.length; idx++) {
+      const p = pts[idx]!;
+      if (Math.hypot(p[0] - end[0], p[1] - end[1]) > 2) continue;
+      const branches: Vec2[][] = [];
+      if (idx + 1 < pts.length) branches.push(pts.slice(idx));
+      if (idx > 0) branches.push(pts.slice(0, idx + 1).reverse());
+      for (const seq of branches) {
+        const d0 = unit(seq[0]!, seq[1]!);
+        const dot = d0[0] * outward[0] + d0[1] * outward[1];
+        if (dot <= 0.35) continue;
+        if (!best || dot > best.dot) best = { road, seq, d0, dot };
+      }
+    }
+  }
+  if (!best) return null;
+
+  const { road, seq } = best;
+  let distToJunction = 0;
+  let maxOtherHalf = 0;
+  let hasJunction = false;
+  const dists: number[] = [0];
+  for (let i = 1; i < seq.length; i++) {
+    const prev = seq[i - 1]!;
+    const curr = seq[i]!;
+    const accum = dists[i - 1]! + Math.hypot(curr[0] - prev[0], curr[1] - prev[1]);
+    dists.push(accum);
+    for (const other of underRoads) {
+      if (other === road) continue;
+      if (other.points.some((op) => Math.hypot(op[0] - curr[0], op[1] - curr[1]) <= 0.5)) {
+        hasJunction = true;
+        maxOtherHalf = Math.max(maxOtherHalf, other.width / 2);
+      }
+    }
+    if (hasJunction) {
+      distToJunction = accum;
+      break;
+    }
+  }
+
+  const rawClear = hasJunction ? distToJunction - (maxOtherHalf + 1.5) : BRIDGE.abutment;
+  const minSkew = bankHalf * Math.abs(outward[0] * best.d0[1] - outward[1] * best.d0[0]) + 1.5;
+  const clearLen = hasJunction
+    ? Math.min(BRIDGE.abutment, Math.max(Math.min(distToJunction - 1, Math.max(4, minSkew)), rawClear))
+    : BRIDGE.abutment;
+  if (clearLen <= 0.5) return null;
+
+  // Locate point along seq at clearLen to obtain the net approach direction.
+  let tipPt: Vec2 | undefined;
+  for (let i = 1; i < dists.length; i++) {
+    if (dists[i]! >= clearLen) {
+      const a = seq[i - 1]!;
+      const b = seq[i]!;
+      const span = dists[i]! - dists[i - 1]! || 1;
+      const t = (clearLen - dists[i - 1]!) / span;
+      tipPt = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      break;
+    }
+  }
+  if (!tipPt) {
+    const tailDir = unit(seq.at(-2)!, seq.at(-1)!);
+    const rem = clearLen - (dists.at(-1) ?? 0);
+    tipPt = [seq.at(-1)![0] + tailDir[0] * rem, seq.at(-1)![1] + tailDir[1] * rem];
+  }
+  const approachDir = unit(seq[0]!, tipPt);
+  return {
+    dir: approachDir,
+    length: clearLen,
+    halfWidth: road.width / 2 + BRIDGE.footway,
+  };
+}
+
 function spanOf(
   group: readonly Road[],
   heightAt: HeightAt,
@@ -1658,6 +1746,23 @@ function spanOf(
 
   const groupEnds = outerEnds(group);
   const outer = groupEnds.filter(({ end }) => !joints.has(`${end[0]},${end[1]}`));
+  const endHalfAt = (s: number): number => {
+    const [lo, hi] = extentAt(s);
+    return (hi - lo) / 2;
+  };
+  const approaches = new Map<number, BridgeApproach>();
+  for (const side of [-1, 1] as const) {
+    const hit = outer.find(({ end }) => Math.sign(along(end) - start - length / 2) === side);
+    if (!hit) continue;
+    const approach = findBridgeApproach(
+      hit.end,
+      hit.outward,
+      endHalfAt(along(hit.end)),
+      underRoads,
+    );
+    if (approach) approaches.set(side, approach);
+  }
+
   const bankOf = (side: number): number => {
     let top = -Infinity;
     for (const { end } of groupEnds) {
@@ -1665,10 +1770,13 @@ function spanOf(
       if (joint === undefined || Math.sign(along(end) - start - length / 2) !== side) continue;
       top = Math.max(top, joint);
     }
+    const approach = approaches.get(side);
     for (const { end, outward } of outer) {
       if (Math.sign(along(end) - start - length / 2) !== side) continue;
-      for (let d = 0; d <= BRIDGE.abutment; d += BRIDGE.station / 2) {
-        top = Math.max(top, heightAt(end[0] + outward[0] * d, end[1] + outward[1] * d));
+      const dir = approach ? approach.dir : outward;
+      const reach = approach ? approach.length : BRIDGE.abutment;
+      for (let d = 0; d <= reach; d += BRIDGE.station / 2) {
+        top = Math.max(top, heightAt(end[0] + dir[0] * d, end[1] + dir[1] * d));
       }
     }
     return top;
@@ -1743,6 +1851,26 @@ function spanOf(
     .filter(({ side }) => outer.some(({ end }) => sideOf(end) === side))
     .map(({ side, bank: { left, right, height } }): [BridgeStation, BridgeStation] => {
       const [ox, oy] = unit(right, left);
+      const approach = approaches.get(side);
+      if (approach) {
+        const bankMid: Vec2 = [(left[0] + right[0]) / 2, (left[1] + right[1]) / 2];
+        const tipMid: Vec2 = [
+          bankMid[0] + approach.dir[0] * approach.length,
+          bankMid[1] + approach.dir[1] * approach.length,
+        ];
+        let px = -approach.dir[1];
+        let py = approach.dir[0];
+        if (px * ox + py * oy < 0) {
+          px = -px;
+          py = -py;
+        }
+        const tipLeft: Vec2 = [tipMid[0] + px * approach.halfWidth, tipMid[1] + py * approach.halfWidth];
+        const tipRight: Vec2 = [tipMid[0] - px * approach.halfWidth, tipMid[1] - py * approach.halfWidth];
+        return [
+          { left, right, height },
+          { left: tipLeft, right: tipRight, height: lowestAcross(tipLeft, tipRight, heightAt) },
+        ];
+      }
       const reach = (p: Vec2, splay: number): Vec2 => [
         p[0] + ux * side * BRIDGE.abutment + ox * splay,
         p[1] + uy * side * BRIDGE.abutment + oy * splay,
