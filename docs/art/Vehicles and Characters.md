@@ -96,16 +96,16 @@ Material names are part of the contract:
 
 | Model                         | Triangles (default / heaviest kit) | Budget                 |
 | ----------------------------- | ---------------------------------- | ---------------------- |
-| `cabbie`                      | 6228 / 8240                        | 6500 / 8500 (heaviest) |
-| `roadster`                    | 6320 / 8332                        | 6500 / 8500 (heaviest) |
-| `hatch`                       | 6158 / 8194                        | 6500 / 8500 (heaviest) |
-| `float` (Dawn Float)          | 5859 / 7951                        | 6500 / 8500 (heaviest) |
-| `icecream` (Ninety-Nine Van)  | 5941 / 7977                        | 6500 / 8500 (heaviest) |
-| `tuktuk` (Brick Lane Tuk-Tuk) | 4449 / 6365                        | 6500 / 8500 (heaviest) |
-| `ecar` (Shoreditch Volt)      | 5231 / 7803                        | 6500 / 8500 (heaviest) |
-| `cabrio` (Chelsea Cabrio)     | 6379 / 8239                        | 6500 / 8500 (heaviest) |
-| `limo` (Mayfair Stretch)      | 6347 / 8383                        | 6500 / 8500 (heaviest) |
-| `pickup` (Big Tex)            | 6305 / 8341                        | 6500 / 8500 (heaviest) |
+| `cabbie`                      | 6015 / 8303                        | 6500 / 8500 (heaviest) |
+| `roadster`                    | 5933 / 8221                        | 6500 / 8500 (heaviest) |
+| `hatch`                       | 5996 / 8364                        | 6500 / 8500 (heaviest) |
+| `float` (Dawn Float)          | 5539 / 8051                        | 6500 / 8500 (heaviest) |
+| `icecream` (Ninety-Nine Van)  | 5746 / 8114                        | 6500 / 8500 (heaviest) |
+| `tuktuk` (Brick Lane Tuk-Tuk) | 4065 / 6313                        | 6500 / 8500 (heaviest) |
+| `ecar` (Shoreditch Volt)      | 4899 / 7891                        | 6500 / 8500 (heaviest) |
+| `cabrio` (Chelsea Cabrio)     | 6023 / 8159                        | 6500 / 8500 (heaviest) |
+| `limo` (Mayfair Stretch)      | 5934 / 8302                        | 6500 / 8500 (heaviest) |
+| `pickup` (Big Tex)            | 6071 / 8439                        | 6500 / 8500 (heaviest) |
 | traffic `blackcab`            | 3866                               | 5000                   |
 | traffic `bus` (double-decker) | 4647                               | 5000                   |
 | crowd figures, near           | 599–600                            | 600                    |

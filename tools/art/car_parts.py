@@ -140,16 +140,20 @@ def _tapered_wing(x_center, width, chord, thick, z_center, pitch=0.0):
 
 
 def _lathed_tyre(radius, width, sides=(1,)):
-    """Smooth 16-segment lathed tyre profile matching pack_traffic.py's low-poly craft."""
+    """Watertight 14-segment lathed tyre with outer/inner sidewalls and closed inner backplate."""
     bm = bmesh.new()
     angles = [2 * math.pi * i / TYRE_SEGMENTS for i in range(TYRE_SEGMENTS)]
-    # Tread + outer + optional inner sidewall for trike centered wheel
     segs = list(zip(LATHE_PROFILE[:-1], LATHE_PROFILE[1:]))
     if -1 in sides:
         segs += [
             ((0.92, -0.50), (1.0, -0.46)),
             ((0.70, -0.50), (0.92, -0.50)),
             ((0.64, -0.42), (0.70, -0.50)),
+        ]
+    else:
+        segs += [
+            ((0.94, -0.50), (1.0, -0.46)),
+            ((0.64, -0.46), (0.94, -0.50)),
         ]
     for (r0, y0), (r1, y1) in segs:
         outward = Vector((y1 - y0, r0 - r1)).normalized()
@@ -161,6 +165,15 @@ def _lathed_tyre(radius, width, sides=(1,)):
             f.normal_update()
             want = Vector((outward.x * math.cos(a), outward.y, outward.x * math.sin(a)))
             if f.normal.dot(want) < 0:
+                f.normal_flip()
+    if -1 not in sides:
+        cap_ring = [bm.verts.new((0.64 * radius * math.cos(a), -0.46 * width, 0.64 * radius * math.sin(a))) for a in angles]
+        center = bm.verts.new((0.0, -0.46 * width, 0.0))
+        for i in range(TYRE_SEGMENTS):
+            j = (i + 1) % TYRE_SEGMENTS
+            f = bm.faces.new([cap_ring[i], cap_ring[j], center])
+            f.normal_update()
+            if f.normal.y > 0:
                 f.normal_flip()
     bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=1e-6)
     return bm
@@ -646,16 +659,16 @@ def _rim_builder(variant: int, faces: tuple[int, ...], width: float, scale: floa
             b.add(cylinder(0.07 * scale, 0.032, 6, (0, face + side * 0.022, 0), axis="Y"), mats["chrome"])
         elif variant == 5:
             # Euro Mesh
-            b.add(cylinder(0.30 * scale, 0.02, 14, (0, face + side * 0.003, 0), axis="Y"), mats["chrome"])
-            b.add(cylinder(0.26 * scale, 0.014, 12, (0, face + side * 0.008, 0), axis="Y"), mats["tyre"])
+            b.add(cylinder(0.30 * scale, 0.02, 12, (0, face + side * 0.003, 0), axis="Y"), mats["chrome"])
+            b.add(cylinder(0.26 * scale, 0.014, 10, (0, face + side * 0.008, 0), axis="Y"), mats["tyre"])
             for offset in (-0.11, 0.11):
-                _spokes(b, 8, (0.21 * scale, 0.02, 0.018 * scale), 0.14 * scale, face + side * 0.016, offset, mats["rim"])
+                _spokes(b, 6, (0.21 * scale, 0.02, 0.018 * scale), 0.14 * scale, face + side * 0.016, offset, mats["rim"])
             b.add(cylinder(0.072 * scale, 0.03, 6, (0, face + side * 0.022, 0), axis="Y"), mats["chrome"])
         else:
             # Variant 6: Aero Turbofan Rally Disc
-            b.add(cylinder(0.305 * scale, 0.018, 14, (0, face + side * 0.008, 0), axis="Y"), mats["rim"])
-            b.add(cylinder(0.28 * scale, 0.022, 14, (0, face + side * 0.012, 0), axis="Y"), mats["trim"])
-            _spokes(b, 10, (0.24 * scale, 0.024, 0.032 * scale), 0.145 * scale, face + side * 0.016, 0.35, mats["rim"])
+            b.add(cylinder(0.305 * scale, 0.018, 12, (0, face + side * 0.008, 0), axis="Y"), mats["rim"])
+            b.add(cylinder(0.28 * scale, 0.022, 12, (0, face + side * 0.012, 0), axis="Y"), mats["trim"])
+            _spokes(b, 8, (0.24 * scale, 0.024, 0.032 * scale), 0.145 * scale, face + side * 0.016, 0.35, mats["rim"])
             b.add(cylinder(0.09 * scale, 0.034, 6, (0, face + side * 0.024, 0), axis="Y"), mats["chrome"])
     return b
 
@@ -672,7 +685,7 @@ def build_wheels_and_rims(root, m: CarMetrics, mats):
         wb.add(_lathed_tyre(radius, width, faces), mats["tyre"])
         for side in faces:
             face = side * width * 0.42
-            wb.add(cylinder(radius * 0.56, 0.018, 12, (0, face - side * 0.032, 0), axis="Y"), mats["rotor"])
+            wb.add(cylinder(radius * 0.56, 0.018, 10, (0, face - side * 0.032, 0), axis="Y"), mats["rotor"])
             wb.add(
                 box((radius * 0.24, 0.05, radius * 0.34), (radius * 0.28, face - side * 0.025, radius * 0.12)),
                 mats["caliper"],

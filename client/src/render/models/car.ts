@@ -23,6 +23,9 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
   CARS,
+  DEFAULT_PLATE_BG,
+  DEFAULT_PLATE_BORDER,
+  PLATE_TEXT,
   partNode,
   type CabTier,
   type CarId,
@@ -58,6 +61,20 @@ const BRAKE_IDLE = 0.85;
 const HEADLIGHT_GLOW = 2.4;
 const SIGN_GLOW = 0.85;
 const DEFAULT_WHEEL_RADIUS = 0.4;
+
+// UV1 horizontal span in world metres (car length + 2 * DECAL_PAD 0.15m) so checker squares stay 1:1.
+const LIVERY_UV_SPAN: Record<CarId, number> = {
+  cabbie: 5.36,
+  roadster: 5.24,
+  hatch: 4.7,
+  float: 6.04,
+  tuktuk: 3.79,
+  icecream: 5.96,
+  ecar: 5.32,
+  cabrio: 5.35,
+  limo: 6.76,
+  pickup: 5.91,
+};
 const BODY_PIVOT = 0.55;
 const BLUR_FROM = 16;
 const BLUR_FULL = 30;
@@ -65,18 +82,6 @@ const BLUR_SWAP = 0.55;
 const DISC_OFFSET = 0.19;
 const CENTRED_WHEEL = 0.01;
 const REVERSE_GLOW = 3;
-const PLATES: Record<CarId, string> = {
-  cabbie: "TXW-01",
-  roadster: "TXW-02",
-  hatch: "TXW-03",
-  float: "TXW-05",
-  tuktuk: "TXW-06",
-  icecream: "TXW-07",
-  ecar: "TXW-08",
-  cabrio: "TXW-09",
-  limo: "TXW-10",
-  pickup: "TXW-11",
-};
 const RIM_SCALES = [1, 1.15, 0.86, 1.12] as const;
 const SLAMMED_TYRES = 3;
 const SLAMMED_DROP = -0.055;
@@ -251,25 +256,49 @@ function blurTexture(): Texture {
   return blurMap;
 }
 
-function plateTexture(text: string): CanvasTexture {
+export interface PlateColors {
+  bg: string;
+  border: string;
+  text: string;
+}
+
+function isDarkHex(hex: string): boolean {
+  const match = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!match) return false;
+  const value = parseInt(match[1]!, 16);
+  const r = (value >> 16) & 0xff;
+  const g = (value >> 8) & 0xff;
+  const b = value & 0xff;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 130;
+}
+
+export function plateColors(look: Pick<CabLook, "plateBg" | "plateBorder">): PlateColors {
+  const bg = look.plateBg ?? DEFAULT_PLATE_BG;
+  const border = look.plateBorder ?? DEFAULT_PLATE_BORDER;
+  const text = isDarkHex(bg) ? "#f5f7fa" : "#1b1b1f";
+  return { bg, border, text };
+}
+
+function plateTexture(colors: PlateColors): CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = 512;
   canvas.height = 128;
   const context = canvas.getContext("2d");
   if (context) {
-    context.fillStyle = "#f4f1e6";
+    context.fillStyle = colors.bg;
     context.fillRect(0, 0, 512, 128);
-    context.strokeStyle = "#1b1b1f";
-    context.lineWidth = 10;
-    context.strokeRect(5, 5, 502, 118);
-    context.lineWidth = 2;
-    context.strokeStyle = "rgba(27,27,31,0.28)";
-    context.strokeRect(14, 14, 484, 100);
-    context.fillStyle = "#1b1b1f";
-    context.font = "900 84px system-ui, sans-serif";
+    context.strokeStyle = colors.border;
+    context.lineWidth = 12;
+    context.strokeRect(6, 6, 500, 116);
+    context.globalAlpha = 0.45;
+    context.lineWidth = 3;
+    context.strokeRect(18, 18, 476, 92);
+    context.globalAlpha = 1;
+    context.fillStyle = colors.text;
+    context.font = "900 68px system-ui, sans-serif";
     context.textAlign = "center";
     context.textBaseline = "middle";
-    context.fillText(text, 256, 68);
+    context.fillText(PLATE_TEXT, 256, 68, 444);
   }
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
@@ -277,14 +306,15 @@ function plateTexture(text: string): CanvasTexture {
   return texture;
 }
 
-function plateMaterial(text: string): MeshStandardMaterial {
+function plateMaterial(look: Pick<CabLook, "plateBg" | "plateBorder">): MeshStandardMaterial {
+  const colors = plateColors(look);
   return memo(
     plates,
-    text,
+    `${colors.bg}|${colors.border}`,
     () =>
       new MeshStandardMaterial({
         name: "plate",
-        map: plateTexture(text),
+        map: plateTexture(colors),
         roughness: 0.5,
         flatShading: true,
       }),
@@ -401,6 +431,8 @@ function liveryPaint(carId: CarId, tier: CabTier, look: CabLook): MeshStandardMa
   material.map = liveryTexture(`#${base.color.getHexString()}`, look.decals, {
     carbon: look.finish === "carbon",
     wrap: look.decalWrap,
+    length: LIVERY_UV_SPAN[carId],
+    bandInset: carId === "tuktuk" ? 0.52 : 0.22,
   });
   material.color.set("#ffffff");
   material.emissive.copy(base.color).multiplyScalar(finish.sheen);
@@ -640,7 +672,7 @@ export function buildCar(
     }
     if (name === "interior") return CAB_INTERIOR;
     if (name === "plate" && use === "live" && typeof document !== "undefined") {
-      return plateMaterial(look.plate ?? PLATES[carId]);
+      return plateMaterial(look);
     }
     return undefined;
   };

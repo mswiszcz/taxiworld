@@ -54,7 +54,10 @@ function clampChannel(value: number): number {
 
 function shiftTone(hex: string, delta: number): string {
   const [r, g, b] = parseHex(hex);
-  const toHex = (v: number) => clampChannel(v + delta).toString(16).padStart(2, "0");
+  const toHex = (v: number) =>
+    clampChannel(v + delta)
+      .toString(16)
+      .padStart(2, "0");
   return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
 }
 
@@ -100,6 +103,8 @@ type Design = (color: string, paint: string) => Draw;
 export interface LiveryOptions {
   carbon?: boolean;
   wrap?: WrapDecal;
+  length?: number;
+  bandInset?: number;
 }
 
 const liveries = new LruCache<string, Texture>(LIVERY_CACHE, (texture) => texture.dispose());
@@ -226,16 +231,23 @@ function sill(context: CanvasRenderingContext2D, side: Side): void {
   context.fillRect(0, y(side, SILL_TOP), SIZE, y(side, 0) - y(side, SILL_TOP));
 }
 
-function chequers(rows: number, square: number, color: string): Draw {
+function chequers(
+  rows: number,
+  square: number,
+  color: string,
+  length = LENGTH,
+  inset = 0.22,
+): Draw {
   const alt = contrastFor(color);
-  const sStart = 0.18;
-  const sEnd = LENGTH - 0.18;
+  const sqX = (square * LENGTH) / length;
+  const sStart = inset;
+  const sEnd = LENGTH - inset;
   return (context, side) => {
     for (let row = 0; row < rows; row++) {
-      for (let column = 0; sStart + column * square < sEnd; column++) {
+      for (let column = 0; sStart + column * sqX < sEnd; column++) {
         context.fillStyle = (column + row) % 2 === 0 ? color : alt;
-        const s0 = sStart + column * square;
-        const s1 = Math.min(s0 + square, sEnd);
+        const s0 = sStart + column * sqX;
+        const s1 = Math.min(s0 + sqX, sEnd);
         const z = BAND_Z + row * square;
         polygon(context, side, [
           [s0, z],
@@ -632,12 +644,14 @@ function paintDecal(
   context: CanvasRenderingContext2D,
   { design, color }: Decal,
   paint: string,
+  options: LiveryOptions,
 ): void {
   if (design === "twin") return twinStripes(context, color);
   if (design === "chevron") return chevrons(context, color);
   if (design === "checker" || design === "racing") {
     const [rows, square] = design === "checker" ? [2, BAND_HEIGHT / 2] : [3, 0.06];
-    for (const side of SIDES) chequers(rows, square, color)(context, side);
+    const draw = chequers(rows, square, color, options.length ?? LENGTH, options.bandInset ?? 0.22);
+    for (const side of SIDES) draw(context, side);
     return;
   }
   const draw = SIDE_DESIGNS[design](color, paint);
@@ -650,7 +664,7 @@ export function liveryTexture(
   options: LiveryOptions = {},
 ): Texture {
   const wrapKey = options.wrap ? `${options.wrap.design}:${options.wrap.color}` : "";
-  const key = `${paint}|${options.carbon ? "c" : ""}|${wrapKey}|${JSON.stringify(decals)}`;
+  const key = `${paint}|${options.carbon ? "c" : ""}|${options.length ?? ""}|${options.bandInset ?? ""}|${wrapKey}|${JSON.stringify(decals)}`;
   return liveries.get(key, () => {
     const texture = canvasTexture(SIZE, (context) => {
       context.imageSmoothingEnabled = true;
@@ -659,7 +673,7 @@ export function liveryTexture(
       context.fillRect(0, 0, SIZE, SIZE);
       if (options.carbon) paintCarbonWeave(context);
       for (const side of SIDES) sill(context, side);
-      for (const decal of decals) paintDecal(context, decal, paint);
+      for (const decal of decals) paintDecal(context, decal, paint, options);
       if (options.wrap) paintWrap(context, options.wrap);
     });
     texture.channel = 1;
