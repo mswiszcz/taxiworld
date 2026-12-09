@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { claimableBonus, doubleCoins, doubleCoinsNotice } from "./doubleCoins.ts";
+import {
+  claimableBonus,
+  doubleCoins,
+  doubleCoinsNotice,
+  podiumBoost,
+  podiumBoostNotice,
+} from "./doubleCoins.ts";
 
 describe("claimableBonus", () => {
   it("offers a bonus with ads available", () => {
@@ -61,6 +67,42 @@ describe("doubleCoinsNotice", () => {
   it("explains a failed claim", () => {
     expect(doubleCoinsNotice({ kind: "claimFailed" })).toBe(
       "Couldn't add your bonus. Try again later.",
+    );
+  });
+});
+
+describe("podiumBoost", () => {
+  it("claims wallet, coin boost, and start item after an ad", async () => {
+    const claim = vi.fn(() =>
+      Promise.resolve({ wallet: 300, shiftsLeft: 1, startItem: "juggernaut" as const }),
+    );
+    await expect(podiumBoost(() => Promise.resolve(true), claim)).resolves.toEqual({
+      kind: "claimed",
+      wallet: 300,
+      shiftsLeft: 1,
+      startItem: "juggernaut",
+    });
+    expect(claim).toHaveBeenCalledOnce();
+  });
+
+  it("gives no boost when the ad is unavailable", async () => {
+    const claim = vi.fn();
+    await expect(podiumBoost(() => Promise.resolve(false), claim)).resolves.toEqual({
+      kind: "unavailable",
+    });
+    expect(claim).not.toHaveBeenCalled();
+  });
+
+  it("reports failure when the claim rejects", async () => {
+    await expect(
+      podiumBoost(
+        () => Promise.resolve(true),
+        () => Promise.reject(new Error("500")),
+      ),
+    ).resolves.toEqual({ kind: "claimFailed" });
+    expect(podiumBoostNotice({ kind: "unavailable" })).toBe("No ad available right now");
+    expect(podiumBoostNotice({ kind: "claimFailed" })).toBe(
+      "Couldn't add your boost. Try again later.",
     );
   });
 });

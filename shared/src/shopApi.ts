@@ -1,4 +1,5 @@
 import type { ChallengePeriod, Goal } from "./challenges.ts";
+import type { ItemId } from "./constants.ts";
 import type { PartLoadout, ShopItemId, StyleLoadout } from "./cosmetics.ts";
 import type { OwnerProgress } from "./progression.ts";
 import type { CarId } from "./roster.ts";
@@ -43,4 +44,10 @@ export interface AdTestDriveResponse {
 
 export interface AdCoinBoostResponse {
   shiftsLeft: number;
+}
+
+export interface PodiumBoostResponse {
+  wallet: number;
+  shiftsLeft: number;
+  startItem: ItemId;
 }

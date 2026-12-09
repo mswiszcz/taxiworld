@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAB_TIERS, cabTierBonus, nextLicenceGrade } from "./constants.ts";
+import { CAB_TIERS, ITEMS, PODIUM_BOOST, cabTierBonus, nextLicenceGrade } from "./constants.ts";
 
 describe("nextLicenceGrade", () => {
   it("returns D with full gap at £0", () => {
@@ -25,5 +25,14 @@ describe("nextLicenceGrade", () => {
 describe("cabTierBonus", () => {
   it("returns the streak bonus fraction for each tier", () => {
     expect(CAB_TIERS.map((entry) => cabTierBonus(entry.tier))).toEqual([0, 0.15, 0.35, 0.6]);
+  });
+});
+
+describe("PODIUM_BOOST", () => {
+  it("grants 1 coin boost shift and picks from rare starting items", () => {
+    expect(PODIUM_BOOST.coinBoostShifts).toBe(1);
+    for (const item of PODIUM_BOOST.startingItems) {
+      expect(ITEMS[item].tier).toBe("rare");
+    }
   });
 });

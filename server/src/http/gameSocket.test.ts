@@ -15,13 +15,14 @@ import Fastify, { type FastifyInstance } from "fastify";
 import RedisMock from "ioredis-mock";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
-import { buildTestApp, registerUser } from "../test/app.ts";
+import { buildTestApp, registerUser, type TestApp } from "../test/app.ts";
 import { TEST_DAY, TEST_YESTERDAY } from "../test/fixtures.ts";
 import { startTestDatabase, type TestDatabase } from "../test/database.ts";
 import { SessionStore } from "../auth/sessions.ts";
 import { ProgressionRepository } from "../db/progression.ts";
 import { UserRepository } from "../db/users.ts";
 import { WalletRepository } from "../db/wallet.ts";
+import { AdPerksStore } from "../game/adPerksStore.ts";
 import { InProcessWorldHost } from "../game/host/inProcessHost.ts";
 import { Lobby } from "../game/lobby.ts";
 import { Party } from "../game/party.ts";
@@ -35,6 +36,7 @@ import { CLOSE_CODES, MAX_BAD_MESSAGES, STALE_FRAME_MS, registerGameSocket } fro
 
 let database: TestDatabase;
 let app: FastifyInstance;
+let redis: TestApp["redis"];
 let url: string;
 
 beforeAll(async () => {
@@ -45,7 +47,7 @@ afterEach(async () => app.close());
 
 async function serve(worldWorkers = 0): Promise<void> {
   await database.reset();
-  app = (await buildTestApp(database, { worldWorkers })).app;
+  ({ app, redis } = await buildTestApp(database, { worldWorkers }));
   const address = await app.listen({ port: 0, host: "127.0.0.1" });
   url = `${address.replace("http", "ws")}/ws`;
 }
@@ -615,6 +617,40 @@ describe("WebSocket /ws next public round", () => {
     expect(joinSpy.mock.calls[1]?.[4]).toBe(firstWorld.id);
     expect(first.t).toBe("welcome");
     cabSpy.mockRestore();
+    joinSpy.mockRestore();
+    client.socket.close();
+  });
+
+  it("consumes a granted charged-start item once across requeued waves", async () => {
+    const { token, user } = await registerUser(app);
+    const joinSpy = vi.spyOn(Lobby.prototype, "join");
+    const perks = new AdPerksStore(redis);
+    await perks.grantStartItem(user.id, "freezeClock");
+
+    const client = await connectSocket(url);
+    client.send(hello(token));
+    const first = await client.next("welcome");
+    expect(first).toMatchObject({ t: "welcome", chargedStart: "freezeClock" });
+    expect(await perks.peekStartItem(user.id)).toBeNull();
+
+    const firstWorld = (await joinSpy.mock.results[0]!.value) as WorldHandle;
+    const cabSpy = vi.spyOn(firstWorld, "find").mockReturnValue({ money: 40, onShift: false });
+    await perks.grantStartItem(user.id, "juggernaut");
+
+    client.send({ t: "startShift" });
+    const second = await client.next("welcome");
+    expect(second).toMatchObject({ t: "welcome", chargedStart: "juggernaut" });
+    expect(await perks.peekStartItem(user.id)).toBeNull();
+
+    const secondWorld = (await joinSpy.mock.results[1]!.value) as WorldHandle;
+    const secondSpy = vi.spyOn(secondWorld, "find").mockReturnValue({ money: 10, onShift: false });
+    client.send({ t: "startShift" });
+    const third = await client.next("welcome");
+    expect(third).toMatchObject({ t: "welcome" });
+    expect(third).not.toHaveProperty("chargedStart");
+
+    cabSpy.mockRestore();
+    secondSpy.mockRestore();
     joinSpy.mockRestore();
     client.socket.close();
   });

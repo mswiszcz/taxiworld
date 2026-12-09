@@ -184,6 +184,12 @@ export const ITEMS = {
   { name: string; tier: ItemTier; [key: string]: string | number }
 >;
 
+export const PODIUM_BOOST = {
+  coinBoostShifts: 1,
+  startingItems: ["juggernaut", "freezeClock"] as const satisfies readonly ItemId[],
+  ttlSeconds: 900,
+} as const;
+
 export const ITEM_COLORS: Record<ItemId, string> = {
   juggernaut: "#ef4444",
   magnet: "#22d3ee",

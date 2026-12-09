@@ -1,4 +1,4 @@
-import { CAR_IDS, type CarId } from "@taxiworld/shared";
+import { CAR_IDS, PODIUM_BOOST, type CarId, type ItemId } from "@taxiworld/shared";
 import type { Redis } from "ioredis";
 
 export const TEST_DRIVE_TTL_SECONDS = 900;
@@ -15,8 +15,24 @@ function coinBoostKey(ownerId: string): string {
   return `adperk:coinboost:${ownerId}`;
 }
 
+function startItemKey(ownerId: string): string {
+  return `adperk:startitem:${ownerId}`;
+}
+
 function parseCar(raw: string | null): CarId | null {
   return CAR_IDS.find((car) => car === raw) ?? null;
+}
+
+function parseStartItem(raw: string | null): ItemId | null {
+  return PODIUM_BOOST.startingItems.find((item) => item === raw) ?? null;
+}
+
+export function pickPodiumStartItem(random: () => number = Math.random): ItemId {
+  const index = Math.min(
+    PODIUM_BOOST.startingItems.length - 1,
+    Math.max(0, Math.floor(random() * PODIUM_BOOST.startingItems.length)),
+  );
+  return PODIUM_BOOST.startingItems[index]!;
 }
 
 function parseShifts(raw: string | null): number {
@@ -70,14 +86,30 @@ export class AdPerksStore {
     return true;
   }
 
+  async grantStartItem(ownerId: string, item: ItemId): Promise<void> {
+    await this.redis.set(startItemKey(ownerId), item, "EX", PODIUM_BOOST.ttlSeconds);
+  }
+
+  async peekStartItem(ownerId: string): Promise<ItemId | null> {
+    return parseStartItem(await this.redis.get(startItemKey(ownerId)));
+  }
+
+  async consumeStartItem(ownerId: string): Promise<ItemId | null> {
+    return parseStartItem(await this.redis.getdel(startItemKey(ownerId)));
+  }
+
   async transferOwner(fromOwner: string, toOwner: string): Promise<void> {
-    const [testDrive, boost] = await Promise.all([
+    const [testDrive, boost, startItem] = await Promise.all([
       parseCar(await this.redis.getdel(testDriveKey(fromOwner))),
       parseShifts(await this.redis.getdel(coinBoostKey(fromOwner))),
+      parseStartItem(await this.redis.getdel(startItemKey(fromOwner))),
     ]);
     if (testDrive && !(await this.peekTestDrive(toOwner))) {
       await this.grantTestDrive(toOwner, testDrive);
     }
     if (boost > 0) await this.addCoinBoost(toOwner, boost);
+    if (startItem && !(await this.peekStartItem(toOwner))) {
+      await this.grantStartItem(toOwner, startItem);
+    }
   }
 }

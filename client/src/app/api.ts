@@ -4,6 +4,7 @@ import type {
   AdCoinBoostResponse,
   AdPerksState,
   AdTestDriveResponse,
+  PodiumBoostResponse,
   AuthResponse,
   CarId,
   ChallengesResponse,
@@ -231,6 +232,10 @@ export function postLessonResult(
 
 export function claimAdBonus(token: string, bonus: string): Promise<AdBonusResponse> {
   return post("/api/wallet/ad-bonus", token, { bonus });
+}
+
+export function claimPodiumBoost(token: string, bonus: string): Promise<PodiumBoostResponse> {
+  return post("/api/wallet/podium-boost", token, { bonus });
 }
 
 export function fetchPerks(token: string): Promise<AdPerksState> {

@@ -1567,4 +1567,23 @@ describe("createCityRuntime", () => {
       );
     });
   });
+
+  describe("R1-04 podium boost charged start", () => {
+    it("grants profile.startItem in public rounds and ignores it in parties", () => {
+      const { sim: publicSim } = setup();
+      const charged = join(publicSim, "a", { startItem: "juggernaut" });
+      expect(charged.item).toBe("juggernaut");
+      publicSim.step();
+      charged.timeLeft = 0;
+      publicSim.step();
+      publicSim.startShift("a");
+      expect(charged.item).toBeNull();
+
+      const { sim: partySim } = setup({
+        party: { roundSeconds: 60, hardCapSeconds: 90, countdownSeconds: 0, sharedClock: false },
+      });
+      const partyCab = join(partySim, "b", { startItem: "freezeClock" });
+      expect(partyCab.item).toBeNull();
+    });
+  });
 });

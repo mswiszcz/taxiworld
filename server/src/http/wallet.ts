@@ -1,11 +1,13 @@
 import {
   CAR_IDS,
   CARS,
+  PODIUM_BOOST,
   WALLET,
   type AdBonusResponse,
   type AdCoinBoostResponse,
   type AdPerksState,
   type AdTestDriveResponse,
+  type PodiumBoostResponse,
 } from "@taxiworld/shared";
 import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
@@ -16,7 +18,11 @@ import { inTransaction, lockOwner } from "../db/transaction.ts";
 import type { UserRepository } from "../db/users.ts";
 import type { WalletRepository } from "../db/wallet.ts";
 import type { AdBonusClaim, AdBonusStore } from "../game/adBonusStore.ts";
-import { TEST_DRIVE_TTL_SECONDS, type AdPerksStore } from "../game/adPerksStore.ts";
+import {
+  TEST_DRIVE_TTL_SECONDS,
+  pickPodiumStartItem,
+  type AdPerksStore,
+} from "../game/adPerksStore.ts";
 import { authenticate, sessionOf } from "./authenticate.ts";
 
 export const AD_BONUS_RATE_LIMIT = { max: 30, timeWindow: "1 minute" } as const;
@@ -74,11 +80,16 @@ export function registerWalletRoutes(
 
   app.get("/api/wallet/perks", { preHandler }, async (request) => {
     const ownerId = sessionOf(request).identity.id;
-    const [coinBoostShifts, testDriveCar] = await Promise.all([
+    const [coinBoostShifts, testDriveCar, startItem] = await Promise.all([
       adPerks.getCoinBoost(ownerId),
       adPerks.peekTestDrive(ownerId),
+      adPerks.peekStartItem(ownerId),
     ]);
-    const response: AdPerksState = { coinBoostShifts, testDriveCar };
+    const response: AdPerksState = {
+      coinBoostShifts,
+      testDriveCar,
+      ...(startItem && { startItem }),
+    };
     return response;
   });
 
@@ -102,6 +113,37 @@ export function registerWalletRoutes(
     const ownerId = sessionOf(request).identity.id;
     const shiftsLeft = await adPerks.addCoinBoost(ownerId, WALLET.coinBoostShifts);
     const response: AdCoinBoostResponse = { shiftsLeft };
+    return response;
+  });
+
+  app.post("/api/wallet/podium-boost", rateLimited, async (request, reply) => {
+    const parsed = claimSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "Send the bonus to claim" });
+    const ownerId = sessionOf(request).identity.id;
+    const { bonus } = parsed.data;
+    if (!(await ownedBy(await adBonus.peek(bonus), ownerId))) {
+      return reply.code(404).send(NOT_FOUND);
+    }
+    const claim = await adBonus.take(bonus);
+    if (!claim) return reply.code(404).send(NOT_FOUND);
+    const credited = await inTransaction(pool, async (client) => {
+      await lockOwner(client, ownerId);
+      return wallet.credit(client, ownerId, claim.amount, "adBonus", claim.ref);
+    }).catch(async (error: unknown) => {
+      await adBonus.restore(bonus, claim);
+      throw error;
+    });
+    if (!credited) return reply.code(404).send(NOT_FOUND);
+    const startItem = pickPodiumStartItem();
+    const [shiftsLeft] = await Promise.all([
+      adPerks.addCoinBoost(ownerId, PODIUM_BOOST.coinBoostShifts),
+      adPerks.grantStartItem(ownerId, startItem),
+    ]);
+    const response: PodiumBoostResponse = {
+      wallet: await wallet.balance(ownerId),
+      shiftsLeft,
+      startItem,
+    };
     return response;
   });
 }

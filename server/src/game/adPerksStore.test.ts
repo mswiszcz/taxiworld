@@ -28,10 +28,24 @@ describe("AdPerksStore", () => {
     const store = new AdPerksStore(new RedisMock());
     await store.grantTestDrive("guest-1", "limo");
     await store.addCoinBoost("guest-1", 2);
+    await store.grantStartItem("guest-1", "juggernaut");
     await store.transferOwner("guest-1", "user-1");
     expect(await store.peekTestDrive("guest-1")).toBeNull();
     expect(await store.getCoinBoost("guest-1")).toBe(0);
+    expect(await store.peekStartItem("guest-1")).toBeNull();
     expect(await store.peekTestDrive("user-1")).toBe("limo");
     expect(await store.getCoinBoost("user-1")).toBe(2);
+    expect(await store.peekStartItem("user-1")).toBe("juggernaut");
+  });
+
+  it("grants, overwrites without stacking, and consumes a starting item once", async () => {
+    const store = new AdPerksStore(new RedisMock());
+    expect(await store.peekStartItem("u1")).toBeNull();
+    await store.grantStartItem("u1", "juggernaut");
+    await store.grantStartItem("u1", "freezeClock");
+    expect(await store.peekStartItem("u1")).toBe("freezeClock");
+    expect(await store.consumeStartItem("u1")).toBe("freezeClock");
+    expect(await store.peekStartItem("u1")).toBeNull();
+    expect(await store.consumeStartItem("u1")).toBeNull();
   });
 });

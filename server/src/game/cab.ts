@@ -35,6 +35,7 @@ export interface CabProfile {
   testDrive?: boolean;
   firstShiftEligible?: boolean;
   coinBoostShifts?: number;
+  startItem?: ItemId;
 }
 
 export interface Fare {

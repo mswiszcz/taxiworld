@@ -1,5 +1,6 @@
 import {
   EMPTY_PROGRESS,
+  ITEMS,
   nextLicenceGrade,
   nextTierForRep,
   nextUnlockTeaser,
@@ -11,7 +12,12 @@ import {
   type LicenceGrade,
   type OwnerProgress,
 } from "@taxiworld/shared";
-import { doubleCoinsNotice, type DoubleCoinsOutcome } from "../game/doubleCoins.ts";
+import {
+  doubleCoinsNotice,
+  podiumBoostNotice,
+  type DoubleCoinsOutcome,
+  type PodiumBoostOutcome,
+} from "../game/doubleCoins.ts";
 import {
   formatCoins,
   formatMoney,
@@ -21,7 +27,12 @@ import {
   spokenCoins,
 } from "../game/format.ts";
 import { easeOut, resultsDone, resultsReveal, type ResultsStage } from "../game/presentation.ts";
-import { doubleCoinsGoalLabel, nextCab, nextCabLine } from "../game/nextCab.ts";
+import {
+  doubleCoinsGoalLabel,
+  nextCab,
+  nextCabLine,
+  podiumBoostGoalLabel,
+} from "../game/nextCab.ts";
 import { resultsPassportLine, type ShiftPassport } from "../game/passportCopy.ts";
 import { platform } from "../platform/index.ts";
 import { shiftPayoutLines, type Payout } from "../game/wallet.ts";
@@ -61,6 +72,7 @@ export interface ResultsTestDrive {
 
 export interface ResultsExtras {
   doubleCoins?: () => Promise<DoubleCoinsOutcome>;
+  podiumBoost?: () => Promise<PodiumBoostOutcome>;
   testDrive?: ResultsTestDrive;
   challenges?: Promise<ChallengesResponse | undefined>;
 }
@@ -268,27 +280,46 @@ export function resultsView(
       );
     });
   }
-  const doubleLabel = doubleCoinsGoalLabel(payout.total, results.shop.balance, results.shop.owned);
-  const double =
-    extras.doubleCoins &&
-    doubleCoinsButton(doubleLabel, extras.doubleCoins, (outcome) => {
-      if (disposed) return;
-      primary?.focus();
-      if (outcome.kind !== "claimed") {
-        setText(notice, doubleCoinsNotice(outcome));
-        return;
-      }
-      const doubled = shiftPayoutLines(results.walletEarned, results.payout, {
-        ...bonusExtras,
-        adBonus: payout.total,
-      });
-      wallet.replaceChildren(...walletLines(doubled));
-      showNextCab(outcome.wallet);
-      setText(
-        notice,
-        `Coins doubled! Total ${formatCoins(doubled.total)}. Balance ${formatCoins(outcome.wallet)}.`,
-      );
+  const doubleLabel = extras.podiumBoost
+    ? podiumBoostGoalLabel(payout.total, results.shop.balance, results.shop.owned)
+    : doubleCoinsGoalLabel(payout.total, results.shop.balance, results.shop.owned);
+  const applyDoubleCoins = (walletBalance: number) => {
+    const doubled = shiftPayoutLines(results.walletEarned, results.payout, {
+      ...bonusExtras,
+      adBonus: payout.total,
     });
+    wallet.replaceChildren(...walletLines(doubled));
+    showNextCab(walletBalance);
+    return doubled;
+  };
+  const double = extras.podiumBoost
+    ? rewardCoinsButton(doubleLabel, extras.podiumBoost, (outcome) => {
+        if (disposed) return;
+        primary?.focus();
+        if (outcome.kind !== "claimed") {
+          setText(notice, podiumBoostNotice(outcome));
+          return;
+        }
+        applyDoubleCoins(outcome.wallet);
+        setText(
+          notice,
+          `Coins doubled & Charged Start ready! Next round: 2× Coins + ${ITEMS[outcome.startItem].name}. Balance ${formatCoins(outcome.wallet)}.`,
+        );
+      })
+    : extras.doubleCoins &&
+      rewardCoinsButton(doubleLabel, extras.doubleCoins, (outcome) => {
+        if (disposed) return;
+        primary?.focus();
+        if (outcome.kind !== "claimed") {
+          setText(notice, doubleCoinsNotice(outcome));
+          return;
+        }
+        const doubled = applyDoubleCoins(outcome.wallet);
+        setText(
+          notice,
+          `Coins doubled! Total ${formatCoins(doubled.total)}. Balance ${formatCoins(outcome.wallet)}.`,
+        );
+      });
   const testDriveBtn =
     extras.testDrive &&
     !results.testDrive &&
@@ -341,7 +372,7 @@ export function resultsView(
     double,
     testDriveBtn,
     ...rest,
-    (extras.doubleCoins || extras.testDrive) && notice,
+    (extras.podiumBoost || extras.doubleCoins || extras.testDrive) && notice,
   );
 
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -400,10 +431,10 @@ export function resultsView(
   };
 }
 
-function doubleCoinsButton(
+function rewardCoinsButton<T>(
   label: string,
-  watch: () => Promise<DoubleCoinsOutcome>,
-  done: (outcome: DoubleCoinsOutcome) => void,
+  watch: () => Promise<T>,
+  done: (outcome: T) => void,
 ): HTMLButtonElement {
   const button = el(
     "button",

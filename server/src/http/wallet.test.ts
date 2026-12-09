@@ -1,4 +1,4 @@
-import { emptyShiftStats } from "@taxiworld/shared";
+import { PODIUM_BOOST, emptyShiftStats } from "@taxiworld/shared";
 import type { FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { WalletRepository } from "../db/wallet.ts";
@@ -207,5 +207,54 @@ describe("rewarded ad perks routes", () => {
       headers: { authorization: `Bearer ${token}` },
     });
     expect(perks.json()).toEqual({ coinBoostShifts: 2, testDriveCar: null });
+  });
+});
+
+describe("POST /api/wallet/podium-boost", () => {
+  function podium(token: string | null, payload: unknown) {
+    return app.inject({
+      method: "POST",
+      url: "/api/wallet/podium-boost",
+      payload: payload as object,
+      ...(token && { headers: { authorization: `Bearer ${token}` } }),
+    });
+  }
+
+  it("requires a session and validates the claim", async () => {
+    expect((await podium(null, { bonus: "abc" })).statusCode).toBe(401);
+    const { token } = await registerUser(app);
+    expect((await podium(token, { bonus: 42 })).statusCode).toBe(400);
+    expect((await podium(token, { bonus: "missing" })).statusCode).toBe(404);
+  });
+
+  it("credits double coins, arms 1 coin boost + rare start item, and consumes token once", async () => {
+    const owner = await registerUser(app);
+    const thief = await registerUser(app, "sly_fox");
+    const bonus = issue(shift(owner.user.id));
+
+    expect((await podium(thief.token, { bonus })).statusCode).toBe(404);
+    expect(await walletOf(thief.token)).toBe(0);
+
+    const response = await podium(owner.token, { bonus });
+    expect(response.statusCode).toBe(200);
+    const body = response.json();
+    expect(body.wallet).toBe(13);
+    expect(body.shiftsLeft).toBe(PODIUM_BOOST.coinBoostShifts);
+    expect(PODIUM_BOOST.startingItems).toContain(body.startItem);
+    expect(await walletOf(owner.token)).toBe(13);
+
+    const perks = await app.inject({
+      url: "/api/wallet/perks",
+      headers: { authorization: `Bearer ${owner.token}` },
+    });
+    expect(perks.json()).toEqual({
+      coinBoostShifts: PODIUM_BOOST.coinBoostShifts,
+      testDriveCar: null,
+      startItem: body.startItem,
+    });
+
+    expect((await podium(owner.token, { bonus })).statusCode).toBe(404);
+    expect((await claim(owner.token, { bonus })).statusCode).toBe(404);
+    expect(await walletOf(owner.token)).toBe(13);
   });
 });

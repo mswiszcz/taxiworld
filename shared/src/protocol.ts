@@ -621,6 +621,7 @@ export interface WelcomeMessage {
   ads: AdAssignment[];
   passport: StampView[] | null;
   hotDrop?: boolean;
+  chargedStart?: ItemId;
 }
 
 export interface PartyMemberView {

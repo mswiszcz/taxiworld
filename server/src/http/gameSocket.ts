@@ -221,16 +221,25 @@ class GameConnection implements HostClient {
       this.lost("unavailable");
       return;
     }
-    const world = await this.deps.lobby.join(city, day, profile, this);
+    const startItem = (await this.deps.adPerks?.consumeStartItem(profile.id)) ?? null;
+    if (this.phase !== "authenticating") {
+      if (startItem) void this.deps.adPerks?.grantStartItem(profile.id, startItem);
+      return;
+    }
+    const baseProfile: CabProfile = { ...profile, startItem: undefined };
+    const joinProfile: CabProfile = startItem ? { ...baseProfile, startItem } : baseProfile;
+    const world = await this.deps.lobby.join(city, day, joinProfile, this);
     if (this.phase !== "authenticating") {
       world?.disconnect(profile.id);
+      if (startItem && !world) void this.deps.adPerks?.grantStartItem(profile.id, startItem);
       return;
     }
     if (!world) {
+      if (startItem) void this.deps.adPerks?.grantStartItem(profile.id, startItem);
       this.lost("unavailable");
       return;
     }
-    this.publicJoin = { city, day, profile };
+    this.publicJoin = { city, day, profile: baseProfile };
     this.world = world;
     this.phase = "playing";
   }
@@ -241,21 +250,27 @@ class GameConnection implements HostClient {
     const userId = this.userId;
     if (!joined || !oldWorld || !userId || this.requeueing || this.phase !== "playing") return;
     this.requeueing = true;
+    let startItem: Awaited<ReturnType<AdPerksStore["consumeStartItem"]>> = null;
+    let handedToNextWorld = false;
     try {
-      const [{ rep }, passport, coinBoostShifts] = await Promise.all([
+      const [{ rep }, passport, coinBoostShifts, consumedItem] = await Promise.all([
         this.deps.loadouts.load(userId, joined.profile.car),
         this.loadPassport(userId, joined.city),
         this.deps.adPerks ? this.deps.adPerks.getCoinBoost(userId) : 0,
+        this.deps.adPerks ? this.deps.adPerks.consumeStartItem(userId) : null,
       ]);
+      startItem = consumedItem;
       if (this.phase !== "playing") return;
-      const nextProfile: CabProfile = {
+      const baseProfile: CabProfile = {
         ...joined.profile,
         firstShiftEligible: false,
         coinBoostShifts,
+        startItem: undefined,
         ...(rep !== undefined && { rep }),
         ...(passport !== null && { passport }),
       };
-      this.publicJoin = { ...joined, profile: nextProfile };
+      const nextProfile: CabProfile = startItem ? { ...baseProfile, startItem } : baseProfile;
+      this.publicJoin = { ...joined, profile: baseProfile };
       oldWorld.disconnect(userId);
       const nextWorld = await this.deps.lobby.join(
         joined.city,
@@ -264,6 +279,7 @@ class GameConnection implements HostClient {
         this,
         oldWorld.id,
       );
+      handedToNextWorld = nextWorld !== null;
       if (this.phase !== "playing") {
         nextWorld?.disconnect(userId);
         return;
@@ -276,6 +292,9 @@ class GameConnection implements HostClient {
     } catch (error) {
       this.log.error({ err: error, userId }, "public wave requeue failed");
     } finally {
+      if (startItem && !handedToNextWorld) {
+        void this.deps.adPerks?.grantStartItem(userId, startItem);
+      }
       this.requeueing = false;
     }
   }

@@ -98,6 +98,8 @@ export class World {
       !this.options.party &&
       !resumed &&
       this.simulation.roundElapsed >= PUBLIC_ROUND.hotDropThresholdSeconds;
+    const chargedStart =
+      !this.options.party && !resumed && profile.startItem ? profile.startItem : undefined;
     this.clients.set(profile.id, client);
     this.loaded.delete(profile.id);
     client.send({
@@ -115,6 +117,7 @@ export class World {
       ads: this.ads,
       passport: cab.passport && stampViews(cab.passport),
       ...(hotDrop && { hotDrop: true }),
+      ...(chargedStart && { chargedStart }),
     });
   }
 

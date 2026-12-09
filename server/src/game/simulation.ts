@@ -449,6 +449,9 @@ export class Simulation implements ItemContext {
       this.placeApart(cab);
     } else {
       this.beginShift(cab, Math.max(0, this.roundEnd - this.now));
+      if (!profile.bot && profile.startItem) {
+        cab.item = profile.startItem;
+      }
       if (
         !profile.bot &&
         this.now >= PUBLIC_ROUND.hotDropThresholdSeconds &&

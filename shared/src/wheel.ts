@@ -1,3 +1,4 @@
+import type { ItemId } from "./constants.ts";
 import type { CosmeticId } from "./cosmetics.ts";
 import type { CarId } from "./roster.ts";
 import type { ShopState } from "./shopApi.ts";
@@ -57,4 +58,5 @@ export interface WheelSpinResponse {
 export interface AdPerksState {
   coinBoostShifts: number;
   testDriveCar: CarId | null;
+  startItem?: ItemId;
 }

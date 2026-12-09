@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { CARS } from "@taxiworld/shared";
-import { doubleCoinsGoalLabel, nextCab, nextCabLine, resultsBalance } from "./nextCab.ts";
+import {
+  doubleCoinsGoalLabel,
+  nextCab,
+  nextCabLine,
+  podiumBoostGoalLabel,
+  resultsBalance,
+} from "./nextCab.ts";
 
 describe("nextCab", () => {
   it("picks the cheapest cab not owned", () => {
@@ -90,5 +96,21 @@ describe("doubleCoinsGoalLabel", () => {
 
   it("uses the plain label when still short after doubling", () => {
     expect(doubleCoinsGoalLabel(20, 0, new Set())).toBe("Double coins (+20)");
+  });
+});
+
+describe("podiumBoostGoalLabel", () => {
+  it("anchors to the next cab unlock when doubling reaches the price", () => {
+    const short = 30;
+    const balance = CARS.float.price - short;
+    expect(podiumBoostGoalLabel(40, balance, new Set())).toBe(
+      `Double coins (+40) + Charged Start · Unlocks ${CARS.float.name}!`,
+    );
+  });
+
+  it("promotes 2x next round and rare power when still short", () => {
+    expect(podiumBoostGoalLabel(20, 0, new Set())).toBe(
+      "Double coins (+20) + 2× Next Round & Rare Power",
+    );
   });
 });

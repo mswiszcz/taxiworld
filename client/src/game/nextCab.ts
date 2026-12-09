@@ -36,6 +36,18 @@ export function doubleCoinsGoalLabel(
   return `Double coins (+${amount})`;
 }
 
+export function podiumBoostGoalLabel(
+  amount: number,
+  balance: number,
+  owned: ReadonlySet<string>,
+): string {
+  const next = nextCab(balance, owned);
+  if (next && next.short > 0 && next.short <= amount) {
+    return `Double coins (+${amount}) + Charged Start · Unlocks ${next.name}!`;
+  }
+  return `Double coins (+${amount}) + 2× Next Round & Rare Power`;
+}
+
 export function resultsBalance(
   start: number,
   shift: {

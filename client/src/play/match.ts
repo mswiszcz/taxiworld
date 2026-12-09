@@ -42,7 +42,7 @@ import {
   type ShopState,
   type WelcomeMessage,
 } from "@taxiworld/shared";
-import { claimAdBonus, claimAdTestDrive, fetchChallenges, postFirstDrive } from "../app/api.ts";
+import { claimAdTestDrive, claimPodiumBoost, fetchChallenges, postFirstDrive } from "../app/api.ts";
 import {
   addPendingNewPassenger,
   consumePendingNewPassenger,
@@ -66,7 +66,7 @@ import type { CabLook } from "../game/cabLook.ts";
 import { loadView, nextView, saveView, VIEW_LABELS, type CameraView } from "../game/cameraView.ts";
 import { ratingWindow } from "../game/fare.ts";
 import { dialMaxMph, toMph } from "../game/dial.ts";
-import { claimableBonus, doubleCoins } from "../game/doubleCoins.ts";
+import { claimableBonus, podiumBoost } from "../game/doubleCoins.ts";
 import { FirstDrive } from "../game/firstDrive.ts";
 import {
   formatCoins,
@@ -289,6 +289,7 @@ export class Match {
   private status: ConnectionStatus = { kind: "connecting" };
   private disposed = false;
   private resultsDue = false;
+  private watchedPodiumAd = false;
   private rushAnnounced = false;
   private lastStreakTier: CabTier = "plain";
   private passengerIntroContinue: (() => void) | undefined;
@@ -680,12 +681,22 @@ export class Match {
     if (message.resumed) return;
     this.hud?.modal.close();
     this.hud?.dispose();
+    this.watchedPodiumAd = false;
     this.shiftFresh = 0;
     this.shiftGold = 0;
     this.shiftCoins = 0;
     this.rushAnnounced = false;
     this.lastStreakTier = "plain";
-    if (message.hotDrop) {
+    if (message.chargedStart) {
+      this.hud?.shout({
+        main: "CHARGED START!",
+        value: ITEMS[message.chargedStart].name.toUpperCase(),
+        tag: "2× COINS ACTIVE",
+        sub: message.hotDrop ? "HOT DROP FULL NITRO + RARE POWER!" : "2× COINS + RARE POWER READY!",
+        tone: "pickup",
+        durationMs: 2600,
+      });
+    } else if (message.hotDrop) {
       this.hud?.shout({
         main: "HOT DROP!",
         value: "FULL NITRO",
@@ -969,6 +980,7 @@ export class Match {
         this.setMusicScene("results");
         music.sting("timeUp");
         if (this.setup.party) return;
+        this.watchedPodiumAd = false;
         this.resultsDue = true;
         const results = () =>
           midgameThen("shiftEnd", () => {
@@ -1088,17 +1100,19 @@ export class Match {
     const portalBuild = import.meta.env.VITE_PLATFORM === "poki";
     if (!portalBuild) return { challenges };
     const claim = claimableBonus(event.bonus, platform.adsAvailable);
-    const doubleCoinsClaim = claim
-      ? () =>
-          doubleCoins(
-            () => adBreak(() => platform.rewarded()),
-            () =>
-              claimAdBonus(token, claim).then((response) => {
-                if (this.shop) this.shop.balance = response.wallet;
-                return response.wallet;
-              }),
-          )
-      : undefined;
+    const podiumBoostClaim =
+      claim && !this.setup.party
+        ? () =>
+            podiumBoost(
+              () => adBreak(() => platform.rewarded()),
+              () =>
+                claimPodiumBoost(token, claim).then((response) => {
+                  if (this.shop) this.shop.balance = response.wallet;
+                  this.watchedPodiumAd = true;
+                  return response;
+                }),
+            )
+        : undefined;
     const nextUnowned =
       platform.adsAvailable &&
       !event.testDrive &&
@@ -1116,6 +1130,7 @@ export class Match {
               if (!(await adBreak(() => platform.rewarded()))) return "unavailable";
               try {
                 await claimAdTestDrive(token, nextUnowned.car);
+                this.watchedPodiumAd = true;
                 this.callbacks.testDrive?.(nextUnowned.car);
                 return "started";
               } catch {
@@ -1124,7 +1139,7 @@ export class Match {
             },
           }
         : undefined;
-    return { challenges, doubleCoins: doubleCoinsClaim, testDrive };
+    return { challenges, podiumBoost: podiumBoostClaim, testDrive };
   }
 
   private setMusicScene(scene: MusicScene): void {
@@ -1314,9 +1329,15 @@ export class Match {
     this.shiftCoins = 0;
     this.rushAnnounced = false;
     this.lastStreakTier = "plain";
-    midgameThen("nextShift", () => {
+    const sendStart = () => {
       if (!this.disposed && !this.snapshot?.self.onShift) this.link?.send({ t: "startShift" });
-    });
+    };
+    if (this.watchedPodiumAd) {
+      this.watchedPodiumAd = false;
+      sendStart();
+      return;
+    }
+    midgameThen("nextShift", sendStart);
   }
 
   private releaseShiftShot(): void {
