@@ -32,8 +32,13 @@ import { FAR_BEYOND_FOG, FOG_NEAR, horizonFog } from "./sky.ts";
 import { hazeWalls } from "./fogTint.ts";
 import { SUN_DIRECTION, snapToShadowTexels } from "./shadowSnap.ts";
 import { setSkyReflection } from "./models/parts.ts";
+import type { StaticShadowFocus } from "./staticShadow.ts";
 
-const SHADOW_EXTENT: Record<QualityProfile["name"], number> = { desktop: 90, phone: 70, low: 70 };
+export const SHADOW_EXTENT: Record<QualityProfile["name"], number> = {
+  desktop: 90,
+  phone: 70,
+  low: 70,
+};
 const SHADOW_LEAD = 25;
 const SUN_DISTANCE = 200;
 const WARM_TIMEOUT_MS = 5000;
@@ -176,6 +181,8 @@ export class Stage {
   private timing: PassTiming = UNTIMED;
   private readonly ahead = new Vector3();
   private readonly focusPoint = new Vector3();
+  private staticShadow: StaticShadowFocus | undefined;
+  private bakeStaticShadow: (() => void) | undefined;
   private sky: Mesh<SphereGeometry, MeshBasicMaterial> | undefined;
   private environment: WebGLRenderTarget | undefined;
   private ownsEnvironment = false;
@@ -259,6 +266,12 @@ export class Stage {
     this.camera.updateProjectionMatrix();
   }
 
+  attachStaticShadow(shadow: StaticShadowFocus, bake?: () => void): void {
+    this.staticShadow = shadow;
+    this.bakeStaticShadow = bake;
+    shadow.updateFocus(this.focusPoint);
+  }
+
   focus(target: Vector3): void {
     this.camera.getWorldDirection(this.ahead).setY(0).normalize();
     this.focusPoint.copy(target).addScaledVector(this.ahead, SHADOW_LEAD);
@@ -269,6 +282,7 @@ export class Stage {
     );
     this.sun.target.position.copy(this.focusPoint);
     this.sun.position.copy(this.focusPoint).addScaledVector(SUN_DIRECTION, SUN_DISTANCE);
+    this.staticShadow?.updateFocus(this.focusPoint);
   }
 
   driveSpeedFeel(speedShare: number, boost: boolean, dt: number, reducedMotion: boolean): number {
@@ -304,6 +318,7 @@ export class Stage {
   }
 
   render(): void {
+    if (this.staticShadow?.needsBake) this.bakeStaticShadow?.();
     this.renderer.info.reset();
     this.sky?.position.copy(this.camera.position);
     if (this.post) this.post.render();

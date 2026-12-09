@@ -1,5 +1,6 @@
 import {
   BoxGeometry,
+  Color,
   Group,
   InstancedMesh,
   Matrix4,
@@ -35,6 +36,7 @@ import { FIXTURE_ATLAS, fixtureKit } from "./persona/testKit.ts";
 import { PROP_BODIES, PropGrid } from "./propHits.ts";
 import type { ScatterItem } from "./scatter.ts";
 import { ParkCrowd } from "./parkCrowd.ts";
+import type { CrowdQuality } from "./quality.ts";
 import { DrawnGround, RoadSink } from "./roadSink.ts";
 import { WorldView, type CabPose, type WorldViewFrame } from "./worldView.ts";
 
@@ -128,6 +130,7 @@ function view(
   streetItems: readonly ScatterItem[] = [],
   leashRate = 0,
   propBroken: (index: number) => boolean = () => false,
+  crowdQuality?: CrowdQuality,
 ): WorldView {
   const collision = new CollisionWorld(city);
   return new WorldView(
@@ -145,6 +148,7 @@ function view(
     city.areas,
     streetItems,
     propBroken,
+    crowdQuality,
   );
 }
 
@@ -227,6 +231,67 @@ describe("WorldView figure size", () => {
           expect.closeTo(FIGURE_SCALE),
         ]);
       }
+    });
+  });
+});
+
+function farContactShades(world: WorldView, nearDistance: number): number[] {
+  const shades: number[] = [];
+  const matrix = new Matrix4();
+  const at = new Vector3();
+  world.root.traverse((object) => {
+    if (!(object instanceof InstancedMesh) || Array.isArray(object.material)) return;
+    const material = object.material as MeshBasicMaterial;
+    if (
+      typeof material.customProgramCacheKey !== "function" ||
+      material.customProgramCacheKey() !== "contact-shadow"
+    )
+      return;
+    for (let i = 0; i < object.count; i++) {
+      object.getMatrixAt(i, matrix);
+      at.setFromMatrixPosition(matrix);
+      const distance = Math.hypot(at.x, -at.z);
+      if (distance > nearDistance && distance <= 40)
+        shades.push(object.getColorAt(i, new Color()).r);
+    }
+  });
+  return shades;
+}
+
+describe("WorldView crowd contact shadows", () => {
+  describe("when the crowd casts no shadow", () => {
+    it("grounds far pedestrians on low profiles", () => {
+      const world = view(CITY, NO_STREET_PROPS, [], 0, () => false, {
+        limit: 40,
+        nearDistance: 20,
+        castShadow: false,
+      });
+      world.update(frame({ own: cab }));
+      const shades = farContactShades(world, 20);
+      expect(shades.length).toBeGreaterThan(0);
+      expect(shades.some((shade) => shade > 1)).toBe(true);
+    });
+
+    it("grounds far pedestrians on phone profiles", () => {
+      const world = view(CITY, NO_STREET_PROPS, [], 0, () => false, {
+        limit: 75,
+        nearDistance: 30,
+        castShadow: false,
+      });
+      world.update(frame({ own: cab }));
+      expect(farContactShades(world, 30).length).toBeGreaterThan(0);
+    });
+  });
+
+  describe("when the crowd casts shadows", () => {
+    it("skips far pedestrians", () => {
+      const world = view(CITY, NO_STREET_PROPS, [], 0, () => false, {
+        limit: 40,
+        nearDistance: 20,
+        castShadow: true,
+      });
+      world.update(frame({ own: cab }));
+      expect(farContactShades(world, 20)).toEqual([]);
     });
   });
 });

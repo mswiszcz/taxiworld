@@ -10,7 +10,9 @@ import {
   type BufferGeometry,
   type Material,
   type Object3D,
+  type Scene,
   type Texture,
+  type WebGLRenderer,
 } from "three";
 import {
   decodeHeights,
@@ -91,6 +93,8 @@ import { buildTerrainGeometry, meshHeight, waterSurfaceLevel } from "./terrainGe
 import { hazardTexture } from "./textures.ts";
 import { setShoreUvs } from "./shoreField.ts";
 import { shoreTexture, toonWaterMaterial, waterNoiseTexture, type ToonWater } from "./toonWater.ts";
+import { SHADOW_EXTENT } from "./stage.ts";
+import { LOCAL_STATIC_EXTENT, STATIC_SHADOW_SIZE, StaticSunShadow } from "./staticShadow.ts";
 
 const TERRAIN_MARGIN = 900;
 export const EVENT_DRESSING = "event-dressing";
@@ -199,6 +203,8 @@ export class CityView {
   readonly streetLife: StreetLife;
   private readonly trims: StreetTrimView;
   private readonly ambience: Ambience;
+  readonly staticShadow: StaticSunShadow;
+  private readonly staticCasters = new Set<Object3D>();
 
   constructor(
     city: CityData,
@@ -225,6 +231,12 @@ export class CityView {
     const { pack, ownsAssets = true } = options;
     const settings = CITY_QUALITY[quality.name];
     const shadows = quality.shadowMapSize > 0;
+    this.staticShadow = new StaticSunShadow(
+      city.bounds,
+      STATIC_SHADOW_SIZE[quality.name],
+      quality.shadowMapSize > 0 ? SHADOW_EXTENT[quality.name] : 0,
+      quality.shadowMapSize > 0 ? 0 : LOCAL_STATIC_EXTENT,
+    );
     const heights = decodeHeights(city.terrain.heights);
     const grid = city.terrain;
     const waterLevels = new WeakMap<readonly Vec2[], number>();
@@ -285,10 +297,11 @@ export class CityView {
     ) => {
       const prebuilt = pack?.batches[name];
       if (prebuilt) {
-        this.addPreBatched(prebuilt, material, shadowOpts, renderOrder);
+        return this.addPreBatched(prebuilt, material, shadowOpts, renderOrder);
       } else if (procedural) {
-        this.addChunked(procedural, material, shadowOpts, renderOrder);
+        return this.addChunked(procedural, material, shadowOpts, renderOrder);
       }
+      return undefined;
     };
 
     const terrainMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 1 });
@@ -321,7 +334,9 @@ export class CityView {
           setHaze(built, city.bounds, settings.outskirts);
           return built;
         })();
-    mountBatch("terrain", terrain, hazed(terrainMaterial), { cast: false, receive: true });
+    const hazedTerrainMaterial = hazed(terrainMaterial);
+    this.staticShadow.apply(hazedTerrainMaterial);
+    mountBatch("terrain", terrain, hazedTerrainMaterial, { cast: false, receive: true });
 
     const occlusion = pack
       ? undefined
@@ -357,16 +372,18 @@ export class CityView {
     const facadeDetail =
       quality.name === "desktop" ? "full" : quality.name === "phone" ? "medium" : "low";
     const buildingMaterial = facadeMaterial(facadeTextures, { detail: facadeDetail });
+    this.staticShadow.apply(buildingMaterial);
     if (pack) {
       for (const { minX, minY, minZ, scale, geometry: chunk } of pack.buildingChunks) {
         const mesh = this.add(chunk, buildingMaterial, { cast: shadows, receive: true });
         mesh.position.set(minX, minY, minZ);
         mesh.scale.setScalar(scale);
         mesh.updateMatrix();
+        this.staticCasters.add(mesh);
       }
     } else {
       for (const chunk of geometry!.buildingChunks) {
-        this.add(chunk, buildingMaterial, { cast: shadows, receive: true });
+        this.staticCasters.add(this.add(chunk, buildingMaterial, { cast: shadows, receive: true }));
       }
     }
 
@@ -380,6 +397,7 @@ export class CityView {
         polygonOffsetUnits: -2,
       });
       applyGroundDetail(areaMaterial, groundSurfaces, { roadMask });
+      this.staticShadow.apply(areaMaterial);
       mountBatch(
         "areas",
         geometry?.areas,
@@ -406,6 +424,7 @@ export class CityView {
         polygonOffsetUnits: -2,
       });
       applyGroundDetail(paving, groundSurfaces);
+      this.staticShadow.apply(paving);
       mountBatch("bankPaving", geometry?.bankPaving, paving, { cast: false, receive: true });
     }
     if (pack?.batches.banks || geometry?.banks) {
@@ -415,6 +434,7 @@ export class CityView {
         side: DoubleSide,
       });
       applyGroundDetail(bankMaterial, groundSurfaces, { triplanar: true, stoneCourses: true });
+      this.staticShadow.apply(bankMaterial);
       mountBatch("banks", geometry?.banks, bankMaterial, { cast: false, receive: true });
     }
 
@@ -428,6 +448,7 @@ export class CityView {
         polygonOffsetUnits: -4,
       });
       applyGroundDetail(roadMaterial, groundSurfaces, { roadMask, underRoad: "footways" });
+      this.staticShadow.apply(roadMaterial);
       mountBatch(
         "roads",
         geometry?.roads,
@@ -437,19 +458,21 @@ export class CityView {
       );
     }
     if (pack?.batches.markings || geometry?.markings) {
+      const markingsMaterial = new MeshStandardMaterial({
+        map: decalAtlas,
+        alphaTest: 0.5,
+        vertexColors: true,
+        roughness: 0.7,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -4,
+        polygonOffsetUnits: -8,
+      });
+      this.staticShadow.apply(markingsMaterial);
       mountBatch(
         "markings",
         geometry?.markings,
-        new MeshStandardMaterial({
-          map: decalAtlas,
-          alphaTest: 0.5,
-          vertexColors: true,
-          roughness: 0.7,
-          depthWrite: false,
-          polygonOffset: true,
-          polygonOffsetFactor: -4,
-          polygonOffsetUnits: -8,
-        }),
+        markingsMaterial,
         { cast: false, receive: true },
         GROUND_LAYERS.markings,
       );
@@ -457,7 +480,12 @@ export class CityView {
     if (pack?.batches.bridges || geometry?.bridges) {
       const bridgeMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
       applyGroundDetail(bridgeMaterial, groundSurfaces, { triplanar: true });
-      mountBatch("bridges", geometry?.bridges, bridgeMaterial, { cast: shadows, receive: true });
+      this.staticShadow.apply(bridgeMaterial);
+      const bridges = mountBatch("bridges", geometry?.bridges, bridgeMaterial, {
+        cast: shadows,
+        receive: true,
+      });
+      if (bridges) this.staticCasters.add(bridges);
     }
 
     const waterMaterial = this.water.material;
@@ -475,6 +503,7 @@ export class CityView {
     if (pack) {
       if (pack.outskirtsChunks.length > 0) {
         const hazeMaterial = facadeMaterial(facadeTextures, { hazed: true, detail: facadeDetail });
+        this.staticShadow.apply(hazeMaterial);
         for (const { minX, minY, minZ, scale, geometry: chunk } of pack.outskirtsChunks) {
           const mesh = this.add(chunk, hazeMaterial, { cast: false, receive: false });
           mesh.position.set(minX, minY, minZ);
@@ -492,6 +521,7 @@ export class CityView {
       if (outskirts) {
         setHaze(outskirts, city.bounds, settings.outskirts);
         const hazeMaterial = facadeMaterial(facadeTextures, { hazed: true, detail: facadeDetail });
+        this.staticShadow.apply(hazeMaterial);
         this.add(outskirts, hazeMaterial, { cast: false, receive: false });
       }
     }
@@ -500,14 +530,15 @@ export class CityView {
     if (rampsMesh) {
       const hazard = hazardTexture();
       this.owned.push(hazard);
-      this.add(
-        rampsMesh,
-        [
-          new MeshStandardMaterial({ map: hazard, roughness: 0.6, side: DoubleSide }),
-          new MeshStandardMaterial({ color: "#383E4C", roughness: 0.65, side: DoubleSide }),
-        ],
-        { cast: shadows, receive: true },
-      );
+      const rampA = new MeshStandardMaterial({ map: hazard, roughness: 0.6, side: DoubleSide });
+      const rampB = new MeshStandardMaterial({
+        color: "#383E4C",
+        roughness: 0.65,
+        side: DoubleSide,
+      });
+      this.staticShadow.apply(rampA);
+      this.staticShadow.apply(rampB);
+      this.add(rampsMesh, [rampA, rampB], { cast: shadows, receive: true });
     }
 
     this.landmarks = new LandmarkView(
@@ -521,6 +552,7 @@ export class CityView {
       { ownsGeometries: ownsAssets },
     );
     this.root.add(this.landmarks.root);
+    this.staticCasters.add(this.landmarks.root);
 
     const shut = new ShutZones(events);
     const streetGround = { height: 0, gx: 0, gy: 0 };
@@ -653,6 +685,26 @@ export class CityView {
     this.root.add(this.shortcuts.root);
   }
 
+  bakeStaticShadows(renderer: WebGLRenderer, scene: Scene): void {
+    if (renderer.getContext().isContextLost()) return;
+    const savedSceneVisible = new Map<Object3D, boolean>();
+    for (const child of scene.children) {
+      savedSceneVisible.set(child, child.visible);
+      child.visible = child === this.root;
+    }
+    const savedRootVisible = new Map<Object3D, boolean>();
+    for (const child of this.root.children) {
+      savedRootVisible.set(child, child.visible);
+      child.visible = this.staticCasters.has(child);
+    }
+    try {
+      this.staticShadow.bake(renderer, scene);
+    } finally {
+      for (const [child, visible] of savedSceneVisible) child.visible = visible;
+      for (const [child, visible] of savedRootVisible) child.visible = visible;
+    }
+  }
+
   setPropBroken(index: number, broken: boolean): void {
     const slotId = propAdSlot(index);
     if (slotId !== undefined) {
@@ -672,6 +724,7 @@ export class CityView {
   }
 
   dispose(): void {
+    this.staticShadow.dispose();
     for (const resource of this.owned) resource.dispose();
     this.landmarks.dispose();
     this.streetLife.dispose();
@@ -778,11 +831,12 @@ export class CityView {
     material: Material,
     shadows: { cast: boolean; receive: boolean },
     renderOrder = 0,
-  ): void {
+  ): BatchedMesh {
     const batch = batchByChunk(geometry, material);
     geometry.dispose();
     this.place(batch, shadows, renderOrder);
     this.owned.push(batch, material);
+    return batch;
   }
 
   private addPreBatched(
@@ -790,10 +844,11 @@ export class CityView {
     material: Material,
     shadows: { cast: boolean; receive: boolean },
     renderOrder = 0,
-  ): void {
+  ): BatchedMesh {
     const batch = buildBatchedLayer(chunks, material);
     this.place(batch, shadows, renderOrder);
     this.owned.push(batch, material);
+    return batch;
   }
 
   private place(

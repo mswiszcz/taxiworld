@@ -103,7 +103,7 @@ export class ContactShadows {
     this.eye = eye;
   }
 
-  push(x: number, y: number, z: number, heading: number, footprint: Footprint): void {
+  push(x: number, y: number, z: number, heading: number, footprint: Footprint, strength = 1): void {
     const ground = this.world.at(x, y, z + 0.5, this.ground);
     const blob = blobFade(z - ground.height, this.distanceTo(x, y, z));
     if (!blob) return;
@@ -117,7 +117,10 @@ export class ContactShadows {
       footprint.width * SPREAD * blob.shrink,
     );
     this.matrix.compose(this.position, this.tilt.multiply(this.yaw), this.scale);
-    this.layer.pushMatrix(this.matrix, this.tint.setScalar(blob.strength));
+    this.layer.pushMatrix(
+      this.matrix,
+      this.tint.setScalar(Math.min(1.5, Math.max(0, blob.strength * strength))),
+    );
   }
 
   end(): void {

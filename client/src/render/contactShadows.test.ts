@@ -1,4 +1,4 @@
-import { Group, InstancedMesh, Matrix4, Vector3 } from "three";
+import { Color, Group, InstancedMesh, Matrix4, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import type { CollisionWorld } from "@taxiworld/shared";
 import { ContactShadows, blobFade } from "./contactShadows.ts";
@@ -21,6 +21,10 @@ function shadows(world: CollisionWorld): { blobs: ContactShadows; mesh: () => In
 
 function instance(mesh: InstancedMesh, index = 0): Matrix4 {
   return mesh.getMatrixAt(index, new Matrix4());
+}
+
+function instanceShade(mesh: InstancedMesh, index = 0): number {
+  return mesh.getColorAt(index, new Color()).r;
 }
 
 describe("blobFade", () => {
@@ -124,6 +128,39 @@ describe("ContactShadows", () => {
       blobs.push(0, 0, 9, 0, FOOTPRINT);
       blobs.end();
       expect(mesh().count).toBe(0);
+    });
+  });
+
+  describe("with a custom strength", () => {
+    it("scales the shade without changing the default", () => {
+      const { blobs, mesh } = shadows(worldWith(0));
+      blobs.begin();
+      blobs.push(0, 0, 0, 0, FOOTPRINT);
+      blobs.push(0, 0, 0, 0, FOOTPRINT, 1.15);
+      blobs.push(0, 0, 0, 0, FOOTPRINT, 0.5);
+      blobs.end();
+      expect(instanceShade(mesh(), 0)).toBeCloseTo(1);
+      expect(instanceShade(mesh(), 1)).toBeCloseTo(1.15);
+      expect(instanceShade(mesh(), 2)).toBeCloseTo(0.5);
+    });
+
+    it("scales the airborne fade too", () => {
+      const { blobs, mesh } = shadows(worldWith(0));
+      blobs.begin();
+      blobs.push(0, 0, 3, 0, FOOTPRINT);
+      blobs.push(0, 0, 3, 0, FOOTPRINT, 1.15);
+      blobs.end();
+      expect(instanceShade(mesh(), 1)).toBeCloseTo(instanceShade(mesh(), 0) * 1.15);
+    });
+
+    it("clamps the scaled shade", () => {
+      const { blobs, mesh } = shadows(worldWith(0));
+      blobs.begin();
+      blobs.push(0, 0, 0, 0, FOOTPRINT, 99);
+      blobs.push(0, 0, 0, 0, FOOTPRINT, -1);
+      blobs.end();
+      expect(instanceShade(mesh(), 0)).toBeCloseTo(1.5);
+      expect(instanceShade(mesh(), 1)).toBeCloseTo(0);
     });
   });
 

@@ -1,0 +1,330 @@
+import {
+  Color,
+  Matrix4,
+  MeshDepthMaterial,
+  NearestFilter,
+  OrthographicCamera,
+  RGBADepthPacking,
+  RGBAFormat,
+  Scene,
+  UnsignedByteType,
+  Vector2,
+  Vector3,
+  WebGLRenderTarget,
+  type MeshStandardMaterial,
+  type WebGLRenderer,
+  type WebGLProgramParametersWithUniforms,
+} from "three";
+import { SUN_DIRECTION, snapToShadowTexels } from "./shadowSnap.ts";
+import type { QualityProfile } from "./quality.ts";
+
+export const STATIC_SHADOW_SIZE: Record<QualityProfile["name"], number> = {
+  desktop: 2048,
+  phone: 1024,
+  low: 1024,
+};
+export const LOCAL_STATIC_EXTENT = 80;
+export const LOCAL_REBAKE_DISTANCE = 32;
+const LOCAL_CAMERA_DISTANCE = 260;
+
+export interface StaticShadowFocus {
+  readonly needsBake: boolean;
+  updateFocus(point: Vector3): void;
+}
+
+const RIGHT = new Vector3(0, 1, 0).cross(SUN_DIRECTION).normalize();
+const UP = SUN_DIRECTION.clone().cross(RIGHT).normalize();
+const HEIGHT_MIN = -40;
+const HEIGHT_MAX = 160;
+const FRUSTUM_MARGIN = 50;
+const SUN_DIR_GLSL = `vec3(${SUN_DIRECTION.x.toFixed(6)}, ${SUN_DIRECTION.y.toFixed(6)}, ${SUN_DIRECTION.z.toFixed(6)})`;
+const RIGHT_GLSL = `vec3(${RIGHT.x.toFixed(6)}, ${RIGHT.y.toFixed(6)}, ${RIGHT.z.toFixed(6)})`;
+const UP_GLSL = `vec3(${UP.x.toFixed(6)}, ${UP.y.toFixed(6)}, ${UP.z.toFixed(6)})`;
+
+interface StaticShadowUniforms {
+  uStaticShadowMap: { value: WebGLRenderTarget["texture"] };
+  uStaticShadowMatrix: { value: Matrix4 };
+  uStaticShadowTexel: { value: Vector2 };
+  uStaticShadowCenter: { value: Vector3 };
+  uStaticShadowDynamicExtent: { value: number };
+  uStaticShadowActive: { value: number };
+  uStaticShadowBias: { value: Vector3 };
+}
+
+const BIAS_MATRIX = new Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+
+function requireInclude(source: string, include: string, stage: string): void {
+  if (!source.includes(include)) {
+    throw new Error(
+      `StaticSunShadow: ${stage} shader is missing ${include}; the standard material shader changed`,
+    );
+  }
+}
+
+export class StaticSunShadow implements StaticShadowFocus {
+  readonly target: WebGLRenderTarget;
+  readonly camera: OrthographicCamera;
+  readonly depthMaterial = new MeshDepthMaterial({ depthPacking: RGBADepthPacking });
+  readonly uniforms: StaticShadowUniforms;
+  private readonly localExtent: number;
+  private readonly size: number;
+  private readonly pendingCenter = new Vector3();
+  private readonly bakedCenter = new Vector3();
+  private hasBaked = false;
+  needsBake = false;
+
+  constructor(
+    bounds: { minX: number; maxX: number; minY: number; maxY: number },
+    size: number,
+    dynamicExtent: number,
+    localExtent = 0,
+  ) {
+    this.localExtent = localExtent;
+    this.size = size;
+    this.target = new WebGLRenderTarget(size, size, {
+      format: RGBAFormat,
+      type: UnsignedByteType,
+      minFilter: NearestFilter,
+      magFilter: NearestFilter,
+      depthBuffer: true,
+      generateMipmaps: false,
+    });
+
+    if (localExtent > 0) {
+      this.camera = new OrthographicCamera(
+        -localExtent,
+        localExtent,
+        localExtent,
+        -localExtent,
+        1,
+        LOCAL_CAMERA_DISTANCE * 2,
+      );
+      this.camera.up.copy(UP);
+      this.pendingCenter.set((bounds.minX + bounds.maxX) / 2, 0, -(bounds.minY + bounds.maxY) / 2);
+      this.uniforms = {
+        uStaticShadowMap: { value: this.target.texture },
+        uStaticShadowMatrix: { value: new Matrix4() },
+        uStaticShadowTexel: { value: new Vector2(1 / size, 1 / size) },
+        uStaticShadowCenter: { value: new Vector3() },
+        uStaticShadowDynamicExtent: { value: dynamicExtent },
+        uStaticShadowActive: { value: 0 },
+        uStaticShadowBias: { value: new Vector3(0.16, 0.12, 0.0012) },
+      };
+      this.aimLocalCamera(this.pendingCenter);
+      return;
+    }
+
+    const corners: Vector3[] = [];
+    for (const x of [bounds.minX, bounds.maxX]) {
+      for (const y of [HEIGHT_MIN, HEIGHT_MAX]) {
+        for (const z of [-bounds.maxY, -bounds.minY]) {
+          corners.push(new Vector3(x, y, z));
+        }
+      }
+    }
+    const center = new Vector3();
+    for (const corner of corners) center.add(corner);
+    center.multiplyScalar(1 / corners.length);
+
+    let left = Infinity;
+    let right = -Infinity;
+    let bottom = Infinity;
+    let top = -Infinity;
+    let depthMin = Infinity;
+    let depthMax = -Infinity;
+    const relative = new Vector3();
+    for (const corner of corners) {
+      relative.copy(corner).sub(center);
+      const u = relative.dot(RIGHT);
+      const v = relative.dot(UP);
+      const d = relative.dot(SUN_DIRECTION);
+      left = Math.min(left, u);
+      right = Math.max(right, u);
+      bottom = Math.min(bottom, v);
+      top = Math.max(top, v);
+      depthMin = Math.min(depthMin, d);
+      depthMax = Math.max(depthMax, d);
+    }
+    const depthSpan = depthMax - depthMin;
+    const cameraDistance = depthSpan / 2 + FRUSTUM_MARGIN;
+    this.camera = new OrthographicCamera(
+      left,
+      right,
+      top,
+      bottom,
+      1,
+      depthSpan + FRUSTUM_MARGIN * 2,
+    );
+    this.camera.up.copy(UP);
+    this.camera.position.copy(center).addScaledVector(SUN_DIRECTION, cameraDistance);
+    this.camera.lookAt(center);
+    this.camera.updateMatrixWorld();
+    this.camera.updateProjectionMatrix();
+
+    const matrix = BIAS_MATRIX.clone()
+      .multiply(this.camera.projectionMatrix)
+      .multiply(this.camera.matrixWorldInverse);
+    this.uniforms = {
+      uStaticShadowMap: { value: this.target.texture },
+      uStaticShadowMatrix: { value: matrix },
+      uStaticShadowTexel: { value: new Vector2(1 / size, 1 / size) },
+      uStaticShadowCenter: { value: new Vector3() },
+      uStaticShadowDynamicExtent: { value: dynamicExtent },
+      uStaticShadowActive: { value: 0 },
+      uStaticShadowBias: { value: new Vector3(0.65, 0.35, 0.0018) },
+    };
+  }
+
+  private aimLocalCamera(center: Vector3): void {
+    const snapped = snapToShadowTexels(center.clone(), this.localExtent * 2, this.size);
+    this.camera.position.copy(snapped).addScaledVector(SUN_DIRECTION, LOCAL_CAMERA_DISTANCE);
+    this.camera.lookAt(snapped);
+    this.camera.updateMatrixWorld();
+    this.camera.updateProjectionMatrix();
+    this.uniforms.uStaticShadowMatrix.value
+      .copy(BIAS_MATRIX)
+      .multiply(this.camera.projectionMatrix)
+      .multiply(this.camera.matrixWorldInverse);
+  }
+
+  bake(renderer: WebGLRenderer, scene: Scene): void {
+    if (renderer.getContext().isContextLost()) return;
+    const savedTarget = renderer.getRenderTarget();
+    const savedColor = new Color();
+    renderer.getClearColor(savedColor);
+    const savedAlpha = renderer.getClearAlpha();
+    const savedOverride = scene.overrideMaterial;
+    try {
+      if (this.localExtent > 0) this.aimLocalCamera(this.pendingCenter);
+      scene.overrideMaterial = this.depthMaterial;
+      renderer.setRenderTarget(this.target);
+      renderer.setClearColor(0xffffff, 1.0);
+      renderer.render(scene, this.camera);
+      this.uniforms.uStaticShadowActive.value = 1;
+      if (this.localExtent > 0) this.bakedCenter.copy(this.pendingCenter);
+      this.hasBaked = true;
+      this.needsBake = false;
+    } finally {
+      scene.overrideMaterial = savedOverride;
+      renderer.setRenderTarget(savedTarget);
+      renderer.setClearColor(savedColor, savedAlpha);
+    }
+  }
+
+  apply(material: MeshStandardMaterial): void {
+    const prevCompile = material.onBeforeCompile;
+    const prevKey = material.customProgramCacheKey;
+    material.customProgramCacheKey = () => `${prevKey ? prevKey.call(material) : ""}|static-shadow`;
+    material.onBeforeCompile = (
+      shader: WebGLProgramParametersWithUniforms,
+      renderer: WebGLRenderer,
+    ) => {
+      prevCompile.call(material, shader, renderer);
+      shader.uniforms.uStaticShadowMap = this.uniforms.uStaticShadowMap;
+      shader.uniforms.uStaticShadowMatrix = this.uniforms.uStaticShadowMatrix;
+      shader.uniforms.uStaticShadowTexel = this.uniforms.uStaticShadowTexel;
+      shader.uniforms.uStaticShadowCenter = this.uniforms.uStaticShadowCenter;
+      shader.uniforms.uStaticShadowDynamicExtent = this.uniforms.uStaticShadowDynamicExtent;
+      shader.uniforms.uStaticShadowActive = this.uniforms.uStaticShadowActive;
+      shader.uniforms.uStaticShadowBias = this.uniforms.uStaticShadowBias;
+
+      requireInclude(shader.vertexShader, "#include <common>", "vertex");
+      requireInclude(shader.vertexShader, "#include <project_vertex>", "vertex");
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          "#include <common>",
+          "#include <common>\nvarying vec3 vStaticWorldPos;\nvarying vec3 vStaticWorldNormal;",
+        )
+        .replace(
+          "#include <project_vertex>",
+          `vec4 staticWp = vec4(transformed, 1.0);
+vec3 staticWn = objectNormal;
+#ifdef USE_BATCHING
+  staticWp = batchingMatrix * staticWp;
+  staticWn = mat3(batchingMatrix) * staticWn;
+#endif
+#ifdef USE_INSTANCING
+  staticWp = instanceMatrix * staticWp;
+  staticWn = mat3(instanceMatrix) * staticWn;
+#endif
+vStaticWorldPos = (modelMatrix * staticWp).xyz;
+vStaticWorldNormal = normalize(mat3(modelMatrix) * staticWn + vec3(0.0, 1e-6, 0.0));
+#include <project_vertex>`,
+        );
+
+      requireInclude(shader.fragmentShader, "#include <common>", "fragment");
+      requireInclude(shader.fragmentShader, "#include <lights_fragment_end>", "fragment");
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          "#include <common>",
+          `#include <common>
+uniform sampler2D uStaticShadowMap;
+uniform mat4 uStaticShadowMatrix;
+uniform vec2 uStaticShadowTexel;
+uniform vec3 uStaticShadowCenter;
+uniform float uStaticShadowDynamicExtent;
+uniform float uStaticShadowActive;
+uniform vec3 uStaticShadowBias;
+varying vec3 vStaticWorldPos;
+varying vec3 vStaticWorldNormal;
+float unpackStaticShadowDepth(const in vec4 v) {
+  return dot(v, vec4(255.0 / 256.0, 255.0 / 65536.0, 255.0 / 16777216.0, 1.0 / 16777216.0));
+}
+float sampleStaticShadow(vec3 worldPos, vec3 worldNorm) {
+  vec3 sunDir = normalize(${SUN_DIR_GLSL});
+  vec3 offsetPos = worldPos + normalize(worldNorm) * uStaticShadowBias.x + sunDir * uStaticShadowBias.y;
+  vec4 coordVec = uStaticShadowMatrix * vec4(offsetPos, 1.0);
+  vec3 coord = coordVec.xyz / max(coordVec.w, 0.00001);
+  if (coord.x <= 0.002 || coord.x >= 0.998 || coord.y <= 0.002 || coord.y >= 0.998 ||
+      coord.z <= 0.0 || coord.z >= 1.0) {
+    return 1.0;
+  }
+  vec2 texel = uStaticShadowTexel;
+  vec2 texelPos = coord.xy / texel - 0.5;
+  vec2 f = fract(texelPos);
+  vec2 base = (floor(texelPos) + 0.5) * texel;
+  float depth = coord.z - uStaticShadowBias.z;
+  float s00 = step(depth, unpackStaticShadowDepth(texture2D(uStaticShadowMap, base)));
+  float s10 = step(depth, unpackStaticShadowDepth(texture2D(uStaticShadowMap, base + vec2(texel.x, 0.0))));
+  float s01 = step(depth, unpackStaticShadowDepth(texture2D(uStaticShadowMap, base + vec2(0.0, texel.y))));
+  float s11 = step(depth, unpackStaticShadowDepth(texture2D(uStaticShadowMap, base + texel)));
+  float pcf = mix(mix(s00, s10, f.x), mix(s01, s11, f.x), f.y);
+  float edge = min(min(coord.x, 1.0 - coord.x), min(coord.y, 1.0 - coord.y));
+  return mix(1.0, pcf, smoothstep(0.0, 0.06, edge));
+}`,
+        )
+        .replace(
+          "#include <lights_fragment_end>",
+          `#include <lights_fragment_end>
+if (uStaticShadowActive > 0.5) {
+  vec3 staticRel = vStaticWorldPos - uStaticShadowCenter;
+  float staticSunBox = max(abs(dot(staticRel, ${RIGHT_GLSL})), abs(dot(staticRel, ${UP_GLSL})));
+  float outside = uStaticShadowDynamicExtent <= 0.0 ? 1.0 : smoothstep(uStaticShadowDynamicExtent - 14.0, uStaticShadowDynamicExtent - 2.0, staticSunBox);
+  float staticShadow = sampleStaticShadow(vStaticWorldPos, vStaticWorldNormal);
+  float staticFactor = mix(1.0, staticShadow, outside);
+  reflectedLight.directDiffuse *= staticFactor;
+  reflectedLight.directSpecular *= staticFactor;
+}`,
+        );
+    };
+  }
+
+  updateFocus(point: Vector3): void {
+    this.uniforms.uStaticShadowCenter.value.copy(point);
+    if (this.localExtent > 0) {
+      this.pendingCenter.copy(point);
+      if (
+        !this.hasBaked ||
+        this.pendingCenter.distanceTo(this.bakedCenter) > LOCAL_REBAKE_DISTANCE
+      ) {
+        this.needsBake = true;
+      }
+    }
+  }
+
+  dispose(): void {
+    this.uniforms.uStaticShadowActive.value = 0;
+    this.target.dispose();
+    this.depthMaterial.dispose();
+  }
+}

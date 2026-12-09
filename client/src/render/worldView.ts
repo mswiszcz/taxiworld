@@ -214,6 +214,7 @@ const PARCEL_HEIGHT = 1.4;
 const SLICK_FADE = 2;
 const CAB_FOOTPRINT: Footprint = { length: 4.4, width: 2.1 };
 const PERSON_FOOTPRINT: Footprint = { length: 0.8 * FIGURE_SCALE, width: 0.8 * FIGURE_SCALE };
+const CROWD_CONTACT_RANGE = 40;
 const HEAD_RISE = FIGURE_HEIGHT - PASSENGER_HEIGHT;
 const MARKER_HEIGHT = 2.7 + HEAD_RISE;
 const EMBLEM_HEIGHT = 4.3 + HEAD_RISE;
@@ -325,6 +326,7 @@ export class WorldView {
   private readonly shadows: ContactShadows;
   private readonly crowdLimit: number;
   private readonly crowdNearDistance: number;
+  private readonly crowdCastShadow: boolean;
   private readonly figures: Figures;
   private readonly passengers: SeatedPassengers;
   private readonly drivers: RivalDrivers;
@@ -419,6 +421,7 @@ export class WorldView {
   ) {
     this.crowdLimit = crowdQuality.limit;
     this.crowdNearDistance = crowdQuality.nearDistance;
+    this.crowdCastShadow = crowdQuality.castShadow;
     this.root.add(this.particles.points);
     this.shadows = new ContactShadows(this.root, ground);
     this.halos = new LampHalos(this.root);
@@ -1313,7 +1316,19 @@ export class WorldView {
         Math.hypot(person.x - cab.x, person.y - cab.y),
       );
     }
-    if (person.detail === "near") this.shadows.push(person.x, person.y, z, 0, PERSON_FOOTPRINT);
+    if (
+      person.detail === "near" ||
+      (!this.crowdCastShadow &&
+        Math.hypot(person.x - cab.x, person.y - cab.y) <= CROWD_CONTACT_RANGE)
+    )
+      this.shadows.push(
+        person.x,
+        person.y,
+        z + person.raised,
+        0,
+        PERSON_FOOTPRINT,
+        this.crowdCastShadow ? 1 : 1.15,
+      );
     this.figures.push(figure, person.motion, person.raised, person.detail);
   }
 

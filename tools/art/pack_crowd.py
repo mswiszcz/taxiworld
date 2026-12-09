@@ -117,7 +117,8 @@ TIP = {"hand": "hand", "foot": "toe"}
 TO_CONTRACT = Matrix.Rotation(math.pi / 2, 4, "Z")
 SWATCH = {"tolerance": 0.02, "largest": 160, "inset": 4}
 DECIMATE_TRIES = 12
-HEAD_KEPT = 4.0
+LEG_BONES = ("thigh_l", "thigh_r", "shin_l", "shin_r")
+LEG_KEPT = 4.0
 SKIN_BONES = 2
 RENDER_WIDTH = 1600
 
@@ -286,23 +287,37 @@ def figure_mesh(pack, mesh_name, hair, height):
 
 
 def decimated(obj, budget, spare_head):
-    """Collapses `obj` until it is within `budget` triangles, sparing the head (face and hair) when `spare_head`."""
+    """Collapses `obj` until it is within `budget` triangles, sparing leg joints on near meshes."""
     have = triangles(obj)
     if have <= budget:
         return have
     modifier = obj.modifiers.new("decimate", "DECIMATE")
     modifier.use_collapse_triangulate = True
-    if spare_head:
-        modifier.vertex_group = "head"
-        modifier.invert_vertex_group = True
-        modifier.vertex_group_factor = HEAD_KEPT
+    leg_indices = {obj.vertex_groups[name].index for name in LEG_BONES if name in obj.vertex_groups}
+    use_temp = spare_head and bool(leg_indices)
+    if use_temp:
+        temp_group = obj.vertex_groups.new(name="_decimate")
+        for vertex in obj.data.vertices:
+            leg_w = sum(g.weight for g in vertex.groups if g.group in leg_indices)
+            temp_group.add([vertex.index], 0.0 if leg_w >= 0.25 else 1.0, "REPLACE")
+        modifier.vertex_group = temp_group.name
+        modifier.invert_vertex_group = False
+        modifier.vertex_group_factor = LEG_KEPT
     for _ in range(DECIMATE_TRIES):
         modifier.ratio *= budget / have * 0.995
         have = triangles_with(obj)
         if have <= budget:
             apply_modifiers(obj)
+            if use_temp:
+                group = obj.vertex_groups.get("_decimate")
+                if group is not None:
+                    obj.vertex_groups.remove(group)
             obj.data.validate()
             return triangles(obj)
+    if use_temp:
+        group = obj.vertex_groups.get("_decimate")
+        if group is not None:
+            obj.vertex_groups.remove(group)
     fail(f"{obj.name} does not decimate to {budget} tris")
 
 

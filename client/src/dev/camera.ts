@@ -182,6 +182,9 @@ async function start(): Promise<void> {
     events,
   );
   stage.scene.add(cityView.root);
+  stage.attachStaticShadow(cityView.staticShadow, () =>
+    cityView.bakeStaticShadows(stage.renderer, stage.scene),
+  );
   const dressing = dressingStats(cityView.root);
   const actors =
     shot &&
@@ -249,6 +252,9 @@ async function start(): Promise<void> {
     stage.focus(actors ? actors.focus : focus);
     actors?.faceCamera();
   };
+
+  place();
+  cityView.bakeStaticShadows(stage.renderer, stage.scene);
 
   const held = keyboard();
   let dragging = false;

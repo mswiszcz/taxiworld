@@ -425,6 +425,9 @@ export class LevelScene {
     this.effects.director.measure(this.plates.root, "world plates");
     this.effects.director.measure(this.words.root, "words");
     this.stage.scene.add(this.cityView.root, this.worldView.root, this.dynamic);
+    this.stage.attachStaticShadow(this.cityView.staticShadow, () =>
+      this.cityView.bakeStaticShadows(this.stage.renderer, this.stage.scene),
+    );
     const effectsMs = Math.round(performance.now() - tEffects);
     this.timings = { stageMs, skyMs, cityViewMs, worldViewMs, effectsMs };
     exposeStats(this.stage, this.worldView);
@@ -443,6 +446,7 @@ export class LevelScene {
     const compileMs = Math.round(performance.now() - tCompile);
     if (this.disposed) return { compileMs, firstRenderMs: 0 };
     const tRender = performance.now();
+    this.cityView.bakeStaticShadows(this.stage.renderer, this.stage.scene);
     this.stage.render();
     const firstRenderMs = Math.round(performance.now() - tRender);
     return { compileMs, firstRenderMs };
