@@ -43,15 +43,16 @@ interface Ranked {
 }
 
 const KIND_ORDER: AdSlotKind[] = ["billboard", "post", "wall"];
-const MAX_SLOTS: Record<AdSlotKind, number> = { billboard: 120, post: 200, wall: 240 };
-const SPACING: Record<AdSlotKind, number> = { billboard: 80, post: 34, wall: 62 };
+const MAX_SLOTS: Record<AdSlotKind, number> = { billboard: 160, post: 340, wall: 360 };
+const SPACING: Record<AdSlotKind, number> = { billboard: 60, post: 28, wall: 44 };
 const POST_BILLBOARD_GAP = 10;
 const SLOT_MATCH_DISTANCE = 2;
-const BILLBOARD_STEP = 40;
+const BILLBOARD_STEP = 25;
 const BILLBOARD_SETBACK = 4;
 const BILLBOARD_TURN = (35 * Math.PI) / 180;
-const BILLBOARD_MAX_PUSH = 4;
+const BILLBOARD_MAX_PUSH = 5;
 const POST_ALONG = 12;
+const POST_STEP = 26;
 const POST_SETBACK = 2;
 const JUNCTION_ARMS = 3;
 const WALL_MIN_LENGTH = 8;
@@ -261,6 +262,31 @@ function postCandidates(site: AdSite): Ranked[] {
   return candidates;
 }
 
+function roadsidePostCandidates(site: AdSite): Ranked[] {
+  const counts = endCounts(site.roads);
+  const ends = [...counts].flatMap(([key, count]) =>
+    count === 2 ? [] : [key.split(",").map(Number) as Vec2],
+  );
+  const candidates: Ranked[] = [];
+  for (const road of site.roads) {
+    if (road.bridge) continue;
+    if (road.kind !== "major" && !(road.kind === "minor" && road.width >= 9)) continue;
+    alongRoad(road.points, POST_STEP, (point, angle) => {
+      if (ends.some((end) => distance(end, point) < JUNCTION_CLEARANCE)) return;
+      const side = hashUnit(pointKey(point), 6) < 0.5 ? 1 : -1;
+      for (const [sign, fallback] of [
+        [side, 0],
+        [-side, 1],
+      ] as const) {
+        const position = sideOffset(point, angle, sign * (road.width / 2 + POST_SETBACK));
+        const slot = candidate("post", position, angle);
+        candidates.push({ slot, rank: hashUnit(pointKey(position), 7) + fallback });
+      }
+    });
+  }
+  return candidates;
+}
+
 function roadAhead(
   segmentsNear: ReturnType<typeof createSegmentGrid>,
   mid: Vec2,
@@ -351,6 +377,7 @@ export function generateAdSlots(site: AdSite, previous: readonly AdSlot[] = []):
       .map(({ kind, position, heading }) => ({ kind, position, heading })),
     ...ranked(billboardCandidates(site, check)),
     ...ranked(postCandidates(site)),
+    ...ranked(roadsidePostCandidates(site)),
     ...ranked(wallCandidates(site, check)),
   ];
   for (const slot of ordered) if (fits(slot)) chosen.push(slot);

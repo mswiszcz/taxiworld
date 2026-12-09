@@ -583,7 +583,14 @@ export class CityView {
       });
       applyGroundDetail(kerbMaterial, groundSurfaces);
       this.staticShadow.apply(kerbMaterial);
-      mountBatch("kerbs", geometry?.kerbs, kerbMaterial, { cast: false, receive: true }, 0, Infinity);
+      mountBatch(
+        "kerbs",
+        geometry?.kerbs,
+        kerbMaterial,
+        { cast: false, receive: true },
+        0,
+        Infinity,
+      );
     }
 
     if (pack?.batches.roads || geometry?.roads) {
@@ -814,6 +821,7 @@ export class CityView {
         shadows,
         lodDistance: settings.treeLodDistance,
         standing,
+        onBroken: (id, broken) => this.ads?.setBusStopBroken(id, broken),
       },
     );
     if (ownsAssets) {
@@ -883,6 +891,7 @@ export class CityView {
     this.addEventDressing(events, painted, FIGURE_CAPS[quality.name], minorShadows);
     this.ads = new AdView(city.adSlots, (x, y) => world.groundHeight(x, y), {
       wallMounts: wallAdMounts,
+      busStops: this.streetLife.busStopMounts(),
       billboards: platform.billboards,
       castShadow: minorShadows,
     });

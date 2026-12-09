@@ -9,6 +9,7 @@ import {
   Matrix4,
   MeshStandardMaterial,
   PlaneGeometry,
+  Quaternion,
   SRGBColorSpace,
   Texture,
   TextureLoader,
@@ -19,6 +20,7 @@ import {
   AD_FACES,
   AD_FRAMES,
   adCreativeUrl,
+  parodyCreativeFor,
   type AdAssignment,
   type AdFace,
   type AdSlot,
@@ -33,10 +35,17 @@ import { WALL_AD_OFFSET, type WallAdMount } from "./buildings/wallAds.ts";
 export type TextureLoad = (url: string) => Promise<Texture>;
 export type GroundHeight = (x: number, y: number) => number;
 
+export interface BusStopAdMount {
+  id: number;
+  position: Vector3;
+  rotation: Quaternion;
+}
+
 export interface AdViewOptions {
   loader?: TextureLoad;
   billboards?: Billboards;
   wallMounts?: ReadonlyMap<number, WallAdMount>;
+  busStops?: readonly BusStopAdMount[];
   castShadow?: boolean;
 }
 
@@ -47,6 +56,13 @@ const PLACEHOLDER_COLOR = 0xf2e8cf;
 const WHITE = 0xffffff;
 const WALL_OFFSET = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
 const WALL_AD_FLOOR = 0.25;
+const BUS_STOP_AD_FLOOR = 0.35;
+const BUS_STOP_POSTER = { width: 0.74, height: 1.12 };
+const BUS_STOP_BEZEL = {
+  size: new Vector3(0.055, 1.52, 0.78),
+  offset: new Vector3(-0.658, 1.28, 1.32),
+};
+const BUS_STOP_FACE_X = { front: -0.624, back: -0.692 };
 
 let blank: Texture | undefined;
 
@@ -212,6 +228,8 @@ export class AdView {
   private readonly plans = new Map<number, SlotPlan>();
   private readonly frameInstances = new Map<number, SlotInstance[]>();
   private readonly faceInstances = new Map<number, SlotInstance[]>();
+  private readonly busStopInstances = new Map<number, SlotInstance[]>();
+  private readonly brokenBusStops = new Set<number>();
   private readonly broken = new Set<number>();
   private readonly assigned = new Map<number, string>();
   private readonly loaded = new Set<string>();
@@ -234,6 +252,7 @@ export class AdView {
       loader = loadCreative,
       billboards = "paid",
       wallMounts,
+      busStops = [],
       castShadow = true,
     }: AdViewOptions = {},
   ) {
@@ -261,6 +280,7 @@ export class AdView {
       wall: this.own(new PlaneGeometry(AD_FACES.wall.width, AD_FACES.wall.height)),
     };
     this.addFrames(frames);
+    this.addBusStops(busStops);
     this.rebuildFaces();
   }
 
@@ -279,6 +299,17 @@ export class AdView {
     if (broken) this.broken.add(slotId);
     else this.broken.delete(slotId);
     for (const { mesh, index, matrix } of [...pieces, ...(this.faceInstances.get(slotId) ?? [])]) {
+      mesh.setMatrixAt(index, broken ? HIDDEN : matrix);
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  setBusStopBroken(id: number, broken: boolean): void {
+    const pieces = this.busStopInstances.get(id);
+    if (!pieces || this.brokenBusStops.has(id) === broken) return;
+    if (broken) this.brokenBusStops.add(id);
+    else this.brokenBusStops.delete(id);
+    for (const { mesh, index, matrix } of pieces) {
       mesh.setMatrixAt(index, broken ? HIDDEN : matrix);
       mesh.instanceMatrix.needsUpdate = true;
     }
@@ -324,6 +355,93 @@ export class AdView {
       this.group.add(mesh);
       this.track(this.frameInstances, mesh, pieces);
     }
+  }
+
+  private addBusStops(busStops: readonly BusStopAdMount[]): void {
+    if (busStops.length === 0) return;
+    const frameMaterial = this.own(
+      new MeshStandardMaterial({ color: FRAME_COLOR, roughness: 0.75, flatShading: true }),
+    );
+    const frameGeo = this.own(new BoxGeometry(1, 1, 1));
+    const faceGeo = this.own(new PlaneGeometry(BUS_STOP_POSTER.width, BUS_STOP_POSTER.height));
+    const frameLocal = new Matrix4().compose(
+      BUS_STOP_BEZEL.offset,
+      new Quaternion(),
+      BUS_STOP_BEZEL.size,
+    );
+    const frontLocal = new Matrix4().compose(
+      new Vector3(BUS_STOP_FACE_X.front, BUS_STOP_BEZEL.offset.y, BUS_STOP_BEZEL.offset.z),
+      new Quaternion().setFromAxisAngle(UP, Math.PI / 2),
+      UNIT,
+    );
+    const backLocal = new Matrix4().compose(
+      new Vector3(BUS_STOP_FACE_X.back, BUS_STOP_BEZEL.offset.y, BUS_STOP_BEZEL.offset.z),
+      new Quaternion().setFromAxisAngle(UP, -Math.PI / 2),
+      UNIT,
+    );
+    const frameMatrices: Matrix4[] = [];
+    const byCreative = new Map<string, SlotPiece[]>();
+    const stopMatrix = new Matrix4();
+    busStops.forEach((mount, index) => {
+      stopMatrix.compose(mount.position, mount.rotation, UNIT);
+      const frame = stopMatrix.clone().multiply(frameLocal);
+      const frameIdx = frameMatrices.push(frame) - 1;
+      const list = this.busStopInstances.get(mount.id) ?? [];
+      list.push({ mesh: undefined as unknown as InstancedMesh, index: frameIdx, matrix: frame });
+      this.busStopInstances.set(mount.id, list);
+      const creativeId = parodyCreativeFor("post", index);
+      if (!creativeId) return;
+      const pieces = byCreative.get(creativeId) ?? [];
+      pieces.push(
+        { slotId: mount.id, matrix: stopMatrix.clone().multiply(frontLocal) },
+        { slotId: mount.id, matrix: stopMatrix.clone().multiply(backLocal) },
+      );
+      byCreative.set(creativeId, pieces);
+    });
+    const bezelMesh = instancedMesh(frameGeo, frameMaterial, frameMatrices, "bus_stop_bezel");
+    this.group.add(bezelMesh);
+    for (const instances of this.busStopInstances.values()) {
+      for (const item of instances) item.mesh = bezelMesh;
+    }
+    for (const [creativeId, pieces] of byCreative) {
+      const material = this.busStopMaterial(creativeId);
+      const mesh = instancedMesh(
+        faceGeo,
+        material,
+        pieces.map((p) => p.matrix),
+        `bus_stop:${creativeId}`,
+      );
+      this.group.add(mesh);
+      pieces.forEach(({ slotId, matrix }, idx) => {
+        this.busStopInstances.get(slotId)!.push({ mesh, index: idx, matrix });
+      });
+    }
+  }
+
+  private busStopMaterial(creativeId: string): MeshStandardMaterial {
+    const key = `bus_stop:${creativeId}`;
+    const cached = this.materials.get(key);
+    if (cached) return cached;
+    const material = this.own(
+      new MeshStandardMaterial({
+        ...WALL_OFFSET,
+        color: PLACEHOLDER_COLOR,
+        roughness: 0.45,
+        map: blankTexture(),
+        emissive: WHITE,
+        emissiveMap: blankTexture(),
+        emissiveIntensity: BUS_STOP_AD_FLOOR,
+      }),
+    );
+    this.materials.set(key, material);
+    void this.creativeTexture(creativeId).then((texture) => {
+      if (!texture) return;
+      material.map = texture;
+      material.emissiveMap = texture;
+      material.color.setHex(WHITE);
+      this.loaded.add(creativeId);
+    });
+    return material;
   }
 
   private track(

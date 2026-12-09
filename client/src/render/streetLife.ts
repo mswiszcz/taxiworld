@@ -65,6 +65,12 @@ export function batchFor(
   return { mesh, ids };
 }
 
+export interface BusStopMount {
+  id: number;
+  position: Vector3;
+  rotation: Quaternion;
+}
+
 export interface StreetAtlases {
   props: Texture;
   pack: Texture;
@@ -158,6 +164,7 @@ export class StreetLife {
   private readonly cells = new Map<number, number[]>();
   private readonly activeCells = new Set<number>();
   private readonly shown: boolean[] = [];
+  private readonly onBroken: ((id: number, broken: boolean) => void) | undefined;
   private culledOnce = false;
   private lastSignalTick = NaN;
   private readonly lastCull = new Vector3(Infinity, 0, 0);
@@ -178,13 +185,16 @@ export class StreetLife {
       shadows,
       lodDistance,
       standing = [],
+      onBroken,
     }: {
       radius: number;
       shadows: boolean;
       lodDistance: number;
       standing?: readonly WaterfrontProp[];
+      onBroken?: (id: number, broken: boolean) => void;
     },
   ) {
+    this.onBroken = onBroken;
     const usable = items.filter((item) => models.get(item.kind)?.solid);
     this.items = usable;
     const fixed = standing.filter((prop) => models.get(prop.kind)?.solid);
@@ -303,10 +313,21 @@ export class StreetLife {
     return this.broken.has(id);
   }
 
+  busStopMounts(): BusStopMount[] {
+    const mounts: BusStopMount[] = [];
+    for (let id = 0; id < this.items.length; id++) {
+      if (this.items[id]!.kind !== "bus_stop") continue;
+      const { position, rotation } = this.placements[id]!;
+      mounts.push({ id, position: position.clone(), rotation: rotation.clone() });
+    }
+    return mounts;
+  }
+
   setBroken(id: number, broken: boolean): void {
     if (broken) this.broken.add(id);
     else this.broken.delete(id);
     this.show(id, this.near[id]! && !broken);
+    this.onBroken?.(id, broken);
   }
 
   cycleSignals(time: number): void {

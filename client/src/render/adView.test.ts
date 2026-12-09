@@ -388,4 +388,44 @@ describe("AdView", () => {
       expect(onShown).not.toHaveBeenCalled();
     });
   });
+
+  describe("with bus stop shelters", () => {
+    const busStops = [
+      { id: 10, position: new Vector3(12, 0, -8), rotation: new Quaternion() },
+      {
+        id: 11,
+        position: new Vector3(-4, 0, 14),
+        rotation: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 2),
+      },
+    ];
+
+    it("mounts double-sided backlit parody posters without reporting onShown", async () => {
+      const load = vi.fn(okLoad);
+      const onShown = vi.fn();
+      const view = new AdView([], flat, { busStops, loader: load });
+      view.onShown = onShown;
+      expect(countOf(view, "bus_stop_bezel")).toBe(2);
+      const faceMeshes = view.group.children.filter((c) => c.name.startsWith("bus_stop:"));
+      const totalFaces = faceMeshes.reduce(
+        (sum, c) => sum + (c instanceof InstancedMesh ? c.count : 0),
+        0,
+      );
+      expect(totalFaces).toBe(4);
+      for (const [url] of load.mock.calls) expect(url).toMatch(/parody-.*-tall\.webp$/);
+      await flush();
+      expect(onShown).not.toHaveBeenCalled();
+    });
+
+    it("hides and restores bus stop bezel and poster faces on setBusStopBroken", () => {
+      const view = new AdView([], flat, { busStops, loader: okLoad });
+      const bezel = view.group.getObjectByName("bus_stop_bezel") as InstancedMesh;
+      const hidden = new Matrix4();
+      view.setBusStopBroken(10, true);
+      bezel.getMatrixAt(0, hidden);
+      expect(hidden.elements[0]).toBe(0);
+      view.setBusStopBroken(10, false);
+      bezel.getMatrixAt(0, hidden);
+      expect(hidden.elements[0]).toBeGreaterThan(0);
+    });
+  });
 });

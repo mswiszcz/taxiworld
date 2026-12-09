@@ -98,6 +98,14 @@ describe("generateAdSlots", () => {
       });
     });
 
+    it("adds mid-block roadside poster stands clear of road ends", () => {
+      const posts = ofKind(slots({ roads: [eastWest()] }), "post");
+      expect(posts.length).toBeGreaterThanOrEqual(4);
+      for (const p of posts) {
+        expect(Math.abs(p.position[1])).toBeCloseTo(6 + 2);
+      }
+    });
+
     describe("with a billboard on the south side", () => {
       it("turns it 35° towards easterly traffic", () => {
         for (const b of billboards.filter((b) => b.position[1] < 0)) {
@@ -129,12 +137,12 @@ describe("generateAdSlots", () => {
   });
 
   describe("with two close major roads", () => {
-    it("keeps billboards 80 m apart", () => {
+    it("keeps billboards 60 m apart", () => {
       const billboards = ofKind(slots({ roads: [eastWest(0), eastWest(40)] }), "billboard");
       expect(billboards.length).toBeGreaterThan(0);
       for (const a of billboards) {
         for (const b of billboards) {
-          if (a !== b) expect(gap(a.position, b.position)).toBeGreaterThanOrEqual(80);
+          if (a !== b) expect(gap(a.position, b.position)).toBeGreaterThanOrEqual(60);
         }
       }
     });
@@ -217,15 +225,17 @@ describe("generateAdSlots", () => {
     });
 
     it("keeps a post where it stands", () => {
+      const minor = eastWest(0, { kind: "minor", width: 8 });
       const advertising: AdvertisingNode[] = [{ kind: "post", position: [50, 9] }];
-      const posts = ofKind(slots({ roads: [eastWest()], advertising }), "post");
+      const posts = ofKind(slots({ roads: [minor], advertising }), "post");
       expect(posts).toEqual([{ kind: "post", position: [50, 9], heading: -1.571 }]);
     });
 
     describe("when the node stands on the road", () => {
       it("drops a post", () => {
+        const minor = eastWest(0, { kind: "minor", width: 8 });
         const advertising: AdvertisingNode[] = [{ kind: "post", position: [50, 3] }];
-        expect(ofKind(slots({ roads: [eastWest()], advertising }), "post")).toEqual([]);
+        expect(ofKind(slots({ roads: [minor], advertising }), "post")).toEqual([]);
       });
     });
   });

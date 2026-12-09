@@ -40,6 +40,11 @@ export type CreativeCatalog = Readonly<Record<AdSlotKind, readonly string[]>>;
 
 export const PARODY_CREATIVES: CreativeCatalog = {
   billboard: [
+    "parody-corgi-royale-wide",
+    "parody-jurassic-fare-wide",
+    "parody-iron-cabbie-wide",
+    "parody-thames-heist-wide",
+    "parody-night-shift-wide",
     "parody-baker-st-crackers-wide",
     "parody-britbites-wide",
     "parody-crack-on-wide",
@@ -53,8 +58,21 @@ export const PARODY_CREATIVES: CreativeCatalog = {
     "parody-remote-island-wide",
     "parody-taxi-repair-shop-wide",
   ],
-  post: ["parody-pigeon-post-tube-tall", "parody-space-taxi-tall"],
+  post: [
+    "parody-corgi-royale-tall",
+    "parody-jurassic-fare-tall",
+    "parody-iron-cabbie-tall",
+    "parody-thames-heist-tall",
+    "parody-night-shift-tall",
+    "parody-pigeon-post-tube-tall",
+    "parody-space-taxi-tall",
+  ],
   wall: [
+    "parody-corgi-royale-mural",
+    "parody-jurassic-fare-mural",
+    "parody-iron-cabbie-mural",
+    "parody-thames-heist-mural",
+    "parody-night-shift-mural",
     "parody-taxi-man-mural",
     "parody-taxi-odyssey-mural",
     "parody-brick-and-better-mural",

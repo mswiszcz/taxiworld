@@ -84,6 +84,7 @@ import { Figures, type Figure, type FigureDetail } from "./figures.ts";
 import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
 import { withVertexAo } from "./vertexAo.ts";
 import { InstanceLayer } from "./instanceLayer.ts";
+import { BusAdLayer, deckerBusMatrix } from "./busAds.ts";
 import { TrafficBrakes } from "./trafficBrake.ts";
 import { DOUBLE_DECKER_SCALE } from "./cabSize.ts";
 import { buildCar, glassMaterial, takeGlass } from "./models/car.ts";
@@ -383,6 +384,8 @@ export class WorldView {
   private readonly slicks: InstanceLayer;
   private readonly birds: InstanceLayer;
   private readonly buses: InstanceLayer;
+  private readonly busAds: BusAdLayer;
+  private readonly busAdMatrix = new Matrix4();
   private readonly shields: InstanceLayer;
   private readonly clouds: InstanceLayer;
   private readonly glows: InstanceLayer;
@@ -539,6 +542,7 @@ export class WorldView {
       {},
     );
     this.buses = this.layer(busGeometry(), bakedMaterial, { castShadow: true });
+    this.busAds = new BusAdLayer(this.root);
     this.shields = this.layer(
       umbrellaGeometry(),
       this.own(
@@ -591,6 +595,7 @@ export class WorldView {
     this.drivers.begin();
     this.shadows.begin(frame.eye);
     this.halos.begin(frame.eye);
+    this.busAds.begin();
 
     for (const cab of frame.remotes) this.drawCab(cab, frame, false);
     this.pruneBodies(frame.remotes);
@@ -611,6 +616,7 @@ export class WorldView {
     this.drivers.end();
     this.shadows.end();
     this.halos.end();
+    this.busAds.end();
   }
 
   cheer(time: number): void {
@@ -634,6 +640,7 @@ export class WorldView {
     this.drivers.dispose();
     this.shadows.dispose();
     this.halos.dispose();
+    this.busAds.dispose();
     this.particles.dispose();
     this.root.clear();
   }
@@ -685,7 +692,14 @@ export class WorldView {
       this.drawDriver(cab, body, frame);
       this.halos.push(body, this.lampsOf(cab.car), cab.braking);
     }
-    if (decker) this.buses.push(cab.x, cab.z, -cab.y, yaw);
+    if (decker) {
+      this.buses.push(cab.x, cab.z, -cab.y, yaw);
+      this.busAds.push(
+        deckerBusMatrix(cab.x, cab.y, cab.z, yaw, this.busAdMatrix),
+        cab.net,
+        "decker",
+      );
+    }
     if (cab.effects.includes("shield")) this.shields.push(cab.x, cab.z, -cab.y, frame.time * 0.8);
     if (!own && cab.effects.includes("fog")) {
       this.clouds.push(cab.x, cab.z, -cab.y, frame.time * 0.3);
@@ -908,6 +922,7 @@ export class WorldView {
       const wheels = this.trafficWheelSets.get(look.variant)!;
       const wheeled = near.has(id) && wheels.spots.length > 0;
       this.traffic.get(look.variant)!.pushMatrix(matrix, look.color, braking, wheeled);
+      if (look.variant === "bus") this.busAds.push(matrix, id, "traffic");
       if (wheeled)
         this.drawWheels(id, pose, wheels, matrix, dt, this.wheels[trafficFile(look.variant)]);
       this.halos.push(matrix, this.trafficLamps.get(look.variant)!, braking);
