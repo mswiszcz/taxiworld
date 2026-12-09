@@ -57,6 +57,8 @@ PACKS = {
     "wallrelief": (Normal("brick_bold"), Normal("stone_ashlar")),
     "walldetail": (Normal("stucco_aged"), "wall_mottle", "drip_streaks"),
     "garage": ("garage_floor", "garage_blocks", "roller_shutter"),
+    "garage2": ("garage_dado", "garage_ceiling", "garage_steel"),
+    "garage_markings": ("garage_hazard", "garage_baypaint", "garage_baypaint"),
 }
 CHANNELS = "RGBA"
 

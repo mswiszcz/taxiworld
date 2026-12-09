@@ -1,6 +1,12 @@
 import { DataTexture, RepeatWrapping, Texture, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { garageLights, loadGaragePack, rimSpot } from "./showroomRoom.ts";
+import {
+  garageLights,
+  loadGarage2Pack,
+  loadGarageMarkingsPack,
+  loadGaragePack,
+  rimSpot,
+} from "./showroomRoom.ts";
 
 function loader(): { load: (url: string) => Promise<Texture>; urls: string[] } {
   const urls: string[] = [];
@@ -49,6 +55,22 @@ describe("loadGaragePack", () => {
       );
       expect(pack).toBeInstanceOf(DataTexture);
       expect([...(pack.image as { data: Uint8Array }).data]).toEqual([128, 128, 128, 128]);
+    });
+  });
+
+  describe("with the second garage pack", () => {
+    it("fetches garage2 at the capped size", async () => {
+      const { load, urls } = loader();
+      await loadGarage2Pack({ groundTexture: 1024, anisotropy: 16 }, load);
+      expect(urls).toEqual(["/textures/surface/garage2-512.ktx2"]);
+    });
+  });
+
+  describe("with the markings pack", () => {
+    it("fetches garage_markings at the capped size", async () => {
+      const { load, urls } = loader();
+      await loadGarageMarkingsPack({ groundTexture: 1024, anisotropy: 16 }, load);
+      expect(urls).toEqual(["/textures/surface/garage_markings-512.ktx2"]);
     });
   });
 });

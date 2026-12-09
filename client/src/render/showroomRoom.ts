@@ -55,6 +55,12 @@ const PACK_MAX = 512;
 const NEUTRAL = 128;
 const BLOCKS = 1;
 const SHUTTER = 2;
+const FLOOR_TILE = 0;
+const DADO_TILE = 0;
+const CEILING_TILE = 1;
+const STEEL_TILE = 2;
+const HAZARD_TILE = 0;
+const BAY_TILE = 1;
 
 const PALETTE = {
   floor: "#64676e",
@@ -166,17 +172,39 @@ export function loadGaragePosters(
     })
     .catch(() => undefined);
 }
-export async function loadGaragePack(
+async function loadSurfacePack(
+  group: string,
   { groundTexture, anisotropy }: Pick<QualityProfile, "groundTexture" | "anisotropy">,
   load: TextureLoad = loadKtx2,
 ): Promise<Texture> {
   const size = Math.min(groundTexture, PACK_MAX);
-  const url = `${import.meta.env.BASE_URL}textures/surface/garage-${size}.ktx2`;
+  const url = `${import.meta.env.BASE_URL}textures/surface/${group}-${size}.ktx2`;
   const texture = await load(url).catch(() => neutralPack());
   texture.wrapS = RepeatWrapping;
   texture.wrapT = RepeatWrapping;
   texture.anisotropy = anisotropy;
   return texture;
+}
+
+export function loadGaragePack(
+  quality: Pick<QualityProfile, "groundTexture" | "anisotropy">,
+  load: TextureLoad = loadKtx2,
+): Promise<Texture> {
+  return loadSurfacePack("garage", quality, load);
+}
+
+export function loadGarage2Pack(
+  quality: Pick<QualityProfile, "groundTexture" | "anisotropy">,
+  load: TextureLoad = loadKtx2,
+): Promise<Texture> {
+  return loadSurfacePack("garage2", quality, load);
+}
+
+export function loadGarageMarkingsPack(
+  quality: Pick<QualityProfile, "groundTexture" | "anisotropy">,
+  load: TextureLoad = loadKtx2,
+): Promise<Texture> {
+  return loadSurfacePack("garage_markings", quality, load);
 }
 
 export interface GarageLights {
@@ -209,7 +237,12 @@ export function rimSpot({ x, z }: Vector3, out: Vector3): Vector3 {
   return out.set((-x / reach) * RIM.across, RIM.up, (-z / reach) * RIM.across);
 }
 
+interface PackHolder {
+  value: Texture | null;
+}
+
 interface SurfacePack {
+  holder: PackHolder;
   channel: number;
   metres: number;
   strength: number;
@@ -219,7 +252,9 @@ export class ShowroomRoom {
   readonly root = new Group();
   readonly environment: Texture;
   private readonly resources: { dispose(): void }[] = [];
-  private readonly pack: { value: Texture | null } = { value: null };
+  private readonly pack: PackHolder = { value: null };
+  private readonly pack2: PackHolder = { value: neutralPack() };
+  private readonly markings: PackHolder = { value: neutralPack() };
   private readonly fittings: Fitting[] = [...STRIPS];
   private readonly rim: DirectionalLight;
 
@@ -229,6 +264,8 @@ export class ShowroomRoom {
     set: Promise<GarageSet>,
     shadows: boolean,
     posters?: Promise<Texture | undefined>,
+    pack2?: Promise<Texture>,
+    markings?: Promise<Texture>,
   ) {
     this.environment = this.reflections(renderer);
     this.root.name = "showroom";
@@ -246,6 +283,17 @@ export class ShowroomRoom {
       this.resources.push(texture);
       this.root.visible = true;
     });
+    this.resources.push(this.pack2.value!, this.markings.value!);
+    if (pack2)
+      void pack2.then((texture) => {
+        this.pack2.value = texture;
+        this.resources.push(texture);
+      });
+    if (markings)
+      void markings.then((texture) => {
+        this.markings.value = texture;
+        this.resources.push(texture);
+      });
   }
 
   private posters(atlas: Texture): void {
@@ -304,12 +352,17 @@ export class ShowroomRoom {
   private material(color: string, pack?: SurfacePack): MeshLambertMaterial {
     const material = new MeshLambertMaterial({ color, flatShading: true, dithering: true });
     this.resources.push(material);
+    this.injectPack(material, pack, "garage-room");
+    return material;
+  }
+
+  private injectPack(material: Material, pack: SurfacePack | undefined, key: string): void {
     const mask = new Vector3();
     if (pack) mask.setComponent(pack.channel, pack.strength * 2);
     const tile = pack ? 1 / pack.metres : 0;
-    material.customProgramCacheKey = () => "garage-room";
+    material.customProgramCacheKey = () => key;
     material.onBeforeCompile = (shader) => {
-      shader.uniforms.garagePack = this.pack;
+      shader.uniforms.garagePack = pack ? pack.holder : this.pack;
       shader.uniforms.garageMask = { value: mask };
       shader.uniforms.garageTile = { value: tile };
       shader.vertexShader = shader.vertexShader
@@ -354,7 +407,6 @@ export class ShowroomRoom {
           diffuseColor.rgb *= garageLight;`,
         );
     };
-    return material;
   }
 
   private piece(
@@ -378,23 +430,42 @@ export class ShowroomRoom {
 
   private shell(): void {
     const { halfLength, halfWidth, height } = ROOM;
-    const floor = this.piece(
-      new PlaneGeometry(halfLength * 2, halfWidth * 2),
-      new MeshStandardMaterial({
-        color: PALETTE.floor,
-        roughness: 0.34,
-        metalness: 0.14,
-        flatShading: true,
-      }),
-      [0, 0, 0],
+    const floorMat = new MeshStandardMaterial({
+      color: PALETTE.floor,
+      roughness: 0.34,
+      metalness: 0.14,
+      flatShading: true,
+    });
+    this.resources.push(floorMat);
+    this.injectPack(
+      floorMat,
+      { holder: this.pack, channel: FLOOR_TILE, metres: 4, strength: 0.3 },
+      "garage-floor",
     );
+    const floor = this.piece(new PlaneGeometry(halfLength * 2, halfWidth * 2), floorMat, [0, 0, 0]);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
 
-    const wall = this.material(PALETTE.wall, { channel: BLOCKS, metres: 2, strength: 0.22 });
-    const dado = this.material(PALETTE.dado, { channel: BLOCKS, metres: 2, strength: 0.22 });
-    const trim = this.material(PALETTE.trim);
-    const steel = this.material(PALETTE.steel);
+    const wall = this.material(PALETTE.wall, {
+      holder: this.pack,
+      channel: BLOCKS,
+      metres: 2,
+      strength: 0.22,
+    });
+    const dado = this.material(PALETTE.dado, {
+      holder: this.pack2,
+      channel: DADO_TILE,
+      metres: 2,
+      strength: 0.4,
+    });
+    const steelPack: SurfacePack = {
+      holder: this.pack2,
+      channel: STEEL_TILE,
+      metres: 2,
+      strength: 0.3,
+    };
+    const trim = this.material(PALETTE.trim, steelPack);
+    const steel = this.material(PALETTE.steel, steelPack);
     const walls: [number, number, number, number][] = [
       [-halfLength, 0, Math.PI / 2, halfWidth * 2],
       [halfLength, 0, -Math.PI / 2, halfWidth * 2],
@@ -424,20 +495,35 @@ export class ShowroomRoom {
     }
     const ceiling = this.piece(
       new PlaneGeometry(halfLength * 2, halfWidth * 2),
-      this.material(PALETTE.ceiling),
+      this.material(PALETTE.ceiling, {
+        holder: this.pack2,
+        channel: CEILING_TILE,
+        metres: 3,
+        strength: 0.4,
+      }),
       [0, height, 0],
     );
     ceiling.rotation.x = Math.PI / 2;
 
     this.door();
-    const bay = this.material(PALETTE.bay);
+    const bay = this.material(PALETTE.bay, {
+      holder: this.markings,
+      channel: BAY_TILE,
+      metres: 0.6,
+      strength: 0.3,
+    });
     for (const z of [-2.2, 2.2]) this.block([8.2, 0.012, 0.14], bay, [0, 0.006, z]);
     for (const x of [-4.1, 4.1]) this.block([0.14, 0.012, 4.54], bay, [x, 0.006, 0]);
   }
 
   private door(): void {
     const { halfLength } = ROOM;
-    const frame = this.material(PALETTE.frame);
+    const frame = this.material(PALETTE.frame, {
+      holder: this.pack2,
+      channel: STEEL_TILE,
+      metres: 2,
+      strength: 0.3,
+    });
     const shutter = new Group();
     shutter.position.set(-halfLength + 0.08, 0, SHUTTER_AT);
     shutter.rotation.y = Math.PI / 2;
@@ -446,7 +532,12 @@ export class ShowroomRoom {
     const height = 4.4;
     this.block(
       [width, height, 0.06],
-      this.material(PALETTE.shutter, { channel: SHUTTER, metres: 2.2, strength: 0.3 }),
+      this.material(PALETTE.shutter, {
+        holder: this.pack,
+        channel: SHUTTER,
+        metres: 2.2,
+        strength: 0.3,
+      }),
       [0, height / 2, 0],
       0,
       shutter,
@@ -467,7 +558,12 @@ export class ShowroomRoom {
         warm: true,
       });
     }
-    const hazard = this.material(PALETTE.hazard);
+    const hazard = this.material(PALETTE.hazard, {
+      holder: this.markings,
+      channel: HAZARD_TILE,
+      metres: 1.2,
+      strength: 0.5,
+    });
     this.block([width, 0.14, 0.08], hazard, [0, 0.07, 0.06], 0, shutter);
     const warm = new MeshBasicMaterial({
       color: GLOW.warm,

@@ -13,7 +13,7 @@ The city's surface packs hold fourteen of them: brick, stucco, stone, weathering
 
 ## Tiles
 
-`tools/art/textures/tiles/` tracks the accepted tiles, twenty-four RGB PNGs: `asphalt`, `bark`, `brick_bold`, `canvas`, `cast_iron`, `cast_stone`, `drip_streaks`, `foliage`, `garage_blocks`, `garage_floor`, `lead_zinc`, `paving_slabs`, `painted_steel`, `pegboard`, `roller_shutter`, `roof_clay_tile`, `roof_felt`, `roof_slate_rows`, `stone_ashlar`, `stone_blocks`, `stucco_aged`, `wall_mottle`, `weathering_macro` and `wood_grain`. The six prop tiles (`wood_grain`, `cast_iron`, `painted_steel`, `canvas`, `cast_stone` and `bark`) are generated like the others and used only by the prop atlas. The four garage tiles (`garage_floor`, `garage_blocks`, `roller_shutter` and `pegboard`) are the showroom room's surfaces, and they are generated like the others ([[Client#Garage]]). `pack.py` resizes any tile that is not 512 px.
+`tools/art/textures/tiles/` tracks the accepted RGB PNGs. The surface pack tables list the city and garage tiles, and the prop atlas uses six more tiles (`wood_grain`, `cast_iron`, `painted_steel`, `canvas`, `cast_stone` and `bark`). `pack.py` resizes any tile that is not 512 px.
 
 After the clean-walls pass ([[Graphics Gap#Clean walls (2026-12-06)]]) the shader samples only `wall_mottle` (`walldetail` B, as large soft tone) and the normal maps. The A channels of the walls pack (`weathering_macro`) and of `walldetail` (`drip_streaks`) are shipped but unread, until the packs are rebuilt without them.
 
@@ -48,18 +48,24 @@ Needs the `codex` CLI (image generation) and `uv`, and runs outside the Claude C
 | `tile.py`                              | makes the image tile, then resizes to 512 px (see below)                     |
 | `out/<name>-raw.png`, `out/<name>.png` | Codex's image and the tiling 512 px texture (git-ignored)                    |
 
-`tile.py` blends the image with three copies of itself, shifted by half its size across, down, and both ways. The weights are set per axis: the original wins in the middle and a shifted copy wins at the borders, where its content is the original's continuous centre. Each shifted copy has its own seam through the middle of the tile, and its weight there is zero, so no seam is left inside the tile. Before 2026-12-03 it blended a single diagonal copy, which left a faint seam across the middle. The tiles accepted before then (all but the three wall-layer tiles) still carry that seam.
+`tile.py` blends the image with three copies of itself, shifted by half its size across, down, and both ways. The weights are set per axis: the original wins in the middle and a shifted copy wins at the borders, where its content is the original's continuous centre. Each shifted copy has its own seam through the middle of the tile, and its weight there is zero, so no seam is left inside the tile. Before 2026-12-03 it blended a single diagonal copy, which left a faint seam across the middle. The tiles accepted before then still carry that seam.
+
+The accepted `garage_hazard` image was cropped to two stripe periods along each axis before running `tile.py`. The half-tile shifts then keep the light and dark bands aligned.
 
 ## Surface packs
 
-Greyscale tiles share one RGBA texture per group, one tile per channel:
+Each group packs greyscale tiles into the channels of one RGB or RGBA texture.
 
-| Group    | R                 | G                | B                | A                  |
-| -------- | ----------------- | ---------------- | ---------------- | ------------------ |
-| `walls`  | `brick_bold`      | `stucco_aged`    | `stone_ashlar`   | `weathering_macro` |
-| `roofs`  | `roof_slate_rows` | `roof_clay_tile` | `lead_zinc`      | `roof_felt`        |
-| `ground` | `asphalt`         | `paving_slabs`   | `stone_blocks`   | `foliage`          |
-| `garage` | `garage_floor`    | `garage_blocks`  | `roller_shutter` | `pegboard`         |
+| Group             | R                 | G                 | B                 | A                  |
+| ----------------- | ----------------- | ----------------- | ----------------- | ------------------ |
+| `walls`           | `brick_bold`      | `stucco_aged`     | `stone_ashlar`    | `weathering_macro` |
+| `roofs`           | `roof_slate_rows` | `roof_clay_tile`  | `lead_zinc`       | `roof_felt`        |
+| `ground`          | `asphalt`         | `paving_slabs`    | `stone_blocks`    | `foliage`          |
+| `garage`          | `garage_floor`    | `garage_blocks`   | `roller_shutter`  | —                  |
+| `garage2`         | `garage_dado`     | `garage_ceiling`  | `garage_steel`    | —                  |
+| `garage_markings` | `garage_hazard`   | `garage_baypaint` | `garage_baypaint` | —                  |
+
+`garage_markings` repeats the bay paint in B to fill the RGB pack. The markings encode paint contrast and wear in greyscale for tinting. `garage2` and `garage_markings` are wired into the showroom materials in `showroomRoom.ts` ([[Client#Garage]]).
 
 Two more packs hold the wall layers. A normal map takes two channels, its X and Y, so a pack holds two normal maps, or one plus two greyscale tiles:
 
@@ -74,7 +80,19 @@ Two more packs hold the wall layers. A normal map takes two channels, its X and 
 - Each channel is centred on a mean of 0.5. It is scaled so the larger of the 2nd and 98th percentile deviations from the mean lands 0.3 away from the mean, then clipped to 0 to 1.
 - A normal-map entry (`Normal(tile)` in `PACKS`) fills two channels, as described in [[#Wall normal maps]].
 - The group is written as `<group>_pack.png` in the output folder, and encoded as `<group>-512.ktx2` and `<group>-256.ktx2` in `client/public/textures/surface/`, unless `--no-encode` is given.
-- The shipped files are `walls-512` 246 KB, `roofs-512` 262 KB, `ground-512` 272 KB, `wallrelief-512` 182 KB and `walldetail-512` 246 KB and `garage-512` 190 KB. The 256 px files are 62, 71, 75, 50, 63 and 49 KB.
+
+Shipped KTX2 file sizes in bytes
+
+| Group             |  512 px | 256 px |
+| ----------------- | ------: | -----: |
+| `walls`           | 246,103 | 61,584 |
+| `roofs`           | 262,040 | 70,721 |
+| `ground`          | 271,543 | 75,011 |
+| `wallrelief`      | 181,990 | 50,218 |
+| `walldetail`      | 245,871 | 62,569 |
+| `garage`          | 192,082 | 50,377 |
+| `garage2`         | 152,706 | 42,704 |
+| `garage_markings` | 161,836 | 41,907 |
 
 The shaders read one sample per pixel and use it as a multiplier, `1 + strength × (sample − 0.5) × 2`, so a channel at 0.5 leaves the colour alone. How the walls use the two wall-layer packs is in [[City and Landmarks#Buildings]].
 
@@ -162,7 +180,7 @@ The colour canvas is RGBA, so the row costs `tile² × 4 × 4/3` bytes with its 
 
 ## Rebuild
 
-1. Surface packs: `uv run tools/art/textures/pack.py tools/art/textures/tiles tools/art/source`. This writes `walls_pack.png`, `roofs_pack.png`, `ground_pack.png`, `wallrelief_pack.png`, `walldetail_pack.png` and `garage_pack.png` in `tools/art/source/`, then the twelve KTX2 files in `client/public/textures/surface/`. `basisu` output is not byte-for-byte stable between runs, so restore any pack whose tiles did not change (`git checkout -- client/public/textures/surface/<group>-*.ktx2`).
+1. Surface packs run with `uv run tools/art/textures/pack.py tools/art/textures/tiles tools/art/source`. This writes one `<group>_pack.png` per group in `tools/art/source/` and sixteen KTX2 files in `client/public/textures/surface/`. `basisu` output is not byte-for-byte stable between runs, so restore any pack whose tiles did not change (`git checkout -- client/public/textures/surface/<group>-*.ktx2`).
 2. Facade maps: `npm run art:facades` builds the kit, then `tools/art/facade_bake.py` renders the colour tiles and the maps through Blender in background mode.
 3. Prop atlas: `npm run art:props`. `prop_atlas.py` writes the lossless `tools/art/source/props_atlas.png` and the cell layout `tools/art/source/props_atlas.json`, then `props_atlas-{1024,512,256}.ktx2` into `client/public/textures/` through `ktx2.sh` (`KTX2_MODES`: `color-uastc` at 1024, `color` below).
 

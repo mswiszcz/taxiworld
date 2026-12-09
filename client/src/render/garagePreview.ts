@@ -24,6 +24,8 @@ import { EXPOSURE } from "./toneCurve.ts";
 import {
   ENVIRONMENT_STRENGTH,
   ShowroomRoom,
+  loadGarage2Pack,
+  loadGarageMarkingsPack,
   loadGaragePack,
   loadGaragePosters,
 } from "./showroomRoom.ts";
@@ -103,6 +105,8 @@ export class GaragePreview {
       loadGarageSet(quality),
       shadows,
       loadGaragePosters(quality),
+      loadGarage2Pack(quality),
+      loadGarageMarkingsPack(quality),
     );
     this.offAtlas = onVinylAtlasLoaded(() => {
       if (!this.disposed && this.look.decalWrap) this.rebuild();
