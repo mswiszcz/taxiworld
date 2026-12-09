@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AudioBuses, AudioEngine } from "./audioEngine.ts";
 import { MixStore, mixStore } from "./mix.ts";
-import { ANNOUNCER, ENGINE_LOOPS, HORN_SFX, SCREECH_LOOP, SFX, SfxBank, SFX_URLS } from "./sfx.ts";
+import { ENGINE_LOOPS, HORN_SFX, SCREECH_LOOP, SFX, SfxBank, SFX_URLS } from "./sfx.ts";
 import { engineMix, screechIntensity, Sound } from "./sound.ts";
 
 class FakeParam {
@@ -369,34 +369,56 @@ describe("Sound", () => {
       expect(context.sources.length).toBeGreaterThan(before);
     });
 
-    it("stops an active announcer clip before starting the next and ducks music", async () => {
+    it("plays recorded event and countdown cues with pitch and horn variants", async () => {
       const { context, engine, mix } = setup();
       const customBank = new SfxBank(
         engine,
-        ["ann/3", "ann/go", "horn/bugle"],
+        [
+          "sfx/beep",
+          "sfx/go",
+          "sfx/poached",
+          "sfx/stolen",
+          "sfx/hurry",
+          "sfx/last",
+          "sfx/timeup",
+          "horn/bugle",
+        ],
         (url) => Promise.resolve(fakeBlob(url)),
         () => 0,
       );
       const originalPick = customBank.pick.bind(customBank);
       const pickSpy = vi.spyOn(customBank, "pick").mockImplementation((pool) => {
-        if (pool === ANNOUNCER.count3) return originalPick([{ url: "ann/3", lufs: -14 }]);
-        if (pool === ANNOUNCER.go) return originalPick([{ url: "ann/go", lufs: -14 }]);
+        if (pool === SFX.beep) return originalPick([{ url: "sfx/beep", lufs: -14 }]);
+        if (pool === SFX.go) return originalPick([{ url: "sfx/go", lufs: -14 }]);
+        if (pool === SFX.poached) return originalPick([{ url: "sfx/poached", lufs: -14 }]);
+        if (pool === SFX.stolen) return originalPick([{ url: "sfx/stolen", lufs: -14 }]);
+        if (pool === SFX.hurryUp) return originalPick([{ url: "sfx/hurry", lufs: -14 }]);
+        if (pool === SFX.lastFare) return originalPick([{ url: "sfx/last", lufs: -14 }]);
+        if (pool === SFX.timeUp) return originalPick([{ url: "sfx/timeup", lufs: -14 }]);
         if (pool === HORN_SFX.bugle) return originalPick([{ url: "horn/bugle", lufs: -14 }]);
         return originalPick(pool);
       });
       const customSound = new Sound(engine, customBank, mix);
       await flush();
 
-      expect(customSound.announce("count3")).toBe(true);
-      const first = context.sources.at(-1)!;
-      expect(first.buffer?.url).toBe("ann/3");
+      customSound.cue("beep", 0.92);
+      expect(context.sources.at(-1)!.buffer?.url).toBe("sfx/beep");
+      expect(context.sources.at(-1)!.playbackRate.value).toBeCloseTo(0.92);
+
+      customSound.cue("go");
+      expect(context.sources.at(-1)!.buffer?.url).toBe("sfx/go");
       expect(engine.duckMusic).toHaveBeenCalledTimes(1);
 
-      expect(customSound.announce("go")).toBe(true);
-      const second = context.sources.at(-1)!;
-      expect(first.stopped).toBe(true);
-      expect(second.buffer?.url).toBe("ann/go");
-      expect(engine.duckMusic).toHaveBeenCalledTimes(2);
+      for (const [cueName, url] of [
+        ["poached", "sfx/poached"],
+        ["stolen", "sfx/stolen"],
+        ["hurryUp", "sfx/hurry"],
+        ["lastFare", "sfx/last"],
+        ["timeUp", "sfx/timeup"],
+      ] as const) {
+        customSound.cue(cueName);
+        expect(playedUrls(context).at(-1)).toBe(url);
+      }
 
       customSound.setHorn("bugle");
       customSound.cue("horn");
@@ -404,10 +426,22 @@ describe("Sound", () => {
       pickSpy.mockRestore();
     });
 
-    it("returns false from announce when no announcer clip is decoded", async () => {
-      const { sound } = setup([]);
-      await flush();
-      expect(sound.announce("go")).toBe(false);
+    it("falls back to synth cues when event clips are not decoded", () => {
+      const { context, engine, sound } = setup([]);
+      for (const cueName of [
+        "beep",
+        "go",
+        "poached",
+        "stolen",
+        "hurryUp",
+        "lastFare",
+        "timeUp",
+      ] as const) {
+        const before = context.oscillators.length;
+        sound.cue(cueName);
+        expect(context.oscillators.length).toBeGreaterThan(before);
+      }
+      expect(engine.duckMusic).toHaveBeenCalled();
     });
 
     it("plays a recorded speedyBonus clip", async () => {

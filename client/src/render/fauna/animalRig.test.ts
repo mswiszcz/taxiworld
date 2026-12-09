@@ -172,6 +172,7 @@ describe("buildAnimalClipBank & pose invariants", () => {
     for (const [species, clip] of [
       ["dog", "walk"],
       ["dog", "sit"],
+      ["dog", "excited"],
       ["cat", "sit"],
       ["fox", "walk"],
       ["horse", "walk"],
@@ -215,6 +216,30 @@ describe("buildAnimalClipBank & pose invariants", () => {
       .normalize().y;
     expect(chestWorldZ).toBeGreaterThan(0.5);
     expect(riderWorldUpY).toBeGreaterThan(0.95);
+  });
+
+  it("keeps dog excited barking animation unhurried and smooth frame-to-frame", () => {
+    const bank = buildAnimalClipBank();
+    try {
+      const spec = bank.clip("dog", "excited");
+      expect(spec.duration).toBeGreaterThanOrEqual(1.0);
+      const qPrev = new Quaternion();
+      const qCur = new Quaternion();
+      let maxDelta = 0;
+      const frames = spec.frames;
+      for (let f = 0; f < frames; f++) {
+        const cur = evaluateClipMatrices("dog", "excited", f / frames);
+        const prev = evaluateClipMatrices("dog", "excited", ((f - 1 + frames) % frames) / frames);
+        for (const bone of [BONE.chest, BONE.head, BONE.flUpper]) {
+          qPrev.setFromRotationMatrix(prev[bone]!);
+          qCur.setFromRotationMatrix(cur[bone]!);
+          maxDelta = Math.max(maxDelta, qPrev.angleTo(qCur));
+        }
+      }
+      expect(maxDelta).toBeLessThan(0.22);
+    } finally {
+      bank.dispose();
+    }
   });
 
   it("declares all custom shader attributes/uniforms and preserves begin_vertex in animalMaterial", () => {

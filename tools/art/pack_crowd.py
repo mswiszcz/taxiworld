@@ -117,8 +117,9 @@ TIP = {"hand": "hand", "foot": "toe"}
 TO_CONTRACT = Matrix.Rotation(math.pi / 2, 4, "Z")
 SWATCH = {"tolerance": 0.02, "largest": 160, "inset": 4}
 DECIMATE_TRIES = 12
+HEAD_GROUP = "head"
 LEG_BONES = ("thigh_l", "thigh_r", "shin_l", "shin_r")
-LEG_KEPT = 4.0
+DECIMATE_FACTOR = 6.0
 SKIN_BONES = 2
 RENDER_WIDTH = 1600
 
@@ -287,22 +288,32 @@ def figure_mesh(pack, mesh_name, hair, height):
 
 
 def decimated(obj, budget, spare_head):
-    """Collapses `obj` until it is within `budget` triangles, sparing leg joints on near meshes."""
+    """Collapses `obj` until it is within `budget` triangles, sparing face/head and leg joints on near meshes."""
     have = triangles(obj)
     if have <= budget:
         return have
     modifier = obj.modifiers.new("decimate", "DECIMATE")
     modifier.use_collapse_triangulate = True
+    head_index = obj.vertex_groups[HEAD_GROUP].index if HEAD_GROUP in obj.vertex_groups else None
     leg_indices = {obj.vertex_groups[name].index for name in LEG_BONES if name in obj.vertex_groups}
-    use_temp = spare_head and bool(leg_indices)
+    use_temp = spare_head and (head_index is not None or bool(leg_indices))
     if use_temp:
+        hair_slot = next((i for i, m in enumerate(obj.data.materials) if m and m.name.split(".")[0] == HAIR), None)
+        body_verts = {v for p in obj.data.polygons if p.material_index != hair_slot for v in p.vertices}
         temp_group = obj.vertex_groups.new(name="_decimate")
         for vertex in obj.data.vertices:
+            head_w = sum(g.weight for g in vertex.groups if g.group == head_index) if head_index is not None else 0.0
             leg_w = sum(g.weight for g in vertex.groups if g.group in leg_indices)
-            temp_group.add([vertex.index], 0.0 if leg_w >= 0.25 else 1.0, "REPLACE")
+            if head_w >= 0.25:
+                weight = 0.0 if vertex.index in body_verts else 0.45
+            elif leg_w >= 0.25:
+                weight = 0.25
+            else:
+                weight = 1.0
+            temp_group.add([vertex.index], weight, "REPLACE")
         modifier.vertex_group = temp_group.name
         modifier.invert_vertex_group = False
-        modifier.vertex_group_factor = LEG_KEPT
+        modifier.vertex_group_factor = DECIMATE_FACTOR
     for _ in range(DECIMATE_TRIES):
         modifier.ratio *= budget / have * 0.995
         have = triangles_with(obj)

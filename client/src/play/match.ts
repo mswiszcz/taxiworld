@@ -211,7 +211,6 @@ export class Match {
   private shiftFresh = 0;
   private shiftGold = 0;
   private shiftCoins = 0;
-  private lowGradeAnnounced = false;
   private readonly shop:
     { balance: number; owned: ReadonlySet<string>; progress?: OwnerProgress } | undefined;
   private page: string[] | null = null;
@@ -280,8 +279,8 @@ export class Match {
   private partyClockLow = false;
   private lastRemoteBump = -Infinity;
   private lastLowSecond: number | undefined;
-  private tenSecondsAnnounced = false;
-  private lastFareAnnounced = false;
+  private tenSecondsWarned = false;
+  private lastFareChimed = false;
 
   constructor(
     private readonly container: HTMLElement,
@@ -904,7 +903,7 @@ export class Match {
       case "shiftOver": {
         this.setMusicScene("results");
         music.sting("timeUp");
-        this.audio.sound.announce("timeUp");
+        this.audio.sound.cue("timeUp");
         if (this.setup.party) return;
         this.resultsDue = true;
         const results = () =>
@@ -972,12 +971,7 @@ export class Match {
           this.audio.sound.cue("slam");
           const good = GOOD_GRADES.has(event.grade);
           music.sting(good ? "goodResult" : "badResult");
-          if (good) {
-            this.audio.sound.announce("goodShift");
-          } else if (!this.lowGradeAnnounced) {
-            this.lowGradeAnnounced = true;
-            this.audio.sound.announce("badShift");
-          }
+          if (good) this.audio.sound.cheer();
         },
       },
       this.resultsExtras(event),
@@ -1068,8 +1062,7 @@ export class Match {
         this.hud?.impulseSpeedo(-65);
         this.stingFareLost();
       }
-      this.audio.sound.announce(event.victim === this.selfNet ? "stolen" : "poached");
-      this.audio.sound.blip(notice.tone === "good" ? 1.8 : 0.5);
+      this.audio.sound.cue(event.victim === this.selfNet ? "stolen" : "poached");
       buzz(BUZZ_LONG);
     }
     if (event.victim === this.selfNet && !event.instant) {
@@ -1180,8 +1173,8 @@ export class Match {
       return;
     this.releaseShiftShot();
     this.lastLowSecond = undefined;
-    this.tenSecondsAnnounced = false;
-    this.lastFareAnnounced = false;
+    this.tenSecondsWarned = false;
+    this.lastFareChimed = false;
     this.shiftFresh = 0;
     this.shiftGold = 0;
     this.shiftCoins = 0;
@@ -1629,23 +1622,23 @@ export class Match {
         this.lastLowSecond = second;
         this.audio.sound.cue("tick");
       }
-      if (!this.tenSecondsAnnounced) {
-        this.tenSecondsAnnounced = true;
-        this.audio.sound.announce("tenSeconds");
+      if (!this.tenSecondsWarned) {
+        this.tenSecondsWarned = true;
+        this.audio.sound.cue("hurryUp");
       }
     } else {
       this.lastLowSecond = undefined;
       if (!self?.onShift || (timeLeft !== undefined && timeLeft > RUSH_START_SECONDS)) {
-        this.tenSecondsAnnounced = false;
+        this.tenSecondsWarned = false;
       }
     }
     if (self?.onShift && timeLeft !== undefined && timeLeft <= 0 && self.fare) {
-      if (!this.lastFareAnnounced) {
-        this.lastFareAnnounced = true;
-        this.audio.sound.announce("lastFare");
+      if (!this.lastFareChimed) {
+        this.lastFareChimed = true;
+        this.audio.sound.cue("lastFare");
       }
     } else {
-      this.lastFareAnnounced = false;
+      this.lastFareChimed = false;
     }
     this.updateHud(hud, dt, speed, destination?.landmark, self, fogged, cues, waiting.length);
     if (this.time - this.lastMinimapAt >= 1 / 30 || minimap.mode !== this.lastMinimapMode) {

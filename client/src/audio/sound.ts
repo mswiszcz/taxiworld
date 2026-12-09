@@ -6,21 +6,17 @@ import { bark } from "./bark.ts";
 import { dbToGain, mixStore, type MixStore } from "./mix.ts";
 import type { SoundId } from "./mixFile.ts";
 import {
-  ANNOUNCER,
   clipGain,
   ENGINE_LOOPS,
   HORN_SFX,
   SCREECH_LOOP,
   SFX,
   sfxBank,
-  type AnnouncerId,
   type SfxBank,
   type SfxClip,
   type SfxId,
 } from "./sfx.ts";
 import type { SpatialCue } from "./spatial.ts";
-
-export type { AnnouncerId };
 
 const ENGINE_GAIN = 0.055;
 const SCREECH_GAIN = 0.07;
@@ -75,6 +71,13 @@ const FALLBACK_LEVEL: Partial<Record<SoundId, number>> = {
   click: -26,
   tick: -28,
   bark: -24,
+  beep: -21,
+  go: -20,
+  poached: -20,
+  stolen: -20,
+  hurryUp: -21,
+  lastFare: -21,
+  timeUp: -20,
 };
 
 interface HornVoice {
@@ -193,7 +196,12 @@ export type Cue =
   | "slam"
   | "fail"
   | "doorOpen"
-  | "doorClose";
+  | "doorClose"
+  | "poached"
+  | "stolen"
+  | "hurryUp"
+  | "lastFare"
+  | "timeUp";
 
 export interface EngineState {
   speedRatio: number;
@@ -280,7 +288,6 @@ export class Sound {
   private screech: AudioBufferSourceNode | undefined;
   private screechLoop: EngineLoopVoice | undefined;
   private engineLoops: EngineLoopVoice[] | undefined;
-  private activeAnnouncer: EngineLoopVoice | undefined;
   private readonly gearbox = new Gearbox();
   private carId: CarId = "cabbie";
   private lastThrottle = 0;
@@ -452,7 +459,7 @@ export class Sound {
     this.thudVoice(context.currentTime, strength, this.out("thud"));
   }
 
-  cue(cue: Cue): void {
+  cue(cue: Cue, pitch = 1): void {
     const context = this.buses?.context;
     if (!context) return;
     const now = context.currentTime;
@@ -473,13 +480,61 @@ export class Sound {
         if (!this.clip("click")) this.tone("square", 1250, now, 0.035, 0.05, this.out("click"));
         return;
       case "beep":
-        this.tone("triangle", 660, now, 0.16, 0.22, this.out("beep"));
+        if (!this.clip("beep", 1, pitch)) {
+          this.tone("triangle", 660 * pitch, now, 0.16, 0.22, this.out("beep"));
+        }
         return;
       case "go": {
-        const out = this.out("go");
-        this.tone("triangle", 1320, now, 0.45, 0.24, out);
-        this.tone("triangle", 1980, now + 0.02, 0.4, 0.1, out);
+        if (!this.clip("go")) {
+          const out = this.out("go");
+          this.tone("triangle", 1320, now, 0.45, 0.24, out);
+          this.tone("triangle", 1980, now + 0.02, 0.4, 0.1, out);
+        }
         this.engine.duckMusic(0.5);
+        return;
+      }
+      case "poached": {
+        if (!this.clip("poached")) {
+          const out = this.out("poached");
+          this.tone("triangle", 660, now, 0.09, 0.14, out);
+          this.tone("triangle", 990, now + 0.06, 0.09, 0.16, out);
+          this.tone("triangle", 1320, now + 0.12, 0.2, 0.18, out);
+        }
+        this.engine.duckMusic(0.5);
+        return;
+      }
+      case "stolen": {
+        if (!this.clip("stolen")) {
+          const out = this.out("stolen");
+          const drop = this.tone("sawtooth", 440, now, 0.38, 0.14, out);
+          drop.frequency.exponentialRampToValueAtTime(190, now + 0.35);
+          this.burst(now, 0.12, 0.16, "bandpass", 900, out);
+        }
+        return;
+      }
+      case "hurryUp": {
+        if (!this.clip("hurryUp")) {
+          const out = this.out("hurryUp");
+          this.tone("triangle", 1047, now, 0.12, 0.16, out);
+          this.tone("triangle", 1397, now + 0.14, 0.18, 0.18, out);
+        }
+        return;
+      }
+      case "lastFare": {
+        if (!this.clip("lastFare")) {
+          const out = this.out("lastFare");
+          this.tone("sine", 1175, now, 0.48, 0.18, out);
+          this.tone("sine", 2350, now, 0.32, 0.09, out);
+        }
+        return;
+      }
+      case "timeUp": {
+        if (!this.clip("timeUp")) {
+          const out = this.out("timeUp");
+          this.tone("sawtooth", 520, now, 0.22, 0.16, out);
+          this.tone("sawtooth", 390, now + 0.16, 0.36, 0.16, out);
+        }
+        this.engine.duckMusic(0.6);
         return;
       }
       case "tick":
@@ -625,26 +680,6 @@ export class Sound {
     this.clip("cheer", 1, 1 + (Math.random() - 0.5) * 0.1);
   }
 
-  announce(id: AnnouncerId): boolean {
-    if (this.activeAnnouncer) {
-      try {
-        this.activeAnnouncer.source.stop();
-      } catch {
-        // Ignore already-stopped sources.
-      }
-      this.activeAnnouncer.source.disconnect();
-      this.activeAnnouncer.gain.disconnect();
-      this.activeAnnouncer = undefined;
-    }
-    const played = this.clipPool(ANNOUNCER[id], "announcer", 1, 1, undefined, (voice) => {
-      if (this.activeAnnouncer === voice) this.activeAnnouncer = undefined;
-    });
-    if (!played) return false;
-    this.activeAnnouncer = { source: played.source, gain: played.gain };
-    this.engine.duckMusic(Math.max(0.5, played.duration));
-    return true;
-  }
-
   dispose(): void {
     this.stopWaiting();
     this.engineLow?.stop();
@@ -655,16 +690,6 @@ export class Sound {
       this.screechLoop.source.disconnect();
       this.screechLoop.gain.disconnect();
       this.screechLoop = undefined;
-    }
-    if (this.activeAnnouncer) {
-      try {
-        this.activeAnnouncer.source.stop();
-      } catch {
-        // Ignore already-stopped sources.
-      }
-      this.activeAnnouncer.source.disconnect();
-      this.activeAnnouncer.gain.disconnect();
-      this.activeAnnouncer = undefined;
     }
     this.stopEngineLoops();
     this.lastThrottle = 0;

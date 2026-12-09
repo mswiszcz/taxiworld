@@ -8,9 +8,7 @@ import elevenlabs_sfx
 
 class ManifestIntegrity(unittest.TestCase):
     def test_clip_names_are_unique(self):
-        names = [spec.name for spec in elevenlabs_sfx.SFX_SPECS] + [
-            line.name for line in elevenlabs_sfx.ANNOUNCER_LINES
-        ]
+        names = [spec.name for spec in elevenlabs_sfx.SFX_SPECS]
         self.assertEqual(len(names), len(set(names)))
 
     def test_durations_and_loop_models_are_valid(self):
@@ -22,27 +20,16 @@ class ManifestIntegrity(unittest.TestCase):
             )
             self.assertEqual(spec.model_id, expected, spec.name)
 
-    def test_voice_preview_text_meets_minimum_length(self):
-        self.assertGreaterEqual(len(elevenlabs_sfx.VOICE_PREVIEW_TEXT), 100)
-        for style, (_, text) in elevenlabs_sfx.VOICE_STYLES.items():
-            self.assertGreaterEqual(len(text), 100, style)
-
 
 class CreditEstimate(unittest.TestCase):
-    def test_estimates_credits_across_specs_and_lines(self):
+    def test_estimates_credits_across_specs(self):
         specs = (
             elevenlabs_sfx.SfxSpec("a", "prompt a", 1.0),
             elevenlabs_sfx.SfxSpec("b", "prompt b", 1.5, loop=True),
         )
-        lines = (elevenlabs_sfx.AnnouncerLine("announce-go", "GO!"),)
-        estimate = elevenlabs_sfx.estimate_credits(specs, lines, takes=2)
+        estimate = elevenlabs_sfx.estimate_credits(specs, takes=2)
         self.assertEqual(estimate["sfx_credits"], 200)
-        self.assertEqual(estimate["tts_credits"], 6)
-        self.assertEqual(estimate["voice_design_credits"], elevenlabs_sfx.VOICE_DESIGN_CREDITS)
-        self.assertEqual(
-            estimate["total_credits"],
-            200 + 6 + elevenlabs_sfx.VOICE_DESIGN_CREDITS,
-        )
+        self.assertEqual(estimate["total_credits"], 200)
 
 
 class LevelsMergeAndTrim(unittest.TestCase):

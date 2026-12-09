@@ -1,11 +1,11 @@
 import type { PerspectiveCamera } from "three";
 import { nameFromSeed, type PassengerKind, type Vec2 } from "@taxiworld/shared";
-import type { AnnouncerId, Cue, Sound } from "../audio/sound.ts";
+import type { Cue, Sound } from "../audio/sound.ts";
 
-const COUNTDOWN_CALLOUTS: Readonly<Record<string, AnnouncerId>> = {
-  "3": "count3",
-  "2": "count2",
-  "1": "count1",
+const COUNTDOWN_PITCH: Readonly<Record<string, number>> = {
+  "3": 0.92,
+  "2": 1.0,
+  "1": 1.08,
 };
 import {
   ceremonyFrame,
@@ -157,9 +157,12 @@ export class Presentation {
   }
 
   private beat(label: string, go: boolean): void {
-    const id = go ? "go" : COUNTDOWN_CALLOUTS[label];
-    if (!id || !this.sound.announce(id)) this.sound.cue(go ? "go" : "beep");
-    if (go) this.onGo();
+    if (go) {
+      this.sound.cue("go");
+      this.onGo();
+      return;
+    }
+    this.sound.cue("beep", COUNTDOWN_PITCH[label] ?? 1);
   }
 
   private begin(kind: CeremonyKind, time: number): void {

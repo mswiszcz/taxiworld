@@ -62,7 +62,7 @@ const CLIP_DEFS: Record<Species, { name: AnimalClipName; duration: number; loop:
     { name: "run", duration: 0.46, loop: true },
     { name: "sit", duration: 1.8, loop: true },
     { name: "sniff", duration: 0.9, loop: true },
-    { name: "excited", duration: 0.55, loop: true },
+    { name: "excited", duration: 1.35, loop: true },
   ],
   cat: [
     { name: "idle", duration: 2.6, loop: true },
@@ -400,29 +400,29 @@ function evaluateQuadruped(species: Species, clip: AnimalClipName, phase01: numb
   }
 
   if (clip === "excited") {
-    const bounce = Math.abs(Math.sin(tau * t * 2));
-    const wag = Math.sin(tau * t * 4);
-    p.hipOffset.set(0, height * 0.08 * bounce, 0);
-    p.rot[BONE.hips]!.set(0, 0, -0.08 + 0.1 * bounce);
-    p.rot[BONE.spine]!.set(0, 0, 0.06 * bounce);
-    p.rot[BONE.chest]!.set(0, 0.08 * Math.sin(tau * t * 2), 0.16 * bounce);
-    p.rot[BONE.neck]!.set(0, 0.18 * Math.sin(tau * t), 0.08 * bounce);
-    p.rot[BONE.head]!.set(0.08 * Math.sin(tau * t * 2), 0.14 * Math.sin(tau * t), 0.12);
-    p.rot[BONE.tail0]!.set(0.18 * wag, 0.58 * wag, 0.35 + 0.14 * bounce);
-    p.rot[BONE.tail1]!.set(0, 0.65 * Math.sin(tau * t * 4 - 0.6), 0.2);
-    p.rot[BONE.tail2]!.set(0, 0.72 * Math.sin(tau * t * 4 - 1.2), 0.15);
+    // Natural double-bark + alert stance: anticipation crouch -> upward bark nod -> attentive tail wag
+    const pulse = (center: number, width: number) => Math.exp(-Math.pow((t - center) / width, 2));
+    const bark = Math.min(1, pulse(0.18, 0.075) + 0.9 * pulse(0.44, 0.08));
+    const dip = Math.min(1, pulse(0.1, 0.06) + 0.8 * pulse(0.36, 0.06));
+    const sway = Math.sin(tau * t);
+    const wag = Math.sin(tau * t * 3);
+    p.hipOffset.set(0, height * (-0.025 - 0.025 * dip + 0.015 * bark), 0);
+    p.rot[BONE.hips]!.set(0, 0, -0.04 * dip + 0.03 * bark);
+    p.rot[BONE.spine]!.set(0, 0, -0.03 * dip + 0.04 * bark);
+    p.rot[BONE.chest]!.set(0, 0.03 * sway, -0.04 * dip + 0.08 * bark);
+    p.rot[BONE.neck]!.set(0, 0.06 * sway, -0.06 * dip + 0.14 * bark);
+    p.rot[BONE.head]!.set(0.07 * sway, 0.08 * sway, -0.05 * dip + 0.18 * bark);
+    p.rot[BONE.tail0]!.set(0.06 * wag, 0.32 * wag, 0.28 + 0.06 * bark);
+    p.rot[BONE.tail1]!.set(0, 0.38 * Math.sin(tau * t * 3 - 0.65), 0.14);
+    p.rot[BONE.tail2]!.set(0, 0.44 * Math.sin(tau * t * 3 - 1.3), 0.1);
     buildSpineChain(species, s);
     applyLegIK(species, s, [
       {
-        x: rig.legs[0]!.foot[0] + 0.05 * bounce,
-        y: rig.legs[0]!.foot[1] + 0.09 * bounce,
-        footPitchOffset: -0.25 * bounce,
+        x: rig.legs[0]!.foot[0] + 0.02 * bark,
+        y: rig.legs[0]!.foot[1] + 0.02 * bark,
+        footPitchOffset: -0.1 * bark,
       },
-      {
-        x: rig.legs[1]!.foot[0] + 0.04 * (1 - bounce),
-        y: rig.legs[1]!.foot[1] + 0.06 * Math.max(0, -Math.sin(tau * t * 2)),
-        footPitchOffset: -0.2,
-      },
+      { x: rig.legs[1]!.foot[0], y: rig.legs[1]!.foot[1], footPitchOffset: 0 },
       { x: rig.legs[2]!.foot[0], y: rig.legs[2]!.foot[1], footPitchOffset: 0 },
       { x: rig.legs[3]!.foot[0], y: rig.legs[3]!.foot[1], footPitchOffset: 0 },
     ]);

@@ -48,20 +48,14 @@ export type SfxId =
   | "exhaustBurble"
   | "horn"
   | "bark"
-  | "cheer";
-
-export type AnnouncerId =
-  | "count3"
-  | "count2"
-  | "count1"
+  | "cheer"
+  | "beep"
   | "go"
-  | "tenSeconds"
-  | "lastFare"
-  | "timeUp"
   | "poached"
   | "stolen"
-  | "goodShift"
-  | "badShift";
+  | "hurryUp"
+  | "lastFare"
+  | "timeUp";
 
 export interface SfxClip {
   url: string;
@@ -143,6 +137,13 @@ export const SFX: Record<SfxId, readonly SfxClip[]> = {
   horn: clips("horn-classic"),
   bark: clips("bark-1", "bark-2"),
   cheer: clips("cheer-1", "cheer-2", "cheer-3"),
+  beep: clips("countdown-beep"),
+  go: clips("countdown-go"),
+  poached: clips("poached"),
+  stolen: clips("stolen"),
+  hurryUp: clips("warning-ten"),
+  lastFare: clips("last-fare"),
+  timeUp: clips("time-up"),
 };
 
 export const HORN_SFX: Record<HornVariant, readonly SfxClip[]> = {
@@ -153,20 +154,6 @@ export const HORN_SFX: Record<HornVariant, readonly SfxClip[]> = {
   foghorn: clips("horn-foghorn"),
   chime: clips("horn-chime"),
   tuk: clips("horn-tuk"),
-};
-
-export const ANNOUNCER: Record<AnnouncerId, readonly SfxClip[]> = {
-  count3: clips("announce-count3"),
-  count2: clips("announce-count2"),
-  count1: clips("announce-count1"),
-  go: clips("announce-go"),
-  tenSeconds: clips("announce-ten-seconds"),
-  lastFare: clips("announce-last-fare"),
-  timeUp: clips("announce-time-up"),
-  poached: clips("announce-poached"),
-  stolen: clips("announce-stolen"),
-  goodShift: clips("announce-good-shift", "announce-good-shift-2"),
-  badShift: clips("announce-bad-shift"),
 };
 
 export const SCREECH_LOOP: LoopClip | undefined = optionalLoop(LEVELS.screechLoop);
@@ -182,7 +169,6 @@ export const SFX_URLS: readonly string[] = [
   ...new Set([
     ...Object.values(SFX).flatMap((entries) => entries.map((entry) => entry.url)),
     ...Object.values(HORN_SFX).flatMap((entries) => entries.map((entry) => entry.url)),
-    ...Object.values(ANNOUNCER).flatMap((entries) => entries.map((entry) => entry.url)),
     ...ENGINE_LOOPS.map((entry) => entry.url),
     ...(SCREECH_LOOP ? [SCREECH_LOOP.url] : []),
   ]),

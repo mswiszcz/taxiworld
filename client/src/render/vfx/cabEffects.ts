@@ -228,6 +228,7 @@ export class CabEffects {
           airborne,
           this.trailing(reach),
           trailGradient(cab.trail, cab.boost),
+          cab.boost,
         );
       },
     });
@@ -379,6 +380,7 @@ export class CabEffects {
         fx.airborne,
         trailReach,
         gradient,
+        fx.boost,
       );
     }
     this.remoteTrails.update(this.watched, camera.position, dt, this.watchedGround);

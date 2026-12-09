@@ -187,7 +187,7 @@
     },
     "crowd figure": {
       "assets": ["ped_*.glb"],
-      "trisPerRoot": 950,
+      "trisPerRoot": 1150,
       "nodes": ["figure", "hips"]
     },
     "character body": {

@@ -494,21 +494,13 @@ export class SchoolRun {
     this.countdownShown = value;
     this.hud?.setCountdown(value);
     if (value === null) return;
-    const callout =
-      value === 0
-        ? "go"
-        : value === 1
-          ? "count1"
-          : value === 2
-            ? "count2"
-            : value === 3
-              ? "count3"
-              : undefined;
-    if (!callout || !this.audio.sound.announce(callout)) {
-      this.audio.sound.cue(value === 0 ? "go" : "beep");
+    if (value === 0) {
+      this.audio.sound.cue("go");
+      music.setScene("school");
+      return;
     }
-    if (value !== 0) return;
-    music.setScene("school");
+    const pitch = value === 3 ? 0.92 : value === 1 ? 1.08 : 1;
+    this.audio.sound.cue("beep", pitch);
   }
 
   private render(session: LessonSession, dt: number): void {

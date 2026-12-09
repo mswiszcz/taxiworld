@@ -34,7 +34,11 @@ export const SOUND_IDS = [
   "blip",
   "bark",
   "cheer",
-  "announcer",
+  "poached",
+  "stolen",
+  "hurryUp",
+  "lastFare",
+  "timeUp",
 ] as const;
 export const MUSIC_IDS = [
   "theme-a",

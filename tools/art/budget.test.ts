@@ -437,8 +437,8 @@ describe("checkModel", () => {
 
     it("holds a near figure to its own", () => {
       expect(checkModel(figure("ped_casual_man.glb", 241), shipped)).toEqual([]);
-      expect(checkModel(figure("ped_casual_man.glb", 951), shipped)).toEqual([
-        'ped_casual_man.glb: root "ped_casual_man.glb" has 951 tris, over the crowd figure budget of 950',
+      expect(checkModel(figure("ped_casual_man.glb", 1151), shipped)).toEqual([
+        'ped_casual_man.glb: root "ped_casual_man.glb" has 1151 tris, over the crowd figure budget of 1150',
       ]);
     });
   });

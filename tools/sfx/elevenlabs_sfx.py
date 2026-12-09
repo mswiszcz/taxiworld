@@ -1,17 +1,14 @@
 #!/usr/bin/env python3
-"""Batch-generate and build Taxiworld SFX & Cab-Radio Announcer clips via ElevenLabs."""
+"""Batch-generate and build Taxiworld SFX clips via ElevenLabs."""
 
 import argparse
 import array
-import base64
 from dataclasses import dataclass
 import html
 import json
 import math
 import os
-import random
 import ssl
-import subprocess
 import sys
 import tempfile
 import urllib.error
@@ -29,20 +26,10 @@ DEFAULT_OUT_DIR = os.path.join(REPO_ROOT, "client", "src", "audio", "sfx")
 DEFAULT_LEVELS_FILE = os.path.join(REPO_ROOT, "client", "src", "audio", "sfxLevels.json")
 API_BASE = "https://api.elevenlabs.io/v1"
 SFX_OUTPUT_FORMAT = "mp3_44100_192"
-TTS_OUTPUT_FORMAT = "mp3_44100_128"
 SFX_MODEL_ONESHOT = "eleven_text_to_sound_v3"
 SFX_MODEL_LOOP = "eleven_text_to_sound_v2"
-VOICE_DESIGN_MODEL = "eleven_ttv_v3"
-TTS_MODEL = "eleven_v3"
 DEFAULT_PROMPT_INFLUENCE = 0.55
 SFX_CREDITS_PER_SEC = 40
-TTS_CREDITS_PER_CHAR = 1
-VOICE_DESIGN_CREDITS = 200
-RADIO_FILTER = (
-    "highpass=f=380,lowpass=f=3200,"
-    "acompressor=threshold=-18dB:ratio=4:attack=5:release=60,"
-    "asoftclip=type=tanh:threshold=0.7"
-)
 
 
 @dataclass(frozen=True)
@@ -55,30 +42,6 @@ class SfxSpec:
     @property
     def model_id(self) -> str:
         return SFX_MODEL_LOOP if self.loop else SFX_MODEL_ONESHOT
-
-
-@dataclass(frozen=True)
-class AnnouncerLine:
-    name: str
-    text: str
-
-
-VOICE_STYLES: dict[str, tuple[str, str]] = {
-    "arcade": (
-        "Explosive, booming 1990s arcade racing game announcer. Deep gravelly male voice shouting with maximum high-octane stadium energy, dramatic punchy cadence, and hype excitement on every single word.",
-        "THREE! TWO! ONE! GO! Step on it! Ten seconds left on the clock! Speedy delivery! Poached! Top shift! Time's up!",
-    ),
-    "mc": (
-        "Cheeky, fast-talking British stadium and gameshow MC. Bright, crisp, cocky London accent bursting with playful energy and theatrical flair, projecting loudly to a roaring crowd with punchy, clipped delivery.",
-        "Three, two, one — GO! Come on then, ten seconds left on the clock! Speedy delivery! Fare stolen! Top shift, time's up!",
-    ),
-    "tannoy": (
-        "Stylized retro synthetic British railway station Tannoy PA announcer. Crisp, brisk, slightly metallic and robotic female RP British voice with clipped, authoritative transit broadcast cadence and upbeat precision.",
-        "Attention drivers. Three, two, one, GO! Ten seconds remaining on shift. Last fare aboard. Speedy delivery confirmed. Time is up.",
-    ),
-}
-
-VOICE_DESCRIPTION, VOICE_PREVIEW_TEXT = VOICE_STYLES["arcade"]
 
 SFX_SPECS: tuple[SfxSpec, ...] = (
     # Car-vs-car bumps
@@ -145,44 +108,29 @@ SFX_SPECS: tuple[SfxSpec, ...] = (
     SfxSpec("horn-foghorn", "Deep Thames riverboat foghorn blast, resonant brass horn, exterior", 1.3),
     SfxSpec("horn-chime", "Cheerful vintage ice cream van musical chime horn jingle, crisp exterior, dry", 1.2),
     SfxSpec("horn-tuk", "Nimble high-pitched tuk-tuk scooter double beep-beep horn, crisp exterior, dry", 0.6),
-)
-
-ANNOUNCER_LINES: tuple[AnnouncerLine, ...] = (
-    AnnouncerLine("announce-count3", "Three!"),
-    AnnouncerLine("announce-count2", "Two!"),
-    AnnouncerLine("announce-count1", "One!"),
-    AnnouncerLine("announce-go", "GO!"),
-    AnnouncerLine("announce-ten-seconds", "Ten seconds!"),
-    AnnouncerLine("announce-last-fare", "Last fare!"),
-    AnnouncerLine("announce-time-up", "Time's up!"),
-    AnnouncerLine("announce-poached", "Poached!"),
-    AnnouncerLine("announce-stolen", "Fare stolen!"),
-    AnnouncerLine("announce-good-shift", "Top shift!"),
-    AnnouncerLine("announce-good-shift-2", "Top shift!"),
-    AnnouncerLine("announce-bad-shift", "Warm-up done — go again!"),
+    # Arcade event & countdown cues
+    SfxSpec("countdown-beep", "Crisp punchy retro arcade racing start light countdown beep tone, bright warm electronic brass pip, clean tight decay, dry", 0.5),
+    SfxSpec("countdown-go", "Explosive bright arcade racing green light GO start chime fanfare burst, energetic high-pitched synth brass chord and launch ding, clean dry", 0.9),
+    SfxSpec("poached", "Playful mischievous arcade steal yoink chime, quick ascending sparkly snatch ping and bright brass stab reward, clean dry", 0.8),
+    SfxSpec("stolen", "Comedic punchy arcade fare stolen alert, quick downward vinyl scratch and low warning buzz deflate, clean dry", 0.8),
+    SfxSpec("warning-ten", "Urgent arcade racing ten seconds warning double chime alarm, two crisp bright high-pitched alert bells, clean dry", 0.8),
+    SfxSpec("last-fare", "Bright brass final lap boxing ring bell ding for overtime last fare, crisp resonant metallic single bell strike, dry", 0.9),
+    SfxSpec("time-up", "Punchy classic arcade shift over finish buzzer and short referee whistle blast, crisp game over horn, clean dry", 1.0),
 )
 
 
 def estimate_credits(
     specs: tuple[SfxSpec, ...] = SFX_SPECS,
-    lines: tuple[AnnouncerLine, ...] = ANNOUNCER_LINES,
     takes: int = 2,
 ) -> dict[str, int]:
-    """Estimate ElevenLabs credit spend for SFX, voice design, and announcer takes."""
+    """Estimate ElevenLabs credit spend for SFX takes."""
     sfx_seconds = sum(spec.duration for spec in specs) * takes
     sfx_credits = math.ceil(sfx_seconds * SFX_CREDITS_PER_SEC)
-    tts_chars = sum(len(line.text) for line in lines) * takes
-    tts_credits = math.ceil(tts_chars * TTS_CREDITS_PER_CHAR)
-    voice_credits = VOICE_DESIGN_CREDITS
     return {
         "sfx_clips": len(specs),
         "sfx_seconds": round(sfx_seconds, 1),
         "sfx_credits": sfx_credits,
-        "announcer_clips": len(lines),
-        "tts_chars": tts_chars,
-        "tts_credits": tts_credits,
-        "voice_design_credits": voice_credits,
-        "total_credits": sfx_credits + tts_credits + voice_credits,
+        "total_credits": sfx_credits,
     }
 
 
@@ -311,7 +259,6 @@ def render_audition_html(raw_dir: str, picks: dict[str, str]) -> str:
     sections: list[str] = []
     for title, folder, names in (
         ("Sound Effects", "sfx", [spec.name for spec in SFX_SPECS]),
-        ("Cab-Radio Announcer", "announcer", [line.name for line in ANNOUNCER_LINES]),
     ):
         rows: list[str] = []
         sub = os.path.join(raw_dir, folder)
@@ -351,13 +298,9 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
     for spec in SFX_SPECS:
         mode = "loop v2" if spec.loop else "oneshot v3"
         print(f"  {spec.name:<20} {spec.duration:4.1f}s  [{mode}]  {spec.prompt[:72]}")
-    print(f"\nAnnouncer ({summary['announcer_clips']} lines x {args.takes} takes = {summary['tts_chars']} chars):")
-    for line in ANNOUNCER_LINES:
-        print(f"  {line.name:<20} {line.text}")
     print(
         f"\nEstimated credits (takes={args.takes}): "
-        f"SFX ~{summary['sfx_credits']:,} + VoiceDesign ~{summary['voice_design_credits']} "
-        f"+ Announcer ~{summary['tts_credits']:,} = ~{summary['total_credits']:,} credits"
+        f"SFX ~{summary['total_credits']:,} credits"
     )
     return 0
 
@@ -398,215 +341,6 @@ def cmd_sfx(args: argparse.Namespace) -> int:
     return 0
 
 
-def render_radio_preview(source: str, dest: str) -> None:
-    """Apply cab-radio bandpass/compression/softclip EQ to a raw voice preview."""
-    cut_sfx.run(
-        [
-            "ffmpeg",
-            "-y",
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-i",
-            source,
-            "-af",
-            RADIO_FILTER,
-            "-ac",
-            "1",
-            "-b:a",
-            "128k",
-            dest,
-        ]
-    )
-
-
-def render_voice_audition_html(previews: list[dict[str, str]]) -> str:
-    """Render an HTML audition page grouping voice previews by style with Raw and Cab-Radio players."""
-    by_style: dict[str, list[dict[str, str]]] = {}
-    for entry in previews:
-        by_style.setdefault(entry.get("style", "custom"), []).append(entry)
-    sections: list[str] = []
-    for style, items in by_style.items():
-        cards: list[str] = []
-        for entry in items:
-            pid = entry.get("id", entry.get("index", ""))
-            raw_rel = os.path.basename(entry.get("file", ""))
-            radio_rel = os.path.basename(entry.get("radio_file", ""))
-            raw_player = (
-                f"<label>Raw<audio controls preload='none' src='{html.escape(raw_rel)}'></audio></label>"
-                if raw_rel
-                else ""
-            )
-            radio_player = (
-                f"<label>Cab-Radio EQ<audio controls preload='none' src='{html.escape(radio_rel)}'></audio></label>"
-                if radio_rel
-                else ""
-            )
-            cards.append(
-                f"<div class='cue'><h3>{html.escape(pid)}</h3>"
-                f"<div class='takes'>{radio_player}{raw_player}</div></div>"
-            )
-        sections.append(f"<section><h2>Style: {html.escape(style)}</h2>{''.join(cards)}</section>")
-    body = "".join(sections) or "<p>No voice previews generated yet.</p>"
-    return (
-        "<!doctype html><html><meta charset='utf-8'><title>Taxiworld Voice Audition</title>"
-        "<style>body{font:14px/1.4 system-ui;max-width:980px;margin:2rem auto;padding:0 1rem;background:#14151a;color:#eee}"
-        "h2{border-bottom:1px solid #333;padding-bottom:.4rem} .cue{margin:1rem 0;padding:.8rem;background:#1e2028;border-radius:8px}"
-        ".takes{display:flex;flex-wrap:wrap;gap:1rem} label{display:flex;flex-direction:column;gap:.3rem;font-size:12px;color:#bbb}"
-        "</style><h1>Taxiworld ElevenLabs Voice Design Audition</h1>"
-        "<p>Pick a voice ID (e.g. <code>arcade-1</code>, <code>mc-2</code>, <code>tannoy-3</code>) and run <code>python3 tools/sfx/elevenlabs_sfx.py voice-save &lt;id&gt;</code>.</p>"
-        f"{body}</html>\n"
-    )
-
-
-def cmd_voice_design(args: argparse.Namespace) -> int:
-    api_key = load_api_key()
-    preview_dir = os.path.join(args.raw_dir, "voice-previews")
-    os.makedirs(preview_dir, exist_ok=True)
-    meta_path = os.path.join(preview_dir, "previews.json")
-    existing_meta = load_json(meta_path, {})
-    existing_previews: list[dict[str, str]] = list(existing_meta.get("previews", []))
-    styles = list(VOICE_STYLES.keys()) if args.style == "all" else [args.style]
-
-    kept = [
-        p
-        for p in existing_previews
-        if (args.force and p.get("style") not in styles)
-        or (not args.force and p.get("style") not in styles)
-    ]
-    if not args.force:
-        already_styles = {p.get("style") for p in existing_previews}
-        styles = [s for s in styles if s not in already_styles]
-        if not styles:
-            print(f"Voice previews already exist in {preview_dir} (use --force to regenerate).")
-            return 0
-        kept = existing_previews
-
-    generated: list[dict[str, str]] = []
-    for style in styles:
-        default_desc, preview_text = VOICE_STYLES[style]
-        voice_description = args.prompt or default_desc
-        used_seed = args.seed if args.seed is not None else random.randint(1, 2147483647)
-        response = api_request(
-            f"{API_BASE}/text-to-voice/design",
-            {
-                "voice_description": voice_description,
-                "model_id": VOICE_DESIGN_MODEL,
-                "text": preview_text,
-                "loudness": 0.7,
-                "guidance_scale": args.guidance_scale,
-                "seed": used_seed,
-            },
-            api_key,
-        )
-        assert isinstance(response, dict)
-        previews = response.get("previews", [])
-        if not previews:
-            raise RuntimeError(f"ElevenLabs returned no voice previews for style '{style}'")
-        for index, entry in enumerate(previews, start=1):
-            voice_id = entry["generated_voice_id"]
-            audio = base64.b64decode(entry["audio_base_64"])
-            pid = f"{style}-{index}"
-            mp3_path = os.path.join(preview_dir, f"{pid}.mp3")
-            radio_path = os.path.join(preview_dir, f"{pid}-radio.mp3")
-            with open(mp3_path, "wb") as handle:
-                handle.write(audio)
-            render_radio_preview(mp3_path, radio_path)
-            generated.append(
-                {
-                    "id": pid,
-                    "style": style,
-                    "index": str(index),
-                    "generated_voice_id": voice_id,
-                    "voice_description": voice_description,
-                    "seed": str(used_seed),
-                    "file": mp3_path,
-                    "radio_file": radio_path,
-                }
-            )
-            print(f"{pid}: {mp3_path} / {radio_path} (id={voice_id}, seed={used_seed}, {len(audio) / 1024:.1f} KB)")
-
-    all_previews = kept + generated
-    save_json(meta_path, {"previews": all_previews})
-    audition_path = os.path.join(preview_dir, "audition-voices.html")
-    with open(audition_path, "w", encoding="utf-8") as handle:
-        handle.write(render_voice_audition_html(all_previews))
-    print(f"Open {audition_path}, then run: voice-save <id>")
-    return 0
-
-
-def cmd_voice_save(args: argparse.Namespace) -> int:
-    api_key = load_api_key()
-    meta_path = os.path.join(args.raw_dir, "voice-previews", "previews.json")
-    meta = load_json(meta_path, {})
-    previews = meta.get("previews", [])
-    choice = str(args.choice)
-    match = next(
-        (p for p in previews if p.get("id") == choice or str(p.get("index")) == choice),
-        None,
-    )
-    if not match:
-        raise RuntimeError(f"preview {choice!r} not found in {meta_path}; run voice-design first")
-    response = api_request(
-        f"{API_BASE}/text-to-voice",
-        {
-            "voice_name": args.name,
-            "voice_description": match.get("voice_description", VOICE_DESCRIPTION),
-            "generated_voice_id": match["generated_voice_id"],
-        },
-        api_key,
-    )
-    assert isinstance(response, dict)
-    voice_id = response["voice_id"]
-    voice_file = os.path.join(args.raw_dir, "voice.json")
-    save_json(voice_file, {"voice_id": voice_id, "name": args.name, "choice": match.get("id", choice)})
-    print(f"Saved voice '{args.name}' ({match.get('id', choice)}) -> voice_id={voice_id} ({voice_file})")
-    return 0
-
-
-def cmd_announcer(args: argparse.Namespace) -> int:
-    api_key = load_api_key()
-    voice_file = os.path.join(args.raw_dir, "voice.json")
-    voice_data = load_json(voice_file, {})
-    voice_id = args.voice_id or voice_data.get("voice_id")
-    if not voice_id:
-        raise RuntimeError(f"no voice_id found in {voice_file}; run voice-design + voice-save first (or pass --voice-id)")
-    raw_ann = os.path.join(args.raw_dir, "announcer")
-    os.makedirs(raw_ann, exist_ok=True)
-    picks_path = os.path.join(args.raw_dir, "picks.json")
-    picks = load_json(picks_path, {})
-    lines = [line for line in ANNOUNCER_LINES if not args.only or line.name.startswith(args.only)]
-    if not lines:
-        raise RuntimeError(f"no announcer lines match --only {args.only!r}")
-    for line in lines:
-        for take in range(1, args.takes + 1):
-            filename = f"{line.name}__take{take}.mp3"
-            dest = os.path.join(raw_ann, filename)
-            if os.path.isfile(dest) and not args.force:
-                print(f"skip  {filename} (exists)")
-                picks.setdefault(line.name, filename)
-                continue
-            payload = {
-                "text": line.text,
-                "model_id": args.model,
-                "voice_settings": {
-                    "stability": 0.5,
-                    "similarity_boost": 0.8,
-                    "style": 0.45,
-                    "use_speaker_boost": True,
-                },
-            }
-            url = f"{API_BASE}/text-to-speech/{voice_id}?output_format={TTS_OUTPUT_FORMAT}"
-            audio = api_request(url, payload, api_key, binary=True)
-            assert isinstance(audio, bytes)
-            with open(dest, "wb") as handle:
-                handle.write(audio)
-            picks.setdefault(line.name, filename)
-            print(f"wrote {filename} ({len(audio) / 1024:.1f} KB)")
-    save_json(picks_path, picks)
-    return 0
-
-
 def cmd_audition(args: argparse.Namespace) -> int:
     picks = load_json(os.path.join(args.raw_dir, "picks.json"), {})
     html_text = render_audition_html(args.raw_dir, picks)
@@ -635,10 +369,9 @@ def build_clip(
     scratch: str,
     *,
     loop: bool = False,
-    radio: bool = False,
 ) -> tuple[float, dict | None]:
     """Process one raw take into a levelled mono MP3 and return (effective_level_db, loop_meta)."""
-    pcm = read_pcm_filtered(source, RADIO_FILTER if radio else None)
+    pcm = read_pcm_filtered(source)
     loop_meta: dict | None = None
     if loop:
         crossfade = round(cut_sfx.LOOP_CROSSFADE * cut_sfx.RATE)
@@ -692,16 +425,6 @@ def cmd_build(args: argparse.Namespace) -> int:
             if spec.name == "screech-1" and loop_meta is not None:
                 screech_loop = loop_meta
             print(f"built {spec.name + '.mp3':<24} level={level:5.1f} dB")
-        for line in ANNOUNCER_LINES:
-            if args.only and not line.name.startswith(args.only):
-                continue
-            src = resolve_raw_take(os.path.join(args.raw_dir, "announcer"), line.name, picks)
-            if not src:
-                continue
-            out = os.path.join(args.out_dir, f"{line.name}.mp3")
-            level, _ = build_clip(line.name, src, out, scratch, radio=True)
-            built_clips[line.name] = level
-            print(f"built {line.name + '.mp3':<24} level={level:5.1f} dB (radio)")
     if not built_clips:
         print("No matching raw takes found in sfx-raw/ to build.")
         return 0
@@ -726,24 +449,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_sfx.add_argument("--takes", type=int, default=2)
     p_sfx.add_argument("--force", action="store_true")
 
-    p_vd = sub.add_parser("voice-design", help="Generate synthetic announcer voice previews (v3)")
-    p_vd.add_argument("--style", choices=[*VOICE_STYLES.keys(), "all"], default="all")
-    p_vd.add_argument("--prompt", help="Override voice description prompt")
-    p_vd.add_argument("--seed", type=int, help="Optional RNG seed (default random per call)")
-    p_vd.add_argument("--guidance-scale", type=float, default=5.0)
-    p_vd.add_argument("--force", action="store_true")
-
-    p_vs = sub.add_parser("voice-save", help="Save chosen voice preview (e.g. arcade-1, mc-2, tannoy-3)")
-    p_vs.add_argument("choice", help="Preview id (arcade-1, mc-2, tannoy-3) or index (1, 2, 3)")
-    p_vs.add_argument("--name", default="Taxiworld Cab Radio")
-
-    p_ann = sub.add_parser("announcer", help="Generate announcer & countdown clips via TTS")
-    p_ann.add_argument("--only", help="Only generate lines whose name starts with prefix")
-    p_ann.add_argument("--takes", type=int, default=2)
-    p_ann.add_argument("--voice-id", help="Override voice_id from sfx-raw/voice.json")
-    p_ann.add_argument("--model", default=TTS_MODEL)
-    p_ann.add_argument("--force", action="store_true")
-
     sub.add_parser("audition", help="Generate sfx-raw/audition.html for comparing takes")
 
     p_build = sub.add_parser("build", help="Process picked raw takes into client/src/audio/sfx/")
@@ -760,9 +465,6 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_dry_run(args)
         handlers = {
             "sfx": cmd_sfx,
-            "voice-design": cmd_voice_design,
-            "voice-save": cmd_voice_save,
-            "announcer": cmd_announcer,
             "audition": cmd_audition,
             "build": cmd_build,
         }

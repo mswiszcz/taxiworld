@@ -64,7 +64,11 @@ const SOUND_LABELS: Record<SoundId, string> = {
   blip: "Blip",
   bark: "Dog bark",
   cheer: "Crowd cheer",
-  announcer: "Cab-radio announcer",
+  poached: "Fare poached",
+  stolen: "Fare stolen",
+  hurryUp: "Ten seconds warning",
+  lastFare: "Last fare bell",
+  timeUp: "Time up buzzer",
 };
 
 const MUSIC_LABELS: Record<MusicId, string> = {
@@ -130,8 +134,6 @@ function soundPreview(id: SoundId, sound: () => Sound): (() => void) | undefined
       return () => sound().bark(1);
     case "cheer":
       return () => sound().cheer();
-    case "announcer":
-      return () => sound().announce("go");
     default:
       return () => sound().cue(id);
   }

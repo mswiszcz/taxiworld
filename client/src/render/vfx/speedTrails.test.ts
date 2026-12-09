@@ -1,8 +1,9 @@
 import { COSMETICS } from "@taxiworld/shared";
-import { Color, Vector3 } from "three";
+import { Color, ShaderMaterial, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { SpeedTrails, trailGradient, trailHeight } from "./speedTrails.ts";
 
+const POINTS = 24;
 const STEP = 1 / 60;
 const EYE = new Vector3(-20, 8, 0);
 const BLUE = trailGradient(undefined, true);
@@ -14,16 +15,17 @@ interface Run {
   seconds: number;
   speed?: number;
   slot?: number;
+  boost?: boolean;
 }
 
 function drive(
   trails: SpeedTrails,
-  { reach, airborne = false, seconds, speed = 30, slot = 0 }: Run,
+  { reach, airborne = false, seconds, speed = 30, slot = 0, boost = false }: Run,
 ) {
   const base = new Vector3();
   for (let t = 0; t < seconds; t += STEP) {
     base.x += speed * STEP;
-    trails.feed(slot, base, TAIL, airborne, reach, BLUE);
+    trails.feed(slot, base, TAIL, airborne, reach, BLUE, boost);
     trails.update(EYE, STEP);
   }
   return base;
@@ -31,7 +33,7 @@ function drive(
 
 function pair(trails: SpeedTrails, slot: number, point: number): [Vector3, Vector3] {
   const position = trails.mesh.geometry.getAttribute("position");
-  const first = (slot * 24 + point) * 2;
+  const first = (slot * POINTS + point) * 2;
   return [
     new Vector3().fromBufferAttribute(position, first),
     new Vector3().fromBufferAttribute(position, first + 1),
@@ -50,7 +52,7 @@ function widthAt(trails: SpeedTrails, slot: number, point: number): number {
 
 function lengthOf(trails: SpeedTrails, slot: number): number {
   let length = 0;
-  for (let i = 1; i < 24; i++)
+  for (let i = 1; i < POINTS; i++)
     length += centre(trails, slot, i).distanceTo(centre(trails, slot, i - 1));
   return length;
 }
@@ -58,7 +60,7 @@ function lengthOf(trails: SpeedTrails, slot: number): number {
 function colourAt(trails: SpeedTrails, slot: number, point: number): Color {
   return new Color().fromBufferAttribute(
     trails.mesh.geometry.getAttribute("color"),
-    (slot * 24 + point) * 2,
+    (slot * POINTS + point) * 2,
   );
 }
 
@@ -104,7 +106,7 @@ describe("SpeedTrails", () => {
       const trails = new SpeedTrails(1, true);
       drive(trails, { reach: 10, seconds: 2 });
       expect(widthAt(trails, 0, 0)).toBeCloseTo(0.7, 1);
-      expect(widthAt(trails, 0, 23)).toBeLessThan(0.1);
+      expect(widthAt(trails, 0, POINTS - 1)).toBeLessThan(0.1);
       expect(widthAt(trails, 0, 8)).toBeLessThan(widthAt(trails, 0, 2));
     });
 
@@ -112,9 +114,35 @@ describe("SpeedTrails", () => {
       const trails = new SpeedTrails(1, true);
       drive(trails, { reach: 10, seconds: 2 });
       const head = colourAt(trails, 0, 0);
-      const tail = colourAt(trails, 0, 23);
+      const tail = colourAt(trails, 0, POINTS - 1);
       expect(head.r).toBeGreaterThan(tail.r);
       expect(tail.b).toBeGreaterThan(tail.r);
+    });
+
+    it("interpolates the tail tip smoothly across small reach changes", () => {
+      const trails = new SpeedTrails(1, true);
+      drive(trails, { reach: 5.1, seconds: 1 });
+      const lenA = lengthOf(trails, 0);
+      const trailsB = new SpeedTrails(1, true);
+      drive(trailsB, { reach: 5.25, seconds: 1 });
+      const lenB = lengthOf(trailsB, 0);
+      expect(lenB - lenA).toBeCloseTo(0.15, 2);
+    });
+
+    it("writes uv and shader uniforms for translucent plasma glow", () => {
+      const trails = new SpeedTrails(1, false);
+      drive(trails, { reach: 8, seconds: 1, boost: true });
+      const mat = trails.mesh.material as ShaderMaterial;
+      expect(mat).toBeInstanceOf(ShaderMaterial);
+      expect(mat.transparent).toBe(true);
+      expect(mat.depthWrite).toBe(false);
+      expect(mat.uniforms.uTime?.value).toBeGreaterThan(0.9);
+      expect(mat.uniforms.uMotion?.value).toBe(1);
+      const uv = trails.mesh.geometry.getAttribute("uv");
+      expect(uv.getX(0)).toBeCloseTo(0, 4);
+      expect(uv.getY(0)).toBe(0);
+      expect(uv.getY(1)).toBe(1);
+      expect(uv.getX((POINTS - 1) * 2)).toBeCloseTo(1, 4);
     });
 
     it("shrinks away when the reach is lost", () => {
@@ -144,7 +172,7 @@ describe("SpeedTrails", () => {
       const trails = new SpeedTrails(1, false);
       drive(trails, { reach: 10, seconds: 1 });
       drive(trails, { reach: 10, seconds: 0.1, airborne: true });
-      expect(centre(trails, 0, 0).y).toBeGreaterThan(centre(trails, 0, 23).y + 0.2);
+      expect(centre(trails, 0, 0).y).toBeGreaterThan(centre(trails, 0, POINTS - 1).y + 0.2);
     });
   });
 
@@ -182,7 +210,7 @@ describe("SpeedTrails", () => {
       const trails = new SpeedTrails(8, false);
       drive(trails, { reach: 10, seconds: 1, slot: 0 });
       drive(trails, { reach: 10, seconds: 1, slot: 7 });
-      expect(trails.mesh.geometry.getAttribute("position").count).toBe(8 * 24 * 2);
+      expect(trails.mesh.geometry.getAttribute("position").count).toBe(8 * POINTS * 2);
       expect(lengthOf(trails, 7)).toBeGreaterThan(5);
     });
 
