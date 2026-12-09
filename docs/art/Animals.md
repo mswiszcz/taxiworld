@@ -8,7 +8,7 @@ tags:
 
 # Animals
 
-Ambient, cosmetic city wildlife: dogs on leads, pigeon flocks that burst into flight, ducks and swans, doorstep cats, foxes and the mounted Household Cavalry. Client only, placed deterministically from the city data (position hashes, never `Math.random`), so every player sees the same animals in the same places. Look follows [[Art Direction]]: chunky blocky toys, flat colours.
+Ambient, cosmetic city wildlife: dogs on leads, pigeon flocks that burst into flight, ducks and swans, doorstep cats, foxes and the mounted Household Cavalry. Client only, placed deterministically from the city data (position hashes, never `Math.random`), so every player sees the same animals in the same places. Look follows [[Art Direction]]: faceted low-poly silhouettes (`dog`, `cat`, `fox`, `pigeon` and `horse` sculpted to match the Poly Pro / Simpligon pack proportions with painted fur/feather/uniform detail from a shared texture atlas `pack_animals-{1024,512}.ktx2`; `duck` and `swan` kept as simple bevelled toy forms).
 
 > [!info] Not gameplay
 > The server knows nothing about these animals. Pigeons that the server sends as an item effect are a separate overlay in `WorldView` ([[Client#Dynamic world (`WorldView`)]]); the gulls are in `ambience.ts` ([[City and Landmarks#Sky, water and distance]]).
@@ -19,32 +19,32 @@ Ambient, cosmetic city wildlife: dogs on leads, pigeon flocks that burst into fl
 npm run art:animals
 ```
 
-Runs `tools/art/animals.py` headless in Blender (outside the Claude Code sandbox) and writes `client/public/models/animals.glb` (≈ 90 KB). Turntables: `tools/art/turntable.py -- client/public/models <out-dir> animals:dog animals:horse …`.
+Runs `tools/art/animals.py` headless in Blender (outside the Claude Code sandbox), writes `client/public/models/animals.glb` (≈ 266 KB), paints the 1024×1024 atlas `tools/art/source/pack_animals.png`, and encodes `client/public/textures/pack_animals-{1024,512}.ktx2`. Turntables: `tools/art/turntable.py -- client/public/models <out-dir> animals:dog animals:horse …`.
 
 Each animal is an empty root with one mesh per animated part; a part's origin is its pivot. Blender +X is the front, Z up, Y left, origin on the ground (water birds at the waterline).
 
-| Root     | Triangles | Parts                                 | Notes                                                             |
-| -------- | --------- | ------------------------------------- | ----------------------------------------------------------------- |
-| `dog`    | 328       | body, head, tail, 4 legs              | `coat` tinted per breed, `coat_dark` patches, red collar          |
-| `cat`    | 268       | body, head, tail, 4 legs              | `coat` tinted per cat, green eyes                                 |
-| `fox`    | 280       | body, head, tail, 4 legs              | orange, white chest and tail tip, black socks and ears            |
-| `pigeon` | 164       | body, head, wing_l, wing_r            | grey-blue, green neck, pink legs                                  |
-| `duck`   | 184       | body, head, tail, wing_l, wing_r      | mallard drake; ducklings are the same model at 0.55 scale         |
-| `swan`   | 128       | body, head (neck), wing_l, wing_r     | white, orange beak                                                |
-| `horse`  | 396       | body (with rider), head, tail, 4 legs | black horse, rider in red tunic, silver helmet and cuirass, plume |
+| Root     | Triangles | Parts                                 | Notes                                                                                                             |
+| -------- | --------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `dog`    | 1026      | body, head, tail, 4 legs              | `coat` tinted per breed (neutral grey in atlas via `ZONE_NEUTRAL`), red collar & tag                              |
+| `cat`    | 924       | body, head, tail, 4 legs              | `coat` tinted per cat with tabby stripes, green eyes, S-curved tail                                               |
+| `fox`    | 1020      | body, head, tail, 4 legs              | russet fur, cream chest/cheeks/underbelly and brush tip, black socks and ears                                     |
+| `pigeon` | 768       | body, head, wing_l, wing_r            | slate plumage, green-purple iridescent neck, dark wingbars, orange eye rings, pink legs                           |
+| `duck`   | 184       | body, head, tail, wing_l, wing_r      | mallard drake; ducklings are the same model at 0.55 scale                                                         |
+| `swan`   | 128       | body, head (neck), wing_l, wing_r     | white, orange beak                                                                                                |
+| `horse`  | 2475      | body (with rider), head, tail, 4 legs | black charger, posed Poly Pro Life Guard rider in scarlet tunic, silver cuirass & helmet, shabraque, plume, reins |
 
-Budget: ≤ 400 triangles per root (the export flags anything over). Wings are modelled spread; the shader folds them.
+Budget: ≤ 2600 triangles per root (the export flags anything over). Wings are modelled spread; the shader folds them.
 
 ## Rendering
 
-`render/fauna/animalLayer.ts` bakes each root into one geometry with per-vertex `part` (body 0, legs 1–4, tail 5, head 6, wings 7–8), `pivot`, `tint` and colour, and draws every species as **one `InstancedMesh`** with two per-instance `vec4`s:
+`render/fauna/animalLayer.ts` bakes each root into one geometry with per-vertex `part` (body 0, legs 1–4, tail 5, head 6, wings 7–8), `pivot`, `uv`, `tint` and colour, and draws every species as **one `InstancedMesh`** sampling `pack_animals-{1024,512}.ktx2` (loaded via `loadPackAtlas("animals", ...)` in `fauna.ts`) with two per-instance `vec4`s:
 
 | Attribute | x          | y           | z          | w   |
 | --------- | ---------- | ----------- | ---------- | --- |
 | `motion`  | leg phase  | tail phase  | tail swing |
 | `pose`    | head pitch | wing spread | sit (0..1) |
 
-The vertex shader rotates each part about its pivot: legs swing in a diagonal trot, the tail wags sideways, the head pitches (pecking, sniffing, tossing), wings fold down at 0 spread and flap at 1, and `sit` folds the rear legs while the instance matrix pitches the body up about the hips. `tint = 1` multiplies the instance colour, like the traffic and pedestrian tint shader.
+The vertex shader rotates each part about its pivot: legs swing in a diagonal trot, the tail wags sideways, the head pitches (pecking, sniffing, tossing), wings fold down at 0 spread and flap at 1, and `sit` folds the rear legs while the instance matrix pitches the body up about the hips. `tint = 1` multiplies the instance colour (divided by `ZONE_NEUTRAL` when the texture atlas is mapped, matching the pedestrian zone-tint shader).
 
 **Draw calls**: 7 species layers + 1 contact-shadow layer + 1 `LineSegments` for leads = **9 at most**; animals cast no shadow-map shadows. Measured on London (desktop, headless Chrome): 31–67 animals drawn, **+5 to +6 calls** and +7k to +14k triangles per frame.
 

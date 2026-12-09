@@ -1,5 +1,5 @@
 {
-  "totalBytes": 4833280,
+  "totalBytes": 4769792,
   "families": {
     "cab": {
       "assets": ["cabbie.glb"],
@@ -213,7 +213,8 @@
     },
     "animal": {
       "assets": ["animals.glb"],
-      "trisPerRoot": 400
+      "trisPerRoot": 2600,
+      "attributes": ["uv", "_ao"]
     },
     "landmark": {
       "assets": [

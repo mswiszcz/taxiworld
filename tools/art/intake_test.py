@@ -131,7 +131,7 @@ class TestNaming(unittest.TestCase):
 
 class TestBudgets(unittest.TestCase):
     def test_animals_take_the_animal_family_budget(self):
-        self.assertEqual(core.family_for_kind(BUDGETS, "animal")[1]["trisPerRoot"], 400)
+        self.assertEqual(core.family_for_kind(BUDGETS, "animal")[1]["trisPerRoot"], 2600)
 
     def test_a_full_figure_fits_the_hero_tier(self):
         pieces = ("body", "hair", "beard", "hat", "glasses", "top", "bottom", "shoes")

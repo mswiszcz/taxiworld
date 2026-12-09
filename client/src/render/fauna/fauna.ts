@@ -10,6 +10,7 @@ import {
   Vector3,
   type MeshStandardMaterial,
   type Object3D,
+  type Texture,
 } from "three";
 import type { CityData, CollisionWorld, Vec2 } from "@taxiworld/shared";
 import { loadModel } from "../assets.ts";
@@ -24,6 +25,7 @@ import {
   type Mover,
   type Point,
 } from "../crowdMood.ts";
+import { loadPackAtlas } from "../packAtlas.ts";
 import type { QualityProfile } from "../quality.ts";
 import type { DrawnGround } from "../roadSink.ts";
 import { AnimalLayer, STILL, animalMaterial, bakeAnimal, type Motion } from "./animalLayer.ts";
@@ -145,6 +147,7 @@ export class Fauna {
   private readonly leadPositions: BufferAttribute;
   private leadCount = 0;
   private layers: Map<Species, AnimalLayer> | undefined;
+  private atlasTexture: Texture | null = null;
   private readonly materials: MeshStandardMaterial[] = [];
   private disposed = false;
   private readonly matrix = new Matrix4();
@@ -213,6 +216,24 @@ export class Fauna {
     this.leads.visible = false;
     this.root.add(this.leads);
 
+    const atlasQuality: Pick<QualityProfile, "packAtlas" | "anisotropy"> =
+      options.quality === "low"
+        ? { packAtlas: 512, anisotropy: 2 }
+        : options.quality === "phone"
+          ? { packAtlas: 1024, anisotropy: 4 }
+          : { packAtlas: 1024, anisotropy: 16 };
+    loadPackAtlas("animals", atlasQuality).then(
+      (texture) => {
+        if (this.disposed) return;
+        this.atlasTexture = texture;
+        for (const material of this.materials) {
+          material.map = texture;
+          material.needsUpdate = true;
+        }
+      },
+      () => {},
+    );
+
     loadModel("animals").then(
       (scene) => this.build(scene),
       (error: unknown) => console.warn('Model "animals" failed to load; no animals', error),
@@ -248,6 +269,7 @@ export class Fauna {
     this.disposed = true;
     for (const layer of this.layers?.values() ?? []) layer.dispose();
     for (const material of this.materials) material.dispose();
+    this.atlasTexture = null;
     this.shadows.dispose();
     this.leads.geometry.dispose();
     (this.leads.material as LineBasicMaterial).dispose();
@@ -258,7 +280,7 @@ export class Fauna {
     if (this.disposed) return;
     this.layers = new Map(
       SPECIES.map((species) => {
-        const material = animalMaterial();
+        const material = animalMaterial(this.atlasTexture);
         this.materials.push(material);
         const node = scene.getObjectByName(species);
         const geometry = node ? bakeAnimal(node) : bakeAnimal(new Group());

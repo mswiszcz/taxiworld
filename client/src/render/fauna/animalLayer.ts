@@ -9,12 +9,15 @@ import {
   Mesh,
   MeshStandardMaterial,
   ShaderChunk,
+  SRGBColorSpace,
   Vector3,
   type BufferGeometry,
   type ColorRepresentation,
   type Object3D,
+  type Texture,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { REFLECTION, reflectSky } from "../models/parts.ts";
 import { bakedAo, withVertexAo } from "../vertexAo.ts";
 
 const PARTS = [
@@ -30,6 +33,7 @@ const PARTS = [
 ] as const;
 
 const TINTED: Readonly<Record<string, number>> = { coat: 1, coat_dark: 1 };
+const ZONE_NEUTRAL = new Color().setRGB(0.8, 0.8, 0.8, SRGBColorSpace).r;
 
 const ANIMATE = /* glsl */ `
 vec3 transformed = vec3(position);
@@ -64,15 +68,20 @@ vec3 transformed = vec3(position);
 }
 `;
 
-export function animalMaterial(): MeshStandardMaterial {
+export function animalMaterial(map: Texture | null = null): MeshStandardMaterial {
   const material = new MeshStandardMaterial({
+    map,
     vertexColors: true,
     roughness: 0.75,
     flatShading: true,
   });
   withVertexAo(material);
-  material.customProgramCacheKey = () => "animal";
+  reflectSky(material, REFLECTION.baked);
+  material.customProgramCacheKey = () => (material.map ? "animal-map" : "animal");
   material.onBeforeCompile = (shader) => {
+    const tintExpr = material.map
+      ? `instanceColor.rgb / ${ZONE_NEUTRAL.toFixed(4)}`
+      : "instanceColor.rgb";
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
@@ -82,7 +91,7 @@ export function animalMaterial(): MeshStandardMaterial {
         "#include <color_vertex>",
         ShaderChunk.color_vertex.replace(
           "vColor.rgb *= instanceColor.rgb;",
-          "vColor.rgb *= mix(vec3(1.0), instanceColor.rgb, tint);",
+          `vColor.rgb *= mix(vec3(1.0), ${tintExpr}, tint);`,
         ),
       )
       .replace("#include <begin_vertex>", ANIMATE);
@@ -111,18 +120,23 @@ export function bakeAnimal(root: Object3D): BufferGeometry {
     const geometry = (object.geometry as BufferGeometry).clone();
     geometry.applyMatrix4(matrix.multiplyMatrices(toRoot, object.matrixWorld));
     const ao = bakedAo(geometry);
+    const uv = geometry.getAttribute("uv");
     for (const name of Object.keys(geometry.attributes)) {
       if (name !== "position") geometry.deleteAttribute(name);
     }
     const material = object.material;
     const tint = TINTED[material.name] ?? 0;
-    color.set(material.name === "coat" ? "#ffffff" : material.color);
+    color.set(material.name === "coat" || material.name === "animal" ? "#ffffff" : material.color);
     const count = geometry.getAttribute("position").count;
     const fill = (size: number, values: readonly number[]) => {
       const array = new Float32Array(count * size);
       for (let i = 0; i < array.length; i += size) array.set(values, i);
       return new BufferAttribute(array, size);
     };
+    geometry.setAttribute(
+      "uv",
+      uv ? uv.clone() : new BufferAttribute(new Float32Array(count * 2), 2),
+    );
     geometry.setAttribute("color", fill(3, color.toArray()));
     geometry.setAttribute("tint", fill(1, [tint]));
     geometry.setAttribute("part", fill(1, [id]));
@@ -138,7 +152,6 @@ export function bakeAnimal(root: Object3D): BufferGeometry {
 function standIn(): BufferGeometry {
   const box = new BoxGeometry(0.4, 0.3, 0.2).translate(0, 0.15, 0);
   box.deleteAttribute("normal");
-  box.deleteAttribute("uv");
   const count = box.getAttribute("position").count;
   box.setAttribute("color", new BufferAttribute(new Float32Array(count * 3).fill(0.6), 3));
   for (const [name, size] of [

@@ -3,7 +3,7 @@ import type { TextureLoad } from "./adView.ts";
 import { loadKtx2 } from "./ktx2.ts";
 import type { QualityProfile } from "./quality.ts";
 
-export const PACK_ATLAS_SETS = ["vehicles", "characters", "props"] as const;
+export const PACK_ATLAS_SETS = ["vehicles", "characters", "props", "animals"] as const;
 export type PackAtlasSet = (typeof PACK_ATLAS_SETS)[number];
 
 type AtlasQuality = Pick<QualityProfile, "packAtlas" | "anisotropy">;
