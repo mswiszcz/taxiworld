@@ -23,19 +23,24 @@ export function rammer(a: Cab, b: Cab): { attacker: Cab; victim: Cab } {
     : { attacker: b, victim: a };
 }
 
-function carriesVip(cab: Cab): boolean {
+export function carriesVip(cab: Cab): boolean {
   return cab.fare?.passenger === "vip";
 }
 
+export function isBoostAttacking(cab: Cab, now: number): boolean {
+  return now <= cab.boostAttackUntil || cab.car.boosting || hasEffect(cab.effects, "doubleDecker");
+}
+
+export function isImmune(cab: Cab, now: number): boolean {
+  if (hasEffect(cab.effects, "shield") || hasEffect(cab.effects, "doubleDecker")) return true;
+  if (now - cab.lastPoachedAt < POACH.victimCooldownSeconds) return true;
+  if (!cab.fare) return false;
+  const immunity = carriesVip(cab) ? VIP.pickupImmunitySeconds : POACH.pickupImmunitySeconds;
+  return cab.fare.aboardSeconds < immunity;
+}
+
 export function canBePoached(victim: Cab, now: number): boolean {
-  const immunity = carriesVip(victim) ? VIP.pickupImmunitySeconds : POACH.pickupImmunitySeconds;
-  return (
-    victim.fare !== null &&
-    victim.fare.aboardSeconds >= immunity &&
-    !hasEffect(victim.effects, "shield") &&
-    !hasEffect(victim.effects, "doubleDecker") &&
-    now - victim.lastPoachedAt >= POACH.victimCooldownSeconds
-  );
+  return victim.fare !== null && !isImmune(victim, now);
 }
 
 export function canPoach(attacker: Cab, now: number): boolean {
@@ -43,8 +48,29 @@ export function canPoach(attacker: Cab, now: number): boolean {
   return !attacker.profile.bot || now - attacker.lastPoachAt >= POACH.botCooldownSeconds;
 }
 
-export function ramPoaches(attacker: Cab, victim: Cab, closing: number, now: number): boolean {
+export function ramPoaches(
+  attacker: Cab,
+  victim: Cab,
+  closing: number,
+  now: number,
+  isCrown = false,
+): boolean {
+  if (!isBoostAttacking(attacker, now)) return false;
+  if (!carriesVip(victim) && !isCrown) return false;
   const threshold = POACH.minClosingSpeed * (carriesVip(victim) ? VIP.closingSpeedFactor : 1);
   const hardEnough = closing >= threshold || hasEffect(attacker.effects, "doubleDecker");
   return hardEnough && canPoach(attacker, now) && canBePoached(victim, now);
+}
+
+export function ramShakedowns(attacker: Cab, victim: Cab, closing: number, now: number): boolean {
+  if (!isBoostAttacking(attacker, now)) return false;
+  if (!victim.onShift || victim.parked) return false;
+  const hardEnough =
+    closing >= POACH.minClosingSpeed || hasEffect(attacker.effects, "doubleDecker");
+  if (!hardEnough) return false;
+  if (!canPoach(attacker, now)) return false;
+  if (hasEffect(victim.effects, "shield") || hasEffect(victim.effects, "doubleDecker")) {
+    return false;
+  }
+  return now - victim.lastPoachedAt >= POACH.shakedownCooldownSeconds;
 }

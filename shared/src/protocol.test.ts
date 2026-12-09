@@ -34,6 +34,8 @@ function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
         parked: false,
         airborne: true,
         vip: false,
+        immune: true,
+        boosting: true,
         tier: "gold",
         effects: ["turbo", "shield"],
       },
@@ -190,7 +192,7 @@ describe("snapshot encoding", () => {
 
   it("packs cars into flat arrays", () => {
     const encoded = encodeSnapshot(snapshot());
-    expect(encoded.c[0]).toEqual([3, 12.34, -56.78, 0.5, 1.234, 20.01, -3.5, 21, 9, 2]);
+    expect(encoded.c[0]).toEqual([3, 12.34, -56.78, 0.5, 1.234, 20.01, -3.5, 213, 9, 2]);
   });
 
   it("round-trips an active surge zone and surge customer", () => {

@@ -15,10 +15,18 @@ import type { Cab } from "./cab.ts";
 import type { Leg } from "./customers.ts";
 import type { Simulation } from "./simulation.ts";
 
-function ram(sim: Simulation, attacker: Cab, victim: Cab, speed: number): GameEvent[] {
+function ram(
+  sim: Simulation,
+  attacker: Cab,
+  victim: Cab,
+  speed: number,
+  boosted = true,
+): GameEvent[] {
   park(victim, [0, 0]);
   park(attacker, [-4.3, 0]);
   attacker.car.vx = speed;
+  attacker.boostAttackUntil = boosted ? sim.now + POACH.boostGraceSeconds : -Infinity;
+  attacker.car.boosting = boosted;
   return sim.step();
 }
 
@@ -32,10 +40,16 @@ function duel(attackerOverrides = {}) {
   return { sim, attacker, victim, fare };
 }
 
+function vipDuel(aboardSeconds = 5, overrides: Parameters<typeof duel>[0] = {}) {
+  const setup = duel(overrides);
+  Object.assign(setup.fare, { passenger: "vip", aboardSeconds });
+  return setup;
+}
+
 describe("poaching", () => {
   describe("with a hard ram", () => {
     it("instantly transfers the passenger into an empty attacker cab", () => {
-      const { sim, attacker, victim, fare } = duel();
+      const { sim, attacker, victim, fare } = vipDuel();
       const timeLeft = fare.timeLeft;
       const [poach] = ofKind(ram(sim, attacker, victim, 15), "poach");
       expect(poach).toEqual({
@@ -59,7 +73,7 @@ describe("poaching", () => {
     });
 
     it("pays the poach tip times the combo", () => {
-      const { sim, attacker, victim } = duel();
+      const { sim, attacker, victim } = vipDuel();
       attacker.tips.pay("nearMiss", sim.now);
       const [poach] = ofKind(ram(sim, attacker, victim, 15), "poach");
       expect(poach!.tip).toBe(TIPS.poach.amount * 1.25);
@@ -67,7 +81,7 @@ describe("poaching", () => {
     });
 
     it("costs the carrier tips and combo", () => {
-      const { sim, attacker, victim, fare } = duel();
+      const { sim, attacker, victim, fare } = vipDuel();
       fare.tips = 4;
       victim.streak = 4;
       victim.tips.pay("nearMiss", sim.now);
@@ -77,7 +91,7 @@ describe("poaching", () => {
     });
 
     it("pays a revenge bounty when the victim poaches back within the window", () => {
-      const { sim, attacker, victim } = duel();
+      const { sim, attacker, victim } = vipDuel();
       ram(sim, attacker, victim, 15);
       expect(sim.selfState(victim).revengeTarget).toBe(attacker.net);
       attacker.fare!.aboardSeconds = POACH.pickupImmunitySeconds + 1;
@@ -109,7 +123,7 @@ describe("poaching", () => {
     });
 
     it("keeps destination and fare time when attacker already carries a fare", () => {
-      const { sim, attacker, victim, fare } = duel();
+      const { sim, attacker, victim, fare } = vipDuel();
       carrying(sim, attacker);
       const timeLeft = fare.timeLeft;
       const [poach] = ofKind(ram(sim, attacker, victim, 15), "poach");
@@ -136,7 +150,7 @@ describe("poaching", () => {
     });
 
     it("lets the attacker pick up first after dropping their own fare", () => {
-      const { sim, attacker, victim } = duel();
+      const { sim, attacker, victim } = vipDuel();
       carrying(sim, attacker);
       const [poach] = ofKind(ram(sim, attacker, victim, 15), "poach");
       const customer = sim.customers.all.find((c) => c.id === poach!.customerId)!;
@@ -157,7 +171,7 @@ describe("poaching", () => {
 
   describe("when the attacker drives a double-decker", () => {
     it("poaches at any speed", () => {
-      const { sim, attacker, victim } = duel();
+      const { sim, attacker, victim } = vipDuel();
       attacker.effects.push({ kind: "doubleDecker", remaining: 3 });
       expect(ofKind(ram(sim, attacker, victim, 3), "poach")).toHaveLength(1);
     });
@@ -168,12 +182,15 @@ describe("poaching", () => {
       const { sim, attacker, victim, fare } = duel();
       fare.aboardSeconds = POACH.pickupImmunitySeconds - 0.5;
       expect(ofKind(ram(sim, attacker, victim, 15), "poach")).toEqual([]);
+      expect(victim.fare).not.toBeNull();
     });
 
     it("spares a shielded carrier", () => {
       const { sim, attacker, victim } = duel();
       victim.effects.push({ kind: "shield", remaining: 3 });
-      expect(ofKind(ram(sim, attacker, victim, 15), "poach")).toEqual([]);
+      const events = ram(sim, attacker, victim, 15);
+      expect(ofKind(events, "poach")).toEqual([]);
+      expect(ofKind(events, "shakedown")).toEqual([]);
     });
 
     it("spares a recently poached carrier", () => {
@@ -184,7 +201,9 @@ describe("poaching", () => {
       run(sim, POACH.victimCooldownSeconds);
       victim.fare = null;
       carrying(sim, victim);
-      expect(ofKind(ram(sim, attacker, victim, 15), "poach")).toHaveLength(1);
+      const events = ram(sim, attacker, victim, 15);
+      expect(ofKind(events, "poach")).toEqual([]);
+      expect(ofKind(events, "shakedown")).toHaveLength(1);
     });
   });
 
@@ -201,7 +220,7 @@ describe("poaching", () => {
 
   describe("when the attacker is a bot", () => {
     it("poaches at most once per 30 s", () => {
-      const { sim, attacker, victim } = duel({ bot: true });
+      const { sim, attacker, victim } = vipDuel(5, { bot: true });
       attacker.lastPoachAt = sim.now - POACH.botCooldownSeconds + 5;
       expect(ofKind(ram(sim, attacker, victim, 15), "poach")).toEqual([]);
       attacker.lastPoachAt = sim.now - POACH.botCooldownSeconds;
@@ -210,12 +229,6 @@ describe("poaching", () => {
   });
 
   describe("with a VIP aboard", () => {
-    function vipDuel(aboardSeconds = 5) {
-      const setup = duel();
-      Object.assign(setup.fare, { passenger: "vip", aboardSeconds });
-      return setup;
-    }
-
     const softRam = POACH.minClosingSpeed * 0.6;
 
     it("falls to a softer ram", () => {
@@ -232,7 +245,7 @@ describe("poaching", () => {
       ["vip", VIP.pickupImmunitySeconds - 0.1, 0],
       ["vip", VIP.pickupImmunitySeconds, 1],
       ["regular", POACH.pickupImmunitySeconds - 0.1, 0],
-      ["regular", POACH.pickupImmunitySeconds, 1],
+      ["regular", POACH.pickupImmunitySeconds, 0],
     ] as const)("poaches a %s aboard %s s %i times", (passenger, aboard, poaches) => {
       const { sim, attacker, victim, fare } = duel();
       Object.assign(fare, { passenger, aboardSeconds: aboard });
@@ -268,6 +281,8 @@ describe("poaching", () => {
     function yoink(passenger: "nervous" | "impatient" | "group", later: Leg[] = []) {
       const setup = duel();
       Object.assign(setup.fare, { passenger, later, stops: 1 + later.length, bonus: 0.5 });
+      setup.victim.money = 50;
+      setup.sim.step();
       ram(setup.sim, setup.attacker, setup.victim, 15);
       return setup;
     }
@@ -316,9 +331,70 @@ describe("poaching", () => {
     });
   });
 
+  describe("with boost-only takedowns", () => {
+    it("never poaches or shakes down on an unboosted ram", () => {
+      const { sim, attacker, victim } = vipDuel();
+      const events = ram(sim, attacker, victim, 15, false);
+      expect(ofKind(events, "poach")).toEqual([]);
+      expect(ofKind(events, "shakedown")).toEqual([]);
+      expect(victim.fare).not.toBeNull();
+    });
+
+    it("shakes down a regular cab and pays money and coins", () => {
+      const { sim, attacker, victim, fare } = duel();
+      fare.tips = 4;
+      victim.streak = 4;
+      victim.tips.pay("nearMiss", sim.now);
+      const events = ram(sim, attacker, victim, 15);
+      expect(ofKind(events, "poach")).toEqual([]);
+      expect(ofKind(events, "shakedown")).toEqual([
+        {
+          kind: "shakedown",
+          net: attacker.net,
+          victim: victim.net,
+          money: POACH.shakedownMoney,
+          coins: POACH.shakedownCoins,
+        },
+      ]);
+      expect(attacker.money).toBe(POACH.shakedownMoney);
+      expect(attacker.wallet).toBe(POACH.shakedownCoins);
+      expect(victim.fare?.customerId).toBe(fare.customerId);
+      expect(victim.fare?.tips).toBe(4);
+      expect(victim.streak).toBe(4);
+      expect(victim.tips.pay("drift", sim.now).combo).toBeGreaterThan(1);
+      expect(sim.selfState(victim).revengeTarget).toBe(attacker.net);
+    });
+
+    it("does not shake down twice inside the shakedown cooldown", () => {
+      const { sim, attacker, victim } = duel();
+      expect(ofKind(ram(sim, attacker, victim, 15), "shakedown")).toHaveLength(1);
+      expect(ofKind(ram(sim, attacker, victim, 15), "shakedown")).toEqual([]);
+      run(sim, POACH.shakedownCooldownSeconds);
+      expect(ofKind(ram(sim, attacker, victim, 15), "shakedown")).toHaveLength(1);
+    });
+
+    it("shakes down at any speed from a double-decker", () => {
+      const { sim, attacker, victim } = duel();
+      attacker.effects.push({ kind: "doubleDecker", remaining: 3 });
+      const events = ram(sim, attacker, victim, 3, false);
+      expect(ofKind(events, "poach")).toEqual([]);
+      expect(ofKind(events, "shakedown")).toHaveLength(1);
+    });
+
+    it("shows immune and boosting on the car view", () => {
+      const { sim, attacker, victim, fare } = duel();
+      fare.aboardSeconds = POACH.pickupImmunitySeconds - 0.5;
+      attacker.boostAttackUntil = sim.now + POACH.boostGraceSeconds;
+      expect(sim.carView(victim).immune).toBe(true);
+      expect(sim.carView(attacker).boosting).toBe(true);
+      fare.aboardSeconds = POACH.pickupImmunitySeconds + 1;
+      expect(sim.carView(victim).immune).toBe(false);
+    });
+  });
+
   describe("when the attacker carries a thrill-seeker", () => {
     it("pays the plain poach tip", () => {
-      const { sim, attacker, victim } = duel();
+      const { sim, attacker, victim } = vipDuel();
       attacker.fare = { ...victim.fare!, passenger: "thrill" };
       const [poach] = ofKind(ram(sim, attacker, victim, 15), "poach");
       expect(poach!.tip).toBe(TIPS.poach.amount);

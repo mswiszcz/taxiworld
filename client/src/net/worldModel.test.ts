@@ -48,6 +48,8 @@ function car(net: number, overrides: Partial<CarView> = {}): CarView {
     parked: false,
     airborne: false,
     vip: false,
+    immune: false,
+    boosting: false,
     tier: "plain",
     effects: [],
     ...overrides,

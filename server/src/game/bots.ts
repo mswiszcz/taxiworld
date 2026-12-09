@@ -14,7 +14,7 @@ import {
 import { BotRoute } from "./botRoute.ts";
 import type { Cab } from "./cab.ts";
 import { reservedForOther, type Customer } from "./customers.ts";
-import { canBePoached } from "./poaching.ts";
+import { canBePoached, carriesVip } from "./poaching.ts";
 
 export const BOT_SPEED_FACTOR = 0.85;
 export const BOT_CORNER_SPEED = 11;
@@ -50,6 +50,7 @@ export interface BotWorld {
   readonly dropoffs: readonly (Vec2 | null)[];
   readonly customers: readonly Customer[];
   readonly surge?: { position: Vec2; radius: number } | null;
+  readonly crownNet?: number | null;
   cabs(): Iterable<Cab>;
   takePlanSlot(): boolean;
 }
@@ -63,6 +64,10 @@ type Goal =
 export interface BotDecision {
   input: DriveInput;
   useItem: boolean;
+}
+
+function isFullPoachable(cab: Cab, world: BotWorld): boolean {
+  return (carriesVip(cab) || world.crownNet === cab.net) && canBePoached(cab, world.now);
 }
 
 function gap(a: Vec2, x: number, y: number): number {
@@ -112,7 +117,7 @@ export class BotPilot {
       }
       case "chase": {
         const target = [...world.cabs()].find((other) => other.net === goal.net);
-        if (!target || !canBePoached(target, world.now) || cab.fare) return false;
+        if (!target || !isFullPoachable(target, world) || cab.fare) return false;
         if (world.now >= this.chaseUntil) return false;
         goal.position = [target.car.x, target.car.y];
         return true;
@@ -140,7 +145,7 @@ export class BotPilot {
     if (world.now - cab.lastPoachAt < POACH.botCooldownSeconds) return null;
     const { x, y } = cab.car;
     for (const other of world.cabs()) {
-      if (other === cab || !canBePoached(other, world.now)) continue;
+      if (other === cab || !isFullPoachable(other, world)) continue;
       const position: Vec2 = [other.car.x, other.car.y];
       if (gap(position, x, y) > BOT_CHASE_RADIUS || !world.graph.isClear([x, y], position))
         continue;
@@ -269,6 +274,7 @@ export class BotPilot {
       throttle,
       steer: Math.max(-1, Math.min(1, angle * 2)),
       handbrake: Math.abs(angle) > 1.2 && speed > 15,
+      nitro: this.goal.kind === "chase" && throttle > 0,
     };
   }
 

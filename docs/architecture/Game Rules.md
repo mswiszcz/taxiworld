@@ -287,12 +287,21 @@ The richest cab on shift with money > 0 wears the crown. It changes hands only w
 
 ## Poaching
 
-A ram steals the passenger when, on the tick two cabs collide:
+Takedowns are **boost-only**. A cab is boost-attacking (`isBoostAttacking` in `server/src/game/poaching.ts`) while its nitro is burning, for `POACH.boostGraceSeconds` = **0.75 s** after a boost (nitro), a drift boost, or a Double-Decker was active (`boostAttackUntil` on the cab, stamped in `stepCab`), or while a Double-Decker is active. An unboosted ram never poaches and never shakes down.
 
-- the attacker is the cab driving harder toward the other (larger velocity component along the line between centres);
-- closing speed (sum of both cabs' velocity components toward each other, measured before the collision is resolved) ≥ **12 m/s**, or the attacker drives a Double-Decker;
+A boosted ram **steals the passenger outright** (`ramPoaches`) when, on the tick two cabs collide:
+
+- the attacker is the cab driving harder toward the other (larger velocity component along the line between centres), and is boost-attacking;
+- the victim carries a VIP passenger or wears the [[#Crown]] — a regular fare is never fully stolen by a ram;
+- closing speed (sum of both cabs' velocity components toward each other, measured before the collision is resolved) ≥ **12 m/s** (× `VIP.closingSpeedFactor` for a VIP), or the attacker drives a Double-Decker;
 - the attacker is on shift and not parked; a bot attacker has not poached in the last **30 s**;
-- the victim carries a passenger that has been aboard ≥ **3 s**, has no Brolly Shield or Double-Decker active, and was not poached in the last **6 s**.
+- the victim carries a passenger that has been aboard long enough (**3 s**, more for a VIP), has no Brolly Shield or Double-Decker active, and was not poached in the last **6 s** — see [[#Immunity shield]].
+
+A boosted ram that does not fully steal instead **shakes the victim down** (`ramShakedowns`, `Simulation.shakedown`): closing ≥ 12 m/s (or Double-Decker attacker), attacker on shift and not parked (bots still respect their 30 s cooldown), victim on shift and not parked, victim without Brolly Shield or Double-Decker, and at least `POACH.shakedownCooldownSeconds` = **6 s** since the victim was last poached or shaken down. The attacker gains `POACH.shakedownMoney` = **£12** and `POACH.shakedownCoins` = **5** Cab Coins, refills nitro, and marks the victim as its Revenge target; the victim keeps its passenger, tips, combo and streak tier. Event: `shakedown { net, victim, money, coins }`.
+
+### Immunity shield
+
+`isImmune(cab, now)` is true while a cab has a Brolly Shield or Double-Decker active, was poached or shaken down within the last **6 s**, or carries a passenger still inside its pickup immunity. `canBePoached` is `victim.fare !== null && !isImmune(...)`. The server sends `immune` on every `CarView` (flag `64`); the client draws a clear translucent glowing blue ring around any immune cab (own or remote). `boosting` (flag `128`) likewise reports `isBoostAttacking`.
 
 Effect:
 
@@ -502,7 +511,7 @@ Server-only tuning in `server/src/game/bots.ts`.
 - Spawning and splash respawns place cars on the ground (`createCarState(position, heading, world)`).
 - Route: A* over the road graph (`shared/src/roadGraph.ts`, `path()`): major, minor and service roads, nodes merged at shared points (0.5 m), edges whose line passes within 1.5 m of a building wall or over water dropped, largest connected component kept. The route starts at the point of the road nearest the cab and ends at the point nearest the goal, then runs straight to the goal when that last stretch is clear. A cab more than 6 m from the road first drives to it. At most **4** route searches run per tick across all bots. A bot plans again when its goal has moved more than 3 m since the route was planned, when it is more than 15 m from its route, and after a stuck recovery.
 - Goal, re-evaluated every second: carrying → the destination; otherwise a chase (below); otherwise the nearest available customer; otherwise a random road node. A bot keeps the customer it is heading for unless another one is closer than **0.6 ×** its distance, and keeps its roam node until it is within 8 m of it, so it does not turn round every time the nearest target changes.
-- Chase: allowed to poach (30 s since the last poach) and a poachable carrier within 60 m with a clear line → steer straight at it. A chase lasts at most **6 s**, and the bot starts no new chase until **16 s** after the last one began.
+- Chase: allowed to poach (30 s since the last poach) and a fully poachable carrier (a VIP aboard or the crown holder, and not immune) within 60 m with a clear line → steer straight at it, burning nitro so the ram is boost-attacking. A chase lasts at most **6 s**, and the bot starts no new chase until **16 s** after the last one began.
 - A customer whose final approach from the route's end is blocked is skipped for 30 s; a blocked dropoff approach stops at the route's end.
 - Steering (`server/src/game/botRoute.ts`): the bot tracks how far along its route it is (the nearest point of the route within the next 20 m; progress never goes back) and aims at the point 0.4 s ahead on the route, at least 5 m and at most 12 m. Steer = clamp(2 × angle error). Facing more than 2 rad away from the aim point below 11 m/s, it reverses with opposite lock.
 - Speed: 0.85 × max speed, 11 m/s while the aim point is more than 0.6 rad off, and never more than it can brake from (assumed braking 18 m/s²) for every corner ahead and for the stop. A corner is a route point where the direction 8 m before and 8 m after differ by at least 0.15 rad; its speed is 11 m/s × √(π/2 ÷ turn), so 11 m/s for a right angle. It stops 4.5 m from a customer or 6 m from a destination, creeping at 1.5 m/s or more until then, and at the stop it brakes forward and backward motion alike, then holds the handbrake once below 0.7 m/s.

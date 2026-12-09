@@ -17,6 +17,7 @@ export type HitKind =
   | "soft"
   | "bump"
   | "poach"
+  | "shakedown"
   | "wall"
   | "landing"
   | "slick"
@@ -43,6 +44,7 @@ const WORDS: Record<HitKind, { texts: readonly string[]; fill: string; burst: st
   soft: { texts: ["POOF!", "FWUMP!"], fill: WHITE, burst: GO },
   bump: { texts: ["BONK!", "WHAM!", "THUD!"], fill: TAXI, burst: PURPLE },
   poach: { texts: ["POW!"], fill: WHITE, burst: STOP },
+  shakedown: { texts: ["SHAKEDOWN!"], fill: WHITE, burst: STOP },
   wall: { texts: ["CLANG!"], fill: WHITE, burst: PURPLE },
   landing: { texts: ["THUMP!"], fill: TAXI, burst: ORANGE },
   slick: { texts: ["SKRRT!"], fill: WHITE, burst: PURPLE },

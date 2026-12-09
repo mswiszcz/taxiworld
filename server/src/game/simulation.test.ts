@@ -7,6 +7,7 @@ import {
   FIRST_SHIFT_SECONDS,
   NEXT_SHIFT_SECONDS,
   NITRO,
+  POACH,
   TOURIST,
   RECONNECT_GRACE_SECONDS,
   SPLASH_PENALTY_SECONDS,
@@ -1167,11 +1168,13 @@ describe("Simulation", () => {
 
     it("ends the shift when poached", () => {
       const { sim, cab } = lastFare();
+      cab.fare!.passenger = "vip";
       const attacker = join(sim, "b");
       attacker.timeLeft = 999;
       park(cab, [0, 0]);
       park(attacker, [-4.3, 0]);
       attacker.car.vx = 15;
+      attacker.boostAttackUntil = sim.now + POACH.boostGraceSeconds;
       const events = [...sim.step(), ...sim.step()];
       expect(ofKind(events, "poach")).toHaveLength(1);
       expect(ofKind(events, "shiftOver").map((event) => event.net)).toEqual([cab.net]);

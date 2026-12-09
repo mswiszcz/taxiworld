@@ -9,6 +9,7 @@ import {
   guestLoginHint,
   itemName,
   poachNotice,
+  shakedownNotice,
   tipPanel,
 } from "./format.ts";
 
@@ -168,6 +169,29 @@ describe("poachNotice", () => {
     it("says nothing", () => {
       expect(poachNotice({ ...poach, net: 3, victim: 4 }, 1, names)).toBeUndefined();
     });
+  });
+});
+
+describe("shakedownNotice", () => {
+  const names = (net: number) => (net === 2 ? "Rival" : "Someone");
+  const shakedown = { net: 1, victim: 2, money: 12, coins: 5 };
+
+  it("shouts the take when you shake down", () => {
+    expect(shakedownNotice(shakedown, 1, names)).toEqual({
+      lines: ["SHAKEDOWN!", "+£12.00", "+5 ◉"],
+      tone: "good",
+    });
+  });
+
+  it("names the attacker when you are shaken down", () => {
+    expect(shakedownNotice({ ...shakedown, net: 2, victim: 1 }, 1, names)).toEqual({
+      lines: ["SHAKEN DOWN by Rival!"],
+      tone: "bad",
+    });
+  });
+
+  it("says nothing to bystanders", () => {
+    expect(shakedownNotice({ ...shakedown, net: 3, victim: 4 }, 1, names)).toBeUndefined();
   });
 });
 

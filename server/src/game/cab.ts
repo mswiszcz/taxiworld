@@ -92,6 +92,7 @@ export interface Cab {
   effects: ActiveEffect[];
   lastPoachedAt: number;
   lastPoachAt: number;
+  boostAttackUntil: number;
   lastSmashRefillAt: number;
   revengeTarget: number | null;
   revengeUntil: number;

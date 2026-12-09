@@ -1,4 +1,4 @@
-import { PASSPORT, TICK_DT, type StampView, type Vec2 } from "@taxiworld/shared";
+import { PASSPORT, POACH, TICK_DT, type StampView, type Vec2 } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import { buildTestCity, buildTestRuntime, regularCustomers } from "../test/fixtures.ts";
 import {
@@ -128,10 +128,11 @@ describe("passport", () => {
       const { sim, cab: victim } = driver();
       const poacher = join(sim, "poacher", { passport: [] });
       poacher.mission = null;
-      carrying(sim, victim);
+      carrying(sim, victim).passenger = "vip";
       park(victim, [0, 0]);
       park(poacher, [-4.3, 0]);
       poacher.car.vx = 15;
+      poacher.boostAttackUntil = sim.now + POACH.boostGraceSeconds;
       const [poach] = ofKind(sim.step(), "poach");
       expect(poacher.fare?.customerId).toBe(poach!.customerId);
       aimAt(poacher, TOWER, NORMAL);

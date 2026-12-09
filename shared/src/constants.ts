@@ -87,6 +87,10 @@ export const POACH = {
   revengeBounty: 25,
   revengeWindowSeconds: 45,
   botCooldownSeconds: 30,
+  shakedownMoney: 12,
+  shakedownCoins: 5,
+  shakedownCooldownSeconds: 6,
+  boostGraceSeconds: 0.75,
 } as const;
 
 export const PARCELS = {

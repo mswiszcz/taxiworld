@@ -44,6 +44,9 @@ export function eventVisible(event: GameEvent, viewer: Cab, simulation: Simulati
   if (event.kind === "shiftOver" || event.kind === "scare" || event.kind === "sight") return false;
   if (event.kind === "poach" && event.victim === viewer.net) return true;
   if (event.kind === "poach" && withinInterest(viewer, simulation.cab(event.victim))) return true;
+  if (event.kind === "shakedown" && event.victim === viewer.net) return true;
+  if (event.kind === "shakedown" && withinInterest(viewer, simulation.cab(event.victim)))
+    return true;
   return withinInterest(viewer, simulation.cab(event.net));
 }
 

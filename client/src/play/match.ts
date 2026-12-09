@@ -63,7 +63,15 @@ import { ratingWindow } from "../game/fare.ts";
 import { dialMaxMph, toMph } from "../game/dial.ts";
 import { claimableBonus, doubleCoins } from "../game/doubleCoins.ts";
 import { FirstDrive } from "../game/firstDrive.ts";
-import { formatMoney, itemName, poachNotice, ratingLabel, tipPanel } from "../game/format.ts";
+import {
+  formatCoins,
+  formatMoney,
+  itemName,
+  poachNotice,
+  ratingLabel,
+  shakedownNotice,
+  tipPanel,
+} from "../game/format.ts";
 import { inGameplay } from "../game/gameplay.ts";
 import { dropoffFollowUp, fareReadout, passengerLabel, scareToast } from "../game/passengerCopy.ts";
 import { fareQuote } from "../game/presentation.ts";
@@ -745,6 +753,10 @@ export class Match {
         this.onPoach(event);
         this.wordAtCab(event.victim, "poach", event.net);
         return;
+      case "shakedown":
+        this.onShakedown(event);
+        this.wordAtCab(event.victim, "shakedown", event.net);
+        return;
       case "spun":
         this.wordAtCab(event.net, event.cause, event.net);
         if (mine) {
@@ -1089,6 +1101,36 @@ export class Match {
     );
   }
 
+  private onShakedown(event: Extract<GameEvent, { kind: "shakedown" }>): void {
+    const notice = shakedownNotice(event, this.selfNet, (net) => this.roster.name(net));
+    if (!notice) return;
+    this.hud?.burst(notice.lines, notice.tone);
+    if (event.net === this.selfNet) {
+      this.hud?.tip({
+        key: "shakedown",
+        title: "SHAKEDOWN!",
+        value: `+${formatMoney(event.money)}`,
+        combo: 0,
+      });
+      this.hud?.tip({
+        key: "shakedownCoins",
+        title: "SHAKEDOWN!",
+        value: `+${formatCoins(event.coins)}`,
+        combo: 0,
+      });
+      this.audio.sound.blip(1.5);
+      this.audio.sound.coin(0);
+      this.scene?.camera.kick(6, 0.4);
+      buzz(BUZZ_SHORT);
+    }
+    if (event.victim === this.selfNet) {
+      this.hud?.toast(notice.lines[0]!, "bad");
+      this.scene?.camera.jolt(0.5, 0.3);
+      this.audio.sound.blip(0.5);
+      buzz(BUZZ_LONG);
+    }
+  }
+
   private animateRiders(event: GameEvent, mine: boolean): void {
     if (event.kind === "fareFailed") this.boarding?.riders.leave(event.net);
     if (event.kind === "pickup") {
@@ -1428,6 +1470,7 @@ export class Match {
           persona: this.loadout.persona,
           look: ownCab.look,
           braking,
+          immune: snapshot?.cars.find((car) => car.net === this.selfNet)?.immune ?? false,
           frame: ownRig.body.matrixWorld,
         }
       : undefined;

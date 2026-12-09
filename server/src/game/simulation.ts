@@ -110,7 +110,16 @@ import {
 } from "./fares.ts";
 import { ItemSystem, ParcelField, parcelTarget, rollItem, type ItemContext } from "./items.ts";
 import type { AdBonusIssuer, ShiftOutcome, ShiftSink } from "./progress.ts";
-import { canBePoached, canPoach, closingSpeed, ramPoaches, rammer } from "./poaching.ts";
+import {
+  canBePoached,
+  canPoach,
+  closingSpeed,
+  isBoostAttacking,
+  isImmune,
+  ramPoaches,
+  ramShakedowns,
+  rammer,
+} from "./poaching.ts";
 import { Standings, cabTier, dropOneTier, licenceGrade } from "./rank.ts";
 import { RoadNetwork, headingAlongNearestRoad } from "./roadNetwork.ts";
 import { PartyRound } from "./rounds.ts";
@@ -400,6 +409,7 @@ export class Simulation implements ItemContext {
       effects: [],
       lastPoachedAt: -Infinity,
       lastPoachAt: -Infinity,
+      boostAttackUntil: -Infinity,
       lastSmashRefillAt: -Infinity,
       revengeTarget: null,
       revengeUntil: -Infinity,
@@ -591,6 +601,8 @@ export class Simulation implements ItemContext {
       parked: cab.parked,
       airborne: car.airborne,
       vip: cab.fare?.passenger === "vip",
+      immune: isImmune(cab, this.now),
+      boosting: isBoostAttacking(cab, this.now),
       tier: cabTier(cab.streak),
       effects: cab.effects.map((effect) => effect.kind),
     };
@@ -734,6 +746,7 @@ export class Simulation implements ItemContext {
       fare: null,
       item: null,
       effects: [],
+      boostAttackUntil: -Infinity,
       revengeTarget: null,
       revengeUntil: -Infinity,
       stamps: new Map(),
@@ -794,6 +807,7 @@ export class Simulation implements ItemContext {
       dropoffs: this.options.city.dropoffs,
       customers: this.customers.all,
       surge: surge && { position: surge.position, radius: SURGE.radius },
+      crownNet: this.standings.crown?.net ?? null,
       cabs: () => this.byNet.values(),
       takePlanSlot: () => this.planSlots-- > 0,
     };
@@ -835,6 +849,9 @@ export class Simulation implements ItemContext {
     const { spec, input } = applyEffects(cab.spec, cab.input, cab.effects);
     const { x, y } = cab.car;
     const result = stepCar(cab.car, input, spec, this.world, TICK_DT);
+    if (cab.car.boosting || result.driftBoost > 0 || hasEffect(cab.effects, "doubleDecker")) {
+      cab.boostAttackUntil = this.now + POACH.boostGraceSeconds;
+    }
     if (cab.shortcuts) this.runShortcuts(cab, cab.shortcuts, { x, y }, result);
     cab.effects = tickEffects(cab.effects, TICK_DT);
     if (result.smashed.length > 0) this.smash(cab, result.smashed);
@@ -923,7 +940,12 @@ export class Simulation implements ItemContext {
         collisions.get(a.net)!.add(`cab:${b.net}`);
         collisions.get(b.net)!.add(`cab:${a.net}`);
         const { attacker, victim } = rammer(a, b);
-        if (ramPoaches(attacker, victim, closing, this.now)) this.poach(attacker, victim, "ram");
+        const isCrown = this.standings.crown === victim;
+        if (ramPoaches(attacker, victim, closing, this.now, isCrown)) {
+          this.poach(attacker, victim, "ram");
+        } else if (ramShakedowns(attacker, victim, closing, this.now)) {
+          this.shakedown(attacker, victim);
+        }
       }
       for (const trafficCar of this.traffic.cars) {
         const { x, y } = a.car;
@@ -944,6 +966,23 @@ export class Simulation implements ItemContext {
     const [bus, other] = aBus ? [a, b] : [b, a];
     const immovable = { radius: bus.spec.radius, mass: TRAFFIC_BODY.mass };
     return resolveCarPair(other.car, masses.get(other.net)!, { ...bus.car }, immovable);
+  }
+
+  private shakedown(attacker: Cab, victim: Cab): void {
+    attacker.money = roundCents(attacker.money + POACH.shakedownMoney);
+    this.earnCoins(attacker, POACH.shakedownCoins);
+    this.refillNitro(attacker);
+    victim.lastPoachedAt = this.now;
+    attacker.lastPoachAt = this.now;
+    victim.revengeTarget = attacker.net;
+    victim.revengeUntil = this.now + POACH.revengeWindowSeconds;
+    this.events.push({
+      kind: "shakedown",
+      net: attacker.net,
+      victim: victim.net,
+      money: POACH.shakedownMoney,
+      coins: POACH.shakedownCoins,
+    });
   }
 
   private poach(attacker: Cab, victim: Cab, cause: "ram" | "pigeon"): void {

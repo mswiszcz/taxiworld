@@ -6,6 +6,7 @@ import {
   Matrix4,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  RingGeometry,
   type BufferGeometry,
   type Material,
   type Texture,
@@ -170,6 +171,7 @@ export interface CabPose {
   passengers?: Seating;
   braking?: boolean;
   vip?: boolean;
+  immune?: boolean;
   frame?: Matrix4;
 }
 
@@ -387,6 +389,7 @@ export class WorldView {
   private readonly busAds: BusAdLayer;
   private readonly busAdMatrix = new Matrix4();
   private readonly shields: InstanceLayer;
+  private readonly immuneRings: InstanceLayer;
   private readonly clouds: InstanceLayer;
   private readonly glows: InstanceLayer;
   private readonly kerbPoints = new Map<number, Vec2>();
@@ -557,6 +560,22 @@ export class WorldView {
       ),
       {},
     );
+    const immuneRing = new RingGeometry(2.7, 3.25, 40);
+    immuneRing.rotateX(-Math.PI / 2);
+    this.immuneRings = this.layer(
+      immuneRing,
+      this.own(
+        new MeshBasicMaterial({
+          color: "#37d8ff",
+          transparent: true,
+          opacity: 0.65,
+          depthWrite: false,
+          blending: AdditiveBlending,
+          side: DoubleSide,
+        }),
+      ),
+      { name: "immuneRings" },
+    );
     this.clouds = this.layer(
       cloudGeometry(),
       this.own(
@@ -701,6 +720,11 @@ export class WorldView {
       );
     }
     if (cab.effects.includes("shield")) this.shields.push(cab.x, cab.z, -cab.y, frame.time * 0.8);
+    if (cab.immune) {
+      const pulse = 1 + Math.sin(frame.time * 5 + cab.net) * 0.12;
+      this.immuneRings.push(cab.x, cab.z + 0.15, -cab.y, frame.time * 1.2, pulse);
+      this.immuneRings.push(cab.x, cab.z + 1.1, -cab.y, -frame.time * 0.9, pulse * 0.85);
+    }
     if (!own && cab.effects.includes("fog")) {
       this.clouds.push(cab.x, cab.z, -cab.y, frame.time * 0.3);
     }

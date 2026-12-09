@@ -45,6 +45,8 @@ function poachBy(sim: Simulation, attacker: Cab, victim: Cab): Fare {
   park(victim, [-300, LANE_Y + 40]);
   park(attacker, [-304.3, LANE_Y + 40]);
   attacker.car.vx = 15;
+  victim.fare!.passenger = "vip";
+  attacker.boostAttackUntil = sim.now + POACH.boostGraceSeconds;
   sim.step();
   return attacker.fare!;
 }

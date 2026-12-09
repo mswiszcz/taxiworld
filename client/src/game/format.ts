@@ -102,6 +102,30 @@ export function poachNotice(
   return undefined;
 }
 
+export interface ShakedownFacts {
+  net: number;
+  victim: number;
+  money: number;
+  coins: number;
+}
+
+export function shakedownNotice(
+  event: ShakedownFacts,
+  selfNet: number,
+  nameOf: (net: number) => string,
+): PoachNotice | undefined {
+  if (event.net === selfNet) {
+    return {
+      lines: ["SHAKEDOWN!", `+${formatMoney(event.money)}`, `+${formatCoins(event.coins)}`],
+      tone: "good",
+    };
+  }
+  if (event.victim === selfNet) {
+    return { lines: [`SHAKEN DOWN by ${nameOf(event.net)}!`], tone: "bad" };
+  }
+  return undefined;
+}
+
 export function shortAttribution(full: string): string {
   const [first, ...rest] = full.split(";");
   return rest.length > 0 ? `${first!.trim()} · more credits in the pause menu` : full;

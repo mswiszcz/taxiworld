@@ -277,6 +277,37 @@ describe("bots", () => {
     });
   });
 
+  describe("with a chase target nearby", () => {
+    function chaseInput(passenger: string): DriveInput {
+      const { sim } = setup({ botTarget: 1 });
+      const [bot] = [...sim.cabs()];
+      const victim = join(sim, "victim");
+      const fare = carrying(sim, victim);
+      fare.passenger = passenger as typeof fare.passenger;
+      park(bot!, [0, -300]);
+      park(victim, [30, -300]);
+      const { graph, dropoffs } = buildTestRuntime();
+      const world = {
+        now: 0,
+        graph,
+        dropoffs,
+        customers: [],
+        crownNet: null,
+        cabs: () => [bot!, victim],
+        takePlanSlot: () => true,
+      };
+      return new BotPilot(seededRandom()).decide(bot!, world, 1 / 30).input;
+    }
+
+    it("burns nitro chasing a VIP carrier", () => {
+      expect(chaseInput("vip").nitro).toBe(true);
+    });
+
+    it("leaves a regular carrier alone", () => {
+      expect(chaseInput("regular").nitro).toBe(false);
+    });
+  });
+
   describe("with a real district", () => {
     it("never drives in circles", async () => {
       const url = new URL("../../../shared/data/london.json", import.meta.url);

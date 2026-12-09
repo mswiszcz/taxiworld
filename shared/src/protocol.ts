@@ -180,6 +180,8 @@ export interface CarView {
   parked: boolean;
   airborne: boolean;
   vip: boolean;
+  immune: boolean;
+  boosting: boolean;
   tier: CabTier;
   effects: EffectKind[];
 }
@@ -362,6 +364,8 @@ const CAR_FLAGS = {
   parked: 8,
   airborne: 16,
   vip: 32,
+  immune: 64,
+  boosting: 128,
 } as const;
 const TIER_NAMES: readonly CabTier[] = CAB_TIERS.map((entry) => entry.tier);
 
@@ -384,7 +388,9 @@ export function encodeCar(car: CarView): CarTuple {
     (car.onShift ? CAR_FLAGS.onShift : 0) |
     (car.parked ? CAR_FLAGS.parked : 0) |
     (car.airborne ? CAR_FLAGS.airborne : 0) |
-    (car.vip ? CAR_FLAGS.vip : 0);
+    (car.vip ? CAR_FLAGS.vip : 0) |
+    (car.immune ? CAR_FLAGS.immune : 0) |
+    (car.boosting ? CAR_FLAGS.boosting : 0);
   return [
     car.net,
     cm(car.x),
@@ -425,6 +431,8 @@ export function decodeCar([
     parked: (flags & CAR_FLAGS.parked) !== 0,
     airborne: (flags & CAR_FLAGS.airborne) !== 0,
     vip: (flags & CAR_FLAGS.vip) !== 0,
+    immune: (flags & CAR_FLAGS.immune) !== 0,
+    boosting: (flags & CAR_FLAGS.boosting) !== 0,
     tier: TIER_NAMES[tier] ?? "plain",
     effects: effectsFromBits(effects),
   };
@@ -578,6 +586,7 @@ export type GameEvent =
       instant?: boolean;
       revenge?: number;
     }
+  | { kind: "shakedown"; net: number; victim: number; money: number; coins: number }
   | { kind: "parcel"; net: number; item: ItemId }
   | { kind: "itemUsed"; net: number; item: ItemId }
   | { kind: "coin"; net: number; site: number; coin: number; amount: number }

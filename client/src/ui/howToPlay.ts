@@ -98,9 +98,11 @@ export function howToPlay(): HTMLElement {
       `Hitting a traffic car ends your combo. Driving into the river or a lake (water over ${DEEP_WATER_M2} m²) puts you back on a road, ends your combo and costs ${SPLASH_PENALTY_SECONDS} s. Fountains and ponds only slow you down.`,
     ),
     section(
-      "Poaching",
-      "Ram a cab carrying a passenger hard enough and the passenger jumps out: grab them.",
-      `You earn a Poach tip, plus ${formatMoney(POACH.crownBounty)} if that cab wore the crown (the richest cab on shift).`,
+      "Poaching and Takedowns",
+      `Takedowns are boost-only: ram while boosting (Nitro, a drift boost, or the Double-Decker), hard enough. A plain unboosted bump never takes a passenger or shakes a cab down.`,
+      `Boost-ram a regular cab and you Shakedown it: +${formatMoney(POACH.shakedownMoney)} and +${POACH.shakedownCoins} Cab Coins, and a nitro refill — but its passenger, tips, combo and streak stay put.`,
+      `Boost-ram a cab carrying a Gold VIP, or the crown holder (the richest cab on shift), and you steal the passenger outright: a Poach tip, plus ${formatMoney(POACH.crownBounty)} bounty for the crown.`,
+      "A glowing blue immunity shield ring around a cab means it cannot be taken right now: fresh pickups, recently poached cabs, Brolly Shield and Double-Decker cabs are immune. Wait for the ring to fade.",
     ),
     section(
       "Items",

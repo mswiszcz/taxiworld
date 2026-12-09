@@ -4,6 +4,7 @@ import {
   COSMETICS,
   MISSIONS,
   NITRO,
+  POACH,
   TICK_DT,
   TICK_RATE,
   WALLET,
@@ -53,6 +54,8 @@ function ram(sim: Simulation, attacker: Cab, victim: Cab): GameEvent[] {
   park(victim, [0, 0]);
   park(attacker, [-4.3, 0]);
   attacker.car.vx = 15;
+  victim.fare!.passenger = "vip";
+  attacker.boostAttackUntil = sim.now + POACH.boostGraceSeconds;
   return sim.step();
 }
 
