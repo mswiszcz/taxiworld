@@ -146,6 +146,12 @@ describe("beaconColumnGeometry", () => {
     expect(geometry.boundingBox!.max.y).toBe(COLUMN_HEIGHT);
   });
 
+  it("paints the column cab yellow", () => {
+    expect(color.getX(0)).toBeCloseTo(1);
+    expect(color.getY(0)).toBeCloseTo(0.76);
+    expect(color.getZ(0)).toBeCloseTo(0.1);
+  });
+
   it("stays a strong beam at the top", () => {
     const position = geometry.getAttribute("position");
     const top = Array.from({ length: color.count }, (_, i) => i).filter(
@@ -167,6 +173,16 @@ describe("beaconGlowGeometry", () => {
         position.getY(i) < 0.2 && color.getX(i) > color.getY(i) && color.getY(i) > color.getZ(i),
     );
     expect(gold.length).toBeGreaterThan(0);
+  });
+
+  it("paints the rings cab yellow", () => {
+    const ring = Array.from({ length: color.count }, (_, i) => i).filter(
+      (i) => Math.abs(position.getY(i) - 0.3) < 1e-6,
+    );
+    const yellows = ring.filter(
+      (i) => color.getX(i) > color.getY(i) && color.getY(i) > color.getZ(i) && color.getX(i) >= 1.2,
+    );
+    expect(yellows.length).toBeGreaterThan(0);
   });
 
   it("keeps the centre of the zone bare", () => {

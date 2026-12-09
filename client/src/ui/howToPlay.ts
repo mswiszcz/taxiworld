@@ -85,7 +85,7 @@ export function howToPlay(): HTMLElement {
     ),
     section(
       "Deliver",
-      "Follow the route to the green beacon and stop inside its rings.",
+      "Follow the route to the yellow beacon and stop inside its rings.",
       "The fare timer by your driver counts down. If it runs out, the passenger leaves.",
       `Arrive with over ${percent(SPEEDY_FRACTION)} of the fare time left for Speedy: +${TIME_BONUS.speedy} s on your shift clock. Over ${percent(NORMAL_FRACTION)} is Normal: +${TIME_BONUS.normal} s. Slow adds nothing.`,
       `A fare pays ${formatMoney(FARE_BASE)} plus ${formatMoney(FARE_PER_METER * 1000)} per km, plus tips.`,

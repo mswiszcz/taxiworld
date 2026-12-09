@@ -31,6 +31,18 @@ function placed(mountHeading?: number): Vector3 {
 }
 
 describe("GuideArrow", () => {
+  it("is cab yellow", () => {
+    const arrow = new GuideArrow(true);
+    const colours: string[] = [];
+    arrow.root.traverse((node) => {
+      const mesh = node as Mesh;
+      const material = mesh.material as MeshStandardMaterial | undefined;
+      if (material?.color) colours.push(`#${material.color.getHexString()}`);
+    });
+    expect(colours).toContain("#ffc21a");
+    expect(colours).not.toContain("#3be37a");
+  });
+
   describe("when the player hides it", () => {
     it("stays hidden with a target", () => {
       const arrow = new GuideArrow();

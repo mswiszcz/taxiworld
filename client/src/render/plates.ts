@@ -174,7 +174,7 @@ const INK = "#1b1b1f";
 const WHITE = "#ffffff";
 const LOOK: Record<PlateKind, { slab: string; light: string; shade: string }> = {
   pickup: { slab: "#ffc21a", light: "#fff1a8", shade: "#d98f00" },
-  dropoff: { slab: "#3be37a", light: "#c4ffd9", shade: "#14a64a" },
+  dropoff: { slab: "#ffc21a", light: "#fff1a8", shade: "#d98f00" },
 };
 const STEP_SIZE = 2;
 const DEPTH = 18;

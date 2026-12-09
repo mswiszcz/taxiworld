@@ -319,7 +319,7 @@ function stageProps(
       );
       const points = routePoints(context);
       ribbon.setRoute(points, cab.z);
-      ribbon.update(time, 0, false);
+      ribbon.update(time, 0);
       disposers.push(() => ribbon.dispose());
       director.measure(ribbon.mesh, "route ribbon");
       return [ribbon.mesh];

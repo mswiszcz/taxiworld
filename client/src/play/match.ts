@@ -1382,11 +1382,7 @@ export class Match {
     const aim =
       guidance && gps && this.predictor && !fogged && mode.guides ? guidance.aim : undefined;
     const drawnPose = ownCab.drawnPose(pose);
-    this.showRoute(
-      guidance?.route && aim ? guidance.along : undefined,
-      drawnPose.z,
-      Boolean(self?.fare),
-    );
+    this.showRoute(guidance?.route && aim ? guidance.along : undefined, drawnPose.z);
     const fx = feel.update(
       pose,
       {
@@ -1594,7 +1590,7 @@ export class Match {
     );
   }
 
-  private showRoute(along: number | undefined, z: number, carrying: boolean): void {
+  private showRoute(along: number | undefined, z: number): void {
     const ribbon = this.routeRibbon;
     if (!ribbon) return;
     if (along === undefined) {
@@ -1605,7 +1601,7 @@ export class Match {
       this.routeRevision = this.navigator.revision;
       ribbon.setRoute(this.navigator.route?.points, z);
     }
-    ribbon.update(this.time, along, carrying);
+    ribbon.update(this.time, along);
   }
 
   private ownPose(city: CityData, world: CollisionWorld): Pose {

@@ -18,8 +18,7 @@ const CORE_WHITE = 0.1;
 const CORE_GAIN = 1.2;
 const DECK_REACH = 1.5;
 const ROUTE_STEP: Record<QualityProfile["name"], number> = { desktop: 2, phone: 3, low: 4 };
-const HUNTING = new Color("#ffc21a");
-const CARRYING = new Color("#3be37a");
+const ROUTE = new Color("#ffc21a");
 const OUTLINE = new Color("#1B1B1F");
 
 export type GroundAt = (x: number, y: number, fromZ: number) => number;
@@ -123,7 +122,7 @@ export class RouteRibbon {
     this.step = ROUTE_STEP[quality];
     const material = new ShaderMaterial({
       uniforms: {
-        color: { value: HUNTING.clone() },
+        color: { value: ROUTE.clone() },
         outline: { value: OUTLINE },
         time: { value: 0 },
         cab: { value: 0 },
@@ -148,11 +147,10 @@ export class RouteRibbon {
     this.mesh.visible = geometry !== undefined;
   }
 
-  update(time: number, along: number, carrying: boolean): void {
+  update(time: number, along: number): void {
     const { uniforms } = this.mesh.material;
     uniforms.time!.value = time;
     uniforms.cab!.value = along;
-    (uniforms.color!.value as Color).copy(carrying ? CARRYING : HUNTING);
   }
 
   hide(): void {

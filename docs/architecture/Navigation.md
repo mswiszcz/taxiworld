@@ -57,7 +57,7 @@ The guide arrow row and the `G` key are held while GPS is off. `arrowHold` (`cli
 - Shown only when the player turns it on: off by default, toggled with `G` or in Settings (`GuideArrow.shown`). The route ribbon and minimap route do not depend on it.
 - Aim: the point 32 m further along the route than the cab's projection on it; within 40 m of the target, the target itself.
 - Yaw: `atan2(dy, dx)` in world space (0 = east, counter-clockwise), mapped to three.js as `(cos, -sin)` on `x/z`; the shown yaw eases toward it at rate 9/s (`approachAngle`) so replans never snap it.
-- Hidden while fogged, with GPS off ([[#GPS]]) and while the cab is empty; green while carrying.
+- Hidden while fogged, with GPS off ([[#GPS]]) and while the cab is empty; cab yellow (`#FFC21A`) while carrying.
 
 ## Route ribbon (`client/src/render/routeRibbon.ts`)
 

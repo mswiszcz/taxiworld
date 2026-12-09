@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { ROUTE_LIFT, ROUTE_WIDTH, routeRibbonGeometry } from "./routeRibbon.ts";
+import { ROUTE_LIFT, ROUTE_WIDTH, RouteRibbon, routeRibbonGeometry } from "./routeRibbon.ts";
 
 const flat = () => 5;
+
+describe("RouteRibbon", () => {
+  it("draws the chevrons in cab yellow", () => {
+    const ribbon = new RouteRibbon("desktop", flat, false);
+    const colour = ribbon.mesh.material.uniforms.color!.value;
+    expect(`#${colour.getHexString()}`).toBe("#ffc21a");
+    ribbon.dispose();
+  });
+});
 
 describe("routeRibbonGeometry", () => {
   const geometry = routeRibbonGeometry(

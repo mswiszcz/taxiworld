@@ -159,9 +159,9 @@ export function motionTime(time: number, reducedMotion: boolean): number {
   return reducedMotion ? 0 : time;
 }
 
-const COLUMN_RGB: Rgb = [0.2, 1, 0.42];
+export const COLUMN_RGB: Rgb = [1, 0.76, 0.1];
 const COLUMN_ALPHA = { foot: 0.55, top: 0.38 };
-const RING_TINT: Rgb = [0.2, 1.3, 0.58];
+export const RING_TINT: Rgb = [1.25, 0.92, 0.18];
 const GLOW_TINT: Rgb = [0.5, 0.38, 0.07];
 const GLOW_BAND = { inner: 0.55, peak: 0.8, outer: 1 };
 const COLUMN_FADE = { hidden: 1.15, shown: 1.7 };
@@ -176,9 +176,6 @@ export function columnFade(cameraDistance: number, radius: number): number {
   const t = Math.min(1, Math.max(0, (cameraDistance - near) / (far - near)));
   return t * t * (3 - 2 * t);
 }
-
-export const GOLD_COLUMN_RGB: Rgb = [1, 0.76, 0.1];
-export const GOLD_RING_TINT: Rgb = [1.25, 0.92, 0.18];
 
 export function beaconColumnGeometry(radius: number, columnRgb: Rgb = COLUMN_RGB): BufferGeometry {
   const column = new CylinderGeometry(radius * 0.55, radius * 0.75, COLUMN_HEIGHT, 24, 1, true);

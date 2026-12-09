@@ -36,8 +36,6 @@ import {
 } from "./markerMaterials.ts";
 import {
   ATLAS_SIZE,
-  GOLD_COLUMN_RGB,
-  GOLD_RING_TINT,
   beaconColumnGeometry,
   columnFade,
   beaconGlowGeometry,
@@ -163,7 +161,7 @@ function drawArcadeLabel(
   context: CanvasRenderingContext2D,
   kicker: string,
   title: string,
-  accent = "#3be37a",
+  accent = "#ffc21a",
 ): void {
   context.translate(256, 80);
   context.transform(1, 0, -0.18, 1, 0, 0);
@@ -192,8 +190,8 @@ export class GuideArrow {
   readonly root = new Group();
   shown: boolean;
   private readonly material = new MeshStandardMaterial({
-    color: "#3be37a",
-    emissive: "#13a64a",
+    color: "#ffc21a",
+    emissive: "#e39a00",
     emissiveIntensity: 0.45,
     roughness: 0.25,
     metalness: 0.05,
@@ -321,19 +319,15 @@ export class DestinationBeacon {
   constructor(
     private readonly radius = DROPOFF_RADIUS,
     private readonly effects: MarkerEffects = FULL_EFFECTS,
-    private readonly theme: BeaconTheme = "dropoff",
+    theme: BeaconTheme = "dropoff",
   ) {
     const glowing = breathingMaterial(glowStrength(effects.bloom));
-    const glowGeometry =
-      theme === "surge" ? beaconGlowGeometry(radius, GOLD_RING_TINT) : beaconGlowGeometry(radius);
+    const glowGeometry = beaconGlowGeometry(radius);
     this.glowClock = glowing.clock;
     const glow = new Mesh(glowGeometry, glowing.material);
 
     const columnMat = columnMaterial();
-    const columnGeometry =
-      theme === "surge"
-        ? beaconColumnGeometry(radius, GOLD_COLUMN_RGB)
-        : beaconColumnGeometry(radius);
+    const columnGeometry = beaconColumnGeometry(radius);
     const column = new Mesh(columnGeometry, columnMat);
     column.renderOrder = COLUMN_RENDER_ORDER;
     this.column = column;
@@ -394,7 +388,7 @@ export class DestinationBeacon {
   }
 
   private createLabel(label: DropoffLabel): void {
-    const accent = this.theme === "surge" ? "#ffc21a" : "#3be37a";
+    const accent = "#ffc21a";
     this.label = new Sprite(
       new SpriteMaterial({
         map: canvasTexture(LABEL_WIDTH, LABEL_HEIGHT, (context) =>
@@ -434,12 +428,7 @@ export class DestinationBeacon {
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Canvas 2D is not available");
     context.clearRect(0, 0, LABEL_WIDTH, LABEL_HEIGHT);
-    drawArcadeLabel(
-      context,
-      label.kicker,
-      label.title,
-      this.theme === "surge" ? "#ffc21a" : "#3be37a",
-    );
+    drawArcadeLabel(context, label.kicker, label.title, "#ffc21a");
     texture.needsUpdate = true;
     this.drawnLabel = label;
   }
