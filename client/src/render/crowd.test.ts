@@ -409,4 +409,12 @@ describe("crowdLod", () => {
   it("freezes people further away", () => {
     expect(crowdLod(NEAR_DISTANCE + 0.1)).toBe("far");
   });
+
+  it("animates people within a custom near distance", () => {
+    expect(crowdLod(30, 30)).toBe("near");
+  });
+
+  it("freezes people beyond a custom near distance", () => {
+    expect(crowdLod(30.1, 30)).toBe("far");
+  });
 });

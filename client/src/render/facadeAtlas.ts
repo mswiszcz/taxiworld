@@ -315,14 +315,53 @@ export interface FacadeTextures {
 
 export function facadeMaterial(
   { atlas, maps, walls, wallRelief, wallDetail, roofs }: FacadeTextures,
-  { hazed = false }: { hazed?: boolean } = {},
+  { hazed = false, detail = "full" }: { hazed?: boolean; detail?: "full" | "medium" | "low" } = {},
 ): MeshStandardMaterial {
   const material = new MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.82,
   });
-  material.customProgramCacheKey = () => "city-facade";
+  material.customProgramCacheKey = () => `city-facade-${detail}`;
   material.onBeforeCompile = (shader) => {
+    const wallReliefRange: readonly [number, number] =
+      detail === "medium" ? [12, 26] : WALL_RELIEF.range;
+    const parallaxFade: readonly [number, number] =
+      detail === "medium" ? [14, 28] : KIT.parallaxFade;
+    const reliefBlock =
+      detail === "low"
+        ? "reliefFade = 0.0;"
+        : `if (viewDist < ${wallReliefRange[1].toFixed(1)}) {
+              vec4 relief = surface == ${WALL_SURFACE.stucco}
+                ? textureGrad(wallDetail, surfaceUv, surfaceDx, surfaceDy)
+                : textureGrad(wallRelief, surfaceUv, surfaceDx, surfaceDy);
+              reliefFade = (1.0 - smoothstep(${WALL_RELIEF.texels[0].toFixed(1)}, ${WALL_RELIEF.texels[1].toFixed(1)}, sqrt(longSq))) * (1.0 - smoothstep(${wallReliefRange[0].toFixed(1)}, ${wallReliefRange[1].toFixed(1)}, viewDist));
+              wallTilt = ((surface == ${WALL_SURFACE.stone} ? relief.ba : relief.rg) * 2.0 - 1.0) * reliefOfSurface[surface - 1] * reliefFade;
+            } else {
+              reliefFade = 0.0;
+            }`;
+    const parallaxBlock =
+      detail === "low"
+        ? ""
+        : `if (viewDist < ${parallaxFade[1].toFixed(1)}) {
+            vec3 eye = normalize(vViewPosition) * wallTangents;
+            float fade = 1.0 - smoothstep(${parallaxFade[0].toFixed(1)}, ${parallaxFade[1].toFixed(1)}, viewDist);
+            float sink = (${WALL_LEVEL.toFixed(4)} - kit.a) * ${(KIT.recess + KIT.proud).toFixed(2)} * fade;
+            vec2 shift = clamp(-eye.xy / max(eye.z, ${KIT.grazing.toFixed(2)}) * sink, -${KIT.maxShift.toFixed(2)}, ${KIT.maxShift.toFixed(2)});
+            cell += shift / vec2(${BAY_METRES.toFixed(2)}, storey);
+            atlasUv = vec2(fract(cell.x), (row + fract(cell.y)) * scale.y);
+          }`;
+    const roofBlock =
+      detail === "low"
+        ? ""
+        : `float roofRelief = 1.0 - smoothstep(${ROOF_RELIEF_FADE[0].toFixed(1)}, ${ROOF_RELIEF_FADE[1].toFixed(1)}, length(vViewPosition));
+        vec2 heightSlope = vec2(dFdx(surfaceHeight), dFdy(surfaceHeight)) * roofRelief;
+        `;
+    const roofBumpBlock =
+      detail === "low"
+        ? ""
+        : `if (roofRelief > 0.0) {
+          normal = reliefNormal(normal, viewDx, viewDy, heightSlope, faceDirection);
+        }`;
     shader.uniforms.facadeAtlas = { value: atlas };
     shader.uniforms.facadeMaps = { value: maps };
     shader.uniforms.wallSurfaces = { value: walls };
@@ -437,15 +476,7 @@ export function facadeMaterial(
           float grain = clamp((dot(texel, channelOfSurface[surface - 1]) - 0.5) * contrast, -0.5, 0.5);
           float tint = 1.0 + strengthOfSurface[surface - 1] * grain * 2.0;
           if (wall) {
-            if (viewDist < ${WALL_RELIEF.range[1].toFixed(1)}) {
-              vec4 relief = surface == ${WALL_SURFACE.stucco}
-                ? textureGrad(wallDetail, surfaceUv, surfaceDx, surfaceDy)
-                : textureGrad(wallRelief, surfaceUv, surfaceDx, surfaceDy);
-              reliefFade = (1.0 - smoothstep(${WALL_RELIEF.texels[0].toFixed(1)}, ${WALL_RELIEF.texels[1].toFixed(1)}, sqrt(longSq))) * (1.0 - smoothstep(${WALL_RELIEF.range[0].toFixed(1)}, ${WALL_RELIEF.range[1].toFixed(1)}, viewDist));
-              wallTilt = ((surface == ${WALL_SURFACE.stone} ? relief.ba : relief.rg) * 2.0 - 1.0) * reliefOfSurface[surface - 1] * reliefFade;
-            } else {
-              reliefFade = 0.0;
-            }
+            ${reliefBlock}
           } else {
             surfaceHeight = grain * reliefOfSurface[surface - 1];
           }
@@ -475,14 +506,7 @@ export function facadeMaterial(
           vec4 kit = textureGrad(facadeMaps, atlasUv, atlasDx, atlasDy);
           kitTilt = kit.rg * 2.0 - 1.0;
           kitOcclusion = pow(kit.b, mix(1.0, ${KIT.distantOcclusion.power.toFixed(1)}, smoothstep(${KIT.distantOcclusion.from.toFixed(1)}, ${KIT.distantOcclusion.to.toFixed(1)}, viewDist)));
-          if (viewDist < ${KIT.parallaxFade[1].toFixed(1)}) {
-            vec3 eye = normalize(vViewPosition) * wallTangents;
-            float fade = 1.0 - smoothstep(${KIT.parallaxFade[0].toFixed(1)}, ${KIT.parallaxFade[1].toFixed(1)}, viewDist);
-            float sink = (${WALL_LEVEL.toFixed(4)} - kit.a) * ${(KIT.recess + KIT.proud).toFixed(2)} * fade;
-            vec2 shift = clamp(-eye.xy / max(eye.z, ${KIT.grazing.toFixed(2)}) * sink, -${KIT.maxShift.toFixed(2)}, ${KIT.maxShift.toFixed(2)});
-            cell += shift / vec2(${BAY_METRES.toFixed(2)}, storey);
-            atlasUv = vec2(fract(cell.x), (row + fract(cell.y)) * scale.y);
-          }
+          ${parallaxBlock}
           vec4 texel = textureGrad(facadeAtlas, atlasUv, atlasDx * ${ATLAS_MIP_BIAS.toFixed(2)}, atlasDy * ${ATLAS_MIP_BIAS.toFixed(2)});
           glassMask = smoothstep(0.06, 0.16, texel.b - texel.r) * texel.a;
           float seed = buildingSeed + row * 7.0;
@@ -502,16 +526,12 @@ export function facadeMaterial(
       .replace(
         "#include <normal_fragment_maps>",
         `#include <normal_fragment_maps>
-        float roofRelief = 1.0 - smoothstep(${ROOF_RELIEF_FADE[0].toFixed(1)}, ${ROOF_RELIEF_FADE[1].toFixed(1)}, length(vViewPosition));
-        vec2 heightSlope = vec2(dFdx(surfaceHeight), dFdy(surfaceHeight)) * roofRelief;
-        vec2 tilt = kitTilt + wallTilt * reliefMask;
+        ${roofBlock}vec2 tilt = kitTilt + wallTilt * reliefMask;
         if (dot(tilt, tilt) > 1e-4 && dot(wallTangents[2], wallTangents[2]) > 0.0) {
           vec3 bent = wallTangents * vec3(tilt, sqrt(max(1.0 - dot(kitTilt, kitTilt), 0.0)));
           if (dot(bent, bent) > 1e-12) normal = normalize(bent);
         }
-        if (roofRelief > 0.0) {
-          normal = reliefNormal(normal, viewDx, viewDy, heightSlope, faceDirection);
-        }`,
+        ${roofBumpBlock}`,
       )
       .replace(
         "#include <roughnessmap_fragment>",

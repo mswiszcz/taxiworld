@@ -1,4 +1,4 @@
-import type { Vector2 } from "three";
+import { Vector2 } from "three";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import type { BloomSettings } from "./postSettings.ts";
 
@@ -17,11 +17,23 @@ export function sanitisedHighPass(fragmentShader: string, ceiling: number): stri
 
 export class BloomPass extends UnrealBloomPass {
   constructor(resolution: Vector2, { strength, radius, threshold, ceiling }: BloomSettings) {
-    super(resolution, strength, radius, threshold);
+    super(
+      new Vector2(
+        Math.max(1, Math.round(resolution.x * 0.5)),
+        Math.max(1, Math.round(resolution.y * 0.5)),
+      ),
+      strength,
+      radius,
+      threshold,
+    );
     this.materialHighPassFilter.fragmentShader = sanitisedHighPass(
       this.materialHighPassFilter.fragmentShader,
       ceiling,
     );
     this.materialHighPassFilter.needsUpdate = true;
+  }
+
+  override setSize(width: number, height: number): void {
+    super.setSize(Math.max(1, Math.round(width * 0.5)), Math.max(1, Math.round(height * 0.5)));
   }
 }

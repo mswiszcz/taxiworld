@@ -21,6 +21,7 @@ import {
 } from "three";
 import "./flatNormals.ts";
 import "./vertexAo.ts";
+import { AdaptiveDpr } from "./adaptiveDpr.ts";
 import { EXPOSURE } from "./toneCurve.ts";
 import { UNTIMED, type PassTiming } from "./passTimer.ts";
 import { PostChain } from "./post/postChain.ts";
@@ -41,8 +42,13 @@ const SKY_RADIUS = 950;
 const SKY_INSIDE_FAR = 50;
 const SKY_RENDER_ORDER = Number.MAX_SAFE_INTEGER;
 const SKY_SEGMENTS = { around: 64, up: 32 } as const;
-const SUN = { color: "#FFE0B8", intensity: 3 } as const;
-const FILL = { sky: "#DCD6E2", ground: "#BFA07F", intensity: 2.75 } as const;
+const SUN = { color: "#FFE0B8", intensity: 3.25 } as const;
+const FILL = { sky: "#C6DCFF", ground: "#A698A8", intensity: 2.25 } as const;
+const TARGET_FRAME_MS: Record<QualityProfile["name"], number> = {
+  desktop: 16.7,
+  phone: 33.3,
+  low: 33.3,
+};
 
 function skySphere(panorama: Texture): Mesh<SphereGeometry, MeshBasicMaterial> {
   const sphere = new Mesh(
@@ -165,6 +171,7 @@ export class Stage {
   private readonly sun = new DirectionalLight(SUN.color, SUN.intensity);
   private readonly post: PostChain | undefined;
   private readonly speedFeel = new SpeedFeel();
+  private readonly dprControl: AdaptiveDpr;
   private readonly pooled: PooledStage | undefined;
   private timing: PassTiming = UNTIMED;
   private readonly ahead = new Vector3();
@@ -194,6 +201,12 @@ export class Stage {
       this.renderer = this.pooled.renderer;
     }
     configureRenderer(this.renderer, quality);
+    const maxDpr = Math.min(window.devicePixelRatio || 1, quality.maxPixelRatio);
+    this.dprControl = new AdaptiveDpr({
+      maxDpr,
+      minDpr: Math.min(maxDpr, quality.minPixelRatio),
+      targetMs: TARGET_FRAME_MS[quality.name],
+    });
     this.camera.far = quality.fogFar + FAR_BEYOND_FOG;
     configureLighting(this.scene, this.sun, quality);
 
@@ -280,6 +293,14 @@ export class Stage {
     } finally {
       target?.dispose();
     }
+  }
+
+  adaptDpr(frameMs: number): void {
+    const next = this.dprControl.sample(frameMs);
+    if (next === undefined) return;
+    this.renderer.setPixelRatio(next);
+    this.renderer.setSize(this.size.width, this.size.height, false);
+    this.post?.setSize(this.size.width, this.size.height, next);
   }
 
   render(): void {

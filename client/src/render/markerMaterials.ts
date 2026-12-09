@@ -12,7 +12,7 @@ import { BREATH, SWAY } from "./markerGeometry.ts";
 const COMMON = "#include <common>";
 const BEGIN_VERTEX = "#include <begin_vertex>";
 
-const FLAT_GLOW = 0.3;
+const FLAT_GLOW = 0.55;
 
 export const glowStrength = (bloom: boolean): number => (bloom ? 1 : FLAT_GLOW);
 

@@ -70,13 +70,13 @@ export class Figures {
   private readonly colours: ZoneColours = { skin: 0, hair: 0, top: 0, bottom: 0 };
   private readonly rows: PoseRows = restRows();
 
-  constructor(parent: Object3D) {
+  constructor(parent: Object3D, castShadow = true) {
     this.variants = Array.from({ length: PEDESTRIAN_VARIANTS }, (_, variant) => {
       const near = figureGeometry(variant);
       const far = figureGeometry(variant, "far");
       return {
         geometries: [near, far],
-        near: figureLayer(parent, near, { cast: true }),
+        near: figureLayer(parent, near, { cast: castShadow }),
         far: figureLayer(parent, far, { cast: false }),
       };
     });

@@ -79,7 +79,7 @@ export class CoinView {
       map: texel,
       emissive: "#ffffff",
       emissiveMap: texel,
-      emissiveIntensity: 2.6,
+      emissiveIntensity: 1.55,
       roughness: 0.4,
       flatShading: true,
     });

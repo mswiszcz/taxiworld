@@ -125,8 +125,8 @@ export function leashed(spotId: number, rate: number): boolean {
   return hash01(spotId * 31 + 17) < rate;
 }
 
-export function crowdLod(distance: number): CrowdLod {
-  return distance <= NEAR_DISTANCE ? "near" : "far";
+export function crowdLod(distance: number, nearDistance = NEAR_DISTANCE): CrowdLod {
+  return distance <= nearDistance ? "near" : "far";
 }
 
 function distanceToSegment(x: number, y: number, s: PavementSegment): number {

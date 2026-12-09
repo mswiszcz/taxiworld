@@ -1,5 +1,5 @@
 import { readdirSync } from "node:fs";
-import { Texture } from "three";
+import { ShaderLib, Texture, WebGLRenderer, type WebGLProgramParametersWithUniforms } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BAY_METRES,
@@ -10,6 +10,7 @@ import {
   atlasTile,
   bayEdge,
   bayLayout,
+  facadeMaterial,
   WALL_END,
   wallLayout,
   loadFacadeMaps,
@@ -248,5 +249,47 @@ describe("atlasTile", () => {
     it("keeps the 512 tile", () => {
       expect(atlasTile(512, 8192)).toBe(512);
     });
+  });
+});
+
+describe("facadeMaterial", () => {
+  function compile(detail: "full" | "medium" | "low") {
+    const texture = new Texture();
+    const material = facadeMaterial(
+      {
+        atlas: texture,
+        maps: texture,
+        walls: texture,
+        wallRelief: texture,
+        wallDetail: texture,
+        roofs: texture,
+      },
+      { detail },
+    );
+    const shader = {
+      uniforms: {},
+      vertexShader: ShaderLib.standard.vertexShader,
+      fragmentShader: ShaderLib.standard.fragmentShader,
+    } as WebGLProgramParametersWithUniforms;
+    material.onBeforeCompile(shader, {} as WebGLRenderer);
+    return { material, shader };
+  }
+
+  for (const detail of ["full", "medium", "low"] as const) {
+    it(`patches clean GLSL without leftover markers on ${detail}`, () => {
+      const { material, shader } = compile(detail);
+      expect(material.customProgramCacheKey()).toBe(`city-facade-${detail}`);
+      expect(shader.fragmentShader).not.toMatch(/<<<<<<<|=======|>>>>>>>/);
+      expect(shader.fragmentShader).not.toContain("storeyHeight");
+      expect(shader.vertexShader).toContain("vWallSurface = wallSurface;");
+    });
+  }
+
+  it("keeps parallax on full and medium and skips it on low", () => {
+    expect(compile("full").shader.fragmentShader).toContain("viewDist < 70.0");
+    expect(compile("medium").shader.fragmentShader).toContain("viewDist < 28.0");
+    const low = compile("low").shader.fragmentShader;
+    expect(low).not.toContain("reliefNormal(normal");
+    expect(low).not.toContain("clamp(-eye.xy");
   });
 });

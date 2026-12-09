@@ -51,9 +51,9 @@ const MAX_WHEEL_ANGLE = 0.5;
 const STEERING_TURN = 1.2;
 const STEER_RATE = 10;
 const BRAKE_GLOW = 3;
-const BRAKE_IDLE = 0.6;
+const BRAKE_IDLE = 0.85;
 const HEADLIGHT_GLOW = 2.4;
-const SIGN_GLOW = 0.6;
+const SIGN_GLOW = 0.85;
 const DEFAULT_WHEEL_RADIUS = 0.4;
 const BODY_PIVOT = 0.55;
 const BLUR_FROM = 16;
@@ -115,8 +115,8 @@ function memo<Key, Value>(cache: Map<Key, Value>, key: Key, make: () => Value): 
 const headlights = new Map<string, MeshStandardMaterial>();
 
 export function glassMaterial(tint: string | undefined): MeshStandardMaterial {
-  return memo(glasses, tint ?? "", () =>
-    reflectSky(
+  return memo(glasses, tint ?? "", () => {
+    const material = reflectSky(
       new MeshStandardMaterial({
         name: "glass",
         color: tint ?? "#0d1820",
@@ -128,8 +128,21 @@ export function glassMaterial(tint: string | undefined): MeshStandardMaterial {
         side: DoubleSide,
       }),
       REFLECTION.glass,
-    ),
-  );
+    );
+    material.customProgramCacheKey = () => "cab-glass-sheen";
+    material.onBeforeCompile = (shader) => {
+      if (!shader.fragmentShader.includes("#include <emissivemap_fragment>")) {
+        throw new Error(
+          "Glass sheen patch expects #include <emissivemap_fragment> in the fragment shader",
+        );
+      }
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <emissivemap_fragment>",
+        "#include <emissivemap_fragment>\nvec3 glassEye = normalize(vViewPosition); float glassFresnel = pow(1.0 - abs(dot(normalize(normal), glassEye)), 2.5); totalEmissiveRadiance += vec3(0.45, 0.72, 1.0) * glassFresnel * 0.45;",
+      );
+    };
+    return material;
+  });
 }
 
 function headlight(tint: string | undefined): MeshStandardMaterial {

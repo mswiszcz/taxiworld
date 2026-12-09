@@ -1,8 +1,16 @@
 import type { FxCost } from "./vfx/fxBudget.ts";
 
+export interface CrowdQuality {
+  limit: number;
+  nearDistance: number;
+  castShadow: boolean;
+}
+
 export interface QualityProfile {
   name: "desktop" | "phone" | "low";
   maxPixelRatio: number;
+  minPixelRatio: number;
+  crowd: CrowdQuality;
   antialias: boolean;
   shadowMapSize: number;
   fogFar: number;
@@ -45,6 +53,8 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
   desktop: {
     name: "desktop",
     maxPixelRatio: 1.75,
+    minPixelRatio: 1,
+    crowd: { limit: 140, nearDistance: 45, castShadow: true },
     antialias: true,
     shadowMapSize: 2048,
     fogFar: 850,
@@ -66,6 +76,8 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
   phone: {
     name: "phone",
     maxPixelRatio: 1.5,
+    minPixelRatio: 0.75,
+    crowd: { limit: 75, nearDistance: 30, castShadow: false },
     antialias: true,
     shadowMapSize: 1024,
     fogFar: 700,
@@ -87,7 +99,9 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
   low: {
     name: "low",
     maxPixelRatio: 1,
-    antialias: true,
+    minPixelRatio: 0.75,
+    crowd: { limit: 40, nearDistance: 20, castShadow: false },
+    antialias: false,
     shadowMapSize: 0,
     fogFar: 550,
     post: "off",

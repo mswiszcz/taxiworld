@@ -407,6 +407,7 @@ export class LevelScene {
       city.areas,
       this.cityView.streetLife.items,
       (index) => this.cityView.streetLife.isBroken(index),
+      quality.crowd,
     );
     const worldViewMs = Math.round(performance.now() - tWorld);
     const tEffects = performance.now();

@@ -40,7 +40,7 @@ export const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
   phone: {
     detail: {
       cornices: true,
-      ledges: "alternate",
+      ledges: "shelf",
       roofDetail: false,
       chimneys: 0.2,
       dormers: true,
@@ -52,7 +52,7 @@ export const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
     density: 0.6,
     piers: 2,
     scatterRadius: 240,
-    treeLodDistance: 50,
+    treeLodDistance: 35,
     trimReach: {
       trim_portico: 45,
       trim_modillions: 25,
@@ -80,7 +80,7 @@ export const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
     density: 0.35,
     piers: 2,
     scatterRadius: 170,
-    treeLodDistance: 30,
+    treeLodDistance: 20,
     trimReach: {
       trim_portico: 0,
       trim_modillions: 0,

@@ -354,7 +354,9 @@ export class CityView {
       wallDetail,
       roofs: roofSurfaces,
     };
-    const buildingMaterial = facadeMaterial(facadeTextures);
+    const facadeDetail =
+      quality.name === "desktop" ? "full" : quality.name === "phone" ? "medium" : "low";
+    const buildingMaterial = facadeMaterial(facadeTextures, { detail: facadeDetail });
     if (pack) {
       for (const { minX, minY, minZ, scale, geometry: chunk } of pack.buildingChunks) {
         const mesh = this.add(chunk, buildingMaterial, { cast: shadows, receive: true });
@@ -472,7 +474,7 @@ export class CityView {
     if (outerWater) this.add(outerWater, waterMaterial, { cast: false, receive: false });
     if (pack) {
       if (pack.outskirtsChunks.length > 0) {
-        const hazeMaterial = facadeMaterial(facadeTextures, { hazed: true });
+        const hazeMaterial = facadeMaterial(facadeTextures, { hazed: true, detail: facadeDetail });
         for (const { minX, minY, minZ, scale, geometry: chunk } of pack.outskirtsChunks) {
           const mesh = this.add(chunk, hazeMaterial, { cast: false, receive: false });
           mesh.position.set(minX, minY, minZ);
@@ -489,7 +491,7 @@ export class CityView {
       );
       if (outskirts) {
         setHaze(outskirts, city.bounds, settings.outskirts);
-        const hazeMaterial = facadeMaterial(facadeTextures, { hazed: true });
+        const hazeMaterial = facadeMaterial(facadeTextures, { hazed: true, detail: facadeDetail });
         this.add(outskirts, hazeMaterial, { cast: false, receive: false });
       }
     }
@@ -502,7 +504,7 @@ export class CityView {
         rampsMesh,
         [
           new MeshStandardMaterial({ map: hazard, roughness: 0.6, side: DoubleSide }),
-          new MeshStandardMaterial({ color: "#E2231A", roughness: 0.7, side: DoubleSide }),
+          new MeshStandardMaterial({ color: "#383E4C", roughness: 0.65, side: DoubleSide }),
         ],
         { cast: shadows, receive: true },
       );

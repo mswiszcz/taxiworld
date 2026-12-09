@@ -1463,6 +1463,7 @@ export class Match {
     this.boostTint?.set(cues.grade);
     stage.focus(ownRig.root.position);
     stage.render();
+    if (!this.loading && !adBreakActive() && dt < 0.1) stage.adaptDpr(dt * 1000);
 
     this.tags.update(this.tagStates(remotes, stage));
     this.popups.update(this.time, {

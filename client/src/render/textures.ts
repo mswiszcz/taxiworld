@@ -10,19 +10,38 @@ function canvas(width: number, height: number): [HTMLCanvasElement, CanvasRender
 }
 
 export function hazardTexture(): Texture {
-  const [element, context] = canvas(64, 64);
-  context.fillStyle = "#ffcf1f";
-  context.fillRect(0, 0, 64, 64);
-  context.fillStyle = "#1b1b1f";
-  for (let i = -64; i < 128; i += 32) {
-    context.beginPath();
-    context.moveTo(i, 0);
-    context.lineTo(i + 16, 0);
-    context.lineTo(i + 16 + 64, 64);
-    context.lineTo(i + 64, 64);
-    context.closePath();
-    context.fill();
+  const [element, context] = canvas(128, 128);
+  context.fillStyle = "#F28C18";
+  context.fillRect(0, 0, 128, 128);
+  context.fillStyle = "rgba(27, 27, 31, 0.14)";
+  for (let y = 0; y < 128; y += 32) context.fillRect(10, y, 108, 2);
+  context.lineJoin = "miter";
+  context.lineCap = "square";
+  for (const cy of [32, 96]) {
+    const chevron = () => {
+      context.beginPath();
+      context.moveTo(28, cy + 14);
+      context.lineTo(64, cy - 18);
+      context.lineTo(100, cy + 14);
+    };
+    chevron();
+    context.strokeStyle = "#1B1B1F";
+    context.lineWidth = 20;
+    context.stroke();
+    chevron();
+    context.strokeStyle = "#FFF4B8";
+    context.lineWidth = 14;
+    context.stroke();
   }
+  context.fillStyle = "#2B303B";
+  context.fillRect(0, 0, 10, 128);
+  context.fillRect(118, 0, 10, 128);
+  context.fillStyle = "#464E5E";
+  context.fillRect(10, 0, 2, 128);
+  context.fillRect(116, 0, 2, 128);
+  context.fillStyle = "#1B1B1F";
+  context.fillRect(12, 0, 2, 128);
+  context.fillRect(114, 0, 2, 128);
   const texture = new CanvasTexture(element);
   texture.wrapS = RepeatWrapping;
   texture.wrapT = RepeatWrapping;

@@ -595,6 +595,7 @@ export class SchoolRun {
     this.boostTint?.set(feel.boostCues(fx, Math.abs(speed) / spec.maxSpeed, dt).grade);
     stage.focus(cab.rig.root.position);
     stage.render();
+    if (!session.paused && dt < 0.1) stage.adaptDpr(dt * 1000);
     this.chatter.update(
       this.time,
       { camera: stage.camera, width: stage.width, height: stage.height },

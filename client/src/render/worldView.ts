@@ -33,19 +33,21 @@ import { fullBuilds, staleBuilds } from "./cabBuilds.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { ContactShadows, footprintOf, type Footprint } from "./contactShadows.ts";
 import {
-  CROWD_LIMIT,
   CROWD_RADIUS,
   CrowdSpots,
   FIGURE_HEIGHT,
   FIGURE_SCALE,
   LANE_CLEARANCE,
   MEMBER_GAP,
+  NEAR_DISTANCE,
   PASSENGER_HEIGHT,
   PEOPLE_LIMIT,
+  STREET_SHARE,
   crowdLod,
   leashed,
   type CrowdSpot,
 } from "./crowd.ts";
+import type { CrowdQuality } from "./quality.ts";
 import {
   Reactions,
   carsNear,
@@ -321,6 +323,8 @@ export class WorldView {
   private readonly trafficMatrix = new Matrix4();
   private readonly trafficShove = new Matrix4();
   private readonly shadows: ContactShadows;
+  private readonly crowdLimit: number;
+  private readonly crowdNearDistance: number;
   private readonly figures: Figures;
   private readonly passengers: SeatedPassengers;
   private readonly drivers: RivalDrivers;
@@ -407,7 +411,14 @@ export class WorldView {
     areas: readonly Area[],
     streetItems: readonly ScatterItem[],
     private readonly propBroken: (index: number) => boolean = () => false,
+    crowdQuality: CrowdQuality = {
+      limit: PEOPLE_LIMIT,
+      nearDistance: NEAR_DISTANCE,
+      castShadow: true,
+    },
   ) {
+    this.crowdLimit = crowdQuality.limit;
+    this.crowdNearDistance = crowdQuality.nearDistance;
     this.root.add(this.particles.points);
     this.shadows = new ContactShadows(this.root, ground);
     this.halos = new LampHalos(this.root);
@@ -440,7 +451,7 @@ export class WorldView {
       });
     this.wheels = { traffic: wheelLayer("traffic"), traffic_pack: wheelLayer("traffic_pack") };
     this.trafficPoses = new TrafficPoses((x, y, fromZ) => ground.height(x, y, fromZ));
-    this.figures = new Figures(this.root);
+    this.figures = new Figures(this.root, crowdQuality.castShadow);
     this.passengers = new SeatedPassengers(this.root);
     this.drivers = new RivalDrivers(this.root, kit);
     const shut = new ShutZones(events);
@@ -456,7 +467,12 @@ export class WorldView {
       onAsphalt: (x, y) => ground.sink.onAsphalt(x, y),
       heightAt: (x, y) => ground.height(x, y),
     });
-    this.walkers = new Walkers(this.crowd, CROWD_RADIUS, CROWD_LIMIT, this.leashRate);
+    this.walkers = new Walkers(
+      this.crowd,
+      CROWD_RADIUS,
+      Math.round(crowdQuality.limit * STREET_SHARE),
+      this.leashRate,
+    );
     this.parks = new ParkCrowd(areas, streetItems, {
       isFree,
       isObstructed,
@@ -1148,7 +1164,7 @@ export class WorldView {
       cab.x,
       cab.y,
       CROWD_RADIUS,
-      PEOPLE_LIMIT - people,
+      this.crowdLimit - people,
       frame.time,
     )) {
       figure.variant = person.variant;
@@ -1211,7 +1227,8 @@ export class WorldView {
   ): number {
     const { figure } = this;
     const time = now + phase;
-    const near = crowdLod(Math.hypot(at.x - cab.x, at.y - cab.y)) === "near";
+    const near =
+      crowdLod(Math.hypot(at.x - cab.x, at.y - cab.y), this.crowdNearDistance) === "near";
     const reaction = near
       ? this.reactions.react(id, at.x, at.y, cab, this.nearCars, now, cheering, this.reaction)
       : UNMOVED;
