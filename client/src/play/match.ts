@@ -1401,6 +1401,8 @@ export class Match {
         topSpeed: this.spec?.maxSpeed ?? 0,
         drifting: state?.drifting ?? false,
         handbrake: this.lastInput.handbrake,
+        throttle: this.lastInput.throttle,
+        forwardSpeed: forward,
         airborne: state?.airborne ?? false,
         airTime: state?.airTime ?? 0,
         boosting: state?.boosting ?? false,

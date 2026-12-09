@@ -18,6 +18,8 @@ const cruising: CabFxInput = {
   topSpeed: 40,
   drifting: false,
   handbrake: false,
+  throttle: 0,
+  forwardSpeed: 10,
   airborne: false,
   airTime: 0,
   boosting: false,

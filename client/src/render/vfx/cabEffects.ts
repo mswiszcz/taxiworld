@@ -326,7 +326,7 @@ export class CabEffects {
         wheel[side]!.y * scale,
         this.wheels[side]!,
       );
-      if (fx.skidding) this.skids.mark(side, point.x, point.y, point.z);
+      if (fx.marking) this.skids.mark(side, point.x, point.y, point.z);
       else this.skids.lift(side);
     }
 

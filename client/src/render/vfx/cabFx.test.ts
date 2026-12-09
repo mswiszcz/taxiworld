@@ -6,6 +6,8 @@ const cruising: CabFxInput = {
   topSpeed: 40,
   drifting: false,
   handbrake: false,
+  throttle: 0,
+  forwardSpeed: 10,
   airborne: false,
   airTime: 0,
   boosting: false,
@@ -18,7 +20,13 @@ describe("CabFxTracker", () => {
   describe("when cruising", () => {
     it("emits no smoke, trail or lines", () => {
       const fx = new CabFxTracker().update(cruising, DT);
-      expect(fx).toMatchObject({ smokeRate: 0, skidding: false, trailReach: 0, speedLines: 0 });
+      expect(fx).toMatchObject({
+        smokeRate: 0,
+        skidding: false,
+        marking: false,
+        trailReach: 0,
+        speedLines: 0,
+      });
     });
   });
 
@@ -26,6 +34,7 @@ describe("CabFxTracker", () => {
     it("smokes and leaves skid marks", () => {
       const fx = new CabFxTracker().update({ ...cruising, speed: 25, drifting: true }, DT);
       expect(fx.skidding).toBe(true);
+      expect(fx.marking).toBe(true);
       expect(fx.smokeRate).toBeGreaterThan(0);
     });
 
@@ -69,6 +78,96 @@ describe("CabFxTracker", () => {
     it("does not skid", () => {
       const fx = new CabFxTracker().update({ ...cruising, speed: 3, handbrake: true }, DT);
       expect(fx.skidding).toBe(false);
+      expect(fx.marking).toBe(false);
+    });
+  });
+
+  describe("when braking hard", () => {
+    it("marks the road without smoke or sparks", () => {
+      const fx = new CabFxTracker().update(
+        { ...cruising, speed: 25, forwardSpeed: 25, throttle: -1 },
+        DT,
+      );
+      expect(fx.marking).toBe(true);
+      expect(fx.skidding).toBe(false);
+      expect(fx.smokeRate).toBe(0);
+      expect(fx.sparkRate).toBe(0);
+    });
+
+    it("leaves no marks when braking gently", () => {
+      const fx = new CabFxTracker().update(
+        { ...cruising, speed: 25, forwardSpeed: 25, throttle: -0.3 },
+        DT,
+      );
+      expect(fx.marking).toBe(false);
+    });
+
+    it("leaves no marks when braking slowly", () => {
+      const fx = new CabFxTracker().update(
+        { ...cruising, speed: 6, forwardSpeed: 6, throttle: -1 },
+        DT,
+      );
+      expect(fx.marking).toBe(false);
+    });
+
+    it("leaves no marks while reversing", () => {
+      const fx = new CabFxTracker().update(
+        { ...cruising, speed: 5, forwardSpeed: -5, throttle: -1 },
+        DT,
+      );
+      expect(fx.marking).toBe(false);
+    });
+
+    it("leaves no marks in the air", () => {
+      const fx = new CabFxTracker().update(
+        { ...cruising, speed: 25, forwardSpeed: 25, throttle: -1, airborne: true },
+        DT,
+      );
+      expect(fx.marking).toBe(false);
+    });
+  });
+
+  describe("when starting off", () => {
+    it("marks a full-throttle launch", () => {
+      const fx = new CabFxTracker().update(
+        { ...cruising, speed: 2, forwardSpeed: 2, throttle: 1 },
+        DT,
+      );
+      expect(fx.marking).toBe(true);
+      expect(fx.skidding).toBe(false);
+      expect(fx.smokeRate).toBe(0);
+    });
+
+    it("marks a nitro launch", () => {
+      const fx = new CabFxTracker().update(
+        { ...cruising, speed: 2, forwardSpeed: 2, throttle: 0.2, boosting: true },
+        DT,
+      );
+      expect(fx.marking).toBe(true);
+    });
+
+    it("leaves no marks on a gentle pull-away", () => {
+      const fx = new CabFxTracker().update(
+        { ...cruising, speed: 2, forwardSpeed: 2, throttle: 0.5 },
+        DT,
+      );
+      expect(fx.marking).toBe(false);
+    });
+
+    it("stops marking once up to speed", () => {
+      const fx = new CabFxTracker().update(
+        { ...cruising, speed: 20, forwardSpeed: 20, throttle: 1 },
+        DT,
+      );
+      expect(fx.marking).toBe(false);
+    });
+
+    it("leaves no marks launching in the air", () => {
+      const fx = new CabFxTracker().update(
+        { ...cruising, speed: 2, forwardSpeed: 2, throttle: 1, airborne: true },
+        DT,
+      );
+      expect(fx.marking).toBe(false);
     });
   });
 
