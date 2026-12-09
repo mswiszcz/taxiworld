@@ -105,6 +105,7 @@ describe("passport", () => {
   describe("with a group fare", () => {
     it("stamps each leg's landmark", () => {
       const { sim, cab } = driver();
+      cab.rep = 4500;
       const customer = waitingCustomer(sim, cab.net);
       const next = 1 - customer.destinationIndex;
       const leg = {

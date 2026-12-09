@@ -4,6 +4,7 @@ import {
   ITEMS,
   PARTY,
   PARTY_MAPS,
+  PASSENGERS,
   POACH,
   SURGE,
   RoadGraph,
@@ -14,6 +15,7 @@ import {
   passportPage,
   forwardSpeedOf,
   speedOf,
+  tierForRep,
   type CarId,
   type CarSpec,
   type CityData,
@@ -39,8 +41,12 @@ import {
 } from "@taxiworld/shared";
 import { claimAdBonus, claimAdTestDrive, fetchChallenges, postFirstDrive } from "../app/api.ts";
 import {
+  addPendingNewPassenger,
+  consumePendingNewPassenger,
   loadGps,
   loadGuideArrow,
+  loadSeenPassengerIntros,
+  markPassengerIntroSeen,
   saveGps,
   saveGuideArrow,
   type Loadout,
@@ -118,6 +124,7 @@ import { PASSENGER_HEX } from "../render/models/people.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
 import { Stage } from "../render/stage.ts";
 import { BoostTint } from "../ui/boostTint.ts";
+import { passengerIntroView, pendingPassengerIntros } from "../ui/passengerIntro.ts";
 import { BumpWatch, TrafficHits, type Bump, type HitKind } from "../render/vfx/comicWords.ts";
 import type { TrafficPose } from "../render/trafficPoses.ts";
 import type { CabPose } from "../render/worldView.ts";
@@ -283,6 +290,7 @@ export class Match {
   private status: ConnectionStatus = { kind: "connecting" };
   private disposed = false;
   private resultsDue = false;
+  private passengerIntroContinue: (() => void) | undefined;
   private musicScene: MusicScene = "silent";
   private partyClockLow = false;
   private lastRemoteBump = -Infinity;
@@ -579,6 +587,7 @@ export class Match {
 
   dispose(): void {
     this.disposed = true;
+    this.passengerIntroContinue = undefined;
     cancelAnimationFrame(this.frame);
     platform.loadingStop();
     platform.gameplayStop();
@@ -963,6 +972,46 @@ export class Match {
         shifts: shop.progress.shifts + 1,
       };
     }
+    const intros = pendingPassengerIntros(
+      event.tierBefore,
+      event.tierAfter,
+      loadSeenPassengerIntros(),
+    );
+    if (intros.length > 0) {
+      let idx = 0;
+      const showNext = () => {
+        if (this.disposed) return;
+        const kind = intros[idx++];
+        if (!kind) {
+          this.passengerIntroContinue = undefined;
+          this.presentResultsCard(hud, event, shop);
+          return;
+        }
+        markPassengerIntroSeen(kind);
+        addPendingNewPassenger(kind);
+        if (idx === 1) {
+          music.sting("goodResult");
+          this.audio.sound.cheer();
+        }
+        this.passengerIntroContinue = showNext;
+        const view = passengerIntroView(kind, {
+          index: idx - 1,
+          total: intros.length,
+          onContinue: showNext,
+        });
+        hud.modal.show(view.card, view.focus, view.dispose);
+      };
+      showNext();
+      return;
+    }
+    this.presentResultsCard(hud, event, shop);
+  }
+
+  private presentResultsCard(
+    hud: Hud,
+    event: Extract<GameEvent, { kind: "shiftOver" }>,
+    shop: NonNullable<Match["shop"]>,
+  ): void {
     hud.showResults(
       {
         money: event.money,
@@ -1173,12 +1222,18 @@ export class Match {
     const dest = (customer && this.dropoffs[customer.destination]) ?? from;
     const quote = fareQuote(from, dest, event.passenger);
     const destName = landmark?.name ?? "the destination";
-    const tag = passengerLabel(event.passenger);
+    const freshUnlock = consumePendingNewPassenger(event.passenger);
+    const label = passengerLabel(event.passenger);
+    const tag = freshUnlock ? (label ? `NEW! ${label}` : "NEW!") : label;
+    const pitch = freshUnlock ? PASSENGERS[event.passenger].pitch : "";
+    const sub = pitch
+      ? `${pitch.toUpperCase()} · TO ${destName.toUpperCase()}`
+      : `TO ${destName.toUpperCase()}`;
     this.hud?.shout({
       main: "PICK UP!",
       value: `+${formatMoney(quote)}`,
       tag,
-      sub: `TO ${destName.toUpperCase()}`,
+      sub,
       tone: "pickup",
       durationMs: 2200,
     });
@@ -1249,6 +1304,10 @@ export class Match {
   private runCommand(command: Action): void {
     const hud = this.hud;
     if (!hud) return;
+    if (this.passengerIntroContinue) {
+      if (command === "startShift" || command === "menu") this.passengerIntroContinue();
+      return;
+    }
     if (command === "minimap") {
       if (hud.modal.open || !this.minimap || isTouchMode()) return;
       const mode = nextMinimapMode(this.minimap.mode);
@@ -1271,6 +1330,11 @@ export class Match {
           setGps: (on) => this.setGps(on),
           setGuideArrow: (shown) => this.setGuideArrow(shown),
           setMuted: (muted) => this.setMuted(muted),
+          tier: this.setup.party
+            ? 5
+            : this.shop?.progress
+              ? tierForRep(this.shop.progress.rep).tier
+              : 1,
         });
     } else if (command === "startShift") {
       if (!this.snapshot?.self.onShift) this.startShift();

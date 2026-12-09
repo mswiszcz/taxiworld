@@ -44,6 +44,7 @@ import {
   hasEffect,
   carContact,
   isBlockade,
+  isPassengerUnlocked,
   levelDataId,
   passportPage,
   pickMission,
@@ -60,6 +61,7 @@ import {
   trafficBodies,
   trafficCuts,
   tunedSpec,
+  unlockedPassengersForTier,
   viewpointApproaches,
   type BodyShape,
   type CarBody,
@@ -71,8 +73,10 @@ import {
   type DriftBoostTier,
   type FareRating,
   type GameEvent,
+  type GarageTier,
   type InputMessage,
   type LicenceGrade,
+  type PassengerKind,
   type RosterEntry,
   type RoundEndReason,
   type SelfState,
@@ -832,13 +836,48 @@ export class Simulation implements ItemContext {
     });
   }
 
+  passengerTier(cab: Cab): GarageTier {
+    if (this.options.party) return 5;
+    if (!cab.profile.bot) return tierForRep(cab.rep).tier;
+    const humanTiers = [...this.byNet.values()]
+      .filter((candidate) => !candidate.profile.bot)
+      .map((candidate) => tierForRep(candidate.rep).tier)
+      .sort((a, b) => a - b);
+    if (humanTiers.length === 0) return 5;
+    return humanTiers[Math.floor(humanTiers.length / 2)]!;
+  }
+
+  allowedPassengers(cab: Cab): PassengerKind[] {
+    return unlockedPassengersForTier(this.passengerTier(cab));
+  }
+
+  private worldAllowedPassengers(): PassengerKind[] | undefined {
+    if (this.options.party) return undefined;
+    const humanTiers = [...this.byNet.values()]
+      .filter((cab) => !cab.profile.bot)
+      .map((cab) => tierForRep(cab.rep).tier);
+    const tier = humanTiers.length === 0 ? 1 : (Math.max(...humanTiers) as GarageTier);
+    return unlockedPassengersForTier(tier);
+  }
+
   private botWorld(): BotWorld {
     const surge = this.surge.active(this.now);
+    const botTier = this.options.party
+      ? 5
+      : (() => {
+          const tiers = [...this.byNet.values()]
+            .filter((cab) => !cab.profile.bot)
+            .map((cab) => tierForRep(cab.rep).tier)
+            .sort((a, b) => a - b);
+          return tiers.length === 0 ? 5 : tiers[Math.floor(tiers.length / 2)]!;
+        })();
     return {
       now: this.now,
       graph: this.options.city.graph,
       dropoffs: this.options.city.dropoffs,
-      customers: this.customers.all,
+      customers: this.customers.all.filter((customer) =>
+        isPassengerUnlocked(customer.passenger, botTier),
+      ),
       surge: surge && { position: surge.position, radius: SURGE.radius },
       crownNet: this.standings.crown?.net ?? null,
       cabs: () => this.byNet.values(),
@@ -1289,7 +1328,14 @@ export class Simulation implements ItemContext {
     }
     if (this.outOfOwnTime(cab)) return;
     const radius = magnet ? ITEMS.magnet.fareRadius : PICKUP_RADIUS;
-    const customer = this.customers.takeNearest(cab.car.x, cab.car.y, radius, cab.net, this.now);
+    const customer = this.customers.takeNearest(
+      cab.car.x,
+      cab.car.y,
+      radius,
+      cab.net,
+      this.now,
+      this.allowedPassengers(cab),
+    );
     if (!customer) return;
     if (this.surge.inSurge(customer.position, this.now)) customer.surge = true;
     if (this.contested(cab, customer.position)) cab.contestedPickups++;
@@ -1559,6 +1605,7 @@ export class Simulation implements ItemContext {
         net: cab.net,
         position: [cab.car.x, cab.car.y],
         heading: cab.car.heading,
+        allowedPassengers: this.allowedPassengers(cab),
       };
       everyone.push(watcher.position);
       watchers.push(watcher);
@@ -1571,6 +1618,7 @@ export class Simulation implements ItemContext {
       watchers,
       this.now,
       this.surge.active(this.now)?.position ?? null,
+      this.worldAllowedPassengers(),
     );
     this.customers.trim(target, everyone, INTEREST_RADIUS, this.now);
     this.parcels.resize(parcelTarget(everyone.length));

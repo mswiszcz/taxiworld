@@ -1,12 +1,14 @@
 import {
   CAB_BODIES,
   CAR_IDS,
+  PASSENGER_KINDS,
   encodePersona,
   personaSchema,
   randomPersona,
   type AuthResponse,
   type CabBody,
   type CarId,
+  type PassengerKind,
 } from "@taxiworld/shared";
 
 const SESSION_KEY = "taxiworld.session";
@@ -16,6 +18,8 @@ const MUTED_KEY = "taxiworld.muted";
 const PARTY_KEY = "taxiworld.party";
 const GUIDE_ARROW_KEY = "taxiworld.guideArrow";
 const GPS_KEY = "taxiworld.gps";
+const SEEN_PASSENGER_INTROS_KEY = "taxiworld.seenPassengerIntros";
+const NEW_PASSENGER_PICKUPS_KEY = "taxiworld.newPassengerPickups";
 
 export type Session = AuthResponse;
 
@@ -127,4 +131,38 @@ export function loadGps(): boolean {
 
 export function saveGps(on: boolean): void {
   write(GPS_KEY, on);
+}
+
+function readPassengerList(key: string): PassengerKind[] {
+  const value = read(key);
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is PassengerKind =>
+    (PASSENGER_KINDS as readonly string[]).includes(String(item)),
+  );
+}
+
+export function loadSeenPassengerIntros(): PassengerKind[] {
+  return readPassengerList(SEEN_PASSENGER_INTROS_KEY);
+}
+
+export function markPassengerIntroSeen(kind: PassengerKind): void {
+  const current = loadSeenPassengerIntros();
+  if (current.includes(kind)) return;
+  write(SEEN_PASSENGER_INTROS_KEY, [...current, kind]);
+}
+
+export function addPendingNewPassenger(kind: PassengerKind): void {
+  const current = readPassengerList(NEW_PASSENGER_PICKUPS_KEY);
+  if (current.includes(kind)) return;
+  write(NEW_PASSENGER_PICKUPS_KEY, [...current, kind]);
+}
+
+export function consumePendingNewPassenger(kind: PassengerKind): boolean {
+  const current = readPassengerList(NEW_PASSENGER_PICKUPS_KEY);
+  if (!current.includes(kind)) return false;
+  write(
+    NEW_PASSENGER_PICKUPS_KEY,
+    current.filter((entry) => entry !== kind),
+  );
+  return true;
 }

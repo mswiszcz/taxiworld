@@ -47,6 +47,7 @@ function gap([ax, ay]: Vec2, [bx, by]: Vec2): number {
 }
 
 function board(sim: Simulation, cab: Cab, passenger: PassengerKind, later: Leg[] = []) {
+  cab.rep = 4500;
   const customer = waitingCustomer(sim, cab.net);
   Object.assign(customer, { passenger, later });
   park(cab, [customer.position[0] + 3, customer.position[1]]);

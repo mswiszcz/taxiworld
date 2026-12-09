@@ -62,6 +62,7 @@ import { INPUT_QUEUE } from "./inputQueue.ts";
 import { distanceToPolyline } from "./roadNetwork.ts";
 import { fareTimeLimit } from "./fareTime.ts";
 import { Simulation, createCityRuntime, rateFare } from "./simulation.ts";
+import { SnapshotFrame } from "./snapshots.ts";
 
 describe("Simulation", () => {
   describe("when a player joins", () => {
@@ -892,6 +893,7 @@ describe("Simulation", () => {
     it("refills on a shave with a nervous fare", () => {
       const { sim } = setup();
       const cab = join(sim, "a");
+      cab.rep = 4500;
       waitingCustomer(sim, cab.net).passenger = "nervous";
       carrying(sim, cab);
       cab.car.nitro = 0.2;
@@ -991,6 +993,7 @@ describe("Simulation", () => {
     it("leaves nitro alone on a sight tip", () => {
       const { sim } = setup();
       const cab = join(sim, "a");
+      cab.rep = 4500;
       waitingCustomer(sim, cab.net).passenger = "tourist";
       carrying(sim, cab);
       const landmark = buildTestCity().landmarks[1 - cab.fare!.destinationIndex]!;
@@ -1412,5 +1415,41 @@ describe("createCityRuntime", () => {
       ],
     });
     expect(createCityRuntime("london", city).data.roads.at(-1)!.bridge).toBe(false);
+  });
+
+  describe("passenger rank gating", () => {
+    it("hides out-of-tier waiting customers from snapshots and blocks pickup for Tier 1", () => {
+      const { sim } = setup();
+      const rookie = join(sim, "rookie", { rep: 0 });
+      const legend = join(sim, "legend", { rep: 4500 });
+      const customer = sim.customers.all.find((c) => !c.carried)!;
+      customer.passenger = "thrill";
+      park(rookie, [customer.position[0] + 2, customer.position[1]]);
+      park(legend, [1000, 1000]);
+      const frame = sim.step();
+      expect(rookie.fare).toBeNull();
+      expect(ofKind(frame, "pickup")).toEqual([]);
+      expect(new SnapshotFrame(sim).messageFor(rookie).u.map(([id]) => id)).not.toContain(
+        customer.id,
+      );
+      rookie.rep = 250;
+      expect(new SnapshotFrame(sim).messageFor(rookie).u.map(([id]) => id)).toContain(customer.id);
+      sim.step();
+      expect(rookie.fare?.passenger).toBe("thrill");
+    });
+
+    it("unlocks all 7 passenger types in private parties regardless of rep", () => {
+      const { sim } = setup({
+        party: { roundSeconds: 60, hardCapSeconds: 90, countdownSeconds: 0, sharedClock: false },
+      });
+      const rookie = join(sim, "rookie", { rep: 0 });
+      sim.startRound(["rookie"]);
+      const customer = sim.customers.all.find((c) => !c.carried)!;
+      customer.passenger = "nervous";
+      park(rookie, [customer.position[0] + 2, customer.position[1]]);
+      expect(new SnapshotFrame(sim).messageFor(rookie).u.map(([id]) => id)).toContain(customer.id);
+      sim.step();
+      expect(rookie.fare?.passenger).toBe("nervous");
+    });
   });
 });

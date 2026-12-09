@@ -11,12 +11,12 @@ export const EMBLEM_KINDS: readonly EmblemKind[] = [
 ];
 
 export const EMBLEM_HEX: Record<EmblemKind, number> = {
-  impatient: 0xff5a36,
-  thrill: 0xb04cff,
-  nervous: 0x3fb6ff,
-  group: 0xffb300,
-  tourist: 0x19c37d,
-  vip: 0xffd700,
+  impatient: 0xff3b30,
+  thrill: 0xff7a1a,
+  nervous: 0x38bdf8,
+  group: 0xa855f7,
+  tourist: 0x14b8a6,
+  vip: 0xffd60a,
   stamp: 0xffffff,
 };
 

@@ -83,21 +83,24 @@ Nobody is reserved for a cab. Ignored people disappear behind or beside the cab 
 
 Every customer has a kind, `PassengerKind` in `shared/src/passengers.ts`. The roster is `PASSENGERS`. `regular` is the baseline; the other six change the timer, pay, tips or drive rules as set out below. The numbers are the values of the named constants.
 
-| Kind (`PASSENGERS` key) | Label         | `share` | `timeFactor` | `fareFactor` | `tipFactor` |
-| ----------------------- | ------------- | ------- | ------------ | ------------ | ----------- |
-| `regular`               | Regular       | 44      | 1            | 1            | 1           |
-| `impatient`             | In a Hurry    | 12      | 0.7          | 2.5          | 1           |
-| `thrill`                | Thrill-Seeker | 12      | 1            | 1            | 2           |
-| `nervous`               | Nervous       | 10      | 1.2          | 1            | 0           |
-| `group`                 | Group         | 8       | 1            | 1            | 1           |
-| `tourist`               | Tourist       | 8       | 1.6          | 1            | 1           |
-| `vip`                   | VIP           | 6       | 1            | 2            | 1           |
+| Kind (`PASSENGERS` key) | Label         | Unlock Tier | `share` | `timeFactor` | `fareFactor` | `tipFactor` |
+| ----------------------- | ------------- | ----------- | ------- | ------------ | ------------ | ----------- |
+| `regular`               | Regular       | T1 (0 Rep)  | 44      | 1            | 1            | 1           |
+| `impatient`             | In a Hurry    | T1 (0 Rep)  | 12      | 0.7          | 2.5          | 1           |
+| `vip`                   | VIP           | T1 (0 Rep)  | 6       | 1            | 2            | 1           |
+| `thrill`                | Thrill-Seeker | T2 (250)    | 12      | 1            | 1            | 2           |
+| `tourist`               | Tourist       | T3 (800)    | 8       | 1.6          | 1            | 1           |
+| `group`                 | Group         | T4 (2000)   | 8       | 1            | 1            | 1           |
+| `nervous`               | Nervous       | T5 (4500)   | 10      | 1.2          | 1            | 0           |
 
 `share` is a weight; the seven weights add up to 100. Each kind's `pitch` string is shown on pickup, in the fare readout and in How to play. A customer's colour on the client reflects their `PassengerKind` (`PASSENGER_HEX[passenger]` in `client/src/render/models/people.ts`), as does their badge.
 
-### Roll
+### Roll & rank gating
 
-`CustomerPool.spawnAt` rolls the kind for each new customer with `pickPassenger(random())`. The weights are walked in roster order by cumulative share. A roll outside [0, 1) or NaN gives `regular`.
+- `PASSENGER_UNLOCK_TIER` in `shared/src/passengers.ts` gates each kind behind a `GARAGE_TIERS` tier (Tier 1 starts with `regular`, `impatient`, and `vip`; Tiers 2–5 unlock `thrill`, `tourist`, `group`, and `nervous`). Private Parties bypass rank gating and enable all seven kinds at Tier 5.
+- `CustomerPool.spawnAt` rolls kinds with `pickPassenger(random(), allowed)`, renormalizing `share` weights across the eligible `PassengerKind[]` (`surround` / `surroundInView` use each empty cab's unlocked kinds so every player always sees eligible kerb fares nearby; world `replenish` uses the highest active human tier; bots mimic the median active human tier).
+- `SnapshotFrame` (`server/src/game/snapshots.ts`) hides waiting customers whose unlock tier exceeds the receiving cab's tier, and `Simulation.handleFares` (`takeNearest`) skips out-of-tier customers. A roll outside [0, 1) or NaN falls back to `regular` (or the first allowed kind).
+- When `shiftOver` increases a player's Garage Tier (`tierAfter > tierBefore`), the client plays a post-shift **New Passenger Unlocked!** spotlight modal (`client/src/ui/passengerIntro.ts`) explaining the newly unlocked mechanic once before the Results Card, and flags the first pickup of that kind with a `NEW!` shout tag.
 
 ### Group legs
 

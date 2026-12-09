@@ -43,6 +43,7 @@ export interface Watcher {
   net: number;
   position: Vec2;
   heading: number;
+  allowedPassengers?: readonly PassengerKind[];
 }
 
 interface Destination {
@@ -139,6 +140,10 @@ function sector(point: Vec2, seeker: Watcher): number {
   return Math.floor((angle / (Math.PI * 2)) * SECTORS) % SECTORS;
 }
 
+function isAllowed(passenger: PassengerKind, allowed?: readonly PassengerKind[]): boolean {
+  return !allowed || allowed.includes(passenger);
+}
+
 export class CustomerPool {
   private readonly stops: Stop[];
   private readonly hotspotStops: Stop[];
@@ -197,13 +202,14 @@ export class CustomerPool {
     watchers: readonly Watcher[],
     now: number,
     surgeCenter: Vec2 | null = null,
+    allowed?: readonly PassengerKind[],
   ): void {
     if (this.stops.length === 0) return;
     const occupied = new Set(this.waiting.map((customer) => customer.stop));
     while (this.waiting.length < target) {
       const { stop, destination } = this.chooseStop(watchers, occupied, surgeCenter);
       occupied.add(stop);
-      this.spawnAt(stop, now, destination, surgeCenter);
+      this.spawnAt(stop, now, destination, surgeCenter, allowed);
     }
   }
 
@@ -227,8 +233,15 @@ export class CustomerPool {
     }
   }
 
-  takeNearest(x: number, y: number, radius: number, net: number, now: number): Customer | null {
-    const index = this.nearestIndex(x, y, radius, net, now);
+  takeNearest(
+    x: number,
+    y: number,
+    radius: number,
+    net: number,
+    now: number,
+    allowed?: readonly PassengerKind[],
+  ): Customer | null {
+    const index = this.nearestIndex(x, y, radius, net, now, allowed);
     return index === -1 ? null : this.waiting.splice(index, 1)[0]!;
   }
 
@@ -238,8 +251,9 @@ export class CustomerPool {
     radius: number,
     net: number,
     now: number,
+    allowed?: readonly PassengerKind[],
   ): Customer | null {
-    return this.waiting[this.nearestIndex(x, y, radius, net, now)] ?? null;
+    return this.waiting[this.nearestIndex(x, y, radius, net, now, allowed)] ?? null;
   }
 
   release(release: Release): Customer {
@@ -274,11 +288,19 @@ export class CustomerPool {
     };
   }
 
-  private nearestIndex(x: number, y: number, radius: number, net: number, now: number): number {
+  private nearestIndex(
+    x: number,
+    y: number,
+    radius: number,
+    net: number,
+    now: number,
+    allowed?: readonly PassengerKind[],
+  ): number {
     let nearest = -1;
     let best = radius;
     this.waiting.forEach((customer, index) => {
       if (reservedForOther(customer, net, now)) return;
+      if (!isAllowed(customer.passenger, allowed)) return;
       const distance = Math.hypot(customer.position[0] - x, customer.position[1] - y);
       if (distance <= best) {
         best = distance;
@@ -299,7 +321,11 @@ export class CustomerPool {
 
   private surround(seeker: Watcher, watchers: readonly Watcher[], now: number): void {
     this.surroundInView(seeker, watchers, now);
-    const around = this.waiting.filter((customer) => inBand(customer.position, seeker.position));
+    const around = this.waiting.filter(
+      (customer) =>
+        isAllowed(customer.passenger, seeker.allowedPassengers) &&
+        inBand(customer.position, seeker.position),
+    );
     const counts = new Array<number>(SECTORS).fill(0);
     for (const customer of around) counts[sector(customer.position, seeker)]!++;
     const occupied = new Set(this.waiting.map((customer) => customer.stop));
@@ -316,7 +342,7 @@ export class CustomerPool {
       const index = this.pick(open.filter((candidate) => counts[candidate] === fewest));
       const stops = bySector[index]!;
       const stop = stops.splice(Math.floor(this.random() * stops.length), 1)[0]!;
-      this.spawnAt(stop, now);
+      this.spawnAt(stop, now, undefined, null, seeker.allowedPassengers);
       counts[index]!++;
       missing--;
     }
@@ -329,7 +355,7 @@ export class CustomerPool {
     ) {
       const stop = this.nearestToHeading(seeker, watchers);
       if (!stop) return;
-      this.spawnAt(stop, now);
+      this.spawnAt(stop, now, undefined, null, seeker.allowedPassengers);
     }
   }
 
@@ -338,6 +364,7 @@ export class CustomerPool {
       (customer) =>
         !customer.carried &&
         !reservedForOther(customer, seeker.net, now) &&
+        isAllowed(customer.passenger, seeker.allowedPassengers) &&
         inView(customer.position, seeker),
     ).length;
   }
@@ -406,11 +433,12 @@ export class CustomerPool {
     now: number,
     destination?: Destination,
     surgeCenter: Vec2 | null = null,
+    allowed?: readonly PassengerKind[],
   ): void {
     const { landmark, index, distance: fareDistance } = destination ?? this.pick(stop.destinations);
     const lifetime =
       CUSTOMERS.lifetimeMin + this.random() * (CUSTOMERS.lifetimeMax - CUSTOMERS.lifetimeMin);
-    const rolled = pickPassenger(this.random());
+    const rolled = pickPassenger(this.random(), allowed);
     const later = rolled === "group" ? this.laterLegs(index) : [];
     const inSurge = surgeCenter ? distance(stop.position, surgeCenter) <= SURGE.radius : false;
     const customer: Customer = {

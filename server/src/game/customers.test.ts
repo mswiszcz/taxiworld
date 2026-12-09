@@ -544,4 +544,33 @@ describe("viewpoint approaches", () => {
       expect(first!.position).toEqual([0, 0]);
     });
   });
+
+  describe("with rank-restricted allowed passengers", () => {
+    it("replenishes and surrounds only with allowed kinds", () => {
+      const customers = gridPool(7);
+      const watcher: Watcher = {
+        net: 1,
+        position: [0, 0],
+        heading: 0,
+        allowedPassengers: ["regular", "impatient", "vip"],
+      };
+      customers.refresh([watcher], [watcher], 0);
+      customers.replenish(40, [watcher], 0, null, watcher.allowedPassengers);
+      expect(customers.all.length).toBeGreaterThanOrEqual(CUSTOMERS.aroundEmptyCab);
+      for (const customer of customers.all) {
+        expect(["regular", "impatient", "vip"]).toContain(customer.passenger);
+      }
+    });
+
+    it("skips out-of-tier customers in takeNearest and nearestAvailable", () => {
+      const customers = pool();
+      customers.replenish(1, [], 0);
+      const first = customers.all[0]!;
+      first.passenger = "nervous";
+      const [x, y] = first.position;
+      expect(customers.nearestAvailable(x, y, 9, 1, 0, ["regular", "impatient", "vip"])).toBeNull();
+      expect(customers.takeNearest(x, y, 9, 1, 0, ["regular", "impatient", "vip"])).toBeNull();
+      expect(customers.takeNearest(x, y, 9, 1, 0, ["nervous"])).toBe(first);
+    });
+  });
 });

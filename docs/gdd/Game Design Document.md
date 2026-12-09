@@ -118,16 +118,16 @@ Design level only. Formulas, amounts and thresholds: [[Game Rules#Customers]], [
 
 ### Passenger types
 
-Besides the regular passenger, six kinds of customer each change how you should drive their fare. Their badge shows the kind.
+Besides the regular passenger, six specialist customer kinds unlock progressively across Street Rep ranks (`T1`–`T5`; all seven are unlocked from the start in Private Parties). Their kerb colour and badge show the kind, and each rank-up introduces newly unlocked kinds with a post-shift spotlight card:
 
-| Type          | What they want             | How it changes your driving                                                                                    |
-| ------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| In a Hurry    | A quick drop-off           | Less time on the fare timer, and the fare pays much more.                                                      |
-| Thrill-Seeker | Style                      | Every style tip pays double.                                                                                   |
-| Nervous       | A smooth ride              | Hitting traffic, wall hits, splashes and hard landings shrink a calm bonus. No style tips at all, so no combo. |
-| Group         | Several drop-offs in a row | Each drop-off is a fare, with a bonus at the last one.                                                         |
-| Tourist       | Sightseeing                | Passing landmarks close by pays sightseeing tips. More time on the fare timer.                                 |
-| VIP           | A premium ride             | The fare pays double. Rivals see a crown on your cab and can steal the passenger with a softer hit.            |
+| Type          | Unlock Tier             | What they want             | How it changes your driving                                                                                    |
+| ------------- | ----------------------- | -------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| In a Hurry    | T1 · Rookie             | A quick drop-off           | Less time on the fare timer, and the fare pays much more.                                                      |
+| VIP           | T1 · Rookie             | A premium ride             | The fare pays double. Rivals see a crown on your cab and can steal the passenger with a softer hit.            |
+| Thrill-Seeker | T2 · Cruiser (250)      | Style                      | Every style tip pays double.                                                                                   |
+| Tourist       | T3 · Tuner (800)        | Sightseeing                | Passing landmarks close by pays sightseeing tips. More time on the fare timer.                                 |
+| Group         | T4 · Outlaw (2000)      | Several drop-offs in a row | Each drop-off is a fare, with a bonus at the last one.                                                         |
+| Nervous       | T5 · Most Wanted (4500) | A smooth ride              | Hitting traffic, wall hits, splashes and hard landings shrink a calm bonus. No style tips at all, so no combo. |
 
 Exact numbers: [[Game Rules#Passenger types]].
 

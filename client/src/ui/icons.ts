@@ -1,4 +1,4 @@
-import type { ItemId } from "@taxiworld/shared";
+import type { ItemId, PassengerKind } from "@taxiworld/shared";
 
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -52,6 +52,23 @@ export function controlIcon(control: ControlIcon, className: string): SVGSVGElem
   return icon(CONTROL_PATHS[control], className);
 }
 
+const PASSENGER_PATHS: Record<PassengerKind, string> = {
+  regular: "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M5 21a7 7 0 0 1 14 0z",
+  impatient: "M9 2h6v2H9z M12 5a8 8 0 1 0 8 8 8 8 0 0 0-8-8zm1 4v4.2l3.4 2-.9 1.6L11 14V9z",
+  thrill: "M13 2L4 14h6l-1 8 9-12h-6z",
+  tourist:
+    "M4 7h3l2-2h6l2 2h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zm8 3a4 4 0 1 0 4 4 4 4 0 0 0-4-4z",
+  group:
+    "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M16 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z M3 20a6 6 0 0 1 12 0z M15.5 20a4.5 4.5 0 0 1 5.5-4.3V20z",
+  nervous:
+    "M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54z",
+  vip: CROWN,
+};
+
 export function videoIcon(className: string): SVGSVGElement {
   return icon(VIDEO, className);
+}
+
+export function passengerIcon(kind: PassengerKind, className: string): SVGSVGElement {
+  return icon(PASSENGER_PATHS[kind], className);
 }

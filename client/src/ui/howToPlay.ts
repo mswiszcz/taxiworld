@@ -9,12 +9,16 @@ import {
   NEXT_SHIFT_SECONDS,
   PASSENGERS,
   PASSENGER_KINDS,
+  PASSENGER_UNLOCK_TIER,
   PICKUP_RADIUS,
   POACH,
   SPLASH_PENALTY_SECONDS,
   TIME_BONUS,
   TIPS,
   WALLET,
+  isPassengerUnlocked,
+  tierSpec,
+  type GarageTier,
 } from "@taxiworld/shared";
 import { NORMAL_FRACTION, SPEEDY_FRACTION } from "../game/fare.ts";
 import { formatMoney } from "../game/format.ts";
@@ -34,7 +38,7 @@ function percent(fraction: number): string {
   return `${Math.round(fraction * 100)} %`;
 }
 
-export function howToPlay(): HTMLElement {
+export function howToPlay(tier?: GarageTier): HTMLElement {
   const touch = isTouchMode();
   const key = (desktop: string, tap: string) => (touch ? tap : desktop);
   const stuntTips = Object.entries(TIPS)
@@ -69,7 +73,14 @@ export function howToPlay(): HTMLElement {
       "A badge above a customer shows what kind of passenger they are, and their colour matches that kind.",
       ...PASSENGER_KINDS.filter((kind) => kind !== "regular").map((kind) => {
         const { label, pitch } = PASSENGERS[kind];
-        return `${label}: ${pitch.replace(/\.$/, "")}.`;
+        const unlockTier = PASSENGER_UNLOCK_TIER[kind];
+        const badge =
+          tier !== undefined && !isPassengerUnlocked(kind, tier)
+            ? ` (Unlocks at ${tierSpec(unlockTier).badge} · ${tierSpec(unlockTier).name})`
+            : unlockTier > 1
+              ? ` (${tierSpec(unlockTier).badge} · ${tierSpec(unlockTier).name})`
+              : "";
+        return `${label}: ${pitch.replace(/\.$/, "")}.${badge}`;
       }),
     ),
     section(
@@ -99,10 +110,10 @@ export function howToPlay(): HTMLElement {
     ),
     section(
       "Poaching and Takedowns",
-      `Takedowns are boost-only: ram while boosting (Nitro, a drift boost, or the Double-Decker), hard enough. A plain unboosted bump never takes a passenger or shakes a cab down.`,
+      `Takedowns are boost-only: ram while boosting (Nitro, a drift boost, Juggernaut Bus, or Overdrive), hard enough. A plain unboosted bump never takes a passenger or shakes a cab down.`,
       `Boost-ram a regular cab and you Shakedown it: +${formatMoney(POACH.shakedownMoney)} and +${POACH.shakedownCoins} Cab Coins, and a nitro refill — but its passenger, tips, combo and streak stay put.`,
       `Boost-ram a cab carrying a Gold VIP, or the crown holder (the richest cab on shift), and you steal the passenger outright: a Poach tip, plus ${formatMoney(POACH.crownBounty)} bounty for the crown.`,
-      "A glowing blue immunity shield ring around a cab means it cannot be taken right now: fresh pickups, recently poached cabs, Brolly Shield and Double-Decker cabs are immune. Wait for the ring to fade.",
+      "A glowing blue immunity shield ring around a cab means it cannot be taken right now: fresh pickups, recently poached cabs, and Juggernaut Bus cabs are immune. Wait for the ring to fade.",
     ),
     section(
       "Items",

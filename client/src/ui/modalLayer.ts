@@ -1,3 +1,4 @@
+import type { GarageTier } from "@taxiworld/shared";
 import { CAMERA_VIEWS, VIEW_LABELS, type CameraView } from "../game/cameraView.ts";
 import {
   arrowHold,
@@ -21,6 +22,7 @@ export interface PauseMenu {
   setGps?: (on: boolean) => void;
   setGuideArrow?: (shown: boolean) => void;
   setMuted: (muted: boolean) => void;
+  tier?: GarageTier;
 }
 
 type ScrollCue = "above" | "below" | "both" | undefined;
@@ -63,7 +65,7 @@ export class ModalLayer {
     exit.addEventListener("click", menu.exit);
     const settings = settingsForm(menu, menuSettings(this.context));
     const content: Record<MenuTab, HTMLElement> = {
-      howTo: howToPlay(),
+      howTo: howToPlay(menu.tier),
       controls: controlsTable(controlRows(this.context, isTouchMode())),
       settings: settings.form,
     };

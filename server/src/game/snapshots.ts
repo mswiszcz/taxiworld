@@ -6,10 +6,13 @@ import {
   encodeParcel,
   encodeSelf,
   encodeTraffic,
+  isPassengerUnlocked,
   type BoardTuple,
   type CoinTuple,
   type CrownTuple,
+  type CustomerTuple,
   type GameEvent,
+  type PassengerKind,
   type SnapshotMessage,
   type SurgeTuple,
 } from "@taxiworld/shared";
@@ -51,7 +54,12 @@ export function eventVisible(event: GameEvent, viewer: Cab, simulation: Simulati
 export class SnapshotFrame {
   private readonly cars;
   private readonly traffic;
-  private readonly customers;
+  private readonly customers: {
+    x: number;
+    y: number;
+    passenger: PassengerKind;
+    tuple: CustomerTuple;
+  }[];
   private readonly parcels;
   private readonly coins: { x: number; y: number; tuple: CoinTuple }[];
   private readonly board: BoardTuple[];
@@ -61,9 +69,12 @@ export class SnapshotFrame {
   constructor(private readonly simulation: Simulation) {
     this.cars = [...simulation.cabs()].map((cab) => encodeCar(simulation.carView(cab)));
     this.traffic = simulation.traffic.snapshot().map(encodeTraffic);
-    this.customers = simulation.customers.all.map((customer) =>
-      encodeCustomer(simulation.customers.view(customer)),
-    );
+    this.customers = simulation.customers.all.map((customer) => ({
+      x: customer.position[0],
+      y: customer.position[1],
+      passenger: customer.passenger,
+      tuple: encodeCustomer(simulation.customers.view(customer)),
+    }));
     this.parcels = simulation.parcels.views().map(encodeParcel);
     this.coins = simulation.coins
       .views()
@@ -81,16 +92,25 @@ export class SnapshotFrame {
 
   messageFor(cab: Cab): SnapshotMessage {
     const { x, y } = cab.car;
+    const tier = this.simulation.passengerTier(cab);
+    const radiusSq = INTEREST_RADIUS * INTEREST_RADIUS;
     return {
       t: "snapshot",
       k: this.simulation.tick,
       c: this.cars.filter((tuple) => {
         const dx = tuple[1] - x;
         const dy = tuple[2] - y;
-        return tuple[0] === cab.net || dx * dx + dy * dy <= INTEREST_RADIUS * INTEREST_RADIUS;
+        return tuple[0] === cab.net || dx * dx + dy * dy <= radiusSq;
       }),
       r: inRange(this.traffic, x, y),
-      u: inRange(this.customers, x, y),
+      u: this.customers
+        .filter((entry) => {
+          if (!isPassengerUnlocked(entry.passenger, tier)) return false;
+          const dx = entry.x - x;
+          const dy = entry.y - y;
+          return dx * dx + dy * dy <= radiusSq;
+        })
+        .map((entry) => entry.tuple),
       p: inRange(this.parcels, x, y),
       m: this.coins
         .filter((group) => Math.hypot(group.x - x, group.y - y) <= INTEREST_RADIUS)
