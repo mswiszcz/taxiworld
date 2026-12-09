@@ -26,6 +26,7 @@ const drifting: CabFx = {
   smokeRate: 34,
   sparkRate: 120,
   skidding: true,
+  marking: true,
   ignited: false,
   onset: false,
   landedAfter: 0,
@@ -35,7 +36,14 @@ const drifting: CabFx = {
   speedLines: 0,
 };
 
-const landing: CabFx = { ...drifting, smokeRate: 0, sparkRate: 0, skidding: false, landedAfter: 1 };
+const landing: CabFx = {
+  ...drifting,
+  smokeRate: 0,
+  sparkRate: 0,
+  skidding: false,
+  marking: false,
+  landedAfter: 1,
+};
 
 const pose = { x: 0, y: 0, z: 0, heading: 0 };
 const LEFT_WALL = { x: 0, y: -1 };
@@ -104,7 +112,7 @@ describe("CabEffects smoke", () => {
   });
 });
 
-const quiet: CabFx = { ...drifting, smokeRate: 0, sparkRate: 0, skidding: false };
+const quiet: CabFx = { ...drifting, smokeRate: 0, sparkRate: 0, skidding: false, marking: false };
 
 describe("CabEffects drift sparks", () => {
   beforeEach(() => {
@@ -527,7 +535,11 @@ describe("CabEffects draw calls", () => {
   describe("with nothing alive", () => {
     it("submits nothing", () => {
       const effects = effectsFor(false);
-      play(effects, { ...drifting, smokeRate: 0, sparkRate: 0, skidding: false }, 0.2);
+      play(
+        effects,
+        { ...drifting, smokeRate: 0, sparkRate: 0, skidding: false, marking: false },
+        0.2,
+      );
       expect(callsOf(effects)).toBe(0);
     });
   });
@@ -658,7 +670,9 @@ describe("CabEffects inside the budget", () => {
     it("draws only one pool", () => {
       const effects = limited(1);
       effects.splash(pose);
-      expect(worstCalls(effects, { ...drifting, smokeRate: 0, skidding: false }, 0.3)).toBe(1);
+      expect(
+        worstCalls(effects, { ...drifting, smokeRate: 0, skidding: false, marking: false }, 0.3),
+      ).toBe(1);
     });
   });
 
@@ -667,7 +681,9 @@ describe("CabEffects inside the budget", () => {
       const effects = limited(1);
       effects.debrisPuff(0, 0, 0);
       effects.splash(pose);
-      expect(worstCalls(effects, { ...drifting, smokeRate: 0, skidding: false }, 0.3)).toBe(1);
+      expect(
+        worstCalls(effects, { ...drifting, smokeRate: 0, skidding: false, marking: false }, 0.3),
+      ).toBe(1);
     });
   });
 
@@ -791,6 +807,20 @@ describe("CabEffects reservations", () => {
 
     it("leaves room for a whole spawn", () => {
       expect(drive().fullest + 5).toBeLessThanOrEqual(selectQuality(device).fxPools.smoke);
+    });
+  });
+
+  describe("when marking without skidding", () => {
+    it("lays marks with no smoke", () => {
+      const effects = effectsOn(DESKTOP);
+      const moving = { ...pose };
+      const fx: CabFx = { ...quiet, marking: true };
+      for (let frame = 0; frame < 60; frame++) {
+        moving.x += 20 * STEP;
+        effects.update(moving, fx, STEP, camera, 900);
+      }
+      expect(skidMarksOf(effects)).toBeGreaterThan(0);
+      expect(effects.count).toBe(0);
     });
   });
 

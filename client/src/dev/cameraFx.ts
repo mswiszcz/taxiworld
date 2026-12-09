@@ -61,6 +61,8 @@ const PARKED: CabFxInput = {
   topSpeed: CARS.cabbie.maxSpeed,
   drifting: false,
   handbrake: false,
+  throttle: 0,
+  forwardSpeed: 0,
   airborne: false,
   airTime: 0,
   boosting: false,

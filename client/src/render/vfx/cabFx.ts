@@ -5,6 +5,8 @@ export interface CabFxInput {
   topSpeed: number;
   drifting: boolean;
   handbrake: boolean;
+  throttle: number;
+  forwardSpeed: number;
   airborne: boolean;
   airTime: number;
   boosting: boolean;
@@ -15,6 +17,7 @@ export interface CabFx {
   smokeRate: number;
   sparkRate: number;
   skidding: boolean;
+  marking: boolean;
   ignited: boolean;
   onset: boolean;
   landedAfter: number;
@@ -25,6 +28,10 @@ export interface CabFx {
 }
 
 const SKID_MIN_SPEED = 8;
+const BRAKE_MARK_THROTTLE = -0.5;
+const BRAKE_MARK_FORWARD = 10;
+const LAUNCH_MARK_THROTTLE = 0.8;
+const LAUNCH_MARK_SPEED = 8;
 const SMOKE_BASE = 12;
 const SMOKE_PER_SPEED = 22;
 const SPARK_MIN_SPEED = 14;
@@ -60,6 +67,13 @@ export class CabFxTracker {
     const ratio = input.topSpeed > 0 ? speed / input.topSpeed : 0;
     const skidding =
       !input.airborne && (input.drifting || input.handbrake) && speed > SKID_MIN_SPEED;
+    const hardBraking =
+      input.throttle <= BRAKE_MARK_THROTTLE && input.forwardSpeed >= BRAKE_MARK_FORWARD;
+    const launching =
+      (input.throttle >= LAUNCH_MARK_THROTTLE || input.boosting) &&
+      speed < LAUNCH_MARK_SPEED &&
+      input.forwardSpeed >= -0.5;
+    const marking = !input.airborne && (skidding || hardBraking || launching);
     const boost = input.turbo || input.boosting;
     const onset = ignited || (input.turbo && !this.wasTurbo);
     this.wasTurbo = input.turbo;
@@ -68,6 +82,7 @@ export class CabFxTracker {
       sparkRate:
         skidding && speed > SPARK_MIN_SPEED ? SPARK_BASE + SPARK_PER_SPEED * Math.min(1, ratio) : 0,
       skidding,
+      marking,
       ignited,
       onset,
       landedAfter,
