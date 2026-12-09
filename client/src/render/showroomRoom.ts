@@ -6,6 +6,7 @@ import {
   Color,
   DataTexture,
   DirectionalLight,
+  Euler,
   Group,
   HemisphereLight,
   InstancedMesh,
@@ -16,6 +17,7 @@ import {
   MeshStandardMaterial,
   PMREMGenerator,
   PlaneGeometry,
+  Quaternion,
   RepeatWrapping,
   RingGeometry,
   Scene,
@@ -44,7 +46,7 @@ import { ROOM } from "./showroomShots.ts";
 
 type Spot = [number, number, number];
 
-interface Fitting {
+export interface Fitting {
   item: GarageFitting;
   spot: Spot;
   turn: number;
@@ -120,20 +122,45 @@ const PILLAR_SPACING = 4.4;
 const BLOB = { length: 3.3, width: 1.7, darkness: 0.42 } as const;
 const DISC_RINGS = 10;
 const FALLOFF = { near: 3.5, far: 13, depth: 0.38, edge: 1.5, edgeDepth: 0.35 } as const;
-const DOOR_POOLS: { at: Spot; turn: [number, number]; size: [number, number]; peak: number }[] = [
-  {
-    at: [-ROOM.halfLength + 0.16, 4.2, SHUTTER_AT],
-    turn: [0, Math.PI / 2],
-    size: [3.8, 2.8],
-    peak: 0.55,
-  },
-  {
-    at: [-ROOM.halfLength + 1.6, 0.004, SHUTTER_AT],
-    turn: [-Math.PI / 2, 0],
-    size: [1.8, 3.6],
-    peak: 0.2,
-  },
-];
+const WALL_POOL = { peak: 0.4, wide: 1.5, tall: 1.9, drop: 0.15, offWall: 0.02 } as const;
+const FLOOR_POOL = { peak: 0.2, wide: 1.7, tall: 1.15, out: 0.65 } as const;
+
+export interface LampPool {
+  at: Spot;
+  yaw: number;
+  wide: number;
+  tall: number;
+  warm: boolean;
+}
+
+export function lampPools(fittings: readonly Fitting[]): { wall: LampPool[]; floor: LampPool[] } {
+  const wall: LampPool[] = [];
+  const floor: LampPool[] = [];
+  for (const { item, spot, turn, warm } of fittings) {
+    if (item !== "wall_lamp") continue;
+    const inward = [Math.sin(turn), Math.cos(turn)] as const;
+    const alongX = Math.abs(inward[0]) >= Math.abs(inward[1]);
+    const dist = alongX
+      ? Math.abs(spot[0] + Math.sign(inward[0]) * ROOM.halfLength)
+      : Math.abs(spot[2] + Math.sign(inward[1]) * ROOM.halfWidth);
+    const back = dist - WALL_POOL.offWall;
+    wall.push({
+      at: [spot[0] - inward[0] * back, spot[1] - WALL_POOL.drop, spot[2] - inward[1] * back],
+      yaw: turn,
+      wide: WALL_POOL.wide,
+      tall: WALL_POOL.tall,
+      warm,
+    });
+    floor.push({
+      at: [spot[0] + inward[0] * FLOOR_POOL.out, 0.004, spot[2] + inward[1] * FLOOR_POOL.out],
+      yaw: turn - Math.PI / 2,
+      wide: FLOOR_POOL.wide,
+      tall: FLOOR_POOL.tall,
+      warm,
+    });
+  }
+  return { wall, floor };
+}
 
 function strip(x: number, z: number): Fitting {
   return { item: "strip_light", spot: [x, STRIP_Y, z], turn: 0, warm: false };
@@ -565,20 +592,6 @@ export class ShowroomRoom {
       strength: 0.5,
     });
     this.block([width, 0.14, 0.08], hazard, [0, 0.07, 0.06], 0, shutter);
-    const warm = new MeshBasicMaterial({
-      color: GLOW.warm,
-      vertexColors: true,
-      transparent: true,
-      depthWrite: false,
-      blending: AdditiveBlending,
-    });
-    this.resources.push(warm);
-    for (const { at, turn, size, peak } of DOOR_POOLS) {
-      const pool = this.piece(disc(peak, 1), warm, at);
-      pool.rotation.set(turn[0], turn[1], 0);
-      pool.scale.set(size[0], size[1], 1);
-      pool.renderOrder = 1;
-    }
   }
 
   private shadow(): void {
@@ -639,6 +652,47 @@ export class ShowroomRoom {
           if (look === glow) mesh.setColorAt(i, warm ? tint.warm : tint.cool);
         });
         this.resources.push(shape, mesh);
+        this.root.add(mesh);
+      }
+    }
+    if (items.has("wall_lamp")) this.bakePools(this.fittings);
+  }
+
+  private bakePools(fittings: readonly Fitting[]): void {
+    const { wall, floor } = lampPools(fittings);
+    const sets = [
+      { list: wall, peak: WALL_POOL.peak, flat: false },
+      { list: floor, peak: FLOOR_POOL.peak, flat: true },
+    ];
+    const matrix = new Matrix4();
+    const quat = new Quaternion();
+    const euler = new Euler();
+    for (const { list, peak, flat } of sets) {
+      const geometry = disc(peak, 1);
+      if (flat) geometry.rotateX(-Math.PI / 2);
+      this.resources.push(geometry);
+      for (const warm of [false, true]) {
+        const group = list.filter((pool) => pool.warm === warm);
+        if (!group.length) continue;
+        const material = new MeshBasicMaterial({
+          color: warm ? GLOW.warm : GLOW.cool,
+          vertexColors: true,
+          transparent: true,
+          depthWrite: false,
+          blending: AdditiveBlending,
+        });
+        const mesh = new InstancedMesh(geometry, material, group.length);
+        group.forEach((pool, i) => {
+          quat.setFromEuler(euler.set(0, pool.yaw, 0));
+          const scale = flat
+            ? new Vector3(pool.wide, 1, pool.tall)
+            : new Vector3(pool.wide, pool.tall, 1);
+          matrix.compose(new Vector3(...pool.at), quat, scale);
+          mesh.setMatrixAt(i, matrix);
+        });
+        mesh.renderOrder = 1;
+        mesh.frustumCulled = false;
+        this.resources.push(material, mesh);
         this.root.add(mesh);
       }
     }

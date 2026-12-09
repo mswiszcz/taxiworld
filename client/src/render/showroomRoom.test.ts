@@ -2,10 +2,12 @@ import { DataTexture, RepeatWrapping, Texture, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import {
   garageLights,
+  lampPools,
   loadGarage2Pack,
   loadGarageMarkingsPack,
   loadGaragePack,
   rimSpot,
+  type Fitting,
 } from "./showroomRoom.ts";
 
 function loader(): { load: (url: string) => Promise<Texture>; urls: string[] } {
@@ -115,6 +117,53 @@ describe("rimSpot", () => {
     it("falls back to a fixed raised spot", () => {
       const spot = rimSpot(new Vector3(0, 5, 0), new Vector3());
       expect([Number.isFinite(spot.x), spot.y > 0]).toEqual([true, true]);
+    });
+  });
+});
+
+describe("lampPools", () => {
+  const westLamp: Fitting = {
+    item: "wall_lamp",
+    spot: [-12.75, 3.7, 2],
+    turn: Math.PI / 2,
+    warm: false,
+  };
+
+  describe("with a lamp on the west wall", () => {
+    it("bakes a wall pool just inside the wall", () => {
+      const { wall } = lampPools([westLamp]);
+      expect(wall).toHaveLength(1);
+      expect(wall[0]!.at[0]).toBeCloseTo(-12.98, 4);
+      expect(wall[0]!.at[1]).toBeCloseTo(3.55, 4);
+      expect(wall[0]!.at[2]).toBeCloseTo(2, 4);
+      expect(wall[0]!.yaw).toBeCloseTo(Math.PI / 2, 6);
+      expect(wall[0]!.warm).toBe(false);
+    });
+
+    it("bakes a floor pool out from the wall", () => {
+      const { floor } = lampPools([westLamp]);
+      expect(floor).toHaveLength(1);
+      expect(floor[0]!.at[0]).toBeCloseTo(-12.1, 4);
+      expect(floor[0]!.at[1]).toBe(0.004);
+      expect(floor[0]!.yaw).toBeCloseTo(0, 6);
+    });
+  });
+
+  describe("with a lamp on the back wall", () => {
+    it("bakes pools against that wall", () => {
+      const back: Fitting = { item: "wall_lamp", spot: [2, 3.7, -10.75], turn: 0, warm: true };
+      const { wall, floor } = lampPools([back]);
+      expect(wall[0]!.at[2]).toBeCloseTo(-10.98, 4);
+      expect(wall[0]!.warm).toBe(true);
+      expect(floor[0]!.at[2]).toBeCloseTo(-10.1, 4);
+      expect(floor[0]!.yaw).toBeCloseTo(-Math.PI / 2, 6);
+    });
+  });
+
+  describe("with a strip light fitting", () => {
+    it("bakes no pools", () => {
+      const strip: Fitting = { item: "strip_light", spot: [0, 5.2, 0], turn: 0, warm: false };
+      expect(lampPools([strip])).toEqual({ wall: [], floor: [] });
     });
   });
 });
