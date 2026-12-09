@@ -120,6 +120,8 @@ function paintWrap(context: CanvasRenderingContext2D, wrap: WrapDecal): void {
   for (const side of SIDES) {
     const sy = y(side, 1.24);
     context.save();
+    context.shadowColor = "rgba(8, 10, 18, 0.72)";
+    context.shadowBlur = 5;
     if (side.mirrored) {
       context.translate(SIZE, 0);
       context.scale(-1, 1);
@@ -131,13 +133,15 @@ function paintWrap(context: CanvasRenderingContext2D, wrap: WrapDecal): void {
   // Bonnet / roof center vinyl flash along TOP strip
   const hoodHeight = TOP.bottom - SIZE * 0.125;
   context.save();
-  context.globalAlpha = 0.82;
+  context.shadowColor = "rgba(8, 10, 18, 0.65)";
+  context.shadowBlur = 4;
+  context.globalAlpha = 0.88;
   context.drawImage(
     stamp,
     SIZE * 0.45,
-    SIZE * 0.125 + hoodHeight * 0.14,
-    SIZE * 0.45,
-    hoodHeight * 0.72,
+    SIZE * 0.125 + hoodHeight * 0.12,
+    SIZE * 0.48,
+    hoodHeight * 0.76,
   );
   context.restore();
 }

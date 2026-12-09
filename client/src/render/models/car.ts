@@ -319,9 +319,9 @@ function applyChameleonShader(material: MeshStandardMaterial): void {
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <dithering_fragment>",
       `
-      float fresnel = pow(1.0 - clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0), 2.1);
-      vec3 shift = mix(vec3(0.08, 0.92, 0.88), vec3(0.95, 0.22, 0.85), clamp(vNormal.y * 0.5 + 0.5, 0.0, 1.0));
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * 0.45 + shift * 0.78, fresnel * 0.72);
+      float fresnel = pow(1.0 - clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0), 2.1);
+      vec3 shift = mix(vec3(0.08, 0.92, 0.88), vec3(0.95, 0.22, 0.85), clamp(normal.y * 0.5 + 0.5, 0.0, 1.0));
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * 0.48 + shift * 0.78, fresnel * 0.72);
       #include <dithering_fragment>
       `,
     );
