@@ -221,9 +221,32 @@ describe("CityStore", () => {
     });
 
     describe("without the city file", () => {
-      it("has no events", async () => {
-        const { store } = await storeWith();
+      it("has no events for a district when london.json is missing", async () => {
+        const picker = vi.fn(async () => [shut]);
+        const { log } = silentLogger();
+        const directory = await mkdtemp(join(tmpdir(), "taxiworld-city-store-"));
+        const store = new CityStore(directory, log, picker);
         expect(await store.events("london-soho", TEST_DAY)).toBeNull();
+        expect(picker).not.toHaveBeenCalled();
+      });
+
+      it("returns empty events for a district without picking when london.json is present", async () => {
+        const { store, picker } = await storeWith();
+        expect(await store.events("london-soho", TEST_DAY)).toEqual({
+          day: TEST_DAY,
+          events: [],
+        });
+        expect(picker).not.toHaveBeenCalled();
+      });
+
+      it("derives a district runtime from london.json with district bounds", async () => {
+        const { store, picker } = await storeWith();
+        const runtime = await store.runtime("london-westminster", TEST_DAY);
+        expect(runtime?.id).toBe("london-westminster");
+        expect(runtime?.data.bounds).not.toEqual(buildTestCity().bounds);
+        expect(runtime!.data.bounds.minX).toBeGreaterThan(buildTestCity().bounds.minX);
+        expect(runtime!.data.bounds.maxX).toBeLessThan(buildTestCity().bounds.maxX);
+        expect(picker).not.toHaveBeenCalled();
       });
     });
   });
@@ -232,9 +255,9 @@ describe("CityStore", () => {
     it("picks in a helper thread", HELPER, async () => {
       const { log } = silentLogger();
       const store = new CityStore(SHIPPED_CITIES, log);
-      const picked = await store.events("london-westminster", TEST_DAY);
+      const picked = await store.events("london", TEST_DAY);
       expect(pickCityEvents).not.toHaveBeenCalled();
-      const city = JSON.parse((await store.load("london-westminster"))!.json) as CityData;
+      const city = JSON.parse((await store.load("london"))!.json) as CityData;
       const direct = vi.mocked(pickCityEvents)(city, TEST_DAY);
       expect(direct.length).toBeGreaterThan(0);
       expect(picked).toEqual({ day: TEST_DAY, events: direct });
@@ -244,8 +267,8 @@ describe("CityStore", () => {
       it("has no events", HELPER, async () => {
         const { log } = silentLogger();
         const store = new CityStore(SHIPPED_CITIES, log);
-        const picking = store.events("london-westminster", TEST_DAY);
-        await store.load("london-westminster");
+        const picking = store.events("london", TEST_DAY);
+        await store.load("london");
         store.close();
         expect(await picking).toBeNull();
       });

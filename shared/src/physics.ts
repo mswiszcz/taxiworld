@@ -43,7 +43,7 @@ export interface Ground extends SurfacePoint {
 }
 
 export type WorldSource = Pick<CityData, "bounds" | "buildings" | "areas" | "roads"> &
-  Partial<Pick<CityData, "terrain" | "props" | "perimeter" | "adSlots">>;
+  Partial<Pick<CityData, "terrain" | "props" | "perimeter" | "adSlots" | "sourceBounds">>;
 
 interface Segment {
   ax: number;
@@ -392,9 +392,10 @@ export class CollisionWorld {
       this.junctionKeepouts.add([kx, ky, kr], kx - kr, ky - kr, kx + kr, ky + kr);
     }
     const terrain = this.terrain;
-    const river = throughRiver(city.areas, city.bounds);
+    const waterBounds = city.sourceBounds ?? city.bounds;
+    const river = throughRiver(city.areas, waterBounds);
     if (river) {
-      this.waterfront = new Waterfront(river, city.bounds, city.roads, (x, y) =>
+      this.waterfront = new Waterfront(river, waterBounds, city.roads, (x, y) =>
         terrain.meshHeightAt(x, y),
       );
       for (const { a, b, nx, ny } of this.waterfront.edges) {

@@ -20,6 +20,7 @@ import {
   CAR_WIDTH_SHARE,
   COSMETIC_IDS,
   COSMETICS,
+  applyDistrict,
   baseFare,
   cabBuildSchema,
   encodeBuild,
@@ -28,6 +29,7 @@ import {
   sanitisePersona,
   shiftPayout,
   trafficBodies,
+  type CityData,
   type CosmeticLoadout,
   type GameEvent,
   type InputMessage,
@@ -1368,8 +1370,11 @@ describe("rateFare", () => {
 describe("fare timer", () => {
   describe("with a bot in the slowest cab", () => {
     it("delivers most fares speedy", async () => {
-      const url = new URL("../../../shared/data/london-westminster.json", import.meta.url);
-      const city = createCityRuntime("london-westminster", JSON.parse(await readFile(url, "utf8")));
+      const url = new URL("../../../shared/data/london.json", import.meta.url);
+      const city = createCityRuntime(
+        "london-westminster",
+        applyDistrict(JSON.parse(await readFile(url, "utf8")) as CityData, "london-westminster"),
+      );
       const slowest = CAR_IDS.reduce((a, b) => (CARS[a].maxSpeed <= CARS[b].maxSpeed ? a : b));
       const sim = new Simulation({
         city,

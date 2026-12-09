@@ -175,7 +175,8 @@ describe("runWorldWorker", () => {
 
     describe("without city data", () => {
       it("loses the world", async () => {
-        const worker = await startWorker();
+        const directory = await mkdtemp(join(tmpdir(), "taxiworld-worker-empty-"));
+        const worker = await startWorker(directory);
         await worker.send(
           { t: "create", wid: "w", city: "london-westminster", options: quiet, events: [] },
           { t: "add", wid: "w", cid: 1, profile: profileFor("a") },
@@ -189,7 +190,8 @@ describe("runWorldWorker", () => {
       });
 
       it("logs the serialised error", async () => {
-        const worker = await startWorker();
+        const directory = await mkdtemp(join(tmpdir(), "taxiworld-worker-empty-"));
+        const worker = await startWorker(directory);
         await worker.send({
           t: "create",
           wid: "w",
@@ -202,7 +204,7 @@ describe("runWorldWorker", () => {
           t: "log",
           level: "warn",
           message: "city data unavailable",
-          details: { path: expect.stringContaining("london-westminster.json") },
+          details: { path: expect.stringContaining("london.json") },
           err: expect.objectContaining({
             name: "Error",
             message: expect.stringContaining("ENOENT"),

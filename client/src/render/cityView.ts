@@ -140,6 +140,7 @@ export const CITY_MODELS: readonly string[] = [
 
 export interface CityViewOptions {
   pack?: BakedCityPack;
+  visualCity?: CityData;
   ownsAssets?: boolean;
 }
 
@@ -306,6 +307,7 @@ export class CityView {
     options: CityViewOptions = {},
   ) {
     const { pack, ownsAssets = true } = options;
+    const visual = options.visualCity ?? city;
     const settings = CITY_QUALITY[quality.name];
     const shadows = quality.shadowMapSize > 0;
     const minorShadows = quality.name === "desktop" && shadows;
@@ -315,7 +317,7 @@ export class CityView {
       grass: { desktop: 180, phone: 130, low: 100 }[quality.name],
     };
     this.staticShadow = new StaticSunShadow(
-      city.bounds,
+      visual.bounds,
       STATIC_SHADOW_SIZE[quality.name],
       0,
       STATIC_SHADOW_EXTENT[quality.name],
@@ -339,10 +341,10 @@ export class CityView {
     };
     const plan = pack
       ? pack.plan
-      : planLandmarks(city, LONDON_LANDMARKS, this.surface.surfaceHeight);
+      : planLandmarks(visual, LONDON_LANDMARKS, this.surface.surfaceHeight);
     const geometry = pack
       ? undefined
-      : buildCityGeometry(city, this.surface, {
+      : buildCityGeometry(visual, this.surface, {
           hidden: plan.hidden,
           restyled: plan.restyled,
           cutouts: plan.cutouts,
@@ -352,7 +354,7 @@ export class CityView {
     this.drawn = new DrawnGround(world, this.sink);
     const drawnTops = pack ? pack.drawnTops : geometry!.drawnTops;
     const wallAdMounts = pack ? pack.wallAdMounts : geometry!.wallAdMounts;
-    const walls = buildingWalls(city.buildings, drawnTops);
+    const walls = buildingWalls(visual.buildings, drawnTops);
     this.cameraObstacles = new CameraObstacles(walls);
     this.occluder = new OcclusionCuller(walls);
     const atlas = ownsAssets
@@ -405,14 +407,14 @@ export class CityView {
     };
 
     const terrainMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 1 });
-    const river = pack ? undefined : mainRiver(city.areas);
-    const riverEdges = river ? waterExits(river.polygon, city.bounds) : [];
+    const river = pack ? undefined : mainRiver(visual.areas);
+    const riverEdges = river ? waterExits(river.polygon, visual.bounds) : [];
     const terrainMask = pack
       ? pack.riverMask
         ? riverMaskTexture(pack.riverMask)
         : undefined
       : river && geometry?.banks
-        ? riverTerrainMask(river.polygon, city.bounds, true)
+        ? riverTerrainMask(river.polygon, visual.bounds, true)
         : undefined;
     if (terrainMask) this.owned.push(terrainMask.texture);
     const roadMask = this.sink.texture();
@@ -428,10 +430,10 @@ export class CityView {
           const built = buildTerrainGeometry(
             grid,
             heights,
-            city.areas.filter((area) => area.kind === "water"),
+            visual.areas.filter((area) => area.kind === "water"),
             [...hazeRings(settings.outskirts), TERRAIN_MARGIN],
           );
-          setHaze(built, city.bounds, settings.outskirts);
+          setHaze(built, visual.bounds, settings.outskirts);
           return built;
         })();
     const hazedTerrainMaterial = hazed(terrainMaterial);
@@ -441,7 +443,7 @@ export class CityView {
     const occlusion = pack
       ? undefined
       : groundOcclusionGeometry(
-          city.buildings.filter((_, index) => !geometry!.skippedBuildings.has(index)),
+          visual.buildings.filter((_, index) => !geometry!.skippedBuildings.has(index)),
           this.surface.surfaceHeight,
         );
     if (pack?.batches.occlusion || occlusion) {
@@ -650,7 +652,7 @@ export class CityView {
     const outerWater = pack
       ? pack.singles.outerWater
       : rectsGeometry(
-          exitRects(riverEdges, city.bounds, settings.outskirts),
+          exitRects(riverEdges, visual.bounds, settings.outskirts),
           grid.waterLevel + WATER_LIFT,
         );
     if (outerWater && !pack) setShoreUvs(outerWater, geometry!.shore);
@@ -667,14 +669,14 @@ export class CityView {
         }
       }
     } else {
-      const exits = exitRects(riverEdges, city.bounds, settings.outskirts);
+      const exits = exitRects(riverEdges, visual.bounds, settings.outskirts);
       const outskirts = blocksGeometry(
-        outskirtBlocks(city.bounds, settings.outskirts, exits),
+        outskirtBlocks(visual.bounds, settings.outskirts, exits),
         this.surface.surfaceHeight,
         settings.outskirtRoofs,
       );
       if (outskirts) {
-        setHaze(outskirts, city.bounds, settings.outskirts);
+        setHaze(outskirts, visual.bounds, settings.outskirts);
         const hazeMaterial = facadeMaterial(facadeTextures, { hazed: true, detail: facadeDetail });
         this.staticShadow.apply(hazeMaterial);
         this.add(outskirts, hazeMaterial, { cast: false, receive: false });
@@ -750,7 +752,7 @@ export class CityView {
     }
 
     this.landmarks = new LandmarkView(
-      city,
+      visual,
       plan,
       models,
       this.surface,
@@ -776,7 +778,7 @@ export class CityView {
       ? pack.streetItems.filter(
           (item) => !shut.contains(item.position[0], item.position[1], RADIUS[item.kind]),
         )
-      : placeStreetLife(city, plan, world, shut, geometry!, settings.density, dressed);
+      : placeStreetLife(visual, plan, world, shut, geometry!, settings.density, dressed);
     const scatterModels = new Map<string, BakedModel>();
     const bakeScatter = ownsAssets ? bakeModel : cachedBakeModel;
     for (const name of [
@@ -852,12 +854,12 @@ export class CityView {
       if (model) ambientGeometries.set(name, bakeOne(model));
     }
     this.ambience = new Ambience(
-      city,
+      visual,
       ambientGeometries,
       pack
         ? pack.riverPath
         : river
-          ? riverPath(river.polygon, city.bounds)
+          ? riverPath(river.polygon, visual.bounds)
           : { points: [], halfWidths: [] },
       this.surface.surfaceHeight,
       { ...settings.ambience, horizon: quality.fogFar },

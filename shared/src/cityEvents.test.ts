@@ -1,7 +1,4 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import covent from "../data/london-covent-garden.json" with { type: "json" };
-import soho from "../data/london-soho.json" with { type: "json" };
-import westminster from "../data/london-westminster.json" with { type: "json" };
 import london from "../data/london.json" with { type: "json" };
 import type { BlockadeProp, CityData, Road, Shortcut, ShortcutGate, Vec2 } from "./city.ts";
 import {
@@ -241,14 +238,9 @@ function stretchKey(event: CityEvent): string {
   return `${event.kind}:${JSON.stringify(event.path)}`;
 }
 
-const sohoCity = soho as unknown as CityData;
+const londonCity = london as unknown as CityData;
 
-const CITIES = [
-  { city: london as unknown as CityData, days: 5, events: 6, shut: 3, share: 0.9 },
-  { city: sohoCity, days: 10, events: 2, shut: 1, share: 0.8 },
-  { city: covent as unknown as CityData, days: 10, events: 2, shut: 1, share: 0.8 },
-  { city: westminster as unknown as CityData, days: 10, events: 2, shut: 1, share: 0.8 },
-];
+const CITIES = [{ city: londonCity, days: 5, events: 6, shut: 3, share: 0.9 }];
 
 for (const target of CITIES) {
   const { city } = target;
@@ -480,8 +472,8 @@ describe("pickCityEvents past a shortcut", () => {
   it(
     "keeps closures and roadworks 30 m from an end gate",
     () => {
-      const site = midpoint(pickCityEvents(sohoCity, days[0]!).find(isShutEvent)!);
-      const city = { ...sohoCity, shortcuts: [shortcutWith([gateAt(site), farGate])] };
+      const site = midpoint(pickCityEvents(londonCity, days[0]!).find(isShutEvent)!);
+      const city = { ...londonCity, shortcuts: [shortcutWith([gateAt(site), farGate])] };
       for (const day of days) {
         for (const event of pickCityEvents(city, day)) {
           expect(distanceToPath(site, event.path), `${day} ${event.street}`).toBeGreaterThanOrEqual(
@@ -497,9 +489,9 @@ describe("pickCityEvents past a shortcut", () => {
     "ignores checkpoint gates when placing events",
     () => {
       const day = days[0]!;
-      const site = midpoint(pickCityEvents(sohoCity, day).find(isShutEvent)!);
-      const city = { ...sohoCity, shortcuts: [shortcutWith([farGate, gateAt(site), farGate])] };
-      expect(pickCityEvents(city, day)).toEqual(pickCityEvents(sohoCity, day));
+      const site = midpoint(pickCityEvents(londonCity, day).find(isShutEvent)!);
+      const city = { ...londonCity, shortcuts: [shortcutWith([farGate, gateAt(site), farGate])] };
+      expect(pickCityEvents(city, day)).toEqual(pickCityEvents(londonCity, day));
     },
     SETUP_TIMEOUT,
   );

@@ -1,14 +1,20 @@
 import { readFile } from "node:fs/promises";
-import { CUSTOMERS, insidePerimeter, type CityData } from "@taxiworld/shared";
+import {
+  CITY_HOTSPOTS,
+  CUSTOMERS,
+  applyDistrict,
+  insidePerimeter,
+  type CityData,
+} from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import { createCityRuntime } from "../game/simulation.ts";
 
 const DISTRICTS = ["london-westminster", "london-covent-garden", "london-soho"] as const;
 
 async function loadDistrict(id: (typeof DISTRICTS)[number]) {
-  const url = new URL(`../../../shared/data/${id}.json`, import.meta.url);
-  const data = JSON.parse(await readFile(url, "utf8")) as CityData;
-  return createCityRuntime(id, data);
+  const url = new URL("../../../shared/data/london.json", import.meta.url);
+  const london = JSON.parse(await readFile(url, "utf8")) as CityData;
+  return createCityRuntime(id, applyDistrict(london, id));
 }
 
 describe.each(DISTRICTS)("district %s", (id) => {
@@ -30,5 +36,15 @@ describe.each(DISTRICTS)("district %s", (id) => {
     );
 
     expect(dropOff).toBeDefined();
+  });
+
+  it("has a drop-off for every hotspot landmark", async () => {
+    const { data, dropoffs } = await loadDistrict(id);
+
+    for (const hotspot of CITY_HOTSPOTS[id]) {
+      const index = data.landmarks.findIndex((landmark) => landmark.id === hotspot);
+      expect(index, hotspot).toBeGreaterThanOrEqual(0);
+      expect(dropoffs[index], hotspot).not.toBeNull();
+    }
   });
 });

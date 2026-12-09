@@ -258,9 +258,9 @@ London: 96 blockades, 99 hoarding lines, 5436 m of hoarding.
 
 **Ramps** — `{ kind: "ramp", style?, position, heading, length, width, height }`, `position` = footprint centre, `heading` = uphill direction (or road axis for symmetric street bumps). Rather than random placement, `generateProps` scores candidates by gameplay purpose (`byScore`, deterministic ties broken by position and heading):
 
-| Type       | Purpose & where                                                                                                                                                    | Size                                                        | Cap |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- | --- |
-| Park/Plaza | 1) Launching over fountains/pools (`15–1999 m²`, `isAirClear` over water, dry run-up & landing); 2) jumping across cross-streets; 3) road-to-road shortcuts; 4) downhill flights (`≥ 0.9 m` drop over 35 m; uphill candidates rejected) | `style: "park" \| "plaza"`, length 8.5–11.5 m, width 6.5–6.8 m, height 2.1–2.9 m | 46  |
+| Type       | Purpose & where                                                                                                                                                                                                                                                   | Size                                                                                    | Cap |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | --- |
+| Park/Plaza | 1) Launching over fountains/pools (`15–1999 m²`, `isAirClear` over water, dry run-up & landing); 2) jumping across cross-streets; 3) road-to-road shortcuts; 4) downhill flights (`≥ 0.9 m` drop over 35 m; uphill candidates rejected)                           | `style: "park" \| "plaza"`, length 8.5–11.5 m, width 6.5–6.8 m, height 2.1–2.9 m        | 46  |
 | Speed bump | On non-bridge `major`/`minor` segments ≥ 45 m (`≥ 22 m` from road ends and clear of `drivableJunctionKeepouts`): 1) upper third of steep downhill chutes (`grade ≥ 3%`, `≥ 1.0 m` drop); 2) beside mid-block pedestrian crossings; 3) long major avenues (≥ 55 m) | `style: "bump"`, length 8 m, width `clamp(road.width - 1, 3.5, 11)`, height 1.35–1.45 m | 36  |
 
 Park and plaza ramps sit wholly inside their area polygon and off carriageways with ≥ 28–36 m run-up and ≥ 16–24 m landing (or dry far bank past water); street speed bumps check 26 m on both approaches (2.5 m lane half-width), ≥ 35 m from area ramps and ≥ 85 m from each other.
@@ -354,7 +354,7 @@ It always prints counts of roads, buildings, areas, landmarks, spawn points, the
 
 ## Adding a city
 
-1. Add an entry to `CITIES` in `tools/mapgen/cities.ts`: `id` (file name), `name`, a bbox of roughly 2 × 1.7 km (`south`, `west`, `north`, `east` in degrees), `expectWater` if a river or lake must be present, `verticalScale` (relief exaggeration; 3 for a gently sloping centre, lower for a hilly city), and `featuredLandmarks` — names exactly as tagged in OSM. A district is listed in `PARTY_MAPS` (`shared/src/party.ts`) with its parent city (see [[#Districts]]).
+1. Add an entry to `CITIES` in `tools/mapgen/cities.ts`: `id` (file name), `name`, a bbox of roughly 2 × 1.7 km (`south`, `west`, `north`, `east` in degrees), `expectWater` if a river or lake must be present, `verticalScale` (relief exaggeration; 3 for a gently sloping centre, lower for a hilly city), and `featuredLandmarks` — names exactly as tagged in OSM. A district is not a `CITIES` entry: it is a runtime-derived playable zone over its parent city, listed in `PARTY_MAPS` (`shared/src/party.ts`) with its parent city (see [[#Districts]]).
 2. Check that `ELEVATION_ATTRIBUTION` covers the city's region (see [[#Elevation]]).
 3. Run `npm run mapgen -- <id>` and read the warnings: missing featured names usually mean a different OSM spelling.
 4. Check the counts, relief and size, then commit `shared/data/<id>.json`.
@@ -370,28 +370,19 @@ The day's city is the base city plus that day's events. Both sides derive it in 
 
 ## Districts
 
-A district is a city of its own, with its own file, generated the same way as London. Districts exist for private parties ([[Game Design Document#Districts]], [[Game Rules#Parties]]). Each one is a `CityConfig` entry in `tools/mapgen/cities.ts`, mapped to its parent in `PARTY_MAPS` (`shared/src/party.ts`), and it is built from its own OpenStreetMap download. Its edges can therefore differ slightly from the same streets in full London.
+A district is no longer a separate mapgen city or JSON file. Districts (`london-westminster`, `london-covent-garden`, `london-soho`) are runtime-derived playable zones over `london.json`: `applyDistrict` in `shared/src/districts.ts` derives them in memory from the parent city at load, using the bbox in `DISTRICT_BBOXES`, mapped to its parent in `PARTY_MAPS` (`shared/src/party.ts`). Districts exist for private parties ([[Game Design Document#Districts]], [[Game Rules#Parties]]).
 
-```bash
-npm run mapgen -- london-soho
-```
+Derivation clips roads to the district bounds (bridge roads are kept whole when any part lies inside), keeps only landmarks, spawn points and shortcuts inside the perimeter, and drops the parent city's blockades. It then adds road blockades at every perimeter crossing and hoarding panels along the perimeter line, clipped against buildings and water (water gets the bank margin, so panels never stand on the river wall). Because the parent is the single `london.json`, a district's streets cannot drift from the same streets in full London. Districts skip daily events: no city events are picked or applied for a district round.
 
-The command writes `shared/data/london-soho.json`.
+| id                     | bounds (W × H) |
+| ---------------------- | -------------- |
+| `london-westminster`   | ~1018 × 945 m  |
+| `london-covent-garden` | ~969 × 890 m   |
+| `london-soho`          | ~969 × 890 m   |
 
-| id                     | bounds (W × H) | ramps | smashables | blockades | file    |
-| ---------------------- | -------------- | ----- | ---------- | --------- | ------- |
-| `london-westminster`   | 969 × 945 m    | 24    | 125        | 34        | 0.20 MB |
-| `london-covent-garden` | 969 × 890 m    | 10    | 400        | 42        | 0.28 MB |
-| `london-soho`          | 969 × 890 m    | 15    | 400        | 53        | 0.38 MB |
+`london-westminster` was widened to `east: -0.1158` (from `-0.1165`), giving ~1018 × 945 m.
 
-> [!warning] Known mapgen bugs
-> Not fixed. Found while generating the districts.
->
-> - `polygon-clipping` throws `Unable to complete output ring` when building footprints overlap (`tools/mapgen/footprints.ts`).
-> - A road vertex exactly on the perimeter line fails validation, because the blockade heading is rounded to 3 decimals (`tools/mapgen/perimeter.ts`, `Math.round(heading * 1000) / 1000`).
-
-> [!warning] Stale district downloads
-> `london-covent-garden` and `london-soho` were built from an older OSM download than the cache now holds. Re-running `npm run mapgen -- london-covent-garden` or `london-soho` reads the newer cached download (`fetchOverpass` keys its cache by query), so their streets change, and their ad slots change with them.
+There is nothing to generate: `tools/mapgen/cities.ts` lists only `london`, and `npm run citybake` bakes only the `DATA_LEVEL_IDS` (`london`, `school`). To change a district, edit its bbox in `shared/src/districts.ts`.
 
 ## Driving School level
 

@@ -1,3 +1,4 @@
+import { levelDataId } from "@taxiworld/shared";
 import type {
   AdBonusResponse,
   AdCoinBoostResponse,
@@ -101,28 +102,31 @@ function rememberCityHash(level: LevelId, etag: string | null): void {
   if (!etag) return;
   const clean = etag.replace(/^W\//, "").replaceAll('"', "");
   if (!clean) return;
-  cityHashes.set(level, clean);
+  const dataId = levelDataId(level);
+  cityHashes.set(dataId, clean);
   try {
-    localStorage.setItem(`taxiworld:city-hash:${level}`, clean);
+    localStorage.setItem(`taxiworld:city-hash:${dataId}`, clean);
   } catch {
     // Ignore storage unavailability (SSR / private mode).
   }
 }
 
 export function cityHashOf(level: LevelId): string | undefined {
-  const known = cityHashes.get(level);
+  const dataId = levelDataId(level);
+  const known = cityHashes.get(dataId);
   if (known) return known;
   try {
-    return localStorage.getItem(`taxiworld:city-hash:${level}`) ?? undefined;
+    return localStorage.getItem(`taxiworld:city-hash:${dataId}`) ?? undefined;
   } catch {
     return undefined;
   }
 }
 
 export async function fetchCity(level: LevelId): Promise<CityData> {
+  const dataId = levelDataId(level);
   let response: Response;
   try {
-    response = await fetch(serverUrl(`/api/cities/${level}`));
+    response = await fetch(serverUrl(`/api/cities/${dataId}`));
   } catch {
     throw new ApiError(0, "Can't reach the server. Check your connection and try again.");
   }
@@ -140,10 +144,11 @@ export async function fetchCityPack(
   quality: CityPackQuality,
   hash?: string,
 ): Promise<ArrayBuffer | null> {
+  const dataId = levelDataId(level);
   const query = hash ? `?v=${encodeURIComponent(hash)}` : "";
   let response: Response;
   try {
-    response = await fetch(serverUrl(`/api/cities/${level}/pack/${quality}${query}`));
+    response = await fetch(serverUrl(`/api/cities/${dataId}/pack/${quality}${query}`));
   } catch {
     return null;
   }

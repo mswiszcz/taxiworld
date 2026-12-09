@@ -219,13 +219,13 @@ Driving School is a solo mode that teaches the moves. It runs in the browser, so
 
 ### Districts
 
-Districts are compact parts of London for private parties ([[#Private parties]]). A small group keeps running into each other on a map this size. Each district is a city of its own, generated from its own area, and it has a `parent`: London.
+Districts are compact parts of London for private parties ([[#Private parties]]). A small group keeps running into each other on a map this size. Each district is a runtime-derived playable zone over `london.json` (see `shared/src/districts.ts`), not a separate generated city file: roads, blockades and hoarding are derived in memory from the parent city, and districts skip daily events.
 
 | District                   | Id                     | Size (approx.) |
 | -------------------------- | ---------------------- | -------------- |
-| Westminster & the Eye      | `london-westminster`   | 969 × 945 m    |
-| Covent Garden & the Strand | `london-covent-garden` | 969 × 890 m    |
-| Soho & Piccadilly          | `london-soho`          | 969 × 890 m    |
+| Westminster & the Eye      | `london-westminster`   | ~1018 × 945 m  |
+| Covent Garden & the Strand | `london-covent-garden` | ~969 × 890 m   |
+| Soho & Piccadilly          | `london-soho`          | ~969 × 890 m   |
 | All of Central London      | `london`               | 2215 × 1668 m  |
 
 Districts are never in the public rotation. Details: [[City Pipeline#Districts]].

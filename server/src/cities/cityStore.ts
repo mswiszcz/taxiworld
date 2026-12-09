@@ -2,13 +2,17 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  applyDistrict,
   cityPackFilename,
+  isDistrict,
+  levelDataId,
   passportPage,
   type CityData,
   type CityEvent,
   type CityEventsResponse,
   type CityId,
   type CityPackQuality,
+  type DataLevelId,
   type LevelId,
 } from "@taxiworld/shared";
 import type { FastifyBaseLogger } from "fastify";
@@ -50,7 +54,7 @@ class DayCache<T> {
 }
 
 export class CityStore {
-  private readonly loaded = new Map<LevelId, Promise<LoadedCity | null>>();
+  private readonly loaded = new Map<DataLevelId, Promise<LoadedCity | null>>();
   private readonly packs = new Map<string, Promise<LoadedCityPack | null>>();
   private readonly picks = new DayCache<CityEvent[]>();
   private readonly runtimes = new DayCache<CityRuntime>();
@@ -64,11 +68,13 @@ export class CityStore {
   ) {}
 
   load(id: LevelId): Promise<LoadedCity | null> {
-    return memoised(this.loaded, id, () => this.read(id));
+    const dataId = levelDataId(id);
+    return memoised(this.loaded, dataId, () => this.read(dataId));
   }
 
   pack(id: LevelId, quality: CityPackQuality): Promise<LoadedCityPack | null> {
-    return memoised(this.packs, `${id}:${quality}`, () => this.readPack(id, quality));
+    const dataId = levelDataId(id);
+    return memoised(this.packs, `${dataId}:${quality}`, () => this.readPack(dataId, quality));
   }
 
   async events(id: CityId, day: string): Promise<CityEventsResponse | null> {
@@ -96,6 +102,7 @@ export class CityStore {
     return this.picks.get(id, day, async () => {
       const city = await this.load(id);
       if (!city) return null;
+      if (isDistrict(id)) return [];
       try {
         return await this.pick(id, day, this.closing.signal);
       } catch (error) {
@@ -107,7 +114,9 @@ export class CityStore {
 
   private build(id: CityId, city: LoadedCity, events: CityEvent[]): CityRuntime | null {
     try {
-      return createCityRuntime(id, JSON.parse(city.json) as CityData, events);
+      const base = JSON.parse(city.json) as CityData;
+      const data = applyDistrict(base, id);
+      return createCityRuntime(id, data, events);
     } catch (error) {
       this.log.warn({ err: error, city: id }, "city runtime unavailable");
       return null;

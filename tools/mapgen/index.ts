@@ -6,15 +6,12 @@ import { convertCity } from "./convert.ts";
 import { renderDebugSvg } from "./debugSvg.ts";
 import { loadElevation } from "./elevation.ts";
 import type { CityOverlay } from "./overlay.ts";
-import { LONDON_OVERLAY, LONDON_SUB_OVERLAY } from "./overlays/london.ts";
+import { LONDON_OVERLAY } from "./overlays/london.ts";
 import { buildAdvertisingQuery, buildQuery, fetchOverpass } from "./overpass.ts";
 import { MAX_FILE_BYTES, auditRoads, validateCity } from "./validate.ts";
 
 const OVERLAYS: Partial<Record<string, CityOverlay>> = {
   london: LONDON_OVERLAY,
-  "london-westminster": LONDON_SUB_OVERLAY,
-  "london-covent-garden": LONDON_SUB_OVERLAY,
-  "london-soho": LONDON_SUB_OVERLAY,
 };
 
 const args = process.argv.slice(2);

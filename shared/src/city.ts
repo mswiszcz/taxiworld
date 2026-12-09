@@ -122,6 +122,7 @@ export interface CityData {
   attribution: string;
   origin: { lat: number; lon: number };
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
+  sourceBounds?: CityData["bounds"];
   roads: Road[];
   buildings: Building[];
   areas: Area[];

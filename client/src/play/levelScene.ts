@@ -2,6 +2,8 @@ import { Group, type Texture } from "three";
 import {
   CollisionWorld,
   applyCityEvents,
+  applyDistrict,
+  levelDataId,
   coinSites,
   withFlatBridgesDemoted,
   type CityData,
@@ -109,6 +111,7 @@ export function recordLoadTimings(timings: Record<string, number | boolean>): vo
 
 export interface LoadedLevel {
   city: CityData;
+  visualCity?: CityData;
   world: CollisionWorld;
   events: readonly CityEvent[];
   assets: CityAssets;
@@ -176,17 +179,18 @@ export async function loadLevel(
   };
   const quality = selectQuality(deviceTraits());
   const maxTextureSize = probeMaxTextureSize() ?? Infinity;
-  const knownHash = cityHashOf(level);
-  const initialPack = loadBakedCityPack(level, quality.name, knownHash);
+  const dataId = levelDataId(level);
+  const knownHash = cityHashOf(dataId);
+  const initialPack = loadBakedCityPack(dataId, quality.name, knownHash);
   loading.progress(LOAD_START, `Fetching the map of ${place}…`);
   try {
-    const cityPromise = track(cities.load(level), `Map of ${place} unfolded`);
+    const cityPromise = track(cities.load(dataId), `Map of ${place} unfolded`);
     const packPromise = track(
       cityPromise.then(async () => {
-        const resolvedHash = cityHashOf(level);
+        const resolvedHash = cityHashOf(dataId);
         const early = await initialPack;
         if (early && (!resolvedHash || early.cityHash === resolvedHash)) return early;
-        return loadBakedCityPack(level, quality.name, resolvedHash);
+        return loadBakedCityPack(dataId, quality.name, resolvedHash);
       }),
       "Streets packed",
     );
@@ -209,7 +213,8 @@ export async function loadLevel(
         ),
       ),
     ]);
-    const base = cityTimed.value;
+    const rawBase = cityTimed.value;
+    const base = level === SCHOOL_LEVEL_ID ? rawBase : applyDistrict(rawBase, level);
     const pack = packTimed.value;
     const day = dayTimed?.value;
     const assets = assetsTimed.value;
@@ -239,6 +244,7 @@ export async function loadLevel(
     };
     return {
       city,
+      visualCity: rawBase,
       world,
       events,
       assets,
@@ -362,7 +368,17 @@ export class LevelScene {
   devCab?: () => DevCabPose | undefined;
 
   constructor(
-    { city, events, assets, vehicleAtlas, packVehicleAtlas, quality, dressed, pack }: LoadedLevel,
+    {
+      city,
+      visualCity,
+      events,
+      assets,
+      vehicleAtlas,
+      packVehicleAtlas,
+      quality,
+      dressed,
+      pack,
+    }: LoadedLevel,
     readonly world: CollisionWorld,
     kit: PersonaKit,
     options: { standby?: boolean } = {},
@@ -393,7 +409,7 @@ export class LevelScene {
       this.stage.renderer.capabilities.maxTextureSize,
       events,
       dressed,
-      { pack, ownsAssets: false },
+      { pack, ownsAssets: false, visualCity },
     );
     const cityViewMs = Math.round(performance.now() - tCity);
     this.camera = new CameraDirector(

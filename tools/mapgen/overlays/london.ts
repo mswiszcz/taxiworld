@@ -206,13 +206,3 @@ export const LONDON_OVERLAY: CityOverlay = {
     },
   ],
 };
-
-export const LONDON_SUB_OVERLAY: CityOverlay = {
-  bridges: [],
-  passages: [],
-  props: [],
-  shortcuts: [],
-  keepWays: LONDON_KEEP_WAYS,
-  protectedDeadEnds: LONDON_PROTECTED_DEAD_ENDS,
-  landmarkEstates: LONDON_ESTATES,
-};

@@ -152,6 +152,7 @@ describe("packCache", () => {
     expect(storedKeys.every((key) => key.startsWith("poki_ignore"))).toBe(true);
     expect(storedKeys.some((key) => key.includes("london:desktop:hash-a"))).toBe(false);
     expect(storedKeys.some((key) => key.includes("london:desktop:hash-b"))).toBe(true);
-    expect(storedKeys.some((key) => key.includes("london-soho:desktop:hash-soho"))).toBe(true);
+    expect(fetchCityPack).toHaveBeenCalledWith("london", "desktop", "hash-soho");
+    expect(storedKeys.some((key) => key.includes("london-soho"))).toBe(false);
   });
 });

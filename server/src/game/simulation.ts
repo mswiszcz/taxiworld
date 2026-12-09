@@ -45,6 +45,7 @@ import {
   hasEffect,
   carContact,
   isBlockade,
+  levelDataId,
   passportPage,
   pickMission,
   randomName,
@@ -156,7 +157,13 @@ export function createCityRuntime(
   const world = new CollisionWorld(data);
   const graph = new RoadGraph(
     data.roads,
-    (x, y, radius) => world.isBlocked(x, y, radius) || world.isInWater(x, y),
+    (x, y, radius) =>
+      x < data.bounds.minX ||
+      x > data.bounds.maxX ||
+      y < data.bounds.minY ||
+      y > data.bounds.maxY ||
+      world.isBlocked(x, y, radius) ||
+      world.isInWater(x, y),
   );
   const dropoffs = dropoffPoints(data, world, graph);
   return {
@@ -167,12 +174,18 @@ export function createCityRuntime(
       data.roads,
       [...data.props.filter(isBlockade), ...trafficCuts(events)],
       events,
+      data.bounds,
     ),
     graph,
     dropoffs,
     fareTimes: new FareTimes(graph, data.spawnPoints, dropoffs),
     hotspots: CITY_HOTSPOTS[id],
-    approaches: viewpointApproaches(data, graph, dropoffs, LANDMARK_VIEWPOINTS[id] ?? []),
+    approaches: viewpointApproaches(
+      data,
+      graph,
+      dropoffs,
+      LANDMARK_VIEWPOINTS[id] ?? LANDMARK_VIEWPOINTS[levelDataId(id)] ?? [],
+    ),
     coinSites: coinSites(data, world),
   };
 }

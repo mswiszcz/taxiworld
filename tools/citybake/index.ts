@@ -14,11 +14,11 @@ import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:z
 import {
   CITY_PACK_QUALITIES,
   CITY_PACK_VERSION,
-  LEVEL_IDS,
+  DATA_LEVEL_IDS,
   cityPackFilename,
   withFlatBridgesDemoted,
   type CityData,
-  type LevelId,
+  type DataLevelId,
 } from "@taxiworld/shared";
 import { bakeCityPack } from "../../client/src/render/cityPack.ts";
 
@@ -26,27 +26,27 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const DATA_DIR = join(ROOT, "shared/data");
 const BAKED_DIR = join(DATA_DIR, ".baked");
 
-function parseArgs(argv: readonly string[]): { force: boolean; levels: LevelId[] } {
+function parseArgs(argv: readonly string[]): { force: boolean; levels: DataLevelId[] } {
   const force = argv.includes("--force");
   const requested = argv.filter((arg) => arg !== "--force");
-  if (requested.length === 0) return { force, levels: [...LEVEL_IDS] };
-  const levels: LevelId[] = [];
+  if (requested.length === 0) return { force, levels: [...DATA_LEVEL_IDS] };
+  const levels: DataLevelId[] = [];
   for (const arg of requested) {
-    if (!(LEVEL_IDS as readonly string[]).includes(arg)) {
-      throw new Error(`Unknown level "${arg}". Expected one of: ${LEVEL_IDS.join(", ")}`);
+    if (!(DATA_LEVEL_IDS as readonly string[]).includes(arg)) {
+      throw new Error(`Unknown level "${arg}". Expected one of: ${DATA_LEVEL_IDS.join(", ")}`);
     }
-    levels.push(arg as LevelId);
+    levels.push(arg as DataLevelId);
   }
   return { force, levels };
 }
 
-function belongsToOtherLevel(entry: string, id: LevelId): boolean {
-  return LEVEL_IDS.some(
+function belongsToOtherLevel(entry: string, id: DataLevelId): boolean {
+  return DATA_LEVEL_IDS.some(
     (other) => other !== id && other.startsWith(`${id}-`) && entry.startsWith(`${other}-`),
   );
 }
 
-function removeStale(id: LevelId, activePrefix: string): void {
+function removeStale(id: DataLevelId, activePrefix: string): void {
   if (!existsSync(BAKED_DIR)) return;
   for (const entry of readdirSync(BAKED_DIR)) {
     if (

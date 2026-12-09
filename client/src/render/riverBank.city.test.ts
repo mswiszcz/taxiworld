@@ -37,18 +37,7 @@ function riverCity(id: CityId): RiverCity {
   return built;
 }
 
-it.each([
-  ["london", [[377, 270]], [164.12667, -561.79407]],
-  ["london-westminster", [[229.4, -325.4]], [-12.36, -207.10963]],
-  [
-    "london-covent-garden",
-    [
-      [300.222338, -306.478095],
-      [483.874644, -187.441892],
-    ],
-    undefined,
-  ],
-] as const)(
+it.each([["london", [[377, 270]], [164.12667, -561.79407]]] as const)(
   "%s keeps paving joined to the bank",
   (id, dry, road) => {
     const {
@@ -148,11 +137,7 @@ it.each([
   60_000,
 );
 
-it.each([
-  ["london", 424.2089415160685, -466.38052457506876, 1.3742470566660083],
-  ["london-westminster", 277.4528524843294, 56.44290364486745, 0.9608725347350664],
-  ["london-covent-garden", 208.40766740724058, -443.18209917177575, 4.331692644134206],
-] as const)(
+it.each([["london", 424.2089415160685, -466.38052457506876, 1.3742470566660083]] as const)(
   "%s keeps wall corrections dry",
   (id, x, y, heading) => {
     const { city } = loadScene(id);
@@ -169,11 +154,7 @@ it.each([
   60_000,
 );
 
-it.each([
-  ["london", true],
-  ["london-westminster", true],
-  ["london-covent-garden", false],
-] as const)(
+it.each([["london", true]] as const)(
   "%s lets a car through every gap",
   (id, bridged) => {
     const { city, surface } = loadScene(id);
@@ -218,7 +199,7 @@ it.each([
   60_000,
 );
 
-it.each(["london", "london-westminster", "london-covent-garden"] as const)(
+it.each(["london"] as const)(
   "%s keeps the wall top level with the land",
   (id) => {
     const {

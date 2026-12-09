@@ -75,6 +75,26 @@ describe("GET /api/cities/:id", () => {
       expect(response.statusCode).toBe(404);
     });
   });
+
+  describe("with a district id", () => {
+    it("is not found", async () => {
+      const response = await request("/api/cities/london-soho", withShippedLevels());
+      expect(response.statusCode).toBe(404);
+    });
+  });
+});
+
+describe("GET /api/cities/:id/events", () => {
+  describe("with a district id", () => {
+    it("returns empty events for the day", async () => {
+      const response = await request(
+        "/api/cities/london-soho/events?day=2026-12-06",
+        withShippedLevels(),
+      );
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({ day: "2026-12-06", events: [] });
+    });
+  });
 });
 
 describe("GET /api/cities/:id/pack/:quality", () => {

@@ -1,6 +1,9 @@
 import {
   CollisionWorld,
   applyCityEvents,
+  applyDistrict,
+  isDistrict,
+  levelDataId,
   pickCityEvents,
   withFlatBridgesDemoted,
   type CityData,
@@ -100,7 +103,7 @@ declare global {
 window.__camera = { ready: false };
 
 function loadCity(city: CityId): Promise<CityData> {
-  const load = CITY_FILES[`../../../shared/data/${city}.json`];
+  const load = CITY_FILES[`../../../shared/data/${levelDataId(city)}.json`];
   if (!load) throw new Error(`No city file for "${city}"`);
   return load();
 }
@@ -160,9 +163,10 @@ async function start(): Promise<void> {
   } finally {
     releaseKtx2();
   }
-  const events = params.day ? pickCityEvents(base, params.day) : [];
+  const district = applyDistrict(base, params.city);
+  const events = params.day && !isDistrict(params.city) ? pickCityEvents(base, params.day) : [];
   const capture = shot && (await import("./cameraActors.ts"));
-  const city = applyCityEvents(withFlatBridgesDemoted(base), events);
+  const city = applyCityEvents(withFlatBridgesDemoted(district), events);
 
   const canvas = document.createElement("canvas");
   canvas.className = "camera-canvas";
@@ -180,6 +184,8 @@ async function start(): Promise<void> {
     quality,
     stage.renderer.capabilities.maxTextureSize,
     events,
+    true,
+    { visualCity: base },
   );
   stage.scene.add(cityView.root);
   stage.attachStaticShadow(

@@ -23,7 +23,7 @@ import { waterfrontProps, type WaterfrontProp } from "./waterfrontProps.ts";
 
 const PIER_LIMIT = 900;
 const PROFILES = ["desktop", "phone", "low"] as const;
-const MAPS = ["london", "london-westminster", "london-covent-garden"] as const;
+const MAPS = ["london"] as const;
 type Profile = (typeof PROFILES)[number];
 
 async function modelTriangles(name: string): Promise<number> {

@@ -2,8 +2,8 @@ import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import {
   CITIES,
   CITY_PACK_QUALITIES,
+  DATA_LEVEL_IDS,
   LEADERBOARD_PERIODS,
-  LEVEL_IDS,
   PUBLIC_CITIES,
   isDayKey,
 } from "@taxiworld/shared";
@@ -24,8 +24,8 @@ const leaderboardQuery = z.object({
   limit: z.coerce.number().int().min(1).max(LEADERBOARD_MAX_LIMIT).default(20),
 });
 
-const levelParams = z.object({ id: z.enum(LEVEL_IDS) });
-const packParams = z.object({ id: z.enum(LEVEL_IDS), quality: z.enum(CITY_PACK_QUALITIES) });
+const levelParams = z.object({ id: z.enum(DATA_LEVEL_IDS) });
+const packParams = z.object({ id: z.enum(DATA_LEVEL_IDS), quality: z.enum(CITY_PACK_QUALITIES) });
 const packQuery = z.object({ v: z.string().optional() });
 const cityParams = z.object({ id: z.enum(CITIES) });
 const eventsQuery = z.object({ day: z.string().refine(isDayKey).optional() });

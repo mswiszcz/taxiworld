@@ -3,6 +3,7 @@ import {
   blockadeSpan,
   segmentsCross,
   type BlockadeProp,
+  type CityData,
   type Road,
   type TrafficRoadKind,
   type Vec2,
@@ -57,6 +58,25 @@ function withoutRepeatedPoints(points: Vec2[]): Vec2[] {
     const previous = points[i - 1];
     return !previous || Math.hypot(p[0] - previous[0], p[1] - previous[1]) > 0.01;
   });
+}
+
+function clipToBounds(points: Vec2[], bounds: CityData["bounds"]): Vec2[][] {
+  const inside = (x: number, y: number): boolean =>
+    x >= bounds.minX && x <= bounds.maxX && y >= bounds.minY && y <= bounds.maxY;
+  const pieces: Vec2[][] = [];
+  let piece = points.slice(0, 1);
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!;
+    const b = points[i]!;
+    if (inside((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)) {
+      piece.push(b);
+    } else {
+      if (piece.length >= 2) pieces.push(piece);
+      piece = [b];
+    }
+  }
+  if (piece.length >= 2) pieces.push(piece);
+  return pieces;
 }
 
 function cutAtBlockades(points: Vec2[], spans: [Vec2, Vec2][]): Vec2[][] {
@@ -197,12 +217,18 @@ export class RoadNetwork {
     roads: Road[],
     blockades: readonly BlockadeProp[] = [],
     stretches: readonly Stretch[] = [],
+    bounds?: CityData["bounds"],
   ) {
     const spans = blockades.map(blockadeSpan);
     const lanes = roads
       .filter((road): road is Road & { kind: TrafficRoadKind } => isTrafficKind(road.kind))
       .flatMap((road) =>
-        cutAtBlockades(withoutRepeatedPoints(road.points), spans).map((points) => ({
+        (bounds
+          ? cutAtBlockades(withoutRepeatedPoints(road.points), spans).flatMap((cut) =>
+              clipToBounds(cut, bounds),
+            )
+          : cutAtBlockades(withoutRepeatedPoints(road.points), spans)
+        ).map((points) => ({
           kind: road.kind,
           points,
           width: road.width,

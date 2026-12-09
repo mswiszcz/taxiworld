@@ -1,6 +1,9 @@
 import {
   SCHOOL_LEVEL_ID,
+  applyDistrict,
   decodeHeights,
+  isDistrict,
+  levelDataId,
   type CityEventsResponse,
   type CityId,
   type LevelId,
@@ -43,6 +46,7 @@ function whenIdle(task: () => void, timeout = 500): void {
  * feeds directly into Match.start() without an extra round-trip.
  */
 export function loadDayEvents(city: CityId, day?: string): Promise<CityEventsResponse> {
+  if (isDistrict(city) && day) return Promise.resolve({ day, events: [] });
   const key = `${city}:${day ?? ""}`;
   const now = Date.now();
   const cached = eventsCache.get(key);
@@ -63,23 +67,25 @@ export function prefetchLevel(level: LevelId, kit?: PersonaKit): void {
   const dressed = level !== SCHOOL_LEVEL_ID;
   const quality = selectQuality(deviceTraits());
   const maxTextureSize = probeMaxTextureSize() ?? Infinity;
-  const knownHash = cityHashOf(level);
-  const initialPack = loadBakedCityPack(level, quality.name, knownHash);
+  const dataId = levelDataId(level);
+  const knownHash = cityHashOf(dataId);
+  const initialPack = loadBakedCityPack(dataId, quality.name, knownHash);
   const eventsPromise =
     level === SCHOOL_LEVEL_ID
       ? Promise.resolve(undefined)
       : loadDayEvents(level).catch(() => undefined);
 
-  const cityAndPack = Promise.all([cities.load(level), eventsPromise])
+  const cityAndPack = Promise.all([cities.load(dataId), eventsPromise])
     .then(async ([base, day]) => {
-      const { city, world } = cachedCollisionWorld(base, day?.events ?? []);
-      const resolvedHash = cityHashOf(level);
+      const districtBase = level === SCHOOL_LEVEL_ID ? base : applyDistrict(base, level);
+      const { city, world } = cachedCollisionWorld(districtBase, day?.events ?? []);
+      const resolvedHash = cityHashOf(dataId);
       const pack = await initialPack.then((early) =>
         early && (!resolvedHash || early.cityHash === resolvedHash)
           ? early
-          : loadBakedCityPack(level, quality.name, resolvedHash),
+          : loadBakedCityPack(dataId, quality.name, resolvedHash),
       );
-      return { city, world, pack, day };
+      return { city, world, pack, day, base };
     })
     .catch(() => undefined);
 
@@ -105,7 +111,7 @@ export function prefetchLevel(level: LevelId, kit?: PersonaKit): void {
     .then(([cityInfo, assets, , , vehicleAtlas, packVehicleAtlas]) => {
       scheduleKtx2Release();
       if (!cityInfo) return;
-      const { city, world, pack, day } = cityInfo;
+      const { city, world, pack, day, base } = cityInfo;
       if (kit && day && level !== SCHOOL_LEVEL_ID) {
         whenIdle(() => {
           cachedCoinSites(city, world);
@@ -114,6 +120,7 @@ export function prefetchLevel(level: LevelId, kit?: PersonaKit): void {
             day.day,
             {
               city,
+              visualCity: base,
               world,
               events: day.events,
               assets,
@@ -151,9 +158,9 @@ export function prefetchLevel(level: LevelId, kit?: PersonaKit): void {
         };
         const plan = pack
           ? pack.plan
-          : planLandmarks(city, LONDON_LANDMARKS, surface.surfaceHeight);
+          : planLandmarks(base, LONDON_LANDMARKS, surface.surfaceHeight);
         warmLandmarkGeometries(
-          city,
+          base,
           plan,
           assets.models,
           surface,

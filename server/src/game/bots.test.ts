@@ -1,5 +1,12 @@
 import { readFile } from "node:fs/promises";
-import { TICK_RATE, type DriveInput, type GameEvent, type Vec2 } from "@taxiworld/shared";
+import {
+  TICK_RATE,
+  applyDistrict,
+  type CityData,
+  type DriveInput,
+  type GameEvent,
+  type Vec2,
+} from "@taxiworld/shared";
 import { describe, expect, it, vi } from "vitest";
 import { BotPilot } from "./bots.ts";
 import type { Cab } from "./cab.ts";
@@ -272,8 +279,12 @@ describe("bots", () => {
 
   describe("with a real district", () => {
     it("never drives in circles", async () => {
-      const url = new URL("../../../shared/data/london-westminster.json", import.meta.url);
-      const city = createCityRuntime("london-westminster", JSON.parse(await readFile(url, "utf8")));
+      const url = new URL("../../../shared/data/london.json", import.meta.url);
+      const london = JSON.parse(await readFile(url, "utf8")) as CityData;
+      const city = createCityRuntime(
+        "london-westminster",
+        applyDistrict(london, "london-westminster"),
+      );
       const sim = new Simulation({
         city,
         shifts: { record: () => {} },

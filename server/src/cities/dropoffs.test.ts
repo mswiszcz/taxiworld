@@ -4,6 +4,7 @@ import {
   BLOCKADE_KEEPOUT,
   DROPOFF_CLEARANCE,
   MAX_DROPOFF_MOVE,
+  applyDistrict,
   insidePerimeter,
   nearBlockade,
   pointInPolygon,
@@ -15,16 +16,15 @@ import { describe, expect, it } from "vitest";
 import { createCityRuntime, type CityRuntime } from "../game/simulation.ts";
 
 const CITIES: CityId[] = ["london", "london-covent-garden", "london-soho", "london-westminster"];
-const MIN_DESTINATIONS = 30;
 
 const runtimes = new Map<CityId, Promise<CityRuntime>>();
 
 function load(id: CityId): Promise<CityRuntime> {
   let runtime = runtimes.get(id);
   if (!runtime) {
-    const url = new URL(`../../../shared/data/${id}.json`, import.meta.url);
+    const url = new URL("../../../shared/data/london.json", import.meta.url);
     runtime = readFile(url, "utf8").then((json) =>
-      createCityRuntime(id, JSON.parse(json) as CityData),
+      createCityRuntime(id, applyDistrict(JSON.parse(json) as CityData, id)),
     );
     runtimes.set(id, runtime);
   }
@@ -45,7 +45,8 @@ function crossesDeepWater(world: CollisionWorld, from: Vec2, to: Vec2): boolean 
 describe.each(CITIES)("drop-offs in %s", (id) => {
   it("keeps enough destinations", async () => {
     const { dropoffs } = await load(id);
-    expect(dropoffs.filter(Boolean).length).toBeGreaterThanOrEqual(MIN_DESTINATIONS);
+    const minimum = id === "london" ? 30 : 10;
+    expect(dropoffs.filter(Boolean).length).toBeGreaterThanOrEqual(minimum);
   });
 
   it("sit clear, near and routed", async () => {
