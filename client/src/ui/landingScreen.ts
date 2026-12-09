@@ -35,10 +35,10 @@ import { adBreak } from "./adBreak.ts";
 import { cityCard } from "./cityCard.ts";
 import { el } from "./dom.ts";
 import { errorMessage, garage } from "./garage.ts";
-import { personaEditor } from "./personaEditor.ts";
+import type { PersonaEditor } from "./personaEditor.ts";
 import { personaImage } from "./portrait.ts";
 import { privacyNotice } from "./privacy.ts";
-import { createWheelModal, type WheelModal } from "./wheelModal.ts";
+import type { WheelModal } from "./wheelModal.ts";
 
 export type LandingAction = (
   name: string | undefined,
@@ -176,6 +176,7 @@ export function renderLandingScreen(
   let shopSettled = false;
   let shown = loadout.car;
   let trying: CosmeticLoadout | undefined;
+  let disposed = false;
 
   function showLook(): void {
     const owned = shopState ? shopCosmetics(shopState, shown) : {};
@@ -248,7 +249,8 @@ export function renderLandingScreen(
 
   function carryOut(action: ScreenAction): void {
     if (action.kind === "start") return void start(action.mode);
-    if (action.kind === "persona") return editor.open(parsedPersona(loadout.persona));
+    if (action.kind === "persona")
+      return void loadEditor().then((ed) => ed?.open(parsedPersona(loadout.persona)));
     if (action.kind === "body") loadout.body = action.body;
     else {
       shown = action.car;
@@ -272,33 +274,88 @@ export function renderLandingScreen(
   let wheelModal: WheelModal | undefined;
   let coinBoostShifts = 0;
 
-  const editor = personaEditor({
-    owned: () => new Set(shopState?.owned ?? []),
-    balance: () => (shopSettled ? (shopState?.balance ?? 0) : undefined),
-    guest: !account,
-    buy: async (piece) => {
-      if (session) shop.receive(await buyItem(session.token, piece));
-    },
-    register: register
-      ? () => {
-          editor.close();
-          register();
-        }
-      : undefined,
-    done: (persona) => sync.done(persona),
-    onOpen: (focus) => {
-      shop.setPersonaOpen(true);
-      preview?.showPersona(parsedPersona(loadout.persona));
-      preview?.focus(focus);
-    },
-    onPreview: (draft) => preview?.showPersona(draft),
-    onFocus: (focus) => preview?.focus(focus),
-    onClose: () => {
-      shop.setPersonaOpen(false);
-      preview?.showPersona(parsedPersona(loadout.persona));
-      preview?.focus("whole");
-    },
-  });
+  let editor: PersonaEditor | undefined;
+  let editorLoad: Promise<PersonaEditor | undefined> | undefined;
+  function loadEditor(): Promise<PersonaEditor | undefined> {
+    editorLoad ??= (async () => {
+      const { personaEditor } = await import("./personaEditor.ts");
+      editor = personaEditor({
+        owned: () => new Set(shopState?.owned ?? []),
+        balance: () => (shopSettled ? (shopState?.balance ?? 0) : undefined),
+        guest: !account,
+        buy: async (piece) => {
+          if (session) shop.receive(await buyItem(session.token, piece));
+        },
+        register: register
+          ? () => {
+              editor?.close();
+              register();
+            }
+          : undefined,
+        done: (persona) => sync.done(persona),
+        onOpen: (focus) => {
+          shop.setPersonaOpen(true);
+          preview?.showPersona(parsedPersona(loadout.persona));
+          preview?.focus(focus);
+        },
+        onPreview: (draft) => preview?.showPersona(draft),
+        onFocus: (focus) => preview?.focus(focus),
+        onClose: () => {
+          shop.setPersonaOpen(false);
+          preview?.showPersona(parsedPersona(loadout.persona));
+          preview?.focus("whole");
+        },
+      });
+      if (disposed) return undefined;
+      shop.setPersonaDock(editor.element);
+      return editor;
+    })();
+    return editorLoad;
+  }
+
+  let wheelLoad: Promise<WheelModal | undefined> | undefined;
+  function loadWheelModal(): Promise<WheelModal | undefined> {
+    wheelLoad ??= (async () => {
+      const { createWheelModal } = await import("./wheelModal.ts");
+      const modal = createWheelModal({
+        initialState: wheelState,
+        portalAds,
+        spin: async (mode) => {
+          if (!session) return "unavailable";
+          if (mode === "ad") {
+            if (!portalAds || !(await adBreak(() => platform.rewarded()))) return "unavailable";
+          }
+          try {
+            return await spinWheel(session.token, mode);
+          } catch {
+            return "error";
+          }
+        },
+        onReward: (response) => {
+          shopState = response.shop;
+          shop.receive(response.shop);
+          if (response.reward.kind === "boost") {
+            coinBoostShifts += response.reward.shifts;
+            shop.setPerks({ coinBoostShifts });
+          }
+        },
+        onStateChange: (next) => {
+          wheelState = next;
+          shop.setPerks({ wheelFree: next.freeAvailable });
+        },
+      });
+      if (disposed) {
+        modal.dispose();
+        return undefined;
+      }
+      wheelModal = modal;
+      shop.element.append(modal.dialog);
+      return modal;
+    })();
+    return wheelLoad;
+  }
+
+  const personaDock = el("div", { class: "persona-panel", hidden: true });
   const shop = garage({
     session,
     city: "london",
@@ -320,12 +377,12 @@ export function renderLandingScreen(
     profile: el("div", { class: "home-card-profile" }, personaBox, name.element),
     footer: el("footer", { class: "showroom-footer" }, privacy.button, alertLine),
     preview: previewBox,
-    personaDock: editor.element,
-    onClosePersona: () => editor.close(),
+    personaDock,
+    onClosePersona: () => editor?.close(),
     portalAds,
     onOpenWheel: () => {
-      if (!session || !wheelModal) return;
-      wheelModal.open(wheelState);
+      if (!session) return;
+      void loadWheelModal().then((modal) => modal?.open(wheelState));
     },
     onClaimCoinBoost: async () => {
       if (!session || !portalAds) return undefined;
@@ -361,7 +418,7 @@ export function renderLandingScreen(
       loadout.car = car;
       update();
       if (state) sync.shop(state);
-      editor.refresh();
+      editor?.refresh();
     },
     onTryOn: (cosmetics) => {
       trying = cosmetics;
@@ -374,32 +431,6 @@ export function renderLandingScreen(
     onWheelSpin: (spinning) => preview?.setWheelSpin(spinning),
   });
   if (session && !options.party) {
-    wheelModal = createWheelModal({
-      initialState: wheelState,
-      portalAds,
-      spin: async (mode) => {
-        if (mode === "ad") {
-          if (!portalAds || !(await adBreak(() => platform.rewarded()))) return "unavailable";
-        }
-        try {
-          return await spinWheel(session.token, mode);
-        } catch {
-          return "error";
-        }
-      },
-      onReward: (response) => {
-        shopState = response.shop;
-        shop.receive(response.shop);
-        if (response.reward.kind === "boost") {
-          coinBoostShifts += response.reward.shifts;
-          shop.setPerks({ coinBoostShifts });
-        }
-      },
-      onStateChange: (next) => {
-        wheelState = next;
-        shop.setPerks({ wheelFree: next.freeAvailable });
-      },
-    });
     void Promise.all([
       fetchWheel(session.token).catch(() => undefined),
       fetchPerks(session.token).catch(() => undefined),
@@ -412,9 +443,7 @@ export function renderLandingScreen(
       });
     });
   }
-  shop.element.append(
-    ...[auth?.dialog, privacy.dialog, wheelModal?.dialog].filter((dialog) => dialog !== undefined),
-  );
+  shop.element.append(...[auth?.dialog, privacy.dialog].filter((dialog) => dialog !== undefined));
 
   try {
     preview = new GaragePreview(canvas, options.kit);
@@ -429,6 +458,7 @@ export function renderLandingScreen(
     element: shop.element,
     focus: () => shop.focus(),
     dispose: () => {
+      disposed = true;
       wheelModal?.dispose();
       shop.dispose();
       preview?.dispose();

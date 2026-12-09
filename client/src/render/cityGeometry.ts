@@ -78,6 +78,7 @@ import { streetTrims, type TrimPlacement } from "./buildings/decor/streetTrims.t
 import { balconyPlacements } from "./buildings/decor/balconies.ts";
 import { gableCopings, type Gable } from "./buildings/decor/gables.ts";
 import {
+  BAND,
   CORNICE,
   ledgeLines,
   ledgeColor,
@@ -159,6 +160,7 @@ export const PARAPET_OVERHANG = 0.35;
 export const BASEMENT_SILL = 0.6;
 export const PLINTH_RISE = 0.6;
 const PLINTH_SNAP = 0.02;
+const PLINTH_MERGE_TOLERANCE = 0.03;
 const COPING_OVERHANG = 0.12;
 const COPING_DEPTH = 0.18;
 const COPING_TONE = 1.15;
@@ -253,6 +255,8 @@ export interface CitySurface {
   waterLevel(polygon: readonly Vec2[]): number;
 }
 
+export type ParapetDetail = "full" | "band" | "flat";
+
 export interface CityDetail {
   cornices: boolean;
   ledges: LedgeSet;
@@ -263,6 +267,9 @@ export interface CityDetail {
   roadSpan: number;
   waterfront: WaterfrontStyle;
   trims: boolean;
+  pilasters?: boolean;
+  gableCopings?: boolean;
+  parapet?: ParapetDetail;
 }
 
 export const FULL_DETAIL: CityDetail = {
@@ -275,6 +282,9 @@ export const FULL_DETAIL: CityDetail = {
   roadSpan: ROAD_SPAN,
   waterfront: "full",
   trims: true,
+  pilasters: true,
+  gableCopings: true,
+  parapet: "full",
 };
 
 export interface BuildingDecor {
@@ -392,7 +402,11 @@ export function buildCityGeometry(
         new Waterfront(river, city.bounds, city.roads, surface.surfaceHeight))
       : undefined;
   const groundDecks = new PolygonGrid(groundDeckQuads(spans, surface.surfaceHeight));
-  const { geometry: roads, kerbs, holes: roadHoles } = buildRoads(
+  const {
+    geometry: roads,
+    kerbs,
+    holes: roadHoles,
+  } = buildRoads(
     layout,
     city.roads,
     surface,
@@ -888,9 +902,10 @@ function sliceParts(
     if (ledges) parts.push(ledges);
     drawn("ledge", ledges);
   }
-  const pilasters = slice.undercroft
-    ? undefined
-    : quadGeometry(pilasterQuads(slice, plots.joints, style));
+  const pilasters =
+    slice.undercroft || context.detail.pilasters === false
+      ? undefined
+      : quadGeometry(pilasterQuads(slice, plots.joints, style));
   if (pilasters) parts.push(pilasters);
   drawn("pilaster", pilasters);
   const depth = projectionQuads(slice, style, projections);
@@ -921,7 +936,11 @@ function sliceParts(
       plots,
       dormers,
     },
-    { detail: detail.roofDetail && !low, chimneys: low ? 0 : detail.chimneys },
+    {
+      detail: detail.roofDetail && !low,
+      chimneys: low ? 0 : detail.chimneys,
+      parapet: detail.parapet,
+    },
   );
   parts.push(...line.parapets);
   drawn("parapet", ...line.parapets);
@@ -1135,6 +1154,7 @@ export interface RooflineFrame {
 export interface RoofDress {
   detail: boolean;
   chimneys: number;
+  parapet?: ParapetDetail;
 }
 
 export interface RooflineParts {
@@ -1147,7 +1167,7 @@ export interface RooflineParts {
 
 export function roofline(
   { ring, party, spans, style, start, top, attic, roof: shape, plots, dormers }: RooflineFrame,
-  { detail, chimneys: share }: RoofDress,
+  { detail, chimneys: share, parapet }: RoofDress,
   profile: Profile = CORNICE,
 ): RooflineParts {
   const roof = shape.inner
@@ -1155,13 +1175,24 @@ export function roofline(
     : undefined;
   const band = roof ? { surface: KIND_SURFACE[style.kind], start } : undefined;
   const corniced = attic > 0;
+  const parapetMode = parapet ?? (detail ? "full" : "band");
+  const corniceProfile =
+    parapet === undefined
+      ? detail
+        ? profile
+        : profile.slice(1)
+      : parapetMode === "full"
+        ? profile
+        : parapetMode === "band"
+          ? BAND
+          : BAND.slice(1);
   const cornice = corniced
     ? quadGeometry(
         corniceQuads(
           ring,
           spans,
           top - attic,
-          detail ? profile : profile.slice(1),
+          corniceProfile,
           { color: new Color(style.trim), band },
           plots,
         ),
@@ -1202,6 +1233,63 @@ function setPavement(geometry: BufferGeometry, heightAt: (x: number, y: number) 
     pavement[i] = position.getY(i) - ground - uv.getY(i);
   }
   geometry.setAttribute("pavement", new BufferAttribute(pavement, 1));
+}
+
+interface SlopeColumn {
+  from: number;
+  to: number;
+  top: [number, number];
+}
+
+function mergeSlopeRuns<T extends SlopeColumn>(
+  columns: readonly T[],
+  sameGroup: (a: T, b: T) => boolean,
+): T[] {
+  interface Run {
+    value: T;
+    points: [number, number][];
+  }
+  const runs: Run[] = [];
+  for (const next of columns) {
+    const last = runs.at(-1);
+    const points: [number, number][] = last ? [...last.points, [next.to, next.top[1]]] : [];
+    const collinear =
+      last !== undefined &&
+      Math.abs(last.value.to - next.from) < 1e-6 &&
+      Math.abs(last.value.top[1] - next.top[0]) <= 1e-6 &&
+      sameGroup(last.value, next) &&
+      next.to > last.value.from &&
+      points
+        .slice(1, -1)
+        .every(
+          ([t, h]) =>
+            Math.abs(
+              h -
+                lerp(
+                  points[0]![1],
+                  next.top[1],
+                  (t - last.value.from) / (next.to - last.value.from),
+                ),
+            ) <= PLINTH_MERGE_TOLERANCE,
+        );
+    if (last && collinear) {
+      last.value = {
+        ...last.value,
+        to: next.to,
+        top: [last.value.top[0], next.top[1]],
+      };
+      last.points = points;
+    } else {
+      runs.push({
+        value: { ...next },
+        points: [
+          [next.from, next.top[0]],
+          [next.to, next.top[1]],
+        ],
+      });
+    }
+  }
+  return runs.map(({ value }) => value);
 }
 
 function plinth(
@@ -1273,31 +1361,33 @@ function plinth(
       ];
       return { from, to, windowed, storeys, origin, top };
     });
-    const stones = columns.reduce<{ from: number; to: number; top: [number, number] }[]>(
-      (runs, { from, to, top }) => {
-        const last = runs.at(-1);
-        const level = top[0] === top[1];
-        if (last && level && last.top[0] === last.top[1] && last.top[1] === top[0]) last.to = to;
-        else runs.push({ from, to, top });
-        return runs;
-      },
-      [],
-    );
-    for (const { from, to, top } of stones)
+    for (const { from, to, top } of mergeSlopeRuns(columns, () => true))
       face([from, to], [bottom, bottom], top, grid, stone, PLAIN, WALL_SURFACE.stone);
-    for (const { from, to, windowed, storeys, origin, top } of columns) {
+    for (const { from, to, origin, top } of mergeSlopeRuns(
+      columns.filter(({ top, origin }) => !(top[0] >= origin - 1e-6 && top[1] >= origin - 1e-6)),
+      (a, b) => Math.abs(a.origin - b.origin) < 1e-6,
+    )) {
       const level: [number, number] = [origin, origin];
       face([from, to], top, level, grid, wallColor, PLAIN, wall);
-      if (storeys > 0)
-        face(
-          [from, to],
-          level,
-          [start, start],
-          { origin, storey, rows: storeys },
-          wallColor,
-          windowed ? [style.windows, NO_ATLAS] : PLAIN,
-          wall,
-        );
+    }
+    for (const { from, to, windowed, storeys, origin } of mergeSlopeRuns(
+      columns
+        .filter(({ storeys }) => storeys > 0)
+        .map((column) => ({ ...column, top: [start, start] as [number, number] })),
+      (a, b) =>
+        Math.abs(a.origin - b.origin) < 1e-6 &&
+        a.storeys === b.storeys &&
+        a.windowed === b.windowed,
+    )) {
+      face(
+        [from, to],
+        [origin, origin],
+        [start, start],
+        { origin, storey, rows: storeys },
+        wallColor,
+        windowed ? [style.windows, NO_ATLAS] : PLAIN,
+        wall,
+      );
     }
   });
   const geometry = quadGeometry(quads);
@@ -1683,7 +1773,10 @@ function buildBuildingChunks(
     );
     runs.set(index, drawing.recent);
     trims.push(...drawing.trims);
-    const copings = gableCopings(slice, drawing.gables, exposed.get(slice.id)!, env.slices);
+    const copings =
+      context.detail.gableCopings === false
+        ? []
+        : gableCopings(slice, drawing.gables, exposed.get(slice.id)!, env.slices);
     for (const geometry of copings)
       record?.(index, { kind: "gableCoping", geometry, slice: outline });
     drawing.parts.push(...copings);
@@ -2822,7 +2915,9 @@ function simplifyKerbChain(
   return out;
 }
 
-function buildAsphaltContains(geometry: BufferGeometry | undefined): (x: number, y: number) => boolean {
+function buildAsphaltContains(
+  geometry: BufferGeometry | undefined,
+): (x: number, y: number) => boolean {
   if (!geometry) return () => false;
   const pos = geometry.getAttribute("position");
   const surf = geometry.getAttribute("surface");
@@ -2998,10 +3093,10 @@ function buildRoads(
   const onBound = (x: number, y: number): boolean =>
     Boolean(
       bounds &&
-        (x <= bounds.minX + 0.25 ||
-          x >= bounds.maxX - 0.25 ||
-          y <= bounds.minY + 0.25 ||
-          y >= bounds.maxY - 0.25),
+      (x <= bounds.minX + 0.25 ||
+        x >= bounds.maxX - 0.25 ||
+        y <= bounds.minY + 0.25 ||
+        y >= bounds.maxY - 0.25),
     );
 
   const pieces: Vec2[][] = [];
@@ -3109,7 +3204,12 @@ function buildRoads(
   };
 
   for (const chain of stitchKerbRuns(kerbRuns)) {
-    const simplified = simplifyKerbChain(chain.points, chain.closed, surface.surfaceHeight, isClear);
+    const simplified = simplifyKerbChain(
+      chain.points,
+      chain.closed,
+      surface.surfaceHeight,
+      isClear,
+    );
     kerbBuilder.addSharpKerb(
       simplified,
       chain.closed,
@@ -3606,7 +3706,8 @@ function buildBridges(
           const adj = isStart ? stations[1]! : stations.at(-2)!;
           const adjMid = midpoint(adj.left, adj.right);
           const stationStep = Math.hypot(adjMid[0] - bankMid[0], adjMid[1] - bankMid[1]);
-          const bankHalfTotal = Math.hypot(bank.right[0] - bank.left[0], bank.right[1] - bank.left[1]) * 0.5;
+          const bankHalfTotal =
+            Math.hypot(bank.right[0] - bank.left[0], bank.right[1] - bank.left[1]) * 0.5;
           if (bankHalfTotal * (sinHalf / cosHalf) < stationStep * 0.85) {
             const miterHalfTotal = bankHalfTotal / cosHalf;
             const miterHalfRoad = (bankHalfTotal - BRIDGE.footway) / cosHalf;

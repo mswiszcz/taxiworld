@@ -42,13 +42,13 @@ export const SHADOW_EXTENT: Record<QualityProfile["name"], number> = {
 const SHADOW_LEAD = 25;
 const SUN_DISTANCE = 200;
 const WARM_TIMEOUT_MS = 5000;
-const ENVIRONMENT_INTENSITY = 0.12;
+const ENVIRONMENT_INTENSITY = 0.17;
 const SKY_RADIUS = 950;
 const SKY_INSIDE_FAR = 50;
 const SKY_RENDER_ORDER = Number.MAX_SAFE_INTEGER;
 const SKY_SEGMENTS = { around: 64, up: 32 } as const;
-const SUN = { color: "#FFE0B8", intensity: 3.25 } as const;
-const FILL = { sky: "#C6DCFF", ground: "#A698A8", intensity: 2.25 } as const;
+const SUN = { color: "#FFE2B6", intensity: 3.5 } as const;
+const FILL = { sky: "#B8D6FF", ground: "#8480A0", intensity: 1.95 } as const;
 const TARGET_FRAME_MS: Record<QualityProfile["name"], number> = {
   desktop: 16.7,
   phone: 33.3,

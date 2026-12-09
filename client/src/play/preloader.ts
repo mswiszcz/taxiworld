@@ -5,6 +5,7 @@ import {
   isDistrict,
   levelDataId,
   type CityEventsResponse,
+  type CarId,
   type CityId,
   type LevelId,
 } from "@taxiworld/shared";
@@ -62,7 +63,7 @@ export function loadDayEvents(city: CityId, day?: string): Promise<CityEventsRes
  * Silently warms city JSON, pre-baked binary pack, daily events, CollisionWorld,
  * KTX2 textures, models, baked geometries, and a standby LevelScene while idle in Garage/lobby.
  */
-export function prefetchLevel(level: LevelId, kit?: PersonaKit): void {
+export function prefetchLevel(level: LevelId, kit?: PersonaKit, car?: CarId): void {
   const dressed = level !== SCHOOL_LEVEL_ID;
   const quality = selectQuality(deviceTraits());
   const maxTextureSize = probeMaxTextureSize() ?? Infinity;
@@ -89,7 +90,7 @@ export function prefetchLevel(level: LevelId, kit?: PersonaKit): void {
     .catch(() => undefined);
 
   const assetsPromise = cachedCityAssets(quality, maxTextureSize, dressed);
-  const libraryPromise = loadLibrary(quality).then(() => {
+  const libraryPromise = loadLibrary(quality, car ? [car] : undefined).then(() => {
     warmFigureGeometries();
     warmTrafficGeometries();
   });

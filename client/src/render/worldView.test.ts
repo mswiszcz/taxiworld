@@ -29,8 +29,9 @@ import { FIGURE_SCALE, PEOPLE_LIMIT } from "./crowd.ts";
 import { LEAP_MAX, LEAP_MIN, LEAP_SECONDS } from "./crowdMood.ts";
 import { kerbside } from "./kerbside.ts";
 import { crowdMaterial } from "./models/crowdMaterial.ts";
-import { modelNode } from "./models/library.ts";
+import { isModelLoaded, loadModelFile, modelNode } from "./models/library.ts";
 import { trafficLook } from "./models/traffic.ts";
+import { carModel } from "./models/testModels.ts";
 import { FIXTURE_WHEELS, fixtureTrafficNode } from "./models/testTraffic.ts";
 import { FIXTURE_ATLAS, fixtureKit } from "./persona/testKit.ts";
 import { PROP_BODIES, PropGrid } from "./propHits.ts";
@@ -43,6 +44,8 @@ import { WorldView, type CabPose, type WorldViewFrame } from "./worldView.ts";
 vi.mock(import("./models/library.ts"), async (original) => ({
   ...(await original()),
   modelNode: vi.fn(),
+  isModelLoaded: vi.fn(() => false),
+  loadModelFile: vi.fn(() => Promise.resolve()),
 }));
 
 const ROADS: Road[] = [
@@ -1179,5 +1182,70 @@ describe("WorldView leash owners", () => {
       world.update(frame({ own: cab }));
       expect(world.leashOwners).toEqual([]);
     });
+  });
+});
+
+describe("WorldView remote car models", () => {
+  const remote = { ...cab, net: 2, car: "limo" as const };
+
+  function cabMeshes(world: WorldView): InstancedMesh[] {
+    const meshes: InstancedMesh[] = [];
+    world.root.traverse((object) => {
+      if (
+        object instanceof InstancedMesh &&
+        object.visible &&
+        object.castShadow &&
+        object.count > 0
+      )
+        meshes.push(object);
+    });
+    return meshes;
+  }
+
+  afterEach(() => {
+    vi.mocked(modelNode).mockReset();
+    vi.mocked(isModelLoaded).mockImplementation(() => false);
+    vi.mocked(loadModelFile).mockImplementation(() => Promise.resolve());
+  });
+
+  it("rebuilds a remote cab from its model once loaded", async () => {
+    const model = await carModel("limo");
+    let loaded = false;
+    let resolveLoad: (() => void) | undefined;
+    vi.mocked(isModelLoaded).mockImplementation(() => loaded);
+    vi.mocked(loadModelFile).mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveLoad = resolve;
+        }),
+    );
+    vi.mocked(modelNode).mockImplementation((file) =>
+      file === "limo" && loaded ? model : undefined,
+    );
+    vi.mocked(loadModelFile).mockClear();
+
+    const world = view();
+    world.update(frame({ remotes: [remote] }));
+    expect(vi.mocked(loadModelFile)).toHaveBeenCalledOnce();
+    expect(vi.mocked(loadModelFile)).toHaveBeenCalledWith("limo");
+    expect(world.drawnCabs).toBe(1);
+    const standIn = cabMeshes(world);
+    expect(standIn.length).toBeGreaterThan(0);
+    const standInGeometry = standIn[0]!.geometry;
+    standInGeometry.computeBoundingBox();
+    expect(standInGeometry.boundingBox!.max.x - standInGeometry.boundingBox!.min.x).toBeCloseTo(4);
+
+    loaded = true;
+    resolveLoad!();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    world.update(frame({ time: 2, remotes: [remote] }));
+    expect(world.drawnCabs).toBe(1);
+    const rebuilt = cabMeshes(world);
+    expect(rebuilt.length).toBeGreaterThan(0);
+    expect(rebuilt).not.toContain(standIn[0]);
+    expect(rebuilt[0]!.geometry).not.toBe(standInGeometry);
+    for (const mesh of standIn) expect(mesh.parent).toBeNull();
   });
 });

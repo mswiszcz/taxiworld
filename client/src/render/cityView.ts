@@ -164,6 +164,7 @@ export async function loadCityAssets(
   options: { dressed?: boolean } = {},
 ): Promise<CityAssets> {
   const modelList = options.dressed === false ? SCHOOL_MODELS : CITY_MODELS;
+  const wallReliefPromise = quality.name === "low" ? null : loadSurfacePack("wallrelief", quality);
   const [
     entries,
     propAtlas,
@@ -172,7 +173,6 @@ export async function loadCityAssets(
     decalAtlas,
     facadeMaps,
     wallSurfaces,
-    wallRelief,
     wallDetail,
     roofSurfaces,
     groundSurfaces,
@@ -185,12 +185,12 @@ export async function loadCityAssets(
     loadDecalAtlas(quality),
     loadFacadeMaps(quality, maxTextureSize),
     loadSurfacePack("walls", quality),
-    loadSurfacePack("wallrelief", quality),
     loadSurfacePack("walldetail", quality),
     loadSurfacePack("roofs", quality),
     loadSurfacePack("ground", quality),
     loadSky(quality),
   ]);
+  const wallRelief = (await wallReliefPromise) ?? wallSurfaces;
   return {
     models: new Map(entries),
     propAtlas,

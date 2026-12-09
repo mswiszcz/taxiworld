@@ -50,7 +50,8 @@ describe("loadCityAssets", () => {
         selectQuality({ coarsePointer: true, memoryGb: 2, cores: 8 }),
         Infinity,
       );
-      expect(assets.wallRelief.name).toBe("/textures/surface/wallrelief-256.ktx2");
+      expect(assets.wallRelief.name).toBe("/textures/surface/walls-256.ktx2");
+      expect(vi.mocked(loadKtx2)).not.toHaveBeenCalledWith("/textures/surface/wallrelief-256.ktx2");
       expect(assets.wallDetail.name).toBe("/textures/surface/walldetail-256.ktx2");
     });
   });

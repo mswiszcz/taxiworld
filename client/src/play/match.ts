@@ -351,9 +351,9 @@ export class Match {
         standbyHit = takeStandbyLevelScene(this.setup.city, loaded.day);
         level = standbyHit
           ? standbyHit.level
-          : await loadLevel(this.setup.city, loading, this.place, dayEvents);
+          : await loadLevel(this.setup.city, loading, this.place, dayEvents, this.loadout.car);
       } else {
-        level = await loadLevel(this.setup.city, loading, this.place, dayEvents);
+        level = await loadLevel(this.setup.city, loading, this.place, dayEvents, this.loadout.car);
         loaded = await dayEvents;
       }
     } catch (error) {

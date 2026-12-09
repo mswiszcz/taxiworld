@@ -115,8 +115,9 @@ describe("SpeedTrails", () => {
       drive(trails, { reach: 10, seconds: 2 });
       const head = colourAt(trails, 0, 0);
       const tail = colourAt(trails, 0, POINTS - 1);
-      expect(head.r).toBeGreaterThan(tail.r);
-      expect(tail.b).toBeGreaterThan(tail.r);
+      expect(head.b).toBeGreaterThan(tail.b);
+      expect(head.g).toBeGreaterThan(tail.g);
+      expect(tail.r).toBeGreaterThan(tail.g);
     });
 
     it("interpolates the tail tip smoothly across small reach changes", () => {

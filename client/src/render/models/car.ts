@@ -57,9 +57,9 @@ const MAX_WHEEL_ANGLE = 0.5;
 const STEERING_TURN = 1.2;
 const STEER_RATE = 10;
 const BRAKE_GLOW = 3;
-const BRAKE_IDLE = 0.85;
+const BRAKE_IDLE = 0.95;
 const HEADLIGHT_GLOW = 2.4;
-const SIGN_GLOW = 0.85;
+const SIGN_GLOW = 1.05;
 const DEFAULT_WHEEL_RADIUS = 0.4;
 
 // UV1 horizontal span in world metres (car length + 2 * DECAL_PAD 0.15m) so checker squares stay 1:1.
@@ -102,7 +102,7 @@ const FINISHES: Record<
   PaintFinish,
   { roughness: number; metalness: number; sheen: number; env: number }
 > = {
-  gloss: { roughness: 0.37, metalness: 0.12, sheen: 0, env: REFLECTION.paint },
+  gloss: { roughness: 0.31, metalness: 0.16, sheen: 0, env: REFLECTION.paint },
   metallic: { roughness: 0.3, metalness: 0.55, sheen: 0, env: REFLECTION.paint },
   pearl: { roughness: 0.24, metalness: 0.3, sheen: 0.08, env: REFLECTION.paint },
   matte: { roughness: 0.85, metalness: 0, sheen: 0, env: REFLECTION.paint },
@@ -158,7 +158,7 @@ export function glassMaterial(tint: string | undefined): MeshStandardMaterial {
       }
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <emissivemap_fragment>",
-        "#include <emissivemap_fragment>\nvec3 glassEye = normalize(vViewPosition); float glassFresnel = pow(1.0 - abs(dot(normalize(normal), glassEye)), 2.5); totalEmissiveRadiance += vec3(0.45, 0.72, 1.0) * glassFresnel * 0.45;",
+        "#include <emissivemap_fragment>\nvec3 glassEye = normalize(vViewPosition); float glassFresnel = pow(1.0 - abs(dot(normalize(normal), glassEye)), 2.5); totalEmissiveRadiance += vec3(0.45, 0.72, 1.0) * glassFresnel * 0.58;",
       );
     };
     return material;

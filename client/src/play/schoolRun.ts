@@ -131,7 +131,7 @@ export class SchoolRun {
     let ride: SchoolCab;
     try {
       [level, ride] = await Promise.all([
-        loadLevel(SCHOOL_LEVEL_ID, loading, PLACE),
+        loadLevel(SCHOOL_LEVEL_ID, loading, PLACE, undefined, this.setup.loadout.car),
         this.setup.cab,
       ]);
     } catch (error) {

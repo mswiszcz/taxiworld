@@ -10,6 +10,7 @@ import {
   type CityEvent,
   type CityEventsResponse,
   SCHOOL_LEVEL_ID,
+  type CarId,
   type LevelId,
 } from "@taxiworld/shared";
 import { cityHashOf } from "../app/api.ts";
@@ -163,6 +164,7 @@ export async function loadLevel(
   loading: LoadingScreen,
   place: string,
   dayEvents?: Promise<CityEventsResponse>,
+  car?: CarId,
 ): Promise<LoadedLevel> {
   const t0 = performance.now();
   const dressed = level !== SCHOOL_LEVEL_ID;
@@ -205,7 +207,7 @@ export async function loadLevel(
       timeTask(
         track(
           Promise.all([
-            loadLibrary(quality),
+            loadLibrary(quality, car ? [car] : undefined),
             loadFacadeTiles(quality.facadeTile),
             cachedVehicleAtlas(quality),
             loadPackAtlas("vehicles", quality),

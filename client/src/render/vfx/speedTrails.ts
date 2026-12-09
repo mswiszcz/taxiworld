@@ -23,7 +23,7 @@ const FADE_SPAN = 1.5;
 const RIPPLE = { amount: 0.2, speed: 30, spread: 0.9 } as const;
 const MIN_LENGTH = 0.01;
 const HEX = /^#[0-9a-f]{6}$/i;
-const BOOST_STOPS = ["#e8ffff", "#2fd0ff", "#1f6bff"].map((hex) => new Color(hex));
+const BOOST_STOPS = ["#fff9d6", "#ffbe2e", "#ff5e1a"].map((hex) => new Color(hex));
 const FAST_STOPS = ["#ffffff", "#9ef0ff"].map((hex) => new Color(hex));
 const WHITE = new Color(1, 1, 1);
 const UP = new Vector3(0, 1, 0);

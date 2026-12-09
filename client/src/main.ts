@@ -57,9 +57,7 @@ import {
 import { prefetchLevel } from "./play/preloader.ts";
 import { LessonSaver } from "./play/lessonSaver.ts";
 import { Match } from "./play/match.ts";
-import { PartyStage } from "./play/partyHost.ts";
-import { PartySession } from "./play/partySession.ts";
-import { SchoolRun } from "./play/schoolRun.ts";
+
 import { initPlatform, platform } from "./platform/index.ts";
 import { personaBadge } from "./render/persona/badge.ts";
 import { createPersonaKit } from "./render/persona/kit.ts";
@@ -68,7 +66,7 @@ import { el } from "./ui/dom.ts";
 import { createMuteButton } from "./ui/muteButton.ts";
 import { renderLandingScreen } from "./ui/landingScreen.ts";
 import { LoadingScreen } from "./ui/loadingScreen.ts";
-import { renderSchoolScreen, type SchoolScreen } from "./ui/schoolScreen.ts";
+import type { SchoolScreen } from "./ui/schoolScreen.ts";
 
 const app = document.querySelector<HTMLElement>("#app")!;
 const pathRouting = import.meta.env.VITE_PLATFORM !== "poki";
@@ -215,7 +213,7 @@ function showLanding(notice?: string): void {
 }
 
 function schedulePrefetch(): void {
-  const run = () => prefetchLevel("london", kit);
+  const run = () => prefetchLevel("london", kit, loadLoadout().car);
   if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 200 });
   else setTimeout(run, 50);
 }
@@ -310,7 +308,18 @@ async function portalJoinSession(): Promise<Session | undefined> {
   }
 }
 
-function joinParty(code: string, ws: string, session: Session, loadout: Loadout): void {
+async function joinParty(
+  code: string,
+  ws: string,
+  session: Session,
+  loadout: Loadout,
+): Promise<void> {
+  const entryGeneration = generation;
+  const [{ PartyStage }, { PartySession }] = await Promise.all([
+    import("./play/partyHost.ts"),
+    import("./play/partySession.ts"),
+  ]);
+  if (entryGeneration !== generation) return;
   savePartyCode(code);
   const stage = new PartyStage(code);
   const url = gameSocketUrl(ws);
@@ -323,7 +332,7 @@ function joinParty(code: string, ws: string, session: Session, loadout: Loadout)
     resetCar();
     goHome(message);
   };
-  const party: PartySession = new PartySession({
+  const party: InstanceType<typeof PartySession> = new PartySession({
     code,
     link: platform.inviteLink(code),
     session,
@@ -359,7 +368,7 @@ function joinParty(code: string, ws: string, session: Session, loadout: Loadout)
         },
       };
     },
-    prefetch: (map) => prefetchLevel(map, kit),
+    prefetch: (map) => prefetchLevel(map, kit, loadout.car),
     copy: async (text) => navigator.clipboard.writeText(text),
     badge: (persona) => personaBadge(parsedPersona(persona), PARTY_BADGE_PIXELS, kit),
     now: Date.now,
@@ -477,8 +486,11 @@ function openSchool(session: Session, loadout: Loadout, renewed = false): void {
 
   const shop: Promise<ShopState | undefined> = fetchShop(session.token).catch(() => undefined);
 
-  const runLesson = (id: LessonId) => {
+  const runLesson = async (id: LessonId) => {
     if (!showing()) return;
+    const runGeneration = generation;
+    const { SchoolRun } = await import("./play/schoolRun.ts");
+    if (runGeneration !== generation || !showing()) return;
     const container = el("div", { class: "match" });
     const run = new SchoolRun(
       container,
@@ -503,14 +515,17 @@ function openSchool(session: Session, loadout: Loadout, renewed = false): void {
     void run.start();
   };
 
-  function showScreen(): void {
+  async function showScreen(): Promise<void> {
+    const calledAtGeneration = generation;
+    const { renderSchoolScreen } = await import("./ui/schoolScreen.ts");
+    if (calledAtGeneration !== generation) return;
     screen = renderSchoolScreen(stars, { drive: runLesson, back: () => goHome() });
     mount(screen.element, "menu");
     screenGeneration = generation;
     schoolGeneration = generation;
   }
 
-  showScreen();
+  void showScreen();
   fetchSchool(session.token).then(
     (state) => {
       stars ??= state.stars;

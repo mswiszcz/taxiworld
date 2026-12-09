@@ -120,6 +120,7 @@ export interface Garage {
   focus(): void;
   home(): void;
   setPersonaOpen(open: boolean): void;
+  setPersonaDock(element: HTMLElement): void;
   starting(on: boolean): void;
   dispose(): void;
 }
@@ -424,6 +425,7 @@ export function garage(options: GarageOptions): Garage {
     el("div", { class: "showroom-foot" }, back, options.footer, hints),
   );
 
+  let personaDockEl = options.personaDock;
   const regions = [
     top,
     cta,
@@ -815,7 +817,7 @@ export function garage(options: GarageOptions): Garage {
       if (cell) {
         const posX = vinylAtlas.cols > 1 ? (cell.col / (vinylAtlas.cols - 1)) * 100 : 0;
         const posY = vinylAtlas.rows > 1 ? (cell.row / (vinylAtlas.rows - 1)) * 100 : 0;
-        const url = `url(${import.meta.env.BASE_URL}vinyls/vinyl_atlas.png)`;
+        const url = `url(${import.meta.env.BASE_URL}vinyls/vinyl_atlas.webp)`;
         return el(
           "span",
           { class: "garage-swatch garage-swatch-wrap" },
@@ -1273,6 +1275,18 @@ export function garage(options: GarageOptions): Garage {
     home() {
       menu = { ...menu, level: "home", entry: "drive" };
       render();
+    },
+    setPersonaDock(element) {
+      if (personaDockEl === element) return;
+      const previous = personaDockEl;
+      personaDockEl = element;
+      const index = previous ? regions.indexOf(previous) : -1;
+      if (index >= 0) regions[index] = element;
+      else regions.push(element);
+      if (previous?.isConnected) previous.replaceWith(element);
+      if (previous) resizes.unobserve(previous);
+      resizes.observe(element);
+      scheduleMeasure();
     },
     setPersonaOpen(open) {
       personaOpen = open;

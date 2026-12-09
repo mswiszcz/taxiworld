@@ -8,7 +8,7 @@ Inputs:
   tools/art/source/garage_posters/*.png (poster_tuning.png, poster_speed.png)
 
 Outputs:
-  client/public/vinyls/vinyl_atlas.png  (2048x2048 RGBA: white RGB + clean anti-aliased alpha)
+  client/public/vinyls/vinyl_atlas.webp (2048x2048 RGBA: white RGB + clean anti-aliased alpha)
   shared/src/vinylAtlas.json            (grid coordinates for client & UI)
   tools/art/source/garage_posters.png   (1024x1024 RGB side-by-side poster atlas)
   client/public/textures/garage_posters-{1024,512}.ktx2
@@ -22,7 +22,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 VINYL_DIR = os.path.join(ROOT, "tools", "art", "source", "vinyls")
 POSTER_DIR = os.path.join(ROOT, "tools", "art", "source", "garage_posters")
-ATLAS_OUT = os.path.join(ROOT, "client", "public", "vinyls", "vinyl_atlas.png")
+ATLAS_OUT = os.path.join(ROOT, "client", "public", "vinyls", "vinyl_atlas.webp")
 JSON_OUT = os.path.join(ROOT, "shared", "src", "vinylAtlas.json")
 POSTER_PNG = os.path.join(ROOT, "tools", "art", "source", "garage_posters.png")
 TEX_DIR = os.path.join(ROOT, "client", "public", "textures")
@@ -115,7 +115,7 @@ def build_vinyls() -> None:
                 f"{CELL_W}x{CELL_H}+0+0",
                 "-background",
                 "none",
-                f"PNG32:{ATLAS_OUT}",
+                f"WEBP:{ATLAS_OUT}",
             ],
             check=True,
         )

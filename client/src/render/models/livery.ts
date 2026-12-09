@@ -132,7 +132,7 @@ export function loadVinylAtlas(): HTMLImageElement | undefined {
     image.onerror = () => {
       atlasLoading = false;
     };
-    image.src = `${import.meta.env.BASE_URL}vinyls/vinyl_atlas.png`;
+    image.src = `${import.meta.env.BASE_URL}vinyls/vinyl_atlas.webp`;
   }
   return undefined;
 }

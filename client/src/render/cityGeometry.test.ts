@@ -1325,6 +1325,80 @@ describe("buildCityGeometry", () => {
       expect(surfacesWhere(building("brick"), plinth)).toEqual([WALL_SURFACE.stone]);
     });
 
+    describe("with merged plinth runs", () => {
+      const stoneTrisOf = (surface: CitySurface, footprint = square(0, 0, 60)) => {
+        const city = cityOf({ height: 20, base: 0, footprint });
+        const pieces = drawCity(city, surface, bare).pieces.filter(
+          (piece) => piece.kind === "plinth",
+        );
+        let tris = 0;
+        for (const { geometry } of pieces) {
+          const kinds = geometry.getAttribute("wallSurface");
+          const count = geometry.getAttribute("position").count;
+          const at = (i: number) => (geometry.index ? geometry.index.getX(i) : i);
+          for (let i = 0; i < count; i += 3) if (kinds.getX(at(i)) === WALL_SURFACE.stone) tris++;
+        }
+        return tris;
+      };
+
+      it("merges a flat multi-bay plinth into one quad per edge", () => {
+        expect(stoneTrisOf(flat)).toBeGreaterThan(0);
+        expect(stoneTrisOf(flat)).toBeLessThanOrEqual(8);
+      });
+
+      it("merges a constant-slope multi-bay plinth cleanly", () => {
+        const gentle: CitySurface = { ...flat, surfaceHeight: (x) => x * 0.03 };
+        expect(stoneTrisOf(gentle, square(0, 0, 60))).toBeGreaterThan(0);
+        expect(stoneTrisOf(gentle, square(0, 0, 60))).toBeLessThanOrEqual(16);
+      });
+
+      it("keeps stone and basement windows on a steep slope", () => {
+        const steep: CitySurface = { ...flat, surfaceHeight: (x) => x * 0.3 };
+        const city = cityOf({ height: 20, base: 0, footprint: square(0, 0, 20) });
+        const pieces = drawCity(city, steep, bare).pieces.filter(
+          (piece) => piece.kind === "plinth",
+        );
+        const all = pieces.flatMap(({ geometry }) => vertices(geometry));
+        const kinds = pieces.flatMap(({ geometry }) =>
+          Array.from({ length: geometry.getAttribute("position").count }, (_, i) =>
+            geometry.getAttribute("wallSurface").getX(i),
+          ),
+        );
+        expect(kinds).toContain(WALL_SURFACE.stone);
+        const windows = pieces.flatMap(({ geometry }) =>
+          vertices(geometry).filter((_, i) => geometry.getAttribute("facade").getX(i) >= 0),
+        );
+        expect(windows.length).toBeGreaterThan(0);
+        for (const [x, y] of windows)
+          expect(y).toBeGreaterThanOrEqual(x * 0.3 + BASEMENT_SILL - 1e-3);
+        expect(all.length).toBeGreaterThan(0);
+      });
+    });
+
+    describe("with parapet detail modes", () => {
+      const parapetStats = (parapet: "full" | "band" | "flat") => {
+        const city = cityOf({ height: 15, base: 0, footprint: square(0, 0, 20) });
+        const pieces = drawCity(city, flat, {
+          detail: { ...FULL_DETAIL, parapet },
+        }).pieces.filter((piece) => piece.kind === "parapet");
+        const tris = pieces.reduce((sum, { geometry }) => sum + triangles(geometry), 0);
+        const top = Math.max(
+          ...pieces.flatMap(({ geometry }) => vertices(geometry).map(([, y]) => y)),
+        );
+        return { tris, top };
+      };
+
+      it("draws band and flat parapets with fewer triangles at the same top", () => {
+        const full = parapetStats("full");
+        const band = parapetStats("band");
+        const flatParapet = parapetStats("flat");
+        expect(full.tris).toBeGreaterThan(band.tris);
+        expect(band.tris).toBeGreaterThan(flatParapet.tris);
+        expect(band.top).toBeCloseTo(full.top, 9);
+        expect(flatParapet.top).toBeCloseTo(full.top, 9);
+      });
+    });
+
     describe("with a flat roof", () => {
       const deckOf = (geometry: BufferGeometry) => {
         const up = faces(geometry).filter(({ normal }) => normal.y > 0.99);

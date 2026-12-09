@@ -8,7 +8,7 @@ const GROUND_TILE_METRES = 4;
 const PATCH_METRES = 37;
 const SURFACE_PACK_MAX = 512;
 const STRENGTH = { asphalt: 0.22, slab: 0.44, plaza: 0.42, grass: 0.32, patch: 0.34, paving: 0.26 };
-const PAVING_WARMTH = 0.03;
+const PAVING_WARMTH = 0.055;
 const RELIEF_STRENGTH = 0.14;
 const RELIEF_NEAR = 12;
 const RELIEF_FAR = 45;
@@ -180,7 +180,7 @@ export function applyGroundDetail(
       .replace(
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
-        roughnessFactor = clamp(roughnessFactor - detail * 0.22 * vSurface.x - detail * 0.10 * (vSurface.y + vSurface.z), 0.55, 1.0);`,
+        roughnessFactor = clamp(roughnessFactor - detail * 0.24 * vSurface.x - detail * 0.10 * (vSurface.y + vSurface.z) - 0.10 * vSurface.x, 0.45, 1.0);`,
       )
       .replace(
         "#include <normal_fragment_maps>",

@@ -41,7 +41,7 @@ const SURFACES = Object.entries(SURFACE_TEXTURE)
   }))
   .sort((a, b) => a.id - b.id);
 const TONE = { metres: 16, hue: 0.15, value: 0.09 };
-const GRADIENT = { metres: 24, lift: 0.1 };
+const GRADIENT = { metres: 24, lift: 0.14 };
 const WALL_RELIEF = { texels: [1, 4], range: [20, 45] } as const;
 const ATLAS_MIP_BIAS = 1.25;
 const ROOF_RELIEF_FADE = [10, 40] as const;
@@ -553,8 +553,8 @@ export function facadeMaterial(
           vec3 bounce = inverseTransformDirection(reflect(-eye, normal), viewMatrix);
           float facing = 1.0 - abs(dot(normal, eye));
           float fresnel = 0.12 + 0.6 * facing * facing * facing;
-          vec3 sky = mix(vec3(0.34, 0.69, 1.0), vec3(0.03, 0.25, 1.0), clamp(bounce.y, 0.0, 1.0));
-          totalEmissiveRadiance += sky * fresnel * glassMask * 0.45;
+          vec3 sky = mix(vec3(0.42, 0.76, 1.0), vec3(0.06, 0.30, 1.0), clamp(bounce.y, 0.0, 1.0));
+          totalEmissiveRadiance += sky * fresnel * glassMask * 0.56;
         }`,
       )
       .replace(

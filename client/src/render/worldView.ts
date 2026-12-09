@@ -88,6 +88,7 @@ import { BusAdLayer, deckerBusMatrix } from "./busAds.ts";
 import { TrafficBrakes } from "./trafficBrake.ts";
 import { DOUBLE_DECKER_SCALE } from "./cabSize.ts";
 import { buildCar, glassMaterial, takeGlass } from "./models/car.ts";
+import { isModelLoaded, loadModelFile } from "./models/library.ts";
 import { applySharedStaticShadow } from "./staticShadow.ts";
 import { busGeometry, glowGeometry } from "./models/effects.ts";
 import {
@@ -378,6 +379,8 @@ export class WorldView {
   private readonly tilts = new Map<number, TiltFollower>();
   private sampleAbove = 0;
   private readonly groundBelow: HeightAt = (x, y) => this.ground.height(x, y, this.sampleAbove);
+  private readonly pendingCars = new Set<CarId>();
+  private readonly standInCars = new Set<CarId>();
   private readonly cabAxles = new Map<CarId, Axles>();
   private readonly cabSeats = new Map<CarId, Matrix4[]>();
   private readonly driverSeats = new Map<CarId, Matrix4>();
@@ -590,6 +593,8 @@ export class WorldView {
 
   dispose(): void {
     for (const layer of this.layers) layer.dispose();
+    this.pendingCars.clear();
+    this.standInCars.clear();
     this.disposed = true;
     for (const batch of this.cabBatches.values()) disposeBatch(batch);
     this.cabBatches.clear();
@@ -803,7 +808,41 @@ export class WorldView {
     }
   }
 
+  private ensureCarModel(car: CarId): void {
+    if (isModelLoaded(car)) return;
+    this.standInCars.add(car);
+    if (this.pendingCars.has(car)) return;
+    this.pendingCars.add(car);
+    void loadModelFile(car).then(() => {
+      this.pendingCars.delete(car);
+      if (this.disposed) return;
+      if (isModelLoaded(car) && this.standInCars.delete(car)) this.invalidateCar(car);
+    });
+  }
+
+  private invalidateCar(car: CarId): void {
+    for (const [key, batch] of [...this.cabBatches]) {
+      if (!key.startsWith(`${car}:`)) continue;
+      disposeBatch(batch);
+      this.cabBatches.delete(key);
+      this.batchSeen.delete(key);
+      this.idleBakes.delete(key);
+    }
+    for (const [key, layer] of [...this.cabGlass]) {
+      if (!key.startsWith(`${car}|`)) continue;
+      layer.dispose();
+      this.cabGlass.delete(key);
+    }
+    this.glassShapes.get(car)?.dispose();
+    this.glassShapes.delete(car);
+    this.cabLamps.delete(car);
+    this.cabAxles.delete(car);
+    this.cabSeats.delete(car);
+    this.driverSeats.delete(car);
+  }
+
   private cabBatch(car: CarId, tier: CabTier, look: CabLook): CabBatch {
+    this.ensureCarModel(car);
     const key = batchPrefix(car, tier) + keysOf(look).full;
     this.batchSeen.set(key, this.now);
     let batch = this.cabBatches.get(key);
@@ -835,6 +874,7 @@ export class WorldView {
   }
 
   private lampsOf(car: CarId): readonly CarLamp[] {
+    this.ensureCarModel(car);
     let lamps = this.cabLamps.get(car);
     if (!lamps) {
       const rig = buildCar(car, undefined);
