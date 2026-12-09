@@ -1,6 +1,11 @@
 import {
+  CARS,
+  CollisionWorld,
   SMASHABLE_RADIUS,
+  TICK_DT,
+  createCarState,
   pointInPolygon,
+  stepCar,
   type Area,
   type Building,
   type Landmark,
@@ -146,6 +151,107 @@ describe("generateProps", () => {
       expect(ramp!.style).toBe("park");
       expect(Math.cos(ramp!.heading)).toBeGreaterThan(0.95);
     });
+
+    it("rejects launching across the street into a building wall right after landing", () => {
+      const polygon = rect(0, 0, 120, 40);
+      const street = road([
+        [45, -100],
+        [45, 100],
+      ]);
+      const wall = { height: 14, base: 0, footprint: rect(75, 0, 20, 120) };
+      const placed = ramps(
+        generateProps(
+          site({
+            areas: sourced([park(polygon)]),
+            roads: sourced([street]),
+            buildings: [wall],
+          }),
+        ),
+      );
+      expect(placed.some((r) => Math.cos(r.heading) > 0.5)).toBe(false);
+    });
+  });
+
+  describe("with a large sloped park holding multiple ramps", () => {
+    it("deconflicts ramp corridors so no jump launches into another ramp wall", () => {
+      const polygon = rect(0, 0, 240, 160);
+      const areas = sourced([park(polygon)]);
+      const placed = ramps(
+        generateProps(
+          site({
+            areas,
+            heightAt: (x) => -0.08 * x,
+          }),
+        ),
+      );
+      expect(placed.length).toBeGreaterThanOrEqual(2);
+
+      const terrain = {
+        minX: bounds.minX,
+        minY: bounds.minY,
+        cellSize: 8,
+        cols: 126,
+        rows: 126,
+        waterLevel: -10,
+        heights: Buffer.from(
+          new Int16Array(
+            Array.from({ length: 126 * 126 }, (_, idx) => {
+              const col = idx % 126;
+              const x = bounds.minX + col * 8;
+              return Math.round(-0.08 * x * 10);
+            }),
+          ).buffer,
+        ).toString("base64"),
+      };
+      const world = new CollisionWorld({
+        bounds,
+        buildings: [],
+        areas: areas.map((a) => a.item),
+        roads: [],
+        terrain,
+        props: placed,
+      });
+
+      for (const ramp of placed) {
+        const cos = Math.cos(ramp.heading);
+        const sin = Math.sin(ramp.heading);
+        const car = createCarState(
+          [ramp.position[0] - 26 * cos, ramp.position[1] - 26 * sin],
+          ramp.heading,
+          world,
+        );
+        car.vx = 30 * cos;
+        car.vy = 30 * sin;
+        let launched = false;
+        let landed = false;
+        let landAlong = 0;
+        let rolledOut = 0;
+        for (let tick = 0; tick < 180; tick++) {
+          const step = stepCar(
+            car,
+            { throttle: 0.15, steer: 0, handbrake: false, nitro: false },
+            CARS.cabbie,
+            world,
+            TICK_DT,
+          );
+          expect(step.hitWall).toBe(false);
+          expect(step.splashed).toBe(false);
+          const along = (car.x - ramp.position[0]) * cos + (car.y - ramp.position[1]) * sin;
+          if (step.launched && !launched) launched = true;
+          if (step.landed && launched && !landed) {
+            landed = true;
+            landAlong = along;
+          }
+          if (landed) {
+            rolledOut = along - landAlong;
+            if (rolledOut >= 20) break;
+          }
+        }
+        expect(launched).toBe(true);
+        expect(landed).toBe(true);
+        expect(rolledOut).toBeGreaterThanOrEqual(20);
+      }
+    });
   });
 
   describe("with a small park", () => {
@@ -198,6 +304,22 @@ describe("generateProps", () => {
         ]);
         const [bump] = ramps(generateProps(site({ roads: sourced([line, side]) })));
         expect(Math.hypot(...bump!.position)).toBeGreaterThanOrEqual(30);
+      });
+    });
+
+    describe("with a T-junction wall past the end of the block", () => {
+      it("places no speed bump when jumping would hit the far wall", () => {
+        const shortAvenue = road(
+          [
+            [-35, 0],
+            [35, 0],
+          ],
+          { kind: "major" },
+        );
+        const farWall = { height: 14, base: 0, footprint: rect(55, 0, 20, 80) };
+        expect(
+          ramps(generateProps(site({ roads: sourced([shortAvenue]), buildings: [farWall] }))),
+        ).toEqual([]);
       });
     });
 

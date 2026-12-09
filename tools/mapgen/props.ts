@@ -1,6 +1,7 @@
 import {
   DEEP_WATER_M2,
   SMASHABLE_RADIUS,
+  TICK_DT,
   drivableJunctionKeepouts,
   pointInPolygon,
   type Area,
@@ -35,20 +36,24 @@ export interface PropSite {
   isClear: (point: Vec2, radius: number) => boolean;
   heightAt?: (x: number, y: number) => number;
   isAirClear?: (point: Vec2, radius: number) => boolean;
+  existingRamps?: RampProp[];
 }
 
-const MAX_AREA_RAMPS = 46;
+const MAX_AREA_RAMPS = 40;
 const MAX_KICKERS = 36;
-const RAMP_SPACING = 38;
+const RAMP_SPACING = 45;
 const KICKER_SPACING = 85;
 const BUMP_AREA_SPACING = 35;
+const GRAVITY = 22;
 const MIN_RAMP_AREA = 900;
 const MEDIUM_AREA = 5_000;
 const LARGE_AREA = 15_000;
-const MIN_BUMP_SEGMENT = 45;
+const MIN_BUMP_SEGMENT = 24;
+const MIN_BUMP_ROAD_WIDTH = 5.5;
 const MIN_FOUNTAIN_AREA = 15;
 export const JUNCTION_CLEARANCE = 30;
 const BUMP_END_CLEARANCE = 22;
+const DEAD_END_CLEARANCE = 32;
 const MIN_STALL_PLAZA = 600;
 const STALL_SPACING = 9;
 const STALL_SHARE = 0.35;
@@ -140,19 +145,136 @@ function createDrivableRoadIndex(roads: readonly Road[]): RoadIndex {
   };
 }
 
-function isLineClear(
-  start: Vec2,
+interface FlightCheckOptions {
+  corridorRadius: number;
+  landingRadius: number;
+  rolloutDistance: number;
+  approachDistance: number;
+  splayCheck: boolean;
+  measureExtra: boolean;
+}
+
+interface FlightResult {
+  landDist: number;
+  airTime: number;
+  clearAfter: number;
+}
+
+function isDryWide(
+  point: Vec2,
   heading: number,
-  from: number,
-  to: number,
-  step: number,
-  radius: number,
-  check: (point: Vec2, radius: number) => boolean,
+  wallRadius: number,
+  waterHalfWidth: number,
+  isClear: (point: Vec2, radius: number) => boolean,
 ): boolean {
-  for (let d = from; d <= to; d += step) {
-    if (!check(offset(start, heading, d), radius)) return false;
+  if (!isClear(point, wallRadius)) return false;
+  if (waterHalfWidth > 0) {
+    if (!isClear(offset(point, heading, 0, waterHalfWidth), 0.5)) return false;
+    if (!isClear(offset(point, heading, 0, -waterHalfWidth), 0.5)) return false;
   }
   return true;
+}
+
+function checkFlight(
+  ramp: RampProp,
+  heading: number,
+  speed: number,
+  heightAt: (x: number, y: number) => number,
+  isClear: (point: Vec2, radius: number) => boolean,
+  isAirClear: (point: Vec2, radius: number) => boolean,
+  opts: FlightCheckOptions,
+): FlightResult | null {
+  const cos = Math.cos(heading);
+  const sin = Math.sin(heading);
+  const half = ramp.length / 2;
+
+  for (let d = -half - opts.approachDistance; d <= -half; d += 3) {
+    if (!isDryWide(offset(ramp.position, heading, d), heading, opts.corridorRadius, 2.2, isClear)) {
+      return null;
+    }
+  }
+
+  let launchD: number;
+  let z: number;
+  let vz: number;
+  let vHoriz: number;
+  if (ramp.style === "bump") {
+    const t0 = heightAt(...offset(ramp.position, heading, -half));
+    const t1 = heightAt(...ramp.position);
+    launchD = 0;
+    vHoriz = speed * 0.92;
+    z = t1 + ramp.height;
+    vz = vHoriz * (0.31 * ramp.height + (t1 - t0) / half);
+  } else {
+    const lip = offset(ramp.position, heading, half);
+    const tail = offset(ramp.position, heading, -half);
+    launchD = half;
+    vHoriz = speed * 0.97;
+    z = heightAt(...lip) + ramp.height;
+    vz =
+      vHoriz * (ramp.height / ramp.length + (heightAt(...lip) - heightAt(...tail)) / ramp.length);
+  }
+
+  let d = launchD;
+  let t = 0;
+  let landed = false;
+  for (let step = 0; step < 120; step++) {
+    t += TICK_DT;
+    d += vHoriz * TICK_DT;
+    vz -= GRAVITY * TICK_DT;
+    z += vz * TICK_DT;
+    const pt: Vec2 = [ramp.position[0] + d * cos, ramp.position[1] + d * sin];
+    if (!isAirClear(pt, opts.corridorRadius)) return null;
+    if (z <= heightAt(pt[0], pt[1])) {
+      landed = true;
+      break;
+    }
+  }
+  if (!landed || t < 0.35 || d > 75) return null;
+  const landDist = d;
+
+  for (let rd = Math.max(half + 1, landDist - 3); rd <= landDist + opts.rolloutDistance; rd += 3) {
+    if (!isDryWide(offset(ramp.position, heading, rd), heading, opts.landingRadius, 2.4, isClear)) {
+      return null;
+    }
+  }
+  if (opts.splayCheck) {
+    for (const splay of [-0.09, 0.09]) {
+      const splayedHeading = heading + splay;
+      for (let rd = landDist; rd <= landDist + Math.min(opts.rolloutDistance, 24); rd += 4) {
+        if (!isClear(offset(ramp.position, splayedHeading, rd), 2.4)) return null;
+      }
+    }
+  }
+
+  let clearAfter = opts.rolloutDistance;
+  if (opts.measureExtra) {
+    for (let rd = landDist + opts.rolloutDistance + 4; rd <= landDist + 90; rd += 4) {
+      if (
+        !isDryWide(offset(ramp.position, heading, rd), heading, opts.landingRadius, 2.2, isClear)
+      ) {
+        break;
+      }
+      clearAfter = rd - landDist;
+    }
+  }
+  return { landDist, airTime: t, clearAfter };
+}
+
+function corridorsConflict(a: RampProp, b: RampProp): boolean {
+  const insideCorridor = (src: RampProp, target: RampProp): boolean => {
+    const dx = target.position[0] - src.position[0];
+    const dy = target.position[1] - src.position[1];
+    const cos = Math.cos(src.heading);
+    const sin = Math.sin(src.heading);
+    const u = dx * cos + dy * sin;
+    const v = -dx * sin + dy * cos;
+    const reach = propReach(target) + 2.5;
+    if (Math.abs(v) > src.width / 2 + reach) return false;
+    const minU = src.style === "bump" ? -78 : -38;
+    return u >= minU - reach && u <= 78 + reach;
+  };
+  return insideCorridor(a, b) || insideCorridor(b, a);
 }
 
 function fountainRamps(
@@ -190,12 +312,12 @@ function fountainRamps(
         else if (dExit > 0) break;
       }
       const span = dExit - dEnter;
-      if (span < 4 || span > 32) continue;
+      if (span < 4 || span > 28) continue;
 
       for (const gap of [2.5, 4.5]) {
         const length = round1(clamp(7.5 + span * 0.14, 8.5, 11.5));
         const width = 6.5;
-        const height = round1(clamp(length * 0.25, 2.1, 2.9));
+        const height = round1(clamp(length * 0.25, 2.1, 2.8));
         const position = roundVec(offset(wc, heading, dEnter - gap - length / 2));
         const host = hosts.find(({ item }) =>
           pointInPolygon(position[0], position[1], item.polygon),
@@ -223,42 +345,26 @@ function fountainRamps(
         ) {
           continue;
         }
-        if (
-          !isLineClear(position, heading, -length / 2 - 28, -length / 2, 2, width / 2, site.isClear)
-        ) {
-          continue;
-        }
-        if (
-          !isLineClear(
-            position,
-            heading,
-            length / 2,
-            length / 2 + gap + span + 2,
-            2,
-            width / 2,
-            isAirClear,
-          )
-        ) {
-          continue;
-        }
-        if (
-          !isLineClear(
-            position,
-            heading,
-            length / 2 + gap + span + 2,
-            length / 2 + gap + span + 16,
-            2,
-            width / 2,
-            site.isClear,
-          )
-        ) {
-          continue;
-        }
+        const fCruise = checkFlight(ramp, heading, 30, heightAt, site.isClear, isAirClear, {
+          corridorRadius: 2.7,
+          landingRadius: 3.0,
+          rolloutDistance: 28,
+          approachDistance: 30,
+          splayCheck: true,
+          measureExtra: false,
+        });
+        if (!fCruise || fCruise.landDist < length / 2 + gap + span + 1) continue;
+        const fFast = checkFlight(ramp, heading, 38, heightAt, site.isClear, isAirClear, {
+          corridorRadius: 2.7,
+          landingRadius: 3.0,
+          rolloutDistance: 30,
+          approachDistance: 30,
+          splayCheck: true,
+          measureExtra: true,
+        });
+        if (!fFast) continue;
 
-        const lip = offset(position, heading, length / 2);
-        const drop = heightAt(...lip) - heightAt(...offset(lip, heading, gap + span + 8));
-        if (drop < -2.0) continue;
-        const score = 120 + span * 1.5 + drop * 12;
+        const score = 140 + span * 1.5 + Math.min(40, fFast.clearAfter * 0.5);
         if (!best || score > best.score) best = { prop: ramp, score };
       }
     }
@@ -271,7 +377,9 @@ function fountainRamps(
 function areaRamps(
   site: PropSite,
   heightAt: (x: number, y: number) => number,
+  isAirClear: (point: Vec2, radius: number) => boolean,
   roadIndex: RoadIndex,
+  hosts: readonly Area[],
   { item: area }: Sourced<Area>,
 ): Scored<RampProp>[] {
   const size = Math.abs(signedArea(area.polygon));
@@ -291,14 +399,17 @@ function areaRamps(
     axisAngle + Math.PI,
   ];
   const candidates: Scored<RampProp>[] = [];
+  const insideHost = (point: Vec2): boolean =>
+    hosts.some((h) => pointInPolygon(point[0], point[1], h.polygon));
 
   for (let x = minX + 5; x <= maxX - 5; x += step) {
     for (let y = minY + 5; y <= maxY - 5; y += step) {
       if (!pointInPolygon(x, y, area.polygon)) continue;
+      const position = roundVec([x, y]);
+      if (!site.isClear(position, 3.0) || roadIndex.roadHitAt(position, 1.5)) continue;
       const gx = (heightAt(x + 8, y) - heightAt(x - 8, y)) / 16;
       const gy = (heightAt(x, y + 8) - heightAt(x, y - 8)) / 16;
       const angles = Math.hypot(gx, gy) > 0.01 ? [...baseAngles, Math.atan2(-gy, -gx)] : baseAngles;
-      const position = roundVec([x, y]);
 
       for (const rawAng of angles) {
         const heading = roundAngle(Math.atan2(Math.sin(rawAng), Math.cos(rawAng)));
@@ -307,11 +418,17 @@ function areaRamps(
         const drop20 = heightAt(...lipProbe) - heightAt(...offset(lipProbe, heading, 20));
         if (drop35 < -0.5 || drop20 < -0.3) continue;
 
-        const length = drop35 >= 3 ? 11 : 10;
+        const length = drop35 >= 2.5 ? 11 : 10;
         const width = 6.8;
         const height = round1(length * 0.24);
         const ramp: RampProp = { kind: "ramp", style, position, heading, length, width, height };
         if (!keepsDistance(site, ramp)) continue;
+        if (
+          !site.isClear(offset(position, heading, -30), 2.5) ||
+          !site.isClear(offset(position, heading, 55), 3.0)
+        ) {
+          continue;
+        }
 
         const samples = rampSamples(ramp);
         if (
@@ -324,22 +441,41 @@ function areaRamps(
         ) {
           continue;
         }
-        if (!isLineClear(position, heading, -length / 2 - 36, -length / 2, 3, 2.8, site.isClear)) {
-          continue;
-        }
-        if (!isLineClear(position, heading, length / 2, length / 2 + 24, 3, 2.8, site.isClear)) {
-          continue;
-        }
+
+        const fMed = checkFlight(ramp, heading, 24, heightAt, site.isClear, isAirClear, {
+          corridorRadius: 2.7,
+          landingRadius: 3.2,
+          rolloutDistance: 28,
+          approachDistance: 32,
+          splayCheck: true,
+          measureExtra: false,
+        });
+        if (!fMed) continue;
+        const fFast = checkFlight(ramp, heading, 38, heightAt, site.isClear, isAirClear, {
+          corridorRadius: 2.7,
+          landingRadius: 3.2,
+          rolloutDistance: 30,
+          approachDistance: 32,
+          splayCheck: true,
+          measureExtra: true,
+        });
+        if (!fFast) continue;
 
         const lip = offset(position, heading, length / 2);
         let crossRoad: Road | null = null;
-        for (let d = 6; d <= 24; d += 2) {
+        for (let d = 6; d <= Math.min(28, fMed.landDist - 2); d += 2) {
           const hit = roadIndex.roadHitAt(offset(lip, heading, d), 0);
           if (hit && Math.abs(Math.sin(heading - hit.angle)) >= 0.55) {
             crossRoad = hit.road;
             break;
           }
         }
+        const landPt = offset(position, heading, fFast.landDist);
+        const landRoad = roadIndex.roadHitAt(landPt, 2);
+        const alignedExit =
+          landRoad !== null && Math.abs(Math.cos(heading - landRoad.angle)) >= 0.9;
+        const landInPark = insideHost(landPt);
+
         let enterRoad: Road | null = null;
         for (let d = 4; d <= 36; d += 4) {
           const hit = roadIndex.roadHitAt(offset(position, heading, -length / 2 - d), 3);
@@ -350,8 +486,8 @@ function areaRamps(
         }
         let exitRoad: Road | null = null;
         if (enterRoad) {
-          for (let d = 14; d <= 44; d += 4) {
-            const hit = roadIndex.roadHitAt(offset(lip, heading, d), 3);
+          for (let d = 16; d <= fFast.landDist + 24; d += 4) {
+            const hit = roadIndex.roadHitAt(offset(position, heading, d), 3);
             if (hit && hit.road !== enterRoad) {
               exitRoad = hit.road;
               break;
@@ -360,17 +496,30 @@ function areaRamps(
         }
 
         let score = 0;
-        if (crossRoad) score += crossRoad.kind === "major" ? 85 : 60;
-        if (enterRoad && exitRoad) score += 65;
-        if (drop35 >= 0.9) {
+        let hasPurpose = false;
+        if (crossRoad) {
+          score += (crossRoad.kind === "major" ? 85 : 65) + (landInPark || alignedExit ? 20 : 0);
+          hasPurpose = true;
+        }
+        if (alignedExit) {
+          score += 55;
+          hasPurpose = true;
+        }
+        if (enterRoad && exitRoad) {
+          score += 50;
+          hasPurpose = true;
+        }
+        if (drop35 >= 0.8) {
           const runDrop = Math.max(
             0,
             heightAt(...offset(position, heading, -length / 2 - 25)) -
               heightAt(...offset(position, heading, -length / 2)),
           );
-          score += drop35 * 18 + runDrop * 6;
+          score += drop35 * 20 + runDrop * 6;
+          hasPurpose = true;
         }
-        if (score < 16) continue;
+        if (!hasPurpose) continue;
+        score += Math.min(25, fFast.clearAfter * 0.3);
         candidates.push({ prop: ramp, score });
       }
     }
@@ -383,11 +532,19 @@ function areaRamps(
       a.prop.position[1] - b.prop.position[1] ||
       a.prop.heading - b.prop.heading,
   );
-  const wanted = size >= LARGE_AREA ? 3 : size >= MEDIUM_AREA ? 2 : 1;
+  const wanted = size >= LARGE_AREA ? 4 : size >= MEDIUM_AREA ? 2 : 1;
   const picked: Scored<RampProp>[] = [];
   for (const cand of candidates) {
     if (picked.length >= wanted) break;
-    if (picked.every((p) => distance(p.prop.position, cand.prop.position) >= 45)) picked.push(cand);
+    if (
+      picked.every(
+        (p) =>
+          distance(p.prop.position, cand.prop.position) >= 48 &&
+          !corridorsConflict(p.prop, cand.prop),
+      )
+    ) {
+      picked.push(cand);
+    }
   }
   return picked;
 }
@@ -395,13 +552,16 @@ function areaRamps(
 function speedBumps(
   site: PropSite,
   heightAt: (x: number, y: number) => number,
+  isAirClear: (point: Vec2, radius: number) => boolean,
   ends: Vec2[],
+  deadEnds: Vec2[],
   junctionKeepouts: readonly [number, number, number][],
   { item: road }: Sourced<Road>,
 ): Scored<RampProp>[] {
   if ((road.kind !== "major" && road.kind !== "minor") || road.bridge) return [];
-  const width = round1(clamp(road.width - 1.0, 3.5, 11));
-  const lane = Math.min(width / 2, 2.5);
+  if (road.width < MIN_BUMP_ROAD_WIDTH) return [];
+  const width = round1(clamp(road.width - 1.0, 4.5, 11));
+  const laneRadius = clamp(road.width / 2 - 0.8, 2.4, 3.0);
   const found: Scored<RampProp>[] = [];
   let travelled = 0;
 
@@ -415,56 +575,56 @@ function speedBumps(
 
     const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
     const heading = roundAngle(Math.atan2(Math.sin(ang), Math.cos(ang)));
-    const ha = heightAt(...a);
-    const hb = heightAt(...b);
-    const grade = Math.abs(ha - hb) / segLen;
-    const downFromA = ha > hb;
-
-    const cands: { posAlong: number; score: number; downhillDrop: number }[] = [];
-    if (segLen >= 50 && grade >= 0.03) {
-      const posAlong = downFromA
-        ? clamp(segLen * 0.35, 20, segLen - 30)
-        : clamp(segLen * 0.65, 30, segLen - 20);
-      const pt = offset(a, ang, posAlong);
-      const downAng = downFromA ? ang : ang + Math.PI;
-      const drop35 = heightAt(...pt) - heightAt(...offset(pt, downAng, 35));
-      if (drop35 >= 1.0) {
-        cands.push({
-          posAlong,
-          score: 60 + drop35 * 20 + (road.kind === "major" ? 30 : 0) + road.width * 2,
-          downhillDrop: drop35,
-        });
-      }
-    }
+    const posSet = new Set<number>();
+    for (let pos = 12; pos <= segLen - 12; pos += 18) posSet.add(round1(pos));
     for (const cs of road.crossings ?? []) {
       const localS = cs - segStart;
-      if (localS < 18 || localS > segLen - 18) continue;
       for (const delta of [-9, 9]) {
-        const posAlong = localS + delta;
-        if (posAlong < 18 || posAlong > segLen - 18) continue;
-        cands.push({
-          posAlong,
-          score: 55 + (road.kind === "major" ? 30 : 0) + road.width * 2,
-          downhillDrop: 0,
-        });
-      }
-    }
-    if (road.kind === "major" && segLen >= 55) {
-      const base = 50 + Math.min(30, segLen * 0.15) + road.width * 2;
-      cands.push({ posAlong: segLen / 2, score: base, downhillDrop: 0 });
-      if (segLen >= 130) {
-        cands.push({ posAlong: segLen / 2 - 35, score: base - 1, downhillDrop: 0 });
-        cands.push({ posAlong: segLen / 2 + 35, score: base - 1, downhillDrop: 0 });
-        cands.push({ posAlong: segLen * 0.25, score: base - 2, downhillDrop: 0 });
-        cands.push({ posAlong: segLen * 0.75, score: base - 2, downhillDrop: 0 });
+        const p = round1(localS + delta);
+        if (p >= 12 && p <= segLen - 12) posSet.add(p);
       }
     }
 
-    cands.sort((x, y) => y.score - x.score || x.posAlong - y.posAlong);
-    const pickedSeg: Vec2[] = [];
-    for (const cand of cands) {
-      const position = roundVec(offset(a, ang, cand.posAlong));
-      if (pickedSeg.some((p) => distance(p, position) < KICKER_SPACING)) continue;
+    const cands: Scored<RampProp>[] = [];
+    for (const posAlong of posSet) {
+      const pt = offset(a, ang, posAlong);
+      const dropFwd = heightAt(...pt) - heightAt(...offset(pt, ang, 40));
+      const dropBack = heightAt(...pt) - heightAt(...offset(pt, ang + Math.PI, 40));
+      const downDrop = Math.max(dropFwd, dropBack);
+      const downDir = dropFwd >= dropBack ? ang : ang + Math.PI;
+      const drop65 = heightAt(...pt) - heightAt(...offset(pt, downDir, 65));
+
+      let bonus = 0;
+      let hasReason = false;
+      if (downDrop >= 1.0) {
+        const upperShare = dropFwd >= dropBack ? 1 - posAlong / segLen : posAlong / segLen;
+        bonus += 55 + downDrop * 20 + Math.max(0, drop65 - downDrop) * 6 + upperShare * 8;
+        hasReason = true;
+      }
+      if (road.kind === "major") {
+        bonus += 45 + road.width * 2;
+        hasReason = true;
+      }
+      for (const cs of road.crossings ?? []) {
+        const localS = cs - segStart;
+        if (Math.abs(posAlong - localS) >= 7 && Math.abs(posAlong - localS) <= 13) {
+          bonus += 30;
+          hasReason = true;
+          break;
+        }
+      }
+      if (!hasReason) continue;
+
+      const position = roundVec(pt);
+      if (ends.some((e) => distance(e, position) < BUMP_END_CLEARANCE)) continue;
+      if (deadEnds.some((e) => distance(e, position) < DEAD_END_CLEARANCE)) continue;
+      if (
+        junctionKeepouts.some(
+          ([kx, ky, kr]) => Math.hypot(position[0] - kx, position[1] - ky) < kr + 6,
+        )
+      ) {
+        continue;
+      }
       const ramp: RampProp = {
         kind: "ramp",
         style: "bump",
@@ -472,26 +632,62 @@ function speedBumps(
         heading,
         length: 8,
         width,
-        height: cand.downhillDrop >= 2.5 ? 1.45 : 1.35,
+        height: downDrop >= 2.5 ? 1.35 : 1.25,
       };
       if (!keepsDistance(site, ramp)) continue;
-      if (ends.some((e) => distance(e, position) < BUMP_END_CLEARANCE)) continue;
       if (
-        junctionKeepouts.some(
-          ([kx, ky, kr]) => Math.hypot(position[0] - kx, position[1] - ky) < kr + 4,
-        )
+        !site.isClear(offset(position, heading, 55), laneRadius) ||
+        !site.isClear(offset(position, heading, -55), laneRadius)
       ) {
         continue;
       }
       if (!rampSamples(ramp).every((p) => site.isClear(p, 0.5))) continue;
-      if (
-        !isLineClear(position, heading, -26, -4, 2, lane, site.isClear) ||
-        !isLineClear(position, heading, 4, 26, 2, lane, site.isClear)
-      ) {
+
+      const medOpts: FlightCheckOptions = {
+        corridorRadius: laneRadius,
+        landingRadius: laneRadius,
+        rolloutDistance: 26,
+        approachDistance: 28,
+        splayCheck: false,
+        measureExtra: false,
+      };
+      if (!checkFlight(ramp, heading, 24, heightAt, site.isClear, isAirClear, medOpts)) continue;
+      if (!checkFlight(ramp, heading + Math.PI, 24, heightAt, site.isClear, isAirClear, medOpts)) {
         continue;
       }
-      found.push({ prop: ramp, score: cand.score });
-      pickedSeg.push(position);
+
+      const fastOpts: FlightCheckOptions = {
+        corridorRadius: laneRadius,
+        landingRadius: laneRadius,
+        rolloutDistance: 28,
+        approachDistance: 28,
+        splayCheck: false,
+        measureExtra: true,
+      };
+      const fwdFast = checkFlight(ramp, heading, 36, heightAt, site.isClear, isAirClear, fastOpts);
+      if (!fwdFast) continue;
+      const bwdFast = checkFlight(
+        ramp,
+        heading + Math.PI,
+        36,
+        heightAt,
+        site.isClear,
+        isAirClear,
+        fastOpts,
+      );
+      if (!bwdFast) continue;
+
+      const minClear = Math.min(fwdFast.clearAfter, bwdFast.clearAfter);
+      const centerBias = (1 - Math.abs((2 * posAlong) / segLen - 1)) * 2;
+      cands.push({ prop: ramp, score: bonus + Math.min(35, minClear * 0.45) + centerBias });
+    }
+
+    cands.sort(byScore);
+    const pickedSeg: Vec2[] = [];
+    for (const cand of cands) {
+      if (pickedSeg.some((p) => distance(p, cand.prop.position) < KICKER_SPACING)) continue;
+      found.push(cand);
+      pickedSeg.push(cand.prop.position);
     }
   }
   return found;
@@ -517,30 +713,52 @@ function selectRamps(site: PropSite): RampProp[] {
     .map((r) => r.item)
     .filter((r) => (r.kind === "major" || r.kind === "minor") && !r.bridge);
   const roadIndex = createDrivableRoadIndex(drivableRoads);
+  const hosts = site.areas
+    .map((a) => a.item)
+    .filter((item) => item.kind === "park" || item.kind === "plaza");
 
   const areaCandidates = [
     ...fountainRamps(site, heightAt, isAirClear, roadIndex),
-    ...site.areas.flatMap((area) => areaRamps(site, heightAt, roadIndex, area)),
+    ...site.areas.flatMap((area) => areaRamps(site, heightAt, isAirClear, roadIndex, hosts, area)),
   ];
+  const endpointCounts = new Map<string, number>();
+  for (const { item } of site.roads) {
+    for (const p of item.points) {
+      const key = `${p[0]},${p[1]}`;
+      endpointCounts.set(key, (endpointCounts.get(key) ?? 0) + 1);
+    }
+  }
   const ends = site.roads.flatMap(({ item }) => [
     item.points[0]!,
     item.points[item.points.length - 1]!,
   ]);
+  const deadEnds = ends.filter((p) => (endpointCounts.get(`${p[0]},${p[1]}`) ?? 0) === 1);
   const junctionKeepouts = drivableJunctionKeepouts(site.roads.map((r) => r.item));
   const bumpCandidates = site.roads.flatMap((road) =>
-    speedBumps(site, heightAt, ends, junctionKeepouts, road),
+    speedBumps(site, heightAt, isAirClear, ends, deadEnds, junctionKeepouts, road),
   );
 
+  const existing = site.existingRamps ?? [];
   const chosen: RampProp[] = [];
-  const spaced = (ramp: RampProp, gap: number, among: RampProp[]): boolean =>
-    among.every((r) => distance(r.position, ramp.position) >= gap);
+  const fits = (ramp: RampProp, gap: number, among: readonly RampProp[]): boolean =>
+    among.every((r) => distance(r.position, ramp.position) >= gap && !corridorsConflict(r, ramp));
   for (const { prop } of areaCandidates.sort(byScore)) {
-    if (chosen.length < MAX_AREA_RAMPS && spaced(prop, RAMP_SPACING, chosen)) chosen.push(prop);
+    if (
+      chosen.length < MAX_AREA_RAMPS &&
+      fits(prop, RAMP_SPACING, chosen) &&
+      fits(prop, RAMP_SPACING, existing)
+    ) {
+      chosen.push(prop);
+    }
   }
   const bumps: RampProp[] = [];
   for (const { prop } of bumpCandidates.sort(byScore)) {
     if (bumps.length >= MAX_KICKERS) break;
-    if (spaced(prop, BUMP_AREA_SPACING, chosen) && spaced(prop, KICKER_SPACING, bumps)) {
+    if (
+      fits(prop, BUMP_AREA_SPACING, chosen) &&
+      fits(prop, BUMP_AREA_SPACING, existing) &&
+      fits(prop, KICKER_SPACING, bumps)
+    ) {
       chosen.push(prop);
       bumps.push(prop);
     }
