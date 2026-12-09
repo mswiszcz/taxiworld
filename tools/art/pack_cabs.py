@@ -80,6 +80,7 @@ class CabSpec:
     stretch_tilt_z: float = 0.0
     extra: str | None = None
     body_tris: int = BODY_TRIS_TARGET
+    band_z: float = 0.92
 
 
 CAB_SPECS: dict[str, CabSpec] = {
@@ -89,6 +90,7 @@ CAB_SPECS: dict[str, CabSpec] = {
         scale=(1.0, 1.0, 1.0),
         door_prefix="_Door_RL",
         has_stock_spoiler=True,
+        band_z=0.86,
     ),
     "roadster": CabSpec(
         stem="SM_Vehicle_Land_Muscle_01",
@@ -96,13 +98,15 @@ CAB_SPECS: dict[str, CabSpec] = {
         scale=(1.0, 1.0, 1.0),
         door_prefix="_Door_L",
         has_stock_spoiler=True,
+        band_z=0.76,
     ),
     "hatch": CabSpec(
         stem="SM_Vehicle_Land_Hatchback",
         paint="#FFD22E",
         scale=(1.0, 1.0, 1.0),
         door_prefix="_Door_RL",
-        body_tris=2950,
+        body_tris=3650,
+        band_z=0.82,
     ),
     "float": CabSpec(
         stem="SM_Vehicle_Land_Farm_Truck",
@@ -115,6 +119,7 @@ CAB_SPECS: dict[str, CabSpec] = {
         stretch_tilt_z=0.08,
         extra="float_crewcab",
         body_tris=3200,
+        band_z=0.98,
     ),
     "tuktuk": CabSpec(
         stem="SM_Vehicle_Land_Airport_PassengerCar",
@@ -124,6 +129,7 @@ CAB_SPECS: dict[str, CabSpec] = {
         trike=True,
         extra="tuktuk_canopy",
         body_tris=2400,
+        band_z=0.48,
     ),
     "icecream": CabSpec(
         stem="SM_Vehicle_Land_Van",
@@ -131,6 +137,7 @@ CAB_SPECS: dict[str, CabSpec] = {
         scale=(1.0, 1.0, 1.0),
         door_prefix="_Door_FL_01",
         body_tris=3500,
+        band_z=1.06,
     ),
     "ecar": CabSpec(
         stem="SM_Vehicle_Land_Sedan_EV",
@@ -139,6 +146,7 @@ CAB_SPECS: dict[str, CabSpec] = {
         door_prefix="_Door_RL",
         electric=True,
         disc_rims=True,
+        band_z=0.84,
     ),
     "cabrio": CabSpec(
         stem="SM_Vehicle_Land_Sports",
@@ -148,6 +156,7 @@ CAB_SPECS: dict[str, CabSpec] = {
         open_top=True,
         has_stock_spoiler=True,
         body_tris=3850,
+        band_z=0.74,
     ),
     "limo": CabSpec(
         stem="SM_Vehicle_Land_Sedan_02",
@@ -157,6 +166,7 @@ CAB_SPECS: dict[str, CabSpec] = {
         stretch=1.40,
         stretch_cut_x=-0.18,
         body_tris=3850,
+        band_z=0.86,
     ),
     "pickup": CabSpec(
         stem="SM_Vehicle_Land_PickupTruck",
@@ -165,6 +175,7 @@ CAB_SPECS: dict[str, CabSpec] = {
         door_prefix="_Door_RL",
         extra="pickup_rollbar",
         body_tris=3650,
+        band_z=1.02,
     ),
 }
 
@@ -734,7 +745,12 @@ def _decimate_excess_trim_only(bm, mats, slot_names, target_tris, name):
         mesh.attributes.remove(mesh.attributes["glass"])
     for s in slot_names:
         mesh.materials.append(mats[s])
-    locked_verts = {i for p in mesh.polygons if p.material_index in protected_slots for i in p.vertices}
+    edge_counts = {}
+    for p in mesh.polygons:
+        for k in p.edge_keys:
+            edge_counts[k] = edge_counts.get(k, 0) + 1
+    upper_boundaries = {i for k, cnt in edge_counts.items() if cnt == 1 for i in k if mesh.vertices[i].co.z > 0.65}
+    locked_verts = {i for p in mesh.polygons if p.material_index in protected_slots for i in p.vertices} | upper_boundaries
     obj = bpy.data.objects.new("_tmp_body_trim", mesh)
     bpy.context.scene.collection.objects.link(obj)
     _decimate_mesh_obj(obj, target_tris, locked_verts, lock_borders=False)
@@ -949,135 +965,6 @@ def _ensure_reverse_lamps(bm, slot_names):
                 pass
 
 
-def _refine_hatch_geometry(bm, slot_names, glass_layer):
-    """Seal sunroof flush with roof, drop protruding roof rails, smooth D-pillar noise & clean glazing on hatch."""
-    paint_idx = slot_names.index("paint")
-    trim_idx = slot_names.index("trim")
-    chrome_idx = slot_names.index("chrome")
-    int_idx = slot_names.index("interior")
-    glass_idx = slot_names.index("glass")
-
-    drop = []
-    bm.normal_update()
-    # First remove protruding roof-rack rails & front/rear rail mounting stubs (|y| > 0.46)
-    for f in list(bm.faces):
-        c = f.calc_center_median()
-        if abs(c.y) <= 0.44:
-            continue
-        max_vz = max(v.co.z for v in f.verts)
-        if f.material_index in (trim_idx, chrome_idx) and (
-            (c.z > 1.595 or max_vz > 1.615) or (c.x < -1.0 and (c.z > 1.585 or max_vz > 1.585))
-        ):
-            drop.append(f)
-        elif f.material_index == paint_idx and abs(c.y) > 0.52 and max_vz > 1.628 and (c.x > -0.10 or c.x < -1.20):
-            drop.append(f)
-        elif f.material_index in (trim_idx, chrome_idx) and c.z > 1.53 and f.normal.z > 0.35:
-            f.material_index = paint_idx
-    if drop:
-        bmesh.ops.delete(bm, geom=drop, context="FACES")
-        drop = []
-
-    # Sample actual roof skin camber height (excl. deleted rail spikes) along sunroof perimeter
-    perimeter_pts = [
-        v.co.copy()
-        for f in bm.faces
-        if f.material_index == paint_idx
-        and -0.60 <= f.calc_center_median().x <= 0.15
-        and 0.36 <= abs(f.calc_center_median().y) <= 0.56
-        and f.calc_center_median().z > 1.54
-        for v in f.verts
-    ]
-
-    def roof_z_at(vx, vy):
-        if not perimeter_pts:
-            return 1.59
-        # Inverse-distance weighted blend of nearest 6 roof perimeter vertices so front & rear slope match 1:1
-        near = sorted(perimeter_pts, key=lambda p: (p.x - vx) ** 2 + (p.y - vy) ** 2)[:6]
-        weights = [1.0 / (max(1e-5, (p.x - vx) ** 2 + (p.y - vy) ** 2)) for p in near]
-        return sum(w * p.z for w, p in zip(weights, near)) / sum(weights)
-
-    for f in bm.faces:
-        c = f.calc_center_median()
-        if f[glass_layer] and c.z > 1.54 and -0.50 < c.x < 0.20 and abs(c.y) < 0.45:
-            if f.normal.z > 0.85:
-                f[glass_layer] = 0
-                f.material_index = paint_idx
-                for v in f.verts:
-                    v.co.z = roof_z_at(v.co.x, v.co.y)
-            elif f.normal.z < -0.85:
-                drop.append(f)
-            continue
-        if not f[glass_layer] and f.material_index in (trim_idx, int_idx):
-            if -0.48 < c.x < 0.18 and abs(c.y) < 0.44 and c.z > 1.53:
-                drop.append(f)
-    if drop:
-        bmesh.ops.delete(bm, geom=drop, context="FACES")
-
-    # Weld painted roof vertices across sealed sunroof perimeter
-    roof_verts = [
-        v
-        for v in bm.verts
-        if v.is_valid
-        and v.co.z > 1.55
-        and any(f.material_index == paint_idx for f in v.link_faces)
-    ]
-    if roof_verts:
-        bmesh.ops.remove_doubles(bm, verts=roof_verts, dist=0.025)
-
-    # Smooth strictly interior paint vertices in the D-pillar zone without touching window/lamp borders
-    dp_interior = [
-        v
-        for v in bm.verts
-        if v.is_valid
-        and -2.08 < v.co.x < -1.10
-        and 1.10 < v.co.z < 1.56
-        and abs(v.co.y) > 0.52
-        and v.link_faces
-        and all(f.material_index == paint_idx for f in v.link_faces)
-        and not any(e.is_boundary for e in v.link_edges)
-    ]
-    if dp_interior:
-        for _ in range(2):
-            bmesh.ops.smooth_vert(bm, verts=dp_interior, factor=0.45, use_axis_x=True, use_axis_y=True, use_axis_z=True)
-
-    # Merge micro-facets on upper paint (roof & D-pillar) and clean window glazing
-    up_paint_verts = [
-        v
-        for v in bm.verts
-        if v.is_valid
-        and v.co.z > 1.06
-        and v.link_faces
-        and all(f.material_index == paint_idx for f in v.link_faces)
-    ]
-    up_paint_edges = [
-        e
-        for e in bm.edges
-        if e.is_valid
-        and all(v.co.z > 1.06 for v in e.verts)
-        and e.link_faces
-        and all(f.material_index == paint_idx for f in e.link_faces)
-    ]
-    if up_paint_verts and up_paint_edges:
-        bmesh.ops.dissolve_limit(
-            bm,
-            angle_limit=math.radians(14.0),
-            verts=up_paint_verts,
-            edges=up_paint_edges,
-            delimit={"MATERIAL", "SHARP"},
-        )
-
-    glass_verts = [v for v in bm.verts if v.is_valid and v.link_faces and all(f.material_index == glass_idx for f in v.link_faces)]
-    glass_edges = [e for e in bm.edges if e.is_valid and e.link_faces and all(f.material_index == glass_idx for f in e.link_faces)]
-    if glass_verts and glass_edges:
-        bmesh.ops.dissolve_limit(
-            bm,
-            angle_limit=math.radians(8.0),
-            verts=glass_verts,
-            edges=glass_edges,
-            delimit={"MATERIAL"},
-        )
-
-
 def _build_door(spec: CabSpec, parts, shift, scale_vec, atlas, paint_swatch, cabin_bounds, body_bbox):
     door_meshes = []
     if spec.door_prefix:
@@ -1098,12 +985,6 @@ def _build_door(spec: CabSpec, parts, shift, scale_vec, atlas, paint_swatch, cab
         bmesh.ops.translate(bm, vec=(spec.stretch / 2, 0, 0), verts=list(bm.verts))
     bmesh.ops.scale(bm, vec=scale_vec, verts=list(bm.verts))
     slot_names = _assign_slots(bm, glass, atlas, paint_swatch, cabin_bounds)
-    if spec.stem == "SM_Vehicle_Land_Hatchback" and "glass" in slot_names:
-        glass_idx = slot_names.index("glass")
-        gv = [v for v in bm.verts if v.is_valid and v.link_faces and all(f.material_index == glass_idx for f in v.link_faces)]
-        ge = [e for e in bm.edges if e.is_valid and e.link_faces and all(f.material_index == glass_idx for f in e.link_faces)]
-        if gv and ge:
-            bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(8.0), verts=gv, edges=ge, delimit={"MATERIAL"})
     _triangulate_clean(bm)
     xs = [v.co.x for v in bm.verts]
     ys = [v.co.y for v in bm.verts]
@@ -1336,6 +1217,7 @@ def _compute_metrics(spec: CabSpec, body_mesh, spots, fender_hw, sign_at, plate_
             roof_scoop_slope=roof_scoop_slope,
             spoiler_post_z=spoiler_post_z,
             mirror_mount_y=mirror_mount_y,
+            band_z=spec.band_z,
         ),
         (tail_x, tail_y, tail_z),
     )
@@ -1426,8 +1308,6 @@ def build_cab(name: str):
 
     paint_swatch = _detect_paint_swatch(bm, glass_layer, atlas)
     slot_names = _assign_slots(bm, glass_layer, atlas, paint_swatch, cabin_bounds)
-    if name == "hatch":
-        _refine_hatch_geometry(bm, slot_names, glass_layer)
 
     # Build closed-door occluder in placed body coordinates so visibility culling treats cabin doors as shut
     closed_door_bm, door_hinge, _ = _build_door(
@@ -1503,6 +1383,19 @@ def build_cab(name: str):
         deck_zs = [v.co.z for v in bm.verts if -2.08 <= v.co.x <= -1.72 and abs(v.co.y) < 0.36 and v.co.z > 0.85]
         sign_z = (max(deck_zs) - 0.015) if deck_zs else (z_max - 0.24)
         _add_taxi_sign(bm, slot_names, sign_x, sign_z, 0.84)
+        sign_at = (sign_x, sign_z)
+    elif spec.stem == "SM_Vehicle_Land_Hatchback":
+        paint_idx = slot_names.index("paint")
+        sign_x = -0.82
+        hatch_roof_zs = [
+            v.co.z
+            for f in bm.faces
+            if f.material_index == paint_idx
+            for v in f.verts
+            if -1.08 <= v.co.x <= -0.56 and abs(v.co.y) < 0.34 and v.co.z > 1.50
+        ]
+        sign_z = max(hatch_roof_zs) if hatch_roof_zs else z_max - 0.14
+        _add_taxi_sign(bm, slot_names, sign_x, sign_z, 0.96)
         sign_at = (sign_x, sign_z)
     else:
         roof_zs = [v.co.z for v in bm.verts if v.co.z > z_max - 0.18 and abs(v.co.y) < fender_hw * 0.34]

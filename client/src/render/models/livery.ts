@@ -228,48 +228,30 @@ function sill(context: CanvasRenderingContext2D, side: Side): void {
 
 function chequers(rows: number, square: number, color: string): Draw {
   const alt = contrastFor(color);
+  const sStart = 0.18;
+  const sEnd = LENGTH - 0.18;
   return (context, side) => {
     for (let row = 0; row < rows; row++) {
-      for (let column = 0; column * square < LENGTH; column++) {
+      for (let column = 0; sStart + column * square < sEnd; column++) {
         context.fillStyle = (column + row) % 2 === 0 ? color : alt;
-        const s = column * square;
+        const s0 = sStart + column * square;
+        const s1 = Math.min(s0 + square, sEnd);
         const z = BAND_Z + row * square;
         polygon(context, side, [
-          [s, z],
-          [s + square, z],
-          [s + square, z + square],
-          [s, z + square],
+          [s0, z],
+          [s1, z],
+          [s1, z + square],
+          [s0, z + square],
         ]);
       }
     }
     const borderPx = Math.max(2, Math.round(SIZE * 0.002));
+    const leftX = Math.min(x(side, sStart), x(side, sEnd));
+    const rightX = Math.max(x(side, sStart), x(side, sEnd));
     context.fillStyle = color;
-    context.fillRect(0, y(side, BAND_Z + rows * square) - borderPx, SIZE, borderPx);
-    context.fillRect(0, y(side, BAND_Z), SIZE, borderPx);
+    context.fillRect(leftX, y(side, BAND_Z + rows * square) - borderPx, rightX - leftX, borderPx);
+    context.fillRect(leftX, y(side, BAND_Z), rightX - leftX, borderPx);
   };
-}
-
-function rearChequers(
-  context: CanvasRenderingContext2D,
-  rows: number,
-  square: number,
-  color: string,
-) {
-  const alt = contrastFor(color);
-  const width = SIZE * 0.5;
-  const step = (square / 1.8) * width;
-  const rowPx = ((square / (FACE.high - FACE.low)) * (FACE.bottom - FACE.top)) | 0;
-  const base = FACE.bottom - ((BAND_Z - FACE.low) / (FACE.high - FACE.low)) * FACE.bottom;
-  for (let row = 0; row < rows; row++) {
-    for (let column = 0; column * step < width; column++) {
-      context.fillStyle = (column + row) % 2 === 0 ? color : alt;
-      context.fillRect(column * step, base - (row + 1) * rowPx, step, rowPx);
-    }
-  }
-  const borderPx = Math.max(2, Math.round(SIZE * 0.002));
-  context.fillStyle = color;
-  context.fillRect(0, base - rows * rowPx - borderPx, width, borderPx);
-  context.fillRect(0, base, width, borderPx);
 }
 
 function speedStripe(color: string): Draw {
@@ -432,20 +414,11 @@ function chevronRow(
 }
 
 function chevrons(context: CanvasRenderingContext2D, color: string): void {
-  const faceRow = ((BAND_HEIGHT / (FACE.high - FACE.low)) * (FACE.bottom - FACE.top)) | 0;
-  const faceBase = FACE.bottom - ((BAND_Z - FACE.low) / (FACE.high - FACE.low)) * FACE.bottom;
-  const strips = [
-    ...SIDES.map((side) => ({
-      across: [0, SIZE] as [number, number],
-      along: [y(side, BAND_Z + BAND_HEIGHT), y(side, BAND_Z)] as [number, number],
-      pointsLeft: !side.mirrored,
-    })),
-    {
-      across: [0, SIZE * 0.5] as [number, number],
-      along: [faceBase - faceRow, faceBase] as [number, number],
-      pointsLeft: true,
-    },
-  ];
+  const strips = SIDES.map((side) => ({
+    across: [0, SIZE] as [number, number],
+    along: [y(side, BAND_Z + BAND_HEIGHT), y(side, BAND_Z)] as [number, number],
+    pointsLeft: !side.mirrored,
+  }));
   const alt = contrastFor(color);
   for (const { across, along, pointsLeft } of strips) {
     context.fillStyle = alt;
@@ -664,7 +637,6 @@ function paintDecal(
   if (design === "chevron") return chevrons(context, color);
   if (design === "checker" || design === "racing") {
     const [rows, square] = design === "checker" ? [2, BAND_HEIGHT / 2] : [3, 0.06];
-    rearChequers(context, rows, square, color);
     for (const side of SIDES) chequers(rows, square, color)(context, side);
     return;
   }

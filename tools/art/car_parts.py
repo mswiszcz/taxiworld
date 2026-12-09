@@ -92,6 +92,7 @@ class CarMetrics:
     roof_scoop_slope: float = 0.0
     spoiler_post_z: float | None = None
     mirror_mount_y: float | None = None
+    band_z: float = 0.92
 
     @property
     def arch_top(self):
@@ -710,23 +711,43 @@ def build_wheels_and_rims(root, m: CarMetrics, mats):
                     rm.parent = wheel_obj
 
 
-def decal_uv(point, normal, m: CarMetrics):
-    x, y, z = point
+def _classify_decal_face(center, max_abs_y, normal, m: CarMetrics):
+    """Assign each painted polygon to one UV1 island (SIDE_L, SIDE_R, TOP, REAR, FRONT, or PLAIN) per polygon."""
+    fhw = m.fender_half_width or m.half_width
+    if max_abs_y > fhw + 0.015:
+        return "PLAIN"
     nx, ny, nz = (abs(c) for c in normal)
-    half_len = m.length / 2 + DECAL_PAD
-    along = min(max((x + half_len) / (2 * half_len), 0.0), 1.0)
-    z_top = max(m.roof + 0.25, 2.0)
-    height = min(max(z / z_top, 0.0), 1.0)
-    across = min(max((y + m.half_width) / (2 * m.half_width), 0.0), 1.0)
-    # Treat sloped lower body shoulders & fenders (below belt) as SIDE faces so checker stripes never jump to TOP
-    if ny >= nx and (ny >= nz or (z < m.belt + 0.02 and ny >= 0.58)):
-        return (1 - along, height * 0.375) if normal[1] > 0 else (along, 0.375 + height * 0.375)
+    on_outer_fender = center[2] < m.belt - 0.05 and abs(center[1]) >= fhw * 0.82 and ny >= 0.55
+    if ny >= nx * 1.15 and (ny >= nz or on_outer_fender):
+        if center[1] * normal[1] <= 0.0 or abs(center[1]) < fhw * 0.62:
+            return "PLAIN"
+        return "SIDE_L" if normal[1] > 0 else "SIDE_R"
     if nz >= nx:
+        return "TOP"
+    return "REAR" if normal[0] < 0 else "FRONT"
+
+
+def decal_uv(point, normal, m: CarMetrics, zone=None):
+    x, y, z = point
+    if zone is None:
+        zone = _classify_decal_face(point, abs(y), normal, m)
+    if zone == "PLAIN":
+        return (0.01, 0.76)
+    half_len = m.length / 2 + DECAL_PAD
+    along = min(max((x + half_len) / (2 * half_len), 0.002), 0.998)
+    across = min(max((y + m.half_width) / (2 * m.half_width), 0.004), 0.996)
+    if zone == "SIDE_L":
+        height = min(max(0.50 + (z - m.band_z) / 2.0, 0.004), 0.996)
+        return (1 - along, height * 0.375)
+    if zone == "SIDE_R":
+        height = min(max(0.50 + (z - m.band_z) / 2.0, 0.004), 0.996)
+        return (along, 0.375 + height * 0.375)
+    if zone == "TOP":
         return (1 - along, 0.75 + across * 0.125)
-    face = (z - m.bottom) / max(0.8, m.belt - m.bottom + 0.3)
-    if normal[0] < 0:
-        return (across * 0.5, 0.875 + min(max(face, 0.0), 1.0) * 0.125)
-    return (0.5 + (1 - across) * 0.5, 0.875 + min(max(face, 0.0), 1.0) * 0.125)
+    face = min(max((z - m.bottom) / max(0.8, m.belt - m.bottom + 0.3), 0.004), 0.996)
+    if zone == "REAR":
+        return (across * 0.5, 0.875 + face * 0.125)
+    return (0.5 + (1 - across) * 0.5, 0.875 + face * 0.125)
 
 
 def decal_space(obj, root):
@@ -758,8 +779,14 @@ def unwrap_car(root, m: CarMetrics):
             mat = mesh.materials[poly.material_index]
             painted = bool(mat and mat.name.startswith("paint_"))
             normal = (turn @ poly.normal).normalized()
+            center = matrix @ poly.center
+            max_abs_y = max(
+                (abs((matrix @ mesh.vertices[mesh.loops[index].vertex_index].co)[1]) for index in poly.loop_indices),
+                default=0.0,
+            )
+            zone = _classify_decal_face(center, max_abs_y, normal, m) if painted else None
             for index in poly.loop_indices:
                 point = matrix @ mesh.vertices[mesh.loops[index].vertex_index].co
-                uv = decal_uv(point, normal, m) if painted else (0.0, 0.0)
+                uv = decal_uv(point, normal, m, zone) if painted else (0.0, 0.0)
                 for layer in layers:
                     layer.data[index].uv = uv

@@ -98,12 +98,12 @@ Material names are part of the contract:
 | ----------------------------- | ---------------------------------- | ---------------------- |
 | `cabbie`                      | 6228 / 8240                        | 6500 / 8500 (heaviest) |
 | `roadster`                    | 6320 / 8332                        | 6500 / 8500 (heaviest) |
-| `hatch`                       | 5451 / 7487                        | 6500 / 8500 (heaviest) |
+| `hatch`                       | 6158 / 8194                        | 6500 / 8500 (heaviest) |
 | `float` (Dawn Float)          | 5859 / 7951                        | 6500 / 8500 (heaviest) |
 | `icecream` (Ninety-Nine Van)  | 5941 / 7977                        | 6500 / 8500 (heaviest) |
 | `tuktuk` (Brick Lane Tuk-Tuk) | 4449 / 6365                        | 6500 / 8500 (heaviest) |
 | `ecar` (Shoreditch Volt)      | 5231 / 7803                        | 6500 / 8500 (heaviest) |
-| `cabrio` (Chelsea Cabrio)     | 6378 / 8238                        | 6500 / 8500 (heaviest) |
+| `cabrio` (Chelsea Cabrio)     | 6379 / 8239                        | 6500 / 8500 (heaviest) |
 | `limo` (Mayfair Stretch)      | 6347 / 8383                        | 6500 / 8500 (heaviest) |
 | `pickup` (Big Tex)            | 6305 / 8341                        | 6500 / 8500 (heaviest) |
 | traffic `blackcab`            | 3866                               | 5000                   |
