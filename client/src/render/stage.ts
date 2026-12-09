@@ -75,6 +75,7 @@ function skySphere(panorama: Texture): Mesh<SphereGeometry, MeshBasicMaterial> {
   sphere.scale.z = -1;
   sphere.frustumCulled = false;
   sphere.renderOrder = SKY_RENDER_ORDER;
+  sphere.userData.devSkipWireframe = true;
   return sphere;
 }
 
@@ -179,6 +180,8 @@ export class Stage {
   private readonly dprControl: AdaptiveDpr;
   private readonly pooled: PooledStage | undefined;
   private timing: PassTiming = UNTIMED;
+  beforeRender?: () => void;
+  afterRender?: () => void;
   private readonly ahead = new Vector3();
   private readonly focusPoint = new Vector3();
   private staticShadow: StaticShadowFocus | undefined;
@@ -191,7 +194,7 @@ export class Stage {
 
   constructor(
     canvas: HTMLCanvasElement | undefined,
-    private readonly quality: QualityProfile,
+    readonly quality: QualityProfile,
   ) {
     const settings = postSettings(quality.post);
     const antialias = quality.antialias && !settings;
@@ -328,8 +331,10 @@ export class Stage {
     this.cullCity?.(this.camera);
     this.renderer.info.reset();
     this.sky?.position.copy(this.camera.position);
+    this.beforeRender?.();
     if (this.post) this.post.render();
     else this.timing.time("scene", () => this.renderer.render(this.scene, this.camera));
+    this.afterRender?.();
   }
 
   measurePasses(timing: PassTiming): void {

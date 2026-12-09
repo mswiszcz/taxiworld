@@ -10,6 +10,7 @@ import {
 import { encodePersona, type CarId, type Persona } from "@taxiworld/shared";
 import { DEFAULT_LOOK, type CabLook } from "../game/cabLook.ts";
 import { isPersonaFocus, type GarageFocus } from "../game/garageFocus.ts";
+import type { DevSceneHandle } from "../dev/devBridge.ts";
 import { loadGarageSet } from "./garageSet.ts";
 import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
 import { PARKED, buildCar, type CarRig } from "./models/car.ts";
@@ -79,6 +80,9 @@ export class GaragePreview {
   private built: CarId | undefined;
   private wheelSpin = false;
   private readonly offAtlas: () => void;
+  private devUnregister: (() => void) | undefined;
+  private devBeforeRender: (() => void) | undefined;
+  private devAfterRender: (() => void) | undefined;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -118,6 +122,22 @@ export class GaragePreview {
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(canvas);
     this.resize();
+    if (import.meta.env.DEV) {
+      void import("../dev/devBridge.ts").then(({ devBridge }) => {
+        if (this.disposed) return;
+        const handle: DevSceneHandle = {
+          kind: "garage",
+          canvas: this.canvas,
+          renderer: this.renderer,
+          scene: this.scene,
+          camera: this.camera,
+          profile: quality.name,
+        };
+        this.devBeforeRender = () => devBridge.beforeRender(handle);
+        this.devAfterRender = () => devBridge.afterRender(handle);
+        this.devUnregister = devBridge.register(handle);
+      });
+    }
     this.frame = requestAnimationFrame(this.tick);
   }
 
@@ -178,6 +198,10 @@ export class GaragePreview {
 
   dispose(): void {
     this.disposed = true;
+    this.devUnregister?.();
+    this.devUnregister = undefined;
+    this.devBeforeRender = undefined;
+    this.devAfterRender = undefined;
     this.offAtlas();
     this.canvas.style.touchAction = "";
     this.canvas.removeEventListener("pointerdown", this.grab);
@@ -368,7 +392,9 @@ export class GaragePreview {
       this.halos.push(this.rig.root.matrixWorld, this.lamps);
       this.halos.end();
     }
+    this.devBeforeRender?.();
     this.renderer.render(this.scene, this.camera);
+    this.devAfterRender?.();
     this.frame = requestAnimationFrame(this.tick);
   };
 }

@@ -1,4 +1,4 @@
-import { el } from "../ui/dom.ts";
+import { el, setText } from "../ui/dom.ts";
 import "./devPanel.css";
 
 export interface DevTool {
@@ -6,12 +6,21 @@ export interface DevTool {
   element: HTMLElement;
 }
 
-const TOGGLE_KEY = "Backquote";
+export interface DevPanelHandle {
+  toast(message: string, ok?: boolean): void;
+  setWireframeActive(on: boolean): void;
+  isOpen(): boolean;
+}
 
-function isTyping(target: EventTarget | null): boolean {
+const TOGGLE_KEY = "Backquote";
+const TOAST_MS = 2200;
+
+export function isTyping(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLTextAreaElement ||
-    (target instanceof HTMLInputElement && target.type !== "range")
+    (target instanceof HTMLInputElement && target.type !== "range") ||
+    target instanceof HTMLSelectElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
   );
 }
 
@@ -21,7 +30,10 @@ function releaseFocus(event: Event): void {
   if (target instanceof HTMLButtonElement || target instanceof HTMLInputElement) target.blur();
 }
 
-export function mountDevPanel(tools: readonly DevTool[]): void {
+export function mountDevPanel(
+  tools: readonly DevTool[],
+  extras: readonly HTMLElement[] = [],
+): DevPanelHandle {
   const tabs = tools.map((tool) =>
     el("button", { type: "button", class: "dev-panel__tab", role: "tab" }, tool.label),
   );
@@ -42,6 +54,7 @@ export function mountDevPanel(tools: readonly DevTool[]): void {
     { type: "button", class: "dev-panel__toggle", title: "Dev tools (`)" },
     "DEV",
   );
+  const toastEl = el("div", { class: "dev-toast", role: "status", hidden: true });
 
   const select = (index: number): void => {
     tabs.forEach((tab, i) => tab.setAttribute("aria-selected", String(i === index)));
@@ -65,5 +78,27 @@ export function mountDevPanel(tools: readonly DevTool[]): void {
     flip();
   });
   select(0);
-  document.body.append(panel, toggle);
+  document.body.append(panel, toggle, toastEl, ...extras);
+
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  return {
+    toast(message, ok) {
+      if (ok === undefined) delete toastEl.dataset.ok;
+      else toastEl.dataset.ok = String(ok);
+      setText(toastEl, message);
+      toastEl.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastEl.hidden = true;
+      }, TOAST_MS);
+    },
+    setWireframeActive(on) {
+      if (on) toggle.dataset.wire = "true";
+      else delete toggle.dataset.wire;
+      setText(toggle, on ? "DEV · WIRE" : "DEV");
+    },
+    isOpen() {
+      return !panel.hidden;
+    },
+  };
 }

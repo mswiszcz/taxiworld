@@ -144,6 +144,20 @@ export class SchoolRun {
     const world = level.world;
     world.resetBroken();
     const scene = new LevelScene(level, world, this.setup.kit);
+    if (import.meta.env.DEV) {
+      scene.devCab = () => {
+        const car = this.session?.car;
+        if (!car) return undefined;
+        return {
+          x: car.x,
+          y: car.y,
+          z: car.z,
+          heading: car.heading,
+          speedMps: Math.hypot(car.vx, car.vy),
+          car: this.setup.loadout.car,
+        };
+      };
+    }
     const seated = { persona: parsedPersona(this.setup.loadout.persona), kit: this.setup.kit };
     const cab = new OwnCab(scene, this.setup.loadout, () => seated, ride.look);
     cab.rig.root.visible = true;

@@ -30,6 +30,8 @@ import { Plates } from "../render/plates.ts";
 import { ComicWords } from "../render/vfx/comicWords.ts";
 import { waterSurface } from "../render/waterSurface.ts";
 import { WorldView } from "../render/worldView.ts";
+import type { DevCabPose } from "../dev/positionInfo.ts";
+import type { DevSceneHandle } from "../dev/devBridge.ts";
 import type { LoadingScreen } from "../ui/loadingScreen.ts";
 import { cities } from "./cityCache.ts";
 import { loadBakedCityPack } from "./packCache.ts";
@@ -351,8 +353,13 @@ export class LevelScene {
     worldViewMs: number;
     effectsMs: number;
   };
+  private readonly city: CityData;
+  private readonly passTimer?: PassTimer;
+  private devUnregister: (() => void) | undefined;
+  private devRegistered = false;
   private countedActive = false;
   private disposed = false;
+  devCab?: () => DevCabPose | undefined;
 
   constructor(
     { city, events, assets, vehicleAtlas, packVehicleAtlas, quality, dressed, pack }: LoadedLevel,
@@ -366,7 +373,12 @@ export class LevelScene {
       activeLevelScenes += 1;
     }
     const tStage = performance.now();
+    this.city = city;
     this.stage = new Stage(undefined, quality);
+    if (import.meta.env.DEV) {
+      this.passTimer = PassTimer.create(this.stage.renderer);
+      if (this.passTimer) this.stage.measurePasses(this.passTimer);
+    }
     this.canvas = this.stage.canvas;
     const stageMs = Math.round(performance.now() - tStage);
     const tSky = performance.now();
@@ -433,7 +445,9 @@ export class LevelScene {
     this.cityView.staticShadow.applyToTree(this.worldView.root);
     const effectsMs = Math.round(performance.now() - tEffects);
     this.timings = { stageMs, skyMs, cityViewMs, worldViewMs, effectsMs };
-    exposeStats(this.stage, this.worldView);
+    if (import.meta.env.DEV && !options.standby) {
+      this.registerDevScene();
+    }
     window.addEventListener("resize", this.onResize);
   }
 
@@ -459,6 +473,7 @@ export class LevelScene {
     if (this.countedActive || this.disposed) return;
     this.countedActive = true;
     activeLevelScenes += 1;
+    if (import.meta.env.DEV) this.registerDevScene();
   }
 
   expireEffects(): void {
@@ -476,6 +491,10 @@ export class LevelScene {
       activeLevelScenes = Math.max(0, activeLevelScenes - 1);
     }
     window.removeEventListener("resize", this.onResize);
+    this.devUnregister?.();
+    this.devUnregister = undefined;
+    this.stage.beforeRender = undefined;
+    this.stage.afterRender = undefined;
     this.camera.dispose();
     this.effects.dispose();
     this.words.dispose();
@@ -486,6 +505,38 @@ export class LevelScene {
   }
 
   private readonly onResize = (): void => this.stage.resize();
+
+  private registerDevScene(): void {
+    if (!import.meta.env.DEV || this.disposed || this.devRegistered) return;
+    this.devRegistered = true;
+    exposeStats(this.stage, this.worldView, this.passTimer);
+    if (import.meta.env.DEV) {
+      void import("../dev/devBridge.ts").then(({ devBridge }) => {
+        if (this.disposed) return;
+        const handle: DevSceneHandle = {
+          kind: "level",
+          canvas: this.canvas,
+          renderer: this.stage.renderer,
+          scene: this.stage.scene,
+          camera: this.stage.camera,
+          profile: this.stage.quality.name,
+          city: this.city,
+          surfaceHeight: (x, y) => this.cityView.surface.surfaceHeight(x, y),
+          cab: () => this.devCab?.(),
+          passTimer: () => this.passTimer?.times,
+          worldCounts: () => ({
+            cabsDrawn: this.worldView.drawnCabs,
+            peopleDrawn: this.worldView.drawnPeople,
+            customerCues: this.worldView.drawnCustomerCues,
+            particles: this.worldView.particles.count,
+          }),
+        };
+        this.stage.beforeRender = () => devBridge.beforeRender(handle);
+        this.stage.afterRender = () => devBridge.afterRender(handle);
+        this.devUnregister = devBridge.register(handle);
+      });
+    }
+  }
 }
 
 export function nextPaint(): Promise<void> {
@@ -502,26 +553,23 @@ export function probeMaxTextureSize(): number | undefined {
   return probedMaxTextureSize;
 }
 
-function exposeStats(stage: Stage, worldView: WorldView): void {
+function exposeStats(stage: Stage, worldView: WorldView, timer?: PassTimer): void {
   if (!import.meta.env.DEV) return;
-  const timer = PassTimer.create(stage.renderer);
-  if (timer) stage.measurePasses(timer);
-  Object.assign(window, {
-    __taxiworld: {
-      stats: () => ({
-        calls: stage.renderer.info.render.calls,
-        triangles: stage.renderer.info.render.triangles,
-        geometries: stage.renderer.info.memory.geometries,
-        cabsDrawn: worldView.drawnCabs,
-        peopleDrawn: worldView.drawnPeople,
-        customerCues: worldView.drawnCustomerCues,
-        particles: worldView.particles.count,
-        multiDraw: stage.renderer.extensions.has("WEBGL_multi_draw"),
-        gpu: timer?.times,
-      }),
-      get loadTimings() {
-        return latestLoadTimings;
-      },
+  const host = ((window as unknown as Record<string, Record<string, unknown>>).__taxiworld ??= {});
+  Object.assign(host, {
+    stats: () => ({
+      calls: stage.renderer.info.render.calls,
+      triangles: stage.renderer.info.render.triangles,
+      geometries: stage.renderer.info.memory.geometries,
+      cabsDrawn: worldView.drawnCabs,
+      peopleDrawn: worldView.drawnPeople,
+      customerCues: worldView.drawnCustomerCues,
+      particles: worldView.particles.count,
+      multiDraw: stage.renderer.extensions.has("WEBGL_multi_draw"),
+      gpu: timer?.times,
+    }),
+    get loadTimings() {
+      return latestLoadTimings;
     },
   });
 }

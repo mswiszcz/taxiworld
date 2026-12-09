@@ -365,6 +365,18 @@ export class Match {
     const scene = standbyHit ? standbyHit.scene : new LevelScene(level, world, this.kit);
     const levelSceneMs = standbyHit ? 0 : Math.round(performance.now() - sceneStart);
     this.scene = scene;
+    if (import.meta.env.DEV) {
+      scene.devCab = () => {
+        if (!this.city || !this.world) return undefined;
+        const pose = this.ownPose(this.city, this.world);
+        const state = this.predictor?.state;
+        return {
+          ...pose,
+          speedMps: state ? Math.hypot(state.vx, state.vy) : 0,
+          car: this.loadout.car,
+        };
+      };
+    }
     const markerEffects = {
       vfx: quality.vfx,
       reducedMotion: scene.reducedMotion,
