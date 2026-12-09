@@ -172,3 +172,22 @@ describe("CITY_EVENTS_DAY", () => {
     });
   });
 });
+
+describe("feature flags", () => {
+  it.each(["PAID_ADS_ENABLED", "OWN_ACCOUNTS_ENABLED"] as const)(
+    "defaults %s to false and accepts true, false, or empty",
+    (key) => {
+      expect(loadConfig(BASE)[key]).toBe(false);
+      expect(loadConfig({ ...BASE, [key]: "" })[key]).toBe(false);
+      expect(loadConfig({ ...BASE, [key]: " false " })[key]).toBe(false);
+      expect(loadConfig({ ...BASE, [key]: " true " })[key]).toBe(true);
+    },
+  );
+
+  it.each(["PAID_ADS_ENABLED", "OWN_ACCOUNTS_ENABLED"] as const)(
+    "rejects invalid values for %s",
+    (key) => {
+      expect(() => loadConfig({ ...BASE, [key]: "yes" })).toThrow(`${key} must be true or false`);
+    },
+  );
+});

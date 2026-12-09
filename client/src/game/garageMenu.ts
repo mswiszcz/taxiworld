@@ -79,6 +79,7 @@ export interface MenuContext {
   party: boolean;
   friends: boolean;
   school: boolean;
+  leaderboard?: boolean;
   busy: boolean;
   launching: boolean;
 }
@@ -226,11 +227,11 @@ function isPanel(entry: HomeEntry): entry is PanelEntry {
   return SUBLEVELS[entry] === "panel";
 }
 
-function homeEntries({ party, friends, school }: MenuContext): HomeEntry[] {
+function homeEntries({ party, friends, school, leaderboard }: MenuContext): HomeEntry[] {
   const absent = new Set<HomeEntry>();
   if (party || !friends) absent.add("friends");
   if (party || !school) absent.add("school");
-  if (party) absent.add("leaderboard");
+  if (party || leaderboard === false) absent.add("leaderboard");
   return HOME_ENTRIES.filter((entry) => !absent.has(entry));
 }
 

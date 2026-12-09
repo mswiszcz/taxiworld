@@ -43,6 +43,8 @@ export async function buildTestApp(
     cityDirectory: await cityDirectoryWithFixture(),
     adDirectory: await adDirectoryForTests(),
     today: () => TEST_DAY,
+    paidAds: true,
+    ownAccounts: true,
     ...overrides,
   });
   app.addHook("onClose", async () => redis.disconnect());

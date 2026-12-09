@@ -73,12 +73,16 @@ export interface AppOptions {
   trustProxy?: boolean | string[];
   clientDirectory?: string;
   portalDirectory?: string;
+  paidAds?: boolean;
+  ownAccounts?: boolean;
   logger?: FastifyServerOptions["logger"];
   worldWorkers?: number;
   today?: Today;
 }
 
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
+  const paidAds = options.paidAds ?? false;
+  const ownAccounts = options.ownAccounts ?? false;
   const app = Fastify({
     logger: options.logger ?? false,
     bodyLimit: 16 * 1024,
@@ -139,7 +143,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     new InProcessWorldHost({
       loadCity: (id, day) => cities.runtime(id, day),
       shifts: shiftSink,
-      ads: adServing,
+      ads: paidAds ? adServing : undefined,
       log: app.log,
       adBonus,
     });
@@ -155,16 +159,20 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     },
   });
   app.addHook("onReady", async () => {
-    catalog.start();
-    impressions.start();
+    if (paidAds) {
+      catalog.start();
+      impressions.start();
+    }
   });
   app.addHook("onClose", async () => {
     await worldHost.close();
     cities.close();
     parties.close();
     await shiftSink.flush();
-    catalog.stop();
-    await impressions.stop();
+    if (paidAds) {
+      catalog.stop();
+      await impressions.stop();
+    }
   });
 
   const corsOrigins = options.corsOrigins ?? [];
@@ -200,6 +208,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     wheel,
     progression,
     adPerks,
+    ownAccounts,
   });
   registerAccountRoutes(app, { users, shifts, sessions, wallet });
   registerShopRoutes(app, { sessions, loadouts, progression });
@@ -242,24 +251,31 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       ...(options.publicUrl && { publicOrigin: new URL(options.publicUrl).origin }),
     },
   });
-  await registerAdCreativeRoutes(app, { directory: options.adDirectory, creatives, guards });
-  registerAdAuthRoutes(app, {
-    advertisers,
-    sessions: advertiserSessions,
+  await registerAdCreativeRoutes(app, {
+    directory: options.adDirectory,
+    creatives,
     guards,
-    adminIds: adAdmins,
+    paidAds,
   });
-  registerAdCampaignRoutes(app, { campaigns, guards });
-  registerAdModerationRoutes(app, { creatives, catalog, guards });
-  await registerAdBillingRoutes(app, {
-    pool: options.pool,
-    payments: options.payments ?? null,
-    ledger: new AdLedger(options.pool),
-    advertisers,
-    guards,
-  });
+  if (paidAds) {
+    registerAdAuthRoutes(app, {
+      advertisers,
+      sessions: advertiserSessions,
+      guards,
+      adminIds: adAdmins,
+    });
+    registerAdCampaignRoutes(app, { campaigns, guards });
+    registerAdModerationRoutes(app, { creatives, catalog, guards });
+    await registerAdBillingRoutes(app, {
+      pool: options.pool,
+      payments: options.payments ?? null,
+      ledger: new AdLedger(options.pool),
+      advertisers,
+      guards,
+    });
+  }
 
-  if (options.portalDirectory) {
+  if (paidAds && options.portalDirectory) {
     await app.register(fastifyStatic, {
       root: options.portalDirectory,
       prefix: "/advertise",

@@ -100,7 +100,15 @@ function navigate(path: string): void {
   if (pathRouting && window.location.pathname !== path) history.pushState(null, "", path);
 }
 
+function storedSession(): Session | undefined {
+  const session = loadSession();
+  if (!session) return undefined;
+  if (!platform.allowsOwnAccounts && !session.user.guest) return undefined;
+  return session;
+}
+
 function accountSession(): Session | undefined {
+  if (!platform.allowsOwnAccounts) return undefined;
   const session = loadSession();
   return session && !session.user.guest ? session : undefined;
 }
@@ -126,7 +134,7 @@ function forgetSession(session: Session): void {
 }
 
 function cabName(): string {
-  return platform.allowsOwnAccounts ? loadName() : portalGuestName(loadSession(), loadName());
+  return platform.allowsOwnAccounts ? loadName() : portalGuestName(storedSession(), loadName());
 }
 
 function landingShown(refresh: () => void): void {
@@ -168,7 +176,7 @@ function showLanding(notice?: string): void {
   const landing = renderLandingScreen(
     {
       account: accountSession(),
-      session: loadSession(),
+      session: storedSession(),
       name: cabName(),
       loadout: loadLoadout(),
       notice,
@@ -185,7 +193,7 @@ function showLanding(notice?: string): void {
         joinParty(party.code, party.ws, session, loadout);
       },
       onTestDrive: (car, shop) => {
-        const session = loadSession();
+        const session = storedSession();
         if (session) play(session, loadLoadout(), shop, false, car);
       },
       authenticated: (session) => {
@@ -193,7 +201,7 @@ function showLanding(notice?: string): void {
         showLanding();
       },
       logout: () => {
-        const session = loadSession();
+        const session = storedSession();
         if (session) void logout(session.token).catch(() => undefined);
         saveSession(undefined);
         showLanding();
@@ -221,7 +229,7 @@ function showPartyInvite(code: string, party: PartyLookupResponse, notice?: stri
   const invite = renderLandingScreen(
     {
       account: accountSession(),
-      session: loadSession(),
+      session: storedSession(),
       name: cabName(),
       loadout: loadLoadout(),
       notice: notice ?? (party.locked ? PARTY_ERRORS.locked.message : undefined),
@@ -236,7 +244,7 @@ function showPartyInvite(code: string, party: PartyLookupResponse, notice?: stri
         showPartyInvite(code, party);
       },
       logout: () => {
-        const session = loadSession();
+        const session = storedSession();
         if (session) void logout(session.token).catch(() => undefined);
         saveSession(undefined);
         showPartyInvite(code, party);
@@ -283,7 +291,7 @@ async function openParty(code: string | null, notice?: string): Promise<void> {
   }
   if (opened !== generation) return;
   const session =
-    rejoinSession({ code, session: loadSession(), lastParty: loadPartyCode(), notice }) ??
+    rejoinSession({ code, session: storedSession(), lastParty: loadPartyCode(), notice }) ??
     (notice === undefined ? await portalJoinSession() : undefined);
   if (opened !== generation) return;
   if (session) {
@@ -561,6 +569,9 @@ async function boot(): Promise<void> {
     void verifyAccount().then((cleared) => {
       if (cleared) refreshLanding?.();
     });
+  } else {
+    const saved = loadSession();
+    if (saved && !saved.user.guest) saveSession(undefined);
   }
   if (pathRouting) window.addEventListener("popstate", route);
   show(

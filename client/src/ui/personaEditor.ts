@@ -35,7 +35,7 @@ export interface PersonaEditorOptions {
   balance(): number | undefined;
   guest: boolean;
   buy(item: PersonaItemId): Promise<void>;
-  register(): void;
+  register?: () => void;
   done(persona: Persona): void;
   onOpen(focus: PersonaFocus): void;
   onPreview(persona: Persona): void;
@@ -257,16 +257,23 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
     () => update(randomPersona(Math.random), "persona"),
     "Randomise",
   );
-  const registerCta = el(
-    "div",
-    {},
-    el(
-      "p",
-      { class: "persona-locked-line" },
-      "Register to keep your cabs on any device and join the leaderboard.",
-    ),
-    button({ class: "persona-buy", "data-key": "register" }, () => options.register(), "Register"),
-  );
+  const registerCta =
+    options.guest && options.register
+      ? el(
+          "div",
+          {},
+          el(
+            "p",
+            { class: "persona-locked-line" },
+            "Register to keep your cabs on any device and join the leaderboard.",
+          ),
+          button(
+            { class: "persona-buy", "data-key": "register" },
+            () => options.register?.(),
+            "Register",
+          ),
+        )
+      : null;
   const done = button(
     { class: "persona-done" },
     () => {
@@ -345,7 +352,7 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
       lockedBox,
       alertLine,
       done,
-      ...(options.guest ? [registerCta] : []),
+      ...(registerCta ? [registerCta] : []),
     ),
   );
 

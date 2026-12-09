@@ -35,6 +35,15 @@ function commaList(value: string): string[] {
     .filter((entry) => entry.length > 0);
 }
 
+function booleanFlag(name: string) {
+  return z
+    .string()
+    .default("")
+    .transform((value) => value.trim() || "false")
+    .pipe(z.enum(["true", "false"], `${name} must be true or false`))
+    .transform((value) => value === "true");
+}
+
 const envSchema = z
   .object({
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
@@ -76,6 +85,8 @@ const envSchema = z
       .optional(),
     STRIPE_SECRET_KEY: z.string().min(1).optional(),
     STRIPE_WEBHOOK_SECRET: z.string().min(1).optional(),
+    PAID_ADS_ENABLED: booleanFlag("PAID_ADS_ENABLED"),
+    OWN_ACCOUNTS_ENABLED: booleanFlag("OWN_ACCOUNTS_ENABLED"),
   })
   .superRefine((env, context) => {
     if (env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET && !env.PUBLIC_URL) {

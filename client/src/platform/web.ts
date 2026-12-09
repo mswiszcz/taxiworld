@@ -25,7 +25,7 @@ export const withoutSdk: Omit<Platform, WebFlags> = {
 
 export const webPlatform: Platform = {
   ...withoutSdk,
-  allowsOwnAccounts: true,
+  allowsOwnAccounts: false,
   inviteLink: async (code) => new URL(partyPath(code), window.location.origin).toString(),
   get touchDevice() {
     return isTouchMode();

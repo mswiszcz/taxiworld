@@ -89,6 +89,7 @@ export interface GarageOptions {
   party: boolean;
   friends: boolean;
   school: boolean;
+  leaderboard?: boolean;
   highlight: string | undefined;
   register: (() => void) | undefined;
   brand: HTMLElement;
@@ -471,6 +472,7 @@ export function garage(options: GarageOptions): Garage {
       party: options.party,
       friends: options.friends,
       school: options.school,
+      leaderboard: options.leaderboard,
       busy,
       launching,
     };

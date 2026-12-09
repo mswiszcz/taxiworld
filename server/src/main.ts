@@ -29,7 +29,10 @@ async function main(): Promise<void> {
   const redis = new Redis(config.REDIS_URL, { lazyConnect: true });
   const clientDirectory = productionDirectory(config, CLIENT_DIRECTORY);
   const payments =
-    config.STRIPE_SECRET_KEY && config.STRIPE_WEBHOOK_SECRET && config.PUBLIC_URL
+    config.PAID_ADS_ENABLED &&
+    config.STRIPE_SECRET_KEY &&
+    config.STRIPE_WEBHOOK_SECRET &&
+    config.PUBLIC_URL
       ? createStripePayments({
           secretKey: config.STRIPE_SECRET_KEY,
           webhookSecret: config.STRIPE_WEBHOOK_SECRET,
@@ -47,14 +50,20 @@ async function main(): Promise<void> {
     trustProxy: config.TRUST_PROXY,
     publicUrl: config.PUBLIC_URL,
     clientDirectory,
-    portalDirectory: productionDirectory(config, PORTAL_DIRECTORY),
+    portalDirectory: config.PAID_ADS_ENABLED
+      ? productionDirectory(config, PORTAL_DIRECTORY)
+      : undefined,
+    paidAds: config.PAID_ADS_ENABLED,
+    ownAccounts: config.OWN_ACCOUNTS_ENABLED,
     logger: { level: config.NODE_ENV === "production" ? "info" : "debug" },
     worldWorkers: config.WORLD_WORKERS ?? defaultWorldWorkers(),
     today: todayFrom(config.CITY_EVENTS_DAY),
   });
   pool.on("error", (error) => app.log.error({ err: error }, "postgres client error"));
   redis.on("error", (error: Error) => app.log.error({ err: error }, "redis error"));
-  if (!payments) app.log.info("Stripe not configured; ad payments disabled");
+  if (config.PAID_ADS_ENABLED && !payments) {
+    app.log.info("Stripe not configured; ad payments disabled");
+  }
   if (config.NODE_ENV === "production" && !clientDirectory) {
     app.log.warn({ path: CLIENT_DIRECTORY }, "client build not found; serving API only");
   }

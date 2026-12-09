@@ -261,7 +261,7 @@ export function renderLandingScreen(
   const guestToken = session?.user.guest ? session.token : undefined;
   const auth = ownAccounts ? authDialog(callbacks.authenticated, guestToken) : undefined;
   const register = auth ? () => auth.open("register") : undefined;
-  const privacy = privacyNotice();
+  const privacy = privacyNotice(platform);
 
   const portalAds = import.meta.env.VITE_PLATFORM === "poki" && platform.adsAvailable;
   let wheelState: WheelState = {
@@ -280,10 +280,12 @@ export function renderLandingScreen(
     buy: async (piece) => {
       if (session) shop.receive(await buyItem(session.token, piece));
     },
-    register: () => {
-      editor.close();
-      register?.();
-    },
+    register: register
+      ? () => {
+          editor.close();
+          register();
+        }
+      : undefined,
     done: (persona) => sync.done(persona),
     onOpen: (focus) => {
       shop.setPersonaOpen(true);
@@ -306,6 +308,7 @@ export function renderLandingScreen(
     party: Boolean(options.party),
     friends: Boolean(callbacks.friends),
     school: Boolean(callbacks.school),
+    leaderboard: ownAccounts,
     highlight: account?.user.username,
     register,
     brand: brand(options.party),

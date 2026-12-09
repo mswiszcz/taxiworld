@@ -605,6 +605,14 @@ describe("home", () => {
     });
   });
 
+  describe("without leaderboard", () => {
+    it("drops the leaderboard entry and falls back to Drive", () => {
+      const noBoard = context({ leaderboard: false });
+      expect(menuView(noBoard, homeState()).home).not.toContain("leaderboard");
+      expect(menuView(noBoard, homeState("leaderboard")).entry).toBe("drive");
+    });
+  });
+
   describe("without friends and school", () => {
     it("drops both entries", () => {
       const home = menuView(context({ friends: false, school: false }), homeState()).home;

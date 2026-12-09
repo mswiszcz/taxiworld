@@ -62,7 +62,12 @@ function uploadError(error: FastifyError, reply: FastifyReply) {
 
 export async function registerAdCreativeRoutes(
   app: FastifyInstance,
-  options: { directory: string; creatives: AdCreativeRepository; guards: AdGuards },
+  options: {
+    directory: string;
+    creatives: AdCreativeRepository;
+    guards: AdGuards;
+    paidAds?: boolean;
+  },
 ): Promise<void> {
   const { creatives, guards } = options;
 
@@ -79,6 +84,7 @@ export async function registerAdCreativeRoutes(
         setHeaders: (reply) => reply.headers(CREATIVE_HEADERS),
       });
       scope.setNotFoundHandler((_request, reply) => notFound(reply));
+      if (options.paidAds === false) return;
 
       scope.get<CreativeParams>("/:file", async (request, reply) => {
         const { file } = request.params;

@@ -60,11 +60,12 @@ export interface AuthDeps extends GuestHandoverRepositories {
   pool: Pool;
   sessions: SessionStore;
   adPerks?: AdPerksStore;
+  ownAccounts?: boolean;
 }
 
 export function registerAuthRoutes(
   app: FastifyInstance,
-  { pool, sessions, adPerks, ...repositories }: AuthDeps,
+  { pool, sessions, adPerks, ownAccounts = true, ...repositories }: AuthDeps,
 ): void {
   const { users } = repositories;
   const rateLimited = { config: { rateLimit: AUTH_RATE_LIMIT } };
@@ -80,6 +81,28 @@ export function registerAuthRoutes(
       return user;
     });
   }
+
+  app.post(
+    "/api/auth/guest",
+    { config: { rateLimit: GUEST_RATE_LIMIT } },
+    async (request, reply) => {
+      const parsed = guestSchema.safeParse(request.body);
+      if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]!.message });
+      const { name } = parsed.data;
+      const previous = await guestSessionOf(sessions, request);
+      const { token, id } = await sessions.createGuest(name, previous?.id);
+      if (previous) await sessions.destroy(previous.token);
+      const response: AuthResponse = { token, user: { id, username: name, guest: true } };
+      return reply.code(201).send(response);
+    },
+  );
+
+  app.post("/api/auth/logout", { preHandler: authenticate(sessions) }, async (request, reply) => {
+    await sessions.destroy(sessionOf(request).token);
+    return reply.code(204).send();
+  });
+
+  if (!ownAccounts) return;
 
   app.post("/api/auth/register", rateLimited, async (request, reply) => {
     const parsed = registerSchema.safeParse(request.body);
@@ -100,21 +123,6 @@ export function registerAuthRoutes(
     };
     return reply.code(201).send(response);
   });
-
-  app.post(
-    "/api/auth/guest",
-    { config: { rateLimit: GUEST_RATE_LIMIT } },
-    async (request, reply) => {
-      const parsed = guestSchema.safeParse(request.body);
-      if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]!.message });
-      const { name } = parsed.data;
-      const previous = await guestSessionOf(sessions, request);
-      const { token, id } = await sessions.createGuest(name, previous?.id);
-      if (previous) await sessions.destroy(previous.token);
-      const response: AuthResponse = { token, user: { id, username: name, guest: true } };
-      return reply.code(201).send(response);
-    },
-  );
 
   app.post("/api/auth/login", rateLimited, async (request, reply) => {
     const parsed = loginSchema.safeParse(request.body);
@@ -139,10 +147,5 @@ export function registerAuthRoutes(
       user: { id: user.id, username: user.username, guest: false },
     };
     return response;
-  });
-
-  app.post("/api/auth/logout", { preHandler: authenticate(sessions) }, async (request, reply) => {
-    await sessions.destroy(sessionOf(request).token);
-    return reply.code(204).send();
   });
 }
