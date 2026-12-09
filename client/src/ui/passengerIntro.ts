@@ -8,6 +8,7 @@ import {
 import { PASSENGER_HEX } from "../render/models/people.ts";
 import { el } from "./dom.ts";
 import { passengerIcon } from "./icons.ts";
+import { prefersReducedMotion, springAnimate, type SpringAnimateOptions } from "./spring.ts";
 
 export interface PassengerIntroCopy {
   colorName: string;
@@ -96,6 +97,15 @@ export function passengerIntroView(
       ? `${tier.badge} ${tier.name.toUpperCase()} REWARD · ${index + 1} / ${total}`
       : `${tier.badge} ${tier.name.toUpperCase()} REWARD`;
 
+  const badge = el("p", { class: "passenger-intro-badge ink" }, badgeText);
+  const medallion = el(
+    "div",
+    { class: "passenger-intro-medallion", "aria-hidden": "true" },
+    passengerIcon(kind, "passenger-intro-icon"),
+  );
+  const rule = el("p", { class: "passenger-intro-rule" }, detail.rulePitch);
+  const cue = el("p", { class: "passenger-intro-cue" }, detail.roadCue);
+
   const card = el(
     "div",
     {
@@ -105,16 +115,12 @@ export function passengerIntroView(
       "aria-labelledby": titleId,
       style: `--intro-accent:${accent}`,
     },
-    el("p", { class: "passenger-intro-badge ink" }, badgeText),
+    badge,
     el("h2", { id: titleId, class: "passenger-intro-title ink" }, "NEW PASSENGER UNLOCKED!"),
     el(
       "div",
       { class: "passenger-intro-hero" },
-      el(
-        "div",
-        { class: "passenger-intro-medallion", "aria-hidden": "true" },
-        passengerIcon(kind, "passenger-intro-icon"),
-      ),
+      medallion,
       el(
         "div",
         { class: "passenger-intro-meta" },
@@ -122,14 +128,72 @@ export function passengerIntroView(
         el("span", { class: "passenger-intro-chip" }, `${detail.colorName} kerb marker`),
       ),
     ),
-    el("p", { class: "passenger-intro-rule" }, detail.rulePitch),
-    el("p", { class: "passenger-intro-cue" }, detail.roadCue),
+    rule,
+    cue,
     el("div", { class: "passenger-intro-actions" }, cta),
   );
+
+  const timers: ReturnType<typeof setTimeout>[] = [];
+  const anims: Animation[] = [];
+  const runSpring = (
+    target: Element,
+    mapper: (x: number, progress: number) => Keyframe,
+    options?: SpringAnimateOptions,
+  ) => {
+    const anim = springAnimate(target, mapper, options);
+    if (anim) anims.push(anim);
+  };
+  const after = (delayMs: number, fn: () => void) => {
+    timers.push(setTimeout(fn, delayMs));
+  };
+  const fadeUp = (s: number, travel = 12): Keyframe => ({
+    opacity: Math.min(1, s * 2.4),
+    transform: `translateY(${((1 - s) * travel).toFixed(1)}px)`,
+  });
+
+  if (!prefersReducedMotion()) {
+    runSpring(
+      card,
+      (s) => ({
+        opacity: Math.min(1, s * 2.2),
+        transform: `translateY(${((1 - s) * 18).toFixed(1)}px) scale(${(0.86 + s * 0.14).toFixed(3)})`,
+      }),
+      { duration: 380, stiffness: 320, damping: 16 },
+    );
+    after(60, () =>
+      runSpring(
+        badge,
+        (s) => ({
+          opacity: Math.min(1, s * 2.5),
+          transform: `skewX(var(--slant)) scale(${(0.78 + s * 0.22).toFixed(3)})`,
+        }),
+        { duration: 320, stiffness: 380, damping: 14 },
+      ),
+    );
+    after(110, () =>
+      runSpring(
+        medallion,
+        (s) => ({
+          opacity: Math.min(1, s * 2.4),
+          transform: `scale(${(0.45 + s * 0.55).toFixed(3)}) rotate(${((1 - s) * -14).toFixed(1)}deg)`,
+        }),
+        { duration: 480, stiffness: 360, damping: 13 },
+      ),
+    );
+    after(170, () => {
+      for (const elNode of [rule, cue, cta]) {
+        runSpring(elNode, (s) => fadeUp(s, 12), { duration: 320, stiffness: 300, damping: 16 });
+      }
+    });
+  }
 
   return {
     card,
     focus: cta,
-    dispose: () => cta.removeEventListener("click", onClick),
+    dispose: () => {
+      cta.removeEventListener("click", onClick);
+      for (const id of timers) clearTimeout(id);
+      for (const anim of anims) anim.cancel();
+    },
   };
 }

@@ -4284,6 +4284,7 @@ html.touch .menu-option span {
   gap: 10px;
   max-width: 440px;
   text-align: center;
+  will-change: transform, opacity;
 }
 
 .passenger-intro-badge {
@@ -4296,6 +4297,7 @@ html.touch .menu-option span {
   letter-spacing: 0.08em;
   margin: 0;
   padding: 4px 12px;
+  transform: skewX(var(--slant));
 }
 
 .passenger-intro-title {
@@ -4328,6 +4330,7 @@ html.touch .menu-option span {
   height: 68px;
   justify-content: center;
   width: 68px;
+  will-change: transform, opacity;
 }
 
 .passenger-intro-icon {
