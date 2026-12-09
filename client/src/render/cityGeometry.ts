@@ -146,7 +146,7 @@ const FRONTAGE_REACH = 12;
 export const DRAPE_STEP = 3;
 export const WATER_LIFT = 0.35;
 export const KERB_BEVEL = 0;
-export const KERB_WIDTH = 0.45;
+export const KERB_WIDTH = 0.75;
 export const KERB_FOOT = 0;
 export const KERB_APRON = 0;
 export const KERB_RISE = KERB_FOOT + DECK_SINK;
@@ -330,6 +330,7 @@ export interface CityGeometry {
   banks: BufferGeometry | undefined;
   bankPaving: BufferGeometry | undefined;
   parapetRuns: readonly ParapetRun[];
+  kerbs: BufferGeometry | undefined;
   roads: BufferGeometry | undefined;
   roadMask: RoadMask | undefined;
   markings: BufferGeometry | undefined;
@@ -390,8 +391,8 @@ export function buildCityGeometry(
       ? (surface.waterfront ??
         new Waterfront(river, city.bounds, city.roads, surface.surfaceHeight))
       : undefined;
-  const decks = new PolygonGrid(spans.flatMap(deckQuads));
-  const { geometry: roads, holes: roadHoles } = buildRoads(
+  const groundDecks = new PolygonGrid(groundDeckQuads(spans, surface.surfaceHeight));
+  const { geometry: roads, kerbs, holes: roadHoles } = buildRoads(
     layout,
     city.roads,
     surface,
@@ -400,7 +401,7 @@ export function buildCityGeometry(
     (x, y) => plazas.contains(x, y) || !parks.contains(x, y),
     buildingPolys,
     city.bounds,
-    decks,
+    groundDecks,
   );
   const roadMask = rasteriseRoadMask(roads);
   const banks =
@@ -409,7 +410,7 @@ export function buildCityGeometry(
           shore,
           surface.waterLevel(river.polygon) + WATER_LIFT,
           surface.surfaceHeight,
-          { roads, spans, style: (decor.detail ?? FULL_DETAIL).waterfront },
+          { roads, kerbs, spans, style: (decor.detail ?? FULL_DETAIL).waterfront },
         )
       : { banks: undefined, bankPaving: undefined, parapetRuns: [] };
   const sink = new RoadSink(roadMask);
@@ -432,6 +433,7 @@ export function buildCityGeometry(
         !insideAnyRamp(x, y, ramps),
     ),
     ...banks,
+    kerbs,
     roads,
     roadMask,
     markings: buildMarkings(markings, surface, plazas, buildingPolys, spans),
@@ -449,9 +451,18 @@ export function buildCityGeometry(
   };
 }
 
-function deckQuads(span: BridgeSpan): Vec2[][] {
-  return [span.stations, ...span.abutments].flatMap((line) =>
-    line.slice(1).map((b, i) => [line[i]!.left, line[i]!.right, b.right, b.left]),
+function groundDeckQuads(spans: readonly BridgeSpan[], heightAt: HeightAt): Vec2[][] {
+  return spans.flatMap((span) =>
+    [span.stations, ...span.abutments].flatMap((line) =>
+      line.slice(1).flatMap((b, i) => {
+        const a = line[i]!;
+        const mx = (a.left[0] + a.right[0] + b.left[0] + b.right[0]) * 0.25;
+        const my = (a.left[1] + a.right[1] + b.left[1] + b.right[1]) * 0.25;
+        return Math.min(a.height, b.height) - heightAt(mx, my) < 1.5
+          ? [[a.left, a.right, b.right, b.left]]
+          : [];
+      }),
+    ),
   );
 }
 
@@ -475,43 +486,6 @@ function dedupeClose(points: readonly Vec2[], minSep = 1e-3): Vec2[] {
   for (const p of points) {
     const prev = out.at(-1);
     if (!prev || Math.hypot(p[0] - prev[0], p[1] - prev[1]) > minSep) out.push(p);
-  }
-  return out;
-}
-
-function adaptiveDrapeLine(
-  points: readonly Vec2[],
-  heightAt: HeightAt,
-  minStep = KERB_STEP,
-  maxStep = 12,
-  tol = 0.008,
-): Vec2[] {
-  const line = dedupeClose(points, 1e-3);
-  if (line.length < 2) return line;
-  const out: Vec2[] = [line[0]!];
-  const subdivide = (a: Vec2, ha: number, b: Vec2, hb: number, depth: number): void => {
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (len <= minStep || depth >= 6) {
-      out.push(b);
-      return;
-    }
-    const mid: Vec2 = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
-    const hm = heightAt(mid[0], mid[1]);
-    if (len > maxStep || Math.abs(hm - (ha + hb) * 0.5) > tol) {
-      subdivide(a, ha, mid, hm, depth + 1);
-      subdivide(mid, hm, b, hb, depth + 1);
-    } else {
-      out.push(b);
-    }
-  };
-  let prev = line[0]!;
-  let hPrev = heightAt(prev[0], prev[1]);
-  for (let i = 1; i < line.length; i++) {
-    const curr = line[i]!;
-    const hCurr = heightAt(curr[0], curr[1]);
-    subdivide(prev, hPrev, curr, hCurr, 0);
-    prev = curr;
-    hPrev = hCurr;
   }
   return out;
 }
@@ -1862,6 +1836,7 @@ class RibbonBuilder {
     width: number,
     depth: number,
     heightAt: HeightAt,
+    maxReachAt?: (x: number, y: number, dx: number, dy: number, maxW: number) => number,
   ): void {
     const line = dedupeClose(points, 1e-3);
     if (closed && line.length >= 2) {
@@ -1906,9 +1881,12 @@ class RibbonBuilder {
       const nx = -ty;
       const ny = tx;
       const cos = nx * -a[1] + ny * a[0];
-      const scale = Math.min(KERB_MITER_LIMIT, 1 / Math.max(cos, 1e-4));
-      const ox = curr[0] + nx * width * scale;
-      const oy = curr[1] + ny * width * scale;
+      const scale = Math.min(KERB_MITER_LIMIT, 1 / Math.max(cos, 0.25));
+      const dx = nx * scale;
+      const dy = ny * scale;
+      const effW = maxReachAt ? maxReachAt(curr[0], curr[1], dx, dy, width) : width;
+      const ox = curr[0] + dx * effW;
+      const oy = curr[1] + dy * effW;
       const gutterH = heightAt(curr[0], curr[1]);
       const outerH = heightAt(ox, oy);
       outPts.push([ox, oy]);
@@ -2744,6 +2722,140 @@ function stitchKerbRuns(rawRuns: readonly Vec2[][]): { points: Vec2[]; closed: b
   return chains;
 }
 
+function simplifyKerbChain(
+  points: readonly Vec2[],
+  closed: boolean,
+  heightAt: HeightAt,
+  isClear?: (x: number, y: number, nx: number, ny: number) => boolean,
+  maxStep = 12,
+  xyTol = 0.01,
+  hTol = 0.008,
+): Vec2[] {
+  const n = points.length;
+  if (n < (closed ? 4 : 3)) return [...points];
+  const ring = closed ? [...points, points[0]!] : [...points];
+  const heights = ring.map(([x, y]) => heightAt(x, y));
+  const clear = ring.map((p, i) => {
+    if (!isClear) return true;
+    const prev = closed ? ring[(i - 1 + n) % n]! : ring[i - 1];
+    const next = closed ? ring[(i + 1) % n]! : ring[i + 1];
+    const a = prev ? direction(prev, p) : undefined;
+    const b = next ? direction(p, next) : undefined;
+    const d0 = a ?? b!;
+    const d1 = b ?? a!;
+    let tx = d0[0] + d1[0];
+    let ty = d0[1] + d1[1];
+    const tl = Math.hypot(tx, ty) || 1;
+    tx /= tl;
+    ty /= tl;
+    return isClear(p[0], p[1], -ty, tx);
+  });
+  const out: Vec2[] = [ring[0]!];
+  let anchor = 0;
+
+  while (anchor < ring.length - 1) {
+    let best = anchor + 1;
+    const [ax, ay] = ring[anchor]!;
+    const ha = heights[anchor]!;
+    for (let end = anchor + 2; end < ring.length; end++) {
+      if (closed && end === ring.length - 1 && out.length < 3) break;
+      const [bx, by] = ring[end]!;
+      const dx = bx - ax;
+      const dy = by - ay;
+      const lenSq = dx * dx + dy * dy;
+      const len = Math.sqrt(lenSq);
+      if (len > maxStep) break;
+      if (len < 1e-6) {
+        best = end;
+        continue;
+      }
+      const hb = heights[end]!;
+      let ok = true;
+      for (let k = anchor + 1; k < end; k++) {
+        if (!clear[k]) {
+          ok = false;
+          break;
+        }
+        const [px, py] = ring[k]!;
+        const ux = px - ax;
+        const uy = py - ay;
+        const t = Math.max(0, Math.min(1, (ux * dx + uy * dy) / lenSq));
+        if (Math.hypot(px - (ax + dx * t), py - (ay + dy * t)) > xyTol) {
+          ok = false;
+          break;
+        }
+        if (Math.abs(heights[k]! - (ha + (hb - ha) * t)) > hTol) {
+          ok = false;
+          break;
+        }
+      }
+      if (!ok) break;
+      best = end;
+    }
+    if (best < ring.length - 1 || !closed) {
+      out.push(ring[best]!);
+    }
+    anchor = best;
+  }
+  return out;
+}
+
+function buildAsphaltContains(geometry: BufferGeometry | undefined): (x: number, y: number) => boolean {
+  if (!geometry) return () => false;
+  const pos = geometry.getAttribute("position");
+  const surf = geometry.getAttribute("surface");
+  const idx = geometry.index;
+  const triCount = (idx ? idx.count : pos.count) / 3;
+  const coords = new Float64Array(triCount * 6);
+  const grid = new SpatialGrid<number>(8);
+  let kept = 0;
+  for (let t = 0; t < triCount; t++) {
+    const i0 = idx ? idx.getX(t * 3) : t * 3;
+    const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+    const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+    if (surf.getX(i0) < 0.5 || surf.getX(i1) < 0.5 || surf.getX(i2) < 0.5) continue;
+    const ax = pos.getX(i0);
+    const ay = -pos.getZ(i0);
+    const bx = pos.getX(i1);
+    const by = -pos.getZ(i1);
+    const cx = pos.getX(i2);
+    const cy = -pos.getZ(i2);
+    const base = kept * 6;
+    coords[base] = ax;
+    coords[base + 1] = ay;
+    coords[base + 2] = bx;
+    coords[base + 3] = by;
+    coords[base + 4] = cx;
+    coords[base + 5] = cy;
+    grid.insertBox(
+      Math.min(ax, bx, cx),
+      Math.min(ay, by, cy),
+      Math.max(ax, bx, cx),
+      Math.max(ay, by, cy),
+      kept,
+    );
+    kept++;
+  }
+  return (x: number, y: number): boolean => {
+    let hit = false;
+    grid.forEachNear(x, y, 0, (t) => {
+      if (hit) return;
+      const b = t * 6;
+      const ax = coords[b]!;
+      const ay = coords[b + 1]!;
+      const bx = coords[b + 2]!;
+      const by = coords[b + 3]!;
+      const cx = coords[b + 4]!;
+      const cy = coords[b + 5]!;
+      const d1 = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+      const d2 = (cx - bx) * (y - by) - (cy - by) * (x - bx);
+      const d3 = (ax - cx) * (y - cy) - (ay - cy) * (x - cx);
+      if ((d1 >= 0 && d2 >= 0 && d3 >= 0) || (d1 <= 0 && d2 <= 0 && d3 <= 0)) hit = true;
+    });
+    return hit;
+  };
+}
+
 function buildRoads(
   layout: RoadLayout,
   roads: readonly Road[],
@@ -2754,169 +2866,8 @@ function buildRoads(
   buildingPolys: PolygonGrid,
   bounds?: CityData["bounds"],
   decks?: PolygonGrid,
-): { geometry: BufferGeometry | undefined; holes: Vec2[][] } {
+): { geometry: BufferGeometry | undefined; kerbs: BufferGeometry | undefined; holes: Vec2[][] } {
   const builder = new RibbonBuilder(true);
-  const edgeGrid = new SpatialGrid<{
-    edgeIndex: number;
-    a: Vec2;
-    b: Vec2;
-    half: number;
-  }>(32);
-  for (const e of layout.edges) {
-    if (e.centerline.length < 2) continue;
-    const half = e.road.width / 2;
-    for (let i = 1; i < e.centerline.length; i++) {
-      const a = e.centerline[i - 1]!;
-      const b = e.centerline[i]!;
-      if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-6) continue;
-      edgeGrid.insertBox(
-        Math.min(a[0], b[0]) - half,
-        Math.min(a[1], b[1]) - half,
-        Math.max(a[0], b[0]) + half,
-        Math.max(a[1], b[1]) + half,
-        { edgeIndex: e.edgeIndex, a, b, half },
-      );
-    }
-  }
-  const insideOtherEdge = (
-    x: number,
-    y: number,
-    excludeEdgeIds: ReadonlySet<number>,
-  ): boolean => {
-    for (const seg of edgeGrid.near(x, y, 2)) {
-      if (excludeEdgeIds.has(seg.edgeIndex)) continue;
-      if (distanceToSegment(x, y, seg.a, seg.b) < seg.half - 0.02) return true;
-    }
-    return false;
-  };
-  const onBound = (x: number, y: number): boolean =>
-    Boolean(
-      bounds &&
-      (x <= bounds.minX + 0.25 ||
-        x >= bounds.maxX - 0.25 ||
-        y <= bounds.minY + 0.25 ||
-        y >= bounds.maxY - 0.25),
-    );
-
-  const nodeGrid = new SpatialGrid<{
-    id: number;
-    ring: Vec2[];
-    minX: number;
-    minY: number;
-    maxX: number;
-    maxY: number;
-  }>(32);
-  for (const node of layout.nodes) {
-    if (!node.polygon || node.polygon.length < 3) continue;
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const [px, py] of node.polygon) {
-      if (px < minX) minX = px;
-      if (py < minY) minY = py;
-      if (px > maxX) maxX = px;
-      if (py > maxY) maxY = py;
-    }
-    nodeGrid.insertBox(minX, minY, maxX, maxY, {
-      id: node.id,
-      ring: node.polygon,
-      minX,
-      minY,
-      maxX,
-      maxY,
-    });
-  }
-  const insideOtherNode = (
-    x: number,
-    y: number,
-    excludeNodeIds: ReadonlySet<number>,
-  ): boolean => {
-    for (const np of nodeGrid.near(x, y, 0)) {
-      if (excludeNodeIds.has(np.id)) continue;
-      if (x < np.minX || x > np.maxX || y < np.minY || y > np.maxY) continue;
-      if (pointInPolygon(x, y, np.ring)) return true;
-    }
-    return false;
-  };
-
-  interface KerbPiece {
-    pts: Vec2[];
-    edgeExcl: ReadonlySet<number>;
-    nodeExcl: ReadonlySet<number>;
-  }
-  const pieces: KerbPiece[] = [];
-  for (const edge of layout.edges) {
-    const edgeExcl = new Set([edge.edgeIndex]);
-    const nodeExcl = new Set([edge.u, edge.v]);
-    pieces.push({ pts: edge.leftEdge, edgeExcl, nodeExcl });
-    pieces.push({ pts: [...edge.rightEdge].reverse(), edgeExcl, nodeExcl });
-    if (edge.startCap?.kerbArc) {
-      pieces.push({ pts: [...edge.startCap.kerbArc].reverse(), edgeExcl, nodeExcl });
-    }
-    if (edge.endCap?.kerbArc) {
-      pieces.push({ pts: [...edge.endCap.kerbArc].reverse(), edgeExcl, nodeExcl });
-    }
-  }
-  for (const node of layout.nodes) {
-    const edgeExcl = new Set(node.arms.map((a) => a.edgeIndex));
-    const nodeExcl = new Set([node.id]);
-    for (const arc of node.kerbArcs) {
-      pieces.push({ pts: [...arc].reverse(), edgeExcl, nodeExcl });
-    }
-  }
-
-  const kerbRuns: Vec2[][] = [];
-  for (const piece of pieces) {
-    const line = adaptiveDrapeLine(piece.pts, surface.surfaceHeight);
-    if (line.length < 2) continue;
-    let run: Vec2[] = [];
-    const flush = (): void => {
-      if (run.length >= 2) kerbRuns.push(run);
-      run = [];
-    };
-    for (let i = 1; i < line.length; i++) {
-      const a = line[i - 1]!;
-      const b = line[i]!;
-      const dx = b[0] - a[0];
-      const dy = b[1] - a[1];
-      const len = Math.hypot(dx, dy);
-      if (len < 1e-4) continue;
-      const mx = (a[0] + b[0]) * 0.5;
-      const my = (a[1] + b[1]) * 0.5;
-      // Sidewalk sits to the LEFT of `pts`.
-      const nx = -dy / len;
-      const ny = dx / len;
-      const ox = mx + nx * 0.14;
-      const oy = my + ny * 0.14;
-      const deckOx = mx + nx * KERB_WIDTH;
-      const deckOy = my + ny * KERB_WIDTH;
-      const skip =
-        onBound(mx, my) ||
-        Boolean(decks?.contains(mx, my) || decks?.contains(deckOx, deckOy)) ||
-        buildingPolys.contains(mx, my) ||
-        insideOtherNode(ox, oy, piece.nodeExcl) ||
-        insideOtherEdge(ox, oy, piece.edgeExcl);
-      if (skip) {
-        flush();
-      } else {
-        if (run.length === 0) run.push(a);
-        run.push(b);
-      }
-    }
-    flush();
-  }
-
-  for (const chain of stitchKerbRuns(kerbRuns)) {
-    builder.addSharpKerb(
-      chain.points,
-      chain.closed,
-      KERB_WIDTH,
-      ROAD_SINK,
-      surface.surfaceHeight,
-    );
-  }
-
   for (const kind of ROAD_DRAW_ORDER) {
     builder.tier();
     const color = new Color(ROAD_COLORS[kind]);
@@ -3019,7 +2970,135 @@ function buildRoads(
     }
   }
 
-  return { geometry: builder.build(), holes: [] };
+  const asphaltGeo = builder.build();
+  const asphaltContains = buildAsphaltContains(asphaltGeo);
+  const kerbBuilder = new RibbonBuilder(true);
+  const onBound = (x: number, y: number): boolean =>
+    Boolean(
+      bounds &&
+        (x <= bounds.minX + 0.25 ||
+          x >= bounds.maxX - 0.25 ||
+          y <= bounds.minY + 0.25 ||
+          y >= bounds.maxY - 0.25),
+    );
+
+  const pieces: Vec2[][] = [];
+  for (const edge of layout.edges) {
+    pieces.push(edge.leftEdge);
+    pieces.push([...edge.rightEdge].reverse());
+    if (edge.startCap?.kerbArc) pieces.push([...edge.startCap.kerbArc].reverse());
+    if (edge.endCap?.kerbArc) pieces.push([...edge.endCap.kerbArc].reverse());
+  }
+  for (const node of layout.nodes) {
+    for (const arc of node.kerbArcs) pieces.push([...arc].reverse());
+  }
+
+  const subShouldSkip = (a: Vec2, b: Vec2): boolean => {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-4) return true;
+    const mx = (a[0] + b[0]) * 0.5;
+    const my = (a[1] + b[1]) * 0.5;
+    const nx = -dy / len;
+    const ny = dx / len;
+    return (
+      onBound(mx, my) ||
+      Boolean(decks?.contains(mx, my) || decks?.contains(mx + nx * 0.4, my + ny * 0.4)) ||
+      asphaltContains(mx + nx * 0.06, my + ny * 0.06)
+    );
+  };
+
+  const kerbRuns: Vec2[][] = [];
+  for (const pts of pieces) {
+    const line = drapeLine(dedupeClose(pts, 1e-3), 2.0);
+    if (line.length < 2) continue;
+    let run: Vec2[] = [];
+    const flush = (): void => {
+      if (run.length >= 2) kerbRuns.push(run);
+      run = [];
+    };
+    for (let i = 1; i < line.length; i++) {
+      const a = line[i - 1]!;
+      const b = line[i]!;
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const len = Math.hypot(dx, dy);
+      if (len < 1e-4) continue;
+      const nx = -dy / len;
+      const ny = dx / len;
+      let anySkip = false;
+      let anyKeep = false;
+      for (const t of [0.25, 0.5, 0.75]) {
+        const px = a[0] + dx * t;
+        const py = a[1] + dy * t;
+        const hit =
+          onBound(px, py) ||
+          Boolean(decks?.contains(px, py) || decks?.contains(px + nx * 0.4, py + ny * 0.4)) ||
+          asphaltContains(px + nx * 0.06, py + ny * 0.06);
+        if (hit) anySkip = true;
+        else anyKeep = true;
+      }
+      if (!anySkip) {
+        if (run.length === 0) run.push(a);
+        run.push(b);
+      } else if (!anyKeep) {
+        flush();
+      } else {
+        // Segment straddles a merge/bridge boundary: split finely so the curb meets it cleanly.
+        const fine = drapeLine([a, b], 0.5);
+        for (let k = 1; k < fine.length; k++) {
+          const fa = fine[k - 1]!;
+          const fb = fine[k]!;
+          if (subShouldSkip(fa, fb)) {
+            flush();
+          } else {
+            if (run.length === 0) run.push(fa);
+            run.push(fb);
+          }
+        }
+      }
+    }
+    flush();
+  }
+
+  const isClear = (x: number, y: number, nx: number, ny: number): boolean =>
+    !asphaltContains(x + nx * KERB_WIDTH, y + ny * KERB_WIDTH) &&
+    !asphaltContains(x + nx * KERB_WIDTH * 0.5, y + ny * KERB_WIDTH * 0.5);
+
+  const clampKerbReach = (x: number, y: number, dx: number, dy: number, maxW: number): number => {
+    if (
+      !asphaltContains(x + dx * maxW, y + dy * maxW) &&
+      !asphaltContains(x + dx * maxW * 0.5, y + dy * maxW * 0.5)
+    ) {
+      return maxW;
+    }
+    let lo = 0.03;
+    let hi = maxW;
+    for (let it = 0; it < 6; it++) {
+      const mid = (lo + hi) * 0.5;
+      const blocked =
+        asphaltContains(x + dx * mid, y + dy * mid) ||
+        asphaltContains(x + dx * mid * 0.5, y + dy * mid * 0.5);
+      if (blocked) hi = mid;
+      else lo = mid;
+    }
+    return Math.max(0.03, lo - 0.02);
+  };
+
+  for (const chain of stitchKerbRuns(kerbRuns)) {
+    const simplified = simplifyKerbChain(chain.points, chain.closed, surface.surfaceHeight, isClear);
+    kerbBuilder.addSharpKerb(
+      simplified,
+      chain.closed,
+      KERB_WIDTH,
+      ROAD_SINK,
+      surface.surfaceHeight,
+      clampKerbReach,
+    );
+  }
+
+  return { geometry: asphaltGeo, kerbs: kerbBuilder.build(), holes: [] };
 }
 
 function isCovered(

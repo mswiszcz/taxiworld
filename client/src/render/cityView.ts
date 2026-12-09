@@ -577,6 +577,20 @@ export class CityView {
       );
     }
 
+    if (pack?.batches.kerbs || geometry?.kerbs) {
+      const kerbMaterial = new MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.95,
+        depthWrite: true,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -2,
+      });
+      applyGroundDetail(kerbMaterial, groundSurfaces);
+      this.staticShadow.apply(kerbMaterial);
+      mountBatch("kerbs", geometry?.kerbs, kerbMaterial, { cast: false, receive: true }, 0, Infinity);
+    }
+
     if (pack?.batches.roads || geometry?.roads) {
       const roadMaterial = new MeshStandardMaterial({
         vertexColors: true,

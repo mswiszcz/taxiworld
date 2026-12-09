@@ -19,9 +19,15 @@ export function waterfrontGeometry(
   ground: (x: number, y: number) => number,
   {
     roads,
+    kerbs,
     spans = [],
     style = "full",
-  }: { roads?: BufferGeometry; spans?: readonly BridgeSpan[]; style?: WaterfrontStyle } = {},
+  }: {
+    roads?: BufferGeometry;
+    kerbs?: BufferGeometry;
+    spans?: readonly BridgeSpan[];
+    style?: WaterfrontStyle;
+  } = {},
 ) {
   const vertices = new Map<string, number>();
   const pavement: number[] = [];
@@ -55,7 +61,7 @@ export function waterfrontGeometry(
     else tiles.set(key, [tile]);
   }
 
-  const roadIndex = roadFootprints(roads, blockSize);
+  const roadIndex = roadFootprints([roads, kerbs], blockSize);
   for (const block of tiles.values()) {
     const [x0, y0, size] = block[0]!;
     const left = Math.min(...block.map(([x]) => x));
@@ -416,26 +422,31 @@ function clipTriangle(subject: Vec2[], clip: [Vec2, Vec2, Vec2]): Vec2[] {
   return polygon;
 }
 
-function roadFootprints(roads: BufferGeometry | undefined, cellSize: number) {
+function roadFootprints(
+  layers: readonly (BufferGeometry | undefined)[],
+  cellSize: number,
+) {
   const grid = new SpatialGrid<{ ring: Ring; box: [number, number, number, number] }>(cellSize);
-  if (!roads) return grid;
-  const positions = roads.getAttribute("position");
-  const index = roads.index;
-  for (let i = 0; i < (index?.count ?? positions.count); i += 3) {
-    const ring: Ring = [i, i + 1, i + 2].map((j) => {
-      const v = index?.getX(j) ?? j;
-      return [positions.getX(v), -positions.getZ(v)];
-    });
-    if (signedArea(ring) < 1e-6) continue;
-    const x = ring.map(([x]) => x);
-    const y = ring.map(([, y]) => y);
-    const box: [number, number, number, number] = [
-      Math.min(...x),
-      Math.min(...y),
-      Math.max(...x),
-      Math.max(...y),
-    ];
-    grid.insertBox(...box, { ring, box });
+  for (const layer of layers) {
+    if (!layer) continue;
+    const positions = layer.getAttribute("position");
+    const index = layer.index;
+    for (let i = 0; i < (index?.count ?? positions.count); i += 3) {
+      const ring: Ring = [i, i + 1, i + 2].map((j) => {
+        const v = index?.getX(j) ?? j;
+        return [positions.getX(v), -positions.getZ(v)];
+      });
+      if (signedArea(ring) < 1e-6) continue;
+      const x = ring.map(([x]) => x);
+      const y = ring.map(([, y]) => y);
+      const box: [number, number, number, number] = [
+        Math.min(...x),
+        Math.min(...y),
+        Math.max(...x),
+        Math.max(...y),
+      ];
+      grid.insertBox(...box, { ring, box });
+    }
   }
   return grid;
 }

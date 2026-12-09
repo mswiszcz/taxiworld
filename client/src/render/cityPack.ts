@@ -65,6 +65,7 @@ export const BATCH_LAYER_NAMES = [
   "grass",
   "bankPaving",
   "banks",
+  "kerbs",
   "roads",
   "markings",
   "bridges",
@@ -639,6 +640,7 @@ export function bakeCityPack(
   setBatch("grass", geometry.grass);
   setBatch("bankPaving", geometry.bankPaving);
   setBatch("banks", geometry.banks);
+  setBatch("kerbs", geometry.kerbs);
   setBatch("roads", geometry.roads);
   setBatch("markings", geometry.markings);
   setBatch("bridges", geometry.bridges);
