@@ -25,8 +25,8 @@
     "horn": -25,
     "kaching": -24,
     "click": -33,
-    "beep": -24,
-    "go": -23,
+    "beep": -6,
+    "go": -6,
     "tick": -31,
     "slam": -6,
     "fail": -6,
@@ -35,11 +35,7 @@
     "blip": -6,
     "bark": -31,
     "cheer": -27,
-    "poached": -23,
-    "stolen": -24,
-    "hurryUp": -24,
-    "lastFare": -24,
-    "timeUp": -24
+    "lastFare": -24
   },
   "music": {
     "theme-a": 0,

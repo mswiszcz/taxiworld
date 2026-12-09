@@ -519,8 +519,7 @@ export class SchoolRun {
       music.setScene("school");
       return;
     }
-    const pitch = value === 3 ? 0.92 : value === 1 ? 1.08 : 1;
-    this.audio.sound.cue("beep", pitch);
+    this.audio.sound.cue("beep");
   }
 
   private render(session: LessonSession, dt: number): void {

@@ -23,6 +23,7 @@ export const CROWD_ANIMS = "crowd_anims";
 export const MODEL_FILES = [
   "cabbie",
   "roadster",
+  "cruiser",
   "hatch",
   "float",
   "tuktuk",

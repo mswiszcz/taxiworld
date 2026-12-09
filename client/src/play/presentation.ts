@@ -1,12 +1,6 @@
 import type { PerspectiveCamera } from "three";
 import { nameFromSeed, type PassengerKind, type Vec2 } from "@taxiworld/shared";
 import type { Cue, Sound } from "../audio/sound.ts";
-
-const COUNTDOWN_PITCH: Readonly<Record<string, number>> = {
-  "3": 0.92,
-  "2": 1.0,
-  "1": 1.08,
-};
 import {
   ceremonyFrame,
   ceremonyPlan,
@@ -156,13 +150,13 @@ export class Presentation {
     this.chatter.update(time, view, cab, hail);
   }
 
-  private beat(label: string, go: boolean): void {
+  private beat(_label: string, go: boolean): void {
     if (go) {
       this.sound.cue("go");
       this.onGo();
       return;
     }
-    this.sound.cue("beep", COUNTDOWN_PITCH[label] ?? 1);
+    this.sound.cue("beep");
   }
 
   private begin(kind: CeremonyKind, time: number): void {

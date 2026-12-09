@@ -109,13 +109,7 @@ SFX_SPECS: tuple[SfxSpec, ...] = (
     SfxSpec("horn-chime", "Cheerful vintage ice cream van musical chime horn jingle, crisp exterior, dry", 1.2),
     SfxSpec("horn-tuk", "Nimble high-pitched tuk-tuk scooter double beep-beep horn, crisp exterior, dry", 0.6),
     # Arcade event & countdown cues
-    SfxSpec("countdown-beep", "Crisp punchy retro arcade racing start light countdown beep tone, bright warm electronic brass pip, clean tight decay, dry", 0.5),
-    SfxSpec("countdown-go", "Explosive bright arcade racing green light GO start chime fanfare burst, energetic high-pitched synth brass chord and launch ding, clean dry", 0.9),
-    SfxSpec("poached", "Playful mischievous arcade steal yoink chime, quick ascending sparkly snatch ping and bright brass stab reward, clean dry", 0.8),
-    SfxSpec("stolen", "Comedic punchy arcade fare stolen alert, quick downward vinyl scratch and low warning buzz deflate, clean dry", 0.8),
-    SfxSpec("warning-ten", "Urgent arcade racing ten seconds warning double chime alarm, two crisp bright high-pitched alert bells, clean dry", 0.8),
     SfxSpec("last-fare", "Bright brass final lap boxing ring bell ding for overtime last fare, crisp resonant metallic single bell strike, dry", 0.9),
-    SfxSpec("time-up", "Punchy classic arcade shift over finish buzzer and short referee whistle blast, crisp game over horn, clean dry", 1.0),
 )
 
 

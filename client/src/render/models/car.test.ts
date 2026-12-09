@@ -490,7 +490,7 @@ describe("discSides", () => {
   });
 });
 
-const STOCK_CABS: readonly CarId[] = ["cabbie", "roadster", "hatch"];
+const STOCK_CABS: readonly CarId[] = ["cabbie", "roadster", "cruiser", "hatch"];
 
 function partNames(root: Object3D): string[] {
   const names: string[] = [];

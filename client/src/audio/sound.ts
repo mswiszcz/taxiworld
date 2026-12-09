@@ -41,6 +41,7 @@ interface CarEngineProfile {
 const CAR_ENGINES: Record<CarId, CarEngineProfile> = {
   cabbie: { pitch: 1.0, growl: 0.55, brightness: 1.0, popLevel: 0.55, electric: false },
   roadster: { pitch: 1.2, growl: 0.75, brightness: 1.25, popLevel: 0.85, electric: false },
+  cruiser: { pitch: 1.05, growl: 0.58, brightness: 1.05, popLevel: 0.58, electric: false },
   hatch: { pitch: 1.32, growl: 0.65, brightness: 1.15, popLevel: 0.7, electric: false },
   tuktuk: { pitch: 1.62, growl: 0.8, brightness: 1.3, popLevel: 0.45, electric: false },
   icecream: { pitch: 0.88, growl: 0.5, brightness: 0.85, popLevel: 0.4, electric: false },
@@ -71,13 +72,7 @@ const FALLBACK_LEVEL: Partial<Record<SoundId, number>> = {
   click: -26,
   tick: -28,
   bark: -24,
-  beep: -21,
-  go: -20,
-  poached: -20,
-  stolen: -20,
-  hurryUp: -21,
   lastFare: -21,
-  timeUp: -20,
 };
 
 interface HornVoice {
@@ -197,11 +192,7 @@ export type Cue =
   | "fail"
   | "doorOpen"
   | "doorClose"
-  | "poached"
-  | "stolen"
-  | "hurryUp"
-  | "lastFare"
-  | "timeUp";
+  | "lastFare";
 
 export interface EngineState {
   speedRatio: number;
@@ -459,7 +450,7 @@ export class Sound {
     this.thudVoice(context.currentTime, strength, this.out("thud"));
   }
 
-  cue(cue: Cue, pitch = 1): void {
+  cue(cue: Cue): void {
     const context = this.buses?.context;
     if (!context) return;
     const now = context.currentTime;
@@ -480,44 +471,13 @@ export class Sound {
         if (!this.clip("click")) this.tone("square", 1250, now, 0.035, 0.05, this.out("click"));
         return;
       case "beep":
-        if (!this.clip("beep", 1, pitch)) {
-          this.tone("triangle", 660 * pitch, now, 0.16, 0.22, this.out("beep"));
-        }
+        this.tone("triangle", 660, now, 0.16, 0.22, this.out("beep"));
         return;
       case "go": {
-        if (!this.clip("go")) {
-          const out = this.out("go");
-          this.tone("triangle", 1320, now, 0.45, 0.24, out);
-          this.tone("triangle", 1980, now + 0.02, 0.4, 0.1, out);
-        }
+        const out = this.out("go");
+        this.tone("triangle", 1320, now, 0.45, 0.24, out);
+        this.tone("triangle", 1980, now + 0.02, 0.4, 0.1, out);
         this.engine.duckMusic(0.5);
-        return;
-      }
-      case "poached": {
-        if (!this.clip("poached")) {
-          const out = this.out("poached");
-          this.tone("triangle", 660, now, 0.09, 0.14, out);
-          this.tone("triangle", 990, now + 0.06, 0.09, 0.16, out);
-          this.tone("triangle", 1320, now + 0.12, 0.2, 0.18, out);
-        }
-        this.engine.duckMusic(0.5);
-        return;
-      }
-      case "stolen": {
-        if (!this.clip("stolen")) {
-          const out = this.out("stolen");
-          const drop = this.tone("sawtooth", 440, now, 0.38, 0.14, out);
-          drop.frequency.exponentialRampToValueAtTime(190, now + 0.35);
-          this.burst(now, 0.12, 0.16, "bandpass", 900, out);
-        }
-        return;
-      }
-      case "hurryUp": {
-        if (!this.clip("hurryUp")) {
-          const out = this.out("hurryUp");
-          this.tone("triangle", 1047, now, 0.12, 0.16, out);
-          this.tone("triangle", 1397, now + 0.14, 0.18, 0.18, out);
-        }
         return;
       }
       case "lastFare": {
@@ -526,15 +486,6 @@ export class Sound {
           this.tone("sine", 1175, now, 0.48, 0.18, out);
           this.tone("sine", 2350, now, 0.32, 0.09, out);
         }
-        return;
-      }
-      case "timeUp": {
-        if (!this.clip("timeUp")) {
-          const out = this.out("timeUp");
-          this.tone("sawtooth", 520, now, 0.22, 0.16, out);
-          this.tone("sawtooth", 390, now + 0.16, 0.36, 0.16, out);
-        }
-        this.engine.duckMusic(0.6);
         return;
       }
       case "tick":

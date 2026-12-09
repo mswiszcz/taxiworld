@@ -102,13 +102,25 @@ CAB_SPECS: dict[str, CabSpec] = {
         body_tris=3680,
         band_z=0.76,
     ),
-    "hatch": CabSpec(
-        stem="SM_Vehicle_Land_Hatchback",
-        paint="#FFD22E",
-        scale=(1.0, 1.0, 1.0),
+    "cruiser": CabSpec(
+        stem="SM_Vehicle_Land_Taxi",
+        paint="#FFD01A",
+        scale=(0.96, 1.02, 1.08),
         door_prefix="_Door_RL",
-        body_tris=3420,
-        band_z=0.82,
+        has_stock_spoiler=True,
+        strip_fbx_sign=True,
+        extra="promo_cruiser",
+        body_tris=3450,
+        band_z=0.86,
+    ),
+    "hatch": CabSpec(
+        stem="SM_Vehicle_Land_SUV",
+        paint="#FFD22E",
+        scale=(1.02, 1.08, 0.96),
+        door_prefix="_Door_RL",
+        extra="hatch_interior",
+        body_tris=3100,
+        band_z=0.88,
     ),
     "float": CabSpec(
         stem="SM_Vehicle_Land_Farm_Truck",
@@ -116,7 +128,7 @@ CAB_SPECS: dict[str, CabSpec] = {
         scale=(0.94, 0.94, 0.94),
         door_prefix="_Door_L",
         electric=True,
-        stretch=0.68,
+        stretch=0.82,
         stretch_cut_x=-0.310,
         stretch_tilt_z=0.08,
         extra="float_crewcab",
@@ -148,7 +160,7 @@ CAB_SPECS: dict[str, CabSpec] = {
         door_prefix="_Door_RL",
         electric=True,
         disc_rims=True,
-        band_z=0.84,
+        band_z=0.78,
     ),
     "cabrio": CabSpec(
         stem="SM_Vehicle_Land_Sports",
@@ -725,6 +737,8 @@ def _decimate_excess_trim_only(bm, mats, slot_names, target_tris, name, fender_h
     dec_slots = {slot_names.index(s) for s in ("trim", "interior") if s in slot_names}
 
     # Lock trim within 3.8cm of glass surfaces (catches unwelded door frames) + 1 hop over upper trim & mirrors
+    raw_x_min = min(v.co.x for v in bm.verts)
+    raw_x_max = max(v.co.x for v in bm.verts)
     frame_bverts = {v for f in bm.faces if f.material_index == g_idx for v in f.verts} if g_idx >= 0 else set()
     if trim_idx >= 0:
         if frame_bverts:
@@ -734,13 +748,19 @@ def _decimate_excess_trim_only(bm, mats, slot_names, target_tris, name, fender_h
             glass_bvh = BVHTree.FromPolygons([v.co for v in verts_all], glass_polys)
             trim_hi = [f for f in bm.faces if f.material_index == trim_idx and f.calc_center_median().z > belt_lock_z]
             near = set()
+            lim = 0.025 if name == "hatch" else 0.038
             for f in trim_hi:
                 for v in f.verts:
-                    if v not in near and (glass_bvh.find_nearest(v.co)[3] or 99.0) < 0.038:
+                    if v not in near and (glass_bvh.find_nearest(v.co)[3] or 99.0) < lim:
                         near.add(v)
             frame_bverts |= near
-            frame_bverts |= {v for f in trim_hi if any(fv in frame_bverts for fv in f.verts) for v in f.verts}
+            if name != "hatch":
+                frame_bverts |= {v for f in trim_hi if any(fv in frame_bverts for fv in f.verts) for v in f.verts}
         frame_bverts |= {v for v in bm.verts if abs(v.co.y) > fender_hw + 0.04 and v.co.z > 1.0}
+        if name == "pickup":
+            frame_bverts |= {
+                v for v in bm.verts if abs(v.co.y) < 0.45 and v.co.x > raw_x_max - 0.22 and v.co.z < 0.82
+            }
 
     trim_edges = [
         e
@@ -784,6 +804,8 @@ def _decimate_excess_trim_only(bm, mats, slot_names, target_tris, name, fender_h
         for k in p.edge_keys:
             edge_counts[k] = edge_counts.get(k, 0) + 1
     upper_boundaries = {i for k, cnt in edge_counts.items() if cnt == 1 for i in k if mesh.vertices[i].co.z > 0.65}
+    raw_mx_min = min(v.co.x for v in mesh.vertices)
+    raw_mx_max = max(v.co.x for v in mesh.vertices)
     frame_verts = {i for p in mesh.polygons if p.material_index == g_idx for i in p.vertices} if g_idx >= 0 else set()
     if trim_idx >= 0:
         if frame_verts:
@@ -791,13 +813,21 @@ def _decimate_excess_trim_only(bm, mats, slot_names, target_tris, name, fender_h
             glass_bvh = BVHTree.FromPolygons([v.co for v in mesh.vertices], glass_polys)
             trim_hi = [p for p in mesh.polygons if p.material_index == trim_idx and p.center.z > belt_lock_z]
             near = set()
+            lim = 0.025 if name == "hatch" else 0.038
             for p in trim_hi:
                 for i in p.vertices:
-                    if i not in near and (glass_bvh.find_nearest(mesh.vertices[i].co)[3] or 99.0) < 0.038:
+                    if i not in near and (glass_bvh.find_nearest(mesh.vertices[i].co)[3] or 99.0) < lim:
                         near.add(i)
             frame_verts |= near
-            frame_verts |= {i for p in trim_hi if any(vi in frame_verts for vi in p.vertices) for i in p.vertices}
+            if name != "hatch":
+                frame_verts |= {i for p in trim_hi if any(vi in frame_verts for vi in p.vertices) for i in p.vertices}
         frame_verts |= {i for i, v in enumerate(mesh.vertices) if abs(v.co.y) > fender_hw + 0.04 and v.co.z > 1.0}
+        if name == "pickup":
+            frame_verts |= {
+                i
+                for i, v in enumerate(mesh.vertices)
+                if abs(v.co.y) < 0.45 and v.co.x > raw_mx_max - 0.22 and v.co.z < 0.82
+            }
     locked_verts = (
         {i for p in mesh.polygons if p.material_index in protected_slots for i in p.vertices}
         | upper_boundaries
@@ -811,6 +841,8 @@ def _decimate_excess_trim_only(bm, mats, slot_names, target_tris, name, fender_h
 
     bm.clear()
     bm.from_mesh(obj.data)
+    for v in bm.verts:
+        v.co.x = min(max(v.co.x, raw_x_min), raw_x_max)
     if not bm.loops.layers.uv.active:
         bm.loops.layers.uv.new("UVMap")
     rem = obj.data
@@ -837,6 +869,99 @@ def _add_taxi_sign(bm, slot_names, x, roof_z, sign_scale=1.0):
     _append_bm(bm, b_text.bm, "sign_text", slot_names)
 
 
+def _boxify_cruiser(bm):
+    """Lift and square up Strand Cruiser's hood, fenders, and greenhouse shoulders to match promo proportions."""
+
+    def smoothstep(e0, e1, t):
+        u = min(max((t - e0) / (e1 - e0), 0.0), 1.0)
+        return u * u * (3.0 - 2.0 * u)
+
+    for v in bm.verts:
+        front_t = smoothstep(0.90, 2.35, v.co.x)
+        upper_f = smoothstep(0.55, 0.92, v.co.z)
+        v.co.z += 0.07 * front_t * upper_f
+        if abs(v.co.y) > 0.35:
+            sign_y = 1.0 if v.co.y > 0 else -1.0
+            shoulder_t = smoothstep(1.00, 1.58, v.co.z) * smoothstep(0.35, 0.72, abs(v.co.y))
+            corner_t = smoothstep(1.45, 2.35, abs(v.co.x)) * smoothstep(0.40, 0.80, v.co.z)
+            v.co.y += sign_y * (0.065 * shoulder_t + 0.045 * corner_t)
+
+
+def _boxify_ecar(bm):
+    """Square up Shoreditch Volt's droopy hood, tapered tail, pinched corners & sloped tumblehome."""
+
+    def smoothstep(e0, e1, t):
+        u = min(max((t - e0) / (e1 - e0), 0.0), 1.0)
+        return u * u * (3.0 - 2.0 * u)
+
+    for v in bm.verts:
+        front_t = smoothstep(0.95, 2.35, v.co.x)
+        upper_f = smoothstep(0.58, 0.90, v.co.z)
+        v.co.z += 0.10 * front_t * upper_f
+
+        rear_t = smoothstep(-1.10, -2.35, v.co.x)
+        upper_r = smoothstep(0.68, 1.15, v.co.z)
+        v.co.z += 0.08 * rear_t * upper_r
+
+        if abs(v.co.y) > 0.35:
+            sign_y = 1.0 if v.co.y > 0 else -1.0
+            corner_t = smoothstep(1.35, 2.35, abs(v.co.x)) * smoothstep(0.42, 0.80, v.co.z)
+            shoulder_t = smoothstep(0.92, 1.48, v.co.z) * smoothstep(0.35, 0.72, abs(v.co.y))
+            v.co.y += sign_y * (0.065 * corner_t + 0.075 * shoulder_t)
+
+
+def _strip_fbx_exhausts(bm, slot_names, spec: CabSpec):
+    """Remove baked FBX rear exhaust pipes so only swappable exhaust_0..3 kit parts appear."""
+    keep_slots = {slot_names.index(s) for s in ("trim", "chrome") if s in slot_names}
+    if not keep_slots:
+        return
+    x_min = min(v.co.x for v in bm.verts)
+    to_delete = []
+    visited = set()
+    for f in bm.faces:
+        if f in visited or f.material_index not in keep_slots:
+            continue
+        comp = []
+        stack = [f]
+        visited.add(f)
+        while stack:
+            cur = stack.pop()
+            comp.append(cur)
+            for e in cur.edges:
+                for nf in e.link_faces:
+                    if nf not in visited:
+                        visited.add(nf)
+                        stack.append(nf)
+        if not (12 <= len(comp) <= 60) or not all(cf.material_index in keep_slots for cf in comp):
+            continue
+        cxs = [v.co.x for cf in comp for v in cf.verts]
+        cys = [v.co.y for cf in comp for v in cf.verts]
+        czs = [v.co.z for cf in comp for v in cf.verts]
+        if (
+            min(cxs) < x_min + 0.45
+            and max(czs) < 0.56
+            and (max(cys) - min(cys)) < 0.22
+            and (max(czs) - min(czs)) < 0.22
+            and abs((min(cys) + max(cys)) / 2) > 0.35
+        ):
+            to_delete.extend(comp)
+
+    if spec.stem == "SM_Vehicle_Land_Muscle_01":
+        barrel_faces = [
+            f
+            for f in bm.faces
+            if f.material_index in keep_slots
+            and f.calc_center_median().x < x_min + 0.28
+            and 0.505 < abs(f.calc_center_median().y) < 0.648
+            and 0.350 < f.calc_center_median().z < 0.480
+        ]
+        to_delete.extend(barrel_faces)
+    if to_delete:
+        bmesh.ops.delete(bm, geom=list(set(to_delete)), context="FACES_ONLY")
+    if spec.stem == "SM_Vehicle_Land_Muscle_01":
+        _append_bm(bm, box((0.02, 1.44, 0.14), (x_min + 0.24, 0.0, 0.415)), "trim", slot_names)
+
+
 def _unify_float_side_paint(bm, slot_names, body_bbox=None):
     """Promote Dawn Float's secondary mid-side grey panels onto `paint` so liveries span the full side."""
     if "paint" not in slot_names:
@@ -853,13 +978,14 @@ def _unify_float_side_paint(bm, slot_names, body_bbox=None):
             continue
         c = f.calc_center_median()
         n = f.normal
+        min_area = 0.0004 if c.z < 1.06 else 0.005
         if (
             (x_min + 0.16) < c.x < (x_max - 0.16)
             and abs(c.y) > 0.82
             and 0.54 < c.z < 1.24
             and abs(n.y) > 0.55
             and c.y * n.y > 0
-            and f.calc_area() > 0.005
+            and f.calc_area() > min_area
         ):
             f.material_index = paint_idx
 
@@ -871,6 +997,7 @@ def _seal_front_grille(bm, slot_names, spec: CabSpec):
     tyre_idx = slot_names.index("tyre")
     paint_idx = slot_names.index("paint")
     int_idx = slot_names.index("interior")
+    trim_idx = slot_names.index("trim") if "trim" in slot_names else -1
     x_max = max(v.co.x for v in bm.verts)
     bm.normal_update()
     if spec.stem == "SM_Vehicle_Land_Sedan_02":
@@ -886,17 +1013,21 @@ def _seal_front_grille(bm, slot_names, spec: CabSpec):
                 f.material_index = tyre_idx
         _append_bm(bm, box((0.022, 0.86, 0.19), (x_max - 0.175, 0.0, 0.695)), "tyre", slot_names)
     elif spec.stem == "SM_Vehicle_Land_PickupTruck":
-        for f in bm.faces:
-            c = f.calc_center_median()
-            if (
-                f.material_index in (paint_idx, int_idx)
-                and (x_max - 0.30) < c.x < (x_max - 0.12)
-                and abs(c.y) < 0.54
-                and 0.75 < c.z < 1.24
-                and f.normal.x > 0.70
-            ):
-                f.material_index = tyre_idx
-        _append_bm(bm, box((0.024, 1.04, 0.44), (x_max - 0.17, 0.0, 0.99)), "tyre", slot_names)
+        grille_xs = (
+            [
+                v.co.x
+                for f in bm.faces
+                if f.material_index == trim_idx
+                and 0.80 < f.calc_center_median().z < 1.18
+                and abs(f.calc_center_median().y) < 0.45
+                and f.calc_center_median().x > x_max - 0.45
+                for v in f.verts
+            ]
+            if trim_idx >= 0
+            else []
+        )
+        back_x = (min(grille_xs) - 0.06) if grille_xs else (x_max - 0.28)
+        _append_bm(bm, box((0.024, 0.94, 0.38), (back_x, 0.0, 0.99)), "tyre", slot_names)
 
 
 def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
@@ -969,12 +1100,12 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
 
                 z_o0, z_o1 = (ov_co[0].z + ov_co[1].z) / 2, (ov_co[2].z + ov_co[3].z) / 2
                 z_i0, z_i1 = (iv_co[0].z + iv_co[1].z) / 2, (iv_co[2].z + iv_co[3].z) / 2
-                wz0, wz1 = 1.28, 1.63
-                u0, u1 = 0.14, 0.86
-                vo0 = min(max((wz0 - z_o0) / max(0.05, z_o1 - z_o0), 0.08), 0.35)
-                vo1 = min(max((wz1 - z_o0) / max(0.05, z_o1 - z_o0), 0.65), 0.90)
-                vi0 = min(max((wz0 - z_i0) / max(0.05, z_i1 - z_i0), 0.08), 0.35)
-                vi1 = min(max((wz1 - z_i0) / max(0.05, z_i1 - z_i0), 0.65), 0.92)
+                wz0, wz1 = 1.258, 1.665
+                u0, u1 = 0.08, 0.92
+                vo0 = min(max((wz0 - z_o0) / max(0.05, z_o1 - z_o0), 0.05), 0.35)
+                vo1 = min(max((wz1 - z_o0) / max(0.05, z_o1 - z_o0), 0.65), 0.92)
+                vi0 = min(max((wz0 - z_i0) / max(0.05, z_i1 - z_i0), 0.05), 0.35)
+                vi1 = min(max((wz1 - z_i0) / max(0.05, z_i1 - z_i0), 0.65), 0.95)
 
                 bmesh.ops.delete(bm, geom=outer_fs + inner_fs, context="FACES_ONLY")
                 # Also remove any asymmetric stray interior ledge blocking the cut 2nd-row window opening
@@ -1012,13 +1143,13 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
                 gv = [bm.verts.new(ow[k].co.lerp(iw[k].co, 0.45)) for k in range(4)]
                 make_face(gv, glass_idx, out_dir)
 
-            # Flush rear door handle at beltline
+            # Flush rear door handle aligned at exact front door handle height & size
             bvh = BVHTree.FromBMesh(bm)
-            hit = bvh.ray_cast((win_cx, side * 2.5, 1.08), (0.0, -side, 0.0), 3.0)[0]
+            hit = bvh.ray_cast((win_cx, side * 2.5, 1.1305), (0.0, -side, 0.0), 3.0)[0]
             y_mid = abs(hit.y) if hit is not None else fender_hw * 0.95
             _append_bm(
                 bm,
-                box((0.12, 0.020, 0.028), (bay_x0 + 0.14, side * (y_mid + 0.008), 1.08)),
+                box((0.142, 0.024, 0.029), (bay_x0 + 0.14, side * (y_mid + 0.010), 1.1305)),
                 "trim",
                 slot_names,
             )
@@ -1062,6 +1193,100 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
         _append_bm(bm, cylinder(0.045, hw * 2, 8, (cab_back - 0.14, 0, z_max - 0.05), axis="Y"), "chrome", slot_names)
         for side in (1, -1):
             _append_bm(bm, cylinder(0.04, 0.58, 8, (cab_back - 0.14, side * hw, z_max - 0.34)), "chrome", slot_names)
+    elif spec.extra == "hatch_interior":
+        cx_min = metrics_hints["cx_min"]
+        cx_max = metrics_hints["cx_max"]
+        sx_pos = metrics_hints["seat_x"]
+        sy_pos = metrics_hints["seat_y"]
+        sz_pos = metrics_hints["seat_z"]
+        floor_x0 = cx_min - 0.45
+        _append_bm(
+            bm,
+            box((cx_max - floor_x0, fender_hw * 1.44, 0.06), ((cx_max + floor_x0) / 2, 0.0, 0.44)),
+            "interior",
+            slot_names,
+        )
+        # Dashboard & center console
+        _append_bm(bm, box((0.28, fender_hw * 1.42, 0.28), (cx_max - 0.12, 0.0, 0.98)), "interior", slot_names)
+        _append_bm(bm, box((0.14, 0.36, 0.09), (cx_max - 0.14, sy_pos, 1.14)), "trim", slot_names)
+        _append_bm(
+            bm,
+            box((max(0.28, cx_max - sx_pos + 0.16), 0.18, 0.22), ((cx_max + sx_pos) / 2 - 0.05, 0.0, 0.58)),
+            "interior",
+            slot_names,
+        )
+        # Front bucket seats
+        for sy in (sy_pos, -sy_pos):
+            _append_bm(bm, box((0.40, 0.38, 0.12), (sx_pos, sy, sz_pos - 0.06)), "interior", slot_names)
+            _append_bm(
+                bm,
+                box((0.12, 0.36, 0.44), (sx_pos - 0.18, sy, sz_pos + 0.16), rot=("Y", -0.18)),
+                "interior",
+                slot_names,
+            )
+            _append_bm(bm, box((0.10, 0.20, 0.14), (sx_pos - 0.22, sy, sz_pos + 0.43)), "trim", slot_names)
+        # Rear 2nd-row bench + parcel shelf + dark roof headliner
+        rear_x = max(cx_min + 0.60, sx_pos - 0.86)
+        _append_bm(bm, box((0.40, fender_hw * 1.26, 0.13), (rear_x, 0.0, sz_pos - 0.04)), "interior", slot_names)
+        _append_bm(
+            bm,
+            box((0.13, fender_hw * 1.24, 0.44), (rear_x - 0.18, 0.0, sz_pos + 0.18), rot=("Y", -0.16)),
+            "interior",
+            slot_names,
+        )
+        for hy in (-fender_hw * 0.38, fender_hw * 0.38):
+            _append_bm(bm, box((0.10, 0.20, 0.14), (rear_x - 0.22, hy, sz_pos + 0.44)), "trim", slot_names)
+        cargo_w = max(0.28, (rear_x - 0.26) - (cx_min - 0.10))
+        _append_bm(
+            bm,
+            box((cargo_w, fender_hw * 1.32, 0.06), (((rear_x - 0.26) + (cx_min - 0.10)) / 2, 0.0, 0.96)),
+            "trim",
+            slot_names,
+        )
+        _append_bm(
+            bm,
+            box((max(0.8, cx_max - cx_min - 0.25), fender_hw * 1.10, 0.03), ((cx_max + cx_min) / 2, 0.0, z_max - 0.10)),
+            "trim",
+            slot_names,
+        )
+    elif spec.extra == "promo_cruiser":
+        if "tyre" not in slot_names:
+            slot_names.append("tyre")
+        paint_idx = slot_names.index("paint")
+        for sname in ("light_head", "light_indicator"):
+            if sname in slot_names:
+                sidx = slot_names.index(sname)
+                for f in bm.faces:
+                    if f.material_index == sidx and f.calc_center_median().x > x_max - 0.55:
+                        f.material_index = paint_idx
+        bvh = BVHTree.FromBMesh(bm)
+        hit = bvh.ray_cast((x_max + 0.5, 0.0, 0.75), (-1.0, 0.0, 0.0), 3.0)[0]
+        nose_x = hit.x if hit is not None else (x_max - 0.10)
+        _append_bm(bm, box((0.03, 0.76, 0.27), (nose_x + 0.015, 0.0, 0.75)), "tyre", slot_names)
+        for gz in (0.60, 0.90):
+            _append_bm(bm, box((0.05, 0.86, 0.042), (nose_x + 0.025, 0.0, gz)), "chrome", slot_names)
+        for gy in (-0.408, 0.408):
+            _append_bm(bm, box((0.05, 0.045, 0.34), (nose_x + 0.025, gy, 0.75)), "chrome", slot_names)
+        for sz_bar in (0.65, 0.715, 0.785, 0.85):
+            _append_bm(bm, box((0.035, 0.77, 0.018), (nose_x + 0.032, 0.0, sz_bar)), "trim", slot_names)
+        _append_bm(bm, box((0.036, 0.028, 0.27), (nose_x + 0.034, 0.0, 0.75)), "trim", slot_names)
+        for side in (1, -1):
+            _append_bm(bm, box((0.05, 0.44, 0.25), (nose_x - 0.005, side * 0.67, 0.75)), "trim", slot_names)
+            _append_bm(bm, box((0.04, 0.30, 0.21), (nose_x + 0.022, side * 0.61, 0.75)), "light_head", slot_names)
+            _append_bm(bm, box((0.05, 0.09, 0.21), (nose_x + 0.012, side * 0.81, 0.75)), "light_indicator", slot_names)
+        _append_bm(
+            bm,
+            box((0.14, fender_hw * 1.94, 0.14), (nose_x + 0.055, 0.0, 0.43), bevel=0.02),
+            "chrome",
+            slot_names,
+        )
+        for side in (1, -1):
+            _append_bm(
+                bm,
+                box((0.11, 0.10, 0.24), (nose_x + 0.09, side * 0.44, 0.46), bevel=0.015),
+                "trim",
+                slot_names,
+            )
 
 
 def _ensure_reverse_lamps(bm, slot_names):
@@ -1126,6 +1351,10 @@ def _build_door(spec: CabSpec, parts, shift, scale_vec, atlas, paint_swatch, cab
     elif spec.stretch > 0 and spec.door_prefix == "_Door_L":
         bmesh.ops.translate(bm, vec=(spec.stretch / 2, 0, 0), verts=list(bm.verts))
     bmesh.ops.scale(bm, vec=scale_vec, verts=list(bm.verts))
+    if spec.stem == "SM_Vehicle_Land_Sedan_EV":
+        _boxify_ecar(bm)
+    elif spec.extra == "promo_cruiser":
+        _boxify_cruiser(bm)
     slot_names = _assign_slots(bm, glass, atlas, paint_swatch, cabin_bounds)
     if spec.stem == "SM_Vehicle_Land_Farm_Truck":
         _unify_float_side_paint(bm, slot_names, body_bbox)
@@ -1275,6 +1504,8 @@ def _compute_metrics(spec: CabSpec, body_mesh, spots, fender_hw, sign_at, plate_
     deck = max(rear_trunk_zs) if rear_trunk_zs else belt
     if spec.stem == "SM_Vehicle_Land_Hatchback":
         tail_edge = (x_min + 0.48, roof + 0.04)
+    elif spec.stem == "SM_Vehicle_Land_SUV":
+        tail_edge = (x_min + 0.22, roof + 0.02)
     elif spec.stem == "SM_Vehicle_Land_Van":
         tail_edge = (x_min + 0.14, roof + 0.02)
     else:
@@ -1403,6 +1634,10 @@ def build_cab(name: str):
 
     bmesh.ops.translate(bm, vec=shift, verts=list(bm.verts))
     bmesh.ops.scale(bm, vec=scale_vec, verts=list(bm.verts))
+    if spec.stem == "SM_Vehicle_Land_Sedan_EV":
+        _boxify_ecar(bm)
+    elif spec.extra == "promo_cruiser":
+        _boxify_cruiser(bm)
 
     placed_spots = {}
     for corner, (cen, rad, w, _) in spots.items():
@@ -1461,6 +1696,7 @@ def build_cab(name: str):
             c = f.calc_center_median()
             if f.material_index == brake_idx and c.z > 1.50 and abs(c.y) < 0.30:
                 f.material_index = trim_idx
+    _strip_fbx_exhausts(bm, slot_names, spec)
 
     # Build closed-door occluder in placed body coordinates so visibility culling treats cabin doors as shut
     closed_door_bm, door_hinge, _ = _build_door(
@@ -1498,6 +1734,20 @@ def build_cab(name: str):
     if door_occ_mesh is not None:
         bpy.data.meshes.remove(door_occ_mesh)
 
+    if spec.extra == "hatch_interior":
+        int_idx = slot_names.index("interior")
+        old_int = [
+            f
+            for f in bm.faces
+            if f.material_index == int_idx
+            and (cx_min - 0.55) <= f.calc_center_median().x <= (cx_max + 0.12)
+            and abs(f.calc_center_median().y) < fender_hw * 0.78
+            and f.calc_center_median().z > 0.36
+        ]
+        if old_int:
+            bmesh.ops.delete(bm, geom=old_int, context="FACES")
+        cabin_faces = []
+
     seat_y = -(fender_hw * 0.44) if not spec.trike else -0.22
     sw_mesh, sw_loc = _extract_steering(parts, shift, scale_vec, seat_y, spec.stretch)
     seat_x = sw_loc[0] - 0.40 if spec.extra == "float_crewcab" else sw_loc[0] - 0.44
@@ -1512,7 +1762,7 @@ def build_cab(name: str):
         _ensure_closed_glass_header(bm, slot_names.index("glass"), seat_x)
 
     # Optimize ONLY hidden-behind-glass cabin interior & excess trim; leave 100% of paint/glass/lights/chrome intact
-    int_target = 640 if spec.open_top else (120 if name in ("hatch", "pickup") else 220)
+    int_target = 640 if spec.open_top else (100 if name in ("hatch", "pickup") else 220)
     _decimate_interior_subset(bm, cabin_faces, mats, slot_names, int_target)
     _decimate_excess_trim_only(bm, mats, slot_names, spec.body_tris, name, fender_hw)
     _add_cabin_floor_seal(bm, slot_names, cabin_bounds, fender_hw, spots["fl"][1] * ((sx + sz) / 2), spec)
@@ -1524,6 +1774,11 @@ def build_cab(name: str):
         "deck": max((v.co.z for v in bm.verts if v.co.x < -0.8 and v.co.z > 0.5), default=1.0),
         "bay_x0": (bay_cut_mid - spec.stretch / 2 + shift.x) * sx,
         "bay_x1": (bay_cut_mid + spec.stretch / 2 + shift.x) * sx,
+        "cx_min": cx_min,
+        "cx_max": cx_max,
+        "seat_x": seat_x,
+        "seat_y": seat_y,
+        "seat_z": seat_z,
     }
     _add_extras(bm, slot_names, spec, (x_min, x_max, fender_hw, z_max), metrics_hints)
     if spec.stem in ("SM_Vehicle_Land_Sedan_02", "SM_Vehicle_Land_PickupTruck"):
@@ -1559,7 +1814,7 @@ def build_cab(name: str):
         _add_taxi_sign(bm, slot_names, sign_x, sign_z, sign_scale)
         sign_at = (sign_x, sign_z)
 
-    fp_z, rp_z, rp_x = 0.55, 0.65, None
+    fp_z, rp_z, rp_x = (0.43 if spec.extra == "promo_cruiser" else 0.55), 0.65, None
     for pm in plate_meshes:
         pxs = [v.co.x + shift.x for v in pm.vertices]
         pzs = [(v.co.z + shift.z) * sz for v in pm.vertices]

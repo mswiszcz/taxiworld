@@ -24,6 +24,7 @@ function shop(overrides: Partial<ShopState> = {}): ShopState {
     tuning: {
       cabbie: {},
       roadster: {},
+      cruiser: {},
       hatch: {},
       float: {},
       tuktuk: {},
@@ -36,6 +37,7 @@ function shop(overrides: Partial<ShopState> = {}): ShopState {
     cosmetics: {
       cabbie: {},
       roadster: {},
+      cruiser: {},
       hatch: {},
       float: {},
       tuktuk: {},
@@ -48,6 +50,7 @@ function shop(overrides: Partial<ShopState> = {}): ShopState {
     parts: {
       cabbie: {},
       roadster: {},
+      cruiser: {},
       hatch: {},
       float: {},
       tuktuk: {},
@@ -356,6 +359,7 @@ describe("tryOn", () => {
       parts: {
         cabbie: { hood: "hoodScoop" },
         roadster: {},
+        cruiser: {},
         hatch: {},
         float: {},
         tuktuk: {},

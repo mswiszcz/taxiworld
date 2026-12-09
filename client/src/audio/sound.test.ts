@@ -369,56 +369,25 @@ describe("Sound", () => {
       expect(context.sources.length).toBeGreaterThan(before);
     });
 
-    it("plays recorded event and countdown cues with pitch and horn variants", async () => {
+    it("plays recorded lastFare cue and horn variants", async () => {
       const { context, engine, mix } = setup();
       const customBank = new SfxBank(
         engine,
-        [
-          "sfx/beep",
-          "sfx/go",
-          "sfx/poached",
-          "sfx/stolen",
-          "sfx/hurry",
-          "sfx/last",
-          "sfx/timeup",
-          "horn/bugle",
-        ],
+        ["sfx/last", "horn/bugle"],
         (url) => Promise.resolve(fakeBlob(url)),
         () => 0,
       );
       const originalPick = customBank.pick.bind(customBank);
       const pickSpy = vi.spyOn(customBank, "pick").mockImplementation((pool) => {
-        if (pool === SFX.beep) return originalPick([{ url: "sfx/beep", lufs: -14 }]);
-        if (pool === SFX.go) return originalPick([{ url: "sfx/go", lufs: -14 }]);
-        if (pool === SFX.poached) return originalPick([{ url: "sfx/poached", lufs: -14 }]);
-        if (pool === SFX.stolen) return originalPick([{ url: "sfx/stolen", lufs: -14 }]);
-        if (pool === SFX.hurryUp) return originalPick([{ url: "sfx/hurry", lufs: -14 }]);
         if (pool === SFX.lastFare) return originalPick([{ url: "sfx/last", lufs: -14 }]);
-        if (pool === SFX.timeUp) return originalPick([{ url: "sfx/timeup", lufs: -14 }]);
         if (pool === HORN_SFX.bugle) return originalPick([{ url: "horn/bugle", lufs: -14 }]);
         return originalPick(pool);
       });
       const customSound = new Sound(engine, customBank, mix);
       await flush();
 
-      customSound.cue("beep", 0.92);
-      expect(context.sources.at(-1)!.buffer?.url).toBe("sfx/beep");
-      expect(context.sources.at(-1)!.playbackRate.value).toBeCloseTo(0.92);
-
-      customSound.cue("go");
-      expect(context.sources.at(-1)!.buffer?.url).toBe("sfx/go");
-      expect(engine.duckMusic).toHaveBeenCalledTimes(1);
-
-      for (const [cueName, url] of [
-        ["poached", "sfx/poached"],
-        ["stolen", "sfx/stolen"],
-        ["hurryUp", "sfx/hurry"],
-        ["lastFare", "sfx/last"],
-        ["timeUp", "sfx/timeup"],
-      ] as const) {
-        customSound.cue(cueName);
-        expect(playedUrls(context).at(-1)).toBe(url);
-      }
+      customSound.cue("lastFare");
+      expect(playedUrls(context).at(-1)).toBe("sfx/last");
 
       customSound.setHorn("bugle");
       customSound.cue("horn");
@@ -428,15 +397,7 @@ describe("Sound", () => {
 
     it("falls back to synth cues when event clips are not decoded", () => {
       const { context, engine, sound } = setup([]);
-      for (const cueName of [
-        "beep",
-        "go",
-        "poached",
-        "stolen",
-        "hurryUp",
-        "lastFare",
-        "timeUp",
-      ] as const) {
+      for (const cueName of ["beep", "go", "lastFare"] as const) {
         const before = context.oscillators.length;
         sound.cue(cueName);
         expect(context.oscillators.length).toBeGreaterThan(before);

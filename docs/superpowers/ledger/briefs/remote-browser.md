@@ -10,6 +10,16 @@ Point every e2e, preview and visual-pass brief at this file instead of telling t
 - One stack per worker. Always `down` your stack before you report, also when you fail. If you lost the id, `tools/remote/stack.sh list` prints the running ones; remove only your own.
 - Exit code 75 from any of these commands means the box is unreachable. Only then fall back to a local dev server and a local browser (load the `chromium-testing` skill first).
 
+## Budget for visual work
+
+A visual task has no test that goes green, so it gets a fixed budget instead. Every screenshot stays in the worker's context and is paid for again on each later turn.
+
+- The brief names the acceptance check before the worker starts: which views, and what must be true in each. A brief without one goes back to the lead.
+- At most 3 capture rounds per worker. One round is: change, one stack run, one look.
+- One contact sheet per round, not single screenshots. Capture every view in one stack run and join them into one image (`magick montage`), then read that one image. Read a single full-size shot only for a defect the sheet shows.
+- After round 3, stop and report what passes, what still fails and what you would try next. The lead sends a fresh worker with that report; do not keep iterating.
+- Capture, verdict and fixes are three workers. The capture worker (Haiku) drives the stack, checks the objective defects (clipping, missing textures, floating props, console errors) and writes the contact sheet and a defect list. The verdict worker reads only the sheet, the defect list and the acceptance check; it starts no stack. Neither of them edits code.
+
 ## Steps
 
 ```sh

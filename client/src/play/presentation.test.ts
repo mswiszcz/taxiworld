@@ -134,14 +134,15 @@ describe("Presentation countdown", () => {
   });
 
   describe("when a beat counts down", () => {
-    it("plays pitched countdown beep cues for 3, 2, 1", () => {
+    it("plays countdown beep cues for 3, 2, 1", () => {
       const { show, cue } = setup();
       show.countdown({ index: 0, label: "3", go: false });
       show.countdown({ index: 1, label: "2", go: false });
       show.countdown({ index: 2, label: "1", go: false });
-      expect(cue).toHaveBeenNthCalledWith(1, "beep", 0.92);
-      expect(cue).toHaveBeenNthCalledWith(2, "beep", 1.0);
-      expect(cue).toHaveBeenNthCalledWith(3, "beep", 1.08);
+      expect(cue).toHaveBeenCalledTimes(3);
+      expect(cue).toHaveBeenNthCalledWith(1, "beep");
+      expect(cue).toHaveBeenNthCalledWith(2, "beep");
+      expect(cue).toHaveBeenNthCalledWith(3, "beep");
       expect(onGo).not.toHaveBeenCalled();
     });
   });

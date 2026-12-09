@@ -48,6 +48,7 @@ from pack_traffic import (  # noqa: E402
 
 PLAYER_CABS = (
     "roadster",
+    "cruiser",
     "hatch",
     "float",
     "tuktuk",

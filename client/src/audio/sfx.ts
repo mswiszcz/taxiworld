@@ -49,13 +49,7 @@ export type SfxId =
   | "horn"
   | "bark"
   | "cheer"
-  | "beep"
-  | "go"
-  | "poached"
-  | "stolen"
-  | "hurryUp"
-  | "lastFare"
-  | "timeUp";
+  | "lastFare";
 
 export interface SfxClip {
   url: string;
@@ -137,13 +131,7 @@ export const SFX: Record<SfxId, readonly SfxClip[]> = {
   horn: clips("horn-classic"),
   bark: clips("bark-1", "bark-2"),
   cheer: clips("cheer-1", "cheer-2", "cheer-3"),
-  beep: clips("countdown-beep"),
-  go: clips("countdown-go"),
-  poached: clips("poached"),
-  stolen: clips("stolen"),
-  hurryUp: clips("warning-ten"),
   lastFare: clips("last-fare"),
-  timeUp: clips("time-up"),
 };
 
 export const HORN_SFX: Record<HornVariant, readonly SfxClip[]> = {

@@ -64,11 +64,7 @@ const SOUND_LABELS: Record<SoundId, string> = {
   blip: "Blip",
   bark: "Dog bark",
   cheer: "Crowd cheer",
-  poached: "Fare poached",
-  stolen: "Fare stolen",
-  hurryUp: "Ten seconds warning",
   lastFare: "Last fare bell",
-  timeUp: "Time up buzzer",
 };
 
 const MUSIC_LABELS: Record<MusicId, string> = {

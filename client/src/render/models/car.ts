@@ -66,8 +66,9 @@ const DEFAULT_WHEEL_RADIUS = 0.4;
 const LIVERY_UV_SPAN: Record<CarId, number> = {
   cabbie: 5.36,
   roadster: 5.24,
-  hatch: 4.7,
-  float: 6.04,
+  cruiser: 5.19,
+  hatch: 4.63,
+  float: 6.17,
   tuktuk: 3.79,
   icecream: 5.96,
   ecar: 5.32,

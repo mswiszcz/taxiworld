@@ -21,6 +21,7 @@ function shopWith(persona: string | null): ShopState {
     tuning: {
       cabbie: {},
       roadster: {},
+      cruiser: {},
       hatch: {},
       float: {},
       tuktuk: {},
@@ -33,6 +34,7 @@ function shopWith(persona: string | null): ShopState {
     cosmetics: {
       cabbie: {},
       roadster: {},
+      cruiser: {},
       hatch: {},
       float: {},
       tuktuk: {},
@@ -45,6 +47,7 @@ function shopWith(persona: string | null): ShopState {
     parts: {
       cabbie: {},
       roadster: {},
+      cruiser: {},
       hatch: {},
       float: {},
       tuktuk: {},

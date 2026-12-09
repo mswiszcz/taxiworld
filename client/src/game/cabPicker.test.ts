@@ -6,6 +6,7 @@ function shop(balance: number, owned: string[] = []): ShopState {
   const empty = {
     cabbie: {},
     roadster: {},
+    cruiser: {},
     hatch: {},
     float: {},
     tuktuk: {},

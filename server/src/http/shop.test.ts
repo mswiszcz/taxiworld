@@ -91,6 +91,7 @@ describe("GET /api/shop", () => {
       tuning: {
         cabbie: {},
         roadster: {},
+        cruiser: {},
         hatch: {},
         float: {},
         tuktuk: {},
@@ -103,6 +104,7 @@ describe("GET /api/shop", () => {
       cosmetics: {
         cabbie: {},
         roadster: {},
+        cruiser: {},
         hatch: {},
         float: {},
         tuktuk: {},
@@ -115,6 +117,7 @@ describe("GET /api/shop", () => {
       parts: {
         cabbie: {},
         roadster: {},
+        cruiser: {},
         hatch: {},
         float: {},
         tuktuk: {},
@@ -259,6 +262,7 @@ describe("POST /api/shop/equip", () => {
     expect(response.json().tuning).toEqual({
       cabbie: { engine: "torqueCam" },
       roadster: {},
+      cruiser: {},
       hatch: {},
       float: {},
       tuktuk: {},
@@ -356,6 +360,7 @@ describe("POST /api/shop/equip", () => {
       expect(response.json().parts).toEqual({
         cabbie: { hood: "hoodScoop" },
         roadster: {},
+        cruiser: {},
         hatch: {},
         float: {},
         tuktuk: {},

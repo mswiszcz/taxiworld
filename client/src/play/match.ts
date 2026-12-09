@@ -53,11 +53,7 @@ import {
   type Session,
 } from "../app/storage.ts";
 import { audioEngine } from "../audio/audioEngine.ts";
-import {
-  PANIC_ENTER_SECONDS,
-  RUSH_START_SECONDS,
-  type MusicScene,
-} from "../audio/musicDirector.ts";
+import { PANIC_ENTER_SECONDS, type MusicScene } from "../audio/musicDirector.ts";
 import { music } from "../audio/musicPlayer.ts";
 import { screechIntensity } from "../audio/sound.ts";
 import { spatialCue } from "../audio/spatial.ts";
@@ -295,7 +291,6 @@ export class Match {
   private partyClockLow = false;
   private lastRemoteBump = -Infinity;
   private lastLowSecond: number | undefined;
-  private tenSecondsWarned = false;
   private lastFareChimed = false;
 
   constructor(
@@ -946,7 +941,6 @@ export class Match {
       case "shiftOver": {
         this.setMusicScene("results");
         music.sting("timeUp");
-        this.audio.sound.cue("timeUp");
         if (this.setup.party) return;
         this.resultsDue = true;
         const results = () =>
@@ -1145,7 +1139,7 @@ export class Match {
         this.hud?.impulseSpeedo(-65);
         this.stingFareLost();
       }
-      this.audio.sound.cue(event.victim === this.selfNet ? "stolen" : "poached");
+      this.audio.sound.blip(notice.tone === "good" ? 1.8 : 0.5);
       buzz(BUZZ_LONG);
     }
     if (event.victim === this.selfNet && !event.instant) {
@@ -1287,7 +1281,6 @@ export class Match {
       return;
     this.releaseShiftShot();
     this.lastLowSecond = undefined;
-    this.tenSecondsWarned = false;
     this.lastFareChimed = false;
     this.shiftFresh = 0;
     this.shiftGold = 0;
@@ -1750,15 +1743,8 @@ export class Match {
         this.lastLowSecond = second;
         this.audio.sound.cue("tick");
       }
-      if (!this.tenSecondsWarned) {
-        this.tenSecondsWarned = true;
-        this.audio.sound.cue("hurryUp");
-      }
     } else {
       this.lastLowSecond = undefined;
-      if (!self?.onShift || (timeLeft !== undefined && timeLeft > RUSH_START_SECONDS)) {
-        this.tenSecondsWarned = false;
-      }
     }
     if (self?.onShift && timeLeft !== undefined && timeLeft <= 0 && self.fare) {
       if (!this.lastFareChimed) {
