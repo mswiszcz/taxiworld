@@ -183,6 +183,7 @@ export class Stage {
   private readonly focusPoint = new Vector3();
   private staticShadow: StaticShadowFocus | undefined;
   private bakeStaticShadow: (() => void) | undefined;
+  private cullCity: ((camera: PerspectiveCamera) => void) | undefined;
   private sky: Mesh<SphereGeometry, MeshBasicMaterial> | undefined;
   private environment: WebGLRenderTarget | undefined;
   private ownsEnvironment = false;
@@ -266,9 +267,14 @@ export class Stage {
     this.camera.updateProjectionMatrix();
   }
 
-  attachStaticShadow(shadow: StaticShadowFocus, bake?: () => void): void {
+  attachStaticShadow(
+    shadow: StaticShadowFocus,
+    bake?: () => void,
+    cull?: (camera: PerspectiveCamera) => void,
+  ): void {
     this.staticShadow = shadow;
     this.bakeStaticShadow = bake;
+    this.cullCity = cull;
     shadow.updateFocus(this.focusPoint);
   }
 
@@ -319,6 +325,7 @@ export class Stage {
 
   render(): void {
     if (this.staticShadow?.needsBake) this.bakeStaticShadow?.();
+    this.cullCity?.(this.camera);
     this.renderer.info.reset();
     this.sky?.position.copy(this.camera.position);
     if (this.post) this.post.render();

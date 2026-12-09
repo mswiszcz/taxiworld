@@ -1,6 +1,12 @@
 import {
+  BoxGeometry,
+  Group,
+  InstancedMesh,
+  Mesh,
+  MeshBasicMaterial,
   MeshStandardMaterial,
   ShaderLib,
+  SkinnedMesh,
   Vector3,
   type WebGLProgramParametersWithUniforms,
   type WebGLRenderer,
@@ -9,11 +15,27 @@ import { describe, expect, it } from "vitest";
 import {
   LOCAL_REBAKE_DISTANCE,
   LOCAL_STATIC_EXTENT,
+  SHARED_UNIFORMS,
+  STATIC_SHADOW_EXTENT,
+  STATIC_SHADOW_REBAKE,
   STATIC_SHADOW_SIZE,
   StaticSunShadow,
+  applySharedStaticShadow,
 } from "./staticShadow.ts";
 
 const BOUNDS = { minX: -1000, maxX: 1200, minY: -800, maxY: 900 };
+
+function mockRenderer() {
+  return {
+    getContext: () => ({ isContextLost: () => false }),
+    getRenderTarget: () => null,
+    getClearColor: () => {},
+    getClearAlpha: () => 1,
+    setRenderTarget: () => {},
+    setClearColor: () => {},
+    render: () => {},
+  } as unknown as WebGLRenderer;
+}
 
 function compile(material: MeshStandardMaterial) {
   const shader = {
@@ -182,5 +204,113 @@ describe("StaticSunShadow", () => {
       /lights_fragment_end/,
     );
     shadow.dispose();
+  });
+
+  it("exposes per-quality extents and rebake distances", () => {
+    expect(STATIC_SHADOW_EXTENT).toEqual({ desktop: 120, phone: 80, low: 80 });
+    expect(STATIC_SHADOW_REBAKE).toEqual({ desktop: 45, phone: 32, low: 32 });
+    expect(LOCAL_STATIC_EXTENT).toBe(80);
+    expect(LOCAL_REBAKE_DISTANCE).toBe(32);
+  });
+
+  it("uses the 120m bias at desktop extent", () => {
+    const shadow = new StaticSunShadow(
+      BOUNDS,
+      2048,
+      0,
+      STATIC_SHADOW_EXTENT.desktop,
+      STATIC_SHADOW_REBAKE.desktop,
+    );
+    expect(shadow.camera.left).toBe(-120);
+    expect(shadow.camera.right).toBe(120);
+    expect(shadow.uniforms.uStaticShadowBias.value.toArray()).toEqual([0.14, 0.1, 0.0011]);
+    shadow.dispose();
+  });
+
+  it("honours a custom rebake distance", () => {
+    const shadow = new StaticSunShadow(BOUNDS, 1024, 0, LOCAL_STATIC_EXTENT, 45);
+    shadow.updateFocus(new Vector3(0, 0, 0));
+    expect(shadow.needsBake).toBe(true);
+    shadow.bake(mockRenderer(), {} as never);
+    expect(shadow.needsBake).toBe(false);
+    shadow.updateFocus(new Vector3(40, 0, 0));
+    expect(shadow.needsBake).toBe(false);
+    shadow.updateFocus(new Vector3(50, 0, 0));
+    expect(shadow.needsBake).toBe(true);
+    shadow.dispose();
+  });
+
+  it("patches standard materials on mesh kinds and skips basic", () => {
+    const shadow = new StaticSunShadow(BOUNDS, 512, 0, LOCAL_STATIC_EXTENT);
+    const geometry = new BoxGeometry(1, 1, 1);
+    const std = new MeshStandardMaterial();
+    const basic = new MeshBasicMaterial();
+    const instancedStd = new MeshStandardMaterial();
+    const skinnedStd = new MeshStandardMaterial();
+    const arrayStd = new MeshStandardMaterial();
+    const root = new Group();
+    root.add(new Mesh(geometry, std));
+    root.add(new Mesh(geometry, basic));
+    root.add(new InstancedMesh(geometry, instancedStd, 1));
+    root.add(new SkinnedMesh(geometry, skinnedStd));
+    root.add(new Mesh(geometry, [arrayStd, basic]));
+    shadow.applyToTree(root);
+    for (const material of [std, instancedStd, skinnedStd, arrayStd]) {
+      expect(material.customProgramCacheKey()).toContain("|static-shadow");
+      const shader = compile(material);
+      expect(shader.uniforms.uStaticShadowMap).toBe(SHARED_UNIFORMS.uStaticShadowMap);
+      expect(shader.uniforms.uStaticShadowMatrix).toBe(SHARED_UNIFORMS.uStaticShadowMatrix);
+      expect(shader.vertexShader).toContain("vStaticWorldPos");
+    }
+    expect(basic.customProgramCacheKey()).not.toContain("static-shadow");
+    shadow.dispose();
+  });
+
+  it("is idempotent when applied twice to the same material", () => {
+    const shadow = new StaticSunShadow(BOUNDS, 512, 0);
+    const material = new MeshStandardMaterial();
+    let chained = 0;
+    material.onBeforeCompile = () => {
+      chained += 1;
+    };
+    material.customProgramCacheKey = () => "orig";
+    const root = new Group();
+    root.add(new Mesh(new BoxGeometry(1, 1, 1), material));
+    applySharedStaticShadow(root);
+    applySharedStaticShadow(root);
+    shadow.applyToTree(root);
+    shadow.apply(material);
+    const key = material.customProgramCacheKey();
+    expect(key).toBe("orig|static-shadow");
+    expect(key.split("|static-shadow")).toHaveLength(2);
+    compile(material);
+    expect(chained).toBe(1);
+    shadow.dispose();
+  });
+
+  it("syncs shared uniforms on bake and updateFocus, clears on dispose", () => {
+    const shadow = new StaticSunShadow(BOUNDS, 512, 90, LOCAL_STATIC_EXTENT);
+    const material = new MeshStandardMaterial();
+    const root = new Group();
+    root.add(new Mesh(new BoxGeometry(1, 1, 1), material));
+    shadow.applyToTree(root);
+    expect(SHARED_UNIFORMS.uStaticShadowActive.value).toBe(0);
+    const point = new Vector3(10, 0, -20);
+    shadow.updateFocus(point);
+    expect(SHARED_UNIFORMS.uStaticShadowCenter.value).toEqual(point);
+    shadow.bake(mockRenderer(), {} as never);
+    expect(SHARED_UNIFORMS.uStaticShadowActive.value).toBe(1);
+    expect(SHARED_UNIFORMS.uStaticShadowMap.value).toBe(shadow.target.texture);
+    expect(SHARED_UNIFORMS.uStaticShadowMatrix.value.elements).toEqual(
+      shadow.uniforms.uStaticShadowMatrix.value.elements,
+    );
+    expect(SHARED_UNIFORMS.uStaticShadowCenter.value).toEqual(point);
+    expect(SHARED_UNIFORMS.uStaticShadowDynamicExtent.value).toBe(90);
+    const shader = compile(material);
+    expect(shader.uniforms.uStaticShadowActive).toBe(SHARED_UNIFORMS.uStaticShadowActive);
+    expect(shader.uniforms.uStaticShadowActive?.value).toBe(1);
+    shadow.dispose();
+    expect(SHARED_UNIFORMS.uStaticShadowActive.value).toBe(0);
+    expect(shadow.uniforms.uStaticShadowActive.value).toBe(0);
   });
 });

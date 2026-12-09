@@ -425,9 +425,12 @@ export class LevelScene {
     this.effects.director.measure(this.plates.root, "world plates");
     this.effects.director.measure(this.words.root, "words");
     this.stage.scene.add(this.cityView.root, this.worldView.root, this.dynamic);
-    this.stage.attachStaticShadow(this.cityView.staticShadow, () =>
-      this.cityView.bakeStaticShadows(this.stage.renderer, this.stage.scene),
+    this.stage.attachStaticShadow(
+      this.cityView.staticShadow,
+      () => this.cityView.bakeStaticShadows(this.stage.renderer, this.stage.scene),
+      (camera) => this.cityView.cull(camera),
     );
+    this.cityView.staticShadow.applyToTree(this.worldView.root);
     const effectsMs = Math.round(performance.now() - tEffects);
     this.timings = { stageMs, skyMs, cityViewMs, worldViewMs, effectsMs };
     exposeStats(this.stage, this.worldView);

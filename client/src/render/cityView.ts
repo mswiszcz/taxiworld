@@ -1,4 +1,5 @@
 import {
+  Box3,
   CustomBlending,
   DoubleSide,
   Group,
@@ -8,6 +9,7 @@ import {
   Vector3,
   type BatchedMesh,
   type BufferGeometry,
+  type Camera,
   type Material,
   type Object3D,
   type Scene,
@@ -46,7 +48,8 @@ import { ROAD_LIFT, WATER_LIFT, buildCityGeometry, type CitySurface } from "./ci
 import { CITY_QUALITY } from "./cityQuality.ts";
 import { cachedFacadeAtlas, facadeAtlas, facadeMaterial, loadFacadeMaps } from "./facadeAtlas.ts";
 import { applyGroundDetail, loadSurfacePack } from "./groundDetail.ts";
-import { batchByChunk } from "./groundChunks.ts";
+import { partitionByChunk } from "./groundChunks.ts";
+import { OcclusionCuller } from "./occlusionCull.ts";
 import { GROUND_LAYERS, groundOcclusionGeometry } from "./groundOcclusion.ts";
 import { eventDressing, type EventFigure } from "./eventDressing.ts";
 import { FIGURE_CAPS, ShutZones, protestCap, type FigureCaps } from "./eventLayout.ts";
@@ -93,8 +96,12 @@ import { buildTerrainGeometry, meshHeight, waterSurfaceLevel } from "./terrainGe
 import { hazardTexture } from "./textures.ts";
 import { setShoreUvs } from "./shoreField.ts";
 import { shoreTexture, toonWaterMaterial, waterNoiseTexture, type ToonWater } from "./toonWater.ts";
-import { SHADOW_EXTENT } from "./stage.ts";
-import { LOCAL_STATIC_EXTENT, STATIC_SHADOW_SIZE, StaticSunShadow } from "./staticShadow.ts";
+import {
+  STATIC_SHADOW_EXTENT,
+  STATIC_SHADOW_REBAKE,
+  STATIC_SHADOW_SIZE,
+  StaticSunShadow,
+} from "./staticShadow.ts";
 
 const TERRAIN_MARGIN = 900;
 export const EVENT_DRESSING = "event-dressing";
@@ -186,6 +193,57 @@ export async function loadCityAssets(
   };
 }
 
+interface CullBox {
+  minX: number;
+  minY: number;
+  minZ: number;
+  maxX: number;
+  maxY: number;
+  maxZ: number;
+}
+
+interface BuildingCullEntry extends CullBox {
+  mesh: Mesh;
+}
+
+interface BatchCullInstance extends CullBox {
+  index: number;
+  cx: number;
+  cy: number;
+  cz: number;
+  maxDistSq: number;
+}
+
+interface BatchCullGroup {
+  batch: BatchedMesh;
+  instances: BatchCullInstance[];
+}
+
+function measureBox(
+  geometry: BufferGeometry,
+  box: Box3,
+  maxDistance = Infinity,
+  tx = 0,
+  ty = 0,
+  tz = 0,
+  scale = 1,
+): CullBox & { cx: number; cy: number; cz: number; maxDistSq: number } {
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  box.copy(geometry.boundingBox!);
+  const minX = box.min.x * scale + tx;
+  const minY = box.min.y * scale + ty;
+  const minZ = box.min.z * scale + tz;
+  const maxX = box.max.x * scale + tx;
+  const maxY = box.max.y * scale + ty;
+  const maxZ = box.max.z * scale + tz;
+  const cx = (minX + maxX) * 0.5;
+  const cy = (minY + maxY) * 0.5;
+  const cz = (minZ + maxZ) * 0.5;
+  const radius = Math.hypot(maxX - cx, maxY - cy, maxZ - cz);
+  const limit = maxDistance === Infinity ? Infinity : maxDistance + radius;
+  return { minX, minY, minZ, maxX, maxY, maxZ, cx, cy, cz, maxDistSq: limit * limit };
+}
+
 export class CityView {
   readonly root = new Group();
   readonly surface: CitySurface;
@@ -205,6 +263,10 @@ export class CityView {
   private readonly ambience: Ambience;
   readonly staticShadow: StaticSunShadow;
   private readonly staticCasters = new Set<Object3D>();
+  private readonly occluder: OcclusionCuller;
+  private readonly buildingEntries: BuildingCullEntry[] = [];
+  private readonly batchCullGroups: BatchCullGroup[] = [];
+  private readonly lastCullPos = new Vector3(Infinity, Infinity, Infinity);
 
   constructor(
     city: CityData,
@@ -231,11 +293,18 @@ export class CityView {
     const { pack, ownsAssets = true } = options;
     const settings = CITY_QUALITY[quality.name];
     const shadows = quality.shadowMapSize > 0;
+    const minorShadows = quality.name === "desktop" && shadows;
+    const cullDistance = {
+      occlusion: { desktop: 240, phone: 160, low: 120 }[quality.name],
+      markings: { desktop: 260, phone: 180, low: 140 }[quality.name],
+      grass: { desktop: 180, phone: 130, low: 100 }[quality.name],
+    };
     this.staticShadow = new StaticSunShadow(
       city.bounds,
       STATIC_SHADOW_SIZE[quality.name],
-      quality.shadowMapSize > 0 ? SHADOW_EXTENT[quality.name] : 0,
-      quality.shadowMapSize > 0 ? 0 : LOCAL_STATIC_EXTENT,
+      0,
+      STATIC_SHADOW_EXTENT[quality.name],
+      STATIC_SHADOW_REBAKE[quality.name],
     );
     const heights = decodeHeights(city.terrain.heights);
     const grid = city.terrain;
@@ -268,7 +337,9 @@ export class CityView {
     this.drawn = new DrawnGround(world, this.sink);
     const drawnTops = pack ? pack.drawnTops : geometry!.drawnTops;
     const wallAdMounts = pack ? pack.wallAdMounts : geometry!.wallAdMounts;
-    this.cameraObstacles = new CameraObstacles(buildingWalls(city.buildings, drawnTops));
+    const walls = buildingWalls(city.buildings, drawnTops);
+    this.cameraObstacles = new CameraObstacles(walls);
+    this.occluder = new OcclusionCuller(walls);
     const atlas = ownsAssets
       ? facadeAtlas(quality.facadeTile, quality.anisotropy, maxTextureSize)
       : cachedFacadeAtlas(quality.facadeTile, quality.anisotropy, maxTextureSize);
@@ -288,20 +359,33 @@ export class CityView {
       );
     }
 
+    const scratchBox = new Box3();
     const mountBatch = (
       name: BatchLayerName,
       procedural: BufferGeometry | undefined,
       material: Material,
       shadowOpts: { cast: boolean; receive: boolean },
       renderOrder = 0,
+      cullMaxDistance?: number,
     ) => {
       const prebuilt = pack?.batches[name];
-      if (prebuilt) {
-        return this.addPreBatched(prebuilt, material, shadowOpts, renderOrder);
-      } else if (procedural) {
-        return this.addChunked(procedural, material, shadowOpts, renderOrder);
-      }
-      return undefined;
+      const chunks =
+        prebuilt ??
+        (procedural
+          ? Array.from(partitionByChunk(procedural).chunks(), ({ geometry }) => geometry)
+          : undefined);
+      if (procedural) procedural.dispose();
+      if (!chunks) return undefined;
+      const instances =
+        cullMaxDistance !== undefined
+          ? chunks.map((chunk, index) => ({
+              index,
+              ...measureBox(chunk, scratchBox, cullMaxDistance),
+            }))
+          : undefined;
+      const batch = this.addPreBatched(chunks, material, shadowOpts, renderOrder);
+      if (instances) this.batchCullGroups.push({ batch, instances });
+      return batch;
     };
 
     const terrainMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 1 });
@@ -358,6 +442,7 @@ export class CityView {
         }),
         { cast: false, receive: false },
         GROUND_LAYERS.occlusion,
+        cullDistance.occlusion,
       );
     }
 
@@ -375,15 +460,36 @@ export class CityView {
     this.staticShadow.apply(buildingMaterial);
     if (pack) {
       for (const { minX, minY, minZ, scale, geometry: chunk } of pack.buildingChunks) {
-        const mesh = this.add(chunk, buildingMaterial, { cast: shadows, receive: true });
+        const bounds = measureBox(chunk, scratchBox, Infinity, minX, minY, minZ, scale);
+        const mesh = this.add(chunk, buildingMaterial, { cast: false, receive: true });
         mesh.position.set(minX, minY, minZ);
         mesh.scale.setScalar(scale);
         mesh.updateMatrix();
         this.staticCasters.add(mesh);
+        this.buildingEntries.push({
+          mesh,
+          minX: bounds.minX,
+          minY: bounds.minY,
+          minZ: bounds.minZ,
+          maxX: bounds.maxX,
+          maxY: bounds.maxY,
+          maxZ: bounds.maxZ,
+        });
       }
     } else {
       for (const chunk of geometry!.buildingChunks) {
-        this.staticCasters.add(this.add(chunk, buildingMaterial, { cast: shadows, receive: true }));
+        const bounds = measureBox(chunk, scratchBox);
+        const mesh = this.add(chunk, buildingMaterial, { cast: false, receive: true });
+        this.staticCasters.add(mesh);
+        this.buildingEntries.push({
+          mesh,
+          minX: bounds.minX,
+          minY: bounds.minY,
+          minZ: bounds.minZ,
+          maxX: bounds.maxX,
+          maxY: bounds.maxY,
+          maxZ: bounds.maxZ,
+        });
       }
     }
 
@@ -404,6 +510,7 @@ export class CityView {
         areaMaterial,
         { cast: false, receive: true },
         GROUND_LAYERS.areas,
+        Infinity,
       );
     }
 
@@ -413,6 +520,8 @@ export class CityView {
         geometry?.grass,
         new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }),
         { cast: false, receive: false },
+        0,
+        cullDistance.grass,
       );
     }
     if (pack?.batches.bankPaving || geometry?.bankPaving) {
@@ -425,7 +534,14 @@ export class CityView {
       });
       applyGroundDetail(paving, groundSurfaces);
       this.staticShadow.apply(paving);
-      mountBatch("bankPaving", geometry?.bankPaving, paving, { cast: false, receive: true });
+      mountBatch(
+        "bankPaving",
+        geometry?.bankPaving,
+        paving,
+        { cast: false, receive: true },
+        0,
+        Infinity,
+      );
     }
     if (pack?.batches.banks || geometry?.banks) {
       const bankMaterial = new MeshStandardMaterial({
@@ -435,7 +551,14 @@ export class CityView {
       });
       applyGroundDetail(bankMaterial, groundSurfaces, { triplanar: true, stoneCourses: true });
       this.staticShadow.apply(bankMaterial);
-      mountBatch("banks", geometry?.banks, bankMaterial, { cast: false, receive: true });
+      mountBatch(
+        "banks",
+        geometry?.banks,
+        bankMaterial,
+        { cast: false, receive: true },
+        0,
+        Infinity,
+      );
     }
 
     if (pack?.batches.roads || geometry?.roads) {
@@ -455,6 +578,7 @@ export class CityView {
         roadMaterial,
         { cast: false, receive: true },
         GROUND_LAYERS.roads,
+        Infinity,
       );
     }
     if (pack?.batches.markings || geometry?.markings) {
@@ -475,6 +599,7 @@ export class CityView {
         markingsMaterial,
         { cast: false, receive: true },
         GROUND_LAYERS.markings,
+        cullDistance.markings,
       );
     }
     if (pack?.batches.bridges || geometry?.bridges) {
@@ -482,7 +607,7 @@ export class CityView {
       applyGroundDetail(bridgeMaterial, groundSurfaces, { triplanar: true });
       this.staticShadow.apply(bridgeMaterial);
       const bridges = mountBatch("bridges", geometry?.bridges, bridgeMaterial, {
-        cast: shadows,
+        cast: false,
         receive: true,
       });
       if (bridges) this.staticCasters.add(bridges);
@@ -538,7 +663,7 @@ export class CityView {
       });
       this.staticShadow.apply(rampA);
       this.staticShadow.apply(rampB);
-      this.add(rampsMesh, [rampA, rampB], { cast: shadows, receive: true });
+      this.staticCasters.add(this.add(rampsMesh, [rampA, rampB], { cast: false, receive: true }));
     }
 
     this.landmarks = new LandmarkView(
@@ -547,7 +672,7 @@ export class CityView {
       models,
       this.surface,
       buildingMaterial,
-      shadows,
+      false,
       settings.detail.roofDetail,
       { ownsGeometries: ownsAssets },
     );
@@ -616,6 +741,7 @@ export class CityView {
       }
     }
     this.root.add(this.streetLife.root);
+    this.staticShadow.applyToTree(this.streetLife.root);
 
     const bakeOne = ownsAssets ? bakeSingle : cachedBakeSingle;
     const trimGeometries = new Map(
@@ -629,8 +755,10 @@ export class CityView {
       trimGeometries,
       pack?.trims ?? geometry!.trims,
       settings.trimReach,
+      minorShadows,
     );
     this.root.add(this.trims.root);
+    this.staticShadow.applyToTree(this.trims.root);
     const ambientGeometries = new Map<string, BufferGeometry>();
     for (const name of AMBIENT_MODELS) {
       const model = models.get(name);
@@ -664,25 +792,64 @@ export class CityView {
       },
       models,
       { atlas: atlased, pack: packed },
-      shadows,
+      minorShadows,
     );
     this.propPositions = this.smashables.positions;
     this.root.add(this.smashables.root);
-    this.addClosures(city, events, models, { painted, packed }, shadows, ownsAssets);
-    this.addEventDressing(events, painted, FIGURE_CAPS[quality.name], shadows);
+    this.staticShadow.applyToTree(this.smashables.root);
+    this.addClosures(city, events, models, { painted, packed }, minorShadows, ownsAssets);
+    this.addEventDressing(events, painted, FIGURE_CAPS[quality.name], minorShadows);
     this.ads = new AdView(city.adSlots, (x, y) => world.groundHeight(x, y), {
       wallMounts: wallAdMounts,
       billboards: platform.billboards,
+      castShadow: minorShadows,
     });
     this.root.add(this.ads.group);
+    this.staticShadow.applyToTree(this.ads.group);
     this.shortcuts = new ShortcutMarkers(
       city.shortcuts ?? [],
       (x, y) => this.drawn.height(x, y),
       models,
       packAtlas,
-      shadows,
+      minorShadows,
     );
     this.root.add(this.shortcuts.root);
+    this.staticShadow.applyToTree(this.shortcuts.root);
+  }
+
+  cull(camera: Camera, force = false): void {
+    const rebuilt = this.occluder.update(camera, force);
+    const movedFar = camera.position.distanceToSquared(this.lastCullPos) >= 16;
+    if (!rebuilt && !movedFar) return;
+    this.lastCullPos.copy(camera.position);
+    for (const b of this.buildingEntries) {
+      b.mesh.visible = this.occluder.isBoxVisible(b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ);
+    }
+    const cx = camera.position.x;
+    const cy = camera.position.y;
+    const cz = camera.position.z;
+    for (const group of this.batchCullGroups) {
+      for (const inst of group.instances) {
+        let visible = true;
+        if (inst.maxDistSq < Infinity) {
+          const dx = inst.cx - cx;
+          const dy = inst.cy - cy;
+          const dz = inst.cz - cz;
+          if (dx * dx + dy * dy + dz * dz > inst.maxDistSq) visible = false;
+        }
+        if (visible) {
+          visible = this.occluder.isBoxVisible(
+            inst.minX,
+            inst.minY,
+            inst.minZ,
+            inst.maxX,
+            inst.maxY,
+            inst.maxZ,
+          );
+        }
+        group.batch.setVisibleAt(inst.index, visible);
+      }
+    }
   }
 
   bakeStaticShadows(renderer: WebGLRenderer, scene: Scene): void {
@@ -824,19 +991,6 @@ export class CityView {
     this.place(mesh, shadows, renderOrder);
     this.owned.push(geometry, ...(Array.isArray(material) ? material : [material]));
     return mesh;
-  }
-
-  private addChunked(
-    geometry: BufferGeometry,
-    material: Material,
-    shadows: { cast: boolean; receive: boolean },
-    renderOrder = 0,
-  ): BatchedMesh {
-    const batch = batchByChunk(geometry, material);
-    geometry.dispose();
-    this.place(batch, shadows, renderOrder);
-    this.owned.push(batch, material);
-    return batch;
   }
 
   private addPreBatched(

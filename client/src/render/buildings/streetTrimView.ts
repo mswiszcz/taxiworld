@@ -20,6 +20,7 @@ export class StreetTrimView {
     geometries: ReadonlyMap<TrimPiece, BufferGeometry>,
     placements: readonly TrimPlacement[],
     private readonly reach: Readonly<Record<TrimPiece, number>>,
+    castShadow = true,
   ) {
     this.root.name = "streetTrims";
     for (const piece of TRIM_PIECES) {
@@ -29,7 +30,7 @@ export class StreetTrimView {
           piece,
           new InstanceLayer(this.root, geometry, this.material, {
             colored: true,
-            castShadow: piece === "trim_portico" || piece === "balcony_slab",
+            castShadow: castShadow && (piece === "trim_portico" || piece === "balcony_slab"),
             receiveShadow: true,
             name: piece,
           }),

@@ -182,8 +182,10 @@ async function start(): Promise<void> {
     events,
   );
   stage.scene.add(cityView.root);
-  stage.attachStaticShadow(cityView.staticShadow, () =>
-    cityView.bakeStaticShadows(stage.renderer, stage.scene),
+  stage.attachStaticShadow(
+    cityView.staticShadow,
+    () => cityView.bakeStaticShadows(stage.renderer, stage.scene),
+    (camera) => cityView.cull(camera),
   );
   const dressing = dressingStats(cityView.root);
   const actors =
@@ -209,6 +211,7 @@ async function start(): Promise<void> {
     );
   if (actors) {
     stage.scene.add(actors.root);
+    cityView.staticShadow.applyToTree(actors.root);
     maskLayer(actors.cab);
   }
   const parked =
@@ -220,7 +223,10 @@ async function start(): Promise<void> {
       createPersonaKit(quality),
       { roads: city.roads, areas: city.areas, events, streetLife: cityView.streetLife },
     );
-  if (parked) stage.scene.add(parked.root);
+  if (parked) {
+    stage.scene.add(parked.root);
+    cityView.staticShadow.applyToTree(parked.root);
+  }
   const chase =
     parked &&
     new ChaseCamera(stage.camera, cityView.surface.surfaceHeight, cityView.cameraObstacles);

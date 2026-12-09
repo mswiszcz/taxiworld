@@ -37,6 +37,7 @@ export interface AdViewOptions {
   loader?: TextureLoad;
   billboards?: Billboards;
   wallMounts?: ReadonlyMap<number, WallAdMount>;
+  castShadow?: boolean;
 }
 
 const UP = new Vector3(0, 1, 0);
@@ -224,14 +225,21 @@ export class AdView {
   private disposed = false;
   private readonly load: TextureLoad;
   private readonly billboards: Billboards;
+  private readonly castShadow: boolean;
 
   constructor(
     slots: readonly AdSlot[],
     groundHeight: GroundHeight,
-    { loader = loadCreative, billboards = "paid", wallMounts }: AdViewOptions = {},
+    {
+      loader = loadCreative,
+      billboards = "paid",
+      wallMounts,
+      castShadow = true,
+    }: AdViewOptions = {},
   ) {
     this.load = loader;
     this.billboards = billboards;
+    this.castShadow = castShadow;
     const frames: Frames = { legs: [], panels: [], poles: [] };
     for (const slot of slots) {
       const face = AD_FACES[slot.kind];
@@ -312,7 +320,7 @@ export class AdView {
         pieces.map((piece) => piece.matrix),
         part,
       );
-      mesh.castShadow = true;
+      mesh.castShadow = this.castShadow;
       this.group.add(mesh);
       this.track(this.frameInstances, mesh, pieces);
     }

@@ -87,6 +87,7 @@ import { InstanceLayer } from "./instanceLayer.ts";
 import { TrafficBrakes } from "./trafficBrake.ts";
 import { DOUBLE_DECKER_SCALE } from "./cabSize.ts";
 import { buildCar, glassMaterial, takeGlass } from "./models/car.ts";
+import { applySharedStaticShadow } from "./staticShadow.ts";
 import {
   birdGeometry,
   busGeometry,
@@ -836,6 +837,7 @@ export class WorldView {
         layer.begin();
         return layer;
       });
+      applySharedStaticShadow(this.root);
       batch = { layers, resources };
     } finally {
       rig.dispose();
