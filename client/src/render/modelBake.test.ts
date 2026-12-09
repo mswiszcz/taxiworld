@@ -104,4 +104,19 @@ describe("bakeModel surfaces", () => {
       expect(bakeModel(named("stone")).solid?.getAttribute("wallSurface")).toBeUndefined();
     });
   });
+
+  describe("with atlasOf splitting", () => {
+    it("separates lit and glowing atlas meshes while preserving UVs", () => {
+      const root = new Group().add(named("stone"), named("lm_atlas"), named("lm_atlas_glow"));
+      const baked = bakeModel(root, {
+        surfaceOf: (name) => (name === "stone" ? 3 : 0),
+        atlasOf: (name) =>
+          name === "lm_atlas" ? "solid" : name === "lm_atlas_glow" ? "glow" : undefined,
+      });
+      expect(baked.solid?.getAttribute("position").count).toBe(36);
+      expect(baked.atlas?.getAttribute("uv").count).toBe(36);
+      expect(baked.atlasGlow?.getAttribute("uv").count).toBe(36);
+      expect(baked.atlas?.getAttribute("wallSurface")).toBeUndefined();
+    });
+  });
 });

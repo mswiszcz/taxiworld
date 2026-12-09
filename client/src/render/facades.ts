@@ -2,7 +2,8 @@ import { Color, SRGBColorSpace } from "three";
 import type { Building, CityData } from "@taxiworld/shared";
 import { hash2, pick, ringCentroid, signedArea } from "./cityMath.ts";
 
-export type FacadeKind = "townhouse" | "brick" | "stucco" | "civic" | "glass" | "office" | "gothic";
+export type FacadeKind =
+  "townhouse" | "brick" | "stucco" | "civic" | "glass" | "office" | "gothic" | "gothic_pale";
 
 export const ATLAS_ROWS = {
   sash: 0,
@@ -60,6 +61,7 @@ export const KIND_SURFACE: Record<FacadeKind, WallSurface> = {
   townhouse: WALL_SURFACE.stucco,
   civic: WALL_SURFACE.stone,
   gothic: WALL_SURFACE.stone,
+  gothic_pale: WALL_SURFACE.stone,
   office: WALL_SURFACE.plain,
   glass: WALL_SURFACE.plain,
 };
@@ -182,10 +184,12 @@ export function facadeStyle(
   const roll = (salt: number) => hash2(cx, cy, salt);
   const base = kindStyle(building, override ?? facadeKind(building, roll, stucco), roll);
   const style =
-    base.kind === "gothic" ? base : { ...base, wall: jitterWall(base.wall, roll(10), roll(11)) };
+    base.kind === "gothic" || base.kind === "gothic_pale"
+      ? base
+      : { ...base, wall: jitterWall(base.wall, roll(10), roll(11)) };
   if (style.roofShape === "pitched") return { ...style, roof: pick(TILE_ROOFS, roll(3)) };
   const area = footprintArea(building);
-  if (style.roofShape === "flat" && style.kind !== "gothic")
+  if (style.roofShape === "flat" && style.kind !== "gothic" && style.kind !== "gothic_pale")
     return { ...style, roof: flatRoof(area, roll(9)) };
   if (style.roofShape === "mansard" && area >= GREEN_ROOF_AREA)
     return { ...style, roof: pick(WARM_FLAT_ROOFS, roll(9)) };
@@ -258,6 +262,16 @@ function kindStyle(
         wall: building.height > 20 ? "#CFA766" : "#DCC08A",
         trim: "#E9CE94",
         roof: "#3E4A5C",
+        windows: ATLAS_ROWS.gothic,
+        cornice: true,
+        roofDetail: "none",
+      };
+    case "gothic_pale":
+      return {
+        ...base,
+        wall: "#E3DDD0",
+        trim: "#EFEAE0",
+        roof: "#5A6472",
         windows: ATLAS_ROWS.gothic,
         cornice: true,
         roofDetail: "none",

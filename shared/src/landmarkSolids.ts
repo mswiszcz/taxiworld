@@ -41,17 +41,9 @@ export const LANDMARK_SOLIDS: readonly LandmarkSolid[] = [
     model: "st_martin_steeple",
     at: ST_MARTIN,
     heading: 180,
-    min: [-26.2, -12],
+    min: [-49.2, -12],
     max: [3, 12],
     height: 58,
-  },
-  {
-    landmark: "st-martin-in-the-fields",
-    at: ST_MARTIN,
-    heading: 180,
-    min: [-49.2, -12],
-    max: [-26.2, 12],
-    height: 16,
   },
 ];
 

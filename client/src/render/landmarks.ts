@@ -253,7 +253,7 @@ export const LONDON_LANDMARKS: readonly LandmarkSpec[] = [
   {
     landmark: "westminster-abbey",
     at: { lat: 51.49929, lon: -0.12731 },
-    restyle: { facade: "gothic", height: 26, pinnacles: true },
+    restyle: { facade: "gothic_pale", height: 26, pinnacles: true },
   },
   solidSpec("abbey_west_front"),
   {
@@ -272,6 +272,11 @@ export const LONDON_LANDMARKS: readonly LandmarkSpec[] = [
   {
     landmark: "st-martin-in-the-fields",
     at: { lat: 51.50887, lon: -0.12658 },
+    hide: true,
+  },
+  {
+    landmark: "st-martin-in-the-fields",
+    at: { lat: 51.50904, lon: -0.126734 },
     restyle: { facade: "civic", height: 16 },
   },
   {
@@ -281,6 +286,57 @@ export const LONDON_LANDMARKS: readonly LandmarkSpec[] = [
     heading: "footprint",
     hide: true,
     centre: true,
+  },
+  {
+    landmark: "victoria-memorial",
+    model: "victoria_memorial",
+    at: { lat: 51.50184, lon: -0.140586 },
+    heading: 22,
+    hide: true,
+    centre: true,
+  },
+  {
+    landmark: "bfi-imax",
+    model: "bfi_imax",
+    at: { lat: 51.504821, lon: -0.113628 },
+    heading: 0,
+    hide: true,
+    centre: true,
+  },
+  {
+    landmark: "piccadilly-circus",
+    model: "eros_fountain",
+    at: { lat: 51.50992, lon: -0.134082 },
+    heading: -30,
+  },
+  {
+    landmark: "chinatown",
+    model: "chinatown_gate",
+    at: { lat: 51.511452, lon: -0.131995 },
+    heading: 30.9,
+  },
+  {
+    landmark: "chinatown",
+    model: "chinatown_gate",
+    at: { lat: 51.512102, lon: -0.130217 },
+    heading: 30.0,
+  },
+  {
+    landmark: "horse-guards",
+    model: "horse_guards_cupola",
+    at: { lat: 51.504778, lon: -0.127225 },
+    heading: -168.7,
+    cutout: { min: [-6.0, -9.0], max: [6.0, 9.0] },
+  },
+  {
+    landmark: "horse-guards",
+    at: { lat: 51.504997, lon: -0.12713 },
+    restyle: { facade: "civic", height: 18 },
+  },
+  {
+    landmark: "horse-guards",
+    at: { lat: 51.50456, lon: -0.126978 },
+    restyle: { facade: "civic", height: 18 },
   },
 ];
 

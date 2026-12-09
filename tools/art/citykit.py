@@ -163,7 +163,7 @@ def triangles(objects=None):
     return total
 
 
-def export(name, roots=None):
+def export(name, roots=None, keep_uvs=False):
     """Export the scene (or the given root objects and their children) as `<name>.glb`."""
     path = os.path.join(out_dir(), f"{name}.glb")
     bpy.ops.object.select_all(action="DESELECT")
@@ -173,17 +173,18 @@ def export(name, roots=None):
             root.select_set(True)
             for child in root.children_recursive:
                 child.select_set(True)
-    for obj in bpy.context.scene.objects:
-        if obj.type == "MESH":
-            for layer in list(obj.data.uv_layers):
-                obj.data.uv_layers.remove(layer)
+    if not keep_uvs:
+        for obj in bpy.context.scene.objects:
+            if obj.type == "MESH":
+                for layer in list(obj.data.uv_layers):
+                    obj.data.uv_layers.remove(layer)
     bpy.ops.export_scene.gltf(
         filepath=path,
         export_format="GLB",
         use_selection=bool(selection),
         export_apply=True,
         export_yup=True,
-        export_texcoords=False,
+        export_texcoords=keep_uvs,
         export_attributes=True,
         export_normals=True,
         export_materials="EXPORT",

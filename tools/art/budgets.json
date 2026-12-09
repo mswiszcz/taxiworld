@@ -1,5 +1,5 @@
 {
-  "totalBytes": 7600000,
+  "totalBytes": 9750000,
   "families": {
     "cab": {
       "assets": ["cabbie.glb"],
@@ -264,15 +264,21 @@
     "landmark": {
       "assets": [
         "abbey_west_front.glb",
+        "bfi_imax.glb",
+        "chinatown_gate.glb",
         "cleopatras_needle.glb",
         "elizabeth_tower.glb",
+        "eros_fountain.glb",
         "fountain.glb",
         "gallery_portico.glb",
+        "horse_guards_cupola.glb",
         "london_eye.glb",
         "nelsons_column.glb",
         "palace_pinnacle.glb",
         "palace_spire.glb",
+        "palace_turret.glb",
         "st_martin_steeple.glb",
+        "victoria_memorial.glb",
         "victoria_tower.glb"
       ],
       "trisPerRoot": 15000

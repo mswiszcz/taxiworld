@@ -1,6 +1,6 @@
 """Taxiworld London landmarks: stylised low-poly hero props exported as GLBs.
 
-Blender --background --factory-startup --python tools/art/landmarks.py -- <out_dir> [--turntables <dir>]
+Blender --background --factory-startup --python tools/art/landmarks.py -- <out_dir> [--only a,b] [--turntables <dir>]
 """
 
 import math
@@ -19,6 +19,31 @@ from citykit import box, cylinder, export, join, material, polygon_prism, reset,
 
 TAU = math.tau
 
+REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+ATLAS_PNG = os.path.join(REPO, "tools", "art", "source", "landmarks_atlas.png")
+
+ATLAS_SIZE = 2048
+ATLAS_CELL = 512
+ATLAS_PAD = 16
+ATLAS_GRID = {
+    "bigben_clock": (0, 0),
+    "georgian_clock": (0, 1),
+    "union_flag": (0, 2),
+    "bigben_frieze": (0, 3),
+    "trafalgar_relief": (1, 0),
+    "pediment_relief": (1, 1),
+    "abbey_stained_glass": (1, 2),
+    "abbey_martyrs": (1, 3),
+    "poster_taxi": (2, 0),
+    "poster_space": (2, 1),
+    "poster_dino": (2, 2),
+    "poster_spy": (2, 3),
+    "hieroglyph_strip": (3, 0),
+    "bronze_inscription": (3, 1),
+    "chinatown_plaque": (3, 2),
+    "chinatown_beam": (3, 3),
+}
+
 PALETTE = {
     "cream": "#F1DDB0",
     "sand": "#D9B77E",
@@ -27,25 +52,240 @@ PALETTE = {
     "gold": "#E8B84A",
     "bronze": "#6E5A3A",
     "dark_bronze": "#4A3F33",
+    "verdigris": "#3D4E45",
+    "dark_verdigris": "#2B3630",
+    "prussian_blue": "#1D3E7A",
     "glass_lancet": "#3B4A66",
     "glass_arched": "#3B4A66",
     "glass_sash": "#3B4A66",
     "white": "#F5F7FA",
     "light_glass": "#BFE6FF",
+    "eye_glass": "#4E9BC8",
+    "imax_glass": "#396B96",
     "ink": "#262A36",
     "lead": "#8C9AA0",
     "granite": "#CFC6B4",
     "pale_granite": "#DCD3C0",
     "pink_granite": "#C9A78A",
     "glyph": "#9E7C62",
+    "marble": "#F2EFE9",
     "statue": "#5B6170",
     "deck": "#9AA3AE",
     "flag": "#E2231A",
+    "navy_flag": "#16336B",
+    "chinese_red": "#C81E1E",
+    "jade_tile": "#2D7A5E",
+    "steel_dark": "#4E5868",
+    "poster_cyan": "#29A8DF",
+    "poster_purple": "#6A3EC8",
+    "poster_orange": "#F07B28",
 }
 
 
 def mat(key, roughness=0.8):
     return material(key, PALETTE[key], 0.4 if key == "gold" else roughness)
+
+
+def atlas_mat(glow=False):
+    name = "lm_atlas_glow" if glow else "lm_atlas"
+    return material(
+        name,
+        "#FFFFFF",
+        0.45 if glow else 0.78,
+        emission="#FFFFFF" if glow else None,
+        strength=1.0 if glow else 0.0,
+    )
+
+
+def atlas_uv_rect(tile, inset=0.0):
+    row, col = ATLAS_GRID[tile]
+    pad = ATLAS_PAD + inset * (ATLAS_CELL - 2 * ATLAS_PAD)
+    u0 = (col * ATLAS_CELL + pad) / ATLAS_SIZE
+    u1 = ((col + 1) * ATLAS_CELL - pad) / ATLAS_SIZE
+    # glTF v = 0 is top of PNG; Blender v = 1 - v_gltf
+    v1 = 1.0 - (row * ATLAS_CELL + pad) / ATLAS_SIZE
+    v0 = 1.0 - ((row + 1) * ATLAS_CELL - pad) / ATLAS_SIZE
+    return u0, v0, u1, v1
+
+
+def attach_atlas_preview_image():
+    """Hook landmarks_atlas.png into lm_atlas / lm_atlas_glow ONLY for Blender Eevee turntable previews."""
+    if not os.path.isfile(ATLAS_PNG):
+        return
+    img = bpy.data.images.load(ATLAS_PNG, check_existing=True)
+    for name in ("lm_atlas", "lm_atlas_glow"):
+        m = bpy.data.materials.get(name)
+        if not m or not m.node_tree:
+            continue
+        nt = m.node_tree
+        bsdf = nt.nodes.get("Principled BSDF")
+        if not bsdf:
+            continue
+        uv_node = nt.nodes.new("ShaderNodeUVMap")
+        uv_node.uv_map = "UVMap"
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = img
+        nt.links.new(uv_node.outputs["UV"], tex.inputs["Vector"])
+        nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+        if name == "lm_atlas_glow":
+            nt.links.new(tex.outputs["Color"], bsdf.inputs["Emission Color"])
+
+
+def _assign_linear_uv(bm, u_range, v_range, u_fn, v_fn):
+    uv_layer = bm.loops.layers.uv.verify()
+    u0, u1 = u_range
+    v0, v1 = v_range
+    for face in bm.faces:
+        for lp in face.loops:
+            tu = u_fn(lp.vert.co)
+            tv = v_fn(lp.vert.co)
+            lp[uv_layer].uv = (u0 + tu * (u1 - u0), v0 + tv * (v1 - v0))
+
+
+def uv_panel(name, width, height, tile, glow=False, at=(0, 0, 0), depth=0.08, uv_inset=0.02):
+    """Boxy textured panel facing +X, bottom center of panel at `at`, depth centered around x=at[0]."""
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    bmesh.ops.translate(bm, vec=(0, 0, 0.5), verts=bm.verts)
+    bmesh.ops.scale(bm, vec=(depth, width, height), verts=bm.verts)
+    u0, v0, u1, v1 = atlas_uv_rect(tile, inset=uv_inset)
+    hw = width * 0.5
+    uv_layer = bm.loops.layers.uv.verify()
+    for face in bm.faces:
+        b = 0.04
+        for lp in face.loops:
+            co = lp.vert.co
+            if abs(face.normal.x) > 0.7:
+                tu = max(0.0, min(1.0, (co.y + hw) / width))
+                if face.normal.x < 0:
+                    tu = 1.0 - tu
+                tv = max(0.0, min(1.0, co.z / height))
+                lp[uv_layer].uv = (u0 + tu * (u1 - u0), v0 + tv * (v1 - v0))
+            else:
+                # Edge border clamps cleanly to inner margin
+                su = b if co.y < 0 else (1.0 - b)
+                sv = b if co.z < height * 0.5 else (1.0 - b)
+                lp[uv_layer].uv = (u0 + su * (u1 - u0), v0 + sv * (v1 - v0))
+    bmesh.ops.translate(bm, vec=Vector(at), verts=bm.verts)
+    return from_bmesh(name, bm, atlas_mat(glow))
+
+
+def uv_disc(name, radius, tile, glow=False, segments=24, at=(0, 0, 0), depth=0.08, uv_inset=0.02):
+    """Thin circular textured medallion facing +X, center at `at`."""
+    bm = bmesh.new()
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=segments, radius1=radius, radius2=radius, depth=depth)
+    bmesh.ops.rotate(bm, verts=bm.verts, cent=(0, 0, 0), matrix=Matrix.Rotation(math.pi / 2, 3, "Y"))
+    u0, v0, u1, v1 = atlas_uv_rect(tile, inset=uv_inset)
+    _assign_linear_uv(
+        bm,
+        (u0, u1),
+        (v0, v1),
+        lambda c: max(0.0, min(1.0, 0.5 + c.y / (2 * radius))),
+        lambda c: max(0.0, min(1.0, 0.5 + c.z / (2 * radius))),
+    )
+    bmesh.ops.translate(bm, vec=Vector(at), verts=bm.verts)
+    return from_bmesh(name, bm, atlas_mat(glow))
+
+
+def uv_triangle(name, half, bottom, top, tile, glow=False, at=(0, 0, 0), depth=0.08):
+    """Thin pediment triangle facing +X extruded [+0..depth] from `at`."""
+    pts = [(-half, bottom), (half, bottom), (0, top)]
+    bm = bmesh.new()
+    back = [bm.verts.new((0, u, v)) for u, v in pts]
+    front = [bm.verts.new((depth, u, v)) for u, v in pts]
+    f_face = bm.faces.new(front)
+    bm.faces.new(back)
+    for i in range(3):
+        j = (i + 1) % 3
+        bm.faces.new((back[i], back[j], front[j], front[i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    if f_face.normal.x < 0:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces)
+    u0, v0, u1, v1 = atlas_uv_rect(tile, inset=0.03)
+    h = max(1e-4, top - bottom)
+    _assign_linear_uv(
+        bm,
+        (u0, u1),
+        (v0, v1),
+        lambda c: max(0.0, min(1.0, (c.y + half) / (2 * half))),
+        lambda c: max(0.0, min(1.0, (c.z - bottom) / h)),
+    )
+    bmesh.ops.translate(bm, vec=Vector(at), verts=bm.verts)
+    return from_bmesh(name, bm, atlas_mat(glow))
+
+
+def uv_arch(name, width, height, tile, glow=False, steps=2, at=(0, 0, 0), depth=0.08):
+    """Pointed Gothic arch panel extruded [+0..depth] from `at`, UV-mapped linearly onto `tile`."""
+    pts = arch(width, height, steps=steps)
+    bm = bmesh.new()
+    back = [bm.verts.new((0, u, v)) for u, v in pts]
+    front = [bm.verts.new((depth, u, v)) for u, v in pts]
+    f_face = bm.faces.new(front)
+    bm.faces.new(back)
+    n = len(pts)
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new((back[i], back[j], front[j], front[i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    if f_face.normal.x < 0:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces)
+    u0, v0, u1, v1 = atlas_uv_rect(tile, inset=0.02)
+    hw = width * 0.5
+    _assign_linear_uv(
+        bm,
+        (u0, u1),
+        (v0, v1),
+        lambda c: max(0.0, min(1.0, (c.y + hw) / width)),
+        lambda c: max(0.0, min(1.0, c.z / height)),
+    )
+    bmesh.ops.translate(bm, vec=Vector(at), verts=bm.verts)
+    return from_bmesh(name, bm, atlas_mat(glow))
+
+
+def uv_waving_flag(name, length, height, tile, at=(0, 0, 0), segs=6, amp=0.35, thickness=0.08):
+    """Double-sided gently waving flag extending +Y from `at`, with thick front/back faces (zero coplanar hit)."""
+    bm = bmesh.new()
+    rows = []
+    for k in range(segs + 1):
+        t = k / segs
+        x = amp * math.sin(t * math.pi * 2.2) * t
+        y = t * length
+        drop = -0.18 * (t * t)
+        rows.append((
+            bm.verts.new((x + thickness * 0.5, y, drop)),
+            bm.verts.new((x + thickness * 0.5, y, height + drop)),
+            bm.verts.new((x - thickness * 0.5, y, drop)),
+            bm.verts.new((x - thickness * 0.5, y, height + drop)),
+        ))
+    u0, v0, u1, v1 = atlas_uv_rect(tile, inset=0.02)
+    uv_layer = bm.loops.layers.uv.verify()
+    for k in range(segs):
+        a0, a1, a2, a3 = rows[k]
+        b0, b1, b2, b3 = rows[k + 1]
+        t0, t1 = k / segs, (k + 1) / segs
+        ua = u0 + t0 * (u1 - u0)
+        ub = u0 + t1 * (u1 - u0)
+        # +X side
+        f_pos = bm.faces.new((a0, b0, b1, a1))
+        for lp, uv in zip(f_pos.loops, ((ua, v0), (ub, v0), (ub, v1), (ua, v1))):
+            lp[uv_layer].uv = uv
+        # -X side (reversed U so flag isn't mirrored backwards)
+        uam = u1 - t0 * (u1 - u0)
+        ubm = u1 - t1 * (u1 - u0)
+        f_neg = bm.faces.new((b2, a2, a3, b3))
+        for lp, uv in zip(f_neg.loops, ((ubm, v0), (uam, v0), (uam, v1), (ubm, v1))):
+            lp[uv_layer].uv = uv
+        # Top & bottom cloth edges
+        for f_edge in (bm.faces.new((a1, b1, b3, a3)), bm.faces.new((a2, b2, b0, a0))):
+            for lp in f_edge.loops:
+                lp[uv_layer].uv = (u0 + 0.05 * (u1 - u0), v1 - 0.05 * (v1 - v0))
+    for end_verts in ((rows[0][0], rows[0][1], rows[0][3], rows[0][2]), (rows[-1][2], rows[-1][3], rows[-1][1], rows[-1][0])):
+        f_end = bm.faces.new(end_verts)
+        for lp in f_end.loops:
+            lp[uv_layer].uv = (u0 + 0.05 * (u1 - u0), (v0 + v1) * 0.5)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bmesh.ops.translate(bm, vec=Vector(at), verts=bm.verts)
+    return from_bmesh(name, bm, atlas_mat(False))
 
 
 def T(x=0.0, y=0.0, z=0.0):
@@ -138,6 +378,35 @@ def pyramid(name, half, bottom, top, mat_, at=(0, 0)):
     return lathe(name, [(half * math.sqrt(2), bottom), (0, top)], mat_, 4, (at[0], at[1], 0), math.pi / 4)
 
 
+def torus_ring(name, major_r, minor_r, mat_, major_seg=20, minor_seg=6, at=(0, 0, 0), axis="X"):
+    """Closed torus ring centred at `at`, normal along `axis`."""
+    bm = bmesh.new()
+    rings = []
+    for i in range(major_seg):
+        a = i * TAU / major_seg
+        cx, cy = major_r * math.cos(a), major_r * math.sin(a)
+        rx, ry = math.cos(a), math.sin(a)
+        ring = []
+        for j in range(minor_seg):
+            b = j * TAU / minor_seg
+            dr = minor_r * math.cos(b)
+            dz = minor_r * math.sin(b)
+            ring.append(bm.verts.new((cx + dr * rx, cy + dr * ry, dz)))
+        rings.append(ring)
+    for i in range(major_seg):
+        lo, hi = rings[i], rings[(i + 1) % major_seg]
+        for j in range(minor_seg):
+            jn = (j + 1) % minor_seg
+            bm.faces.new((lo[j], hi[j], hi[jn], lo[jn]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    if axis == "X":
+        bm.transform(R(math.pi / 2, "Y"))
+    elif axis == "Y":
+        bm.transform(R(-math.pi / 2, "X"))
+    bm.transform(T(*at))
+    return from_bmesh(name, bm, mat_)
+
+
 def slab(name, points, depth, mat_, at=(0, 0, 0)):
     """Prism of a (y, z) outline extruded along +X by `depth`, offset by `at`.
 
@@ -185,70 +454,99 @@ def triangle(half, bottom, top):
     return [(-half, bottom), (half, bottom), (0, top)]
 
 
-def column(x, y, z0, z1, stone, accent, radius=0.8, segments=8):
+def column(x, y, z0, z1, stone, accent, radius=0.8, segments=12, notch=0.96):
     return [
-        box("col_plinth", (radius * 2.5, radius * 2.5, 0.4), (x, y, z0), stone),
+        box("col_plinth", (radius * 2.5, radius * 2.5, 0.42), (x, y, z0), stone),
         lathe(
             "col_shaft",
-            [(radius * 1.2, z0 + 0.4), (radius, z0 + 0.9), (radius * 0.88, z1 - 0.9)],
+            [(radius * 1.18, z0 + 0.42), (radius, z0 + 0.9), (radius * 0.88, z1 - 0.9)],
             stone,
             segments,
             (x, y, 0),
+            notch=notch,
         ),
-        lathe("col_capital", [(radius * 0.9, z1 - 0.95), (radius * 1.4, z1 - 0.3), (0, z1 - 0.3)], accent, segments, (x, y, 0)),
-        box("col_abacus", (radius * 2.7, radius * 2.7, 0.3), (x, y, z1 - 0.3), stone),
+        lathe("col_capital", [(radius * 0.9, z1 - 0.95), (radius * 1.4, z1 - 0.28), (0, z1 - 0.28)], accent, segments, (x, y, 0)),
+        box("col_abacus", (radius * 2.7, radius * 2.7, 0.32), (x, y, z1 - 0.30), stone),
     ]
 
 
-def portico(ys, half, stone, accent):
-    """Steps, a row of columns at X -1 with returns at X -5, entablature to z 14, pediment to z 18."""
+def portico(ys, half, stone, accent, relief_tile=None):
+    """Steps, fluted columns at X -1 with returns at X -5, entablature to z 14, and sculpted pediment to z 18."""
     for i in range(3):
-        box("step", (11 - i, 2 * half + 2 - i * 0.6, 0.5), ((3 - i - 8) / 2, 0, i * 0.5), accent if i == 0 else stone)
+        box("step", (10.2 - i * 1.2, 2 * half + 2 - i * 0.6, 0.54), (-2.1 - i * 0.4, 0, i * 0.5), accent if i == 0 else stone)
     for y in ys:
-        column(-1, y, 1.5, 12.7, stone, accent)
+        column(-1, y, 1.52, 12.72, stone, accent)
     for y in (ys[0], ys[-1]):
-        column(-5, y, 1.5, 12.7, stone, accent)
-    box("entablature", (7.4, 2 * half, 1.3), (-3.2, 0, 12.7), stone)
-    box("frieze", (7.5, 2 * half + 0.1, 0.25), (-3.2, 0, 13.25), accent)
-    box("cornice", (7.8, 2 * half + 0.6, 0.35), (-3.2, 0, 13.65), accent)
-    slab("pediment", triangle(half + 0.3, 14, 18), 7.45, stone, (-7, 0, 0))
-    slab("tympanum", triangle(half - 1.6, 14.35, 16.9), 0.1, accent, (0.45, 0, 0))
+        column(-5, y, 1.52, 12.72, stone, accent)
+    # Strictly staggered X/Z planes (>= 0.14m separation, zero coplanar z-fighting)
+    box("entablature", (7.2, 2 * half, 1.10), (-3.2, 0, 12.68), stone)
+    box("frieze", (7.48, 2 * half + 0.24, 0.42), (-3.2, 0, 13.15), accent)
+    box("cornice", (7.90, 2 * half + 0.72, 0.45), (-3.2, 0, 13.57), accent)
+    slab("pediment", triangle(half + 0.3, 14.04, 18.0), 7.25, stone, (-6.85, 0, 0))
+    if relief_tile:
+        uv_triangle("tympanum_art", half - 1.5, 14.32, 16.95, relief_tile, glow=False, at=(0.44, 0, 0), depth=0.14)
+    else:
+        slab("tympanum", triangle(half - 1.5, 14.32, 16.95), 0.14, accent, (0.44, 0, 0))
     for s in (-1, 1):
-        beam("raking", (0.6, s * (half + 0.4), 13.95), (0.6, 0, 18.2), (0.5, 0.4), accent, up=(1, 0, 0))
+        beam("raking", (0.64, s * (half + 0.42), 14.00), (0.64, 0, 18.25), (0.56, 0.44), accent, up=(1, 0, 0))
 
 
 def lion(x0, z0, body, mane):
+    """Sculpted faceted reclining Landseer-style lion facing +X, resting on z=z0 (zero bottom cap coplanarity)."""
     parts = [
-        box("lion_body", (4.4, 2.6, 2.0), (x0 + 2.4, 0, z0), body),
-        box("lion_haunch", (2.2, 3.0, 2.5), (x0 + 1.2, 0, z0), body, taper=0.85),
-        box("lion_mane", (2.2, 3.3, 3.9), (x0 + 4.6, 0, z0), mane, taper=0.8),
-        box("lion_head", (1.6, 2.0, 1.8), (x0 + 5.8, 0, z0 + 2.0), body),
-        box("lion_muzzle", (0.9, 1.2, 0.9), (x0 + 6.7, 0, z0 + 2.1), body),
-        box("lion_nose", (0.3, 0.6, 0.35), (x0 + 7.15, 0, z0 + 2.65), mane),
-        beam("lion_tail", (x0 + 0.1, -1.1, z0 + 0.25), (x0 + 2.8, -1.7, z0 + 0.2), (0.4, 0.4), body),
+        place(
+            [lathe("lion_torso", [(0.0, 0.0), (1.15, 0.45), (1.32, 1.8), (1.28, 3.2), (1.42, 4.3), (0.0, 4.8)], body, 8, phase=math.pi / 8)],
+            T(x0 + 0.5, 0, z0 + 1.08) @ R(math.pi / 2, "Y"),
+        )[0],
+        box("lion_belly", (4.0, 2.3, 1.25), (x0 + 2.6, 0, z0 + 0.22), body, taper=0.92),
+        box("lion_haunch", (2.1, 2.85, 2.25), (x0 + 1.4, 0, z0 + 0.08), body, taper=0.72),
+        box("lion_chest", (1.6, 2.6, 2.5), (x0 + 4.4, 0, z0 + 0.30), mane, taper=0.78),
+        place(
+            [lathe("lion_mane_collar", [(1.0, -0.8), (1.72, -0.15), (1.65, 0.75), (1.05, 1.35), (0.0, 1.45)], mane, 8, phase=math.pi / 8)],
+            T(x0 + 4.85, 0, z0 + 2.45) @ R(math.radians(68), "Y"),
+        )[0],
+        box("lion_head", (1.45, 1.75, 1.65), (x0 + 5.65, 0, z0 + 2.12), body, taper=0.82),
+        box("lion_brow", (0.7, 1.55, 0.45), (x0 + 5.95, 0, z0 + 3.45), mane, taper=0.85),
+        box("lion_muzzle", (0.95, 1.1, 0.78), (x0 + 6.62, 0, z0 + 2.25), body, taper=0.78),
+        box("lion_chin", (0.75, 0.85, 0.35), (x0 + 6.52, 0, z0 + 1.85), mane),
+        box("lion_nose", (0.28, 0.52, 0.32), (x0 + 7.05, 0, z0 + 2.88), mane),
+        beam("lion_tail_a", (x0 + 0.35, -0.5, z0 + 1.2), (x0 + 0.1, -1.25, z0 + 0.3), (0.34, 0.34), body),
+        beam("lion_tail_b", (x0 + 0.1, -1.25, z0 + 0.3), (x0 + 2.4, -1.55, z0 + 0.25), (0.3, 0.3), body),
+        box("lion_tail_tuft", (0.65, 0.48, 0.42), (x0 + 2.65, -1.55, z0 + 0.22), mane, taper=0.7),
     ]
     for s in (-1, 1):
         parts += [
-            box("lion_ear", (0.45, 0.5, 0.5), (x0 + 5.5, s * 0.75, z0 + 3.6), mane),
-            box("lion_paw", (2.7, 0.9, 0.8), (x0 + 5.8, s * 0.85, z0), body),
-            box("lion_hindpaw", (1.6, 0.8, 0.6), (x0 + 2.2, s * 1.4, z0), body),
+            box("lion_ear", (0.38, 0.44, 0.48), (x0 + 5.35, s * 0.72, z0 + 3.65), mane, taper=0.6),
+            beam("lion_foreleg", (x0 + 4.5, s * 0.85, z0 + 1.4), (x0 + 5.5, s * 0.88, z0 + 0.45), (0.78, 0.72), body),
+            box("lion_paw", (2.1, 0.88, 0.65), (x0 + 6.05, s * 0.88, z0 - 0.04), body, taper=0.82),
+            box("lion_hindpaw", (1.65, 0.78, 0.58), (x0 + 2.1, s * 1.4, z0 - 0.22), body, taper=0.84),
         ]
     return parts
 
 
 def sphinx(x0, z0, body, head):
+    """Sculpted faceted Victorian bronze sphinx facing +X, resting on z=z0."""
     parts = [
-        box("sphinx_body", (3.2, 1.5, 1.3), (x0 + 1.7, 0, z0), body),
-        box("sphinx_haunch", (1.6, 1.7, 1.6), (x0 + 0.8, 0, z0), body, taper=0.85),
-        box("sphinx_chest", (1.3, 1.6, 2.2), (x0 + 3.4, 0, z0), body, taper=0.85),
-        box("sphinx_nemes", (1.2, 1.7, 1.4), (x0 + 3.5, 0, z0 + 1.9), head, taper=0.55),
-        box("sphinx_face", (0.8, 0.8, 0.9), (x0 + 3.9, 0, z0 + 2.1), body),
-        beam("sphinx_tail", (x0 + 0.1, -0.7, z0 + 0.2), (x0 + 1.8, -0.95, z0 + 0.15), (0.25, 0.25), body),
+        place(
+            [lathe("sphinx_torso", [(0.0, 0.0), (0.72, 0.3), (0.82, 1.4), (0.84, 2.7), (0.0, 3.1)], body, 8, phase=math.pi / 8)],
+            T(x0 + 0.4, 0, z0 + 0.72) @ R(math.pi / 2, "Y"),
+        )[0],
+        box("sphinx_body", (2.9, 1.12, 0.9), (x0 + 1.85, 0, z0 + 0.22), body, taper=0.9),
+        box("sphinx_haunch", (1.5, 1.84, 1.45), (x0 + 0.9, 0, z0 + 0.08), body, taper=0.72),
+        box("sphinx_chest", (1.25, 1.72, 1.98), (x0 + 3.4, 0, z0 + 0.30), body, taper=0.76),
+        place(
+            [lathe("sphinx_nemes", [(0.82, -0.35), (1.05, 0.35), (0.72, 1.05), (0.0, 1.25)], head, 8, phase=math.pi / 8)],
+            T(x0 + 3.45, 0, z0 + 2.15) @ R(math.radians(-18), "Y"),
+        )[0],
+        box("sphinx_face", (0.78, 0.78, 0.92), (x0 + 3.85, 0, z0 + 2.05), body, taper=0.8),
+        box("sphinx_beard", (0.28, 0.25, 0.45), (x0 + 4.12, 0, z0 + 1.72), head, taper=0.7),
+        beam("sphinx_tail_a", (x0 + 0.2, -0.5, z0 + 0.7), (x0 + 0.1, -0.82, z0 + 0.2), (0.22, 0.22), body),
+        beam("sphinx_tail_b", (x0 + 0.1, -0.82, z0 + 0.2), (x0 + 1.7, -0.92, z0 + 0.16), (0.22, 0.22), body),
     ]
     for s in (-1, 1):
         parts += [
-            box("sphinx_paw", (1.8, 0.45, 0.45), (x0 + 4.4, s * 0.5, z0), body),
-            box("sphinx_lappet", (0.5, 0.25, 1.1), (x0 + 3.7, s * 0.6, z0 + 1.2), head),
+            box("sphinx_paw", (1.85, 0.46, 0.44), (x0 + 4.35, s * 0.5, z0 - 0.04), body, taper=0.82),
+            box("sphinx_lappet", (0.55, 0.28, 1.25), (x0 + 3.65, s * 0.68, z0 + 1.15), head, taper=0.75),
         ]
     return parts
 
@@ -260,112 +558,149 @@ def chamfered(half, cut):
 
 def elizabeth_tower():
     sand, cream, slate, gold, glass, ink = (mat(k) for k in ("sand", "cream", "slate", "gold", "glass_lancet", "ink"))
+    blue = mat("prussian_blue", 0.55)
     face = material("clock_face", "#FFF6DC", 0.6, emission="#FFE9A8", strength=1.5)
-    box("plinth", (15, 15, 2.5), (0, 0, 0), cream)
-    box("shaft", (13.4, 13.4, 50), (0, 0, 2), sand)
-    for z in (2.5, 9.9, 17.2, 24.5, 32.8, 40.8, 48.0):
-        box("course", (14.6, 14.6, 0.6), (0, 0, z), cream)
+
+    # Stepped base & 5-bay Perpendicular Gothic shaft (strict >= 0.12m separation everywhere)
+    box("plinth_foot", (16.0, 16.0, 1.0), (0, 0, 0), cream)
+    box("plinth", (15.2, 15.2, 2.0), (0, 0, 0.85), sand)
+    box("shaft", (13.4, 13.4, 48.2), (0, 0, 2.65), sand)
+    for z in (3.15, 10.2, 17.5, 24.8, 32.8, 40.8, 48.2):
+        box("course", (14.9, 14.9, 0.55), (0, 0, z), cream)
     for sx in (-1, 1):
         for sy in (-1, 1):
-            box("buttress", (1.4, 1.4, 49.5), (sx * 6.5, sy * 6.5, 2.5), sand)
+            box("buttress_lower", (1.35, 1.35, 15.0), (sx * 6.55, sy * 6.55, 2.9), sand)
+            box("buttress_cap", (1.42, 1.42, 0.85), (sx * 6.55, sy * 6.55, 17.85), cream, taper=0.72)
+            box("buttress", (1.15, 1.15, 32.6), (sx * 6.55, sy * 6.55, 18.6), sand)
 
     def shaft_side(_):
-        parts = [box("rib", (0.6, 0.8, 48.5), (6.9, y, 3.1), cream) for y in (-4.5, -1.5, 1.5, 4.5)]
-        for z, h in ((5.0, 9.5), (19.0, 11.0), (34.6, 12.5)):
-            for y in (-3, 0, 3):
-                parts.append(slab("window", arch(1.4, h), 0.2, glass, (6.65, y, z)))
+        parts = [box("rib", (0.48, 0.50, 47.4), (6.74, y, 3.35), cream) for y in (-5.4, -3.2, -1.1, 1.1, 3.2, 5.4)]
+        for y in (-4.3, -2.15, 0.0, 2.15, 4.3):
+            parts.append(slab("base_lancet", arch(1.1, 4.2), 0.18, glass, (6.68, y, 3.95)))
+        for z, h in ((11.2, 5.4), (18.4, 5.8), (25.7, 6.2), (33.7, 6.4), (41.6, 5.8)):
+            for y in (-2.15, 0.0, 2.15):
+                parts.append(slab("window", arch(1.05, h), 0.18, glass, (6.68, y, z)))
+            for y in (-4.3, 4.3):
+                parts.append(slab("blind_panel", arch(0.95, h - 0.6), 0.14, cream, (6.68, y, z + 0.3)))
         return parts
 
     around(shaft_side)
-    box("corbel", (15.2, 15.2, 1.2), (0, 0, 50.8), cream, taper=1.05)
-    box("clock_stage", (16, 16, 12), (0, 0, 52), sand)
-    box("clock_cornice", (16.8, 16.8, 1.0), (0, 0, 63.6), cream)
+
+    # Corbelled transition & ornate Gothic clock stage (z = 50.6..64.75)
+    box("corbel", (15.4, 15.4, 1.55), (0, 0, 50.6), cream, taper=1.04)
+    box("clock_stage", (16.2, 16.2, 12.1), (0, 0, 51.85), sand)
+    box("clock_cornice", (17.2, 17.2, 1.1), (0, 0, 63.65), cream)
 
     def clock_side(_):
         parts = [
-            box("surround", (0.3, 9.8, 9.8), (8.15, 0, 53.1), gold),
+            box("frieze_trim", (0.28, 10.6, 0.24), (8.24, 0, 52.08), gold),
+            uv_panel("frieze_band", 10.4, 1.05, "bigben_frieze", glow=False, at=(8.24, 0, 52.32), depth=0.14),
+            box("surround_outer", (0.22, 10.4, 10.0), (8.21, 0, 53.50), gold),
+            uv_panel("clock_dial_sq", 9.6, 9.6, "bigben_clock", glow=True, at=(8.44, 0, 53.70), depth=0.12),
             *place(
-                [lathe("bezel", [(3.55, 0), (3.55, 0.8), (4.35, 0.8), (4.35, 0)], cream, 24, caps=False)],
-                T(8.3, 0, 58) @ R(math.pi / 2, "Y"),
+                [lathe("bezel_outer", [(4.35, 0), (4.35, 0.24), (4.68, 0.24), (4.68, 0)], gold, 24, caps=False)],
+                T(8.46, 0, 58.50) @ R(math.pi / 2, "Y"),
             ),
-            cylinder("clock_face", 3.5, 0.3, (8.45, 0, 58), face, segments=24, axis="X"),
-            cylinder("boss", 0.4, 0.4, (8.75, 0, 58), gold, segments=8, axis="X"),
+            cylinder("boss", 0.36, 0.50, (8.52, 0, 58.50), gold, segments=10, axis="X"),
         ]
-        for k in range(12):
-            a = k * TAU / 12
-            width = 0.45 if k % 3 == 0 else 0.25
-            inner = 2.55 if k % 3 == 0 else 2.85
-            parts.append(
-                beam(
-                    "mark",
-                    (8.8, inner * math.sin(a), 58 + inner * math.cos(a)),
-                    (8.8, 3.3 * math.sin(a), 58 + 3.3 * math.cos(a)),
-                    (width, 0.12),
-                    ink,
-                    up=(1, 0, 0),
-                )
-            )
-        for length, angle, width, x in ((2.1, math.radians(305), 0.42, 8.85), (3.05, math.radians(60), 0.3, 8.97)):
-            tip = (x, length * math.sin(angle), 58 + length * math.cos(angle))
-            tail = (x, -0.5 * math.sin(angle), 58 - 0.5 * math.cos(angle))
-            parts.append(beam("hand", tail, tip, (width, 0.12), ink, up=(1, 0, 0)))
+        # Prussian-blue spade hour hand & slender minute hand clearly proud ahead of dial
+        for length, angle, width, x in ((2.15, math.radians(305), 0.42, 8.70), (3.15, math.radians(60), 0.28, 8.86)):
+            tip = (x, length * math.sin(angle), 58.50 + length * math.cos(angle))
+            tail = (x, -0.55 * math.sin(angle), 58.50 - 0.55 * math.cos(angle))
+            parts.append(beam("hand", tail, tip, (width, 0.12), blue, up=(1, 0, 0)))
         return parts
 
     around(clock_side)
+
     for sx in (-1, 1):
         for sy in (-1, 1):
-            lathe("turret", [(0.85, 56), (0.85, 66.4)], sand, 8, (sx * 7.7, sy * 7.7, 0))
-            lathe("turret_cap", [(1.0, 66.4), (0, 70.4)], gold, 8, (sx * 7.7, sy * 7.7, 0))
-    polygon_prism("belfry", chamfered(7.8, 1.6), 64.6, 8.4, sand)
+            at = (sx * 8.1, sy * 8.1, 0)
+            lathe("turret", [(0.95, 52.2), (0.95, 68.3)], sand, 8, at, phase=math.pi / 8)
+            lathe("turret_band", [(1.12, 63.85), (1.12, 64.65)], cream, 8, at, phase=math.pi / 8)
+            lathe("turret_cap", [(1.12, 68.1), (0, 72.4)], gold, 8, at, phase=math.pi / 8)
+
+    # Belfry parapet & recessed pointed Gothic arcade (recessed overlap so no horizontal cap coplanarity)
+    polygon_prism("belfry", chamfered(7.7, 1.5), 64.55, 8.65, sand)
+    polygon_prism("belfry_parapet", chamfered(8.35, 1.6), 64.80, 1.10, cream)
 
     def belfry_side(_):
         parts = []
-        for y in (-3.7, 0, 3.7):
-            parts.append(slab("belfry_frame", arch(3.1, 6.6), 0.45, gold, (7.75, y, 65.5)))
-            parts.append(slab("belfry_opening", arch(1.9, 5.6), 0.4, ink, (7.85, y, 65.9)))
-            parts.append(beam("belfry_mullion", (8.4, y, 65.9), (8.4, y, 71.2), (0.45, 0.3), gold, up=(1, 0, 0)))
-        parts.append(box("lucarne", (1.6, 2.2, 2.4), (5.8, 0, 76.4), cream))
-        parts.append(slab("lucarne_glass", rect(1.2, 1.6), 0.1, ink, (6.6, 0, 76.8)))
-        parts.append(slab("lucarne_gable", triangle(1.25, 0, 1.4), 1.8, gold, (4.9, 0, 78.8)))
-        for y in (-3.4, 3.4):
-            parts.append(lathe("spikelet", [(0.35, 73.7), (0, 76.9)], gold, 4, (7.4, y, 0)))
+        for y in (-3.6, 0.0, 3.6):
+            parts.append(slab("belfry_frame", arch(2.9, 6.2), 0.26, gold, (7.68, y, 65.95)))
+            parts.append(slab("belfry_opening", arch(1.9, 5.2), 0.18, ink, (7.92, y, 66.25)))
+            parts.append(beam("belfry_mullion", (8.26, y, 66.25), (8.26, y, 71.2), (0.32, 0.25), sand, up=(1, 0, 0)))
+        for y in (-2.45, 2.45):
+            parts.append(box("lucarne_lo", (1.6, 1.7, 2.1), (5.95, y, 74.6), cream))
+            parts.append(slab("lucarne_lo_glass", rect(0.95, 1.4), 0.14, ink, (6.73, y, 74.9)))
+            parts.append(slab("lucarne_lo_gable", triangle(1.0, 0, 1.3), 1.75, gold, (5.15, y, 76.7)))
+        parts.append(box("lucarne_hi", (1.5, 1.8, 2.0), (4.1, 0, 81.2), cream))
+        parts.append(slab("lucarne_hi_glass", rect(1.0, 1.3), 0.14, ink, (4.83, 0, 81.5)))
+        parts.append(slab("lucarne_hi_gable", triangle(1.05, 0, 1.25), 1.65, gold, (3.35, 0, 83.2)))
+        for y in (-3.2, 3.2):
+            parts.append(lathe("spikelet", [(0.34, 73.9), (0, 77.2)], gold, 4, (7.6, y, 0)))
         return parts
 
     around(belfry_side)
-    polygon_prism("belfry_band", chamfered(8.1, 1.6), 73.0, 0.7, gold)
-    box("roof", (14.4, 14.4, 16.4), (0, 0, 73.7), slate, taper=0.158)
+    polygon_prism("belfry_band", chamfered(8.15, 1.6), 73.0, 0.90, gold)
+
+    s2 = math.sqrt(2)
+    roof_profile = [
+        (7.25 * s2, 73.55),
+        (5.9 * s2, 77.5),
+        (4.85 * s2, 81.2),
+        (3.45 * s2, 84.5),
+        (2.15 * s2, 87.6),
+        (1.25 * s2, 89.6),
+    ]
+    lathe("roof", roof_profile, slate, 4, phase=math.pi / 4)
     for sx in (-1, 1):
         for sy in (-1, 1):
-            lathe("pinnacle", [(0.6, 73.7), (0.6, 77.7)], cream, 8, (sx * 6.8, sy * 6.8, 0))
-            lathe("pinnacle_cap", [(0.75, 77.7), (0, 82.1)], gold, 8, (sx * 6.8, sy * 6.8, 0))
-    box("lantern", (2.4, 2.4, 2.4), (0, 0, 89.6), gold)
-    around(lambda _: [slab("lantern_light", arch(0.8, 1.5), 0.1, ink, (1.2, 0, 90.1))])
-    lathe("spire", [(1.0, 92), (0, 95.3)], gold, 8)
-    beam("finial", (0, 0, 95), (0, 0, 96), (0.2, 0.2), gold)
+            pts = [(sx * (r / s2 + 0.18), sy * (r / s2 + 0.18), z) for r, z in roof_profile]
+            for a, b in zip(pts, pts[1:]):
+                strut("roof_hip", a, b, 0.22, gold, segments=6)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            lathe("pinnacle", [(0.62, 73.95), (0.62, 78.2)], cream, 8, (sx * 6.8, sy * 6.8, 0))
+            lathe("pinnacle_cap", [(0.78, 78.0), (0, 82.8)], gold, 8, (sx * 6.8, sy * 6.8, 0))
+
+    box("lantern_base", (2.8, 2.8, 0.65), (0, 0, 89.3), gold)
+    cylinder("ayrton_glow", 0.78, 2.35, (0, 0, 89.85), face, segments=8)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            beam("lantern_post", (sx * 1.15, sy * 1.15, 89.85), (sx * 1.15, sy * 1.15, 92.25), (0.28, 0.28), gold)
+    box("lantern_cap", (2.7, 2.7, 0.45), (0, 0, 92.1), gold)
+    lathe("spire", [(1.2, 92.45), (0.55, 94.2), (0, 95.6)], gold, 8)
+    sphere("spire_orb", 0.42, (0, 0, 95.35), gold)
+    beam("finial", (0, 0, 95.5), (0, 0, 96.4), (0.2, 0.2), gold)
 
 
 def london_eye():
-    white, glass, deck = mat("white", 0.5), mat("light_glass", 0.2), mat("deck")
-    radius, inner, nodes = 60.0, 56.5, 32
+    white, deck = mat("white", 0.45), mat("deck")
+    glass = mat("eye_glass", 0.18)
+    radius, inner, nodes = 60.0, 56.0, 32
 
     def rim(r, k, x, n):
         a = k * TAU / n
         return (x, r * math.sin(a), r * math.cos(a))
 
     wheel = []
-    for x in (-1.4, 1.4):
-        wheel += [beam("rim", rim(radius, k, x, 48), rim(radius, k + 1, x, 48), (2.0, 2.0), white, (1, 0, 0)) for k in range(48)]
-    wheel += [beam("rim_inner", rim(inner, k, 0, nodes), rim(inner, k + 1, 0, nodes), (1.35, 1.35), white, (1, 0, 0)) for k in range(nodes)]
+    for x in (-1.45, 1.45):
+        wheel.append(torus_ring("rim", radius, 0.92, white, major_seg=48, minor_seg=6, at=(x, 0, 0), axis="X"))
+    wheel.append(torus_ring("rim_inner", inner, 0.68, white, major_seg=32, minor_seg=6, at=(0, 0, 0), axis="X"))
     for k in range(nodes):
         node = rim(inner, k, 0, nodes)
-        for x in (-1.4, 1.4):
-            wheel.append(beam("rim_brace", node, rim(radius, k, x, nodes), (0.9, 0.9), white, (1, 0, 0)))
-        wheel.append(beam("spoke", rim(7.2, k, 4.0 if k % 2 else -4.0, nodes), node, (0.7, 0.7), white, (1, 0, 0)))
+        next_node = rim(inner, (k + 1) % nodes, 0, nodes)
+        for sx in (-1, 1):
+            wheel.append(strut("rim_brace", (sx * 0.22, node[1], node[2]), rim(radius, k, sx * 1.45, nodes), 0.42, white, segments=6))
+            wheel.append(strut("rim_diag", (sx * 0.16, next_node[1], next_node[2]), rim(radius - 0.85, k, sx * 1.15, nodes), 0.22, white, segments=7))
+        hx = 4.1 if k % 2 else -4.1
+        wheel.append(strut("spoke_fwd", rim(7.5, (k + 2) % nodes, hx, nodes), (0.28, node[1], node[2]), 0.26, white, segments=6))
+        wheel.append(strut("spoke_back", rim(7.5, (k - 2) % nodes, -hx, nodes), (-0.28, node[1], node[2]), 0.24, white, segments=6))
     wheel += place(
         [
-            lathe("hub", [(4.4, -5.0), (6.4, -3.4), (6.4, 3.4), (4.4, 5.0)], white, 12),
-            lathe("hub_flange", [(8.4, -4.6), (8.4, -3.6)], white, 16),
-            lathe("hub_flange", [(8.4, 3.6), (8.4, 4.6)], white, 16),
+            lathe("hub", [(4.4, -5.2), (6.5, -3.5), (6.5, 3.5), (4.4, 5.2)], white, 14),
+            lathe("hub_flange", [(8.5, -4.7), (8.5, -3.7)], white, 16),
+            lathe("hub_flange", [(8.5, 3.7), (8.5, 4.7)], white, 16),
         ],
         R(math.pi / 2, "Y"),
     )
@@ -373,77 +708,112 @@ def london_eye():
     wheel_obj.location = (0, 0, 69)
 
     frame = place(
-        [lathe("axle", [(1.6, -9.0), (1.6, 3.2), (0.9, 3.9)], white, 12), box("spindle", (3.2, 5.0, 5.0), (-9.2, 0, -2.5), white)],
+        [lathe("axle", [(1.7, -9.8), (1.7, 3.2), (0.95, 4.0)], white, 12), box("spindle", (3.6, 5.2, 5.2), (-9.6, 0, -2.6), white)],
         T(0, 0, 69) @ R(math.pi / 2, "Y"),
     )
     legs = {}
     for s in (-1, 1):
         top, foot = Vector((-9.5, s * 2.2, 68.5)), Vector((-24, s * 18, 1.2))
         legs[s] = (foot, top)
-        frame.append(strut("leg", foot, top, 1.5, white, top_radius=0.9, segments=8))
-        frame.append(box("footing", (4.0, 4.0, 1.6), (-24, s * 18, 0), deck))
+        frame.append(strut("leg", foot, top, 1.55, white, top_radius=0.95, segments=8))
+        frame.append(box("footing", (4.2, 4.2, 1.6), (-24, s * 18, 0), deck))
     for t in (0.3, 0.62):
         a = legs[-1][0].lerp(legs[-1][1], t)
         b = legs[1][0].lerp(legs[1][1], t)
-        frame.append(beam("leg_tie", a, b, (0.8, 0.8), white))
+        frame.append(beam("leg_tie", a, b, (0.85, 0.85), white))
+    frame.append(beam("leg_x_a", legs[-1][0].lerp(legs[-1][1], 0.3), legs[1][0].lerp(legs[1][1], 0.62), (0.65, 0.65), white))
+    frame.append(beam("leg_x_b", legs[1][0].lerp(legs[1][1], 0.3), legs[-1][0].lerp(legs[-1][1], 0.62), (0.65, 0.65), white))
+
+    for s in (-1, 1):
+        frame.append(box("anchor_block", (7.5, 5.0, 3.6), (-44.5, s * 13.5, 0), deck, taper=0.82))
+        for k, dy in enumerate((-1.4, 0.0, 1.4)):
+            top_pt = Vector((-10.0, s * (1.8 + k * 0.45), 68.2))
+            bot_pt = Vector((-43.5, s * (13.5 + dy), 3.0))
+            frame.append(beam(f"backstay_{s}_{k}", top_pt, bot_pt, (0.55, 0.55), white))
+
+    # Boarding pier with strictly staggered heights (no platform vs platform_apron cap coplanarity)
     frame += [
-        box("platform", (12, 30, 1.2), (2, 0, 0), deck),
-        box("platform_edge", (0.3, 30, 1.0), (7.85, 0, 1.2), white),
-        box("platform_canopy", (5, 22, 0.5), (5.5, 0, 4.5), white),
+        box("platform", (13, 30, 1.0), (2.2, 0, 0), deck),
+        box("platform_apron", (4.5, 22, 0.72), (9.5, 0, 0.14), deck, taper=0.92),
+        box("platform_edge", (0.35, 30, 0.95), (8.35, 0, 0.92), white),
+        box("platform_canopy", (5.5, 22, 0.45), (5.5, 0, 3.80), white),
+        box("platform_glass", (3.8, 18, 2.95), (5.0, 0, 0.92), glass),
     ]
     for y in (-10, 0, 10):
-        frame.append(box("canopy_post", (0.4, 0.4, 3.3), (7.5, y, 1.2), white))
+        frame.append(box("canopy_post", (0.45, 0.45, 2.95), (7.8, y, 0.92), white))
     join("eye_frame", frame)
 
     capsule = place(
         [
-            lathe("pod_glass", [(1.2, -3.0), (1.7, -1.6), (1.75, 0), (1.7, 1.6), (1.2, 3.0)], glass, 10),
-            lathe("pod_end", [(1.25, 2.9), (0.85, 3.65), (0, 4.0)], white, 10),
-            lathe("pod_end", [(0, -4.0), (0.85, -3.65), (1.25, -2.9)], white, 10),
+            lathe("pod_glass", [(1.25, -3.1), (1.82, -1.7), (1.92, 0), (1.82, 1.7), (1.25, 3.1)], glass, 12),
+            lathe("pod_end", [(1.32, 2.95), (0.85, 3.65), (0, 4.05)], white, 12),
+            lathe("pod_end", [(0, -4.05), (0.85, -3.65), (1.32, -2.95)], white, 12),
         ],
-        T(0, 0, -2.6) @ R(math.pi / 2, "Y"),
+        R(math.pi / 2, "Y"),
     )
     capsule += [
-        box("pod_mount", (1.6, 1.0, 0.95), (0, 0, -0.95), white),
-        box("pod_keel", (5.6, 1.4, 0.35), (0, 0, -4.5), white),
+        torus_ring("pod_ring_pos", 2.08, 0.24, white, 16, 6, at=(2.65, 0, 0), axis="X"),
+        torus_ring("pod_ring_neg", 2.08, 0.24, white, 16, 6, at=(-2.65, 0, 0), axis="X"),
+        torus_ring("pod_rib_mid", 1.98, 0.14, white, 16, 5, at=(0, 0, 0), axis="X"),
+        box("pod_keel", (6.04, 1.6, 0.45), (0, 0, -2.15), white),
+        strut("pod_yoke_pos", (2.65, 0, -2.08), (1.45, 0, -2.5), 0.20, white, segments=7),
+        strut("pod_yoke_neg", (-2.65, 0, -2.08), (-1.45, 0, -2.5), 0.20, white, segments=7),
     ]
     join("eye_capsule", capsule)
 
 
 def nelsons_column():
     granite, pale = mat("granite"), mat("pale_granite")
-    bronze, dark, statue = mat("bronze", 0.55), mat("dark_bronze", 0.6), mat("statue")
+    bronze, dark = mat("bronze", 0.52), mat("dark_bronze", 0.58)
     for size, z in ((29, 0), (27, 0.4), (25, 0.8)):
-        box("step", (size, size, 0.4), (0, 0, z), granite)
-    box("pedestal_base", (10.6, 10.6, 1.4), (0, 0, 1.2), granite)
-    box("pedestal", (9, 9, 8.2), (0, 0, 2.6), pale)
-    box("pedestal_cornice", (10, 10, 1.2), (0, 0, 10.8), granite)
+        box("step", (size, size, 0.55), (0, 0, z), granite)
+    box("pedestal_base", (10.8, 10.8, 1.85), (0, 0, 1.05), granite)
+    box("pedestal", (9.0, 9.0, 8.4), (0, 0, 2.6), pale)
+    box("pedestal_cornice", (10.4, 10.4, 1.35), (0, 0, 10.75), granite)
 
-    def side(_):
-        parts = [
-            box("relief", (0.3, 6, 2.8), (4.6, 0, 7.6), bronze),
-            box("lion_plinth", (8, 4.4, 2.2), (8.5, 0, 1.2), granite),
-            box("lion_plinth_cap", (8.3, 4.7, 0.3), (8.5, 0, 3.1), pale),
+    # 4 cardinal bronze battle relief plaques (proud molded frame + painted Trafalgar relief art)
+    def relief_side(_):
+        return [
+            box("relief_frame", (0.28, 6.4, 3.25), (4.60, 0, 7.15), dark),
+            uv_panel("relief_art", 5.8, 2.75, "trafalgar_relief", glow=False, at=(4.78, 0, 7.40), depth=0.14),
         ]
-        parts += [box("relief_figure", (0.2, 0.9, 1.9), (4.8, y, 7.9), dark) for y in (-2.0, -0.6, 0.8, 2.2)]
-        return parts + lion(5.4, 3.4, dark, bronze)
 
-    around(side)
-    box("column_plinth", (5, 5, 0.8), (0, 0, 12), pale)
-    lathe("column_base", [(2.1, 12.8), (2.1, 13.4), (1.75, 13.9), (0, 13.9)], pale, 12)
-    lathe("column_shaft", [(1.7, 13.9), (1.45, 45.2)], pale, 24, notch=0.88)
-    lathe("capital", [(1.4, 45.1), (1.6, 45.6), (2.4, 47.4), (0, 47.4)], bronze, 12)
+    around(relief_side)
+
+    def lion_corner(_):
+        parts = [
+            box("lion_plinth", (8.2, 4.4, 2.45), (10.2, 0, 0.92), granite),
+            box("lion_plinth_cap", (8.5, 4.7, 0.45), (10.2, 0, 3.15), pale),
+        ]
+        return parts + lion(7.0, 3.60, dark, bronze)
+
+    around(lion_corner, phase=math.pi / 4)
+
+    box("column_plinth", (5.2, 5.2, 1.05), (0, 0, 11.9), pale)
+    lathe("column_base", [(2.2, 12.85), (2.2, 13.4), (1.82, 14.05), (0, 14.05)], pale, 16)
+    lathe("column_shaft", [(1.72, 13.95), (1.46, 45.25)], pale, 32, notch=0.95)
+    lathe("capital", [(1.42, 45.05), (1.68, 45.8), (2.45, 47.45), (0, 47.45)], bronze, 16)
+    for k in range(8):
+        a = k * TAU / 8 + math.pi / 8
+        c, s = math.cos(a), math.sin(a)
+        strut(f"acanthus_lo_{k}", (1.72 * c, 1.72 * s, 45.25), (2.32 * c, 2.32 * s, 46.25), 0.26, dark, top_radius=0.18, segments=6)
+        strut(f"acanthus_hi_{k}", (1.88 * c, 1.88 * s, 46.15), (2.56 * c, 2.56 * s, 47.20), 0.28, bronze, top_radius=0.20, segments=6)
     for sx in (-1, 1):
         for sy in (-1, 1):
-            box("volute", (0.9, 0.9, 0.9), (sx * 1.85, sy * 1.85, 46.5), bronze)
-    box("abacus", (4.6, 4.6, 0.7), (0, 0, 47.4), bronze)
-    lathe("statue_drum", [(1.1, 48.1), (1.1, 49.3)], pale, 10)
-    box("legs", (0.7, 0.9, 1.0), (0, 0, 49.3), statue)
-    box("coat", (1.1, 1.2, 1.4), (0, 0, 50.0), statue, taper=0.75)
-    box("coat_tail", (0.5, 1.1, 0.9), (-0.35, 0, 49.6), statue)
-    box("head", (0.55, 0.55, 0.5), (0, 0, 51.35), statue)
-    box("hat", (0.6, 1.4, 0.32), (0, 0, 51.68), statue, taper=0.55)
-    beam("sword", (0.2, 0.7, 50.9), (0.5, 0.85, 49.4), (0.18, 0.18), statue)
+            box("volute", (0.95, 0.95, 0.95), (sx * 1.95, sy * 1.95, 46.30), bronze, rotate_z=math.pi / 4)
+    box("abacus", (4.7, 4.7, 0.78), (0, 0, 47.35), bronze)
+
+    lathe("statue_drum", [(1.15, 48.05), (1.15, 49.45)], pale, 12)
+    statue_parts = [
+        lathe("statue_rope", [(0.65, 49.40), (0.55, 50.25), (0, 50.25)], pale, 8, (-0.35, -0.55, 0)),
+        box("legs", (0.72, 0.95, 1.15), (0, 0, 49.25), pale, taper=0.9),
+        box("coat", (1.15, 1.25, 1.45), (0, 0, 50.20), pale, taper=0.78),
+        box("cloak", (0.65, 1.25, 1.35), (-0.42, 0, 49.70), pale, taper=0.8),
+        box("head", (0.58, 0.58, 0.55), (0, 0, 51.55), pale),
+        box("hat", (0.65, 1.55, 0.38), (0, 0, 51.92), pale, taper=0.5),
+        beam("sword", (0.22, 0.72, 51.05), (0.48, 0.88, 49.45), (0.2, 0.2), pale),
+    ]
+    place(statue_parts, R(math.pi / 2, "Z"))
 
 
 def fountain():
@@ -553,7 +923,6 @@ def fountain():
             pts.append((r * c, r * s, z))
         return pts
 
-    # Stepped octagonal granite plinth (base z = 0 sits at waterLevel; extends to -0.2 below surface)
     lathe(
         "plinth",
         [
@@ -571,7 +940,6 @@ def fountain():
         phase=math.pi / 8,
     )
 
-    # Molded Portland stone main lower bowl
     lathe(
         "bowl",
         [
@@ -591,7 +959,6 @@ def fountain():
     )
     water_disc("pool", 2.82, 2.80, spray, segs=24)
 
-    # Four visible bronze dolphin sculptures on projecting plinth corners spouting smooth outer arcs
     for k in range(4):
         a = k * TAU / 4 + math.pi / 4
         c, s = math.cos(a), math.sin(a)
@@ -620,7 +987,6 @@ def fountain():
         water_tube(f"dolphin_jet_{k}", parabolic_pts(a, 3.35, 1.68, 4.75, 0.28, 0.72, steps=10), 0.07, 0.12, spray, segs=8)
         water_disc(f"dolphin_splash_{k}", 0.42, 0.30, spray, segs=12, at=(c * 4.75, s * 4.75), r_inner=0.10)
 
-    # Fluted central stone column + bronze collar supporting upper bowl
     lathe(
         "stem",
         [
@@ -636,7 +1002,6 @@ def fountain():
     )
     lathe("stem_collar", [(0.72, 3.62), (0.84, 3.8), (0.72, 3.98)], bronze, 12)
 
-    # Scalloped upper Portland stone bowl & pool
     lathe(
         "bowl_top",
         [
@@ -654,7 +1019,6 @@ def fountain():
     )
     water_disc("pool_top", 1.60, 5.06, spray, segs=20)
 
-    # Sculpted bronze finial nozzle
     lathe(
         "finial",
         [(0.44, 4.98), (0.3, 5.45), (0.48, 5.78), (0.24, 6.08), (0, 6.08)],
@@ -662,18 +1026,15 @@ def fountain():
         8,
     )
 
-    # 12 slender parabolic cascades pouring from upper bowl -> lower pool
     for k in range(12):
         a = k * TAU / 12 + math.pi / 12
         water_tube(f"upper_jet_{k}", parabolic_pts(a, 1.75, 5.05, 2.48, 2.76, 0.55, steps=10), 0.06, 0.10, spray, segs=8)
     water_disc("upper_splash_ring", 2.65, 2.82, spray, segs=24, r_inner=2.25)
 
-    # 12 slender overflow cascades falling gracefully from lower bowl rim
     for k in range(12):
         a = k * TAU / 12
         water_tube(f"lower_jet_{k}", parabolic_pts(a, 3.05, 2.9, 3.9, 0.28, 0.45, steps=10), 0.055, 0.095, spray, segs=8)
 
-    # Smooth tapered central rising water plume & 8 delicate parabolic crown arcs
     plume_pts = [(0.0, 0.0, 5.95 + (8.25 - 5.95) * (i / 8)) for i in range(9)]
     water_tube("plume", plume_pts, 0.28, 0.14, spray, segs=12)
     for k in range(8):
@@ -683,252 +1044,643 @@ def fountain():
 
 
 def abbey_west_front():
-    stone, sand, slate = mat("portland"), mat("sand"), mat("slate")
+    stone, sand, slate = mat("portland"), mat("pale_granite"), mat("slate")
     glass, lead, gold = mat("glass_lancet"), mat("ink"), mat("gold")
     for s in (-1, 1):
         cy = s * 11
         box("tower", (10, 10, 58), (-5, cy, 0), stone)
         for z in (20, 32, 44):
-            box("band", (10.4, 10.4, 0.6), (-5, cy, z), sand)
-        box("parapet", (10.8, 10.8, 1.4), (-5, cy, 57.6), sand)
+            box("band", (10.5, 10.5, 0.65), (-5, cy, z), sand)
+        box("parapet", (10.8, 10.8, 1.65), (-5, cy, 57.5), sand)
         for dx in (-1, 1):
             for dy in (-1, 1):
                 px, py = -5 + dx * 4.9, cy + dy * 4.9
-                box("buttress", (2.0, 2.0, 20), (px, py, 0), stone)
-                box("buttress", (1.6, 1.6, 58), (px, py, 0), stone)
-                lathe("pinnacle", [(0.9, 59), (0.9, 63)], stone, 8, (px, py, 0))
-                lathe("pinnacle_cap", [(1.05, 63), (0, 67.4)], sand, 8, (px, py, 0))
-                lathe("pinnacle_tip", [(0.25, 67.0), (0, 68)], gold, 4, (px, py, 0))
+                # Non-overlapping stepped buttress tiers inside bounds [-12.0..0.95, +-16.95]
+                box("buttress_lo", (2.00, 2.00, 20.1), (px, py, 0.0), stone)
+                box("buttress_lo_cap", (2.04, 2.04, 0.9), (px, py, 20.1), sand, taper=0.7)
+                box("buttress_mid", (1.80, 1.80, 13.8), (px, py, 20.5), stone)
+                box("buttress_mid_cap", (1.90, 1.90, 0.8), (px, py, 34.1), sand, taper=0.7)
+                box("buttress", (1.56, 1.56, 23.6), (px, py, 34.5), stone)
+                lathe("pinnacle", [(0.85, 59.0), (0.85, 63.2)], stone, 8, (px, py, 0))
+                lathe("pinnacle_cap", [(1.05, 63.05), (0, 67.4)], slate, 8, (px, py, 0))
+                lathe("pinnacle_tip", [(0.24, 67.0), (0, 68)], gold, 4, (px, py, 0))
 
         def tower_side(_, cy=cy):
-            parts = [slab("belfry_frame", arch(6.0, 12.5, 2), 0.2, sand, (-0.05, cy, 45)) ]
-            parts += [slab("louvre", arch(2.2, 10.5), 0.25, glass, (0.05, cy + y, 46)) for y in (-1.5, 1.5)]
-            parts.append(slab("lancet", arch(2.0, 8.5), 0.25, glass, (-0.05, cy, 33.5)))
-            parts += [slab("lancet", arch(1.5, 6.5), 0.25, glass, (-0.05, cy + y, 22)) for y in (-1.6, 1.6)]
-            for y in (-3.2, -1.1, 1.1, 3.2):
-                parts.append(box("merlon", (0.9, 1.1, 0.9), (-0.45, cy + y, 59), sand))
+            parts = [
+                slab("belfry_frame", arch(6.2, 12.6, 2), 0.16, sand, (-0.04, cy, 45.0)),
+                slab("louvre_dark", arch(5.0, 11.2, 2), 0.14, lead, (0.14, cy, 45.6)),
+                beam("belfry_mullion", (0.46, cy, 45.6), (0.46, cy, 56.5), (0.28, 0.24), stone, up=(1, 0, 0)),
+                slab("belfry_pediment", triangle(3.1, 0, 1.6), 0.28, sand, (0.30, cy, 56.85)),
+            ]
+            for y in (-1.25, 1.25):
+                parts.append(beam("belfry_submullion", (0.44, cy + y, 45.6), (0.44, cy + y, 54.8), (0.20, 0.18), sand, up=(1, 0, 0)))
+            parts.append(slab("lancet_frame", arch(2.6, 9.2), 0.16, sand, (-0.04, cy, 33.4)))
+            parts.append(slab("lancet", arch(1.8, 8.2), 0.14, glass, (0.13, cy, 33.7)))
+            parts.append(slab("hawksmoor_gable", triangle(1.6, 0, 1.1), 0.16, sand, (0.18, cy, 42.45)))
+            parts += [slab("lancet", arch(1.4, 6.4), 0.20, glass, (-0.04, cy + y, 21.8)) for y in (-1.65, 1.65)]
+            parts += [slab("lancet_lo", arch(1.2, 6.5), 0.20, glass, (-0.04, cy + y, 4.0)) for y in (-1.65, 1.65)]
+            # Hawksmoor west clock oculus disc cleanly proud of lancet (0.27)
+            parts.append(uv_disc("tower_oculus", 1.15, "georgian_clock", glow=False, segments=16, at=(0.30, cy, 37.8), depth=0.12))
+            for y in (-3.3, -1.1, 1.1, 3.3):
+                parts.append(box("merlon", (0.9, 1.15, 0.95), (-0.45, cy + y, 59.05), sand))
             return parts
 
         around(tower_side, center=(-5, cy))
-    box("nave", (12, 12, 24), (-6, 0, 0), stone)
-    slab("gable", triangle(6.2, 23.9, 32), 1.2, stone, (-1.0, 0, 0))
-    slab("roof", triangle(6.4, 23.6, 31.4), 11.0, slate, (-12, 0, 0))
+
+    # Central nave bay, gable & pitched lead roof (inside bounds [-12.0, -16.95]..[0.95, 16.95])
+    box("nave", (11.9, 12, 24.18), (-6.05, 0, 0.0), stone)
+    slab("gable", triangle(6.2, 24.20, 32.6), 1.17, stone, (-1.15, 0, 0))
+    slab("roof", triangle(6.4, 24.55, 32.0), 10.65, slate, (-11.75, 0, 0))
     for s in (-1, 1):
-        beam("coping", (0.25, s * 6.4, 23.8), (0.25, 0, 32.2), (0.6, 0.5), sand, up=(1, 0, 0))
-    lathe("gable_cross", [(0.35, 31.6), (0.35, 33.4)], gold, 4, phase=math.pi / 4)
-    box("gable_cross_arm", (0.5, 1.4, 0.4), (0, 0, 32.4), gold)
-    for z in (9.2, 23.6):
-        box("nave_band", (0.5, 12, 0.6), (0.1, 0, z), sand)
-    slab("window_frame", arch(8.4, 14.6, 2), 0.25, sand, (0.1, 0, 9.8))
-    slab("west_window", arch(7.0, 13.2, 2), 0.25, glass, (0.25, 0, 10.5))
-    for y in (-1.75, 0, 1.75):
-        top = 10.5 + 13.2 - (2.0 if y else 0.4)
-        beam("mullion", (0.6, y, 10.5), (0.6, y, top), (0.22, 0.14), lead, up=(1, 0, 0))
-    for z in (14.0, 17.6):
-        beam("transom", (0.6, -3.5, z), (0.6, 3.5, z), (0.2, 0.14), lead, up=(1, 0, 0))
-    slab("door_frame", arch(5.6, 8.6, 2), 0.3, sand, (0.1, 0, 0))
-    slab("door", arch(4.0, 7.2, 2), 0.3, lead, (0.25, 0, 0))
+        beam("coping", (0.36, s * 6.4, 24.45), (0.36, s * 0.28, 32.45), (0.48, 0.48), sand, up=(1, 0, 0))
+    box("gable_apex", (0.66, 0.72, 0.72), (0.38, 0, 32.15), sand)
+    lathe("gable_cross", [(0.32, 32.8), (0.32, 34.4)], gold, 4, phase=math.pi / 4)
+    box("gable_cross_arm", (0.32, 1.4, 0.36), (0, 0, 33.4), gold)
+    for z in (8.55, 11.05, 23.95):
+        box("nave_band", (0.48, 12.2, 0.46), (0.02, 0, z), sand)
+
+    # Painted martyr-statue gallery frieze above the West Door (clear of center divider & bands)
+    for sy in (-1, 1):
+        uv_panel("martyr_strip", 4.9, 1.80, "abbey_martyrs", glow=False, at=(-0.02, sy * 2.7, 9.12), depth=0.24)
+    box("martyr_divider", (0.34, 0.35, 1.85), (0.02, 0, 9.12), sand)
+
+    # Monumental 5-light stained-glass Great West Window behind proud 3D Perpendicular mullions
+    slab("window_frame", arch(8.8, 13.0, 2), 0.18, sand, (-0.02, 0, 11.5))
+    uv_arch("west_window", 7.5, 11.8, "abbey_stained_glass", glow=False, steps=2, at=(0.18, 0, 11.95), depth=0.12)
+    for y in (-2.4, -1.2, 0.0, 1.2, 2.4):
+        drop = 2.6 if abs(y) > 2 else (1.1 if abs(y) > 0.5 else 0.35)
+        beam("mullion", (0.48, y, 11.95), (0.48, y, 11.95 + 11.8 - drop), (0.14, 0.14), sand, up=(1, 0, 0))
+    for z in (14.6, 17.5, 20.2):
+        beam("transom", (0.36, -3.5, z), (0.36, 3.5, z), (0.14, 0.14), sand, up=(1, 0, 0))
+
+    # Deeply recessed triple-order West Door + proud gablet hood (all x <= 0.85)
+    slab("door_outer", arch(6.4, 8.6, 2), 0.22, sand, (-0.02, 0, 0.0))
+    slab("door_mid", arch(5.1, 7.7, 2), 0.22, stone, (0.16, 0, 0.0))
+    slab("door", arch(3.8, 6.8, 2), 0.22, lead, (0.34, 0, 0.0))
+    slab("door_hood", triangle(3.4, 0, 3.1), 0.24, sand, (0.58, 0, 5.95))
 
 
 def gallery_portico():
-    stone, accent, lead, glass, gold = mat("cream"), mat("sand"), mat("lead", 0.6), mat("glass_sash"), mat("gold")
+    stone, accent, lead, glass, gold = mat("portland"), mat("pale_granite"), mat("lead", 0.6), mat("glass_sash"), mat("gold")
     arched_glass = mat("glass_arched")
-    portico([-13 + k * 26 / 7 for k in range(8)], 14, stone, accent)
-    box("facade", (2, 40, 15.2), (-7, 0, 0), stone)
-    box("facade_cornice", (2.4, 40.6, 0.6), (-7, 0, 15.2), accent)
-    box("balustrade", (2.0, 40, 0.9), (-7, 0, 15.8), stone)
-    for y in (-20, -14.8, 14.8, 20):
-        box("pilaster", (0.4, 0.9, 15.2), (-5.9, y, 0), accent)
+    portico([-13 + k * 26 / 7 for k in range(8)], 14, stone, accent, relief_tile="pediment_relief")
+    # Rooftop acroterion crest atop central pediment
+    box("ped_crest_base", (0.8, 1.8, 0.7), (0.2, 0, 18.0), accent)
+    sphere("ped_crest_orb", 0.45, (0.2, 0, 18.95), gold, subdivisions=1)
+
+    # Flanking wing facades cleanly stepped behind portico (zero step x=-8.0 or cupola_base coplanarity)
+    box("facade", (4.2, 44, 15.1), (-8.3, 0, 0.12), stone)
+    box("facade_cornice", (4.6, 45.2, 0.65), (-8.3, 0, 15.12), accent)
+    box("balustrade", (2.0, 44, 0.9), (-7.2, 0, 15.72), stone)
+    for y in (-21.4, -18.5, -14.8, 14.8, 18.5, 21.4):
+        box("pilaster", (0.65, 0.9, 14.9), (-5.75, y, 0.16), accent)
+        lathe("roof_urn", [(0.25, 16.58), (0.42, 17.15), (0.22, 17.8), (0, 18.1)], accent, 6, (-6.2, y, 0))
     for s in (-1, 1):
-        for y in (16.2, 18.4):
+        for y in (16.4, 19.6):
             for z in (3.0, 9.0):
-                slab("window", rect(1.4, 3.2), 0.15, glass, (-6.0, s * y, z))
-                box("window_cap", (0.3, 2.0, 0.35), (-5.9, s * y, z + 3.3), accent)
+                slab("window", rect(1.4, 3.2), 0.18, glass, (-6.18, s * y, z))
+                box("window_cap", (0.35, 2.0, 0.35), (-5.98, s * y, z + 3.3), accent)
     for y in (-4.5, 0, 4.5):
-        slab("door", rect(2.0, 4.6), 0.15, glass, (-6.0, y, 1.5))
-        box("door_cap", (0.3, 2.6, 0.4), (-5.9, y, 6.3), accent)
-        slab("window", rect(1.5, 3.0), 0.15, glass, (-6.0, y, 8.0))
-    box("dome_block", (14, 16, 15.9), (-15, 0, 0), stone)
-    box("dome_block_cornice", (14.4, 16.4, 0.5), (-15, 0, 15.4), accent)
+        slab("door", rect(2.0, 4.6), 0.18, glass, (-6.18, y, 1.5))
+        box("door_cap", (0.35, 2.6, 0.4), (-5.98, y, 6.3), accent)
+        slab("window", rect(1.5, 3.0), 0.18, glass, (-6.18, y, 8.0))
+
+    # Central dome block, drum, lead dome & lantern
+    box("dome_block", (14, 16, 15.6), (-15.4, 0, 0.25), stone)
+    box("dome_block_cornice", (14.4, 16.4, 0.6), (-15.4, 0, 15.50), accent)
     cx = -16
-    lathe("drum_base", [(6.45, 15.9), (6.45, 16.8)], accent, 16, (cx, 0, 0), math.pi / 16)
+    lathe("drum_base", [(6.45, 16.05), (6.45, 16.85)], accent, 16, (cx, 0, 0), math.pi / 16)
     lathe("drum", [(6.0, 16.8), (6.0, 21.7)], stone, 16, (cx, 0, 0), math.pi / 16)
     lathe("drum_cornice", [(6.5, 21.6), (6.5, 22.25)], accent, 16, (cx, 0, 0), math.pi / 16)
-    around(lambda _: [box("drum_pilaster", (0.5, 0.7, 4.9), (cx + 6.0, 0, 16.8), accent)], 8, (cx, 0))
+    around(lambda _: [box("drum_pilaster", (0.5, 0.7, 5.1), (cx + 6.0, 0, 16.70), accent)], 8, (cx, 0))
     around(lambda _: [slab("drum_window", round_arch(1.5, 3.2), 0.2, arched_glass, (cx + 5.85, 0, 17.6))], 8, (cx, 0), math.pi / 8)
     profile = [(6.0, 22.2), (5.65, 24.6), (4.65, 26.8), (3.1, 28.6), (1.5, 29.7), (1.3, 30.0)]
     lathe("dome", profile, lead, 16, (cx, 0, 0), math.pi / 16)
 
     def rib(_):
-        pts = [(cx + r * math.cos(math.pi / 16) + 0.12, 0, z) for r, z in profile]
-        return [beam("dome_rib", a, b, (0.45, 0.45), accent, up=(0, 1, 0)) for a, b in zip(pts, pts[1:])]
+        pts = [(cx + r * math.cos(math.pi / 16) + 0.16, 0, z) for r, z in profile]
+        return [strut("dome_rib", a, b, 0.22, accent, segments=6) for a, b in zip(pts, pts[1:])]
 
     around(rib, 8, (cx, 0))
     lathe("lantern", [(1.3, 29.9), (1.3, 31.4), (1.6, 31.6), (1.6, 31.9), (0.6, 32.4), (0, 32.6)], stone, 8, (cx, 0, 0))
-    around(lambda _: [slab("lantern_light", round_arch(0.6, 1.1, 1), 0.1, arched_glass, (cx + 1.18, 0, 30.1))], 4, (cx, 0), math.pi / 8)
+    around(lambda _: [slab("lantern_light", round_arch(0.6, 1.1, 1), 0.14, arched_glass, (cx + 1.18, 0, 30.1))], 4, (cx, 0), math.pi / 8)
     sphere("lantern_ball", 0.32, (cx, 0, 32.72), gold)
+
+    for sy in (-1, 1):
+        py = sy * 18.2
+        px = -10.5
+        box("cupola_base", (7.2, 7.2, 16.0), (px, py, 0.25), stone)
+        box("cupola_base_cap", (7.9, 7.9, 0.6), (px, py, 15.85), accent)
+        lathe("cupola_drum", [(2.8, 16.35), (2.8, 19.65)], stone, 8, (px, py, 0), math.pi / 8)
+        lathe("cupola_cornice", [(3.15, 19.55), (3.15, 20.1)], accent, 8, (px, py, 0), math.pi / 8)
+        around(lambda _, px=px, py=py: [slab("cupola_win", round_arch(0.9, 2.1), 0.16, arched_glass, (px + 2.55, py, 16.8))], 8, (px, py), math.pi / 8)
+        lathe("cupola_dome", [(2.85, 20.0), (2.5, 21.6), (1.6, 22.8), (0.55, 23.5), (0.4, 24.4), (0, 24.8)], lead, 8, (px, py, 0), math.pi / 8)
+        sphere("cupola_ball", 0.25, (px, py, 24.95), gold)
 
 
 def st_martin_steeple():
-    stone, accent, slate, gold, glass, ink = (mat(k) for k in ("portland", "sand", "slate", "gold", "glass_lancet", "ink"))
-    portico([-10 + k * 4 for k in range(6)], 11, stone, accent)
-    box("nave", (20, 22.4, 14.2), (-16, 0, 0), stone)
-    box("nave_cornice", (20.4, 23, 0.5), (-16, 0, 13.9), accent)
-    slab("roof", triangle(11.5, 14.2, 18.2), 19.6, slate, (-26, 0, 0))
+    stone, accent, slate, gold = (mat(k) for k in ("portland", "sand", "slate", "gold"))
+    glass, ink, bronze = mat("glass_arched"), mat("ink"), mat("bronze", 0.5)
+    portico([-10 + k * 4 for k in range(6)], 11, stone, accent, relief_tile="pediment_relief")
+
+    # Unified Georgian pitched-roof nave spanning X = -49.1 .. -8.3
+    box("nave", (40.8, 22.0, 15.35), (-28.7, 0, -1.5), stone)
+    box("nave_cornice", (41.0, 23.0, 0.65), (-28.7, 0, 13.75), accent)
+    slab("roof", triangle(11.3, 14.42, 18.45), 40.4, slate, (-48.9, 0, 0))
+    # Roof parapet balustrade trim with Georgian urns
     for s in (-1, 1):
-        for x in (-10, -14, -18, -22):
-            for z, h in ((2.5, 4.2), (8.2, 4.6)):
-                place([slab("nave_window", arch(1.6, h), 0.15, glass, (11.15, -s * x, z))], R(s * math.pi / 2))
+        box("nave_parapet", (40.2, 0.7, 0.75), (-28.7, s * 10.65, 14.32), stone)
+        for x in (-10.0, -19.0, -28.0, -37.0, -46.0):
+            lathe("nave_urn", [(0.22, 15.05), (0.36, 15.5), (0.18, 16.0), (0, 16.25)], accent, 6, (x, s * 10.65, 0))
+    for s in (-1, 1):
+        for x in (-10.0, -14.5, -19.0, -23.5, -28.0, -32.5, -37.0, -41.5, -46.0):
+            place([box("nave_pilaster", (0.40, 0.8, 14.8), (11.12, -s * (x + 2.25), -0.8), accent)], R(s * math.pi / 2))
+            for z, h in ((2.2, 4.4), (8.0, 4.6)):
+                place([
+                    slab("nave_gibbs_frame", round_arch(2.2, h + 0.5), 0.14, accent, (10.96, -s * x, z - 0.15)),
+                    slab("nave_window", round_arch(1.55, h), 0.14, glass, (11.12, -s * x, z)),
+                    box("nave_keystone", (0.22, 0.45, 0.6), (11.30, -s * x, z + h - 0.15), accent),
+                ], R(s * math.pi / 2))
+
+    # Classical tower stage (z = 13.9..34.0) with painted Georgian navy/gold clock dials
     tx = -9
-    box("tower", (7, 7, 20), (tx, 0, 14), stone)
-    box("tower_band", (7.6, 7.6, 0.6), (tx, 0, 26), accent)
-    box("tower_cornice", (7.9, 7.9, 1.0), (tx, 0, 33), accent)
+    box("tower", (7.2, 7.2, 20.1), (tx, 0, 13.85), stone)
+    box("tower_band", (7.8, 7.8, 0.65), (tx, 0, 26), accent)
+    box("tower_cornice", (8.2, 8.2, 1.05), (tx, 0, 33), accent)
 
     def tower_side(_):
-        parts = [
-            slab("tower_frame", arch(2.6, 6.0), 0.15, accent, (tx + 3.45, 0, 18.6)),
-            slab("tower_window", arch(1.8, 5.0), 0.2, glass, (tx + 3.5, 0, 19.0)),
-            cylinder("clock_ring", 1.8, 0.2, (tx + 3.5, 0, 29.8), ink, segments=16, axis="X"),
-            cylinder("clock_face", 1.5, 0.2, (tx + 3.6, 0, 29.8), gold, segments=16, axis="X"),
-            beam("hand", (tx + 3.85, 0, 29.6), (tx + 3.85, 0.2, 31.0), (0.18, 0.1), ink, up=(1, 0, 0)),
-            beam("hand", (tx + 3.9, -0.1, 29.8), (tx + 3.9, -0.9, 29.4), (0.22, 0.1), ink, up=(1, 0, 0)),
+        return [
+            slab("tower_frame", round_arch(2.7, 6.2), 0.16, accent, (tx + 3.55, 0, 18.4)),
+            slab("tower_window", round_arch(1.85, 5.2), 0.16, glass, (tx + 3.70, 0, 18.8)),
+            box("tower_keystone", (0.28, 0.5, 0.65), (tx + 3.82, 0, 24.1), accent),
+            uv_disc("clock_face", 1.75, "georgian_clock", glow=False, segments=20, at=(tx + 3.74, 0, 29.8), depth=0.14),
+            cylinder("clock_boss", 0.18, 0.24, (tx + 3.78, 0, 29.8), gold, segments=8, axis="X"),
+            beam("hand", (tx + 3.92, 0, 29.6), (tx + 3.92, 0.2, 31.05), (0.16, 0.1), gold, up=(1, 0, 0)),
+            beam("hand", (tx + 4.02, -0.1, 29.8), (tx + 4.02, -0.95, 29.4), (0.2, 0.1), gold, up=(1, 0, 0)),
         ]
-        return parts
 
     around(tower_side, center=(tx, 0))
     for sx in (-1, 1):
         for sy in (-1, 1):
-            lathe("urn", [(0.25, 34), (0.45, 34.5), (0.3, 35.2), (0, 35.5)], stone, 6, (tx + sx * 3.4, sy * 3.4, 0))
-    lathe("tier1", [(3.0, 34), (3.0, 40)], stone, 8, (tx, 0, 0), math.pi / 8)
-    lathe("tier1_cornice", [(3.35, 39.9), (3.35, 40.6)], accent, 8, (tx, 0, 0), math.pi / 8)
-    around(lambda _: [slab("tier1_opening", arch(1.2, 3.8), 0.15, ink, (tx + 2.72, 0, 35))], 8, (tx, 0))
-    lathe("tier2", [(2.3, 40.6), (2.3, 44.5)], stone, 8, (tx, 0, 0), math.pi / 8)
-    lathe("tier2_cornice", [(2.6, 44.4), (2.6, 45.0)], accent, 8, (tx, 0, 0), math.pi / 8)
-    around(lambda _: [slab("tier2_opening", arch(0.9, 2.5), 0.15, ink, (tx + 2.06, 0, 41.3))], 8, (tx, 0))
-    lathe("tier3", [(1.7, 45.0), (1.7, 47.4), (1.85, 47.6)], stone, 8, (tx, 0, 0), math.pi / 8)
-    around(lambda _: [slab("tier3_opening", rect(0.6, 1.2), 0.12, ink, (tx + 1.5, 0, 45.6))], 8, (tx, 0))
-    lathe("spire", [(1.35, 47.5), (0.22, 57.2), (0, 57.5)], stone, 8, (tx, 0, 0), math.pi / 8)
-    lathe("spire_band", [(1.3, 49.4), (1.3, 49.8)], gold, 8, (tx, 0, 0), math.pi / 8)
-    sphere("spire_ball", 0.3, (tx, 0, 57.45), gold)
-    beam("vane", (tx, 0, 57.6), (tx, 0, 58.0), (0.12, 0.12), gold)
+            lathe("urn", [(0.25, 34.0), (0.48, 34.55), (0.3, 35.3), (0, 35.6)], stone, 6, (tx + sx * 3.5, sy * 3.5, 0))
+
+    lathe("tier1_core", [(2.25, 33.9), (2.25, 40.0)], ink, 8, (tx, 0, 0), math.pi / 8)
+    lathe("bell_1", [(0.8, 35.8), (0.48, 37.8), (0, 38.2)], bronze, 8, (tx, 0, 0))
+    around(lambda _: [box("tier1_pier", (0.75, 0.75, 6.1), (tx + 2.85, 0, 33.95), stone)], 8, (tx, 0), math.pi / 8)
+    lathe("tier1_cornice", [(3.45, 39.9), (3.45, 40.65)], accent, 8, (tx, 0, 0), math.pi / 8)
+
+    lathe("tier2_core", [(1.65, 40.55), (1.65, 44.5)], ink, 8, (tx, 0, 0), math.pi / 8)
+    lathe("bell_2", [(0.58, 41.8), (0.35, 43.3), (0, 43.6)], bronze, 8, (tx, 0, 0))
+    around(lambda _: [box("tier2_pier", (0.58, 0.58, 3.95), (tx + 2.15, 0, 40.6), stone)], 8, (tx, 0), math.pi / 8)
+    lathe("tier2_cornice", [(2.68, 44.4), (2.68, 45.05)], accent, 8, (tx, 0, 0), math.pi / 8)
+
+    lathe("tier3", [(1.72, 44.95), (1.72, 47.4), (1.9, 47.65)], stone, 8, (tx, 0, 0), math.pi / 8)
+    around(lambda _: [cylinder("tier3_oculus", 0.36, 0.16, (tx + 1.62, 0, 46.2), ink, segments=8, axis="X")], 8, (tx, 0))
+
+    lathe("spire", [(1.38, 47.55), (0.22, 57.2), (0, 57.5)], stone, 8, (tx, 0, 0), math.pi / 8)
+    lathe("spire_band", [(1.32, 49.4), (1.32, 49.8)], gold, 8, (tx, 0, 0), math.pi / 8)
+    sphere("spire_ball", 0.32, (tx, 0, 57.45), gold)
+    beam("vane", (tx, 0, 57.6), (tx, 0, 58.2), (0.12, 0.12), gold)
 
 
 def cleopatras_needle():
-    granite, pink, glyph = mat("granite"), mat("pink_granite"), mat("glyph")
-    bronze, dark = mat("bronze", 0.55), mat("dark_bronze", 0.6)
-    box("step", (6.2, 6.2, 0.6), (0, 0, 0), granite)
-    box("step", (5.6, 5.6, 0.6), (0, 0, 0.6), granite)
-    box("die", (4.6, 4.6, 2.4), (0, 0, 1.2), granite)
-    box("cap", (5.0, 5.0, 0.4), (0, 0, 3.6), granite)
-    box("obelisk", (2.4, 2.4, 18), (0, 0, 4), pink, taper=1.6 / 2.4)
-    lathe("pyramidion", [(0.8 * math.sqrt(2), 22), (0.42 * math.sqrt(2), 23.6)], pink, 4, phase=math.pi / 4)
-    pyramid("tip", 0.45, 23.55, 25, bronze)
-    rows = [(6.0, 1.0), (7.5, 1.4), (9.4, 0.8), (10.8, 1.6), (13.0, 1.0), (14.6, 1.3), (16.6, 0.9), (18.2, 1.2)]
-    widths = (0.62, 0.42, 0.52)
+    granite, pink = mat("granite"), mat("pink_granite")
+    bronze, dark = mat("verdigris", 0.52), mat("dark_verdigris", 0.58)
+    box("step", (6.2, 6.2, 0.65), (0, 0, 0), granite)
+    box("step", (5.6, 5.6, 0.65), (0, 0, 0.55), granite)
+    box("die", (4.6, 4.6, 2.5), (0, 0, 1.15), granite)
+    box("cap", (5.0, 5.0, 0.45), (0, 0, 3.6), granite)
+
+    # Tapered 4-sided Aswan granite obelisk shaft textured directly with carved hieroglyphs (zero overlay z-fighting!)
+    bm = bmesh.new()
+    h0, h1 = 1.20, 0.80
+    z0, z1 = 3.90, 22.02
+    v_bot = [bm.verts.new((sx * h0, sy * h0, z0)) for sx, sy in ((1, -1), (1, 1), (-1, 1), (-1, -1))]
+    v_top = [bm.verts.new((sx * h1, sy * h1, z1)) for sx, sy in ((1, -1), (1, 1), (-1, 1), (-1, -1))]
+    u0, v0, u1, v1 = atlas_uv_rect("hieroglyph_strip", inset=0.02)
+    uv_layer = bm.loops.layers.uv.verify()
+    for i in range(4):
+        j = (i + 1) % 4
+        f = bm.faces.new((v_bot[i], v_bot[j], v_top[j], v_top[i]))
+        for lp, uv in zip(f.loops, ((u0, v0), (u1, v0), (u1, v1), (u0, v1))):
+            lp[uv_layer].uv = uv
+    for cap in (bm.faces.new(list(reversed(v_bot))), bm.faces.new(v_top)):
+        for lp in cap.loops:
+            lp[uv_layer].uv = (u0 + 0.04 * (u1 - u0), v0 + 0.04 * (v1 - v0))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    from_bmesh("obelisk_shaft", bm, atlas_mat(False))
+    pyramid("pyramidion", 0.8, 21.95, 25.0, pink)
+
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            box("claw_foot", (0.75, 0.75, 0.55), (sx * 1.28, sy * 1.28, 4.05), bronze, rotate_z=math.pi / 4, taper=0.75)
+            beam("claw_wing", (sx * 1.35, sy * 1.35, 4.25), (sx * 1.05, sy * 1.05, 5.25), (0.42, 0.32), dark)
 
     def face(_):
-        parts = [box("plaque", (0.15, 2.6, 1.4), (2.35, 0, 1.7), bronze)]
-        for i, (z, h) in enumerate(rows):
-            half = 1.2 - 0.4 * (z - 4) / 18
-            for j, y in enumerate((-0.42, 0.42)):
-                w = widths[(i + j) % 3]
-                parts.append(slab("glyph", rect(w, h), 0.12, glyph, (half - 0.05, y * half / 1.2, z)))
-        return parts
+        return [
+            box("plaque_frame", (0.16, 2.8, 1.55), (2.32, 0, 1.62), dark),
+            uv_panel("plaque_art", 2.5, 1.32, "bronze_inscription", glow=False, at=(2.48, 0, 1.74), depth=0.12),
+        ]
 
     around(face)
     for s in (-1, 1):
-        box("sphinx_plinth", (2.8, 5.8, 1.8), (0, s * 7, 0), granite)
-        box("sphinx_plinth_cap", (3.1, 6.1, 0.3), (0, s * 7, 1.8), granite)
-        place(sphinx(-2.4, 0, bronze, dark), T(0, s * 7, 2.1) @ R(-s * math.pi / 2))
+        box("sphinx_plinth", (2.8, 5.8, 1.85), (0, s * 7, 0), granite)
+        box("sphinx_plinth_cap", (3.1, 6.1, 0.35), (0, s * 7, 1.82), granite)
+        place(sphinx(-2.4, 0, bronze, dark), T(0, s * 7, 2.18) @ R(-s * math.pi / 2))
 
 
 def victoria_tower():
-    sand, cream, glass, gold = mat("sand"), mat("cream"), mat("glass_lancet"), mat("gold")
-    red, white = mat("flag", 0.7), mat("white", 0.5)
-    box("plinth", (20.6, 20.6, 1.5), (0, 0, 0), cream)
-    box("body", (20, 20, 88), (0, 0, 0), sand)
+    sand, cream, glass, gold, slate, ink = (mat(k) for k in ("sand", "cream", "glass_lancet", "gold", "slate", "ink"))
+    white = mat("white", 0.5)
+    # Staggered thicknesses across plinth/body/band/transom/rib/Sovereign's Entrance (zero coplanar planes)
+    box("plinth", (20.8, 20.8, 1.5), (0, 0, 0), cream)
+    box("body", (20, 20, 86.9), (0, 0, 1.35), sand)
     for z in (18, 42, 66):
-        box("band", (20.6, 20.6, 0.7), (0, 0, z), cream)
+        box("band", (21.0, 21.0, 0.7), (0, 0, z), cream)
     for z in (30.5, 54.5, 78.5):
-        box("transom", (20.3, 20.3, 0.5), (0, 0, z), cream)
-    box("parapet", (20.8, 20.8, 2.2), (0, 0, 88), cream)
+        box("transom", (20.5, 20.5, 0.5), (0, 0, z), cream)
+    box("parapet", (21.2, 21.2, 2.2), (0, 0, 88.1), cream)
+    box("roof_iron", (17.2, 17.2, 8.5), (0, 0, 89.6), slate, taper=0.28)
 
     def side(i):
-        parts = [box("rib", (0.6, 0.6, 69), (10.0, y, 18.7), cream) for y in (-7.5, -2.5, 2.5, 7.5)]
+        parts = [box("rib", (0.50, 0.58, 66.2), (10.08, y, 18.7), cream) for y in (-7.5, -2.5, 2.5, 7.5)]
         for z in (19.5, 43.5, 67.5):
-            parts += [slab("window", arch(2.6, 20.0), 0.25, glass, (9.95, y, z)) for y in (-5, 0, 5)]
-        if i % 2 == 0:
-            parts.append(slab("entrance_frame", arch(12.5, 16.5, 2), 0.4, cream, (9.9, 0, 0)))
-            parts.append(slab("entrance", arch(9.5, 14.5, 2), 0.35, glass, (10.1, 0, 0)))
+            parts += [slab("window", arch(2.6, 20.0), 0.14, glass, (9.95, y, z)) for y in (-5, 0, 5)]
+        parts.append(uv_panel("parapet_frieze", 16.0, 1.4, "bigben_frieze", glow=False, at=(10.16, 0, 85.6), depth=0.14))
+        if i == 2:
+            parts += [
+                slab("sov_frame_outer", arch(12.8, 17.0, 2), 0.48, cream, (10.00, 0, 0.0)),
+                slab("sov_frame_inner", arch(10.6, 15.2, 2), 0.22, sand, (10.42, 0, 0.0)),
+                slab("sov_recess", arch(8.6, 13.6, 2), 0.22, ink, (10.58, 0, 0.0)),
+                slab("sov_gable", triangle(6.4, 0, 5.2), 0.48, cream, (10.42, 0, 14.2)),
+            ]
         else:
-            parts += [slab("window", arch(3.0, 9.0), 0.25, glass, (9.95, y, 5)) for y in (-4.5, 4.5)]
-        parts += [box("merlon", (1.0, 1.4, 1.0), (10.0, y, 90.2), cream) for y in (-6, -2, 2, 6)]
+            parts += [slab("window", arch(3.0, 9.0), 0.14, glass, (9.95, y, 5)) for y in (-4.5, 4.5)]
+        parts += [box("merlon", (1.0, 1.4, 1.0), (10.0, y, 90.25), cream) for y in (-6, -2, 2, 6)]
         for y in (-4, 4):
-            parts.append(lathe("pinnacle", [(0.55, 88), (0.55, 92)], sand, 6, (10.1, y, 0)))
-            parts.append(lathe("pinnacle_cap", [(0.7, 92), (0, 95)], gold, 6, (10.1, y, 0)))
+            parts.append(lathe("pinnacle", [(0.55, 89.95), (0.55, 92.6)], sand, 6, (10.1, y, 0)))
+            parts.append(lathe("pinnacle_cap", [(0.72, 92.45), (0, 95.8)], gold, 6, (10.1, y, 0)))
         return parts
 
     around(side)
     for sx in (-1, 1):
         for sy in (-1, 1):
             at = (sx * 9.9, sy * 9.9, 0)
-            lathe("turret", [(1.75, 0), (1.75, 92)], sand, 8, at, math.pi / 8)
+            lathe("turret", [(1.75, 0.12), (1.75, 92.5)], sand, 8, at, math.pi / 8)
             for z in (30, 60, 88):
-                lathe("turret_band", [(2.0, z), (2.0, z + 0.9)], cream, 8, at, math.pi / 8)
-            lathe("turret_cap", [(2.0, 92), (2.0, 92.5), (1.3, 94.4), (0.55, 96.4), (0, 98)], gold, 8, at, math.pi / 8)
-    lathe("flagpole", [(0.25, 90), (0.18, 111.5), (0, 111.8)], white, 6)
-    sphere("pole_ball", 0.3, (0, 0, 111.9), gold)
-    box("flag", (0.12, 7.0, 4.2), (0, 3.8, 106.8), red)
+                lathe("turret_band", [(2.05, z), (2.05, z + 0.9)], cream, 8, at, math.pi / 8)
+            lathe("turret_crown", [(2.0, 92.45), (1.85, 94.2), (1.2, 96.4), (0.45, 98.2), (0, 99.5)], gold, 8, at, math.pi / 8)
+    lathe("flagpole", [(0.28, 90), (0.18, 111.5), (0, 111.8)], white, 6)
+    sphere("pole_ball", 0.34, (0, 0, 111.9), gold)
+    uv_waving_flag("union_flag", 7.6, 4.4, "union_flag", at=(0.0, 0.25, 106.5))
 
 
 def palace_spire():
+    """Soaring 64m Central Tower spire of the Palace of Westminster."""
     sand, cream, slate, gold, glass = (mat(k) for k in ("sand", "cream", "slate", "gold", "glass_lancet"))
     phase = math.pi / 8
-    apothem = 7 * math.cos(phase)
-    lathe("base", [(7, 0), (7, 14)], sand, 8, phase=phase)
-    lathe("plinth", [(7.25, 0), (7.25, 1.2)], cream, 8, phase=phase)
-    lathe("cornice", [(7.35, 13.4), (7.35, 14.5)], cream, 8, phase=phase)
+    apothem = 6.2 * math.cos(phase)
+    lathe("base", [(6.2, 1.35), (6.2, 22.0)], sand, 8, phase=phase)
+    lathe("plinth", [(6.55, 0.0), (6.55, 1.6)], cream, 8, phase=phase)
+    lathe("mid_band", [(6.68, 11.2), (6.68, 12.0)], cream, 8, phase=phase)
+    lathe("cornice", [(6.65, 21.3), (6.65, 22.5)], cream, 8, phase=phase)
 
     def face(_):
-        parts = [slab("window_frame", arch(3.8, 8.6, 2), 0.15, cream, (apothem - 0.05, 0, 3.6))]
-        parts += [slab("window", arch(1.3, 6.8), 0.2, glass, (apothem, y, 4.4)) for y in (-0.95, 0.95)]
-        return parts
+        return [
+            slab("window_frame", arch(3.6, 15.0, 2), 0.16, cream, (apothem - 0.04, 0, 4.2)),
+            slab("window", arch(1.15, 12.6), 0.18, glass, (apothem + 0.12, -0.85, 5.0)),
+            slab("window", arch(1.15, 12.6), 0.18, glass, (apothem + 0.12, 0.85, 5.0)),
+        ]
 
     around(face, 8)
 
     def pinnacle(_):
-        at = (7.1, 0, 0)
+        at = (7.4, 0, 0)
         return [
-            lathe("pinnacle", [(0.55, 9), (0.55, 16)], sand, 6, at),
-            lathe("pinnacle_cap", [(0.7, 16), (0, 19.6)], cream, 6, at),
-            lathe("pinnacle_tip", [(0.2, 19.2), (0, 20.3)], gold, 4, at),
+            lathe("pinnacle", [(0.62, 0.12), (0.62, 24.5)], sand, 6, at),
+            lathe("pinnacle_cap", [(0.78, 24.4), (0, 29.2)], cream, 6, at),
+            lathe("pinnacle_tip", [(0.22, 28.8), (0, 30.2)], gold, 4, at),
+            beam("flyer_lo", (7.1, 0, 12.0), (5.8, 0, 15.8), (0.45, 0.55), cream),
+            beam("flyer_hi", (7.1, 0, 19.5), (5.6, 0, 23.0), (0.45, 0.55), cream),
         ]
 
     around(pinnacle, 8, phase=phase)
-    lathe("spire", [(6.0, 14.5), (0.3, 30.6)], slate, 8, phase=phase)
+
+    lathe("spire", [(5.6, 22.35), (0.35, 60.5)], slate, 8, phase=phase)
 
     def rib(_):
-        return [beam("spire_rib", (6.05, 0, 14.5), (0.35, 0, 30.5), (0.45, 0.45), sand, up=(0, 1, 0))]
+        return [strut("spire_rib", (5.78, 0, 22.45), (0.50, 0, 60.4), 0.24, sand, top_radius=0.14, segments=6)]
 
     around(rib, 8, phase=phase)
+    lathe("spire_crown_ring", [(1.15, 55.2), (1.15, 55.7)], gold, 8, phase=phase)
 
     def lucarne(_):
         return [
-            box("lucarne", (1.8, 1.6, 2.2), (4.6, 0, 17), sand),
-            slab("lucarne_gable", triangle(0.95, 0, 1.2), 1.8, sand, (3.7, 0, 19.2)),
-            slab("lucarne_glass", arch(0.9, 1.7), 0.1, glass, (5.5, 0, 17.2)),
+            box("lucarne_lo", (1.6, 1.5, 2.5), (4.15, 0, 26.5), sand),
+            slab("lucarne_lo_gable", triangle(0.85, 0, 1.3), 1.65, cream, (3.3, 0, 29.0)),
+            slab("lucarne_lo_glass", arch(0.85, 1.8), 0.16, glass, (4.92, 0, 26.8)),
+            box("lucarne_hi", (1.3, 1.2, 2.0), (2.7, 0, 37.5), sand),
+            slab("lucarne_hi_gable", triangle(0.7, 0, 1.05), 1.35, cream, (2.0, 0, 39.5)),
+            slab("lucarne_hi_glass", arch(0.7, 1.4), 0.16, glass, (3.32, 0, 37.7)),
         ]
 
     around(lucarne, 4)
-    lathe("finial", [(0.45, 30.3), (0.45, 30.8), (0.15, 31.2), (0.35, 31.5), (0, 32)], gold, 6)
+    lathe("finial", [(0.5, 60.1), (0.5, 61.2), (0.2, 62.2), (0.4, 62.9), (0, 64.0)], gold, 6)
 
 
 def palace_pinnacle():
     sand, cream, gold = mat("sand"), mat("cream"), mat("gold")
-    box("shaft", (1.2, 1.2, 3.0), (0, 0, 0), sand)
-    box("band", (1.4, 1.4, 0.3), (0, 0, 3.0), cream)
-    pyramid("cap", 0.6, 3.3, 4.5, sand)
-    pyramid("tip", 0.16, 4.3, 5.0, gold)
+    lathe("plinth", [(0.82, 0), (0.82, 0.45)], cream, 8, phase=math.pi / 8)
+    box("shaft", (1.15, 1.15, 2.85), (0, 0, 0.40), sand)
+    box("band", (1.35, 1.35, 0.36), (0, 0, 3.15), cream)
+    around(lambda _: [slab("gablet", triangle(0.55, 0, 0.75), 0.18, cream, (0.58, 0, 3.55))])
+    pyramid("cap", 0.58, 3.40, 4.75, sand)
+    pyramid("tip", 0.16, 4.55, 5.25, gold)
+
+
+def palace_turret():
+    """Slender octagonal Gothic riverside turret for Palace of Westminster."""
+    sand, cream, slate, glass, gold = (mat(k) for k in ("sand", "cream", "slate", "glass_lancet", "gold"))
+    phase = math.pi / 8
+    lathe("plinth", [(1.9, 0), (1.9, 0.85)], cream, 8, phase=phase)
+    lathe("shaft", [(1.65, 0.75), (1.65, 7.65)], sand, 8, phase=phase)
+    around(lambda _: [slab("slit", arch(0.55, 3.4), 0.14, glass, (1.48, 0, 2.4))], 8)
+    lathe("cornice", [(2.05, 7.5), (2.05, 8.2)], cream, 8, phase=phase)
+    around(lambda _: [box("merlon", (0.4, 0.65, 0.55), (1.75, 0, 8.2), cream)], 8, phase=phase)
+    lathe("spire", [(1.55, 8.05), (0.18, 12.3)], slate, 8, phase=phase)
+    lathe("spire_ring", [(1.1, 9.65), (1.1, 9.9)], gold, 8, phase=phase)
+    lathe("finial", [(0.25, 12.1), (0.12, 12.7), (0, 13.1)], gold, 6)
+
+
+def victoria_memorial():
+    """25m white Carrara marble Victoria Memorial with fountain water, sculpture wings, & Winged Victory."""
+    marble, granite, bronze, gold = (mat(k) for k in ("marble", "granite", "dark_bronze", "gold"))
+    water = mat("eye_glass", 0.18)
+    lathe("basin_outer", [(8.2, 0), (8.2, 0.55), (7.6, 0.65), (7.6, 0.95), (7.2, 0.95), (7.2, 0.52), (0, 0.52)], granite, 24)
+    lathe("basin_water", [(7.25, 0.45), (7.25, 0.68), (0, 0.68)], water, 24)
+    around(lambda _: [
+        box("basin_pier", (0.95, 0.95, 1.35), (7.95, 0, 0.12), granite),
+        sphere("basin_pier_orb", 0.32, (7.95, 0, 1.55), bronze, subdivisions=1),
+    ], 4, phase=math.pi / 4)
+    lathe("plinth_steps", [(6.4, 0.68), (6.4, 1.45), (5.5, 1.55), (5.5, 2.25), (4.6, 2.35), (4.6, 3.25)], marble, 16)
+
+    def wing(i):
+        parts = [
+            box("wing_plinth", (3.1, 2.3, 1.75), (4.3, 0, 3.05), marble),
+            box("wing_step", (3.3, 2.5, 0.35), (4.3, 0, 4.65), granite),
+            box("statue_base", (1.8, 1.7, 0.55), (4.6, 0, 4.95), bronze),
+            box("statue_torso", (1.05, 1.15, 1.45), (4.65, 0, 5.5), gold if i == 0 else bronze, taper=0.8),
+            box("statue_head", (0.45, 0.45, 0.48), (4.7, 0, 7.0), gold if i == 0 else bronze),
+        ]
+        for s in (-1, 1):
+            parts.append(box("cherub", (0.6, 0.55, 1.15), (4.5, s * 0.72, 5.2), bronze, taper=0.75))
+        if i == 0:
+            parts.append(box("throne_back", (0.7, 2.2, 3.2), (3.4, 0, 4.85), marble))
+            parts.append(uv_panel("throne_relief", 1.8, 2.4, "abbey_martyrs", glow=False, at=(3.78, 0, 5.5), depth=0.10))
+            parts.append(slab("throne_gable", triangle(1.2, 0, 1.1), 0.75, gold, (3.05, 0, 8.05)))
+        return parts
+
+    around(wing)
+
+    # Corner diagonal pilasters (phase = pi/4 clears all 4 cardinal sculpture wings with zero grazing!)
+    lathe("pylon_lo", [(3.5, 3.15), (3.25, 10.65)], marble, 8, phase=math.pi / 8)
+    around(lambda _: [box("pylon_pilaster", (0.45, 0.55, 7.2), (3.32, 0, 3.4), granite)], 4, phase=math.pi / 4)
+    lathe("frieze", [(3.55, 10.6), (3.55, 11.55)], bronze, 8, phase=math.pi / 8)
+    lathe("pylon_hi", [(2.8, 11.5), (2.3, 18.2)], marble, 8, phase=math.pi / 8)
+    around(lambda _: [
+        box("pylon_rib", (0.35, 0.45, 6.4), (2.52, 0, 11.7), granite),
+    ], 4, phase=math.pi / 4)
+    around(lambda _: [
+        uv_panel("pylon_relief", 2.2, 4.8, "abbey_martyrs", glow=False, at=(2.58, 0, 12.4), depth=0.12),
+    ], 4)
+    lathe("crown_cornice", [(2.78, 18.15), (2.78, 19.25), (1.75, 20.1)], gold, 8, phase=math.pi / 8)
+
+    sphere("victory_orb", 0.95, (0, 0, 20.6), gold, subdivisions=1)
+    box("victory_robe", (0.95, 1.05, 1.25), (0, 0, 21.35), gold, taper=0.75)
+    box("victory_torso", (0.68, 0.78, 1.15), (0, 0, 22.55), gold, taper=0.82)
+    box("victory_head", (0.42, 0.42, 0.46), (0, 0, 23.75), gold)
+    for s in (-1, 1):
+        beam("victory_wing_in", (-0.15, s * 0.3, 22.8), (-0.6, s * 1.15, 24.0), (0.75, 0.16), gold)
+        beam("victory_wing_out", (-0.6, s * 1.15, 24.0), (-0.95, s * 1.95, 25.0), (0.55, 0.14), gold)
+    beam("victory_palm", (0.35, 0.4, 23.2), (0.65, 0.55, 24.85), (0.18, 0.18), gold)
+
+
+def bfi_imax():
+    """Waterloo BFI IMAX drum-within-drum cinema: open ground colonnade, glass exoskeleton, Codex backlit posters & crown."""
+    glass = mat("imax_glass", 0.22)
+    white, deck, ink, steel = mat("white", 0.5), mat("deck"), mat("ink"), mat("steel_dark", 0.55)
+    granite = mat("granite")
+    red = mat("flag", 0.55)
+    marquee = material("imax_marquee", "#FFE89A", 0.45, emission="#FFD25A", strength=1.25)
+    posters = ("poster_taxi", "poster_space", "poster_dino", "poster_spy")
+
+    # 1. Plinth & open ground colonnade (strict Z staggering so no coplanar disc overlap)
+    lathe("plinth", [(21.0, 0.0), (21.0, 0.35)], granite, 24)
+    lathe("foyer_core", [(16.2, 0.30), (16.2, 5.0)], ink, 24)
+    lathe("foyer_glass", [(16.5, 0.55), (16.5, 4.75)], glass, 24)
+    around(lambda _: [box("foyer_glow", (0.24, 1.9, 2.2), (16.64, 0, 1.2), marquee)], 12)
+    around(lambda _: [cylinder("arcade_col", 0.38, 4.42, (19.6, 0, 0.50), white, segments=8)], 24)
+    lathe("soffit_ring", [(16.4, 4.70), (20.1, 4.70), (20.1, 5.15), (16.4, 5.15)], white, 24)
+
+    for sx in (-1, 1):
+        rot = R(0 if sx > 0 else math.pi, "Z")
+        place([
+            box("vestibule", (3.6, 8.8, 3.92), (18.0, 0, 0.36), glass),
+            box("vestibule_frame", (3.8, 9.1, 0.3), (18.0, 0, 4.18), white),
+            box("canopy_roof", (4.2, 10.6, 0.40), (19.6, 0, 4.36), white),
+            box("canopy_fascia", (0.28, 10.2, 0.58), (21.65, 0, 4.28), red),
+            box("canopy_sign", (0.20, 5.6, 0.36), (21.90, 0, 4.40), marquee),
+            beam("canopy_tie_l", (19.5, -4.4, 7.2), (21.4, -4.4, 4.76), (0.2, 0.2), white),
+            beam("canopy_tie_r", (19.5, 4.4, 7.2), (21.4, 4.4, 4.76), (0.2, 0.2), white),
+        ], rot)
+
+    # 2. Glass & steel exoskeleton drum (z = 5.1..21.6)
+    lathe("inner_auditorium", [(17.6, 4.9), (17.6, 21.5)], steel, 24)
+    lathe("glass_drum", [(19.3, 5.1), (19.3, 21.6)], glass, 24)
+    around(lambda _: [box("mullion", (0.55, 0.34, 16.5), (19.55, 0, 5.1), white)], 24)
+    for z in (5.35, 12.2, 16.0, 21.2):
+        lathe("transom_ring", [(19.75, z), (19.75, z + 0.32), (19.32, z + 0.32), (19.32, z)], white, 24)
+
+    r_brace = 19.68
+    for k in (0, 6, 12, 18):
+        a0, a1 = k * TAU / 24, (k + 1) * TAU / 24
+        p0, p1 = (r_brace * math.cos(a0), r_brace * math.sin(a0)), (r_brace * math.cos(a1), r_brace * math.sin(a1))
+        for z0, z1 in ((5.55, 8.5), (16.2, 21.1)):
+            strut("x_brace_a", (*p0, z0), (*p1, z1), 0.11, white, segments=6)
+            strut("x_brace_b", (*p1, z0), (*p0, z1), 0.11, white, segments=6)
+
+    # 3. 12 backlit Codex-illustrated cinema poster lightboxes + maintenance catwalk
+    lathe("catwalk_deck", [(19.7, 8.40), (20.45, 8.40), (20.45, 8.72), (19.7, 8.72)], steel, 24)
+    lathe("catwalk_rail", [(20.38, 9.58), (20.48, 9.58), (20.48, 9.72), (20.38, 9.72)], white, 24)
+    for k in range(12):
+        ang = (k * 2 + 0.5) * TAU / 24
+        tile = posters[k % len(posters)]
+        place([
+            box("poster_frame", (0.26, 4.15, 6.45), (19.78, 0, 9.12), ink),
+            uv_panel("poster_art", 3.65, 5.75, tile, glow=True, at=(20.02, 0, 9.38), depth=0.14),
+            box("poster_glow_top", (0.24, 4.15, 0.24), (19.86, 0, 15.58), marquee),
+            box("poster_glow_bot", (0.24, 4.15, 0.22), (19.86, 0, 8.90), marquee),
+        ], R(ang, "Z"))
+
+    # 4. Ribbed roof overhang with recessed membrane deck & acoustic plant crown
+    around(lambda _: [beam("roof_rafter", (17.5, 0, 21.35), (21.65, 0, 22.15), (0.28, 0.36), white)], 24)
+    lathe("roof_soffit", [(21.75, 21.8), (21.75, 22.35), (17.5, 22.35), (17.5, 21.8)], steel, 24)
+    lathe(
+        "roof_fascia",
+        [(21.95, 22.35), (21.45, 23.55), (20.75, 23.55), (20.75, 22.90), (17.5, 22.90), (17.5, 22.35)],
+        white,
+        24,
+        closed=True,
+        caps=False,
+    )
+    lathe("roof_deck", [(20.78, 22.7), (20.78, 23.15), (0, 23.15)], ink, 24)
+    lathe("plant_drum", [(13.5, 23.0), (13.5, 26.1)], steel, 24)
+    around(lambda _: [box("plant_louvre", (0.28, 0.35, 2.3), (13.6, 0, 23.65), white)], 24)
+    lathe("plant_halo", [(13.85, 25.85), (13.85, 26.25)], marquee, 24)
+    lathe("plant_cap", [(14.1, 26.20), (13.6, 26.85), (0, 26.85)], white, 24)
+    around(lambda _: [box("roof_unit", (2.6, 2.2, 1.3), (6.5, 0, 26.80), deck)], 4, phase=math.pi / 4)
+
+
+def eros_fountain():
+    """Piccadilly Circus Shaftesbury Memorial Fountain (Eros) with bronze plaques & scalloped tazza."""
+    granite, bronze, dark = mat("granite"), mat("verdigris", 0.45), mat("dark_verdigris", 0.55)
+    water = mat("eye_glass", 0.18)
+    for r, z0, z1 in ((4.6, 0.0, 0.45), (4.1, 0.45, 0.9), (3.6, 0.9, 1.35), (3.1, 1.35, 1.8)):
+        lathe("step", [(r, z0), (r, z1 + 0.08)], granite, 8, phase=math.pi / 8)
+    lathe("basin", [(2.3, 1.78), (2.7, 2.75), (2.35, 2.88), (2.1, 2.55), (0, 2.55)], dark, 8, phase=math.pi / 8)
+    lathe("basin_water", [(2.12, 2.50), (2.12, 2.72), (0, 2.72)], water, 8, phase=math.pi / 8)
+    around(lambda _: [
+        beam("basin_scroll", (2.25, 0, 1.85), (2.75, 0, 2.68), (0.34, 0.38), bronze),
+        sphere("basin_boss", 0.22, (2.62, 0, 2.85), bronze, subdivisions=1),
+        uv_panel("basin_plaque", 1.25, 0.65, "bronze_inscription", glow=False, at=(2.35, 0, 1.98), depth=0.10),
+    ], 8, phase=math.pi / 8)
+    lathe("stem", [(1.32, 2.65), (0.82, 3.85), (1.18, 4.6), (0.68, 5.45)], bronze, 16, notch=0.9)
+    lathe("upper_bowl", [(0.75, 5.42), (1.82, 6.0), (1.98, 6.38), (1.25, 6.48), (0.55, 7.18)], bronze, 16, notch=0.92)
+    beam("eros_stand_leg", (0, 0, 7.12), (0.05, 0, 8.05), (0.24, 0.24), bronze)
+    beam("eros_back_leg", (0.05, 0, 7.95), (-0.7, 0, 7.52), (0.22, 0.22), bronze)
+    box("eros_torso", (0.46, 0.5, 0.85), (0.1, 0, 7.98), bronze, taper=0.8)
+    box("eros_head", (0.3, 0.3, 0.34), (0.16, 0, 8.80), bronze)
+    for s in (-1, 1):
+        beam("eros_wing_a", (-0.05, s * 0.2, 8.45), (-0.5, s * 0.5, 9.05), (0.42, 0.1), bronze)
+        beam("eros_wing_b", (-0.5, s * 0.5, 9.05), (-0.82, s * 0.78, 9.55), (0.34, 0.08), bronze)
+    beam("eros_bow_arm", (0.2, 0, 8.55), (0.98, 0, 8.8), (0.16, 0.16), bronze)
+    beam("eros_bow", (0.98, 0, 8.2), (0.98, 0, 9.38), (0.12, 0.12), dark)
+
+
+def chinatown_gate():
+    """Ornate red-and-gold Chinese Paifang ceremonial arch spanning the street.
+
+    Inner clear span |Y| >= 4.2m (8.4m clear width) and arch clearance Z >= 5.0m.
+    """
+    red, jade, gold, granite = mat("chinese_red", 0.55), mat("jade_tile", 0.5), mat("gold"), mat("granite")
+    lantern = material("lantern_red", "#FF4229", 0.4, emission="#FF5E3A", strength=1.3)
+    for sy in (-1, 1):
+        for py, r in ((4.55, 0.34), (5.35, 0.28)):
+            box("col_base", (1.35, 0.72, 0.60), (0, sy * py, 0), granite)
+            box("col_drum", (0.95, 0.72, 0.45), (0, sy * py, 0.50), granite, taper=0.82)
+            cylinder("col_shaft", r, 6.0, (0, sy * py, 0.85), red, segments=10)
+            cylinder("col_collar", r * 1.25, 0.36, (0, sy * py, 6.22), gold, segments=10)
+        box("lion_plinth", (0.85, 0.72, 0.7), (1.28, sy * 4.55, 0.08), granite)
+        box("lion_statue", (0.55, 0.48, 0.65), (1.28, sy * 4.55, 0.75), gold, taper=0.72)
+        box("side_beam", (0.98, 1.4, 0.55), (0, sy * 4.95, 5.95), red)
+        box("side_banner", (0.16, 0.65, 2.2), (0, sy * 4.95, 3.56), red)
+        box("side_banner_trim", (0.28, 0.78, 0.22), (0, sy * 4.95, 3.36), gold)
+        box("side_roof", (2.2, 2.4, 0.65), (0, sy * 5.15, 6.55), jade, taper=0.72)
+        box("side_ridge", (0.35, 2.3, 0.26), (0, sy * 5.15, 7.12), gold)
+        for sx in (-1, 1):
+            beam("side_horn", (sx * 0.9, sy * 6.0, 6.8), (sx * 1.25, sy * 6.35, 7.25), (0.22, 0.22), gold)
+
+    # Strictly staggered crossbeams, painted Paifang frieze panels, & glowing imperial plaque on both faces
+    box("lintel_lo", (0.82, 9.6, 0.66), (0, 0, 5.60), red)
+    box("lintel_hi", (0.90, 10.2, 0.62), (0, 0, 6.65), red)
+    for sx in (-1, 1):
+        rot = R(0 if sx > 0 else math.pi, "Z")
+        place([
+            uv_panel("beam_art_hi_l", 2.0, 0.46, "chinatown_beam", glow=False, at=(0.48, -2.85, 6.73), depth=0.10),
+            uv_panel("beam_art_hi_r", 2.0, 0.46, "chinatown_beam", glow=False, at=(0.48, 2.85, 6.73), depth=0.10),
+            uv_panel("beam_art_lo_l", 2.3, 0.50, "chinatown_beam", glow=False, at=(0.43, -3.00, 5.68), depth=0.10),
+            uv_panel("beam_art_lo_r", 2.3, 0.50, "chinatown_beam", glow=False, at=(0.43, 3.00, 5.68), depth=0.10),
+            uv_panel("plaque_art", 3.0, 0.88, "chinatown_plaque", glow=True, at=(0.64, 0, 6.12), depth=0.12),
+        ], rot)
+    for y in (-3.6, -2.4, 2.4, 3.6):
+        box("dougong", (1.16, 0.38, 0.42), (0, y, 6.26), gold)
+    box("plaque", (1.10, 3.45, 1.04), (0, 0, 6.04), gold)
+
+    # Multi-tiered jade roofs clearly overlapped vertically so zero coplanar seam
+    box("mid_roof_lo", (2.6, 10.6, 0.72), (0, 0, 7.42), jade, taper=0.75)
+    box("mid_roof_ridge", (0.4, 10.4, 0.30), (0, 0, 8.08), gold)
+    box("top_neck", (1.1, 5.4, 0.92), (0, 0, 7.82), red)
+    for y in (-2.0, -1.0, 0.0, 1.0, 2.0):
+        box("top_dougong", (1.35, 0.34, 0.32), (0, y, 8.70), gold)
+    box("top_roof", (2.7, 6.6, 0.90), (0, 0, 8.95), jade, taper=0.65)
+    box("top_ridge", (0.42, 6.4, 0.34), (0, 0, 9.65), gold)
+    for sy in (-1, 1):
+        box("ridge_finial", (0.45, 0.55, 0.65), (0, sy * 3.1, 9.85), gold, taper=0.5)
+        for sx in (-1, 1):
+            beam("top_horn", (sx * 0.9, sy * 2.9, 9.2), (sx * 1.35, sy * 3.4, 9.8), (0.22, 0.22), gold)
+
+    for y in (-3.0, -1.5, 0.0, 1.5, 3.0):
+        beam("lantern_cord", (0, y, 5.65), (0, y, 5.42), (0.06, 0.06), gold)
+        sphere("lantern", 0.26, (0, y, 5.22), lantern, subdivisions=1, squash=1.15)
+
+
+def horse_guards_cupola():
+    """Palladian central Horse Guards arch pavilion + iconic clock turret cupola.
+
+    Clear drive-through tunnel |Y| <= 3.8m (7.6m wide), height Z = 0..5.6m along X.
+    """
+    stone, accent, slate, lead, gold, ink = (mat(k) for k in ("portland", "pale_granite", "slate", "lead", "gold", "ink"))
+    glass = mat("glass_arched")
+    for sy in (-1, 1):
+        box("pier_block", (12.0, 5.2, 18.2), (0, sy * 6.4, 1.0), stone)
+        box("pier_plinth", (12.2, 5.5, 1.25), (0, sy * 6.4, 0), accent)
+        for sx in (-1, 1):
+            for z in range(2, 18, 2):
+                box("quoin", (0.55, 0.65, 1.0), (sx * 5.9, sy * 8.9, z), accent)
+            rot = R(0 if sx > 0 else math.pi, "Z")
+            place([
+                # Pedestrian arch above plinth step or proudly outside pier face (zero X=6.20 coplanarity!)
+                slab("ped_arch", round_arch(2.2, 4.2), 0.22, ink, (6.16, sy * 6.4 * sx, 0.14)),
+                slab("pier_win_lo", round_arch(1.6, 3.2), 0.20, glass, (5.98, sy * 6.4 * sx, 7.2)),
+                slab("pier_win_hi", round_arch(1.5, 2.8), 0.20, glass, (5.98, sy * 6.4 * sx, 13.0)),
+            ], rot)
+    for z in (6.4, 12.2):
+        box("pavilion_band", (12.6, 18.2, 0.35), (0, 0, z), accent)
+    box("tunnel_ceiling", (11.7, 7.8, 0.45), (0, 0, 5.55), ink)
+    box("center_upper", (12.0, 7.6, 13.3), (0, 0, 5.9), stone)
+    box("pavilion_cornice", (12.4, 18.4, 0.72), (0, 0, 18.9), accent)
+    box("pavilion_roof", (11.6, 17.6, 2.25), (0, 0, 19.45), slate, taper=0.82)
+    for sx in (-1, 1):
+        rot = R(0 if sx > 0 else math.pi, "Z")
+        ox_k = sx * 6.28
+        for sy in (-1, 1):
+            box("arch_jamb", (0.35, 0.55, 4.40), (ox_k, sy * 3.85, 1.25), accent)
+        box("arch_lintel", (0.35, 8.2, 0.65), (ox_k, 0, 5.65), accent)
+        box("arch_keystone", (0.45, 0.9, 1.15), (ox_k, 0, 5.45), accent, taper=0.8)
+        place([
+            slab("center_win", round_arch(1.9, 3.6), 0.20, glass, (5.98, 0, 7.6)),
+            slab("center_win_l", rect(0.85, 2.2), 0.16, glass, (5.98, -1.65, 7.6)),
+            slab("center_win_r", rect(0.85, 2.2), 0.16, glass, (5.98, 1.65, 7.6)),
+            slab("center_win_hi", round_arch(1.5, 2.6), 0.20, glass, (5.98, 0, 13.4)),
+            slab("pediment", triangle(5.8, 19.55, 22.3), 0.72, stone, (5.65, 0, 0)),
+            uv_triangle("ped_tympanum", 4.6, 19.85, 21.8, "pediment_relief", glow=False, at=(6.32, 0, 0), depth=0.16),
+        ], rot)
+        for sy in (-1, 1):
+            beam("ped_raking", (sx * 6.46, sy * 5.9, 19.55), (sx * 6.46, 0, 22.45), (0.38, 0.32), accent, up=(1, 0, 0))
+    box("clock_base", (5.6, 5.6, 4.7), (0, 0, 20.3), stone)
+    box("clock_cornice", (6.1, 6.1, 0.6), (0, 0, 24.8), accent)
+    around(lambda _: [box("clock_baluster", (0.28, 0.28, 0.75), (2.75, y, 25.32), accent) for y in (-2.4, -1.2, 0, 1.2, 2.4)])
+    around(lambda _: [
+        uv_disc("clock_face", 1.32, "georgian_clock", glow=False, segments=16, at=(2.84, 0, 22.8), depth=0.12),
+        cylinder("clock_boss", 0.14, 0.18, (2.88, 0, 22.8), gold, segments=8, axis="X"),
+        beam("hand", (3.02, 0, 22.7), (3.02, 0.15, 23.65), (0.14, 0.08), gold, up=(1, 0, 0)),
+        beam("hand", (3.12, -0.05, 22.8), (3.12, -0.65, 22.5), (0.16, 0.08), gold, up=(1, 0, 0)),
+    ], 2)
+    lathe("cupola_core", [(1.45, 25.3), (1.45, 28.4)], ink, 8, phase=math.pi / 8)
+    around(lambda _: [box("cupola_col", (0.45, 0.45, 3.2), (2.05, 0, 25.3), stone)], 8, phase=math.pi / 8)
+    lathe("cupola_cornice", [(2.35, 28.25), (2.35, 28.85)], accent, 8, phase=math.pi / 8)
+    lathe("cupola_dome", [(2.15, 28.8), (1.8, 30.2), (0.85, 31.3), (0.25, 32.1), (0, 32.5)], lead, 8, phase=math.pi / 8)
+    lathe("cupola_vane", [(0.14, 32.4), (0, 33.6)], gold, 6)
 
 
 MODELS = [
@@ -938,15 +1690,32 @@ MODELS = [
     (fountain, (19, 8.5, 4.2)),
     (abbey_west_front, (125, 50, 32)),
     (gallery_portico, (80, 30, 12)),
-    (st_martin_steeple, (100, 40, 26)),
+    (st_martin_steeple, (105, 42, 24)),
     (cleopatras_needle, (50, 18, 11)),
     (victoria_tower, (190, 80, 52)),
-    (palace_spire, (60, 25, 15)),
+    (palace_spire, (115, 46, 30)),
     (palace_pinnacle, (11, 5, 2.4)),
+    (palace_turret, (26, 11, 6.5)),
+    (victoria_memorial, (52, 20, 12)),
+    (bfi_imax, (82, 32, 13)),
+    (eros_fountain, (22, 9, 4.8)),
+    (chinatown_gate, (26, 10, 5.2)),
+    (horse_guards_cupola, (56, 22, 14)),
 ]
 
 
+def ensure_uvs():
+    for obj in bpy.context.scene.objects:
+        if obj.type != "MESH":
+            continue
+        if not obj.data.uv_layers:
+            obj.data.uv_layers.new(name="UVMap")
+        else:
+            obj.data.uv_layers[0].name = "UVMap"
+
+
 def finish(name):
+    ensure_uvs()
     if name == "london_eye":
         return
     join(name, [o for o in bpy.context.scene.objects if o.type == "MESH"])
@@ -957,7 +1726,7 @@ def eye_preview():
     for k in range(32):
         a = k * TAU / 32
         copy = capsule.copy()
-        copy.location = (0, 66 * math.sin(a), 69 + 66 * math.cos(a))
+        copy.location = (0, 62.2 * math.sin(a), 69 + 62.2 * math.cos(a))
         bpy.context.scene.collection.objects.link(copy)
 
 
@@ -988,12 +1757,13 @@ def main():
         reset()
         build()
         finish(name)
-        export(name)
+        export(name, keep_uvs=(name != "fountain"))
         print(f"[landmarks] {name}: {triangles()} tris")
         if name == "london_eye":
             pod = triangles([bpy.data.objects["eye_capsule"]])
             print(f"[landmarks] london_eye with 32 capsules: {triangles() + 31 * pod} tris")
         if shots:
+            attach_atlas_preview_image()
             if name == "london_eye":
                 eye_preview()
             base = os.path.join(shots, f"lm-{name}")

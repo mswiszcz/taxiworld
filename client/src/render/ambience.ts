@@ -1,5 +1,6 @@
 import {
   BatchedMesh,
+  BoxGeometry,
   Color,
   ConeGeometry,
   CylinderGeometry,
@@ -50,35 +51,89 @@ const FAR_LANDMARKS: readonly { at: LatLon; build: () => BufferGeometry }[] = [
   { at: { lat: 51.5138, lon: -0.0984 }, build: dome },
   { at: { lat: 51.5045, lon: -0.0865 }, build: shard },
   { at: { lat: 51.5215, lon: -0.1389 }, build: mast },
+  { at: { lat: 51.5145, lon: -0.0803 }, build: gherkin },
+  { at: { lat: 51.5113, lon: -0.0836 }, build: walkieTalkie },
+  { at: { lat: 51.5139, lon: -0.082 }, build: cheesegrater },
 ];
 
-function dome(): BufferGeometry {
-  const parts = [
-    new CylinderGeometry(34, 38, 40, 10),
-    new CylinderGeometry(20, 20, 22, 10).translate(0, 31, 0),
-    new SphereGeometry(21, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 42, 0),
-    new CylinderGeometry(3, 4, 18, 6).translate(0, 69, 0),
-  ];
-  return mergeGeometries(
-    parts.map((part) => part.toNonIndexed().deleteAttribute("uv")),
-    false,
-  )!.translate(0, 20, 0);
-}
-
-function shard(): BufferGeometry {
-  return new ConeGeometry(30, 310, 4).toNonIndexed().deleteAttribute("uv").translate(0, 155, 0);
-}
-
-function mast(): BufferGeometry {
-  const parts = [
-    new CylinderGeometry(9, 11, 150, 8).translate(0, 75, 0),
-    new CylinderGeometry(14, 14, 18, 8).translate(0, 140, 0),
-    new CylinderGeometry(3, 5, 40, 6).translate(0, 168, 0),
-  ];
+function mergeBackdrop(parts: BufferGeometry[]): BufferGeometry {
   return mergeGeometries(
     parts.map((part) => part.toNonIndexed().deleteAttribute("uv")),
     false,
   )!;
+}
+
+function dome(): BufferGeometry {
+  const parts = [
+    new BoxGeometry(88, 42, 42).translate(0, 21, 0),
+    new CylinderGeometry(30, 34, 40, 10).translate(0, 20, 0),
+    new CylinderGeometry(20, 22, 24, 12).translate(0, 52, 0),
+    new SphereGeometry(20, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 64, 0),
+    new CylinderGeometry(3, 5, 18, 6).translate(0, 91, 0),
+    // Twin Baroque West Towers flanking the nave
+    new BoxGeometry(14, 62, 14).translate(-34, 31, 12),
+    new CylinderGeometry(5, 7, 18, 8).translate(-34, 71, 12),
+    new BoxGeometry(14, 62, 14).translate(34, 31, 12),
+    new CylinderGeometry(5, 7, 18, 8).translate(34, 71, 12),
+  ];
+  return mergeBackdrop(parts);
+}
+
+function shard(): BufferGeometry {
+  // Five overlapping vertical glass shards terminating at staggered jagged heights
+  const parts = [
+    new ConeGeometry(26, 278, 4).translate(-8, 139, 4),
+    new ConeGeometry(22, 294, 4).translate(7, 147, -5),
+    new ConeGeometry(18, 310, 4).translate(0, 155, 0),
+    new ConeGeometry(16, 286, 4).translate(-4, 143, -8),
+    new ConeGeometry(14, 298, 4).translate(5, 149, 6),
+  ];
+  return mergeBackdrop(parts);
+}
+
+function mast(): BufferGeometry {
+  const parts = [
+    new CylinderGeometry(8, 10, 154, 8).translate(0, 77, 0),
+    // Stacked microwave aerial gallery rings
+    new CylinderGeometry(12, 12, 6, 10).translate(0, 105, 0),
+    new CylinderGeometry(13, 13, 6, 10).translate(0, 114, 0),
+    new CylinderGeometry(13, 13, 6, 10).translate(0, 123, 0),
+    new CylinderGeometry(12, 12, 6, 10).translate(0, 132, 0),
+    // Flared glazed observation drum & needle radio mast
+    new CylinderGeometry(16, 12, 18, 10).translate(0, 147, 0),
+    new CylinderGeometry(2.5, 4.5, 42, 6).translate(0, 177, 0),
+  ];
+  return mergeBackdrop(parts);
+}
+
+function gherkin(): BufferGeometry {
+  const parts = [
+    new CylinderGeometry(22, 17, 45, 12).translate(0, 22.5, 0),
+    new CylinderGeometry(24, 22, 50, 12).translate(0, 70, 0),
+    new CylinderGeometry(20, 24, 45, 12).translate(0, 117.5, 0),
+    new CylinderGeometry(12, 20, 28, 12).translate(0, 154, 0),
+    new SphereGeometry(12, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 168, 0),
+  ];
+  return mergeBackdrop(parts);
+}
+
+function walkieTalkie(): BufferGeometry {
+  const parts = [
+    new BoxGeometry(30, 60, 24).translate(0, 30, 0),
+    new BoxGeometry(38, 60, 30).translate(0, 90, 0),
+    new BoxGeometry(44, 42, 34).translate(0, 141, 0),
+  ];
+  return mergeBackdrop(parts);
+}
+
+function cheesegrater(): BufferGeometry {
+  const parts = [
+    new BoxGeometry(38, 70, 34).translate(0, 35, 0),
+    new BoxGeometry(32, 75, 28).translate(0, 107.5, -3),
+    new BoxGeometry(24, 65, 22).translate(0, 177.5, -6),
+    new BoxGeometry(16, 30, 16).translate(0, 225, -9),
+  ];
+  return mergeBackdrop(parts);
 }
 
 interface Boat {

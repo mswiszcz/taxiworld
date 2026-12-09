@@ -33,6 +33,15 @@ describe("loadCityAssets", () => {
       );
       expect(assets.facadeMaps.name).toBe("/textures/facade/maps-256.ktx2");
     });
+
+    it("loads the landmark atlas at the prop atlas size", async () => {
+      const assets = await loadCityAssets(
+        selectQuality({ coarsePointer: true, memoryGb: 8, cores: 8 }),
+        Infinity,
+      );
+      expect(vi.mocked(loadKtx2)).toHaveBeenCalledWith("/textures/landmarks_atlas-512.ktx2");
+      expect(assets.landmarkAtlas.name).toBe("/textures/landmarks_atlas-512.ktx2");
+    });
   });
 
   describe("with the low profile", () => {

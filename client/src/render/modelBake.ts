@@ -13,6 +13,8 @@ import { bakedAo, bakedTintMask } from "./vertexAo.ts";
 export interface BakedModel {
   solid: BufferGeometry | undefined;
   glow: BufferGeometry | undefined;
+  atlas?: BufferGeometry | undefined;
+  atlasGlow?: BufferGeometry | undefined;
 }
 
 const GLOW_THRESHOLD = 0.05;
@@ -31,11 +33,12 @@ export interface BakeOptions {
   local?: boolean;
   glowSplit?: boolean;
   surfaceOf?: (material: string) => number;
+  atlasOf?: (material: string) => "solid" | "glow" | undefined;
 }
 
 export function bakeModel(
   root: Object3D,
-  { local = false, glowSplit = true, surfaceOf }: BakeOptions = {},
+  { local = false, glowSplit = true, surfaceOf, atlasOf }: BakeOptions = {},
 ): BakedModel {
   const source = local ? root.clone() : root;
   if (local) {
@@ -47,6 +50,8 @@ export function bakeModel(
   source.updateMatrixWorld(true);
   const solid: BufferGeometry[] = [];
   const glow: BufferGeometry[] = [];
+  const atlasParts: BufferGeometry[] = [];
+  const atlasGlowParts: BufferGeometry[] = [];
   const color = new Color();
   source.traverse((object) => {
     if (!(object instanceof Mesh)) return;
@@ -62,7 +67,19 @@ export function bakeModel(
     geometry.setAttribute("ao", ao);
     geometry.setAttribute("tintMask", tintMask);
     geometry.applyMatrix4(object.matrixWorld);
+    const atlasKind = atlasOf?.(material.name);
+    if (atlasKind) {
+      if (!geometry.getAttribute("uv")) {
+        const uv = new Float32Array(geometry.getAttribute("position").count * 2);
+        geometry.setAttribute("uv", new BufferAttribute(uv, 2));
+      }
+      const colors = new Float32Array(geometry.getAttribute("position").count * 3).fill(1);
+      geometry.setAttribute("color", new BufferAttribute(colors, 3));
+      (atlasKind === "glow" ? atlasGlowParts : atlasParts).push(geometry);
+      return;
+    }
     const lit = glowSplit && glowing(material);
+    if (surfaceOf && !lit) geometry.deleteAttribute("uv");
     color.copy(material.color);
     if (!glowSplit && glowing(material)) {
       color.lerp(material.emissive, 0.5).multiplyScalar(1 + material.emissiveIntensity * 0.25);
@@ -76,7 +93,12 @@ export function bakeModel(
     }
     (lit ? glow : solid).push(geometry);
   });
-  return { solid: merge(solid), glow: merge(glow) };
+  const result: BakedModel = { solid: merge(solid), glow: merge(glow) };
+  if (atlasOf) {
+    result.atlas = merge(atlasParts);
+    result.atlasGlow = merge(atlasGlowParts);
+  }
+  return result;
 }
 
 function merge(parts: BufferGeometry[]): BufferGeometry | undefined {

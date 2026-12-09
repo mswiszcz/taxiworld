@@ -67,6 +67,7 @@ import {
   type BakedModel,
 } from "./modelBake.ts";
 import { loadDecalAtlas } from "./decalAtlas.ts";
+import { loadLandmarkAtlas } from "./landmarkAtlas.ts";
 import { figureGeometry } from "./models/people.ts";
 import { loadPackAtlas } from "./packAtlas.ts";
 import { PACK_PROP_MODELS, loadPropAtlas } from "./propAtlas.ts";
@@ -123,6 +124,7 @@ export const CITY_MODELS: readonly string[] = [
   ...landmarkModelNames(LONDON_LANDMARKS),
   "fountain",
   "palace_pinnacle",
+  "palace_turret",
   ...WATERFRONT_MODELS,
   ...TRIM_PIECES,
   ...SCHOOL_MODELS,
@@ -136,6 +138,7 @@ export interface CityViewOptions {
 export interface CityAssets {
   models: ReadonlyMap<string, Object3D>;
   propAtlas: Texture;
+  landmarkAtlas: Texture;
   packAtlas: Texture;
   decalAtlas: Texture;
   facadeMaps: Texture;
@@ -156,6 +159,7 @@ export async function loadCityAssets(
   const [
     entries,
     propAtlas,
+    landmarkAtlas,
     packAtlas,
     decalAtlas,
     facadeMaps,
@@ -168,6 +172,7 @@ export async function loadCityAssets(
   ] = await Promise.all([
     Promise.all(modelList.map(async (name) => [name, await loadModel(name)] as const)),
     loadPropAtlas(quality),
+    loadLandmarkAtlas(quality),
     loadPackAtlas("props", quality),
     loadDecalAtlas(quality),
     loadFacadeMaps(quality, maxTextureSize),
@@ -181,6 +186,7 @@ export async function loadCityAssets(
   return {
     models: new Map(entries),
     propAtlas,
+    landmarkAtlas,
     packAtlas,
     decalAtlas,
     facadeMaps,
@@ -274,6 +280,7 @@ export class CityView {
     {
       models,
       propAtlas,
+      landmarkAtlas,
       packAtlas,
       decalAtlas,
       facadeMaps,
@@ -352,6 +359,7 @@ export class CityView {
         atlas,
         facadeMaps,
         propAtlas,
+        landmarkAtlas,
         wallSurfaces,
         roofSurfaces,
         groundSurfaces,
@@ -674,7 +682,11 @@ export class CityView {
       buildingMaterial,
       false,
       settings.detail.roofDetail,
-      { ownsGeometries: ownsAssets },
+      {
+        ownsGeometries: ownsAssets,
+        atlas: landmarkAtlas,
+        onMaterial: (material) => this.staticShadow.apply(material),
+      },
     );
     this.root.add(this.landmarks.root);
     this.staticCasters.add(this.landmarks.root);

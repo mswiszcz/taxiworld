@@ -8,7 +8,9 @@ const MATERIAL_SURFACE: Readonly<Record<string, WallSurface>> = {
   granite: WALL_SURFACE.stone,
   pale_granite: WALL_SURFACE.stone,
   pink_granite: WALL_SURFACE.stone,
+  marble: WALL_SURFACE.stone,
   slate: WALL_SURFACE.slate,
+  jade_tile: WALL_SURFACE.slate,
   lead: WALL_SURFACE.zinc,
 };
 

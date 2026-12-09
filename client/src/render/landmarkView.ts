@@ -10,6 +10,7 @@ import {
   type BufferGeometry,
   type Material,
   type Object3D,
+  type Texture,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { throughRiver, type CityData } from "@taxiworld/shared";
@@ -23,20 +24,25 @@ import { waterNoiseTexture } from "./toonWater.ts";
 
 const EYE = "london_eye";
 const EYE_CAPSULES = 32;
-const EYE_POD_RADIUS = 64;
-const EYE_POD_DROP = 1.75;
+const EYE_POD_RADIUS = 62.2;
+const EYE_POD_DROP = 0;
 const EYE_TURN_SECONDS = 240;
 const PINNACLE_SPACING = { dense: 4, sparse: 9 };
 const PINNACLE_SHAPE = new Vector3(1, 1.15, 1);
-const TURRET_SHAPE = PINNACLE_SHAPE.clone().multiplyScalar(2.2);
 const TURRET_SPACING = 35;
 const UP = new Vector3(0, 1, 0);
 const UNIT = new Vector3(1, 1, 1);
 
 type Models = ReadonlyMap<string, Object3D>;
 
+function landmarkAtlasOf(material: string): "solid" | "glow" | undefined {
+  if (material === "lm_atlas") return "solid";
+  if (material === "lm_atlas_glow") return "glow";
+  return undefined;
+}
+
 function dressed(model: Object3D): BakedModel {
-  const baked = bakeModel(model, { surfaceOf: landmarkSurface });
+  const baked = bakeModel(model, { surfaceOf: landmarkSurface, atlasOf: landmarkAtlasOf });
   if (baked.solid) dressLandmark(baked.solid);
   return baked;
 }
@@ -73,6 +79,8 @@ interface CachedEye {
 interface BuiltLandmarks {
   solid: BufferGeometry | undefined;
   glow: BufferGeometry | undefined;
+  atlas: BufferGeometry | undefined;
+  atlasGlow: BufferGeometry | undefined;
   fountainWater: BufferGeometry | undefined;
   eye: CachedEye | undefined;
 }
@@ -119,6 +127,8 @@ function buildLandmarks(
 ): BuiltLandmarks {
   const solid: BufferGeometry[] = [];
   const glow: BufferGeometry[] = [];
+  const atlasParts: BufferGeometry[] = [];
+  const atlasGlowParts: BufferGeometry[] = [];
   const fountainWaterParts: BufferGeometry[] = [];
   const cache = new Map<string, BakedModel>();
   const collect = (
@@ -139,6 +149,8 @@ function buildLandmarks(
     }
     if (baked.solid) solid.push(placed(baked.solid, x, base, y, heading, scale));
     if (baked.glow) glowTarget.push(placed(baked.glow, x, base, y, heading, scale));
+    if (baked.atlas) atlasParts.push(placed(baked.atlas, x, base, y, heading, scale));
+    if (baked.atlasGlow) atlasGlowParts.push(placed(baked.atlasGlow, x, base, y, heading, scale));
   };
 
   let eye: CachedEye | undefined;
@@ -185,7 +197,7 @@ function buildLandmarks(
     }
     if (restyle.turrets) {
       for (const [x, y] of riverFront(building.footprint, river, TURRET_SPACING)) {
-        collect("palace_pinnacle", x, top, y, 0, TURRET_SHAPE);
+        collect("palace_turret", x, top, y, 0, UNIT);
       }
     }
   }
@@ -199,6 +211,8 @@ function buildLandmarks(
   for (const baked of cache.values()) {
     baked.solid?.dispose();
     baked.glow?.dispose();
+    baked.atlas?.dispose();
+    baked.atlasGlow?.dispose();
   }
 
   const mergeParts = (parts: BufferGeometry[]): BufferGeometry | undefined => {
@@ -213,6 +227,8 @@ function buildLandmarks(
   return {
     solid: mergeParts(solid),
     glow: mergeParts(glow),
+    atlas: mergeParts(atlasParts),
+    atlasGlow: mergeParts(atlasGlowParts),
     fountainWater: mergeParts(fountainWaterParts),
     eye,
   };
@@ -257,7 +273,15 @@ export class LandmarkView {
     wallMaterial: Material,
     shadows: boolean,
     densePinnacles: boolean,
-    { ownsGeometries = true }: { ownsGeometries?: boolean } = {},
+    {
+      ownsGeometries = true,
+      atlas,
+      onMaterial,
+    }: {
+      ownsGeometries?: boolean;
+      atlas?: Texture;
+      onMaterial?: (material: MeshStandardMaterial) => void;
+    } = {},
   ) {
     let built = ownsGeometries
       ? undefined
@@ -285,6 +309,33 @@ export class LandmarkView {
       mesh.matrixAutoUpdate = false;
       this.root.add(mesh);
       if (ownsGeometries) this.owned.push(built.solid);
+    }
+    if (built.atlas && atlas) {
+      const atlasMaterial = new MeshStandardMaterial({
+        map: atlas,
+        roughness: 0.78,
+        metalness: 0.05,
+      });
+      onMaterial?.(atlasMaterial);
+      const mesh = new Mesh(built.atlas, atlasMaterial);
+      mesh.castShadow = shadows;
+      mesh.receiveShadow = shadows;
+      mesh.matrixAutoUpdate = false;
+      this.root.add(mesh);
+      this.owned.push(atlasMaterial);
+      if (ownsGeometries) this.owned.push(built.atlas);
+    } else if (ownsGeometries && built.atlas) {
+      built.atlas.dispose();
+    }
+    if (built.atlasGlow && atlas) {
+      const atlasGlowMaterial = new MeshBasicMaterial({ map: atlas });
+      const mesh = new Mesh(built.atlasGlow, atlasGlowMaterial);
+      mesh.matrixAutoUpdate = false;
+      this.root.add(mesh);
+      this.owned.push(atlasGlowMaterial);
+      if (ownsGeometries) this.owned.push(built.atlasGlow);
+    } else if (ownsGeometries && built.atlasGlow) {
+      built.atlasGlow.dispose();
     }
     if (built.glow) {
       const glowMaterial = new MeshBasicMaterial({ vertexColors: true });
