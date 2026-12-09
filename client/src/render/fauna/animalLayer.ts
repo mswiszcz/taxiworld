@@ -50,9 +50,10 @@ vec3 animalKeyed(vec3 rest, vec3 keys) {
 `;
 
 const ANIMATE = /* glsl */ `
-vec3 transformed = animalKeyed(position, motion.xyz);
+vec3 animalRest = transformed;
+transformed = animalKeyed(animalRest, motion.xyz);
 if (motion.w > 0.0) {
-  transformed = mix(transformed, animalKeyed(position, pose.xyz), motion.w);
+  transformed = mix(transformed, animalKeyed(animalRest, pose.xyz), motion.w);
 }
 `;
 
@@ -74,17 +75,25 @@ export function animalMaterial(
     const tintExpr = material.map
       ? `instanceColor.rgb / ${ZONE_NEUTRAL.toFixed(4)}`
       : "instanceColor.rgb";
-    shader.uniforms.animalBones = { value: bonesTexture };
+    const pars = bonesTexture ? `attribute float tint;\n${SKIN_PARS}` : "attribute float tint;";
+    if (bonesTexture) {
+      shader.uniforms.animalBones = { value: bonesTexture };
+    }
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", `#include <common>\n${SKIN_PARS}`)
+      .replace("#include <common>", `#include <common>\n${pars}`)
       .replace(
         "#include <color_vertex>",
         ShaderChunk.color_vertex.replace(
           "vColor.rgb *= instanceColor.rgb;",
           `vColor.rgb *= mix(vec3(1.0), ${tintExpr}, tint);`,
         ),
-      )
-      .replace("#include <begin_vertex>", ANIMATE);
+      );
+    if (bonesTexture) {
+      shader.vertexShader = shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>\n${ANIMATE}`,
+      );
+    }
   };
   return material;
 }

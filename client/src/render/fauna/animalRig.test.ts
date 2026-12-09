@@ -1,5 +1,6 @@
-import { Quaternion, Vector3 } from "three";
+import { Quaternion, ShaderLib, Vector3, type WebGLProgramParametersWithUniforms } from "three";
 import { describe, expect, it } from "vitest";
+import { animalMaterial } from "./animalLayer.ts";
 import {
   ANIMAL_BONES,
   BONE,
@@ -214,5 +215,37 @@ describe("buildAnimalClipBank & pose invariants", () => {
       .normalize().y;
     expect(chestWorldZ).toBeGreaterThan(0.5);
     expect(riderWorldUpY).toBeGreaterThan(0.95);
+  });
+
+  it("declares all custom shader attributes/uniforms and preserves begin_vertex in animalMaterial", () => {
+    const bank = buildAnimalClipBank();
+    const material = animalMaterial(null, bank.texture);
+    try {
+      const shader = {
+        defines: {},
+        uniforms: {},
+        vertexShader: ShaderLib.standard.vertexShader,
+        fragmentShader: ShaderLib.standard.fragmentShader,
+      } as WebGLProgramParametersWithUniforms;
+      material.onBeforeCompile(shader, {} as never);
+
+      expect(shader.uniforms.animalBones?.value).toBe(bank.texture);
+      for (const decl of [
+        "attribute float tint;",
+        "attribute vec4 skin;",
+        "attribute vec4 motion;",
+        "attribute vec4 pose;",
+        "uniform highp sampler2D animalBones;",
+      ]) {
+        expect(shader.vertexShader).toContain(decl);
+      }
+      expect(shader.vertexShader).toContain("#include <begin_vertex>");
+      expect(shader.vertexShader.lastIndexOf("animalKeyed(")).toBeGreaterThan(
+        shader.vertexShader.indexOf("#include <begin_vertex>"),
+      );
+    } finally {
+      material.dispose();
+      bank.dispose();
+    }
   });
 });
