@@ -1,7 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Texture, Vector3 } from "three";
-import type { AdSlot } from "@taxiworld/shared";
+import {
+  DoubleSide,
+  InstancedMesh,
+  Matrix4,
+  MeshStandardMaterial,
+  Quaternion,
+  Texture,
+  Vector3,
+} from "three";
+import { AD_FACES, type AdSlot } from "@taxiworld/shared";
 import { AdView, type GroundHeight, type TextureLoad } from "./adView.ts";
+import { WALL_AD_OFFSET } from "./buildings/wallAds.ts";
 
 const slots: AdSlot[] = [
   { id: 1, kind: "billboard", position: [0, 0], heading: 0 },
@@ -107,6 +116,52 @@ describe("AdView", () => {
       expect(material.map).toBe(creative);
       expect(material.emissiveMap).toBe(creative);
       expect(material.version).toBe(version);
+    });
+
+    it("stands 3 cm out from the wall, renders double-sided, and frames top and bottom bars", () => {
+      const mount = wallMounts.get(3)!;
+      const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
+      const material = wallMaterial(view, "wall:");
+      expect(material.side).toBe(DoubleSide);
+
+      const wallMesh = view.group.getObjectByName("wall:") as InstancedMesh;
+      const faceMatrix = new Matrix4();
+      wallMesh.getMatrixAt(0, faceMatrix);
+      const facePos = new Vector3().setFromMatrixPosition(faceMatrix);
+      const across = facePos.x - mount.position[0];
+      expect(across).toBeCloseTo(WALL_AD_OFFSET + 0.03, 5);
+
+      const bars = view.group.getObjectByName("wall_bars") as InstancedMesh;
+      expect(bars.count).toBe(2);
+      const barMatrix = new Matrix4();
+      const pos = new Vector3();
+      const rot = new Quaternion();
+      const scale = new Vector3();
+      const edges = Array.from({ length: bars.count }, (_, index) => {
+        bars.getMatrixAt(index, barMatrix);
+        barMatrix.decompose(pos, rot, scale);
+        return {
+          width: scale.x,
+          top: pos.y + scale.y / 2,
+          bottom: pos.y - scale.y / 2,
+          minAcross: pos.x - mount.position[0] - scale.z / 2,
+          maxAcross: pos.x - mount.position[0] + scale.z / 2,
+        };
+      }).sort((a, b) => a.bottom - b.bottom);
+
+      expect(edges[0]!.top).toBeCloseTo(mount.bottom, 5);
+      expect(edges[1]!.bottom).toBeCloseTo(mount.bottom + AD_FACES.wall.height, 5);
+      for (const bar of edges) {
+        expect(bar.width).toBeGreaterThan(AD_FACES.wall.width);
+        expect(bar.minAcross).toBeLessThanOrEqual(0);
+        expect(bar.maxAcross).toBeGreaterThan(across);
+      }
+
+      view.setBroken(3, true);
+      for (let i = 0; i < bars.count; i++) {
+        bars.getMatrixAt(i, barMatrix);
+        expect(barMatrix.determinant()).not.toBe(0);
+      }
     });
   });
 

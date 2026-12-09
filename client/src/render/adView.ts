@@ -3,6 +3,7 @@ import {
   BufferGeometry,
   CylinderGeometry,
   DataTexture,
+  DoubleSide,
   Group,
   InstancedMesh,
   Material,
@@ -56,6 +57,8 @@ const PLACEHOLDER_COLOR = 0xf2e8cf;
 const WHITE = 0xffffff;
 const WALL_OFFSET = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
 const WALL_AD_FLOOR = 0.25;
+const WALL_AD_PUSH = 0.03;
+const WALL_BAR = { overhang: 0.24, height: 0.14, depth: 0.14, centre: 0.06 };
 const BUS_STOP_AD_FLOOR = 0.35;
 const BUS_STOP_POSTER = { width: 0.74, height: 1.12 };
 const BUS_STOP_BEZEL = {
@@ -205,9 +208,19 @@ function postPlan(
   ];
 }
 
-function wallPlan({ position, heading, bottom }: WallAdMount, face: AdFace): Matrix4[] {
+function wallPlan(
+  { position, heading, bottom }: WallAdMount,
+  face: AdFace,
+  bars: Matrix4[],
+): Matrix4[] {
   const y = bottom + face.height / 2;
-  return [place(offset(position, heading, WALL_AD_OFFSET, 0), y, heading, UNIT)];
+  const barSize = new Vector3(face.width + WALL_BAR.overhang, WALL_BAR.height, WALL_BAR.depth);
+  const barPos = offset(position, heading, WALL_BAR.centre, 0);
+  bars.push(
+    place(barPos, bottom - WALL_BAR.height / 2, heading, barSize),
+    place(barPos, bottom + face.height + WALL_BAR.height / 2, heading, barSize),
+  );
+  return [place(offset(position, heading, WALL_AD_OFFSET + WALL_AD_PUSH, 0), y, heading, UNIT)];
 }
 
 function instancedMesh(
@@ -261,11 +274,14 @@ export class AdView {
     this.billboards = billboards;
     this.castShadow = castShadow;
     const frames: Frames = { legs: [], panels: [], poles: [] };
+    const wallBars: Matrix4[] = [];
     for (const slot of slots) {
       const face = AD_FACES[slot.kind];
       if (slot.kind === "wall") {
         const mount = wallMounts?.get(slot.id);
-        if (mount) this.plans.set(slot.id, { kind: slot.kind, faces: wallPlan(mount, face) });
+        if (mount) {
+          this.plans.set(slot.id, { kind: slot.kind, faces: wallPlan(mount, face, wallBars) });
+        }
         continue;
       }
       const ground = groundHeight(slot.position[0], slot.position[1]);
@@ -280,7 +296,7 @@ export class AdView {
       post: this.own(new PlaneGeometry(AD_FACES.post.width, AD_FACES.post.height)),
       wall: this.own(new PlaneGeometry(AD_FACES.wall.width, AD_FACES.wall.height)),
     };
-    this.addFrames(frames);
+    this.addFrames(frames, wallBars);
     this.addBusStops(busStops);
     this.rebuildFaces();
   }
@@ -333,7 +349,7 @@ export class AdView {
     this.owned.length = 0;
   }
 
-  private addFrames(frames: Frames): void {
+  private addFrames(frames: Frames, wallBars: readonly Matrix4[]): void {
     const material = this.own(
       new MeshStandardMaterial({ color: FRAME_COLOR, roughness: 0.8, flatShading: true }),
     );
@@ -355,6 +371,9 @@ export class AdView {
       mesh.castShadow = this.castShadow;
       this.group.add(mesh);
       this.track(this.frameInstances, mesh, pieces);
+    }
+    if (wallBars.length > 0) {
+      this.group.add(instancedMesh(box, material, wallBars, "wall_bars"));
     }
   }
 
@@ -497,6 +516,7 @@ export class AdView {
         ...(kind === "wall"
           ? {
               ...WALL_OFFSET,
+              side: DoubleSide,
               map: blankTexture(),
               emissive: WHITE,
               emissiveMap: blankTexture(),
