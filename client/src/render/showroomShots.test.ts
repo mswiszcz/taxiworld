@@ -65,6 +65,8 @@ describe("markCab", () => {
     expect(cab.wheel.getCenter(new Vector3()).toArray().map(Math.round)).toEqual([2, 0, -1]);
     expect(cab.plate.max.x).toBeLessThan(-2.3);
     expect(cab.sign.min.y).toBeGreaterThan(1.45);
+    expect(cab.seat.z).toBeGreaterThan(0.3);
+    expect(Math.abs(cab.seat.x)).toBeLessThan(cab.halfLength);
   });
 
   describe("without marked parts", () => {
@@ -74,6 +76,7 @@ describe("markCab", () => {
       expect(cab.wheel.max.z).toBeLessThan(0);
       expect(cab.plate.min.x).toBe(-2.5);
       expect(cab.sign.max.y).toBe(2);
+      expect(cab.seat.toArray()).toEqual([0.3, 0, 0.4]);
     });
   });
 });
@@ -131,6 +134,27 @@ describe("showroomShot", () => {
       const centre = new Vector3(0, cab.height / 2, 0).project(camera);
       expect(centre.x).toBeCloseTo(-0.04, 4);
       expect(centre.y).toBeCloseTo(0.24, 4);
+    });
+  });
+
+  describe("with the figure spot", () => {
+    it("stands beside the driver door on every cab", () => {
+      for (const id of CAR_IDS) {
+        const cab = marks.get(id)!;
+        const spot = showroomFigureSpot(cab);
+        expect(spot.y, id).toBe(0);
+        expect(spot.z, id).toBeGreaterThan(cab.halfWidth);
+        expect(spot.z - cab.halfWidth, id).toBeLessThan(0.6);
+        expect(spot.x, id).toBeCloseTo(cab.seat.x, 4);
+        expect(Math.abs(spot.x), id).toBeLessThan(cab.halfLength);
+      }
+    });
+
+    it("never stands at the rear of any cab", () => {
+      for (const id of CAR_IDS) {
+        const cab = marks.get(id)!;
+        expect(showroomFigureSpot(cab).x, id).toBeGreaterThan(-cab.halfLength * 0.5);
+      }
     });
   });
 

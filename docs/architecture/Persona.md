@@ -132,7 +132,7 @@ The renderer lives in `client/src/render/persona/`.
 
 ### Badge & garage stage
 
-`personaBadge` (`badge.ts`) renders headless offscreen PNGs queued one at a time by `BadgeQueue` (shown at 80–128 px in cards/HUD). The garage preview (`garagePreview.ts`) stands the full-detail figure beside the cab at fixed world facing (`FIGURE_FACING`, never turning toward the camera), and `GaragePreview.showPersona` swaps outfits live in place while preserving idle breathing phase (`idleTime` / `idleElapsed`).
+`personaBadge` (`badge.ts`) renders headless offscreen PNGs queued one at a time by `BadgeQueue` (shown at 80–128 px in cards/HUD). The garage preview (`garagePreview.ts`) stands the full-detail figure beside the driver's door, level with the `driver_seat` mark (`showroomFigureSpot`), at fixed world facing (`FIGURE_FACING`, never turning toward the camera), and `GaragePreview.showPersona` swaps outfits live in place while preserving idle breathing phase (`idleTime` / `idleElapsed`).
 
 ## Art pipeline & budgets
 

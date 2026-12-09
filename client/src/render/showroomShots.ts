@@ -26,6 +26,7 @@ export interface CabMarks extends CabBounds {
   wheel: Box3;
   plate: Box3;
   sign: Box3;
+  seat: Vector3;
 }
 
 export interface Orbit {
@@ -105,15 +106,16 @@ function endThird(cab: CabBounds, side: 1 | -1): Box3 {
   return endFace(cab, side).expandByPoint(new Vector3(side * cab.halfLength * END_REACH, 0, 0));
 }
 
-export function showroomFigureSpot({ halfLength, halfWidth }: CabBounds): Vector3 {
-  return new Vector3(-halfLength - FIGURE_STEP_OUT, 0, halfWidth + FIGURE_STEP_OUT);
+export function showroomFigureSpot({ halfLength, halfWidth, seat }: CabMarks): Vector3 {
+  const along = MathUtils.clamp(seat.x, -halfLength, halfLength);
+  return new Vector3(along, 0, halfWidth + FIGURE_STEP_OUT);
 }
 
-function figureBox(cab: CabBounds): Box3 {
+function figureBox(cab: CabMarks): Box3 {
   return figureSlice(cab, 0, FIGURE_HEIGHT, FIGURE_RADIUS);
 }
 
-function figureSlice(cab: CabBounds, minY: number, maxY: number, radius: number): Box3 {
+function figureSlice(cab: CabMarks, minY: number, maxY: number, radius: number): Box3 {
   const spot = showroomFigureSpot(cab);
   return new Box3(
     spot.clone().add(new Vector3(-radius, minY, -radius)),
@@ -203,12 +205,18 @@ function standInSign({ height }: CabBounds): Box3 {
   return new Box3(new Vector3(-0.2, height - 0.3, -0.45), new Vector3(0.2, height, 0.45));
 }
 
+function standInSeat({ halfLength, halfWidth }: CabBounds): Vector3 {
+  return new Vector3(halfLength * 0.12, 0, halfWidth * 0.4);
+}
+
 export function markCab(model: Object3D, cab: CabBounds): CabMarks {
   model.updateMatrixWorld(true);
   const wheelNode = model.getObjectByName("wheel_fl");
   const wheel = wheelNode ? new Box3().setFromObject(wheelNode) : new Box3();
   const plate = rearPlate(model);
   const sign = signBox(model);
+  const seatNode = model.getObjectByName("driver_seat");
+  const seat = seatNode ? seatNode.getWorldPosition(new Vector3()) : standInSeat(cab);
   return {
     height: cab.height,
     halfWidth: cab.halfWidth,
@@ -216,6 +224,7 @@ export function markCab(model: Object3D, cab: CabBounds): CabMarks {
     wheel: wheel.isEmpty() ? standInWheel(cab) : wheel,
     plate: plate.isEmpty() ? standInPlate(cab) : plate,
     sign: sign.isEmpty() ? standInSign(cab) : sign,
+    seat,
   };
 }
 

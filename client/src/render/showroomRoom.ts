@@ -57,11 +57,11 @@ const BLOCKS = 1;
 const SHUTTER = 2;
 
 const PALETTE = {
-  floor: "#585b62",
-  wall: "#3a3f4a",
-  dado: "#262a33",
-  trim: "#1b1f27",
-  ceiling: "#2c313b",
+  floor: "#64676e",
+  wall: "#596273",
+  dado: "#3d4453",
+  trim: "#232833",
+  ceiling: "#4b525f",
   steel: "#47505e",
   shutter: "#d84334",
   frame: "#2b2f38",
@@ -87,8 +87,8 @@ const DOOR_LAMP = { y: 5, along: 2.6 } as const;
 
 const KEY = {
   colour: "#eef3ff",
-  intensity: 120,
-  angle: 0.62,
+  intensity: 85,
+  angle: 0.8,
   penumbra: 1,
   at: [0, STRIP_Y - 0.05, 0] as Spot,
 } as const;
@@ -97,9 +97,9 @@ const SHADOW = { size: 1024, bias: -0.0005, radius: 4, near: 1, far: 8 } as cons
 
 const EYE = 1.2;
 const ENVIRONMENT_PANELS: [string, number, Spot, Spot][] = [
-  ["#2f3542", 1.1, [0, ROOM.height / 2 - EYE, 0], [26, ROOM.height, 22]],
-  ["#232833", 1, [0, DADO_HEIGHT / 2 - EYE, 0], [25.8, DADO_HEIGHT, 21.8]],
-  ["#525660", 1.1, [0, -EYE, 0], [26, 0.1, 22]],
+  ["#454e5e", 1.1, [0, ROOM.height / 2 - EYE, 0], [26, ROOM.height, 22]],
+  ["#333a47", 1, [0, DADO_HEIGHT / 2 - EYE, 0], [25.8, DADO_HEIGHT, 21.8]],
+  ["#626672", 1.1, [0, -EYE, 0], [26, 0.1, 22]],
   [PALETTE.shutter, 1.5, [0.1 - ROOM.halfLength, 2.2 - EYE, SHUTTER_AT], [0.1, 4.4, 7]],
   ...STRIPS.map(({ spot: [x, , z] }): [string, number, Spot, Spot] => [
     GLOW.cool,
@@ -108,12 +108,12 @@ const ENVIRONMENT_PANELS: [string, number, Spot, Spot][] = [
     [2.4, 0.1, 0.7],
   ]),
 ];
-export const ENVIRONMENT_STRENGTH = 0.75;
+export const ENVIRONMENT_STRENGTH = 1.0;
 const ENVIRONMENT_BLUR = 0.05;
 const PILLAR_SPACING = 4.4;
 const BLOB = { length: 3.3, width: 1.7, darkness: 0.42 } as const;
 const DISC_RINGS = 10;
-const FALLOFF = { near: 3.5, far: 13, depth: 0.65, edge: 1.5, edgeDepth: 0.35 } as const;
+const FALLOFF = { near: 3.5, far: 13, depth: 0.38, edge: 1.5, edgeDepth: 0.35 } as const;
 const DOOR_POOLS: { at: Spot; turn: [number, number]; size: [number, number]; peak: number }[] = [
   {
     at: [-ROOM.halfLength + 0.16, 4.2, SHUTTER_AT],
@@ -196,10 +196,10 @@ export function garageLights(shadows: boolean): GarageLights {
     key.shadow.radius = SHADOW.radius;
     Object.assign(key.shadow.camera, { near: SHADOW.near, far: SHADOW.far });
   }
-  const front = new DirectionalLight("#fff2df", 0.45);
+  const front = new DirectionalLight("#fff2df", 0.9);
   front.position.set(5, 4, 7);
   const rim = new DirectionalLight(RIM.colour, RIM.intensity);
-  const fill = new HemisphereLight("#b8ceef", "#383a44", 0.55);
+  const fill = new HemisphereLight("#cdd9ee", "#6b6257", 1.35);
   return { key, front, rim, fill };
 }
 

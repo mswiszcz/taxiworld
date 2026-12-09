@@ -244,8 +244,8 @@ export class GaragePreview {
   }
 
   private placeFigure(): void {
-    if (!this.figure || !this.rig) return;
-    this.figure.root.position.copy(showroomFigureSpot(this.rig));
+    if (!this.figure || !this.rig || !this.marks) return;
+    this.figure.root.position.copy(showroomFigureSpot(this.marks));
     this.figure.root.rotation.y = FIGURE_FACING;
     this.figure.root.visible = this.figureShown();
   }
