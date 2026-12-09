@@ -31,6 +31,8 @@ import type { FxStage } from "./cameraParams.ts";
 const STEP = 1 / 60;
 const SEED = 1;
 const DRIFT = { seconds: 1.2, speed: 18 };
+const BRAKE = { seconds: 1.2, from: 30, to: 12 };
+const LAUNCH = { seconds: 1, speed: 6 };
 const BOOST = { seconds: 2, speed: 30 };
 const ARC = { gravity: 9.8, climb: 6 } as const;
 const AIR_GAP = 0.3;
@@ -120,6 +122,20 @@ function beats(fx: FxStage, aloft: boolean): Beat[] {
     case "topdrift": {
       const speed = fx === "drift" ? DRIFT.speed : PARKED.topSpeed;
       return approach(DRIFT.seconds, speed, () => ({ ...PARKED, speed, drifting: true }));
+    }
+    case "brake": {
+      const count = frames(BRAKE.seconds);
+      return approach(BRAKE.seconds, BRAKE.to, (i) => {
+        const speed = BRAKE.from + ((BRAKE.to - BRAKE.from) * i) / (count - 1);
+        return { ...PARKED, speed, throttle: -1, forwardSpeed: speed };
+      });
+    }
+    case "launch": {
+      const count = frames(LAUNCH.seconds);
+      return approach(LAUNCH.seconds, LAUNCH.speed, (i) => {
+        const speed = (LAUNCH.speed * i) / (count - 1);
+        return { ...PARKED, speed, throttle: 1, forwardSpeed: speed };
+      });
     }
     case "boost":
       return approach(BOOST.seconds, BOOST.speed, (i) => ({
