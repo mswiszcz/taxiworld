@@ -262,9 +262,9 @@ describe("Simulation", () => {
 
       it("pauses effect timers while waiting", () => {
         const { sim, cab } = rolling();
-        cab.effects = [{ kind: "turbo", remaining: 1 }];
+        cab.effects = [{ kind: "overdrive", remaining: 1 }];
         run(sim, INPUT_QUEUE.graceTicks * TICK_DT);
-        expect(cab.effects).toEqual([{ kind: "turbo", remaining: 1 }]);
+        expect(cab.effects).toEqual([{ kind: "overdrive", remaining: 1 }]);
       });
 
       it("caps catch-up steps per tick", () => {
@@ -1190,6 +1190,9 @@ describe("Simulation", () => {
 
     function expectOpenAtZero(sim: Simulation, cab: Cab): void {
       carrying(sim, cab);
+      cab.item = null;
+      cab.itemRequested = false;
+      cab.effects = [];
       cab.timeLeft = TICK_DT / 2;
       expect(ofKind(sim.step(), "shiftOver")).toEqual([]);
       expect(cab).toMatchObject({ onShift: true, timeLeft: 0 });
@@ -1266,14 +1269,8 @@ describe("Simulation", () => {
       const customer = waitingCustomer(sim, cab.net);
       park(cab, [customer.position[0] + 3, customer.position[1]]);
       park(attacker, [cab.car.x, cab.car.y + 40]);
-      sim.items.pigeons.push({
-        id: 999,
-        x: cab.car.x,
-        y: cab.car.y,
-        owner: attacker.net,
-        target: cab.net,
-        age: 0,
-      });
+      park(attacker, [cab.car.x - 10, cab.car.y]);
+      sim.shockwave(attacker);
       const events = sim.step();
       expect(ofKind(events, "poach")).toHaveLength(1);
       expect(ofKind(events, "pickup").filter((event) => event.net === cab.net)).toEqual([]);

@@ -566,8 +566,6 @@ export class SchoolRun {
       stampCustomers: NO_STAMPS,
       jumpers: jumping.figures,
       parcels: [],
-      slicks: [],
-      pigeons: [],
     });
     const smashers = smashersFrom(
       { ...own, z: car.z },
@@ -591,7 +589,7 @@ export class SchoolRun {
         airborne: car.airborne,
         airTime: car.airTime,
         boosting: car.boosting,
-        turbo: false,
+        overdrive: false,
       },
       dt,
       this.time,

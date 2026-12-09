@@ -111,8 +111,8 @@ describe("CarPredictor", () => {
   describe("with effects active", () => {
     const inputs = Array.from({ length: 60 }, () => input({ steer: 0.2 }));
     const effects: ActiveEffect[] = [
-      { kind: "turbo", remaining: 1.5 },
-      { kind: "slick", remaining: 0.6 },
+      { kind: "overdrive", remaining: 1.5 },
+      { kind: "spin", remaining: 0.6 },
       { kind: "spin", remaining: 0.6 },
     ];
 

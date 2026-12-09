@@ -511,6 +511,13 @@ export class CabEffects {
     this.director.reset();
   }
 
+  shockwave(x: number, y: number, z: number, radius: number): void {
+    this.director.ask(this.ringPool);
+    this.rings.emit(x, y, z, radius, "#facc15");
+    this.director.ask(this.particlePool);
+    this.sparks.burst(x, y + 1, z, Math.ceil(40 * this.scale), ["#facc15"], 14, 1.4, 0.7);
+  }
+
   pickupBurst(x: number, y: number, z: number): void {
     this.director.ask(this.particlePool);
     this.sparks.burst(x, y + 1, z, Math.ceil(40 * this.scale), SPARKLE, 8, 1.1, 0.6);

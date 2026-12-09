@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   CAB_TIERS,
   MAX_MESSAGE_BYTES,
+  ITEM_IDS,
   PUBLIC_CITIES,
   type CabTier,
   type CityId,
@@ -210,20 +211,7 @@ export interface ParcelView {
   id: number;
   x: number;
   y: number;
-}
-
-export interface SlickView {
-  id: number;
-  x: number;
-  y: number;
-  remaining: number;
-}
-
-export interface PigeonView {
-  id: number;
-  x: number;
-  y: number;
-  target: number;
+  item: ItemId;
 }
 
 export interface CoinGroupView {
@@ -293,8 +281,6 @@ export interface Snapshot {
   traffic: TrafficView[];
   customers: CustomerView[];
   parcels: ParcelView[];
-  slicks: SlickView[];
-  pigeons: PigeonView[];
   coins: CoinGroupView[];
   board: BoardEntry[];
   crown: CrownView | null;
@@ -333,9 +319,7 @@ export type CustomerTuple =
       stops: number,
       flags: number,
     ];
-export type ParcelTuple = [id: number, x: number, y: number];
-export type SlickTuple = [id: number, x: number, y: number, remaining: number];
-export type PigeonTuple = [id: number, x: number, y: number, target: number];
+export type ParcelTuple = [id: number, x: number, y: number, item: number];
 export type CoinTuple = [site: number, mask: number];
 export type BoardTuple = [net: number, money: number];
 export type CrownTuple = [net: number, x: number, y: number];
@@ -348,8 +332,6 @@ export interface SnapshotMessage {
   r: TrafficTuple[];
   u: CustomerTuple[];
   p: ParcelTuple[];
-  o: SlickTuple[];
-  g: PigeonTuple[];
   m: CoinTuple[];
   b: BoardTuple[];
   w: CrownTuple | null;
@@ -462,15 +444,7 @@ export function encodeCustomer(customer: CustomerView): CustomerTuple {
 }
 
 export function encodeParcel(parcel: ParcelView): ParcelTuple {
-  return [parcel.id, cm(parcel.x), cm(parcel.y)];
-}
-
-export function encodeSlick(slick: SlickView): SlickTuple {
-  return [slick.id, cm(slick.x), cm(slick.y), cm(slick.remaining)];
-}
-
-export function encodePigeon(pigeon: PigeonView): PigeonTuple {
-  return [pigeon.id, cm(pigeon.x), cm(pigeon.y), pigeon.target];
+  return [parcel.id, cm(parcel.x), cm(parcel.y), ITEM_IDS.indexOf(parcel.item)];
 }
 
 export function encodeCoins(group: CoinGroupView): CoinTuple {
@@ -500,8 +474,6 @@ export function encodeSnapshot(snapshot: Snapshot): SnapshotMessage {
     r: snapshot.traffic.map(encodeTraffic),
     u: snapshot.customers.map(encodeCustomer),
     p: snapshot.parcels.map(encodeParcel),
-    o: snapshot.slicks.map(encodeSlick),
-    g: snapshot.pigeons.map(encodePigeon),
     m: snapshot.coins.map(encodeCoins),
     b: snapshot.board.map((entry) => [entry.net, entry.money]),
     w: snapshot.crown && [snapshot.crown.net, cm(snapshot.crown.x), cm(snapshot.crown.y)],
@@ -537,9 +509,12 @@ export function decodeSnapshot(message: SnapshotMessage): Snapshot {
       stops: stops ?? 1,
       ...((flags & CUSTOMER_SURGE) !== 0 && { surge: true }),
     })),
-    parcels: message.p.map(([id, x, y]) => ({ id, x, y })),
-    slicks: message.o.map(([id, x, y, remaining]) => ({ id, x, y, remaining })),
-    pigeons: message.g.map(([id, x, y, target]) => ({ id, x, y, target })),
+    parcels: message.p.map(([id, x, y, item]) => ({
+      id,
+      x,
+      y,
+      item: ITEM_IDS[item ?? 0] ?? ITEM_IDS[0],
+    })),
     coins: message.m.map(([site, mask]) => ({ site, mask })),
     board: message.b.map(([net, money]) => ({ net, money })),
     crown: message.w && { net: message.w[0], x: message.w[1], y: message.w[2] },
@@ -548,7 +523,7 @@ export function decodeSnapshot(message: SnapshotMessage): Snapshot {
   };
 }
 
-export type SpinCause = "slick" | "pigeon";
+export type SpinCause = "shockwave";
 
 export type GameEvent =
   | { kind: "pickup"; net: number; customerId: number; passenger: PassengerKind; stops: number }
@@ -582,11 +557,12 @@ export type GameEvent =
       customerId: number;
       tip: number;
       bounty: number;
-      cause: "ram" | "pigeon";
+      cause: "ram" | "shockwave";
       instant?: boolean;
       revenge?: number;
     }
   | { kind: "shakedown"; net: number; victim: number; money: number; coins: number }
+  | { kind: "shockwave"; net: number; x: number; y: number; radius: number }
   | { kind: "parcel"; net: number; item: ItemId }
   | { kind: "itemUsed"; net: number; item: ItemId }
   | { kind: "coin"; net: number; site: number; coin: number; amount: number }

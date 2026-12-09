@@ -125,7 +125,7 @@ Every customer has a kind, `PassengerKind` in `shared/src/passengers.ts`. The ro
 - A scare happens on a tick when a Nervous fare's cab touched a traffic car (a bump with another cab does not count), hit a wall, splashed, or landed after `TIPS.air.minAirSeconds` = **0.5 s** in the air.
 - At most one scare per `NERVOUS.scareCooldownSeconds` = **1.5 s**.
 - Each scare takes `NERVOUS.scareShare` = **25 %** of the base fare for the fare distance (rounded) off the calm bonus. The bonus does not go below £0. A scare with the bonus already at £0 does nothing and sends no event.
-- No effect (Brolly Shield, Double-Decker) stops a scare.
+- No effect (Juggernaut) stops a scare.
 - A fare taken by a ram in the same tick is already gone, so it cannot be scared.
 - Event: `scare { net, bonus }`.
 
@@ -170,7 +170,7 @@ While a cab carries a VIP fare:
 - a ram needs closing speed `POACH.minClosingSpeed` × `VIP.closingSpeedFactor` = 12 × **0.5** = **6 m/s**;
 - the victim's pickup immunity is `VIP.pickupImmunitySeconds` = **1 s** instead of `POACH.pickupImmunitySeconds` = **3 s**. Pigeon strikes use the same immunity.
 
-A Double-Decker attacker still skips the closing speed. Brolly Shield, a Double-Decker victim and the 6 s victim cooldown still protect the passenger. The car's `vip` flag is set on the wire for every cab that carries a VIP ([[Protocol#Tuples]]), and rivals see a crown emblem over it ([[UI and VFX#Markers]]).
+A Juggernaut attacker still skips the closing speed. Brolly Shield, a Juggernaut victim and the 6 s victim cooldown still protect the passenger. The car's `vip` flag is set on the wire for every cab that carries a VIP ([[Protocol#Tuples]]), and rivals see a crown emblem over it ([[UI and VFX#Markers]]).
 
 ### Bots
 
@@ -178,7 +178,7 @@ A bot carrying a group goes to the current leg. Its goal is valid only while the
 
 ## Pickup
 
-A cab picks up the **nearest** available waiting customer within `PICKUP_RADIUS` (**9 m**; **27 m** under Hail Horn) when all hold:
+A cab picks up the **nearest** available waiting customer within `PICKUP_RADIUS` (**9 m**; **22 m** under Fare & Coin Magnet (at any speed)) when all hold:
 
 - on shift, not parked, with no fare;
 - speed < `STOPPED_SPEED` (**4.5 m/s**);
@@ -193,7 +193,7 @@ Cabs are checked slowest first, so when two qualify on the same tick the slower 
 fareTime = 1.10 × (route / 8.8 + 11)        (FARE_TIME in server/src/game/fareTime.ts)
 ```
 
-`route` is the driving length in metres from the customer's position to the destination's **drop-off point** along the bot road graph (major, minor and service roads), plus the straight gaps from the customer to the road and from the road to the drop-off point. `route / 8.8 + 11` is the expected drive time for a human-paced driver in the slowest cab (`cruiseSpeed` **8.8 m/s**, `overheadSeconds` **11 s**); the timer gives **10 %** on top (`extra`). If the graph has no route, `route` = straight line × **1.4** (`detourFactor`, the median route/straight ratio over the four London maps). Fare times are computed at pickup and cached per city in `FareTimes`, a `Float64Array` indexed by stop index × landmark count + destination index (about 0.1 ms per first lookup on `london`; 1390 stops × 50 landmarks ≈ 0.56 MB). A customer walked off its stop by a Hail Horn is timed from where it stands, uncached.
+`route` is the driving length in metres from the customer's position to the destination's **drop-off point** along the bot road graph (major, minor and service roads), plus the straight gaps from the customer to the road and from the road to the drop-off point. `route / 8.8 + 11` is the expected drive time for a human-paced driver in the slowest cab (`cruiseSpeed` **8.8 m/s**, `overheadSeconds` **11 s**); the timer gives **10 %** on top (`extra`). If the graph has no route, `route` = straight line × **1.4** (`detourFactor`, the median route/straight ratio over the four London maps). Fare times are computed at pickup and cached per city in `FareTimes`, a `Float64Array` indexed by stop index × landmark count + destination index (about 0.1 ms per first lookup on `london`; 1390 stops × 50 landmarks ≈ 0.56 MB).
 
 Calibration (2026-11-30): a bot in the Soho Hopper drove 386 seeded fares across the four London maps. In the 376 clean runs (no stuck time) the route/straight ratio was 1.15 / 1.41 / 2.16 (p10 / p50 / p90) and drive time was 15 / 32 / 62 s. `route / 8.8 + 11` covers 375 of them (99.7 %). Bots follow the route perfectly at 0.85 × top speed, so the extra slack is for human drivers who have to find their way.
 
@@ -287,21 +287,21 @@ The richest cab on shift with money > 0 wears the crown. It changes hands only w
 
 ## Poaching
 
-Takedowns are **boost-only**. A cab is boost-attacking (`isBoostAttacking` in `server/src/game/poaching.ts`) while its nitro is burning, for `POACH.boostGraceSeconds` = **0.75 s** after a boost (nitro), a drift boost, or a Double-Decker was active (`boostAttackUntil` on the cab, stamped in `stepCab`), or while a Double-Decker is active. An unboosted ram never poaches and never shakes down.
+Takedowns are **boost-only**. A cab is boost-attacking (`isBoostAttacking` in `server/src/game/poaching.ts`) while its nitro is burning, for `POACH.boostGraceSeconds` = **0.75 s** after a boost (nitro), a drift boost, Juggernaut, or Overdrive was active (`boostAttackUntil` on the cab, stamped in `stepCab`), or while Juggernaut or Overdrive is active. An unboosted ram never poaches and never shakes down.
 
 A boosted ram **steals the passenger outright** (`ramPoaches`) when, on the tick two cabs collide:
 
 - the attacker is the cab driving harder toward the other (larger velocity component along the line between centres), and is boost-attacking;
 - the victim carries a VIP passenger or wears the [[#Crown]] — a regular fare is never fully stolen by a ram;
-- closing speed (sum of both cabs' velocity components toward each other, measured before the collision is resolved) ≥ **12 m/s** (× `VIP.closingSpeedFactor` for a VIP), or the attacker drives a Double-Decker;
+- closing speed (sum of both cabs' velocity components toward each other, measured before the collision is resolved) ≥ **12 m/s** (× `VIP.closingSpeedFactor` for a VIP), or the attacker drives a Juggernaut;
 - the attacker is on shift and not parked; a bot attacker has not poached in the last **30 s**;
-- the victim carries a passenger that has been aboard long enough (**3 s**, more for a VIP), has no Brolly Shield or Double-Decker active, and was not poached in the last **6 s** — see [[#Immunity shield]].
+- the victim carries a passenger that has been aboard long enough (**3 s**, more for a VIP), has no Juggernaut active, and was not poached in the last **6 s** — see [[#Immunity shield]].
 
-A boosted ram that does not fully steal instead **shakes the victim down** (`ramShakedowns`, `Simulation.shakedown`): closing ≥ 12 m/s (or Double-Decker attacker), attacker on shift and not parked (bots still respect their 30 s cooldown), victim on shift and not parked, victim without Brolly Shield or Double-Decker, and at least `POACH.shakedownCooldownSeconds` = **6 s** since the victim was last poached or shaken down. The attacker gains `POACH.shakedownMoney` = **£12** and `POACH.shakedownCoins` = **5** Cab Coins, refills nitro, and marks the victim as its Revenge target; the victim keeps its passenger, tips, combo and streak tier. Event: `shakedown { net, victim, money, coins }`.
+A boosted ram that does not fully steal instead **shakes the victim down** (`ramShakedowns`, `Simulation.shakedown`): closing ≥ 12 m/s (or Juggernaut attacker), attacker on shift and not parked (bots still respect their 30 s cooldown), victim on shift and not parked, victim without Juggernaut, and at least `POACH.shakedownCooldownSeconds` = **6 s** since the victim was last poached or shaken down. The attacker gains `POACH.shakedownMoney` = **£12** and `POACH.shakedownCoins` = **5** Cab Coins, refills nitro, and marks the victim as its Revenge target; the victim keeps its passenger, tips, combo and streak tier. Event: `shakedown { net, victim, money, coins }`.
 
 ### Immunity shield
 
-`isImmune(cab, now)` is true while a cab has a Brolly Shield or Double-Decker active, was poached or shaken down within the last **6 s**, or carries a passenger still inside its pickup immunity. `canBePoached` is `victim.fare !== null && !isImmune(...)`. The server sends `immune` on every `CarView` (flag `64`); the client draws a clear translucent glowing blue ring around any immune cab (own or remote). `boosting` (flag `128`) likewise reports `isBoostAttacking`.
+`isImmune(cab, now)` is true while a cab has Juggernaut active, was poached or shaken down within the last **6 s**, or carries a passenger still inside its pickup immunity. `canBePoached` is `victim.fare !== null && !isImmune(...)`. The server sends `immune` on every `CarView` (flag `64`); the client draws a clear translucent glowing blue ring around any immune cab (own or remote). `boosting` (flag `128`) likewise reports `isBoostAttacking`.
 
 Effect:
 
@@ -331,26 +331,24 @@ Weights interpolate linearly; the item is uniform within its tier.
 
 - `useItem` uses the held item on the next tick (`itemUsed` event) and only on shift.
 
-| Item          | Tier     | Effect                                                                                                                                                                                                                                                                                                                                                                                  |
-| ------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Turbo Tea     | common   | `turbo` 2.5 s: max speed ×1.3, acceleration ×2.                                                                                                                                                                                                                                                                                                                                         |
-| Oil Slick     | common   | Slick of radius 4 m dropped (car radius + 4.5) m behind the car, lasts 15 s. Each grounded cab entering it (once per slick, never the dropper) gets `spin` + `slick` for 1.2 s (`spun` event) unless shielded.                                                                                                                                                                          |
-| Hail Horn     | common   | `horn` 4 s: pickup radius ×3; while the cab has no fare, the nearest available customer within 60 m walks towards it at 4 m/s, stopping 4.5 m away.                                                                                                                                                                                                                                     |
-| Brolly Shield | uncommon | `shield` 6 s: immune to poaching, slicks and pigeons.                                                                                                                                                                                                                                                                                                                                   |
-| Pea-Souper    | uncommon | `fog` 5 s on every other cab within 80 m (the client hides their guide arrow and minimap).                                                                                                                                                                                                                                                                                              |
-| Pigeon Strike | rare     | Flock aimed at the nearest other cab ahead (positive dot product with the user's heading) within 150 m; flies at 45 m/s homing on it, hits within 3 m, gives up after 5 s. On hit: `spin` 1.5 s, and if the target could be poached it loses its passenger exactly as in a ram (`cause: "pigeon"`, poach counted for the user). Shield blocks the hit. With no target the item is kept. |
-| Double-Decker | rare     | `doubleDecker` 5 s: mass ×4; other cabs bounce off it as off an immovable body; any ram it makes poaches regardless of speed; its own passenger cannot be poached.                                                                                                                                                                                                                      |
+| Item               | Tier     | Effect                                                                                                            |
+| ------------------ | -------- | ----------------------------------------------------------------------------------------------------------------- |
+| Juggernaut Bus     | rare     | `juggernaut` 7 s: mass x4, immovable in bumps, smashes traffic/props without slowing, +£3 smash tip, poach-proof. |
+| Fare & Coin Magnet | common   | `magnet` 8 s: coin reach 25 m, drive-by pickup/dropoff within 22 m at any speed.                                  |
+| Shockwave Blast    | uncommon | Instant: flings traffic and rival cabs within 35 m, breaks props, poaches rivals in range (`cause: shockwave`).   |
+| Overdrive Ghost    | uncommon | `overdrive` 6 s: max speed x1.45, acceleration x2.2, nitro held full, phases through traffic with near-miss tips. |
+| Freeze Clock       | rare     | `freezeClock` 8 s: shift and fare clocks pause, style tips x2.                                                    |
 
 ### Effects on physics
 
 `applyEffects(spec, input, effects)` in `shared/src/effects.ts` turns active effects into a modified `CarSpec` and `DriveInput` before `stepCar`; the client uses the same function for prediction.
 
-| Effect         | Modifier                                                                       |
-| -------------- | ------------------------------------------------------------------------------ |
-| `turbo`        | `maxSpeed × 1.3`, `acceleration × 2`                                           |
-| `doubleDecker` | `mass × 4`                                                                     |
-| `slick`        | `grip` and `driftGrip` = `driftGrip × 0.3`                                     |
-| `spin`         | throttle 0, handbrake on, steer = ±1 following sign(sin(remaining × 2π × 1.5)) |
+| Effect       | Modifier                                                                       |
+| ------------ | ------------------------------------------------------------------------------ |
+| `turbo`      | `maxSpeed × 1.3`, `acceleration × 2`                                           |
+| `juggernaut` | `mass x 4`                                                                     |
+| `overdrive`  | max speed x1.45, acceleration x2.2                                             |
+| `spin`       | throttle 0, handbrake on, steer = ±1 following sign(sin(remaining × 2π × 1.5)) |
 
 Effects tick down at the end of each tick and are re-applied rather than stacked when gained again (the longer remaining time wins).
 
@@ -516,11 +514,11 @@ Server-only tuning in `server/src/game/bots.ts`.
 - Steering (`server/src/game/botRoute.ts`): the bot tracks how far along its route it is (the nearest point of the route within the next 20 m; progress never goes back) and aims at the point 0.4 s ahead on the route, at least 5 m and at most 12 m. Steer = clamp(2 × angle error). Facing more than 2 rad away from the aim point below 11 m/s, it reverses with opposite lock.
 - Speed: 0.85 × max speed, 11 m/s while the aim point is more than 0.6 rad off, and never more than it can brake from (assumed braking 18 m/s²) for every corner ahead and for the stop. A corner is a route point where the direction 8 m before and 8 m after differ by at least 0.15 rad; its speed is 11 m/s × √(π/2 ÷ turn), so 11 m/s for a right angle. It stops 4.5 m from a customer or 6 m from a destination, creeping at 1.5 m/s or more until then, and at the stop it brakes forward and backward motion alike, then holds the handbrake once below 0.7 m/s.
 - Stuck (below 1.5 m/s, or below half the wanted speed when that is lower, for 1.2 s; never while stopped at a goal): for 1 s it backs out with opposite lock, or drives forward when it was stuck reversing in a three-point turn, then re-plans.
-- Items: Turbo Tea when carrying with more than 120 m of route left; Oil Slick with a rival within 25 m behind; Hail Horn when empty with a customer within 60 m; Brolly Shield when carrying with a rival within 20 m; Pea-Souper with a rival within 80 m; Pigeon Strike with a carrier ahead within 150 m; Double-Decker while chasing a carrier within 30 m ahead; anything held for 15 s.
+- Items: Juggernaut when chasing or carrying near a rival; Magnet when carrying or near a customer; Shockwave with a rival within 35 m; Overdrive when carrying with >120 m of route left; Freeze Clock when carrying; anything held for 15 s.
 
 ## Collisions
 
-- Cab↔cab: `resolveCarPair` with each car's effect-modified `mass` and roster `radius`, on capsule bodies ([[Terrain and Physics#Car pairs]]). A Double-Decker against a normal cab is resolved as an immovable body.
+- Cab↔cab: `resolveCarPair` with each car's effect-modified `mass` and roster `radius`, on capsule bodies ([[Terrain and Physics#Car pairs]]). A Juggernaut against a normal cab is resolved as an immovable body.
 - Walls, bounds and water come from the shared `stepCar` physics.
 
 ## Inputs

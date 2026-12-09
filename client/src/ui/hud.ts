@@ -89,7 +89,7 @@ export interface HudFrame {
   item: ItemId | null;
   board: readonly BoardRow[];
   boardShown: boolean;
-  fogged: boolean;
+  frozen: boolean;
   boost: boolean;
   speedLines: number;
   surge?: { landmark: string; timeLeft: number } | undefined;
@@ -225,7 +225,6 @@ export class Hud {
   private readonly banner = el("div", { class: "hud-banner", role: "status", hidden: true });
   private readonly surgeBanner = el("div", { class: "hud-surge", role: "status", hidden: true });
   private readonly boostBadge = el("span", { class: "hud-boost-badge ink", hidden: true });
-  private readonly fog = el("div", { class: "hud-fog", hidden: true });
   private readonly speedLines = el("div", {
     class: "hud-speedlines",
     "aria-hidden": "true",
@@ -299,7 +298,6 @@ export class Hud {
       { class: "hud" },
       this.speedLines,
       options.tags,
-      this.fog,
       this.banner,
       this.surgeBanner,
       this.action,
@@ -362,6 +360,7 @@ export class Hud {
       frame.onShift && frame.timeLeft <= PANIC_ENTER_SECONDS,
     );
     this.timerPanel.classList.toggle("is-last-fare", frame.lastFare);
+    this.timerPanel.classList.toggle("is-frozen", frame.frozen);
     if (frame.lastFare && !this.lastFareShown) this.toast("Time's up · finish this fare", "info");
     this.lastFareShown = frame.lastFare;
     this.shownMoney = tickToward(this.shownMoney, frame.money, dt);
@@ -386,8 +385,6 @@ export class Hud {
     this.renderBoard(frame.board);
     this.renderTips();
     this.renderCombo();
-    this.fog.hidden = !frame.fogged;
-    this.minimap.hidden = frame.fogged;
     const speedLinesShown = frame.speedLines > 0;
     this.speedLines.hidden = !speedLinesShown;
     if (speedLinesShown) {

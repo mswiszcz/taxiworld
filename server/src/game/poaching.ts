@@ -28,11 +28,16 @@ export function carriesVip(cab: Cab): boolean {
 }
 
 export function isBoostAttacking(cab: Cab, now: number): boolean {
-  return now <= cab.boostAttackUntil || cab.car.boosting || hasEffect(cab.effects, "doubleDecker");
+  return (
+    now <= cab.boostAttackUntil ||
+    cab.car.boosting ||
+    hasEffect(cab.effects, "juggernaut") ||
+    hasEffect(cab.effects, "overdrive")
+  );
 }
 
 export function isImmune(cab: Cab, now: number): boolean {
-  if (hasEffect(cab.effects, "shield") || hasEffect(cab.effects, "doubleDecker")) return true;
+  if (hasEffect(cab.effects, "juggernaut")) return true;
   if (now - cab.lastPoachedAt < POACH.victimCooldownSeconds) return true;
   if (!cab.fare) return false;
   const immunity = carriesVip(cab) ? VIP.pickupImmunitySeconds : POACH.pickupImmunitySeconds;
@@ -58,19 +63,16 @@ export function ramPoaches(
   if (!isBoostAttacking(attacker, now)) return false;
   if (!carriesVip(victim) && !isCrown) return false;
   const threshold = POACH.minClosingSpeed * (carriesVip(victim) ? VIP.closingSpeedFactor : 1);
-  const hardEnough = closing >= threshold || hasEffect(attacker.effects, "doubleDecker");
+  const hardEnough = closing >= threshold || hasEffect(attacker.effects, "juggernaut");
   return hardEnough && canPoach(attacker, now) && canBePoached(victim, now);
 }
 
 export function ramShakedowns(attacker: Cab, victim: Cab, closing: number, now: number): boolean {
   if (!isBoostAttacking(attacker, now)) return false;
   if (!victim.onShift || victim.parked) return false;
-  const hardEnough =
-    closing >= POACH.minClosingSpeed || hasEffect(attacker.effects, "doubleDecker");
+  const hardEnough = closing >= POACH.minClosingSpeed || hasEffect(attacker.effects, "juggernaut");
   if (!hardEnough) return false;
   if (!canPoach(attacker, now)) return false;
-  if (hasEffect(victim.effects, "shield") || hasEffect(victim.effects, "doubleDecker")) {
-    return false;
-  }
+  if (hasEffect(victim.effects, "juggernaut")) return false;
   return now - victim.lastPoachedAt >= POACH.shakedownCooldownSeconds;
 }

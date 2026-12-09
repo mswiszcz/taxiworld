@@ -38,6 +38,7 @@ export interface CoinCollector {
   net: number;
   car: { x: number; y: number; z: number };
   radius: number;
+  coinRadius?: number;
 }
 
 export interface CoinPickup {
@@ -76,14 +77,20 @@ export class CoinField {
   }
 
   collect(collector: CoinCollector, now: number): CoinPickup[] {
-    const { car, radius } = collector;
+    const { car, radius, coinRadius } = collector;
     const pickups: CoinPickup[] = [];
     for (const group of this.groups) {
       const { site } = group;
-      const reach = site.reach + radius + COINS.reach;
+      const reach = site.reach + radius + COINS.reach + (coinRadius ?? 0);
       if (Math.hypot(site.anchor[0] - car.x, site.anchor[1] - car.y) > reach) continue;
       site.coins.forEach((coin, index) => {
-        if (group.respawnAt[index] !== null || !coinInReach(car, radius, coin)) return;
+        if (group.respawnAt[index] !== null) return;
+        const inReach =
+          coinRadius !== undefined
+            ? Math.hypot(coin.x - car.x, coin.y - car.y) <= coinRadius &&
+              Math.abs(car.z + COINS.bodyLift - coin.z) <= COINS.verticalReach
+            : coinInReach(car, radius, coin);
+        if (!inReach) return;
         const wasFull = group.respawnAt.every((at) => at === null);
         group.respawnAt[index] = now + COINS.respawnSeconds;
         const bonus = this.advanceRun(group, collector.net, now, wasFull);

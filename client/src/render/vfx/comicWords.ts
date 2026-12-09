@@ -20,8 +20,7 @@ export type HitKind =
   | "shakedown"
   | "wall"
   | "landing"
-  | "slick"
-  | "pigeon"
+  | "shockwave"
   | "cone"
   | "barrier";
 
@@ -47,8 +46,7 @@ const WORDS: Record<HitKind, { texts: readonly string[]; fill: string; burst: st
   shakedown: { texts: ["SHAKEDOWN!"], fill: WHITE, burst: STOP },
   wall: { texts: ["CLANG!"], fill: WHITE, burst: PURPLE },
   landing: { texts: ["THUMP!"], fill: TAXI, burst: ORANGE },
-  slick: { texts: ["SKRRT!"], fill: WHITE, burst: PURPLE },
-  pigeon: { texts: ["SPLAT!"], fill: WHITE, burst: ORANGE },
+  shockwave: { texts: ["BOOM!"], fill: WHITE, burst: ORANGE },
   cone: { texts: ["CONE!"], fill: WHITE, burst: ORANGE },
   barrier: { texts: ["BARRIER!"], fill: TAXI, burst: STOP },
 };

@@ -37,7 +37,7 @@ function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
         immune: true,
         boosting: true,
         tier: "gold",
-        effects: ["turbo", "shield"],
+        effects: ["juggernaut", "overdrive"],
       },
     ],
     traffic: [
@@ -51,9 +51,7 @@ function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
       { id: 9, x: 100, y: 200, destination: 4, passenger: "regular", stops: 1 },
       { id: 10, x: 1, y: 2, destination: 0, passenger: "group", stops: 3 },
     ],
-    parcels: [{ id: 2, x: -4, y: 8.5 }],
-    slicks: [{ id: 1, x: 3, y: 4, remaining: 12.5 }],
-    pigeons: [{ id: 5, x: 30, y: 40, target: 3 }],
+    parcels: [{ id: 2, x: -4, y: 8.5, item: "magnet" }],
     coins: [
       { site: 12, mask: 0b101101 },
       { site: 0, mask: 1 },
@@ -78,8 +76,8 @@ function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
         bonus: 7.5,
         stopsLeft: 0,
       },
-      item: "oilSlick",
-      effects: [{ kind: "turbo", remaining: 1.5 }],
+      item: "shockwave",
+      effects: [{ kind: "overdrive", remaining: 1.5 }],
       streak: 4,
       tier: "gold",
       rank: 1,
@@ -192,7 +190,13 @@ describe("snapshot encoding", () => {
 
   it("packs cars into flat arrays", () => {
     const encoded = encodeSnapshot(snapshot());
-    expect(encoded.c[0]).toEqual([3, 12.34, -56.78, 0.5, 1.234, 20.01, -3.5, 213, 9, 2]);
+    expect(encoded.c[0]).toEqual([3, 12.34, -56.78, 0.5, 1.234, 20.01, -3.5, 213, 5, 2]);
+  });
+
+  it("decodes an unknown parcel item index as the first item", () => {
+    const wire = JSON.parse(JSON.stringify(encodeSnapshot(snapshot())));
+    wire.p = [[2, -4, 8.5, 99]];
+    expect(decodeSnapshot(wire).parcels[0]).toMatchObject({ item: "juggernaut" });
   });
 
   it("round-trips an active surge zone and surge customer", () => {
@@ -215,10 +219,10 @@ describe("snapshot encoding", () => {
 
 describe("effect bits", () => {
   it("restores the same effect set", () => {
-    expect(effectsFromBits(effectBits(["fog", "doubleDecker", "spin"]))).toEqual([
+    expect(effectsFromBits(effectBits(["magnet", "juggernaut", "spin"]))).toEqual([
+      "juggernaut",
+      "magnet",
       "spin",
-      "fog",
-      "doubleDecker",
     ]);
   });
 

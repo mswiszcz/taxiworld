@@ -1,7 +1,16 @@
-import { ITEMS, PARCELS, PICKUP_RADIUS, hasEffect, speedOf, type ItemId } from "@taxiworld/shared";
+import { ITEMS, PARCELS, hasEffect, speedOf, type ItemId } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import { seededRandom } from "../test/fixtures.ts";
-import { carrying, join, ofKind, park, run, send, setup } from "../test/simulation.ts";
+import {
+  carrying,
+  join,
+  ofKind,
+  park,
+  run,
+  send,
+  setup,
+  waitingCustomer,
+} from "../test/simulation.ts";
 import type { Cab } from "./cab.ts";
 import { ParcelField, parcelTarget, rollItem, tierWeights } from "./items.ts";
 import type { Simulation } from "./simulation.ts";
@@ -14,7 +23,7 @@ function use(sim: Simulation, cab: Cab, item: ItemId) {
 
 function rareShare(poorness: number): number {
   const random = seededRandom(9);
-  const rare = new Set<ItemId>(["pigeonStrike", "doubleDecker"]);
+  const rare = new Set<ItemId>(["juggernaut", "freezeClock"]);
   let count = 0;
   for (let i = 0; i < 4000; i++) if (rare.has(rollItem(random, poorness))) count++;
   return count / 4000;
@@ -29,7 +38,7 @@ describe("parcelTarget", () => {
 describe("rollItem", () => {
   it("favours rare items for the poorest", () => {
     expect(rareShare(1)).toBeGreaterThan(0.3);
-    expect(rareShare(0)).toBeLessThan(0.08);
+    expect(rareShare(0)).toBeLessThan(0.15);
   });
 
   it("keeps tier weights summing to one", () => {
@@ -41,14 +50,18 @@ describe("rollItem", () => {
 });
 
 describe("ParcelField", () => {
-  it("respawns a parcel 20 s after pickup", () => {
+  it("respawns a parcel 20 s after pickup with a rolled item", () => {
     const field = new ParcelField([[10, 10]], seededRandom());
     field.resize(1);
+    const [view] = field.views();
+    expect(view).toMatchObject({ id: 1, x: 10, y: 10 });
+    expect(view!.item).toBe(field.parcels[0]!.item);
     expect(field.collect(10, 11, 5)).not.toBeNull();
     field.respawn(5 + PARCELS.respawnSeconds - 0.1);
     expect(field.views()).toEqual([]);
     field.respawn(5 + PARCELS.respawnSeconds);
-    expect(field.views()).toEqual([{ id: 1, x: 10, y: 10 }]);
+    expect(field.views()).toHaveLength(1);
+    expect(field.views()[0]).toMatchObject({ id: 1, x: 10, y: 10 });
   });
 
   it("drops waiting parcels first when shrinking", () => {
@@ -63,25 +76,27 @@ describe("ParcelField", () => {
 describe("parcels in the world", () => {
   function driveOverParcel(sim: Simulation, cab: Cab) {
     const parcel = sim.parcels.parcels.find((p) => p.respawnAt === null)!;
+    const item = parcel.item;
     park(cab, parcel.position);
-    return { parcel, events: sim.step() };
+    return { parcel, item, events: sim.step() };
   }
 
-  it("gives the driver an item", () => {
+  it("gives the driver the parcel's own item", () => {
     const { sim } = setup();
     const cab = join(sim, "a");
-    const { parcel, events } = driveOverParcel(sim, cab);
-    expect(ofKind(events, "parcel")).toEqual([{ kind: "parcel", net: cab.net, item: cab.item }]);
+    const { parcel, item, events } = driveOverParcel(sim, cab);
+    expect(cab.item).toBe(item);
+    expect(ofKind(events, "parcel")).toEqual([{ kind: "parcel", net: cab.net, item }]);
     expect(sim.parcels.views().map((p) => p.id)).not.toContain(parcel.id);
   });
 
   it("holds only one item", () => {
     const { sim } = setup();
     const cab = join(sim, "a");
-    cab.item = "turboTea";
+    cab.item = "magnet";
     const { parcel, events } = driveOverParcel(sim, cab);
     expect(ofKind(events, "parcel")).toEqual([]);
-    expect(cab.item).toBe("turboTea");
+    expect(cab.item).toBe("magnet");
     expect(parcel.respawnAt).toBeNull();
   });
 });
@@ -91,171 +106,130 @@ describe("using items", () => {
     const { sim } = setup();
     const cab = join(sim, "a");
     park(cab, [-300, 300]);
-    expect(ofKind(use(sim, cab, "brollyShield"), "itemUsed")).toEqual([
-      { kind: "itemUsed", net: cab.net, item: "brollyShield" },
+    expect(ofKind(use(sim, cab, "juggernaut"), "itemUsed")).toEqual([
+      { kind: "itemUsed", net: cab.net, item: "juggernaut" },
     ]);
     expect(cab.item).toBeNull();
     expect(cab.effects).toEqual([
-      { kind: "shield", remaining: expect.closeTo(ITEMS.brollyShield.seconds, 1) },
+      { kind: "juggernaut", remaining: expect.closeTo(ITEMS.juggernaut.seconds, 1) },
     ]);
   });
 
-  describe("with Turbo Tea", () => {
+  describe("with Overdrive Ghost", () => {
     it("breaks the normal top speed", () => {
       const { sim } = setup();
       const cab = join(sim, "a");
       park(cab, [-300, 0]);
       cab.car.vx = cab.spec.maxSpeed;
       send(sim, "a", { throttle: 1 });
-      use(sim, cab, "turboTea");
+      use(sim, cab, "overdrive");
       run(sim, 1);
       expect(speedOf(cab.car)).toBeGreaterThan(cab.spec.maxSpeed + 1);
     });
 
-    it("wears off after 2.5 s", () => {
+    it("holds nitro full while active", () => {
       const { sim } = setup();
       const cab = join(sim, "a");
-      use(sim, cab, "turboTea");
-      run(sim, ITEMS.turboTea.seconds);
-      expect(hasEffect(cab.effects, "turbo")).toBe(false);
+      use(sim, cab, "overdrive");
+      cab.car.nitro = 0;
+      run(sim, 0.5);
+      expect(cab.car.nitro).toBe(1);
+    });
+
+    it("wears off after its seconds", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a");
+      use(sim, cab, "overdrive");
+      run(sim, ITEMS.overdrive.seconds);
+      expect(hasEffect(cab.effects, "overdrive")).toBe(false);
     });
   });
 
-  describe("with an Oil Slick", () => {
-    function slickAhead(shielded: boolean) {
-      const { sim } = setup();
-      const dropper = join(sim, "a");
-      const victim = join(sim, "b");
-      park(dropper, [0, 0]);
-      park(victim, [-300, 0]);
-      use(sim, dropper, "oilSlick");
-      const slick = sim.items.slicks[0]!;
-      if (shielded) victim.effects.push({ kind: "shield", remaining: 5 });
-      park(victim, [slick.position[0] - 6, slick.position[1]]);
-      victim.car.vx = 15;
-      return { sim, victim, events: run(sim, 0.5) };
-    }
-
-    it("drops a slick behind the car", () => {
+  describe("with Fare & Coin Magnet", () => {
+    it("picks up at speed from the magnet radius", () => {
       const { sim } = setup();
       const cab = join(sim, "a");
-      park(cab, [0, 0]);
-      use(sim, cab, "oilSlick");
-      expect(sim.items.slicks[0]!.position[0]).toBeLessThan(-ITEMS.oilSlick.radius);
-    });
-
-    it("spins out a car driving over it", () => {
-      const { victim, events } = slickAhead(false);
-      expect(ofKind(events, "spun")).toEqual([{ kind: "spun", net: victim.net, cause: "slick" }]);
-      expect(hasEffect(victim.effects, "spin")).toBe(true);
-      expect(hasEffect(victim.effects, "slick")).toBe(true);
-    });
-
-    it("cannot spin a shielded car", () => {
-      const { events } = slickAhead(true);
-      expect(ofKind(events, "spun")).toEqual([]);
-    });
-
-    it("dries up after 15 s", () => {
-      const { sim } = setup();
-      use(sim, join(sim, "a"), "oilSlick");
-      run(sim, ITEMS.oilSlick.lifetime);
-      expect(sim.items.slicks).toEqual([]);
-    });
-  });
-
-  describe("with a Hail Horn", () => {
-    it("walks the nearest customer over", () => {
-      const { sim } = setup();
-      const cab = join(sim, "a");
-      const customer = sim.customers.all[0]!;
-      park(cab, [customer.position[0], customer.position[1] + 40]);
-      const before = customer.position[1];
-      use(sim, cab, "hailHorn");
-      run(sim, 1);
-      expect(customer.position[1]).toBeGreaterThan(before + 3);
-    });
-
-    it("triples the pickup radius", () => {
-      const { sim } = setup();
-      const cab = join(sim, "a");
-      cab.effects.push({ kind: "horn", remaining: 2 });
-      const customer = sim.customers.all[0]!;
-      park(cab, [customer.position[0], customer.position[1] + PICKUP_RADIUS * 2.5]);
+      cab.effects.push({ kind: "magnet", remaining: 5 });
+      const customer = waitingCustomer(sim, cab.net);
+      park(cab, [customer.position[0] + ITEMS.magnet.fareRadius - 2, customer.position[1]]);
+      cab.car.vx = -20;
       sim.step();
       expect(cab.fare?.customerId).toBe(customer.id);
     });
-  });
 
-  describe("with a Pea-Souper", () => {
-    it("fogs rivals within 80 m only", () => {
+    it("does not pick up beyond the magnet radius", () => {
       const { sim } = setup();
       const cab = join(sim, "a");
-      const near = join(sim, "b");
-      const far = join(sim, "c");
-      park(cab, [0, 0]);
-      park(near, [60, 0]);
-      park(far, [0, 200]);
-      use(sim, cab, "peaSouper");
-      expect([cab, near, far].map((c) => hasEffect(c.effects, "fog"))).toEqual([
-        false,
-        true,
-        false,
-      ]);
+      cab.effects.push({ kind: "magnet", remaining: 5 });
+      const customer = waitingCustomer(sim, cab.net);
+      park(cab, [customer.position[0] + ITEMS.magnet.fareRadius + 5, customer.position[1]]);
+      sim.step();
+      expect(cab.fare).toBeNull();
     });
   });
 
-  describe("with a Pigeon Strike", () => {
-    function strike(targetSetup: (sim: Simulation, target: Cab) => void) {
+  describe("with Shockwave Blast", () => {
+    function blast(victimEffect?: Cab["effects"][number]) {
       const { sim } = setup();
       const owner = join(sim, "a");
-      const target = join(sim, "b");
-      owner.fare = null;
-      targetSetup(sim, target);
-      park(owner, [-300, 0]);
-      park(target, [-200, 0]);
-      const events = use(sim, owner, "pigeonStrike");
-      events.push(...run(sim, 3));
-      return { owner, target, events };
+      const victim = join(sim, "b");
+      carrying(sim, victim);
+      if (victimEffect) victim.effects.push(victimEffect);
+      park(owner, [0, 0]);
+      park(victim, [20, 0]);
+      const events = use(sim, owner, "shockwave");
+      return { owner, victim, events };
     }
 
-    it("spins the target and drops their fare", () => {
-      const { owner, target, events } = strike((sim, target) => carrying(sim, target));
-      expect(ofKind(events, "spun")).toEqual([{ kind: "spun", net: target.net, cause: "pigeon" }]);
-      expect(ofKind(events, "poach")).toEqual([
-        expect.objectContaining({ net: owner.net, victim: target.net, cause: "pigeon" }),
+    it("emits a shockwave and poaches a rival in radius", () => {
+      const { owner, victim, events } = blast();
+      expect(ofKind(events, "shockwave")).toEqual([
+        { kind: "shockwave", net: owner.net, x: owner.car.x, y: owner.car.y, radius: 35 },
       ]);
-      expect(target.fare).toBeNull();
+      expect(ofKind(events, "poach")).toEqual([
+        expect.objectContaining({ net: owner.net, victim: victim.net, cause: "shockwave" }),
+      ]);
+      expect(victim.fare).toBeNull();
+      expect(victim.car.vx).toBeGreaterThan(0);
     });
 
-    it("is blocked by a shield", () => {
-      const { events, target } = strike((sim, target) => {
-        carrying(sim, target);
-        target.effects.push({ kind: "shield", remaining: 6 });
-      });
-      expect(ofKind(events, "spun")).toEqual([]);
-      expect(target.fare).not.toBeNull();
-    });
-
-    describe("without a rival ahead", () => {
-      it("keeps the item", () => {
-        const { sim } = setup();
-        const owner = join(sim, "a");
-        park(owner, [0, 0], Math.PI);
-        park(join(sim, "b"), [100, 0]);
-        expect(ofKind(use(sim, owner, "pigeonStrike"), "itemUsed")).toEqual([]);
-        expect(owner.item).toBe("pigeonStrike");
-      });
+    it("cannot poach a juggernaut rival", () => {
+      const { victim } = blast({ kind: "juggernaut", remaining: 5 });
+      expect(victim.fare).not.toBeNull();
     });
   });
 
-  describe("with a Double-Decker", () => {
+  describe("with Freeze Clock", () => {
+    it("pauses the shift and fare clocks", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a");
+      carrying(sim, cab);
+      const shiftLeft = cab.timeLeft;
+      const fareLeft = cab.fare!.timeLeft;
+      cab.effects.push({ kind: "freezeClock", remaining: 3 });
+      run(sim, 1);
+      expect(cab.timeLeft).toBeCloseTo(shiftLeft, 5);
+      expect(cab.fare!.timeLeft).toBeCloseTo(fareLeft, 5);
+    });
+
+    it("clocks run again after it wears off", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a");
+      cab.effects.push({ kind: "freezeClock", remaining: 0.1 });
+      run(sim, 0.5);
+      const left = cab.timeLeft;
+      run(sim, 0.5);
+      expect(cab.timeLeft).toBeLessThan(left);
+    });
+  });
+
+  describe("with Juggernaut Bus", () => {
     it("shrugs off a ram", () => {
       const { sim } = setup();
       const bus = join(sim, "a");
       const rammer = join(sim, "b");
       park(bus, [0, 0]);
-      use(sim, bus, "doubleDecker");
+      use(sim, bus, "juggernaut");
       park(rammer, [-4.3, 0]);
       rammer.car.vx = 20;
       sim.step();

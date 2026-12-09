@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   DOUBLE_DECKER_MASS_FACTOR,
-  SLICK_GRIP_FACTOR,
-  TURBO_ACCELERATION_FACTOR,
-  TURBO_MAX_SPEED_FACTOR,
+  OVERDRIVE_ACCELERATION_FACTOR,
+  OVERDRIVE_MAX_SPEED_FACTOR,
   addEffect,
   applyEffects,
   tickEffects,
@@ -28,27 +27,26 @@ describe("applyEffects", () => {
     });
   });
 
-  describe("with turbo", () => {
+  describe("with overdrive", () => {
     it("raises top speed and acceleration", () => {
-      const { spec: boosted } = under({ kind: "turbo", remaining: 1 });
-      expect(boosted.maxSpeed).toBeCloseTo(spec.maxSpeed * TURBO_MAX_SPEED_FACTOR);
-      expect(boosted.acceleration).toBe(spec.acceleration * TURBO_ACCELERATION_FACTOR);
+      const { spec: boosted } = under({ kind: "overdrive", remaining: 1 });
+      expect(boosted.maxSpeed).toBeCloseTo(spec.maxSpeed * OVERDRIVE_MAX_SPEED_FACTOR);
+      expect(boosted.acceleration).toBe(spec.acceleration * OVERDRIVE_ACCELERATION_FACTOR);
     });
   });
 
-  describe("with a double-decker", () => {
+  describe("with juggernaut", () => {
     it("multiplies mass", () => {
-      expect(under({ kind: "doubleDecker", remaining: 1 }).spec.mass).toBe(
+      expect(under({ kind: "juggernaut", remaining: 1 }).spec.mass).toBe(
         spec.mass * DOUBLE_DECKER_MASS_FACTOR,
       );
     });
   });
 
-  describe("with a slick", () => {
-    it("drops grip below drift grip", () => {
-      const { spec: slick } = under({ kind: "slick", remaining: 1 });
-      expect(slick.grip).toBeCloseTo(spec.driftGrip * SLICK_GRIP_FACTOR);
-      expect(slick.driftGrip).toBeCloseTo(spec.driftGrip * SLICK_GRIP_FACTOR);
+  describe("with magnet or freeze clock", () => {
+    it("leaves the spec untouched", () => {
+      expect(under({ kind: "magnet", remaining: 1 }).spec.maxSpeed).toBe(spec.maxSpeed);
+      expect(under({ kind: "freezeClock", remaining: 1 }).spec.maxSpeed).toBe(spec.maxSpeed);
     });
   });
 
@@ -75,7 +73,7 @@ describe("applyEffects", () => {
   });
 
   it("leaves the caller's spec intact", () => {
-    under({ kind: "turbo", remaining: 1 }, { kind: "doubleDecker", remaining: 1 });
+    under({ kind: "overdrive", remaining: 1 }, { kind: "juggernaut", remaining: 1 });
     expect(spec.maxSpeed).toBe(38);
   });
 });
@@ -85,19 +83,19 @@ describe("tickEffects", () => {
     expect(
       tickEffects(
         [
-          { kind: "turbo", remaining: 0.02 },
-          { kind: "fog", remaining: 1 },
+          { kind: "overdrive", remaining: 0.02 },
+          { kind: "magnet", remaining: 1 },
         ],
         0.05,
       ),
-    ).toEqual([{ kind: "fog", remaining: 0.95 }]);
+    ).toEqual([{ kind: "magnet", remaining: 0.95 }]);
   });
 });
 
 describe("addEffect", () => {
   it("extends rather than stacks", () => {
-    const effects: ActiveEffect[] = [{ kind: "shield", remaining: 2 }];
-    addEffect(effects, "shield", 6);
-    expect(effects).toEqual([{ kind: "shield", remaining: 6 }]);
+    const effects: ActiveEffect[] = [{ kind: "juggernaut", remaining: 2 }];
+    addEffect(effects, "juggernaut", 6);
+    expect(effects).toEqual([{ kind: "juggernaut", remaining: 6 }]);
   });
 });

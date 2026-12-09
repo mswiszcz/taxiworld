@@ -121,7 +121,7 @@ function rivalAt(car: CarId, x: number, over: Partial<RemoteSource> = {}): Remot
     vx: PACE,
     vy: 0,
     car,
-    effects: ["turbo"],
+    effects: ["overdrive"],
     look: { trail: undefined },
     ...over,
   };
@@ -200,7 +200,7 @@ describe("CabEffects anchors", () => {
     it("starts a remote double-decker wider", () => {
       const plain = ribbonHead(effectsFor("cabbie"), car);
       const decker = ribbonHead(effectsFor("cabbie"), car, {
-        effects: ["turbo", "doubleDecker"],
+        effects: ["overdrive", "juggernaut"],
       });
       expect(decker).toBeLessThan(plain);
       expect(decker / plain).toBeCloseTo(DOUBLE_DECKER_SCALE, 1);

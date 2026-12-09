@@ -23,7 +23,7 @@ const cruising: CabFxInput = {
   airborne: false,
   airTime: 0,
   boosting: false,
-  turbo: false,
+  overdrive: false,
 };
 
 function drive(reducedMotion: boolean) {
@@ -102,7 +102,7 @@ describe("boost onset", () => {
   });
 
   describe("with Turbo Tea", () => {
-    const nitro = { ...cruising, turbo: true };
+    const nitro = { ...cruising, overdrive: true };
 
     it("starts every cue on the frame it starts", () => {
       const { step, kick } = drive(false);
@@ -127,7 +127,7 @@ describe("boost onset", () => {
       const { step, kick } = drive(false);
       step({ ...cruising, boosting: true });
       step({ ...cruising, boosting: true });
-      step({ ...cruising, boosting: true, turbo: true });
+      step({ ...cruising, boosting: true, overdrive: true });
       expect(kick).toHaveBeenCalledTimes(2);
     });
   });
@@ -135,7 +135,7 @@ describe("boost onset", () => {
   describe("when the boost ends", () => {
     it("fades lines and class without a step", () => {
       const { step } = drive(false);
-      for (let frame = 0; frame < 60; frame++) step({ ...cruising, turbo: true });
+      for (let frame = 0; frame < 60; frame++) step({ ...cruising, overdrive: true });
       const trail = [step(cruising)];
       for (let frame = 0; frame < 70; frame++) trail.push(step(cruising));
       expect(trail[0]!.cues.speedLines).toBeGreaterThan(0.9);
@@ -149,7 +149,7 @@ describe("boost onset", () => {
   describe("with reduced motion", () => {
     it("fires no pop or colour pulse", () => {
       const { step } = drive(true);
-      const seen = step({ ...cruising, turbo: true });
+      const seen = step({ ...cruising, overdrive: true });
       expect(seen.pop).toBe(0);
       expect(seen.cues.grade).toBe(0);
       expect(seen.blur).toBe(0);

@@ -226,7 +226,8 @@ describe("Simulation party mode", () => {
       const { sim, cabs } = shared(["a", "b"]);
       const [a, b] = cabs;
       carrying(sim, a!);
-      sim.pigeonStrike(b!, a!);
+      park(b!, [a!.car.x - 20, a!.car.y]);
+      sim.shockwave(b!);
       sim.step();
       expect(a!.fare).toBeNull();
       expect(a!.timeLeft).toBeCloseTo(b!.timeLeft);
@@ -380,8 +381,9 @@ describe("Simulation party mode", () => {
 
     it("takes it out of items", () => {
       const { sim, cab } = benched();
-      sim.spin(cab, "slick", 2);
-      expect(ofKind(sim.step(), "spun")).toEqual([]);
+      cab.item = "juggernaut";
+      sim.requestItem(cab.profile.id);
+      expect(ofKind(sim.step(), "itemUsed")).toEqual([]);
       expect(sim.carView(cab).effects).toEqual([]);
     });
 

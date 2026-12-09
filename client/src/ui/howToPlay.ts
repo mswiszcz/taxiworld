@@ -106,7 +106,7 @@ export function howToPlay(): HTMLElement {
     ),
     section(
       "Items",
-      `Drive through a parcel to get an item. You hold one at a time; use it with ${key("Q", "ITEM")}. Cabs lower on the board are more likely to get rare ones.`,
+      `Drive through a glowing holographic parcel to get that superpower. You hold one at a time; use it with ${key("Q", "ITEM")}. Cabs lower on the board are more likely to get rare ones.`,
       `Items: ${items}.`,
     ),
     section(

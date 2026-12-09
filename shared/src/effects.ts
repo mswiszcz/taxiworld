@@ -1,15 +1,7 @@
 import type { DriveInput } from "./physics.ts";
 import type { CarSpec } from "./roster.ts";
 
-export const EFFECT_KINDS = [
-  "turbo",
-  "spin",
-  "slick",
-  "shield",
-  "horn",
-  "fog",
-  "doubleDecker",
-] as const;
+export const EFFECT_KINDS = ["juggernaut", "magnet", "overdrive", "freezeClock", "spin"] as const;
 export type EffectKind = (typeof EFFECT_KINDS)[number];
 
 export interface ActiveEffect {
@@ -17,10 +9,9 @@ export interface ActiveEffect {
   remaining: number;
 }
 
-export const TURBO_MAX_SPEED_FACTOR = 1.3;
-export const TURBO_ACCELERATION_FACTOR = 2;
 export const DOUBLE_DECKER_MASS_FACTOR = 4;
-export const SLICK_GRIP_FACTOR = 0.3;
+export const OVERDRIVE_MAX_SPEED_FACTOR = 1.45;
+export const OVERDRIVE_ACCELERATION_FACTOR = 2.2;
 export const SPIN_STEER_HZ = 1.5;
 
 export function hasEffect(effects: readonly ActiveEffect[], kind: EffectKind): boolean {
@@ -42,15 +33,11 @@ export function applyEffects(
   if (effects.length === 0) return { spec, input };
   const modified = { ...spec };
   let driven = input;
-  if (hasEffect(effects, "turbo")) {
-    modified.maxSpeed *= TURBO_MAX_SPEED_FACTOR;
-    modified.acceleration *= TURBO_ACCELERATION_FACTOR;
+  if (hasEffect(effects, "overdrive")) {
+    modified.maxSpeed *= OVERDRIVE_MAX_SPEED_FACTOR;
+    modified.acceleration *= OVERDRIVE_ACCELERATION_FACTOR;
   }
-  if (hasEffect(effects, "doubleDecker")) modified.mass *= DOUBLE_DECKER_MASS_FACTOR;
-  if (hasEffect(effects, "slick")) {
-    modified.grip = spec.driftGrip * SLICK_GRIP_FACTOR;
-    modified.driftGrip = spec.driftGrip * SLICK_GRIP_FACTOR;
-  }
+  if (hasEffect(effects, "juggernaut")) modified.mass *= DOUBLE_DECKER_MASS_FACTOR;
   const spin = remainingOf(effects, "spin");
   if (spin > 0) {
     driven = {

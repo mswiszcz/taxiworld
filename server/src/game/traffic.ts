@@ -235,6 +235,35 @@ export class Traffic {
     return true;
   }
 
+  flingOutward(car: TrafficCar, fromX: number, fromY: number, speed: number): void {
+    const { state } = car;
+    const dx = state.x - fromX;
+    const dy = state.y - fromY;
+    const length = Math.hypot(dx, dy) || 1;
+    const nx = dx / length;
+    const ny = dy / length;
+    state.vx = nx * speed;
+    state.vy = ny * speed;
+    const knock = car.knock ?? { time: 0, spin: 0, lift: 0, rise: 0, sliding: true };
+    knock.time = 0;
+    knock.sliding = true;
+    const forward = nx * Math.cos(state.heading) + ny * Math.sin(state.heading);
+    const side = -nx * Math.sin(state.heading) + ny * Math.cos(state.heading);
+    knock.spin = clamp(
+      knock.spin - forward * side * speed * TRAFFIC_KNOCK.spin,
+      -TRAFFIC_KNOCK.maxSpin,
+      TRAFFIC_KNOCK.maxSpin,
+    );
+    knock.rise = Math.max(
+      knock.rise,
+      Math.min(
+        TRAFFIC_KNOCK.maxHop,
+        TRAFFIC_KNOCK.hop * speed + TRAFFIC_KNOCK.hopSquare * speed * speed,
+      ),
+    );
+    car.knock = knock;
+  }
+
   snapshot(): TrafficView[] {
     return this.cars.map((car) => ({
       id: car.id,

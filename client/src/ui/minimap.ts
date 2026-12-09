@@ -4,6 +4,8 @@ import {
   type CityData,
   type CityEvent,
   type CustomerView,
+  ITEM_COLORS,
+  type ItemId,
   type ParcelView,
   type Vec2,
 } from "@taxiworld/shared";
@@ -266,7 +268,7 @@ export class Minimap {
         state.time ?? 0,
       );
     }
-    for (const parcel of state.parcels) this.parcel(toMap([parcel.x, parcel.y]));
+    for (const parcel of state.parcels) this.parcel(toMap([parcel.x, parcel.y]), parcel.item);
     for (const cab of state.cabs) {
       const revenge = state.revengeNet !== undefined && cab.net === state.revengeNet;
       this.dot(
@@ -819,11 +821,11 @@ export class Minimap {
     });
   }
 
-  private parcel(point: Vec2): void {
+  private parcel(point: Vec2, item: ItemId): void {
     this.marker(point, this.markerScale, (context) => {
-      context.fillStyle = "#d7263d";
+      context.fillStyle = ITEM_COLORS[item];
       context.fillRect(-3, -3, 6, 6);
-      context.fillStyle = "#ffd23f";
+      context.fillStyle = "#ffffff";
       context.fillRect(-0.75, -3, 1.5, 6);
     });
   }

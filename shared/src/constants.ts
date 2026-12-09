@@ -136,34 +136,47 @@ export const ITEM_TIER_WEIGHTS: Record<ItemTier, { richest: number; poorest: num
   rare: { richest: 0.05, poorest: 0.35 },
 };
 
-export const ITEM_IDS = [
-  "turboTea",
-  "oilSlick",
-  "hailHorn",
-  "brollyShield",
-  "peaSouper",
-  "pigeonStrike",
-  "doubleDecker",
-] as const;
+export const ITEM_IDS = ["juggernaut", "magnet", "shockwave", "overdrive", "freezeClock"] as const;
 export type ItemId = (typeof ITEM_IDS)[number];
 
 export const ITEMS = {
-  turboTea: { name: "Turbo Tea", tier: "common", seconds: 2.5 },
-  oilSlick: { name: "Oil Slick", tier: "common", radius: 4, lifetime: 15, spinSeconds: 1.2 },
-  hailHorn: { name: "Hail Horn", tier: "common", seconds: 4, pickupRadiusFactor: 3, reach: 60 },
-  brollyShield: { name: "Brolly Shield", tier: "uncommon", seconds: 6 },
-  peaSouper: { name: "Pea-Souper", tier: "uncommon", seconds: 5, reach: 80 },
-  pigeonStrike: { name: "Pigeon Strike", tier: "rare", reach: 150, speed: 45, spinSeconds: 1.5 },
-  doubleDecker: { name: "Double-Decker", tier: "rare", seconds: 5 },
+  juggernaut: { name: "Juggernaut Bus", tier: "rare", seconds: 7, smashTip: 3 },
+  magnet: {
+    name: "Fare & Coin Magnet",
+    tier: "common",
+    seconds: 8,
+    coinRadius: 25,
+    fareRadius: 22,
+  },
+  shockwave: {
+    name: "Shockwave Blast",
+    tier: "uncommon",
+    radius: 35,
+    flingSpeed: 32,
+    smashTip: 1.5,
+  },
+  overdrive: {
+    name: "Overdrive Ghost",
+    tier: "uncommon",
+    seconds: 6,
+    speedFactor: 1.45,
+    accelFactor: 2.2,
+  },
+  freezeClock: { name: "Freeze Clock", tier: "rare", seconds: 8, tipMultiplier: 2 },
 } as const satisfies Record<
   ItemId,
   { name: string; tier: ItemTier; [key: string]: string | number }
 >;
 
-export const HAIL_HORN_WALK_SPEED = 4;
-export const PIGEON_HIT_RADIUS = 3;
+export const ITEM_COLORS: Record<ItemId, string> = {
+  juggernaut: "#ef4444",
+  magnet: "#22d3ee",
+  shockwave: "#facc15",
+  overdrive: "#ff7a1a",
+  freezeClock: "#60a5fa",
+};
+
 export const PROP_RESPAWN_SECONDS = 30;
-export const PIGEON_LIFETIME = 5;
 
 export const CAB_TIERS = [
   { tier: "plain", minStreak: 0 },

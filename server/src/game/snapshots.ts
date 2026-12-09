@@ -4,9 +4,7 @@ import {
   encodeCoins,
   encodeCustomer,
   encodeParcel,
-  encodePigeon,
   encodeSelf,
-  encodeSlick,
   encodeTraffic,
   type BoardTuple,
   type CoinTuple,
@@ -55,8 +53,6 @@ export class SnapshotFrame {
   private readonly traffic;
   private readonly customers;
   private readonly parcels;
-  private readonly slicks;
-  private readonly pigeons;
   private readonly coins: { x: number; y: number; tuple: CoinTuple }[];
   private readonly board: BoardTuple[];
   private readonly crown: CrownTuple | null;
@@ -69,8 +65,6 @@ export class SnapshotFrame {
       encodeCustomer(simulation.customers.view(customer)),
     );
     this.parcels = simulation.parcels.views().map(encodeParcel);
-    this.slicks = simulation.items.slickViews().map(encodeSlick);
-    this.pigeons = simulation.items.pigeonViews().map(encodePigeon);
     this.coins = simulation.coins
       .views()
       .map((group) => ({ x: group.x, y: group.y, tuple: encodeCoins(group) }));
@@ -98,8 +92,6 @@ export class SnapshotFrame {
       r: inRange(this.traffic, x, y),
       u: inRange(this.customers, x, y),
       p: inRange(this.parcels, x, y),
-      o: inRange(this.slicks, x, y),
-      g: inRange(this.pigeons, x, y),
       m: this.coins
         .filter((group) => Math.hypot(group.x - x, group.y - y) <= INTEREST_RADIUS)
         .map((group) => group.tuple),

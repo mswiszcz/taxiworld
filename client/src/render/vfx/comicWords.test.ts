@@ -353,7 +353,7 @@ describe("wordShare", () => {
 describe("everyWord", () => {
   const key = ({ text, fill, burst }: { text: string; fill: string; burst: string }) =>
     `${text}|${fill}|${burst}`;
-  const kinds = ["smash", "soft", "bump", "poach", "wall", "landing", "slick", "pigeon"] as const;
+  const kinds = ["smash", "soft", "bump", "poach", "wall", "landing", "shockwave"] as const;
 
   it("covers every word a hit can show", () => {
     const prepared = new Set(everyWord().map(key));

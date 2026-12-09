@@ -13,6 +13,7 @@ import {
   type Vector3,
 } from "three";
 import {
+  ITEM_COLORS,
   ITEMS,
   forwardSpeedOf,
   type Area,
@@ -23,10 +24,8 @@ import {
   type CustomerView,
   type EffectKind,
   type ParcelView,
-  type PigeonView,
   type Road,
   type Vec2,
-  type SlickView,
 } from "@taxiworld/shared";
 import { bodyLookKey, paintOnlyLook, type CabLook } from "../game/cabLook.ts";
 import { parsedPersona } from "../game/parsedPersona.ts";
@@ -90,14 +89,7 @@ import { TrafficBrakes } from "./trafficBrake.ts";
 import { DOUBLE_DECKER_SCALE } from "./cabSize.ts";
 import { buildCar, glassMaterial, takeGlass } from "./models/car.ts";
 import { applySharedStaticShadow } from "./staticShadow.ts";
-import {
-  birdGeometry,
-  busGeometry,
-  cloudGeometry,
-  glowGeometry,
-  puddleGeometry,
-  umbrellaGeometry,
-} from "./models/effects.ts";
+import { busGeometry, glowGeometry } from "./models/effects.ts";
 import {
   bakeCabParts,
   bakedMaterial,
@@ -205,17 +197,12 @@ export interface WorldViewFrame {
   hiddenCustomers: ReadonlySet<number>;
   jumpers: readonly Jumper[];
   parcels: readonly ParcelView[];
-  slicks: readonly SlickView[];
-  pigeons: readonly PigeonView[];
 }
 
 const SPIN_RATE = 14;
 const SAME_LEVEL = 1.2;
-const FLOCK = 7;
-const PIGEON_HEIGHT = 4;
-const PIGEON_SMOOTHING = 12;
 const PARCEL_HEIGHT = 1.4;
-const SLICK_FADE = 2;
+const PARCEL_RING = 2.6;
 const CAB_FOOTPRINT: Footprint = { length: 4.4, width: 2.1 };
 const PERSON_FOOTPRINT: Footprint = { length: 0.8 * FIGURE_SCALE, width: 0.8 * FIGURE_SCALE };
 const CROWD_CONTACT_RANGE = 40;
@@ -266,10 +253,6 @@ const BODY_PIVOT = 0.55;
 const AIR_GAP = 0.3;
 const WHEELED_CARS = 24;
 const CORNERS_PER_CAR = 4;
-
-function tintedMaterial(options: ConstructorParameters<typeof MeshStandardMaterial>[0]) {
-  return new MeshStandardMaterial({ vertexColors: true, ...options });
-}
 
 interface CabBatch {
   layers: InstanceLayer[];
@@ -383,18 +366,14 @@ export class WorldView {
   private readonly customerMarkers: InstanceLayer;
   private readonly emblems = new Map<EmblemKind, InstanceLayer>();
   private readonly parcels: InstanceLayer;
-  private readonly slicks: InstanceLayer;
-  private readonly birds: InstanceLayer;
+  private readonly parcelRings: InstanceLayer;
   private readonly buses: InstanceLayer;
   private readonly busAds: BusAdLayer;
   private readonly busAdMatrix = new Matrix4();
-  private readonly shields: InstanceLayer;
   private readonly immuneRings: InstanceLayer;
-  private readonly clouds: InstanceLayer;
   private readonly glows: InstanceLayer;
   private readonly kerbPoints = new Map<number, Vec2>();
   private readonly kerbGroups = new Map<number, Vec2[]>();
-  private readonly pigeonPositions = new Map<number, [number, number]>();
   private readonly bodies = new Map<number, BodyDynamics>();
   private readonly tilts = new Map<number, TiltFollower>();
   private sampleAbove = 0;
@@ -504,14 +483,19 @@ export class WorldView {
     this.parcels = this.layer(
       new BoxGeometry(1.1, 1.1, 1.1),
       this.own(
-        new MeshStandardMaterial({
+        new MeshBasicMaterial({
           map: parcelMap,
-          emissive: "#ff5a3c",
-          emissiveIntensity: 0.25,
-          roughness: 0.5,
+          transparent: true,
+          opacity: 0.85,
+          depthWrite: false,
         }),
       ),
-      { castShadow: true },
+      { colored: true },
+    );
+    this.parcelRings = this.layer(
+      customerRingGeometry(),
+      this.own(new MeshBasicMaterial({ transparent: true, opacity: 0.8, depthWrite: false })),
+      { colored: true },
     );
     for (const kind of EMBLEM_KINDS) {
       const emblemMap = cachedEmblemTexture(kind);
@@ -525,41 +509,8 @@ export class WorldView {
       );
       this.emblems.set(kind, this.layer(emblemGeometry(), material, {}));
     }
-    this.slicks = this.layer(
-      puddleGeometry(),
-      this.own(
-        new MeshStandardMaterial({
-          color: "#0c0b0a",
-          roughness: 0.08,
-          metalness: 0.6,
-          polygonOffset: true,
-          polygonOffsetFactor: -4,
-          polygonOffsetUnits: -8,
-        }),
-      ),
-      { receiveShadow: true },
-    );
-    this.birds = this.layer(
-      birdGeometry(),
-      this.own(tintedMaterial({ side: DoubleSide, roughness: 0.8 })),
-      {},
-    );
     this.buses = this.layer(busGeometry(), bakedMaterial, { castShadow: true });
     this.busAds = new BusAdLayer(this.root);
-    this.shields = this.layer(
-      umbrellaGeometry(),
-      this.own(
-        tintedMaterial({
-          transparent: true,
-          opacity: 0.38,
-          depthWrite: false,
-          side: DoubleSide,
-          emissive: "#3aa8ff",
-          emissiveIntensity: 0.35,
-        }),
-      ),
-      {},
-    );
     const immuneRing = new RingGeometry(2.7, 3.25, 40);
     immuneRing.rotateX(-Math.PI / 2);
     this.immuneRings = this.layer(
@@ -575,13 +526,6 @@ export class WorldView {
         }),
       ),
       { name: "immuneRings" },
-    );
-    this.clouds = this.layer(
-      cloudGeometry(),
-      this.own(
-        tintedMaterial({ transparent: true, opacity: 0.82, depthWrite: false, roughness: 1 }),
-      ),
-      {},
     );
     const glowMap = cachedRadialTexture("rgba(190,140,255,0.95)", "rgba(120,60,255,0)");
     this.glows = this.layer(
@@ -624,8 +568,6 @@ export class WorldView {
     this.drawCustomers(frame);
     this.drawCrowd(frame);
     this.drawParcels(frame);
-    this.drawSlicks(frame.slicks);
-    this.drawPigeons(frame);
 
     for (const layer of this.layers) layer.end();
     for (const batch of this.cabBatches.values()) for (const layer of batch.layers) layer.end();
@@ -688,7 +630,7 @@ export class WorldView {
 
   private drawCab(cab: CabPose, frame: WorldViewFrame, own: boolean): void {
     const yaw = cab.heading + this.spinAngle(cab.effects, frame.time);
-    const decker = cab.effects.includes("doubleDecker");
+    const juggernaut = cab.effects.includes("juggernaut");
     this.shadows.push(
       cab.x,
       cab.y,
@@ -700,7 +642,7 @@ export class WorldView {
       if (cab.frame) this.halos.push(cab.frame, this.lampsOf(cab.car), cab.braking);
     } else {
       const batch = this.remoteBatch(cab);
-      const body = this.leaning(cab, yaw, decker ? DOUBLE_DECKER_SCALE : 1, frame.dt);
+      const body = this.leaning(cab, yaw, juggernaut ? DOUBLE_DECKER_SCALE : 1, frame.dt);
       for (const layer of batch.layers) layer.pushMatrix(body);
       this.glassLayer(cab.car, cab.look.windowTint)?.pushMatrix(body);
       const seats = this.cabSeats.get(cab.car) ?? [];
@@ -711,7 +653,7 @@ export class WorldView {
       this.drawDriver(cab, body, frame);
       this.halos.push(body, this.lampsOf(cab.car), cab.braking);
     }
-    if (decker) {
+    if (juggernaut) {
       this.buses.push(cab.x, cab.z, -cab.y, yaw);
       this.busAds.push(
         deckerBusMatrix(cab.x, cab.y, cab.z, yaw, this.busAdMatrix),
@@ -719,14 +661,22 @@ export class WorldView {
         "decker",
       );
     }
-    if (cab.effects.includes("shield")) this.shields.push(cab.x, cab.z, -cab.y, frame.time * 0.8);
     if (cab.immune) {
       const pulse = 1 + Math.sin(frame.time * 5 + cab.net) * 0.12;
       this.immuneRings.push(cab.x, cab.z + 0.15, -cab.y, frame.time * 1.2, pulse);
       this.immuneRings.push(cab.x, cab.z + 1.1, -cab.y, -frame.time * 0.9, pulse * 0.85);
     }
-    if (!own && cab.effects.includes("fog")) {
-      this.clouds.push(cab.x, cab.z, -cab.y, frame.time * 0.3);
+    if (cab.effects.includes("magnet")) {
+      const pulse = 1 + Math.sin(frame.time * 6 + cab.net) * 0.08;
+      const scale = (ITEMS.magnet.coinRadius / PARCEL_RING) * pulse;
+      this.customerRings.push(
+        cab.x,
+        this.ground.height(cab.x, cab.y) + 0.18,
+        -cab.y,
+        0,
+        scale,
+        ITEM_COLORS.magnet,
+      );
     }
     if (cab.tier === "royal") {
       const pulse = 1 + Math.sin(frame.time * 5 + cab.net) * 0.12;
@@ -921,7 +871,7 @@ export class WorldView {
     this.wheelTurns.keep(near);
     const matrix = this.trafficMatrix;
     if (own) {
-      const scale = own.effects.includes("doubleDecker") ? DOUBLE_DECKER_SCALE : 1;
+      const scale = own.effects.includes("juggernaut") ? DOUBLE_DECKER_SCALE : 1;
       this.cabPlacement.x = own.x;
       this.cabPlacement.y = own.y;
       this.cabPlacement.heading = own.heading + this.spinAngle(own.effects, frame.time);
@@ -1416,46 +1366,17 @@ export class WorldView {
     for (const parcel of frame.parcels) {
       const z = this.ground.height(parcel.x, parcel.y);
       const bob = Math.sin(frame.time * 2.5 + parcel.id) * 0.25;
-      this.parcels.push(parcel.x, z + PARCEL_HEIGHT + bob, -parcel.y, frame.time * 1.6 + parcel.id);
-    }
-  }
-
-  private drawSlicks(slicks: readonly SlickView[]): void {
-    for (const slick of slicks) {
-      const z = this.ground.height(slick.x, slick.y);
-      const radius = ITEMS.oilSlick.radius * Math.min(1, slick.remaining / SLICK_FADE + 0.15);
-      this.slicks.push(slick.x, z + 0.16, -slick.y, slick.id, [radius, 1, radius]);
-    }
-  }
-
-  private drawPigeons(frame: WorldViewFrame): void {
-    const blend = 1 - Math.exp(-PIGEON_SMOOTHING * frame.dt);
-    const seen = new Set<number>();
-    for (const pigeon of frame.pigeons) {
-      seen.add(pigeon.id);
-      const current = this.pigeonPositions.get(pigeon.id) ?? [pigeon.x, pigeon.y];
-      const dx = pigeon.x - current[0];
-      const dy = pigeon.y - current[1];
-      current[0] += dx * blend;
-      current[1] += dy * blend;
-      this.pigeonPositions.set(pigeon.id, current);
-      const heading = Math.atan2(dy, dx);
-      const base = this.ground.height(current[0], current[1]) + PIGEON_HEIGHT;
-      for (let i = 0; i < FLOCK; i++) {
-        const angle = (i / FLOCK) * Math.PI * 2 + frame.time * 2;
-        const spread = 0.6 + (i % 3) * 0.5;
-        const flap = 0.4 + Math.abs(Math.sin(frame.time * 18 + i * 1.7));
-        this.birds.push(
-          current[0] + Math.cos(angle) * spread,
-          base + Math.sin(frame.time * 4 + i) * 0.4,
-          -(current[1] + Math.sin(angle) * spread),
-          heading,
-          [1.4, flap * 1.4, 1.4],
-        );
-      }
-    }
-    for (const id of this.pigeonPositions.keys()) {
-      if (!seen.has(id)) this.pigeonPositions.delete(id);
+      const color = ITEM_COLORS[parcel.item];
+      this.parcels.push(
+        parcel.x,
+        z + PARCEL_HEIGHT + bob,
+        -parcel.y,
+        frame.time * 1.6 + parcel.id,
+        1,
+        color,
+      );
+      const pulse = 1 + Math.sin(frame.time * 4 + parcel.id) * 0.15;
+      this.parcelRings.push(parcel.x, z + 0.18, -parcel.y, 0, pulse, color);
     }
   }
 

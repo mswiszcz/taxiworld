@@ -24,7 +24,7 @@ const cruising: CabFxInput = {
   airborne: false,
   airTime: 0,
   boosting: false,
-  turbo: false,
+  overdrive: false,
 };
 
 const car = (vx: number, vy = 0): Pick<CarState, "x" | "y" | "z" | "heading" | "vx" | "vy"> => ({
@@ -93,7 +93,7 @@ describe("CabFeel boost onset", () => {
   describe("when turbo starts without a burn", () => {
     it("kicks the camera on that frame", () => {
       const { feel, kick, cue } = feelFor();
-      const fx = feel.update(pose, { ...cruising, turbo: true }, DT, 0, 0);
+      const fx = feel.update(pose, { ...cruising, overdrive: true }, DT, 0, 0);
       expect(fx.onset).toBe(true);
       expect(kick).toHaveBeenCalledTimes(1);
       expect(cue).not.toHaveBeenCalled();
@@ -101,8 +101,8 @@ describe("CabFeel boost onset", () => {
 
     it("does not kick again while it lasts", () => {
       const { feel, kick } = feelFor();
-      feel.update(pose, { ...cruising, turbo: true }, DT, 0, 0);
-      feel.update(pose, { ...cruising, turbo: true }, DT, 0, 0);
+      feel.update(pose, { ...cruising, overdrive: true }, DT, 0, 0);
+      feel.update(pose, { ...cruising, overdrive: true }, DT, 0, 0);
       expect(kick).toHaveBeenCalledTimes(1);
     });
   });

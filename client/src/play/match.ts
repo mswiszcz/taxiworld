@@ -757,10 +757,19 @@ export class Match {
         this.onShakedown(event);
         this.wordAtCab(event.victim, "shakedown", event.net);
         return;
+      case "shockwave": {
+        const z = this.groundHeight2d(event.x, event.y);
+        this.scene?.effects.shockwave(event.x, z, -event.y, event.radius);
+        if (mine) {
+          this.scene?.camera.kick(0.4, 0.8);
+          this.audio.sound.impact("bump", 1);
+        }
+        return;
+      }
       case "spun":
         this.wordAtCab(event.net, event.cause, event.net);
         if (mine) {
-          hud.toast(event.cause === "slick" ? "Oil slick! Spun out." : "Pigeon strike!", "bad");
+          hud.toast("Shockwave! Spun out.", "bad");
           hud.resetCombo(true);
           hud.impulseSpeedo(-65);
           this.audio.sound.impact("spin", 1);
@@ -1443,7 +1452,7 @@ export class Match {
     ownRig.root.visible = Boolean(this.predictor);
     const state = this.predictor?.state;
     const braking = this.lastInput.handbrake || (this.lastInput.throttle < 0 && forward > 0.5);
-    const bodyScale = ownEffects.includes("doubleDecker") ? DOUBLE_DECKER_SCALE : 1;
+    const bodyScale = ownEffects.includes("juggernaut") ? DOUBLE_DECKER_SCALE : 1;
     ownCab.place(
       pose,
       dt,
@@ -1499,8 +1508,6 @@ export class Match {
       hiddenCustomers: jumping.hidden,
       jumpers: jumping.figures,
       parcels: snapshot?.parcels ?? [],
-      slicks: snapshot?.slicks ?? [],
-      pigeons: snapshot?.pigeons ?? [],
     });
     const smashers = smashersFrom(
       own && { ...own, z: this.predictor?.state.z ?? pose.z },
@@ -1522,8 +1529,8 @@ export class Match {
 
     const speed = this.predictor ? speedOf(this.predictor.state) : 0;
     const position: Vec2 = [pose.x, pose.y];
-    const fogged = ownEffects.includes("fog");
-    const turbo = ownEffects.includes("turbo");
+    const frozen = ownEffects.includes("freezeClock");
+    const overdrive = ownEffects.includes("overdrive");
     const waiting = self?.fare
       ? []
       : unheldCustomers(snapshot?.customers ?? [], this.poachHolds, this.time);
@@ -1532,12 +1539,10 @@ export class Match {
     const guidance =
       self && this.navigator.update(this.time, position, self, city.landmarks, this.dropoffs, gps);
     const destination = guidance?.target;
-    const metres = self?.fare && guidance && !fogged ? metresLeft(guidance, position) : undefined;
+    const metres = self?.fare && guidance ? metresLeft(guidance, position) : undefined;
     const mode = this.hudMode(self);
     const aim =
-      guidance && gps && this.predictor && !fogged && mode.guides
-        ? guidance.target.position
-        : undefined;
+      guidance && gps && this.predictor && mode.guides ? guidance.target.position : undefined;
     const drawnPose = ownCab.drawnPose(pose);
     this.showRoute(guidance?.route && aim ? guidance.along : undefined, drawnPose.z);
     const fx = feel.update(
@@ -1553,7 +1558,7 @@ export class Match {
         airborne: state?.airborne ?? false,
         airTime: state?.airTime ?? 0,
         boosting: state?.boosting ?? false,
-        turbo,
+        overdrive,
       },
       dt,
       this.time,
@@ -1698,7 +1703,7 @@ export class Match {
     } else {
       this.lastFareChimed = false;
     }
-    this.updateHud(hud, dt, speed, destination?.landmark, self, fogged, cues, waiting.length);
+    this.updateHud(hud, dt, speed, destination?.landmark, self, frozen, cues, waiting.length);
     if (this.time - this.lastMinimapAt >= 1 / 30 || minimap.mode !== this.lastMinimapMode) {
       this.lastMinimapAt = this.time;
       this.lastMinimapMode = minimap.mode;
@@ -1854,7 +1859,7 @@ export class Match {
     speed: number,
     destination: Landmark | undefined,
     self: SelfState | undefined,
-    fogged: boolean,
+    frozen: boolean,
     cues: BoostCues,
     waiting: number,
   ): void {
@@ -1908,7 +1913,7 @@ export class Match {
         partyRows ??
         boardRows(this.snapshot?.board ?? [], this.roster, this.selfNet, this.snapshot?.crown?.net),
       boardShown: mode.guides,
-      fogged,
+      frozen,
       boost: cues.hudBoost,
       speedLines: cues.speedLines,
       surge: this.snapshot?.surge

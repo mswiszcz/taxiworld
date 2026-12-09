@@ -112,8 +112,6 @@ function frame(overrides: Partial<WorldViewFrame>): WorldViewFrame {
     hiddenCustomers: new Set(),
     jumpers: [],
     parcels: [],
-    slicks: [],
-    pigeons: [],
     ...overrides,
   };
 }

@@ -32,7 +32,6 @@ import {
   TRAFFIC_MAX_CARS,
   WALLET,
   WORLD_BOT_FILL,
-  addEffect,
   advanceGoal,
   applyCityEvents,
   applyEffects,
@@ -108,7 +107,7 @@ import {
   sight,
   tipFactor,
 } from "./fares.ts";
-import { ItemSystem, ParcelField, parcelTarget, rollItem, type ItemContext } from "./items.ts";
+import { ItemSystem, ParcelField, parcelTarget, type ItemContext } from "./items.ts";
 import type { AdBonusIssuer, ShiftOutcome, ShiftSink } from "./progress.ts";
 import {
   canBePoached,
@@ -573,16 +572,50 @@ export class Simulation implements ItemContext {
     this.events.push(event);
   }
 
-  spin(cab: Cab, cause: "slick" | "pigeon", seconds: number): void {
-    if (this.benched.has(cab)) return;
-    addEffect(cab.effects, "spin", seconds);
-    this.events.push({ kind: "spun", net: cab.net, cause });
+  shockwave(cab: Cab): void {
+    const { radius, flingSpeed, smashTip } = ITEMS.shockwave;
+    this.events.push({ kind: "shockwave", net: cab.net, x: cab.car.x, y: cab.car.y, radius });
+    for (const trafficCar of this.traffic.cars) {
+      const dx = trafficCar.state.x - cab.car.x;
+      const dy = trafficCar.state.y - cab.car.y;
+      if (Math.hypot(dx, dy) > radius) continue;
+      this.traffic.flingOutward(trafficCar, cab.car.x, cab.car.y, flingSpeed);
+      this.paySmashTip(cab, smashTip);
+    }
+    const broken: number[] = [];
+    this.world.smashAt(cab.car.x, cab.car.y, 0, radius, broken);
+    for (const prop of broken) {
+      this.restores.push({ index: prop, at: this.now + PROP_RESPAWN_SECONDS });
+      this.events.push({ kind: "propBroken", net: cab.net, prop });
+      this.paySmashTip(cab, smashTip);
+    }
+    if (broken.length > 0 && this.now - cab.lastSmashRefillAt >= SMASH_REFILL_COOLDOWN_SECONDS) {
+      this.refillNitro(cab);
+      cab.lastSmashRefillAt = this.now;
+    }
+    for (const rival of this.byNet.values()) {
+      if (rival === cab || rival.parked || this.benched.has(rival)) continue;
+      const dx = rival.car.x - cab.car.x;
+      const dy = rival.car.y - cab.car.y;
+      const gap = Math.hypot(dx, dy);
+      if (gap > radius) continue;
+      const nx = gap > 1e-6 ? dx / gap : 1;
+      const ny = gap > 1e-6 ? dy / gap : 0;
+      rival.car.vx += nx * flingSpeed;
+      rival.car.vy += ny * flingSpeed;
+      if (canPoach(cab, this.now) && canBePoached(rival, this.now)) {
+        this.poach(cab, rival, "shockwave");
+      }
+    }
   }
 
-  pigeonStrike(owner: Cab, target: Cab): void {
-    if (canPoach(owner, this.now) && canBePoached(target, this.now)) {
-      this.poach(owner, target, "pigeon");
-    }
+  private paySmashTip(cab: Cab, amount: number): void {
+    if (!cab.fare || tipFactor(cab.fare) === 0) return;
+    this.payFareTip(cab, cab.fare, {
+      tip: "smash",
+      amount,
+      combo: cab.tips.currentCombo(this.now),
+    });
   }
 
   carView(cab: Cab): CarView {
@@ -847,11 +880,22 @@ export class Simulation implements ItemContext {
 
   private stepCab(cab: Cab): StepResult {
     const { spec, input } = applyEffects(cab.spec, cab.input, cab.effects);
-    const { x, y } = cab.car;
+    const { x, y, vx, vy } = cab.car;
+    const juggernaut = hasEffect(cab.effects, "juggernaut");
     const result = stepCar(cab.car, input, spec, this.world, TICK_DT);
-    if (cab.car.boosting || result.driftBoost > 0 || hasEffect(cab.effects, "doubleDecker")) {
+    if (
+      cab.car.boosting ||
+      result.driftBoost > 0 ||
+      juggernaut ||
+      hasEffect(cab.effects, "overdrive")
+    ) {
       cab.boostAttackUntil = this.now + POACH.boostGraceSeconds;
     }
+    if (juggernaut && result.smashed.length > 0) {
+      cab.car.vx = vx;
+      cab.car.vy = vy;
+    }
+    if (hasEffect(cab.effects, "overdrive")) cab.car.nitro = 1;
     if (cab.shortcuts) this.runShortcuts(cab, cab.shortcuts, { x, y }, result);
     cab.effects = tickEffects(cab.effects, TICK_DT);
     if (result.smashed.length > 0) this.smash(cab, result.smashed);
@@ -932,6 +976,7 @@ export class Simulation implements ItemContext {
         const reach = a.spec.radius + b.spec.radius;
         if (Math.abs(a.car.x - b.car.x) >= reach || Math.abs(a.car.y - b.car.y) >= reach) continue;
         const closing = closingSpeed(a.car, b.car);
+        const { attacker, victim } = rammer(a, b);
         const { x: ax, y: ay } = a.car;
         const { x: bx, y: by } = b.car;
         if (!this.bump(a, b, masses)) continue;
@@ -939,7 +984,6 @@ export class Simulation implements ItemContext {
         this.world.resolveShore(b.car, bx, by, masses.get(b.net)!.radius);
         collisions.get(a.net)!.add(`cab:${b.net}`);
         collisions.get(b.net)!.add(`cab:${a.net}`);
-        const { attacker, victim } = rammer(a, b);
         const isCrown = this.standings.crown === victim;
         if (ramPoaches(attacker, victim, closing, this.now, isCrown)) {
           this.poach(attacker, victim, "ram");
@@ -948,24 +992,38 @@ export class Simulation implements ItemContext {
         }
       }
       for (const trafficCar of this.traffic.cars) {
-        const { x, y } = a.car;
+        const { x, y, vx, vy } = a.car;
         const body = masses.get(a.net)!;
-        if (this.traffic.hit(trafficCar, a.car, body)) {
-          this.world.resolveShore(a.car, x, y, body.radius);
-          collisions.get(a.net)!.add(`traffic:${trafficCar.id}`);
+        if (!this.traffic.hit(trafficCar, a.car, body)) continue;
+        if (hasEffect(a.effects, "overdrive")) {
+          a.car.x = x;
+          a.car.y = y;
+          a.car.vx = vx;
+          a.car.vy = vy;
+          continue;
         }
+        if (hasEffect(a.effects, "juggernaut")) {
+          this.traffic.flingOutward(trafficCar, x, y, ITEMS.shockwave.flingSpeed);
+          a.car.vx = vx;
+          a.car.vy = vy;
+          this.paySmashTip(a, ITEMS.juggernaut.smashTip);
+          continue;
+        }
+        this.world.resolveShore(a.car, x, y, body.radius);
+        collisions.get(a.net)!.add(`traffic:${trafficCar.id}`);
       }
     }
     return collisions;
   }
 
   private bump(a: Cab, b: Cab, masses: Map<number, { radius: number; mass: number }>): boolean {
-    const aBus = hasEffect(a.effects, "doubleDecker");
-    const bBus = hasEffect(b.effects, "doubleDecker");
-    if (aBus === bBus) return resolveCarPair(a.car, masses.get(a.net)!, b.car, masses.get(b.net)!);
-    const [bus, other] = aBus ? [a, b] : [b, a];
-    const immovable = { radius: bus.spec.radius, mass: TRAFFIC_BODY.mass };
-    return resolveCarPair(other.car, masses.get(other.net)!, { ...bus.car }, immovable);
+    const aJuggernaut = hasEffect(a.effects, "juggernaut");
+    const bJuggernaut = hasEffect(b.effects, "juggernaut");
+    if (aJuggernaut === bJuggernaut)
+      return resolveCarPair(a.car, masses.get(a.net)!, b.car, masses.get(b.net)!);
+    const [juggernaut, other] = aJuggernaut ? [a, b] : [b, a];
+    const immovable = { radius: juggernaut.spec.radius, mass: TRAFFIC_BODY.mass };
+    return resolveCarPair(other.car, masses.get(other.net)!, { ...juggernaut.car }, immovable);
   }
 
   private shakedown(attacker: Cab, victim: Cab): void {
@@ -985,7 +1043,7 @@ export class Simulation implements ItemContext {
     });
   }
 
-  private poach(attacker: Cab, victim: Cab, cause: "ram" | "pigeon"): void {
+  private poach(attacker: Cab, victim: Cab, cause: "ram" | "shockwave"): void {
     const fare = victim.fare!;
     const revenge =
       attacker.revengeTarget === victim.net && this.now <= attacker.revengeUntil
@@ -1087,7 +1145,12 @@ export class Simulation implements ItemContext {
   }
 
   private observeTips(cab: Cab, collided: Set<string>): void {
-    if (touchedTraffic(collided)) cab.tips.resetCombo();
+    if (
+      touchedTraffic(collided) &&
+      !hasEffect(cab.effects, "juggernaut") &&
+      !hasEffect(cab.effects, "overdrive")
+    )
+      cab.tips.resetCombo();
     const near = new Set<string>();
     for (const { key, car, body } of this.obstaclesAround(cab)) {
       if (carContact(cab.car, cab.spec, car, body, TIPS.nearMiss.distance)) near.add(key);
@@ -1109,7 +1172,10 @@ export class Simulation implements ItemContext {
   }
 
   private payFareTip(cab: Cab, fare: Fare, award: TipAward, shortcut?: string): void {
-    const tip = fareTip(fare, award);
+    const base = fareTip(fare, award);
+    const tip = hasEffect(cab.effects, "freezeClock")
+      ? { ...base, amount: roundCents(base.amount * ITEMS.freezeClock.tipMultiplier) }
+      : base;
     fare.tips = roundCents(fare.tips + tip.amount);
     this.events.push({ kind: "tip", net: cab.net, ...tip, ...(shortcut && { shortcut }) });
     this.rewardTip(cab, tip);
@@ -1175,8 +1241,9 @@ export class Simulation implements ItemContext {
     this.parcels.respawn(this.now);
     for (const cab of this.byNet.values()) {
       if (!cab.onShift || cab.item || cab.parked) continue;
-      if (!this.parcels.collect(cab.car.x, cab.car.y, this.now)) continue;
-      cab.item = rollItem(this.random, this.standings.poorness(cab));
+      const parcel = this.parcels.collect(cab.car.x, cab.car.y, this.now);
+      if (!parcel) continue;
+      cab.item = parcel.item;
       this.events.push({ kind: "parcel", net: cab.net, item: cab.item });
     }
   }
@@ -1185,7 +1252,12 @@ export class Simulation implements ItemContext {
     this.coins.respawn(this.now);
     for (const cab of this.byNet.values()) {
       if (!cab.onShift || cab.parked) continue;
-      const collector = { net: cab.net, car: cab.car, radius: cab.spec.radius };
+      const collector = {
+        net: cab.net,
+        car: cab.car,
+        radius: cab.spec.radius,
+        ...(hasEffect(cab.effects, "magnet") ? { coinRadius: ITEMS.magnet.coinRadius } : {}),
+      };
       for (const pickup of this.coins.collect(collector, this.now)) {
         this.events.push({
           kind: "coin",
@@ -1209,15 +1281,14 @@ export class Simulation implements ItemContext {
 
   private handleFares(cab: Cab): void {
     if (!cab.onShift || cab.parked || cab.car.airborne) return;
-    if (speedOf(cab.car) >= STOPPED_SPEED) return;
+    const magnet = hasEffect(cab.effects, "magnet");
+    if (!magnet && speedOf(cab.car) >= STOPPED_SPEED) return;
     if (cab.fare) {
-      this.tryDropoff(cab);
+      this.tryDropoff(cab, magnet ? ITEMS.magnet.fareRadius : DROPOFF_RADIUS);
       return;
     }
     if (this.outOfOwnTime(cab)) return;
-    const radius = hasEffect(cab.effects, "horn")
-      ? PICKUP_RADIUS * ITEMS.hailHorn.pickupRadiusFactor
-      : PICKUP_RADIUS;
+    const radius = magnet ? ITEMS.magnet.fareRadius : PICKUP_RADIUS;
     const customer = this.customers.takeNearest(cab.car.x, cab.car.y, radius, cab.net, this.now);
     if (!customer) return;
     if (this.surge.inSurge(customer.position, this.now)) customer.surge = true;
@@ -1243,11 +1314,11 @@ export class Simulation implements ItemContext {
     return fareTimeLimit(graph, customer.position, dropoffs[customer.destinationIndex]!);
   }
 
-  private tryDropoff(cab: Cab): void {
+  private tryDropoff(cab: Cab, radius: number = DROPOFF_RADIUS): void {
     const fare = cab.fare!;
     const landmark = fare.destinationIndex;
     const [dx, dy] = this.options.city.dropoffs[fare.destinationIndex]!;
-    if (Math.hypot(dx - cab.car.x, dy - cab.car.y) > DROPOFF_RADIUS) return;
+    if (Math.hypot(dx - cab.car.x, dy - cab.car.y) > radius) return;
     const lastFare = this.onLastFare(cab);
     const rating = rateFare(fare.timeLeft, fare.timeLimit);
     const shared = this.sharesClock(cab);
@@ -1333,11 +1404,12 @@ export class Simulation implements ItemContext {
       }
     }
     if (!cab.onShift) return;
-    cab.shiftSeconds += TICK_DT;
+    const frozen = hasEffect(cab.effects, "freezeClock");
+    if (!frozen) cab.shiftSeconds += TICK_DT;
     if (cab.fare) {
       cab.carryingSeconds += TICK_DT;
       cab.fare.aboardSeconds += TICK_DT;
-      cab.fare.timeLeft -= TICK_DT;
+      if (!frozen) cab.fare.timeLeft -= TICK_DT;
       if (cab.fare.timeLeft <= CLOCK_EPSILON) {
         cab.streak = dropOneTier(cab.streak);
         this.endFare(cab);
@@ -1346,7 +1418,7 @@ export class Simulation implements ItemContext {
     }
     cab.timeLeft = this.sharesClock(cab)
       ? Math.max(0, this.sharedClockEnd(cab) - cab.shiftSeconds)
-      : Math.max(0, cab.timeLeft - TICK_DT);
+      : Math.max(0, cab.timeLeft - (frozen ? 0 : TICK_DT));
     if (cab.timeLeft <= CLOCK_EPSILON && !this.onLastFare(cab)) this.endShift(cab);
   }
 

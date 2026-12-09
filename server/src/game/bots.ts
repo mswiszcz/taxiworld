@@ -306,23 +306,24 @@ export class BotPilot {
         return !carrying || other.fare !== null;
       });
     switch (cab.item) {
-      case "turboTea":
-        return cab.fare !== null && (this.route?.remaining ?? 0) > TURBO_DISTANCE;
-      case "oilSlick":
-        return near(25, false);
-      case "hailHorn":
+      case "juggernaut":
         return (
-          !cab.fare &&
-          world.customers.some((customer) => gap(customer.position, x, y) <= ITEMS.hailHorn.reach)
+          (this.goal?.kind === "chase" && near(30, true, true)) ||
+          (cab.fare !== null && near(25, true))
         );
-      case "brollyShield":
-        return cab.fare !== null && near(20);
-      case "peaSouper":
-        return near(ITEMS.peaSouper.reach);
-      case "pigeonStrike":
-        return near(ITEMS.pigeonStrike.reach, true, true);
-      case "doubleDecker":
-        return this.goal?.kind === "chase" && near(30, true, true);
+      case "magnet":
+        return (
+          cab.fare !== null ||
+          world.customers.some(
+            (customer) => gap(customer.position, x, y) <= ITEMS.magnet.fareRadius,
+          )
+        );
+      case "shockwave":
+        return near(ITEMS.shockwave.radius);
+      case "overdrive":
+        return cab.fare !== null && (this.route?.remaining ?? 0) > TURBO_DISTANCE;
+      case "freezeClock":
+        return cab.fare !== null;
     }
   }
 }

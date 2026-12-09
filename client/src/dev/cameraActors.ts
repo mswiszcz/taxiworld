@@ -212,8 +212,6 @@ export function cameraActors(
         ]
       : [],
     parcels: [],
-    slicks: [],
-    pigeons: [],
   };
   actors.update(frame);
   const root = new Group().add(rig.root, actors.root);
@@ -302,8 +300,6 @@ export function parkedCab(
     carrying: false,
     jumpers: [],
     parcels: [],
-    slicks: [],
-    pigeons: [],
   });
   return { root: new Group().add(rig.root, crowd.root), pose };
 }

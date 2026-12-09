@@ -12,7 +12,7 @@ export interface CabFxInput {
   airborne: boolean;
   airTime: number;
   boosting: boolean;
-  turbo: boolean;
+  overdrive: boolean;
 }
 
 export interface CabFx {
@@ -54,7 +54,7 @@ export class CabFxTracker {
   private wasAirborne = false;
   private airTime = 0;
   private afterglow = 0;
-  private wasTurbo = false;
+  private wasOverdrive = false;
 
   update(input: CabFxInput, dt: number): CabFx {
     const ignited = input.boosting && !this.wasBoosting && this.afterglow === 0;
@@ -86,9 +86,9 @@ export class CabFxTracker {
         : skidding && speed > SPARK_MIN_SPEED
           ? baseSparks
           : 0;
-    const boost = input.turbo || input.boosting;
-    const onset = ignited || (input.turbo && !this.wasTurbo);
-    this.wasTurbo = input.turbo;
+    const boost = input.overdrive || input.boosting;
+    const onset = ignited || (input.overdrive && !this.wasOverdrive);
+    this.wasOverdrive = input.overdrive;
     return {
       smokeRate: skidding ? SMOKE_BASE + SMOKE_PER_SPEED * Math.min(1, ratio) : 0,
       sparkRate,
@@ -100,11 +100,11 @@ export class CabFxTracker {
       landedAfter,
       boost,
       trailReach: Math.max(
-        trailReach(ratio, input.turbo, this.airTime),
+        trailReach(ratio, input.overdrive, this.airTime),
         this.afterglow * MAX_REACH,
       ),
       airborne: input.airborne,
-      speedLines: input.turbo
+      speedLines: input.overdrive
         ? 1
         : Math.max(ramp(ratio, LINES_FROM, LINES_FULL), this.afterglow * 0.7),
     };
@@ -115,6 +115,6 @@ export class CabFxTracker {
     this.wasAirborne = false;
     this.airTime = 0;
     this.afterglow = 0;
-    this.wasTurbo = false;
+    this.wasOverdrive = false;
   }
 }

@@ -68,7 +68,7 @@ const PARKED: CabFxInput = {
   airborne: false,
   airTime: 0,
   boosting: false,
-  turbo: false,
+  overdrive: false,
 };
 
 interface Beat {
@@ -141,7 +141,7 @@ function beats(fx: FxStage, aloft: boolean): Beat[] {
       return approach(BOOST.seconds, BOOST.speed, (i) => ({
         ...PARKED,
         speed: BOOST.speed,
-        turbo: true,
+        overdrive: true,
         boosting: true,
         airborne: aloft,
         airTime: aloft ? (i + 1) * STEP : 0,
@@ -151,7 +151,7 @@ function beats(fx: FxStage, aloft: boolean): Beat[] {
         ...PARKED,
         speed: WORST.speed,
         drifting: true,
-        turbo: true,
+        overdrive: true,
         boosting: true,
       }));
     case "landing":
@@ -183,7 +183,7 @@ function boosting(pose: Pose): RemoteSource {
     vx: Math.cos(pose.heading) * BOOST.speed,
     vy: Math.sin(pose.heading) * BOOST.speed,
     car: "cabbie",
-    effects: ["turbo"],
+    effects: ["overdrive"],
     look: { trail: undefined },
   };
 }

@@ -7,16 +7,13 @@ const VIDEO =
   "M3 6h12a1 1 0 0 1 1 1v3l5-3v10l-5-3v3a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z";
 
 const ITEM_PATHS: Record<ItemId, string> = {
-  turboTea:
-    "M4 8h13v6a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6z M17 9h1.5a2.5 2.5 0 0 1 0 5H17v-2h1.5a.5.5 0 0 0 0-1H17z M8 2c1 1.5-1 2.5 0 4 M12 2c1 1.5-1 2.5 0 4",
-  oilSlick: "M12 2c4 6 7 9.5 7 13a7 7 0 0 1-14 0c0-3.5 3-7 7-13z",
-  hailHorn: "M3 10h3l9-6v16l-9-6H3z M17 8a5 5 0 0 1 0 8 M19.5 5.5a9 9 0 0 1 0 13",
-  brollyShield:
-    "M12 2a10 10 0 0 1 10 10H2A10 10 0 0 1 12 2z M11 12h2v7a3 3 0 0 1-6 0h2a1 1 0 0 0 2 0z",
-  peaSouper: "M6 19a4 4 0 0 1-.5-8A6 6 0 0 1 17 9.5 4.5 4.5 0 0 1 18 19z M2 21h20v1.5H2z",
-  pigeonStrike: "M2 12c4-1 6-5 9-5 2 0 3 1 4 2l5-1-3 3c0 4-4 7-9 7H5l2-2c-3 0-5-2-5-4z",
-  doubleDecker:
+  juggernaut:
     "M4 3h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-1v2h-3v-2H8v2H5v-2H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z M5 5v4h14V5z M5 11v4h14v-4z",
+  magnet: "M6 3v8a6 6 0 0 0 12 0V3h-4v8a2 2 0 0 1-4 0V3z M6 3h4v4H6z M14 3h4v4h-4z",
+  shockwave:
+    "M12 12h2v10h-2z M12 12H2V10h10z M11 11L4 4l1.4-1.4L12 9.2z M13 11l7-7 1.4 1.4L14 12.4z M11 13l-6.6 6.6L3 18.2l6.6-6.6z M13 13l6.6 6.6-1.4 1.4L11.6 14.4z",
+  overdrive: "M13 2L4 14h6l-1 8 9-12h-6z",
+  freezeClock: "M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm1 5h-2v6l5 3 1-1.7-4-2.4z M9 1h6v2H9z",
 };
 
 const CONTROL_PATHS = {

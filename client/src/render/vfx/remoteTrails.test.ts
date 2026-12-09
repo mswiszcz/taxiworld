@@ -23,7 +23,7 @@ function cab(net: number, over: Partial<RemoteSource> = {}): RemoteSource {
     vx: 30,
     vy: 0,
     car: "cabbie",
-    effects: ["turbo"],
+    effects: ["overdrive"],
     look: { trail: undefined },
     ...over,
   };

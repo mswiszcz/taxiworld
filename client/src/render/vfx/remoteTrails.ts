@@ -2,7 +2,7 @@ import {
   CARS,
   TICK_DT,
   type CarId,
-  TURBO_MAX_SPEED_FACTOR,
+  OVERDRIVE_MAX_SPEED_FACTOR,
   type EffectKind,
 } from "@taxiworld/shared";
 import type { Vector3 } from "three";
@@ -63,7 +63,7 @@ interface Airtime {
 }
 
 function jumpLimit(topSpeed: number, dt: number): number {
-  return topSpeed * TURBO_MAX_SPEED_FACTOR * Math.max(dt, TICK_DT);
+  return topSpeed * OVERDRIVE_MAX_SPEED_FACTOR * Math.max(dt, TICK_DT);
 }
 
 export class RemoteTrails {
@@ -118,7 +118,7 @@ export class RemoteTrails {
     if (slot === FREE && distance > REMOTE_RANGE) return;
     const topSpeed = CARS[cab.car].maxSpeed;
     const airborne = cab.z - groundHeight(cab.x, cab.y, cab.z) > AIR_GAP;
-    const boost = cab.effects.includes("turbo");
+    const boost = cab.effects.includes("overdrive");
     const reach =
       trailReach(
         Math.sqrt(cab.vx * cab.vx + cab.vy * cab.vy) / topSpeed,
@@ -196,13 +196,13 @@ export class RemoteTrails {
     if (slot === FREE || !cab) return;
     const state = this.states[slot]!;
     state.net = cab.net;
-    this.refresh(state, cab, cab.effects.includes("turbo"));
+    this.refresh(state, cab, cab.effects.includes("overdrive"));
     this.sink.feed(slot, state, candidate.reach, candidate.airborne);
   }
 
   private refresh(state: RemoteState, cab: RemoteSource, boost: boolean): void {
     state.car = cab.car;
-    state.scale = cab.effects.includes("doubleDecker") ? DOUBLE_DECKER_SCALE : 1;
+    state.scale = cab.effects.includes("juggernaut") ? DOUBLE_DECKER_SCALE : 1;
     state.x = cab.x;
     state.y = cab.y;
     state.z = cab.z;

@@ -63,8 +63,6 @@ function message(cars: CarView[]) {
     traffic: [],
     customers: [],
     parcels: [],
-    slicks: [],
-    pigeons: [],
     coins: [],
     board: [],
     crown: null,
@@ -109,8 +107,12 @@ describe("readSnapshot", () => {
   });
 
   it("decodes effect bits", () => {
-    const frame = readSnapshot(message([car(2, { effects: ["turbo", "shield"] })]), roster, 1);
-    expect(frame.remotes.get(2)?.effects).toEqual(["turbo", "shield"]);
+    const frame = readSnapshot(
+      message([car(2, { effects: ["juggernaut", "overdrive"] })]),
+      roster,
+      1,
+    );
+    expect(frame.remotes.get(2)?.effects).toEqual(["juggernaut", "overdrive"]);
   });
 
   it("drops cabs missing from the frame", () => {

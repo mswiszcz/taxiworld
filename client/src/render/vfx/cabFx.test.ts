@@ -11,7 +11,7 @@ const cruising: CabFxInput = {
   airborne: false,
   airTime: 0,
   boosting: false,
-  turbo: false,
+  overdrive: false,
 };
 
 const DT = 1 / 60;
@@ -284,7 +284,7 @@ describe("CabFxTracker", () => {
 
   describe("with Turbo Tea", () => {
     it("runs full trail, lines and boost", () => {
-      const fx = new CabFxTracker().update({ ...cruising, turbo: true }, DT);
+      const fx = new CabFxTracker().update({ ...cruising, overdrive: true }, DT);
       expect(fx).toMatchObject({ boost: true, trailReach: 10, speedLines: 1 });
     });
   });
@@ -312,8 +312,8 @@ describe("CabFxTracker", () => {
   describe("when boost starts", () => {
     it("flags the onset on that frame only", () => {
       const tracker = new CabFxTracker();
-      expect(tracker.update({ ...cruising, turbo: true }, DT).onset).toBe(true);
-      expect(tracker.update({ ...cruising, turbo: true }, DT).onset).toBe(false);
+      expect(tracker.update({ ...cruising, overdrive: true }, DT).onset).toBe(true);
+      expect(tracker.update({ ...cruising, overdrive: true }, DT).onset).toBe(false);
     });
 
     it("flags an ignition as an onset", () => {
@@ -323,8 +323,8 @@ describe("CabFxTracker", () => {
 
     it("flags an ignition during turbo", () => {
       const tracker = new CabFxTracker();
-      tracker.update({ ...cruising, turbo: true }, DT);
-      expect(tracker.update({ ...cruising, turbo: true, boosting: true }, DT).onset).toBe(true);
+      tracker.update({ ...cruising, overdrive: true }, DT);
+      expect(tracker.update({ ...cruising, overdrive: true, boosting: true }, DT).onset).toBe(true);
     });
 
     it("flags nothing while cruising", () => {
@@ -336,16 +336,16 @@ describe("CabFxTracker", () => {
     it("flags an onset for the turbo", () => {
       const tracker = new CabFxTracker();
       tracker.update({ ...cruising, boosting: true }, DT);
-      expect(tracker.update({ ...cruising, boosting: true, turbo: true }, DT).onset).toBe(true);
+      expect(tracker.update({ ...cruising, boosting: true, overdrive: true }, DT).onset).toBe(true);
     });
   });
 
   describe("when reset", () => {
     it("flags the onset of a running boost", () => {
       const tracker = new CabFxTracker();
-      tracker.update({ ...cruising, turbo: true }, DT);
+      tracker.update({ ...cruising, overdrive: true }, DT);
       tracker.reset();
-      expect(tracker.update({ ...cruising, turbo: true }, DT).onset).toBe(true);
+      expect(tracker.update({ ...cruising, overdrive: true }, DT).onset).toBe(true);
     });
   });
 

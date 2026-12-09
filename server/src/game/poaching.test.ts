@@ -108,12 +108,12 @@ describe("poaching", () => {
     });
   });
 
-  describe("when released onto the street (pigeon strike or busy attacker)", () => {
-    it("drops them 4 m from the carrier on a pigeon strike", () => {
+  describe("when released onto the street (shockwave or busy attacker)", () => {
+    it("drops them 4 m from the carrier on a shockwave", () => {
       const { sim, attacker, victim } = duel();
-      park(attacker, [-100, 0]);
+      park(attacker, [-20, 0]);
       park(victim, [0, 0]);
-      sim.pigeonStrike(attacker, victim);
+      sim.shockwave(attacker);
       const [customer] = sim.customers.all.slice(-1);
       const gap = Math.hypot(
         customer!.position[0] - victim.car.x,
@@ -133,12 +133,13 @@ describe("poaching", () => {
       expect(customer.carried).toEqual({ timeLimit: fare.timeLimit, timeLeft });
     });
 
-    it("reserves the passenger for 1.5 s after a pigeon strike", () => {
+    it("reserves the passenger for 1.5 s after a shockwave", () => {
       const { sim, attacker, victim } = duel();
       const rival = join(sim, "rival");
-      park(attacker, [-300, 0]);
+      park(attacker, [-20, 0]);
       park(victim, [0, 0]);
-      sim.pigeonStrike(attacker, victim);
+      sim.shockwave(attacker);
+      sim.step();
       const customer = sim.customers.all.at(-1)!;
       park(victim, [-300, 300]);
       rival.fare = null;
@@ -169,10 +170,10 @@ describe("poaching", () => {
     });
   });
 
-  describe("when the attacker drives a double-decker", () => {
+  describe("when the attacker drives a juggernaut", () => {
     it("poaches at any speed", () => {
       const { sim, attacker, victim } = vipDuel();
-      attacker.effects.push({ kind: "doubleDecker", remaining: 3 });
+      attacker.effects.push({ kind: "juggernaut", remaining: 3 });
       expect(ofKind(ram(sim, attacker, victim, 3), "poach")).toHaveLength(1);
     });
   });
@@ -185,9 +186,9 @@ describe("poaching", () => {
       expect(victim.fare).not.toBeNull();
     });
 
-    it("spares a shielded carrier", () => {
-      const { sim, attacker, victim } = duel();
-      victim.effects.push({ kind: "shield", remaining: 3 });
+    it("spares a juggernaut carrier", () => {
+      const { sim, attacker, victim } = vipDuel();
+      victim.effects.push({ kind: "juggernaut", remaining: 3 });
       const events = ram(sim, attacker, victim, 15);
       expect(ofKind(events, "poach")).toEqual([]);
       expect(ofKind(events, "shakedown")).toEqual([]);
@@ -252,15 +253,17 @@ describe("poaching", () => {
       expect(ofKind(ram(sim, attacker, victim, 15), "poach")).toHaveLength(poaches);
     });
 
-    it("lets a pigeon strike after the short immunity", () => {
+    it("lets a shockwave after the short immunity", () => {
       const { sim, attacker, victim } = vipDuel(VIP.pickupImmunitySeconds + 0.5);
-      sim.pigeonStrike(attacker, victim);
+      park(attacker, [-10, 0]);
+      park(victim, [0, 0]);
+      sim.shockwave(attacker);
       expect(victim.fare).toBeNull();
     });
 
-    it("still respects a shield", () => {
+    it("still respects juggernaut immunity", () => {
       const { sim, attacker, victim } = vipDuel();
-      victim.effects.push({ kind: "shield", remaining: 3 });
+      victim.effects.push({ kind: "juggernaut", remaining: 3 });
       expect(ofKind(ram(sim, attacker, victim, 15), "poach")).toEqual([]);
     });
 
@@ -314,7 +317,7 @@ describe("poaching", () => {
       expect(attacker.fare!.timeLeft).toBeCloseTo(fare.timeLeft - TICK_DT);
     });
 
-    it("also keeps unpaid legs when released via pigeon", () => {
+    it("also keeps unpaid legs when released via shockwave", () => {
       const leg: Leg = {
         destination: buildTestCity().landmarks[1]!,
         destinationIndex: 1,
@@ -322,7 +325,9 @@ describe("poaching", () => {
       };
       const { sim, attacker, victim, fare } = duel();
       Object.assign(fare, { passenger: "group", later: [leg] });
-      sim.pigeonStrike(attacker, victim);
+      park(attacker, [-10, 0]);
+      park(victim, [0, 0]);
+      sim.shockwave(attacker);
       const released = sim.customers.all.at(-1)!;
       expect(released).toMatchObject({
         passenger: "group",
@@ -373,9 +378,9 @@ describe("poaching", () => {
       expect(ofKind(ram(sim, attacker, victim, 15), "shakedown")).toHaveLength(1);
     });
 
-    it("shakes down at any speed from a double-decker", () => {
+    it("shakes down at any speed from a juggernaut", () => {
       const { sim, attacker, victim } = duel();
-      attacker.effects.push({ kind: "doubleDecker", remaining: 3 });
+      attacker.effects.push({ kind: "juggernaut", remaining: 3 });
       const events = ram(sim, attacker, victim, 3, false);
       expect(ofKind(events, "poach")).toEqual([]);
       expect(ofKind(events, "shakedown")).toHaveLength(1);
