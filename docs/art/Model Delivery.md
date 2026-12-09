@@ -455,39 +455,38 @@ It reads the FBX files from `mixamo/` at the repo root and writes `client/public
 
 `SOURCES` in the script lists every clip: its name in the game, its FBX file, keys per second, loop or one-shot, and how it is stood on the ground. A file in the folder that `SOURCES` does not name is ignored. A missing file fails the run.
 
-| Clip                                | Mixamo file                                          | Length               | Keys       | What                                        |
-| ----------------------------------- | ---------------------------------------------------- | -------------------- | ---------- | ------------------------------------------- |
-| `idle_a`, `idle_b`                  | Breathing Idle, Standing Idle                        | 9.9 s, 6.0 s         | 40, 24     | standing                                    |
-| `walk_a`, `walk_b`                  | Walk, Standard Walk                                  | 1.0 s, 1.17 s        | 16, 16     | men's walks                                 |
-| `walk_f`                            | Female Walk                                          | 1.15 s               | 16         | women's walk                                |
-| `walk_drunk`                        | Drunk Walk                                           | 2.98 s               | 36         | rare walk                                   |
-| `jog`, `run_a`                      | Jogging, Running Slow                                | 2.55 s, 0.82 s       | 51, 16     | brisk pace                                  |
-| `run_b`                             | Running                                              | 0.70 s               | 17         | run                                         |
-| `chat_a`, `chat_b`, `chat_c`        | Talking, talking-2, Talking 3                        | 10.3 s, 5.2 s, 3.9 s | 62, 31, 24 | talking                                     |
-| `hail`                              | Waving                                               | 3.17 s               | 25         | customer hailing                            |
-| `cheer_a`, `cheer_b`                | Cheering, Clapping                                   | 2.9 s, 1.17 s        | 29, 14     | cheering                                    |
-| `leap`, `recover`                   | Jump                                                 | 0.55 s, 0.30 s       | 13, 6      | dodge of a standing person: flight, landing |
-| `leap_run`, `recover_run`           | Running Jump                                         | 0.53 s, 0.32 s       | 13, 6      | dodge of a walking person                   |
-| `dismiss`                           | Dismissing Gesture                                   | 2.22 s               | 18         | waving the car off after a dodge            |
-| `sit`                               | Sitting (first frame)                                | –                    | 1          | passenger in the cab                        |
-| `bench_a`, `bench_b`, `bench_laugh` | Sitting, Sitting-2, Sitting Laughing                 | 5.9 s, 7.0 s, 8.3 s  | 30, 35, 50 | park bench                                  |
-| `bench_clap`                        | Sitting Clap                                         | 3.33 s               | 27         | bench sitter cheering                       |
-| `floor_idle`, `floor_pose`          | Sitting Idle On the floor, Sitting Pose On the floor | 10.9 s, –            | 54, 1      | park lawn                                   |
-| `situps`, `stretch`                 | Situps, Arm Stretching                               | 2.2 s, 8.9 s         | 27, 53     | park exercise                               |
-| `dance_twist`, `dance_break`        | Twist Dance, Breakdance Uprock Var 2                 | 9.4 s, 5.3 s         | 113, 64    | park dance                                  |
+| Clip                                | Mixamo file                                          | Length               | Keys       | What                                                   |
+| ----------------------------------- | ---------------------------------------------------- | -------------------- | ---------- | ------------------------------------------------------ |
+| `idle_a`, `idle_b`                  | Breathing Idle, Standing Idle                        | 9.9 s, 6.0 s         | 40, 24     | standing; player persona idle (`idle_a` half the time) |
+| `walk_a`, `walk_b`                  | Walk, Standard Walk                                  | 1.0 s, 1.17 s        | 16, 16     | men's walks                                            |
+| `walk_f`                            | Female Walk                                          | 1.15 s               | 16         | women's walk                                           |
+| `walk_drunk`                        | Drunk Walk                                           | 2.98 s               | 36         | rare walk                                              |
+| `jog`, `run_a`                      | Jogging, Running Slow                                | 2.55 s, 0.82 s       | 51, 16     | brisk pace                                             |
+| `run_b`                             | Running                                              | 0.70 s               | 17         | run                                                    |
+| `chat_a`, `chat_b`, `chat_c`        | Talking, talking-2, Talking 3                        | 10.3 s, 5.2 s, 3.9 s | 62, 31, 24 | talking                                                |
+| `hail`                              | Waving                                               | 3.17 s               | 25         | customer hailing                                       |
+| `cheer_a`, `cheer_b`                | Cheering, Clapping                                   | 2.9 s, 1.17 s        | 29, 14     | cheering                                               |
+| `leap`, `recover`                   | Jump                                                 | 0.55 s, 0.30 s       | 13, 6      | dodge of a standing person: flight, landing            |
+| `leap_run`, `recover_run`           | Running Jump                                         | 0.53 s, 0.32 s       | 13, 6      | dodge of a walking person                              |
+| `dismiss`                           | Dismissing Gesture                                   | 2.22 s               | 18         | waving the car off after a dodge                       |
+| `sit`                               | Sitting (first frame)                                | –                    | 1          | passenger in the cab                                   |
+| `bench_a`, `bench_b`, `bench_laugh` | Sitting, Sitting-2, Sitting Laughing                 | 5.9 s, 7.0 s, 8.3 s  | 30, 35, 50 | park bench                                             |
+| `bench_clap`                        | Sitting Clap                                         | 3.33 s               | 27         | bench sitter cheering                                  |
+| `floor_idle`, `floor_pose`          | Sitting Idle On the floor, Sitting Pose On the floor | 10.9 s, –            | 54, 1      | park lawn; player persona idle (a quarter each)        |
+| `situps`, `stretch`                 | Situps, Arm Stretching                               | 2.2 s, 8.9 s         | 27, 53     | park exercise                                          |
+| `dance_twist`, `dance_break`        | Twist Dance, Breakdance Uprock Var 2                 | 9.4 s, 5.3 s         | 113, 64    | park dance                                             |
 
 `leap`, `recover`, `leap_run`, `recover_run`, `dismiss`, `sit` and `floor_pose` are one-shots; the rest loop. That is 928 keys in all. `Sitting Talking` (44 s) is deliberately not used.
 
 How a clip is made:
 
 - **Bones.** Mixamo has 65 bones, the crowd rig 18. Each of ours takes the world turn of one Mixamo bone from its rest pose (`MIXAMO`: `spine` ← `Spine1`, `chest` ← `Spine2`, `upper_arm` ← `Arm`, `thigh` ← `UpLeg`, `shin` ← `Leg`, the rest by name), so shoulders, extra spine joints, toes and fingers fold into the bone above them. Mixamo rests in a T pose and our skeleton with the arms hanging out, so the three arm bones are first turned onto Mixamo's rest arm.
-- **Arms tucked.** Mixamo's actor holds the arms wide (17° out from the body in the idles), which on our one-block hands reads as hands sticking out. Every clip swings each arm 10° towards the body about the chest's fore-aft axis (`ARM_TUCK`). The garage standing pose is taken without it.
+- **Arms tucked.** Mixamo's actor holds the arms wide (17° out from the body in the idles), which on our one-block hands reads as hands sticking out. Every clip swings each arm 10° towards the body about the chest's fore-aft axis (`ARM_TUCK`).
 - **Pelvis.** The pelvis is where Mixamo's hips are, scaled by the ratio of hip heights, so heights are real: a clip on the floor has its pelvis near the ground. Nothing is sunk or lifted by a convention of the clip. The ground a clip covers is removed linearly over the clip and the pelvis is centred over the origin, so every clip plays in place and the game moves the figure.
 - **Ground** (`ground` of a source). `feet` (the default) lowers the whole clip until its lowest foot touches z = 0. `flight` does so on every key: a jump keeps its tuck and loses its arc, because the game lifts the figure during a dodge. `kept` trusts the recorded height (floor clips, where a foot is not the lowest part).
 - **Jumps.** Both Mixamo jumps are running jumps. `airborne` finds the highest flight; `part="flight"` is from 0.05 s before take-off to the landing, `part="landing"` from the landing to the end.
 - **Loops.** The gap between a loop's last and first pose is spread over its last quarter, and the repeated key is dropped.
 - **Report.** The script prints, per clip, its length, keys, the ground it covered and its pelvis height. The ground covered by a gait is its stride: copy it into `CLIP_STRIDE` in `client/src/render/crowdMotion.ts`. The pelvis height of the chair clips (0.39–0.43 m) is `CHAIR_SEAT` there.
-- **Standing pose.** `Male Standing Pose` does not go into the file. The script prints it as one direction per bone; paste that into `STANDING` in `client/src/render/persona/pose.ts` ([[Persona]]).
 
 The file:
 

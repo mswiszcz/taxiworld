@@ -177,7 +177,7 @@ On figures, multiply tinting darkens: an atlas grey of 0.8 (sRGB) turns hair `#6
 
 ### Figure and pose
 
-`PersonaFigure` (`figure.ts`) assembles one persona on the 18-bone rig from `pose.ts`. Every skinned mesh of a piece file is bound to the body skeleton and gets its material by the piece tint rule for the worn item; a mesh whose bones the body lacks is skipped. The rig is posed in code. The seated pose solves the arms to the steering wheel with a two-bone solve. The hips sink below the seat so the tallest hair and hats stay under the roof. The standing pose (garage, landing preview, badge portraits) is Mixamo's `Male Standing Pose`, a lean with the weight back and the ankles crossed: `STANDING` in `pose.ts` holds one direction per bone, printed by `tools/art/crowd_anims.py` ([[Model Delivery#Crowd clips]]), and the hips are lowered until the lower sole is on the ground. `look(target, amount)` turns the head toward a world point for the shift-end driver shot: the yaw, capped by `headYaw`, is shared 40/60 between the `neck` and `head` bones about the rig's up axis and survives the fist pump; `lookAhead` restores the rest pose. Garage, editor and rival figures never call it.
+`PersonaFigure` (`figure.ts`) assembles one persona on the 18-bone rig from `pose.ts`. Every skinned mesh of a piece file is bound to the body skeleton and gets its material by the piece tint rule for the worn item; a mesh whose bones the body lacks is skipped. The seated pose is solved in code: it solves the arms to the steering wheel with a two-bone solve. The hips sink below the seat so the tallest hair and hats stay under the roof. The idle pose (garage, landing preview, badge portraits) plays one crowd clip from `crowd_anims.glb`, loaded through the kit and fitted to the figure by `crowdRig` (`fitFigure`, `poseFrame`): `pickIdleClip` in `pose.ts` chooses at random with weights — Breathing Idle (`idle_a`) 50%, Sitting Idle On the floor (`floor_idle`) 25%, Sitting Pose On the floor (`floor_pose`) 25% ([[Model Delivery#Crowd clips]]). `PersonaFigure` interpolates between keys, loops the looping clips and holds the floor pose still; the clip's pelvis place puts the sitting figures on the floor. When the clips fail to load the figure rests in the kit's rest pose. `look(target, amount)` turns the head toward a world point for the shift-end driver shot: the yaw, capped by `headYaw`, is shared 40/60 between the `neck` and `head` bones about the rig's up axis and survives the fist pump; `lookAhead` restores the rest pose. Garage, editor and rival figures never call it.
 
 ### Detail levels
 
@@ -208,7 +208,7 @@ The home card renders the badge at 128 px. The HUD shows the badge picture, not 
 
 ### Editor stage
 
-`PersonaStage` (`stage.ts`) shows one persona standing at `full` detail on its own canvas. Drag or the arrow keys turn it. It idles round slowly unless reduced motion is asked for. `dispose` gives back the WebGL context.
+`PersonaStage` (`stage.ts`) shows one persona idling at `full` detail on its own canvas. Drag or the arrow keys turn it. It idles round slowly unless reduced motion is asked for. `dispose` gives back the WebGL context.
 
 ## Art pipeline
 

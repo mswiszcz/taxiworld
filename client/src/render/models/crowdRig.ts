@@ -172,6 +172,53 @@ function armFits(reference: readonly Vector3[], figure: readonly Vector3[]): Qua
   return fits;
 }
 
+export interface FigureFit {
+  fits: Quaternion[];
+  scale: number;
+}
+
+export function fitFigure(reference: readonly Vector3[], figure: readonly Vector3[]): FigureFit {
+  return {
+    fits: armFits(reference, figure),
+    scale: figure[HIPS]!.y / reference[HIPS]!.y,
+  };
+}
+
+export interface PlacedFrame {
+  turns: Quaternion[];
+  placed: Vector3[];
+}
+
+export function emptyPlacedFrame(): PlacedFrame {
+  return {
+    turns: RIG_BONES.map(() => new Quaternion()),
+    placed: RIG_BONES.map(() => new Vector3()),
+  };
+}
+
+const OFFSET = new Vector3();
+
+/** One clip key on one figure: the world turn and joint place of every bone, in `RIG_BONES` order. */
+export function poseFrame(
+  figure: readonly Vector3[],
+  fit: FigureFit,
+  frame: RigPose,
+  out: PlacedFrame = emptyPlacedFrame(),
+): PlacedFrame {
+  const { turns: turned, placed } = out;
+  RIG_BONES.forEach((_, bone) => {
+    const above = PARENT[bone]!;
+    turned[bone]!.multiplyQuaternions(frame.turns[bone]!, fit.fits[bone]!);
+    if (above < 0) placed[bone]!.copy(figure[bone]!);
+    else {
+      OFFSET.subVectors(figure[bone]!, figure[above]!).applyQuaternion(turned[above]!);
+      placed[bone]!.addVectors(placed[above]!, OFFSET);
+    }
+    if (bone === HIPS) placed[bone]!.addScaledVector(frame.pelvis, fit.scale);
+  });
+  return out;
+}
+
 export function bakeBones(
   reference: readonly Vector3[],
   clips: readonly ClipPoses[],
@@ -183,30 +230,20 @@ export function bakeBones(
   for (let texel = 0; texel < width * table.rows; texel++) {
     texels[texel * 4 + (texel % BONE_TEXELS)] = 1;
   }
-  const turned = RIG_BONES.map(() => new Quaternion());
-  const placed = RIG_BONES.map(() => new Vector3());
-  const offset = new Vector3();
   const matrix = new Matrix4();
   const back = new Matrix4();
   const one = new Vector3(1, 1, 1);
   figures.forEach((rest, figure) => {
     if (!rest) return;
-    const fits = armFits(reference, rest);
-    const scale = rest[HIPS]!.y / reference[HIPS]!.y;
+    const fit = fitFigure(reference, rest);
+    const placed = emptyPlacedFrame();
     for (const { name, frames } of clips) {
-      frames.forEach(({ turns, pelvis }, frame) => {
+      frames.forEach((key, frame) => {
+        poseFrame(rest, fit, key, placed);
         const row = table.clips[name].start + frame;
         RIG_BONES.forEach((_, bone) => {
-          const above = PARENT[bone]!;
-          turned[bone]!.multiplyQuaternions(turns[bone]!, fits[bone]!);
-          if (above < 0) placed[bone]!.copy(rest[bone]!);
-          else {
-            offset.subVectors(rest[bone]!, rest[above]!).applyQuaternion(turned[above]!);
-            placed[bone]!.addVectors(placed[above]!, offset);
-          }
-          if (bone === HIPS) placed[bone]!.addScaledVector(pelvis, scale);
           matrix
-            .compose(placed[bone]!, turned[bone]!, one)
+            .compose(placed.placed[bone]!, placed.turns[bone]!, one)
             .multiply(back.makeTranslation(-rest[bone]!.x, -rest[bone]!.y, -rest[bone]!.z));
           const at = (row * width + (figure * RIG_BONES.length + bone) * BONE_TEXELS) * 4;
           const e = matrix.elements;

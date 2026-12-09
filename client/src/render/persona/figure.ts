@@ -1,5 +1,6 @@
 import {
   Group,
+  Quaternion,
   SkinnedMesh,
   Skeleton,
   type Material,
@@ -27,13 +28,27 @@ import {
   pieceMaterialTint,
   type PersonaKit,
 } from "./kit.ts";
-import { Rig, type PersonaPose } from "./pose.ts";
+import { CLIP_LOOPS, type ClipName } from "../crowdMotion.ts";
+import { CROWD_ANIMS } from "../models/library.ts";
+import {
+  emptyPlacedFrame,
+  fitFigure,
+  poseFrame,
+  sampleClips,
+  type ClipPoses,
+  type FigureFit,
+  type PlacedFrame,
+  type RigPose,
+} from "../models/crowdRig.ts";
+import { pickIdleClip, Rig, sampledFrame, type PersonaPose } from "./pose.ts";
 
 export type FigureDetail = "full" | "cab";
 
 export interface FigureOptions {
   pose: PersonaPose;
   detail: FigureDetail;
+  /** The idle clip to play; picked by weight when left out. */
+  idle?: ClipName;
 }
 
 const CAB_SKIPS: ReadonlySet<PersonaSlot> = new Set(["bottom", "shoes"]);
@@ -110,22 +125,32 @@ export class PersonaFigure {
   private readonly loading = new Map<PersonaSlot, Promise<void>>();
   private readonly skeletons = new Set<Skeleton>();
   private readonly pose: PersonaPose;
+  private readonly idleClipName: ClipName;
   private detail: FigureDetail;
   private pumpTime = PUMP_SECONDS;
   private raised = false;
   private disposed = false;
   private missing = false;
+  private idleTime = 0;
+  private clips: ClipPoses[] | undefined;
+  private referenceRest: Vector3[] | undefined;
+  private figureRest: Vector3[] | undefined;
+  private fit: FigureFit | undefined;
+  private sampled: RigPose | undefined;
+  private placed: PlacedFrame | undefined;
 
   constructor(
     private readonly persona: Persona,
-    { pose, detail }: FigureOptions,
+    { pose, detail, idle }: FigureOptions,
     private readonly kit: PersonaKit,
   ) {
     this.root.name = "persona";
     this.pose = pose;
+    this.idleClipName = pose === "idle" ? (idle ?? pickIdleClip()) : "idle_a";
     this.detail = detail;
     this.body = kit.model(bodyFile(persona.body)).then((source) => this.mount(source));
-    this.ready = this.wearShown();
+    const clips = pose === "idle" ? this.loadIdleClips() : Promise.resolve();
+    this.ready = Promise.all([this.wearShown(), clips]).then(() => undefined);
   }
 
   /** Whether every file loaded so far arrived; false once one failed to load. */
@@ -158,13 +183,66 @@ export class PersonaFigure {
   update(dt: number): void {
     this.pumpTime += dt;
     const body = this.mounted;
+    if (!body) return;
     const raise = armRaise(this.pumpTime);
     const raised = raise !== 0;
-    if (!body || (!raised && !this.raised)) return;
+    if (this.pose === "idle") {
+      this.idleTime += dt;
+      const placed = this.placedAt(this.idleTime);
+      if (!placed && !raised && !this.raised) return;
+      this.raised = raised;
+      body.rig.pose("idle", raise, placed);
+      this.pumpKeys(body, raised);
+      return;
+    }
+    if (!raised && !this.raised) return;
     this.raised = raised;
     body.rig.pose(this.pose, raise);
+    this.pumpKeys(body, raised);
+  }
+
+  private pumpKeys(body: Body, raised: boolean): void {
     const keys = { fist_r: raised ? 1 : 0, cheer: raised && this.detail === "full" ? 1 : 0 };
     for (const mesh of body.meshes) setKeys(mesh, keys);
+  }
+
+  private loadIdleClips(): Promise<void> {
+    return this.kit.model(CROWD_ANIMS).then((scene) => {
+      if (!scene || this.disposed) return;
+      try {
+        const { clips, clipKeys } = scene.userData as { clips?: unknown; clipKeys?: unknown };
+        const reference = scene.getObjectByName(CROWD_ANIMS) ?? scene;
+        const sampled = sampleClips(reference, clips, clipKeys);
+        this.clips = sampled.clips;
+        this.referenceRest = sampled.rest;
+      } catch (error) {
+        console.warn("Persona idle clips did not load", error);
+      }
+      this.showIdleFrame();
+    });
+  }
+
+  private showIdleFrame(): void {
+    const body = this.mounted;
+    if (!body || this.pose !== "idle") return;
+    const placed = this.placedAt(this.idleTime);
+    if (placed) body.rig.pose("idle", 0, placed);
+  }
+
+  private placedAt(time: number): PlacedFrame | undefined {
+    const body = this.mounted;
+    const clip = this.clips?.find((candidate) => candidate.name === this.idleClipName);
+    if (!body || !clip || !this.referenceRest) return undefined;
+    this.figureRest ??= body.rig.restJoints();
+    if (!this.figureRest) return undefined;
+    this.fit ??= fitFigure(this.referenceRest, this.figureRest);
+    this.sampled ??= {
+      turns: clip.frames[0]!.turns.map(() => new Quaternion()),
+      pelvis: clip.frames[0]!.pelvis.clone(),
+    };
+    sampledFrame(clip.frames, clip.seconds, CLIP_LOOPS[clip.name], time, this.sampled);
+    this.placed ??= emptyPlacedFrame();
+    return poseFrame(this.figureRest, this.fit, this.sampled, this.placed);
   }
 
   dispose(): void {
@@ -227,6 +305,7 @@ export class PersonaFigure {
     rig.pose(this.pose);
     this.root.add(model);
     this.mounted = { model, skeleton, rig, meshes, face };
+    this.showIdleFrame();
     this.show();
     return this.mounted;
   }

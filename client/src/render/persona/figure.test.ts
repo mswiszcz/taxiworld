@@ -30,7 +30,7 @@ import { faceKeys, PersonaFigure, setKeys, skeletonFor, type FigureOptions } fro
 import { FACE_KINDS, materialKind, PersonaKit } from "./kit.ts";
 import { FIXTURE_ATLAS, FIXTURE_SKINS, fixtureKit, twoToneKit } from "./testKit.ts";
 
-const FULL: FigureOptions = { pose: "standing", detail: "full" };
+const FULL: FigureOptions = { pose: "idle", detail: "full" };
 const CAB: FigureOptions = { pose: "seated", detail: "cab" };
 
 function dressed(): Persona {
@@ -494,9 +494,8 @@ describe("PersonaFigure", () => {
     });
   });
 
-  describe("when standing", () => {
-    it("keeps the feet on the ground", async () => {
-      const figure = await built(dressed(), FULL);
+  describe("when idling", () => {
+    function lowestVertex(figure: PersonaFigure): number {
       figure.root.updateMatrixWorld(true);
       const vertex = new Vector3();
       let lowest = Infinity;
@@ -507,14 +506,46 @@ describe("PersonaFigure", () => {
           lowest = Math.min(lowest, vertex.y);
         }
       }
-      expect(Math.abs(lowest)).toBeLessThan(0.02);
+      return lowest;
+    }
+
+    async function idling(idle: "idle_a" | "floor_idle" | "floor_pose"): Promise<PersonaFigure> {
+      return built(dressed(), { pose: "idle", detail: "full", idle });
+    }
+
+    it("keeps the feet on the ground breathing", async () => {
+      const figure = await idling("idle_a");
+      expect(Math.abs(lowestVertex(figure))).toBeLessThan(0.02);
+      expect(bonePosition(figure, "hips").y).toBeGreaterThan(0.7);
     });
 
-    it("lowers the arms to the sides", async () => {
-      const figure = await built(dressed(), FULL);
-      const hand = bonePosition(figure, "hand_r");
-      expect(hand.y).toBeLessThan(0.9);
-      expect(hand.z).toBeGreaterThan(0.15);
+    it("moves as it breathes", async () => {
+      const figure = await idling("idle_a");
+      const chest = bonePosition(figure, "chest");
+      let moved = 0;
+      for (let step = 0; step < 16; step++) {
+        figure.update(0.25);
+        moved = Math.max(moved, bonePosition(figure, "chest").distanceTo(chest));
+      }
+      expect(moved).toBeGreaterThan(0.002);
+    });
+
+    it("sits on the floor in the floor pose", async () => {
+      const figure = await idling("floor_pose");
+      expect(Math.abs(lowestVertex(figure))).toBeLessThan(0.03);
+      expect(bonePosition(figure, "hips").y).toBeLessThan(0.55);
+    });
+
+    it("moves sitting idle on the floor", async () => {
+      const figure = await idling("floor_idle");
+      expect(Math.abs(lowestVertex(figure))).toBeLessThan(0.03);
+      const head = bonePosition(figure, "head");
+      let moved = 0;
+      for (let step = 0; step < 44; step++) {
+        figure.update(0.25);
+        moved = Math.max(moved, bonePosition(figure, "head").distanceTo(head));
+      }
+      expect(moved).toBeGreaterThan(0.005);
     });
   });
 

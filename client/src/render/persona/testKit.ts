@@ -17,11 +17,36 @@ function parse(file: string): Promise<Object3D> {
   return new GLTFLoader().parseAsync(buffer as ArrayBuffer, "").then((gltf) => gltf.scene);
 }
 
+const CROWD_ANIMS_FILE = new URL(
+  "../../../../client/public/models/crowd_anims.glb",
+  import.meta.url,
+);
+
+async function parseCrowdAnims(): Promise<Object3D> {
+  const bytes = readFileSync(fileURLToPath(CROWD_ANIMS_FILE));
+  const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  const gltf = await new GLTFLoader().parseAsync(buffer as ArrayBuffer, "");
+  const { clips, clipKeys } = gltf.userData;
+  if (typeof clipKeys === "number") {
+    const keys: unknown = await gltf.parser.getDependency("bufferView", clipKeys);
+    Object.assign(gltf.scene.userData, { clips, clipKeys: keys });
+  }
+  return gltf.scene;
+}
+
 /** A kit over the intake fixtures; every other file fails like a missing URL. */
 export function fixtureKit(requested: string[] = []): PersonaKit {
   return new PersonaKit({
     model(file) {
       requested.push(file);
+      if (file === "crowd_anims") {
+        let scene = scenes.get(file);
+        if (!scene) {
+          scene = parseCrowdAnims();
+          scenes.set(file, scene);
+        }
+        return scene;
+      }
       if (!FILES.has(file)) return Promise.reject(new Error(`404 ${file}`));
       let scene = scenes.get(file);
       if (!scene) {

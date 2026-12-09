@@ -18,7 +18,7 @@ const KEY_TURN = Math.PI / 12;
 const TURN_KEYS: Readonly<Record<string, number>> = { ArrowLeft: -1, ArrowRight: 1 };
 
 /**
- * A small stage of its own (canvas, renderer, lights) showing one persona standing at full
+ * A small stage of its own (canvas, renderer, lights) showing one persona idling at full
  * detail. Drag or the arrow keys turn it; it idles round slowly unless reduced motion is asked
  * for. `dispose` gives the WebGL context back.
  */
@@ -65,7 +65,7 @@ export class PersonaStage {
     if (encoded === this.shown) return;
     this.shown = encoded;
     this.figure?.dispose();
-    this.figure = new PersonaFigure(persona, { pose: "standing", detail: "full" }, this.kit);
+    this.figure = new PersonaFigure(persona, { pose: "idle", detail: "full" }, this.kit);
     this.turntable.add(this.figure.root);
   }
 

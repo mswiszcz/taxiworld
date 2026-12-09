@@ -40,7 +40,7 @@ function stage(figure: PersonaFigure): { scene: Scene; camera: PerspectiveCamera
 }
 
 async function render(persona: Persona, size: number, kit: PersonaKit): Promise<RenderedBadge> {
-  const figure = new PersonaFigure(persona, { pose: "standing", detail: "full" }, kit);
+  const figure = new PersonaFigure(persona, { pose: "idle", detail: "full" }, kit);
   try {
     await figure.ready;
     renderer ??= new WebGLRenderer({ alpha: true, antialias: true });

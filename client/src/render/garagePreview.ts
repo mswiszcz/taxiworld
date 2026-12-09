@@ -173,7 +173,7 @@ export class GaragePreview {
     this.podium.add(this.rig.root);
     this.podium.updateMatrixWorld();
     for (let step = 0; step < SETTLE_STEPS; step++) this.rig.update(SETTLE_STEP, PARKED);
-    this.stand(persona);
+    this.present(persona);
     this.placeFigure();
     const swapped = car !== this.built;
     this.built = car;
@@ -275,12 +275,12 @@ export class GaragePreview {
     this.director?.zoom(Math.exp(event.deltaY * WHEEL_ZOOM));
   };
 
-  private stand(persona: Persona): void {
+  private present(persona: Persona): void {
     const encoded = encodePersona(persona);
     if (encoded === this.shownPersona) return;
     this.shownPersona = encoded;
     this.figure?.dispose();
-    this.figure = new PersonaFigure(persona, { pose: "standing", detail: "full" }, this.kit);
+    this.figure = new PersonaFigure(persona, { pose: "idle", detail: "full" }, this.kit);
     this.podium.add(this.figure.root);
   }
 

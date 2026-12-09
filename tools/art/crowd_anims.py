@@ -146,9 +146,6 @@ SOURCES = (
     Source("dance_twist", "Twist Dance", 12),
     Source("dance_break", "Breakdance Uprock Var 2", 12),
 )
-STANDING_POSE = "Male Standing Pose"
-
-
 @dataclass
 class Clip:
     """Keys as (turns, pelvis); a loop does not repeat its first key. `ground` is the metres the source covered."""
@@ -310,19 +307,6 @@ def capture(source, folder, cache):
 def capture_all(folder):
     cache = {}
     return [capture(source, folder, cache) for source in SOURCES]
-
-
-def standing_pose(folder):
-    """Prints where every bone of the garage character points in `Male Standing Pose`, in the frame of
-    `client/src/render/persona/pose.ts` (+X forward, +Y up, the figure's left at -Z)."""
-    turns, _ = Capture(os.path.join(folder, f"{STANDING_POSE}.fbx")).pose(1, tuck=0)
-    world = world_turns(turns)
-    print("STANDING in client/src/render/persona/pose.ts:")
-    for bone in BONES:
-        if bone.parent is None:
-            continue
-        aim = world[bone.name] @ (TAIL[bone.name] - HEAD[bone.name]).normalized()
-        print(f'  ["{bone.name}", [{aim.x:.3f}, {aim.z:.3f}, {-aim.y:.3f}]],')
 
 
 def gltf_vector(v):
@@ -523,7 +507,6 @@ def strips(clips, figure, out):
 def main():
     args = sys.argv[sys.argv.index("--") + 1 :]
     clips = capture_all(args[1])
-    standing_pose(args[1])
     write(os.path.join(args[0], "crowd_anims.glb"), clips)
     report(clips)
     if "--strips" in args:

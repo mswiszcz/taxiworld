@@ -1,7 +1,50 @@
-import { Matrix4, Quaternion, Vector3, type Bone, type Object3D, type Skeleton } from "three";
+import { Bone, Matrix4, Quaternion, Vector3, type Object3D, type Skeleton } from "three";
 import { headYaw } from "../../game/driverShot.ts";
+import { RIG_BONES, rigJoints, type PlacedFrame, type RigPose } from "../models/crowdRig.ts";
 
-export type PersonaPose = "seated" | "standing";
+export type PersonaPose = "seated" | "idle";
+
+export type PersonaIdleClip = "idle_a" | "floor_idle" | "floor_pose";
+
+/** The garage figure's clips and how often each one is picked: Breathing Idle half the time, then the two floor sits. */
+export const IDLE_WEIGHTS: readonly (readonly [PersonaIdleClip, number])[] = [
+  ["idle_a", 0.5],
+  ["floor_idle", 0.25],
+  ["floor_pose", 0.25],
+];
+
+export function pickIdleClip(random: () => number = Math.random): PersonaIdleClip {
+  let roll = random();
+  for (const [name, weight] of IDLE_WEIGHTS) {
+    roll -= weight;
+    if (roll < 0) return name;
+  }
+  return IDLE_WEIGHTS[IDLE_WEIGHTS.length - 1]![0];
+}
+
+/** The pose of a looping or one-shot clip at `time` seconds, interpolated between its keys, written into `out`. */
+export function sampledFrame(
+  frames: readonly RigPose[],
+  seconds: number,
+  loop: boolean,
+  time: number,
+  out: RigPose,
+): RigPose {
+  const last = frames.length - 1;
+  if (last < 0) return out;
+  const phase = seconds > 0 ? time / seconds : 0;
+  const at = loop
+    ? (((phase % 1) + 1) % 1) * frames.length
+    : Math.min(1, Math.max(0, phase)) * last;
+  const first = Math.floor(at) % frames.length;
+  const second = loop ? (first + 1) % frames.length : Math.min(first + 1, last);
+  const mix = at - Math.floor(at);
+  const a = frames[first]!;
+  const b = frames[second]!;
+  out.turns.forEach((turn, index) => turn.copy(a.turns[index]!).slerp(b.turns[index]!, mix));
+  out.pelvis.lerpVectors(a.pelvis, b.pelvis, mix);
+  return out;
+}
 
 type Side = "l" | "r";
 
@@ -17,33 +60,14 @@ const ELBOW_POLE = new Vector3(0, -1, 0.6);
 const RAISED = new Vector3(0.15, 1, 0.45).normalize();
 const UP = new Vector3(0, 1, 0);
 const NECK_SHARE = 0.4;
-const STANDING: readonly (readonly [string, readonly [number, number, number]])[] = [
-  ["hips", [-0.263, 0.954, -0.14]],
-  ["spine", [-0.109, 0.991, -0.076]],
-  ["chest", [-0.037, 0.999, -0.036]],
-  ["neck", [0.047, 0.996, -0.078]],
-  ["head", [-0.117, 0.989, -0.091]],
-  ["thigh_l", [0.551, -0.832, 0.057]],
-  ["shin_l", [0.182, -0.919, 0.349]],
-  ["foot_l", [0.959, -0.194, 0.206]],
-  ["upper_arm_l", [-0.031, -0.976, -0.214]],
-  ["forearm_l", [0.134, -0.99, 0.052]],
-  ["hand_l", [0.964, -0.187, -0.19]],
-  ["thigh_r", [0.452, -0.889, -0.076]],
-  ["shin_r", [-0.125, -0.985, -0.118]],
-  ["foot_r", [0.934, -0.351, 0.063]],
-  ["upper_arm_r", [0.081, -0.946, 0.315]],
-  ["forearm_r", [0.193, -0.98, 0.039]],
-  ["hand_r", [0.226, -0.939, 0.259]],
-];
+const ONE = new Vector3(1, 1, 1);
 
 /**
- * Poses the kit's 18-bone rig in code. Directions are in the rig's frame (+X forward, +Y up, the
- * figure's left at −Z) and say where a bone's head-to-tail axis points; bones not named keep their
- * rest rotation relative to their parent. Standing is Mixamo's `Male Standing Pose`, leaning back
- * with the ankles crossed: `STANDING` is printed by `tools/art/crowd_anims.py`, and the hips are
- * lowered until the lower sole is back on the ground. Seated hands reach the steering wheel through
- * a two-bone solve, so both body fits grip the same rim. `seat` is the point placed on the car's `driver_seat`:
+ * Poses the kit's 18-bone rig. The seated pose is solved in code: directions are in the rig's frame
+ * (+X forward, +Y up, the figure's left at −Z) and say where a bone's head-to-tail axis points, and
+ * the hands reach the steering wheel through a two-bone solve, so both body fits grip the same rim.
+ * The idle pose plays one of the crowd clips (`pickIdleClip`) through `applyFrame`: the clip's world
+ * turns and pelvis place, fitted to this figure by `crowdRig`. `seat` is the point placed on the car's `driver_seat`:
  * the hips sink below it so the tallest hair and hats stay under the roof. A head turn is a yaw
  * about the frame's up axis shared between neck and head, so every piece skinned to them follows;
  * it outlives `pose` until `turn(0)`.
@@ -52,44 +76,45 @@ export class Rig {
   readonly seat = new Vector3();
   private readonly bones = new Map<string, Bone>();
   private readonly rest: Quaternion[];
+  private readonly restWorld = new Map<string, Quaternion>();
+  private readonly posedWorld = new Map<string, Quaternion>();
   private readonly hipsRest = new Vector3();
-  private readonly soles: { foot: Bone; points: Vector3[] }[] = [];
   private readonly toFrame = new Matrix4();
   private readonly scratch = new Matrix4();
   private readonly scale = new Vector3();
+  private readonly swing = new Quaternion();
   private yaw = 0;
 
   constructor(
     private readonly skeleton: Skeleton,
     private readonly frame: Object3D,
   ) {
-    for (const bone of skeleton.bones) this.bones.set(bone.name, bone);
+    for (const bone of skeleton.bones) {
+      this.bones.set(bone.name, bone);
+      this.posedWorld.set(bone.name, new Quaternion());
+    }
     this.rest = skeleton.bones.map((bone) => bone.quaternion.clone());
     this.refresh();
+    for (const bone of skeleton.bones)
+      this.restWorld.set(bone.name, this.orientation(bone, new Quaternion()));
     const hips = this.bones.get("hips");
     if (hips) {
       this.position(hips, this.seat).add(SINK);
       this.hipsRest.copy(hips.position);
     }
-    for (const [side] of SIDES) {
-      const foot = this.bones.get(`foot_${side}`);
-      if (!foot) continue;
-      const ankle = this.position(foot, new Vector3());
-      const turned = this.orientation(foot, new Quaternion());
-      const toe = BONE_AXIS.clone().applyQuaternion(turned);
-      const points = [new Vector3(0, -ankle.y, 0)];
-      if (toe.y < -1e-3) points.push(toe.multiplyScalar(ankle.y / -toe.y));
-      turned.invert();
-      this.soles.push({ foot, points: points.map((point) => point.applyQuaternion(turned)) });
-    }
   }
 
-  pose(pose: PersonaPose, raise = 0): void {
+  /** Where the rest joints sit, in `RIG_BONES` order; undefined when a bone is missing. */
+  restJoints(): Vector3[] | undefined {
+    return rigJoints(this.frame);
+  }
+
+  pose(pose: PersonaPose, raise = 0, placed?: PlacedFrame): void {
     this.skeleton.bones.forEach((bone, index) => bone.quaternion.copy(this.rest[index]!));
     this.bones.get("hips")?.position.copy(this.hipsRest);
     this.refresh();
     if (pose === "seated") this.sit();
-    else this.stand();
+    else if (placed) this.applyFrame(placed);
     if (raise !== 0) this.raise(raise);
     this.turnHead();
   }
@@ -141,25 +166,34 @@ export class Rig {
     }
   }
 
-  private stand(): void {
-    const direction = new Vector3();
-    for (const [name, aim] of STANDING) this.aim(name, direction.fromArray(aim));
+  /**
+   * One crowd-clip key on this rig: each bone's world turn is the clip's turn over its rest turn, and
+   * the hips take the place the clip's pelvis puts them, so sitting clips rest on the floor.
+   */
+  private applyFrame(frame: PlacedFrame): void {
+    RIG_BONES.forEach((name, index) => {
+      const bone = this.bones.get(name);
+      const rest = this.restWorld.get(name);
+      if (!bone || !rest) return;
+      const posed = this.posedWorld.get(name)!;
+      posed.multiplyQuaternions(frame.turns[index]!, rest);
+      const parent =
+        bone.parent instanceof Bone ? this.posedWorld.get(bone.parent.name) : undefined;
+      if (parent) bone.quaternion.copy(this.swing.copy(parent).invert().multiply(posed));
+      else bone.quaternion.copy(posed);
+    });
     const hips = this.bones.get("hips");
-    if (!hips?.parent) return;
-    const turned = new Quaternion();
-    const point = new Vector3();
-    let lowest = Infinity;
-    for (const { foot, points } of this.soles) {
-      this.orientation(foot, turned);
-      const ankle = this.position(foot, new Vector3());
-      for (const sole of points) {
-        lowest = Math.min(lowest, ankle.y + point.copy(sole).applyQuaternion(turned).y);
-      }
+    const hipsAt = RIG_BONES.indexOf("hips");
+    const parentAt = hips?.parent ? RIG_BONES.indexOf(hips.parent.name) : -1;
+    const parentWorld =
+      hips?.parent instanceof Bone ? this.posedWorld.get(hips.parent.name) : undefined;
+    if (hips && parentAt >= 0 && parentWorld) {
+      const parentMatrix = new Matrix4().compose(frame.placed[parentAt]!, parentWorld, ONE);
+      hips.position.copy(frame.placed[hipsAt]!).applyMatrix4(parentMatrix.invert());
     }
-    if (!Number.isFinite(lowest)) return;
-    this.orientation(hips.parent, turned).invert();
-    hips.position.add(point.set(0, -lowest, 0).applyQuaternion(turned).divide(this.scale));
-    hips.updateMatrixWorld(true);
+    hips?.updateMatrixWorld(true);
+    this.frame.updateMatrixWorld(true);
+    this.refresh();
   }
 
   private raise(angle: number): void {
