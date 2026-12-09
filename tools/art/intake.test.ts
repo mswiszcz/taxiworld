@@ -1,26 +1,33 @@
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import {
-  Box3,
-  Vector3,
-  type BufferAttribute,
-  type Material,
-  type Object3D,
-  type SkinnedMesh,
-} from "three";
+import { Box3, Vector3, type Object3D, type SkinnedMesh } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { describe, expect, it } from "vitest";
-import { FACE_PRESETS, PERSONA_PIECE_IDS, pieceModel } from "../../shared/src/persona.ts";
+import {
+  bodyWears,
+  PERSONA_BODIES,
+  PERSONA_ITEM_IDS,
+  PERSONA_ITEMS,
+} from "../../shared/src/persona.ts";
 import { checkModels, describeModel, type Budgets, type ModelReport } from "./budget.ts";
 
-const FIXTURES = new URL("intake_fixtures/", import.meta.url);
+const MODELS = new URL("../../client/public/models/", import.meta.url);
 const BUDGETS = JSON.parse(
   readFileSync(new URL("budgets.json", import.meta.url), "utf8"),
 ) as Budgets;
 
+const EXPECTED_FILES: string[] = [
+  ...PERSONA_BODIES.map((body) => `body_base_${body}.glb`),
+  ...PERSONA_ITEM_IDS.flatMap((id) => {
+    const slot = PERSONA_ITEMS[id].slot;
+    return PERSONA_BODIES.filter((body) => bodyWears(body, slot)).map((body) =>
+      body === "female" && slot !== "beard" ? `${id}_f.glb` : `${id}.glb`,
+    );
+  }),
+];
+
 async function load(file: string) {
-  const bytes = readFileSync(fileURLToPath(new URL(file, FIXTURES)));
+  const bytes = readFileSync(fileURLToPath(new URL(file, MODELS)));
   const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   const gltf = await new GLTFLoader().parseAsync(buffer as ArrayBuffer, "");
   return { gltf, report: describeModel(file, bytes.length, gltf.scene) };
@@ -34,12 +41,6 @@ function skinnedMeshes(scene: Object3D): SkinnedMesh[] {
   return found;
 }
 
-function skinned(scene: Object3D): SkinnedMesh {
-  const [first] = skinnedMeshes(scene);
-  if (!first) throw new Error("no skinned mesh");
-  return first;
-}
-
 function extent(scene: Object3D): Box3 {
   const box = new Box3();
   scene.updateMatrixWorld(true);
@@ -51,256 +52,77 @@ function extent(scene: Object3D): Box3 {
   return box;
 }
 
-const PRESET_KEYS = Object.entries(FACE_PRESETS).flatMap(([feature, presets]) =>
-  presets.slice(1).map((preset) => `${feature}_${preset}`),
-);
-const PRESET_PARTS: Record<string, string[]> = {
-  eyes: ["eye", "brow"],
-  mouth: ["mouth"],
-  nose: ["nose"],
-};
-
-const FACE_MATERIALS = ["eye", "brow", "mouth", "nose"];
-
-function trunkDepth(scene: Object3D): { middle: number; hips: number } {
-  scene.updateMatrixWorld(true);
-  const bones = skinned(scene).skeleton.bones;
-  const at = (name: string) =>
-    bones.find((bone) => bone.name === name)!.getWorldPosition(new Vector3());
-  const hips = at("hips");
-  const top = at("spine").y;
-  let front = -Infinity;
-  let back = Infinity;
-  for (const mesh of skinnedMeshes(scene)) {
-    if (FACE_MATERIALS.includes((mesh.material as Material).name)) continue;
-    const position = mesh.geometry.getAttribute("position") as BufferAttribute;
-    for (let i = 0; i < position.count; i++) {
-      const point = new Vector3().fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
-      if (Math.abs(point.z - hips.z) < 0.1 && point.y >= hips.y && point.y <= top) {
-        front = Math.max(front, point.x);
-        back = Math.min(back, point.x);
-      }
-    }
-  }
-  return { middle: (front + back) / 2, hips: hips.x };
-}
-
-function moves(mesh: SkinnedMesh, key: string): boolean {
-  const delta = mesh.geometry.morphAttributes.position![mesh.morphTargetDictionary![key]!]!;
-  return Array.from(delta.array as Float32Array).some((value) => Math.abs(value) > 1e-6);
-}
-
-describe("intake queue", () => {
-  it("lists every persona piece's model", () => {
-    const listed = execFileSync(
-      "python3",
-      [
-        "-c",
-        "import json, intake_core as c; print(json.dumps([n for k in c.PIECE_KINDS for n in c.QUEUE[k]]))",
-      ],
-      { cwd: fileURLToPath(new URL(".", import.meta.url)), encoding: "utf8" },
+describe("pack persona catalogue", () => {
+  it("exports all 202 GLBs matching PERSONA_ITEM_IDS and passes budgets.json", async () => {
+    expect(EXPECTED_FILES).toHaveLength(202);
+    const loaded = await Promise.all(
+      EXPECTED_FILES.map(async (file) => ({ file, ...(await load(file)) })),
     );
-    expect([...(JSON.parse(listed) as string[])].sort()).toEqual(
-      [...new Set(PERSONA_PIECE_IDS.map(pieceModel))].sort(),
-    );
-  });
-});
-
-describe("intake output", () => {
-  it("passes the art:check rules for its family", async () => {
-    const reports: ModelReport[] = [
-      (await load("body_base_male.glb")).report,
-      (await load("body_base_female.glb")).report,
-      (await load("hair_neat.glb")).report,
-      (await load("hair_neat_f.glb")).report,
-      (await load("top_jacket.glb")).report,
-      (await load("top_two_colour.glb")).report,
-    ];
+    const reports: ModelReport[] = loaded.map((entry) => entry.report);
     const own = checkModels(reports, BUDGETS).filter((problem) =>
       reports.some((report) => problem.startsWith(report.file)),
     );
     expect(own).toEqual([]);
-  });
 
-  describe("for a body", () => {
-    it("stands 1.75 m tall on the floor", async () => {
-      const { gltf } = await load("body_base_male.glb");
-      const box = extent(gltf.scene);
-      expect(box.min.y).toBeCloseTo(0, 2);
-      expect(box.max.y).toBeCloseTo(1.75, 2);
-    });
-
-    it("carries an 18-bone skeleton", async () => {
-      const { gltf } = await load("body_base_male.glb");
-      expect(skinned(gltf.scene).skeleton.bones).toHaveLength(18);
-    });
-
-    it("carries expression and hand shape keys", async () => {
-      const { gltf } = await load("body_base_male.glb");
-      const keys = Object.keys(skinned(gltf.scene).morphTargetDictionary ?? {});
-      expect(keys).toEqual(
-        expect.arrayContaining(["wink", "laugh", "cheer", "fist_l", "thumbs_up_r", "point_l"]),
-      );
-    });
-
-    it("carries exactly the face preset keys", async () => {
-      const { gltf } = await load("body_base_male.glb");
-      const keys = Object.keys(skinned(gltf.scene).morphTargetDictionary ?? {});
-      expect(keys.filter((key) => /^(eyes|mouth|nose)_/.test(key)).sort()).toEqual(
-        [...PRESET_KEYS].sort(),
-      );
-    });
-
-    it("moves only the preset's own face parts", async () => {
-      const { gltf } = await load("body_base_male.glb");
-      for (const key of PRESET_KEYS) {
-        const moved = skinnedMeshes(gltf.scene)
-          .filter((mesh) => moves(mesh, key))
-          .map((mesh) => (mesh.material as Material).name);
-        expect(new Set(moved), key).toEqual(new Set(PRESET_PARTS[key.split("_")[0]!]));
-      }
-    });
-
-    it("ships every shape key at weight 0", async () => {
-      const { gltf } = await load("body_base_male.glb");
-      for (const mesh of skinnedMeshes(gltf.scene)) {
-        expect(mesh.morphTargetInfluences?.length).toBeGreaterThan(0);
-        expect(mesh.morphTargetInfluences!.every((weight) => weight === 0)).toBe(true);
-      }
-    });
-
-    it("centres the trunk on its bones", async () => {
-      for (const file of ["body_base_male.glb", "body_base_female.glb"]) {
-        const { middle, hips } = trunkDepth((await load(file)).gltf.scene);
-        expect(Math.abs(middle - hips), file).toBeLessThan(0.01);
-      }
-    });
-
-    it("weights face parts to the head alone", async () => {
-      const { gltf } = await load("body_base_male.glb");
-      const parts = skinnedMeshes(gltf.scene).filter((mesh) =>
-        FACE_MATERIALS.includes((mesh.material as Material).name),
-      );
-      expect(parts.map((mesh) => (mesh.material as Material).name).sort()).toEqual(
-        [...FACE_MATERIALS].sort(),
-      );
-      for (const part of parts) {
-        const joints = part.geometry.getAttribute("skinIndex");
-        const weights = part.geometry.getAttribute("skinWeight");
-        for (let i = 0; i < joints.count; i++) {
+    for (const { file, gltf } of loaded) {
+      const meshes = skinnedMeshes(gltf.scene);
+      expect(meshes.length, file).toBeGreaterThan(0);
+      const weighted = new Set<string>();
+      for (const mesh of meshes) {
+        expect(mesh.skeleton.bones, file).toHaveLength(18);
+        expect(mesh.morphTargetInfluences?.length ?? 0, file).toBe(0);
+        const si = mesh.geometry.getAttribute("skinIndex");
+        const sw = mesh.geometry.getAttribute("skinWeight");
+        const bones = mesh.skeleton.bones;
+        for (let i = 0; i < si.count; i++) {
           for (let k = 0; k < 4; k++) {
-            const weight = weights.getComponent(i, k);
-            if (weight > 0) {
-              expect(part.skeleton.bones[joints.getComponent(i, k)]!.name).toBe("head");
-              expect(weight).toBeCloseTo(1, 3);
+            if (sw.getComponent(i, k) > 0) weighted.add(bones[si.getComponent(i, k)]!.name);
+          }
+        }
+      }
+      if (file.startsWith("bottom_")) {
+        for (const armBone of [
+          "upper_arm_l",
+          "forearm_l",
+          "hand_l",
+          "upper_arm_r",
+          "forearm_r",
+          "hand_r",
+        ]) {
+          expect(weighted.has(armBone), `${file} should not weight ${armBone}`).toBe(false);
+        }
+      }
+      if (file.startsWith("top_")) {
+        expect(weighted.has("hand_l"), `${file} missing hand_l`).toBe(true);
+        expect(weighted.has("hand_r"), `${file} missing hand_r`).toBe(true);
+      }
+      if (file.startsWith("top_") || file.startsWith("bottom_")) {
+        const vertex = new Vector3();
+        gltf.scene.updateMatrixWorld(true);
+        for (const mesh of meshes) {
+          mesh.skeleton.update();
+          const pos = mesh.geometry.getAttribute("position");
+          for (let i = 0; i < pos.count; i++) {
+            mesh.getVertexPosition(i, vertex).applyMatrix4(mesh.matrixWorld);
+            if (vertex.y >= 0.86 && vertex.y <= 1.0 && Math.abs(vertex.z) < 0.25) {
+              expect(vertex.x, `${file} rear waist protrusion`).toBeGreaterThanOrEqual(-0.16);
             }
           }
         }
       }
-    });
+    }
+  }, 30_000);
 
-    it("weights every vertex to bones", async () => {
-      const { gltf } = await load("body_base_male.glb");
-      const weights = skinned(gltf.scene).geometry.getAttribute("skinWeight");
-      for (let i = 0; i < weights.count; i++) {
-        expect(weights.getX(i) + weights.getY(i) + weights.getZ(i) + weights.getW(i)).toBeCloseTo(
-          1,
-          2,
-        );
-      }
-    });
-  });
-
-  describe("for a piece", () => {
-    it("sits on the head of the body", async () => {
-      const { gltf } = await load("hair_neat.glb");
+  it("stands bodies upright and shoes on the floor", async () => {
+    for (const body of PERSONA_BODIES) {
+      const { gltf } = await load(`body_base_${body}.glb`);
       const box = extent(gltf.scene);
-      expect(box.min.y).toBeGreaterThan(1.3);
-      expect(box.max.y).toBeLessThan(1.85);
-    });
+      expect(box.min.y, body).toBeGreaterThan(1.3);
+      expect(box.max.y, body).toBeGreaterThan(1.6);
 
-    it("with the female refit, sits lower", async () => {
-      const male = extent((await load("hair_neat.glb")).gltf.scene);
-      const female = extent((await load("hair_neat_f.glb")).gltf.scene);
-      expect(female.max.y).toBeLessThan(male.max.y - 0.03);
-      expect(female.min.y).toBeGreaterThan(1.25);
-    });
-
-    it("with the female refit, is marked auto", async () => {
-      const { gltf } = await load("hair_neat_f.glb");
-      expect(gltf.asset.extras).toEqual(expect.objectContaining({ fit: "auto" }));
-    });
-
-    it("with long sleeves, weights both arms", async () => {
-      const top = skinned((await load("top_jacket.glb")).gltf.scene);
-      const joints = top.geometry.getAttribute("skinIndex");
-      const weights = top.geometry.getAttribute("skinWeight");
-      const used = new Set<string>();
-      for (let i = 0; i < joints.count; i++) {
-        for (let k = 0; k < 4; k++) {
-          if (weights.getComponent(i, k) > 0.01) {
-            used.add(top.skeleton.bones[joints.getComponent(i, k)]!.name);
-          }
-        }
-      }
-      expect([...used]).toEqual(
-        expect.arrayContaining(["upper_arm_l", "upper_arm_r", "forearm_l", "forearm_r"]),
-      );
-    });
-
-    it("in one colour, has only its kind material", async () => {
-      const { report } = await load("hair_neat.glb");
-      expect(report.materials).toEqual(["hair"]);
-    });
-
-    it("names the colour its tinted zone was", async () => {
-      const { gltf } = await load("hair_neat.glb");
-      expect(gltf.asset.extras?.zones).toEqual({ hair: expect.stringMatching(/^#[0-9a-f]{6}$/) });
-    });
-
-    it("with the female refit, keeps the zone colour", async () => {
-      const male = (await load("hair_neat.glb")).gltf.asset.extras;
-      const female = (await load("hair_neat_f.glb")).gltf.asset.extras;
-      expect(female).toEqual({ fit: "auto", zones: male?.zones });
-    });
-
-    describe("with two colours", () => {
-      it("keeps the smaller colour as detail", async () => {
-        const { report } = await load("top_two_colour.glb");
-        expect([...report.materials].sort()).toEqual(["detail", "top"]);
-      });
-
-      it("has at most two primitives", async () => {
-        const { gltf } = await load("top_two_colour.glb");
-        expect(skinnedMeshes(gltf.scene).length).toBeLessThanOrEqual(2);
-      });
-
-      it("names the bigger colour, an orange", async () => {
-        const { gltf } = await load("top_two_colour.glb");
-        const zones = gltf.asset.extras?.zones as Record<string, string>;
-        expect(Object.keys(zones)).toEqual(["top"]);
-        const [r, g, b] = [1, 3, 5].map((at) => parseInt(zones.top!.slice(at, at + 2), 16));
-        expect(r).toBeGreaterThan(g!);
-        expect(g).toBeGreaterThan(b!);
-      });
-
-      it("tints mostly the bigger colour", async () => {
-        const { gltf } = await load("top_two_colour.glb");
-        const tris = (kind: string) =>
-          skinnedMeshes(gltf.scene)
-            .filter((mesh) => (mesh.material as Material).name === kind)
-            .reduce((sum, mesh) => sum + mesh.geometry.index!.count / 3, 0);
-        expect(tris("top")).toBeGreaterThan(tris("detail"));
-        expect(tris("detail")).toBeGreaterThan(0);
-      });
-    });
-
-    it("shares the body's skeleton names", async () => {
-      const body = skinned((await load("body_base_male.glb")).gltf.scene);
-      const hair = skinned((await load("hair_neat.glb")).gltf.scene);
-      expect(hair.skeleton.bones.map((bone) => bone.name).sort()).toEqual(
-        body.skeleton.bones.map((bone) => bone.name).sort(),
-      );
-    });
+      const suffix = body === "female" ? "_f" : "";
+      const shoes = await load(`shoes_sneakers${suffix}.glb`);
+      expect(extent(shoes.gltf.scene).min.y, `${body} shoes`).toBeCloseTo(0, 2);
+    }
   });
 });

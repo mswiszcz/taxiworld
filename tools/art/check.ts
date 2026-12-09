@@ -6,9 +6,6 @@ import { PNG } from "pngjs";
 import type { Mesh } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { checkAtlasCells, type AtlasLayout } from "./atlasCells.ts";
-import { checkSkinCells, checkSkinUvs, type SkinSheet } from "./skinCells.ts";
-import { currentStamp, skinFiles } from "./skinEncode.ts";
-import { checkSkinStamp, type SkinStamp } from "./skinSheet.ts";
 import { TREE_MODELS, barkVertices, checkBark, checkTrunks } from "./treeTrunks.ts";
 import {
   checkModel,
@@ -83,27 +80,6 @@ export async function checkAtlas(repo = REPO): Promise<string[]> {
   return checkAtlasCells(image, layout, Object.fromEntries(entries));
 }
 
-const SKINS = "shared/src/skins.json";
-
-export async function checkSkins(repo = REPO): Promise<string[]> {
-  const skins = JSON.parse(readFileSync(join(repo, SKINS), "utf8")) as SkinSheet & {
-    model: string;
-  };
-  const image = PNG.sync.read(readFileSync(join(repo, "tools/art/source", `${skins.sheet}.png`)));
-  const models = [skins.model, `${skins.model}_f`];
-  const uvs = await Promise.all(
-    models.map(
-      async (name) => (await modelSurface(join(repo, "client/public/models", `${name}.glb`))).uvs,
-    ),
-  );
-  const stamp = JSON.parse(readFileSync(skinFiles().stamp, "utf8")) as SkinStamp;
-  return [
-    ...checkSkinStamp(skins.sheet, stamp, currentStamp()),
-    ...checkSkinCells(image, skins),
-    ...models.flatMap((name, i) => checkSkinUvs(name, uvs[i]!)),
-  ];
-}
-
 function readBudgets(): Budgets {
   return JSON.parse(readFileSync(BUDGETS, "utf8")) as Budgets;
 }
@@ -140,7 +116,6 @@ export async function checkArt(repo = REPO): Promise<string[]> {
     ...checkModels(models, budgets),
     ...checkTextures(loadTextures(publicDir), budgets),
     ...(await checkAtlas(repo)),
-    ...(await checkSkins(repo)),
     ...(await checkTreeTrunks(repo)),
   ];
 }

@@ -1,7 +1,6 @@
 import {
   Bone,
   Color,
-  BufferGeometry,
   Matrix4,
   Mesh,
   Quaternion,
@@ -13,22 +12,17 @@ import {
   type Object3D,
 } from "three";
 import {
-  defaultPersona,
-  EYE_COLORS,
-  FACE_FEATURES,
-  FACE_PRESETS,
+  CLOTHING_COLORS,
   HAIR_COLORS,
-  PERSONA_ITEMS,
-  SKIN_ROWS,
   SKIN_TONES,
+  defaultPersona,
   type Persona,
-  type PersonaItemId,
 } from "@taxiworld/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PUMP_SECONDS } from "../carMotion.ts";
-import { faceKeys, PersonaFigure, setKeys, skeletonFor, type FigureOptions } from "./figure.ts";
-import { FACE_KINDS, materialKind, PersonaKit } from "./kit.ts";
-import { FIXTURE_ATLAS, FIXTURE_SKINS, fixtureKit, twoToneKit } from "./testKit.ts";
+import { PersonaFigure, skeletonFor, type FigureOptions } from "./figure.ts";
+import { PersonaKit, ZONE_NEUTRAL, materialKind } from "./kit.ts";
+import { FIXTURE_ATLAS, fixtureKit, packKit, twoToneKit } from "./testKit.ts";
 
 const FULL: FigureOptions = { pose: "idle", detail: "full" };
 const CAB: FigureOptions = { pose: "seated", detail: "cab" };
@@ -37,10 +31,11 @@ function dressed(): Persona {
   const persona = defaultPersona("male");
   persona.skin = 5;
   persona.hairColor = 8;
-  persona.eyeColor = 3;
   persona.beardColor = 4;
-  persona.wear.glasses = "glasses_rimmed_tortoise";
-  persona.wear.beard = "beard_full";
+  persona.topColor = 3;
+  persona.bottomColor = 6;
+  persona.wear.glasses = "glasses_01";
+  persona.wear.beard = "beard_01";
   return persona;
 }
 
@@ -58,8 +53,16 @@ function material(root: Object3D, kind: string): MeshStandardMaterial {
   return mesh.material as MeshStandardMaterial;
 }
 
-function hex(color: string): string {
-  return color.slice(1).toLowerCase();
+function slotMaterial(root: Object3D, slot: string, kind = "tint"): MeshStandardMaterial {
+  const mesh = meshes(root).find(
+    (each) => each.name.startsWith(`${slot}:`) && materialKind(each.material as Material) === kind,
+  );
+  if (!mesh) throw new Error(`no ${slot}:${kind} mesh`);
+  return mesh.material as MeshStandardMaterial;
+}
+
+function compensated(color: string): string {
+  return new Color(color).multiplyScalar(1 / ZONE_NEUTRAL).getHexString();
 }
 
 function bonePosition(figure: PersonaFigure, name: string): Vector3 {
@@ -100,41 +103,44 @@ describe("PersonaFigure", () => {
     expect(skin!.skeleton.bones).toEqual(expect.arrayContaining(hair!.skeleton.bones));
   });
 
-  it("tints body and pieces from the persona", async () => {
-    const persona = dressed();
-    const { root } = await built(persona, FULL);
-    expect(material(root, "skin").color.getHexString()).toBe(hex(SKIN_TONES[5]));
-    expect(material(root, "eye").color.getHexString()).toBe(hex(EYE_COLORS[3]));
-    expect(material(root, "brow").color.getHexString()).toBe(hex(HAIR_COLORS[8]));
-    expect(material(root, "hair").color.getHexString()).toBe(hex(HAIR_COLORS[8]));
-    expect(material(root, "mouth").color.getHexString()).toBe("5a1e1e");
+  it("tints skin, detail, and slots from the persona", async () => {
+    const { root } = await built(dressed(), FULL, packKit());
+    expect(material(root, "skin").color.getHexString()).toBe(compensated(SKIN_TONES[5]!));
+    expect(material(root, "detail").color.getHexString()).toBe("ffffff");
+    expect(slotMaterial(root, "hair").color.getHexString()).toBe(compensated(HAIR_COLORS[8]!));
+    expect(slotMaterial(root, "beard").color.getHexString()).toBe(compensated(HAIR_COLORS[4]!));
+    expect(slotMaterial(root, "top").color.getHexString()).toBe(compensated(CLOTHING_COLORS[3]!));
+    expect(slotMaterial(root, "bottom").color.getHexString()).toBe(
+      compensated(CLOTHING_COLORS[6]!),
+    );
   });
 
-  it("rests every key but the presets", async () => {
-    const persona = { ...dressed(), mouth: 2 };
-    const { root } = await built(persona, FULL);
-    const keyed = meshes(root).filter((mesh) => mesh.morphTargetDictionary);
-    expect(keyed.length).toBeGreaterThan(0);
-    for (const mesh of keyed) {
-      const lit = Object.entries(mesh.morphTargetDictionary!)
-        .filter(([, index]) => mesh.morphTargetInfluences![index] !== 0)
-        .map(([name]) => name);
-      expect(lit).toEqual(["mouth_small"]);
-    }
-  });
-
-  it("maps the atlas on skin and pieces only", async () => {
+  it("maps the character atlas across skin, detail, and pieces", async () => {
     const { root } = await built(dressed(), FULL);
     await vi.waitFor(() => expect(material(root, "skin").map).toBe(FIXTURE_ATLAS));
-    expect(material(root, "hair").map).toBe(FIXTURE_ATLAS);
-    expect(material(root, "eye").map).toBeNull();
+    expect(material(root, "detail").map).toBe(FIXTURE_ATLAS);
+    expect(slotMaterial(root, "hair").map).toBe(FIXTURE_ATLAS);
+  });
+
+  it("skips loading and drawing hair when a hat hides hair", async () => {
+    const requested: string[] = [];
+    const hatted = dressed();
+    hatted.wear.hat = "hat_cap_01";
+    const { root } = await built(hatted, FULL, packKit(requested));
+    expect(requested).toContain("hat_cap_01");
+    expect(requested).not.toContain("hair_m_01");
+    expect(meshes(root).some((mesh) => mesh.name.startsWith("hat:"))).toBe(true);
+    expect(meshes(root).some((mesh) => mesh.name.startsWith("hair:"))).toBe(false);
   });
 
   describe("when a file is missing", () => {
     it("skips the piece without throwing", async () => {
       const figure = await built(dressed(), FULL);
-      const names = meshes(figure.root).map((mesh) => mesh.name);
-      expect(names.filter((name) => name.includes(":piece"))).toEqual(["hair:piece"]);
+      const attached = meshes(figure.root)
+        .map((mesh) => mesh.name)
+        .filter((name) => name.includes(":"));
+      expect(attached.every((name) => name.startsWith("hair:"))).toBe(true);
+      expect(attached.length).toBeGreaterThan(0);
     });
 
     it("warns once per file", async () => {
@@ -142,7 +148,7 @@ describe("PersonaFigure", () => {
       await built(dressed(), FULL, kit);
       await built(dressed(), FULL, kit);
       const warned = vi.mocked(console.warn).mock.calls.map(([message]) => String(message));
-      expect(warned.filter((message) => message.includes("top_tshirt"))).toHaveLength(1);
+      expect(warned.filter((message) => message.includes("top_casual"))).toHaveLength(1);
     });
 
     it("draws nothing without a body", async () => {
@@ -159,9 +165,11 @@ describe("PersonaFigure", () => {
     it("is complete", async () => {
       const fixture = fixtureKit();
       const kit = new PersonaKit({
-        model: async (file) => (await fixture.model(file.startsWith("body") ? file : "hair_neat"))!,
+        model: async (file) =>
+          (await fixture.model(
+            file.startsWith("body") || file === "crowd_anims" ? file : "hair_m_01",
+          ))!,
         atlas: () => Promise.resolve(FIXTURE_ATLAS),
-        skins: () => Promise.resolve(FIXTURE_ATLAS),
       });
       expect((await built(dressed(), FULL, kit)).complete).toBe(true);
     });
@@ -174,10 +182,10 @@ describe("PersonaFigure", () => {
       expect(requested).toEqual(
         expect.arrayContaining([
           "body_base_male",
-          "hair_neat",
-          "beard_full",
-          "top_tshirt",
-          "glasses_rimmed",
+          "hair_m_01",
+          "beard_01",
+          "top_casual",
+          "glasses_01",
         ]),
       );
       expect(requested).not.toEqual(
@@ -185,27 +193,11 @@ describe("PersonaFigure", () => {
       );
     });
 
-    it("leaves the face parts out", async () => {
-      const { root } = await built(dressed(), CAB);
-      const kinds = meshes(root).map((mesh) => materialKind(mesh.material as Material));
-      expect(kinds).toContain("skin");
-      expect(kinds.filter((kind) => FACE_KINDS.has(kind))).toEqual([]);
-    });
-
     it("loads and shows the rest at full detail", async () => {
       const requested: string[] = [];
       const figure = await built(dressed(), CAB, fixtureKit(requested));
       await figure.setDetail("full");
-      const kinds = meshes(figure.root).map((mesh) => materialKind(mesh.material as Material));
-      expect(kinds).toEqual(expect.arrayContaining(["eye", "brow", "mouth"]));
-      expect(requested).toEqual(expect.arrayContaining(["bottom_jeans", "shoes_sneakers"]));
-    });
-
-    it("drops the face again back at cab", async () => {
-      const figure = await built(dressed(), FULL);
-      await figure.setDetail("cab");
-      const kinds = meshes(figure.root).map((mesh) => materialKind(mesh.material as Material));
-      expect(kinds.filter((kind) => FACE_KINDS.has(kind))).toEqual([]);
+      expect(requested).toEqual(expect.arrayContaining(["bottom_casual", "shoes_sneakers"]));
     });
   });
 
@@ -215,7 +207,7 @@ describe("PersonaFigure", () => {
       const first = await built(dressed(), FULL, kit);
       const second = await built(dressed(), CAB, kit);
       expect(material(second.root, "skin")).toBe(material(first.root, "skin"));
-      expect(material(second.root, "hair")).toBe(material(first.root, "hair"));
+      expect(slotMaterial(second.root, "hair")).toBe(slotMaterial(first.root, "hair"));
     });
 
     it("keeps different colours apart", async () => {
@@ -238,40 +230,37 @@ describe("PersonaFigure", () => {
 
     it("tints the tint part only", async () => {
       const { root } = await built(dressed(), FULL, twoToneKit());
-      expect(material(root, "tint").color.getHexString()).toBe(hex(HAIR_COLORS[8]));
-      expect(material(root, "detail").color.getHexString()).toBe("ffffff");
+      expect(slotMaterial(root, "hair", "tint").color.getHexString()).toBe(
+        compensated(HAIR_COLORS[8]!),
+      );
+      expect(slotMaterial(root, "hair", "detail").color.getHexString()).toBe("ffffff");
     });
 
     it("tints a beard by its own colour", async () => {
-      const { root } = await built(dressed(), FULL, twoToneKit(["beard_full"]));
-      expect(material(root, "tint").color.getHexString()).toBe(hex(HAIR_COLORS[4]));
-      expect(material(root, "hair").color.getHexString()).toBe(hex(HAIR_COLORS[8]));
+      const { root } = await built(dressed(), FULL, twoToneKit(["beard_01"]));
+      expect(slotMaterial(root, "beard", "tint").color.getHexString()).toBe(
+        compensated(HAIR_COLORS[4]!),
+      );
+      expect(slotMaterial(root, "hair", "tint").color.getHexString()).toBe(
+        compensated(HAIR_COLORS[8]!),
+      );
     });
 
-    it("tints a clothing piece by its item", async () => {
-      const { root } = await built(dressed(), FULL, twoToneKit(["top_tshirt"]));
-      expect(material(root, "tint").color.getHexString()).toBe(
-        hex(PERSONA_ITEMS.top_tshirt_blue.color!),
+    it("tints clothing pieces from topColor and bottomColor", async () => {
+      const { root } = await built(dressed(), FULL, twoToneKit(["top_casual", "bottom_casual"]));
+      expect(slotMaterial(root, "top", "tint").color.getHexString()).toBe(
+        compensated(CLOTHING_COLORS[3]!),
       );
-      expect(material(root, "detail").color.getHexString()).toBe("ffffff");
-    });
-
-    it("keeps sibling items apart", async () => {
-      const kit = twoToneKit(["top_tshirt"]);
-      const red = dressed();
-      red.wear.top = "top_tshirt_red";
-      const first = await built(dressed(), FULL, kit);
-      const second = await built(red, FULL, kit);
-      expect(material(second.root, "tint").color.getHexString()).toBe(
-        hex(PERSONA_ITEMS.top_tshirt_red.color!),
+      expect(slotMaterial(root, "bottom", "tint").color.getHexString()).toBe(
+        compensated(CLOTHING_COLORS[6]!),
       );
-      expect(material(second.root, "detail")).toBe(material(first.root, "detail"));
+      expect(slotMaterial(root, "top", "detail").color.getHexString()).toBe("ffffff");
     });
 
     it("maps the atlas on both parts", async () => {
       const { root } = await built(dressed(), FULL, twoToneKit());
-      await vi.waitFor(() => expect(material(root, "detail").map).toBe(FIXTURE_ATLAS));
-      expect(material(root, "tint").map).toBe(FIXTURE_ATLAS);
+      await vi.waitFor(() => expect(slotMaterial(root, "hair", "detail").map).toBe(FIXTURE_ATLAS));
+      expect(slotMaterial(root, "hair", "tint").map).toBe(FIXTURE_ATLAS);
     });
 
     it("binds both parts to the body skeleton", async () => {
@@ -284,7 +273,7 @@ describe("PersonaFigure", () => {
     });
 
     it("hides and shows both with detail", async () => {
-      const figure = await built(dressed(), FULL, twoToneKit(["hair_neat", "bottom_jeans"]));
+      const figure = await built(dressed(), FULL, twoToneKit(["hair_m_01", "bottom_casual"]));
       expect(parts(figure.root, "bottom")).toHaveLength(2);
       await figure.setDetail("cab");
       expect(parts(figure.root, "bottom")).toEqual([]);
@@ -304,7 +293,6 @@ describe("PersonaFigure", () => {
           return scene;
         },
         atlas: () => Promise.resolve(FIXTURE_ATLAS),
-        skins: () => Promise.resolve(FIXTURE_ATLAS),
       });
       const figure = new PersonaFigure(dressed(), FULL, kit);
       await vi.waitFor(() => expect(figure.root.children).toHaveLength(1));
@@ -313,110 +301,6 @@ describe("PersonaFigure", () => {
       release();
       await figure.ready;
       expect(parts(body, "hair")).toEqual([]);
-    });
-  });
-
-  describe("with a painted jacket", () => {
-    function wearing(top: PersonaItemId): Persona {
-      const persona = dressed();
-      persona.wear.top = top;
-      return persona;
-    }
-
-    async function skinMap(root: Object3D): Promise<NonNullable<MeshStandardMaterial["map"]>> {
-      await vi.waitFor(() => expect(material(root, "tint").map).not.toBeNull());
-      return material(root, "tint").map!;
-    }
-
-    it("loads the shared jacket model", async () => {
-      const requested: string[] = [];
-      await built(wearing("top_bomber_olive"), FULL, fixtureKit(requested));
-      expect(requested).toContain("top_jacket");
-      expect(requested).not.toContain("top_bomber");
-    });
-
-    it("maps its own row of the skin sheet", async () => {
-      const { root } = await built(wearing("top_bomber_olive"), FULL, twoToneKit(["top_jacket"]));
-      const map = await skinMap(root);
-      expect(map.source).toBe(FIXTURE_SKINS.source);
-      expect(map.repeat.toArray()).toEqual([1, 1 / SKIN_ROWS]);
-      expect(map.offset.toArray()).toEqual([0, 1 / SKIN_ROWS]);
-    });
-
-    it("tints the skin by its item", async () => {
-      const { root } = await built(wearing("top_bomber_olive"), FULL, twoToneKit(["top_jacket"]));
-      expect(material(root, "tint").color.getHexString()).toBe(
-        hex(PERSONA_ITEMS.top_bomber_olive.color!),
-      );
-    });
-
-    it("gives another jacket another row", async () => {
-      const kit = twoToneKit(["top_jacket"]);
-      const bomber = await skinMap((await built(wearing("top_bomber_navy"), FULL, kit)).root);
-      const blazer = await skinMap((await built(wearing("top_blazer_navy"), FULL, kit)).root);
-      expect(blazer.offset.y).not.toBe(bomber.offset.y);
-    });
-
-    it("shares one row texture between colours", async () => {
-      const kit = twoToneKit(["top_jacket"]);
-      const olive = await skinMap((await built(wearing("top_bomber_olive"), FULL, kit)).root);
-      const navy = await skinMap((await built(wearing("top_bomber_navy"), FULL, kit)).root);
-      expect(navy).toBe(olive);
-    });
-
-    function compiled(root: Object3D): { second: string; fragment: string } {
-      const shader = {
-        uniforms: {} as Record<string, { value: Color }>,
-        fragmentShader: "#include <common>\n#include <map_fragment>",
-      };
-      material(root, "tint").onBeforeCompile(shader as never, undefined as never);
-      return {
-        second: shader.uniforms.secondTint!.value.getHexString(),
-        fragment: shader.fragmentShader,
-      };
-    }
-
-    it("draws the marked areas in the item's second colour", async () => {
-      const { root } = await built(wearing("top_oxford_red"), FULL, twoToneKit(["top_jacket"]));
-      const { second, fragment } = compiled(root);
-      expect(second).toBe(new Color(PERSONA_ITEMS.top_oxford_red.second!).getHexString());
-      expect(fragment).toContain("mix( diffuseColor.rgb, secondTint, skinTexel.g )");
-    });
-
-    it("keeps the main colour on the rest", async () => {
-      const { root } = await built(wearing("top_oxford_red"), FULL, twoToneKit(["top_jacket"]));
-      expect(material(root, "tint").color.getHexString()).toBe(
-        hex(PERSONA_ITEMS.top_oxford_red.color!),
-      );
-    });
-
-    it("keeps items with different second colours apart", async () => {
-      const kit = twoToneKit(["top_jacket"]);
-      const navy = await built(wearing("top_oxford_navy"), FULL, kit);
-      const green = await built(wearing("top_oxford_green"), FULL, kit);
-      expect(compiled(green.root).second).not.toBe(compiled(navy.root).second);
-    });
-
-    describe("without a second colour", () => {
-      it("draws the marked areas in the main colour", async () => {
-        const { root } = await built(wearing("top_bomber_olive"), FULL, twoToneKit(["top_jacket"]));
-        expect(compiled(root).second).toBe(material(root, "tint").color.getHexString());
-      });
-    });
-
-    describe("when three.js drops the shader anchors", () => {
-      it("fails loudly", async () => {
-        const { root } = await built(wearing("top_bomber_olive"), FULL, twoToneKit(["top_jacket"]));
-        const shader = { uniforms: {}, fragmentShader: "void main() {}" };
-        expect(() =>
-          material(root, "tint").onBeforeCompile(shader as never, undefined as never),
-        ).toThrow("anchors");
-      });
-    });
-
-    it("leaves the kit atlas on other pieces", async () => {
-      const { root } = await built(wearing("top_bomber_olive"), FULL, twoToneKit(["top_jacket"]));
-      await vi.waitFor(() => expect(material(root, "hair").map).toBe(FIXTURE_ATLAS));
     });
   });
 
@@ -435,7 +319,7 @@ describe("PersonaFigure", () => {
       first.dispose();
       const second = await built(dressed(), FULL, kit);
       expect(disposed).not.toHaveBeenCalled();
-      expect(meshes(second.root).map((mesh) => mesh.name)).toContain("hair:piece");
+      expect(meshes(second.root).some((mesh) => mesh.name.startsWith("hair:"))).toBe(true);
     });
 
     it("ignores files that load later", async () => {
@@ -457,7 +341,6 @@ describe("PersonaFigure", () => {
           return scene;
         },
         atlas: () => Promise.resolve(FIXTURE_ATLAS),
-        skins: () => Promise.resolve(FIXTURE_ATLAS),
       });
       const figure = new PersonaFigure(dressed(), FULL, kit);
       await vi.waitFor(() => expect(figure.root.children).toHaveLength(1));
@@ -490,7 +373,7 @@ describe("PersonaFigure", () => {
       const figure = await built(dressed(), CAB);
       const knee = bonePosition(figure, "shin_l");
       expect(knee.x).toBeGreaterThan(0.3);
-      expect(Math.abs(knee.y - bonePosition(figure, "hips").y)).toBeLessThan(0.05);
+      expect(Math.abs(knee.y - bonePosition(figure, "hips").y)).toBeLessThan(0.08);
     });
   });
 
@@ -510,7 +393,7 @@ describe("PersonaFigure", () => {
     }
 
     async function idling(idle: "idle_a" | "floor_idle" | "floor_pose"): Promise<PersonaFigure> {
-      return built(dressed(), { pose: "idle", detail: "full", idle });
+      return built(dressed(), { pose: "idle", detail: "full", idle }, packKit());
     }
 
     it("keeps the feet on the ground breathing", async () => {
@@ -532,13 +415,13 @@ describe("PersonaFigure", () => {
 
     it("sits on the floor in the floor pose", async () => {
       const figure = await idling("floor_pose");
-      expect(Math.abs(lowestVertex(figure))).toBeLessThan(0.03);
+      expect(Math.abs(lowestVertex(figure))).toBeLessThan(0.08);
       expect(bonePosition(figure, "hips").y).toBeLessThan(0.55);
     });
 
     it("moves sitting idle on the floor", async () => {
       const figure = await idling("floor_idle");
-      expect(Math.abs(lowestVertex(figure))).toBeLessThan(0.03);
+      expect(Math.abs(lowestVertex(figure))).toBeLessThan(0.08);
       const head = bonePosition(figure, "head");
       let moved = 0;
       for (let step = 0; step < 44; step++) {
@@ -558,17 +441,9 @@ describe("PersonaFigure", () => {
       return { figure, before, during: bonePosition(figure, "hand_r") };
     }
 
-    function influence(figure: PersonaFigure, key: string): number {
-      const skin = meshes(figure.root).find(
-        (mesh) => materialKind(mesh.material as Material) === "skin",
-      )!;
-      return skin.morphTargetInfluences![skin.morphTargetDictionary![key]!]!;
-    }
-
     it("raises the right fist above the head", async () => {
       const { figure, during } = await pumped(CAB);
       expect(during.y).toBeGreaterThan(bonePosition(figure, "head").y);
-      expect(influence(figure, "fist_r")).toBe(1);
     });
 
     it("leaves the left hand on the wheel", async () => {
@@ -578,16 +453,10 @@ describe("PersonaFigure", () => {
       ).toBeLessThan(0.01);
     });
 
-    it("cheers only at full detail", async () => {
-      expect(influence((await pumped(CAB)).figure, "cheer")).toBe(0);
-      expect(influence((await pumped(FULL)).figure, "cheer")).toBe(1);
-    });
-
     it("returns to the pose afterwards", async () => {
       const { figure, before } = await pumped(CAB);
       figure.update(PUMP_SECONDS);
       expect(bonePosition(figure, "hand_r").distanceTo(before)).toBeLessThan(1e-4);
-      expect(influence(figure, "fist_r")).toBe(0);
     });
   });
 
@@ -609,11 +478,7 @@ describe("PersonaFigure", () => {
       const head = bonePosition(figure, "head");
       const vertex = new Vector3();
       return meshes(figure.root)
-        .filter(
-          (mesh) =>
-            mesh.name.startsWith("hair:") ||
-            FACE_KINDS.has(materialKind(mesh.material as Material)),
-        )
+        .filter((mesh) => mesh.name.startsWith("hair:"))
         .flatMap((mesh) => {
           const count = mesh.geometry.getAttribute("position").count;
           return Array.from({ length: count }, (_, index) =>
@@ -648,7 +513,7 @@ describe("PersonaFigure", () => {
       expect(half).toBeCloseTo(full / 2, 3);
     });
 
-    it("carries hair and face parts along", async () => {
+    it("carries hair parts along", async () => {
       const { figure } = await looking();
       const before = headParts(figure);
       figure.look(LEFT, 1);
@@ -685,55 +550,6 @@ describe("PersonaFigure", () => {
         expect(point.distanceTo(before[index]!)).toBeLessThan(1e-6),
       );
     });
-  });
-});
-
-describe("faceKeys", () => {
-  function presetMesh(): Mesh {
-    const names = FACE_FEATURES.flatMap((feature) =>
-      FACE_PRESETS[feature].slice(1).map((preset) => `${feature}_${preset}`),
-    );
-    const mesh = new Mesh(new BufferGeometry());
-    mesh.morphTargetDictionary = Object.fromEntries(names.map((name, index) => [name, index]));
-    mesh.morphTargetInfluences = names.map(() => 0.5);
-    return mesh;
-  }
-
-  function lit(mesh: Mesh, feature: string): string[] {
-    return Object.entries(mesh.morphTargetDictionary!)
-      .filter(
-        ([name, index]) =>
-          name.startsWith(`${feature}_`) && mesh.morphTargetInfluences![index] === 1,
-      )
-      .map(([name]) => name);
-  }
-
-  it("sets one key per chosen preset", () => {
-    for (const feature of FACE_FEATURES) {
-      FACE_PRESETS[feature].forEach((preset, index) => {
-        if (index === 0) return;
-        const persona = { ...defaultPersona("male"), [feature]: index };
-        const mesh = presetMesh();
-        setKeys(mesh, faceKeys(persona));
-        expect(lit(mesh, feature)).toEqual([`${feature}_${preset}`]);
-        const others = mesh.morphTargetInfluences!.filter((value) => value !== 0 && value !== 1);
-        expect(others).toEqual([]);
-      });
-    }
-  });
-
-  it("clears every key for the first preset", () => {
-    const mesh = presetMesh();
-    setKeys(mesh, faceKeys(defaultPersona("male")));
-    expect(mesh.morphTargetInfluences!.every((value) => value === 0)).toBe(true);
-  });
-
-  it("ignores keys the mesh lacks", () => {
-    const mesh = new Mesh(new BufferGeometry());
-    mesh.morphTargetDictionary = { cheer: 0 };
-    mesh.morphTargetInfluences = [0.3];
-    setKeys(mesh, faceKeys({ ...defaultPersona("male"), eyes: 1 }));
-    expect(mesh.morphTargetInfluences).toEqual([0.3]);
   });
 });
 

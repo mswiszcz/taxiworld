@@ -1,6 +1,5 @@
 import {
-  EYE_COLORS,
-  FACE_PRESETS,
+  CLOTHING_COLORS,
   HAIR_COLORS,
   PERSONA_ITEMS,
   PERSONA_SLOTS,
@@ -15,13 +14,12 @@ import {
   type PersonaSlot,
 } from "@taxiworld/shared";
 
-export const EDITOR_TABS = ["body", "hair", "face", "top", "bottom", "shoes", "extras"] as const;
+export const EDITOR_TABS = ["body", "hair", "top", "bottom", "shoes", "extras"] as const;
 export type EditorTab = (typeof EDITOR_TABS)[number];
 
 export const TAB_LABELS: Record<EditorTab, string> = {
   body: "Body",
   hair: "Hair",
-  face: "Face",
   top: "Top",
   bottom: "Bottom",
   shoes: "Shoes",
@@ -31,30 +29,26 @@ export const TAB_LABELS: Record<EditorTab, string> = {
 const TAB_SLOTS: Record<EditorTab, readonly PersonaSlot[]> = {
   body: [],
   hair: ["hair", "beard"],
-  face: [],
   top: ["top"],
   bottom: ["bottom"],
   shoes: ["shoes"],
-  extras: ["hat", "glasses", "gloves"],
+  extras: ["hat", "glasses"],
 };
 
-export type PersonaTrait =
-  "skin" | "hairColor" | "beardColor" | "eyeColor" | "eyes" | "mouth" | "nose";
+export type PersonaTrait = "skin" | "hairColor" | "beardColor" | "topColor" | "bottomColor";
+export type ColorTrait = Exclude<PersonaTrait, "skin">;
 
 const TRAIT_CHOICES: Record<PersonaTrait, number> = {
   skin: SKIN_TONES.length,
   hairColor: HAIR_COLORS.length,
   beardColor: HAIR_COLORS.length,
-  eyeColor: EYE_COLORS.length,
-  eyes: FACE_PRESETS.eyes.length,
-  mouth: FACE_PRESETS.mouth.length,
-  nose: FACE_PRESETS.nose.length,
+  topColor: CLOTHING_COLORS.length,
+  bottomColor: CLOTHING_COLORS.length,
 };
 
 export interface EditorItem {
   id: PersonaItemId;
   name: string;
-  color: string | null;
   price: number;
   owned: boolean;
   worn: boolean;
@@ -70,8 +64,8 @@ export function slotItems(
   owned: ReadonlySet<string>,
 ): EditorItem[] {
   return SLOT_ITEMS[slot].map((id) => {
-    const { name, color, price } = PERSONA_ITEMS[id];
-    return { id, name, color, price, owned: ownsItem(id, owned), worn: id === persona.wear[slot] };
+    const { name, price } = PERSONA_ITEMS[id];
+    return { id, name, price, owned: ownsItem(id, owned), worn: id === persona.wear[slot] };
   });
 }
 
@@ -79,13 +73,17 @@ export function tabSlots(tab: EditorTab, body: PersonaBody): PersonaSlot[] {
   return TAB_SLOTS[tab].filter((slot) => bodyWears(body, slot));
 }
 
-/** The `HAIR_COLORS` trait a slot's picker edits: always for hair, for a beard only while one is worn. */
-export function colourTrait(
-  persona: Persona,
-  slot: PersonaSlot,
-): "hairColor" | "beardColor" | undefined {
+/** The color trait a slot's picker edits, if any. */
+export function colourTrait(persona: Persona, slot: PersonaSlot): ColorTrait | undefined {
   if (slot === "hair") return "hairColor";
-  return slot === "beard" && persona.wear.beard ? "beardColor" : undefined;
+  if (slot === "beard") return persona.wear.beard ? "beardColor" : undefined;
+  if (slot === "top") return "topColor";
+  if (slot === "bottom") return "bottomColor";
+  return undefined;
+}
+
+export function colourPalette(slot: PersonaSlot): readonly string[] {
+  return slot === "top" || slot === "bottom" ? CLOTHING_COLORS : HAIR_COLORS;
 }
 
 export function wear(persona: Persona, item: PersonaItemId): Persona {

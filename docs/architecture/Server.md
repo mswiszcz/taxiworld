@@ -204,7 +204,7 @@ On `POST /api/auth/register` and `POST /api/auth/login` with a guest bearer toke
 
 Migration `008_school.sql` creates `school_stars` with `stars smallint` checked to 1 to 3.
 
-Migration `010_persona.sql` drops `shifts.driver`. It turns owned outfits into the matching tops (`outfitNavyBlazer` to `top_blazer`, `outfitTweedBrown` to `top_tweed_jacket`, `outfitHiVis` to `top_hivis`, `outfitOxfordRed` to `top_oxford`), deletes the outfit rows and equipped outfits, and creates `personas (user_id PK, persona, updated_at)`. Migration `013_persona_beards.sql` deletes the removed bag items from `inventory` and every row of `personas`, because persona version 3 (beards added, bags removed) cannot read older strings. See [[Persona#Storage]].
+Migration `010_persona.sql` drops `shifts.driver`, clears legacy outfits, and creates `personas (user_id PK, persona, updated_at)`. Migration `013_persona_beards.sql` moved to version 3 (beards added, bags removed), and migration `016_pack_persona.sql` deletes legacy Tripo persona item prefixes (`hair_%`, `beard_%`, `hat_%`, `glasses_%`, `top_%`, `bottom_%`, `shoes_%`, `gloves_%`) from `inventory` and clears `personas` for persona version 4 (pack persona kit, 21-char wire format). See [[Persona#Storage]].
 
 ### Metrics
 

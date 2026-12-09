@@ -30,9 +30,8 @@ import { kerbside } from "./kerbside.ts";
 import { crowdMaterial } from "./models/crowdMaterial.ts";
 import { modelNode } from "./models/library.ts";
 import { trafficLook } from "./models/traffic.ts";
-import { tintMaterial } from "./models/tint.ts";
 import { FIXTURE_WHEELS, fixtureTrafficNode } from "./models/testTraffic.ts";
-import { fixtureKit } from "./persona/testKit.ts";
+import { FIXTURE_ATLAS, fixtureKit } from "./persona/testKit.ts";
 import { PROP_BODIES, PropGrid } from "./propHits.ts";
 import type { ScatterItem } from "./scatter.ts";
 import { ParkCrowd } from "./parkCrowd.ts";
@@ -751,7 +750,7 @@ describe("WorldView rival drivers", () => {
     draw(world, remotes);
     await vi.waitFor(() => {
       draw(world, remotes);
-      expect(drivers(world)).toHaveLength(2);
+      expect(drivers(world)).toHaveLength(3);
     });
     return world;
   }
@@ -774,7 +773,7 @@ describe("WorldView rival drivers", () => {
 
   it("seats each rival's driver", async () => {
     const world = await seated(rivals(3));
-    expect(drivers(world).map((mesh) => mesh.count)).toEqual([3, 3]);
+    expect(drivers(world).map((mesh) => mesh.count)).toEqual([3, 3, 3]);
   });
 
   it("shares one batch across personas", async () => {
@@ -785,19 +784,21 @@ describe("WorldView rival drivers", () => {
     expect(world.drawnCabs).toBe(2);
   });
 
-  it("draws rival cabs without the vehicle atlas", async () => {
+  it("draws rival drivers on the character atlas, not the vehicle atlas", async () => {
     const world = await seated(rivals(1));
-    const cabs = drawn(world).filter((mesh) => mesh.material === tintMaterial);
-    expect(cabs.length).toBeGreaterThan(0);
-    expect(tintMaterial.map).toBeNull();
+    const driverMeshes = drivers(world);
+    expect(driverMeshes.length).toBeGreaterThan(0);
+    for (const mesh of driverMeshes) {
+      expect((mesh.material as MeshStandardMaterial).map).toBe(FIXTURE_ATLAS);
+    }
   });
 
-  it("draws 4 calls for 1 or 50 rivals", async () => {
+  it("draws 5 calls for 1 or 50 rivals", async () => {
     const world = await seated(rivals(1));
-    expect(drawn(world)).toHaveLength(4);
+    expect(drawn(world)).toHaveLength(5);
     draw(world, rivals(50));
-    expect(drawn(world)).toHaveLength(4);
-    expect(drivers(world).map((mesh) => mesh.count)).toEqual([50, 50]);
+    expect(drawn(world)).toHaveLength(5);
+    expect(drivers(world).map((mesh) => mesh.count)).toEqual([50, 50, 50]);
   });
 
   describe("when a rival is too small to see", () => {

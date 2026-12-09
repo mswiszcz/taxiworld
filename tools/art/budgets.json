@@ -147,7 +147,7 @@
     },
     "character body": {
       "assets": ["body_base_*"],
-      "trisPerRoot": 1300,
+      "trisPerRoot": 600,
       "nodes": [
         "body",
         "root",
@@ -169,55 +169,47 @@
         "shin_r",
         "foot_r"
       ],
-      "materials": ["skin", "eye", "brow", "mouth"]
+      "materials": ["skin", "detail"]
     },
     "character hair": {
       "assets": ["hair_*"],
-      "trisPerRoot": 320,
+      "trisPerRoot": 950,
       "nodes": ["piece", "hips"],
-      "materials": ["hair"]
+      "materials": ["tint"]
     },
     "character hat": {
       "assets": ["hat_*"],
-      "trisPerRoot": 200,
+      "trisPerRoot": 950,
       "nodes": ["piece", "hips"],
-      "materials": ["hat"]
+      "materials": ["detail"]
     },
     "character glasses": {
       "assets": ["glasses_*"],
-      "trisPerRoot": 100,
+      "trisPerRoot": 300,
       "nodes": ["piece", "hips"],
-      "materials": ["glasses"]
+      "materials": ["detail"]
     },
     "character top": {
       "assets": ["top_*"],
-      "trisPerRoot": 450,
-      "nodes": ["piece", "hips"],
-      "materials": ["top"]
+      "trisPerRoot": 1600,
+      "nodes": ["piece", "hips"]
     },
     "character bottom": {
       "assets": ["bottom_*"],
-      "trisPerRoot": 350,
+      "trisPerRoot": 1050,
       "nodes": ["piece", "hips"],
-      "materials": ["bottom"]
+      "materials": ["tint"]
     },
     "character shoes": {
       "assets": ["shoes_*"],
-      "trisPerRoot": 200,
-      "nodes": ["piece", "hips"],
-      "materials": ["shoes"]
-    },
-    "character gloves": {
-      "assets": ["gloves_*"],
-      "trisPerRoot": 150,
-      "nodes": ["piece", "hips"],
-      "materials": ["gloves"]
+      "trisPerRoot": 400,
+      "nodes": ["piece", "hips"]
     },
     "character beard": {
       "assets": ["beard_*"],
-      "trisPerRoot": 150,
+      "trisPerRoot": 260,
       "nodes": ["piece", "hips"],
-      "materials": ["beard"]
+      "materials": ["tint"]
     },
     "animal": {
       "assets": ["animals.glb"],
@@ -387,10 +379,9 @@
         "character top",
         "character bottom",
         "character shoes",
-        "character gloves",
         "character beard"
       ],
-      "maxBytes": 1720000,
+      "maxBytes": 4350000,
       "onDemand": true
     },
     "garage set": {

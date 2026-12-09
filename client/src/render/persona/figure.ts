@@ -4,30 +4,13 @@ import {
   SkinnedMesh,
   Skeleton,
   type Material,
-  type Mesh,
   type Object3D,
   type Vector3,
 } from "three";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
-import {
-  FACE_FEATURES,
-  FACE_PRESETS,
-  PERSONA_ITEMS,
-  PERSONA_SLOTS,
-  type Persona,
-  type PersonaSlot,
-} from "@taxiworld/shared";
+import { PERSONA_ITEMS, PERSONA_SLOTS, type Persona, type PersonaSlot } from "@taxiworld/shared";
 import { armRaise, PUMP_SECONDS } from "../carMotion.ts";
-import {
-  bodyFile,
-  bodyTint,
-  FACE_KINDS,
-  itemSkin,
-  materialKind,
-  pieceFile,
-  pieceMaterialTint,
-  type PersonaKit,
-} from "./kit.ts";
+import { bodyFile, materialKind, meshTint, pieceFile, type PersonaKit } from "./kit.ts";
 import { CLIP_LOOPS, type ClipName } from "../crowdMotion.ts";
 import { CROWD_ANIMS } from "../models/library.ts";
 import {
@@ -59,26 +42,6 @@ interface Body {
   skeleton: Skeleton;
   rig: Rig;
   meshes: SkinnedMesh[];
-  face: [SkinnedMesh, Object3D][];
-}
-
-export function faceKeys(persona: Persona): Record<string, number> {
-  const keys: Record<string, number> = {};
-  for (const feature of FACE_FEATURES) {
-    FACE_PRESETS[feature].forEach((preset, index) => {
-      if (index > 0) keys[`${feature}_${preset}`] = index === persona[feature] ? 1 : 0;
-    });
-  }
-  return keys;
-}
-
-export function setKeys(mesh: Mesh, keys: Record<string, number>): void {
-  const influences = mesh.morphTargetInfluences;
-  if (!influences) return;
-  for (const [name, value] of Object.entries(keys)) {
-    const index = mesh.morphTargetDictionary?.[name];
-    if (index !== undefined) influences[index] = value;
-  }
 }
 
 export function skinnedMeshes(root: Object3D): SkinnedMesh[] {
@@ -114,7 +77,7 @@ export function skeletonFor(source: Skeleton, body: Skeleton): Skeleton | undefi
  * A persona assembled from the character kit: the body plus one skinned mesh per worn piece, all
  * driven by the body's skeleton. Returns at once with an empty `root`; `ready` settles once every
  * file the current detail needs has loaded or been skipped. `cab` detail neither loads nor draws the
- * face parts and the bottom and shoes slots.
+ * bottom and shoes slots.
  */
 export class PersonaFigure {
   readonly root = new Group();
@@ -192,18 +155,11 @@ export class PersonaFigure {
       if (!placed && !raised && !this.raised) return;
       this.raised = raised;
       body.rig.pose("idle", raise, placed);
-      this.pumpKeys(body, raised);
       return;
     }
     if (!raised && !this.raised) return;
     this.raised = raised;
     body.rig.pose(this.pose, raise);
-    this.pumpKeys(body, raised);
-  }
-
-  private pumpKeys(body: Body, raised: boolean): void {
-    const keys = { fist_r: raised ? 1 : 0, cheer: raised && this.detail === "full" ? 1 : 0 };
-    for (const mesh of body.meshes) setKeys(mesh, keys);
   }
 
   private loadIdleClips(): Promise<void> {
@@ -253,9 +209,15 @@ export class PersonaFigure {
     this.skeletons.clear();
   }
 
+  private hatHidesHair(): boolean {
+    const hat = this.persona.wear.hat;
+    return hat !== undefined && Boolean(PERSONA_ITEMS[hat].hidesHair);
+  }
+
   private shown(slot: PersonaSlot): boolean {
-    const worn = this.persona.wear[slot] !== undefined;
-    return worn && (this.detail === "full" || !CAB_SKIPS.has(slot));
+    if (this.persona.wear[slot] === undefined) return false;
+    if (slot === "hair" && this.hatHidesHair()) return false;
+    return this.detail === "full" || !CAB_SKIPS.has(slot);
   }
 
   private wearShown(): Promise<void> {
@@ -266,7 +228,7 @@ export class PersonaFigure {
   private wear(slot: PersonaSlot): Promise<void> {
     let pending = this.loading.get(slot);
     if (!pending) {
-      const file = pieceFile(PERSONA_ITEMS[this.persona.wear[slot]!].piece, this.persona.body);
+      const file = pieceFile(this.persona.wear[slot]!, this.persona.body);
       pending = Promise.all([this.body, this.kit.model(file)]).then(([body, source]) => {
         if (!source) this.missing = true;
         else if (body && !this.disposed) this.attach(slot, body, source);
@@ -284,41 +246,33 @@ export class PersonaFigure {
     const skin = meshes.find((mesh) => materialKind(mesh.material as Material) === "skin");
     const skeleton = (skin ?? meshes[0])?.skeleton;
     if (!skeleton) return undefined;
-    const keys = faceKeys(this.persona);
-    const face: Body["face"] = [];
     for (const mesh of meshes) {
       const cloned = mesh.skeleton;
       const bound = skeletonFor(cloned, skeleton);
       if (bound) mesh.bind(bound, mesh.bindMatrix);
       this.skeletons.add(cloned).add(mesh.skeleton);
-      const kind = materialKind(mesh.material as Material);
-      const isFace = FACE_KINDS.has(kind);
-      const tint = bodyTint(kind, this.persona);
-      mesh.material = this.kit.material(mesh.material as Material, tint, !isFace);
-      mesh.castShadow = !isFace;
-      mesh.morphTargetInfluences?.fill(0);
-      setKeys(mesh, keys);
-      if (isFace && mesh.parent) face.push([mesh, mesh.parent]);
+      const authored = mesh.material as Material;
+      const tint = meshTint(authored, "body", this.persona);
+      mesh.material = this.kit.material(authored, tint);
+      mesh.castShadow = true;
     }
     const rig = new Rig(skeleton, model);
     if (this.pose === "seated") model.position.copy(rig.seat).negate();
     rig.pose(this.pose);
     this.root.add(model);
-    this.mounted = { model, skeleton, rig, meshes, face };
+    this.mounted = { model, skeleton, rig, meshes };
     this.showIdleFrame();
     this.show();
     return this.mounted;
   }
 
   private attach(slot: PersonaSlot, body: Body, source: Object3D): void {
-    const item = this.persona.wear[slot]!;
-    const skin = itemSkin(item);
     const meshes = skinnedMeshes(source).flatMap((piece) => {
       const skeleton = skeletonFor(piece.skeleton, body.skeleton);
       if (!skeleton) return [];
       const authored = piece.material as Material;
-      const tint = pieceMaterialTint(authored, item, this.persona);
-      const material = this.kit.material(authored, tint, true, skin);
+      const tint = meshTint(authored, slot, this.persona);
+      const material = this.kit.material(authored, tint);
       const mesh = new SkinnedMesh(piece.geometry, material);
       mesh.name = `${slot}:${piece.name}`;
       mesh.castShadow = true;
@@ -333,11 +287,6 @@ export class PersonaFigure {
   private show(): void {
     const body = this.mounted;
     if (!body) return;
-    const full = this.detail === "full";
-    for (const [mesh, parent] of body.face) {
-      if (full) parent.add(mesh);
-      else mesh.removeFromParent();
-    }
     for (const [slot, meshes] of this.pieces) {
       for (const mesh of meshes) {
         if (this.shown(slot)) body.model.add(mesh);

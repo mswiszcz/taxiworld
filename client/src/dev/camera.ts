@@ -196,7 +196,7 @@ async function start(): Promise<void> {
       quality,
       vehicleAtlas,
       packVehicleAtlas,
-      createPersonaKit(quality.propAtlas),
+      createPersonaKit(quality),
       events,
       stage.camera.position,
       cityView.streetLife,
@@ -214,7 +214,7 @@ async function start(): Promise<void> {
       world,
       cityView.drawn,
       params.cab,
-      createPersonaKit(quality.propAtlas),
+      createPersonaKit(quality),
       { roads: city.roads, areas: city.areas, events, streetLife: cityView.streetLife },
     );
   if (parked) stage.scene.add(parked.root);

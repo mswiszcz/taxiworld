@@ -1,17 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { mulberry32 } from "./random.ts";
 import {
+  CLOTHING_COLORS,
   PERSONA_ITEM_IDS,
   PERSONA_ITEMS,
-  PERSONA_PIECE_IDS,
   PERSONA_SLOTS,
-  PIECE_ITEMS,
   SLOT_ITEMS,
   defaultPersona,
   encodePersona,
   ownsItem,
-  pieceModel,
-  pieceSkin,
   personaSchema,
   randomPersona,
   sanitisePersona,
@@ -22,16 +19,15 @@ import {
 
 const NONE = new Set<string>();
 const SEEDS = Array.from({ length: 200 }, (_, index) => index + 1);
-const FIXED_MALE_CODE = "3m21100000100000002010100";
-const VERSION_2_BAG_CODE = "2m2100000100000201010002";
+const FIXED_MALE_CODE = "4m2115401000000010101";
+const VERSION_3_CODE = "3m21100000100000002010100";
 const FREE_BEARDS = [
-  "beard_moustache",
-  "beard_goatee",
-  "beard_chin",
-  "beard_short",
-  "beard_full",
-  "beard_long",
-  "beard_braid",
+  "beard_01",
+  "beard_02",
+  "beard_03",
+  "beard_04",
+  "beard_05",
+  "beard_06",
 ] as const;
 
 function withWear(persona: Persona, wear: Persona["wear"]): Persona {
@@ -45,23 +41,21 @@ describe("sanitisePersona", () => {
 
   describe("when a paid top is not owned", () => {
     it("replaces it with the body's default top", () => {
-      const persona = withWear(defaultPersona("male"), { top: "top_blazer_gold" });
+      const persona = withWear(defaultPersona("male"), { top: "top_boss" });
 
       expect(sanitisePersona(persona, NONE).wear.top).toBe(defaultPersona("male").wear.top);
     });
 
     it("keeps it when owned", () => {
-      const persona = withWear(defaultPersona("male"), { top: "top_blazer_gold" });
+      const persona = withWear(defaultPersona("male"), { top: "top_boss" });
 
-      expect(sanitisePersona(persona, new Set(["top_blazer_gold"])).wear.top).toBe(
-        "top_blazer_gold",
-      );
+      expect(sanitisePersona(persona, new Set(["top_boss"])).wear.top).toBe("top_boss");
     });
 
-    it("replaces it when a sibling is owned", () => {
-      const persona = withWear(defaultPersona("male"), { top: "top_blazer_gold" });
+    it("replaces it when another paid top is owned", () => {
+      const persona = withWear(defaultPersona("male"), { top: "top_boss" });
 
-      const result = sanitisePersona(persona, new Set(["top_blazer_navy", "top_blazer"]));
+      const result = sanitisePersona(persona, new Set(["top_doctor"]));
 
       expect(result.wear.top).toBe(defaultPersona("male").wear.top);
     });
@@ -71,7 +65,7 @@ describe("sanitisePersona", () => {
     it("drops it and leaves the slot empty", () => {
       const persona = withWear(defaultPersona("female"), {
         ...defaultPersona("female").wear,
-        hat: "hat_beanie_teal",
+        hat: "hat_pilot",
       });
 
       expect(sanitisePersona(persona, NONE).wear.hat).toBeUndefined();
@@ -80,20 +74,20 @@ describe("sanitisePersona", () => {
 
   describe("when an item is stored under the wrong slot", () => {
     it("replaces a required slot with its default", () => {
-      const persona = withWear(defaultPersona("male"), { top: "hat_flat_cap_brown" });
+      const persona = withWear(defaultPersona("male"), { top: "hat_cap_01" });
 
       expect(sanitisePersona(persona, NONE).wear.top).toBe(defaultPersona("male").wear.top);
     });
 
     it("drops a wrongly slotted optional item", () => {
-      const persona = withWear(defaultPersona("male"), { glasses: "hat_flat_cap_brown" });
+      const persona = withWear(defaultPersona("male"), { glasses: "hat_cap_01" });
 
       expect(sanitisePersona(persona, NONE).wear.glasses).toBeUndefined();
     });
   });
 
   describe("when an item id is unknown", () => {
-    it.each(["glasses_laser", "glasses_rimmed", "bag_backpack_blue", "constructor"])(
+    it.each(["glasses_laser", "glasses_rimmed", "gloves_fingerless_black", "constructor"])(
       "drops %s",
       (id) => {
         const persona = withWear(defaultPersona("male"), { glasses: id as PersonaItemId });
@@ -123,25 +117,23 @@ describe("sanitisePersona", () => {
       const persona: Persona = {
         ...defaultPersona("male"),
         skin: 99,
-        eyes: -1,
-        mouth: 1.5,
-        nose: 7,
+        topColor: -1,
+        bottomColor: CLOTHING_COLORS.length,
       };
 
       const result = sanitisePersona(persona, NONE);
 
       expect(result).toMatchObject({
         skin: defaultPersona("male").skin,
-        eyes: 0,
-        mouth: 0,
-        nose: 0,
+        topColor: defaultPersona("male").topColor,
+        bottomColor: defaultPersona("male").bottomColor,
       });
     });
   });
 
   describe("with a beard", () => {
     const bearded = (body: PersonaBody): Persona => ({
-      ...withWear(defaultPersona(body), { ...defaultPersona(body).wear, beard: "beard_full" }),
+      ...withWear(defaultPersona(body), { ...defaultPersona(body).wear, beard: "beard_04" }),
       beardColor: 4,
     });
 
@@ -156,7 +148,7 @@ describe("sanitisePersona", () => {
     it("keeps it when the body falls back", () => {
       const persona = { ...bearded("male"), body: "x" as PersonaBody };
 
-      expect(sanitisePersona(persona, NONE).wear.beard).toBe("beard_full");
+      expect(sanitisePersona(persona, NONE).wear.beard).toBe("beard_04");
     });
 
     it.each([
@@ -167,11 +159,11 @@ describe("sanitisePersona", () => {
       const result = sanitisePersona({ ...bearded("male"), beardColor }, NONE);
 
       expect(result.beardColor).toBe(defaultPersona("male").beardColor);
-      expect(result.wear.beard).toBe("beard_full");
+      expect(result.wear.beard).toBe("beard_04");
     });
 
     it("drops a hair piece stored as the beard", () => {
-      const persona = withWear(defaultPersona("male"), { beard: "hair_buzz" });
+      const persona = withWear(defaultPersona("male"), { beard: "hair_m_04" });
 
       expect(sanitisePersona(persona, NONE).wear.beard).toBeUndefined();
     });
@@ -251,16 +243,16 @@ describe("personaSchema and encodePersona", () => {
     ["an empty string", ""],
     ["one character short", FIXED_MALE_CODE.slice(0, -1)],
     ["one character long", `${FIXED_MALE_CODE}0`],
-    ["a version-2 string wearing a bag", VERSION_2_BAG_CODE],
-    ["an unknown body letter", `3x${FIXED_MALE_CODE.slice(2)}`],
-    ["an upper-case trait digit", `3mA${FIXED_MALE_CODE.slice(3)}`],
+    ["a version-3 string", VERSION_3_CODE],
+    ["an unknown body letter", `4x${FIXED_MALE_CODE.slice(2)}`],
+    ["an upper-case trait digit", `4mA${FIXED_MALE_CODE.slice(3)}`],
   ])("rejects %s", (_case, text) => {
     expect(personaSchema.safeParse(text).success).toBe(false);
   });
 
   describe("when an item position is beyond the slot list", () => {
     it("parses and leaves that slot empty", () => {
-      const text = `${FIXED_MALE_CODE.slice(0, 9)}zz${FIXED_MALE_CODE.slice(11)}`;
+      const text = `${FIXED_MALE_CODE.slice(0, 7)}zz${FIXED_MALE_CODE.slice(9)}`;
 
       const result = personaSchema.safeParse(text);
 
@@ -269,7 +261,7 @@ describe("personaSchema and encodePersona", () => {
     });
 
     it("leaves an unknown beard empty", () => {
-      const text = `${FIXED_MALE_CODE.slice(0, 11)}08${FIXED_MALE_CODE.slice(13)}`;
+      const text = `${FIXED_MALE_CODE.slice(0, 9)}07${FIXED_MALE_CODE.slice(11)}`;
 
       expect(personaSchema.parse(text).wear.beard).toBeUndefined();
     });
@@ -277,7 +269,7 @@ describe("personaSchema and encodePersona", () => {
 
   describe("with a beard", () => {
     const bearded: Persona = {
-      ...withWear(defaultPersona("male"), { ...defaultPersona("male").wear, beard: "beard_braid" }),
+      ...withWear(defaultPersona("male"), { ...defaultPersona("male").wear, beard: "beard_06" }),
       beardColor: 9,
     };
 
@@ -299,15 +291,15 @@ describe("personaSchema and encodePersona", () => {
 
 describe("ownsItem", () => {
   it("with a free item and no purchases is true", () => {
-    expect(ownsItem("top_tshirt_white", NONE)).toBe(true);
+    expect(ownsItem("top_casual", NONE)).toBe(true);
   });
 
   it("with a paid item not in the set is false", () => {
-    expect(ownsItem("top_hoodie_grey", new Set(["top_hoodie_purple"]))).toBe(false);
+    expect(ownsItem("top_doctor", new Set(["top_boss"]))).toBe(false);
   });
 
   it("with a paid item in the set is true", () => {
-    expect(ownsItem("top_hoodie_grey", new Set(["top_hoodie_grey"]))).toBe(true);
+    expect(ownsItem("top_doctor", new Set(["top_doctor"]))).toBe(true);
   });
 
   it.each(FREE_BEARDS)("with %s and no purchases is true", (beard) => {
@@ -315,46 +307,12 @@ describe("ownsItem", () => {
   });
 });
 
-describe("pieceModel", () => {
-  const JACKETS = [
-    "top_blazer",
-    "top_bomber",
-    "top_crop_jacket",
-    "top_tweed_jacket",
-    "top_oxford",
-  ] as const;
-
-  it("draws every jacket with the one painted model", () => {
-    expect(new Set(JACKETS.map(pieceModel))).toEqual(new Set(["top_jacket"]));
-  });
-
-  it("gives each jacket a skin of its own", () => {
-    expect(new Set(JACKETS.map(pieceSkin)).size).toBe(JACKETS.length);
-  });
-
-  describe("with a piece that has its own model", () => {
-    it("keeps its file and has no skin", () => {
-      expect(pieceModel("top_hoodie")).toBe("top_hoodie");
-      expect(pieceSkin("top_hoodie")).toBeUndefined();
-    });
-  });
-});
-
 describe("catalogue", () => {
-  it("gives every piece at least one item", () => {
-    expect(PERSONA_PIECE_IDS.filter((piece) => PIECE_ITEMS[piece].length === 0)).toEqual([]);
-  });
-
-  it("colours every item but hair and beards", () => {
-    const wrong = PERSONA_ITEM_IDS.filter(
-      (id) =>
-        ["hair", "beard"].includes(PERSONA_ITEMS[id].slot) !== (PERSONA_ITEMS[id].color === null),
-    );
-
-    expect(wrong).toEqual([]);
-  });
-
   it("has unique item ids", () => {
     expect(new Set(PERSONA_ITEM_IDS).size).toBe(PERSONA_ITEM_IDS.length);
+  });
+
+  it("marks every hat as hiding hair", () => {
+    expect(SLOT_ITEMS.hat.every((id) => PERSONA_ITEMS[id].hidesHair === true)).toBe(true);
   });
 });

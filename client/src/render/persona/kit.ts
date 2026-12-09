@@ -1,170 +1,152 @@
 import {
+  CLOTHING_COLORS,
+  HAIR_COLORS,
+  PERSONA_ITEMS,
+  SKIN_TONES,
+  type Persona,
+  type PersonaBody,
+  type PersonaItemId,
+  type PersonaSlot,
+} from "@taxiworld/shared";
+import {
+  Color,
+  DoubleSide,
   MeshStandardMaterial,
   SRGBColorSpace,
   type Material,
   type Object3D,
   type Texture,
 } from "three";
-import {
-  EYE_COLORS,
-  HAIR_COLORS,
-  PERSONA_ITEMS,
-  pieceModel,
-  pieceSkin,
-  SKIN_ROWS,
-  SKIN_SHEET,
-  SKIN_TONES,
-  type Persona,
-  type PersonaBody,
-  type PersonaItemId,
-  type PersonaPieceId,
-} from "@taxiworld/shared";
-import type { TextureLoad } from "../adView.ts";
 import { loadModel } from "../assets.ts";
-import { loadKtx2 } from "../ktx2.ts";
-import type { PropAtlasSize } from "../quality.ts";
-import { tintTwice } from "./skinTint.ts";
+import { loadPackAtlas } from "../packAtlas.ts";
+import type { QualityProfile } from "../quality.ts";
 
-export const FACE_KINDS: ReadonlySet<string> = new Set(["eye", "brow", "mouth", "nose"]);
+/** Linear luminance of the neutral 0.8 sRGB ramp painted into the character atlas. */
+export const ZONE_NEUTRAL = new Color().setRGB(0.8, 0.8, 0.8, SRGBColorSpace).r;
 
 export interface KitSource {
   model(file: string): Promise<Object3D>;
   atlas(): Promise<Texture>;
-  skins(): Promise<Texture>;
 }
 
 export function bodyFile(body: PersonaBody): string {
   return `body_base_${body}`;
 }
 
-export function pieceFile(piece: PersonaPieceId, body: PersonaBody): string {
-  const model = pieceModel(piece);
-  return body === "female" ? `${model}_f` : model;
+export function pieceFile(item: PersonaItemId, body: PersonaBody): string {
+  return body === "female" && PERSONA_ITEMS[item].slot !== "beard" ? `${item}_f` : item;
 }
 
-/** Blender suffixes duplicated material names (`eye.001`); the kind is the name without it. */
 export function materialKind(material: Material): string {
-  return material.name.replace(/\.\d+$/, "");
+  return material.name.toLowerCase().replace(/\.\d+$/, "");
 }
 
-export function bodyTint(kind: string, persona: Persona): string | undefined {
-  if (kind === "skin" || kind === "nose") return SKIN_TONES[persona.skin];
-  if (kind === "eye") return EYE_COLORS[persona.eyeColor];
-  if (kind === "brow") return HAIR_COLORS[persona.hairColor];
+export function itemTint(slot: PersonaSlot, persona: Persona): string | undefined {
+  if (slot === "hair") return HAIR_COLORS[persona.hairColor];
+  if (slot === "beard") return HAIR_COLORS[persona.beardColor];
+  if (slot === "top") return CLOTHING_COLORS[persona.topColor];
+  if (slot === "bottom") return CLOTHING_COLORS[persona.bottomColor];
   return undefined;
 }
 
-export function itemTint(item: PersonaItemId, persona: Persona): string {
-  const { color, slot } = PERSONA_ITEMS[item];
-  return color ?? HAIR_COLORS[slot === "beard" ? persona.beardColor : persona.hairColor]!;
-}
-
-export function isDetail(material: Material): boolean {
-  return materialKind(material) === "detail";
-}
-
-/** A piece's `detail` material keeps the atlas colours (white × atlas); every other one takes the item's tint. */
-export function pieceMaterialTint(
-  material: Material,
-  item: PersonaItemId,
+export function meshTint(
+  source: Material,
+  slot: PersonaSlot | "body",
   persona: Persona,
-): string {
-  return isDetail(material) ? "#ffffff" : itemTint(item, persona);
+): string | undefined {
+  const kind = materialKind(source);
+  if (kind === "skin") return SKIN_TONES[persona.skin];
+  if (kind === "tint" && slot !== "body") return itemTint(slot, persona);
+  return undefined;
 }
 
-/** A painted piece's row of the skin sheet and the colour of the areas the skin marks as second. */
-export interface PieceSkin {
-  row: number;
-  second?: string;
+function tintColor(tint: string | undefined): Color {
+  if (!tint) return new Color(0xffffff);
+  return new Color(tint).multiplyScalar(1 / ZONE_NEUTRAL);
 }
 
-export function itemSkin(item: PersonaItemId): PieceSkin | undefined {
-  const { piece, second } = PERSONA_ITEMS[item];
-  const row = pieceSkin(piece);
-  return row === undefined ? undefined : { row, ...(second && { second }) };
-}
-
-/** The sheet narrowed to one skin's row: a painted piece's UVs span a whole row, front and back. */
-export function skinRow(sheet: Texture, skin: number): Texture {
-  const row = sheet.clone();
-  row.repeat.set(1, 1 / SKIN_ROWS);
-  row.offset.set(0, skin / SKIN_ROWS);
-  row.needsUpdate = true;
-  return row;
-}
-
+/** Loads, caches, and shades modular persona meshes and their shared character atlas. */
 export class PersonaKit {
+  private readonly scenes = new Map<string, Promise<Object3D | undefined>>();
   private readonly materials = new Map<string, MeshStandardMaterial>();
   private readonly warned = new Set<string>();
-  private atlas: Promise<Texture | undefined> | undefined;
-  private sheet: Promise<Texture | undefined> | undefined;
-  private readonly rows = new Map<number, Promise<Texture | undefined>>();
+  private atlasPromise: Promise<Texture | undefined> | undefined;
+  private atlasTexture: Texture | undefined;
 
   constructor(private readonly source: KitSource) {}
 
-  async model(file: string): Promise<Object3D | undefined> {
-    try {
-      return await this.source.model(file);
-    } catch (error) {
-      this.warn(file, error);
-      return undefined;
+  atlas(): Promise<Texture | undefined> {
+    if (!this.atlasPromise) {
+      this.atlasPromise = this.source
+        .atlas()
+        .then((texture) => {
+          this.atlasTexture = texture;
+          for (const mat of this.materials.values()) {
+            if (mat.map !== texture) {
+              mat.map = texture;
+              mat.needsUpdate = true;
+            }
+          }
+          return texture;
+        })
+        .catch((error: unknown) => {
+          this.warn("pack_characters atlas", error);
+          return undefined;
+        });
     }
+    return this.atlasPromise;
   }
 
-  /**
-   * One material per (kind, colour, skin, second colour), shared by every figure; textured ones
-   * get their texture once it loads: the kit atlas, or for a painted piece its row of the skin
-   * sheet, drawn in the tint and, where the skin marks it, in `skin.second`.
-   */
-  material(
-    source: Material,
-    tint: string | undefined,
-    textured: boolean,
-    skin?: PieceSkin,
-  ): Material {
-    if (!(source instanceof MeshStandardMaterial)) return source;
+  model(file: string): Promise<Object3D | undefined> {
+    let pending = this.scenes.get(file);
+    if (!pending) {
+      pending = Promise.all([
+        this.source.model(file).catch((error: unknown) => {
+          this.warn(file, error);
+          return undefined;
+        }),
+        this.atlas(),
+      ]).then(([scene]) => scene);
+      this.scenes.set(file, pending);
+    }
+    return pending;
+  }
+
+  body(body: PersonaBody): Promise<Object3D | undefined> {
+    return this.model(bodyFile(body));
+  }
+
+  piece(item: PersonaItemId, body: PersonaBody): Promise<Object3D | undefined> {
+    return this.model(pieceFile(item, body));
+  }
+
+  material(source: Material, tint: string | undefined): MeshStandardMaterial {
     const kind = materialKind(source);
-    const color = tint ?? `#${source.color.getHexString()}`;
-    const key = `${kind}:${color}:${skin ? `${skin.row}:${skin.second ?? ""}` : ""}`;
-    let material = this.materials.get(key);
-    if (!material) {
-      material = source.clone();
-      material.name = kind;
-      material.color.set(color);
-      this.materials.set(key, material);
-      if (skin) tintTwice(material, skin.second ?? color);
-      if (textured) this.texture(material, skin ? this.skinMap(skin.row) : this.atlasMap());
-    }
-    return material;
+    const key = `${kind}:${tint ?? ""}`;
+    const existing = this.materials.get(key);
+    if (existing) return existing;
+
+    const created = new MeshStandardMaterial({
+      name: kind,
+      color: tintColor(tint),
+      map: this.atlasTexture ?? null,
+      flatShading: true,
+      roughness: 0.85,
+      metalness: 0,
+      side: DoubleSide,
+    });
+    this.materials.set(key, created);
+    void this.atlas();
+    return created;
   }
 
-  private texture(material: MeshStandardMaterial, loading: Promise<Texture | undefined>): void {
-    void loading.then((map) => {
-      if (!map) return;
-      material.map = map;
-      material.needsUpdate = true;
-    });
-  }
-
-  private atlasMap(): Promise<Texture | undefined> {
-    this.atlas ??= this.source.atlas().catch((error: unknown) => {
-      this.warn("character_kit atlas", error);
-      return undefined;
-    });
-    return this.atlas;
-  }
-
-  private skinMap(skin: number): Promise<Texture | undefined> {
-    this.sheet ??= this.source.skins().catch((error: unknown) => {
-      this.warn(`${SKIN_SHEET} sheet`, error);
-      return undefined;
-    });
-    let row = this.rows.get(skin);
-    if (!row) {
-      row = this.sheet.then((sheet) => sheet && skinRow(sheet, skin));
-      this.rows.set(skin, row);
-    }
-    return row;
+  dispose(): void {
+    for (const mat of this.materials.values()) mat.dispose();
+    this.materials.clear();
+    this.scenes.clear();
+    this.warned.clear();
+    this.atlasTexture = undefined;
+    this.atlasPromise = undefined;
   }
 
   private warn(name: string, error: unknown): void {
@@ -174,21 +156,11 @@ export class PersonaKit {
   }
 }
 
-export async function loadKitTexture(
-  name: string,
-  size: PropAtlasSize,
-  load: TextureLoad = loadKtx2,
-): Promise<Texture> {
-  const texture = await load(`${import.meta.env.BASE_URL}textures/${name}-${size}.ktx2`);
-  texture.colorSpace = SRGBColorSpace;
-  texture.flipY = false;
-  return texture;
-}
-
-export function createPersonaKit(atlasSize: PropAtlasSize): PersonaKit {
+export function createPersonaKit(
+  quality: Pick<QualityProfile, "packAtlas" | "anisotropy">,
+): PersonaKit {
   return new PersonaKit({
     model: loadModel,
-    atlas: () => loadKitTexture("character_kit", atlasSize),
-    skins: () => loadKitTexture(SKIN_SHEET, atlasSize),
+    atlas: () => loadPackAtlas("characters", quality),
   });
 }

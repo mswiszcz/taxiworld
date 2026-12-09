@@ -19,9 +19,9 @@ describe("parsedPersona", () => {
   it("keeps items the viewer does not own", () => {
     const persona: Persona = {
       ...defaultPersona("female"),
-      wear: { ...defaultPersona("female").wear, top: "top_bomber_navy" },
+      wear: { ...defaultPersona("female").wear, top: "top_pilot" },
     };
-    expect(parsedPersona(encodePersona(persona)).wear.top).toBe("top_bomber_navy");
+    expect(parsedPersona(encodePersona(persona)).wear.top).toBe("top_pilot");
   });
 
   it("returns one object per string", () => {
@@ -40,9 +40,9 @@ describe("parsedPersona", () => {
 
   describe("with out-of-range traits", () => {
     it("falls back per trait", () => {
-      const valid = encodePersona({ ...defaultPersona("male"), eyes: 3 });
+      const valid = encodePersona({ ...defaultPersona("male"), topColor: 3 });
       const text = `${valid.slice(0, 2)}z${valid.slice(3)}`;
-      expect(parsedPersona(text)).toEqual({ ...defaultPersona("male"), eyes: 3 });
+      expect(parsedPersona(text)).toEqual({ ...defaultPersona("male"), topColor: 3 });
     });
   });
 });

@@ -76,7 +76,7 @@ let teardown: (() => void) | undefined;
 let generation = 0;
 let refreshLanding: (() => void) | undefined;
 const personaSession = new PersonaSession();
-const kit = createPersonaKit(selectQuality(deviceTraits()).propAtlas);
+const kit = createPersonaKit(selectQuality(deviceTraits()));
 const PARTY_BADGE_PIXELS = 80;
 const muteButton = createMuteButton(audioEngine).element;
 

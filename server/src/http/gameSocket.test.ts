@@ -318,7 +318,7 @@ describe("WebSocket /ws", () => {
   });
 
   describe("with a persona in the hello", () => {
-    const blazer: Persona = { ...defaultPersona("male"), wear: { top: "top_blazer_gold" } };
+    const boss: Persona = { ...defaultPersona("male"), wear: { top: "top_boss" } };
 
     async function rosterPersona(token: string, persona: Persona | string): Promise<Persona> {
       const client = await connectSocket(url);
@@ -343,47 +343,47 @@ describe("WebSocket /ws", () => {
     }
 
     it("wears an owned paid top", async () => {
-      const persona = await rosterPersona(await account("top_blazer_gold"), blazer);
-      expect(persona.wear.top).toBe("top_blazer_gold");
+      const persona = await rosterPersona(await account("top_boss"), boss);
+      expect(persona.wear.top).toBe("top_boss");
     });
 
     it("swaps an unowned top for the default", async () => {
-      const persona = await rosterPersona(await account(), blazer);
+      const persona = await rosterPersona(await account(), boss);
       expect(persona.wear.top).toBe(defaultPersona("male").wear.top);
     });
 
-    it("swaps a top whose sibling is owned", async () => {
-      const persona = await rosterPersona(await account("top_blazer_navy"), blazer);
+    it("swaps a top when a different paid top is owned", async () => {
+      const persona = await rosterPersona(await account("top_doctor"), boss);
       expect(persona.wear.top).toBe(defaultPersona("male").wear.top);
     });
 
     it("gives a guest the default top", async () => {
-      const persona = await rosterPersona(await guestToken(), blazer);
+      const persona = await rosterPersona(await guestToken(), boss);
       expect(persona.wear.top).toBe(defaultPersona("male").wear.top);
     });
 
     it("empties an unowned optional slot", async () => {
-      const beanie: Persona = { ...defaultPersona("female"), wear: { hat: "hat_beanie_pink" } };
-      const persona = await rosterPersona(await account(), beanie);
+      const pilot: Persona = { ...defaultPersona("female"), wear: { hat: "hat_pilot" } };
+      const persona = await rosterPersona(await account(), pilot);
       expect(persona.wear.hat).toBeUndefined();
       expect(persona.body).toBe("female");
     });
 
     it("keeps a guest's beard on a male body", async () => {
-      const bearded: Persona = { ...defaultPersona("male"), wear: { beard: "beard_long" } };
+      const bearded: Persona = { ...defaultPersona("male"), wear: { beard: "beard_05" } };
       const persona = await rosterPersona(await guestToken(), bearded);
-      expect(persona.wear.beard).toBe("beard_long");
+      expect(persona.wear.beard).toBe("beard_05");
     });
 
     it("drops a beard on a female body", async () => {
-      const bearded: Persona = { ...defaultPersona("female"), wear: { beard: "beard_long" } };
+      const bearded: Persona = { ...defaultPersona("female"), wear: { beard: "beard_05" } };
       const persona = await rosterPersona(await guestToken(), bearded);
       expect(persona.wear.beard).toBeUndefined();
       expect(persona.body).toBe("female");
     });
 
-    it("joins a version-2 persona as default", async () => {
-      const persona = await rosterPersona(await account(), "2m2100000100000201010000");
+    it("joins a version-3 persona as default", async () => {
+      const persona = await rosterPersona(await account(), "3m21100000100000002010100");
       expect(persona).toEqual(defaultPersona("male"));
     });
   });

@@ -75,7 +75,6 @@ KINDS = {
     "top": Kind("top_", "top", "piece", "character_kit", 160),
     "bottom": Kind("bottom_", "bottom", "piece", "character_kit", 160),
     "shoes": Kind("shoes_", "shoes", "piece", "character_kit", 128),
-    "gloves": Kind("gloves_", "gloves", "piece", "character_kit", 64),
     "beard": Kind("beard_", "beard", "piece", "character_kit", 64),
     "animal": Kind("", "coat", "body", "animals", 256),
 }
@@ -105,7 +104,6 @@ QUEUE = {
     ],
     "bottom": ["bottom_jeans", "bottom_cargo", "bottom_chinos", "bottom_denim_shorts", "bottom_pleated_skirt"],
     "shoes": ["shoes_lightning", "shoes_sneakers", "shoes_dress", "shoes_boots"],
-    "gloves": ["gloves_fingerless"],
     "beard": [
         "beard_moustache",
         "beard_goatee",
@@ -126,17 +124,10 @@ FAMILY_OF_KIND = {
     "top": "character top",
     "bottom": "character bottom",
     "shoes": "character shoes",
-    "gloves": "character gloves",
     "beard": "character beard",
     "animal": "animal",
 }
 
-SKINS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "shared", "src", "skins.json")
-with open(SKINS_PATH) as skins_file:
-    SKINS = json.load(skins_file)
-PAINTED = (SKINS["model"],)
-SKIN_SIZE = (1024, 2048)
-SKIN_PAD = 6
 SIDE_ROUNDS = 3
 
 PIECE_KINDS = tuple(kind for kind in KINDS if kind not in ("body", "animal"))
@@ -345,14 +336,12 @@ class Slot:
 
 
 def atlas_slots(atlas):
-    """name -> Slot for every asset of `atlas`, packed in shelves of descending cell size. A `PAINTED` asset has no
-    cell: its texture is a row of the skin sheet."""
+    """name -> Slot for every asset of `atlas`, packed in shelves of descending cell size."""
     entries = [
         (KINDS[kind].cell, name)
         for kind, names in QUEUE.items()
         if KINDS[kind].atlas == atlas
         for name in names
-        if name not in PAINTED
     ]
     slots, x, y, shelf = {}, 0, 0, 0
     for size, name in sorted(entries, key=lambda entry: -entry[0]):
@@ -370,47 +359,7 @@ def slot_for(name):
     return atlas_slots(KINDS[kind_of(name)].atlas).get(name)
 
 
-def skin_sides(normals, links, rounds=SIDE_ROUNDS):
-    """1 (front) or -1 (back) per face of a painted piece: the sign of x of its normal after `rounds` of averaging
-    with the faces it shares an edge with. `normals` are area-weighted, `links` the neighbours of each face. Decided
-    face by face, the seam between the front and the back painting zigzags wherever the surface runs edge-on, under
-    the arms and along the sleeves; averaged, it is one line round the silhouette."""
-    smooth = [tuple(normal) for normal in normals]
-    for _ in range(rounds):
-        smooth = [
-            tuple(sum(values) for values in zip(normals[i], *(smooth[j] for j in links[i]))) for i in range(len(smooth))
-        ]
-    return [1 if normal[0] >= 0 else -1 for normal in smooth]
-
-
-def skin_uv(point, side, lows, highs):
-    """Where a point of a painted piece lies in its row of the skin sheet, u and v from 0 to 1 with v upward: the
-    front view on the left half and the back view on the right, each as a camera straight ahead of it sees the piece,
-    its bounds `SKIN_PAD` texels inside the half."""
-    cell = (SKIN_SIZE[0] / 2, SKIN_SIZE[1] / SKINS["rows"])
-    pad = (SKIN_PAD / cell[0], SKIN_PAD / cell[1])
-    across = (point[1] - lows[1]) / (highs[1] - lows[1])
-    up = (point[2] - lows[2]) / (highs[2] - lows[2])
-    if side < 0:
-        across = 1 - across
-    u = pad[0] + across * (1 - 2 * pad[0])
-    return ((u if side > 0 else 1 + u) / 2, pad[1] + up * (1 - 2 * pad[1]))
-
-
 SEAM_LEAN = 0.25
-
-
-def skin_point(u, v, lows, highs):
-    """The inverse of `skin_uv`: (side, point) for a place in a row of the skin sheet, the point on the plane both views
-    look at (x = 0)."""
-    cell = (SKIN_SIZE[0] / 2, SKIN_SIZE[1] / SKINS["rows"])
-    pad = (SKIN_PAD / cell[0], SKIN_PAD / cell[1])
-    side = 1 if u < 0.5 else -1
-    across = ((2 * u if side > 0 else 2 * u - 1) - pad[0]) / (1 - 2 * pad[0])
-    if side < 0:
-        across = 1 - across
-    up = (v - pad[1]) / (1 - 2 * pad[1])
-    return side, (0.0, lows[1] + across * (highs[1] - lows[1]), lows[2] + up * (highs[2] - lows[2]))
 
 
 def sleeve_share(point, arms, soft):
@@ -768,7 +717,6 @@ PIECE_BONES = {
     "top": (*TORSO, *ARM),
     "bottom": ("hips", "spine", *LEG),
     "shoes": ("shin", "foot"),
-    "gloves": ("forearm", "hand"),
     "beard": ("head",),
 }
 
@@ -823,7 +771,6 @@ def regions(lm):
         "top": Region((lm.hip - 0.12 * h, lm.neck_bottom + 0.08 * h), (0.20 * h, 2 * abs(lm.tip_l[1] - lm.cy) + 0.1 * h)),
         "bottom": Region((lm.floor, lm.hip + 0.12 * h), (0.15 * h, 0.40 * h)),
         "shoes": Region((lm.floor - 0.03 * h, lm.ankle + 0.12 * h), (0.12 * h, 0.45 * h)),
-        "gloves": Region((lm.tip_l[2] - 0.05 * h, lm.shoulder), (0.30 * h, 2 * abs(lm.tip_l[1] - lm.cy) + 0.1 * h)),
         "beard": Region((lm.neck_top - BEARD_DROP * h, lm.top), (0.02 * h, BEARD_WIDTH * h)),
     }
 

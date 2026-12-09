@@ -45,7 +45,7 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 PAD = 6
 MARGIN = 4
 UNBAKED = (0.18, 0.18, 0.18, 1.0)
-KTX2_SIZES = {"character_kit": (1024, 512, 256)}
+KTX2_SIZES = {}
 KTX2_ENCODER = os.path.join(REPO, "tools", "art", "ktx2.sh")
 POINT_LIMIT = 60000
 WELD = 1e-5
@@ -720,29 +720,6 @@ def tinted(low, image, slot, kind):
     return {kind: core.zone_colour(faces, zones, kind)}
 
 
-def projected(low, material):
-    """A painted piece (`core.PAINTED`) laid into its row of the skin sheet: every face takes the front or the back
-    view (`core.skin_sides`) and its corners the UVs of that view (`core.skin_uv`), all on the one tinted material.
-    Nothing is baked: the row's paintings come from `skins.py`."""
-    mesh = low.data
-    bm = bmesh.new()
-    bm.from_mesh(mesh)
-    bm.faces.ensure_lookup_table()
-    normals = [tuple(face.normal * face.calc_area()) for face in bm.faces]
-    links = [sorted({other.index for edge in face.edges for other in edge.link_faces if other is not face}) for face in bm.faces]
-    bm.free()
-    sides = core.skin_sides(normals, links)
-    lows, highs = core.bounds([tuple(v.co) for v in mesh.vertices])
-    for layer in list(mesh.uv_layers):
-        mesh.uv_layers.remove(layer)
-    uvs = mesh.uv_layers.new(name="UVMap").data
-    for polygon, side in zip(mesh.polygons, sides, strict=True):
-        for i in polygon.loop_indices:
-            uvs[i].uv = core.skin_uv(tuple(mesh.vertices[mesh.loops[i].vertex_index].co), side, lows, highs)
-    mesh.materials.clear()
-    mesh.materials.append(plain(material, "#FFFFFF"))
-
-
 def main():
     args = parse()
     name = os.path.splitext(os.path.basename(args.input))[0]
@@ -798,14 +775,11 @@ def main():
         print(f"intake: {name} does not collapse to the budget welded: decimated with Tripo's split seams")
     low = low or decimated(high, budget["trisPerRoot"] - face_tris, "low")
     image, zones = None, None
-    if name in core.PAINTED:
-        projected(low, spec.material)
-    else:
-        image, atlas_path = load_atlas(args.source, spec.atlas, slot)
-        unwrap(low, slot, *((PIECE_ANGLE, PIECE_PAD) if piece else ()))
-        height = max(v.co.z for v in low.data.vertices) - min(v.co.z for v in low.data.vertices)
-        bake(low, high, image, extrusion=0.012 * height)
-        zones = tinted(low, image, slot, spec.material) if piece else None
+    image, atlas_path = load_atlas(args.source, spec.atlas, slot)
+    unwrap(low, slot, *((PIECE_ANGLE, PIECE_PAD) if piece else ()))
+    height = max(v.co.z for v in low.data.vertices) - min(v.co.z for v in low.data.vertices)
+    bake(low, high, image, extrusion=0.012 * height)
+    zones = tinted(low, image, slot, spec.material) if piece else None
     bpy.data.objects.remove(high)
 
     tag_face_parts(parts)

@@ -64,6 +64,6 @@ describe("shopPrice", () => {
   });
 
   it("returns the price of a persona item", () => {
-    expect(shopPrice("top_blazer_gold")).toBe(PERSONA_ITEMS.top_blazer_gold.price);
+    expect(shopPrice("top_boss")).toBe(PERSONA_ITEMS.top_boss.price);
   });
 });

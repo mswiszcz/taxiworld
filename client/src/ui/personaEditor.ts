@@ -1,8 +1,4 @@
 import {
-  EYE_COLORS,
-  FACE_FEATURES,
-  FACE_PRESETS,
-  HAIR_COLORS,
   PERSONA_BODIES,
   PERSONA_ITEMS,
   REQUIRED_SLOTS,
@@ -16,6 +12,7 @@ import {
 import {
   EDITOR_TABS,
   TAB_LABELS,
+  colourPalette,
   colourTrait,
   lockedItems,
   setBody,
@@ -56,7 +53,6 @@ type Attributes = Record<string, string | boolean | undefined>;
 type Content = Node | string | undefined;
 
 const BODY_LABELS: Record<PersonaBody, string> = { male: "Body A", female: "Body B" };
-const FACE_PRESET_NAMES: Record<(typeof FACE_FEATURES)[number], readonly string[]> = FACE_PRESETS;
 
 const capitalise = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -151,18 +147,12 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
   );
 
   function itemButton(item: EditorItem): HTMLButtonElement {
-    let chip: HTMLElement | undefined;
-    if (item.color !== null) {
-      chip = el("span", { class: "persona-item-colour", "aria-hidden": "true" });
-      chip.style.background = item.color;
-    }
     const badge = item.owned
       ? undefined
       : el("span", { class: "persona-price" }, `🔒 ${item.price}`);
     return button(
       { class: "persona-piece", "data-key": `item:${item.id}`, "aria-pressed": String(item.worn) },
       () => update(wear(draft, item.id)),
-      chip,
       item.name,
       badge,
     );
@@ -189,7 +179,7 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
   function slotGroup(slot: PersonaSlot): HTMLElement {
     const trait = colourTrait(draft, slot);
     const colours = trait
-      ? swatches(HAIR_COLORS, draft[trait], `trait:${trait}`, (index) =>
+      ? swatches(colourPalette(slot), draft[trait], `trait:${trait}`, (index) =>
           update(setTrait(draft, trait, index)),
         )
       : undefined;
@@ -215,40 +205,8 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
     ];
   }
 
-  function faceContent(): HTMLElement[] {
-    const features = FACE_FEATURES.map((feature) =>
-      group(
-        capitalise(feature),
-        el(
-          "div",
-          { class: "persona-pieces" },
-          ...FACE_PRESET_NAMES[feature].map((preset, index) =>
-            button(
-              {
-                "data-key": `trait:${feature}:${index}`,
-                "aria-pressed": String(draft[feature] === index),
-              },
-              () => update(setTrait(draft, feature, index)),
-              capitalise(preset),
-            ),
-          ),
-        ),
-      ),
-    );
-    return [
-      ...features,
-      group(
-        "Eye colour",
-        swatches(EYE_COLORS, draft.eyeColor, "trait:eyeColor", (index) =>
-          update(setTrait(draft, "eyeColor", index)),
-        ),
-      ),
-    ];
-  }
-
   function tabContent(): HTMLElement[] {
     if (tab === "body") return bodyContent();
-    if (tab === "face") return faceContent();
     return tabSlots(tab, draft.body).map(slotGroup);
   }
 
