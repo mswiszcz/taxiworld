@@ -23,15 +23,17 @@ import {
   type PlacedFrame,
   type RigPose,
 } from "../models/crowdRig.ts";
-import { pickIdleClip, Rig, sampledFrame, type PersonaPose } from "./pose.ts";
+import { IDLE_CLIP, Rig, sampledFrame, type PersonaPose } from "./pose.ts";
 
 export type FigureDetail = "full" | "cab";
 
 export interface FigureOptions {
   pose: PersonaPose;
   detail: FigureDetail;
-  /** The idle clip to play; picked by weight when left out. */
+  /** The idle clip to play; defaults to `IDLE_CLIP`. */
   idle?: ClipName;
+  /** Initial idle animation elapsed seconds so swaps preserve breathing phase. */
+  idleTime?: number;
 }
 
 const CAB_SKIPS: ReadonlySet<PersonaSlot> = new Set(["bottom", "shoes"]);
@@ -104,12 +106,13 @@ export class PersonaFigure {
 
   constructor(
     private readonly persona: Persona,
-    { pose, detail, idle }: FigureOptions,
+    { pose, detail, idle, idleTime }: FigureOptions,
     private readonly kit: PersonaKit,
   ) {
     this.root.name = "persona";
     this.pose = pose;
-    this.idleClipName = pose === "idle" ? (idle ?? pickIdleClip()) : "idle_a";
+    this.idleClipName = idle ?? IDLE_CLIP;
+    this.idleTime = idleTime ?? 0;
     this.detail = detail;
     this.body = kit.model(bodyFile(persona.body)).then((source) => this.mount(source));
     const clips = pose === "idle" ? this.loadIdleClips() : Promise.resolve();
@@ -119,6 +122,11 @@ export class PersonaFigure {
   /** Whether every file loaded so far arrived; false once one failed to load. */
   get complete(): boolean {
     return !this.missing;
+  }
+
+  /** Elapsed seconds into the idle animation so a swapped figure can match phase. */
+  get idleElapsed(): number {
+    return this.idleTime;
   }
 
   setDetail(detail: FigureDetail): Promise<void> {

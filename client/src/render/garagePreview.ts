@@ -5,12 +5,11 @@ import {
   PerspectiveCamera,
   Scene,
   SRGBColorSpace,
-  Vector3,
   WebGLRenderer,
 } from "three";
 import { encodePersona, type CarId, type Persona } from "@taxiworld/shared";
 import { DEFAULT_LOOK, type CabLook } from "../game/cabLook.ts";
-import type { GarageFocus } from "../game/garageFocus.ts";
+import { isPersonaFocus, type GarageFocus } from "../game/garageFocus.ts";
 import { loadGarageSet } from "./garageSet.ts";
 import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
 import { PARKED, buildCar, type CarRig } from "./models/car.ts";
@@ -22,6 +21,7 @@ import { ShowroomCamera } from "./showroomCamera.ts";
 import { EXPOSURE } from "./toneCurve.ts";
 import { ENVIRONMENT_STRENGTH, ShowroomRoom, loadGaragePack } from "./showroomRoom.ts";
 import {
+  FIGURE_FACING,
   FULL_VIEW,
   cabBox,
   markCab,
@@ -51,8 +51,8 @@ export class GaragePreview {
   private readonly podium = new Group();
   private rig: CarRig | undefined;
   private figure: PersonaFigure | undefined;
+  private pendingFigure: PersonaFigure | undefined;
   private shownPersona: string | undefined;
-  private readonly figureAt = new Vector3();
   private readonly halos = new LampHalos(this.scene);
   private lamps: readonly CarLamp[] = [];
   private selection: [CarId, Persona] | undefined;
@@ -110,6 +110,11 @@ export class GaragePreview {
 
   show(car: CarId, persona: Persona): void {
     this.selection = [car, persona];
+    if (this.loadedCars.has(car) && car === this.built && this.rig) {
+      this.present(persona);
+      this.placeFigure();
+      return;
+    }
     if (this.loadedCars.has(car)) {
       this.rebuild();
       return;
@@ -118,6 +123,14 @@ export class GaragePreview {
       this.loadedCars.add(car);
       if (!this.disposed && this.selection?.[0] === car) this.rebuild();
     });
+  }
+
+  /** Swaps only the garage persona without rebuilding the parked cab. */
+  showPersona(persona: Persona): void {
+    if (this.selection) this.selection = [this.selection[0], persona];
+    if (!this.rig || this.disposed) return;
+    this.present(persona);
+    this.placeFigure();
   }
 
   setLook(look: CabLook): void {
@@ -154,6 +167,7 @@ export class GaragePreview {
     this.resizeObserver.disconnect();
     this.rig?.dispose();
     this.figure?.dispose();
+    this.pendingFigure?.dispose();
     this.halos.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
@@ -185,11 +199,12 @@ export class GaragePreview {
   private placeFigure(): void {
     if (!this.figure || !this.rig) return;
     this.figure.root.position.copy(showroomFigureSpot(this.rig));
+    this.figure.root.rotation.y = FIGURE_FACING;
     this.figure.root.visible = this.figureShown();
   }
 
   private figureShown(): boolean {
-    return this.shotFocus === "whole" && !this.director?.moved;
+    return this.shotFocus === "whole" || isPersonaFocus(this.shotFocus);
   }
 
   private lens(): void {
@@ -279,18 +294,30 @@ export class GaragePreview {
     const encoded = encodePersona(persona);
     if (encoded === this.shownPersona) return;
     this.shownPersona = encoded;
-    this.figure?.dispose();
-    this.figure = new PersonaFigure(persona, { pose: "idle", detail: "full" }, this.kit);
-    this.podium.add(this.figure.root);
-  }
-
-  private faceCamera(): void {
-    if (!this.figure) return;
-    const at = this.figure.root.getWorldPosition(this.figureAt);
-    this.figure.root.rotation.y = Math.atan2(
-      at.z - this.camera.position.z,
-      this.camera.position.x - at.x,
+    this.pendingFigure?.dispose();
+    this.pendingFigure = undefined;
+    const next = new PersonaFigure(
+      persona,
+      { pose: "idle", detail: "full", idleTime: this.figure?.idleElapsed },
+      this.kit,
     );
+    if (!this.figure) {
+      this.figure = next;
+      this.podium.add(next.root);
+      return;
+    }
+    this.pendingFigure = next;
+    void next.ready.then(() => {
+      if (this.disposed || this.pendingFigure !== next) return;
+      this.pendingFigure = undefined;
+      const elapsed = this.figure?.idleElapsed ?? 0;
+      const lag = elapsed - next.idleElapsed;
+      if (lag > 0) next.update(lag);
+      this.figure?.dispose();
+      this.figure = next;
+      this.podium.add(next.root);
+      this.placeFigure();
+    });
   }
 
   private resize(): void {
@@ -312,7 +339,6 @@ export class GaragePreview {
       if (this.figure) this.figure.root.visible = this.figureShown();
     }
     if (this.rig) {
-      this.faceCamera();
       this.figure?.update(dt);
       this.halos.begin();
       this.halos.push(this.rig.root.matrixWorld, this.lamps);

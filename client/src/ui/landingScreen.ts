@@ -30,7 +30,6 @@ import { platform } from "../platform/index.ts";
 import { GaragePreview } from "../render/garagePreview.ts";
 import { personaBadge } from "../render/persona/badge.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
-import { PersonaStage } from "../render/persona/stage.ts";
 import { accountArea, authDialog } from "./accountArea.ts";
 import { adBreak } from "./adBreak.ts";
 import { cityCard } from "./cityCard.ts";
@@ -274,6 +273,31 @@ export function renderLandingScreen(
   let wheelModal: WheelModal | undefined;
   let coinBoostShifts = 0;
 
+  const editor = personaEditor({
+    owned: () => new Set(shopState?.owned ?? []),
+    balance: () => (shopSettled ? (shopState?.balance ?? 0) : undefined),
+    guest: !account,
+    buy: async (piece) => {
+      if (session) shop.receive(await buyItem(session.token, piece));
+    },
+    register: () => {
+      editor.close();
+      register?.();
+    },
+    done: (persona) => sync.done(persona),
+    onOpen: (focus) => {
+      shop.setPersonaOpen(true);
+      preview?.showPersona(parsedPersona(loadout.persona));
+      preview?.focus(focus);
+    },
+    onPreview: (draft) => preview?.showPersona(draft),
+    onFocus: (focus) => preview?.focus(focus),
+    onClose: () => {
+      shop.setPersonaOpen(false);
+      preview?.showPersona(parsedPersona(loadout.persona));
+      preview?.focus("whole");
+    },
+  });
   const shop = garage({
     session,
     city: "london",
@@ -294,6 +318,8 @@ export function renderLandingScreen(
     profile: el("div", { class: "home-card-profile" }, personaBox, name.element),
     footer: el("footer", { class: "showroom-footer" }, privacy.button, alertLine),
     preview: previewBox,
+    personaDock: editor.element,
+    onClosePersona: () => editor.close(),
     portalAds,
     onOpenWheel: () => {
       if (!session || !wheelModal) return;
@@ -333,6 +359,7 @@ export function renderLandingScreen(
       loadout.car = car;
       update();
       if (state) sync.shop(state);
+      editor.refresh();
     },
     onTryOn: (cosmetics) => {
       trying = cosmetics;
@@ -341,20 +368,6 @@ export function renderLandingScreen(
     onAction: carryOut,
     onFocus: (focus) => preview?.focus(focus),
     onSafeArea: (insets) => preview?.safeArea(insets),
-  });
-  const editor = personaEditor({
-    owned: () => new Set(shopState?.owned ?? []),
-    balance: () => (shopSettled ? (shopState?.balance ?? 0) : undefined),
-    guest: !account,
-    preview: () => new PersonaStage(options.kit),
-    buy: async (piece) => {
-      if (session) shop.receive(await buyItem(session.token, piece));
-    },
-    register: () => {
-      editor.dialog.close();
-      register?.();
-    },
-    done: (persona) => sync.done(persona),
   });
   if (session && !options.party) {
     wheelModal = createWheelModal({
@@ -396,9 +409,7 @@ export function renderLandingScreen(
     });
   }
   shop.element.append(
-    ...[auth?.dialog, editor.dialog, privacy.dialog, wheelModal?.dialog].filter(
-      (dialog) => dialog !== undefined,
-    ),
+    ...[auth?.dialog, privacy.dialog, wheelModal?.dialog].filter((dialog) => dialog !== undefined),
   );
 
   try {

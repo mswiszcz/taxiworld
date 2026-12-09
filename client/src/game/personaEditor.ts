@@ -13,6 +13,7 @@ import {
   type PersonaItemId,
   type PersonaSlot,
 } from "@taxiworld/shared";
+import type { PersonaFocus } from "./garageFocus.ts";
 
 export const EDITOR_TABS = ["body", "hair", "top", "bottom", "shoes", "extras"] as const;
 export type EditorTab = (typeof EDITOR_TABS)[number];
@@ -71,6 +72,35 @@ export function slotItems(
 
 export function tabSlots(tab: EditorTab, body: PersonaBody): PersonaSlot[] {
   return TAB_SLOTS[tab].filter((slot) => bodyWears(body, slot));
+}
+
+const TAB_FOCUS: Record<EditorTab, PersonaFocus> = {
+  body: "persona",
+  hair: "personaHead",
+  top: "personaTop",
+  bottom: "personaBottom",
+  shoes: "personaShoes",
+  extras: "personaHead",
+};
+
+const SLOT_FOCUS: Record<PersonaSlot, PersonaFocus> = {
+  hair: "personaHead",
+  beard: "personaHead",
+  hat: "personaHead",
+  glasses: "personaHead",
+  top: "personaTop",
+  bottom: "personaBottom",
+  shoes: "personaShoes",
+};
+
+/** The garage camera zone framed for each editor tab. */
+export function tabFocus(tab: EditorTab): PersonaFocus {
+  return TAB_FOCUS[tab];
+}
+
+/** The garage camera zone framed for each persona slot. */
+export function slotFocus(slot: PersonaSlot): PersonaFocus {
+  return SLOT_FOCUS[slot];
 }
 
 /** The color trait a slot's picker edits, if any. */

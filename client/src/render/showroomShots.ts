@@ -57,6 +57,8 @@ const CONTEXT = {
   plate: new Vector3(0.02, 0.3, 0.35),
 } as const;
 
+export const FIGURE_FACING = -0.72;
+
 const VIEWS: Record<GarageFocus, { yaw: number; pitch: number }> = {
   whole: { yaw: 0.72, pitch: 0.17 },
   front: { yaw: 0.38, pitch: 0.24 },
@@ -65,6 +67,11 @@ const VIEWS: Record<GarageFocus, { yaw: number; pitch: number }> = {
   wheel: { yaw: -1.15, pitch: 0.1 },
   roof: { yaw: 0.55, pitch: 0.75 },
   plate: { yaw: Math.PI + 0.3, pitch: 0.14 },
+  persona: { yaw: 0.86, pitch: 0.1 },
+  personaHead: { yaw: 0.9, pitch: 0.08 },
+  personaTop: { yaw: 0.88, pitch: 0.08 },
+  personaBottom: { yaw: 0.9, pitch: 0.1 },
+  personaShoes: { yaw: 1.07, pitch: 0.2 },
 };
 
 function boxPoints({ min, max }: Box3): Vector3[] {
@@ -101,10 +108,14 @@ export function showroomFigureSpot({ halfLength, halfWidth }: CabBounds): Vector
 }
 
 function figureBox(cab: CabBounds): Box3 {
+  return figureSlice(cab, 0, FIGURE_HEIGHT, FIGURE_RADIUS);
+}
+
+function figureSlice(cab: CabBounds, minY: number, maxY: number, radius: number): Box3 {
   const spot = showroomFigureSpot(cab);
   return new Box3(
-    spot.clone().add(new Vector3(-FIGURE_RADIUS, 0, -FIGURE_RADIUS)),
-    spot.clone().add(new Vector3(FIGURE_RADIUS, FIGURE_HEIGHT, FIGURE_RADIUS)),
+    spot.clone().add(new Vector3(-radius, minY, -radius)),
+    spot.clone().add(new Vector3(radius, maxY, radius)),
   );
 }
 
@@ -127,6 +138,16 @@ export function focusSubject(focus: GarageFocus, cab: CabMarks): Box3 {
       return around(cab.sign, cab, CONTEXT.roof);
     case "plate":
       return around(cab.plate, cab, CONTEXT.plate);
+    case "persona":
+      return figureSlice(cab, 0, 1.92, 0.38);
+    case "personaHead":
+      return figureSlice(cab, 1.24, 1.92, 0.26);
+    case "personaTop":
+      return figureSlice(cab, 0.76, 1.62, 0.38);
+    case "personaBottom":
+      return figureSlice(cab, 0.1, 1.08, 0.34);
+    case "personaShoes":
+      return figureSlice(cab, 0, 0.42, 0.3);
   }
 }
 

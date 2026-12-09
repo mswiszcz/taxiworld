@@ -10,6 +10,7 @@ import {
   focusSubject,
   insideSafeArea,
   markCab,
+  showroomFigureSpot,
   showroomLens,
   showroomShot,
   type CabMarks,
@@ -130,6 +131,37 @@ describe("showroomShot", () => {
       const centre = new Vector3(0, cab.height / 2, 0).project(camera);
       expect(centre.x).toBeCloseTo(-0.04, 4);
       expect(centre.y).toBeCloseTo(0.24, 4);
+    });
+  });
+
+  describe("with persona foci", () => {
+    it("zooms closer onto the standing character spot than the whole showroom", () => {
+      const cab = marks.get("cabbie")!;
+      const spot = showroomFigureSpot(cab);
+      const whole = showroomShot("whole", cab, 1.6, DESKTOP);
+      const persona = showroomShot("persona", cab, 1.6, DESKTOP);
+      expect(persona.target.x).toBeCloseTo(spot.x, 4);
+      expect(persona.target.z).toBeCloseTo(spot.z, 4);
+      expect(persona.eye.distanceTo(persona.target)).toBeLessThan(
+        whole.eye.distanceTo(whole.target),
+      );
+    });
+
+    it("zooms closer on each edited zone in vertical body order", () => {
+      const cab = marks.get("cabbie")!;
+      const shotFor = (focus: GarageFocus) => showroomShot(focus, cab, 1.6, DESKTOP);
+      const persona = shotFor("persona");
+      const personaDist = persona.eye.distanceTo(persona.target);
+      const head = shotFor("personaHead");
+      const top = shotFor("personaTop");
+      const bottom = shotFor("personaBottom");
+      const shoes = shotFor("personaShoes");
+      for (const shot of [head, top, bottom, shoes]) {
+        expect(shot.eye.distanceTo(shot.target)).toBeLessThan(personaDist);
+      }
+      expect(head.target.y).toBeGreaterThan(top.target.y);
+      expect(top.target.y).toBeGreaterThan(bottom.target.y);
+      expect(bottom.target.y).toBeGreaterThan(shoes.target.y);
     });
   });
 });

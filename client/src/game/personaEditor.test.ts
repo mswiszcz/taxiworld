@@ -3,6 +3,7 @@ import {
   CLOTHING_COLORS,
   HAIR_COLORS,
   PERSONA_ITEMS,
+  PERSONA_SLOTS,
   SKIN_TONES,
   SLOT_ITEMS,
   defaultPersona,
@@ -10,6 +11,7 @@ import {
   type PersonaItemId,
   type PersonaSlot,
 } from "@taxiworld/shared";
+import type { PersonaFocus } from "./garageFocus.ts";
 import {
   EDITOR_TABS,
   type PersonaTrait,
@@ -18,7 +20,9 @@ import {
   lockedItems,
   setBody,
   setTrait,
+  slotFocus,
   slotItems,
+  tabFocus,
   tabSlots,
   takeOff,
   wear,
@@ -304,5 +308,34 @@ describe("lockedItems", () => {
 
   it("lists nothing with free items only", () => {
     expect(lockedItems(deepFreeze(defaultPersona("male")), NONE)).toEqual([]);
+  });
+});
+
+describe("tabFocus", () => {
+  it("maps every editor tab to its garage focus zone", () => {
+    const mapped = Object.fromEntries(EDITOR_TABS.map((tab) => [tab, tabFocus(tab)]));
+    expect(mapped).toEqual<Record<(typeof EDITOR_TABS)[number], PersonaFocus>>({
+      body: "persona",
+      hair: "personaHead",
+      top: "personaTop",
+      bottom: "personaBottom",
+      shoes: "personaShoes",
+      extras: "personaHead",
+    });
+  });
+});
+
+describe("slotFocus", () => {
+  it("maps every persona slot to its garage focus zone", () => {
+    const mapped = Object.fromEntries(PERSONA_SLOTS.map((slot) => [slot, slotFocus(slot)]));
+    expect(mapped).toEqual<Record<PersonaSlot, PersonaFocus>>({
+      hair: "personaHead",
+      beard: "personaHead",
+      hat: "personaHead",
+      glasses: "personaHead",
+      top: "personaTop",
+      bottom: "personaBottom",
+      shoes: "personaShoes",
+    });
   });
 });

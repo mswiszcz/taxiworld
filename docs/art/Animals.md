@@ -37,14 +37,14 @@ Budget: ≤ 2600 triangles per root (the export flags anything over). Wings are 
 
 ## Rendering
 
-`render/fauna/animalLayer.ts` bakes each root into one geometry with per-vertex `part` (body 0, legs 1–4, tail 5, head 6, wings 7–8), `pivot`, `uv`, `tint` and colour, and draws every species as **one `InstancedMesh`** sampling `pack_animals-{1024,512}.ktx2` (loaded via `loadPackAtlas("animals", ...)` in `fauna.ts`) with two per-instance `vec4`s:
+`render/fauna/animalLayer.ts` bakes each species root into one merged geometry with per-vertex `skin` (`vec4`: `bone0`, `bone1`, `weight0`, `weight1` assigned procedurally in `fauna/animalRig.ts`), `uv`, `tint` and vertex colour, and draws every species as **one `InstancedMesh`** sampling `pack_animals-{1024,512}.ktx2` (loaded via `loadPackAtlas("animals", ...)` in `fauna.ts`) plus a shared RGBA32F clip-bank `DataTexture` (`animalBones`: 22 bones × 3 texels wide, 24 frames per clip across all species clips) built by `fauna/animalClips.ts`:
 
-| Attribute | x          | y           | z          | w   |
-| --------- | ---------- | ----------- | ---------- | --- |
-| `motion`  | leg phase  | tail phase  | tail swing |
-| `pose`    | head pitch | wing spread | sit (0..1) |
+| Attribute | x     | y     | z    | w           |
+| --------- | ----- | ----- | ---- | ----------- |
+| `animA`   | row 0 | row 1 | frac | blend (`w`) |
+| `animB`   | row 0 | row 1 | frac | unused      |
 
-The vertex shader rotates each part about its pivot: legs swing in a diagonal trot, the tail wags sideways, the head pitches (pecking, sniffing, tossing), wings fold down at 0 spread and flap at 1, and `sit` folds the rear legs while the instance matrix pitches the body up about the hips. `tint = 1` multiplies the instance colour (divided by `ZONE_NEUTRAL` when the texture atlas is mapped, matching the pedestrian zone-tint shader).
+The vertex shader performs linear-blend 2-bone GPU skinning across the dual cross-faded clip samples (`mix(posA, posB, blend)`), matching the `crowdBones` pipeline. Procedural clips in `animalClips.ts` solve 2-bone analytical sagittal IK (`solveLeg2Bone`) for all four quadruped legs so stance paws track ground trajectories without floor clipping or sliding, counter-pitch the cavalry rider during rearing (`horse:rear`), fold wings flat along flanks on grounded birds (`idle`/`walk`/`peck`/`dabble`), and drive 2-segment figure-8 wingbeats (`fly`) and soaring glides (`glide`). `fauna.ts` tracks per-animal `AnimState` with smooth heading alignment, flight banking/climb pitch, stride-synced locomotion phase (`clipStrideDistance`), and 0.22–0.32 s clip cross-fades. `tint = 1` multiplies the instance colour (divided by `ZONE_NEUTRAL` when the texture atlas is mapped, matching the pedestrian zone-tint shader).
 
 **Draw calls**: 7 species layers + 1 contact-shadow layer + 1 `LineSegments` for leads = **9 at most**; animals cast no shadow-map shadows. Measured on London (desktop, headless Chrome): 31–67 animals drawn, **+5 to +6 calls** and +7k to +14k triangles per frame.
 

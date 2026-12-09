@@ -94,16 +94,16 @@ On `hello`, the server sanitises the sent persona against the player's owned ite
 
 ## Shop and editor
 
-The editor (`client/src/game/personaEditor.ts`, `client/src/ui/personaEditor.ts`) has **6 tabs**: `Body`, `Hair`, `Top`, `Bottom`, `Shoes`, and `Extras` (`Face` removed):
+The editor (`client/src/game/personaEditor.ts`, `client/src/ui/personaEditor.ts`) runs as an in-garage docked panel (`.persona-dock`) alongside the live 3D garage showroom instead of a modal dialog, using **6 tabs**: `Body`, `Hair`, `Top`, `Bottom`, `Shoes`, and `Extras` (`Face` removed):
 
-- `Body`: `Body A` / `Body B` and `SKIN_TONES` swatches.
-- `Hair`: hair styles + `HAIR_COLORS` swatches; on `male` also beard styles + `HAIR_COLORS` swatches (shown when a beard is worn).
-- `Top`: top styles + `CLOTHING_COLORS` swatches.
-- `Bottom`: bottom styles + `CLOTHING_COLORS` swatches.
-- `Shoes`: shoe styles in pack-native colours.
-- `Extras`: hat styles (all hide hair) and glasses styles.
+- `Body`: `Body A` / `Body B` and `SKIN_TONES` swatches (frames the full standing persona via `persona` focus).
+- `Hair`: hair styles + `HAIR_COLORS` swatches; on `male` also beard styles + `HAIR_COLORS` swatches (zooms into `personaHead`).
+- `Top`: top styles + `CLOTHING_COLORS` swatches (zooms into `personaTop`).
+- `Bottom`: bottom styles + `CLOTHING_COLORS` swatches (zooms into `personaBottom`).
+- `Shoes`: shoe styles in pack-native colours (zooms into `personaShoes`).
+- `Extras`: hat styles (all hide hair) and glasses styles (zooms into `personaHead`).
 
-Locked items can be previewed live; `Done` stays disabled while wearing an unowned piece, with buy buttons in the footer.
+Switching tabs or changing an item/colour smoothly glides the garage camera (`showroomShots.ts`) to frame that zone while the character stays planted in world space (`FIGURE_FACING`) and keeps standing (`idle_a`). Locked items can be previewed live on the garage figure; `Done` stays disabled while wearing an unowned piece, with buy buttons in the footer.
 
 ## How the client draws it
 
@@ -120,7 +120,7 @@ The renderer lives in `client/src/render/persona/`.
 
 ### Figure and pose
 
-`PersonaFigure` (`figure.ts`) mounts the body on the 18-bone rig (`pose.ts`) and binds worn pieces via `skeletonFor`. `shown(slot)` skips `bottom` and `shoes` at `cab` detail and skips loading/drawing `hair` when a worn `hat` has `hidesHair: true`. Seated poses solve arms to the steering wheel via two-bone IK and lower hips into `driver_seat`. The idle pose (garage, landing preview, badge portraits) plays one crowd clip from `crowd_anims.glb`, loaded through the kit and fitted to the figure by `crowdRig` (`fitFigure`, `poseFrame`): `pickIdleClip` in `pose.ts` chooses at random with weights — Breathing Idle (`idle_a`) 50%, Sitting Idle On the floor (`floor_idle`) 25%, Sitting Pose On the floor (`floor_pose`) 25% ([[Model Delivery#Crowd clips]]). `PersonaFigure` interpolates between keys, loops the looping clips, and holds `floor_pose` still; when clips fail to load, the figure rests in the kit's rest pose. `look(target, amount)` yaws `neck` (40%) and `head` (60%).
+`PersonaFigure` (`figure.ts`) mounts the body on the 18-bone rig (`pose.ts`) and binds worn pieces via `skeletonFor`. `shown(slot)` skips `bottom` and `shoes` at `cab` detail and skips loading/drawing `hair` when a worn `hat` has `hidesHair: true`. Seated poses solve arms to the steering wheel via two-bone IK and lower hips into `driver_seat`. The idle pose (garage, landing preview, badge portraits) always plays the standing breathing clip `IDLE_CLIP` (`idle_a`) from `crowd_anims.glb`, loaded through the kit and fitted to the figure by `crowdRig` (`fitFigure`, `poseFrame`); floor sitting clips are reserved for park-lawn crowd pedestrians and never used in the garage. When clips fail to load, the figure rests in the kit's rest pose. `look(target, amount)` yaws `neck` (40%) and `head` (60%).
 
 ### Detail levels
 
@@ -130,9 +130,9 @@ The renderer lives in `client/src/render/persona/`.
 
 `RivalDrivers` (`rivals.ts`) bakes seated static geometry per `(body, item)` bucketed into `skin`, `tint`, and `detail`, drawing instanced layers (`InstanceLayer`) bound to the shared `pack_characters` atlas with `ZONE_NEUTRAL` compensation on `tintedMat` and skipping `hair` when a rival's hat sets `hidesHair`.
 
-### Badge & editor stage
+### Badge & garage stage
 
-`personaBadge` (`badge.ts`) renders headless offscreen PNGs queued one at a time by `BadgeQueue` (shown at 80–128 px in cards/HUD). `PersonaStage` (`stage.ts`) renders the turntable idling preview (`pose: "idle"`) at `full` detail inside the editor.
+`personaBadge` (`badge.ts`) renders headless offscreen PNGs queued one at a time by `BadgeQueue` (shown at 80–128 px in cards/HUD). The garage preview (`garagePreview.ts`) stands the full-detail figure beside the cab at fixed world facing (`FIGURE_FACING`, never turning toward the camera), and `GaragePreview.showPersona` swaps outfits live in place while preserving idle breathing phase (`idleTime` / `idleElapsed`).
 
 ## Art pipeline & budgets
 

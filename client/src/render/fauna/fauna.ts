@@ -28,15 +28,14 @@ import {
 import { loadPackAtlas } from "../packAtlas.ts";
 import type { QualityProfile } from "../quality.ts";
 import type { DrawnGround } from "../roadSink.ts";
-import { AnimalLayer, STILL, animalMaterial, bakeAnimal, type Motion } from "./animalLayer.ts";
 import {
-  Startles,
-  alongRoute,
-  leashPose,
-  rearing,
-  type CritterPose,
-  type Gait,
-} from "./behaviour.ts";
+  clipStrideDistance,
+  getAnimalClipBank,
+  type AnimalClipBank,
+  type AnimalClipName,
+} from "./animalClips.ts";
+import { AnimalLayer, STILL, animalMaterial, bakeAnimal, type Motion } from "./animalLayer.ts";
+import { Startles, alongRoute, leashPose, type CritterPose } from "./behaviour.ts";
 import { SPECIES, faunaBudget, nearest, type FaunaBudget, type Species } from "./budget.ts";
 import { GROUNDED, birdPose, stepFlock, type FlockMemory, type FlockSpec } from "./flock.ts";
 import {
@@ -73,21 +72,23 @@ export interface FaunaOptions {
   bark?: (volume: number) => void;
 }
 
-interface Stride {
-  walk: number;
-  run: number;
-  swing: number;
+interface AnimState {
+  clip: AnimalClipName;
+  prevClip: AnimalClipName;
+  clipTime: number;
+  prevClipTime: number;
+  blend: number;
+  blendDuration: number;
+  heading: number;
+  roll: number;
+  pitch: number;
+  lastX: number;
+  lastY: number;
+  lastZ: number;
+  lastSeen: number;
 }
 
-const STRIDES: Record<Species, Stride> = {
-  dog: { walk: 9, run: 17, swing: 0.55 },
-  cat: { walk: 8, run: 16, swing: 0.5 },
-  fox: { walk: 9, run: 16, swing: 0.5 },
-  pigeon: { walk: 0, run: 0, swing: 0 },
-  duck: { walk: 0, run: 0, swing: 0 },
-  swan: { walk: 0, run: 0, swing: 0 },
-  horse: { walk: 3.4, run: 7, swing: 0.32 },
-};
+const LOCOMOTION_CLIPS = new Set<AnimalClipName>(["walk", "trot", "run", "sniff"]);
 
 const BREEDS = [
   { tint: "#E8973A", scale: 0.85 },
@@ -123,6 +124,14 @@ const FOOTPRINTS: Record<Species, Footprint> = {
   horse: { length: 2, width: 0.8 },
 };
 
+function shortestAngleDiff(from: number, to: number): number {
+  return Math.atan2(Math.sin(to - from), Math.cos(to - from));
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
 export class Fauna {
   readonly root = new Group();
   private readonly budget: FaunaBudget;
@@ -141,18 +150,21 @@ export class Fauna {
   private readonly patrols: Patrol[];
   private readonly posts: Percher[];
   private readonly barked = new Map<number, number>();
+  private readonly animStates = new Map<number, AnimState>();
+  private lastTime = -1;
   private lastBark = -Infinity;
   private readonly shadows: ContactShadows;
   private readonly leads: LineSegments;
   private readonly leadPositions: BufferAttribute;
   private leadCount = 0;
   private layers: Map<Species, AnimalLayer> | undefined;
+  private clipBank: AnimalClipBank | undefined;
   private atlasTexture: Texture | null = null;
   private readonly materials: MeshStandardMaterial[] = [];
   private disposed = false;
   private readonly matrix = new Matrix4();
   private readonly pitchMatrix = new Matrix4();
-  private readonly shift = new Matrix4();
+  private readonly rollMatrix = new Matrix4();
   private readonly position = new Vector3();
   private readonly rotation = new Quaternion();
   private readonly scale = new Vector3();
@@ -243,17 +255,22 @@ export class Fauna {
   update(time: number, cab: Mover | undefined, camera: Vector3, threats: readonly Mover[]): void {
     const layers = this.layers;
     if (!layers) return;
+    const dt = this.lastTime < 0 ? 0 : Math.min(0.2, Math.max(0, time - this.lastTime));
+    this.lastTime = time;
     const focus: Vec2 = cab ? [cab.x, cab.y] : [camera.x, -camera.z];
     for (const layer of layers.values()) layer.begin();
     this.shadows.begin(camera);
     this.leadCount = 0;
     this.startles.prune(time);
-    this.drawLeashDogs(time, cab, threats);
-    this.drawCats(time, cab, focus);
-    this.drawFoxes(time, cab, focus);
-    this.drawPigeons(time, cab, focus);
-    this.drawPaddlers(time, cab, focus);
-    this.drawCavalry(time, cab, focus);
+    this.drawLeashDogs(time, dt, cab, threats);
+    this.drawCats(time, dt, cab, focus);
+    this.drawFoxes(time, dt, cab, focus);
+    this.drawPigeons(time, dt, cab, focus);
+    this.drawPaddlers(time, dt, cab, focus);
+    this.drawCavalry(time, dt, cab, focus);
+    for (const [id, state] of this.animStates) {
+      if (state.lastSeen !== time) this.animStates.delete(id);
+    }
     for (const layer of layers.values()) layer.end();
     this.shadows.end();
     this.leads.geometry.setDrawRange(0, this.leadCount * 2);
@@ -270,6 +287,8 @@ export class Fauna {
     for (const layer of this.layers?.values() ?? []) layer.dispose();
     for (const material of this.materials) material.dispose();
     this.atlasTexture = null;
+    this.clipBank = undefined;
+    this.animStates.clear();
     this.shadows.dispose();
     this.leads.geometry.dispose();
     (this.leads.material as LineBasicMaterial).dispose();
@@ -278,12 +297,13 @@ export class Fauna {
 
   private build(scene: Object3D): void {
     if (this.disposed) return;
+    this.clipBank = getAnimalClipBank();
     this.layers = new Map(
       SPECIES.map((species) => {
-        const material = animalMaterial(this.atlasTexture);
+        const material = animalMaterial(this.atlasTexture, this.clipBank!.texture);
         this.materials.push(material);
         const node = scene.getObjectByName(species);
-        const geometry = node ? bakeAnimal(node) : bakeAnimal(new Group());
+        const geometry = node ? bakeAnimal(node, species) : bakeAnimal(new Group(), species);
         const layer = new AnimalLayer(this.root, geometry, material, this.budget.caps[species]);
         layer.mesh.name = species;
         return [species, layer];
@@ -302,36 +322,140 @@ export class Fauna {
     heading: number,
     scale = 1,
     pitch = 0,
-    pivot = 0,
+    roll = 0,
   ): Matrix4 {
     this.position.set(x, z, -y);
     this.rotation.setFromAxisAngle(UP, heading);
     this.matrix.compose(this.position, this.rotation, this.scale.setScalar(scale));
     if (pitch !== 0) {
-      this.pitchMatrix.makeTranslation(pivot, 0, 0);
-      this.pitchMatrix.multiply(this.shift.makeRotationZ(pitch));
-      this.pitchMatrix.multiply(this.shift.makeTranslation(-pivot, 0, 0));
+      this.pitchMatrix.makeRotationZ(pitch);
       this.matrix.multiply(this.pitchMatrix);
+    }
+    if (roll !== 0) {
+      this.rollMatrix.makeRotationX(roll);
+      this.matrix.multiply(this.rollMatrix);
     }
     return this.matrix;
   }
 
-  private stride(species: Species, gait: Gait, time: number, phase: number): Motion {
+  private sampleMotion(
+    id: number,
+    species: Species,
+    clip: AnimalClipName,
+    x: number,
+    y: number,
+    z: number,
+    heading: number,
+    time: number,
+    dt: number,
+    targetPitch = 0,
+    targetRoll = 0,
+    oneShotPhase?: number,
+  ): { motion: Motion; heading: number; pitch: number; roll: number } {
+    const bank = this.clipBank!;
+    const spec = bank.clip(species, clip);
+    let state = this.animStates.get(id);
+    const seed = hash01(id * 11 + 3) * spec.duration;
+    const isSnap = dt <= 0 || dt >= 0.2;
+
+    if (!state) {
+      state = {
+        clip,
+        prevClip: clip,
+        clipTime: oneShotPhase !== undefined ? oneShotPhase * spec.duration : seed,
+        prevClipTime: seed,
+        blend: 1,
+        blendDuration: 0.28,
+        heading,
+        roll: targetRoll,
+        pitch: targetPitch,
+        lastX: x,
+        lastY: y,
+        lastZ: z,
+        lastSeen: time,
+      };
+      this.animStates.set(id, state);
+    } else {
+      const ds = Math.hypot(x - state.lastX, y - state.lastY);
+      const teleport = ds > 6 || isSnap;
+      if (state.clip !== clip) {
+        if (teleport) {
+          state.clip = clip;
+          state.prevClip = clip;
+          state.blend = 1;
+          state.clipTime = oneShotPhase !== undefined ? oneShotPhase * spec.duration : seed;
+        } else {
+          state.prevClip = state.clip;
+          state.prevClipTime = state.clipTime;
+          state.clip = clip;
+          state.blend = 0;
+          state.blendDuration = clip === "run" || clip === "rear" || clip === "fly" ? 0.22 : 0.32;
+          if (!spec.loop) {
+            state.clipTime = oneShotPhase !== undefined ? oneShotPhase * spec.duration : 0;
+          }
+        }
+      }
+
+      if (oneShotPhase !== undefined && !spec.loop) {
+        state.clipTime = oneShotPhase * spec.duration;
+      } else if (LOCOMOTION_CLIPS.has(clip)) {
+        const stride = Math.max(0.1, clipStrideDistance(species, clip));
+        if (ds > 1e-4 && !teleport) {
+          state.clipTime += spec.duration * (ds / stride);
+        } else {
+          state.clipTime += dt * (clip === "run" ? 1.1 : 0.8);
+        }
+      } else {
+        state.clipTime += dt;
+      }
+
+      if (state.blend < 1) {
+        state.prevClipTime += dt;
+        state.blend = Math.min(1, state.blend + dt / Math.max(0.05, state.blendDuration));
+      }
+
+      if (teleport) {
+        state.heading = heading;
+        state.pitch = targetPitch;
+        state.roll = targetRoll;
+      } else {
+        const turnAlpha = 1 - Math.exp(-10 * dt);
+        state.heading += shortestAngleDiff(state.heading, heading) * turnAlpha;
+        const tiltAlpha = 1 - Math.exp(-8 * dt);
+        state.pitch += (targetPitch - state.pitch) * tiltAlpha;
+        state.roll += (targetRoll - state.roll) * tiltAlpha;
+      }
+      state.lastX = x;
+      state.lastY = y;
+      state.lastZ = z;
+      state.lastSeen = time;
+    }
+
+    const cur =
+      oneShotPhase !== undefined && !spec.loop
+        ? bank.sampleNormalized(species, state.clip, oneShotPhase)
+        : bank.sample(species, state.clip, state.clipTime);
     const motion = this.motionScratch;
-    motion.legPhase = 0;
-    motion.legSwing = 0;
-    motion.tailPhase = 0;
-    motion.tailSwing = 0;
-    motion.head = 0;
-    motion.wingPhase = 0;
-    motion.wingSpread = 0;
-    motion.sit = 0;
-    if (gait === "still") return motion;
-    const stride = STRIDES[species];
-    const run = gait === "run";
-    motion.legPhase = time * (run ? stride.run : stride.walk) + phase;
-    motion.legSwing = stride.swing * (run ? 1.3 : 1);
-    return motion;
+    if (state.blend < 1 && state.prevClip !== state.clip) {
+      const prev = bank.sample(species, state.prevClip, state.prevClipTime);
+      // Shaders blend `mix(base=motion, target=pose, motion.w)`: keep previous in A, current in B.
+      motion.rowA0 = prev.row0;
+      motion.rowA1 = prev.row1;
+      motion.fracA = prev.frac;
+      motion.blend = state.blend;
+      motion.rowB0 = cur.row0;
+      motion.rowB1 = cur.row1;
+      motion.fracB = cur.frac;
+    } else {
+      motion.rowA0 = cur.row0;
+      motion.rowA1 = cur.row1;
+      motion.fracA = cur.frac;
+      motion.blend = 0;
+      motion.rowB0 = cur.row0;
+      motion.rowB1 = cur.row1;
+      motion.fracB = cur.frac;
+    }
+    return { motion, heading: state.heading, pitch: state.pitch, roll: state.roll };
   }
 
   private add(
@@ -341,12 +465,12 @@ export class Fauna {
     motion: Motion,
     tint?: string,
     scale = 1,
-    pivot = 0,
+    roll = 0,
   ): void {
     const layer = this.layer(species);
     if (layer.full) return;
     layer.push(
-      this.place(pose.x, pose.y, z + pose.lift, pose.heading, scale, pose.pitch, pivot),
+      this.place(pose.x, pose.y, z + pose.lift, pose.heading, scale, pose.pitch, roll),
       motion,
       tint,
     );
@@ -358,7 +482,12 @@ export class Fauna {
     }
   }
 
-  private drawLeashDogs(time: number, cab: Mover | undefined, threats: readonly Mover[]): void {
+  private drawLeashDogs(
+    time: number,
+    dt: number,
+    cab: Mover | undefined,
+    threats: readonly Mover[],
+  ): void {
     if (!cab) return;
     const radius = Math.min(CROWD_RADIUS, this.budget.radius);
     const nearby = carsNear(cab.x, cab.y, CROWD_RADIUS + PUSH_RADIUS, threats, this.nearCars);
@@ -386,27 +515,36 @@ export class Fauna {
       const y = handY + (clear.y - handY) * pull;
       const breed = BREEDS[Math.floor(hash01(id * 7 + 3) * 3)]!;
       const heading = excited ? Math.atan2(cab.y - y, cab.x - x) : owner.yaw + leash.turn;
+      const clip: AnimalClipName =
+        leash.gait === "run"
+          ? "run"
+          : leash.gait === "walk"
+            ? leash.sniff > 0.5
+              ? "sniff"
+              : "walk"
+            : leash.sit > 0.5 && !excited
+              ? "sit"
+              : excited || leash.wag >= 0.9
+                ? "excited"
+                : "idle";
+      const ground = this.ground.height(x, y);
+      const sampled = this.sampleMotion(id, "dog", clip, x, y, ground, heading, time, dt);
       const pose = this.poseScratch;
       pose.x = x;
       pose.y = y;
       pose.lift = 0;
-      pose.heading = heading;
-      pose.pitch = leash.sit * 0.5;
+      pose.heading = sampled.heading;
+      pose.pitch = 0;
       pose.gait = leash.gait;
-      const motion = this.stride("dog", leash.gait, time, phase);
-      motion.tailPhase = time * (excited ? 20 : 11) + phase;
-      motion.tailSwing = 0.6 * leash.wag;
-      motion.head = leash.sniff * -0.7 + (excited ? 0.25 : 0);
-      motion.sit = leash.sit;
-      const ground = this.ground.height(x, y);
-      this.add("dog", pose, ground, motion, breed.tint, breed.scale, -0.2);
+      this.add("dog", pose, ground, sampled.motion, breed.tint, breed.scale);
+      const sitDrop = clip === "sit" ? 0.1 : 0;
       this.lead(
         handX,
         handY,
         this.ground.height(owner.x, owner.y) + HAND.height,
-        x + Math.cos(heading) * COLLAR.forward * breed.scale,
-        y + Math.sin(heading) * COLLAR.forward * breed.scale,
-        ground + COLLAR.height * breed.scale * (1 + leash.sit * 0.15),
+        x + Math.cos(sampled.heading) * COLLAR.forward * breed.scale,
+        y + Math.sin(sampled.heading) * COLLAR.forward * breed.scale,
+        ground + COLLAR.height * breed.scale * (1 - sitDrop),
       );
       if (excited && distance < BARK_RADIUS && hash01(id * 5 + 1) < 0.6) {
         this.maybeBark(id, time, distance);
@@ -429,7 +567,7 @@ export class Fauna {
     this.leadPositions.setXYZ(i + 1, bx, bz, -by);
   }
 
-  private drawCats(time: number, cab: Mover | undefined, focus: Vec2): void {
+  private drawCats(time: number, dt: number, cab: Mover | undefined, focus: Vec2): void {
     const cats = nearest(
       this.cats,
       (c) => c.position,
@@ -447,33 +585,22 @@ export class Fauna {
       const moving = flight.gait !== "still";
       const away = Math.atan2(flight.dy, flight.dx);
       const heading = !moving ? cat.heading : flight.gait === "run" ? away : away + Math.PI;
-      const sitting = flight.age === Infinity ? 1 : 0;
-      const flick = Math.max(0, Math.sin(time * 0.7 + cat.id)) ** 6;
+      const clip: AnimalClipName =
+        flight.gait === "run" ? "run" : flight.gait === "walk" ? "walk" : "sit";
+      const ground = this.ground.height(x, y);
+      const sampled = this.sampleMotion(id, "cat", clip, x, y, ground, heading, time, dt);
       const pose = this.poseScratch;
       pose.x = x;
       pose.y = y;
       pose.lift = 0;
-      pose.heading = heading;
-      pose.pitch = sitting * 0.55;
+      pose.heading = sampled.heading;
+      pose.pitch = 0;
       pose.gait = flight.gait;
-      const motion = this.stride("cat", flight.gait, time, cat.id);
-      motion.tailPhase = time * 9 + cat.id;
-      motion.tailSwing = 0.15 + 0.4 * flick;
-      motion.head = sitting * -0.35;
-      motion.sit = sitting;
-      this.add(
-        "cat",
-        pose,
-        this.ground.height(x, y),
-        motion,
-        CAT_COATS[cat.look % CAT_COATS.length],
-        1,
-        -0.15,
-      );
+      this.add("cat", pose, ground, sampled.motion, CAT_COATS[cat.look % CAT_COATS.length]);
     }
   }
 
-  private drawFoxes(time: number, cab: Mover | undefined, focus: Vec2): void {
+  private drawFoxes(time: number, dt: number, cab: Mover | undefined, focus: Vec2): void {
     const placed = this.foxScratch;
     placed.length = 0;
     for (const fox of this.foxes) {
@@ -488,27 +615,26 @@ export class Fauna {
       this.budget.caps.fox,
     );
     for (const { fox, at } of shown) {
-      const flight = this.startles.flee(20_000 + fox.id, at.x, at.y, cab, time, 5);
+      const id = 20_000 + fox.id;
+      const flight = this.startles.flee(id, at.x, at.y, cab, time, 5);
       const x = at.x + flight.dx;
       const y = at.y + flight.dy;
       const heading = flight.gait === "run" ? Math.atan2(flight.dy, flight.dx) : at.heading;
-      const gait: Gait = flight.gait === "run" ? "run" : "walk";
+      const clip: AnimalClipName = flight.gait === "run" ? "run" : "walk";
+      const ground = this.ground.height(x, y);
+      const sampled = this.sampleMotion(id, "fox", clip, x, y, ground, heading, time, dt);
       const pose = this.poseScratch;
       pose.x = x;
       pose.y = y;
       pose.lift = 0;
-      pose.heading = heading;
+      pose.heading = sampled.heading;
       pose.pitch = 0;
-      pose.gait = gait;
-      const motion = this.stride("fox", gait, time, fox.id);
-      motion.tailPhase = time * 4 + fox.id;
-      motion.tailSwing = 0.15;
-      motion.head = -0.1;
-      this.add("fox", pose, this.ground.height(x, y), motion);
+      pose.gait = clip;
+      this.add("fox", pose, ground, sampled.motion);
     }
   }
 
-  private drawPigeons(time: number, cab: Mover | undefined, focus: Vec2): void {
+  private drawPigeons(time: number, dt: number, cab: Mover | undefined, focus: Vec2): void {
     const reach = this.budget.radius + ORBIT_REACH;
     const flocks = nearest(this.flocks, (f) => f.home, focus[0], focus[1], reach, Infinity);
     const layer = this.layer("pigeon");
@@ -517,20 +643,49 @@ export class Fauna {
       this.flockMemory.set(flock.id, memory);
       if (layer.full) continue;
       for (let index = 0; index < flock.spots.length; index++) {
+        const id = 300_000 + flock.id * 100 + index;
         const bird = birdPose(flock, index, memory, time);
-        const z = this.ground.height(bird.x, bird.y);
+        const ground = this.ground.height(bird.x, bird.y);
+        const alt = ground + bird.lift;
+        const prev = this.animStates.get(id);
+        let targetPitch = 0;
+        let targetRoll = 0;
+        let clip: AnimalClipName;
+        if (bird.flying) {
+          const cruise = memory.airborne && time - memory.since > 1.3;
+          const glideCycle = (time + index * 0.7) % 3.4;
+          clip = cruise && glideCycle > 2.4 ? "glide" : "fly";
+          if (prev && dt > 0 && dt < 0.2) {
+            const dyaw = shortestAngleDiff(prev.heading, bird.heading);
+            targetRoll = clamp((-dyaw / Math.max(dt, 0.016)) * 0.28, -0.48, 0.48);
+            const ds = Math.hypot(bird.x - prev.lastX, bird.y - prev.lastY);
+            targetPitch = clamp(((alt - prev.lastZ) / Math.max(ds, 0.05)) * 0.55, -0.4, 0.55);
+          }
+        } else {
+          const cycle = (time * 0.65 + index * 1.13) % 5;
+          clip = bird.peck < -0.05 || cycle < 1.6 ? "peck" : cycle < 3.4 ? "walk" : "idle";
+        }
+        const sampled = this.sampleMotion(
+          id,
+          "pigeon",
+          clip,
+          bird.x,
+          bird.y,
+          alt,
+          bird.heading,
+          time,
+          dt,
+          targetPitch,
+          targetRoll,
+        );
         const pose = this.poseScratch;
         pose.x = bird.x;
         pose.y = bird.y;
         pose.lift = bird.lift;
-        pose.heading = bird.heading;
-        pose.pitch = 0;
+        pose.heading = sampled.heading;
+        pose.pitch = sampled.pitch;
         pose.gait = "still";
-        const motion = this.stride("pigeon", "still", time, 0);
-        motion.head = bird.peck;
-        motion.wingPhase = time * 24 + index;
-        motion.wingSpread = bird.flying ? 1 : 0;
-        this.add("pigeon", pose, z, motion);
+        this.add("pigeon", pose, ground, sampled.motion, undefined, 1, sampled.roll);
       }
     }
     for (const [id, memory] of this.flockMemory) {
@@ -538,7 +693,7 @@ export class Fauna {
     }
   }
 
-  private drawPaddlers(time: number, cab: Mover | undefined, focus: Vec2): void {
+  private drawPaddlers(time: number, dt: number, cab: Mover | undefined, focus: Vec2): void {
     this.duckScratch.length = 0;
     this.swanScratch.length = 0;
     for (const bird of this.paddlers) {
@@ -572,35 +727,41 @@ export class Fauna {
         this.budget.caps[species],
       );
       for (const { bird, x, y, heading } of shown) {
-        const flight = this.startles.flee(30_000 + bird.id, x, y, cab, time, 3);
+        const id = 30_000 + bird.id;
+        const flight = this.startles.flee(id, x, y, cab, time, 3);
         const cycle = (time + bird.lag * 5) % 11;
-        const dabble =
-          species === "duck" && bird.size === 1 && cycle < 1.6
-            ? Math.sin((Math.PI * cycle) / 1.6)
-            : 0;
+        const isDabble = species === "duck" && bird.size === 1 && cycle < 1.6;
         const stretch = (time + bird.lag * 3) % 17 < 1;
-        const motion = this.stride(species, "still", time, 0);
-        motion.tailPhase = time * 6 + bird.lag;
-        motion.tailSwing = 0.25;
-        motion.head = species === "swan" ? 0.1 * Math.sin(time * 0.6 + bird.lag) : 0;
-        motion.wingPhase = time * 18;
-        motion.wingSpread = stretch || flight.gait === "run" ? 1 : 0;
+        const px = x + flight.dx;
+        const py = y + flight.dy;
+        const pz = bird.level + Math.sin(time * 2 + bird.lag) * 0.025;
+        const desiredHeading = flight.gait === "run" ? Math.atan2(flight.dy, flight.dx) : heading;
+        const clip: AnimalClipName =
+          stretch || flight.gait === "run" ? "fly" : isDabble ? "dabble" : "idle";
+        const oneShot = clip === "dabble" ? cycle / 1.6 : undefined;
+        const sampled = this.sampleMotion(
+          id,
+          species,
+          clip,
+          px,
+          py,
+          pz,
+          desiredHeading,
+          time,
+          dt,
+          0,
+          0,
+          oneShot,
+        );
         this.layer(species).push(
-          this.place(
-            x + flight.dx,
-            y + flight.dy,
-            bird.level + Math.sin(time * 2 + bird.lag) * 0.03,
-            flight.gait === "run" ? Math.atan2(flight.dy, flight.dx) : heading,
-            bird.size,
-            -1.1 * dabble,
-          ),
-          motion,
+          this.place(px, py, pz, sampled.heading, bird.size, sampled.pitch, sampled.roll),
+          sampled.motion,
         );
       }
     }
   }
 
-  private drawCavalry(time: number, cab: Mover | undefined, focus: Vec2): void {
+  private drawCavalry(time: number, dt: number, cab: Mover | undefined, focus: Vec2): void {
     const riders = this.riderScratch;
     riders.length = 0;
     this.patrols.forEach((patrol, p) => {
@@ -628,21 +789,32 @@ export class Fauna {
     );
     for (const rider of shown) {
       const flight = this.startles.flee(rider.id, rider.x, rider.y, cab, time, 0);
-      const rear = flight.age === Infinity ? 0 : rearing(flight.age);
-      const gait: Gait = rider.moving ? "walk" : "still";
-      const toss = rider.moving ? 0 : Math.max(0, Math.sin(time * 0.9 + rider.id)) ** 8;
+      const isRear = flight.age < 1.4;
+      const ground = this.ground.height(rider.x, rider.y);
+      const clip: AnimalClipName = isRear ? "rear" : rider.moving ? "walk" : "idle";
+      const oneShot = isRear ? flight.age / 1.4 : undefined;
+      const sampled = this.sampleMotion(
+        rider.id,
+        "horse",
+        clip,
+        rider.x,
+        rider.y,
+        ground,
+        rider.heading,
+        time,
+        dt,
+        0,
+        0,
+        oneShot,
+      );
       const pose = this.poseScratch;
       pose.x = rider.x;
       pose.y = rider.y;
       pose.lift = 0;
-      pose.heading = rider.heading;
-      pose.pitch = rear * 0.35;
-      pose.gait = gait;
-      const motion = this.stride("horse", gait, time, rider.id);
-      motion.tailPhase = time * 1.6 + rider.id;
-      motion.tailSwing = 0.25;
-      motion.head = 0.08 * Math.sin(time * 3.4 + rider.id) + rear * 0.45 + toss * 0.3;
-      this.add("horse", pose, this.ground.height(rider.x, rider.y), motion, undefined, 1, -0.55);
+      pose.heading = sampled.heading;
+      pose.pitch = 0;
+      pose.gait = rider.moving ? "walk" : "still";
+      this.add("horse", pose, ground, sampled.motion, undefined, 1, sampled.roll);
     }
   }
 }

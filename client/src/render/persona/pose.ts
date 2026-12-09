@@ -4,23 +4,8 @@ import { RIG_BONES, rigJoints, type PlacedFrame, type RigPose } from "../models/
 
 export type PersonaPose = "seated" | "idle";
 
-export type PersonaIdleClip = "idle_a" | "floor_idle" | "floor_pose";
-
-/** The garage figure's clips and how often each one is picked: Breathing Idle half the time, then the two floor sits. */
-export const IDLE_WEIGHTS: readonly (readonly [PersonaIdleClip, number])[] = [
-  ["idle_a", 0.5],
-  ["floor_idle", 0.25],
-  ["floor_pose", 0.25],
-];
-
-export function pickIdleClip(random: () => number = Math.random): PersonaIdleClip {
-  let roll = random();
-  for (const [name, weight] of IDLE_WEIGHTS) {
-    roll -= weight;
-    if (roll < 0) return name;
-  }
-  return IDLE_WEIGHTS[IDLE_WEIGHTS.length - 1]![0];
-}
+/** Standing breathing clip played by the garage and portrait persona. */
+export const IDLE_CLIP = "idle_a" as const;
 
 /** The pose of a looping or one-shot clip at `time` seconds, interpolated between its keys, written into `out`. */
 export function sampledFrame(
@@ -66,8 +51,8 @@ const ONE = new Vector3(1, 1, 1);
  * Poses the kit's 18-bone rig. The seated pose is solved in code: directions are in the rig's frame
  * (+X forward, +Y up, the figure's left at −Z) and say where a bone's head-to-tail axis points, and
  * the hands reach the steering wheel through a two-bone solve, so both body fits grip the same rim.
- * The idle pose plays one of the crowd clips (`pickIdleClip`) through `applyFrame`: the clip's world
- * turns and pelvis place, fitted to this figure by `crowdRig`. `seat` is the point placed on the car's `driver_seat`:
+ * The idle pose plays `IDLE_CLIP` (`idle_a`) through `applyFrame`: the clip's world turns and
+ * pelvis place, fitted to this figure by `crowdRig`. `seat` is the point placed on the car's `driver_seat`:
  * the hips sink below it so the tallest hair and hats stay under the roof. A head turn is a yaw
  * about the frame's up axis shared between neck and head, so every piece skinned to them follows;
  * it outlives `pose` until `turn(0)`.

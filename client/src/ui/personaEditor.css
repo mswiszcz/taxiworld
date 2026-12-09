@@ -1,86 +1,74 @@
-.persona-dialog {
-  background: linear-gradient(180deg, #301e78, #1a1042);
-  border: 3px solid var(--outline);
-  border-radius: 16px;
-  box-shadow: 0 6px 0 var(--outline);
+.persona-dock {
+  align-self: stretch;
+  background: var(--glass-strong);
+  border: var(--edge);
+  border-top: 5px solid var(--taxi);
+  box-shadow: 0 6px 0 rgba(10, 6, 30, 0.6);
   color: var(--ink);
-  font-family: var(--body);
-  max-height: 92vh;
-  padding: 0;
-  width: min(960px, 96vw);
-}
-
-.persona-dialog[open] {
   display: flex;
   flex-direction: column;
+  font-family: var(--body);
+  grid-column: 2 / 4;
+  grid-row: 2 / 6;
+  justify-self: end;
+  max-height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  width: min(430px, 42vw);
 }
 
-.persona-dialog::backdrop {
-  background: rgba(18, 11, 51, 0.7);
+.persona-dock[hidden] {
+  display: none;
 }
 
 .persona-header {
   align-items: center;
   display: flex;
-  gap: 16px;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px 10px;
   justify-content: space-between;
-  padding: 12px 16px;
+  padding: 10px 14px;
 }
 
 .persona-title {
   color: var(--taxi);
-  font: 400 26px var(--display);
+  font: 400 24px var(--display);
   margin: 0;
 }
 
 .persona-balance {
   color: var(--taxi);
   font-style: italic;
-  margin-left: auto;
-}
-
-.persona-layout {
-  display: grid;
-  flex: 1;
-  gap: 12px;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
-  min-height: 0;
-  overflow: hidden;
-  padding: 0 16px;
-}
-
-.persona-stage {
-  align-items: center;
-  display: flex;
-  justify-content: center;
-  min-height: 240px;
-}
-
-.persona-stage canvas {
-  height: min(52vh, 420px);
-  touch-action: none;
-  width: 100%;
+  margin-right: auto;
 }
 
 .persona-controls {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 8px;
   min-height: 0;
   overflow: hidden;
+  padding: 0 14px;
 }
 
 .persona-tabs {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
 }
 
 .persona-panel {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 4px;
 }
 
@@ -121,7 +109,7 @@
   letter-spacing: 0.02em;
   min-height: 44px;
   min-width: 44px;
-  padding: 8px 12px;
+  padding: 6px 10px;
 }
 
 .persona-button:disabled {
@@ -140,7 +128,7 @@
 }
 
 .persona-piece {
-  min-width: 96px;
+  min-width: 88px;
 }
 
 .persona-price {
@@ -150,14 +138,6 @@
 
 .persona-button[aria-pressed="true"] .persona-price {
   color: inherit;
-}
-
-.persona-item-colour {
-  border: 2px solid var(--outline);
-  border-radius: 50%;
-  flex: none;
-  height: 16px;
-  width: 16px;
 }
 
 .persona-swatch {
@@ -175,7 +155,7 @@
 
 .persona-locked {
   display: flex;
-  flex: 1;
+  flex: 1 1 180px;
   flex-direction: column;
   gap: 6px;
 }
@@ -193,10 +173,11 @@
 .persona-footer {
   align-items: flex-end;
   display: flex;
+  flex: none;
   flex-wrap: wrap;
-  gap: 12px;
-  justify-content: space-between;
-  padding: 12px 16px 16px;
+  gap: 10px;
+  justify-content: flex-end;
+  padding: 10px 14px 12px;
 }
 
 .persona-done {
@@ -204,16 +185,66 @@
   color: var(--outline);
 }
 
-@media (max-width: 720px) {
-  .persona-layout {
-    grid-template-columns: minmax(0, 1fr);
+@media (prefers-reduced-motion: no-preference) {
+  .persona-dock:not([hidden]) {
+    animation: garage-from-right 0.2s ease-out;
+  }
+}
+
+@media (max-width: 640px), (max-width: 900px) and (orientation: portrait) {
+  .persona-dock {
+    align-self: stretch;
+    grid-column: 1;
+    grid-row: 4 / 8;
+    justify-self: stretch;
+    max-height: 50dvh;
+    width: auto;
   }
 
-  .persona-stage {
-    min-height: 0;
+  .persona-header {
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding: 6px 10px;
   }
 
-  .persona-stage canvas {
-    height: min(34vh, 300px);
+  .persona-title {
+    font-size: 18px;
+  }
+
+  .persona-balance {
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .persona-controls {
+    gap: 6px;
+    padding: 0 10px;
+  }
+
+  .persona-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    touch-action: pan-x;
+  }
+
+  .persona-tab {
+    flex: none;
+  }
+
+  .persona-footer {
+    font-size: 12px;
+    gap: 6px 10px;
+    padding: 6px 10px 8px;
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .persona-dock {
+    grid-column: 2 / 4;
+    grid-row: 2 / 6;
+    justify-self: end;
+    width: min(350px, 46vw);
   }
 }

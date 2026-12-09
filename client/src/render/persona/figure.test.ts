@@ -392,7 +392,7 @@ describe("PersonaFigure", () => {
       return lowest;
     }
 
-    async function idling(idle: "idle_a" | "floor_idle" | "floor_pose"): Promise<PersonaFigure> {
+    async function idling(idle?: "idle_a"): Promise<PersonaFigure> {
       return built(dressed(), { pose: "idle", detail: "full", idle }, packKit());
     }
 
@@ -413,22 +413,10 @@ describe("PersonaFigure", () => {
       expect(moved).toBeGreaterThan(0.002);
     });
 
-    it("sits on the floor in the floor pose", async () => {
-      const figure = await idling("floor_pose");
-      expect(Math.abs(lowestVertex(figure))).toBeLessThan(0.08);
-      expect(bonePosition(figure, "hips").y).toBeLessThan(0.55);
-    });
-
-    it("moves sitting idle on the floor", async () => {
-      const figure = await idling("floor_idle");
-      expect(Math.abs(lowestVertex(figure))).toBeLessThan(0.08);
-      const head = bonePosition(figure, "head");
-      let moved = 0;
-      for (let step = 0; step < 44; step++) {
-        figure.update(0.25);
-        moved = Math.max(moved, bonePosition(figure, "head").distanceTo(head));
-      }
-      expect(moved).toBeGreaterThan(0.005);
+    it("stands by default without sitting clips", async () => {
+      const figure = await idling();
+      expect(Math.abs(lowestVertex(figure))).toBeLessThan(0.02);
+      expect(bonePosition(figure, "hips").y).toBeGreaterThan(0.7);
     });
   });
 

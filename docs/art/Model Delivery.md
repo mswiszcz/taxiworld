@@ -49,26 +49,26 @@ It reads the FBX files from `mixamo/` at the repo root and writes `client/public
 
 `SOURCES` in the script lists every clip: its name in the game, its FBX file, keys per second, loop or one-shot, and how it is stood on the ground. A file in the folder that `SOURCES` does not name is ignored. A missing file fails the run.
 
-| Clip                                | Mixamo file                                          | Length               | Keys       | What                                                   |
-| ----------------------------------- | ---------------------------------------------------- | -------------------- | ---------- | ------------------------------------------------------ |
-| `idle_a`, `idle_b`                  | Breathing Idle, Standing Idle                        | 9.9 s, 6.0 s         | 40, 24     | standing; player persona idle (`idle_a` half the time) |
-| `walk_a`, `walk_b`                  | Walk, Standard Walk                                  | 1.0 s, 1.17 s        | 16, 16     | men's walks                                            |
-| `walk_f`                            | Female Walk                                          | 1.15 s               | 16         | women's walk                                           |
-| `walk_drunk`                        | Drunk Walk                                           | 2.98 s               | 36         | rare walk                                              |
-| `jog`, `run_a`                      | Jogging, Running Slow                                | 2.55 s, 0.82 s       | 51, 16     | brisk pace                                             |
-| `run_b`                             | Running                                              | 0.70 s               | 17         | run                                                    |
-| `chat_a`, `chat_b`, `chat_c`        | Talking, talking-2, Talking 3                        | 10.3 s, 5.2 s, 3.9 s | 62, 31, 24 | talking                                                |
-| `hail`                              | Waving                                               | 3.17 s               | 25         | customer hailing                                       |
-| `cheer_a`, `cheer_b`                | Cheering, Clapping                                   | 2.9 s, 1.17 s        | 29, 14     | cheering                                               |
-| `leap`, `recover`                   | Jump                                                 | 0.55 s, 0.30 s       | 13, 6      | dodge of a standing person: flight, landing            |
-| `leap_run`, `recover_run`           | Running Jump                                         | 0.53 s, 0.32 s       | 13, 6      | dodge of a walking person                              |
-| `dismiss`                           | Dismissing Gesture                                   | 2.22 s               | 18         | waving the car off after a dodge                       |
-| `sit`                               | Sitting (first frame)                                | –                    | 1          | passenger in the cab                                   |
-| `bench_a`, `bench_b`, `bench_laugh` | Sitting, Sitting-2, Sitting Laughing                 | 5.9 s, 7.0 s, 8.3 s  | 30, 35, 50 | park bench                                             |
-| `bench_clap`                        | Sitting Clap                                         | 3.33 s               | 27         | bench sitter cheering                                  |
-| `floor_idle`, `floor_pose`          | Sitting Idle On the floor, Sitting Pose On the floor | 10.9 s, –            | 54, 1      | park lawn; player persona idle (a quarter each)        |
-| `situps`, `stretch`                 | Situps, Arm Stretching                               | 2.2 s, 8.9 s         | 27, 53     | park exercise                                          |
-| `dance_twist`, `dance_break`        | Twist Dance, Breakdance Uprock Var 2                 | 9.4 s, 5.3 s         | 113, 64    | park dance                                             |
+| Clip                                | Mixamo file                                          | Length               | Keys       | What                                        |
+| ----------------------------------- | ---------------------------------------------------- | -------------------- | ---------- | ------------------------------------------- |
+| `idle_a`, `idle_b`                  | Breathing Idle, Standing Idle                        | 9.9 s, 6.0 s         | 40, 24     | standing; player persona idle (`idle_a`)    |
+| `walk_a`, `walk_b`                  | Walk, Standard Walk                                  | 1.0 s, 1.17 s        | 16, 16     | men's walks                                 |
+| `walk_f`                            | Female Walk                                          | 1.15 s               | 16         | women's walk                                |
+| `walk_drunk`                        | Drunk Walk                                           | 2.98 s               | 36         | rare walk                                   |
+| `jog`, `run_a`                      | Jogging, Running Slow                                | 2.55 s, 0.82 s       | 51, 16     | brisk pace                                  |
+| `run_b`                             | Running                                              | 0.70 s               | 17         | run                                         |
+| `chat_a`, `chat_b`, `chat_c`        | Talking, talking-2, Talking 3                        | 10.3 s, 5.2 s, 3.9 s | 62, 31, 24 | talking                                     |
+| `hail`                              | Waving                                               | 3.17 s               | 25         | customer hailing                            |
+| `cheer_a`, `cheer_b`                | Cheering, Clapping                                   | 2.9 s, 1.17 s        | 29, 14     | cheering                                    |
+| `leap`, `recover`                   | Jump                                                 | 0.55 s, 0.30 s       | 13, 6      | dodge of a standing person: flight, landing |
+| `leap_run`, `recover_run`           | Running Jump                                         | 0.53 s, 0.32 s       | 13, 6      | dodge of a walking person                   |
+| `dismiss`                           | Dismissing Gesture                                   | 2.22 s               | 18         | waving the car off after a dodge            |
+| `sit`                               | Sitting (first frame)                                | –                    | 1          | passenger in the cab                        |
+| `bench_a`, `bench_b`, `bench_laugh` | Sitting, Sitting-2, Sitting Laughing                 | 5.9 s, 7.0 s, 8.3 s  | 30, 35, 50 | park bench                                  |
+| `bench_clap`                        | Sitting Clap                                         | 3.33 s               | 27         | bench sitter cheering                       |
+| `floor_idle`, `floor_pose`          | Sitting Idle On the floor, Sitting Pose On the floor | 10.9 s, –            | 54, 1      | park lawn                                   |
+| `situps`, `stretch`                 | Situps, Arm Stretching                               | 2.2 s, 8.9 s         | 27, 53     | park exercise                               |
+| `dance_twist`, `dance_break`        | Twist Dance, Breakdance Uprock Var 2                 | 9.4 s, 5.3 s         | 113, 64    | park dance                                  |
 
 `leap`, `recover`, `leap_run`, `recover_run`, `dismiss`, `sit` and `floor_pose` are one-shots; the rest loop. That is 928 keys in all. `Sitting Talking` (44 s) is deliberately not used.
 

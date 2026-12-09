@@ -9,6 +9,7 @@ import {
   type PersonaItemId,
   type PersonaSlot,
 } from "@taxiworld/shared";
+import type { PersonaFocus } from "../game/garageFocus.ts";
 import {
   EDITOR_TABS,
   TAB_LABELS,
@@ -17,7 +18,9 @@ import {
   lockedItems,
   setBody,
   setTrait,
+  slotFocus,
   slotItems,
+  tabFocus,
   tabSlots,
   takeOff,
   wear,
@@ -27,26 +30,25 @@ import {
 import { el, setText } from "./dom.ts";
 import "./personaEditor.css";
 
-export interface PersonaPreview {
-  canvas: HTMLCanvasElement;
-  show(persona: Persona): void;
-  dispose(): void;
-}
-
 export interface PersonaEditorOptions {
   owned(): ReadonlySet<string>;
   balance(): number | undefined;
   guest: boolean;
-  /** Builds the preview when the dialog opens; it is disposed when the dialog closes. */
-  preview(): PersonaPreview;
   buy(item: PersonaItemId): Promise<void>;
   register(): void;
   done(persona: Persona): void;
+  onOpen(focus: PersonaFocus): void;
+  onPreview(persona: Persona): void;
+  onFocus(focus: PersonaFocus): void;
+  onClose(): void;
 }
 
 export interface PersonaEditor {
-  dialog: HTMLDialogElement;
+  element: HTMLElement;
   open(persona: Persona): void;
+  close(): void;
+  refresh(): void;
+  isOpen(): boolean;
 }
 
 type Attributes = Record<string, string | boolean | undefined>;
@@ -106,23 +108,23 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
   let tab: EditorTab = "body";
   let busy: PersonaItemId | undefined;
   let error = "";
-  let preview: PersonaPreview | undefined;
 
   const balanceLine = el("span", { class: "persona-balance" });
   const lockedBox = el("div", { class: "persona-locked" });
   const alertLine = el("p", { class: "persona-alert", role: "alert" });
-  const stage = el("div", { class: "persona-stage" });
   const panel = el("div", { class: "persona-panel", role: "tabpanel", tabindex: 0 });
 
-  function update(next: Persona): void {
+  function update(next: Persona, focus: PersonaFocus): void {
     draft = next;
-    preview?.show(draft);
+    options.onPreview(draft);
+    options.onFocus(focus);
     render();
   }
 
   function select(next: EditorTab): void {
     tab = next;
     render();
+    options.onFocus(tabFocus(next));
     tabs[EDITOR_TABS.indexOf(next)]!.focus();
   }
 
@@ -137,6 +139,7 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
     node.addEventListener("keydown", (event) => {
       const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
       if (step === 0) return;
+      event.preventDefault();
       select(EDITOR_TABS[(index + step + EDITOR_TABS.length) % EDITOR_TABS.length]!);
     });
   });
@@ -146,13 +149,13 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
     ...tabs,
   );
 
-  function itemButton(item: EditorItem): HTMLButtonElement {
+  function itemButton(slot: PersonaSlot, item: EditorItem): HTMLButtonElement {
     const badge = item.owned
       ? undefined
       : el("span", { class: "persona-price" }, `🔒 ${item.price}`);
     return button(
       { class: "persona-piece", "data-key": `item:${item.id}`, "aria-pressed": String(item.worn) },
-      () => update(wear(draft, item.id)),
+      () => update(wear(draft, item.id), slotFocus(slot)),
       item.name,
       badge,
     );
@@ -168,11 +171,11 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
               "data-key": `none:${slot}`,
               "aria-pressed": String(!draft.wear[slot]),
             },
-            () => update(takeOff(draft, slot)),
+            () => update(takeOff(draft, slot), slotFocus(slot)),
             "None",
           ),
         ];
-    const items = slotItems(draft, slot, options.owned()).map(itemButton);
+    const items = slotItems(draft, slot, options.owned()).map((item) => itemButton(slot, item));
     return el("div", { class: "persona-pieces" }, ...none, ...items);
   }
 
@@ -180,7 +183,7 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
     const trait = colourTrait(draft, slot);
     const colours = trait
       ? swatches(colourPalette(slot), draft[trait], `trait:${trait}`, (index) =>
-          update(setTrait(draft, trait, index)),
+          update(setTrait(draft, trait, index), slotFocus(slot)),
         )
       : undefined;
     return group(capitalise(slot), itemRow(slot), colours);
@@ -190,7 +193,7 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
     const choices = PERSONA_BODIES.map((body) =>
       button(
         { "data-key": `body:${body}`, "aria-pressed": String(draft.body === body) },
-        () => update(setBody(draft, body)),
+        () => update(setBody(draft, body), "persona"),
         BODY_LABELS[body],
       ),
     );
@@ -199,7 +202,7 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
       group(
         "Skin tone",
         swatches(SKIN_TONES, draft.skin, "trait:skin", (index) =>
-          update(setTrait(draft, "skin", index)),
+          update(setTrait(draft, "skin", index), "persona"),
         ),
       ),
     ];
@@ -249,7 +252,11 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
     ];
   }
 
-  const randomise = button({}, () => update(randomPersona(Math.random)), "Randomise");
+  const randomise = button(
+    { class: "persona-randomise" },
+    () => update(randomPersona(Math.random), "persona"),
+    "Randomise",
+  );
   const registerCta = el(
     "div",
     {},
@@ -264,7 +271,7 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
     { class: "persona-done" },
     () => {
       options.done(draft);
-      dialog.close("done");
+      close();
     },
     "Done",
   );
@@ -292,14 +299,14 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
 
   function focusedKey(): string | undefined {
     const active = document.activeElement;
-    return active instanceof HTMLElement && dialog.contains(active)
+    return active instanceof HTMLElement && element.contains(active)
       ? active.dataset.key
       : undefined;
   }
 
   function restoreFocus(key: string | undefined): void {
     if (key === undefined) return;
-    const target = Array.from(dialog.querySelectorAll<HTMLElement>("[data-key]")).find(
+    const target = Array.from(element.querySelectorAll<HTMLElement>("[data-key]")).find(
       (node) => node.dataset.key === key,
     );
     if (target && !(target as HTMLButtonElement).disabled) target.focus();
@@ -314,59 +321,47 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
     restoreFocus(key);
   }
 
-  const dialog = el(
-    "dialog",
-    { class: "persona-dialog", "aria-labelledby": "persona-title" },
+  function close(): void {
+    if (element.hidden) return;
+    element.hidden = true;
+    options.onClose();
+  }
+
+  const element = el(
+    "aside",
+    { class: "persona-dock", hidden: true, "aria-labelledby": "persona-title" },
     el(
       "header",
       { class: "persona-header" },
       el("h2", { id: "persona-title", class: "persona-title" }, "Persona"),
       balanceLine,
-      button({ class: "persona-close", "aria-label": "Close" }, () => dialog.close(), "×"),
+      randomise,
+      button({ class: "persona-close", "aria-label": "Close" }, close, "×"),
     ),
-    el(
-      "div",
-      { class: "persona-layout" },
-      stage,
-      el("div", { class: "persona-controls" }, tabList, panel),
-    ),
+    el("div", { class: "persona-controls" }, tabList, panel),
     el(
       "footer",
       { class: "persona-footer" },
       lockedBox,
       alertLine,
-      randomise,
       done,
       ...(options.guest ? [registerCta] : []),
     ),
   );
 
-  function mountPreview(): void {
-    try {
-      preview = options.preview();
-      stage.replaceChildren(preview.canvas);
-      preview.show(draft);
-    } catch (failure) {
-      console.error("WebGL preview unavailable", failure);
-      stage.replaceChildren(el("p", { class: "muted" }, "3D preview needs WebGL."));
-    }
-  }
-
-  dialog.addEventListener("close", () => {
-    preview?.dispose();
-    preview = undefined;
-    stage.replaceChildren();
-  });
-
   function open(persona: Persona): void {
     draft = persona;
+    tab = "body";
     error = "";
-    dialog.returnValue = "";
-    mountPreview();
+    element.hidden = false;
     render();
-    dialog.showModal();
+    options.onOpen(tabFocus(tab));
     tabs[EDITOR_TABS.indexOf(tab)]!.focus();
   }
 
-  return { dialog, open };
+  function refresh(): void {
+    if (!element.hidden) render();
+  }
+
+  return { element, open, close, refresh, isOpen: () => !element.hidden };
 }

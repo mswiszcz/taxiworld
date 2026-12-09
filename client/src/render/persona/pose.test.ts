@@ -1,18 +1,7 @@
 import { Quaternion, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import type { RigPose } from "../models/crowdRig.ts";
-import { pickIdleClip, sampledFrame } from "./pose.ts";
-
-describe("pickIdleClip", () => {
-  it("weights 50/25/25 at the boundaries", () => {
-    expect(pickIdleClip(() => 0)).toBe("idle_a");
-    expect(pickIdleClip(() => 0.499)).toBe("idle_a");
-    expect(pickIdleClip(() => 0.5)).toBe("floor_idle");
-    expect(pickIdleClip(() => 0.749)).toBe("floor_idle");
-    expect(pickIdleClip(() => 0.75)).toBe("floor_pose");
-    expect(pickIdleClip(() => 0.999)).toBe("floor_pose");
-  });
-});
+import { sampledFrame } from "./pose.ts";
 
 function key(angle: number, pelvis: number): RigPose {
   return {

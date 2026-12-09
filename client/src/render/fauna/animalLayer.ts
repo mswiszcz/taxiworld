@@ -10,65 +10,56 @@ import {
   MeshStandardMaterial,
   ShaderChunk,
   SRGBColorSpace,
-  Vector3,
   type BufferGeometry,
   type ColorRepresentation,
+  type DataTexture,
   type Object3D,
   type Texture,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { REFLECTION, reflectSky } from "../models/parts.ts";
 import { bakedAo, withVertexAo } from "../vertexAo.ts";
-
-const PARTS = [
-  "body",
-  "leg_fl",
-  "leg_fr",
-  "leg_rl",
-  "leg_rr",
-  "tail",
-  "head",
-  "wing_l",
-  "wing_r",
-] as const;
+import { assignAnimalSkin, SPECIES_RIGS } from "./animalRig.ts";
+import type { Species } from "./budget.ts";
 
 const TINTED: Readonly<Record<string, number>> = { coat: 1, coat_dark: 1 };
 const ZONE_NEUTRAL = new Color().setRGB(0.8, 0.8, 0.8, SRGBColorSpace).r;
 
-const ANIMATE = /* glsl */ `
-vec3 transformed = vec3(position);
-{
-  vec3 local = position - pivot;
-  float c;
-  float s;
-  if (part > 0.5 && part < 4.5) {
-    float offset = (part < 1.5 || part > 3.5) ? 0.0 : 3.14159;
-    float angle = motion.y * sin(motion.x + offset);
-    if (part > 2.5) angle += pose.w * 1.4;
-    c = cos(angle);
-    s = sin(angle);
-    local = vec3(local.x * c - local.y * s, local.x * s + local.y * c, local.z);
-  } else if (part > 4.5 && part < 5.5) {
-    float angle = motion.w * sin(motion.z);
-    c = cos(angle);
-    s = sin(angle);
-    local = vec3(local.x * c + local.z * s, local.y, -local.x * s + local.z * c);
-  } else if (part > 5.5 && part < 6.5) {
-    c = cos(pose.x);
-    s = sin(pose.x);
-    local = vec3(local.x * c - local.y * s, local.x * s + local.y * c, local.z);
-  } else if (part > 6.5) {
-    float side = part < 7.5 ? 1.0 : -1.0;
-    float angle = side * mix(-1.25, 0.25 + 0.9 * sin(pose.y), pose.z);
-    c = cos(angle);
-    s = sin(angle);
-    local = vec3(local.x, local.y * c - local.z * s, local.y * s + local.z * c);
-  }
-  transformed = pivot + local;
+const SKIN_PARS = /* glsl */ `
+uniform highp sampler2D animalBones;
+attribute vec4 skin;
+attribute vec4 motion;
+attribute vec4 pose;
+mat4 animalBone(float bone, float row) {
+  int x = int(bone) * 3;
+  int y = int(row);
+  vec4 a = texelFetch(animalBones, ivec2(x, y), 0);
+  vec4 b = texelFetch(animalBones, ivec2(x + 1, y), 0);
+  vec4 c = texelFetch(animalBones, ivec2(x + 2, y), 0);
+  return mat4(a.x, b.x, c.x, 0.0, a.y, b.y, c.y, 0.0, a.z, b.z, c.z, 0.0, a.w, b.w, c.w, 1.0);
+}
+vec3 animalPosed(vec3 rest, float row) {
+  vec4 point = vec4(rest, 1.0);
+  vec3 posed = (animalBone(skin.x, row) * point).xyz * skin.z;
+  if (skin.w > 0.0) posed += (animalBone(skin.y, row) * point).xyz * skin.w;
+  return posed;
+}
+vec3 animalKeyed(vec3 rest, vec3 keys) {
+  return mix(animalPosed(rest, keys.x), animalPosed(rest, keys.y), keys.z);
 }
 `;
 
-export function animalMaterial(map: Texture | null = null): MeshStandardMaterial {
+const ANIMATE = /* glsl */ `
+vec3 transformed = animalKeyed(position, motion.xyz);
+if (motion.w > 0.0) {
+  transformed = mix(transformed, animalKeyed(position, pose.xyz), motion.w);
+}
+`;
+
+export function animalMaterial(
+  map: Texture | null = null,
+  bonesTexture: DataTexture | null = null,
+): MeshStandardMaterial {
   const material = new MeshStandardMaterial({
     map,
     vertexColors: true,
@@ -77,16 +68,15 @@ export function animalMaterial(map: Texture | null = null): MeshStandardMaterial
   });
   withVertexAo(material);
   reflectSky(material, REFLECTION.baked);
-  material.customProgramCacheKey = () => (material.map ? "animal-map" : "animal");
+  material.customProgramCacheKey = () =>
+    (material.map ? "animal-skinned-map:" : "animal-skinned:") + (bonesTexture ? "bones" : "flat");
   material.onBeforeCompile = (shader) => {
     const tintExpr = material.map
       ? `instanceColor.rgb / ${ZONE_NEUTRAL.toFixed(4)}`
       : "instanceColor.rgb";
+    shader.uniforms.animalBones = { value: bonesTexture };
     shader.vertexShader = shader.vertexShader
-      .replace(
-        "#include <common>",
-        "#include <common>\nattribute float tint;\nattribute float part;\nattribute vec3 pivot;\nattribute vec4 motion;\nattribute vec4 pose;",
-      )
+      .replace("#include <common>", `#include <common>\n${SKIN_PARS}`)
       .replace(
         "#include <color_vertex>",
         ShaderChunk.color_vertex.replace(
@@ -99,24 +89,25 @@ export function animalMaterial(map: Texture | null = null): MeshStandardMaterial
   return material;
 }
 
-function partOf(root: Object3D, object: Object3D): { node: Object3D; id: number } {
+function suffixOf(root: Object3D, object: Object3D): string {
   let node = object;
   while (node.parent && node.parent !== root) node = node.parent;
-  const suffix = node.name.slice(root.name.length + 1);
-  return { node, id: Math.max(0, PARTS.indexOf(suffix as (typeof PARTS)[number])) };
+  const prefix = root.name ? `${root.name}_` : "";
+  return node.name.startsWith(prefix) ? node.name.slice(prefix.length) : node.name;
 }
 
-export function bakeAnimal(root: Object3D): BufferGeometry {
+export function bakeAnimal(root: Object3D, species?: Species): BufferGeometry {
   root.updateWorldMatrix(true, true);
+  const resolved: Species = species ?? (root.name in SPECIES_RIGS ? (root.name as Species) : "dog");
   const toRoot = root.matrixWorld.clone().invert();
   const matrix = new Matrix4();
-  const pivot = new Vector3();
   const color = new Color();
   const parts: BufferGeometry[] = [];
+  const skinScratch: [number, number, number, number] = [0, 0, 1, 0];
+
   root.traverse((object) => {
     if (!(object instanceof Mesh) || !(object.material instanceof MeshStandardMaterial)) return;
-    const { node, id } = partOf(root, object);
-    pivot.setFromMatrixPosition(matrix.multiplyMatrices(toRoot, node.matrixWorld));
+    const partSuffix = suffixOf(root, object);
     const geometry = (object.geometry as BufferGeometry).clone();
     geometry.applyMatrix4(matrix.multiplyMatrices(toRoot, object.matrixWorld));
     const ao = bakedAo(geometry);
@@ -124,10 +115,20 @@ export function bakeAnimal(root: Object3D): BufferGeometry {
     for (const name of Object.keys(geometry.attributes)) {
       if (name !== "position") geometry.deleteAttribute(name);
     }
+    const pos = geometry.getAttribute("position");
+    const count = pos.count;
+    const skinArray = new Float32Array(count * 4);
+    for (let i = 0; i < count; i++) {
+      assignAnimalSkin(resolved, partSuffix, pos.getX(i), pos.getY(i), pos.getZ(i), skinScratch);
+      skinArray[i * 4] = skinScratch[0];
+      skinArray[i * 4 + 1] = skinScratch[1];
+      skinArray[i * 4 + 2] = skinScratch[2];
+      skinArray[i * 4 + 3] = skinScratch[3];
+    }
+
     const material = object.material;
     const tint = TINTED[material.name] ?? 0;
     color.set(material.name === "coat" || material.name === "animal" ? "#ffffff" : material.color);
-    const count = geometry.getAttribute("position").count;
     const fill = (size: number, values: readonly number[]) => {
       const array = new Float32Array(count * size);
       for (let i = 0; i < array.length; i += size) array.set(values, i);
@@ -137,10 +138,9 @@ export function bakeAnimal(root: Object3D): BufferGeometry {
       "uv",
       uv ? uv.clone() : new BufferAttribute(new Float32Array(count * 2), 2),
     );
+    geometry.setAttribute("skin", new BufferAttribute(skinArray, 4));
     geometry.setAttribute("color", fill(3, color.toArray()));
     geometry.setAttribute("tint", fill(1, [tint]));
-    geometry.setAttribute("part", fill(1, [id]));
-    geometry.setAttribute("pivot", fill(3, pivot.toArray()));
     geometry.setAttribute("ao", ao);
     parts.push(geometry);
   });
@@ -154,37 +154,32 @@ function standIn(): BufferGeometry {
   box.deleteAttribute("normal");
   const count = box.getAttribute("position").count;
   box.setAttribute("color", new BufferAttribute(new Float32Array(count * 3).fill(0.6), 3));
-  for (const [name, size] of [
-    ["tint", 1],
-    ["part", 1],
-    ["pivot", 3],
-  ] as const) {
-    box.setAttribute(name, new BufferAttribute(new Float32Array(count * size), size));
-  }
+  const skin = new Float32Array(count * 4);
+  for (let i = 0; i < count; i++) skin[i * 4 + 2] = 1;
+  box.setAttribute("skin", new BufferAttribute(skin, 4));
+  box.setAttribute("tint", new BufferAttribute(new Float32Array(count), 1));
   box.setAttribute("ao", new BufferAttribute(new Float32Array(count).fill(1), 1));
   return box;
 }
 
 export interface Motion {
-  legPhase: number;
-  legSwing: number;
-  tailPhase: number;
-  tailSwing: number;
-  head: number;
-  wingPhase: number;
-  wingSpread: number;
-  sit: number;
+  rowA0: number;
+  rowA1: number;
+  fracA: number;
+  blend: number;
+  rowB0: number;
+  rowB1: number;
+  fracB: number;
 }
 
 export const STILL: Motion = {
-  legPhase: 0,
-  legSwing: 0,
-  tailPhase: 0,
-  tailSwing: 0,
-  head: 0,
-  wingPhase: 0,
-  wingSpread: 0,
-  sit: 0,
+  rowA0: 0,
+  rowA1: 0,
+  fracA: 0,
+  blend: 0,
+  rowB0: 0,
+  rowB1: 0,
+  fracB: 0,
 };
 
 export class AnimalLayer {
@@ -228,8 +223,8 @@ export class AnimalLayer {
     const i = this.count++;
     this.mesh.setMatrixAt(i, matrix);
     this.mesh.setColorAt(i, this.color.set(tint));
-    this.motion.setXYZW(i, motion.legPhase, motion.legSwing, motion.tailPhase, motion.tailSwing);
-    this.pose.setXYZW(i, motion.head, motion.wingPhase, motion.wingSpread, motion.sit);
+    this.motion.setXYZW(i, motion.rowA0, motion.rowA1, motion.fracA, motion.blend);
+    this.pose.setXYZW(i, motion.rowB0, motion.rowB1, motion.fracB, 0);
   }
 
   end(): void {
