@@ -193,7 +193,7 @@ export function savePersona(token: string, persona: string): Promise<ShopState> 
   return request("/api/persona", { method: "PUT", body: JSON.stringify({ persona }) }, token);
 }
 
-export function equipItem(token: string, item: ShopItemId, car?: CarId): Promise<ShopState> {
+export function equipItem(token: string, item: ShopItemId, car: CarId): Promise<ShopState> {
   return post("/api/shop/equip", token, { item, car });
 }
 
@@ -201,8 +201,8 @@ export function unequipTuning(token: string, slot: TuningSlot, car: CarId): Prom
   return post("/api/shop/unequip", token, { slot, car });
 }
 
-export function unequipCosmetic(token: string, kind: StyleKind): Promise<ShopState> {
-  return post("/api/shop/unequip", token, { kind });
+export function unequipCosmetic(token: string, kind: StyleKind, car: CarId): Promise<ShopState> {
+  return post("/api/shop/unequip", token, { kind, car });
 }
 
 export function unequipPart(token: string, part: PartSlot, car: CarId): Promise<ShopState> {

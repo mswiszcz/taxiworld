@@ -49,7 +49,7 @@ function isEquipped(shop: ShopState, item: ShopItemId, car: CarId): boolean {
 }
 
 export function shopCosmetics(shop: ShopState, car: CarId): CosmeticLoadout {
-  return { ...shop.cosmetics, ...shop.parts[car] };
+  return { ...shop.cosmetics[car], ...shop.parts[car] };
 }
 
 export const STYLE_TABS = {

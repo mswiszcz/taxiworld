@@ -25,7 +25,7 @@ function shop(overrides: Partial<ShopState> = {}): ShopState {
     balance: 250,
     owned: [],
     tuning: perCar(),
-    cosmetics: {},
+    cosmetics: perCar(),
     parts: perCar(),
     plate: null,
     persona: null,
@@ -162,7 +162,9 @@ describe("the strip", () => {
   });
 
   it("keeps the rest of the loadout", () => {
-    const painted = context({ shop: shop({ cosmetics: { paint: "paintMint" } }) });
+    const painted = context({
+      shop: shop({ cosmetics: { ...perCar(), cabbie: { paint: "paintMint" } } }),
+    });
     const state = { ...spoilers, tile: tileOf(painted, spoilers, "spoilerLip") };
     expect(menuView(painted, state).tryOn).toEqual({ paint: "paintMint", spoiler: "spoilerLip" });
   });
@@ -293,7 +295,10 @@ describe("step", () => {
   describe("when reopened on a category", () => {
     it("focuses its equipped tile", () => {
       const painted = context({
-        shop: shop({ owned: ["paintMint"], cosmetics: { paint: "paintMint" } }),
+        shop: shop({
+          owned: ["paintMint"],
+          cosmetics: { ...perCar(), cabbie: { paint: "paintMint" } },
+        }),
       });
       const state = enterCategory(painted, "paint");
       expect(state).toMatchObject({ category: "paint", chip: 0, level: "rail" });

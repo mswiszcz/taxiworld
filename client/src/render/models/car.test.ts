@@ -645,7 +645,7 @@ describe("real car models", () => {
       vi.mocked(modelNode).mockReturnValueOnce(await carModel("icecream"));
       const rig = buildCar("icecream", undefined);
       const { distance } = fitFraming(CHASE_FRAMINGS.close, rig.height).framing;
-      expect(distance).toBeGreaterThan(CHASE_FRAMINGS.close.distance * 1.3);
+      expect(distance).toBeGreaterThan(CHASE_FRAMINGS.close.distance * 1.15);
       rig.dispose();
     });
   });

@@ -117,7 +117,11 @@ describe("handing over a guest's loadout", () => {
     await seed(ownerId, "INSERT INTO equipped_tuning VALUES ($1, 'cabbie', 'engine', $2)", [
       engine,
     ]);
-    await seed(ownerId, "INSERT INTO equipped_cosmetics VALUES ($1, 'horn', $2)", [horn]);
+    await seed(
+      ownerId,
+      "INSERT INTO equipped_cosmetics (owner_id, car, kind, item) VALUES ($1, 'cabbie', 'horn', $2)",
+      [horn],
+    );
     await seed(ownerId, "INSERT INTO equipped_parts VALUES ($1, 'cabbie', 'hood', 'hoodScoop')");
     await seed(ownerId, "INSERT INTO cab_plates VALUES ($1, $2)", [plate]);
     await seed(ownerId, "INSERT INTO personas (owner_id, persona) VALUES ($1, $2)", [persona]);
@@ -157,7 +161,7 @@ describe("handing over a guest's loadout", () => {
     await handOver();
     expect(await loadouts.state(userId)).toMatchObject({
       tuning: { cabbie: { engine: "torqueCam" } },
-      cosmetics: { horn: "hornDuck" },
+      cosmetics: { cabbie: { horn: "hornDuck" } },
       parts: { cabbie: { hood: "hoodScoop" } },
       plate: "GUEST 1",
       persona: "g",
@@ -171,12 +175,13 @@ describe("handing over a guest's loadout", () => {
       await handOver();
       expect(await loadouts.state(userId)).toMatchObject({
         tuning: { cabbie: { engine: "longGears" } },
-        cosmetics: { horn: "hornBugle" },
+        cosmetics: { cabbie: { horn: "hornBugle" } },
         plate: "MINE 1",
         persona: "a",
       });
       const guest = await loadouts.state(GUEST);
-      expect(guest).toMatchObject({ cosmetics: {}, plate: null, persona: null });
+      expect(guest).toMatchObject({ plate: null, persona: null });
+      expect(guest.cosmetics.cabbie).toEqual({});
       expect(guest.tuning.cabbie).toEqual({});
       expect(guest.parts.cabbie).toEqual({});
     });

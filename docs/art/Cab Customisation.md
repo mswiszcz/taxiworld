@@ -95,7 +95,7 @@ Why not generate every part separately: separate generations never share a surfa
 
 Shared, in `shared/src/cosmetics.ts`:
 
-- `COSMETIC_KINDS` covers every slot. `PART_SLOTS` (body-kit kinds: bumpers, skirts, hood, spoiler, rims, tyres, mirrors, exhaust) are equipped per car; the rest (paint, finish, tints, decals, roof sign, trail, horn) are global.
+- `COSMETIC_KINDS` covers every slot. Every cosmetic — both `PART_SLOTS` (body-kit kinds) and `STYLE_KINDS` (paint, finish, tints, decals, roof sign, trail, horn, underglow) — is equipped **per car** (`cosmetics[car]` and `parts[car]`), so buying or switching to a new car starts clean without inheriting another car's customisations. Ownership (`inventory`) remains account-wide.
 - A `Cosmetic` has `id`, `kind`, `name`, `price`, `value` (colour, variant index, finish or decal design) and, for parts, `cars` (compatible cars; no `cars` list means every cab, as for rims, tyres, spoilers and exhaust tips).
 - `CAB_BODIES = ["hackney", "london"]`. The London body takes only `roofSign`, `trail` and `horn` (`LONDON_KINDS`).
 - `effectiveCosmetics(car, body, cosmetics, parts)` returns what is drawn: incompatible parts and London-forbidden kinds are dropped.
@@ -105,17 +105,17 @@ Shared, in `shared/src/cosmetics.ts`:
 
 ### Persistence
 
-- Livery kinds stay in `equipped_cosmetics (owner_id, kind)`.
+- Livery kinds stay in `equipped_cosmetics (owner_id, car, kind)` per car (migration `018_per_car_cosmetics.sql`).
 - Body-kit parts go in `equipped_parts (owner_id, car, slot, item)`, mirroring `equipped_tuning` (migration `007_cab_parts.sql`).
 - The plate goes in `cab_plates (owner_id, plate)`. `owner_id` is text since migration `012_owner_loadouts.sql`: an account id or a guest id ([[Server#Postgres schema]]).
 - Buying uses the shared `inventory` and wallet. The body choice is not stored server-side: like the car, the client keeps it in its saved loadout and sends it in `hello`.
 
 ### Shop API
 
-- `POST /api/shop/equip { item, car }`: parts need `car`; a part that does not fit that car is `400 "That part doesn't fit this car"`.
-- `POST /api/shop/unequip { part, car }` clears a body-kit slot; `{ kind }` still clears a livery kind.
+- `POST /api/shop/equip { item, car }`: every equippable item needs `car`; a body-kit part that does not fit that car is `400 "That part doesn't fit this car"`.
+- `POST /api/shop/unequip { part, car }` clears a body-kit slot; `{ kind, car }` clears a style kind on that car.
 - `POST /api/shop/plate { plate }` sets the plate (400 on a bad pattern).
-- `GET /api/shop` returns `parts` (per car) and `plate` next to `cosmetics`.
+- `GET /api/shop` returns per-car `cosmetics`, `parts`, and `tuning`, plus `plate`.
 
 ## How others see your build
 

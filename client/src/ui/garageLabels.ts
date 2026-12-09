@@ -60,9 +60,9 @@ export const HOME_ICONS: Partial<Record<HomeEntry, string>> = {
 export const CATEGORY_NOTES: Partial<Record<Category, string>> = {
   bodyKit: "Aero bumpers, skirts, bonnets, wings and roof scoops fit per car.",
   wheels: "Rims, rim paint, stance and brake calipers fit per car.",
-  paint: "Paint, finish and tints show on every car you drive.",
-  decals: "Vinyl wraps, colour, bands, stripes and graphics layer on every car.",
-  extras: "Underglow neon, roof sign, trail, horn and your plate show on every car.",
+  paint: "Paint, finish and tints fit per car.",
+  decals: "Vinyl wraps, colour, bands, stripes and graphics fit per car.",
+  extras: "Underglow neon, roof sign, trail and horn fit per car; your plate shows on every car.",
 };
 
 const SLOT_LABELS: Record<TuningSlot, string> = {

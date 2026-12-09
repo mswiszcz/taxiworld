@@ -100,7 +100,18 @@ describe("GET /api/shop", () => {
         limo: {},
         pickup: {},
       },
-      cosmetics: {},
+      cosmetics: {
+        cabbie: {},
+        roadster: {},
+        hatch: {},
+        float: {},
+        tuktuk: {},
+        icecream: {},
+        ecar: {},
+        cabrio: {},
+        limo: {},
+        pickup: {},
+      },
       parts: {
         cabbie: {},
         roadster: {},
@@ -267,23 +278,31 @@ describe("POST /api/shop/equip", () => {
     expect((await loadout()).tuning).toEqual({ engine: "longGears" });
   });
 
-  it("wears cosmetics per kind", async () => {
+  it("wears cosmetics per car and leaves other cars stock", async () => {
     await own("paintRacingGreen", "hornDuck");
-    await post("/api/shop/equip", { item: "paintRacingGreen" });
-    const response = await post("/api/shop/equip", { item: "hornDuck" });
-    expect(response.json().cosmetics).toEqual({ paint: "paintRacingGreen", horn: "hornDuck" });
+    await post("/api/shop/equip", { item: "paintRacingGreen", car: "cabbie" });
+    const response = await post("/api/shop/equip", { item: "hornDuck", car: "cabbie" });
+    expect(response.json().cosmetics.cabbie).toEqual({
+      paint: "paintRacingGreen",
+      horn: "hornDuck",
+    });
+    expect(response.json().cosmetics.hatch).toEqual({});
     expect((await loadout()).cosmetics).toEqual({ paint: "paintRacingGreen", horn: "hornDuck" });
+    const hatch = await new LoadoutRepository(database.pool).load(userId, "hatch");
+    expect(hatch.loadout.cosmetics).toEqual({});
   });
 
   it("refuses items not owned", async () => {
-    expect((await post("/api/shop/equip", { item: "hornDuck" })).statusCode).toBe(403);
+    expect(
+      (await post("/api/shop/equip", { item: "hornDuck", car: "cabbie" })).statusCode,
+    ).toBe(403);
     expect(await loadout()).toEqual({ tuning: {}, cosmetics: {} });
   });
 
   it("equips free decal colours without owning or spending coins", async () => {
-    const response = await post("/api/shop/equip", { item: "decalCyan" });
+    const response = await post("/api/shop/equip", { item: "decalCyan", car: "cabbie" });
     expect(response.statusCode).toBe(200);
-    expect(response.json().cosmetics).toEqual({ decalColor: "decalCyan" });
+    expect(response.json().cosmetics.cabbie).toEqual({ decalColor: "decalCyan" });
     expect((await loadout()).cosmetics).toEqual({ decalColor: "decalCyan" });
   });
 
@@ -308,16 +327,25 @@ describe("POST /api/shop/equip", () => {
   describe("with a guest", () => {
     it("equips what the guest bought", async () => {
       const guest = await guestToken();
-      expect((await post("/api/shop/equip", { item: "hornDuck" }, guest.token)).statusCode).toBe(
-        403,
-      );
+      expect(
+        (await post("/api/shop/equip", { item: "hornDuck", car: "cabbie" }, guest.token))
+          .statusCode,
+      ).toBe(403);
       await fund(guest.id, shopPrice("hornDuck"));
       await buy("hornDuck", guest.token);
-      const response = await post("/api/shop/equip", { item: "hornDuck" }, guest.token);
+      const response = await post(
+        "/api/shop/equip",
+        { item: "hornDuck", car: "cabbie" },
+        guest.token,
+      );
       expect(response.statusCode).toBe(200);
-      expect(response.json().cosmetics).toEqual({ horn: "hornDuck" });
-      const unequipped = await post("/api/shop/unequip", { kind: "horn" }, guest.token);
-      expect(unequipped.json().cosmetics).toEqual({});
+      expect(response.json().cosmetics.cabbie).toEqual({ horn: "hornDuck" });
+      const unequipped = await post(
+        "/api/shop/unequip",
+        { kind: "horn", car: "cabbie" },
+        guest.token,
+      );
+      expect(unequipped.json().cosmetics.cabbie).toEqual({});
     });
   });
 
@@ -337,13 +365,13 @@ describe("POST /api/shop/equip", () => {
         limo: {},
         pickup: {},
       });
-      expect(response.json().cosmetics).toEqual({});
+      expect(response.json().cosmetics.cabbie).toEqual({});
     });
 
     it("joins the style in the cab loadout", async () => {
       await own("hoodScoop", "paintRacingGreen");
       await post("/api/shop/equip", { item: "hoodScoop", car: "cabbie" });
-      await post("/api/shop/equip", { item: "paintRacingGreen" });
+      await post("/api/shop/equip", { item: "paintRacingGreen", car: "cabbie" });
       expect((await loadout()).cosmetics).toEqual({ hood: "hoodScoop", paint: "paintRacingGreen" });
     });
 
@@ -465,7 +493,7 @@ describe("persona items in the shop", () => {
 
   it("loads a loadout beside an owned item", async () => {
     await own("top_doctor", "hornDuck");
-    await post("/api/shop/equip", { item: "hornDuck" });
+    await post("/api/shop/equip", { item: "hornDuck", car: "cabbie" });
     const { loadout, owned } = await new LoadoutRepository(database.pool).load(userId, "cabbie");
     expect(loadout.cosmetics).toEqual({ horn: "hornDuck" });
     expect(owned).toEqual(new Set(["top_doctor", "hornDuck"]));
@@ -580,7 +608,7 @@ describe("POST /api/shop/unequip", () => {
   beforeEach(async () => {
     await own("torqueCam", "hornDuck");
     await post("/api/shop/equip", { item: "torqueCam", car: "cabbie" });
-    await post("/api/shop/equip", { item: "hornDuck" });
+    await post("/api/shop/equip", { item: "hornDuck", car: "cabbie" });
   });
 
   it("removes a tuning part from a car slot", async () => {
@@ -590,8 +618,8 @@ describe("POST /api/shop/unequip", () => {
   });
 
   it("removes a cosmetic kind", async () => {
-    const response = await post("/api/shop/unequip", { kind: "horn" });
-    expect(response.json().cosmetics).toEqual({});
+    const response = await post("/api/shop/unequip", { kind: "horn", car: "cabbie" });
+    expect(response.json().cosmetics.cabbie).toEqual({});
   });
 
   it("removes a body-kit part from a car", async () => {
@@ -613,7 +641,7 @@ describe("LoadoutRepository.load", () => {
 
   it("drops an item stored as a cosmetic", async () => {
     await database.pool.query(
-      "INSERT INTO equipped_cosmetics (owner_id, kind, item) VALUES ($1, 'paint', 'top_doctor')",
+      "INSERT INTO equipped_cosmetics (owner_id, car, kind, item) VALUES ($1, 'cabbie', 'paint', 'top_doctor')",
       [userId],
     );
     expect((await repository().load(userId, "cabbie")).loadout.cosmetics).toEqual({});
@@ -621,7 +649,7 @@ describe("LoadoutRepository.load", () => {
 
   it("loads a guest's own loadout", async () => {
     await database.pool.query(
-      "INSERT INTO equipped_cosmetics (owner_id, kind, item) VALUES ('guest-1', 'horn', 'hornDuck')",
+      "INSERT INTO equipped_cosmetics (owner_id, car, kind, item) VALUES ('guest-1', 'cabbie', 'horn', 'hornDuck')",
     );
     await database.pool.query(
       "INSERT INTO inventory (owner_id, item) VALUES ('guest-1', 'pickup')",
@@ -640,7 +668,7 @@ describe("LoadoutRepository.load", () => {
       [userId],
     );
     await database.pool.query(
-      "INSERT INTO equipped_cosmetics (owner_id, kind, item) VALUES ($1, 'paint', 'hornDuck')",
+      "INSERT INTO equipped_cosmetics (owner_id, car, kind, item) VALUES ($1, 'cabbie', 'paint', 'hornDuck')",
       [userId],
     );
     await database.pool.query(

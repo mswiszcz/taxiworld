@@ -8,7 +8,7 @@ export interface ShopState {
   balance: number;
   owned: ShopItemId[];
   tuning: Record<CarId, TuningLoadout>;
-  cosmetics: StyleLoadout;
+  cosmetics: Record<CarId, StyleLoadout>;
   parts: Record<CarId, PartLoadout>;
   plate: string | null;
   persona: string | null;

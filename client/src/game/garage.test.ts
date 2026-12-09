@@ -33,7 +33,18 @@ function shop(overrides: Partial<ShopState> = {}): ShopState {
       limo: {},
       pickup: {},
     },
-    cosmetics: {},
+    cosmetics: {
+      cabbie: {},
+      roadster: {},
+      hatch: {},
+      float: {},
+      tuktuk: {},
+      icecream: {},
+      ecar: {},
+      cabrio: {},
+      limo: {},
+      pickup: {},
+    },
     parts: {
       cabbie: {},
       roadster: {},
@@ -124,9 +135,17 @@ describe("itemView", () => {
   });
 
   describe("with an equipped cosmetic", () => {
-    it("is equipped on every car", () => {
-      const state = shop({ owned: ["hornDuck"], cosmetics: { horn: "hornDuck" } });
-      expect(itemView(state, "hornDuck", "hatch").status).toBe("Equipped");
+    it("is equipped only on that car and owned on others", () => {
+      const base = shop();
+      const state = shop({
+        owned: ["hornDuck"],
+        cosmetics: { ...base.cosmetics, cabbie: { horn: "hornDuck" } },
+      });
+      expect(itemView(state, "hornDuck", "cabbie").status).toBe("Equipped");
+      expect(itemView(state, "hornDuck", "hatch")).toMatchObject({
+        action: "equip",
+        status: "Owned",
+      });
     });
   });
 });
@@ -322,7 +341,10 @@ describe("styleLock", () => {
 
 describe("tryOn", () => {
   it("swaps one slot over the equipped build", () => {
-    const state = shop({ cosmetics: { paint: "paintRacingGreen", horn: "hornDuck" } });
+    const base = shop();
+    const state = shop({
+      cosmetics: { ...base.cosmetics, cabbie: { paint: "paintRacingGreen", horn: "hornDuck" } },
+    });
     expect(tryOn(state, "cabbie", "paintThamesTeal")).toEqual({
       paint: "paintThamesTeal",
       horn: "hornDuck",

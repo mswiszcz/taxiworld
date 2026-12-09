@@ -29,7 +29,9 @@ import { WalletRepository } from "./wallet.ts";
 
 export type BuyResult = "bought" | "owned" | "poor";
 export type EquipTarget =
-  { car: CarId; slot: TuningSlot } | { car: CarId; part: PartSlot } | { kind: StyleKind };
+  | { car: CarId; slot: TuningSlot }
+  | { car: CarId; part: PartSlot }
+  | { car: CarId; kind: StyleKind };
 
 class BuyRejected extends Error {
   constructor(readonly result: Exclude<BuyResult, "bought">) {
@@ -74,7 +76,7 @@ export class LoadoutRepository implements LoadoutSource {
       this.progression.load(ownerId),
     ]);
     return {
-      loadout: { tuning: tuning[car], cosmetics: { ...cosmetics, ...parts[car] }, plate },
+      loadout: { tuning: tuning[car], cosmetics: { ...cosmetics[car], ...parts[car] }, plate },
       owned: new Set(owned),
       rep: progress.rep,
     };
@@ -146,11 +148,11 @@ export class LoadoutRepository implements LoadoutSource {
     );
   }
 
-  async equipCosmetic(ownerId: string, item: CosmeticId): Promise<void> {
+  async equipCosmetic(ownerId: string, car: CarId, item: CosmeticId): Promise<void> {
     await this.pool.query(
-      `INSERT INTO equipped_cosmetics (owner_id, kind, item) VALUES ($1, $2, $3)
-       ON CONFLICT (owner_id, kind) DO UPDATE SET item = EXCLUDED.item`,
-      [ownerId, COSMETICS[item].kind, item],
+      `INSERT INTO equipped_cosmetics (owner_id, car, kind, item) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (owner_id, car, kind) DO UPDATE SET item = EXCLUDED.item`,
+      [ownerId, car, COSMETICS[item].kind, item],
     );
   }
 
@@ -172,10 +174,10 @@ export class LoadoutRepository implements LoadoutSource {
 
   async unequip(ownerId: string, target: EquipTarget): Promise<void> {
     if ("kind" in target) {
-      await this.pool.query("DELETE FROM equipped_cosmetics WHERE owner_id = $1 AND kind = $2", [
-        ownerId,
-        target.kind,
-      ]);
+      await this.pool.query(
+        "DELETE FROM equipped_cosmetics WHERE owner_id = $1 AND car = $2 AND kind = $3",
+        [ownerId, target.car, target.kind],
+      );
       return;
     }
     if ("part" in target) {
@@ -207,8 +209,8 @@ export class LoadoutRepository implements LoadoutSource {
     );
     await client.query("DELETE FROM equipped_tuning WHERE owner_id = $1", [guestId]);
     await client.query(
-      `INSERT INTO equipped_cosmetics (owner_id, kind, item)
-       SELECT $2, kind, item FROM equipped_cosmetics WHERE owner_id = $1
+      `INSERT INTO equipped_cosmetics (owner_id, car, kind, item)
+       SELECT $2, car, kind, item FROM equipped_cosmetics WHERE owner_id = $1
        ON CONFLICT DO NOTHING`,
       [guestId, userId],
     );
@@ -249,15 +251,15 @@ export class LoadoutRepository implements LoadoutSource {
     return tuning;
   }
 
-  private async cosmetics(ownerId: string): Promise<StyleLoadout> {
-    const { rows } = await this.pool.query<{ kind: StyleKind; item: string }>(
-      "SELECT kind, item FROM equipped_cosmetics WHERE owner_id = $1",
+  private async cosmetics(ownerId: string): Promise<Record<CarId, StyleLoadout>> {
+    const { rows } = await this.pool.query<{ car: string; kind: StyleKind; item: string }>(
+      "SELECT car, kind, item FROM equipped_cosmetics WHERE owner_id = $1",
       [ownerId],
     );
-    const cosmetics: StyleLoadout = {};
+    const cosmetics = perCar<StyleLoadout>();
     for (const row of rows) {
       const cosmetic = cosmeticFor(row.kind, row.item);
-      if (cosmetic) cosmetics[row.kind] = cosmetic;
+      if (cosmetic && row.car in cosmetics) cosmetics[row.car as CarId][row.kind] = cosmetic;
     }
     return cosmetics;
   }

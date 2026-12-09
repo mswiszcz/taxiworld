@@ -34,7 +34,7 @@ const equipSchema = z.object({ item: itemSchema, car: z.enum(CAR_IDS).optional()
 const unequipSchema = z.union([
   z.strictObject({ slot: z.enum(TUNING_SLOTS), car: z.enum(CAR_IDS) }),
   z.strictObject({ part: z.enum(PART_SLOTS), car: z.enum(CAR_IDS) }),
-  z.strictObject({ kind: z.enum(STYLE_KINDS) }),
+  z.strictObject({ kind: z.enum(STYLE_KINDS), car: z.enum(CAR_IDS) }),
 ]);
 const plateSchema = z.object({ plate: z.string().max(16) });
 const personaBodySchema = z.object({ persona: personaSchema });
@@ -92,18 +92,18 @@ export function registerShopRoutes(
       return reply.code(400).send({ error: "Unknown item" });
     }
     const part = !isTuningPart(item) && isPartSlot(COSMETICS[item].kind);
-    if ((isTuningPart(item) || part) && !car) {
-      return reply.code(400).send({ error: "Choose a car for this part" });
+    if (!car) {
+      return reply.code(400).send({ error: "Choose a car for this item" });
     }
-    if (part && !fitsCar(item as CosmeticId, car!)) {
+    if (part && !fitsCar(item as CosmeticId, car)) {
       return reply.code(400).send({ error: "That part doesn't fit this car" });
     }
     if (shopPrice(item) > 0 && !(await loadouts.owns(ownerId, item))) {
       return reply.code(403).send({ error: "You don't own that" });
     }
-    if (isTuningPart(item)) await loadouts.equipTuning(ownerId, car!, item);
-    else if (part) await loadouts.equipPart(ownerId, car!, item);
-    else await loadouts.equipCosmetic(ownerId, item);
+    if (isTuningPart(item)) await loadouts.equipTuning(ownerId, car, item);
+    else if (part) await loadouts.equipPart(ownerId, car, item);
+    else await loadouts.equipCosmetic(ownerId, car, item);
     return loadouts.state(ownerId);
   });
 

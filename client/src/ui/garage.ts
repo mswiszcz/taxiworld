@@ -33,7 +33,7 @@ import {
 } from "../app/api.ts";
 import type { Session } from "../app/storage.ts";
 import type { CabPickerView } from "../game/cabPicker.ts";
-import { formatCoins, partDeltas } from "../game/garage.ts";
+import { formatCoins, partDeltas, shopCosmetics } from "../game/garage.ts";
 import type { GarageFocus } from "../game/garageFocus.ts";
 import {
   CATEGORIES,
@@ -168,7 +168,7 @@ const EMPTY_SHOP: ShopState = {
   balance: 0,
   owned: [],
   tuning: perCar(),
-  cosmetics: {},
+  cosmetics: perCar(),
   parts: perCar(),
   plate: null,
   persona: null,
@@ -671,12 +671,11 @@ export function garage(options: GarageOptions): Garage {
     }
     const part = isTuningPart(item) ? TUNING_PARTS[item] : undefined;
     const kind = part ? undefined : COSMETICS[item as CosmeticId].kind;
-    const perCarItem = part || (kind && isPartSlot(kind));
     if (request.verb === "buy") {
       void run(
         async () => {
           await buyItem(auth, item);
-          return equipItem(auth, item, perCarItem ? target : undefined);
+          return equipItem(auth, item, target);
         },
         `Bought & fitted ${name}.`,
         cue,
@@ -685,19 +684,14 @@ export function garage(options: GarageOptions): Garage {
       return;
     }
     if (request.verb === "equip") {
-      void run(
-        () => equipItem(auth, item, perCarItem ? target : undefined),
-        `${name} equipped.`,
-        cue,
-        "Fitted",
-      );
+      void run(() => equipItem(auth, item, target), `${name} equipped.`, cue, "Fitted");
       return;
     }
     const unequip = part
       ? () => unequipTuning(auth, part.slot, target)
       : kind && isPartSlot(kind)
         ? () => unequipPart(auth, kind, target)
-        : () => unequipCosmetic(auth, kind as StyleKind);
+        : () => unequipCosmetic(auth, kind as StyleKind, target);
     void run(unequip, `${name} taken off.`, cue, "Off");
   }
 
@@ -837,7 +831,7 @@ export function garage(options: GarageOptions): Garage {
     if (view.level === "cabs") return cabArt(tile.swatch ?? "#ffffff");
     if (chip?.type === "cosmetic" && chip.kind === "decalWrap" && tile.item) {
       const [design] = COSMETICS[tile.item as CosmeticId].value.split(":");
-      const colorId = view.tryOn?.decalColor ?? shop.cosmetics.decalColor;
+      const colorId = view.tryOn?.decalColor ?? shopCosmetics(shop, context().car).decalColor;
       const color = (colorId && COSMETICS[colorId]?.value) || "#f5f7fa";
       const cells = vinylAtlas.cells as Record<string, { col: number; row: number }>;
       const cell = design ? cells[design] : undefined;
