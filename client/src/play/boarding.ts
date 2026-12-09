@@ -6,7 +6,7 @@ import {
   type CabHeading,
   type RiderTransfer,
 } from "../game/riderMotion.ts";
-import { CUSTOMER_HEX } from "../render/models/people.ts";
+import { PASSENGER_HEX } from "../render/models/people.ts";
 import { Riders, riderIds } from "../render/passengers.ts";
 import type { Jumper as JumperPose } from "../render/worldView.ts";
 
@@ -60,7 +60,7 @@ export class Boarding {
     customer: CustomerView | undefined,
     time: number,
   ): void {
-    const tint = customer ? CUSTOMER_HEX[customer.color] : RIDER_TINT;
+    const tint = customer ? PASSENGER_HEX[customer.passenger] : RIDER_TINT;
     const passengers = riderIds(customerId, stops).map((id) => ({ customerId: id, tint }));
     this.riders.board(net, passengers);
     const cab = this.deps.cabPose(net);

@@ -1,7 +1,6 @@
 import { readFile } from "node:fs/promises";
 import {
   CUSTOMERS,
-  CUSTOMER_TIERS,
   DROPOFF_RADIUS,
   FARE_BASE,
   FARE_PER_METER,
@@ -422,9 +421,6 @@ describe("Simulation", () => {
         const [x, y] = landmarks[customer.destinationIndex]!.position;
         const distance = Math.hypot(x - customer.position[0], y - customer.position[1]);
         expect(distance).toBeGreaterThanOrEqual(CUSTOMERS.minFareDistance);
-        const total = customer.later.reduce((sum, leg) => sum + leg.distance, distance);
-        const tier = CUSTOMER_TIERS.find((t) => total <= t.maxDistance)!;
-        expect(customer.color).toBe(tier.color);
       }
     });
   });

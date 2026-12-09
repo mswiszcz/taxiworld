@@ -22,7 +22,7 @@ import {
   type MinimapMode,
 } from "../game/minimapMode.ts";
 import { FLAG_GLYPH, insideDisc, pinFlag, routeOnMap } from "../game/minimapRoute.ts";
-import { CUSTOMER_HEX } from "../render/models/people.ts";
+import { PASSENGER_HEX } from "../render/models/people.ts";
 
 const PIXELS_PER_METRE = 0.5;
 const FOLLOW_VIEWS: Partial<Record<MinimapMode, { metres: number; size: number }>> = {
@@ -282,7 +282,7 @@ export class Minimap {
       this.dot(
         point,
         5 * depthScale(frame, [customer.x, customer.y]),
-        CUSTOMER_HEX[customer.color],
+        PASSENGER_HEX[customer.passenger],
         true,
         customer.surge ? GOLD : INK,
       );

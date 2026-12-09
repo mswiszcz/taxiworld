@@ -36,16 +36,6 @@ export const FARE_PER_METER = 0.02;
 export const TIME_BONUS = { speedy: 12, normal: 6, slow: 2 } as const;
 export type FareRating = keyof typeof TIME_BONUS;
 
-export const CUSTOMER_TIERS = [
-  { color: "red", maxDistance: 400 },
-  { color: "orange", maxDistance: 700 },
-  { color: "yellow", maxDistance: 1000 },
-  { color: "lime", maxDistance: 1400 },
-  { color: "green", maxDistance: Infinity },
-] as const;
-export type CustomerColor = (typeof CUSTOMER_TIERS)[number]["color"];
-export const CUSTOMER_COLORS: readonly CustomerColor[] = CUSTOMER_TIERS.map((tier) => tier.color);
-
 export const CUSTOMERS = {
   base: 12,
   perCab: 0.6,

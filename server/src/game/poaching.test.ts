@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import { buildTestCity, regularCustomers } from "../test/fixtures.ts";
 import { carrying, join, ofKind, park, run, setup } from "../test/simulation.ts";
 import type { Cab } from "./cab.ts";
-import { tierColor, type Leg } from "./customers.ts";
+import type { Leg } from "./customers.ts";
 import type { Simulation } from "./simulation.ts";
 
 function ram(sim: Simulation, attacker: Cab, victim: Cab, speed: number): GameEvent[] {
@@ -312,7 +312,6 @@ describe("poaching", () => {
       expect(released).toMatchObject({
         passenger: "group",
         later: [leg],
-        color: tierColor(fare.distance + 600),
       });
     });
   });

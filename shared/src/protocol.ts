@@ -1,12 +1,10 @@
 import { z } from "zod";
 import {
   CAB_TIERS,
-  CUSTOMER_COLORS,
   MAX_MESSAGE_BYTES,
   PUBLIC_CITIES,
   type CabTier,
   type CityId,
-  type CustomerColor,
   type FareRating,
   type ItemId,
   type LicenceGrade,
@@ -200,7 +198,6 @@ export interface CustomerView {
   id: number;
   x: number;
   y: number;
-  color: CustomerColor;
   destination: number;
   passenger: PassengerKind;
   stops: number;
@@ -323,21 +320,12 @@ const TRAFFIC_KNOCKED = 1;
 const TRAFFIC_DECK = 2;
 const CUSTOMER_SURGE = 1;
 export type CustomerTuple =
-  | [id: number, x: number, y: number, color: number, destination: number]
+  | [id: number, x: number, y: number, destination: number]
+  | [id: number, x: number, y: number, destination: number, passenger: number, stops: number]
   | [
       id: number,
       x: number,
       y: number,
-      color: number,
-      destination: number,
-      passenger: number,
-      stops: number,
-    ]
-  | [
-      id: number,
-      x: number,
-      y: number,
-      color: number,
       destination: number,
       passenger: number,
       stops: number,
@@ -449,16 +437,15 @@ export function encodeTraffic(car: TrafficView): TrafficTuple {
 }
 
 export function encodeCustomer(customer: CustomerView): CustomerTuple {
-  const base: [number, number, number, number, number] = [
+  const base: [number, number, number, number] = [
     customer.id,
     cm(customer.x),
     cm(customer.y),
-    CUSTOMER_COLORS.indexOf(customer.color),
     customer.destination,
   ];
   const flags = customer.surge ? CUSTOMER_SURGE : 0;
   if (flags === 0 && customer.passenger === "regular" && customer.stops === 1) return base;
-  const withKind: [number, number, number, number, number, number, number] = [
+  const withKind: [number, number, number, number, number, number] = [
     ...base,
     PASSENGER_KINDS.indexOf(customer.passenger),
     customer.stops,
@@ -533,11 +520,10 @@ export function decodeSnapshot(message: SnapshotMessage): Snapshot {
       knocked: (flags & TRAFFIC_KNOCKED) !== 0,
       deck: (flags & TRAFFIC_DECK) !== 0,
     })),
-    customers: message.u.map(([id, x, y, color, destination, passenger, stops, flags = 0]) => ({
+    customers: message.u.map(([id, x, y, destination, passenger, stops, flags = 0]) => ({
       id,
       x,
       y,
-      color: CUSTOMER_COLORS[color] ?? "red",
       destination,
       passenger: PASSENGER_KINDS[passenger ?? 0] ?? "regular",
       stops: stops ?? 1,

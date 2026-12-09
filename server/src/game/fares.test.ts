@@ -10,7 +10,7 @@ import {
 } from "@taxiworld/shared";
 import { describe, expect, it, vi } from "vitest";
 import type { Fare } from "./cab.ts";
-import { tierColor, type Customer, type Leg } from "./customers.ts";
+import type { Customer, Leg } from "./customers.ts";
 import { fareTip, nextLeg, openFare, roundCents, scare, settle, sight } from "./fares.ts";
 
 const landmarks: Landmark[] = [
@@ -33,7 +33,6 @@ function customer(passenger: PassengerKind, overrides: Partial<Customer> = {}): 
     destination: landmarks[0]!,
     destinationIndex: 0,
     distance: 500,
-    color: tierColor(500),
     reservedFor: null,
     reservedUntil: 0,
     expiresAt: Infinity,

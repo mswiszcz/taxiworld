@@ -12,7 +12,6 @@ import {
   type Vec2,
 } from "@taxiworld/shared";
 import type { CabProfile } from "../game/cab.ts";
-import { tierColor } from "../game/customers.ts";
 import { createCityRuntime, type CityRuntime, type Simulation } from "../game/simulation.ts";
 
 const SQUARE = 400;
@@ -174,7 +173,6 @@ export function regularCustomers(sim: Simulation): void {
     Object.assign(customer, {
       passenger: "regular",
       later: [],
-      color: tierColor(customer.distance),
     });
   }
 }

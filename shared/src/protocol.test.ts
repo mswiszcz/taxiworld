@@ -46,8 +46,8 @@ function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
       { id: 11, x: 9, y: 1, heading: 0, lift: 0.5, knocked: true, deck: true },
     ],
     customers: [
-      { id: 9, x: 100, y: 200, color: "lime", destination: 4, passenger: "regular", stops: 1 },
-      { id: 10, x: 1, y: 2, color: "red", destination: 0, passenger: "group", stops: 3 },
+      { id: 9, x: 100, y: 200, destination: 4, passenger: "regular", stops: 1 },
+      { id: 10, x: 1, y: 2, destination: 0, passenger: "group", stops: 3 },
     ],
     parcels: [{ id: 2, x: -4, y: 8.5 }],
     slicks: [{ id: 1, x: 3, y: 4, remaining: 12.5 }],
@@ -144,16 +144,14 @@ describe("snapshot encoding", () => {
     ]);
   });
 
-  it("encodes a regular one-stop customer as five elements", () => {
+  it("encodes a regular one-stop customer as four elements", () => {
     const customer = snapshot().customers[0]!;
-    expect(encodeSnapshot(snapshot({ customers: [customer] })).u[0]).toEqual([9, 100, 200, 3, 4]);
+    expect(encodeSnapshot(snapshot({ customers: [customer] })).u[0]).toEqual([9, 100, 200, 4]);
   });
 
   it("round-trips a regular one-stop customer", () => {
     const original = snapshot({
-      customers: [
-        { id: 1, x: 5, y: 6, color: "red", destination: 2, passenger: "regular", stops: 1 },
-      ],
+      customers: [{ id: 1, x: 5, y: 6, destination: 2, passenger: "regular", stops: 1 }],
     });
     expect(decodeSnapshot(encodeSnapshot(original)).customers).toEqual(original.customers);
   });
@@ -163,12 +161,11 @@ describe("snapshot encoding", () => {
       id: 1,
       x: 5,
       y: 6,
-      color: "orange" as const,
       destination: 2,
       passenger: "group" as const,
       stops: 3,
     };
-    expect(encodeCustomer(group)).toHaveLength(7);
+    expect(encodeCustomer(group)).toHaveLength(6);
     expect(decodeSnapshot(encodeSnapshot(snapshot({ customers: [group] }))).customers).toEqual([
       group,
     ]);
@@ -176,13 +173,13 @@ describe("snapshot encoding", () => {
 
   it("decodes an unknown passenger index as regular", () => {
     const wire = JSON.parse(JSON.stringify(encodeSnapshot(snapshot())));
-    wire.u = [[1, 5, 6, 0, 2, 99, 2]];
+    wire.u = [[1, 5, 6, 2, 99, 2]];
     expect(decodeSnapshot(wire).customers[0]).toMatchObject({ passenger: "regular", stops: 2 });
   });
 
   it("decodes a missing passenger index as regular with one stop", () => {
     const wire = JSON.parse(JSON.stringify(encodeSnapshot(snapshot())));
-    wire.u = [[1, 5, 6, 0, 2]];
+    wire.u = [[1, 5, 6, 2]];
     expect(decodeSnapshot(wire).customers[0]).toMatchObject({ passenger: "regular", stops: 1 });
   });
 
@@ -201,7 +198,6 @@ describe("snapshot encoding", () => {
       id: 42,
       x: 10,
       y: 20,
-      color: "yellow" as const,
       destination: 1,
       passenger: "regular" as const,
       stops: 1,

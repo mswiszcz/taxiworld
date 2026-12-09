@@ -48,7 +48,6 @@ describe("lessonPeople", () => {
   it("gives each fare its own look", () => {
     const customers = [0, 2, 4].map((step) => lessonPeople(atStep(step)).waiting!);
     expect(new Set(customers.map((customer) => customer.id)).size).toBe(3);
-    expect(new Set(customers.map((customer) => customer.color)).size).toBe(3);
   });
 
   it("gives the same customer every run", () => {

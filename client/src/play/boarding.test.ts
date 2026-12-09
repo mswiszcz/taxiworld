@@ -8,7 +8,6 @@ const customer: CustomerView = {
   id: 2,
   x: 4,
   y: 3,
-  color: "lime",
   destination: 0,
   passenger: "regular",
   stops: 1,

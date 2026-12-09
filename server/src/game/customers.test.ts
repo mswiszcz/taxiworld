@@ -13,7 +13,6 @@ import {
   CustomerPool,
   customerTarget,
   inSight,
-  tierColor,
   type Customer,
   type Release,
   type Watcher,
@@ -441,13 +440,6 @@ describe("passenger kinds", () => {
         });
       }
     });
-
-    it("colours by the whole trip", () => {
-      for (const group of groups) {
-        const total = group.later.reduce((sum, leg) => sum + leg.distance, group.distance);
-        expect(group.color).toBe(tierColor(total));
-      }
-    });
   });
 
   describe("without a later leg in reach", () => {
@@ -475,11 +467,11 @@ describe("passenger kinds", () => {
   });
 
   describe("when released", () => {
-    it("keeps kind, legs and trip colour", () => {
+    it("keeps kind and legs", () => {
       const customers = gridPool();
       const later = [{ destination: grid.landmarks[0]!, destinationIndex: 0, distance: 600 }];
       const released = customers.release({ ...releaseAt([0, 0]), passenger: "group", later });
-      expect(released).toMatchObject({ passenger: "group", later, color: tierColor(1100) });
+      expect(released).toMatchObject({ passenger: "group", later });
       expect(customers.view(released)).toMatchObject({ passenger: "group", stops: 2 });
     });
   });

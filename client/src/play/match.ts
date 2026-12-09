@@ -106,7 +106,7 @@ import { toScene } from "../render/coords.ts";
 import { Fauna } from "../render/fauna/fauna.ts";
 import { DestinationBeacon, GuideArrow, PickupRing } from "../render/markers.ts";
 import { cabSize } from "../render/models/car.ts";
-import { CUSTOMER_HEX } from "../render/models/people.ts";
+import { PASSENGER_HEX } from "../render/models/people.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
 import { Stage } from "../render/stage.ts";
 import { BoostTint } from "../ui/boostTint.ts";
@@ -781,7 +781,7 @@ export class Match {
     if (!mine) return;
     switch (event.kind) {
       case "pickup":
-        this.passengerColor = this.customerColor(event.customerId);
+        this.passengerColor = PASSENGER_HEX[event.passenger];
         this.passengerName = nameFromSeed(event.customerId);
         this.announcePickup(event);
         this.effectAtCab((x, y, z) => this.scene?.effects.pickupBurst(x, y, z));
@@ -1152,11 +1152,6 @@ export class Match {
     const cab = this.predictor?.state;
     const [x, y] = at ?? [cab?.x ?? 0, cab?.y ?? 0];
     return { x, y, z: this.scene ? this.drawnHeight(x, y) : (cab?.z ?? 0) };
-  }
-
-  private customerColor(id: number): string | undefined {
-    const customer = this.snapshot?.customers.find((candidate) => candidate.id === id);
-    return customer && CUSTOMER_HEX[customer.color];
   }
 
   private effectAtCab(effect: (x: number, y: number, z: number) => void): void {

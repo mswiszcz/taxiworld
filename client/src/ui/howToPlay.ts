@@ -1,6 +1,5 @@
 import {
   CAB_TIERS,
-  CUSTOMER_COLORS,
   DEEP_WATER_M2,
   FARE_BASE,
   FARE_PER_METER,
@@ -58,7 +57,7 @@ export function howToPlay(): HTMLElement {
     ),
     section(
       "Find a fare",
-      `Customers wait at the kerb. Their colour shows the ride: ${CUSTOMER_COLORS[0]} is short, ${CUSTOMER_COLORS.at(-1)!} is long and pays more.`,
+      "Customers wait at the kerb. Their colour and badge show their passenger type.",
       "Chevrons on the road and the minimap lead you to the nearest one.",
       key(
         "Want an arrow above your cab too? Press G or switch it on in Settings.",
@@ -67,7 +66,7 @@ export function howToPlay(): HTMLElement {
     ),
     section(
       "Passengers",
-      "A badge above a customer shows what kind of passenger they are.",
+      "A badge above a customer shows what kind of passenger they are, and their colour matches that kind.",
       ...PASSENGER_KINDS.filter((kind) => kind !== "regular").map((kind) => {
         const { label, pitch } = PASSENGERS[kind];
         return `${label}: ${pitch.replace(/\.$/, "")}.`;

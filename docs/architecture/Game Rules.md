@@ -77,8 +77,7 @@ Once a second (`CustomerPool.refresh`), in this order:
 
 Nobody is reserved for a cab. Ignored people disappear behind or beside the cab and new ones appear elsewhere along the roads around it, so the set keeps changing while the cab drives empty.
 
-- Destination: a random landmark that has a drop-off point (see [[#Drop-off point]]) whose drop-off point is ≥ 150 m (`CUSTOMERS.minFareDistance`) from the stop in a straight line. That straight-line `distance`, stop to drop-off point, sets the colour and the pay. Landmarks without a drop-off point are never destinations.
-- Colour = first `CUSTOMER_TIERS` entry whose `maxDistance` ≥ that distance: red ≤ 400, orange ≤ 700, yellow ≤ 1000, lime ≤ 1400, green beyond. A group's colour is its whole trip ([[#Passenger types]]).
+- Destination: a random landmark that has a drop-off point (see [[#Drop-off point]]) whose drop-off point is ≥ 150 m (`CUSTOMERS.minFareDistance`) from the stop in a straight line. That straight-line `distance`, stop to drop-off point, sets the pay. Landmarks without a drop-off point are never destinations.
 
 ## Passenger types
 
@@ -94,7 +93,7 @@ Every customer has a kind, `PassengerKind` in `shared/src/passengers.ts`. The ro
 | `tourist`               | Tourist       | 8       | 1.6          | 1            | 1           |
 | `vip`                   | VIP           | 6       | 1            | 2            | 1           |
 
-`share` is a weight; the seven weights add up to 100. Each kind's `pitch` string is shown on pickup, in the fare readout and in How to play.
+`share` is a weight; the seven weights add up to 100. Each kind's `pitch` string is shown on pickup, in the fare readout and in How to play. A customer's colour on the client reflects their `PassengerKind` (`PASSENGER_HEX[passenger]` in `client/src/render/models/people.ts`), as does their badge.
 
 ### Roll
 
@@ -107,7 +106,7 @@ Every customer has a kind, `PassengerKind` in `shared/src/passengers.ts`. The ro
 - A group with no later leg becomes `regular`.
 - `stops` sent to clients = 1 + the number of later legs.
 - A group is that many people: `stops` riders wait at the kerb and get in, and one gets out at each drop-off ([[Vehicles and Characters#Passenger]]). Purely visual: the fare is still one customer.
-- The colour is the tier of the straight-line total of all legs (`tripColor`). Each leg is paid on its own straight-line distance.
+- Each leg is paid on its own straight-line distance.
 
 ### Pickup
 
@@ -200,7 +199,7 @@ Calibration (2026-11-30): a bot in the Soho Hopper drove 386 seeded fares across
 
 No fare gets less time than the old straight-line timer `12 + distance / 8`: a route is never shorter than the straight line, and 1.10 / 8.8 = 1 / 8 and 1.10 × 11 ≥ 12. Over the sample, new/old is 1.005 / 1.12 / 1.32 / 1.85 / 3.77 (p0 / p10 / p50 / p90 / max).
 
-The fare timer runs alongside the shift clock; at 0: `fareFailed`, the customer is gone and its tips are lost. A poached passenger keeps their `fareTime` and remaining time; the clock is frozen while they wait. Pay and the customer colour use the straight-line `distance` from the stop to the drop-off point (see [[#Customers]] and [[#Dropoff]]).
+The fare timer runs alongside the shift clock; at 0: `fareFailed`, the customer is gone and its tips are lost. A poached passenger keeps their `fareTime` and remaining time; the clock is frozen while they wait. Pay uses the straight-line `distance` from the stop to the drop-off point (see [[#Customers]] and [[#Dropoff]]).
 
 At pickup, the time above is multiplied by the passenger kind's `timeFactor` ([[#Passenger types]]).
 

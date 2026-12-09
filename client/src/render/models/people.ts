@@ -10,17 +10,19 @@ import {
   type Material,
   type Object3D,
 } from "three";
-import { HAIR_COLORS, SKIN_TONES, mulberry32, type CustomerColor } from "@taxiworld/shared";
+import { HAIR_COLORS, SKIN_TONES, mulberry32, type PassengerKind } from "@taxiworld/shared";
 import type { ZoneColours } from "../instanceLayer.ts";
 import { RIG_BONES } from "./crowdRig.ts";
 import { CROWD_FIGURES, modelNode } from "./library.ts";
 
-export const CUSTOMER_HEX: Record<CustomerColor, string> = {
-  red: "#ff3b30",
-  orange: "#ff9500",
-  yellow: "#ffd60a",
-  lime: "#a3e635",
-  green: "#22c55e",
+export const PASSENGER_HEX: Record<PassengerKind, string> = {
+  regular: "#22c55e",
+  impatient: "#ff3b30",
+  thrill: "#ff7a1a",
+  nervous: "#38bdf8",
+  group: "#a855f7",
+  tourist: "#14b8a6",
+  vip: "#ffd60a",
 };
 
 export const TOP_HEX = [

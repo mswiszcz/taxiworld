@@ -1,12 +1,10 @@
 import {
   CUSTOMERS,
-  CUSTOMER_TIERS,
   GROUP,
   INTEREST_RADIUS,
   SURGE,
   pickPassenger,
   type CityData,
-  type CustomerColor,
   type CustomerView,
   type Landmark,
   type PassengerKind,
@@ -32,7 +30,6 @@ export interface Customer {
   destination: Landmark;
   destinationIndex: number;
   distance: number;
-  color: CustomerColor;
   reservedFor: number | null;
   reservedUntil: number;
   expiresAt: number;
@@ -86,14 +83,6 @@ export function reservedForOther(customer: Customer, net: number, now: number): 
   return (
     customer.reservedFor !== null && customer.reservedFor !== net && now < customer.reservedUntil
   );
-}
-
-export function tierColor(distance: number): CustomerColor {
-  return CUSTOMER_TIERS.find((tier) => distance <= tier.maxDistance)!.color;
-}
-
-function tripColor(distance: number, later: readonly Leg[]): CustomerColor {
-  return tierColor(later.reduce((total, leg) => total + leg.distance, distance));
 }
 
 export function customerTarget(cabs: number): number {
@@ -261,7 +250,6 @@ export class CustomerPool {
       destination: release.destination,
       destinationIndex: release.destinationIndex,
       distance: release.distance,
-      color: tripColor(release.distance, release.later),
       reservedFor: release.reservedFor,
       reservedUntil: release.reservedUntil,
       expiresAt: Infinity,
@@ -279,7 +267,6 @@ export class CustomerPool {
       id: customer.id,
       x: customer.position[0],
       y: customer.position[1],
-      color: customer.color,
       destination: customer.destinationIndex,
       passenger: customer.passenger,
       stops: 1 + customer.later.length,
@@ -433,7 +420,6 @@ export class CustomerPool {
       destination: landmark,
       destinationIndex: index,
       distance: fareDistance,
-      color: tripColor(fareDistance, later),
       reservedFor: null,
       reservedUntil: 0,
       expiresAt: now + lifetime,

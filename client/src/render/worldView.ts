@@ -103,7 +103,7 @@ import {
   reflectSky,
   withBakedAo,
 } from "./models/parts.ts";
-import { CUSTOMER_HEX, customerRingGeometry } from "./models/people.ts";
+import { PASSENGER_HEX, customerRingGeometry } from "./models/people.ts";
 import { customerMarkerGeometry, customerMarkerMaterial, facingYaw } from "./models/peoplePin.ts";
 import { createTintMaterial } from "./models/tint.ts";
 import { ShutZones } from "./eventLayout.ts";
@@ -968,7 +968,7 @@ export class WorldView {
       if (frame.hiddenCustomers.has(waiting.id)) continue;
       const spots = this.kerbSpots(waiting);
       const [kerbX, kerbY] = spots[0]!;
-      const tint = CUSTOMER_HEX[waiting.color];
+      const tint = PASSENGER_HEX[waiting.passenger];
       const bob = Math.sin(frame.time * 3 + kerbX) * 0.25;
       const still = cab ?? { x: kerbX, y: kerbY, vx: 0, vy: 0, heading: 0 };
       this.customerReactions.react(

@@ -244,7 +244,7 @@ A lesson breaks the same things as public play, through the same code:
 
 ### People in Three Fares
 
-`lessonPeople(run)` (`game/lessonPeople.ts`) decides who is waiting and who is riding from the run's `step`. At an even step, fare `step / 2`'s customer waits at its pickup. At an odd step, that customer rides. After the last drop-off, and in the other two lessons, nobody is shown. Fare `i`'s customer has id `i` and colour `CUSTOMER_COLORS[2i mod 5]`, so each fare looks different and the same on every run.
+`lessonPeople(run)` (`game/lessonPeople.ts`) decides who is waiting and who is riding from the run's `step`. At an even step, fare `step / 2`'s customer waits at its pickup. At an odd step, that customer rides. After the last drop-off, and in the other two lessons, nobody is shown. Fare `i`'s customer has id `i`, the same on every run.
 
 - The waiting customer goes to `WorldView.update` as the only customer, so it stands at its kerb point, hails, waves and dodges the cab as in public play. `Chatter` shows its hail bubble.
 - After each lesson event, `SchoolRun.recast` compares the people before and after. A new rider boards through `Boarding.board` (jump from the kerb, door swing) and says its board line, named with `nameFromSeed`. A rider who left alights through `Boarding.alight` and says a thanks line, and the crowd cheers. Both punch the camera through `CameraMoments`. The last drop-off ends the run with the `finished` event, and the rider still gets out.

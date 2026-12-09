@@ -1,4 +1,4 @@
-import { CUSTOMER_COLORS, type CustomerView, type LessonRun } from "@taxiworld/shared";
+import type { CustomerView, LessonRun } from "@taxiworld/shared";
 
 export interface LessonPeople {
   waiting: CustomerView | undefined;
@@ -12,7 +12,6 @@ function lessonCustomer(index: number, [x, y]: readonly [number, number]): Custo
     id: index,
     x,
     y,
-    color: CUSTOMER_COLORS[(index * 2) % CUSTOMER_COLORS.length]!,
     destination: 0,
     passenger: "regular",
     stops: 1,

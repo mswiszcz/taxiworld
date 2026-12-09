@@ -28,7 +28,7 @@ import {
 } from "./navigation.ts";
 
 function customer(id: number, x: number, y: number): CustomerView {
-  return { id, x, y, color: "red", destination: 0, passenger: "regular", stops: 1 };
+  return { id, x, y, destination: 0, passenger: "regular", stops: 1 };
 }
 
 const eye: Landmark = { id: "eye", name: "London Eye", position: [0, 500] };
