@@ -16,6 +16,7 @@ export interface BakedModel {
   atlas?: BufferGeometry | undefined;
   atlasGlow?: BufferGeometry | undefined;
   glass?: BufferGeometry | undefined;
+  water?: BufferGeometry | undefined;
 }
 
 const GLOW_THRESHOLD = 0.05;
@@ -36,11 +37,12 @@ export interface BakeOptions {
   surfaceOf?: (material: string) => number;
   atlasOf?: (material: string) => "solid" | "glow" | undefined;
   glassOf?: (material: string) => boolean;
+  waterOf?: (material: string) => boolean;
 }
 
 export function bakeModel(
   root: Object3D,
-  { local = false, glowSplit = true, surfaceOf, atlasOf, glassOf }: BakeOptions = {},
+  { local = false, glowSplit = true, surfaceOf, atlasOf, glassOf, waterOf }: BakeOptions = {},
 ): BakedModel {
   const source = local ? root.clone() : root;
   if (local) {
@@ -55,6 +57,7 @@ export function bakeModel(
   const atlasParts: BufferGeometry[] = [];
   const atlasGlowParts: BufferGeometry[] = [];
   const glassParts: BufferGeometry[] = [];
+  const waterParts: BufferGeometry[] = [];
   const color = new Color();
   source.traverse((object) => {
     if (!(object instanceof Mesh)) return;
@@ -90,6 +93,19 @@ export function bakeModel(
       glassParts.push(geometry);
       return;
     }
+    if (waterOf?.(material.name)) {
+      const count = geometry.getAttribute("position").count;
+      const uv = geometry.getAttribute("uv");
+      const shore = new Float32Array(count * 2);
+      for (let i = 0; i < count; i++) {
+        shore[i * 2] = uv ? uv.getX(i) : 0.15;
+        shore[i * 2 + 1] = 0.5;
+      }
+      geometry.deleteAttribute("uv");
+      geometry.setAttribute("shore", new BufferAttribute(shore, 2));
+      waterParts.push(geometry);
+      return;
+    }
     const lit = glowSplit && glowing(material);
     if (surfaceOf && !lit) geometry.deleteAttribute("uv");
     color.copy(material.color);
@@ -112,6 +128,9 @@ export function bakeModel(
   }
   if (glassOf) {
     result.glass = merge(glassParts);
+  }
+  if (waterOf) {
+    result.water = merge(waterParts);
   }
   return result;
 }

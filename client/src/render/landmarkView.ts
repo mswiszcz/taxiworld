@@ -1,11 +1,15 @@
 import {
+  ClampToEdgeWrapping,
+  DataTexture,
   Group,
   InstancedMesh,
+  LinearFilter,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
   Quaternion,
+  RedFormat,
   Vector3,
   type BufferGeometry,
   type Material,
@@ -25,7 +29,7 @@ import { fountainWaterMaterial, type FountainWater } from "./fountainWater.ts";
 import { fountainSpots, riverFront, roofline, type LandmarkPlan } from "./landmarks.ts";
 import { dressLandmark, landmarkSurface } from "./landmarkSurface.ts";
 import { bakeModel, type BakedModel } from "./modelBake.ts";
-import { waterNoiseTexture } from "./toonWater.ts";
+import { toonWaterMaterial, waterNoiseTexture, type ToonWater } from "./toonWater.ts";
 
 const EYE = "london_eye";
 const EYE_CAPSULES = 32;
@@ -50,11 +54,30 @@ function landmarkGlassOf(material: string): boolean {
   return material === "lm_black_glass";
 }
 
+function landmarkWaterOf(material: string): boolean {
+  return material === "lm_water";
+}
+
+function basinShoreTexture(): DataTexture {
+  const size = 64;
+  const data = new Uint8Array(size);
+  for (let i = 0; i < size; i++) data[i] = Math.round((i / (size - 1)) * 255);
+  const texture = new DataTexture(data, size, 1, RedFormat);
+  texture.magFilter = LinearFilter;
+  texture.minFilter = LinearFilter;
+  texture.wrapS = ClampToEdgeWrapping;
+  texture.wrapT = ClampToEdgeWrapping;
+  texture.unpackAlignment = 1;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 function dressed(model: Object3D): BakedModel {
   const baked = bakeModel(model, {
     surfaceOf: landmarkSurface,
     atlasOf: landmarkAtlasOf,
     glassOf: landmarkGlassOf,
+    waterOf: landmarkWaterOf,
   });
   if (baked.solid) dressLandmark(baked.solid);
   return baked;
@@ -95,6 +118,7 @@ interface BuiltLandmarks {
   atlas: BufferGeometry | undefined;
   atlasGlow: BufferGeometry | undefined;
   glass: BufferGeometry | undefined;
+  water: BufferGeometry | undefined;
   fountainWater: BufferGeometry | undefined;
   fountainPlacements: readonly FountainPlacement[];
   eye: CachedEye | undefined;
@@ -145,6 +169,7 @@ function buildLandmarks(
   const atlasParts: BufferGeometry[] = [];
   const atlasGlowParts: BufferGeometry[] = [];
   const glassParts: BufferGeometry[] = [];
+  const waterParts: BufferGeometry[] = [];
   const fountainWaterParts: BufferGeometry[] = [];
   const fountainPlacements: FountainPlacement[] = [];
   const cache = new Map<string, BakedModel>();
@@ -169,6 +194,7 @@ function buildLandmarks(
     if (baked.atlas) atlasParts.push(placed(baked.atlas, x, base, y, heading, scale));
     if (baked.atlasGlow) atlasGlowParts.push(placed(baked.atlasGlow, x, base, y, heading, scale));
     if (baked.glass) glassParts.push(placed(baked.glass, x, base, y, heading, scale));
+    if (baked.water) waterParts.push(placed(baked.water, x, base, y, heading, scale));
   };
 
   let eye: CachedEye | undefined;
@@ -240,6 +266,7 @@ function buildLandmarks(
     baked.atlas?.dispose();
     baked.atlasGlow?.dispose();
     baked.glass?.dispose();
+    baked.water?.dispose();
   }
 
   const mergeParts = (parts: BufferGeometry[]): BufferGeometry | undefined => {
@@ -257,6 +284,7 @@ function buildLandmarks(
     atlas: mergeParts(atlasParts),
     atlasGlow: mergeParts(atlasGlowParts),
     glass: mergeParts(glassParts),
+    water: mergeParts(waterParts),
     fountainWater: mergeParts(fountainWaterParts),
     fountainPlacements,
     eye,
@@ -289,6 +317,7 @@ export class LandmarkView {
   private readonly owned: (BufferGeometry | Material | { dispose(): void })[] = [];
   private wheel: Object3D | undefined;
   private pods: InstancedMesh | undefined;
+  private basinWater: ToonWater | undefined;
   private fountainWater: FountainWater | undefined;
   private fountainSpray: FountainSpray | undefined;
   private readonly hub = new Vector3();
@@ -384,6 +413,16 @@ export class LandmarkView {
       this.owned.push(glassMaterial);
       if (ownsGeometries) this.owned.push(built.glass);
     }
+    if (built.water) {
+      const noise = waterNoiseTexture();
+      const ramp = basinShoreTexture();
+      this.basinWater = toonWaterMaterial(noise, ramp);
+      const mesh = new Mesh(built.water, this.basinWater.material);
+      mesh.matrixAutoUpdate = false;
+      this.root.add(mesh);
+      this.owned.push(noise, ramp, this.basinWater.material);
+      if (ownsGeometries) this.owned.push(built.water);
+    }
     if (built.glow) {
       const glowMaterial = new MeshBasicMaterial({ vertexColors: true });
       const mesh = new Mesh(built.glow, glowMaterial);
@@ -413,6 +452,7 @@ export class LandmarkView {
   }
 
   animate(time: number): void {
+    this.basinWater?.update(time);
     this.fountainWater?.update(time);
     this.fountainSpray?.update(time);
     if (!this.wheel || !this.pods) return;

@@ -129,5 +129,18 @@ describe("bakeModel surfaces", () => {
       expect(baked.glass?.getAttribute("position").count).toBe(36);
       expect(baked.glass?.getAttribute("uv")).toBeUndefined();
     });
+
+    it("routes waterOf meshes into baked.water with radial shore ramp", () => {
+      const root = new Group().add(named("stone"), named("lm_water"));
+      const baked = bakeModel(root, {
+        surfaceOf: () => 0,
+        waterOf: (name) => name === "lm_water",
+      });
+      expect(baked.solid?.getAttribute("position").count).toBe(36);
+      expect(baked.water?.getAttribute("position").count).toBe(36);
+      expect(baked.water?.getAttribute("shore").itemSize).toBe(2);
+      expect(baked.water?.getAttribute("shore").count).toBe(36);
+      expect(baked.water?.getAttribute("uv")).toBeUndefined();
+    });
   });
 });

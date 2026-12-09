@@ -137,9 +137,9 @@ function billboardPlan(
   groundAt: GroundHeight,
 ): Matrix4[] {
   const frame = AD_FRAMES.billboard;
-  const panelDepth = 0.3;
-  const panelCentre = -0.2;
-  const legTop = ground + face.elevation + face.height;
+  const panelDepth = 0.54;
+  const panelCentre = -frame.setback;
+  const legTop = ground + face.elevation;
   for (const along of frame.legs) {
     const [x, y] = offset(position, heading, -frame.setback, along);
     const legGround = groundAt(x, y);
@@ -164,9 +164,10 @@ function billboardPlan(
       new Vector3(face.width + 0.4, face.height + 0.4, panelDepth),
     ),
   });
+  const front = panelCentre + panelDepth / 2 + 0.01;
   const back = panelCentre - panelDepth / 2 - 0.01;
   return [
-    place(offset(position, heading, 0.01, 0), panelY, heading, UNIT),
+    place(offset(position, heading, front, 0), panelY, heading, UNIT),
     place(offset(position, heading, back, 0), panelY, heading + Math.PI, UNIT),
   ];
 }
@@ -178,7 +179,7 @@ function postPlan(
   frames: Frames,
 ): Matrix4[] {
   const frame = AD_FRAMES.post;
-  const poleHeight = face.elevation + face.height + 0.2;
+  const poleHeight = face.elevation;
   frames.poles.push({
     slotId,
     matrix: place(

@@ -211,7 +211,7 @@ describe("AdView", () => {
   });
 
   describe("with a sloped street under a billboard", () => {
-    it("runs each leg from its ground to the top", () => {
+    it("runs each leg from its ground to the frame bottom", () => {
       const slope: GroundHeight = (_x, y) => y * 0.1;
       const view = new AdView([slots[0]!], slope, { wallMounts, loader: okLoad });
       const legs = view.group.getObjectByName("legs");
@@ -229,7 +229,23 @@ describe("AdView", () => {
       const bottoms = spans.map((span) => span.bottom).sort((a, b) => a - b);
       expect(bottoms[0]).toBeCloseTo(-0.45);
       expect(bottoms[1]).toBeCloseTo(0.45);
-      for (const span of spans) expect(span.top).toBeCloseTo(8);
+      for (const span of spans) expect(span.top).toBeCloseTo(5);
+    });
+
+    it("keeps billboard legs and post poles at or below the bottom of their ad faces", () => {
+      const view = new AdView(slots.slice(0, 2), flat, { wallMounts, loader: okLoad });
+      const topOf = (name: string) => {
+        const mesh = view.group.getObjectByName(name) as InstancedMesh;
+        const matrix = new Matrix4();
+        const position = new Vector3();
+        const rotation = new Quaternion();
+        const scale = new Vector3();
+        mesh.getMatrixAt(0, matrix);
+        matrix.decompose(position, rotation, scale);
+        return position.y + scale.y / 2;
+      };
+      expect(topOf("legs")).toBeCloseTo(5, 5);
+      expect(topOf("poles")).toBeCloseTo(0.6, 5);
     });
   });
 

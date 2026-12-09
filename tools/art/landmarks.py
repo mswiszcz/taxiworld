@@ -56,6 +56,7 @@ PALETTE = {
     "white": "#F5F7FA",
     "light_glass": "#BFE6FF",
     "eye_glass": "#4E9BC8",
+    "lm_water": "#2E9BB3",
     "imax_glass": "#396B96",
     "ink": "#262A36",
     "lead": "#8C9AA0",
@@ -192,6 +193,28 @@ def uv_panel(name, width, height, tile, glow=False, at=(0, 0, 0), depth=0.08, uv
     return from_bmesh(name, bm, atlas_mat(glow))
 
 
+def basin_water_ring(name, r_inner, r_outer, z, segs, phase=0.0):
+    """Upward-facing 2-band annular fountain water surface encoding shore distance in UV.x."""
+    bm = bmesh.new()
+    uv_layer = bm.loops.layers.uv.verify()
+    r_mid = (r_inner + r_outer) * 0.5
+    rings = [
+        ([bm.verts.new((r * math.cos(phase + k * TAU / segs), r * math.sin(phase + k * TAU / segs), z)) for k in range(segs)], shore)
+        for r, shore in ((r_inner, 0.04), (r_mid, 0.28), (r_outer, 0.02))
+    ]
+    for (v0, s0), (v1, s1) in zip(rings, rings[1:]):
+        for k in range(segs):
+            kn = (k + 1) % segs
+            face = bm.faces.new((v0[k], v1[k], v1[kn], v0[kn]))
+            for lp, shore in zip(face.loops, (s0, s1, s1, s0)):
+                lp[uv_layer].uv = (shore, 0.5)
+    bm.normal_update()
+    for face in bm.faces:
+        if face.normal.z < 0:
+            face.normal_flip()
+    return from_bmesh(name, bm, mat("lm_water", 0.15))
+
+
 def uv_disc(name, radius, tile, glow=False, segments=24, at=(0, 0, 0), depth=0.08, uv_inset=0.02):
     """Thin circular textured medallion facing +X, center at `at`."""
     bm = bmesh.new()
@@ -207,6 +230,28 @@ def uv_disc(name, radius, tile, glow=False, segments=24, at=(0, 0, 0), depth=0.0
     )
     bmesh.ops.translate(bm, vec=Vector(at), verts=bm.verts)
     return from_bmesh(name, bm, atlas_mat(glow))
+
+
+def basin_water_ring(name, r_inner, r_outer, z, segs, phase=0.0):
+    """Upward-facing 2-band annular fountain water surface encoding shore distance in UV.x."""
+    bm = bmesh.new()
+    uv_layer = bm.loops.layers.uv.verify()
+    r_mid = (r_inner + r_outer) * 0.5
+    rings = [
+        ([bm.verts.new((r * math.cos(phase + k * TAU / segs), r * math.sin(phase + k * TAU / segs), z)) for k in range(segs)], shore)
+        for r, shore in ((r_inner, 0.04), (r_mid, 0.28), (r_outer, 0.02))
+    ]
+    for (v0, s0), (v1, s1) in zip(rings, rings[1:]):
+        for k in range(segs):
+            kn = (k + 1) % segs
+            face = bm.faces.new((v0[k], v1[k], v1[kn], v0[kn]))
+            for lp, shore in zip(face.loops, (s0, s1, s1, s0)):
+                lp[uv_layer].uv = (shore, 0.5)
+    bm.normal_update()
+    for face in bm.faces:
+        if face.normal.z < 0:
+            face.normal_flip()
+    return from_bmesh(name, bm, mat("lm_water", 0.15))
 
 
 def uv_triangle(name, half, bottom, top, tile, glow=False, at=(0, 0, 0), depth=0.08):
@@ -236,6 +281,28 @@ def uv_triangle(name, half, bottom, top, tile, glow=False, at=(0, 0, 0), depth=0
     return from_bmesh(name, bm, atlas_mat(glow))
 
 
+def basin_water_ring(name, r_inner, r_outer, z, segs, phase=0.0):
+    """Upward-facing 2-band annular fountain water surface encoding shore distance in UV.x."""
+    bm = bmesh.new()
+    uv_layer = bm.loops.layers.uv.verify()
+    r_mid = (r_inner + r_outer) * 0.5
+    rings = [
+        ([bm.verts.new((r * math.cos(phase + k * TAU / segs), r * math.sin(phase + k * TAU / segs), z)) for k in range(segs)], shore)
+        for r, shore in ((r_inner, 0.04), (r_mid, 0.28), (r_outer, 0.02))
+    ]
+    for (v0, s0), (v1, s1) in zip(rings, rings[1:]):
+        for k in range(segs):
+            kn = (k + 1) % segs
+            face = bm.faces.new((v0[k], v1[k], v1[kn], v0[kn]))
+            for lp, shore in zip(face.loops, (s0, s1, s1, s0)):
+                lp[uv_layer].uv = (shore, 0.5)
+    bm.normal_update()
+    for face in bm.faces:
+        if face.normal.z < 0:
+            face.normal_flip()
+    return from_bmesh(name, bm, mat("lm_water", 0.15))
+
+
 def uv_arch(name, width, height, tile, glow=False, steps=2, at=(0, 0, 0), depth=0.08):
     """Pointed Gothic arch panel extruded [+0..depth] from `at`, UV-mapped linearly onto `tile`."""
     pts = arch(width, height, steps=steps)
@@ -262,6 +329,28 @@ def uv_arch(name, width, height, tile, glow=False, steps=2, at=(0, 0, 0), depth=
     )
     bmesh.ops.translate(bm, vec=Vector(at), verts=bm.verts)
     return from_bmesh(name, bm, atlas_mat(glow))
+
+
+def basin_water_ring(name, r_inner, r_outer, z, segs, phase=0.0):
+    """Upward-facing 2-band annular fountain water surface encoding shore distance in UV.x."""
+    bm = bmesh.new()
+    uv_layer = bm.loops.layers.uv.verify()
+    r_mid = (r_inner + r_outer) * 0.5
+    rings = [
+        ([bm.verts.new((r * math.cos(phase + k * TAU / segs), r * math.sin(phase + k * TAU / segs), z)) for k in range(segs)], shore)
+        for r, shore in ((r_inner, 0.04), (r_mid, 0.28), (r_outer, 0.02))
+    ]
+    for (v0, s0), (v1, s1) in zip(rings, rings[1:]):
+        for k in range(segs):
+            kn = (k + 1) % segs
+            face = bm.faces.new((v0[k], v1[k], v1[kn], v0[kn]))
+            for lp, shore in zip(face.loops, (s0, s1, s1, s0)):
+                lp[uv_layer].uv = (shore, 0.5)
+    bm.normal_update()
+    for face in bm.faces:
+        if face.normal.z < 0:
+            face.normal_flip()
+    return from_bmesh(name, bm, mat("lm_water", 0.15))
 
 
 def uv_waving_flag(name, length, height, tile, at=(0, 0, 0), segs=6, amp=0.35, thickness=0.08):
@@ -342,6 +431,28 @@ def uv_cylinder_wrap(name, radius, z0, z1, tiles, segs_per_tile=3, glow=True, uv
         if face.normal.x * mid.x + face.normal.y * mid.y < 0:
             face.normal_flip()
     return from_bmesh(name, bm, atlas_mat(glow))
+
+
+def basin_water_ring(name, r_inner, r_outer, z, segs, phase=0.0):
+    """Upward-facing 2-band annular fountain water surface encoding shore distance in UV.x."""
+    bm = bmesh.new()
+    uv_layer = bm.loops.layers.uv.verify()
+    r_mid = (r_inner + r_outer) * 0.5
+    rings = [
+        ([bm.verts.new((r * math.cos(phase + k * TAU / segs), r * math.sin(phase + k * TAU / segs), z)) for k in range(segs)], shore)
+        for r, shore in ((r_inner, 0.04), (r_mid, 0.28), (r_outer, 0.02))
+    ]
+    for (v0, s0), (v1, s1) in zip(rings, rings[1:]):
+        for k in range(segs):
+            kn = (k + 1) % segs
+            face = bm.faces.new((v0[k], v1[k], v1[kn], v0[kn]))
+            for lp, shore in zip(face.loops, (s0, s1, s1, s0)):
+                lp[uv_layer].uv = (shore, 0.5)
+    bm.normal_update()
+    for face in bm.faces:
+        if face.normal.z < 0:
+            face.normal_flip()
+    return from_bmesh(name, bm, mat("lm_water", 0.15))
 
 
 def T(x=0.0, y=0.0, z=0.0):
@@ -1713,9 +1824,8 @@ def palace_turret():
 def victoria_memorial():
     """25m white Carrara marble Victoria Memorial with fountain water, sculpture wings, & Winged Victory."""
     marble, granite, bronze, gold = (mat(k) for k in ("marble", "granite", "dark_bronze", "gold"))
-    water = mat("eye_glass", 0.18)
     lathe("basin_outer", [(8.2, 0), (8.2, 0.55), (7.6, 0.65), (7.6, 0.95), (7.2, 0.95), (7.2, 0.52), (0, 0.52)], granite, 24)
-    lathe("basin_water", [(7.25, 0.45), (7.25, 0.68), (0, 0.68)], water, 24)
+    basin_water_ring("basin_water", 6.28, 7.25, 0.68, 24)
     around(lambda _: [
         box("basin_pier", (0.95, 0.95, 1.35), (7.95, 0, 0.12), granite),
         sphere("basin_pier_orb", 0.32, (7.95, 0, 1.55), bronze, subdivisions=1),
@@ -2011,11 +2121,10 @@ def bfi_imax():
 def eros_fountain():
     """Piccadilly Circus Shaftesbury Memorial Fountain (Eros) with bronze plaques & scalloped tazza."""
     granite, bronze, dark = mat("granite"), mat("verdigris", 0.45), mat("dark_verdigris", 0.55)
-    water = mat("eye_glass", 0.18)
     for r, z0, z1 in ((4.6, 0.0, 0.45), (4.1, 0.45, 0.9), (3.6, 0.9, 1.35), (3.1, 1.35, 1.8)):
         lathe("step", [(r, z0), (r, z1 + 0.08)], granite, 8, phase=math.pi / 8)
     lathe("basin", [(2.3, 1.78), (2.7, 2.75), (2.35, 2.88), (2.1, 2.55), (0, 2.55)], dark, 8, phase=math.pi / 8)
-    lathe("basin_water", [(2.12, 2.50), (2.12, 2.72), (0, 2.72)], water, 8, phase=math.pi / 8)
+    basin_water_ring("basin_water", 1.18, 2.24, 2.72, 8, phase=math.pi / 8)
     around(lambda _: [
         beam("basin_scroll", (2.25, 0, 1.85), (2.75, 0, 2.68), (0.34, 0.38), bronze),
         sphere("basin_boss", 0.22, (2.62, 0, 2.85), bronze, subdivisions=1),
