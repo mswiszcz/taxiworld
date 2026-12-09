@@ -9,8 +9,8 @@ pose is applied to the mesh. The pack's 36 skin weights merge into the 18 bones 
 weighted fully to `head`, the figure turns into the contract frame (+X forward, Z up, feet on z = 0) and scales so the
 whole figure, hair included, is `intake_core.body_height` tall. The rig's joints are the pack's own joints.
 
-The near mesh and the far mesh are decimated to the `crowd figure` and `crowd figure far` budgets (the near mesh spares
-the head) and keep the two strongest weights a vertex. UVs stay on the pack
+The near mesh and the far mesh are decimated to the `crowd figure` and `crowd figure far` budgets (with balanced
+limb/torso protection, and sparing the face on near meshes) and keep the two strongest weights a vertex. UVs stay on the pack
 character atlas; a face whose UVs lie on one flat swatch has them moved to the swatch centre, so mipmaps do not bleed
 the neighbour in. Both meshes carry one material, `pack`, and are written packed (`intake_core.quantized`) as
 `<name>.glb` and `<name>_far.glb`. The atlas is encoded to `<out>/textures/pack_characters-{1024,512}.ktx2`.
@@ -118,8 +118,11 @@ TO_CONTRACT = Matrix.Rotation(math.pi / 2, 4, "Z")
 SWATCH = {"tolerance": 0.02, "largest": 160, "inset": 4}
 DECIMATE_TRIES = 12
 HEAD_GROUP = "head"
+ARM_BONES = ("upper_arm_l", "upper_arm_r", "forearm_l", "forearm_r")
 LEG_BONES = ("thigh_l", "thigh_r", "shin_l", "shin_r")
-DECIMATE_FACTOR = 6.0
+TORSO_BONES = ("chest", "spine", "hips")
+NEAR_DECIMATE_FACTOR = 0.015
+FAR_DECIMATE_FACTOR = 0.04
 SKIN_BONES = 2
 RENDER_WIDTH = 1600
 
@@ -288,32 +291,42 @@ def figure_mesh(pack, mesh_name, hair, height):
 
 
 def decimated(obj, budget, spare_head):
-    """Collapses `obj` until it is within `budget` triangles, sparing face/head and leg joints on near meshes."""
+    """Collapses `obj` until it is within `budget` triangles with soft limb/torso protection, sparing the face on near meshes."""
     have = triangles(obj)
     if have <= budget:
         return have
     modifier = obj.modifiers.new("decimate", "DECIMATE")
     modifier.use_collapse_triangulate = True
     head_index = obj.vertex_groups[HEAD_GROUP].index if HEAD_GROUP in obj.vertex_groups else None
+    arm_indices = {obj.vertex_groups[name].index for name in ARM_BONES if name in obj.vertex_groups}
     leg_indices = {obj.vertex_groups[name].index for name in LEG_BONES if name in obj.vertex_groups}
-    use_temp = spare_head and (head_index is not None or bool(leg_indices))
+    torso_indices = {obj.vertex_groups[name].index for name in TORSO_BONES if name in obj.vertex_groups}
+    use_temp = (spare_head and head_index is not None) or bool(arm_indices or leg_indices or torso_indices)
     if use_temp:
-        hair_slot = next((i for i, m in enumerate(obj.data.materials) if m and m.name.split(".")[0] == HAIR), None)
-        body_verts = {v for p in obj.data.polygons if p.material_index != hair_slot for v in p.vertices}
+        body_verts = set()
+        if spare_head:
+            hair_slot = next((i for i, m in enumerate(obj.data.materials) if m and m.name.split(".")[0] == HAIR), None)
+            body_verts = {v for p in obj.data.polygons if p.material_index != hair_slot for v in p.vertices}
         temp_group = obj.vertex_groups.new(name="_decimate")
         for vertex in obj.data.vertices:
             head_w = sum(g.weight for g in vertex.groups if g.group == head_index) if head_index is not None else 0.0
+            arm_w = sum(g.weight for g in vertex.groups if g.group in arm_indices)
             leg_w = sum(g.weight for g in vertex.groups if g.group in leg_indices)
-            if head_w >= 0.25:
-                weight = 0.0 if vertex.index in body_verts else 0.45
+            torso_w = sum(g.weight for g in vertex.groups if g.group in torso_indices)
+            if spare_head and head_w >= 0.25 and vertex.index in body_verts:
+                weight = 0.0
+            elif arm_w >= 0.25:
+                weight = 0.35
             elif leg_w >= 0.25:
-                weight = 0.25
+                weight = 0.55
+            elif torso_w >= 0.25:
+                weight = 0.70
             else:
                 weight = 1.0
             temp_group.add([vertex.index], weight, "REPLACE")
         modifier.vertex_group = temp_group.name
         modifier.invert_vertex_group = False
-        modifier.vertex_group_factor = DECIMATE_FACTOR
+        modifier.vertex_group_factor = NEAR_DECIMATE_FACTOR if spare_head else FAR_DECIMATE_FACTOR
     for _ in range(DECIMATE_TRIES):
         modifier.ratio *= budget / have * 0.995
         have = triangles_with(obj)

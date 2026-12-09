@@ -182,7 +182,7 @@
     },
     "crowd figure far": {
       "assets": ["ped_*_far.glb"],
-      "trisPerRoot": 240,
+      "trisPerRoot": 320,
       "nodes": ["figure", "hips"]
     },
     "crowd figure": {

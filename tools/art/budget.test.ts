@@ -430,13 +430,13 @@ describe("checkModel", () => {
     });
 
     it("holds a far figure to the far budget", () => {
-      expect(checkModel(figure("ped_casual_man_far.glb", 241), shipped)).toEqual([
-        'ped_casual_man_far.glb: root "ped_casual_man_far.glb" has 241 tris, over the crowd figure far budget of 240',
+      expect(checkModel(figure("ped_casual_man_far.glb", 321), shipped)).toEqual([
+        'ped_casual_man_far.glb: root "ped_casual_man_far.glb" has 321 tris, over the crowd figure far budget of 320',
       ]);
     });
 
     it("holds a near figure to its own", () => {
-      expect(checkModel(figure("ped_casual_man.glb", 241), shipped)).toEqual([]);
+      expect(checkModel(figure("ped_casual_man.glb", 321), shipped)).toEqual([]);
       expect(checkModel(figure("ped_casual_man.glb", 1151), shipped)).toEqual([
         'ped_casual_man.glb: root "ped_casual_man.glb" has 1151 tris, over the crowd figure budget of 1150',
       ]);
