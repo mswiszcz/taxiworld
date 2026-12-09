@@ -1,13 +1,16 @@
 import {
   BoxGeometry,
+  Color,
   Group,
   InstancedMesh,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  Scene,
   ShaderLib,
   SkinnedMesh,
   Vector3,
+  type Material,
   type WebGLProgramParametersWithUniforms,
   type WebGLRenderer,
 } from "three";
@@ -312,5 +315,62 @@ describe("StaticSunShadow", () => {
     shadow.dispose();
     expect(SHARED_UNIFORMS.uStaticShadowActive.value).toBe(0);
     expect(shadow.uniforms.uStaticShadowActive.value).toBe(0);
+  });
+
+  it("clears scene.background and forces autoClear during bake, restoring both", () => {
+    const shadow = new StaticSunShadow(BOUNDS, 512, 0, LOCAL_STATIC_EXTENT);
+    const background = new Color("#8CD6FE");
+    const scene = new Scene();
+    scene.background = background;
+    const originalOverride = new MeshBasicMaterial();
+    scene.overrideMaterial = originalOverride;
+
+    let seenBackground: unknown;
+    let seenOverride: Material | null = null;
+    let seenAutoClear: boolean | undefined;
+    const clearCalls: [number, number][] = [];
+
+    const renderer = {
+      autoClear: false,
+      getContext: () => ({ isContextLost: () => false }),
+      getRenderTarget: () => null,
+      getClearColor: () => {},
+      getClearAlpha: () => 1,
+      setRenderTarget: () => {},
+      setClearColor: (color: number, alpha: number) => {
+        clearCalls.push([color, alpha]);
+      },
+      render: (targetScene: Scene) => {
+        seenBackground = targetScene.background;
+        seenOverride = targetScene.overrideMaterial;
+        seenAutoClear = renderer.autoClear;
+        expect(clearCalls).toContainEqual([0xffffff, 1.0]);
+      },
+    } as unknown as WebGLRenderer;
+
+    shadow.bake(renderer, scene);
+
+    expect(seenBackground).toBeNull();
+    expect(seenOverride).toBe(shadow.depthMaterial);
+    expect(seenAutoClear).toBe(true);
+    expect(scene.background).toBe(background);
+    expect(scene.overrideMaterial).toBe(originalOverride);
+    expect(renderer.autoClear).toBe(false);
+
+    const throwingRenderer = {
+      ...renderer,
+      autoClear: false,
+      render: () => {
+        throw new Error("render boom");
+      },
+    } as unknown as WebGLRenderer;
+
+    expect(() => shadow.bake(throwingRenderer, scene)).toThrow("render boom");
+    expect(scene.background).toBe(background);
+    expect(scene.overrideMaterial).toBe(originalOverride);
+    expect(throwingRenderer.autoClear).toBe(false);
+
+    originalOverride.dispose();
+    shadow.dispose();
   });
 });

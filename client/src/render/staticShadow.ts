@@ -365,10 +365,14 @@ export class StaticSunShadow implements StaticShadowFocus {
     const savedColor = new Color();
     renderer.getClearColor(savedColor);
     const savedAlpha = renderer.getClearAlpha();
+    const savedAutoClear = renderer.autoClear;
     const savedOverride = scene.overrideMaterial;
+    const savedBackground = scene.background;
     try {
       if (this.localExtent > 0) this.aimLocalCamera(this.pendingCenter);
       scene.overrideMaterial = this.depthMaterial;
+      scene.background = null;
+      renderer.autoClear = true;
       renderer.setRenderTarget(this.target);
       renderer.setClearColor(0xffffff, 1.0);
       renderer.render(scene, this.camera);
@@ -378,7 +382,9 @@ export class StaticSunShadow implements StaticShadowFocus {
       this.needsBake = false;
       this.syncSharedUniforms();
     } finally {
+      scene.background = savedBackground;
       scene.overrideMaterial = savedOverride;
+      renderer.autoClear = savedAutoClear;
       renderer.setRenderTarget(savedTarget);
       renderer.setClearColor(savedColor, savedAlpha);
     }
