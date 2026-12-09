@@ -47,6 +47,7 @@ const SOUND_LABELS: Record<SoundId, string> = {
   glass: "Crunch: glass",
   wood: "Crunch: wood",
   metal: "Crunch: metal",
+  foliage: "Crunch: foliage",
   coin: "Coin",
   trailBonus: "Trail bonus",
   whoosh: "Whoosh / nitro",
@@ -62,6 +63,8 @@ const SOUND_LABELS: Record<SoundId, string> = {
   doorClose: "Door close",
   blip: "Blip",
   bark: "Dog bark",
+  cheer: "Crowd cheer",
+  announcer: "Cab-radio announcer",
 };
 
 const MUSIC_LABELS: Record<MusicId, string> = {
@@ -115,6 +118,7 @@ function soundPreview(id: SoundId, sound: () => Sound): (() => void) | undefined
     case "glass":
     case "wood":
     case "metal":
+    case "foliage":
       return () => sound().crunch(id, 1);
     case "coin":
       return () => sound().coin(0);
@@ -124,6 +128,10 @@ function soundPreview(id: SoundId, sound: () => Sound): (() => void) | undefined
       return () => sound().blip();
     case "bark":
       return () => sound().bark(1);
+    case "cheer":
+      return () => sound().cheer();
+    case "announcer":
+      return () => sound().announce("go");
     default:
       return () => sound().cue(id);
   }

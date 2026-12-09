@@ -1,6 +1,12 @@
 import type { PerspectiveCamera } from "three";
 import { nameFromSeed, type PassengerKind, type Vec2 } from "@taxiworld/shared";
-import type { Cue, Sound } from "../audio/sound.ts";
+import type { AnnouncerId, Cue, Sound } from "../audio/sound.ts";
+
+const COUNTDOWN_CALLOUTS: Readonly<Record<string, AnnouncerId>> = {
+  "3": "count3",
+  "2": "count2",
+  "1": "count1",
+};
 import {
   ceremonyFrame,
   ceremonyPlan,
@@ -72,7 +78,7 @@ export class Presentation {
 
   countdown(beat: CeremonyBeat | undefined): void {
     this.callouts.beat(beat, COUNTDOWN_KEY);
-    if (beat && beat.index !== this.countdownBeat) this.beat(beat.go);
+    if (beat && beat.index !== this.countdownBeat) this.beat(beat.label, beat.go);
     this.countdownBeat = beat?.index ?? -1;
   }
 
@@ -150,13 +156,10 @@ export class Presentation {
     this.chatter.update(time, view, cab, hail);
   }
 
-  private beat(go: boolean): void {
-    if (!go) {
-      this.sound.cue("beep");
-      return;
-    }
-    this.sound.cue("go");
-    this.onGo();
+  private beat(label: string, go: boolean): void {
+    const id = go ? "go" : COUNTDOWN_CALLOUTS[label];
+    if (!id || !this.sound.announce(id)) this.sound.cue(go ? "go" : "beep");
+    if (go) this.onGo();
   }
 
   private begin(kind: CeremonyKind, time: number): void {
@@ -183,7 +186,7 @@ export class Presentation {
     this.callouts.beat(frame.beat, ceremony.key);
     if (frame.beat && frame.beat.index !== ceremony.beat) {
       ceremony.beat = frame.beat.index;
-      this.beat(frame.beat.go);
+      this.beat(frame.beat.label, frame.beat.go);
     }
     if (frame.done) {
       this.ceremony = undefined;

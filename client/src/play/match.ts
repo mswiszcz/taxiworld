@@ -47,8 +47,13 @@ import {
   type Session,
 } from "../app/storage.ts";
 import { audioEngine } from "../audio/audioEngine.ts";
-import { PANIC_ENTER_SECONDS, type MusicScene } from "../audio/musicDirector.ts";
+import {
+  PANIC_ENTER_SECONDS,
+  RUSH_START_SECONDS,
+  type MusicScene,
+} from "../audio/musicDirector.ts";
 import { music } from "../audio/musicPlayer.ts";
+import { screechIntensity } from "../audio/sound.ts";
 import { spatialCue } from "../audio/spatial.ts";
 import { boardRows, type BoardRow } from "../game/board.ts";
 import { cityEventsLine } from "../game/cityEventsLine.ts";
@@ -206,6 +211,7 @@ export class Match {
   private shiftFresh = 0;
   private shiftGold = 0;
   private shiftCoins = 0;
+  private lowGradeAnnounced = false;
   private readonly shop:
     { balance: number; owned: ReadonlySet<string>; progress?: OwnerProgress } | undefined;
   private page: string[] | null = null;
@@ -274,6 +280,8 @@ export class Match {
   private partyClockLow = false;
   private lastRemoteBump = -Infinity;
   private lastLowSecond: number | undefined;
+  private tenSecondsAnnounced = false;
+  private lastFareAnnounced = false;
 
   constructor(
     private readonly container: HTMLElement,
@@ -624,6 +632,7 @@ export class Match {
     this.roster.reset(message.roster);
     for (const entry of message.roster) if (entry.net !== message.net) this.prepareCab(entry);
     this.spec = message.spec;
+    this.audio.sound.setCar(message.spec.id);
     this.stamps = message.passport;
     this.rebuildPassport();
     this.hud?.setMaxMph(dialMaxMph(message.spec.maxSpeed * TOP_SPEED_FACTOR));
@@ -794,6 +803,8 @@ export class Match {
           this.plateAnchor(this.dropoffs[event.landmark]),
           stampText,
         );
+        this.audio.sound.cheer();
+        if (event.rating === "speedy") this.audio.sound.speedyBonus();
         const ratingSub =
           event.rating === "speedy"
             ? "NAILED IT!"
@@ -893,6 +904,7 @@ export class Match {
       case "shiftOver": {
         this.setMusicScene("results");
         music.sting("timeUp");
+        this.audio.sound.announce("timeUp");
         if (this.setup.party) return;
         this.resultsDue = true;
         const results = () =>
@@ -958,7 +970,14 @@ export class Match {
         tick: () => this.audio.sound.cue("tick"),
         slam: () => {
           this.audio.sound.cue("slam");
-          music.sting(GOOD_GRADES.has(event.grade) ? "goodResult" : "badResult");
+          const good = GOOD_GRADES.has(event.grade);
+          music.sting(good ? "goodResult" : "badResult");
+          if (good) {
+            this.audio.sound.announce("goodShift");
+          } else if (!this.lowGradeAnnounced) {
+            this.lowGradeAnnounced = true;
+            this.audio.sound.announce("badShift");
+          }
         },
       },
       this.resultsExtras(event),
@@ -1049,6 +1068,7 @@ export class Match {
         this.hud?.impulseSpeedo(-65);
         this.stingFareLost();
       }
+      this.audio.sound.announce(event.victim === this.selfNet ? "stolen" : "poached");
       this.audio.sound.blip(notice.tone === "good" ? 1.8 : 0.5);
       buzz(BUZZ_LONG);
     }
@@ -1160,6 +1180,8 @@ export class Match {
       return;
     this.releaseShiftShot();
     this.lastLowSecond = undefined;
+    this.tenSecondsAnnounced = false;
+    this.lastFareAnnounced = false;
     this.shiftFresh = 0;
     this.shiftGold = 0;
     this.shiftCoins = 0;
@@ -1567,11 +1589,26 @@ export class Match {
         (x, y) => this.drawnHeight(x, y),
       ),
     );
+    const speedRatio = this.spec ? speed / this.spec.maxSpeed : 0;
+    const throttle = this.predictor ? this.lastInput.throttle : 0;
+    const handbrake = this.predictor ? this.lastInput.handbrake : false;
     this.audio.sound.drive({
-      speedRatio: this.spec ? speed / this.spec.maxSpeed : 0,
-      throttle: this.predictor ? this.lastInput.throttle : 0,
+      speedRatio,
+      throttle,
       drifting: state?.drifting ?? false,
       airborne: state?.airborne ?? false,
+      boosting: state?.boosting ?? false,
+      slip: state
+        ? screechIntensity(
+            state.vx,
+            state.vy,
+            state.heading,
+            speedRatio,
+            state.airborne,
+            handbrake,
+            throttle,
+          )
+        : 0,
     });
     music.drive({
       speedRatio: this.spec ? speed / this.spec.maxSpeed : 0,
@@ -1592,8 +1629,23 @@ export class Match {
         this.lastLowSecond = second;
         this.audio.sound.cue("tick");
       }
+      if (!this.tenSecondsAnnounced) {
+        this.tenSecondsAnnounced = true;
+        this.audio.sound.announce("tenSeconds");
+      }
     } else {
       this.lastLowSecond = undefined;
+      if (!self?.onShift || (timeLeft !== undefined && timeLeft > RUSH_START_SECONDS)) {
+        this.tenSecondsAnnounced = false;
+      }
+    }
+    if (self?.onShift && timeLeft !== undefined && timeLeft <= 0 && self.fare) {
+      if (!this.lastFareAnnounced) {
+        this.lastFareAnnounced = true;
+        this.audio.sound.announce("lastFare");
+      }
+    } else {
+      this.lastFareAnnounced = false;
     }
     this.updateHud(hud, dt, speed, destination?.landmark, self, fogged, cues, waiting.length);
     if (this.time - this.lastMinimapAt >= 1 / 30 || minimap.mode !== this.lastMinimapMode) {

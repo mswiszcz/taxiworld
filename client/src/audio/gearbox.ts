@@ -1,10 +1,10 @@
-export const GEAR_TOPS = [0.16, 0.34, 0.54, 0.76, 1.05] as const;
+export const GEAR_TOPS = [0.16, 0.34, 0.54, 0.78, 1.15] as const;
 
 const IDLE_HZ = 46;
 const REDLINE_HZ = 150;
-const SHIFT_RPM_FLOOR = 0.32;
+const SHIFT_RPM_FLOOR = 0.24;
 const HYSTERESIS = 0.04;
-const THROTTLE_LIFT = 0.12;
+const THROTTLE_LIFT = 0.22;
 
 export interface EngineNote {
   gear: number;

@@ -250,6 +250,17 @@ Least certain, listen to these first: `engine-cv-low` (weak match, level drift),
 
 Source WAVs stay outside the repo; the Sonniss licence forbids redistributing the raw files. Only the encoded clips are committed.
 
+## ElevenLabs SFX & Cab-Radio Announcer pipeline
+
+`tools/sfx/elevenlabs_sfx.py` generates cohesive exterior arcade SFX (`eleven_text_to_sound_v3` for one-shots, `eleven_text_to_sound_v2` with `loop=True` for drift tyre screech) and a synthetic London cab-radio announcer (`eleven_multilingual_ttv_v2` voice design + `eleven_multilingual_v2` TTS, processed with bandpass `380–3200 Hz`, compression, and soft clipping) into untracked `sfx-raw/`, builds levelled mono MP3s into `client/src/audio/sfx/`, and updates `client/src/audio/sfxLevels.json`. Any unbuilt slot falls back cleanly to the existing clip or synth in `sound.ts`.
+
+Workflow (requires `ELEVENLABS_API_KEY` in env or `.env`):
+
+1. `python3 tools/sfx/elevenlabs_sfx.py --dry-run` — inspect all specs and credit estimate.
+2. `python3 tools/sfx/elevenlabs_sfx.py sfx --takes 2` — generate SFX takes.
+3. `python3 tools/sfx/elevenlabs_sfx.py voice-design`, audition `sfx-raw/voice-previews/preview-*.mp3`, run `voice-save <1|2|3>`, then `announcer --takes 2`.
+4. `python3 tools/sfx/elevenlabs_sfx.py audition` — open `sfx-raw/audition.html`, record winning filenames in `sfx-raw/picks.json`, then run `python3 tools/sfx/elevenlabs_sfx.py build`.
+
 ## Rejected packs
 
 - Sonniss "Unique Racing Vehicles" (checked 2026-12-08): mostly a KTM 250 enduro motorbike and stock-car announcers. Only a Ford F150 door and engine takes on gravel fit, with no fixed-RPM loops, car skids, impacts or horns.

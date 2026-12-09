@@ -87,11 +87,11 @@ export const BREAK_RECIPES: Record<SolidKind, BreakRecipe> = {
   tree_tall: { count: 28, sound: "wood", parts: TREE },
   tree_small: { count: 18, sound: "wood", parts: TREE },
   tree_autumn: { count: 26, sound: "wood", parts: AUTUMN_TREE },
-  bush: { count: 14, sound: "wood", parts: FOLIAGE },
-  hedge: { count: 16, sound: "wood", parts: FOLIAGE },
+  bush: { count: 14, sound: "foliage", parts: FOLIAGE },
+  hedge: { count: 16, sound: "foliage", parts: FOLIAGE },
   flower_planter: {
     count: 14,
-    sound: "wood",
+    sound: "foliage",
     parts: [
       { color: STONE, share: 0.45, from: 0, to: 0.6, size: 0.3 },
       { color: LEAF, share: 0.3, from: 0.6, to: 1, size: 0.28 },
@@ -144,7 +144,7 @@ export const BREAK_RECIPES: Record<SolidKind, BreakRecipe> = {
   },
   planter: {
     count: 14,
-    sound: "wood",
+    sound: "foliage",
     parts: [
       { color: STONE, share: 0.45, from: 0, to: 0.6, size: 0.3 },
       { color: LEAF, share: 0.35, from: 0.6, to: 1, size: 0.3 },

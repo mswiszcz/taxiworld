@@ -1,11 +1,26 @@
+import type { CarId } from "../../../shared/src/roster.ts";
 import type { HornVariant } from "../game/cabLook.ts";
 import { Gearbox } from "./gearbox.ts";
 import { audioEngine, type AudioBuses, type AudioEngine } from "./audioEngine.ts";
 import { bark } from "./bark.ts";
 import { dbToGain, mixStore, type MixStore } from "./mix.ts";
 import type { SoundId } from "./mixFile.ts";
-import { clipGain, ENGINE_LOOPS, SFX, sfxBank, type SfxBank, type SfxId } from "./sfx.ts";
+import {
+  ANNOUNCER,
+  clipGain,
+  ENGINE_LOOPS,
+  HORN_SFX,
+  SCREECH_LOOP,
+  SFX,
+  sfxBank,
+  type AnnouncerId,
+  type SfxBank,
+  type SfxClip,
+  type SfxId,
+} from "./sfx.ts";
 import type { SpatialCue } from "./spatial.ts";
+
+export type { AnnouncerId };
 
 const ENGINE_GAIN = 0.055;
 const SCREECH_GAIN = 0.07;
@@ -17,21 +32,49 @@ const IMPACT_DULLEST = 0.4;
 const ENGINE_IDLE_RPM = 820;
 const ENGINE_REDLINE_RPM = 4200;
 const AIRBORNE_REV = 1.12;
+const BURBLE_COOLDOWN_S = 0.65;
+
+interface CarEngineProfile {
+  pitch: number;
+  growl: number;
+  brightness: number;
+  popLevel: number;
+  electric: boolean;
+}
+
+const CAR_ENGINES: Record<CarId, CarEngineProfile> = {
+  cabbie: { pitch: 1.0, growl: 0.55, brightness: 1.0, popLevel: 0.55, electric: false },
+  roadster: { pitch: 1.2, growl: 0.75, brightness: 1.25, popLevel: 0.85, electric: false },
+  hatch: { pitch: 1.32, growl: 0.65, brightness: 1.15, popLevel: 0.7, electric: false },
+  tuktuk: { pitch: 1.62, growl: 0.8, brightness: 1.3, popLevel: 0.45, electric: false },
+  icecream: { pitch: 0.88, growl: 0.5, brightness: 0.85, popLevel: 0.4, electric: false },
+  cabrio: { pitch: 1.15, growl: 0.68, brightness: 1.2, popLevel: 0.75, electric: false },
+  limo: { pitch: 0.82, growl: 0.45, brightness: 0.85, popLevel: 0.35, electric: false },
+  pickup: { pitch: 0.68, growl: 0.85, brightness: 0.95, popLevel: 1.0, electric: false },
+  float: { pitch: 0.95, growl: 0, brightness: 0.9, popLevel: 0, electric: true },
+  ecar: { pitch: 1.15, growl: 0, brightness: 1.15, popLevel: 0, electric: true },
+};
 
 const FALLBACK_LEVEL: Partial<Record<SoundId, number>> = {
   engine: -28,
+  screech: -25,
+  thud: -22,
   wall: -16,
   bump: -18,
   splash: -18,
+  spin: -23,
   glass: -16,
   wood: -16,
   metal: -16,
+  foliage: -26,
   coin: -24,
   trailBonus: -22,
   whoosh: -24,
   horn: -20,
+  kaching: -20,
   click: -26,
   tick: -28,
+  bark: -24,
 };
 
 interface HornVoice {
@@ -135,7 +178,7 @@ const HORNS: Record<HornVariant, HornVoice> = {
   },
 };
 
-export type CrunchKind = "wood" | "glass" | "metal";
+export type CrunchKind = "wood" | "glass" | "metal" | "foliage";
 
 export type ImpactKind = "wall" | "bump" | "splash" | "spin";
 
@@ -157,6 +200,46 @@ export interface EngineState {
   throttle: number;
   drifting: boolean;
   airborne: boolean;
+  boosting?: boolean;
+  slip?: number;
+}
+
+/** Computes continuous tyre-screech intensity [0, 1] from braking, handbrake, and sideways slip. */
+export function screechIntensity(
+  vx: number,
+  vy: number,
+  heading: number,
+  speedRatio: number,
+  airborne: boolean,
+  handbrake: boolean,
+  throttle = 0,
+): number {
+  if (airborne) return 0;
+  const speed = Math.hypot(vx, vy);
+  if (speed < 5) return 0;
+  const forward = vx * Math.cos(heading) + vy * Math.sin(heading);
+  const lateral = Math.abs(-vx * Math.sin(heading) + vy * Math.cos(heading));
+  const braking = (throttle < -0.2 && forward > 5) || (throttle > 0.2 && forward < -4);
+  const brakeScreech = braking
+    ? Math.min(1, Math.abs(throttle) * Math.min(1, speed / 18)) * 0.85
+    : 0;
+  const handbrakeScreech =
+    handbrake && speed > 6
+      ? Math.min(1, ((speed - 6) / 14) * 0.75 + Math.max(0, (lateral - 3) / 12) * 0.35)
+      : 0;
+  let cornerScreech = 0;
+  if (speedRatio >= 0.25 && speed >= 8) {
+    const slipRatio = lateral / speed;
+    if (slipRatio >= 0.32 && lateral >= 9.5) {
+      const excessSlip = Math.min(1, (slipRatio - 0.32) / 0.35);
+      const excessLat = Math.min(1, (lateral - 9.5) / 10);
+      cornerScreech = Math.min(
+        1,
+        (excessSlip * 0.6 + excessLat * 0.4) * Math.min(1, speedRatio * 1.2),
+      );
+    }
+  }
+  return Math.min(1, Math.max(brakeScreech, handbrakeScreech, cornerScreech));
 }
 
 export interface EngineVoice {
@@ -186,13 +269,22 @@ export class Sound {
   private noise: AudioBuffer | undefined;
   private engineLow: OscillatorNode | undefined;
   private engineHigh: OscillatorNode | undefined;
+  private engineHighGain: GainNode | undefined;
+  private engineSynthGain: GainNode | undefined;
   private engineFilter: BiquadFilterNode | undefined;
+  private enginePresence: BiquadFilterNode | undefined;
+  private engineDrive: WaveShaperNode | undefined;
   private engineGain: GainNode | undefined;
   private screechGain: GainNode | undefined;
   private screechFilter: BiquadFilterNode | undefined;
   private screech: AudioBufferSourceNode | undefined;
+  private screechLoop: EngineLoopVoice | undefined;
   private engineLoops: EngineLoopVoice[] | undefined;
+  private activeAnnouncer: EngineLoopVoice | undefined;
   private readonly gearbox = new Gearbox();
+  private carId: CarId = "cabbie";
+  private lastThrottle = 0;
+  private lastBurbleAt = 0;
   private hornVariant: HornVariant = "classic";
   private readonly stopWaiting: () => void;
 
@@ -209,42 +301,155 @@ export class Sound {
     this.hornVariant = variant;
   }
 
+  /** Selects the active cab's engine voice profile and resets shift state. */
+  setCar(carId: CarId): void {
+    this.carId = carId;
+    this.gearbox.reset();
+    this.lastThrottle = 0;
+  }
+
   drive(state: EngineState): void {
     const context = this.buses?.context;
     if (!context || !this.engineGain) return;
     const now = context.currentTime;
     const ratio = Math.min(1.2, Math.max(0, state.speedRatio));
-    const note = this.gearbox.update(ratio, state.airborne ? 1 : state.throttle);
-    const rev = state.airborne ? AIRBORNE_REV : 1;
-    const glide = note.shifted ? 0.02 : 0.06;
+    this.driveEngine(state, ratio, now);
+    this.driveScreech(state, ratio, now);
+  }
+
+  private driveEngine(state: EngineState, ratio: number, now: number): void {
+    const profile = CAR_ENGINES[this.carId];
     const loops = this.engineLoops ?? this.startEngineLoops();
+    if (profile.electric) {
+      if (loops) {
+        for (const voice of loops) voice.gain.gain.setTargetAtTime(0, now, 0.04);
+      }
+      if (this.engineLow && this.engineHigh) {
+        this.engineLow.type = "sine";
+        this.engineHigh.type = "triangle";
+        const freq =
+          (115 + Math.min(1.2, ratio) * 525 * profile.pitch) * (state.boosting ? 1.3 : 1);
+        this.engineLow.frequency.setTargetAtTime(freq, now, 0.05);
+        this.engineHigh.frequency.setTargetAtTime(freq * 2.01, now, 0.05);
+      }
+      this.engineFilter?.frequency.setTargetAtTime(2600 * profile.brightness, now, 0.08);
+      this.enginePresence?.gain.setTargetAtTime(0, now, 0.08);
+      const whine =
+        ENGINE_GAIN *
+        0.6 *
+        this.synthGain("engine") *
+        (0.04 + ratio * 0.85 + (state.boosting ? 0.35 : 0));
+      this.engineSynthGain?.gain.setTargetAtTime(whine, now, 0.05);
+      this.engineGain?.gain.setTargetAtTime(1, now, 0.06);
+      this.lastThrottle = state.throttle;
+      return;
+    }
+
+    const note = this.gearbox.update(ratio, state.airborne ? 1 : state.throttle);
+    const drifting = state.slip !== undefined ? state.slip > 0.1 : state.drifting;
+    const rev =
+      (state.airborne ? AIRBORNE_REV : 1) *
+      (state.boosting ? 1.14 : 1) *
+      (drifting && !state.airborne ? 1.09 : 1);
+    const glide = note.shifted ? 0.02 : 0.06;
+    const throttleLoad = Math.min(1, Math.max(0, state.throttle) + (state.boosting ? 0.35 : 0));
+
     if (loops) {
       const rpm = (ENGINE_IDLE_RPM + (ENGINE_REDLINE_RPM - ENGINE_IDLE_RPM) * note.rpm) * rev;
       engineMix(rpm, ENGINE_LOOPS).forEach(({ weight, rate }, i) => {
         const voice = loops[i]!;
-        voice.source.playbackRate.setTargetAtTime(rate, now, glide);
-        voice.gain.gain.setTargetAtTime(weight * this.engineLoopGain(i), now, glide);
+        voice.source.playbackRate.setTargetAtTime(rate * profile.pitch, now, glide);
+        voice.gain.gain.setTargetAtTime(weight * this.engineLoopGain(i) * 0.65, now, glide);
       });
-    } else {
-      const frequency = note.frequency * rev;
-      this.engineLow?.frequency.setTargetAtTime(frequency, now, glide);
-      this.engineHigh?.frequency.setTargetAtTime(frequency * 2.01, now, glide);
-      this.engineFilter?.frequency.setTargetAtTime(300 + note.rpm * 900, now, 0.08);
     }
-    const load = 0.55 + 0.45 * Math.max(0, state.throttle);
-    const base = loops ? 1 : ENGINE_GAIN * this.synthGain("engine");
-    const level = base * load * (0.6 + note.rpm * 0.6);
-    this.engineGain.gain.setTargetAtTime(level, now, 0.1);
-    const screech = state.drifting && !state.airborne ? Math.min(1, ratio * 1.6) : 0;
-    const screechLevel = SCREECH_GAIN * this.synthGain("screech") * screech;
-    this.screechGain?.gain.setTargetAtTime(screechLevel, now, screech > 0 ? 0.05 : 0.12);
-    this.screechFilter?.frequency.setTargetAtTime(1700 + ratio * 900, now, 0.1);
-    if (note.shifted === 1 && state.throttle > 0) this.shiftPop(now);
+    if (this.engineLow && this.engineHigh) {
+      this.engineLow.type = "sawtooth";
+      this.engineHigh.type = "triangle";
+      const frequency = note.frequency * rev * profile.pitch;
+      this.engineLow.frequency.setTargetAtTime(frequency, now, glide);
+      this.engineHigh.frequency.setTargetAtTime(frequency * 1.503, now, glide);
+    }
+    const growl = loops
+      ? ENGINE_GAIN * 0.55 * profile.growl * (0.28 + 0.72 * throttleLoad) * this.synthGain("engine")
+      : ENGINE_GAIN * this.synthGain("engine");
+    this.engineSynthGain?.gain.setTargetAtTime(growl, now, 0.06);
+
+    const cutoff = Math.min(
+      4200,
+      Math.max(
+        220,
+        (260 + note.rpm * 950 + throttleLoad * 720 + (state.boosting ? 900 : 0)) *
+          profile.brightness,
+      ),
+    );
+    this.engineFilter?.frequency.setTargetAtTime(cutoff, now, 0.06);
+    this.enginePresence?.frequency.setTargetAtTime(
+      (150 + note.rpm * 340) * profile.pitch,
+      now,
+      0.06,
+    );
+    this.enginePresence?.gain.setTargetAtTime(
+      1.5 + throttleLoad * 4.5 + (state.boosting ? 2 : 0),
+      now,
+      0.06,
+    );
+
+    const level =
+      (0.38 + 0.62 * throttleLoad) * (0.62 + note.rpm * 0.55) * (state.boosting ? 1.15 : 1);
+    if (note.shifted === 1 && state.throttle > 0) {
+      // Brief torque cut on upshift before the next gear bites.
+      this.engineGain?.gain.setTargetAtTime(level * 0.35, now, 0.012);
+      this.engineGain?.gain.setTargetAtTime(level, now + 0.055, 0.04);
+      this.shiftPop(now, profile.popLevel);
+    } else {
+      this.engineGain?.gain.setTargetAtTime(level, now, 0.08);
+    }
+
+    const lifted = this.lastThrottle > 0.45 && state.throttle <= 0.05 && note.rpm > 0.52;
+    const downshifted = note.shifted === -1 && state.throttle <= 0.1;
+    if (
+      (lifted || downshifted) &&
+      now - this.lastBurbleAt > BURBLE_COOLDOWN_S &&
+      profile.popLevel > 0
+    ) {
+      this.lastBurbleAt = now;
+      this.clipPool(
+        SFX.exhaustBurble,
+        "engine",
+        profile.popLevel * 0.9,
+        0.92 + Math.random() * 0.16,
+      );
+    }
+    this.lastThrottle = state.throttle;
+  }
+
+  private driveScreech(state: EngineState, ratio: number, now: number): void {
+    const screech = state.airborne
+      ? 0
+      : state.slip !== undefined
+        ? Math.min(1, Math.max(0, state.slip))
+        : state.drifting
+          ? Math.min(1, ratio * 1.2)
+          : 0;
+    const screechLoop = this.screechLoop ?? this.startScreechLoop();
+    if (screechLoop && SCREECH_LOOP) {
+      const level = clipGain(SCREECH_LOOP, this.mix.levels.sfx.screech, this.trim) * screech;
+      screechLoop.gain.gain.setTargetAtTime(level, now, screech > 0 ? 0.06 : 0.12);
+      screechLoop.source.playbackRate.setTargetAtTime(0.9 + ratio * 0.25, now, 0.08);
+    } else {
+      const screechLevel = SCREECH_GAIN * this.synthGain("screech") * screech;
+      this.screechGain?.gain.setTargetAtTime(screechLevel, now, screech > 0 ? 0.06 : 0.12);
+      this.screechFilter?.frequency.setTargetAtTime(1700 + ratio * 900, now, 0.1);
+    }
   }
 
   thud(strength: number): void {
     const context = this.buses?.context;
-    if (context) this.thudVoice(context.currentTime, strength, this.out("thud"));
+    if (!context) return;
+    const level = Math.min(1, 0.35 + Math.max(0, strength) * 0.65);
+    const pitch = 1 + (Math.random() - 0.5) * 0.12;
+    if (this.clip("thud", level, pitch)) return;
+    this.thudVoice(context.currentTime, strength, this.out("thud"));
   }
 
   cue(cue: Cue): void {
@@ -256,12 +461,12 @@ export class Sound {
         if (!this.clip("whoosh")) this.sweep(now, 0.5, 0.3, 350, 2600, this.out("whoosh"));
         return;
       case "horn": {
-        const recorded = this.hornVariant === "classic" ? this.clip("horn") : undefined;
+        const recorded = this.clipPool(HORN_SFX[this.hornVariant], "horn")?.duration;
         this.engine.duckMusic(Math.max(0.6, recorded ?? this.horn(now)));
         return;
       }
       case "kaching":
-        this.kaching(now);
+        if (!this.clip("kaching")) this.kaching(now);
         this.engine.duckMusic(1);
         return;
       case "click":
@@ -324,12 +529,27 @@ export class Sound {
     this.engine.duckMusic(0.6);
   }
 
+  /** Celebrates a speedy drop-off with a crisp bonus chime SFX. */
+  speedyBonus(): void {
+    const context = this.buses?.context;
+    if (!context) return;
+    if (this.clipPool(SFX.speedyBonus, "trailBonus", 0.9)) return;
+    const now = context.currentTime;
+    const out = this.out("trailBonus");
+    this.tone("triangle", 1047, now, 0.14, 0.08, out);
+    this.tone("sine", 1568, now + 0.07, 0.26, 0.08, out);
+  }
+
   crunch(kind: CrunchKind, level: number, spatial?: SpatialCue): void {
     const context = this.buses?.context;
     const rate = 1 + (Math.random() - 0.5) * CRUNCH_PITCH_SPREAD;
     if (!context || this.clip(kind, level, rate, spatial)) return;
     const now = context.currentTime;
     const out = this.out(kind, spatial);
+    if (kind === "foliage") {
+      this.burst(now, 0.24, 0.32 * level, "bandpass", 1200, out);
+      return;
+    }
     const body = this.tone("triangle", kind === "wood" ? 140 : 220, now, 0.18, 0.3 * level, out);
     body.frequency.exponentialRampToValueAtTime(55, now + 0.15);
     this.burst(now, 0.22, 0.4 * level, "bandpass", kind === "wood" ? 900 : 1600, out);
@@ -352,7 +572,7 @@ export class Sound {
     const now = context.currentTime;
     const level = Math.min(1, strength);
     const pitch = 1 + (Math.random() - 0.5) * IMPACT_PITCH_SPREAD;
-    if (kind !== "spin" && this.clip(kind, level, pitch, spatial)) return;
+    if (this.clip(kind, level, pitch, spatial)) return;
     const bright = (IMPACT_DULLEST + (1 - IMPACT_DULLEST) * level) * pitch;
     const out = this.out(kind, spatial);
     switch (kind) {
@@ -396,7 +616,33 @@ export class Sound {
   }
 
   bark(volume: number): void {
-    if (this.buses?.context.state === "running") bark(this.buses.context, this.out("bark"), volume);
+    if (this.buses?.context.state !== "running") return;
+    if (this.clip("bark", Math.min(1, Math.max(0, volume)))) return;
+    bark(this.buses.context, this.out("bark"), volume);
+  }
+
+  cheer(): void {
+    this.clip("cheer", 1, 1 + (Math.random() - 0.5) * 0.1);
+  }
+
+  announce(id: AnnouncerId): boolean {
+    if (this.activeAnnouncer) {
+      try {
+        this.activeAnnouncer.source.stop();
+      } catch {
+        // Ignore already-stopped sources.
+      }
+      this.activeAnnouncer.source.disconnect();
+      this.activeAnnouncer.gain.disconnect();
+      this.activeAnnouncer = undefined;
+    }
+    const played = this.clipPool(ANNOUNCER[id], "announcer", 1, 1, undefined, (voice) => {
+      if (this.activeAnnouncer === voice) this.activeAnnouncer = undefined;
+    });
+    if (!played) return false;
+    this.activeAnnouncer = { source: played.source, gain: played.gain };
+    this.engine.duckMusic(Math.max(0.5, played.duration));
+    return true;
   }
 
   dispose(): void {
@@ -404,11 +650,33 @@ export class Sound {
     this.engineLow?.stop();
     this.engineHigh?.stop();
     this.screech?.stop();
+    if (this.screechLoop) {
+      this.screechLoop.source.stop();
+      this.screechLoop.source.disconnect();
+      this.screechLoop.gain.disconnect();
+      this.screechLoop = undefined;
+    }
+    if (this.activeAnnouncer) {
+      try {
+        this.activeAnnouncer.source.stop();
+      } catch {
+        // Ignore already-stopped sources.
+      }
+      this.activeAnnouncer.source.disconnect();
+      this.activeAnnouncer.gain.disconnect();
+      this.activeAnnouncer = undefined;
+    }
     this.stopEngineLoops();
+    this.lastThrottle = 0;
+    this.lastBurbleAt = 0;
     for (const node of [
       this.engineLow,
       this.engineHigh,
+      this.engineHighGain,
+      this.engineSynthGain,
       this.engineFilter,
+      this.enginePresence,
+      this.engineDrive,
       this.engineGain,
       this.screech,
       this.screechFilter,
@@ -426,19 +694,35 @@ export class Sound {
 
     this.engineFilter = context.createBiquadFilter();
     this.engineFilter.type = "lowpass";
-    this.engineFilter.frequency.value = 400;
-    this.engineFilter.Q.value = 4;
+    this.engineFilter.frequency.value = 340;
+    this.engineFilter.Q.value = 1.4;
+    this.enginePresence = context.createBiquadFilter();
+    this.enginePresence.type = "peaking";
+    this.enginePresence.frequency.value = 240;
+    this.enginePresence.Q.value = 1.2;
+    this.enginePresence.gain.value = 3;
     this.engineGain = context.createGain();
     this.engineGain.gain.value = 0;
-    this.engineFilter.connect(this.engineGain).connect(sfx);
+    this.engineFilter.connect(this.enginePresence);
+    if (typeof context.createWaveShaper === "function") {
+      this.engineDrive = context.createWaveShaper();
+      this.engineDrive.curve = exhaustCurve(2.2);
+      this.engineDrive.oversample = "2x";
+      this.enginePresence.connect(this.engineDrive).connect(this.engineGain).connect(sfx);
+    } else {
+      this.enginePresence.connect(this.engineGain).connect(sfx);
+    }
+    this.engineSynthGain = context.createGain();
+    this.engineSynthGain.gain.value = 0;
+    this.engineSynthGain.connect(this.engineFilter);
     this.engineLow = context.createOscillator();
     this.engineLow.type = "sawtooth";
     this.engineHigh = context.createOscillator();
-    this.engineHigh.type = "square";
-    const highLevel = context.createGain();
-    highLevel.gain.value = 0.25;
-    this.engineLow.connect(this.engineFilter);
-    this.engineHigh.connect(highLevel).connect(this.engineFilter);
+    this.engineHigh.type = "triangle";
+    this.engineHighGain = context.createGain();
+    this.engineHighGain.gain.value = 0.35;
+    this.engineLow.connect(this.engineSynthGain);
+    this.engineHigh.connect(this.engineHighGain).connect(this.engineSynthGain);
     this.engineLow.start();
     this.engineHigh.start();
 
@@ -459,14 +743,8 @@ export class Sound {
   private startEngineLoops(): EngineLoopVoice[] | undefined {
     const buffers = ENGINE_LOOPS.map((loop) => this.bank.buffer(loop.url));
     const context = this.buses?.context;
-    const out = this.engineGain;
+    const out = this.engineFilter ?? this.engineGain;
     if (!context || !out || !buffers.every((buffer) => buffer !== undefined)) return undefined;
-    this.engineLow?.stop();
-    this.engineHigh?.stop();
-    this.engineLow?.disconnect();
-    this.engineHigh?.disconnect();
-    this.engineFilter?.disconnect();
-    this.engineLow = this.engineHigh = this.engineFilter = undefined;
     this.engineLoops = ENGINE_LOOPS.map((loop, i) => {
       const source = context.createBufferSource();
       source.buffer = buffers[i]!;
@@ -482,6 +760,29 @@ export class Sound {
     return this.engineLoops;
   }
 
+  private startScreechLoop(): EngineLoopVoice | undefined {
+    const context = this.buses?.context;
+    const sfx = this.buses?.sfx;
+    const buffer = SCREECH_LOOP ? this.bank.buffer(SCREECH_LOOP.url) : undefined;
+    if (!context || !sfx || !SCREECH_LOOP || !buffer) return undefined;
+    this.screech?.stop();
+    this.screech?.disconnect();
+    this.screechFilter?.disconnect();
+    this.screechGain?.disconnect();
+    this.screech = this.screechFilter = this.screechGain = undefined;
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    source.loopStart = SCREECH_LOOP.loopStart;
+    source.loopEnd = SCREECH_LOOP.loopEnd;
+    const gain = context.createGain();
+    gain.gain.value = 0;
+    source.connect(gain).connect(sfx);
+    source.start(0, SCREECH_LOOP.loopStart);
+    this.screechLoop = { source, gain };
+    return this.screechLoop;
+  }
+
   private stopEngineLoops(): void {
     for (const { source, gain } of this.engineLoops ?? []) {
       source.stop();
@@ -491,9 +792,20 @@ export class Sound {
     this.engineLoops = undefined;
   }
 
-  private clip(id: SfxId, level = 1, rate = 1, spatial?: SpatialCue): number | undefined {
+  private clip(id: SfxId & SoundId, level = 1, rate = 1, spatial?: SpatialCue): number | undefined {
+    return this.clipPool(SFX[id], id, level, rate, spatial)?.duration;
+  }
+
+  private clipPool(
+    pool: readonly SfxClip[],
+    mixKey: SoundId,
+    level = 1,
+    rate = 1,
+    spatial?: SpatialCue,
+    onDone?: (voice: EngineLoopVoice) => void,
+  ): { source: AudioBufferSourceNode; gain: GainNode; duration: number } | undefined {
     const buses = this.buses;
-    const picked = buses && this.bank.pick(SFX[id]);
+    const picked = buses && this.bank.pick(pool);
     if (!buses || !picked) return undefined;
     const { context, sfx } = buses;
     const source = context.createBufferSource();
@@ -501,7 +813,7 @@ export class Sound {
     source.playbackRate.value = rate;
     const gain = context.createGain();
     gain.gain.value =
-      clipGain(picked.clip, this.mix.levels.sfx[id], this.trim) * level * (spatial?.gain ?? 1);
+      clipGain(picked.clip, this.mix.levels.sfx[mixKey], this.trim) * level * (spatial?.gain ?? 1);
     const head = spatial ? this.spatialize(context, gain, spatial) : undefined;
     if (head) {
       source.connect(head.input);
@@ -509,13 +821,15 @@ export class Sound {
     } else {
       source.connect(gain).connect(sfx);
     }
+    const voice: EngineLoopVoice = { source, gain };
     source.onended = () => {
+      onDone?.(voice);
       source.disconnect();
       head?.nodes.forEach((node) => node.disconnect());
       gain.disconnect();
     };
     source.start();
-    return picked.buffer.duration / rate;
+    return { source, gain, duration: picked.buffer.duration / rate };
   }
 
   private tone(
@@ -620,8 +934,10 @@ export class Sound {
     this.burst(at, 0.12, level * 0.6, "lowpass", 600, out);
   }
 
-  private shiftPop(at: number): void {
-    this.burst(at, 0.08, 0.06, "lowpass", 900, this.out("engine"));
+  private shiftPop(at: number, popLevel = 0.6): void {
+    if (popLevel <= 0) return;
+    if (this.clipPool(SFX.shiftPop, "engine", popLevel * 1.35, 0.92 + Math.random() * 0.16)) return;
+    this.burst(at, 0.08, 0.06 * popLevel, "lowpass", 900, this.out("engine"));
   }
 
   private get trim(): number {
@@ -661,6 +977,17 @@ export class Sound {
     gain.connect(sfx);
     return spatial ? this.spatialize(context, gain, spatial).input : gain;
   }
+}
+
+function exhaustCurve(drive = 2.2): Float32Array<ArrayBuffer> {
+  const samples = 256;
+  const curve = new Float32Array(new ArrayBuffer(samples * 4));
+  const norm = Math.tanh(drive);
+  for (let i = 0; i < samples; i++) {
+    const x = (i * 2) / (samples - 1) - 1;
+    curve[i] = Math.tanh(x * drive) / norm;
+  }
+  return curve;
 }
 
 function noiseBuffer(context: AudioContext): AudioBuffer {

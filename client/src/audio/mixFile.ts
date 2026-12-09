@@ -17,6 +17,7 @@ export const SOUND_IDS = [
   "glass",
   "wood",
   "metal",
+  "foliage",
   "coin",
   "trailBonus",
   "whoosh",
@@ -32,6 +33,8 @@ export const SOUND_IDS = [
   "doorClose",
   "blip",
   "bark",
+  "cheer",
+  "announcer",
 ] as const;
 export const MUSIC_IDS = [
   "theme-a",

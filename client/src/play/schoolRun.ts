@@ -16,6 +16,7 @@ import {
 import type { Loadout } from "../app/storage.ts";
 import { audioEngine } from "../audio/audioEngine.ts";
 import { music } from "../audio/musicPlayer.ts";
+import { screechIntensity } from "../audio/sound.ts";
 import type { CabLook } from "../game/cabLook.ts";
 import { loadView, nextView, saveView, type CameraView } from "../game/cameraView.ts";
 import { NOBODY, lessonPeople } from "../game/lessonPeople.ts";
@@ -172,6 +173,7 @@ export class SchoolRun {
     scene.effects.director.measure(smash.shards.mesh, "shards");
     scene.stage.scene.add(markers.root, scene.effects.root, smash.shards.mesh, scene.words.root);
     this.audio.sound.setHorn(ride.look.horn);
+    this.audio.sound.setCar(ride.spec.id);
     scene.effects.setTrailColor(ride.look.trail);
     const touch = new TouchControls(this.touchPad, { items: false });
     this.ready = {
@@ -492,7 +494,19 @@ export class SchoolRun {
     this.countdownShown = value;
     this.hud?.setCountdown(value);
     if (value === null) return;
-    this.audio.sound.cue(value === 0 ? "go" : "beep");
+    const callout =
+      value === 0
+        ? "go"
+        : value === 1
+          ? "count1"
+          : value === 2
+            ? "count2"
+            : value === 3
+              ? "count3"
+              : undefined;
+    if (!callout || !this.audio.sound.announce(callout)) {
+      this.audio.sound.cue(value === 0 ? "go" : "beep");
+    }
     if (value !== 0) return;
     music.setScene("school");
   }
@@ -611,12 +625,22 @@ export class SchoolRun {
     );
     this.audio.sound.drive(
       session.paused
-        ? { speedRatio: 0, throttle: 0, drifting: false, airborne: false }
+        ? { speedRatio: 0, throttle: 0, drifting: false, airborne: false, boosting: false, slip: 0 }
         : {
             speedRatio: speed / spec.maxSpeed,
             throttle: input.throttle,
             drifting: car.drifting,
             airborne: car.airborne,
+            boosting: car.boosting,
+            slip: screechIntensity(
+              car.vx,
+              car.vy,
+              car.heading,
+              speed / spec.maxSpeed,
+              car.airborne,
+              input.handbrake,
+              input.throttle,
+            ),
           },
     );
     music.drive(

@@ -142,7 +142,7 @@ describe("AudioEngine.unlock", () => {
     const engine = new AudioEngine();
     engine.unlock();
     expect(engine.buses?.master.gain.value).toBe(0.8);
-    expect(engine.buses?.music.gain.value).toBe(0.35);
+    expect(engine.buses?.music.gain.value).toBe(0.55);
   });
 
   describe("when AudioContext throws", () => {
@@ -331,9 +331,9 @@ describe("AudioEngine.duckMusic", () => {
     engine.duckMusic(1.5);
     const music = param(engine.buses!.music);
     expect(music.cancels).toEqual([2]);
-    expect(music.targets[0]![0]).toBeCloseTo(0.1225);
+    expect(music.targets[0]![0]).toBeCloseTo(0.55 * 0.58);
     expect(music.targets[0]!.slice(1)).toEqual([2, 0.03]);
-    expect(music.targets[1]).toEqual([0.35, 3.5, 0.25]);
+    expect(music.targets[1]).toEqual([0.55, 3.5, 0.25]);
   });
 
   describe("without buses", () => {

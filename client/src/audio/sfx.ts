@@ -1,6 +1,8 @@
+import type { HornVariant } from "../game/cabLook.ts";
 import { audioEngine, type AudioEngine } from "./audioEngine.ts";
 import { dbToGain } from "./mix.ts";
 import { cachedMusic } from "./musicCache.ts";
+import sfxLevels from "./sfxLevels.json";
 
 const FILES = import.meta.glob<string>("./sfx/*.mp3", {
   query: "?url",
@@ -8,31 +10,71 @@ const FILES = import.meta.glob<string>("./sfx/*.mp3", {
   eager: true,
 });
 
+interface LoopLevelEntry {
+  name: string;
+  lufs: number;
+  loopStart: number;
+  loopEnd: number;
+}
+
+interface SfxLevelsFile {
+  clips: Record<string, number>;
+  screechLoop?: LoopLevelEntry;
+}
+
+const LEVELS = sfxLevels as SfxLevelsFile;
+const DEFAULT_CLIP_LUFS = -14;
+
 export type SfxId =
   | "doorOpen"
   | "doorClose"
   | "wall"
   | "bump"
   | "splash"
+  | "spin"
+  | "thud"
   | "glass"
   | "wood"
   | "metal"
+  | "foliage"
   | "coin"
   | "trailBonus"
+  | "speedyBonus"
+  | "kaching"
   | "tick"
   | "click"
   | "whoosh"
-  | "horn";
+  | "shiftPop"
+  | "exhaustBurble"
+  | "horn"
+  | "bark"
+  | "cheer";
+
+export type AnnouncerId =
+  | "count3"
+  | "count2"
+  | "count1"
+  | "go"
+  | "tenSeconds"
+  | "lastFare"
+  | "timeUp"
+  | "poached"
+  | "stolen"
+  | "goodShift"
+  | "badShift";
 
 export interface SfxClip {
   url: string;
   lufs: number;
 }
 
-export interface EngineLoop extends SfxClip {
-  rpm: number;
+export interface LoopClip extends SfxClip {
   loopStart: number;
   loopEnd: number;
+}
+
+export interface EngineLoop extends LoopClip {
+  rpm: number;
 }
 
 export interface PickedClip {
@@ -42,12 +84,18 @@ export interface PickedClip {
 
 type Loader = (url: string) => Promise<Blob | undefined>;
 
-function clipUrl(name: string): string {
-  return FILES[`./sfx/${name}.mp3`]!;
+function clipUrl(name: string): string | undefined {
+  return FILES[`./sfx/${name}.mp3`];
 }
 
-function clips(...entries: [name: string, lufs: number][]): SfxClip[] {
-  return entries.map(([name, lufs]) => ({ url: clipUrl(name), lufs }));
+function clips(...names: string[]): SfxClip[] {
+  const ready: SfxClip[] = [];
+  for (const name of names) {
+    const url = clipUrl(name);
+    if (!url) continue;
+    ready.push({ url, lufs: LEVELS.clips[name] ?? DEFAULT_CLIP_LUFS });
+  }
+  return ready;
 }
 
 function loop(
@@ -57,7 +105,14 @@ function loop(
   loopStart: number,
   loopEnd: number,
 ): EngineLoop {
-  return { url: clipUrl(name), lufs, rpm, loopStart, loopEnd };
+  return { url: clipUrl(name)!, lufs, rpm, loopStart, loopEnd };
+}
+
+function optionalLoop(entry: LoopLevelEntry | undefined): LoopClip | undefined {
+  if (!entry) return undefined;
+  const url = clipUrl(entry.name);
+  if (!url) return undefined;
+  return { url, lufs: entry.lufs, loopStart: entry.loopStart, loopEnd: entry.loopEnd };
 }
 
 export function clipGain(clip: SfxClip, level: number, trim: number): number {
@@ -65,21 +120,56 @@ export function clipGain(clip: SfxClip, level: number, trim: number): number {
 }
 
 export const SFX: Record<SfxId, readonly SfxClip[]> = {
-  doorOpen: clips(["door-open-1", -13.4], ["door-open-2", -13.4]),
-  doorClose: clips(["door-close-1", -10.7], ["door-close-2", -10.8]),
-  wall: clips(["impact-wall-1", -13.5], ["impact-wall-2", -13.5]),
-  bump: clips(["impact-bump-1", -13.4], ["impact-bump-2", -13.4], ["impact-bump-3", -13.4]),
-  splash: clips(["splash-1", -13.6], ["splash-2", -13.5]),
-  glass: clips(["crunch-glass-1", -13.6], ["crunch-glass-2", -16.4], ["crunch-glass-3", -13.9]),
-  wood: clips(["crunch-wood-1", -13.7], ["crunch-wood-2", -13.2]),
-  metal: clips(["crunch-metal-1", -13.2]),
-  coin: clips(["coin-1", -13.4], ["coin-2", -13.7], ["coin-3", -13.3]),
-  trailBonus: clips(["trail-bonus", -14.6]),
-  tick: clips(["tick", -13.6]),
-  click: clips(["click-1", -14.9], ["click-2", -13.3], ["click-3", -14.4]),
-  whoosh: clips(["whoosh-nitro-1", -13.4], ["whoosh-nitro-2", -13.5], ["whoosh-nitro-3", -13.5]),
-  horn: clips(["horn-1", -16.8]),
+  doorOpen: clips("door-open-1", "door-open-2"),
+  doorClose: clips("door-close-1", "door-close-2"),
+  wall: clips("impact-wall-1", "impact-wall-2", "impact-wall-3"),
+  bump: clips("impact-bump-1", "impact-bump-2", "impact-bump-3", "impact-bump-4"),
+  splash: clips("splash-1", "splash-2"),
+  spin: clips("spin-1", "spin-2"),
+  thud: clips("thud-1", "thud-2"),
+  glass: clips("crunch-glass-1", "crunch-glass-2", "crunch-glass-3"),
+  wood: clips("crunch-wood-1", "crunch-wood-2", "crunch-wood-3"),
+  metal: clips("crunch-metal-1", "crunch-metal-2", "crunch-metal-3"),
+  foliage: clips("crunch-foliage-1", "crunch-foliage-2"),
+  coin: clips("coin-1", "coin-2", "coin-3"),
+  trailBonus: clips("trail-bonus"),
+  speedyBonus: clips("speedy-bonus-1", "speedy-bonus-2"),
+  kaching: clips("kaching-1", "kaching-2"),
+  tick: clips("tick"),
+  click: clips("click-1", "click-2"),
+  whoosh: clips("whoosh-nitro-1", "whoosh-nitro-2", "whoosh-nitro-3"),
+  shiftPop: clips("shift-pop-1", "shift-pop-2"),
+  exhaustBurble: clips("exhaust-burble-1"),
+  horn: clips("horn-classic"),
+  bark: clips("bark-1", "bark-2"),
+  cheer: clips("cheer-1", "cheer-2", "cheer-3"),
 };
+
+export const HORN_SFX: Record<HornVariant, readonly SfxClip[]> = {
+  classic: SFX.horn,
+  bugle: clips("horn-bugle"),
+  duck: clips("horn-duck"),
+  bus: clips("horn-bus"),
+  foghorn: clips("horn-foghorn"),
+  chime: clips("horn-chime"),
+  tuk: clips("horn-tuk"),
+};
+
+export const ANNOUNCER: Record<AnnouncerId, readonly SfxClip[]> = {
+  count3: clips("announce-count3"),
+  count2: clips("announce-count2"),
+  count1: clips("announce-count1"),
+  go: clips("announce-go"),
+  tenSeconds: clips("announce-ten-seconds"),
+  lastFare: clips("announce-last-fare"),
+  timeUp: clips("announce-time-up"),
+  poached: clips("announce-poached"),
+  stolen: clips("announce-stolen"),
+  goodShift: clips("announce-good-shift", "announce-good-shift-2"),
+  badShift: clips("announce-bad-shift"),
+};
+
+export const SCREECH_LOOP: LoopClip | undefined = optionalLoop(LEVELS.screechLoop);
 
 export const ENGINE_LOOPS: readonly EngineLoop[] = [
   loop("engine-idle", -21.2, 820, 0.05, 3.01),
@@ -89,8 +179,13 @@ export const ENGINE_LOOPS: readonly EngineLoop[] = [
 ];
 
 export const SFX_URLS: readonly string[] = [
-  ...Object.values(SFX).flatMap((clips) => clips.map((entry) => entry.url)),
-  ...ENGINE_LOOPS.map((entry) => entry.url),
+  ...new Set([
+    ...Object.values(SFX).flatMap((entries) => entries.map((entry) => entry.url)),
+    ...Object.values(HORN_SFX).flatMap((entries) => entries.map((entry) => entry.url)),
+    ...Object.values(ANNOUNCER).flatMap((entries) => entries.map((entry) => entry.url)),
+    ...ENGINE_LOOPS.map((entry) => entry.url),
+    ...(SCREECH_LOOP ? [SCREECH_LOOP.url] : []),
+  ]),
 ];
 
 export class SfxBank {

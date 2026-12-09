@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AudioBuses, AudioEngine } from "./audioEngine.ts";
 import { MixStore, mixStore } from "./mix.ts";
-import { ENGINE_LOOPS, SFX, SfxBank, SFX_URLS } from "./sfx.ts";
-import { engineMix, Sound } from "./sound.ts";
+import { ANNOUNCER, ENGINE_LOOPS, HORN_SFX, SCREECH_LOOP, SFX, SfxBank, SFX_URLS } from "./sfx.ts";
+import { engineMix, screechIntensity, Sound } from "./sound.ts";
 
 class FakeParam {
   constructor(public value = 0) {}
@@ -34,6 +34,12 @@ class FakeFilter extends FakeNode {
   type = "";
   frequency = new FakeParam();
   Q = new FakeParam();
+  gain = new FakeParam();
+}
+
+class FakeShaper extends FakeNode {
+  curve: unknown = null;
+  oversample = "none";
 }
 
 class FakePanner extends FakeNode {
@@ -62,11 +68,14 @@ class FakeSource extends FakeNode {
   loopEnd = 0;
   playbackRate = new FakeParam(1);
   started = false;
+  stopped = false;
   onended: (() => void) | null = null;
   start(): void {
     this.started = true;
   }
-  stop(): void {}
+  stop(): void {
+    this.stopped = true;
+  }
 }
 
 class FakeContext {
@@ -84,6 +93,9 @@ class FakeContext {
     const filter = new FakeFilter();
     this.filters.push(filter);
     return filter;
+  }
+  createWaveShaper(): FakeShaper {
+    return new FakeShaper();
   }
   createStereoPanner(): FakePanner {
     const panner = new FakePanner();
@@ -155,6 +167,24 @@ function playedUrls(context: FakeContext): string[] {
 }
 
 const LOOPS = [{ rpm: 1000 }, { rpm: 2000 }, { rpm: 3000 }, { rpm: 4000 }];
+
+describe("screechIntensity", () => {
+  it("stays silent for gentle lane changes without handbrake", () => {
+    expect(screechIntensity(36, 6, 0, 0.8, false, false)).toBe(0);
+  });
+
+  it("ramps up on hard sideways drift, straight braking, and handbrake slides", () => {
+    expect(screechIntensity(24, 13, 0, 0.7, false, false)).toBeGreaterThan(0);
+    expect(screechIntensity(25, 0, 0, 0.7, false, false, -1)).toBeGreaterThan(0);
+    expect(screechIntensity(22, 0, 0, 0.6, false, true)).toBeGreaterThan(0);
+    expect(screechIntensity(26, 9, 0, 0.7, false, true)).toBeGreaterThan(0);
+  });
+
+  it("stays silent when airborne or slow", () => {
+    expect(screechIntensity(24, 13, 0, 0.7, true, true, -1)).toBe(0);
+    expect(screechIntensity(4, 3, 0, 0.15, false, true, -1)).toBe(0);
+  });
+});
 
 describe("engineMix", () => {
   it("weights the two loops around the rpm", () => {
@@ -230,15 +260,20 @@ describe("Sound", () => {
       expect(first).not.toEqual(second);
     });
 
-    it("plays the recorded horn only for the classic variant", async () => {
+    it("plays recorded horns for classic and custom variants", async () => {
       const { context, sound } = setup();
       await flush();
       sound.cue("horn");
-      expect(playedUrls(context)).toContain(SFX.horn[0]!.url);
+      expect(HORN_SFX.classic.some((entry) => playedUrls(context).includes(entry.url))).toBe(true);
       sound.setHorn("bugle");
-      const before = context.oscillators.length;
       sound.cue("horn");
-      expect(context.oscillators.length).toBeGreaterThan(before);
+      expect(playedUrls(context)).toContain(HORN_SFX.bugle[0]!.url);
+
+      const unbuilt = setup([]);
+      unbuilt.sound.setHorn("bugle");
+      const before = unbuilt.context.oscillators.length;
+      unbuilt.sound.cue("horn");
+      expect(unbuilt.context.oscillators.length).toBeGreaterThan(before);
     });
 
     it("plays a door on pickup and dropoff cues", async () => {
@@ -256,15 +291,59 @@ describe("Sound", () => {
       await flush();
       const state = { throttle: 1, drifting: false, airborne: false };
       sound.drive({ ...state, speedRatio: 0.05 });
-      const loops = context.sources.filter((source) => source.loop && source.buffer?.url);
+      const engineUrls = new Set(ENGINE_LOOPS.map((entry) => entry.url));
+      const allLoops = context.sources.filter((source) => source.loop && source.buffer?.url);
+      const loops = allLoops.filter((source) => engineUrls.has(source.buffer!.url!));
       expect(loops.map((source) => source.buffer!.url)).toEqual(
         ENGINE_LOOPS.map((entry) => entry.url),
       );
+      const screechUrl = SCREECH_LOOP?.url;
+      if (screechUrl) {
+        expect(allLoops.some((source) => source.buffer!.url === screechUrl)).toBe(true);
+      }
       const slow = loops[0]!.playbackRate.value;
       sound.drive({ ...state, speedRatio: 0.15 });
       expect(loops[0]!.playbackRate.value).toBeGreaterThan(slow);
       expect(loops[0]!.loopStart).toBe(ENGINE_LOOPS[0]!.loopStart);
       expect(loops[0]!.loopEnd).toBe(ENGINE_LOOPS[0]!.loopEnd);
+    });
+
+    it("opens the engine lowpass filter on throttle and boost", async () => {
+      const { context, sound } = setup();
+      await flush();
+      sound.drive({ speedRatio: 0.2, throttle: 0, drifting: false, airborne: false });
+      const engineFilter = context.filters[0]!;
+      const coastCutoff = engineFilter.frequency.value;
+      sound.drive({
+        speedRatio: 0.2,
+        throttle: 1,
+        drifting: false,
+        airborne: false,
+        boosting: true,
+      });
+      expect(engineFilter.frequency.value).toBeGreaterThan(coastCutoff);
+    });
+
+    it("silences gas loops and uses EV whine for electric cars", async () => {
+      const { context, sound } = setup();
+      await flush();
+      sound.setCar("ecar");
+      sound.drive({ speedRatio: 0.4, throttle: 1, drifting: false, airborne: false });
+      const engineUrls = new Set(ENGINE_LOOPS.map((entry) => entry.url));
+      const gasLoops = context.sources.filter(
+        (source) => source.loop && source.buffer?.url && engineUrls.has(source.buffer.url),
+      );
+      expect(gasLoops.every((source) => outputGain(source) === 0)).toBe(true);
+      expect(context.oscillators[0]!.type).toBe("sine");
+    });
+
+    it("plays a recorded shiftPop clip when upshifting under throttle", async () => {
+      const { context, sound } = setup();
+      await flush();
+      sound.drive({ speedRatio: 0.14, throttle: 1, drifting: false, airborne: false });
+      sound.drive({ speedRatio: 0.18, throttle: 1, drifting: false, airborne: false });
+      const urls = playedUrls(context);
+      expect(urls.some((url) => SFX.shiftPop.some((entry) => entry.url === url))).toBe(true);
     });
 
     it("applies distance gain, cutoff, and stereo pan to spatial impacts", async () => {
@@ -281,6 +360,74 @@ describe("Sound", () => {
       expect(filter.frequency.value).toBe(3200);
       expect(panner.pan.value).toBe(-0.5);
       expect(gain.gain.value).toBeCloseTo(localGain * 0.4);
+    });
+
+    it("plays foliage crunch synth fallback cleanly", () => {
+      const { context, sound } = setup([]);
+      const before = context.sources.length;
+      sound.crunch("foliage", 1);
+      expect(context.sources.length).toBeGreaterThan(before);
+    });
+
+    it("stops an active announcer clip before starting the next and ducks music", async () => {
+      const { context, engine, mix } = setup();
+      const customBank = new SfxBank(
+        engine,
+        ["ann/3", "ann/go", "horn/bugle"],
+        (url) => Promise.resolve(fakeBlob(url)),
+        () => 0,
+      );
+      const originalPick = customBank.pick.bind(customBank);
+      const pickSpy = vi.spyOn(customBank, "pick").mockImplementation((pool) => {
+        if (pool === ANNOUNCER.count3) return originalPick([{ url: "ann/3", lufs: -14 }]);
+        if (pool === ANNOUNCER.go) return originalPick([{ url: "ann/go", lufs: -14 }]);
+        if (pool === HORN_SFX.bugle) return originalPick([{ url: "horn/bugle", lufs: -14 }]);
+        return originalPick(pool);
+      });
+      const customSound = new Sound(engine, customBank, mix);
+      await flush();
+
+      expect(customSound.announce("count3")).toBe(true);
+      const first = context.sources.at(-1)!;
+      expect(first.buffer?.url).toBe("ann/3");
+      expect(engine.duckMusic).toHaveBeenCalledTimes(1);
+
+      expect(customSound.announce("go")).toBe(true);
+      const second = context.sources.at(-1)!;
+      expect(first.stopped).toBe(true);
+      expect(second.buffer?.url).toBe("ann/go");
+      expect(engine.duckMusic).toHaveBeenCalledTimes(2);
+
+      customSound.setHorn("bugle");
+      customSound.cue("horn");
+      expect(playedUrls(context).at(-1)).toBe("horn/bugle");
+      pickSpy.mockRestore();
+    });
+
+    it("returns false from announce when no announcer clip is decoded", async () => {
+      const { sound } = setup([]);
+      await flush();
+      expect(sound.announce("go")).toBe(false);
+    });
+
+    it("plays a recorded speedyBonus clip", async () => {
+      const { context, engine, mix } = setup();
+      const customBank = new SfxBank(
+        engine,
+        ["speedy/bonus"],
+        (url) => Promise.resolve(fakeBlob(url)),
+        () => 0,
+      );
+      const originalPick = customBank.pick.bind(customBank);
+      const pickSpy = vi.spyOn(customBank, "pick").mockImplementation((pool) => {
+        if (pool === SFX.speedyBonus) return originalPick([{ url: "speedy/bonus", lufs: -14 }]);
+        return originalPick(pool);
+      });
+      const customSound = new Sound(engine, customBank, mix);
+      await flush();
+      customSound.speedyBonus();
+      expect(playedUrls(context)).toContain("speedy/bonus");
+      pickSpy.mockRestore();
     });
   });
 

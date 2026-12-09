@@ -57,16 +57,18 @@ const RESULT: DropoffResult = {
 };
 const ANCHOR = { x: 4, y: 9, z: 1 };
 
-function setup() {
+function setup(announced = false) {
   const shown: { text: PlateText; anchor: PlateAnchor; time: number }[] = [];
+  const cue = vi.fn();
+  const announce = vi.fn(() => announced);
   const show = new Presentation(
     { layer() {} } as never,
-    { cue() {} } as never,
+    { cue, announce } as never,
     false,
     { show: (text, anchor, time) => shown.push({ text, anchor, time }) },
     onGo,
   );
-  return { show, shown };
+  return { show, shown, cue, announce };
 }
 
 describe("Presentation plates", () => {
@@ -133,15 +135,36 @@ describe("Presentation countdown", () => {
   });
 
   describe("when a beat counts down", () => {
-    it("waits before starting the shift", () => {
-      setup().show.countdown({ index: 0, label: "3", go: false });
+    it("falls back to beep when announcer clip is missing", () => {
+      const { show, cue, announce } = setup(false);
+      show.countdown({ index: 0, label: "3", go: false });
+      expect(announce).toHaveBeenCalledWith("count3");
+      expect(cue).toHaveBeenCalledWith("beep");
       expect(onGo).not.toHaveBeenCalled();
+    });
+
+    it("skips synth beep when announcer plays", () => {
+      const { show, cue, announce } = setup(true);
+      show.countdown({ index: 0, label: "2", go: false });
+      expect(announce).toHaveBeenCalledWith("count2");
+      expect(cue).not.toHaveBeenCalled();
     });
   });
 
   describe("when the beat is GO", () => {
-    it("starts the shift immediately on GO", () => {
-      setup().show.countdown({ index: 3, label: "GO!", go: true });
+    it("starts the shift immediately on GO and falls back to cue when unannounced", () => {
+      const { show, cue, announce } = setup(false);
+      show.countdown({ index: 3, label: "GO!", go: true });
+      expect(announce).toHaveBeenCalledWith("go");
+      expect(cue).toHaveBeenCalledWith("go");
+      expect(onGo).toHaveBeenCalledOnce();
+    });
+
+    it("skips synth go when announcer plays", () => {
+      const { show, cue, announce } = setup(true);
+      show.countdown({ index: 3, label: "GO!", go: true });
+      expect(announce).toHaveBeenCalledWith("go");
+      expect(cue).not.toHaveBeenCalled();
       expect(onGo).toHaveBeenCalledOnce();
     });
 

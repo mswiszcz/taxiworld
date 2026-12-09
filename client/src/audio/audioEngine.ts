@@ -4,8 +4,8 @@ import { dbToGain, mixStore, type MixStore } from "./mix.ts";
 import { effectiveMute, muteNotice, type MuteSources } from "./mute.ts";
 
 const MASTER = 0.8;
-const MUSIC = 0.35;
-const DUCKED = 0.35;
+const MUSIC = 0.55;
+const DUCKED = 0.58;
 const LEVEL_GLIDE = 0.05;
 
 export interface AudioBuses {
