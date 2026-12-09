@@ -96,16 +96,17 @@ Material names are part of the contract:
 
 | Model                         | Triangles (default / heaviest kit) | Budget                 |
 | ----------------------------- | ---------------------------------- | ---------------------- |
-| `cabbie`                      | 6015 / 8303                        | 6500 / 8500 (heaviest) |
-| `roadster`                    | 5933 / 8221                        | 6500 / 8500 (heaviest) |
-| `hatch`                       | 5996 / 8364                        | 6500 / 8500 (heaviest) |
-| `float` (Dawn Float)          | 5539 / 8051                        | 6500 / 8500 (heaviest) |
+| `cabbie`                      | 6046 / 8334                        | 6500 / 8500 (heaviest) |
+| `roadster`                    | 5984 / 8272                        | 6500 / 8500 (heaviest) |
+| `cruiser` (Strand Cruiser)    | 6138 / 8426                        | 6500 / 8500 (heaviest) |
+| `hatch`                       | 6034 / 8402                        | 6500 / 8500 (heaviest) |
+| `float` (Dawn Float)          | 5523 / 8035                        | 6500 / 8500 (heaviest) |
 | `icecream` (Ninety-Nine Van)  | 5746 / 8114                        | 6500 / 8500 (heaviest) |
 | `tuktuk` (Brick Lane Tuk-Tuk) | 4065 / 6313                        | 6500 / 8500 (heaviest) |
-| `ecar` (Shoreditch Volt)      | 4899 / 7891                        | 6500 / 8500 (heaviest) |
-| `cabrio` (Chelsea Cabrio)     | 6023 / 8159                        | 6500 / 8500 (heaviest) |
-| `limo` (Mayfair Stretch)      | 5934 / 8302                        | 6500 / 8500 (heaviest) |
-| `pickup` (Big Tex)            | 6071 / 8439                        | 6500 / 8500 (heaviest) |
+| `ecar` (Shoreditch Volt)      | 5028 / 8020                        | 6500 / 8500 (heaviest) |
+| `cabrio` (Chelsea Cabrio)     | 6022 / 8158                        | 6500 / 8500 (heaviest) |
+| `limo` (Mayfair Stretch)      | 5935 / 8303                        | 6500 / 8500 (heaviest) |
+| `pickup` (Big Tex)            | 6132 / 8500                        | 6500 / 8500 (heaviest) |
 | traffic `blackcab`            | 3866                               | 5000                   |
 | traffic `bus` (double-decker) | 4647                               | 5000                   |
 | crowd figures, near           | 599–600                            | 600                    |

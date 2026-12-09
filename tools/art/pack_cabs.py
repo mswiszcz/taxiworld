@@ -119,7 +119,7 @@ CAB_SPECS: dict[str, CabSpec] = {
         scale=(1.02, 1.08, 0.96),
         door_prefix="_Door_RL",
         extra="hatch_interior",
-        body_tris=3100,
+        body_tris=3300,
         band_z=0.88,
     ),
     "float": CabSpec(
@@ -160,7 +160,7 @@ CAB_SPECS: dict[str, CabSpec] = {
         door_prefix="_Door_RL",
         electric=True,
         disc_rims=True,
-        band_z=0.78,
+        band_z=0.73,
     ),
     "cabrio": CabSpec(
         stem="SM_Vehicle_Land_Sports",
@@ -739,6 +739,10 @@ def _decimate_excess_trim_only(bm, mats, slot_names, target_tris, name, fender_h
     # Lock trim within 3.8cm of glass surfaces (catches unwelded door frames) + 1 hop over upper trim & mirrors
     raw_x_min = min(v.co.x for v in bm.verts)
     raw_x_max = max(v.co.x for v in bm.verts)
+    raw_y_min = min(v.co.y for v in bm.verts)
+    raw_y_max = max(v.co.y for v in bm.verts)
+    raw_z_min = min(v.co.z for v in bm.verts)
+    raw_z_max = max(v.co.z for v in bm.verts)
     frame_bverts = {v for f in bm.faces if f.material_index == g_idx for v in f.verts} if g_idx >= 0 else set()
     if trim_idx >= 0:
         if frame_bverts:
@@ -748,14 +752,12 @@ def _decimate_excess_trim_only(bm, mats, slot_names, target_tris, name, fender_h
             glass_bvh = BVHTree.FromPolygons([v.co for v in verts_all], glass_polys)
             trim_hi = [f for f in bm.faces if f.material_index == trim_idx and f.calc_center_median().z > belt_lock_z]
             near = set()
-            lim = 0.025 if name == "hatch" else 0.038
             for f in trim_hi:
                 for v in f.verts:
-                    if v not in near and (glass_bvh.find_nearest(v.co)[3] or 99.0) < lim:
+                    if v not in near and (glass_bvh.find_nearest(v.co)[3] or 99.0) < 0.038:
                         near.add(v)
             frame_bverts |= near
-            if name != "hatch":
-                frame_bverts |= {v for f in trim_hi if any(fv in frame_bverts for fv in f.verts) for v in f.verts}
+            frame_bverts |= {v for f in trim_hi if any(fv in frame_bverts for fv in f.verts) for v in f.verts}
         frame_bverts |= {v for v in bm.verts if abs(v.co.y) > fender_hw + 0.04 and v.co.z > 1.0}
         if name == "pickup":
             frame_bverts |= {
@@ -813,14 +815,12 @@ def _decimate_excess_trim_only(bm, mats, slot_names, target_tris, name, fender_h
             glass_bvh = BVHTree.FromPolygons([v.co for v in mesh.vertices], glass_polys)
             trim_hi = [p for p in mesh.polygons if p.material_index == trim_idx and p.center.z > belt_lock_z]
             near = set()
-            lim = 0.025 if name == "hatch" else 0.038
             for p in trim_hi:
                 for i in p.vertices:
-                    if i not in near and (glass_bvh.find_nearest(mesh.vertices[i].co)[3] or 99.0) < lim:
+                    if i not in near and (glass_bvh.find_nearest(mesh.vertices[i].co)[3] or 99.0) < 0.038:
                         near.add(i)
             frame_verts |= near
-            if name != "hatch":
-                frame_verts |= {i for p in trim_hi if any(vi in frame_verts for vi in p.vertices) for i in p.vertices}
+            frame_verts |= {i for p in trim_hi if any(vi in frame_verts for vi in p.vertices) for i in p.vertices}
         frame_verts |= {i for i, v in enumerate(mesh.vertices) if abs(v.co.y) > fender_hw + 0.04 and v.co.z > 1.0}
         if name == "pickup":
             frame_verts |= {
@@ -843,6 +843,8 @@ def _decimate_excess_trim_only(bm, mats, slot_names, target_tris, name, fender_h
     bm.from_mesh(obj.data)
     for v in bm.verts:
         v.co.x = min(max(v.co.x, raw_x_min), raw_x_max)
+        v.co.y = min(max(v.co.y, raw_y_min), raw_y_max)
+        v.co.z = min(max(v.co.z, raw_z_min), raw_z_max)
     if not bm.loops.layers.uv.active:
         bm.loops.layers.uv.new("UVMap")
     rem = obj.data
@@ -870,7 +872,7 @@ def _add_taxi_sign(bm, slot_names, x, roof_z, sign_scale=1.0):
 
 
 def _boxify_cruiser(bm):
-    """Lift and square up Strand Cruiser's hood, fenders, and greenhouse shoulders to match promo proportions."""
+    """Lift and square up Strand Cruiser's hood, fenders, front nose corners, and greenhouse shoulders."""
 
     def smoothstep(e0, e1, t):
         u = min(max((t - e0) / (e1 - e0), 0.0), 1.0)
@@ -880,6 +882,8 @@ def _boxify_cruiser(bm):
         front_t = smoothstep(0.90, 2.35, v.co.x)
         upper_f = smoothstep(0.55, 0.92, v.co.z)
         v.co.z += 0.07 * front_t * upper_f
+        front_corner = smoothstep(1.55, 2.38, v.co.x) * smoothstep(0.35, 0.88, abs(v.co.y)) * smoothstep(0.32, 0.95, v.co.z)
+        v.co.x += 0.16 * front_corner
         if abs(v.co.y) > 0.35:
             sign_y = 1.0 if v.co.y > 0 else -1.0
             shoulder_t = smoothstep(1.00, 1.58, v.co.z) * smoothstep(0.35, 0.72, abs(v.co.y))
@@ -888,7 +892,7 @@ def _boxify_cruiser(bm):
 
 
 def _boxify_ecar(bm):
-    """Square up Shoreditch Volt's droopy hood, tapered tail, pinched corners & sloped tumblehome."""
+    """Square up Shoreditch Volt's droopy hood, fastback rear, pinched corners & sloped tumblehome."""
 
     def smoothstep(e0, e1, t):
         u = min(max((t - e0) / (e1 - e0), 0.0), 1.0)
@@ -897,17 +901,21 @@ def _boxify_ecar(bm):
     for v in bm.verts:
         front_t = smoothstep(0.95, 2.35, v.co.x)
         upper_f = smoothstep(0.58, 0.90, v.co.z)
-        v.co.z += 0.10 * front_t * upper_f
+        v.co.z += 0.13 * front_t * upper_f
+        front_corner = smoothstep(1.65, 2.40, v.co.x) * smoothstep(0.45, 0.90, abs(v.co.y)) * smoothstep(0.38, 0.92, v.co.z)
+        v.co.x += 0.07 * front_corner
 
         rear_t = smoothstep(-1.10, -2.35, v.co.x)
         upper_r = smoothstep(0.68, 1.15, v.co.z)
         v.co.z += 0.08 * rear_t * upper_r
+        fastback_t = smoothstep(-0.70, -2.10, v.co.x) * smoothstep(0.85, 1.48, v.co.z)
+        v.co.z += 0.11 * fastback_t
 
         if abs(v.co.y) > 0.35:
             sign_y = 1.0 if v.co.y > 0 else -1.0
             corner_t = smoothstep(1.35, 2.35, abs(v.co.x)) * smoothstep(0.42, 0.80, v.co.z)
             shoulder_t = smoothstep(0.92, 1.48, v.co.z) * smoothstep(0.35, 0.72, abs(v.co.y))
-            v.co.y += sign_y * (0.065 * corner_t + 0.075 * shoulder_t)
+            v.co.y += sign_y * (0.080 * corner_t + 0.095 * shoulder_t)
 
 
 def _strip_fbx_exhausts(bm, slot_names, spec: CabSpec):
@@ -960,6 +968,8 @@ def _strip_fbx_exhausts(bm, slot_names, spec: CabSpec):
         bmesh.ops.delete(bm, geom=list(set(to_delete)), context="FACES_ONLY")
     if spec.stem == "SM_Vehicle_Land_Muscle_01":
         _append_bm(bm, box((0.02, 1.44, 0.14), (x_min + 0.24, 0.0, 0.415)), "trim", slot_names)
+    elif spec.stem == "SM_Vehicle_Land_Sports":
+        _append_bm(bm, box((0.03, 1.66, 0.24), (x_min + 0.26, 0.0, 0.34)), "trim", slot_names)
 
 
 def _unify_float_side_paint(bm, slot_names, body_bbox=None):
@@ -1157,6 +1167,17 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
         # 2nd-row crew-cab bench cushion & backrest inside the stretched cabin bay
         _append_bm(bm, box((0.36, fender_hw * 1.32, 0.16), (win_cx, 0.0, 0.72), bevel=0.02), "interior", slot_names)
         _append_bm(bm, box((0.12, fender_hw * 1.30, 0.42), (bay_x0 + 0.08, 0.0, 0.98), bevel=0.02), "interior", slot_names)
+        # Clear any stray stretched interior beam across the new 2nd-row window opening
+        stray_int = [
+            f
+            for f in bm.faces
+            if f.material_index == int_idx
+            and -0.36 < f.calc_center_median().x < 0.22
+            and 1.26 < f.calc_center_median().z < 1.64
+            and abs(f.calc_center_median().y) < fender_hw * 0.88
+        ]
+        if stray_int:
+            bmesh.ops.delete(bm, geom=stray_int, context="FACES_ONLY")
     elif spec.extra == "tuktuk_canopy":
         # Solid sculpted auto-rickshaw canvas canopy roof + 4 pillars + nose cowl fairing
         front_x = x_max
@@ -1199,16 +1220,17 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
         sx_pos = metrics_hints["seat_x"]
         sy_pos = metrics_hints["seat_y"]
         sz_pos = metrics_hints["seat_z"]
-        floor_x0 = cx_min - 0.45
+        floor_x0 = max(x_min + 0.24, cx_min + 0.10)
+        floor_x1 = min(cx_max - 0.12, x_max - 0.65)
         _append_bm(
             bm,
-            box((cx_max - floor_x0, fender_hw * 1.44, 0.06), ((cx_max + floor_x0) / 2, 0.0, 0.44)),
+            box((max(0.50, floor_x1 - floor_x0), fender_hw * 1.36, 0.06), ((floor_x1 + floor_x0) / 2, 0.0, 0.44)),
             "interior",
             slot_names,
         )
         # Dashboard & center console
-        _append_bm(bm, box((0.28, fender_hw * 1.42, 0.28), (cx_max - 0.12, 0.0, 0.98)), "interior", slot_names)
-        _append_bm(bm, box((0.14, 0.36, 0.09), (cx_max - 0.14, sy_pos, 1.14)), "trim", slot_names)
+        _append_bm(bm, box((0.28, fender_hw * 1.40, 0.28), (cx_max - 0.14, 0.0, 0.98)), "interior", slot_names)
+        _append_bm(bm, box((0.14, 0.36, 0.09), (cx_max - 0.16, sy_pos, 1.14)), "trim", slot_names)
         _append_bm(
             bm,
             box((max(0.28, cx_max - sx_pos + 0.16), 0.18, 0.22), ((cx_max + sx_pos) / 2 - 0.05, 0.0, 0.58)),
@@ -1226,7 +1248,7 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
             )
             _append_bm(bm, box((0.10, 0.20, 0.14), (sx_pos - 0.22, sy, sz_pos + 0.43)), "trim", slot_names)
         # Rear 2nd-row bench + parcel shelf + dark roof headliner
-        rear_x = max(cx_min + 0.60, sx_pos - 0.86)
+        rear_x = max(floor_x0 + 0.32, sx_pos - 0.86)
         _append_bm(bm, box((0.40, fender_hw * 1.26, 0.13), (rear_x, 0.0, sz_pos - 0.04)), "interior", slot_names)
         _append_bm(
             bm,
@@ -1236,23 +1258,52 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
         )
         for hy in (-fender_hw * 0.38, fender_hw * 0.38):
             _append_bm(bm, box((0.10, 0.20, 0.14), (rear_x - 0.22, hy, sz_pos + 0.44)), "trim", slot_names)
-        cargo_w = max(0.28, (rear_x - 0.26) - (cx_min - 0.10))
-        _append_bm(
-            bm,
-            box((cargo_w, fender_hw * 1.32, 0.06), (((rear_x - 0.26) + (cx_min - 0.10)) / 2, 0.0, 0.96)),
-            "trim",
-            slot_names,
-        )
-        _append_bm(
-            bm,
-            box((max(0.8, cx_max - cx_min - 0.25), fender_hw * 1.10, 0.03), ((cx_max + cx_min) / 2, 0.0, z_max - 0.10)),
-            "trim",
-            slot_names,
-        )
+        cargo_x0 = max(x_min + 0.28, cx_min + 0.14)
+        cargo_x1 = rear_x - 0.24
+        if cargo_x1 - cargo_x0 > 0.12:
+            _append_bm(
+                bm,
+                box((cargo_x1 - cargo_x0, fender_hw * 1.28, 0.06), ((cargo_x1 + cargo_x0) / 2, 0.0, 0.96)),
+                "trim",
+                slot_names,
+            )
+        paint_idx = slot_names.index("paint")
+        rxs = [
+            v.co.x
+            for f in bm.faces
+            if f.material_index == paint_idx
+            for v in f.verts
+            if v.co.z > z_max - 0.09 and abs(v.co.y) < 0.42
+        ]
+        if rxs:
+            hx0 = min(rxs) + 0.18
+            hx1 = max(rxs) - 0.18
+            if hx1 - hx0 > 0.25:
+                _append_bm(
+                    bm,
+                    box((hx1 - hx0, fender_hw * 0.90, 0.03), ((hx1 + hx0) / 2, 0.0, z_max - 0.08)),
+                    "trim",
+                    slot_names,
+                )
     elif spec.extra == "promo_cruiser":
         if "tyre" not in slot_names:
             slot_names.append("tyre")
         paint_idx = slot_names.index("paint")
+        trim_idx = slot_names.index("trim")
+        bm.normal_update()
+        # Erase Taxi door side plates/trim strips + repaint old front lamps & pockets into clean body shell
+        for f in bm.faces:
+            c = f.calc_center_median()
+            if (
+                f.material_index == trim_idx
+                and -0.25 < c.x < 1.15
+                and 0.50 < c.z < 0.86
+                and abs(c.y) > fender_hw * 0.86
+                and abs(f.normal.y) > 0.82
+            ):
+                f.material_index = paint_idx
+            elif f.material_index == trim_idx and c.x > x_max - 0.50 and c.z > 0.54:
+                f.material_index = paint_idx
         for sname in ("light_head", "light_indicator"):
             if sname in slot_names:
                 sidx = slot_names.index(sname)
@@ -1261,29 +1312,33 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
                         f.material_index = paint_idx
         bvh = BVHTree.FromBMesh(bm)
         hit = bvh.ray_cast((x_max + 0.5, 0.0, 0.75), (-1.0, 0.0, 0.0), 3.0)[0]
-        nose_x = hit.x if hit is not None else (x_max - 0.10)
-        _append_bm(bm, box((0.03, 0.76, 0.27), (nose_x + 0.015, 0.0, 0.75)), "tyre", slot_names)
-        for gz in (0.60, 0.90):
-            _append_bm(bm, box((0.05, 0.86, 0.042), (nose_x + 0.025, 0.0, gz)), "chrome", slot_names)
+        nose_x = hit.x if hit is not None else (x_max - 0.08)
+        # Solid body-colored boxy front fascia cowling sealing flush into hood and fenders
+        _append_bm(bm, box((0.30, fender_hw * 1.94, 0.44), (nose_x - 0.14, 0.0, 0.72), bevel=0.018), "paint", slot_names)
+        # Recessed grille surround, 4 horizontal slats, center bar, and matte-black backing
+        _append_bm(bm, box((0.03, 0.76, 0.27), (nose_x + 0.005, 0.0, 0.74)), "tyre", slot_names)
+        for gz in (0.59, 0.89):
+            _append_bm(bm, box((0.05, 0.86, 0.042), (nose_x + 0.018, 0.0, gz)), "chrome", slot_names)
         for gy in (-0.408, 0.408):
-            _append_bm(bm, box((0.05, 0.045, 0.34), (nose_x + 0.025, gy, 0.75)), "chrome", slot_names)
-        for sz_bar in (0.65, 0.715, 0.785, 0.85):
-            _append_bm(bm, box((0.035, 0.77, 0.018), (nose_x + 0.032, 0.0, sz_bar)), "trim", slot_names)
-        _append_bm(bm, box((0.036, 0.028, 0.27), (nose_x + 0.034, 0.0, 0.75)), "trim", slot_names)
+            _append_bm(bm, box((0.05, 0.045, 0.34), (nose_x + 0.018, gy, 0.74)), "chrome", slot_names)
+        for sz_bar in (0.64, 0.705, 0.775, 0.84):
+            _append_bm(bm, box((0.035, 0.77, 0.018), (nose_x + 0.025, 0.0, sz_bar)), "trim", slot_names)
+        _append_bm(bm, box((0.036, 0.028, 0.27), (nose_x + 0.027, 0.0, 0.74)), "trim", slot_names)
         for side in (1, -1):
-            _append_bm(bm, box((0.05, 0.44, 0.25), (nose_x - 0.005, side * 0.67, 0.75)), "trim", slot_names)
-            _append_bm(bm, box((0.04, 0.30, 0.21), (nose_x + 0.022, side * 0.61, 0.75)), "light_head", slot_names)
-            _append_bm(bm, box((0.05, 0.09, 0.21), (nose_x + 0.012, side * 0.81, 0.75)), "light_indicator", slot_names)
+            _append_bm(bm, box((0.05, 0.44, 0.25), (nose_x - 0.005, side * 0.67, 0.74)), "trim", slot_names)
+            _append_bm(bm, box((0.05, 0.30, 0.21), (nose_x + 0.015, side * 0.60, 0.74)), "light_head", slot_names)
+            _append_bm(bm, box((0.14, 0.13, 0.21), (nose_x - 0.03, side * 0.82, 0.74)), "light_indicator", slot_names)
+        # Chunky chrome bumper embedded into lower valance with dual dark overriders
         _append_bm(
             bm,
-            box((0.14, fender_hw * 1.94, 0.14), (nose_x + 0.055, 0.0, 0.43), bevel=0.02),
+            box((0.24, fender_hw * 1.98, 0.15), (nose_x - 0.02, 0.0, 0.41), bevel=0.025),
             "chrome",
             slot_names,
         )
         for side in (1, -1):
             _append_bm(
                 bm,
-                box((0.11, 0.10, 0.24), (nose_x + 0.09, side * 0.44, 0.46), bevel=0.015),
+                box((0.11, 0.11, 0.24), (nose_x + 0.07, side * 0.43, 0.45), bevel=0.015),
                 "trim",
                 slot_names,
             )
@@ -1736,16 +1791,42 @@ def build_cab(name: str):
 
     if spec.extra == "hatch_interior":
         int_idx = slot_names.index("interior")
+        trim_idx = slot_names.index("trim")
+        glass_idx = slot_names.index("glass")
+        glass_polys = [[v.index for v in f.verts] for f in bm.faces if f.material_index == glass_idx]
+        bm.verts.index_update()
+        glass_bvh = BVHTree.FromPolygons([v.co for v in bm.verts], glass_polys) if glass_polys else None
         old_int = [
             f
             for f in bm.faces
-            if f.material_index == int_idx
-            and (cx_min - 0.55) <= f.calc_center_median().x <= (cx_max + 0.12)
-            and abs(f.calc_center_median().y) < fender_hw * 0.78
-            and f.calc_center_median().z > 0.36
+            if (
+                f.material_index == int_idx
+                and (cx_min - 0.55) <= f.calc_center_median().x <= (cx_max + 0.12)
+                and abs(f.calc_center_median().y) < fender_hw * 0.78
+                and f.calc_center_median().z > 0.36
+            )
+            or (
+                f.material_index == trim_idx
+                and (
+                    (
+                        (cx_min + 0.08) <= f.calc_center_median().x <= (cx_max - 0.14)
+                        and abs(f.calc_center_median().y) < fender_hw * 0.72
+                        and 0.38 < f.calc_center_median().z < z_max - 0.14
+                        and (glass_bvh is None or (glass_bvh.find_nearest(f.calc_center_median())[3] or 99.0) > 0.045)
+                    )
+                    or (f.calc_center_median().z < 0.38 and abs(f.calc_center_median().y) < fender_hw * 0.78)
+                    or (f.normal.z < -0.5 and f.calc_center_median().z < 0.46)
+                )
+            )
         ]
         if old_int:
             bmesh.ops.delete(bm, geom=old_int, context="FACES")
+        _append_bm(
+            bm,
+            box((x_max - x_min - 0.65, fender_hw * 1.38, 0.02), ((x_max + x_min - 0.05) / 2, 0.0, 0.35)),
+            "trim",
+            slot_names,
+        )
         cabin_faces = []
 
     seat_y = -(fender_hw * 0.44) if not spec.trike else -0.22
@@ -1814,7 +1895,7 @@ def build_cab(name: str):
         _add_taxi_sign(bm, slot_names, sign_x, sign_z, sign_scale)
         sign_at = (sign_x, sign_z)
 
-    fp_z, rp_z, rp_x = (0.43 if spec.extra == "promo_cruiser" else 0.55), 0.65, None
+    fp_z, rp_z, rp_x = (0.41 if spec.extra == "promo_cruiser" else 0.55), 0.65, None
     for pm in plate_meshes:
         pxs = [v.co.x + shift.x for v in pm.vertices]
         pzs = [(v.co.z + shift.z) * sz for v in pm.vertices]
