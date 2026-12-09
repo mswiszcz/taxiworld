@@ -42,6 +42,12 @@ describe("cabLook", () => {
     });
   });
 
+  it("resolves plateBg and plateBorder", () => {
+    const look = cabLook(build({ plateBg: "plateBgYellow", plateBorder: "plateBorderGold" }));
+    expect(look.plateBg).toBe("#f5c518");
+    expect(look.plateBorder).toBe("#f5c518");
+  });
+
   it("turns parts into variant indices", () => {
     const look = cabLook(build({ spoiler: "spoilerDelete", rims: "rimsDish" }));
     expect(look.parts).toMatchObject({ spoiler: 2, rims: 1, hood: 0 });
@@ -122,8 +128,18 @@ describe("cabLook", () => {
 });
 
 describe("bodyLookKey", () => {
-  it("ignores trail, horn and plate", () => {
-    const look = cabLook(build({ trail: "trailLime", horn: "hornBus" }, { plate: "CAB 1" }));
+  it("ignores trail, horn, plate, plateBg and plateBorder", () => {
+    const look = cabLook(
+      build(
+        {
+          trail: "trailLime",
+          horn: "hornBus",
+          plateBg: "plateBgBlack",
+          plateBorder: "plateBorderGold",
+        },
+        { plate: "CAB 1" },
+      ),
+    );
     expect(bodyLookKey(look)).toBe(bodyLookKey(DEFAULT_LOOK));
   });
 

@@ -665,7 +665,7 @@ export class Match {
     this.stamps = message.passport;
     this.rebuildPassport();
     this.hud?.setMaxMph(dialMaxMph(message.spec.maxSpeed * TOP_SPEED_FACTOR));
-    this.dressOwnCab({ ...this.roster.look(message.net), plate: message.plate });
+    this.dressOwnCab(this.roster.look(message.net));
     this.predictor = undefined;
     this.seq = 0;
     this.cabBuffer.clear();

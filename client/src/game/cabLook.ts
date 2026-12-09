@@ -76,6 +76,8 @@ export interface CabLook {
   decals: readonly Decal[];
   parts: Readonly<Record<PartSlot, number>>;
   plate: string | undefined;
+  plateBg: string | undefined;
+  plateBorder: string | undefined;
 }
 
 const STOCK_PARTS = Object.fromEntries(PART_SLOTS.map((slot) => [slot, 0])) as Record<
@@ -86,7 +88,15 @@ const STOCK_BAND: Decal = { design: "checker", color: "#1b1b1f" };
 const DEFAULT_DECAL_COLOR = "#f5f7fa";
 const BAND_DESIGNS = ["checker", "racing", "chevron"] as const satisfies readonly DecalDesign[];
 const DECAL_KINDS = ["decalStripe", "decalGraphic"] as const;
-const UNBAKED = new Set(["trail", "horn", "plate", "windowTint", "underglow"]);
+const UNBAKED = new Set([
+  "trail",
+  "horn",
+  "plate",
+  "plateBg",
+  "plateBorder",
+  "windowTint",
+  "underglow",
+]);
 export const LONDON_PAINT = "#1b1b1f";
 
 export const DEFAULT_LOOK: CabLook = {
@@ -106,6 +116,8 @@ export const DEFAULT_LOOK: CabLook = {
   decals: [STOCK_BAND],
   parts: STOCK_PARTS,
   plate: undefined,
+  plateBg: undefined,
+  plateBorder: undefined,
 };
 
 function equipped(loadout: CosmeticLoadout, kind: CosmeticKind): string | undefined {
@@ -166,6 +178,8 @@ export function cabLook(build: CabBuild | undefined): CabLook {
     decals: london ? [] : decals,
     parts,
     plate: build.plate,
+    plateBg: equipped(cosmetics, "plateBg"),
+    plateBorder: equipped(cosmetics, "plateBorder"),
   };
 }
 

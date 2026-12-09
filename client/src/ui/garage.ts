@@ -2,6 +2,8 @@ import {
   CAR_IDS,
   CARS,
   COSMETICS,
+  DEFAULT_PLATE_BG,
+  DEFAULT_PLATE_BORDER,
   EMPTY_PROGRESS,
   TUNING_PARTS,
   WALLET,
@@ -26,7 +28,6 @@ import {
   buyItem,
   equipItem,
   fetchShop,
-  savePlate,
   unequipCosmetic,
   unequipPart,
   unequipTuning,
@@ -40,7 +41,6 @@ import {
   DONE_CUES,
   homeState,
   menuView,
-  plateDraft,
   step,
   type Chip,
   type HomeEntry,
@@ -194,7 +194,6 @@ export function garage(options: GarageOptions): Garage {
   let lastTryOn: string | undefined;
   let lastFocus: GarageFocus | undefined;
   let lastInsets = "";
-  let shownPlate: string | null | undefined;
   let shownBalance = 0;
   let balanceFrame = 0;
   let measureFrame = 0;
@@ -307,28 +306,6 @@ export function garage(options: GarageOptions): Garage {
     "Test Drive (1 shift)",
   );
   const lockNote = el("p", { class: "garage-lock", role: "note" });
-  const plateInput = el("input", {
-    id: "garage-plate",
-    name: "plate",
-    maxlength: 8,
-    size: 8,
-    autocomplete: "off",
-    spellcheck: "false",
-    "aria-describedby": "garage-plate-hint",
-  });
-  const plateSave = el(
-    "button",
-    { type: "submit", class: "btn btn-primary garage-plate-save" },
-    "Save plate",
-  );
-  const plateHint = el("p", { class: "field-hint", id: "garage-plate-hint" });
-  const plateForm = el(
-    "form",
-    { class: "garage-plate" },
-    el("label", { for: "garage-plate" }, "Number plate"),
-    el("div", { class: "garage-plate-row" }, plateInput, plateSave),
-    plateHint,
-  );
   const cardItem = el(
     "div",
     { class: "garage-card-item" },
@@ -350,7 +327,6 @@ export function garage(options: GarageOptions): Garage {
     { class: "garage-card", "aria-label": "Selected item" },
     cardItem,
     lockNote,
-    plateForm,
   );
   const shopRegion = el(
     "div",
@@ -657,7 +633,6 @@ export function garage(options: GarageOptions): Garage {
   }
 
   function perform(request: ShopRequest): void {
-    if (request.verb === "plate") return plateInput.focus();
     if (!token) return;
     const auth = token;
     const target = context().car;
@@ -863,6 +838,19 @@ export function garage(options: GarageOptions): Garage {
           })
         : el("span", { class: "garage-swatch garage-swatch-neon is-spectrum" });
     }
+    if (chip?.type === "cosmetic" && (chip.kind === "plateBg" || chip.kind === "plateBorder")) {
+      const equipped = shopCosmetics(shop, context().car);
+      const activeBg = (equipped.plateBg && COSMETICS[equipped.plateBg]?.value) || DEFAULT_PLATE_BG;
+      const activeBorder =
+        (equipped.plateBorder && COSMETICS[equipped.plateBorder]?.value) || DEFAULT_PLATE_BORDER;
+      const bg = chip.kind === "plateBg" ? (tile.swatch ?? DEFAULT_PLATE_BG) : activeBg;
+      const border =
+        chip.kind === "plateBorder" ? (tile.swatch ?? DEFAULT_PLATE_BORDER) : activeBorder;
+      return el("span", {
+        class: "garage-swatch garage-swatch-plate",
+        style: `--plate-bg:${bg};--plate-border:${border}`,
+      });
+    }
     if (tile.swatch) {
       return el("span", { class: "garage-swatch", style: `--swatch:${tile.swatch}` });
     }
@@ -952,14 +940,10 @@ export function garage(options: GarageOptions): Garage {
     const cabs = view.level === "cabs";
     const chip = cabs ? undefined : view.chips[view.chip];
     const tile = view.focused;
-    const plate = chip?.type === "plate";
     lockNote.hidden = !view.lock;
     setText(lockNote, view.lock ?? "");
-    plateForm.hidden = !plate;
-    cardItem.hidden = Boolean(view.lock) || plate || !tile;
-    card.classList.toggle("is-plate", plate);
-    if (plate) renderPlate();
-    if (!tile || view.lock || plate) return;
+    cardItem.hidden = Boolean(view.lock) || !tile;
+    if (!tile || view.lock) return;
     const name = tileName(tile, chip);
     setText(cardName, name);
     setText(cardNote, cardNoteText(view, tile));
@@ -1032,7 +1016,7 @@ export function garage(options: GarageOptions): Garage {
 
   function renderAction(view: MenuView, name: string): void {
     const verb = view.action.verb;
-    action.hidden = verb === "none" || verb === "enter" || verb === "plate";
+    action.hidden = verb === "none" || verb === "enter";
     action.classList.toggle("is-short", verb === "short");
     action.classList.toggle("is-locked-cta", verb === "locked");
     if (verb === "choose") {
@@ -1064,21 +1048,6 @@ export function garage(options: GarageOptions): Garage {
     testDriveCar = canTestDrive ? focusedCar : undefined;
     testDriveBtn.hidden = !canTestDrive;
     testDriveBtn.disabled = busy || launching;
-  }
-
-  function renderPlate(): void {
-    plateInput.value = plateDraft(plateInput.value, shop.plate, shownPlate);
-    shownPlate = shop.plate;
-    plateInput.disabled = !token;
-    plateSave.disabled = !token;
-    if (busy) plateSave.setAttribute("aria-disabled", "true");
-    else plateSave.removeAttribute("aria-disabled");
-    setText(
-      plateHint,
-      !token
-        ? "Drive once to set your own plate."
-        : "2–8 letters, digits, spaces or hyphens. Free. The current UK plate format is refused.",
-    );
   }
 
   function renderHints(view: MenuView): void {
@@ -1273,13 +1242,6 @@ export function garage(options: GarageOptions): Garage {
   back.addEventListener("click", () => {
     if (personaOpen) options.onClosePersona?.();
     else apply("back");
-  });
-  plateForm.addEventListener("submit", (event) => {
-    event.preventDefault();
-    if (!token) return;
-    const auth = token;
-    const plate = plateInput.value;
-    void run(() => savePlate(auth, plate), "Plate saved.", DONE_CUES.plate);
   });
   window.addEventListener("keydown", onKey);
   window.addEventListener("keydown", wake, true);

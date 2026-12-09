@@ -15,6 +15,8 @@ import {
   CAR_IDS,
   COSMETIC_IDS,
   COSMETICS,
+  DEFAULT_PLATE_BG,
+  DEFAULT_PLATE_BORDER,
   defaultPersona,
   fitsCar,
   partNode,
@@ -25,7 +27,15 @@ import { CHASE_FRAMINGS } from "../../game/framings.ts";
 import { fitFraming } from "../chaseCamera.ts";
 import { DEFAULT_LOOK, type CabLook } from "../../game/cabLook.ts";
 import { DEFAULT_AXLES, wheelGround } from "../groundTilt.ts";
-import { buildCar, discSides, glassMaterial, PARKED, takeGlass, type CarRig } from "./car.ts";
+import {
+  buildCar,
+  discSides,
+  glassMaterial,
+  PARKED,
+  plateColors,
+  takeGlass,
+  type CarRig,
+} from "./car.ts";
 import { modelNode } from "./library.ts";
 import { bakeCabParts } from "./parts.ts";
 import { carModel } from "./testModels.ts";
@@ -603,6 +613,29 @@ describe("plates", () => {
         });
       });
     }
+  });
+
+  describe("plateColors", () => {
+    it("defaults to cream background, dark border, and dark text", () => {
+      expect(plateColors({ plateBg: undefined, plateBorder: undefined })).toEqual({
+        bg: DEFAULT_PLATE_BG,
+        border: DEFAULT_PLATE_BORDER,
+        text: "#1b1b1f",
+      });
+    });
+
+    it("uses light text on dark backgrounds and dark text on bright backgrounds", () => {
+      expect(plateColors({ plateBg: "#15171c", plateBorder: "#f5c518" })).toEqual({
+        bg: "#15171c",
+        border: "#f5c518",
+        text: "#f5f7fa",
+      });
+      expect(plateColors({ plateBg: "#f5c518", plateBorder: "#2563eb" })).toEqual({
+        bg: "#f5c518",
+        border: "#2563eb",
+        text: "#1b1b1f",
+      });
+    });
   });
 });
 

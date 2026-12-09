@@ -66,7 +66,7 @@ export const STYLE_TABS = {
   wheels: ["rims", "rimPaint", "tyres", "caliper"],
   paint: ["paint", "finish", "windowTint", "lightTint"],
   decals: ["decalWrap", "decalColor", "decalBand", "decalStripe", "decalGraphic"],
-  extras: ["underglow", "roofSign", "trail", "horn"],
+  extras: ["underglow", "roofSign", "trail", "horn", "plateBg", "plateBorder"],
 } as const satisfies Record<string, readonly CosmeticKind[]>;
 type StyleTab = keyof typeof STYLE_TABS;
 
@@ -83,7 +83,7 @@ export function tryOn(shop: ShopState, car: CarId, item: CosmeticId): CosmeticLo
 }
 
 export function shopBuild(shop: ShopState, car: CarId, body: CabBody): CabBuild {
-  return cabBuild(car, body, shopCosmetics(shop, car), shop.plate ?? undefined);
+  return cabBuild(car, body, shopCosmetics(shop, car), undefined);
 }
 
 export function itemView(shop: ShopState, item: ShopItemId, car: CarId): ItemView {

@@ -13,7 +13,18 @@ import type { CarId } from "./roster.ts";
 export const CAB_BODIES = ["hackney", "london"] as const;
 export type CabBody = (typeof CAB_BODIES)[number];
 
-export const LONDON_KINDS: readonly CosmeticKind[] = ["roofSign", "trail", "horn", "underglow"];
+export const LONDON_KINDS: readonly CosmeticKind[] = [
+  "roofSign",
+  "trail",
+  "horn",
+  "underglow",
+  "plateBg",
+  "plateBorder",
+];
+
+export const PLATE_TEXT = "TAXIWORLD";
+export const DEFAULT_PLATE_BG = "#f4f1e6";
+export const DEFAULT_PLATE_BORDER = "#1b1b1f";
 
 export interface CabBuild {
   body: CabBody;

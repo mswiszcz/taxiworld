@@ -293,9 +293,9 @@ describe("POST /api/shop/equip", () => {
   });
 
   it("refuses items not owned", async () => {
-    expect(
-      (await post("/api/shop/equip", { item: "hornDuck", car: "cabbie" })).statusCode,
-    ).toBe(403);
+    expect((await post("/api/shop/equip", { item: "hornDuck", car: "cabbie" })).statusCode).toBe(
+      403,
+    );
     expect(await loadout()).toEqual({ tuning: {}, cosmetics: {} });
   });
 
@@ -419,37 +419,49 @@ describe("a stored plate", () => {
 });
 
 describe("POST /api/shop/plate", () => {
-  it("stores the plate in caps", async () => {
-    const response = await post("/api/shop/plate", { plate: " cab 42 " });
-    expect(response.statusCode).toBe(200);
-    expect(response.json().plate).toBe("CAB 42");
-    expect((await new LoadoutRepository(database.pool).load(userId, "hatch")).loadout.plate).toBe(
-      "CAB 42",
-    );
+  it("is removed and replies 404", async () => {
+    expect((await post("/api/shop/plate", { plate: "CAB 42" })).statusCode).toBe(404);
   });
+});
 
-  it("replaces an earlier plate", async () => {
-    await post("/api/shop/plate", { plate: "FIRST" });
-    expect((await post("/api/shop/plate", { plate: "SECOND" })).json().plate).toBe("SECOND");
-  });
+describe("plateBg and plateBorder cosmetics", () => {
+  it("equips and unequips plateBg and plateBorder for an account", async () => {
+    const equippedBg = await post("/api/shop/equip", { item: "plateBgYellow", car: "cabbie" });
+    expect(equippedBg.statusCode).toBe(200);
+    expect(equippedBg.json().cosmetics.cabbie).toMatchObject({ plateBg: "plateBgYellow" });
 
-  it.each([
-    ["a real plate format", "AB12 CDE"],
-    ["one character", "X"],
-    ["symbols", "CAB!"],
-    ["a missing plate", undefined],
-  ])("refuses %s", async (_case, plate) => {
-    expect((await post("/api/shop/plate", { plate })).statusCode).toBe(400);
-  });
-
-  describe("with a guest", () => {
-    it("stores the guest's plate", async () => {
-      const guest = await guestToken();
-      expect((await post("/api/shop/plate", { plate: "CAB 1" }, guest.token)).json().plate).toBe(
-        "CAB 1",
-      );
-      expect((await post("/api/shop/plate", { plate: "X" }, guest.token)).statusCode).toBe(400);
+    const equippedBorder = await post("/api/shop/equip", {
+      item: "plateBorderGold",
+      car: "cabbie",
     });
+    expect(equippedBorder.statusCode).toBe(200);
+    expect(equippedBorder.json().cosmetics.cabbie).toMatchObject({
+      plateBg: "plateBgYellow",
+      plateBorder: "plateBorderGold",
+    });
+
+    const unequipped = await post("/api/shop/unequip", { kind: "plateBg", car: "cabbie" });
+    expect(unequipped.statusCode).toBe(200);
+    expect(unequipped.json().cosmetics.cabbie).toEqual({ plateBorder: "plateBorderGold" });
+  });
+
+  it("equips and unequips plateBg and plateBorder for a guest", async () => {
+    const guest = await guestToken();
+    const equipped = await post(
+      "/api/shop/equip",
+      { item: "plateBgNavy", car: "cabbie" },
+      guest.token,
+    );
+    expect(equipped.statusCode).toBe(200);
+    expect(equipped.json().cosmetics.cabbie).toMatchObject({ plateBg: "plateBgNavy" });
+
+    const unequipped = await post(
+      "/api/shop/unequip",
+      { kind: "plateBg", car: "cabbie" },
+      guest.token,
+    );
+    expect(unequipped.statusCode).toBe(200);
+    expect(unequipped.json().cosmetics.cabbie).toEqual({});
   });
 });
 

@@ -61,7 +61,6 @@ export type PanelEntry = "challenges" | "passport" | "leaderboard";
 export type Chip =
   | { type: "tuning"; slot: TuningSlot }
   | { type: "cosmetic"; kind: CosmeticKind }
-  | { type: "plate" }
   | { type: "body"; body: CabBody };
 
 export interface Tile {
@@ -94,8 +93,7 @@ export interface MenuState {
   tile: number;
 }
 
-export type ShopRequest =
-  { verb: "buy" | "equip" | "unequip"; item: ShopItemId } | { verb: "plate" };
+export type ShopRequest = { verb: "buy" | "equip" | "unequip"; item: ShopItemId };
 
 export type MenuAction =
   | ShopRequest
@@ -172,6 +170,8 @@ const SWATCH_KINDS: ReadonlySet<CosmeticKind> = new Set([
   "rimPaint",
   "caliper",
   "decalColor",
+  "plateBg",
+  "plateBorder",
 ]);
 
 const KIND_FOCUS: Record<CosmeticKind, GarageFocus> = {
@@ -200,6 +200,8 @@ const KIND_FOCUS: Record<CosmeticKind, GarageFocus> = {
   roofSign: "roof",
   roofScoop: "roof",
   underglow: "underglow",
+  plateBg: "plate",
+  plateBorder: "plate",
 };
 
 const START_ENTRIES: Partial<Record<HomeEntry, LandingChoice>> = {
@@ -220,7 +222,6 @@ export const DONE_CUES: Record<ShopRequest["verb"], Cue> = {
   buy: "kaching",
   equip: "slam",
   unequip: "slam",
-  plate: "slam",
 };
 
 function isPanel(entry: HomeEntry): entry is PanelEntry {
@@ -247,10 +248,9 @@ export function chipsFor(context: MenuContext, category: Category): Chip[] {
   if (category === "tuning") return TUNING_SLOTS.map((slot) => ({ type: "tuning", slot }));
   if (lockOf(context, category)) return [];
   const kinds: readonly CosmeticKind[] = STYLE_TABS[category];
-  const chips: Chip[] = kinds
+  return kinds
     .filter((kind) => cosmeticsOf(kind, context.car).length > 0)
     .map((kind) => ({ type: "cosmetic", kind }));
-  return category === "extras" ? [...chips, { type: "plate" }] : chips;
 }
 
 function bodyChips({ picker }: MenuContext): Chip[] {
@@ -270,7 +270,7 @@ function swatchOf(id: CosmeticId): string | undefined {
 }
 
 function tilesFor(context: MenuContext, chip: Chip | undefined): Tile[] {
-  if (!chip || chip.type === "plate" || chip.type === "body") return [];
+  if (!chip || chip.type === "body") return [];
   const equipped = equippedIn(context, chip);
   const items: ShopItemId[] =
     chip.type === "tuning"
@@ -331,7 +331,6 @@ export function homeState(entry: HomeEntry = "drive"): MenuState {
 
 function chipFocus(chip: Chip | undefined): GarageFocus {
   if (chip?.type === "cosmetic") return KIND_FOCUS[chip.kind];
-  if (chip?.type === "plate") return "plate";
   return "whole";
 }
 
@@ -394,7 +393,6 @@ function actionFor(
       ? { verb: "enter" }
       : { verb: "none" };
   }
-  if (chip?.type === "plate") return { verb: "plate" };
   if (!tile) return { verb: "none" };
   if (!tile.item) {
     const equipped = chip && equippedIn(context, chip);
@@ -556,14 +554,6 @@ function next(context: MenuContext, state: MenuState, intent: Intent): MenuState
     case "back":
       return { ...state, level: view.level === "rail" ? "home" : "rail" };
   }
-}
-
-export function plateDraft(
-  draft: string,
-  saved: string | null,
-  shown: string | null | undefined,
-): string {
-  return saved === shown ? draft : (saved ?? "");
 }
 
 function hornOf(chip: Chip | undefined, tile: Tile | undefined): HornVariant | undefined {

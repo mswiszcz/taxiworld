@@ -8,7 +8,6 @@ import {
   HOME_ENTRIES,
   homeState,
   menuView,
-  plateDraft,
   step,
   type Category,
   type Intent,
@@ -114,8 +113,8 @@ describe("chipsFor", () => {
   });
 
   describe("with extras", () => {
-    it("ends with the plate", () => {
-      expect(kinds(context(), "extras").at(-1)).toBe("plate");
+    it("ends with plateBg and plateBorder", () => {
+      expect(kinds(context(), "extras").slice(-2)).toEqual(["plateBg", "plateBorder"]);
     });
   });
 });
@@ -190,9 +189,14 @@ describe("the strip", () => {
     expect(menuView(ctx, { ...browse("tuning"), tile: 1 }).tryOn).toBeUndefined();
   });
 
-  it("tries nothing on for the plate", () => {
-    const plate = browse("extras", chipIndex(ctx, "extras", "plate"));
-    expect(menuView(ctx, plate).tryOn).toBeUndefined();
+  it.each([
+    ["plateBg", "plateBgYellow"],
+    ["plateBorder", "plateBorderGold"],
+  ] as const)("gives %s swatches and live tryOn", (kind, item) => {
+    const chip = browse("extras", chipIndex(ctx, "extras", kind));
+    const view = menuView(ctx, { ...chip, tile: tileOf(ctx, chip, item) });
+    expect(view.focused?.swatch).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(view.tryOn).toEqual({ [kind]: item });
   });
 
   describe("after the shop state shrinks", () => {
@@ -404,10 +408,14 @@ describe("act", () => {
     });
   });
 
-  describe("with the plate chip", () => {
-    it("asks for the plate form", () => {
-      const at = browse("extras", chipIndex(ctx, "extras", "plate"));
-      expect(step(ctx, at, "act").request).toEqual({ verb: "plate" });
+  describe.each([
+    ["plateBg", "plateBgYellow"],
+    ["plateBorder", "plateBorderGold"],
+  ] as const)("with %s", (kind, item) => {
+    it("requests equip on act", () => {
+      const chip = browse("extras", chipIndex(ctx, "extras", kind));
+      const at = { ...chip, tile: tileOf(ctx, chip, item) };
+      expect(step(ctx, at, "act").request).toEqual({ verb: "equip", item });
     });
   });
 });
@@ -419,7 +427,8 @@ describe("focus", () => {
     ["wheels", "rims", "wheel"],
     ["bodyKit", "hood", "hood"],
     ["extras", "underglow", "underglow"],
-    ["extras", "plate", "plate"],
+    ["extras", "plateBg", "plate"],
+    ["extras", "plateBorder", "plate"],
     ["tuning", "engine", "whole"],
   ] as const)("in %s %s shows %s", (category, kind, focus) => {
     expect(menuView(ctx, browse(category, chipIndex(ctx, category, kind))).focus).toBe(focus);
@@ -550,28 +559,6 @@ describe("horn preview", () => {
   describe("outside the horns", () => {
     it("names no horn", () => {
       expect(menuView(ctx, browse("paint")).horn).toBeUndefined();
-    });
-  });
-});
-
-describe("plateDraft", () => {
-  it("keeps the typed plate", () => {
-    expect(plateDraft("NEW 1", "OLD 1", "OLD 1")).toBe("NEW 1");
-  });
-
-  it("shows a newly saved plate", () => {
-    expect(plateDraft("NEW 1", "NEW 2", "OLD 1")).toBe("NEW 2");
-  });
-
-  describe("when first shown", () => {
-    it("fills in the saved plate", () => {
-      expect(plateDraft("", "OLD 1", undefined)).toBe("OLD 1");
-    });
-
-    describe("without a saved plate", () => {
-      it("starts empty", () => {
-        expect(plateDraft("x", null, undefined)).toBe("");
-      });
     });
   });
 });

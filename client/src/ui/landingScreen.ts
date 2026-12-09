@@ -179,8 +179,7 @@ export function renderLandingScreen(
 
   function showLook(): void {
     const owned = shopState ? shopCosmetics(shopState, shown) : {};
-    const plate = shopState?.plate ?? undefined;
-    preview?.setLook(cabLook(cabBuild(shown, loadout.body, trying ?? owned, plate)));
+    preview?.setLook(cabLook(cabBuild(shown, loadout.body, trying ?? owned, undefined)));
   }
 
   function showBadge(): void {

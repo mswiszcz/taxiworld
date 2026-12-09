@@ -62,7 +62,7 @@ export const CATEGORY_NOTES: Partial<Record<Category, string>> = {
   wheels: "Rims, rim paint, stance and brake calipers fit per car.",
   paint: "Paint, finish and tints fit per car.",
   decals: "Vinyl wraps, colour, bands, stripes and graphics fit per car.",
-  extras: "Underglow neon, roof sign, trail and horn fit per car; your plate shows on every car.",
+  extras: "Underglow neon, roof sign, trail, horn and plate style fit per car.",
 };
 
 const SLOT_LABELS: Record<TuningSlot, string> = {
@@ -98,6 +98,8 @@ const KIND_LABELS: Record<CosmeticKind, string> = {
   tyres: "Tyre stance",
   mirrors: "Mirrors",
   exhaust: "Exhaust tips",
+  plateBg: "Plate colour",
+  plateBorder: "Plate border",
 };
 
 export const BODY_LABELS: Record<CabBody, string> = {
@@ -186,8 +188,7 @@ export function itemName(item: ShopItemId): string {
 export function chipLabel(chip: Chip): string {
   if (chip.type === "tuning") return SLOT_LABELS[chip.slot];
   if (chip.type === "cosmetic") return KIND_LABELS[chip.kind];
-  if (chip.type === "body") return BODY_LABELS[chip.body];
-  return "Plate";
+  return BODY_LABELS[chip.body];
 }
 
 function stockName(chip: Chip | undefined): string {

@@ -13,7 +13,6 @@ import {
   isShopItemId,
   isTuningPart,
   personaSchema,
-  plateError,
   sanitisePersona,
   shopPrice,
   unlockStatus,
@@ -36,7 +35,6 @@ const unequipSchema = z.union([
   z.strictObject({ part: z.enum(PART_SLOTS), car: z.enum(CAR_IDS) }),
   z.strictObject({ kind: z.enum(STYLE_KINDS), car: z.enum(CAR_IDS) }),
 ]);
-const plateSchema = z.object({ plate: z.string().max(16) });
 const personaBodySchema = z.object({ persona: personaSchema });
 
 export interface ShopDeps {
@@ -121,16 +119,6 @@ export function registerShopRoutes(
     if (!parsed.success) return reply.code(400).send({ error: "Send a persona" });
     const owned = new Set(await loadouts.owned(ownerId));
     await loadouts.setPersona(ownerId, encodePersona(sanitisePersona(parsed.data.persona, owned)));
-    return loadouts.state(ownerId);
-  });
-
-  app.post("/api/shop/plate", writeRoute, async (request, reply) => {
-    const ownerId = sessionOf(request).identity.id;
-    const parsed = plateSchema.safeParse(request.body);
-    const plate = parsed.success ? parsed.data.plate.trim().toUpperCase() : "";
-    const error = parsed.success ? plateError(plate) : "Send a plate";
-    if (error) return reply.code(400).send({ error });
-    await loadouts.setPlate(ownerId, plate);
     return loadouts.state(ownerId);
   });
 }

@@ -74,6 +74,23 @@ describe("cabBuild", () => {
     });
   });
 
+  it("keeps plateBg and plateBorder on London body as well as hackney", () => {
+    const plateCosmetics: CosmeticLoadout = {
+      ...FULL,
+      plateBg: "plateBgYellow",
+      plateBorder: "plateBorderGold",
+    };
+    expect(cabBuild("cabbie", "london", plateCosmetics, undefined).cosmetics).toEqual({
+      roofSign: "roofSignLime",
+      horn: "hornDuck",
+      plateBg: "plateBgYellow",
+      plateBorder: "plateBorderGold",
+    });
+    expect(cabBuild("cabbie", "hackney", plateCosmetics, undefined).cosmetics).toEqual(
+      plateCosmetics,
+    );
+  });
+
   it("keeps universal body parts and decals on every car", () => {
     const { cosmetics } = cabBuild("hatch", "hackney", FULL, undefined);
     expect(cosmetics.hood).toBe("hoodScoop");
@@ -105,6 +122,15 @@ describe("encodeBuild", () => {
       decalGraphic: "graphicStars",
       decalWrap: "wrapMwHero",
       decalColor: "decalCyan",
+    };
+    const build = cabBuild("cabbie", "hackney", cosmetics, undefined);
+    expect(cabBuildSchema.parse(encodeBuild(build)).cosmetics).toEqual(cosmetics);
+  });
+
+  it("round-trips plateBg and plateBorder", () => {
+    const cosmetics: CosmeticLoadout = {
+      plateBg: "plateBgNavy",
+      plateBorder: "plateBorderCyan",
     };
     const build = cabBuild("cabbie", "hackney", cosmetics, undefined);
     expect(cabBuildSchema.parse(encodeBuild(build)).cosmetics).toEqual(cosmetics);

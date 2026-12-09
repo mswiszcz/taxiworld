@@ -17,9 +17,13 @@ export const BASE_STYLE_KINDS = [
 ] as const;
 
 export const EXTRA_STYLE_KINDS = ["underglow", "rimPaint", "caliper", "decalWrap"] as const;
-export const MORE_STYLE_KINDS = ["decalColor"] as const;
+export const MORE_STYLE_KINDS = ["decalColor", "plateBg", "plateBorder"] as const;
 
-export const STYLE_KINDS = [...BASE_STYLE_KINDS, ...EXTRA_STYLE_KINDS, ...MORE_STYLE_KINDS] as const;
+export const STYLE_KINDS = [
+  ...BASE_STYLE_KINDS,
+  ...EXTRA_STYLE_KINDS,
+  ...MORE_STYLE_KINDS,
+] as const;
 export type StyleKind = (typeof STYLE_KINDS)[number];
 
 export const BASE_PART_SLOTS = [
@@ -211,6 +215,28 @@ export const COSMETIC_IDS = [
   "decalMint",
   "decalCoral",
   "decalChampagne",
+  "plateBgYellow",
+  "plateBgWhite",
+  "plateBgBlack",
+  "plateBgNavy",
+  "plateBgCrimson",
+  "plateBgEmerald",
+  "plateBgGold",
+  "plateBgCyan",
+  "plateBgOrange",
+  "plateBgViolet",
+  "plateBgPink",
+  "plateBgCarbon",
+  "plateBorderWhite",
+  "plateBorderGold",
+  "plateBorderChrome",
+  "plateBorderCrimson",
+  "plateBorderCyan",
+  "plateBorderLime",
+  "plateBorderOrange",
+  "plateBorderMagenta",
+  "plateBorderCobalt",
+  "plateBorderViolet",
 ] as const;
 export type CosmeticId = (typeof COSMETIC_IDS)[number];
 
@@ -1155,6 +1181,160 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Champagne",
     price: 0,
     value: "#e9d8a6",
+  },
+  plateBgYellow: {
+    id: "plateBgYellow",
+    kind: "plateBg",
+    name: "UK Yellow",
+    price: 0,
+    value: "#f5c518",
+  },
+  plateBgWhite: {
+    id: "plateBgWhite",
+    kind: "plateBg",
+    name: "Crisp White",
+    price: 0,
+    value: "#f5f7fa",
+  },
+  plateBgBlack: {
+    id: "plateBgBlack",
+    kind: "plateBg",
+    name: "Jet Black",
+    price: 0,
+    value: "#15171c",
+  },
+  plateBgNavy: {
+    id: "plateBgNavy",
+    kind: "plateBg",
+    name: "Royal Navy",
+    price: 0,
+    value: "#162a52",
+  },
+  plateBgCrimson: {
+    id: "plateBgCrimson",
+    kind: "plateBg",
+    name: "Pillar Box Red",
+    price: 0,
+    value: "#c81e2b",
+  },
+  plateBgEmerald: {
+    id: "plateBgEmerald",
+    kind: "plateBg",
+    name: "Racing Green",
+    price: 0,
+    value: "#14532d",
+  },
+  plateBgGold: {
+    id: "plateBgGold",
+    kind: "plateBg",
+    name: "Championship Gold",
+    price: 0,
+    value: "#e5a910",
+  },
+  plateBgCyan: {
+    id: "plateBgCyan",
+    kind: "plateBg",
+    name: "Electric Cyan",
+    price: 0,
+    value: "#06b6d4",
+  },
+  plateBgOrange: {
+    id: "plateBgOrange",
+    kind: "plateBg",
+    name: "Nitro Orange",
+    price: 0,
+    value: "#f97316",
+  },
+  plateBgViolet: {
+    id: "plateBgViolet",
+    kind: "plateBg",
+    name: "Midnight Violet",
+    price: 0,
+    value: "#6d28d9",
+  },
+  plateBgPink: {
+    id: "plateBgPink",
+    kind: "plateBg",
+    name: "Neon Pink",
+    price: 0,
+    value: "#ec4899",
+  },
+  plateBgCarbon: {
+    id: "plateBgCarbon",
+    kind: "plateBg",
+    name: "Graphite",
+    price: 0,
+    value: "#2f3440",
+  },
+  plateBorderWhite: {
+    id: "plateBorderWhite",
+    kind: "plateBorder",
+    name: "Crisp White",
+    price: 0,
+    value: "#f5f7fa",
+  },
+  plateBorderGold: {
+    id: "plateBorderGold",
+    kind: "plateBorder",
+    name: "Gold Trim",
+    price: 0,
+    value: "#f5c518",
+  },
+  plateBorderChrome: {
+    id: "plateBorderChrome",
+    kind: "plateBorder",
+    name: "Chrome Silver",
+    price: 0,
+    value: "#cbd5e1",
+  },
+  plateBorderCrimson: {
+    id: "plateBorderCrimson",
+    kind: "plateBorder",
+    name: "Outlaw Red",
+    price: 0,
+    value: "#ef233c",
+  },
+  plateBorderCyan: {
+    id: "plateBorderCyan",
+    kind: "plateBorder",
+    name: "Neon Cyan",
+    price: 0,
+    value: "#22d3ee",
+  },
+  plateBorderLime: {
+    id: "plateBorderLime",
+    kind: "plateBorder",
+    name: "Acid Lime",
+    price: 0,
+    value: "#84ff1f",
+  },
+  plateBorderOrange: {
+    id: "plateBorderOrange",
+    kind: "plateBorder",
+    name: "Nitro Orange",
+    price: 0,
+    value: "#ff6b1a",
+  },
+  plateBorderMagenta: {
+    id: "plateBorderMagenta",
+    kind: "plateBorder",
+    name: "Neon Magenta",
+    price: 0,
+    value: "#ff2ec4",
+  },
+  plateBorderCobalt: {
+    id: "plateBorderCobalt",
+    kind: "plateBorder",
+    name: "Royal Blue",
+    price: 0,
+    value: "#2563eb",
+  },
+  plateBorderViolet: {
+    id: "plateBorderViolet",
+    kind: "plateBorder",
+    name: "Electric Violet",
+    price: 0,
+    value: "#8b5cf6",
   },
 };
 

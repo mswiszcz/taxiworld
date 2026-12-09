@@ -209,10 +209,6 @@ export function unequipPart(token: string, part: PartSlot, car: CarId): Promise<
   return post("/api/shop/unequip", token, { part, car });
 }
 
-export function savePlate(token: string, plate: string): Promise<ShopState> {
-  return post("/api/shop/plate", token, { plate });
-}
-
 export function fetchChallenges(token: string): Promise<ChallengesResponse> {
   return request("/api/challenges", {}, token);
 }
