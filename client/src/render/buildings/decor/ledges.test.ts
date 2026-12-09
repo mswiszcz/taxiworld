@@ -1,18 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { Color, SRGBColorSpace } from "three";
 import { pointInPolygon, type Vec2 } from "@taxiworld/shared";
-import {
-  GOTHIC_STOREY_METRES,
-  GROUND_FLOOR_METRES,
-  ROOFTOP_STOREY_METRES,
-} from "../../facadeAtlas.ts";
+import { GOTHIC_STOREY_METRES, ROOFTOP_STOREY_METRES } from "../../facadeAtlas.ts";
 import { roofEnvelope, type Edge, type SliceEnvelope } from "../envelope.ts";
 import type { EdgeExposure, Stretch } from "../exposure.ts";
-import type { Quad, Span } from "../quads.ts";
+import type { Quad } from "../quads.ts";
 import { lineAbove, type StoreyGrid } from "../storeys.ts";
 import type { FacadeStyle } from "../../facades.ts";
-import { AWNING_TOP } from "./awnings.ts";
-import { SHOP_MAX_PROJECTION } from "./shopLayout.ts";
 import {
   CORNICE,
   LEDGE_RISE,
@@ -28,9 +22,8 @@ import {
 type Point = [number, number, number];
 
 const TRIM = new Color("#ffffff");
-const grid = (rows: number, ground: 0 | 4.2 = 0, storey = 3.5): StoreyGrid => ({
+const grid = (rows: number, storey = 3.5): StoreyGrid => ({
   origin: 1,
-  ground,
   storey,
   rows,
 });
@@ -112,21 +105,11 @@ function draw(
     street = ring.map(() => true),
     kinds = ring.map((): Edge["kind"] => "open"),
     lines = LINE,
-    fascias = [] as Span[][],
     parts = [] as ProjectingPart[],
   } = {},
 ): Quad[] {
   const slice = sliceOf(ring, street, kinds);
-  return ledgeQuads(
-    slice,
-    exposureOf(ring, stretches),
-    lines,
-    [slice],
-    keepOuts,
-    fascias,
-    TRIM,
-    parts,
-  );
+  return ledgeQuads(slice, exposureOf(ring, stretches), lines, [slice], keepOuts, TRIM, parts);
 }
 
 const fronts = (quads: Quad[]) =>
@@ -141,31 +124,13 @@ describe("ledgeLines", () => {
     });
   });
 
-  describe("with a shop floor and nothing above", () => {
-    it("draws no shelf", () => {
-      expect(ledgeLines(grid(0, GROUND_FLOOR_METRES), "every")).toEqual([]);
-    });
-  });
-
-  describe("with a shop floor", () => {
-    const [shelf] = ledgeLines(grid(3, GROUND_FLOOR_METRES), "every");
-
-    it("puts the shelf on the ground-band line", () => {
-      expect(shelf!.height).toBeCloseTo(1 + GROUND_FLOOR_METRES);
-    });
-
-    it("keeps the shelf above the awnings", () => {
-      expect(shelf!.height - 1).toBeGreaterThan(AWNING_TOP);
-    });
-  });
-
   for (const [name, storey] of [
     ["gothic", GOTHIC_STOREY_METRES],
     ["rooftop", ROOFTOP_STOREY_METRES],
   ] as const) {
     describe(`with ${name} storeys`, () => {
       it("lands every line on the grid", () => {
-        const rows = grid(5, 0, storey);
+        const rows = grid(5, storey);
         const heights = ledgeLines(rows, "every").map(({ height }) => height);
         expect(heights).toHaveLength(4);
         for (const h of heights) expect(lineAbove(rows, h) + rows.origin).toBeCloseTo(h);
@@ -175,7 +140,7 @@ describe("ledgeLines", () => {
   }
 
   describe("with cheaper profiles", () => {
-    const rows = grid(9, GROUND_FLOOR_METRES);
+    const rows = grid(9);
     const heights = (set: "every" | "alternate" | "shelf") =>
       ledgeLines(rows, set).map(({ height }) => height);
 
@@ -184,9 +149,8 @@ describe("ledgeLines", () => {
       expect(heights("alternate").length).toBeLessThan(heights("every").length);
     });
 
-    it("keeps only the shelf on low", () => {
-      expect(heights("shelf")).toEqual([1 + GROUND_FLOOR_METRES]);
-      expect(heights("alternate")).toEqual(expect.arrayContaining(heights("shelf")));
+    it("draws nothing on low", () => {
+      expect(heights("shelf")).toEqual([]);
     });
   });
 });
@@ -303,28 +267,6 @@ describe("ledgeQuads", () => {
     it("caps the course against it", () => {
       const ends = caps(quads).map(({ corners: [apex] }) => apex![0].toFixed(2));
       expect(ends).toContain("20.00");
-    });
-  });
-
-  describe("with a shop fascia on part of a wall", () => {
-    const quads = draw(RECT, undefined, {
-      lines: ledgeLines(grid(3, GROUND_FLOOR_METRES), "shelf"),
-      fascias: [[[0.25, 0.75]]],
-    });
-    const south = fronts(quads).filter(({ corners }) => corners.every(([, , z]) => z > 0.01));
-    const reach = (low: number, high: number) =>
-      south
-        .filter(({ corners }) => corners.every(([x]) => x > low - 1e-6 && x < high + 1e-6))
-        .map(({ corners: [p] }) => p![2]);
-
-    it("projects the shelf past the fascia", () => {
-      expect(reach(5, 15).length).toBeGreaterThan(0);
-      for (const out of reach(5, 15)) expect(out).toBeGreaterThan(SHOP_MAX_PROJECTION);
-    });
-
-    it("keeps 0.2 m beside it", () => {
-      expect(reach(-1, 5)).toEqual([expect.closeTo(0.2)]);
-      expect(reach(15, 21)).toEqual([expect.closeTo(0.2)]);
     });
   });
 
@@ -452,9 +394,6 @@ describe("ledgeColor", () => {
     trim: "#F6EBD2",
     roof: "#5A5A66",
     windows: 0,
-    shops: false,
-    sign: 0,
-    awning: "#336699",
     cornice: true,
     roofShape: "flat",
     roofDetail: "none",

@@ -221,9 +221,8 @@ describe("loadFacadeMaps", () => {
 
 describe("storeyMetres", () => {
   describe("with the rooftop row", () => {
-    it("tiles row 8 at 2.8 m", () => {
-      expect(ATLAS_ROWS.dormer).toBe(8);
-      expect(storeyMetres(8)).toBe(2.8);
+    it("tiles the rooftop row at 2.8 m", () => {
+      expect(storeyMetres(ATLAS_ROWS.dormer)).toBe(2.8);
     });
   });
 

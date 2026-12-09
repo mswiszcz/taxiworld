@@ -9,7 +9,6 @@ import {
   type Vec2,
 } from "@taxiworld/shared";
 import { distanceToSegment } from "./cityMath.ts";
-import { facadeStyle } from "./facades.ts";
 import { NEAR_ONLY, propVariation } from "./vegetation.ts";
 import {
   CANOPY_HALF_WIDTH,
@@ -94,36 +93,6 @@ describe("scatterStreetLife", () => {
       const counts = new Map<string, number>();
       for (const { kind } of trees) counts.set(kind, (counts.get(kind) ?? 0) + 1);
       expect(Math.max(...counts.values()) / trees.length).toBeGreaterThan(0.6);
-    });
-  });
-
-  describe("with shopfronts along the road", () => {
-    const shopSide = (front: number) =>
-      scatterStreetLife(
-        {
-          ...emptyScatterCity,
-          roads: [avenue],
-          buildings: [{ height: 10, base: 0, footprint: square(0, front, 600) }],
-        },
-        openWorld,
-      ).filter((item) => item.position[1] > 0 && ["planter", "bench"].includes(item.kind));
-
-    it("lines wide pavements with props", () => {
-      const props = shopSide(15);
-      expect(props.length).toBeGreaterThan(10);
-      for (const { kind, position } of props) {
-        if (kind === "bench") expect(Math.abs(position[1] - 14.4)).toBeLessThanOrEqual(0.25);
-        else expect([7.5, 13.7]).toContainEqual(Number(position[1].toFixed(1)));
-      }
-    });
-
-    it("leaves narrow pavements clear", () => {
-      expect(shopSide(9)).toEqual([]);
-    });
-
-    it("adds a middle row on very wide ones", () => {
-      const middle = shopSide(22).filter((item) => Math.abs(item.position[1] - 14) < 0.1);
-      expect(middle.length).toBeGreaterThan(5);
     });
   });
 
@@ -586,7 +555,6 @@ describe("plants", () => {
           [i * 12, front + 10],
         ],
       }));
-    const houses = terrace(20);
     const withHouses = (
       front: number,
       options: { world?: ScatterWorld; extraRoads?: Road[] } = {},
@@ -608,8 +576,6 @@ describe("plants", () => {
       });
       return sizes;
     };
-    const buildingOf = (x: number) => Math.floor(x / 12);
-
     it("hedges the house line on a deep pavement", () => {
       const hedges = withHouses(20);
       expect(hedges.length).toBeGreaterThan(3);
@@ -645,14 +611,6 @@ describe("plants", () => {
       for (const size of clusters(hedges)) expect(size % 4).toBe(0);
       for (const { position } of hedges) expect(Math.abs(position[0] - 150)).toBeGreaterThan(2.5);
     });
-
-    it("keeps hedges off buildings with shopfronts", () => {
-      const shops = new Set(houses.flatMap((b, i) => (facadeStyle(b).shops ? [i] : [])));
-      expect(shops.size).toBeGreaterThan(0);
-      expect(shops.size).toBeLessThan(houses.length);
-      const hedges = withHouses(20);
-      for (const { position } of hedges) expect(shops.has(buildingOf(position[0]))).toBe(false);
-    });
   });
 
   describe("with a bus stop on the road beside a park", () => {
@@ -671,20 +629,6 @@ describe("plants", () => {
           ).toBeGreaterThanOrEqual(7);
         }
       }
-    });
-  });
-
-  describe("with shopfronts", () => {
-    it("sets flower planters among the props", () => {
-      const items = scatterStreetLife(
-        {
-          ...emptyScatterCity,
-          roads: [avenue],
-          buildings: [{ height: 10, base: 0, footprint: square(0, 15, 600) }],
-        },
-        openWorld,
-      );
-      expect(items.some((item) => item.kind === "flower_planter")).toBe(true);
     });
   });
 
@@ -793,13 +737,13 @@ describe("block dressing switch", () => {
 
   describe("with dressing on", () => {
     it("dresses the school plazas", () => {
-      const plain = scatterStreetLife(school, openWorld, 1, [], [], [], false);
+      const plain = scatterStreetLife(school, openWorld, 1, [], [], false);
       expect(scatterStreetLife(school, openWorld).length).toBeGreaterThan(plain.length);
     });
   });
 
   describe("with dressing off", () => {
-    const undressed = countKinds(scatterStreetLife(school, openWorld, 1, [], [], [], false));
+    const undressed = countKinds(scatterStreetLife(school, openWorld, 1, [], [], false));
 
     it("places no dressing kind", () => {
       for (const kind of DRESSED_ONLY) expect(undressed[kind]).toBeUndefined();
@@ -807,7 +751,7 @@ describe("block dressing switch", () => {
 
     it("keeps every undressed item", () => {
       const dressed = scatterStreetLife(school, openWorld);
-      const plain = scatterStreetLife(school, openWorld, 1, [], [], [], false);
+      const plain = scatterStreetLife(school, openWorld, 1, [], [], false);
       expect(dressed).toEqual(expect.arrayContaining(plain));
     });
   });

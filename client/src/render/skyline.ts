@@ -14,7 +14,7 @@ import { PARAPET_DROP, PARAPET_RISE, roofEnvelope } from "./buildings/envelope.t
 import { bodyHeight } from "./buildings/storeys.ts";
 import { planUv, quadGeometry, type Quad, type Span } from "./buildings/quads.ts";
 import { hash2 } from "./cityMath.ts";
-import { KIND_SURFACE, NO_ATLAS, WALL_SURFACE, feltColor, groundRow } from "./facades.ts";
+import { KIND_SURFACE, NO_ATLAS, WALL_SURFACE, feltColor } from "./facades.ts";
 import { blockFrame } from "./buildings/outskirts.ts";
 import type { EdgeInterval } from "./river.ts";
 
@@ -190,7 +190,7 @@ function blockPieces(
   const bottom = ground - (block.park ? 0 : 3);
   const top = ground + height;
   const wall = block.park ? PARK_COLOR : new Color(style.wall);
-  const facade: [number, number] = block.park ? PLAIN : [style.windows, groundRow(style)];
+  const facade: [number, number] = block.park ? PLAIN : [style.windows, NO_ATLAS];
   const surface = block.park ? WALL_SURFACE.plain : KIND_SURFACE[style.kind];
   const walls = ring.map((a, i): Quad => {
     const b = ring[(i + 1) % 4]!;

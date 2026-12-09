@@ -1,6 +1,5 @@
 import type { Road, Vec2 } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
-import type { ShopSite } from "./buildings/decor/shopLayout.ts";
 import { distanceToSegment } from "./cityMath.ts";
 import {
   BENCH_HALF_DEPTH,
@@ -126,7 +125,7 @@ describe("benches beside a street", () => {
     const doors = Array.from({ length: 60 }, (_, k): Vec2 => [5 + k * 10, 15]);
     const plain = northBenches(scatterStreetLife(terrace(15), openWorld));
     const withDoors = northBenches(
-      scatterStreetLife(terrace(15), openWorld, 1, [], [], [], true, doors),
+      scatterStreetLife(terrace(15), openWorld, 1, [], [], true, doors),
     );
     const blocking = (benches: ScatterItem[]) =>
       benches.filter((bench) => doors.some((door) => seatGap(bench, door) < 1.6));
@@ -137,30 +136,6 @@ describe("benches beside a street", () => {
 
     it("keeps every bench out of them", () => {
       expect(blocking(withDoors)).toEqual([]);
-    });
-  });
-
-  describe("with shopfronts along the wall", () => {
-    const shops: ShopSite[] = Array.from({ length: 50 }, (_, k) => ({
-      position: [10 + k * 12, 15],
-      normal: [0, -1],
-      width: 10,
-      variant: 0,
-    }));
-    const benches = northBenches(
-      scatterStreetLife(terrace(15), openWorld, 1, [], [], shops, false),
-    );
-
-    it("sets no bench in front of a shop", () => {
-      for (const bench of benches) {
-        for (const shop of shops) {
-          const [a, b] = seat(bench);
-          const inFront = [a, b].some(
-            ([x, y]) => Math.abs(x - shop.position[0]) < shop.width / 2 && 15 - y < 3,
-          );
-          expect(inFront).toBe(false);
-        }
-      }
     });
   });
 
@@ -179,7 +154,7 @@ describe("benches beside a street", () => {
       benchesOf(items).filter((bench) => landings.some((spot) => seatGap(bench, spot) < 2.4));
 
     it("keeps every landing clear", () => {
-      const items = scatterStreetLife(terrace(15), openWorld, 1, [], crossings, [], false);
+      const items = scatterStreetLife(terrace(15), openWorld, 1, [], crossings, false);
       expect(landingBenches(items)).toEqual([]);
     });
   });

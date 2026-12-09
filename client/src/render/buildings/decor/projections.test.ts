@@ -57,9 +57,6 @@ const style = (kind: FacadeKind): FacadeStyle => ({
   trim: "#F6EBD2",
   roof: "#5A6272",
   windows: ATLAS_ROWS.sash,
-  shops: false,
-  sign: 0,
-  awning: "#A44636",
   cornice: true,
   roofShape: "flat",
   roofDetail: "none",
@@ -73,9 +70,8 @@ const street = (from = 0, to = 1): Stretch => ({
   clearance: Infinity,
 });
 
-const grid = (rows: number, ground: 0 | 4.2 = 0): StoreyGrid => ({
+const grid = (rows: number): StoreyGrid => ({
   origin: 0,
-  ground,
   storey: 3.5,
   rows,
 });
@@ -216,18 +212,6 @@ describe("planProjections", () => {
     it("centres its bay", () => {
       const [bay] = bays({ plots: plotsOf(12) });
       expect(m((bay!.from + bay!.to) / 2)).toBeCloseTo(6);
-    });
-  });
-
-  describe("with shops below", () => {
-    it("starts on the shelf over the shop floor", () => {
-      const slice = { ...frame().slice, grid: grid(3, 4.2) };
-      const projections = bays({ slice });
-      expect(projections.length).toBeGreaterThan(0);
-      for (const { low, high } of projections) {
-        expect(low).toBeCloseTo(4.2 + RISE);
-        expect(high).toBeCloseTo(4.2 + 7);
-      }
     });
   });
 
@@ -549,15 +533,6 @@ describe("balconies", () => {
       expect(drawn.some(({ from }) => from >= t(16) && from < t(24))).toBe(true);
       for (const { from, to } of drawn) expect(to <= door[0] || from >= door[1]).toBe(true);
     });
-
-    describe("with shops below", () => {
-      it("keeps its corbels over the fascia", () => {
-        const slice = { ...frame().slice, grid: grid(3, 4.2) };
-        const shopped = balconies({ slice, style: { ...style("brick"), shops: true } });
-        expect(shopped.length).toBeGreaterThan(0);
-        for (const { low } of shopped) expect(low).toBeGreaterThanOrEqual(4.2 + RISE);
-      });
-    });
   });
 
   describe("with a mansion block", () => {
@@ -703,7 +678,7 @@ describe("projectionQuads", () => {
 
   describe("with storey bands on the wall", () => {
     const civic = style("civic");
-    const banded = { ring: RING, grid: grid(4, 4.2), owner: "city" as const, building: 0 };
+    const banded = { ring: RING, grid: grid(4), owner: "city" as const, building: 0 };
     const bay: Projection = {
       kind: "bayWindow",
       edge: 0,
@@ -826,9 +801,7 @@ describe("projections in a drawn terrace", () => {
     [offset, 22],
   ];
   const offset = Array.from({ length: 60 }, (_, k) => k * 61).find(
-    (x) =>
-      facadeStyle({ height: 15, base: 0, footprint: footprint(x) }).kind === "brick" &&
-      !facadeStyle({ height: 15, base: 0, footprint: footprint(x) }).shops,
+    (x) => facadeStyle({ height: 15, base: 0, footprint: footprint(x) }).kind === "brick",
   )!;
   const building: Building = { height: 15, base: 0, footprint: footprint(offset) };
   const road: Road = {
@@ -893,81 +866,5 @@ describe("projections in a drawn terrace", () => {
     it("draws none", () => {
       expect(of("bayWindow", "low")).toEqual([]);
     });
-  });
-});
-
-describe("projections on a wavy shop frontage", () => {
-  const step = Math.sqrt(3 ** 2 - 0.6 ** 2);
-  const wavy = (offset: number): Vec2[] => [
-    ...Array.from({ length: 11 }, (_, k): Vec2 => [offset + k * step, 10 + (k % 2) * 0.6]),
-    [offset + 10 * step, 22],
-    [offset, 22],
-  ];
-  const straight = (offset: number): Vec2[] => [
-    [offset, 10],
-    [offset + 10 * step, 10],
-    [offset + 10 * step, 22],
-    [offset, 22],
-  ];
-  const bent = (offset: number): Vec2[] => {
-    const front = [8, 2, 8, 2, 8].reduce<Vec2[]>(
-      (points, length, k) => {
-        const [x, y] = points.at(-1)!;
-        const heading = ((k % 2) * 8 * Math.PI) / 180;
-        return [...points, [x + length * Math.cos(heading), y + length * Math.sin(heading)]];
-      },
-      [[offset, 10]],
-    );
-    return [...front, [front.at(-1)![0], 22], [offset, 22]];
-  };
-  const shops = (footprint: Vec2[]) => facadeStyle({ height: 15, base: 0, footprint }).shops;
-  const offset = Array.from({ length: 400 }, (_, k) => k * 61).find(
-    (x) => shops(wavy(x)) && shops(straight(x)) && shops(bent(x)),
-  )!;
-  const kinds = (footprint: Vec2[]) => {
-    const road: Road = {
-      kind: "minor",
-      width: 8,
-      bridge: false,
-      points: [
-        [offset - 20, 4],
-        [offset + 60, 4],
-      ],
-    };
-    const flat = {
-      surfaceHeight: () => 0,
-      terrainHeight: () => 0,
-      deckHeight: () => 0,
-      waterLevel: () => 0,
-    };
-    const city = { buildings: [{ height: 15, base: 0, footprint }], roads: [road], areas: [] };
-    const front = ([x, y]: Vec2) =>
-      x > offset + 0.5 && x < offset + 10 * step - 0.5 && y > 7 && y < 11;
-    const fronted = drawCity(city, flat).pieces.filter(({ geometry }) => {
-      const position = geometry.getAttribute("position");
-      return Array.from({ length: position.count }, (_, i): Vec2 => [
-        position.getX(i),
-        -position.getZ(i),
-      ]).some(front);
-    });
-    return new Set(fronted.map(({ kind }) => kind));
-  };
-
-  it("puts shops on a straight frontage", () => {
-    expect(kinds(straight(offset)).has("shopSign")).toBe(true);
-  });
-
-  it("puts no shop or bay on a folded run", () => {
-    const drawn = kinds(bent(offset));
-    expect(
-      ["shopSign", "awning", "bayWindow"].filter((kind) => drawn.has(kind as PieceKind)),
-    ).toEqual([]);
-  });
-
-  it("puts no shop or bay on cropped bays", () => {
-    const drawn = kinds(wavy(offset));
-    expect(
-      ["shopSign", "awning", "bayWindow"].filter((kind) => drawn.has(kind as PieceKind)),
-    ).toEqual([]);
   });
 });

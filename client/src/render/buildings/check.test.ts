@@ -271,13 +271,6 @@ describe("checkPieces", () => {
       });
     });
   });
-
-  describe("with an awning over the street", () => {
-    it("allows it past the footprint", () => {
-      const awning = piece(0, "awning", box([-1.4, 2, 0, 6], 2.7, 3.3));
-      expect(check([house, awning])).toEqual([]);
-    });
-  });
 });
 
 const LOW_NEIGHBOUR = piece(1, "body", walls(NEIGHBOUR, 0, 8));

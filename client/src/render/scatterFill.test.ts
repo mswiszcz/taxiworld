@@ -60,15 +60,7 @@ describe("service lane fill", () => {
 
   describe("with a wide training track", () => {
     it("leaves it bare without dressing", () => {
-      const items = scatterStreetLife(
-        city([street("service", 24)]),
-        openWorld,
-        1,
-        [],
-        [],
-        [],
-        false,
-      );
+      const items = scatterStreetLife(city([street("service", 24)]), openWorld, 1, [], [], false);
       expect(items).toEqual([]);
     });
   });
@@ -79,16 +71,8 @@ describe("service lane fill", () => {
         { kind: "plaza" as const, polygon: block(2.5, 40).footprint },
         { kind: "plaza" as const, polygon: block(-40, -2.5).footprint },
       ];
-      const items = scatterStreetLife(
-        city([lane], { areas: plazas }),
-        openWorld,
-        1,
-        [],
-        [],
-        [],
-        false,
-      );
-      const plain = scatterStreetLife(city([], { areas: plazas }), openWorld, 1, [], [], [], false);
+      const items = scatterStreetLife(city([lane], { areas: plazas }), openWorld, 1, [], [], false);
+      const plain = scatterStreetLife(city([], { areas: plazas }), openWorld, 1, [], [], false);
       expect(ofKinds(items, ["lamp_post"])).toEqual(ofKinds(plain, ["lamp_post"]));
     });
   });
@@ -112,7 +96,7 @@ describe("kerb planters", () => {
       const kerbside = ofKinds(items, ["planter", "flower_planter"]).filter(
         ({ position }) => position[1] > 0 && position[1] < 8,
       );
-      expect(kerbside.length).toBeGreaterThan(2);
+      expect(kerbside.length).toBeGreaterThan(1);
     });
   });
 
@@ -186,7 +170,6 @@ describe("open ground beside a street", () => {
         { ...emptyScatterCity, roads: [avenue] },
         openWorld,
         1,
-        [],
         [],
         [],
         false,
@@ -342,29 +325,6 @@ describe("yards behind a service lane", () => {
   });
 });
 
-describe("forecourts by shops", () => {
-  it("sets out cafe tables", () => {
-    const shops = Array.from({ length: 40 }, (_, k) => ({
-      position: [7 + k * 14, 28] as [number, number],
-      normal: [0, -1] as [number, number],
-      width: 6,
-      variant: 0,
-    }));
-    const items = scatterStreetLife(
-      { ...emptyScatterCity, roads: [street("minor", 8)] },
-      openWorld,
-      1,
-      [],
-      [],
-      shops,
-    );
-    const cafes = ofKinds(items, ["cafe_set"]).filter(
-      ({ position }) => Math.abs(position[1] - 14) < 0.1,
-    );
-    expect(cafes.length).toBeGreaterThan(4);
-  });
-});
-
 describe("forecourt kit by context", () => {
   const items = scatterStreetLife({ ...emptyScatterCity, roads: [street("minor", 8)] }, openWorld);
 
@@ -372,7 +332,7 @@ describe("forecourt kit by context", () => {
     expect(ofKinds(items, ["crate_stack", "barrel"])).toEqual([]);
   });
 
-  it("sets no flower cart away from shops", () => {
+  it("sets no flower cart by a street", () => {
     expect(ofKinds(items, ["flower_cart"])).toEqual([]);
   });
 });

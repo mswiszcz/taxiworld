@@ -42,14 +42,7 @@ import {
 } from "./cityPack.ts";
 import { ROAD_LIFT, WATER_LIFT, buildCityGeometry, type CitySurface } from "./cityGeometry.ts";
 import { CITY_QUALITY } from "./cityQuality.ts";
-import {
-  cachedFacadeAtlas,
-  cachedShopfrontAtlas,
-  facadeAtlas,
-  facadeMaterial,
-  loadFacadeMaps,
-  shopfrontAtlas,
-} from "./facadeAtlas.ts";
+import { cachedFacadeAtlas, facadeAtlas, facadeMaterial, loadFacadeMaps } from "./facadeAtlas.ts";
 import { applyGroundDetail, loadSurfacePack } from "./groundDetail.ts";
 import { batchByChunk } from "./groundChunks.ts";
 import { GROUND_LAYERS, groundOcclusionGeometry } from "./groundOcclusion.ts";
@@ -267,9 +260,6 @@ export class CityView {
     const atlas = ownsAssets
       ? facadeAtlas(quality.facadeTile, quality.anisotropy, maxTextureSize)
       : cachedFacadeAtlas(quality.facadeTile, quality.anisotropy, maxTextureSize);
-    const shops = ownsAssets
-      ? shopfrontAtlas(quality.facadeTile, quality.anisotropy)
-      : cachedShopfrontAtlas(quality.facadeTile, quality.anisotropy);
     const waterNoise = waterNoiseTexture();
     const shore = shoreTexture(pack ? pack.shore : geometry!.shore);
     this.water = toonWaterMaterial(waterNoise, shore);
@@ -277,7 +267,6 @@ export class CityView {
     if (ownsAssets) {
       this.owned.push(
         atlas,
-        shops,
         facadeMaps,
         propAtlas,
         wallSurfaces,
@@ -359,7 +348,6 @@ export class CityView {
 
     const facadeTextures = {
       atlas,
-      shops,
       maps: facadeMaps,
       walls: wallSurfaces,
       wallRelief,

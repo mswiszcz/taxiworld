@@ -27,7 +27,7 @@ function slice(roofed = false): SliceEnvelope {
     edges: ring.map(() => edge),
     foot: -0.3,
     start: 0,
-    grid: { origin: 0, ground: 0, storey: 3.5, rows: 4 },
+    grid: { origin: 0, storey: 3.5, rows: 4 },
     attic: 0,
     wallTop: 14,
     roof: {
@@ -227,7 +227,7 @@ describe("bodyQuads", () => {
   });
 
   describe("with a civic building", () => {
-    const civic = { ...style, kind: "civic" as const, shops: false, windows: ATLAS_ROWS.classical };
+    const civic = { ...style, kind: "civic" as const, windows: ATLAS_ROWS.classical };
     const quads = bodyQuads(
       slice(true),
       south(open()),

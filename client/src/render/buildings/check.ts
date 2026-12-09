@@ -45,13 +45,10 @@ const HANGING: ReadonlySet<PieceKind> = new Set([
   "parapet",
   "crown",
   "coping",
-  "awning",
-  "shopSign",
   "ledge",
   "pilaster",
   "bayWindow",
 ]);
-const STREET_FURNITURE: ReadonlySet<PieceKind> = new Set(["awning"]);
 const TOPS: ReadonlySet<PieceKind> = new Set(["body", "roof"]);
 
 interface Solids {
@@ -340,7 +337,7 @@ function overhangDefect(
   ring: readonly Vec2[],
   wrapsBay: (p: Point3) => boolean,
 ): Defect | undefined {
-  if (ring.length < 3 || STREET_FURNITURE.has(component.kind)) return undefined;
+  if (ring.length < 3) return undefined;
   let worst: Defect | undefined;
   for (const p of component.points) {
     if (pointInPolygon(p[0], p[1], ring as Vec2[])) continue;

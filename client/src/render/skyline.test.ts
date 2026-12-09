@@ -5,7 +5,7 @@ import { checkPieces, type Piece } from "./buildings/check.ts";
 import type { RecordedPiece } from "./cityGeometry.ts";
 import { PARAPET_DROP } from "./buildings/envelope.ts";
 import { bodyHeight } from "./buildings/storeys.ts";
-import { BAY_METRES, GROUND_FLOOR_METRES, storeyMetres } from "./facadeAtlas.ts";
+import { BAY_METRES, storeyMetres } from "./facadeAtlas.ts";
 import { NO_ATLAS, WALL_SURFACE, facadeStyle, roofSurface, type RoofShape } from "./facades.ts";
 import {
   EDGE_MARGIN,
@@ -183,10 +183,10 @@ describe("blocksGeometry roofs", () => {
 
   describe("with low detail", () => {
     const block = shaped("pitched");
-    const { geometry } = drawn([block], LOW);
+    const { geometry, pieces } = drawn([block], LOW);
 
     it("draws a parapet, no roof shapes", () => {
-      expect(faces(geometry).some(({ height }) => height > wallTop(block) + 0.1)).toBe(true);
+      expect(pieces.some(({ kind }) => kind === "parapet")).toBe(true);
       expect(slopes(geometry)).toEqual([]);
     });
   });
@@ -228,9 +228,8 @@ describe("outskirt wall tops", () => {
   it("end on whole storeys", () => {
     const offStorey = buildings.filter((block) => {
       const style = styleOf(block);
-      const ground = style.shops ? GROUND_FLOOR_METRES : 0;
       const storey = storeyMetres(style.windows);
-      const storeys = (wallTop(block) - ground) / storey;
+      const storeys = wallTop(block) / storey;
       return Math.abs(storeys - Math.round(storeys)) > 1e-6;
     });
     expect(offStorey.length).toBe(0);

@@ -170,7 +170,7 @@ export function balconies(
               Math.min(to, bay[1] - gap),
             ]);
           });
-    const door = floor === first && !style.shops ? porticoSpan(frontage[edge]!, style) : undefined;
+    const door = floor === first ? porticoSpan(frontage[edge]!, style) : undefined;
     const cutBefore = slice.edges[(edge - 1 + n) % n]!.kind === "cut";
     const cutAfter = slice.edges[(edge + 1) % n]!.kind === "cut";
     return pieces.flatMap(([from, to]): Projection[] => {

@@ -67,8 +67,7 @@ function portico(
   { slice, exposure, style, frontage, keepOuts, groundAt }: TrimFrame,
   { edge, a, b }: Wall,
 ): TrimPlacement[] {
-  if (style.shops || !PORTICO_ROWS.has(style.windows) || slice.start > slice.grid.origin + FIT)
-    return [];
+  if (!PORTICO_ROWS.has(style.windows) || slice.start > slice.grid.origin + FIT) return [];
   const { bays, length } = frontage[edge]!;
   const bay = bays[Math.floor(bays.length / 2)];
   if (!bay) return [];

@@ -119,7 +119,7 @@ export function storeyBands(
 ): StoreyBand[] {
   if (owner !== "city" || !BANDED.has(style.kind)) return [];
   const top = grid.origin + gridTop(grid);
-  const base = grid.origin + (grid.ground > 0 ? grid.ground : grid.storey);
+  const base = grid.origin + grid.storey;
   if (base >= top - FIT) return [];
   const attic = top - grid.storey;
   return [

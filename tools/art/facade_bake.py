@@ -8,7 +8,6 @@ one 4 m bay:
   classical.webp kit_classical       atlas row `classical` (4 x 3.5 m)
   glass.webp     kit_glass           atlas row `glass`     (4 x 3.5 m)
   gothic.webp    kit_gothic          atlas row `gothic`    (4 x 5.25 m)
-  shopfront.webp kit_shopfront       atlas row `shopfront` (4 x 4.2 m, sign band left empty for the shader)
   office.webp    kit_office          atlas row `office`    (4 x 3.5 m)
   arched.webp    kit_window_arched   atlas row `arched`    (4 x 3.5 m)
   dormer.webp    kit_dormer          atlas row `dormer`    (4 x 2.8 m of unrolled mansard slope)
@@ -27,7 +26,7 @@ R, G = the tangent-space normal's right (+Y) and up (+Z) components mapped to 0.
 AO_DISTANCE, A = height, x from -RECESS (0) to PROUD (1), so the wall plane sits at WALL_LEVEL. The rows are stacked
 in atlas order (rows without kit pieces stay flat, unoccluded and at wall level) into facade_maps.png next to the kit,
 flipped vertically because compressed textures ignore flipY, then encoded with `ktx2.sh data` as
-<out_dir>/maps-<tile>.ktx2, <tile> x 12 <tile> px, for every facade tile size in MAP_TILES.
+<out_dir>/maps-<tile>.ktx2, <tile> x 10 <tile> px, for every facade tile size in MAP_TILES.
 """
 
 import math
@@ -45,7 +44,6 @@ ROWS = {
     "classical": ("kit_classical", 3.5),
     "glass": ("kit_glass", 3.5),
     "gothic": ("kit_gothic", 5.25),
-    "shopfront": ("kit_shopfront", 4.2),
     "office": ("kit_office", 3.5),
     "arched": ("kit_window_arched", 3.5),
     "dormer": ("kit_dormer", 2.8),
@@ -58,8 +56,6 @@ ATLAS_ORDER = (
     "classical",
     "glass",
     "gothic",
-    "shopfront",
-    "awning",
     "office",
     "arched",
     "dormer",

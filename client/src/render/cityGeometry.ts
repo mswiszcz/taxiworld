@@ -75,14 +75,6 @@ import { footwayAt, junctionPatches } from "./junctionPatches.ts";
 import { enclosedHoles, triangleGrid, type Triangle } from "./roadHoles.ts";
 import { type FilledGap, findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
 import { snapRoadEndpoints } from "./roadSnap.ts";
-import { shopAwnings } from "./buildings/decor/awnings.ts";
-import { fasciaSpans, shopfrontMeshes } from "./buildings/decor/shopSigns.ts";
-import {
-  planShopfronts,
-  shopSites,
-  type ShopFrontage,
-  type ShopSite,
-} from "./buildings/decor/shopLayout.ts";
 import { bodyQuads } from "./buildings/decor/walls.ts";
 import { streetTrims, type TrimPlacement } from "./buildings/decor/streetTrims.ts";
 import { balconyPlacements } from "./buildings/decor/balconies.ts";
@@ -277,7 +269,6 @@ export interface CitySurface {
 export interface CityDetail {
   cornices: boolean;
   ledges: LedgeSet;
-  awnings: boolean;
   roofDetail: boolean;
   chimneys: number;
   dormers: boolean;
@@ -290,7 +281,6 @@ export interface CityDetail {
 export const FULL_DETAIL: CityDetail = {
   cornices: true,
   ledges: "every",
-  awnings: true,
   roofDetail: true,
   chimneys: 1,
   dormers: true,
@@ -319,8 +309,6 @@ export type PieceKind =
   | "gableCoping"
   | "chimney"
   | "roofBox"
-  | "awning"
-  | "shopSign"
   | "ledge"
   | "pilaster"
   | ProjectionKind;
@@ -349,7 +337,6 @@ export interface CityGeometry {
   wallAdMounts: ReadonlyMap<number, WallAdMount>;
   drawnTops: ReadonlyMap<number, number>;
   sliceRings: readonly SliceRing[];
-  shops: readonly ShopSite[];
   areas: BufferGeometry | undefined;
   grass: BufferGeometry | undefined;
   banks: BufferGeometry | undefined;
@@ -461,7 +448,6 @@ export function buildCityGeometry(
     trims: buildings.trims,
     wallAdMounts: buildings.wallAdMounts,
     drawnTops: buildings.drawnTops,
-    shops: buildings.shops,
     sliceRings: buildings.sliceRings,
     areas: buildAreas(city.areas, surface, roadIndex, plazas),
     grass: grassGeometry(
@@ -832,10 +818,6 @@ function fillBlankAttributes(part: BufferGeometry): void {
   }
 }
 
-function groundBand(style: FacadeStyle): number {
-  return style.shops ? style.windows : NO_ATLAS;
-}
-
 interface RoofLine {
   building: number;
   lift: number;
@@ -872,7 +854,6 @@ function sliceParts(
   style: FacadeStyle,
   own: Vec2[],
   context: BuildingContext,
-  shopfronts: readonly ShopFrontage[],
   fronts: SliceEnvelope,
   plots: SlicePlots,
   recent: readonly Feature[],
@@ -884,7 +865,7 @@ function sliceParts(
   const party = new Set(edges.flatMap((edge, i) => (edge.kind === "open" ? [] : [i])));
   const spans = slabSpans(ring, party, own, context.footprints);
   const facades = edges.map((edge): [number, number] =>
-    edge.kind === "cut" ? PLAIN : [style.windows, groundBand(style)],
+    edge.kind === "cut" ? PLAIN : [style.windows, NO_ATLAS],
   );
   const keepOuts = context.keepOuts.get(slice.id) ?? [];
   const body = quadGeometry(bodyQuads(fronts, exposed, facades, style, frontage))!;
@@ -927,7 +908,6 @@ function sliceParts(
         ledgeLines(grid, context.detail.ledges),
         context.slices,
         keepOuts,
-        fasciaSpans(ring, shopfronts),
         ledgeColor(style),
         bayParts(ring, projections),
       ),
@@ -937,7 +917,7 @@ function sliceParts(
   }
   const pilasters = slice.undercroft
     ? undefined
-    : quadGeometry(pilasterQuads(slice, plots.joints, shopfronts, style));
+    : quadGeometry(pilasterQuads(slice, plots.joints, style));
   if (pilasters) parts.push(pilasters);
   drawn("pilaster", pilasters);
   const depth = projectionQuads(slice, style, projections);
@@ -946,9 +926,6 @@ function sliceParts(
     if (geometry) parts.push(geometry);
     drawn(kind, geometry);
   }
-  const shops = shopfrontMeshes(ring, shopfronts, start);
-  if (shops) parts.push(shops);
-  drawn("shopSign", shops);
   const { detail } = context;
   const corniceSpans =
     attic > 0 ? clearOf(spans, exposed, context.slices, top - attic + EXPOSED) : spans;
@@ -975,11 +952,6 @@ function sliceParts(
   );
   parts.push(...line.parapets);
   drawn("parapet", ...line.parapets);
-  if (detail.awnings && style.shops && top - start >= 6) {
-    const awnings = shopAwnings(ring, style, context.roads, shopfronts, start);
-    if (awnings) parts.push(awnings);
-    drawn("awning", awnings);
-  }
   const xs = ring.map(([x]) => x);
   const ys = ring.map(([, y]) => y);
   const crowns =
@@ -1348,7 +1320,7 @@ function plinth(
           [from, to],
           level,
           [start, start],
-          { origin, ground: 0, storey, rows: storeys },
+          { origin, storey, rows: storeys },
           wallColor,
           windowed ? [style.windows, NO_ATLAS] : PLAIN,
           wall,
@@ -1658,7 +1630,6 @@ function buildBuildingChunks(
   drawnTops: Map<number, number>;
   sliceRings: SliceRing[];
   wallAdMounts: ReadonlyMap<number, WallAdMount>;
-  shops: ShopSite[];
 } {
   const footprints = new SpatialGrid<Vec2[]>(32);
   buildings.forEach(({ footprint }, index) => {
@@ -1712,7 +1683,6 @@ function buildBuildingChunks(
       ),
     ]),
   );
-  const shopfronts = planShopfronts(env, context.roads, buildings, footprints, frontage);
   const runs = new Map<number, Feature[]>();
   const trims: TrimPlacement[] = [];
   for (const slice of env.slices) {
@@ -1732,7 +1702,6 @@ function buildBuildingChunks(
       record
         ? { ...context, record: (piece) => record(index, { ...piece, slice: outline }) }
         : context,
-      shopfronts.get(slice.id) ?? [],
       fronts,
       plots,
       runs.get(index) ?? [],
@@ -1764,7 +1733,6 @@ function buildBuildingChunks(
     drawnTops: env.tops,
     wallAdMounts,
     sliceRings: env.slices.map(({ building, ring }) => ({ building, ring })),
-    shops: shopSites(env.slices, shopfronts),
   };
 }
 

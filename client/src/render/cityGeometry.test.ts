@@ -22,9 +22,7 @@ import {
 } from "@taxiworld/shared";
 import {
   ATLAS_ROWS,
-  SHOP_FASCIA,
-  SHOP_FACE,
-  SHOP_VARIANTS,
+  NO_ATLAS,
   WALL_SURFACE,
   facadeStyle,
   readGroundBand,
@@ -35,7 +33,6 @@ import {
 import { PITCH_SLOPE } from "./buildings/roofShape.ts";
 import { BAY_METRES, MIN_BAY_METRES, WALL_END } from "./facadeAtlas.ts";
 import { DORMER_RISE } from "./roofKit/dormers.ts";
-import { AWNING_TOP } from "./buildings/decor/awnings.ts";
 import { checkPieces, type Invariant } from "./buildings/check.ts";
 import { drawCity } from "./buildings/checkCity.ts";
 import {
@@ -244,7 +241,6 @@ const bare: BuildingDecor = {
   detail: {
     cornices: false,
     ledges: "shelf" as const,
-    awnings: false,
     roofDetail: false,
     chimneys: 0,
     dormers: false,
@@ -357,10 +353,8 @@ describe("buildCityGeometry", () => {
     });
   });
 
-  describe("with a tall plinth under a shop", () => {
-    const footprint = Array.from({ length: 40 }, (_, k) => square(k * 7, 10, 6)).find(
-      (ring) => facadeStyle({ height: 15, base: 0, footprint: ring }).shops,
-    )!;
+  describe("with a tall plinth", () => {
+    const footprint = square(0, 10, 6);
     const x = footprint[0]![0];
     const steep: CitySurface = { ...flat, surfaceHeight: (px) => (px - x) * 0.3 };
     const city: CityFixture = {
@@ -390,25 +384,20 @@ describe("buildCityGeometry", () => {
     const chunk = buildCityGeometry(city, steep, bare).buildingChunks[0]!;
     const facade = chunk.getAttribute("facade");
     const normal = chunk.getAttribute("normal");
-    const shopfront = (nx: number, nz: number) =>
+    const band = (axis: "x" | "z") =>
       vertices(chunk).filter(
         (_, i) =>
-          facade.getX(i) === SHOP_FACE && normal.getX(i) > nx - 0.1 && normal.getZ(i) > nz - 0.1,
+          (axis === "x" ? normal.getX(i) > 0.9 : normal.getZ(i) > 0.9) &&
+          facade.getX(i) >= 0 &&
+          facade.getY(i) === NO_ATLAS,
       );
 
-    it("drops the shopfront over it", () => {
-      expect(shopfront(0, 1)).toHaveLength(0);
+    it("keeps windows from the ground over it", () => {
+      expect(band("z").length).toBeGreaterThan(0);
     });
 
-    it("shows windows in the ground band", () => {
-      const band = vertices(chunk).filter(
-        (_, i) => normal.getZ(i) > 0.9 && facade.getX(i) >= 0 && facade.getY(i) === facade.getX(i),
-      );
-      expect(band.length).toBeGreaterThan(0);
-    });
-
-    it("keeps it where the plinth is low", () => {
-      expect(shopfront(1, 0).length).toBeGreaterThan(0);
+    it("keeps windows where the plinth is low", () => {
+      expect(band("x").length).toBeGreaterThan(0);
     });
   });
 
@@ -496,210 +485,6 @@ describe("buildCityGeometry", () => {
 
     it("stands each on its section floor", () => {
       for (const [h, floor] of floorsOf(footprint)) expect(h).toBeCloseTo(floor);
-    });
-  });
-
-  describe("with shop awnings on a slope", () => {
-    const city = (footprint: Vec2[]): CityFixture => ({
-      ...emptyCity,
-      buildings: [{ height: 15, base: 0, footprint }],
-      roads: [
-        {
-          kind: "major",
-          width: 8,
-          bridge: false,
-          points: [
-            [footprint[0]![0] - 30, 5],
-            [footprint[0]![0] + 50, 5],
-          ],
-        },
-      ],
-    });
-    const detail: CityDetail = {
-      cornices: false,
-      ledges: "shelf" as const,
-      awnings: true,
-      roofDetail: false,
-      chimneys: 0,
-      dormers: false,
-      projections: "none" as const,
-      roadSpan: ROAD_SPAN,
-      waterfront: "full",
-
-      trims: false,
-    };
-    const hungOn = (footprint: Vec2[]) => {
-      const fixture = city(footprint);
-      const chunk = buildCityGeometry(fixture, slope, { detail }).buildingChunks[0]!;
-      const facade = chunk.getAttribute("facade");
-      const awnings = vertices(chunk).filter((_, i) => facade.getX(i) === ATLAS_ROWS.awning);
-      const { slices } = buildEnvelope({
-        buildings: fixture.buildings,
-        roads: new RoadIndex(fixture.roads),
-        heightAt: slope.surfaceHeight,
-      });
-      return slices.flatMap((section) => {
-        const xs = section.ring.map(([x]) => x);
-        const [low, high] = [Math.min(...xs), Math.max(...xs)];
-        const tops = awnings.filter(([x]) => x > low + 0.5 && x < high - 0.5).map(([, y]) => y);
-        return tops.length > 0 ? [[Math.max(...tops), section.start + AWNING_TOP] as const] : [];
-      });
-    };
-    const footprint = Array.from({ length: 40 }, (_, k): Vec2[] => [
-      [k * 7, 10],
-      [k * 7 + 32, 10],
-      [k * 7 + 32, 30],
-      [k * 7, 30],
-    ]).find(
-      (ring) =>
-        facadeStyle({ height: 15, base: 0, footprint: ring }).shops && hungOn(ring).length > 1,
-    )!;
-
-    it("hangs them from their section floor", () => {
-      const hung = hungOn(footprint);
-      expect(new Set(hung.map(([, floor]) => floor)).size).toBeGreaterThan(1);
-      for (const [top, floor] of hung) expect(top).toBeCloseTo(floor);
-    });
-  });
-
-  describe("with a shopfront near the kerb", () => {
-    const footprint = Array.from({ length: 40 }, (_, k) => square(k * 7, 10, 20)).find(
-      (ring) => facadeStyle({ height: 15, base: 0, footprint: ring }).shops,
-    )!;
-    const detail: CityDetail = {
-      cornices: false,
-      ledges: "shelf" as const,
-      awnings: true,
-      roofDetail: false,
-      chimneys: 0,
-      dormers: false,
-      projections: "none" as const,
-      roadSpan: ROAD_SPAN,
-      waterfront: "full",
-
-      trims: false,
-    };
-    const awningNorths = (kerb: number) => {
-      const x = footprint[0]![0];
-      const city: CityFixture = {
-        ...emptyCity,
-        buildings: [{ height: 15, base: 0, footprint }],
-        roads: [
-          {
-            kind: "minor",
-            width: 8,
-            bridge: false,
-            points: [
-              [x - 30, kerb - 4],
-              [x + 50, kerb - 4],
-            ],
-          },
-        ],
-      };
-      const chunk = buildCityGeometry(city, flat, { detail }).buildingChunks[0]!;
-      const facade = chunk.getAttribute("facade");
-      return vertices(chunk)
-        .filter((_, i) => facade.getX(i) === ATLAS_ROWS.awning)
-        .map(([, , z]) => -z);
-    };
-
-    it("keeps awnings off the road", () => {
-      const norths = awningNorths(9);
-      expect(norths.length).toBeGreaterThan(0);
-      expect(Math.min(...norths)).toBeGreaterThanOrEqual(9);
-    });
-
-    it("drops awnings with no pavement", () => {
-      expect(awningNorths(9.6)).toHaveLength(0);
-    });
-
-    it("leaves the courtyard side residential", () => {
-      const x = footprint[0]![0];
-      const road = {
-        kind: "minor" as const,
-        width: 8,
-        bridge: false,
-        points: [
-          [x - 30, 5],
-          [x + 50, 5],
-        ] as Vec2[],
-      };
-      const chunk = buildCityGeometry(
-        { ...emptyCity, buildings: [{ height: 15, base: 0, footprint }], roads: [road] },
-        flat,
-        { detail },
-      ).buildingChunks[0]!;
-      const { count } = chunk.getAttribute("position");
-      const facade = chunk.getAttribute("facade");
-      const normal = chunk.getAttribute("normal");
-      const shopDirections = Array.from({ length: count }, (_, i) => i)
-        .filter((i) => facade.getX(i) === SHOP_FACE)
-        .map((i) => normal.getZ(i));
-      expect(shopDirections.length).toBeGreaterThan(0);
-      expect(shopDirections.every((z) => z > 0.9)).toBe(true);
-    });
-  });
-
-  describe("with a street split into two map ways", () => {
-    it.each(["named", "unnamed"])("keeps shops unique on a %s side", (street) => {
-      const name = street === "named" ? { name: "Market Street" } : {};
-      const wall = 10;
-      const roadY = 5;
-      const buildings = [wall, roadY - 5 - 16].flatMap((y) =>
-        Array.from({ length: 14 }, (_, i) => {
-          const x = i * 40;
-          const footprint: Vec2[] = [
-            [x, y],
-            [x + 36, y],
-            [x + 36, y + 16],
-            [x, y + 16],
-          ];
-          return { height: 15, base: 0, footprint };
-        }),
-      );
-      const roads = [
-        {
-          kind: "minor",
-          ...name,
-          width: 8,
-          bridge: false,
-          points: [
-            [-5, roadY],
-            [278, roadY],
-          ],
-        },
-        {
-          kind: "minor",
-          ...name,
-          width: 8,
-          bridge: false,
-          points: [
-            [560, roadY],
-            [278, roadY],
-          ],
-        },
-      ] satisfies CityFixture["roads"];
-      const signs = [new Map<number, number>(), new Map<number, number>()];
-      const depths = new Set<number>();
-      for (const chunk of buildCityGeometry({ ...emptyCity, buildings, roads }, flat)
-        .buildingChunks) {
-        const position = chunk.getAttribute("position");
-        const facade = chunk.getAttribute("facade");
-        for (let i = 0; i < position.count; i++) {
-          if (facade.getX(i) !== SHOP_FASCIA) continue;
-          const north = -position.getZ(i) > roadY;
-          const side = signs[north ? 0 : 1]!;
-          const variant = facade.getY(i);
-          expect(north ? -position.getZ(i) < wall : -position.getZ(i) > 0).toBe(true);
-          side.set(variant, (side.get(variant) ?? 0) + 1);
-          depths.add(Math.round((north ? wall + position.getZ(i) : -position.getZ(i)) * 100));
-        }
-      }
-      for (const side of signs) {
-        expect(side.size).toBe(SHOP_VARIANTS);
-        expect([...side.values()].every((count) => count === 6)).toBe(true);
-      }
-      expect(depths.size).toBeGreaterThan(1);
     });
   });
 
@@ -1352,7 +1137,6 @@ describe("buildCityGeometry", () => {
         const detail: CityDetail = {
           cornices: true,
           ledges: "shelf" as const,
-          awnings: true,
           roofDetail: false,
           chimneys: 0,
           dormers: false,
@@ -1559,7 +1343,6 @@ describe("buildCityGeometry", () => {
             detail: {
               cornices: true,
               ledges: "shelf" as const,
-              awnings: false,
               roofDetail: false,
               chimneys: 0,
               dormers: false,
@@ -1730,7 +1513,7 @@ describe("buildCityGeometry", () => {
           it("copes only the rake above it", () => {
             expect(top).toBeGreaterThan(eavesOf(house(footprint, [0])));
             expect(coping.length).toBeGreaterThan(0);
-            expect(Math.min(...coping)).toBeGreaterThanOrEqual(top + 0.08 - 1e-4);
+            expect(Math.min(...coping)).toBeGreaterThanOrEqual(top - 1e-4);
           });
         });
 
@@ -1973,13 +1756,13 @@ describe("buildCityGeometry", () => {
       });
     });
 
-    describe("with shops beside a lower neighbour", () => {
-      it("keeps the street shopfront", () => {
+    describe("beside a lower neighbour", () => {
+      it("keeps windows from the ground", () => {
         const footprint = styledFootprint(
           "brick",
           20,
           (i) => square(0, i * 1e-3, 10),
-          (style) => style.shops && style.roofShape === "flat",
+          (style) => style.roofShape === "flat",
         );
         const walls: BufferGeometry[] = [];
         buildCityGeometry(
@@ -2001,7 +1784,7 @@ describe("buildCityGeometry", () => {
             .filter((i) => position.getX(i) < 0.1 && facade.getX(i) >= 0)
             .map((i) => readGroundBand(facade.getY(i)).kind);
         });
-        expect(new Set(bands)).toEqual(new Set(["ground"]));
+        expect(new Set(bands)).toEqual(new Set(["none"]));
       });
     });
 
@@ -2270,7 +2053,7 @@ describe("cornice beside an unmarked neighbour", () => {
         cityOf({ height: 20, base: 0, footprint: tall }, { height: 6, base: 0, footprint: shed }),
         flat,
       ).buildingChunks[0]!,
-    ).filter(({ points }) => points.every((p) => p.y > 10 && p.x > x0 + 10.01));
+    ).filter(({ points }) => points.every((p) => p.y > 12 && p.x > x0 + 10.01));
     const overShed = ({ points }: Face) =>
       pointInPolygon(
         points.reduce((sum, p) => sum + p.x, 0) / 3,

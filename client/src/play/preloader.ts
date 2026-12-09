@@ -8,7 +8,7 @@ import {
 } from "@taxiworld/shared";
 import { cityHashOf, fetchCityEvents } from "../app/api.ts";
 import { CITY_QUALITY } from "../render/cityQuality.ts";
-import { cachedFacadeAtlas, cachedShopfrontAtlas, loadFacadeTiles } from "../render/facadeAtlas.ts";
+import { cachedFacadeAtlas, loadFacadeTiles } from "../render/facadeAtlas.ts";
 import { scheduleKtx2Release } from "../render/ktx2.ts";
 import { loadPackAtlas } from "../render/packAtlas.ts";
 import { LONDON_LANDMARKS, planLandmarks } from "../render/landmarks.ts";
@@ -90,7 +90,6 @@ export function prefetchLevel(level: LevelId, kit?: PersonaKit): void {
   });
   const facadeTilesPromise = loadFacadeTiles(quality.facadeTile).then(() => {
     cachedFacadeAtlas(quality.facadeTile, quality.anisotropy, maxTextureSize);
-    cachedShopfrontAtlas(quality.facadeTile, quality.anisotropy);
   });
   const vehicleAtlasPromise = cachedVehicleAtlas(quality);
   const packVehicleAtlasPromise = loadPackAtlas("vehicles", quality);

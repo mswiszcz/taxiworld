@@ -15,7 +15,7 @@ import {
 } from "./scatter.ts";
 import { openWorld } from "./scatterWorlds.ts";
 
-const DRESSING_KINDS = ["cafe_set", "parasol", "a_board", "crate_stack", "barrel", "flower_cart"];
+const REMOVED_DRESSING_KINDS = ["a_board", "flower_cart"];
 
 const isTree = (item: { kind: string }) => item.kind.startsWith("tree");
 
@@ -35,8 +35,8 @@ describe("london at city scale", () => {
   let neighbours: SpatialGrid<ScatterItem>;
 
   beforeAll(() => {
-    const { crossings, shops } = buildCityGeometry(london, FLAT);
-    items = scatterStreetLife(london, openWorld, 1, [], crossings, shops);
+    const { crossings } = buildCityGeometry(london, FLAT);
+    items = scatterStreetLife(london, openWorld, 1, [], crossings);
     neighbours = new SpatialGrid<ScatterItem>(16);
     for (const item of items) {
       neighbours.insertBox(
@@ -51,9 +51,11 @@ describe("london at city scale", () => {
 
   const near = ([x, y]: Vec2, reach: number) => neighbours.near(x, y, reach);
 
-  it("dresses the blocks", { timeout: WHOLE_CITY_TIMEOUT }, () => {
+  it("sets out cafe sets, no shop dressing", { timeout: WHOLE_CITY_TIMEOUT }, () => {
     const kinds = new Set<string>(items.map((item) => item.kind));
-    for (const kind of DRESSING_KINDS) expect(kinds.has(kind)).toBe(true);
+    expect(kinds.has("cafe_set")).toBe(true);
+    expect(kinds.has("parasol")).toBe(true);
+    for (const kind of REMOVED_DRESSING_KINDS) expect(kinds.has(kind)).toBe(false);
   });
 
   it("keeps every prop clear of filled lane gaps", { timeout: WHOLE_CITY_TIMEOUT }, () => {

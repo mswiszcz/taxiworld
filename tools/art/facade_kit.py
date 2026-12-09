@@ -14,8 +14,6 @@ from the pack's T_SimpligonUniverse_01_A swatches), relief that bakes to soft oc
   kit_office          inter-war office storey: steel casements in flat stone surrounds
   kit_glass           modern office storey: storey-height glazing on 1 m aluminium mullions over a spandrel
   kit_gothic          gothic storey (4 x 5.25 m)
-  kit_shopfront       Victorian shopfront (4 x 4.2 m): pilasters with consoles, stall riser, transom lights, recessed
-                      door; the fascia between the consoles stays empty for the shader's sign
   kit_door            Georgian door: six-panel door, fanlight, pilaster surround, two steps
   kit_cornice         4 m run of modillion cornice, 0.7 m tall
   kit_sign            a tintable white fascia board
@@ -457,48 +455,6 @@ def kit_door():
     return piece.build("kit_door")
 
 
-def kit_shopfront():
-    pier, sign_low, top = 0.22, 3.35, 4.02
-    glass_l, glass_r, riser, transom = -BAY_HALF + pier + 0.06, 0.45, 0.6, 2.75
-    door_l, door_r = 0.6, BAY_HALF - pier - 0.06
-    piece = Piece()
-    for side in (-1, 1):
-        y = side * BAY_HALF
-        piece.box(sorted((y, y - side * pier)), (0.0, sign_low), (0.0, 0.16), "shop_frame")
-        piece.box(sorted((y, y - side * pier)), (sign_low, top), (0.0, 0.24), "shop_frame")
-        piece.box(sorted((y, y - side * (pier + 0.04))), (sign_low - 0.12, sign_low), (0.0, 0.2), "shop_frame")
-    piece.prism(
-        [(0, top), (0.14, top), (0.26, top + 0.1), (0.26, 4.2), (0, 4.2)], "Y", -BAY_HALF, BAY_HALF, "shop_frame"
-    )
-    piece.box((glass_l - 0.06, glass_r + 0.06), (0.0, riser), (0.0, 0.1), "shop_frame")
-    for left, right in ((glass_l + 0.08, -0.82), (-0.62, glass_r - 0.08)):
-        piece.box((left, right), (0.12, riser - 0.12), (0.1, 0.12), "shop_frame")
-    piece.box((glass_l - 0.06, glass_r + 0.06), (sign_low - 0.1, sign_low), (0.0, 0.1), "shop_frame")
-    w = glass_r - glass_l
-    b, t = riser, transom
-    piece.pane([(glass_l, b), (glass_l + 0.1 * w, b), (glass_l + 0.36 * w, t), (glass_l, t)], 0.03, "shop_glass")
-    piece.pane(
-        [(glass_l + 0.1 * w, b), (glass_l + 0.24 * w, b), (glass_l + 0.5 * w, t), (glass_l + 0.36 * w, t)],
-        0.03,
-        "shop_glare",
-    )
-    piece.pane([(glass_l + 0.24 * w, b), (glass_r, b), (glass_r, t), (glass_l + 0.5 * w, t)], 0.03, "shop_glass")
-    piece.pane([(glass_l, t), (door_r, t), (door_r, sign_low - 0.1), (glass_l, sign_low - 0.1)], 0.03, "shop_glass")
-    piece.box((glass_l - 0.06, door_r + 0.06), (t - 0.05, t + 0.05), (0.03, 0.1), "shop_frame")
-    for y in (glass_l + w / 3, glass_l + 2 * w / 3):
-        piece.box((y - 0.035, y + 0.035), (b, sign_low - 0.1), (0.03, 0.09), "shop_frame")
-    for y in (glass_l + w / 6 * k for k in range(1, 6)):
-        piece.box((y - 0.02, y + 0.02), (t, sign_low - 0.1), (0.03, 0.07), "shop_frame")
-    for y in ((glass_r - 0.03, door_l + 0.03), (door_r - 0.03, door_r + 0.06)):
-        piece.box(y, (0.0, t), (0.0, 0.1), "shop_frame")
-    piece.pane([(door_l, 0.0), (door_r, 0.0), (door_r, t), (door_l, t)], 0.03, "door_wood")
-    gy0, gy1 = door_l + 0.14, door_r - 0.14
-    piece.pane([(gy0, 1.15), (gy1, 1.15), (gy1, t - 0.2), (gy0, t - 0.2)], 0.04, "shop_glass")
-    piece.box((gy0, gy1), (0.3, 0.95), (0.03, 0.06), "door_wood")
-    piece.box((door_l + 0.06, door_l + 0.11), (1.0, 1.15), (0.03, 0.09), "gold")
-    return piece.build("kit_shopfront", 4.2)
-
-
 def kit_cornice():
     piece = Piece()
     piece.box((-BAY_HALF, BAY_HALF), (0.0, 0.3), (0.0, 0.04), "frame")
@@ -588,7 +544,6 @@ MODELS = {
     "kit_glass": kit_glass,
     "kit_office": kit_office,
     "kit_door": kit_door,
-    "kit_shopfront": kit_shopfront,
     "kit_cornice": kit_cornice,
     "kit_sign": kit_sign,
     "kit_dormer": kit_dormer,

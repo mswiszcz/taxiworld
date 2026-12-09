@@ -6,7 +6,6 @@ import { roofEnvelope, type Edge, type SliceEnvelope } from "../envelope.ts";
 import type { Joint } from "../plots.ts";
 import type { Quad } from "../quads.ts";
 import { pilasterQuads } from "./pilasters.ts";
-import type { ShopBay, ShopFrontage } from "./shopLayout.ts";
 
 const edge: Edge = { kind: "open", source: 0, street: true, low: 0, high: 0 };
 const style: FacadeStyle = {
@@ -15,15 +14,12 @@ const style: FacadeStyle = {
   trim: "#F6EBD2",
   roof: "#5A5A66",
   windows: 0,
-  shops: false,
-  sign: 0,
-  awning: "#336699",
   cornice: true,
   roofShape: "flat",
   roofDetail: "none",
 };
 
-function slice(ring: Vec2[], ground: 0 | 4.2): SliceEnvelope {
+function slice(ring: Vec2[]): SliceEnvelope {
   return {
     id: 0,
     building: 0,
@@ -32,7 +28,7 @@ function slice(ring: Vec2[], ground: 0 | 4.2): SliceEnvelope {
     edges: ring.map(() => edge),
     foot: -0.3,
     start: 0,
-    grid: { origin: 0, ground, storey: 3.5, rows: 3 },
+    grid: { origin: 0, storey: 3.5, rows: 3 },
     attic: 0.6,
     wallTop: 15,
     roof: roofEnvelope(ring, new Set(), "flat", 15, 15),
@@ -58,7 +54,6 @@ const bent = (degrees: number): Vec2[] => {
   ];
 };
 
-const shop = {} as ShopBay;
 const lowest = (quads: Quad[]) =>
   Math.min(...quads.flatMap(({ corners }) => corners.map(([, h]) => h)));
 const plan = (quads: Quad[]): Vec2[] =>
@@ -68,7 +63,7 @@ describe("pilasterQuads", () => {
   const joint: Joint = { edge: 0, at: 0.5 };
 
   describe("with a brick wall and white trim", () => {
-    const quads = pilasterQuads(slice(box, 0), [joint], [], style);
+    const quads = pilasterQuads(slice(box), [joint], style);
     const wall = new Color(style.wall);
     const sides = quads.filter(({ corners }) => new Set(corners.map(([, h]) => h)).size > 1);
 
@@ -89,17 +84,9 @@ describe("pilasterQuads", () => {
     });
   });
 
-  describe("between shop bays", () => {
-    it("starts above the shelf", () => {
-      const shops: ShopFrontage[] = [[undefined, undefined, shop, shop, undefined, undefined]];
-      expect(lowest(pilasterQuads(slice(box, 4.2), [joint], shops, style))).toBeGreaterThan(4.2);
-    });
-  });
-
-  describe("without a shop beside the joint", () => {
+  describe("at a plot joint", () => {
     it("starts at the facade base", () => {
-      const shops: ShopFrontage[] = [[shop, undefined, undefined, undefined, undefined, shop]];
-      expect(lowest(pilasterQuads(slice(box, 4.2), [joint], shops, style))).toBe(0);
+      expect(lowest(pilasterQuads(slice(box), [joint], style))).toBe(0);
     });
   });
 
@@ -111,7 +98,7 @@ describe("pilasterQuads", () => {
   for (const degrees of [15, -15]) {
     describe(`on a ${degrees > 0 ? "convex" : "concave"} bend`, () => {
       const ring = bent(degrees);
-      const points = plan(pilasterQuads(slice(ring, 0), [{ edge: 0, at: 1 }], [], style));
+      const points = plan(pilasterQuads(slice(ring), [{ edge: 0, at: 1 }], style));
       const first = points.map((p) => out(p, ring[0]!, ring[1]!));
       const second = points.map((p) => out(p, ring[1]!, ring[2]!));
 

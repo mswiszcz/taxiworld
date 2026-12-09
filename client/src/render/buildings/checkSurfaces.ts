@@ -22,7 +22,6 @@ const ORIGIN_SLACK = 0.02;
 const MIN_AREA = 1e-3;
 const UPRIGHT = 0.1;
 const STREAK = 0.25;
-const STRIPED: ReadonlySet<PieceKind> = new Set(["awning"]);
 const GRIDDED: ReadonlySet<PieceKind> = new Set(["body", "plinth"]);
 const REQUIRED = ["uv", "color", "facade", "wallSurface"] as const;
 const FINITE = [...REQUIRED, "pavement"] as const;
@@ -137,7 +136,7 @@ function attributeDefect(component: Component): Defect | undefined {
     const facaded = facade.getX(ids[0]!) >= 0;
     const width = (2 * area) / longestEdge(corners);
     const textured = facaded || surface.getX(ids[0]!) !== WALL_SURFACE.plain;
-    if (textured && width >= STREAK && !STRIPED.has(component.kind)) {
+    if (textured && width >= STREAK) {
       const [p, q, r] = ids.map((i) => [uv.getX(i), uv.getY(i)]) as [number[], number[], number[]];
       const uvArea =
         Math.abs((q[0]! - p[0]!) * (r[1]! - p[1]!) - (q[1]! - p[1]!) * (r[0]! - p[0]!)) / 2;

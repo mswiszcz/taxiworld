@@ -7,7 +7,6 @@ import type { SliceEnvelope } from "../envelope.ts";
 import { visibleAt, type EdgeExposure } from "../exposure.ts";
 import { FLAT_UV, PLAIN, faceUv, slabRing, type Quad, type Span } from "../quads.ts";
 import type { StoreyGrid } from "../storeys.ts";
-import { SHELF_LIP, SHOP_MAX_PROJECTION } from "./shopLayout.ts";
 
 export type LedgeSet = "every" | "alternate" | "shelf";
 export type Profile = readonly (readonly [out: number, rise: number])[];
@@ -47,17 +46,6 @@ const STRING_COURSE: Profile = [
   [COURSE_DEPTH, 0],
   [COURSE_DEPTH, LEDGE_RISE],
 ];
-const SHELF: Profile = [
-  [0, 0],
-  [0.2, 0],
-  [0.2, LEDGE_RISE],
-];
-const FASCIA_SHELF: Profile = [
-  [0, 0],
-  [SHOP_MAX_PROJECTION + SHELF_LIP, 0],
-  [SHOP_MAX_PROJECTION + SHELF_LIP, LEDGE_RISE],
-];
-
 export const CORNICE: Profile = [
   [0, 0],
   [0.15, 0],
@@ -91,13 +79,11 @@ export function ledgeColor({ kind, wall, trim }: FacadeStyle): Color {
 }
 
 export function ledgeLines(grid: StoreyGrid, set: LedgeSet): LedgeLine[] {
-  const { origin, ground, storey, rows } = grid;
+  const { origin, storey, rows } = grid;
   const step = STEPS[set];
-  const shelf = ground > 0 && rows > 0 ? [{ height: origin + ground, profile: SHELF }] : [];
-  const courses = Array.from({ length: Math.max(0, rows - 1) }, (_, k) => k + 1)
+  return Array.from({ length: Math.max(0, rows - 1) }, (_, k) => k + 1)
     .filter((k) => step > 0 && k % step === 0)
-    .map((k) => ({ height: origin + ground + k * storey, profile: STRING_COURSE }));
-  return [...shelf, ...courses];
+    .map((k) => ({ height: origin + k * storey, profile: STRING_COURSE }));
 }
 
 export function ledgeQuads(
@@ -106,7 +92,6 @@ export function ledgeQuads(
   lines: readonly LedgeLine[],
   slices: readonly SliceEnvelope[],
   keepOuts: readonly KeepOut[],
-  fascias: readonly Span[][],
   color: Color,
   parts: readonly ProjectingPart[] = [],
 ): Quad[] {
@@ -141,8 +126,7 @@ export function ledgeQuads(
       const at = corner ? (facing > 0 ? 0 : 1) : t + facing * JOIN * 2;
       return exposed[edge]!.some(([from, to]) => from <= at + JOIN && at - JOIN <= to);
     };
-    const fronted = profile === SHELF && fascias.some((spans) => spans.length > 0);
-    const depth = Math.max(...(fronted ? FASCIA_SHELF : profile).map(([out]) => out));
+    const depth = Math.max(...profile.map(([out]) => out));
     const set = setBack(streetRuns(spans, lengths, street), lengths, depth, beyond);
     const meeting = parts.filter(({ low, top: roof }) => height < roof - JOIN && top > low + JOIN);
     const wraps = meeting.filter(
@@ -160,24 +144,16 @@ export function ledgeQuads(
           open,
         ),
     );
-    const shapes: [Profile, Span[][]][] = fronted
-      ? [
-          [SHELF, runs.map((open, i) => cut(open, outside(fascias[i] ?? [])))],
-          [FASCIA_SHELF, runs.map((open, i) => cut(open, fascias[i] ?? []))],
-        ]
-      : [[profile, runs]];
-    return shapes.flatMap(([shape, pieces]) => {
-      const [path, open] = splice(ring, pieces, wraps);
-      return profileQuads(
-        path,
-        open,
-        height,
-        shape,
-        { color },
-        ledgeSegments(path, open),
-        () => true,
-      );
-    });
+    const [path, open] = splice(ring, runs, wraps);
+    return profileQuads(
+      path,
+      open,
+      height,
+      profile,
+      { color },
+      ledgeSegments(path, open),
+      () => true,
+    );
   });
 }
 

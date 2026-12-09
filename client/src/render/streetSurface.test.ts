@@ -431,7 +431,7 @@ describe("holes where carriageways meet", () => {
     const before = scatterStreetLife(city, openWorld);
     const [px, py] = before[0]!.position;
     const hole: Vec2[] = square(px - 0.5, py - 0.5, 1);
-    const after = scatterStreetLife(city, openWorld, 1, [], [], [], true, [], [hole]);
+    const after = scatterStreetLife(city, openWorld, 1, [], [], true, [], [hole]);
 
     it("keeps props out of the fill", () => {
       expect(after.some(({ position: [x, y] }) => pointInPolygon(x, y, hole))).toBe(false);

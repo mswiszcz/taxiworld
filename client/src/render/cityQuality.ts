@@ -41,7 +41,6 @@ export const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
     detail: {
       cornices: true,
       ledges: "alternate",
-      awnings: true,
       roofDetail: false,
       chimneys: 0.2,
       dormers: true,
@@ -70,7 +69,6 @@ export const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
     detail: {
       cornices: false,
       ledges: "shelf",
-      awnings: false,
       roofDetail: false,
       chimneys: 0,
       dormers: false,

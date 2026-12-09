@@ -6,14 +6,12 @@ import {
   MANSION_HEIGHT,
   NO_ATLAS,
   STUCCO_STACK,
-  SIGN_COLORS,
   TALL_GLASS_HEIGHT,
   WALL_SURFACE,
   blankLineGlsl,
   encodeBlankLine,
   facadeStyle,
   flatRoof,
-  groundRow,
   jitterWall,
   readGroundBand,
   roofSurface,
@@ -43,11 +41,6 @@ describe("facadeStyle", () => {
       const kinds = new Set(sample(30, TALL_GLASS_HEIGHT + 5).map((style) => style.kind));
       expect([...kinds].sort()).toEqual(["glass", "office"]);
     });
-
-    it("never gets shops on glass", () => {
-      const glass = sample(30, 60).filter((style) => style.kind === "glass");
-      expect(glass.every((style) => !style.shops)).toBe(true);
-    });
   });
 
   describe("with small low footprints", () => {
@@ -75,11 +68,6 @@ describe("facadeStyle", () => {
   });
 
   describe("with ordinary street buildings", () => {
-    it("gives most of them shopfronts", () => {
-      const shops = sample(12, 12).filter((style) => style.shops);
-      expect(shops.length).toBeGreaterThan(40);
-    });
-
     it("mixes roof shapes on townhouses", () => {
       const houses = sample(12, 12).filter((style) => style.kind !== "stucco");
       const shapes = new Set(houses.map((style) => style.roofShape));
@@ -127,14 +115,9 @@ describe("facadeStyle", () => {
         facadeStyle(block(i * 37, i * 11, 12, 12), undefined, stucco),
       );
 
-    it("renders the west's houses in stucco", () => {
-      const houses = styles(true).filter((style) => !style.shops);
-      expect(houses.map((style) => style.kind)).not.toContain("townhouse");
-    });
-
-    it("keeps west shop terraces in brick", () => {
-      const shops = styles(true).filter((style) => style.shops);
-      expect(shops.map((style) => style.kind)).toContain("townhouse");
+    it("keeps west houses in townhouse", () => {
+      const houses = styles(true).filter((style) => style.kind === "townhouse");
+      expect(houses.length).toBeGreaterThan(50);
     });
 
     it("keeps stucco out of the east", () => {
@@ -163,10 +146,9 @@ describe("facadeStyle", () => {
   });
 
   describe("with an override", () => {
-    it("uses gothic windows without shops", () => {
+    it("uses gothic windows", () => {
       const style = facadeStyle(block(0, 0, 40, 25), "gothic");
       expect(style.windows).toBe(ATLAS_ROWS.gothic);
-      expect(style.shops).toBe(false);
     });
   });
 });
@@ -219,23 +201,6 @@ describe("jitterWall", () => {
   });
 });
 
-describe("groundRow", () => {
-  const shop = facadeStyle(block(5, 5, 10, 12));
-
-  it("encodes the shopfront row and sign", () => {
-    const style = { ...shop, shops: true, sign: 3 };
-    const row = groundRow(style);
-    expect(Math.floor(row)).toBe(ATLAS_ROWS.shopfront);
-    expect(Math.floor((row % 1) * SIGN_COLORS.length)).toBe(3);
-  });
-
-  describe("without shops", () => {
-    it("leaves the ground floor plain", () => {
-      expect(groundRow({ ...shop, shops: false })).toBe(NO_ATLAS);
-    });
-  });
-});
-
 describe("roofSurface", () => {
   it.each(["#9A4A3A", "#C8553D", "#B03050"])("tiles %s roofs in clay", (roof) => {
     expect(roofSurface(roof)).toBe(WALL_SURFACE.clay);
@@ -247,13 +212,7 @@ describe("roofSurface", () => {
 });
 
 describe("readGroundBand", () => {
-  it("reads a shop row with its sign", () => {
-    const sign = 2;
-    const value = ATLAS_ROWS.shopfront + (sign + 0.5) / SIGN_COLORS.length;
-    expect(readGroundBand(value)).toEqual({ kind: "ground", row: ATLAS_ROWS.shopfront });
-  });
-
-  it("reads a stretched window row", () => {
+  it("reads a window row", () => {
     expect(readGroundBand(ATLAS_ROWS.sash)).toEqual({ kind: "ground", row: ATLAS_ROWS.sash });
   });
 
@@ -283,7 +242,6 @@ describe("blankLineGlsl", () => {
     Function(`"use strict"; return ${blankLineGlsl(String(value))};`)() as number;
 
   for (const [name, value, line] of [
-    ["a shop row", groundRow({ ...facadeStyle(block(0, 0, 10, 12)), shops: true, sign: 1 }), 0],
     ["no ground band", NO_ATLAS, 0],
     ["a blank line", encodeBlankLine(7), 7],
     ["a blank line at v = 0", encodeBlankLine(0), 0],

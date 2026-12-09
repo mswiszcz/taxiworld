@@ -1,6 +1,6 @@
 import type { Vec2 } from "@taxiworld/shared";
 import type { PieceKind } from "../cityGeometry.ts";
-import { BAY_METRES, BAY_WINDOWS, GROUND_FLOOR_METRES, storeyMetres } from "../facadeAtlas.ts";
+import { BAY_METRES, BAY_WINDOWS, storeyMetres } from "../facadeAtlas.ts";
 import { readGroundBand } from "../facades.ts";
 import type { Scene } from "./check.ts";
 import { vertexOf, type Defect, type Point3 } from "./checkStore.ts";
@@ -112,8 +112,7 @@ function windowsOf(
       v: uv.getY(k),
     }));
     const band = readGroundBand(facade.getY(ids[0]!));
-    const lift =
-      band.kind === "blank" ? band.below : band.kind === "ground" ? GROUND_FLOOR_METRES : 0;
+    const lift = band.kind === "blank" ? band.below : 0;
     const storey = storeyMetres(row);
     const [uLow, uHigh] = [
       Math.min(...corners.map((c) => c.u)),

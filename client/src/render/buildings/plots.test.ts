@@ -12,9 +12,6 @@ const style = (kind: FacadeKind, wall = "#C8553D"): FacadeStyle => ({
   trim: "#F6EBD2",
   roof: "#5A6272",
   windows: ATLAS_ROWS.sash,
-  shops: true,
-  sign: 0,
-  awning: "#A44636",
   cornice: true,
   roofShape: "flat",
   roofDetail: "chimneys",
@@ -377,21 +374,21 @@ describe("planPlots", () => {
 });
 
 describe("storeyBands", () => {
-  const grid = { origin: 2, ground: 4.2 as const, storey: 3.5, rows: 4 };
+  const grid = { origin: 2, storey: 3.5, rows: 4 };
 
   it("gives a civic building a base and a top storey", () => {
     const bands = storeyBands(style("civic"), "city", grid);
     expect(bands.map(({ from, to }) => [from, to])).toEqual([
-      [-Infinity, 6.2],
-      [16.7, Infinity],
+      [-Infinity, 5.5],
+      [12.5, Infinity],
     ]);
     expect(bands[0]!.shade).toBeLessThan(1);
     expect(bands[1]!.shade).toBeGreaterThan(1);
   });
 
-  describe("without shops", () => {
-    it("has only a base band over two storeys", () => {
-      const bands = storeyBands(style("office"), "city", { ...grid, ground: 0, rows: 2 });
+  describe("with two storeys", () => {
+    it("has only a base band", () => {
+      const bands = storeyBands(style("office"), "city", { ...grid, rows: 2 });
       expect(bands.map(({ from, to }) => [from, to])).toEqual([[-Infinity, 5.5]]);
     });
   });

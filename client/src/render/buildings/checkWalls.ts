@@ -4,7 +4,6 @@ import type { PieceKind } from "../cityGeometry.ts";
 import {
   BAY_METRES,
   FLOOR_METRES,
-  GROUND_FLOOR_METRES,
   MAX_BAY_METRES,
   MIN_BAY_METRES,
   inWindow,
@@ -305,7 +304,7 @@ function throughOpening(row: number, u: number): boolean {
 function storeyMiss({ row, ground }: WallFace, v: number): number {
   const band = readGroundBand(ground);
   const blank = band.kind === "blank" ? band.below : undefined;
-  const lift = blank ?? (band.kind === "ground" ? GROUND_FLOOR_METRES : 0);
+  const lift = blank ?? 0;
   if (v < lift - STOREY_LINE) return blank !== undefined ? 0 : Math.min(Math.abs(v), lift - v);
   const storey = storeyMetres(row);
   const rest = (((v - lift) % storey) + storey) % storey;

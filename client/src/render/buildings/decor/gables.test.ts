@@ -20,7 +20,7 @@ const slice: SliceEnvelope = {
   edges: ring.map(() => edge),
   foot: -0.3,
   start: 0,
-  grid: { origin: 0, ground: 0, storey: 3.5, rows: 2 },
+  grid: { origin: 0, storey: 3.5, rows: 2 },
   attic: 0,
   wallTop: 10,
   roof: { ...roofEnvelope(ring, new Set(), "flat", 10, 10), heightAt: () => undefined },

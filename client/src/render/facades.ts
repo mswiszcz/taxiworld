@@ -2,54 +2,6 @@ import { Color, SRGBColorSpace } from "three";
 import type { Building, CityData } from "@taxiworld/shared";
 import { hash2, pick, ringCentroid, signedArea } from "./cityMath.ts";
 
-export const SHOP_FASCIA = -10;
-export const SHOP_FACE = -11;
-export type Trade = "cafe" | "deli" | "florist" | "other";
-
-const SHOP_TRADES: readonly Trade[] = [
-  "cafe",
-  "other",
-  "florist",
-  "other",
-  "cafe",
-  "other",
-  "other",
-  "deli",
-  "other",
-  "cafe",
-  "other",
-  "other",
-  "other",
-  "other",
-  "deli",
-  "other",
-  "other",
-  "deli",
-  "cafe",
-  "other",
-  "other",
-  "florist",
-  "deli",
-  "other",
-  "other",
-  "other",
-  "other",
-  "cafe",
-  "cafe",
-  "other",
-  "other",
-  "cafe",
-  "florist",
-  "other",
-  "cafe",
-  "other",
-];
-
-export const SHOP_VARIANTS = SHOP_TRADES.length;
-export const shopTrade = (variant: number): Trade => SHOP_TRADES[variant] ?? "other";
-export const SHOP_SIGN_LINE = 0.75;
-export const SHOP_MASONRY_PERIOD = 5;
-
 export type FacadeKind = "townhouse" | "brick" | "stucco" | "civic" | "glass" | "office" | "gothic";
 
 export const ATLAS_ROWS = {
@@ -57,14 +9,12 @@ export const ATLAS_ROWS = {
   classical: 1,
   glass: 2,
   gothic: 3,
-  shopfront: 4,
-  awning: 5,
-  office: 6,
-  arched: 7,
-  dormer: 8,
-  stucco_ground: 9,
-  stucco_balcony: 10,
-  mansion: 11,
+  office: 4,
+  arched: 5,
+  dormer: 6,
+  stucco_ground: 7,
+  stucco_balcony: 8,
+  mansion: 9,
 } as const;
 export const STUCCO_STACK = ATLAS_ROWS.stucco_ground;
 export const ATLAS_ROW_COUNT = Object.keys(ATLAS_ROWS).length;
@@ -129,9 +79,6 @@ export interface FacadeStyle {
   trim: string;
   roof: string;
   windows: number;
-  shops: boolean;
-  sign: number;
-  awning: string;
   cornice: boolean;
   roofShape: RoofShape;
   roofDetail: "chimneys" | "plant" | "none";
@@ -160,16 +107,6 @@ const STUCCO = ["#F7C6D3", "#C9EBDB", "#D8CEF6", "#FFD9B8", "#C8E3F7", "#FFEDA8"
 const STONE = ["#ECE6D6", "#F1DDB0", "#D9B77E", "#E4D3AE"];
 const GLASS = ["#BFD8E6", "#C9DDE8", "#AFC9DA"];
 const OFFICE = ["#E8E2D4", "#D9D2C3", "#CFD6DA", "#E9DCC4"];
-export const SIGN_COLORS = [
-  "#A44636",
-  "#407555",
-  "#365D81",
-  "#A26D37",
-  "#655779",
-  "#31383D",
-  "#3A6B6A",
-  "#93435B",
-] as const;
 const ROOFS = ["#5A6272", "#4F5868", "#6B5E57", "#596273"];
 const TILE_ROOFS = ["#5A6272", "#4F5868", "#9A4A3A", "#6B5E57"];
 const FLAT_ROOFS = [
@@ -267,14 +204,9 @@ function kindStyle(
   roll: (salt: number) => number,
 ): FacadeStyle {
   const pitched = footprintArea(building) <= PITCHED_AREA ? 1 : 0;
-  const shops = kindAllowsShops(kind) && roll(2) < shopChance(kind);
-  const sign = Math.min(SIGN_COLORS.length - 1, Math.floor(roll(4) * SIGN_COLORS.length));
   const base = {
     kind,
     roof: pick(ROOFS, roll(3)),
-    sign,
-    awning: SIGN_COLORS[sign]!,
-    shops,
     roofShape: "flat" as RoofShape,
   };
   switch (kind) {
@@ -327,7 +259,6 @@ function kindStyle(
         trim: "#E9CE94",
         roof: "#3E4A5C",
         windows: ATLAS_ROWS.gothic,
-        shops: false,
         cornice: true,
         roofDetail: "none",
       };
@@ -364,7 +295,7 @@ function facadeKind(
 ): FacadeKind {
   const kind = rolledKind(building, roll(1));
   if (stucco === undefined) return kind;
-  if (stucco) return kind === "townhouse" && roll(2) >= shopChance(kind) ? "stucco" : kind;
+  if (stucco) return kind === "townhouse" && roll(2) >= 0.85 ? "stucco" : kind;
   return kind === "stucco" ? "townhouse" : kind;
 }
 
@@ -378,18 +309,6 @@ function rolledKind(building: Building, unit: number): FacadeKind {
     return unit < 0.45 ? "townhouse" : unit < 0.85 ? "brick" : "stucco";
   }
   return unit < 0.4 ? "brick" : unit < 0.65 ? "townhouse" : unit < 0.9 ? "stucco" : "civic";
-}
-
-export function groundRow(style: FacadeStyle): number {
-  return style.shops ? ATLAS_ROWS.shopfront + (style.sign + 0.5) / SIGN_COLORS.length : NO_ATLAS;
-}
-
-function kindAllowsShops(kind: FacadeKind): boolean {
-  return kind !== "gothic" && kind !== "glass";
-}
-
-function shopChance(kind: FacadeKind): number {
-  return kind === "civic" ? 0.2 : kind === "office" ? 0.5 : 0.85;
 }
 
 export const PLINTH_STONE = new Color("#8E8577");

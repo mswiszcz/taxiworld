@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { Road, Vec2 } from "@taxiworld/shared";
-import { facadeStyle } from "./facades.ts";
 import { distanceToSegment } from "./cityMath.ts";
 import { disc, occupySameGround, rail } from "./groundFootprint.ts";
 import {
@@ -700,7 +699,7 @@ describe("kerbside furniture on a long major road", () => {
     });
   });
 
-  describe("in front of shops", () => {
+  describe("along a long terrace", () => {
     const long = road("major", [
       [0, 0],
       [1800, 0],
@@ -722,12 +721,8 @@ describe("kerbside furniture on a long major road", () => {
       (item) => item.position[1] > 0 && (item.kind === "bike_rack" || item.kind === "banner_pole"),
     );
 
-    it("leaves the shop doors free", () => {
-      expect(terrace.some((building) => facadeStyle(building).shops)).toBe(true);
+    it("places racks and poles along it", () => {
       expect(placed.length).toBeGreaterThan(0);
-      for (const { position } of placed) {
-        expect(facadeStyle(terrace[Math.floor(position[0] / 12)]!).shops).toBe(false);
-      }
     });
   });
 

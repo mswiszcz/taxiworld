@@ -20,9 +20,6 @@ const STYLE: FacadeStyle = {
   trim: "#F6EBD2",
   roof: "#5A6272",
   windows: ATLAS_ROWS.sash,
-  shops: false,
-  sign: 0,
-  awning: "#A44636",
   cornice: true,
   roofShape: "flat",
   roofDetail: "none",
@@ -46,7 +43,7 @@ function frame(overrides: Partial<TrimFrame> = {}, streets = [0]): TrimFrame {
   }));
   const style = overrides.style ?? STYLE;
   return {
-    slice: { ring: RING, edges, start: 0, grid: { origin: 0, ground: 0, storey: 3.5, rows: 3 } },
+    slice: { ring: RING, edges, start: 0, grid: { origin: 0, storey: 3.5, rows: 3 } },
     exposure: RING.map((a, i): EdgeExposure => {
       const b = RING[(i + 1) % RING.length]!;
       return { length: Math.hypot(b[0] - a[0], b[1] - a[1]), stretches: [stretch("street")] };
@@ -84,10 +81,6 @@ describe("streetTrims porticos", () => {
 
   it("stands it on the ground storey line", () => {
     expect(porticos(streetTrims(frame()))[0]!.h).toBe(0);
-  });
-
-  it("skips a shopfront", () => {
-    expect(porticos(streetTrims(frame({ style: { ...STYLE, shops: true } })))).toEqual([]);
   });
 
   it("skips a row without door bays", () => {

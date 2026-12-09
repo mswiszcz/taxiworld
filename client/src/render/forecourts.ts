@@ -8,7 +8,6 @@ export interface ForecourtSite {
   place(kind: ScatterKind, position: Vec2, heading: number): boolean;
   forecourt(x: number, y: number, inPlaza?: boolean): boolean;
   buildingAlong(x: number, y: number, nx: number, ny: number, reach: number): number | undefined;
-  shopNear(x: number, y: number, reach: number): boolean;
   bare(x: number, y: number, reach: number): boolean;
   pavementDepth(x: number, y: number, nx: number, ny: number): number;
 }
@@ -28,7 +27,6 @@ const FIRST = ISLAND_PITCH / 2;
 const KEEP = 0.8;
 const PLAZA_KEEP = 0.7;
 const SALT = 91;
-const CAFE_REACH = 18;
 const QUARTER_TURN = Math.PI / 2;
 export const NOOK_PITCH = 20;
 export const NOOK_WALK = 1.5;
@@ -39,24 +37,17 @@ const CAB_HALF = 3;
 const YARD_BACK = 12;
 const DEPTH_PROBE = 0.25;
 
+const CAFE: Piece[] = [
+  { kind: "cafe_set", along: -1.3, out: 0, turn: 0 },
+  { kind: "parasol", along: -0.45, out: 0, turn: 0 },
+  { kind: "cafe_set", along: 1.3, out: 0, turn: 0 },
+  { kind: "parasol", along: 2.15, out: 0, turn: 0 },
+];
+
 const treeIsland = (tree: ScatterKind): Piece[] => [
   { kind: tree, along: 0, out: 0, turn: 0 },
   { kind: "bench", along: 0, out: -2.4, turn: 0 },
   { kind: "lamp_post", along: 4.4, out: 0, turn: 0 },
-];
-
-const CAFE: Piece[] = [
-  { kind: "cafe_set", along: -1.3, out: 0, turn: 0 },
-  { kind: "parasol", along: -1.3, out: 0, turn: 0 },
-  { kind: "cafe_set", along: 1.3, out: 0, turn: 0 },
-  { kind: "parasol", along: 1.3, out: 0, turn: 0 },
-  { kind: "a_board", along: 0, out: -1.4, turn: 0 },
-];
-
-const FLOWERS: Piece[] = [
-  { kind: "flower_cart", along: 0, out: 0, turn: 0 },
-  { kind: "flower_planter", along: 2.4, out: 0, turn: QUARTER_TURN },
-  { kind: "a_board", along: -2, out: -0.6, turn: 0 },
 ];
 
 const PLANTERS: Piece[] = [
@@ -79,12 +70,9 @@ const YARD: Piece[] = [
   { kind: "crate_stack", along: 1.6, out: 0, turn: QUARTER_TURN },
 ];
 
-function recipe(
-  unit: number,
-  { yard, shop, tree }: { yard: boolean; shop: boolean; tree: ScatterKind },
-): Piece[] {
-  if (shop && unit < 0.5) return unit < 0.3 ? CAFE : FLOWERS;
+function recipe(unit: number, { yard, tree }: { yard: boolean; tree: ScatterKind }): Piece[] {
   if (yard && unit < 0.35) return YARD;
+  if (!yard && unit >= 0.8 && unit < 0.95) return CAFE;
   return unit < 0.65 ? treeIsland(tree) : unit < 0.85 ? PLANTERS : RACKS;
 }
 
@@ -126,15 +114,14 @@ export function dressForecourts(
       for (const side of [1, -1]) {
         const nx = -tangent[1] * side;
         const ny = tangent[0] * side;
-        for (const [row, depth] of (yard ? LANE_ROWS : STREET_ROWS).entries()) {
+        for (const depth of yard ? LANE_ROWS : STREET_ROWS) {
           const d = half + depth;
           const x = px + nx * d;
           const y = py + ny * d;
           if (hash2(x, y, SALT) >= KEEP * density || !site.forecourt(x, y)) continue;
           if (site.buildingAlong(px, py, nx, ny, d) !== undefined) break;
-          const shop = row === 0 && site.shopNear(x, y, CAFE_REACH);
           const enclosed = yard && site.buildingAlong(x, y, nx, ny, YARD_BACK) !== undefined;
-          const pieces = recipe(hash2(x, y, SALT + 2), { yard: enclosed, shop, tree });
+          const pieces = recipe(hash2(x, y, SALT + 2), { yard: enclosed, tree });
           setIsland(site, pieces, [x, y], tangent, [nx, ny]);
         }
       }
@@ -209,8 +196,7 @@ export function dressPlazaIslands(
       const y = oy + ty * a + normal[1] * o;
       if (hash2(x, y, SALT + 6) >= PLAZA_KEEP * density) continue;
       if (!pointInPolygon(x, y, ring) || !site.forecourt(x, y, true)) continue;
-      const shop = site.shopNear(x, y, CAFE_REACH);
-      const pieces = recipe(hash2(x, y, SALT + 7), { yard: false, shop, tree });
+      const pieces = recipe(hash2(x, y, SALT + 7), { yard: false, tree });
       setIsland(site, pieces, [x, y], [tx, ty], normal);
     }
   }

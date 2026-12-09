@@ -103,8 +103,8 @@ export function planProjections(frame: ProjectionFrame, set: ProjectionSet): Pro
   if (set === "none" || slice.owner !== "city" || !scheme) return none;
   const { features } = scheme;
   const { grid } = slice;
-  const first = grid.ground > 0 ? 0 : 1;
-  const line = (k: number) => grid.origin + grid.ground + k * grid.storey;
+  const first = 1;
+  const line = (k: number) => grid.origin + k * grid.storey;
   if (line(first) - slice.foot > FIRST_FLOOR_REACH) return none;
   const owners: Owner[] =
     plots.plots.length > 0
