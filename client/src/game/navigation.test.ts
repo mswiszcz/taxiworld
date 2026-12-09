@@ -9,13 +9,10 @@ import {
   type Vec2,
 } from "@taxiworld/shared";
 import {
-  CLOSE_RANGE,
-  LOOK_AHEAD,
   Navigator,
   OFF_ROUTE,
   REPLAN_SECONDS,
   RETRY_SECONDS,
-  aimPoint,
   bearingTo,
   gpsOn,
   metresLeft,
@@ -198,23 +195,6 @@ describe("replanDue", () => {
   });
 });
 
-describe("aimPoint", () => {
-  const route = planRoute(grid, [0, 0], spotAt(200, 200), 0)!;
-
-  it("looks ahead along the road", () => {
-    const aim = aimPoint(route, { along: 190, offset: 0 }, [190, 0], [200, 200]);
-    expect(aim[0]).toBeCloseTo(200);
-    expect(aim[1]).toBeCloseTo(LOOK_AHEAD - 10);
-  });
-
-  describe("when the target is close", () => {
-    it("points straight at it", () => {
-      const target: [number, number] = [200, CLOSE_RANGE - 5];
-      expect(aimPoint(route, { along: 200, offset: 0 }, [200, 0], target)).toEqual(target);
-    });
-  });
-});
-
 describe("remainingRoute", () => {
   it("drops the stretch already driven", () => {
     const route = planRoute(grid, [0, 0], spotAt(200, 100), 0)!;
@@ -285,7 +265,7 @@ describe("Navigator", () => {
         true,
       )!;
       expect(guidance.route).toBeUndefined();
-      expect(guidance.aim).toEqual([200, 200]);
+      expect(guidance.target.position).toEqual([200, 200]);
     });
   });
 
@@ -309,7 +289,7 @@ describe("Navigator", () => {
       expect(guidance.route?.points.at(-1)).toEqual([200, 200]);
     });
 
-    it("aims along the route", () => {
+    it("keeps the target at the drop-off while the route bends", () => {
       const guidance = navigator().update(
         0,
         [100, 2],
@@ -318,8 +298,12 @@ describe("Navigator", () => {
         [corner.position],
         true,
       )!;
-      expect(guidance.aim[1]).toBeCloseTo(0);
-      expect(guidance.aim[0]).toBeGreaterThan(100);
+      expect(guidance.route?.points).toEqual([
+        [100, 0],
+        [200, 0],
+        [200, 200],
+      ]);
+      expect(guidance.target.position).toEqual([200, 200]);
     });
 
     it("keeps the route between replans", () => {
@@ -341,7 +325,7 @@ describe("Navigator", () => {
           false,
         )!;
         expect(guidance.route).toBeUndefined();
-        expect(guidance.aim).toEqual([200, 200]);
+        expect(guidance.target.position).toEqual([200, 200]);
       });
 
       it("measures the straight line", () => {
