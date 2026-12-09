@@ -8,6 +8,7 @@ import {
 } from "@taxiworld/shared";
 import { el, setText } from "./dom.ts";
 import { videoIcon } from "./icons.ts";
+import { prefersReducedMotion, springAnimate } from "./spring.ts";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const WHEEL_SIZE = 240;
@@ -178,6 +179,11 @@ export function createWheelModal(options: WheelModalOptions): WheelModal {
     el("div", { class: "wheel-actions" }, freeBtn, adBtn, emptyNote, closeBtn),
   );
 
+  function closeDialog(): void {
+    if (typeof dialog.close === "function" && dialog.open) dialog.close();
+    dialog.removeAttribute("open");
+  }
+
   function renderButtons(): void {
     const { showFree, showAd, showEmpty } = wheelActionState(state, options.portalAds);
     freeBtn.hidden = !showFree;
@@ -214,10 +220,7 @@ export function createWheelModal(options: WheelModalOptions): WheelModal {
 
     const angle = wheelTargetAngle(outcome.sliceIndex, slices.length, turns);
     turns += 6;
-    const reduced =
-      options.reducedMotion ??
-      (typeof window !== "undefined" &&
-        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+    const reduced = options.reducedMotion ?? prefersReducedMotion();
     svg.style.transform = `rotate(${angle}deg)`;
 
     const finish = () => {
@@ -229,6 +232,16 @@ export function createWheelModal(options: WheelModalOptions): WheelModal {
         adSpinsLeft: outcome.adSpinsLeft,
       };
       setText(result, wheelRewardMessage(outcome.reward));
+      if (!reduced) {
+        springAnimate(
+          result,
+          (s) => ({
+            opacity: Math.min(1, s * 2.4),
+            transform: `scale(${(0.75 + s * 0.25).toFixed(3)})`,
+          }),
+          { duration: 340, stiffness: 360, damping: 14 },
+        );
+      }
       options.onReward(outcome);
       options.onStateChange?.(state);
       renderButtons();
@@ -244,7 +257,13 @@ export function createWheelModal(options: WheelModalOptions): WheelModal {
   freeBtn.addEventListener("click", () => void triggerSpin("free"));
   adBtn.addEventListener("click", () => void triggerSpin("ad"));
   closeBtn.addEventListener("click", () => {
-    if (!spinning) dialog.close?.();
+    if (!spinning) closeDialog();
+  });
+  dialog.addEventListener("cancel", (event) => {
+    if (spinning) event.preventDefault();
+  });
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog && !spinning) closeDialog();
   });
 
   renderButtons();
@@ -260,9 +279,21 @@ export function createWheelModal(options: WheelModalOptions): WheelModal {
       } else {
         dialog.setAttribute("open", "");
       }
+      if (!(options.reducedMotion ?? false)) {
+        springAnimate(
+          dialog,
+          (s) => ({
+            opacity: Math.min(1, s * 2.2),
+            transform: `scale(${(0.86 + s * 0.14).toFixed(3)})`,
+          }),
+          { duration: 360, stiffness: 320, damping: 16 },
+        );
+      }
+      const primary = !freeBtn.hidden ? freeBtn : !adBtn.hidden ? adBtn : closeBtn;
+      primary.focus?.();
     },
     close() {
-      dialog.close?.();
+      closeDialog();
     },
     dispose() {
       if (timer !== undefined) clearTimeout(timer);

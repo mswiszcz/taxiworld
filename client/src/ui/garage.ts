@@ -71,6 +71,7 @@ import {
 } from "./garageLabels.ts";
 import { garagePanels } from "./garagePanels.ts";
 import { safeInsets } from "./showroomLayout.ts";
+import { prefersReducedMotion, springAnimate } from "./spring.ts";
 import "./garage.css";
 
 export interface GarageOptions {
@@ -93,6 +94,8 @@ export interface GarageOptions {
   onAction: (action: ScreenAction) => void;
   onFocus: (focus: GarageFocus) => void;
   onSafeArea: (insets: SafeArea) => void;
+  personaDock?: HTMLElement;
+  onClosePersona?: () => void;
   portalAds?: boolean;
   onOpenWheel?: () => void;
   onClaimCoinBoost?: () => Promise<number | undefined>;
@@ -106,6 +109,7 @@ export interface Garage {
   setPerks(perks: { wheelFree?: boolean; coinBoostShifts?: number }): void;
   focus(): void;
   home(): void;
+  setPersonaOpen(open: boolean): void;
   starting(on: boolean): void;
   dispose(): void;
 }
@@ -121,7 +125,7 @@ const KEY_INTENTS: Record<string, Intent> = {
   E: "nextChip",
 };
 
-const HINTS: Record<"home" | "browse", [string, string][]> = {
+const HINTS: Record<"home" | "browse" | "persona", [string, string][]> = {
   home: [
     ["↑↓", "Menu"],
     ["Enter", "Select"],
@@ -132,6 +136,11 @@ const HINTS: Record<"home" | "browse", [string, string][]> = {
     ["Q E", "Slot"],
     ["Enter", "Buy / fit"],
     ["Esc", "Back"],
+  ],
+  persona: [
+    ["Drag", "Rotate"],
+    ["Scroll", "Zoom"],
+    ["Esc", "Close"],
   ],
 };
 
@@ -160,10 +169,6 @@ export function errorMessage(error: unknown): string {
   return error instanceof ApiError ? error.message : "Something went wrong. Please try again.";
 }
 
-function reducedMotion(): boolean {
-  return matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
 export function garage(options: GarageOptions): Garage {
   const { session, picker, body } = options;
   let token = session?.token;
@@ -172,6 +177,7 @@ export function garage(options: GarageOptions): Garage {
   let loaded = false;
   let busy = false;
   let launching = false;
+  let personaOpen = false;
   let menu: MenuState = homeState();
   let audio: GameAudio | undefined;
   let lastTryOn: string | undefined;
@@ -183,6 +189,8 @@ export function garage(options: GarageOptions): Garage {
   let measureFrame = 0;
   let stamp: { key: string; word: string } | undefined;
   let stampTimer = 0;
+  let lastLevel: MenuView["level"] | undefined;
+  let lastCardKey = "";
 
   const balance = el("p", { class: "garage-balance" });
   const balanceLive = el("span", { class: "sr-only", "aria-live": "polite" });
@@ -388,6 +396,7 @@ export function garage(options: GarageOptions): Garage {
     panels.element,
     homeCard,
     cta,
+    options.personaDock ?? null,
     el("div", { class: "showroom-foot" }, back, options.footer, hints),
   );
 
@@ -401,6 +410,7 @@ export function garage(options: GarageOptions): Garage {
     card,
     panels.element,
     homeCard,
+    options.personaDock ?? null,
     element.querySelector<HTMLElement>(".showroom-foot"),
   ].filter((region) => region !== null && region !== undefined);
 
@@ -449,7 +459,16 @@ export function garage(options: GarageOptions): Garage {
   function countTo(target: number): void {
     cancelAnimationFrame(balanceFrame);
     const from = shownBalance;
-    if (from === target || reducedMotion() || !loaded) {
+    if (from !== target && loaded && !prefersReducedMotion()) {
+      springAnimate(
+        balance,
+        (s) => ({
+          transform: `skewX(var(--slant)) scale(${(1 + (1 - Math.abs(1 - s)) * 0.16).toFixed(3)})`,
+        }),
+        { duration: 320, stiffness: 380, damping: 14 },
+      );
+    }
+    if (from === target || prefersReducedMotion() || !loaded) {
       shownBalance = target;
       return setText(balance, balanceText(target));
     }
@@ -463,6 +482,19 @@ export function garage(options: GarageOptions): Garage {
       else balance.classList.remove("is-counting");
     };
     balanceFrame = requestAnimationFrame(frame);
+  }
+
+  function setStatus(text: string): void {
+    setText(status, text);
+    if (text === "") return;
+    springAnimate(
+      status,
+      (s) => ({
+        opacity: Math.min(1, s * 2.4),
+        transform: `skewX(var(--slant)) translateY(${((1 - s) * 10).toFixed(1)}px) scale(${(0.9 + s * 0.1).toFixed(3)})`,
+      }),
+      { duration: 280, stiffness: 360, damping: 16 },
+    );
   }
 
   function showBalance(): void {
@@ -492,7 +524,7 @@ export function garage(options: GarageOptions): Garage {
       accept(await fetchShop(token));
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) token = undefined;
-      else setText(status, errorMessage(error));
+      else setStatus(errorMessage(error));
       onShop(null);
     }
     showBalance();
@@ -511,6 +543,11 @@ export function garage(options: GarageOptions): Garage {
     stamp = { key, word };
     void card.offsetWidth;
     card.classList.add("is-flash");
+    springAnimate(card, (s) => ({ transform: `scale(${(0.97 + s * 0.03).toFixed(3)})` }), {
+      duration: 300,
+      stiffness: 360,
+      damping: 14,
+    });
     stampTimer = window.setTimeout(() => {
       clearStamp();
       render();
@@ -534,15 +571,15 @@ export function garage(options: GarageOptions): Garage {
     const key = tileKey(menuView(context(), menu));
     setBusy(true);
     render();
-    setText(status, "Working…");
+    setStatus("Working…");
     try {
       accept(await request());
       after?.();
-      setText(status, done);
+      setStatus(done);
       play([cue]);
       stampResult(key, word);
     } catch (error) {
-      setText(status, errorMessage(error));
+      setStatus(errorMessage(error));
       play(["fail"]);
     } finally {
       setBusy(false);
@@ -615,12 +652,12 @@ export function garage(options: GarageOptions): Garage {
     const active = document.activeElement;
     const keep = isNavigation(active) || active === back || panels.element.contains(active);
     if (result.state.category !== menu.category || result.state.level !== menu.level) {
-      setText(status, "");
+      setStatus("");
     }
     menu = result.state;
     const early = result.action?.kind === "show" || result.action?.kind === "body";
     if (early) options.onAction(result.action!);
-    if (result.cues.includes("fail")) setText(status, action.textContent ?? "");
+    if (result.cues.includes("fail")) setStatus(action.textContent ?? "");
     const view = render();
     if (view.horn) audio?.sound.setHorn(view.horn);
     play(result.cues);
@@ -668,6 +705,7 @@ export function garage(options: GarageOptions): Garage {
     );
     const showBoostBadge = coinBoostShifts > 0;
     wheelBtn.hidden = !canWheel;
+    wheelBtn.classList.toggle("is-free", wheelFree);
     wheelBadge.hidden = !wheelFree;
     boostBtn.hidden = !showBoostBtn;
     boostBadge.hidden = !showBoostBadge;
@@ -888,7 +926,8 @@ export function garage(options: GarageOptions): Garage {
   }
 
   function renderHints(view: MenuView): void {
-    const set = HINTS[view.level === "home" ? "home" : "browse"];
+    const mode = personaOpen ? "persona" : view.level === "home" ? "home" : "browse";
+    const set = HINTS[mode];
     hints.replaceChildren(
       ...set.map(([key, label]) => el("span", {}, el("kbd", {}, key), ` ${label}`)),
     );
@@ -903,6 +942,56 @@ export function garage(options: GarageOptions): Garage {
     if (view.focus !== lastFocus) {
       lastFocus = view.focus;
       options.onFocus(view.focus);
+    }
+  }
+
+  function animateTransition(view: MenuView, shopping: boolean): void {
+    const slideX = (node: HTMLElement, fromX: number) =>
+      springAnimate(
+        node,
+        (s) => ({
+          opacity: Math.min(1, s * 2),
+          transform: `translateX(${((1 - s) * fromX).toFixed(1)}px)`,
+        }),
+        { duration: 300, stiffness: 320, damping: 20 },
+      );
+
+    if (view.level !== lastLevel) {
+      if (view.level === "home") {
+        slideX(homeMenu, -28);
+        slideX(homeCard, 28);
+      } else if (shopping) {
+        if (view.level === "rail" || view.level === "strip") slideX(rail, -28);
+        slideX(card, 28);
+        springAnimate(
+          strip,
+          (s) => ({
+            opacity: Math.min(1, s * 2),
+            transform: `translateY(${((1 - s) * 22).toFixed(1)}px)`,
+          }),
+          { duration: 300, stiffness: 320, damping: 20 },
+        );
+      } else if (view.level === "panel") {
+        slideX(panels.element, 28);
+      }
+      lastLevel = view.level;
+      lastCardKey = shopping ? tileKey(view) : "";
+      return;
+    }
+
+    if (shopping) {
+      const nextKey = tileKey(view);
+      if (nextKey !== lastCardKey) {
+        lastCardKey = nextKey;
+        springAnimate(
+          cardItem,
+          (s) => ({
+            opacity: Math.min(1, 0.4 + s * 0.6),
+            transform: `translateY(${((1 - s) * 6).toFixed(1)}px) scale(${(0.98 + s * 0.02).toFixed(3)})`,
+          }),
+          { duration: 240, stiffness: 360, damping: 18 },
+        );
+      }
     }
   }
 
@@ -921,6 +1010,7 @@ export function garage(options: GarageOptions): Garage {
     renderStrip(view);
     renderCard(view.level === "rail" ? menuView(ctx, { ...menu, level: "strip" }) : view);
     renderHints(view);
+    animateTransition(view, shopping);
     emit(view);
     scheduleMeasure();
     keepFocus(held, chipRow.children[heldChip] as HTMLElement | undefined, view);
@@ -952,6 +1042,13 @@ export function garage(options: GarageOptions): Garage {
   function onKey(event: KeyboardEvent): void {
     const target = event.target as HTMLElement;
     if (!element.isConnected || target.closest("dialog")) return;
+    if (personaOpen) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        options.onClosePersona?.();
+      }
+      return;
+    }
     const typing = target instanceof HTMLInputElement;
     if (event.key === "Escape") {
       event.preventDefault();
@@ -994,7 +1091,7 @@ export function garage(options: GarageOptions): Garage {
           coinBoostShifts = shifts;
           renderPerks();
         } else {
-          setText(status, "No ad available right now.");
+          setStatus("No ad available right now.");
         }
       })
       .finally(() => {
@@ -1009,7 +1106,10 @@ export function garage(options: GarageOptions): Garage {
       testDriveBtn.disabled = busy || launching;
     });
   });
-  back.addEventListener("click", () => apply("back"));
+  back.addEventListener("click", () => {
+    if (personaOpen) options.onClosePersona?.();
+    else apply("back");
+  });
   plateForm.addEventListener("submit", (event) => {
     event.preventDefault();
     if (!token) return;
@@ -1047,6 +1147,17 @@ export function garage(options: GarageOptions): Garage {
     home() {
       menu = { ...menu, level: "home", entry: "drive" };
       render();
+    },
+    setPersonaOpen(open) {
+      personaOpen = open;
+      if (open) element.dataset.persona = "open";
+      else delete element.dataset.persona;
+      renderHints(menuView(context(), menu));
+      measure();
+      scheduleMeasure();
+      if (!open) {
+        (homeButtons.get("persona") ?? navigationOwner(menuView(context(), menu))).focus();
+      }
     },
     starting(on) {
       launching = on;

@@ -2392,6 +2392,10 @@ h3 {
   z-index: 3;
 }
 
+dialog:not([open]) {
+  display: none;
+}
+
 .modal-card {
   display: flex;
   flex-direction: column;
@@ -2859,8 +2863,25 @@ h3 {
 }
 
 .wheel-modal {
+  background: linear-gradient(180deg, rgba(20, 24, 48, 0.98), rgba(11, 14, 30, 0.98));
+  border: 3px solid var(--outline);
+  border-radius: 16px;
+  box-shadow:
+    0 0 0 2px var(--taxi),
+    0 10px 0 2px var(--outline);
   max-width: 390px;
   text-align: center;
+}
+
+.wheel-modal[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wheel-modal::backdrop {
+  backdrop-filter: blur(4px);
+  background: rgba(10, 6, 30, 0.72);
 }
 
 .wheel-stage {
@@ -3835,6 +3856,10 @@ html.touch .menu-option span {
 }
 
 @media (max-height: 500px) {
+  dialog:not([open]) {
+    display: none;
+  }
+
   .modal-card {
     gap: 8px;
   }
