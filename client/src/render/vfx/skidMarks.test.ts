@@ -66,12 +66,18 @@ describe("SkidMarks submission", () => {
       skids.mark(0, 2, 0, 2);
       const position = skids.mesh.geometry.getAttribute("position").array;
       const index = skids.mesh.geometry.getIndex()!.array;
-      const vert = (i: number) => [position[i * 3]!, position[i * 3 + 1]!, position[i * 3 + 2]!];
+      const vert = (i: number): readonly [number, number, number] => [
+        position[i * 3]!,
+        position[i * 3 + 1]!,
+        position[i * 3 + 2]!,
+      ];
       const drawn = skids.mesh.geometry.drawRange.count;
       for (let t = 0; t < drawn; t += 3) {
-        const [a, b, c] = [index[t]!, index[t + 1]!, index[t + 2]!].map(vert);
-        const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-        const e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        const a = vert(index[t]!);
+        const b = vert(index[t + 1]!);
+        const c = vert(index[t + 2]!);
+        const e1: readonly [number, number, number] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        const e2: readonly [number, number, number] = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
         expect(e1[2] * e2[0] - e1[0] * e2[2]).toBeGreaterThan(0);
       }
     });
