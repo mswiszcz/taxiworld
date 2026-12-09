@@ -28,6 +28,7 @@ import { Stage } from "../render/stage.ts";
 import { loadPackAtlas } from "../render/packAtlas.ts";
 import { loadVehicleAtlas } from "../render/vehicleAtlas.ts";
 import { CabEffects } from "../render/vfx/cabEffects.ts";
+import { StreetParticles } from "../render/vfx/streetParticles.ts";
 import { Plates } from "../render/plates.ts";
 import { ComicWords } from "../render/vfx/comicWords.ts";
 import { waterSurface } from "../render/waterSurface.ts";
@@ -347,6 +348,7 @@ export class LevelScene {
   readonly camera: CameraDirector;
   readonly worldView: WorldView;
   readonly effects: CabEffects;
+  readonly streetParticles: StreetParticles;
   readonly waterSurface: (x: number, y: number) => number;
   readonly words: ComicWords;
   readonly plates: Plates;
@@ -446,13 +448,29 @@ export class LevelScene {
       this.reducedMotion,
       (x, y, z, out) => this.cityView.drawn.at(x, y, z, out),
     );
+    this.streetParticles = new StreetParticles({
+      city,
+      items: this.cityView.streetLife.items,
+      site: {
+        insideBuilding: (x, y) => world.insideBuilding(x, y),
+        isInWater: (x, y) => world.isInWater(x, y),
+        groundHeight: (x, y) => this.cityView.drawn.height(x, y),
+      },
+      quality: quality.name,
+      reducedMotion: this.reducedMotion,
+    });
     this.worldView.onCheer = (id, x, y, z, distance) =>
       this.effects.pops.offer(id, x, y, z, distance);
     this.words = new ComicWords(this.reducedMotion);
     this.plates = new Plates(this.reducedMotion);
     this.effects.director.measure(this.plates.root, "world plates");
     this.effects.director.measure(this.words.root, "words");
-    this.stage.scene.add(this.cityView.root, this.worldView.root, this.dynamic);
+    this.stage.scene.add(
+      this.cityView.root,
+      this.worldView.root,
+      this.streetParticles.root,
+      this.dynamic,
+    );
     this.stage.attachStaticShadow(
       this.cityView.staticShadow,
       () => this.cityView.bakeStaticShadows(this.stage.renderer, this.stage.scene),
@@ -494,6 +512,7 @@ export class LevelScene {
 
   expireEffects(): void {
     this.effects.expire();
+    this.streetParticles.reset();
     this.worldView.particles.expire();
     this.words.expire();
     this.plates.expire();
@@ -513,6 +532,7 @@ export class LevelScene {
     this.stage.afterRender = undefined;
     this.camera.dispose();
     this.effects.dispose();
+    this.streetParticles.dispose();
     this.words.dispose();
     this.plates.dispose();
     this.worldView.dispose();

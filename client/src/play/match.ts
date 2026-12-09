@@ -1604,6 +1604,13 @@ export class Match {
     this.showPickupRing(position, hailing);
     this.scene?.cityView.animate(this.time, stage.camera.position);
     this.fauna?.update(this.time, own, stage.camera.position, worldView.carThreats);
+    scene.streetParticles.update(
+      this.time,
+      dt,
+      own ?? { x: pose.x, y: pose.y, z: pose.z, vx: 0, vy: 0 },
+      worldView.carThreats,
+      stage.camera.position,
+    );
     scene.effects.watchRemotes(this.drawnRemotes(remotes.values(), scene), this.drawnHeight);
     scene.effects.bodyScale = bodyScale;
     scene.effects.update(drawnPose, fx, dt, stage.camera, stage.height);
