@@ -234,6 +234,7 @@ export interface BumpBody {
   source: number;
   own: boolean;
   traffic: boolean;
+  knocked?: boolean;
   x: number;
   y: number;
   z: number;
@@ -270,7 +271,7 @@ export class BumpWatch {
       const a = bodies[i]!;
       for (let j = i + 1; j < bodies.length; j++) {
         const b = bodies[j]!;
-        if (a.traffic && b.traffic) continue;
+        if (a.traffic && b.traffic && !a.knocked && !b.knocked) continue;
         if ((a.own && b.traffic) || (b.own && a.traffic)) continue;
         if (Math.abs(a.z - b.z) > BUMP_HEIGHT) continue;
         const contact = carContact(a, a.body, b, b.body, BUMP_SLACK);

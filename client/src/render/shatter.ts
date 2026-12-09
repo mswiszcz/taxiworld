@@ -323,6 +323,7 @@ export const AD_BREAK_RECIPES: Record<AdBreakKind, BreakRecipe> = {
 interface SmashableRecipe {
   count: number;
   height: number;
+  sound: CrunchKind;
   parts: readonly ChunkPart[];
 }
 
@@ -330,6 +331,7 @@ export const SMASHABLE_BREAKS: Record<SmashableKind, SmashableRecipe> = {
   stall: {
     count: 20,
     height: 2.4,
+    sound: "wood",
     parts: [
       { color: WOOD, share: 0.3, from: 0, to: 0.6, size: 0.3 },
       { color: WHITE, share: 0.2, from: 0.8, to: 1, size: 0.45, dims: SHARD },
@@ -342,6 +344,7 @@ export const SMASHABLE_BREAKS: Record<SmashableKind, SmashableRecipe> = {
   bin: {
     count: 10,
     height: 1,
+    sound: "metal",
     parts: [
       { color: CHROME, share: 0.5, from: 0, to: 1, size: 0.22 },
       { color: IRON, share: 0.3, from: 0, to: 0.4, size: 0.2 },
@@ -351,6 +354,7 @@ export const SMASHABLE_BREAKS: Record<SmashableKind, SmashableRecipe> = {
   bollard: {
     count: 6,
     height: 1,
+    sound: "metal",
     parts: [
       { color: CHROME, share: 0.4, from: 0.3, to: 1, size: 0.18 },
       { color: IRON, share: 0.4, from: 0, to: 0.6, size: 0.2 },
@@ -360,6 +364,7 @@ export const SMASHABLE_BREAKS: Record<SmashableKind, SmashableRecipe> = {
   cone: {
     count: 6,
     height: 0.7,
+    sound: "wood",
     parts: [
       { color: ORANGE, share: 0.6, from: 0, to: 1, size: 0.2 },
       { color: WHITE, share: 0.3, from: 0.4, to: 0.8, size: 0.15 },
@@ -369,6 +374,7 @@ export const SMASHABLE_BREAKS: Record<SmashableKind, SmashableRecipe> = {
   barrier: {
     count: 10,
     height: 1.1,
+    sound: "wood",
     parts: [
       { color: RED, share: 0.45, from: 0.4, to: 1, size: 0.35, dims: SHARD },
       { color: WHITE, share: 0.4, from: 0.4, to: 1, size: 0.35, dims: SHARD },

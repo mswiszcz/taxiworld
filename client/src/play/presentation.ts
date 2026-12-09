@@ -1,6 +1,5 @@
 import type { PerspectiveCamera } from "three";
 import { nameFromSeed, type PassengerKind, type Vec2 } from "@taxiworld/shared";
-import { music } from "../audio/musicPlayer.ts";
 import type { Cue, Sound } from "../audio/sound.ts";
 import {
   ceremonyFrame,
@@ -157,7 +156,6 @@ export class Presentation {
       return;
     }
     this.sound.cue("go");
-    music.sting("go");
     this.onGo();
   }
 

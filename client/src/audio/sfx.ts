@@ -65,20 +65,20 @@ export function clipGain(clip: SfxClip, level: number, trim: number): number {
 }
 
 export const SFX: Record<SfxId, readonly SfxClip[]> = {
-  doorOpen: clips(["door-open-1", -23.2], ["door-open-2", -23.2]),
-  doorClose: clips(["door-close-1", -19.3], ["door-close-2", -20.6]),
-  wall: clips(["impact-wall-1", -22.1], ["impact-wall-2", -28.1]),
-  bump: clips(["impact-bump-1", -27.9], ["impact-bump-2", -23.3], ["impact-bump-3", -16.9]),
-  splash: clips(["splash-1", -23.7], ["splash-2", -21.3]),
-  glass: clips(["crunch-glass-1", -20.2], ["crunch-glass-2", -16.4], ["crunch-glass-3", -23.4]),
-  wood: clips(["crunch-wood-1", -17.4], ["crunch-wood-2", -25.9]),
-  metal: clips(["crunch-metal-1", -17.2]),
-  coin: clips(["coin-1", -25.6], ["coin-2", -27.3], ["coin-3", -21.5]),
-  trailBonus: clips(["trail-bonus", -32.8]),
-  tick: clips(["tick", -24.7]),
-  click: clips(["click-1", -29.3], ["click-2", -24.1], ["click-3", -28.9]),
-  whoosh: clips(["whoosh-nitro-1", -20.4], ["whoosh-nitro-2", -18.8], ["whoosh-nitro-3", -17.2]),
-  horn: clips(["horn-1", -16.4]),
+  doorOpen: clips(["door-open-1", -13.4], ["door-open-2", -13.4]),
+  doorClose: clips(["door-close-1", -10.7], ["door-close-2", -10.8]),
+  wall: clips(["impact-wall-1", -13.5], ["impact-wall-2", -13.5]),
+  bump: clips(["impact-bump-1", -13.4], ["impact-bump-2", -13.4], ["impact-bump-3", -13.4]),
+  splash: clips(["splash-1", -13.6], ["splash-2", -13.5]),
+  glass: clips(["crunch-glass-1", -13.6], ["crunch-glass-2", -16.4], ["crunch-glass-3", -13.9]),
+  wood: clips(["crunch-wood-1", -13.7], ["crunch-wood-2", -13.2]),
+  metal: clips(["crunch-metal-1", -13.2]),
+  coin: clips(["coin-1", -13.4], ["coin-2", -13.7], ["coin-3", -13.3]),
+  trailBonus: clips(["trail-bonus", -14.6]),
+  tick: clips(["tick", -13.6]),
+  click: clips(["click-1", -14.9], ["click-2", -13.3], ["click-3", -14.4]),
+  whoosh: clips(["whoosh-nitro-1", -13.4], ["whoosh-nitro-2", -13.5], ["whoosh-nitro-3", -13.5]),
+  horn: clips(["horn-1", -16.8]),
 };
 
 export const ENGINE_LOOPS: readonly EngineLoop[] = [

@@ -16,6 +16,9 @@ FADE_IN = 0.005
 FADE_OUT_SHARE = 0.3
 FADE_OUT_MAX = 0.3
 MEASURE_PAD = 1.0
+MAX_CREST_DB = 12.0
+ACTIVE_GATE_DB = -24.0
+ACTIVE_FRAME_MS = 10
 LOOP_CROSSFADE = 0.1
 LOOP_PAD = 0.05
 LOOP_MAX_TRIM = 0.05
@@ -158,6 +161,25 @@ def apply_fades(samples: array.array) -> array.array:
     return out
 
 
+def effective_loudness_db(samples: array.array, rate: int = RATE) -> float:
+    """Measure gated active RMS loudness, clamped against peak crest for short transients."""
+    if not samples:
+        return -120.0
+    peak = max(abs(x) for x in samples)
+    if peak <= 0:
+        return -120.0
+    frame = max(1, round(rate * ACTIVE_FRAME_MS / 1000))
+    energies = [
+        sum(x * x for x in samples[i:i + frame]) / len(samples[i:i + frame])
+        for i in range(0, len(samples), frame)
+    ]
+    gate = max(energies) * (10 ** (ACTIVE_GATE_DB / 10))
+    active = [energy for energy in energies if energy >= gate]
+    active_rms_db = 10 * math.log10(sum(active) / len(active))
+    peak_db = 20 * math.log10(peak)
+    return max(active_rms_db, peak_db - MAX_CREST_DB)
+
+
 def correlation(left, right) -> float:
     dot = sum(x * y for x, y in zip(left, right))
     norm = math.sqrt(sum(x * x for x in left) * sum(y * y for y in right))
@@ -230,6 +252,10 @@ def main(argv: list[str]) -> int:
                              f" loopEnd={prepared.loop_end / RATE:.3f} match={prepared.match:.3f}")
                     if prepared.match < LOOP_MIN_MATCH:
                         line += " WEAK MATCH"
+                else:
+                    scale = 10 ** (gain / 20)
+                    effective = effective_loudness_db(array.array("f", (x * scale for x in prepared)), RATE)
+                    line += f" level={effective:.1f}"
                 print(line)
     except RuntimeError as error:
         print(f"error: {error}", file=sys.stderr)

@@ -11,12 +11,14 @@ import {
   type SmashableKind,
 } from "@taxiworld/shared";
 import type { CrunchKind, Sound } from "../audio/sound.ts";
+import { distanceCue } from "../audio/spatial.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { ChunkPool } from "../render/chunks.ts";
 import type { Smasher } from "../render/propHits.ts";
 import {
   AD_BREAK_RECIPES,
   BREAK_RECIPES,
+  SMASHABLE_BREAKS,
   ShatterClock,
   shatterAdChunks,
   shatterChunks,
@@ -27,8 +29,9 @@ import { isSolid } from "../render/vegetation.ts";
 import type { CabEffects } from "../render/vfx/cabEffects.ts";
 import { propHitKind, type BumpBody, type ComicWords } from "../render/vfx/comicWords.ts";
 
-const HEARD_WITHIN = 60;
-const DISTANT_LEVEL = 0.35;
+const DISTANT_CRUNCH_RANGE = 50;
+const DISTANT_CRUNCH_MAX = 0.45;
+const CRUNCH_COOLDOWN = 0.08;
 const SMASH_SHAKE = 0.3;
 const TRAFFIC_SPEED = 11;
 const AD_CULPRIT_RANGE = 8;
@@ -51,6 +54,7 @@ export function smashersFrom(
   remotes: Iterable<MovingCab>,
   traffic: ReadonlyMap<number, Pose>,
   groundAt: (x: number, y: number) => number,
+  knocked?: { has(id: number): boolean },
 ): SmashingCab[] {
   const cab = (moving: MovingCab, isOwn: boolean): SmashingCab => ({
     ...moving,
@@ -75,6 +79,7 @@ export function smashersFrom(
       body: trafficBodies(id).heavy,
       own: false,
       traffic: true,
+      knocked: knocked?.has(id) ?? false,
     });
   }
   return smashers;
@@ -95,6 +100,7 @@ export interface StreetSmashDeps {
 export class StreetSmash {
   readonly shards: ChunkPool;
   private readonly clock = new ShatterClock();
+  private readonly lastCrunch = new Map<CrunchKind, number>();
   private readonly bases: number[];
   private readonly random: () => number;
 
@@ -131,6 +137,7 @@ export class StreetSmash {
       this.deps.streetLife.setGrowth(index, 1);
       this.deps.streetLife.setBroken(index, false);
     }
+    this.lastCrunch.clear();
     this.deps.chunks.expire();
     this.shards.expire();
   }
@@ -166,7 +173,7 @@ export class StreetSmash {
       const legY = y - sin * setback + cos * along;
       effects?.debrisPuff(legX, groundAt(legX, legY) + 0.4, -legY, culprit);
     }
-    this.crunch(AD_BREAK_RECIPES[slot.kind].sound, culprit, x, y, listener);
+    this.crunch(AD_BREAK_RECIPES[slot.kind].sound, culprit, x, y, listener, time);
     if (!culprit) return;
     const seed = adSlotProp(slot.id);
     this.deps.words.hit(
@@ -188,13 +195,20 @@ export class StreetSmash {
     this.deps.effects()?.debrisPuff(x, base + 0.4, -y, cab);
     const kind = propHitKind(item.kind);
     words.hit({ kind, seed: index, source: cab.source, own: cab.own, x, y, z: base }, time);
-    this.crunch(BREAK_RECIPES[item.kind].sound, cab, x, y, listener);
+    this.crunch(BREAK_RECIPES[item.kind].sound, cab, x, y, listener, time);
   }
 
-  shatterSmashable(kind: SmashableKind, at: Vector3, culprit: SmashingCab | undefined): void {
+  shatterSmashable(
+    kind: SmashableKind,
+    at: Vector3,
+    culprit: SmashingCab | undefined,
+    listener?: Vector3,
+    time = 0,
+  ): void {
     const impact = { x: at.x, y: -at.z, base: at.y, culprit };
     const chunks = shatterSmashableChunks(kind, impact, this.deps.vfx, this.random);
     this.deps.chunks.emit(chunks, at.y);
+    if (listener) this.crunch(SMASHABLE_BREAKS[kind].sound, culprit, at.x, -at.z, listener, time);
   }
 
   private crunch(
@@ -203,15 +217,18 @@ export class StreetSmash {
     x: number,
     y: number,
     listener: Vector3,
+    time: number,
   ): void {
+    if (cab?.own) this.deps.shake(SMASH_SHAKE);
+    const previous = this.lastCrunch.get(sound) ?? -Infinity;
+    if (time - previous < CRUNCH_COOLDOWN) return;
+    this.lastCrunch.set(sound, time);
     if (cab?.own) {
       this.deps.sound.crunch(sound, 1);
-      this.deps.shake(SMASH_SHAKE);
       return;
     }
-    if (Math.hypot(listener.x - x, listener.z + y) < HEARD_WITHIN) {
-      this.deps.sound.crunch(sound, DISTANT_LEVEL);
-    }
+    const spatial = distanceCue(Math.hypot(listener.x - x, listener.z + y), DISTANT_CRUNCH_RANGE);
+    if (spatial) this.deps.sound.crunch(sound, DISTANT_CRUNCH_MAX, spatial);
   }
 }
 

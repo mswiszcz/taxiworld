@@ -5,9 +5,10 @@ import {
   type MusicScene,
   nextSong,
   OPEN_CUTOFF,
-  PANIC_ENTER_SECONDS,
-  PANIC_EXIT_SECONDS,
-  panicState,
+  RUSH_FULL_SECONDS,
+  RUSH_MAX_RATE,
+  RUSH_START_SECONDS,
+  rushAmount,
   songRole,
 } from "./musicDirector.ts";
 
@@ -88,42 +89,24 @@ describe("nextSong", () => {
   });
 });
 
-describe("panicState", () => {
-  describe("when no time is left on the clock", () => {
-    it("is not panic when the clock is undefined", () => {
-      expect(panicState(false, undefined)).toBe(false);
-      expect(panicState(true, undefined)).toBe(false);
-    });
-
-    it("keeps the prior state at zero", () => {
-      expect(panicState(false, 0)).toBe(false);
-      expect(panicState(true, 0)).toBe(true);
-      expect(panicState(true, -1)).toBe(true);
-    });
+describe("rushAmount", () => {
+  it("is zero when inactive or missing timeLeft", () => {
+    expect(rushAmount(5, false)).toBe(0);
+    expect(rushAmount(undefined, true)).toBe(0);
+    expect(rushAmount(NaN, true)).toBe(0);
   });
 
-  describe("when entering panic from calm", () => {
-    it("enters at the enter threshold", () => {
-      expect(panicState(false, PANIC_ENTER_SECONDS)).toBe(true);
-    });
-
-    it("stays calm just above the enter threshold", () => {
-      expect(panicState(false, 10.01)).toBe(false);
-    });
+  it("ramps linearly from 0 at start threshold to 1 at full threshold", () => {
+    expect(rushAmount(RUSH_START_SECONDS, true)).toBe(0);
+    expect(rushAmount(RUSH_START_SECONDS + 1, true)).toBe(0);
+    expect(rushAmount((RUSH_START_SECONDS + RUSH_FULL_SECONDS) / 2, true)).toBeCloseTo(0.5);
+    expect(rushAmount(RUSH_FULL_SECONDS, true)).toBe(1);
+    expect(rushAmount(0, true)).toBe(1);
   });
 
-  describe("when already in panic", () => {
-    it("stays in panic at 12 seconds", () => {
-      expect(panicState(true, 12)).toBe(true);
-    });
-
-    it("stays in panic at the exit threshold", () => {
-      expect(panicState(true, PANIC_EXIT_SECONDS)).toBe(true);
-    });
-
-    it("leaves panic just above the exit threshold", () => {
-      expect(panicState(true, 15.01)).toBe(false);
-    });
+  it("caps RUSH_MAX_RATE to a subtle arcade speed-up", () => {
+    expect(RUSH_MAX_RATE).toBeGreaterThan(1);
+    expect(RUSH_MAX_RATE).toBeLessThanOrEqual(1.1);
   });
 });
 
@@ -161,6 +144,12 @@ describe("MixEnvelope", () => {
     it("lifts the gain", () => {
       const boost = { ...cruising, boosting: true };
       expect(new MixEnvelope().update(0.016, boost, false).gain).toBeCloseTo(1.19);
+    });
+  });
+
+  describe("when rushing", () => {
+    it("lifts the gain smoothly with rush amount", () => {
+      expect(new MixEnvelope().update(0.016, cruising, false, 1).gain).toBeCloseTo(1.12);
     });
   });
 

@@ -228,6 +228,34 @@ describe("StreetSmash.shatterSmashable", () => {
     smash.shatterSmashable("bin", new Vector3(0, 2, -4.5), undefined);
     expect(emit).toHaveBeenCalledWith(expect.any(Array), 2);
   });
+
+  it("plays crunch audio when a listener is given", () => {
+    const { smash, crunch } = smashRig();
+    smash.shatterSmashable("bin", new Vector3(0, 2, -4.5), cabAt(-1), listener, 1);
+    expect(crunch).toHaveBeenCalledWith("metal", 1);
+  });
+
+  it("throttles back-to-back crunches of the same material", () => {
+    const { smash, crunch } = smashRig();
+    smash.shatterSmashable("bin", new Vector3(0, 2, -4.5), cabAt(-1), listener, 1);
+    smash.shatterSmashable("bollard", new Vector3(2, 2, -4.5), cabAt(-1), listener, 1.02);
+    expect(crunch).toHaveBeenCalledTimes(1);
+    smash.shatterSmashable("bollard", new Vector3(2, 2, -4.5), cabAt(-1), listener, 1.1);
+    expect(crunch).toHaveBeenCalledTimes(2);
+  });
+
+  it("attenuates distant crunches smoothly with distance", () => {
+    const { smash, crunch } = smashRig();
+    const distant = cabAt(-1, false);
+    smash.shatterSmashable("bin", new Vector3(29, 2, 0), distant, listener, 1);
+    expect(crunch).toHaveBeenCalledWith(
+      "metal",
+      expect.any(Number),
+      expect.objectContaining({ gain: 0.25 }),
+    );
+    smash.shatterSmashable("bin", new Vector3(55, 2, 0), distant, listener, 2);
+    expect(crunch).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("StreetSmash.reset", () => {

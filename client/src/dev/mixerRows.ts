@@ -68,9 +68,6 @@ const MUSIC_LABELS: Record<MusicId, string> = {
   "theme-a": "Song: theme A",
   "theme-b": "Song: theme B",
   garage: "Song: garage",
-  panic: "Panic loop",
-  go: "Sting: go",
-  panicEnter: "Sting: panic enter",
   timeUp: "Sting: time up",
   goodResult: "Sting: good result",
   badResult: "Sting: bad result",
@@ -78,8 +75,6 @@ const MUSIC_LABELS: Record<MusicId, string> = {
 };
 
 const STING_IDS: readonly string[] = [
-  "go",
-  "panicEnter",
   "timeUp",
   "goodResult",
   "badResult",

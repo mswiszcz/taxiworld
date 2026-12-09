@@ -36,6 +36,10 @@ class FakeFilter extends FakeNode {
   Q = new FakeParam();
 }
 
+class FakePanner extends FakeNode {
+  pan = new FakeParam();
+}
+
 class FakeOscillator extends FakeNode {
   type = "";
   frequency = new FakeParam();
@@ -71,11 +75,20 @@ class FakeContext {
   state = "running";
   oscillators: FakeOscillator[] = [];
   sources: FakeSource[] = [];
+  filters: FakeFilter[] = [];
+  panners: FakePanner[] = [];
   createGain(): FakeGain {
     return new FakeGain();
   }
   createBiquadFilter(): FakeFilter {
-    return new FakeFilter();
+    const filter = new FakeFilter();
+    this.filters.push(filter);
+    return filter;
+  }
+  createStereoPanner(): FakePanner {
+    const panner = new FakePanner();
+    this.panners.push(panner);
+    return panner;
   }
   createOscillator(): FakeOscillator {
     const oscillator = new FakeOscillator();
@@ -252,6 +265,22 @@ describe("Sound", () => {
       expect(loops[0]!.playbackRate.value).toBeGreaterThan(slow);
       expect(loops[0]!.loopStart).toBe(ENGINE_LOOPS[0]!.loopStart);
       expect(loops[0]!.loopEnd).toBe(ENGINE_LOOPS[0]!.loopEnd);
+    });
+
+    it("applies distance gain, cutoff, and stereo pan to spatial impacts", async () => {
+      const { context, sound } = setup();
+      await flush();
+      sound.impact("bump", 1);
+      const localGain = outputGain(context.sources.at(-1)!);
+      sound.impact("bump", 1, { gain: 0.4, pan: -0.5, cutoff: 3200 });
+      const source = context.sources.at(-1)!;
+      const filter = source.outputs[0] as FakeFilter;
+      const panner = filter.outputs[0] as FakePanner;
+      const gain = panner.outputs[0] as FakeGain;
+      expect(filter.type).toBe("lowpass");
+      expect(filter.frequency.value).toBe(3200);
+      expect(panner.pan.value).toBe(-0.5);
+      expect(gain.gain.value).toBeCloseTo(localGain * 0.4);
     });
   });
 

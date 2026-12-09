@@ -47,6 +47,7 @@ import {
 import { audioEngine } from "../audio/audioEngine.ts";
 import { PANIC_ENTER_SECONDS, type MusicScene } from "../audio/musicDirector.ts";
 import { music } from "../audio/musicPlayer.ts";
+import { spatialCue } from "../audio/spatial.ts";
 import { boardRows, type BoardRow } from "../game/board.ts";
 import { cityEventsLine } from "../game/cityEventsLine.ts";
 import type { CabLook } from "../game/cabLook.ts";
@@ -126,6 +127,7 @@ import { TouchControls } from "../ui/touchControls.ts";
 import { Boarding } from "./boarding.ts";
 import { hailTarget } from "./chatter.ts";
 import { CabFeel, type BoostCues } from "./cabFeel.ts";
+import { impactStrength } from "./impact.ts";
 import { CoinRun } from "./coinRun.ts";
 import { GameAudio } from "./gameAudio.ts";
 import {
@@ -156,6 +158,9 @@ const TOP_SPEED_FACTOR = 1.25;
 const BUZZ_SHORT = 25;
 const BUZZ_LONG = 60;
 const GOOD_GRADES: ReadonlySet<LicenceGrade> = new Set(["S", "A", "B"]);
+const REMOTE_BUMP_RANGE = 50;
+const REMOTE_BUMP_GAIN = 0.75;
+const REMOTE_BUMP_COOLDOWN = 0.15;
 
 export interface MatchCallbacks {
   exit: () => void;
@@ -268,6 +273,8 @@ export class Match {
   private resultsDue = false;
   private musicScene: MusicScene = "silent";
   private partyClockLow = false;
+  private lastRemoteBump = -Infinity;
+  private lastLowSecond: number | undefined;
 
   constructor(
     private readonly container: HTMLElement,
@@ -1071,6 +1078,7 @@ export class Match {
     )
       return;
     this.releaseShiftShot();
+    this.lastLowSecond = undefined;
     this.shiftFresh = 0;
     this.shiftGold = 0;
     this.shiftCoins = 0;
@@ -1353,6 +1361,7 @@ export class Match {
       remotes.values(),
       traffic,
       this.groundHeight2d,
+      this.predictor?.knockedCars,
     );
     this.scene?.words.focus(pose.x, pose.y);
     this.props?.sync(smashers, this.time, stage.camera.position);
@@ -1484,7 +1493,22 @@ export class Match {
       airborne: state?.airborne ?? false,
       boosting: state?.boosting ?? false,
     });
-    music.setTimeLeft(this.musicTimeLeft(self));
+    const timeLeft = this.musicTimeLeft(self);
+    music.setTimeLeft(timeLeft);
+    if (
+      self?.onShift &&
+      timeLeft !== undefined &&
+      timeLeft > 0 &&
+      timeLeft <= PANIC_ENTER_SECONDS
+    ) {
+      const second = Math.ceil(timeLeft);
+      if (this.lastLowSecond === undefined || second < this.lastLowSecond) {
+        this.lastLowSecond = second;
+        this.audio.sound.cue("tick");
+      }
+    } else {
+      this.lastLowSecond = undefined;
+    }
     this.updateHud(hud, dt, speed, destination?.landmark, self, fogged, cues, waiting.length);
     if (this.time - this.lastMinimapAt >= 1 / 30 || minimap.mode !== this.lastMinimapMode) {
       this.lastMinimapAt = this.time;
@@ -1514,7 +1538,24 @@ export class Match {
     for (const bump of this.bumps.update(smashers, this.bumpHits)) {
       this.scene?.words.hit({ ...bump, kind: "bump" }, this.time);
       if (bump.own) this.feel?.bump(bump, own, this.time);
+      else this.remoteBump(bump, own);
     }
+  }
+
+  private remoteBump(bump: Bump, own: Pose): void {
+    const spatial = spatialCue(
+      bump.x - own.x,
+      bump.y - own.y,
+      Math.cos(own.heading),
+      Math.sin(own.heading),
+      REMOTE_BUMP_RANGE,
+    );
+    if (!spatial) return;
+    this.scene?.effects.clash(bump, bump.closing);
+    if (this.time - this.lastRemoteBump < REMOTE_BUMP_COOLDOWN) return;
+    this.lastRemoteBump = this.time;
+    const strength = impactStrength("bump", bump.closing) * REMOTE_BUMP_GAIN;
+    this.audio.sound.impact("bump", strength, spatial);
   }
 
   private showTrafficHit(bump: Bump, own: Pick<Pose, "x" | "y">): void {

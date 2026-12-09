@@ -494,7 +494,6 @@ export class SchoolRun {
     if (value === null) return;
     this.audio.sound.cue(value === 0 ? "go" : "beep");
     if (value !== 0) return;
-    music.sting("go");
     music.setScene("school");
   }
 

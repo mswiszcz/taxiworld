@@ -74,5 +74,19 @@ class ApplyFades(unittest.TestCase):
         self.assertEqual((faded[0], faded[-1], faded[RATE // 2]), (0.0, 0.0, 1.0))
 
 
+class EffectiveLoudness(unittest.TestCase):
+    def test_clamps_short_transient_crest(self):
+        impulse = array.array("f", [0.8] + [0.0] * RATE)
+        self.assertAlmostEqual(
+            cut_sfx.effective_loudness_db(impulse, RATE),
+            20 * math.log10(0.8) - cut_sfx.MAX_CREST_DB,
+            places=2,
+        )
+
+    def test_reports_active_rms_for_sustained_tone(self):
+        sustained = tone(220, 0.5)
+        self.assertAlmostEqual(cut_sfx.effective_loudness_db(sustained, RATE), -3.01, places=1)
+
+
 if __name__ == "__main__":
     unittest.main()

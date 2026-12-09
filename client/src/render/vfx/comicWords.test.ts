@@ -218,6 +218,15 @@ describe("BumpWatch", () => {
     expect(watch.update(cars, out)).toHaveLength(0);
   });
 
+  it("reports knocked traffic hitting another traffic car", () => {
+    const { watch, own, other, out } = head();
+    const cars = [
+      { ...own, own: false, traffic: true, knocked: true },
+      { ...other, traffic: true },
+    ];
+    expect(watch.update(cars, out)).toHaveLength(1);
+  });
+
   it("credits the cab, not the traffic", () => {
     const { watch, own, other, out } = head();
     const [bump] = watch.update([{ ...own, own: false, traffic: true, source: -5 }, other], out);

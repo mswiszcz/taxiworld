@@ -35,25 +35,25 @@ Listening reference, for direction only and never named in a prompt: Arctic Monk
 
 ## Tempos
 
-| Track            | Tempo         | Notes                              |
-| ---------------- | ------------- | ---------------------------------- |
-| Gameplay theme A | 172 BPM       | 176 felt fast, 168 felt slow       |
-| Gameplay theme B | about 158 BPM |                                    |
-| Garage (menu)    | 112 BPM       |                                    |
-| Panic loop       | about 161 BPM | Script estimate 161.5 BPM, 15 bars |
+| Track            | Tempo         | Notes                        |
+| ---------------- | ------------- | ---------------------------- |
+| Gameplay theme A | 172 BPM       | 176 felt fast, 168 felt slow |
+| Gameplay theme B | about 158 BPM |                              |
+| Garage (menu)    | 112 BPM       |                              |
+
+## Rush (last seconds)
+
+Instead of cutting to a separate panic song, the active shift song ramps its `playbackRate` smoothly from `1.00` to `1.07` (`preservesPitch = false`) between `15 s` and `5 s` left on the shift clock, paired with a +12 % mix lift and a `tick` meter cue each second from `10 s` down. A Speedy drop-off that pushes the clock back above `15 s` smoothly eases the speed back down. Shift songs start immediately on `GO!` without a separate intro sting.
 
 ## Cut table
 
-`tools/music/cut_music.py` holds the cut table (`CUTS`). Each clip is cut from its source take, levelled to -16 LUFS integrated, and encoded as MP3 at 128 kbps, 44.1 kHz, stereo. Stings get a 0.03 s fade-in and a 0.25 s fade-out. The panic loop's start and end are estimated by the script and copied into `client/src/audio/tracks.ts`.
+`tools/music/cut_music.py` holds the cut table (`CUTS`). Each clip is cut from its source take, levelled per cut to -16 LUFS integrated (capped at -1 dBTP), and encoded as MP3 at 128 kbps, 44.1 kHz, stereo. Song intros are trimmed right up to their first beat so `GO!` launches immediately without dead air. Stings get a 0.03 s fade-in and a 0.25 s fade-out.
 
 | Clip              | Source take                                  | From (s) | To (s) |
 | ----------------- | -------------------------------------------- | -------- | ------ |
-| `theme-a.mp3`     | British Garage-Rock Instrumental-172.mp3     | 0        | end    |
-| `theme-b.mp3`     | B-British Indie Garage Rock Instrumental.mp3 | 0        | end    |
-| `garage.mp3`      | GARAGE-British Indie Rock Style Guide.mp3    | 0        | end    |
-| `panic.mp3`       | Urgent British Garage-Rock Instrumental.mp3  | 90.0     | 114.0  |
-| `go.mp3`          | Urgent British Garage-Rock Instrumental.mp3  | 0        | 4.0    |
-| `panic-enter.mp3` | Urgent British Garage-Rock Instrumental.mp3  | 137.2    | 140.2  |
+| `theme-a.mp3`     | British Garage-Rock Instrumental-172.mp3     | 0.13     | end    |
+| `theme-b.mp3`     | B-British Indie Garage Rock Instrumental.mp3 | 0.88     | end    |
+| `garage.mp3`      | GARAGE-British Indie Rock Style Guide.mp3    | 0.03     | end    |
 | `time-up.mp3`     | British Garage-Rock Instrumental-172.mp3     | 62.4     | 65.4   |
 | `good-result.mp3` | British Garage-Rock Instrumental-172.mp3     | 31.1     | 34.1   |
 | `bad-result.mp3`  | B-British Indie Garage Rock Instrumental.mp3 | 143.7    | end    |
@@ -64,9 +64,9 @@ Source takes live in the untracked repo-root `music/` folder. Only the encoded c
 ## Adding a track
 
 1. Generate with the style block and the negative prompt. Keep the source take in `music/`.
-2. Add a row to `CUTS` in `tools/music/cut_music.py`, then run `python3 tools/music/cut_music.py music client/src/audio/music`. The script needs `ffmpeg` and prints each clip's length and size, and the panic loop estimate.
+2. Add a row to `CUTS` in `tools/music/cut_music.py`, then run `python3 tools/music/cut_music.py music client/src/audio/music`. The script needs `ffmpeg` and prints each clip's length, size, and applied gain.
 3. Add one entry to `MUSIC` in `client/src/audio/tracks.ts`.
 
 ## Open
 
-- The panic loop points and the sting cuts are first estimates. They still need checking by ear in the game.
+- The sting cuts are first estimates. They still need checking by ear in the game.

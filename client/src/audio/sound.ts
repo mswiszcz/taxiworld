@@ -5,6 +5,7 @@ import { bark } from "./bark.ts";
 import { dbToGain, mixStore, type MixStore } from "./mix.ts";
 import type { SoundId } from "./mixFile.ts";
 import { clipGain, ENGINE_LOOPS, SFX, sfxBank, type SfxBank, type SfxId } from "./sfx.ts";
+import type { SpatialCue } from "./spatial.ts";
 
 const ENGINE_GAIN = 0.055;
 const SCREECH_GAIN = 0.07;
@@ -323,11 +324,12 @@ export class Sound {
     this.engine.duckMusic(0.6);
   }
 
-  crunch(kind: CrunchKind, level: number): void {
+  crunch(kind: CrunchKind, level: number, spatial?: SpatialCue): void {
     const context = this.buses?.context;
-    if (!context || this.clip(kind, level, 1 + (Math.random() - 0.5) * CRUNCH_PITCH_SPREAD)) return;
+    const rate = 1 + (Math.random() - 0.5) * CRUNCH_PITCH_SPREAD;
+    if (!context || this.clip(kind, level, rate, spatial)) return;
     const now = context.currentTime;
-    const out = this.out(kind);
+    const out = this.out(kind, spatial);
     const body = this.tone("triangle", kind === "wood" ? 140 : 220, now, 0.18, 0.3 * level, out);
     body.frequency.exponentialRampToValueAtTime(55, now + 0.15);
     this.burst(now, 0.22, 0.4 * level, "bandpass", kind === "wood" ? 900 : 1600, out);
@@ -344,15 +346,15 @@ export class Sound {
     if (kind === "metal") this.tone("square", 620, now, 0.2, 0.05 * level, out);
   }
 
-  impact(kind: ImpactKind, strength: number): void {
+  impact(kind: ImpactKind, strength: number, spatial?: SpatialCue): void {
     const context = this.buses?.context;
     if (!context || !(strength > 0)) return;
     const now = context.currentTime;
     const level = Math.min(1, strength);
     const pitch = 1 + (Math.random() - 0.5) * IMPACT_PITCH_SPREAD;
-    if (kind !== "spin" && this.clip(kind, level, pitch)) return;
+    if (kind !== "spin" && this.clip(kind, level, pitch, spatial)) return;
     const bright = (IMPACT_DULLEST + (1 - IMPACT_DULLEST) * level) * pitch;
-    const out = this.out(kind);
+    const out = this.out(kind, spatial);
     switch (kind) {
       case "wall": {
         const body = this.tone("sine", 95 * pitch, now, 0.22, 0.4 * level, out);
@@ -489,7 +491,7 @@ export class Sound {
     this.engineLoops = undefined;
   }
 
-  private clip(id: SfxId, level = 1, rate = 1): number | undefined {
+  private clip(id: SfxId, level = 1, rate = 1, spatial?: SpatialCue): number | undefined {
     const buses = this.buses;
     const picked = buses && this.bank.pick(SFX[id]);
     if (!buses || !picked) return undefined;
@@ -498,10 +500,18 @@ export class Sound {
     source.buffer = picked.buffer;
     source.playbackRate.value = rate;
     const gain = context.createGain();
-    gain.gain.value = clipGain(picked.clip, this.mix.levels.sfx[id], this.trim) * level;
-    source.connect(gain).connect(sfx);
+    gain.gain.value =
+      clipGain(picked.clip, this.mix.levels.sfx[id], this.trim) * level * (spatial?.gain ?? 1);
+    const head = spatial ? this.spatialize(context, gain, spatial) : undefined;
+    if (head) {
+      source.connect(head.input);
+      gain.connect(sfx);
+    } else {
+      source.connect(gain).connect(sfx);
+    }
     source.onended = () => {
       source.disconnect();
+      head?.nodes.forEach((node) => node.disconnect());
       gain.disconnect();
     };
     source.start();
@@ -626,12 +636,30 @@ export class Sound {
     return dbToGain(this.mix.levels.sfx[id] - (FALLBACK_LEVEL[id] ?? 0));
   }
 
-  private out(id: SoundId): GainNode {
+  private spatialize(
+    context: AudioContext,
+    gain: GainNode,
+    spatial: SpatialCue,
+  ): { input: AudioNode; nodes: AudioNode[] } {
+    const filter = context.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = spatial.cutoff;
+    if (typeof context.createStereoPanner === "function") {
+      const panner = context.createStereoPanner();
+      panner.pan.value = spatial.pan;
+      filter.connect(panner).connect(gain);
+      return { input: filter, nodes: [filter, panner] };
+    }
+    filter.connect(gain);
+    return { input: filter, nodes: [filter] };
+  }
+
+  private out(id: SoundId, spatial?: SpatialCue): AudioNode {
     const { context, sfx } = this.buses!;
     const gain = context.createGain();
-    gain.gain.value = this.synthGain(id);
+    gain.gain.value = this.synthGain(id) * (spatial?.gain ?? 1);
     gain.connect(sfx);
-    return gain;
+    return spatial ? this.spatialize(context, gain, spatial).input : gain;
   }
 }
 

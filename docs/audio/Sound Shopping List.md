@@ -143,26 +143,29 @@ Still synthesised: drift screech, landing `thud`, `impact` `spin`, the `kaching`
 
 Not used yet: `horn-2`, `horn-3` (no horn variant maps to them), `engine-cv-low`, `engine-cv-high` (Crown Victoria loops; the engine uses the Cruze set only).
 
-Per-clip gain is `10^((level + trim − clip LUFS) / 20)`. `level` is the event's entry in `mix.json` (`sfx`), `trim` is `clips.trim` = −10 dB on every clip: in game the levels below played far too loud (2026-12-08). The level per event is an estimate of the synth sound it replaces, not a measurement. Seed values in `mix.json`:
+Per-clip gain is `10^((level + trim − clip LUFS) / 20)`. `level` is the event's entry in `mix.json` (`sfx`), `trim` is `clips.trim` = `0 dB` (crest-clamped active levels in `sfx.ts` make the old `-10 dB` global trim unnecessary). Seed values in `mix.json`:
 
-| Level (LUFS) | Events                           |
-| ------------ | -------------------------------- |
-| -16          | `wall`, `glass`, `wood`, `metal` |
-| -18          | `bump`, `splash`                 |
-| -20          | `horn`, `doorClose`              |
-| -22          | `doorOpen`, `trailBonus`         |
-| -24          | `coin`, `whoosh`                 |
-| -26          | `click`                          |
-| -28          | `tick`, engine loops             |
+| Level (dB) | Events                  |
+| ---------- | ----------------------- |
+| -18        | `doorClose`             |
+| -20        | `coin`, `trailBonus`    |
+| -21        | `doorOpen`              |
+| -22        | `splash`                |
+| -23        | `wall`, `whoosh`        |
+| -24        | `bump`, `horn`          |
+| -25        | `glass`, `wood`, `tick` |
+| -26        | `metal`                 |
+| -28        | `click`                 |
+| -31        | `engine`                |
 
-Impacts and crunches also scale by their strength, as the synth did. Each crunch plays at a random pitch within ±15 %, so a single clip does not repeat audibly. Balance by ear in the dev mixer, or edit `mix.json` directly. A synth fallback of a recorded event moves with its level: it plays at its built-in volume at the level in the table above (`FALLBACK_LEVEL` in `sound.ts`), louder or softer by the same dB as the level moves. Synth-only events (screech, thud, spin, kaching, beep, go, slam, fail, blip, bark) are 0 dB = their built-in volume.
+Impacts and crunches also scale by their strength, as the synth did. Each crunch plays at a random pitch within ±15 %, so a single clip does not repeat audibly, and prop smashes are throttled per material (`0.08 s` cooldown) while server-synced smashables (`stall`, `bin`, `bollard`, `cone`, `barrier`) also fire crunch audio. Remote cab and traffic collisions (including knocked traffic pileups) play spatialized `bump` impacts via `client/src/audio/spatial.ts` (quadratic rolloff to `50 m`, subtle stereo pan, distance low-pass, `0.15 s` cooldown, no camera shake or music ducking). Balance by ear in the dev mixer, or edit `mix.json` directly. A synth fallback of a recorded event moves with its level: it plays at its built-in volume at the level in the table above (`FALLBACK_LEVEL` in `sound.ts`), louder or softer by the same dB as the level moves. Synth-only events (screech, thud, spin, kaching, beep, go, slam, fail, blip, bark) are 0 dB = their built-in volume.
 
 ### Cut table
 
 `tools/sfx/cut_sfx.py` holds the cut table (`CUTS`). Run it with `python3 -I tools/sfx/cut_sfx.py [source-folder] [output-folder]`. The defaults are `~/Downloads/sfx/GDC2023` and `client/src/audio/sfx/`. The script is idempotent: a second run writes the same bytes.
 
 - Every clip is mono, encoded as MP3 at 128 kbps and 44.1 kHz. This matches the music settings except for the channel count: the sources are mono or close-miked, and mono halves the size.
-- Every clip is levelled to -16 LUFS integrated, with true peak capped at -1 dBTP. Most one-shots hit the cap first and come out quieter. The LUFS column gives the measured result. Short clips are measured with 1 s of silence padded after them, because the loudness meter needs 400 ms blocks. Per-clip gains are set in `sfx.ts` ([[#Wired in]]).
+- Every clip is levelled to -16 LUFS integrated, with true peak capped at -1 dBTP. Most one-shots hit the cap first and come out quieter. Because padding 1 s of silence makes short percussive transients read artificially quiet in integrated LUFS, `cut_sfx.py` computes `effective_loudness_db` for one-shots (`max(active_rms_db, peak_db - 12 dB)` over 10 ms frames gated at `-24 dB` below peak) and `sfx.ts` stores that level so variants balance consistently without boosting past `0 dBFS`. Engine loops keep integrated LUFS.
 - One-shots get a 5 ms fade-in and a fade-out over the last 30 % of the clip, capped at 0.3 s.
 - Engine loops are made seamless in the file. The script reads 0.1 s of source before the cut. It trims up to 0.05 s off the end so that the end lines up in phase with that pre-roll, then crossfades the end into the pre-roll. The crossfade law follows how well the two match: linear when they match, equal-power when they do not. 0.05 s of the loop is copied before and after it. Play the loop between `loopStart` and `loopEnd`. Any decoder delay up to 0.05 s still lands inside the copies, so the seam stays clean even when a browser does not trim the MP3 encoder delay.
 - Match is the correlation between the loop end and the pre-roll (1 = same waveform). A low match means the take is noisy or drifts in pitch, so the crossfade blends noise rather than lining up cycles. The script flags a match under 0.9.

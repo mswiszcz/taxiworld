@@ -15,7 +15,9 @@ export interface MixTarget {
 }
 
 export const PANIC_ENTER_SECONDS = 10;
-export const PANIC_EXIT_SECONDS = 15;
+export const RUSH_START_SECONDS = 15;
+export const RUSH_FULL_SECONDS = 5;
+export const RUSH_MAX_RATE = 1.07;
 export const OPEN_CUTOFF = 20000;
 
 const IMPACT_MIN = 0.35;
@@ -27,6 +29,7 @@ const AIR_CUTOFF = 800;
 const PAUSE_CUTOFF = 1500;
 const THROTTLE_DIP = 0.29;
 const BOOST_GAIN = 1.19;
+const RUSH_GAIN = 0.12;
 
 const SCENE_ROLES: Partial<Record<MusicScene, SongRole>> = {
   menu: "menu",
@@ -51,11 +54,11 @@ export function nextSong(
   return candidates[index];
 }
 
-export function panicState(wasPanic: boolean, timeLeft: number | undefined): boolean {
-  if (timeLeft === undefined) return false;
-  if (timeLeft <= 0) return wasPanic;
-  const threshold = wasPanic ? PANIC_EXIT_SECONDS : PANIC_ENTER_SECONDS;
-  return timeLeft <= threshold;
+export function rushAmount(timeLeft: number | undefined, active: boolean): number {
+  if (!active || timeLeft === undefined || !Number.isFinite(timeLeft)) return 0;
+  if (timeLeft >= RUSH_START_SECONDS) return 0;
+  if (timeLeft <= RUSH_FULL_SECONDS) return 1;
+  return (RUSH_START_SECONDS - timeLeft) / (RUSH_START_SECONDS - RUSH_FULL_SECONDS);
 }
 
 function clamp01(value: number): number {
@@ -75,7 +78,7 @@ export class MixEnvelope {
     this.hold = Math.max(this.hold, SPIN_SECONDS);
   }
 
-  update(dt: number, drive: DriveState | undefined, paused: boolean): MixTarget {
+  update(dt: number, drive: DriveState | undefined, paused: boolean, rush = 0): MixTarget {
     this.hold = Math.max(0, this.hold - Math.max(0, dt));
 
     let gain = 1;
@@ -86,6 +89,8 @@ export class MixEnvelope {
       if (drive.boosting) gain *= BOOST_GAIN;
       if (drive.airborne) cutoff = Math.min(cutoff, AIR_CUTOFF);
     }
+
+    if (rush > 0) gain *= 1 + RUSH_GAIN * clamp01(rush);
 
     if (this.hold > 0) {
       gain *= HIT_GAIN;
