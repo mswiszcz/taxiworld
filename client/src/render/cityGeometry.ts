@@ -14,6 +14,8 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
   BRIDGE,
+  BUMP_SHOULDER_H,
+  BUMP_SHOULDER_T,
   Waterfront,
   buildRoadLayout,
   throughRiver,
@@ -426,7 +428,8 @@ export function buildCityGeometry(
         !insideWaterBoxes(x, y, wet) &&
         !plazas.contains(x, y) &&
         !buildingPolys.contains(x, y) &&
-        !roadIndex.insideOther(x, y, undefined, 2.2),
+        !roadIndex.insideOther(x, y, undefined, 2.2) &&
+        !insideAnyRamp(x, y, ramps),
     ),
     ...banks,
     roads,
@@ -438,7 +441,11 @@ export function buildCityGeometry(
     roadHoles,
     bridges: buildBridges(city.roads, surface, spans, city.buildings, skipped, buildings.drawnTops),
     ...buildWater(water, surface, city.bounds),
-    ramps: buildRamps(ramps, (x, y) => surface.surfaceHeight(x, y) - sink.depth(x, y)),
+    ramps: buildRamps(
+      ramps,
+      (x, y) => surface.surfaceHeight(x, y) - sink.depth(x, y),
+      buildingPolys,
+    ),
   };
 }
 
@@ -2062,7 +2069,10 @@ class RibbonBuilder {
       const l1 = leftEdge[i]!;
       const r0 = rightEdge[i - 1]!;
       const r1 = rightEdge[i]!;
-      const segLen = Math.max(Math.hypot(l1[0] - l0[0], l1[1] - l0[1]), Math.hypot(r1[0] - r0[0], r1[1] - r0[1]));
+      const segLen = Math.max(
+        Math.hypot(l1[0] - l0[0], l1[1] - l0[1]),
+        Math.hypot(r1[0] - r0[0], r1[1] - r0[1]),
+      );
       const sub = Math.max(1, Math.ceil(segLen / DRAPE_STEP));
       for (let k = 1; k <= sub; k++) {
         const f = k / sub;
@@ -2355,10 +2365,10 @@ function addLakeBanks(
   const onSameClipEdge = (a: Vec2, b: Vec2): boolean =>
     Boolean(
       bounds &&
-        ((a[0] <= bounds.minX + eps && b[0] <= bounds.minX + eps) ||
-          (a[0] >= bounds.maxX - eps && b[0] >= bounds.maxX - eps) ||
-          (a[1] <= bounds.minY + eps && b[1] <= bounds.minY + eps) ||
-          (a[1] >= bounds.maxY - eps && b[1] >= bounds.maxY - eps)),
+      ((a[0] <= bounds.minX + eps && b[0] <= bounds.minX + eps) ||
+        (a[0] >= bounds.maxX - eps && b[0] >= bounds.maxX - eps) ||
+        (a[1] <= bounds.minY + eps && b[1] <= bounds.minY + eps) ||
+        (a[1] >= bounds.maxY - eps && b[1] >= bounds.maxY - eps)),
     );
   const edgeNormal = (a: Vec2, b: Vec2): Vec2 => {
     const dx = b[0] - a[0];
@@ -2782,10 +2792,10 @@ function buildRoads(
   const onBound = (x: number, y: number): boolean =>
     Boolean(
       bounds &&
-        (x <= bounds.minX + 0.25 ||
-          x >= bounds.maxX - 0.25 ||
-          y <= bounds.minY + 0.25 ||
-          y >= bounds.maxY - 0.25),
+      (x <= bounds.minX + 0.25 ||
+        x >= bounds.maxX - 0.25 ||
+        y <= bounds.minY + 0.25 ||
+        y >= bounds.maxY - 0.25),
     );
 
   const nodeGrid = new SpatialGrid<{
@@ -3115,7 +3125,8 @@ function buildMarkings(
     const half = strip.width / 2;
     const sampledCheck = !strip.road.bridge ? drapeLine(strip.points, 3.0) : undefined;
     const nearAbutment =
-      sampledCheck !== undefined && sampledCheck.some(([x, y]) => abutmentTopAt(x, y) !== undefined);
+      sampledCheck !== undefined &&
+      sampledCheck.some(([x, y]) => abutmentTopAt(x, y) !== undefined);
     if (nearAbutment) {
       const heightAt = (x: number, y: number): number => {
         const s = surface.surfaceHeight(x, y) + baseLift;
@@ -4174,6 +4185,16 @@ function buildWater(
   return { water: mergeAndDispose(parts), shore };
 }
 
+function insideAnyRamp(x: number, y: number, ramps: readonly RampProp[]): boolean {
+  return ramps.some((ramp) => {
+    const dx = x - ramp.position[0];
+    const dy = y - ramp.position[1];
+    const u = dx * Math.cos(ramp.heading) + dy * Math.sin(ramp.heading);
+    const v = -dx * Math.sin(ramp.heading) + dy * Math.cos(ramp.heading);
+    return Math.abs(u) <= ramp.length / 2 + 0.5 && Math.abs(v) <= ramp.width / 2 + 0.5;
+  });
+}
+
 interface RampFaces {
   striped: number[];
   stripedUv: number[];
@@ -4229,23 +4250,450 @@ export function rampFaces(ramp: RampProp, groundAt: HeightAt): RampFaces {
   };
 }
 
-function buildRamps(ramps: readonly RampProp[], groundAt: HeightAt): BufferGeometry | undefined {
-  if (ramps.length === 0) return undefined;
-  const faces = ramps.map((ramp) => rampFaces(ramp, groundAt));
-  const striped = faces.flatMap((face) => face.striped);
-  const sides = faces.flatMap((face) => face.sides);
-  const uv = [
-    ...faces.flatMap((face) => face.stripedUv),
-    ...Array.from({ length: (sides.length / 3) * 2 }, () => 0),
+const RAMP_GROUP_COUNT = 8;
+
+interface RampBuffers {
+  pos: number[][];
+  uv: number[][];
+}
+
+function emptyRampBuffers(): RampBuffers {
+  return {
+    pos: Array.from({ length: RAMP_GROUP_COUNT }, () => []),
+    uv: Array.from({ length: RAMP_GROUP_COUNT }, () => []),
+  };
+}
+
+function pushRampTri(
+  buf: RampBuffers,
+  group: number,
+  a: number[],
+  b: number[],
+  c: number[],
+  uva: [number, number] = [0, 0],
+  uvb: [number, number] = [0, 0],
+  uvc: [number, number] = [0, 0],
+): void {
+  buf.pos[group]!.push(...a, ...b, ...c);
+  buf.uv[group]!.push(...uva, ...uvb, ...uvc);
+}
+
+function pushRampQuad(
+  buf: RampBuffers,
+  group: number,
+  p00: number[],
+  p10: number[],
+  p11: number[],
+  p01: number[],
+  u0 = 0,
+  v0 = 0,
+  u1 = 1,
+  v1 = 1,
+): void {
+  pushRampTri(buf, group, p00, p10, p11, [u0, v0], [u1, v0], [u1, v1]);
+  pushRampTri(buf, group, p00, p11, p01, [u0, v0], [u1, v1], [u0, v1]);
+}
+
+function addFramedRamp(
+  buf: RampBuffers,
+  ramp: RampProp,
+  groundAt: HeightAt,
+  deckGroup: number,
+  wallGroup: number,
+): void {
+  const isPlaza = ramp.style === "plaza";
+  const cos = Math.cos(ramp.heading);
+  const sin = Math.sin(ramp.heading);
+  const pt = (u: number, v: number): Vec2 => [
+    ramp.position[0] + u * cos - v * sin,
+    ramp.position[1] + u * sin + v * cos,
   ];
-  const geometry = new BufferGeometry();
-  geometry.setAttribute(
-    "position",
-    new BufferAttribute(new Float32Array([...striped, ...sides]), 3),
+  const at = (p: Vec2, rise: number): number[] => [p[0], groundAt(...p) + rise, -p[1]];
+
+  const halfL = ramp.length / 2;
+  const halfW = ramp.width / 2;
+  const kerbW = Math.min(isPlaza ? 0.4 : 0.35, halfW * 0.25);
+  const kerbRise = isPlaza ? 0.1 : 0.08;
+  const innerW = halfW - kerbW;
+  const copingLen = Math.min(0.32, ramp.length * 0.15);
+  const uDeckEnd = halfL - copingLen;
+  const deckStartRise = AREA_LIFT + 0.02;
+  const deckEndRise = ramp.height;
+  const slopeFrac = (uDeckEnd + halfL) / ramp.length;
+  const deckCopingRise = deckStartRise + (deckEndRise - deckStartRise) * slopeFrac;
+  const embed = -0.35;
+
+  const pStartL = pt(-halfL, innerW);
+  const pStartR = pt(-halfL, -innerW);
+  const pCopL = pt(uDeckEnd, innerW);
+  const pCopR = pt(uDeckEnd, -innerW);
+  const pEndL = pt(halfL, innerW);
+  const pEndR = pt(halfL, -innerW);
+
+  const deckU = (innerW * 2) / 3;
+  const deckV = (ramp.length - copingLen) / 3;
+  // Main driving deck (park turf or plaza stone paving)
+  pushRampQuad(
+    buf,
+    deckGroup,
+    at(pStartL, deckStartRise),
+    at(pStartR, deckStartRise),
+    at(pCopR, deckCopingRise),
+    at(pCopL, deckCopingRise),
+    0,
+    0,
+    deckU,
+    deckV,
   );
-  geometry.setAttribute("uv", new BufferAttribute(new Float32Array(uv), 2));
-  geometry.addGroup(0, striped.length / 3, 0);
-  geometry.addGroup(striped.length / 3, sides.length / 3, 1);
+  // Top lip coping cap across launch edge (masonry material)
+  pushRampQuad(
+    buf,
+    wallGroup,
+    at(pCopL, deckCopingRise),
+    at(pCopR, deckCopingRise),
+    at(pEndR, deckEndRise),
+    at(pEndL, deckEndRise),
+    0,
+    0,
+    deckU,
+    copingLen / 2,
+  );
+
+  // Front toe apron beneath driving deck start
+  pushRampQuad(
+    buf,
+    wallGroup,
+    at(pStartL, embed),
+    at(pStartR, embed),
+    at(pStartR, deckStartRise),
+    at(pStartL, deckStartRise),
+    0,
+    0,
+    innerW,
+    (deckStartRise - embed) / 2,
+  );
+
+  // Back retaining wall across full width
+  const wallH = deckEndRise - embed;
+  pushRampQuad(
+    buf,
+    wallGroup,
+    at(pEndR, embed),
+    at(pEndL, embed),
+    at(pEndL, deckEndRise),
+    at(pEndR, deckEndRise),
+    0,
+    0,
+    innerW,
+    wallH / 2,
+  );
+
+  // Left and right flanking kerbs + solid retaining walls
+  for (const side of [1, -1] as const) {
+    const vIn = side * innerW;
+    const vOut = side * halfW;
+    const vLow = Math.min(vIn, vOut);
+    const vHigh = Math.max(vIn, vOut);
+    const sIn = pt(-halfL, vIn);
+    const eIn = pt(halfL, vIn);
+    const sOut = pt(-halfL, vOut);
+    const eOut = pt(halfL, vOut);
+    const sLow = pt(-halfL, vLow);
+    const sHigh = pt(-halfL, vHigh);
+    const eLow = pt(halfL, vLow);
+    const eHigh = pt(halfL, vHigh);
+    const kStart = deckStartRise + kerbRise;
+    const kEnd = deckEndRise + kerbRise;
+
+    // Kerb top surface
+    pushRampQuad(
+      buf,
+      wallGroup,
+      at(sHigh, kStart),
+      at(sLow, kStart),
+      at(eLow, kEnd),
+      at(eHigh, kEnd),
+      0,
+      0,
+      kerbW / 2,
+      ramp.length / 2,
+    );
+    // Inner cheek facing deck
+    if (side === 1) {
+      pushRampQuad(
+        buf,
+        wallGroup,
+        at(sIn, deckStartRise),
+        at(eIn, deckEndRise),
+        at(eIn, kEnd),
+        at(sIn, kStart),
+        0,
+        0,
+        ramp.length / 2,
+        kerbRise / 2,
+      );
+      // Outer retaining wall facing +v
+      pushRampQuad(
+        buf,
+        wallGroup,
+        at(eOut, embed),
+        at(sOut, embed),
+        at(sOut, kStart),
+        at(eOut, kEnd),
+        0,
+        0,
+        ramp.length / 2,
+        (kEnd - embed) / 2,
+      );
+    } else {
+      pushRampQuad(
+        buf,
+        wallGroup,
+        at(eIn, deckEndRise),
+        at(sIn, deckStartRise),
+        at(sIn, kStart),
+        at(eIn, kEnd),
+        0,
+        0,
+        ramp.length / 2,
+        kerbRise / 2,
+      );
+      // Outer retaining wall facing -v
+      pushRampQuad(
+        buf,
+        wallGroup,
+        at(sOut, embed),
+        at(eOut, embed),
+        at(eOut, kEnd),
+        at(sOut, kStart),
+        0,
+        0,
+        ramp.length / 2,
+        (kEnd - embed) / 2,
+      );
+    }
+    // Front toe cap (-u) and back cap (+u) of kerb
+    pushRampQuad(
+      buf,
+      wallGroup,
+      at(sHigh, embed),
+      at(sLow, embed),
+      at(sLow, kStart),
+      at(sHigh, kStart),
+      0,
+      0,
+      kerbW / 2,
+      (kStart - embed) / 2,
+    );
+    pushRampQuad(
+      buf,
+      wallGroup,
+      at(eLow, embed),
+      at(eHigh, embed),
+      at(eHigh, kEnd),
+      at(eLow, kEnd),
+      0,
+      0,
+      kerbW / 2,
+      (kEnd - embed) / 2,
+    );
+  }
+}
+
+function addBumpSign(buf: RampBuffers, pos: Vec2, faceHeading: number, groundAt: HeightAt): void {
+  const baseZ = groundAt(...pos);
+  const fnX = Math.cos(faceHeading);
+  const fnY = Math.sin(faceHeading);
+  // Viewer's right in Three.js (x, y_up, -y_world) when facing -N
+  const rX = -fnY;
+  const rY = fnX;
+  const pt3 = (forward: number, right: number, height: number): number[] => [
+    pos[0] + forward * fnX + right * rX,
+    baseZ + height,
+    -(pos[1] + forward * fnY + right * rY),
+  ];
+
+  // Square post (group 1)
+  const postHalf = 0.045;
+  const postBot = -0.15;
+  const postTop = 2.95;
+  const pf = -0.02;
+  const pFL = pt3(pf + postHalf, -postHalf, postBot);
+  const pFR = pt3(pf + postHalf, postHalf, postBot);
+  const pBL = pt3(pf - postHalf, -postHalf, postBot);
+  const pBR = pt3(pf - postHalf, postHalf, postBot);
+  const pFLt = pt3(pf + postHalf, -postHalf, postTop);
+  const pFRt = pt3(pf + postHalf, postHalf, postTop);
+  const pBLt = pt3(pf - postHalf, -postHalf, postTop);
+  const pBRt = pt3(pf - postHalf, postHalf, postTop);
+  pushRampQuad(buf, 1, pFL, pFR, pFRt, pFLt);
+  pushRampQuad(buf, 1, pBR, pBL, pBLt, pBRt);
+  pushRampQuad(buf, 1, pBL, pFL, pFLt, pBLt);
+  pushRampQuad(buf, 1, pFR, pBR, pBRt, pFRt);
+
+  const depth = 0.04;
+  const frontZ = 0.025;
+  const backZ = frontZ - depth;
+
+  // Triangular warning sign (1.15 m wide x 1.0 m tall, y = 2.15..3.15)
+  const triHalfW = 0.575;
+  const triBot = 2.15;
+  const triTop = 3.15;
+  const tFL = pt3(frontZ, -triHalfW, triBot);
+  const tFR = pt3(frontZ, triHalfW, triBot);
+  const tFT = pt3(frontZ, 0, triTop);
+  const tBL = pt3(backZ, -triHalfW, triBot);
+  const tBR = pt3(backZ, triHalfW, triBot);
+  const tBT = pt3(backZ, 0, triTop);
+  pushRampTri(buf, 7, tFL, tFR, tFT, [0, 0.375], [1, 0.375], [0.5, 1]);
+  pushRampTri(buf, 1, tBR, tBL, tBT);
+  pushRampQuad(buf, 1, tBL, tBR, tFR, tFL);
+  pushRampQuad(buf, 1, tBR, tBT, tFT, tFR);
+  pushRampQuad(buf, 1, tBT, tBL, tFL, tFT);
+
+  // Supplementary "SPEED BUMP" plate (1.05 m wide x 0.48 m tall, y = 1.58..2.06)
+  const plateHalfW = 0.525;
+  const plateBot = 1.58;
+  const plateTop = 2.06;
+  const sFL = pt3(frontZ, -plateHalfW, plateBot);
+  const sFR = pt3(frontZ, plateHalfW, plateBot);
+  const sFRt = pt3(frontZ, plateHalfW, plateTop);
+  const sFLt = pt3(frontZ, -plateHalfW, plateTop);
+  const sBL = pt3(backZ, -plateHalfW, plateBot);
+  const sBR = pt3(backZ, plateHalfW, plateBot);
+  const sBRt = pt3(backZ, plateHalfW, plateTop);
+  const sBLt = pt3(backZ, -plateHalfW, plateTop);
+  pushRampQuad(buf, 7, sFL, sFR, sFRt, sFLt, 0, 0, 1, 1 / 3);
+  pushRampQuad(buf, 1, sBR, sBL, sBLt, sBRt);
+  pushRampQuad(buf, 1, sBL, sBR, sFR, sFL);
+  pushRampQuad(buf, 1, sFLt, sFRt, sBRt, sBLt);
+  pushRampQuad(buf, 1, sBL, sFL, sFLt, sBLt);
+  pushRampQuad(buf, 1, sFR, sBR, sBRt, sFRt);
+}
+
+function addSpeedBump(
+  buf: RampBuffers,
+  ramp: RampProp,
+  groundAt: HeightAt,
+  buildingPolys?: PolygonGrid,
+): void {
+  const cos = Math.cos(ramp.heading);
+  const sin = Math.sin(ramp.heading);
+  const pt = (u: number, v: number): Vec2 => [
+    ramp.position[0] + u * cos - v * sin,
+    ramp.position[1] + u * sin + v * cos,
+  ];
+  const at = (p: Vec2, rise: number): number[] => [p[0], groundAt(...p) + rise, -p[1]];
+
+  const halfL = ramp.length / 2;
+  const halfW = ramp.width / 2;
+  const capW = Math.min(0.35, halfW * 0.2);
+  const innerW = halfW - capW;
+  const H = ramp.height;
+
+  const ts = [-1, -0.625, -BUMP_SHOULDER_T, 0, BUMP_SHOULDER_T, 0.625, 1];
+  const rises = [0.04, 0.425 * H, BUMP_SHOULDER_H * H, H, BUMP_SHOULDER_H * H, 0.425 * H, 0.04];
+  const vTex = [0, 0.375, 0.75, 1, 0.75, 0.375, 0];
+  const uMax = (2 * innerW) / 1.1;
+
+  for (let i = 0; i < ts.length - 1; i++) {
+    const u0 = ts[i]! * halfL;
+    const u1 = ts[i + 1]! * halfL;
+    const r0 = rises[i]!;
+    const r1 = rises[i + 1]!;
+    const p0L = pt(u0, innerW);
+    const p0R = pt(u0, -innerW);
+    const p1L = pt(u1, innerW);
+    const p1R = pt(u1, -innerW);
+    // Main striped arched deck (group 6)
+    pushRampQuad(
+      buf,
+      6,
+      at(p0L, r0),
+      at(p0R, r0),
+      at(p1R, r1),
+      at(p1L, r1),
+      0,
+      vTex[i]!,
+      uMax,
+      vTex[i + 1]!,
+    );
+    // Tapered dark rubber end caps (group 1)
+    const e0L = pt(u0, halfW);
+    const e1L = pt(u1, halfW);
+    pushRampQuad(buf, 1, at(e0L, -0.12), at(p0L, r0), at(p1L, r1), at(e1L, -0.12));
+    const e0R = pt(u0, -halfW);
+    const e1R = pt(u1, -halfW);
+    pushRampQuad(buf, 1, at(p0R, r0), at(e0R, -0.12), at(e1R, -0.12), at(p1R, r1));
+  }
+
+  // Front and back apron skirts so ends seat cleanly below road surface
+  const pBackL = pt(-halfL, innerW);
+  const pBackR = pt(-halfL, -innerW);
+  pushRampQuad(buf, 1, at(pBackL, -0.12), at(pBackR, -0.12), at(pBackR, 0.04), at(pBackL, 0.04));
+  const pFrontL = pt(halfL, innerW);
+  const pFrontR = pt(halfL, -innerW);
+  pushRampQuad(
+    buf,
+    1,
+    at(pFrontR, -0.12),
+    at(pFrontL, -0.12),
+    at(pFrontL, 0.04),
+    at(pFrontR, 0.04),
+  );
+
+  // Two UK speed-bump warning signs on left kerbs for both approach directions
+  for (const [uOffset, sideSign, faceHeading] of [
+    [-halfL - 1.2, 1, ramp.heading + Math.PI],
+    [halfL + 1.2, -1, ramp.heading],
+  ] as const) {
+    let signPos = pt(uOffset, sideSign * (halfW + 0.65));
+    if (buildingPolys?.contains(signPos[0], signPos[1])) {
+      signPos = pt(uOffset, sideSign * (halfW + 0.35));
+      if (buildingPolys.contains(signPos[0], signPos[1])) continue;
+    }
+    addBumpSign(buf, signPos, faceHeading, groundAt);
+  }
+}
+
+function buildRamps(
+  ramps: readonly RampProp[],
+  groundAt: HeightAt,
+  buildingPolys?: PolygonGrid,
+): BufferGeometry | undefined {
+  if (ramps.length === 0) return undefined;
+  const buf = emptyRampBuffers();
+  for (const ramp of ramps) {
+    if (ramp.style === "park") {
+      addFramedRamp(buf, ramp, groundAt, 2, 3);
+    } else if (ramp.style === "plaza") {
+      addFramedRamp(buf, ramp, groundAt, 4, 5);
+    } else if (ramp.style === "bump") {
+      addSpeedBump(buf, ramp, groundAt, buildingPolys);
+    } else {
+      const face = rampFaces(ramp, groundAt);
+      buf.pos[0]!.push(...face.striped);
+      buf.uv[0]!.push(...face.stripedUv);
+      buf.pos[1]!.push(...face.sides);
+      for (let k = 0; k < face.sides.length / 3; k++) buf.uv[1]!.push(0, 0);
+    }
+  }
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const geometry = new BufferGeometry();
+  let vertexOffset = 0;
+  for (let g = 0; g < RAMP_GROUP_COUNT; g++) {
+    const pos = buf.pos[g]!;
+    if (pos.length === 0) continue;
+    const count = pos.length / 3;
+    positions.push(...pos);
+    uvs.push(...buf.uv[g]!);
+    geometry.addGroup(vertexOffset, count, g);
+    vertexOffset += count;
+  }
+  if (positions.length === 0) return undefined;
+  geometry.setAttribute("position", new BufferAttribute(new Float32Array(positions), 3));
+  geometry.setAttribute("uv", new BufferAttribute(new Float32Array(uvs), 2));
   geometry.computeVertexNormals();
   geometry.computeBoundingSphere();
   return geometry;

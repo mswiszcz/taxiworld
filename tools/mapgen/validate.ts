@@ -113,6 +113,7 @@ export interface SiteChecks {
   world: CollisionWorld;
   isFree: (point: Vec2) => boolean;
   isClear: (point: Vec2, radius: number) => boolean;
+  isAirClear: (point: Vec2, radius: number) => boolean;
   isSpawnSite: (point: Vec2) => boolean;
 }
 
@@ -142,17 +143,18 @@ export function createSiteChecks(city: WorldSource): SiteChecks {
   const hasOpenRun = createRunCheck(city.roads, (a, b) => graph.isClear(a, b), SPAWN_RUN);
   const onMainNetwork = ([x, y]: Vec2): boolean =>
     (graph.snap(x, y)?.distance ?? Infinity) <= ON_ROAD;
+  const isAirClear = (point: Vec2, radius: number): boolean =>
+    insidePerimeter(city.bounds, point[0], point[1], radius) &&
+    !world.isBlocked(point[0], point[1], radius) &&
+    !insideBuilding(point) &&
+    !world.groundAt(point[0], point[1]).onDeck;
   return {
     world,
     isFree,
     isSpawnSite: (point) =>
       isFree(point) && !insidePlaza(point) && onMainNetwork(point) && hasOpenRun(point),
-    isClear: (point, radius) =>
-      insidePerimeter(city.bounds, point[0], point[1], radius) &&
-      !world.isBlocked(point[0], point[1], radius) &&
-      !insideWater(point) &&
-      !insideBuilding(point) &&
-      !world.groundAt(point[0], point[1]).onDeck,
+    isClear: (point, radius) => isAirClear(point, radius) && !insideWater(point),
+    isAirClear,
   };
 }
 
@@ -249,8 +251,9 @@ function inRunUp(ramp: RampProp, [x, y]: Vec2): boolean {
   const u = dx * Math.cos(ramp.heading) + dy * Math.sin(ramp.heading);
   const v = -dx * Math.sin(ramp.heading) + dy * Math.cos(ramp.heading);
   const half = ramp.length / 2;
+  const ahead = ramp.style === "bump" ? RUN_UP : LANDING;
   return (
-    u >= -half - RUN_UP && u <= half + LANDING && Math.abs(v) <= ramp.width / 2 + AD_RAMP_LANE_GAP
+    u >= -half - RUN_UP && u <= half + ahead && Math.abs(v) <= ramp.width / 2 + AD_RAMP_LANE_GAP
   );
 }
 

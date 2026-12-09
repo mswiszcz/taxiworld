@@ -957,6 +957,86 @@ describe("stepCar on terrain", () => {
       expect(launch).toBeDefined();
       expect(results.find((r) => r.landed)?.airTime).toBeGreaterThan(0.5);
     });
+
+    it("blocks hitting the back wall like a building", () => {
+      const start = createCarState([65, 0], Math.PI, world);
+      const { car, results } = drive(world, { throttle: 1 }, 3, start);
+      expect(results.some((r) => r.hitWall)).toBe(true);
+      expect(car.x).toBeGreaterThanOrEqual(55 + spec.radius - 0.1);
+    });
+
+    it("blocks hitting the left and right side walls like a building", () => {
+      for (const [yStart, heading, sign] of [
+        [15, -Math.PI / 2, 1],
+        [-15, Math.PI / 2, -1],
+      ] as const) {
+        const start = createCarState([52, yStart], heading, world);
+        const { car, results } = drive(world, { throttle: 1 }, 3, start);
+        expect(results.some((r) => r.hitWall)).toBe(true);
+        expect(car.y * sign).toBeGreaterThanOrEqual(3 + spec.radius - 0.1);
+      }
+    });
+
+    it("prevents high-speed tunneling through the back wall", () => {
+      const start = { ...createCarState([59, 0], Math.PI, world), vx: -35 };
+      const { car, results } = drive(world, { throttle: 1 }, 0.3, start);
+      expect(results.some((r) => r.hitWall)).toBe(true);
+      expect(car.x).toBeGreaterThanOrEqual(55 + spec.radius - 0.1);
+    });
+
+    it("clears the ramp walls while airborne above the top", () => {
+      const high = { ...createCarState([56, 0], Math.PI, world), z: 4, vx: -15, airborne: true };
+      const result = stepCar(high, IDLE_INPUT, spec, world, DT);
+      expect(result.hitWall).toBe(false);
+    });
+  });
+
+  describe("with a street speed bump", () => {
+    const bump: Prop = {
+      kind: "ramp",
+      style: "bump",
+      position: [50, 0],
+      heading: 0,
+      length: 8,
+      width: 8,
+      height: 1.4,
+    };
+    const world = emptyCity({ props: [bump] });
+
+    it("has a symmetric profile peaking at its centre", () => {
+      expect(world.groundHeight(50, 0)).toBeCloseTo(1.4);
+      expect(world.groundHeight(48, 0)).toBeCloseTo(world.groundHeight(52, 0));
+      expect(world.groundHeight(47, 0)).toBeCloseTo(world.groundHeight(53, 0));
+      expect(world.groundHeight(50, 5)).toBe(0);
+    });
+
+    it("launches reliably in both directions without hitting a wall", () => {
+      for (const [startX, heading] of [
+        [-20, 0],
+        [120, Math.PI],
+      ] as const) {
+        const { results } = drive(
+          world,
+          { throttle: 1 },
+          6,
+          createCarState([startX, 0], heading, world),
+        );
+        expect(results.some((r) => r.hitWall)).toBe(false);
+        expect(results.some((r) => r.launched)).toBe(true);
+        expect(results.find((r) => r.landed)?.airTime).toBeGreaterThan(0.5);
+      }
+    });
+
+    it("stays grounded when crawling slowly", () => {
+      const car = createCarState([40, 0], 0, world);
+      for (let t = 0; t < 6 && car.x < 60; t += DT) {
+        const throttle = speedOf(car) < 4 ? 1 : 0;
+        const result = stepCar(car, { ...IDLE_INPUT, throttle }, spec, world, DT);
+        expect(result.launched).toBe(false);
+        expect(result.hitWall).toBe(false);
+      }
+      expect(car.x).toBeGreaterThan(60);
+    });
   });
 
   describe("with a bridge over a river", () => {

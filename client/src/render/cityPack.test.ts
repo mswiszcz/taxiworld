@@ -235,6 +235,7 @@ describe("cityPack", () => {
     expect(pack.batches.terrain?.length).toBeGreaterThan(0);
     expect(pack.batches.roads?.length).toBeGreaterThan(0);
     expect(pack.singles.ramps).toBeDefined();
+    expect(pack.singles.ramps!.groups).toEqual(procedural.ramps!.groups);
     expect(pack.singles.water).toBeDefined();
     expect(pack.outskirtsChunks.length).toBeGreaterThan(0);
 

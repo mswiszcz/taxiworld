@@ -1114,6 +1114,67 @@ describe("buildCityGeometry", () => {
     });
   });
 
+  describe("with park, plaza, and street speed bump ramps", () => {
+    it("emits park and plaza groups with embedded retaining walls", () => {
+      const parkRamp: RampProp = {
+        kind: "ramp",
+        style: "park",
+        position: [0, 0],
+        heading: 0,
+        length: 10,
+        width: 6,
+        height: 2,
+      };
+      const plazaRamp: RampProp = {
+        kind: "ramp",
+        style: "plaza",
+        position: [30, 0],
+        heading: 0,
+        length: 10,
+        width: 6,
+        height: 2,
+      };
+      const { ramps } = buildCityGeometry(
+        { ...emptyCity, props: [parkRamp, plazaRamp] },
+        { ...slope, surfaceHeight: () => 0, terrainHeight: () => 0 },
+      );
+      expect(ramps!.groups.map((g) => g.materialIndex)).toEqual([2, 3, 4, 5]);
+      const ys = vertices(ramps!).map(([, y]) => y);
+      expect(Math.min(...ys)).toBeCloseTo(-0.35);
+      expect(Math.max(...ys)).toBeCloseTo(2.1);
+    });
+
+    it("emits speed bump stripes, rubber caps, and both warning signs unless blocked by a building", () => {
+      const bump: RampProp = {
+        kind: "ramp",
+        style: "bump",
+        position: [0, 0],
+        heading: 0,
+        length: 8,
+        width: 7,
+        height: 1.4,
+      };
+      const open = buildCityGeometry(
+        { ...emptyCity, props: [bump] },
+        { ...slope, surfaceHeight: () => 0, terrainHeight: () => 0 },
+      );
+      expect(open.ramps!.groups.map((g) => g.materialIndex)).toEqual([1, 6, 7]);
+      const signFaceTris = open.ramps!.groups.find((g) => g.materialIndex === 7)!.count / 3;
+      expect(signFaceTris).toBe(6);
+
+      const blocked = buildCityGeometry(
+        {
+          ...emptyCity,
+          buildings: [{ height: 10, base: 0, footprint: square(-8, 1, 6) }],
+          props: [bump],
+        },
+        { ...slope, surfaceHeight: () => 0, terrainHeight: () => 0 },
+      );
+      const oneSignTris = blocked.ramps!.groups.find((g) => g.materialIndex === 7)!.count / 3;
+      expect(oneSignTris).toBe(3);
+    });
+  });
+
   describe("with an uncorniced flat roof", () => {
     const glassy: BuildingDecor = {
       restyled: new Map([[0, { facade: "glass", height: 50, pinnacles: false, turrets: false }]]),

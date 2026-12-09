@@ -1,5 +1,6 @@
 import {
   SMASHABLE_RADIUS,
+  pointInPolygon,
   type Area,
   type Building,
   type Landmark,
@@ -37,6 +38,7 @@ interface SiteInput {
   buildings?: Building[];
   spawnPoints?: Vec2[];
   landmarks?: Landmark[];
+  heightAt?: (x: number, y: number) => number;
 }
 
 const sourced = <T>(items: T[]): Sourced<T>[] => items.map((item, i) => ({ item, osmId: i + 1 }));
@@ -44,7 +46,7 @@ const sourced = <T>(items: T[]): Sourced<T>[] => items.map((item, i) => ({ item,
 function site(input: SiteInput): PropSite {
   const roads = input.roads ?? [];
   const areas = input.areas ?? [];
-  const { isClear } = createSiteChecks({
+  const { isClear, isAirClear } = createSiteChecks({
     bounds,
     buildings: input.buildings ?? [],
     areas: areas.map((a) => a.item),
@@ -57,6 +59,8 @@ function site(input: SiteInput): PropSite {
     landmarks: input.landmarks ?? [],
     spawnPoints: input.spawnPoints ?? [],
     isClear,
+    isAirClear,
+    ...(input.heightAt ? { heightAt: input.heightAt } : {}),
   };
 }
 
@@ -72,15 +76,75 @@ describe("longestAxis", () => {
 });
 
 describe("generateProps", () => {
-  describe("with a long park", () => {
-    const props = generateProps(site({ areas: sourced([park(rect(0, 0, 160, 50))]) }));
+  describe("with a sloped downhill park", () => {
+    const polygon = rect(0, 0, 160, 50);
+    const props = generateProps(
+      site({
+        areas: sourced([park(polygon)]),
+        heightAt: (x) => -0.08 * x,
+      }),
+    );
 
-    it("places a ramp along its long axis", () => {
+    it("places a styled park ramp aimed downhill wholly inside the park", () => {
       const [ramp] = ramps(props);
       expect(ramp).toBeDefined();
-      expect(Math.abs(Math.sin(ramp!.heading))).toBeLessThan(1e-3);
+      expect(ramp!.style).toBe("park");
+      expect(Math.cos(ramp!.heading)).toBeGreaterThan(0.95);
       expect(Math.abs(ramp!.position[0])).toBeLessThan(80);
       expect(ramp!.height / ramp!.length).toBeGreaterThan(0.15);
+      const cos = Math.cos(ramp!.heading);
+      const sin = Math.sin(ramp!.heading);
+      for (const u of [-ramp!.length / 2, ramp!.length / 2]) {
+        for (const v of [-ramp!.width / 2, ramp!.width / 2]) {
+          const cx = ramp!.position[0] + u * cos - v * sin;
+          const cy = ramp!.position[1] + u * sin + v * cos;
+          expect(pointInPolygon(cx, cy, polygon)).toBe(true);
+        }
+      }
+    });
+  });
+
+  describe("with a flat isolated park", () => {
+    it("places no pointless ramp", () => {
+      const props = generateProps(site({ areas: sourced([park(rect(0, 0, 160, 50))]) }));
+      expect(ramps(props)).toEqual([]);
+    });
+  });
+
+  describe("with a plaza and fountain", () => {
+    it("aims a plaza ramp across the fountain toward dry ground", () => {
+      const plaza = rect(0, 0, 140, 60);
+      const fountain: Area = { kind: "water", polygon: rect(0, 0, 16, 16) };
+      const [ramp] = ramps(
+        generateProps(
+          site({
+            areas: sourced([{ kind: "plaza", polygon: plaza }, fountain]),
+          }),
+        ),
+      );
+      expect(ramp).toBeDefined();
+      expect(ramp!.style).toBe("plaza");
+      // Lip aims toward the fountain centre at [0, 0]
+      const toFountainX = -ramp!.position[0];
+      const toFountainY = -ramp!.position[1];
+      const dot = toFountainX * Math.cos(ramp!.heading) + toFountainY * Math.sin(ramp!.heading);
+      expect(dot).toBeGreaterThan(0);
+    });
+  });
+
+  describe("with a park beside a cross street", () => {
+    it("places a styled park ramp launching toward the street", () => {
+      const polygon = rect(0, 0, 120, 40);
+      const street = road([
+        [45, -100],
+        [45, 100],
+      ]);
+      const [ramp] = ramps(
+        generateProps(site({ areas: sourced([park(polygon)]), roads: sourced([street]) })),
+      );
+      expect(ramp).toBeDefined();
+      expect(ramp!.style).toBe("park");
+      expect(Math.cos(ramp!.heading)).toBeGreaterThan(0.95);
     });
   });
 
@@ -102,34 +166,38 @@ describe("generateProps", () => {
     });
   });
 
-  describe("with a long straight road", () => {
-    const line = road([
-      [-300, 0],
-      [300, 0],
-    ]);
+  describe("with a long major straightaway", () => {
+    const line = road(
+      [
+        [-300, 0],
+        [300, 0],
+      ],
+      { kind: "major" },
+    );
 
-    it("adds a kicker in a lane", () => {
-      const [kicker] = ramps(generateProps(site({ roads: sourced([line]) })));
-      expect(kicker).toMatchObject({ kind: "ramp", length: 6 });
-      expect(Math.abs(kicker!.position[1])).toBeCloseTo(2);
-      expect(Math.abs(kicker!.position[0])).toBeLessThan(270);
+    it("adds a centered full-width speed bump on the carriageway", () => {
+      const [bump] = ramps(generateProps(site({ roads: sourced([line]) })));
+      expect(bump).toMatchObject({ kind: "ramp", style: "bump", length: 8, width: 7 });
+      expect(bump!.height).toBeGreaterThanOrEqual(1.25);
+      expect(bump!.position[1]).toBe(0);
+      expect(Math.abs(bump!.position[0])).toBeLessThan(270);
     });
 
     describe("when it is a bridge", () => {
-      it("adds no kicker", () => {
+      it("adds no speed bump", () => {
         const bridge = { ...line, bridge: true };
         expect(ramps(generateProps(site({ roads: sourced([bridge]) })))).toEqual([]);
       });
     });
 
     describe("with a junction", () => {
-      it("keeps the kicker clear of it", () => {
+      it("keeps the speed bump clear of it", () => {
         const side = road([
           [0, 0],
           [0, 50],
         ]);
-        const [kicker] = ramps(generateProps(site({ roads: sourced([line, side]) })));
-        expect(Math.hypot(...kicker!.position)).toBeGreaterThanOrEqual(30);
+        const [bump] = ramps(generateProps(site({ roads: sourced([line, side]) })));
+        expect(Math.hypot(...bump!.position)).toBeGreaterThanOrEqual(30);
       });
     });
 
@@ -147,6 +215,40 @@ describe("generateProps", () => {
             expect(near(spawn)).toBeGreaterThanOrEqual(CLEARANCE + reach);
         }
       });
+    });
+  });
+
+  describe("with a downhill minor street and a flat minor street", () => {
+    const lane = road([
+      [-100, 0],
+      [100, 0],
+    ]);
+
+    it("places a bump on the upper hill of a steep street and none on a flat street", () => {
+      const [bump] = ramps(
+        generateProps(
+          site({
+            roads: sourced([lane]),
+            heightAt: (x) => -0.09 * x,
+          }),
+        ),
+      );
+      expect(bump).toMatchObject({ kind: "ramp", style: "bump" });
+      expect(bump!.position[0]).toBeLessThan(0);
+      expect(ramps(generateProps(site({ roads: sourced([lane]) })))).toEqual([]);
+    });
+
+    it("places a bump beside a pedestrian crossing on a minor street", () => {
+      const crossed = road(
+        [
+          [-100, 0],
+          [100, 0],
+        ],
+        { crossings: [100] },
+      );
+      const [bump] = ramps(generateProps(site({ roads: sourced([crossed]) })));
+      expect(bump).toMatchObject({ kind: "ramp", style: "bump" });
+      expect(Math.abs(bump!.position[0])).toBeLessThanOrEqual(12);
     });
   });
 

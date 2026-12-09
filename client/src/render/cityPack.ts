@@ -114,6 +114,7 @@ interface GenericGeometryDesc {
   bs: [number, number, number, number];
   idxOffset: number;
   attrs: PackedAttrDesc[];
+  groups?: { start: number; count: number; materialIndex: number }[];
 }
 
 interface PackHeader {
@@ -469,6 +470,15 @@ function packGenericGeometry(geometry: BufferGeometry, arena: BinaryArena): Gene
     }
   }
 
+  const groups =
+    geometry.groups.length > 0
+      ? geometry.groups.map((g) => ({
+          start: g.start,
+          count: g.count,
+          materialIndex: g.materialIndex ?? 0,
+        }))
+      : undefined;
+
   return {
     vertexCount,
     indexCount,
@@ -476,6 +486,7 @@ function packGenericGeometry(geometry: BufferGeometry, arena: BinaryArena): Gene
     bs: sphereOf(geometry),
     idxOffset,
     attrs,
+    ...(groups ? { groups } : {}),
   };
 }
 
@@ -765,6 +776,9 @@ function unpackGenericGeometry(
         ? new Uint16Array(buffer, start, desc.indexCount)
         : new Uint32Array(buffer, start, desc.indexCount);
     geometry.setIndex(new BufferAttribute(idxArray, 1));
+  }
+  for (const group of desc.groups ?? []) {
+    geometry.addGroup(group.start, group.count, group.materialIndex);
   }
   geometry.boundingSphere = new Sphere(new Vector3(desc.bs[0], desc.bs[1], desc.bs[2]), desc.bs[3]);
   return geometry;

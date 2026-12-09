@@ -94,7 +94,15 @@ import { StreetTrimView } from "./buildings/streetTrimView.ts";
 import { TRIM_PIECES } from "./buildings/decor/streetTrims.ts";
 import { waterfrontProps, type WaterfrontProp } from "./waterfrontProps.ts";
 import { buildTerrainGeometry, meshHeight, waterSurfaceLevel } from "./terrainGeometry.ts";
-import { hazardTexture } from "./textures.ts";
+import {
+  hazardTexture,
+  parkRampDeckTexture,
+  parkRampWallTexture,
+  plazaRampDeckTexture,
+  plazaRampWallTexture,
+  speedBumpSignTexture,
+  speedBumpTexture,
+} from "./textures.ts";
 import { setShoreUvs } from "./shoreField.ts";
 import { shoreTexture, toonWaterMaterial, waterNoiseTexture, type ToonWater } from "./toonWater.ts";
 import {
@@ -662,16 +670,69 @@ export class CityView {
     const rampsMesh = pack ? pack.singles.ramps : geometry?.ramps;
     if (rampsMesh) {
       const hazard = hazardTexture();
-      this.owned.push(hazard);
-      const rampA = new MeshStandardMaterial({ map: hazard, roughness: 0.6, side: DoubleSide });
-      const rampB = new MeshStandardMaterial({
-        color: "#383E4C",
-        roughness: 0.65,
+      const parkDeckTex = parkRampDeckTexture();
+      const parkWallTex = parkRampWallTexture();
+      const plazaDeckTex = plazaRampDeckTexture();
+      const plazaWallTex = plazaRampWallTexture();
+      const bumpDeckTex = speedBumpTexture();
+      const bumpSignTex = speedBumpSignTexture();
+      this.owned.push(
+        hazard,
+        parkDeckTex,
+        parkWallTex,
+        plazaDeckTex,
+        plazaWallTex,
+        bumpDeckTex,
+        bumpSignTex,
+      );
+      const stuntDeck = new MeshStandardMaterial({ map: hazard, roughness: 0.6, side: DoubleSide });
+      const darkMetal = new MeshStandardMaterial({
+        color: "#2E333E",
+        roughness: 0.68,
         side: DoubleSide,
       });
-      this.staticShadow.apply(rampA);
-      this.staticShadow.apply(rampB);
-      this.staticCasters.add(this.add(rampsMesh, [rampA, rampB], { cast: false, receive: true }));
+      const parkDeck = new MeshStandardMaterial({
+        map: parkDeckTex,
+        roughness: 0.85,
+        side: DoubleSide,
+      });
+      const parkWall = new MeshStandardMaterial({
+        map: parkWallTex,
+        roughness: 0.88,
+        side: DoubleSide,
+      });
+      const plazaDeck = new MeshStandardMaterial({
+        map: plazaDeckTex,
+        roughness: 0.8,
+        side: DoubleSide,
+      });
+      const plazaWall = new MeshStandardMaterial({
+        map: plazaWallTex,
+        roughness: 0.85,
+        side: DoubleSide,
+      });
+      const bumpDeck = new MeshStandardMaterial({
+        map: bumpDeckTex,
+        roughness: 0.72,
+        side: DoubleSide,
+      });
+      const bumpSign = new MeshStandardMaterial({
+        map: bumpSignTex,
+        roughness: 0.45,
+        side: DoubleSide,
+      });
+      const rampMaterials = [
+        stuntDeck,
+        darkMetal,
+        parkDeck,
+        parkWall,
+        plazaDeck,
+        plazaWall,
+        bumpDeck,
+        bumpSign,
+      ];
+      for (const material of rampMaterials) this.staticShadow.apply(material);
+      this.staticCasters.add(this.add(rampsMesh, rampMaterials, { cast: false, receive: true }));
     }
 
     this.landmarks = new LandmarkView(

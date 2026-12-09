@@ -64,8 +64,11 @@ export interface Terrain {
   heights: string;
 }
 
+export type RampStyle = "park" | "plaza" | "bump";
+
 export interface RampProp {
   kind: "ramp";
+  style?: RampStyle;
   position: Vec2;
   heading: number;
   length: number;

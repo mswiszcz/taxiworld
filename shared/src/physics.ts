@@ -126,6 +126,29 @@ export const BRIDGE = {
   clearance: 3.5,
 } as const;
 
+export const BUMP_SHOULDER_T = 0.25;
+export const BUMP_SHOULDER_H = 0.85;
+
+/** Symmetric speed bump height and longitudinal slope at local coordinate `u`. */
+export function bumpProfile(
+  u: number,
+  halfLength: number,
+  height: number,
+): { rise: number; slope: number } {
+  const t = Math.min(1, Math.abs(u) / halfLength);
+  let rise: number;
+  let magSlope: number;
+  if (t <= BUMP_SHOULDER_T) {
+    rise = height * (1 - (1 - BUMP_SHOULDER_H) * (t / BUMP_SHOULDER_T));
+    magSlope = (height * (1 - BUMP_SHOULDER_H)) / (BUMP_SHOULDER_T * halfLength);
+  } else {
+    rise = height * BUMP_SHOULDER_H * ((1 - t) / (1 - BUMP_SHOULDER_T));
+    magSlope = (height * BUMP_SHOULDER_H) / ((1 - BUMP_SHOULDER_T) * halfLength);
+  }
+  const slope = u < 0 ? magSlope : u > 0 ? -magSlope : 0;
+  return { rise, slope };
+}
+
 interface Ramp {
   cx: number;
   cy: number;
@@ -135,6 +158,7 @@ interface Ramp {
   halfWidth: number;
   height: number;
   slope: number;
+  bump: boolean;
 }
 
 interface Smashable {
@@ -174,6 +198,8 @@ export const MAX_CAR_RADIUS = 2.5;
 const CAB_HEIGHT = 1.5;
 const AD_PANEL_DEPTH = 0.4;
 const SHALLOW_WATER_DRAG = 0.8;
+const RAMP_WALL_MIN_HEIGHT = 0.25;
+const RAMP_TOP_MARGIN = 0.45;
 
 export const SMASHABLE_RADIUS: Record<SmashableKind, number> = {
   stall: 1.6,
@@ -465,9 +491,16 @@ export class CollisionWorld {
       const u = dx * ramp.cos + dy * ramp.sin;
       const v = -dx * ramp.sin + dy * ramp.cos;
       if (Math.abs(u) > ramp.halfLength || Math.abs(v) > ramp.halfWidth) continue;
-      out.height += (u + ramp.halfLength) * ramp.slope;
-      out.gx += ramp.cos * ramp.slope;
-      out.gy += ramp.sin * ramp.slope;
+      if (ramp.bump) {
+        const { rise, slope } = bumpProfile(u, ramp.halfLength, ramp.height);
+        out.height += rise;
+        out.gx += ramp.cos * slope;
+        out.gy += ramp.sin * slope;
+      } else {
+        out.height += (u + ramp.halfLength) * ramp.slope;
+        out.gx += ramp.cos * ramp.slope;
+        out.gy += ramp.sin * ramp.slope;
+      }
       break;
     }
     let nearest = Infinity;
@@ -778,7 +811,7 @@ export class CollisionWorld {
     return true;
   }
 
-  resolveWalls(car: CarState, radius: number): boolean {
+  resolveWalls(car: CarState, radius: number, prevX = car.x, prevY = car.y): boolean {
     const onDeck = this.groundAt(car.x, car.y, car.z, this.scratch).onDeck;
     let hit = false;
     for (const wall of this.walls.near(car.x, car.y, radius)) {
@@ -791,7 +824,113 @@ export class CollisionWorld {
       if (car.z < height - BRIDGE.railBelow || car.z > height + BRIDGE.railAbove) continue;
       hit = pushOff(car, rail, radius) || hit;
     }
+    for (const ramp of this.ramps.near(car.x, car.y, radius)) {
+      if (ramp.bump) continue;
+      hit = this.resolveRampWall(car, ramp, radius, prevX, prevY) || hit;
+    }
     return hit;
+  }
+
+  private resolveRampWall(
+    car: CarState,
+    ramp: Ramp,
+    radius: number,
+    prevX: number,
+    prevY: number,
+  ): boolean {
+    const dx = car.x - ramp.cx;
+    const dy = car.y - ramp.cy;
+    const u = dx * ramp.cos + dy * ramp.sin;
+    const v = -dx * ramp.sin + dy * ramp.cos;
+    if (
+      u < -ramp.halfLength - radius ||
+      u > ramp.halfLength + radius ||
+      Math.abs(v) > ramp.halfWidth + radius
+    ) {
+      return false;
+    }
+    const pdx = prevX - ramp.cx;
+    const pdy = prevY - ramp.cy;
+    const pu = pdx * ramp.cos + pdy * ramp.sin;
+    const pv = -pdx * ramp.sin + pdy * ramp.cos;
+    const riseAt = (lu: number): number =>
+      (clamp(lu, -ramp.halfLength, ramp.halfLength) + ramp.halfLength) * ramp.slope;
+    const baseZ = this.terrain.heightAt(car.x, car.y);
+    const prevBaseZ = this.terrain.heightAt(prevX, prevY);
+    if (
+      pu >= -ramp.halfLength &&
+      pu <= ramp.halfLength &&
+      Math.abs(pv) <= ramp.halfWidth &&
+      car.z >= prevBaseZ + riseAt(pu) - RAMP_TOP_MARGIN
+    ) {
+      return false;
+    }
+    if (pu < -ramp.halfLength && Math.abs(pv) <= ramp.halfWidth) {
+      return false;
+    }
+    const uMin = -ramp.halfLength + Math.min(ramp.halfLength, RAMP_WALL_MIN_HEIGHT / ramp.slope);
+    const uMax = ramp.halfLength;
+    const vMin = -ramp.halfWidth;
+    const vMax = ramp.halfWidth;
+    if (u < uMin && Math.abs(v) <= ramp.halfWidth) return false;
+
+    let nu: number;
+    let nv: number;
+    let push: number;
+    if (u < uMin || u > uMax || v < vMin || v > vMax) {
+      const cu = clamp(u, uMin, uMax);
+      const cv = clamp(v, vMin, vMax);
+      if (car.z >= baseZ + riseAt(cu) - RAMP_TOP_MARGIN) return false;
+      const dist = Math.hypot(u - cu, v - cv);
+      if (dist >= radius || dist < 1e-6) return false;
+      nu = (u - cu) / dist;
+      nv = (v - cv) / dist;
+      push = radius - dist;
+    } else {
+      if (car.z >= baseZ + riseAt(u) - RAMP_TOP_MARGIN) return false;
+      if (pu >= uMax) {
+        nu = 1;
+        nv = 0;
+        push = uMax - u + radius;
+      } else if (pv >= vMax) {
+        nu = 0;
+        nv = 1;
+        push = vMax - v + radius;
+      } else if (pv <= vMin) {
+        nu = 0;
+        nv = -1;
+        push = v - vMin + radius;
+      } else {
+        const dBack = uMax - u;
+        const dLeft = vMax - v;
+        const dRight = v - vMin;
+        if (dBack <= dLeft && dBack <= dRight) {
+          nu = 1;
+          nv = 0;
+          push = dBack + radius;
+        } else if (dLeft <= dRight) {
+          nu = 0;
+          nv = 1;
+          push = dLeft + radius;
+        } else {
+          nu = 0;
+          nv = -1;
+          push = dRight + radius;
+        }
+      }
+    }
+    const nx = nu * ramp.cos - nv * ramp.sin;
+    const ny = nu * ramp.sin + nv * ramp.cos;
+    car.x += nx * push;
+    car.y += ny * push;
+    const vn = car.vx * nx + car.vy * ny;
+    if (vn < 0) {
+      const vt = car.vy * nx - car.vx * ny;
+      const scraped = Math.sign(vt) * Math.max(0, Math.abs(vt) + WALL_FRICTION * vn);
+      car.vx = -WALL_RESTITUTION * vn * nx - scraped * ny;
+      car.vy = -WALL_RESTITUTION * vn * ny + scraped * nx;
+    }
+    return vn <= 0.1;
   }
 
   smashAt(x: number, y: number, lift: number, radius: number, out: number[]): number[] {
@@ -900,6 +1039,7 @@ export class CollisionWorld {
           halfWidth: prop.width / 2,
           height: prop.height,
           slope: prop.height / prop.length,
+          bump: prop.style === "bump",
         },
         x - reach,
         y - reach,
@@ -997,7 +1137,7 @@ export function stepCar(
   let hitWall = world.resolveShore(car, previousX, previousY, spec.radius);
   const beforeWallsX = car.x;
   const beforeWallsY = car.y;
-  hitWall = world.resolveWalls(car, spec.radius) || hitWall;
+  hitWall = world.resolveWalls(car, spec.radius, previousX, previousY) || hitWall;
   if (world.isBlocked(car.x, car.y, spec.radius * 0.5, car.z)) {
     car.x = previousX;
     car.y = previousY;
@@ -1024,12 +1164,17 @@ export function stepCar(
     }
   } else {
     const ballistic = car.z + car.vz * dt - 0.5 * GRAVITY * dt * dt;
-    if (ballistic > ground.height + LAUNCH_GAP) {
+    const nextVz = car.vz - GRAVITY * dt;
+    const slopeVz = ground.gx * car.vx + ground.gy * car.vy;
+    if (
+      ballistic > ground.height + LAUNCH_GAP ||
+      (!hitWall && (nextVz - slopeVz) * dt > LAUNCH_GAP)
+    ) {
       launched = true;
       car.airborne = true;
       car.airTime = dt;
-      car.z = ballistic;
-      car.vz -= GRAVITY * dt;
+      car.z = Math.max(ballistic, ground.height);
+      car.vz = nextVz;
     } else {
       settle(car, ground);
     }

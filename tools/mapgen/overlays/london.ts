@@ -5,10 +5,7 @@ export const LONDON_KEEP_WAYS: readonly number[] = [
   31117149, // Richmond Terrace
 ];
 
-export const LONDON_PROTECTED_DEAD_ENDS: readonly string[] = [
-  "Downing Street",
-  "Richmond Terrace",
-];
+export const LONDON_PROTECTED_DEAD_ENDS: readonly string[] = ["Downing Street", "Richmond Terrace"];
 
 export const LONDON_DEBUG_MARKERS: readonly DebugMarker[] = [
   { label: "Cam1", point: [503.2, 536.4] },
@@ -80,7 +77,15 @@ export const LONDON_OVERLAY: CityOverlay = {
     { osmWay: 652441797, width: 6 },
   ],
   props: [
-    { kind: "ramp", position: [222.1, 243.1], heading: -0.45, length: 6, width: 4, height: 1.4 },
+    {
+      kind: "ramp",
+      style: "bump",
+      position: [222.1, 243.1],
+      heading: -0.45,
+      length: 7,
+      width: 4,
+      height: 1.35,
+    },
     { kind: "barrier", position: [-398.8, 614.4], heading: 0.54 },
     { kind: "barrier", position: [-398, 613], heading: 0.54 },
     { kind: "barrier", position: [-397.2, 611.6], heading: 0.54 },

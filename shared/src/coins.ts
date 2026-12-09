@@ -128,14 +128,18 @@ class SitePlacer {
 }
 
 function rampRing(ramp: RampProp, ground: CoinGround): SiteDraft | null {
+  const [px, py] = ramp.position;
+  if (ramp.style === "bump") {
+    if (ground.isBlocked(px, py, RING_CLEARANCE) || ground.isInWater(px, py)) return null;
+    return ring("ramp", [px, py], ramp.heading, ground.groundHeight(px, py) + COINS.bridgeRingLift);
+  }
   const cos = Math.cos(ramp.heading);
   const sin = Math.sin(ramp.heading);
-  const [px, py] = ramp.position;
   const lip = ramp.length / 2 - 0.1;
   const ahead = ramp.length / 2 + COINS.rampRingAhead;
   const cx = px + cos * ahead;
   const cy = py + sin * ahead;
-  if (ground.isBlocked(cx, cy, RING_CLEARANCE) || ground.isInWater(cx, cy)) return null;
+  if (ground.isBlocked(cx, cy, RING_CLEARANCE)) return null;
   const lipHeight = ground.groundHeight(px + cos * lip, py + sin * lip);
   return ring("ramp", [cx, cy], ramp.heading, lipHeight + COINS.ringLift);
 }

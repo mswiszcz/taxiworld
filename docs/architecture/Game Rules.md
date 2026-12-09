@@ -427,7 +427,7 @@ Constants: `COINS` in `shared/src/constants.ts`; pay: `WALLET` in `shared/src/ec
 
 `coinSites(city, world)` is deterministic: the same city data gives the same numbered list (`site.index`) on server and client. In order:
 
-1. **Ramp rings**: one per ramp, centred 5 m past the ramp's far end along its heading, `ringLift` 2.2 m above the ramp lip; 8 coins on a 1.6 m circle in the vertical plane across the ramp.
+1. **Ramp rings**: one per ramp; for one-way ramps, centred 5 m past the ramp's far end along its heading, `ringLift` 2.2 m above the ramp lip (kept even over shallow water so fountain jumps hang their ring mid-air over the pool); for street speed bumps (`style: "bump"`), centred directly above the bump's crest at `bridgeRingLift` (1.9 m) above the peak; 8 coins on a 1.6 m circle in the vertical plane across the ramp.
 2. **Bridge rings**: one per non-pedestrian bridge road at its mid-length, centred 1.9 m above the deck.
 3. **Trails** on `major`, then `minor`, non-bridge roads: the road is split into ⌊length / 140⌋ chunks (at least 1); each chunk gets one trail centred on it, 5–9 coins (position hash) 6 m apart on the centre line, fewer when the chunk minus 10 m at each end cannot fit them, none when fewer than 5 fit. Coins hover 1 m above the ground (ramps included, decks above ignored). A trail is dropped if any coin is within 1 m of a wall or in water.
 
@@ -476,7 +476,7 @@ Billboards and posts ([[Advertising]]) break the same way: hitting a billboard l
 ## Traffic
 
 - Main roads carry one AI car per 75 m of linked lane and side roads one per 225 m (`TRAFFIC_METRES_PER_CAR`), at most `TRAFFIC_MAX_CARS` (800) per world (London 461). It was one per 150 m before Phase 3, one per 75 m everywhere for a while, and was reduced to this split after the user's playtest, 2026-12-06, because it felt too dense and hard to move around. A car is in view on about 60 % of close-chase frames on major roads; cruise speed uniform in 8–14 m/s, slower on climbs, crests and bends and behind slower cars; offset `min(width / 4, 2)` m left of the centre line. Details in [[Server#Traffic]].
-- Height: the bridge deck (`groundHeight`) on bridge roads, otherwise the bare terrain (`terrainHeight`), so traffic ignores kicker ramps.
+- Height: the bridge deck (`groundHeight`) on bridge roads, otherwise `groundHeight(x, y, terrainHeight(x, y) + DECK_STEP)` so traffic drives up and over street speed bumps while staying underneath overhead bridge decks.
 - At a road end they continue onto a random road whose endpoint is within 2 m, never straight back and never against a one-way road; at a two-way dead end they U-turn, at a one-way dead end they respawn at least 150 m from every cab.
 - Hit by a cab, a traffic car gets **knocked** (details in [[Server#Knocks]]): it takes its share of the impulse as a light car (mass 0.8 against cab masses 0.9–1.4), flung `1.3 + 0.06 × kick` times harder (`TRAFFIC_FLING`, capped at 45 m/s), spins in proportion to how far off its centre line the hit lands, lifts and bounces, slides to a stop within 1.2 s and then steers back onto its lane and drives on. A hard T-bone that throws it 10 m off its lane is back in lane in about 3.5 s.
 - The cab takes the other share: a glancing hit costs it far less speed than the old immovable traffic did, a head-on at speed still stops it hard.

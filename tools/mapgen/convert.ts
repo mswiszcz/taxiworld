@@ -56,13 +56,14 @@ import {
 import { advertisingNodes, assignSlotIds, generateAdSlots, type SlotHistory } from "./adSlots.ts";
 import { hashUnit } from "./hash.ts";
 import { buildPerimeter } from "./perimeter.ts";
+import { cutAtFootprints, dropStubs, sharedNodes, simplifyKeeping } from "./roads.ts";
 import {
-  cutAtFootprints,
-  dropStubs,
-  sharedNodes,
-  simplifyKeeping,
-} from "./roads.ts";
-import { NO_OVERLAY, buildShortcut, type CityOverlay, type LandmarkEstate, type PassageOverlay } from "./overlay.ts";
+  NO_OVERLAY,
+  buildShortcut,
+  type CityOverlay,
+  type LandmarkEstate,
+  type PassageOverlay,
+} from "./overlay.ts";
 import { extractStreetElements } from "./busStops.ts";
 import { simplifyRoadNetwork } from "./roadSimplify.ts";
 import { generateProps, keepsDistance, type Sourced } from "./props.ts";
@@ -138,7 +139,15 @@ const EXCLUDED_BUILDINGS = new Set([
   "toilets",
 ]);
 const CHURCH_BUILDINGS = new Set(["church", "cathedral", "chapel"]);
-const CIVIC_BUILDINGS = new Set(["civic", "public", "government", "palace", "museum", "theatre", "train_station"]);
+const CIVIC_BUILDINGS = new Set([
+  "civic",
+  "public",
+  "government",
+  "palace",
+  "museum",
+  "theatre",
+  "train_station",
+]);
 
 const isYes = (value: string | undefined): boolean => value !== undefined && value !== "no";
 
@@ -493,7 +502,12 @@ const polygonsArea = (polygons: Polygon[]): number =>
     0,
   );
 
-function boxOfRing(ring: readonly Vec2[]): { minX: number; minY: number; maxX: number; maxY: number } {
+function boxOfRing(ring: readonly Vec2[]): {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+} {
   const xs = ring.map((p) => p[0]);
   const ys = ring.map((p) => p[1]);
   return {
@@ -523,16 +537,23 @@ export function carveRoads(
   return footprints.flatMap((item) => {
     const box = boxOfRing(item.footprint);
     const nearOuter = outerPolys
-      .filter((p) => p.minX <= box.maxX && p.maxX >= box.minX && p.minY <= box.maxY && p.maxY >= box.minY)
+      .filter(
+        (p) => p.minX <= box.maxX && p.maxX >= box.minX && p.minY <= box.maxY && p.maxY >= box.minY,
+      )
       .map((p) => p.ring);
     const nearInner = innerPolys
-      .filter((p) => p.minX <= box.maxX && p.maxX >= box.minX && p.minY <= box.maxY && p.maxY >= box.minY)
+      .filter(
+        (p) => p.minX <= box.maxX && p.maxX >= box.minX && p.minY <= box.maxY && p.maxY >= box.minY,
+      )
       .map((p) => p.ring);
     const subject: Polygon = [[...item.footprint, item.footprint[0]!]];
     if (
       nearInner.length === 0 ||
       polygonsArea(
-        polygonClipping.intersection(subject, polygonClipping.union(nearInner[0]!, ...nearInner.slice(1))),
+        polygonClipping.intersection(
+          subject,
+          polygonClipping.union(nearInner[0]!, ...nearInner.slice(1)),
+        ),
       ) <= CARVE_MIN_OVERLAP
     ) {
       return [item];
@@ -572,7 +593,9 @@ export function resolveCityAreas(
     if (entry.item.kind === "water") continue;
     const box = boxOfRing(entry.item.polygon);
     const near = blockers
-      .filter((p) => p.minX <= box.maxX && p.maxX >= box.minX && p.minY <= box.maxY && p.maxY >= box.minY)
+      .filter(
+        (p) => p.minX <= box.maxX && p.maxX >= box.minX && p.minY <= box.maxY && p.maxY >= box.minY,
+      )
       .map((p) => p.ring);
     if (near.length === 0) {
       landCandidates.push({ entry, area: Math.abs(signedArea(entry.item.polygon)) });
@@ -604,13 +627,18 @@ export function resolveCityAreas(
   for (const { entry } of landCandidates) {
     const box = boxOfRing(entry.item.polygon);
     const overlapping = resolved
-      .filter((p) => p.minX <= box.maxX && p.maxX >= box.minX && p.minY <= box.maxY && p.maxY >= box.minY)
+      .filter(
+        (p) => p.minX <= box.maxX && p.maxX >= box.minX && p.minY <= box.maxY && p.maxY >= box.minY,
+      )
       .map((p) => p.ring);
     const pieces =
       overlapping.length === 0
         ? [entry.item.polygon]
         : polygonClipping
-            .difference([[...entry.item.polygon, entry.item.polygon[0]!]] as Polygon, ...overlapping)
+            .difference(
+              [[...entry.item.polygon, entry.item.polygon[0]!]] as Polygon,
+              ...overlapping,
+            )
             .flatMap((poly) => withoutHoles(poly))
             .flatMap(({ ring }) => {
               const p = toPolygon(openRing(ring as Vec2[]), bounds, 4);
@@ -826,11 +854,7 @@ export function convertCity(
   const rawWays: Sourced<Road>[] = roadWays.flatMap(({ road, line, osmId }) =>
     toRoads(road, line, bounds, junctions).map((item) => ({ item, osmId })),
   );
-  const estateFootprints = applyLandmarkEstates(
-    footprints,
-    overlay.landmarkEstates ?? [],
-    project,
-  );
+  const estateFootprints = applyLandmarkEstates(footprints, overlay.landmarkEstates ?? [], project);
   const simplifiedRoads = simplifyRoadNetwork({
     roads: rawWays,
     tunnelLines,
@@ -849,7 +873,15 @@ export function convertCity(
     if (!featured.has(solid.landmark)) return [];
     const footprint = toPolygon(solidFootprint(solid, project), bounds, MIN_BUILDING_AREA);
     return footprint
-      ? [{ name: solid.landmark, osmId: 0, height: solid.height, footprint, landmark: solid.landmark }]
+      ? [
+          {
+            name: solid.landmark,
+            osmId: 0,
+            height: solid.height,
+            footprint,
+            landmark: solid.landmark,
+          },
+        ]
       : [];
   });
   const carved = carveRoads(
@@ -895,7 +927,7 @@ export function convertCity(
   const buildings: Building[] = resolved.map((building, k) => ({ ...building, base: bases[k]! }));
   const carvedAreas = resolveCityAreas(areas, demotedRoads, bounds);
   const carvedCityAreas = carvedAreas.map((a) => a.item);
-  const { isFree, isClear, isSpawnSite } = createSiteChecks({
+  const { isFree, isClear, isAirClear, isSpawnSite } = createSiteChecks({
     bounds,
     buildings,
     areas: carvedCityAreas,
@@ -942,9 +974,15 @@ export function convertCity(
       }),
     );
   const props: Prop[] = [
-    ...generateProps({ roads: sourcedRoads, areas: carvedAreas, landmarks, spawnPoints, isClear }).filter(
-      (prop) => prop.kind === "ramp" || !nearQuietPath(prop.position),
-    ),
+    ...generateProps({
+      roads: sourcedRoads,
+      areas: carvedAreas,
+      landmarks,
+      spawnPoints,
+      isClear,
+      isAirClear,
+      heightAt: (x, y) => sampler.heightAt(x, y),
+    }).filter((prop) => prop.kind === "ramp" || !nearQuietPath(prop.position)),
     ...authored,
     ...perimeter.blockades,
   ];

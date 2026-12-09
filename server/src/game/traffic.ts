@@ -617,7 +617,9 @@ export class Traffic {
     const offset = Math.min(lane.width / 4, MAX_LANE_OFFSET);
     const x = a[0] + (b[0] - a[0]) * t - dy * offset;
     const y = a[1] + (b[1] - a[1]) * t + dx * offset;
-    const z = lane.bridge ? this.world.groundHeight(x, y) : this.world.terrainHeight(x, y);
+    const z = lane.bridge
+      ? this.world.groundHeight(x, y)
+      : this.world.groundHeight(x, y, this.world.terrainHeight(x, y) + DECK_STEP);
     return { x, y, z, heading: Math.atan2(dy, dx) };
   }
 
@@ -639,7 +641,11 @@ export class Traffic {
     const lane = this.network.lanes[car.lane]!;
     state.z = lane.bridge
       ? this.world.groundHeight(state.x, state.y)
-      : this.world.terrainHeight(state.x, state.y);
+      : this.world.groundHeight(
+          state.x,
+          state.y,
+          this.world.terrainHeight(state.x, state.y) + DECK_STEP,
+        );
   }
 
   private place(car: TrafficCar): void {

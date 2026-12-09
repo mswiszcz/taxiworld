@@ -156,6 +156,63 @@ describe("coinSites", () => {
     expect(Math.max(...heights) - Math.min(...heights)).toBeCloseTo(COINS.ringRadius * 2);
   });
 
+  it("centers a ring directly above a street speed bump crest", () => {
+    const bump: Prop = {
+      kind: "ramp",
+      style: "bump",
+      position: [0, 200],
+      heading: 0,
+      length: 8,
+      width: 7,
+      height: 1.4,
+    };
+    const [ring] = sitesOf([], [bump]);
+    expect(ring!.kind).toBe("ramp");
+    expect(ring!.anchor).toEqual([0, 200]);
+    const avgZ = ring!.coins.reduce((sum, c) => sum + c.z, 0) / ring!.coins.length;
+    expect(avgZ).toBeCloseTo(1.4 + COINS.bridgeRingLift);
+  });
+
+  it("keeps an airborne ramp ring over a fountain or shallow pool", () => {
+    const fountainWorld = new CollisionWorld({
+      bounds: { minX: -500, minY: -500, maxX: 500, maxY: 500 },
+      buildings: [],
+      areas: [
+        {
+          kind: "water",
+          polygon: [
+            [4, -10],
+            [20, -10],
+            [20, 10],
+            [4, 10],
+          ],
+        },
+      ],
+      roads: [],
+    });
+    const sites = coinSites(
+      {
+        bounds: fountainWorld.bounds,
+        roads: [],
+        props: [
+          {
+            kind: "ramp",
+            style: "plaza",
+            position: [0, 0],
+            heading: 0,
+            length: 8,
+            width: 6,
+            height: 2,
+          },
+        ],
+      },
+      fountainWorld,
+    );
+    expect(sites).toHaveLength(1);
+    expect(sites[0]!.kind).toBe("ramp");
+    expect(sites[0]!.anchor[0]).toBeCloseTo(4 + COINS.rampRingAhead);
+  });
+
   it("puts a ring at the middle of a bridge", () => {
     const [ring] = sitesOf([
       road(

@@ -1,7 +1,7 @@
 import type { LevelId } from "./school.ts";
 
 export const CITY_PACK_MAGIC = 0x54574354;
-export const CITY_PACK_VERSION = 8;
+export const CITY_PACK_VERSION = 9;
 export const CITY_PACK_QUALITIES = ["desktop", "phone", "low"] as const;
 
 export type CityPackQuality = (typeof CITY_PACK_QUALITIES)[number];

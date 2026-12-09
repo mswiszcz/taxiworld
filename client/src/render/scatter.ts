@@ -1180,9 +1180,10 @@ class Placer implements FurnitureSite, DressingSite, ForecourtSite {
       const u = dx * Math.cos(ramp.heading) + dy * Math.sin(ramp.heading);
       const v = -dx * Math.sin(ramp.heading) + dy * Math.cos(ramp.heading);
       const half = ramp.length / 2;
+      const ahead = ramp.style === "bump" ? RAMP_RUN_UP : RAMP_LANDING;
       return (
         u > -half - RAMP_RUN_UP - radius &&
-        u < half + RAMP_LANDING + radius &&
+        u < half + ahead + radius &&
         Math.abs(v) < ramp.width / 2 + 3 + radius
       );
     });

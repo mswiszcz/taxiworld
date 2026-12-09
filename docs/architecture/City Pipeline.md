@@ -256,14 +256,14 @@ London: 96 blockades, 99 hoarding lines, 5436 m of hoarding.
 
 `generateProps` (`props.ts`) adds `CityData.props`, deterministic per OSM id (`hashUnit(osmId, salt)`), independent of element order, sorted ramps first, then smashables, each by position, then the blockades (indices are stable across runs and are what the server and client exchange for smashed props).
 
-**Ramps** — `{ kind: "ramp", position, heading, length, width, height }`, `position` = footprint centre, `heading` = uphill direction; the surface rises linearly from 0 at the back edge to `height` at the front edge, on top of the terrain.
+**Ramps** — `{ kind: "ramp", style?, position, heading, length, width, height }`, `position` = footprint centre, `heading` = uphill direction (or road axis for symmetric street bumps). Rather than random placement, `generateProps` scores candidates by gameplay purpose (`byScore`, deterministic ties broken by position and heading):
 
-| Type   | Where                                                                                                                                          | Size                                        | Cap |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | --- |
-| Area   | Parks and plazas ≥ 1500 m², along the longest axis (minimum-width orientation), centre inside the polygon; two for areas ≥ 2 ha (≥ 60 m apart) | length 8–12 m, width 6–8 m, slope 0.20–0.28 | 26  |
-| Kicker | Straight major/minor segments ≥ 80 m, not bridges, ≥ 30 m from every road endpoint (junctions), in the left lane (`width / 4` off centre)      | length 6 m, width ≤ 4 m, height 1.2–1.6 m   | 14  |
+| Type       | Purpose & where                                                                                                                                                    | Size                                                        | Cap |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- | --- |
+| Park/Plaza | 1) Launching over fountains/pools (`15–1999 m²`, `isAirClear` over water, dry run-up & landing); 2) jumping across cross-streets; 3) road-to-road shortcuts; 4) downhill flights (`≥ 1.4 m` drop over 35 m; uphill candidates rejected) | `style: "park" \| "plaza"`, length 8.5–11.5 m, width 6.5–6.8 m, height 2.1–2.9 m | 22  |
+| Speed bump | On non-bridge `major`/`minor` segments ≥ 50 m (`≥ 30 m` from road ends and clear of `drivableJunctionKeepouts`): 1) upper third of steep downhill chutes (`grade ≥ 4%`, `≥ 1.4 m` drop); 2) beside mid-block pedestrian crossings; 3) long major avenues (≥ 75 m) | `style: "bump"`, length 8 m, width `clamp(road.width - 1, 3.5, 11)`, height 1.35–1.45 m | 14  |
 
-Every ramp needs a clear **40 m run-up** behind it and **20 m landing** after it (lane-width clearance), its footprint clear of buildings, water and bridge decks, ≥ 40 m from other ramps (kickers ≥ 150 m from each other).
+Park and plaza ramps sit wholly inside their area polygon and off carriageways with ≥ 28–36 m run-up and ≥ 16–26 m landing (or dry far bank past water); street speed bumps check 30 m on both approaches (2.5 m lane half-width), ≥ 45 m from area ramps and ≥ 140 m from each other.
 
 **Smashables** — `{ kind: "stall" | "bin" | "bollard", position, heading }`:
 
