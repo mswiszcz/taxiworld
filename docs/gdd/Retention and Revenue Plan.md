@@ -56,30 +56,32 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 
 ## 2. Master Progress Tracker
 
-| ID      | Phase               | Task                                                                    | Primary Metric Impact      | Effort | Deps             | Status   |
-| ------- | ------------------- | ----------------------------------------------------------------------- | -------------------------- | ------ | ---------------- | -------- |
-| `R0-01` | P0 · Pre-Player-Fit | Fix Chromebook & Low-End Desktop Quality Detection                      | C2P, FPS on Chromebooks    | `S`    | —                | [ ] todo |
-| `R0-02` | P0 · Pre-Player-Fit | Instant-Drop Compact First Shift (<4s Cold Load & 4× Rival Density)     | C2P, Shift-1 density       | `M`    | `R0-01`          | [ ] todo |
-| `R0-03` | P0 · Pre-Player-Fit | Scripted First 25 Seconds ("Golden First Fare") & Shift-1 Rookie Shield | Shift-1→2 replay rate      | `M`    | `R0-02`          | [ ] todo |
-| `R0-04` | P0 · Pre-Player-Fit | Overhaul Mobile Touch Controls & Forgiving Drift-Stop                   | Mobile session length      | `M`    | —                | [ ] todo |
-| `R0-05` | P0 · Pre-Player-Fit | Fix Double-Lock Bait-and-Switch Bug & Early Cab Unlock Pacing           | RV trust, Shift-2 unlock   | `S`    | —                | [ ] todo |
-| `R0-06` | P0 · Pre-Player-Fit | Declutter Home Showroom & Results Card + Fix Stale Launch Docs          | UX clarity, RV CTR         | `S`    | `R0-05`          | [ ] todo |
-| `R1-01` | P1 · Core Addiction | Drift Mini-Turbo (2-Tier Arcade Boost on Drift Release)                 | Driving feel, playtime     | `M`    | —                | [x] done |
-| `R1-02` | P1 · Core Addiction | Signature Passive Abilities on Every Unlockable Cab                     | Cab chase, Test Drive RV   | `M`    | `R0-05`          | [ ] todo |
-| `R1-03` | P1 · Core Addiction | Meaningful Streak Multipliers (`CAB_TIERS`) + 3-Act Escalating Shifts   | Session tension, replay    | `M`    | —                | [ ] todo |
-| `R1-04` | P1 · Core Addiction | `+30s OVERTIME` Rewarded Ad Placement                                   | RV/session (+40–80%)       | `M`    | `R1-03`          | [ ] todo |
-| `R1-05` | P1 · Core Addiction | Rework Unrewarding Tuning Sidegrades into Expressive Kits               | Coin sink satisfaction     | `S`    | —                | [ ] todo |
-| `R2-01` | P2 · D1–D30 Meta    | 7-Day Login Streak Calendar                                             | D1 & D7 retention          | `M`    | —                | [ ] todo |
-| `R2-02` | P2 · D1–D30 Meta    | 30-Tier Seasonal Track ("London Rush Pass")                             | D7–D30 retention, IAP      | `L`    | `R0-05`          | [ ] todo |
-| `R2-03` | P2 · D1–D30 Meta    | Daily Seeded "Hot Shift" Mode                                           | Daily habit, D7 retention  | `M`    | —                | [ ] todo |
-| `R2-04` | P2 · D1–D30 Meta    | City #2 Production — San Francisco (Big Air Signature)                  | Re-featuring, reactivation | `L`    | —                | [ ] todo |
-| `R3-01` | P3 · Scale & Margin | Deterministic Client Traffic + Delta-Only Knocked Snapshots             | −50–65% WS bandwidth       | `L`    | —                | [ ] todo |
-| `R3-02` | P3 · Scale & Margin | Zero-Egress CDN & Low-Egress Game Server Deployment                     | Gross-to-net margin        | `M`    | —                | [ ] todo |
-| `R3-03` | P3 · Scale & Margin | Funnel & Monetization Telemetry Dashboard (`npm run metrics`)           | Measurability              | `S`    | —                | [ ] todo |
-| `R4-01` | P4 · Distribution   | Poki Player Fit & Web Fit Execution + Contract Guardrails               | $75k–$150k+ web track      | `M`    | `R0-*`, `R1-*`   | [ ] todo |
-| `R4-02` | P4 · Distribution   | Non-Poki Web Portal Fallback Stack + Discord Activities IAP             | Diversified web + IAP      | `L`    | `R4-01`          | [ ] todo |
-| `R4-03` | P4 · Distribution   | Steam PC Release (_Taxiworld: Street Rush_, $9.99–$12.99)               | $65k–$100k PC track        | `L`    | `R2-02`, `R2-04` | [ ] todo |
-| `R4-04` | P4 · Distribution   | Strategic Freeze on Advertiser Portal (`portal/`) Until 50k+ DAU        | Focus & ROI discipline     | `S`    | —                | [ ] todo |
+| ID      | Phase               | Task                                                                    | Primary Metric Impact       | Effort | Deps             | Status   |
+| ------- | ------------------- | ----------------------------------------------------------------------- | --------------------------- | ------ | ---------------- | -------- |
+| `R0-01` | P0 · Pre-Player-Fit | Fix Chromebook & Low-End Desktop Quality Detection                      | C2P, FPS on Chromebooks     | `S`    | —                | [ ] todo |
+| `R0-02` | P0 · Pre-Player-Fit | Instant-Drop Compact First Shift (<4s Cold Load & 4× Rival Density)     | C2P, Shift-1 density        | `M`    | `R0-01`          | [ ] todo |
+| `R0-03` | P0 · Pre-Player-Fit | Scripted First 25 Seconds ("Golden First Fare") & Shift-1 Rookie Shield | Shift-1→2 replay rate       | `M`    | `R0-02`          | [ ] todo |
+| `R0-04` | P0 · Pre-Player-Fit | Overhaul Mobile Touch Controls & Forgiving Drift-Stop                   | Mobile session length       | `M`    | —                | [ ] todo |
+| `R0-05` | P0 · Pre-Player-Fit | Fix Double-Lock Bait-and-Switch Bug & Early Cab Unlock Pacing           | RV trust, Shift-2 unlock    | `S`    | —                | [ ] todo |
+| `R0-06` | P0 · Pre-Player-Fit | Declutter Home Showroom & Results Card + Fix Stale Launch Docs          | UX clarity, RV CTR          | `S`    | `R0-05`          | [ ] todo |
+| `R0-07` | P0 · Pre-Player-Fit | Replace Distance Colours with Passenger-Type Colours                    | Readability, smaller wire   | `S`    | —                | [x] done |
+| `R0-08` | P0 · Pre-Player-Fit | Progressive Passenger Type Unlocks by Rank + Rank-Up Intro Spotlight    | Onboarding, rank motivation | `M`    | `R0-07`          | [x] done |
+| `R1-01` | P1 · Core Addiction | Drift Mini-Turbo (2-Tier Arcade Boost on Drift Release)                 | Driving feel, playtime      | `M`    | —                | [x] done |
+| `R1-02` | P1 · Core Addiction | Signature Passive Abilities on Every Unlockable Cab                     | Cab chase, Test Drive RV    | `M`    | `R0-05`          | [ ] todo |
+| `R1-03` | P1 · Core Addiction | Meaningful Streak Multipliers (`CAB_TIERS`) + 3-Act Escalating Shifts   | Session tension, replay     | `M`    | —                | [ ] todo |
+| `R1-04` | P1 · Core Addiction | `+30s OVERTIME` Rewarded Ad Placement                                   | RV/session (+40–80%)        | `M`    | `R1-03`          | [ ] todo |
+| `R1-05` | P1 · Core Addiction | Rework Unrewarding Tuning Sidegrades into Expressive Kits               | Coin sink satisfaction      | `S`    | —                | [ ] todo |
+| `R2-01` | P2 · D1–D30 Meta    | 7-Day Login Streak Calendar                                             | D1 & D7 retention           | `M`    | —                | [ ] todo |
+| `R2-02` | P2 · D1–D30 Meta    | 30-Tier Seasonal Track ("London Rush Pass")                             | D7–D30 retention, IAP       | `L`    | `R0-05`          | [ ] todo |
+| `R2-03` | P2 · D1–D30 Meta    | Daily Seeded "Hot Shift" Mode                                           | Daily habit, D7 retention   | `M`    | —                | [ ] todo |
+| `R2-04` | P2 · D1–D30 Meta    | City #2 Production — San Francisco (Big Air Signature)                  | Re-featuring, reactivation  | `L`    | —                | [ ] todo |
+| `R3-01` | P3 · Scale & Margin | Deterministic Client Traffic + Delta-Only Knocked Snapshots             | −50–65% WS bandwidth        | `L`    | —                | [ ] todo |
+| `R3-02` | P3 · Scale & Margin | Zero-Egress CDN & Low-Egress Game Server Deployment                     | Gross-to-net margin         | `M`    | —                | [ ] todo |
+| `R3-03` | P3 · Scale & Margin | Funnel & Monetization Telemetry Dashboard (`npm run metrics`)           | Measurability               | `S`    | —                | [ ] todo |
+| `R4-01` | P4 · Distribution   | Poki Player Fit & Web Fit Execution + Contract Guardrails               | $75k–$150k+ web track       | `M`    | `R0-*`, `R1-*`   | [ ] todo |
+| `R4-02` | P4 · Distribution   | Non-Poki Web Portal Fallback Stack + Discord Activities IAP             | Diversified web + IAP       | `L`    | `R4-01`          | [ ] todo |
+| `R4-03` | P4 · Distribution   | Steam PC Release (_Taxiworld: Street Rush_, $9.99–$12.99)               | $65k–$100k PC track         | `L`    | `R2-02`, `R2-04` | [ ] todo |
+| `R4-04` | P4 · Distribution   | Strategic Freeze on Advertiser Portal (`portal/`) Until 50k+ DAU        | Focus & ROI discipline      | `S`    | —                | [ ] todo |
 
 ---
 
@@ -243,6 +245,60 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 - **Verification:**
   - Run `client/src/game/garageMenu.test.ts` and `client/src/ui/resultsCard.test.ts`.
   - Capture/inspect 1280×720 and 844×390 screenshots via `npm run remote:capture` or local browser check.
+
+---
+
+### - [x] **R0-07 · Replace Distance Colours with Passenger-Type Colours**
+
+- **Problem (Evidence):**
+  - Previously, kerbside customers used a 5-step distance colour (`CUSTOMER_TIERS`: `red` short → `green` long) layered on top of a floating passenger-type emblem and passport badge, forcing players at 60+ mph to decode multiple conflicting visual cues (`red` felt like danger/rush rather than "short trip").
+- **Implemented Changes (`2dc9b6de`):**
+  1. Removed `CUSTOMER_TIERS`, `CustomerColor`, `CUSTOMER_COLORS` (`shared/src/constants.ts`), `CustomerView.color` and the wire `color` field in `CustomerTuple` (`shared/src/protocol.ts`), plus `tierColor` / `tripColor` / `Customer.color` (`server/src/game/customers.ts`).
+  2. Mapped kerb ring, floating pin, minimap dot, boarding rider tint, and HUD objective colour directly to `PASSENGER_HEX[passenger]` in `client/src/render/models/people.ts` (`regular: #22c55e`, `impatient: #ff3b30`, `thrill: #ff7a1a`, `nervous: #38bdf8`, `group: #a855f7`, `tourist: #14b8a6`, `vip: #ffd60a`).
+  3. Updated `client/src/ui/howToPlay.ts` and synced `[[Game Rules]]`, `[[Protocol]]`, `[[Client]]`, and `[[Game Design Document]]`.
+- **Verification:**
+  - `npm run typecheck`, ESLint & Prettier across all 25 touched files, and 378 targeted Vitest tests (`shared` 65, `client` 116, `server` 197) passed before squash-merging to `main`.
+
+---
+
+### - [x] **R0-08 · Progressive Passenger Type Unlocks by Rank + Rank-Up Intro Spotlight**
+
+- **Problem (Evidence):**
+  - Exposing all 7 passenger archetypes (`regular`, `impatient`, `vip`, `thrill`, `tourist`, `group`, `nervous`) on Shift 1 overloads casual portal players, while Street Rep rank-ups (`GARAGE_TIERS` in `shared/src/progression.ts`) currently unlock only shop cosmetics rather than exciting new street gameplay variety.
+- **Rank-to-Passenger Unlock Schedule** (aligned with `GARAGE_TIERS` in `shared/src/progression.ts`):
+  - **Tier 1 (`T1 · Rookie`, `0 Rep`):** `regular` (Green), `impatient` (_In a Hurry_, Red — short timer, 2.5× pay), `vip` (_VIP_, Gold — double fare, poachable) — 3 instantly intuitive core types.
+  - **Tier 2 (`T2 · Cruiser`, `250 Rep`):** Unlocks **`thrill` (_Thrill-Seeker_, Orange)** — 2× style tips.
+  - **Tier 3 (`T3 · Tuner`, `800 Rep`):** Unlocks **`tourist` (_Tourist_, Teal)** — sightseeing landmark tips.
+  - **Tier 4 (`T4 · Outlaw`, `2000 Rep`):** Unlocks **`group` (_Group_, Purple)** — multi-stop chain fares.
+  - **Tier 5 (`T5 · Most Wanted`, `4500 Rep`):** Unlocks **`nervous` (_Nervous_, Sky Blue)** — smooth-ride calm bonus, no stunt tips.
+- **Target Files:**
+  - `shared/src/passengers.ts`, `shared/src/progression.ts`
+  - `server/src/game/customers.ts`, `server/src/game/simulation.ts`, `server/src/game/snapshots.ts`
+  - `client/src/ui/resultsCard.ts`, `client/src/ui/passengerIntro.ts` (new), `client/src/play/match.ts`, `client/src/ui/garage.ts`, `client/src/ui/howToPlay.ts`
+  - `docs/architecture/Game Rules.md`, `docs/gdd/Game Design Document.md`
+- **Exact Changes:**
+  1. **Shared Unlock Table & Weighted Picker (`shared/`):**
+     - Add `PASSENGER_UNLOCK_TIER: Record<PassengerKind, GarageTier>` and `unlockedPassengersForTier(tier)` in `shared/src/passengers.ts`.
+     - Update `pickPassenger(roll, allowedKinds?)` to renormalize `share` weights cleanly across the player's unlocked kinds.
+  2. **Shared-World Multiplayer Consistency (`server/`):**
+     - Pass each cab's `GarageTier` (derived from `OwnerProgress.rep`) into the world session; bots mimic the median/unlocked pool of active humans.
+     - Empty-cab view & top-up spawns (`CustomerPool.refresh`) roll exclusively from that cab's unlocked `PassengerKind[]`, guaranteeing `>= 4` eligible fares near every player at all times.
+     - World-wide pool refills weight across the unlocked kinds of active humans in the world.
+     - Per-player snapshot filtering (`snapshots.ts`) & pickup eligibility (`simulation.ts`): hide waiting kerb customers whose `passenger` exceeds the receiving cab's tier (and block pickup if out-of-tier) so lower-tier players never encounter unexplained mechanics before their rank-up intro. Private Parties bypass rank gating and enable all 7 types by default.
+  3. **Rank-Up Intro Spotlight (`client/`):**
+     - When `shiftOver` reports `tierAfter > tierBefore`, inspect all `PassengerKind` entries newly unlocked in `(tierBefore, tierAfter]`.
+     - Present a celebratory **New Passenger Unlocked!** spotlight modal (`client/src/ui/passengerIntro.ts`) immediately after/above the Results Card (or upon advancing from the Tier-Up celebration), featuring:
+       - Theme accent matching `PASSENGER_HEX[kind]`, floating emblem icon, and kerb character preview.
+       - Headline (`"NEW PASSENGER UNLOCKED: THRILL-SEEKER!"`), rank badge (`"Tier 2 · Cruiser Reward"`), concise 1-line rule & payout pitch (`"Every drift, close shave & jump tip pays DOUBLE!"`), and a quick visual cue showing their colour/icon on the road & minimap.
+       - Single primary CTA (`"Got it — Let's Drive!"`), queued sequentially if a player jumps multiple tiers in a single shift.
+     - Track seen intro IDs in `localStorage` (plus server tier baseline) so each spotlight plays once per unlock, show a subtle `"NEW!"` tag on the player's very first pickup of that passenger type, and badge locked types in `How to Play` with their unlock tier (`"Unlocks at Tier 2 · Cruiser"`).
+- **Guardrails:**
+  - Never display a blocking modal mid-shift (show only post-shift on rank-up).
+  - Keep Private Parties ungated (all 7 types available) and bots/poached passengers behaving consistently.
+  - Maintain full keyboard/gamepad dismissal (`Enter` / `Esc`), accessibility attributes, and `prefers-reduced-motion` support.
+- **Verification:**
+  - Add unit tests in `shared/src/passengers.test.ts` (tier mapping & renormalized weights), `server/src/game/customers.test.ts` & `simulation.test.ts` (per-tier spawns, snapshot filtering, pickup guard, party bypass), and `client/src/ui/` (spotlight queue & one-time persistence).
+  - Update `[[Game Rules]]` and `[[Game Design Document]]` in the same commit.
 
 ---
 
@@ -535,6 +591,10 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 
 ## 8. Completion Log
 
-| Date       | Task ID | Commit | Metric Before → After | Notes                                                                                     |
-| ---------- | ------- | ------ | --------------------- | ----------------------------------------------------------------------------------------- |
-| 2026-12-09 | `R1-01` | —      | —                     | Implemented 2-tier Drift Mini-Turbo physics, cyan/gold sparks, turbo audio/VFX, and tests |
+| Date       | Task ID | Commit     | Metric Before → After | Notes                                                                                                                                                |
+| ---------- | ------- | ---------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-09 | `R1-01` | —          | —                     | Implemented 2-tier Drift Mini-Turbo physics, cyan/gold sparks, turbo audio/VFX, and tests                                                            |
+| 2026-12-09 | `R0-07` | `2dc9b6de` | —                     | Replaced 5-step distance colours with `PASSENGER_HEX[passenger]`, shrank wire `CustomerTuple`                                                        |
+| 2026-12-09 | —       | `38d57022` | —                     | Boost-only poaching overhaul: VIP/Crown instant yoink, regular £12+5c shakedowns, 0.75 s boost grace, glowing blue immunity shield                   |
+| 2026-12-09 | —       | `aeb0adc4` | —                     | Replaced 7 subtle items with 5 city superpowers (`juggernaut`, `magnet`, `shockwave`, `overdrive`, `freezeClock`) + holographic colour-coded pickups |
+| 2026-12-09 | `R0-08` | `b2a7d5cf` | —                     | Rank-gated passenger unlocks (`T1`–`T5`), snapshot/pickup gating, Private Party bypass, post-shift Rank-Up Intro Spotlight & first-pickup `NEW!` tag |
