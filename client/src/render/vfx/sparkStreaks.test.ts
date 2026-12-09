@@ -1,4 +1,4 @@
-import { Matrix4, Quaternion, Vector3 } from "three";
+import { Color, Matrix4, Quaternion, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { SparkStreaks, streakLength } from "./sparkStreaks.ts";
 
@@ -198,6 +198,22 @@ describe("SparkStreaks", () => {
       streaks.emit(0, 5, 0, 1, 0, 0, 5, 0);
       for (let t = 0; t < 0.3; t += STEP) streaks.update(STEP);
       expect(streaks.count).toBe(3);
+    });
+  });
+
+  describe("with drift tier tones", () => {
+    it("colors tier 1 cyan and tier 2 gold/orange", () => {
+      const streaks = new SparkStreaks(3);
+      streaks.emit(0, 5, 0, 1, 0, 0, 1, 0, 1, 1, 0);
+      streaks.emit(0, 5, 0, 1, 0, 0, 1, 0, 1, 1, 1);
+      streaks.emit(0, 5, 0, 1, 0, 0, 1, 0, 1, 1, 2);
+      streaks.update(STEP);
+      const cyan = new Color();
+      const gold = new Color();
+      streaks.mesh.getColorAt(1, cyan);
+      streaks.mesh.getColorAt(2, gold);
+      expect(cyan.b).toBeGreaterThan(cyan.r);
+      expect(gold.r).toBeGreaterThan(gold.b);
     });
   });
 });

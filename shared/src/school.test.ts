@@ -71,6 +71,7 @@ function stepResult(overrides: Partial<StepResult> = {}): StepResult {
     landed: false,
     airTime: 0,
     smashed: [],
+    driftBoost: 0,
     ...overrides,
   };
 }

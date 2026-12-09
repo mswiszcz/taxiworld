@@ -1,4 +1,4 @@
-import type { CarId, Ground } from "@taxiworld/shared";
+import type { CarId, DriftBoostTier, Ground } from "@taxiworld/shared";
 import { Color, Group, Vector3, type PerspectiveCamera, type Texture } from "three";
 import { cabAnchors, singleExhaust, type CabAnchors } from "../cabAnchors.ts";
 import { ChunkPool } from "../chunks.ts";
@@ -359,7 +359,7 @@ export class CabEffects {
       }
     }
 
-    if (sparking) this.emitSparks(fx.sparkRate, pose, dt);
+    if (sparking) this.emitSparks(fx.sparkRate, pose, dt, fx.driftTier);
     else this.sparkDebt = 0;
     for (let side = LEFT; side <= RIGHT; side++) {
       anchorPoint(pose, exhaust[side]!, scale, exhaust[side]!.y * scale, this.exhausts[side]!);
@@ -652,35 +652,81 @@ export class CabEffects {
     return reach > 0 && this.director.ask(this.trailPool) ? reach : 0;
   }
 
-  private emitSparks(rate: number, pose: CabPoseFx, dt: number): void {
+  /** Emits a rearward burst of sparks when releasing a charged drift mini-turbo. */
+  driftBurst(pose: CabPoseFx, tier: 1 | 2): void {
+    if (!this.director.ask(this.sparkPool)) return;
+    const count = Math.ceil((tier === 2 ? 22 : 12) * this.sparkScale);
+    const sizeScale = tier === 2 ? 1.4 : 1.15;
+    const stretch = tier === 2 ? 1.5 : 1.2;
+    for (let i = 0; i < count; i++) {
+      const side = i % 2 === 0 ? 1 : -1;
+      this.emitWheelSpark(
+        pose,
+        side,
+        6 + this.random() * 6,
+        (this.random() - 0.25) * 4 * side,
+        sizeScale,
+        stretch,
+        tier,
+      );
+    }
+  }
+
+  private emitSparks(
+    rate: number,
+    pose: CabPoseFx,
+    dt: number,
+    driftTier: DriftBoostTier = 0,
+  ): void {
     this.sparkDebt += rate * this.sparkScale * dt;
-    const cos = Math.cos(pose.heading);
-    const sin = Math.sin(pose.heading);
+    const tierScale = driftTier === 2 ? 1.25 : 1;
     while (this.sparkDebt >= 1) {
       this.sparkDebt -= 1;
       const side = this.random() < 0.5 ? 1 : -1;
-      const tyre = this.cab.wheel[side === 1 ? LEFT : RIGHT]!;
-      const point = anchorPoint(
+      this.emitWheelSpark(
         pose,
-        tyre,
-        this.bodyScale,
-        tyre.y * this.bodyScale + SPARK_LIFT,
-        this.emit,
-      );
-      const back = 2 + this.random() * 4;
-      const out = this.random() * 3 * side;
-      this.streaks.emit(
-        point.x,
-        point.y,
-        point.z,
-        -cos * back - sin * out,
+        side,
         2 + this.random() * 4,
-        sin * back - cos * out,
-        SPARK_LIFE[0] + this.random() * SPARK_LIFE[1],
-        point.y - 0.1,
-        SPARK_SIZE[0] + this.random() * SPARK_SIZE[1],
+        this.random() * 3 * side,
+        tierScale,
+        tierScale,
+        driftTier,
       );
     }
+  }
+
+  private emitWheelSpark(
+    pose: CabPoseFx,
+    side: 1 | -1,
+    back: number,
+    out: number,
+    sizeScale: number,
+    stretch: number,
+    tone: DriftBoostTier,
+  ): void {
+    const cos = Math.cos(pose.heading);
+    const sin = Math.sin(pose.heading);
+    const tyre = this.cab.wheel[side === 1 ? LEFT : RIGHT]!;
+    const point = anchorPoint(
+      pose,
+      tyre,
+      this.bodyScale,
+      tyre.y * this.bodyScale + SPARK_LIFT,
+      this.emit,
+    );
+    this.streaks.emit(
+      point.x,
+      point.y,
+      point.z,
+      -cos * back - sin * out,
+      2 + this.random() * 4,
+      sin * back - cos * out,
+      SPARK_LIFE[0] + this.random() * SPARK_LIFE[1],
+      point.y - 0.1,
+      (SPARK_SIZE[0] + this.random() * SPARK_SIZE[1]) * sizeScale,
+      stretch,
+      tone,
+    );
   }
 
   private puff(

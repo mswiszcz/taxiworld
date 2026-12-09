@@ -53,15 +53,28 @@ function feelFor() {
   const impact = vi.fn();
   const clash = vi.fn();
   const scrape = vi.fn();
+  const driftBurst = vi.fn();
+  const driftTurbo = vi.fn();
   const scene = {
     camera: { kick, jolt },
-    effects: { teleported: vi.fn(), scrape, clash, splash: vi.fn() },
+    effects: { teleported: vi.fn(), scrape, clash, splash: vi.fn(), driftBurst },
     words: { hit: vi.fn() },
     waterSurface: () => 0,
   } as unknown as LevelScene;
-  const sound = { cue, impact, thud: vi.fn() } as unknown as Sound;
+  const sound = { cue, impact, thud: vi.fn(), driftTurbo } as unknown as Sound;
   const music = { impact: vi.fn() };
-  return { feel: new CabFeel(scene, sound, music), kick, jolt, cue, impact, clash, scrape, music };
+  return {
+    feel: new CabFeel(scene, sound, music),
+    kick,
+    jolt,
+    cue,
+    impact,
+    clash,
+    scrape,
+    driftBurst,
+    driftTurbo,
+    music,
+  };
 }
 
 describe("CabFeel boost onset", () => {
@@ -258,5 +271,23 @@ describe("CabFeel splashes", () => {
       feel.step(SPLASH, 0, car(0), 0, 0);
       expect(impact.mock.calls[0]![1]).toBeGreaterThan(0);
     });
+  });
+});
+
+describe("CabFeel drift mini-turbo", () => {
+  it("fires audio and burst on tier 1 without camera kick", () => {
+    const { feel, kick, driftBurst, driftTurbo } = feelFor();
+    feel.step({ ...CLEAR, driftBoost: 1 }, 20, car(24), 0, 0);
+    expect(driftTurbo).toHaveBeenCalledWith(1);
+    expect(driftBurst).toHaveBeenCalledWith(expect.objectContaining({ x: 0, y: 0 }), 1);
+    expect(kick).not.toHaveBeenCalled();
+  });
+
+  it("adds a camera kick on tier 2", () => {
+    const { feel, kick, driftBurst, driftTurbo } = feelFor();
+    feel.step({ ...CLEAR, driftBoost: 2 }, 20, car(27), 0, 0);
+    expect(driftTurbo).toHaveBeenCalledWith(2);
+    expect(driftBurst).toHaveBeenCalledWith(expect.objectContaining({ x: 0, y: 0 }), 2);
+    expect(kick).toHaveBeenCalledTimes(1);
   });
 });

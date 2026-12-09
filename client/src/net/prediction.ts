@@ -257,6 +257,7 @@ export class CarPredictor {
       airborne,
       airTime: airborne ? hidden.airTime : 0,
       drifting: server.drifting,
+      driftCharge: server.drifting ? hidden.driftCharge : 0,
       nitro: server.nitro,
       boosting: server.boosting,
     };

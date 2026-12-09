@@ -11,6 +11,7 @@ import type { LevelScene } from "./levelScene.ts";
 
 const TELEPORT_METRES = 12;
 const BOOST_KICK: [number, number] = [1, 0.35];
+const DRIFT_TURBO_KICK: [number, number] = [0.65, 0.22];
 const WALL_WORD_AHEAD = 2;
 const BIG_LANDING = 0.8;
 
@@ -77,12 +78,17 @@ export class CabFeel {
   }
 
   step(
-    result: Pick<StepResult, "hitWall" | "splashed">,
+    result: Pick<StepResult, "hitWall" | "splashed"> & Partial<Pick<StepResult, "driftBoost">>,
     speedBefore: number,
     car: Pick<CarState, "x" | "y" | "z" | "heading" | "vx" | "vy">,
     time: number,
     source: number,
   ): void {
+    if (result.driftBoost === 1 || result.driftBoost === 2) {
+      this.sound.driftTurbo(result.driftBoost);
+      this.scene.effects.driftBurst(car, result.driftBoost);
+      if (result.driftBoost === 2) this.scene.camera.kick(...DRIFT_TURBO_KICK);
+    }
     const before = this.lastVelocity;
     this.lastVelocity = { vx: car.vx, vy: car.vy };
     if (this.splashWatch.update(result.splashed)) {

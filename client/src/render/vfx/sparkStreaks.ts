@@ -20,6 +20,12 @@ const SHRINK_SECONDS = 0.12;
 const HOT = new Color(2.6, 2.3, 1.6);
 const COOL_AT = 0.4;
 const WARM = new Color("#ff7a10");
+const PALETTES: readonly [Color, Color][] = [
+  [HOT, WARM],
+  [new Color(1.4, 2.5, 2.8), new Color("#00d8ff")],
+  [new Color(3.0, 2.4, 0.7), new Color("#ff6a00")],
+];
+export type SparkTone = 0 | 1 | 2;
 const MIN_SPEED = 1e-4;
 const FORWARD = new Vector3(0, 0, 1);
 const HIDDEN = new Matrix4().makeScale(0, 0, 0);
@@ -35,6 +41,7 @@ export class SparkStreaks {
   private readonly floors: Float32Array;
   private readonly sizes: Float32Array;
   private readonly stretches: Float32Array;
+  private readonly tones: Uint8Array;
   private readonly life: Float32Array;
   private readonly maxLife: Float32Array;
   private readonly matrix = new Matrix4();
@@ -51,6 +58,7 @@ export class SparkStreaks {
     this.floors = new Float32Array(capacity);
     this.sizes = new Float32Array(capacity).fill(1);
     this.stretches = new Float32Array(capacity).fill(1);
+    this.tones = new Uint8Array(capacity);
     this.life = new Float32Array(capacity);
     this.maxLife = new Float32Array(capacity).fill(1);
     this.mesh = new InstancedMesh(
@@ -86,6 +94,7 @@ export class SparkStreaks {
     floor: number,
     size = 1,
     stretch = 1,
+    tone: SparkTone = 0,
   ): void {
     const i = this.alive < this.capacity ? this.alive++ : this.shortestLived();
     const k = i * 3;
@@ -97,6 +106,7 @@ export class SparkStreaks {
     this.velocities[k + 2] = vz;
     this.sizes[i] = size;
     this.stretches[i] = stretch;
+    this.tones[i] = tone;
     this.floors[i] = floor;
     this.life[i] = life;
     this.maxLife[i] = life;
@@ -157,6 +167,7 @@ export class SparkStreaks {
     this.floors[index] = this.floors[last]!;
     this.sizes[index] = this.sizes[last]!;
     this.stretches[index] = this.stretches[last]!;
+    this.tones[index] = this.tones[last]!;
     this.life[index] = this.life[last]!;
     this.maxLife[index] = this.maxLife[last]!;
   }
@@ -179,9 +190,10 @@ export class SparkStreaks {
     this.position.set(this.positions[k]!, this.positions[k + 1]!, this.positions[k + 2]!);
     this.matrix.compose(this.position, this.orientation, this.size);
     this.mesh.setMatrixAt(i, this.matrix);
+    const [hot, warm] = PALETTES[this.tones[i]!]!;
     this.mesh.setColorAt(
       i,
-      this.color.copy(WARM).lerp(HOT, Math.min(1, remaining / this.maxLife[i]! / COOL_AT)),
+      this.color.copy(warm).lerp(hot, Math.min(1, remaining / this.maxLife[i]! / COOL_AT)),
     );
   }
 }

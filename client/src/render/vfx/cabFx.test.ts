@@ -348,4 +348,31 @@ describe("CabFxTracker", () => {
       expect(tracker.update({ ...cruising, turbo: true }, DT).onset).toBe(true);
     });
   });
+
+  describe("with drift charge tiers", () => {
+    it("reports driftTier 0, 1, and 2 while drifting and resets when airborne", () => {
+      const tracker = new CabFxTracker();
+      expect(tracker.update({ ...cruising, drifting: true, driftCharge: 0.4 }, DT).driftTier).toBe(
+        0,
+      );
+      const tier1 = tracker.update({ ...cruising, drifting: true, driftCharge: 0.85 }, DT);
+      const tier2 = tracker.update({ ...cruising, drifting: true, driftCharge: 1.65 }, DT);
+      expect(tier1.driftTier).toBe(1);
+      expect(tier2.driftTier).toBe(2);
+      expect(tier2.sparkRate).toBeGreaterThan(tier1.sparkRate);
+      expect(
+        tracker.update({ ...cruising, drifting: true, driftCharge: 2.0, airborne: true }, DT)
+          .driftTier,
+      ).toBe(0);
+    });
+
+    it("emits charged sparks even below SPARK_MIN_SPEED", () => {
+      const fx = new CabFxTracker().update(
+        { ...cruising, speed: 12, drifting: true, driftCharge: 1.0 },
+        DT,
+      );
+      expect(fx.driftTier).toBe(1);
+      expect(fx.sparkRate).toBeGreaterThan(0);
+    });
+  });
 });

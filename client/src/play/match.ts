@@ -1508,6 +1508,7 @@ export class Match {
         speed,
         topSpeed: this.spec?.maxSpeed ?? 0,
         drifting: state?.drifting ?? false,
+        driftCharge: state?.driftCharge ?? 0,
         handbrake: this.lastInput.handbrake,
         throttle: this.lastInput.throttle,
         forwardSpeed: forward,

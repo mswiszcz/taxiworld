@@ -7,6 +7,8 @@ import type { CarSpec } from "./roster.ts";
 import { TerrainSampler, type SurfacePoint } from "./terrain.ts";
 import { Waterfront, throughRiver } from "./waterfront.ts";
 
+export type DriftBoostTier = 0 | 1 | 2;
+
 export interface CarState {
   x: number;
   y: number;
@@ -18,6 +20,7 @@ export interface CarState {
   airborne: boolean;
   airTime: number;
   drifting: boolean;
+  driftCharge: number;
   boosting: boolean;
   nitro: number;
 }
@@ -27,6 +30,7 @@ export interface DriveInput {
   steer: number;
   handbrake: boolean;
   nitro: boolean;
+  spinning?: boolean;
 }
 
 export interface StepResult {
@@ -36,6 +40,7 @@ export interface StepResult {
   landed: boolean;
   airTime: number;
   smashed: number[];
+  driftBoost: DriftBoostTier;
 }
 
 export interface Ground extends SurfacePoint {
@@ -185,6 +190,23 @@ const WALL_FRICTION = 0.2;
 const DRIFT_LATERAL_SPEED = 4;
 const DRIFT_MIN_SPEED = 8;
 const DRIFT_SPEED_RETENTION = 0.5;
+export const DRIFT_BOOST = {
+  tier1Seconds: 0.8,
+  tier2Seconds: 1.6,
+  tier1Speed: 4,
+  tier2Speed: 7,
+  tier1Cap: 1.15,
+  tier2Cap: 1.25,
+  tier1Nitro: 0.1,
+  tier2Nitro: 0.2,
+} as const;
+
+/** Returns the drift mini-turbo tier (0, 1, or 2) earned for `charge` seconds of drifting. */
+export function driftBoostTier(charge: number): DriftBoostTier {
+  if (charge >= DRIFT_BOOST.tier2Seconds) return 2;
+  if (charge >= DRIFT_BOOST.tier1Seconds) return 1;
+  return 0;
+}
 const SLOPE_GRAVITY = 0.7;
 const SLOPE_SPEED_LOSS = 1.5;
 const MIN_SPEED_CAP = 0.5;
@@ -228,6 +250,7 @@ export function createCarState(position: Vec2, heading = 0, world?: CollisionWor
     airborne: false,
     airTime: 0,
     drifting: false,
+    driftCharge: 0,
     boosting: false,
     nitro: 1,
   };
@@ -1194,7 +1217,32 @@ export function stepCar(
     car.vy *= drag;
   }
   const splashed = !car.airborne && world.isSubmerged(car.x, car.y, car.z);
-  return { hitWall, splashed, launched, landed, airTime, smashed };
+  let driftBoost: DriftBoostTier = 0;
+  if (hitWall || splashed || car.airborne || input.spinning) {
+    car.driftCharge = 0;
+  } else if (car.drifting && forward >= DRIFT_MIN_SPEED) {
+    car.driftCharge += dt;
+  } else if (car.driftCharge > 0) {
+    const tier = driftBoostTier(car.driftCharge);
+    car.driftCharge = 0;
+    if (tier > 0 && !input.handbrake && input.throttle >= 0) {
+      const hx = Math.cos(car.heading);
+      const hy = Math.sin(car.heading);
+      const curForward = car.vx * hx + car.vy * hy;
+      const curLateral = -car.vx * hy + car.vy * hx;
+      if (curForward > 0) {
+        const addSpeed = tier === 2 ? DRIFT_BOOST.tier2Speed : DRIFT_BOOST.tier1Speed;
+        const cap = spec.maxSpeed * (tier === 2 ? DRIFT_BOOST.tier2Cap : DRIFT_BOOST.tier1Cap);
+        const addNitro = tier === 2 ? DRIFT_BOOST.tier2Nitro : DRIFT_BOOST.tier1Nitro;
+        const nextForward = Math.max(curForward, Math.min(cap, curForward + addSpeed));
+        car.vx = nextForward * hx - curLateral * hy;
+        car.vy = nextForward * hy + curLateral * hx;
+        car.nitro = Math.min(1, car.nitro + addNitro);
+        driftBoost = tier;
+      }
+    }
+  }
+  return { hitWall, splashed, launched, landed, airTime, smashed, driftBoost };
 }
 
 function settle(car: CarState, ground: Ground): void {

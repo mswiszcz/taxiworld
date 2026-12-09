@@ -1,9 +1,11 @@
+import { driftBoostTier, type DriftBoostTier } from "@taxiworld/shared";
 import { MAX_REACH, trailReach } from "./trailReach.ts";
 
 export interface CabFxInput {
   speed: number;
   topSpeed: number;
   drifting: boolean;
+  driftCharge?: number;
   handbrake: boolean;
   throttle: number;
   forwardSpeed: number;
@@ -16,6 +18,7 @@ export interface CabFxInput {
 export interface CabFx {
   smokeRate: number;
   sparkRate: number;
+  driftTier: DriftBoostTier;
   skidding: boolean;
   marking: boolean;
   ignited: boolean;
@@ -74,13 +77,22 @@ export class CabFxTracker {
       speed < LAUNCH_MARK_SPEED &&
       input.forwardSpeed >= -0.5;
     const marking = !input.airborne && (skidding || hardBraking || launching);
+    const driftTier: DriftBoostTier =
+      !input.airborne && input.drifting ? driftBoostTier(input.driftCharge ?? 0) : 0;
+    const baseSparks = SPARK_BASE + SPARK_PER_SPEED * Math.min(1, ratio);
+    const sparkRate =
+      driftTier > 0
+        ? baseSparks * (driftTier === 2 ? 1.25 : 1)
+        : skidding && speed > SPARK_MIN_SPEED
+          ? baseSparks
+          : 0;
     const boost = input.turbo || input.boosting;
     const onset = ignited || (input.turbo && !this.wasTurbo);
     this.wasTurbo = input.turbo;
     return {
       smokeRate: skidding ? SMOKE_BASE + SMOKE_PER_SPEED * Math.min(1, ratio) : 0,
-      sparkRate:
-        skidding && speed > SPARK_MIN_SPEED ? SPARK_BASE + SPARK_PER_SPEED * Math.min(1, ratio) : 0,
+      sparkRate,
+      driftTier,
       skidding,
       marking,
       ignited,

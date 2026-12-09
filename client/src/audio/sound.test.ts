@@ -541,4 +541,22 @@ describe("Sound", () => {
       expect(console.warn).toHaveBeenCalled();
     });
   });
+
+  describe("driftTurbo", () => {
+    it("plays recorded shiftPop and whoosh clips when decoded", async () => {
+      const { context, sound } = setup();
+      await flush();
+      sound.driftTurbo(2);
+      const urls = playedUrls(context);
+      expect(urls.some((url) => SFX.shiftPop.some((entry) => entry.url === url))).toBe(true);
+      expect(urls.some((url) => SFX.whoosh.some((entry) => entry.url === url))).toBe(true);
+    });
+
+    it("falls back to synth bursts without decoded clips", () => {
+      const { context, sound } = setup([]);
+      const before = context.sources.length;
+      sound.driftTurbo(1);
+      expect(context.sources.length).toBeGreaterThan(before);
+    });
+  });
 });

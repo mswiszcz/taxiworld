@@ -25,6 +25,7 @@ const FLAME_CALLS = 2;
 const drifting: CabFx = {
   smokeRate: 34,
   sparkRate: 120,
+  driftTier: 0,
   skidding: true,
   marking: true,
   ignited: false,
@@ -1103,6 +1104,17 @@ describe("CabEffects reservations", () => {
         .filter((entry) => !entry.measured)
         .map((entry) => entry.state);
       expect(new Set(states)).toEqual(new Set(["idle"]));
+    });
+  });
+
+  describe("with drift mini-turbo release", () => {
+    it("emits more sparks for tier 2 than tier 1", () => {
+      const tier1 = effectsFor(false);
+      tier1.driftBurst(pose, 1);
+      const tier2 = effectsFor(false);
+      tier2.driftBurst(pose, 2);
+      expect(tier1.count).toBeGreaterThan(0);
+      expect(tier2.count).toBeGreaterThan(tier1.count);
     });
   });
 });

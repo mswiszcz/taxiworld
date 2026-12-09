@@ -34,6 +34,7 @@ const FLAME_MESHES = 2;
 const drifting: CabFx = {
   smokeRate: 34,
   sparkRate: 0,
+  driftTier: 0,
   skidding: true,
   marking: true,
   ignited: false,

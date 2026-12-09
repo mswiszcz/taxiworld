@@ -590,3 +590,46 @@ describe("trafficAhead", () => {
     expect(trafficAhead({ ...car, vx: 0, vy: 0, slowing: 5 }, 1)).toEqual({ x: 1, y: 2 });
   });
 });
+
+describe("CarPredictor drift mini-turbo determinism", () => {
+  it("matches server state across charged drift and release reconciliations", () => {
+    const flatWorld = new CollisionWorld({
+      bounds: { minX: -2000, minY: -2000, maxX: 2000, maxY: 2000 },
+      buildings: [],
+      areas: [],
+      roads: [],
+    });
+    const flatStart = createCarState([0, 0], 0, flatWorld);
+    const inputs: DriveInput[] = [
+      ...Array.from({ length: 60 }, () => input({ steer: 0 })),
+      ...Array.from({ length: 45 }, () => input({ steer: 1, handbrake: true })),
+      ...Array.from({ length: 25 }, () => input({ steer: 0, handbrake: false })),
+    ];
+
+    class FlatServer {
+      car = { ...flatStart };
+      run(list: DriveInput[]): this {
+        for (const step of list) stepCar(this.car, step, spec, flatWorld, TICK_DT);
+        return this;
+      }
+    }
+
+    const predictor = new CarPredictor(spec, flatWorld, snapshotOf(flatStart));
+    inputs.forEach((step, i) => predictor.applyInput(i + 1, step));
+
+    // Reconcile mid-drift (while drifting === true) then near release
+    const mid = new FlatServer().run(inputs.slice(0, 90));
+    expect(mid.car.drifting).toBe(true);
+    predictor.reconcile(snapshotOf(mid.car), 90, []);
+    expect(Math.hypot(predictor.offset.x, predictor.offset.y)).toBeLessThan(1e-6);
+
+    const end = new FlatServer().run(inputs);
+    predictor.reconcile(snapshotOf(end.car), inputs.length, []);
+    expect(predictor.state.x).toBeCloseTo(end.car.x, 6);
+    expect(predictor.state.y).toBeCloseTo(end.car.y, 6);
+    expect(predictor.state.vx).toBeCloseTo(end.car.vx, 6);
+    expect(predictor.state.vy).toBeCloseTo(end.car.vy, 6);
+    expect(predictor.state.driftCharge).toBe(0);
+    expect(Math.hypot(predictor.offset.x, predictor.offset.y)).toBeLessThan(1e-6);
+  });
+});

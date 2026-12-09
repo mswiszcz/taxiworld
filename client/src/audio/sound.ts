@@ -595,6 +595,36 @@ export class Sound {
     this.tone("sine", 1568, now + 0.07, 0.26, 0.08, out);
   }
 
+  /** Plays a punchy turbo pop + whoosh on drift mini-turbo release. */
+  driftTurbo(tier: 1 | 2): void {
+    const context = this.buses?.context;
+    if (!context) return;
+    const pop = this.clipPool(
+      SFX.shiftPop,
+      "whoosh",
+      tier === 2 ? 1.0 : 0.75,
+      tier === 2 ? 0.96 : 1.12,
+    );
+    const whoosh = this.clipPool(
+      SFX.whoosh,
+      "whoosh",
+      tier === 2 ? 0.85 : 0.5,
+      tier === 2 ? 1.08 : 1.25,
+    );
+    if (pop || whoosh) return;
+    const now = context.currentTime;
+    const out = this.out("whoosh");
+    this.burst(now, 0.09, tier === 2 ? 0.28 : 0.18, "lowpass", tier === 2 ? 1400 : 1000, out);
+    this.sweep(
+      now,
+      tier === 2 ? 0.42 : 0.28,
+      tier === 2 ? 0.34 : 0.22,
+      tier === 2 ? 420 : 520,
+      tier === 2 ? 2900 : 2300,
+      out,
+    );
+  }
+
   crunch(kind: CrunchKind, level: number, spatial?: SpatialCue): void {
     const context = this.buses?.context;
     const rate = 1 + (Math.random() - 0.5) * CRUNCH_PITCH_SPREAD;

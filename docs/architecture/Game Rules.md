@@ -631,6 +631,7 @@ The nitro meter is `CarState.nitro`, a value from 0 to 1 that starts full (`crea
   - A paid shortcut refills `styleRefill`. A Nervous fare gets no shortcut tip and no refill.
   - Poach refills `styleRefill` for the attacker.
   - The Tourist sight tip refills nothing.
+  - **Drift Mini-Turbo** (`DRIFT_BOOST` in `shared/src/physics.ts`): releasing a clean drift refills `+0.10` nitro (Tier 1, `0.8–1.6 s`) or `+0.20` nitro (Tier 2, `≥ 1.6 s`), capped at `1`, with or without a fare.
 - A style event without a paying fare refills the meter and does nothing else: no money, no combo step and no tip stats.
 - Wire: `self.nitro` is the meter (0 to 1, four decimals) and `self.boosting` is whether a burn is lit ([[Protocol#Snapshot]]).
 - Client: in a match, the client sends `nitro: false` while input is locked (round held, a modal open, an ad break or an input lock). See [[Client#Controls]].

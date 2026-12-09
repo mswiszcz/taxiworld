@@ -4,9 +4,11 @@ import type { AdSlot, CityData, Prop, Terrain, Vec2 } from "./city.ts";
 import {
   BRIDGE,
   CollisionWorld,
+  DRIFT_BOOST,
   IDLE_INPUT,
   bridgeSpans,
   carContact,
+  driftBoostTier,
   flungVelocity,
   type BridgeSpan,
   type BridgeStation,
@@ -1662,5 +1664,155 @@ describe("bridge building clearance", () => {
     onBridge.z = world.groundHeight(50, 0);
     const { car } = drive(world, { throttle: 1 }, 4, onBridge);
     expect(car.x).toBeGreaterThan(120);
+  });
+});
+
+describe("drift mini-turbo", () => {
+  const world = emptyCity();
+  const buildDrift = (seconds: number, start = createCarState([0, 0])) => {
+    drive(world, { throttle: 1 }, 2.5, start);
+    const kick = Math.min(0.35, seconds);
+    drive(world, { throttle: 1, steer: 1, handbrake: true }, kick, start);
+    if (seconds > kick) {
+      drive(world, { throttle: 1, steer: 0.6, handbrake: false }, seconds - kick, start);
+    }
+    return start;
+  };
+  const releaseDrift = (car: CarState, overrides: Partial<DriveInput> = {}) => {
+    const input = { ...IDLE_INPUT, throttle: 1, steer: 0, handbrake: false, ...overrides };
+    const results = [];
+    for (let i = 0; i < 60; i++) {
+      results.push(stepCar(car, input, spec, world, DT));
+      if (car.driftCharge === 0 && !car.drifting) break;
+    }
+    return results;
+  };
+
+  it("maps drift charge duration to tiers 0, 1, and 2", () => {
+    expect(driftBoostTier(0)).toBe(0);
+    expect(driftBoostTier(DRIFT_BOOST.tier1Seconds - 0.01)).toBe(0);
+    expect(driftBoostTier(DRIFT_BOOST.tier1Seconds)).toBe(1);
+    expect(driftBoostTier(DRIFT_BOOST.tier2Seconds - 0.01)).toBe(1);
+    expect(driftBoostTier(DRIFT_BOOST.tier2Seconds)).toBe(2);
+  });
+
+  it("grants no boost and resets charge on a short drift", () => {
+    const car = buildDrift(0.5);
+    expect(car.driftCharge).toBeGreaterThan(0);
+    expect(car.driftCharge).toBeLessThan(DRIFT_BOOST.tier1Seconds);
+    const results = releaseDrift(car);
+    expect(results.every((r) => r.driftBoost === 0)).toBe(true);
+    expect(car.driftCharge).toBe(0);
+
+    // A second short drift starts from zero rather than accumulating.
+    drive(world, { throttle: 1, steer: 1, handbrake: true }, 0.5, car);
+    expect(car.driftCharge).toBeLessThan(DRIFT_BOOST.tier1Seconds);
+  });
+
+  it("grants a tier 1 speed surge and nitro on clean release after 0.8s", () => {
+    const car = createCarState([0, 0]);
+    drive(world, { throttle: 1 }, 2.0, car);
+    drive(world, { throttle: 1, steer: 0.45, handbrake: true }, 1.0, car);
+    car.nitro = 0.2;
+    expect(driftBoostTier(car.driftCharge)).toBe(1);
+    let boostedForwardBefore = 0;
+    let boostedForwardAfter = 0;
+    let boostTier = 0;
+    const input: DriveInput = { ...IDLE_INPUT, throttle: 1 };
+    for (let i = 0; i < 60; i++) {
+      const prevForward = forwardSpeedOf(car);
+      const r = stepCar(car, input, spec, world, DT);
+      if (r.driftBoost > 0) {
+        boostTier = r.driftBoost;
+        boostedForwardBefore = prevForward;
+        boostedForwardAfter = forwardSpeedOf(car);
+        break;
+      }
+    }
+    expect(boostTier).toBe(1);
+    expect(car.driftCharge).toBe(0);
+    expect(boostedForwardAfter).toBeGreaterThan(boostedForwardBefore + 2);
+    expect(boostedForwardAfter).toBeLessThanOrEqual(spec.maxSpeed * DRIFT_BOOST.tier1Cap + 1e-6);
+    expect(car.nitro).toBeGreaterThanOrEqual(0.2 + DRIFT_BOOST.tier1Nitro - 1e-6);
+  });
+
+  it("grants a tier 2 mini-turbo and +0.20 nitro after 1.6s", () => {
+    const car = buildDrift(1.9);
+    car.nitro = 0.1;
+    expect(driftBoostTier(car.driftCharge)).toBe(2);
+    let boostTier = 0;
+    let boostedForwardAfter = 0;
+    const input: DriveInput = { ...IDLE_INPUT, throttle: 1 };
+    for (let i = 0; i < 60; i++) {
+      const r = stepCar(car, input, spec, world, DT);
+      if (r.driftBoost > 0) {
+        boostTier = r.driftBoost;
+        boostedForwardAfter = forwardSpeedOf(car);
+        break;
+      }
+    }
+    expect(boostTier).toBe(2);
+    expect(car.driftCharge).toBe(0);
+    expect(boostedForwardAfter).toBeGreaterThan(spec.maxSpeed);
+    expect(boostedForwardAfter).toBeLessThanOrEqual(spec.maxSpeed * DRIFT_BOOST.tier2Cap + 1e-6);
+    expect(car.nitro).toBeGreaterThanOrEqual(0.1 + DRIFT_BOOST.tier2Nitro - 1e-6);
+  });
+
+  it("caps nitro at 1 and never slows a car already faster than the tier cap", () => {
+    const car = createCarState([0, 0]);
+    car.drifting = false;
+    car.driftCharge = DRIFT_BOOST.tier1Seconds;
+    car.vx = spec.maxSpeed * 1.22;
+    car.nitro = 0.98;
+    const r = stepCar(car, { ...IDLE_INPUT, throttle: 1 }, spec, world, DT);
+    expect(r.driftBoost).toBe(1);
+    expect(forwardSpeedOf(car)).toBeGreaterThan(spec.maxSpeed * DRIFT_BOOST.tier1Cap);
+    expect(car.nitro).toBe(1);
+  });
+
+  it("cancels drift charge on wall collision", () => {
+    const walled = emptyCity({
+      buildings: [
+        {
+          height: 20,
+          base: 0,
+          footprint: [
+            [38, -100],
+            [58, -100],
+            [58, 100],
+            [38, 100],
+          ],
+        },
+      ],
+    });
+    const car = createCarState([0, 0]);
+    drive(walled, { throttle: 1 }, 2.0, car);
+    const { results } = drive(walled, { throttle: 1, steer: 0.4, handbrake: true }, 1.0, car);
+    expect(results.some((r) => r.hitWall)).toBe(true);
+    expect(results.every((r) => r.driftBoost === 0)).toBe(true);
+    expect(car.driftCharge).toBe(0);
+  });
+
+  it("cancels drift charge when spinning out, braking, or holding handbrake", () => {
+    const spinCar = buildDrift(1.2);
+    const spinStep = stepCar(
+      spinCar,
+      { ...IDLE_INPUT, throttle: 1, spinning: true },
+      spec,
+      world,
+      DT,
+    );
+    expect(spinStep.driftBoost).toBe(0);
+    expect(spinCar.driftCharge).toBe(0);
+
+    const brakeCar = buildDrift(1.2);
+    const brakeResults = releaseDrift(brakeCar, { throttle: -1 });
+    expect(brakeResults.every((r) => r.driftBoost === 0)).toBe(true);
+    expect(brakeCar.driftCharge).toBe(0);
+
+    const heldCar = buildDrift(1.2);
+    const heldResults = drive(world, { throttle: 0, handbrake: true }, 3, heldCar).results;
+    expect(heldResults.every((r) => r.driftBoost === 0)).toBe(true);
+    expect(heldCar.driftCharge).toBe(0);
   });
 });

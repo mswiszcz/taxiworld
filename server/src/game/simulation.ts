@@ -69,6 +69,7 @@ import {
   type CityEvent,
   type CityId,
   type CoinSite,
+  type DriftBoostTier,
   type FareRating,
   type GameEvent,
   type InputMessage,
@@ -263,6 +264,7 @@ const STILL_STEP: StepResult = {
   landed: false,
   airTime: 0,
   smashed: [],
+  driftBoost: 0,
 };
 
 function mergeSteps(first: StepResult, second: StepResult): StepResult {
@@ -273,6 +275,7 @@ function mergeSteps(first: StepResult, second: StepResult): StepResult {
     landed: first.landed || second.landed,
     airTime: Math.max(first.airTime, second.airTime),
     smashed: [...first.smashed, ...second.smashed],
+    driftBoost: Math.max(first.driftBoost, second.driftBoost) as DriftBoostTier,
   };
 }
 
