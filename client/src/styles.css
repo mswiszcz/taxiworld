@@ -2822,6 +2822,44 @@ dialog:not([open]) {
   height: 100%;
 }
 
+.results-rep {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.results-rep-head {
+  align-items: center;
+  display: flex;
+  font: 700 12px var(--body);
+  justify-content: space-between;
+}
+
+.results-rep-badge {
+  color: var(--cyan);
+}
+
+.results-rep-fill {
+  background: linear-gradient(90deg, var(--cyan), var(--taxi));
+}
+
+.results-tier-up {
+  background: rgba(47, 208, 255, 0.16);
+  border: 1.5px solid var(--cyan);
+  border-radius: 8px;
+  color: var(--cyan);
+  font: 700 12px var(--body);
+  margin: 0 0 2px;
+  padding: 4px 8px;
+  text-align: center;
+}
+
+.results-rep-teaser {
+  color: rgba(255, 255, 255, 0.78);
+  font: 600 11px var(--body);
+  margin: 0;
+}
+
 .results-challenges {
   display: flex;
   flex-direction: column;

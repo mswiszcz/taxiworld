@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAR_IDS, CARS, type CarId, type ShopState } from "@taxiworld/shared";
+import { CAR_IDS, CARS, EMPTY_PROGRESS, type CarId, type ShopState } from "@taxiworld/shared";
 import { cabPickerView } from "./cabPicker.ts";
 import { formatCoins } from "./garage.ts";
 import {
@@ -29,6 +29,7 @@ function shop(overrides: Partial<ShopState> = {}): ShopState {
     parts: perCar(),
     plate: null,
     persona: null,
+    progress: EMPTY_PROGRESS,
     ...overrides,
   };
 }
@@ -84,21 +85,30 @@ describe("chipsFor", () => {
         "skirts",
         "hood",
         "spoiler",
-        "rims",
-        "tyres",
+        "mirrors",
+        "roofScoop",
         "exhaust",
       ]);
+    });
+
+    it("lists every wheels slot", () => {
+      expect(kinds(context(), "wheels")).toEqual(["rims", "rimPaint", "tyres", "caliper"]);
     });
   });
 
   describe("with the tuk-tuk", () => {
-    it("lists only slots that fit it", () => {
+    it("lists universal body-kit and decal slots", () => {
       expect(kinds(context({ car: "tuktuk" }), "bodyKit")).toEqual([
+        "frontBumper",
+        "rearBumper",
+        "skirts",
+        "hood",
         "spoiler",
-        "rims",
-        "tyres",
+        "mirrors",
+        "roofScoop",
         "exhaust",
       ]);
+      expect(kinds(context({ car: "tuktuk" }), "decals")).toContain("decalWrap");
     });
   });
 
@@ -221,8 +231,16 @@ describe("step", () => {
   });
 
   it("stops at the end of the strip", () => {
-    const state = drive(ctx, enterCategory(ctx), "right", "right", "right", "right", "right");
-    expect(state.tile).toBe(2);
+    const state = drive(
+      ctx,
+      enterCategory(ctx, "tuning"),
+      "right",
+      "right",
+      "right",
+      "right",
+      "right",
+    );
+    expect(state.tile).toBe(3);
   });
 
   it("stops at the start of the strip", () => {
@@ -249,7 +267,7 @@ describe("step", () => {
     });
 
     it("moves to the previous category", () => {
-      expect(drive(ctx, browse("paint"), "up").category).toBe("tuning");
+      expect(drive(ctx, browse("paint"), "up").category).toBe("wheels");
     });
   });
 
@@ -268,7 +286,7 @@ describe("step", () => {
   });
 
   it("wraps the chips", () => {
-    expect(drive(ctx, enterCategory(ctx), "prevChip").chip).toBe(3);
+    expect(drive(ctx, enterCategory(ctx, "tuning"), "prevChip").chip).toBe(3);
   });
 
   describe("when reopened on a category", () => {
@@ -361,6 +379,25 @@ describe("act", () => {
     });
   });
 
+  describe("with a tier-locked cosmetic item", () => {
+    const at = browse(
+      "bodyKit",
+      chipIndex(ctx, "bodyKit", "frontBumper"),
+      tileOf(ctx, browse("bodyKit"), "frontBumperGT"),
+    );
+    const rich = context({ shop: shop({ balance: 5000 }) });
+
+    it("still previews the locked item live via tryOn", () => {
+      expect(menuView(rich, at).tryOn?.frontBumper).toBe("frontBumperGT");
+    });
+
+    it("asks nothing and plays fail on act", () => {
+      const result = step(rich, at, "act");
+      expect(result.request).toBeUndefined();
+      expect(result.cues).toEqual(["fail"]);
+    });
+  });
+
   describe("with the plate chip", () => {
     it("asks for the plate form", () => {
       const at = browse("extras", chipIndex(ctx, "extras", "plate"));
@@ -373,7 +410,9 @@ describe("focus", () => {
   const ctx = context();
 
   it.each([
-    ["bodyKit", "rims", "wheel"],
+    ["wheels", "rims", "wheel"],
+    ["bodyKit", "hood", "hood"],
+    ["extras", "underglow", "underglow"],
     ["extras", "plate", "plate"],
     ["tuning", "engine", "whole"],
   ] as const)("in %s %s shows %s", (category, kind, focus) => {
@@ -382,7 +421,7 @@ describe("focus", () => {
 
   describe("when on the rail", () => {
     it("shows the whole cab", () => {
-      const at = browse("bodyKit", chipIndex(ctx, "bodyKit", "rims"));
+      const at = browse("wheels", chipIndex(ctx, "wheels", "rims"));
       expect(menuView(ctx, { ...at, level: "rail" }).focus).toBe("whole");
     });
   });
@@ -418,9 +457,9 @@ describe("a locked category", () => {
   });
 
   describe("with decals on the tuk-tuk", () => {
-    it("gives the lock text", () => {
+    it("keeps decals unlocked", () => {
       const tuk = context({ car: "tuktuk" });
-      expect(menuView(tuk, enterCategory(tuk, "decals")).lock).toMatch(/fit the/);
+      expect(menuView(tuk, enterCategory(tuk, "decals")).lock).toBeUndefined();
     });
   });
 });
@@ -674,8 +713,22 @@ describe("the cab strip", () => {
     });
   });
 
-  describe("with an affordable locked cab", () => {
-    const rich = context({ shop: shop({ balance: CARS.pickup.price }), shown: "pickup" });
+  describe("with a tier-locked cab", () => {
+    const richRookie = context({ shop: shop({ balance: CARS.pickup.price }), shown: "pickup" });
+
+    it("refuses purchase and shows the required tier badge", () => {
+      expect(menuView(richRookie, cabs).focused?.view?.action).toBe("locked");
+      expect(menuView(richRookie, cabs).focused?.view?.status).toBe("T4");
+      expect(step(richRookie, cabs, "act").request).toBeUndefined();
+      expect(step(richRookie, cabs, "act").cues).toEqual(["fail"]);
+    });
+  });
+
+  describe("with an affordable unlocked cab", () => {
+    const rich = context({
+      shop: shop({ balance: CARS.pickup.price, progress: { ...EMPTY_PROGRESS, rep: 2000 } }),
+      shown: "pickup",
+    });
 
     it("asks to buy it", () => {
       expect(step(rich, cabs, "act").request).toEqual({ verb: "buy", item: "pickup" });
@@ -686,17 +739,20 @@ describe("the cab strip", () => {
     });
   });
 
-  describe("when short of coins", () => {
+  describe("when short of coins on an unlocked cab", () => {
     it("asks nothing and plays fail", () => {
       expect(step(poor, cabs, "act")).toMatchObject({ request: undefined, cues: ["fail"] });
     });
 
     it("states the shortfall once", () => {
       const short = context({
-        shop: shop({ balance: CARS.pickup.price - 1_500 }),
+        shop: shop({
+          balance: CARS.pickup.price - 1_500,
+          progress: { ...EMPTY_PROGRESS, rep: 2000 },
+        }),
         shown: "pickup",
       });
-      expect(menuView(short, cabs).focused?.view).toEqual({
+      expect(menuView(short, cabs).focused?.view).toMatchObject({
         action: "short",
         status: "Need 1,500 more",
         price: formatCoins(CARS.pickup.price),

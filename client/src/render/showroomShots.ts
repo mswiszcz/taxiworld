@@ -65,6 +65,8 @@ const VIEWS: Record<GarageFocus, { yaw: number; pitch: number }> = {
   wheel: { yaw: -1.15, pitch: 0.1 },
   roof: { yaw: 0.55, pitch: 0.75 },
   plate: { yaw: Math.PI + 0.3, pitch: 0.14 },
+  underglow: { yaw: 0.82, pitch: 0.07 },
+  hood: { yaw: 0.42, pitch: 0.46 },
 };
 
 function boxPoints({ min, max }: Box3): Vector3[] {
@@ -116,8 +118,10 @@ export function focusSubject(focus: GarageFocus, cab: CabMarks): Box3 {
   switch (focus) {
     case "whole":
     case "side":
+    case "underglow":
       return cabBox(cab);
     case "front":
+    case "hood":
       return endFace(cab, 1);
     case "rear":
       return endFace(cab, -1);
@@ -131,7 +135,7 @@ export function focusSubject(focus: GarageFocus, cab: CabMarks): Box3 {
 }
 
 function framed(focus: GarageFocus, cab: CabMarks): Vector3[] {
-  if (focus === "front") return boxPoints(endThird(cab, 1));
+  if (focus === "front" || focus === "hood") return boxPoints(endThird(cab, 1));
   if (focus === "rear") return boxPoints(endThird(cab, -1));
   const subject = boxPoints(focusSubject(focus, cab));
   return focus === "whole" ? [...subject, ...boxPoints(figureBox(cab))] : subject;

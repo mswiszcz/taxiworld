@@ -11,6 +11,7 @@ import { shiftWalletRef, type ShiftOutcome, type ShiftSink } from "../game/progr
 import { ChallengeRepository } from "./challenges.ts";
 import { MetricsRepository } from "./metrics.ts";
 import { PassportRepository } from "./passport.ts";
+import { ProgressionRepository } from "./progression.ts";
 import { ShiftRepository } from "./shifts.ts";
 import { inTransaction, lockOwner, type Queryable } from "./transaction.ts";
 import { UserRepository } from "./users.ts";
@@ -30,6 +31,7 @@ export class DatabaseShiftSink implements ShiftSink {
   private readonly wallet: WalletRepository;
   private readonly challenges: ChallengeRepository;
   private readonly passport: PassportRepository;
+  private readonly progression: ProgressionRepository;
   private readonly users: UserRepository;
   private readonly inFlight = new Set<Promise<void>>();
 
@@ -44,6 +46,7 @@ export class DatabaseShiftSink implements ShiftSink {
     this.wallet = new WalletRepository(pool);
     this.challenges = new ChallengeRepository(pool);
     this.passport = new PassportRepository(pool);
+    this.progression = new ProgressionRepository(pool);
     this.users = new UserRepository(pool);
   }
 
@@ -94,6 +97,7 @@ export class DatabaseShiftSink implements ShiftSink {
     if (!outcome.party) {
       await this.passport.save(client, outcome.ownerId, outcome.city, outcome.stamps);
       await this.payStamps(client, outcome);
+      await this.progression.recordShift(client, outcome.ownerId, outcome);
     }
     if (!outcome.guest && outcome.money > 0) {
       await this.shifts.record({ ...outcome, userId: outcome.ownerId }, client);

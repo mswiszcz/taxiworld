@@ -64,6 +64,7 @@ export interface Loadout {
 export interface AccountLoadout {
   loadout: Loadout;
   owned: ReadonlySet<string>;
+  rep?: number;
 }
 
 export interface LoadoutSource {

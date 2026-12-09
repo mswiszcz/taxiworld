@@ -42,6 +42,23 @@ export interface Decal {
   color: string;
 }
 
+export const WRAP_DESIGNS = [
+  "mwHero",
+  "inferno",
+  "dragon",
+  "razor",
+  "graffiti",
+  "hexCarbon",
+  "voltage",
+  "crownApex",
+] as const;
+export type WrapDesign = (typeof WRAP_DESIGNS)[number];
+
+export interface WrapDecal {
+  design: WrapDesign;
+  color: string;
+}
+
 export interface CabLook {
   body: CabBody;
   paint: string | undefined;
@@ -51,6 +68,10 @@ export interface CabLook {
   horn: HornVariant;
   windowTint: string | undefined;
   lightTint: string | undefined;
+  underglow: string | undefined;
+  rimPaint: string | undefined;
+  caliper: string | undefined;
+  decalWrap: WrapDecal | undefined;
   decals: readonly Decal[];
   parts: Readonly<Record<PartSlot, number>>;
   plate: string | undefined;
@@ -63,7 +84,7 @@ const STOCK_PARTS = Object.fromEntries(PART_SLOTS.map((slot) => [slot, 0])) as R
 const STOCK_BAND: Decal = { design: "checker", color: "#1b1b1f" };
 const BAND_DESIGNS = ["checker", "racing", "chevron"] as const satisfies readonly DecalDesign[];
 const DECAL_KINDS = ["decalStripe", "decalGraphic"] as const;
-const UNBAKED = new Set(["trail", "horn", "plate", "windowTint"]);
+const UNBAKED = new Set(["trail", "horn", "plate", "windowTint", "underglow"]);
 export const LONDON_PAINT = "#1b1b1f";
 
 export const DEFAULT_LOOK: CabLook = {
@@ -75,6 +96,10 @@ export const DEFAULT_LOOK: CabLook = {
   horn: "classic",
   windowTint: undefined,
   lightTint: undefined,
+  underglow: undefined,
+  rimPaint: undefined,
+  caliper: undefined,
+  decalWrap: undefined,
   decals: [STOCK_BAND],
   parts: STOCK_PARTS,
   plate: undefined,
@@ -93,6 +118,12 @@ function oneOf<T extends string>(options: readonly T[], value: string | undefine
 function decal(value: string | undefined): Decal | undefined {
   const [design, color = STOCK_BAND.color] = value?.split(":") ?? [];
   const known = oneOf(DECAL_DESIGNS, design);
+  return known && { design: known, color };
+}
+
+function wrapDecal(value: string | undefined): WrapDecal | undefined {
+  const [design, color = "#ffffff"] = value?.split(":") ?? [];
+  const known = oneOf(WRAP_DESIGNS, design);
   return known && { design: known, color };
 }
 
@@ -120,15 +151,23 @@ export function cabLook(build: CabBuild | undefined): CabLook {
     horn: oneOf(HORN_VARIANTS, equipped(cosmetics, "horn")) ?? "classic",
     windowTint: equipped(cosmetics, "windowTint"),
     lightTint: equipped(cosmetics, "lightTint"),
+    underglow: equipped(cosmetics, "underglow"),
+    rimPaint: equipped(cosmetics, "rimPaint"),
+    caliper: equipped(cosmetics, "caliper"),
+    decalWrap: london ? undefined : wrapDecal(equipped(cosmetics, "decalWrap")),
     decals: london ? [] : decals,
     parts,
     plate: build.plate,
   };
 }
 
+const BAKED_FINISHES = new Set<PaintFinish>(["pearl", "chrome", "carbon", "chameleon"]);
+
 export function bodyLookKey(look: CabLook): string {
   return JSON.stringify(look, (key, value: unknown) => {
-    if (key === "finish") return value === "pearl" ? value : undefined;
+    if (key === "finish") {
+      return BAKED_FINISHES.has(value as PaintFinish) ? value : undefined;
+    }
     return UNBAKED.has(key) ? undefined : value;
   });
 }

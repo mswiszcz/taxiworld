@@ -1064,18 +1064,21 @@ describe("Simulation", () => {
       const cab = join(sim, "a", { car: "roadster" });
       join(sim, "b").timeLeft = 999;
       const events = earnAndFinish(sim, cab);
-      expect(ofKind(events, "shiftOver")).toContainEqual({
-        kind: "shiftOver",
-        net: cab.net,
-        money: cab.money,
-        fares: 1,
-        poaches: 0,
-        rank: 1,
-        ranked: 2,
-        grade: "E",
-        payout: expect.any(Number),
-        walletEarned: 0,
-      });
+      expect(ofKind(events, "shiftOver")).toContainEqual(
+        expect.objectContaining({
+          kind: "shiftOver",
+          net: cab.net,
+          money: cab.money,
+          fares: 1,
+          poaches: 0,
+          rank: 1,
+          ranked: 2,
+          grade: "E",
+          payout: expect.any(Number),
+          walletEarned: 0,
+          repEarned: expect.any(Number),
+        }),
+      );
       expect(sim.selfState(cab)).toMatchObject({ onShift: false, fare: null });
     });
 

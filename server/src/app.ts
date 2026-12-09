@@ -23,6 +23,7 @@ import { ChallengeRepository } from "./db/challenges.ts";
 import { LoadoutRepository } from "./db/loadouts.ts";
 import { MetricsRepository } from "./db/metrics.ts";
 import { PassportRepository } from "./db/passport.ts";
+import { ProgressionRepository } from "./db/progression.ts";
 import { SchoolRepository } from "./db/school.ts";
 import { DatabaseShiftSink } from "./db/shiftSink.ts";
 import { ShiftRepository } from "./db/shifts.ts";
@@ -95,6 +96,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const school = new SchoolRepository(options.pool);
   const metrics = new MetricsRepository(options.pool);
   const passport = new PassportRepository(options.pool);
+  const progression = new ProgressionRepository(options.pool);
   const wheel = new WheelRepository(options.pool);
   const adAdmins = options.adAdmins ?? [];
   const advertisers = new AdvertiserRepository(options.pool);
@@ -196,10 +198,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     passport,
     loadouts,
     wheel,
+    progression,
     adPerks,
   });
   registerAccountRoutes(app, { users, shifts, sessions, wallet });
-  registerShopRoutes(app, { sessions, loadouts });
+  registerShopRoutes(app, { sessions, loadouts, progression });
   registerWalletRoutes(app, {
     pool: options.pool,
     sessions,
@@ -220,7 +223,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
   registerChallengeRoutes(app, { sessions, challenges });
   registerPassportRoutes(app, { sessions, passport, cities, today });
-  registerSchoolRoutes(app, { pool: options.pool, sessions, school, wallet });
+  registerSchoolRoutes(app, { pool: options.pool, sessions, school, wallet, progression });
   registerMetricsRoutes(app, { sessions, metrics });
   registerPartyRoutes(app, { sessions, users, parties });
   registerGameSocket(app, {

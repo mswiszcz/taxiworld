@@ -341,6 +341,8 @@ export function renderLandingScreen(
     onAction: carryOut,
     onFocus: (focus) => preview?.focus(focus),
     onSafeArea: (insets) => preview?.safeArea(insets),
+    onResetCamera: () => preview?.resetCamera(),
+    onWheelSpin: (spinning) => preview?.setWheelSpin(spinning),
   });
   const editor = personaEditor({
     owned: () => new Set(shopState?.owned ?? []),

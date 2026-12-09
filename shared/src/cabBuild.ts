@@ -13,7 +13,7 @@ import type { CarId } from "./roster.ts";
 export const CAB_BODIES = ["hackney", "london"] as const;
 export type CabBody = (typeof CAB_BODIES)[number];
 
-export const LONDON_KINDS: readonly CosmeticKind[] = ["roofSign", "trail", "horn"];
+export const LONDON_KINDS: readonly CosmeticKind[] = ["roofSign", "trail", "horn", "underglow"];
 
 export interface CabBuild {
   body: CabBody;

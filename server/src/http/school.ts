@@ -1,6 +1,7 @@
 import {
   LESSONS,
   SCHOOL,
+  SCHOOL_STAR_REP,
   isLessonId,
   isPossibleScore,
   starsFor,
@@ -11,6 +12,7 @@ import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
 import { z } from "zod";
 import type { SessionStore } from "../auth/sessions.ts";
+import type { ProgressionRepository } from "../db/progression.ts";
 import type { SchoolRepository } from "../db/school.ts";
 import { inTransaction, lockOwner } from "../db/transaction.ts";
 import type { WalletRepository } from "../db/wallet.ts";
@@ -25,11 +27,12 @@ export interface SchoolDeps {
   sessions: SessionStore;
   school: SchoolRepository;
   wallet: WalletRepository;
+  progression?: ProgressionRepository;
 }
 
 export function registerSchoolRoutes(
   app: FastifyInstance,
-  { pool, sessions, school, wallet }: SchoolDeps,
+  { pool, sessions, school, wallet, progression }: SchoolDeps,
 ): void {
   const preHandler = authenticate(sessions);
 
@@ -69,6 +72,9 @@ export function registerSchoolRoutes(
               `${lesson.id}:${star}`,
             );
             if (paid) credited++;
+          }
+          if (credited > 0 && progression) {
+            await progression.addRep(client, ownerId, credited * SCHOOL_STAR_REP);
           }
         });
       }

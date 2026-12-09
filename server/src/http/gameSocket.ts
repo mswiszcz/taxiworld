@@ -146,7 +146,7 @@ class GameConnection implements HostClient {
       return;
     }
     const isPublic = message.party === undefined;
-    const [{ loadout, owned }, passport, hasFirstShift, coinBoostShifts] = await Promise.all([
+    const [{ loadout, owned, rep }, passport, hasFirstShift, coinBoostShifts] = await Promise.all([
       this.deps.loadouts.load(player.id, message.car),
       isPublic ? this.loadPassport(player.id, message.city) : null,
       isPublic && this.deps.wallet ? this.deps.wallet.hasFirstShiftBonus(player.id) : true,
@@ -174,6 +174,7 @@ class GameConnection implements HostClient {
       platform: this.portal ? (message.platform ?? "web") : "web",
       loadout,
       passport,
+      ...(rep !== undefined && { rep }),
       ...(testDrive && { testDrive: true }),
       ...(isPublic && !hasFirstShift && { firstShiftEligible: true }),
       ...(coinBoostShifts > 0 && { coinBoostShifts }),

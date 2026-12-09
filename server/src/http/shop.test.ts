@@ -1,4 +1,5 @@
 import {
+  EMPTY_PROGRESS,
   defaultPersona,
   encodePersona,
   shopPrice,
@@ -56,7 +57,17 @@ async function guestToken(): Promise<{ token: string; id: string }> {
   return { token: guest, id: user.id };
 }
 
+async function unlockAll(ownerId: string, rep = 5000): Promise<void> {
+  await database.pool.query(
+    `INSERT INTO owner_progress (owner_id, rep, best_grade, air_times, poaches, drifts)
+     VALUES ($1, $2, 'S', 20, 20, 30)
+     ON CONFLICT (owner_id) DO UPDATE SET rep = $2, best_grade = 'S', air_times = 20, poaches = 20, drifts = 30`,
+    [ownerId, rep],
+  );
+}
+
 async function own(...items: ShopItemId[]): Promise<void> {
+  await unlockAll(userId);
   await fund(
     userId,
     items.reduce((sum, item) => sum + shopPrice(item), 0),
@@ -104,6 +115,7 @@ describe("GET /api/shop", () => {
       },
       plate: null,
       persona: null,
+      progress: EMPTY_PROGRESS,
     });
   });
 
@@ -159,8 +171,9 @@ describe("POST /api/shop/buy", () => {
   });
 
   describe("with a guest", () => {
-    it("sells a cab to the guest", async () => {
+    it("sells a cab to the guest once unlocked", async () => {
       const guest = await guestToken();
+      await unlockAll(guest.id, 300);
       await fund(guest.id, 1000);
       const response = await buy("float", guest.token);
       expect(response.statusCode).toBe(200);
@@ -173,10 +186,31 @@ describe("POST /api/shop/buy", () => {
 
     it("refuses a guest without enough coins", async () => {
       const guest = await guestToken();
+      await unlockAll(guest.id, 300);
       await fund(guest.id, shopPrice("float") - 1);
       expect((await buy("float", guest.token)).statusCode).toBe(402);
       expect(await new LoadoutRepository(database.pool).owned(guest.id)).toEqual([]);
     });
+  });
+
+  it("refuses locked Tier 2+ and milestone items with 403", async () => {
+    await fund(userId, 5000);
+    const lockedTier = await buy("float");
+    expect(lockedTier.statusCode).toBe(403);
+    expect(lockedTier.json().error).toContain("Tier 2");
+
+    await unlockAll(userId, 2500);
+    await database.pool.query("UPDATE owner_progress SET poaches = 2 WHERE owner_id = $1", [
+      userId,
+    ]);
+    const lockedMilestone = await buy("hoodBlower");
+    expect(lockedMilestone.statusCode).toBe(403);
+    expect(lockedMilestone.json().error).toContain("Poach 5 passengers");
+
+    await database.pool.query("UPDATE owner_progress SET poaches = 5 WHERE owner_id = $1", [
+      userId,
+    ]);
+    expect((await buy("hoodBlower")).statusCode).toBe(200);
   });
 
   it("refuses to buy a free cab", async () => {
@@ -187,6 +221,7 @@ describe("POST /api/shop/buy", () => {
   });
 
   it("never spends the same coins twice", async () => {
+    await unlockAll(userId, 300);
     await fund(userId, shopPrice("torqueCam"));
     const responses = await Promise.all([buy("torqueCam"), buy("longGears")]);
     const statuses = responses.map((response) => response.statusCode).sort();
@@ -318,11 +353,11 @@ describe("POST /api/shop/equip", () => {
       expect((await post("/api/shop/equip", { item: "hoodScoop" })).statusCode).toBe(400);
     });
 
-    it("refuses a car it doesn't fit", async () => {
+    it("equips body parts on any car", async () => {
       await own("hoodScoop");
       const response = await post("/api/shop/equip", { item: "hoodScoop", car: "roadster" });
-      expect(response.statusCode).toBe(400);
-      expect(response.json()).toEqual({ error: "That part doesn't fit this car" });
+      expect(response.statusCode).toBe(200);
+      expect(response.json().parts.roadster).toEqual({ hood: "hoodScoop" });
     });
   });
 });
@@ -580,6 +615,7 @@ describe("LoadoutRepository.load", () => {
     expect(await repository().load("guest-1", "cabbie")).toEqual({
       loadout: { tuning: {}, cosmetics: { horn: "hornDuck" } },
       owned: new Set(["pickup"]),
+      rep: 0,
     });
   });
 

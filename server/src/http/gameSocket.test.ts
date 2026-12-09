@@ -19,6 +19,7 @@ import { buildTestApp, registerUser } from "../test/app.ts";
 import { TEST_DAY, TEST_YESTERDAY } from "../test/fixtures.ts";
 import { startTestDatabase, type TestDatabase } from "../test/database.ts";
 import { SessionStore } from "../auth/sessions.ts";
+import { ProgressionRepository } from "../db/progression.ts";
 import { UserRepository } from "../db/users.ts";
 import { WalletRepository } from "../db/wallet.ts";
 import { InProcessWorldHost } from "../game/host/inProcessHost.ts";
@@ -273,6 +274,7 @@ describe("WebSocket /ws", () => {
       });
       const { token, user } = response.json();
       await new WalletRepository(database.pool).credit(database.pool, user.id, 2000, "test", "s");
+      await new ProgressionRepository(database.pool).addRep(database.pool, user.id, 4500);
       const bought = await app.inject({
         method: "POST",
         url: "/api/shop/buy",

@@ -51,9 +51,11 @@ import {
   randomPersona,
   resolveCarPair,
   shiftPayout,
+  shiftRep,
   speedOf,
   stampLandmark,
   stepCar,
+  tierForRep,
   tickEffects,
   trafficBodies,
   trafficCuts,
@@ -389,6 +391,7 @@ export class Simulation implements ItemContext {
       coinBoostShifts: profile.coinBoostShifts ?? 0,
       passport: this.passportFor(profile),
       stamps: new Map(),
+      rep: profile.rep ?? 0,
     };
     this.byId.set(profile.id, cab);
     this.byNet.set(cab.net, cab);
@@ -1325,6 +1328,19 @@ export class Simulation implements ItemContext {
       true,
     );
     const bonus = outcome && this.adBonusFor(cab, outcome);
+    const repEarned =
+      outcome && !outcome.party
+        ? shiftRep({
+            stats: outcome.stats,
+            grade,
+            stamps: outcome.stamps.length,
+            goldStamps: outcome.stamps.filter((stamp) => stamp.gold).length,
+          })
+        : 0;
+    const beforeRep = cab.rep;
+    const tierBefore = tierForRep(beforeRep).tier;
+    const tierAfter = tierForRep(beforeRep + repEarned).tier;
+    if (repEarned > 0) cab.rep = beforeRep + repEarned;
     this.events.push({
       kind: "shiftOver",
       net: cab.net,
@@ -1340,6 +1356,7 @@ export class Simulation implements ItemContext {
       ...(firstShiftBonus && { firstShiftBonus }),
       ...(coinBoostBonus && { coinBoostBonus }),
       ...(cab.profile.testDrive && { testDrive: true }),
+      ...(repEarned > 0 && { repEarned, tierBefore, tierAfter }),
     });
     if (this.options.party && !cab.profile.bot) this.bench(cab);
   }

@@ -6,6 +6,7 @@ import {
   TUNING_SLOTS,
   encodePersona,
   fitsCar,
+  formatUnlockError,
   isCar,
   isPartSlot,
   isPersonaItem,
@@ -15,12 +16,14 @@ import {
   plateError,
   sanitisePersona,
   shopPrice,
+  unlockStatus,
   type CosmeticId,
 } from "@taxiworld/shared";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { SessionStore } from "../auth/sessions.ts";
 import type { LoadoutRepository } from "../db/loadouts.ts";
+import type { ProgressionRepository } from "../db/progression.ts";
 import { authenticate, sessionOf } from "./authenticate.ts";
 
 export const SHOP_RATE_LIMIT = { max: 30, timeWindow: "1 minute" } as const;
@@ -39,9 +42,13 @@ const personaBodySchema = z.object({ persona: personaSchema });
 export interface ShopDeps {
   sessions: SessionStore;
   loadouts: LoadoutRepository;
+  progression?: ProgressionRepository;
 }
 
-export function registerShopRoutes(app: FastifyInstance, { sessions, loadouts }: ShopDeps): void {
+export function registerShopRoutes(
+  app: FastifyInstance,
+  { sessions, loadouts, progression }: ShopDeps,
+): void {
   const preHandler = authenticate(sessions);
   const writeRoute = { preHandler, config: { rateLimit: SHOP_RATE_LIMIT } };
 
@@ -60,6 +67,16 @@ export function registerShopRoutes(app: FastifyInstance, { sessions, loadouts }:
     }
     if (isCar(parsed.data.item) && shopPrice(parsed.data.item) === 0) {
       return reply.code(400).send({ error: "That cab is free." });
+    }
+    if (progression) {
+      const [progress, owned] = await Promise.all([
+        progression.load(ownerId),
+        loadouts.owned(ownerId),
+      ]);
+      const status = unlockStatus(parsed.data.item, progress, new Set(owned));
+      if (!status.unlocked) {
+        return reply.code(403).send({ error: formatUnlockError(status) });
+      }
     }
     const result = await loadouts.buy(ownerId, parsed.data.item);
     if (result === "owned") return reply.code(409).send({ error: "You already own that" });

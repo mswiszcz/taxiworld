@@ -2,11 +2,14 @@ import {
   CAR_IDS,
   CARS,
   COSMETICS,
+  EMPTY_PROGRESS,
   TUNING_PARTS,
   WALLET,
   isCar,
   isPartSlot,
   isTuningPart,
+  nextTierForRep,
+  tierForRep,
   type CabBody,
   type CarId,
   type CityId,
@@ -15,6 +18,7 @@ import {
   type ShopState,
   type StyleKind,
 } from "@taxiworld/shared";
+import vinylAtlas from "../../../shared/src/vinylAtlas.json" with { type: "json" };
 import { audioEngine } from "../audio/audioEngine.ts";
 import type { Cue } from "../audio/sound.ts";
 import {
@@ -63,8 +67,11 @@ import {
   TUNING_NOTE,
   cabArt,
   chipLabel,
+  hasPartArt,
   icon,
   itemName,
+  lockIcon,
+  partArt,
   statBars,
   tileName,
   tileState,
@@ -94,6 +101,8 @@ export interface GarageOptions {
   onAction: (action: ScreenAction) => void;
   onFocus: (focus: GarageFocus) => void;
   onSafeArea: (insets: SafeArea) => void;
+  onResetCamera?: () => void;
+  onWheelSpin?: (on: boolean) => void;
   personaDock?: HTMLElement;
   onClosePersona?: () => void;
   portalAds?: boolean;
@@ -163,6 +172,7 @@ const EMPTY_SHOP: ShopState = {
   parts: perCar(),
   plate: null,
   persona: null,
+  progress: EMPTY_PROGRESS,
 };
 
 export function errorMessage(error: unknown): string {
@@ -192,13 +202,22 @@ export function garage(options: GarageOptions): Garage {
   let lastLevel: MenuView["level"] | undefined;
   let lastCardKey = "";
 
+  const repTierBadge = el("span", { class: "garage-rep-tier" });
+  const repCount = el("span", { class: "garage-rep-count" });
+  const repFill = el("span", { class: "garage-rep-fill" });
+  const repHud = el(
+    "div",
+    { class: "garage-rep", "aria-label": "Street Rep tier" },
+    el("div", { class: "garage-rep-head" }, repTierBadge, repCount),
+    el("div", { class: "garage-rep-track" }, repFill),
+  );
   const balance = el("p", { class: "garage-balance" });
   const balanceLive = el("span", { class: "sr-only", "aria-live": "polite" });
   const top = el(
     "header",
     { class: "showroom-top" },
     options.brand,
-    el("div", { class: "showroom-wallet" }, balance, balanceLive, options.account),
+    el("div", { class: "showroom-wallet" }, repHud, balance, balanceLive, options.account),
   );
   const cta = guest && options.register ? registerCta(options.register) : null;
   const status = el("p", { class: "garage-status", role: "status", "aria-live": "polite" });
@@ -276,6 +295,7 @@ export function garage(options: GarageOptions): Garage {
   const cardNote = el("p", { class: "garage-card-note" });
   const cardStats = el("div", { class: "garage-stats" });
   const cardDeltas = el("ul", { class: "garage-deltas", "aria-label": "Stat changes" });
+  const cardUnlock = el("div", { class: "garage-unlock", hidden: true });
   const cardPrice = el("span", { class: "garage-price" });
   const cardState = el("span", { class: "garage-state" });
   const action = el("button", { type: "button", class: "btn btn-primary garage-action" });
@@ -315,6 +335,7 @@ export function garage(options: GarageOptions): Garage {
     cardNote,
     cardStats,
     cardDeltas,
+    cardUnlock,
     el(
       "div",
       { class: "garage-card-foot" },
@@ -379,6 +400,31 @@ export function garage(options: GarageOptions): Garage {
     homeCoins,
     homePerks,
   );
+  let wheelSpinning = false;
+  const resetViewBtn = el(
+    "button",
+    { type: "button", class: "btn showroom-tool-btn", "aria-label": "Reset camera view" },
+    "Reset view",
+  );
+  const spinWheelsBtn = el(
+    "button",
+    {
+      type: "button",
+      class: "btn showroom-tool-btn",
+      "aria-pressed": "false",
+      "aria-label": "Spin wheels",
+    },
+    "Spin wheels",
+  );
+  const showroomTools = el(
+    "div",
+    {
+      class: "showroom-tools",
+      hidden: !options.onResetCamera && !options.onWheelSpin,
+    },
+    options.onResetCamera ? resetViewBtn : null,
+    options.onWheelSpin ? spinWheelsBtn : null,
+  );
   const hints = el("p", { class: "garage-hints", "aria-hidden": "true" });
   const stage = el("div", { class: "garage-stage", "aria-label": "Live preview" }, options.preview);
 
@@ -396,6 +442,7 @@ export function garage(options: GarageOptions): Garage {
     panels.element,
     homeCard,
     cta,
+    showroomTools,
     options.personaDock ?? null,
     el("div", { class: "showroom-foot" }, back, options.footer, hints),
   );
@@ -497,11 +544,30 @@ export function garage(options: GarageOptions): Garage {
     );
   }
 
+  function renderRepHud(): void {
+    const progress = shop.progress ?? EMPTY_PROGRESS;
+    const current = tierForRep(progress.rep);
+    const next = nextTierForRep(progress.rep);
+    setText(repTierBadge, `${current.badge} ${current.name}`);
+    const pct = next
+      ? Math.min(
+          100,
+          Math.max(
+            0,
+            ((progress.rep - current.minRep) / Math.max(1, next.minRep - current.minRep)) * 100,
+          ),
+        )
+      : 100;
+    setText(repCount, next ? `${progress.rep} / ${next.minRep} REP` : `${progress.rep} MAX REP`);
+    repFill.style.width = `${pct.toFixed(1)}%`;
+  }
+
   function showBalance(): void {
     const text = balanceText(shop.balance);
     setText(homeCoins, text);
     if (loaded && shownBalance !== shop.balance) setText(balanceLive, text);
     countTo(shop.balance);
+    renderRepHud();
   }
 
   function accept(state: ShopState): void {
@@ -603,13 +669,21 @@ export function garage(options: GarageOptions): Garage {
       void run(() => buyItem(auth, item), `Bought ${name}.`, cue, "Bought", drive);
       return;
     }
-    if (request.verb === "buy") {
-      void run(() => buyItem(auth, item), `Bought ${name}. Equip it to use it.`, cue, "Bought");
-      return;
-    }
     const part = isTuningPart(item) ? TUNING_PARTS[item] : undefined;
     const kind = part ? undefined : COSMETICS[item as CosmeticId].kind;
     const perCarItem = part || (kind && isPartSlot(kind));
+    if (request.verb === "buy") {
+      void run(
+        async () => {
+          await buyItem(auth, item);
+          return equipItem(auth, item, perCarItem ? target : undefined);
+        },
+        `Bought & fitted ${name}.`,
+        cue,
+        "Fitted",
+      );
+      return;
+    }
     if (request.verb === "equip") {
       void run(
         () => equipItem(auth, item, perCarItem ? target : undefined),
@@ -761,20 +835,55 @@ export function garage(options: GarageOptions): Garage {
 
   function tileFace(view: MenuView, tile: Tile, chip: Chip | undefined): Element {
     if (view.level === "cabs") return cabArt(tile.swatch ?? "#ffffff");
+    if (chip?.type === "cosmetic" && chip.kind === "decalWrap" && tile.item) {
+      const [design, color = "#ffffff"] = COSMETICS[tile.item as CosmeticId].value.split(":");
+      const cells = vinylAtlas.cells as Record<string, { col: number; row: number }>;
+      const cell = design ? cells[design] : undefined;
+      if (cell) {
+        const posX = vinylAtlas.cols > 1 ? (cell.col / (vinylAtlas.cols - 1)) * 100 : 0;
+        const posY = vinylAtlas.rows > 1 ? (cell.row / (vinylAtlas.rows - 1)) * 100 : 0;
+        const url = `url(${import.meta.env.BASE_URL}vinyls/vinyl_atlas.png)`;
+        return el(
+          "span",
+          { class: "garage-swatch garage-swatch-wrap" },
+          el("span", {
+            class: "garage-wrap-preview",
+            style: `background-color:${color};mask-image:${url};-webkit-mask-image:${url};mask-position:${posX}% ${posY}%;-webkit-mask-position:${posX}% ${posY}%`,
+          }),
+        );
+      }
+    }
+    if (chip?.type === "cosmetic" && chip.kind === "finish" && tile.item) {
+      const finish = COSMETICS[tile.item as CosmeticId].value;
+      return el("span", { class: `garage-swatch garage-swatch-finish is-finish-${finish}` });
+    }
+    if (chip?.type === "cosmetic" && chip.kind === "underglow" && tile.item) {
+      return tile.swatch
+        ? el("span", {
+            class: "garage-swatch garage-swatch-neon",
+            style: `--swatch:${tile.swatch}`,
+          })
+        : el("span", { class: "garage-swatch garage-swatch-neon is-spectrum" });
+    }
     if (tile.swatch) {
       return el("span", { class: "garage-swatch", style: `--swatch:${tile.swatch}` });
+    }
+    if (tile.item && chip?.type === "cosmetic" && hasPartArt(chip.kind)) {
+      return el("span", { class: "garage-swatch garage-swatch-part" }, partArt(chip.kind));
     }
     const glyph = !tile.item
       ? "—"
       : chip?.type === "cosmetic"
-        ? (KIND_GLYPHS[chip.kind] ?? "✦")
+        ? (KIND_GLYPHS[chip.kind] ?? "★")
         : "▲";
     return el("span", { class: "garage-swatch garage-swatch-glyph" }, glyph);
   }
 
-  function tileFoot(view: MenuView, tile: Tile, locked: boolean): string {
-    if (tile.equipped) return view.level === "cabs" ? "✔ Driving" : "✔ Fitted";
-    if (locked) return `🔒 ${tile.view ? tile.view.price.replace(` ${WALLET.currency}`, "") : ""}`;
+  function tileFoot(view: MenuView, tile: Tile, locked: boolean, tierLocked: boolean): string {
+    if (tile.equipped) return view.level === "cabs" ? "Driving" : "Fitted";
+    if (tierLocked || locked) {
+      return tile.view ? tile.view.price.replace(` ${WALLET.currency}`, "") : "Locked";
+    }
     return tile.view?.status ?? "";
   }
 
@@ -790,23 +899,33 @@ export function garage(options: GarageOptions): Garage {
         const stamped = stamp?.key === tileKey({ ...view, tile: index });
         const name = tileName(tile, chip);
         const state = tileState(tile, view.level === "cabs" ? "Driving" : "Equipped");
-        const locked = tile.view?.action === "buy" || tile.view?.action === "short";
+        const tierLocked = tile.view?.action === "locked";
+        const locked = tierLocked || tile.view?.action === "buy" || tile.view?.action === "short";
+        const badge = tierLocked
+          ? el(
+              "span",
+              { class: "garage-tile-badge", "aria-hidden": "true" },
+              lockIcon(),
+              tile.view!.status,
+            )
+          : null;
         const li = el(
           "li",
           {
             id: `garage-tile-${index}`,
             role: "option",
-            class: `garage-tile${focused ? " is-focused" : ""}${tile.equipped ? " is-equipped" : ""}${locked ? " is-locked" : ""}${stamped ? " is-stamped" : ""}`,
+            class: `garage-tile${focused ? " is-focused" : ""}${tile.equipped ? " is-equipped" : ""}${locked ? " is-locked" : ""}${tierLocked ? " is-tier-locked" : ""}${stamped ? " is-stamped" : ""}`,
             "data-stamp": stamped ? stamp?.word : undefined,
             "aria-selected": String(focused),
             "aria-label": state ? `${name}, ${state}` : name,
           },
+          badge,
           tileFace(view, tile, chip),
           el("span", { class: "garage-tile-name" }, name),
           el(
             "span",
             { class: "garage-tile-foot", "aria-hidden": "true" },
-            tileFoot(view, tile, locked),
+            tileFoot(view, tile, locked, tierLocked),
           ),
         );
         li.addEventListener("click", () => apply({ pick: "tile", index }));
@@ -860,10 +979,43 @@ export function garage(options: GarageOptions): Garage {
       ),
     );
     cardDeltas.hidden = deltas.length === 0;
+    const unlock = tile.view?.action === "locked" ? tile.view.unlock : undefined;
+    if (unlock && unlock.requirements.length > 0) {
+      cardUnlock.replaceChildren(
+        el("p", { class: "garage-unlock-title" }, lockIcon(), "Locked — Play shifts to unlock"),
+        ...unlock.requirements.map((req) => {
+          const pct =
+            req.target > 0 ? Math.min(100, Math.max(0, (req.current / req.target) * 100)) : 0;
+          return el(
+            "div",
+            { class: `garage-unlock-req${req.met ? " is-met" : ""}` },
+            el(
+              "div",
+              { class: "garage-unlock-row" },
+              el("span", {}, req.label),
+              el("span", { class: "garage-unlock-count" }, `${req.current} / ${req.target}`),
+            ),
+            el(
+              "div",
+              { class: "garage-unlock-track" },
+              el("span", { class: "garage-unlock-fill", style: `width:${pct.toFixed(1)}%` }),
+            ),
+          );
+        }),
+      );
+      cardUnlock.hidden = false;
+    } else {
+      cardUnlock.replaceChildren();
+      cardUnlock.hidden = true;
+    }
     setText(cardPrice, tile.view?.price ?? "");
     const equipped = cabs ? "Driving" : "Equipped";
     const short = tile.view?.action === "short";
-    setText(cardState, tile.equipped ? equipped : short ? "" : (tile.view?.status ?? ""));
+    const lockedReq = tile.view?.action === "locked";
+    setText(
+      cardState,
+      tile.equipped ? equipped : short || lockedReq ? "" : (tile.view?.status ?? ""),
+    );
     cardState.className = `garage-state garage-state-${tile.equipped ? "unequip" : (tile.view?.action ?? "stock")}`;
     renderAction(view, name);
   }
@@ -884,6 +1036,7 @@ export function garage(options: GarageOptions): Garage {
     const verb = view.action.verb;
     action.hidden = verb === "none" || verb === "enter" || verb === "plate";
     action.classList.toggle("is-short", verb === "short");
+    action.classList.toggle("is-locked-cta", verb === "locked");
     if (verb === "choose") {
       action.textContent = "Use this cab";
       action.setAttribute("aria-label", `Use the ${name}`);
@@ -892,6 +1045,11 @@ export function garage(options: GarageOptions): Garage {
       action.textContent = ACTION_VERBS[verb];
       action.setAttribute("aria-label", `${ACTION_VERBS[verb]} ${itemName(view.action.item)}`);
       holdAction(busy);
+    } else if (verb === "locked") {
+      const summary = view.focused?.view?.unlock?.summary || "Play shifts to unlock";
+      action.textContent = `Locked · ${summary}`;
+      action.setAttribute("aria-label", `${name} locked: ${summary}`);
+      holdAction(true);
     } else if (verb === "short") {
       const text = `${view.focused!.view!.status} ${WALLET.currency}`;
       action.textContent = text;
@@ -1006,6 +1164,8 @@ export function garage(options: GarageOptions): Garage {
     renderRail(view);
     panels.show(view.panel);
     shopRegion.hidden = !shopping;
+    showroomTools.hidden =
+      (!options.onResetCamera && !options.onWheelSpin) || view.level === "panel" || personaOpen;
     renderChips(view);
     renderStrip(view);
     renderCard(view.level === "rail" ? menuView(ctx, { ...menu, level: "strip" }) : view);
@@ -1080,6 +1240,12 @@ export function garage(options: GarageOptions): Garage {
     render();
   });
   action.addEventListener("click", actOnCard);
+  resetViewBtn.addEventListener("click", () => options.onResetCamera?.());
+  spinWheelsBtn.addEventListener("click", () => {
+    wheelSpinning = !wheelSpinning;
+    spinWheelsBtn.setAttribute("aria-pressed", String(wheelSpinning));
+    options.onWheelSpin?.(wheelSpinning);
+  });
   wheelBtn.addEventListener("click", () => options.onOpenWheel?.());
   boostBtn.addEventListener("click", () => {
     if (busy || !options.onClaimCoinBoost) return;

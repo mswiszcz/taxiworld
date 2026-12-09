@@ -1,8 +1,15 @@
 import {
+  EMPTY_PROGRESS,
   nextLicenceGrade,
+  nextTierForRep,
+  nextUnlockTeaser,
+  tierForRep,
+  tierSpec,
   type CarId,
   type ChallengesResponse,
+  type GarageTier,
   type LicenceGrade,
+  type OwnerProgress,
 } from "@taxiworld/shared";
 import { doubleCoinsNotice, type DoubleCoinsOutcome } from "../game/doubleCoins.ts";
 import {
@@ -30,12 +37,15 @@ export interface ResultsCard {
   grade: LicenceGrade;
   payout: number;
   walletEarned: number;
+  repEarned?: number;
+  tierBefore?: number;
+  tierAfter?: number;
   firstShiftBonus?: number;
   coinBoostBonus?: number;
   testDrive?: boolean;
   guest: boolean;
   passport: ShiftPassport | undefined;
-  shop: { balance: number; owned: ReadonlySet<string> };
+  shop: { balance: number; owned: ReadonlySet<string>; progress?: OwnerProgress };
 }
 
 export interface ResultsCues {
@@ -161,6 +171,69 @@ export function resultsView(
     nextCabNote.hidden = !next;
   };
   showNextCab(results.shop.balance);
+  const progress =
+    results.shop.progress ?? (results.repEarned !== undefined ? EMPTY_PROGRESS : undefined);
+  let repBox: HTMLElement | null = null;
+  if (progress) {
+    const currentTier = tierForRep(progress.rep);
+    const nextTier = nextTierForRep(progress.rep);
+    const pct = nextTier
+      ? Math.min(
+          100,
+          Math.max(
+            0,
+            ((progress.rep - currentTier.minRep) /
+              Math.max(1, nextTier.minRep - currentTier.minRep)) *
+              100,
+          ),
+        )
+      : 100;
+    const tierUp =
+      results.tierAfter !== undefined &&
+      results.tierBefore !== undefined &&
+      results.tierAfter > results.tierBefore;
+    const promoted =
+      tierUp && results.tierAfter ? tierSpec(results.tierAfter as GarageTier) : undefined;
+    const teaser = nextUnlockTeaser(progress, results.shop.owned);
+    repBox = el(
+      "div",
+      { class: "results-rep", "aria-hidden": "true" },
+      promoted
+        ? el(
+            "p",
+            { class: "results-tier-up ink" },
+            `TIER UP! ${promoted.badge} ${promoted.name} — ${promoted.tagline}`,
+          )
+        : null,
+      el(
+        "div",
+        { class: "results-rep-head" },
+        el(
+          "span",
+          { class: "results-rep-badge" },
+          results.repEarned !== undefined && results.repEarned > 0
+            ? `+${results.repEarned} Street Rep`
+            : `${currentTier.badge} ${currentTier.name}`,
+        ),
+        el(
+          "span",
+          { class: "results-next-grade-target" },
+          nextTier
+            ? `${progress.rep} / ${nextTier.minRep} REP`
+            : `${currentTier.badge} ${currentTier.name}`,
+        ),
+      ),
+      el(
+        "div",
+        { class: "results-progress-track" },
+        el("span", {
+          class: "results-progress-fill results-rep-fill",
+          style: `width:${pct.toFixed(1)}%`,
+        }),
+      ),
+      teaser ? el("p", { class: "results-rep-teaser" }, `Next unlock: ${teaser.headline}`) : null,
+    );
+  }
   let disposed = false;
   const challengeBox = el("div", { class: "results-challenges", hidden: true });
   if (extras.challenges) {
@@ -255,6 +328,7 @@ export function resultsView(
       el("dl", { class: "results" }, stats.money, stats.fares, stats.poaches, stats.rank),
     ),
     nextGradeBar,
+    repBox,
     wallet,
     nextCabNote,
     challengeBox,

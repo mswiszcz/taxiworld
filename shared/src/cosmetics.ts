@@ -3,7 +3,7 @@ import { PERSONA_ITEM_IDS, PERSONA_ITEMS, isPersonaItem, type PersonaItemId } fr
 import { CAR_IDS, CARS, type CarId } from "./roster.ts";
 import { TUNING_PART_IDS, TUNING_PARTS, type TuningPartId } from "./tuning.ts";
 
-export const STYLE_KINDS = [
+export const BASE_STYLE_KINDS = [
   "paint",
   "roofSign",
   "trail",
@@ -15,9 +15,13 @@ export const STYLE_KINDS = [
   "decalStripe",
   "decalGraphic",
 ] as const;
+
+export const EXTRA_STYLE_KINDS = ["underglow", "rimPaint", "caliper", "decalWrap"] as const;
+
+export const STYLE_KINDS = [...BASE_STYLE_KINDS, ...EXTRA_STYLE_KINDS] as const;
 export type StyleKind = (typeof STYLE_KINDS)[number];
 
-export const PART_SLOTS = [
+export const BASE_PART_SLOTS = [
   "frontBumper",
   "rearBumper",
   "skirts",
@@ -28,6 +32,10 @@ export const PART_SLOTS = [
   "mirrors",
   "exhaust",
 ] as const;
+
+export const EXTRA_PART_SLOTS = ["roofScoop"] as const;
+
+export const PART_SLOTS = [...BASE_PART_SLOTS, ...EXTRA_PART_SLOTS] as const;
 export type PartSlot = (typeof PART_SLOTS)[number];
 
 const PART_NODE = new RegExp(partNodePattern.pattern);
@@ -38,12 +46,26 @@ export function partNode(name: string): [PartSlot, number] | undefined {
   return slot && [slot, Number(match![2])];
 }
 
-// Append-only (see encodeBuild): never remove or reorder kinds or ids. A new kind goes at the end of
-// COSMETIC_KINDS, after PART_SLOTS; a new id goes at the end of COSMETIC_IDS. At most 35 ids per kind.
-export const COSMETIC_KINDS = [...STYLE_KINDS, ...PART_SLOTS] as const;
+// Append-only (see encodeBuild): never remove or reorder kinds or ids. Indices 0..18 stay
+// BASE_STYLE_KINDS followed by BASE_PART_SLOTS; new kinds go at the end, and new ids go at the
+// end of COSMETIC_IDS. At most 35 ids per kind.
+export const COSMETIC_KINDS = [
+  ...BASE_STYLE_KINDS,
+  ...BASE_PART_SLOTS,
+  ...EXTRA_STYLE_KINDS,
+  ...EXTRA_PART_SLOTS,
+] as const;
 export type CosmeticKind = (typeof COSMETIC_KINDS)[number];
 
-export const PAINT_FINISHES = ["gloss", "metallic", "pearl", "matte"] as const;
+export const PAINT_FINISHES = [
+  "gloss",
+  "metallic",
+  "pearl",
+  "matte",
+  "chrome",
+  "carbon",
+  "chameleon",
+] as const;
 export type PaintFinish = (typeof PAINT_FINISHES)[number];
 
 export const COSMETIC_IDS = [
@@ -113,6 +135,66 @@ export const COSMETIC_IDS = [
   "graphicUnionJack",
   "graphicCheckers",
   "graphicStars",
+  "paintElectricBlue",
+  "paintNeonLime",
+  "paintCrimson",
+  "paintGunmetal",
+  "paintPearlWhite",
+  "paintSunsetGold",
+  "finishChrome",
+  "finishCarbon",
+  "finishChameleon",
+  "frontBumperGT",
+  "frontBumperRally",
+  "rearBumperGT",
+  "rearBumperWide",
+  "skirtsGT",
+  "skirtsWide",
+  "hoodVented",
+  "hoodBlower",
+  "spoilerDual",
+  "mirrorsAero",
+  "mirrorsGT",
+  "mirrorsJdm",
+  "exhaustQuad",
+  "exhaustTwinAngled",
+  "roofScoopRally",
+  "roofScoopTwin",
+  "roofScoopLightbar",
+  "rimsTuner",
+  "rimsMesh",
+  "rimsTurbofan",
+  "tyresSlammed",
+  "rimBlack",
+  "rimBronze",
+  "rimWhite",
+  "rimGunmetal",
+  "rimRed",
+  "rimChrome",
+  "rimCyan",
+  "rimGold",
+  "caliperRed",
+  "caliperYellow",
+  "caliperBlue",
+  "caliperLime",
+  "caliperPurple",
+  "caliperGold",
+  "neonCyan",
+  "neonAmber",
+  "neonMagenta",
+  "neonLime",
+  "neonViolet",
+  "neonCrimson",
+  "neonWhite",
+  "neonSpectrum",
+  "wrapRazor",
+  "wrapVoltage",
+  "wrapInferno",
+  "wrapGraffiti",
+  "wrapHexCarbon",
+  "wrapDragon",
+  "wrapCrownApex",
+  "wrapMwHero",
 ] as const;
 export type CosmeticId = (typeof COSMETIC_IDS)[number];
 
@@ -124,8 +206,6 @@ export interface Cosmetic {
   value: string;
   cars?: readonly CarId[];
 }
-
-const CAB_ONLY: readonly CarId[] = ["cabbie"];
 
 export const COSMETICS: Record<CosmeticId, Cosmetic> = {
   paintRacingGreen: {
@@ -261,7 +341,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "No Chequers",
     price: 40,
     value: "off",
-    cars: CAB_ONLY,
   },
   bandRacing: {
     id: "bandRacing",
@@ -269,7 +348,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Racing Chequers",
     price: 160,
     value: "racing",
-    cars: CAB_ONLY,
   },
   stripeTwinWhite: {
     id: "stripeTwinWhite",
@@ -277,7 +355,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Twin Stripes White",
     price: 180,
     value: "twin:#f5f5f5",
-    cars: CAB_ONLY,
   },
   stripeTwinBlack: {
     id: "stripeTwinBlack",
@@ -285,7 +362,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Twin Stripes Black",
     price: 180,
     value: "twin:#1b1b1f",
-    cars: CAB_ONLY,
   },
   stripeSpeed: {
     id: "stripeSpeed",
@@ -293,7 +369,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Speed Stripe",
     price: 140,
     value: "speed:#1b1b1f",
-    cars: CAB_ONLY,
   },
   graphicFlames: {
     id: "graphicFlames",
@@ -301,7 +376,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Flames",
     price: 260,
     value: "flames:#ff6a00",
-    cars: CAB_ONLY,
   },
   graphicNumber: {
     id: "graphicNumber",
@@ -309,7 +383,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Race Number 07",
     price: 150,
     value: "number:#1b1b1f",
-    cars: CAB_ONLY,
   },
   graphicBolt: {
     id: "graphicBolt",
@@ -317,7 +390,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Lightning Bolt",
     price: 200,
     value: "bolt:#5b2bc2",
-    cars: CAB_ONLY,
   },
   frontBumperSport: {
     id: "frontBumperSport",
@@ -325,7 +397,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Sport Splitter",
     price: 220,
     value: "1",
-    cars: CAB_ONLY,
   },
   rearBumperDiffuser: {
     id: "rearBumperDiffuser",
@@ -333,7 +404,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Diffuser",
     price: 200,
     value: "1",
-    cars: CAB_ONLY,
   },
   skirtsSport: {
     id: "skirtsSport",
@@ -341,7 +411,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Sport Skirts",
     price: 180,
     value: "1",
-    cars: CAB_ONLY,
   },
   hoodScoop: {
     id: "hoodScoop",
@@ -349,7 +418,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Scoop Bonnet",
     price: 240,
     value: "1",
-    cars: CAB_ONLY,
   },
   spoilerLip: {
     id: "spoilerLip",
@@ -518,7 +586,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Chevron Band",
     price: 160,
     value: "chevron",
-    cars: CAB_ONLY,
   },
   stripeTwinGold: {
     id: "stripeTwinGold",
@@ -526,7 +593,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Gold Twin",
     price: 180,
     value: "twin:#d4af37",
-    cars: CAB_ONLY,
   },
   stripeSide: {
     id: "stripeSide",
@@ -534,7 +600,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Side Sweep",
     price: 160,
     value: "sweep:#f5f5f5",
-    cars: CAB_ONLY,
   },
   graphicUnionJack: {
     id: "graphicUnionJack",
@@ -542,7 +607,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Union Flag",
     price: 260,
     value: "flag:#ffffff",
-    cars: CAB_ONLY,
   },
   graphicCheckers: {
     id: "graphicCheckers",
@@ -550,7 +614,6 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Finish Line",
     price: 200,
     value: "finish:#1b1b1f",
-    cars: CAB_ONLY,
   },
   graphicStars: {
     id: "graphicStars",
@@ -558,7 +621,426 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     name: "Star Shower",
     price: 220,
     value: "stars:#ffd23f",
-    cars: CAB_ONLY,
+  },
+  paintElectricBlue: {
+    id: "paintElectricBlue",
+    kind: "paint",
+    name: "Electric Blue",
+    price: 260,
+    value: "#1d63ff",
+  },
+  paintNeonLime: {
+    id: "paintNeonLime",
+    kind: "paint",
+    name: "Acid Lime",
+    price: 280,
+    value: "#7cff2b",
+  },
+  paintCrimson: {
+    id: "paintCrimson",
+    kind: "paint",
+    name: "Crimson Velvet",
+    price: 280,
+    value: "#9e0b22",
+  },
+  paintGunmetal: {
+    id: "paintGunmetal",
+    kind: "paint",
+    name: "Gunmetal Grey",
+    price: 260,
+    value: "#4b525c",
+  },
+  paintPearlWhite: {
+    id: "paintPearlWhite",
+    kind: "paint",
+    name: "Arctic Pearl",
+    price: 320,
+    value: "#f4f6fb",
+  },
+  paintSunsetGold: {
+    id: "paintSunsetGold",
+    kind: "paint",
+    name: "Sunset Gold",
+    price: 340,
+    value: "#ff9e1b",
+  },
+  finishChrome: {
+    id: "finishChrome",
+    kind: "finish",
+    name: "Mirror Chrome",
+    price: 480,
+    value: "chrome",
+  },
+  finishCarbon: {
+    id: "finishCarbon",
+    kind: "finish",
+    name: "Carbon Weave",
+    price: 420,
+    value: "carbon",
+  },
+  finishChameleon: {
+    id: "finishChameleon",
+    kind: "finish",
+    name: "Chameleon Shift",
+    price: 750,
+    value: "chameleon",
+  },
+  frontBumperGT: {
+    id: "frontBumperGT",
+    kind: "frontBumper",
+    name: "GT Aero Bumper",
+    price: 320,
+    value: "2",
+  },
+  frontBumperRally: {
+    id: "frontBumperRally",
+    kind: "frontBumper",
+    name: "Outlaw Bash Bar",
+    price: 380,
+    value: "3",
+  },
+  rearBumperGT: {
+    id: "rearBumperGT",
+    kind: "rearBumper",
+    name: "GT Track Diffuser",
+    price: 300,
+    value: "2",
+  },
+  rearBumperWide: {
+    id: "rearBumperWide",
+    kind: "rearBumper",
+    name: "Widebody Valance",
+    price: 360,
+    value: "3",
+  },
+  skirtsGT: {
+    id: "skirtsGT",
+    kind: "skirts",
+    name: "GT Aero Blades",
+    price: 260,
+    value: "2",
+  },
+  skirtsWide: {
+    id: "skirtsWide",
+    kind: "skirts",
+    name: "Widebody Arches",
+    price: 340,
+    value: "3",
+  },
+  hoodVented: {
+    id: "hoodVented",
+    kind: "hood",
+    name: "Vented Track Bonnet",
+    price: 300,
+    value: "2",
+  },
+  hoodBlower: {
+    id: "hoodBlower",
+    kind: "hood",
+    name: "Outlaw Supercharger",
+    price: 460,
+    value: "3",
+  },
+  spoilerDual: {
+    id: "spoilerDual",
+    kind: "spoiler",
+    name: "Dual-Plane GT Wing",
+    price: 450,
+    value: "4",
+  },
+  mirrorsAero: {
+    id: "mirrorsAero",
+    kind: "mirrors",
+    name: "Aero Bullets",
+    price: 140,
+    value: "1",
+  },
+  mirrorsGT: {
+    id: "mirrorsGT",
+    kind: "mirrors",
+    name: "GT Carbon Mirrors",
+    price: 210,
+    value: "2",
+  },
+  mirrorsJdm: {
+    id: "mirrorsJdm",
+    kind: "mirrors",
+    name: "Fender Stalks",
+    price: 240,
+    value: "3",
+  },
+  exhaustQuad: {
+    id: "exhaustQuad",
+    kind: "exhaust",
+    name: "Quad Titanium",
+    price: 240,
+    value: "2",
+  },
+  exhaustTwinAngled: {
+    id: "exhaustTwinAngled",
+    kind: "exhaust",
+    name: "Twin Angled Cannons",
+    price: 290,
+    value: "3",
+  },
+  roofScoopRally: {
+    id: "roofScoopRally",
+    kind: "roofScoop",
+    name: "Rally Roof Scoop",
+    price: 180,
+    value: "1",
+  },
+  roofScoopTwin: {
+    id: "roofScoopTwin",
+    kind: "roofScoop",
+    name: "Twin Roof Vent",
+    price: 240,
+    value: "2",
+  },
+  roofScoopLightbar: {
+    id: "roofScoopLightbar",
+    kind: "roofScoop",
+    name: "Outlaw Roof Rack",
+    price: 320,
+    value: "3",
+  },
+  rimsTuner: {
+    id: "rimsTuner",
+    kind: "rims",
+    name: "Apex 6-Spoke",
+    price: 280,
+    value: "4",
+  },
+  rimsMesh: {
+    id: "rimsMesh",
+    kind: "rims",
+    name: "Euro Mesh",
+    price: 340,
+    value: "5",
+  },
+  rimsTurbofan: {
+    id: "rimsTurbofan",
+    kind: "rims",
+    name: "Aero Turbofan",
+    price: 380,
+    value: "6",
+  },
+  tyresSlammed: {
+    id: "tyresSlammed",
+    kind: "tyres",
+    name: "Slammed Stance",
+    price: 260,
+    value: "3",
+  },
+  rimBlack: {
+    id: "rimBlack",
+    kind: "rimPaint",
+    name: "Satin Black",
+    price: 120,
+    value: "#1a1c22",
+  },
+  rimBronze: {
+    id: "rimBronze",
+    kind: "rimPaint",
+    name: "Volk Bronze",
+    price: 180,
+    value: "#8c6239",
+  },
+  rimWhite: {
+    id: "rimWhite",
+    kind: "rimPaint",
+    name: "Rally White",
+    price: 150,
+    value: "#f1f4f9",
+  },
+  rimGunmetal: {
+    id: "rimGunmetal",
+    kind: "rimPaint",
+    name: "Track Gunmetal",
+    price: 180,
+    value: "#545a64",
+  },
+  rimRed: {
+    id: "rimRed",
+    kind: "rimPaint",
+    name: "Candy Red",
+    price: 200,
+    value: "#d62828",
+  },
+  rimChrome: {
+    id: "rimChrome",
+    kind: "rimPaint",
+    name: "Mirror Alloy",
+    price: 280,
+    value: "#e8edf5",
+  },
+  rimCyan: {
+    id: "rimCyan",
+    kind: "rimPaint",
+    name: "Hyper Cyan",
+    price: 240,
+    value: "#22d3ee",
+  },
+  rimGold: {
+    id: "rimGold",
+    kind: "rimPaint",
+    name: "24K Gold",
+    price: 380,
+    value: "#d4af37",
+  },
+  caliperRed: {
+    id: "caliperRed",
+    kind: "caliper",
+    name: "Brembo Red",
+    price: 90,
+    value: "#e02424",
+  },
+  caliperYellow: {
+    id: "caliperYellow",
+    kind: "caliper",
+    name: "Racing Yellow",
+    price: 100,
+    value: "#ffd23f",
+  },
+  caliperBlue: {
+    id: "caliperBlue",
+    kind: "caliper",
+    name: "Cobalt Blue",
+    price: 100,
+    value: "#2563eb",
+  },
+  caliperLime: {
+    id: "caliperLime",
+    kind: "caliper",
+    name: "Acid Lime",
+    price: 120,
+    value: "#65e625",
+  },
+  caliperPurple: {
+    id: "caliperPurple",
+    kind: "caliper",
+    name: "Royal Violet",
+    price: 140,
+    value: "#9333ea",
+  },
+  caliperGold: {
+    id: "caliperGold",
+    kind: "caliper",
+    name: "Carbon Ceramic Gold",
+    price: 200,
+    value: "#e5b822",
+  },
+  neonCyan: {
+    id: "neonCyan",
+    kind: "underglow",
+    name: "Cyan Neon",
+    price: 260,
+    value: "#22d3ee",
+  },
+  neonAmber: {
+    id: "neonAmber",
+    kind: "underglow",
+    name: "Amber Neon",
+    price: 260,
+    value: "#ff9e1b",
+  },
+  neonMagenta: {
+    id: "neonMagenta",
+    kind: "underglow",
+    name: "Magenta Neon",
+    price: 320,
+    value: "#ff2ec4",
+  },
+  neonLime: {
+    id: "neonLime",
+    kind: "underglow",
+    name: "Lime Neon",
+    price: 320,
+    value: "#7cff2b",
+  },
+  neonViolet: {
+    id: "neonViolet",
+    kind: "underglow",
+    name: "Violet Neon",
+    price: 340,
+    value: "#8b5cf6",
+  },
+  neonCrimson: {
+    id: "neonCrimson",
+    kind: "underglow",
+    name: "Outlaw Crimson",
+    price: 380,
+    value: "#ff2442",
+  },
+  neonWhite: {
+    id: "neonWhite",
+    kind: "underglow",
+    name: "Ice White Neon",
+    price: 340,
+    value: "#f0f6ff",
+  },
+  neonSpectrum: {
+    id: "neonSpectrum",
+    kind: "underglow",
+    name: "Spectrum Pulse",
+    price: 650,
+    value: "spectrum",
+  },
+  wrapRazor: {
+    id: "wrapRazor",
+    kind: "decalWrap",
+    name: "Razor Slash",
+    price: 280,
+    value: "razor:#22d3ee",
+  },
+  wrapVoltage: {
+    id: "wrapVoltage",
+    kind: "decalWrap",
+    name: "Voltage Surge",
+    price: 300,
+    value: "voltage:#ffd23f",
+  },
+  wrapInferno: {
+    id: "wrapInferno",
+    kind: "decalWrap",
+    name: "Tribal Inferno",
+    price: 360,
+    value: "inferno:#ff5a1f",
+  },
+  wrapGraffiti: {
+    id: "wrapGraffiti",
+    kind: "decalWrap",
+    name: "Soho Graffiti",
+    price: 380,
+    value: "graffiti:#ff2ec4",
+  },
+  wrapHexCarbon: {
+    id: "wrapHexCarbon",
+    kind: "decalWrap",
+    name: "Carbon Hex",
+    price: 420,
+    value: "hexCarbon:#171920",
+  },
+  wrapDragon: {
+    id: "wrapDragon",
+    kind: "decalWrap",
+    name: "Drift Dragon",
+    price: 480,
+    value: "dragon:#ff3d2e",
+  },
+  wrapCrownApex: {
+    id: "wrapCrownApex",
+    kind: "decalWrap",
+    name: "Crown Apex",
+    price: 520,
+    value: "crownApex:#ffd23f",
+  },
+  wrapMwHero: {
+    id: "wrapMwHero",
+    kind: "decalWrap",
+    name: "Most Wanted Spear",
+    price: 680,
+    value: "mwHero:#1e63ff",
   },
 };
 

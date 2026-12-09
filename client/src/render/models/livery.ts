@@ -1,5 +1,6 @@
 import type { Texture } from "three";
-import type { Decal } from "../../game/cabLook.ts";
+import vinylAtlas from "../../../../shared/src/vinylAtlas.json" with { type: "json" };
+import type { Decal, WrapDecal } from "../../game/cabLook.ts";
 import { LruCache } from "../lruCache.ts";
 import { canvasTexture } from "./parts.ts";
 
@@ -39,7 +40,107 @@ type Side = (typeof SIDES)[number];
 type Draw = (context: CanvasRenderingContext2D, side: Side) => void;
 type Design = (color: string, paint: string) => Draw;
 
+export interface LiveryOptions {
+  carbon?: boolean;
+  wrap?: WrapDecal;
+}
+
 const liveries = new LruCache<string, Texture>(LIVERY_CACHE, (texture) => texture.dispose());
+const atlasListeners = new Set<() => void>();
+let atlasImage: HTMLImageElement | undefined;
+let atlasLoading = false;
+
+export function onVinylAtlasLoaded(listener: () => void): () => void {
+  atlasListeners.add(listener);
+  return () => atlasListeners.delete(listener);
+}
+
+export function loadVinylAtlas(): HTMLImageElement | undefined {
+  if (typeof Image === "undefined") return undefined;
+  if (atlasImage?.complete && atlasImage.naturalWidth > 0) return atlasImage;
+  if (!atlasLoading) {
+    atlasLoading = true;
+    const image = new Image();
+    image.decoding = "async";
+    image.onload = () => {
+      atlasImage = image;
+      liveries.clear();
+      for (const listener of atlasListeners) listener();
+    };
+    image.onerror = () => {
+      atlasLoading = false;
+    };
+    image.src = `${import.meta.env.BASE_URL}vinyls/vinyl_atlas.png`;
+  }
+  return undefined;
+}
+
+function paintCarbonWeave(context: CanvasRenderingContext2D): void {
+  const step = 8;
+  context.save();
+  context.fillStyle = "rgba(8, 10, 14, 0.42)";
+  context.fillRect(0, 0, SIZE, SIZE);
+  for (let py = 0; py < SIZE; py += step) {
+    for (let px = 0; px < SIZE; px += step) {
+      const diag = ((px + py) / step) & 1;
+      context.fillStyle = diag ? "rgba(255, 255, 255, 0.1)" : "rgba(0, 0, 0, 0.34)";
+      context.fillRect(px, py, step * 0.7, step * 0.45);
+      context.fillStyle = diag ? "rgba(0, 0, 0, 0.25)" : "rgba(210, 224, 244, 0.08)";
+      context.fillRect(px + step * 0.3, py + step * 0.45, step * 0.7, step * 0.55);
+    }
+  }
+  context.restore();
+}
+
+function paintWrap(context: CanvasRenderingContext2D, wrap: WrapDecal): void {
+  const atlas = loadVinylAtlas();
+  if (!atlas || typeof document === "undefined") return;
+  const cells = vinylAtlas.cells as Record<string, { col: number; row: number }>;
+  const cell = cells[wrap.design];
+  if (!cell) return;
+  const cw = Math.floor(atlas.naturalWidth / vinylAtlas.cols);
+  const ch = Math.floor(atlas.naturalHeight / vinylAtlas.rows);
+  if (cw <= 0 || ch <= 0) return;
+
+  const stamp = document.createElement("canvas");
+  stamp.width = cw;
+  stamp.height = ch;
+  const sc = stamp.getContext("2d");
+  if (!sc) return;
+  sc.drawImage(atlas, cell.col * cw, cell.row * ch, cw, ch, 0, 0, cw, ch);
+  sc.globalCompositeOperation = "source-in";
+  sc.fillStyle = wrap.color;
+  sc.fillRect(0, 0, cw, ch);
+
+  const sideTop = y(SIDES[0], 1.24);
+  const sideBottom = y(SIDES[0], 0.24);
+  const sideHeight = sideBottom - sideTop;
+  const marginX = 24;
+  const sideWidth = SIZE - marginX * 2;
+  for (const side of SIDES) {
+    const sy = y(side, 1.24);
+    context.save();
+    if (side.mirrored) {
+      context.translate(SIZE, 0);
+      context.scale(-1, 1);
+    }
+    context.drawImage(stamp, marginX, sy, sideWidth, sideHeight);
+    context.restore();
+  }
+
+  // Bonnet / roof center vinyl flash along TOP strip
+  const hoodHeight = TOP.bottom - SIZE * 0.125;
+  context.save();
+  context.globalAlpha = 0.82;
+  context.drawImage(
+    stamp,
+    SIZE * 0.45,
+    SIZE * 0.125 + hoodHeight * 0.14,
+    SIZE * 0.45,
+    hoodHeight * 0.72,
+  );
+  context.restore();
+}
 
 function x(side: Side, s: number): number {
   return (side.mirrored ? LENGTH - s : s) * PX_PER_M;
@@ -418,13 +519,21 @@ function paintDecal(
   for (const side of SIDES) draw(context, side);
 }
 
-export function liveryTexture(paint: string, decals: readonly Decal[]): Texture {
-  return liveries.get(`${paint}|${JSON.stringify(decals)}`, () => {
+export function liveryTexture(
+  paint: string,
+  decals: readonly Decal[],
+  options: LiveryOptions = {},
+): Texture {
+  const wrapKey = options.wrap ? `${options.wrap.design}:${options.wrap.color}` : "";
+  const key = `${paint}|${options.carbon ? "c" : ""}|${wrapKey}|${JSON.stringify(decals)}`;
+  return liveries.get(key, () => {
     const texture = canvasTexture(SIZE, (context) => {
       context.fillStyle = paint;
       context.fillRect(0, 0, SIZE, SIZE);
+      if (options.carbon) paintCarbonWeave(context);
       for (const side of SIDES) sill(context, side);
       for (const decal of decals) paintDecal(context, decal, paint);
+      if (options.wrap) paintWrap(context, options.wrap);
     });
     texture.channel = 1;
     texture.flipY = false;

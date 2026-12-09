@@ -74,11 +74,11 @@ describe("cabBuild", () => {
     });
   });
 
-  it("drops parts that don't fit the car", () => {
+  it("keeps universal body parts and decals on every car", () => {
     const { cosmetics } = cabBuild("hatch", "hackney", FULL, undefined);
-    expect(cosmetics.hood).toBeUndefined();
+    expect(cosmetics.hood).toBe("hoodScoop");
     expect(cosmetics.rims).toBe("rimsSplit");
-    expect(cosmetics.decalGraphic).toBeUndefined();
+    expect(cosmetics.decalGraphic).toBe("graphicFlames");
     expect(cosmetics.paint).toBe("paintPillarBoxRed");
   });
 
@@ -113,7 +113,7 @@ describe("encodeBuild", () => {
   it("packs a stock build into a short string", () => {
     const text = encodeBuild({ body: "hackney", cosmetics: {}, plate: undefined });
     expect(text).toMatch(/^2h0+$/);
-    expect(text.length).toBeLessThanOrEqual(24);
+    expect(text.length).toBeLessThanOrEqual(32);
   });
 });
 
