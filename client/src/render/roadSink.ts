@@ -49,8 +49,14 @@ export interface RoadMaskTexture {
   threshold: number;
 }
 
-export function rasteriseRoadMask(roads: BufferGeometry | undefined): RoadMask | undefined {
+export function rasteriseRoadMask(
+  roads: BufferGeometry | undefined,
+  extraTriangles?: readonly number[],
+): RoadMask | undefined {
   const triangles = surfaceTriangles(roads, ASPHALT_INDEX);
+  if (extraTriangles?.length) {
+    for (let i = 0; i < extraTriangles.length; i++) triangles.push(extraTriangles[i]!);
+  }
   if (triangles.length === 0) return undefined;
   let minX = Infinity;
   let minY = Infinity;
@@ -120,6 +126,39 @@ function rasterise(triangles: readonly number[], grid: Omit<RoadMask, "data">): 
     }
   }
   return hits;
+}
+
+export function asphaltTrianglesNearGround(
+  geometry: BufferGeometry | undefined,
+  heightAt: (x: number, y: number) => number,
+  maxClearance = 0.5,
+): number[] {
+  if (!geometry) return [];
+  const position = geometry.getAttribute("position");
+  const surface = geometry.getAttribute("surface");
+  if (!position || !surface) return [];
+  const index = geometry.getIndex();
+  const count = index ? index.count : position.count;
+  const read = [surface.getX, surface.getY, surface.getZ, surface.getW][ASPHALT_INDEX]!.bind(
+    surface,
+  );
+  const out: number[] = [];
+  for (let k = 0; k < count; k += 3) {
+    const corners = [0, 1, 2].map((c) => (index ? index.getX(k + c) : k + c));
+    if (!corners.every((v) => Math.round(read(v) * 255) === 255)) continue;
+    let minClear = Infinity;
+    const coords: number[] = [];
+    for (const v of corners) {
+      const x = position.getX(v);
+      const y = -position.getZ(v);
+      const h = position.getY(v);
+      const clear = h - heightAt(x, y);
+      if (clear < minClear) minClear = clear;
+      coords.push(x, y);
+    }
+    if (minClear <= maxClearance) out.push(...coords);
+  }
+  return out;
 }
 
 function surfaceTriangles(roads: BufferGeometry | undefined, channel: number): number[] {

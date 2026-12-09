@@ -133,7 +133,14 @@ import {
 import { mountWallAds, wallAdKeepOuts, type WallAdMount } from "./buildings/wallAds.ts";
 import { setShoreUvs, shoreField, type ShoreField } from "./shoreField.ts";
 import { waterfrontGeometry, type ParapetRun, type WaterfrontStyle } from "./waterfrontGeometry.ts";
-import { DECK_SINK, ROAD_SINK, RoadSink, rasteriseRoadMask, type RoadMask } from "./roadSink.ts";
+import {
+  asphaltTrianglesNearGround,
+  DECK_SINK,
+  ROAD_SINK,
+  RoadSink,
+  rasteriseRoadMask,
+  type RoadMask,
+} from "./roadSink.ts";
 
 export const CHUNK_SIZE = 256;
 const FRONTAGE_REACH = 12;
@@ -396,7 +403,18 @@ export function buildCityGeometry(
     city.bounds,
     groundDecks,
   );
-  const roadMask = rasteriseRoadMask(roads);
+  const bridgeGeo = buildBridges(
+    city.roads,
+    surface,
+    spans,
+    city.buildings,
+    skipped,
+    buildings.drawnTops,
+  );
+  const roadMask = rasteriseRoadMask(
+    roads,
+    asphaltTrianglesNearGround(bridgeGeo, surface.surfaceHeight, 0.5),
+  );
   const banks =
     shore && river
       ? waterfrontGeometry(
@@ -434,7 +452,7 @@ export function buildCityGeometry(
       (crossing) => !isCovered(crossing, ...crossing.centre, plazas, buildingPolys),
     ),
     roadHoles,
-    bridges: buildBridges(city.roads, surface, spans, city.buildings, skipped, buildings.drawnTops),
+    bridges: bridgeGeo,
     ...buildWater(water, surface, city.bounds),
     ramps: buildRamps(
       ramps,
@@ -3473,28 +3491,30 @@ function buildBridges(
     }
 
     const bankFirst = span.stations[0]!;
-    const hasStartAbut = !trimmedStart && span.abutments.some(([bank]) => bank === bankFirst);
-    const hasEndAbut = !trimmedEnd && span.abutments.some(([bank]) => bank !== bankFirst);
+    const bankLast = span.stations.at(-1)!;
+    const isStartBank = (bank: Pick<BridgeStation, "left" | "right">): boolean => {
+      const bm = midpoint(bank.left, bank.right);
+      const fm = midpoint(bankFirst.left, bankFirst.right);
+      const lm = midpoint(bankLast.left, bankLast.right);
+      const df = (bm[0] - fm[0]) ** 2 + (bm[1] - fm[1]) ** 2;
+      const dl = (bm[0] - lm[0]) ** 2 + (bm[1] - lm[1]) ** 2;
+      return df <= dl;
+    };
+    const hasStartAbut = !trimmedStart && span.abutments.some(([bank]) => isStartBank(bank));
+    const hasEndAbut = !trimmedEnd && span.abutments.some(([bank]) => !isStartBank(bank));
     const lines = [stations, ...span.abutments];
     const deckOf = (p: Vec2): number => interpolateDeckHeight(p, lines, level);
     const surfaceColor = ROAD_COLORS[span.roads[0]!.kind];
-    solids.push(
-      deckSlab(
-        stations.map((station) => ({
-          left: station.left,
-          right: station.right,
-          top: level(station) + DECK_LIFT,
-          bottom: level(station) - DECK_DEPTH,
-          ground: surface.surfaceHeight,
-        })),
-        surfaceColor,
-        true,
-        !hasStartAbut,
-        !hasEndAbut,
-      ),
-    );
+    const stationSlices: Slice[] = stations.map((station) => ({
+      left: station.left,
+      right: station.right,
+      top: level(station) + DECK_LIFT,
+      bottom: level(station) - DECK_DEPTH,
+      ground: surface.surfaceHeight,
+    }));
+    const abutSlabs: BufferGeometry[] = [];
     for (const [bank, tip] of span.abutments) {
-      const isStart = bank === bankFirst;
+      const isStart = isStartBank(bank);
       if ((isStart && trimmedStart) || (!isStart && trimmedEnd)) continue;
       const lerp2 = (a: Vec2, b: Vec2, t: number): Vec2 => [
         a[0] + (b[0] - a[0]) * t,
@@ -3565,37 +3585,67 @@ function buildBridges(
         py = -py;
       }
       const tipDir: Vec2 = [px, py];
-      const hermite2 = (p0: Vec2, p1: Vec2, d0: Vec2, d1: Vec2, t: number): Vec2 => {
-        const s = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) * 0.4;
-        const t2 = t * t;
-        const t3 = t2 * t;
-        const h00 = 2 * t3 - 3 * t2 + 1;
-        const h10 = t3 - 2 * t2 + t;
-        const h01 = -2 * t3 + 3 * t2;
-        const h11 = t3 - t2;
-        return [
-          h00 * p0[0] + h10 * d0[0] * s + h01 * p1[0] + h11 * d1[0] * s,
-          h00 * p0[1] + h10 * d0[1] * s + h01 * p1[1] + h11 * d1[1] * s,
-        ];
-      };
+
+      let startLeft = bank.left;
+      let startRight = bank.right;
+      let startKerbs: [Vec2, Vec2] = bankKerbs;
+      if (bankDir[0] * tipDir[0] + bankDir[1] * tipDir[1] < 0.995 && stations.length >= 2) {
+        const mx = bankDir[0] + tipDir[0];
+        const my = bankDir[1] + tipDir[1];
+        const mLen = Math.hypot(mx, my);
+        if (mLen > 1e-4) {
+          const miterDir: Vec2 = [mx / mLen, my / mLen];
+          let mpx = -miterDir[1];
+          let mpy = miterDir[0];
+          if (mpx * (bank.right[0] - bank.left[0]) + mpy * (bank.right[1] - bank.left[1]) < 0) {
+            mpx = -mpx;
+            mpy = -mpy;
+          }
+          const cosHalf = Math.max(0.7, bankDir[0] * miterDir[0] + bankDir[1] * miterDir[1]);
+          const sinHalf = Math.sqrt(Math.max(0, 1 - cosHalf * cosHalf));
+          const adj = isStart ? stations[1]! : stations.at(-2)!;
+          const adjMid = midpoint(adj.left, adj.right);
+          const stationStep = Math.hypot(adjMid[0] - bankMid[0], adjMid[1] - bankMid[1]);
+          const bankHalfTotal = Math.hypot(bank.right[0] - bank.left[0], bank.right[1] - bank.left[1]) * 0.5;
+          if (bankHalfTotal * (sinHalf / cosHalf) < stationStep * 0.85) {
+            const miterHalfTotal = bankHalfTotal / cosHalf;
+            const miterHalfRoad = (bankHalfTotal - BRIDGE.footway) / cosHalf;
+            startLeft = [bankMid[0] - mpx * miterHalfTotal, bankMid[1] - mpy * miterHalfTotal];
+            startRight = [bankMid[0] + mpx * miterHalfTotal, bankMid[1] + mpy * miterHalfTotal];
+            startKerbs = [
+              [bankMid[0] - mpx * miterHalfRoad, bankMid[1] - mpy * miterHalfRoad],
+              [bankMid[0] + mpx * miterHalfRoad, bankMid[1] + mpy * miterHalfRoad],
+            ];
+            const idx = isStart ? 0 : stationSlices.length - 1;
+            stationSlices[idx] = {
+              ...stationSlices[idx]!,
+              left: startLeft,
+              right: startRight,
+              kerbs: startKerbs,
+            };
+          }
+        }
+      }
+
       const sections: Slice[] = [];
       for (let k = 0; k <= ABUT_STEPS; k++) {
         const f = k / ABUT_STEPS;
         sections.push({
-          left: hermite2(bank.left, tipOuterL, bankDir, tipDir, f),
-          right: hermite2(bank.right, tipOuterR, bankDir, tipDir, f),
-          kerbs: [
-            hermite2(bankKerbs[0], tipKerbs[0], bankDir, tipDir, f),
-            hermite2(bankKerbs[1], tipKerbs[1], bankDir, tipDir, f),
-          ],
+          left: lerp2(startLeft, tipOuterL, f),
+          right: lerp2(startRight, tipOuterR, f),
+          kerbs: [lerp2(startKerbs[0], tipKerbs[0], f), lerp2(startKerbs[1], tipKerbs[1], f)],
           top: level(bank) + DECK_LIFT,
           bottom: ground - 1,
           ground: surface.surfaceHeight,
           blendToGround: f,
         });
       }
-      solids.push(deckSlab(sections, surfaceColor, false, false, false));
+      abutSlabs.push(deckSlab(sections, surfaceColor, false, false, false));
     }
+    solids.push(
+      deckSlab(stationSlices, surfaceColor, true, !hasStartAbut, !hasEndAbut),
+      ...abutSlabs,
+    );
     const builtPiers: BridgeStation[] = [];
     for (const station of pierStations(stations, westminster)) {
       const centre = midpoint(station.left, station.right);
@@ -3801,6 +3851,7 @@ function deckSlab(
       il[0] + ((ir[0] - il[0]) * k) / lanes,
       il[1] + ((ir[1] - il[1]) * k) / lanes,
     ]);
+  const FOOT_CLEAR = 0.008;
   const lastSlice = sections.at(-1)!;
   const tipTargets = (() => {
     if (lastSlice.blendToGround === undefined || !lastSlice.ground) return undefined;
@@ -3808,10 +3859,10 @@ function deckSlab(
     const [tIl, tIr] = kerbsOf(lastSlice);
     return {
       lanes: lanesOf(tIl, tIr).map((p) => g(...p) - ROAD_SINK),
-      left: g(...lastSlice.left),
-      il: g(...tIl),
-      ir: g(...tIr),
-      right: g(...lastSlice.right),
+      left: g(...lastSlice.left) + FOOT_CLEAR,
+      il: g(...tIl) + FOOT_CLEAR,
+      ir: g(...tIr) + FOOT_CLEAR,
+      right: g(...lastSlice.right) + FOOT_CLEAR,
     };
   })();
 
@@ -3834,7 +3885,7 @@ function deckSlab(
     const foot =
       ground && b !== undefined && tipTargets
         ? (p: Vec2, endTarget: number): number =>
-            Math.max((slice.top + KERB_RISE) * (1 - b) + endTarget * b, ground(...p))
+            Math.max((slice.top + KERB_RISE) * (1 - b) + endTarget * b, ground(...p) + FOOT_CLEAR)
         : (p: Vec2, _endTarget: number): number => Math.max(slice.top + KERB_RISE, buried(p));
     const lane = lanesOf(il, ir);
     return {

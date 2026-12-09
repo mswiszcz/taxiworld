@@ -451,6 +451,11 @@ export function roadMarkings(
   for (const node of layout.nodes) {
     nodeMeta.set(node.id, nodeArmLines(node, signals));
   }
+  const bridgeEnds: Vec2[] = roads.flatMap((r) =>
+    r.bridge && r.points.length >= 2 ? [r.points[0]!, r.points.at(-1)!] : [],
+  );
+  const nearBridge = (p: Vec2): boolean =>
+    bridgeEnds.some((b) => Math.hypot(p[0] - b[0], p[1] - b[1]) <= 2.5);
 
   const alwaysClear: Clear = () => true;
 
@@ -598,11 +603,43 @@ export function roadMarkings(
     }
 
     for (const [from, to] of freeIntervals(total, blocked, minSpan)) {
+      const extendStart =
+        !road.oneway &&
+        road.kind === "major" &&
+        from <= usableStart + 0.5 &&
+        nodeU.degree === 1 &&
+        nearBridge(nodeU.point);
+      const extendEnd =
+        !road.oneway &&
+        road.kind === "major" &&
+        to >= usableEnd - 0.5 &&
+        nodeV.degree === 1 &&
+        nearBridge(nodeV.point);
       for (const strip of lineMarkings(road, edgeLine, lengths, from, to, [
         from <= usableStart + 1,
         to >= usableEnd - 1,
       ])) {
-        paint(TIER.line, strip);
+        if ((extendStart || extendEnd) && strip.color === "yellow" && strip.points.length >= 2) {
+          const pts = strip.points.map((p): Vec2 => [p[0], p[1]]);
+          if (extendStart) {
+            const a = pts[0]!;
+            const b = pts[1]!;
+            const len = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1;
+            pts[0] = [a[0] + ((a[0] - b[0]) / len) * 0.25, a[1] + ((a[1] - b[1]) / len) * 0.25];
+          }
+          if (extendEnd) {
+            const a = pts.at(-1)!;
+            const b = pts.at(-2)!;
+            const len = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1;
+            pts[pts.length - 1] = [
+              a[0] + ((a[0] - b[0]) / len) * 0.25,
+              a[1] + ((a[1] - b[1]) / len) * 0.25,
+            ];
+          }
+          paint(TIER.line, { ...strip, points: pts });
+        } else {
+          paint(TIER.line, strip);
+        }
       }
       decals.push(...kerbDecals(frame, from, to, alwaysClear));
     }
