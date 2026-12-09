@@ -37,16 +37,18 @@ export interface PropSite {
   isAirClear?: (point: Vec2, radius: number) => boolean;
 }
 
-const MAX_AREA_RAMPS = 22;
-const MAX_KICKERS = 14;
-const RAMP_SPACING = 50;
-const KICKER_SPACING = 140;
-const BUMP_AREA_SPACING = 45;
-const MIN_RAMP_AREA = 1500;
-const LARGE_AREA = 20_000;
-const MIN_BUMP_SEGMENT = 50;
+const MAX_AREA_RAMPS = 46;
+const MAX_KICKERS = 36;
+const RAMP_SPACING = 38;
+const KICKER_SPACING = 85;
+const BUMP_AREA_SPACING = 35;
+const MIN_RAMP_AREA = 900;
+const MEDIUM_AREA = 5_000;
+const LARGE_AREA = 15_000;
+const MIN_BUMP_SEGMENT = 45;
 const MIN_FOUNTAIN_AREA = 15;
 export const JUNCTION_CLEARANCE = 30;
+const BUMP_END_CLEARANCE = 22;
 const MIN_STALL_PLAZA = 600;
 const STALL_SPACING = 9;
 const STALL_SHARE = 0.35;
@@ -281,7 +283,7 @@ function areaRamps(
   const maxX = Math.max(...xs);
   const minY = Math.min(...ys);
   const maxY = Math.max(...ys);
-  const step = size >= 15_000 ? 18 : 12;
+  const step = size >= LARGE_AREA ? 16 : 10;
   const { angle: axisAngle } = longestAxis(area.polygon);
   const baseAngles = [
     ...Array.from({ length: 8 }, (_, k) => (k * Math.PI) / 4),
@@ -290,8 +292,8 @@ function areaRamps(
   ];
   const candidates: Scored<RampProp>[] = [];
 
-  for (let x = minX + 6; x <= maxX - 6; x += step) {
-    for (let y = minY + 6; y <= maxY - 6; y += step) {
+  for (let x = minX + 5; x <= maxX - 5; x += step) {
+    for (let y = minY + 5; y <= maxY - 5; y += step) {
       if (!pointInPolygon(x, y, area.polygon)) continue;
       const gx = (heightAt(x + 8, y) - heightAt(x - 8, y)) / 16;
       const gy = (heightAt(x, y + 8) - heightAt(x, y - 8)) / 16;
@@ -322,10 +324,10 @@ function areaRamps(
         ) {
           continue;
         }
-        if (!isLineClear(position, heading, -length / 2 - 36, -length / 2, 3, 3, site.isClear)) {
+        if (!isLineClear(position, heading, -length / 2 - 36, -length / 2, 3, 2.8, site.isClear)) {
           continue;
         }
-        if (!isLineClear(position, heading, length / 2, length / 2 + 26, 3, 3, site.isClear)) {
+        if (!isLineClear(position, heading, length / 2, length / 2 + 24, 3, 2.8, site.isClear)) {
           continue;
         }
 
@@ -360,7 +362,7 @@ function areaRamps(
         let score = 0;
         if (crossRoad) score += crossRoad.kind === "major" ? 85 : 60;
         if (enterRoad && exitRoad) score += 65;
-        if (drop35 >= 1.4) {
+        if (drop35 >= 0.9) {
           const runDrop = Math.max(
             0,
             heightAt(...offset(position, heading, -length / 2 - 25)) -
@@ -368,7 +370,7 @@ function areaRamps(
           );
           score += drop35 * 18 + runDrop * 6;
         }
-        if (score < 30) continue;
+        if (score < 16) continue;
         candidates.push({ prop: ramp, score });
       }
     }
@@ -381,11 +383,11 @@ function areaRamps(
       a.prop.position[1] - b.prop.position[1] ||
       a.prop.heading - b.prop.heading,
   );
-  const wanted = size >= LARGE_AREA ? 2 : 1;
+  const wanted = size >= LARGE_AREA ? 3 : size >= MEDIUM_AREA ? 2 : 1;
   const picked: Scored<RampProp>[] = [];
   for (const cand of candidates) {
     if (picked.length >= wanted) break;
-    if (picked.every((p) => distance(p.prop.position, cand.prop.position) >= 60)) picked.push(cand);
+    if (picked.every((p) => distance(p.prop.position, cand.prop.position) >= 45)) picked.push(cand);
   }
   return picked;
 }
@@ -419,14 +421,14 @@ function speedBumps(
     const downFromA = ha > hb;
 
     const cands: { posAlong: number; score: number; downhillDrop: number }[] = [];
-    if (segLen >= 60 && grade >= 0.04) {
+    if (segLen >= 50 && grade >= 0.03) {
       const posAlong = downFromA
-        ? clamp(segLen * 0.35, 22, segLen - 35)
-        : clamp(segLen * 0.65, 35, segLen - 22);
+        ? clamp(segLen * 0.35, 20, segLen - 30)
+        : clamp(segLen * 0.65, 30, segLen - 20);
       const pt = offset(a, ang, posAlong);
       const downAng = downFromA ? ang : ang + Math.PI;
       const drop35 = heightAt(...pt) - heightAt(...offset(pt, downAng, 35));
-      if (drop35 >= 1.4) {
+      if (drop35 >= 1.0) {
         cands.push({
           posAlong,
           score: 60 + drop35 * 20 + (road.kind === "major" ? 30 : 0) + road.width * 2,
@@ -436,10 +438,10 @@ function speedBumps(
     }
     for (const cs of road.crossings ?? []) {
       const localS = cs - segStart;
-      if (localS < 22 || localS > segLen - 22) continue;
+      if (localS < 18 || localS > segLen - 18) continue;
       for (const delta of [-9, 9]) {
         const posAlong = localS + delta;
-        if (posAlong < 20 || posAlong > segLen - 20) continue;
+        if (posAlong < 18 || posAlong > segLen - 18) continue;
         cands.push({
           posAlong,
           score: 55 + (road.kind === "major" ? 30 : 0) + road.width * 2,
@@ -447,18 +449,22 @@ function speedBumps(
         });
       }
     }
-    if (road.kind === "major" && segLen >= 75) {
+    if (road.kind === "major" && segLen >= 55) {
       const base = 50 + Math.min(30, segLen * 0.15) + road.width * 2;
       cands.push({ posAlong: segLen / 2, score: base, downhillDrop: 0 });
       if (segLen >= 130) {
         cands.push({ posAlong: segLen / 2 - 35, score: base - 1, downhillDrop: 0 });
         cands.push({ posAlong: segLen / 2 + 35, score: base - 1, downhillDrop: 0 });
+        cands.push({ posAlong: segLen * 0.25, score: base - 2, downhillDrop: 0 });
+        cands.push({ posAlong: segLen * 0.75, score: base - 2, downhillDrop: 0 });
       }
     }
 
     cands.sort((x, y) => y.score - x.score || x.posAlong - y.posAlong);
+    const pickedSeg: Vec2[] = [];
     for (const cand of cands) {
       const position = roundVec(offset(a, ang, cand.posAlong));
+      if (pickedSeg.some((p) => distance(p, position) < KICKER_SPACING)) continue;
       const ramp: RampProp = {
         kind: "ramp",
         style: "bump",
@@ -469,7 +475,7 @@ function speedBumps(
         height: cand.downhillDrop >= 2.5 ? 1.45 : 1.35,
       };
       if (!keepsDistance(site, ramp)) continue;
-      if (ends.some((e) => distance(e, position) < JUNCTION_CLEARANCE)) continue;
+      if (ends.some((e) => distance(e, position) < BUMP_END_CLEARANCE)) continue;
       if (
         junctionKeepouts.some(
           ([kx, ky, kr]) => Math.hypot(position[0] - kx, position[1] - ky) < kr + 4,
@@ -479,13 +485,13 @@ function speedBumps(
       }
       if (!rampSamples(ramp).every((p) => site.isClear(p, 0.5))) continue;
       if (
-        !isLineClear(position, heading, -30, -4, 2, lane, site.isClear) ||
-        !isLineClear(position, heading, 4, 30, 2, lane, site.isClear)
+        !isLineClear(position, heading, -26, -4, 2, lane, site.isClear) ||
+        !isLineClear(position, heading, 4, 26, 2, lane, site.isClear)
       ) {
         continue;
       }
       found.push({ prop: ramp, score: cand.score });
-      break;
+      pickedSeg.push(position);
     }
   }
   return found;

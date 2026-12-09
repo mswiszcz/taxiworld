@@ -260,10 +260,10 @@ London: 96 blockades, 99 hoarding lines, 5436 m of hoarding.
 
 | Type       | Purpose & where                                                                                                                                                    | Size                                                        | Cap |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------- | --- |
-| Park/Plaza | 1) Launching over fountains/pools (`15–1999 m²`, `isAirClear` over water, dry run-up & landing); 2) jumping across cross-streets; 3) road-to-road shortcuts; 4) downhill flights (`≥ 1.4 m` drop over 35 m; uphill candidates rejected) | `style: "park" \| "plaza"`, length 8.5–11.5 m, width 6.5–6.8 m, height 2.1–2.9 m | 22  |
-| Speed bump | On non-bridge `major`/`minor` segments ≥ 50 m (`≥ 30 m` from road ends and clear of `drivableJunctionKeepouts`): 1) upper third of steep downhill chutes (`grade ≥ 4%`, `≥ 1.4 m` drop); 2) beside mid-block pedestrian crossings; 3) long major avenues (≥ 75 m) | `style: "bump"`, length 8 m, width `clamp(road.width - 1, 3.5, 11)`, height 1.35–1.45 m | 14  |
+| Park/Plaza | 1) Launching over fountains/pools (`15–1999 m²`, `isAirClear` over water, dry run-up & landing); 2) jumping across cross-streets; 3) road-to-road shortcuts; 4) downhill flights (`≥ 0.9 m` drop over 35 m; uphill candidates rejected) | `style: "park" \| "plaza"`, length 8.5–11.5 m, width 6.5–6.8 m, height 2.1–2.9 m | 46  |
+| Speed bump | On non-bridge `major`/`minor` segments ≥ 45 m (`≥ 22 m` from road ends and clear of `drivableJunctionKeepouts`): 1) upper third of steep downhill chutes (`grade ≥ 3%`, `≥ 1.0 m` drop); 2) beside mid-block pedestrian crossings; 3) long major avenues (≥ 55 m) | `style: "bump"`, length 8 m, width `clamp(road.width - 1, 3.5, 11)`, height 1.35–1.45 m | 36  |
 
-Park and plaza ramps sit wholly inside their area polygon and off carriageways with ≥ 28–36 m run-up and ≥ 16–26 m landing (or dry far bank past water); street speed bumps check 30 m on both approaches (2.5 m lane half-width), ≥ 45 m from area ramps and ≥ 140 m from each other.
+Park and plaza ramps sit wholly inside their area polygon and off carriageways with ≥ 28–36 m run-up and ≥ 16–24 m landing (or dry far bank past water); street speed bumps check 26 m on both approaches (2.5 m lane half-width), ≥ 35 m from area ramps and ≥ 85 m from each other.
 
 **Smashables** — `{ kind: "stall" | "bin" | "bollard", position, heading }`:
 
