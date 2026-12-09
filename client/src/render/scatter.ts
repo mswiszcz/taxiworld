@@ -1,5 +1,6 @@
 import {
   CARS,
+  buildRoadLayout,
   pointInPolygon,
   type Area,
   type CityData,
@@ -44,9 +45,6 @@ import {
 } from "./junctionFurniture.ts";
 import type { SignalPlan } from "./signals.ts";
 import { findJunctions, type Junction, type ZebraCrossing } from "./streetMarkings.ts";
-import { junctionPatches } from "./junctionPatches.ts";
-import { type FilledGap, findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
-import { snapRoadEndpoints } from "./roadSnap.ts";
 import { NEAR_ONLY, instanceSize, isSolid } from "./vegetation.ts";
 import { PROP_BODIES } from "./propHits.ts";
 import { dressForecourts, dressPlazaIslands, type ForecourtSite } from "./forecourts.ts";
@@ -131,7 +129,7 @@ export type ScatterCity = Pick<
   CityData,
   "roads" | "areas" | "buildings" | "props" | "landmarks" | "spawnPoints" | "shortcuts"
 > &
-  Partial<Pick<CityData, "origin">>;
+  Partial<Pick<CityData, "origin" | "busStops" | "bounds">>;
 
 export const RADIUS: Record<ScatterKind, number> = {
   tree_round: 2.4,
@@ -322,17 +320,6 @@ const RACK_PAVEMENT = 2.6;
 const KERB_PLANTER_PAVEMENT = 3.6;
 
 const CIVIC_RULES: readonly RoadSideRule[] = [
-  {
-    kinds: ["major"],
-    spacing: 190,
-    start: 80,
-    offset: 2,
-    keep: 1,
-    sides: "one",
-    pick: () => "bus_stop",
-    salt: 4,
-    dense: false,
-  },
   {
     kinds: ["major"],
     spacing: 130,
@@ -639,7 +626,6 @@ class Placer implements FurnitureSite, DressingSite, ForecourtSite {
   private readonly occupied = new SpatialGrid<ScatterItem>(16);
   private readonly roads = new SpatialGrid<[Vec2, Vec2, number, Road]>(32);
   private readonly widestHalf: number;
-  private readonly filledGaps: SpatialGrid<FilledGap>;
   private readonly footprints: FootprintIndex;
   private readonly junctions: FootprintIndex;
   private readonly keepouts = new SpatialGrid<Keepout>(32);
@@ -688,12 +674,8 @@ class Placer implements FurnitureSite, DressingSite, ForecourtSite {
         );
       });
     }
-    const snappedRoads = snapRoadEndpoints(
-      city.roads,
-      (x, y) => this.footprints.containing(x, y).length > 0,
-    );
-    this.widestHalf = Math.max(0, ...snappedRoads.map((road) => road.width / 2));
-    for (const road of snappedRoads) {
+    this.widestHalf = Math.max(0, ...city.roads.map((road) => road.width / 2));
+    for (const road of city.roads) {
       const line = dedupe(road.points);
       for (let i = 1; i < line.length; i++) {
         const a = line[i - 1]!;
@@ -707,16 +689,12 @@ class Placer implements FurnitureSite, DressingSite, ForecourtSite {
         );
       }
     }
-    this.filledGaps = findLaneGapStrips(snappedRoads).gaps;
-    const areas = new FootprintIndex(city.areas.map((area) => area.polygon));
+    const layout = buildRoadLayout(city.roads);
     this.junctions = new FootprintIndex([
-      ...junctionPatches(
-        snappedRoads.filter((r) => !r.bridge),
-        (x, y) => this.footprints.containing(x, y).length > 0 || areas.containing(x, y).length > 0,
-      ).map((patch) => patch.ring),
+      ...layout.nodes.flatMap((node) => (node.polygon ? [node.polygon] : [])),
       ...roadHoles,
     ]);
-    this.junctionNodes = [...findJunctions(snappedRoads).values()];
+    this.junctionNodes = [...findJunctions(city.roads).values()];
     for (const spawn of city.spawnPoints) this.addDriveLane(spawn, spawn);
     for (const { position } of city.landmarks) {
       const approach = this.nearestCarriageway(position, APPROACH_REACH);
@@ -898,6 +876,21 @@ class Placer implements FurnitureSite, DressingSite, ForecourtSite {
     return true;
   }
 
+  isOpenSpace(x: number, y: number, propRadius: number, roadClear: number): boolean {
+    if (
+      this.footprints.containing(x, y).length > 0 ||
+      this.parks.containing(x, y).length > 0 ||
+      this.junctions.containing(x, y).length > 0 ||
+      this.world.isWater?.(x, y)
+    ) {
+      return false;
+    }
+    if (!this.clearOfRoads(x, y, roadClear, true)) return false;
+    for (const other of this.occupied.near(x, y, propRadius)) {
+      if (Math.hypot(other.position[0] - x, other.position[1] - y) < propRadius) return false;
+    }
+    return true;
+  }
   private seat(
     kind: ScatterKind,
     position: Vec2,
@@ -1050,8 +1043,6 @@ class Placer implements FurnitureSite, DressingSite, ForecourtSite {
     const walkable = DRESSING.has(kind);
     if (!this.clearOfRoads(x, y, ROAD_CLEARANCE[kind] + RADIUS[kind] * 0.5, walkable)) return false;
     if (this.onCarriageway(bodyShape(kind, position, heading))) return false;
-    if (insideFilledGap(x, y, this.filledGaps, radius + 0.4)) return false;
-    if (this.inNarrowMedian(x, y)) return false;
     if (this.footprints.containing(x, y).length > 0) return false;
     if (this.junctions.containing(x, y).length > 0) return false;
     const samples = shape.from === shape.to ? [position] : [shape.from, position, shape.to];
@@ -1182,35 +1173,6 @@ class Placer implements FurnitureSite, DressingSite, ForecourtSite {
     return false;
   }
 
-  private inNarrowMedian(x: number, y: number): boolean {
-    const closest = new Map<Road, { ux: number; uy: number; edgeDist: number }>();
-    for (const [a, b, half, road] of this.roads.near(x, y, 12)) {
-      if (road.bridge || road.kind === "pedestrian") continue;
-      const dx = b[0] - a[0];
-      const dy = b[1] - a[1];
-      const len2 = dx * dx + dy * dy;
-      const t =
-        len2 > 1e-6 ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / len2)) : 0;
-      const vx = a[0] + dx * t - x;
-      const vy = a[1] + dy * t - y;
-      const dist = Math.hypot(vx, vy);
-      const edgeDist = dist - half;
-      if (edgeDist >= 2.2 || dist < 1e-4) continue;
-      const prev = closest.get(road);
-      if (!prev || edgeDist < prev.edgeDist) {
-        closest.set(road, { ux: vx / dist, uy: vy / dist, edgeDist });
-      }
-    }
-    if (closest.size < 2) return false;
-    const dirs = [...closest.values()];
-    for (let i = 0; i < dirs.length; i++) {
-      for (let j = i + 1; j < dirs.length; j++) {
-        if (dirs[i]!.ux * dirs[j]!.ux + dirs[i]!.uy * dirs[j]!.uy < -0.3) return true;
-      }
-    }
-    return false;
-  }
-
   private inRampCorridor(x: number, y: number, radius: number): boolean {
     return this.ramps.some((ramp) => {
       const dx = x - ramp.position[0];
@@ -1238,6 +1200,9 @@ export function scatterStreetLife(
   roadHoles: readonly Vec2[][] = [],
 ): ScatterItem[] {
   const placer = new Placer(city, world, keepouts, crossings, doors, roadHoles);
+  for (const stop of city.busStops ?? []) {
+    placer.place("bus_stop", stop.position, stop.heading);
+  }
   placeRoadRules(placer, city.roads, CIVIC_RULES, density);
   for (const area of city.areas) {
     if (area.kind === "park") placeInPark(placer, area, density);
@@ -1263,6 +1228,7 @@ export function scatterStreetLife(
       if (area.kind === "park") placeNatureInPark(placer, area, density);
     for (const area of city.areas) if (area.kind === "park") placeCafeInPark(placer, area, density);
     for (const road of city.roads) dressForecourts(placer, road, density, treeKind);
+    if (city.bounds) fillOpenSpaces(placer, city.bounds, density);
   }
   return placer.placed;
 }
@@ -1530,6 +1496,59 @@ function placeNatureCluster(
     if (!inside(px, py)) continue;
     const kind = pick(kinds, hash2(px, py, 74));
     placer.place(kind, [px, py], hash2(px, py, 75) * Math.PI * 2);
+  }
+}
+
+const OPEN_SPACE_STEP = 15;
+const OPEN_SPACE_MARGIN = 14;
+const OPEN_SPACE_JITTER = 6;
+const OPEN_SPACE_PROP_CLEAR = 10.5;
+const OPEN_SPACE_ROAD_CLEAR = 9.0;
+const OPEN_SPACE_KEEP = 0.85;
+
+function fillOpenSpaces(
+  placer: Placer,
+  bounds: NonNullable<ScatterCity["bounds"]>,
+  density: number,
+): void {
+  const keep = OPEN_SPACE_KEEP * Math.min(1, density);
+  const fromX = Math.ceil((bounds.minX + OPEN_SPACE_MARGIN) / OPEN_SPACE_STEP) * OPEN_SPACE_STEP;
+  const fromY = Math.ceil((bounds.minY + OPEN_SPACE_MARGIN) / OPEN_SPACE_STEP) * OPEN_SPACE_STEP;
+  for (let gx = fromX; gx <= bounds.maxX - OPEN_SPACE_MARGIN; gx += OPEN_SPACE_STEP) {
+    for (let gy = fromY; gy <= bounds.maxY - OPEN_SPACE_MARGIN; gy += OPEN_SPACE_STEP) {
+      const x = gx + (hash2(gx, gy, 209) - 0.5) * OPEN_SPACE_JITTER;
+      const y = gy + (hash2(gx, gy, 210) - 0.5) * OPEN_SPACE_JITTER;
+      if (hash2(x, y, 211) >= keep) continue;
+      if (!placer.isOpenSpace(x, y, OPEN_SPACE_PROP_CLEAR, OPEN_SPACE_ROAD_CLEAR)) continue;
+      const h = Math.floor(hash2(x, y, 213) * 4) * (Math.PI / 2);
+      const ax = Math.cos(h);
+      const ay = Math.sin(h);
+      const px = -ay;
+      const py = ax;
+      const v = hash2(x, y, 212);
+      if (v < 0.35) {
+        placer.place(treeKind(hash2(x, y, 214)), [x, y], hash2(x, y, 215) * Math.PI * 2);
+        placer.place("bench", [x + ax * 2.6, y + ay * 2.6], h + Math.PI);
+        placer.place("flower_planter", [x - ax * 2.4, y - ay * 2.4], h);
+        placer.place("lamp_post", [x + px * 2.4, y + py * 2.4], h);
+      } else if (v < 0.62) {
+        placer.place("parasol", [x, y], h);
+        placer.place("cafe_set", [x + ax * 2.1, y + ay * 2.1], h);
+        placer.place("cafe_set", [x - ax * 2.1, y - ay * 2.1], h + Math.PI);
+        const side = hash2(x, y, 216) < 0.45 ? "flower_cart" : "flower_planter";
+        placer.place(side, [x + px * 2.6, y + py * 2.6], h);
+      } else if (v < 0.85) {
+        placer.place("planter", [x, y], h);
+        placer.place("bench", [x + ax * 2.2, y + ay * 2.2], h + Math.PI);
+        placer.place("lamp_post", [x - ax * 2.2, y - ay * 2.2], h);
+        const extra = hash2(x, y, 217) < 0.35 ? "bike_rack" : "flower_planter";
+        placer.place(extra, [x + px * 2.2, y + py * 2.2], h);
+      } else {
+        placer.place("tree_small", [x, y], hash2(x, y, 218) * Math.PI * 2);
+        placer.place("flower_planter", [x + ax * 2.2, y + ay * 2.2], h);
+        placer.place("flower_planter", [x - ax * 2.2, y - ay * 2.2], h);
+      }
+    }
   }
 }
 

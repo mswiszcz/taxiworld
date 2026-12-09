@@ -37,4 +37,5 @@ export * from "./schoolApi.ts";
 export * from "./viewpoints.ts";
 export * from "./wheel.ts";
 export * from "./bridges.ts";
+export * from "./roadGeometry.ts";
 export * from "./progression.ts";

@@ -568,7 +568,7 @@ export function bakeCityPack(
   setHaze(terrain, city.bounds, settings.outskirts);
 
   const occlusion = groundOcclusionGeometry(
-    city.buildings.filter((_, index) => !plan.hidden.has(index)),
+    city.buildings.filter((_, index) => !geometry.skippedBuildings.has(index)),
     surface.surfaceHeight,
   );
 

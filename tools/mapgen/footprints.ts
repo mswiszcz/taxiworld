@@ -1,5 +1,6 @@
 import polygonClipping, { type Polygon, type Ring } from "polygon-clipping";
-import { pointInPolygon, segmentsCross, type Vec2 } from "@taxiworld/shared";
+import type { BuildingRole, Vec2 } from "@taxiworld/shared";
+import { pointInPolygon, segmentsCross } from "@taxiworld/shared";
 import { counterClockwise, openRing, signedArea, simplifyRing } from "./geometry.ts";
 
 export const PARTY_INSET = 0.1;
@@ -20,6 +21,8 @@ export interface Footprint {
   osmId: number;
   height: number;
   footprint: Vec2[];
+  landmark?: string;
+  role?: BuildingRole;
 }
 
 export interface Piece extends Footprint {

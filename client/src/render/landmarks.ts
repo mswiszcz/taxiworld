@@ -83,7 +83,14 @@ export function planLandmarks(
 
   for (const spec of active) {
     const [anchor] = anchorsOf(spec);
-    if (anchor === undefined || !spec.restyle) continue;
+    if (!spec.restyle) continue;
+    const targets = new Set<number>();
+    if (anchor !== undefined) targets.add(anchor);
+    for (const member of estateMembers(city, spec.estate)) targets.add(member);
+    city.buildings.forEach((b, i) => {
+      if (b.landmark === spec.landmark) targets.add(i);
+    });
+    if (targets.size === 0) continue;
     const street = groundAt(...projectLatLon(city.origin, spec.anchor ?? spec.at));
     const { facade, height, pinnacles = false, turrets = false, cap = false } = spec.restyle;
     const restyle = (index: number) => {
@@ -96,8 +103,7 @@ export function planLandmarks(
         turrets,
       });
     };
-    restyle(anchor);
-    for (const member of estateMembers(city, spec.estate)) restyle(member);
+    for (const index of targets) restyle(index);
   }
 
   for (const spec of active) {
@@ -159,6 +165,21 @@ export interface FountainSpot {
 const FOUNTAIN_MAX_AREA = 1500;
 const FOUNTAIN_REFERENCE_SPAN = 14;
 
+function borderedByPlaza(ring: readonly Vec2[], centre: Vec2, plazas: readonly Area[]): boolean {
+  if (plazas.some((plaza) => pointInPolygon(centre[0], centre[1], plaza.polygon))) return true;
+  let hits = 0;
+  for (const [x, y] of ring) {
+    const dx = x - centre[0];
+    const dy = y - centre[1];
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-4) continue;
+    const ox = x + (dx / len) * 0.8;
+    const oy = y + (dy / len) * 0.8;
+    if (plazas.some((plaza) => pointInPolygon(ox, oy, plaza.polygon))) hits++;
+  }
+  return ring.length > 0 && hits * 2 >= ring.length;
+}
+
 export function fountainSpots(areas: readonly Area[]): FountainSpot[] {
   const plazas = areas.filter((area) => area.kind === "plaza");
   return areas.flatMap((area) => {
@@ -166,7 +187,7 @@ export function fountainSpots(areas: readonly Area[]): FountainSpot[] {
     const size = Math.abs(signedArea(area.polygon));
     if (size > FOUNTAIN_MAX_AREA || size < 20) return [];
     const centre = ringCentroid(area.polygon);
-    if (!plazas.some((plaza) => pointInPolygon(centre[0], centre[1], plaza.polygon))) return [];
+    if (!borderedByPlaza(area.polygon, centre, plazas)) return [];
     const span = Math.sqrt(size);
     const scale = Math.min(1.6, Math.max(0.6, span / FOUNTAIN_REFERENCE_SPAN));
     return [{ position: centre, scale, water: area }];

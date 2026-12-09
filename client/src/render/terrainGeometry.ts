@@ -19,12 +19,13 @@ const NODE_COLORS = [
   new Color("#C2BBB1"),
   new Color("#698C4E"),
   new Color("#C2BBB1"),
-  new Color("#2A8CE0"),
+  new Color("#6B7B54"),
 ];
-const NODE_SURFACES: readonly Surface[] = ["slab", "grass", "slab", "none"];
+const NODE_SURFACES: readonly Surface[] = ["slab", "grass", "slab", "slab"];
 const BANK_COLOR = new Color("#8A8378");
 const OUTSKIRTS_COLOR = new Color("#B8B0A0");
 const BANK_REACH = 3;
+const WATER_BED_DROP = 1.8;
 
 export function forEachNodeInside(
   grid: TerrainGrid,
@@ -135,10 +136,11 @@ export function buildTerrainGeometry(
       const gridCol = Math.min(grid.cols - 1, Math.max(0, col - ring));
       const node = gridRow * grid.cols + gridCol;
       const vertex = row * cols + col;
-      positions[vertex * 3] = xs[col]!;
-      positions[vertex * 3 + 1] = heights[node]!;
-      positions[vertex * 3 + 2] = -ys[row]!;
       const edge = gridRow !== row - ring || gridCol !== col - ring;
+      positions[vertex * 3] = xs[col]!;
+      positions[vertex * 3 + 1] =
+        !edge && classes[node] === NODE_WATER ? heights[node]! - WATER_BED_DROP : heights[node]!;
+      positions[vertex * 3 + 2] = -ys[row]!;
       (edge ? color.copy(OUTSKIRTS_COLOR) : nodeColor(classes, banks, node, color)).toArray(
         colors,
         vertex * 3,

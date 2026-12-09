@@ -1,6 +1,74 @@
-import type { CityOverlay } from "../overlay.ts";
+import type { CityOverlay, DebugMarker, LandmarkEstate } from "../overlay.ts";
+
+export const LONDON_KEEP_WAYS: readonly number[] = [
+  4244999, // Downing Street
+  31117149, // Richmond Terrace
+];
+
+export const LONDON_PROTECTED_DEAD_ENDS: readonly string[] = [
+  "Downing Street",
+  "Richmond Terrace",
+];
+
+export const LONDON_DEBUG_MARKERS: readonly DebugMarker[] = [
+  { label: "Cam1", point: [503.2, 536.4] },
+  { label: "Cam2", point: [463.2, 620.3] },
+  { label: "Cam3", point: [321.5, 496.6] },
+  { label: "Cam4", point: [204.8, 72.8] },
+  { label: "Cam5", point: [-127.0, -298.1] },
+  { label: "Cam6", point: [110.5, -324.5] },
+  { label: "Cam7", point: [582.5, -354.5] },
+  { label: "Abbey", point: [-116.8, -709.4] },
+];
+
+export const LONDON_ESTATES: readonly LandmarkEstate[] = [
+  {
+    landmark: "westminster-abbey",
+    minHeight: 6,
+    polygon: [
+      { lat: 51.49985, lon: -0.1288 },
+      { lat: 51.49985, lon: -0.1266 },
+      { lat: 51.49875, lon: -0.1266 },
+      { lat: 51.49875, lon: -0.1288 },
+    ],
+  },
+  {
+    landmark: "palace-of-westminster",
+    minHeight: 6,
+    polygon: [
+      { lat: 51.50094, lon: -0.12604 },
+      { lat: 51.50094, lon: -0.1234 },
+      { lat: 51.49782, lon: -0.12354 },
+      { lat: 51.49782, lon: -0.12604 },
+    ],
+  },
+  {
+    landmark: "national-gallery",
+    minHeight: 6,
+    polygon: [
+      { lat: 51.5094, lon: -0.1296 },
+      { lat: 51.5094, lon: -0.1274 },
+      { lat: 51.5084, lon: -0.1274 },
+      { lat: 51.5084, lon: -0.1296 },
+    ],
+  },
+  {
+    landmark: "st-martin-in-the-fields",
+    minHeight: 6,
+    polygon: [
+      { lat: 51.50915, lon: -0.12715 },
+      { lat: 51.50915, lon: -0.1261 },
+      { lat: 51.50855, lon: -0.1261 },
+      { lat: 51.50855, lon: -0.12715 },
+    ],
+  },
+];
 
 export const LONDON_OVERLAY: CityOverlay = {
+  keepWays: LONDON_KEEP_WAYS,
+  protectedDeadEnds: LONDON_PROTECTED_DEAD_ENDS,
+  landmarkEstates: LONDON_ESTATES,
+  debugMarkers: LONDON_DEBUG_MARKERS,
   bridges: [
     { osmWay: 4254120, width: 2.5, trim: [0, 39] },
     { osmWay: 23713786, width: 3 },
@@ -123,7 +191,7 @@ export const LONDON_OVERLAY: CityOverlay = {
         [-365, 631.8],
         [-350.8, 647.2],
         [-340.5, 653.4],
-        [-320.1, 658],
+        [-320.1, 658.6],
         [-310, 664.4],
         [-285.8, 685.9],
       ],
@@ -132,4 +200,14 @@ export const LONDON_OVERLAY: CityOverlay = {
       noSmash: true,
     },
   ],
+};
+
+export const LONDON_SUB_OVERLAY: CityOverlay = {
+  bridges: [],
+  passages: [],
+  props: [],
+  shortcuts: [],
+  keepWays: LONDON_KEEP_WAYS,
+  protectedDeadEnds: LONDON_PROTECTED_DEAD_ENDS,
+  landmarkEstates: LONDON_ESTATES,
 };

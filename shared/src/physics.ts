@@ -388,6 +388,7 @@ export class CollisionWorld {
     for (const span of bridgeSpans(
       city.roads.filter((r) => r.bridge),
       (x, y) => terrain.heightAt(x, y),
+      city.roads.filter((r) => !r.bridge && r.kind !== "pedestrian"),
     )) {
       const drivable = span.roads.some((r) => r.kind !== "pedestrian");
       for (const deck of decksOf(span)) {
@@ -399,10 +400,9 @@ export class CollisionWorld {
     for (const building of city.buildings) {
       const bTop = building.base + building.height;
       const minDeckH = bridgeClearance(building.footprint, drivableDecks);
-      if (minDeckH !== undefined && bTop > minDeckH + 1.0) continue;
-      const wallTop = minDeckH !== undefined ? Math.min(bTop, minDeckH - 1.5) : bTop;
+      if (minDeckH !== undefined) continue;
       this.buildingPolygons.push(building.footprint);
-      forEachEdge(building.footprint, (a, b) => this.addWall(a, b, wallTop));
+      forEachEdge(building.footprint, (a, b) => this.addWall(a, b, bTop));
     }
     for (const line of city.perimeter ?? []) {
       for (let i = 1; i < line.length; i++) this.addWall(line[i - 1]!, line[i]!);
@@ -1293,7 +1293,11 @@ export function flungVelocity(
   return { vx: vx * scale, vy: vy * scale };
 }
 
-export function bridgeSpans(bridges: readonly Road[], heightAt: HeightAt): BridgeSpan[] {
+export function bridgeSpans(
+  bridges: readonly Road[],
+  heightAt: HeightAt,
+  underRoads: readonly Road[] = [],
+): BridgeSpan[] {
   const joints = new Map<string, number>();
   const pieces = bridges.flatMap((road) => straightPieces(road, heightAt, joints));
   const pieceOf = new Map(pieces.map((piece) => [piece.road, piece]));
@@ -1301,7 +1305,7 @@ export function bridgeSpans(bridges: readonly Road[], heightAt: HeightAt): Bridg
     bridges.filter((road) => pieces.filter((piece) => piece.source === road).length > 1),
   );
   const spans = crossings(pieces.map(({ road }) => road)).flatMap((group) => {
-    const span = spanOf(group, heightAt, joints);
+    const span = spanOf(group, heightAt, joints, underRoads);
     if (!span) return [];
     const spanPieces = group.map((road) => pieceOf.get(road)!);
     const roads = [...new Set(spanPieces.map(({ source }) => source))];
@@ -1398,10 +1402,38 @@ function sameCrossing(a: Road, b: Road): boolean {
   );
 }
 
+const MIN_UNDERPASS_DECK = 7.4;
+const MAX_UNDERPASS_GRADE = 0.085;
+const UNDERPASS_ENVELOPE_SLOPE = 0.055;
+const UNDERPASS_END_MARGIN = 22;
+
+function crossingRoadUnder(mid: Vec2, axis: Vec2, underRoads: readonly Road[]): boolean {
+  const [ux, uy] = axis;
+  for (const road of underRoads) {
+    const reach = road.width / 2 + 2.5;
+    for (let i = 1; i < road.points.length; i++) {
+      const a = road.points[i - 1]!;
+      const b = road.points[i]!;
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const lenSq = dx * dx + dy * dy;
+      if (lenSq < 1e-6) continue;
+      const len = Math.sqrt(lenSq);
+      if (Math.abs((ux * dx + uy * dy) / len) >= 0.85) continue;
+      const t = Math.max(0, Math.min(1, ((mid[0] - a[0]) * dx + (mid[1] - a[1]) * dy) / lenSq));
+      const px = a[0] + dx * t;
+      const py = a[1] + dy * t;
+      if (Math.hypot(mid[0] - px, mid[1] - py) < reach) return true;
+    }
+  }
+  return false;
+}
+
 function spanOf(
   group: readonly Road[],
   heightAt: HeightAt,
   joints: ReadonlyMap<string, number>,
+  underRoads: readonly Road[],
 ): Omit<BridgeSpan, "roads" | "pieces"> | null {
   const [ux, uy] = axisOf(group);
   if (ux === 0 && uy === 0) return null;
@@ -1456,9 +1488,57 @@ function spanOf(
     return bankA + (bankB - bankA) * t + rise * 4 * t * (1 - t);
   };
 
+  const baseHeights = extents.map((_, k) => heightAlong(start + (length * k) / count));
+  if (underRoads.length > 0 && length > UNDERPASS_END_MARGIN * 2 && count >= 2) {
+    const need = new Float64Array(count + 1);
+    let anyNeed = false;
+    for (let k = 1; k < count; k++) {
+      const s = start + (length * k) / count;
+      const dA = s - start;
+      const dB = start + length - s;
+      if (dA < UNDERPASS_END_MARGIN || dB < UNDERPASS_END_MARGIN) continue;
+      const [lo, hi] = extents[k]!;
+      const left = point(s, hi);
+      const right = point(s, lo);
+      const mid: Vec2 = [(left[0] + right[0]) / 2, (left[1] + right[1]) / 2];
+      if (!crossingRoadUnder(mid, [ux, uy], underRoads)) continue;
+      const ground = Math.max(heightAt(...left), heightAt(...mid), heightAt(...right));
+      const rawNeed = Math.max(0, ground + MIN_UNDERPASS_DECK - baseHeights[k]!);
+      if (rawNeed <= 0) continue;
+      need[k] = Math.min(rawNeed, Math.min(dA, dB) * MAX_UNDERPASS_GRADE);
+      if (need[k]! > 0) anyNeed = true;
+    }
+    if (anyNeed) {
+      const ds = length / count;
+      let lift = Float64Array.from(need);
+      for (let k = 1; k < count; k++) {
+        lift[k] = Math.max(lift[k]!, lift[k - 1]! - ds * UNDERPASS_ENVELOPE_SLOPE);
+      }
+      for (let k = count - 1; k >= 1; k--) {
+        lift[k] = Math.max(lift[k]!, lift[k + 1]! - ds * UNDERPASS_ENVELOPE_SLOPE);
+      }
+      for (let k = 1; k < count; k++) {
+        const s = start + (length * k) / count;
+        lift[k] = Math.min(lift[k]!, Math.min(s - start, start + length - s) * MAX_UNDERPASS_GRADE);
+      }
+      lift[0] = 0;
+      lift[count] = 0;
+      for (let pass = 0; pass < 4; pass++) {
+        const next = Float64Array.from(lift);
+        for (let k = 1; k < count; k++) {
+          next[k] = Math.max(need[k]!, 0.25 * lift[k - 1]! + 0.5 * lift[k]! + 0.25 * lift[k + 1]!);
+        }
+        next[0] = 0;
+        next[count] = 0;
+        lift = next;
+      }
+      for (let k = 1; k < count; k++) baseHeights[k] = baseHeights[k]! + lift[k]!;
+    }
+  }
+
   const stations = extents.map(([lo, hi], k): BridgeStation => {
     const s = start + (length * k) / count;
-    return { left: point(s, hi), right: point(s, lo), height: heightAlong(s) };
+    return { left: point(s, hi), right: point(s, lo), height: baseHeights[k]! };
   });
   const sideOf = (p: Vec2): number => Math.sign(along(p) - start - length / 2);
   const ends = [

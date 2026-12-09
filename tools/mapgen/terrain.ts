@@ -1,9 +1,9 @@
 import {
-  DEEP_WATER_M2,
   TerrainSampler,
   decodeHeights,
   encodeHeights,
   pointInPolygon,
+  throughRiver,
   type Terrain,
   type Vec2,
 } from "@taxiworld/shared";
@@ -289,7 +289,11 @@ export function buildTerrain(
   const raw = sampleGrid(bounds, CELL_SIZE, elevation);
   const classes = waterClasses(raw, water, bounds);
   const areas = water.map((polygon) => Math.abs(signedArea(polygon)));
-  const shallow = areas.map((area) => area < DEEP_WATER_M2);
+  const river = throughRiver(
+    water.map((polygon) => ({ kind: "water" as const, polygon })),
+    bounds,
+  );
+  const shallow = water.map((polygon) => !river || polygon !== river.polygon);
   let grid = blur(raw, BLUR_SIGMA_CELLS, classes);
   let rawMin = Infinity;
   let rawMax = -Infinity;

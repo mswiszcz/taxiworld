@@ -425,7 +425,7 @@ export class CityView {
     const occlusion = pack
       ? undefined
       : groundOcclusionGeometry(
-          city.buildings.filter((_, index) => !plan.hidden.has(index)),
+          city.buildings.filter((_, index) => !geometry!.skippedBuildings.has(index)),
           this.surface.surfaceHeight,
         );
     if (pack?.batches.occlusion || occlusion) {

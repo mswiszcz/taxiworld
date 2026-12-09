@@ -1,7 +1,6 @@
 import type { Road, RoadKind, Vec2 } from "./city.ts";
 
 export const BOT_ROAD_KINDS: ReadonlySet<RoadKind> = new Set(["major", "minor", "service"]);
-const NODE_SNAP = 0.5;
 const GRID_CELL = 50;
 const CLEARANCE_STEP = 2;
 const CLEARANCE_RADIUS = 1.5;
@@ -83,7 +82,7 @@ export class RoadGraph {
     const points: Vec2[] = [];
     const links: Edge[][] = [];
     const nodeOf = (point: Vec2): number => {
-      const key = `${Math.round(point[0] / NODE_SNAP)},${Math.round(point[1] / NODE_SNAP)}`;
+      const key = `${point[0]},${point[1]}`;
       let id = ids.get(key);
       if (id === undefined) {
         id = points.length;

@@ -30,7 +30,7 @@ const WIDEN = 2;
 const INDEX_CELL = 4;
 const SIMPLIFY = 0.08;
 const MAX_SPAN = 4;
-const MAX_MITER = 2;
+const MAX_MITER = 1.25;
 const ISO = 127.5;
 const ON_ASPHALT = 0.75;
 
@@ -151,13 +151,36 @@ export interface SkirtOptions {
   blocked: (x: number, y: number) => boolean;
 }
 
+function onAsphalt(mask: RoadMask, x: number, y: number): boolean {
+  const col = Math.floor((x - mask.origin[0]) / mask.cell);
+  const row = Math.floor((y - mask.origin[1]) / mask.cell);
+  if (col < 0 || col >= mask.cols || row < 0 || row >= mask.rows) return false;
+  return mask.data[row * mask.cols + col]! > ISO;
+}
+
 export function skirtRoads(
   roads: BufferGeometry,
   mask: RoadMask,
   { heightAt, color, blocked }: SkirtOptions,
 ): BufferGeometry | undefined {
   const kerbed = triangleIndex(surfaceTriangles(roads, SLAB_INDEX));
+  const blockedOrAsphalt = (x: number, y: number): boolean =>
+    blocked(x, y) || onAsphalt(mask, x, y);
+  const canPlace = (a: Vec2, b: Vec2): boolean => {
+    const [nx, ny] = outward(a, b);
+    const steps = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / KERB_SPACING);
+    for (let k = 0; k <= steps; k++) {
+      const t = k / steps;
+      for (const reach of [0.45, 1.0, 1.8]) {
+        const x = a[0] + (b[0] - a[0]) * t + nx * reach;
+        const y = a[1] + (b[1] - a[1]) * t + ny * reach;
+        if (blockedOrAsphalt(x, y)) return false;
+      }
+    }
+    return true;
+  };
   const open = (a: Vec2, b: Vec2): boolean => {
+    if (!canPlace(a, b)) return false;
     const [nx, ny] = outward(a, b);
     const steps = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / KERB_SPACING);
     for (let k = 0; k <= steps; k++) {
@@ -170,7 +193,9 @@ export function skirtRoads(
     }
     return false;
   };
-  const runs = asphaltOutlines(mask).flatMap((outline) => openRuns(outline, open).map(simplify));
+  const runs = asphaltOutlines(mask).flatMap((outline) =>
+    openRuns(outline, open, canPlace).map(simplify),
+  );
   if (runs.length === 0) return undefined;
   const positions: number[] = [];
   const colors: number[] = [];
@@ -185,7 +210,8 @@ export function skirtRoads(
       for (const reach of SKIRT_ROWS) {
         const x = point[0] + nx * reach;
         const y = point[1] + ny * reach;
-        positions.push(x, heightAt(x, y) - sinkAt(skirtCoverage(reach)), -y);
+        const sink = reach > 0 && onAsphalt(mask, x, y) ? ROAD_SINK : sinkAt(skirtCoverage(reach));
+        positions.push(x, heightAt(x, y) - sink, -y);
         colors.push(color.r, color.g, color.b);
         surfaces.push(...weights);
       }
@@ -366,10 +392,17 @@ function simplify(outline: readonly Vec2[]): Vec2[] {
   return kept;
 }
 
-function openRuns(outline: readonly Vec2[], open: (a: Vec2, b: Vec2) => boolean): Vec2[][] {
+function openRuns(
+  outline: readonly Vec2[],
+  open: (a: Vec2, b: Vec2) => boolean,
+  allowed?: (a: Vec2, b: Vec2) => boolean,
+): Vec2[][] {
   const flags = outline.slice(1).map((point, i) => open(outline[i]!, point));
-  const widened = flags.map((_, i) =>
-    flags.slice(Math.max(0, i - WIDEN), i + WIDEN + 1).some(Boolean),
+  const ok = allowed
+    ? outline.slice(1).map((point, i) => allowed(outline[i]!, point))
+    : flags.map(() => true);
+  const widened = flags.map(
+    (_, i) => ok[i]! && flags.slice(Math.max(0, i - WIDEN), i + WIDEN + 1).some(Boolean),
   );
   const runs: Vec2[][] = [];
   let run: Vec2[] = [];

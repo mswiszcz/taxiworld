@@ -1,5 +1,6 @@
 import type {
   Area,
+  BuildingRole,
   Prop,
   AreaKind,
   Building,
@@ -12,8 +13,12 @@ import type {
 } from "@taxiworld/shared";
 import {
   LANDMARK_SOLIDS,
+  MIN_ROAD_WIDTH,
   TerrainSampler,
+  buildRoadLayout,
   demoteFlatBridges,
+  pointInPolygon,
+  roadLayoutPolygons,
   solidFootprint,
 } from "@taxiworld/shared";
 import polygonClipping, { type Polygon } from "polygon-clipping";
@@ -54,12 +59,12 @@ import { buildPerimeter } from "./perimeter.ts";
 import {
   cutAtFootprints,
   dropStubs,
-  mergeContinuations,
   sharedNodes,
   simplifyKeeping,
-  snapDanglingEnds,
 } from "./roads.ts";
-import { NO_OVERLAY, buildShortcut, type CityOverlay, type PassageOverlay } from "./overlay.ts";
+import { NO_OVERLAY, buildShortcut, type CityOverlay, type LandmarkEstate, type PassageOverlay } from "./overlay.ts";
+import { extractStreetElements } from "./busStops.ts";
+import { simplifyRoadNetwork } from "./roadSimplify.ts";
 import { generateProps, keepsDistance, type Sourced } from "./props.ts";
 import { buildTerrain } from "./terrain.ts";
 import { createSiteChecks, insidePolygons } from "./validate.ts";
@@ -73,8 +78,9 @@ const SPAWN_SPACING = 35;
 const PASSAGE_MIN_RUN = 6;
 const STUB_MAX_LENGTH = 100;
 const CARVE_KINDS: ReadonlySet<RoadKind> = new Set(["major", "minor"]);
-const CARVE_MARGIN = 0.1;
-const CARVE_MIN_OVERLAP = 0.1;
+const CARVE_SIDEWALK = 1.4;
+const CARVE_INNER_CLEARANCE = 0.9;
+const CARVE_MIN_OVERLAP = 0.25;
 const MAX_LANDMARKS = 50;
 const LANDMARK_SPACING = 70;
 const NO_SMASH_CLEARANCE = 10;
@@ -107,6 +113,32 @@ const ONEWAY_WIDTH: Record<RoadKind, number> = {
 const ONEWAY_VALUES = new Set(["yes", "1", "true", "-1"]);
 const ONEWAY_JUNCTIONS = new Set(["roundabout", "circular"]);
 const ONEWAY_HIGHWAYS = new Set(["motorway", "motorway_link"]);
+const BLOCKED_ACCESS = new Set(["private", "no"]);
+const DROPPED_SERVICE = new Set(["parking_aisle", "driveway", "emergency_access", "spur", "yard"]);
+const EXCLUDED_BUILDINGS = new Set([
+  "construction",
+  "ruins",
+  "demolished",
+  "proposed",
+  "collapsed",
+  "roof",
+  "air_shaft",
+  "hut",
+  "kiosk",
+  "shed",
+  "bunker",
+  "transformer_tower",
+  "bridge",
+  "houseboat",
+  "static_caravan",
+  "tent",
+  "garage",
+  "garages",
+  "carport",
+  "toilets",
+]);
+const CHURCH_BUILDINGS = new Set(["church", "cathedral", "chapel"]);
+const CIVIC_BUILDINGS = new Set(["civic", "public", "government", "palace", "museum", "theatre", "train_station"]);
 
 const isYes = (value: string | undefined): boolean => value !== undefined && value !== "no";
 
@@ -116,23 +148,64 @@ function parseMetres(value: string | undefined): number | null {
   return metres > 0 ? metres : null;
 }
 
+function parsePositiveInt(value: string | undefined): number | null {
+  if (!value) return null;
+  const n = Number.parseInt(value, 10);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function parseLevel(tags: Tags): number | undefined {
+  const level = Number.parseInt(tags.layer?.split(";")[0] ?? "", 10);
+  return Number.isFinite(level) && level !== 0 ? level : undefined;
+}
+
 function isOneway(tags: Tags): boolean {
   if (tags.oneway !== undefined) return ONEWAY_VALUES.has(tags.oneway);
   return ONEWAY_JUNCTIONS.has(tags.junction ?? "") || ONEWAY_HIGHWAYS.has(tags.highway ?? "");
 }
 
-const isArchway = (kind: RoadKind, tags: Tags): boolean =>
-  tags.tunnel === "building_passage" && (kind === "major" || kind === "minor");
+const isArchway = (tags: Tags): boolean => tags.tunnel === "building_passage";
 
-export function classifyRoad(tags: Tags): Omit<Road, "points"> | null {
+export function classifyRoad(
+  tags: Tags,
+  osmId = 0,
+  keepWays: ReadonlySet<number> = new Set(),
+): Omit<Road, "points"> | null {
   const kind = ROAD_KINDS[tags.highway ?? ""];
-  if (!kind || tags.area === "yes" || (isYes(tags.tunnel) && !isArchway(kind, tags))) return null;
+  if (!kind || tags.area === "yes") return null;
+  const kept = keepWays.has(osmId);
+  if (!kept && kind !== "pedestrian") {
+    if (BLOCKED_ACCESS.has(tags.access ?? "") || BLOCKED_ACCESS.has(tags.motor_vehicle ?? "")) {
+      return null;
+    }
+    if (kind === "service" && DROPPED_SERVICE.has(tags.service ?? "")) return null;
+  }
+  if (!isArchway(tags)) {
+    if (isYes(tags.tunnel)) return null;
+    if (isYes(tags.covered) && kind === "major") return null;
+  }
   const oneway = isOneway(tags);
+  const taggedWidth = parseMetres(tags.width);
+  const totalLanes = parsePositiveInt(tags.lanes);
+  const fwdLanes = parsePositiveInt(tags["lanes:forward"]);
+  const bwdLanes = parsePositiveInt(tags["lanes:backward"]);
+  const lanesForward = oneway
+    ? Math.min(2, totalLanes ?? fwdLanes ?? 1)
+    : Math.min(2, fwdLanes ?? (totalLanes ? Math.ceil(totalLanes / 2) : 1));
+  const lanesBackward = oneway
+    ? 0
+    : Math.min(2, bwdLanes ?? (totalLanes ? Math.max(1, Math.floor(totalLanes / 2)) : 1));
+  const bridge = isYes(tags.bridge) && tags.bridge !== "building_passage";
+  const level = bridge ? undefined : parseLevel(tags);
+  const baseWidth = taggedWidth ?? (oneway ? ONEWAY_WIDTH : DEFAULT_WIDTH)[kind];
+  const width = Math.max(baseWidth, MIN_ROAD_WIDTH[kind]);
   return {
     kind,
-    width: parseMetres(tags.width) ?? (oneway ? ONEWAY_WIDTH : DEFAULT_WIDTH)[kind],
-    bridge: isYes(tags.bridge),
+    width,
+    bridge,
     ...(oneway ? { oneway: true as const } : {}),
+    ...(kind !== "pedestrian" ? { lanesForward, lanesBackward } : {}),
+    ...(level !== undefined ? { level } : {}),
     ...(tags.name ? { name: tags.name } : {}),
   };
 }
@@ -146,7 +219,14 @@ export function buildingHeight(id: number, tags: Tags): number {
 }
 
 function isBuilding(tags: Tags): boolean {
-  return isYes(tags.building) && tags.building !== "roof";
+  return isYes(tags.building) && !EXCLUDED_BUILDINGS.has(tags.building ?? "");
+}
+
+function buildingRole(tags: Tags): BuildingRole | undefined {
+  const b = tags.building ?? "";
+  if (CHURCH_BUILDINGS.has(b) || tags.amenity === "place_of_worship") return "church";
+  if (CIVIC_BUILDINGS.has(b)) return "civic";
+  return undefined;
 }
 
 export function areaKind(tags: Tags, isRelation: boolean): AreaKind | null {
@@ -203,6 +283,30 @@ function outerRings(element: OsmElement, project: Project): { rings: Vec2[][]; u
     return assembleRings(chains);
   }
   return { rings: [], unclosed: 0 };
+}
+
+function areaRings(element: OsmElement, project: Project): { rings: Vec2[][]; unclosed: number } {
+  if (element.type !== "relation" || element.tags?.type !== "multipolygon") {
+    return outerRings(element, project);
+  }
+  const outerChains = element.members
+    .filter((m) => m.type === "way" && (m.role === "outer" || m.role === ""))
+    .map((m) => projectLine(m.geometry, project));
+  const innerChains = element.members
+    .filter((m) => m.type === "way" && m.role === "inner")
+    .map((m) => projectLine(m.geometry, project));
+  const { rings: outers, unclosed } = assembleRings(outerChains);
+  const { rings: inners } = assembleRings(innerChains);
+  if (inners.length === 0 || outers.length === 0) return { rings: outers, unclosed };
+  const innerPolys = inners.map((ring) => [[...ring, ring[0]!]] as Polygon);
+  const rings = outers.flatMap((outer) => {
+    const subject: Polygon = [[...outer, outer[0]!]];
+    return polygonClipping
+      .difference(subject, ...innerPolys)
+      .flatMap((poly) => withoutHoles(poly))
+      .map(({ ring }) => openRing(ring as Vec2[]));
+  });
+  return { rings, unclosed };
 }
 
 export function toPolygon(ring: Vec2[], rect: Rect, minArea: number): Vec2[] | null {
@@ -366,29 +470,6 @@ function corridorRing({ a, b }: Pick<Corridor, "a" | "b">, half: number): Polygo
   return [[...ring, ring[0]!]];
 }
 
-function carriageways(roads: readonly Road[]): Corridor[] {
-  return roads
-    .filter((road) => !road.bridge && CARVE_KINDS.has(road.kind))
-    .flatMap((road) =>
-      road.points.slice(1).flatMap((b, i) => {
-        const a = road.points[i]!;
-        if (a[0] === b[0] && a[1] === b[1]) return [];
-        const half = road.width / 2;
-        return [
-          {
-            a,
-            b,
-            half,
-            minX: Math.min(a[0], b[0]) - half,
-            minY: Math.min(a[1], b[1]) - half,
-            maxX: Math.max(a[0], b[0]) + half,
-            maxY: Math.max(a[1], b[1]) + half,
-          },
-        ];
-      }),
-    );
-}
-
 function passageCutouts(
   passages: readonly PassageOverlay[],
   lineOf: (osmWay: number) => Vec2[],
@@ -412,44 +493,138 @@ const polygonsArea = (polygons: Polygon[]): number =>
     0,
   );
 
+function boxOfRing(ring: readonly Vec2[]): { minX: number; minY: number; maxX: number; maxY: number } {
+  const xs = ring.map((p) => p[0]);
+  const ys = ring.map((p) => p[1]);
+  return {
+    minX: Math.min(...xs),
+    minY: Math.min(...ys),
+    maxX: Math.max(...xs),
+    maxY: Math.max(...ys),
+  };
+}
+
 export function carveRoads(
   footprints: readonly Footprint[],
   roads: readonly Road[],
   bounds: Rect,
 ): Footprint[] {
-  const corridors = carriageways(roads);
+  const carveInput = roads.filter((r) => !r.bridge && CARVE_KINDS.has(r.kind));
+  const layout = buildRoadLayout(carveInput, bounds);
+  const outerPolys = roadLayoutPolygons(layout, CARVE_SIDEWALK).map((ring) => ({
+    ring: [[...ring, ring[0]!]] as Polygon,
+    ...boxOfRing(ring),
+  }));
+  const innerPolys = roadLayoutPolygons(layout, CARVE_INNER_CLEARANCE).map((ring) => ({
+    ring: [[...ring, ring[0]!]] as Polygon,
+    ...boxOfRing(ring),
+  }));
+
   return footprints.flatMap((item) => {
-    const xs = item.footprint.map((p) => p[0]);
-    const ys = item.footprint.map((p) => p[1]);
-    const [minX, maxX, minY, maxY] = [
-      Math.min(...xs),
-      Math.max(...xs),
-      Math.min(...ys),
-      Math.max(...ys),
-    ];
-    const near = corridors.filter(
-      (c) => c.minX <= maxX && c.maxX >= minX && c.minY <= maxY && c.maxY >= minY,
-    );
+    const box = boxOfRing(item.footprint);
+    const nearOuter = outerPolys
+      .filter((p) => p.minX <= box.maxX && p.maxX >= box.minX && p.minY <= box.maxY && p.maxY >= box.minY)
+      .map((p) => p.ring);
+    const nearInner = innerPolys
+      .filter((p) => p.minX <= box.maxX && p.maxX >= box.minX && p.minY <= box.maxY && p.maxY >= box.minY)
+      .map((p) => p.ring);
     const subject: Polygon = [[...item.footprint, item.footprint[0]!]];
-    const inner = near
-      .filter((c) => c.half > CARVE_MARGIN)
-      .map((c) => corridorRing(c, c.half - CARVE_MARGIN));
     if (
-      inner.length === 0 ||
+      nearInner.length === 0 ||
       polygonsArea(
-        polygonClipping.intersection(subject, polygonClipping.union(inner[0]!, ...inner.slice(1))),
+        polygonClipping.intersection(subject, polygonClipping.union(nearInner[0]!, ...nearInner.slice(1))),
       ) <= CARVE_MIN_OVERLAP
     ) {
       return [item];
     }
     return polygonClipping
-      .difference(subject, ...near.map((c) => corridorRing(c, c.half)))
+      .difference(subject, ...nearOuter)
       .flatMap((polygon) => withoutHoles(polygon))
       .flatMap(({ ring }) => {
         const footprint = toPolygon(openRing(ring as Vec2[]), bounds, MIN_BUILDING_AREA);
         return footprint ? [{ ...item, footprint }] : [];
       });
   });
+}
+
+export function resolveCityAreas(
+  areas: readonly Sourced<Area>[],
+  roads: readonly Road[],
+  bounds: Rect,
+): Sourced<Area>[] {
+  const drivable = roads.filter((r) => !r.bridge && r.kind !== "pedestrian");
+  const roadPolys =
+    drivable.length > 0
+      ? roadLayoutPolygons(buildRoadLayout(drivable, bounds), 0.3).map((ring) => ({
+          ring: [[...ring, ring[0]!]] as Polygon,
+          ...boxOfRing(ring),
+        }))
+      : [];
+  const waters = areas.filter((a) => a.item.kind === "water");
+  const waterPolys = waters.map((w) => ({
+    ring: [[...w.item.polygon, w.item.polygon[0]!]] as Polygon,
+    ...boxOfRing(w.item.polygon),
+  }));
+  const blockers = [...waterPolys, ...roadPolys];
+
+  const landCandidates: { entry: Sourced<Area>; area: number }[] = [];
+  for (const entry of areas) {
+    if (entry.item.kind === "water") continue;
+    const box = boxOfRing(entry.item.polygon);
+    const near = blockers
+      .filter((p) => p.minX <= box.maxX && p.maxX >= box.minX && p.minY <= box.maxY && p.maxY >= box.minY)
+      .map((p) => p.ring);
+    if (near.length === 0) {
+      landCandidates.push({ entry, area: Math.abs(signedArea(entry.item.polygon)) });
+      continue;
+    }
+    const subject: Polygon = [[...entry.item.polygon, entry.item.polygon[0]!]];
+    for (const poly of polygonClipping.difference(subject, ...near)) {
+      for (const { ring } of withoutHoles(poly)) {
+        const polygon = toPolygon(openRing(ring as Vec2[]), bounds, 4);
+        if (polygon) {
+          landCandidates.push({
+            entry: { osmId: entry.osmId, item: { ...entry.item, polygon } },
+            area: Math.abs(signedArea(polygon)),
+          });
+        }
+      }
+    }
+  }
+
+  landCandidates.sort((a, b) => a.area - b.area);
+  const resolved: {
+    entry: Sourced<Area>;
+    ring: Polygon;
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+  }[] = [];
+  for (const { entry } of landCandidates) {
+    const box = boxOfRing(entry.item.polygon);
+    const overlapping = resolved
+      .filter((p) => p.minX <= box.maxX && p.maxX >= box.minX && p.minY <= box.maxY && p.maxY >= box.minY)
+      .map((p) => p.ring);
+    const pieces =
+      overlapping.length === 0
+        ? [entry.item.polygon]
+        : polygonClipping
+            .difference([[...entry.item.polygon, entry.item.polygon[0]!]] as Polygon, ...overlapping)
+            .flatMap((poly) => withoutHoles(poly))
+            .flatMap(({ ring }) => {
+              const p = toPolygon(openRing(ring as Vec2[]), bounds, 4);
+              return p ? [p] : [];
+            });
+    for (const polygon of pieces) {
+      resolved.push({
+        entry: { osmId: entry.osmId, item: { ...entry.item, polygon } },
+        ring: [[...polygon, polygon[0]!]] as Polygon,
+        ...boxOfRing(polygon),
+      });
+    }
+  }
+  return [...waters, ...resolved.map((r) => r.entry)];
 }
 
 export function resolveFootprints(
@@ -459,13 +634,46 @@ export function resolveFootprints(
   const pieces = resolveOverlaps(footprints).map((piece) => {
     const inset = insetPiece(piece);
     if (!inset) warn(`way/relation ${piece.osmId}: footprint kept without party-wall inset`);
-    return { height: piece.height, footprint: inset ?? piece.footprint };
+    return {
+      height: piece.height,
+      footprint: inset ?? piece.footprint,
+      ...(piece.landmark ? { landmark: piece.landmark } : {}),
+      ...(piece.role ? { role: piece.role } : {}),
+    };
   });
   return partyWalls(pieces.map((piece) => piece.footprint)).map(({ footprint, party }, i) => ({
     height: pieces[i]!.height,
     footprint,
     ...(party.length > 0 ? { party } : {}),
+    ...(pieces[i]!.landmark ? { landmark: pieces[i]!.landmark } : {}),
+    ...(pieces[i]!.role ? { role: pieces[i]!.role } : {}),
   }));
+}
+
+function applyLandmarkEstates(
+  footprints: readonly Footprint[],
+  estates: readonly LandmarkEstate[],
+  project: (point: LatLon) => Vec2,
+): Footprint[] {
+  if (estates.length === 0) return [...footprints];
+  const projected = estates.map((e) => ({
+    ...e,
+    ring: e.polygon.map(project),
+    suppress: new Set(e.suppressOsmIds ?? []),
+  }));
+  return footprints.flatMap((item) => {
+    const xs = item.footprint.map((p) => p[0]);
+    const ys = item.footprint.map((p) => p[1]);
+    const cx = (Math.min(...xs) + Math.max(...xs)) * 0.5;
+    const cy = (Math.min(...ys) + Math.max(...ys)) * 0.5;
+    for (const estate of projected) {
+      if (!pointInPolygon(cx, cy, estate.ring)) continue;
+      if (estate.suppress.has(item.osmId)) return [];
+      if (estate.minHeight !== undefined && item.height < estate.minHeight) return [];
+      return [{ ...item, landmark: estate.landmark }];
+    }
+    return [item];
+  });
 }
 
 export function convertCity(
@@ -493,6 +701,7 @@ export function convertCity(
   const footprints: Footprint[] = [];
   const areas: Sourced<Area>[] = [];
   const candidates: LandmarkCandidate[] = [];
+  const keepWays = new Set(overlay.keepWays ?? []);
 
   const tunnelledNames = new Set(
     elements.flatMap((element) =>
@@ -514,6 +723,24 @@ export function convertCity(
     return line;
   };
 
+  const VEHICULAR_HIGHWAYS = new Set([
+    "motorway",
+    "motorway_link",
+    "trunk",
+    "trunk_link",
+    "primary",
+    "primary_link",
+    "secondary",
+    "secondary_link",
+    "tertiary",
+    "tertiary_link",
+    "unclassified",
+    "residential",
+    "living_street",
+    "service",
+  ]);
+  const tunnelLines: Vec2[][] = [];
+  const pedestrianLines: Vec2[][] = [];
   const roadWays = elements.flatMap((element) => {
     if (element.type !== "way") return [];
     const tags = element.tags ?? {};
@@ -529,42 +756,51 @@ export function convertCity(
       };
       return [{ road, line: trimPolyline(lineOf(element.id), start, end), osmId: element.id }];
     }
-    const road = classifyRoad(tags);
-    if (!road || (road.bridge && road.name && tunnelledNames.has(road.name))) return [];
     const line = projectLine(element.geometry, project);
+    if (isYes(tags.tunnel) && !isArchway(tags) && VEHICULAR_HIGHWAYS.has(tags.highway ?? "")) {
+      const clipped = clipPolyline(line, bounds);
+      tunnelLines.push(...clipped.map((p) => roundPoints(p)));
+    }
+    if (tags.highway === "pedestrian" && tags.area !== "yes") {
+      pedestrianLines.push(...clipPolyline(line, bounds).map((p) => roundPoints(p)));
+    }
+    const road = classifyRoad(tags, element.id, keepWays);
+    if (!road || (road.bridge && road.name && tunnelledNames.has(road.name))) return [];
     if (tags.oneway === "-1") line.reverse();
     return [{ road, line, osmId: element.id }];
   });
-  const junctions = sharedNodes(roadWays.map((way) => way.line));
-  const ways: Sourced<Road>[] = roadWays.flatMap(({ road, line, osmId }) =>
-    toRoads(road, line, bounds, junctions).map((item) => ({ item, osmId })),
-  );
-  const snapped = snapDanglingEnds(mergeContinuations(ways));
 
   for (const element of elements) {
     const tags = element.tags ?? {};
 
     const kind = areaKind(tags, element.type === "relation");
-    if (isBuilding(tags) || kind) {
+    if (isBuilding(tags)) {
       const { rings, unclosed } = outerRings(element, project);
       if (unclosed > 0) {
         warnings.push(`${element.type}/${element.id}: ${unclosed} outer chain(s) did not close`);
       }
       for (const ring of rings) {
-        if (isBuilding(tags)) {
-          const footprint = toPolygon(ring, bounds, MIN_BUILDING_AREA);
-          if (footprint) {
-            footprints.push({
-              osmId: element.id,
-              height: buildingHeight(element.id, tags),
-              footprint,
-            });
-          }
+        const footprint = toPolygon(ring, bounds, MIN_BUILDING_AREA);
+        if (footprint) {
+          const role = buildingRole(tags);
+          footprints.push({
+            osmId: element.id,
+            height: buildingHeight(element.id, tags),
+            footprint,
+            ...(role ? { role } : {}),
+          });
         }
-        if (kind) {
-          const polygon = toPolygon(ring, bounds, 1);
-          if (polygon) areas.push({ item: { kind, polygon }, osmId: element.id });
-        }
+      }
+    }
+    if (kind) {
+      const { rings, unclosed } =
+        kind === "water" ? outerRings(element, project) : areaRings(element, project);
+      if (unclosed > 0 && !isBuilding(tags)) {
+        warnings.push(`${element.type}/${element.id}: ${unclosed} outer chain(s) did not close`);
+      }
+      for (const ring of rings) {
+        const polygon = toPolygon(ring, bounds, 1);
+        if (polygon) areas.push({ item: { kind, polygon }, osmId: element.id });
       }
     }
 
@@ -583,30 +819,61 @@ export function convertCity(
 
   const cityAreas = areas.map((a) => a.item);
   const water = cityAreas.filter((a) => a.kind === "water").map((a) => a.polygon);
-  const rawOverlaps = overlappingPairs(footprints.map((f) => f.footprint));
+  const parks = cityAreas.filter((a) => a.kind === "park").map((a) => a.polygon);
+  const plazas = cityAreas.filter((a) => a.kind === "plaza").map((a) => a.polygon);
+
+  const junctions = sharedNodes(roadWays.map((way) => way.line));
+  const rawWays: Sourced<Road>[] = roadWays.flatMap(({ road, line, osmId }) =>
+    toRoads(road, line, bounds, junctions).map((item) => ({ item, osmId })),
+  );
+  const estateFootprints = applyLandmarkEstates(
+    footprints,
+    overlay.landmarkEstates ?? [],
+    project,
+  );
+  const simplifiedRoads = simplifyRoadNetwork({
+    roads: rawWays,
+    tunnelLines,
+    pedestrianLines,
+    buildings: estateFootprints.map((f) => f.footprint),
+    parks,
+    plazas,
+    water,
+    bounds,
+    protectedDeadEnds: overlay.protectedDeadEnds,
+  });
+
+  const rawOverlaps = overlappingPairs(estateFootprints.map((f) => f.footprint));
   const featured = new Set(config.featuredLandmarks.map(slugify));
   const solids = LANDMARK_SOLIDS.flatMap((solid) => {
     if (!featured.has(solid.landmark)) return [];
     const footprint = toPolygon(solidFootprint(solid, project), bounds, MIN_BUILDING_AREA);
-    return footprint ? [{ name: solid.landmark, osmId: 0, height: solid.height, footprint }] : [];
+    return footprint
+      ? [{ name: solid.landmark, osmId: 0, height: solid.height, footprint, landmark: solid.landmark }]
+      : [];
   });
   const carved = carveRoads(
-    footprints,
-    snapped.map((road) => road.item),
+    estateFootprints,
+    simplifiedRoads.map((road) => road.item),
     bounds,
   );
   const resolved = resolveFootprints(
     clearPolygons(
       [
         ...clearSolids(carved, solids, (message) => warnings.push(message)),
-        ...solids.map(({ osmId, height, footprint }) => ({ osmId, height, footprint })),
+        ...solids.map(({ osmId, height, footprint, landmark }) => ({
+          osmId,
+          height,
+          footprint,
+          landmark,
+        })),
       ],
       [...water, ...passageCutouts(overlay.passages, lineOf)],
     ),
     (message) => warnings.push(message),
   );
   const roads = throughBuildings(
-    snapped,
+    simplifiedRoads,
     resolved.map((building) => building.footprint),
   );
   const perimeter = buildPerimeter(bounds, roads, water);
@@ -618,21 +885,41 @@ export function convertCity(
     resolved.map((building) => building.footprint),
   );
   const sampler = TerrainSampler.fromCity(terrain);
-  const cityRoads = demoteFlatBridges(
+  const demotedRoads = demoteFlatBridges(
     perimeter.roads.map((r) => r.item),
     (x, y) => sampler.heightAt(x, y),
-  );
-  const sourcedRoads = perimeter.roads.map((road, k) => ({ ...road, item: cityRoads[k]! }));
+  ).flatMap((road) => {
+    const points = dedupeConsecutive(road.points);
+    return points.length >= 2 ? [{ ...road, points }] : [];
+  });
   const buildings: Building[] = resolved.map((building, k) => ({ ...building, base: bases[k]! }));
+  const carvedAreas = resolveCityAreas(areas, demotedRoads, bounds);
+  const carvedCityAreas = carvedAreas.map((a) => a.item);
   const { isFree, isClear, isSpawnSite } = createSiteChecks({
     bounds,
     buildings,
-    areas: cityAreas,
-    roads: cityRoads,
+    areas: carvedCityAreas,
+    roads: demotedRoads,
     terrain,
     props: perimeter.blockades,
     perimeter: perimeter.lines,
   });
+  const shortcuts = overlay.shortcuts.map(buildShortcut);
+  const { busStops, signals, roadsWithCrossings } = extractStreetElements(
+    elements,
+    project,
+    demotedRoads,
+    buildings.map((b) => b.footprint),
+    water,
+    shortcuts,
+    isClear,
+    config.driveSide,
+  );
+  const cityRoads = roadsWithCrossings;
+  const sourcedRoads = perimeter.roads.slice(0, cityRoads.length).map((road, k) => ({
+    ...road,
+    item: cityRoads[k]!,
+  }));
   const landmarks = selectLandmarks(
     candidates,
     config.featuredLandmarks,
@@ -655,13 +942,12 @@ export function convertCity(
       }),
     );
   const props: Prop[] = [
-    ...generateProps({ roads: sourcedRoads, areas, landmarks, spawnPoints, isClear }).filter(
+    ...generateProps({ roads: sourcedRoads, areas: carvedAreas, landmarks, spawnPoints, isClear }).filter(
       (prop) => prop.kind === "ramp" || !nearQuietPath(prop.position),
     ),
     ...authored,
     ...perimeter.blockades,
   ];
-  const shortcuts = overlay.shortcuts.map(buildShortcut);
   const placements = generateAdSlots(
     {
       roads: cityRoads,
@@ -686,7 +972,7 @@ export function convertCity(
       bounds,
       roads: cityRoads,
       buildings,
-      areas: cityAreas,
+      areas: carvedCityAreas,
       landmarks,
       spawnPoints,
       terrain,
@@ -695,6 +981,8 @@ export function convertCity(
       adSlots,
       nextAdSlotId,
       ...(shortcuts.length > 0 ? { shortcuts } : {}),
+      ...(busStops.length > 0 ? { busStops } : {}),
+      ...(signals.length > 0 ? { signals } : {}),
     },
     warnings,
     elevation: { rawMin, rawMax },

@@ -293,6 +293,8 @@ function facadeKind(
   roll: (salt: number) => number,
   stucco?: boolean,
 ): FacadeKind {
+  if (building.role === "church") return "gothic";
+  if (building.role === "civic") return "civic";
   const kind = rolledKind(building, roll(1));
   if (stucco === undefined) return kind;
   if (stucco) return kind === "townhouse" && roll(2) >= 0.85 ? "stucco" : kind;

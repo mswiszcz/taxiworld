@@ -1,4 +1,4 @@
-import type { RampProp, Shortcut, ShortcutGate, SmashableProp, Vec2 } from "@taxiworld/shared";
+import type { LatLon, RampProp, Shortcut, ShortcutGate, SmashableProp, Vec2 } from "@taxiworld/shared";
 import { polylineLength, round1, roundPoints } from "./geometry.ts";
 
 export interface BridgeOverlay {
@@ -18,14 +18,39 @@ export interface ShortcutOverlay {
   noSmash?: true;
 }
 
+export interface LandmarkEstate {
+  landmark: string;
+  polygon: readonly LatLon[];
+  minHeight?: number;
+  suppressOsmIds?: readonly number[];
+}
+
+export interface DebugMarker {
+  label: string;
+  point: Vec2;
+}
+
 export interface CityOverlay {
   bridges: BridgeOverlay[];
   passages: PassageOverlay[];
   props: (RampProp | SmashableProp)[];
   shortcuts: ShortcutOverlay[];
+  keepWays?: readonly number[];
+  protectedDeadEnds?: readonly string[];
+  landmarkEstates?: readonly LandmarkEstate[];
+  debugMarkers?: readonly DebugMarker[];
 }
 
-export const NO_OVERLAY: CityOverlay = { bridges: [], passages: [], props: [], shortcuts: [] };
+export const NO_OVERLAY: CityOverlay = {
+  bridges: [],
+  passages: [],
+  props: [],
+  shortcuts: [],
+  keepWays: [],
+  protectedDeadEnds: [],
+  landmarkEstates: [],
+  debugMarkers: [],
+};
 
 const PAR_SPEED = 10;
 

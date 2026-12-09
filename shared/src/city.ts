@@ -2,6 +2,15 @@ export type Vec2 = [number, number];
 
 export type RoadKind = "major" | "minor" | "service" | "pedestrian";
 export type AreaKind = "park" | "water" | "plaza";
+export type EndCapKind = "open" | "culdesac" | "square";
+export type BuildingRole = "church" | "civic";
+
+export const MIN_ROAD_WIDTH: Record<RoadKind, number> = {
+  major: 6,
+  minor: 5,
+  service: 3.5,
+  pedestrian: 2.5,
+};
 
 export interface Road {
   kind: RoadKind;
@@ -9,6 +18,11 @@ export interface Road {
   bridge: boolean;
   parapets?: false;
   oneway?: true;
+  lanesForward?: number;
+  lanesBackward?: number;
+  level?: number;
+  crossings?: number[];
+  endCaps?: readonly [EndCapKind, EndCapKind];
   name?: string;
   points: Vec2[];
 }
@@ -18,6 +32,15 @@ export interface Building {
   base: number;
   footprint: Vec2[];
   party?: number[];
+  landmark?: string;
+  role?: BuildingRole;
+}
+
+export interface BusStop {
+  position: Vec2;
+  heading: number;
+  shelter: boolean;
+  name?: string;
 }
 
 export interface Area {
@@ -107,4 +130,6 @@ export interface CityData {
   adSlots: AdSlot[];
   nextAdSlotId?: number;
   shortcuts?: Shortcut[];
+  busStops?: BusStop[];
+  signals?: Vec2[];
 }

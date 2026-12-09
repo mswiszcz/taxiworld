@@ -1,11 +1,12 @@
 import {
   AD_FACES,
+  BOT_ROAD_KINDS,
   BRIDGE,
   CARS,
   CollisionWorld,
+  MIN_ROAD_WIDTH,
   bridgeSpans,
   DECK_STEP,
-  DEEP_WATER_M2,
   decodeHeights,
   SMASHABLE_RADIUS,
   insidePerimeter,
@@ -13,6 +14,7 @@ import {
   nearBlockade,
   pointInPolygon,
   RoadGraph,
+  throughRiver,
   type AdSlot,
   type BridgeSpan,
   type Building,
@@ -371,10 +373,14 @@ function waterOf(city: CityData): Water {
   classes.forEach((body, i) => {
     if (body >= 0) levels[body] = Math.min(levels[body]!, heights[i]!);
   });
+  const river = throughRiver(
+    city.areas.filter((a) => a.kind === "water"),
+    city.bounds,
+  );
   const bodies = polygons.map((polygon, body) => ({
     polygon,
     level: Number.isFinite(levels[body]) ? levels[body]! : terrain.waterLevel,
-    deep: Math.abs(signedArea(polygon)) >= DEEP_WATER_M2,
+    deep: Boolean(river && polygon === river.polygon),
   }));
   return { bodies, classes, heights };
 }
@@ -408,7 +414,11 @@ function bankErrors(city: CityData, { bodies, classes, heights }: Water): string
 
 function bridgeErrors(city: CityData, world: CollisionWorld, { bodies }: Water): string[] {
   const bridges = city.roads.filter((road) => road.bridge);
-  const spans = bridgeSpans(bridges, (x, y) => world.terrainHeight(x, y));
+  const spans = bridgeSpans(
+    bridges,
+    (x, y) => world.terrainHeight(x, y),
+    city.roads.filter((road) => !road.bridge && road.kind !== "pedestrian"),
+  );
   const spanned = new Set(spans.flatMap((span) => span.roads));
   const unspanned = bridges
     .filter((road) => !spanned.has(road))
@@ -419,20 +429,24 @@ function bridgeErrors(city: CityData, world: CollisionWorld, { bodies }: Water):
     (road) => `${bridgeLabel(city, road)} strays from its span axis by more than its width`,
   );
   const low = spans.flatMap((span) => {
+    let required: number = BRIDGE.clearance;
     const station = span.stations.find((station) => {
       const centre: Vec2 = [
         (station.left[0] + station.right[0]) / 2,
         (station.left[1] + station.right[1]) / 2,
       ];
-      return bodies.some(
-        ({ polygon, level }) =>
-          station.height < level + BRIDGE.clearance &&
-          pointInPolygon(centre[0], centre[1], polygon),
-      );
+      return bodies.some(({ polygon, level, deep }) => {
+        const minClear = deep ? BRIDGE.clearance : 0.5;
+        if (station.height < level + minClear && pointInPolygon(centre[0], centre[1], polygon)) {
+          required = minClear;
+          return true;
+        }
+        return false;
+      });
     });
     if (!station) return [];
     const at = station.left.map((v) => Math.round(v)).join(",");
-    return [`Bridge deck at ${at} is under ${BRIDGE.clearance} m above the water`];
+    return [`Bridge deck at ${at} is under ${required} m above the water`];
   });
   const open = (road: Road): boolean => road.parapets === false;
   const mixed = spans
@@ -544,6 +558,157 @@ function shortcutErrors(city: CityData, world: CollisionWorld): string[] {
       return errors;
     }),
   ];
+}
+
+export interface RoadAudit {
+  zeroLengthSegments: number;
+  tightDanglingEnds: number;
+  throughBuildingMetres: number;
+  botComponents: number;
+  orphanBotRoads: number;
+  overlappingParallelPairs: number;
+  belowMinWidth: number;
+}
+
+export function auditRoads(city: Pick<CityData, "roads" | "buildings" | "bounds">): RoadAudit {
+  const { roads, bounds } = city;
+  let zeroLengthSegments = 0;
+  for (const road of roads) {
+    for (let i = 1; i < road.points.length; i++) {
+      if (
+        road.points[i]![0] === road.points[i - 1]![0] &&
+        road.points[i]![1] === road.points[i - 1]![1]
+      )
+        zeroLengthSegments++;
+    }
+  }
+  const belowMinWidth = roads.filter((road) => road.width < MIN_ROAD_WIDTH[road.kind]).length;
+
+  const insideBuilding = insidePolygons(city.buildings.map((b) => b.footprint));
+  let throughBuildingMetres = 0;
+  for (const road of roads) {
+    if (road.bridge) continue;
+    for (let i = 1; i < road.points.length; i++) {
+      const a = road.points[i - 1]!;
+      const b = road.points[i]!;
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const steps = Math.max(1, Math.floor(length / 2));
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        if (insideBuilding([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]))
+          throughBuildingMetres += length / steps;
+      }
+    }
+  }
+
+  const botRoads = roads.filter((road) => BOT_ROAD_KINDS.has(road.kind));
+  const parent = botRoads.map((_, i) => i);
+  const root = (i: number): number => {
+    while (parent[i] !== i) i = parent[i] = parent[parent[i]!]!;
+    return i;
+  };
+  const owner = new Map<string, number>();
+  botRoads.forEach((road, i) => {
+    for (const point of road.points) {
+      const key = `${point[0]},${point[1]}`;
+      const other = owner.get(key);
+      if (other === undefined) owner.set(key, i);
+      else parent[root(i)] = root(other);
+    }
+  });
+  const componentSizes = new Map<number, number>();
+  botRoads.forEach((_, i) => {
+    const r = root(i);
+    componentSizes.set(r, (componentSizes.get(r) ?? 0) + 1);
+  });
+  const largest = Math.max(0, ...componentSizes.values());
+
+  const coordUse = new Map<string, number>();
+  for (const road of roads) {
+    for (const point of new Set(road.points.map((p) => `${p[0]},${p[1]}`))) {
+      coordUse.set(point, (coordUse.get(point) ?? 0) + 1);
+    }
+  }
+  const nearSegs = createSegmentGrid(roads, (road) => road.width + 12);
+  let tightDanglingEnds = 0;
+  for (const road of roads) {
+    if (
+      road.points[0]![0] === road.points.at(-1)![0] &&
+      road.points[0]![1] === road.points.at(-1)![1]
+    )
+      continue;
+    road.points.forEach((end, at) => {
+      if (at !== 0 && at !== road.points.length - 1) return;
+      if ((coordUse.get(`${end[0]},${end[1]}`) ?? 0) > 1) return;
+      if (
+        end[0] <= bounds.minX + 1 ||
+        end[0] >= bounds.maxX - 1 ||
+        end[1] <= bounds.minY + 1 ||
+        end[1] >= bounds.maxY - 1
+      )
+        return;
+      const neighbour = at === 0 ? road.points[1]! : road.points.at(-2)!;
+      const dx = end[0] - neighbour[0];
+      const dy = end[1] - neighbour[1];
+      const outLen = Math.hypot(dx, dy) || 1;
+      for (const seg of nearSegs(end)) {
+        if (seg.road === road || seg.road.bridge !== road.bridge) continue;
+        if ((seg.road.level ?? 0) !== (road.level ?? 0)) continue;
+        const closest = closestPointOnSegment(end, seg.a, seg.b);
+        const dist = Math.hypot(closest[0] - end[0], closest[1] - end[1]);
+        if (dist > seg.road.width / 2 + 10 || dist === 0) continue;
+        const dot =
+          ((closest[0] - end[0]) / dist) * (dx / outLen) +
+          ((closest[1] - end[1]) / dist) * (dy / outLen);
+        if (dot > 0.5) {
+          tightDanglingEnds++;
+          break;
+        }
+      }
+    });
+  }
+
+  const segNear = createSegmentGrid(roads, (road) => road.width);
+  const pairs = new Set<string>();
+  roads.forEach((road, roadIdx) => {
+    for (let i = 1; i < road.points.length; i++) {
+      const a = road.points[i - 1]!;
+      const b = road.points[i]!;
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (length <= 8) continue;
+      const ux = (b[0] - a[0]) / length;
+      const uy = (b[1] - a[1]) / length;
+      const mid: Vec2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      for (const seg of segNear(mid)) {
+        if (seg.road === road || seg.road.bridge !== road.bridge) continue;
+        if ((seg.road.level ?? 0) !== (road.level ?? 0)) continue;
+        const otherIdx = roads.indexOf(seg.road);
+        if (otherIdx < roadIdx) continue;
+        const vx = seg.b[0] - seg.a[0];
+        const vy = seg.b[1] - seg.a[1];
+        const otherLen = Math.hypot(vx, vy);
+        if (otherLen <= 8 || Math.abs((ux * vx + uy * vy) / otherLen) < 0.985) continue;
+        const cx = (seg.a[0] + seg.b[0]) / 2;
+        const cy = (seg.a[1] + seg.b[1]) / 2;
+        const perp = Math.abs((cx - mid[0]) * -uy + (cy - mid[1]) * ux);
+        if (perp >= (road.width + seg.road.width) / 2 - 1) continue;
+        const t0 = (seg.a[0] - a[0]) * ux + (seg.a[1] - a[1]) * uy;
+        const t1 = (seg.b[0] - a[0]) * ux + (seg.b[1] - a[1]) * uy;
+        const overlap = Math.min(length, Math.max(t0, t1)) - Math.max(0, Math.min(t0, t1));
+        if (overlap > 10) pairs.add(`${roadIdx}:${i}-${otherIdx}:${seg.a}|${seg.b}`);
+      }
+    }
+  });
+
+  return {
+    zeroLengthSegments,
+    tightDanglingEnds,
+    throughBuildingMetres: Math.round(throughBuildingMetres),
+    botComponents: componentSizes.size,
+    orphanBotRoads: botRoads.length - largest,
+    overlappingParallelPairs: pairs.size,
+    belowMinWidth,
+  };
 }
 
 export function validateCity(city: CityData, expectWater: boolean): string[] {

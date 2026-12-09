@@ -15,6 +15,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import {
   BRIDGE,
   Waterfront,
+  buildRoadLayout,
   throughRiver,
   bridgeSpans,
   pointInPolygon,
@@ -23,10 +24,10 @@ import {
   type BridgeStation,
   type Building,
   type CityData,
-  type Prop,
   type RampProp,
   type Road,
   type RoadKind,
+  type RoadLayout,
   type Vec2,
 } from "@taxiworld/shared";
 import {
@@ -56,7 +57,6 @@ import { surfaceWeights, type Surface } from "./groundDetail.ts";
 import { grassGeometry } from "./grass.ts";
 import type { LandmarkCutout, Restyle } from "./landmarks.ts";
 import {
-  MIN_BUILDING_HEIGHT,
   PARAPET_DROP,
   PARAPET_RISE,
   PLINTH_MIN,
@@ -71,10 +71,6 @@ import { clearOf, exposeCity, type EdgeExposure } from "./buildings/exposure.ts"
 import { insideStretches, landmarkSolids, sliceSolids, solidGrid } from "./buildings/solids.ts";
 import { wallSamples } from "./buildings/terrace.ts";
 import { gridUv, type StoreyGrid } from "./buildings/storeys.ts";
-import { footwayAt, junctionPatches } from "./junctionPatches.ts";
-import { enclosedHoles, triangleGrid, type Triangle } from "./roadHoles.ts";
-import { type FilledGap, findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
-import { snapRoadEndpoints } from "./roadSnap.ts";
 import { bodyQuads } from "./buildings/decor/walls.ts";
 import { streetTrims, type TrimPlacement } from "./buildings/decor/streetTrims.ts";
 import { balconyPlacements } from "./buildings/decor/balconies.ts";
@@ -127,9 +123,6 @@ import {
 } from "./buildings/quads.ts";
 import { decalQuads, uvRect, type DecalTint } from "./decalLayout.ts";
 import {
-  findJunctions,
-  isContinuation,
-  outgoingArms,
   roadMarkings,
   type MarkingColor,
   type MarkingLayout,
@@ -157,7 +150,6 @@ export const KERB_FOOT = 0.02;
 export const KERB_APRON = 0.5;
 export const KERB_RISE = KERB_FOOT + DECK_SINK;
 export const KERB_STEP = 2.5;
-const DROPPED_KERB = 1;
 export const ROAD_SPAN = 2.5;
 export const MARKING_LIFT = 0.03;
 export const PARAPET_OVERHANG = 0.35;
@@ -186,7 +178,6 @@ const ABUT_STEPS = 8;
 const ABUT_BURY = 0.1;
 const LANDING = 0.02;
 const STREET_EDGE_PROBE = 0.25;
-const HOLE_PROBE_STEP = 12;
 const PIER_STATIONS = 10;
 const PIER_THICKNESS = 3;
 const PIER_INSET = 1.2;
@@ -228,7 +219,6 @@ const ROAD_COLORS: Record<RoadKind, string> = {
   pedestrian: "#CBC4B4",
 };
 const PAVEMENT_BLEND = new Color("#C2BBB1");
-const ROAD_RANK: Record<RoadKind, number> = { pedestrian: 0, service: 1, minor: 2, major: 3 };
 const KERB_SHADE = [
   new Color("#C2BBB1"),
   new Color("#CFC5B6"),
@@ -236,7 +226,6 @@ const KERB_SHADE = [
   new Color("#99928B"),
   new Color("#67626A"),
 ] as const;
-const KERB_SHADE_REV = [...KERB_SHADE].reverse();
 const GUTTER_AO = 0.86;
 const MARKING_COLORS: Record<MarkingColor, string> = { white: "#F5F5F5", yellow: "#FFD23F" };
 const DECAL_TINTS: Record<DecalTint, string> = { ...MARKING_COLORS, none: "#FFFFFF" };
@@ -333,6 +322,7 @@ export interface SliceRing {
 
 export interface CityGeometry {
   buildingChunks: BufferGeometry[];
+  skippedBuildings: ReadonlySet<number>;
   trims: readonly TrimPlacement[];
   wallAdMounts: ReadonlyMap<number, WallAdMount>;
   drawnTops: ReadonlyMap<number, number>;
@@ -355,13 +345,17 @@ export interface CityGeometry {
 
 export function buildCityGeometry(
   city: Pick<CityData, "buildings" | "roads" | "areas"> &
-    Partial<Pick<CityData, "props" | "adSlots" | "bounds" | "origin">>,
+    Partial<Pick<CityData, "props" | "adSlots" | "bounds" | "origin" | "signals">>,
   surface: CitySurface,
   decor: BuildingDecor = {},
 ): CityGeometry {
   const ramps = (city.props ?? []).filter((prop): prop is RampProp => prop.kind === "ramp");
   const bridges = city.roads.filter((road) => road.bridge);
-  const spans = bridgeSpans(bridges, surface.terrainHeight);
+  const spans = bridgeSpans(
+    bridges,
+    surface.terrainHeight,
+    city.roads.filter((road) => !road.bridge && road.kind !== "pedestrian"),
+  );
   const { skipped, ceilings } = classifyBridgeBuildings(
     city.buildings,
     spans,
@@ -381,10 +375,9 @@ export function buildCityGeometry(
   const buildingPolys = new PolygonGrid(
     city.buildings.flatMap((b, i) => (skipped.has(i) ? [] : [b.footprint])),
   );
-  const snappedRoads = snapRoadEndpoints(city.roads, (x, y) => buildingPolys.contains(x, y));
-  const markings = roadMarkings(snappedRoads);
-  const roadWidths = buildRoadWidths(snappedRoads);
-  const roadIndex = new DrivableRoadIndex(snappedRoads, roadWidths.effWidth);
+  const layout = buildRoadLayout(city.roads, city.bounds);
+  const markings = roadMarkings(city.roads, layout, city.signals);
+  const roadIndex = new DrivableRoadIndex(city.roads);
   const plazas = new PolygonGrid(
     city.areas.filter((area) => area.kind === "plaza").map((area) => area.polygon),
   );
@@ -399,30 +392,28 @@ export function buildCityGeometry(
       ? (surface.waterfront ??
         new Waterfront(river, city.bounds, city.roads, surface.surfaceHeight))
       : undefined;
-  const avoidJunctionCluster = (x: number, y: number): boolean =>
-    plazas.contains(x, y) ||
-    parks.contains(x, y) ||
-    buildingPolys.contains(x, y) ||
-    insideWaterBoxes(x, y, wet);
-  const droppedKerbs = droppedKerbGrid(markings.crossings);
+  const decks = new PolygonGrid(spans.flatMap(deckQuads));
+  const bridgeLandings = bridges.flatMap((r) =>
+    r.points.length >= 2
+      ? [
+          { pt: r.points[0]!, r: r.width / 2 + 2.5 },
+          { pt: r.points.at(-1)!, r: r.width / 2 + 2.5 },
+        ]
+      : [],
+  );
   const { geometry: asphalt, holes: roadHoles } = buildRoads(
-    snappedRoads.filter((road) => !road.bridge),
+    layout,
+    city.roads,
     surface,
     (decor.detail ?? FULL_DETAIL).roadSpan,
     roadIndex,
+    plazas,
     (x, y) => plazas.contains(x, y) || !parks.contains(x, y),
     buildingPolys,
-    roadWidths,
-    avoidJunctionCluster,
-    (city.props ?? [])
-      .filter((p): p is Extract<Prop, { kind: "blockade" }> => p.kind === "blockade")
-      .map((p) => p.position),
     city.bounds,
-    (x, y) =>
-      [...droppedKerbs.near(x, y, 0)].some(([kx, ky]) => Math.hypot(kx - x, ky - y) < DROPPED_KERB),
+    decks,
   );
   const roadMask = rasteriseRoadMask(asphalt);
-  const decks = new PolygonGrid(spans.flatMap(deckQuads));
   const roads = withTier(
     asphalt,
     asphalt &&
@@ -430,7 +421,9 @@ export function buildCityGeometry(
       skirtRoads(asphalt, roadMask, {
         heightAt: surface.surfaceHeight,
         color: PAVEMENT_BLEND,
-        blocked: (x, y) => decks.contains(x, y),
+        blocked: (x, y) =>
+          decks.contains(x, y) ||
+          bridgeLandings.some((b) => Math.hypot(x - b.pt[0], y - b.pt[1]) <= b.r),
       }),
   );
   const banks =
@@ -445,11 +438,12 @@ export function buildCityGeometry(
   const sink = new RoadSink(roadMask);
   return {
     buildingChunks: buildings.chunks,
+    skippedBuildings: skipped,
     trims: buildings.trims,
     wallAdMounts: buildings.wallAdMounts,
     drawnTops: buildings.drawnTops,
     sliceRings: buildings.sliceRings,
-    areas: buildAreas(city.areas, surface, roadIndex, plazas),
+    areas: buildAreas(city.areas, surface, roadIndex, plazas, river, city.bounds),
     grass: grassGeometry(
       city.areas,
       (x, y) => surface.surfaceHeight(x, y) + AREA_LIFT,
@@ -462,7 +456,7 @@ export function buildCityGeometry(
     ...banks,
     roads,
     roadMask,
-    markings: buildMarkings(markings, surface, plazas, buildingPolys),
+    markings: buildMarkings(markings, surface, plazas, buildingPolys, spans),
     crossings: markings.crossings.filter(
       (crossing) => !isCovered(crossing, ...crossing.centre, plazas, buildingPolys),
     ),
@@ -471,22 +465,6 @@ export function buildCityGeometry(
     ...buildWater(water, surface, city.bounds),
     ramps: buildRamps(ramps, (x, y) => surface.surfaceHeight(x, y) - sink.depth(x, y)),
   };
-}
-
-function droppedKerbGrid(crossings: readonly ZebraCrossing[]): SpatialGrid<Vec2> {
-  const grid = new SpatialGrid<Vec2>(32);
-  for (const { centre, tangent, kerbs, bridge } of crossings) {
-    if (bridge) continue;
-    for (const kerb of kerbs) {
-      const x = centre[0] - tangent[1] * kerb;
-      const y = centre[1] + tangent[0] * kerb;
-      grid.insertBox(x - DROPPED_KERB, y - DROPPED_KERB, x + DROPPED_KERB, y + DROPPED_KERB, [
-        x,
-        y,
-      ]);
-    }
-  }
-  return grid;
 }
 
 function deckQuads(span: BridgeSpan): Vec2[][] {
@@ -736,10 +714,7 @@ function classifyBridgeBuildings(
       }
     }
 
-    if (!Number.isFinite(minDeckH)) return;
-    const bTop = building.base + Math.max(MIN_BUILDING_HEIGHT, building.height);
-    if (bTop > minDeckH + 1.0) skipped.add(index);
-    else ceilings.set(index, minDeckH - DECK_DEPTH - 0.35);
+    if (Number.isFinite(minDeckH)) skipped.add(index);
   });
 
   return { skipped, ceilings };
@@ -1935,22 +1910,88 @@ class RibbonBuilder {
     }
   }
 
-  asphaltTriangles(): Triangle[] {
-    const asphalt = surfaceWeights("asphalt")[0];
-    const triangles: Triangle[] = [];
-    for (let k = 0; k < this.indices.length; k += 3) {
-      const [a, b, c] = [this.indices[k]!, this.indices[k + 1]!, this.indices[k + 2]!];
-      if ([a, b, c].some((v) => this.surfaces[v * 4] !== asphalt)) continue;
-      triangles.push([
-        this.positions[a * 3]!,
-        -this.positions[a * 3 + 2]!,
-        this.positions[b * 3]!,
-        -this.positions[b * 3 + 2]!,
-        this.positions[c * 3]!,
-        -this.positions[c * 3 + 2]!,
-      ]);
+  bankQuadStrip(
+    outer: readonly Vec2[],
+    inner: readonly Vec2[],
+    outerY: readonly number[],
+    innerY: readonly number[],
+    color: Color,
+    surface: Surface,
+  ): void {
+    const count = outer.length;
+    if (count < 2 || inner.length !== count || outerY.length !== count || innerY.length !== count)
+      return;
+    const base = this.positions.length / 3;
+    const weights = surfaceWeights(surface);
+    for (let i = 0; i < count; i++) {
+      const [ox, oy] = outer[i]!;
+      const [ix, iy] = inner[i]!;
+      this.positions.push(ox, outerY[i]!, -oy);
+      this.colors.push(color.r, color.g, color.b);
+      if (this.textured) this.surfaces.push(...weights);
+      this.positions.push(ix, innerY[i]!, -iy);
+      this.colors.push(color.r, color.g, color.b);
+      if (this.textured) this.surfaces.push(...weights);
     }
-    return triangles;
+    for (let i = 0; i < count - 1; i++) {
+      const o0 = base + i * 2;
+      const i0 = o0 + 1;
+      const o1 = o0 + 2;
+      const i1 = o0 + 3;
+      this.indices.push(o0, o1, i1, o0, i1, i0);
+    }
+  }
+
+  edgeRibbon(
+    leftEdge: readonly Vec2[],
+    rightEdge: readonly Vec2[],
+    width: number,
+    span: number,
+    lift: number,
+    heightAt: HeightAt,
+    color: Color,
+    gutter: Color,
+  ): void {
+    if (leftEdge.length < 2 || rightEdge.length !== leftEdge.length) return;
+    const leftRows: Vec2[] = [leftEdge[0]!];
+    const rightRows: Vec2[] = [rightEdge[0]!];
+    for (let i = 1; i < leftEdge.length; i++) {
+      const l0 = leftEdge[i - 1]!;
+      const l1 = leftEdge[i]!;
+      const r0 = rightEdge[i - 1]!;
+      const r1 = rightEdge[i]!;
+      const segLen = Math.max(Math.hypot(l1[0] - l0[0], l1[1] - l0[1]), Math.hypot(r1[0] - r0[0], r1[1] - r0[1]));
+      const sub = Math.max(1, Math.ceil(segLen / DRAPE_STEP));
+      for (let k = 1; k <= sub; k++) {
+        const f = k / sub;
+        leftRows.push([l0[0] + (l1[0] - l0[0]) * f, l0[1] + (l1[1] - l0[1]) * f]);
+        rightRows.push([r0[0] + (r1[0] - r0[0]) * f, r0[1] + (r1[1] - r0[1]) * f]);
+      }
+    }
+    const cols = Math.max(2, Math.ceil(width / span));
+    const stride = cols + 1;
+    const base = this.positions.length / 3;
+    const weights = surfaceWeights("asphalt");
+    for (let r = 0; r < leftRows.length; r++) {
+      const [lx, ly] = leftRows[r]!;
+      const [rx, ry] = rightRows[r]!;
+      for (let k = 0; k <= cols; k++) {
+        const f = k / cols;
+        const px = lx + (rx - lx) * f;
+        const py = ly + (ry - ly) * f;
+        const c = k === 0 || k === cols ? gutter : color;
+        this.positions.push(px, heightAt(px, py) + lift, -py);
+        this.colors.push(c.r, c.g, c.b);
+        if (this.textured) this.surfaces.push(...weights);
+      }
+    }
+    for (let r = 0; r < leftRows.length - 1; r++) {
+      for (let k = 0; k < cols; k++) {
+        const a = base + r * stride + k;
+        const c = a + stride;
+        this.indices.push(a, a + 1, c, a + 1, c + 1, c);
+      }
+    }
   }
 
   build(): BufferGeometry | undefined {
@@ -1979,15 +2020,23 @@ class RibbonBuilder {
   }
 }
 
-export const AREA_LIFT = 0.03;
+export const AREA_LIFT = 0.06;
 const AREA_COLORS = { plaza: "#C2BBB1", park: "#698C4E", parkEdge: "#B3ACA0" } as const;
-const AREA_MAX_EDGE = 32;
-const AREA_MIN_EDGE = 6;
-const AREA_ERR = 0.04;
+const AREA_MAX_EDGE = 8;
+const AREA_MIN_EDGE = 3;
+const AREA_ERR = 0.015;
 const AREA_MAX_DEPTH = 6;
 const PARK_EDGE_WIDTH = 0.28;
 const PARK_EDGE_STEP = 8;
 const PARK_EDGE_LIFT = AREA_LIFT + 0.015;
+const LAKE_BANK_COLOR = "#627D48";
+const LAKE_BANK_STEP = 4;
+const LAKE_BANK_OUT = 0.25;
+const LAKE_BANK_IN = 1.8;
+const LAKE_BANK_DROP = 0.6;
+const PLAZA_CURB_COLOR = "#DDD5C5";
+const PLAZA_CURB_HEIGHT = 0.42;
+const PLAZA_CURB_WALL_DROP = 0.55;
 
 const WATER_ROW_SIZE = 32;
 
@@ -2056,6 +2105,20 @@ function addAdaptiveTriangle(
   surface: Surface,
 ): void {
   const [p0, p1, p2] = signedArea(tri) < 0 ? [tri[0], tri[2], tri[1]] : tri;
+  const shouldSplit = (
+    px: number,
+    py: number,
+    ph: number,
+    qx: number,
+    qy: number,
+    qh: number,
+  ): boolean => {
+    const len = Math.hypot(qx - px, qy - py);
+    if (len <= AREA_MIN_EDGE) return false;
+    if (len > AREA_MAX_EDGE) return true;
+    const mh = heightAt((px + qx) * 0.5, (py + qy) * 0.5);
+    return Math.abs(mh - (ph + qh) * 0.5) > AREA_ERR;
+  };
   const emit = (
     ax: number,
     ay: number,
@@ -2068,43 +2131,65 @@ function addAdaptiveTriangle(
     ch: number,
     depth: number,
   ): void => {
-    const ab = Math.hypot(bx - ax, by - ay);
-    const bc = Math.hypot(cx - bx, cy - by);
-    const ca = Math.hypot(ax - cx, ay - cy);
-    const longest = Math.max(ab, bc, ca);
-    const mabx = (ax + bx) * 0.5;
-    const maby = (ay + by) * 0.5;
-    const mabh = heightAt(mabx, maby);
-    const mbcx = (bx + cx) * 0.5;
-    const mbcy = (by + cy) * 0.5;
-    const mbch = heightAt(mbcx, mbcy);
-    const mcax = (cx + ax) * 0.5;
-    const mcay = (cy + ay) * 0.5;
-    const mcah = heightAt(mcax, mcay);
+    if (depth < AREA_MAX_DEPTH) {
+      const sAB = shouldSplit(ax, ay, ah, bx, by, bh);
+      const sBC = shouldSplit(bx, by, bh, cx, cy, ch);
+      const sCA = shouldSplit(cx, cy, ch, ax, ay, ah);
+      const count = (sAB ? 1 : 0) + (sBC ? 1 : 0) + (sCA ? 1 : 0);
+      if (count === 3) {
+        const mabx = (ax + bx) * 0.5;
+        const maby = (ay + by) * 0.5;
+        const mabh = heightAt(mabx, maby);
+        const mbcx = (bx + cx) * 0.5;
+        const mbcy = (by + cy) * 0.5;
+        const mbch = heightAt(mbcx, mbcy);
+        const mcax = (cx + ax) * 0.5;
+        const mcay = (cy + ay) * 0.5;
+        const mcah = heightAt(mcax, mcay);
+        emit(ax, ay, ah, mabx, maby, mabh, mcax, mcay, mcah, depth + 1);
+        emit(mabx, maby, mabh, bx, by, bh, mbcx, mbcy, mbch, depth + 1);
+        emit(mbcx, mbcy, mbch, cx, cy, ch, mcax, mcay, mcah, depth + 1);
+        emit(mabx, maby, mabh, mbcx, mbcy, mbch, mcax, mcay, mcah, depth + 1);
+        return;
+      }
+      if (count === 1) {
+        const [ux, uy, uh, vx, vy, vh, wx, wy, wh] = sAB
+          ? [ax, ay, ah, bx, by, bh, cx, cy, ch]
+          : sBC
+            ? [bx, by, bh, cx, cy, ch, ax, ay, ah]
+            : [cx, cy, ch, ax, ay, ah, bx, by, bh];
+        const mx = (ux + vx) * 0.5;
+        const my = (uy + vy) * 0.5;
+        const mh = heightAt(mx, my);
+        emit(ux, uy, uh, mx, my, mh, wx, wy, wh, depth + 1);
+        emit(mx, my, mh, vx, vy, vh, wx, wy, wh, depth + 1);
+        return;
+      }
+      if (count === 2) {
+        const [ux, uy, uh, vx, vy, vh, wx, wy, wh] = !sBC
+          ? [ax, ay, ah, bx, by, bh, cx, cy, ch]
+          : !sCA
+            ? [bx, by, bh, cx, cy, ch, ax, ay, ah]
+            : [cx, cy, ch, ax, ay, ah, bx, by, bh];
+        const muvx = (ux + vx) * 0.5;
+        const muvy = (uy + vy) * 0.5;
+        const muvh = heightAt(muvx, muvy);
+        const mwux = (wx + ux) * 0.5;
+        const mwuy = (wy + uy) * 0.5;
+        const mwuh = heightAt(mwux, mwuy);
+        emit(ux, uy, uh, muvx, muvy, muvh, mwux, mwuy, mwuh, depth + 1);
+        if (Math.hypot(wx - muvx, wy - muvy) <= Math.hypot(vx - mwux, vy - mwuy)) {
+          emit(muvx, muvy, muvh, vx, vy, vh, wx, wy, wh, depth + 1);
+          emit(muvx, muvy, muvh, wx, wy, wh, mwux, mwuy, mwuh, depth + 1);
+        } else {
+          emit(muvx, muvy, muvh, vx, vy, vh, mwux, mwuy, mwuh, depth + 1);
+          emit(mwux, mwuy, mwuh, vx, vy, vh, wx, wy, wh, depth + 1);
+        }
+        return;
+      }
+    }
     const gx = (ax + bx + cx) / 3;
     const gy = (ay + by + cy) / 3;
-    const err = Math.max(
-      Math.abs(mabh - (ah + bh) * 0.5),
-      Math.abs(mbch - (bh + ch) * 0.5),
-      Math.abs(mcah - (ch + ah) * 0.5),
-      Math.abs(heightAt(gx, gy) - (ah + bh + ch) / 3),
-    );
-    if (
-      depth < AREA_MAX_DEPTH &&
-      (longest > AREA_MAX_EDGE || (longest > AREA_MIN_EDGE && err > AREA_ERR))
-    ) {
-      if (ab >= bc && ab >= ca) {
-        emit(ax, ay, ah, mabx, maby, mabh, cx, cy, ch, depth + 1);
-        emit(mabx, maby, mabh, bx, by, bh, cx, cy, ch, depth + 1);
-      } else if (bc >= ca) {
-        emit(ax, ay, ah, bx, by, bh, mbcx, mbcy, mbch, depth + 1);
-        emit(ax, ay, ah, mbcx, mbcy, mbch, cx, cy, ch, depth + 1);
-      } else {
-        emit(ax, ay, ah, bx, by, bh, mcax, mcay, mcah, depth + 1);
-        emit(mcax, mcay, mcah, bx, by, bh, cx, cy, ch, depth + 1);
-      }
-      return;
-    }
     if (waters.length > 0 && insideWaterBoxes(gx, gy, waters)) return;
     builder.polygon(
       [
@@ -2132,18 +2217,221 @@ function addAdaptiveTriangle(
   );
 }
 
+function isPlazaBasin(ring: readonly Vec2[], plazas: PolygonGrid): boolean {
+  let cx = 0;
+  let cy = 0;
+  for (const [x, y] of ring) {
+    cx += x;
+    cy += y;
+  }
+  cx /= ring.length;
+  cy /= ring.length;
+  if (plazas.contains(cx, cy)) return true;
+  let hits = 0;
+  for (const [x, y] of ring) {
+    const dx = x - cx;
+    const dy = y - cy;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-4) continue;
+    if (plazas.contains(x + (dx / len) * 0.8, y + (dy / len) * 0.8)) hits++;
+  }
+  return ring.length > 0 && hits * 2 >= ring.length;
+}
+
+function addLakeBanks(
+  builder: RibbonBuilder,
+  areas: readonly Area[],
+  river: Area | undefined,
+  plazas: PolygonGrid,
+  surface: CitySurface,
+  bounds: CityData["bounds"] | undefined,
+  plazaOnly: boolean,
+): void {
+  const bankColor = new Color(plazaOnly ? PLAZA_CURB_COLOR : LAKE_BANK_COLOR);
+  const surf: Surface = plazaOnly ? "slab" : "grass";
+  const eps = 0.5;
+  const onSameClipEdge = (a: Vec2, b: Vec2): boolean =>
+    Boolean(
+      bounds &&
+        ((a[0] <= bounds.minX + eps && b[0] <= bounds.minX + eps) ||
+          (a[0] >= bounds.maxX - eps && b[0] >= bounds.maxX - eps) ||
+          (a[1] <= bounds.minY + eps && b[1] <= bounds.minY + eps) ||
+          (a[1] >= bounds.maxY - eps && b[1] >= bounds.maxY - eps)),
+    );
+  const edgeNormal = (a: Vec2, b: Vec2): Vec2 => {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const len = Math.hypot(dx, dy);
+    return len > 1e-6 ? [-dy / len, dx / len] : [0, 0];
+  };
+  const emitRun = (pts: readonly Vec2[], closed: boolean, waterY: number): void => {
+    const n = pts.length;
+    if (n < 2) return;
+    if (!plazaOnly) {
+      const outer: Vec2[] = [];
+      const rim: Vec2[] = [];
+      const inner: Vec2[] = [];
+      const outerY: number[] = [];
+      const rimY: number[] = [];
+      const innerY: number[] = [];
+      for (let i = 0; i < n; i++) {
+        const p = pts[i]!;
+        const prev = i > 0 ? pts[i - 1]! : closed ? pts[n - 1]! : undefined;
+        const next = i + 1 < n ? pts[i + 1]! : closed ? pts[0]! : undefined;
+        const n1 = prev ? edgeNormal(prev, p) : [0, 0];
+        const n2 = next ? edgeNormal(p, next) : [0, 0];
+        const sx = n1[0]! + n2[0]!;
+        const sy = n1[1]! + n2[1]!;
+        const sl = Math.hypot(sx, sy);
+        const [nx, ny] =
+          sl > 1e-6
+            ? [sx / sl, sy / sl]
+            : Math.hypot(n2[0]!, n2[1]!) > 1e-6
+              ? [n2[0]!, n2[1]!]
+              : [n1[0]!, n1[1]!];
+        const dot =
+          Math.hypot(n2[0]!, n2[1]!) > 1e-6
+            ? nx * n2[0]! + ny * n2[1]!
+            : Math.hypot(n1[0]!, n1[1]!) > 1e-6
+              ? nx * n1[0]! + ny * n1[1]!
+              : 1;
+        const scale = Math.min(1.4, 1 / Math.max(0.5, dot));
+        const ox = p[0] - nx * LAKE_BANK_OUT * scale;
+        const oy = p[1] - ny * LAKE_BANK_OUT * scale;
+        const ix = p[0] + nx * LAKE_BANK_IN * scale;
+        const iy = p[1] + ny * LAKE_BANK_IN * scale;
+        outer.push([ox, oy]);
+        rim.push(p);
+        inner.push([ix, iy]);
+        outerY.push(Math.max(surface.surfaceHeight(ox, oy) + AREA_LIFT - 0.01, waterY + 0.04));
+        rimY.push(Math.max(surface.surfaceHeight(p[0], p[1]) + AREA_LIFT - 0.02, waterY + 0.04));
+        innerY.push(waterY - LAKE_BANK_DROP);
+      }
+      if (closed) {
+        outer.push(outer[0]!);
+        rim.push(rim[0]!);
+        inner.push(inner[0]!);
+        outerY.push(outerY[0]!);
+        rimY.push(rimY[0]!);
+        innerY.push(innerY[0]!);
+      }
+      builder.bankQuadStrip(outer, rim, outerY, rimY, bankColor, surf);
+      builder.bankQuadStrip(rim, inner, rimY, innerY, bankColor, surf);
+      return;
+    }
+
+    const toe: Vec2[] = [];
+    const lipOut: Vec2[] = [];
+    const lipIn: Vec2[] = [];
+    const wallIn: Vec2[] = [];
+    const toeY: number[] = [];
+    const lipOutY: number[] = [];
+    const lipInY: number[] = [];
+    const wallInY: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const p = pts[i]!;
+      const prev = i > 0 ? pts[i - 1]! : closed ? pts[n - 1]! : undefined;
+      const next = i + 1 < n ? pts[i + 1]! : closed ? pts[0]! : undefined;
+      const n1 = prev ? edgeNormal(prev, p) : [0, 0];
+      const n2 = next ? edgeNormal(p, next) : [0, 0];
+      const sx = n1[0]! + n2[0]!;
+      const sy = n1[1]! + n2[1]!;
+      const sl = Math.hypot(sx, sy);
+      const [nx, ny] =
+        sl > 1e-6
+          ? [sx / sl, sy / sl]
+          : Math.hypot(n2[0]!, n2[1]!) > 1e-6
+            ? [n2[0]!, n2[1]!]
+            : [n1[0]!, n1[1]!];
+      const dot =
+        Math.hypot(n2[0]!, n2[1]!) > 1e-6
+          ? nx * n2[0]! + ny * n2[1]!
+          : Math.hypot(n1[0]!, n1[1]!) > 1e-6
+            ? nx * n1[0]! + ny * n1[1]!
+            : 1;
+      const scale = Math.min(1.4, 1 / Math.max(0.5, dot));
+      const tx = p[0] - nx * 0.55 * scale;
+      const ty = p[1] - ny * 0.55 * scale;
+      toe.push([tx, ty]);
+      lipOut.push([p[0] - nx * 0.45 * scale, p[1] - ny * 0.45 * scale]);
+      lipIn.push([p[0] + nx * 0.15 * scale, p[1] + ny * 0.15 * scale]);
+      wallIn.push([p[0] + nx * 0.25 * scale, p[1] + ny * 0.25 * scale]);
+      toeY.push(surface.surfaceHeight(tx, ty) + AREA_LIFT);
+      lipOutY.push(waterY + PLAZA_CURB_HEIGHT);
+      lipInY.push(waterY + PLAZA_CURB_HEIGHT);
+      wallInY.push(waterY - PLAZA_CURB_WALL_DROP);
+    }
+    if (closed) {
+      toe.push(toe[0]!);
+      lipOut.push(lipOut[0]!);
+      lipIn.push(lipIn[0]!);
+      wallIn.push(wallIn[0]!);
+      toeY.push(toeY[0]!);
+      lipOutY.push(lipOutY[0]!);
+      lipInY.push(lipInY[0]!);
+      wallInY.push(wallInY[0]!);
+    }
+    builder.bankQuadStrip(toe, lipOut, toeY, lipOutY, bankColor, surf);
+    builder.bankQuadStrip(lipOut, lipIn, lipOutY, lipInY, bankColor, surf);
+    builder.bankQuadStrip(lipIn, wallIn, lipInY, wallInY, bankColor, surf);
+  };
+
+  let started = false;
+  for (const area of areas) {
+    if (area.kind !== "water" || area === river) continue;
+    let ring = cleanRing(area.polygon);
+    if (ring.length < 3 || ringArea(ring) < 1) continue;
+    if (isPlazaBasin(ring, plazas) !== plazaOnly) continue;
+    if (signedArea(ring) < 0) ring = ring.reverse();
+    if (!started) {
+      builder.tier();
+      started = true;
+    }
+    const waterY = surface.waterLevel(ring) + WATER_LIFT;
+    const draped = drapeLine([...ring, ring[0]!], LAKE_BANK_STEP);
+    const loop =
+      draped.length > 2 &&
+      Math.hypot(draped[0]![0] - draped.at(-1)![0], draped[0]![1] - draped.at(-1)![1]) < 1e-4
+        ? draped.slice(0, -1)
+        : draped;
+    if (loop.length < 3) continue;
+    const anyClipped = loop.some((p, i) => onSameClipEdge(p, loop[(i + 1) % loop.length]!));
+    if (!anyClipped) {
+      emitRun(loop, true, waterY);
+      continue;
+    }
+    let run: Vec2[] = [];
+    for (let i = 0; i < loop.length; i++) {
+      const a = loop[i]!;
+      const b = loop[(i + 1) % loop.length]!;
+      if (onSameClipEdge(a, b)) {
+        if (run.length >= 2) emitRun(run, false, waterY);
+        run = [];
+      } else {
+        if (run.length === 0) run.push(a);
+        run.push(b);
+      }
+    }
+    if (run.length >= 2) emitRun(run, false, waterY);
+  }
+}
+
 function buildAreas(
   areas: readonly Area[],
   surface: CitySurface,
   roadIndex: DrivableSegmentIndex,
   plazas: PolygonGrid,
+  river?: Area,
+  bounds?: CityData["bounds"],
 ): BufferGeometry | undefined {
   const builder = new RibbonBuilder(true);
+  addLakeBanks(builder, areas, river, plazas, surface, bounds, false);
   const waters = waterBoxes(areas);
   const parkRings: { ring: Vec2[]; waters: WaterBox[] }[] = [];
-  for (const kind of ["plaza", "park"] as const) {
+  for (const kind of ["park", "plaza"] as const) {
     const color = new Color(AREA_COLORS[kind]);
     const surf: Surface = kind === "plaza" ? "slab" : "grass";
+    const lift = kind === "plaza" ? AREA_LIFT + 0.005 : AREA_LIFT;
     builder.tier();
     for (const area of areas) {
       if (area.kind !== kind) continue;
@@ -2171,7 +2459,7 @@ function buildAreas(
           builder,
           [ring[i0!]!, ring[i1!]!, ring[i2!]!],
           nearWaters,
-          AREA_LIFT,
+          lift,
           surface.surfaceHeight,
           color,
           surf,
@@ -2214,519 +2502,178 @@ function buildAreas(
       flushRun();
     }
   }
+  addLakeBanks(builder, areas, river, plazas, surface, bounds, true);
   return builder.build();
 }
 
-function fillLaneGaps(
-  roads: readonly Road[],
-  effWidth: ReadonlyMap<Road, number>,
-  builder: RibbonBuilder,
-  surface: CitySurface,
-): SpatialGrid<FilledGap> {
-  const { strips, gaps } = findLaneGapStrips(roads, {
-    drapeStep: DRAPE_STEP,
-    lifts: ROAD_LIFT,
-    ranks: ROAD_RANK,
-    effWidth,
-  });
-  for (const strip of strips) {
-    builder.strip(
-      strip.leftRun,
-      strip.rightRun,
-      strip.lift,
-      surface.surfaceHeight,
-      new Color(ROAD_COLORS[strip.kind]),
-      "asphalt",
-    );
+function extendPolyEnds(pts: readonly Vec2[], extStart: number, extEnd: number): Vec2[] {
+  if (pts.length < 2 || (extStart <= 0 && extEnd <= 0)) return [...pts];
+  const out = pts.map((p): Vec2 => [p[0], p[1]]);
+  if (extStart > 0) {
+    const [ax, ay] = out[0]!;
+    const [bx, by] = out[1]!;
+    const len = Math.hypot(bx - ax, by - ay);
+    if (len > 1e-4) out[0] = [ax - ((bx - ax) / len) * extStart, ay - ((by - ay) / len) * extStart];
   }
-  return gaps;
-}
-
-const WIDTH_TAPER_LEN = 8;
-const OUTLIER_MAX_LEN = 40;
-const OUTLIER_MAX_JUMP = 8;
-
-interface RoadWidthPlan {
-  effWidth: Map<Road, number>;
-  contStart: Map<Road, Road>;
-  contEnd: Map<Road, Road>;
-}
-
-function buildRoadWidths(roads: readonly Road[]): RoadWidthPlan {
-  const nonBridge = roads.filter((r) => !r.bridge && r.kind !== "pedestrian");
-  const effWidth = new Map<Road, number>();
-  for (const r of nonBridge) effWidth.set(r, r.width);
-
-  const contStart = new Map<Road, Road>();
-  const contEnd = new Map<Road, Road>();
-  const junctions = findJunctions(nonBridge);
-  for (const j of junctions.values()) {
-    if (!isContinuation(j)) continue;
-    const arms = outgoingArms(j);
-    if (arms.length !== 2) continue;
-    const [a, b] = [arms[0]!.road, arms[1]!.road];
-    const [jx, jy] = j.point;
-    const attach = (r: Road, other: Road) => {
-      const line = dedupe(r.points);
-      if (line.length < 2) return;
-      if (line[0]![0] === jx && line[0]![1] === jy) contStart.set(r, other);
-      else if (line.at(-1)![0] === jx && line.at(-1)![1] === jy) contEnd.set(r, other);
-    };
-    attach(a, b);
-    attach(b, a);
+  if (extEnd > 0) {
+    const n = out.length;
+    const [ax, ay] = out[n - 2]!;
+    const [bx, by] = out[n - 1]!;
+    const len = Math.hypot(bx - ax, by - ay);
+    if (len > 1e-4) out[n - 1] = [bx + ((bx - ax) / len) * extEnd, by + ((by - ay) / len) * extEnd];
   }
-
-  for (const r of nonBridge) {
-    const s = contStart.get(r);
-    const e = contEnd.get(r);
-    if (!s || !e || s.kind !== r.kind || e.kind !== r.kind) continue;
-    if (r.name && (s.name !== r.name || e.name !== r.name)) continue;
-    const line = dedupe(r.points);
-    let len = 0;
-    for (let i = 1; i < line.length; i++) {
-      len += Math.hypot(line[i]![0] - line[i - 1]![0], line[i]![1] - line[i - 1]![1]);
-    }
-    if (len >= OUTLIER_MAX_LEN) continue;
-    const neighbourMin = Math.min(s.width, e.width);
-    if (neighbourMin > r.width && neighbourMin - r.width <= OUTLIER_MAX_JUMP) {
-      effWidth.set(r, neighbourMin);
-    }
-  }
-  return { effWidth, contStart, contEnd };
-}
-
-function vertexHalfWidths(
-  road: Road,
-  line: readonly Vec2[],
-  plan: RoadWidthPlan,
-): number[] | undefined {
-  const baseWidth = plan.effWidth.get(road) ?? road.width;
-  const baseHalf = baseWidth / 2;
-  const sRoad = plan.contStart.get(road);
-  const eRoad = plan.contEnd.get(road);
-  const wStart = sRoad ? (plan.effWidth.get(sRoad) ?? sRoad.width) : baseWidth;
-  const wEnd = eRoad ? (plan.effWidth.get(eRoad) ?? eRoad.width) : baseWidth;
-  if (Math.abs(wStart - baseWidth) <= 0.05 && Math.abs(wEnd - baseWidth) <= 0.05) {
-    return undefined;
-  }
-  const cum: number[] = [0];
-  for (let i = 1; i < line.length; i++) {
-    cum.push(
-      cum[i - 1]! + Math.hypot(line[i]![0] - line[i - 1]![0], line[i]![1] - line[i - 1]![1]),
-    );
-  }
-  const total = cum.at(-1)!;
-  const taper = Math.min(WIDTH_TAPER_LEN, total * 0.45);
-  if (taper <= 0.5) return undefined;
-  return cum.map((s) => {
-    let h = baseHalf;
-    if (Math.abs(wStart - baseWidth) > 0.05 && s < taper) {
-      const mid = (baseWidth + wStart) / 4;
-      h = mid + (baseHalf - mid) * (s / taper);
-    }
-    if (Math.abs(wEnd - baseWidth) > 0.05 && total - s < taper) {
-      const mid = (baseWidth + wEnd) / 4;
-      const d = total - s;
-      h = h + (mid - h) * (1 - d / taper);
-    }
-    return h;
-  });
-}
-
-function addTrimmedKerb(
-  builder: RibbonBuilder,
-  line: readonly Vec2[],
-  profile: readonly Section[],
-  sideSign: number,
-  halfWidth: number,
-  road: Road,
-  roadIndex: DrivableSegmentIndex,
-  filledGaps: SpatialGrid<FilledGap>,
-  junctionGrid: PolygonGrid,
-  buildingPolys: PolygonGrid,
-  surface: CitySurface,
-  colors: readonly Color[],
-  halfs: readonly number[] | undefined,
-  dropped: (x: number, y: number) => boolean,
-): void {
-  let run: Vec2[] = [];
-  let runHalfs: number[] = [];
-  const flush = (): void => {
-    if (run.length >= 2) {
-      const widthProfile = halfs
-        ? { halfs: runHalfs, base: halfWidth, mode: "shift" as const }
-        : undefined;
-      builder.add(run, profile, surface.surfaceHeight, colors, "slab", true, widthProfile);
-      builder.capEnds(profile);
-    }
-    run = [];
-    runHalfs = [];
-  };
-  for (let i = 1; i < line.length; i++) {
-    const a = line[i - 1]!;
-    const b = line[i]!;
-    const dx = b[0] - a[0];
-    const dy = b[1] - a[1];
-    const len = Math.hypot(dx, dy);
-    if (len < 1e-6) continue;
-    const nx = -dy / len;
-    const ny = dx / len;
-    const ha = halfs ? halfs[i - 1]! : halfWidth;
-    const hb = halfs ? halfs[i]! : halfWidth;
-    const hm = (ha + hb) * 0.5;
-    const probeOffset = (hm + KERB_WIDTH * 0.6) * sideSign;
-    const blockedAt = (t: number): boolean => {
-      const cx = a[0] + dx * t;
-      const cy = a[1] + dy * t;
-      const px = cx + nx * probeOffset;
-      const py = cy + ny * probeOffset;
-      return (
-        dropped(cx + nx * hm * sideSign, cy + ny * hm * sideSign) ||
-        roadIndex.insideOther(px, py, road, 0.15) ||
-        insideFilledGap(px, py, filledGaps) ||
-        junctionGrid.contains(px, py) ||
-        (road.kind === "service" &&
-          (buildingPolys.contains(cx, cy) || buildingPolys.contains(px, py)))
-      );
-    };
-    if (blockedAt(0.5) || (blockedAt(0.25) && blockedAt(0.75))) {
-      flush();
-    } else {
-      if (run.length === 0) {
-        run.push(a);
-        if (halfs) runHalfs.push(ha);
-      }
-      run.push(b);
-      if (halfs) runHalfs.push(hb);
-    }
-  }
-  flush();
-}
-
-interface LineRun {
-  pts: Vec2[];
-  halfs: number[] | undefined;
-}
-
-const MIN_ORPHAN_SERVICE_LEN = 25;
-const JOINT_SIDES = 12;
-
-function polylineLength(pts: readonly Vec2[]): number {
-  let len = 0;
-  for (let i = 1; i < pts.length; i++) {
-    len += Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]);
-  }
-  return len;
-}
-
-function serviceRoadRuns(
-  road: Road,
-  line: Vec2[],
-  halfs: number[] | undefined,
-  buildingPolys: PolygonGrid,
-  roadIndex: DrivableSegmentIndex,
-  junctionGrid: PolygonGrid,
-): LineRun[] {
-  const runs: LineRun[] = [];
-  let curPts: Vec2[] = [];
-  let curHalfs: number[] = [];
-  let wasClipped = false;
-  const flush = (): void => {
-    if (curPts.length >= 2) {
-      runs.push({ pts: curPts, halfs: halfs ? curHalfs : undefined });
-    }
-    curPts = [];
-    curHalfs = [];
-  };
-  for (let i = 1; i < line.length; i++) {
-    const a = line[i - 1]!;
-    const b = line[i]!;
-    const mx = (a[0] + b[0]) * 0.5;
-    const my = (a[1] + b[1]) * 0.5;
-    if (
-      buildingPolys.contains(a[0], a[1]) ||
-      buildingPolys.contains(mx, my) ||
-      buildingPolys.contains(b[0], b[1])
-    ) {
-      wasClipped = true;
-      flush();
-    } else {
-      if (curPts.length === 0) {
-        curPts.push(a);
-        if (halfs) curHalfs.push(halfs[i - 1]!);
-      }
-      curPts.push(b);
-      if (halfs) curHalfs.push(halfs[i]!);
-    }
-  }
-  flush();
-  if (!wasClipped) return runs;
-  return runs.filter(
-    ({ pts }) =>
-      polylineLength(pts) >= MIN_ORPHAN_SERVICE_LEN ||
-      pts.some(([x, y]) => roadIndex.insideOther(x, y, road, 1.5) || junctionGrid.contains(x, y)),
-  );
+  return out;
 }
 
 function buildRoads(
+  layout: RoadLayout,
   roads: readonly Road[],
   surface: CitySurface,
   span: number,
   roadIndex: DrivableSegmentIndex,
+  plazas: PolygonGrid,
   paved: (x: number, y: number) => boolean,
   buildingPolys: PolygonGrid,
-  roadWidths: RoadWidthPlan,
-  avoidJunctionCluster: (x: number, y: number) => boolean,
-  blockades: readonly Vec2[] = [],
   bounds?: CityData["bounds"],
-  dropped: (x: number, y: number) => boolean = () => false,
+  decks?: PolygonGrid,
 ): { geometry: BufferGeometry | undefined; holes: Vec2[][] } {
   const builder = new RibbonBuilder(true);
-  const filledGaps = fillLaneGaps(roads, roadWidths.effWidth, builder, surface);
-  const patches = junctionPatches(roads, avoidJunctionCluster);
-  const junctionGrid = new PolygonGrid(patches.map((p) => p.ring));
-
-  const drivableDeg = new Map<string, number>();
-  const pedGrid = new SpatialGrid<{ a: Vec2; b: Vec2; half: number }>(32);
-  for (const road of roads) {
-    const line = dedupe(road.points);
-    if (road.kind === "pedestrian") {
-      const half = road.width / 2;
-      for (let i = 1; i < line.length; i++) {
-        const a = line[i - 1]!;
-        const b = line[i]!;
-        pedGrid.insertBox(
-          Math.min(a[0], b[0]) - half,
-          Math.min(a[1], b[1]) - half,
-          Math.max(a[0], b[0]) + half,
-          Math.max(a[1], b[1]) + half,
-          { a, b, half },
-        );
-      }
-      continue;
-    }
-    const seen = new Set<string>();
-    for (const p of line) {
-      const k = `${p[0]},${p[1]}`;
-      if (seen.has(k)) continue;
-      seen.add(k);
-      drivableDeg.set(k, (drivableDeg.get(k) ?? 0) + 1);
-    }
+  const trimmedRoadIndex = new DrivableSegmentIndex(
+    layout.edges
+      .filter((e) => e.centerline.length >= 2)
+      .map((e) => ({ ...e.road, points: e.centerline })),
+  );
+  const edgeRoadMap = new WeakMap<Road, Road>();
+  const trimmedRoads: Road[] = [];
+  for (const e of layout.edges) {
+    if (e.centerline.length < 2) continue;
+    const tr: Road = { ...e.road, points: e.centerline };
+    edgeRoadMap.set(e.road, tr);
+    trimmedRoads.push(tr);
   }
-  const onPedestrian = (x: number, y: number, margin: number): boolean => {
-    for (const seg of pedGrid.near(x, y, margin + 2)) {
-      if (distanceToSegment(x, y, seg.a, seg.b) < seg.half + margin) return true;
+  const trimmedIndex = new DrivableSegmentIndex(trimmedRoads);
+  const onBound = (x: number, y: number): boolean =>
+    Boolean(
+      bounds &&
+        (x <= bounds.minX + 0.25 ||
+          x >= bounds.maxX - 0.25 ||
+          y <= bounds.minY + 0.25 ||
+          y >= bounds.maxY - 0.25),
+    );
+
+  const nodeGrid = new SpatialGrid<{
+    id: number;
+    ring: Vec2[];
+    minX: number;
+    minY: number;
+    maxX: number;
+    maxY: number;
+  }>(32);
+  for (const node of layout.nodes) {
+    if (!node.polygon || node.polygon.length < 3) continue;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const [px, py] of node.polygon) {
+      if (px < minX) minX = px;
+      if (py < minY) minY = py;
+      if (px > maxX) maxX = px;
+      if (py > maxY) maxY = py;
+    }
+    nodeGrid.insertBox(minX, minY, maxX, maxY, {
+      id: node.id,
+      ring: node.polygon,
+      minX,
+      minY,
+      maxX,
+      maxY,
+    });
+  }
+  const insideNodePoly = (x: number, y: number, excludeNodeId = -1): boolean => {
+    for (const np of nodeGrid.near(x, y, 0)) {
+      if (np.id === excludeNodeId) continue;
+      if (x < np.minX || x > np.maxX || y < np.minY || y > np.maxY) continue;
+      if (pointInPolygon(x, y, np.ring)) return true;
     }
     return false;
   };
-  const endCapArc = (ep: Vec2, nb: Vec2, endHalf: number, road: Road): Vec2[] | undefined => {
-    if (road.kind !== "minor" && road.kind !== "service") return undefined;
-    if ((drivableDeg.get(`${ep[0]},${ep[1]}`) ?? 0) > 1) return undefined;
-    if (
-      roadIndex.insideOther(ep[0], ep[1], road, 0.5) ||
-      junctionGrid.contains(ep[0], ep[1]) ||
-      insideFilledGap(ep[0], ep[1], filledGaps) ||
-      buildingPolys.contains(ep[0], ep[1]) ||
-      blockades.some(([bx, by]) => Math.hypot(bx - ep[0], by - ep[1]) < 12) ||
-      (bounds &&
-        (ep[0] <= bounds.minX + 2 ||
-          ep[0] >= bounds.maxX - 2 ||
-          ep[1] <= bounds.minY + 2 ||
-          ep[1] >= bounds.maxY - 2))
-    ) {
-      return undefined;
-    }
-    const outAngle = Math.atan2(ep[1] - nb[1], ep[0] - nb[0]);
-    const tipX = ep[0] + Math.cos(outAngle) * endHalf;
-    const tipY = ep[1] + Math.sin(outAngle) * endHalf;
-    if (buildingPolys.contains(tipX, tipY)) return undefined;
-    const steps = 6;
-    const arc: Vec2[] = [];
-    for (let k = 0; k <= steps; k++) {
-      const a = outAngle - Math.PI / 2 + (Math.PI * k) / steps;
-      arc.push([ep[0] + Math.cos(a) * endHalf, ep[1] + Math.sin(a) * endHalf]);
-    }
-    return arc;
-  };
-  const emitEndCapKerb = (ep: Vec2, nb: Vec2, endHalf: number, road: Road): void => {
-    const arc = endCapArc(ep, nb, endHalf, road);
-    if (!arc) return;
-    const [profile] = kerbProfiles(0, ROAD_LIFT[road.kind]);
-    for (let k = 1; k < arc.length; k++) {
-      const a = arc[k - 1]!;
-      const b = arc[k]!;
-      const [ux, uy] = direction(a, b);
-      const mx = (a[0] + b[0]) * 0.5;
-      const my = (a[1] + b[1]) * 0.5;
-      const ox = mx + uy * (KERB_WIDTH * 0.6);
-      const oy = my - ux * (KERB_WIDTH * 0.6);
-      if (
-        roadIndex.insideOther(ox, oy, road, 0.15) ||
-        roadIndex.insideOther(mx, my, road, 0.15) ||
-        insideFilledGap(ox, oy, filledGaps) ||
-        insideFilledGap(mx, my, filledGaps) ||
-        junctionGrid.contains(ox, oy) ||
-        junctionGrid.contains(mx, my) ||
-        buildingPolys.contains(ox, oy) ||
-        buildingPolys.contains(mx, my) ||
-        onPedestrian(ox, oy, 0.6) ||
-        onPedestrian(mx, my, 0.6)
-      ) {
-        continue;
-      }
-      builder.add([b, a], profile!, surface.surfaceHeight, KERB_SHADE, "slab");
-    }
-  };
-  const emitEndCapAsphalt = (
-    ep: Vec2,
-    nb: Vec2,
-    endHalf: number,
-    road: Road,
-    color: Color,
+
+  const emitKerbPolyline = (
+    pts: readonly Vec2[],
+    kind: RoadKind,
+    excludeRoad?: Road,
+    excludeNodeId = -1,
   ): void => {
-    const arc = endCapArc(ep, nb, endHalf, road);
-    if (!arc) return;
-    const faces = ShapeUtils.triangulateShape(
-      arc.map(([x, y]) => new Vector2(x, y)),
-      [],
-    );
-    for (const [i0, i1, i2] of faces) {
-      addAdaptiveTriangle(
-        builder,
-        [arc[i0!]!, arc[i1!]!, arc[i2!]!],
-        [],
-        ROAD_LIFT[road.kind],
-        surface.surfaceHeight,
-        color,
-        "asphalt",
-      );
-    }
-  };
-
-  const emitJoint = (node: Vec2, half: number, road: Road, color: Color): void => {
-    const rim = Array.from({ length: JOINT_SIDES }, (_, k): Vec2 => {
-      const angle = (2 * Math.PI * k) / JOINT_SIDES;
-      return [node[0] + Math.cos(angle) * half, node[1] + Math.sin(angle) * half];
-    });
-    for (let k = 0; k < JOINT_SIDES; k++) {
-      addAdaptiveTriangle(
-        builder,
-        [node, rim[k]!, rim[(k + 1) % JOINT_SIDES]!],
-        [],
-        ROAD_LIFT[road.kind],
-        surface.surfaceHeight,
-        color,
-        "asphalt",
-      );
-    }
-  };
-  const emitJoints = (road: Road, run: readonly Vec2[], halfs: readonly number[], color: Color) => {
-    const line = road.points;
-    const samePoint = (a: Vec2, b: Vec2): boolean => a[0] === b[0] && a[1] === b[1];
-    if (roadWidths.contStart.has(road) && samePoint(run[0]!, line[0]!)) {
-      emitJoint(run[0]!, halfs[0]!, road, color);
-    }
-    if (roadWidths.contEnd.has(road) && samePoint(run.at(-1)!, line.at(-1)!)) {
-      emitJoint(run.at(-1)!, halfs.at(-1)!, road, color);
-    }
-  };
-
-  for (const road of roads) {
-    if (road.kind === "pedestrian") continue;
-    const line = drapeLine(road.points, KERB_STEP);
-    if (line.length < 2) continue;
-    const baseWidth = roadWidths.effWidth.get(road) ?? road.width;
-    const halfs = vertexHalfWidths(road, line, roadWidths);
-    const profiles = kerbProfiles(baseWidth, ROAD_LIFT[road.kind]);
-    const half = baseWidth / 2;
-    const kerbRuns =
-      road.kind === "service"
-        ? serviceRoadRuns(road, line, halfs, buildingPolys, roadIndex, junctionGrid)
-        : [{ pts: line, halfs }];
-    for (const run of kerbRuns) {
-      addTrimmedKerb(
-        builder,
-        run.pts,
-        profiles[0]!,
-        1,
-        half,
-        road,
-        roadIndex,
-        filledGaps,
-        junctionGrid,
-        buildingPolys,
-        surface,
-        KERB_SHADE,
-        run.halfs,
-        dropped,
-      );
-      addTrimmedKerb(
-        builder,
-        run.pts,
-        profiles[1]!,
-        -1,
-        half,
-        road,
-        roadIndex,
-        filledGaps,
-        junctionGrid,
-        buildingPolys,
-        surface,
-        KERB_SHADE_REV,
-        run.halfs,
-        dropped,
-      );
-      emitEndCapKerb(run.pts[0]!, run.pts[1]!, run.halfs ? run.halfs[0]! : half, road);
-      emitEndCapKerb(run.pts.at(-1)!, run.pts.at(-2)!, run.halfs ? run.halfs.at(-1)! : half, road);
-    }
-  }
-  for (const patch of patches) {
-    const attached = new Set(
-      roads.filter(
-        (r) =>
-          r.kind !== "pedestrian" &&
-          r.points.some(
-            (p) =>
-              pointInPolygon(p[0], p[1], patch.ring) ||
-              Math.hypot(p[0] - patch.centre[0], p[1] - patch.centre[1]) < 1,
-          ),
-      ),
-    );
-    const [profile] = kerbProfiles(0, ROAD_LIFT[patch.kind]);
-    for (const [a, b] of patch.outerEdges) {
-      const [ux, uy] = direction(a, b);
+    const line = drapeLine(pts, KERB_STEP);
+    if (line.length < 2) return;
+    const [profile] = kerbProfiles(0, ROAD_LIFT[kind]);
+    let run: Vec2[] = [];
+    let runLen = 0;
+    const flush = (): void => {
+      if (run.length >= 2 && runLen >= 0.8) {
+        builder.add(run, profile!, surface.surfaceHeight, KERB_SHADE, "slab");
+        builder.capEnds(profile!);
+      }
+      run = [];
+      runLen = 0;
+    };
+    const exTrimmed = excludeRoad ? edgeRoadMap.get(excludeRoad) : undefined;
+    for (let i = 1; i < line.length; i++) {
+      const a = line[i - 1]!;
+      const b = line[i]!;
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const len = Math.hypot(dx, dy);
+      if (len < 1e-4) continue;
       const mx = (a[0] + b[0]) * 0.5;
       const my = (a[1] + b[1]) * 0.5;
-      const ox = mx + uy * (KERB_WIDTH * 0.6);
-      const oy = my - ux * (KERB_WIDTH * 0.6);
-      if (
-        roadIndex.insideOther(ox, oy, attached, 0.2) ||
-        roadIndex.insideOther(mx, my, attached, 0.2) ||
-        roadIndex.insideAnySet(ox, oy, attached, -0.15) ||
-        roadIndex.insideAnySet(mx, my, attached, -0.15) ||
-        insideFilledGap(ox, oy, filledGaps) ||
-        insideFilledGap(mx, my, filledGaps)
-      ) {
-        continue;
+      // Sidewalk sits to the LEFT of `pts` (matching kerbProfiles[0] & miterNormal).
+      const ox = mx + (-dy / len) * (KERB_WIDTH * 0.6);
+      const oy = my + (dx / len) * (KERB_WIDTH * 0.6);
+      const skip =
+        onBound(mx, my) ||
+        Boolean(decks?.contains(mx, my) || decks?.contains(ox, oy)) ||
+        plazas.contains(mx, my) ||
+        buildingPolys.contains(mx, my) ||
+        buildingPolys.contains(ox, oy) ||
+        insideNodePoly(ox, oy, excludeNodeId) ||
+        trimmedIndex.insideOther(ox, oy, exTrimmed, 0.1);
+      if (skip) {
+        flush();
+      } else {
+        if (run.length === 0) run.push(a);
+        run.push(b);
+        runLen += len;
       }
-      builder.add(
-        drapeLine([b, a], KERB_STEP),
-        profile!,
-        surface.surfaceHeight,
-        KERB_SHADE,
-        "slab",
-      );
+    }
+    flush();
+  };
+
+  for (const edge of layout.edges) {
+    const tr = edgeRoadMap.get(edge.road) ?? edge.road;
+    const edgeExclude = { ...edge.road };
+    void trimmedRoadIndex;
+    edgeRoadMap.set(edgeExclude, tr);
+    emitKerbPolyline(edge.leftEdge, edge.road.kind, edgeExclude);
+    emitKerbPolyline([...edge.rightEdge].reverse(), edge.road.kind, edgeExclude);
+    if (edge.startCap?.kerbArc) emitKerbPolyline([...edge.startCap.kerbArc].reverse(), edge.road.kind, edgeExclude);
+    if (edge.endCap?.kerbArc) emitKerbPolyline([...edge.endCap.kerbArc].reverse(), edge.road.kind, edgeExclude);
+  }
+  for (const node of layout.nodes) {
+    for (const arc of node.kerbArcs) {
+      emitKerbPolyline([...arc].reverse(), node.kind, undefined, node.id);
     }
   }
+
   for (const kind of ROAD_DRAW_ORDER) {
     builder.tier();
     const color = new Color(ROAD_COLORS[kind]);
-    const gutter = color.clone().multiplyScalar(GUTTER_AO);
-    for (const road of roads) {
-      if (road.kind !== kind) continue;
-      const line = drapeLine(road.points);
-      if (line.length < 2) continue;
-      if (kind === "pedestrian") {
+    if (kind === "pedestrian") {
+      for (const road of roads) {
+        if (road.bridge || road.kind !== "pedestrian") continue;
+        const line = drapeLine(road.points);
+        if (line.length < 2) continue;
         const half = road.width / 2;
         const feather = Math.min(0.6, half * 0.35);
         const pedSections: Section[] = [
@@ -2752,73 +2699,57 @@ function buildRoads(
             paved(mx, my) ||
             buildingPolys.contains(mx, my) ||
             roadIndex.insideOther(mx, my, road, 0.5);
-          if (skip) {
-            flushPed();
-          } else {
+          if (skip) flushPed();
+          else {
             if (run.length === 0) run.push(a);
             run.push(b);
           }
         }
         flushPed();
-        continue;
       }
-      const baseWidth = roadWidths.effWidth.get(road) ?? road.width;
-      const halfs = vertexHalfWidths(road, line, roadWidths);
-      const sections = carriageway(baseWidth, ROAD_LIFT[kind], span);
-      const colors = sections.map((_, k) =>
-        k === 0 || k === sections.length - 1 ? gutter : color,
-      );
-      if (kind === "service") {
-        const runs = serviceRoadRuns(road, line, halfs, buildingPolys, roadIndex, junctionGrid);
-        for (const run of runs) {
-          const widthProfile = run.halfs
-            ? { halfs: run.halfs, base: baseWidth / 2, mode: "scale" as const }
-            : undefined;
-          builder.add(
-            run.pts,
-            sections,
-            surface.surfaceHeight,
-            colors,
-            "asphalt",
-            true,
-            widthProfile,
-          );
-          emitEndCapAsphalt(
-            run.pts[0]!,
-            run.pts[1]!,
-            run.halfs ? run.halfs[0]! : baseWidth / 2,
-            road,
-            color,
-          );
-          emitEndCapAsphalt(
-            run.pts.at(-1)!,
-            run.pts.at(-2)!,
-            run.halfs ? run.halfs.at(-1)! : baseWidth / 2,
-            road,
-            color,
-          );
-          emitJoints(road, run.pts, run.halfs ?? [baseWidth / 2, baseWidth / 2], color);
-        }
-        continue;
-      }
-      const widthProfile = halfs
-        ? { halfs, base: baseWidth / 2, mode: "scale" as const }
-        : undefined;
-      builder.add(line, sections, surface.surfaceHeight, colors, "asphalt", true, widthProfile);
-      emitEndCapAsphalt(line[0]!, line[1]!, halfs ? halfs[0]! : baseWidth / 2, road, color);
-      emitEndCapAsphalt(
-        line.at(-1)!,
-        line.at(-2)!,
-        halfs ? halfs.at(-1)! : baseWidth / 2,
-        road,
-        color,
-      );
-      emitJoints(road, line, halfs ?? [baseWidth / 2, baseWidth / 2], color);
+      continue;
     }
+
+    const gutter = color.clone().multiplyScalar(GUTTER_AO);
+    for (const edge of layout.edges) {
+      if (edge.road.kind !== kind) continue;
+      const extStart = layout.nodes[edge.u]?.polygon || edge.startCap?.polygon ? 0.22 : 0;
+      const extEnd = layout.nodes[edge.v]?.polygon || edge.endCap?.polygon ? 0.22 : 0;
+      builder.edgeRibbon(
+        extendPolyEnds(edge.leftEdge, extStart, extEnd),
+        extendPolyEnds(edge.rightEdge, extStart, extEnd),
+        edge.road.width,
+        span,
+        ROAD_LIFT[kind],
+        surface.surfaceHeight,
+        color,
+        gutter,
+      );
+      for (const cap of [edge.startCap, edge.endCap]) {
+        if (!cap?.polygon || cap.polygon.length < 3) continue;
+        const ring = signedArea(cap.polygon) < 0 ? [...cap.polygon].reverse() : cap.polygon;
+        const faces = ShapeUtils.triangulateShape(
+          ring.map(([x, y]) => new Vector2(x, y)),
+          [],
+        );
+        for (const [i0, i1, i2] of faces) {
+          addAdaptiveTriangle(
+            builder,
+            [ring[i0!]!, ring[i1!]!, ring[i2!]!],
+            [],
+            ROAD_LIFT[kind] + 0.003,
+            surface.surfaceHeight,
+            color,
+            "asphalt",
+          );
+        }
+      }
+    }
+
     builder.tier();
-    for (const patch of patches) {
-      if (patch.kind !== kind) continue;
-      const ring = signedArea(patch.ring) < 0 ? [...patch.ring].reverse() : patch.ring;
+    for (const node of layout.nodes) {
+      if (node.kind !== kind || !node.polygon || node.polygon.length < 3) continue;
+      const ring = signedArea(node.polygon) < 0 ? [...node.polygon].reverse() : node.polygon;
       const faces = ShapeUtils.triangulateShape(
         ring.map(([x, y]) => new Vector2(x, y)),
         [],
@@ -2828,7 +2759,7 @@ function buildRoads(
           builder,
           [ring[i0!]!, ring[i1!]!, ring[i2!]!],
           [],
-          ROAD_LIFT[kind],
+          ROAD_LIFT[kind] + 0.003,
           surface.surfaceHeight,
           color,
           "asphalt",
@@ -2836,56 +2767,8 @@ function buildRoads(
       }
     }
   }
-  const holes = fillRoadHoles(builder, roads, surface, avoidJunctionCluster);
-  return { geometry: builder.build(), holes };
-}
 
-function fillRoadHoles(
-  builder: RibbonBuilder,
-  roads: readonly Road[],
-  surface: CitySurface,
-  avoid: (x: number, y: number) => boolean,
-): Vec2[][] {
-  const probes = new Map<string, { point: Vec2; kinds: Set<RoadKind> }>();
-  for (const road of roads) {
-    if (road.bridge || road.kind === "pedestrian") continue;
-    for (const [x, y] of drapeLine(road.points, HOLE_PROBE_STEP)) {
-      const cx = Math.round(x / HOLE_PROBE_STEP);
-      const cy = Math.round(y / HOLE_PROBE_STEP);
-      const key = `${cx},${cy}`;
-      const probe = probes.get(key) ?? {
-        point: [cx * HOLE_PROBE_STEP, cy * HOLE_PROBE_STEP] as Vec2,
-        kinds: new Set<RoadKind>(),
-      };
-      probe.kinds.add(road.kind);
-      probes.set(key, probe);
-    }
-  }
-  const shared = [...probes.values()];
-  const footway = footwayAt(roads);
-  const holes = enclosedHoles(
-    triangleGrid(builder.asphaltTriangles()),
-    shared.map(({ point }) => point),
-    (x, y) => avoid(x, y) || footway(x, y),
-  );
-  if (holes.length === 0) return [];
-  builder.tier();
-  for (const { ring, centre } of holes) {
-    const kind = ROAD_DRAW_ORDER.findLast((k) => shared[centre]!.kinds.has(k))!;
-    const color = new Color(ROAD_COLORS[kind]);
-    for (let i = 1; i + 1 < ring.length; i++) {
-      addAdaptiveTriangle(
-        builder,
-        [ring[0]!, ring[i]!, ring[i + 1]!],
-        [],
-        ROAD_LIFT[kind],
-        surface.surfaceHeight,
-        color,
-        "asphalt",
-      );
-    }
-  }
-  return holes.map(({ ring }) => ring);
+  return { geometry: builder.build(), holes: [] };
 }
 
 function isCovered(
@@ -2898,14 +2781,87 @@ function isCovered(
   return !road.bridge && (plazas.contains(x, y) || buildingPolys.contains(x, y));
 }
 
+interface AbutmentPatch {
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+  dx: number;
+  dy: number;
+  lenSq: number;
+  halfWidth: number;
+  bankTop: number;
+  tipTop: number;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+function buildAbutmentLookup(
+  spans: readonly BridgeSpan[],
+): (x: number, y: number) => number | undefined {
+  const patches: AbutmentPatch[] = [];
+  for (const span of spans) {
+    if (!span.roads.some((r) => r.kind !== "pedestrian")) continue;
+    for (const [bank, tip] of span.abutments) {
+      const [ax, ay] = midpoint(bank.left, bank.right);
+      const [bx, by] = midpoint(tip.left, tip.right);
+      const dx = bx - ax;
+      const dy = by - ay;
+      const lenSq = dx * dx + dy * dy;
+      if (lenSq < 1e-4) continue;
+      const bankHalf = Math.hypot(bank.right[0] - bank.left[0], bank.right[1] - bank.left[1]) * 0.5;
+      const tipHalf = Math.hypot(tip.right[0] - tip.left[0], tip.right[1] - tip.left[1]) * 0.5;
+      const halfWidth = Math.max(bankHalf, tipHalf) + 0.5;
+      const xs = [bank.left[0], bank.right[0], tip.left[0], tip.right[0]];
+      const ys = [bank.left[1], bank.right[1], tip.left[1], tip.right[1]];
+      patches.push({
+        ax,
+        ay,
+        bx,
+        by,
+        dx,
+        dy,
+        lenSq,
+        halfWidth,
+        bankTop: bank.height + DECK_LIFT,
+        tipTop: tip.height + DECK_LIFT,
+        minX: Math.min(...xs) - 1,
+        maxX: Math.max(...xs) + 1,
+        minY: Math.min(...ys) - 1,
+        maxY: Math.max(...ys) + 1,
+      });
+    }
+  }
+  if (patches.length === 0) return () => undefined;
+  return (x: number, y: number): number | undefined => {
+    let best: number | undefined;
+    for (const a of patches) {
+      if (x < a.minX || x > a.maxX || y < a.minY || y > a.maxY) continue;
+      const proj = ((x - a.ax) * a.dx + (y - a.ay) * a.dy) / a.lenSq;
+      if (proj < -0.04 || proj > 1.02) continue;
+      const t = Math.max(0, Math.min(1, proj));
+      const px = a.ax + a.dx * t;
+      const py = a.ay + a.dy * t;
+      if (Math.hypot(x - px, y - py) > a.halfWidth) continue;
+      const h = a.bankTop + (a.tipTop - a.bankTop) * t;
+      if (best === undefined || h > best) best = h;
+    }
+    return best;
+  };
+}
+
 function buildMarkings(
   { strips, decals }: MarkingLayout,
   surface: CitySurface,
   plazas: PolygonGrid,
   buildingPolys: PolygonGrid,
+  spans: readonly BridgeSpan[] = [],
 ): BufferGeometry | undefined {
   const { u0, v0, u1, v1 } = uvRect("solid");
   const builder = new RibbonBuilder(false, [(u0 + u1) / 2, (v0 + v1) / 2]);
+  const abutmentTopAt = buildAbutmentLookup(spans);
   for (const strip of strips) {
     if (strip.points.length < 2) continue;
     const mid = strip.points[Math.floor(strip.points.length / 2)]!;
@@ -2914,24 +2870,62 @@ function buildMarkings(
     const my =
       strip.points.length === 2 ? (strip.points[0]![1] + strip.points[1]![1]) * 0.5 : mid[1];
     if (isCovered(strip.road, mx, my, plazas, buildingPolys)) continue;
-    const lift = (strip.road.bridge ? DECK_LIFT : ROAD_LIFT[strip.road.kind]) + MARKING_LIFT;
+    const baseLift = strip.road.bridge ? DECK_LIFT : ROAD_LIFT[strip.road.kind];
     const half = strip.width / 2;
-    builder.add(
-      drapeLine(strip.points),
-      [
-        [half, lift],
-        [-half, lift],
-      ],
-      strip.road.bridge ? surface.deckHeight : surface.surfaceHeight,
-      new Color(MARKING_COLORS[strip.color]),
-      "none",
-      !strip.road.bridge,
-    );
+    const sampledCheck = !strip.road.bridge ? drapeLine(strip.points, 3.0) : undefined;
+    const nearAbutment =
+      sampledCheck !== undefined && sampledCheck.some(([x, y]) => abutmentTopAt(x, y) !== undefined);
+    if (nearAbutment) {
+      const heightAt = (x: number, y: number): number => {
+        const s = surface.surfaceHeight(x, y) + baseLift;
+        const a = abutmentTopAt(x, y);
+        return a !== undefined && a > s ? a : s;
+      };
+      builder.add(
+        drapeLine(strip.points, 1.5),
+        [
+          [half, MARKING_LIFT],
+          [-half, MARKING_LIFT],
+        ],
+        heightAt,
+        new Color(MARKING_COLORS[strip.color]),
+        "none",
+        true,
+      );
+    } else {
+      const lift = baseLift + MARKING_LIFT;
+      builder.add(
+        drapeLine(strip.points),
+        [
+          [half, lift],
+          [-half, lift],
+        ],
+        strip.road.bridge ? surface.deckHeight : surface.surfaceHeight,
+        new Color(MARKING_COLORS[strip.color]),
+        "none",
+        !strip.road.bridge,
+      );
+    }
   }
   for (const decal of decals) {
     if (isCovered(decal.road, ...decal.centre, plazas, buildingPolys)) continue;
-    const lift = (decal.road.bridge ? DECK_LIFT : ROAD_LIFT[decal.road.kind]) + MARKING_LIFT;
-    const heightAt = decal.road.bridge ? surface.deckHeight : surface.surfaceHeight;
+    const baseLift = decal.road.bridge ? DECK_LIFT : ROAD_LIFT[decal.road.kind];
+    const onAbutment =
+      !decal.road.bridge &&
+      (abutmentTopAt(...decal.centre) !== undefined ||
+        decalQuads(decal).some(({ corners }) =>
+          corners.some(([x, y]) => abutmentTopAt(x, y) !== undefined),
+        ));
+    const lift = onAbutment ? MARKING_LIFT : baseLift + MARKING_LIFT;
+    const heightAt = onAbutment
+      ? (x: number, y: number): number => {
+          const s = surface.surfaceHeight(x, y) + baseLift;
+          const a = abutmentTopAt(x, y);
+          return a !== undefined && a > s ? a : s;
+        }
+      : decal.road.bridge
+        ? surface.deckHeight
+        : surface.surfaceHeight;
     const color = new Color(DECAL_TINTS[decal.tint]);
     for (const { corners, uvs } of decalQuads(decal))
       builder.quad(corners, uvs, lift, heightAt, color);

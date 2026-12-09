@@ -4,7 +4,6 @@ import type { CityData, Vec2 } from "@taxiworld/shared";
 import { buildCityGeometry, type CitySurface } from "./cityGeometry.ts";
 import { distanceToSegment, SpatialGrid } from "./cityMath.ts";
 import { rail } from "./groundFootprint.ts";
-import { findLaneGapStrips, insideFilledGap } from "./laneGaps.ts";
 import { propVariation } from "./vegetation.ts";
 import {
   CANOPY_HALF_WIDTH,
@@ -56,11 +55,6 @@ describe("london at city scale", () => {
     expect(kinds.has("cafe_set")).toBe(true);
     expect(kinds.has("parasol")).toBe(true);
     for (const kind of REMOVED_DRESSING_KINDS) expect(kinds.has(kind)).toBe(false);
-  });
-
-  it("keeps every prop clear of filled lane gaps", { timeout: WHOLE_CITY_TIMEOUT }, () => {
-    const { gaps } = findLaneGapStrips(london.roads);
-    expect(items.filter(({ position: [x, y] }) => insideFilledGap(x, y, gaps, 0.25))).toEqual([]);
   });
 
   it("keeps every prop off the carriageways", { timeout: WHOLE_CITY_TIMEOUT }, () => {

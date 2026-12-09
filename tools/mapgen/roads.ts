@@ -151,7 +151,7 @@ export function snapDanglingEnds<T extends { item: Road }>(roads: readonly T[]):
   return copies;
 }
 
-const CUT_KINDS: ReadonlySet<RoadKind> = new Set(["minor", "service"]);
+const CUT_KINDS: ReadonlySet<RoadKind> = new Set(["minor", "service", "pedestrian"]);
 const CUT_STEP = 0.5;
 const MIN_PIECE = 1;
 const ON_ROAD = 1;

@@ -11,6 +11,7 @@ export interface CityConfig {
   bbox: BBox;
   expectWater: boolean;
   verticalScale: number;
+  driveSide?: "left" | "right";
   featuredLandmarks: string[];
 }
 
@@ -21,6 +22,7 @@ export const CITIES: Record<string, CityConfig> = {
     bbox: { south: 51.4985, west: -0.142, north: 51.5135, east: -0.11 },
     expectWater: true,
     verticalScale: 3,
+    driveSide: "left",
     featuredLandmarks: [
       "Trafalgar Square",
       "Big Ben",
@@ -54,6 +56,7 @@ export const CITIES: Record<string, CityConfig> = {
     bbox: { south: 51.4985, west: -0.1305, north: 51.507, east: -0.1165 },
     expectWater: true,
     verticalScale: 3,
+    driveSide: "left",
     featuredLandmarks: [
       "Big Ben",
       "Westminster Abbey",
@@ -72,6 +75,7 @@ export const CITIES: Record<string, CityConfig> = {
     bbox: { south: 51.5055, west: -0.1285, north: 51.5135, east: -0.1145 },
     expectWater: true,
     verticalScale: 3,
+    driveSide: "left",
     featuredLandmarks: [
       "Charing Cross",
       "Covent Garden Market",
@@ -90,6 +94,7 @@ export const CITIES: Record<string, CityConfig> = {
     bbox: { south: 51.5055, west: -0.1399, north: 51.5135, east: -0.1259 },
     expectWater: false,
     verticalScale: 3,
+    driveSide: "left",
     featuredLandmarks: [
       "Trafalgar Square",
       "National Gallery",

@@ -3,18 +3,28 @@ import { join } from "node:path";
 import { decodeHeights, type CityData } from "@taxiworld/shared";
 import { CITIES } from "./cities.ts";
 import { convertCity } from "./convert.ts";
+import { renderDebugSvg } from "./debugSvg.ts";
 import { loadElevation } from "./elevation.ts";
 import type { CityOverlay } from "./overlay.ts";
-import { LONDON_OVERLAY } from "./overlays/london.ts";
+import { LONDON_OVERLAY, LONDON_SUB_OVERLAY } from "./overlays/london.ts";
 import { buildAdvertisingQuery, buildQuery, fetchOverpass } from "./overpass.ts";
-import { MAX_FILE_BYTES, validateCity } from "./validate.ts";
+import { MAX_FILE_BYTES, auditRoads, validateCity } from "./validate.ts";
 
-const OVERLAYS: Partial<Record<string, CityOverlay>> = { london: LONDON_OVERLAY };
+const OVERLAYS: Partial<Record<string, CityOverlay>> = {
+  london: LONDON_OVERLAY,
+  "london-westminster": LONDON_SUB_OVERLAY,
+  "london-covent-garden": LONDON_SUB_OVERLAY,
+  "london-soho": LONDON_SUB_OVERLAY,
+};
 
-const cityId = process.argv[2];
+const args = process.argv.slice(2);
+const debugSvg = args.includes("--debug-svg");
+const cityId = args.find((a) => !a.startsWith("-"));
 const config = cityId ? CITIES[cityId] : undefined;
 if (!config) {
-  console.error(`Usage: npm run mapgen -- <city>  (known: ${Object.keys(CITIES).join(", ")})`);
+  console.error(
+    `Usage: npm run mapgen -- <city> [--debug-svg]  (known: ${Object.keys(CITIES).join(", ")})`,
+  );
   process.exit(1);
 }
 
@@ -58,9 +68,18 @@ console.log(
     `props: ${(["ramp", "stall", "bin", "bollard", "cone", "barrier", "blockade"] as const).map((kind) => `${kind} ${city.props.filter((p) => p.kind === kind).length}`).join(", ")}`,
     `ad slots: ${(["billboard", "post", "wall"] as const).map((kind) => `${kind} ${city.adSlots.filter((s) => s.kind === kind).length}`).join(", ")} (${advertising.length} OSM advertising nodes)`,
     `shortcuts: ${city.shortcuts?.length ?? 0}`,
+    `bus stops: ${city.busStops?.length ?? 0}, signals: ${city.signals?.length ?? 0}`,
+    `road audit: ${JSON.stringify(auditRoads(city))}`,
     `size: ${(bytes / 1024 / 1024).toFixed(2)} MB`,
   ].join("\n"),
 );
+
+if (debugSvg) {
+  await mkdir(cacheDir, { recursive: true });
+  const svgFile = join(cacheDir, `${config.id}-debug.svg`);
+  await writeFile(svgFile, renderDebugSvg(city, OVERLAYS[config.id]?.debugMarkers));
+  console.log(`Wrote ${svgFile}`);
+}
 
 const errors = validateCity(city, config.expectWater);
 if (bytes > MAX_FILE_BYTES) errors.push(`Output is ${bytes} bytes, limit ${MAX_FILE_BYTES}`);

@@ -9,7 +9,7 @@ dist-poki/
 .DS_Store
 coverage/
 shared/data/.baked/
-tools/mapgen/.cache/
+tools/mapgen/.cache
 .impeccable/
 __pycache__/
 tools/art/tripo/out/

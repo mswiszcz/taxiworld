@@ -21,6 +21,10 @@ const SELECTORS = [
   'nwr["amenity"~"^(theatre|cinema)$"]',
   'nwr["railway"="station"]',
   'nwr["historic"]',
+  'node["highway"="bus_stop"]',
+  'nwr["public_transport"="platform"]["bus"="yes"]',
+  'node["highway"="crossing"]',
+  'node["highway"="traffic_signals"]',
 ];
 
 const boxOf = ({ south, west, north, east }: BBox): string => `(${south},${west},${north},${east})`;

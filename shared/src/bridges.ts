@@ -8,6 +8,7 @@ export function demoteFlatBridges(roads: readonly Road[], heightAt: HeightAt): R
   const spans = bridgeSpans(
     roads.filter((road) => road.bridge),
     heightAt,
+    roads.filter((road) => !road.bridge && road.kind !== "pedestrian"),
   );
   const spansNothing = (road: Road): boolean => {
     const own = spans.filter((span) => span.roads.includes(road));

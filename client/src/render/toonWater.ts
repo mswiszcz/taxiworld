@@ -10,6 +10,7 @@ import {
   type WebGLProgramParametersWithUniforms,
 } from "three";
 import { hash2 } from "./cityMath.ts";
+import { SUN_DIRECTION } from "./shadowSnap.ts";
 import type { ShoreAtlas } from "./shoreField.ts";
 
 const NOISE_SIZE = 128;
@@ -21,20 +22,19 @@ const PROJECT_VERTEX = "#include <project_vertex>";
 const MAP_FRAGMENT = "#include <map_fragment>";
 
 const WATER_LOOK = {
-  dark: "#1D7FD8",
-  light: "#3FA9F5",
-  foam: "#EAF6FF",
-  warpScale: 90,
-  foamScaleA: 34,
-  foamScaleB: 21,
-  distort: 0.08,
-  cutoff: 0.92,
-  shoreCutoff: 0.7,
-  shoreBand: 0.3,
-  shoreWobble: 0.35,
-  shallow: 0.55,
-  fadeNear: 140,
-  fadeFar: 420,
+  deep: "#134E73",
+  shallow: "#2E9BB3",
+  skyHorizon: "#9CD8F7",
+  skyZenith: "#3A86D8",
+  sun: "#FFF3D8",
+  caustic: "#8CE8FF",
+  foam: "#EEF8FF",
+  swellScale: 42,
+  waveScale: 15,
+  rippleScale: 5.5,
+  causticScale: 11,
+  fadeMid: 380,
+  fadeDetail: 160,
 };
 
 const fade = (t: number): number => t * t * t * (t * (t * 6 - 15) + 10);
@@ -123,24 +123,67 @@ const glsl = (value: number): string => value.toFixed(4);
 
 const FRAGMENT = `
   vec2 waterAt = vWaterWorld.xz;
-  float waterFar = distance(vWaterWorld, cameraPosition);
-  vec4 waterWarp = texture2D(waterNoise, waterAt / ${glsl(WATER_LOOK.warpScale)} + waterTime * vec2(0.006, 0.004));
-  vec2 waterShift = (waterWarp.gb - 0.5) * ${glsl(WATER_LOOK.distort * 2)};
-  vec4 waterA = texture2D(waterNoise, waterAt / ${glsl(WATER_LOOK.foamScaleA)} + waterTime * vec2(0.018, 0.005) + waterShift);
-  float waterB = texture2D(waterNoise, waterAt / ${glsl(WATER_LOOK.foamScaleB)} + waterTime * vec2(0.026, -0.011) - waterShift).r;
+  float waterDist = distance(vWaterWorld, cameraPosition);
+  float midFade = 1.0 - smoothstep(${glsl(WATER_LOOK.fadeDetail)}, ${glsl(WATER_LOOK.fadeMid)}, waterDist);
+  float detailFade = 1.0 - smoothstep(${glsl(WATER_LOOK.fadeDetail * 0.45)}, ${glsl(WATER_LOOK.fadeDetail)}, waterDist);
+
+  vec2 uvSwell = waterAt / ${glsl(WATER_LOOK.swellScale)} + waterTime * vec2(0.008, 0.004);
+  vec2 uvWave = waterAt / ${glsl(WATER_LOOK.waveScale)} + waterTime * vec2(-0.015, 0.011);
+  vec2 uvRipple = waterAt / ${glsl(WATER_LOOK.rippleScale)} + waterTime * vec2(0.024, -0.019);
+
+  vec4 texSwell = texture2D(waterNoise, uvSwell);
+  vec4 texWave = texture2D(waterNoise, uvWave);
+  vec4 texRipple = texture2D(waterNoise, uvRipple);
+
+  vec2 nSwell = texSwell.gb - 0.5;
+  vec2 nWave = (texWave.gb - 0.5) * mix(0.35, 1.0, midFade);
+  vec2 nRipple = (texRipple.gb - 0.5) * detailFade;
+  vec2 slope = nSwell * 0.45 + nWave * 0.52 + nRipple * 0.42;
+
+  vec3 N = normalize(vec3(slope.x, 1.0, slope.y));
+  vec3 V = normalize(cameraPosition - vWaterWorld);
+  vec3 L = normalize(waterSunDir);
+  float NdotV = clamp(dot(N, V), 0.0, 1.0);
+
   float waterShore = texture2D(waterShoreField, vWaterShore).r;
-  float waterRidge = max(waterA.r, waterB);
-  float waterCut = mix(${glsl(WATER_LOOK.shoreCutoff)}, ${glsl(WATER_LOOK.cutoff)}, smoothstep(0.0, 1.0, waterShore));
-  float waterEdge = fwidth(waterRidge);
-  float waterFoam = smoothstep(waterCut - waterEdge, waterCut + waterEdge, waterRidge);
-  waterFoam *= 1.0 - smoothstep(${glsl(WATER_LOOK.fadeNear)}, ${glsl(WATER_LOOK.fadeFar)}, waterFar);
-  float waterLine = waterShore + (waterA.g - 0.5) * ${glsl(WATER_LOOK.shoreWobble)};
-  float waterLineEdge = fwidth(waterLine);
-  float waterBand = 1.0 - smoothstep(${glsl(WATER_LOOK.shoreBand)} - waterLineEdge, ${glsl(WATER_LOOK.shoreBand)} + waterLineEdge, waterLine);
-  waterFoam = max(waterFoam, waterBand * (1.0 - smoothstep(${glsl(WATER_LOOK.fadeFar)}, ${glsl(WATER_LOOK.fadeFar * 1.6)}, waterFar)));
-  vec3 waterBase = mix(waterDark, waterLight, smoothstep(0.25, 0.75, waterWarp.g));
-  waterBase = mix(waterBase, waterLight, ${glsl(WATER_LOOK.shallow)} * (1.0 - smoothstep(0.0, 1.0, waterShore)));
-  diffuseColor.rgb = mix(waterBase, waterFoamColor, waterFoam);
+  float depthMix = smoothstep(0.0, 0.85, waterShore);
+
+  // Base water column tint: clear turquoise in fountain basins & near shore -> deep river teal
+  float swirlTint = smoothstep(0.25, 0.75, texSwell.g * 0.65 + texWave.b * 0.35);
+  vec3 deepBody = mix(waterDeep, mix(waterDeep, waterShallow, 0.28), swirlTint);
+  vec3 waterBody = mix(waterShallow, deepBody, depthMix);
+
+  // Subtle dual-scrolling caustic shimmer in shallow pools & near banks
+  float cA = texture2D(waterNoise, waterAt / ${glsl(WATER_LOOK.causticScale)} + nSwell * 0.08 + waterTime * vec2(0.021, 0.013)).r;
+  float cB = texture2D(waterNoise, waterAt / ${glsl(WATER_LOOK.causticScale * 0.78)} - nWave * 0.06 - waterTime * vec2(0.017, -0.016)).r;
+  float caustic = pow(clamp(1.0 - abs(cA - cB) * 3.2, 0.0, 1.0), 3.0);
+  waterBody += waterCaustic * caustic * (1.0 - depthMix * 0.88) * 0.28 * midFade;
+
+  // Schlick Fresnel sky reflection gradient + warm sun-side atmospheric bounce
+  vec3 R = reflect(-V, N);
+  float skyGrad = smoothstep(0.0, 0.72, clamp(R.y, 0.0, 1.0));
+  vec3 skyRefl = mix(waterSkyHorizon, waterSkyZenith, skyGrad);
+  float sunGlow = pow(max(dot(R, L), 0.0), 8.0);
+  skyRefl = mix(skyRefl, waterSunColor, sunGlow * 0.32);
+
+  float fresnel = mix(0.08, 0.78, pow(1.0 - NdotV, 3.8));
+  vec3 waterCol = mix(waterBody, skyRefl, fresnel);
+
+  // Dual-lobe sun specular glints along waves
+  vec3 H = normalize(L + V);
+  float NdotH = max(dot(N, H), 0.0);
+  float specBroad = pow(NdotH, 42.0) * 0.28;
+  float specSparkle = pow(NdotH, 280.0) * 1.45 * detailFade;
+  waterCol += waterSunColor * (specBroad + specSparkle);
+
+  // Delicate animated shoreline kiss + subtle wave crest sheen (replaces white blobs)
+  float shoreWave = sin(waterShore * 28.0 - waterTime * 2.4 + (texWave.r - 0.5) * 4.5) * 0.5 + 0.5;
+  float shoreKiss = 1.0 - smoothstep(0.01, 0.11, waterShore + (texWave.g - 0.5) * 0.045);
+  float shoreRipple = (1.0 - smoothstep(0.06, 0.24, waterShore)) * smoothstep(0.76, 0.96, shoreWave) * 0.42;
+  float crestMist = smoothstep(0.88, 0.99, texWave.r * 0.55 + texRipple.r * 0.45) * 0.12 * waterShore * midFade;
+  float foamMask = clamp(max(shoreKiss * 0.72, shoreRipple) * (1.0 - smoothstep(220.0, 480.0, waterDist)) + crestMist, 0.0, 1.0);
+
+  diffuseColor.rgb = mix(waterCol, waterFoamColor, foamMask);
 `;
 
 export interface ToonWater {
@@ -151,7 +194,7 @@ export interface ToonWater {
 export function toonWaterMaterial(noise: DataTexture, shore: DataTexture): ToonWater {
   const material = new MeshBasicMaterial();
   const time = { value: 0 };
-  material.customProgramCacheKey = () => "toon-water";
+  material.customProgramCacheKey = () => "realistic-water-v1";
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     const anchors = [shader.vertexShader, shader.vertexShader, shader.fragmentShader];
     if (
@@ -163,8 +206,13 @@ export function toonWaterMaterial(noise: DataTexture, shore: DataTexture): ToonW
       waterTime: time,
       waterNoise: { value: noise },
       waterShoreField: { value: shore },
-      waterDark: { value: new Color(WATER_LOOK.dark) },
-      waterLight: { value: new Color(WATER_LOOK.light) },
+      waterSunDir: { value: SUN_DIRECTION.clone() },
+      waterDeep: { value: new Color(WATER_LOOK.deep) },
+      waterShallow: { value: new Color(WATER_LOOK.shallow) },
+      waterSkyHorizon: { value: new Color(WATER_LOOK.skyHorizon) },
+      waterSkyZenith: { value: new Color(WATER_LOOK.skyZenith) },
+      waterSunColor: { value: new Color(WATER_LOOK.sun) },
+      waterCaustic: { value: new Color(WATER_LOOK.caustic) },
       waterFoamColor: { value: new Color(WATER_LOOK.foam) },
     });
     shader.vertexShader = shader.vertexShader
@@ -179,7 +227,7 @@ export function toonWaterMaterial(noise: DataTexture, shore: DataTexture): ToonW
     shader.fragmentShader = shader.fragmentShader
       .replace(
         COMMON,
-        `${COMMON}\nvarying vec2 vWaterShore;\nvarying vec3 vWaterWorld;\nuniform float waterTime;\nuniform sampler2D waterNoise;\nuniform sampler2D waterShoreField;\nuniform vec3 waterDark;\nuniform vec3 waterLight;\nuniform vec3 waterFoamColor;`,
+        `${COMMON}\nvarying vec2 vWaterShore;\nvarying vec3 vWaterWorld;\nuniform float waterTime;\nuniform sampler2D waterNoise;\nuniform sampler2D waterShoreField;\nuniform vec3 waterSunDir;\nuniform vec3 waterDeep;\nuniform vec3 waterShallow;\nuniform vec3 waterSkyHorizon;\nuniform vec3 waterSkyZenith;\nuniform vec3 waterSunColor;\nuniform vec3 waterCaustic;\nuniform vec3 waterFoamColor;`,
       )
       .replace(MAP_FRAGMENT, FRAGMENT);
   };

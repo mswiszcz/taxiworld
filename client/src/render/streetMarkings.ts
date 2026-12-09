@@ -1,10 +1,16 @@
-import type { Road, RoadKind, Vec2 } from "@taxiworld/shared";
 import {
-  SpatialGrid,
+  buildRoadLayout,
+  type Road,
+  type RoadKind,
+  type RoadLayout,
+  type RoadNodeArm,
+  type RoadNodeLayout,
+  type Vec2,
+} from "@taxiworld/shared";
+import {
   cumulativeLengths,
   dedupe,
   direction,
-  distanceToSegment,
   hash2,
   offsetLine,
   pointAlong,
@@ -58,6 +64,18 @@ export interface Junction {
   clearance: number;
 }
 
+export interface OutgoingArm {
+  road: Road;
+  ux: number;
+  uy: number;
+  length: number;
+  half: number;
+  angle: number;
+  inbound: boolean;
+  forward: boolean;
+  path: Vec2[];
+}
+
 export const DASH_LENGTH = 4.5;
 export const DASH_PERIOD = 9;
 export const ZEBRA_LENGTH = 3;
@@ -65,41 +83,29 @@ export const ZEBRA_STRIPE = 0.6;
 export const ZEBRA_PITCH = 1.1;
 export const JUNCTION_MARGIN = 2;
 export const ZEBRA_SPACING = 20;
-const ZEBRA_CHANCE = 0.8;
-const ZEBRA_MIN_ROAD = 9;
+const ZEBRA_CHANCE = 0.7;
+const ZEBRA_MIN_USABLE = 18;
 const ZEBRA_MAX_CURVE_DOT = 0.92;
 const STOP_LINE_WIDTH = 0.45;
-const STOP_LINE_OFFSET = 1.5;
+const STOP_LINE_OFFSET = 1.6;
 const GIVE_WAY_WIDTH = 0.25;
 const GIVE_WAY_SPACING = 0.3;
 const GIVE_WAY_DASH = 0.6;
 const GIVE_WAY_GAP = 0.3;
 const GIVE_WAY_DEPTH = 2 * GIVE_WAY_WIDTH + GIVE_WAY_SPACING;
-const JUNCTION_SETBACK = 0.3;
-const MOUTH_STEP = 0.25;
-const MOUTH_SEARCH = 8;
+const JUNCTION_SETBACK = 0.35;
 const THROUGH_DOT = -0.7;
 const MAJOR_ARMS = 3;
 const MAJOR_ARMS_AT_CROSSROADS = 2;
 const CROSSROADS = 4;
 const LANE_LINE_MIN_WIDTH = 10;
-const CENTRE_WIDTH = 0.4;
+const CENTRE_WIDTH = 0.35;
 const DOUBLE_GAP = 0.3;
 const DOUBLE_WIDTH = 0.25;
 const LANE_WIDTH = 3.5;
 const MARKED: ReadonlySet<RoadKind> = new Set(["major", "minor"]);
 const JOINING: ReadonlySet<RoadKind> = new Set(["major", "minor", "service"]);
 const ROAD_RANK: Record<RoadKind, number> = { pedestrian: 0, service: 1, minor: 2, major: 3 };
-
-interface JoiningSeg {
-  road: Road;
-  roadIdx: number;
-  rank: number;
-  bridge: boolean;
-  a: Vec2;
-  b: Vec2;
-  half: number;
-}
 
 const keyOf = (point: Vec2) => `${point[0]},${point[1]}`;
 
@@ -119,18 +125,6 @@ export function findJunctions(roads: readonly Road[]): Map<string, Junction> {
   }
   for (const [key, node] of nodes) if (node.roads.size < 2) nodes.delete(key);
   return nodes;
-}
-
-export interface OutgoingArm {
-  road: Road;
-  ux: number;
-  uy: number;
-  length: number;
-  half: number;
-  angle: number;
-  inbound: boolean;
-  forward: boolean;
-  path: Vec2[];
 }
 
 export function outgoingArms(junction: Junction): OutgoingArm[] {
@@ -189,156 +183,18 @@ export function hasZebra(junction: Junction): boolean {
   return isTrueCrossing(junction) && hash2(junction.point[0], junction.point[1], 41) < ZEBRA_CHANCE;
 }
 
-function buildJoiningGrid(roads: readonly Road[]): SpatialGrid<JoiningSeg> {
-  const grid = new SpatialGrid<JoiningSeg>(32);
-  roads.forEach((road, roadIdx) => {
-    if (!JOINING.has(road.kind)) return;
-    const rank = ROAD_RANK[road.kind];
-    const half = road.width / 2;
-    const line = dedupe(road.points);
-    for (let i = 1; i < line.length; i++) {
-      const a = line[i - 1]!;
-      const b = line[i]!;
-      grid.insertBox(
-        Math.min(a[0], b[0]) - half,
-        Math.min(a[1], b[1]) - half,
-        Math.max(a[0], b[0]) + half,
-        Math.max(a[1], b[1]) + half,
-        { road, roadIdx, rank, bridge: road.bridge, a, b, half },
-      );
-    }
-  });
-  return grid;
-}
-
-function landsOnOtherRoad(
-  segGrid: SpatialGrid<JoiningSeg>,
-  road: Road,
-  point: Vec2,
-  extra = ZEBRA_LENGTH,
-  exclude?: Road,
-): boolean {
-  for (const seg of segGrid.near(point[0], point[1], extra + 2)) {
-    if (seg.road === road || seg.road === exclude || seg.bridge !== road.bridge) continue;
-    if (distanceToSegment(point[0], point[1], seg.a, seg.b) < seg.half + extra) return true;
-  }
-  return false;
-}
-
-interface ParallelSibling {
-  road: Road;
-  dot: number;
-  offset: number;
-}
-
-function findParallelSibling(
-  segGrid: SpatialGrid<JoiningSeg>,
-  road: Road,
-  point: Vec2,
-  tx: number,
-  ty: number,
-): ParallelSibling | undefined {
-  if (!road.oneway) return undefined;
-  let best: (ParallelSibling & { dist: number }) | undefined;
-  for (const seg of segGrid.near(point[0], point[1], road.width + 8)) {
-    if (
-      seg.road === road ||
-      !seg.road.oneway ||
-      !MARKED.has(seg.road.kind) ||
-      seg.bridge !== road.bridge
-    ) {
-      continue;
-    }
-    const dx = seg.b[0] - seg.a[0];
-    const dy = seg.b[1] - seg.a[1];
-    const len2 = dx * dx + dy * dy;
-    if (len2 < 1e-6) continue;
-    const len = Math.sqrt(len2);
-    const sx = dx / len;
-    const sy = dy / len;
-    const dot = tx * sx + ty * sy;
-    if (Math.abs(dot) < 0.88) continue;
-    const u = Math.max(
-      0,
-      Math.min(1, ((point[0] - seg.a[0]) * dx + (point[1] - seg.a[1]) * dy) / len2),
-    );
-    const cx = seg.a[0] + dx * u;
-    const cy = seg.a[1] + dy * u;
-    const alongDiff = Math.abs((cx - point[0]) * tx + (cy - point[1]) * ty);
-    if (alongDiff > 3.5) continue;
-    const dist = Math.hypot(cx - point[0], cy - point[1]);
-    const gap = dist - road.width / 2 - seg.road.width / 2;
-    if (dist > 1.0 && gap <= 4.5 && (!best || dist < best.dist)) {
-      const offset = -(cx - point[0]) * ty + (cy - point[1]) * tx;
-      best = { road: seg.road, dot, offset, dist };
-    }
-  }
-  return best ? { road: best.road, dot: best.dot, offset: best.offset } : undefined;
-}
-
-function polylineLength(points: readonly Vec2[]): number {
-  let sum = 0;
-  for (let i = 1; i < points.length; i++) {
-    sum += Math.hypot(points[i]![0] - points[i - 1]![0], points[i]![1] - points[i - 1]![1]);
-  }
-  return sum;
-}
-
-function clipStripToOwnRoad(
-  strip: MarkingStrip,
-  roadIdx: number,
-  segGrid: SpatialGrid<JoiningSeg>,
-): MarkingStrip[] {
-  const myRank = ROAD_RANK[strip.road.kind];
-  const sampled: Vec2[] = [];
-  const line = dedupe(strip.points);
-  if (line.length < 2) return [];
-  sampled.push(line[0]!);
-  for (let i = 1; i < line.length; i++) {
-    const [ax, ay] = line[i - 1]!;
-    const [bx, by] = line[i]!;
-    const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 2));
-    for (let k = 1; k <= steps; k++) {
-      const t = k / steps;
-      sampled.push([ax + (bx - ax) * t, ay + (by - ay) * t]);
-    }
-  }
-  const onOther = (p: Vec2): boolean => {
-    for (const seg of segGrid.near(p[0], p[1], 1)) {
-      if (seg.road === strip.road || seg.bridge !== strip.road.bridge) continue;
-      if (seg.rank < myRank || (seg.rank === myRank && seg.roadIdx > roadIdx)) continue;
-      if (distanceToSegment(p[0], p[1], seg.a, seg.b) < seg.half - 0.15) return true;
-    }
-    return false;
-  };
-  const kept: MarkingStrip[] = [];
-  let run: Vec2[] = [];
-  const flush = (): void => {
-    if (run.length >= 2 && polylineLength(run) >= 1.5) {
-      kept.push({ ...strip, points: run });
-    }
-    run = [];
-  };
-  for (const p of sampled) {
-    if (onOther(p)) flush();
-    else run.push(p);
-  }
-  flush();
-  return kept;
-}
-
-export function signalised(arms: readonly OutgoingArm[]): boolean {
+export function signalised(arms: readonly Pick<OutgoingArm, "road">[]): boolean {
   const major = arms.filter((arm) => arm.road.kind === "major").length;
   return major >= MAJOR_ARMS || (arms.length >= CROSSROADS && major >= MAJOR_ARMS_AT_CROSSROADS);
 }
 
 type ArmLine = "stop" | "giveWay";
 
-const armScore = (arm: OutgoingArm) => ROAD_RANK[arm.road.kind] * 100 + arm.half;
-const armDot = (a: OutgoingArm, b: OutgoingArm) => a.ux * b.ux + a.uy * b.uy;
+const armScore = (arm: RoadNodeArm) => ROAD_RANK[arm.road.kind] * 100 + arm.half;
+const armDot = (a: RoadNodeArm, b: RoadNodeArm) => a.ux * b.ux + a.uy * b.uy;
 
-function priorityArms(arms: readonly OutgoingArm[]): ReadonlySet<OutgoingArm> {
-  let through: [OutgoingArm, OutgoingArm] | undefined;
+function priorityArms(arms: readonly RoadNodeArm[]): ReadonlySet<RoadNodeArm> {
+  let through: [RoadNodeArm, RoadNodeArm] | undefined;
   let best = -Infinity;
   arms.forEach((a, i) => {
     for (const b of arms.slice(i + 1)) {
@@ -355,48 +211,39 @@ function priorityArms(arms: readonly OutgoingArm[]): ReadonlySet<OutgoingArm> {
     if (rest.every((arm) => ROAD_RANK[arm.road.kind] <= floor)) return new Set(through);
   }
   const lead = arms.reduce((a, b) => (armScore(b) > armScore(a) ? b : a));
-  const partnerScore = (arm: OutgoingArm) => ROAD_RANK[arm.road.kind] * 10 - armDot(lead, arm);
+  const partnerScore = (arm: RoadNodeArm) => ROAD_RANK[arm.road.kind] * 10 - armDot(lead, arm);
   const partner = arms
     .filter((arm) => arm !== lead)
     .reduce((a, b) => (partnerScore(b) > partnerScore(a) ? b : a));
   return new Set([lead, partner]);
 }
 
-export function junctionLines(junction: Junction): Map<OutgoingArm, ArmLine> {
-  const arms = outgoingArms(junction);
-  const lines = new Map<OutgoingArm, ArmLine>();
-  if (arms.length < 3) return lines;
-  const kind: ArmLine = isTrueCrossing(junction) && signalised(arms) ? "stop" : "giveWay";
-  const priority = kind === "stop" ? new Set<OutgoingArm>() : priorityArms(arms);
-  for (const arm of arms) if (arm.inbound && !priority.has(arm)) lines.set(arm, kind);
-  return lines;
+function isTrueNodeCrossing(node: RoadNodeLayout): boolean {
+  if (node.arms.length < 3) return false;
+  for (let i = 0; i < node.arms.length; i++) {
+    for (let j = i + 1; j < node.arms.length; j++) {
+      if (Math.abs(armDot(node.arms[i]!, node.arms[j]!)) < 0.78) return true;
+    }
+  }
+  return false;
 }
 
-function mouthDistance(
-  segGrid: SpatialGrid<JoiningSeg>,
-  { road, line, lengths }: RoadLine,
-  s: number,
-  side: -1 | 1,
-  junction: Junction,
-): number {
-  const total = lengths.at(-1)!;
-  const half = road.width / 2;
-  const onJunctionRoad = ([x, y]: Vec2) => {
-    for (const seg of segGrid.near(x, y, 1)) {
-      if (seg.road === road || seg.bridge !== road.bridge || !junction.roads.has(seg.road))
-        continue;
-      if (distanceToSegment(x, y, seg.a, seg.b) < seg.half) return true;
-    }
-    return false;
-  };
-  for (let d = 0; d <= junction.clearance + MOUTH_SEARCH; d += MOUTH_STEP) {
-    const at = s + side * d;
-    if (at < 0 || at > total) return d;
-    const [px, py] = pointAlong(line, lengths, at);
-    const [tx, ty] = tangentAt(line, lengths, at);
-    if ([-half, 0, half].every((v) => !onJunctionRoad([px - ty * v, py + tx * v]))) return d;
+function nodeArmLines(
+  node: RoadNodeLayout,
+  osmSignals: readonly Vec2[],
+): { sig: boolean; lines: Map<RoadNodeArm, ArmLine> } {
+  const lines = new Map<RoadNodeArm, ArmLine>();
+  if (node.arms.length < 3 || !isTrueNodeCrossing(node)) return { sig: false, lines };
+  const hasOsmSig = osmSignals.some(
+    ([sx, sy]) => Math.hypot(sx - node.point[0], sy - node.point[1]) <= 6,
+  );
+  const sig = hasOsmSig || signalised(node.arms);
+  const kind: ArmLine = sig ? "stop" : "giveWay";
+  const priority = sig ? new Set<RoadNodeArm>() : priorityArms(node.arms);
+  for (const arm of node.arms) {
+    if (arm.inbound && !priority.has(arm)) lines.set(arm, kind);
   }
-  return junction.clearance;
+  return { sig, lines };
 }
 
 function dashedAcross(strip: MarkingStrip): MarkingStrip[] {
@@ -415,266 +262,78 @@ function dashedAcross(strip: MarkingStrip): MarkingStrip[] {
   }));
 }
 
-function junctionLine(
-  { road, line, lengths }: RoadLine,
+function edgeStopLine(
+  road: Road,
+  line: readonly Vec2[],
+  lengths: readonly number[],
   s: number,
   side: -1 | 1,
-  mouth: number,
+  width: number,
+): MarkingStrip | undefined {
+  const [cx, cy] = pointAlong(line, lengths, s);
+  const [tx, ty] = tangentAt(line, lengths, s);
+  const half = road.width / 2 - 0.25;
+  const from = road.oneway ? -half : side < 0 ? 0.2 : -half;
+  const to = road.oneway ? half : side < 0 ? half : -0.2;
+  if (to - from < 0.7) return undefined;
+  return {
+    points: [
+      [cx - ty * from, cy + tx * from],
+      [cx - ty * to, cy + tx * to],
+    ],
+    width,
+    color: "white",
+    road,
+  };
+}
+
+function emitApproachLine(
+  frame: RoadLine,
+  s: number,
+  side: -1 | 1,
   kind: ArmLine,
 ): MarkingStrip[] {
-  const total = lengths.at(-1)!;
-  const across = (d: number, width: number) => {
-    const at = s + side * d;
-    if (at < 0 || at > total) return undefined;
-    const half = road.width / 2;
-    const strip = stopLine(road, line, lengths, at, side, -half, half);
-    return strip && { ...strip, width };
-  };
-  const start = mouth + JUNCTION_SETBACK;
+  const total = frame.lengths.at(-1)!;
+  if (s < 0.1 || s > total - 0.1) return [];
   if (kind === "stop") {
-    const strip = across(start + STOP_LINE_WIDTH / 2, STOP_LINE_WIDTH);
+    const strip = edgeStopLine(frame.road, frame.line, frame.lengths, s, side, STOP_LINE_WIDTH);
     return strip ? [strip] : [];
   }
-  return [start + GIVE_WAY_WIDTH / 2, start + GIVE_WAY_DEPTH - GIVE_WAY_WIDTH / 2].flatMap((d) => {
-    const strip = across(d, GIVE_WAY_WIDTH);
+  return [s, s + side * (GIVE_WAY_WIDTH + GIVE_WAY_SPACING)].flatMap((at) => {
+    if (at < 0.1 || at > total - 0.1) return [];
+    const strip = edgeStopLine(frame.road, frame.line, frame.lengths, at, side, GIVE_WAY_WIDTH);
     return strip ? dashedAcross(strip) : [];
   });
 }
 
-function junctionArrows(
-  frame: RoadLine,
-  s: number,
-  junction: Junction,
-  clear: Clear,
-  clearanceFor: (side: -1 | 1) => number,
-): DecalPlacement[] {
-  const exits = outgoingArms(junction).map((arm): Vec2 => [arm.ux, arm.uy]);
-  const [tx, ty] = tangentAt(frame.line, frame.lengths, s);
-  return ([-1, 1] as const).flatMap((side) => {
-    const travel: Vec2 = [-side * tx, -side * ty];
-    return laneArrows(frame, s, clearanceFor(side), side, turnsFor(travel, exits), clear);
+function zebraSpan(
+  road: Road,
+  [cx, cy]: Vec2,
+  tx: number,
+  ty: number,
+  vMin: number,
+  vMax: number,
+): { strips: MarkingStrip[]; spanMin: number; spanMax: number } {
+  const usable = Math.max(0, vMax - vMin - 0.8);
+  const count = Math.max(1, Math.floor(usable / ZEBRA_PITCH));
+  const mid = (vMin + vMax) / 2;
+  const half = ZEBRA_LENGTH / 2;
+  const spanHalf = ((count - 1) * ZEBRA_PITCH) / 2 + ZEBRA_STRIPE / 2;
+  const strips = Array.from({ length: count }, (_, i) => {
+    const offset = mid + (i - (count - 1) / 2) * ZEBRA_PITCH;
+    const ox = cx - ty * offset;
+    const oy = cy + tx * offset;
+    return {
+      points: [
+        [ox - tx * half, oy - ty * half],
+        [ox + tx * half, oy + ty * half],
+      ] as Vec2[],
+      width: ZEBRA_STRIPE,
+      color: "white" as const,
+      road,
+    };
   });
-}
-
-function crossingHatch(junction: Junction): DecalPlacement[] {
-  const arms = outgoingArms(junction).map(({ road, ux, uy }) => ({
-    road,
-    heading: [ux, uy] as Vec2,
-  }));
-  return arms.some(({ road }) => road.bridge) ? [] : boxHatch(junction.point, arms);
-}
-
-const ZEBRA_OFFSET = JUNCTION_MARGIN + ZEBRA_LENGTH / 2;
-const ZEBRA_STOP_END = ZEBRA_OFFSET + ZEBRA_LENGTH / 2 + STOP_LINE_OFFSET + STOP_LINE_WIDTH / 2;
-
-export function roadMarkings(roads: readonly Road[]): MarkingLayout {
-  const junctions = findJunctions(roads);
-  const segGrid = buildJoiningGrid(roads);
-  const lineCache = new Map<Junction, Map<OutgoingArm, ArmLine>>();
-  const linesAt = (junction: Junction) => {
-    const cached = lineCache.get(junction) ?? junctionLines(junction);
-    lineCache.set(junction, cached);
-    return cached;
-  };
-  const strips: TieredStrip<MarkingStrip>[] = [];
-  const paint = (tier: number, ...items: MarkingStrip[]) =>
-    strips.push(...items.map((strip) => ({ strip, tier })));
-  const zones: PaintBox[] = [];
-  const decals: DecalPlacement[] = [];
-  const crossings: { point: Vec2; junction: Junction; zebra: ZebraCrossing }[] = [];
-  roads.forEach((road, roadIdx) => {
-    if (!MARKED.has(road.kind)) return;
-    const line = dedupe(road.points);
-    if (line.length < 2) return;
-    const lengths = cumulativeLengths(line);
-    const total = lengths.at(-1)!;
-    const frame: RoadLine = { road, line, lengths };
-    const clearOfRoads: Clear = (point) => !landsOnOtherRoad(segGrid, road, point, 0.5);
-    const stops: { s: number; junction: Junction; zebras: Set<number> }[] = [];
-    line.forEach((point, i) => {
-      const junction = junctions.get(keyOf(point));
-      if (junction && !isContinuation(junction)) {
-        stops.push({ s: lengths[i]!, junction, zebras: new Set() });
-      }
-    });
-    for (const { s, junction, zebras } of stops) {
-      if (!hasZebra(junction) || total < ZEBRA_MIN_ROAD || (road.oneway && road.width < 5)) {
-        continue;
-      }
-      for (const side of [-1, 1] as const) {
-        const centre = s + side * (junction.clearance + ZEBRA_OFFSET);
-        if (centre - ZEBRA_LENGTH / 2 < 0 || centre + ZEBRA_LENGTH / 2 > total) continue;
-        const [tx0, ty0] = tangentAt(line, lengths, Math.max(0, centre - ZEBRA_LENGTH));
-        const [tx1, ty1] = tangentAt(line, lengths, Math.min(total, centre + ZEBRA_LENGTH));
-        if (tx0 * tx1 + ty0 * ty1 < ZEBRA_MAX_CURVE_DOT) continue;
-        const point = pointAlong(line, lengths, centre);
-        const [tx, ty] = tangentAt(line, lengths, centre);
-        const sib = findParallelSibling(segGrid, road, point, tx, ty);
-        const vMin = sib
-          ? Math.min(-road.width / 2, sib.offset - sib.road.width / 2)
-          : -road.width / 2;
-        const vMax = sib
-          ? Math.max(road.width / 2, sib.offset + sib.road.width / 2)
-          : road.width / 2;
-        const midOff = (vMin + vMax) / 2;
-        const checkPt: Vec2 = [point[0] - ty * midOff, point[1] + tx * midOff];
-        const edgeLo = vMin + 0.5;
-        const edgeHi = vMax - 0.5;
-        const crowded = crossings.some(
-          (other) =>
-            other.junction !== junction &&
-            Math.hypot(other.point[0] - checkPt[0], other.point[1] - checkPt[1]) < ZEBRA_SPACING,
-        );
-        const exclude = sib?.road;
-        const fore = pointAlong(line, lengths, centre - ZEBRA_LENGTH / 2);
-        const aft = pointAlong(line, lengths, centre + ZEBRA_LENGTH / 2);
-        const hitsOther =
-          landsOnOtherRoad(segGrid, road, checkPt, ZEBRA_LENGTH, exclude) ||
-          landsOnOtherRoad(
-            segGrid,
-            road,
-            [fore[0] - ty * midOff, fore[1] + tx * midOff],
-            0.5,
-            exclude,
-          ) ||
-          landsOnOtherRoad(
-            segGrid,
-            road,
-            [aft[0] - ty * midOff, aft[1] + tx * midOff],
-            0.5,
-            exclude,
-          ) ||
-          landsOnOtherRoad(
-            segGrid,
-            road,
-            [point[0] - ty * edgeLo, point[1] + tx * edgeLo],
-            0.5,
-            exclude,
-          ) ||
-          landsOnOtherRoad(
-            segGrid,
-            road,
-            [point[0] - ty * edgeHi, point[1] + tx * edgeHi],
-            0.5,
-            exclude,
-          );
-        if (crowded || hitsOther) continue;
-        zebras.add(side);
-        crossings.push({
-          point: checkPt,
-          junction,
-          zebra: { centre: point, tangent: [tx, ty], kerbs: [vMin, vMax], bridge: road.bridge },
-        });
-        const flowAt = (kerb: number): 1 | -1 =>
-          Math.abs(kerb) <= road.width / 2 + 0.01 || !sib || sib.dot > 0 ? 1 : -1;
-        const flows: KerbFlows | undefined = road.oneway ? [flowAt(vMin), flowAt(vMax)] : undefined;
-        const shift = lookShift(vMin, vMax, flows);
-        const {
-          strips: zStrips,
-          spanMin,
-          spanMax,
-        } = zebraSpan(road, point, tx, ty, vMin + shift, vMax - shift);
-        paint(TIER.crossing, ...zStrips);
-        const zoneMid = (spanMin + spanMax) / 2;
-        zones.push({
-          centre: [point[0] - ty * zoneMid, point[1] + tx * zoneMid],
-          axis: [tx, ty],
-          along: ZEBRA_LENGTH / 2,
-          across: (spanMax - spanMin) / 2,
-          tier: TIER.crossing,
-        });
-        const clearOfOthers: Clear = (p) => !landsOnOtherRoad(segGrid, road, p, 0.5, exclude);
-        decals.push(...zebraDecals(frame, centre, side, vMin, vMax, flows, clearOfOthers));
-
-        const emitStop = (
-          atS: number,
-          stopSide: number,
-          rangeMin: number,
-          rangeMax: number,
-          fullWidth: boolean,
-        ) => {
-          if (atS < 0 || atS > total) return;
-          const stop = stopLine(road, line, lengths, atS, stopSide, rangeMin, rangeMax, fullWidth);
-          if (!stop) return;
-          const stopPt = pointAlong(line, lengths, atS);
-          const stopCheck: Vec2 = [
-            stopPt[0] - ty * ((rangeMin + rangeMax) / 2),
-            stopPt[1] + tx * ((rangeMin + rangeMax) / 2),
-          ];
-          if (
-            !landsOnOtherRoad(segGrid, road, stopCheck, 0.5, exclude) &&
-            !landsOnOtherRoad(segGrid, road, stop.points[0]!, 0.5, exclude) &&
-            !landsOnOtherRoad(segGrid, road, stop.points[1]!, 0.5, exclude)
-          ) {
-            paint(TIER.stop, stop);
-          }
-        };
-
-        const stopOffset = ZEBRA_LENGTH / 2 + STOP_LINE_OFFSET;
-        const stopS = centre + side * stopOffset;
-        const roadApproaching = !road.oneway || side < 0;
-        const sibApproaching = sib
-          ? !sib.road.oneway || (sib.dot > 0 ? side < 0 : side > 0)
-          : false;
-        if (!sib) {
-          if (roadApproaching) emitStop(stopS, side, spanMin, spanMax, Boolean(road.oneway));
-        } else if (roadApproaching && sibApproaching) {
-          emitStop(stopS, side, spanMin, spanMax, Boolean(road.oneway) && Boolean(sib.road.oneway));
-        } else {
-          if (roadApproaching) {
-            emitStop(
-              stopS,
-              side,
-              Math.max(-road.width / 2 + 0.3, spanMin),
-              Math.min(road.width / 2 - 0.3, spanMax),
-              Boolean(road.oneway),
-            );
-          }
-          if (sibApproaching) {
-            emitStop(
-              stopS,
-              side,
-              Math.max(sib.offset - sib.road.width / 2 + 0.3, spanMin),
-              Math.min(sib.offset + sib.road.width / 2 - 0.3, spanMax),
-              Boolean(sib.road.oneway),
-            );
-          }
-        }
-      }
-    }
-    const blocked = stops.map(({ s, junction, zebras }) => {
-      const reach = (side: -1 | 1): number => {
-        const mouth = mouthDistance(segGrid, frame, s, side, junction);
-        const arm = [...linesAt(junction).keys()].find(
-          (candidate) => candidate.road === road && candidate.forward === side > 0,
-        );
-        const kind = arm && linesAt(junction).get(arm);
-        let end = mouth + JUNCTION_SETBACK;
-        if (kind) {
-          paint(TIER.stop, ...junctionLine(frame, s, side, mouth, kind));
-          end += kind === "stop" ? STOP_LINE_WIDTH : GIVE_WAY_DEPTH;
-        }
-        return zebras.has(side) ? Math.max(end, junction.clearance + ZEBRA_STOP_END) : end;
-      };
-      return [s - reach(-1), s + reach(1)] as [number, number];
-    });
-    for (const [from, to] of freeIntervals(total, blocked)) {
-      for (const strip of lineMarkings(road, line, lengths, from, to, [from > 0, to < total])) {
-        paint(TIER.line, ...clipStripToOwnRoad(strip, roadIdx, segGrid));
-      }
-      decals.push(...kerbDecals(frame, from, to, clearOfRoads));
-    }
-    for (const { s, junction, zebras } of stops) {
-      const clearanceFor = (side: -1 | 1) =>
-        zebras.has(side)
-          ? Math.max(junction.clearance, zigzagClearance(junction.clearance + ZEBRA_OFFSET))
-          : junction.clearance;
-      decals.push(...junctionArrows(frame, s, junction, clearOfRoads, clearanceFor));
-    }
-  });
-  for (const junction of junctions.values()) decals.push(...crossingHatch(junction));
-  const resolved = resolveOverlaps(strips, decals, zones);
-  return { ...resolved, crossings: crossings.map(({ zebra }) => zebra) };
+  return { strips, spanMin: mid - spanHalf, spanMax: mid + spanHalf };
 }
 
 export function freeIntervals(
@@ -703,7 +362,7 @@ function lineMarkings(
   anchors: Anchors,
 ): MarkingStrip[] {
   if (road.oneway) {
-    const lanes = Math.max(1, Math.round(road.width / LANE_WIDTH));
+    const lanes = road.lanesForward ?? Math.max(1, Math.round(road.width / LANE_WIDTH));
     return Array.from({ length: lanes - 1 }, (_, k) =>
       dashes(
         road,
@@ -722,7 +381,8 @@ function lineMarkings(
       color: "yellow" as const,
       road,
     }));
-    if (road.width >= LANE_LINE_MIN_WIDTH) {
+    const totalLanes = (road.lanesForward ?? 1) + (road.lanesBackward ?? 1);
+    if (road.width >= LANE_LINE_MIN_WIDTH || totalLanes >= 4) {
       for (const side of [-1, 1]) {
         strips.push(
           ...dashes(road, offsetLine(line, (side * road.width) / 4), lengths, from, to, anchors),
@@ -772,61 +432,203 @@ function dashes(
   });
 }
 
-function zebraSpan(
-  road: Road,
-  [cx, cy]: Vec2,
-  tx: number,
-  ty: number,
-  vMin: number,
-  vMax: number,
-): { strips: MarkingStrip[]; spanMin: number; spanMax: number } {
-  const usable = Math.max(0, vMax - vMin - 1);
-  const count = Math.max(1, Math.floor(usable / ZEBRA_PITCH));
-  const mid = (vMin + vMax) / 2;
-  const half = ZEBRA_LENGTH / 2;
-  const spanHalf = ((count - 1) * ZEBRA_PITCH) / 2 + ZEBRA_STRIPE / 2;
-  const strips = Array.from({ length: count }, (_, i) => {
-    const offset = mid + (i - (count - 1) / 2) * ZEBRA_PITCH;
-    const ox = cx - ty * offset;
-    const oy = cy + tx * offset;
-    return {
-      points: [
-        [ox - tx * half, oy - ty * half],
-        [ox + tx * half, oy + ty * half],
-      ] as Vec2[],
-      width: ZEBRA_STRIPE,
-      color: "white" as const,
-      road,
-    };
-  });
-  return { strips, spanMin: mid - spanHalf, spanMax: mid + spanHalf };
-}
+export function roadMarkings(
+  roads: readonly Road[],
+  providedLayout?: RoadLayout,
+  signals: readonly Vec2[] = [],
+): MarkingLayout {
+  const layout = providedLayout ?? buildRoadLayout(roads);
+  const strips: TieredStrip<MarkingStrip>[] = [];
+  const paint = (tier: number, ...items: MarkingStrip[]) =>
+    strips.push(...items.map((strip) => ({ strip, tier })));
+  const zones: PaintBox[] = [];
+  const decals: DecalPlacement[] = [];
+  const crossings: ZebraCrossing[] = [];
 
-function stopLine(
-  road: Road,
-  line: readonly Vec2[],
-  lengths: readonly number[],
-  s: number,
-  side: number,
-  clampMin: number,
-  clampMax: number,
-  fullWidth = Boolean(road.oneway),
-): MarkingStrip | undefined {
-  const [cx, cy] = pointAlong(line, lengths, s);
-  const [tx, ty] = tangentAt(line, lengths, s);
-  const half = road.width / 2 - 0.3;
-  const rawFrom = fullWidth ? -Infinity : side < 0 ? 0.25 : -half;
-  const rawTo = fullWidth ? Infinity : side < 0 ? half : -0.25;
-  const from = Math.max(rawFrom, clampMin);
-  const to = Math.min(rawTo, clampMax);
-  if (to - from < 0.8) return undefined;
-  return {
-    points: [
-      [cx - ty * from, cy + tx * from],
-      [cx - ty * to, cy + tx * to],
-    ],
-    width: STOP_LINE_WIDTH,
-    color: "white",
-    road,
-  };
+  const nodeMeta = new Map<number, { sig: boolean; lines: Map<RoadNodeArm, ArmLine> }>();
+  for (const node of layout.nodes) {
+    nodeMeta.set(node.id, nodeArmLines(node, signals));
+  }
+
+  const alwaysClear: Clear = () => true;
+
+  for (const edge of layout.edges) {
+    const { road } = edge;
+    if (!MARKED.has(road.kind)) continue;
+    const fullRaw = dedupe(road.points);
+    if (fullRaw.length < 2) continue;
+    const rawLengths = cumulativeLengths(fullRaw);
+    const edgeLine = sliceLine(fullRaw, rawLengths, edge.sOffset, edge.sOffset + edge.totalLength);
+    if (edgeLine.length < 2) continue;
+    const lengths = cumulativeLengths(edgeLine);
+    const total = lengths.at(-1)!;
+    const frame: RoadLine = { road, line: edgeLine, lengths };
+
+    const usableStart = edge.trimStart;
+    const usableEnd = total - edge.trimEnd;
+    if (usableEnd - usableStart < DASH_LENGTH) continue;
+
+    const blocked: [number, number][] = [];
+    if (usableStart > 0) blocked.push([0, usableStart]);
+    if (usableEnd < total) blocked.push([usableEnd, total]);
+
+    const edgeCrossings: number[] = [];
+    const emitZebraAt = (centreS: number, side: -1 | 1, addStopBehind: boolean): number => {
+      if (centreS - ZEBRA_LENGTH / 2 < usableStart + 0.3 || centreS + ZEBRA_LENGTH / 2 > usableEnd - 0.3) {
+        return 0;
+      }
+      const [tx0, ty0] = tangentAt(edgeLine, lengths, Math.max(0, centreS - ZEBRA_LENGTH));
+      const [tx1, ty1] = tangentAt(edgeLine, lengths, Math.min(total, centreS + ZEBRA_LENGTH));
+      if (tx0 * tx1 + ty0 * ty1 < ZEBRA_MAX_CURVE_DOT) return 0;
+
+      const point = pointAlong(edgeLine, lengths, centreS);
+      const [tx, ty] = tangentAt(edgeLine, lengths, centreS);
+      if (
+        crossings.some(
+          (other) => Math.hypot(other.centre[0] - point[0], other.centre[1] - point[1]) < ZEBRA_SPACING,
+        )
+      ) {
+        return 0;
+      }
+
+      const vMin = -road.width / 2;
+      const vMax = road.width / 2;
+      const flows: KerbFlows = road.oneway ? [1, 1] : [-1, 1];
+      const shift = lookShift(vMin, vMax, flows);
+      const { strips: zStrips, spanMin, spanMax } = zebraSpan(
+        road,
+        point,
+        tx,
+        ty,
+        vMin + shift,
+        vMax - shift,
+      );
+      paint(TIER.crossing, ...zStrips);
+      const zoneMid = (spanMin + spanMax) / 2;
+      zones.push({
+        centre: [point[0] - ty * zoneMid, point[1] + tx * zoneMid],
+        axis: [tx, ty],
+        along: ZEBRA_LENGTH / 2,
+        across: (spanMax - spanMin) / 2,
+        tier: TIER.crossing,
+      });
+      crossings.push({ centre: point, tangent: [tx, ty], kerbs: [vMin, vMax], bridge: false });
+      edgeCrossings.push(centreS);
+
+      decals.push(...zebraDecals(frame, centreS, side, vMin, vMax, flows, alwaysClear));
+
+      if (addStopBehind && (!road.oneway || side < 0)) {
+        const stopS = centreS + side * (ZEBRA_LENGTH / 2 + STOP_LINE_OFFSET);
+        if (stopS >= usableStart + 0.3 && stopS <= usableEnd - 0.3) {
+          const stop = edgeStopLine(road, edgeLine, lengths, stopS, side, STOP_LINE_WIDTH);
+          if (stop) paint(TIER.stop, stop);
+        }
+      }
+      return ZEBRA_LENGTH / 2 + STOP_LINE_OFFSET + STOP_LINE_WIDTH + 0.5;
+    };
+
+    const nodeU = layout.nodes[edge.u]!;
+    const nodeV = layout.nodes[edge.v]!;
+    const ends = [
+      { node: nodeU, atStart: true, boundary: usableStart, side: 1 as const },
+      { node: nodeV, atStart: false, boundary: usableEnd, side: -1 as const },
+    ];
+
+    for (const { node, atStart, boundary, side } of ends) {
+      const meta = nodeMeta.get(node.id)!;
+      const arm = node.arms.find((a) => a.edgeIndex === edge.edgeIndex && a.atStart === atStart);
+      const lineKind = arm ? meta.lines.get(arm) : undefined;
+      let endBlock = 0;
+
+      if (lineKind && usableEnd - usableStart >= 6.0) {
+        const lineS = boundary + side * JUNCTION_SETBACK;
+        paint(TIER.stop, ...emitApproachLine(frame, lineS, side, lineKind));
+        endBlock = JUNCTION_SETBACK + (lineKind === "stop" ? STOP_LINE_WIDTH : GIVE_WAY_DEPTH) + 0.5;
+      }
+
+      if (
+        node.degree >= 3 &&
+        usableEnd - usableStart >= ZEBRA_MIN_USABLE &&
+        (meta.sig ||
+          (road.kind === "major" &&
+            node.arms.some((a) => a.road.kind === "major") &&
+            hash2(node.point[0], node.point[1], 41) < ZEBRA_CHANCE))
+      ) {
+        const zCentre =
+          boundary + side * (Math.max(endBlock, JUNCTION_SETBACK + 0.8) + ZEBRA_LENGTH / 2 + 0.6);
+        const reach = emitZebraAt(zCentre, side, !lineKind);
+        if (reach > 0) {
+          endBlock = Math.max(endBlock, Math.abs(zCentre - boundary) + reach);
+        }
+      }
+
+      if (endBlock > 0) {
+        if (atStart) blocked.push([usableStart, Math.min(usableEnd, usableStart + endBlock)]);
+        else blocked.push([Math.max(usableStart, usableEnd - endBlock), usableEnd]);
+      }
+
+      if (arm?.inbound && node.degree >= 3) {
+        const exits = node.arms.map((a): Vec2 => [a.ux, a.uy]);
+        const [tx, ty] = tangentAt(edgeLine, lengths, boundary);
+        const travel: Vec2 = [-side * tx, -side * ty];
+        const clearance = Math.max(
+          endBlock,
+          edgeCrossings.some((cs) => Math.abs(cs - boundary) < 12)
+            ? zigzagClearance(Math.abs((edgeCrossings[0] ?? boundary) - boundary))
+            : 4,
+        );
+        const arrowS = boundary + side * (clearance + 10);
+        if (arrowS > usableStart + 4 && arrowS < usableEnd - 4) {
+          decals.push(...laneArrows(frame, boundary, clearance, side, turnsFor(travel, exits), alwaysClear));
+        }
+      }
+    }
+
+    for (const rawS of road.crossings ?? []) {
+      const localS = rawS - edge.sOffset;
+      if (localS < usableStart + 10 || localS > usableEnd - 10) continue;
+      if (edgeCrossings.some((existing) => Math.abs(existing - localS) < 16)) continue;
+      const reach = emitZebraAt(localS, 1, true);
+      if (reach > 0) {
+        blocked.push([localS - reach, localS + reach]);
+      }
+    }
+
+    for (const [from, to] of freeIntervals(total, blocked)) {
+      for (const strip of lineMarkings(road, edgeLine, lengths, from, to, [
+        from <= usableStart + 1,
+        to >= usableEnd - 1,
+      ])) {
+        paint(TIER.line, strip);
+      }
+      decals.push(...kerbDecals(frame, from, to, alwaysClear));
+    }
+  }
+
+  for (const node of layout.nodes) {
+    if (node.degree !== 4) continue;
+    const meta = nodeMeta.get(node.id)!;
+    if (!meta.sig) continue;
+    decals.push(
+      ...boxHatch(
+        node.point,
+        node.arms.map(({ road, ux, uy }) => ({ road, heading: [ux, uy] as Vec2 })),
+      ),
+    );
+  }
+
+  for (const road of roads) {
+    if (!road.bridge || !MARKED.has(road.kind)) continue;
+    const line = dedupe(road.points);
+    if (line.length < 2) continue;
+    const lengths = cumulativeLengths(line);
+    const total = lengths.at(-1)!;
+    if (total < DASH_LENGTH) continue;
+    for (const strip of lineMarkings(road, line, lengths, 0, total, [true, true])) {
+      paint(TIER.line, strip);
+    }
+  }
+
+  const resolved = resolveOverlaps(strips, decals, zones);
+  return { ...resolved, crossings };
 }

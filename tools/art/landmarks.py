@@ -447,24 +447,239 @@ def nelsons_column():
 
 
 def fountain():
-    stone, spray = mat("portland"), material("spray", "#E6F6FF", 0.3, emission="#CFEFFF", strength=0.4)
-    lathe("pedestal", [(1.7, 0), (1.7, 0.4), (1.1, 0.65), (0.85, 1.5), (1.2, 1.75), (0, 1.75)], stone, 8)
-    lathe("bowl", [(1.0, 1.6), (3.2, 2.3), (3.5, 2.55), (3.5, 2.85), (3.15, 2.85), (3.1, 2.55), (0, 2.55)], stone, 16)
-    lathe("pool", [(3.12, 2.5), (3.12, 2.72), (0, 2.72)], spray, 16)
-    lathe("stem", [(0.75, 2.6), (0.45, 3.2), (0.45, 3.9), (0.75, 4.2), (0, 4.2)], stone, 8)
-    lathe("bowl_top", [(0.5, 4.0), (1.8, 4.6), (1.95, 4.85), (1.7, 4.85), (1.65, 4.7), (0, 4.7)], stone, 12)
-    lathe("pool_top", [(1.67, 4.65), (1.67, 4.78), (0, 4.78)], spray, 12)
-    jet = [(1.85, 4.8), (2.45, 5.15), (2.85, 4.4), (3.0, 2.7)]
+    stone = mat("portland", roughness=0.78)
+    granite = mat("granite", roughness=0.85)
+    bronze = mat("bronze", roughness=0.45)
+    dark_bronze = mat("dark_bronze", roughness=0.5)
+    spray = material("spray", "#7AD8EE", 0.15, emission="#9EE8FA", strength=0.42)
+
+    def water_tube(tag, pts, r0, r1, mat_, segs=8):
+        bm = bmesh.new()
+        uv_layer = bm.loops.layers.uv.verify()
+        vecs = [Vector(p) for p in pts]
+        n_pts = len(vecs)
+        arcs = [0.0]
+        for i in range(1, n_pts):
+            arcs.append(arcs[-1] + (vecs[i] - vecs[i - 1]).length)
+
+        t0 = (vecs[1] - vecs[0]).normalized()
+        ref = Vector((0.0, 0.0, 1.0)) if abs(t0.z) < 0.92 else Vector((1.0, 0.0, 0.0))
+        u_axis = t0.cross(ref).normalized()
+        rings = []
+        for i, p in enumerate(vecs):
+            if i == 0:
+                t = (vecs[1] - vecs[0]).normalized()
+            elif i == n_pts - 1:
+                t = (vecs[-1] - vecs[-2]).normalized()
+            else:
+                t = (vecs[i + 1] - vecs[i - 1]).normalized()
+            u_ortho = u_axis - t * u_axis.dot(t)
+            if u_ortho.length > 1e-6:
+                u_axis = u_ortho.normalized()
+            v_axis = t.cross(u_axis).normalized()
+            r = r0 + (r1 - r0) * (i / max(1, n_pts - 1))
+            ring = []
+            for j in range(segs):
+                a = j * TAU / segs
+                ring.append(bm.verts.new(p + (u_axis * math.cos(a) + v_axis * math.sin(a)) * r))
+            rings.append(ring)
+
+        for i in range(n_pts - 1):
+            lo, hi = rings[i], rings[i + 1]
+            v0, v1 = arcs[i], arcs[i + 1]
+            for j in range(segs):
+                jn = (j + 1) % segs
+                u0, u1 = j / segs, (j + 1) / segs
+                f = bm.faces.new((lo[j], lo[jn], hi[jn], hi[j]))
+                f.smooth = True
+                for lp, uv in zip(f.loops, ((u0, v0), (u1, v0), (u1, v1), (u0, v1))):
+                    lp[uv_layer].uv = uv
+
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        obj = from_bmesh(tag, bm, mat_)
+        for poly in obj.data.polygons:
+            poly.use_smooth = True
+        return obj
+
+    def water_disc(tag, radius, z, mat_, segs=24, at=(0.0, 0.0), r_inner=0.0):
+        bm = bmesh.new()
+        uv_layer = bm.loops.layers.uv.verify()
+        cx, cy = at
+        if r_inner <= 0.0:
+            hub = bm.verts.new((cx, cy, z))
+            rim = [
+                bm.verts.new((cx + radius * math.cos(j * TAU / segs), cy + radius * math.sin(j * TAU / segs), z))
+                for j in range(segs)
+            ]
+            for j in range(segs):
+                jn = (j + 1) % segs
+                u0, u1 = j / segs, (j + 1) / segs
+                f = bm.faces.new((hub, rim[j], rim[jn]))
+                f.smooth = True
+                for lp, uv in zip(f.loops, (((u0 + u1) * 0.5, 0.0), (u0, radius), (u1, radius))):
+                    lp[uv_layer].uv = uv
+        else:
+            inner = [
+                bm.verts.new((cx + r_inner * math.cos(j * TAU / segs), cy + r_inner * math.sin(j * TAU / segs), z))
+                for j in range(segs)
+            ]
+            outer = [
+                bm.verts.new((cx + radius * math.cos(j * TAU / segs), cy + radius * math.sin(j * TAU / segs), z))
+                for j in range(segs)
+            ]
+            for j in range(segs):
+                jn = (j + 1) % segs
+                u0, u1 = j / segs, (j + 1) / segs
+                f = bm.faces.new((inner[j], outer[j], outer[jn], inner[jn]))
+                f.smooth = True
+                for lp, uv in zip(
+                    f.loops,
+                    ((u0, 0.0), (u0, radius - r_inner), (u1, radius - r_inner), (u1, 0.0)),
+                ):
+                    lp[uv_layer].uv = uv
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        obj = from_bmesh(tag, bm, mat_)
+        for poly in obj.data.polygons:
+            poly.use_smooth = True
+        return obj
+
+    def parabolic_pts(a, r0, z0, r1, z1, apex, steps=10):
+        c, s = math.cos(a), math.sin(a)
+        pts = []
+        for i in range(steps + 1):
+            t = i / steps
+            r = r0 + (r1 - r0) * t
+            z = z0 + (z1 - z0) * t + apex * 4 * t * (1 - t)
+            pts.append((r * c, r * s, z))
+        return pts
+
+    # Stepped octagonal granite plinth (base z = 0 sits at waterLevel; extends to -0.2 below surface)
+    lathe(
+        "plinth",
+        [
+            (2.85, -0.2),
+            (2.85, 0.5),
+            (2.35, 0.65),
+            (2.2, 0.95),
+            (1.45, 1.15),
+            (1.15, 1.55),
+            (1.35, 1.75),
+            (0, 1.75),
+        ],
+        granite,
+        8,
+        phase=math.pi / 8,
+    )
+
+    # Molded Portland stone main lower bowl
+    lathe(
+        "bowl",
+        [
+            (1.15, 1.65),
+            (1.95, 1.9),
+            (2.75, 2.25),
+            (3.05, 2.55),
+            (3.2, 2.75),
+            (3.2, 2.95),
+            (2.88, 2.95),
+            (2.8, 2.68),
+            (1.85, 2.55),
+            (0, 2.55),
+        ],
+        stone,
+        20,
+    )
+    water_disc("pool", 2.82, 2.80, spray, segs=24)
+
+    # Four visible bronze dolphin sculptures on projecting plinth corners spouting smooth outer arcs
+    for k in range(4):
+        a = k * TAU / 4 + math.pi / 4
+        c, s = math.cos(a), math.sin(a)
+        lathe(
+            f"fin_pedestal_{k}",
+            [(0.55, 0.3), (0.44, 0.95), (0, 0.95)],
+            dark_bronze,
+            6,
+            (c * 2.45, s * 2.45, 0),
+        )
+        tail = (c * 2.15, s * 2.15, 1.0)
+        crest = (c * 2.55, s * 2.55, 1.85)
+        head = (c * 3.05, s * 3.05, 1.48)
+        snout = (c * 3.35, s * 3.35, 1.68)
+        beam(f"dolphin_back_{k}", tail, crest, (0.44, 0.36), bronze, up=(c, s, 0))
+        beam(f"dolphin_neck_{k}", crest, head, (0.38, 0.3), bronze, up=(c, s, 0))
+        beam(f"dolphin_snout_{k}", head, snout, (0.24, 0.2), dark_bronze, up=(c, s, 0))
+        beam(
+            f"dolphin_fin_{k}",
+            (c * 2.1, s * 2.1, 1.05),
+            (c * 1.75, s * 1.75, 1.65),
+            (0.42, 0.14),
+            dark_bronze,
+            up=(c, s, 0),
+        )
+        water_tube(f"dolphin_jet_{k}", parabolic_pts(a, 3.35, 1.68, 4.75, 0.28, 0.72, steps=10), 0.07, 0.12, spray, segs=8)
+        water_disc(f"dolphin_splash_{k}", 0.42, 0.30, spray, segs=12, at=(c * 4.75, s * 4.75), r_inner=0.10)
+
+    # Fluted central stone column + bronze collar supporting upper bowl
+    lathe(
+        "stem",
+        [
+            (0.85, 2.75),
+            (0.56, 3.3),
+            (0.48, 4.1),
+            (0.82, 4.45),
+            (0, 4.45),
+        ],
+        stone,
+        12,
+        notch=0.88,
+    )
+    lathe("stem_collar", [(0.72, 3.62), (0.84, 3.8), (0.72, 3.98)], bronze, 12)
+
+    # Scalloped upper Portland stone bowl & pool
+    lathe(
+        "bowl_top",
+        [
+            (0.54, 4.32),
+            (1.3, 4.65),
+            (1.78, 4.92),
+            (1.92, 5.15),
+            (1.66, 5.15),
+            (1.58, 4.95),
+            (0, 4.95),
+        ],
+        stone,
+        16,
+        notch=0.92,
+    )
+    water_disc("pool_top", 1.60, 5.06, spray, segs=20)
+
+    # Sculpted bronze finial nozzle
+    lathe(
+        "finial",
+        [(0.44, 4.98), (0.3, 5.45), (0.48, 5.78), (0.24, 6.08), (0, 6.08)],
+        dark_bronze,
+        8,
+    )
+
+    # 12 slender parabolic cascades pouring from upper bowl -> lower pool
+    for k in range(12):
+        a = k * TAU / 12 + math.pi / 12
+        water_tube(f"upper_jet_{k}", parabolic_pts(a, 1.75, 5.05, 2.48, 2.76, 0.55, steps=10), 0.06, 0.10, spray, segs=8)
+    water_disc("upper_splash_ring", 2.65, 2.82, spray, segs=24, r_inner=2.25)
+
+    # 12 slender overflow cascades falling gracefully from lower bowl rim
+    for k in range(12):
+        a = k * TAU / 12
+        water_tube(f"lower_jet_{k}", parabolic_pts(a, 3.05, 2.9, 3.9, 0.28, 0.45, steps=10), 0.055, 0.095, spray, segs=8)
+
+    # Smooth tapered central rising water plume & 8 delicate parabolic crown arcs
+    plume_pts = [(0.0, 0.0, 5.95 + (8.25 - 5.95) * (i / 8)) for i in range(9)]
+    water_tube("plume", plume_pts, 0.28, 0.14, spray, segs=12)
     for k in range(8):
         a = k * TAU / 8 + math.pi / 8
-        c, s = math.cos(a), math.sin(a)
-        for (r0, z0), (r1, z1) in zip(jet, jet[1:]):
-            beam("jet", (r0 * c, r0 * s, z0), (r1 * c, r1 * s, z1), (0.32, 0.32), spray, up=(c, s, 0))
-    sphere("plume_base", 0.55, (0, 0, 5.2), spray, subdivisions=1, squash=1.3)
-    lathe("plume", [(0.4, 4.9), (0.28, 6.0), (0, 7.0)], spray, 6)
-    for k in range(6):
-        a = k * TAU / 6 + math.pi / 6
-        beam("arc", (0.25 * math.cos(a), 0.25 * math.sin(a), 6.2), (1.35 * math.cos(a), 1.35 * math.sin(a), 4.8), (0.28, 0.28), spray)
+        water_tube(f"crown_jet_{k}", parabolic_pts(a, 0.14, 6.12, 1.25, 5.02, 1.28, steps=10), 0.06, 0.11, spray, segs=8)
+    water_disc("top_splash_ring", 1.42, 5.08, spray, segs=20, r_inner=1.05)
 
 
 def abbey_west_front():
@@ -720,7 +935,7 @@ MODELS = [
     (elizabeth_tower, (165, 70, 48)),
     (london_eye, (230, 70, 64)),
     (nelsons_column, (95, 35, 24)),
-    (fountain, (15, 7, 3.5)),
+    (fountain, (19, 8.5, 4.2)),
     (abbey_west_front, (125, 50, 32)),
     (gallery_portico, (80, 30, 12)),
     (st_martin_steeple, (100, 40, 26)),
@@ -765,12 +980,16 @@ def contact_sheet(paths, out):
 def main():
     args = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     shots = args[args.index("--turntables") + 1] if "--turntables" in args else None
+    only = set(args[args.index("--only") + 1].split(",")) if "--only" in args else None
     for build, (distance, height, target) in MODELS:
         name = build.__name__
+        if only is not None and name not in only:
+            continue
         reset()
         build()
         finish(name)
         export(name)
+        print(f"[landmarks] {name}: {triangles()} tris")
         if name == "london_eye":
             pod = triangles([bpy.data.objects["eye_capsule"]])
             print(f"[landmarks] london_eye with 32 capsules: {triangles() + 31 * pod} tris")
