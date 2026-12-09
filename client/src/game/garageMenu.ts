@@ -4,12 +4,14 @@ import {
   CARS,
   COSMETIC_IDS,
   COSMETICS,
+  EMPTY_PROGRESS,
   TUNING_PART_IDS,
   TUNING_PARTS,
   TUNING_SLOTS,
   fitsCar,
   isCar,
   tunedSpec,
+  unlockStatus,
   type CabBody,
   type CarId,
   type CosmeticId,
@@ -51,7 +53,7 @@ export const HOME_ENTRIES = [
 ] as const;
 export type HomeEntry = (typeof HOME_ENTRIES)[number];
 
-export const CATEGORIES = ["tuning", "paint", "decals", "bodyKit", "extras"] as const;
+export const CATEGORIES = ["bodyKit", "wheels", "paint", "decals", "extras", "tuning"] as const;
 export type Category = (typeof CATEGORIES)[number];
 
 export type PanelEntry = "challenges" | "passport" | "leaderboard";
@@ -97,6 +99,7 @@ export type ShopRequest =
 export type MenuAction =
   | ShopRequest
   | { verb: "short"; item: ShopItemId }
+  | { verb: "locked"; item: ShopItemId }
   | { verb: "enter" }
   | { verb: "choose"; car: CarId }
   | { verb: "none" };
@@ -164,6 +167,9 @@ const SWATCH_KINDS: ReadonlySet<CosmeticKind> = new Set([
   "lightTint",
   "roofSign",
   "trail",
+  "underglow",
+  "rimPaint",
+  "caliper",
 ]);
 
 const KIND_FOCUS: Record<CosmeticKind, GarageFocus> = {
@@ -172,7 +178,7 @@ const KIND_FOCUS: Record<CosmeticKind, GarageFocus> = {
   trail: "whole",
   horn: "whole",
   frontBumper: "front",
-  hood: "front",
+  hood: "hood",
   lightTint: "front",
   rearBumper: "rear",
   spoiler: "rear",
@@ -183,9 +189,14 @@ const KIND_FOCUS: Record<CosmeticKind, GarageFocus> = {
   decalBand: "side",
   decalStripe: "side",
   decalGraphic: "side",
+  decalWrap: "side",
   rims: "wheel",
   tyres: "wheel",
+  rimPaint: "wheel",
+  caliper: "wheel",
   roofSign: "roof",
+  roofScoop: "roof",
+  underglow: "underglow",
 };
 
 const START_ENTRIES: Partial<Record<HomeEntry, LandingChoice>> = {
@@ -274,14 +285,24 @@ function tilesFor(context: MenuContext, chip: Chip | undefined): Tile[] {
 }
 
 function cabTiles({ picker, shop }: MenuContext): Tile[] {
+  const ownedSet = new Set(shop.owned);
+  const progress = shop.progress ?? EMPTY_PROGRESS;
   return picker.options.map(({ car, owned, price }) => {
-    const short = !owned && shop.balance < price;
+    const unlock = unlockStatus(car, progress, ownedSet);
+    const short = !owned && unlock.unlocked && shop.balance < price;
     return {
       item: car,
       view: {
-        action: owned ? "equip" : short ? "short" : "buy",
-        status: owned ? "Owned" : short ? shortStatus(price, shop.balance) : "",
+        action: owned ? "equip" : !unlock.unlocked ? "locked" : short ? "short" : "buy",
+        status: owned
+          ? "Owned"
+          : !unlock.unlocked
+            ? unlock.badge
+            : short
+              ? shortStatus(price, shop.balance)
+              : "",
         price: owned ? "" : formatCoins(price),
+        unlock,
       },
       equipped: car === picker.driving,
       swatch: CARS[car].color,
@@ -296,13 +317,13 @@ function equippedTile(tiles: Tile[]): number {
   );
 }
 
-export function enterCategory(context: MenuContext, category: Category = "tuning"): MenuState {
+export function enterCategory(context: MenuContext, category: Category = "bodyKit"): MenuState {
   const tiles = tilesFor(context, chipsFor(context, category)[0]);
   return { level: "rail", entry: "customise", category, chip: 0, tile: equippedTile(tiles) };
 }
 
 export function homeState(entry: HomeEntry = "drive"): MenuState {
-  return { level: "home", entry, category: "tuning", chip: 0, tile: 0 };
+  return { level: "home", entry, category: "bodyKit", chip: 0, tile: 0 };
 }
 
 function chipFocus(chip: Chip | undefined): GarageFocus {
@@ -347,6 +368,7 @@ function cabAction(tile: Tile | undefined): MenuAction {
   if (!tile?.item || !isCar(tile.item) || tile.equipped) return { verb: "none" };
   const { action } = tile.view!;
   if (action === "equip") return { verb: "choose", car: tile.item };
+  if (action === "locked") return { verb: "locked", item: tile.item };
   return { verb: action === "buy" ? "buy" : "short", item: tile.item };
 }
 
@@ -597,7 +619,7 @@ function acted(view: MenuView, state: MenuState): Step | undefined {
     return undefined;
   }
   if (view.level !== "strip" && view.level !== "cabs") return undefined;
-  if (action.verb === "short") return { ...empty, cues: ["fail"] };
+  if (action.verb === "short" || action.verb === "locked") return { ...empty, cues: ["fail"] };
   if (action.verb === "choose") {
     return { ...empty, action: { kind: "show", car: action.car, select: true }, cues: ["click"] };
   }

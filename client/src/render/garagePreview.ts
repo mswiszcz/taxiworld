@@ -14,12 +14,18 @@ import { loadGarageSet } from "./garageSet.ts";
 import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
 import { PARKED, buildCar, type CarRig } from "./models/car.ts";
 import { loadModelFile } from "./models/library.ts";
+import { loadVinylAtlas, onVinylAtlasLoaded } from "./models/livery.ts";
 import { PersonaFigure } from "./persona/figure.ts";
 import type { PersonaKit } from "./persona/kit.ts";
 import { deviceTraits, selectQuality } from "./quality.ts";
 import { ShowroomCamera } from "./showroomCamera.ts";
 import { EXPOSURE } from "./toneCurve.ts";
-import { ENVIRONMENT_STRENGTH, ShowroomRoom, loadGaragePack } from "./showroomRoom.ts";
+import {
+  ENVIRONMENT_STRENGTH,
+  ShowroomRoom,
+  loadGaragePack,
+  loadGaragePosters,
+} from "./showroomRoom.ts";
 import {
   FIGURE_FACING,
   FULL_VIEW,
@@ -71,6 +77,8 @@ export class GaragePreview {
   private safe: SafeArea = FULL_VIEW;
   private lensSafe: SafeArea = FULL_VIEW;
   private built: CarId | undefined;
+  private wheelSpin = false;
+  private readonly offAtlas: () => void;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -90,7 +98,12 @@ export class GaragePreview {
       loadGaragePack(quality),
       loadGarageSet(quality),
       shadows,
+      loadGaragePosters(quality),
     );
+    this.offAtlas = onVinylAtlasLoaded(() => {
+      if (!this.disposed && this.look.decalWrap) this.rebuild();
+    });
+    loadVinylAtlas();
     this.scene.add(this.room.root, this.podium);
     this.scene.environment = this.room.environment;
     this.scene.environmentIntensity = ENVIRONMENT_STRENGTH;
@@ -138,6 +151,15 @@ export class GaragePreview {
     this.rebuild();
   }
 
+  setWheelSpin(on: boolean): void {
+    this.wheelSpin = on;
+  }
+
+  resetCamera(): void {
+    this.director?.nudge();
+    this.frameShot(this.calm.matches);
+  }
+
   focus(focus: GarageFocus): void {
     if (focus === this.shotFocus) return this.director?.nudge();
     this.shotFocus = focus;
@@ -156,6 +178,7 @@ export class GaragePreview {
 
   dispose(): void {
     this.disposed = true;
+    this.offAtlas();
     this.canvas.style.touchAction = "";
     this.canvas.removeEventListener("pointerdown", this.grab);
     this.canvas.removeEventListener("pointermove", this.orbit);
@@ -339,6 +362,7 @@ export class GaragePreview {
       if (this.figure) this.figure.root.visible = this.figureShown();
     }
     if (this.rig) {
+      this.rig.update(dt, this.wheelSpin ? { ...PARKED, forward: 9 } : PARKED);
       this.figure?.update(dt);
       this.halos.begin();
       this.halos.push(this.rig.root.matrixWorld, this.lamps);

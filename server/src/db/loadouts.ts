@@ -24,6 +24,7 @@ import {
 import type { Pool } from "pg";
 import type { AccountLoadout, LoadoutSource } from "../game/progress.ts";
 import { inTransaction, lockOwner, type Queryable } from "./transaction.ts";
+import { ProgressionRepository } from "./progression.ts";
 import { WalletRepository } from "./wallet.ts";
 
 export type BuyResult = "bought" | "owned" | "poor";
@@ -56,27 +57,31 @@ function perCar<T>(): Record<CarId, T> {
 
 export class LoadoutRepository implements LoadoutSource {
   private readonly wallet: WalletRepository;
+  private readonly progression: ProgressionRepository;
 
   constructor(private readonly pool: Pool) {
     this.wallet = new WalletRepository(pool);
+    this.progression = new ProgressionRepository(pool);
   }
 
   async load(ownerId: string, car: CarId): Promise<AccountLoadout> {
-    const [owned, tuning, cosmetics, parts, plate] = await Promise.all([
+    const [owned, tuning, cosmetics, parts, plate, progress] = await Promise.all([
       this.owned(ownerId),
       this.tuning(ownerId),
       this.cosmetics(ownerId),
       this.parts(ownerId),
       this.plate(ownerId),
+      this.progression.load(ownerId),
     ]);
     return {
       loadout: { tuning: tuning[car], cosmetics: { ...cosmetics, ...parts[car] }, plate },
       owned: new Set(owned),
+      rep: progress.rep,
     };
   }
 
   async state(ownerId: string): Promise<ShopState> {
-    const [balance, owned, tuning, cosmetics, parts, plate, persona] = await Promise.all([
+    const [balance, owned, tuning, cosmetics, parts, plate, persona, progress] = await Promise.all([
       this.wallet.balance(ownerId),
       this.owned(ownerId),
       this.tuning(ownerId),
@@ -84,8 +89,9 @@ export class LoadoutRepository implements LoadoutSource {
       this.parts(ownerId),
       this.plate(ownerId),
       this.persona(ownerId),
+      this.progression.load(ownerId),
     ]);
-    return { balance, owned, tuning, cosmetics, parts, plate: plate ?? null, persona };
+    return { balance, owned, tuning, cosmetics, parts, plate: plate ?? null, persona, progress };
   }
 
   async owned(ownerId: string): Promise<ShopItemId[]> {

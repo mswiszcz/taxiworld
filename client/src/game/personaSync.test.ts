@@ -1,4 +1,10 @@
-import { defaultPersona, encodePersona, type Persona, type ShopState } from "@taxiworld/shared";
+import {
+  defaultPersona,
+  encodePersona,
+  EMPTY_PROGRESS,
+  type Persona,
+  type ShopState,
+} from "@taxiworld/shared";
 import { describe, expect, it, vi } from "vitest";
 import { PersonaSession, PersonaSync, type PersonaSyncOptions } from "./personaSync.ts";
 
@@ -39,6 +45,7 @@ function shopWith(persona: string | null): ShopState {
     },
     plate: null,
     persona,
+    progress: EMPTY_PROGRESS,
   };
 }
 

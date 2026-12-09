@@ -613,6 +613,9 @@ export type GameEvent =
       firstShiftBonus?: number;
       coinBoostBonus?: number;
       testDrive?: boolean;
+      repEarned?: number;
+      tierBefore?: number;
+      tierAfter?: number;
     }
   | { kind: "propBroken"; net: number; prop: number }
   | { kind: "propRestored"; prop: number }

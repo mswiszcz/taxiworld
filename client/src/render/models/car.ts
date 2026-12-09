@@ -4,6 +4,7 @@ import {
   BufferGeometry,
   CanvasTexture,
   CircleGeometry,
+  Color,
   DoubleSide,
   Group,
   InstancedMesh,
@@ -11,6 +12,8 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  PlaneGeometry,
+  AdditiveBlending,
   SRGBColorSpace,
   Vector3,
   type Material,
@@ -74,7 +77,10 @@ const PLATES: Record<CarId, string> = {
   limo: "TXW-10",
   pickup: "TXW-11",
 };
-const RIM_SCALES = [1, 1.15, 0.86] as const;
+const RIM_SCALES = [1, 1.15, 0.86, 1.12] as const;
+const SLAMMED_TYRES = 3;
+const SLAMMED_DROP = -0.055;
+const SLAMMED_CAMBER = 0.085;
 const GLASS_OPACITY = 0.5;
 const TINTED_OPACITY = 0.72;
 const WHEELS = [
@@ -86,12 +92,20 @@ const WHEELS = [
 const RUNNING_GEAR = /^(wheel|steer)_/;
 const RIM_MATERIALS = new Set(["rim", "chrome"]);
 
-const FINISHES: Record<PaintFinish, { roughness: number; metalness: number; sheen: number }> = {
-  gloss: { roughness: 0.37, metalness: 0.12, sheen: 0 },
-  metallic: { roughness: 0.3, metalness: 0.55, sheen: 0 },
-  pearl: { roughness: 0.24, metalness: 0.3, sheen: 0.08 },
-  matte: { roughness: 0.85, metalness: 0, sheen: 0 },
+const FINISHES: Record<
+  PaintFinish,
+  { roughness: number; metalness: number; sheen: number; env: number }
+> = {
+  gloss: { roughness: 0.37, metalness: 0.12, sheen: 0, env: REFLECTION.paint },
+  metallic: { roughness: 0.3, metalness: 0.55, sheen: 0, env: REFLECTION.paint },
+  pearl: { roughness: 0.24, metalness: 0.3, sheen: 0.08, env: REFLECTION.paint },
+  matte: { roughness: 0.85, metalness: 0, sheen: 0, env: REFLECTION.paint },
+  chrome: { roughness: 0.1, metalness: 0.96, sheen: 0, env: 2.0 },
+  carbon: { roughness: 0.3, metalness: 0.32, sheen: 0.04, env: REFLECTION.paint },
+  chameleon: { roughness: 0.16, metalness: 0.72, sheen: 0.12, env: 1.5 },
 };
+const UNDERGLOW_DEFAULT = "#00f0ff";
+const SPECTRUM_RATE = 0.22;
 const GOLD_PAINT = reflectSky(paint("#d9a930", 0.25, 0.85), REFLECTION.paint);
 const CHROME = reflectSky(paint("#e3e7ec", 0.2, 0.9), REFLECTION.chrome);
 const ROYAL_TRIM = new MeshStandardMaterial({
@@ -299,20 +313,94 @@ function trimMaterial(tier: CabTier): Material | undefined {
   return tier === "plain" ? undefined : CHROME;
 }
 
+function applyChameleonShader(material: MeshStandardMaterial): void {
+  material.customProgramCacheKey = () => "chameleon_v1";
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <dithering_fragment>",
+      `
+      float fresnel = pow(1.0 - clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0), 2.1);
+      vec3 shift = mix(vec3(0.08, 0.92, 0.88), vec3(0.95, 0.22, 0.85), clamp(normal.y * 0.5 + 0.5, 0.0, 1.0));
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * 0.48 + shift * 0.78, fresnel * 0.72);
+      #include <dithering_fragment>
+      `,
+    );
+  };
+}
+
+let cachedGlowTexture: Texture | undefined;
+
+function underglowTexture(): Texture {
+  if (cachedGlowTexture) return cachedGlowTexture;
+  const texture = canvasTexture(128, (context) => {
+    const grad = context.createRadialGradient(64, 64, 14, 64, 64, 62);
+    grad.addColorStop(0, "rgba(255,255,255,0.95)");
+    grad.addColorStop(0.42, "rgba(255,255,255,0.72)");
+    grad.addColorStop(0.76, "rgba(255,255,255,0.22)");
+    grad.addColorStop(1, "rgba(255,255,255,0)");
+    context.fillStyle = grad;
+    context.fillRect(0, 0, 128, 128);
+  });
+  texture.colorSpace = SRGBColorSpace;
+  cachedGlowTexture = texture;
+  return texture;
+}
+
+const rimPaints = new Map<string, MeshStandardMaterial>();
+const caliperPaints = new Map<string, MeshStandardMaterial>();
+
+function rimPaintMaterial(hex: string): MeshStandardMaterial {
+  return memo(rimPaints, hex, () => {
+    const isChrome = hex.toLowerCase() === "#dce4ee";
+    return withVertexAo(
+      reflectSky(paint(hex, isChrome ? 0.14 : 0.26, isChrome ? 0.94 : 0.75), REFLECTION.chrome),
+    );
+  });
+}
+
+function caliperMaterial(hex: string): MeshStandardMaterial {
+  return memo(caliperPaints, hex, () =>
+    withVertexAo(
+      new MeshStandardMaterial({
+        name: `caliper_${hex}`,
+        color: hex,
+        emissive: new Color(hex),
+        emissiveIntensity: 0.14,
+        roughness: 0.32,
+        metalness: 0.42,
+        flatShading: true,
+      }),
+    ),
+  );
+}
+
 function bodyPaint(carId: CarId, tier: CabTier, look: CabLook): MeshStandardMaterial {
   if (tier === "gold" || tier === "royal") return GOLD_PAINT;
-  const { roughness, metalness } = FINISHES[look.finish];
-  return reflectSky(paint(look.paint ?? CARS[carId].color, roughness, metalness), REFLECTION.paint);
+  const finish = FINISHES[look.finish];
+  const base = reflectSky(
+    paint(look.paint ?? CARS[carId].color, finish.roughness, finish.metalness),
+    finish.env,
+  );
+  if (look.finish === "chameleon") {
+    const cloned = withVertexAo(reflectSky(base.clone(), finish.env));
+    applyChameleonShader(cloned);
+    return cloned;
+  }
+  return base;
 }
 
 function liveryPaint(carId: CarId, tier: CabTier, look: CabLook): MeshStandardMaterial {
   const base = bodyPaint(carId, tier, look);
   const finish = FINISHES[look.finish];
-  const material = reflectSky(base.clone(), REFLECTION.paint);
+  const material = reflectSky(base.clone(), finish.env);
   material.name = "paint_livery";
-  material.map = liveryTexture(`#${base.color.getHexString()}`, look.decals);
+  material.map = liveryTexture(`#${base.color.getHexString()}`, look.decals, {
+    carbon: look.finish === "carbon",
+    wrap: look.decalWrap,
+  });
   material.color.set("#ffffff");
   material.emissive.copy(base.color).multiplyScalar(finish.sheen);
+  if (look.finish === "chameleon") applyChameleonShader(material);
   return material;
 }
 
@@ -541,6 +629,8 @@ export function buildCar(
     if (name === "light_reverse") return reverse;
     if (name === "light_head") return headlight(look.lightTint);
     if (name === "glass") return glassMaterial(look.windowTint);
+    if (name === "rim" && look.rimPaint) return rimPaintMaterial(look.rimPaint);
+    if (name === "caliper" && look.caliper) return caliperMaterial(look.caliper);
     if (name === "chrome" && material instanceof MeshStandardMaterial) {
       return reflectSky(material, REFLECTION.chrome);
     }
@@ -581,7 +671,36 @@ export function buildCar(
   const axles = axlesFrom(
     wheels.flatMap(({ spin }) => (spin ? [spin.getWorldPosition(new Vector3())] : [])),
   );
+  const slammed = look.parts.tyres === SLAMMED_TYRES;
+  if (slammed) {
+    for (const { spin } of wheels) {
+      if (!spin) continue;
+      spin.rotation.x =
+        spin.getWorldPosition(new Vector3()).z >= 0 ? -SLAMMED_CAMBER : SLAMMED_CAMBER;
+    }
+  }
+  const stanceDrop = slammed ? SLAMMED_DROP : 0;
   const chassis = onChassis(model);
+  chassis.position.y = BODY_PIVOT + stanceDrop;
+  let underglowMat: MeshBasicMaterial | undefined;
+  const spectrumUnderglow = look.underglow === "spectrum";
+  if (use === "live" && look.underglow && typeof document !== "undefined") {
+    const glowGeometry = new PlaneGeometry(halfLength * 2.15, halfWidth * 2.25);
+    glowGeometry.rotateX(-Math.PI / 2);
+    underglowMat = new MeshBasicMaterial({
+      map: underglowTexture(),
+      color: spectrumUnderglow ? UNDERGLOW_DEFAULT : look.underglow,
+      transparent: true,
+      opacity: 0.85,
+      blending: AdditiveBlending,
+      depthWrite: false,
+    });
+    const glowMesh = new Mesh(glowGeometry, underglowMat);
+    glowMesh.name = "underglow";
+    glowMesh.position.y = 0.025;
+    model.add(glowMesh);
+    owned.push(glowGeometry, underglowMat);
+  }
   root.updateMatrixWorld(true);
   const seatMatrices = riderSeats.map((riderSeat) => riderSeat.matrixWorld.clone());
   const driverSeat = seat?.matrixWorld.clone();
@@ -591,6 +710,7 @@ export function buildCar(
   const tilt = new TiltFollower();
   const discs = typeof document === "undefined" ? [] : buildDiscs();
   let doorTime = DOOR_SECONDS;
+  let glowTime = 0;
   let steerShown = 0;
 
   function buildDiscs() {
@@ -666,8 +786,13 @@ export function buildCar(
       model.rotation.set(ground.roll, 0, ground.pitch);
       const pose = suspension.update(frame, dt);
       chassis.rotation.set(pose.roll, 0, pose.pitch);
-      chassis.position.y = BODY_PIVOT + pose.heave;
+      chassis.position.y = BODY_PIVOT + stanceDrop + pose.heave;
       chassis.scale.set(1 + pose.squash * 0.5, 1 - pose.squash, 1 + pose.squash * 0.5);
+
+      if (underglowMat && spectrumUnderglow) {
+        glowTime += dt;
+        underglowMat.color.setHSL((glowTime * SPECTRUM_RATE) % 1, 0.95, 0.56);
+      }
 
       brake.emissiveIntensity = frame.braking ? BRAKE_GLOW : BRAKE_IDLE;
       reverse.emissiveIntensity = frame.reversing ? REVERSE_GLOW : 0;

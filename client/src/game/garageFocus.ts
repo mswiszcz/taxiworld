@@ -15,6 +15,8 @@ export const GARAGE_FOCI = [
   "wheel",
   "roof",
   "plate",
+  "underglow",
+  "hood",
   ...PERSONA_FOCI,
 ] as const;
 export type GarageFocus = (typeof GARAGE_FOCI)[number];

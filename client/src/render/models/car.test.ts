@@ -525,6 +525,42 @@ describe("kit on a non-Hackney cab", () => {
     });
   });
 
+  describe("with universal body-kit parts on a non-cabbie car", () => {
+    it("fits front bumper, roof scoop and mesh rims on the roadster", async () => {
+      const names = await built(
+        "roadster",
+        fitted({ frontBumper: 2, roofScoop: 1, rims: 5, exhaust: 3 }),
+      );
+      expect(names).toContain("rims_5_fl");
+      expect(names).not.toContain("frontBumper_0");
+    });
+
+    it("applies slammed stance drop, negative wheel camber, rim paint and caliper tint", async () => {
+      vi.mocked(modelNode).mockReturnValueOnce(await carModel("roadster"));
+      const rig = buildCar("roadster", undefined, "plain", {
+        ...fitted({ tyres: 3 }),
+        rimPaint: "#ffd23f",
+        caliper: "#22d3ee",
+        finish: "chameleon",
+      });
+      const wheel = rig.root.getObjectByName("wheel_fl")!;
+      expect(Math.abs(wheel.rotation.x)).toBeGreaterThan(0.05);
+      const chassis = rig.root.getObjectByName("chassis")!;
+      expect(chassis.position.y).toBeLessThan(0.55);
+
+      const materials: MeshStandardMaterial[] = [];
+      rig.root.traverse((obj) => {
+        if (obj instanceof Mesh && obj.material instanceof MeshStandardMaterial) {
+          materials.push(obj.material);
+        }
+      });
+      expect(materials.some((m) => m.name.startsWith("caliper_"))).toBe(true);
+      expect(materials.some((m) => m.color.getHexString() === "ffd23f")).toBe(true);
+      expect(materials.some((m) => m.customProgramCacheKey?.() === "chameleon_v1")).toBe(true);
+      rig.dispose();
+    });
+  });
+
   describe("with the tuk-tuk", () => {
     it("keeps three rims", async () => {
       const rims = (await built("tuktuk", fitted({ rims: 2 }))).filter((n) => /^rims/.test(n));

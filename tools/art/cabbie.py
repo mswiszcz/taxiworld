@@ -9,13 +9,27 @@ import bmesh  # noqa: E402
 import bpy  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
-from contract import PART_NODE, art_check, publish, staging  # noqa: E402
+from car_parts import (  # noqa: E402
+    CarMetrics,
+    build_wheels_and_rims,
+    ensure_kit_materials,
+    exhaust_anchors,
+    exhausts as kit_exhausts,
+    front_bumpers as kit_front_bumpers,
+    hoods as kit_hoods,
+    mirrors as kit_mirrors,
+    rear_bumpers as kit_rear_bumpers,
+    roof_scoops as kit_roof_scoops,
+    skirts as kit_skirts,
+    spoilers as kit_spoilers,
+    unwrap_car,
+)
+from contract import art_check, publish, staging  # noqa: E402
 from common import (  # noqa: E402
     Builder,
     arc,
     bake_kit_ao,
     beam,
-    big_wing,
     box,
     chamfer,
     clear_materials,
@@ -33,10 +47,8 @@ from common import (  # noqa: E402
     quad,
     rect,
     reset_scene,
-    tyre,
     well,
     wheel_arch,
-    wire_rim,
     wraparound_tail,
 )
 
@@ -88,6 +100,8 @@ def materials():
         "sign": material("sign_#FFD23F", "#FFD23F", 0.4, emission="#FFD23F", strength=0.6),
         "sign_text": material("sign_text", "#1B1B1F", 0.6),
         "plate": material("plate", "#F4F1E6", 0.5),
+        "rotor": material("rotor", "#8B929B", 0.35, 0.75),
+        "caliper": material("caliper", "#D62828", 0.35, 0.35),
     }
 
 
@@ -250,137 +264,53 @@ def tail(body, mats):
     body.add(cylinder(0.025, 0.03, 6, (rear - 0.005, 0, 1.06), axis="X"), mats["chrome"])
 
 
-def plates(builder, x, mats):
-    plate_w, plate_h = PLATE
-    plate = rect(-plate_w / 2, -plate_h / 2, plate_w / 2, plate_h / 2)
-    right = (0, 1, 0) if x > 0 else (0, -1, 0)
-    builder.add(decal((x, 0, PLATE_Z), right, (0, 0, 1), plate), mats["plate"])
-
-
-def front_bumpers(root, mats):
-    front = HALF_LENGTH
-    stock = Builder()
-    stock.add(box((0.12, HALF_WIDTH * 2 + 0.02, 0.3), (front + 0.02, 0, 0.56), bevel=0.05), mats["paint"])
-    stock.add(box((0.14, HALF_WIDTH * 2 - 0.1, 0.12), (front, 0, 0.36), bevel=0.03), mats["trim"])
-    plates(stock, front + 0.085, mats)
-    stock.object("frontBumper_0", root)
-    sport = Builder()
-    sport.add(box((0.18, HALF_WIDTH * 2 + 0.04, 0.34), (front + 0.04, 0, 0.55), bevel=0.06), mats["paint"])
-    sport.add(box((0.34, HALF_WIDTH * 2 + 0.06, 0.03), (front + 0.06, 0, 0.36), bevel=0.01), mats["trim"])
-    for side in (1, -1):
-        sport.add(box((0.04, 0.34, 0.12), (front + 0.12, side * 0.58, 0.5), bevel=0.02), mats["trim"])
-    plates(sport, front + 0.135, mats)
-    sport.object("frontBumper_1", root)
-
-
-def rear_bumpers(root, mats):
-    rear = -HALF_LENGTH
-    stock = Builder()
-    stock.add(box((0.12, HALF_WIDTH * 2 + 0.02, 0.3), (rear - 0.02, 0, 0.56), bevel=0.05), mats["paint"])
-    stock.add(box((0.14, HALF_WIDTH * 2 - 0.1, 0.12), (rear, 0, 0.36), bevel=0.03), mats["trim"])
-    plates(stock, rear - 0.085, mats)
-    stock.object("rearBumper_0", root)
-    diffuser = Builder()
-    diffuser.add(box((0.14, HALF_WIDTH * 2 + 0.02, 0.28), (rear - 0.03, 0, 0.58), bevel=0.05), mats["paint"])
-    diffuser.add(box((0.3, HALF_WIDTH * 2 - 0.2, 0.05), (rear - 0.02, 0, 0.36), bevel=0.01), mats["trim"])
-    for y in (-0.45, -0.15, 0.15, 0.45):
-        diffuser.add(box((0.28, 0.025, 0.12), (rear - 0.03, y, 0.42)), mats["trim"])
-    plates(diffuser, rear - 0.105, mats)
-    diffuser.object("rearBumper_1", root)
-
-
-def exhausts(root, mats):
-    rear = -HALF_LENGTH
-    twin = Builder()
-    for side in (1, -1):
-        twin.add(cylinder(0.05, 0.16, 8, (rear - 0.1, side * 0.5, 0.33), axis="X"), mats["chrome"])
-        twin.add(cylinder(0.035, 0.17, 8, (rear - 0.1, side * 0.5, 0.33), axis="X"), mats["tyre"])
-    twin.object("exhaust_0", root)
-    oval = Builder()
-    tip = cylinder(0.075, 0.2, 10, (0, 0, 0), axis="X")
-    bmesh.ops.scale(tip, vec=(1, 1.45, 1), verts=tip.verts)
-    oval.add(place(tip, (rear - 0.12, -0.5, 0.33)), mats["chrome"])
-    core = cylinder(0.055, 0.21, 10, (0, 0, 0), axis="X")
-    bmesh.ops.scale(core, vec=(1, 1.45, 1), verts=core.verts)
-    oval.add(place(core, (rear - 0.12, -0.5, 0.33)), mats["tyre"])
-    oval.object("exhaust_1", root)
-
-
-def anchor_points():
-    pipe = (-HALF_LENGTH - 0.2, 0.5, 0.33)
-    lamp = (-HALF_LENGTH - 0.035, 0.66, 0.94)
-    return {
-        "exhaust_0_l": pipe,
-        "exhaust_0_r": (pipe[0], -pipe[1], pipe[2]),
-        "exhaust_1_l": (pipe[0], -pipe[1], pipe[2]),
-        "exhaust_1_r": (pipe[0], -pipe[1], pipe[2]),
-        "tail_l": lamp,
-        "tail_r": (lamp[0], -lamp[1], lamp[2]),
-        "wheel_rl": (REAR_AXLE, TRACK, 0),
-        "wheel_rr": (REAR_AXLE, -TRACK, 0),
-    }
-
-
-def skirts(root, mats):
-    length = FRONT_AXLE - ARCH - (REAR_AXLE + ARCH) - 0.04
-    centre = (FRONT_AXLE - ARCH + REAR_AXLE + ARCH) / 2
-    stock = Builder()
-    sport = Builder()
-    for side in (1, -1):
-        y = side * (HALF_WIDTH - 0.01)
-        stock.add(box((length, 0.07, 0.16), (centre, y, ROCKER + 0.02), bevel=0.02), mats["trim"])
-        sport.add(box((length, 0.1, 0.22), (centre, side * HALF_WIDTH, ROCKER + 0.01), bevel=0.04), mats["paint"])
-        sport.add(box((length + 0.04, 0.12, 0.03), (centre, side * (HALF_WIDTH + 0.01), ROCKER - 0.1)), mats["trim"])
-    stock.object("skirts_0", root)
-    sport.object("skirts_1", root)
-
-
 def bonnet_slope():
     (x0, z0), (x1, z1) = BONNET
     return math.atan2(z1 - z0, x0 - x1)
 
 
-def hoods(root, mats):
-    (x0, z0), (x1, z1) = BONNET
-    angle = bonnet_slope()
-    centre = ((x0 + x1) / 2 + 0.03, 0, (z0 + z1) / 2 + 0.012)
-    panel = ((x0 - x1) * 0.92, BELT_HALF * 2 - 0.12, 0.03)
-    plain = Builder()
-    plain.add(box(panel, centre, bevel=0.012, rot=("Y", angle)), mats["paint"])
-    plain.object("hood_0", root)
-    scoop = Builder()
-    scoop.add(box(panel, centre, bevel=0.012, rot=("Y", angle)), mats["paint"])
-    at = (1.42, 0, 1.17)
-    scoop.add(box((0.46, 0.52, 0.11), at, bevel=0.04, rot=("Y", angle)), mats["paint"])
-    scoop.add(box((0.03, 0.42, 0.06), (at[0] + 0.23, 0, at[2] + 0.005), rot=("Y", angle)), mats["trim"])
-    scoop.object("hood_1", root)
+def cabbie_metrics():
+    return CarMetrics(
+        length=HALF_LENGTH * 2,
+        half_width=HALF_WIDTH,
+        wheel_radius=WHEEL_RADIUS,
+        tyre_width=TYRE_WIDTH,
+        front_axle=FRONT_AXLE,
+        rear_axle=REAR_AXLE,
+        bottom=ROCKER,
+        belt=BELT,
+        hood=1.04,
+        deck=1.2,
+        roof=ROOF,
+        cabin_front=WINDSCREEN[0],
+        cabin_rear=REAR_SCREEN[0],
+        screen_run=WINDSCREEN[0] - WINDSCREEN[1],
+        rear_run=REAR_SCREEN[1] - REAR_SCREEN[0],
+        rear_plate_z=PLATE_Z,
+        front_plate_z=PLATE_Z,
+        plate_out_front=-0.04,
+        plate_out_rear=-0.04,
+        spoiler_at=(-2.04, 1.24),
+        has_stock_spoiler=True,
+        bonnet_slope=bonnet_slope(),
+        bonnet_start=BONNET[1][0],
+        bonnet_end=BONNET[0][0],
+        sign_at=(SIGN_X, ROOF + 0.06),
+        roof_top_z=ROOF + 0.06,
+        exhaust_at=(-HALF_LENGTH - 0.1, -0.5, 0.33),
+        mirror_at=(WINDSCREEN[0] - 0.06, BELT + 0.04),
+    )
 
 
-def spoilers(root, mats):
-    wing = Builder()
-    wing.add(box((0.36, 1.5, 0.07), (-2.04, 0, 1.36), bevel=0.02, rot=("Y", 0.22)), mats["paint"])
-    for y in (0.55, -0.55):
-        wing.add(box((0.16, 0.06, 0.14), (-2.0, y, 1.27), bevel=0.01), mats["paint"])
-    for y in (0.76, -0.76):
-        wing.add(box((0.38, 0.04, 0.16), (-2.04, y, 1.37), bevel=0.01, rot=("Y", 0.22)), mats["paint"])
-    wing.object("spoiler_0", root)
-    lip = Builder()
-    lip.add(box((0.2, 1.46, 0.05), (-2.13, 0, 1.235), bevel=0.02, rot=("Y", 0.3)), mats["paint"])
-    lip.object("spoiler_1", root)
-    wing = Builder()
-    big_wing(wing, -2.0, 1.2, 1.5, mats["paint"], mats["trim"])
-    wing.object("spoiler_3", root)
-
-
-def mirrors(root, mats):
-    stalks = Builder()
-    for side in (1, -1):
-        base = (WINDSCREEN[0] - 0.06, side * (HALF_WIDTH - 0.02), BELT + 0.02)
-        head = (WINDSCREEN[0] - 0.1, side * (HALF_WIDTH + 0.17), BELT + 0.12)
-        stalks.add(beam(base, head, 0.025), mats["trim"])
-        stalks.add(box((0.1, 0.16, 0.12), head, bevel=0.025), mats["trim"])
-        stalks.add(box((0.012, 0.13, 0.09), (head[0] - 0.052, head[1], head[2])), mats["chrome"])
-    stalks.object("mirrors_0", root)
+def anchor_points(metrics):
+    lamp_pt = (-HALF_LENGTH - 0.035, 0.66, 0.94)
+    return {
+        **exhaust_anchors(metrics),
+        "tail_l": lamp_pt,
+        "tail_r": (lamp_pt[0], -lamp_pt[1], lamp_pt[2]),
+        "wheel_rl": (REAR_AXLE, metrics.track, 0),
+        "wheel_rr": (REAR_AXLE, -metrics.track, 0),
+    }
 
 
 def sides(body, mats):
@@ -435,57 +365,6 @@ def door_panel(mats):
     return door
 
 
-def spokes(builder, count, size, reach, face, angle, mat):
-    for k in range(count):
-        spoke = place(box(size), (reach, 0, 0))
-        builder.add(place(spoke, (0, face, 0), ("Y", angle + k * 2 * math.pi / count)), mat)
-
-
-def rims(wheel_name, parent, side, mats):
-    face = side * TYRE_WIDTH / 2
-    tag = wheel_name.split("_")[1]
-    five = Builder()
-    five.add(cylinder(0.3, 0.012, 16, (0, face, 0), axis="Y"), mats["rim"])
-    five.add(cylinder(0.25, 0.012, 16, (0, face + side * 0.008, 0), axis="Y"), mats["tyre"])
-    spokes(five, 5, (0.22, 0.03, 0.075), 0.15, face + side * 0.015, 0.0, mats["rim"])
-    five.add(cylinder(0.075, 0.03, 8, (0, face + side * 0.02, 0), axis="Y"), mats["chrome"])
-    five.object(f"rims_0_{tag}", parent)
-    dish = Builder()
-    dish.add(cylinder(0.3, 0.02, 16, (0, face + side * 0.004, 0), axis="Y", radius_top=0.26), mats["chrome"])
-    dish.add(cylinder(0.2, 0.012, 12, (0, face + side * 0.016, 0), axis="Y"), mats["rim"])
-    spokes(dish, 6, (0.025, 0.02, 0.025), 0.14, face + side * 0.02, 0.0, mats["chrome"])
-    dish.add(cylinder(0.06, 0.03, 8, (0, face + side * 0.024, 0), axis="Y"), mats["tyre"])
-    dish.object(f"rims_1_{tag}", parent)
-    split = Builder()
-    split.add(cylinder(0.3, 0.012, 16, (0, face, 0), axis="Y"), mats["tyre"])
-    split.add(cylinder(0.27, 0.016, 16, (0, face + side * 0.004, 0), axis="Y"), mats["trim"])
-    for offset in (-0.09, 0.09):
-        spokes(split, 6, (0.23, 0.022, 0.03), 0.15, face + side * 0.016, offset, mats["rim"])
-    split.add(cylinder(0.07, 0.03, 6, (0, face + side * 0.022, 0), axis="Y"), mats["chrome"])
-    split.object(f"rims_2_{tag}", parent)
-    wire = Builder()
-    wire_rim(wire, face, side, 1.0, mats, segments=16)
-    wire.object(f"rims_3_{tag}", parent)
-
-
-def wheel(name, parent, loc, side, mats):
-    builder = Builder()
-    builder.add(tyre(WHEEL_RADIUS, TYRE_WIDTH), mats["tyre"])
-    obj = builder.object(name, parent, loc)
-    rims(name, obj, side, mats)
-    return obj
-
-
-def wheels(root, mats):
-    for axle, tag in ((FRONT_AXLE, "f"), (REAR_AXLE, "r")):
-        for side, label in ((1, "l"), (-1, "r")):
-            loc = (axle, side * TRACK, WHEEL_RADIUS)
-            if tag == "f":
-                wheel(f"wheel_f{label}", empty(f"steer_f{label}", root, loc), (0, 0, 0), side, mats)
-            else:
-                wheel(f"wheel_r{label}", root, loc, side, mats)
-
-
 def steering_wheel(root, mats):
     seat_x, seat_y, seat_z = SEAT
     builder = Builder()
@@ -495,7 +374,8 @@ def steering_wheel(root, mats):
 
 
 def cabbie():
-    mats = materials()
+    mats = ensure_kit_materials(materials())
+    m = cabbie_metrics()
     root = empty("cabbie")
     body = Builder()
     door = door_panel(mats)
@@ -510,69 +390,25 @@ def cabbie():
     door.object("door_l", root, (DOOR[1], HALF_WIDTH + DOOR_SKIN + 0.001, 0))
     empty("driver_seat", root, SEAT)
     steering_wheel(root, mats)
-    wheels(root, mats)
-    front_bumpers(root, mats)
-    rear_bumpers(root, mats)
-    skirts(root, mats)
-    hoods(root, mats)
-    spoilers(root, mats)
-    mirrors(root, mats)
-    exhausts(root, mats)
-    effect_anchors(root, anchor_points())
-    return root
-
-
-def decal_uv(point, normal):
-    x, y, z = point
-    nx, ny, nz = (abs(c) for c in normal)
-    along = (x + DECAL_HALF_LENGTH) / (2 * DECAL_HALF_LENGTH)
-    height = min(max(z / DECAL_HEIGHT, 0.0), 1.0)
-    across = (y + HALF_WIDTH) / (2 * HALF_WIDTH)
-    if ny >= nx and ny >= nz:
-        return (1 - along, height * 0.375) if normal[1] > 0 else (along, 0.375 + height * 0.375)
-    if nz >= nx:
-        return (1 - along, 0.75 + across * 0.125)
-    face = (z - 0.3) / 1.1
-    if normal[0] < 0:
-        return (across * 0.5, 0.875 + min(max(face, 0.0), 1.0) * 0.125)
-    return (0.5 + (1 - across) * 0.5, 0.875 + min(max(face, 0.0), 1.0) * 0.125)
-
-
-def decal_space(obj, root):
-    """Painted meshes, plus the body and the parts that merge into it, which must share its attributes."""
-    if any(m and m.name.startswith("paint_") for m in obj.data.materials):
-        return True
-    top = obj
-    while top.parent is not None and top.parent is not root:
-        top = top.parent
-    return top.name == "body" or PART_NODE.match(top.name) is not None
-
-
-def unwrap(root):
-    bpy.context.view_layer.update()
-    for obj in descendants(root):
-        if obj.type != "MESH" or not decal_space(obj, root):
-            continue
-        mesh = obj.data
-        matrix = obj.matrix_world
-        turn = matrix.to_3x3()
-        layers = [mesh.uv_layers.new(name="atlas"), mesh.uv_layers.new(name="decal")]
-        for poly in mesh.polygons:
-            painted = mesh.materials[poly.material_index].name.startswith("paint_")
-            normal = (turn @ poly.normal).normalized()
-            for index in poly.loop_indices:
-                point = matrix @ mesh.vertices[mesh.loops[index].vertex_index].co
-                uv = decal_uv(point, normal) if painted else (0.0, 0.0)
-                for layer in layers:
-                    layer.data[index].uv = uv
+    build_wheels_and_rims(root, m, mats)
+    kit_front_bumpers(root, m, mats)
+    kit_rear_bumpers(root, m, mats)
+    kit_skirts(root, m, mats)
+    kit_hoods(root, m, mats)
+    kit_spoilers(root, m, mats)
+    kit_mirrors(root, m, mats)
+    kit_roof_scoops(root, m, mats)
+    kit_exhausts(root, m, mats)
+    effect_anchors(root, anchor_points(m))
+    return root, m
 
 
 def export_cabbie():
     reset_scene()
     clear_materials()
-    root = cabbie()
+    root, m = cabbie()
     bake_kit_ao(root)
-    unwrap(root)
+    unwrap_car(root, m)
     bpy.ops.object.select_all(action="DESELECT")
     for obj in descendants(root):
         obj.select_set(True)

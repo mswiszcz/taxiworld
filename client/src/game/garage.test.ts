@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { CARS, type ChallengeView, type PassportResponse, type ShopState } from "@taxiworld/shared";
+import {
+  CARS,
+  EMPTY_PROGRESS,
+  type ChallengeView,
+  type PassportResponse,
+  type ShopState,
+} from "@taxiworld/shared";
 import {
   challengeRow,
   endsIn,
@@ -42,6 +48,7 @@ function shop(overrides: Partial<ShopState> = {}): ShopState {
     },
     plate: null,
     persona: null,
+    progress: EMPTY_PROGRESS,
     ...overrides,
   };
 }
@@ -49,11 +56,30 @@ function shop(overrides: Partial<ShopState> = {}): ShopState {
 describe("itemView", () => {
   describe("with an affordable item", () => {
     it("offers to buy", () => {
-      expect(itemView(shop(), "streetSlicks", "cabbie")).toEqual({
+      expect(itemView(shop(), "streetSlicks", "cabbie")).toMatchObject({
         action: "buy",
         status: "",
         price: "180 Cab Coins",
+        unlock: { unlocked: true },
       });
+    });
+  });
+
+  describe("with a tier-locked item", () => {
+    it("reports locked with badge and requirements", () => {
+      const state = shop({ balance: 5000 });
+      const view = itemView(state, "frontBumperGT", "cabbie");
+      expect(view.action).toBe("locked");
+      expect(view.status).toBe("T3");
+      expect(view.unlock?.requirements[0]?.target).toBe(800);
+    });
+
+    it("unlocks once rep reaches the required tier", () => {
+      const state = shop({
+        balance: 5000,
+        progress: { ...EMPTY_PROGRESS, rep: 800 },
+      });
+      expect(itemView(state, "frontBumperGT", "cabbie").action).toBe("buy");
     });
   });
 
@@ -261,7 +287,7 @@ describe("styleLock", () => {
   });
 
   describe("with the London body", () => {
-    it.each(["paint", "decals", "bodyKit"] as const)("locks %s", (tab) => {
+    it.each(["paint", "decals", "bodyKit", "wheels"] as const)("locks %s", (tab) => {
       expect(styleLock(tab, "cabbie", "london")).toMatch(/London black cab/);
     });
 
@@ -271,14 +297,10 @@ describe("styleLock", () => {
   });
 
   describe("with another car", () => {
-    it("leaves the body kit tab open while kit parts fit every cab", () => {
+    it("leaves body kit, wheels and decals open across all cars", () => {
       expect(styleLock("bodyKit", "roadster", "hackney")).toBeUndefined();
-    });
-
-    it("explains decals are cab-only", () => {
-      expect(styleLock("decals", "hatch", "hackney")).toBe(
-        "Decals fit the Hackney Classic only for now.",
-      );
+      expect(styleLock("wheels", "roadster", "hackney")).toBeUndefined();
+      expect(styleLock("decals", "hatch", "hackney")).toBeUndefined();
     });
 
     it("ignores a stale London body", () => {

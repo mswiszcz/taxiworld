@@ -1,0 +1,38 @@
+{
+  "cols": 2,
+  "rows": 4,
+  "cells": {
+    "mwHero": {
+      "col": 0,
+      "row": 0
+    },
+    "inferno": {
+      "col": 1,
+      "row": 0
+    },
+    "dragon": {
+      "col": 0,
+      "row": 1
+    },
+    "razor": {
+      "col": 1,
+      "row": 1
+    },
+    "graffiti": {
+      "col": 0,
+      "row": 2
+    },
+    "hexCarbon": {
+      "col": 1,
+      "row": 2
+    },
+    "voltage": {
+      "col": 0,
+      "row": 3
+    },
+    "crownApex": {
+      "col": 1,
+      "row": 3
+    }
+  }
+}

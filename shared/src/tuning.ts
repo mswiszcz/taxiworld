@@ -22,6 +22,10 @@ export const TUNING_PART_IDS = [
   "driftCompound",
   "bullBar",
   "carbonPanels",
+  "shortShift",
+  "coilovers",
+  "semiSlicks",
+  "rollCage",
 ] as const;
 export type TuningPartId = (typeof TUNING_PART_IDS)[number];
 
@@ -98,6 +102,38 @@ export const TUNING_PARTS: Record<TuningPartId, TuningPart> = {
     blurb: "Light and quick off the mark, shoved around by bumps.",
     price: 240,
     modifiers: { mass: 0.86, acceleration: 1.02 },
+  },
+  shortShift: {
+    id: "shortShift",
+    slot: "engine",
+    name: "Short-Ratio Gearbox",
+    blurb: "Snappy launches through the gears, trims top speed.",
+    price: 380,
+    modifiers: { acceleration: 1.07, maxSpeed: 0.94 },
+  },
+  coilovers: {
+    id: "coilovers",
+    slot: "suspension",
+    name: "Street Coilovers",
+    blurb: "Razor-sharp turn-in and road grip, snaps out of drifts.",
+    price: 340,
+    modifiers: { turnRate: 1.06, grip: 1.04, driftGrip: 0.72 },
+  },
+  semiSlicks: {
+    id: "semiSlicks",
+    slot: "tyres",
+    name: "R-Compound Semi-Slicks",
+    blurb: "Track-day bite under braking and corners, less drift slide.",
+    price: 320,
+    modifiers: { grip: 1.08, braking: 1.06, driftGrip: 0.74 },
+  },
+  rollCage: {
+    id: "rollCage",
+    slot: "body",
+    name: "Outlaw Roll Cage",
+    blurb: "Armoured chassis with extra nitro punch, weighs down top end.",
+    price: 420,
+    modifiers: { mass: 1.18, nitroThrust: 1.06, maxSpeed: 0.96 },
   },
 };
 

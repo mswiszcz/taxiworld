@@ -31,6 +31,7 @@ export interface CabProfile {
   platform: Platform;
   loadout: Loadout;
   passport: StampView[] | null;
+  rep?: number;
   testDrive?: boolean;
   firstShiftEligible?: boolean;
   coinBoostShifts?: number;
@@ -98,4 +99,5 @@ export interface Cab {
   coinBoostShifts: number;
   passport: Map<string, boolean> | null;
   stamps: Map<string, boolean>;
+  rep: number;
 }

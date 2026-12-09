@@ -1,18 +1,16 @@
 import {
-  CARS,
-  COSMETIC_IDS,
   COSMETICS,
+  EMPTY_PROGRESS,
   LONDON_KINDS,
   PASSPORT,
-  PART_SLOTS,
   TUNING_PARTS,
   WALLET,
   cabBody,
   cabBuild,
-  fitsCar,
   isTuningPart,
   shopPrice,
   tunedSpec,
+  unlockStatus,
   type CabBody,
   type CabBuild,
   type CarId,
@@ -27,14 +25,16 @@ import {
   type StatKey,
   type TunableStat,
   type TuningPartId,
+  type UnlockStatus,
 } from "@taxiworld/shared";
 
-export type ItemAction = "buy" | "short" | "equip" | "unequip";
+export type ItemAction = "locked" | "buy" | "short" | "equip" | "unequip";
 
 export interface ItemView {
   action: ItemAction;
   status: string;
   price: string;
+  unlock?: UnlockStatus;
 }
 
 const coinFormat = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 0 });
@@ -53,28 +53,27 @@ export function shopCosmetics(shop: ShopState, car: CarId): CosmeticLoadout {
 }
 
 export const STYLE_TABS = {
+  bodyKit: [
+    "frontBumper",
+    "rearBumper",
+    "skirts",
+    "hood",
+    "spoiler",
+    "mirrors",
+    "roofScoop",
+    "exhaust",
+  ],
+  wheels: ["rims", "rimPaint", "tyres", "caliper"],
   paint: ["paint", "finish", "windowTint", "lightTint"],
-  decals: ["decalBand", "decalStripe", "decalGraphic"],
-  bodyKit: PART_SLOTS,
-  extras: ["roofSign", "trail", "horn"],
+  decals: ["decalWrap", "decalBand", "decalStripe", "decalGraphic"],
+  extras: ["underglow", "roofSign", "trail", "horn"],
 } as const satisfies Record<string, readonly CosmeticKind[]>;
 type StyleTab = keyof typeof STYLE_TABS;
-
-const CAR_LIMITED_TABS: Partial<Record<StyleTab, string>> = {
-  decals: "Decals",
-};
 
 export function styleLock(tab: StyleTab, car: CarId, body: CabBody): string | undefined {
   const kinds: readonly CosmeticKind[] = STYLE_TABS[tab];
   if (cabBody(car, body) === "london" && kinds.some((kind) => !LONDON_KINDS.includes(kind))) {
     return "The London black cab keeps its black livery and stock body, so paint, decals and body kit are off. Pick the Hackney livery in Cabs to use them. Roof sign, trail and horn still apply.";
-  }
-  const limited = CAR_LIMITED_TABS[tab];
-  if (
-    limited &&
-    !COSMETIC_IDS.some((id) => kinds.includes(COSMETICS[id].kind) && fitsCar(id, car))
-  ) {
-    return `${limited} fit the ${CARS.cabbie.name} only for now.`;
   }
   return undefined;
 }
@@ -90,10 +89,18 @@ export function shopBuild(shop: ShopState, car: CarId, body: CabBody): CabBuild 
 export function itemView(shop: ShopState, item: ShopItemId, car: CarId): ItemView {
   const cost = shopPrice(item);
   const price = formatCoins(cost);
-  if (isEquipped(shop, item, car)) return { action: "unequip", status: "Equipped", price };
-  if (shop.owned.includes(item)) return { action: "equip", status: "Owned", price };
-  if (shop.balance >= cost) return { action: "buy", status: "", price };
-  return { action: "short", status: shortStatus(cost, shop.balance), price };
+  const unlock = unlockStatus(item, shop.progress ?? EMPTY_PROGRESS, new Set(shop.owned));
+  if (isEquipped(shop, item, car)) {
+    return { action: "unequip", status: "Equipped", price, unlock };
+  }
+  if (shop.owned.includes(item)) {
+    return { action: "equip", status: "Owned", price, unlock };
+  }
+  if (!unlock.unlocked) {
+    return { action: "locked", status: unlock.badge, price, unlock };
+  }
+  if (shop.balance >= cost) return { action: "buy", status: "", price, unlock };
+  return { action: "short", status: shortStatus(cost, shop.balance), price, unlock };
 }
 
 export function shortStatus(cost: number, balance: number): string {

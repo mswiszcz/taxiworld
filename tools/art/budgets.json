@@ -1,10 +1,10 @@
 {
-  "totalBytes": 4769792,
+  "totalBytes": 6800000,
   "families": {
     "cab": {
       "assets": ["cabbie.glb"],
-      "trisPerRoot": 6000,
-      "heaviestTris": 7500,
+      "trisPerRoot": 6500,
+      "heaviestTris": 8500,
       "slots": [
         "frontBumper",
         "rearBumper",
@@ -14,7 +14,8 @@
         "rims",
         "tyres",
         "mirrors",
-        "exhaust"
+        "exhaust",
+        "roofScoop"
       ],
       "nodes": [
         "body",
@@ -31,12 +32,24 @@
         "fx_exhaust_0_r",
         "fx_exhaust_1_l",
         "fx_exhaust_1_r",
+        "fx_exhaust_2_l",
+        "fx_exhaust_2_r",
+        "fx_exhaust_3_l",
+        "fx_exhaust_3_r",
         "fx_tail_l",
         "fx_tail_r",
         "fx_wheel_rl",
         "fx_wheel_rr"
       ],
-      "materials": ["paint_*", "glass", "light_head", "light_brake", "light_reverse", "rim"]
+      "materials": [
+        "paint_*",
+        "glass",
+        "light_head",
+        "light_brake",
+        "light_reverse",
+        "rim",
+        "caliper"
+      ]
     },
     "car": {
       "assets": [
@@ -49,9 +62,20 @@
         "limo.glb",
         "pickup.glb"
       ],
-      "trisPerRoot": 3000,
-      "heaviestTris": 3000,
-      "slots": ["spoiler", "rims", "tyres", "exhaust"],
+      "trisPerRoot": 5600,
+      "heaviestTris": 7600,
+      "slots": [
+        "frontBumper",
+        "rearBumper",
+        "skirts",
+        "hood",
+        "spoiler",
+        "rims",
+        "tyres",
+        "mirrors",
+        "exhaust",
+        "roofScoop"
+      ],
       "nodes": [
         "body",
         "wheel_fl",
@@ -67,6 +91,10 @@
         "fx_exhaust_0_r",
         "fx_exhaust_1_l",
         "fx_exhaust_1_r",
+        "fx_exhaust_2_l",
+        "fx_exhaust_2_r",
+        "fx_exhaust_3_l",
+        "fx_exhaust_3_r",
         "fx_tail_l",
         "fx_tail_r",
         "fx_wheel_rl",
@@ -79,15 +107,27 @@
         "light_brake",
         "light_reverse",
         "rim",
+        "caliper",
         "plate",
         "sign_#*"
       ]
     },
     "trike": {
       "assets": ["tuktuk.glb"],
-      "trisPerRoot": 3000,
-      "heaviestTris": 3000,
-      "slots": ["spoiler", "rims", "tyres", "exhaust"],
+      "trisPerRoot": 5600,
+      "heaviestTris": 7600,
+      "slots": [
+        "frontBumper",
+        "rearBumper",
+        "skirts",
+        "hood",
+        "spoiler",
+        "rims",
+        "tyres",
+        "mirrors",
+        "exhaust",
+        "roofScoop"
+      ],
       "nodes": [
         "body",
         "wheel_fl",
@@ -101,6 +141,10 @@
         "fx_exhaust_0_r",
         "fx_exhaust_1_l",
         "fx_exhaust_1_r",
+        "fx_exhaust_2_l",
+        "fx_exhaust_2_r",
+        "fx_exhaust_3_l",
+        "fx_exhaust_3_r",
         "fx_tail_l",
         "fx_tail_r",
         "fx_wheel_rl",
@@ -113,6 +157,7 @@
         "light_brake",
         "light_reverse",
         "rim",
+        "caliper",
         "plate",
         "sign_#*"
       ]
@@ -369,7 +414,7 @@
         "crowd figure far",
         "crowd animation"
       ],
-      "maxBytes": 2785280
+      "maxBytes": 4620000
     },
     "character kit": {
       "families": [

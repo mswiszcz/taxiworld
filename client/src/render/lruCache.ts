@@ -17,4 +17,9 @@ export class LruCache<Key, Value> {
     }
     return value;
   }
+
+  clear(): void {
+    for (const value of this.entries.values()) this.evict(value);
+    this.entries.clear();
+  }
 }

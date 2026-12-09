@@ -1,5 +1,6 @@
 import type { ChallengePeriod, Goal } from "./challenges.ts";
 import type { PartLoadout, ShopItemId, StyleLoadout } from "./cosmetics.ts";
+import type { OwnerProgress } from "./progression.ts";
 import type { CarId } from "./roster.ts";
 import type { TuningLoadout } from "./tuning.ts";
 
@@ -11,6 +12,7 @@ export interface ShopState {
   parts: Record<CarId, PartLoadout>;
   plate: string | null;
   persona: string | null;
+  progress: OwnerProgress;
 }
 
 export interface ChallengeView extends Goal {

@@ -13,12 +13,14 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
+  MeshStandardMaterial,
   PMREMGenerator,
   PlaneGeometry,
   RepeatWrapping,
   RingGeometry,
   Scene,
   SpotLight,
+  SRGBColorSpace,
   Vector3,
   type BufferGeometry,
   type Material,
@@ -51,24 +53,23 @@ interface Fitting {
 
 const PACK_MAX = 512;
 const NEUTRAL = 128;
-const FLOOR = 0;
 const BLOCKS = 1;
 const SHUTTER = 2;
 
 const PALETTE = {
-  floor: "#aaa298",
-  wall: "#f3e6c9",
-  dado: "#7e8b93",
-  trim: "#33383f",
-  ceiling: "#efe8dc",
-  steel: "#55606b",
-  shutter: "#e2483a",
-  frame: "#4a4752",
-  hazard: "#ffc42e",
-  bay: "#ffc42e",
+  floor: "#585b62",
+  wall: "#3a3f4a",
+  dado: "#262a33",
+  trim: "#1b1f27",
+  ceiling: "#2c313b",
+  steel: "#47505e",
+  shutter: "#d84334",
+  frame: "#2b2f38",
+  hazard: "#ffbe26",
+  bay: "#ffbe26",
 };
 
-const GLOW = { cool: "#eef4ff", warm: "#ffb35c", strength: 3 } as const;
+const GLOW = { cool: "#dce9ff", warm: "#ffb258", strength: 3.4 } as const;
 const STRIP_Y = ROOM.height - 0.78;
 const BAY_STRIPS = [-0.7, 0.7];
 const SIDE_STRIPS = [-8, 8];
@@ -96,18 +97,18 @@ const SHADOW = { size: 1024, bias: -0.0005, radius: 4, near: 1, far: 8 } as cons
 
 const EYE = 1.2;
 const ENVIRONMENT_PANELS: [string, number, Spot, Spot][] = [
-  ["#6f685d", 1, [0, ROOM.height / 2 - EYE, 0], [26, ROOM.height, 22]],
-  ["#3d444a", 1, [0, DADO_HEIGHT / 2 - EYE, 0], [25.8, DADO_HEIGHT, 21.8]],
-  ["#8a8378", 1, [0, -EYE, 0], [26, 0.1, 22]],
+  ["#2f3542", 1.1, [0, ROOM.height / 2 - EYE, 0], [26, ROOM.height, 22]],
+  ["#232833", 1, [0, DADO_HEIGHT / 2 - EYE, 0], [25.8, DADO_HEIGHT, 21.8]],
+  ["#525660", 1.1, [0, -EYE, 0], [26, 0.1, 22]],
   [PALETTE.shutter, 1.5, [0.1 - ROOM.halfLength, 2.2 - EYE, SHUTTER_AT], [0.1, 4.4, 7]],
   ...STRIPS.map(({ spot: [x, , z] }): [string, number, Spot, Spot] => [
     GLOW.cool,
-    10,
+    11,
     [x, STRIP_Y - EYE, z],
     [2.4, 0.1, 0.7],
   ]),
 ];
-export const ENVIRONMENT_STRENGTH = 0.6;
+export const ENVIRONMENT_STRENGTH = 0.75;
 const ENVIRONMENT_BLUR = 0.05;
 const PILLAR_SPACING = 4.4;
 const BLOB = { length: 3.3, width: 1.7, darkness: 0.42 } as const;
@@ -150,6 +151,21 @@ function disc(peak: number, shade: number): RingGeometry {
   return geometry;
 }
 
+export function loadGaragePosters(
+  { groundTexture, anisotropy }: Pick<QualityProfile, "groundTexture" | "anisotropy">,
+  load: TextureLoad = loadKtx2,
+): Promise<Texture | undefined> {
+  const size = groundTexture >= 1024 ? 1024 : 512;
+  const url = `${import.meta.env.BASE_URL}textures/garage_posters-${size}.ktx2`;
+  return load(url)
+    .then((texture) => {
+      texture.colorSpace = SRGBColorSpace;
+      texture.flipY = false;
+      texture.anisotropy = anisotropy;
+      return texture;
+    })
+    .catch(() => undefined);
+}
 export async function loadGaragePack(
   { groundTexture, anisotropy }: Pick<QualityProfile, "groundTexture" | "anisotropy">,
   load: TextureLoad = loadKtx2,
@@ -180,10 +196,10 @@ export function garageLights(shadows: boolean): GarageLights {
     key.shadow.radius = SHADOW.radius;
     Object.assign(key.shadow.camera, { near: SHADOW.near, far: SHADOW.far });
   }
-  const front = new DirectionalLight("#fff4e4", 0.3);
+  const front = new DirectionalLight("#fff2df", 0.45);
   front.position.set(5, 4, 7);
   const rim = new DirectionalLight(RIM.colour, RIM.intensity);
-  const fill = new HemisphereLight("#d9e2ee", "#5e5246", 0.35);
+  const fill = new HemisphereLight("#b8ceef", "#383a44", 0.55);
   return { key, front, rim, fill };
 }
 
@@ -212,6 +228,7 @@ export class ShowroomRoom {
     pack: Promise<Texture>,
     set: Promise<GarageSet>,
     shadows: boolean,
+    posters?: Promise<Texture | undefined>,
   ) {
     this.environment = this.reflections(renderer);
     this.root.name = "showroom";
@@ -223,11 +240,34 @@ export class ShowroomRoom {
     this.shell();
     this.shadow();
     void set.then((pieces) => this.dress(pieces)).catch(() => undefined);
+    void posters?.then((texture) => texture && this.posters(texture)).catch(() => undefined);
     void pack.then((texture) => {
       this.pack.value = texture;
       this.resources.push(texture);
       this.root.visible = true;
     });
+  }
+
+  private posters(atlas: Texture): void {
+    this.resources.push(atlas);
+    const frameMat = this.material(PALETTE.trim);
+    const canvasMat = new MeshBasicMaterial({ map: atlas, toneMapped: true });
+    this.resources.push(canvasMat);
+    const spots: readonly { x: number; half: 0 | 1 }[] = [
+      { x: -0.5, half: 0 },
+      { x: 3.9, half: 1 },
+    ];
+    for (const { x, half } of spots) {
+      const z = -ROOM.halfWidth + 0.08;
+      this.block([2.55, 2.55, 0.06], frameMat, [x, 2.75, z]);
+      const art = new PlaneGeometry(2.35, 2.35);
+      const uv = art.getAttribute("uv");
+      const u0 = half * 0.5;
+      for (let i = 0; i < uv.count; i++) {
+        uv.setXY(i, u0 + uv.getX(i) * 0.5, 1 - uv.getY(i));
+      }
+      this.piece(art, canvasMat, [x, 2.75, z + 0.04]);
+    }
   }
 
   private reflections(renderer: WebGLRenderer): Texture {
@@ -340,7 +380,12 @@ export class ShowroomRoom {
     const { halfLength, halfWidth, height } = ROOM;
     const floor = this.piece(
       new PlaneGeometry(halfLength * 2, halfWidth * 2),
-      this.material(PALETTE.floor, { channel: FLOOR, metres: 4, strength: 0.16 }),
+      new MeshStandardMaterial({
+        color: PALETTE.floor,
+        roughness: 0.34,
+        metalness: 0.14,
+        flatShading: true,
+      }),
       [0, 0, 0],
     );
     floor.rotation.x = -Math.PI / 2;

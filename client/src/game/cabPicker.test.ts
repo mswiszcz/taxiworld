@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAR_IDS, CARS, type CarId, type ShopState } from "@taxiworld/shared";
+import { CAR_IDS, CARS, EMPTY_PROGRESS, type CarId, type ShopState } from "@taxiworld/shared";
 import { cabPickerView, settledCar } from "./cabPicker.ts";
 
 function shop(balance: number, owned: string[] = []): ShopState {
@@ -23,6 +23,7 @@ function shop(balance: number, owned: string[] = []): ShopState {
     parts: empty,
     plate: null,
     persona: null,
+    progress: EMPTY_PROGRESS,
   };
 }
 

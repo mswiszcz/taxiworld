@@ -9,40 +9,47 @@ tags:
 
 # Cab Customisation
 
-Visual customisation of the hero cab (Hackney Classic) at the level of NFS: Most Wanted (2005): swappable body-kit parts, paint with a finish, tints, layered decals and a vanity plate. Visual parts are cosmetics, never tuning: they change nothing about handling (see [[Game Rules#Shop]]). The London black cab is a separate body for the same handling with a fixed livery.
+Visual customisation across all ten player cabs at the level of NFS: Most Wanted (2005): universal 10-slot body-kit geometry, 7 rim profiles with paintable brake calipers, special paint finishes, layered procedural decals plus an imagegen vinyl wrap atlas, grounded neon underglow, and a Street Rep + skill milestone progression fence. Visual parts are cosmetics, never tuning: they change nothing about handling (see [[Game Rules#Shop]]). The London black cab is a separate body for the Hackney Classic with a fixed stock livery (`LONDON_KINDS`: `roofSign`, `trail`, `horn`, `underglow`).
 
-The mesh source today is the Blender placeholder (`tools/art/cabbie.py`). The user's Tripo cab later replaces the mesh source; the slots, data model, protocol and renderer stay. Related: [[Vehicles and Characters]], [[Tripo Queue#1. Player cab (1)]], [[Fidelity Gap - Vehicles and Characters]] (T1, T9, VC-12…21, VC-32).
+The mesh source uses procedural Blender scripts (`tools/art/cabbie.py`, `tools/art/vehicles.py`, and shared `tools/art/car_parts.py`) as the single source of truth; the slots, data model, protocol and renderer stay ready for any future Tripo cab. Related: [[Vehicles and Characters]], [[Tripo Queue#1. Player cab (1)]], [[Fidelity Gap - Vehicles and Characters]] (T1, T9, VC-12…21, VC-32).
 
 ## Slots
 
-| Slot         | Kind id                                    | What changes                                    | Variants now                                                                            | Mesh?                  |
-| ------------ | ------------------------------------------ | ----------------------------------------------- | --------------------------------------------------------------------------------------- | ---------------------- |
-| Front bumper | `frontBumper`                              | nose bumper and valance                         | 0 stock, 1 sport splitter                                                               | part node              |
-| Rear bumper  | `rearBumper`                               | tail bumper and valance                         | 0 stock, 1 diffuser                                                                     | part node              |
-| Side skirts  | `skirts`                                   | sill trim between the arches                    | 0 stock rubbing strip, 1 deep sport skirt                                               | part node              |
-| Hood         | `hood`                                     | bonnet panel                                    | 0 plain, 1 scoop                                                                        | part node              |
-| Spoiler      | `spoiler`                                  | boot spoiler                                    | 0 wing (stock, where the cab has one), 1 lip, 2 none, 3 big wing                        | part node (2 has none) |
-| Roof         | `roofSign`                                 | roof sign colour (sign shape stays in the body) | sign colours                                                                            | material               |
-| Rims         | `rims`                                     | wheel face                                      | 0 five-spoke, 1 dish, 2 split six-spoke, 3 wire wheels                                  | part node per wheel    |
-| Tyre profile | `tyres`                                    | rim scale inside the tyre                       | 0 stock, 1 low profile, 2 balloon                                                       | client scale           |
-| Mirrors      | `mirrors`                                  | mirror head on a stalk                          | 0 only (no shop items yet)                                                              | part node              |
-| Exhaust tips | `exhaust`                                  | tail pipes                                      | 0 twin round, 1 single oval (the Dawn Float's and the Shoreditch Volt's stock is empty) | part node              |
-| Lights       | `lightTint`                                | headlamp lens colour                            | tints                                                                                   | material               |
-| Window tint  | `windowTint`                               | glass colour and opacity                        | tints                                                                                   | material               |
-| Paint        | `paint`                                    | body colour                                     | colours                                                                                 | livery texture         |
-| Paint finish | `finish`                                   | roughness and metalness                         | gloss (stock), metallic, pearl, matte                                                   | material               |
-| Decals       | `decalBand`, `decalStripe`, `decalGraphic` | three layers, painted in that order             | see below                                                                               | livery texture         |
-| Number plate | (free text)                                | plate text on both plates of your own cab only  | any original text                                                                       | plate texture          |
+| Slot          | Kind id                                                 | What changes                                       | Variants / options                                                                      | Mesh?               |
+| ------------- | ------------------------------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------- |
+| Front bumper  | `frontBumper`                                           | nose bumper, intercooler & aero splitter           | 0 stock, 1 sport splitter, 2 GT aero canard bumper, 3 outlaw bash bar                   | part node           |
+| Rear bumper   | `rearBumper`                                            | tail bumper, diffuser & tow hook                   | 0 stock, 1 sport diffuser, 2 GT twin-tunnel diffuser, 3 widebody valance                | part node           |
+| Side skirts   | `skirts`                                                | sill blades & widebody wheel-arch overfenders      | 0 stock rubbing strip, 1 sport skirt, 2 GT aero blades, 3 widebody arches               | part node           |
+| Hood          | `hood`                                                  | bonnet panel, scoop, vents or blower               | 0 plain, 1 scoop, 2 vented track bonnet, 3 chrome supercharger blower                   | part node           |
+| Spoiler       | `spoiler`                                               | boot / roof wing                                   | 0 stock wing (where fitted), 1 lip, 2 none, 3 big wing, 4 dual-plane swan-neck GT wing  | part node (2 none)  |
+| Roof scoop    | `roofScoop`                                             | roof scoop, twin vents or rally lightbar           | 0 stock empty, 1 rally scoop, 2 twin carbon vents, 3 outlaw rack + lightbar             | part node (0 empty) |
+| Rims          | `rims`                                                  | wheel face (with brake rotor & caliper behind)     | 0 five-spoke, 1 deep dish, 2 split six, 3 wire, 4 apex 6-spoke, 5 euro mesh, 6 turbofan | part node per wheel |
+| Rim paint     | `rimPaint`                                              | metallic rim tint (`rim` material)                 | black, bronze, white, gunmetal, red, chrome, cyan, gold                                 | material            |
+| Tyre stance   | `tyres`                                                 | rim scale, ride height & negative wheel camber     | 0 stock, 1 low profile, 2 balloon, 3 slammed + camber (`-0.055m` drop, `0.085 rad`)     | client transform    |
+| Calipers      | `caliper`                                               | brake caliper paint (`caliper` material)           | red, yellow, blue, lime, purple, gold                                                   | material            |
+| Mirrors       | `mirrors`                                               | mirror head & stalks                               | 0 stock, 1 aero bullet, 2 GT carbon twin-stalk, 3 fender-mount JDM stalks               | part node           |
+| Exhaust tips  | `exhaust`                                               | tail pipes (`exhaust_0..3`)                        | 0 stock (empty on EVs), 1 oval cannon, 2 quad GT titanium, 3 twin angled cannons        | part node           |
+| Roof sign     | `roofSign`                                              | roof sign colour                                   | sign colours                                                                            | material            |
+| Underglow     | `underglow`                                             | grounded radial additive neon plane under chassis  | cyan, amber, magenta, lime, violet, crimson, ice white, `spectrum` live HSL pulse       | client mesh         |
+| Lights        | `lightTint`                                             | headlamp lens colour                               | tints                                                                                   | material            |
+| Window tint   | `windowTint`                                            | glass colour and opacity                           | tints                                                                                   | material            |
+| Paint         | `paint`                                                 | body colour                                        | colours                                                                                 | livery texture      |
+| Paint finish  | `finish`                                                | roughness, metalness, weave or Fresnel shader      | gloss, metallic, pearl, matte, mirror chrome, 2×2 carbon weave, Fresnel chameleon       | livery + material   |
+| Vinyls/Decals | `decalWrap`, `decalBand`, `decalStripe`, `decalGraphic` | layered side + bonnet vinyls and procedural shapes | 8 imagegen vinyl wraps + bands + stripes + graphics                                     | livery texture      |
+| Number plate  | (free text)                                             | plate text on your own cab                         | any valid custom plate                                                                  | plate texture       |
 
-No item equipped means variant 0, the stock paint, gloss and the stock checker band. A missing node (spoiler 2) means the slot is empty.
+All 10 playable cars (`cabbie` through `pickup`) now carry `CarMetrics` + `car_parts.py` universal 10-slot body kits and UV1 `decal` projection, so Body Shop, Wheels, Paint, Vinyls, and Neon & Extras work universally across the entire fleet.
 
-Which cabs take which slots: rims, tyres, spoilers and exhaust tips fit every cab. Bumpers, skirts, the hood and all decals fit the Hackney Classic only. Mirrors have no shop items yet.
+## Imagegen Vinyl Atlas & Showroom Posters
 
-Decals are original procedural canvas shapes, drawn in code (no image files):
+- **`tools/art/build_vinyl_atlas.py`** composes 8 bespoke monochrome alpha-matted vinyl decals (`tools/art/source/vinyls/*.png`) into `client/public/vinyls/vinyl_atlas.png` (2×4 grid of 512×256 cells) and writes `shared/src/vinylAtlas.json` (`mwHero`, `inferno`, `dragon`, `razor`, `graffiti`, `hexCarbon`, `voltage`, `crownApex`). Both `livery.ts` (3D car canvas tinting with contrast shadow) and `garage.ts` (CSS-masked UI wrap thumbnails) sample from this atlas.
+- **Underground Showroom Posters:** `poster_tuning.png` and `poster_speed.png` under `tools/art/source/garage_posters/` pack into `client/public/textures/garage_posters-{1024,512}.ktx2` via `ktx create` (`uastc`) and mount on the showroom back wall in `ShowroomRoom`.
 
-- `decalBand` (stock: the two-row checker along the belt and across the boot): `bandOff` (no band), `bandRacing` (three-row chequer), `chevron` (Chevron Band).
-- `decalStripe`: twin bonnet-to-boot racing stripes (white, black), a side speed stripe, `twin` (Gold Twin, a twin stripe in the item's colour) and `sweep` (Side Sweep).
-- `decalGraphic`: side flames, race number 07, lightning bolt, `flag` (Union Flag), `finish` (Finish Line chequers) and `stars` (Star Shower).
+## Street Rep & Skill Progression Fencing
+
+- **`shared/src/progression.ts`**: defines 5 Street Rep Tiers (`T1 Rookie` 0 Rep, `T2 Cruiser` 250 Rep, `T3 Tuner` 800 Rep, `T4 Outlaw` 2000 Rep, `T5 Most Wanted` 4500 Rep), `shiftRep(...)` formula, `SCHOOL_STAR_REP`, `ITEM_UNLOCKS` (tier gates, milestone requirements such as drifts/poaches/airtimes/stamps, and Driving School licence grades), `unlockStatus(...)`, and `nextUnlockTeaser(...)`.
+- **`server/migrations/017_garage_progression.sql` & `ProgressionRepository`**: persists per-owner `owner_progress`, awards Rep and stats on completed shifts and school stars, merges guest progress during registration handover, and emits `repEarned`, `tierBefore`, `tierAfter` on `shiftOver`.
+- **Server & UI Fencing**: `POST /api/shop/buy` enforces `unlockStatus` authoritatively (`HTTP 403` when locked). In the Garage UI, locked items and cars display their corner lock badge + Info Card unlock requirement progress bar while still letting players preview every locked part and vinyl live on the 3D showroom cab; buying an item automatically equips it.
 
 ## Part contract
 

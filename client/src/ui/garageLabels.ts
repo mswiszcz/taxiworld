@@ -15,19 +15,22 @@ import type { Category, Chip, HomeEntry, StatBar, Tile } from "../game/garageMen
 import { el } from "./dom.ts";
 
 export const CATEGORY_LABELS: Record<Category, [long: string, short: string]> = {
-  tuning: ["Tuning", "Tune"],
+  bodyKit: ["Body shop", "Body"],
+  wheels: ["Wheels", "Wheels"],
   paint: ["Paint", "Paint"],
-  decals: ["Decals", "Decals"],
-  bodyKit: ["Body kit", "Kit"],
-  extras: ["Extras", "Extras"],
+  decals: ["Vinyls", "Vinyls"],
+  extras: ["Neon & extras", "Extras"],
+  tuning: ["Performance", "Tune"],
 };
 
 export const CATEGORY_ICONS: Record<Category, string> = {
-  tuning: "M4 17a8 8 0 1 1 16 0M12 17l4-6",
+  bodyKit: "M3 15l3-6h12l3 6v3H3zM7 18v2M17 18v2",
+  wheels:
+    "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM12 3v5M12 16v5M4.2 7.5l4.3 2.5M15.5 14l4.3 2.5M19.8 7.5l-4.3 2.5M8.5 14l-4.3 2.5",
   paint: "M12 3c3 5 6 8 6 11a6 6 0 0 1-12 0c0-3 3-6 6-11z",
   decals: "M12 3l2.6 5.6 6 .6-4.5 4 1.3 6L12 16.1 6.6 19.2l1.3-6-4.5-4 6-.6z",
-  bodyKit: "M3 15l3-6h12l3 6v3H3zM7 18v2M17 18v2",
-  extras: "M8 5h8l2 4H6zM4 9h16v7H4zM8 12h8",
+  extras: "M5 17h14M7 13h10l-1.5-5h-7zM9 17v2M15 17v2",
+  tuning: "M4 17a8 8 0 1 1 16 0M12 17l4-6",
 };
 
 export const HOME_LABELS: Record<HomeEntry, string> = {
@@ -55,10 +58,11 @@ export const HOME_ICONS: Partial<Record<HomeEntry, string>> = {
 };
 
 export const CATEGORY_NOTES: Partial<Record<Category, string>> = {
+  bodyKit: "Aero bumpers, skirts, bonnets, wings and roof scoops fit per car.",
+  wheels: "Rims, rim paint, stance and brake calipers fit per car.",
   paint: "Paint, finish and tints show on every car you drive.",
-  decals: "Decals layer in order: chequer band, then stripes, then a graphic.",
-  bodyKit: "Body-kit parts are fitted per car and change looks only, never handling.",
-  extras: "Roof sign, trail, horn and your plate show on every car, the London cab too.",
+  decals: "Vinyl wraps, bands, stripes and graphics layer on every car.",
+  extras: "Underglow neon, roof sign, trail, horn and your plate show on every car.",
 };
 
 const SLOT_LABELS: Record<TuningSlot, string> = {
@@ -76,6 +80,10 @@ const KIND_LABELS: Record<CosmeticKind, string> = {
   finish: "Paint finish",
   windowTint: "Window tint",
   lightTint: "Lamp tint",
+  underglow: "Underglow neon",
+  rimPaint: "Rim paint",
+  caliper: "Brake calipers",
+  decalWrap: "Vinyl wraps",
   decalBand: "Chequer band",
   decalStripe: "Stripes",
   decalGraphic: "Graphics",
@@ -84,8 +92,9 @@ const KIND_LABELS: Record<CosmeticKind, string> = {
   skirts: "Side skirts",
   hood: "Bonnet",
   spoiler: "Spoiler",
+  roofScoop: "Roof scoop",
   rims: "Rims",
-  tyres: "Tyre profile",
+  tyres: "Tyre stance",
   mirrors: "Mirrors",
   exhaust: "Exhaust tips",
 };
@@ -96,17 +105,63 @@ export const BODY_LABELS: Record<CabBody, string> = {
 };
 
 const NONE_KINDS: ReadonlySet<CosmeticKind> = new Set([
+  "decalWrap",
   "decalBand",
   "decalStripe",
   "decalGraphic",
+  "underglow",
+  "rimPaint",
+  "caliper",
+  "roofScoop",
   "trail",
 ]);
 
 export const KIND_GLYPHS: Partial<Record<CosmeticKind, string>> = {
-  horn: "♪",
-  finish: "◐",
-  decalBand: "▦",
+  horn: "H",
+  finish: "F",
+  decalBand: "B",
 };
+
+const PART_SVG_PATHS: Partial<Record<CosmeticKind, string>> = {
+  frontBumper: "M5 24h54l-4 10H9l-4-10zm8 4h38",
+  rearBumper: "M6 20h52l-3 14H9l-3-14zm8 8h10m20 0h10",
+  skirts: "M4 26h56l-6 6H10l-6-6zm12 6v-6m32 6v-6",
+  hood: "M10 14h44l6 18H4l6-18zm14 4h16v6H24z",
+  spoiler: "M6 18h52v5H6zm14 5v10m24-10v10",
+  roofScoop: "M12 28h40l-4-12H16l-4 12zm14-12v12",
+  mirrors: "M10 28l10-12h18l8 12H10zm28-4h14",
+  exhaust: "M8 22a6 6 0 1 0 12 0a6 6 0 1 0-12 0m24 0a6 6 0 1 0 12 0a6 6 0 1 0-12 0",
+  rims: "M32 8a14 14 0 1 0 0 28a14 14 0 0 0 0-28zm0 9a5 5 0 1 0 0 10a5 5 0 0 0 0-10zM32 8v9m0 10v9M20 15l7 5m10 4l7 5m0-14l-7 5m-10 4l-7 5",
+  tyres: "M14 28h36M18 16h28l6 12H12zM18 28a6 6 0 1 0 0 .1M46 28a6 6 0 1 0 0 .1",
+  decalStripe: "M8 14h48v4H8zm0 10h48v4H8z",
+  decalGraphic: "M32 8l6 10 12 2-9 8 2 11-11-5-11 5 2-11-9-8 12-2z",
+};
+
+export function hasPartArt(kind: CosmeticKind): boolean {
+  return kind in PART_SVG_PATHS;
+}
+
+export function partArt(kind: CosmeticKind): SVGSVGElement {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 64 40");
+  svg.setAttribute("class", "garage-part-svg");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(SVG, "path");
+  path.setAttribute("d", PART_SVG_PATHS[kind] ?? "M12 20h40M32 10v20");
+  svg.append(path);
+  return svg;
+}
+
+export function lockIcon(): SVGSVGElement {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "garage-lock-svg");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(SVG, "path");
+  path.setAttribute("d", "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z");
+  svg.append(path);
+  return svg;
+}
 
 const STAT_LABELS: Record<keyof CarStats, string> = {
   speed: "Speed",
@@ -145,6 +200,7 @@ export function tileState(tile: Tile, equippedText = "Equipped"): string {
   if (tile.equipped) return equippedText;
   if (!tile.view) return "";
   if (tile.view.action === "equip") return tile.view.status;
+  if (tile.view.action === "locked") return tile.view.unlock?.summary || tile.view.status;
   if (tile.view.action === "short") return `${tile.view.price}, ${tile.view.status}`;
   return tile.view.price;
 }

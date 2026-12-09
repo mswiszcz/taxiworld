@@ -26,6 +26,7 @@ import {
   type GameEvent,
   type Landmark,
   type LicenceGrade,
+  type OwnerProgress,
   type PartySettings,
   type SelfState,
   type ServerMessage,
@@ -205,7 +206,8 @@ export class Match {
   private shiftFresh = 0;
   private shiftGold = 0;
   private shiftCoins = 0;
-  private readonly shop: { balance: number; owned: ReadonlySet<string> } | undefined;
+  private readonly shop:
+    { balance: number; owned: ReadonlySet<string>; progress?: OwnerProgress } | undefined;
   private page: string[] | null = null;
   private stamps: StampView[] | null = null;
   private readonly bumps = new BumpWatch();
@@ -283,7 +285,11 @@ export class Match {
   ) {
     this.shop = setup.party
       ? undefined
-      : { balance: setup.shop?.balance ?? 0, owned: new Set(setup.shop?.owned ?? []) };
+      : {
+          balance: setup.shop?.balance ?? 0,
+          owned: new Set(setup.shop?.owned ?? []),
+          progress: setup.shop?.progress ? { ...setup.shop.progress } : undefined,
+        };
   }
 
   private get place(): string {
@@ -906,6 +912,13 @@ export class Match {
     const shop = this.shop;
     if (!shop) return;
     shop.balance = resultsBalance(shop.balance, event, this.shiftCoins);
+    if (shop.progress) {
+      shop.progress = {
+        ...shop.progress,
+        rep: shop.progress.rep + (event.repEarned ?? 0),
+        shifts: shop.progress.shifts + 1,
+      };
+    }
     hud.showResults(
       {
         money: event.money,
@@ -916,6 +929,9 @@ export class Match {
         grade: event.grade,
         payout: event.payout,
         walletEarned: event.walletEarned,
+        repEarned: event.repEarned,
+        tierBefore: event.tierBefore,
+        tierAfter: event.tierAfter,
         firstShiftBonus: event.firstShiftBonus,
         coinBoostBonus: event.coinBoostBonus,
         testDrive: event.testDrive ?? this.setup.testDrive,
