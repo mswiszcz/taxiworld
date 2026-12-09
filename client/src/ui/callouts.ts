@@ -1,3 +1,4 @@
+import type { FareRating } from "@taxiworld/shared";
 import type { CeremonyBeat } from "../game/ceremony.ts";
 import { formatMoney, ratingLabel, spokenCoins } from "../game/format.ts";
 import {
@@ -39,6 +40,12 @@ function rowValue(row: BreakdownRow, amount: number): string {
   return row.unit === "money" ? `${sign}${formatMoney(size)}` : `${sign}${Math.round(size)} s`;
 }
 
+function dropoffHeroTitle(rating: FareRating): string {
+  if (rating === "speedy") return "SPEEDY DROP-OFF!";
+  if (rating === "normal") return "GREAT DROP-OFF!";
+  return "MADE IT!";
+}
+
 interface Counter {
   node: HTMLElement;
   row: BreakdownRow;
@@ -55,6 +62,10 @@ export class Callouts {
   private beatKey = "";
   private shownId = 0;
   private counters: Counter[] = [];
+  private totalPanel: HTMLElement | undefined;
+  private totalValue: HTMLElement | undefined;
+  private totalDoneAt = 0;
+  private totalSlammed = false;
 
   constructor() {
     this.root.append(this.countdown, this.stage);
@@ -81,8 +92,7 @@ export class Callouts {
   update(now: number): void {
     const active = this.queue.current(now);
     if (!active) {
-      if (this.shownId !== 0) this.stage.replaceChildren();
-      this.shownId = 0;
+      if (this.shownId !== 0) this.resetActive();
       return;
     }
     if (active.id !== this.shownId) {
@@ -95,15 +105,36 @@ export class Callouts {
       setText(counter.node, rowValue(counter.row, amount));
       counter.node.parentElement?.classList.toggle("is-shown", elapsed >= counter.at);
     }
+    if (!this.totalSlammed && this.totalValue && elapsed >= this.totalDoneAt) {
+      this.totalSlammed = true;
+      this.totalValue.classList.add("is-slammed");
+      this.totalPanel?.classList.add("is-sheen");
+    }
   }
 
   clear(): void {
     this.queue.clear();
     this.beat(undefined, 0);
+    this.resetActive();
+  }
+
+  private resetActive(): void {
+    this.stage.replaceChildren();
+    this.shownId = 0;
+    this.counters = [];
+    this.totalPanel = undefined;
+    this.totalValue = undefined;
+    this.totalDoneAt = 0;
+    this.totalSlammed = false;
   }
 
   private render(callout: Callout): HTMLElement {
     this.counters = [];
+    this.totalPanel = undefined;
+    this.totalValue = undefined;
+    this.totalDoneAt = 0;
+    this.totalSlammed = false;
+
     if (callout.kind === "mission") {
       this.announce(`Mission complete! ${callout.text}. Plus ${spokenCoins(callout.reward)}`);
       return el(
@@ -137,18 +168,35 @@ export class Callouts {
     const rows = breakdown.rows.map((row, index) =>
       this.counterRow(row, ROW_START + index * ROW_STEP, ROW_COUNT, "callout-row"),
     );
+    const totalAt = ROW_START + breakdown.rows.length * ROW_STEP;
     const total = this.counterRow(
       { label: "Total", amount: breakdown.total, unit: "money" },
-      ROW_START + breakdown.rows.length * ROW_STEP,
+      totalAt,
       TOTAL_COUNT,
       "callout-row callout-total",
     );
+    this.totalDoneAt = totalAt + TOTAL_COUNT;
+    this.totalValue = this.counters[this.counters.length - 1]?.node;
+    const panel = el("div", { class: "callout-panel" }, ...rows, total);
+    this.totalPanel = panel;
+
+    const timeRow = breakdown.rows.find((row) => row.unit === "seconds");
+    const stampText =
+      timeRow && timeRow.amount > 0 ? `${rating} · +${Math.round(timeRow.amount)}s` : rating;
+
     return el(
       "div",
       { class: `callout callout-dropoff rating-${breakdown.rating}` },
-      el("div", { class: "callout-rating ink" }, `${rating}!`),
+      el(
+        "div",
+        { class: "dropoff-hero" },
+        el("span", { class: "dropoff-sunburst", "aria-hidden": "true" }),
+        el("span", { class: "dropoff-shockwave", "aria-hidden": "true" }),
+        el("div", { class: "dropoff-hero-title ink" }, dropoffHeroTitle(breakdown.rating)),
+        el("div", { class: "dropoff-rating-stamp ink" }, stampText),
+      ),
       badges.length > 0 ? el("div", { class: "callout-badges" }, ...badges) : undefined,
-      el("div", { class: "callout-panel" }, ...rows, total),
+      panel,
       stampLine ? el("div", { class: "callout-passport ink" }, stampLine) : undefined,
     );
   }

@@ -1,6 +1,7 @@
 import { Vector3 } from "three";
 import {
   IDLE_INPUT,
+  ITEMS,
   PARTY,
   PARTY_MAPS,
   POACH,
@@ -58,13 +59,8 @@ import { claimableBonus, doubleCoins } from "../game/doubleCoins.ts";
 import { FirstDrive } from "../game/firstDrive.ts";
 import { formatMoney, itemName, poachNotice, ratingLabel, tipPanel } from "../game/format.ts";
 import { inGameplay } from "../game/gameplay.ts";
-import {
-  dropoffFollowUp,
-  fareReadout,
-  passengerLabel,
-  scareToast,
-  sightToast,
-} from "../game/passengerCopy.ts";
+import { dropoffFollowUp, fareReadout, passengerLabel, scareToast } from "../game/passengerCopy.ts";
+import { fareQuote } from "../game/presentation.ts";
 import { stampLine } from "../game/passportCopy.ts";
 import {
   CLOSE_RANGE,
@@ -117,6 +113,7 @@ import { parsedPersona } from "../game/parsedPersona.ts";
 import { adBreak, adBreakActive, midgameThen } from "../ui/adBreak.ts";
 import { el } from "../ui/dom.ts";
 import { Hud } from "../ui/hud.ts";
+import { itemIcon } from "../ui/icons.ts";
 import type { MenuSettings } from "../game/menuContext.ts";
 import { LoadingScreen, WARM_PROGRESS } from "../ui/loadingScreen.ts";
 import { Minimap } from "../ui/minimap.ts";
@@ -553,6 +550,7 @@ export class Match {
     platform.loadingStop();
     platform.gameplayStop();
     this.hud?.modal.close();
+    this.hud?.dispose();
     music.setPaused(false);
     this.loading?.dispose();
     this.link?.close();
@@ -637,6 +635,7 @@ export class Match {
     this.show?.welcome(message.resumed);
     if (message.resumed) return;
     this.hud?.modal.close();
+    this.hud?.dispose();
     this.shiftFresh = 0;
     this.shiftGold = 0;
     this.shiftCoins = 0;
@@ -724,6 +723,8 @@ export class Match {
         this.wordAtCab(event.net, event.cause, event.net);
         if (mine) {
           hud.toast(event.cause === "slick" ? "Oil slick! Spun out." : "Pigeon strike!", "bad");
+          hud.resetCombo(true);
+          hud.impulseSpeedo(-65);
           this.audio.sound.impact("spin", 1);
           music.spin();
         }
@@ -735,11 +736,15 @@ export class Match {
       case "parcel":
         this.burstAtCab(event.net, POP, 30);
         if (mine) {
-          hud.tip({
-            key: "item",
-            title: itemName(event.item).toUpperCase(),
+          const tier = ITEMS[event.item].tier;
+          hud.shout({
+            main: itemName(event.item).toUpperCase(),
             value: "GOT IT!",
-            combo: 0,
+            tag: tier.toUpperCase(),
+            sub: isTouchMode() ? "TAP ITEM" : "PRESS Q TO USE",
+            icon: itemIcon(event.item, "hud-shout-icon"),
+            tone: `item-${tier}`,
+            durationMs: 2100,
           });
           hud.flashItem();
           this.touch?.flashItem();
@@ -783,10 +788,30 @@ export class Match {
           this.plateAnchor(this.dropoffs[event.landmark]),
           stampText,
         );
+        const ratingSub =
+          event.rating === "speedy"
+            ? "NAILED IT!"
+            : event.rating === "normal"
+              ? "CLEAN RUN"
+              : "JUST IN TIME";
+        const dropName = (landmark?.name ?? "DROP-OFF").toUpperCase();
+        hud.shout({
+          main: `+${formatMoney(event.earned)}!`,
+          value: event.timeBonus > 0 ? `+${Math.round(event.timeBonus)}s` : "",
+          tag: ratingLabel(event.rating),
+          sub: `${dropName} · ${ratingSub}`,
+          tone: "dropoff",
+          durationMs: 2600,
+        });
         const followUp = dropoffFollowUp(event, (index) => this.landmarkName(index));
-        if (followUp.resetCombo) hud.resetCombo();
+        if (followUp.resetCombo) hud.resetCombo(false);
         if (followUp.toast) hud.toast(followUp.toast);
-        hud.gainTime(event.timeBonus);
+        hud.flyDropoffRewards(
+          event.rating,
+          event.timeBonus,
+          (step) => this.audio.sound.coin(step),
+          () => hud.gainTime(event.timeBonus),
+        );
         this.effectAtCab((x, y, z) => {
           this.scene?.effects.dropoffBurst(x, y, z);
           this.scene?.effects.confetti(x, y, z, event.rating === "speedy" ? 1 : 0.6);
@@ -798,14 +823,16 @@ export class Match {
         hud.toast(scareToast(event.bonus, formatMoney), "bad");
         return;
       case "sight":
-        hud.toast(
-          sightToast(event.amount, this.landmarkName(event.landmark) ?? "a landmark", formatMoney),
-          "good",
-        );
+        hud.tip({
+          key: "sight",
+          title: (this.landmarkName(event.landmark) ?? "SIGHTSEEING").toUpperCase(),
+          value: `+${formatMoney(event.amount)}`,
+          combo: 0,
+        });
         return;
       case "fareFailed":
         hud.toast("Too slow! Your customer bailed.", "bad");
-        hud.resetCombo();
+        hud.resetCombo(true);
         this.show?.cue("fail");
         this.stingFareLost();
         return;
@@ -824,24 +851,39 @@ export class Match {
         return;
       case "splash":
         hud.toast("SPLASH! Taxis don't swim.", "bad");
-        hud.resetCombo();
+        hud.resetCombo(true);
+        hud.impulseSpeedo(-65);
         return;
-      case "itemUsed":
+      case "itemUsed": {
         hud.flashItem();
         this.touch?.flashItem();
-        hud.tip({
-          key: "item",
-          title: itemName(event.item).toUpperCase(),
-          value: "USED!",
-          combo: 0,
+        const tier = ITEMS[event.item].tier;
+        hud.shout({
+          main: itemName(event.item).toUpperCase(),
+          value: "ACTIVE!",
+          tag: tier.toUpperCase(),
+          icon: itemIcon(event.item, "hud-shout-icon"),
+          tone: `item-${tier}`,
+          durationMs: 1800,
         });
         this.audio.sound.blip(0.6);
         return;
-      case "missionDone":
+      }
+      case "missionDone": {
         hud.celebrateMission();
-        this.show?.mission(this.time, this.snapshot?.self.mission?.text ?? "Mission", event.reward);
+        const missionText = this.snapshot?.self.mission?.text ?? "Mission";
+        hud.shout({
+          main: "MISSION CLEAR!",
+          value: `+${event.reward} ◉`,
+          tag: "MISSION",
+          sub: missionText.toUpperCase(),
+          tone: "dropoff",
+          durationMs: 2400,
+        });
+        this.show?.mission(this.time, missionText, event.reward);
         buzz(BUZZ_LONG);
         return;
+      }
       case "shiftOver": {
         this.setMusicScene("results");
         music.sting("timeUp");
@@ -977,8 +1019,18 @@ export class Match {
     const notice = poachNotice(event, this.selfNet, (net) => this.roster.name(net));
     if (notice) {
       this.hud?.burst(notice.lines, notice.tone);
+      if (event.net === this.selfNet) {
+        const poachTotal = event.tip + event.bounty + (event.revenge ?? 0);
+        this.hud?.tip({
+          key: "poach",
+          title: event.instant ? "YOINKED" : "POACH",
+          value: `+${formatMoney(poachTotal)}`,
+          combo: 0,
+        });
+      }
       if (event.victim === this.selfNet) {
-        this.hud?.resetCombo();
+        this.hud?.resetCombo(true);
+        this.hud?.impulseSpeedo(-65);
         this.stingFareLost();
       }
       this.audio.sound.blip(notice.tone === "good" ? 1.8 : 0.5);
@@ -1026,12 +1078,24 @@ export class Match {
     );
     const landmark = customer && this.city?.landmarks[customer.destination];
     const from: Vec2 = customer ? [customer.x, customer.y] : [0, 0];
+    const dest = (customer && this.dropoffs[customer.destination]) ?? from;
+    const quote = fareQuote(from, dest, event.passenger);
+    const destName = landmark?.name ?? "the destination";
+    const tag = passengerLabel(event.passenger);
+    this.hud?.shout({
+      main: "PICK UP!",
+      value: `+${formatMoney(quote)}`,
+      tag,
+      sub: `TO ${destName.toUpperCase()}`,
+      tone: "pickup",
+      durationMs: 2200,
+    });
     this.show?.pickup(
       this.time,
       event.customerId,
       from,
-      (customer && this.dropoffs[customer.destination]) ?? from,
-      landmark?.name ?? "the destination",
+      dest,
+      destName,
       event.passenger,
       event.stops,
       this.plateAnchor(customer && from),
@@ -1069,6 +1133,7 @@ export class Match {
 
   private startShift(): void {
     this.hud?.modal.close();
+    this.hud?.dispose();
     if (
       this.setup.party ||
       this.setup.testDrive ||

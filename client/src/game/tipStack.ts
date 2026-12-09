@@ -63,4 +63,9 @@ export class ComboMeter {
   shown(now: number): number {
     return this.combo > 1 && now - this.lastTip < COMBO_WINDOW ? this.combo : 0;
   }
+
+  remaining(now: number): number {
+    if (this.combo <= 1) return 0;
+    return Math.max(0, Math.min(1, 1 - (now - this.lastTip) / COMBO_WINDOW));
+  }
 }

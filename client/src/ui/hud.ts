@@ -1,4 +1,9 @@
-import type { ItemId, PassengerKind } from "@taxiworld/shared";
+import {
+  LICENCE_GRADES,
+  type FareRating,
+  type ItemId,
+  type PassengerKind,
+} from "@taxiworld/shared";
 import { PANIC_ENTER_SECONDS } from "../audio/musicDirector.ts";
 import type { BoardRow } from "../game/board.ts";
 import {
@@ -29,14 +34,30 @@ import {
 } from "./resultsCard.ts";
 import { TimedNotice } from "./notice.ts";
 import { Speedometer } from "./speedometer.ts";
+import { prefersReducedMotion, springAnimate } from "./spring.ts";
 
 const TOAST_MS = 2600;
 const NOTICE_SECONDS = 1.5;
 const CLOCK_BONUS_SECONDS = 1.6;
 const BURST_MS = 1600;
+const NITRO_CELLS = 5;
 const NO_FARE_COLOR = "#9aa0ab";
+const REVERSED_GRADES = [...LICENCE_GRADES].reverse();
 
 export type ToastTone = "good" | "bad" | "info";
+
+export type HudShoutTone =
+  "pickup" | "dropoff" | "item-common" | "item-uncommon" | "item-rare" | "bonus";
+
+export interface HudShout {
+  main: string;
+  value?: string;
+  tag?: string;
+  sub?: string;
+  icon?: SVGSVGElement;
+  tone: HudShoutTone;
+  durationMs?: number;
+}
 
 export interface HudFrame {
   time: number;
@@ -110,11 +131,15 @@ export class Hud {
   );
   private lastFareShown = false;
   private readonly money = outlined("hud-panel-value");
+  private readonly gradeLabel = el("span", { class: "hud-grade-pill" }, "D £75");
+  private readonly gradeFill = el("span", { class: "hud-grade-fill" });
   private readonly coins = outlined("hud-panel-value");
   private readonly nitro = el("div", { class: "hud-nitro", hidden: true });
-  private readonly nitroFill = el("span", { class: "hud-nitro-fill" });
+  private readonly nitroFills: HTMLElement[] = [];
+  private readonly lastNitroCellTransforms = Array.from({ length: NITRO_CELLS }, () => "");
   private readonly nitroText = el("span", { class: "sr-only" });
   private nitroPercent = -1;
+  private wasBoosting = false;
   private readonly mission = el("div", { class: "hud-mission", hidden: true });
   private readonly missionText = el("span", { class: "hud-mission-text ink" });
   private readonly missionCount = el("span", { class: "hud-mission-count ink" });
@@ -157,15 +182,46 @@ export class Hud {
   private readonly toasts = el("div", { class: "hud-toasts", "aria-live": "polite" });
   private readonly notice = new TimedNotice(NOTICE_SECONDS);
   private readonly clockBonus = new TimedNotice(CLOCK_BONUS_SECONDS);
+  private readonly shoutIconSlot = el("span", { class: "hud-shout-icon-slot", hidden: true });
+  private readonly shoutMain = el("span", { class: "hud-shout-main ink" });
+  private readonly shoutValue = el("span", { class: "hud-shout-value ink", hidden: true });
+  private readonly shoutTag = el("span", { class: "hud-shout-tag", hidden: true });
+  private readonly shoutSub = el("span", { class: "hud-shout-sub ink", hidden: true });
+  private readonly shoutNode = el(
+    "div",
+    { class: "hud-shout", hidden: true, "aria-hidden": "true" },
+    el("div", { class: "hud-shout-head" }, this.shoutIconSlot, this.shoutMain, this.shoutValue),
+    el("div", { class: "hud-shout-meta" }, this.shoutTag, this.shoutSub),
+    el("span", { class: "hud-shout-streaks" }),
+  );
+  private shoutExitTimer: number | undefined;
+  private shoutHideTimer: number | undefined;
   private readonly tipList = el("div", { class: "hud-tips", "aria-live": "polite" });
   private readonly tipNodes = new Map<number, HTMLElement>();
   private readonly tips = new TipStack();
   private readonly comboMeter = new ComboMeter();
-  private readonly combo = el("div", { class: "hud-combo", hidden: true, "aria-hidden": "true" });
+  private readonly comboLabel = el("span", { class: "hud-combo-label ink" }, "Combo");
   private readonly comboValue = el("span", { class: "hud-combo-value ink" });
+  private readonly comboFuseFill = el("span", { class: "hud-combo-fuse-fill" });
+  private readonly combo = el(
+    "div",
+    { class: "hud-combo", hidden: true, "aria-hidden": "true" },
+    el("div", { class: "hud-combo-main" }, this.comboLabel, this.comboValue),
+    el("span", { class: "hud-combo-fuse-track" }, this.comboFuseFill),
+    el("span", { class: "hud-combo-streaks" }),
+  );
   private shownCombo = 0;
-  private readonly action = el("div", { class: "hud-action" }, this.combo, this.tipList);
+  private comboGen = 0;
+  private lastFuseTransform = "";
+  private readonly action = el(
+    "div",
+    { class: "hud-action" },
+    this.shoutNode,
+    this.combo,
+    this.tipList,
+  );
   private readonly bursts = el("div", { class: "hud-bursts", "aria-live": "assertive" });
+  private readonly flightLayer = el("div", { class: "hud-flight-layer", "aria-hidden": "true" });
   private readonly banner = el("div", { class: "hud-banner", role: "status", hidden: true });
   private readonly surgeBanner = el("div", { class: "hud-surge", role: "status", hidden: true });
   private readonly boostBadge = el("span", { class: "hud-boost-badge ink", hidden: true });
@@ -177,11 +233,13 @@ export class Hud {
   });
   private readonly minimap: HTMLElement;
   readonly modal: ModalLayer;
+  private readonly timers = new Set<number>();
   private now = 0;
   private shownMoney = 0;
   private shownCoins = 0;
+  private lastGradeText = "";
+  private lastGradeTransform = "";
   private lastSpeedLines = "";
-  private lastNitroTransform = "";
   private lastMissionTransform = "";
   private lastFareTransform = "";
   private lastFareRating = "";
@@ -226,11 +284,6 @@ export class Hud {
         this.fareMeter,
       ),
     );
-    this.combo.append(
-      el("span", { class: "hud-combo-label ink" }, "Combo"),
-      this.comboValue,
-      el("span", { class: "hud-combo-streaks" }),
-    );
     this.minimap = el(
       "div",
       { class: "hud-minimap" },
@@ -264,6 +317,12 @@ export class Hud {
           { class: "hud-panel hud-money", "aria-label": "Money" },
           el("span", { class: "hud-panel-label ink" }, "Earned"),
           this.money,
+          el(
+            "div",
+            { class: "hud-grade-mini", title: "Progress toward next Licence Grade" },
+            this.gradeLabel,
+            el("span", { class: "hud-grade-track" }, this.gradeFill),
+          ),
         ),
         el(
           "div",
@@ -284,6 +343,7 @@ export class Hud {
       this.toasts,
       this.minimap,
       el("p", { class: "hud-attribution" }, shortAttribution(options.attribution)),
+      this.flightLayer,
       this.modal.root,
     );
   }
@@ -307,6 +367,7 @@ export class Hud {
     this.shownMoney = tickToward(this.shownMoney, frame.money, dt);
     setText(this.money, formatMoney(this.shownMoney));
     this.money.classList.toggle("is-ticking", this.shownMoney < frame.money);
+    this.renderGradeProgress(frame.money);
     this.shownCoins = tickToward(this.shownCoins, frame.wallet, dt);
     setText(this.coins, formatCoins(Math.floor(this.shownCoins)));
     this.coins.classList.toggle("is-ticking", this.shownCoins < frame.wallet);
@@ -315,7 +376,7 @@ export class Hud {
       this.record,
       `${frame.fares} fare${frame.fares === 1 ? "" : "s"} · ${frame.poaches} poach${frame.poaches === 1 ? "" : "es"}`,
     );
-    this.speedometer.update(frame.mph, frame.boost);
+    this.speedometer.update(frame.mph, frame.boost, dt);
     this.renderNitro(frame.nitro);
     this.renderMission(frame.onShift ? frame.mission : undefined);
     this.renderFare(frame.fare);
@@ -351,6 +412,87 @@ export class Hud {
 
   setMaxMph(maxMph: number): void {
     this.speedometer.setMax(maxMph);
+  }
+
+  impulseSpeedo(velocity: number): void {
+    this.speedometer.impulse(velocity);
+  }
+
+  shout(spec: HudShout): void {
+    this.clearTimer(this.shoutExitTimer);
+    this.clearTimer(this.shoutHideTimer);
+    this.shoutExitTimer = undefined;
+    this.shoutHideTimer = undefined;
+
+    this.shoutNode.classList.remove("is-exit");
+    this.shoutNode.dataset.tone = spec.tone;
+    setText(this.shoutMain, spec.main);
+    const val = spec.value ?? "";
+    setText(this.shoutValue, val);
+    this.shoutValue.hidden = val === "";
+    const tag = spec.tag ?? "";
+    setText(this.shoutTag, tag);
+    this.shoutTag.hidden = tag === "";
+    const sub = spec.sub ?? "";
+    setText(this.shoutSub, sub);
+    this.shoutSub.hidden = sub === "";
+    if (spec.icon) {
+      this.shoutIconSlot.replaceChildren(spec.icon);
+      this.shoutIconSlot.hidden = false;
+    } else {
+      this.shoutIconSlot.replaceChildren();
+      this.shoutIconSlot.hidden = true;
+    }
+    this.shoutNode.hidden = false;
+
+    springAnimate(
+      this.shoutNode,
+      (s) => ({
+        opacity: Math.min(1, s * 2.4),
+        transform: `rotate(${(-8 + s * 3).toFixed(2)}deg) translateX(${((1 - s) * -36).toFixed(1)}px) scale(${(0.75 + s * 0.25).toFixed(3)})`,
+      }),
+      { duration: 420, stiffness: 320, damping: 16 },
+    );
+
+    this.shoutExitTimer = this.schedule(() => {
+      this.shoutNode.classList.add("is-exit");
+      this.shoutHideTimer = this.schedule(() => {
+        this.shoutNode.hidden = true;
+        this.shoutNode.classList.remove("is-exit");
+      }, 240);
+    }, spec.durationMs ?? 2300);
+  }
+
+  flyDropoffRewards(
+    rating: FareRating,
+    timeBonus: number,
+    onCoinArrive?: (step: number) => void,
+    onTimeArrive?: () => void,
+  ): void {
+    if (prefersReducedMotion() || typeof this.flightLayer.animate !== "function") {
+      onCoinArrive?.(0);
+      if (timeBonus > 0) onTimeArrive?.();
+      return;
+    }
+    const coinCount = rating === "speedy" ? 10 : rating === "normal" ? 6 : 3;
+    for (let i = 0; i < coinCount; i++) {
+      this.flyChip("coin", "£", this.money, 90 + i * 48, () => {
+        springAnimate(
+          this.money,
+          (s) => ({
+            transform: `scale(${(1 + (1 - Math.abs(1 - s)) * 0.24).toFixed(3)})`,
+          }),
+          { duration: 280, stiffness: 380, damping: 14 },
+        );
+        onCoinArrive?.(i);
+      });
+    }
+    if (timeBonus > 0) {
+      this.flyChip("time", `+${Math.round(timeBonus)}s`, this.timerPanel, 200, () => {
+        restart(this.timerPanel, "is-impact");
+        onTimeArrive?.();
+      });
+    }
   }
 
   gainTime(seconds: number): void {
@@ -396,7 +538,7 @@ export class Hud {
 
   toast(text: string, tone: ToastTone = "info"): void {
     const toast = this.pop(text, tone);
-    setTimeout(() => toast.remove(), TOAST_MS);
+    this.schedule(() => toast.remove(), TOAST_MS);
   }
 
   setMapMode(mode: MinimapMode): void {
@@ -415,19 +557,60 @@ export class Hud {
 
   tip(panel: TipPanel): void {
     const entry = this.tips.push(panel, this.now);
-    if (panel.combo > 0) this.comboMeter.record(panel.combo, this.now);
+    if (panel.combo > 0) {
+      this.comboGen += 1;
+      this.comboMeter.record(panel.combo, this.now);
+    }
     const existing = this.tipNodes.get(entry.id);
     if (existing) {
       this.fillTip(existing, entry);
-      existing.classList.remove("is-bump");
-      void existing.offsetWidth;
-      existing.classList.add("is-bump");
+      restart(existing, "is-bump");
+      springAnimate(
+        existing,
+        (s) => ({
+          transform: `rotate(-5deg) translateX(${((1 - s) * -28).toFixed(1)}px) scale(${(0.85 + s * 0.15).toFixed(3)})`,
+        }),
+        { duration: 320, stiffness: 340, damping: 15 },
+      );
     }
     this.renderTips();
+    this.renderCombo();
   }
 
-  resetCombo(): void {
+  resetCombo(shatter = false): void {
+    this.comboGen += 1;
+    const gen = this.comboGen;
+    if (
+      shatter &&
+      this.shownCombo > 1 &&
+      !prefersReducedMotion() &&
+      typeof this.comboLabel.animate === "function"
+    ) {
+      this.comboLabel.animate(
+        [
+          { transform: "translate(0,0) rotate(0deg)", opacity: 1 },
+          { transform: "translate(-22px, 18px) rotate(-18deg)", opacity: 0 },
+        ],
+        { duration: 380, easing: "cubic-bezier(0.2, 0.8, 0.4, 1)", fill: "none" },
+      );
+      this.comboValue.animate(
+        [
+          { transform: "translate(0,0) rotate(0deg) scale(1)", opacity: 1 },
+          { transform: "translate(24px, 28px) rotate(22deg) scale(0.7)", opacity: 0 },
+        ],
+        { duration: 380, easing: "cubic-bezier(0.2, 0.8, 0.4, 1)", fill: "none" },
+      );
+      this.schedule(() => {
+        if (gen !== this.comboGen) return;
+        this.comboMeter.reset();
+        this.shownCombo = 0;
+        this.combo.hidden = true;
+      }, 390);
+      return;
+    }
     this.comboMeter.reset();
+    this.shownCombo = 0;
+    this.combo.hidden = true;
   }
 
   burst(lines: readonly string[], tone: ToastTone): void {
@@ -444,7 +627,7 @@ export class Hud {
       this.lastBurstTransform = transform;
       this.bursts.style.transform = transform;
     }
-    setTimeout(() => burst.remove(), BURST_MS);
+    this.schedule(() => burst.remove(), BURST_MS);
   }
 
   showResults(
@@ -465,6 +648,92 @@ export class Hud {
     this.modal.show(view.card, view.focus, view.dispose);
   }
 
+  dispose(): void {
+    for (const id of this.timers) clearTimeout(id);
+    this.timers.clear();
+    this.flightLayer.replaceChildren();
+  }
+
+  private schedule(fn: () => void, ms: number): number {
+    const id = window.setTimeout(() => {
+      this.timers.delete(id);
+      fn();
+    }, ms);
+    this.timers.add(id);
+    return id;
+  }
+
+  private clearTimer(id: number | undefined): void {
+    if (id === undefined) return;
+    clearTimeout(id);
+    this.timers.delete(id);
+  }
+
+  private flyChip(
+    kind: "coin" | "time",
+    text: string,
+    targetNode: HTMLElement,
+    delayMs: number,
+    onArrive: () => void,
+  ): void {
+    const stageRect = this.root.getBoundingClientRect();
+    const targetRect = targetNode.getBoundingClientRect();
+    if (!stageRect.width || !stageRect.height || !targetRect.width) {
+      this.schedule(onArrive, delayMs);
+      return;
+    }
+    const anchorInBounds =
+      this.anchorX > 40 &&
+      this.anchorX < stageRect.width - 40 &&
+      this.anchorY > 60 &&
+      this.anchorY < stageRect.height - 40;
+    const baseStartX = anchorInBounds ? this.anchorX : stageRect.width * 0.48;
+    const baseStartY = anchorInBounds ? this.anchorY : stageRect.height * 0.64;
+    const startX = baseStartX + (Math.random() - 0.5) * stageRect.width * 0.1;
+    const startY = baseStartY + (Math.random() - 0.5) * stageRect.height * 0.06;
+    const endX = targetRect.left - stageRect.left + targetRect.width * 0.5;
+    const endY = targetRect.top - stageRect.top + targetRect.height * 0.5;
+    const ctrlX = (startX + endX) * 0.5 - (80 + Math.random() * 90);
+    const ctrlY = Math.min(startY, endY) - (45 + Math.random() * 65);
+
+    this.schedule(() => {
+      const chip = el(
+        "div",
+        { class: `fly-chip ${kind === "coin" ? "fly-coin" : "fly-time ink"}` },
+        text,
+      );
+      this.flightLayer.append(chip);
+      if (typeof chip.animate !== "function") {
+        chip.remove();
+        onArrive();
+        return;
+      }
+      const samples = 16;
+      const frames: Keyframe[] = [];
+      for (let i = 0; i <= samples; i++) {
+        const raw = i / samples;
+        const t = 1 - Math.pow(1 - raw, 2.2);
+        const inv = 1 - t;
+        const x = inv * inv * startX + 2 * inv * t * ctrlX + t * t * endX;
+        const y = inv * inv * startY + 2 * inv * t * ctrlY + t * t * endY;
+        const scale = raw < 0.25 ? 0.55 + (raw / 0.25) * 0.6 : 1.15 - raw * 0.35;
+        const rot = (1 - raw) * (kind === "coin" ? 280 : -18);
+        frames.push({
+          transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%) scale(${scale.toFixed(2)}) rotate(${rot.toFixed(0)}deg)`,
+          opacity: raw > 0.85 ? (1 - raw) / 0.15 : 1,
+        });
+      }
+      const anim = chip.animate(frames, { duration: 540, easing: "linear", fill: "forwards" });
+      anim.onfinish = () => {
+        chip.remove();
+        onArrive();
+      };
+      anim.oncancel = () => {
+        chip.remove();
+      };
+    }, delayMs);
+  }
+
   private setBoardOpen(open: boolean): void {
     this.boardOpen = open;
     this.board.hidden = !open;
@@ -472,20 +741,62 @@ export class Hud {
   }
 
   private buildNitro(): void {
+    const cells = el("div", { class: "hud-nitro-cells", "aria-hidden": "true" });
+    for (let i = 0; i < NITRO_CELLS; i++) {
+      const fill = el("span", { class: "hud-nitro-cell-fill" });
+      this.nitroFills.push(fill);
+      cells.append(el("span", { class: "hud-nitro-cell" }, fill));
+    }
     this.nitro.append(
       el("span", { class: "hud-nitro-label ink", "aria-hidden": "true" }, "Nitro"),
-      el("span", { class: "hud-nitro-track", "aria-hidden": "true" }, this.nitroFill),
+      cells,
       this.nitroText,
     );
   }
 
+  private renderGradeProgress(money: number): void {
+    const nextIdx = REVERSED_GRADES.findIndex((g) => money < g.minMoney);
+    let label: string;
+    let pct: number;
+    if (nextIdx >= 0) {
+      const next = REVERSED_GRADES[nextIdx]!;
+      const floor = REVERSED_GRADES[nextIdx - 1]?.minMoney ?? 0;
+      const span = Math.max(1, next.minMoney - floor);
+      pct = Math.max(0, Math.min(1, (money - floor) / span));
+      label = `${next.grade} £${next.minMoney}`;
+    } else {
+      pct = 1;
+      label = "GRADE S!";
+    }
+    if (label !== this.lastGradeText) {
+      this.lastGradeText = label;
+      setText(this.gradeLabel, label);
+    }
+    const transform = `scaleX(${pct.toFixed(3)})`;
+    if (transform !== this.lastGradeTransform) {
+      this.lastGradeTransform = transform;
+      this.gradeFill.style.transform = transform;
+    }
+  }
+
   private renderNitro(nitro: NitroView | undefined): void {
     this.nitro.hidden = !nitro;
-    if (!nitro) return;
-    const transform = `scaleX(${nitro.shown.toFixed(3)})`;
-    if (transform !== this.lastNitroTransform) {
-      this.lastNitroTransform = transform;
-      this.nitroFill.style.setProperty("transform", transform);
+    if (!nitro) {
+      this.wasBoosting = false;
+      return;
+    }
+    if (!this.wasBoosting && nitro.boosting) {
+      this.speedometer.impulse(28);
+    }
+    this.wasBoosting = nitro.boosting;
+
+    for (let i = 0; i < NITRO_CELLS; i++) {
+      const fill = Math.max(0, Math.min(1, nitro.shown * NITRO_CELLS - i));
+      const transform = `scaleX(${fill.toFixed(3)})`;
+      if (transform !== this.lastNitroCellTransforms[i]) {
+        this.lastNitroCellTransforms[i] = transform;
+        this.nitroFills[i]!.style.setProperty("transform", transform);
+      }
     }
     this.nitro.classList.toggle("is-low", !nitro.ready);
     this.nitro.classList.toggle("is-burning", nitro.boosting);
@@ -588,10 +899,18 @@ export class Hud {
       this.fillTip(node, entry);
       this.tipNodes.set(entry.id, node);
       this.tipList.append(node);
+      springAnimate(
+        node,
+        (s) => ({
+          transform: `rotate(-5deg) translateX(${((1 - s) * -28).toFixed(1)}px) scale(${(0.85 + s * 0.15).toFixed(3)})`,
+        }),
+        { duration: 320, stiffness: 340, damping: 15 },
+      );
     }
   }
 
   private fillTip(node: HTMLElement, entry: TipEntry): void {
+    node.dataset.kind = entry.key;
     node.replaceChildren(
       el("span", { class: "hud-tip-title ink" }, entry.title),
       el(
@@ -605,14 +924,33 @@ export class Hud {
 
   private renderCombo(): void {
     const combo = this.comboMeter.shown(this.now);
-    if (combo === this.shownCombo) return;
-    this.shownCombo = combo;
-    this.combo.hidden = combo === 0;
+    if (combo !== this.shownCombo) {
+      const prev = this.shownCombo;
+      this.shownCombo = combo;
+      this.combo.hidden = combo === 0;
+      if (combo > 0) {
+        this.combo.dataset.heat = combo >= 6 ? "max" : combo >= 4 ? "hot" : "warm";
+        setText(this.comboValue, `×${combo}`);
+        if (combo > prev) {
+          springAnimate(
+            this.combo,
+            (s) => ({
+              transform: `rotate(-5deg) scale(${(0.75 + s * 0.25).toFixed(3)})`,
+            }),
+            { duration: 360, stiffness: 360, damping: 14 },
+          );
+          restart(this.combo, "is-bump");
+        }
+      }
+    }
     if (combo === 0) return;
-    setText(this.comboValue, `×${combo}`);
-    this.combo.classList.remove("is-bump");
-    void this.combo.offsetWidth;
-    this.combo.classList.add("is-bump");
+    const frac = this.comboMeter.remaining(this.now);
+    const fuseTransform = `scaleX(${frac.toFixed(3)})`;
+    if (fuseTransform !== this.lastFuseTransform) {
+      this.lastFuseTransform = fuseTransform;
+      this.comboFuseFill.style.transform = fuseTransform;
+    }
+    this.combo.classList.toggle("is-fuse-low", frac < 0.3);
   }
 
   private renderItem(item: ItemId | null): void {

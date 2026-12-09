@@ -89,6 +89,18 @@ describe("ComboMeter", () => {
       meter.record(4, 10);
       meter.reset();
       expect(meter.shown(10.5)).toBe(0);
+      expect(meter.remaining(10.5)).toBe(0);
+    });
+  });
+
+  describe("remaining fuse fraction", () => {
+    it("decays linearly from 1 at record to 0 at window expiry", () => {
+      const meter = new ComboMeter();
+      meter.record(3, 10);
+      expect(meter.remaining(10)).toBe(1);
+      expect(meter.remaining(10 + COMBO_WINDOW / 2)).toBeCloseTo(0.5);
+      expect(meter.remaining(10 + COMBO_WINDOW)).toBe(0);
+      expect(meter.remaining(10 + COMBO_WINDOW + 1)).toBe(0);
     });
   });
 });
