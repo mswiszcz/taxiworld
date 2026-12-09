@@ -78,6 +78,20 @@ class CarMetrics:
 
     track_override: float | None = None
     fender_half_width: float | None = None
+    front_chin_x: float | None = None
+    front_chin_z: float | None = None
+    front_corner_x: float | None = None
+    front_corner_hw: float | None = None
+    rear_valance_x: float | None = None
+    rear_valance_z: float | None = None
+    rear_corner_x: float | None = None
+    rear_corner_hw: float | None = None
+    sill_z: float | None = None
+    sill_hw: float | None = None
+    roof_scoop_z: float | None = None
+    roof_scoop_slope: float = 0.0
+    spoiler_post_z: float | None = None
+    mirror_mount_y: float | None = None
 
     @property
     def arch_top(self):
@@ -153,8 +167,11 @@ def _lathed_tyre(radius, width, sides=(1,)):
 
 def front_bumpers(root, m: CarMetrics, mats):
     front = m.length / 2
-    hw = m.nose if m.nose else (m.fender_half_width or m.half_width)
-    z_low = max(0.18, m.bottom - 0.03)
+    hw = m.nose if m.nose else (m.front_corner_hw or m.fender_half_width or m.half_width)
+    c_hw = min(hw, m.front_corner_hw) if (m.nose and m.front_corner_hw) else hw
+    z_low = m.front_chin_z if m.front_chin_z is not None else max(0.18, m.bottom - 0.03)
+    chin_x = m.front_chin_x if m.front_chin_x is not None else (front - 0.04)
+    c_x = m.front_corner_x if m.front_corner_x is not None else (chin_x - 0.14)
     pz = m.front_plate_z if m.front_plate_z is not None else z_low + 0.30
     px0 = m.front_plate_x if m.front_plate_x is not None else (front + 0.015)
 
@@ -163,53 +180,67 @@ def front_bumpers(root, m: CarMetrics, mats):
     add_plate(stock, px0, pz, 1, mats)
     stock.object("frontBumper_0", root)
 
-    # Variant 1: Sport Carbon Chin Splitter
+    # Variant 1: Sport Carbon Chin Splitter (flush to tapered front bumper corners)
     sport = Builder()
-    spl_w = hw * 2 + 0.08
-    spl_x = px0 - 0.04
-    pts1 = [(-0.22, -0.018), (0.14, -0.015), (0.17, 0.018), (-0.18, 0.025)]
-    sport.add(place(profile(pts1, spl_w / 2, bevel=0.008), (spl_x, 0, z_low)), mats["trim"])
+    spl_w = c_hw * 2 - 0.02
+    pts1 = [(-0.36, -0.02), (0.12, -0.015), (0.15, 0.022), (-0.36, 0.045)]
+    sport.add(place(profile(pts1, spl_w / 2, bevel=0.008), (chin_x, 0, z_low + 0.012)), mats["trim"])
     for side in (1, -1):
-        sport.add(box((0.26, 0.03, 0.09), (spl_x + 0.02, side * (spl_w / 2 + 0.01), z_low + 0.035), bevel=0.01), mats["paint"])
-    add_plate(sport, px0 + 0.02, pz, 1, mats)
+        sport.add(
+            box((max(0.24, chin_x - c_x + 0.14), 0.06, 0.11), ((chin_x + c_x) / 2 - 0.02, side * (spl_w / 2 - 0.015), z_low + 0.05), bevel=0.01),
+            mats["paint"],
+        )
+    add_plate(sport, px0 + 0.01, pz, 1, mats)
     sport.object("frontBumper_1", root)
 
-    # Variant 2: GT Track Aero Splitter + Dive Canards
+    # Variant 2: GT Track Aero Splitter + Dive Canards (flush to tapered bumper corners)
     gt = Builder()
-    gt_w = spl_w + 0.08
-    gt_x = px0 - 0.02
-    pts2 = [(-0.26, -0.02), (0.20, -0.018), (0.24, 0.022), (-0.22, 0.03)]
-    gt.add(place(profile(pts2, gt_w / 2, bevel=0.01), (gt_x, 0, z_low)), mats["trim"])
-    gt.add(box((0.10, hw * 0.96, 0.035), (gt_x + 0.14, 0, z_low + 0.038), bevel=0.01), mats["paint"])
+    gt_w = spl_w + 0.05
+    pts2 = [(-0.38, -0.02), (0.16, -0.018), (0.20, 0.024), (-0.38, 0.048)]
+    gt.add(place(profile(pts2, gt_w / 2, bevel=0.01), (chin_x, 0, z_low + 0.012)), mats["trim"])
+    gt.add(box((0.12, c_hw * 0.94, 0.045), (chin_x + 0.06, 0, z_low + 0.045), bevel=0.01), mats["paint"])
     for side in (1, -1):
-        gt.add(box((0.24, 0.035, 0.12), (gt_x + 0.05, side * (gt_w / 2 + 0.015), z_low + 0.045)), mats["trim"])
-        gt.add(box((0.20, 0.09, 0.025), (gt_x + 0.03, side * (hw + 0.03), z_low + 0.22), rot=("Y", -0.24)), mats["trim"])
-        gt.add(beam((gt_x + 0.16, side * (hw * 0.42), z_low + 0.02), (gt_x + 0.05, side * (hw * 0.36), z_low + 0.18), 0.014), mats["chrome"])
-    add_plate(gt, px0 + 0.03, pz + 0.02, 1, mats)
+        gt.add(
+            box((max(0.26, chin_x - c_x + 0.16), 0.055, 0.13), ((chin_x + c_x) / 2 - 0.02, side * (gt_w / 2 - 0.015), z_low + 0.06)),
+            mats["trim"],
+        )
+        gt.add(box((0.20, 0.11, 0.028), (c_x - 0.02, side * (c_hw - 0.02), z_low + 0.20), rot=("Y", -0.22)), mats["trim"])
+        gt.add(
+            beam((chin_x + 0.12, side * (c_hw * 0.40), z_low + 0.03), (chin_x - 0.12, side * (c_hw * 0.36), z_low + 0.20), 0.016),
+            mats["chrome"],
+        )
+    add_plate(gt, px0 + 0.015, pz + 0.01, 1, mats)
     gt.object("frontBumper_2", root)
 
-    # Variant 3: Outlaw Tubular Bash Bar + Quad Rally Fog Lamps
+    # Variant 3: Outlaw Tubular Bash Bar + Quad Rally Fog Lamps (skid plate + twin rear tubes weld into fascia)
     rally = Builder()
-    rx = px0 + 0.06
-    rally.add(box((0.24, hw * 1.25, 0.045), (rx - 0.02, 0, z_low + 0.02), rot=("Y", -0.25), bevel=0.01), mats["chrome"])
-    bar_low = z_low + 0.06
-    bar_high = min(m.hood + 0.05, z_low + 0.34)
-    for y in (hw * 0.46, -hw * 0.46):
-        rally.add(beam((rx - 0.08, y, bar_low), (rx + 0.06, y, bar_high), 0.045), mats["trim"])
-    for z in (bar_low + 0.04, bar_high):
-        rally.add(beam((rx + 0.05, -hw * 0.72, z), (rx + 0.05, hw * 0.72, z), 0.042), mats["chrome"])
-    fog_span = hw * 0.50
+    bar_x = max(chin_x + 0.09, px0 + 0.02)
+    rally.add(
+        box((0.30, c_hw * 1.18, 0.045), (chin_x - 0.03, 0, z_low + 0.025), rot=("Y", -0.22), bevel=0.01),
+        mats["chrome"],
+    )
+    bar_low = z_low + 0.07
+    bar_high = min(m.hood + 0.03, z_low + 0.34)
+    for y in (c_hw * 0.44, -c_hw * 0.44):
+        rally.add(beam((chin_x - 0.04, y, bar_low), (bar_x, y, bar_high), 0.045), mats["trim"])
+        for z in (bar_low + 0.03, bar_high):
+            rally.add(beam((bar_x, y, z), (chin_x - 0.22, y, z), 0.038), mats["trim"])
+    for z in (bar_low + 0.03, bar_high):
+        rally.add(beam((bar_x, -c_hw * 0.72, z), (bar_x, c_hw * 0.72, z), 0.042), mats["chrome"])
+    fog_span = c_hw * 0.48
     for fy in (-fog_span, -fog_span * 0.34, fog_span * 0.34, fog_span):
-        rally.add(cylinder(0.062, 0.055, 8, (rx + 0.06, fy, bar_high + 0.04), axis="X"), mats["trim"])
-        rally.add(cylinder(0.046, 0.062, 8, (rx + 0.066, fy, bar_high + 0.04), axis="X"), mats["light_head"])
-    add_plate(rally, rx + 0.09, (bar_low + bar_high) / 2, 1, mats)
+        rally.add(cylinder(0.060, 0.06, 8, (bar_x + 0.02, fy, bar_high + 0.04), axis="X"), mats["trim"])
+        rally.add(cylinder(0.044, 0.068, 8, (bar_x + 0.026, fy, bar_high + 0.04), axis="X"), mats["light_head"])
+    add_plate(rally, bar_x + 0.03, (bar_low + bar_high) / 2, 1, mats)
     rally.object("frontBumper_3", root)
 
 
 def rear_bumpers(root, m: CarMetrics, mats):
     rear = -m.length / 2
-    hw = m.fender_half_width or m.half_width
-    z_low = max(0.18, m.bottom - 0.02)
+    hw = m.rear_corner_hw or m.fender_half_width or m.half_width
+    rc_x = m.rear_corner_x if m.rear_corner_x is not None else (rear + 0.14)
+    z_low = m.rear_valance_z if m.rear_valance_z is not None else max(0.18, m.bottom - 0.02)
+    val_x = m.rear_valance_x if m.rear_valance_x is not None else (rear + 0.04)
     pz = m.rear_plate_z if m.rear_plate_z is not None else z_low + 0.38
     rx0 = m.rear_plate_x if m.rear_plate_x is not None else (rear - 0.012)
 
@@ -218,34 +249,39 @@ def rear_bumpers(root, m: CarMetrics, mats):
     add_plate(stock, rx0, pz, -1, mats)
     stock.object("rearBumper_0", root)
 
-    # Variant 1: Sport Finned Diffuser
+    # Variant 1: Sport Finned Diffuser (tucks deep into rear valance with zero daylight seam)
     diff = Builder()
-    dx = rx0 + 0.04
-    pts1 = [(-0.14, -0.018), (0.18, -0.02), (0.18, 0.03), (-0.12, 0.025)]
-    diff.add(place(profile(pts1, hw * 0.82, bevel=0.008), (dx, 0, z_low)), mats["trim"])
+    pts1 = [(-0.12, -0.018), (0.36, -0.018), (0.36, 0.068), (-0.10, 0.058)]
+    diff.add(place(profile(pts1, hw * 0.80, bevel=0.008), (val_x + 0.02, 0, z_low + 0.018)), mats["trim"])
     for k in (-0.48, -0.16, 0.16, 0.48):
-        diff.add(box((0.24, 0.024, 0.10), (dx - 0.01, k * hw, z_low + 0.04), bevel=0.006), mats["trim"])
-    add_plate(diff, rx0 - 0.01, pz, -1, mats)
+        diff.add(box((0.32, 0.026, 0.12), (val_x + 0.06, k * hw, z_low + 0.055), bevel=0.006), mats["trim"])
+    add_plate(diff, rx0 - 0.008, pz, -1, mats)
     diff.object("rearBumper_1", root)
 
     # Variant 2: GT Track Twin-Tunnel Diffuser + Tow Hook
     gt = Builder()
-    gt.add(place(profile(pts1, hw * 0.90, bevel=0.008), (dx - 0.02, 0, z_low - 0.01)), mats["trim"])
+    gt.add(place(profile(pts1, hw * 0.88, bevel=0.008), (val_x + 0.01, 0, z_low + 0.015)), mats["trim"])
     for k in (-0.60, -0.22, 0.22, 0.60):
-        gt.add(box((0.30, 0.028, 0.13), (dx - 0.03, k * hw, z_low + 0.045)), mats["trim"])
+        gt.add(box((0.36, 0.030, 0.135), (val_x + 0.06, k * hw, z_low + 0.062)), mats["trim"])
     for side in (1, -1):
-        gt.add(box((0.22, 0.038, 0.14), (dx + 0.04, side * (hw + 0.01), z_low + 0.08)), mats["paint"])
-    gt.add(box((0.08, 0.06, 0.02), (dx - 0.14, 0.28 * hw, z_low + 0.06)), mats["caliper"])
-    add_plate(gt, rx0 - 0.02, pz, -1, mats)
+        gt.add(
+            box((max(0.24, rc_x - val_x + 0.16), 0.095, 0.15), ((rc_x + val_x) / 2 + 0.03, side * (hw - 0.035), z_low + 0.095)),
+            mats["paint"],
+        )
+    gt.add(box((0.12, 0.06, 0.022), (val_x - 0.08, 0.28 * hw, z_low + 0.065)), mats["caliper"])
+    add_plate(gt, rx0 - 0.012, pz, -1, mats)
     gt.object("rearBumper_2", root)
 
     # Variant 3: Widebody Corner Spats + Valance
     wide = Builder()
-    wide.add(place(profile(pts1, hw * 0.94, bevel=0.01), (dx - 0.02, 0, z_low)), mats["trim"])
+    wide.add(place(profile(pts1, hw * 0.90, bevel=0.01), (val_x + 0.01, 0, z_low + 0.018)), mats["trim"])
     for side in (1, -1):
-        wide.add(box((0.26, 0.10, 0.22), (dx + 0.05, side * (hw + 0.02), z_low + 0.12), bevel=0.025), mats["paint"])
-        wide.add(box((0.18, 0.03, 0.12), (dx - 0.02, side * hw * 0.52, z_low + 0.05), bevel=0.006), mats["trim"])
-    add_plate(wide, rx0 - 0.02, pz, -1, mats)
+        wide.add(
+            box((max(0.28, rc_x - val_x + 0.20), 0.14, 0.22), ((rc_x + val_x) / 2 + 0.04, side * (hw - 0.025), z_low + 0.125), bevel=0.025),
+            mats["paint"],
+        )
+        wide.add(box((0.28, 0.032, 0.12), (val_x + 0.05, side * hw * 0.52, z_low + 0.062), bevel=0.006), mats["trim"])
+    add_plate(wide, rx0 - 0.012, pz, -1, mats)
     wide.object("rearBumper_3", root)
 
 
@@ -255,36 +291,37 @@ def skirts(root, m: CarMetrics, mats):
     span_rear = m.rear_axle + arch + 0.02
     length = max(0.5, span_front - span_rear)
     centre = (span_front + span_rear) / 2
-    hw = m.fender_half_width or m.half_width
-    z_sill = max(0.18, m.bottom - 0.02)
+    hw = m.sill_hw or m.fender_half_width or m.half_width
+    fender_hw = m.fender_half_width or m.half_width
+    z_sill = m.sill_z if m.sill_z is not None else max(0.18, m.bottom - 0.02)
 
     # Variant 0: Empty stock skirts (keeps pure Poly Pro Universe sills)
     empty("skirts_0", root)
 
-    # Variant 1: Sport Aero Rocker Skirts
+    # Variant 1: Sport Aero Rocker Skirts (inner edge embeds 8cm deep into body sill)
     sport = Builder()
     for side in (1, -1):
-        sport.add(box((length, 0.10, 0.10), (centre, side * (hw + 0.015), z_sill + 0.04), bevel=0.02), mats["paint"])
-        sport.add(box((length + 0.04, 0.12, 0.025), (centre, side * (hw + 0.025), z_sill - 0.005), bevel=0.006), mats["trim"])
+        sport.add(box((length, 0.15, 0.11), (centre, side * (hw - 0.015), z_sill + 0.04), bevel=0.02), mats["paint"])
+        sport.add(box((length + 0.04, 0.17, 0.028), (centre, side * (hw - 0.005), z_sill), bevel=0.006), mats["trim"])
     sport.object("skirts_1", root)
 
     # Variant 2: GT Carbon Side Blades + Rear Winglets
     gt = Builder()
     for side in (1, -1):
-        gt.add(box((length, 0.11, 0.10), (centre, side * (hw + 0.02), z_sill + 0.04), bevel=0.02), mats["paint"])
-        gt.add(box((length + 0.08, 0.16, 0.028), (centre, side * (hw + 0.045), z_sill - 0.01), bevel=0.008), mats["trim"])
-        gt.add(box((0.20, 0.032, 0.15), (span_rear + 0.10, side * (hw + 0.095), z_sill + 0.06), bevel=0.01), mats["trim"])
+        gt.add(box((length, 0.16, 0.11), (centre, side * (hw - 0.01), z_sill + 0.04), bevel=0.02), mats["paint"])
+        gt.add(box((length + 0.08, 0.21, 0.032), (centre, side * (hw + 0.01), z_sill - 0.005), bevel=0.008), mats["trim"])
+        gt.add(box((0.20, 0.075, 0.15), (span_rear + 0.10, side * (hw + 0.07), z_sill + 0.06), bevel=0.01), mats["trim"])
     gt.object("skirts_2", root)
 
     # Variant 3: Widebody Arches + Boxed Sills
     wide = Builder()
     for side in (1, -1):
-        wide.add(box((length + 0.04, 0.14, 0.14), (centre, side * (hw + 0.045), z_sill + 0.05), bevel=0.025), mats["paint"])
-        wide.add(box((length + 0.08, 0.18, 0.032), (centre, side * (hw + 0.06), z_sill - 0.01), bevel=0.008), mats["trim"])
+        wide.add(box((length + 0.04, 0.19, 0.14), (centre, side * (hw + 0.01), z_sill + 0.05), bevel=0.025), mats["paint"])
+        wide.add(box((length + 0.08, 0.22, 0.035), (centre, side * (hw + 0.025), z_sill - 0.005), bevel=0.008), mats["trim"])
         axles = (m.rear_axle,) if m.nose else (m.rear_axle, m.front_axle)
         for axle in axles:
             outer = arch + 0.085
-            inner = arch - 0.015
+            inner = arch - 0.02
             foot = z_sill
             pts = [
                 (axle - outer, foot),
@@ -294,7 +331,7 @@ def skirts(root, m: CarMetrics, mats):
                 *arc((axle, m.wheel_radius), inner, 0.0, math.pi, steps=5),
                 (axle - inner, foot),
             ]
-            wide.add(place(profile(pts, 0.048), (0, side * (hw + 0.035), 0)), mats["paint"])
+            wide.add(place(profile(pts, 0.07), (0, side * (fender_hw + 0.005), 0)), mats["paint"])
     wide.object("skirts_3", root)
 
 
@@ -303,14 +340,14 @@ def hoods(root, m: CarMetrics, mats):
     x_rear = m.bonnet_start if m.bonnet_start is not None else (m.cabin_front + 0.08)
     span = max(0.32, x_front - x_rear)
     cx = (x_front + x_rear) / 2
-    cz = (m.hood + m.belt) / 2 if not m.nose else m.hood
+    cz = m.hood
     width = m.nose * 1.4 if m.nose else (m.half_width - 0.18) * 2
     angle = m.bonnet_slope
 
     # Variant 0: Empty stock bonnet (keeps sculpted Poly Pro Universe hood)
     empty("hood_0", root)
 
-    # Variant 1: Sculpted Rally Power-Dome Scoop (mounts cleanly atop sculpted bonnet)
+    # Variant 1: Sculpted Rally Power-Dome Scoop (base extends 3cm into BVH-measured bonnet surface)
     scoop = Builder()
     scoop_l = min(0.55, span * 0.56)
     scoop_w = min(0.54, width * 0.44)
@@ -318,31 +355,32 @@ def hoods(root, m: CarMetrics, mats):
         (-scoop_l * 0.55, 0.0),
         (-scoop_l * 0.1, 0.095),
         (scoop_l * 0.48, 0.09),
-        (scoop_l * 0.48, -0.01),
-        (-scoop_l * 0.55, -0.01),
+        (scoop_l * 0.48, -0.035),
+        (-scoop_l * 0.55, -0.035),
     ]
-    scoop.add(place(profile(pts, scoop_w / 2, bevel=0.018), (cx, 0, cz + 0.01), ("Y", angle)), mats["paint"])
-    scoop.add(box((0.035, scoop_w * 0.78, 0.055), (cx + scoop_l * 0.46, 0, cz + 0.045), rot=("Y", angle)), mats["trim"])
+    scoop.add(place(profile(pts, scoop_w / 2, bevel=0.018), (cx, 0, cz), ("Y", angle)), mats["paint"])
+    scoop.add(box((0.04, scoop_w * 0.78, 0.06), (cx + scoop_l * 0.46, 0, cz + 0.038), rot=("Y", angle)), mats["trim"])
     scoop.object("hood_1", root)
 
-    # Variant 2: Vented Track Louvers (recessed twin carbon vents sitting flush on bonnet)
+    # Variant 2: Vented Track Louvers (embedded flush into bonnet slope)
     vent = Builder()
     for side in (1, -1):
         for offset in (-span * 0.14, span * 0.14):
+            vz = cz - offset * math.tan(angle)
             vent.add(
-                box((span * 0.22, width * 0.22, 0.035), (cx + offset, side * width * 0.24, cz + 0.015), rot=("Y", angle + 0.1), bevel=0.008),
+                box((span * 0.22, width * 0.22, 0.055), (cx + offset, side * width * 0.24, vz), rot=("Y", angle + 0.08), bevel=0.008),
                 mats["trim"],
             )
-    vent.add(box((span * 0.60, width * 0.11, 0.04), (cx, 0, cz + 0.02), rot=("Y", angle), bevel=0.01), mats["paint"])
+    vent.add(box((span * 0.60, width * 0.11, 0.06), (cx, 0, cz), rot=("Y", angle), bevel=0.01), mats["paint"])
     vent.object("hood_2", root)
 
     # Variant 3: Outlaw Chrome V8 Supercharger Blower
     blower = Builder()
     bx = cx + span * 0.02
-    bz = cz + 0.045
+    bz = cz + 0.035
     bw = min(0.38, width * 0.34)
     bl = min(0.42, span * 0.55)
-    blower.add(box((bl, bw, 0.13), (bx, 0, bz), bevel=0.015, rot=("Y", angle)), mats["trim"])
+    blower.add(box((bl, bw, 0.15), (bx, 0, bz), bevel=0.015, rot=("Y", angle)), mats["trim"])
     blower.add(box((bl * 0.9, bw * 0.88, 0.10), (bx + 0.015, 0, bz + 0.095), bevel=0.015, rot=("Y", angle)), mats["chrome"])
     blower.add(cylinder(0.06, 0.035, 10, (bx + bl * 0.44, 0, bz), axis="X"), mats["chrome"])
     for y_off in (-bw * 0.26, 0.0, bw * 0.26):
@@ -352,47 +390,56 @@ def hoods(root, m: CarMetrics, mats):
 
 def spoilers(root, m: CarMetrics, mats):
     x, z = m.tail_edge
-    width = m.half_width * 1.56
+    post_z = m.spoiler_post_z if m.spoiler_post_z is not None else z
+    width = (m.fender_half_width or m.half_width) * 1.56
 
     if m.has_stock_spoiler:
         stock = Builder()
-        stock.add(_tapered_wing(x - 0.02, width * 0.94, 0.20, 0.055, z + 0.03, 0.18), mats["paint"])
-        for y in (width * 0.32, -width * 0.32):
-            stock.add(box((0.09, 0.04, 0.08), (x, y, z + 0.01), bevel=0.01), mats["trim"])
+        wing_z = max(z, post_z) + 0.048
+        post_bot = post_z - 0.04
+        post_top = wing_z - 0.012
+        stock.add(_tapered_wing(x - 0.02, width * 0.94, 0.20, 0.058, wing_z, 0.14), mats["paint"])
+        for y in (width * 0.30, -width * 0.30):
+            stock.add(box((0.085, 0.042, max(0.04, post_top - post_bot)), (x, y, (post_bot + post_top) / 2)), mats["trim"])
         stock.object("spoiler_0", root)
 
-    # Variant 1: Contoured Street Ducktail Lip
+    # Variant 1: Contoured Street Ducktail Lip (seated deep into trunk lid)
     lip = Builder()
-    lip.add(_tapered_wing(x - 0.03, width, 0.22, 0.06, z + 0.035, 0.34), mats["paint"])
+    lip.add(_tapered_wing(x - 0.03, width, 0.24, 0.075, z + 0.02, 0.32), mats["paint"])
     lip.object("spoiler_1", root)
 
     # Variant 2: Spoiler Delete (no node)
 
-    # Variant 3: GT Carbon Big Wing
+    # Variant 3: GT Carbon Big Wing (stanchions sink 4cm into BVH-measured trunk deck)
     wing = Builder()
+    wing_z = max(z, post_z) + 0.34
+    base_z = post_z - 0.04
     for y in (width * 0.30, -width * 0.30):
-        wing.add(box((0.12, 0.036, 0.32), (x + 0.04, y, z + 0.16)), mats["trim"])
-    wing.add(_tapered_wing(x - 0.02, width + 0.12, 0.42, 0.055, z + 0.34, 0.20), mats["paint"])
+        wing.add(box((0.12, 0.036, wing_z - base_z), (x + 0.04, y, (base_z + wing_z) / 2)), mats["trim"])
+    wing.add(_tapered_wing(x - 0.02, width + 0.12, 0.42, 0.055, wing_z, 0.20), mats["paint"])
     for y in (width / 2 + 0.07, -(width / 2 + 0.07)):
-        wing.add(box((0.46, 0.03, 0.22), (x - 0.02, y, z + 0.33)), mats["paint"])
+        wing.add(box((0.46, 0.03, 0.22), (x - 0.02, y, wing_z - 0.01)), mats["paint"])
     wing.object("spoiler_3", root)
 
     # Variant 4: Dual-Plane Swan-Neck GT Wing
     dual = Builder()
+    top_z = max(z, post_z) + 0.46
     for y in (width * 0.28, -width * 0.28):
-        dual.add(box((0.15, 0.036, 0.42), (x + 0.05, y, z + 0.21)), mats["trim"])
-        dual.add(box((0.18, 0.042, 0.055), (x, y, z + 0.43), rot=("Y", -0.25)), mats["trim"])
-    dual.add(_tapered_wing(x - 0.03, width + 0.16, 0.34, 0.045, z + 0.33, 0.16), mats["trim"])
-    dual.add(_tapered_wing(x - 0.08, width + 0.22, 0.44, 0.055, z + 0.46, 0.24), mats["paint"])
+        dual.add(box((0.15, 0.036, top_z - base_z), (x + 0.05, y, (base_z + top_z) / 2)), mats["trim"])
+        dual.add(box((0.18, 0.042, 0.055), (x, y, top_z - 0.03), rot=("Y", -0.25)), mats["trim"])
+    dual.add(_tapered_wing(x - 0.03, width + 0.16, 0.34, 0.045, top_z - 0.13, 0.16), mats["trim"])
+    dual.add(_tapered_wing(x - 0.08, width + 0.22, 0.44, 0.055, top_z, 0.24), mats["paint"])
     for y in (width / 2 + 0.12, -(width / 2 + 0.12)):
-        dual.add(box((0.50, 0.032, 0.32), (x - 0.06, y, z + 0.40)), mats["trim"])
-        dual.add(box((0.46, 0.038, 0.14), (x - 0.06, y, z + 0.46)), mats["paint"])
+        dual.add(box((0.50, 0.032, 0.32), (x - 0.06, y, top_z - 0.06)), mats["trim"])
+        dual.add(box((0.46, 0.038, 0.14), (x - 0.06, y, top_z)), mats["paint"])
     dual.object("spoiler_4", root)
 
 
 def mirrors(root, m: CarMetrics, mats):
     mx, mz = m.mirror_at if m.mirror_at else (m.cabin_front - 0.12, m.belt + 0.04)
-    hw = m.half_width
+    hw = m.fender_half_width or m.half_width
+    my = m.mirror_mount_y if m.mirror_mount_y is not None else (hw * 0.90)
+    out_y = max(my + 0.10, hw + 0.06)
 
     # Variant 0: Empty stock mirrors (FBX sculpted side mirrors remain crisp on body)
     empty("mirrors_0", root)
@@ -400,8 +447,8 @@ def mirrors(root, m: CarMetrics, mats):
     # Variant 1: Aero Teardrop Bullet Mirrors
     aero = Builder()
     for side in (1, -1):
-        base = (mx + 0.04, side * (hw - 0.08), mz - 0.03)
-        head = (mx - 0.02, side * (hw + 0.08), mz + 0.04)
+        base = (mx + 0.04, side * (my - 0.06), mz - 0.02)
+        head = (mx - 0.02, side * out_y, mz + 0.04)
         aero.add(beam(base, head, 0.024), mats["paint"])
         aero.add(box((0.16, 0.10, 0.075), head, bevel=0.032), mats["paint"])
         aero.add(box((0.012, 0.075, 0.052), (head[0] - 0.08, head[1], head[2])), mats["chrome"])
@@ -411,8 +458,8 @@ def mirrors(root, m: CarMetrics, mats):
     gt = Builder()
     for side in (1, -1):
         for dz in (-0.035, 0.01):
-            gt.add(beam((mx + 0.04, side * (hw - 0.06), mz + dz), (mx - 0.02, side * (hw + 0.12), mz + 0.05), 0.016), mats["trim"])
-        head = (mx - 0.03, side * (hw + 0.13), mz + 0.05)
+            gt.add(beam((mx + 0.04, side * (my - 0.06), mz + dz), (mx - 0.02, side * (out_y + 0.04), mz + 0.05), 0.018), mats["trim"])
+        head = (mx - 0.03, side * (out_y + 0.05), mz + 0.05)
         gt.add(box((0.12, 0.15, 0.072), head, bevel=0.018), mats["trim"])
         gt.add(box((0.012, 0.12, 0.05), (head[0] - 0.06, head[1], head[2])), mats["chrome"])
     gt.object("mirrors_2", root)
@@ -422,9 +469,9 @@ def mirrors(root, m: CarMetrics, mats):
     fx = min(m.length / 2 - 0.48, m.front_axle + 0.06) if not m.nose else mx + 0.25
     fz = m.hood + 0.02 if not m.nose else mz
     for side in (1, -1):
-        base = (fx, side * (hw * 0.78), fz - 0.02)
-        head = (fx - 0.04, side * (hw * 0.85), fz + 0.14)
-        jdm.add(beam(base, head, 0.02), mats["chrome"])
+        base = (fx, side * (hw * 0.72), fz - 0.04)
+        head = (fx - 0.04, side * (hw * 0.86), fz + 0.13)
+        jdm.add(beam(base, head, 0.022), mats["chrome"])
         jdm.add(box((0.11, 0.12, 0.08), head, bevel=0.02), mats["trim"])
         jdm.add(box((0.012, 0.095, 0.056), (head[0] - 0.056, head[1], head[2])), mats["chrome"])
     jdm.object("mirrors_3", root)
@@ -435,54 +482,55 @@ def roof_scoops(root, m: CarMetrics, mats):
 
     if m.open_top:
         rx = m.cabin_rear - 0.15
-        rz = m.belt + 0.02
-        rw = m.half_width * 0.62
+        rz = m.belt + 0.01
+        rw = (m.fender_half_width or m.half_width) * 0.62
         v1 = Builder()
-        v1.add(box((0.34, 0.40, 0.18), (rx, 0, rz + 0.09), bevel=0.04), mats["paint"])
-        v1.add(box((0.04, 0.30, 0.09), (rx + 0.16, 0, rz + 0.09)), mats["trim"])
+        v1.add(box((0.34, 0.40, 0.18), (rx, 0, rz + 0.07), bevel=0.04), mats["paint"])
+        v1.add(box((0.04, 0.30, 0.09), (rx + 0.16, 0, rz + 0.07)), mats["trim"])
         v1.object("roofScoop_1", root)
 
         v2 = Builder()
         for side in (1, -1):
-            v2.add(box((0.14, 0.26, 0.24), (rx, side * rw * 0.54, rz + 0.12), bevel=0.04), mats["chrome"])
-            v2.add(box((0.10, 0.16, 0.16), (rx, side * rw * 0.54, rz + 0.09), bevel=0.02), mats["trim"])
+            v2.add(box((0.14, 0.26, 0.24), (rx, side * rw * 0.54, rz + 0.10), bevel=0.04), mats["chrome"])
+            v2.add(box((0.10, 0.16, 0.16), (rx, side * rw * 0.54, rz + 0.07), bevel=0.02), mats["trim"])
         v2.object("roofScoop_2", root)
 
         v3 = Builder()
-        v3.add(box((0.12, m.half_width * 1.35, 0.075), (rx, 0, rz + 0.26), bevel=0.02), mats["trim"])
+        v3.add(box((0.12, (m.fender_half_width or m.half_width) * 1.35, 0.075), (rx, 0, rz + 0.25), bevel=0.02), mats["trim"])
         for side in (1, -1):
-            v3.add(beam((rx, side * rw, rz), (rx, side * rw * 0.9, rz + 0.26), 0.045), mats["trim"])
+            v3.add(beam((rx, side * rw, rz - 0.03), (rx, side * rw * 0.9, rz + 0.25), 0.045), mats["trim"])
         for ly in (-0.34, -0.11, 0.11, 0.34):
-            v3.add(cylinder(0.052, 0.05, 8, (rx + 0.05, ly, rz + 0.32), axis="X"), mats["light_head"])
+            v3.add(cylinder(0.052, 0.05, 8, (rx + 0.05, ly, rz + 0.31), axis="X"), mats["light_head"])
         v3.object("roofScoop_3", root)
         return
 
     sign_x = m.sign_at[0] if m.sign_at else (m.cabin_front + m.cabin_rear) / 2
-    roof_z = m.roof_top_z if m.roof_top_z is not None else m.roof
+    roof_z = m.roof_scoop_z if m.roof_scoop_z is not None else (m.roof_top_z if m.roof_top_z is not None else m.roof)
+    slope = m.roof_scoop_slope
     ahead = m.cabin_front - m.screen_run - 0.12
     sx = min(ahead, max(sign_x + 0.36, (ahead + sign_x) / 2))
-    rw = min(0.54, (m.half_width - 0.20) * 0.85)
+    rw = min(0.54, ((m.fender_half_width or m.half_width) - 0.20) * 0.85)
 
-    # Variant 1: Rally Roof Scoop
+    # Variant 1: Rally Roof Scoop (seated into BVH-measured curved roof + slope)
     v1 = Builder()
-    v1.add(box((0.44, rw, 0.13), (sx, 0, roof_z + 0.05), bevel=0.035), mats["paint"])
-    v1.add(box((0.04, rw * 0.76, 0.075), (sx + 0.21, 0, roof_z + 0.055)), mats["trim"])
+    v1.add(box((0.44, rw, 0.14), (sx, 0, roof_z + 0.02), bevel=0.035, rot=("Y", slope)), mats["paint"])
+    v1.add(box((0.04, rw * 0.76, 0.075), (sx + 0.21, 0, roof_z + 0.035 - 0.21 * math.tan(slope)), rot=("Y", slope)), mats["trim"])
     v1.object("roofScoop_1", root)
 
     # Variant 2: Twin Carbon Roof Vents
     v2 = Builder()
     for side in (1, -1):
-        v2.add(box((0.40, rw * 0.40, 0.10), (sx, side * rw * 0.45, roof_z + 0.04), bevel=0.025), mats["trim"])
-        v2.add(box((0.04, rw * 0.28, 0.055), (sx + 0.19, side * rw * 0.45, roof_z + 0.045)), mats["paint"])
+        v2.add(box((0.40, rw * 0.40, 0.11), (sx, side * rw * 0.45, roof_z + 0.015), bevel=0.025, rot=("Y", slope)), mats["trim"])
+        v2.add(box((0.04, rw * 0.28, 0.055), (sx + 0.19, side * rw * 0.45, roof_z + 0.025 - 0.19 * math.tan(slope)), rot=("Y", slope)), mats["paint"])
     v2.object("roofScoop_2", root)
 
     # Variant 3: Outlaw Roof Rack + Rally Lightbar
     v3 = Builder()
-    bar_w = (m.half_width - 0.18) * 1.9
-    v3.add(box((0.16, bar_w, 0.055), (sx + 0.04, 0, roof_z + 0.04), bevel=0.018), mats["trim"])
+    bar_w = ((m.fender_half_width or m.half_width) - 0.18) * 1.85
+    v3.add(box((0.16, bar_w, 0.07), (sx + 0.04, 0, roof_z + 0.015), bevel=0.018, rot=("Y", slope)), mats["trim"])
     for ly in (-bar_w * 0.34, -bar_w * 0.12, bar_w * 0.12, bar_w * 0.34):
-        v3.add(cylinder(0.058, 0.06, 10, (sx + 0.10, ly, roof_z + 0.09), axis="X"), mats["trim"])
-        v3.add(cylinder(0.042, 0.065, 10, (sx + 0.108, ly, roof_z + 0.09), axis="X"), mats["light_head"])
+        v3.add(cylinder(0.058, 0.06, 10, (sx + 0.10, ly, roof_z + 0.075), axis="X"), mats["trim"])
+        v3.add(cylinder(0.042, 0.065, 10, (sx + 0.108, ly, roof_z + 0.075), axis="X"), mats["light_head"])
     v3.object("roofScoop_3", root)
 
 
@@ -495,26 +543,27 @@ def exhaust_base(m: CarMetrics):
 def exhausts(root, m: CarMetrics, mats):
     x, y, z = exhaust_base(m)
     abs_y = abs(y)
-    # Pipe shaft extends forward (+0.14m centered at x+0.14, depth 0.44m) so rear tips stay at x-0.08
-    # while forward pipes embed seamlessly into curved underbodies without any air gap.
-    cx = x + 0.14
+    # Rear pipe tips always sit at x - 0.09 (5mm ahead of fx_exhaust_* anchor) while forward shafts extend
+    # cleanly past rear_valance_x into the underbody so tips never float or sink inside overhanging bumpers.
+    pipe_len = max(0.50, ((m.rear_valance_x or (x + 0.02)) - (x - 0.09)) + 0.25)
+    cx = (x - 0.09) + pipe_len / 2
 
-    # Variant 0: Empty on EVs; twin chrome tailpipes otherwise (tips at x - 0.08)
+    # Variant 0: Empty on EVs; twin chrome tailpipes otherwise (tips at x - 0.09)
     if m.electric:
         empty("exhaust_0", root)
     else:
         stock = Builder()
         for side in (1, -1):
-            stock.add(cylinder(0.046, 0.44, 10, (cx, side * abs_y, z), axis="X"), mats["chrome"])
-            stock.add(cylinder(0.031, 0.45, 10, (cx, side * abs_y, z), axis="X"), mats["tyre"])
+            stock.add(cylinder(0.046, pipe_len, 10, (cx, side * abs_y, z), axis="X"), mats["chrome"])
+            stock.add(cylinder(0.031, pipe_len + 0.01, 10, (cx, side * abs_y, z), axis="X"), mats["tyre"])
         stock.object("exhaust_0", root)
 
     # Variant 1: Single Chrome Oval Cannon
     oval = Builder()
-    for radius, length, mat_name in ((0.072, 0.46, "chrome"), (0.052, 0.47, "tyre")):
+    for radius, length, mat_name in ((0.072, pipe_len, "chrome"), (0.052, pipe_len + 0.01, "tyre")):
         tip = cylinder(radius, length, 12, axis="X")
         bmesh.ops.scale(tip, vec=(1, 1.42, 1), verts=tip.verts)
-        oval.add(place(tip, (cx - 0.01, y, z + 0.01)), mats[mat_name])
+        oval.add(place(tip, (cx, y, z + 0.01)), mats[mat_name])
     oval.object("exhaust_1", root)
 
     # Variant 2: Quad GT Titanium Dual-Pair Pipes
@@ -522,18 +571,18 @@ def exhausts(root, m: CarMetrics, mats):
     for side in (1, -1):
         for dy in (-0.058, 0.058):
             py = side * abs_y + dy
-            quad_ex.add(cylinder(0.042, 0.46, 10, (cx - 0.01, py, z + 0.01), axis="X"), mats["chrome"])
-            quad_ex.add(cylinder(0.028, 0.47, 10, (cx - 0.01, py, z + 0.01), axis="X"), mats["tyre"])
+            quad_ex.add(cylinder(0.042, pipe_len, 10, (cx, py, z + 0.01), axis="X"), mats["chrome"])
+            quad_ex.add(cylinder(0.028, pipe_len + 0.01, 10, (cx, py, z + 0.01), axis="X"), mats["tyre"])
     quad_ex.object("exhaust_2", root)
 
     # Variant 3: Twin Angled Street Cannons
     angled = Builder()
     for side in (1, -1):
-        outer = cylinder(0.065, 0.46, 12, axis="X")
-        inner = cylinder(0.046, 0.47, 12, axis="X")
+        outer = cylinder(0.065, pipe_len, 12, axis="X")
+        inner = cylinder(0.046, pipe_len + 0.01, 12, axis="X")
         rot = ("Z", side * 0.24)
-        angled.add(place(outer, (cx - 0.01, side * abs_y, z + 0.02), rot), mats["chrome"])
-        angled.add(place(inner, (cx - 0.01, side * abs_y, z + 0.02), rot), mats["tyre"])
+        angled.add(place(outer, (cx, side * abs_y, z + 0.02), rot), mats["chrome"])
+        angled.add(place(inner, (cx, side * abs_y, z + 0.02), rot), mats["tyre"])
     angled.object("exhaust_3", root)
 
 
@@ -670,7 +719,7 @@ def decal_uv(point, normal, m: CarMetrics):
     height = min(max(z / z_top, 0.0), 1.0)
     across = min(max((y + m.half_width) / (2 * m.half_width), 0.0), 1.0)
     # Treat sloped lower body shoulders & fenders (below belt) as SIDE faces so checker stripes never jump to TOP
-    if ny >= nx and (ny >= nz or (z < m.belt + 0.04 and ny >= 0.35)):
+    if ny >= nx and (ny >= nz or (z < m.belt + 0.02 and ny >= 0.58)):
         return (1 - along, height * 0.375) if normal[1] > 0 else (along, 0.375 + height * 0.375)
     if nz >= nx:
         return (1 - along, 0.75 + across * 0.125)

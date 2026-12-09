@@ -331,10 +331,10 @@ def _import_and_normalize(stem, scale_vec, strip_names=(), strip_sign=False, upp
 
 
 def blackcab():
-    """Sculpted London Black Cab (`blackcab` in `traffic.glb`) from Poly Pro Universe Sedan_02 FBX (clean doors)."""
+    """Sculpted London Black Cab (`blackcab` in `traffic.glb`) matching 1:1 Poly Pro Universe traffic scale."""
     mats = _traffic_materials("#1B1B1F")
     root = empty("blackcab")
-    bm, glass, spots, pack_atlas = _import_and_normalize("SM_Vehicle_Land_Sedan_02", (0.95, 0.99, 1.12))
+    bm, glass, spots, pack_atlas = _import_and_normalize("SM_Vehicle_Land_Sedan_02", (1.0, 1.0, 1.0))
 
     # Create wheels first so cull_hidden occludes interior behind wheels accurately
     fl_c, rad, width = spots["fl"]
@@ -396,6 +396,9 @@ def blackcab():
     wheel_tris = 4 * sum(len(p.vertices) - 2 for p in wheel_mesh.polygons)
     budget = 4600 - wheel_tris
     planar_merge(bm, budget, "blackcab")
+    ngons = [f for f in bm.faces if len(f.verts) > 3]
+    if ngons:
+        bmesh.ops.triangulate(bm, faces=ngons, quad_method="BEAUTY", ngon_method="BEAUTY")
 
     mesh = bpy.data.meshes.new("blackcab_body")
     bm.to_mesh(mesh)
@@ -431,11 +434,11 @@ def bus():
     """Reworked London Red Double-Decker Bus built onto sculpted Poly Pro Universe SM_Vehicle_Land_Bus.fbx."""
     mats = _traffic_materials()
     root = empty("bus")
-    # Scale 11.04m city bus down to London ~8.60m x 2.48m lower deck (clipped cleanly above glass header at z=2.08m)
+    # Uniform 0.84x scale preserves circular arches and realistic London double-decker proportions
     bm, glass, spots, pack_atlas = _import_and_normalize(
         "SM_Vehicle_Land_Bus",
-        (0.78, 0.87, 0.74),
-        upper_clip_z=2.08,
+        (0.84, 0.84, 0.84),
+        upper_clip_z=2.18,
     )
 
     fl_c, rad, width = spots["fl"]
@@ -483,12 +486,12 @@ def bus():
             for lp in f.loops:
                 lp[uv].uv = WHITE
 
-    # Construct Iconic Sculpted Second Upper Deck (z = 2.04m to 4.30m) flush atop the lower deck beltline
+    # Construct Iconic Sculpted Second Upper Deck (z = 2.14m to 4.42m) flush atop the lower deck beltline
     upper = Builder(WHITE)
     up_hw = half_w * 0.96
     up_back, up_front = x_min + 0.06, x_max - 0.14
-    z_deck = 2.04
-    z_roof = 4.30
+    z_deck = 2.14
+    z_roof = 4.42
 
     # Cream London beltline divider wrapping cleanly between lower & upper decks
     upper.add(
@@ -500,7 +503,7 @@ def bus():
     upper.add(_upper_deck_shell(up_back, up_front, up_hw, z_deck + 0.12, z_roof), mats["bus_red"])
 
     # Clean upper-deck side glazing panes framed by 3D dark mullions (no solid backing overlapping glass!)
-    win_z0, win_z1 = 2.50, 3.48
+    win_z0, win_z1 = 2.60, 3.58
     num_bays = 7
     bx0, bx1 = up_back + 0.42, up_front - 0.56
     pitch = (bx1 - bx0) / num_bays

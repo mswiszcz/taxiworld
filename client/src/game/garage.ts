@@ -65,7 +65,7 @@ export const STYLE_TABS = {
   ],
   wheels: ["rims", "rimPaint", "tyres", "caliper"],
   paint: ["paint", "finish", "windowTint", "lightTint"],
-  decals: ["decalWrap", "decalBand", "decalStripe", "decalGraphic"],
+  decals: ["decalWrap", "decalColor", "decalBand", "decalStripe", "decalGraphic"],
   extras: ["underglow", "roofSign", "trail", "horn"],
 } as const satisfies Record<string, readonly CosmeticKind[]>;
 type StyleTab = keyof typeof STYLE_TABS;
@@ -92,6 +92,9 @@ export function itemView(shop: ShopState, item: ShopItemId, car: CarId): ItemVie
   const unlock = unlockStatus(item, shop.progress ?? EMPTY_PROGRESS, new Set(shop.owned));
   if (isEquipped(shop, item, car)) {
     return { action: "unequip", status: "Equipped", price, unlock };
+  }
+  if (cost === 0 && unlock.unlocked) {
+    return { action: "equip", status: "Free", price: "Free", unlock };
   }
   if (shop.owned.includes(item)) {
     return { action: "equip", status: "Owned", price, unlock };

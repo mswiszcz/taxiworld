@@ -22,8 +22,8 @@ interface Band {
 }
 
 export const DOUBLE_DECKER_SCALE = 1.2;
-export const STOCK_HEIGHTS: Band = { low: 2.05, high: 2.4 };
-const STOCK_HALF_WIDTHS: Band = { low: 1.08, high: 1.16 };
+export const STOCK_HEIGHTS: Band = { low: 1.6, high: 2.05 };
+const STOCK_HALF_WIDTHS: Band = { low: 1.02, high: 1.14 };
 const TAG_HEIGHT = 3.4;
 const BUBBLE_HEIGHT = 1.9;
 const BUBBLE_SIDE = 1.3;

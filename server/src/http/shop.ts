@@ -62,11 +62,10 @@ export function registerShopRoutes(
     if (!parsed.success || !isShopItemId(parsed.data.item)) {
       return reply.code(400).send({ error: "Unknown item" });
     }
-    if (isPersonaItem(parsed.data.item) && shopPrice(parsed.data.item) === 0) {
-      return reply.code(400).send({ error: "That item is free." });
-    }
-    if (isCar(parsed.data.item) && shopPrice(parsed.data.item) === 0) {
-      return reply.code(400).send({ error: "That cab is free." });
+    if (shopPrice(parsed.data.item) === 0) {
+      return reply
+        .code(400)
+        .send({ error: isCar(parsed.data.item) ? "That cab is free." : "That item is free." });
     }
     if (progression) {
       const [progress, owned] = await Promise.all([
@@ -99,7 +98,7 @@ export function registerShopRoutes(
     if (part && !fitsCar(item as CosmeticId, car!)) {
       return reply.code(400).send({ error: "That part doesn't fit this car" });
     }
-    if (!(await loadouts.owns(ownerId, item))) {
+    if (shopPrice(item) > 0 && !(await loadouts.owns(ownerId, item))) {
       return reply.code(403).send({ error: "You don't own that" });
     }
     if (isTuningPart(item)) await loadouts.equipTuning(ownerId, car!, item);

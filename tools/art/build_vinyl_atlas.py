@@ -8,7 +8,7 @@ Inputs:
   tools/art/source/garage_posters/*.png (poster_tuning.png, poster_speed.png)
 
 Outputs:
-  client/public/vinyls/vinyl_atlas.png  (1024x1024 RGBA: white RGB + clean anti-aliased alpha)
+  client/public/vinyls/vinyl_atlas.png  (2048x2048 RGBA: white RGB + clean anti-aliased alpha)
   shared/src/vinylAtlas.json            (grid coordinates for client & UI)
   tools/art/source/garage_posters.png   (1024x1024 RGB side-by-side poster atlas)
   client/public/textures/garage_posters-{1024,512}.ktx2
@@ -41,14 +41,14 @@ VINYL_SPECS = [
 
 COLS = 2
 ROWS = 4
-CELL_W = 512
-CELL_H = 256
-INNER_W = 476
-INNER_H = 232
+CELL_W = 1024
+CELL_H = 512
+INNER_W = 960
+INNER_H = 468
 
 
 def process_vinyl_cell(src: str, dest: str) -> None:
-    """Extracts black-on-white silhouette into white RGB + crisp anti-aliased alpha inside 512x256 cell."""
+    """Extracts black-on-white silhouette into white RGB + crisp anti-aliased alpha inside 1024x512 cell."""
     subprocess.run(
         [
             "magick",
@@ -66,6 +66,8 @@ def process_vinyl_cell(src: str, dest: str) -> None:
             "Lanczos",
             "-resize",
             f"{INNER_W}x{INNER_H}",
+            "-unsharp",
+            "0x0.9+0.85+0.02",
             "-gravity",
             "center",
             "-background",

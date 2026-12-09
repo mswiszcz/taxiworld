@@ -225,8 +225,8 @@ const signs = new Map<string, MeshStandardMaterial>();
 let blurMap: Texture | undefined;
 
 function blurTexture(): Texture {
-  blurMap ??= canvasTexture(128, (context) => {
-    const hub = context.createRadialGradient(64, 64, 0, 64, 64, 64);
+  blurMap ??= canvasTexture(256, (context) => {
+    const hub = context.createRadialGradient(128, 128, 0, 128, 128, 128);
     hub.addColorStop(0, "rgba(235,238,245,0.95)");
     hub.addColorStop(0.2, "rgba(170,176,188,0.85)");
     hub.addColorStop(0.58, "rgba(120,126,138,0.8)");
@@ -234,17 +234,17 @@ function blurTexture(): Texture {
     hub.addColorStop(0.97, "rgba(26,26,30,0.95)");
     hub.addColorStop(1, "rgba(26,26,30,0)");
     context.fillStyle = hub;
-    context.fillRect(0, 0, 128, 128);
-    context.lineWidth = 2;
+    context.fillRect(0, 0, 256, 256);
+    context.lineWidth = 4;
     for (const [radius, alpha] of [
-      [22, 0.5],
-      [30, 0.3],
-      [44, 0.25],
-      [52, 0.2],
+      [44, 0.5],
+      [60, 0.3],
+      [88, 0.25],
+      [104, 0.2],
     ] as const) {
       context.strokeStyle = `rgba(255,255,255,${alpha})`;
       context.beginPath();
-      context.arc(64, 64, radius, 0, Math.PI * 2);
+      context.arc(128, 128, radius, 0, Math.PI * 2);
       context.stroke();
     }
   });
@@ -253,23 +253,27 @@ function blurTexture(): Texture {
 
 function plateTexture(text: string): CanvasTexture {
   const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 64;
+  canvas.width = 512;
+  canvas.height = 128;
   const context = canvas.getContext("2d");
   if (context) {
     context.fillStyle = "#f4f1e6";
-    context.fillRect(0, 0, 256, 64);
+    context.fillRect(0, 0, 512, 128);
     context.strokeStyle = "#1b1b1f";
-    context.lineWidth = 6;
-    context.strokeRect(3, 3, 250, 58);
+    context.lineWidth = 10;
+    context.strokeRect(5, 5, 502, 118);
+    context.lineWidth = 2;
+    context.strokeStyle = "rgba(27,27,31,0.28)";
+    context.strokeRect(14, 14, 484, 100);
     context.fillStyle = "#1b1b1f";
-    context.font = "bold 44px system-ui, sans-serif";
+    context.font = "900 84px system-ui, sans-serif";
     context.textAlign = "center";
     context.textBaseline = "middle";
-    context.fillText(text, 128, 34);
+    context.fillText(text, 256, 68);
   }
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
+  texture.anisotropy = 8;
   return texture;
 }
 

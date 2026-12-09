@@ -7,7 +7,7 @@ tags:
 
 # Art Direction
 
-Target look: the five reference images in `docs/gdd/reference/` — **bright, saturated, chunky low-poly arcade**, sunny midday, toy-like proportions, readable silhouettes, cartoon energy. London is our first city: `docs/gdd/reference/london-pickup.png` is the closest target.
+Target look: the five reference images in `docs/gdd/reference/` — **bright, saturated, chunky low-poly arcade**, sunny midday, realistic vehicle proportions matching the **Poly Pro Universe** traffic pack, readable silhouettes, high-energy arcade clarity. London is our first city: `docs/gdd/reference/london-pickup.png` is the closest target.
 
 Per-asset fidelity: the model boards in `docs/gdd/reference/boards/` (taxi and driver, character sheet, two street kits) set the bar for every model: faceted low-poly with crisp bevels, rich secondary detail, glossy paint and glowing lights. [[Tripo Reference Boards]] turns them into per-asset reference views.
 
@@ -17,7 +17,7 @@ Per-asset fidelity: the model boards in `docs/gdd/reference/boards/` (taxi and d
 ## Pillars
 
 1. **Sunny and saturated.** Warm sun, cyan-blue sky with painted cumulus clouds, light-blue distance haze (not grey fog).
-2. **Chunky low-poly, flat-shaded.** Bevelled boxes, few big faces, flat or vertex colours; detail via silhouette and colour blocks, not textures. Slightly exaggerated proportions (cars a bit tall and short, wheels big).
+2. **Crisp low-poly, flat-shaded.** Bevelled sculpted forms, clean planar/quad facets, flat or vertex colours; detail via silhouette, flush body kits, and colour blocks, not noisy textures. Vehicles use **1:1 uniform realistic proportions** matching `traffic_pack.glb` (no squashed or vertically-stretched silhouettes; circular wheel arches).
 3. **Busy, alive streets.** Trees, lamp posts, crowds on pavements, buses, traffic, birds, boats on the Thames, shop awnings.
 4. **Landmarks as hero props.** Each city has a few big, recognisable, stylised landmarks visible from far away (London: Elizabeth Tower with clock faces, Palace of Westminster, London Eye, Nelson's Column, red double-decker buses, red phone boxes).
 5. **Loud arcade UI.** Heavy italic display type with dark outline and drop shadow, slanted dark panels, yellow/orange/purple accents, big numbers, punchy popups.

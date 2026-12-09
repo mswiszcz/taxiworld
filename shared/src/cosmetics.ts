@@ -17,8 +17,9 @@ export const BASE_STYLE_KINDS = [
 ] as const;
 
 export const EXTRA_STYLE_KINDS = ["underglow", "rimPaint", "caliper", "decalWrap"] as const;
+export const MORE_STYLE_KINDS = ["decalColor"] as const;
 
-export const STYLE_KINDS = [...BASE_STYLE_KINDS, ...EXTRA_STYLE_KINDS] as const;
+export const STYLE_KINDS = [...BASE_STYLE_KINDS, ...EXTRA_STYLE_KINDS, ...MORE_STYLE_KINDS] as const;
 export type StyleKind = (typeof STYLE_KINDS)[number];
 
 export const BASE_PART_SLOTS = [
@@ -54,6 +55,7 @@ export const COSMETIC_KINDS = [
   ...BASE_PART_SLOTS,
   ...EXTRA_STYLE_KINDS,
   ...EXTRA_PART_SLOTS,
+  ...MORE_STYLE_KINDS,
 ] as const;
 export type CosmeticKind = (typeof COSMETIC_KINDS)[number];
 
@@ -195,6 +197,20 @@ export const COSMETIC_IDS = [
   "wrapDragon",
   "wrapCrownApex",
   "wrapMwHero",
+  "decalWhite",
+  "decalBlack",
+  "decalSilver",
+  "decalGold",
+  "decalCyan",
+  "decalCobalt",
+  "decalCrimson",
+  "decalOrange",
+  "decalMagenta",
+  "decalLime",
+  "decalViolet",
+  "decalMint",
+  "decalCoral",
+  "decalChampagne",
 ] as const;
 export type CosmeticId = (typeof COSMETIC_IDS)[number];
 
@@ -368,28 +384,28 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     kind: "decalStripe",
     name: "Speed Stripe",
     price: 140,
-    value: "speed:#1b1b1f",
+    value: "speed",
   },
   graphicFlames: {
     id: "graphicFlames",
     kind: "decalGraphic",
     name: "Flames",
     price: 260,
-    value: "flames:#ff6a00",
+    value: "flames",
   },
   graphicNumber: {
     id: "graphicNumber",
     kind: "decalGraphic",
     name: "Race Number 07",
     price: 150,
-    value: "number:#1b1b1f",
+    value: "number",
   },
   graphicBolt: {
     id: "graphicBolt",
     kind: "decalGraphic",
     name: "Lightning Bolt",
     price: 200,
-    value: "bolt:#5b2bc2",
+    value: "bolt",
   },
   frontBumperSport: {
     id: "frontBumperSport",
@@ -599,28 +615,28 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     kind: "decalStripe",
     name: "Side Sweep",
     price: 160,
-    value: "sweep:#f5f5f5",
+    value: "sweep",
   },
   graphicUnionJack: {
     id: "graphicUnionJack",
     kind: "decalGraphic",
     name: "Union Flag",
     price: 260,
-    value: "flag:#ffffff",
+    value: "flag",
   },
   graphicCheckers: {
     id: "graphicCheckers",
     kind: "decalGraphic",
     name: "Finish Line",
     price: 200,
-    value: "finish:#1b1b1f",
+    value: "finish",
   },
   graphicStars: {
     id: "graphicStars",
     kind: "decalGraphic",
     name: "Star Shower",
     price: 220,
-    value: "stars:#ffd23f",
+    value: "stars",
   },
   paintElectricBlue: {
     id: "paintElectricBlue",
@@ -991,56 +1007,154 @@ export const COSMETICS: Record<CosmeticId, Cosmetic> = {
     kind: "decalWrap",
     name: "Razor Slash",
     price: 280,
-    value: "razor:#22d3ee",
+    value: "razor",
   },
   wrapVoltage: {
     id: "wrapVoltage",
     kind: "decalWrap",
     name: "Voltage Surge",
     price: 300,
-    value: "voltage:#ffd23f",
+    value: "voltage",
   },
   wrapInferno: {
     id: "wrapInferno",
     kind: "decalWrap",
     name: "Tribal Inferno",
     price: 360,
-    value: "inferno:#ff5a1f",
+    value: "inferno",
   },
   wrapGraffiti: {
     id: "wrapGraffiti",
     kind: "decalWrap",
     name: "Soho Graffiti",
     price: 380,
-    value: "graffiti:#ff2ec4",
+    value: "graffiti",
   },
   wrapHexCarbon: {
     id: "wrapHexCarbon",
     kind: "decalWrap",
     name: "Carbon Hex",
     price: 420,
-    value: "hexCarbon:#171920",
+    value: "hexCarbon",
   },
   wrapDragon: {
     id: "wrapDragon",
     kind: "decalWrap",
     name: "Drift Dragon",
     price: 480,
-    value: "dragon:#ff3d2e",
+    value: "dragon",
   },
   wrapCrownApex: {
     id: "wrapCrownApex",
     kind: "decalWrap",
     name: "Crown Apex",
     price: 520,
-    value: "crownApex:#ffd23f",
+    value: "crownApex",
   },
   wrapMwHero: {
     id: "wrapMwHero",
     kind: "decalWrap",
     name: "Most Wanted Spear",
     price: 680,
-    value: "mwHero:#1e63ff",
+    value: "mwHero",
+  },
+  decalWhite: {
+    id: "decalWhite",
+    kind: "decalColor",
+    name: "Pure White",
+    price: 0,
+    value: "#f5f7fa",
+  },
+  decalBlack: {
+    id: "decalBlack",
+    kind: "decalColor",
+    name: "Jet Black",
+    price: 0,
+    value: "#15171c",
+  },
+  decalSilver: {
+    id: "decalSilver",
+    kind: "decalColor",
+    name: "Liquid Silver",
+    price: 0,
+    value: "#c8d0dc",
+  },
+  decalGold: {
+    id: "decalGold",
+    kind: "decalColor",
+    name: "Championship Gold",
+    price: 0,
+    value: "#ffd23f",
+  },
+  decalCyan: {
+    id: "decalCyan",
+    kind: "decalColor",
+    name: "Electric Cyan",
+    price: 0,
+    value: "#22d3ee",
+  },
+  decalCobalt: {
+    id: "decalCobalt",
+    kind: "decalColor",
+    name: "Most Wanted Blue",
+    price: 0,
+    value: "#2563eb",
+  },
+  decalCrimson: {
+    id: "decalCrimson",
+    kind: "decalColor",
+    name: "Outlaw Crimson",
+    price: 0,
+    value: "#ef233c",
+  },
+  decalOrange: {
+    id: "decalOrange",
+    kind: "decalColor",
+    name: "Nitro Orange",
+    price: 0,
+    value: "#ff6b1a",
+  },
+  decalMagenta: {
+    id: "decalMagenta",
+    kind: "decalColor",
+    name: "Neon Magenta",
+    price: 0,
+    value: "#ff2ec4",
+  },
+  decalLime: {
+    id: "decalLime",
+    kind: "decalColor",
+    name: "Acid Lime",
+    price: 0,
+    value: "#84ff1f",
+  },
+  decalViolet: {
+    id: "decalViolet",
+    kind: "decalColor",
+    name: "Midnight Violet",
+    price: 0,
+    value: "#8b5cf6",
+  },
+  decalMint: {
+    id: "decalMint",
+    kind: "decalColor",
+    name: "Street Mint",
+    price: 0,
+    value: "#2dd4bf",
+  },
+  decalCoral: {
+    id: "decalCoral",
+    kind: "decalColor",
+    name: "Hot Coral",
+    price: 0,
+    value: "#ff5e78",
+  },
+  decalChampagne: {
+    id: "decalChampagne",
+    kind: "decalColor",
+    name: "Champagne",
+    price: 0,
+    value: "#e9d8a6",
   },
 };
 

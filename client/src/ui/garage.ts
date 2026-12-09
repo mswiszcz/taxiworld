@@ -836,7 +836,9 @@ export function garage(options: GarageOptions): Garage {
   function tileFace(view: MenuView, tile: Tile, chip: Chip | undefined): Element {
     if (view.level === "cabs") return cabArt(tile.swatch ?? "#ffffff");
     if (chip?.type === "cosmetic" && chip.kind === "decalWrap" && tile.item) {
-      const [design, color = "#ffffff"] = COSMETICS[tile.item as CosmeticId].value.split(":");
+      const [design] = COSMETICS[tile.item as CosmeticId].value.split(":");
+      const colorId = view.tryOn?.decalColor ?? shop.cosmetics.decalColor;
+      const color = (colorId && COSMETICS[colorId]?.value) || "#f5f7fa";
       const cells = vinylAtlas.cells as Record<string, { col: number; row: number }>;
       const cell = design ? cells[design] : undefined;
       if (cell) {

@@ -61,7 +61,7 @@ export const CATEGORY_NOTES: Partial<Record<Category, string>> = {
   bodyKit: "Aero bumpers, skirts, bonnets, wings and roof scoops fit per car.",
   wheels: "Rims, rim paint, stance and brake calipers fit per car.",
   paint: "Paint, finish and tints show on every car you drive.",
-  decals: "Vinyl wraps, bands, stripes and graphics layer on every car.",
+  decals: "Vinyl wraps, colour, bands, stripes and graphics layer on every car.",
   extras: "Underglow neon, roof sign, trail, horn and your plate show on every car.",
 };
 
@@ -84,6 +84,7 @@ const KIND_LABELS: Record<CosmeticKind, string> = {
   rimPaint: "Rim paint",
   caliper: "Brake calipers",
   decalWrap: "Vinyl wraps",
+  decalColor: "Vinyl colour",
   decalBand: "Chequer band",
   decalStripe: "Stripes",
   decalGraphic: "Graphics",
@@ -106,6 +107,7 @@ export const BODY_LABELS: Record<CabBody, string> = {
 
 const NONE_KINDS: ReadonlySet<CosmeticKind> = new Set([
   "decalWrap",
+  "decalColor",
   "decalBand",
   "decalStripe",
   "decalGraphic",

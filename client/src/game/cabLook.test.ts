@@ -51,9 +51,35 @@ describe("cabLook", () => {
     const look = cabLook(build({ decalGraphic: "graphicFlames", decalStripe: "stripeSpeed" }));
     expect(look.decals).toEqual([
       { design: "checker", color: "#1b1b1f" },
-      { design: "speed", color: "#1b1b1f" },
-      { design: "flames", color: "#ff6a00" },
+      { design: "speed", color: "#f5f7fa" },
+      { design: "flames", color: "#f5f7fa" },
     ]);
+  });
+
+  it("tints vinyl wraps, stripes, graphics and chequer bands with decalColor", () => {
+    const look = cabLook(
+      build({
+        decalWrap: "wrapMwHero",
+        decalBand: "bandRacing",
+        decalStripe: "stripeSpeed",
+        decalGraphic: "graphicFlames",
+        decalColor: "decalCyan",
+      }),
+    );
+    expect(look.decalColor).toBe("#22d3ee");
+    expect(look.decalWrap).toEqual({ design: "mwHero", color: "#22d3ee" });
+    expect(look.decals).toEqual([
+      { design: "racing", color: "#22d3ee" },
+      { design: "speed", color: "#22d3ee" },
+      { design: "flames", color: "#22d3ee" },
+    ]);
+  });
+
+  it("defaults decalWrap to neutral colourless white", () => {
+    expect(cabLook(build({ decalWrap: "wrapDragon" })).decalWrap).toEqual({
+      design: "dragon",
+      color: "#f5f7fa",
+    });
   });
 
   it("gives the chevron band its design", () => {

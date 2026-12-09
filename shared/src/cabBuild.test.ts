@@ -100,7 +100,12 @@ describe("encodeBuild", () => {
   });
 
   it("round-trips a new paint and decal", () => {
-    const cosmetics: CosmeticLoadout = { paint: "paintMint", decalGraphic: "graphicStars" };
+    const cosmetics: CosmeticLoadout = {
+      paint: "paintMint",
+      decalGraphic: "graphicStars",
+      decalWrap: "wrapMwHero",
+      decalColor: "decalCyan",
+    };
     const build = cabBuild("cabbie", "hackney", cosmetics, undefined);
     expect(cabBuildSchema.parse(encodeBuild(build)).cosmetics).toEqual(cosmetics);
   });

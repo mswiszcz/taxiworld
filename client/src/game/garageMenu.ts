@@ -170,6 +170,7 @@ const SWATCH_KINDS: ReadonlySet<CosmeticKind> = new Set([
   "underglow",
   "rimPaint",
   "caliper",
+  "decalColor",
 ]);
 
 const KIND_FOCUS: Record<CosmeticKind, GarageFocus> = {
@@ -190,6 +191,7 @@ const KIND_FOCUS: Record<CosmeticKind, GarageFocus> = {
   decalStripe: "side",
   decalGraphic: "side",
   decalWrap: "side",
+  decalColor: "side",
   rims: "wheel",
   tyres: "wheel",
   rimPaint: "wheel",

@@ -112,6 +112,17 @@ describe("itemView", () => {
     });
   });
 
+  describe("with a free cosmetic swatch", () => {
+    it("offers to equip immediately without owning or paying", () => {
+      expect(itemView(shop({ balance: 0 }), "decalCyan", "cabbie")).toMatchObject({
+        action: "equip",
+        status: "Free",
+        price: "Free",
+        unlock: { unlocked: true },
+      });
+    });
+  });
+
   describe("with an equipped cosmetic", () => {
     it("is equipped on every car", () => {
       const state = shop({ owned: ["hornDuck"], cosmetics: { horn: "hornDuck" } });

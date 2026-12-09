@@ -81,13 +81,13 @@ describe("fitFraming", () => {
   const close = CHASE_FRAMINGS.close;
 
   it("keeps the framing for stock heights", () => {
-    for (const height of [2.05, 2.2, 2.4]) {
+    for (const height of [1.6, 1.85, 2.05]) {
       expect(fitFraming(close, height)).toEqual({ framing: close, pivotHeight: 1.5, raise: 2.2 });
     }
   });
 
   describe("with a taller cab", () => {
-    const fit = fitFraming(close, 3.6);
+    const fit = fitFraming(close, 3.075);
 
     it("backs off in proportion", () => {
       expect(fit.framing.distance).toBeCloseTo(close.distance * 1.5);
@@ -103,7 +103,7 @@ describe("fitFraming", () => {
 
   describe("with a smaller cab", () => {
     it("closes in", () => {
-      const fit = fitFraming(close, 1.8);
+      const fit = fitFraming(close, 1.4);
       expect(fit.framing.distance).toBeLessThan(close.distance);
       expect(fit.framing.height).toBeLessThan(close.height);
     });

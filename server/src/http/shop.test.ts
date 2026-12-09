@@ -220,6 +220,13 @@ describe("POST /api/shop/buy", () => {
     expect(response.json()).toEqual({ error: "That cab is free." });
   });
 
+  it("refuses to buy a free decal colour", async () => {
+    await fund(userId, 1000);
+    const response = await buy("decalCyan");
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: "That item is free." });
+  });
+
   it("never spends the same coins twice", async () => {
     await unlockAll(userId, 300);
     await fund(userId, shopPrice("torqueCam"));
@@ -271,6 +278,13 @@ describe("POST /api/shop/equip", () => {
   it("refuses items not owned", async () => {
     expect((await post("/api/shop/equip", { item: "hornDuck" })).statusCode).toBe(403);
     expect(await loadout()).toEqual({ tuning: {}, cosmetics: {} });
+  });
+
+  it("equips free decal colours without owning or spending coins", async () => {
+    const response = await post("/api/shop/equip", { item: "decalCyan" });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().cosmetics).toEqual({ decalColor: "decalCyan" });
+    expect((await loadout()).cosmetics).toEqual({ decalColor: "decalCyan" });
   });
 
   it.each([

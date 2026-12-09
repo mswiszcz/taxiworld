@@ -109,6 +109,7 @@ describe("chipsFor", () => {
         "exhaust",
       ]);
       expect(kinds(context({ car: "tuktuk" }), "decals")).toContain("decalWrap");
+      expect(kinds(context({ car: "tuktuk" }), "decals")).toContain("decalColor");
     });
   });
 
