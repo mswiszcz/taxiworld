@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: tools/art/landmarks_textures.sh [--only name1,name2] [--force]
-# Generates stylized landmark detail texture tiles via Codex CLI image generation
+# Generates stylized landmark detail texture tiles and Taxiworld-matched cinema posters via Codex CLI
 # into tools/art/source/landmarks/<name>.png.
 set -euo pipefail
 
@@ -44,7 +44,7 @@ DESC
       ;;
     georgian_clock)
       cat <<'DESC'
-Straight-on flat orthographic game texture of a classic Georgian London clock dial (St Martin-in-the-Fields / Horse Guards style): rich deep matte navy-charcoal circular clock face with gleaming metallic gold Roman numerals I through XII accurately arranged around the dial, crisp gold minute track ring, subtle inner golden sunburst rosette at the center, framed by a sculpted gilded gold outer ring bezel with dark slate corners. DO NOT draw any clock hands (3D hands sit in front).
+Straight-on flat orthographic game texture of a classic Georgian London clock dial (St Martin-in-the-Fields / Horse Guards style): rich deep matte navy-charcoal circular clock face with gleaming metallic gold Roman numerals I through XII accurately arranged around the dial, crisp gold minute track ring, subtle inner golden sunburst rosette at the center, framed by a sculpted gilded gold outer ring bezel with dark slate corners. DO NOT draw any clock hands (the 3D hands sit in front).
 DESC
       ;;
     union_flag)
@@ -52,69 +52,34 @@ DESC
 Flat edge-to-edge stylized fabric texture of the United Kingdom Union Flag filling the entire 1:1 square canvas with NO margins or pole: bold crimson red, royal navy blue, and bright clean white geometric crosses and diagonal saltires, rendered with gentle, stylized hand-painted cloth ripples and smooth light/shadow fabric folds.
 DESC
       ;;
-    bigben_frieze)
-      cat <<'DESC'
-Flat straight-on orthographic architectural frieze texture of Palace of Westminster Gothic ornamentation filling the entire square: rich horizontal Prussian-blue enameled stone panels framed above and below by gleaming gold Tudor quatrefoil moldings, heraldic crimson-and-gold shield medallions, and stylized decorative gilded Gothic lettering scrollwork motifs running evenly across the full width.
-DESC
-      ;;
-    trafalgar_relief)
-      cat <<'DESC'
-Flat straight-on orthographic museum bas-relief plaque texture in patinated antique dark bronze with warm golden-bronze highlights filling the entire square: stylized 19th-century heroic naval battle bas-relief showing tall sailing ship prows, billowing canvas sails, cannon puffs, and gallant sailor silhouettes framed by a bold braided bronze border trim.
-DESC
-      ;;
-    pediment_relief)
-      cat <<'DESC'
-Flat straight-on orthographic classical Portland limestone carved relief texture filling the entire square: warm cream and pale ivory sculpted classical neoclassical figures holding garlands and architectural emblems flanking a central carved heraldic crest, crisp readable hand-painted sculptural low-relief shading against a slightly darker recessed warm sandstone backing.
-DESC
-      ;;
-    abbey_stained_glass)
-      cat <<'DESC'
-Flat straight-on orthographic Gothic cathedral stained-glass window texture filling the entire square: luminous jewel-toned cobalt blue, ruby crimson, emerald green, and warm amber-gold lancet glass panes divided by crisp dark-lead lines and warm cream Perpendicular Gothic stone tracery mullions, pointed trefoil cusps, and glowing quatrefoil rose tracery in the upper zone.
-DESC
-      ;;
-    abbey_martyrs)
-      cat <<'DESC'
-Flat straight-on orthographic Gothic limestone architectural gallery stonework texture filling the entire square: a neat horizontal row of five pointed cream-limestone Gothic arched niches with carved trefoil gable canopies side by side, each niche housing a stylized miniature gilded golden saint statue against a shadowed dark slate-stone recess.
-DESC
-      ;;
-    poster_taxi)
-      cat <<'DESC'
-Vibrant stylized vertical-composition arcade cinema poster filling the entire square edge-to-edge: bold retro poster titled "TURBO CAB" in chunky comic arcade typography at the top, featuring a chunky bright yellow retro London taxi drifting dramatically through neon-teal and coral-orange city skyline streets with dynamic motion streaks. Original stylized arcade artwork only, zero real brand logos or film trademarks.
-DESC
-      ;;
-    poster_space)
-      cat <<'DESC'
-Vibrant stylized arcade sci-fi cinema poster filling the entire square edge-to-edge: bold retro poster titled "STAR DRIFT" in sleek geometric arcade typography at the top, showing a chunky crimson-and-white stylized rocket ship blasting past a giant golden-ringed turquoise planet through vivid magenta and electric-cyan cosmic clouds. Original stylized arcade artwork only, zero real brand logos or film trademarks.
-DESC
-      ;;
-    poster_dino)
-      cat <<'DESC'
-Vibrant stylized arcade adventure cinema poster filling the entire square edge-to-edge: bold retro poster titled "MEGA REX" in chunky carved arcade lettering at the top, showing a dynamic emerald-green stylized T-Rex dinosaur silhouette roaring against a glowing golden-orange jungle sunset sky and silhouetted palm fronds. Original stylized arcade artwork only, zero real brand logos or film trademarks.
-DESC
-      ;;
-    poster_spy)
-      cat <<'DESC'
-Vibrant stylized arcade thriller cinema poster filling the entire square edge-to-edge: bold retro poster titled "AGENT 009" in sharp gold geometric display type at the top, dramatic crimson, midnight-navy, and gold composition featuring a stylized tuxedo secret-agent silhouette inside a giant golden clockwork gear spotlight. Original stylized arcade artwork only, zero real brand logos or film trademarks.
-DESC
-      ;;
-    hieroglyph_strip)
-      cat <<'DESC'
-Flat straight-on orthographic weathered rose-pink Aswan granite stone texture filling the entire square edge-to-edge: warm pinkish-terracotta speckled granite stone slab deeply carved with three neat vertical columns of bold, clearly-readable stylized ancient Egyptian hieroglyphs (ankhs, scarab beetles, falcons, oval royal cartouches, eyes, reed feathers) shaded in crisp warm dark-brown incised shadow.
-DESC
-      ;;
-    bronze_inscription)
-      cat <<'DESC'
-Flat straight-on orthographic Victorian patinated verdigris-bronze commemorative plaque texture filling the entire square edge-to-edge: aged dark teal-green bronze plate with raised warm antique-gold corner rosettes and riveted frame border, an ornamental winged-sun emblem at top center, and clean stylized horizontal rows of decorative gilded engraved inscription lines across the center.
-DESC
-      ;;
     chinatown_plaque)
       cat <<'DESC'
 Flat straight-on orthographic ceremonial Chinese Paifang signboard plaque texture filling the entire square edge-to-edge: glossy vibrant imperial crimson lacquer background framed by an ornate gleaming gold carved dragon-and-cloud border along all four sides, with bold celebratory stylized golden calligraphic emblem characters centered proudly across the scarlet field.
 DESC
       ;;
-    chinatown_beam)
+    poster_corgi_royale)
       cat <<'DESC'
-Flat straight-on orthographic traditional painted Chinese Paifang architectural crossbeam frieze texture filling the entire square edge-to-edge: rich emerald-jade green and imperial cobalt blue center fields framed by vermilion-red bands and gleaming gold trim, painted with vibrant symmetrical lotus blossoms, cloud scrolls, and swirling golden dragon-wave motifs.
+Vertical 2:3 cinema movie poster in the exact Taxiworld faceted low-poly 3D style of the attached official posters. Title "CORGI ROYALE" in chunky bold 3D gold-yellow beveled lettering with dark outline at the top; red ribbon banner "IN THEATRES NOW" near the bottom. Hero scene: a cool low-poly Royal Corgi wearing tiny black sunglasses and a tuxedo bowtie driving and leaning out of a sleek bright-yellow faceted low-poly London taxi racing past a dramatic twilight Buckingham Palace and Royal Guardsman (matching the attached Royal Guard/corgi ad style), with golden searchlights and dramatic spy-action cinema lighting.
+DESC
+      ;;
+    poster_jurassic_cab)
+      cat <<'DESC'
+Vertical 2:3 cinema movie poster matching the attached official Taxiworld posters. Title "JURASSIC FARE" in bold 3D carved gold-yellow beveled lettering at the top; red ribbon banner "COMING SOON" near the bottom. Hero scene: a grinning low-poly cabbie in a chunky bright-yellow faceted low-poly London taxi swerving dramatically past a huge playful faceted low-poly green T-Rex dinosaur roaring among glowing sunset palms and prehistoric cliffs, vibrant golden-amber and emerald cinema palette.
+DESC
+      ;;
+    poster_iron_cabbie)
+      cat <<'DESC'
+Vertical 2:3 cinema movie poster matching the attached official Taxiworld posters. Title "THE IRON CABBIE" in massive metallic gold-yellow and crimson 3D beveled lettering at the top; red ribbon banner "IN THEATRES NOW" near the bottom. Hero scene: a heroic giant faceted low-poly yellow-and-steel transforming taxi-mech robot standing proudly alongside a determined low-poly mechanic-cabbie (matching the attached mechanic ad style) over a dramatic dusk London skyline with Big Ben and glowing cyan-gold rim lights.
+DESC
+      ;;
+    poster_thames_heist)
+      cat <<'DESC'
+Vertical 2:3 cinema movie poster matching the attached official Taxiworld posters. Title "THE THAMES HEIST" in punchy 3D beveled gold-yellow and scarlet lettering at the top; red ribbon banner "COMING SOON" near the bottom. Hero scene: a determined low-poly cabbie drifting a bright-yellow faceted low-poly London taxi across a glowing moonlit London bridge while low-poly speedboats spray water on the Thames below under sweeping golden helicopter searchlights.
+DESC
+      ;;
+    poster_night_shift)
+      cat <<'DESC'
+Vertical 2:3 cinema movie poster matching the attached official Taxiworld posters. Title "NIGHT SHIFT EXPRESS" in bold 3D gold-yellow beveled lettering at the top; red ribbon banner "IN THEATRES NOW" near the bottom. Hero scene: a speeding faceted low-poly bright-yellow London taxi bursting forward through neon-lit rainy London streets at midnight with glowing headlights, dynamic cyan and amber motion streaks, and a cool low-poly driver gripping the wheel with Tower Bridge and London Eye silhouettes behind.
 DESC
       ;;
     *)
@@ -124,23 +89,56 @@ DESC
   esac
 }
 
+refs_for_tile() {
+  case "$1" in
+    poster_corgi_royale)
+      printf '%s\n' \
+        "$REPO/server/ads/parody-taxi-man-mural.webp" \
+        "$REPO/server/ads/parody-taxi-odyssey-mural.webp" \
+        "$REPO/server/ads/parody-space-taxi-tall.webp" \
+        "$REPO/server/ads/parody-london-loops-mural.webp"
+      ;;
+    poster_jurassic_cab)
+      printf '%s\n' \
+        "$REPO/server/ads/parody-taxi-odyssey-mural.webp" \
+        "$REPO/server/ads/parody-space-taxi-tall.webp" \
+        "$REPO/server/ads/parody-taxi-man-mural.webp" \
+        "$REPO/server/ads/parody-airport-taxi-mural.webp"
+      ;;
+    poster_iron_cabbie)
+      printf '%s\n' \
+        "$REPO/server/ads/parody-taxi-man-mural.webp" \
+        "$REPO/server/ads/parody-space-taxi-tall.webp" \
+        "$REPO/server/ads/parody-taxi-odyssey-mural.webp" \
+        "$REPO/server/ads/parody-taxi-repair-shop-mural.webp"
+      ;;
+    poster_thames_heist)
+      printf '%s\n' \
+        "$REPO/server/ads/parody-taxi-man-mural.webp" \
+        "$REPO/server/ads/parody-taxi-odyssey-mural.webp" \
+        "$REPO/server/ads/parody-space-taxi-tall.webp" \
+        "$REPO/server/ads/parody-airport-taxi-mural.webp"
+      ;;
+    poster_night_shift)
+      printf '%s\n' \
+        "$REPO/server/ads/parody-taxi-man-mural.webp" \
+        "$REPO/server/ads/parody-taxi-odyssey-mural.webp" \
+        "$REPO/server/ads/parody-space-taxi-tall.webp" \
+        "$REPO/server/ads/parody-london-loops-mural.webp"
+      ;;
+  esac
+}
+
 ALL_TILES=(
   bigben_clock
   georgian_clock
   union_flag
-  bigben_frieze
-  trafalgar_relief
-  pediment_relief
-  abbey_stained_glass
-  abbey_martyrs
-  poster_taxi
-  poster_space
-  poster_dino
-  poster_spy
-  hieroglyph_strip
-  bronze_inscription
   chinatown_plaque
-  chinatown_beam
+  poster_corgi_royale
+  poster_jurassic_cab
+  poster_iron_cabbie
+  poster_thames_heist
+  poster_night_shift
 )
 
 generate_one() {
@@ -154,7 +152,36 @@ generate_one() {
   desc=$(describe_tile "$name")
   local work
   work=$(mktemp -d "${TMPDIR:-/tmp}/lm-tex-$name.XXXXXX")
-  cat > "$work/prompt.txt" <<EOF
+
+  local ref_flags=(-i "$REF")
+  local idx=0
+  while IFS= read -r extra; do
+    [ -n "$extra" ] || continue
+    if [[ "$extra" == *.webp ]]; then
+      local conv="$work/ref_${idx}.png"
+      magick "$extra" "PNG24:$conv"
+      ref_flags+=(-i "$conv")
+    else
+      ref_flags+=(-i "$extra")
+    fi
+    idx=$((idx + 1))
+  done < <(refs_for_tile "$name")
+
+  if [[ "$name" == poster_* ]]; then
+    cat > "$work/prompt.txt" <<EOF
+Use your image generation tool to create exactly ONE image (1024x1536 vertical 2:3 portrait). Do not copy, move or edit any files and run no shell commands: the caller collects the image from this session.
+
+A vertical 2:3 portrait cinema movie poster (1024x1536).
+Subject: $desc
+
+Critical framing & style rules:
+- Match the exact art direction, faceted low-poly 3D characters, chunky bright-yellow London taxi models, bold 3D gold-yellow beveled movie title typography, vibrant saturated cinema lighting, and red "IN THEATRES NOW" / "COMING SOON" ribbon banners of the attached official Taxiworld poster references.
+- Fill the ENTIRE 2:3 vertical portrait frame edge-to-edge (no cinema wall, no poster mockup, no outer border or margin, no perspective skew, no watermarks).
+- Keep all title letters and ribbon text cleanly spelled in crisp uppercase English with at least 6% safe margin inside all four edges so nothing can ever be clipped.
+- Original parody artwork only: do NOT include real copyrighted company logos, brand marks, or real movie trademarks.
+EOF
+  else
+    cat > "$work/prompt.txt" <<EOF
 Use your image generation tool to create exactly ONE image. Do not copy, move or edit any files and run no shell commands: the caller collects the image from this session.
 
 A 1024x1024 square architectural detail game texture tile.
@@ -166,10 +193,12 @@ Critical framing & style rules:
 - Flat even front-on orthographic view with subtle built-in artistic relief shading only (no harsh directional cast shadow across the canvas).
 - Original artwork only: do NOT include real copyrighted company logos, brand marks, or real movie trademarks.
 EOF
-  echo "start $name"
+  fi
+
+  echo "start $name (${#ref_flags[@]} args)"
   local session image=""
   if codex exec --skip-git-repo-check -s workspace-write -C "$work" \
-      -i "$REF" - < "$work/prompt.txt" > "$work/codex.log" 2>&1; then
+      "${ref_flags[@]}" - < "$work/prompt.txt" > "$work/codex.log" 2>&1; then
     session=$(awk '/^session id:/ {print $3; exit}' "$work/codex.log")
     if [ -n "$session" ]; then
       image=$(find "${CODEX_HOME:-$HOME/.codex}/generated_images/$session" -name '*.png' -print -quit 2>/dev/null || true)
@@ -184,8 +213,8 @@ EOF
   fi
 }
 
-export OUT REF FORCE
-export -f describe_tile generate_one
+export OUT REF REPO FORCE
+export -f describe_tile refs_for_tile generate_one
 
 SELECTED=()
 if [ -n "$ONLY" ]; then

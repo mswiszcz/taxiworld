@@ -16,6 +16,11 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { throughRiver, type CityData } from "@taxiworld/shared";
 import type { CitySurface } from "./cityGeometry.ts";
 import { PARAPET_RISE } from "./buildings/envelope.ts";
+import {
+  createFountainSpray,
+  type FountainPlacement,
+  type FountainSpray,
+} from "./fountainSpray.ts";
 import { fountainWaterMaterial, type FountainWater } from "./fountainWater.ts";
 import { fountainSpots, riverFront, roofline, type LandmarkPlan } from "./landmarks.ts";
 import { dressLandmark, landmarkSurface } from "./landmarkSurface.ts";
@@ -41,8 +46,16 @@ function landmarkAtlasOf(material: string): "solid" | "glow" | undefined {
   return undefined;
 }
 
+function landmarkGlassOf(material: string): boolean {
+  return material === "lm_black_glass";
+}
+
 function dressed(model: Object3D): BakedModel {
-  const baked = bakeModel(model, { surfaceOf: landmarkSurface, atlasOf: landmarkAtlasOf });
+  const baked = bakeModel(model, {
+    surfaceOf: landmarkSurface,
+    atlasOf: landmarkAtlasOf,
+    glassOf: landmarkGlassOf,
+  });
   if (baked.solid) dressLandmark(baked.solid);
   return baked;
 }
@@ -81,7 +94,9 @@ interface BuiltLandmarks {
   glow: BufferGeometry | undefined;
   atlas: BufferGeometry | undefined;
   atlasGlow: BufferGeometry | undefined;
+  glass: BufferGeometry | undefined;
   fountainWater: BufferGeometry | undefined;
+  fountainPlacements: readonly FountainPlacement[];
   eye: CachedEye | undefined;
 }
 
@@ -129,7 +144,9 @@ function buildLandmarks(
   const glow: BufferGeometry[] = [];
   const atlasParts: BufferGeometry[] = [];
   const atlasGlowParts: BufferGeometry[] = [];
+  const glassParts: BufferGeometry[] = [];
   const fountainWaterParts: BufferGeometry[] = [];
+  const fountainPlacements: FountainPlacement[] = [];
   const cache = new Map<string, BakedModel>();
   const collect = (
     name: string,
@@ -151,6 +168,7 @@ function buildLandmarks(
     if (baked.glow) glowTarget.push(placed(baked.glow, x, base, y, heading, scale));
     if (baked.atlas) atlasParts.push(placed(baked.atlas, x, base, y, heading, scale));
     if (baked.atlasGlow) atlasGlowParts.push(placed(baked.atlasGlow, x, base, y, heading, scale));
+    if (baked.glass) glassParts.push(placed(baked.glass, x, base, y, heading, scale));
   };
 
   let eye: CachedEye | undefined;
@@ -206,6 +224,14 @@ function buildLandmarks(
     const level = surface.waterLevel(spot.water.polygon);
     const scale = new Vector3().setScalar(spot.scale);
     collect("fountain", spot.position[0], level, spot.position[1], 0, scale, fountainWaterParts);
+    if (models.has("fountain")) {
+      fountainPlacements.push({
+        x: spot.position[0],
+        y: level,
+        z: -spot.position[1],
+        scale: spot.scale,
+      });
+    }
   }
 
   for (const baked of cache.values()) {
@@ -213,6 +239,7 @@ function buildLandmarks(
     baked.glow?.dispose();
     baked.atlas?.dispose();
     baked.atlasGlow?.dispose();
+    baked.glass?.dispose();
   }
 
   const mergeParts = (parts: BufferGeometry[]): BufferGeometry | undefined => {
@@ -229,7 +256,9 @@ function buildLandmarks(
     glow: mergeParts(glow),
     atlas: mergeParts(atlasParts),
     atlasGlow: mergeParts(atlasGlowParts),
+    glass: mergeParts(glassParts),
     fountainWater: mergeParts(fountainWaterParts),
+    fountainPlacements,
     eye,
   };
 }
@@ -261,6 +290,7 @@ export class LandmarkView {
   private wheel: Object3D | undefined;
   private pods: InstancedMesh | undefined;
   private fountainWater: FountainWater | undefined;
+  private fountainSpray: FountainSpray | undefined;
   private readonly hub = new Vector3();
   private readonly matrix = new Matrix4();
   private readonly offset = new Vector3();
@@ -337,6 +367,23 @@ export class LandmarkView {
     } else if (ownsGeometries && built.atlasGlow) {
       built.atlasGlow.dispose();
     }
+    if (built.glass) {
+      const glassMaterial = new MeshStandardMaterial({
+        color: "#05080E",
+        roughness: 0.14,
+        metalness: 0.35,
+        transparent: true,
+        opacity: 0.56,
+        depthWrite: false,
+      });
+      onMaterial?.(glassMaterial);
+      const mesh = new Mesh(built.glass, glassMaterial);
+      mesh.renderOrder = 1;
+      mesh.matrixAutoUpdate = false;
+      this.root.add(mesh);
+      this.owned.push(glassMaterial);
+      if (ownsGeometries) this.owned.push(built.glass);
+    }
     if (built.glow) {
       const glowMaterial = new MeshBasicMaterial({ vertexColors: true });
       const mesh = new Mesh(built.glow, glowMaterial);
@@ -355,6 +402,11 @@ export class LandmarkView {
       this.owned.push(noise, this.fountainWater.material);
       if (ownsGeometries) this.owned.push(built.fountainWater);
     }
+    this.fountainSpray = createFountainSpray(built.fountainPlacements);
+    if (this.fountainSpray) {
+      this.root.add(this.fountainSpray.points);
+      this.owned.push(this.fountainSpray);
+    }
     if (built.eye) {
       this.mountEye(built.eye, shadows, ownsGeometries);
     }
@@ -362,6 +414,7 @@ export class LandmarkView {
 
   animate(time: number): void {
     this.fountainWater?.update(time);
+    this.fountainSpray?.update(time);
     if (!this.wheel || !this.pods) return;
     const angle = (time / EYE_TURN_SECONDS) * Math.PI * 2;
     this.wheel.rotation.x = angle;

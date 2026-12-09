@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry, Color } from "three";
 import { pointInPolygon, type Area, type Terrain, type Vec2 } from "@taxiworld/shared";
+import { ringCentroid, signedArea } from "./cityMath.ts";
 import { surfaceWeights, type Surface } from "./groundDetail.ts";
 
 export type TerrainGrid = Pick<Terrain, "cellSize" | "cols" | "rows" | "minX" | "minY">;
@@ -100,6 +101,64 @@ export function waterSurfaceLevel(
     level = Math.min(level, heights[index]!);
   });
   return Number.isFinite(level) ? level : fallback;
+}
+
+const PLAZA_BASIN_MAX_AREA = 1500;
+const PLAZA_BASIN_CLEARANCE = 0.15;
+
+function isPlazaWater(ring: readonly Vec2[], plazas: readonly Area[]): boolean {
+  if (ring.length < 3 || plazas.length === 0) return false;
+  const size = Math.abs(signedArea(ring));
+  if (size <= 0 || size >= PLAZA_BASIN_MAX_AREA) return false;
+  const [cx, cy] = ringCentroid(ring);
+  if (plazas.some((plaza) => pointInPolygon(cx, cy, plaza.polygon))) return true;
+  let hits = 0;
+  for (const [x, y] of ring) {
+    const dx = x - cx;
+    const dy = y - cy;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-4) continue;
+    const ox = x + (dx / len) * 0.8;
+    const oy = y + (dy / len) * 0.8;
+    if (plazas.some((plaza) => pointInPolygon(ox, oy, plaza.polygon))) hits++;
+  }
+  return hits * 2 >= ring.length;
+}
+
+/**
+ * Water elevation resolver with per-polygon caching: raises plaza-enclosed fountain basins cleanly above
+ * uphill sloped perimeter plaza ground so terrain triangles never clip into the pool or stone curb.
+ */
+export function createWaterLevel(
+  grid: TerrainGrid,
+  heights: Float32Array,
+  areas: readonly Area[],
+  fallback: number,
+): (polygon: readonly Vec2[]) => number {
+  const plazas = areas.filter((area) => area.kind === "plaza");
+  const cache = new WeakMap<readonly Vec2[], number>();
+  return (polygon) => {
+    const hit = cache.get(polygon);
+    if (hit !== undefined) return hit;
+    let level = waterSurfaceLevel(grid, heights, polygon, fallback);
+    if (isPlazaWater(polygon, plazas)) {
+      let maxGround = -Infinity;
+      for (let i = 0; i < polygon.length; i++) {
+        const a = polygon[i]!;
+        const b = polygon[(i + 1) % polygon.length]!;
+        maxGround = Math.max(
+          maxGround,
+          meshHeight(grid, heights, a[0], a[1]),
+          meshHeight(grid, heights, (a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5),
+        );
+      }
+      if (Number.isFinite(maxGround)) {
+        level = Math.max(level, maxGround - PLAZA_BASIN_CLEARANCE);
+      }
+    }
+    cache.set(polygon, level);
+    return level;
+  };
 }
 
 function nodeColor(classes: Uint8Array, banks: Uint8Array, index: number, out: Color): Color {

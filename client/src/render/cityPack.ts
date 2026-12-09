@@ -47,7 +47,7 @@ import {
   setHaze,
 } from "./skyline.ts";
 import { placeStreetLife } from "./streetPlacement.ts";
-import { buildTerrainGeometry, meshHeight, waterSurfaceLevel } from "./terrainGeometry.ts";
+import { buildTerrainGeometry, createWaterLevel, meshHeight } from "./terrainGeometry.ts";
 import { waterfrontProps, type WaterfrontProp } from "./waterfrontProps.ts";
 import { setShoreUvs, type ShoreAtlas } from "./shoreField.ts";
 import { TRIM_PIECES, type TrimPlacement } from "./buildings/decor/streetTrims.ts";
@@ -552,12 +552,13 @@ export function bakeCityPack(
   const world = new CollisionWorld(city);
   const heights = decodeHeights(city.terrain.heights);
   const grid = city.terrain;
+  const waterLevel = createWaterLevel(grid, heights, city.areas, grid.waterLevel);
   const surface: CitySurface = {
     waterfront: world.waterfront,
     surfaceHeight: (x, y) => meshHeight(grid, heights, x, y),
     terrainHeight: (x, y) => world.terrainHeight(x, y),
     deckHeight: (x, y) => world.groundHeight(x, y),
-    waterLevel: (polygon) => waterSurfaceLevel(grid, heights, polygon, grid.waterLevel),
+    waterLevel,
   };
   const plan = planLandmarks(city, LONDON_LANDMARKS, surface.surfaceHeight);
   const geometry = buildCityGeometry(city, surface, {

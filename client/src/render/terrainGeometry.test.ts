@@ -7,6 +7,7 @@ import {
   bankDistance,
   buildTerrainGeometry,
   classifyNodes,
+  createWaterLevel,
   meshHeight,
   waterSurfaceLevel,
 } from "./terrainGeometry.ts";
@@ -132,6 +133,19 @@ describe("waterSurfaceLevel", () => {
     it("uses the fallback", () => {
       expect(waterSurfaceLevel(grid, heights, square(1, 1, 2, 2), 99)).toBe(99);
     });
+  });
+});
+
+describe("createWaterLevel", () => {
+  it("raises plaza fountain basins cleanly above uphill perimeter terrain while leaving open water unchanged", () => {
+    const plaza: Area = { kind: "plaza", polygon: square(0, 0, 20, 20) };
+    const basin: Area = { kind: "water", polygon: square(6, 6, 16, 16) };
+    const lake: Area = { kind: "water", polygon: square(0, 0, 20, 20) };
+    const basinResolver = createWaterLevel(grid, heights, [plaza, basin], 99);
+    const lakeResolver = createWaterLevel(grid, heights, [lake], 99);
+    // Corner (16, 16) sits around h=5.8 on sloped grid vs min inside ~3.6; basin level sits within 0.15m of maxGround.
+    expect(basinResolver(basin.polygon)).toBeGreaterThan(5.0);
+    expect(lakeResolver(lake.polygon)).toBe(0);
   });
 });
 

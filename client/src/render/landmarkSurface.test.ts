@@ -27,6 +27,17 @@ describe("landmarkSurface", () => {
     expect(landmarkSurface("gold")).toBe(WALL_SURFACE.plain);
   });
 
+  it("maps brushed steel and dark steel to zinc relief", () => {
+    expect(landmarkSurface("brushed_alu")).toBe(WALL_SURFACE.zinc);
+    expect(landmarkSurface("steel_dark")).toBe(WALL_SURFACE.zinc);
+  });
+
+  it("maps concrete to stucco relief, dark granite to stone, and roof felt to felt", () => {
+    expect(landmarkSurface("concrete")).toBe(WALL_SURFACE.stucco);
+    expect(landmarkSurface("dark_granite")).toBe(WALL_SURFACE.stone);
+    expect(landmarkSurface("roof_felt")).toBe(WALL_SURFACE.felt);
+  });
+
   it("marks window glass apart from every wall surface", () => {
     expect(landmarkSurface("glass_lancet")).toBeLessThan(0);
   });

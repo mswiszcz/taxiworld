@@ -7,9 +7,8 @@ export async function loadLandmarkAtlas(
   { propAtlas, anisotropy }: Pick<QualityProfile, "propAtlas" | "anisotropy">,
   load: TextureLoad = loadKtx2,
 ): Promise<Texture> {
-  const texture = await load(
-    `${import.meta.env.BASE_URL}textures/landmarks_atlas-${propAtlas}.ktx2`,
-  );
+  const size = Math.min(2048, propAtlas * 2);
+  const texture = await load(`${import.meta.env.BASE_URL}textures/landmarks_atlas-${size}.ktx2`);
   texture.colorSpace = SRGBColorSpace;
   texture.flipY = false;
   texture.anisotropy = anisotropy;

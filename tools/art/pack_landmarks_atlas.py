@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Pack the 16 Codex-generated landmark detail tiles into landmarks_atlas.png and KTX2 mip chains.
+"""Pack the official parody movie posters, Codex-generated matching posters, and landmark detail tiles
+into landmarks_atlas.png (2048x2048) and KTX2 mip chains (2048/1024/512).
 
 Usage: python3 tools/art/pack_landmarks_atlas.py
 """
@@ -14,43 +15,43 @@ ATLAS_PNG = os.path.join(REPO, "tools", "art", "source", "landmarks_atlas.png")
 TEX_DIR = os.path.join(REPO, "client", "public", "textures")
 KTX2_SH = os.path.join(REPO, "tools", "art", "ktx2.sh")
 
-# Exact 4x4 grid (row 0..3, col 0..3); each cell is 512x512 with 480x480 inner art + 16px clamped border.
-GRID = [
-    ("bigben_clock", 0, 0),
-    ("georgian_clock", 0, 1),
-    ("union_flag", 0, 2),
-    ("bigben_frieze", 0, 3),
-    ("trafalgar_relief", 1, 0),
-    ("pediment_relief", 1, 1),
-    ("abbey_stained_glass", 1, 2),
-    ("abbey_martyrs", 1, 3),
-    ("poster_taxi", 2, 0),
-    ("poster_space", 2, 1),
-    ("poster_dino", 2, 2),
-    ("poster_spy", 2, 3),
-    ("hieroglyph_strip", 3, 0),
-    ("bronze_inscription", 3, 1),
-    ("chinatown_plaque", 3, 2),
-    ("chinatown_beam", 3, 3),
-]
+# Layout (2048x2048):
+#   Row 0 (y=0..768):     4 portrait 512x768 movie posters (3 official server/ads + 1 Codex)
+#   Row 1 (y=768..1536):  4 portrait 512x768 movie posters (Codex-generated)
+#   Row 2 (y=1536..2048): 4 square 512x512 landmark detail tiles
+# Each cell has a 12px edge-clamped border so mipmaps never bleed across cells.
+PAD = 12
+ATLAS_SIZE = 2048
 
-CELL = 512
-PAD = 16
-INNER = CELL - 2 * PAD
-ATLAS_SIZE = CELL * 4
+RECTS = [
+    ("poster_taxi_man", 0, 0, 512, 768, os.path.join(REPO, "server", "ads", "parody-taxi-man-mural.webp")),
+    ("poster_taxi_odyssey", 512, 0, 512, 768, os.path.join(REPO, "server", "ads", "parody-taxi-odyssey-mural.webp")),
+    ("poster_space_taxi", 1024, 0, 512, 768, os.path.join(REPO, "server", "ads", "parody-space-taxi-tall.webp")),
+    ("poster_corgi_royale", 1536, 0, 512, 768, os.path.join(SRC_DIR, "poster_corgi_royale.png")),
+    ("poster_jurassic_cab", 0, 768, 512, 768, os.path.join(SRC_DIR, "poster_jurassic_cab.png")),
+    ("poster_iron_cabbie", 512, 768, 512, 768, os.path.join(SRC_DIR, "poster_iron_cabbie.png")),
+    ("poster_thames_heist", 1024, 768, 512, 768, os.path.join(SRC_DIR, "poster_thames_heist.png")),
+    ("poster_night_shift", 1536, 768, 512, 768, os.path.join(SRC_DIR, "poster_night_shift.png")),
+    ("bigben_clock", 0, 1536, 512, 512, os.path.join(SRC_DIR, "bigben_clock.png")),
+    ("georgian_clock", 512, 1536, 512, 512, os.path.join(SRC_DIR, "georgian_clock.png")),
+    ("union_flag", 1024, 1536, 512, 512, os.path.join(SRC_DIR, "union_flag.png")),
+    ("chinatown_plaque", 1536, 1536, 512, 512, os.path.join(SRC_DIR, "chinatown_plaque.png")),
+]
 
 
 def main():
-    missing = [name for name, _, _ in GRID if not os.path.isfile(os.path.join(SRC_DIR, f"{name}.png"))]
+    missing = [name for name, _, _, _, _, src in RECTS if not os.path.isfile(src)]
     if missing:
-        raise SystemExit(f"Missing landmark source PNGs in {SRC_DIR}: {', '.join(missing)}")
+        raise SystemExit(f"Missing landmark source textures: {', '.join(missing)}")
 
     with tempfile.TemporaryDirectory(prefix="lm-pack-") as tmp:
         cmd = ["magick", "-size", f"{ATLAS_SIZE}x{ATLAS_SIZE}", "xc:#000000"]
-        for name, row, col in GRID:
-            src = os.path.join(SRC_DIR, f"{name}.png")
+        for name, x, y, w, h, src in RECTS:
+            inner_w = w - 2 * PAD
+            inner_h = h - 2 * PAD
             cell_png = os.path.join(tmp, f"{name}.png")
-            # Resize to INNER x INNER and pad PAD pixels via edge clamping so mipmaps never bleed neighbors.
+            # Force exact inner_w x inner_h fit so portrait poster titles/banners are never cropped at edges,
+            # then pad PAD pixels via edge clamping so mipmaps never bleed across cells.
             subprocess.run(
                 [
                     "magick",
@@ -60,12 +61,12 @@ def main():
                     "-filter",
                     "Lanczos",
                     "-resize",
-                    f"{INNER}x{INNER}!",
+                    f"{inner_w}x{inner_h}!",
                     "-virtual-pixel",
                     "edge",
                     "-set",
                     "option:distort:viewport",
-                    f"{CELL}x{CELL}-{PAD}-{PAD}",
+                    f"{w}x{h}-{PAD}-{PAD}",
                     "-distort",
                     "SRT",
                     "0,0 1 0 0,0",
@@ -74,17 +75,22 @@ def main():
                 ],
                 check=True,
             )
-            cmd.extend([cell_png, "-geometry", f"+{col * CELL}+{row * CELL}", "-composite"])
+            cmd.extend([cell_png, "-geometry", f"+{x}+{y}", "-composite"])
 
         cmd.append(f"PNG24:{ATLAS_PNG}")
         subprocess.run(cmd, check=True)
         print(f"[pack_landmarks_atlas] wrote {ATLAS_PNG} ({ATLAS_SIZE}x{ATLAS_SIZE})")
 
     os.makedirs(TEX_DIR, exist_ok=True)
-    for size, mode in ((1024, "color-uastc"), (512, "color"), (256, "color")):
+    for size, mode in ((2048, "color-uastc"), (1024, "color-uastc"), (512, "color")):
         out = os.path.join(TEX_DIR, f"landmarks_atlas-{size}.ktx2")
         subprocess.run([KTX2_SH, mode, ATLAS_PNG, out, str(size)], check=True)
         print(f"[pack_landmarks_atlas] encoded {out} ({os.path.getsize(out) / 1024:.1f} KB)")
+
+    stale_256 = os.path.join(TEX_DIR, "landmarks_atlas-256.ktx2")
+    if os.path.isfile(stale_256):
+        os.remove(stale_256)
+        print(f"[pack_landmarks_atlas] removed stale {stale_256}")
 
 
 if __name__ == "__main__":

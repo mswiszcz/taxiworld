@@ -133,13 +133,7 @@ import {
 import { mountWallAds, wallAdKeepOuts, type WallAdMount } from "./buildings/wallAds.ts";
 import { setShoreUvs, shoreField, type ShoreField } from "./shoreField.ts";
 import { waterfrontGeometry, type ParapetRun, type WaterfrontStyle } from "./waterfrontGeometry.ts";
-import {
-  DECK_SINK,
-  ROAD_SINK,
-  RoadSink,
-  rasteriseRoadMask,
-  type RoadMask,
-} from "./roadSink.ts";
+import { DECK_SINK, ROAD_SINK, RoadSink, rasteriseRoadMask, type RoadMask } from "./roadSink.ts";
 
 export const CHUNK_SIZE = 256;
 const FRONTAGE_REACH = 12;
@@ -2124,7 +2118,8 @@ const LAKE_BANK_STEP = 4;
 const LAKE_BANK_OUT = 0.25;
 const LAKE_BANK_IN = 1.8;
 const LAKE_BANK_DROP = 0.6;
-const PLAZA_CURB_COLOR = "#DDD5C5";
+const PLAZA_CURB_COLOR = "#E6DFD2";
+const PLAZA_CURB_WALL_COLOR = "#C8BFB0";
 const PLAZA_CURB_HEIGHT = 0.42;
 const PLAZA_CURB_WALL_DROP = 0.55;
 
@@ -2418,6 +2413,7 @@ function addLakeBanks(
     const lipOutY: number[] = [];
     const lipInY: number[] = [];
     const wallInY: number[] = [];
+    let maxGround = -Infinity;
     for (let i = 0; i < n; i++) {
       const p = pts[i]!;
       const prev = i > 0 ? pts[i - 1]! : closed ? pts[n - 1]! : undefined;
@@ -2439,16 +2435,21 @@ function addLakeBanks(
           : Math.hypot(n1[0]!, n1[1]!) > 1e-6
             ? nx * n1[0]! + ny * n1[1]!
             : 1;
-      const scale = Math.min(1.4, 1 / Math.max(0.5, dot));
-      const tx = p[0] - nx * 0.55 * scale;
-      const ty = p[1] - ny * 0.55 * scale;
+      const scale = Math.min(1.35, 1 / Math.max(0.55, dot));
+      const tx = p[0] - nx * 0.56 * scale;
+      const ty = p[1] - ny * 0.56 * scale;
       toe.push([tx, ty]);
-      lipOut.push([p[0] - nx * 0.45 * scale, p[1] - ny * 0.45 * scale]);
-      lipIn.push([p[0] + nx * 0.15 * scale, p[1] + ny * 0.15 * scale]);
-      wallIn.push([p[0] + nx * 0.25 * scale, p[1] + ny * 0.25 * scale]);
-      toeY.push(surface.surfaceHeight(tx, ty) + AREA_LIFT);
-      lipOutY.push(waterY + PLAZA_CURB_HEIGHT);
-      lipInY.push(waterY + PLAZA_CURB_HEIGHT);
+      lipOut.push([p[0] - nx * 0.5 * scale, p[1] - ny * 0.5 * scale]);
+      lipIn.push([p[0] + nx * 0.12 * scale, p[1] + ny * 0.12 * scale]);
+      wallIn.push([p[0] + nx * 0.16 * scale, p[1] + ny * 0.16 * scale]);
+      const groundH = surface.surfaceHeight(tx, ty);
+      maxGround = Math.max(maxGround, groundH, surface.surfaceHeight(p[0], p[1]));
+      toeY.push(groundH + AREA_LIFT - 0.12);
+    }
+    const curbTopY = Math.max(waterY + PLAZA_CURB_HEIGHT, maxGround + AREA_LIFT + 0.28);
+    for (let i = 0; i < n; i++) {
+      lipOutY.push(curbTopY);
+      lipInY.push(curbTopY);
       wallInY.push(waterY - PLAZA_CURB_WALL_DROP);
     }
     if (closed) {
@@ -2461,9 +2462,10 @@ function addLakeBanks(
       lipInY.push(lipInY[0]!);
       wallInY.push(wallInY[0]!);
     }
-    builder.bankQuadStrip(toe, lipOut, toeY, lipOutY, bankColor, surf);
+    const wallColor = new Color(PLAZA_CURB_WALL_COLOR);
+    builder.bankQuadStrip(toe, lipOut, toeY, lipOutY, wallColor, surf);
     builder.bankQuadStrip(lipOut, lipIn, lipOutY, lipInY, bankColor, surf);
-    builder.bankQuadStrip(lipIn, wallIn, lipInY, wallInY, bankColor, surf);
+    builder.bankQuadStrip(lipIn, wallIn, lipInY, wallInY, wallColor, surf);
   };
 
   let started = false;
@@ -2678,7 +2680,10 @@ function stitchKerbRuns(rawRuns: readonly Vec2[][]): { points: Vec2[]; closed: b
     // Extend forward from tail.
     for (;;) {
       const tail = chain.at(-1)!;
-      if (chain.length >= 4 && Math.hypot(chain[0]![0] - tail[0], chain[0]![1] - tail[1]) <= STITCH_TOL) {
+      if (
+        chain.length >= 4 &&
+        Math.hypot(chain[0]![0] - tail[0], chain[0]![1] - tail[1]) <= STITCH_TOL
+      ) {
         break;
       }
       const nextIdx = findUnusedMatch(tail, byStart, (r) => r[0]!);

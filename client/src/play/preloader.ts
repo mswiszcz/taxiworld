@@ -7,7 +7,6 @@ import {
   type CityEventsResponse,
   type CityId,
   type LevelId,
-  type Vec2,
 } from "@taxiworld/shared";
 import { cityHashOf, fetchCityEvents } from "../app/api.ts";
 import { CITY_QUALITY } from "../render/cityQuality.ts";
@@ -20,7 +19,7 @@ import { loadLibrary } from "../render/models/library.ts";
 import { warmFigureGeometries } from "../render/models/people.ts";
 import { warmTrafficGeometries } from "../render/models/traffic.ts";
 import { deviceTraits, selectQuality } from "../render/quality.ts";
-import { meshHeight, waterSurfaceLevel } from "../render/terrainGeometry.ts";
+import { createWaterLevel, meshHeight } from "../render/terrainGeometry.ts";
 import { cities } from "./cityCache.ts";
 import {
   cachedCityAssets,
@@ -148,13 +147,13 @@ export function prefetchLevel(level: LevelId, kit?: PersonaKit): void {
       whenIdle(() => {
         const heights = decodeHeights(city.terrain.heights);
         const grid = city.terrain;
+        const waterLevel = createWaterLevel(grid, heights, city.areas, grid.waterLevel);
         const surface = {
           waterfront: world.waterfront,
           surfaceHeight: (x: number, y: number) => meshHeight(grid, heights, x, y),
           terrainHeight: (x: number, y: number) => world.terrainHeight(x, y),
           deckHeight: (x: number, y: number) => world.groundHeight(x, y),
-          waterLevel: (polygon: Vec2[]) =>
-            waterSurfaceLevel(grid, heights, polygon, grid.waterLevel),
+          waterLevel,
         };
         const plan = pack
           ? pack.plan

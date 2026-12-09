@@ -22,7 +22,6 @@ import {
   type CityData,
   type CityEvent,
   type CollisionWorld,
-  type Vec2,
 } from "@taxiworld/shared";
 import { platform } from "../platform/index.ts";
 import { AdView } from "./adView.ts";
@@ -93,7 +92,7 @@ import { StreetLife } from "./streetLife.ts";
 import { StreetTrimView } from "./buildings/streetTrimView.ts";
 import { TRIM_PIECES } from "./buildings/decor/streetTrims.ts";
 import { waterfrontProps, type WaterfrontProp } from "./waterfrontProps.ts";
-import { buildTerrainGeometry, meshHeight, waterSurfaceLevel } from "./terrainGeometry.ts";
+import { buildTerrainGeometry, createWaterLevel, meshHeight } from "./terrainGeometry.ts";
 import {
   hazardTexture,
   parkRampDeckTexture,
@@ -325,19 +324,13 @@ export class CityView {
     );
     const heights = decodeHeights(city.terrain.heights);
     const grid = city.terrain;
-    const waterLevels = new WeakMap<readonly Vec2[], number>();
+    const waterLevel = createWaterLevel(grid, heights, city.areas, grid.waterLevel);
     this.surface = {
       waterfront: world.waterfront,
       surfaceHeight: (x, y) => meshHeight(grid, heights, x, y),
       terrainHeight: (x, y) => world.terrainHeight(x, y),
       deckHeight: (x, y) => world.groundHeight(x, y),
-      waterLevel: (polygon) => {
-        const cached = waterLevels.get(polygon);
-        if (cached !== undefined) return cached;
-        const level = waterSurfaceLevel(grid, heights, polygon, grid.waterLevel);
-        waterLevels.set(polygon, level);
-        return level;
-      },
+      waterLevel,
     };
     const plan = pack
       ? pack.plan

@@ -15,6 +15,7 @@ export interface BakedModel {
   glow: BufferGeometry | undefined;
   atlas?: BufferGeometry | undefined;
   atlasGlow?: BufferGeometry | undefined;
+  glass?: BufferGeometry | undefined;
 }
 
 const GLOW_THRESHOLD = 0.05;
@@ -34,11 +35,12 @@ export interface BakeOptions {
   glowSplit?: boolean;
   surfaceOf?: (material: string) => number;
   atlasOf?: (material: string) => "solid" | "glow" | undefined;
+  glassOf?: (material: string) => boolean;
 }
 
 export function bakeModel(
   root: Object3D,
-  { local = false, glowSplit = true, surfaceOf, atlasOf }: BakeOptions = {},
+  { local = false, glowSplit = true, surfaceOf, atlasOf, glassOf }: BakeOptions = {},
 ): BakedModel {
   const source = local ? root.clone() : root;
   if (local) {
@@ -52,6 +54,7 @@ export function bakeModel(
   const glow: BufferGeometry[] = [];
   const atlasParts: BufferGeometry[] = [];
   const atlasGlowParts: BufferGeometry[] = [];
+  const glassParts: BufferGeometry[] = [];
   const color = new Color();
   source.traverse((object) => {
     if (!(object instanceof Mesh)) return;
@@ -78,6 +81,15 @@ export function bakeModel(
       (atlasKind === "glow" ? atlasGlowParts : atlasParts).push(geometry);
       return;
     }
+    if (glassOf?.(material.name)) {
+      geometry.deleteAttribute("uv");
+      const colors = new Float32Array(geometry.getAttribute("position").count * 3);
+      color.copy(material.color);
+      for (let i = 0; i < colors.length; i += 3) color.toArray(colors, i);
+      geometry.setAttribute("color", new BufferAttribute(colors, 3));
+      glassParts.push(geometry);
+      return;
+    }
     const lit = glowSplit && glowing(material);
     if (surfaceOf && !lit) geometry.deleteAttribute("uv");
     color.copy(material.color);
@@ -97,6 +109,9 @@ export function bakeModel(
   if (atlasOf) {
     result.atlas = merge(atlasParts);
     result.atlasGlow = merge(atlasGlowParts);
+  }
+  if (glassOf) {
+    result.glass = merge(glassParts);
   }
   return result;
 }

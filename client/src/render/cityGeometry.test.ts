@@ -222,6 +222,36 @@ it("levels the paving across the bank", () => {
   expect(topAt(53.8)).toBeCloseTo(surface.surfaceHeight(20, 53.8), 0);
 });
 
+it("builds a level stone curb above sloped uphill plaza ground around fountain basins", () => {
+  const slopedPlazaSurface: CitySurface = {
+    ...flat,
+    surfaceHeight: (x, y) => Math.max(0, (x + y) * 0.08),
+    waterLevel: () => 2.2,
+  };
+  const geometry = buildCityGeometry(
+    {
+      ...emptyCity,
+      bounds: { minX: -30, maxX: 30, minY: -30, maxY: 30 },
+      areas: [
+        { kind: "plaza", polygon: square(-25, -25, 50) },
+        { kind: "water", polygon: square(-8, -8, 16) },
+      ],
+    },
+    slopedPlazaSurface,
+  );
+  const areaMesh = new Mesh(geometry.areas);
+  const lo = new Raycaster(new Vector3(0, 20, 8.2), new Vector3(0, -1, 0)).intersectObject(
+    areaMesh,
+  )[0]?.point.y;
+  const hi = new Raycaster(new Vector3(0, 20, -8.2), new Vector3(0, -1, 0)).intersectObject(
+    areaMesh,
+  )[0]?.point.y;
+  expect(lo).toBeDefined();
+  expect(hi).toBeDefined();
+  expect(lo!).toBeCloseTo(hi!, 3);
+  expect(hi!).toBeGreaterThan(slopedPlazaSurface.surfaceHeight(8, 8) + 0.25);
+});
+
 function styledFootprint(
   kind: FacadeKind,
   height: number,

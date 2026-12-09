@@ -118,5 +118,16 @@ describe("bakeModel surfaces", () => {
       expect(baked.atlasGlow?.getAttribute("uv").count).toBe(36);
       expect(baked.atlas?.getAttribute("wallSurface")).toBeUndefined();
     });
+
+    it("routes glassOf meshes into baked.glass without UVs", () => {
+      const root = new Group().add(named("stone"), named("lm_black_glass"));
+      const baked = bakeModel(root, {
+        surfaceOf: () => 0,
+        glassOf: (name) => name === "lm_black_glass",
+      });
+      expect(baked.solid?.getAttribute("position").count).toBe(36);
+      expect(baked.glass?.getAttribute("position").count).toBe(36);
+      expect(baked.glass?.getAttribute("uv")).toBeUndefined();
+    });
   });
 });
