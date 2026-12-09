@@ -41,7 +41,12 @@ const DX = 13;
 const DY = 14;
 const DZ = 15;
 const TOTAL = 16;
-const STRIDE = 17;
+const SLEEP = 17;
+const FX = 18;
+const FY = 19;
+const STRIDE = 20;
+const FLOOR_REFRESH_SQ = 1.0;
+const EXACT_CONTACT_SQ = 0.0625;
 
 const PUFF_BUOYANCY = 2.2;
 const PUFF_DRAG = 1.8;
@@ -138,10 +143,11 @@ export class ChunkPool {
   private readonly state: Float32Array;
   private readonly colors: Color[] = [];
   private alive = 0;
-  private cursor = 0;
+  private dirty = false;
   private readonly geometry: BufferGeometry;
   private readonly material: MeshStandardMaterial | MeshLambertMaterial;
   private readonly puff: boolean;
+  private readonly slab: boolean;
   private readonly eye = new Vector3();
   private eyeKnown = false;
   private view: EyeView | undefined;
@@ -161,8 +167,10 @@ export class ChunkPool {
     capacity = BASE_CAPACITY,
     private readonly calm = false,
     leanPuff = false,
+    private readonly groundAt?: (x: number, y: number) => number,
   ) {
     this.puff = shape === "puff";
+    this.slab = shape === "slab";
     this.material = this.puff
       ? new MeshLambertMaterial({ flatShading: true })
       : new MeshStandardMaterial({ roughness: 0.75, flatShading: true });
@@ -191,6 +199,7 @@ export class ChunkPool {
 
   emit(chunks: readonly Chunk[], floor: number): void {
     this.mesh.visible = true;
+    this.dirty = true;
     for (const chunk of chunks) {
       const slot = this.alive < this.capacity ? this.alive++ : this.recycle();
       const s = this.state;
@@ -208,10 +217,13 @@ export class ChunkPool {
       s[k + LIFE] = chunk.life;
       s[k + TOTAL] = chunk.life;
       s[k + SIZE] = this.puff ? chunk.size * between(PUFF_SIZE_SPREAD, this.random()) : chunk.size;
-      s[k + FLOOR] = floor;
+      s[k + FLOOR] = this.groundAt ? this.groundAt(chunk.x, chunk.y) : floor;
       s[k + DX] = chunk.dims?.[0] ?? (this.puff ? between(PUFF_SQUASH.x, this.random()) : 1);
       s[k + DY] = chunk.dims?.[1] ?? (this.puff ? between(PUFF_SQUASH.y, this.random()) : 1);
       s[k + DZ] = chunk.dims?.[2] ?? (this.puff ? between(PUFF_SQUASH.z, this.random()) : 1);
+      s[k + SLEEP] = 0;
+      s[k + FX] = chunk.x;
+      s[k + FY] = chunk.y;
       this.colors[slot]!.set(chunk.color);
     }
   }
@@ -226,6 +238,8 @@ export class ChunkPool {
     if (this.alive === 0 && this.mesh.count === 0) return;
     const s = this.state;
     const slow = Math.exp(-AIR_DRAG * dt);
+    let dirty = this.dirty || this.mesh.count !== this.alive;
+    this.dirty = false;
     this.crowd = coverageScale(this.covered, COVERAGE_CAP);
     this.covered = 0;
     let i = 0;
@@ -234,9 +248,12 @@ export class ChunkPool {
       s[k + LIFE]! -= dt;
       if (s[k + LIFE]! <= 0) {
         this.kill(i);
+        dirty = true;
+        if (i < this.alive) s[i * STRIDE + SLEEP] = 0;
         continue;
       }
       if (this.puff) {
+        dirty = true;
         this.driftPuff(k, dt);
         const distance = this.eyeKnown ? this.distanceToEye(k) : Infinity;
         const wanted =
@@ -248,29 +265,92 @@ export class ChunkPool {
         i++;
         continue;
       }
+      if (s[k + SLEEP] === 1 && s[k + LIFE]! > SHRINK_SECONDS) {
+        i++;
+        continue;
+      }
+      s[k + SLEEP] = 0;
+      dirty = true;
       s[k + VX]! *= slow;
       s[k + VY]! *= slow;
       s[k + VZ]! -= GRAVITY * dt;
       s[k + X]! += s[k + VX]! * dt;
       s[k + Y]! += s[k + VY]! * dt;
       s[k + Z]! += s[k + VZ]! * dt;
-      const thinnest = Math.min(Math.min(s[k + DX]!, s[k + DY]!), s[k + DZ]!);
-      const rest = s[k + FLOOR]! + s[k + SIZE]! * 0.4 * thinnest;
-      if (s[k + Z]! < rest) {
-        s[k + Z] = rest;
-        s[k + VZ] = Math.abs(s[k + VZ]!) * BOUNCE;
-        s[k + VX]! *= FRICTION;
-        s[k + VY]! *= FRICTION;
-        s[k + SX]! *= FRICTION;
-        s[k + SY]! *= FRICTION;
+      if (this.groundAt) {
+        const fdx = s[k + X]! - s[k + FX]!;
+        const fdy = s[k + Y]! - s[k + FY]!;
+        if (fdx * fdx + fdy * fdy > FLOOR_REFRESH_SQ) {
+          s[k + FLOOR] = this.groundAt(s[k + X]!, s[k + Y]!);
+          s[k + FX] = s[k + X]!;
+          s[k + FY] = s[k + Y]!;
+        }
       }
+      const thinnest = Math.min(Math.min(s[k + DX]!, s[k + DY]!), s[k + DZ]!);
+      const thicknessFactor = this.slab ? 0.5 : 0.4;
+      let rest = s[k + FLOOR]! + s[k + SIZE]! * thicknessFactor * thinnest;
       s[k + RX]! += s[k + SX]! * dt;
       s[k + RY]! += s[k + SY]! * dt;
+      let settledFlat = true;
+      if (s[k + Z]! <= rest) {
+        if (this.groundAt) {
+          const fdx = s[k + X]! - s[k + FX]!;
+          const fdy = s[k + Y]! - s[k + FY]!;
+          if (fdx * fdx + fdy * fdy > EXACT_CONTACT_SQ) {
+            s[k + FLOOR] = this.groundAt(s[k + X]!, s[k + Y]!);
+            s[k + FX] = s[k + X]!;
+            s[k + FY] = s[k + Y]!;
+            rest = s[k + FLOOR]! + s[k + SIZE]! * thicknessFactor * thinnest;
+          }
+        }
+        if (s[k + Z]! <= rest) {
+          s[k + Z] = rest;
+          s[k + VZ] = Math.abs(s[k + VZ]!) * BOUNCE;
+          s[k + VX]! *= FRICTION;
+          s[k + VY]! *= FRICTION;
+          s[k + SX]! *= FRICTION;
+          s[k + SY]! *= FRICTION;
+          if (this.slab) {
+            const targetRx = s[k + DZ]! < s[k + DY]! && s[k + DZ]! < s[k + DX]! ? Math.PI / 2 : 0;
+            s[k + RX] = s[k + RX]! + (targetRx - s[k + RX]!) * Math.min(1, 12 * dt);
+            settledFlat = Math.abs(s[k + RX]! - targetRx) < 0.05;
+            if (
+              settledFlat &&
+              s[k + LIFE]! > SHRINK_SECONDS &&
+              Math.abs(s[k + VX]!) < 0.08 &&
+              Math.abs(s[k + VY]!) < 0.08 &&
+              Math.abs(s[k + VZ]!) < 0.2 &&
+              Math.abs(s[k + SX]!) < 0.15 &&
+              Math.abs(s[k + SY]!) < 0.15
+            ) {
+              s[k + RX] = targetRx;
+            }
+          }
+        }
+      }
+      if (
+        settledFlat &&
+        s[k + LIFE]! > SHRINK_SECONDS &&
+        s[k + Z]! <= rest + 0.001 &&
+        Math.abs(s[k + VX]!) < 0.08 &&
+        Math.abs(s[k + VY]!) < 0.08 &&
+        Math.abs(s[k + VZ]!) < 0.2 &&
+        Math.abs(s[k + SX]!) < 0.15 &&
+        Math.abs(s[k + SY]!) < 0.15
+      ) {
+        s[k + VX] = 0;
+        s[k + VY] = 0;
+        s[k + VZ] = 0;
+        s[k + SX] = 0;
+        s[k + SY] = 0;
+        s[k + Z] = rest;
+        s[k + SLEEP] = 1;
+      }
       this.place(i, k, Math.min(1, s[k + LIFE]! / SHRINK_SECONDS));
       i++;
     }
     this.mesh.count = this.alive;
-    if (this.alive === 0) return;
+    if (this.alive === 0 || !dirty) return;
     for (const attribute of this.uploads) {
       attribute.clearUpdateRanges();
       attribute.addUpdateRange(0, this.alive * attribute.itemSize);
@@ -285,6 +365,7 @@ export class ChunkPool {
   }
 
   expire(): void {
+    if (this.alive > 0) this.dirty = true;
     for (let i = 0; i < this.alive; i++) this.state[i * STRIDE + LIFE] = 0;
   }
 
@@ -321,7 +402,9 @@ export class ChunkPool {
   private place(slot: number, k: number, shrink: number): void {
     const s = this.state;
     this.position.set(s[k + X]!, s[k + Z]!, -s[k + Y]!);
-    this.rotation.setFromEuler(this.euler.set(s[k + RX]!, s[k + RY]!, 0));
+    this.rotation.setFromEuler(
+      this.euler.set(s[k + RX]!, s[k + RY]!, 0, this.slab ? "YXZ" : "XYZ"),
+    );
     const scale = s[k + SIZE]! * shrink;
     this.scale.set(scale * s[k + DX]!, scale * s[k + DY]!, scale * s[k + DZ]!);
     this.mesh.setMatrixAt(slot, this.matrix.compose(this.position, this.rotation, this.scale));
@@ -329,9 +412,7 @@ export class ChunkPool {
   }
 
   private recycle(): number {
-    if (this.puff) return this.shortestLived();
-    this.cursor = (this.cursor + 1) % this.capacity;
-    return this.cursor;
+    return this.shortestLived();
   }
 
   private shortestLived(): number {

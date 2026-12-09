@@ -180,12 +180,18 @@ export class SchoolRun {
       words: scene.words,
       effects: () => scene.effects,
       shake: (amount) => scene.camera.kick(0, amount),
-      chunks: scene.effects.debris,
       vfx: level.quality.vfx,
     });
     scene.effects.director.measure(markers.root, "lesson markers");
+    scene.effects.director.measure(smash.chunks.mesh, "street debris");
     scene.effects.director.measure(smash.shards.mesh, "shards");
-    scene.stage.scene.add(markers.root, scene.effects.root, smash.shards.mesh, scene.words.root);
+    scene.stage.scene.add(
+      markers.root,
+      scene.effects.root,
+      smash.chunks.mesh,
+      smash.shards.mesh,
+      scene.words.root,
+    );
     this.audio.sound.setHorn(ride.look.horn);
     this.audio.sound.setCar(ride.spec.id);
     scene.effects.setTrailColor(ride.look.trail);

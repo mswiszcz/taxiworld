@@ -13,6 +13,13 @@ import {
   Vector3,
 } from "three";
 import type { Mover } from "../crowdMood.ts";
+import {
+  FLYER_ATLAS_COLS,
+  FLYER_ATLAS_ROWS,
+  createFlyerAtlas,
+  type FlyerAtlas,
+  type FlyerImageLoader,
+} from "./flyerAtlas.ts";
 import type { StreetEnvironment } from "./streetEnvironment.ts";
 
 export type LitterKind = "flyer" | "trash" | "leaf";
@@ -30,6 +37,9 @@ export interface StreetLitterOptions {
   env: StreetEnvironment;
   site: StreetLitterSite;
   random?: () => number;
+  flyerCreatives?: readonly string[];
+  flyerLoader?: FlyerImageLoader;
+  anisotropy?: number;
 }
 
 export interface LitterFocus {
@@ -62,7 +72,7 @@ interface LitterSlot {
   floorY: number;
 }
 
-const FLYER_COLORS = ["#F2ECE1", "#E8E2D4", "#D6E4F0", "#F5D6D0", "#E6DFC8", "#DCEAD8"];
+const FLYER_TINTS = ["#FFFFFF", "#FAF6EE", "#F5EFE4"];
 const TRASH_COLORS = ["#EFECE6", "#D9C3A3", "#D86A58", "#4B86AD", "#C4CAD1", "#5EA882"];
 const GREEN_LEAF_COLORS = ["#4CBB4A", "#2E9E45", "#7ED455", "#6CB83E"];
 const AUTUMN_LEAF_COLORS = ["#F2A21D", "#D4601C", "#FFD84A", "#C95B24"];
@@ -102,59 +112,97 @@ const CLEARANCE: Record<LitterKind, number> = {
   trash: 0.08,
 };
 
-function buildNonIndexed(positions: number[]): BufferGeometry {
+function buildNonIndexed(positions: number[], uvs?: number[]): BufferGeometry {
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new BufferAttribute(new Float32Array(positions), 3));
+  if (uvs) geometry.setAttribute("uv", new BufferAttribute(new Float32Array(uvs), 2));
   geometry.computeVertexNormals();
   return geometry;
 }
 
-/** 4-triangle gently folded sheet (~0.30 m x 0.22 m) for wind-blown flyers/newsprint. */
-export function flyerGeometry(): BufferGeometry {
-  const hw = 0.15;
-  const hd = 0.11;
+/** 4-triangle folded portrait handbill (~0.24 m x 0.34 m) mapped to one cell of the flyer atlas. */
+export function flyerGeometry(
+  col = 0,
+  row = 0,
+  cols = FLYER_ATLAS_COLS,
+  rows = FLYER_ATLAS_ROWS,
+): BufferGeometry {
+  const hw = 0.12;
+  const hd = 0.17;
   const fold = 0.028;
-  // Two slightly angled quads meeting along the x-axis center crease
-  return buildNonIndexed([
-    // Left half (-z to 0)
-    -hw,
-    0,
-    -hd,
-    hw,
-    0,
-    -hd,
-    hw,
-    fold,
-    0,
-    -hw,
-    0,
-    -hd,
-    hw,
-    fold,
-    0,
-    -hw,
-    fold,
-    0,
-    // Right half (0 to +z)
-    -hw,
-    fold,
-    0,
-    hw,
-    fold,
-    0,
-    hw,
-    0.006,
-    hd,
-    -hw,
-    fold,
-    0,
-    hw,
-    0.006,
-    hd,
-    -hw,
-    0.006,
-    hd,
-  ]);
+  const u0 = col / cols;
+  const u1 = (col + 1) / cols;
+  const vTop = 1 - row / rows;
+  const vMid = 1 - (row + 0.5) / rows;
+  const vBot = 1 - (row + 1) / rows;
+  return buildNonIndexed(
+    [
+      // Top half (-hd to 0)
+      -hw,
+      0,
+      -hd,
+      hw,
+      0,
+      -hd,
+      hw,
+      fold,
+      0,
+      -hw,
+      0,
+      -hd,
+      hw,
+      fold,
+      0,
+      -hw,
+      fold,
+      0,
+      // Bottom half (0 to +hd)
+      -hw,
+      fold,
+      0,
+      hw,
+      fold,
+      0,
+      hw,
+      0.006,
+      hd,
+      -hw,
+      fold,
+      0,
+      hw,
+      0.006,
+      hd,
+      -hw,
+      0.006,
+      hd,
+    ],
+    [
+      u0,
+      vTop,
+      u1,
+      vTop,
+      u1,
+      vMid,
+      u0,
+      vTop,
+      u1,
+      vMid,
+      u0,
+      vMid,
+      u0,
+      vMid,
+      u1,
+      vMid,
+      u1,
+      vBot,
+      u0,
+      vMid,
+      u1,
+      vBot,
+      u0,
+      vBot,
+    ],
+  );
 }
 
 /** 4-triangle V-folded diamond (~0.22 m x 0.15 m) for drifting leaves. */
@@ -235,12 +283,21 @@ export function trashGeometry(): BufferGeometry {
 const ZERO_MATRIX = new Matrix4().makeScale(0, 0, 0);
 const WHITE = new Color("#ffffff");
 
+function configureBatch(mesh: BatchedMesh): void {
+  mesh.sortObjects = false;
+  mesh.frustumCulled = false;
+  mesh.perObjectFrustumCulled = false;
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+}
+
 /**
- * Single-draw-call BatchedMesh layer of reactive flyers, trash, and park/tree leaves
+ * Reactive BatchedMesh layers of parody-ad street flyers, trash, and park/tree leaves
  * that tumble in the breeze and swirl upward in vehicle slipstreams.
  */
 export class StreetLitter {
-  readonly mesh: BatchedMesh;
+  readonly flyerMesh: BatchedMesh;
+  readonly propMesh: BatchedMesh;
   private readonly capacity: number;
   private readonly radius: number;
   private readonly radiusSq: number;
@@ -248,9 +305,12 @@ export class StreetLitter {
   private readonly env: StreetEnvironment;
   private readonly site: StreetLitterSite;
   private readonly random: () => number;
-  private readonly material: MeshLambertMaterial;
-  private readonly geometries: readonly BufferGeometry[];
-  private readonly geometryIds: Record<LitterKind, number>;
+  private readonly atlas: FlyerAtlas;
+  private readonly flyerMaterial: MeshLambertMaterial;
+  private readonly propMaterial: MeshLambertMaterial;
+  private readonly geometries: BufferGeometry[] = [];
+  private readonly flyerGeoIds: number[] = [];
+  private readonly propGeoIds: Record<Exclude<LitterKind, "flyer">, number>;
   private readonly slots: LitterSlot[];
   private readonly wakes = new Float32Array(MAX_WAKES * 5);
   private readonly wakeDistSq = new Float32Array(MAX_WAKES);
@@ -271,38 +331,60 @@ export class StreetLitter {
     this.site = options.site;
     this.random = options.random ?? Math.random;
 
-    const flyer = flyerGeometry();
-    const trash = trashGeometry();
-    const leaf = leafGeometry();
-    this.geometries = [flyer, trash, leaf];
-    const totalVertices =
-      flyer.getAttribute("position").count +
-      trash.getAttribute("position").count +
-      leaf.getAttribute("position").count;
-
-    this.material = new MeshLambertMaterial({
+    this.atlas = createFlyerAtlas({
+      creatives: options.flyerCreatives,
+      loader: options.flyerLoader,
+      anisotropy: options.anisotropy,
+    });
+    this.flyerMaterial = new MeshLambertMaterial({
+      map: this.atlas.texture,
       flatShading: true,
       side: DoubleSide,
     });
-    this.mesh = new BatchedMesh(this.capacity, totalVertices, 0, this.material);
-    this.mesh.sortObjects = false;
-    this.mesh.frustumCulled = false;
-    this.mesh.perObjectFrustumCulled = false;
-    this.mesh.castShadow = false;
-    this.mesh.receiveShadow = false;
+    const flyerGeos: BufferGeometry[] = [];
+    let flyerVertices = 0;
+    for (let i = 0; i < this.atlas.count; i++) {
+      const col = i % this.atlas.cols;
+      const row = Math.floor(i / this.atlas.cols);
+      const geo = flyerGeometry(col, row, this.atlas.cols, this.atlas.rows);
+      flyerGeos.push(geo);
+      this.geometries.push(geo);
+      flyerVertices += geo.getAttribute("position").count;
+    }
+    this.flyerMesh = new BatchedMesh(this.capacity, flyerVertices, 0, this.flyerMaterial);
+    configureBatch(this.flyerMesh);
+    for (const geo of flyerGeos) {
+      this.flyerGeoIds.push(this.flyerMesh.addGeometry(geo));
+    }
 
-    this.geometryIds = {
-      flyer: this.mesh.addGeometry(flyer),
-      trash: this.mesh.addGeometry(trash),
-      leaf: this.mesh.addGeometry(leaf),
+    const trash = trashGeometry();
+    const leaf = leafGeometry();
+    this.geometries.push(trash, leaf);
+    const propVertices = trash.getAttribute("position").count + leaf.getAttribute("position").count;
+    this.propMaterial = new MeshLambertMaterial({
+      flatShading: true,
+      side: DoubleSide,
+    });
+    this.propMesh = new BatchedMesh(this.capacity, propVertices, 0, this.propMaterial);
+    configureBatch(this.propMesh);
+    this.propGeoIds = {
+      trash: this.propMesh.addGeometry(trash),
+      leaf: this.propMesh.addGeometry(leaf),
     };
 
+    const defaultFlyerGeo = this.flyerGeoIds[0]!;
     this.slots = new Array<LitterSlot>(this.capacity);
     for (let i = 0; i < this.capacity; i++) {
-      this.mesh.addInstance(this.geometryIds.flyer);
-      this.mesh.setMatrixAt(i, ZERO_MATRIX);
-      this.mesh.setColorAt(i, WHITE);
-      this.mesh.setVisibleAt(i, false);
+      this.flyerMesh.addInstance(defaultFlyerGeo);
+      this.flyerMesh.setMatrixAt(i, ZERO_MATRIX);
+      this.flyerMesh.setColorAt(i, WHITE);
+      this.flyerMesh.setVisibleAt(i, false);
+
+      this.propMesh.addInstance(this.propGeoIds.trash);
+      this.propMesh.setMatrixAt(i, ZERO_MATRIX);
+      this.propMesh.setColorAt(i, WHITE);
+      this.propMesh.setVisibleAt(i, false);
+
       this.slots[i] = {
         active: false,
         kind: "flyer",
@@ -348,7 +430,8 @@ export class StreetLitter {
     this.filledOnce = false;
     for (let i = 0; i < this.capacity; i++) {
       this.slots[i]!.active = false;
-      this.mesh.setVisibleAt(i, false);
+      this.flyerMesh.setVisibleAt(i, false);
+      this.propMesh.setVisibleAt(i, false);
     }
   }
 
@@ -385,7 +468,8 @@ export class StreetLitter {
         const dy = slot.y - focus.y;
         if (dx * dx + dy * dy > this.radiusSq) {
           slot.active = false;
-          this.mesh.setVisibleAt(i, false);
+          this.flyerMesh.setVisibleAt(i, false);
+          this.propMesh.setVisibleAt(i, false);
         }
       }
 
@@ -484,7 +568,7 @@ export class StreetLitter {
         }
         if (this.random() < 0.55) {
           kind = "flyer";
-          hex = FLYER_COLORS[Math.floor(this.random() * FLYER_COLORS.length)]!;
+          hex = FLYER_TINTS[Math.floor(this.random() * FLYER_TINTS.length)]!;
         } else {
           kind = "trash";
           hex = TRASH_COLORS[Math.floor(this.random() * TRASH_COLORS.length)]!;
@@ -514,9 +598,18 @@ export class StreetLitter {
       slot.floorX = sx;
       slot.floorY = sy;
 
-      this.mesh.setGeometryIdAt(index, this.geometryIds[kind]);
-      this.mesh.setColorAt(index, this.color.set(hex));
-      this.mesh.setVisibleAt(index, true);
+      if (kind === "flyer") {
+        const poster = Math.floor(this.random() * this.flyerGeoIds.length);
+        this.flyerMesh.setGeometryIdAt(index, this.flyerGeoIds[poster]!);
+        this.flyerMesh.setColorAt(index, this.color.set(hex));
+        this.flyerMesh.setVisibleAt(index, true);
+        this.propMesh.setVisibleAt(index, false);
+      } else {
+        this.propMesh.setGeometryIdAt(index, this.propGeoIds[kind]);
+        this.propMesh.setColorAt(index, this.color.set(hex));
+        this.propMesh.setVisibleAt(index, true);
+        this.flyerMesh.setVisibleAt(index, false);
+      }
       return true;
     }
     return false;
@@ -653,12 +746,16 @@ export class StreetLitter {
     this.position.set(slot.x, slot.z, -slot.y);
     this.rotation.setFromEuler(this.euler.set(slot.rx, slot.ry, slot.rz));
     this.matrix.compose(this.position, this.rotation, this.scaleVec.set(s, s, s));
-    this.mesh.setMatrixAt(index, this.matrix);
+    const target = kind === "flyer" ? this.flyerMesh : this.propMesh;
+    target.setMatrixAt(index, this.matrix);
   }
 
   dispose(): void {
-    this.mesh.dispose();
-    this.material.dispose();
+    this.flyerMesh.dispose();
+    this.propMesh.dispose();
+    this.flyerMaterial.dispose();
+    this.propMaterial.dispose();
     for (const geometry of this.geometries) geometry.dispose();
+    this.atlas.dispose();
   }
 }

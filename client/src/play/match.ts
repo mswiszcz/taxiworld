@@ -457,7 +457,6 @@ export class Match {
       words: scene.words,
       effects: () => this.scene?.effects,
       shake: (amount) => this.scene?.camera.kick(0, amount),
-      chunks: scene.effects.debris,
       vfx: quality.vfx,
     });
     this.props = new PropBreaks(city, world, scene, this.smash);
@@ -480,6 +479,7 @@ export class Match {
     director.measure(surgeBeacon.root, "surge beacon");
     director.measure(pickupRing.root, "pickup ring");
     director.measure(this.coinRun.view.root, "coins");
+    director.measure(this.smash.chunks.mesh, "street debris");
     director.measure(this.smash.shards.mesh, "shards");
     scene.stage.scene.add(
       this.arrow.root,
@@ -489,6 +489,7 @@ export class Match {
       pickupRing.root,
       scene.effects.root,
       this.coinRun.view.root,
+      this.smash.chunks.mesh,
       this.smash.shards.mesh,
       scene.words.root,
       scene.plates.root,

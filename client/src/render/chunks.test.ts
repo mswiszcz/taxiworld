@@ -51,6 +51,20 @@ describe("ChunkPool", () => {
       expect(scale.y).toBeCloseTo(1);
       expect(scale.z).toBeCloseTo(0.1);
     });
+
+    it("tracks groundAt dynamically and settles flat onto lower ground", () => {
+      const groundAt = (x: number) => (x < 2 ? 2.0 : 0.0);
+      const pool = new ChunkPool(1, mulberry32(1), "slab", 8, false, false, groundAt);
+      pool.emit(
+        [chunk({ x: 0, z: 2.3, vx: 8, vz: 2, size: 1, life: 10, dims: [1, 0.67, 0.04] })],
+        2.0,
+      );
+      for (let n = 0; n < 180; n++) pool.update(STEP);
+      const pos = new Vector3().setFromMatrixPosition(matrixOf(pool, 0));
+      expect(pos.x).toBeGreaterThan(2);
+      expect(pos.y).toBeLessThan(0.1);
+      expect(pos.y).toBeGreaterThanOrEqual(0);
+    });
   });
 
   describe("without live chunks", () => {
@@ -98,6 +112,52 @@ describe("ChunkPool solid chunks", () => {
       const early = x();
       run(30);
       expect(x() - early).toBeLessThan(early * 0.9);
+    });
+  });
+
+  describe("after settling on the ground", () => {
+    it("sleeps with zero GPU uploads until its final shrink", () => {
+      const pool = new ChunkPool(1, mulberry32(1), "rock", 4);
+      pool.emit([chunk({ z: 0.12, life: 3 })], 0);
+      for (let n = 0; n < 20; n++) pool.update(STEP);
+      const restingUploads = uploads(pool);
+      for (let n = 0; n < 30; n++) pool.update(STEP);
+      expect(uploads(pool)).toEqual(restingUploads);
+      expect(pool.count).toBe(1);
+
+      // Advance into SHRINK_SECONDS (0.4 s) -> wakes, shrinks, then dies
+      for (let n = 0; n < 150; n++) pool.update(STEP);
+      expect(uploads(pool)).not.toEqual(restingUploads);
+      for (let n = 0; n < 40; n++) pool.update(STEP);
+      expect(pool.count).toBe(0);
+    });
+
+    it("swaps a sleeping chunk cleanly when an earlier chunk expires", () => {
+      const pool = new ChunkPool(1, mulberry32(1), "rock", 4);
+      pool.emit([chunk({ x: 1, z: 0.12, life: 0.5, color: "#ff0000" })], 0);
+      pool.emit([chunk({ x: 5, z: 0.12, life: 5, color: "#00ff00" })], 0);
+      for (let n = 0; n < 40; n++) pool.update(STEP);
+      expect(pool.count).toBe(1);
+      const pos = new Vector3().setFromMatrixPosition(matrixOf(pool, 0));
+      const col = new Color();
+      pool.mesh.getColorAt(0, col);
+      expect(pos.x).toBeCloseTo(5, 1);
+      expect(col.getHexString()).toBe("00ff00");
+    });
+  });
+
+  describe("when full", () => {
+    it("recycles the shortest-lived chunk first", () => {
+      const pool = new ChunkPool(1, mulberry32(1), "rock", 2);
+      pool.emit([chunk({ x: 1, z: 0.12, life: 1 }), chunk({ x: 2, z: 0.12, life: 10 })], 0);
+      pool.update(STEP);
+      pool.emit([chunk({ x: 3, z: 0.12, life: 8 })], 0);
+      pool.update(STEP);
+      expect(pool.count).toBe(2);
+      const xs = [0, 1].map((slot) =>
+        Math.round(new Vector3().setFromMatrixPosition(matrixOf(pool, slot)).x),
+      );
+      expect(xs.sort()).toEqual([2, 3]);
     });
   });
 });

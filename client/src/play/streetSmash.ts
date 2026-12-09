@@ -1,4 +1,4 @@
-import type { Vector3 } from "three";
+import type { Object3D, Vector3 } from "three";
 import {
   AD_FACES,
   AD_FRAMES,
@@ -14,6 +14,7 @@ import type { CrunchKind, Sound } from "../audio/sound.ts";
 import { distanceCue } from "../audio/spatial.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { ChunkPool } from "../render/chunks.ts";
+import { DebrisPool } from "../render/debrisPool.ts";
 import type { Smasher } from "../render/propHits.ts";
 import {
   AD_BREAK_RECIPES,
@@ -23,6 +24,7 @@ import {
   shatterAdChunks,
   shatterChunks,
   shatterSmashableChunks,
+  type Chunk,
 } from "../render/shatter.ts";
 import type { StreetLife } from "../render/streetLife.ts";
 import { isSolid } from "../render/vegetation.ts";
@@ -35,7 +37,8 @@ const CRUNCH_COOLDOWN = 0.08;
 const SMASH_SHAKE = 0.3;
 const TRAFFIC_SPEED = 11;
 const AD_CULPRIT_RANGE = 8;
-const SHARD_CAPACITY = 128;
+const SHARD_CAPACITY = 160;
+const DEBRIS_CAPACITY = 200;
 export interface SmashingCab extends Smasher, BumpBody {}
 
 export interface MovingCab {
@@ -85,6 +88,15 @@ export function smashersFrom(
   return smashers;
 }
 
+export interface DebrisSink {
+  readonly mesh: Object3D;
+  readonly count: number;
+  emit(chunks: readonly Chunk[], floor: number): void;
+  update(dt: number): void;
+  expire(): void;
+  dispose(): void;
+}
+
 export interface StreetSmashDeps {
   streetLife: StreetLife;
   groundAt: (x: number, y: number) => number;
@@ -92,13 +104,15 @@ export interface StreetSmashDeps {
   words: ComicWords;
   effects: () => CabEffects | undefined;
   shake: (amount: number) => void;
-  chunks: ChunkPool;
+  chunks?: DebrisSink;
   vfx: number;
   random?: () => number;
 }
 
 export class StreetSmash {
+  readonly chunks: DebrisSink;
   readonly shards: ChunkPool;
+  private readonly ownsChunks: boolean;
   private readonly clock = new ShatterClock();
   private readonly lastCrunch = new Map<CrunchKind, number>();
   private readonly bases: number[];
@@ -108,7 +122,18 @@ export class StreetSmash {
     this.random = deps.random ?? Math.random;
     const { streetLife, groundAt } = deps;
     this.bases = streetLife.items.map((item) => groundAt(item.position[0], item.position[1]));
-    this.shards = new ChunkPool(deps.vfx, this.random, "slab", SHARD_CAPACITY);
+    this.ownsChunks = deps.chunks === undefined;
+    this.chunks =
+      deps.chunks ?? new DebrisPool(deps.vfx, this.random, DEBRIS_CAPACITY, deps.groundAt);
+    this.shards = new ChunkPool(
+      deps.vfx,
+      this.random,
+      "slab",
+      SHARD_CAPACITY,
+      false,
+      false,
+      deps.groundAt,
+    );
   }
 
   update(time: number, dt: number, cabs: readonly SmashingCab[], listener: Vector3): void {
@@ -125,6 +150,7 @@ export class StreetSmash {
       this.deps.streetLife.setBroken(index, false);
     }
     for (const index of restored) this.deps.streetLife.setGrowth(index, 1);
+    if (this.ownsChunks) this.chunks.update(dt);
     this.shards.update(dt);
   }
 
@@ -138,11 +164,12 @@ export class StreetSmash {
       this.deps.streetLife.setBroken(index, false);
     }
     this.lastCrunch.clear();
-    this.deps.chunks.expire();
+    this.chunks.expire();
     this.shards.expire();
   }
 
   dispose(): void {
+    if (this.ownsChunks) this.chunks.dispose();
     this.shards.dispose();
   }
 
@@ -191,7 +218,7 @@ export class StreetSmash {
     const size = streetLife.sizeOf(index);
     streetLife.setBroken(index, true);
     const impact = { x, y, base, culprit: cab };
-    this.deps.chunks.emit(shatterChunks(item.kind, impact, vfx, this.random, size), base);
+    this.chunks.emit(shatterChunks(item.kind, impact, vfx, this.random, size), base);
     this.deps.effects()?.debrisPuff(x, base + 0.4, -y, cab);
     const kind = propHitKind(item.kind);
     words.hit({ kind, seed: index, source: cab.source, own: cab.own, x, y, z: base }, time);
@@ -207,7 +234,7 @@ export class StreetSmash {
   ): void {
     const impact = { x: at.x, y: -at.z, base: at.y, culprit };
     const chunks = shatterSmashableChunks(kind, impact, this.deps.vfx, this.random);
-    this.deps.chunks.emit(chunks, at.y);
+    this.chunks.emit(chunks, at.y);
     if (listener) this.crunch(SMASHABLE_BREAKS[kind].sound, culprit, at.x, -at.z, listener, time);
   }
 

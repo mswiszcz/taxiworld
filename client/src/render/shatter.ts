@@ -9,6 +9,7 @@ export const REGROW_SECONDS = 45;
 export const GROW_SECONDS = 0.6;
 
 export type ChunkDims = readonly [x: number, y: number, z: number];
+export type DebrisShape = "clump" | "splinter" | "shard" | "bar" | "leaf";
 
 interface ChunkPart {
   color: string;
@@ -17,6 +18,7 @@ interface ChunkPart {
   to: number;
   size: number;
   dims?: ChunkDims;
+  shape?: DebrisShape;
 }
 
 interface BreakRecipe {
@@ -58,28 +60,28 @@ const PLAY_BLUE = "#2F4E7A";
 const HOARDING = "#24493F";
 
 const TREE: readonly ChunkPart[] = [
-  { color: LEAF, share: 0.35, from: 0.55, to: 1, size: 0.8 },
-  { color: LEAF_DARK, share: 0.3, from: 0.5, to: 0.95, size: 0.7 },
-  { color: LEAF_LIGHT, share: 0.15, from: 0.7, to: 1, size: 0.55 },
-  { color: TRUNK, share: 0.2, from: 0, to: 0.55, size: 0.45 },
+  { color: LEAF, share: 0.35, from: 0.55, to: 1, size: 0.8, shape: "leaf" },
+  { color: LEAF_DARK, share: 0.3, from: 0.5, to: 0.95, size: 0.7, shape: "leaf" },
+  { color: LEAF_LIGHT, share: 0.15, from: 0.7, to: 1, size: 0.55, shape: "leaf" },
+  { color: TRUNK, share: 0.2, from: 0, to: 0.55, size: 0.45, shape: "splinter" },
 ];
 
 const AUTUMN_TREE: readonly ChunkPart[] = [
-  { color: AUTUMN, share: 0.35, from: 0.55, to: 1, size: 0.8 },
-  { color: AUTUMN_DARK, share: 0.3, from: 0.5, to: 0.95, size: 0.7 },
-  { color: AUTUMN_LIGHT, share: 0.15, from: 0.7, to: 1, size: 0.55 },
-  { color: TRUNK, share: 0.2, from: 0, to: 0.55, size: 0.45 },
+  { color: AUTUMN, share: 0.35, from: 0.55, to: 1, size: 0.8, shape: "leaf" },
+  { color: AUTUMN_DARK, share: 0.3, from: 0.5, to: 0.95, size: 0.7, shape: "leaf" },
+  { color: AUTUMN_LIGHT, share: 0.15, from: 0.7, to: 1, size: 0.55, shape: "leaf" },
+  { color: TRUNK, share: 0.2, from: 0, to: 0.55, size: 0.45, shape: "splinter" },
 ];
 
 const ROCK: readonly ChunkPart[] = [
-  { color: STONE, share: 0.6, from: 0, to: 1, size: 0.22 },
-  { color: CHALK, share: 0.4, from: 0, to: 0.8, size: 0.18 },
+  { color: STONE, share: 0.6, from: 0, to: 1, size: 0.22, shape: "clump" },
+  { color: CHALK, share: 0.4, from: 0, to: 0.8, size: 0.18, shape: "clump" },
 ];
 
 const FOLIAGE: readonly ChunkPart[] = [
-  { color: LEAF, share: 0.45, from: 0.2, to: 1, size: 0.3 },
-  { color: LEAF_DARK, share: 0.35, from: 0, to: 0.8, size: 0.28 },
-  { color: LEAF_LIGHT, share: 0.2, from: 0.5, to: 1, size: 0.22 },
+  { color: LEAF, share: 0.45, from: 0.2, to: 1, size: 0.3, shape: "leaf" },
+  { color: LEAF_DARK, share: 0.35, from: 0, to: 0.8, size: 0.28, shape: "leaf" },
+  { color: LEAF_LIGHT, share: 0.2, from: 0.5, to: 1, size: 0.22, shape: "leaf" },
 ];
 
 export const BREAK_RECIPES: Record<SolidKind, BreakRecipe> = {
@@ -93,164 +95,164 @@ export const BREAK_RECIPES: Record<SolidKind, BreakRecipe> = {
     count: 14,
     sound: "foliage",
     parts: [
-      { color: STONE, share: 0.45, from: 0, to: 0.6, size: 0.3 },
-      { color: LEAF, share: 0.3, from: 0.6, to: 1, size: 0.28 },
-      { color: PINK, share: 0.15, from: 0.7, to: 1, size: 0.18 },
-      { color: RED, share: 0.1, from: 0.7, to: 1, size: 0.18 },
+      { color: STONE, share: 0.45, from: 0, to: 0.6, size: 0.3, shape: "clump" },
+      { color: LEAF, share: 0.3, from: 0.6, to: 1, size: 0.28, shape: "leaf" },
+      { color: PINK, share: 0.15, from: 0.7, to: 1, size: 0.18, shape: "leaf" },
+      { color: RED, share: 0.1, from: 0.7, to: 1, size: 0.18, shape: "leaf" },
     ],
   },
   lamp_post: {
     count: 16,
     sound: "glass",
     parts: [
-      { color: GLOW, share: 0.4, from: 0.75, to: 0.9, size: 0.18 },
-      { color: IRON, share: 0.45, from: 0, to: 1, size: 0.22 },
-      { color: GOLD, share: 0.15, from: 0.2, to: 0.95, size: 0.12 },
+      { color: GLOW, share: 0.4, from: 0.75, to: 0.9, size: 0.18, shape: "shard" },
+      { color: IRON, share: 0.45, from: 0, to: 1, size: 0.22, shape: "bar" },
+      { color: GOLD, share: 0.15, from: 0.2, to: 0.95, size: 0.12, shape: "clump" },
     ],
   },
   phone_box: {
     count: 20,
     sound: "glass",
     parts: [
-      { color: RED, share: 0.6, from: 0, to: 1, size: 0.32 },
-      { color: GLASS, share: 0.3, from: 0.3, to: 0.85, size: 0.18 },
-      { color: IRON, share: 0.1, from: 0, to: 0.2, size: 0.2 },
+      { color: RED, share: 0.6, from: 0, to: 1, size: 0.32, shape: "shard" },
+      { color: GLASS, share: 0.3, from: 0.3, to: 0.85, size: 0.18, shape: "shard" },
+      { color: IRON, share: 0.1, from: 0, to: 0.2, size: 0.2, shape: "bar" },
     ],
   },
   post_box: {
     count: 12,
     sound: "metal",
     parts: [
-      { color: RED, share: 0.8, from: 0.1, to: 1, size: 0.25 },
-      { color: IRON, share: 0.2, from: 0, to: 0.2, size: 0.2 },
+      { color: RED, share: 0.8, from: 0.1, to: 1, size: 0.25, shape: "shard" },
+      { color: IRON, share: 0.2, from: 0, to: 0.2, size: 0.2, shape: "clump" },
     ],
   },
   bench: {
     count: 12,
     sound: "wood",
     parts: [
-      { color: WOOD, share: 0.7, from: 0.4, to: 1, size: 0.3 },
-      { color: IRON, share: 0.3, from: 0, to: 0.7, size: 0.18 },
+      { color: WOOD, share: 0.7, from: 0.4, to: 1, size: 0.3, shape: "splinter" },
+      { color: IRON, share: 0.3, from: 0, to: 0.7, size: 0.18, shape: "bar" },
     ],
   },
   bus_stop: {
     count: 20,
     sound: "glass",
     parts: [
-      { color: GLASS, share: 0.5, from: 0.2, to: 0.9, size: 0.25 },
-      { color: RED, share: 0.2, from: 0.85, to: 1, size: 0.3 },
-      { color: IRON, share: 0.3, from: 0, to: 1, size: 0.2 },
+      { color: GLASS, share: 0.5, from: 0.2, to: 0.9, size: 0.25, shape: "shard" },
+      { color: RED, share: 0.2, from: 0.85, to: 1, size: 0.3, shape: "shard" },
+      { color: IRON, share: 0.3, from: 0, to: 1, size: 0.2, shape: "bar" },
     ],
   },
   planter: {
     count: 14,
     sound: "foliage",
     parts: [
-      { color: STONE, share: 0.45, from: 0, to: 0.6, size: 0.3 },
-      { color: LEAF, share: 0.35, from: 0.6, to: 1, size: 0.3 },
-      { color: PINK, share: 0.2, from: 0.7, to: 1, size: 0.18 },
+      { color: STONE, share: 0.45, from: 0, to: 0.6, size: 0.3, shape: "clump" },
+      { color: LEAF, share: 0.35, from: 0.6, to: 1, size: 0.3, shape: "leaf" },
+      { color: PINK, share: 0.2, from: 0.7, to: 1, size: 0.18, shape: "leaf" },
     ],
   },
   traffic_light: {
     count: 18,
     sound: "metal",
     parts: [
-      { color: IRON, share: 0.45, from: 0, to: 1, size: 0.2 },
-      { color: WHITE, share: 0.3, from: 0.1, to: 0.9, size: 0.18 },
-      { color: RED, share: 0.1, from: 0.82, to: 0.95, size: 0.14 },
-      { color: SIGNAL_AMBER, share: 0.08, from: 0.78, to: 0.9, size: 0.14 },
-      { color: SIGNAL_GREEN, share: 0.07, from: 0.72, to: 0.85, size: 0.14 },
+      { color: IRON, share: 0.45, from: 0, to: 1, size: 0.2, shape: "bar" },
+      { color: WHITE, share: 0.3, from: 0.1, to: 0.9, size: 0.18, shape: "shard" },
+      { color: RED, share: 0.1, from: 0.82, to: 0.95, size: 0.14, shape: "shard" },
+      { color: SIGNAL_AMBER, share: 0.08, from: 0.78, to: 0.9, size: 0.14, shape: "shard" },
+      { color: SIGNAL_GREEN, share: 0.07, from: 0.72, to: 0.85, size: 0.14, shape: "shard" },
     ],
   },
   guard_rail: {
     count: 12,
     sound: "metal",
     parts: [
-      { color: IRON, share: 0.6, from: 0, to: 1, size: 0.18 },
-      { color: WHITE, share: 0.4, from: 0.8, to: 1, size: 0.2 },
+      { color: IRON, share: 0.6, from: 0, to: 1, size: 0.18, shape: "bar" },
+      { color: WHITE, share: 0.4, from: 0.8, to: 1, size: 0.2, shape: "bar" },
     ],
   },
   street_sign: {
     count: 10,
     sound: "metal",
     parts: [
-      { color: WHITE, share: 0.5, from: 0.88, to: 1, size: 0.24 },
-      { color: IRON, share: 0.5, from: 0, to: 1, size: 0.16 },
+      { color: WHITE, share: 0.5, from: 0.88, to: 1, size: 0.24, shape: "shard" },
+      { color: IRON, share: 0.5, from: 0, to: 1, size: 0.16, shape: "bar" },
     ],
   },
   banner_pole: {
     count: 16,
     sound: "metal",
     parts: [
-      { color: BANNER, share: 0.45, from: 0.5, to: 0.95, size: 0.3 },
-      { color: IRON, share: 0.4, from: 0, to: 1, size: 0.2 },
-      { color: GOLD, share: 0.15, from: 0.5, to: 0.6, size: 0.14 },
+      { color: BANNER, share: 0.45, from: 0.5, to: 0.95, size: 0.3, shape: "shard" },
+      { color: IRON, share: 0.4, from: 0, to: 1, size: 0.2, shape: "bar" },
+      { color: GOLD, share: 0.15, from: 0.5, to: 0.6, size: 0.14, shape: "clump" },
     ],
   },
   bike_rack: {
     count: 8,
     sound: "metal",
     parts: [
-      { color: CHROME, share: 0.8, from: 0, to: 1, size: 0.14 },
-      { color: IRON, share: 0.2, from: 0, to: 0.2, size: 0.12 },
+      { color: CHROME, share: 0.8, from: 0, to: 1, size: 0.14, shape: "bar" },
+      { color: IRON, share: 0.2, from: 0, to: 0.2, size: 0.12, shape: "bar" },
     ],
   },
   cafe_set: {
     count: 14,
     sound: "wood",
     parts: [
-      { color: BENCH_WOOD, share: 0.45, from: 0.3, to: 0.85, size: 0.22 },
-      { color: WHITE, share: 0.3, from: 0.6, to: 0.8, size: 0.22 },
-      { color: IRON, share: 0.25, from: 0, to: 0.6, size: 0.14 },
+      { color: BENCH_WOOD, share: 0.45, from: 0.3, to: 0.85, size: 0.22, shape: "splinter" },
+      { color: WHITE, share: 0.3, from: 0.6, to: 0.8, size: 0.22, shape: "shard" },
+      { color: IRON, share: 0.25, from: 0, to: 0.6, size: 0.14, shape: "bar" },
     ],
   },
   parasol: {
     count: 14,
     sound: "metal",
     parts: [
-      { color: ORANGE, share: 0.4, from: 0.75, to: 1, size: 0.34 },
-      { color: WHITE, share: 0.3, from: 0.75, to: 1, size: 0.3 },
-      { color: CHROME, share: 0.3, from: 0, to: 0.9, size: 0.14 },
+      { color: ORANGE, share: 0.4, from: 0.75, to: 1, size: 0.34, shape: "shard" },
+      { color: WHITE, share: 0.3, from: 0.75, to: 1, size: 0.3, shape: "shard" },
+      { color: CHROME, share: 0.3, from: 0, to: 0.9, size: 0.14, shape: "bar" },
     ],
   },
   a_board: {
     count: 8,
     sound: "wood",
     parts: [
-      { color: WOOD, share: 0.55, from: 0, to: 1, size: 0.2 },
-      { color: CHALK, share: 0.3, from: 0.2, to: 0.85, size: 0.2 },
-      { color: WHITE, share: 0.15, from: 0.3, to: 0.7, size: 0.12 },
+      { color: WOOD, share: 0.55, from: 0, to: 1, size: 0.2, shape: "splinter" },
+      { color: CHALK, share: 0.3, from: 0.2, to: 0.85, size: 0.2, shape: "shard" },
+      { color: WHITE, share: 0.15, from: 0.3, to: 0.7, size: 0.12, shape: "shard" },
     ],
   },
   crate_stack: {
     count: 14,
     sound: "wood",
     parts: [
-      { color: CRATE, share: 0.5, from: 0, to: 1, size: 0.22 },
-      { color: CRATE_DARK, share: 0.2, from: 0, to: 0.8, size: 0.16 },
-      { color: TOMATO, share: 0.15, from: 0.5, to: 0.9, size: 0.14 },
-      { color: ORANGE, share: 0.15, from: 0.5, to: 0.9, size: 0.14 },
+      { color: CRATE, share: 0.5, from: 0, to: 1, size: 0.22, shape: "splinter" },
+      { color: CRATE_DARK, share: 0.2, from: 0, to: 0.8, size: 0.16, shape: "splinter" },
+      { color: TOMATO, share: 0.15, from: 0.5, to: 0.9, size: 0.14, shape: "clump" },
+      { color: ORANGE, share: 0.15, from: 0.5, to: 0.9, size: 0.14, shape: "clump" },
     ],
   },
   barrel: {
     count: 12,
     sound: "wood",
     parts: [
-      { color: WOOD, share: 0.6, from: 0, to: 1, size: 0.2 },
-      { color: IRON, share: 0.25, from: 0.1, to: 0.8, size: 0.14 },
-      { color: CRATE_DARK, share: 0.15, from: 0.8, to: 1, size: 0.18 },
+      { color: WOOD, share: 0.6, from: 0, to: 1, size: 0.2, shape: "splinter" },
+      { color: IRON, share: 0.25, from: 0.1, to: 0.8, size: 0.14, shape: "bar" },
+      { color: CRATE_DARK, share: 0.15, from: 0.8, to: 1, size: 0.18, shape: "splinter" },
     ],
   },
   flower_cart: {
     count: 18,
     sound: "wood",
     parts: [
-      { color: YELLOW, share: 0.3, from: 0.2, to: 0.7, size: 0.24 },
-      { color: PINK, share: 0.15, from: 0.6, to: 1, size: 0.18 },
-      { color: RED, share: 0.15, from: 0.6, to: 1, size: 0.18 },
-      { color: LEAF, share: 0.15, from: 0.5, to: 0.9, size: 0.2 },
-      { color: ORANGE, share: 0.15, from: 0.8, to: 1, size: 0.3 },
-      { color: IRON, share: 0.1, from: 0, to: 0.4, size: 0.14 },
+      { color: YELLOW, share: 0.3, from: 0.2, to: 0.7, size: 0.24, shape: "splinter" },
+      { color: PINK, share: 0.15, from: 0.6, to: 1, size: 0.18, shape: "leaf" },
+      { color: RED, share: 0.15, from: 0.6, to: 1, size: 0.18, shape: "leaf" },
+      { color: LEAF, share: 0.15, from: 0.5, to: 0.9, size: 0.2, shape: "leaf" },
+      { color: ORANGE, share: 0.15, from: 0.8, to: 1, size: 0.3, shape: "shard" },
+      { color: IRON, share: 0.1, from: 0, to: 0.4, size: 0.14, shape: "bar" },
     ],
   },
   rock: { count: 10, sound: "metal", parts: ROCK },
@@ -259,35 +261,35 @@ export const BREAK_RECIPES: Record<SolidKind, BreakRecipe> = {
     count: 22,
     sound: "metal",
     parts: [
-      { color: PLAY_BLUE, share: 0.35, from: 0, to: 1, size: 0.22 },
-      { color: RED, share: 0.2, from: 0.75, to: 1, size: 0.3 },
-      { color: LEAF_DARK, share: 0.25, from: 0, to: 0.5, size: 0.3 },
-      { color: GOLD, share: 0.2, from: 0.3, to: 0.7, size: 0.14 },
+      { color: PLAY_BLUE, share: 0.35, from: 0, to: 1, size: 0.22, shape: "bar" },
+      { color: RED, share: 0.2, from: 0.75, to: 1, size: 0.3, shape: "shard" },
+      { color: LEAF_DARK, share: 0.25, from: 0, to: 0.5, size: 0.3, shape: "clump" },
+      { color: GOLD, share: 0.2, from: 0.3, to: 0.7, size: 0.14, shape: "bar" },
     ],
   },
   play_swing: {
     count: 14,
     sound: "metal",
     parts: [
-      { color: PLAY_BLUE, share: 0.7, from: 0, to: 1, size: 0.22 },
-      { color: CHALK, share: 0.3, from: 0.1, to: 0.3, size: 0.18 },
+      { color: PLAY_BLUE, share: 0.7, from: 0, to: 1, size: 0.22, shape: "bar" },
+      { color: CHALK, share: 0.3, from: 0.1, to: 0.3, size: 0.18, shape: "clump" },
     ],
   },
   play_seesaw: {
     count: 10,
     sound: "metal",
     parts: [
-      { color: PLAY_BLUE, share: 0.5, from: 0, to: 1, size: 0.2 },
-      { color: GOLD, share: 0.5, from: 0.5, to: 1, size: 0.18 },
+      { color: PLAY_BLUE, share: 0.5, from: 0, to: 1, size: 0.2, shape: "splinter" },
+      { color: GOLD, share: 0.5, from: 0.5, to: 1, size: 0.18, shape: "bar" },
     ],
   },
   scaffold: {
     count: 24,
     sound: "metal",
     parts: [
-      { color: CHROME, share: 0.45, from: 0, to: 1, size: 0.18, dims: BAR },
-      { color: HOARDING, share: 0.35, from: 0.5, to: 0.8, size: 0.4, dims: SHARD },
-      { color: CRATE_DARK, share: 0.2, from: 0.8, to: 1, size: 0.3 },
+      { color: CHROME, share: 0.45, from: 0, to: 1, size: 0.18, dims: BAR, shape: "bar" },
+      { color: HOARDING, share: 0.35, from: 0.5, to: 0.8, size: 0.4, dims: SHARD, shape: "shard" },
+      { color: CRATE_DARK, share: 0.2, from: 0.8, to: 1, size: 0.3, shape: "splinter" },
     ],
   },
 };
@@ -333,12 +335,12 @@ export const SMASHABLE_BREAKS: Record<SmashableKind, SmashableRecipe> = {
     height: 2.4,
     sound: "wood",
     parts: [
-      { color: WOOD, share: 0.3, from: 0, to: 0.6, size: 0.3 },
-      { color: WHITE, share: 0.2, from: 0.8, to: 1, size: 0.45, dims: SHARD },
-      { color: RED, share: 0.2, from: 0.8, to: 1, size: 0.45, dims: SHARD },
-      { color: TOMATO, share: 0.1, from: 0.35, to: 0.55, size: 0.16 },
-      { color: LEAF, share: 0.1, from: 0.35, to: 0.55, size: 0.16 },
-      { color: YELLOW, share: 0.1, from: 0.35, to: 0.55, size: 0.16 },
+      { color: WOOD, share: 0.3, from: 0, to: 0.6, size: 0.3, shape: "splinter" },
+      { color: WHITE, share: 0.2, from: 0.8, to: 1, size: 0.45, dims: SHARD, shape: "shard" },
+      { color: RED, share: 0.2, from: 0.8, to: 1, size: 0.45, dims: SHARD, shape: "shard" },
+      { color: TOMATO, share: 0.1, from: 0.35, to: 0.55, size: 0.16, shape: "clump" },
+      { color: LEAF, share: 0.1, from: 0.35, to: 0.55, size: 0.16, shape: "leaf" },
+      { color: YELLOW, share: 0.1, from: 0.35, to: 0.55, size: 0.16, shape: "clump" },
     ],
   },
   bin: {
@@ -346,9 +348,9 @@ export const SMASHABLE_BREAKS: Record<SmashableKind, SmashableRecipe> = {
     height: 1,
     sound: "metal",
     parts: [
-      { color: CHROME, share: 0.5, from: 0, to: 1, size: 0.22 },
-      { color: IRON, share: 0.3, from: 0, to: 0.4, size: 0.2 },
-      { color: WHITE, share: 0.2, from: 0.6, to: 1, size: 0.14 },
+      { color: CHROME, share: 0.5, from: 0, to: 1, size: 0.22, shape: "shard" },
+      { color: IRON, share: 0.3, from: 0, to: 0.4, size: 0.2, shape: "clump" },
+      { color: WHITE, share: 0.2, from: 0.6, to: 1, size: 0.14, shape: "shard" },
     ],
   },
   bollard: {
@@ -356,9 +358,9 @@ export const SMASHABLE_BREAKS: Record<SmashableKind, SmashableRecipe> = {
     height: 1,
     sound: "metal",
     parts: [
-      { color: CHROME, share: 0.4, from: 0.3, to: 1, size: 0.18 },
-      { color: IRON, share: 0.4, from: 0, to: 0.6, size: 0.2 },
-      { color: GOLD, share: 0.2, from: 0.8, to: 1, size: 0.12 },
+      { color: CHROME, share: 0.4, from: 0.3, to: 1, size: 0.18, shape: "bar" },
+      { color: IRON, share: 0.4, from: 0, to: 0.6, size: 0.2, shape: "bar" },
+      { color: GOLD, share: 0.2, from: 0.8, to: 1, size: 0.12, shape: "clump" },
     ],
   },
   cone: {
@@ -366,9 +368,9 @@ export const SMASHABLE_BREAKS: Record<SmashableKind, SmashableRecipe> = {
     height: 0.7,
     sound: "wood",
     parts: [
-      { color: ORANGE, share: 0.6, from: 0, to: 1, size: 0.2 },
-      { color: WHITE, share: 0.3, from: 0.4, to: 0.8, size: 0.15 },
-      { color: CHALK, share: 0.1, from: 0, to: 0.1, size: 0.3, dims: SHARD },
+      { color: ORANGE, share: 0.6, from: 0, to: 1, size: 0.2, shape: "shard" },
+      { color: WHITE, share: 0.3, from: 0.4, to: 0.8, size: 0.15, shape: "shard" },
+      { color: CHALK, share: 0.1, from: 0, to: 0.1, size: 0.3, dims: SHARD, shape: "shard" },
     ],
   },
   barrier: {
@@ -376,15 +378,16 @@ export const SMASHABLE_BREAKS: Record<SmashableKind, SmashableRecipe> = {
     height: 1.1,
     sound: "wood",
     parts: [
-      { color: RED, share: 0.45, from: 0.4, to: 1, size: 0.35, dims: SHARD },
-      { color: WHITE, share: 0.4, from: 0.4, to: 1, size: 0.35, dims: SHARD },
-      { color: IRON, share: 0.15, from: 0, to: 0.5, size: 0.3, dims: BAR },
+      { color: RED, share: 0.45, from: 0.4, to: 1, size: 0.35, dims: SHARD, shape: "splinter" },
+      { color: WHITE, share: 0.4, from: 0.4, to: 1, size: 0.35, dims: SHARD, shape: "splinter" },
+      { color: IRON, share: 0.15, from: 0, to: 0.5, size: 0.3, dims: BAR, shape: "bar" },
     ],
   },
 };
 
 export const MIN_CHUNKS = 4;
 export const DEBRIS_LEAD = 5;
+export const DEBRIS_LIFE = [15, 7] as const;
 
 export interface Chunk {
   x: number;
@@ -397,6 +400,7 @@ export interface Chunk {
   size: number;
   life: number;
   dims?: ChunkDims;
+  shape?: DebrisShape;
 }
 
 export interface Impact {
@@ -505,8 +509,9 @@ function spray(
         vz: 3 + random() * 5,
         color: part.color,
         size: part.size * size * (0.7 + random() * 0.6),
-        life: 1.6 + random() * 0.8,
+        life: DEBRIS_LIFE[0] + random() * DEBRIS_LIFE[1],
         dims: part.dims,
+        shape: part.shape,
       });
     }
   }

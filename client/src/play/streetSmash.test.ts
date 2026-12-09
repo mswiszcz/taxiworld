@@ -329,3 +329,39 @@ describe("smashersFrom", () => {
     });
   });
 });
+
+describe("StreetSmash own persistent debris pool", () => {
+  it("creates, updates, and retains shattered prop debris well past 5 s when chunks is omitted", () => {
+    const bench: ScatterItem = { kind: "bench", position: [0, 4.5], heading: 0 };
+    const smash = new StreetSmash({
+      streetLife: {
+        items: [bench],
+        grid: new PropGrid(
+          [bench],
+          () => 0,
+          () => 1,
+        ),
+        setBroken: vi.fn(),
+        setGrowth: vi.fn(),
+        sizeOf: () => 1,
+      } as unknown as StreetLife,
+      groundAt: () => 0,
+      sound: { crunch: vi.fn() } as unknown as Sound,
+      words: { hit: vi.fn() } as unknown as ComicWords,
+      effects: () => undefined,
+      shake: vi.fn(),
+      vfx: 1,
+    });
+
+    smash.update(0, 0.016, [cabAt(0)], listener);
+    expect(smash.chunks.count).toBeGreaterThan(0);
+
+    // Step 8 seconds forward (past old 1.6-2.4 s life) -> debris stays on the street
+    for (let t = 0; t < 8; t += 0.05) {
+      smash.update(t, 0.05, [], listener);
+    }
+    expect(smash.chunks.count).toBeGreaterThan(0);
+
+    smash.dispose();
+  });
+});

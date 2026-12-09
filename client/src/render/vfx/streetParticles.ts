@@ -3,6 +3,7 @@ import { Group, type Vector3 } from "three";
 import type { Mover } from "../crowdMood.ts";
 import type { QualityProfile } from "../quality.ts";
 import type { ScatterItem } from "../scatter.ts";
+import type { FlyerImageLoader } from "./flyerAtlas.ts";
 import {
   StreetEnvironment,
   streetParticleBudget,
@@ -24,6 +25,8 @@ export interface StreetParticlesOptions {
   quality: QualityProfile["name"];
   reducedMotion: boolean;
   random?: () => number;
+  flyerCreatives?: readonly string[];
+  flyerLoader?: FlyerImageLoader;
 }
 
 const ZERO_COUNTS: Record<LitterKind, number> = { flyer: 0, trash: 0, leaf: 0 };
@@ -60,8 +63,11 @@ export class StreetParticles {
         env,
         site: options.site,
         random: options.random,
+        flyerCreatives: options.flyerCreatives,
+        flyerLoader: options.flyerLoader,
+        anisotropy: options.quality === "desktop" ? 4 : 2,
       });
-      this.root.add(this.litter.mesh);
+      this.root.add(this.litter.flyerMesh, this.litter.propMesh);
     }
 
     if (this.budget.dust > 0) {
