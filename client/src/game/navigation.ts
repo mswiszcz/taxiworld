@@ -6,12 +6,11 @@ import {
   type SelfState,
   type Vec2,
 } from "@taxiworld/shared";
-import { cumulativeLengths, dedupe, pointAlong, sliceLine } from "../render/cityMath.ts";
+import { cumulativeLengths, dedupe, sliceLine } from "../render/cityMath.ts";
 
 export const OFF_ROUTE = 25;
 export const REPLAN_SECONDS = 1.5;
 export const RETRY_SECONDS = 0.5;
-export const LOOK_AHEAD = 32;
 export const CLOSE_RANGE = 40;
 export interface NavigationTarget {
   position: Vec2;
@@ -33,7 +32,6 @@ export interface RouteProgress {
 export interface Guidance {
   target: NavigationTarget;
   route: Route | undefined;
-  aim: Vec2;
   along: number;
 }
 
@@ -126,16 +124,6 @@ export function replanDue(route: Route, progress: RouteProgress, time: number): 
   return age >= REPLAN_SECONDS || (progress.offset > OFF_ROUTE && age >= RETRY_SECONDS);
 }
 
-export function aimPoint(
-  route: Pick<Route, "points" | "lengths">,
-  progress: RouteProgress,
-  position: Vec2,
-  target: Vec2,
-): Vec2 {
-  if (distanceBetween(position, target) < CLOSE_RANGE) return target;
-  return pointAlong(route.points, route.lengths, progress.along + LOOK_AHEAD);
-}
-
 export function remainingRoute(route: Pick<Route, "points" | "lengths">, along: number): Vec2[] {
   return sliceLine(route.points, route.lengths, along, route.lengths.at(-1) ?? 0);
 }
@@ -177,7 +165,7 @@ export class Navigator {
     const target = navigationTarget(self, landmarks, dropoffs);
     if (!target || !this.graph || !routed) {
       this.setRoute(undefined);
-      return target && { target, route: undefined, aim: target.position, along: 0 };
+      return target && { target, route: undefined, along: 0 };
     }
     const kept = this.current?.target.landmark.id === target.landmark.id;
     let progress = this.current && progressOn(this.current, position);
@@ -187,12 +175,11 @@ export class Navigator {
     }
     const route = this.current;
     if (!route || !progress) {
-      return { target, route: undefined, aim: target.position, along: 0 };
+      return { target, route: undefined, along: 0 };
     }
     return {
       target,
       route,
-      aim: aimPoint(route, progress, position, target.position),
       along: progress.along,
     };
   }

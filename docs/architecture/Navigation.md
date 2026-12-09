@@ -10,7 +10,7 @@ aliases:
 
 # Navigation
 
-While carrying a fare, the cab is guided along real roads to the drop-off point: a route is planned on the road graph and drawn on the road and on the minimap. The guide arrow, off by default, looks ahead along it. While empty there is no target, no route and no arrow: the player finds fares by spotting interested people along the roads (see [[Game Rules#Interested people around empty cabs]]).
+While carrying a fare, the cab is guided along real roads to the drop-off point: a route is planned on the road graph and drawn on the road and on the minimap. The guide arrow, off by default, points straight at the drop-off point instead of along the route. While empty there is no target, no route and no arrow: the player finds fares by spotting interested people along the roads (see [[Game Rules#Interested people around empty cabs]]).
 
 ## Road graph (`shared/src/roadGraph.ts`)
 
@@ -55,8 +55,8 @@ The guide arrow row and the `G` key are held while GPS is off. `arrowHold` (`cli
 ## Guide arrow
 
 - Shown only when the player turns it on: off by default, toggled with `G` or in Settings (`GuideArrow.shown`). The route ribbon and minimap route do not depend on it.
-- Aim: the point 32 m further along the route than the cab's projection on it; within 40 m of the target, the target itself.
-- Yaw: `atan2(dy, dx)` in world space (0 = east, counter-clockwise), mapped to three.js as `(cos, -sin)` on `x/z`; the shown yaw eases toward it at rate 9/s (`approachAngle`) so replans never snap it.
+- Aim: the drop-off point itself. The arrow shows the straight-line bearing from the cab to it, even when the planned route bends away (round a block, over a bridge, against a one-way system); the ribbon and the minimap show the road route.
+- Yaw: `atan2(dy, dx)` in world space (0 = east, counter-clockwise), mapped to three.js as `(cos, -sin)` on `x/z`; the shown yaw eases toward it at rate 9/s (`approachAngle`) so the turn reads smoothly at speed.
 - Hidden while fogged, with GPS off ([[#GPS]]) and while the cab is empty; cab yellow (`#FFC21A`) while carrying.
 
 ## Route ribbon (`client/src/render/routeRibbon.ts`)

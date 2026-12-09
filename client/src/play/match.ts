@@ -1389,7 +1389,9 @@ export class Match {
     const metres = self?.fare && guidance && !fogged ? metresLeft(guidance, position) : undefined;
     const mode = this.hudMode(self);
     const aim =
-      guidance && gps && this.predictor && !fogged && mode.guides ? guidance.aim : undefined;
+      guidance && gps && this.predictor && !fogged && mode.guides
+        ? guidance.target.position
+        : undefined;
     const drawnPose = ownCab.drawnPose(pose);
     this.showRoute(guidance?.route && aim ? guidance.along : undefined, drawnPose.z);
     const fx = feel.update(
