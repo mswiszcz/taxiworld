@@ -225,8 +225,8 @@ function solveCornerTrim(
   if (sweep < Math.PI - 0.12) {
     const leftCurr: Vec2 = [-curr.uy * curr.half, curr.ux * curr.half];
     const rightNext: Vec2 = [next.uy * next.half, -next.ux * next.half];
-    const maxT1 = Math.min(maxT1Cap, Math.max(curr.half, next.half) * 3.0);
-    const maxT2 = Math.min(maxT2Cap, Math.max(curr.half, next.half) * 3.0);
+    const maxT1 = Math.min(maxT1Cap, Math.min(22, Math.max(curr.half, next.half) * 5.5));
+    const maxT2 = Math.min(maxT2Cap, Math.min(22, Math.max(curr.half, next.half) * 5.5));
     const det = curr.uy * next.ux - curr.ux * next.uy;
     if (Math.abs(det) > 0.12) {
       const dx = rightNext[0] - leftCurr[0];
@@ -490,6 +490,29 @@ function dissolveShortJunctionStubs(
   return pieces;
 }
 
+function armDepartureDir(
+  points: readonly Vec2[],
+  lengths: readonly number[],
+  totalLength: number,
+  atStart: boolean,
+  half: number,
+): Vec2 {
+  const p0 = atStart ? points[0]! : points.at(-1)!;
+  const p1 = atStart ? points[1]! : points.at(-2)!;
+  const u1 = dir(p0, p1);
+  const d1 = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+  if (points.length >= 3 && d1 < Math.max(5.0, half * 1.5)) {
+    const p2 = atStart ? points[2]! : points.at(-3)!;
+    const u2 = dir(p1, p2);
+    if (u1[0] * u2[0] + u1[1] * u2[1] < 0.92) {
+      const look = Math.min(totalLength, Math.max(8.0, half * 2.0));
+      const pLook = ptAlong(points, lengths, atStart ? look : totalLength - look);
+      return dir(p0, pLook);
+    }
+  }
+  return u1;
+}
+
 export function buildRoadLayout(
   roads: readonly Road[],
   bounds?: CityData["bounds"],
@@ -541,11 +564,9 @@ export function buildRoadLayout(
   });
 
   working.forEach((edge, edgeIndex) => {
-    const { piece, totalLength, u, v } = edge;
+    const { piece, lengths, totalLength, u, v } = edge;
     const half = piece.road.width / 2;
-    const pStart = piece.points[0]!;
-    const pStartNext = piece.points[1]!;
-    const [ux0, uy0] = dir(pStart, pStartNext);
+    const [ux0, uy0] = armDepartureDir(piece.points, lengths, totalLength, true, half);
     nodes[u]!.arms.push({
       edgeIndex,
       atStart: true,
@@ -559,9 +580,7 @@ export function buildRoadLayout(
       trim: 0,
       inbound: !piece.road.oneway,
     });
-    const pEnd = piece.points.at(-1)!;
-    const pEndPrev = piece.points.at(-2)!;
-    const [ux1, uy1] = dir(pEnd, pEndPrev);
+    const [ux1, uy1] = armDepartureDir(piece.points, lengths, totalLength, false, half);
     nodes[v]!.arms.push({
       edgeIndex,
       atStart: false,
@@ -688,15 +707,41 @@ export function buildRoadLayout(
     const rawRing: Vec2[] = [];
     let kerbArcs: Vec2[][] = [];
     const mouths = node.arms.map((arm) => mouthFor(arm));
-    for (let i = 0; i < node.arms.length; i++) {
+    const n = node.arms.length;
+    const skipLeft = new Array<boolean>(n).fill(false);
+    const skipRight = new Array<boolean>(n).fill(false);
+    const skipCornerKerb = new Array<boolean>(n).fill(false);
+    if (n >= 3) {
+      for (let i = 0; i < n; i++) {
+        const curr = node.arms[i]!;
+        const nextIdx = (i + 1) % n;
+        const next = node.arms[nextIdx]!;
+        const currMouth = mouths[i]!;
+        const nextMouth = mouths[nextIdx]!;
+        const sweep = (((next.angle - curr.angle) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+        if (sweep < Math.PI - 0.08 && cross2([jx, jy], currMouth.left, nextMouth.right) < -0.5) {
+          if (cross2(currMouth.right, currMouth.left, nextMouth.right) < 0) {
+            skipLeft[i] = true;
+            skipCornerKerb[i] = true;
+          } else if (cross2(currMouth.left, nextMouth.right, nextMouth.left) < 0) {
+            skipRight[nextIdx] = true;
+            skipCornerKerb[i] = true;
+          }
+        }
+      }
+    }
+    for (let i = 0; i < n; i++) {
       const curr = node.arms[i]!;
-      const next = node.arms[(i + 1) % node.arms.length]!;
+      const next = node.arms[(i + 1) % n]!;
       const currMouth = mouths[i]!;
-      const nextMouth = mouths[(i + 1) % node.arms.length]!;
-      rawRing.push(currMouth.right, currMouth.left);
-      const arc = dedupePts(buildCornerArc(jx, jy, curr, next, currMouth.left, nextMouth.right));
-      if (arc.length > 2) rawRing.push(...arc.slice(1, -1));
-      if (arc.length >= 2) kerbArcs.push(arc);
+      const nextMouth = mouths[(i + 1) % n]!;
+      if (!skipRight[i]) rawRing.push(currMouth.right);
+      if (!skipLeft[i]) rawRing.push(currMouth.left);
+      if (!skipCornerKerb[i]) {
+        const arc = dedupePts(buildCornerArc(jx, jy, curr, next, currMouth.left, nextMouth.right));
+        if (arc.length > 2) rawRing.push(...arc.slice(1, -1));
+        if (arc.length >= 2) kerbArcs.push(arc);
+      }
     }
 
     let ring = dedupePts(rawRing);

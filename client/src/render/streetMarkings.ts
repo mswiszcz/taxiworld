@@ -339,6 +339,7 @@ function zebraSpan(
 export function freeIntervals(
   total: number,
   blocked: readonly [number, number][],
+  minLen = DASH_LENGTH,
 ): [number, number][] {
   const sorted = [...blocked].sort((a, b) => a[0] - b[0]);
   const free: [number, number][] = [];
@@ -348,7 +349,7 @@ export function freeIntervals(
     cursor = Math.max(cursor, end);
   }
   if (cursor < total) free.push([cursor, total]);
-  return free.filter(([a, b]) => b - a >= DASH_LENGTH);
+  return free.filter(([a, b]) => b - a >= minLen);
 }
 
 type Anchors = readonly [start: boolean, end: boolean];
@@ -420,6 +421,7 @@ function dashes(
   to: number,
   anchors: Anchors,
 ): MarkingStrip[] {
+  if (to - from < DASH_LENGTH) return [];
   const { start, count, period } = dashLayout(from, to, anchors);
   return Array.from({ length: count }, (_, i) => {
     const s = start + i * period;
@@ -464,9 +466,10 @@ export function roadMarkings(
     const total = lengths.at(-1)!;
     const frame: RoadLine = { road, line: edgeLine, lengths };
 
+    const minSpan = !road.oneway && road.kind === "major" ? 2.5 : DASH_LENGTH;
     const usableStart = edge.trimStart;
     const usableEnd = total - edge.trimEnd;
-    if (usableEnd - usableStart < DASH_LENGTH) continue;
+    if (usableEnd - usableStart < minSpan) continue;
 
     const blocked: [number, number][] = [];
     if (usableStart > 0) blocked.push([0, usableStart]);
@@ -594,7 +597,7 @@ export function roadMarkings(
       }
     }
 
-    for (const [from, to] of freeIntervals(total, blocked)) {
+    for (const [from, to] of freeIntervals(total, blocked, minSpan)) {
       for (const strip of lineMarkings(road, edgeLine, lengths, from, to, [
         from <= usableStart + 1,
         to >= usableEnd - 1,
