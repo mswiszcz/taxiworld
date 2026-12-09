@@ -26,7 +26,7 @@ export class SkidMarks {
     const index = new Uint32Array(capacity * INDICES_PER_MARK);
     for (let i = 0; i < capacity; i++) {
       const v = i * 4;
-      index.set([v, v + 1, v + 2, v + 2, v + 1, v + 3], i * INDICES_PER_MARK);
+      index.set([v, v + 2, v + 1, v + 2, v + 3, v + 1], i * INDICES_PER_MARK);
     }
     this.geometry.setAttribute(
       "position",
