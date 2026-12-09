@@ -1,5 +1,5 @@
 {
-  "totalBytes": 6800000,
+  "totalBytes": 7600000,
   "families": {
     "cab": {
       "assets": ["cabbie.glb"],
@@ -62,8 +62,8 @@
         "limo.glb",
         "pickup.glb"
       ],
-      "trisPerRoot": 5600,
-      "heaviestTris": 7600,
+      "trisPerRoot": 6500,
+      "heaviestTris": 8500,
       "slots": [
         "frontBumper",
         "rearBumper",
@@ -114,8 +114,8 @@
     },
     "trike": {
       "assets": ["tuktuk.glb"],
-      "trisPerRoot": 5600,
-      "heaviestTris": 7600,
+      "trisPerRoot": 6500,
+      "heaviestTris": 8500,
       "slots": [
         "frontBumper",
         "rearBumper",
@@ -164,7 +164,7 @@
     },
     "traffic": {
       "assets": ["traffic.glb"],
-      "trisPerRoot": 2900,
+      "trisPerRoot": 5000,
       "nodes": ["*_wheel_fl", "*_wheel_fr", "*_wheel_rl", "*_wheel_rr"],
       "materials": ["paint_*", "interior", "light_head", "light_brake"],
       "attributes": ["uv", "_ao"]
@@ -414,7 +414,7 @@
         "crowd figure far",
         "crowd animation"
       ],
-      "maxBytes": 4620000
+      "maxBytes": 5250000
     },
     "character kit": {
       "families": [

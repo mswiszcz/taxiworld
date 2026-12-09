@@ -27,7 +27,7 @@ const RIDER_HALF_WIDTH = 0.24;
 
 export const CAB_INTERIOR = new MeshStandardMaterial({
   name: "cab_interior",
-  color: "#9a9488",
+  color: "#363942",
   roughness: 0.85,
   flatShading: true,
   side: DoubleSide,
@@ -103,47 +103,50 @@ export function riderSpots(layout: CabinLayout): Vector3[] {
 }
 
 export function furnishCabin(model: Object3D, layout: CabinLayout): Group[] {
-  const { seat, halfWidth, backTop, roof, rear } = layout;
-  const back = seat.x - SEAT_BACK[0];
-  for (const side of [seat.z, -seat.z]) {
+  const authored = Boolean(model.getObjectByName("authored_interior"));
+  if (!authored) {
+    const { seat, halfWidth, backTop, roof, rear } = layout;
+    const back = seat.x - SEAT_BACK[0];
+    for (const side of [seat.z, -seat.z]) {
+      model.add(
+        box([HEADREST.depth, HEADREST.height, HEADREST.width], HEADREST_LEATHER, [
+          back + (SEAT_BACK[0] - SEAT_BACK[1]) / 2,
+          backTop + HEADREST.height / 2,
+          side,
+        ]),
+        box([CUSHION_DEPTH, CUSHION, CUSHION_WIDTH], SEAT_LEATHER, [
+          seat.x - SEAT_BACK[1] + CUSHION_DEPTH / 2,
+          seat.y - CUSHION / 2,
+          side,
+        ]),
+      );
+    }
+    const spot = passengerSpot(layout);
+    const width = 2 * (halfWidth - BENCH.inset);
+    const benchBack = spot.x - BENCH.back;
+    const benchFront = Math.min(spot.x + BENCH.front, back - BENCH.gap);
+    const benchTop = spot.y + SEATED_SHOULDER - SHOULDER_SHOWN;
     model.add(
-      box([HEADREST.depth, HEADREST.height, HEADREST.width], HEADREST_LEATHER, [
-        back + (SEAT_BACK[0] - SEAT_BACK[1]) / 2,
-        backTop + HEADREST.height / 2,
-        side,
+      box([BENCH.depth, benchTop - seat.y, width], SEAT_LEATHER, [
+        benchBack + BENCH.depth / 2,
+        (benchTop + seat.y) / 2,
+        0,
       ]),
-      box([CUSHION_DEPTH, CUSHION, CUSHION_WIDTH], SEAT_LEATHER, [
-        seat.x - SEAT_BACK[1] + CUSHION_DEPTH / 2,
+      box([benchFront - benchBack - BENCH.depth, CUSHION, width], SEAT_LEATHER, [
+        (benchBack + BENCH.depth + benchFront) / 2,
         seat.y - CUSHION / 2,
-        side,
-      ]),
-    );
-  }
-  const spot = passengerSpot(layout);
-  const width = 2 * (halfWidth - BENCH.inset);
-  const benchBack = spot.x - BENCH.back;
-  const benchFront = Math.min(spot.x + BENCH.front, back - BENCH.gap);
-  const benchTop = spot.y + SEATED_SHOULDER - SHOULDER_SHOWN;
-  model.add(
-    box([BENCH.depth, benchTop - seat.y, width], SEAT_LEATHER, [
-      benchBack + BENCH.depth / 2,
-      (benchTop + seat.y) / 2,
-      0,
-    ]),
-    box([benchFront - benchBack - BENCH.depth, CUSHION, width], SEAT_LEATHER, [
-      (benchBack + BENCH.depth + benchFront) / 2,
-      seat.y - CUSHION / 2,
-      0,
-    ]),
-  );
-  if (roof) {
-    model.add(
-      box([roof.front - rear, HEADLINER.thickness, 2 * roof.halfWidth], HEADLINER_CLOTH, [
-        (roof.front + rear) / 2,
-        roof.height - HEADLINER.drop,
         0,
       ]),
     );
+    if (roof) {
+      model.add(
+        box([roof.front - rear, HEADLINER.thickness, 2 * roof.halfWidth], HEADLINER_CLOTH, [
+          (roof.front + rear) / 2,
+          roof.height - HEADLINER.drop,
+          0,
+        ]),
+      );
+    }
   }
   const bench = new Group();
   bench.name = "passenger_seat";
