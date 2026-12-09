@@ -26,6 +26,8 @@ const SHOT_NAMES = Object.keys(SHOTS) as CameraShot[];
 export const FX_STAGES = [
   "drift",
   "topdrift",
+  "brake",
+  "launch",
   "boost",
   "landing",
   "pickup",

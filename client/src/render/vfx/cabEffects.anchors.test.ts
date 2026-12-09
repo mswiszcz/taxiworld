@@ -35,6 +35,7 @@ const drifting: CabFx = {
   smokeRate: 34,
   sparkRate: 0,
   skidding: true,
+  marking: true,
   ignited: false,
   onset: false,
   landedAfter: 0,
@@ -43,9 +44,15 @@ const drifting: CabFx = {
   airborne: false,
   speedLines: 0,
 };
-const boosting: CabFx = { ...drifting, smokeRate: 0, skidding: false, boost: true };
-const trailing: CabFx = { ...drifting, smokeRate: 0, skidding: false, trailReach: 10 };
-const quiet: CabFx = { ...drifting, smokeRate: 0, skidding: false };
+const boosting: CabFx = { ...drifting, smokeRate: 0, skidding: false, marking: false, boost: true };
+const trailing: CabFx = {
+  ...drifting,
+  smokeRate: 0,
+  skidding: false,
+  marking: false,
+  trailReach: 10,
+};
+const quiet: CabFx = { ...drifting, smokeRate: 0, skidding: false, marking: false };
 
 const camera = new PerspectiveCamera();
 camera.position.set(0, 20, 20);

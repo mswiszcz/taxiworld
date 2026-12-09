@@ -565,6 +565,8 @@ export class SchoolRun {
         topSpeed: spec.maxSpeed,
         drifting: car.drifting,
         handbrake: input.handbrake,
+        throttle: input.throttle,
+        forwardSpeed: forward,
         airborne: car.airborne,
         airTime: car.airTime,
         boosting: car.boosting,
