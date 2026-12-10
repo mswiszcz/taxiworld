@@ -520,7 +520,7 @@ def build_cab(name: str):
         "seat_z": seat_z,
     }
     _add_extras(bm, slot_names, spec, (x_min, x_max, fender_hw, z_max), metrics_hints)
-    if spec.stem in ("SM_Vehicle_Land_Sedan_02", "SM_Vehicle_Land_PickupTruck"):
+    if spec.stem in ("SM_Vehicle_Land_Sedan_02", "SM_Vehicle_Land_PickupTruck") and spec.extra not in ("promo_cruiser", "limo_front"):
         _seal_front_grille(bm, slot_names, spec)
     _ensure_reverse_lamps(bm, slot_names)
     _triangulate_clean(bm)
@@ -571,6 +571,8 @@ def build_cab(name: str):
             rp_x = (min(pxs) - (spec.stretch / 2 if spec.stretch > 0 else 0)) * sx
     if spec.extra == "promo_cruiser":
         fp_z, rp_z, rp_x = 0.41, 0.41, None
+    elif spec.extra == "limo_front":
+        fp_z = 0.35
 
     root = empty(name)
     body_mesh = bpy.data.meshes.new("body")
