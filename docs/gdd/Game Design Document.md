@@ -90,14 +90,14 @@ flowchart LR
   D -. rammed .-> Y[Passenger stolen]
   Y --> F
   S -. clock hits 0, no fare aboard .-> E[Synchronized Podium & Results card]
-  S -. clock hits 0, fare aboard .-> L[Up to 15 s last-fare finish]
+  S -. clock hits 0, fare aboard .-> L[Up to 5 s last-fare finish]
   L -. fare ends .-> E
   E -- Enter --> S
 ```
 
 - **Land and drive in 5 seconds**, measured from page load to the cab moving. Brand-new visitors on a normal landing route (no stored session, no party invite, and first-time intro not yet completed) auto-drop into the 45 s **Rookie Intro** on `london-westminster` with a ~25 s scripted **Golden First Fare** (~36 m ahead) and non-blocking HUD cues (`SLOW DOWN IN RING TO PICK UP`, `HOLD SHIFT FOR NITRO!`, `BRAKE IN THE RING TO DROP OFF!`), while full `london` prefetches in the background so **Join Live London** is instant afterwards. Returning players and party invites land directly in the home showroom, where **Drive** holds focus alongside repeatable **Solo Practice** (90 s, **0 Cab Coins**). A new player wears a random persona built from free pieces.
 - **Join.** The player goes into the fullest live wave within its 15 s join window (or opens a fresh wave), spawning on a road already on shift. Late joiners (≥ 3 s in) get a Hot Drop full Nitro tank. A customer always waits close to the spawn.
-- **Shift.** Public waves run a shared 180 s (3:00) clock across three escalating acts: opening 2× Surge, Act-2 **3× Mega-Surge** (1:15), and Act-3 **Rush Hour** (final 30 s, +50% fares & 1.5× tips). Speedy and Normal drop-offs pay **+30% (+ Nitro refill)** and **+10%** fare bonuses rather than adding personal time, and splashing hits the fare timer rather than the shared clock. Drivers still carrying a passenger at 0:00 get up to 15 s to finish that final fare.
+- **Shift.** Public waves run a shared 180 s (3:00) clock across three escalating acts: opening 2× Surge, Act-2 **3× Mega-Surge** (1:15), and Act-3 **Rush Hour** (final 30 s, +50% fares & 1.5× tips). Speedy and Normal drop-offs pay **+30% (+ Nitro refill)** and **+10%** fare bonuses rather than adding personal time, and splashing hits the fare timer rather than the shared clock. Drivers still carrying a passenger at 0:00 get up to 5 s to finish that final fare.
 - **Results.** At zero the synchronized podium / results card shows licence grade (E to S), money, fares, poaches and wave rank. Clicking **Next Round** re-queues into a fresh live wave so rewarded-ad viewers never hold back players starting immediately.
 - **Leave.** Leaving is instant. A dropped connection gets a short grace period to resume the same cab.
 
@@ -178,7 +178,7 @@ A group of friends on a call, or in the same room, can play a private game toget
 - **Flow.** **Play with friends** on the home screen creates a party. Opening the link joins it, after the usual name, car and persona step. The host sets the rounds, a district or Random for each round, the bots and the timer, then starts.
 - **Rounds.** Everyone starts on the same countdown and drives the same district at the same time. The round ends when every driver's clock has run out, or at a hard cap. An interlude shows the standings and the next district. The winner is the player with the most money over all rounds.
 - **Bots.** The host picks how many cabs fill the district: none, a few, or busy. Bots play the public rules.
-- **Timer.** By default every driver has a personal clock that grows with each drop-off. The host can switch to one shared clock (1 to 5 minutes), so everyone stops together. A driver still carrying a passenger at the end gets 15 seconds of overtime to finish the ride, at a smaller fare.
+- **Timer.** By default every driver has a personal clock that grows with each drop-off. The host can switch to one shared clock (1 to 5 minutes), so everyone stops together. A driver still carrying a passenger at the end gets 5 seconds of overtime to finish the ride, at a smaller fare.
 - **GPS.** The host can switch the route guidance off for the whole party, and each player can switch it off for themselves. The beacon and a straight-line distance stay on.
 - **Two players minimum.** A party needs at least two humans to start. A solo party would be a way to farm Cab Coins, so a round that drops below two humans ends the game early.
 - **Economy.** Party shifts pay the grade payout and street coins, as in public. They pay no placement bonus and stay off the public boards and personal bests.

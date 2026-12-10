@@ -15,7 +15,7 @@ export const PARTY = {
   fewBotsCabs: 6,
   codeLength: 4,
   codeAlphabet: "23456789ABCDEFGHJKMNPQRSTUVWXYZ",
-  overtimeSeconds: 15,
+  overtimeSeconds: 5,
   overtimeFareCut: 0.25,
 } as const;
 

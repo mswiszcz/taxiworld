@@ -73,7 +73,7 @@ export type SoloPrompt = "pickup" | "nitro" | "dropoff" | null;
 
 export const ROOKIE_SHIFT_SECONDS = 45;
 export const SOLO_SHIFT_SECONDS = 90;
-export const SOLO_OVERTIME_SECONDS = 15;
+export const SOLO_OVERTIME_SECONDS = 5;
 export const SOLO_BOT_COUNT = 6;
 const SOLO_CUSTOMER_TARGET = 7;
 const SOLO_PARCEL_TARGET = 2;

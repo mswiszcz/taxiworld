@@ -218,7 +218,7 @@ describe("SoloSession", () => {
     expect(session.customerViews().length).toBe(customerCount);
   });
 
-  it("grants 15s overtime when clock expires with a fare aboard and ends with 0 Cab Coins", () => {
+  it("grants 5s overtime when clock expires with a fare aboard and ends with 0 Cab Coins", () => {
     const session = createSession("rookie");
     const customer = session.customerViews()[0]!;
     session.car.x = customer.x;

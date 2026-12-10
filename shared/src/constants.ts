@@ -12,7 +12,7 @@ export const LIVE_BOARD_SIZE = 5;
 export const PUBLIC_ROUND = {
   seconds: 180,
   joinWindowSeconds: 15,
-  overtimeSeconds: 15,
+  overtimeSeconds: 5,
   hotDropThresholdSeconds: 3,
 } as const;
 

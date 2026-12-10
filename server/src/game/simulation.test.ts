@@ -1555,7 +1555,7 @@ describe("createCityRuntime", () => {
       expect(late.car.nitro).toBe(1);
     });
 
-    it("caps synchronized overtime for carried fares at 15 seconds", () => {
+    it("caps synchronized overtime for carried fares at 5 seconds", () => {
       const { sim } = setup();
       const cab = join(sim, "a");
       regularCustomers(sim);
