@@ -26,6 +26,7 @@ const materials = {
   pack: new MeshBasicMaterial(),
   plain: new MeshBasicMaterial(),
   sign: new MeshBasicMaterial(),
+  roadEndSign: new MeshBasicMaterial(),
 };
 const world = { hasSmashable: () => true, groundHeight: () => 0 };
 
@@ -39,7 +40,9 @@ describe("SMASHABLE_MODELS", () => {
   it("gives every loaded smashable kind a model and covers every kind", () => {
     for (const kind of MODEL_KINDS) expect(CITY_MODELS).toContain(SMASHABLE_MODELS[kind].model);
     expect(KINDS).toContain("bump_sign");
+    expect(KINDS).toContain("road_end_sign");
     expect(MODEL_KINDS).not.toContain("bump_sign");
+    expect(MODEL_KINDS).not.toContain("road_end_sign");
   });
 });
 
@@ -93,6 +96,19 @@ describe("Smashables", () => {
       smashables.setBroken(0, false);
       expect(scaleAt(smashables, 0)).toBeCloseTo(1);
       expect(scaleAt(smashables, 1)).toBeCloseTo(1);
+    });
+  });
+
+  describe("with a road end warning sign", () => {
+    const signProps: Prop[] = [{ kind: "road_end_sign", position: [0, 0], heading: 0 }];
+    const smashables = new Smashables(signProps, world, models, materials, false);
+
+    it("renders a plain body and the road-end sign texture", () => {
+      expect(smashables.root.children).toHaveLength(2);
+      expect(smashables.root.children.map((child) => (child as InstancedMesh).material)).toEqual([
+        materials.plain,
+        materials.roadEndSign,
+      ]);
     });
   });
 });

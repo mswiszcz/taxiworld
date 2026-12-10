@@ -158,6 +158,15 @@ export const LONDON_OVERLAY: CityOverlay = {
         [961.6, 249.3],
       ],
     },
+    {
+      name: "Duck Island Approach",
+      kind: "pedestrian",
+      width: 5,
+      line: [
+        [-427.0, -419.5],
+        [-431.5, -408.7],
+      ],
+    },
   ],
   passages: [
     { osmWay: 195406730, width: 6 },

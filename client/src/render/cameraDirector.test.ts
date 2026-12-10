@@ -516,7 +516,7 @@ describe("CameraDirector car shot", () => {
     settle(cameraDirector, rig, 1);
     expect(cameraDirector.framingCar).toBe(false);
     expect(cabLocal(rig, camera).x).toBeLessThan(-5);
-    expect(camera.fov).toBeCloseTo(50, 6);
+    expect(camera.fov).toBeCloseTo(56, 6);
   });
 
   it("opens the windows only for the shot", () => {

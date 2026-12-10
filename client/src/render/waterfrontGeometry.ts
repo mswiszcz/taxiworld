@@ -133,7 +133,7 @@ export function waterfrontGeometry(
     );
   });
 
-  const pavingColor = new Color(0xb9ab93);
+  const pavingColor = new Color(0xc6bfb2);
   return {
     banks: geometry(wall.positions, wall.indices, wall.colors, "slab"),
     bankPaving: geometry(

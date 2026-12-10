@@ -81,6 +81,7 @@ const PROP_HITS: Readonly<Record<string, HitKind>> = {
   cone: "cone",
   barrier: "barrier",
   bump_sign: "sign",
+  road_end_sign: "sign",
 };
 
 export function propHitKind(kind: string): HitKind {

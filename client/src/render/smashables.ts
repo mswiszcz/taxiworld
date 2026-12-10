@@ -12,10 +12,10 @@ import type { CityData, SmashableKind, SmashableProp } from "@taxiworld/shared";
 import { bumpSignParts } from "./cityGeometry.ts";
 import { bakeSingle } from "./modelBake.ts";
 
-type SmashablePaint = "atlas" | "pack" | "plain" | "sign";
+type SmashablePaint = "atlas" | "pack" | "plain" | "sign" | "roadEndSign";
 
 export const SMASHABLE_MODELS: Record<
-  Exclude<SmashableKind, "bump_sign">,
+  Exclude<SmashableKind, "bump_sign" | "road_end_sign">,
   { model: string; paint: SmashablePaint }
 > = {
   stall: { model: "stall", paint: "atlas" },
@@ -111,12 +111,15 @@ export class Smashables {
     models: ReadonlyMap<string, Object3D>,
     materials: Record<SmashablePaint, Material>,
   ): { geometry: BufferGeometry; material: Material }[] {
-    if (kind === "bump_sign") {
+    if (kind === "bump_sign" || kind === "road_end_sign") {
       const { body, faces } = bumpSignParts();
       this.geometries.push(body, faces);
       return [
         { geometry: body, material: materials.plain },
-        { geometry: faces, material: materials.sign },
+        {
+          geometry: faces,
+          material: kind === "road_end_sign" ? materials.roadEndSign : materials.sign,
+        },
       ];
     }
     const { model: name, paint } = SMASHABLE_MODELS[kind];

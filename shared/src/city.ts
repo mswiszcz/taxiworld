@@ -79,7 +79,8 @@ export interface RampProp {
   height: number;
 }
 
-export type SmashableKind = "stall" | "bin" | "bollard" | "cone" | "barrier" | "bump_sign";
+export type SmashableKind =
+  "stall" | "bin" | "bollard" | "cone" | "barrier" | "bump_sign" | "road_end_sign";
 
 export interface SmashableProp {
   kind: SmashableKind;

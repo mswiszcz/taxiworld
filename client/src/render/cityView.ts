@@ -109,6 +109,7 @@ import {
   parkRampWallTexture,
   plazaRampDeckTexture,
   plazaRampWallTexture,
+  roadEndSignTexture,
   speedBumpSignTexture,
   speedBumpTexture,
 } from "./textures.ts";
@@ -967,6 +968,7 @@ export class CityView {
     const atlased = atlasMaterial(propAtlas);
     const packed = atlasMaterial(packAtlas);
     const signTexture = speedBumpSignTexture();
+    const roadEndSignTex = roadEndSignTexture();
     const plain = new MeshStandardMaterial({
       color: "#2E333E",
       roughness: 0.68,
@@ -977,7 +979,21 @@ export class CityView {
       roughness: 0.45,
       side: DoubleSide,
     });
-    this.owned.push(painted, atlased, packed, plain, sign, signTexture);
+    const roadEndSign = new MeshStandardMaterial({
+      map: roadEndSignTex,
+      roughness: 0.45,
+      side: DoubleSide,
+    });
+    this.owned.push(
+      painted,
+      atlased,
+      packed,
+      plain,
+      sign,
+      roadEndSign,
+      signTexture,
+      roadEndSignTex,
+    );
     this.smashables = new Smashables(
       city.props,
       {
@@ -985,7 +1001,7 @@ export class CityView {
         groundHeight: (x, y) => this.drawn.height(x, y),
       },
       models,
-      { atlas: atlased, pack: packed, plain, sign },
+      { atlas: atlased, pack: packed, plain, sign, roadEndSign },
       minorShadows,
     );
     this.propPositions = this.smashables.positions;

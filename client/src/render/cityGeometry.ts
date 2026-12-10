@@ -3731,6 +3731,10 @@ function buildBridges(
     );
   };
 
+  const wfScratch = { height: 0, gx: 0, gy: 0 };
+  const gradeAt: HeightAt = (x, y) =>
+    surface.waterfront?.sample(x, y, wfScratch) ? wfScratch.height : surface.surfaceHeight(x, y);
+
   const solids: BufferGeometry[] = [];
   for (const span of spans) {
     const westminster = span.roads.some((road) => road.name === "Westminster Bridge");
@@ -3807,7 +3811,7 @@ function buildBridges(
         right: lerp2(bank.right, tip.right, fMax),
       };
       const ground = Math.min(
-        ...[bank, effTip].flatMap((s) => [s.left, s.right].map((p) => surface.surfaceHeight(...p))),
+        ...[bank, effTip].flatMap((s) => [s.left, s.right].map((p) => gradeAt(...p))),
       );
       const [ax, ay] = direction(bank.left, bank.right);
       const bankKerbs: [Vec2, Vec2] = [
@@ -3902,14 +3906,14 @@ function buildBridges(
           kerbs: [lerp2(startKerbs[0], tipKerbs[0], f), lerp2(startKerbs[1], tipKerbs[1], f)],
           top: level(bank) + DECK_LIFT,
           bottom: ground - 1,
-          ground: surface.surfaceHeight,
+          ground: gradeAt,
           blendToGround: f,
         });
       }
-      abutSlabs.push(deckSlab(sections, surfaceColor, false, false, false));
+      abutSlabs.push(deckSlab(sections, surfaceColor, false, false, false, !drivable));
     }
     solids.push(
-      deckSlab(stationSlices, surfaceColor, true, !hasStartAbut, !hasEndAbut),
+      deckSlab(stationSlices, surfaceColor, true, !hasStartAbut, !hasEndAbut, !drivable),
       ...abutSlabs,
     );
     const builtPiers: BridgeStation[] = [];
@@ -4087,21 +4091,24 @@ function deckSlab(
   withCornice: boolean,
   capStart = true,
   capEnd = true,
+  isPedestrian = false,
 ): BufferGeometry {
   const builder = new BridgeMeshBuilder();
   const roadColor = new Color(surfaceColor);
-  const gutterColor = roadColor.clone().multiplyScalar(GUTTER_AO);
+  const gutterColor = isPedestrian ? roadColor : roadColor.clone().multiplyScalar(GUTTER_AO);
   const footColor = new Color(FOOTWAY);
   const kerbColor = new Color(BRIDGE_KERB);
   const fasciaColor = new Color(FASCIA);
   const corniceColor = new Color(CORNICE_COLOR);
+  const deckSurface: Surface = isPedestrian ? "plaza" : "asphalt";
+  const footSurface: Surface = isPedestrian ? "plaza" : "slab";
   const at = (p: Vec2, h: number): Vector3 => new Vector3(p[0], h, -p[1]);
   const widest = Math.max(
     ...sections.map(({ left, right }) => Math.hypot(right[0] - left[0], right[1] - left[1])),
   );
   const lanes = Math.max(1, Math.ceil((widest - 2 * BRIDGE.footway) / ROAD_SPAN));
   const laneColors = Array.from({ length: lanes + 1 }, (_, k) =>
-    k === 0 || k === lanes ? gutterColor : roadColor,
+    isPedestrian || (k !== 0 && k !== lanes) ? roadColor : gutterColor,
   );
 
   const kerbsOf = (s: Slice): [Vec2, Vec2] => {
@@ -4118,17 +4125,20 @@ function deckSlab(
       il[1] + ((ir[1] - il[1]) * k) / lanes,
     ]);
   const FOOT_CLEAR = 0.008;
+  const PED_CLEAR = ROAD_LIFT.pedestrian + 0.008;
   const lastSlice = sections.at(-1)!;
   const tipTargets = (() => {
     if (lastSlice.blendToGround === undefined || !lastSlice.ground) return undefined;
     const g = lastSlice.ground;
     const [tIl, tIr] = kerbsOf(lastSlice);
+    const roadEnd = (p: Vec2): number => g(...p) + (isPedestrian ? PED_CLEAR : -ROAD_SINK);
+    const footEnd = (p: Vec2): number => g(...p) + (isPedestrian ? PED_CLEAR : FOOT_CLEAR);
     return {
-      lanes: lanesOf(tIl, tIr).map((p) => g(...p) - ROAD_SINK),
-      left: g(...lastSlice.left) + FOOT_CLEAR,
-      il: g(...tIl) + FOOT_CLEAR,
-      ir: g(...tIr) + FOOT_CLEAR,
-      right: g(...lastSlice.right) + FOOT_CLEAR,
+      lanes: lanesOf(tIl, tIr).map(roadEnd),
+      left: footEnd(lastSlice.left),
+      il: footEnd(tIl),
+      ir: footEnd(tIr),
+      right: footEnd(lastSlice.right),
     };
   })();
 
@@ -4145,13 +4155,16 @@ function deckSlab(
         ? (p: Vec2, j: number): number =>
             Math.max(
               slice.top * (1 - b) + tipTargets.lanes[j]! * b,
-              ground(...p) - ROAD_SINK + (1 - b) * 0.005,
+              ground(...p) + (isPedestrian ? PED_CLEAR : -ROAD_SINK + (1 - b) * 0.005),
             )
         : (p: Vec2, _j: number): number => Math.max(slice.top, buried(p));
     const foot =
       ground && b !== undefined && tipTargets
         ? (p: Vec2, endTarget: number): number =>
-            Math.max((slice.top + KERB_RISE) * (1 - b) + endTarget * b, ground(...p) + FOOT_CLEAR)
+            Math.max(
+              (slice.top + KERB_RISE) * (1 - b) + endTarget * b,
+              ground(...p) + (isPedestrian ? PED_CLEAR : FOOT_CLEAR),
+            )
         : (p: Vec2, _endTarget: number): number => Math.max(slice.top + KERB_RISE, buried(p));
     const lane = lanesOf(il, ir);
     return {
@@ -4189,7 +4202,7 @@ function deckSlab(
         ],
         builder.upDir,
         roadColor,
-        "asphalt",
+        deckSurface,
         [laneColors[j - 1]!, laneColors[j]!, laneColors[j]!, laneColors[j - 1]!],
       );
     }
@@ -4202,21 +4215,23 @@ function deckSlab(
     );
 
     const footColAt = (b: number | undefined): Color =>
-      b === undefined ? footColor : footColor.clone().lerp(PAVEMENT_BLEND, b);
+      b === undefined
+        ? footColor
+        : footColor.clone().lerp(isPedestrian ? roadColor : PAVEMENT_BLEND, b);
     const pFootCol = footColAt(p.blend);
     const qFootCol = footColAt(q.blend);
     builder.quad(
       [at(p.left, p.footLeft), at(p.il, p.footIl), at(q.il, q.footIl), at(q.left, q.footLeft)],
       builder.upDir,
       footColor,
-      "slab",
+      footSurface,
       [pFootCol, pFootCol, qFootCol, qFootCol],
     );
     builder.quad(
       [at(p.ir, p.footIr), at(p.right, p.footRight), at(q.right, q.footRight), at(q.ir, q.footIr)],
       builder.upDir,
       footColor,
-      "slab",
+      footSurface,
       [pFootCol, pFootCol, qFootCol, qFootCol],
     );
 

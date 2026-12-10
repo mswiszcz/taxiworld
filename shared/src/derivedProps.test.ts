@@ -164,4 +164,39 @@ describe("applyCityEvents", () => {
       "cone",
     ]);
   });
+
+  it("places dense cones and facing ROAD ENDS signs before a cantilevered bridge entrance, clear of cross streets", () => {
+    const bridge: CityData["roads"][number] = {
+      kind: "pedestrian",
+      width: 5,
+      bridge: true,
+      cantilever: "end",
+      points: [
+        [0, 0],
+        [40, 0],
+      ],
+    };
+    const embankmentRoad: CityData["roads"][number] = {
+      kind: "major",
+      width: 12,
+      bridge: false,
+      points: [
+        [-13, -50],
+        [-13, 50],
+      ],
+    };
+    const props = derivedSmashableProps(city([], [], [bridge, embankmentRoad]));
+    const cones = props.filter((p) => p.kind === "cone");
+    const signs = props.filter((p) => p.kind === "road_end_sign");
+    expect(cones).toHaveLength(11);
+    expect(signs).toHaveLength(2);
+    for (const sign of signs) {
+      expect(sign.heading).toBeCloseTo(Math.PI, 4);
+      expect(sign.position[0]).toBeGreaterThan(-6.2);
+    }
+    for (const cone of cones) {
+      expect(cone.position[0]).toBeLessThan(0);
+      expect(cone.position[0]).toBeGreaterThan(-6.2);
+    }
+  });
 });

@@ -393,6 +393,24 @@ export const SMASHABLE_BREAKS: Record<SmashableKind, SmashableRecipe> = {
       { color: RED, share: 0.25, from: 0.75, to: 1, size: 0.3, dims: SHARD, shape: "shard" },
     ],
   },
+  road_end_sign: {
+    count: 12,
+    height: 3,
+    sound: "metal",
+    parts: [
+      { color: IRON, share: 0.4, from: 0, to: 1, size: 0.3, dims: BAR, shape: "bar" },
+      {
+        color: AUTUMN_LIGHT,
+        share: 0.35,
+        from: 0.55,
+        to: 1,
+        size: 0.35,
+        dims: SHARD,
+        shape: "shard",
+      },
+      { color: RED, share: 0.25, from: 0.75, to: 1, size: 0.3, dims: SHARD, shape: "shard" },
+    ],
+  },
 };
 
 export const MIN_CHUNKS = 4;

@@ -2993,5 +2993,21 @@ describe("cantilevered bridges and deck-mounted ramps", () => {
     const expectedLipY = world.deckHeight(39, 0) - 0.03 + 5;
     expect(maxRampY).toBeGreaterThan(expectedLipY);
     expect(maxRampY).toBeLessThan(expectedLipY + 0.2);
+
+    const surfaceAttr = built.bridges!.getAttribute("surface");
+    let hasAsphalt = false;
+    let hasPlaza = false;
+    for (let i = 0; i < surfaceAttr.count; i++) {
+      if (surfaceAttr.getX(i) > 0) hasAsphalt = true;
+      if (surfaceAttr.getZ(i) > 0) hasPlaza = true;
+    }
+    expect(hasAsphalt).toBe(false);
+    expect(hasPlaza).toBe(true);
+
+    const tipVerts = bridgeVerts.filter(([x, , z]) => x <= -4.9 && Math.abs(z) <= 2.6);
+    expect(tipVerts.length).toBeGreaterThan(0);
+    for (const [x, y, z] of tipVerts) {
+      expect(y).toBeGreaterThanOrEqual(surface.surfaceHeight(x, -z) + 0.04 - 1e-4);
+    }
   });
 });

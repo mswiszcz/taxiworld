@@ -242,6 +242,7 @@ export const SMASHABLE_RADIUS: Record<SmashableKind, number> = {
   cone: 0.35,
   barrier: 1,
   bump_sign: 0.25,
+  road_end_sign: 0.25,
 };
 
 export const IDLE_INPUT: DriveInput = {
@@ -1117,9 +1118,9 @@ export class CollisionWorld {
       );
       return;
     }
-    // Cones and bump signs stand at junction mouths by construction, so the
+    // Cones and warning signs stand at approaches/junction mouths by construction, so the
     // junction keepout that hides scattered props must not hide them.
-    if (prop.kind !== "cone" && prop.kind !== "bump_sign") {
+    if (prop.kind !== "cone" && prop.kind !== "bump_sign" && prop.kind !== "road_end_sign") {
       for (const [kx, ky, kr] of this.junctionKeepouts.at(x, y)) {
         if (Math.hypot(x - kx, y - ky) < kr) return;
       }
@@ -1822,6 +1823,42 @@ function findBridgeApproach(
   };
 }
 
+function abutmentClearance(
+  bank: Pick<BridgeStation, "left" | "right">,
+  dir: Vec2,
+  maxLen: number,
+  underRoads: readonly Road[],
+): number {
+  if (underRoads.length === 0) return maxLen;
+  const mid: Vec2 = [(bank.left[0] + bank.right[0]) / 2, (bank.left[1] + bank.right[1]) / 2];
+  const probes: Vec2[] = [bank.left, mid, bank.right];
+  for (let d = 1; d <= maxLen; d += 0.5) {
+    for (const p of probes) {
+      const px = p[0] + dir[0] * d;
+      const py = p[1] + dir[1] * d;
+      for (const road of underRoads) {
+        const reach = road.width / 2 + 0.6;
+        for (let i = 1; i < road.points.length; i++) {
+          const a = road.points[i - 1]!;
+          const b = road.points[i]!;
+          const dx = b[0] - a[0];
+          const dy = b[1] - a[1];
+          const segLen = Math.hypot(dx, dy);
+          if (segLen < 1e-6) continue;
+          const dot = (dx / segLen) * dir[0] + (dy / segLen) * dir[1];
+          if (Math.abs(dot) >= 0.85) continue;
+          if (
+            distanceToSegment(px, py, { ax: a[0], ay: a[1], bx: b[0], by: b[1] }).distance < reach
+          ) {
+            return Math.max(2, d - 0.5);
+          }
+        }
+      }
+    }
+  }
+  return maxLen;
+}
+
 function spanOf(
   group: readonly Road[],
   heightAt: HeightAt,
@@ -1976,6 +2013,7 @@ function spanOf(
     { side: -1, bank: stations[0]! },
     { side: 1, bank: stations.at(-1)! },
   ];
+  const isPedestrian = group.every((road) => road.kind === "pedestrian");
   const abutments = ends
     .filter(({ side }) => side !== cantileverSide && outer.some(({ end }) => sideOf(end) === side))
     .map(({ side, bank: { left, right, height } }): [BridgeStation, BridgeStation] => {
@@ -2006,12 +2044,20 @@ function spanOf(
           { left: tipLeft, right: tipRight, height: lowestAcross(tipLeft, tipRight, heightAt) },
         ];
       }
+      let abutLen = abutmentClearance(
+        { left, right },
+        [ux * side, uy * side],
+        BRIDGE.abutment,
+        underRoads,
+      );
+      if (cantileverSide !== 0) abutLen = Math.min(abutLen, 5);
+      const flare = isPedestrian ? 0 : BRIDGE.flare;
       const reach = (p: Vec2, splay: number): Vec2 => [
-        p[0] + ux * side * BRIDGE.abutment + ox * splay,
-        p[1] + uy * side * BRIDGE.abutment + oy * splay,
+        p[0] + ux * side * abutLen + ox * splay,
+        p[1] + uy * side * abutLen + oy * splay,
       ];
-      const tipLeft = reach(left, BRIDGE.flare);
-      const tipRight = reach(right, -BRIDGE.flare);
+      const tipLeft = reach(left, flare);
+      const tipRight = reach(right, -flare);
       return [
         { left, right, height },
         { left: tipLeft, right: tipRight, height: lowestAcross(tipLeft, tipRight, heightAt) },

@@ -270,6 +270,75 @@ export function speedBumpSignTexture(): Texture {
   return texture;
 }
 
+/** UK warning triangle and bright-yellow ROAD ENDS plate matching the speedBumpSign UV atlas. */
+export function roadEndSignTexture(): Texture {
+  const [element, context] = canvas(256, 384);
+  context.fillStyle = "#FFFFFF";
+  context.fillRect(0, 0, 256, 384);
+
+  // Upper region (y = 0..240 -> UV v = 0.375..1.0): UK red warning triangle
+  context.lineJoin = "round";
+  context.beginPath();
+  context.moveTo(128, 22);
+  context.lineTo(234, 214);
+  context.lineTo(22, 214);
+  context.closePath();
+  context.fillStyle = "#FFFFFF";
+  context.fill();
+  context.strokeStyle = "#D81E1E";
+  context.lineWidth = 22;
+  context.stroke();
+
+  // Pictogram: broken quay/road slab on the right + tipping car + water waves below
+  context.fillStyle = "#1B1B1F";
+  context.fillRect(62, 162, 74, 24);
+  context.beginPath();
+  context.moveTo(136, 162);
+  context.lineTo(148, 174);
+  context.lineTo(132, 186);
+  context.closePath();
+  context.fill();
+
+  context.save();
+  context.translate(142, 145);
+  context.rotate(0.45);
+  context.fillStyle = "#1B1B1F";
+  context.fillRect(-16, -9, 32, 14);
+  context.fillRect(-9, -17, 18, 9);
+  context.beginPath();
+  context.arc(-10, 6, 4.5, 0, Math.PI * 2);
+  context.arc(10, 6, 4.5, 0, Math.PI * 2);
+  context.fill();
+  context.restore();
+
+  context.strokeStyle = "#1E88E5";
+  context.lineWidth = 6;
+  context.beginPath();
+  context.moveTo(124, 196);
+  context.quadraticCurveTo(140, 188, 156, 196);
+  context.quadraticCurveTo(172, 204, 188, 196);
+  context.stroke();
+
+  // Lower region (y = 256..384 -> UV v = 0.0..0.333): yellow "ROAD ENDS" warning plate
+  context.fillStyle = "#FFD23F";
+  context.fillRect(0, 256, 256, 128);
+  context.strokeStyle = "#1B1B1F";
+  context.lineWidth = 10;
+  context.strokeRect(10, 266, 236, 108);
+  context.fillStyle = "#1B1B1F";
+  context.font = "900 40px system-ui, sans-serif";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.fillText("ROAD", 128, 300);
+  context.fillText("ENDS", 128, 344);
+
+  const texture = new CanvasTexture(element);
+  texture.wrapS = ClampToEdgeWrapping;
+  texture.wrapT = ClampToEdgeWrapping;
+  texture.colorSpace = SRGBColorSpace;
+  return texture;
+}
+
 export function parcelTexture(): Texture {
   const [element, context] = canvas(128, 128);
   context.fillStyle = "#d7263d";

@@ -102,8 +102,96 @@ function bumpSignProps(city: CityData, ramp: RampProp): SmashableProp[] {
   return signs;
 }
 
+function segmentDistance(px: number, py: number, a: Vec2, b: Vec2): number {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const lenSq = dx * dx + dy * dy;
+  const t =
+    lenSq === 0 ? 0 : Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / lenSq));
+  return Math.hypot(px - (a[0] + t * dx), py - (a[1] + t * dy));
+}
+
+function approachClearLength(
+  city: CityData,
+  entry: Vec2,
+  out: Vec2,
+  left: Vec2,
+  halfProbe: number,
+  maxReach = 9,
+): number {
+  const drivables = city.roads.filter((road) => !road.bridge && road.kind !== "pedestrian");
+  if (drivables.length === 0) return maxReach;
+  for (let d = 1; d <= maxReach; d += 0.5) {
+    for (const s of [-halfProbe, 0, halfProbe]) {
+      const px = entry[0] + out[0] * d + left[0] * s;
+      const py = entry[1] + out[1] * d + left[1] * s;
+      for (const road of drivables) {
+        const limit = road.width / 2 + 0.8;
+        for (let i = 1; i < road.points.length; i++) {
+          if (segmentDistance(px, py, road.points[i - 1]!, road.points[i]!) < limit) {
+            return Math.max(4, d - 0.5);
+          }
+        }
+      }
+    }
+  }
+  return maxReach;
+}
+
+/** Place dense warning cones and ROAD ENDS signs in front of cantilevered jump-bridge entrances. */
+function cantileverWarningProps(city: CityData): SmashableProp[] {
+  const props: SmashableProp[] = [];
+  for (const road of city.roads) {
+    if (!road.bridge || !road.cantilever || road.points.length < 2) continue;
+    const entry = road.cantilever === "end" ? road.points[0]! : road.points.at(-1)!;
+    const inner = road.cantilever === "end" ? road.points[1]! : road.points.at(-2)!;
+    const edx = entry[0] - inner[0];
+    const edy = entry[1] - inner[1];
+    const len = Math.hypot(edx, edy);
+    if (len < 1e-6) continue;
+    const ox = edx / len;
+    const oy = edy / len;
+    const lx = -oy;
+    const ly = ox;
+    const faceHeading = Math.atan2(oy, ox);
+    const halfW = road.width / 2;
+    const maxOut = approachClearLength(city, entry, [ox, oy], [lx, ly], halfW + 1.35);
+    const pt = (dOut: number, side: number): Vec2 => [
+      entry[0] + ox * dOut + lx * side,
+      entry[1] + oy * dOut + ly * side,
+    ];
+    const dFront = Math.min(maxOut - 1.2, 6.2);
+    for (let k = 0; k < 5; k++) {
+      const u = (k / 4) * 2 - 1;
+      const stagger = k % 2 === 0 ? 0 : -0.22;
+      const pos = pt(dFront + stagger, u * (halfW + 0.7));
+      if (!insideBuilding(city, pos)) {
+        props.push({ kind: "cone", position: roundPoint(pos), heading: faceHeading });
+      }
+    }
+    for (const dOut of [dFront * 0.68, dFront * 0.36, 1.0]) {
+      for (const sSign of [-1, 1] as const) {
+        const pos = pt(dOut, sSign * (halfW + 0.55));
+        if (!insideBuilding(city, pos)) {
+          props.push({ kind: "cone", position: roundPoint(pos), heading: faceHeading });
+        }
+      }
+    }
+    const dSign = Math.min(maxOut - 0.5, dFront + 0.8);
+    for (const sSign of [-1, 1] as const) {
+      let pos = pt(dSign, sSign * (halfW + 1.35));
+      if (insideBuilding(city, pos)) {
+        pos = pt(dSign, sSign * (halfW + 0.75));
+        if (insideBuilding(city, pos)) continue;
+      }
+      props.push({ kind: "road_end_sign", position: roundPoint(pos), heading: faceHeading });
+    }
+  }
+  return props;
+}
+
 export function derivedSmashableProps(city: CityData): SmashableProp[] {
-  const derived: SmashableProp[] = [];
+  const derived: SmashableProp[] = [...cantileverWarningProps(city)];
   for (const prop of city.props) {
     if (isBlockade(prop)) derived.push(...blockadeConeProps(prop));
     else if (prop.kind === "ramp" && prop.style === "bump") {

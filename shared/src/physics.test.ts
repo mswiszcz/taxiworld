@@ -2268,4 +2268,50 @@ describe("cantilevered bridges and deck-mounted ramps", () => {
     expect(runCrossing(1, 60).splashed).toBe(true);
     expect(runCrossing(-1, 60).splashed).toBe(true);
   });
+
+  it("caps cantilevered pedestrian abutments at 5 m, removes flare, and stops clear of crossing streets", () => {
+    const bridge: Road = {
+      kind: "pedestrian",
+      width: 5,
+      bridge: true,
+      parapets: false,
+      cantilever: "end",
+      points: [
+        [0, 0],
+        [40, 0],
+      ],
+    };
+    const crossStreet: Road = {
+      kind: "major",
+      width: 10,
+      bridge: false,
+      points: [
+        [-11, -40],
+        [-11, 40],
+      ],
+    };
+    const spans = bridgeSpans([bridge], () => 10, [crossStreet]);
+    expect(spans).toHaveLength(1);
+    const [bank, tip] = spans[0]!.abutments[0]!;
+    const bankX = (bank.left[0] + bank.right[0]) / 2;
+    const tipX = (tip.left[0] + tip.right[0]) / 2;
+    expect(bankX - tipX).toBeLessThanOrEqual(5.01);
+    const bankWidth = Math.hypot(bank.right[0] - bank.left[0], bank.right[1] - bank.left[1]);
+    const tipWidth = Math.hypot(tip.right[0] - tip.left[0], tip.right[1] - tip.left[1]);
+    expect(tipWidth).toBeCloseTo(bankWidth, 5);
+
+    const tightStreet: Road = {
+      kind: "major",
+      width: 10,
+      bridge: false,
+      points: [
+        [-8, -40],
+        [-8, 40],
+      ],
+    };
+    const tightSpans = bridgeSpans([bridge], () => 10, [tightStreet]);
+    const tightTipX =
+      (tightSpans[0]!.abutments[0]![1].left[0] + tightSpans[0]!.abutments[0]![1].right[0]) / 2;
+    expect(tightTipX).toBeGreaterThan(-3);
+  });
 });
