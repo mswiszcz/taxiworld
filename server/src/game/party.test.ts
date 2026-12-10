@@ -944,6 +944,79 @@ describe("Party backToRoom", () => {
   });
 });
 
+describe("Party playAgain", () => {
+  it("starts a fresh rematch directly from results and prunes disconnected guests", async () => {
+    const { party, host, guest, world } = await startedParty(1);
+    const left = seat(party, "left");
+    party.disconnect("left", left.inbox);
+    await settle(RECONNECT_GRACE_SECONDS * 1000);
+    world.end("clock", { host: 40, guest: 25, left: 10 });
+
+    host.inbox.clear();
+    guest.inbox.clear();
+    party.handle("host", { t: "playAgain" });
+    await settle();
+
+    expect(errorsOf(host.inbox)).toEqual([]);
+    expect(worlds).toHaveLength(2);
+    const state = host.inbox.last("partyState")!;
+    expect(state.phase).toBe("countdown");
+    expect(state.members.map((m) => m.id)).toEqual(["host", "guest"]);
+    expect(state.members.every((m) => m.total === 0)).toBe(true);
+    expect(guest.inbox.last("roundStart")).toMatchObject({ round: 0 });
+  });
+
+  it("allows host rematch from the room phase too", async () => {
+    const { party, host } = await hostParty();
+    seat(party, "guest");
+    party.handle("host", { t: "playAgain" });
+    await settle();
+
+    expect(errorsOf(host.inbox)).toEqual([]);
+    expect(worlds).toHaveLength(1);
+    expect(host.inbox.last("partyState")!.phase).toBe("countdown");
+  });
+
+  it("rejects non-host rematch requests", async () => {
+    const { party, guest, world } = await startedParty(1);
+    world.end("clock", { host: 10, guest: 20 });
+    party.handle("guest", { t: "playAgain" });
+    expect(errorsOf(guest.inbox)).toEqual(["onlyHost"]);
+    expect(worlds).toHaveLength(1);
+  });
+
+  it("requires at least two connected players", async () => {
+    const { party, host, guest, world } = await startedParty(1);
+    world.end("clock", { host: 10, guest: 20 });
+    party.disconnect("guest", guest.inbox);
+    party.handle("host", { t: "playAgain" });
+    expect(errorsOf(host.inbox)).toEqual(["needPlayers"]);
+    expect(worlds).toHaveLength(1);
+  });
+
+  it("rejects rematch while a round is already running", async () => {
+    const { party, host } = await startedParty(1);
+    party.handle("host", { t: "playAgain" });
+    expect(errorsOf(host.inbox)).toEqual(["alreadyStarted"]);
+    expect(worlds).toHaveLength(1);
+  });
+});
+
+describe("Default party settings", () => {
+  it("defaults to 1 round with a 3-minute shared clock", async () => {
+    const { party, host } = await hostParty();
+    seat(party, "guest");
+    party.handle("host", { t: "startParty" });
+    await settle();
+    expect(worlds[0]!.options.party).toMatchObject({
+      roundSeconds: 180,
+      hardCapSeconds: 180 + PARTY.overtimeSeconds,
+      sharedClock: true,
+    });
+    expect(host.inbox.last("roundStart")).toMatchObject({ roundSeconds: 180 });
+  });
+});
+
 describe("Party host handover", () => {
   const graceMs = RECONNECT_GRACE_SECONDS * 1000;
 

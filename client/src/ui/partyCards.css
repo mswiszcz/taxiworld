@@ -115,7 +115,30 @@
   margin: 0;
 }
 
-.party-card-back {
+.party-card-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.party-card-again {
+  width: 100%;
+}
+
+.party-card-hint {
+  font-size: 14px;
+  margin: 0;
+}
+
+.party-card-secondary-actions {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.party-card-back,
+.party-card-leave {
   width: 100%;
 }
 

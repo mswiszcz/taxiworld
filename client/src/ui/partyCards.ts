@@ -5,6 +5,7 @@ import type {
   RoundEndMessage,
 } from "@taxiworld/shared";
 import { formatMoney } from "../game/format.ts";
+import type { PartyResultsContext } from "../game/partyFlow.ts";
 import {
   once,
   placesByMoney,
@@ -25,6 +26,16 @@ export interface CardView {
 
 export interface WaitingView extends CardView {
   update(members: PartyMemberView[]): void;
+}
+
+export interface PartyResultsActions {
+  playAgain(): void;
+  backToRoom(): void;
+  leave(): void;
+}
+
+export interface ResultsCardView extends CardView {
+  update(context: PartyResultsContext, notice?: string): void;
 }
 
 const COUNTDOWN_REFRESH_MS = 250;
@@ -144,22 +155,22 @@ export function renderInterlude(
 export function renderPartyResults(
   results: PartyResultsMessage,
   selfId: string,
-  actions: { backToRoom(): void },
-  notice?: string,
-): CardView {
-  const back = el("button", { type: "button", class: "btn party-card-back" }, "Back to room");
+  initialContext: PartyResultsContext,
+  actions: PartyResultsActions,
+  initialNotice?: string,
+): ResultsCardView {
   const backToRoom = once(actions.backToRoom);
-  back.addEventListener("click", () => {
-    back.disabled = true;
-    backToRoom();
-  });
-  queueMicrotask(() => back.focus());
+  const leave = once(actions.leave);
+  let context = initialContext;
+  let currentNotice = initialNotice;
+  let starting = false;
+
+  const controls = el("div", { class: "party-card-controls" });
   const others = rest(results.standings);
   const winner = soleWinner(results.standings);
   const element = cardRoot(
     "party-card-results",
     title("Final standings"),
-    notice !== undefined && el("p", { class: "party-card-notice", role: "status" }, notice),
     el(
       "ul",
       { class: "party-card-podium" },
@@ -167,7 +178,82 @@ export function renderPartyResults(
     ),
     others.length > 0 &&
       el("ul", { class: "party-card-list" }, ...others.map((entry) => standingRow(entry, selfId))),
-    back,
+    controls,
   );
-  return { element, dispose: () => {} };
+
+  function renderControls(initialFocus = false): void {
+    const playAgainBtn = context.isHost
+      ? el(
+          "button",
+          {
+            type: "button",
+            class: "btn btn-primary party-card-again",
+            disabled: !context.canPlayAgain || starting,
+          },
+          starting ? "Starting…" : "Play Again",
+        )
+      : undefined;
+
+    if (playAgainBtn) {
+      playAgainBtn.addEventListener("click", () => {
+        if (starting || !context.canPlayAgain) return;
+        starting = true;
+        playAgainBtn.disabled = true;
+        setText(playAgainBtn, "Starting…");
+        actions.playAgain();
+      });
+    }
+
+    const back = el("button", { type: "button", class: "btn party-card-back" }, "Back to lobby");
+    back.addEventListener("click", () => {
+      back.disabled = true;
+      backToRoom();
+    });
+
+    const leaveBtn = el("button", { type: "button", class: "btn party-card-leave" }, "Leave");
+    leaveBtn.addEventListener("click", () => {
+      leaveBtn.disabled = true;
+      leave();
+    });
+
+    const nodes: Node[] = [];
+    if (currentNotice !== undefined) {
+      nodes.push(el("p", { class: "party-card-notice", role: "status" }, currentNotice));
+    }
+    if (playAgainBtn) nodes.push(playAgainBtn);
+    if (context.isHost && !context.canPlayAgain) {
+      nodes.push(
+        el("p", { class: "muted party-card-hint" }, "Need at least 2 players to play again."),
+      );
+    }
+    if (!context.isHost) {
+      nodes.push(
+        el(
+          "p",
+          { class: "muted party-card-hint" },
+          `Waiting for ${context.hostName} to play again…`,
+        ),
+      );
+    }
+    nodes.push(el("div", { class: "party-card-secondary-actions" }, back, leaveBtn));
+    controls.replaceChildren(...nodes);
+
+    if (initialFocus) {
+      const target = playAgainBtn && !playAgainBtn.disabled ? playAgainBtn : back;
+      queueMicrotask(() => target.focus());
+    }
+  }
+
+  renderControls(true);
+
+  return {
+    element,
+    update(nextContext, nextNotice) {
+      context = nextContext;
+      currentNotice = nextNotice;
+      if (nextNotice !== undefined || !nextContext.canPlayAgain) starting = false;
+      renderControls(false);
+    },
+    dispose: () => {},
+  };
 }

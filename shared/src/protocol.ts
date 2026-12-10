@@ -144,6 +144,7 @@ export const partyMessageSchema = z.discriminatedUnion("t", [
   z.object({ t: z.literal("startParty") }),
   z.object({ t: z.literal("kick"), id: z.string().min(1).max(200) }),
   z.object({ t: z.literal("backToRoom") }),
+  z.object({ t: z.literal("playAgain") }),
 ]);
 export type PartyClientMessage = z.infer<typeof partyMessageSchema>;
 

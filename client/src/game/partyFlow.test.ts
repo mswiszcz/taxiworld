@@ -328,14 +328,55 @@ describe("PartyFlow", () => {
 
     it("shows notice when rounds were cut short", () => {
       const flow = new PartyFlow("me");
-      playing(flow);
+      flow.receive(
+        state({
+          phase: "countdown",
+          round: 0,
+          map: "london-soho",
+          settings: { ...DEFAULT_PARTY_SETTINGS, rounds: 3, maps: ["random", "random", "random"] },
+        }),
+        0,
+      );
+      flow.receive(roundStart(0, "london-soho"), 0);
       flow.receive(roundEnd, 0);
-      flow.receive(state({ phase: "results", round: 0, map: "london-soho" }), 0);
+      flow.receive(
+        state({
+          phase: "results",
+          round: 0,
+          map: "london-soho",
+          settings: { ...DEFAULT_PARTY_SETTINGS, rounds: 3, maps: ["random", "random", "random"] },
+        }),
+        0,
+      );
       flow.receive(cutShortResults, 0);
       expect(flow.screen()).toEqual({
         kind: "results",
         results: cutShortResults,
         notice: PARTY_NOTICES.endedEarly,
+      });
+    });
+
+    it("reports host and rematch availability in resultsContext", () => {
+      const hostFlow = new PartyFlow("me");
+      finished(hostFlow);
+      expect(hostFlow.resultsContext()).toEqual({
+        isHost: true,
+        canPlayAgain: true,
+        hostName: "me",
+      });
+
+      const guestFlow = new PartyFlow("ann");
+      finished(guestFlow);
+      expect(guestFlow.resultsContext()).toEqual({
+        isHost: false,
+        canPlayAgain: true,
+        hostName: "me",
+      });
+
+      hostFlow.receive({ t: "partyError", code: "needPlayers", message: "need 2" }, 0);
+      expect(hostFlow.screen()).toMatchObject({
+        kind: "results",
+        notice: PARTY_ERRORS.needPlayers.message,
       });
     });
 

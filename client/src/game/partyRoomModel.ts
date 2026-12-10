@@ -29,6 +29,91 @@ export function canStart(state: PartyStateMessage): boolean {
   return state.members.filter((member) => member.connected).length >= PARTY.minHumans;
 }
 
+export type PartyPresetId = "quick" | "cup" | "chaos";
+
+export interface PartyPreset {
+  id: PartyPresetId;
+  label: string;
+  detail: string;
+  rounds: number;
+  maps: readonly PartyMapChoice[];
+  bots: PartyBotLevel;
+  sharedClock: SharedClockSeconds;
+}
+
+export const PARTY_PRESETS: readonly PartyPreset[] = [
+  {
+    id: "quick",
+    label: "Quick Match",
+    detail: "1 × 3:00 · Random",
+    rounds: 1,
+    maps: [RANDOM_MAP],
+    bots: "few",
+    sharedClock: 180,
+  },
+  {
+    id: "cup",
+    label: "London Cup",
+    detail: "3 × 3:00 · Random",
+    rounds: 3,
+    maps: [RANDOM_MAP, RANDOM_MAP, RANDOM_MAP],
+    bots: "few",
+    sharedClock: 180,
+  },
+  {
+    id: "chaos",
+    label: "Full Chaos",
+    detail: "3 × 3:00 · All London",
+    rounds: 3,
+    maps: ["london", "london", "london"],
+    bots: "busy",
+    sharedClock: 180,
+  },
+];
+
+export function applyPartyPreset(settings: PartySettings, presetId: PartyPresetId): PartySettings {
+  const preset = PARTY_PRESETS.find((entry) => entry.id === presetId) ?? PARTY_PRESETS[0]!;
+  return {
+    ...settings,
+    rounds: preset.rounds,
+    maps: [...preset.maps],
+    bots: preset.bots,
+    sharedClock: preset.sharedClock,
+  };
+}
+
+export function activePartyPreset(settings: PartySettings): PartyPresetId | "custom" {
+  const found = PARTY_PRESETS.find(
+    (preset) =>
+      preset.rounds === settings.rounds &&
+      preset.bots === settings.bots &&
+      preset.sharedClock === settings.sharedClock &&
+      preset.maps.length === settings.maps.length &&
+      preset.maps.every((choice, index) => settings.maps[index] === choice),
+  );
+  return found ? found.id : "custom";
+}
+
+function summaryMap(maps: readonly PartyMapChoice[]): string {
+  const first = maps[0] ?? RANDOM_MAP;
+  if (!maps.every((choice) => choice === first)) return "Mixed maps";
+  return first === RANDOM_MAP ? "Random map" : PARTY_MAPS[first].name;
+}
+
+export function rulesSummary(settings: PartySettings): string {
+  const rounds = `${settings.rounds} ${settings.rounds === 1 ? "round" : "rounds"}`;
+  const clock =
+    settings.sharedClock === null
+      ? "Personal clocks"
+      : `${formatClock(settings.sharedClock)} shared`;
+  const bots =
+    settings.bots === "off" ? "No bots" : settings.bots === "few" ? "Few bots" : "Busy bots";
+  const parts = [rounds, clock, summaryMap(settings.maps), bots];
+  if (!settings.gps) parts.push("GPS off");
+  if (settings.locked) parts.push("Locked");
+  return parts.join(" · ");
+}
+
 export function withRounds(settings: PartySettings, rounds: number): PartySettings | null {
   const next = Math.min(PARTY.maxRounds, Math.max(PARTY.minRounds, rounds));
   if (next === settings.rounds) return null;

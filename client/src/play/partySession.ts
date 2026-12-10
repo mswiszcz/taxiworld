@@ -26,6 +26,7 @@ import {
   renderPartyResults,
   renderWaitingForOthers,
   type CardView,
+  type ResultsCardView,
   type WaitingView,
 } from "../ui/partyCards.ts";
 import { renderPartyRoom, type PartyRoomView } from "../ui/partyRoom.ts";
@@ -67,7 +68,8 @@ export interface PartySessionOptions {
 
 type Card =
   | { kind: "waiting"; key: object; view: WaitingView }
-  | { kind: "interlude" | "results"; key: object; view: CardView };
+  | { kind: "interlude"; key: object; view: CardView }
+  | { kind: "results"; key: object; view: ResultsCardView };
 
 export class PartySession {
   private readonly flow: PartyFlow;
@@ -79,6 +81,7 @@ export class PartySession {
   private adFor: PartyResultsMessage | undefined;
   private latestSettings: PartySettings | undefined;
   private adPending = false;
+  private playAgainPending = false;
   private closed = false;
   private link: string | null = null;
 
@@ -208,8 +211,18 @@ export class PartySession {
 
   private backToRoom(): void {
     if (this.closed) return;
+    this.playAgainPending = false;
     this.run(this.flow.backToRoom());
     this.render();
+  }
+
+  private playAgain(): void {
+    if (this.closed || this.playAgainPending) return;
+    this.playAgainPending = true;
+    midgameThen("partyRoom", () => {
+      this.playAgainPending = false;
+      if (!this.closed) this.send({ t: "playAgain" });
+    });
   }
 
   private send(message: PartyClientMessage): void {
@@ -248,6 +261,7 @@ export class PartySession {
       settings: (settings) => this.send({ t: "partySettings", settings }),
       start: () => this.send({ t: "startParty" }),
       kick: (id) => this.send({ t: "kick", id }),
+      copyCode: (code) => this.options.copy(code),
       copyLink: (link) => this.options.copy(link),
       leave: () => this.leave(),
       badge: this.options.badge,
@@ -285,7 +299,11 @@ export class PartySession {
       return;
     }
     if (screen.kind === "results") {
-      if (this.card?.kind === "results" && this.card.key === screen.results) return;
+      const context = this.flow.resultsContext();
+      if (this.card?.kind === "results" && this.card.key === screen.results) {
+        this.card.view.update(context, screen.notice);
+        return;
+      }
       if (this.adFor !== screen.results) return this.adBreak(screen.results);
       if (this.adPending) return;
       this.setCard({
@@ -294,7 +312,12 @@ export class PartySession {
         view: renderPartyResults(
           screen.results,
           selfId,
-          { backToRoom: () => this.backToRoom() },
+          context,
+          {
+            playAgain: () => this.playAgain(),
+            backToRoom: () => this.backToRoom(),
+            leave: () => this.leave(),
+          },
           screen.notice,
         ),
       });

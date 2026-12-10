@@ -10,6 +10,13 @@ import {
   type ServerMessage,
 } from "@taxiworld/shared";
 import type { MidgameMoment } from "./midgame.ts";
+import { canStart, isHost } from "./partyRoomModel.ts";
+
+export interface PartyResultsContext {
+  isHost: boolean;
+  canPlayAgain: boolean;
+  hostName: string;
+}
 
 export interface PartyRound {
   round: number;
@@ -85,16 +92,29 @@ export class PartyFlow {
           return [{ kind: "fatal", message: PARTY_ERRORS[message.code].message }];
         }
         this.notice = PARTY_ERRORS[message.code].message;
+        if (this.results) this.resultsNotice = PARTY_ERRORS[message.code].message;
         return [];
       default:
         return [];
     }
   }
 
+  resultsContext(): PartyResultsContext {
+    const state = this.state;
+    if (!state) return { isHost: false, canPlayAgain: false, hostName: "the host" };
+    const hostName = state.members.find((member) => member.id === state.hostId)?.name ?? "the host";
+    return {
+      isHost: isHost(state, this.selfId),
+      canPlayAgain: canStart(state),
+      hostName,
+    };
+  }
+
   backToRoom(): PartyEffect[] {
     const results = this.results;
     if (!results) return [];
     this.results = undefined;
+    this.resultsNotice = undefined;
     this.roundEnd = undefined;
     const effects: PartyEffect[] = [];
     const standing = results.standings.some((entry) => entry.id === this.selfId);
@@ -174,6 +194,7 @@ export class PartyFlow {
     this.mountedEnded = false;
     this.roundEnd = undefined;
     this.results = undefined;
+    this.resultsNotice = undefined;
     this.prefetched = undefined;
     return [...effects, { kind: "mount", round }];
   }

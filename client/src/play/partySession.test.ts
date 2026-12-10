@@ -110,7 +110,18 @@ function harness(link: Promise<string | null> = Promise.resolve("https://taxi.ex
   };
   const session = new PartySession(options);
   const receive = (message: ServerMessage) => handlers!.message(message);
-  return { session, handlers: handlers!, receive, sent, socket, callbacks, host, match, rounds };
+  return {
+    session,
+    handlers: handlers!,
+    receive,
+    sent,
+    socket,
+    callbacks,
+    host,
+    match,
+    rounds,
+    copy: options.copy,
+  };
 }
 
 function roomActions(): PartyRoomActions {
@@ -169,12 +180,14 @@ describe("PartySession", () => {
     expect(host.show).toHaveBeenLastCalledWith({ id: "room" });
   });
 
-  it("sends the host's room actions", () => {
-    const { receive, sent } = harness();
+  it("sends the host's room actions and copies the room code", async () => {
+    const { receive, sent, copy } = harness();
     receive(state());
     roomActions().start();
     roomActions().kick("ann");
+    await roomActions().copyCode("K7QX");
     expect(sent).toEqual([{ t: "startParty" }, { t: "kick", id: "ann" }]);
+    expect(copy).toHaveBeenCalledWith("K7QX");
   });
 
   describe("when a round starts", () => {
@@ -281,12 +294,37 @@ describe("PartySession", () => {
       receive(state());
       expect(host.overlay).toHaveBeenLastCalledWith({ id: "results" });
       expect(match.dispose).not.toHaveBeenCalled();
-      vi.mocked(renderPartyResults).mock.calls[0]![2].backToRoom();
+      vi.mocked(renderPartyResults).mock.calls[0]![3].backToRoom();
       expect(midgameThen).toHaveBeenCalledWith("partyRoom", expect.any(Function));
       expect(sent).toEqual([]);
       expect(match.dispose).toHaveBeenCalledTimes(1);
       expect(host.overlay).toHaveBeenLastCalledWith(undefined);
       expect(host.show).toHaveBeenLastCalledWith({ id: "room" });
+    });
+
+    it("runs a midgame ad and sends playAgain on Play Again", () => {
+      let finishRematchAd: (() => void) | undefined;
+      vi.mocked(midgameThen).mockImplementation((moment, show) => {
+        if (moment === "partyRoom") finishRematchAd = show;
+        else show();
+      });
+      const { receive, sent } = harness();
+      receive(state({ phase: "countdown", round: 0, map: "london-soho" }));
+      receive({
+        t: "roundStart",
+        round: 0,
+        map: "london-soho",
+        day: "2026-12-06",
+        startTick: 90,
+        roundSeconds: 90,
+      });
+      receive(state({ phase: "results", round: 0, map: "london-soho" }));
+      receive(results);
+      vi.mocked(renderPartyResults).mock.calls[0]![3].playAgain();
+      expect(midgameThen).toHaveBeenCalledWith("partyRoom", expect.any(Function));
+      expect(sent).toEqual([]);
+      finishRematchAd?.();
+      expect(sent).toEqual([{ t: "playAgain" }]);
     });
   });
 

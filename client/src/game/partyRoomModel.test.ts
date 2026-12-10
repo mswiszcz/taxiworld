@@ -12,11 +12,15 @@ import {
 import { describe, expect, it } from "vitest";
 import { formatMoney } from "./format.ts";
 import {
+  PARTY_PRESETS,
+  activePartyPreset,
+  applyPartyPreset,
   canStart,
   gameProgress,
   isHost,
   mapHint,
   memberRows,
+  rulesSummary,
   timerName,
   withBots,
   withGps,
@@ -264,5 +268,44 @@ describe("when a game is in progress", () => {
 
   it("makes nobody kickable", () => {
     expect(memberRows(playing(), HOST_ID).some((row) => row.kickable)).toBe(false);
+  });
+});
+
+describe("party presets and summary", () => {
+  it("applies presets while keeping locked and gps flags", () => {
+    const base = settings({ locked: true, gps: false });
+    const cup = applyPartyPreset(base, "cup");
+    expect(cup).toEqual({
+      rounds: 3,
+      maps: [RANDOM_MAP, RANDOM_MAP, RANDOM_MAP],
+      bots: "few",
+      sharedClock: 180,
+      locked: true,
+      gps: false,
+    });
+    expect(activePartyPreset(cup)).toBe("cup");
+  });
+
+  it("matches quick and chaos presets and falls back to custom", () => {
+    for (const preset of PARTY_PRESETS) {
+      expect(activePartyPreset(applyPartyPreset(settings(), preset.id))).toBe(preset.id);
+    }
+    expect(activePartyPreset(settings({ sharedClock: null }))).toBe("custom");
+  });
+
+  it("formats a concise one-line rules summary", () => {
+    expect(rulesSummary(applyPartyPreset(settings(), "quick"))).toBe(
+      "1 round · 3:00 shared · Random map · Few bots",
+    );
+    expect(
+      rulesSummary({
+        rounds: 2,
+        maps: ["london", "london-soho"],
+        bots: "off",
+        sharedClock: null,
+        locked: true,
+        gps: false,
+      }),
+    ).toBe("2 rounds · Personal clocks · Mixed maps · No bots · GPS off · Locked");
   });
 });

@@ -1,0 +1,136 @@
+.friends-modal {
+  background: linear-gradient(180deg, rgba(20, 24, 48, 0.98), rgba(11, 14, 30, 0.98));
+  border: 3px solid var(--outline);
+  border-radius: 18px;
+  box-shadow:
+    0 0 0 2px var(--taxi),
+    0 10px 0 2px var(--outline);
+  max-width: 400px;
+  text-align: center;
+  width: calc(100% - 32px);
+}
+
+.friends-modal[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.friends-modal::backdrop {
+  backdrop-filter: blur(4px);
+  background: rgba(10, 6, 30, 0.72);
+}
+
+.friends-modal-head {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.friends-modal-title {
+  color: var(--taxi);
+  font: 400 28px/1.1 var(--display);
+  margin: 0;
+  text-align: left;
+  transform: skewX(var(--slant));
+}
+
+.friends-modal-close {
+  align-items: center;
+  background: rgba(255, 255, 255, 0.08);
+  border: 2px solid var(--outline);
+  border-radius: 10px;
+  color: var(--ink);
+  cursor: pointer;
+  display: inline-flex;
+  font: 700 20px/1 var(--body);
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0;
+}
+
+.friends-modal-close:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.friends-modal-sub {
+  color: var(--muted);
+  font-size: 14px;
+  margin: 0;
+  text-align: left;
+}
+
+.friends-join-form {
+  background: rgba(91, 43, 194, 0.24);
+  border: 2px solid var(--outline);
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+
+.friends-code-label {
+  color: var(--muted);
+  font: 400 13px/1 var(--display);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.friends-code-input {
+  background: #0d0828;
+  border: 3px solid var(--outline);
+  border-radius: 12px;
+  box-shadow: inset 0 3px 0 rgba(0, 0, 0, 0.4);
+  box-sizing: border-box;
+  color: var(--taxi);
+  font: 400 34px/1.2 var(--display);
+  letter-spacing: 0.28em;
+  min-height: 58px;
+  padding: 6px 12px 6px calc(12px + 0.28em);
+  text-align: center;
+  text-transform: uppercase;
+  width: 100%;
+}
+
+.friends-code-input::placeholder {
+  color: rgba(255, 194, 26, 0.25);
+}
+
+.friends-code-input:focus {
+  border-color: var(--taxi);
+  outline: none;
+}
+
+.friends-modal-error {
+  color: #ff9c7a;
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0;
+  min-height: 18px;
+}
+
+.friends-modal-divider {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  font-size: 12px;
+  font-weight: 700;
+  gap: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.friends-modal-divider::before,
+.friends-modal-divider::after {
+  background: rgba(255, 255, 255, 0.14);
+  content: "";
+  flex: 1;
+  height: 1px;
+}
+
+.friends-modal-btn {
+  width: 100%;
+}

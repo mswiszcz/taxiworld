@@ -51,6 +51,7 @@ export interface LandingCallbacks {
   drive: LandingAction;
   solo?: LandingAction;
   friends?: LandingAction;
+  joinParty?: (code: string, name: string | undefined, loadout: Loadout) => Promise<void>;
   school?: LandingAction;
   onTestDrive?: (car: CarId, shop: ShopState | null) => void;
   authenticated: (session: Session) => void;
@@ -226,8 +227,9 @@ export function renderLandingScreen(
     },
   });
 
-  async function start(mode: LandingChoice): Promise<void> {
-    alertLine.textContent = "";
+  function validatedDriver(
+    mode: LandingChoice,
+  ): { ok: true; driver: string | undefined } | { ok: false } {
     const driver =
       mode === "solo"
         ? undefined
@@ -242,14 +244,33 @@ export function renderLandingScreen(
       name.input.setAttribute("aria-invalid", String(Boolean(error)));
       if (error) {
         shop.home();
-        return name.input.focus();
+        name.input.focus();
+        return { ok: false };
       }
     }
+    return { ok: true, driver };
+  }
+
+  async function openFriendsModal(): Promise<void> {
+    alertLine.textContent = "";
+    const resolved = validatedDriver("friends");
+    if (!resolved.ok) return;
+    const modal = await loadFriendsModal();
+    if (!modal || disposed) return;
+    friendsDriver = resolved.driver;
+    modal.open();
+  }
+
+  async function start(mode: LandingChoice): Promise<void> {
+    alertLine.textContent = "";
+    if (mode === "friends" && callbacks.joinParty) return void openFriendsModal();
+    const resolved = validatedDriver(mode);
+    if (!resolved.ok) return;
     const action = chosenAction(callbacks, mode);
     if (!platform.ownsFullscreen) enterPlayMode();
     shop.starting(true);
     try {
-      await action(driver, { ...loadout, car: pickerView().driving }, shopState);
+      await action(resolved.driver, { ...loadout, car: pickerView().driving }, shopState);
     } catch (error) {
       alertLine.textContent = errorMessage(error);
       shop.starting(false);
@@ -282,6 +303,42 @@ export function renderLandingScreen(
   };
   let wheelModal: WheelModal | undefined;
   let coinBoostShifts = 0;
+
+  let friendsDriver: string | undefined;
+  let friendsModal: { open: () => void; dispose: () => void } | undefined;
+  let friendsLoad: Promise<{ open: () => void; dispose: () => void } | undefined> | undefined;
+  function loadFriendsModal(): Promise<{ open: () => void; dispose: () => void } | undefined> {
+    friendsLoad ??= (async () => {
+      const { createFriendsModal } = await import("./friendsModal.ts");
+      const modal = createFriendsModal({
+        onJoin: async (code) => {
+          if (!callbacks.joinParty) return;
+          if (!platform.ownsFullscreen) enterPlayMode();
+          await callbacks.joinParty(code, friendsDriver, {
+            ...loadout,
+            car: pickerView().driving,
+          });
+        },
+        onCreate: async () => {
+          if (!callbacks.friends) return;
+          if (!platform.ownsFullscreen) enterPlayMode();
+          await callbacks.friends(
+            friendsDriver,
+            { ...loadout, car: pickerView().driving },
+            shopState,
+          );
+        },
+      });
+      if (disposed) {
+        modal.dispose();
+        return undefined;
+      }
+      friendsModal = modal;
+      shop.element.append(modal.dialog);
+      return modal;
+    })();
+    return friendsLoad;
+  }
 
   let editor: PersonaEditor | undefined;
   let editorLoad: Promise<PersonaEditor | undefined> | undefined;
@@ -474,6 +531,7 @@ export function renderLandingScreen(
     focus: () => shop.focus(),
     dispose: () => {
       disposed = true;
+      friendsModal?.dispose();
       wheelModal?.dispose();
       shop.dispose();
       preview?.dispose();

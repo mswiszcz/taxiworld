@@ -3,6 +3,7 @@ import {
   CARS,
   LESSONS,
   LESSON_IDS,
+  PARTY,
   PARTY_ERRORS,
   cabBuild,
   tunedSpec,
@@ -188,6 +189,24 @@ function showLanding(notice?: string): void {
       friends: async (name, loadout) => {
         const session = await sessionFor(name);
         const party = await createParty(session.token);
+        navigate(partyPath(party.code));
+        joinParty(party.code, party.ws, session, loadout);
+      },
+      joinParty: async (code, name, loadout) => {
+        let party: PartyLookupResponse;
+        try {
+          party = await lookupParty(code);
+        } catch (error) {
+          throw new Error(
+            error instanceof ApiError && error.status !== 404
+              ? error.message
+              : PARTY_ERRORS.notFound.message,
+            { cause: error },
+          );
+        }
+        if (party.locked) throw new Error(PARTY_ERRORS.locked.message);
+        if (party.humans >= PARTY.maxHumans) throw new Error(PARTY_ERRORS.full.message);
+        const session = await sessionFor(name);
         navigate(partyPath(party.code));
         joinParty(party.code, party.ws, session, loadout);
       },

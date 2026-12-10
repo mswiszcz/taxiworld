@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { CITIES } from "./constants.ts";
 import {
+  DEFAULT_PARTY_SETTINGS,
   PARTY,
+  RANDOM_MAP,
+  extractPartyCode,
   generatePartyCode,
+  hasLookalikeCodeChar,
   parsePartyCode,
   partyBotTarget,
   resolveRoundMap,
@@ -52,6 +56,49 @@ describe("parsePartyCode", () => {
 
   it.each(["", "K7Q", "K7QXA", "K7-X"])("rejects malformed %j", (raw) => {
     expect(parsePartyCode(raw)).toBeNull();
+  });
+});
+
+describe("extractPartyCode", () => {
+  it("extracts direct codes and strips spaces or hyphens", () => {
+    expect(extractPartyCode("k7qx")).toBe("K7QX");
+    expect(extractPartyCode("k7 qx")).toBe("K7QX");
+    expect(extractPartyCode("k7-qx")).toBe("K7QX");
+  });
+
+  it("extracts codes from /p/ paths and ?party= invite URLs", () => {
+    expect(extractPartyCode("https://taxiworld.example/p/k7qx")).toBe("K7QX");
+    expect(extractPartyCode("/p/K7QX/?ref=share")).toBe("K7QX");
+    expect(extractPartyCode("https://poki.com/en/g/taxiworld?foo=1&party=k7qx#top")).toBe("K7QX");
+  });
+
+  it("returns null for lookalikes or junk URLs", () => {
+    expect(extractPartyCode("https://poki.com/en/g/taxiworld?party=0ABC")).toBeNull();
+    expect(extractPartyCode("hello world")).toBeNull();
+  });
+});
+
+describe("hasLookalikeCodeChar", () => {
+  it("flags 0, 1, I, L, and O regardless of case", () => {
+    expect(hasLookalikeCodeChar("K7O2")).toBe(true);
+    expect(hasLookalikeCodeChar("k7i2")).toBe(true);
+    expect(hasLookalikeCodeChar("k7l2")).toBe(true);
+    expect(hasLookalikeCodeChar("1234")).toBe(true);
+    expect(hasLookalikeCodeChar("0234")).toBe(true);
+    expect(hasLookalikeCodeChar("K7QX")).toBe(false);
+  });
+});
+
+describe("DEFAULT_PARTY_SETTINGS", () => {
+  it("defaults to 1 round with a 3-minute shared clock", () => {
+    expect(DEFAULT_PARTY_SETTINGS).toEqual({
+      rounds: 1,
+      maps: [RANDOM_MAP],
+      bots: "few",
+      sharedClock: 180,
+      locked: false,
+      gps: true,
+    });
   });
 });
 

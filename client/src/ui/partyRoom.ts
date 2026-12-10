@@ -1,6 +1,5 @@
 import {
   PARTY,
-  PARTY_ERRORS,
   PARTY_MAPS,
   RANDOM_MAP,
   SHARED_CLOCK_CHOICES,
@@ -10,12 +9,16 @@ import {
   type PartyStateMessage,
 } from "@taxiworld/shared";
 import {
+  PARTY_PRESETS,
+  activePartyPreset,
+  applyPartyPreset,
   canStart,
   gameProgress,
   isHost,
   mapHint,
   mapName,
   memberRows,
+  rulesSummary,
   timerHint,
   timerName,
   withBots,
@@ -42,6 +45,7 @@ export interface PartyRoomActions {
   settings(settings: PartySettings): void;
   start(): void;
   kick(id: string): void;
+  copyCode(code: string): Promise<void>;
   copyLink(link: string): Promise<void>;
   leave(): void;
   badge(persona: string): Promise<string>;
@@ -73,29 +77,63 @@ function hintLines(choice: PartyMapChoice): HTMLElement[] {
 
 function header(
   props: PartyRoomProps,
-  copyLabel: string,
-  onCopy: (link: string) => void,
+  copyCodeLabel: string,
+  copyLinkLabel: string,
+  onCopyCode: (code: string) => void,
+  onCopyLink: (link: string) => void,
 ): HTMLElement {
-  const title = el("h1", { class: "party-room-title" }, `Party ${props.state.code}`);
-  if (props.link === null) {
-    return el(
-      "header",
-      { class: "party-room-header" },
-      el("div", { class: "party-room-title-row" }, title),
-    );
-  }
-  const copy = el(
+  const { code } = props.state;
+  const codeButton = el(
     "button",
-    { type: "button", class: "party-room-secondary", "data-focus": "copy" },
-    copyLabel,
+    {
+      type: "button",
+      class: "party-code-badge",
+      "data-focus": "code-badge",
+      "aria-label": `Room code ${code}. Click to copy.`,
+    },
+    code,
   );
-  const link = props.link;
-  copy.addEventListener("click", () => onCopy(link));
+  codeButton.addEventListener("click", () => onCopyCode(code));
+
+  const copyCodeBtn = el(
+    "button",
+    { type: "button", class: "party-room-secondary", "data-focus": "copy-code" },
+    copyCodeLabel,
+  );
+  copyCodeBtn.addEventListener("click", () => onCopyCode(code));
+
+  const linkBtn =
+    props.link === null
+      ? false
+      : (() => {
+          const link = props.link;
+          const button = el(
+            "button",
+            {
+              type: "button",
+              class: "party-room-secondary party-room-link-btn",
+              "data-focus": "copy",
+            },
+            copyLinkLabel,
+          );
+          button.addEventListener("click", () => onCopyLink(link));
+          return button;
+        })();
+
   return el(
     "header",
     { class: "party-room-header" },
-    el("div", { class: "party-room-title-row" }, title, copy),
-    el("p", { class: "party-room-link" }, props.link),
+    el(
+      "div",
+      { class: "party-code-banner" },
+      el(
+        "div",
+        { class: "party-code-identity" },
+        el("span", { class: "party-code-kicker" }, "Room code"),
+        codeButton,
+      ),
+      el("div", { class: "party-code-actions" }, copyCodeBtn, linkBtn),
+    ),
   );
 }
 
@@ -140,6 +178,14 @@ function playersSection(
   badges: BadgeRequests,
 ): HTMLElement {
   const rows = memberRows(props.state, props.selfId);
+  const waitingSlot =
+    props.state.phase === "room" && rows.length < PARTY.minHumans
+      ? el(
+          "li",
+          { class: "party-room-waiting-slot" },
+          `Waiting for a friend… Share code ${props.state.code}`,
+        )
+      : false;
   return el(
     "section",
     { class: "party-room-section" },
@@ -148,6 +194,7 @@ function playersSection(
       "ul",
       { class: "party-room-members" },
       ...rows.map((row) => memberItem(row, actions, badges)),
+      waitingSlot,
     ),
   );
 }
@@ -156,18 +203,9 @@ function mapRow(
   settings: PartySettings,
   choice: PartyMapChoice,
   index: number,
-  host: boolean,
   actions: PartyRoomActions,
 ): HTMLElement {
   const label = `Round ${index + 1}`;
-  if (!host) {
-    return el(
-      "div",
-      { class: "party-room-map" },
-      readOnlyRow(label, mapName(choice)),
-      ...hintLines(choice),
-    );
-  }
   const id = `party-room-map-${index}`;
   const select = el(
     "select",
@@ -190,9 +228,6 @@ function mapRow(
 
 function roundsRow(props: PartyRoomProps, actions: PartyRoomActions): HTMLElement {
   const { settings } = props.state;
-  if (!isHost(props.state, props.selfId)) {
-    return readOnlyRow("Rounds", String(settings.rounds));
-  }
   const step = (rounds: number, key: string, symbol: string): HTMLButtonElement => {
     const button = el(
       "button",
@@ -221,9 +256,6 @@ function roundsRow(props: PartyRoomProps, actions: PartyRoomActions): HTMLElemen
 
 function botsRow(props: PartyRoomProps, actions: PartyRoomActions): HTMLElement {
   const { settings } = props.state;
-  if (!isHost(props.state, props.selfId)) {
-    return readOnlyRow("Bots", BOT_LABELS[settings.bots]);
-  }
   const buttons = BOT_LEVELS.map((level) => {
     const button = el(
       "button",
@@ -251,14 +283,6 @@ const PERSONAL_TIMER = "personal";
 function timerRow(props: PartyRoomProps, actions: PartyRoomActions): HTMLElement {
   const { settings } = props.state;
   const hint = el("p", { class: "party-room-hint" }, timerHint(settings.sharedClock));
-  if (!isHost(props.state, props.selfId)) {
-    return el(
-      "div",
-      { class: "party-room-map" },
-      readOnlyRow("Timer", timerName(settings.sharedClock)),
-      hint,
-    );
-  }
   const id = "party-room-timer";
   const select = el(
     "select",
@@ -290,15 +314,11 @@ function timerRow(props: PartyRoomProps, actions: PartyRoomActions): HTMLElement
 interface CheckSetting {
   focus: string;
   label: string;
-  value: (on: boolean) => string;
   checked: boolean;
   change: (on: boolean) => PartySettings;
 }
 
-function checkRow(props: PartyRoomProps, actions: PartyRoomActions, setting: CheckSetting) {
-  if (!isHost(props.state, props.selfId)) {
-    return readOnlyRow(setting.label, setting.value(setting.checked));
-  }
+function checkRow(actions: PartyRoomActions, setting: CheckSetting) {
   const id = `party-room-${setting.focus}`;
   const box = el("input", {
     id,
@@ -314,45 +334,102 @@ function checkRow(props: PartyRoomProps, actions: PartyRoomActions, setting: Che
   );
 }
 
-function lockRow(props: PartyRoomProps, actions: PartyRoomActions): HTMLElement {
-  const { settings } = props.state;
-  return checkRow(props, actions, {
-    focus: "lock",
-    label: "Lock party",
-    value: (on) => (on ? "Locked" : "Open"),
-    checked: settings.locked,
-    change: (on) => withLocked(settings, on),
-  });
-}
-
-function gpsRow(props: PartyRoomProps, actions: PartyRoomActions): HTMLElement {
-  const { settings } = props.state;
-  return checkRow(props, actions, {
-    focus: "gps",
-    label: "GPS",
-    value: (on) => (on ? "On" : "Off"),
-    checked: settings.gps,
-    change: (on) => withGps(settings, on),
-  });
-}
-
-function settingsSection(props: PartyRoomProps, actions: PartyRoomActions): HTMLElement {
+function settingsSection(
+  props: PartyRoomProps,
+  actions: PartyRoomActions,
+  customOpen: boolean,
+  onToggleCustom: () => void,
+): HTMLElement {
   const { settings } = props.state;
   const host = isHost(props.state, props.selfId);
+  const summary = el("p", { class: "party-room-summary" }, rulesSummary(settings));
+
+  if (!host) {
+    return el(
+      "section",
+      { class: "party-room-section" },
+      el("h2", { class: "party-room-heading" }, "Match Rules"),
+      summary,
+      el(
+        "div",
+        { class: "party-room-readonly-grid" },
+        readOnlyRow("Timer", timerName(settings.sharedClock)),
+        readOnlyRow("Bots", BOT_LABELS[settings.bots]),
+        readOnlyRow("GPS", settings.gps ? "On" : "Off"),
+        settings.locked && readOnlyRow("Access", "Locked"),
+      ),
+      ...settings.maps.map((choice, index) => readOnlyRow(`Round ${index + 1}`, mapName(choice))),
+    );
+  }
+
+  const active = activePartyPreset(settings);
+  const presets = el(
+    "div",
+    { class: "party-room-presets" },
+    ...PARTY_PRESETS.map((preset) => {
+      const chip = el(
+        "button",
+        {
+          type: "button",
+          class: "party-room-preset",
+          "data-focus": `preset-${preset.id}`,
+          "aria-pressed": String(active === preset.id),
+        },
+        el("span", { class: "party-room-preset-name" }, preset.label),
+        el("span", { class: "party-room-preset-detail" }, preset.detail),
+      );
+      chip.addEventListener("click", () => actions.settings(applyPartyPreset(settings, preset.id)));
+      return chip;
+    }),
+  );
+
+  const toggle = el(
+    "button",
+    {
+      type: "button",
+      class: "party-room-custom-toggle",
+      "data-focus": "customise",
+      "aria-expanded": String(customOpen),
+    },
+    customOpen ? "Hide custom rules ▲" : "Customise rules ▼",
+  );
+  toggle.addEventListener("click", onToggleCustom);
+
+  const customDrawer = customOpen
+    ? el(
+        "div",
+        { class: "party-room-custom" },
+        roundsRow(props, actions),
+        el(
+          "div",
+          { class: "party-room-maps" },
+          ...settings.maps.map((choice, index) => mapRow(settings, choice, index, actions)),
+        ),
+        botsRow(props, actions),
+        timerRow(props, actions),
+        checkRow(actions, {
+          focus: "lock",
+          label: "Lock room",
+          checked: settings.locked,
+          change: (on) => withLocked(settings, on),
+        }),
+        checkRow(actions, {
+          focus: "gps",
+          label: "GPS guide",
+          checked: settings.gps,
+          change: (on) => withGps(settings, on),
+        }),
+      )
+    : false;
+
   return el(
     "section",
     { class: "party-room-section" },
-    el("h2", { class: "party-room-heading" }, "Settings"),
-    roundsRow(props, actions),
-    el(
-      "div",
-      { class: "party-room-maps" },
-      ...settings.maps.map((choice, index) => mapRow(settings, choice, index, host, actions)),
-    ),
-    botsRow(props, actions),
-    timerRow(props, actions),
-    lockRow(props, actions),
-    gpsRow(props, actions),
+    el("h2", { class: "party-room-heading" }, "Match Rules"),
+    summary,
+    presets,
+    toggle,
+    customDrawer,
   );
 }
 
@@ -418,14 +495,20 @@ function footer(props: PartyRoomProps, actions: PartyRoomActions): HTMLElement {
   const start = el(
     "button",
     { type: "button", class: "party-room-primary", "data-focus": "start", disabled: !ready },
-    "Start",
+    "Start Match",
   );
   start.addEventListener("click", () => actions.start());
+  const needed = Math.max(1, PARTY.minHumans - state.members.filter((m) => m.connected).length);
   return el(
     "footer",
     { class: "party-room-footer" },
     start,
-    !ready && el("p", { class: "party-room-hint" }, PARTY_ERRORS.needPlayers.message),
+    !ready &&
+      el(
+        "p",
+        { class: "party-room-hint" },
+        `Tell friends to enter code ${state.code} (need ${needed} more player)`,
+      ),
     leaveButton(actions),
   );
 }
@@ -433,8 +516,11 @@ function footer(props: PartyRoomProps, actions: PartyRoomActions): HTMLElement {
 export function renderPartyRoom(initial: PartyRoomProps, actions: PartyRoomActions): PartyRoomView {
   const root = el("div", { class: "party-room" });
   let props = initial;
-  let copyLabel = "Copy link";
-  let copyTimer: ReturnType<typeof setTimeout> | undefined;
+  let copyCodeLabel = "Copy code";
+  let copyLinkLabel = "Copy invite link";
+  let copyCodeTimer: ReturnType<typeof setTimeout> | undefined;
+  let copyLinkTimer: ReturnType<typeof setTimeout> | undefined;
+  let customOpen = false;
   let disposed = false;
   const badges = new BadgeRequests(actions.badge, () => {
     if (!disposed) render();
@@ -458,7 +544,13 @@ export function renderPartyRoom(initial: PartyRoomProps, actions: PartyRoomActio
     const key = focusedKey();
     const progress = gameProgress(props.state, props.selfId);
     root.replaceChildren(
-      header(props, copyLabel, (link) => void copyLink(link)),
+      header(
+        props,
+        copyCodeLabel,
+        copyLinkLabel,
+        (code) => void copyCode(code),
+        (link) => void copyLink(link),
+      ),
       ...notice(props.notice),
       ...(progress
         ? [
@@ -467,20 +559,35 @@ export function renderPartyRoom(initial: PartyRoomProps, actions: PartyRoomActio
             el("footer", { class: "party-room-footer" }, leaveButton(actions)),
           ]
         : [
-            playersSection(props, actions, badges),
-            settingsSection(props, actions),
+            el(
+              "div",
+              { class: "party-room-grid" },
+              playersSection(props, actions, badges),
+              settingsSection(props, actions, customOpen, () => {
+                customOpen = !customOpen;
+                render();
+              }),
+            ),
             footer(props, actions),
           ]),
     );
     restoreFocus(key);
   }
 
-  function showCopyLabel(label: string): void {
-    copyLabel = label;
-    clearTimeout(copyTimer);
-    copyTimer = setTimeout(() => {
-      copyLabel = "Copy link";
-      render();
+  async function copyCode(code: string): Promise<void> {
+    let label: string;
+    try {
+      await actions.copyCode(code);
+      label = "Code copied!";
+    } catch {
+      label = "Copy failed";
+    }
+    if (disposed) return;
+    copyCodeLabel = label;
+    clearTimeout(copyCodeTimer);
+    copyCodeTimer = setTimeout(() => {
+      copyCodeLabel = "Copy code";
+      if (!disposed) render();
     }, COPY_FEEDBACK_MS);
     render();
   }
@@ -489,11 +596,18 @@ export function renderPartyRoom(initial: PartyRoomProps, actions: PartyRoomActio
     let label: string;
     try {
       await actions.copyLink(link);
-      label = "Copied!";
+      label = "Link copied!";
     } catch {
       label = "Copy failed";
     }
-    if (!disposed) showCopyLabel(label);
+    if (disposed) return;
+    copyLinkLabel = label;
+    clearTimeout(copyLinkTimer);
+    copyLinkTimer = setTimeout(() => {
+      copyLinkLabel = "Copy invite link";
+      if (!disposed) render();
+    }, COPY_FEEDBACK_MS);
+    render();
   }
 
   render();
@@ -506,7 +620,8 @@ export function renderPartyRoom(initial: PartyRoomProps, actions: PartyRoomActio
     },
     dispose() {
       disposed = true;
-      clearTimeout(copyTimer);
+      clearTimeout(copyCodeTimer);
+      clearTimeout(copyLinkTimer);
     },
   };
 }

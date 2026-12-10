@@ -271,6 +271,23 @@ export class Party {
       if (this.mayLeaveResults(id)) this.toRoom({ unlock: true });
       return;
     }
+    if (message.t === "playAgain") {
+      if (id !== this.hostId) return this.sendError(id, "onlyHost");
+      if (this.phase !== "results" && this.phase !== "room") {
+        return this.sendError(id, "alreadyStarted");
+      }
+      if (this.connectedMembers().length < PARTY.minHumans) {
+        return this.sendError(id, "needPlayers");
+      }
+      this.stopRound();
+      this.clearPhaseTimer();
+      this.finalResults = null;
+      for (const member of this.members) {
+        if (!member.connected && member.id !== this.hostId) this.remove(member);
+      }
+      this.startGame();
+      return;
+    }
     const error = this.commandError(id, message);
     if (error) {
       this.sendError(id, error);
