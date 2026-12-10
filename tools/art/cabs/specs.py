@@ -28,6 +28,7 @@ class CabSpec:
     stretch_cut_x: float = -0.18
     stretch_tilt_z: float = 0.0
     extra: str | None = None
+    procedural: bool = False
     body_tris: int = BODY_TRIS_TARGET
     band_z: float = 0.92
 
@@ -141,15 +142,26 @@ CAB_SPECS: dict[str, CabSpec] = {
         body_tris=3200,
         band_z=0.88,
     ),
-    "tuktuk": CabSpec(
+    "cart": CabSpec(
         stem="SM_Vehicle_Land_Airport_PassengerCar",
+        paint="#2E9E6B",
+        scale=(1.0, 1.0, 1.0),
+        door_prefix="",
+        electric=True,
+        trike=False,
+        extra="cart_canopy",
+        body_tris=2600,
+        band_z=0.52,
+    ),
+    "tuktuk": CabSpec(
+        stem="",
         paint="#F6C21A",
         scale=(1.0, 1.0, 1.0),
         door_prefix="",
         trike=True,
-        extra="tuktuk_canopy",
-        body_tris=2400,
-        band_z=0.48,
+        procedural=True,
+        body_tris=3200,
+        band_z=0.68,
     ),
     "icecream": CabSpec(
         stem="SM_Vehicle_Land_Van",

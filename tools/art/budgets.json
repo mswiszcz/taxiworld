@@ -1,5 +1,5 @@
 {
-  "totalBytes": 10850000,
+  "totalBytes": 11200000,
   "families": {
     "cab": {
       "assets": ["cabbie.glb"],
@@ -57,6 +57,7 @@
         "cruiser.glb",
         "hatch.glb",
         "float.glb",
+        "cart.glb",
         "icecream.glb",
         "ecar.glb",
         "cabrio.glb",
@@ -421,7 +422,7 @@
         "crowd figure far",
         "crowd animation"
       ],
-      "maxBytes": 5900000
+      "maxBytes": 6250000
     },
     "character kit": {
       "families": [

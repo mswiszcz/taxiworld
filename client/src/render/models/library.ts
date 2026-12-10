@@ -27,6 +27,7 @@ export const CAR_MODEL_FILES = [
   "cruiser",
   "hatch",
   "float",
+  "cart",
   "tuktuk",
   "icecream",
   "ecar",

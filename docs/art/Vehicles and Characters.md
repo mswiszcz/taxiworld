@@ -7,7 +7,7 @@ tags:
 
 # Vehicles and Characters
 
-Everything that moves or is alive: the ten player cabs (three taxis and seven paid cabs), the persona figures in them, traffic including the double-decker bus, pedestrians, pavement crowds and customers. Look and palette follow [[Art Direction]].
+Everything that moves or is alive: the twelve player cabs (four free starters and eight paid cabs), the persona figures in them, traffic including the double-decker bus, pedestrians, pavement crowds and customers. Look and palette follow [[Art Direction]].
 
 ## Regenerate
 
@@ -61,8 +61,9 @@ Models face **+x** (three.js), stand on `y = 0`; driver's side is the right (+z,
 | `limo.glb`     | `limo`     | `body`, `wheel_fl/fr/rl/rr` (spin about z), `steer_fl/fr` (pivot, turn about y), `driver_seat`, `steering_wheel`, `door_l`; part variants `spoiler_1/3`, `exhaust_0/1`, `rims_0…3_<wheel>`. No bumpers, skirts, hood or mirrors.                                                                                                         |
 | `pickup.glb`   | `pickup`   | `body`, `wheel_fl/fr/rl/rr` (spin about z), `steer_fl/fr` (pivot, turn about y), `driver_seat`, `steering_wheel`, `door_l`; part variants `spoiler_1/3`, `exhaust_0/1`, `rims_0…3_<wheel>`. No bumpers, skirts, hood or mirrors.                                                                                                         |
 | `float.glb`    | `float`    | `body`, `wheel_fl/fr/rl/rr` (spin about z), `steer_fl/fr` (pivot, turn about y), `driver_seat`, `steering_wheel`, `door_l`; part variants `spoiler_1/3`, `exhaust_1` (`exhaust_0` is empty: the stock float has no exhaust tip), `rims_0…3_<wheel>`. No bumpers, skirts, hood or mirrors.                                                |
+| `cart.glb`     | `cart`     | `body`, `wheel_fl/fr/rl/rr` (spin about z), `steer_fl/fr` (pivot, turn about y), `driver_seat`, `steering_wheel`, `door_l` (side safety rail); 4-wheel electric park shuttle built from `SM_Vehicle_Land_Airport_PassengerCar` with 4-post canopy roof and framed tilted windshield. |
 | `icecream.glb` | `icecream` | `body`, `wheel_fl/fr/rl/rr` (spin about z), `steer_fl/fr` (pivot, turn about y), `driver_seat`, `steering_wheel`, `door_l`; part variants `spoiler_1/3`, `exhaust_0/1`, `rims_0…3_<wheel>`. No bumpers, skirts, hood or mirrors.                                                                                                         |
-| `tuktuk.glb`   | `tuktuk`   | `body`, `wheel_fl` (the single centred front wheel), `wheel_rl/rr`, `steer_fl`, `door_l`, `driver_seat`, `steering_wheel`. No `wheel_fr` or `steer_fr`. Part variants `spoiler_1/3`, `exhaust_0/1`, `rims_0…3_<wheel>` on `fl`, `rl` and `rr`.                                                                                           |
+| `tuktuk.glb`   | `tuktuk`   | `body`, `wheel_fl` (the single centred front wheel), `wheel_rl/rr`, `steer_fl`, `door_l`, `driver_seat`, `steering_wheel`. Pure-code 3-wheel auto-rickshaw (`tools/art/cabs/tuktuk.py` + `tuktuk_parts.json`). No `wheel_fr` or `steer_fr`.                                                                                           |
 
 | `traffic.glb` | `sedan`, `hatchback`, `van`, `estate`, `compact`, `blackcab`, `bus` | children prefixed with the root name; `{root}_wheel_fl/fr/rl/rr` (the front two under `{root}_steer_fl/fr`), one mesh shared by the four wheels of a root; `TEXCOORD_0` on every mesh. Near wheels are drawn apart, see [[#Traffic wheels]] |
 | `ped_<name>.glb`, `ped_<name>_far.glb` | `ped_<name>`, `ped_<name>_far` | `rig` with the 18 bones and the skinned mesh `figure`; a near and a far file per figure, made from the pack ([[Model Delivery#Crowd figures]]) |

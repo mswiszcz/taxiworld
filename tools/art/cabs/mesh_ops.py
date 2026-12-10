@@ -569,11 +569,12 @@ def _decimate_excess_trim_only(bm, mats, slot_names, target_tris, name, fender_h
     raw_y_max = max(v.co.y for v in bm.verts)
     raw_z_min = min(v.co.z for v in bm.verts)
     raw_z_max = max(v.co.z for v in bm.verts)
+    lamp_slots = [slot_names.index("light_head")] if "light_head" in slot_names else []
     frame_bverts = {v for f in bm.faces if f.material_index == g_idx for v in f.verts} if g_idx >= 0 else set()
     if trim_idx >= 0:
+        verts_all = list(bm.verts)
+        v_map = {v: idx for idx, v in enumerate(verts_all)}
         if frame_bverts:
-            verts_all = list(bm.verts)
-            v_map = {v: idx for idx, v in enumerate(verts_all)}
             glass_polys = [[v_map[v] for v in f.verts] for f in bm.faces if f.material_index == g_idx]
             glass_bvh = BVHTree.FromPolygons([v.co for v in verts_all], glass_polys)
             trim_hi = [f for f in bm.faces if f.material_index == trim_idx and f.calc_center_median().z > belt_lock_z]
@@ -584,7 +585,22 @@ def _decimate_excess_trim_only(bm, mats, slot_names, target_tris, name, fender_h
                         near.add(v)
             frame_bverts |= near
             frame_bverts |= {v for f in trim_hi if any(fv in frame_bverts for fv in f.verts) for v in f.verts}
+        if lamp_slots and name not in ("hatch", "pickup"):
+            lamp_polys = [[v_map[v] for v in f.verts] for f in bm.faces if f.material_index in lamp_slots]
+            if lamp_polys:
+                lamp_bvh = BVHTree.FromPolygons([v.co for v in verts_all], lamp_polys)
+                for f in bm.faces:
+                    if f.material_index == trim_idx:
+                        for v in f.verts:
+                            if v not in frame_bverts and (lamp_bvh.find_nearest(v.co)[3] or 99.0) < 0.035:
+                                frame_bverts.add(v)
         frame_bverts |= {v for v in bm.verts if abs(v.co.y) > fender_hw + 0.04 and v.co.z > 1.0}
+        if name == "hatch":
+            frame_bverts |= {
+                v
+                for v in bm.verts
+                if v.co.x > raw_x_max - 0.26 and 0.62 < v.co.z < 1.00 and abs(v.co.y) > 0.40
+            }
         if name == "pickup":
             frame_bverts |= {
                 v for v in bm.verts if abs(v.co.y) < 0.45 and v.co.x > raw_x_max - 0.22 and v.co.z < 0.82
@@ -646,7 +662,22 @@ def _decimate_excess_trim_only(bm, mats, slot_names, target_tris, name, fender_h
                         near.add(i)
             frame_verts |= near
             frame_verts |= {i for p in trim_hi if any(vi in frame_verts for vi in p.vertices) for i in p.vertices}
+        if lamp_slots and name not in ("hatch", "pickup"):
+            lamp_polys = [list(p.vertices) for p in mesh.polygons if p.material_index in lamp_slots]
+            if lamp_polys:
+                lamp_bvh = BVHTree.FromPolygons([v.co for v in mesh.vertices], lamp_polys)
+                for p in mesh.polygons:
+                    if p.material_index == trim_idx:
+                        for i in p.vertices:
+                            if i not in frame_verts and (lamp_bvh.find_nearest(mesh.vertices[i].co)[3] or 99.0) < 0.035:
+                                frame_verts.add(i)
         frame_verts |= {i for i, v in enumerate(mesh.vertices) if abs(v.co.y) > fender_hw + 0.04 and v.co.z > 1.0}
+        if name == "hatch":
+            frame_verts |= {
+                i
+                for i, v in enumerate(mesh.vertices)
+                if v.co.x > raw_mx_max - 0.26 and 0.62 < v.co.z < 1.00 and abs(v.co.y) > 0.40
+            }
         if name == "pickup":
             frame_verts |= {
                 i
@@ -748,7 +779,20 @@ def _strip_fbx_exhausts(bm, slot_names, spec: CabSpec):
     if spec.stem == "SM_Vehicle_Land_Muscle_01":
         _append_bm(bm, box((0.02, 1.44, 0.14), (x_min + 0.24, 0.0, 0.415)), "trim", slot_names)
     elif spec.stem == "SM_Vehicle_Land_Sports":
-        _append_bm(bm, box((0.03, 1.66, 0.24), (x_min + 0.26, 0.0, 0.34)), "trim", slot_names)
+        _append_bm(bm, box((0.03, 1.10, 0.20), (x_min + 0.22, 0.0, 0.36)), "trim", slot_names)
+        for side in (1, -1):
+            # Solid watertight swept prism tucking inside the rear bumper corners to fill exhaust pockets
+            z_bot, z_top = 0.270, 0.455
+            rear_xy = [
+                (x_min + 0.08, side * 0.44),
+                (x_min + 0.16, side * 0.64),
+                (x_min + 0.25, side * 0.82),
+            ]
+            front_xy = [(px + 0.22, py) for px, py in rear_xy]
+            # Order closed 2D loop counter-clockwise cleanly
+            poly_xy = (rear_xy + list(reversed(front_xy))) if side > 0 else (front_xy + list(reversed(rear_xy)))
+            p_bm = extrude_contour(poly_xy, z_top - z_bot, center=(0.0, 0.0, (z_bot + z_top) / 2), axis="Z")
+            _append_bm(bm, p_bm, "trim", slot_names)
 
 
 def _ensure_reverse_lamps(bm, slot_names):

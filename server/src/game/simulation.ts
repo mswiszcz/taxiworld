@@ -1423,12 +1423,15 @@ export class Simulation implements ItemContext {
       this.events.push({ kind: "scare", net: cab.net, bonus: fare.bonus });
     }
     const { landmarks } = this.options.city.data;
-    for (const landmark of sight(fare, landmarks, [cab.car.x, cab.car.y])) {
+    const sightMult =
+      cab.spec.perk?.id === "sightseer" ? CAB_PERKS.sightseerSightMultiplier : 1;
+    const sightTip = roundCents(TOURIST.sightTip * sightMult);
+    for (const landmark of sight(fare, landmarks, [cab.car.x, cab.car.y], sightMult)) {
       this.events.push({
         kind: "sight",
         net: cab.net,
         landmark,
-        amount: TOURIST.sightTip,
+        amount: sightTip,
         bonus: fare.bonus,
       });
     }
@@ -1600,7 +1603,11 @@ export class Simulation implements ItemContext {
     const overtime = partyShared && this.inOvertime(cab);
     const combo = tipFactor(fare) > 0 ? cab.tips.currentCombo(this.now) : 0;
     const comboMult = fareComboMultiplier(combo);
-    const streak = streakBonus(cab.streak);
+    const baseStreak = streakBonus(cab.streak);
+    const streak =
+      cab.spec.perk?.id === "sightseer"
+        ? roundCents(baseStreak * CAB_PERKS.sightseerStreakFactor)
+        : baseStreak;
     const speedBonus = shared ? SPEED_BONUS[rating] : 0;
     const rushHour = this.inRushHour(cab);
     const rushBonus = rushHour ? RUSH_HOUR.fareBonus : 0;

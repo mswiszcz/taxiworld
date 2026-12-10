@@ -49,6 +49,7 @@ const CAR_ENGINES: Record<CarId, CarEngineProfile> = {
   limo: { pitch: 0.82, growl: 0.45, brightness: 0.85, popLevel: 0.35, electric: false },
   pickup: { pitch: 0.68, growl: 0.85, brightness: 0.95, popLevel: 1.0, electric: false },
   float: { pitch: 0.95, growl: 0, brightness: 0.9, popLevel: 0, electric: true },
+  cart: { pitch: 1.48, growl: 0.16, brightness: 1.0, popLevel: 0, electric: true },
   ecar: { pitch: 1.15, growl: 0, brightness: 1.15, popLevel: 0, electric: true },
 };
 

@@ -1,5 +1,6 @@
 export const CAB_PERK_IDS = [
   "silentSneak",
+  "sightseer",
   "alleyRat",
   "showOff",
   "jingleMagnet",
@@ -17,6 +18,8 @@ export interface CabPerk {
 
 export const CAB_PERKS = {
   silentSneakPickupFactor: 1.4,
+  sightseerStreakFactor: 1.3,
+  sightseerSightMultiplier: 2,
   alleyRatShortcutMultiplier: 2,
   showOffTipMultiplier: 1.25,
   jingleMagnetCoinFactor: 1.6,
@@ -54,6 +57,7 @@ export const CAR_IDS = [
   "cruiser",
   "hatch",
   "float",
+  "cart",
   "tuktuk",
   "icecream",
   "ecar",
@@ -152,6 +156,28 @@ export const CARS: Record<CarId, CarSpec> = {
       id: "silentSneak",
       name: "Silent Sneak",
       description: "Nervous passengers never scare + 1.4× pickup radius.",
+    },
+  },
+  cart: {
+    id: "cart",
+    name: "Hyde Park Cart",
+    tagline: "Open-air electric shuttle built for brisk park hops.",
+    color: "#2e9e6b",
+    price: 320,
+    maxSpeed: 36,
+    reverseSpeed: 11.5,
+    acceleration: 18.5,
+    braking: 32,
+    turnRate: 3.2,
+    grip: 8.8,
+    driftGrip: 4.0,
+    mass: 0.85,
+    radius: 1.75,
+    nitroThrust: 9.4,
+    perk: {
+      id: "sightseer",
+      name: "Sightseer",
+      description: "2× tourist landmark sight tips + 30% bigger streak bonus.",
     },
   },
   tuktuk: {

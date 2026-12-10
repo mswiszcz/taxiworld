@@ -69,7 +69,8 @@ const LIVERY_UV_SPAN: Record<CarId, number> = {
   cruiser: 5.17,
   hatch: 4.63,
   float: 6.17,
-  tuktuk: 3.79,
+  cart: 3.65,
+  tuktuk: 3.45,
   icecream: 5.96,
   ecar: 5.32,
   cabrio: 5.35,
@@ -433,7 +434,7 @@ function liveryPaint(carId: CarId, tier: CabTier, look: CabLook): MeshStandardMa
     carbon: look.finish === "carbon",
     wrap: look.decalWrap,
     length: LIVERY_UV_SPAN[carId],
-    bandInset: carId === "tuktuk" ? 0.52 : 0.22,
+    bandInset: carId === "cart" ? 0.52 : carId === "tuktuk" ? 0.28 : 0.22,
   });
   material.color.set("#ffffff");
   material.emissive.copy(base.color).multiplyScalar(finish.sheen);

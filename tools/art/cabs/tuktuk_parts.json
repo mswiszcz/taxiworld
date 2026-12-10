@@ -1,0 +1,101 @@
+[
+  {
+    "name": "chassis_pan",
+    "start_cm": -152,
+    "end_cm": 148,
+    "width_cm": 140,
+    "height_cm": 12,
+    "z_cm": 28,
+    "attach_to": "root",
+    "material": "trim",
+    "bevel_cm": 1
+  },
+  {
+    "name": "front_cowling",
+    "start_cm": 64,
+    "end_cm": 162,
+    "width_cm": 144,
+    "height_cm": 76,
+    "z_cm": 68,
+    "attach_to": "chassis_pan",
+    "material": "paint",
+    "bevel_cm": 2
+  },
+  {
+    "name": "front_mudguard",
+    "start_cm": 84,
+    "end_cm": 144,
+    "width_cm": 26,
+    "height_cm": 24,
+    "z_cm": 48,
+    "attach_to": "front_cowling",
+    "material": "paint",
+    "bevel_cm": 1
+  },
+  {
+    "name": "windshield_cab",
+    "start_cm": 68,
+    "end_cm": 106,
+    "width_cm": 124,
+    "height_cm": 78,
+    "z_cm": 138,
+    "attach_to": "front_cowling",
+    "material": "glass",
+    "bevel_cm": 0
+  },
+  {
+    "name": "rear_tub",
+    "start_cm": -152,
+    "end_cm": 22,
+    "width_cm": 146,
+    "height_cm": 72,
+    "z_cm": 68,
+    "attach_to": "chassis_pan",
+    "material": "paint",
+    "bevel_cm": 2
+  },
+  {
+    "name": "rear_bulkhead",
+    "start_cm": -152,
+    "end_cm": -124,
+    "width_cm": 144,
+    "height_cm": 76,
+    "z_cm": 136,
+    "attach_to": "rear_tub",
+    "material": "paint",
+    "bevel_cm": 1
+  },
+  {
+    "name": "canopy_roof",
+    "start_cm": -150,
+    "end_cm": 85,
+    "width_cm": 130,
+    "height_cm": 20,
+    "z_cm": 180,
+    "attach_to": "windshield_cab",
+    "material": "canvas",
+    "bevel_cm": 2
+  },
+  {
+    "name": "interior_seats",
+    "start_cm": -118,
+    "end_cm": 56,
+    "width_cm": 122,
+    "height_cm": 58,
+    "z_cm": 76,
+    "attach_to": "chassis_pan",
+    "material": "interior",
+    "bevel_cm": 2
+  },
+  {
+    "name": "door_l",
+    "start_cm": -44,
+    "end_cm": 16,
+    "width_cm": 5,
+    "height_cm": 42,
+    "z_cm": 62,
+    "attach_to": "rear_tub",
+    "material": "paint",
+    "bevel_cm": 1
+  }
+]

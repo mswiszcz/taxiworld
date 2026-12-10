@@ -33,7 +33,7 @@ describe("nextCab", () => {
   });
 
   it("skips cabs already owned", () => {
-    expect(nextCab(0, new Set(["float"]))?.car).toBe("tuktuk");
+    expect(nextCab(0, new Set(["float"]))?.car).toBe("cart");
   });
 
   it("is short 0 at exactly the price", () => {
@@ -47,7 +47,7 @@ describe("nextCab", () => {
   describe("with every cab owned", () => {
     it("returns null", () => {
       expect(
-        nextCab(0, new Set(["pickup", "float", "tuktuk", "icecream", "ecar", "cabrio", "limo"])),
+        nextCab(0, new Set(["pickup", "float", "cart", "tuktuk", "icecream", "ecar", "cabrio", "limo"])),
       ).toBeNull();
     });
   });

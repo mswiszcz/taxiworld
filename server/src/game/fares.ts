@@ -79,14 +79,21 @@ export function scare(fare: Fare, now: number): boolean {
   return true;
 }
 
-export function sight(fare: Fare, landmarks: readonly Landmark[], at: Vec2): number[] {
+export function sight(
+  fare: Fare,
+  landmarks: readonly Landmark[],
+  at: Vec2,
+  tipMultiplier = 1,
+): number[] {
   if (fare.passenger !== "tourist") return [];
+  const tip = roundCents(TOURIST.sightTip * tipMultiplier);
+  const cap = roundCents(tip * TOURIST.maxSights);
   const paid: number[] = [];
   for (const index of landmarksNear(landmarks, at)) {
     if (index === fare.destinationIndex || fare.seen.has(index)) continue;
     fare.seen.add(index);
-    if (fare.bonus >= TOURIST.sightTip * TOURIST.maxSights) continue;
-    fare.bonus = roundCents(fare.bonus + TOURIST.sightTip);
+    if (fare.bonus >= cap) continue;
+    fare.bonus = roundCents(fare.bonus + tip);
     paid.push(index);
   }
   return paid;

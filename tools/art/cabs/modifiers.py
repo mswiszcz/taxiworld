@@ -1,10 +1,11 @@
 """Per-cab silhouette shaping, grille seals, crew-cab cutouts, authored interiors, and fascia additions."""
 
+import math
 import os
 import sys
 
 import bmesh
-from mathutils import Vector
+from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 _ART_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -170,6 +171,12 @@ def _strip_hatch_cavity(bm, slot_names, cx_min, cx_max, x_min, x_max, fender_hw,
     ]
     if old_int:
         bmesh.ops.delete(bm, geom=old_int, context="FACES")
+    paint_idx = slot_names.index("paint")
+    for f in bm.faces:
+        if f.material_index in (glass_idx, trim_idx):
+            c = f.calc_center_median()
+            if c.z > 1.56 and -0.48 < c.x < 0.34 and abs(c.y) < 0.52:
+                f.material_index = paint_idx
     _append_bm(
         bm,
         box((x_max - x_min - 0.65, fender_hw * 1.38, 0.02), ((x_max + x_min - 0.05) / 2, 0.0, 0.35)),
@@ -268,18 +275,35 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
                 if stray_ledge:
                     bmesh.ops.delete(bm, geom=stray_ledge, context="FACES_ONLY")
 
-                ow = [bm.verts.new(interp_panel(ov_co, u, v)) for u, v in ((u0, vo0), (u1, vo0), (u1, vo1), (u0, vo1))]
-                iw = [bm.verts.new(interp_panel(iv_co, u, v)) for u, v in ((u0, vi0), (u1, vi0), (u1, vi1), (u0, vi1))]
+                def window_loop(ua, ub, va, vb, du=0.055, dv=0.095):
+                    return (
+                        (ua + du, va),
+                        (ub - du, va),
+                        (ub, va + dv),
+                        (ub, vb - dv),
+                        (ub - du, vb),
+                        (ua + du, vb),
+                        (ua, vb - dv),
+                        (ua, va + dv),
+                    )
+
+                ow = [bm.verts.new(interp_panel(ov_co, u, v)) for u, v in window_loop(u0, u1, vo0, vo1)]
+                iw = [bm.verts.new(interp_panel(iv_co, u, v)) for u, v in window_loop(u0, u1, vi0, vi1)]
                 out_dir = Vector((0.0, side, 0.0))
                 in_dir = Vector((0.0, -side, 0.0))
-                win_mid = sum((v.co for v in ow + iw), Vector()) / 8.0
+                win_mid = sum((v.co for v in ow + iw), Vector()) / len(ow + iw)
                 for k in range(4):
                     kn = (k + 1) % 4
-                    make_face([ov[k], ov[kn], ow[kn], ow[k]], paint_idx, out_dir)
-                    make_face([iv[k], iv[kn], iw[kn], iw[k]], inner_slot, in_dir)
+                    e0, e1, e2 = 2 * k, 2 * k + 1, (2 * k + 2) % 8
+                    make_face([ov[k], ov[kn], ow[e1], ow[e0]], paint_idx, out_dir)
+                    make_face([ov[kn], ow[e2], ow[e1]], paint_idx, out_dir)
+                    make_face([iv[k], iv[kn], iw[e1], iw[e0]], inner_slot, in_dir)
+                    make_face([iv[kn], iw[e2], iw[e1]], inner_slot, in_dir)
+                for k in range(8):
+                    kn = (k + 1) % 8
                     make_face([ow[k], ow[kn], iw[kn], iw[k]], trim_idx, out_dir, point_toward=win_mid)
 
-                gv = [bm.verts.new(ow[k].co.lerp(iw[k].co, 0.45)) for k in range(4)]
+                gv = [bm.verts.new(ow[k].co.lerp(iw[k].co, 0.45)) for k in range(8)]
                 make_face(gv, glass_idx, out_dir)
 
             bvh = BVHTree.FromBMesh(bm)
@@ -304,39 +328,108 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
         ]
         if stray_int:
             bmesh.ops.delete(bm, geom=stray_int, context="FACES_ONLY")
-    elif spec.extra == "tuktuk_canopy":
+        bm.normal_update()
+        for f in bm.faces:
+            if f.material_index == trim_idx:
+                c = f.calc_center_median()
+                if -2.62 < c.x < -0.95 and abs(c.y) < 0.79 and 0.71 < c.z < 0.94 and f.normal.z > -0.30:
+                    f.material_index = paint_idx
+    elif spec.extra == "cart_canopy":
         front_x = x_max
-        _append_bm(bm, box((0.72, 0.48, 0.66), (front_x - 0.28, 0, 0.56), bevel=0.08), "paint", slot_names)
-        _append_bm(bm, box((0.52, 0.32, 0.24), (front_x - 0.12, 0, 0.34), bevel=0.05), "trim", slot_names)
-        _append_bm(bm, cylinder(0.11, 0.08, 10, (front_x + 0.05, 0, 0.72), axis="X"), "chrome", slot_names)
-        _append_bm(bm, cylinder(0.085, 0.09, 10, (front_x + 0.06, 0, 0.72), axis="X"), "light_head", slot_names)
+        # Strip raw airport-cart roof beacon pole above z=1.38 before mounting clean 4-post canopy
+        pole_faces = [f for f in bm.faces if f.calc_center_median().z > 1.38]
+        if pole_faces:
+            bmesh.ops.delete(bm, geom=pole_faces, context="FACES")
+
+        # Canopy roof with cream top shell & dark trim perimeter skirt (z=1.84..1.95)
+        roof_back, roof_front = x_min + 0.24, front_x - 0.60
+        roof_z0, roof_z1 = 1.84, 1.94
         canopy_pts = [
-            (x_min + 0.04, z_max - 0.14),
-            (x_min + 0.14, z_max),
-            (front_x - 0.54, z_max),
-            (front_x - 0.46, z_max - 0.10),
+            (roof_back, roof_z0 + 0.01),
+            (roof_back + 0.08, roof_z1),
+            (roof_front - 0.08, roof_z1),
+            (roof_front, roof_z0 + 0.01),
         ]
-        _append_bm(bm, profile(canopy_pts, fender_hw * 0.88, bevel=0.025), "canvas", slot_names)
-        pole_top = z_max - 0.04
-        for px, py in ((front_x - 0.48, fender_hw * 0.76), (front_x - 0.48, -fender_hw * 0.76)):
-            _append_bm(bm, cylinder(0.024, pole_top - 0.85, 6, (px, py, (pole_top + 0.85) / 2)), "trim", slot_names)
-        for px, py in ((x_min + 0.36, fender_hw * 0.86), (x_min + 0.36, -fender_hw * 0.86)):
-            _append_bm(bm, cylinder(0.024, pole_top - 0.62, 6, (px, py, (pole_top + 0.62) / 2)), "trim", slot_names)
-        ws = quad([(front_x - 0.25, -0.52, 0.90), (front_x - 0.25, 0.52, 0.90), (front_x - 0.50, 0.50, z_max - 0.06), (front_x - 0.50, -0.50, z_max - 0.06)])
+        _append_bm(bm, profile(canopy_pts, fender_hw * 0.88, bevel=0.02), "canvas", slot_names)
+        _append_bm(
+            bm,
+            box((roof_front - roof_back - 0.04, fender_hw * 1.72, 0.036), ((roof_back + roof_front) / 2, 0, roof_z0 + 0.01)),
+            "trim",
+            slot_names,
+        )
+
+        # Solid front & rear tubular support posts anchored into cowl and rear deck + tilted windshield frame
+        ws_bot_x, ws_bot_z = front_x - 0.44, 0.86
+        ws_top_x, ws_top_z = roof_front - 0.04, roof_z0 + 0.01
+        post_y = fender_hw * 0.76
+        for side in (1, -1):
+            p0 = Vector((ws_bot_x, side * post_y, ws_bot_z))
+            p1 = Vector((ws_top_x, side * post_y, ws_top_z))
+            d = p1 - p0
+            post = cylinder(0.024, d.length, 6)
+            bmesh.ops.rotate(post, matrix=Matrix.Rotation(math.atan2(d.x, d.z), 3, "Y"), verts=list(post.verts))
+            bmesh.ops.translate(post, vec=(p0 + p1) / 2, verts=list(post.verts))
+            _append_bm(bm, post, "trim", slot_names)
+
+            rear_x = roof_back + 0.06
+            _append_bm(bm, cylinder(0.024, roof_z0 - 0.74, 6, (rear_x, side * post_y, (roof_z0 + 0.74) / 2)), "trim", slot_names)
+            _append_bm(bm, cylinder(0.020, roof_z0 - 0.82, 6, (-0.18, side * (fender_hw * 0.82), (roof_z0 + 0.82) / 2)), "trim", slot_names)
+
+        # Framed windshield cross-rails + recessed glass pane
+        _append_bm(bm, box((0.045, post_y * 2 + 0.03, 0.045), (ws_bot_x, 0, ws_bot_z + 0.015)), "trim", slot_names)
+        _append_bm(bm, box((0.045, post_y * 2 + 0.03, 0.045), (ws_top_x, 0, ws_top_z - 0.01)), "trim", slot_names)
+        gy = post_y - 0.015
+        ws = quad(
+            [
+                (ws_bot_x, -gy, ws_bot_z + 0.02),
+                (ws_bot_x, gy, ws_bot_z + 0.02),
+                (ws_top_x, gy, ws_top_z - 0.015),
+                (ws_top_x, -gy, ws_top_z - 0.015),
+            ]
+        )
         _append_bm(bm, ws, "glass", slot_names)
-        for side in (1, -1):
-            curtain = quad([(x_min + 0.22, side * (fender_hw * 0.80), z_max - 0.30), (-0.15, side * (fender_hw * 0.80), z_max - 0.30), (-0.15, side * (fender_hw * 0.78), z_max - 0.06), (x_min + 0.22, side * (fender_hw * 0.78), z_max - 0.06)])
-            if side < 0:
-                bmesh.ops.reverse_faces(curtain, faces=curtain.faces)
-            _append_bm(bm, curtain, "glass", slot_names)
-        _append_bm(bm, box((0.55, 0.96, 0.28), (-0.55, 0, 0.54), bevel=0.04), "interior", slot_names)
-        _append_bm(bm, box((0.28, 0.88, 0.32), (front_x - 0.45, 0, 0.80), bevel=0.03), "interior", slot_names)
+        # Framed rear weather-screen window between rear canopy posts so open shuttle has a proper roof envelope
+        rear_x = roof_back + 0.06
+        _append_bm(bm, box((0.04, post_y * 2 + 0.03, 0.04), (rear_x, 0, 1.18)), "trim", slot_names)
+        _append_bm(bm, box((0.04, post_y * 2 + 0.03, 0.04), (rear_x, 0, ws_top_z - 0.01)), "trim", slot_names)
+        rw = quad(
+            [
+                (rear_x, gy, 1.19),
+                (rear_x, -gy, 1.19),
+                (rear_x, -gy, ws_top_z - 0.015),
+                (rear_x, gy, ws_top_z - 0.015),
+            ]
+        )
+        _append_bm(bm, rw, "glass", slot_names)
+        _append_bm(bm, box((0.55, 0.96, 0.24), (-0.55, 0, 0.56), bevel=0.03), "interior", slot_names)
     elif spec.extra == "pickup_rollbar":
+        trim_idx = slot_names.index("trim")
+        crumpled_tubs = [
+            f
+            for f in bm.faces
+            if f.material_index == trim_idx
+            and -2.18 < f.calc_center_median().x < -1.14
+            and f.calc_center_median().z > 0.78
+            and any(0.58 < abs(v.co.y) < 0.79 and 0.73 < v.co.z < 1.06 for v in f.verts)
+        ]
+        if crumpled_tubs:
+            bmesh.ops.delete(bm, geom=crumpled_tubs, context="FACES_ONLY")
         cab_back = metrics_hints["cabin_rear"]
-        hw = fender_hw * 0.80
-        _append_bm(bm, cylinder(0.045, hw * 2, 8, (cab_back - 0.14, 0, z_max - 0.05), axis="Y"), "chrome", slot_names)
+        rx = cab_back - 0.10
+        hw = fender_hw * 0.79
+        z_top = z_max - 0.05
+        z_rail = 1.30
+        _append_bm(bm, cylinder(0.044, hw * 2, 4, (rx, 0, z_top), axis="Y"), "chrome", slot_names)
         for side in (1, -1):
-            _append_bm(bm, cylinder(0.04, 0.58, 8, (cab_back - 0.14, side * hw, z_max - 0.34)), "chrome", slot_names)
+            _append_bm(bm, cylinder(0.04, z_top - z_rail, 4, (rx, side * hw, (z_top + z_rail) / 2)), "chrome", slot_names)
+            p0 = Vector((rx, side * hw, z_top - 0.04))
+            p1 = Vector((rx - 0.58, side * hw, z_rail + 0.02))
+            d = p0 - p1
+            brace = cylinder(0.036, d.length, 4)
+            bmesh.ops.rotate(brace, matrix=Matrix.Rotation(math.atan2(d.x, d.z), 3, "Y"), verts=list(brace.verts))
+            bmesh.ops.translate(brace, vec=(p0 + p1) / 2, verts=list(brace.verts))
+            _append_bm(bm, brace, "chrome", slot_names)
+            _append_bm(bm, box((0.98, 0.21, 0.26), (-1.66, side * 0.705, 0.87)), "trim", slot_names)
     elif spec.extra == "hatch_interior":
         cx_min = metrics_hints["cx_min"]
         cx_max = metrics_hints["cx_max"]
@@ -396,12 +489,12 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
             if v.co.z > z_max - 0.09 and abs(v.co.y) < 0.42
         ]
         if rxs:
-            hx0 = min(rxs) + 0.18
-            hx1 = max(rxs) - 0.18
+            hx0 = min(rxs) + 0.22
+            hx1 = max(rxs) - 0.26
             if hx1 - hx0 > 0.25:
                 _append_bm(
                     bm,
-                    box((hx1 - hx0, fender_hw * 0.90, 0.03), ((hx1 + hx0) / 2, 0.0, z_max - 0.08)),
+                    box((hx1 - hx0, fender_hw * 0.80, 0.03), ((hx1 + hx0) / 2, 0.0, z_max - 0.13)),
                     "trim",
                     slot_names,
                 )

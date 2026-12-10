@@ -51,6 +51,7 @@ PLAYER_CABS = (
     "cruiser",
     "hatch",
     "float",
+    "cart",
     "tuktuk",
     "icecream",
     "ecar",

@@ -85,6 +85,7 @@ describe("unlockStatus", () => {
   it("unlocks all paid cabs at empty progress", () => {
     for (const car of [
       "float",
+      "cart",
       "tuktuk",
       "cabrio",
       "icecream",

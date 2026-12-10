@@ -156,6 +156,13 @@ describe("sight", () => {
     expect(tourist.bonus).toBe(TOURIST.sightTip * TOURIST.maxSights);
   });
 
+  it("scales landmark tips and cap when given a perk multiplier", () => {
+    const tourist = fare("tourist");
+    const paid = [1, 2, 3, 4, 5].flatMap((index) => sight(tourist, landmarks, [...near(index)], 2));
+    expect(paid).toEqual([1, 2, 3, 4]);
+    expect(tourist.bonus).toBe(roundCents(TOURIST.sightTip * 2 * TOURIST.maxSights));
+  });
+
   it("ignores other kinds", () => {
     expect(sight(fare("regular"), landmarks, [...near(1)])).toEqual([]);
   });

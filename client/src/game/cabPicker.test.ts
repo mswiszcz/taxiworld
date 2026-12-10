@@ -9,6 +9,7 @@ function shop(balance: number, owned: string[] = []): ShopState {
     cruiser: {},
     hatch: {},
     float: {},
+    cart: {},
     tuktuk: {},
     icecream: {},
     ecar: {},
@@ -57,6 +58,7 @@ describe("cabPickerView", () => {
     const options = view("cabbie", "cabbie", shop(0, ["float"])).options;
     expect(options.map((option) => option.car)).toEqual(CAR_IDS);
     expect(options.filter((option) => !option.owned).map((option) => option.car)).toEqual([
+      "cart",
       "tuktuk",
       "icecream",
       "ecar",

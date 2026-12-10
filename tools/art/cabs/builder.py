@@ -55,6 +55,7 @@ from cabs.modifiers import (  # noqa: E402
     _unify_float_side_paint,
 )
 from cabs.specs import CAB_SPECS, CabSpec  # noqa: E402
+from cabs.tuktuk import build_tuktuk_assembly  # noqa: E402
 
 
 def _build_door(spec: CabSpec, parts, shift, scale_vec, atlas, paint_swatch, cabin_bounds, body_bbox):
@@ -65,7 +66,7 @@ def _build_door(spec: CabSpec, parts, shift, scale_vec, atlas, paint_swatch, cab
                 door_meshes.append((m, "_Glass" in name))
     if not door_meshes:
         hw = body_bbox[2]
-        return None, (-0.05, hw - 0.012, 0.0), None
+        return None, (0.58 if spec.extra == "cart_canopy" else -0.05, hw - 0.04, 0.0), None
     bm, glass = _merge_fbx_meshes(door_meshes)
     bmesh.ops.translate(bm, vec=shift, verts=list(bm.verts))
     if spec.stretch > 0 and spec.door_prefix == "_Door_RL":
@@ -314,8 +315,35 @@ def _compute_metrics(spec: CabSpec, body_mesh, spots, fender_hw, sign_at, plate_
 
 def build_cab(name: str):
     spec = CAB_SPECS[name]
-    atlas = shared_atlas()
     mats = cab_materials(spec)
+    if spec.procedural and name == "tuktuk":
+        root = empty(name)
+        body_obj, _, _, placed_spots, fender_hw, sign_at, plate_pos, driver_seat_pos = build_tuktuk_assembly(
+            spec, mats, root
+        )
+        empty("driver_seat", root, driver_seat_pos)
+        empty("authored_interior", root)
+        m, tail_pt = _compute_metrics(spec, body_obj.data, placed_spots, fender_hw, sign_at, plate_pos)
+        build_wheels_and_rims(root, m, mats)
+        kit_front_bumpers(root, m, mats)
+        kit_rear_bumpers(root, m, mats)
+        kit_skirts(root, m, mats)
+        kit_hoods(root, m, mats)
+        kit_spoilers(root, m, mats)
+        kit_mirrors(root, m, mats)
+        kit_roof_scoops(root, m, mats)
+        kit_exhausts(root, m, mats)
+        anchors = {
+            **exhaust_anchors(m),
+            "tail_l": (tail_pt[0], tail_pt[1], tail_pt[2]),
+            "tail_r": (tail_pt[0], -tail_pt[1], tail_pt[2]),
+            "wheel_rl": (m.rear_axle, m.track, 0),
+            "wheel_rr": (m.rear_axle, -m.track, 0),
+        }
+        effect_anchors(root, anchors)
+        return root, m
+
+    atlas = shared_atlas()
     fbx_path = os.path.join(pack_source(), "FBX", "Individual Assets", "Vehicle", "Land", f"{spec.stem}.fbx")
     parts = import_car(fbx_path)
     spots = wheel_spots(parts)
@@ -509,11 +537,14 @@ def build_cab(name: str):
         roof_xs = [v.co.x for v in bm.verts if v.co.z > z_max - 0.18 and abs(v.co.y) < fender_hw * 0.34]
         sign_x = (min(roof_xs) + max(roof_xs)) / 2 if roof_xs else -0.2
         sign_z = max(roof_zs) if roof_zs else z_max
-        sign_scale = 0.88 if spec.trike else 0.96
+        sign_scale = 0.86 if (spec.trike or spec.extra == "cart_canopy") else 0.96
         _add_taxi_sign(bm, slot_names, sign_x, sign_z, sign_scale)
         sign_at = (sign_x, sign_z)
 
-    fp_z, rp_z, rp_x = (0.41 if spec.extra == "promo_cruiser" else 0.55), 0.65, None
+    if spec.extra == "cart_canopy":
+        fp_z, rp_z, rp_x = 0.40, 0.58, None
+    else:
+        fp_z, rp_z, rp_x = (0.41 if spec.extra == "promo_cruiser" else 0.55), 0.65, None
     for pm in plate_meshes:
         pxs = [v.co.x + shift.x for v in pm.vertices]
         pzs = [(v.co.z + shift.z) * sz for v in pm.vertices]
@@ -558,8 +589,9 @@ def build_cab(name: str):
         door_obj.parent = root
     else:
         db = Builder()
-        db.add(box((0.76, 0.04, 0.42), (-0.38, 0.0, 0.50), bevel=0.015), mats["paint"])
-        db.add(box((0.12, 0.02, 0.03), (-0.64, 0.025, 0.62)), mats["trim"])
+        db.add(box((0.56, 0.032, 0.038), (-0.28, 0.0, 0.72), bevel=0.01), mats["trim"])
+        db.add(cylinder(0.018, 0.24, 6, (-0.02, 0.0, 0.61)), mats["trim"])
+        db.add(box((0.10, 0.024, 0.024), (-0.48, 0.018, 0.72)), mats["chrome"])
         db.object("door_l", root, hinge)
 
     if sw_mesh is not None:
