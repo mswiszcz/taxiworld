@@ -19,7 +19,7 @@ In development, not released: there are no real players and no production data. 
 - World coordinates are metres in a local plane: `x` = east, `y` = north, origin at the city's `origin` lat/lon. Heading is radians, 0 = east, counter-clockwise. three.js mapping: `(x, z_height, -y)` → `Vector3(x, height, -y)`.
 - Server is authoritative. Client messages are validated with the zod schemas in `shared/src/protocol.ts`.
 - Persistent data → Postgres (`DATABASE_URL`). Realtime/ephemeral state (auth sessions) → Redis (`REDIS_URL`). Never hardcode connection settings; see `.env.example`.
-- 3D models: Tripo only generates (or regenerates) organic silhouettes; hard-surface vehicles/props use `bpy`/`bmesh` (`tools/art/cabs/`, `tools/art/city_props.py`). Always follow `.claude/skills/3d-asset-pipeline/SKILL.md`: rebuild single targets, pass `npm run art:audit`, and inspect the `npm run art:inspect` diagnostic sheet locally before running remote GPU verification. See `docs/art/Model Delivery.md`.
+- 3D models: Tripo only generates (or regenerates) organic silhouettes; hard-surface vehicles/props use `bpy`/`bmesh` (`tools/art/cabs/`, `tools/art/city_props.py`). Always follow `.agents/skills/3d-asset-pipeline/SKILL.md` (also symlinked at `.claude/skills/3d-asset-pipeline/SKILL.md`): align to GDD references, rebuild single targets, pass `npm run art:audit`, and inspect both `npm run art:inspect` and `npm run art:inspect:game` locally before running remote GPU verification. See `docs/art/Model Delivery.md`.
 
 ## Commands
 
@@ -31,8 +31,10 @@ Run at the repo root:
 - `npm run test:related -- <files>` — the local run for agents: only the test files that import the given source files. The full suite runs on the remote gate.
 - `npm run lint`, `npm run typecheck`.
 - `npm run art:vehicles -- [targets...]` — rebuild all cabs or specific targets (`hatch`, `cruiser`, `cabbie`, `traffic`, etc.; outside sandbox for Blender).
-- `npm run art:audit` — run `meshAudit.ts` geometry containment, surface attachment gap, trim spike, and UV1 checks.
-- `npm run art:inspect -- <glb>` — render a 2×3 Blender diagnostic contact sheet (3/4, rear exhaust check, ortho 10 cm grid, Material ID pass, cabin/joint closeup; outside sandbox).
+- `npm run art:audit` — run `meshAudit.ts` geometry containment, surface attachment gap, wheel symmetry, floating island, see-through, exterior winding, trim spike, and UV1 checks.
+- `npm run art:inspect -- <glb>` — render a local Blender diagnostic contact sheet (3×3 for cars with UV1 checker, backfaces, low arch, grille/lamp crops, and max kit; 2×3 for props/characters; outside sandbox).
+- `npm run art:inspect:game -- [cars...]` — render 13-panel live Three.js game contact sheets (`client/dev/car-sheet.html`: chase, front 3/4, low arch, rear, door+driver, max kit, 4 half-side wheel views, hood, trunk/bed, roof; outside sandbox).
+- `npm run art:inspect:cars -- [cars...]` — run `art:audit`, `art:check`, Blender `art:inspect`, and live `art:inspect:game` together (supports `--diff-against`, `--blender-only`, `--game-only`; outside sandbox).
 - `npm run art:rig-audit -- <glb>` — measure pose edge-stretch across diagnostic poses for rigged GLBs (outside sandbox).
 - `npm run art:check` — validate every GLB/KTX2 in `client/public/` against `tools/art/budgets.json` + `meshAudit.ts`.
 - `npm run remote:gate -- [ref]` — the default gate for agents: install, tests, typecheck and lint for a commit on the homelab box (sandbox off). Exit 75 means the box is unreachable: only then run the three commands locally. Uncommitted changes are not shipped.
