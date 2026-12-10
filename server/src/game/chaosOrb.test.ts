@@ -1,6 +1,8 @@
 import {
   CHAOS_ORB_CONFIG,
   CHAOS_ORB_KINDS,
+  INTEREST_RADIUS,
+  ITEMS,
   hasEffect,
   type CityData,
   type Vec2,
@@ -169,17 +171,24 @@ describe("Chaos Orbs in Simulation", () => {
     expect(hasEffect(rival.effects, "pinball")).toBe(true);
   });
 
-  it("scales traffic up for Rush Hour and restores it when finished", () => {
+  it("scales traffic up for Rush Hour near the player and restores it when finished", () => {
     const { sim, host, spot } = setupWithOrb("rushHour");
+    park(host, spot);
     const baseTraffic = sim.traffic.cars.length;
+    const nearCountBefore = sim.traffic.cars.filter(
+      (c) => Math.hypot(c.state.x - host.car.x, c.state.y - host.car.y) <= INTEREST_RADIUS,
+    ).length;
     expect(baseTraffic).toBeGreaterThan(0);
 
-    park(host, spot);
     sim.step();
     run(sim, CHAOS_ORB_CONFIG.windupSeconds);
 
     expect(hasEffect(host.effects, "juggernaut")).toBe(true);
     expect(sim.traffic.cars.length).toBeGreaterThan(baseTraffic);
+    const nearCountDuring = sim.traffic.cars.filter(
+      (c) => Math.hypot(c.state.x - host.car.x, c.state.y - host.car.y) <= INTEREST_RADIUS,
+    ).length;
+    expect(nearCountDuring).toBeGreaterThan(nearCountBefore);
 
     run(sim, 13);
     expect(sim.activeChaosOrb()).toBeNull();
@@ -207,15 +216,30 @@ describe("Chaos Orbs in Simulation", () => {
     expect(dropoff.earned).toBeGreaterThan(baseDrop.earned * 1.8);
   });
 
-  it("grants Giant Magnet and extra drops during Coin Shower", () => {
-    const { sim, host, spot } = setupWithOrb("coinShower");
+  it("grants Giant Magnet and extra drops near players during Coin Shower", () => {
+    const { sim, host, rival, spot } = setupWithOrb("coinShower");
     const baseParcels = sim.parcels.parcels.length;
+    const nearParcelsBefore = sim.parcels
+      .views()
+      .filter((p) => Math.hypot(p.x - rival.car.x, p.y - rival.car.y) <= INTEREST_RADIUS).length;
     park(host, spot);
     sim.step();
     run(sim, CHAOS_ORB_CONFIG.windupSeconds);
 
     expect(hasEffect(host.effects, "magnet")).toBe(true);
     expect(sim.parcels.parcels.length).toBe(baseParcels + CHAOS_ORB_CONFIG.coinShowerExtraParcels);
+    const nearParcelsDuring = sim.parcels
+      .views()
+      .filter((p) => Math.hypot(p.x - rival.car.x, p.y - rival.car.y) <= INTEREST_RADIUS).length;
+    expect(nearParcelsDuring).toBeGreaterThan(nearParcelsBefore);
+
+    // Giant Magnet lets the claimer collect a parcel from ITEMS.magnet.coinRadius away
+    const parcel = sim.parcels.parcels.find((p) => p.respawnAt === null)!;
+    host.item = null;
+    host.car.x = parcel.position[0] + ITEMS.magnet.coinRadius - 2;
+    host.car.y = parcel.position[1];
+    sim.step();
+    expect(host.item).toBe(parcel.item);
   });
 
   it("lets bots race and claim orbs when chaosOrbBots is true and blocks them when false", () => {

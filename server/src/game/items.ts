@@ -59,10 +59,28 @@ export class ParcelField {
     private readonly random: () => number,
   ) {}
 
-  resize(target: number): void {
+  resize(target: number, near?: readonly Vec2[]): void {
     if (this.spots.length === 0) return;
+    const nearPool =
+      near && near.length > 0
+        ? this.spots.filter((spot) =>
+            near.some(([x, y]) => {
+              const d = Math.hypot(spot[0] - x, spot[1] - y);
+              return d >= 18 && d <= 180;
+            }),
+          )
+        : [];
     while (this.parcels.length < target) {
-      const spot = this.spots[Math.floor(this.random() * this.spots.length)]!;
+      const unoccupiedNear = nearPool.filter(
+        (spot) =>
+          !this.parcels.some(
+            (existing) =>
+              Math.hypot(existing.position[0] - spot[0], existing.position[1] - spot[1]) < 2,
+          ),
+      );
+      const pool =
+        unoccupiedNear.length > 0 ? unoccupiedNear : nearPool.length > 0 ? nearPool : this.spots;
+      const spot = pool[Math.floor(this.random() * pool.length)]!;
       this.parcels.push({
         id: this.nextId++,
         position: spot,
@@ -94,11 +112,11 @@ export class ParcelField {
     }
   }
 
-  collect(x: number, y: number, now: number): Parcel | null {
+  collect(x: number, y: number, now: number, radius: number = PARCELS.pickupRadius): Parcel | null {
     const parcel = this.parcels.find(
       (candidate) =>
         candidate.respawnAt === null &&
-        Math.hypot(candidate.position[0] - x, candidate.position[1] - y) <= PARCELS.pickupRadius,
+        Math.hypot(candidate.position[0] - x, candidate.position[1] - y) <= radius,
     );
     if (parcel) parcel.respawnAt = now + PARCELS.respawnSeconds;
     return parcel ?? null;

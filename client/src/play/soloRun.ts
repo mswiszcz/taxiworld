@@ -117,6 +117,7 @@ const BUZZ_LONG = 60;
 const NO_STAMPS: ReadonlySet<number> = new Set<number>();
 const GOOD_GRADES: ReadonlySet<LicenceGrade> = new Set(["S", "A", "B"]);
 const POP = ["#ff5a3c", "#ffd23f", "#ffffff", "#3dff7a"];
+const COIN_SHOWER_SPARKS = ["#ffd23f", "#facc15", "#fff4b8", "#f59e0b"];
 
 export interface SoloRunSetup {
   mode: SoloMode;
@@ -211,6 +212,7 @@ export class SoloRun {
   private lastFareChimed = false;
   private lastCueText: string | undefined;
   private londonFogIntensity = 0;
+  private nextCoinShowerBurstAt = 0;
   private disposed = false;
 
   private readonly drawnHeight = (x: number, y: number, z = Infinity): number =>
@@ -1120,18 +1122,24 @@ export class SoloRun {
     const overdrive = ownEffects.includes("overdrive");
     const waiting = self.fare ? [] : customers;
     const hailing = nearestCustomer(position, waiting);
+    const chaosOrb = session.activeChaosOrb();
+    const chaosLandmark = chaosOrb ? ready.city.landmarks[chaosOrb.landmark] : undefined;
+    const fogActive =
+      chaosOrb?.kind === "londonFog" &&
+      (chaosOrb.phase === "windup" || chaosOrb.phase === "running");
+    const gpsActive = this.personalGps && !fogActive;
     const guidance = this.navigator.update(
       this.time,
       position,
       self,
       ready.city.landmarks,
       session.dropoffs,
-      this.personalGps,
+      gpsActive,
     );
     const destination = guidance?.target;
     const metres = self.fare && guidance ? metresLeft(guidance, position) : undefined;
     const aim =
-      guidance && this.personalGps
+      guidance && (this.personalGps || fogActive)
         ? guidance.target.position
         : this.mode === "rookie" && !session.goldenFareDone && hailing
           ? ([hailing.x, hailing.y] as Vec2)
@@ -1139,7 +1147,7 @@ export class SoloRun {
     const drawnPose = cab.drawnPose(pose);
     this.showRoute(
       ready.routeRibbon,
-      guidance?.route && this.personalGps ? guidance.along : undefined,
+      guidance?.route && gpsActive ? guidance.along : undefined,
       drawnPose.z,
     );
 
@@ -1188,6 +1196,7 @@ export class SoloRun {
       dt,
       stage.camera.position,
       camera.seated ? pose.heading : undefined,
+      fogActive,
     );
 
     if (destination) {
@@ -1203,8 +1212,6 @@ export class SoloRun {
     }
     beacon.animate(this.time, stage.camera.position);
 
-    const chaosOrb = session.activeChaosOrb();
-    const chaosLandmark = chaosOrb ? ready.city.landmarks[chaosOrb.landmark] : undefined;
     if (
       chaosOrb &&
       chaosLandmark &&
@@ -1224,9 +1231,6 @@ export class SoloRun {
     }
     chaosBeacon.animate(this.time, stage.camera.position);
 
-    const fogActive =
-      chaosOrb?.kind === "londonFog" &&
-      (chaosOrb.phase === "windup" || chaosOrb.phase === "running");
     const targetFog = fogActive ? 1 : 0;
     const fogRate = targetFog > this.londonFogIntensity ? dt / 3 : dt / 1.5;
     if (this.londonFogIntensity < targetFog) {
@@ -1238,6 +1242,19 @@ export class SoloRun {
       this.londonFogIntensity,
       Boolean(chaosOrb?.kind === "londonFog" && chaosOrb.claimerNet === SELF),
     );
+    if (
+      chaosOrb?.kind === "coinShower" &&
+      chaosOrb.phase === "running" &&
+      this.time >= this.nextCoinShowerBurstAt
+    ) {
+      this.nextCoinShowerBurstAt = this.time + 0.28;
+      const dist = 4 + Math.random() * 14;
+      const angle = pose.heading + (Math.random() - 0.5) * Math.PI * 1.4;
+      const bx = pose.x + Math.cos(angle) * dist;
+      const by = pose.y + Math.sin(angle) * dist;
+      const bz = this.drawnHeight(bx, by);
+      worldView.particles.burst(bx, bz + 6.5, -by, 10, COIN_SHOWER_SPARKS, 5.5, 1.1);
+    }
 
     if (!hailing || Math.hypot(hailing.x - pose.x, hailing.y - pose.y) > CLOSE_RANGE) {
       pickupRing.hide();
@@ -1411,11 +1428,11 @@ export class SoloRun {
         stampCustomers: NO_STAMPS,
         parcels,
         destination: destination?.position,
-        route:
-          guidance?.route && this.personalGps ? remainingRoute(guidance.route, guidance.along) : [],
-        routed: this.personalGps,
+        route: guidance?.route && gpsActive ? remainingRoute(guidance.route, guidance.along) : [],
+        routed: gpsActive,
         cabs: this.minimapCabs,
         landmarks: ready.landmarks,
+        fog: this.londonFogIntensity,
         chaosOrb:
           chaosOrb &&
           chaosLandmark &&

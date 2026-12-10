@@ -1972,15 +1972,30 @@ export class Simulation implements ItemContext {
         }
         break;
       case "rushHour":
-        this.traffic.setDensityScale(CHAOS_ORB_CONFIG.rushHourTrafficScale);
+        this.traffic.setDensityScale(
+          CHAOS_ORB_CONFIG.rushHourTrafficScale,
+          CHAOS_ORB_CONFIG.rushHourMaxExtraCars,
+          this.chaosFocusPositions().map(([x, y]) => ({ x, y })),
+        );
         if (claimer && this.solid(claimer))
           addEffect(claimer.effects, "juggernaut", outcome.duration);
         break;
-      case "coinShower":
+      case "coinShower": {
         this.coins.respawnAll();
         this.parcels.respawnAll();
+        const focus = this.chaosFocusPositions();
+        this.parcels.resize(
+          parcelTarget(this.byNet.size) + CHAOS_ORB_CONFIG.coinShowerExtraParcels,
+          focus,
+        );
+        this.coins.resize(
+          coinTarget(this.byNet.size) + CHAOS_ORB_CONFIG.coinShowerExtraCoins,
+          focus,
+          true,
+        );
         if (claimer && this.solid(claimer)) addEffect(claimer.effects, "magnet", outcome.duration);
         break;
+      }
       case "londonFog":
         break;
       case "driftStorm":
@@ -1997,7 +2012,8 @@ export class Simulation implements ItemContext {
     this.parcels.respawn(this.now);
     for (const cab of this.byNet.values()) {
       if (!cab.onShift || cab.item || cab.parked) continue;
-      const parcel = this.parcels.collect(cab.car.x, cab.car.y, this.now);
+      const radius = hasEffect(cab.effects, "magnet") ? ITEMS.magnet.coinRadius : undefined;
+      const parcel = this.parcels.collect(cab.car.x, cab.car.y, this.now, radius);
       if (!parcel) continue;
       cab.item = parcel.item;
       this.events.push({ kind: "parcel", net: cab.net, item: cab.item });
@@ -2435,13 +2451,28 @@ export class Simulation implements ItemContext {
     );
     this.customers.trim(target, everyone, INTEREST_RADIUS, this.now);
     const coinShower = this.chaosOrb.runningEffect()?.kind === "coinShower";
+    const coinFocus = coinShower ? this.chaosFocusPositions() : undefined;
     this.parcels.resize(
       parcelTarget(everyone.length) + (coinShower ? CHAOS_ORB_CONFIG.coinShowerExtraParcels : 0),
+      coinFocus,
     );
     this.coins.resize(
       coinTarget(everyone.length) + (coinShower ? CHAOS_ORB_CONFIG.coinShowerExtraCoins : 0),
-      everyone,
+      coinFocus ?? everyone,
+      coinShower,
     );
+  }
+
+  private chaosFocusPositions(): Vec2[] {
+    const humans: Vec2[] = [];
+    const all: Vec2[] = [];
+    for (const cab of this.byNet.values()) {
+      if (!cab.onShift || cab.parked) continue;
+      const pos: Vec2 = [cab.car.x, cab.car.y];
+      all.push(pos);
+      if (!cab.profile.bot) humans.push(pos);
+    }
+    return humans.length > 0 ? humans : all;
   }
 
   private nearestSpawnPoint(car: { x: number; y: number }): Vec2 {

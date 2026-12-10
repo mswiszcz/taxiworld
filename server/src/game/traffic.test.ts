@@ -1057,4 +1057,22 @@ describe("Traffic.setDensityScale", () => {
     traffic.setDensityScale(1);
     expect(traffic.cars.length).toBe(base);
   });
+
+  it("spawns extra cars near focus points and keeps them moving", () => {
+    const network = new RoadNetwork(denseLoop());
+    const traffic = new Traffic(
+      network,
+      6,
+      seeded(9),
+      ground(() => 0),
+    );
+    const base = traffic.cars.length;
+    traffic.setDensityScale(2, 4, [{ x: 0, y: 0 }]);
+    expect(traffic.cars.length).toBe(Math.min(base + 4, base * 2));
+    for (const car of traffic.cars.slice(base)) {
+      expect(car.speed).toBeGreaterThan(0);
+    }
+    traffic.setDensityScale(1);
+    expect(traffic.cars.length).toBe(base);
+  });
 });

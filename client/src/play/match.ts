@@ -185,6 +185,7 @@ const HUD_BADGE_PIXELS = 72;
 const CAB_PROGRESS = 0.98;
 const BURST_HEIGHT = 2.2;
 const POP = ["#ff5a3c", "#ffd23f", "#ffffff", "#3dff7a"];
+const COIN_SHOWER_SPARKS = ["#ffd23f", "#facc15", "#fff4b8", "#f59e0b"];
 const TOP_SPEED_FACTOR = 1.25;
 const BUZZ_SHORT = 25;
 const BUZZ_LONG = 60;
@@ -279,6 +280,7 @@ export class Match {
   private surgeBeacon: DestinationBeacon | undefined;
   private chaosBeacon: ChaosOrbBeacon | undefined;
   private londonFogIntensity = 0;
+  private nextCoinShowerBurstAt = 0;
   private pickupRing: PickupRing | undefined;
   private passengerColor: string | undefined;
   private passengerName: string | undefined;
@@ -1965,15 +1967,23 @@ export class Match {
       : unheldCustomers(snapshot?.customers ?? [], this.poachHolds, this.time);
     const hailing = nearestCustomer(position, waiting);
     const gps = this.gps();
+    const chaosOrb = snapshot?.chaosOrb;
+    const fogActive =
+      chaosOrb?.kind === "londonFog" &&
+      (chaosOrb.phase === "windup" || chaosOrb.phase === "running");
+    const gpsActive = gps && !fogActive;
     const guidance =
-      self && this.navigator.update(this.time, position, self, city.landmarks, this.dropoffs, gps);
+      self &&
+      this.navigator.update(this.time, position, self, city.landmarks, this.dropoffs, gpsActive);
     const destination = guidance?.target;
     const metres = self?.fare && guidance ? metresLeft(guidance, position) : undefined;
     const mode = this.hudMode(self);
     const aim =
-      guidance && gps && this.predictor && mode.guides ? guidance.target.position : undefined;
+      guidance && (gps || fogActive) && this.predictor && mode.guides
+        ? guidance.target.position
+        : undefined;
     const drawnPose = ownCab.drawnPose(pose);
-    this.showRoute(guidance?.route && aim ? guidance.along : undefined, drawnPose.z);
+    this.showRoute(guidance?.route && gpsActive && aim ? guidance.along : undefined, drawnPose.z);
     const fx = feel.update(
       pose,
       {
@@ -2018,6 +2028,7 @@ export class Match {
       dt,
       stage.camera.position,
       camera.seated ? pose.heading : undefined,
+      fogActive,
     );
     if (destination) {
       const [x, y] = destination.position;
@@ -2043,7 +2054,6 @@ export class Match {
       this.surgeBeacon?.hide();
     }
     this.surgeBeacon?.animate(this.time, stage.camera.position);
-    const chaosOrb = snapshot?.chaosOrb;
     const chaosLandmark = chaosOrb ? city.landmarks[chaosOrb.landmark] : undefined;
     if (
       chaosOrb &&
@@ -2064,9 +2074,6 @@ export class Match {
     }
     this.chaosBeacon?.animate(this.time, stage.camera.position);
 
-    const fogActive =
-      chaosOrb?.kind === "londonFog" &&
-      (chaosOrb.phase === "windup" || chaosOrb.phase === "running");
     const targetFog = fogActive ? 1 : 0;
     const fogRate = targetFog > this.londonFogIntensity ? dt / 3 : dt / 1.5;
     if (this.londonFogIntensity < targetFog) {
@@ -2078,6 +2085,19 @@ export class Match {
       this.londonFogIntensity,
       Boolean(chaosOrb?.kind === "londonFog" && chaosOrb.claimerNet === this.selfNet),
     );
+    if (
+      chaosOrb?.kind === "coinShower" &&
+      chaosOrb.phase === "running" &&
+      this.time >= this.nextCoinShowerBurstAt
+    ) {
+      this.nextCoinShowerBurstAt = this.time + 0.28;
+      const dist = 4 + Math.random() * 14;
+      const angle = pose.heading + (Math.random() - 0.5) * Math.PI * 1.4;
+      const bx = pose.x + Math.cos(angle) * dist;
+      const by = pose.y + Math.sin(angle) * dist;
+      const bz = this.drawnHeight(bx, by);
+      worldView.particles.burst(bx, bz + 6.5, -by, 10, COIN_SHOWER_SPARKS, 5.5, 1.1);
+    }
     this.showPickupRing(position, hailing);
     this.scene?.cityView.animate(this.time, stage.camera.position);
     this.fauna?.update(this.time, own, stage.camera.position, worldView.carThreats);
@@ -2118,9 +2138,8 @@ export class Match {
         cues,
         waiting,
         position,
-        aim,
         guidance,
-        gps,
+        gpsActive,
         surge,
         surgeLandmark,
         snapshot,
@@ -2155,9 +2174,8 @@ export class Match {
       cues,
       waiting,
       position,
-      aim,
       guidance,
-      gps,
+      gpsActive,
       surge,
       surgeLandmark,
       snapshot,
@@ -2181,7 +2199,6 @@ export class Match {
     cues: BoostCues,
     waiting: CustomerView[],
     position: Vec2,
-    aim: Vec2 | undefined,
     guidance: ReturnType<Navigator["update"]>,
     gps: boolean,
     surge: Snapshot["surge"],
@@ -2272,10 +2289,11 @@ export class Match {
         stampCustomers: this.marked,
         parcels: snapshot?.parcels ?? [],
         destination: destination?.position,
-        route: guidance?.route && aim ? remainingRoute(guidance.route, guidance.along) : [],
+        route: guidance?.route && gps ? remainingRoute(guidance.route, guidance.along) : [],
         routed: gps,
         cabs: [...remotes.values()],
         landmarks: this.landmarks,
+        fog: this.londonFogIntensity,
         surge:
           surge && surgeLandmark
             ? { position: surgeLandmark.position, radius: SURGE.radius }

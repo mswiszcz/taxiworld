@@ -100,6 +100,7 @@ export interface MinimapState {
   surge?: { position: Vec2; radius: number } | undefined;
   chaosOrb?: { position: Vec2; color: string; live: boolean } | undefined;
   revengeNet?: number | undefined;
+  fog?: number;
   time?: number;
 }
 
@@ -323,6 +324,25 @@ export class Minimap {
       state.heading - Math.atan2(frame.facing[1], frame.facing[0]) + Math.PI / 2,
       follow ? 1 : FRAME_SELF_SCALE,
     );
+    const fog = state.fog ?? 0;
+    if (fog > 0.01) {
+      context.fillStyle = `rgba(184, 192, 200, ${Math.min(0.97, fog * 0.97).toFixed(3)})`;
+      context.fillRect(0, 0, width, height);
+      if (fog >= 0.4) {
+        context.save();
+        context.globalAlpha = Math.min(1, (fog - 0.4) / 0.45);
+        context.fillStyle = "#1e293b";
+        context.textAlign = "center";
+        context.textBaseline = "middle";
+        const mainPx = Math.max(10, Math.round(Math.min(width, height) * 0.12));
+        context.font = `800 ${mainPx}px sans-serif`;
+        context.fillText("NO GPS", width / 2, height / 2 - mainPx * 0.35);
+        const subPx = Math.max(8, Math.round(mainPx * 0.56));
+        context.font = `700 ${subPx}px sans-serif`;
+        context.fillText("FOLLOW ARROW", width / 2, height / 2 + mainPx * 0.65);
+        context.restore();
+      }
+    }
     context.restore();
   }
 

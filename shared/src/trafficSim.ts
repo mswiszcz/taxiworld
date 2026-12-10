@@ -211,13 +211,21 @@ export class Traffic {
     this.nextId = count;
   }
 
-  setDensityScale(scale: number, maxExtra: number = CHAOS_ORB_CONFIG.rushHourMaxExtraCars): void {
+  setDensityScale(
+    scale: number,
+    maxExtra: number = CHAOS_ORB_CONFIG.rushHourMaxExtraCars,
+    focus: readonly Positioned[] = [],
+  ): void {
     if (this.totalCars === 0) return;
     const target = Math.min(
       this.baseCount + maxExtra,
       Math.max(this.baseCount, Math.round(this.baseCount * scale)),
     );
-    while (this.cars.length < target) this.cars.push(this.spawn(this.nextId++));
+    while (this.cars.length < target) {
+      this.cars.push(
+        focus.length > 0 ? this.spawnNear(this.nextId++, focus) : this.spawn(this.nextId++),
+      );
+    }
     while (this.cars.length > target) {
       const idx = this.cars.findIndex(
         (car, index) => index >= this.baseCount && car.knock === null,
@@ -469,6 +477,59 @@ export class Traffic {
       state: createCarState([0, 0]),
     };
     this.drop(car, avoid);
+    return car;
+  }
+
+  private spawnNear(id: number, focus: readonly Positioned[]): TrafficCar {
+    const cruise = TRAFFIC_MIN_SPEED + this.random() * (TRAFFIC_MAX_SPEED - TRAFFIC_MIN_SPEED);
+    const car: TrafficCar = {
+      id,
+      lane: 0,
+      forward: true,
+      along: 0,
+      cruise,
+      speed: cruise,
+      waited: 0,
+      next: null,
+      recent: [],
+      knock: null,
+      state: createCarState([0, 0]),
+    };
+    const nearbyLanes: number[] = [];
+    for (let index = 0; index < this.network.lanes.length; index++) {
+      if (!this.connected(index)) continue;
+      const lane = this.network.lanes[index]!;
+      const mid = lane.points[Math.floor(lane.points.length / 2)]!;
+      const start = lane.points[0]!;
+      const end = lane.points[lane.points.length - 1]!;
+      const close = focus.some(
+        (cab) =>
+          Math.hypot(mid[0] - cab.x, mid[1] - cab.y) <= 220 ||
+          Math.hypot(start[0] - cab.x, start[1] - cab.y) <= 220 ||
+          Math.hypot(end[0] - cab.x, end[1] - cab.y) <= 220,
+      );
+      if (close) nearbyLanes.push(index);
+    }
+    if (nearbyLanes.length > 0) {
+      for (let attempt = 0; attempt < SPAWN_TRIES; attempt++) {
+        const laneIndex = nearbyLanes[Math.floor(this.random() * nearbyLanes.length)]!;
+        const lane = this.network.lanes[laneIndex]!;
+        car.lane = laneIndex;
+        car.forward = lane.oneway || this.random() < 0.5;
+        car.along = this.random() * this.paths[laneIndex]!.length;
+        this.place(car);
+        const clearance = this.clearance(car, focus);
+        if (!this.crowded(car) && clearance >= 30 && clearance <= 215) {
+          this.settle(car);
+          car.speed = car.cruise * 0.75;
+          this.place(car);
+          return car;
+        }
+      }
+    }
+    this.drop(car, focus);
+    car.speed = car.cruise * 0.75;
+    this.place(car);
     return car;
   }
 

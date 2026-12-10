@@ -486,5 +486,19 @@ describe("Minimap", () => {
       expect(landmarkFills(visible)).toHaveLength(1);
       expect(visible.texts).toEqual(["Big Ben"]);
     });
+
+    it("draws gray fog veil and NO GPS warning when blinded by London Fog", () => {
+      const contexts = stubDocument();
+      const minimap = new Minimap(city(), [], "mini");
+      minimap.draw({ ...state(), fog: 1 });
+      const visible = contexts[0]!;
+      expect(
+        visible.fills.some(
+          (f) => typeof f.style === "string" && f.style.startsWith("rgba(184, 192, 200"),
+        ),
+      ).toBe(true);
+      expect(visible.texts).toContain("NO GPS");
+      expect(visible.texts).toContain("FOLLOW ARROW");
+    });
   });
 });

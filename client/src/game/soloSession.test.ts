@@ -551,4 +551,24 @@ describe("SoloSession", () => {
       claimerNet: 0,
     });
   });
+
+  it("scales solo traffic during Rush Hour and trims Coin Shower parcels when ended", () => {
+    const session = createSession("solo");
+    const baseTraffic = session.traffic.cars.length;
+    const baseParcels = session.parcelViews().length;
+
+    expect(session.devTriggerOrb("rushHour")).toBe(true);
+    for (let i = 0; i < 100; i++) session.step(IDLE_INPUT, false, 1 / 30);
+    expect(session.traffic.cars.length).toBeGreaterThan(baseTraffic);
+    for (let i = 0; i < 400; i++) session.step(IDLE_INPUT, false, 1 / 30);
+    expect(session.activeChaosOrb()).toBeNull();
+    expect(session.traffic.cars.length).toBe(baseTraffic);
+
+    expect(session.devTriggerOrb("coinShower")).toBe(true);
+    for (let i = 0; i < 100; i++) session.step(IDLE_INPUT, false, 1 / 30);
+    expect(session.parcelViews().length).toBeGreaterThan(baseParcels);
+    for (let i = 0; i < 400; i++) session.step(IDLE_INPUT, false, 1 / 30);
+    expect(session.activeChaosOrb()).toBeNull();
+    expect(session.parcelViews().length).toBeLessThanOrEqual(baseParcels);
+  });
 });

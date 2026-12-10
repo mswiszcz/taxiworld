@@ -64,9 +64,10 @@ export class CoinField {
     this.weights = sites.map((site) => siteWeight(site, hotspots));
   }
 
-  resize(target: number, viewers: readonly Vec2[]): void {
+  resize(target: number, viewers: readonly Vec2[], preferNear = false): void {
     const wanted = Math.min(target, this.sites.length);
-    while (this.groups.length < wanted) this.activate();
+    const near = preferNear ? viewers : undefined;
+    while (this.groups.length < wanted) this.activate(near);
     while (this.groups.length > wanted) this.groups.splice(this.retiree(viewers), 1);
   }
 
@@ -131,15 +132,30 @@ export class CoinField {
     return true;
   }
 
-  private activate(): void {
+  private activate(near?: readonly Vec2[]): void {
     const active = new Set(this.groups.map((group) => group.site.index));
+    const inactive = this.sites.filter((site) => !active.has(site.index));
+    if (inactive.length === 0) return;
+    let pool = inactive;
+    if (near && near.length > 0) {
+      const close = inactive.filter((site) =>
+        near.some(([x, y]) => Math.hypot(site.anchor[0] - x, site.anchor[1] - y) <= 200),
+      );
+      if (close.length > 0) {
+        pool = close;
+      } else {
+        const visible = inactive.filter((site) =>
+          near.some(
+            ([x, y]) => Math.hypot(site.anchor[0] - x, site.anchor[1] - y) <= INTEREST_RADIUS,
+          ),
+        );
+        if (visible.length > 0) pool = visible;
+      }
+    }
     let total = 0;
-    for (const site of this.sites) if (!active.has(site.index)) total += this.weights[site.index]!;
+    for (const site of pool) total += this.weights[site.index]!;
     let roll = this.random() * total;
-    const site =
-      this.sites.find(
-        (candidate) => !active.has(candidate.index) && (roll -= this.weights[candidate.index]!) < 0,
-      ) ?? this.sites.find((candidate) => !active.has(candidate.index))!;
+    const site = pool.find((candidate) => (roll -= this.weights[candidate.index]!) < 0) ?? pool[0]!;
     this.groups.push({ site, respawnAt: site.coins.map(() => null), run: null });
   }
 

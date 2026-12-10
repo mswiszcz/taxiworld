@@ -197,11 +197,13 @@ export class GuideArrow {
     roughness: 0.25,
     metalness: 0.05,
     transparent: true,
+    fog: false,
   });
   private readonly rim = new MeshStandardMaterial({
     color: "#1b1b1f",
     roughness: 0.6,
     transparent: true,
+    fog: false,
   });
   private readonly body: ExtrudeGeometry;
 
@@ -257,8 +259,9 @@ export class GuideArrow {
     dt: number,
     viewer: Vector3,
     mountHeading?: number,
+    forceShow = false,
   ): void {
-    if (!this.shown || target === undefined) {
+    if ((!this.shown && !forceShow) || target === undefined) {
       this.root.visible = false;
       this.yaw = undefined;
       return;

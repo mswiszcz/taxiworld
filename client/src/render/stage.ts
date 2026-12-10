@@ -59,8 +59,8 @@ const TARGET_FRAME_MS: Record<QualityProfile["name"], number> = {
   phone: 33.3,
   low: 33.3,
 };
-const SMOKE_FOG_COLOR = new Color("#edf2f5");
-const FOG_LIGHTS_COLOR = new Color("#f6f8fa");
+const SMOKE_FOG_COLOR = new Color("#b8c0c8");
+const FOG_LIGHTS_COLOR = new Color("#d3dae2");
 
 function skySphere(panorama: Texture): Mesh<SphereGeometry, MeshBasicMaterial> {
   const sphere = new Mesh(

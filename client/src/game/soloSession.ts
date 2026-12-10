@@ -435,6 +435,7 @@ export class SoloSession {
 
   devSpawnOrb(kind: ChaosOrbKind): boolean {
     this.traffic.setDensityScale(1);
+    this.trimExtraParcels();
     const res = this.chaosOrb.forceSpawn(kind, this.time, [this.car.x, this.car.y]);
     if (!res) return false;
     this.queuedEvents.push({ kind: "chaosOrbSpawned", orb: res.orb, landmark: res.landmark });
@@ -443,6 +444,7 @@ export class SoloSession {
 
   devTriggerOrb(kind: ChaosOrbKind): boolean {
     this.traffic.setDensityScale(1);
+    this.trimExtraParcels();
     const claim = this.chaosOrb.forceClaim(
       kind,
       { net: 0, name: "You", x: this.car.x, y: this.car.y },
@@ -466,6 +468,7 @@ export class SoloSession {
   clearChaosOrb(): void {
     this.chaosOrb.clear(this.time);
     this.traffic.setDensityScale(1);
+    this.trimExtraParcels();
   }
 
   fillTrafficPoses(
@@ -1003,6 +1006,7 @@ export class SoloSession {
     }
     if (outcome.kind === "ended") {
       if (outcome.orb === "rushHour") this.traffic.setDensityScale(1);
+      if (outcome.orb === "coinShower") this.trimExtraParcels();
       return;
     }
 
@@ -1026,7 +1030,11 @@ export class SoloSession {
         }
         break;
       case "rushHour":
-        this.traffic.setDensityScale(CHAOS_ORB_CONFIG.rushHourTrafficScale);
+        this.traffic.setDensityScale(
+          CHAOS_ORB_CONFIG.rushHourTrafficScale,
+          CHAOS_ORB_CONFIG.rushHourMaxExtraCars,
+          [{ x: this.car.x, y: this.car.y }],
+        );
         if (outcome.claimerNet === 0) addEffect(this.effects, "juggernaut", outcome.duration);
         else if (claimerBot) addEffect(claimerBot.effects, "juggernaut", outcome.duration);
         break;
@@ -1034,7 +1042,7 @@ export class SoloSession {
         if (outcome.claimerNet === 0) addEffect(this.effects, "magnet", outcome.duration);
         else if (claimerBot) addEffect(claimerBot.effects, "magnet", outcome.duration);
         while (this.parcels.length < SOLO_PARCEL_TARGET + CHAOS_ORB_CONFIG.coinShowerExtraParcels) {
-          const point = this.randomRoadPoint([this.car.x, this.car.y], 25, 220);
+          const point = this.randomRoadPoint([this.car.x, this.car.y], 16, 130);
           if (!point) break;
           this.parcels.push({
             id: this.nextParcelId++,
@@ -1051,6 +1059,16 @@ export class SoloSession {
         for (const bot of this.bots) addEffect(bot.effects, "driftStorm", outcome.duration);
         break;
     }
+  }
+
+  private trimExtraParcels(): void {
+    if (this.parcels.length <= SOLO_PARCEL_TARGET) return;
+    this.parcels.sort(
+      (a, b) =>
+        Math.hypot(a.x - this.car.x, a.y - this.car.y) -
+        Math.hypot(b.x - this.car.x, b.y - this.car.y),
+    );
+    this.parcels.length = SOLO_PARCEL_TARGET;
   }
 
   private spawnInitialParcels(spawn: Vec2, nearDropoff?: Vec2): void {
