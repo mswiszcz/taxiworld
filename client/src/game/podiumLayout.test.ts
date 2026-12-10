@@ -8,6 +8,8 @@ import {
   podiumCameraShot,
   podiumCarDriftPose,
   podiumDisplayOrder,
+  podiumFlightCamera,
+  podiumFlightDuration,
   podiumKeepouts,
   resolvePodiumAnchor,
 } from "./podiumLayout.ts";
@@ -142,5 +144,38 @@ describe("podiumLayout", () => {
     expect(Math.abs(settled.position[2] - base.position[2])).toBeLessThan(1e-3);
     expect(settled.fov).toBe(base.fov);
     expect(reduced).toEqual(base);
+  });
+
+  it("computes clamped rooftop-clearing aerial camera flight duration and trajectory", () => {
+    expect(podiumFlightDuration(300, true)).toBe(0);
+    expect(podiumFlightDuration(5, false)).toBe(0);
+    expect(podiumFlightDuration(20, false)).toBeCloseTo(1.15);
+    expect(podiumFlightDuration(1000, false)).toBeCloseTo(1.85);
+
+    const start = {
+      position: [180, 4, -220] as [number, number, number],
+      target: [180, 2, -200] as [number, number, number],
+      fov: 52,
+    };
+    const destPos = [-36, 4.3, 545] as const;
+    const destTarget = [-34, 5.5, 557] as const;
+
+    const atStart = podiumFlightCamera(start, destPos, destTarget, 56, 0);
+    expect(atStart.position).toEqual(start.position);
+    expect(atStart.target).toEqual(start.target);
+    expect(atStart.fov).toBe(52);
+
+    const atMid = podiumFlightCamera(start, destPos, destTarget, 56, 0.5);
+    expect(atMid.position[1]).toBeGreaterThan(20);
+    expect(atMid.fov).toBeGreaterThan(60);
+
+    const atEnd = podiumFlightCamera(start, destPos, destTarget, 56, 1);
+    expect(atEnd.position[0]).toBeCloseTo(destPos[0]);
+    expect(atEnd.position[1]).toBeCloseTo(destPos[1]);
+    expect(atEnd.position[2]).toBeCloseTo(destPos[2]);
+    expect(atEnd.target[0]).toBeCloseTo(destTarget[0]);
+    expect(atEnd.target[1]).toBeCloseTo(destTarget[1]);
+    expect(atEnd.target[2]).toBeCloseTo(destTarget[2]);
+    expect(atEnd.fov).toBeCloseTo(56);
   });
 });

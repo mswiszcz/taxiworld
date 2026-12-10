@@ -610,6 +610,10 @@ export class Hud {
     this.mapLegend.hidden = mode !== "full";
   }
 
+  setPodiumMode(active: boolean): void {
+    this.root.classList.toggle("is-podium", active);
+  }
+
   flashNotice(text: string): void {
     this.notice.show(this.pop(text, "info"), this.now);
   }

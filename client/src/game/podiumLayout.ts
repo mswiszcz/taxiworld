@@ -51,6 +51,8 @@ export interface PodiumCameraFrame {
   target: [number, number, number];
 }
 
+export type PodiumCameraFlightStart = PodiumCameraFrame;
+
 /**
  * Local podium frame: +Z faces the camera, -Z points toward Big Ben / Westminster landmark,
  * +X is camera right, +Y is up.
@@ -306,6 +308,47 @@ export function podiumCameraShot(
       base.target[0] + 0.4 * easeOut,
       base.target[1] + 0.25 * easeOut,
       base.target[2] - 1.2 * easeOut,
+    ],
+  };
+}
+
+/**
+ * Duration (in seconds) of the aerial swoop from the player's cab to the Westminster podium.
+ */
+export function podiumFlightDuration(distance: number, reducedMotion: boolean): number {
+  if (reducedMotion || distance < 8) return 0;
+  return Math.min(1.85, Math.max(1.15, 1.05 + distance / 420));
+}
+
+/**
+ * Computes a rooftop-clearing parabolic camera flyover from the player's final car camera pose to Westminster.
+ */
+export function podiumFlightCamera(
+  start: PodiumCameraFlightStart,
+  destPos: readonly [number, number, number],
+  destTarget: readonly [number, number, number],
+  destFov: number,
+  progress: number,
+): PodiumCameraFrame {
+  const t = Math.min(1, Math.max(0, progress));
+  const s = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  const targetEase = 1 - Math.pow(1 - t, 2.4);
+  const dist = Math.hypot(destPos[0] - start.position[0], destPos[2] - start.position[2]);
+  const apex = Math.min(72, Math.max(10, dist * 0.16));
+  const arcY = Math.sin(s * Math.PI) * apex;
+  const fovBoost = 10 * Math.sin(s * Math.PI);
+
+  return {
+    fov: start.fov + (destFov - start.fov) * s + fovBoost,
+    position: [
+      start.position[0] + (destPos[0] - start.position[0]) * s,
+      start.position[1] + (destPos[1] - start.position[1]) * s + arcY,
+      start.position[2] + (destPos[2] - start.position[2]) * s,
+    ],
+    target: [
+      start.target[0] + (destTarget[0] - start.target[0]) * targetEase,
+      start.target[1] + (destTarget[1] - start.target[1]) * targetEase,
+      start.target[2] + (destTarget[2] - start.target[2]) * targetEase,
     ],
   };
 }

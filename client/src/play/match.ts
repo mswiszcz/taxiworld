@@ -144,7 +144,7 @@ import { ChaosOrbBeacon, DestinationBeacon, GuideArrow, PickupRing } from "../re
 import { cabSize } from "../render/models/car.ts";
 import { PASSENGER_HEX } from "../render/models/people.ts";
 import { resolvePodiumAnchor } from "../game/podiumLayout.ts";
-import { PodiumStage, type PodiumCameraFlight } from "../render/podiumStage.ts";
+import { PodiumStage, preloadPodiumSet, type PodiumCameraFlight } from "../render/podiumStage.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
 import { Stage } from "../render/stage.ts";
 import { BoostTint } from "../ui/boostTint.ts";
@@ -445,6 +445,7 @@ export class Match {
     const scene = standbyHit ? standbyHit.scene : new LevelScene(level, world, this.kit);
     const levelSceneMs = standbyHit ? 0 : Math.round(performance.now() - sceneStart);
     this.scene = scene;
+    void preloadPodiumSet();
     if (import.meta.env.DEV) {
       scene.devCab = () => {
         if (!this.city || !this.world) return undefined;

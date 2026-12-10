@@ -101,6 +101,14 @@ Street props are modelled in detail, then reduced to low silhouettes that share 
 - **Bench size:** the pack bench is built at 78 % (`BENCH_SCALE` in `pack_props.py`): 1.97 m wide, 1.03 m tall, seat at 0.5 m, so a seated crowd figure's feet reach the ground.
 - **Details:** the bench low model has real slats. The street sign carries a plate with generic lettering, and the post box has a plate and a cipher.
 
+## Podium stage set (`tools/art/podium_set.py`)
+
+```sh
+npm run art:podium
+```
+
+Authors the 9-root Westminster ceremony kit into `client/public/models/podium_set.glb` (on-demand `"podium set"` family/group in `tools/art/budgets.json`, `<= 1,600` tris/root, `<= 256 KB` total, baked `_ao`): `podium_deck` (terraced stone/slate stage, threshold step, red carpet runner & gold rails), `podium_plinth_1/2/3` (octagonal gold/silver/bronze winner plinths with `plaque_anchor_1/2/3` empties), `podium_stanchion_run`, `podium_truss_left/right` (3D checkerboard lanterns, LED bars, spotlight canopies & confetti cannons), `podium_crown` (with counter-rotating `crown_halo`), and `podium_car_pad`. `PodiumStage` (`client/src/render/podiumStage.ts`) preloads the kit during city setup via `preloadPodiumSet()` and clones instances with stylized flat-shaded AO materials (`metalness <= 0.25`) while keeping shared GLB geometries cached across shifts.
+
 ## Verification
 
 - `npm run art:audit` runs `tools/art/meshAudit.ts` across all car GLBs (envelope containment for interior/trim/glass vs paint, surface-to-surface attachment gaps for kit parts/doors/plates, trim collapse spikes, and `uv1` bounds).

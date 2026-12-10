@@ -417,6 +417,11 @@
     "waterfront prop": {
       "assets": ["pier.glb", "boat_sail.glb"],
       "trisPerRoot": 220
+    },
+    "podium set": {
+      "assets": ["podium_set.glb"],
+      "trisPerRoot": 1600,
+      "attributes": ["_ao"]
     }
   },
   "groups": {
@@ -449,6 +454,11 @@
     },
     "garage set": {
       "families": ["pack garage"],
+      "maxBytes": 262144,
+      "onDemand": true
+    },
+    "podium set": {
+      "families": ["podium set"],
       "maxBytes": 262144,
       "onDemand": true
     }

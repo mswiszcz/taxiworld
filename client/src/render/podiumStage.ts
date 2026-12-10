@@ -1,9 +1,9 @@
 import {
-  BoxGeometry,
+  AdditiveBlending,
   CanvasTexture,
   Color,
-  ConeGeometry,
   CylinderGeometry,
+  DoubleSide,
   Group,
   InstancedMesh,
   Mesh,
@@ -12,9 +12,8 @@ import {
   Object3D,
   PerspectiveCamera,
   PlaneGeometry,
-  SphereGeometry,
+  PointLight,
   SRGBColorSpace,
-  TorusGeometry,
   Vector3,
 } from "three";
 import { cabBuildSchema, type PodiumEntry } from "@taxiworld/shared";
@@ -24,31 +23,45 @@ import {
   PODIUM_SLOTS,
   podiumCameraShot,
   podiumCarDriftPose,
+  podiumFlightCamera,
+  podiumFlightDuration,
   type PodiumAnchor,
+  type PodiumCameraFlightStart,
   type PodiumSlot,
 } from "../game/podiumLayout.ts";
+import { loadModel } from "./assets.ts";
 import { toScene } from "./coords.ts";
 import { LEVEL_GROUND } from "./groundTilt.ts";
 import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
 import { buildCar, type CarRig } from "./models/car.ts";
 import { isModelLoaded, loadModelFile } from "./models/library.ts";
+import { reflectSky } from "./models/parts.ts";
 import { Particles } from "./particles.ts";
 import { PersonaFigure } from "./persona/figure.ts";
 import type { PersonaKit } from "./persona/kit.ts";
+import { withHeroRim, withStylizedWrap } from "./stylizedLighting.ts";
+import { bakedAo, withVertexAo } from "./vertexAo.ts";
 import { ShockRings } from "./vfx/shockRings.ts";
 import { SkidMarks } from "./vfx/skidMarks.ts";
 import { SparkStreaks, type SparkTone } from "./vfx/sparkStreaks.ts";
 
-const PLINTH_COLOR = "#1e293b";
-const SKIRT_COLOR = "#0f172a";
-const CARPET_COLOR = "#991b1b";
-const CARPET_TRIM_COLOR = "#f59e0b";
-const BRASS_COLOR = "#fbbf24";
+const DECK_HEIGHT = 0.14;
+const STANCHION_X = 3.5;
+const TRUSS_X = 6.55;
+const TRUSS_Z = -0.35;
+const PODIUM_CAMERA_NEAR = 0.5;
 const CONFETTI_COUNT = 180;
 const CANNON_CONFETTI_COUNT = 60;
 const CANNON_BURST_SECONDS = 1.8;
 const HOP_SECONDS = 0.42;
-const HOP_HEIGHT = 0.32;
+const HOP_HEIGHT = 0.34;
+const COLD_SPARK_SECONDS = 3.0;
+const COLD_SPARK_NOZZLES = [
+  [-1.55, 0.2, 1.95],
+  [1.55, 0.2, 1.95],
+  [-3.85, 0.2, 0.35],
+  [3.85, 0.2, 0.35],
+] as const;
 const CONFETTI_COLORS = ["#ffc21a", "#3dff7a", "#38bdf8", "#fb7185", "#ffffff"];
 const FIREWORK_PALETTES: readonly (readonly string[])[] = [
   ["#ffc21a", "#fff3b0", "#ff7a10"],
@@ -59,16 +72,20 @@ const FIREWORK_PALETTES: readonly (readonly string[])[] = [
 const TIRE_SMOKE_COLORS = ["#cfd8e3", "#e2e8f0"] as const;
 const PAPARAZZI_FLASH_COLORS = ["#ffffff", "#e0f7ff"] as const;
 const SKID_CAPACITY = 240;
-const SPARK_CAPACITY = 180;
+const SPARK_CAPACITY = 320;
 const RING_CAPACITY = 8;
 const PARTICLE_CAPACITY = 1024;
-const HDR_COLLAR_BOOST = 1.85;
 const RANK_SPARK_TONES: readonly SparkTone[] = [2, 1, 0];
 
 export interface PodiumAudioCallbacks {
   onDriftStart?: (rank: 1 | 2 | 3) => void;
   onCarSettle?: (rank: 1 | 2 | 3, horn: HornVariant) => void;
   onFirework?: () => void;
+}
+
+export interface PodiumCameraFlight {
+  start: PodiumCameraFlightStart;
+  onArrive?: () => void;
 }
 
 interface ConfettiPiece {
@@ -85,10 +102,19 @@ interface ConfettiPiece {
   vz: number;
 }
 
+interface SearchlightBeam {
+  pivot: Group;
+  baseTiltX: number;
+  baseTiltZ: number;
+  phase: number;
+}
+
 export interface MountedWinner {
   slot: PodiumSlot;
   playerRoot: Group;
   carRoot: Group;
+  spotPadMat: MeshBasicMaterial;
+  spotBaseColor: Color;
   figure: PersonaFigure | undefined;
   rig: CarRig | undefined;
   horn: HornVariant;
@@ -99,114 +125,101 @@ export interface MountedWinner {
   nextCelebrateAt: number;
 }
 
+let cachedPodiumSet: Object3D | undefined;
+let podiumSetLoad: Promise<Object3D | undefined> | undefined;
+
+function loadPodiumSetScene(): Promise<Object3D | undefined> {
+  if (cachedPodiumSet) return Promise.resolve(cachedPodiumSet);
+  if (!podiumSetLoad) {
+    podiumSetLoad = loadModel("podium_set").then(
+      (scene) => {
+        cachedPodiumSet = scene;
+        return scene;
+      },
+      () => {
+        podiumSetLoad = undefined;
+        return undefined;
+      },
+    );
+  }
+  return podiumSetLoad;
+}
+
+/** Preloads `podium_set.glb` so Westminster stage geometry mounts immediately on shift end. */
+export function preloadPodiumSet(): Promise<void> {
+  return loadPodiumSetScene().then(() => undefined);
+}
+
 function victoryPlaque(
   slot: PodiumSlot,
   entry: PodiumEntry,
   owned: { dispose(): void }[],
 ): Mesh | undefined {
   if (typeof document === "undefined") return undefined;
+  const width = slot.rank === 1 ? 1.58 : 1.34;
+  const height = slot.rank === 1 ? 0.68 : slot.rank === 2 ? 0.39 : 0.19;
   const canvas = document.createElement("canvas");
-  canvas.width = 320;
-  canvas.height = 160;
+  canvas.width = 512;
+  canvas.height = slot.rank === 3 ? 108 : Math.round(512 * (height / width));
   const context = canvas.getContext("2d");
   if (!context) return undefined;
 
-  context.fillStyle = "#0b1224";
+  const grad = context.createLinearGradient(0, 0, 0, canvas.height);
+  grad.addColorStop(0, "#1b2848");
+  grad.addColorStop(1, "#101930");
+  context.fillStyle = grad;
   context.fillRect(0, 0, canvas.width, canvas.height);
-  context.strokeStyle = slot.color;
-  context.lineWidth = 10;
-  context.strokeRect(5, 5, canvas.width - 10, canvas.height - 10);
 
-  context.textAlign = "center";
+  context.strokeStyle = slot.color;
+  context.lineWidth = slot.rank === 3 ? 8 : 12;
+  const inset = context.lineWidth / 2;
+  context.strokeRect(inset, inset, canvas.width - inset * 2, canvas.height - inset * 2);
+
   context.textBaseline = "middle";
-  context.fillStyle = slot.color;
-  context.font = "900 44px sans-serif";
-  context.fillText(`#${slot.rank}`, canvas.width / 2, 38);
+  context.shadowColor = "rgba(0,0,0,0.6)";
+  context.shadowBlur = 6;
 
   const label = entry.name.trim().slice(0, 12).toUpperCase() || `DRIVER #${slot.rank}`;
-  context.fillStyle = "#f8fafc";
-  context.font = "800 28px sans-serif";
-  context.fillText(label, canvas.width / 2, 86);
+  const moneyText = `£${Math.round(entry.money).toLocaleString("en-US")}`;
 
-  context.fillStyle = "#4ade80";
-  context.font = "900 32px sans-serif";
-  context.fillText(`£${Math.round(entry.money).toLocaleString("en-US")}`, canvas.width / 2, 128);
+  if (slot.rank === 3) {
+    const midY = canvas.height / 2;
+    context.textAlign = "left";
+    context.fillStyle = slot.color;
+    context.font = "900 44px sans-serif";
+    context.fillText(`#${slot.rank}`, 24, midY);
+
+    context.textAlign = "center";
+    context.fillStyle = "#f8fafc";
+    context.font = "800 34px sans-serif";
+    context.fillText(label, canvas.width * 0.48, midY);
+
+    context.textAlign = "right";
+    context.fillStyle = "#4ade80";
+    context.font = "900 38px sans-serif";
+    context.fillText(moneyText, canvas.width - 24, midY);
+  } else {
+    context.textAlign = "center";
+    const h = canvas.height;
+    context.fillStyle = slot.color;
+    context.font = `900 ${Math.round(h * 0.28)}px sans-serif`;
+    context.fillText(`#${slot.rank}`, canvas.width / 2, h * 0.24);
+
+    context.fillStyle = "#f8fafc";
+    context.font = `800 ${Math.round(h * 0.21)}px sans-serif`;
+    context.fillText(label, canvas.width / 2, h * 0.55);
+
+    context.fillStyle = "#4ade80";
+    context.font = `900 ${Math.round(h * 0.22)}px sans-serif`;
+    context.fillText(moneyText, canvas.width / 2, h * 0.82);
+  }
 
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
-  const width = slot.rank === 1 ? 1.55 : 1.32;
-  const height = Math.min(slot.rank === 1 ? 0.72 : 0.62, Math.max(0.24, slot.height - 0.16));
   const geometry = new PlaneGeometry(width, height);
   const material = new MeshBasicMaterial({ map: texture });
   owned.push(texture, geometry, material);
   return new Mesh(geometry, material);
-}
-
-function checkerTexture(owned: { dispose(): void }[]): CanvasTexture | undefined {
-  if (typeof document === "undefined") return undefined;
-  const canvas = document.createElement("canvas");
-  canvas.width = 128;
-  canvas.height = 128;
-  const context = canvas.getContext("2d");
-  if (!context) return undefined;
-  const size = 32;
-  for (let row = 0; row < 4; row++) {
-    for (let col = 0; col < 4; col++) {
-      context.fillStyle = (row + col) % 2 === 0 ? "#111827" : "#facc15";
-      context.fillRect(col * size, row * size, size, size);
-    }
-  }
-  const texture = new CanvasTexture(canvas);
-  texture.colorSpace = SRGBColorSpace;
-  owned.push(texture);
-  return texture;
-}
-
-function buildCrown(owned: { dispose(): void }[]): Group {
-  const crown = new Group();
-  crown.name = "champion-crown";
-
-  const goldMat = new MeshStandardMaterial({
-    color: "#ffd026",
-    emissive: "#a16207",
-    emissiveIntensity: 0.45,
-    roughness: 0.22,
-    metalness: 0.85,
-  });
-  const capMat = new MeshStandardMaterial({
-    color: CARPET_COLOR,
-    roughness: 0.78,
-    metalness: 0.08,
-  });
-  const gemMat = new MeshBasicMaterial({ color: new Color(2.4, 2.1, 0.9) });
-
-  const bandGeo = new TorusGeometry(0.27, 0.06, 8, 8);
-  bandGeo.rotateX(Math.PI / 2);
-  const band = new Mesh(bandGeo, goldMat);
-
-  const capGeo = new CylinderGeometry(0.23, 0.23, 0.14, 8);
-  const cap = new Mesh(capGeo, capMat);
-  cap.position.y = 0.06;
-
-  const spikeGeo = new ConeGeometry(0.085, 0.24, 4);
-  const gemGeo = new SphereGeometry(0.036, 8, 6);
-  crown.add(band, cap);
-
-  for (let i = 0; i < 5; i++) {
-    const angle = (i / 5) * Math.PI * 2;
-    const sx = Math.cos(angle) * 0.24;
-    const sz = Math.sin(angle) * 0.24;
-    const spike = new Mesh(spikeGeo, goldMat);
-    spike.position.set(sx, 0.17, sz);
-    spike.rotation.z = -Math.cos(angle) * 0.22;
-    spike.rotation.x = Math.sin(angle) * 0.22;
-    const gem = new Mesh(gemGeo, gemMat);
-    gem.position.set(sx * 1.08, 0.28, sz * 1.08);
-    crown.add(spike, gem);
-  }
-
-  owned.push(goldMat, capMat, gemMat, bandGeo, capGeo, spikeGeo, gemGeo);
-  return crown;
 }
 
 function seededUnit(seed: number): number {
@@ -216,7 +229,7 @@ function seededUnit(seed: number): number {
 
 /**
  * In-world 3D #2 · #1 · #3 Westminster podium mounted directly into the active city scene.
- * Players stand on stepped plinths in front of Big Ben while their driverless cabs drift into place behind them.
+ * Players stand on sculpted octagonal plinths in front of Big Ben while their driverless cabs drift into place behind them.
  */
 export class PodiumStage {
   readonly root = new Group();
@@ -232,14 +245,23 @@ export class PodiumStage {
   private readonly halos: LampHalos | undefined;
   private readonly confettiMesh: InstancedMesh;
   private readonly confetti: ConfettiPiece[] = [];
+  private readonly searchlights: SearchlightBeam[] = [];
+  private readonly ledStrips: MeshBasicMaterial[] = [];
   private readonly dummy = new Object3D();
   private readonly localCam = new Vector3();
   private readonly worldCam = new Vector3();
   private readonly worldTarget = new Vector3();
+  private readonly flightDuration: number;
+  private readonly winnerEntries: readonly PodiumEntry[];
+  private crownHalo: Object3D | undefined;
+  private setMounted = false;
+  private flightElapsed = 0;
+  private arrived: boolean;
   private elapsed = 0;
   private activeDriftSlip = 0;
   private cameraKick = 0;
   private fovPunch = 0;
+  private coldSparkUntil = 0;
   private twinSalvoFired = false;
   private nextFireworkAt = 1.15;
   private fireworkIndex = 0;
@@ -254,39 +276,46 @@ export class PodiumStage {
     private readonly reducedMotion: boolean,
     worldParent?: Object3D,
     private readonly audio?: PodiumAudioCallbacks,
+    private readonly flight?: PodiumCameraFlight,
+    podiumSet?: Object3D,
   ) {
     this.root.name = "westminster-podium";
     toScene(anchor.x, anchor.y, anchor.z, this.worldOrigin);
     this.root.position.copy(this.worldOrigin);
     this.root.rotation.y = anchor.rotationY;
 
+    this.arrived = !flight;
+    if (flight) {
+      const [sx, sy, sz] = flight.start.position;
+      const dist = Math.hypot(
+        sx - this.worldOrigin.x,
+        sy - this.worldOrigin.y,
+        sz - this.worldOrigin.z,
+      );
+      this.flightDuration = podiumFlightDuration(dist, this.reducedMotion);
+    } else {
+      this.flightDuration = 0;
+    }
+
     this.rings = new ShockRings(reducedMotion, RING_CAPACITY);
     if (worldParent) this.halos = new LampHalos(worldParent);
     this.particles = typeof document === "undefined" ? undefined : new Particles(PARTICLE_CAPACITY);
 
-    this.buildCarpetStage();
-    this.buildStanchions();
-    this.buildPylons();
-
-    const plinthBaseMat = new MeshStandardMaterial({
-      color: PLINTH_COLOR,
-      roughness: 0.72,
-      metalness: 0.2,
-    });
-    const skirtMat = new MeshStandardMaterial({
-      color: SKIRT_COLOR,
-      roughness: 0.8,
-      metalness: 0.15,
-    });
-    this.owned.push(plinthBaseMat, skirtMat);
+    this.buildSearchlights();
+    this.addPremiereLights();
 
     this.root.add(this.skids.mesh, this.sparks.mesh, this.rings.mesh);
     if (this.particles) this.root.add(this.particles.points);
 
     const topThree = entries.slice(0, 3);
+    this.winnerEntries = topThree;
     topThree.forEach((entry, index) => {
       const slot = PODIUM_SLOTS[index]!;
-      this.buildPlinth(slot, entry, plinthBaseMat, skirtMat);
+      const spotBaseColor = new Color(slot.color);
+      const spotPadMat = new MeshBasicMaterial({
+        color: spotBaseColor.clone().multiplyScalar(this.reducedMotion ? 2.2 : 0.4),
+      });
+      this.owned.push(spotPadMat);
 
       const playerRoot = new Group();
       playerRoot.position.set(slot.x, slot.height, slot.z);
@@ -306,8 +335,9 @@ export class PodiumStage {
       }
 
       if (slot.rank === 1) {
-        const crown = buildCrown(this.owned);
-        crown.position.set(slot.x, slot.height + 2.42, slot.z);
+        const crown = new Group();
+        crown.name = "champion-crown";
+        crown.position.set(slot.x, slot.height + 2.48, slot.z);
         this.root.add(crown);
         (this as { crown: Group | undefined }).crown = crown;
       }
@@ -326,6 +356,8 @@ export class PodiumStage {
         slot,
         playerRoot,
         carRoot,
+        spotPadMat,
+        spotBaseColor,
         figure,
         rig: undefined,
         horn: look.horn,
@@ -344,8 +376,19 @@ export class PodiumStage {
       }
     });
 
+    const resolvedSet = podiumSet ?? cachedPodiumSet;
+    if (resolvedSet) {
+      this.mountPodiumSet(resolvedSet);
+    } else {
+      void loadPodiumSetScene().then((scene) => {
+        if (scene && !this.disposed && !this.setMounted) {
+          this.mountPodiumSet(scene);
+        }
+      });
+    }
+
     const confettiGeo = new PlaneGeometry(0.16, 0.28);
-    const confettiMat = new MeshBasicMaterial({ color: "#ffffff", side: 2 });
+    const confettiMat = new MeshBasicMaterial({ color: "#ffffff", side: DoubleSide });
     this.owned.push(confettiGeo, confettiMat);
     this.confettiMesh = new InstancedMesh(confettiGeo, confettiMat, CONFETTI_COUNT);
     this.confettiMesh.frustumCulled = false;
@@ -380,179 +423,200 @@ export class PodiumStage {
     return this.activeDriftSlip;
   }
 
-  private buildCarpetStage(): void {
-    const borderGeo = new PlaneGeometry(9.0, 5.1);
-    const borderMat = new MeshStandardMaterial({
-      color: CARPET_TRIM_COLOR,
-      roughness: 0.45,
-      metalness: 0.4,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    });
-    const border = new Mesh(borderGeo, borderMat);
-    border.rotation.x = -Math.PI / 2;
-    border.position.set(0, 0.02, 2.25);
-    border.receiveShadow = true;
-
-    const carpetGeo = new PlaneGeometry(8.6, 4.7);
-    const carpetMat = new MeshStandardMaterial({
-      color: CARPET_COLOR,
-      roughness: 0.88,
-      metalness: 0.04,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    });
-    const carpet = new Mesh(carpetGeo, carpetMat);
-    carpet.rotation.x = -Math.PI / 2;
-    carpet.position.set(0, 0.03, 2.25);
-    carpet.receiveShadow = true;
-
-    this.owned.push(borderGeo, borderMat, carpetGeo, carpetMat);
-    this.root.add(border, carpet);
-  }
-
-  private buildStanchions(): void {
-    const brassMat = new MeshStandardMaterial({
-      color: BRASS_COLOR,
-      roughness: 0.25,
-      metalness: 0.82,
-    });
-    const ropeMat = new MeshStandardMaterial({
-      color: CARPET_COLOR,
-      roughness: 0.82,
-      metalness: 0.05,
-    });
-    const baseGeo = new CylinderGeometry(0.18, 0.2, 0.06, 12);
-    const postGeo = new CylinderGeometry(0.038, 0.045, 0.88, 10);
-    const capGeo = new SphereGeometry(0.068, 10, 8);
-    const ropeGeo = new CylinderGeometry(0.028, 0.028, 1.9, 8);
-    ropeGeo.rotateX(Math.PI / 2);
-    this.owned.push(brassMat, ropeMat, baseGeo, postGeo, capGeo, ropeGeo);
-
-    const zRows = [0.6, 2.5, 4.4];
-    for (const side of [-1, 1] as const) {
-      const x = side * 4.25;
-      for (const z of zRows) {
-        const base = new Mesh(baseGeo, brassMat);
-        base.position.set(x, 0.05, z);
-        const post = new Mesh(postGeo, brassMat);
-        post.position.set(x, 0.49, z);
-        post.castShadow = true;
-        const cap = new Mesh(capGeo, brassMat);
-        cap.position.set(x, 0.95, z);
-        this.root.add(base, post, cap);
+  private preparePodiumNode(
+    source: Object3D,
+    options: {
+      castShadow?: boolean;
+      receiveShadow?: boolean;
+      ledMaterial?: MeshBasicMaterial;
+      collectLedStrips?: boolean;
+    } = {},
+  ): Object3D {
+    const node = source.clone(true);
+    node.traverse((child) => {
+      if (!(child instanceof Mesh)) return;
+      const geometry = child.geometry;
+      if (!geometry.getAttribute("ao")) {
+        geometry.setAttribute("ao", bakedAo(geometry));
       }
-      for (let i = 0; i < zRows.length - 1; i++) {
-        const rope = new Mesh(ropeGeo, ropeMat);
-        rope.position.set(x, 0.78, (zRows[i]! + zRows[i + 1]!) / 2);
-        this.root.add(rope);
+      const srcMat = Array.isArray(child.material) ? child.material[0] : child.material;
+      const matName = srcMat?.name ?? "";
+      if (matName.startsWith("led_")) {
+        if (options.ledMaterial) {
+          child.material = options.ledMaterial;
+        } else {
+          const base =
+            srcMat instanceof MeshStandardMaterial
+              ? srcMat.emissive.clone().add(srcMat.color.clone().multiplyScalar(0.35))
+              : new Color("#ffd12a");
+          const ledMat = new MeshBasicMaterial({
+            color: base.multiplyScalar(1.65),
+          });
+          this.owned.push(ledMat);
+          if (options.collectLedStrips) this.ledStrips.push(ledMat);
+          child.material = ledMat;
+        }
+        child.castShadow = false;
+        child.receiveShadow = false;
+        return;
+      }
+      const std = srcMat instanceof MeshStandardMaterial ? srcMat : undefined;
+      const mat = new MeshStandardMaterial({
+        name: matName,
+        color: std ? std.color.clone() : new Color("#ece0ca"),
+        roughness: std ? std.roughness : 0.72,
+        metalness: std ? Math.min(0.25, std.metalness) : 0.05,
+        flatShading: true,
+      });
+      withVertexAo(withHeroRim(withStylizedWrap(mat)));
+      if (matName === "gold_bright" || matName === "silver_bright" || matName === "bronze_bright") {
+        reflectSky(mat, 0.35);
+      }
+      this.owned.push(mat);
+      child.material = mat;
+      child.castShadow = options.castShadow ?? true;
+      child.receiveShadow = options.receiveShadow ?? true;
+    });
+    return node;
+  }
+
+  private mountPodiumSet(scene: Object3D): void {
+    this.setMounted = true;
+    const deckSrc = scene.getObjectByName("podium_deck");
+    if (deckSrc) {
+      const deck = this.preparePodiumNode(deckSrc, { castShadow: false, receiveShadow: true });
+      deck.position.set(0, 0, 0);
+      this.root.add(deck);
+    }
+
+    const stanchionSrc = scene.getObjectByName("podium_stanchion_run");
+    if (stanchionSrc) {
+      for (const side of [-1, 1] as const) {
+        const run = this.preparePodiumNode(stanchionSrc, { castShadow: true, receiveShadow: true });
+        run.position.set(side * STANCHION_X, DECK_HEIGHT, 0);
+        this.root.add(run);
+      }
+    }
+
+    const leftTrussSrc = scene.getObjectByName("podium_truss_left");
+    if (leftTrussSrc) {
+      const leftTruss = this.preparePodiumNode(leftTrussSrc, {
+        castShadow: true,
+        receiveShadow: true,
+        collectLedStrips: true,
+      });
+      leftTruss.position.set(-TRUSS_X, 0, TRUSS_Z);
+      this.root.add(leftTruss);
+    }
+
+    const rightTrussSrc = scene.getObjectByName("podium_truss_right");
+    if (rightTrussSrc) {
+      const rightTruss = this.preparePodiumNode(rightTrussSrc, {
+        castShadow: true,
+        receiveShadow: true,
+        collectLedStrips: true,
+      });
+      rightTruss.position.set(TRUSS_X, 0, TRUSS_Z);
+      this.root.add(rightTruss);
+    }
+
+    const padSrc = scene.getObjectByName("podium_car_pad");
+    this.winners.forEach((winner, index) => {
+      const entry = this.winnerEntries[index];
+      const plinthSrc = scene.getObjectByName(`podium_plinth_${winner.slot.rank}`);
+      if (plinthSrc) {
+        const plinth = this.preparePodiumNode(plinthSrc, { castShadow: true, receiveShadow: true });
+        plinth.position.set(winner.slot.x, 0, winner.slot.z);
+        if (entry) {
+          const anchor = plinth.getObjectByName(`plaque_anchor_${winner.slot.rank}`);
+          const plaque = victoryPlaque(winner.slot, entry, this.owned);
+          if (anchor && plaque) anchor.add(plaque);
+        }
+        this.root.add(plinth);
+      }
+
+      if (padSrc) {
+        const pad = this.preparePodiumNode(padSrc, {
+          castShadow: false,
+          receiveShadow: true,
+          ledMaterial: winner.spotPadMat,
+        });
+        pad.position.set(winner.slot.carX, 0, winner.slot.carZ);
+        this.root.add(pad);
+      }
+    });
+
+    if (this.crown) {
+      const crownSrc = scene.getObjectByName("podium_crown");
+      if (crownSrc) {
+        const crownObj = this.preparePodiumNode(crownSrc, {
+          castShadow: false,
+          receiveShadow: false,
+        });
+        crownObj.position.set(0, 0, 0);
+        this.crown.add(crownObj);
+        this.crownHalo = crownObj.getObjectByName("crown_halo");
       }
     }
   }
 
-  private buildPylons(): void {
-    const pillarGeo = new BoxGeometry(0.55, 3.5, 0.55);
-    const pillarMat = new MeshStandardMaterial({
-      color: SKIRT_COLOR,
-      roughness: 0.65,
-      metalness: 0.25,
+  private buildSearchlights(): void {
+    const beamGeo = new CylinderGeometry(0.18, 1.65, 26, 16, 1, true);
+    beamGeo.translate(0, 13, 0);
+    const goldMat = new MeshBasicMaterial({
+      color: "#fde68a",
+      transparent: true,
+      opacity: 0.065,
+      blending: AdditiveBlending,
+      depthWrite: false,
+      side: DoubleSide,
     });
-    const bandGeo = new BoxGeometry(0.59, 0.56, 0.59);
-    const checkTex = checkerTexture(this.owned);
-    const bandMat = new MeshStandardMaterial({
-      color: checkTex ? "#ffffff" : CARPET_TRIM_COLOR,
-      map: checkTex ?? null,
-      roughness: 0.45,
-      metalness: 0.15,
+    const skyMat = new MeshBasicMaterial({
+      color: "#bae6fd",
+      transparent: true,
+      opacity: 0.055,
+      blending: AdditiveBlending,
+      depthWrite: false,
+      side: DoubleSide,
     });
-    const stripGeo = new BoxGeometry(0.09, 2.55, 0.09);
-    const stripMat = new MeshBasicMaterial({ color: new Color(2.2, 1.7, 0.35) });
-    const cannonGeo = new CylinderGeometry(0.11, 0.14, 0.52, 10);
-    const cannonMat = new MeshStandardMaterial({
-      color: BRASS_COLOR,
-      roughness: 0.28,
-      metalness: 0.78,
-    });
-    this.owned.push(
-      pillarGeo,
-      pillarMat,
-      bandGeo,
-      bandMat,
-      stripGeo,
-      stripMat,
-      cannonGeo,
-      cannonMat,
-    );
+    this.owned.push(beamGeo, goldMat, skyMat);
 
-    for (const side of [-1, 1] as const) {
-      const pylon = new Group();
-      pylon.position.set(side * 4.65, 0, 0.45);
-
-      const pillar = new Mesh(pillarGeo, pillarMat);
-      pillar.position.y = 1.75;
-      pillar.castShadow = true;
-      pillar.receiveShadow = true;
-
-      const band = new Mesh(bandGeo, bandMat);
-      band.position.y = 2.65;
-
-      const strip = new Mesh(stripGeo, stripMat);
-      strip.position.set(-side * 0.27, 1.65, 0.27);
-
-      const cannon = new Mesh(cannonGeo, cannonMat);
-      cannon.position.set(-side * 0.08, 3.55, 0);
-      cannon.rotation.z = side * 0.46;
-
-      pylon.add(pillar, band, strip, cannon);
-      this.root.add(pylon);
+    const mounts: readonly {
+      x: number;
+      y: number;
+      z: number;
+      tiltX: number;
+      tiltZ: number;
+      phase: number;
+      mat: MeshBasicMaterial;
+    }[] = [
+      { x: -5.7, y: 4.86, z: TRUSS_Z, tiltX: -0.34, tiltZ: -0.22, phase: 0, mat: goldMat },
+      { x: 5.7, y: 4.86, z: TRUSS_Z, tiltX: -0.34, tiltZ: 0.22, phase: 1.7, mat: goldMat },
+      { x: -6.8, y: 0.15, z: -3.8, tiltX: -0.24, tiltZ: -0.28, phase: 0.9, mat: skyMat },
+      { x: 6.8, y: 0.15, z: -3.8, tiltX: -0.24, tiltZ: 0.28, phase: 2.5, mat: skyMat },
+    ];
+    for (const mount of mounts) {
+      const pivot = new Group();
+      pivot.position.set(mount.x, mount.y, mount.z);
+      pivot.rotation.set(mount.tiltX, 0, mount.tiltZ);
+      const beam = new Mesh(beamGeo, mount.mat);
+      pivot.add(beam);
+      this.root.add(pivot);
+      this.searchlights.push({
+        pivot,
+        baseTiltX: mount.tiltX,
+        baseTiltZ: mount.tiltZ,
+        phase: mount.phase,
+      });
     }
   }
 
-  private buildPlinth(
-    slot: PodiumSlot,
-    entry: PodiumEntry,
-    plinthBaseMat: MeshStandardMaterial,
-    skirtMat: MeshStandardMaterial,
-  ): void {
-    const skirtGeo = new BoxGeometry(2.38, 0.14, 2.08);
-    const plinthGeo = new BoxGeometry(2.15, slot.height, 1.85);
-    const collarGeo = new BoxGeometry(2.21, 0.07, 1.91);
-    const collarColor = new Color(slot.color).multiplyScalar(HDR_COLLAR_BOOST);
-    const collarMat = new MeshBasicMaterial({ color: collarColor });
-    const capGeo = new BoxGeometry(2.26, 0.09, 1.96);
-    const capMat = new MeshStandardMaterial({
-      color: slot.color,
-      roughness: 0.3,
-      metalness: 0.55,
-    });
-    this.owned.push(skirtGeo, plinthGeo, collarGeo, collarMat, capGeo, capMat);
-
-    const skirt = new Mesh(skirtGeo, skirtMat);
-    skirt.position.set(slot.x, 0.07, slot.z);
-    skirt.receiveShadow = true;
-
-    const plinth = new Mesh(plinthGeo, plinthBaseMat);
-    plinth.position.set(slot.x, slot.height / 2, slot.z);
-    plinth.castShadow = true;
-    plinth.receiveShadow = true;
-
-    const collar = new Mesh(collarGeo, collarMat);
-    collar.position.set(slot.x, Math.max(0.11, slot.height - 0.13), slot.z);
-
-    const cap = new Mesh(capGeo, capMat);
-    cap.position.set(slot.x, slot.height - 0.045, slot.z);
-    cap.castShadow = true;
-    cap.receiveShadow = true;
-
-    this.root.add(skirt, plinth, collar, cap);
-
-    const plaque = victoryPlaque(slot, entry, this.owned);
-    if (plaque) {
-      plaque.position.set(slot.x, Math.max(0.24, slot.height * 0.5), slot.z + 0.94);
-      this.root.add(plaque);
-    }
+  private addPremiereLights(): void {
+    const warmRim = new PointLight("#ffe194", 2.4, 14, 1.5);
+    warmRim.position.set(-2.6, 4.2, 3.2);
+    const coolRim = new PointLight("#dbeafe", 2.1, 14, 1.5);
+    coolRim.position.set(2.6, 4.2, 3.2);
+    this.root.add(warmRim, coolRim);
   }
 
   private mountCar(winner: MountedWinner, entry: PodiumEntry): void {
@@ -661,6 +725,36 @@ export class PodiumStage {
   private updateSpectacleEffects(): void {
     if (this.reducedMotion) return;
 
+    for (const light of this.searchlights) {
+      light.pivot.rotation.z = light.baseTiltZ + Math.sin(this.elapsed * 0.85 + light.phase) * 0.26;
+      light.pivot.rotation.x = light.baseTiltX + Math.cos(this.elapsed * 0.65 + light.phase) * 0.12;
+    }
+
+    this.ledStrips.forEach((mat, index) => {
+      const pulse = 1.45 + 0.9 * (0.5 + 0.5 * Math.sin(this.elapsed * 4.5 + index * Math.PI));
+      mat.color.setRGB(pulse, pulse * 0.76, pulse * 0.18);
+    });
+
+    if (this.elapsed < this.coldSparkUntil) {
+      for (const [nx, ny, nz] of COLD_SPARK_NOZZLES) {
+        for (let k = 0; k < 2; k++) {
+          this.sparks.emit(
+            nx + (Math.random() - 0.5) * 0.12,
+            ny,
+            nz + (Math.random() - 0.5) * 0.12,
+            (Math.random() - 0.5) * 1.4,
+            6.5 + Math.random() * 3.0,
+            (Math.random() - 0.5) * 1.4,
+            0.55 + Math.random() * 0.2,
+            0.12,
+            1.25,
+            1.8,
+            2,
+          );
+        }
+      }
+    }
+
     if (!this.twinSalvoFired && this.elapsed >= 1.15) {
       this.twinSalvoFired = true;
       this.launchFirework(-12, 17, -30, 0);
@@ -682,9 +776,9 @@ export class PodiumStage {
     if (this.particles && this.elapsed >= this.nextFlashAt) {
       const idx = this.flashIndex++;
       const side = idx % 2 === 0 ? -1 : 1;
-      const fx = side * (5.3 + seededUnit(idx * 11 + 1) * 1.9);
+      const fx = side * (3.1 + seededUnit(idx * 11 + 1) * 1.8);
       const fy = 1.45 + seededUnit(idx * 11 + 2) * 0.5;
-      const fz = 1.6 + seededUnit(idx * 11 + 3) * 3.0;
+      const fz = 2.4 + seededUnit(idx * 11 + 3) * 3.2;
       for (let i = 0; i < 4; i++) {
         this.particles.emit(
           fx + (Math.random() - 0.5) * 0.2,
@@ -711,9 +805,9 @@ export class PodiumStage {
       let z: number;
       if (cannonActive && i < CANNON_CONFETTI_COUNT) {
         const flight = time + (i % 6) * 0.04;
-        x = piece.cannonSide * 4.65 + piece.vx * flight;
-        y = Math.max(0.25, 3.55 + piece.vy * flight - 4.2 * flight * flight);
-        z = 0.45 + piece.vz * flight;
+        x = piece.cannonSide * (TRUSS_X - 0.58) + piece.vx * flight;
+        y = Math.max(0.25, 3.65 + piece.vy * flight - 4.2 * flight * flight);
+        z = TRUSS_Z + 0.42 + piece.vz * flight;
       } else {
         const travel = this.reducedMotion ? 0 : time * piece.fallSpeed;
         y = 1 + ((piece.y - 1 - (travel % 7.5) + 7.5) % 7.5);
@@ -734,7 +828,17 @@ export class PodiumStage {
   }
 
   update(dt: number, camera: PerspectiveCamera, width: number, height: number): void {
-    this.elapsed += dt;
+    const flying = this.flight && !this.arrived;
+    if (flying) {
+      this.flightElapsed += dt;
+      const overlapStart = Math.max(0, this.flightDuration - 0.25);
+      if (this.flightElapsed > overlapStart) {
+        this.elapsed += Math.min(dt, this.flightElapsed - overlapStart);
+      }
+    } else {
+      this.elapsed += dt;
+    }
+
     this.cameraKick *= Math.exp(-12 * dt);
     this.fovPunch *= Math.exp(-9 * dt);
 
@@ -775,6 +879,7 @@ export class PodiumStage {
 
       if (!winner.wasSettled && pose.settled) {
         winner.wasSettled = true;
+        winner.spotPadMat.color.copy(winner.spotBaseColor).multiplyScalar(2.4);
         winner.figure?.celebrate();
         this.rings.emit(
           winner.slot.carX,
@@ -793,6 +898,9 @@ export class PodiumStage {
           0.95,
           0.6,
         );
+        if (index === 0 && !this.reducedMotion) {
+          this.coldSparkUntil = this.elapsed + COLD_SPARK_SECONDS;
+        }
         if (!this.reducedMotion) {
           this.cameraKick = Math.max(this.cameraKick, index === 0 ? 0.14 : 0.09);
           this.fovPunch = Math.max(this.fovPunch, index === 0 ? 2.4 : 1.4);
@@ -810,29 +918,63 @@ export class PodiumStage {
       }
     });
 
-    if (this.crown) {
+    if (this.crown && this.winners[0]) {
       this.crown.rotation.y = this.reducedMotion ? 0.4 : this.elapsed * 1.4;
       const bob = this.reducedMotion ? 0 : Math.sin(this.elapsed * 3.0) * 0.08;
-      this.crown.position.y = this.winners[0]!.slot.height + 2.42 + bob;
+      this.crown.position.y = this.winners[0].slot.height + 2.48 + bob;
+      if (this.crownHalo) {
+        this.crownHalo.rotation.y = this.reducedMotion ? 0 : -this.elapsed * 2.2;
+      }
     }
 
-    const frame = podiumCameraShot(width, height, this.elapsed, this.reducedMotion);
     const aspect = width / Math.max(1, height);
-    const targetFov = frame.fov + this.fovPunch;
-    if (this.cameraNeedsUpdate(camera, targetFov, aspect)) {
-      camera.fov = targetFov;
-      camera.aspect = aspect;
-      camera.near = 0.25;
-      camera.updateProjectionMatrix();
+    if (flying && this.flight) {
+      const destFrame = podiumCameraShot(width, height, this.elapsed, this.reducedMotion);
+      this.worldCam.set(destFrame.position[0], destFrame.position[1], destFrame.position[2]);
+      this.worldTarget.set(destFrame.target[0], destFrame.target[1], destFrame.target[2]);
+      this.root.localToWorld(this.worldCam);
+      this.root.localToWorld(this.worldTarget);
+
+      const progress = this.flightDuration > 0 ? this.flightElapsed / this.flightDuration : 1;
+      const flyShot = podiumFlightCamera(
+        this.flight.start,
+        [this.worldCam.x, this.worldCam.y, this.worldCam.z],
+        [this.worldTarget.x, this.worldTarget.y, this.worldTarget.z],
+        destFrame.fov,
+        progress,
+      );
+      if (this.cameraNeedsUpdate(camera, flyShot.fov, aspect)) {
+        camera.fov = flyShot.fov;
+        camera.aspect = aspect;
+        camera.near = PODIUM_CAMERA_NEAR;
+        camera.updateProjectionMatrix();
+      }
+      camera.position.set(flyShot.position[0], flyShot.position[1], flyShot.position[2]);
+      this.worldTarget.set(flyShot.target[0], flyShot.target[1], flyShot.target[2]);
+      camera.lookAt(this.worldTarget);
+
+      if (progress >= 1) {
+        this.arrived = true;
+        this.flight.onArrive?.();
+      }
+    } else {
+      const frame = podiumCameraShot(width, height, this.elapsed, this.reducedMotion);
+      const targetFov = frame.fov + this.fovPunch;
+      if (this.cameraNeedsUpdate(camera, targetFov, aspect)) {
+        camera.fov = targetFov;
+        camera.aspect = aspect;
+        camera.near = PODIUM_CAMERA_NEAR;
+        camera.updateProjectionMatrix();
+      }
+      const kickX = this.reducedMotion ? 0 : Math.sin(this.elapsed * 38) * this.cameraKick * 0.5;
+      const kickY = this.reducedMotion ? 0 : this.cameraKick;
+      this.worldCam.set(frame.position[0] + kickX, frame.position[1] + kickY, frame.position[2]);
+      this.worldTarget.set(frame.target[0], frame.target[1], frame.target[2]);
+      this.root.localToWorld(this.worldCam);
+      this.root.localToWorld(this.worldTarget);
+      camera.position.copy(this.worldCam);
+      camera.lookAt(this.worldTarget);
     }
-    const kickX = this.reducedMotion ? 0 : Math.sin(this.elapsed * 38) * this.cameraKick * 0.5;
-    const kickY = this.reducedMotion ? 0 : this.cameraKick;
-    this.worldCam.set(frame.position[0] + kickX, frame.position[1] + kickY, frame.position[2]);
-    this.worldTarget.set(frame.target[0], frame.target[1], frame.target[2]);
-    this.root.localToWorld(this.worldCam);
-    this.root.localToWorld(this.worldTarget);
-    camera.position.copy(this.worldCam);
-    camera.lookAt(this.worldTarget);
 
     this.root.updateMatrixWorld(true);
 
@@ -870,7 +1012,7 @@ export class PodiumStage {
     return (
       Math.abs(camera.fov - fov) > 1e-4 ||
       Math.abs(camera.aspect - aspect) > 1e-4 ||
-      camera.near !== 0.25
+      camera.near !== PODIUM_CAMERA_NEAR
     );
   }
 
@@ -889,6 +1031,9 @@ export class PodiumStage {
       }
     }
     this.winners.length = 0;
+    this.searchlights.length = 0;
+    this.ledStrips.length = 0;
+    this.crownHalo = undefined;
     this.skids.dispose();
     this.particles?.dispose();
     for (const resource of this.owned) resource.dispose();

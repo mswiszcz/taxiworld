@@ -1,5 +1,17 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import { PerspectiveCamera, Scene, Vector3 } from "three";
+import {
+  BoxGeometry,
+  Group,
+  Mesh,
+  MeshStandardMaterial,
+  Object3D,
+  PerspectiveCamera,
+  Scene,
+  Vector3,
+} from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import {
   cabBuild,
   defaultPersona,
@@ -29,7 +41,7 @@ function entry(net: number, name: string, car: PodiumEntry["car"], money: number
 }
 
 describe("PodiumStage", () => {
-  it("mounts Westminster ceremony with crown, fireworks, drift sparks, shock rings, halos, and horn cues", () => {
+  it("flies camera to Westminster, fires onArrive, and mounts ceremony with crown, fireworks, sparks, rings, and horns", () => {
     const cityScene = new Scene();
     const camera = new PerspectiveCamera(65, 16 / 9, 1, 600);
     const anchor = resolvePodiumAnchor(
@@ -44,6 +56,7 @@ describe("PodiumStage", () => {
     const driftStarts: number[] = [];
     const settledEvents: { rank: number; horn: string }[] = [];
     let fireworks = 0;
+    let arrived = 0;
 
     const podium = new PodiumStage(
       [
@@ -59,6 +72,14 @@ describe("PodiumStage", () => {
         onDriftStart: (rank) => driftStarts.push(rank),
         onCarSettle: (rank, horn) => settledEvents.push({ rank, horn }),
         onFirework: () => fireworks++,
+      },
+      {
+        start: {
+          position: [220, 6, -150],
+          target: [220, 3, -170],
+          fov: 52,
+        },
+        onArrive: () => arrived++,
       },
     );
     cityScene.add(podium.root);
@@ -79,24 +100,29 @@ describe("PodiumStage", () => {
       expect(winner.carRoot.visible).toBe(false);
     });
 
-    // Advance into #1 drift while #3 hasn't started yet
-    podium.update(0.15, camera, 1280, 720);
+    // Mid aerial flight: camera climbs high over London rooftops before arriving
+    podium.update(0.85, camera, 1280, 720);
+    expect(arrived).toBe(0);
+    expect(camera.position.y).toBeGreaterThan(20);
+
+    // Dive into Westminster right as ceremony overlap starts, then touch down
+    podium.update(0.8, camera, 1280, 720);
+    expect(arrived).toBe(0);
+    podium.update(0.21, camera, 1280, 720);
+    expect(arrived).toBe(1);
     expect(podium.winners[0]!.carRoot.visible).toBe(true);
-    expect(podium.winners[1]!.carRoot.visible).toBe(false);
-    expect(podium.winners[2]!.carRoot.visible).toBe(false);
     expect(driftStarts).toEqual([1]);
 
-    // Advance into #1 + #2 drifts so sparks, slip, and staggered entries activate
-    podium.update(0.2, camera, 1280, 720);
-    podium.update(0.05, camera, 1280, 720);
+    // Step across #2 drift so #1 + #2 are active while #3 has not started yet
+    podium.update(0.1, camera, 1280, 720);
     expect(driftStarts).toEqual([1, 2]);
     expect(podium.winners[2]!.carRoot.visible).toBe(false);
     expect(podium.driftSlip).toBeGreaterThan(0);
     expect(podium.sparks.count).toBeGreaterThan(0);
 
-    // Step up to right before #1 settles (t=1.10s), then across settle (t=1.18s)
+    // Step up to right before #1 settles, then across settle so shock ring + hop + fireworks trigger
     podium.update(0.7, camera, 1280, 720);
-    podium.update(0.08, camera, 1280, 720);
+    podium.update(0.1, camera, 1280, 720);
     expect(settledEvents.map((e) => e.rank)).toContain(1);
     expect(podium.rings.count).toBeGreaterThan(0);
     expect(fireworks).toBeGreaterThanOrEqual(1);
@@ -105,8 +131,9 @@ describe("PodiumStage", () => {
     podium.update(0.08, camera, 1280, 720);
     expect(podium.winners[0]!.playerRoot.position.y).toBeGreaterThan(PODIUM_SLOTS[0].height);
 
-    // Advance past #3 settle (t=1.54s) so FOV punch triggers, then decay back to 58
-    podium.update(0.28, camera, 844, 390);
+    // Advance past #3 settle so FOV punch triggers, then decay back to 58
+    podium.update(0.34, camera, 844, 390);
+    expect(arrived).toBe(1);
     expect(driftStarts).toEqual([1, 2, 3]);
     expect(settledEvents.map((e) => e.rank)).toEqual([1, 2, 3]);
     expect(settledEvents[0]!.horn).toBe("classic");
@@ -135,5 +162,205 @@ describe("PodiumStage", () => {
     expect(podium.winners).toEqual([]);
     expect(podium.root.parent).toBeNull();
     expect(cityScene.children.length).toBeLessThan(initialWorldChildren);
+  });
+
+  it("mounts podium_set GLB assets with stylized AO materials, animates crown_halo, brightens pads, and preserves shared geometries on dispose", () => {
+    const sharedGeometries: BoxGeometry[] = [];
+    const stoneMat = new MeshStandardMaterial({
+      name: "stone_cream",
+      color: "#ece0ca",
+      metalness: 0.04,
+    });
+    const highMetalMat = new MeshStandardMaterial({
+      name: "gold_bright",
+      color: "#ffc82e",
+      metalness: 0.9,
+    });
+    const ledMat = new MeshStandardMaterial({
+      name: "led_gold",
+      color: "#ffe066",
+      emissive: "#ffd12a",
+    });
+
+    function makeNode(name: string, mats: MeshStandardMaterial[]): Group {
+      const group = new Group();
+      group.name = name;
+      mats.forEach((mat, idx) => {
+        const geo = new BoxGeometry(1, 1, 1);
+        sharedGeometries.push(geo);
+        const mesh = new Mesh(geo, mat);
+        mesh.name = `${name}_part_${idx}`;
+        group.add(mesh);
+      });
+      return group;
+    }
+
+    const syntheticSet = new Group();
+    syntheticSet.add(makeNode("podium_deck", [stoneMat, ledMat]));
+    for (const rank of [1, 2, 3]) {
+      const plinth = makeNode(`podium_plinth_${rank}`, [stoneMat, highMetalMat]);
+      const anchor = new Object3D();
+      anchor.name = `plaque_anchor_${rank}`;
+      plinth.add(anchor);
+      syntheticSet.add(plinth);
+    }
+    syntheticSet.add(makeNode("podium_stanchion_run", [highMetalMat]));
+    syntheticSet.add(makeNode("podium_truss_left", [stoneMat, ledMat]));
+    syntheticSet.add(makeNode("podium_truss_right", [stoneMat, ledMat]));
+    const crown = makeNode("podium_crown", [highMetalMat]);
+    const haloGeo = new BoxGeometry(0.9, 0.05, 0.9);
+    sharedGeometries.push(haloGeo);
+    const crownHalo = new Mesh(haloGeo, ledMat);
+    crownHalo.name = "crown_halo";
+    crown.add(crownHalo);
+    syntheticSet.add(crown);
+    syntheticSet.add(makeNode("podium_car_pad", [stoneMat, ledMat]));
+
+    const disposeSpies = sharedGeometries.map((geo) => vi.spyOn(geo, "dispose"));
+
+    const anchor = resolvePodiumAnchor(
+      {
+        origin: { lat: 51.50599, lon: -0.12599 },
+        landmarks: [{ id: "big-ben", name: "Big Ben", position: [100.2, -560.5] }],
+        spawnPoints: [[0, 0]],
+      },
+      () => 2.3,
+    );
+
+    const podium = new PodiumStage(
+      [
+        entry(1, "Ace", "roadster", 240),
+        entry(2, "Bea", "limo", 180),
+        entry(3, "Cal", "hatch", 120),
+      ],
+      anchor,
+      undefined,
+      false,
+      undefined,
+      undefined,
+      undefined,
+      syntheticSet,
+    );
+
+    const mountedNames = new Map<string, number>();
+    podium.root.traverse((obj) => {
+      if (obj.name) mountedNames.set(obj.name, (mountedNames.get(obj.name) ?? 0) + 1);
+    });
+    expect(mountedNames.get("podium_deck")).toBe(1);
+    expect(mountedNames.get("podium_plinth_1")).toBe(1);
+    expect(mountedNames.get("podium_plinth_2")).toBe(1);
+    expect(mountedNames.get("podium_plinth_3")).toBe(1);
+    expect(mountedNames.get("podium_stanchion_run")).toBe(2);
+    expect(mountedNames.get("podium_truss_left")).toBe(1);
+    expect(mountedNames.get("podium_truss_right")).toBe(1);
+    expect(mountedNames.get("podium_crown")).toBe(1);
+    expect(mountedNames.get("podium_car_pad")).toBe(3);
+
+    const standardMaterials: MeshStandardMaterial[] = [];
+    podium.root.traverse((obj) => {
+      if (obj instanceof Mesh && obj.material instanceof MeshStandardMaterial) {
+        standardMaterials.push(obj.material);
+      }
+    });
+    expect(standardMaterials.length).toBeGreaterThan(0);
+    for (const mat of standardMaterials) {
+      expect(mat.flatShading).toBe(true);
+      expect(mat.defines?.USE_VERTEX_AO).toBe("");
+      expect(mat.metalness).toBeLessThanOrEqual(0.25);
+    }
+
+    const camera = new PerspectiveCamera(65, 16 / 9, 1, 600);
+    const haloMounted = podium.crown!.getObjectByName("crown_halo")!;
+    const initialHaloYaw = haloMounted.rotation.y;
+    const initialPadBrightness = podium.winners[0]!.spotPadMat.color.r;
+
+    podium.update(1.3, camera, 1280, 720);
+    expect(haloMounted.rotation.y).not.toBe(initialHaloYaw);
+    expect(podium.winners[0]!.spotPadMat.color.r).toBeGreaterThan(initialPadBrightness);
+
+    podium.dispose();
+    for (const spy of disposeSpies) {
+      expect(spy).not.toHaveBeenCalled();
+    }
+    for (const geo of sharedGeometries) geo.dispose();
+    stoneMat.dispose();
+    highMetalMat.dispose();
+    ledMat.dispose();
+  });
+
+  it("ships podium_set.glb with 9 roots, camera-facing plaque_anchor_{1,2,3}, and low-metalness stylized materials", async () => {
+    const glbPath = fileURLToPath(new URL("../../public/models/podium_set.glb", import.meta.url));
+    const bytes = readFileSync(glbPath);
+    const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    const gltf = await new GLTFLoader().parseAsync(ab, "");
+    gltf.scene.updateMatrixWorld(true);
+
+    for (const name of [
+      "podium_deck",
+      "podium_plinth_1",
+      "podium_plinth_2",
+      "podium_plinth_3",
+      "podium_stanchion_run",
+      "podium_truss_left",
+      "podium_truss_right",
+      "podium_crown",
+      "podium_car_pad",
+    ]) {
+      expect(gltf.scene.getObjectByName(name)).toBeDefined();
+    }
+    expect(gltf.scene.getObjectByName("crown_halo")).toBeDefined();
+
+    for (const rank of [1, 2, 3] as const) {
+      const plinth = gltf.scene.getObjectByName(`podium_plinth_${rank}`)!;
+      const plaqueAnchor = plinth.getObjectByName(`plaque_anchor_${rank}`);
+      expect(plaqueAnchor).toBeDefined();
+      const fwd = new Vector3(0, 0, 1).applyQuaternion(plaqueAnchor!.quaternion);
+      expect(fwd.z).toBeGreaterThan(0.9);
+      expect(Math.abs(fwd.x)).toBeLessThan(1e-4);
+      if (rank === 3) {
+        expect(fwd.y).toBeGreaterThan(0.3);
+      } else {
+        expect(Math.abs(fwd.y)).toBeLessThan(1e-4);
+      }
+    }
+
+    const anchor = resolvePodiumAnchor(
+      {
+        origin: { lat: 51.50599, lon: -0.12599 },
+        landmarks: [{ id: "big-ben", name: "Big Ben", position: [100.2, -560.5] }],
+        spawnPoints: [[0, 0]],
+      },
+      () => 2.3,
+    );
+
+    const podium = new PodiumStage(
+      [
+        entry(1, "Ace", "roadster", 240),
+        entry(2, "Bea", "limo", 180),
+        entry(3, "Cal", "hatch", 120),
+      ],
+      anchor,
+      undefined,
+      false,
+      undefined,
+      undefined,
+      undefined,
+      gltf.scene,
+    );
+
+    const standardMaterials: MeshStandardMaterial[] = [];
+    podium.root.traverse((obj) => {
+      if (obj instanceof Mesh && obj.material instanceof MeshStandardMaterial) {
+        standardMaterials.push(obj.material);
+      }
+    });
+    expect(standardMaterials.length).toBeGreaterThan(0);
+    for (const mat of standardMaterials) {
+      expect(mat.flatShading).toBe(true);
+      expect(mat.defines?.USE_VERTEX_AO).toBe("");
+      expect(mat.metalness).toBeLessThanOrEqual(0.25);
+    }
+
+    podium.dispose();
   });
 });
