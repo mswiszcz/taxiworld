@@ -36,7 +36,7 @@ export function placeStreetLife(
     geometry.crossings,
     dressed,
     geometry.trims.flatMap(({ piece, x, y }) =>
-      piece === "trim_portico" ? [[x, y] as const] : [],
+      piece === "trim_portico" || piece.startsWith("trim_shop_") ? [[x, y] as const] : [],
     ),
     geometry.roadHoles,
   );

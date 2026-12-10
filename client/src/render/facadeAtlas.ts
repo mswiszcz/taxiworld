@@ -26,9 +26,9 @@ interface SurfaceTexture {
   relief: number;
 }
 const SURFACE_TEXTURE: Record<Exclude<keyof typeof WALL_SURFACE, "plain">, SurfaceTexture> = {
-  brick: { channel: 0, metres: 1.8, strength: 0.55, relief: 1.6 },
-  stucco: { channel: 1, metres: 3.0, strength: 0.35, relief: 1.0 },
-  stone: { channel: 2, metres: 3.0, strength: 0.45, relief: 1.4 },
+  brick: { channel: 0, metres: 1.8, strength: 0.36, relief: 1.1 },
+  stucco: { channel: 1, metres: 3.0, strength: 0.22, relief: 0.65 },
+  stone: { channel: 2, metres: 3.0, strength: 0.32, relief: 0.95 },
   slate: { channel: 0, metres: 2.0, strength: 0.55, relief: 0.8 },
   clay: { channel: 1, metres: 2.0, strength: 0.5, relief: 0.8 },
   zinc: { channel: 2, metres: 2.0, strength: 0.6, relief: 0.5 },
@@ -40,10 +40,10 @@ const SURFACES = Object.entries(SURFACE_TEXTURE)
     ...texture,
   }))
   .sort((a, b) => a.id - b.id);
-const TONE = { metres: 16, hue: 0.15, value: 0.09 };
+const TONE = { metres: 16, hue: 0.06, value: 0.06 };
 const GRADIENT = { metres: 24, lift: 0.14 };
 const WALL_RELIEF = { texels: [1, 4], range: [20, 45] } as const;
-const ATLAS_MIP_BIAS = 1.25;
+const ATLAS_MIP_BIAS = 0.85;
 const ROOF_RELIEF_FADE = [10, 40] as const;
 const DISTANT_CONTRAST = { fromMip: 1, perMip: 0.45, max: 2.2 };
 const KIT = {
@@ -403,6 +403,9 @@ export function facadeMaterial(
         varying float vWallSurface;
         varying float vUpright;
         float glassMask = 0.0;
+        float glassLit = 0.0;
+        vec3 glassRoomColor = vec3(0.0);
+        vec2 glassCellUv = vec2(0.0);
         float surfaceHeight = 0.0;
         vec2 wallTilt = vec2(0.0);
         mat3 wallTangents = mat3(0.0);
@@ -484,11 +487,25 @@ export function facadeMaterial(
         }
         bool facadeWall = vFacade.x >= 0.0;
         bool plain = surface == 0 && facadeWall && vUpright > 0.5;
+        float baseRow = floor(vFacade.x + 0.01);
+        bool townhousePlot = facadeWall && vUpright > 0.5 && baseRow != ${ATLAS_ROWS.glass.toFixed(1)} && baseRow != ${ATLAS_ROWS.gothic.toFixed(1)} && baseRow != ${ATLAS_ROWS.office.toFixed(1)} && baseRow != ${ATLAS_ROWS.dormer.toFixed(1)};
+        float plotSpan = ${(BAY_METRES * 2.0).toFixed(1)};
+        float plotIdx = floor(vWall.x / plotSpan + 0.001);
+        vec2 plotRoll = fract(sin(vec2(plotIdx * 19.31 + buildingSeed * 3.7, plotIdx * 47.17 + buildingSeed * 11.3)) * 43758.5453);
         if (wall || plain) {
           float span = ${TONE.metres.toFixed(1)};
           float tone = textureGrad(wallDetail, vWall / span + buildingShift.yx, wallDx / span, wallDy / span).b - 0.5;
           float lift = 1.0 + ${GRADIENT.lift.toFixed(3)} * vUpright * smoothstep(0.0, ${GRADIENT.metres.toFixed(1)}, vWall.y);
           diffuseColor.rgb = hueShift(diffuseColor.rgb, tone * ${(TONE.hue * 2).toFixed(3)}) * (1.0 + tone * ${(TONE.value * 2).toFixed(3)}) * lift;
+          if (townhousePlot) {
+            diffuseColor.rgb = hueShift(diffuseColor.rgb, (plotRoll.x - 0.5) * 0.46) * (0.84 + 0.30 * plotRoll.y);
+            float plotEdge = abs(fract(vWall.x / plotSpan) - 0.5);
+            float plotSeam = smoothstep(0.478, 0.496, plotEdge);
+            diffuseColor.rgb *= 1.0 - plotSeam * 0.16;
+            float bandY = abs(vWall.y - ${FLOOR_METRES.toFixed(2)});
+            float stringCourse = 1.0 - smoothstep(0.06, 0.14, bandY);
+            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.12 + vec3(0.05), stringCourse * 0.65);
+          }
         }
         float blank = ${blankLineGlsl("vFacade.y")};
         if (vFacade.x >= 0.0 && vWall.y >= blank) {
@@ -498,7 +515,8 @@ export function facadeMaterial(
             row = level < 0.5 ? ${ATLAS_ROWS.stucco_ground.toFixed(1)} : level < 1.5 ? ${ATLAS_ROWS.stucco_balcony.toFixed(1)} : ${ATLAS_ROWS.classical.toFixed(1)};
           }
           float storey = storeyOfRow[int(row + 0.5)];
-          vec2 cell = vec2(vWall.x / ${BAY_METRES.toFixed(2)}, (vWall.y - blank) / storey);
+          vec2 rawCell = vec2(vWall.x / ${BAY_METRES.toFixed(2)}, (vWall.y - blank) / storey);
+          vec2 cell = rawCell;
           vec2 scale = vec2(1.0, 1.0 / ${ATLAS_ROW_COUNT.toFixed(1)});
           vec2 atlasUv = vec2(fract(cell.x), (row + fract(cell.y)) * scale.y);
           vec2 atlasDx = dFdx(cell) * scale;
@@ -511,7 +529,33 @@ export function facadeMaterial(
           glassMask = smoothstep(0.06, 0.16, texel.b - texel.r) * texel.a;
           float seed = buildingSeed + row * 7.0;
           float roll = fract(sin(dot(vec3(floor(cell), seed), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-          texel.rgb = mix(texel.rgb, texel.rgb * (0.82 + 0.36 * fract(roll * 7.31)), glassMask);
+          float paneRoll = fract(sin(dot(vec3(floor(vec2(cell.x * 2.0, cell.y)), seed + 13.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+          bool pairedRow = row == ${ATLAS_ROWS.sash.toFixed(1)} || row == ${ATLAS_ROWS.classical.toFixed(1)} || row == ${ATLAS_ROWS.arched.toFixed(1)} || row == ${ATLAS_ROWS.stucco_ground.toFixed(1)} || row == ${ATLAS_ROWS.stucco_balcony.toFixed(1)};
+          float winRoll = pairedRow ? mix(roll, paneRoll, 0.65) : roll;
+          vec2 paneUv = fract(cell);
+          glassCellUv = paneUv;
+          ${
+            detail === "low"
+              ? "vec2 roomUv = paneUv;"
+              : `vec2 roomUv = paneUv;
+          if (glassMask > 0.01 && viewDist < ${parallaxFade[1].toFixed(1)}) {
+            vec3 roomEye = normalize(vViewPosition) * wallTangents;
+            roomUv = clamp(paneUv + roomEye.xy / max(roomEye.z, 0.35) * 0.24, 0.0, 1.0);
+          }`
+          }
+          float blind = smoothstep(0.60, 0.68, roomUv.y) * step(0.58, fract(winRoll * 13.71));
+          float drape = step(0.55, fract(winRoll * 23.17)) * (1.0 - smoothstep(0.14, 0.26, min(roomUv.x, 1.0 - roomUv.x))) * smoothstep(0.10, 0.35, roomUv.y);
+          float roomShade = mix(0.48, 1.0, smoothstep(0.12, 0.88, roomUv.y)) * (1.0 - 0.32 * abs(roomUv.x - 0.5)) * (1.0 - 0.38 * blind) * (1.0 - 0.34 * drape);
+          float roomLamp = 0.55 + 0.45 * exp(-pow((roomUv.x - 0.5) * 2.2, 2.0) - pow((roomUv.y - 0.62) * 2.6, 2.0));
+          float isGround = step(cell.y, 1.0);
+          float litChance = row == ${ATLAS_ROWS.glass.toFixed(1)} ? 0.11 : mix(0.24, 0.32, isGround);
+          float litFlag = step(1.0 - litChance, winRoll);
+          vec3 darkGlass = texel.rgb * vec3(0.40, 0.46, 0.58) * (0.78 + 0.34 * roomShade);
+          vec3 warmTone = mix(vec3(1.0, 0.72, 0.28), vec3(1.0, 0.85, 0.50), fract(winRoll * 19.31));
+          vec3 litBase = mix(darkGlass, warmTone * (0.28 + 0.28 * roomShade * roomLamp), 0.68);
+          texel.rgb = mix(texel.rgb, mix(darkGlass, litBase, litFlag), glassMask);
+          glassLit = litFlag * glassMask;
+          glassRoomColor = warmTone * (0.58 + 0.48 * roomShade * roomLamp);
           diffuseColor.rgb = mix(diffuseColor.rgb, texel.rgb, texel.a);
           reliefMask = 1.0 - texel.a;
         }
@@ -552,9 +596,14 @@ export function facadeMaterial(
           vec3 eye = normalize(vViewPosition);
           vec3 bounce = inverseTransformDirection(reflect(-eye, normal), viewMatrix);
           float facing = 1.0 - abs(dot(normal, eye));
-          float fresnel = 0.12 + 0.6 * facing * facing * facing;
-          vec3 sky = mix(vec3(0.42, 0.76, 1.0), vec3(0.06, 0.30, 1.0), clamp(bounce.y, 0.0, 1.0));
-          totalEmissiveRadiance += sky * fresnel * glassMask * 0.56;
+          float fresnel = 0.10 + 0.55 * facing * facing * facing;
+          vec3 sky = mix(vec3(0.46, 0.78, 1.0), vec3(0.10, 0.36, 1.0), clamp(bounce.y, 0.0, 1.0));
+          float diag = fract(glassCellUv.x * 1.15 + glassCellUv.y * 0.85);
+          float glint = smoothstep(0.62, 0.74, diag) * (1.0 - smoothstep(0.74, 0.84, diag)) * clamp(bounce.y * 0.7 + 0.45, 0.0, 1.0);
+          float unlitKeep = 1.0 - glassLit * 0.38;
+          totalEmissiveRadiance += sky * fresnel * glassMask * 0.34 * unlitKeep
+            + vec3(0.75, 0.90, 1.0) * glint * glassMask * 0.32 * unlitKeep
+            + glassRoomColor * glassLit * 0.58;
         }`,
       )
       .replace(

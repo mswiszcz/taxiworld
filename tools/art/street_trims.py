@@ -1,14 +1,15 @@
-"""3D street trims laid over the baked facade bays on street walls (see client/src/render/buildings/decor/streetTrims.ts).
+"""3D street trims laid over facade bays on street walls (see client/src/render/buildings/decor/streetTrims.ts).
 
 Run: Blender --background --factory-startup --python tools/art/street_trims.py -- <out_dir>
-Writes one GLB per trim into <out_dir>, each one flat-shaded mesh in the facade kit's palette and frame (origin at
-the bottom centre on the wall plane, Blender X out of the wall, along Y, Z up; faces turned into the wall dropped):
+Writes one GLB per trim into <out_dir>, each a flat-shaded low-poly mesh in the GDD arcade style (origin at
+the bottom centre on the wall plane, Blender X out of the wall, Y along the wall, Z up; faces turned into the wall dropped):
 
-  trim_portico.glb     Georgian door case: panelled door, fanlight, pilasters, entablature and hood, two steps on a
-                       stoop reaching STOOP below the storey line, so it meets the pavement under a raised ground floor. Wide and tall enough to hide the baked ground-floor window
-                       it stands on, so no baked sill or lintel shows around it.
-  trim_modillions.glb  a 4 m run of modillions that sits under the corona of the drawn cornice (CORNICE in ledges.ts),
-                       its z = 0 on the cornice's base; tops hidden inside the corona are left out. White, so the client tints it with the building's trim.
+  trim_portico.glb     Georgian door case: panelled door, fanlight, pilasters, entablature and hood on a stoop
+  trim_modillions.glb  4 m run of cornice modillions
+  trim_shop_cafe.glb   British racing green cafe bay with cream plaque fascia & 5-stripe sloped awning
+  trim_shop_bakery.glb Heritage red bakery bay with central gold medallion crest, raised pediment & awning
+  trim_shop_bistro.glb Mayfair navy bistro bay with twin gold rails, hanging pendant glow & awning
+  trim_shop_pub.glb    Soho teal & walnut tavern/shopfront bay with pitched signboard crest & awning
 """
 
 import math
@@ -17,7 +18,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from citykit import export, reset  # noqa: E402
+from citykit import _object, export, material, reset  # noqa: E402
+from common import bake_vertex_ao  # noqa: E402
+import bmesh  # noqa: E402
 from facade_kit import BAY_HALF, Piece, arch_cap  # noqa: E402
 
 STOOP = 1.6
@@ -26,6 +29,68 @@ PIER = 0.88
 CASE_TOP = 3.1
 FANLIGHT = (0.47, 2.5)
 MODILLION = {"count": 8, "half": 0.05, "low": 0.45, "high": 0.6, "out": 0.34}
+
+SHOP_PALETTE = {
+    "shop_red": ("#B8292F", 0.65),
+    "shop_green": ("#1F6B48", 0.65),
+    "shop_navy": ("#244A7C", 0.65),
+    "shop_teal": ("#1E7A82", 0.65),
+    "shop_cream": ("#F2EBD9", 0.72),
+    "shop_dark": ("#232730", 0.78),
+    "shop_wood": ("#4E3324", 0.72),
+    "shop_stone": ("#ACA49B", 0.88),
+    "shop_gold": ("#E2B43C", 0.42),
+    "shop_glow": ("#F5CA6E", 0.25),
+    "shop_warm": ("#D88E3C", 0.45),
+    "shop_glint": ("#8BC6E8", 0.20),
+    "shop_shade": ("#1B1F26", 0.82),
+}
+
+
+class ShopPiece(Piece):
+    """Piece builder using dedicated shopfront materials so facade_kit PALETTE stays untouched."""
+
+    def slab(self, y, z, x, role, bottom=False, top=True):
+        """Extruded wall-mounted slab omitting hidden -X backfaces (and optional top/bottom caps)."""
+        y0, y1 = y
+        z0, z1 = z
+        x0, x1 = x
+        self.face([(x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)], role, (1, 0, 0))
+        self.face([(x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1)], role, (0, -1, 0))
+        self.face([(x0, y1, z0), (x0, y1, z1), (x1, y1, z1), (x1, y1, z0)], role, (0, 1, 0))
+        if top:
+            self.face([(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)], role, (0, 0, 1))
+        if bottom:
+            self.face([(x0, y0, z0), (x0, y1, z0), (x1, y1, z0), (x1, y0, z0)], role, (0, 0, -1))
+
+    def finish(self, name):
+        mesh = self.build_mesh(name)
+        obj = bpy_object(name, mesh, [material(role, *SHOP_PALETTE[role]) for role in self.roles])
+        return obj
+
+    def build_mesh(self, name):
+        cull = [
+            f
+            for f in self.bm.faces
+            if f.normal.x < -0.5 or (f.normal.z < -0.5 and f.calc_center_median().z < 0.001)
+        ]
+        bmesh.ops.delete(self.bm, geom=cull, context="FACES")
+        bmesh.ops.remove_doubles(self.bm, verts=self.bm.verts, dist=0.0005)
+        obj = _object(name, self.bm, None)
+        bm = bmesh.new()
+        bm.from_mesh(obj.data)
+        bmesh.ops.triangulate(
+            bm, faces=[f for f in bm.faces if len(f.verts) > 4], quad_method="FIXED", ngon_method="EAR_CLIP"
+        )
+        bm.to_mesh(obj.data)
+        bm.free()
+        return obj
+
+
+def bpy_object(name, obj, mats):
+    for mat in mats:
+        obj.data.materials.append(mat)
+    return obj
 
 
 def trim_portico():
@@ -81,8 +146,106 @@ def trim_modillions():
     return piece.build("trim_modillions")
 
 
+def add_awning(piece, primary_role, stripe_count=5, y0=-1.90, y1=1.90, z_mount=2.62, out=1.04):
+    """5-stripe chunky sloped 3D awning welded flush under the signboard fascia."""
+    step = (y1 - y0) / stripe_count
+    x0 = 0.20
+    z_lip = z_mount - 0.38
+    z_val = z_lip - 0.18
+    for i in range(stripe_count):
+        sa = y0 + i * step
+        sb = sa + step
+        role = primary_role if i % 2 == 0 else "shop_cream"
+        # Top sloped canvas
+        piece.face([(x0, sa, z_mount), (x0, sb, z_mount), (out, sb, z_lip), (out, sa, z_lip)], role, (0.4, 0, 1))
+        # Front scalloped/chunky valance face
+        piece.face([(out, sa, z_lip), (out, sb, z_lip), (out, sb, z_val), (out, sa, z_val)], role, (1, 0, 0))
+    # Left & right endcaps
+    piece.face([(x0, y0, z_mount), (out, y0, z_lip), (x0, y0, z_lip)], primary_role, (0, -1, 0))
+    piece.face([(x0, y1, z_mount), (x0, y1, z_lip), (out, y1, z_lip)], primary_role, (0, 1, 0))
+    # Dark underside closing the wedge
+    piece.face([(x0, y0, z_lip), (out, y0, z_lip), (out, y1, z_lip), (x0, y1, z_lip)], "shop_shade", (0, 0, -1))
+
+
+def build_shopfront(name, primary_role, variant, accent_role="shop_cream", door_role=None):
+    piece = ShopPiece()
+    door_mat = door_role or primary_role
+
+    # 1. Ground plinth skirt reaching -STOOP below storey origin + continuous opaque dark backing
+    piece.slab((-1.98, 1.98), (-STOOP, 0.04), (0.0, 0.24), "shop_stone")
+    piece.pane([(-1.96, 0.04), (1.96, 0.04), (1.96, 3.16), (-1.96, 3.16)], 0.015, "shop_dark")
+
+    # 2. Outer pilasters & divider pier between doorway & wide shop window (6 tris each)
+    for y0, y1 in ((-1.96, -1.72), (-0.76, -0.56), (1.72, 1.96)):
+        piece.slab((y0, y1), (0.04, 2.62), (0.015, 0.16), primary_role, bottom=False, top=False)
+
+    # 3. Extruded fascia board + chamfered top stone cornice hood
+    piece.slab((-1.98, 1.98), (2.62, 3.16), (0.015, 0.22), primary_role, bottom=True, top=False)
+    hood = [(0.015, 3.16), (0.28, 3.16), (0.34, 3.24), (0.34, 3.36), (0.015, 3.36)]
+    piece.prism(hood, "Y", -2.04, 2.04, "shop_stone")
+
+    # 4. Left recessed entrance door (-1.72 .. -0.76) with threshold step & glazed top
+    piece.slab((-1.74, -0.74), (0.04, 0.14), (0.015, 0.34), "shop_stone")
+    piece.pane([(-1.68, 0.14), (-0.80, 0.14), (-0.80, 1.24), (-1.68, 1.24)], 0.05, door_mat)
+    piece.pane([(-1.66, 1.28), (-0.82, 1.28), (-0.82, 2.48), (-1.66, 2.48)], 0.045, "shop_glow")
+    piece.pane([(-1.50, 1.28), (-1.18, 1.28), (-0.88, 2.48), (-1.20, 2.48)], 0.055, "shop_glint")
+    piece.slab((-1.70, -0.78), (1.22, 1.32), (0.045, 0.11), primary_role, bottom=True, top=True)
+    piece.slab((-0.94, -0.84), (1.02, 1.20), (0.05, 0.13), "shop_gold", bottom=True, top=True)
+
+    # 5. Right wide shopfront window (-0.56 .. +1.72) with kickplate, projecting stone sill, mullions & warm glow
+    piece.slab((-0.56, 1.72), (0.04, 0.56), (0.015, 0.14), primary_role, bottom=False, top=False)
+    piece.slab((-0.58, 1.74), (0.56, 0.65), (0.015, 0.22), "shop_stone", bottom=True, top=True)
+    # Warm backlit interior display glass + lower amber counter band + top glow + sky glint
+    piece.pane([(-0.56, 0.65), (1.72, 0.65), (1.72, 1.24), (-0.56, 1.24)], 0.035, "shop_warm")
+    piece.pane([(-0.56, 1.24), (1.72, 1.24), (1.72, 2.62), (-0.56, 2.62)], 0.035, "shop_glow")
+    piece.pane([(0.12, 0.65), (0.76, 0.65), (1.36, 2.62), (0.72, 2.62)], 0.045, "shop_glint")
+    # Bold chunky transom & single central mullion
+    piece.slab((-0.56, 1.72), (1.92, 2.02), (0.045, 0.11), primary_role, bottom=True, top=True)
+    piece.slab((0.52, 0.64), (0.65, 2.62), (0.045, 0.11), primary_role, bottom=False, top=False)
+
+    # 6. Distinct 3D fascia signage relief per shop archetype
+    if variant == "cafe":
+        # Full cream signboard plaque + bold gold center diamond + flanked menu word blocks
+        piece.slab((-1.64, 1.64), (2.72, 3.06), (0.22, 0.26), accent_role, bottom=True, top=True)
+        piece.pane([(-1.36, 2.82), (-0.34, 2.82), (-0.34, 2.96), (-1.36, 2.96)], 0.265, "shop_dark")
+        piece.pane([(0.34, 2.82), (1.36, 2.82), (1.36, 2.96), (0.34, 2.96)], 0.265, "shop_dark")
+        piece.slab((-0.14, 0.14), (2.78, 3.00), (0.26, 0.295), "shop_gold", bottom=True, top=True)
+    elif variant == "bakery":
+        # Central gold crest + stepped cornice pediment + twin cream title panels
+        piece.slab((-0.56, 0.56), (3.16, 3.48), (0.015, 0.32), primary_role, bottom=False, top=True)
+        piece.slab((-0.34, 0.34), (2.72, 3.12), (0.22, 0.275), "shop_gold", bottom=True, top=True)
+        piece.pane([(-1.72, 2.80), (-0.58, 2.80), (-0.58, 3.00), (-1.72, 3.00)], 0.225, accent_role)
+        piece.pane([(0.58, 2.80), (1.72, 2.80), (1.72, 3.00), (0.58, 3.00)], 0.225, accent_role)
+    elif variant == "bistro":
+        # Twin bright gold horizontal fascia rails + long centered cream signboard bar
+        piece.slab((-1.82, 1.82), (2.68, 2.74), (0.22, 0.255), "shop_gold", bottom=True, top=True)
+        piece.slab((-1.82, 1.82), (3.04, 3.10), (0.22, 0.255), "shop_gold", bottom=True, top=True)
+        piece.slab((-1.28, 1.28), (2.81, 2.97), (0.22, 0.265), accent_role, bottom=True, top=True)
+    else:  # "pub"
+        # Pitched mini-pediment crest + cream signboard plaque + dark oak inner bar + gold keystone
+        piece.prism([(0.015, 3.16), (0.34, 3.16), (0.26, 3.48), (0.015, 3.48)], "Y", -0.82, 0.82, primary_role)
+        piece.slab((-1.52, 1.52), (2.73, 3.05), (0.22, 0.26), accent_role, bottom=True, top=True)
+        piece.pane([(-1.20, 2.82), (1.20, 2.82), (1.20, 2.96), (-1.20, 2.96)], 0.265, "shop_wood")
+        piece.slab((-0.18, 0.18), (3.20, 3.36), (0.30, 0.35), "shop_gold", bottom=True, top=True)
+
+    # 7. Integrated 5-stripe sloped 3D awning welded directly below the fascia
+    add_awning(piece, primary_role)
+
+    obj = piece.finish(name)
+    bake_vertex_ao([obj], distance=0.85, samples=32, strength=0.65)
+    return obj
+
+
 def main():
-    for build in (trim_portico, trim_modillions):
+    builders = (
+        trim_portico,
+        trim_modillions,
+        lambda: build_shopfront("trim_shop_cafe", "shop_green", "cafe"),
+        lambda: build_shopfront("trim_shop_bakery", "shop_red", "bakery"),
+        lambda: build_shopfront("trim_shop_bistro", "shop_navy", "bistro"),
+        lambda: build_shopfront("trim_shop_pub", "shop_teal", "pub", door_role="shop_wood"),
+    )
+    for build in builders:
         reset()
         root = build()
         export(root.name, [root])

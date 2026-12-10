@@ -292,4 +292,20 @@ describe("facadeMaterial", () => {
     expect(low).not.toContain("reliefNormal(normal");
     expect(low).not.toContain("clamp(-eye.xy");
   });
+
+  it("adds interior room parallax on full/medium while keeping plot variation and warm rooms on low", () => {
+    const full = compile("full").shader.fragmentShader;
+    const medium = compile("medium").shader.fragmentShader;
+    const low = compile("low").shader.fragmentShader;
+    expect(full).toContain("roomEye");
+    expect(medium).toContain("roomEye");
+    expect(full).toContain("glassRoomColor");
+    expect(low).not.toContain("roomEye");
+    expect(low).toContain("plotRoll");
+    expect(low).toContain("glassRoomColor");
+    expect(full).toContain("0.85");
+    expect(full).toContain("winRoll");
+    expect(full).toContain("rawCell");
+    expect(full).toContain("pairedRow");
+  });
 });

@@ -5,7 +5,13 @@ import { ATLAS_ROWS, type FacadeStyle } from "../../facades.ts";
 import type { Edge } from "../envelope.ts";
 import type { EdgeExposure, Stretch } from "../exposure.ts";
 import { frontageBays } from "../frontage.ts";
-import { streetTrims, type TrimFrame, type TrimPlacement } from "./streetTrims.ts";
+import {
+  PORTICO,
+  SHOP_PIECES,
+  streetTrims,
+  type TrimFrame,
+  type TrimPlacement,
+} from "./streetTrims.ts";
 
 const RING: Vec2[] = [
   [0, 0],
@@ -25,12 +31,17 @@ const STYLE: FacadeStyle = {
   roofDetail: "none",
 };
 
-const stretch = (kind: "street" | "nothing", from = 0, to = 1): Stretch => ({
+const stretch = (
+  kind: "street" | "nothing" | "solid",
+  from = 0,
+  to = 1,
+  clearance = Infinity,
+): Stretch => ({
   from,
   to,
-  contact: { kind },
+  contact: kind === "solid" ? { kind: "solid", sibling: false } : { kind },
   hiddenTo: -Infinity,
-  clearance: Infinity,
+  clearance,
 });
 
 function frame(overrides: Partial<TrimFrame> = {}, streets = [0]): TrimFrame {
@@ -60,6 +71,8 @@ const porticos = (placements: TrimPlacement[]) =>
   placements.filter(({ piece }) => piece === "trim_portico");
 const modillions = (placements: TrimPlacement[]) =>
   placements.filter(({ piece }) => piece === "trim_modillions");
+const shops = (placements: TrimPlacement[]) =>
+  placements.filter(({ piece }) => (SHOP_PIECES as readonly string[]).includes(piece));
 
 describe("streetTrims porticos", () => {
   it("puts one on each street wall", () => {
@@ -153,5 +166,97 @@ describe("streetTrims modillions", () => {
 
   it("draws none without a cornice", () => {
     expect(modillions(streetTrims(frame()))).toEqual([]);
+  });
+});
+
+describe("streetTrims shopfronts", () => {
+  const LONG_RING: Vec2[] = [
+    [0, 0],
+    [40, 0],
+    [40, 10],
+    [0, 10],
+  ];
+
+  function longFrame(overrides: Partial<TrimFrame> = {}): TrimFrame {
+    const base = frame(overrides);
+    const edges = LONG_RING.map((_, i): Edge => ({
+      kind: "open",
+      source: i,
+      street: i === 0,
+      low: 0,
+      high: 0,
+    }));
+    const exposure = LONG_RING.map((a, i): EdgeExposure => {
+      const b = LONG_RING[(i + 1) % LONG_RING.length]!;
+      return {
+        length: Math.hypot(b[0] - a[0], b[1] - a[1]),
+        stretches: [stretch(i === 0 ? "street" : "solid")],
+      };
+    });
+    return {
+      ...base,
+      slice: { ...base.slice, ring: LONG_RING, edges },
+      exposure,
+      frontage: frontageBays(LONG_RING, edges, (overrides.style ?? STYLE).windows),
+      ...overrides,
+    };
+  }
+
+  it("places 3D shopfronts on the storey origin facing out without colliding with porticos", () => {
+    const placed = streetTrims(longFrame());
+    const door = porticos(placed)[0]!;
+    const fronts = shops(placed);
+    expect(door).toBeDefined();
+    expect(fronts.length).toBeGreaterThan(0);
+    for (const shop of fronts) {
+      expect(shop.h).toBe(0);
+      expect(shop.y).toBe(0);
+      expect(Math.abs(shop.x - door.x)).toBeGreaterThanOrEqual(PORTICO.half + 1.5);
+      expect([Math.cos(shop.yaw), Math.sin(shop.yaw)].map((v) => Math.round(v) + 0)).toEqual([
+        0, -1,
+      ]);
+    }
+  });
+
+  it("places 3D shopfronts on open pedestrian/plaza frontages and brick mansion blocks while keeping porticos street-only", () => {
+    const base = longFrame();
+    const edges = base.slice.edges.map((edge) => ({ ...edge, street: false }));
+    const exposure = LONG_RING.map((a, i): EdgeExposure => {
+      const b = LONG_RING[(i + 1) % LONG_RING.length]!;
+      return {
+        length: Math.hypot(b[0] - a[0], b[1] - a[1]),
+        stretches: [stretch(i === 0 ? "nothing" : "solid")],
+      };
+    });
+    const style: FacadeStyle = { ...STYLE, kind: "brick", windows: ATLAS_ROWS.mansion };
+    const placed = streetTrims({
+      ...base,
+      slice: { ...base.slice, edges },
+      exposure,
+      style,
+      frontage: frontageBays(LONG_RING, edges, style.windows),
+    });
+    expect(porticos(placed)).toEqual([]);
+    expect(shops(placed).length).toBeGreaterThan(0);
+  });
+
+  it("skips bays covered by keep-outs, solid exposure, narrow clearance, or steep drops", () => {
+    const keepOuts = [{ edge: 0, from: 0, to: 1, low: 1, high: 3 }];
+    expect(shops(streetTrims(longFrame({ keepOuts })))).toEqual([]);
+    const solidExposure = longFrame().exposure.map((edge) => ({
+      ...edge,
+      stretches: [stretch("solid", 0, 1, 0.2)],
+    }));
+    expect(shops(streetTrims(longFrame({ exposure: solidExposure })))).toEqual([]);
+    const crampedExposure = longFrame().exposure.map((edge) => ({
+      ...edge,
+      stretches: [stretch("nothing", 0, 1, 0.5)],
+    }));
+    expect(shops(streetTrims(longFrame({ exposure: crampedExposure })))).toEqual([]);
+    expect(shops(streetTrims(longFrame({ groundAt: () => -1.6 })))).toEqual([]);
+  });
+
+  it("skips ineligible glass facade blocks", () => {
+    expect(shops(streetTrims(longFrame({ style: { ...STYLE, kind: "glass" } })))).toEqual([]);
   });
 });

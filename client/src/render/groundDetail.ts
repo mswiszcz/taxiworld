@@ -17,8 +17,8 @@ const MAX_SINK_PUSH = 20;
 const WET_PUDDLE_FROM = 0.06;
 const WET_PUDDLE_TO = 0.3;
 const WET_PUDDLE_DARKEN = 0.18;
-const WET_PUDDLE_ROUGHNESS = 0.46;
-const WET_ROUGHNESS_FLOOR = 0.18;
+const WET_PUDDLE_ROUGHNESS = 0.34;
+const WET_ROUGHNESS_FLOOR = 0.3;
 const UNDER_ROAD = {
   footways: "if (onRoad && vSurface.z > 0.5) discard;",
   hide: "if (onRoad) discard;",
@@ -215,7 +215,7 @@ export function applyGroundDetail(
           float roadNdotV = saturate(dot(normalize(normal), normalize(vViewPosition)));
           float roadFresnel = pow(1.0 - roadNdotV, 3.6);
           vec3 roadSheen = vec3(0.92, 0.91, 0.88);
-          totalEmissiveRadiance += roadSheen * roadFresnel * (0.02 + puddle * 0.09) * vSurface.x;
+          totalEmissiveRadiance += roadSheen * roadFresnel * (0.015 + puddle * 0.05) * vSurface.x;
         }`
           : "#include <emissivemap_fragment>",
       );

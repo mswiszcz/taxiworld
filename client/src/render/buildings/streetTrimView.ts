@@ -30,7 +30,11 @@ export class StreetTrimView {
           piece,
           new InstanceLayer(this.root, geometry, this.material, {
             colored: true,
-            castShadow: castShadow && (piece === "trim_portico" || piece === "balcony_slab"),
+            castShadow:
+              castShadow &&
+              (piece === "trim_portico" ||
+                piece === "balcony_slab" ||
+                piece.startsWith("trim_shop_")),
             receiveShadow: true,
             name: piece,
           }),

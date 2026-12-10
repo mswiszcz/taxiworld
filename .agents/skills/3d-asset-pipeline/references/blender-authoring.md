@@ -70,12 +70,12 @@ Concrete conventions and hard-won Blender 5.2+ `bmesh` rules for Taxiworld 3D as
    - Call `bake_vertex_ao` / `bake_kit_ao` before `export` (Cycles AO, 48 samples, 0.9 m distance,
      strength 0.8 into float attribute `_ao`, exported as `_AO`). Parts that cannot coexist are
      baked in separate groups so non-stock kits do not cast black AO shadows onto stock body panels.
-7. **Flat-shaded arcade aesthetic (`Art Direction.md`):**
+7. **Flat-shaded arcade aesthetic (`Art Direction.md` & GDD boards):**
    - Detail belongs in clean bevelled silhouettes, recessed clusters, and colour blocks — not noisy
-     high-poly subsurf or thin degenerate triangles.
-   - For street props (`city_props.py` + `prop_atlas.py`), author high-detail geometry and bake into
-     the shared atlas; `art:check` enforces minimum texel density (`20 px/m` props, `8` trees, `4`
-     far LODs) and rejects unbaked fill cells.
+     high-poly subsurf, thin hairline window bars, or smooth spheres.
+   - **Buildings & street trims (`facade_kit.py`, `street_trims.py`):** Use bold frames (`SASH_FRAME >= 0.10 m`), thick mullions (`BAR >= 0.038 m`), and 2-over-2 stylized glazing so baked facade tiles hold up at low mip levels; build extruded 3D shopfronts with integrated awnings inside `street_trims.py` (`<= 180` tris, `SliceEnvelope` + `keepOuts` placement via `streetTrims.ts`) instead of flat 2D wall shaders.
+   - **Foliage (`trees.py`):** Build forked 5-sided trunks (`_tint = 0.0`, sunk past `-0.05 m`) supporting 5–7 overlapping faceted icosphere crown clusters (`_tint = 1.0`, `~200–260` tris near, `~80–120` tris far) shaded with `crown_*` facet palettes + baked `_ao`.
+   - For packed street props (`city_props.py` + `prop_atlas.py`), author clean low-poly geometry and bake into the shared atlas; `art:check` enforces minimum texel density (`20 px/m` props, `8` trees, `4` far LODs) and rejects unbaked fill cells.
 
 ## Useful Authoring Commands
 
@@ -84,6 +84,8 @@ npm run art:vehicles -- <target...>   # Rebuild one or more cabs / traffic (Blen
 npm run art:props                     # Rebuild street props + bake prop atlas (Blender)
 npm run art:landmarks                 # Rebuild London landmarks (Blender)
 npm run art:facades                   # Rebuild facade kit + bake textures (Blender)
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/art/street_trims.py -- client/public/models  # Rebuild 3D porticos, modillions & shopfront trims
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/art/trees.py -- client/public/models         # Rebuild chunky low-poly clustered trees & far LODs
 npm run art:decals                    # Rebuild decal atlas
 npm run art:persona                   # Export 202 pack persona kit GLBs (Blender)
 npm run art:crowd-anims               # Convert Mixamo FBX clips to crowd_anims.glb (Blender)

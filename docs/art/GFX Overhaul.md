@@ -13,7 +13,7 @@ status: in progress
 
 Audit and shader-first overhaul plan to close the visual gap between the live renderer (`tools/art/captures/2026-12-09T23-56-33-74c058d2/`) and the GDD target frames (`docs/gdd/reference/london-pickup.png`, `ny-downtown-rush.png`, `sf-big-air.png`, `sf-dropoff.png`) and asset boards (`docs/gdd/reference/boards/`).
 
-Related docs: [[Art Direction]], [[Graphics Gap]], [[Low-Poly Fidelity Plan]], [[Vehicles and Characters]], [[City and Landmarks]], [[UI and VFX]].
+Related docs: [[Art Direction]], [[GFX Phase 3 Plan]], [[Graphics Gap]], [[Low-Poly Fidelity Plan]], [[Vehicles and Characters]], [[City and Landmarks]], [[UI and VFX]].
 
 ---
 
@@ -145,10 +145,10 @@ _Files: `client/src/render/post/postSettings.ts`, `client/src/render/post/bloomP
   - Controlled wet asphalt puddles & stretched lamp streaks (`cityView.ts`, `groundDetail.ts`, `lampHalos.ts`)
   - Bloom soft-knee + multi-tap radial CA & comic radial speed lines (`postSettings.ts`, `bloomPass.ts`, `speedBlur.ts`, `postChain.ts`)
   - Poly smoke, turbulent boost flame, tapered spark wedges, energy marker rings (`chunks.ts`, `boostFlame.ts`, `sparkStreaks.ts`, `markerMaterials.ts`)
-- [ ] **Phase 3 — Street Life, Facades & Nature**
-  - Facade interior-mapping parallax, mip bias `0`, per-plot colour variation (`facadeAtlas.ts`)
-  - Instanced 3D shop awnings & fascia signs (`StreetTrimView`)
-  - Multi-cluster trees, lit park grass, vibrant shadowed `toonWater.ts`
+- [ ] **Phase 3 — Street Life, Facades & Nature** _(See [[GFX Phase 3 Plan]])_
+  - [x] Facade interior-mapping parallax, lower mip bias (`0.85`), lit windows, per-plot townhouse colour variation, cleaner walls & deeper pavement grounding (`facadeAtlas.ts`, `occlusion.ts`) — _Milestone 3A done & GPU-verified (`+0` tris)_
+  - [x] Ground-floor chunky 3D shopfront kits (`trim_shop_{cafe,bakery,bistro,pub}` <= 178 tris via `tools/art/street_trims.py` + `streetTrims.ts` / `streetTrimView.ts`, mutually exclusive with `trim_portico`, active across `desktop`/`phone`/`low` with flat 2D shopfronts & `shopAwnings.ts` removed), chunky re-baked 2-over-2 facade windows (`tools/art/facade_kit.py`), wet-road glare clamp (`groundDetail.ts`), and 8 clustered low-poly tree GLBs (`146–152` tris near / `96` tris far via `tools/art/trees.py`) — _Milestone 3B Option B done & GPU-verified (`tools/art/captures/gfx-p3b-3d-r2/`: `corner-desktop` `1,422,628` tris / `1.13 ms`, `pickup-desktop` `1,329,262` tris / `1.01 ms`, `corner-low` `515,997` tris / `0.54 ms`, `pickup-low` `558,016` tris / `0.49 ms`)_
+  - [ ] Lit park grass & vibrant shadowed `toonWater.ts`
 - [ ] **Phase 4 — Characters, Cab Model Polish, Camera & HUD**
   - Chunky hero driver + pedestrian proportions, `withVertexAo` on `crowdMaterial.ts`
   - Cab rear/wheel-arch polish, lower/wider Dutch-rolling chase camera, arcade HUD polish

@@ -26,11 +26,22 @@ Before writing or editing a single vertex, open the GDD reference art with `read
 - Palette, shading, budgets: `docs/art/Art Direction.md`, `docs/art/Model Delivery.md`,
   `tools/art/budgets.json`
 
-**Hard rule for vehicles and hard-surface hero assets:**
+**Hard rule for vehicles, buildings, foliage, and hard-surface hero assets:**
 
 - Author **original, chunky, bevelled low-poly arcade geometry** matching the GDD boards (clean
   planar facets, crisp chamfers, recessed light/grille housings, `1:1` uniform realistic
   proportions, zero real-world logos or brand silhouettes).
+- Ground-floor shopfronts and awnings (`tools/art/street_trims.py` + `streetTrims.ts`) are authored
+  as chunky 3D instanced GLB trims placed via `SliceEnvelope` / `keepOuts` mutual exclusion with
+  `trim_portico` — never painted as flat 2D procedural wall decals or placed by re-guessing wall
+  origins outside `SliceEnvelope`.
+- Baked facade window kits (`tools/art/facade_kit.py` + `facade_bake.py`) use chunky stylized
+  frames (`SASH_FRAME >= 0.10 m`), bold mullions (`BAR >= 0.038 m`, 2-over-2 / 2-over-1 panes),
+  and crisp projecting sills/hoods so windows stay sharp at low atlas mips instead of blurring thin
+  hairline muntins into pixel mush.
+- Trees (`tools/art/trees.py`) use original chunky low-poly multi-cluster canopies (`~200–260`
+  tris near, `~80–120` tris far, forked trunks with `_tint` and `_ao`) rather than smooth
+  third-party FBX spheres.
 - **Do not patch or "de-brand" third-party realistic FBX shells** by bolting flat bars/planks over
   curved grilles, taillights, or emblems. Bolted boxes protrude past curved fenders, and source
   FBX window/sunroof gasket shells double up and clip through roofs. Build the silhouette cleanly

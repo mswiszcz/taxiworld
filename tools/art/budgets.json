@@ -380,6 +380,15 @@
       "assets": ["trim_portico.glb", "trim_modillions.glb"],
       "trisPerRoot": 100
     },
+    "shop trim": {
+      "assets": [
+        "trim_shop_cafe.glb",
+        "trim_shop_bakery.glb",
+        "trim_shop_bistro.glb",
+        "trim_shop_pub.glb"
+      ],
+      "trisPerRoot": 180
+    },
     "balcony": {
       "assets": [
         "balcony_slab.glb",

@@ -43,12 +43,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from citykit import _object, export, material, reset  # noqa: E402
 
 PALETTE = {
-    "frame": ("#EEEEEE", 0.6),
-    "stone": ("#DDC59C", 0.85),
-    "glass": ("#4C668C", 0.25),
-    "glint": ("#73A2B4", 0.25),
-    "iron": ("#413F3E", 0.5),
-    "steel": ("#99A0A2", 0.45),
+    "frame": ("#F5F3EE", 0.58),
+    "stone": ("#E8D5B0", 0.84),
+    "glass": ("#365B8E", 0.22),
+    "glint": ("#74B6E2", 0.18),
+    "iron": ("#3A393A", 0.48),
+    "steel": ("#8F989E", 0.42),
     "shop_frame": ("#3F4951", 0.5),
     "shop_glass": ("#73A2B4", 0.2),
     "shop_glare": ("#BDC3C7", 0.2),
@@ -59,7 +59,7 @@ PALETTE = {
     "sign": ("#FFFFFF", 0.6),
     "wall": ("#B9A58E", 0.9),
     "gothic_stone": ("#F2E2B8", 0.8),
-    "gothic_glass": ("#2A3A5C", 0.25),
+    "gothic_glass": ("#2C4470", 0.24),
     "lead": ("#6A6A65", 0.55),
 }
 
@@ -197,14 +197,14 @@ def glinted(piece, half, bottom, top, x, glass, glint):
 
 RECESS = 0.15
 BAY_HALF = 2.0
-SASH_FRAME = 0.07
-BAR = 0.022
-ARCHITRAVE = [(0.0, 0.14), (0.07, 0.14), (0.09, 0.11), (0.09, 0.0), (0.0, 0.0)]
-SURROUND = [(0.0, 0.16), (0.05, 0.16), (0.07, 0.13), (0.07, 0.0), (0.0, 0.0)]
+SASH_FRAME = 0.105
+BAR = 0.036
+ARCHITRAVE = [(0.0, 0.16), (0.09, 0.16), (0.11, 0.12), (0.11, 0.0), (0.0, 0.0)]
+SURROUND = [(0.0, 0.18), (0.07, 0.18), (0.09, 0.14), (0.09, 0.0), (0.0, 0.0)]
 
 
 def sash_frame(depth=RECESS):
-    return [(-depth, -SASH_FRAME), (-depth + 0.07, -SASH_FRAME), (-depth + 0.07, 0.0)]
+    return [(-depth, -SASH_FRAME), (-depth + 0.085, -SASH_FRAME), (-depth + 0.085, 0.0)]
 
 
 def pointed(half, bottom, spring, steps=5):
@@ -226,30 +226,30 @@ def shifted(loop, centre):
 
 
 def ledge(piece, left, right, z, role="stone"):
-    profile = [(0, z), (0.12, z), (0.12, z + 0.08), (0.09, z + 0.12), (0, z + 0.12)]
+    profile = [(0, z), (0.15, z), (0.15, z + 0.09), (0.11, z + 0.14), (0, z + 0.14)]
     piece.prism(profile, "Y", left, right, role)
 
 
-def dressing(piece, left, right, z, height, depth, role="stone", bevel=0.025):
+def dressing(piece, left, right, z, height, depth, role="stone", bevel=0.035):
     profile = [(0, z), (depth, z), (depth, z + height - bevel), (depth - bevel, z + height), (0, z + height)]
     piece.prism(profile, "Y", left, right, role)
 
 
 def hood(piece, left, right, z, role="frame"):
-    profile = [(0, z), (0.08, z), (0.16, z + 0.08), (0.16, z + 0.15), (0, z + 0.15)]
+    profile = [(0, z), (0.10, z), (0.18, z + 0.09), (0.18, z + 0.17), (0, z + 0.17)]
     piece.prism(profile, "Y", left, right, role)
 
 
 def bars(piece, centre, inner, bottom, top, across, up, x, role="frame"):
     for k in range(1, across):
         y = centre - inner + 2 * inner * k / across
-        piece.box((y - BAR, y + BAR), (bottom, top), (x, x + 0.035), role)
+        piece.box((y - BAR, y + BAR), (bottom, top), (x, x + 0.045), role)
     for k in range(1, up):
         z = bottom + (top - bottom) * k / up
-        piece.box((centre - inner, centre + inner), (z - BAR, z + BAR), (x, x + 0.03), role)
+        piece.box((centre - inner, centre + inner), (z - BAR, z + BAR), (x, x + 0.04), role)
 
 
-def sash(piece, centre, half, bottom, top, across=3, up=2, upper_only=False, depth=RECESS, role="frame"):
+def sash(piece, centre, half, bottom, top, across=2, up=1, upper_only=False, depth=RECESS, role="frame"):
     loop = shifted(rect(half, bottom, top), centre)
     piece.opening(loop, depth)
     piece.ring(loop, sash_frame(depth), "frame")
@@ -257,13 +257,13 @@ def sash(piece, centre, half, bottom, top, across=3, up=2, upper_only=False, dep
     low, high = bottom + SASH_FRAME, top - SASH_FRAME
     glinted_span(piece, centre - inner, centre + inner, low, high, x, "glass", "glint")
     if up == 0:
-        bars(piece, centre, inner, low, high, across, 3, x, role)
+        bars(piece, centre, inner, low, high, across, 2, x, role)
         return
     mid = (bottom + top) / 2
     bars(piece, centre, inner, mid, high, across, up, x, role)
     if not upper_only:
         bars(piece, centre, inner, low, mid, across, up, x, role)
-    piece.box((centre - inner, centre + inner), (mid - 0.04, mid + 0.04), (x, x + 0.05), "frame")
+    piece.box((centre - inner, centre + inner), (mid - 0.055, mid + 0.055), (x, x + 0.065), "frame")
 
 
 def arched_sash(piece, centre, half, bottom, spring):
@@ -274,13 +274,13 @@ def arched_sash(piece, centre, half, bottom, spring):
     x = -RECESS + 0.02
     glinted_span(piece, centre - inner, centre + inner, bottom + SASH_FRAME, spring, x, "glass", "glint")
     piece.pane([(y + centre, z) for y, z in arch_cap(inner, spring)], x, "glass")
-    piece.box((centre - BAR, centre + BAR), (bottom, spring + inner), (x, x + 0.035), "frame")
+    piece.box((centre - BAR, centre + BAR), (bottom, spring + inner), (x, x + 0.045), "frame")
     mid = (bottom + spring) / 2
-    piece.box((centre - inner, centre + inner), (mid - 0.04, mid + 0.04), (x, x + 0.05), "frame")
+    piece.box((centre - inner, centre + inner), (mid - 0.055, mid + 0.055), (x, x + 0.065), "frame")
     return loop
 
 
-TERRACE = {"half": 0.52, "bottom": 0.8, "top": 2.72}
+TERRACE = {"half": 0.56, "bottom": 0.78, "top": 2.74}
 CENTRES = (-1.0, 1.0)
 
 
@@ -289,9 +289,9 @@ def kit_window():
     half, bottom, top = TERRACE["half"], TERRACE["bottom"], TERRACE["top"]
     for c in CENTRES:
         sash(piece, c, half, bottom, top)
-        dressing(piece, c - half - 0.14, c + half + 0.14, top, 0.24, 0.05)
-        piece.box((c - 0.1, c + 0.1), (top - 0.02, top + 0.3), (0.0, 0.07), "stone")
-        ledge(piece, c - half - 0.12, c + half + 0.12, bottom - 0.12)
+        dressing(piece, c - half - 0.16, c + half + 0.16, top, 0.28, 0.075)
+        piece.box((c - 0.12, c + 0.12), (top - 0.02, top + 0.34), (0.0, 0.095), "stone")
+        ledge(piece, c - half - 0.14, c + half + 0.14, bottom - 0.14)
     return piece.build("kit_window", 3.5)
 
 
@@ -344,12 +344,12 @@ def kit_stucco_balcony():
     piece = Piece()
     piece.box((-BAY_HALF, BAY_HALF), (0.0, 0.12), (0.0, 0.3), "frame")
     for c in CENTRES:
-        stucco_window(piece, c, half, bottom, top, 2, 3)
-    for z in ((0.17, 0.21), (0.92, 0.98)):
-        piece.box((-BAY_HALF, BAY_HALF), z, (0.22, 0.27), "iron")
-    for k in range(16):
-        y = -BAY_HALF + 0.125 + k * 0.25
-        piece.box((y - 0.012, y + 0.012), (0.12, 0.95), (0.235, 0.255), "iron")
+        stucco_window(piece, c, half, bottom, top, 2, 1)
+    for z in ((0.17, 0.23), (0.91, 0.99)):
+        piece.box((-BAY_HALF, BAY_HALF), z, (0.21, 0.28), "iron")
+    for k in range(10):
+        y = -BAY_HALF + 0.2 + k * 0.4
+        piece.box((y - 0.024, y + 0.024), (0.12, 0.96), (0.23, 0.26), "iron")
     return piece.build("kit_stucco_balcony", 3.5)
 
 
@@ -388,18 +388,18 @@ def kit_mansion():
     dressing(piece, -BAY_HALF, BAY_HALF, top, 0.3, 0.1)
     piece.box((-gap, gap), (bottom, top), (0.0, 0.05), "stone")
     for c in (-(gap + half), gap + half):
-        sash(piece, c, half, bottom, top, 3, 2, upper_only=True)
+        sash(piece, c, half, bottom, top, 2, 1, upper_only=True)
     return piece.build("kit_mansion", 3.5)
 
 
 def kit_office():
     half, bottom, top = 0.75, 0.85, 2.65
     piece = Piece()
-    flat = [(0.0, 0.14), (0.04, 0.14), (0.04, 0.0), (0.0, 0.0)]
+    flat = [(0.0, 0.16), (0.06, 0.16), (0.06, 0.0), (0.0, 0.0)]
     for c in CENTRES:
         piece.ring(shifted(rect(half, bottom, top), c), flat, "frame")
-        sash(piece, c, half, bottom, top, 3, 0, depth=0.12, role="steel")
-        ledge(piece, c - half - 0.14, c + half + 0.14, bottom - 0.12, "frame")
+        sash(piece, c, half, bottom, top, 2, 0, depth=0.12, role="steel")
+        ledge(piece, c - half - 0.16, c + half + 0.16, bottom - 0.14, "frame")
     return piece.build("kit_office", 3.5)
 
 
