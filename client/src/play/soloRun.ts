@@ -377,6 +377,7 @@ export class SoloRun {
         if (net === SELF) this.ready?.cab.rig.swingDoor();
       },
     });
+    this.arrow.setReducedMotion(scene.reducedMotion);
     const routeRibbon = new RouteRibbon(
       quality.name,
       (x, y, fromZ) => scene.cityView.drawn.height(x, y, fromZ),
@@ -1192,15 +1193,19 @@ export class SoloRun {
     worldView.particles.update(dt, stage.camera.position);
 
     this.arrow.update(
-      pose.x,
-      pose.y,
-      pose.z + morphPose.arrowLift,
+      drawnPose.x,
+      drawnPose.y,
+      drawnPose.z,
       aim && bearingTo(position, aim),
       this.time,
       dt,
       stage.camera.position,
       camera.seated ? pose.heading : undefined,
       fogBlinding,
+      {
+        busLift: morphPose.lift,
+        groundAt: this.drawnHeight,
+      },
     );
 
     if (destination) {

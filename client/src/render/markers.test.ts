@@ -7,6 +7,7 @@ import {
   type Mesh,
   type MeshBasicMaterial,
   type MeshStandardMaterial,
+  type ShaderMaterial,
   type Vector2,
 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -30,17 +31,18 @@ function placed(mountHeading?: number): Vector3 {
   return arrow.root.position.clone();
 }
 
+function arrowMesh(arrow: GuideArrow): Mesh<BufferGeometry, ShaderMaterial> {
+  return arrow.root.children[0]!.children[0] as Mesh<BufferGeometry, ShaderMaterial>;
+}
+
 describe("GuideArrow", () => {
-  it("is cab yellow", () => {
+  it("uses cab yellow with a dark outline and draws above the route ribbon", () => {
     const arrow = new GuideArrow(true);
-    const colours: string[] = [];
-    arrow.root.traverse((node) => {
-      const mesh = node as Mesh;
-      const material = mesh.material as MeshStandardMaterial | undefined;
-      if (material?.color) colours.push(`#${material.color.getHexString()}`);
-    });
-    expect(colours).toContain("#ffc21a");
-    expect(colours).not.toContain("#3be37a");
+    const mesh = arrowMesh(arrow);
+    const { color, outline } = mesh.material.uniforms;
+    expect(`#${color!.value.getHexString()}`).toBe("#ffc21a");
+    expect(`#${outline!.value.getHexString()}`).toBe("#1b1b1f");
+    expect(mesh.renderOrder).toBeGreaterThan(GROUND_LAYERS.route);
   });
 
   describe("when the player hides it", () => {
@@ -60,10 +62,43 @@ describe("GuideArrow", () => {
   });
 
   describe("with a chase view", () => {
-    it("floats above the cab", () => {
-      const at = placed();
+    it("sits at ground level under the cab and aligns along the target yaw", () => {
+      const arrow = new GuideArrow(true);
+      arrow.update(cab.x, cab.y, cab.z, HEADING, 0, 0, chase);
+      const at = arrow.root.position;
       expect([at.x, at.z]).toEqual([cab.x, -cab.y]);
-      expect(at.y).toBeGreaterThan(cab.z + 2);
+      expect(at.y).toBeCloseTo(cab.z + 0.25, 4);
+      expect(arrow.root.rotation.y).toBeCloseTo(HEADING, 6);
+      expect(arrow.root.scale.x).toBe(1);
+    });
+
+    it("lifts and pitches upward along an uphill slope", () => {
+      const arrow = new GuideArrow(true);
+      const flat = new GuideArrow(true);
+      flat.update(cab.x, cab.y, cab.z, 0, 0, 0, chase, undefined, false, {
+        groundAt: () => cab.z,
+      });
+      arrow.update(cab.x, cab.y, cab.z, 0, 0, 0, chase, undefined, false, {
+        groundAt: (gx) => cab.z + Math.max(0, gx - cab.x) * 0.2,
+      });
+      const forwardDir = new Vector3(1, 0, 0).applyEuler(arrow.root.rotation);
+      expect(forwardDir.y).toBeGreaterThan(0.15);
+      const midWorld = new Vector3(3.55, 0, 0).applyMatrix4(
+        (arrow.root.updateMatrixWorld(true), arrow.root.matrixWorld),
+      );
+      const flatMid = new Vector3(3.55, 0, 0).applyMatrix4(
+        (flat.root.updateMatrixWorld(true), flat.root.matrixWorld),
+      );
+      expect(midWorld.y).toBeGreaterThan(flatMid.y + 0.5);
+    });
+
+    it("expands the orbit radius for the Juggernaut bus without floating into the sky", () => {
+      const arrow = new GuideArrow(true);
+      arrow.update(cab.x, cab.y, cab.z, HEADING, 0, 0, chase, undefined, false, {
+        busLift: 1,
+      });
+      expect(arrow.root.position.y).toBeCloseTo(cab.z + 0.25, 4);
+      expect(arrowMesh(arrow).material.uniforms.rOffset!.value).toBeCloseTo(2.4, 4);
     });
   });
 
@@ -77,17 +112,24 @@ describe("GuideArrow", () => {
       expect(offset.clone().addScaledVector(forward, -along).setY(0).length()).toBeLessThan(1e-9);
     });
 
-    it("sits a little below the eye", () => {
-      const drop = eye.y - placed(HEADING).y;
+    it("sits a little below the eye and scales down", () => {
+      const arrow = new GuideArrow(true);
+      arrow.update(cab.x, cab.y, cab.z, HEADING + 0.5, 0, 0, eye, HEADING);
+      const drop = eye.y - arrow.root.position.y;
       expect(drop).toBeGreaterThan(0.3);
       expect(drop).toBeLessThan(1.5);
+      expect(arrow.root.scale.x).toBeCloseTo(0.42, 4);
     });
   });
 
   describe("when the camera is close", () => {
     it("fades the arrow out", () => {
       const arrow = new GuideArrow(true);
-      const near = new Vector3(cab.x, cab.z + 3.5, -cab.y + 1);
+      const near = new Vector3(
+        cab.x + Math.cos(HEADING) * 3.5,
+        cab.z + 0.5,
+        -cab.y - Math.sin(HEADING) * 3.5,
+      );
       arrow.update(cab.x, cab.y, cab.z, HEADING, 0, 0, near);
       expect(arrow.root.visible).toBe(false);
     });
@@ -98,20 +140,31 @@ describe("GuideArrow", () => {
       const arrow = new GuideArrow(true);
       arrow.update(cab.x, cab.y, cab.z, HEADING, 0, 0, chase);
       expect(arrow.root.visible).toBe(true);
+      expect(arrowMesh(arrow).material.uniforms.opacity!.value).toBe(1);
     });
   });
 
   describe("when the camera is part way in", () => {
     it("shows it see-through", () => {
       const arrow = new GuideArrow(true);
-      const mid = new Vector3(cab.x, cab.z + 3.1, -cab.y + 3);
+      const mid = new Vector3(
+        cab.x + Math.cos(HEADING) * 3.5,
+        cab.z + 3.25,
+        -cab.y - Math.sin(HEADING) * 3.5,
+      );
       arrow.update(cab.x, cab.y, cab.z, HEADING, 0, 0, mid);
-      const body = arrow.root.children[0]!.children[1] as Mesh<
-        BufferGeometry,
-        MeshStandardMaterial
-      >;
-      expect(body.material.opacity).toBeGreaterThan(0);
-      expect(body.material.opacity).toBeLessThan(1);
+      const opacity = arrowMesh(arrow).material.uniforms.opacity!.value as number;
+      expect(opacity).toBeGreaterThan(0);
+      expect(opacity).toBeLessThan(1);
+    });
+  });
+
+  describe("with reduced motion", () => {
+    it("stops the holographic scanline motion", () => {
+      const arrow = new GuideArrow(true);
+      expect(arrowMesh(arrow).material.uniforms.motion!.value).toBe(1);
+      arrow.setReducedMotion(true);
+      expect(arrowMesh(arrow).material.uniforms.motion!.value).toBe(0);
     });
   });
 });

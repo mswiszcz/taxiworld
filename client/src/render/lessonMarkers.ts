@@ -92,7 +92,7 @@ function signTexture(stars: number, color: string): Texture {
 export class LessonMarkers {
   readonly root = new Group();
   private readonly course = new Group();
-  private readonly arrow = new GuideArrow(true);
+  private readonly arrow: GuideArrow;
   private readonly beacon: DestinationBeacon;
   private readonly ring: PickupRing;
   private readonly cones: Cones;
@@ -105,6 +105,7 @@ export class LessonMarkers {
     shadows: boolean,
     effects?: MarkerEffects,
   ) {
+    this.arrow = new GuideArrow(true, effects?.reducedMotion ?? false);
     this.beacon = new DestinationBeacon(SCHOOL.ringRadius, effects);
     this.ring = new PickupRing(SCHOOL.ringRadius, effects);
     this.cones = new Cones(this.root, models, packAtlas, shadows);
@@ -130,6 +131,10 @@ export class LessonMarkers {
       view.dt,
       view.viewer,
       view.mountHeading,
+      false,
+      {
+        groundAt: (gx, gy, gz) => this.world.height(gx, gy, gz),
+      },
     );
   }
 

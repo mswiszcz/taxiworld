@@ -52,12 +52,14 @@ With GPS off, `Match` passes `routed: false` to `Navigator.update`, so no road r
 
 The guide arrow row and the `G` key are held while GPS is off. `arrowHold` (`client/src/game/menuContext.ts`) gives the note: "Off for this party" when the party has GPS off, otherwise "Needs GPS" when the player's own GPS is off. The party note wins when both apply. `G` with GPS off flashes "GPS is off" and does not change the saved arrow choice.
 
-## Guide arrow
+## Guide arrow (`client/src/render/markers.ts`)
 
-- Shown only when the player turns it on: off by default, toggled with `G` or in Settings (`GuideArrow.shown`). The route ribbon and minimap route do not depend on it.
-- Aim: the drop-off point itself. The arrow shows the straight-line bearing from the cab to it, even when the planned route bends away (round a block, over a bridge, against a one-way system); the ribbon and the minimap show the road route.
+- Shown only when the player turns it on: off by default, toggled with `G` or in Settings (`GuideArrow.shown`), and forced visible during London Fog (`forceShow`) or Rookie Intro. The route ribbon and minimap route do not depend on it.
+- Ground holographic compass chevron: renders flat on the road (`0.25 m` above drawn ground, pitching smoothly to hug slopes and ramps via `groundAt`, drawn at `GROUND_LAYERS.route + 1`) and orbits directly around the cab's footprint—only the curved arrow on an invisible ring (no 360° ring). During the Double-Decker Juggernaut morph (`busLift`), its orbital radius expands (`+2.4 m`) so it clears the bus bumpers without rising into the sky.
+- Mounted/hood camera (`mountHeading`): switches to a compact tilted orbital plane (`0.42×` scale, tilted `0.42 rad`) `6.5 m` ahead and `0.9 m` below the camera eye so all 360° bearings remain legible.
+- Aim: the drop-off point itself. The chevron shows the straight-line bearing from the cab to it, even when the planned route bends away (round a block, over a bridge, against a one-way system); the ribbon and the minimap show the road route.
 - Yaw: `atan2(dy, dx)` in world space (0 = east, counter-clockwise), mapped to three.js as `(cos, -sin)` on `x/z`; the shown yaw eases toward it at rate 9/s (`approachAngle`) so the turn reads smoothly at speed.
-- Hidden while fogged, with GPS off ([[#GPS]]) and while the cab is empty; cab yellow (`#FFC21A`) while carrying.
+- Shader: polar-SDF curved chevron in cab yellow (`#FFC21A`) with a dark `#1B1B1F` outline, soft local golden halo, and outward radial holographic scanlines (static when `prefers-reduced-motion` is active). Hidden while fogged without target or when GPS is off ([[#GPS]]) and while the cab is empty.
 
 ## Route ribbon (`client/src/render/routeRibbon.ts`)
 

@@ -620,8 +620,9 @@ export class SchoolRun {
     camera.settle();
     cab.detailDriver(stage);
     worldView.particles.update(dt, stage.camera.position);
+    const drawnPose = cab.drawnPose(pose);
     markers.update(session.run, {
-      ...pose,
+      ...drawnPose,
       time: this.time,
       dt,
       viewer: stage.camera.position,
@@ -629,7 +630,7 @@ export class SchoolRun {
     });
     scene.cityView.animate(this.time, stage.camera.position);
     scene.streetParticles.update(this.time, dt, own, worldView.carThreats, stage.camera.position);
-    scene.effects.update(cab.drawnPose(pose), fx, dt, stage.camera, stage.height);
+    scene.effects.update(drawnPose, fx, dt, stage.camera, stage.height);
     scene.words.update(this.time, stage.camera);
     this.boostTint?.set(feel.boostCues(fx, Math.abs(speed) / spec.maxSpeed, dt).grade);
     stage.focus(cab.rig.root.position);

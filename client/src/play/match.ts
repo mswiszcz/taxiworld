@@ -532,6 +532,7 @@ export class Match {
         if (net === this.selfNet) this.ownCab?.rig.swingDoor();
       },
     });
+    this.arrow.setReducedMotion(scene.reducedMotion);
     this.routeRibbon = new RouteRibbon(
       quality.name,
       (x, y, fromZ) => scene.cityView.drawn.height(x, y, fromZ),
@@ -2059,15 +2060,19 @@ export class Match {
     ownCab.detailDriver(stage);
     worldView.particles.update(dt, stage.camera.position);
     this.arrow.update(
-      pose.x,
-      pose.y,
-      pose.z + (morph?.arrowLift ?? 0),
+      drawnPose.x,
+      drawnPose.y,
+      drawnPose.z,
       aim && bearingTo(position, aim),
       this.time,
       dt,
       stage.camera.position,
       camera.seated ? pose.heading : undefined,
       fogBlinding,
+      {
+        busLift: morph?.lift ?? 0,
+        groundAt: this.drawnHeight,
+      },
     );
     if (destination) {
       const [x, y] = destination.position;
