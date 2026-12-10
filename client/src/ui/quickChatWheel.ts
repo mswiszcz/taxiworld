@@ -6,6 +6,7 @@ import {
   slotPosition,
 } from "../game/quickChatWheel.ts";
 import { el, setText } from "./dom.ts";
+import { quickChatIcon } from "./quickChatIcons.ts";
 
 const SLOT_RADIUS_PX = 104;
 
@@ -19,6 +20,7 @@ export class QuickChatWheel {
   private readonly slots: HTMLButtonElement[];
   private readonly hub: HTMLButtonElement;
   private readonly hubGlyph: HTMLElement;
+  private hubEmote: QuickChatId | undefined;
 
   constructor(private readonly options: QuickChatWheelOptions) {
     this.slots = QUICK_CHAT_EMOTES.map((emote, index) => {
@@ -30,7 +32,7 @@ export class QuickChatWheel {
           class: "quick-chat-slot",
           "aria-label": emote.label,
         },
-        el("span", { class: "quick-chat-glyph" }, emote.glyph),
+        el("span", { class: "quick-chat-glyph" }, quickChatIcon(emote.id, "quick-chat-glyph-svg")),
         el("span", { class: "quick-chat-key" }, String(index + 1)),
       ) as HTMLButtonElement;
       button.style.setProperty("--slot-x", `${pos.x.toFixed(1)}px`);
@@ -116,7 +118,15 @@ export class QuickChatWheel {
       slot.classList.toggle("is-active", index === hovered);
     });
     const emote = hovered !== undefined ? QUICK_CHAT_EMOTES[hovered] : undefined;
-    setText(this.hubGlyph, emote ? emote.glyph : "T");
+    const nextEmote = emote?.id;
+    if (nextEmote !== this.hubEmote) {
+      this.hubEmote = nextEmote;
+      if (nextEmote !== undefined) {
+        this.hubGlyph.replaceChildren(quickChatIcon(nextEmote, "quick-chat-hub-svg"));
+      } else {
+        setText(this.hubGlyph, "T");
+      }
+    }
     this.hub.classList.toggle("has-emote", Boolean(emote));
   }
 

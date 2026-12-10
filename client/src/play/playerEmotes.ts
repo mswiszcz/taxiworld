@@ -1,4 +1,4 @@
-import { QUICK_CHAT_DURATION_SECONDS, quickChatGlyph, type QuickChatId } from "@taxiworld/shared";
+import { QUICK_CHAT_DURATION_SECONDS, type QuickChatId } from "@taxiworld/shared";
 import { Vector3 } from "three";
 import { toScene } from "../render/coords.ts";
 import { SpeechBubbles, type BubbleState } from "../ui/speechBubbles.ts";
@@ -8,7 +8,6 @@ const EMOTE_MAX_DISTANCE = 110;
 
 interface ActiveEmote {
   emote: QuickChatId;
-  glyph: string;
   shownAt: number;
   until: number;
   seq: number;
@@ -31,7 +30,6 @@ export class PlayerEmotes {
   show(net: number, emote: QuickChatId, time: number): void {
     this.active.set(net, {
       emote,
-      glyph: quickChatGlyph(emote),
       shownAt: time,
       until: time + QUICK_CHAT_DURATION_SECONDS,
       seq: ++this.seq,
@@ -75,7 +73,8 @@ export class PlayerEmotes {
       }
       out.push({
         key: `emote:${target.net}:${entry.seq}`,
-        text: entry.glyph,
+        text: "",
+        emote: entry.emote,
         tone: "emote",
         x: ((this.projected.x + 1) / 2) * view.width,
         y: ((1 - this.projected.y) / 2) * view.height,

@@ -1,4 +1,4 @@
-import { QUICK_CHAT_DURATION_SECONDS, quickChatGlyph } from "@taxiworld/shared";
+import { QUICK_CHAT_DURATION_SECONDS } from "@taxiworld/shared";
 import { PerspectiveCamera } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toScene } from "../render/coords.ts";
@@ -9,18 +9,31 @@ class FakeElement {
   className = "";
   textContent = "";
   readonly style: { transform?: string } = {};
+  readonly attrs = new Map<string, string>();
   readonly children: FakeElement[] = [];
   private parent: FakeElement | undefined;
+
+  constructor(readonly tagName = "div") {}
 
   get firstElementChild(): FakeElement | undefined {
     return this.children[0];
   }
 
-  setAttribute(): void {}
+  setAttribute(key: string, value: string): void {
+    this.attrs.set(key, value);
+    if (key === "class") this.className = value;
+  }
 
-  append(child: FakeElement): void {
-    child.parent = this;
-    this.children.push(child);
+  append(...nodes: FakeElement[]): void {
+    for (const child of nodes) {
+      child.parent = this;
+      this.children.push(child);
+    }
+  }
+
+  replaceChildren(...nodes: FakeElement[]): void {
+    this.children.length = 0;
+    this.append(...nodes);
   }
 
   remove(): void {
@@ -40,14 +53,17 @@ function viewAt(): Viewport {
 
 describe("PlayerEmotes", () => {
   beforeEach(() => {
-    vi.stubGlobal("document", { createElement: () => new FakeElement() });
+    vi.stubGlobal("document", {
+      createElement: (tag: string) => new FakeElement(tag),
+      createElementNS: (_ns: string, tag: string) => new FakeElement(tag),
+    });
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it("shows only the big glyph in a tone-emote bubble for each active player", () => {
+  it("shows a custom SVG glyph inside a tone-emote bubble for each active player", () => {
     const emotes = new PlayerEmotes();
     const view = viewAt();
 
@@ -64,9 +80,14 @@ describe("PlayerEmotes", () => {
       "speech-bubble tone-emote",
       "speech-bubble tone-emote",
     ]);
-    expect(root.children.map((node) => node.firstElementChild?.textContent)).toEqual([
-      quickChatGlyph("wave"),
-      quickChatGlyph("tea"),
+    expect(
+      root.children.map((node) => ({
+        tag: node.firstElementChild?.firstElementChild?.tagName,
+        emote: node.firstElementChild?.firstElementChild?.attrs.get("data-emote"),
+      })),
+    ).toEqual([
+      { tag: "svg", emote: "wave" },
+      { tag: "svg", emote: "tea" },
     ]);
   });
 
@@ -83,7 +104,9 @@ describe("PlayerEmotes", () => {
     emotes.update(2.2, view, [{ net: 1, x: 0, y: 0, z: 3 }]);
     expect(root.children).toHaveLength(1);
     expect(root.children[0]).not.toBe(firstNode);
-    expect(root.children[0]?.firstElementChild?.textContent).toBe(quickChatGlyph("fire"));
+    expect(root.children[0]?.firstElementChild?.firstElementChild?.attrs.get("data-emote")).toBe(
+      "fire",
+    );
 
     emotes.update(2 + QUICK_CHAT_DURATION_SECONDS + 0.1, view, [{ net: 1, x: 0, y: 0, z: 3 }]);
     expect(root.children).toHaveLength(0);

@@ -845,13 +845,21 @@ h3 {
 }
 
 .speech-bubble.tone-emote span {
+  align-items: center;
   background: #ffffff;
   border-radius: 22px;
-  font: normal 400 42px / 1 var(--display);
-  min-width: 64px;
-  padding: 8px 14px;
-  text-align: center;
+  display: inline-flex;
+  justify-content: center;
+  min-width: 66px;
+  padding: 8px 12px;
   transform: translate(-50%, -100%);
+}
+
+.speech-bubble-glyph {
+  display: block;
+  filter: drop-shadow(0 2px 0 rgba(27, 27, 31, 0.2));
+  height: 50px;
+  width: 50px;
 }
 
 .speech-bubble.tone-emote span::after {
@@ -918,9 +926,17 @@ h3 {
 }
 
 .quick-chat-glyph {
-  font-size: 32px;
-  line-height: 1;
+  align-items: center;
+  display: flex;
+  justify-content: center;
   pointer-events: none;
+}
+
+.quick-chat-glyph-svg {
+  display: block;
+  filter: drop-shadow(0 2px 0 rgba(10, 6, 30, 0.35));
+  height: 42px;
+  width: 42px;
 }
 
 .quick-chat-key {
@@ -955,12 +971,18 @@ h3 {
 }
 
 .quick-chat-hub-glyph {
+  align-items: center;
+  display: flex;
   font: 400 22px / 1 var(--display);
+  justify-content: center;
   pointer-events: none;
 }
 
-.quick-chat-hub.has-emote .quick-chat-hub-glyph {
-  font-size: 36px;
+.quick-chat-hub-svg {
+  display: block;
+  filter: drop-shadow(0 2px 0 rgba(10, 6, 30, 0.4));
+  height: 44px;
+  width: 44px;
 }
 
 @keyframes quick-wheel-in {
@@ -4331,9 +4353,13 @@ html.touch .speech-bubble span {
 }
 
 html.touch .speech-bubble.tone-emote span {
-  font-size: 32px;
   min-width: 52px;
-  padding: 6px 10px;
+  padding: 6px 9px;
+}
+
+html.touch .speech-bubble-glyph {
+  height: 36px;
+  width: 36px;
 }
 
 html.touch .burst-sub {
