@@ -10,7 +10,7 @@ import {
 } from "three";
 import { CLIP_NAMES, layoutClips, type ClipName, type ClipTable } from "../crowdMotion.ts";
 import { crowdBones } from "./crowdMaterial.ts";
-import { CROWD_ANIMS, CROWD_FIGURES, modelData, modelNode } from "./library.ts";
+import { CROWD_ANIMS, CROWD_BODY, modelData, modelNode } from "./library.ts";
 
 const SIDES = ["l", "r"] as const;
 const LIMB = ["upper_arm", "forearm", "hand", "thigh", "shin", "foot"] as const;
@@ -260,7 +260,7 @@ export function bakeBones(
   return texels;
 }
 
-function figureJoints(name: (typeof CROWD_FIGURES)[number]): Vector3[] | undefined {
+function figureJoints(name: typeof CROWD_BODY): Vector3[] | undefined {
   const root = modelNode(name, name);
   return root && rigJoints(root);
 }
@@ -275,7 +275,7 @@ export function crowdRig(): CrowdRig {
   const table = layoutClips(
     sampled.clips.map(({ name, seconds, frames }) => ({ name, seconds, frames: frames.length })),
   );
-  const figures = CROWD_FIGURES.map((name) => (reference ? figureJoints(name) : undefined));
+  const figures = [reference ? figureJoints(CROWD_BODY) : undefined];
   const texels = bakeBones(sampled.rest, sampled.clips, figures, table);
   const width = figures.length * RIG_BONES.length * BONE_TEXELS;
   const texture = new DataTexture(texels, width, table.rows, RGBAFormat, FloatType);

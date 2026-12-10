@@ -10,10 +10,19 @@ import {
   type Material,
   type Object3D,
 } from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { HAIR_COLORS, SKIN_TONES, mulberry32, type PassengerKind } from "@taxiworld/shared";
 import type { ZoneColours } from "../instanceLayer.ts";
 import { RIG_BONES } from "./crowdRig.ts";
-import { CROWD_FIGURES, modelNode } from "./library.ts";
+import {
+  CROWD_BODY,
+  CROWD_BOTTOMS,
+  CROWD_HEADWEAR,
+  CROWD_PARTS,
+  CROWD_TOPS,
+  modelNode,
+  type CrowdPart,
+} from "./library.ts";
 
 export const PASSENGER_HEX: Record<PassengerKind, string> = {
   regular: "#22c55e",
@@ -51,16 +60,37 @@ export const BOTTOM_HEX = [
   "#8a2f3a",
 ] as const;
 
+export const HEADWEAR_HEX = [
+  "#E53935",
+  "#2563EB",
+  "#F5B800",
+  "#14B8A6",
+  "#F97316",
+  "#2B303A",
+  "#8B5CF6",
+  "#F4F6FA",
+] as const;
+
 export const NATURAL_HAIR = HAIR_COLORS.slice(0, 8);
-export const PEDESTRIAN_VARIANTS = CROWD_FIGURES.length;
+export const PEDESTRIAN_VARIANTS = CROWD_TOPS.length * CROWD_BOTTOMS.length * CROWD_HEADWEAR.length;
+
+export interface PersonColours extends ZoneColours {
+  headwear: number;
+}
+
+export interface CrowdOutfit {
+  readonly top: (typeof CROWD_TOPS)[number];
+  readonly bottom: (typeof CROWD_BOTTOMS)[number];
+  readonly headwear: (typeof CROWD_HEADWEAR)[number];
+}
 
 export const ZONE = { skin: 0, hair: 1, top: 2, bottom: 3, detail: 4 } as const;
-const STAND_IN = { depth: 0.3, height: 1.75, width: 0.5 } as const;
+const STAND_IN = { depth: 0.3, height: 1.74, width: 0.5 } as const;
 const REACH = new Sphere(new Vector3(0, 1.1, 0), 2.2);
 
 const colour = new Color();
-const people = new Map<number, ZoneColours>();
-const cachedFigures = new WeakMap<Object3D, BufferGeometry>();
+const people = new Map<number, PersonColours>();
+const cachedParts = new WeakMap<Object3D, BufferGeometry>();
 
 export function packedColour(hex: string): number {
   return colour.set(hex).getHex();
@@ -70,6 +100,7 @@ const SKINS = SKIN_TONES.map(packedColour);
 const HAIRS = NATURAL_HAIR.map(packedColour);
 const TOPS = TOP_HEX.map(packedColour);
 const BOTTOMS = BOTTOM_HEX.map(packedColour);
+const HEADWEAR = HEADWEAR_HEX.map(packedColour);
 const SKIN_CONTRAST = 60;
 const OUTFIT_CONTRAST = 30;
 
@@ -85,7 +116,7 @@ function apart(a: number, b: number): number {
   );
 }
 
-export function dressedPerson(look: number): ZoneColours {
+export function dressedPerson(look: number): PersonColours {
   const random = mulberry32(look);
   const skin = picked(SKINS, random);
   const hair = picked(HAIRS, random);
@@ -95,11 +126,12 @@ export function dressedPerson(look: number): ZoneColours {
     BOTTOMS.filter((colour) => clothes(colour) && apart(colour, top) > OUTFIT_CONTRAST),
     random,
   );
-  return { skin, hair, top, bottom };
+  const headwear = picked(HEADWEAR, random);
+  return { skin, hair, top, bottom, headwear };
 }
 
-export function personColours(variant: number, look: number): ZoneColours {
-  const figure = variant % PEDESTRIAN_VARIANTS;
+export function personColours(variant: number, look: number): PersonColours {
+  const figure = ((variant % PEDESTRIAN_VARIANTS) + PEDESTRIAN_VARIANTS) % PEDESTRIAN_VARIANTS;
   const key = look * PEDESTRIAN_VARIANTS + figure;
   let person = people.get(key);
   if (!person) {
@@ -107,6 +139,17 @@ export function personColours(variant: number, look: number): ZoneColours {
     people.set(key, person);
   }
   return person;
+}
+
+export function crowdOutfit(variant: number): CrowdOutfit {
+  const index = ((variant % PEDESTRIAN_VARIANTS) + PEDESTRIAN_VARIANTS) % PEDESTRIAN_VARIANTS;
+  const top = CROWD_TOPS[index % CROWD_TOPS.length]!;
+  const bottom = CROWD_BOTTOMS[Math.floor(index / CROWD_TOPS.length) % CROWD_BOTTOMS.length]!;
+  const headwear =
+    CROWD_HEADWEAR[
+      Math.floor(index / (CROWD_TOPS.length * CROWD_BOTTOMS.length)) % CROWD_HEADWEAR.length
+    ]!;
+  return { top, bottom, headwear };
 }
 
 function zoneOf(material: Material | Material[]): number {
@@ -141,6 +184,7 @@ function figureAttributes(
   zones: number[],
   skins: number[],
   ao: number[],
+  colors: number[],
   indices: number[],
 ): BufferGeometry {
   const geometry = new BufferGeometry();
@@ -149,17 +193,19 @@ function figureAttributes(
   geometry.setAttribute("zone", new BufferAttribute(new Float32Array(zones), 1));
   geometry.setAttribute("skin", new BufferAttribute(new Float32Array(skins), 4));
   geometry.setAttribute("ao", new BufferAttribute(new Float32Array(ao), 1));
+  geometry.setAttribute("color", new BufferAttribute(new Float32Array(colors), 3));
   geometry.setIndex(indices);
   geometry.boundingSphere = REACH.clone();
   return geometry;
 }
 
-export function skinnedFigure(root: Object3D, figure: number): BufferGeometry {
+export function skinnedFigure(root: Object3D, figure = 0): BufferGeometry {
   root.updateWorldMatrix(true, true);
   const positions: number[] = [];
   const uvs: number[] = [];
   const zones: number[] = [];
   const ao: number[] = [];
+  const colors: number[] = [];
   const held: [Held, Held][] = [];
   const indices: number[] = [];
   const point = new Vector3();
@@ -179,6 +225,15 @@ export function skinnedFigure(root: Object3D, figure: number): BufferGeometry {
           ? attributes._ao.getX(vertex)
           : 0.78 + 0.22 * Math.min(1, Math.max(0, point.y / 0.65)),
       );
+      if (attributes.color) {
+        colors.push(
+          attributes.color.getX(vertex),
+          attributes.color.getY(vertex),
+          attributes.color.getZ(vertex),
+        );
+      } else {
+        colors.push(1, 1, 1);
+      }
       held.push(strongest(object, vertex));
     }
     const corners = index ? index.count : count;
@@ -193,10 +248,10 @@ export function skinnedFigure(root: Object3D, figure: number): BufferGeometry {
     first.weight,
     second.weight,
   ]);
-  return figureAttributes(positions, uvs, zones, skins, ao, indices);
+  return figureAttributes(positions, uvs, zones, skins, ao, colors, indices);
 }
 
-function standIn(figure: number): BufferGeometry {
+function standIn(figure = 0): BufferGeometry {
   const { depth, height, width } = STAND_IN;
   const box = new BoxGeometry(depth, height, width).translate(0, height / 2, 0);
   const count = box.getAttribute("position").count;
@@ -207,33 +262,66 @@ function standIn(figure: number): BufferGeometry {
     new Array<number>(count).fill(ZONE.top),
     Array.from({ length: count }, () => [column, column, 1, 0]).flat(),
     new Array<number>(count).fill(1),
+    new Array<number>(count * 3).fill(1),
     Array.from(box.getIndex()!.array),
   );
   box.dispose();
   return geometry;
 }
 
-export function figureGeometry(variant: number, detail: "near" | "far" = "near"): BufferGeometry {
-  const figure = variant % PEDESTRIAN_VARIANTS;
-  const name = CROWD_FIGURES[figure]!;
-  const file = detail === "far" ? (`${name}_far` as const) : name;
+export function partGeometry(part: CrowdPart, detail: "near" | "far" = "near"): BufferGeometry {
+  const file = detail === "far" ? (`${part}_far` as const) : part;
   const root = modelNode(file, file);
-  if (!root) return standIn(figure);
-  let proto = cachedFigures.get(root);
+  if (!root) return part === CROWD_BODY ? standIn(0) : emptyPartGeometry();
+  let proto = cachedParts.get(root);
   if (!proto) {
-    proto = skinnedFigure(root, figure);
-    cachedFigures.set(root, proto);
+    proto = skinnedFigure(root, 0);
+    cachedParts.set(root, proto);
   }
   return proto.clone();
 }
 
+function emptyPartGeometry(): BufferGeometry {
+  return figureAttributes([], [], [], [], [], [], []);
+}
+
+export function assembledFigureGeometry(
+  variant: number,
+  headwearColour: number,
+  detail: "near" | "far" = "near",
+): BufferGeometry {
+  const outfit = crowdOutfit(variant);
+  const parts = [
+    partGeometry(CROWD_BODY, detail),
+    partGeometry(outfit.top, detail),
+    partGeometry(outfit.bottom, detail),
+    partGeometry(outfit.headwear, detail),
+  ];
+  const hw = parts[3]!;
+  const zone = hw.getAttribute("zone");
+  const col = hw.getAttribute("color");
+  if (zone && col) {
+    colour.setHex(headwearColour);
+    for (let i = 0; i < zone.count; i++) {
+      if (zone.getX(i) === ZONE.top) {
+        col.setXYZ(i, col.getX(i) * colour.r, col.getY(i) * colour.g, col.getZ(i) * colour.b);
+        zone.setX(i, ZONE.detail);
+      }
+    }
+  }
+  const nonEmpty = parts.filter((geometry) => geometry.getAttribute("position").count > 0);
+  const merged = nonEmpty.length > 0 ? mergeGeometries(nonEmpty, false) : standIn(0);
+  for (const geometry of parts) geometry.dispose();
+  merged.boundingSphere = REACH.clone();
+  return merged;
+}
+
 export function warmFigureGeometries(): void {
-  for (let variant = 0; variant < PEDESTRIAN_VARIANTS; variant++) {
-    const name = CROWD_FIGURES[variant]!;
-    for (const file of [name, `${name}_far`] as const) {
+  for (const part of CROWD_PARTS) {
+    for (const file of [part, `${part}_far`] as const) {
       const root = modelNode(file, file);
-      if (root && !cachedFigures.has(root)) {
-        cachedFigures.set(root, skinnedFigure(root, variant));
+      if (root && !cachedParts.has(root)) {
+        cachedParts.set(root, skinnedFigure(root, 0));
       }
     }
   }

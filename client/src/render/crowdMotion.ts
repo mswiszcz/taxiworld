@@ -1,7 +1,6 @@
 import { FIGURE_SCALE } from "./crowd.ts";
 import { DISMISS_SECONDS, LEAP_SECONDS, RECOVER_SECONDS, type Mood } from "./crowdMood.ts";
 import { restRows, type PoseRows } from "./instanceLayer.ts";
-import { CROWD_FIGURES } from "./models/library.ts";
 import type { ParkPerson } from "./parkCrowd.ts";
 
 export const CLIP_LOOPS = {
@@ -62,7 +61,6 @@ const EXERCISES = ["situps", "stretch"] as const;
 const DANCES = ["dance_twist", "dance_break"] as const;
 const MEN_WALKS = ["walk_a", "walk_b"] as const;
 const BRISKS = ["jog", "run_a"] as const;
-const WOMEN = CROWD_FIGURES.map((name) => name.endsWith("_woman"));
 
 export interface Who {
   variant: number;
@@ -90,7 +88,7 @@ export function gaitClip(gait: Gait, { variant, look }: Who): GaitClip {
   if (gait === "run") return "run_b";
   if (gait === "brisk") return pick(BRISKS, look);
   if (look % DRUNK_SHARE === DRUNK_SHARE - 1) return "walk_drunk";
-  return WOMEN[variant % WOMEN.length] ? "walk_f" : pick(MEN_WALKS, look);
+  return (variant & 1) === 1 ? "walk_f" : pick(MEN_WALKS, look);
 }
 
 export function parkGaitClip(person: Pick<ParkPerson, "activity" | "gait"> & Who): GaitClip {

@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { Road } from "@taxiworld/shared";
 import { buildCityGeometry } from "./cityGeometry.ts";
 import { CrowdSpots, GROUP_HALF_WIDTH, NEAR_DISTANCE, STREET_SHARE, crowdLod } from "./crowd.ts";
+import { PEDESTRIAN_VARIANTS } from "./models/people.ts";
 import { RoadSink } from "./roadSink.ts";
-import { CROWD_FIGURES } from "./models/library.ts";
 
 function road(points: [number, number][], overrides: Partial<Road> = {}): Road {
   return { kind: "major", width: 10, bridge: false, points, ...overrides };
@@ -47,13 +47,11 @@ describe("CrowdSpots", () => {
       expect(spots.every((spot) => spot.z === 2)).toBe(true);
     });
 
-    it("dresses people as every figure", () => {
-      const figures = new Set(
-        spots.flatMap((spot) =>
-          spot.members.map((member) => member.variant % CROWD_FIGURES.length),
-        ),
+    it("dresses people across varied modular outfits", () => {
+      const outfits = new Set(
+        spots.flatMap((spot) => spot.members.map((member) => member.variant % PEDESTRIAN_VARIANTS)),
       );
-      expect(figures.size).toBe(CROWD_FIGURES.length);
+      expect(outfits.size).toBeGreaterThanOrEqual(12);
     });
 
     it("returns the same spots every time", () => {

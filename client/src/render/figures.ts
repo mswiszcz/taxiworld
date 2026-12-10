@@ -1,14 +1,22 @@
 import { Matrix4, Quaternion, Vector3, type BufferGeometry, type Object3D } from "three";
 import { FIGURE_SCALE } from "./crowd.ts";
 import { motionRows, type ClipTable, type Motion } from "./crowdMotion.ts";
-import { InstanceLayer, restRows, type PoseRows, type ZoneColours } from "./instanceLayer.ts";
+import { InstanceLayer, restRows, type PoseRows } from "./instanceLayer.ts";
 import { crowdDepthMaterial, crowdMaterial } from "./models/crowdMaterial.ts";
 import { crowdRig } from "./models/crowdRig.ts";
 import {
-  PEDESTRIAN_VARIANTS,
-  figureGeometry,
+  CROWD_BODY,
+  CROWD_BOTTOMS,
+  CROWD_HEADWEAR,
+  CROWD_TOPS,
+  type CrowdPart,
+} from "./models/library.ts";
+import {
+  crowdOutfit,
   packedColour,
+  partGeometry,
   personColours,
+  type PersonColours,
 } from "./models/people.ts";
 
 export interface Figure {
@@ -29,13 +37,14 @@ export function dressed(
   variant: number,
   look: number,
   top: string | undefined,
-  target: ZoneColours,
-): ZoneColours {
+  target: PersonColours,
+): PersonColours {
   const person = personColours(variant, look);
   target.skin = person.skin;
   target.hair = person.hair;
   target.top = top === undefined ? person.top : packedColour(top);
   target.bottom = person.bottom;
+  target.headwear = person.headwear;
   return target;
 }
 
@@ -54,69 +63,102 @@ export function figureLayer(
   });
 }
 
-interface VariantLayers {
+interface PartLayers {
   geometries: BufferGeometry[];
   near: InstanceLayer;
   far: InstanceLayer;
 }
 
+function makePartLayers(parent: Object3D, part: CrowdPart, castShadow: boolean): PartLayers {
+  const near = partGeometry(part, "near");
+  const far = partGeometry(part, "far");
+  return {
+    geometries: [near, far],
+    near: figureLayer(parent, near, { cast: castShadow }, part),
+    far: figureLayer(parent, far, { cast: false }, part),
+  };
+}
+
 export class Figures {
   readonly table: ClipTable = crowdRig().table;
-  private readonly variants: VariantLayers[];
+  private readonly body: PartLayers;
+  private readonly tops: Record<(typeof CROWD_TOPS)[number], PartLayers>;
+  private readonly bottoms: Record<(typeof CROWD_BOTTOMS)[number], PartLayers>;
+  private readonly headwear: Record<(typeof CROWD_HEADWEAR)[number], PartLayers>;
+  private readonly allLayers: PartLayers[];
   private readonly base = new Matrix4();
   private readonly position = new Vector3();
   private readonly rotation = new Quaternion();
   private readonly size = new Vector3().setScalar(FIGURE_SCALE);
-  private readonly colours: ZoneColours = { skin: 0, hair: 0, top: 0, bottom: 0 };
+  private readonly colours: PersonColours = { skin: 0, hair: 0, top: 0, bottom: 0, headwear: 0 };
+  private readonly headwearColours: PersonColours = {
+    skin: 0,
+    hair: 0,
+    top: 0,
+    bottom: 0,
+    headwear: 0,
+  };
   private readonly rows: PoseRows = restRows();
 
   constructor(parent: Object3D, castShadow = true) {
-    this.variants = Array.from({ length: PEDESTRIAN_VARIANTS }, (_, variant) => {
-      const near = figureGeometry(variant);
-      const far = figureGeometry(variant, "far");
-      return {
-        geometries: [near, far],
-        near: figureLayer(parent, near, { cast: castShadow }),
-        far: figureLayer(parent, far, { cast: false }),
-      };
-    });
+    this.body = makePartLayers(parent, CROWD_BODY, castShadow);
+    this.tops = Object.fromEntries(
+      CROWD_TOPS.map((part) => [part, makePartLayers(parent, part, castShadow)]),
+    ) as Record<(typeof CROWD_TOPS)[number], PartLayers>;
+    this.bottoms = Object.fromEntries(
+      CROWD_BOTTOMS.map((part) => [part, makePartLayers(parent, part, castShadow)]),
+    ) as Record<(typeof CROWD_BOTTOMS)[number], PartLayers>;
+    this.headwear = Object.fromEntries(
+      CROWD_HEADWEAR.map((part) => [part, makePartLayers(parent, part, castShadow)]),
+    ) as Record<(typeof CROWD_HEADWEAR)[number], PartLayers>;
+    this.allLayers = [
+      this.body,
+      ...Object.values(this.tops),
+      ...Object.values(this.bottoms),
+      ...Object.values(this.headwear),
+    ];
   }
 
   get drawn(): number {
-    return this.variants.reduce((total, v) => total + v.near.drawn + v.far.drawn, 0);
+    return this.body.near.drawn + this.body.far.drawn;
   }
 
   begin(): void {
-    for (const v of this.variants) {
-      v.near.begin();
-      v.far.begin();
+    for (const layer of this.allLayers) {
+      layer.near.begin();
+      layer.far.begin();
     }
   }
 
   end(): void {
-    for (const v of this.variants) {
-      v.near.end();
-      v.far.end();
+    for (const layer of this.allLayers) {
+      layer.near.end();
+      layer.far.end();
     }
   }
 
   push(figure: Figure, motion: Motion, lift = 0, detail: FigureDetail = "near"): void {
-    const v = this.variants[figure.variant % PEDESTRIAN_VARIANTS]!;
+    const outfit = crowdOutfit(figure.variant);
     this.position.set(figure.x, figure.z + lift, -figure.y);
     this.rotation.setFromAxisAngle(UP, figure.yaw);
     this.base.compose(this.position, this.rotation, this.size);
-    v[detail].pushZoned(
-      this.base,
-      dressed(figure.variant, figure.look, figure.top, this.colours),
-      motionRows(this.table, motion, this.rows),
-    );
+    const colours = dressed(figure.variant, figure.look, figure.top, this.colours);
+    this.headwearColours.skin = colours.skin;
+    this.headwearColours.hair = colours.hair;
+    this.headwearColours.top = colours.headwear;
+    this.headwearColours.bottom = colours.bottom;
+    const rows = motionRows(this.table, motion, this.rows);
+    this.body[detail].pushZoned(this.base, colours, rows);
+    this.tops[outfit.top][detail].pushZoned(this.base, colours, rows);
+    this.bottoms[outfit.bottom][detail].pushZoned(this.base, colours, rows);
+    this.headwear[outfit.headwear][detail].pushZoned(this.base, this.headwearColours, rows);
   }
 
   dispose(): void {
-    for (const v of this.variants) {
-      v.near.dispose();
-      v.far.dispose();
-      for (const geometry of v.geometries) geometry.dispose();
+    for (const layer of this.allLayers) {
+      layer.near.dispose();
+      layer.far.dispose();
+      for (const geometry of layer.geometries) geometry.dispose();
     }
   }
 }

@@ -1,22 +1,14 @@
 import {
-  Color,
   DoubleSide,
   MeshDepthMaterial,
   MeshStandardMaterial,
-  SRGBColorSpace,
   type DataTexture,
   type WebGLProgramParametersWithUniforms,
 } from "three";
-import type { TextureLoad } from "../adView.ts";
-import { loadKtx2 } from "../ktx2.ts";
-import { loadPackAtlas } from "../packAtlas.ts";
-import type { QualityProfile } from "../quality.ts";
 import { applySharedStaticShadowMaterial } from "../staticShadow.ts";
 import { withHeroRim, withStylizedWrap } from "../stylizedLighting.ts";
 import { withVertexAo } from "../vertexAo.ts";
 import { REFLECTION, reflectSky } from "./parts.ts";
-
-const ZONE_NEUTRAL = new Color().setRGB(0.8, 0.8, 0.8, SRGBColorSpace).r;
 
 const ZONE_PARS = `
 attribute float zone;
@@ -29,7 +21,7 @@ vec3 zoneColour(float packed) {
 
 const ZONE_VERTEX = `
 float packedZone = zone < 0.5 ? zones.x : zone < 1.5 ? zones.y : zone < 2.5 ? zones.z : zones.w;
-vZoneTint = zone > 3.5 ? vec3(1.0) : zoneColour(packedZone) / ${ZONE_NEUTRAL.toFixed(4)};`;
+vZoneTint = zone > 3.5 ? vec3(1.0) : zoneColour(packedZone);`;
 
 const SKIN_ANCHOR = "#include <begin_vertex>";
 
@@ -92,7 +84,12 @@ export const crowdMaterial = withHeroRim(
   withStylizedWrap(
     withVertexAo(
       reflectSky(
-        new MeshStandardMaterial({ roughness: 0.8, flatShading: true, side: DoubleSide }),
+        new MeshStandardMaterial({
+          roughness: 0.78,
+          flatShading: true,
+          side: DoubleSide,
+          vertexColors: true,
+        }),
         REFLECTION.baked,
       ),
     ),
@@ -101,21 +98,9 @@ export const crowdMaterial = withHeroRim(
 crowdMaterial.onBeforeCompile = (shader) => {
   zoned(shader);
   shader.fragmentShader = shader.fragmentShader.replace(
-    "#include <map_fragment>",
-    "#include <map_fragment>\ndiffuseColor.rgb *= vZoneTint;",
+    "#include <color_fragment>",
+    "#include <color_fragment>\ndiffuseColor.rgb *= vZoneTint;",
   );
 };
 crowdMaterial.customProgramCacheKey = () => "crowd-skinned";
 applySharedStaticShadowMaterial(crowdMaterial);
-
-export async function loadFigureAtlas(
-  quality: Pick<QualityProfile, "packAtlas" | "anisotropy">,
-  load: TextureLoad = loadKtx2,
-): Promise<void> {
-  try {
-    crowdMaterial.map = await loadPackAtlas("characters", quality, load);
-    crowdMaterial.needsUpdate = true;
-  } catch (error) {
-    console.warn("Character atlas failed to load; figures are drawn in flat colours", error);
-  }
-}

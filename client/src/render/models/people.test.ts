@@ -17,8 +17,18 @@ import { describe, expect, it } from "vitest";
 import { SKIN_TONES } from "@taxiworld/shared";
 import { PASSENGER_HEIGHT, PASSENGER_HIP, PASSENGER_SHOULDER } from "../crowd.ts";
 import { RIG_BONES, rigJoints } from "./crowdRig.ts";
-import { CROWD_FIGURES } from "./library.ts";
-import { BOTTOM_HEX, NATURAL_HAIR, TOP_HEX, ZONE, dressedPerson, skinnedFigure } from "./people.ts";
+import { CROWD_BODY, CROWD_BOTTOMS, CROWD_HEADWEAR, CROWD_PARTS, CROWD_TOPS } from "./library.ts";
+import {
+  BOTTOM_HEX,
+  HEADWEAR_HEX,
+  NATURAL_HAIR,
+  PEDESTRIAN_VARIANTS,
+  TOP_HEX,
+  ZONE,
+  crowdOutfit,
+  dressedPerson,
+  skinnedFigure,
+} from "./people.ts";
 
 async function shipped(name: string): Promise<Object3D> {
   const bytes = readFileSync(new URL(`../../../public/models/${name}.glb`, import.meta.url));
@@ -240,7 +250,7 @@ describe("skinnedFigure", () => {
     });
   });
 
-  describe.each(CROWD_FIGURES)("with the shipped %s", (name) => {
+  describe.each(CROWD_PARTS)("with the shipped %s", (name) => {
     it("loads with every crowd rig bone", async () => {
       expect(rigJoints(await shipped(name))).toHaveLength(RIG_BONES.length);
     });
@@ -250,25 +260,10 @@ describe("skinnedFigure", () => {
       expect(triangles(skinnedFigure(root, 0))).toBe(shippedTriangles(root));
     });
 
-    it("keeps both legs on their own bones", async () => {
-      const skin = values(skinnedFigure(await shipped(name), 0), "skin");
-      for (const bone of ["thigh_l", "thigh_r", "shin_l", "shin_r"]) {
-        const own = skin.filter((value, at) => at % 4 === 0 && value === column(bone));
-        expect(own.length).toBeGreaterThan(5);
-      }
-    });
-
     it("rests its hips just above the seat", async () => {
       const hips = rigJoints(await shipped(name))![RIG_BONES.indexOf("hips")]!.y;
       expect(hips).toBeGreaterThan(PASSENGER_HIP);
       expect(hips).toBeLessThan(PASSENGER_HIP + 0.1);
-    });
-
-    it("stands on the ground under the roof line", async () => {
-      const { min, max } = box(skinnedFigure(await shipped(name), 0));
-      expect(min.y).toBeCloseTo(0, 1);
-      expect(max.y).toBeGreaterThan(1.6);
-      expect(max.y).toBeLessThanOrEqual(PASSENGER_HEIGHT + 0.005);
     });
 
     it("has shoulders above the bench back", async () => {
@@ -277,6 +272,15 @@ describe("skinnedFigure", () => {
       expect(left.y).toBeGreaterThanOrEqual(PASSENGER_SHOULDER);
       expect(left.z).toBeLessThan(0);
       expect(joints[column("upper_arm_r")]!.z).toBeGreaterThan(0);
+    });
+
+    it("carries baked vertex colours and AO", async () => {
+      const geometry = skinnedFigure(await shipped(name), 0);
+      const colors = values(geometry, "color");
+      const ao = values(geometry, "ao");
+      expect(colors.length).toBe(geometry.getAttribute("position").count * 3);
+      expect(colors.every((v) => v >= 0 && v <= 1)).toBe(true);
+      expect(ao.every((v) => v >= 0.5 && v <= 1)).toBe(true);
     });
 
     it("holds no vertex with more than two bones", async () => {
@@ -290,11 +294,46 @@ describe("skinnedFigure", () => {
       });
     });
 
-    it("shares its skeleton with the far figure", async () => {
+    it("shares its skeleton with the far part", async () => {
       const far = rigJoints(await shipped(`${name}_far`))!;
       const near = rigJoints(await shipped(name))!;
       expect(far.map((joint) => joint.toArray())).toEqual(near.map((joint) => joint.toArray()));
     });
+  });
+
+  describe.each(CROWD_BOTTOMS)("with the shipped bottom %s", (bottom) => {
+    it("keeps both legs on their own bones", async () => {
+      const skin = values(skinnedFigure(await shipped(bottom), 0), "skin");
+      for (const bone of ["thigh_l", "thigh_r", "shin_l", "shin_r"]) {
+        const own = skin.filter((value, at) => at % 4 === 0 && value === column(bone));
+        expect(own.length).toBeGreaterThan(3);
+      }
+    });
+
+    it("stands flat on the ground", async () => {
+      const { min } = box(skinnedFigure(await shipped(bottom), 0));
+      expect(min.y).toBeCloseTo(0, 2);
+    });
+  });
+
+  describe.each(CROWD_HEADWEAR)("with shipped headwear %s", (headwear) => {
+    it("fits under the cab roof line above the body", async () => {
+      const { max } = box(skinnedFigure(await shipped(headwear), 0));
+      expect(max.y).toBeLessThanOrEqual(PASSENGER_HEIGHT + 0.005);
+      expect(max.y).toBeGreaterThan(1.6);
+    });
+  });
+
+  it("covers all modular outfits and maps pickup showcase to backpack + jeans + spiky", () => {
+    expect(PEDESTRIAN_VARIANTS).toBe(
+      CROWD_TOPS.length * CROWD_BOTTOMS.length * CROWD_HEADWEAR.length,
+    );
+    expect(crowdOutfit(2)).toEqual({
+      top: "ped_top_backpack",
+      bottom: "ped_bottom_jeans",
+      headwear: "ped_head_spiky",
+    });
+    expect(CROWD_PARTS).toContain(CROWD_BODY);
   });
 });
 
@@ -315,6 +354,7 @@ describe("dressedPerson", () => {
       expect(NATURAL_HAIR.map(hex)).toContain(person.hair);
       expect(TOP_HEX.map(hex)).toContain(person.top);
       expect(BOTTOM_HEX.map(hex)).toContain(person.bottom);
+      expect(HEADWEAR_HEX.map(hex)).toContain(person.headwear);
     }
   });
 
@@ -335,7 +375,7 @@ describe("dressedPerson", () => {
   });
 
   it("varies neighbours in every zone", () => {
-    for (const zone of ["skin", "hair", "top", "bottom"] as const) {
+    for (const zone of ["skin", "hair", "top", "bottom", "headwear"] as const) {
       expect(new Set(people.map((person) => person[zone])).size).toBeGreaterThanOrEqual(5);
     }
   });

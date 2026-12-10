@@ -10,9 +10,10 @@ import {
 import { idleMotion, motionRows, protestMotion, type ClipTable } from "./crowdMotion.ts";
 import { PLACARD_HEX, placardGeometries, type EventFigure } from "./eventDressing.ts";
 import { dressed, figureLayer } from "./figures.ts";
-import { InstanceLayer, restRows, type ZoneColours } from "./instanceLayer.ts";
+import { InstanceLayer, restRows } from "./instanceLayer.ts";
 import { crowdRig } from "./models/crowdRig.ts";
-import { figureGeometry } from "./models/people.ts";
+import { CROWD_BODY, type CrowdPart } from "./models/library.ts";
+import { crowdOutfit, partGeometry, type PersonColours } from "./models/people.ts";
 
 const PLACARD_GRIP = new Vector3(0.12, 1.45, 0.32);
 const PLACARD_PUMP = 0.12;
@@ -132,28 +133,39 @@ export class EventCrowd {
     name: string,
     private readonly table: ClipTable = crowdRig().table,
   ) {
-    const batches = new Map<number, VariantBatch>();
-    const colours: ZoneColours = { skin: 0, hair: 0, top: 0, bottom: 0 };
+    const batches = new Map<CrowdPart, VariantBatch>();
+    const colours: PersonColours = { skin: 0, hair: 0, top: 0, bottom: 0, headwear: 0 };
+    const headwearColours: PersonColours = { skin: 0, hair: 0, top: 0, bottom: 0, headwear: 0 };
     const placardFigures: EventFigure[] = [];
     for (const figure of crowd) {
-      let batch = batches.get(figure.variant);
-      if (!batch) {
-        const geometry = figureGeometry(figure.variant);
-        const layer = figureLayer(parent, geometry, { cast: shadows, receive: true }, name);
-        batch = { layer, geometry, figures: [] };
-        batches.set(figure.variant, batch);
-        this.layers.push(batch);
-      }
       const hasPlacard = figure.placard !== undefined;
       if (hasPlacard) placardFigures.push(figure);
-      const index = batch.layer.drawn;
+      const outfit = crowdOutfit(figure.variant);
+      const bodyColours = dressed(figure.variant, figure.look, undefined, colours);
+      headwearColours.skin = bodyColours.skin;
+      headwearColours.hair = bodyColours.hair;
+      headwearColours.top = bodyColours.headwear;
+      headwearColours.bottom = bodyColours.bottom;
       protestMotion(this.table, figure.look, 0, hasPlacard, this.motion);
-      batch.layer.pushZoned(
-        figure.at,
-        dressed(figure.variant, figure.look, undefined, colours),
-        motionRows(this.table, this.motion, this.rows),
-      );
-      batch.figures.push({ index, look: figure.look, placard: hasPlacard });
+      const rows = motionRows(this.table, this.motion, this.rows);
+      for (const [part, partColours] of [
+        [CROWD_BODY, bodyColours],
+        [outfit.top, bodyColours],
+        [outfit.bottom, bodyColours],
+        [outfit.headwear, headwearColours],
+      ] as const) {
+        let batch = batches.get(part);
+        if (!batch) {
+          const geometry = partGeometry(part);
+          const layer = figureLayer(parent, geometry, { cast: shadows, receive: true }, name);
+          batch = { layer, geometry, figures: [] };
+          batches.set(part, batch);
+          this.layers.push(batch);
+        }
+        const index = batch.layer.drawn;
+        batch.layer.pushZoned(figure.at, partColours, rows);
+        batch.figures.push({ index, look: figure.look, placard: hasPlacard });
+      }
     }
     for (const batch of this.layers) batch.layer.end();
 

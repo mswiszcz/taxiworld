@@ -20,7 +20,6 @@ import {
   Turns,
   type Motion,
 } from "./crowdMotion.ts";
-import { CROWD_FIGURES } from "./models/library.ts";
 
 const TABLE = layoutClips([
   { name: "idle_a", frames: 12, seconds: 4 },
@@ -38,8 +37,8 @@ const TABLE = layoutClips([
   { name: "situps", frames: 27, seconds: 2 },
   { name: "dance_twist", frames: 113, seconds: 9 },
 ]);
-const MAN = { variant: CROWD_FIGURES.indexOf("ped_casual_man"), look: 0 };
-const WOMAN = { variant: CROWD_FIGURES.indexOf("ped_casual_woman"), look: 0 };
+const MAN = { variant: 0, look: 0 };
+const WOMAN = { variant: 1, look: 0 };
 
 function motion(over: Partial<Motion>): Motion {
   return { clip: "idle_a", phase: 0, other: "idle_a", otherPhase: 0, share: 0, ...over };
@@ -252,11 +251,9 @@ describe("gaitClip", () => {
     expect([0, 1].map((look) => gaitClip("walk", { ...MAN, look }))).toEqual(["walk_a", "walk_b"]);
   });
 
-  it("gives every woman figure the woman's walk", () => {
-    const women = CROWD_FIGURES.flatMap((name, variant) =>
-      name.endsWith("_woman") ? [gaitClip("stroll", { variant, look: 1 })] : [],
-    );
-    expect(new Set(women)).toEqual(new Set(["walk_f"]));
+  it("gives odd variants the varied walk_f stride", () => {
+    const walks = [1, 3, 5, 7].map((variant) => gaitClip("stroll", { variant, look: 1 }));
+    expect(new Set(walks)).toEqual(new Set(["walk_f"]));
   });
 
   it("makes one walker in forty a drunk", () => {

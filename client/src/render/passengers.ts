@@ -8,10 +8,17 @@ import {
 import { GROUP } from "@taxiworld/shared";
 import { idleMotion, motionRows } from "./crowdMotion.ts";
 import { dressed, figureLayer } from "./figures.ts";
-import type { InstanceLayer, PoseRows, ZoneColours } from "./instanceLayer.ts";
+import type { InstanceLayer, PoseRows } from "./instanceLayer.ts";
 import { crowdDepthMaterial, crowdMaterial } from "./models/crowdMaterial.ts";
 import { crowdRig } from "./models/crowdRig.ts";
-import { PEDESTRIAN_VARIANTS, figureGeometry } from "./models/people.ts";
+import { CROWD_BODY, type CrowdPart } from "./models/library.ts";
+import {
+  PEDESTRIAN_VARIANTS,
+  assembledFigureGeometry,
+  crowdOutfit,
+  partGeometry,
+  type PersonColours,
+} from "./models/people.ts";
 
 export interface Passenger {
   customerId: number;
@@ -64,44 +71,21 @@ export class Riders {
   }
 }
 
-const figures = new Map<number, BufferGeometry>();
-
-function seatedView(customerId: number): BufferGeometry {
-  const variant = customerId % PEDESTRIAN_VARIANTS;
-  let geometry = figures.get(variant);
-  if (!geometry) {
-    geometry = figureGeometry(variant);
-    figures.set(variant, geometry);
-  }
-  const view = new BufferGeometry();
-  for (const [name, attribute] of Object.entries(geometry.attributes)) {
-    view.setAttribute(name, attribute);
-  }
-  view.setIndex(geometry.getIndex());
-  view.boundingSphere = geometry.boundingSphere;
-  return view;
-}
-
 function seatedRows(): PoseRows {
   return motionRows(crowdRig().table, { ...idleMotion(), clip: "sit" });
 }
 
-function colours(passenger: Passenger): ZoneColours {
-  return dressed(passenger.customerId, passenger.customerId, passenger.tint, {
-    skin: 0,
-    hair: 0,
-    top: 0,
-    bottom: 0,
-  });
+function colours(passenger: Passenger, target: PersonColours): PersonColours {
+  return dressed(passenger.customerId, passenger.customerId, passenger.tint, target);
 }
 
 export function passengerFigure(passenger: Passenger): InstancedMesh {
-  const geometry = seatedView(passenger.customerId);
-  const { skin, hair, top, bottom } = colours(passenger);
+  const c = colours(passenger, { skin: 0, hair: 0, top: 0, bottom: 0, headwear: 0 });
+  const geometry = assembledFigureGeometry(passenger.customerId % PEDESTRIAN_VARIANTS, c.headwear);
   const { a, b, mix } = seatedRows();
   geometry.setAttribute(
     "zones",
-    new InstancedBufferAttribute(new Float32Array([skin, hair, top, bottom]), 4),
+    new InstancedBufferAttribute(new Float32Array([c.skin, c.hair, c.top, c.bottom]), 4),
   );
   geometry.setAttribute("motion", new InstancedBufferAttribute(new Float32Array([a, b, mix]), 3));
   const figure = new InstancedMesh(geometry, crowdMaterial, 1);
@@ -118,9 +102,23 @@ interface SeatLayer {
 }
 
 export class SeatedPassengers {
-  private readonly seats = new Map<number, SeatLayer>();
+  private readonly seats = new Map<CrowdPart, SeatLayer>();
   private readonly matrix = new Matrix4();
   private readonly rows = seatedRows();
+  private readonly bodyColours: PersonColours = {
+    skin: 0,
+    hair: 0,
+    top: 0,
+    bottom: 0,
+    headwear: 0,
+  };
+  private readonly headwearColours: PersonColours = {
+    skin: 0,
+    hair: 0,
+    top: 0,
+    bottom: 0,
+    headwear: 0,
+  };
 
   constructor(private readonly parent: Object3D) {}
 
@@ -128,17 +126,30 @@ export class SeatedPassengers {
     for (const { layer } of this.seats.values()) layer.begin();
   }
 
-  push(cab: Matrix4, seat: Matrix4, passenger: Passenger): void {
-    const variant = passenger.customerId % PEDESTRIAN_VARIANTS;
-    let seated = this.seats.get(variant);
+  private partLayer(part: CrowdPart): SeatLayer {
+    let seated = this.seats.get(part);
     if (!seated) {
-      const geometry = seatedView(variant);
-      const layer = figureLayer(this.parent, geometry, { cast: true });
+      const geometry = partGeometry(part);
+      const layer = figureLayer(this.parent, geometry, { cast: true }, part);
       layer.begin();
       seated = { geometry, layer };
-      this.seats.set(variant, seated);
+      this.seats.set(part, seated);
     }
-    seated.layer.pushZoned(this.matrix.multiplyMatrices(cab, seat), colours(passenger), this.rows);
+    return seated;
+  }
+
+  push(cab: Matrix4, seat: Matrix4, passenger: Passenger): void {
+    const outfit = crowdOutfit(passenger.customerId % PEDESTRIAN_VARIANTS);
+    const c = colours(passenger, this.bodyColours);
+    this.headwearColours.skin = c.skin;
+    this.headwearColours.hair = c.hair;
+    this.headwearColours.top = c.headwear;
+    this.headwearColours.bottom = c.bottom;
+    this.matrix.multiplyMatrices(cab, seat);
+    this.partLayer(CROWD_BODY).layer.pushZoned(this.matrix, c, this.rows);
+    this.partLayer(outfit.top).layer.pushZoned(this.matrix, c, this.rows);
+    this.partLayer(outfit.bottom).layer.pushZoned(this.matrix, c, this.rows);
+    this.partLayer(outfit.headwear).layer.pushZoned(this.matrix, this.headwearColours, this.rows);
   }
 
   end(): void {

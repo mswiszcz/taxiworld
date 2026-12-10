@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { QualityProfile } from "../quality.ts";
 
 vi.mock("../assets.ts", () => ({ loadModel: vi.fn() }));
-vi.mock("./crowdMaterial.ts", () => ({ loadFigureAtlas: vi.fn() }));
 
 const quality: Pick<QualityProfile, "packAtlas" | "anisotropy"> = {
   packAtlas: 1024,
@@ -13,18 +12,12 @@ const quality: Pick<QualityProfile, "packAtlas" | "anisotropy"> = {
 
 let library: typeof import("./library.ts");
 let loadModelMock: ReturnType<typeof vi.mocked<(typeof import("../assets.ts"))["loadModel"]>>;
-let loadFigureAtlasMock: ReturnType<
-  typeof vi.mocked<(typeof import("./crowdMaterial.ts"))["loadFigureAtlas"]>
->;
 
 beforeEach(async () => {
   vi.resetModules();
   const assets = await import("../assets.ts");
-  const crowdMaterial = await import("./crowdMaterial.ts");
   loadModelMock = vi.mocked(assets.loadModel);
   loadModelMock.mockImplementation(() => Promise.resolve(new Object3D()));
-  loadFigureAtlasMock = vi.mocked(crowdMaterial.loadFigureAtlas);
-  loadFigureAtlasMock.mockResolvedValue(undefined);
   library = await import("./library.ts");
 });
 
@@ -41,11 +34,10 @@ describe("loadLibrary", () => {
       expect(loadedFiles()).toContain("traffic");
       expect(loadedFiles()).toContain("traffic_pack");
       expect(loadedFiles()).toContain("crowd_anims");
-      for (const figure of library.CROWD_FIGURES) {
-        expect(loadedFiles()).toContain(figure);
-        expect(loadedFiles()).toContain(`${figure}_far`);
+      for (const part of library.CROWD_PARTS) {
+        expect(loadedFiles()).toContain(part);
+        expect(loadedFiles()).toContain(`${part}_far`);
       }
-      expect(loadFigureAtlasMock).toHaveBeenCalledWith(quality);
       expect(loadedFiles()).not.toContain("limo");
       expect(loadedFiles()).not.toContain("pickup");
       expect(library.isModelLoaded("cabbie")).toBe(true);
@@ -79,7 +71,6 @@ describe("loadLibrary", () => {
       for (const file of sharedCalls) {
         expect(loadedFiles().filter((loaded) => loaded === file)).toHaveLength(1);
       }
-      expect(loadFigureAtlasMock).toHaveBeenCalledOnce();
     });
   });
 });

@@ -2,22 +2,36 @@ import type { Object3D } from "three";
 import type { CarId } from "@taxiworld/shared";
 import { loadModel } from "../assets.ts";
 import type { QualityProfile } from "../quality.ts";
-import { loadFigureAtlas } from "./crowdMaterial.ts";
 
-export const CROWD_FIGURES = [
-  "ped_casual_man",
-  "ped_office_man",
-  "ped_old_man",
-  "ped_jacket_man",
-  "ped_suit_man",
-  "ped_street_man",
-  "ped_casual_woman",
-  "ped_office_woman",
-  "ped_gym_woman",
-  "ped_jacket_woman",
-  "ped_old_woman",
-  "ped_skirt_woman",
+export const CROWD_BODY = "ped_body" as const;
+export const CROWD_TOPS = [
+  "ped_top_tee",
+  "ped_top_jacket",
+  "ped_top_backpack",
+  "ped_top_hoodie",
+  "ped_top_tank",
 ] as const;
+export const CROWD_BOTTOMS = [
+  "ped_bottom_jeans",
+  "ped_bottom_shorts",
+  "ped_bottom_skirt",
+  "ped_bottom_cargos",
+] as const;
+export const CROWD_HEADWEAR = [
+  "ped_head_spiky",
+  "ped_head_cap",
+  "ped_head_bob",
+  "ped_head_beanie",
+  "ped_head_parted",
+  "ped_head_bun",
+] as const;
+export const CROWD_PARTS = [
+  CROWD_BODY,
+  ...CROWD_TOPS,
+  ...CROWD_BOTTOMS,
+  ...CROWD_HEADWEAR,
+] as const;
+export type CrowdPart = (typeof CROWD_PARTS)[number];
 
 export const CROWD_ANIMS = "crowd_anims";
 
@@ -39,7 +53,7 @@ export const CAR_MODEL_FILES = [
 export const TRAFFIC_MODEL_FILES = ["traffic", "traffic_pack"] as const;
 
 export const CROWD_MODEL_FILES = [
-  ...CROWD_FIGURES.flatMap((name) => [name, `${name}_far`] as const),
+  ...CROWD_PARTS.flatMap((name) => [name, `${name}_far`] as const),
   CROWD_ANIMS,
 ] as const;
 
@@ -70,14 +84,13 @@ export function loadModelFile(file: ModelFile): Promise<void> {
 }
 
 export function loadLibrary(
-  quality: Pick<QualityProfile, "packAtlas" | "anisotropy">,
+  _quality: Pick<QualityProfile, "packAtlas" | "anisotropy">,
   cars?: readonly CarId[],
   options: { traffic?: boolean } = {},
 ): Promise<void> {
-  crowdLoading ??= Promise.all([
-    loadFigureAtlas(quality),
-    ...CROWD_MODEL_FILES.map((file) => loadModelFile(file)),
-  ]).then(() => undefined);
+  crowdLoading ??= Promise.all(CROWD_MODEL_FILES.map((file) => loadModelFile(file))).then(
+    () => undefined,
+  );
   const wantTraffic = options.traffic ?? true;
   if (wantTraffic) {
     trafficLoading ??= Promise.all(TRAFFIC_MODEL_FILES.map((file) => loadModelFile(file))).then(

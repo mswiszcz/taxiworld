@@ -59,11 +59,19 @@ Every milestone in Phase 4 holds scene triangles flat (`+0` to neutral) on `low`
   - `air-desktop`: `1,448,416` tris / `195` calls / `1.03 ms` scene GPU; `air-low`: `517,998` tris / `111` calls / `0.40 ms` scene GPU.
   - Live First Shift drive (`live-cruise.png` 68 mph, `live-drift.png` 52 mph, `live-boost.png` 84–85 mph): `0` console/WebGL errors.
 
-### 2. Milestone 4B — Chunky Toy-Hero Pedestrians & Jumping Fares _(`+0` tris)_
+### 2. Milestone 4B — Blocky Toy-Hero Modular Pedestrians _(Done & GPU-verified — `tools/art/captures/gfx-p4b-r1/`, original `bpy`/`bmesh` from scratch)_
 
-- **Toy-hero proportions & silhouettes (`tools/art/pack_crowd.py`, `tools/art/crowd_anims.py`):**
-  - Sculpt-warp the source character meshes during `pack_crowd.py` export around the existing 18-bone `crowd_anims.CANON` skeleton (`~1.28×` head + hair scale around the neck pivot, chunkier hands/shoes/shoulders `~1.12×`, clean cap/sunglasses/hair readability) while staying strictly within the `crowd figure` and `crowd figure far` triangle budgets (`budgets.json`).
-  - Swap the bald pickup-showcase passenger hair in `cameraActors.ts` / `pack_crowd.py` and sharpen jump/cheer arm silhouettes in `crowd_anims.py` so jumping fares pop like the orange-shirted backpack passenger in [london-pickup.png](file:///Users/mswiszcz/Labs/Taxiworld/docs/gdd/reference/london-pickup.png).
+- **Original blocky toy-hero modular parts (`tools/art/toy_crowd.py` + `npm run art:crowd`):**
+  - Replaced all 24 legacy Poly Pro crowd GLBs (`ped_*_{man,woman}*.glb`) with 16 original bevelled low-poly `bmesh` modular parts × 2 LODs (`32` GLBs: `ped_body`, 5 tops `ped_top_{tee,jacket,backpack,hoodie,tank}`, 4 bottoms `ped_bottom_{jeans,shorts,skirt,cargos}`, and 6 headwear/hair styles `ped_head_{spiky,cap,bob,beanie,parted,bun}`) sharing the 18-bone `TOY_CANON` skeleton (`hips = 0.78`, `upper_arm = 1.215`), Cycles vertex AO (`_ao`), and linear glTF `COLOR_0` vertex colours.
+  - Verified against Nano Banana orthographic turnaround and wardrobe kit sheets (`ped_hero_turnaround.jpg`, `ped_modular_kit_sheet.jpg`) across 3 contact-sheet iterations plus `art:rig-audit` (`max_ratio` `1.000–1.343 <= 2.200`), `art:check`, and `art:audit`.
+- **Client modular randomization & rendering (`library.ts`, `crowdMaterial.ts`, `crowdRig.ts`, `people.ts`, `figures.ts`, `passengers.ts`, `eventCrowd.ts`, `crowdMotion.ts`):**
+  - Enabled `vertexColors: true` without texture atlas dependency on `crowdMaterial.ts`, baked the shared single skeleton in `crowdRig.ts`, added `HEADWEAR_HEX` and `PEDESTRIAN_VARIANTS = 120` (`5 tops × 4 bottoms × 6 headwear`) in `people.ts`, and batched all 4 modular parts cleanly in `Figures`, `SeatedPassengers`, `passengerFigure`, and `EventCrowd` (mapping `variant = 2` to `ped_top_backpack + ped_bottom_jeans + ped_head_spiky` for the `pickup` showcase).
+- **Verified AMD Vulkan GPU captures (`tools/art/captures/gfx-p4b-r1/`):**
+  - `corner-desktop`: `1,354,268` tris / `211` calls / `1.15 ms` scene GPU; `corner-low`: `499,016` tris / `120` calls / `0.55 ms` scene GPU.
+  - `pickup-desktop`: `1,286,377` tris / `216` calls / `0.99 ms` scene GPU; `pickup-low`: `543,956` tris / `122` calls / `0.49 ms` scene GPU.
+  - `traffic-desktop`: `1,377,152` tris / `200` calls / `1.03 ms` scene GPU; `traffic-low`: `525,429` tris / `126` calls / `0.44 ms` scene GPU.
+  - `air-desktop`: `1,439,343` tris / `211` calls / `1.03 ms` scene GPU; `air-low`: `528,101` tris / `115` calls / `0.40 ms` scene GPU.
+  - Live First Shift drive (`live-cruise.png`, `live-drift.png`, `live-boost.png`): `0` console/WebGL errors.
 
 ### 3. Milestone 4C — Hero Cab (`cabbie`) Silhouette, Open Door & Expressive Driver _(neutral tris)_
 

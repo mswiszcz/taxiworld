@@ -92,8 +92,8 @@ describe("EventCrowd", () => {
     const material = new MeshStandardMaterial({ vertexColors: true });
     const crowd = new EventCrowd(root, figures, material, true, "event-dressing", TEST_TABLE);
     const meshes = crowdMeshes(root);
-    // 2 figure variants + 2 placard meshes (sticks, boards)
-    expect(meshes).toHaveLength(4);
+    // 5 modular figure part layers (2 variants) + 2 placard meshes (sticks, boards)
+    expect(meshes).toHaveLength(7);
     for (const mesh of meshes) {
       expect(mesh.name).toBe("event-dressing");
       expect(mesh.count).toBeGreaterThan(0);
@@ -148,7 +148,7 @@ describe("EventCrowd", () => {
     const root = new Group();
     const material = new MeshStandardMaterial({ vertexColors: true });
     const crowd = new EventCrowd(root, figures, material, false, "event-dressing", TEST_TABLE);
-    expect(crowdMeshes(root).length).toBe(4);
+    expect(crowdMeshes(root).length).toBe(7);
     crowd.dispose();
     expect(crowdMeshes(root)).toHaveLength(0);
     material.dispose();

@@ -29,7 +29,7 @@ import { FIGURE_SCALE, PEOPLE_LIMIT } from "./crowd.ts";
 import { LEAP_MAX, LEAP_MIN, LEAP_SECONDS } from "./crowdMood.ts";
 import { kerbside } from "./kerbside.ts";
 import { crowdMaterial } from "./models/crowdMaterial.ts";
-import { isModelLoaded, loadModelFile, modelNode } from "./models/library.ts";
+import { CROWD_BODY, isModelLoaded, loadModelFile, modelNode } from "./models/library.ts";
 import { trafficLook } from "./models/traffic.ts";
 import { carModel } from "./models/testModels.ts";
 import { FIXTURE_WHEELS, fixtureTrafficNode } from "./models/testTraffic.ts";
@@ -198,11 +198,19 @@ describe("WorldView customers", () => {
   });
 });
 
+function isCrowdPerson(object: unknown): object is InstancedMesh {
+  return (
+    object instanceof InstancedMesh &&
+    object.material === crowdMaterial &&
+    (object.name === CROWD_BODY || object.name === "passenger")
+  );
+}
+
 function figureScales(world: WorldView): Vector3[] {
   const scales: Vector3[] = [];
   const matrix = new Matrix4();
   world.root.traverse((object) => {
-    if (!(object instanceof InstancedMesh) || object.material !== crowdMaterial) return;
+    if (!isCrowdPerson(object)) return;
     for (let i = 0; i < object.count; i++) {
       object.getMatrixAt(i, matrix);
       scales.push(new Vector3().setFromMatrixScale(matrix));
@@ -478,7 +486,7 @@ function figureFeet(world: WorldView, x: number, y: number, reach: number): numb
   const matrix = new Matrix4();
   const at = new Vector3();
   world.root.traverse((object) => {
-    if (!(object instanceof InstancedMesh) || object.material !== crowdMaterial) return;
+    if (!isCrowdPerson(object)) return;
     for (let i = 0; i < object.count; i++) {
       object.getMatrixAt(i, matrix);
       at.setFromMatrixPosition(matrix);
@@ -492,7 +500,7 @@ function bodiesAt(world: WorldView): Vector3[] {
   const bodies: Vector3[] = [];
   const matrix = new Matrix4();
   world.root.traverse((object) => {
-    if (!(object instanceof InstancedMesh) || object.material !== crowdMaterial) return;
+    if (!isCrowdPerson(object)) return;
     for (let i = 0; i < object.count; i++) {
       object.getMatrixAt(i, matrix);
       const at = new Vector3().setFromMatrixPosition(matrix);
@@ -1391,7 +1399,7 @@ describe("WorldView crowd focus", () => {
     const pos = new Vector3();
     const xs: number[] = [];
     world.root.traverse((object) => {
-      if (!(object instanceof InstancedMesh) || object.material !== crowdMaterial) return;
+      if (!isCrowdPerson(object)) return;
       for (let i = 0; i < object.count; i++) {
         object.getMatrixAt(i, matrix);
         pos.setFromMatrixPosition(matrix);
