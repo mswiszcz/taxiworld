@@ -532,7 +532,7 @@ export function decodeSnapshot(message: SnapshotMessage): Snapshot {
   };
 }
 
-export type SpinCause = "shockwave";
+export type SpinCause = "shockwave" | "phantomFleet";
 
 export type GameEvent =
   | { kind: "pickup"; net: number; customerId: number; passenger: PassengerKind; stops: number }
@@ -597,6 +597,17 @@ export type GameEvent =
     }
   | { kind: "goldenFlare"; net: number; x: number; y: number; upgraded: boolean }
   | { kind: "midasCoins"; net: number; x: number; y: number; coins: number }
+  | {
+      kind: "tubeWarp";
+      net: number;
+      fromX: number;
+      fromY: number;
+      toX: number;
+      toY: number;
+      heading: number;
+    }
+  | { kind: "phantomBurst"; net: number; attacker: number; x: number; y: number }
+  | { kind: "driftArc"; net: number; fromX: number; fromY: number; toX: number; toY: number }
   | { kind: "coin"; net: number; site: number; coin: number; amount: number }
   | { kind: "coinTrail"; net: number; site: number; amount: number }
   | { kind: "missionDone"; net: number; mission: string; reward: number }

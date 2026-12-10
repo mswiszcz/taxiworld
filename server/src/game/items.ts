@@ -110,6 +110,7 @@ export interface ItemContext {
   vault(cab: Cab): void;
   parachute(cab: Cab): boolean;
   goldenHail(cab: Cab): boolean;
+  tubeWarp(cab: Cab): boolean;
   emit(event: GameEvent): void;
 }
 
@@ -161,6 +162,14 @@ export class ItemSystem {
         return this.context.goldenHail(cab);
       case "midas":
         addEffect(cab.effects, "midas", ITEMS.midas.seconds);
+        return true;
+      case "tubeWarp":
+        return this.context.tubeWarp(cab);
+      case "phantomFleet":
+        addEffect(cab.effects, "phantomFleet", ITEMS.phantomFleet.seconds);
+        return true;
+      case "driftStorm":
+        addEffect(cab.effects, "driftStorm", ITEMS.driftStorm.seconds);
         return true;
     }
   }

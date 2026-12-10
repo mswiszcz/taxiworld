@@ -388,4 +388,31 @@ describe("SoloSession", () => {
     for (let i = 0; i < 6; i++) session.step(IDLE_INPUT, false, 1 / 30);
     expect(session.fare!.tips).toBeGreaterThanOrEqual(TIPS.smash.amount + ITEMS.midas.goldTip);
   });
+
+  it("tubeWarp advances toward dropoff along roads and driftStorm doubles drift charge rate", () => {
+    const session = createSession("solo");
+    const customer = session.customerViews()[0]!;
+    session.car.x = customer.x;
+    session.car.y = customer.y;
+    session.car.vx = 0;
+    session.car.vy = 0;
+    session.step(IDLE_INPUT, false, 1 / 30);
+    const [destX, destY] = session.fare!.destination;
+    const beforeDist = Math.hypot(destX - session.car.x, destY - session.car.y);
+
+    session.item = "tubeWarp";
+    session.step(IDLE_INPUT, true, 1 / 30);
+    const afterDist = Math.hypot(destX - session.car.x, destY - session.car.y);
+    expect(afterDist).toBeLessThan(beforeDist);
+
+    // Activate driftStorm and check accelerated driftCharge
+    session.item = "driftStorm";
+    session.car.vx = 22;
+    session.car.vy = 10;
+    session.car.heading = 0;
+    session.car.drifting = true;
+    const dt = 1 / 30;
+    session.step({ throttle: 1, steer: 1, handbrake: true, nitro: false }, true, dt);
+    expect(session.car.driftCharge).toBeGreaterThan(dt * 1.4);
+  });
 });

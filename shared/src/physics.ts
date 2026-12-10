@@ -35,6 +35,7 @@ export interface DriveInput {
   spinning?: boolean;
   hover?: boolean;
   pinball?: boolean;
+  driftChargeFactor?: number;
 }
 
 export interface StepResult {
@@ -1273,7 +1274,7 @@ export function stepCar(
   if (hitWall || splashed || car.airborne || input.spinning) {
     car.driftCharge = 0;
   } else if (car.drifting && forward >= DRIFT_MIN_SPEED) {
-    car.driftCharge += dt;
+    car.driftCharge += dt * (input.driftChargeFactor ?? 1);
   } else if (car.driftCharge > 0) {
     const tier = driftBoostTier(car.driftCharge);
     car.driftCharge = 0;

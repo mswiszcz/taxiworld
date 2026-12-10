@@ -1,4 +1,5 @@
 import type { DriveInput } from "./physics.ts";
+import { ITEMS } from "./constants.ts";
 import type { CarSpec } from "./roster.ts";
 
 export const EFFECT_KINDS = [
@@ -11,6 +12,8 @@ export const EFFECT_KINDS = [
   "pinball",
   "hover",
   "midas",
+  "phantomFleet",
+  "driftStorm",
 ] as const;
 export type EffectKind = (typeof EFFECT_KINDS)[number];
 
@@ -50,6 +53,9 @@ export function applyEffects(
   if (hasEffect(effects, "juggernaut")) modified.mass *= DOUBLE_DECKER_MASS_FACTOR;
   if (hasEffect(effects, "hover")) driven = { ...driven, hover: true };
   if (hasEffect(effects, "pinball")) driven = { ...driven, pinball: true };
+  if (hasEffect(effects, "driftStorm")) {
+    driven = { ...driven, driftChargeFactor: ITEMS.driftStorm.chargeFactor };
+  }
   const spin = remainingOf(effects, "spin");
   if (spin > 0) {
     driven = {

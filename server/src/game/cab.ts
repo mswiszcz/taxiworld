@@ -102,6 +102,7 @@ export interface Cab {
   boostAttackUntil: number;
   lastSmashRefillAt: number;
   lastMidasDropAt: number;
+  lastDriftArcAt: number;
   revengeTarget: number | null;
   revengeUntil: number;
   firstShiftEligible: boolean;

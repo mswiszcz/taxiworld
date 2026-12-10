@@ -37,6 +37,8 @@ function duel(attackerOverrides = {}) {
   regularCustomers(sim);
   const fare = carrying(sim, victim);
   attacker.fare = null;
+  attacker.item = null;
+  victim.item = null;
   return { sim, attacker, victim, fare };
 }
 

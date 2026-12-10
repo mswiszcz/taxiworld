@@ -15,6 +15,7 @@ import {
   SPLASH_PENALTY_SECONDS,
   TIPS,
   addEffect,
+  advanceAlongPath,
   applyEffects,
   applyVaultImpulse,
   baseFare,
@@ -75,6 +76,9 @@ const SOLO_PARCEL_ITEMS: readonly ItemId[] = [
   "parachute",
   "goldenHail",
   "midas",
+  "tubeWarp",
+  "phantomFleet",
+  "driftStorm",
 ];
 const SOLO_PASSENGER_POOL: readonly PassengerKind[] = ["regular", "impatient", "vip", "thrill"];
 const BOT_WAYPOINT_REACH = 12;
@@ -326,6 +330,7 @@ export class SoloSession {
   private combo = 1;
   private driftAccum = 0;
   private driftTipCooldown = 0;
+  private lastDriftArcAt = -Infinity;
   private nextCustomerId = 1;
   private nextParcelId = 1;
   private customers: SoloCustomer[] = [];
@@ -462,6 +467,40 @@ export class SoloSession {
     );
     const result = stepCar(this.car, effectiveInput, effectiveSpec, this.world, dt);
 
+    if (hasEffect(this.effects, "phantomFleet")) {
+      const cos = Math.cos(this.car.heading);
+      const sin = Math.sin(this.car.heading);
+      const wing = new Array<number>();
+      for (const side of [-1, 1]) {
+        const wx =
+          this.car.x - cos * ITEMS.phantomFleet.wingBack - sin * ITEMS.phantomFleet.wingSide * side;
+        const wy =
+          this.car.y - sin * ITEMS.phantomFleet.wingBack + cos * ITEMS.phantomFleet.wingSide * side;
+        wing.length = 0;
+        this.world.smashAt(wx, wy, 0, this.spec.radius, wing);
+        for (const prop of wing) {
+          if (!result.smashed.includes(prop)) result.smashed.push(prop);
+        }
+      }
+    }
+    if (
+      hasEffect(this.effects, "driftStorm") &&
+      this.car.drifting &&
+      this.time - this.lastDriftArcAt >= ITEMS.driftStorm.arcCooldownSeconds
+    ) {
+      const targetBot = this.bots.find(
+        (bot) =>
+          Math.hypot(bot.state.x - this.car.x, bot.state.y - this.car.y) <=
+          ITEMS.driftStorm.arcRange,
+      );
+      if (targetBot) {
+        this.lastDriftArcAt = this.time;
+        this.car.nitro = Math.min(1, this.car.nitro + 0.15);
+        if (this.fare)
+          this.awardTip("smash", roundCents(ITEMS.driftStorm.arcTip * this.combo), events);
+      }
+    }
+
     if (hasEffect(this.effects, "pinball") && result.hitWall) {
       this.car.nitro = Math.min(1, this.car.nitro + ITEMS.pinball.nitroRefill);
     }
@@ -587,6 +626,32 @@ export class SoloSession {
         passenger: "vip",
         golden: true,
       });
+      return true;
+    }
+    if (item === "tubeWarp") {
+      const target =
+        this.fare?.destination ??
+        (this.customers[0] ? ([this.customers[0].x, this.customers[0].y] as Vec2) : undefined) ??
+        ([
+          this.car.x + Math.cos(this.car.heading) * ITEMS.tubeWarp.distance,
+          this.car.y + Math.sin(this.car.heading) * ITEMS.tubeWarp.distance,
+        ] as Vec2);
+      const path = this.graph.path([this.car.x, this.car.y], target);
+      const dest = path
+        ? advanceAlongPath(
+            path,
+            ITEMS.tubeWarp.distance,
+            this.fare ? ITEMS.tubeWarp.minRemaining : 0,
+          )
+        : null;
+      if (!dest || dest.distance < 1) return false;
+      const prevNitro = this.car.nitro;
+      Object.assign(this.car, createCarState(dest.point, dest.heading, this.world));
+      const speed = this.spec.maxSpeed * ITEMS.tubeWarp.exitSpeedFactor;
+      this.car.vx = Math.cos(dest.heading) * speed;
+      this.car.vy = Math.sin(dest.heading) * speed;
+      this.car.nitro = Math.min(1, prevNitro + ITEMS.tubeWarp.nitroRefill);
+      this.world.smashAt(dest.point[0], dest.point[1], 0, this.spec.radius * 1.5, []);
       return true;
     }
     const specItem = ITEMS[item];

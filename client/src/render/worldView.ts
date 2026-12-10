@@ -376,6 +376,8 @@ export class WorldView {
   private readonly busAdMatrix = new Matrix4();
   private readonly immuneRings: InstanceLayer;
   private readonly glows: InstanceLayer;
+  private readonly phantoms: InstanceLayer;
+  private readonly phantomMatrix = new Matrix4();
   private readonly kerbPoints = new Map<number, Vec2>();
   private readonly kerbGroups = new Map<number, Vec2[]>();
   private readonly bodies = new Map<number, BodyDynamics>();
@@ -549,6 +551,19 @@ export class WorldView {
         }),
       ),
       {},
+    );
+    this.phantoms = this.layer(
+      trafficGeometry("blackcab"),
+      this.own(
+        new MeshBasicMaterial({
+          color: ITEM_COLORS.phantomFleet,
+          transparent: true,
+          opacity: 0.42,
+          depthWrite: false,
+          blending: AdditiveBlending,
+        }),
+      ),
+      { name: "phantomFleet" },
     );
   }
 
@@ -758,6 +773,27 @@ export class WorldView {
       const pulse = 1 + Math.sin(frame.time * 9 + cab.net) * 0.1;
       this.parcelRings.push(cab.x, cab.z + 0.2, -cab.y, 0, 1.15 * pulse, ITEM_COLORS.midas);
       this.parcelRings.push(cab.x, cab.z + 0.7, -cab.y, 0, 1.05 * pulse, ITEM_COLORS.midas);
+    }
+    if (cab.effects.includes("phantomFleet")) {
+      for (const side of [-1, 1] as const) {
+        const hoverBob = 0.06 + Math.sin(frame.time * 6 + cab.net + side) * 0.06;
+        this.phantomMatrix
+          .makeTranslation(cab.x, cab.z + hoverBob, -cab.y)
+          .multiply(this.step.makeRotationY(yaw))
+          .multiply(
+            this.step.makeTranslation(
+              -ITEMS.phantomFleet.wingBack,
+              0,
+              ITEMS.phantomFleet.wingSide * side,
+            ),
+          );
+        this.phantoms.pushMatrix(this.phantomMatrix);
+      }
+    }
+    if (cab.effects.includes("driftStorm")) {
+      const pulse = 1 + Math.sin(frame.time * 14 + cab.net) * 0.12;
+      this.parcelRings.push(cab.x, cab.z + 0.24, -cab.y, 0, 1.2 * pulse, ITEM_COLORS.driftStorm);
+      this.parcelRings.push(cab.x, cab.z + 0.75, -cab.y, 0, 1.05 * pulse, ITEM_COLORS.driftStorm);
     }
     if (cab.tier === "royal") {
       const pulse = 1 + Math.sin(frame.time * 5 + cab.net) * 0.12;

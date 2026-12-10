@@ -349,6 +349,12 @@ export class BotPilot {
             );
       case "midas":
         return cab.fare !== null || near(35);
+      case "tubeWarp":
+        return (cab.fare !== null && (this.route?.remaining ?? 0) > 120) || cab.fare === null;
+      case "phantomFleet":
+        return cab.fare !== null || near(30);
+      case "driftStorm":
+        return cab.fare !== null || near(25);
     }
   }
 }

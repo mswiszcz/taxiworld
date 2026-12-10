@@ -856,10 +856,45 @@ export class Match {
         }
         return;
       }
+      case "tubeWarp": {
+        if (mine) this.scene?.effects.teleported();
+        const fromZ = this.groundHeight2d(event.fromX, event.fromY);
+        const toZ = this.groundHeight2d(event.toX, event.toY);
+        this.scene?.effects.shockwave(event.fromX, fromZ, -event.fromY, 10);
+        this.scene?.effects.shockwave(event.toX, toZ, -event.toY, 12);
+        this.scene?.effects.confetti(event.toX, toZ + 1.5, -event.toY, 0.8);
+        this.wordAtCab(event.net, "tubeWarp", event.net);
+        if (mine) {
+          this.scene?.camera.kick(0.4, 0.6);
+          this.audio.sound.cue("whoosh");
+        }
+        return;
+      }
+      case "phantomBurst": {
+        const z = this.groundHeight2d(event.x, event.y);
+        this.scene?.effects.shockwave(event.x, z, -event.y, 8);
+        this.scene?.effects.confetti(event.x, z + 1.6, -event.y, 0.7);
+        this.wordAtCab(event.attacker, "phantomFleet", event.net);
+        if (mine || event.attacker === this.selfNet) {
+          this.scene?.camera.kick(0.3, 0.5);
+          this.audio.sound.blip(1.3);
+        }
+        return;
+      }
+      case "driftArc": {
+        const z = this.groundHeight2d(event.toX, event.toY);
+        this.scene?.effects.shockwave(event.toX, z, -event.toY, 5);
+        this.wordAtCab(event.net, "driftStorm", event.net);
+        if (mine) this.audio.sound.blip(2.1);
+        return;
+      }
       case "spun":
         this.wordAtCab(event.net, event.cause, event.net);
         if (mine) {
-          hud.toast("Shockwave! Spun out.", "bad");
+          hud.toast(
+            event.cause === "phantomFleet" ? "Decoy! Spun out." : "Shockwave! Spun out.",
+            "bad",
+          );
           hud.resetCombo(true);
           hud.impulseSpeedo(-65);
           this.audio.sound.impact("spin", 1);
@@ -915,13 +950,21 @@ export class Match {
           this.audio.sound.cue("whoosh");
         } else if (event.item === "escort") {
           this.audio.sound.cue("horn");
-        } else if (event.item === "hover" || event.item === "parachute") {
+        } else if (
+          event.item === "hover" ||
+          event.item === "parachute" ||
+          event.item === "tubeWarp"
+        ) {
           this.audio.sound.cue("whoosh");
         } else if (event.item === "goldenHail") {
           this.audio.sound.cheer();
         } else if (event.item === "midas") {
           this.wordAtCab(event.net, "midas", event.net);
           this.audio.sound.blip(1.4);
+        } else if (event.item === "phantomFleet") {
+          this.audio.sound.blip(1.5);
+        } else if (event.item === "driftStorm") {
+          this.audio.sound.blip(1.7);
         } else {
           this.audio.sound.blip(0.6);
         }
