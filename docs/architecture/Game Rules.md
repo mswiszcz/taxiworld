@@ -842,6 +842,16 @@ Smashable props and plaza furniture break in a lesson as in public play. A break
 - The server checks the score with `isPossibleScore`: it must be finite, from 0 up to the lesson maximum, and a Drift Slalom score must be a whole number. The check does not prove the run was real. The browser measures the score, so the server only rejects impossible values.
 - `POST /api/school/results` accepts 30 requests per minute per IP.
 
+## Solo Practice & Rookie Intro
+
+Client-local simulation in `client/src/game/soloSession.ts`, rendered by `client/src/play/soloRun.ts` on the `london-westminster` district with no WebSocket connection or server round-trip. During start-up, the client background-prefetches full `london` (`prefetchLevel("london", ...)`).
+
+- **Modes & clocks:** **Rookie Intro** (`"rookie"`) runs `ROOKIE_SHIFT_SECONDS = 45 s`; repeatable **Solo Practice** (`"solo"`) runs `SOLO_SHIFT_SECONDS = 90 s` from the home showroom. Both grant `SOLO_OVERTIME_SECONDS = 15 s` if a fare is still aboard when the main clock hits `0`.
+- **Auto-entry:** `shouldAutoStartRookieIntro` starts `"rookie"` automatically on landing only when there is no stored session and `taxiworld.soloIntroDone` is unset. Completing, restarting, joining live play, or returning to the garage saves `taxiworld.soloIntroDone = true`.
+- **Golden First Fare & prompts:** In `"rookie"` mode, the first customer spawns ~36 m straight ahead down a clear road (`findRookieStart`) heading toward a nearby landmark (`150–310 m` road distance) with full starting Nitro. A non-blocking `.solo-cue` HUD banner cycles `"pickup"` -> `"nitro"` -> `"dropoff"` -> `null` and disappears once the Golden First Fare finishes or expires.
+- **Traffic, passengers & parcels:** `SOLO_BOT_COUNT = 6` ambient AI cabs roam the road graph and resolve physical cab-to-cab collisions (`carContact` / `resolveCarPair`) but never pick up or poach fares. Style tips (drift, air, smash), combo multipliers, water splash penalties, and 2 cycling superpower parcels (`overdrive`, `juggernaut`, `freezeClock`) work locally.
+- **Zero economy & zero rewarded ads:** `SoloResult.coins` is always `0`. Both the Showroom button (`"No coins"`) and the Solo/Rookie Results Card (`"Practice mode · 0 Cab Coins"`, rewarded CTAs suppressed) award no Cab Coins, Rep, or leaderboard placement.
+
 ## Related
 
 - [[Server]]

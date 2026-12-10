@@ -1,6 +1,6 @@
 import { GUEST_NAME_PATTERN } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
-import { bootDestination, portalGuestName } from "./portalFlow.ts";
+import { bootDestination, portalGuestName, shouldAutoStartRookieIntro } from "./portalFlow.ts";
 import type { Session } from "./storage.ts";
 
 const guest: Session = {
@@ -56,5 +56,34 @@ describe("portalGuestName", () => {
   it("draws a name for an invalid saved one", () => {
     expect(portalGuestName(undefined, "no spaces!", () => "Random")).toBe("Random");
     expect(portalGuestName(undefined, "")).toMatch(GUEST_NAME_PATTERN);
+  });
+});
+
+describe("shouldAutoStartRookieIntro", () => {
+  const landing = { kind: "landing" } as const;
+
+  it("starts rookie intro only for brand-new landing visitors with no session and intro not done", () => {
+    expect(
+      shouldAutoStartRookieIntro({ route: landing, session: undefined, introDone: false }),
+    ).toBe(true);
+    expect(shouldAutoStartRookieIntro({ route: landing, session: null, introDone: false })).toBe(
+      true,
+    );
+  });
+
+  it("skips rookie intro for party invites, returning sessions, or finished intros", () => {
+    expect(
+      shouldAutoStartRookieIntro({
+        route: { kind: "party", code: "K7QX" },
+        session: null,
+        introDone: false,
+      }),
+    ).toBe(false);
+    expect(shouldAutoStartRookieIntro({ route: landing, session: guest, introDone: false })).toBe(
+      false,
+    );
+    expect(shouldAutoStartRookieIntro({ route: landing, session: null, introDone: true })).toBe(
+      false,
+    );
   });
 });

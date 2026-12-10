@@ -43,12 +43,14 @@ export const CATEGORY_ICONS: Record<Category, string> = {
 
 export const HOME_LABELS: Record<HomeEntry, string> = {
   drive: "Drive",
+  solo: "Solo Practice",
   garage: "Garage",
   friends: "Play with friends",
   rewards: "Rewards & Goals",
 };
 
 export const HOME_ICONS: Partial<Record<HomeEntry, string>> = {
+  solo: "M12 11a4 4 0 1 0 0-.1M4 21c0-4 4-6 8-6s8 2 8 6",
   garage: "M3 15l3-6h12l3 6v3H3zM7 18v2M17 18v2",
   friends:
     "M8 11a3 3 0 1 0 0-.1M16 11a3 3 0 1 0 0-.1M3 20c0-3 2.5-5 5-5s5 2 5 5M11 20c0-3 2.5-5 5-5s5 2 5 5",

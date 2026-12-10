@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { chosenAction } from "./landingChoice.ts";
 
-const ALL = { drive: "drive", friends: "friends", school: "school" };
+const ALL = { drive: "drive", solo: "solo", friends: "friends", school: "school" };
 
 describe("chosenAction", () => {
   it("drives by default", () => {
     expect(chosenAction(ALL, "drive")).toBe("drive");
+  });
+
+  it("launches solo practice", () => {
+    expect(chosenAction(ALL, "solo")).toBe("solo");
   });
 
   it("opens the driving school", () => {

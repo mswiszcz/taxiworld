@@ -21,6 +21,7 @@ const GUIDE_ARROW_KEY = "taxiworld.guideArrow";
 const GPS_KEY = "taxiworld.gps";
 const SEEN_PASSENGER_INTROS_KEY = "taxiworld.seenPassengerIntros";
 const NEW_PASSENGER_PICKUPS_KEY = "taxiworld.newPassengerPickups";
+const SOLO_INTRO_KEY = "taxiworld.soloIntroDone";
 const TOUCH_LAYOUT_KEY = "taxiworld:touchLayout";
 
 export type Session = AuthResponse;
@@ -176,4 +177,12 @@ export function consumePendingNewPassenger(kind: PassengerKind): boolean {
     current.filter((entry) => entry !== kind),
   );
   return true;
+}
+
+export function loadSoloIntroDone(): boolean {
+  return read(SOLO_INTRO_KEY) === true;
+}
+
+export function saveSoloIntroDone(done: boolean): void {
+  write(SOLO_INTRO_KEY, done);
 }

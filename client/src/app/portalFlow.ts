@@ -7,9 +7,23 @@ export interface BootFacts {
   invite: string | null;
 }
 
+export interface RookieIntroFacts {
+  route: Route;
+  session: Session | null | undefined;
+  introDone: boolean;
+}
+
 export function bootDestination({ route, invite }: BootFacts): Route {
   if (invite !== null) return { kind: "party", code: parsePartyCode(invite) };
   return route;
+}
+
+export function shouldAutoStartRookieIntro({
+  route,
+  session,
+  introDone,
+}: RookieIntroFacts): boolean {
+  return route.kind === "landing" && !session && !introDone;
 }
 
 export function portalGuestName(

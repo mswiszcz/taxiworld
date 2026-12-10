@@ -92,6 +92,7 @@ export interface GarageOptions {
   body: () => CabBody;
   picker: () => CabPickerView;
   party: boolean;
+  solo?: boolean;
   friends: boolean;
   school: boolean;
   leaderboard?: boolean;
@@ -258,6 +259,8 @@ export function garage(options: GarageOptions): Garage {
       ? el("span", { class: "showroom-entry-dot", "aria-hidden": "true", hidden: true })
       : null;
     if (dot) homeDots.set(entry, dot);
+    const badge =
+      entry === "solo" ? el("span", { class: "showroom-entry-badge" }, "No coins") : null;
     const button = el(
       "button",
       {
@@ -268,6 +271,7 @@ export function garage(options: GarageOptions): Garage {
       },
       path ? icon(path) : null,
       el("span", { class: "showroom-entry-label" }, HOME_LABELS[entry]),
+      badge,
       dot,
     );
     button.addEventListener("click", () => apply({ pick: "entry", entry }));
@@ -502,6 +506,7 @@ export function garage(options: GarageOptions): Garage {
       body: body(),
       picker: view,
       party: options.party,
+      solo: options.solo,
       friends: options.friends,
       school: options.school,
       leaderboard: options.leaderboard,

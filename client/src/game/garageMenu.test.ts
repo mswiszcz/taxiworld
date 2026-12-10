@@ -41,6 +41,7 @@ function context(overrides: Partial<MenuContext> & { shown?: CarId } = {}): Menu
     car: "cabbie" as CarId,
     body: "hackney" as const,
     party: false,
+    solo: true,
     friends: true,
     school: true,
     busy: false,
@@ -575,13 +576,13 @@ describe("horn preview", () => {
 describe("home", () => {
   const ctx = context();
 
-  it("collapses top-level entries to the 4 clean hubs", () => {
-    expect(HOME_ENTRIES).toEqual(["drive", "garage", "friends", "rewards"]);
+  it("collapses top-level entries to the 5 clean hubs", () => {
+    expect(HOME_ENTRIES).toEqual(["drive", "solo", "garage", "friends", "rewards"]);
     expect(menuView(ctx, homeState()).home).toEqual(HOME_ENTRIES);
   });
 
   describe("with a party invite", () => {
-    it("drops friends from home and leaderboard from rewardTabs", () => {
+    it("drops solo and friends from home and leaderboard from rewardTabs", () => {
       const party = context({ party: true });
       const view = menuView(party, homeState());
       expect(view.home).toEqual(["drive", "garage", "rewards"]);
@@ -595,6 +596,7 @@ describe("home", () => {
 
     it("falls back from a dropped entry", () => {
       expect(menuView(context({ party: true }), homeState("friends")).entry).toBe("drive");
+      expect(menuView(context({ party: true }), homeState("solo")).entry).toBe("drive");
     });
   });
 
@@ -609,11 +611,19 @@ describe("home", () => {
     });
   });
 
+  describe("without solo", () => {
+    it("drops solo from home", () => {
+      const home = menuView(context({ solo: false }), homeState()).home;
+      expect(home).not.toContain("solo");
+      expect(home).toEqual(["drive", "garage", "friends", "rewards"]);
+    });
+  });
+
   describe("without friends", () => {
     it("drops friends from home", () => {
       const home = menuView(context({ friends: false }), homeState()).home;
       expect(home).not.toContain("friends");
-      expect(home).toEqual(["drive", "garage", "rewards"]);
+      expect(home).toEqual(["drive", "solo", "garage", "rewards"]);
     });
   });
 
@@ -627,6 +637,7 @@ describe("home", () => {
 
   it.each([
     ["drive", { kind: "start", mode: "drive" }],
+    ["solo", { kind: "start", mode: "solo" }],
     ["friends", { kind: "start", mode: "friends" }],
   ] as const)("fires %s on act", (entry, action) => {
     expect(step(ctx, homeState(entry), "act")).toMatchObject({ action, request: undefined });
@@ -919,7 +930,7 @@ describe("while a shop request runs", () => {
   });
 
   it("still navigates", () => {
-    expect(drive(ctx, homeState(), "down").entry).toBe("garage");
+    expect(drive(ctx, homeState(), "down").entry).toBe("solo");
   });
 
   it("still opens Persona", () => {

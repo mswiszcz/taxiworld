@@ -1,0 +1,1181 @@
+import {
+  CARS,
+  IDLE_INPUT,
+  ITEMS,
+  TICK_DT,
+  RoadGraph,
+  cabBuild,
+  forwardSpeedOf,
+  nameFromSeed,
+  speedOf,
+  tunedSpec,
+  type CarSpec,
+  type CityData,
+  type CollisionWorld,
+  type CustomerView,
+  type DriveInput,
+  type LicenceGrade,
+  type ShopState,
+  type Vec2,
+} from "@taxiworld/shared";
+import { Vector3 } from "three";
+import {
+  loadGps,
+  loadGuideArrow,
+  loadTouchLayout,
+  saveGps,
+  saveGuideArrow,
+  saveSoloIntroDone,
+  saveTouchLayout,
+  type Loadout,
+} from "../app/storage.ts";
+import { audioEngine } from "../audio/audioEngine.ts";
+import { PANIC_ENTER_SECONDS } from "../audio/musicDirector.ts";
+import { music } from "../audio/musicPlayer.ts";
+import { screechIntensity } from "../audio/sound.ts";
+import { cabLook, type CabLook } from "../game/cabLook.ts";
+import { loadView, nextView, saveView, VIEW_LABELS, type CameraView } from "../game/cameraView.ts";
+import { dialMaxMph, toMph } from "../game/dial.ts";
+import { ratingWindow } from "../game/fare.ts";
+import { formatMoney, itemName, ratingLabel, tipPanel } from "../game/format.ts";
+import { shopBuild } from "../game/garage.ts";
+import { landmarkMarks, type LandmarkMark } from "../game/landmarkMarks.ts";
+import { SOLO_MENU, type MenuSettings } from "../game/menuContext.ts";
+import { MINIMAP_LABELS, nextMinimapMode, type MinimapMode } from "../game/minimapMode.ts";
+import {
+  CLOSE_RANGE,
+  Navigator,
+  bearingTo,
+  metresLeft,
+  nearestCustomer,
+  remainingRoute,
+} from "../game/navigation.ts";
+import { NitroGauge } from "../game/nitro.ts";
+import { dropoffLabel, objective } from "../game/objective.ts";
+import { parsedPersona } from "../game/parsedPersona.ts";
+import { fareReadout, passengerLabel } from "../game/passengerCopy.ts";
+import {
+  SoloSession,
+  type SoloBotState,
+  type SoloEvent,
+  type SoloMode,
+  type SoloPrompt,
+  type SoloResult,
+} from "../game/soloSession.ts";
+import { Controls } from "../input/controls.ts";
+import { DriveInputSampler, type Action } from "../input/mapping.ts";
+import { buzz, isTouchMode } from "../input/touchMode.ts";
+import { TouchPad, type TouchLayout } from "../input/touchPad.ts";
+import { platform } from "../platform/index.ts";
+import type { CameraDrive } from "../render/chaseCamera.ts";
+import { toScene } from "../render/coords.ts";
+import { JuggernautMorph } from "../render/juggernautMorph.ts";
+import { DestinationBeacon, GuideArrow, PickupRing } from "../render/markers.ts";
+import { PASSENGER_HEX } from "../render/models/people.ts";
+import { personaBadge } from "../render/persona/badge.ts";
+import type { PersonaKit } from "../render/persona/kit.ts";
+import { RouteRibbon } from "../render/routeRibbon.ts";
+import { DOUBLE_DECKER_SCALE } from "../render/cabSize.ts";
+import type { CabPose } from "../render/worldView.ts";
+import { BoostTint } from "../ui/boostTint.ts";
+import { el, setText } from "../ui/dom.ts";
+import { Hud } from "../ui/hud.ts";
+import { itemIcon } from "../ui/icons.ts";
+import { LoadingScreen, WARM_PROGRESS } from "../ui/loadingScreen.ts";
+import { Minimap } from "../ui/minimap.ts";
+import { NameTags } from "../ui/nameTags.ts";
+import { TouchControls } from "../ui/touchControls.ts";
+import { Boarding } from "./boarding.ts";
+import { CabFeel } from "./cabFeel.ts";
+import { GameAudio } from "./gameAudio.ts";
+import { MAX_STEPS_PER_FRAME } from "./lessonSession.ts";
+import { LevelScene, loadLevel, nextPaint, type LoadedLevel } from "./levelScene.ts";
+import { OwnCab } from "./ownCab.ts";
+import { prefetchLevel } from "./preloader.ts";
+import { PropBreaks } from "./propBreaks.ts";
+import { StreetSmash, smashersFrom } from "./streetSmash.ts";
+
+const SOLO_LEVEL_ID = "london-westminster";
+const SELF = 0;
+const HUD_BADGE_PIXELS = 72;
+const BURST_HEIGHT = 2.2;
+const TOP_SPEED_FACTOR = 1.25;
+const BUZZ_SHORT = 25;
+const BUZZ_LONG = 60;
+const NO_STAMPS: ReadonlySet<number> = new Set<number>();
+const NO_TRAFFIC = new Map();
+const GOOD_GRADES: ReadonlySet<LicenceGrade> = new Set(["S", "A", "B"]);
+const POP = ["#ff5a3c", "#ffd23f", "#ffffff", "#3dff7a"];
+
+export interface SoloRunSetup {
+  mode: SoloMode;
+  loadout: Loadout;
+  kit: PersonaKit;
+  shop: ShopState | null;
+}
+
+export interface SoloRunCallbacks {
+  playLive: () => void;
+  home: () => void;
+}
+
+interface Ready {
+  city: CityData;
+  world: CollisionWorld;
+  graph: RoadGraph;
+  spec: CarSpec;
+  scene: LevelScene;
+  cab: OwnCab;
+  morph: JuggernautMorph;
+  feel: CabFeel;
+  hud: Hud;
+  minimap: Minimap;
+  beacon: DestinationBeacon;
+  pickupRing: PickupRing;
+  routeRibbon: RouteRibbon;
+  touch: TouchControls;
+  smash: StreetSmash;
+  props: PropBreaks;
+  boarding: Boarding;
+  landmarks: LandmarkMark[];
+}
+
+function promptText(prompt: SoloPrompt, touch: boolean): string | undefined {
+  switch (prompt) {
+    case "pickup":
+      return touch ? "BRAKE IN RING TO PICK UP" : "SLOW DOWN IN RING TO PICK UP";
+    case "nitro":
+      return touch ? "HOLD NITRO FOR SPEED!" : "HOLD SHIFT FOR NITRO!";
+    case "dropoff":
+      return "BRAKE IN THE RING TO DROP OFF!";
+    case null:
+      return undefined;
+  }
+}
+
+export class SoloRun {
+  private readonly touchPad = new TouchPad({ layout: loadTouchLayout(), enabled: isTouchMode });
+  private readonly controls = new Controls([this.touchPad]);
+  private readonly sampler = new DriveInputSampler();
+  private readonly audio = new GameAudio();
+  private readonly nitroGauge = new NitroGauge();
+  private readonly drive: CameraDrive = { speed: 0, forward: 0, lateral: 0 };
+  private readonly arrow = new GuideArrow(loadGuideArrow());
+  private readonly navigator = new Navigator();
+  private readonly tags = new NameTags();
+  private readonly projected = new Vector3();
+  private readonly cue = el("div", { class: "solo-cue ink", hidden: true, "aria-live": "polite" });
+  private readonly botLooks = new Map<number, CabLook>();
+  private readonly remotePoses: CabPose[] = [];
+  private readonly minimapCabs: { net: number; x: number; y: number; bot: boolean }[] = [];
+
+  private mode: SoloMode;
+  private personalGps = loadGps();
+  private loading: LoadingScreen | undefined;
+  private ready: Ready | undefined;
+  private session: SoloSession | undefined;
+  private boostTint: BoostTint | undefined;
+  private routeRevision = -1;
+  private passengerColor: string | undefined;
+  private passengerName: string | undefined;
+  private lastInput: DriveInput = IDLE_INPUT;
+  private pendingUseItem = false;
+  private finished = false;
+  private playing = false;
+  private accumulator = 0;
+  private lastFrame = 0;
+  private frame = 0;
+  private time = 0;
+  private lastMinimapAt = -Infinity;
+  private lastMinimapMode: MinimapMode | undefined;
+  private lastLowSecond: number | undefined;
+  private lastFareChimed = false;
+  private lastCueText: string | undefined;
+  private disposed = false;
+
+  private readonly drawnHeight = (x: number, y: number, z = Infinity): number =>
+    this.ready?.scene.cityView.drawn.height(x, y, z) ?? (Number.isFinite(z) ? z : 0);
+
+  constructor(
+    private readonly container: HTMLElement,
+    private readonly setup: SoloRunSetup,
+    private readonly callbacks: SoloRunCallbacks,
+  ) {
+    this.mode = setup.mode;
+  }
+
+  async start(): Promise<void> {
+    const loading = new LoadingScreen({
+      kicker: this.mode === "rookie" ? "First Shift" : "Solo Practice",
+      name: "Westminster",
+    });
+    this.loading = loading;
+    this.container.replaceChildren(loading.root);
+    audioEngine.unlock();
+
+    let level: LoadedLevel;
+    try {
+      level = await loadLevel(
+        SOLO_LEVEL_ID,
+        loading,
+        "Westminster",
+        undefined,
+        this.setup.loadout.car,
+      );
+    } catch (error) {
+      console.error(error);
+      platform.loadingStop();
+      if (!this.disposed) loading.fail("Couldn't load Westminster.", this.backButton());
+      return;
+    }
+    if (this.disposed) return;
+
+    prefetchLevel("london", this.setup.kit, this.setup.loadout.car);
+
+    const { city, quality, world } = level;
+    world.resetBroken();
+    const scene = new LevelScene(level, world, this.setup.kit);
+    const graph = new RoadGraph(
+      city.roads,
+      (x, y, radius) => world.isBlocked(x, y, radius) || world.isInWater(x, y),
+    );
+    const shop = this.setup.shop;
+    const spec = shop
+      ? tunedSpec(CARS[this.setup.loadout.car], shop.tuning[this.setup.loadout.car] ?? {})
+      : CARS[this.setup.loadout.car];
+    const look = cabLook(
+      shop
+        ? shopBuild(shop, this.setup.loadout.car, this.setup.loadout.body)
+        : cabBuild(this.setup.loadout.car, this.setup.loadout.body, {}, undefined),
+    );
+
+    const session = new SoloSession(city, world, graph, spec, this.mode);
+    this.session = session;
+    for (const bot of session.bots) {
+      const botLook = cabLook(cabBuild(bot.car, "hackney", {}, undefined));
+      this.botLooks.set(bot.net, botLook);
+      scene.worldView.prepareCab(bot.car, botLook);
+    }
+
+    if (import.meta.env.DEV) {
+      scene.devCab = () => {
+        const car = this.session?.car;
+        if (!car) return undefined;
+        return {
+          x: car.x,
+          y: car.y,
+          z: car.z,
+          heading: car.heading,
+          speedMps: Math.hypot(car.vx, car.vy),
+          car: this.setup.loadout.car,
+        };
+      };
+    }
+
+    const markerEffects = {
+      vfx: quality.vfx,
+      reducedMotion: scene.reducedMotion,
+      bloom: quality.post === "full",
+    };
+    const beacon = new DestinationBeacon(undefined, markerEffects);
+    const pickupRing = new PickupRing(undefined, markerEffects);
+    const feel = new CabFeel(scene, this.audio.sound, music);
+    const minimap = new Minimap(city, level.events);
+    const hud = new Hud({
+      minimap: minimap.canvas,
+      tags: this.tags.root,
+      attribution: city.attribution,
+      badge: personaBadge(
+        parsedPersona(this.setup.loadout.persona),
+        HUD_BADGE_PIXELS,
+        this.setup.kit,
+      ),
+      onPrompt: () => undefined,
+      menu: SOLO_MENU,
+    });
+    hud.setMaxMph(dialMaxMph(spec.maxSpeed * TOP_SPEED_FACTOR));
+    const touch = new TouchControls(this.touchPad, { items: true });
+    const tint = (this.boostTint = new BoostTint(quality.post === "off"));
+    const smash = new StreetSmash({
+      streetLife: scene.cityView.streetLife,
+      groundAt: (x, y) => scene.cityView.drawn.height(x, y),
+      sound: this.audio.sound,
+      words: scene.words,
+      effects: () => scene.effects,
+      shake: (amount) => scene.camera.kick(0, amount),
+      vfx: quality.vfx,
+    });
+    const props = new PropBreaks(city, world, scene, smash);
+    const boarding = new Boarding({
+      world,
+      kerbSpots: (customer) => scene.worldView.kerbSpots(customer),
+      cabPose: (net) => {
+        if (net === SELF && this.session) return this.session.car;
+        return this.session?.bots.find((bot) => bot.net === net)?.state;
+      },
+      swingDoor: (net) => {
+        if (net === SELF) this.ready?.cab.rig.swingDoor();
+      },
+    });
+    const routeRibbon = new RouteRibbon(
+      quality.name,
+      (x, y, fromZ) => scene.cityView.drawn.height(x, y, fromZ),
+      scene.reducedMotion,
+    );
+    const { director } = scene.effects;
+    director.measure(routeRibbon.mesh, "route ribbon");
+    director.measure(beacon.root, "beacon");
+    director.measure(pickupRing.root, "pickup ring");
+    director.measure(smash.chunks.mesh, "street debris");
+    director.measure(smash.shards.mesh, "shards");
+    scene.stage.scene.add(
+      this.arrow.root,
+      routeRibbon.mesh,
+      beacon.root,
+      pickupRing.root,
+      scene.effects.root,
+      smash.chunks.mesh,
+      smash.shards.mesh,
+      scene.words.root,
+      scene.plates.root,
+    );
+
+    const seated = { persona: parsedPersona(this.setup.loadout.persona), kit: this.setup.kit };
+    const cab = new OwnCab(scene, this.setup.loadout, () => seated, look);
+    cab.rig.root.visible = true;
+    this.audio.sound.setHorn(look.horn);
+    this.audio.sound.setCar(spec.id);
+    scene.effects.setTrailColor(look.trail);
+
+    this.ready = {
+      city,
+      world,
+      graph,
+      spec,
+      scene,
+      cab,
+      morph: new JuggernautMorph(scene.reducedMotion),
+      feel,
+      hud,
+      minimap,
+      beacon,
+      pickupRing,
+      routeRibbon,
+      touch,
+      smash,
+      props,
+      boarding,
+      landmarks: landmarkMarks(city.landmarks, null),
+    };
+
+    this.container.replaceChildren(
+      el(
+        "div",
+        { class: "game" },
+        scene.canvas,
+        tint.root,
+        touch.root,
+        hud.root,
+        this.cue,
+        touch.rotateOverlay,
+        loading.root,
+      ),
+    );
+
+    loading.progress(WARM_PROGRESS, "Warming up the engine…");
+    try {
+      await scene.warm();
+    } catch (error) {
+      this.reveal();
+      throw error;
+    }
+    if (this.disposed) return;
+
+    music.warm("shift");
+    music.setScene("shift");
+    this.audio.listen(this.container);
+    this.lastFrame = performance.now();
+    this.frame = requestAnimationFrame(this.tick);
+    await nextPaint();
+    await nextPaint();
+    if (this.disposed) return;
+    this.reveal();
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.frame);
+    this.setPlaying(false);
+    platform.loadingStop();
+    music.setPaused(false);
+    this.loading?.dispose();
+    this.ready?.hud.modal.close();
+    this.ready?.hud.dispose();
+    this.controls.dispose();
+    this.ready?.touch.dispose();
+    this.audio.dispose();
+    this.ready?.cab.dispose();
+    this.ready?.smash.dispose();
+    this.ready?.routeRibbon.dispose();
+    this.ready?.beacon.dispose();
+    this.ready?.pickupRing.dispose();
+    this.arrow.dispose();
+    this.ready?.minimap.dispose();
+    this.ready?.scene.dispose();
+  }
+
+  private reveal(): void {
+    platform.loadingStop();
+    this.loading?.dispose();
+    this.loading = undefined;
+  }
+
+  private backButton(): HTMLButtonElement {
+    const button = el("button", { type: "button", class: "btn" }, "Back to garage");
+    button.addEventListener("click", () => this.exitHome());
+    return button;
+  }
+
+  private joinLive(): void {
+    saveSoloIntroDone(true);
+    this.callbacks.playLive();
+  }
+
+  private exitHome(): void {
+    saveSoloIntroDone(true);
+    this.callbacks.home();
+  }
+
+  private setPlaying(playing: boolean): void {
+    if (playing === this.playing) return;
+    this.playing = playing;
+    if (playing) platform.gameplayStart();
+    else platform.gameplayStop();
+  }
+
+  private restart(): void {
+    const ready = this.ready;
+    if (!ready) return;
+    saveSoloIntroDone(true);
+    ready.hud.modal.close();
+    ready.hud.dispose();
+    ready.hud.resetCombo(false);
+    ready.world.resetBroken();
+    ready.boarding.clear();
+    ready.routeRibbon.hide();
+    ready.beacon.hide();
+    ready.pickupRing.hide();
+    ready.morph.reset(false);
+    ready.scene.camera.releaseDriver();
+    this.session = new SoloSession(ready.city, ready.world, ready.graph, ready.spec, this.mode);
+    this.routeRevision = -1;
+    this.passengerColor = undefined;
+    this.passengerName = undefined;
+    this.pendingUseItem = false;
+    this.finished = false;
+    this.accumulator = 0;
+    this.lastLowSecond = undefined;
+    this.lastFareChimed = false;
+    this.lastCueText = undefined;
+    this.cue.hidden = true;
+    music.setScene("shift");
+  }
+
+  private readonly tick = (now: number): void => {
+    this.frame = requestAnimationFrame(this.tick);
+    const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
+    this.lastFrame = now;
+    this.time += dt;
+
+    this.sampler.update(this.controls.poll());
+    for (const command of this.controls.takeCommands()) this.runCommand(command);
+
+    const ready = this.ready;
+    const session = this.session;
+    if (!ready || !session) return;
+
+    const paused = ready.hud.modal.open || this.finished;
+    music.setPaused(ready.hud.modal.open);
+    this.setPlaying(!this.loading && !paused && !this.disposed);
+
+    if (paused) {
+      this.lastInput = IDLE_INPUT;
+      this.pendingUseItem = false;
+    } else {
+      this.accumulator = Math.min(this.accumulator + dt, TICK_DT * MAX_STEPS_PER_FRAME);
+      while (this.accumulator >= TICK_DT) {
+        this.accumulator -= TICK_DT;
+        this.lastInput = this.sampler.sample();
+        const useItem = this.pendingUseItem;
+        this.pendingUseItem = false;
+        const events = session.step(this.lastInput, useItem, TICK_DT);
+        for (const event of events) this.onEvent(event);
+      }
+    }
+
+    this.render(session, ready, dt, paused);
+  };
+
+  private runCommand(command: Action): void {
+    const ready = this.ready;
+    const session = this.session;
+    if (!ready || !session) return;
+    if (command === "minimap") {
+      if (ready.hud.modal.open || isTouchMode()) return;
+      const mode = nextMinimapMode(ready.minimap.mode);
+      ready.hud.setMapMode(mode);
+      ready.minimap.setMode(mode);
+      ready.hud.flashNotice(`Map: ${MINIMAP_LABELS[mode]}`);
+    } else if (command === "camera") {
+      this.setView(nextView(ready.scene.camera.view));
+    } else if (command === "guideArrow") {
+      if (this.personalGps) this.setGuideArrow(!this.arrow.shown);
+      else ready.hud.flashNotice("GPS is off");
+    } else if (command === "menu") {
+      if (this.finished) return;
+      if (ready.hud.modal.open) ready.hud.modal.close();
+      else {
+        const restartBtn = el("button", { type: "button", class: "btn" }, "Restart Solo");
+        restartBtn.addEventListener("click", () => this.restart());
+        const liveBtn = el("button", { type: "button", class: "btn" }, "Join Live London");
+        liveBtn.addEventListener("click", () => this.joinLive());
+        ready.hud.modal.showMenu({
+          resume: () => ready.hud.modal.close(),
+          extraButtons: [restartBtn, liveBtn],
+          exit: () => this.exitHome(),
+          settings: () => this.settings(),
+          setView: (view) => this.setView(view),
+          setGps: (on) => this.setGps(on),
+          setGuideArrow: (shown) => this.setGuideArrow(shown),
+          setMuted: (muted) => this.setMuted(muted),
+          setTouchLayout: (layout) => this.setTouchLayout(layout),
+        });
+      }
+    } else if (command === "useItem") {
+      if (session.item && !ready.hud.modal.open && !this.finished) {
+        this.pendingUseItem = true;
+      }
+    }
+  }
+
+  private settings(): MenuSettings {
+    return {
+      view: this.ready?.scene.camera.view ?? loadView(),
+      gps: this.personalGps,
+      guideArrow: this.arrow.shown,
+      muted: audioEngine.playerMuted,
+      touchLayout: this.touchPad.layout,
+    };
+  }
+
+  private setView(view: CameraView): void {
+    const ready = this.ready;
+    if (!ready) return;
+    ready.scene.camera.view = view;
+    saveView(view);
+    ready.hud.flashNotice(`Camera: ${VIEW_LABELS[view]}`);
+    ready.hud.modal.syncMenu(this.settings());
+  }
+
+  private setGps(on: boolean): void {
+    this.personalGps = on;
+    saveGps(on);
+    this.ready?.hud.flashNotice(`GPS: ${on ? "on" : "off"}`);
+    this.ready?.hud.modal.syncMenu(this.settings());
+  }
+
+  private setGuideArrow(shown: boolean): void {
+    this.arrow.shown = shown;
+    saveGuideArrow(shown);
+    this.ready?.hud.flashNotice(`Guide arrow: ${shown ? "on" : "off"}`);
+    this.ready?.hud.modal.syncMenu(this.settings());
+  }
+
+  private setTouchLayout(layout: TouchLayout): void {
+    saveTouchLayout(layout);
+    this.touchPad.setLayout(layout);
+    this.ready?.touch.setLayout(layout);
+    this.ready?.hud.flashNotice(
+      `Touch controls: ${layout === "arcade" ? "Arcade" : "Floating stick"}`,
+    );
+    this.ready?.hud.modal.syncMenu(this.settings());
+  }
+
+  private setMuted(muted: boolean): void {
+    this.ready?.hud.toast(audioEngine.setPlayerMuted(muted));
+    this.ready?.hud.modal.syncMenu(this.settings());
+  }
+
+  private onEvent(event: SoloEvent): void {
+    const ready = this.ready;
+    const session = this.session;
+    if (!ready || !session) return;
+    const { hud, boarding, scene } = ready;
+    const car = session.car;
+
+    switch (event.kind) {
+      case "pickup": {
+        this.passengerColor = PASSENGER_HEX[event.passenger];
+        this.passengerName = nameFromSeed(event.customerId);
+        const customer: CustomerView = {
+          id: event.customerId,
+          x: car.x,
+          y: car.y,
+          destination: session.fare?.destinationIndex ?? 0,
+          passenger: event.passenger,
+          stops: 1,
+        };
+        boarding.board(SELF, event.customerId, 1, customer, this.time);
+        this.audio.sound.cue("horn");
+        this.audio.sound.cue("doorOpen");
+        scene.effects.pickupBurst(car.x, car.z, -car.y);
+        hud.shout({
+          main: passengerLabel(event.passenger),
+          tag: event.golden ? "FIRST FARE" : undefined,
+          sub: `TO ${event.destination.toUpperCase()}`,
+          tone: "pickup",
+          durationMs: 1800,
+        });
+        buzz(BUZZ_SHORT);
+        return;
+      }
+      case "dropoff": {
+        this.passengerColor = undefined;
+        this.passengerName = undefined;
+        boarding.alight(SELF, this.time, 0);
+        scene.worldView.cheer(this.time);
+        this.audio.sound.cue("kaching");
+        this.audio.sound.cue("doorClose");
+        this.audio.sound.cheer();
+        if (event.rating === "speedy") this.audio.sound.speedyBonus();
+        scene.effects.dropoffBurst(car.x, car.z, -car.y);
+        scene.effects.confetti(car.x, car.z, -car.y, event.rating === "speedy" ? 1 : 0.6);
+        const total = event.fareMoney + event.tips;
+        hud.shout({
+          main: `+${formatMoney(total)}!`,
+          tag: ratingLabel(event.rating),
+          sub: event.rating === "speedy" ? "NAILED IT!" : "CLEAN RUN",
+          tone: "dropoff",
+          durationMs: 2200,
+        });
+        hud.flyDropoffRewards(event.rating, 0, (step) => this.audio.sound.coin(step));
+        buzz(BUZZ_LONG);
+        return;
+      }
+      case "fareFailed":
+        this.passengerColor = undefined;
+        this.passengerName = undefined;
+        boarding.alight(SELF, this.time, 0);
+        hud.toast("Too slow! Your customer bailed.", "bad");
+        hud.resetCombo(true);
+        this.audio.sound.cue("fail");
+        return;
+      case "tip":
+        ready.cab.rig.celebrate();
+        scene.worldView.cheer(this.time);
+        hud.tip(
+          tipPanel(event.reason, event.amount, event.combo, {
+            airTime: ready.feel.lastAirTime,
+          }),
+        );
+        this.audio.sound.blip(1 + Math.min(event.combo, 5) * 0.1);
+        buzz(BUZZ_SHORT);
+        return;
+      case "parcel": {
+        const tier = ITEMS[event.item].tier;
+        this.audio.sound.blip(1.5);
+        hud.flashItem();
+        ready.touch.flashItem();
+        hud.shout({
+          main: itemName(event.item).toUpperCase(),
+          value: "GOT IT!",
+          tag: tier.toUpperCase(),
+          sub: isTouchMode() ? "TAP ITEM" : "PRESS Q TO USE",
+          icon: itemIcon(event.item, "hud-shout-icon"),
+          tone: `item-${tier}`,
+          durationMs: 2100,
+        });
+        buzz(BUZZ_SHORT);
+        return;
+      }
+      case "itemUsed":
+        this.audio.sound.blip(0.6);
+        hud.shout({
+          main: `${itemName(event.item).toUpperCase()}!`,
+          tag: "BOOST ACTIVE",
+          icon: itemIcon(event.item, "hud-shout-icon"),
+          tone: "item-uncommon",
+          durationMs: 1600,
+        });
+        return;
+      case "driftBoost":
+        this.audio.sound.blip(event.tier === 2 ? 1.5 : 1.2);
+        return;
+      case "splash":
+        hud.toast("SPLASH! Taxis don't swim.", "bad");
+        hud.resetCombo(true);
+        hud.impulseSpeedo(-65);
+        return;
+      case "shiftOver":
+        this.handleShiftOver(event.result);
+        return;
+    }
+  }
+
+  private handleShiftOver(result: SoloResult): void {
+    const ready = this.ready;
+    if (!ready || this.finished) return;
+    this.finished = true;
+    this.cue.hidden = true;
+    saveSoloIntroDone(true);
+    music.setScene("results");
+    music.sting(GOOD_GRADES.has(result.grade) ? "goodResult" : "badResult");
+    const present = () => {
+      if (this.disposed) return;
+      this.presentResults(ready, result);
+    };
+    ready.scene.camera.frameDriver(present);
+  }
+
+  private presentResults(ready: Ready, result: SoloResult): void {
+    const joinBtn = el(
+      "button",
+      {
+        type: "button",
+        class: `btn${result.mode === "rookie" ? " btn-primary" : ""}`,
+      },
+      "Join Live London",
+    );
+    const againBtn = el(
+      "button",
+      {
+        type: "button",
+        class: `btn${result.mode === "solo" ? " btn-primary" : ""}`,
+      },
+      "Play Solo Again",
+    );
+    const exitBtn = el("button", { type: "button", class: "btn" }, "Back to garage");
+
+    joinBtn.addEventListener("click", () => this.joinLive());
+    againBtn.addEventListener("click", () => this.restart());
+    exitBtn.addEventListener("click", () => this.exitHome());
+
+    const buttons =
+      result.mode === "rookie" ? [joinBtn, againBtn, exitBtn] : [againBtn, joinBtn, exitBtn];
+
+    const shopState = this.setup.shop;
+    ready.hud.showResults(
+      {
+        money: result.money,
+        fares: result.fares,
+        poaches: 0,
+        rank: 1,
+        ranked: 1,
+        grade: result.grade,
+        payout: 0,
+        walletEarned: 0,
+        guest: false,
+        passport: undefined,
+        shop: {
+          balance: shopState?.balance ?? 0,
+          owned: new Set(shopState?.owned ?? []),
+          progress: shopState?.progress,
+        },
+        solo: { mode: result.mode },
+      },
+      {
+        resume: () => (result.mode === "rookie" ? this.joinLive() : this.restart()),
+        exit: () => this.exitHome(),
+      },
+      {
+        tick: () => this.audio.sound.cue("tick"),
+        slam: () => {
+          this.audio.sound.cue("slam");
+          const good = GOOD_GRADES.has(result.grade);
+          music.sting(good ? "goodResult" : "badResult");
+          if (good) this.audio.sound.cheer();
+        },
+      },
+      {},
+      buttons,
+    );
+  }
+
+  private botPose(bot: SoloBotState): CabPose {
+    return {
+      net: bot.net,
+      x: bot.state.x,
+      y: bot.state.y,
+      z: bot.state.z,
+      heading: bot.state.heading,
+      vx: bot.state.vx,
+      vy: bot.state.vy,
+      tier: "plain",
+      effects: [],
+      car: bot.car,
+      persona: bot.persona,
+      look: this.botLooks.get(bot.net) ?? cabLook(cabBuild(bot.car, "hackney", {}, undefined)),
+      vip: false,
+      immune: false,
+    };
+  }
+
+  private render(session: SoloSession, ready: Ready, dt: number, paused: boolean): void {
+    const {
+      scene,
+      cab,
+      morph,
+      feel,
+      hud,
+      minimap,
+      beacon,
+      pickupRing,
+      touch,
+      smash,
+      props,
+      boarding,
+    } = ready;
+    const { stage, camera, worldView } = scene;
+    const car = session.car;
+    const pose = { x: car.x, y: car.y, z: car.z, heading: car.heading };
+    const ownEffects = session.effects.map((effect) => effect.kind);
+    const forward = forwardSpeedOf({ vx: car.vx, vy: car.vy, heading: pose.heading });
+    const speed = speedOf(car);
+    const braking = this.lastInput.handbrake || (this.lastInput.throttle < 0 && forward > 0.5);
+
+    const juggernaut = ownEffects.includes("juggernaut");
+    const morphPose = morph.update(juggernaut, dt);
+    const bodyScale = (morphPose.busVisible ? DOUBLE_DECKER_SCALE : 1) * morphPose.scaleXZ;
+    cab.rig.root.visible = morphPose.cabVisible;
+
+    cab.place(
+      pose,
+      dt,
+      {
+        forward,
+        steer: this.lastInput.steer,
+        braking,
+        reversing: this.lastInput.throttle < 0 && forward < -0.5,
+        airborne: car.airborne,
+        drifting: car.drifting,
+      },
+      worldView.spinAngle(ownEffects, this.time),
+      morphPose.cabVisible ? morphPose.scaleXZ : 1,
+      morphPose.cabVisible ? morphPose.scaleY : 1,
+    );
+    if (morphPose.swapped) {
+      const z = this.drawnHeight(pose.x, pose.y) + 1.2;
+      worldView.particles.burst(pose.x, z, -pose.y, 24, POP, 7, 0.9);
+      camera.kick(0.22, 0.35);
+      this.audio.sound.blip(morphPose.form === "bus" ? 0.55 : 1.35);
+    }
+
+    const own: CabPose = {
+      ...pose,
+      net: SELF,
+      vx: car.vx,
+      vy: car.vy,
+      tier: cab.tier,
+      effects: ownEffects,
+      car: this.setup.loadout.car,
+      persona: this.setup.loadout.persona,
+      look: cab.look,
+      braking,
+      immune: false,
+      frame: cab.rig.body.matrixWorld,
+      morph: morphPose,
+    };
+
+    const jumping = boarding.animate(this.time);
+    cab.rig.seat(boarding.riders.seated(SELF, Boolean(session.fare), jumping.hidden));
+
+    this.remotePoses.length = 0;
+    this.minimapCabs.length = 0;
+    for (const bot of session.bots) {
+      this.remotePoses.push(this.botPose(bot));
+      this.minimapCabs.push({ net: bot.net, x: bot.state.x, y: bot.state.y, bot: true });
+    }
+
+    const customers = session.customerViews();
+    const parcels = session.parcelViews();
+    worldView.update({
+      eye: stage.camera.position,
+      lens: { fov: stage.camera.fov, height: stage.height },
+      time: this.time,
+      dt,
+      own,
+      remotes: this.remotePoses,
+      traffic: NO_TRAFFIC,
+      customers,
+      stampCustomers: NO_STAMPS,
+      carrying: Boolean(session.fare),
+      hiddenCustomers: jumping.hidden,
+      jumpers: jumping.figures,
+      parcels,
+    });
+
+    const smashers = smashersFrom({ ...own, z: car.z }, this.remotePoses, NO_TRAFFIC, (x, y) =>
+      ready.world.groundHeight(x, y),
+    );
+    scene.words.focus(pose.x, pose.y);
+    props.sync(smashers, this.time, stage.camera.position);
+    smash.update(this.time, dt, smashers, stage.camera.position);
+
+    const position: Vec2 = [pose.x, pose.y];
+    const self = session.selfState();
+    const frozen = ownEffects.includes("freezeClock");
+    const overdrive = ownEffects.includes("overdrive");
+    const waiting = self.fare ? [] : customers;
+    const hailing = nearestCustomer(position, waiting);
+    const guidance = this.navigator.update(
+      this.time,
+      position,
+      self,
+      ready.city.landmarks,
+      session.dropoffs,
+      this.personalGps,
+    );
+    const destination = guidance?.target;
+    const metres = self.fare && guidance ? metresLeft(guidance, position) : undefined;
+    const aim =
+      guidance && this.personalGps
+        ? guidance.target.position
+        : this.mode === "rookie" && !session.goldenFareDone && hailing
+          ? ([hailing.x, hailing.y] as Vec2)
+          : undefined;
+    const drawnPose = cab.drawnPose(pose);
+    this.showRoute(
+      ready.routeRibbon,
+      guidance?.route && this.personalGps ? guidance.along : undefined,
+      drawnPose.z,
+    );
+
+    const fx = feel.update(
+      pose,
+      {
+        speed,
+        topSpeed: ready.spec.maxSpeed,
+        drifting: car.drifting,
+        driftCharge: car.driftCharge,
+        handbrake: this.lastInput.handbrake,
+        throttle: this.lastInput.throttle,
+        forwardSpeed: forward,
+        airborne: car.airborne,
+        airTime: car.airTime,
+        boosting: car.boosting,
+        overdrive,
+      },
+      dt,
+      this.time,
+      SELF,
+    );
+
+    this.drive.speed = speed;
+    this.drive.forward = forward;
+    this.drive.lateral = cab.rig.lateral;
+    camera.update(cab.rig, pose, this.drive, dt, car.airborne);
+    camera.settle();
+    cab.detailDriver(stage);
+    worldView.particles.update(dt, stage.camera.position);
+
+    this.arrow.update(
+      pose.x,
+      pose.y,
+      pose.z + morphPose.arrowLift,
+      aim && bearingTo(position, aim),
+      this.time,
+      dt,
+      stage.camera.position,
+      camera.seated ? pose.heading : undefined,
+    );
+
+    if (destination) {
+      const [dx, dy] = destination.position;
+      beacon.show(
+        dx,
+        dy,
+        this.drawnHeight(dx, dy),
+        dropoffLabel(destination.landmark.name, metres),
+      );
+    } else {
+      beacon.hide();
+    }
+    beacon.animate(this.time, stage.camera.position);
+
+    if (!hailing || Math.hypot(hailing.x - pose.x, hailing.y - pose.y) > CLOSE_RANGE) {
+      pickupRing.hide();
+    } else {
+      pickupRing.show(hailing.x, hailing.y, this.drawnHeight(hailing.x, hailing.y), this.time);
+    }
+
+    scene.cityView.animate(this.time, stage.camera.position);
+    scene.streetParticles.update(this.time, dt, own, worldView.carThreats, stage.camera.position);
+    scene.effects.bodyScale = bodyScale;
+    scene.effects.update(drawnPose, fx, dt, stage.camera, stage.height);
+    scene.words.update(this.time, stage.camera);
+    scene.plates.update(this.time, stage.camera);
+
+    const cues = feel.boostCues(fx, Math.abs(speed) / (ready.spec.maxSpeed || Infinity), dt);
+    this.boostTint?.set(cues.grade);
+    stage.focus(cab.rig.root.position);
+    stage.render();
+    if (!paused && dt < 0.1) stage.adaptDpr(dt * 1000);
+
+    toScene(pose.x, pose.y, pose.z + BURST_HEIGHT, this.projected);
+    this.projected.project(stage.camera);
+    hud.anchor(
+      ((this.projected.x + 1) / 2) * stage.width,
+      ((1 - this.projected.y) / 2) * stage.height,
+    );
+
+    const nitro = this.nitroGauge.update(car.nitro, car.boosting, dt);
+
+    this.audio.sound.drive(
+      paused
+        ? { speedRatio: 0, throttle: 0, drifting: false, airborne: false, boosting: false, slip: 0 }
+        : {
+            speedRatio: speed / ready.spec.maxSpeed,
+            throttle: this.lastInput.throttle,
+            drifting: car.drifting,
+            airborne: car.airborne,
+            boosting: car.boosting,
+            slip: screechIntensity(
+              car.vx,
+              car.vy,
+              car.heading,
+              speed / ready.spec.maxSpeed,
+              car.airborne,
+              this.lastInput.handbrake,
+              this.lastInput.throttle,
+            ),
+          },
+    );
+    music.drive(
+      paused
+        ? undefined
+        : {
+            speedRatio: speed / ready.spec.maxSpeed,
+            throttle: this.lastInput.throttle,
+            airborne: car.airborne,
+            boosting: car.boosting,
+          },
+    );
+    music.setTimeLeft(!session.finished ? session.timeLeft : undefined);
+
+    if (
+      !paused &&
+      !session.finished &&
+      session.timeLeft > 0 &&
+      session.timeLeft <= PANIC_ENTER_SECONDS
+    ) {
+      const second = Math.ceil(session.timeLeft);
+      if (this.lastLowSecond === undefined || second < this.lastLowSecond) {
+        this.lastLowSecond = second;
+        this.audio.sound.cue("tick");
+      }
+    } else {
+      this.lastLowSecond = undefined;
+    }
+    if (!paused && !session.finished && session.timeLeft <= 0 && session.fare) {
+      if (!this.lastFareChimed) {
+        this.lastFareChimed = true;
+        this.audio.sound.cue("lastFare");
+      }
+    } else {
+      this.lastFareChimed = false;
+    }
+
+    const fare = session.fare;
+    hud.update({
+      time: this.time,
+      onShift: !session.finished,
+      timeLeft: session.timeLeft,
+      money: session.money,
+      wallet: 0,
+      fares: session.fares,
+      poaches: 0,
+      mph: toMph(speed),
+      nitro,
+      mission: undefined,
+      rank: 0,
+      ranked: 0,
+      fare: fare
+        ? {
+            timeLeft: fare.timeLeft,
+            timeLimit: fare.timeLimit,
+            rating: ratingLabel(ratingWindow(fare.timeLeft, fare.timeLimit)),
+            passenger: fare.passenger,
+            label: passengerLabel(fare.passenger),
+            readout: fareReadout(
+              {
+                bonus: 0,
+                passenger: fare.passenger,
+                stopsLeft: 1,
+              },
+              formatMoney,
+            ),
+          }
+        : undefined,
+      objective: objective({
+        onShift: !session.finished,
+        destination: fare ? (destination?.landmark.name ?? "the destination") : undefined,
+        waiting: waiting.length,
+      }),
+      lastFare: !session.finished && Boolean(fare) && session.timeLeft <= 0,
+      passengerColor: this.passengerColor,
+      passengerName: this.passengerName,
+      item: session.item,
+      board: [],
+      boardShown: false,
+      frozen,
+      boost: cues.hudBoost,
+      speedLines: cues.speedLines,
+      tier: cab.tier,
+      rushHour: false,
+    });
+    hud.setPrompt(undefined);
+    hud.setBanner(
+      this.mode === "rookie" ? "First Shift · Westminster" : "Solo Practice · 0 Cab Coins",
+    );
+    touch.setItem(session.item);
+    touch.setNitroReady(nitro.ready);
+
+    const cueText = paused ? undefined : promptText(session.currentPrompt, isTouchMode());
+    if (cueText !== this.lastCueText) {
+      this.lastCueText = cueText;
+      this.cue.hidden = !cueText;
+      if (cueText) setText(this.cue, cueText);
+    }
+
+    if (this.time - this.lastMinimapAt >= 1 / 30 || minimap.mode !== this.lastMinimapMode) {
+      this.lastMinimapAt = this.time;
+      this.lastMinimapMode = minimap.mode;
+      minimap.draw({
+        position,
+        heading: pose.heading,
+        customers: waiting,
+        stampCustomers: NO_STAMPS,
+        parcels,
+        destination: destination?.position,
+        route:
+          guidance?.route && this.personalGps ? remainingRoute(guidance.route, guidance.along) : [],
+        routed: this.personalGps,
+        cabs: this.minimapCabs,
+        landmarks: ready.landmarks,
+        time: this.time,
+      });
+    }
+  }
+
+  private showRoute(ribbon: RouteRibbon, along: number | undefined, z: number): void {
+    if (along === undefined) {
+      this.routeRevision = -1;
+      return ribbon.hide();
+    }
+    if (this.navigator.revision !== this.routeRevision) {
+      this.routeRevision = this.navigator.revision;
+      ribbon.setRoute(this.navigator.route?.points, z);
+    }
+    ribbon.update(this.time, along);
+  }
+}

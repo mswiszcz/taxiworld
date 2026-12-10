@@ -1,0 +1,244 @@
+import { describe, expect, it } from "vitest";
+import {
+  CARS,
+  CollisionWorld,
+  DRIFT_STOP_SPEED,
+  IDLE_INPUT,
+  PICKUP_RADIUS,
+  RoadGraph,
+  TIPS,
+  type CityData,
+  type Landmark,
+  type Vec2,
+} from "@taxiworld/shared";
+import {
+  ROOKIE_SHIFT_SECONDS,
+  SOLO_BOT_COUNT,
+  SOLO_OVERTIME_SECONDS,
+  SOLO_SHIFT_SECONDS,
+  SoloSession,
+} from "./soloSession.ts";
+
+function buildTestCity(): CityData {
+  const xs = [-240, -120, 0, 120, 240];
+  const ys = [-240, -120, 0, 120, 240];
+  const roads = [
+    ...ys.map((y) => ({
+      kind: (y === 0 ? "major" : "minor") as "major" | "minor",
+      width: y === 0 ? 10 : 8,
+      bridge: false,
+      points: xs.map((x): Vec2 => [x, y]),
+    })),
+    ...xs.map((x) => ({
+      kind: (x === 0 ? "major" : "minor") as "major" | "minor",
+      width: x === 0 ? 10 : 8,
+      bridge: false,
+      points: ys.map((y): Vec2 => [x, y]),
+    })),
+  ];
+  const landmarks: Landmark[] = [
+    { id: "big-ben", name: "Big Ben", position: [200, 0] },
+    { id: "trafalgar", name: "Trafalgar Sq", position: [-180, 0] },
+    { id: "soho-sq", name: "Soho Sq", position: [0, 180] },
+  ];
+  return {
+    id: "london",
+    name: "Westminster",
+    attribution: "",
+    origin: { lat: 51.5, lon: -0.13 },
+    bounds: { minX: -260, minY: -260, maxX: 260, maxY: 260 },
+    roads,
+    buildings: [],
+    areas: [],
+    landmarks,
+    spawnPoints: [
+      [0, 0],
+      [180, 120],
+      [-120, -120],
+    ],
+    terrain: { cellSize: 1, cols: 0, rows: 0, minX: 0, minY: 0, waterLevel: 0, heights: "" },
+    props: [],
+    perimeter: [],
+    adSlots: [],
+  };
+}
+
+function createSession(mode: "rookie" | "solo"): SoloSession {
+  const city = buildTestCity();
+  const world = new CollisionWorld(city);
+  const graph = new RoadGraph(
+    city.roads,
+    (x, y, radius) => world.isBlocked(x, y, radius) || world.isInWater(x, y),
+  );
+  let seed = 1337;
+  const random = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 2 ** 32;
+  };
+  return new SoloSession(city, world, graph, CARS.cabbie, mode, random);
+}
+
+describe("SoloSession", () => {
+  it("starts rookie mode at 45s with a ~36m scripted Golden First Fare ahead and pickup prompt", () => {
+    const session = createSession("rookie");
+    expect(session.timeLeft).toBe(ROOKIE_SHIFT_SECONDS);
+    expect(ROOKIE_SHIFT_SECONDS).toBe(45);
+    expect(session.coins).toBe(0);
+    expect(session.currentPrompt).toBe("pickup");
+
+    const golden = session
+      .customerViews()
+      .find((c) => Math.abs(Math.hypot(c.x - session.car.x, c.y - session.car.y) - 36) <= 1);
+    expect(golden).toBeDefined();
+    expect(golden!.id).toBe(1);
+    const dirX = Math.cos(session.car.heading);
+    const dirY = Math.sin(session.car.heading);
+    const dot = (golden!.x - session.car.x) * dirX + (golden!.y - session.car.y) * dirY;
+    expect(dot).toBeGreaterThan(34);
+  });
+
+  it("walks through pickup -> nitro -> dropoff -> null prompt lifecycle without ever awarding coins", () => {
+    const session = createSession("rookie");
+    const firstCustomer = session.customerViews().find((c) => c.id === 1)!;
+
+    // Drive up and stop inside the Golden First Fare ring
+    session.car.x = firstCustomer.x - 1;
+    session.car.y = firstCustomer.y;
+    session.car.vx = 0;
+    session.car.vy = 0;
+
+    const pickupEvents = session.step(IDLE_INPUT, false, 1 / 30);
+    expect(pickupEvents).toContainEqual(
+      expect.objectContaining({
+        kind: "pickup",
+        customerId: firstCustomer.id,
+        golden: true,
+      }),
+    );
+    expect(session.fare).not.toBeNull();
+    expect(session.currentPrompt).toBe("nitro");
+
+    // Activating nitro clears the nitro cue when still far from drop-off
+    session.car.vx = 10;
+    session.step({ throttle: 1, steer: 0, handbrake: false, nitro: true }, false, 0.1);
+    expect(session.car.boosting).toBe(true);
+    expect(session.currentPrompt).toBeNull();
+
+    // Entering within 65m of destination surfaces the dropoff prompt
+    const [destX, destY] = session.fare!.destination;
+    session.car.x = destX - 40;
+    session.car.y = destY;
+    session.step(IDLE_INPUT, false, 0.1);
+    expect(session.currentPrompt).toBe("dropoff");
+
+    // Stopping inside dropoff radius completes the fare cleanly and keeps coins at 0
+    session.car.x = destX;
+    session.car.y = destY;
+    session.car.vx = 0;
+    session.car.vy = 0;
+    const dropoffEvents = session.step(IDLE_INPUT, false, 0.1);
+    expect(dropoffEvents).toContainEqual(
+      expect.objectContaining({ kind: "dropoff", golden: true }),
+    );
+    expect(session.goldenFareDone).toBe(true);
+    expect(session.currentPrompt).toBeNull();
+    expect(session.fares).toBe(1);
+    expect(session.money).toBeGreaterThan(0);
+    expect(session.coins).toBe(0);
+  });
+
+  it("only picks up within radius at or below DRIFT_STOP_SPEED and awards drift tips while carrying", () => {
+    const session = createSession("rookie");
+    const customer = session.customerViews().find((c) => c.id === 1)!;
+
+    // Too fast inside radius: no pickup
+    session.car.x = customer.x;
+    session.car.y = customer.y;
+    session.car.vx = DRIFT_STOP_SPEED + 4;
+    session.car.vy = 0;
+    expect(session.step(IDLE_INPUT, false, 1 / 30).some((e) => e.kind === "pickup")).toBe(false);
+    expect(PICKUP_RADIUS).toBeGreaterThan(0);
+
+    // Slowed down: pickup succeeds
+    session.car.vx = 0;
+    session.car.vy = 0;
+    expect(session.step(IDLE_INPUT, false, 1 / 30).some((e) => e.kind === "pickup")).toBe(true);
+
+    // Sustained drift while moving forward triggers a drift tip & raises combo
+    session.car.heading = 0;
+    const tipEvents: string[] = [];
+    for (let i = 0; i < Math.ceil((TIPS.drift.minSeconds + 0.5) / 0.05); i++) {
+      session.car.heading = 0;
+      session.car.vx = 20;
+      session.car.vy = 10;
+      for (const ev of session.step(
+        { throttle: 1, steer: 1, handbrake: true, nitro: false },
+        false,
+        0.05,
+      )) {
+        if (ev.kind === "tip") tipEvents.push(ev.reason);
+      }
+    }
+    expect(tipEvents).toContain("drift");
+    expect(session.fare!.tips).toBeGreaterThan(0);
+  });
+
+  it("spawns 6 friendly ambient AI bots that never poach the player's fare or customers", () => {
+    const session = createSession("solo");
+    expect(session.timeLeft).toBe(SOLO_SHIFT_SECONDS);
+    expect(SOLO_SHIFT_SECONDS).toBe(90);
+    expect(session.currentPrompt).toBeNull();
+    expect(session.bots).toHaveLength(SOLO_BOT_COUNT);
+    expect(SOLO_BOT_COUNT).toBe(6);
+
+    const customer = session.customerViews()[0]!;
+    session.car.x = customer.x;
+    session.car.y = customer.y;
+    session.car.vx = 0;
+    session.car.vy = 0;
+    session.step(IDLE_INPUT, false, 0.05);
+    expect(session.fare).not.toBeNull();
+
+    // Place a bot overlapping our cab; ambient traffic never steals fares
+    const customerCount = session.customerViews().length;
+    expect(customerCount).toBeGreaterThanOrEqual(6);
+    const bot = session.bots[0]!;
+    bot.state.x = session.car.x;
+    bot.state.y = session.car.y;
+    for (let i = 0; i < 30; i++) {
+      session.step(IDLE_INPUT, false, 0.05);
+    }
+    expect(session.fare).not.toBeNull();
+    expect(session.customerViews().length).toBe(customerCount);
+  });
+
+  it("grants 15s overtime when clock expires with a fare aboard and ends with 0 Cab Coins", () => {
+    const session = createSession("rookie");
+    const customer = session.customerViews()[0]!;
+    session.car.x = customer.x;
+    session.car.y = customer.y;
+    session.car.vx = 0;
+    session.car.vy = 0;
+    session.step(IDLE_INPUT, false, 0.05);
+    expect(session.fare).not.toBeNull();
+
+    // Run shift clock to zero while holding fare
+    session.timeLeft = 0.05;
+    const midEvents = session.step(IDLE_INPUT, false, 0.1);
+    expect(midEvents.some((e) => e.kind === "shiftOver")).toBe(false);
+    expect(session.finished).toBe(false);
+    expect(session.overtimeLeft).toBeLessThan(SOLO_OVERTIME_SECONDS);
+
+    // Exhaust overtime
+    session.overtimeLeft = 0.05;
+    const endEvents = session.step(IDLE_INPUT, false, 0.1);
+    expect(session.finished).toBe(true);
+    expect(endEvents).toContainEqual({
+      kind: "shiftOver",
+      result: expect.objectContaining({
+        mode: "rookie",
+        coins: 0,
+      }),
+    });
+  });
+});

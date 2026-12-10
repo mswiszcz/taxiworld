@@ -16,7 +16,7 @@ import {
   itemName,
   shortAttribution,
 } from "../game/format.ts";
-import { MATCH_MENU } from "../game/menuContext.ts";
+import { MATCH_MENU, type MenuContext } from "../game/menuContext.ts";
 import type { NitroView } from "../game/nitro.ts";
 import type { MinimapMode } from "../game/minimapMode.ts";
 import type { Objective } from "../game/objective.ts";
@@ -111,6 +111,7 @@ export interface HudOptions {
   attribution: string;
   badge: Promise<string>;
   onPrompt: () => void;
+  menu?: MenuContext;
 }
 
 function outlined(className: string, text = ""): HTMLElement {
@@ -255,7 +256,7 @@ export class Hud {
   private lastBurstTransform = "";
 
   constructor(options: HudOptions) {
-    this.modal = new ModalLayer(MATCH_MENU, options.attribution);
+    this.modal = new ModalLayer(options.menu ?? MATCH_MENU, options.attribution);
     this.speedometer = new Speedometer();
     this.buildNitro();
     this.mission.append(
@@ -659,6 +660,7 @@ export class Hud {
     actions: MenuActions,
     cues: ResultsCues,
     extras: ResultsExtras = {},
+    buttons?: HTMLElement[],
   ): void {
     const again = el(
       "button",
@@ -668,7 +670,7 @@ export class Hud {
     const exit = el("button", { type: "button", class: "btn" }, "Back to garage");
     again.addEventListener("click", actions.resume);
     exit.addEventListener("click", actions.exit);
-    const view = resultsView(results, [again, exit], cues, extras);
+    const view = resultsView(results, buttons ?? [again, exit], cues, extras);
     this.modal.show(view.card, view.focus, view.dispose);
   }
 

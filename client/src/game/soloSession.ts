@@ -1,0 +1,814 @@
+import {
+  BOT_ROAD_KINDS,
+  CAB_PERKS,
+  CAR_IDS,
+  CARS,
+  DRIFT_STOP_SPEED,
+  DROPOFF_RADIUS,
+  FARE_COMBO,
+  IDLE_INPUT,
+  ITEMS,
+  LICENCE_GRADES,
+  PASSENGERS,
+  PICKUP_RADIUS,
+  SPEED_BONUS,
+  SPLASH_PENALTY_SECONDS,
+  TIPS,
+  addEffect,
+  applyEffects,
+  baseFare,
+  carContact,
+  createCarState,
+  dropoffPoints,
+  encodePersona,
+  forwardSpeedOf,
+  hasEffect,
+  nameFromSeed,
+  randomPersona,
+  resolveCarPair,
+  speedOf,
+  stepCar,
+  tickEffects,
+  wrapAngle,
+  type ActiveEffect,
+  type CarId,
+  type CarSpec,
+  type CarState,
+  type CityData,
+  type CollisionWorld,
+  type CustomerView,
+  type DriveInput,
+  type FareRating,
+  type ItemId,
+  type LicenceGrade,
+  type ParcelView,
+  type PassengerKind,
+  type RoadGraph,
+  type SelfState,
+  type Vec2,
+} from "@taxiworld/shared";
+
+export type SoloMode = "rookie" | "solo";
+export type SoloPrompt = "pickup" | "nitro" | "dropoff" | null;
+
+export const ROOKIE_SHIFT_SECONDS = 45;
+export const SOLO_SHIFT_SECONDS = 90;
+export const SOLO_OVERTIME_SECONDS = 15;
+export const SOLO_BOT_COUNT = 6;
+const SOLO_CUSTOMER_TARGET = 7;
+const SOLO_PARCEL_TARGET = 2;
+const PARCEL_PICKUP_RADIUS = 4.5;
+const PARCEL_RESPAWN_SECONDS = 14;
+const DRIFT_TIP_SECONDS = TIPS.drift.minSeconds;
+const DRIFT_TIP_COOLDOWN = 1.2;
+const ROUTE_CRUISE_SPEED = 12.5;
+const ROUTE_OVERHEAD_SECONDS = 7.5;
+const SOLO_PARCEL_ITEMS: readonly ItemId[] = ["overdrive", "juggernaut", "freezeClock"];
+const SOLO_PASSENGER_POOL: readonly PassengerKind[] = ["regular", "impatient", "vip", "thrill"];
+const BOT_WAYPOINT_REACH = 12;
+const BOT_STUCK_SECONDS = 2.5;
+const BOT_STUCK_MIN_STEP = 1.5;
+
+export interface SoloResult {
+  mode: SoloMode;
+  money: number;
+  fares: number;
+  grade: LicenceGrade;
+  goldenFareDone: boolean;
+  coins: 0;
+}
+
+export type SoloEvent =
+  | {
+      kind: "pickup";
+      customerId: number;
+      passenger: PassengerKind;
+      destination: string;
+      golden: boolean;
+    }
+  | {
+      kind: "dropoff";
+      fareMoney: number;
+      tips: number;
+      bonus: number;
+      rating: FareRating;
+      golden: boolean;
+    }
+  | { kind: "fareFailed" }
+  | { kind: "tip"; reason: "drift" | "air" | "smash"; amount: number; combo: number }
+  | { kind: "parcel"; item: ItemId }
+  | { kind: "itemUsed"; item: ItemId }
+  | { kind: "driftBoost"; tier: 1 | 2 }
+  | { kind: "splash" }
+  | { kind: "shiftOver"; result: SoloResult };
+
+export interface SoloBotState {
+  net: number;
+  car: CarId;
+  name: string;
+  persona: string;
+  state: CarState;
+  route: Vec2[];
+  routeIndex: number;
+  targetSpeed: number;
+  stuckAt: Vec2;
+  stuckTimer: number;
+}
+
+export interface SoloFare {
+  customerId: number;
+  passenger: PassengerKind;
+  destinationIndex: number;
+  destinationName: string;
+  destination: Vec2;
+  distance: number;
+  timeLimit: number;
+  timeLeft: number;
+  tips: number;
+  golden: boolean;
+}
+
+interface SoloCustomer {
+  id: number;
+  x: number;
+  y: number;
+  destinationIndex: number;
+  passenger: PassengerKind;
+  golden: boolean;
+}
+
+interface SoloParcel {
+  id: number;
+  x: number;
+  y: number;
+  item: ItemId;
+}
+
+function roundCents(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function clamp(value: number, low: number, high: number): number {
+  return Math.min(high, Math.max(low, value));
+}
+
+export function gradeForMoney(money: number): LicenceGrade {
+  return LICENCE_GRADES.find((entry) => money >= entry.minMoney)?.grade ?? "E";
+}
+
+function roadPathDistance(graph: RoadGraph, from: Vec2, to: Vec2): number | null {
+  const path = graph.path(from, to);
+  if (!path) return null;
+  let length = Math.hypot(path[0]![0] - from[0], path[0]![1] - from[1]);
+  for (let i = 1; i < path.length; i++) {
+    length += Math.hypot(path[i]![0] - path[i - 1]![0], path[i]![1] - path[i - 1]![1]);
+  }
+  length += Math.hypot(to[0] - path.at(-1)![0], to[1] - path.at(-1)![1]);
+  return length;
+}
+
+function isDriveableClear(
+  city: CityData,
+  world: CollisionWorld,
+  x: number,
+  y: number,
+  radius: number,
+): boolean {
+  const margin = radius + 2;
+  if (
+    x < city.bounds.minX + margin ||
+    x > city.bounds.maxX - margin ||
+    y < city.bounds.minY + margin ||
+    y > city.bounds.maxY - margin
+  ) {
+    return false;
+  }
+  return !world.insideBuilding(x, y) && !world.isInWater(x, y) && !world.isBlocked(x, y, radius);
+}
+
+function headingsForSpawn(city: CityData, graph: RoadGraph, [sx, sy]: Vec2): number[] {
+  const snap = graph.snap(sx, sy);
+  if (snap) {
+    const a = graph.nodes[snap.from]!;
+    const b = graph.nodes[snap.to]!;
+    if (a[0] !== b[0] || a[1] !== b[1]) {
+      const h = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      return [h, wrapAngle(h + Math.PI)];
+    }
+  }
+  for (const road of city.roads) {
+    if (!BOT_ROAD_KINDS.has(road.kind) || road.points.length < 2) continue;
+    const a = road.points[0]!;
+    const b = road.points[1]!;
+    const h = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    return [h, wrapAngle(h + Math.PI)];
+  }
+  return [0, Math.PI];
+}
+
+function pickDestinationIndex(
+  graph: RoadGraph,
+  dropoffs: readonly Vec2[],
+  origin: Vec2,
+  minDist: number,
+  maxDist: number,
+): number {
+  if (dropoffs.length === 0) return 0;
+  let bestIdeal = -1;
+  let bestIdealGap = Infinity;
+  let bestReachable = -1;
+  let bestReachableGap = Infinity;
+  for (let i = 0; i < dropoffs.length; i++) {
+    const target = dropoffs[i]!;
+    const route = roadPathDistance(graph, origin, target);
+    const dist = route ?? Math.hypot(target[0] - origin[0], target[1] - origin[1]) * 1.35;
+    if (dist >= minDist && dist <= maxDist) {
+      const mid = (minDist + maxDist) / 2;
+      const diff = Math.abs(dist - mid);
+      if (diff < bestIdealGap) {
+        bestIdealGap = diff;
+        bestIdeal = i;
+      }
+    }
+    if (dist >= Math.min(80, minDist)) {
+      const diff = Math.abs(dist - minDist);
+      if (diff < bestReachableGap) {
+        bestReachableGap = diff;
+        bestReachable = i;
+      }
+    }
+  }
+  if (bestIdeal >= 0) return bestIdeal;
+  if (bestReachable >= 0) return bestReachable;
+  return 0;
+}
+
+export function findRookieStart(
+  city: CityData,
+  world: CollisionWorld,
+  graph: RoadGraph,
+  dropoffs: readonly Vec2[],
+  carRadius: number,
+): { spawn: Vec2; heading: number; customerPos: Vec2; destinationIndex: number } {
+  const candidates: Vec2[] = [
+    ...city.spawnPoints,
+    ...graph.nodes.filter((_, i) => i % Math.max(1, Math.floor(graph.nodes.length / 20)) === 0),
+  ];
+  for (const spawn of candidates) {
+    if (!isDriveableClear(city, world, spawn[0], spawn[1], carRadius)) continue;
+    for (const heading of headingsForSpawn(city, graph, spawn)) {
+      const cos = Math.cos(heading);
+      const sin = Math.sin(heading);
+      let clearAhead = true;
+      for (const step of [6, 14, 22, 30, 36]) {
+        if (
+          !isDriveableClear(city, world, spawn[0] + cos * step, spawn[1] + sin * step, carRadius)
+        ) {
+          clearAhead = false;
+          break;
+        }
+      }
+      if (!clearAhead) continue;
+      const customerPos: Vec2 = [spawn[0] + cos * 36, spawn[1] + sin * 36];
+      const destinationIndex = pickDestinationIndex(graph, dropoffs, customerPos, 150, 310);
+      return { spawn, heading, customerPos, destinationIndex };
+    }
+  }
+  const fallbackSpawn: Vec2 = city.spawnPoints[0] ?? graph.nodes[0] ?? [0, 0];
+  const heading = headingsForSpawn(city, graph, fallbackSpawn)[0] ?? 0;
+  const fallbackCustomer: Vec2 = [
+    fallbackSpawn[0] + Math.cos(heading) * 35,
+    fallbackSpawn[1] + Math.sin(heading) * 35,
+  ];
+  return {
+    spawn: fallbackSpawn,
+    heading,
+    customerPos: isDriveableClear(city, world, fallbackCustomer[0], fallbackCustomer[1], 1)
+      ? fallbackCustomer
+      : fallbackSpawn,
+    destinationIndex: pickDestinationIndex(graph, dropoffs, fallbackSpawn, 140, 320),
+  };
+}
+
+export class SoloSession {
+  readonly car: CarState;
+  readonly spec: CarSpec;
+  readonly mode: SoloMode;
+  readonly dropoffs: Vec2[];
+  readonly bots: SoloBotState[] = [];
+  readonly effects: ActiveEffect[] = [];
+
+  time = 0;
+  timeLeft: number;
+  overtimeLeft = SOLO_OVERTIME_SECONDS;
+  money = 0;
+  fares = 0;
+  readonly coins = 0 as const;
+  item: ItemId | null = null;
+  fare: SoloFare | null = null;
+  goldenFareDone = false;
+  finished = false;
+
+  private usedNitroOnGolden = false;
+  private combo = 1;
+  private driftAccum = 0;
+  private driftTipCooldown = 0;
+  private nextCustomerId = 1;
+  private nextParcelId = 1;
+  private customers: SoloCustomer[] = [];
+  private parcels: SoloParcel[] = [];
+  private parcelRespawnTimer = 0;
+  private parcelIndex = 0;
+  private readonly pickupRadius: number;
+
+  constructor(
+    private readonly city: CityData,
+    private readonly world: CollisionWorld,
+    private readonly graph: RoadGraph,
+    spec: CarSpec,
+    mode: SoloMode,
+    private readonly random: () => number = Math.random,
+  ) {
+    this.spec = spec;
+    this.mode = mode;
+    this.timeLeft = mode === "rookie" ? ROOKIE_SHIFT_SECONDS : SOLO_SHIFT_SECONDS;
+    this.pickupRadius =
+      PICKUP_RADIUS * (spec.perk?.id === "silentSneak" ? CAB_PERKS.silentSneakPickupFactor : 1);
+
+    const rawDropoffs = dropoffPoints(city, world, graph);
+    this.dropoffs = rawDropoffs.map(
+      (point, i) => point ?? city.landmarks[i]?.position ?? ([0, 0] as Vec2),
+    );
+
+    const start = findRookieStart(city, world, graph, this.dropoffs, spec.radius);
+    this.car = createCarState(start.spawn, start.heading, world);
+    this.car.nitro = 1;
+
+    if (mode === "rookie") {
+      this.customers.push({
+        id: this.nextCustomerId++,
+        x: start.customerPos[0],
+        y: start.customerPos[1],
+        destinationIndex: start.destinationIndex,
+        passenger: "regular",
+        golden: true,
+      });
+    }
+    this.fillCustomers();
+    this.spawnInitialParcels(start.spawn, this.dropoffs[start.destinationIndex]);
+    this.spawnBots(start.spawn);
+  }
+
+  get currentPrompt(): SoloPrompt {
+    if (this.mode !== "rookie" || this.goldenFareDone || this.finished) return null;
+    if (!this.fare) return "pickup";
+    const dist = Math.hypot(
+      this.fare.destination[0] - this.car.x,
+      this.fare.destination[1] - this.car.y,
+    );
+    if (dist <= 65) return "dropoff";
+    if (!this.usedNitroOnGolden) return "nitro";
+    return null;
+  }
+
+  customerViews(): CustomerView[] {
+    return this.customers.map((customer) => ({
+      id: customer.id,
+      x: customer.x,
+      y: customer.y,
+      destination: customer.destinationIndex,
+      passenger: customer.passenger,
+      stops: 1,
+    }));
+  }
+
+  parcelViews(): ParcelView[] {
+    return this.parcels.map((parcel) => ({
+      id: parcel.id,
+      x: parcel.x,
+      y: parcel.y,
+      item: parcel.item,
+    }));
+  }
+
+  selfState(): SelfState {
+    return {
+      net: 0,
+      timeLeft: this.timeLeft,
+      money: this.money,
+      wallet: 0,
+      mission: null,
+      fares: this.fares,
+      poaches: 0,
+      onShift: !this.finished,
+      fare: this.fare
+        ? {
+            customerId: this.fare.customerId,
+            destination: this.fare.destinationIndex,
+            timeLeft: this.fare.timeLeft,
+            timeLimit: this.fare.timeLimit,
+            tips: this.fare.tips,
+            passenger: this.fare.passenger,
+            bonus: 0,
+            stopsLeft: 1,
+          }
+        : null,
+      item: this.item,
+      effects: this.effects,
+      streak: this.fares,
+      tier: "plain",
+      rank: 1,
+      ranked: 1,
+      lastInputSeq: 0,
+      nitro: this.car.nitro,
+      boosting: this.car.boosting,
+    };
+  }
+
+  step(input: DriveInput, useItem: boolean, dt: number): SoloEvent[] {
+    if (this.finished) return [];
+    const events: SoloEvent[] = [];
+    this.time += dt;
+
+    if (useItem && this.item !== null) {
+      const activated = this.item;
+      this.item = null;
+      const specItem = ITEMS[activated];
+      if ("seconds" in specItem)
+        addEffect(this.effects, activated as ActiveEffect["kind"], specItem.seconds);
+      events.push({ kind: "itemUsed", item: activated });
+    }
+
+    const activeEffects = tickEffects(this.effects, dt);
+    this.effects.length = 0;
+    this.effects.push(...activeEffects);
+
+    const { spec: effectiveSpec, input: effectiveInput } = applyEffects(
+      this.spec,
+      input,
+      this.effects,
+    );
+    const result = stepCar(this.car, effectiveInput, effectiveSpec, this.world, dt);
+
+    if (this.car.boosting && this.fare?.golden) this.usedNitroOnGolden = true;
+    if (result.driftBoost === 1 || result.driftBoost === 2) {
+      events.push({ kind: "driftBoost", tier: result.driftBoost });
+    }
+    if (result.splashed) {
+      this.car.vx *= 0.45;
+      this.car.vy *= 0.45;
+      if (this.fare) this.fare.timeLeft = Math.max(0, this.fare.timeLeft - SPLASH_PENALTY_SECONDS);
+      events.push({ kind: "splash" });
+    }
+
+    this.stepBots(dt);
+    this.resolveCollisions(effectiveSpec, dt);
+    this.collectParcels(events, dt);
+    this.updateStyleTips(result, dt, events);
+    this.updateFareLifecycle(dt, events);
+    this.updateClock(dt, events);
+
+    return events;
+  }
+
+  private updateStyleTips(
+    result: ReturnType<typeof stepCar>,
+    dt: number,
+    events: SoloEvent[],
+  ): void {
+    this.driftTipCooldown = Math.max(0, this.driftTipCooldown - dt);
+    if (!this.fare) {
+      this.driftAccum = 0;
+      return;
+    }
+    if (result.smashed.length > 0) {
+      const amount = roundCents(TIPS.smash.amount * result.smashed.length * this.combo);
+      this.awardTip("smash", amount, events);
+    }
+    if (result.landed && result.airTime >= TIPS.air.minAirSeconds) {
+      const amount = roundCents(TIPS.air.amount * this.combo);
+      this.awardTip("air", amount, events);
+    }
+    if (this.car.drifting && !this.car.airborne && forwardSpeedOf(this.car) >= 8) {
+      this.driftAccum += dt;
+      if (this.driftAccum >= DRIFT_TIP_SECONDS && this.driftTipCooldown <= 0) {
+        this.driftAccum = 0;
+        this.driftTipCooldown = DRIFT_TIP_COOLDOWN;
+        const amount = roundCents(TIPS.drift.amount * this.combo);
+        this.awardTip("drift", amount, events);
+      }
+    } else {
+      this.driftAccum = 0;
+    }
+  }
+
+  private awardTip(reason: "drift" | "air" | "smash", amount: number, events: SoloEvent[]): void {
+    if (!this.fare) return;
+    this.fare.tips = roundCents(this.fare.tips + amount);
+    this.combo = Math.min(FARE_COMBO.maxMultiplier, roundCents(this.combo + FARE_COMBO.step));
+    events.push({ kind: "tip", reason, amount, combo: this.combo });
+  }
+
+  private updateFareLifecycle(dt: number, events: SoloEvent[]): void {
+    if (!this.fare) {
+      if (speedOf(this.car) <= DRIFT_STOP_SPEED) {
+        const picked = this.customers.find(
+          (customer) =>
+            Math.hypot(customer.x - this.car.x, customer.y - this.car.y) <= this.pickupRadius,
+        );
+        if (picked) {
+          this.customers = this.customers.filter((c) => c.id !== picked.id);
+          const destination =
+            this.dropoffs[picked.destinationIndex] ?? ([picked.x, picked.y] as Vec2);
+          const distance =
+            roadPathDistance(this.graph, [picked.x, picked.y], destination) ??
+            Math.hypot(destination[0] - picked.x, destination[1] - picked.y) * 1.35;
+          const baseTime = distance / ROUTE_CRUISE_SPEED + ROUTE_OVERHEAD_SECONDS;
+          const timeLimit = picked.golden
+            ? Math.max(30, baseTime * 1.5)
+            : Math.max(20, baseTime * PASSENGERS[picked.passenger].timeFactor);
+          const destinationName = this.city.landmarks[picked.destinationIndex]?.name ?? "London";
+          this.fare = {
+            customerId: picked.id,
+            passenger: picked.passenger,
+            destinationIndex: picked.destinationIndex,
+            destinationName,
+            destination,
+            distance,
+            timeLimit,
+            timeLeft: timeLimit,
+            tips: 0,
+            golden: picked.golden,
+          };
+          this.combo = 1;
+          this.fillCustomers();
+          events.push({
+            kind: "pickup",
+            customerId: picked.id,
+            passenger: picked.passenger,
+            destination: destinationName,
+            golden: picked.golden,
+          });
+        }
+      }
+      return;
+    }
+
+    this.fare.timeLeft = Math.max(0, this.fare.timeLeft - dt);
+    if (this.fare.timeLeft <= 0) {
+      const wasGolden = this.fare.golden;
+      this.fare = null;
+      this.combo = 1;
+      if (wasGolden) this.goldenFareDone = true;
+      events.push({ kind: "fareFailed" });
+      return;
+    }
+
+    const dist = Math.hypot(
+      this.fare.destination[0] - this.car.x,
+      this.fare.destination[1] - this.car.y,
+    );
+    if (dist <= DROPOFF_RADIUS && speedOf(this.car) <= DRIFT_STOP_SPEED) {
+      const fare = this.fare;
+      const ratio = fare.timeLimit > 0 ? fare.timeLeft / fare.timeLimit : 0;
+      const rating: FareRating = ratio > 0.5 ? "speedy" : ratio > 0.2 ? "normal" : "slow";
+      const fareMoney = roundCents(
+        baseFare(fare.distance) * PASSENGERS[fare.passenger].fareFactor * (1 + SPEED_BONUS[rating]),
+      );
+      const tips = fare.tips;
+      this.money = roundCents(this.money + fareMoney + tips);
+      this.fares += 1;
+      if (rating === "speedy") this.car.nitro = Math.min(1, this.car.nitro + 0.35);
+      if (fare.golden) this.goldenFareDone = true;
+      this.fare = null;
+      this.combo = 1;
+      events.push({
+        kind: "dropoff",
+        fareMoney,
+        tips,
+        bonus: 0,
+        rating,
+        golden: fare.golden,
+      });
+    }
+  }
+
+  private updateClock(dt: number, events: SoloEvent[]): void {
+    const frozen = hasEffect(this.effects, "freezeClock");
+    if (!frozen && this.timeLeft > 0) {
+      this.timeLeft = Math.max(0, this.timeLeft - dt);
+    }
+    if (this.timeLeft <= 0) {
+      if (this.fare && this.overtimeLeft > 0) {
+        this.overtimeLeft = Math.max(0, this.overtimeLeft - dt);
+      }
+      if (!this.fare || this.overtimeLeft <= 0) {
+        this.finished = true;
+        events.push({
+          kind: "shiftOver",
+          result: {
+            mode: this.mode,
+            money: this.money,
+            fares: this.fares,
+            grade: gradeForMoney(this.money),
+            goldenFareDone: this.goldenFareDone,
+            coins: 0,
+          },
+        });
+      }
+    }
+  }
+
+  private collectParcels(events: SoloEvent[], dt: number): void {
+    if (this.item === null) {
+      const hit = this.parcels.find(
+        (parcel) =>
+          Math.hypot(parcel.x - this.car.x, parcel.y - this.car.y) <= PARCEL_PICKUP_RADIUS,
+      );
+      if (hit) {
+        this.parcels = this.parcels.filter((p) => p.id !== hit.id);
+        this.item = hit.item;
+        this.parcelRespawnTimer = PARCEL_RESPAWN_SECONDS;
+        events.push({ kind: "parcel", item: hit.item });
+      }
+    }
+    if (this.parcels.length < SOLO_PARCEL_TARGET) {
+      this.parcelRespawnTimer -= dt;
+      if (this.parcelRespawnTimer <= 0) {
+        this.parcelRespawnTimer = PARCEL_RESPAWN_SECONDS;
+        const point = this.randomRoadPoint([this.car.x, this.car.y], 55);
+        if (point) {
+          this.parcels.push({
+            id: this.nextParcelId++,
+            x: point[0],
+            y: point[1],
+            item: SOLO_PARCEL_ITEMS[this.parcelIndex++ % SOLO_PARCEL_ITEMS.length]!,
+          });
+        }
+      }
+    }
+  }
+
+  private spawnInitialParcels(spawn: Vec2, nearDropoff?: Vec2): void {
+    const firstNear = nearDropoff ? this.randomRoadPoint(nearDropoff, 25, 110) : undefined;
+    const spots = [firstNear, this.randomRoadPoint(spawn, 60)].filter((p): p is Vec2 => Boolean(p));
+    for (const point of spots) {
+      if (this.parcels.length >= SOLO_PARCEL_TARGET) break;
+      this.parcels.push({
+        id: this.nextParcelId++,
+        x: point[0],
+        y: point[1],
+        item: SOLO_PARCEL_ITEMS[this.parcelIndex++ % SOLO_PARCEL_ITEMS.length]!,
+      });
+    }
+  }
+
+  private fillCustomers(): void {
+    let attempts = 0;
+    while (this.customers.length < SOLO_CUSTOMER_TARGET && attempts < 40) {
+      attempts += 1;
+      const anchor: Vec2 =
+        this.random() < 0.7 && this.car ? [this.car.x, this.car.y] : ([0, 0] as Vec2);
+      const point = this.randomRoadPoint(anchor, 25, 220);
+      if (!point) continue;
+      if (this.customers.some((c) => Math.hypot(c.x - point[0], c.y - point[1]) < 35)) continue;
+      const passenger =
+        this.mode === "rookie"
+          ? this.customers.length % 2 === 0
+            ? "regular"
+            : "thrill"
+          : SOLO_PASSENGER_POOL[Math.floor(this.random() * SOLO_PASSENGER_POOL.length)]!;
+      const destinationIndex = pickDestinationIndex(this.graph, this.dropoffs, point, 140, 340);
+      this.customers.push({
+        id: this.nextCustomerId++,
+        x: point[0],
+        y: point[1],
+        destinationIndex,
+        passenger,
+        golden: false,
+      });
+    }
+  }
+
+  private spawnBots(playerSpawn: Vec2): void {
+    const pool = [...citySpawnCandidates(this.city, this.graph)].filter(
+      (pt) => Math.hypot(pt[0] - playerSpawn[0], pt[1] - playerSpawn[1]) >= 65,
+    );
+    for (let i = 0; i < SOLO_BOT_COUNT; i++) {
+      const point =
+        pool[i % Math.max(1, pool.length)] ??
+        this.randomRoadPoint(playerSpawn, 65) ??
+        ([playerSpawn[0] + 80 + i * 15, playerSpawn[1]] as Vec2);
+      const car = CAR_IDS[(i + 1) % CAR_IDS.length]!;
+      const seed = i + 11;
+      const heading = headingsForSpawn(this.city, this.graph, point)[0] ?? 0;
+      const state = createCarState(point, heading, this.world);
+      const bot: SoloBotState = {
+        net: -(i + 1),
+        car,
+        name: nameFromSeed(seed),
+        persona: encodePersona(randomPersona(this.random)),
+        state,
+        route: this.pickBotRoute(point),
+        routeIndex: 0,
+        targetSpeed: 14 + (i % 4) * 2,
+        stuckAt: [point[0], point[1]],
+        stuckTimer: 0,
+      };
+      this.bots.push(bot);
+    }
+  }
+
+  private pickBotRoute(from: Vec2): Vec2[] {
+    if (this.dropoffs.length > 0) {
+      const idx = Math.floor(this.random() * this.dropoffs.length);
+      const path = this.graph.path(from, this.dropoffs[idx]!);
+      if (path && path.length >= 2) return path;
+    }
+    if (this.graph.nodes.length >= 2) {
+      const idx = Math.floor(this.random() * this.graph.nodes.length);
+      const path = this.graph.path(from, this.graph.nodes[idx]!);
+      if (path && path.length >= 2) return path;
+    }
+    return [from];
+  }
+
+  private stepBots(dt: number): void {
+    for (const bot of this.bots) {
+      if (bot.route.length === 0 || bot.routeIndex >= bot.route.length) {
+        bot.route = this.pickBotRoute([bot.state.x, bot.state.y]);
+        bot.routeIndex = 0;
+      }
+      const target = bot.route[bot.routeIndex];
+      let input: DriveInput = { ...IDLE_INPUT };
+      if (target) {
+        const dx = target[0] - bot.state.x;
+        const dy = target[1] - bot.state.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= BOT_WAYPOINT_REACH) {
+          bot.routeIndex += 1;
+        }
+        const desiredHeading = Math.atan2(dy, dx);
+        const diff = wrapAngle(desiredHeading - bot.state.heading);
+        const speed = speedOf(bot.state);
+        const limit = Math.abs(diff) > 0.65 ? Math.min(bot.targetSpeed, 10) : bot.targetSpeed;
+        input = {
+          throttle: speed < limit ? 1 : 0,
+          steer: clamp(diff * 2.2, -1, 1),
+          handbrake: false,
+          nitro: false,
+        };
+      }
+      stepCar(bot.state, input, CARS[bot.car], this.world, dt);
+      const moved = Math.hypot(bot.state.x - bot.stuckAt[0], bot.state.y - bot.stuckAt[1]);
+      if (moved < BOT_STUCK_MIN_STEP) {
+        bot.stuckTimer += dt;
+        if (bot.stuckTimer >= BOT_STUCK_SECONDS) {
+          bot.stuckTimer = 0;
+          bot.route = this.pickBotRoute([bot.state.x, bot.state.y]);
+          bot.routeIndex = 0;
+          bot.stuckAt = [bot.state.x, bot.state.y];
+        }
+      } else {
+        bot.stuckTimer = 0;
+        bot.stuckAt = [bot.state.x, bot.state.y];
+      }
+    }
+  }
+
+  private resolveCollisions(effectiveSpec: CarSpec, dt: number): void {
+    for (let i = 0; i < this.bots.length; i++) {
+      const bot = this.bots[i]!;
+      const botSpec = CARS[bot.car];
+      if (carContact(this.car, effectiveSpec, bot.state, botSpec)) {
+        resolveCarPair(this.car, effectiveSpec, bot.state, botSpec, dt);
+      }
+      for (let j = i + 1; j < this.bots.length; j++) {
+        const other = this.bots[j]!;
+        const otherSpec = CARS[other.car];
+        if (carContact(bot.state, botSpec, other.state, otherSpec)) {
+          resolveCarPair(bot.state, botSpec, other.state, otherSpec, dt);
+        }
+      }
+    }
+  }
+
+  private randomRoadPoint(anchor: Vec2, minDist: number, maxDist = Infinity): Vec2 | undefined {
+    const nodes = this.graph.nodes;
+    if (nodes.length === 0) return this.city.spawnPoints[0];
+    for (let i = 0; i < 24; i++) {
+      const point = nodes[Math.floor(this.random() * nodes.length)]!;
+      const d = Math.hypot(point[0] - anchor[0], point[1] - anchor[1]);
+      if (d < minDist || d > maxDist) continue;
+      if (isDriveableClear(this.city, this.world, point[0], point[1], 2)) return point;
+    }
+    return this.city.spawnPoints.find(
+      (pt) => Math.hypot(pt[0] - anchor[0], pt[1] - anchor[1]) >= minDist,
+    );
+  }
+}
+
+function citySpawnCandidates(city: CityData, graph: RoadGraph): Vec2[] {
+  if (city.spawnPoints.length > 0) return [...city.spawnPoints];
+  return graph.nodes.filter((_, i) => i % Math.max(1, Math.floor(graph.nodes.length / 12)) === 0);
+}

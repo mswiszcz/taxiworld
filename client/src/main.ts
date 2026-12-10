@@ -27,12 +27,13 @@ import { audioEngine } from "./audio/audioEngine.ts";
 import type { MusicScene } from "./audio/musicDirector.ts";
 import { music } from "./audio/musicPlayer.ts";
 import { sfxBank } from "./audio/sfx.ts";
-import { bootDestination, portalGuestName } from "./app/portalFlow.ts";
+import { bootDestination, portalGuestName, shouldAutoStartRookieIntro } from "./app/portalFlow.ts";
 import {
   loadLoadout,
   loadName,
   loadPartyCode,
   loadSession,
+  loadSoloIntroDone,
   saveLoadout,
   saveName,
   savePartyCode,
@@ -40,6 +41,7 @@ import {
   type Loadout,
   type Session,
 } from "./app/storage.ts";
+import type { SoloMode } from "./game/soloSession.ts";
 import { cabLook } from "./game/cabLook.ts";
 import { shopBuild } from "./game/garage.ts";
 import { parsedPersona } from "./game/parsedPersona.ts";
@@ -183,6 +185,7 @@ function showLanding(notice?: string): void {
     },
     {
       drive: async (name, loadout, shop) => play(await sessionFor(name), loadout, shop),
+      solo: async (_name, loadout, shop) => startSolo(loadout, shop, "solo"),
       school: async (name, loadout) => openSchool(await sessionFor(name), loadout),
       friends: async (name, loadout) => {
         const session = await sessionFor(name);
@@ -403,6 +406,32 @@ async function renewGuest(
   }
 }
 
+async function startSolo(loadout: Loadout, shop: ShopState | null, mode: SoloMode): Promise<void> {
+  const before = generation;
+  const { SoloRun } = await import("./play/soloRun.ts");
+  if (generation !== before) return;
+  const container = document.createElement("div");
+  container.className = "match";
+  const run = new SoloRun(
+    container,
+    { mode, loadout, kit, shop },
+    {
+      playLive: () => {
+        void sessionFor(cabName())
+          .then((session) => play(session, loadout, shop))
+          .catch((error: unknown) =>
+            showLanding(
+              error instanceof ApiError ? error.message : "Could not connect to Live London.",
+            ),
+          );
+      },
+      home: () => goHome(),
+    },
+  );
+  mount(container, "silent", () => run.dispose());
+  void run.start();
+}
+
 function play(
   session: Session,
   loadout: Loadout,
@@ -550,7 +579,17 @@ function openSchool(session: Session, loadout: Loadout, renewed = false): void {
 
 function show(route: Route): void {
   if (route.kind === "party") void openParty(route.code);
-  else showLanding();
+  else if (
+    shouldAutoStartRookieIntro({
+      route,
+      session: storedSession(),
+      introDone: loadSoloIntroDone(),
+    })
+  ) {
+    void startSolo(loadLoadout(), null, "rookie");
+  } else {
+    showLanding();
+  }
 }
 
 function route(): void {

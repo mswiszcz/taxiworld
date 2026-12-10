@@ -380,6 +380,16 @@
   font-size: clamp(17px, 2.8vh, 22px);
 }
 
+.showroom-entry-badge {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  color: rgba(255, 255, 255, 0.84);
+  font-size: 0.6em;
+  letter-spacing: 0.04em;
+  margin-left: auto;
+  padding: 2px 8px;
+}
+
 .home-card {
   align-self: start;
   background: var(--glass);

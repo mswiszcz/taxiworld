@@ -49,6 +49,7 @@ export type LandingAction = (
 
 export interface LandingCallbacks {
   drive: LandingAction;
+  solo?: LandingAction;
   friends?: LandingAction;
   school?: LandingAction;
   onTestDrive?: (car: CarId, shop: ShopState | null) => void;
@@ -227,7 +228,14 @@ export function renderLandingScreen(
 
   async function start(mode: LandingChoice): Promise<void> {
     alertLine.textContent = "";
-    const driver = account ? undefined : ownAccounts ? name.input.value.trim() : options.name;
+    const driver =
+      mode === "solo"
+        ? undefined
+        : account
+          ? undefined
+          : ownAccounts
+            ? name.input.value.trim()
+            : options.name;
     if (driver !== undefined && ownAccounts) {
       const error = validateGuestName(driver);
       name.error.textContent = error ?? "";
@@ -363,6 +371,7 @@ export function renderLandingScreen(
     body: () => loadout.body,
     picker: pickerView,
     party: Boolean(options.party),
+    solo: Boolean(callbacks.solo),
     friends: Boolean(callbacks.friends),
     school: Boolean(callbacks.school),
     leaderboard: ownAccounts,

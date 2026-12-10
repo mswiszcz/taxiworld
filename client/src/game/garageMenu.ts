@@ -41,7 +41,7 @@ import type { GarageFocus } from "./garageFocus.ts";
 import type { LandingChoice } from "./landingChoice.ts";
 import { nextCab } from "./nextCab.ts";
 
-export const HOME_ENTRIES = ["drive", "garage", "friends", "rewards"] as const;
+export const HOME_ENTRIES = ["drive", "solo", "garage", "friends", "rewards"] as const;
 export type HomeEntry = (typeof HOME_ENTRIES)[number];
 
 export const GARAGE_TABS = ["cabs", "customise", "persona"] as const;
@@ -71,6 +71,7 @@ export interface MenuContext {
   body: CabBody;
   picker: CabPickerView;
   party: boolean;
+  solo?: boolean;
   friends: boolean;
   school: boolean;
   leaderboard?: boolean;
@@ -213,6 +214,7 @@ const KIND_FOCUS: Record<CosmeticKind, GarageFocus> = {
 
 const START_ENTRIES: Partial<Record<HomeEntry, LandingChoice>> = {
   drive: "drive",
+  solo: "solo",
   friends: "friends",
 };
 
@@ -240,8 +242,9 @@ export function homeNotifications(input: {
   };
 }
 
-function homeEntries({ party, friends }: MenuContext): HomeEntry[] {
+function homeEntries({ party, solo, friends }: MenuContext): HomeEntry[] {
   const absent = new Set<HomeEntry>();
+  if (party || solo === false) absent.add("solo");
   if (party || !friends) absent.add("friends");
   return HOME_ENTRIES.filter((entry) => !absent.has(entry));
 }

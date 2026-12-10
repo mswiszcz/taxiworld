@@ -261,6 +261,12 @@ describe("chooseRewardedCta", () => {
       chooseRewardedCta(15, 0, new Set(), EMPTY_PROGRESS, { podiumBoost, testDrive }, true),
     ).toBe("podiumBoost");
   });
+
+  it("always returns none in Solo Practice / Rookie Intro mode", () => {
+    expect(
+      chooseRewardedCta(100, 0, new Set(), EMPTY_PROGRESS, { podiumBoost, testDrive }, false, true),
+    ).toBe("none");
+  });
 });
 
 describe("resultsView", () => {
@@ -312,6 +318,44 @@ describe("resultsView", () => {
     await Promise.resolve();
     const goalText = dom.all.find((node) => node.className.includes("results-goal"))?.textContent;
     expect(goalText).toContain(`Ready to buy: ${CARS.float.name}!`);
+    view.dispose();
+  });
+
+  it.each([
+    ["rookie", "Ready for London!"],
+    ["solo", "Solo shift complete!"],
+  ] as const)("renders 0 Cab Coins and no rewarded CTAs in %s results", (mode, title) => {
+    dom = setupMockDom();
+    const joinLive = dom.make("button");
+    joinLive.setAttribute("class", "btn btn-primary");
+    joinLive.textContent = "Join Live London";
+    const back = dom.make("button");
+    back.setAttribute("class", "btn");
+    back.textContent = "Back to garage";
+
+    const view = resultsView(
+      makeResults({ payout: 0, walletEarned: 0, solo: { mode } }),
+      [joinLive as unknown as HTMLElement, back as unknown as HTMLElement],
+      { tick: () => {}, slam: () => {} },
+      {
+        podiumBoost: async () => ({ kind: "unavailable" }),
+        testDrive: { car: "float", name: "Dawn Float", run: async () => "started" },
+      },
+    );
+
+    expect(dom.all.find((node) => node.className.includes("results-title"))?.textContent).toBe(
+      title,
+    );
+    expect(dom.all.find((node) => node.className.includes("results-wallet"))?.textContent).toBe(
+      "Practice mode · 0 Cab Coins",
+    );
+    expect(dom.all.find((node) => node.className.includes("results-goal"))?.hidden).toBe(true);
+    expect(
+      dom.all.find((node) => node.className.includes("results-solo-pitch"))?.textContent,
+    ).toBeTruthy();
+    expect(
+      dom.all.filter((node) => node.tag === "button" && node.classList.contains("btn-reward")),
+    ).toHaveLength(0);
     view.dispose();
   });
 });

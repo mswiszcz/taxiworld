@@ -45,6 +45,12 @@ export const SCHOOL_MENU: MenuContext = {
   exit: "Leave lesson",
 };
 
+export const SOLO_MENU: MenuContext = {
+  features: ["items", "gps", "guideArrow", "minimap"],
+  note: "Practice mode · 0 Cab Coins.",
+  exit: "Back to garage",
+};
+
 const KEYBOARD_CONTROLS: readonly ControlRow[] = [
   { action: "Drive", keys: "W A S D / arrows · RT/LT + stick" },
   { action: "Handbrake", keys: "Space · B" },

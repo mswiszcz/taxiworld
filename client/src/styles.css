@@ -2083,6 +2083,27 @@ h3 {
   transform: translateX(-50%) skewX(var(--slant));
 }
 
+.solo-cue {
+  --stroke: 0.14em;
+  background: linear-gradient(180deg, rgba(40, 28, 96, 0.94), rgba(16, 10, 44, 0.94));
+  border: 3px solid var(--taxi);
+  border-radius: 14px;
+  box-shadow: 0 5px 0 var(--outline);
+  color: var(--taxi);
+  font-size: clamp(16px, 2.5vw, 24px);
+  left: 50%;
+  letter-spacing: 0.03em;
+  padding: 8px 20px;
+  pointer-events: none;
+  position: fixed;
+  text-align: center;
+  text-shadow: 0 3px 0 var(--outline);
+  top: max(76px, 14vh);
+  transform: translateX(-50%) skewX(var(--slant));
+  white-space: nowrap;
+  z-index: 25;
+}
+
 .hud-bursts {
   height: 0;
   left: 0;
@@ -2753,6 +2774,14 @@ dialog:not([open]) {
   --stroke: 0.18em;
   color: var(--go);
   font: 400 24px var(--display);
+}
+
+.results-solo-pitch {
+  --stroke: 0.18em;
+  color: #ffe58a;
+  font: 400 17px var(--display);
+  margin: 0;
+  text-align: center;
 }
 
 .is-staged .results-wallet {

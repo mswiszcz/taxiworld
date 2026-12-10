@@ -48,6 +48,7 @@ export interface ResultsCard {
   firstShiftBonus?: number;
   coinBoostBonus?: number;
   testDrive?: boolean;
+  solo?: { mode: "rookie" | "solo" };
   guest: boolean;
   passport: ShiftPassport | undefined;
   shop: { balance: number; owned: ReadonlySet<string>; progress?: OwnerProgress };
@@ -192,7 +193,9 @@ export function chooseRewardedCta(
   progress: OwnerProgress | undefined,
   extras: ResultsExtras,
   wasTestDrive = false,
+  isSolo = false,
 ): RewardedCtaKind {
+  if (isSolo) return "none";
   const coinOffer = extras.podiumBoost ? "podiumBoost" : extras.doubleCoins ? "doubleCoins" : null;
   const next = nextCab(balance, owned, progress);
   const unlocksCab = Boolean(next && next.short > 0 && next.short <= payoutTotal);
@@ -246,6 +249,7 @@ export function resultsView(
     ),
     el("span", { class: "results-grade-label ink" }, "Licence"),
   );
+  const solo = results.solo;
   const bonusExtras = {
     firstShiftBonus: results.firstShiftBonus,
     coinBoostBonus: results.coinBoostBonus,
@@ -254,7 +258,9 @@ export function resultsView(
   const wallet = el(
     "div",
     { class: "results-wallet", "aria-hidden": "true" },
-    ...walletLines(payout, results.repEarned),
+    ...(solo
+      ? [el("span", { class: "results-wallet-line ink" }, "Practice mode · 0 Cab Coins")]
+      : walletLines(payout, results.repEarned)),
   );
   const callout = resultsCallout(results);
   const calloutBox = el(
@@ -264,6 +270,10 @@ export function resultsView(
   );
   const goalBox = el("div", { class: "results-goal", "aria-hidden": "true" });
   const renderGoal = (balance: number) => {
+    if (solo) {
+      goalBox.hidden = true;
+      return goalBox.replaceChildren();
+    }
     const goal = closestGoal(results, balance);
     goalBox.hidden = !goal;
     goalBox.classList.toggle("is-ready", Boolean(goal?.ready));
@@ -289,9 +299,11 @@ export function resultsView(
 
   const keepPrompt = guestKeepPrompt(platform);
   const loginHint = guestLoginHint(platform);
-  const footnoteText = results.guest
-    ? [keepPrompt, loginHint].filter(Boolean).join(" · ")
-    : "Saved to your London leaderboard.";
+  const footnoteText = solo
+    ? "Practice mode does not award Cab Coins or leaderboard score."
+    : results.guest
+      ? [keepPrompt, loginHint].filter(Boolean).join(" · ")
+      : "Saved to your London leaderboard.";
   const notice = el("p", { class: "results-notice ink", role: "status" });
 
   let disposed = false;
@@ -313,6 +325,7 @@ export function resultsView(
     results.shop.progress,
     extras,
     Boolean(results.testDrive),
+    Boolean(solo),
   );
   const applyDoubleCoins = (walletBalance: number) => {
     const doubled = shiftPayoutLines(results.walletEarned, results.payout, {
@@ -399,15 +412,33 @@ export function resultsView(
       el(
         "div",
         { class: "results-head" },
-        el("p", { class: "results-kicker ink", "aria-hidden": "true" }, "Meter off"),
+        el(
+          "p",
+          { class: "results-kicker ink", "aria-hidden": "true" },
+          solo ? (solo.mode === "rookie" ? "Rookie run" : "Solo practice") : "Meter off",
+        ),
         el(
           "h2",
           { id: "results-title", class: "results-title ink" },
-          results.testDrive ? "Test drive complete!" : "Shift complete!",
+          solo
+            ? solo.mode === "rookie"
+              ? "Ready for London!"
+              : "Solo shift complete!"
+            : results.testDrive
+              ? "Test drive complete!"
+              : "Shift complete!",
         ),
       ),
       results.testDrive &&
         el("p", { class: "results-testdrive-note ink" }, "Buy this cab in the Garage!"),
+      solo &&
+        el(
+          "p",
+          { class: "results-solo-pitch ink" },
+          solo.mode === "rookie"
+            ? "Live London waves award Cab Coins, REP & new passengers."
+            : "Play Live London rounds to earn Cab Coins & climb the leaderboard.",
+        ),
       el(
         "div",
         { class: "results-body", "aria-hidden": "true" },

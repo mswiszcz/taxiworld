@@ -18,6 +18,7 @@ import { howToPlay } from "./howToPlay.ts";
 export interface PauseMenu {
   resume: () => void;
   exit: () => void;
+  extraButtons?: HTMLElement[];
   settings: () => MenuSettings;
   setView: (view: CameraView) => void;
   setGps?: (on: boolean) => void;
@@ -145,7 +146,7 @@ export class ModalLayer {
         el("p", { class: "muted" }, this.context.note),
         el("div", { class: "tabs menu-tabs", role: "tablist", "aria-label": "Menu" }, ...tabs),
         ...panels,
-        el("div", { class: "menu-actions" }, resume, exit),
+        el("div", { class: "menu-actions" }, resume, ...(menu.extraButtons ?? []), exit),
         el("p", { class: "credits" }, this.attribution),
       ),
       resume,
