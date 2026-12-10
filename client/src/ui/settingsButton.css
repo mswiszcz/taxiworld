@@ -1,0 +1,75 @@
+:root {
+  --settings-slot: 56px;
+}
+
+.settings-toggle {
+  align-items: center;
+  background: var(--taxi);
+  border: 3px solid var(--outline);
+  border-radius: 10px;
+  box-shadow: 0 3px 0 rgba(10, 6, 30, 0.85);
+  color: var(--outline);
+  cursor: pointer;
+  display: inline-flex;
+  height: 44px;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0;
+  position: fixed;
+  right: max(12px, env(safe-area-inset-right));
+  top: max(12px, env(safe-area-inset-top));
+  width: 44px;
+  z-index: 20;
+}
+
+.settings-toggle[hidden] {
+  display: none;
+}
+
+.settings-toggle svg {
+  height: 24px;
+  width: 24px;
+}
+
+.settings-toggle:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+
+.settings-dialog {
+  color: var(--ink);
+  max-width: 420px;
+  width: calc(100% - 32px);
+}
+
+.settings-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.settings-dialog::backdrop {
+  backdrop-filter: blur(4px);
+  background: rgba(10, 6, 30, 0.7);
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settings-section-title {
+  color: var(--taxi);
+  font: 400 16px var(--display);
+  letter-spacing: 0.04em;
+  margin: 0;
+  text-transform: uppercase;
+}
+
+.settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 4px;
+}

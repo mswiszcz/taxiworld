@@ -264,7 +264,7 @@
   gap: 8px 14px;
   justify-content: flex-end;
   min-width: 0;
-  padding-right: var(--mute-slot);
+  padding-right: var(--settings-slot);
 }
 
 .showroom-wallet .account {

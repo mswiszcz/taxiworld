@@ -4266,6 +4266,13 @@ html.touch .menu-option span {
     width: 7.5em;
   }
 
+  .menu-choice-audio .menu-choice-legend {
+    float: none;
+    line-height: normal;
+    margin-bottom: 6px;
+    width: auto;
+  }
+
   .modal-card h2 {
     font-size: 26px;
   }

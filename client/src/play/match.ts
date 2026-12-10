@@ -1621,7 +1621,7 @@ export class Match {
           setView: (view) => this.setView(view),
           setGps: (on) => this.setGps(on),
           setGuideArrow: (shown) => this.setGuideArrow(shown),
-          setMuted: (muted) => this.setMuted(muted),
+          audio: audioEngine,
           setTouchLayout: (layout) => this.setTouchLayout(layout),
           tier: this.setup.party
             ? 5
@@ -1642,7 +1642,6 @@ export class Match {
       gps: this.gps(),
       partyGpsOff: this.partyGpsOff(),
       guideArrow: this.arrow.shown,
-      muted: audioEngine.playerMuted,
       touchLayout: this.touchPad.layout,
     };
   }
@@ -1682,11 +1681,6 @@ export class Match {
     this.touchPad.setLayout(layout);
     this.touch?.setLayout(layout);
     this.hud?.flashNotice(`Touch controls: ${layout === "arcade" ? "Arcade" : "Floating stick"}`);
-    this.hud?.modal.syncMenu(this.settings());
-  }
-
-  private setMuted(muted: boolean): void {
-    this.hud?.toast(audioEngine.setPlayerMuted(muted));
     this.hud?.modal.syncMenu(this.settings());
   }
 

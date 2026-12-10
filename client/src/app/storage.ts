@@ -11,11 +11,12 @@ import {
   type PassengerKind,
 } from "@taxiworld/shared";
 import type { TouchLayout } from "../input/touchPad.ts";
+import { normalizeAudioSettings, type AudioSettings } from "../audio/audioSettings.ts";
 
 const SESSION_KEY = "taxiworld.session";
 const LOADOUT_KEY = "taxiworld.loadout";
 const NAME_KEY = "taxiworld.name";
-const MUTED_KEY = "taxiworld.muted";
+const AUDIO_SETTINGS_KEY = "taxiworld.audio";
 const PARTY_KEY = "taxiworld.party";
 const GUIDE_ARROW_KEY = "taxiworld.guideArrow";
 const GPS_KEY = "taxiworld.gps";
@@ -111,13 +112,12 @@ export function savePartyCode(code: string | undefined): void {
   write(PARTY_KEY, code);
 }
 
-export function loadMuted(fallback: boolean): boolean {
-  const value = read(MUTED_KEY);
-  return typeof value === "boolean" ? value : fallback;
+export function loadAudioSettings(mutedByDefault: boolean): AudioSettings {
+  return normalizeAudioSettings(read(AUDIO_SETTINGS_KEY), mutedByDefault);
 }
 
-export function saveMuted(muted: boolean): void {
-  write(MUTED_KEY, muted);
+export function saveAudioSettings(settings: AudioSettings): void {
+  write(AUDIO_SETTINGS_KEY, settings);
 }
 
 export function loadGuideArrow(): boolean {

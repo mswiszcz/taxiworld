@@ -6,7 +6,6 @@ export interface MenuSettings {
   gps?: boolean;
   partyGpsOff?: boolean;
   guideArrow?: boolean;
-  muted: boolean;
   touchLayout?: TouchLayout;
 }
 

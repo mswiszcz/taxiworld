@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultPersona, encodePersona, personaSchema } from "@taxiworld/shared";
 import {
+  loadAudioSettings,
   loadGps,
   loadGuideArrow,
   loadLoadout,
-  loadMuted,
+  saveAudioSettings,
   saveGps,
   saveGuideArrow,
   saveLoadout,
-  saveMuted,
 } from "./storage.ts";
 
 const validPersona = encodePersona(defaultPersona("female"));
@@ -30,20 +30,62 @@ function stubBrokenStorage() {
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe("loadMuted", () => {
-  beforeEach(() => stubStorage());
-
+describe("loadAudioSettings", () => {
   describe("without a saved choice", () => {
-    it("uses the fallback", () => {
-      expect(loadMuted(true)).toBe(true);
-      expect(loadMuted(false)).toBe(false);
+    beforeEach(() => stubStorage());
+
+    it("uses mutedByDefault for master only", () => {
+      expect(loadAudioSettings(true)).toEqual({
+        master: { enabled: false, volume: 1 },
+        music: { enabled: true, volume: 1 },
+        sfx: { enabled: true, volume: 1 },
+      });
+      expect(loadAudioSettings(false)).toEqual({
+        master: { enabled: true, volume: 1 },
+        music: { enabled: true, volume: 1 },
+        sfx: { enabled: true, volume: 1 },
+      });
     });
   });
 
   describe("with a saved choice", () => {
-    it("overrides the fallback", () => {
-      saveMuted(false);
-      expect(loadMuted(true)).toBe(false);
+    beforeEach(() => stubStorage());
+
+    it("round-trips per-channel settings", () => {
+      const custom = {
+        master: { enabled: true, volume: 0.8 },
+        music: { enabled: false, volume: 0.45 },
+        sfx: { enabled: true, volume: 0.6 },
+      };
+      saveAudioSettings(custom);
+      expect(loadAudioSettings(true)).toEqual(custom);
+    });
+  });
+
+  describe("with a garbage value", () => {
+    beforeEach(() => stubStorage(new Map([["taxiworld.audio", "{oops"]])));
+
+    it("falls back to defaults", () => {
+      expect(loadAudioSettings(false)).toEqual({
+        master: { enabled: true, volume: 1 },
+        music: { enabled: true, volume: 1 },
+        sfx: { enabled: true, volume: 1 },
+      });
+    });
+  });
+
+  describe("when storage throws", () => {
+    beforeEach(() => stubBrokenStorage());
+
+    it("returns defaults and saves without throwing", () => {
+      expect(loadAudioSettings(false).master).toEqual({ enabled: true, volume: 1 });
+      expect(() =>
+        saveAudioSettings({
+          master: { enabled: false, volume: 1 },
+          music: { enabled: true, volume: 0.5 },
+          sfx: { enabled: true, volume: 0.5 },
+        }),
+      ).not.toThrow();
     });
   });
 });

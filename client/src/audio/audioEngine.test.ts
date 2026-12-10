@@ -1,14 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { defaultAudioSettings, type AudioSettings } from "./audioSettings.ts";
 
-const storage = vi.hoisted(() => ({ muted: false, saved: [] as boolean[] }));
+const storage = vi.hoisted(() => ({
+  settings: {
+    master: { enabled: true, volume: 1 },
+    music: { enabled: true, volume: 1 },
+    sfx: { enabled: true, volume: 1 },
+  } as AudioSettings,
+  saved: [] as AudioSettings[],
+}));
 const ads = vi.hoisted(() => ({
   listener: undefined as ((playing: boolean) => void) | undefined,
   unsubscribed: 0,
 }));
 
 vi.mock("../app/storage.ts", () => ({
-  loadMuted: () => storage.muted,
-  saveMuted: (muted: boolean) => storage.saved.push(muted),
+  loadAudioSettings: () => structuredClone(storage.settings),
+  saveAudioSettings: (settings: AudioSettings) => storage.saved.push(structuredClone(settings)),
 }));
 
 vi.mock("../platform/index.ts", () => ({
@@ -95,7 +103,7 @@ function context(): FakeContext {
 
 beforeEach(() => {
   FakeContext.created = [];
-  storage.muted = false;
+  storage.settings = defaultAudioSettings(false);
   storage.saved = [];
   ads.listener = undefined;
   ads.unsubscribed = 0;
@@ -138,11 +146,17 @@ describe("AudioEngine.unlock", () => {
     expect(context().resumes).toBe(1);
   });
 
-  it("starts master and music levels", () => {
+  it("starts master, sfx, and music levels from saved settings", () => {
+    storage.settings = {
+      master: { enabled: true, volume: 0.5 },
+      music: { enabled: true, volume: 0.5 },
+      sfx: { enabled: true, volume: 0.5 },
+    };
     const engine = new AudioEngine();
     engine.unlock();
-    expect(engine.buses?.master.gain.value).toBe(0.8);
-    expect(engine.buses?.music.gain.value).toBe(0.55);
+    expect(engine.buses?.master.gain.value).toBeCloseTo(0.8 * 0.25);
+    expect(engine.buses?.sfx.gain.value).toBeCloseTo(0.25);
+    expect(engine.buses?.music.gain.value).toBeCloseTo(0.55 * 0.25);
   });
 
   describe("when AudioContext throws", () => {
@@ -161,9 +175,9 @@ describe("AudioEngine.unlock", () => {
     });
   });
 
-  describe("when the player muted earlier", () => {
+  describe("when master was muted earlier", () => {
     it("builds master at zero", () => {
-      storage.muted = true;
+      storage.settings.master.enabled = false;
       const engine = new AudioEngine();
       engine.unlock();
       expect(engine.buses?.master.gain.value).toBe(0);
@@ -200,48 +214,57 @@ describe("AudioEngine.onReady", () => {
   });
 });
 
-describe("AudioEngine.setPlayerMuted", () => {
-  it("ramps master to zero and back", () => {
+describe("AudioEngine channel settings", () => {
+  it("ramps master, music, and sfx buses on toggle and volume changes", () => {
     const engine = new AudioEngine();
     engine.unlock();
-    engine.setPlayerMuted(true);
-    engine.setPlayerMuted(false);
+    engine.setChannelEnabled("master", false);
+    engine.setChannelVolume("master", 0.5);
+    engine.setChannelVolume("music", 0.5);
+    engine.setChannelEnabled("sfx", false);
+    engine.setChannelEnabled("sfx", true);
+
     expect(param(engine.buses!.master).targets).toEqual([
       [0, 2, 0.05],
-      [0.8, 2, 0.05],
+      [0.8 * 0.25, 2, 0.05],
+    ]);
+    expect(param(engine.buses!.music).cancels).toEqual([2]);
+    expect(param(engine.buses!.music).targets).toEqual([[0.55 * 0.25, 2, 0.05]]);
+    expect(param(engine.buses!.sfx).targets).toEqual([
+      [0, 2, 0.05],
+      [1, 2, 0.05],
     ]);
   });
 
-  it("persists the choice", () => {
+  it("persists changes and notifies listeners until unsubscribed", () => {
     const engine = new AudioEngine();
-    engine.setPlayerMuted(true);
-    expect(storage.saved).toEqual([true]);
-    expect(engine.playerMuted).toBe(true);
-  });
-
-  it("notifies mute listeners", () => {
-    const engine = new AudioEngine();
-    const heard: boolean[] = [];
-    const stop = engine.onMuteChange((muted) => heard.push(muted));
-    engine.setPlayerMuted(true);
+    const heard: AudioSettings[] = [];
+    const stop = engine.onSettingsChange((settings) => heard.push(settings));
+    engine.setChannelVolume("music", 0.5);
     stop();
-    engine.setPlayerMuted(false);
-    expect(heard).toEqual([true]);
+    engine.setChannelEnabled("sfx", false);
+
+    expect(storage.saved).toHaveLength(2);
+    expect(engine.audioSettings.music).toEqual({ enabled: true, volume: 0.5 });
+    expect(engine.audioSettings.sfx).toEqual({ enabled: false, volume: 1 });
+    expect(heard).toEqual([
+      {
+        master: { enabled: true, volume: 1 },
+        music: { enabled: true, volume: 0.5 },
+        sfx: { enabled: true, volume: 1 },
+      },
+    ]);
   });
 
-  it("returns the notice", () => {
+  it("applies changes made before unlock without creating an AudioContext early", () => {
     const engine = new AudioEngine();
-    expect(engine.setPlayerMuted(true)).toBe("Sound off");
-    expect(engine.setPlayerMuted(false)).toBe("Sound on");
-  });
+    engine.setChannelEnabled("master", false);
+    engine.setChannelVolume("music", 0.5);
+    expect(FakeContext.created).toHaveLength(0);
 
-  describe("without buses", () => {
-    it("builds master at the new level", () => {
-      const engine = new AudioEngine();
-      engine.setPlayerMuted(true);
-      engine.unlock();
-      expect(engine.buses?.master.gain.value).toBe(0);
-    });
+    engine.unlock();
+    expect(engine.buses?.master.gain.value).toBe(0);
+    expect(engine.buses?.music.gain.value).toBeCloseTo(0.55 * 0.25);
   });
 });
 
@@ -272,14 +295,14 @@ describe("AudioEngine.install", () => {
     expect(context().resumes).toBe(1);
   });
 
-  it("mutes master while an ad plays", () => {
+  it("mutes master while an ad plays without altering player settings", () => {
     const engine = new AudioEngine();
     engine.install(fakeWindow());
     engine.unlock();
     ads.listener?.(true);
     ads.listener?.(false);
     expect(param(engine.buses!.master).targets.map(([value]) => value)).toEqual([0, 0.8]);
-    expect(engine.playerMuted).toBe(false);
+    expect(engine.audioSettings.master.enabled).toBe(true);
   });
 
   it("suspends hidden and resumes visible", () => {
@@ -325,15 +348,29 @@ describe("AudioEngine.install", () => {
 });
 
 describe("AudioEngine.duckMusic", () => {
-  it("dips music then restores it", () => {
+  it("dips music proportional to player music setting then restores it", () => {
     const engine = new AudioEngine();
     engine.unlock();
+    engine.setChannelVolume("music", 0.5);
+    const expectedBase = 0.55 * 0.25;
+
     engine.duckMusic(1.5);
     const music = param(engine.buses!.music);
-    expect(music.cancels).toEqual([2]);
-    expect(music.targets[0]![0]).toBeCloseTo(0.55 * 0.58);
-    expect(music.targets[0]!.slice(1)).toEqual([2, 0.03]);
-    expect(music.targets[1]).toEqual([0.55, 3.5, 0.25]);
+    expect(music.cancels).toEqual([2, 2]);
+    expect(music.targets[1]![0]).toBeCloseTo(expectedBase * 0.58);
+    expect(music.targets[1]!.slice(1)).toEqual([2, 0.03]);
+    expect(music.targets[2]![0]).toBeCloseTo(expectedBase);
+    expect(music.targets[2]!.slice(1)).toEqual([3.5, 0.25]);
+  });
+
+  it("stays at zero when music is disabled", () => {
+    const engine = new AudioEngine();
+    engine.unlock();
+    engine.setChannelEnabled("music", false);
+    engine.duckMusic(1.5);
+    const music = param(engine.buses!.music);
+    expect(music.targets[1]![0]).toBe(0);
+    expect(music.targets[2]![0]).toBe(0);
   });
 
   describe("without buses", () => {

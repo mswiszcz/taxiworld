@@ -647,7 +647,7 @@ export class SoloRun {
           setView: (view) => this.setView(view),
           setGps: (on) => this.setGps(on),
           setGuideArrow: (shown) => this.setGuideArrow(shown),
-          setMuted: (muted) => this.setMuted(muted),
+          audio: audioEngine,
           setTouchLayout: (layout) => this.setTouchLayout(layout),
         });
       }
@@ -663,7 +663,6 @@ export class SoloRun {
       view: this.ready?.scene.camera.view ?? loadView(),
       gps: this.personalGps,
       guideArrow: this.arrow.shown,
-      muted: audioEngine.playerMuted,
       touchLayout: this.touchPad.layout,
     };
   }
@@ -698,11 +697,6 @@ export class SoloRun {
     this.ready?.hud.flashNotice(
       `Touch controls: ${layout === "arcade" ? "Arcade" : "Floating stick"}`,
     );
-    this.ready?.hud.modal.syncMenu(this.settings());
-  }
-
-  private setMuted(muted: boolean): void {
-    this.ready?.hud.toast(audioEngine.setPlayerMuted(muted));
     this.ready?.hud.modal.syncMenu(this.settings());
   }
 

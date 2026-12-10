@@ -1,4 +1,5 @@
 import type { GarageTier } from "@taxiworld/shared";
+import type { AudioSettingsControl } from "../audio/audioEngine.ts";
 import { CAMERA_VIEWS, VIEW_LABELS, type CameraView } from "../game/cameraView.ts";
 import {
   arrowHold,
@@ -12,6 +13,7 @@ import {
 import { MENU_TAB_LABELS, MENU_TABS, tabForKey, type MenuTab } from "../game/menuTabs.ts";
 import type { TouchLayout } from "../input/touchPad.ts";
 import { isTouchMode } from "../input/touchMode.ts";
+import { createAudioSettings } from "./audioSettings.ts";
 import { el } from "./dom.ts";
 import { howToPlay } from "./howToPlay.ts";
 
@@ -23,7 +25,7 @@ export interface PauseMenu {
   setView: (view: CameraView) => void;
   setGps?: (on: boolean) => void;
   setGuideArrow?: (shown: boolean) => void;
-  setMuted: (muted: boolean) => void;
+  audio: AudioSettingsControl;
   setTouchLayout?: (layout: TouchLayout) => void;
   tier?: GarageTier;
 }
@@ -150,7 +152,10 @@ export class ModalLayer {
         el("p", { class: "credits" }, this.attribution),
       ),
       resume,
-      () => resized?.disconnect(),
+      () => {
+        resized?.disconnect();
+        settings.dispose();
+      },
     );
     this.syncSettings = settings.sync;
   }
@@ -255,7 +260,7 @@ function choiceGroup<T extends string>(
 function settingChoice(
   setting: MenuSetting,
   menu: PauseMenu,
-): { group: HTMLElement; sync: (settings: MenuSettings) => void } {
+): { group: HTMLElement; sync: (settings: MenuSettings) => void; dispose?: () => void } {
   const onOff = (on: boolean) => (on ? "on" : "off");
   switch (setting) {
     case "view": {
@@ -305,10 +310,14 @@ function settingChoice(
       };
     }
     case "sound": {
-      const sound = choiceGroup("menu-sound", "Sound", ON_OFF, (value) =>
-        menu.setMuted(value === "off"),
+      const audio = createAudioSettings(menu.audio);
+      const group = el(
+        "fieldset",
+        { class: "menu-choice menu-choice-audio" },
+        el("legend", { class: "menu-choice-legend" }, "Audio"),
+        audio.element,
       );
-      return { group: sound.group, sync: (settings) => sound.check(onOff(!settings.muted)) };
+      return { group, sync: () => {}, dispose: () => audio.dispose() };
     }
   }
 }
@@ -316,7 +325,7 @@ function settingChoice(
 function settingsForm(
   menu: PauseMenu,
   offered: readonly MenuSetting[],
-): { form: HTMLElement; sync: (settings: MenuSettings) => void } {
+): { form: HTMLElement; sync: (settings: MenuSettings) => void; dispose: () => void } {
   const choices = offered.map((setting) => settingChoice(setting, menu));
   const sync = (settings: MenuSettings) => {
     for (const choice of choices) choice.sync(settings);
@@ -325,5 +334,8 @@ function settingsForm(
   return {
     form: el("div", { class: "menu-settings" }, ...choices.map((choice) => choice.group)),
     sync,
+    dispose() {
+      for (const choice of choices) choice.dispose?.();
+    },
   };
 }

@@ -491,7 +491,7 @@ export class SchoolRun {
           exit: () => this.callbacks.back(),
           settings: () => this.settings(),
           setView: (view) => this.setView(view),
-          setMuted: (muted) => this.setMuted(muted),
+          audio: audioEngine,
           setTouchLayout: (layout) => this.setTouchLayout(layout),
         });
     }
@@ -500,7 +500,6 @@ export class SchoolRun {
   private settings(): MenuSettings {
     return {
       view: this.ready?.scene.camera.view ?? loadView(),
-      muted: audioEngine.playerMuted,
       touchLayout: this.touchPad.layout,
     };
   }
@@ -516,11 +515,6 @@ export class SchoolRun {
     saveTouchLayout(layout);
     this.touchPad.setLayout(layout);
     this.ready?.touch.setLayout(layout);
-    this.hud?.modal.syncMenu(this.settings());
-  }
-
-  private setMuted(muted: boolean): void {
-    audioEngine.setPlayerMuted(muted);
     this.hud?.modal.syncMenu(this.settings());
   }
 

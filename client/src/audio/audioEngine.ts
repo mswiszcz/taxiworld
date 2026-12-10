@@ -1,7 +1,14 @@
-import { loadMuted, saveMuted } from "../app/storage.ts";
+import { loadAudioSettings, saveAudioSettings } from "../app/storage.ts";
 import { platform, type Unsubscribe } from "../platform/index.ts";
+import {
+  channelGain,
+  effectiveMasterGain,
+  setChannelEnabled as updateChannelEnabled,
+  setChannelVolume as updateChannelVolume,
+  type AudioChannel,
+  type AudioSettings,
+} from "./audioSettings.ts";
 import { dbToGain, mixStore, type MixStore } from "./mix.ts";
-import { effectiveMute, muteNotice, type MuteSources } from "./mute.ts";
 
 const MASTER = 0.8;
 const MUSIC = 0.55;
@@ -15,15 +22,23 @@ export interface AudioBuses {
   music: GainNode;
 }
 
+export interface AudioSettingsControl {
+  readonly audioSettings: AudioSettings;
+  setChannelEnabled(channel: AudioChannel, enabled: boolean): void;
+  setChannelVolume(channel: AudioChannel, volume: number): void;
+  onSettingsChange(listener: (settings: AudioSettings) => void): Unsubscribe;
+}
+
 type ReadyListener = (buses: AudioBuses) => void;
 
 const GESTURES = ["keydown", "pointerdown", "touchend"] as const;
 
-export class AudioEngine {
+export class AudioEngine implements AudioSettingsControl {
   private built: AudioBuses | undefined;
-  private readonly mute: MuteSources = { player: loadMuted(import.meta.env.DEV), ad: false };
+  private settings: AudioSettings = loadAudioSettings(import.meta.env.DEV);
+  private adMuted = false;
   private readonly readyListeners = new Set<ReadyListener>();
-  private readonly muteListeners = new Set<(playerMuted: boolean) => void>();
+  private readonly settingsListeners = new Set<(settings: AudioSettings) => void>();
   private readonly gestureListeners = new Set<() => void>();
 
   constructor(private readonly mix: MixStore = mixStore) {}
@@ -32,8 +47,8 @@ export class AudioEngine {
     return this.built;
   }
 
-  get playerMuted(): boolean {
-    return this.mute.player;
+  get audioSettings(): AudioSettings {
+    return this.settings;
   }
 
   unlock(): void {
@@ -78,8 +93,8 @@ export class AudioEngine {
     for (const type of GESTURES) target.addEventListener(type, onGesture);
     target.document.addEventListener("visibilitychange", onVisibility);
     const unsubscribeAd = platform.onAdPlaying((ad) => {
-      this.mute.ad = ad;
-      this.applyMute();
+      this.adMuted = ad;
+      this.applyMaster();
     });
     return () => {
       for (const type of GESTURES) target.removeEventListener(type, onGesture);
@@ -88,17 +103,23 @@ export class AudioEngine {
     };
   }
 
-  setPlayerMuted(muted: boolean): string {
-    this.mute.player = muted;
-    saveMuted(muted);
-    this.applyMute();
-    for (const listener of this.muteListeners) listener(muted);
-    return muteNotice(this.mute);
+  setChannelEnabled(channel: AudioChannel, enabled: boolean): void {
+    this.settings = updateChannelEnabled(this.settings, channel, enabled);
+    saveAudioSettings(this.settings);
+    this.applyChannel(channel);
+    this.notifySettings();
   }
 
-  onMuteChange(listener: (playerMuted: boolean) => void): Unsubscribe {
-    this.muteListeners.add(listener);
-    return () => this.muteListeners.delete(listener);
+  setChannelVolume(channel: AudioChannel, volume: number): void {
+    this.settings = updateChannelVolume(this.settings, channel, volume);
+    saveAudioSettings(this.settings);
+    this.applyChannel(channel);
+    this.notifySettings();
+  }
+
+  onSettingsChange(listener: (settings: AudioSettings) => void): Unsubscribe {
+    this.settingsListeners.add(listener);
+    return () => this.settingsListeners.delete(listener);
   }
 
   duckMusic(seconds: number): void {
@@ -110,30 +131,64 @@ export class AudioEngine {
     music.gain.setTargetAtTime(this.musicLevel(), now + seconds, 0.25);
   }
 
-  private applyMute(): void {
+  private notifySettings(): void {
+    for (const listener of this.settingsListeners) listener(this.settings);
+  }
+
+  private applyChannel(channel: AudioChannel): void {
+    switch (channel) {
+      case "master":
+        this.applyMaster();
+        return;
+      case "sfx":
+        this.applySfx();
+        return;
+      case "music":
+        this.applyMusic();
+        return;
+    }
+  }
+
+  private applyMaster(): void {
     if (!this.built) return;
     const { context, master } = this.built;
     master.gain.setTargetAtTime(this.masterLevel(), context.currentTime, LEVEL_GLIDE);
   }
 
-  private applyLevels(): void {
+  private applySfx(): void {
     if (!this.built) return;
-    const { context, sfx, music } = this.built;
-    this.applyMute();
+    const { context, sfx } = this.built;
     sfx.gain.setTargetAtTime(this.sfxLevel(), context.currentTime, LEVEL_GLIDE);
-    music.gain.setTargetAtTime(this.musicLevel(), context.currentTime, LEVEL_GLIDE);
+  }
+
+  private applyMusic(): void {
+    if (!this.built) return;
+    const { context, music } = this.built;
+    const now = context.currentTime;
+    music.gain.cancelScheduledValues(now);
+    music.gain.setTargetAtTime(this.musicLevel(), now, LEVEL_GLIDE);
+  }
+
+  private applyLevels(): void {
+    this.applyMaster();
+    this.applySfx();
+    this.applyMusic();
   }
 
   private masterLevel(): number {
-    return effectiveMute(this.mute) ? 0 : MASTER * dbToGain(this.mix.levels.buses.master);
+    return (
+      effectiveMasterGain(this.settings, this.adMuted) *
+      MASTER *
+      dbToGain(this.mix.levels.buses.master)
+    );
   }
 
   private sfxLevel(): number {
-    return dbToGain(this.mix.levels.buses.sfx);
+    return channelGain(this.settings.sfx) * dbToGain(this.mix.levels.buses.sfx);
   }
 
   private musicLevel(): number {
-    return MUSIC * dbToGain(this.mix.levels.buses.music);
+    return channelGain(this.settings.music) * MUSIC * dbToGain(this.mix.levels.buses.music);
   }
 
   private build(context: AudioContext): AudioBuses {

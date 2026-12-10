@@ -1,0 +1,134 @@
+.audio-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.audio-row {
+  align-items: center;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(76px, auto) auto minmax(90px, 1fr) 40px;
+}
+
+.audio-row-label {
+  color: var(--ink);
+  font: 400 14px var(--display);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.audio-toggle {
+  background: #241670;
+  border: 2px solid var(--outline);
+  border-radius: 999px;
+  color: var(--muted);
+  cursor: pointer;
+  font: 400 13px var(--display);
+  letter-spacing: 0.04em;
+  min-height: 36px;
+  min-width: 52px;
+  padding: 4px 12px;
+  text-transform: uppercase;
+}
+
+.audio-toggle[aria-pressed="true"] {
+  background: var(--taxi);
+  color: var(--outline);
+}
+
+.audio-toggle:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.audio-slider {
+  appearance: none;
+  background: linear-gradient(90deg, var(--taxi) var(--fill, 100%), #0d0828 var(--fill, 100%));
+  border: 2px solid var(--outline);
+  border-radius: 999px;
+  cursor: pointer;
+  height: 12px;
+  margin: 0;
+  width: 100%;
+}
+
+.audio-slider::-webkit-slider-thumb {
+  appearance: none;
+  background: var(--taxi);
+  border: 3px solid var(--outline);
+  border-radius: 50%;
+  box-shadow: 0 2px 0 rgba(10, 6, 30, 0.75);
+  height: 22px;
+  width: 22px;
+}
+
+.audio-slider::-moz-range-thumb {
+  background: var(--taxi);
+  border: 3px solid var(--outline);
+  border-radius: 50%;
+  box-shadow: 0 2px 0 rgba(10, 6, 30, 0.75);
+  height: 22px;
+  width: 22px;
+}
+
+.audio-slider:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 4px;
+}
+
+.audio-value {
+  color: var(--muted);
+  font: 700 13px var(--body);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.audio-row[data-muted="true"] .audio-slider,
+.audio-row[data-muted="true"] .audio-value {
+  opacity: 0.5;
+}
+
+.audio-row[data-master-muted="true"] {
+  opacity: 0.55;
+}
+
+html.touch .audio-toggle {
+  min-height: 44px;
+  padding: 6px 14px;
+}
+
+html.touch .audio-slider::-webkit-slider-thumb {
+  height: 26px;
+  width: 26px;
+}
+
+html.touch .audio-slider::-moz-range-thumb {
+  height: 26px;
+  width: 26px;
+}
+
+@media (max-width: 420px) {
+  .audio-row {
+    gap: 6px 10px;
+    grid-template-columns: 1fr auto;
+  }
+
+  .audio-row-label {
+    grid-column: 1;
+  }
+
+  .audio-toggle {
+    grid-column: 2;
+    justify-self: end;
+  }
+
+  .audio-slider {
+    grid-column: 1;
+  }
+
+  .audio-value {
+    grid-column: 2;
+    min-width: 40px;
+  }
+}

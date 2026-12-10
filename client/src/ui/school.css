@@ -29,7 +29,7 @@
   flex-wrap: wrap;
   gap: 8px 20px;
   justify-content: space-between;
-  padding-right: var(--mute-slot);
+  padding-right: var(--settings-slot);
 }
 
 .school-screen .school-head h1 {

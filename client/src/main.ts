@@ -64,7 +64,7 @@ import { personaBadge } from "./render/persona/badge.ts";
 import { createPersonaKit } from "./render/persona/kit.ts";
 import { deviceTraits, selectQuality } from "./render/quality.ts";
 import { el } from "./ui/dom.ts";
-import { createMuteButton } from "./ui/muteButton.ts";
+import { createSettingsButton } from "./ui/settingsButton.ts";
 import { renderLandingScreen } from "./ui/landingScreen.ts";
 import { LoadingScreen } from "./ui/loadingScreen.ts";
 import type { SchoolScreen } from "./ui/schoolScreen.ts";
@@ -77,13 +77,15 @@ let refreshLanding: (() => void) | undefined;
 const personaSession = new PersonaSession();
 const kit = createPersonaKit(selectQuality(deviceTraits()));
 const PARTY_BADGE_PIXELS = 80;
-const muteButton = createMuteButton(audioEngine).element;
+const settingsButton = createSettingsButton(audioEngine);
 
 type ScreenScene = Extract<MusicScene, "menu" | "silent">;
 
 function enterScene(scene: ScreenScene): void {
   music.setScene(scene);
-  muteButton.hidden = scene === "silent";
+  const silent = scene === "silent";
+  settingsButton.element.hidden = silent;
+  if (silent) settingsButton.close();
 }
 
 function mount(element: HTMLElement, scene: ScreenScene, dispose?: () => void): void {
@@ -644,7 +646,7 @@ async function boot(): Promise<void> {
   await initPlatform();
   audioEngine.install(window);
   music.start();
-  document.body.append(muteButton);
+  document.body.append(settingsButton.element, settingsButton.dialog);
   if (import.meta.env.DEV) void import("./dev/devTools.ts").then((dev) => dev.mountDevTools());
   if (platform.id !== "web") setTouchMode(platform.touchDevice);
   else watchTouchMode();
