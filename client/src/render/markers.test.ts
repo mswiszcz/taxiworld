@@ -8,7 +8,6 @@ import {
   type Mesh,
   type MeshBasicMaterial,
   type MeshStandardMaterial,
-  type ShaderMaterial,
   type Vector2,
 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -33,27 +32,35 @@ function placed(mountHeading?: number): Vector3 {
   return arrow.root.position.clone();
 }
 
-function arrowMesh(arrow: GuideArrow): Mesh<BufferGeometry, ShaderMaterial> {
-  return arrow.root.children[0]!.children[0] as Mesh<BufferGeometry, ShaderMaterial>;
+function arrowGroup(arrow: GuideArrow) {
+  return arrow.root.children[0]!.children[0]!;
 }
 
-function xrayMesh(arrow: GuideArrow): Mesh<BufferGeometry, ShaderMaterial> {
-  return arrow.root.children[0]!.children[1] as Mesh<BufferGeometry, ShaderMaterial>;
+function rimMesh(arrow: GuideArrow): Mesh<BufferGeometry, MeshStandardMaterial> {
+  return arrowGroup(arrow).children[0] as Mesh<BufferGeometry, MeshStandardMaterial>;
+}
+
+function arrowMesh(arrow: GuideArrow): Mesh<BufferGeometry, MeshStandardMaterial> {
+  return arrowGroup(arrow).children[1] as Mesh<BufferGeometry, MeshStandardMaterial>;
+}
+
+function xrayMesh(arrow: GuideArrow): Mesh<BufferGeometry, MeshBasicMaterial> {
+  return arrowGroup(arrow).children[2] as Mesh<BufferGeometry, MeshBasicMaterial>;
 }
 
 describe("GuideArrow", () => {
-  it("uses cab yellow with a dark outline and draws above the route ribbon", () => {
+  it("uses cab yellow with a dark rim and GreaterDepth X-ray pass above the route ribbon", () => {
     const arrow = new GuideArrow(true);
-    const mesh = arrowMesh(arrow);
+    const rim = rimMesh(arrow);
+    const body = arrowMesh(arrow);
     const xray = xrayMesh(arrow);
-    const { color, outline } = mesh.material.uniforms;
-    expect(`#${color!.value.getHexString()}`).toBe("#ffc21a");
-    expect(`#${outline!.value.getHexString()}`).toBe("#1b1b1f");
-    expect(mesh.renderOrder).toBeGreaterThan(GROUND_LAYERS.route);
-    expect(mesh.frustumCulled).toBe(false);
-    expect(xray.frustumCulled).toBe(false);
+    expect(`#${body.material.color.getHexString()}`).toBe("#ffc21a");
+    expect(`#${rim.material.color.getHexString()}`).toBe("#1b1b1f");
+    expect(`#${xray.material.color.getHexString()}`).toBe("#ffc21a");
+    expect(body.renderOrder).toBeGreaterThan(GROUND_LAYERS.route);
+    expect(rim.renderOrder).toBeGreaterThan(GROUND_LAYERS.route);
     expect(xray.material.depthFunc).toBe(GreaterDepth);
-    expect(xray.renderOrder).toBeGreaterThan(mesh.renderOrder);
+    expect(xray.renderOrder).toBeGreaterThan(body.renderOrder);
   });
 
   describe("when the player hides it", () => {
@@ -78,7 +85,7 @@ describe("GuideArrow", () => {
       arrow.update(cab.x, cab.y, cab.z, HEADING, 0, 0, chase);
       const at = arrow.root.position;
       expect([at.x, at.z]).toEqual([cab.x, -cab.y]);
-      expect(at.y).toBeCloseTo(cab.z + 0.25, 4);
+      expect(at.y).toBeCloseTo(cab.z + 0.34, 4);
       expect(arrow.root.rotation.y).toBeCloseTo(HEADING, 6);
       expect(arrow.root.scale.x).toBe(1);
       expect(xrayMesh(arrow).visible).toBe(true);
@@ -109,8 +116,8 @@ describe("GuideArrow", () => {
       arrow.update(cab.x, cab.y, cab.z, HEADING, 0, 0, chase, undefined, false, {
         busLift: 1,
       });
-      expect(arrow.root.position.y).toBeCloseTo(cab.z + 0.25, 4);
-      expect(arrowMesh(arrow).material.uniforms.rOffset!.value).toBeCloseTo(2.4, 4);
+      expect(arrow.root.position.y).toBeCloseTo(cab.z + 0.34, 4);
+      expect(arrowGroup(arrow).position.x).toBeCloseTo(3.55 + 2.4, 4);
     });
   });
 
@@ -139,9 +146,9 @@ describe("GuideArrow", () => {
     it("fades the arrow out", () => {
       const arrow = new GuideArrow(true);
       const near = new Vector3(
-        cab.x + Math.cos(HEADING) * 3.5,
+        cab.x + Math.cos(HEADING) * 3.55,
         cab.z + 0.5,
-        -cab.y - Math.sin(HEADING) * 3.5,
+        -cab.y - Math.sin(HEADING) * 3.55,
       );
       arrow.update(cab.x, cab.y, cab.z, HEADING, 0, 0, near);
       expect(arrow.root.visible).toBe(false);
@@ -153,7 +160,7 @@ describe("GuideArrow", () => {
       const arrow = new GuideArrow(true);
       arrow.update(cab.x, cab.y, cab.z, HEADING, 0, 0, chase);
       expect(arrow.root.visible).toBe(true);
-      expect(arrowMesh(arrow).material.uniforms.opacity!.value).toBe(1);
+      expect(arrowMesh(arrow).material.opacity).toBe(1);
     });
   });
 
@@ -161,25 +168,29 @@ describe("GuideArrow", () => {
     it("shows it see-through", () => {
       const arrow = new GuideArrow(true);
       const mid = new Vector3(
-        cab.x + Math.cos(HEADING) * 3.5,
-        cab.z + 3.25,
-        -cab.y - Math.sin(HEADING) * 3.5,
+        cab.x + Math.cos(HEADING) * 3.55,
+        cab.z + 3.34,
+        -cab.y - Math.sin(HEADING) * 3.55,
       );
       arrow.update(cab.x, cab.y, cab.z, HEADING, 0, 0, mid);
-      const opacity = arrowMesh(arrow).material.uniforms.opacity!.value as number;
+      const opacity = arrowMesh(arrow).material.opacity;
       expect(opacity).toBeGreaterThan(0);
       expect(opacity).toBeLessThan(1);
     });
   });
 
   describe("with reduced motion", () => {
-    it("stops the holographic scanline motion", () => {
+    it("keeps a steady scale across time", () => {
       const arrow = new GuideArrow(true);
-      expect(arrowMesh(arrow).material.uniforms.motion!.value).toBe(1);
-      expect(xrayMesh(arrow).material.uniforms.motion!.value).toBe(1);
+      arrow.update(cab.x, cab.y, cab.z, HEADING, 0.3, 0, chase);
+      const movingScale = arrowGroup(arrow).scale.x;
+      expect(movingScale).not.toBeCloseTo(0.55, 4);
+
       arrow.setReducedMotion(true);
-      expect(arrowMesh(arrow).material.uniforms.motion!.value).toBe(0);
-      expect(xrayMesh(arrow).material.uniforms.motion!.value).toBe(0);
+      arrow.update(cab.x, cab.y, cab.z, HEADING, 0.3, 0, chase);
+      expect(arrowGroup(arrow).scale.x).toBeCloseTo(0.55, 6);
+      arrow.update(cab.x, cab.y, cab.z, HEADING, 0.9, 0, chase);
+      expect(arrowGroup(arrow).scale.x).toBeCloseTo(0.55, 6);
     });
   });
 });

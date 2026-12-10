@@ -3,6 +3,8 @@ import {
   CanvasTexture,
   Color,
   DoubleSide,
+  ExtrudeGeometry,
+  FrontSide,
   GreaterDepth,
   Group,
   MathUtils,
@@ -12,8 +14,7 @@ import {
   NearestFilter,
   OctahedronGeometry,
   PerspectiveCamera,
-  PlaneGeometry,
-  ShaderMaterial,
+  Shape,
   SRGBColorSpace,
   Sprite,
   SpriteMaterial,
@@ -52,7 +53,10 @@ import {
   type PickupGlowLayout,
 } from "./markerGeometry.ts";
 
-const COMPASS_LIFT = 0.25;
+const COMPASS_LIFT = 0.34;
+const ORBIT_RADIUS = 3.55;
+const ARROW_SCALE_XZ = 0.55;
+const ARROW_SCALE_Y = 0.42;
 const BUS_RADIUS_OFFSET = 2.4;
 const MOUNT_AHEAD = 6.5;
 const MOUNT_DROP = 0.9;
@@ -61,6 +65,7 @@ const MOUNT_TILT = 0.42;
 const ARROW_CLEAR = 2;
 const ARROW_FULL = 4;
 const TURN_RATE = 9;
+const XRAY_OPACITY = 0.38;
 const PICKUP_RADIUS = 2.4;
 const FROZEN_TIME = 0.37;
 export const DISPLAY_FONT = '"Lilita One", "Arial Black", system-ui, sans-serif';
@@ -193,158 +198,94 @@ export interface GuideArrowOptions {
   groundAt?: (x: number, y: number, fromZ: number) => number;
 }
 
-const GUIDE_VERTEX = /* glsl */ `
-  uniform float rOffset;
-  varying vec2 vLocal;
-  void main() {
-    vec3 pos = position;
-    pos.x += rOffset;
-    vLocal = pos.xz;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
-  }
-`;
-
-const GUIDE_SDF = /* glsl */ `
-  float r = length(vLocal) - rOffset;
-  float rRef = 3.0 + rOffset;
-  float s = abs(atan(vLocal.y, vLocal.x)) * rRef;
-  float halfArc = 1.48;
-  float u = s / halfArc;
-
-  float rOuter = mix(4.35, 3.05, u);
-  float rInner = mix(3.15, 2.55, u);
-  float dLead = (r - rOuter) * 0.75;
-  float dTrail = (rInner - r) * 0.92;
-  float dSide = (u - 1.0) * halfArc;
-  float sdf = max(max(dLead, dTrail), dSide);
-
-  float aa = max(fwidth(sdf), 0.008);
-  float rimWidth = 0.085;
-  float outerMask = 1.0 - smoothstep(-aa, aa, sdf);
-  float innerMask = 1.0 - smoothstep(-rimWidth - aa, -rimWidth + aa, sdf);
-
-  float radialT = clamp((r - rInner) / max(rOuter - rInner, 0.01), 0.0, 1.0);
-  float scanPhase = fract((r - 2.5) * 2.8 - time * 2.6 * motion);
-  float holoBar = smoothstep(0.0, 0.25, scanPhase) * (1.0 - smoothstep(0.55, 0.85, scanPhase));
-`;
-
-const GUIDE_FRAGMENT = /* glsl */ `
-  uniform vec3 color;
-  uniform vec3 outline;
-  uniform float time;
-  uniform float motion;
-  uniform float opacity;
-  uniform float rOffset;
-  varying vec2 vLocal;
-
-  void main() {
-    ${GUIDE_SDF}
-    float tipLift = smoothstep(0.4, 1.0, radialT) * 0.28 + holoBar * 0.14;
-    vec3 core = mix(color, vec3(1.0, 0.98, 0.86), tipLift) * 1.24;
-
-    float halo = exp(-max(sdf, 0.0) * 6.5) * 0.36 * (1.0 - smoothstep(0.28, 0.45, sdf));
-
-    vec3 rgb = mix(mix(color, outline, outerMask), core, innerMask);
-    float alpha = max(outerMask * 0.96, halo) * opacity;
-    if (alpha < 0.01) discard;
-    gl_FragColor = vec4(rgb, alpha);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-  }
-`;
-
-const GUIDE_XRAY_FRAGMENT = /* glsl */ `
-  uniform vec3 color;
-  uniform float time;
-  uniform float motion;
-  uniform float opacity;
-  uniform float rOffset;
-  varying vec2 vLocal;
-
-  void main() {
-    ${GUIDE_SDF}
-    float rim = outerMask * (1.0 - innerMask);
-    float fill = innerMask * (0.24 + holoBar * 0.14);
-    float alpha = max(rim * 0.46, fill) * opacity;
-    if (alpha < 0.01) discard;
-    vec3 rgb = mix(color, vec3(1.0, 0.98, 0.86), rim * 0.55 + holoBar * 0.2) * 1.15;
-    gl_FragColor = vec4(rgb, alpha);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-  }
-`;
-
 export class GuideArrow {
   readonly root = new Group();
   shown: boolean;
   private readonly orbit = new Group();
-  private readonly geometry: PlaneGeometry;
-  private readonly material: ShaderMaterial;
-  private readonly xrayMaterial: ShaderMaterial;
-  private readonly xrayMesh: Mesh<PlaneGeometry, ShaderMaterial>;
+  private readonly arrowGroup = new Group();
+  private readonly body: ExtrudeGeometry;
+  private readonly material = new MeshStandardMaterial({
+    color: "#ffc21a",
+    emissive: "#e39a00",
+    emissiveIntensity: 0.45,
+    roughness: 0.25,
+    metalness: 0.05,
+    transparent: true,
+    fog: false,
+  });
+  private readonly rim = new MeshStandardMaterial({
+    color: "#1b1b1f",
+    roughness: 0.6,
+    transparent: true,
+    fog: false,
+  });
+  private readonly xrayMaterial = new MeshBasicMaterial({
+    color: "#ffc21a",
+    transparent: true,
+    opacity: XRAY_OPACITY,
+    depthTest: true,
+    depthFunc: GreaterDepth,
+    depthWrite: false,
+    side: FrontSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+    fog: false,
+  });
+  private readonly xrayMesh: Mesh<ExtrudeGeometry, MeshBasicMaterial>;
   private readonly chevronCenter = new Vector3();
+  private reducedMotion: boolean;
   private yaw: number | undefined;
 
   constructor(shown = false, reducedMotion = false) {
     this.shown = shown;
-    this.geometry = new PlaneGeometry(3.8, 4.4);
-    this.geometry.rotateX(-Math.PI / 2);
-    this.geometry.translate(3.65, 0, 0);
-    const motion = reducedMotion ? 0 : 1;
-    this.material = new ShaderMaterial({
-      uniforms: {
-        color: { value: new Color("#ffc21a") },
-        outline: { value: new Color("#1b1b1f") },
-        time: { value: 0 },
-        motion: { value: motion },
-        opacity: { value: 1 },
-        rOffset: { value: 0 },
-      },
-      vertexShader: GUIDE_VERTEX,
-      fragmentShader: GUIDE_FRAGMENT,
-      transparent: true,
-      depthWrite: false,
-      side: DoubleSide,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
+    this.reducedMotion = reducedMotion;
+    const outline = new Shape();
+    outline.moveTo(1.6, 0);
+    outline.lineTo(0, 1.15);
+    outline.lineTo(0, 0.48);
+    outline.lineTo(-1.35, 0.48);
+    outline.lineTo(-1.35, -0.48);
+    outline.lineTo(0, -0.48);
+    outline.lineTo(0, -1.15);
+    outline.closePath();
+    this.body = new ExtrudeGeometry(outline, {
+      depth: 0.3,
+      bevelEnabled: true,
+      bevelSize: 0.12,
+      bevelThickness: 0.12,
+      bevelSegments: 2,
     });
-    this.xrayMaterial = new ShaderMaterial({
-      uniforms: {
-        color: { value: new Color("#ffc21a") },
-        time: { value: 0 },
-        motion: { value: motion },
-        opacity: { value: 1 },
-        rOffset: { value: 0 },
-      },
-      vertexShader: GUIDE_VERTEX,
-      fragmentShader: GUIDE_XRAY_FRAGMENT,
-      transparent: true,
-      depthTest: true,
-      depthFunc: GreaterDepth,
-      depthWrite: false,
-      side: DoubleSide,
-    });
-    const mesh = new Mesh(this.geometry, this.material);
-    mesh.frustumCulled = false;
-    mesh.renderOrder = GROUND_LAYERS.route + 1;
-    this.xrayMesh = new Mesh(this.geometry, this.xrayMaterial);
-    this.xrayMesh.frustumCulled = false;
+    this.body.translate(0, 0, -0.15);
+    this.body.rotateX(-Math.PI / 2);
+
+    const back = new Mesh(this.body, this.rim);
+    back.scale.set(1.08, 0.6, 1.1);
+    back.position.set(-0.04, -0.1, 0);
+    back.renderOrder = GROUND_LAYERS.route + 1;
+
+    const arrow = new Mesh(this.body, this.material);
+    arrow.renderOrder = GROUND_LAYERS.route + 1;
+
+    this.xrayMesh = new Mesh(this.body, this.xrayMaterial);
     this.xrayMesh.renderOrder = GROUND_LAYERS.route + 2;
-    this.orbit.add(mesh, this.xrayMesh);
+
+    this.arrowGroup.add(back, arrow, this.xrayMesh);
+    this.arrowGroup.scale.set(ARROW_SCALE_XZ, ARROW_SCALE_Y, ARROW_SCALE_XZ);
+    this.arrowGroup.position.set(ORBIT_RADIUS, 0, 0);
+    this.orbit.add(this.arrowGroup);
     this.root.add(this.orbit);
     this.root.visible = false;
   }
 
   setReducedMotion(reducedMotion: boolean): void {
-    const motion = reducedMotion ? 0 : 1;
-    this.material.uniforms.motion!.value = motion;
-    this.xrayMaterial.uniforms.motion!.value = motion;
+    this.reducedMotion = reducedMotion;
   }
 
   dispose(): void {
-    this.geometry.dispose();
+    this.body.dispose();
     this.material.dispose();
+    this.rim.dispose();
     this.xrayMaterial.dispose();
   }
 
@@ -367,41 +308,41 @@ export class GuideArrow {
     }
     const yaw = (this.yaw =
       this.yaw === undefined ? target : approachAngle(this.yaw, target, TURN_RATE, dt));
+    const pulse = this.reducedMotion ? 1 : 1 + Math.sin(time * 5) * 0.035;
+    this.arrowGroup.scale.set(ARROW_SCALE_XZ * pulse, ARROW_SCALE_Y, ARROW_SCALE_XZ * pulse);
 
     let fadeDistance: number;
     if (mountHeading === undefined) {
       const rOffset = MathUtils.clamp(options?.busLift ?? 0, 0, 1.35) * BUS_RADIUS_OFFSET;
-      this.material.uniforms.rOffset!.value = rOffset;
-      this.xrayMaterial.uniforms.rOffset!.value = rOffset;
+      const orbitRadius = ORBIT_RADIUS + rOffset;
+      this.arrowGroup.position.x = orbitRadius;
       this.xrayMesh.visible = true;
       let baseZ = z + COMPASS_LIFT;
       let pitch = 0;
       const groundAt = options?.groundAt;
       if (groundAt) {
-        const rIn = 2.9 + rOffset;
-        const rOut = 4.2 + rOffset;
+        const rIn = orbitRadius - 0.75;
+        const rOut = orbitRadius + 0.85;
         const cos = Math.cos(yaw);
         const sin = Math.sin(yaw);
         const probeZ = z + 1.5;
         const hIn = Math.max(z, groundAt(x + cos * rIn, y + sin * rIn, probeZ));
         const hOut = Math.max(z, groundAt(x + cos * rOut, y + sin * rOut, probeZ));
         pitch = MathUtils.clamp(Math.atan2(hOut - hIn, rOut - rIn), -0.35, 0.35);
-        baseZ = Math.max(z, (hIn + hOut) * 0.5) + COMPASS_LIFT - Math.sin(pitch) * (3.55 + rOffset);
+        baseZ = Math.max(z, (hIn + hOut) * 0.5) + COMPASS_LIFT - Math.sin(pitch) * orbitRadius;
       }
       toScene(x, y, baseZ, this.root.position);
       this.root.scale.setScalar(1);
       this.root.rotation.set(0, yaw, pitch, "YXZ");
       this.orbit.rotation.set(0, 0, 0);
-      const rMid = 3.5 + rOffset;
       this.chevronCenter.set(
-        this.root.position.x + Math.cos(yaw) * rMid,
-        this.root.position.y + Math.sin(pitch) * rMid,
-        this.root.position.z - Math.sin(yaw) * rMid,
+        this.root.position.x + Math.cos(yaw) * orbitRadius,
+        this.root.position.y + Math.sin(pitch) * orbitRadius,
+        this.root.position.z - Math.sin(yaw) * orbitRadius,
       );
       fadeDistance = viewer.distanceTo(this.chevronCenter);
     } else {
-      this.material.uniforms.rOffset!.value = 0;
-      this.xrayMaterial.uniforms.rOffset!.value = 0;
+      this.arrowGroup.position.x = ORBIT_RADIUS;
       this.xrayMesh.visible = false;
       this.root.position.set(
         viewer.x + Math.cos(mountHeading) * MOUNT_AHEAD,
@@ -415,10 +356,9 @@ export class GuideArrow {
     }
 
     const fade = MathUtils.smoothstep(fadeDistance, ARROW_CLEAR, ARROW_FULL);
-    this.material.uniforms.time!.value = time;
-    this.material.uniforms.opacity!.value = fade;
-    this.xrayMaterial.uniforms.time!.value = time;
-    this.xrayMaterial.uniforms.opacity!.value = fade;
+    this.material.opacity = fade;
+    this.rim.opacity = fade;
+    this.xrayMaterial.opacity = fade * XRAY_OPACITY;
     this.root.visible = fade > 0;
   }
 }
