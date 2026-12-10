@@ -287,6 +287,27 @@ const whenIdle: (task: () => void) => void =
     ? (task) => requestIdleCallback(task)
     : (task) => setTimeout(task, 1);
 
+export function crowdFocusPoint(
+  cab: { x: number; y: number; heading: number },
+  eye: { x: number; z: number } | undefined,
+  lead: number,
+  out = { x: 0, y: 0 },
+): { x: number; y: number } {
+  if (lead <= 0) {
+    out.x = cab.x;
+    out.y = cab.y;
+    return out;
+  }
+  const dx = eye ? cab.x - eye.x : 0;
+  const dy = eye ? cab.y + eye.z : 0;
+  const length = Math.hypot(dx, dy);
+  const ux = length > 1e-3 ? dx / length : Math.cos(cab.heading);
+  const uy = length > 1e-3 ? dy / length : Math.sin(cab.heading);
+  out.x = cab.x + ux * lead;
+  out.y = cab.y + uy * lead;
+  return out;
+}
+
 interface TrafficTrack {
   motion: Mover;
   shove: Shove;
@@ -319,6 +340,9 @@ export class WorldView {
   private readonly crowdLimit: number;
   private readonly crowdNearDistance: number;
   private readonly crowdCastShadow: boolean;
+  private readonly crowdRadius: number;
+  private readonly crowdFocusLead: number;
+  private readonly crowdFocus = { x: 0, y: 0 };
   private readonly figures: Figures;
   private readonly passengers: SeatedPassengers;
   private readonly drivers: RivalDrivers;
@@ -424,6 +448,8 @@ export class WorldView {
     this.crowdLimit = crowdQuality.limit;
     this.crowdNearDistance = crowdQuality.nearDistance;
     this.crowdCastShadow = crowdQuality.castShadow;
+    this.crowdRadius = crowdQuality.radius ?? CROWD_RADIUS;
+    this.crowdFocusLead = crowdQuality.focusLead ?? 0;
     this.root.add(this.particles.points);
     this.shadows = new ContactShadows(this.root, ground);
     this.halos = new LampHalos(this.root, ground);
@@ -475,7 +501,7 @@ export class WorldView {
     });
     this.walkers = new Walkers(
       this.crowd,
-      CROWD_RADIUS,
+      this.crowdRadius,
       Math.round(crowdQuality.limit * STREET_SHARE),
       this.leashRate,
     );
@@ -596,6 +622,9 @@ export class WorldView {
     this.juggernautWheels.keep(this.activeBuses);
     for (const net of this.busTilts.keys()) {
       if (!this.activeBuses.has(net)) this.busTilts.delete(net);
+    }
+    if (frame.own) {
+      crowdFocusPoint(frame.own, frame.eye, this.crowdFocusLead, this.crowdFocus);
     }
     this.drawTraffic(frame);
     this.collectCars(frame);
@@ -1359,7 +1388,12 @@ export class WorldView {
     this.ownerSlots.length = 0;
     const cab = frame.own;
     if (!cab) return;
-    this.walkers.update(cab.x, cab.y, this.cheerHold ? 0 : frame.dt, this.threats);
+    this.walkers.update(
+      this.crowdFocus.x,
+      this.crowdFocus.y,
+      this.cheerHold ? 0 : frame.dt,
+      this.threats,
+    );
     this.reactions.prune(frame.time);
     this.fades.prune(frame.time);
     this.turns.prune(frame.time);
@@ -1395,9 +1429,9 @@ export class WorldView {
       }
     }
     for (const person of this.parks.near(
-      cab.x,
-      cab.y,
-      CROWD_RADIUS,
+      this.crowdFocus.x,
+      this.crowdFocus.y,
+      this.crowdRadius,
       this.crowdLimit - people,
       frame.time,
     )) {
@@ -1581,9 +1615,15 @@ export class WorldView {
     if (frame.own) threats.push(frame.own);
     for (const cab of frame.remotes) threats.push(cab);
     for (const id of frame.traffic.keys()) threats.push(this.trafficThreat(id));
-    if (frame.own)
-      carsNear(frame.own.x, frame.own.y, CROWD_RADIUS + PUSH_RADIUS, threats, this.nearCars);
-    else this.nearCars.length = 0;
+    if (frame.own) {
+      carsNear(
+        this.crowdFocus.x,
+        this.crowdFocus.y,
+        this.crowdRadius + PUSH_RADIUS,
+        threats,
+        this.nearCars,
+      );
+    } else this.nearCars.length = 0;
     if (this.trafficTracks.size > frame.traffic.size) {
       for (const id of this.trafficTracks.keys()) {
         if (!frame.traffic.has(id)) this.trafficTracks.delete(id);

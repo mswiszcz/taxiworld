@@ -39,7 +39,7 @@ import type { ScatterItem } from "./scatter.ts";
 import { ParkCrowd } from "./parkCrowd.ts";
 import type { CrowdQuality } from "./quality.ts";
 import { DrawnGround, RoadSink } from "./roadSink.ts";
-import { WorldView, type CabPose, type WorldViewFrame } from "./worldView.ts";
+import { WorldView, crowdFocusPoint, type CabPose, type WorldViewFrame } from "./worldView.ts";
 
 vi.mock(import("./models/library.ts"), async (original) => ({
   ...(await original()),
@@ -1331,5 +1331,62 @@ describe("WorldView remote car models", () => {
     world.update(frame({ time: 2, remotes: [{ ...cab, net: 2, effects: [] }] }));
     expect(phantomMesh.count).toBe(0);
     expect(phantomMesh.visible).toBe(false);
+  });
+});
+
+describe("WorldView crowd focus", () => {
+  it("shifts crowdFocusPoint along camera look direction and falls back cleanly", () => {
+    const out = crowdFocusPoint({ x: 10, y: 20, heading: Math.PI / 2 }, { x: 0, z: -20 }, 25);
+    expect(out.x).toBeCloseTo(35);
+    expect(out.y).toBeCloseTo(20);
+
+    const noEye = crowdFocusPoint({ x: 10, y: 20, heading: Math.PI / 2 }, undefined, 25);
+    expect(noEye.x).toBeCloseTo(10);
+    expect(noEye.y).toBeCloseTo(45);
+
+    const zeroLead = crowdFocusPoint({ x: 10, y: 20, heading: 0 }, { x: 0, z: 0 }, 0);
+    expect(zeroLead).toEqual({ x: 10, y: 20 });
+  });
+
+  it("prioritizes pedestrians ahead of the cab over those behind the camera", () => {
+    const longStreet: CityData = {
+      ...CITY,
+      roads: [
+        {
+          kind: "major",
+          width: 8,
+          bridge: false,
+          points: [
+            [-90, 0],
+            [90, 0],
+          ],
+        },
+      ],
+      buildings: [],
+      areas: [],
+    };
+    const world = view(longStreet, NO_STREET_PROPS, [], 0, () => false, {
+      limit: 6,
+      nearDistance: 30,
+      castShadow: false,
+      radius: 45,
+      focusLead: 25,
+    });
+    const eye = new Vector3(-15, 6, 0);
+    world.update(frame({ eye, own: { ...cab, x: 0, y: 0, heading: 0 } }));
+
+    const matrix = new Matrix4();
+    const pos = new Vector3();
+    const xs: number[] = [];
+    world.root.traverse((object) => {
+      if (!(object instanceof InstancedMesh) || object.material !== crowdMaterial) return;
+      for (let i = 0; i < object.count; i++) {
+        object.getMatrixAt(i, matrix);
+        pos.setFromMatrixPosition(matrix);
+        xs.push(pos.x);
+      }
+    });
+    expect(xs.length).toBeGreaterThan(0);
+    expect(xs.every((x) => x > 0)).toBe(true);
   });
 });

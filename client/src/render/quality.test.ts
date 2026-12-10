@@ -121,9 +121,27 @@ describe("selectQuality", () => {
     });
 
     it("sets crowd limits per profile", () => {
-      expect(desktop.crowd).toEqual({ limit: 140, nearDistance: 45, castShadow: true });
-      expect(phone.crowd).toEqual({ limit: 75, nearDistance: 30, castShadow: false });
-      expect(low.crowd).toEqual({ limit: 40, nearDistance: 20, castShadow: false });
+      expect(desktop.crowd).toEqual({
+        limit: 180,
+        nearDistance: 45,
+        castShadow: true,
+        radius: 100,
+        focusLead: 25,
+      });
+      expect(phone.crowd).toEqual({
+        limit: 105,
+        nearDistance: 30,
+        castShadow: false,
+        radius: 85,
+        focusLead: 22,
+      });
+      expect(low.crowd).toEqual({
+        limit: 60,
+        nearDistance: 20,
+        castShadow: false,
+        radius: 75,
+        focusLead: 18,
+      });
     });
   });
 

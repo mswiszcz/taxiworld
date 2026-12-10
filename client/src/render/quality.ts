@@ -4,6 +4,8 @@ export interface CrowdQuality {
   limit: number;
   nearDistance: number;
   castShadow: boolean;
+  radius?: number;
+  focusLead?: number;
 }
 
 export interface QualityProfile {
@@ -57,7 +59,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     name: "desktop",
     maxPixelRatio: 1.75,
     minPixelRatio: 1,
-    crowd: { limit: 140, nearDistance: 45, castShadow: true },
+    crowd: { limit: 180, nearDistance: 45, castShadow: true, radius: 100, focusLead: 25 },
     antialias: true,
     shadowMapSize: 2048,
     fogFar: 850,
@@ -80,7 +82,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     name: "phone",
     maxPixelRatio: 1.5,
     minPixelRatio: 0.75,
-    crowd: { limit: 75, nearDistance: 30, castShadow: false },
+    crowd: { limit: 105, nearDistance: 30, castShadow: false, radius: 85, focusLead: 22 },
     antialias: true,
     shadowMapSize: 1024,
     fogFar: 500,
@@ -103,7 +105,7 @@ const PROFILES: Record<QualityProfile["name"], QualityProfile> = {
     name: "low",
     maxPixelRatio: 1,
     minPixelRatio: 0.75,
-    crowd: { limit: 40, nearDistance: 20, castShadow: false },
+    crowd: { limit: 60, nearDistance: 20, castShadow: false, radius: 75, focusLead: 18 },
     antialias: false,
     shadowMapSize: 0,
     fogFar: 370,
