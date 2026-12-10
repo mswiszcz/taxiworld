@@ -16,22 +16,22 @@ Presentation layer that makes a shift feel like an arcade run: the cab body on s
 
 ## Modules
 
-| Module                    | Kind | Role                                                                                                            |
-| ------------------------- | ---- | --------------------------------------------------------------------------------------------------------------- |
-| `render/suspension.ts`    | pure | `Spring` (semi-implicit, sub-stepped) and `BodyDynamics`: pose samples → roll, pitch, heave, squash             |
-| `game/ceremony.ts`        | pure | Countdown plan and frame, swoop path, camera punch envelope                                                     |
-| `game/presentation.ts`    | pure | `countUp`, `fareQuote`, `dropoffBreakdown`, `CalloutQueue`, results reveal schedule                             |
-| `game/speech.ts`          | pure | Speech line pools, `SpeechPicker` (stable per customer, no back-to-back repeats), `hailShown` rhythm            |
-| `audio/gearbox.ts`        | pure | Five-gear engine pitch with hysteresis and throttle load                                                        |
-| `audio/musicDirector.ts`  | pure | Music scene roles, song choice, panic hysteresis and the reactive mix envelope ([[Client#Music]])               |
-| `play/impact.ts`          | pure | Impact strength from speed, the camera jolt vector and the cooldown between impacts ([[#Collisions]])           |
-| `render/cameraMoments.ts` | glue | Intro swoop and punch-in applied **after** `CameraDirector.update` (the chase camera itself is untouched)       |
-| `play/presentation.ts`    | glue | `Presentation`: owns ceremony, callouts, speech bubbles, camera moments and sound cues for `Match`              |
-| `ui/callouts.ts`          | glue | Countdown beats, the drop-off tally and mission callouts, `aria-live` announcer (also used for the pickup line) |
-| `ui/speechBubbles.ts`     | glue | World-anchored DOM bubbles (projected each frame)                                                               |
-| `ui/resultsCard.ts`       | glue | Staged results card                                                                                             |
-| `ui/loadingScreen.ts`     | glue | Logo, London card, progress bar, rotating tips                                                                  |
-| `audio/sound.ts`          | glue | Cue voices (engine, screech, impacts, UI) on the engine's buses, with ducking of the music bus                  |
+| Module                    | Kind | Role                                                                                                                                                                                                                               |
+| ------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `render/suspension.ts`    | pure | `Spring` (semi-implicit, sub-stepped) and `BodyDynamics`: pose samples → roll, pitch, heave, squash                                                                                                                                |
+| `game/ceremony.ts`        | pure | Countdown plan and frame, swoop path, camera punch envelope                                                                                                                                                                        |
+| `game/presentation.ts`    | pure | `countUp`, `fareQuote`, `dropoffBreakdown`, `CalloutQueue`, results reveal schedule                                                                                                                                                |
+| `game/speech.ts`          | pure | Story-driven & punny speech line pools (`SPEECH_LINES`, 150+ lines) plus destination-dependent `LANDMARK_SPEECH` across all 50 London landmarks, `SpeechPicker` (stable per customer, no back-to-back repeats), `hailShown` rhythm |
+| `audio/gearbox.ts`        | pure | Five-gear engine pitch with hysteresis and throttle load                                                                                                                                                                           |
+| `audio/musicDirector.ts`  | pure | Music scene roles, song choice, panic hysteresis and the reactive mix envelope ([[Client#Music]])                                                                                                                                  |
+| `play/impact.ts`          | pure | Impact strength from speed, the camera jolt vector and the cooldown between impacts ([[#Collisions]])                                                                                                                              |
+| `render/cameraMoments.ts` | glue | Intro swoop and punch-in applied **after** `CameraDirector.update` (the chase camera itself is untouched)                                                                                                                          |
+| `play/presentation.ts`    | glue | `Presentation`: owns ceremony, callouts, speech bubbles (forwarding `landmarkId`), camera moments and sound cues for `Match` (`SoloRun` wires `Chatter` directly)                                                                  |
+| `ui/callouts.ts`          | glue | Countdown beats, the drop-off tally and mission callouts, `aria-live` announcer (also used for the pickup line)                                                                                                                    |
+| `ui/speechBubbles.ts`     | glue | World-anchored DOM bubbles (projected each frame)                                                                                                                                                                                  |
+| `ui/resultsCard.ts`       | glue | Staged results card                                                                                                                                                                                                                |
+| `ui/loadingScreen.ts`     | glue | Logo, London card, progress bar, rotating tips                                                                                                                                                                                     |
+| `audio/sound.ts`          | glue | Cue voices (engine, screech, impacts, UI) on the engine's buses, with ducking of the music bus                                                                                                                                     |
 
 ## Cab body dynamics
 

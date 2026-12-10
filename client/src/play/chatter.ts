@@ -7,7 +7,7 @@ import type { MomentPose } from "../render/cameraMoments.ts";
 import { toScene } from "../render/coords.ts";
 import { SpeechBubbles, type BubbleState } from "../ui/speechBubbles.ts";
 
-const RIDER_SECONDS = 1.9;
+const RIDER_SECONDS = 3.2;
 const HAIL_RANGE = 90;
 const BUBBLE_HEIGHT = 1.8 * FIGURE_SCALE;
 
@@ -52,8 +52,14 @@ export class Chatter {
   private readonly projected = new Vector3();
   private rider: RiderLine | undefined;
 
-  say(moment: SpeechMoment, speaker: number, from: number, name?: string): void {
-    const line = this.speech.line(moment, speaker);
+  say(
+    moment: SpeechMoment,
+    speaker: number,
+    from: number,
+    name?: string,
+    landmarkId?: string,
+  ): void {
+    const line = this.speech.line(moment, speaker, landmarkId);
     this.rider = {
       text: name ? `${name}: ${line}` : line,
       from,

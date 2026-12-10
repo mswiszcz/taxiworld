@@ -1139,7 +1139,7 @@ export class Match {
           if (after.gold > before.gold) this.shiftGold += 1;
           this.shiftCoins += event.stampCoins;
         }
-        this.show?.dropoff(this.time, event, stampText);
+        this.show?.dropoff(this.time, event, stampText, landmark?.id);
         this.audio.sound.cheer();
         if (event.rating === "speedy") this.audio.sound.speedyBonus();
         const ratingSub =
@@ -1578,7 +1578,15 @@ export class Match {
       tone: "pickup",
       durationMs: 2200,
     });
-    this.show?.pickup(this.time, event.customerId, from, dest, destName, event.passenger);
+    this.show?.pickup(
+      this.time,
+      event.customerId,
+      from,
+      dest,
+      destName,
+      event.passenger,
+      landmark?.id,
+    );
   }
 
   private drawnRemotes(cabs: Iterable<RemoteCab>, scene: LevelScene): RemoteCab[] {

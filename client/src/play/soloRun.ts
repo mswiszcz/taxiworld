@@ -103,6 +103,7 @@ import { NameTags } from "../ui/nameTags.ts";
 import { TouchControls } from "../ui/touchControls.ts";
 import { Boarding } from "./boarding.ts";
 import { CabFeel } from "./cabFeel.ts";
+import { Chatter, hailTarget } from "./chatter.ts";
 import { GameAudio } from "./gameAudio.ts";
 import { MAX_STEPS_PER_FRAME } from "./lessonSession.ts";
 import { LevelScene, loadLevel, nextPaint, type LoadedLevel } from "./levelScene.ts";
@@ -180,6 +181,7 @@ export class SoloRun {
   private readonly arrow = new GuideArrow(loadGuideArrow());
   private readonly navigator = new Navigator();
   private readonly tags = new NameTags();
+  private readonly chatter = new Chatter();
   private readonly projected = new Vector3();
   private readonly cue = el("div", { class: "solo-cue ink", hidden: true, "aria-live": "polite" });
   private readonly botLooks = new Map<number, CabLook>();
@@ -199,6 +201,7 @@ export class SoloRun {
   private routeRevision = -1;
   private passengerColor: string | undefined;
   private passengerName: string | undefined;
+  private fareLandmarkId: string | undefined;
   private lastInput: DriveInput = IDLE_INPUT;
   private pendingUseItem = false;
   private finished = false;
@@ -360,6 +363,7 @@ export class SoloRun {
     });
     hud.setMapMode(initialMapMode);
     hud.setMaxMph(dialMaxMph(spec.maxSpeed * TOP_SPEED_FACTOR));
+    hud.layer(this.chatter.root);
     const touch = new TouchControls(this.touchPad, { items: true });
     const tint = (this.boostTint = new BoostTint(quality.post === "off"));
     const smash = new StreetSmash({
@@ -491,6 +495,8 @@ export class SoloRun {
     this.ready?.chaosBeacon.dispose();
     this.ready?.pickupRing.dispose();
     this.arrow.dispose();
+    this.chatter.hush();
+    this.fareLandmarkId = undefined;
     this.ready?.minimap.dispose();
     this.ready?.scene.dispose();
   }
@@ -559,6 +565,8 @@ export class SoloRun {
     this.routeRevision = -1;
     this.passengerColor = undefined;
     this.passengerName = undefined;
+    this.fareLandmarkId = undefined;
+    this.chatter.hush();
     this.pendingUseItem = false;
     this.finished = false;
     this.accumulator = 0;
@@ -724,6 +732,7 @@ export class SoloRun {
       case "pickup": {
         this.passengerColor = PASSENGER_HEX[event.passenger];
         this.passengerName = nameFromSeed(event.customerId);
+        this.fareLandmarkId = ready.city.landmarks[session.fare?.destinationIndex ?? 0]?.id;
         const customer: CustomerView = {
           id: event.customerId,
           x: car.x,
@@ -733,6 +742,13 @@ export class SoloRun {
           stops: 1,
         };
         boarding.board(SELF, event.customerId, 1, customer, this.time);
+        this.chatter.say(
+          "board",
+          event.customerId,
+          this.time + 0.3,
+          this.passengerName,
+          this.fareLandmarkId,
+        );
         this.audio.sound.cue("horn");
         this.audio.sound.cue("doorOpen");
         scene.effects.pickupBurst(car.x, car.z, -car.y);
@@ -751,13 +767,21 @@ export class SoloRun {
         this.passengerName = undefined;
         boarding.alight(SELF, this.time, 0);
         scene.worldView.cheer(this.time);
+        const total = event.fareMoney + event.tips;
+        this.chatter.say(
+          "thanks",
+          Math.round(total * 100),
+          this.time + 0.3,
+          undefined,
+          this.fareLandmarkId,
+        );
+        this.fareLandmarkId = undefined;
         this.audio.sound.cue("kaching");
         this.audio.sound.cue("doorClose");
         this.audio.sound.cheer();
         if (event.rating === "speedy") this.audio.sound.speedyBonus();
         scene.effects.dropoffBurst(car.x, car.z, -car.y);
         scene.effects.confetti(car.x, car.z, -car.y, event.rating === "speedy" ? 1 : 0.6);
-        const total = event.fareMoney + event.tips;
         hud.shout({
           main: `+${formatMoney(total)}!`,
           tag: ratingLabel(event.rating),
@@ -772,6 +796,8 @@ export class SoloRun {
       case "fareFailed":
         this.passengerColor = undefined;
         this.passengerName = undefined;
+        this.fareLandmarkId = undefined;
+        this.chatter.hush();
         boarding.alight(SELF, this.time, 0);
         hud.toast("Too slow! Your customer bailed.", "bad");
         hud.resetCombo(true);
@@ -1337,6 +1363,17 @@ export class SoloRun {
     stage.focus(cab.rig.root.position);
     stage.render();
     if (!paused && dt < 0.1) stage.adaptDpr(dt * 1000);
+
+    this.chatter.update(
+      this.time,
+      { camera: stage.camera, width: stage.width, height: stage.height },
+      { ...pose, size: cab.rig },
+      hailTarget(
+        hailing,
+        (customer) => worldView.kerbPoint(customer),
+        (x, y) => this.drawnHeight(x, y),
+      ),
+    );
 
     toScene(pose.x, pose.y, pose.z + BURST_HEIGHT, this.projected);
     this.projected.project(stage.camera);

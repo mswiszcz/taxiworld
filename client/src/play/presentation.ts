@@ -16,7 +16,7 @@ import type { Hud } from "../ui/hud.ts";
 import { Chatter, type ChatterCab, type HailTarget, type Viewport } from "./chatter.ts";
 
 const CALLOUT_FADE = 0.85;
-const BOARD_CHATTER_DELAY = 1.6;
+const BOARD_CHATTER_DELAY = 0.3;
 const COUNTDOWN_KEY = -1;
 
 interface Ceremony {
@@ -81,16 +81,23 @@ export class Presentation {
     to: Vec2,
     destination: string,
     passenger: PassengerKind,
+    landmarkId?: string,
   ): void {
     const quote = fareQuote(from, to, passenger);
     this.callouts.announce(`Pick up! ${formatMoney(quote)} fare to ${destination}`);
-    this.chatter.say("board", customerId, time + BOARD_CHATTER_DELAY, nameFromSeed(customerId));
+    this.chatter.say(
+      "board",
+      customerId,
+      time + BOARD_CHATTER_DELAY,
+      nameFromSeed(customerId),
+      landmarkId,
+    );
     this.moments.punch(time);
     this.sound.cue("horn");
     this.sound.cue("doorOpen");
   }
 
-  dropoff(time: number, result: DropoffResult, stampLine?: string): void {
+  dropoff(time: number, result: DropoffResult, stampLine?: string, landmarkId?: string): void {
     const breakdown = dropoffBreakdown(result);
     const callout = dropoffCallout(breakdown, stampLine);
     this.callouts.push(callout, time);
@@ -98,6 +105,8 @@ export class Presentation {
       "thanks",
       Math.round(result.earned * 100),
       time + callout.seconds * CALLOUT_FADE,
+      undefined,
+      landmarkId,
     );
     this.moments.punch(time);
     this.sound.cue("kaching");

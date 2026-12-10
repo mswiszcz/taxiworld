@@ -1,6 +1,6 @@
 import { PerspectiveCamera } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { hailShown } from "../game/speech.ts";
+import { hailShown, LANDMARK_SPEECH } from "../game/speech.ts";
 import { toScene } from "../render/coords.ts";
 import { FIGURE_SCALE } from "../render/crowd.ts";
 import { Chatter, hailTarget, type ChatterCab, type HailTarget, type Viewport } from "./chatter.ts";
@@ -170,6 +170,19 @@ describe("Chatter rider bubble", () => {
     it("rises with the cab", () => {
       expect(riderAt({ ...CAB, size: BUS_SIZE }).at.y).toBeLessThan(riderAt(CAB).at.y);
     });
+  });
+
+  it("uses destination-dependent lines when landmarkId is provided", () => {
+    const chatter = new Chatter();
+    const view = viewAt();
+    chatter.say("board", 3, 0, "Arthur", "big-ben");
+    chatter.update(0.5, view, CAB, undefined);
+    const root = chatter.root as unknown as FakeElement;
+    const bubble = root.children.find((node) => node.className === RIDER_CLASS);
+    expect(bubble).toBeDefined();
+    const text = bubble!.firstElementChild!.textContent;
+    expect(text.startsWith("Arthur: ")).toBe(true);
+    expect(LANDMARK_SPEECH["big-ben"]).toContain(text.slice("Arthur: ".length));
   });
 });
 

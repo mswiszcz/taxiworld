@@ -818,10 +818,13 @@ h3 {
   color: var(--outline);
   display: block;
   font: italic 400 20px / 1.1 var(--display);
+  max-width: min(340px, 76vw);
   padding: 6px 14px;
   position: relative;
+  text-align: center;
+  text-wrap: balance;
   transform: translate(-30%, -100%);
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .speech-bubble span::after {
@@ -4194,6 +4197,7 @@ html.touch .countdown-beat {
 
 html.touch .speech-bubble span {
   font-size: 15px;
+  max-width: min(260px, 68vw);
 }
 
 html.touch .burst-sub {
