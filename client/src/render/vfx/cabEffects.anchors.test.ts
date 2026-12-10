@@ -34,10 +34,12 @@ const FLAME_MESHES = 2;
 
 const drifting: CabFx = {
   smokeRate: 34,
+  dustRate: 0,
   sparkRate: 0,
   driftTier: 0,
   skidding: true,
   marking: true,
+  markStrength: 0.85,
   ignited: false,
   onset: false,
   landedAfter: 0,
@@ -54,7 +56,13 @@ const trailing: CabFx = {
   marking: false,
   trailReach: 10,
 };
-const quiet: CabFx = { ...drifting, smokeRate: 0, skidding: false, marking: false };
+const quiet: CabFx = {
+  ...drifting,
+  smokeRate: 0,
+  dustRate: 0,
+  skidding: false,
+  marking: false,
+};
 
 const camera = new PerspectiveCamera();
 camera.position.set(0, 20, 20);

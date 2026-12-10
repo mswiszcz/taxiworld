@@ -23,7 +23,7 @@ describe("SkidMarks.clear", () => {
 });
 
 describe("SkidMarks submission", () => {
-  const INDICES_PER_MARK = 6;
+  const INDICES_PER_MARK = 18;
 
   describe("when nothing is laid", () => {
     it("stays out of the draw", () => {
@@ -89,7 +89,38 @@ describe("SkidMarks submission", () => {
       skids.mark(0, 0, 0, 0);
       skids.mark(0, 2, 0, 0);
       const pos = skids.mesh.geometry.getAttribute("position") as BufferAttribute;
-      expect(pos.updateRanges).toEqual([{ start: 0, count: 12 }]);
+      expect(pos.updateRanges).toEqual([{ start: 0, count: 24 }]);
     });
+  });
+});
+
+describe("SkidMarks strength", () => {
+  function laid(strength: number) {
+    const skids = new SkidMarks(4);
+    skids.mark(0, 0, 0, 0, strength);
+    skids.mark(0, 2, 0, 0, strength);
+    const position = skids.mesh.geometry.getAttribute("position").array;
+    const color = skids.mesh.geometry.getAttribute("color").array;
+    const zs = [0, 1, 2, 3].map((v) => position[v * 3 + 2]!);
+    return {
+      width: Math.max(...zs) - Math.min(...zs),
+      coreAlpha: color[1 * 4 + 3]!,
+      edgeAlpha: color[3]!,
+      grey: color[4]!,
+    };
+  }
+
+  it("lays a wider, darker, stronger mark for a hard drift than a launch", () => {
+    const hard = laid(1);
+    const soft = laid(0.3);
+    expect(hard.width).toBeGreaterThan(soft.width);
+    expect(hard.coreAlpha).toBeGreaterThan(soft.coreAlpha);
+    expect(hard.grey).toBeLessThan(soft.grey);
+  });
+
+  it("feathers the edges below the core", () => {
+    const { coreAlpha, edgeAlpha } = laid(1);
+    expect(edgeAlpha).toBeLessThan(coreAlpha);
+    expect(edgeAlpha).toBeGreaterThan(0);
   });
 });

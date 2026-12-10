@@ -375,4 +375,44 @@ describe("CabFxTracker", () => {
       expect(fx.sparkRate).toBeGreaterThan(0);
     });
   });
+
+  describe("when drifting on the ground", () => {
+    it("throws dust that grows with speed and drift tier", () => {
+      const tracker = new CabFxTracker();
+      const slow = tracker.update({ ...cruising, speed: 12, drifting: true }, DT);
+      const fast = tracker.update({ ...cruising, speed: 36, drifting: true }, DT);
+      const charged = tracker.update(
+        { ...cruising, speed: 36, drifting: true, driftCharge: 1.7 },
+        DT,
+      );
+      expect(slow.dustRate).toBeGreaterThan(0);
+      expect(fast.dustRate).toBeGreaterThan(slow.dustRate);
+      expect(charged.dustRate).toBeGreaterThan(fast.dustRate);
+    });
+
+    it("throws no dust while cruising, braking or airborne", () => {
+      const tracker = new CabFxTracker();
+      expect(tracker.update(cruising, DT).dustRate).toBe(0);
+      expect(
+        tracker.update({ ...cruising, speed: 25, forwardSpeed: 25, throttle: -1 }, DT).dustRate,
+      ).toBe(0);
+      expect(
+        tracker.update({ ...cruising, speed: 25, drifting: true, airborne: true }, DT).dustRate,
+      ).toBe(0);
+    });
+
+    it("marks hardest for a charged drift, softer for braking and launching", () => {
+      const tracker = new CabFxTracker();
+      const drift = tracker.update(
+        { ...cruising, speed: 36, drifting: true, driftCharge: 1.7 },
+        DT,
+      );
+      const brake = tracker.update({ ...cruising, speed: 25, forwardSpeed: 25, throttle: -1 }, DT);
+      const launch = tracker.update({ ...cruising, speed: 2, forwardSpeed: 2, throttle: 1 }, DT);
+      expect(drift.markStrength).toBe(1);
+      expect(brake.markStrength).toBeGreaterThan(launch.markStrength);
+      expect(launch.markStrength).toBeGreaterThan(0);
+      expect(tracker.update(cruising, DT).markStrength).toBe(0);
+    });
+  });
 });

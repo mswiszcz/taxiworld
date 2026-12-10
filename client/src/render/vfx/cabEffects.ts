@@ -61,6 +61,9 @@ const PUFF_SIZE = { desktop: 1, phone: 1.05, low: 1 } as const;
 const SMOKE_CLUMP = 5;
 const SMOKE_STEADY_LIFE = 0.86;
 const SMOKE_LIFE_FALLOFF = 1.3;
+const DUST_FLAT = [1.5, 0.45, 1.5] as const;
+const DRIFT_DUST = new Color("#a89a80");
+const DRIFT_DUST_HOT = new Color("#cbb489");
 const ROAD_CHUNK = "#7d8088";
 const CHUNK_MIN = 4;
 const CHUNK_BASE = 6;
@@ -203,6 +206,7 @@ export class CabEffects {
   private watched: Iterable<RemoteSource> = [];
   private watchedGround: (x: number, y: number, z: number) => number = (_x, _y, z) => z;
   private smokeDebt = 0;
+  private dustDebt = 0;
   private sparkDebt = 0;
 
   constructor(
@@ -322,7 +326,7 @@ export class CabEffects {
     const scale = this.bodyScale;
     const burning = fx.boost && this.director.ask(this.flamePool);
     const trailReach = this.trailing(fx.trailReach);
-    const smoking = fx.smokeRate > 0 && this.director.ask(this.smokePool);
+    const smoking = (fx.smokeRate > 0 || fx.dustRate > 0) && this.director.ask(this.smokePool);
     const sparking = fx.sparkRate > 0 && this.director.ask(this.sparkPool);
 
     for (let side = LEFT; side <= RIGHT; side++) {
@@ -333,12 +337,14 @@ export class CabEffects {
         wheel[side]!.y * scale,
         this.wheels[side]!,
       );
-      if (fx.marking) this.skids.mark(side, point.x, point.y, point.z);
+      if (fx.marking) this.skids.mark(side, point.x, point.y, point.z, fx.markStrength);
       else this.skids.lift(side);
     }
 
     const smokeRate = fx.smokeRate * this.smokeScale;
-    const life = Math.min(1, this.smokeCeiling / smokeRate) ** SMOKE_LIFE_FALLOFF;
+    const dustRate = fx.dustRate * this.smokeScale;
+    const load = smokeRate + dustRate / SMOKE_CLUMP;
+    const life = Math.min(1, this.smokeCeiling / load) ** SMOKE_LIFE_FALLOFF;
     this.smokeDebt = smoking ? this.smokeDebt + smokeRate * dt : 0;
     while (this.smokeDebt >= 1) {
       this.smokeDebt -= 1;
@@ -363,6 +369,27 @@ export class CabEffects {
           0.7,
         );
       }
+    }
+
+    this.dustDebt = smoking ? this.dustDebt + dustRate * dt : 0;
+    while (this.dustDebt >= 1) {
+      this.dustDebt -= 1;
+      const side = this.random() < 0.5 ? LEFT : RIGHT;
+      const point = this.wheels[side]!;
+      const out = (side === RIGHT ? 1 : -1) * (1 + this.random() * 2);
+      const back = 1.5 + this.random() * 2.5;
+      this.puff(
+        point.x + (this.random() - 0.5) * 0.4,
+        point.y + 0.06,
+        point.z + (this.random() - 0.5) * 0.4,
+        -cos * back + sin * out,
+        0.3 + this.random() * 0.7,
+        sin * back + cos * out,
+        fx.driftTier === 2 ? DRIFT_DUST_HOT : DRIFT_DUST,
+        0.35 + this.random() * 0.3,
+        0.35 + this.random() * 0.25,
+        DUST_FLAT,
+      );
     }
 
     if (sparking) this.emitSparks(fx.sparkRate, pose, dt, fx.driftTier);
