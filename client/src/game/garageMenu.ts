@@ -39,24 +39,19 @@ import {
 } from "./garage.ts";
 import type { GarageFocus } from "./garageFocus.ts";
 import type { LandingChoice } from "./landingChoice.ts";
+import { nextCab } from "./nextCab.ts";
 
-export const HOME_ENTRIES = [
-  "drive",
-  "friends",
-  "school",
-  "cabs",
-  "customise",
-  "persona",
-  "challenges",
-  "passport",
-  "leaderboard",
-] as const;
+export const HOME_ENTRIES = ["drive", "garage", "friends", "rewards"] as const;
 export type HomeEntry = (typeof HOME_ENTRIES)[number];
+
+export const GARAGE_TABS = ["cabs", "customise", "persona"] as const;
+export type GarageTab = (typeof GARAGE_TABS)[number];
+
+export const REWARD_TABS = ["challenges", "passport", "leaderboard"] as const;
+export type PanelEntry = (typeof REWARD_TABS)[number];
 
 export const CATEGORIES = ["bodyKit", "wheels", "paint", "decals", "extras", "tuning"] as const;
 export type Category = (typeof CATEGORIES)[number];
-
-export type PanelEntry = "challenges" | "passport" | "leaderboard";
 
 export type Chip =
   | { type: "tuning"; slot: TuningSlot }
@@ -88,6 +83,8 @@ export type Level = "home" | "cabs" | "panel" | "rail" | "strip";
 export interface MenuState {
   level: Level;
   entry: HomeEntry;
+  garageTab: Exclude<GarageTab, "persona">;
+  panel: PanelEntry;
   category: Category;
   chip: number;
   tile: number;
@@ -123,7 +120,9 @@ export interface StatBar {
 export interface MenuView {
   home: HomeEntry[];
   entry: HomeEntry;
+  garageTab: Exclude<GarageTab, "persona">;
   panel: PanelEntry | undefined;
+  rewardTabs: PanelEntry[];
   rail: RailEntry[];
   category: Category;
   level: Level;
@@ -140,6 +139,11 @@ export interface MenuView {
   horn: HornVariant | undefined;
 }
 
+export interface HomeNotifications {
+  garage: boolean;
+  rewards: boolean;
+}
+
 export type Intent =
   | "up"
   | "down"
@@ -150,6 +154,9 @@ export type Intent =
   | "act"
   | "back"
   | { pick: "entry"; entry: HomeEntry }
+  | { pick: "garageTab"; tab: GarageTab }
+  | { pick: "panel"; panel: PanelEntry }
+  | { pick: "school" }
   | { pick: "category"; category: Category }
   | { pick: "chip" | "tile"; index: number };
 
@@ -207,15 +214,11 @@ const KIND_FOCUS: Record<CosmeticKind, GarageFocus> = {
 const START_ENTRIES: Partial<Record<HomeEntry, LandingChoice>> = {
   drive: "drive",
   friends: "friends",
-  school: "school",
 };
 
 const SUBLEVELS: Partial<Record<HomeEntry, Level>> = {
-  cabs: "cabs",
-  customise: "rail",
-  challenges: "panel",
-  passport: "panel",
-  leaderboard: "panel",
+  garage: "cabs",
+  rewards: "panel",
 };
 
 export const DONE_CUES: Record<ShopRequest["verb"], Cue> = {
@@ -224,16 +227,29 @@ export const DONE_CUES: Record<ShopRequest["verb"], Cue> = {
   unequip: "slam",
 };
 
-function isPanel(entry: HomeEntry): entry is PanelEntry {
-  return SUBLEVELS[entry] === "panel";
+export function homeNotifications(input: {
+  shop: ShopState;
+  wheelFree: boolean;
+  challengeReady: boolean;
+}): HomeNotifications {
+  const owned = new Set(input.shop.owned);
+  const next = nextCab(input.shop.balance, owned, input.shop.progress);
+  return {
+    garage: next?.short === 0,
+    rewards: input.wheelFree || input.challengeReady,
+  };
 }
 
-function homeEntries({ party, friends, school, leaderboard }: MenuContext): HomeEntry[] {
+function homeEntries({ party, friends }: MenuContext): HomeEntry[] {
   const absent = new Set<HomeEntry>();
   if (party || !friends) absent.add("friends");
-  if (party || !school) absent.add("school");
-  if (party || leaderboard === false) absent.add("leaderboard");
   return HOME_ENTRIES.filter((entry) => !absent.has(entry));
+}
+
+function rewardTabs({ party, leaderboard }: MenuContext): PanelEntry[] {
+  const absent = new Set<PanelEntry>();
+  if (party || leaderboard === false) absent.add("leaderboard");
+  return REWARD_TABS.filter((tab) => !absent.has(tab));
 }
 
 function lockOf({ car, body }: MenuContext, category: Category): string | undefined {
@@ -320,13 +336,33 @@ function equippedTile(tiles: Tile[]): number {
   );
 }
 
-export function enterCategory(context: MenuContext, category: Category = "bodyKit"): MenuState {
+export function enterCategory(
+  context: MenuContext,
+  category: Category = "bodyKit",
+  panel: PanelEntry = "challenges",
+): MenuState {
   const tiles = tilesFor(context, chipsFor(context, category)[0]);
-  return { level: "rail", entry: "customise", category, chip: 0, tile: equippedTile(tiles) };
+  return {
+    level: "rail",
+    entry: "garage",
+    garageTab: "customise",
+    panel,
+    category,
+    chip: 0,
+    tile: equippedTile(tiles),
+  };
 }
 
 export function homeState(entry: HomeEntry = "drive"): MenuState {
-  return { level: "home", entry, category: "bodyKit", chip: 0, tile: 0 };
+  return {
+    level: "home",
+    entry,
+    garageTab: "cabs",
+    panel: "challenges",
+    category: "bodyKit",
+    chip: 0,
+    tile: 0,
+  };
 }
 
 function chipFocus(chip: Chip | undefined): GarageFocus {
@@ -424,8 +460,16 @@ function stripOf(context: MenuContext, state: MenuState) {
 export function menuView(context: MenuContext, state: MenuState): MenuView {
   const home = homeEntries(context);
   const entry = home.includes(state.entry) ? state.entry : home[0]!;
-  const level = state.level === "panel" && !isPanel(entry) ? "home" : state.level;
-  const at = { ...state, entry, level };
+  const tabs = rewardTabs(context);
+  const activePanel = tabs.includes(state.panel) ? state.panel : tabs[0]!;
+  const level = state.level === "panel" && entry !== "rewards" ? "home" : state.level;
+  const garageTab: Exclude<GarageTab, "persona"> =
+    level === "rail" || level === "strip"
+      ? "customise"
+      : level === "cabs"
+        ? "cabs"
+        : state.garageTab;
+  const at = { ...state, entry, garageTab, panel: activePanel, level };
   const lock = level === "rail" || level === "strip" ? lockOf(context, state.category) : undefined;
   const { chips, chip, tiles, tile } = stripOf(context, at);
   const focused = tiles[tile];
@@ -433,7 +477,9 @@ export function menuView(context: MenuContext, state: MenuState): MenuView {
   return {
     home,
     entry,
-    panel: level === "panel" && isPanel(entry) ? entry : undefined,
+    garageTab,
+    panel: level === "panel" ? activePanel : undefined,
+    rewardTabs: tabs,
     rail: CATEGORIES.map((category) => ({
       category,
       locked: Boolean(lockOf(context, category)),
@@ -465,7 +511,7 @@ function moveEntry(view: MenuView, state: MenuState, step: number): MenuState {
 
 function moveCategory(context: MenuContext, state: MenuState, step: number): MenuState {
   const index = wrap(CATEGORIES.indexOf(state.category) + step, CATEGORIES.length);
-  return enterCategory(context, CATEGORIES[index]!);
+  return enterCategory(context, CATEGORIES[index]!, state.panel);
 }
 
 function moveChip(context: MenuContext, state: MenuState, index: number): MenuState {
@@ -487,10 +533,24 @@ function enterStrip(context: MenuContext, state: MenuState): MenuState {
 }
 
 function enterEntry(context: MenuContext, view: MenuView, state: MenuState): MenuState {
-  const level = SUBLEVELS[view.entry];
-  if (!level) return state;
-  if (level === "rail") return enterCategory(context, state.category);
-  return { ...state, entry: view.entry, level };
+  if (view.entry === "garage") {
+    return state.garageTab === "customise"
+      ? enterCategory(context, state.category, state.panel)
+      : { ...state, entry: "garage", garageTab: "cabs", level: "cabs" };
+  }
+  if (view.entry === "rewards") {
+    const tabs = rewardTabs(context);
+    const panel = tabs.includes(state.panel) ? state.panel : tabs[0]!;
+    return { ...state, entry: "rewards", panel, level: "panel" };
+  }
+  return state;
+}
+
+function movePanel(view: MenuView, state: MenuState, step: number): MenuState {
+  if (view.rewardTabs.length === 0) return state;
+  const current = view.panel ?? view.rewardTabs[0]!;
+  const index = wrap(view.rewardTabs.indexOf(current) + step, view.rewardTabs.length);
+  return { ...state, entry: "rewards", level: "panel", panel: view.rewardTabs[index]! };
 }
 
 function homeNext(
@@ -499,6 +559,20 @@ function homeNext(
   state: MenuState,
   intent: Intent,
 ): MenuState {
+  if (view.level === "panel") {
+    switch (intent) {
+      case "left":
+      case "prevChip":
+        return movePanel(view, state, -1);
+      case "right":
+      case "nextChip":
+        return movePanel(view, state, 1);
+      case "back":
+        return { ...state, level: "home", entry: "rewards" };
+      default:
+        return state;
+    }
+  }
   switch (intent) {
     case "up":
       return view.level === "home" ? moveEntry(view, state, -1) : state;
@@ -508,23 +582,40 @@ function homeNext(
     case "act":
       return view.level === "home" ? enterEntry(context, view, state) : state;
     case "back":
-      return { ...state, level: "home" };
+      return { ...state, level: "home", entry: view.level === "cabs" ? "garage" : state.entry };
     default:
       return state;
   }
+}
+
+function pickGarageTab(context: MenuContext, state: MenuState, tab: GarageTab): MenuState {
+  if (tab === "customise") return enterCategory(context, state.category, state.panel);
+  if (tab === "cabs") return { ...state, entry: "garage", garageTab: "cabs", level: "cabs" };
+  return state;
 }
 
 function next(context: MenuContext, state: MenuState, intent: Intent): MenuState {
   const view = menuView(context, state);
   if (typeof intent === "object") {
     if (intent.pick === "entry") {
-      const picked = { ...homeState(intent.entry), category: state.category };
+      const picked = {
+        ...homeState(intent.entry),
+        garageTab: state.garageTab,
+        panel: state.panel,
+        category: state.category,
+      };
       return enterEntry(context, menuView(context, picked), picked);
     }
+    if (intent.pick === "garageTab") return pickGarageTab(context, state, intent.tab);
+    if (intent.pick === "panel") {
+      const panel = view.rewardTabs.includes(intent.panel) ? intent.panel : view.rewardTabs[0]!;
+      return { ...state, entry: "rewards", level: "panel", panel };
+    }
+    if (intent.pick === "school") return state;
     if (intent.pick === "category") {
       return intent.category === state.category && state.level === "rail"
         ? state
-        : enterCategory(context, intent.category);
+        : enterCategory(context, intent.category, state.panel);
     }
     if (view.level === "cabs" || view.level === "home" || view.level === "panel") return state;
     if (intent.pick === "chip") return moveChip(context, state, intent.index);
@@ -552,7 +643,9 @@ function next(context: MenuContext, state: MenuState, intent: Intent): MenuState
     case "act":
       return view.level === "rail" ? enterStrip(context, state) : state;
     case "back":
-      return { ...state, level: view.level === "rail" ? "home" : "rail" };
+      return view.level === "rail"
+        ? { ...state, level: "home", entry: "garage" }
+        : { ...state, level: "rail" };
   }
 }
 
@@ -563,7 +656,13 @@ function hornOf(chip: Chip | undefined, tile: Tile | undefined): HornVariant | u
 }
 
 function moveCue(before: MenuView, after: MenuView): Cue | undefined {
-  if (before.entry !== after.entry || before.level !== after.level) return "click";
+  if (
+    before.entry !== after.entry ||
+    before.level !== after.level ||
+    before.panel !== after.panel
+  ) {
+    return "click";
+  }
   if (before.category !== after.category || before.chip !== after.chip) return "click";
   if (before.tile !== after.tile) return "tick";
   return undefined;
@@ -608,7 +707,6 @@ function acted(view: MenuView, state: MenuState): Step | undefined {
   if (view.level === "home") {
     const mode = START_ENTRIES[view.entry];
     if (mode) return { ...empty, action: { kind: "start", mode } };
-    if (view.entry === "persona") return { ...empty, action: { kind: "persona" }, cues: ["click"] };
     return undefined;
   }
   if (view.level !== "strip" && view.level !== "cabs") return undefined;
@@ -637,10 +735,20 @@ function move(context: MenuContext, state: MenuState, intent: Intent): Step {
     const done = acted(before, state);
     if (done) return done;
   }
-  if (typeof intent === "object" && intent.pick === "entry" && !SUBLEVELS[intent.entry]) {
-    const picked = homeState(intent.entry);
-    const done = acted(menuView(context, picked), picked);
-    if (done) return { ...done, cues: [...new Set<Cue>(["click", ...done.cues])] };
+  if (typeof intent === "object") {
+    if (intent.pick === "entry" && !SUBLEVELS[intent.entry]) {
+      const picked = homeState(intent.entry);
+      const done = acted(menuView(context, picked), picked);
+      if (done) return { ...done, cues: [...new Set<Cue>(["click", ...done.cues])] };
+    }
+    if (intent.pick === "garageTab" && intent.tab === "persona") {
+      return { state, request: undefined, action: { kind: "persona" }, cues: ["click"] };
+    }
+    if (intent.pick === "school") {
+      return !context.party && context.school
+        ? { state, request: undefined, action: { kind: "start", mode: "school" }, cues: ["click"] }
+        : idle(state);
+    }
   }
   const shown = before.level === "cabs" ? cabStep(context, before, intent) : undefined;
   const after = next(context, state, intent);

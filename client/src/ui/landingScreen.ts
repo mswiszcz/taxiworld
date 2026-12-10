@@ -11,6 +11,7 @@ import {
   buyItem,
   claimAdCoinBoost,
   claimAdTestDrive,
+  fetchChallenges,
   fetchPerks,
   fetchWheel,
   savePersona,
@@ -434,12 +435,17 @@ export function renderLandingScreen(
     void Promise.all([
       fetchWheel(session.token).catch(() => undefined),
       fetchPerks(session.token).catch(() => undefined),
-    ]).then(([wheel, perks]) => {
+      fetchChallenges(session.token).catch(() => undefined),
+    ]).then(([wheel, perks, challenges]) => {
       if (wheel) wheelState = wheel;
       if (perks) coinBoostShifts = perks.coinBoostShifts;
+      const challengeReady = Boolean(
+        challenges && [...challenges.daily.goals, ...challenges.weekly.goals].some((g) => g.done),
+      );
       shop.setPerks({
         wheelFree: wheel?.freeAvailable,
         coinBoostShifts: perks?.coinBoostShifts,
+        challengeReady,
       });
     });
   }

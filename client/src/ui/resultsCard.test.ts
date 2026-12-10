@@ -1,0 +1,317 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { CAR_IDS, CARS, EMPTY_PROGRESS } from "@taxiworld/shared";
+import {
+  chooseRewardedCta,
+  closestGoal,
+  resultsCallout,
+  resultsView,
+  type ResultsCard,
+  type ResultsExtras,
+} from "./resultsCard.ts";
+
+interface MockElement {
+  tag: string;
+  className: string;
+  textContent: string;
+  hidden: boolean;
+  disabled: boolean;
+  attrs: Map<string, string>;
+  classes: Set<string>;
+  style: { setProperty: (k: string, v: string) => void };
+  children: MockElement[];
+  classList: {
+    toggle: (name: string, force?: boolean) => boolean;
+    contains: (name: string) => boolean;
+  };
+  setAttribute: (k: string, v: string) => void;
+  getAttribute: (k: string) => string | null;
+  append: (...items: (MockElement | string | null | undefined | false)[]) => void;
+  replaceChildren: (...items: (MockElement | string | null | undefined | false)[]) => void;
+  addEventListener: (event: string, fn: () => void) => void;
+  focus: ReturnType<typeof vi.fn>;
+  click: () => void;
+}
+
+function setupMockDom() {
+  const all: MockElement[] = [];
+  const make = (tag: string): MockElement => {
+    const attrs = new Map<string, string>();
+    const classes = new Set<string>();
+    const listeners = new Map<string, Set<() => void>>();
+    const node: MockElement = {
+      tag,
+      className: "",
+      textContent: "",
+      hidden: false,
+      disabled: false,
+      attrs,
+      classes,
+      style: { setProperty: () => {} },
+      children: [],
+      classList: {
+        toggle(name, force) {
+          const on = force ?? !classes.has(name);
+          if (on) classes.add(name);
+          else classes.delete(name);
+          return on;
+        },
+        contains(name) {
+          return classes.has(name) || node.className.split(/\s+/).includes(name);
+        },
+      },
+      setAttribute(k, v) {
+        if (k === "class") {
+          node.className = v;
+          for (const cls of v.split(/\s+/).filter(Boolean)) classes.add(cls);
+        }
+        attrs.set(k, v);
+      },
+      getAttribute(k) {
+        return attrs.get(k) ?? null;
+      },
+      append(...items) {
+        for (const item of items) {
+          if (!item) continue;
+          if (typeof item === "string") {
+            node.textContent += item;
+          } else {
+            node.children.push(item);
+            node.textContent += item.textContent;
+          }
+        }
+      },
+      replaceChildren(...items) {
+        node.children = [];
+        node.textContent = "";
+        node.append(...items);
+      },
+      addEventListener(event, fn) {
+        const set = listeners.get(event) ?? new Set();
+        set.add(fn);
+        listeners.set(event, set);
+      },
+      focus: vi.fn(),
+      click() {
+        for (const fn of listeners.get("click") ?? []) fn();
+      },
+    };
+    all.push(node);
+    return node;
+  };
+
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCaf = globalThis.cancelAnimationFrame;
+  globalThis.document = {
+    createElement: (tag: string) => make(tag),
+    createElementNS: (_ns: string, tag: string) => make(tag),
+  } as unknown as Document;
+  globalThis.window = {
+    matchMedia: () => ({ matches: true }),
+  } as unknown as Window & typeof globalThis;
+  globalThis.requestAnimationFrame = () => 1;
+  globalThis.cancelAnimationFrame = () => {};
+
+  return {
+    all,
+    make,
+    restore() {
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+      globalThis.requestAnimationFrame = prevRaf;
+      globalThis.cancelAnimationFrame = prevCaf;
+    },
+  };
+}
+
+function makeResults(overrides: Partial<ResultsCard> = {}): ResultsCard {
+  return {
+    money: 220,
+    fares: 5,
+    poaches: 1,
+    rank: 2,
+    ranked: 10,
+    grade: "B",
+    payout: 30,
+    walletEarned: 15,
+    repEarned: 45,
+    tierBefore: 1,
+    tierAfter: 1,
+    guest: false,
+    passport: undefined,
+    shop: {
+      balance: 140,
+      owned: new Set(),
+      progress: { ...EMPTY_PROGRESS, rep: 120 },
+    },
+    ...overrides,
+  };
+}
+
+describe("resultsCallout", () => {
+  it("prioritises tier promotions over grade callouts", () => {
+    expect(resultsCallout(makeResults({ tierBefore: 1, tierAfter: 2 }))).toMatchObject({
+      tone: "tier",
+      text: expect.stringContaining("TIER UP!"),
+    });
+  });
+
+  it("celebrates Grade S when reached", () => {
+    expect(resultsCallout(makeResults({ money: 1200, grade: "S" }))).toEqual({
+      tone: "best",
+      text: "TOP LICENCE S EARNED!",
+    });
+  });
+
+  it("celebrates 1st place in ranked lobbies alongside near-miss grade", () => {
+    expect(resultsCallout(makeResults({ money: 220, rank: 1, ranked: 8 }))).toMatchObject({
+      tone: "best",
+      text: expect.stringContaining("1ST PLACE!"),
+    });
+  });
+
+  it("shows near-miss remaining money for next licence grade", () => {
+    expect(resultsCallout(makeResults({ money: 220, rank: 4, ranked: 8 }))).toMatchObject({
+      tone: "near",
+      text: expect.stringContaining("Grade C"),
+    });
+  });
+});
+
+describe("closestGoal", () => {
+  it("shows next unowned cab progress first", () => {
+    const goal = closestGoal(makeResults());
+    expect(goal).toEqual({
+      label: `Next Cab: ${CARS.float.name}`,
+      meta: `${CARS.float.price - 140} more`,
+      percent: expect.any(Number),
+      ready: false,
+    });
+  });
+
+  it("flags when player can afford the next cab", () => {
+    const goal = closestGoal(
+      makeResults({
+        shop: { balance: CARS.float.price, owned: new Set(), progress: EMPTY_PROGRESS },
+      }),
+    );
+    expect(goal?.ready).toBe(true);
+    expect(goal?.label).toContain("Ready to buy:");
+  });
+
+  it("falls back to Street Rep rank when all cabs are owned", () => {
+    const goal = closestGoal(
+      makeResults({
+        shop: { balance: 900, owned: new Set(CAR_IDS), progress: { ...EMPTY_PROGRESS, rep: 120 } },
+      }),
+    );
+    expect(goal?.label).toContain("Next Rank:");
+    expect(goal?.meta).toBe("120 / 250 REP");
+  });
+
+  it("falls back to next Licence grade when max rank and all cabs are owned", () => {
+    const goal = closestGoal(
+      makeResults({
+        money: 220,
+        shop: {
+          balance: 900,
+          owned: new Set(CAR_IDS),
+          progress: { ...EMPTY_PROGRESS, rep: 5000 },
+        },
+      }),
+    );
+    expect(goal?.label).toBe("Grade C");
+  });
+});
+
+describe("chooseRewardedCta", () => {
+  const podiumBoost = async () => ({ kind: "unavailable" as const });
+  const doubleCoins = async () => ({ kind: "unavailable" as const });
+  const testDrive: ResultsExtras["testDrive"] = {
+    car: "float",
+    name: "Dawn Float",
+    perkName: "Silent Sneak",
+    run: async () => "started",
+  };
+
+  it("prefers podiumBoost when payout is >= 30", () => {
+    expect(chooseRewardedCta(30, 100, new Set(), EMPTY_PROGRESS, { podiumBoost, testDrive })).toBe(
+      "podiumBoost",
+    );
+  });
+
+  it("prefers doubleCoins when doubling unlocks the next cab even if payout < 30", () => {
+    expect(
+      chooseRewardedCta(20, CARS.float.price - 20, new Set(), EMPTY_PROGRESS, {
+        doubleCoins,
+        testDrive,
+      }),
+    ).toBe("doubleCoins");
+  });
+
+  it("switches to testDrive when payout < 30 and doubling does not unlock a cab", () => {
+    expect(chooseRewardedCta(20, 0, new Set(), EMPTY_PROGRESS, { podiumBoost, testDrive })).toBe(
+      "testDrive",
+    );
+  });
+
+  it("never selects testDrive when already finishing a testDrive shift", () => {
+    expect(
+      chooseRewardedCta(15, 0, new Set(), EMPTY_PROGRESS, { podiumBoost, testDrive }, true),
+    ).toBe("podiumBoost");
+  });
+});
+
+describe("resultsView", () => {
+  let dom: ReturnType<typeof setupMockDom> | undefined;
+
+  afterEach(() => {
+    dom?.restore();
+    dom = undefined;
+  });
+
+  it("renders primary action and at most 1 rewarded CTA even when both podiumBoost and testDrive are supplied", async () => {
+    dom = setupMockDom();
+    const primary = dom.make("button");
+    primary.setAttribute("class", "btn btn-primary");
+    primary.textContent = "Next round";
+    const back = dom.make("button");
+    back.setAttribute("class", "btn");
+    back.textContent = "Back to garage";
+
+    const view = resultsView(
+      makeResults({ walletEarned: 20, payout: 25 }),
+      [primary as unknown as HTMLElement, back as unknown as HTMLElement],
+      { tick: () => {}, slam: () => {} },
+      {
+        podiumBoost: async () => ({
+          kind: "claimed",
+          wallet: 240,
+          shiftsLeft: 1,
+          startItem: "juggernaut",
+        }),
+        testDrive: {
+          car: "float",
+          name: "Dawn Float",
+          perkName: "Silent Sneak",
+          run: async () => "started",
+        },
+      },
+    );
+
+    expect(view.focus).toBe(primary);
+    const rewardBtns = dom.all.filter(
+      (node) => node.tag === "button" && node.classList.contains("btn-reward"),
+    );
+    expect(rewardBtns).toHaveLength(1);
+    expect(rewardBtns[0]!.classList.contains("results-double")).toBe(true);
+
+    rewardBtns[0]!.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    const goalText = dom.all.find((node) => node.className.includes("results-goal"))?.textContent;
+    expect(goalText).toContain(`Ready to buy: ${CARS.float.name}!`);
+    view.dispose();
+  });
+});

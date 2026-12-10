@@ -3,7 +3,6 @@ import {
   ITEMS,
   nextLicenceGrade,
   nextTierForRep,
-  nextUnlockTeaser,
   tierForRep,
   tierSpec,
   type CarId,
@@ -27,12 +26,7 @@ import {
   spokenCoins,
 } from "../game/format.ts";
 import { easeOut, resultsDone, resultsReveal, type ResultsStage } from "../game/presentation.ts";
-import {
-  doubleCoinsGoalLabel,
-  nextCab,
-  nextCabLine,
-  podiumBoostGoalLabel,
-} from "../game/nextCab.ts";
+import { doubleCoinsGoalLabel, nextCab, podiumBoostGoalLabel } from "../game/nextCab.ts";
 import { resultsPassportLine, type ShiftPassport } from "../game/passportCopy.ts";
 import { platform } from "../platform/index.ts";
 import { shiftPayoutLines, type Payout } from "../game/wallet.ts";
@@ -84,14 +78,141 @@ export interface ResultsView {
   dispose(): void;
 }
 
-const TICK_SECONDS = 0.07;
+export interface ResultsCallout {
+  text: string;
+  tone: "tier" | "best" | "near";
+}
 
-function walletLines(payout: Payout): HTMLElement[] {
+export interface ResultsGoal {
+  label: string;
+  meta: string;
+  percent: number;
+  ready: boolean;
+}
+
+export type RewardedCtaKind = "podiumBoost" | "doubleCoins" | "testDrive" | "none";
+
+const TICK_SECONDS = 0.07;
+const DOUBLE_COINS_MIN_PAYOUT = 30;
+
+export function resultsCallout(results: ResultsCard): ResultsCallout {
+  const tierUp =
+    results.tierAfter !== undefined &&
+    results.tierBefore !== undefined &&
+    results.tierAfter > results.tierBefore;
+  const promoted =
+    tierUp && results.tierAfter ? tierSpec(results.tierAfter as GarageTier) : undefined;
+  if (promoted) {
+    return {
+      text: `TIER UP! ${promoted.badge} ${promoted.name} — ${promoted.tagline}`,
+      tone: "tier",
+    };
+  }
+  const nextGrade = nextLicenceGrade(results.money);
+  if (!nextGrade) {
+    return { text: "TOP LICENCE S EARNED!", tone: "best" };
+  }
+  if (results.rank === 1 && results.ranked > 1) {
+    return {
+      text: `1ST PLACE! · Only ${formatMoney(nextGrade.remaining)} from Grade ${nextGrade.grade}`,
+      tone: "best",
+    };
+  }
+  return {
+    text: `Only ${formatMoney(nextGrade.remaining)} away from Grade ${nextGrade.grade}!`,
+    tone: "near",
+  };
+}
+
+export function closestGoal(
+  results: ResultsCard,
+  balance = results.shop.balance,
+): ResultsGoal | null {
+  const next = nextCab(balance, results.shop.owned, results.shop.progress);
+  if (next) {
+    if (next.short === 0) {
+      return {
+        label: `Ready to buy: ${next.name}!`,
+        meta: formatCoins(next.price),
+        percent: 100,
+        ready: true,
+      };
+    }
+    return {
+      label: `Next Cab: ${next.name}`,
+      meta: `${next.short} more`,
+      percent: Math.min(100, Math.max(0, (balance / Math.max(1, next.price)) * 100)),
+      ready: false,
+    };
+  }
+  const progress =
+    results.shop.progress ?? (results.repEarned !== undefined ? EMPTY_PROGRESS : undefined);
+  if (progress) {
+    const currentTier = tierForRep(progress.rep);
+    const nextTier = nextTierForRep(progress.rep);
+    if (nextTier) {
+      const pct = Math.min(
+        100,
+        Math.max(
+          0,
+          ((progress.rep - currentTier.minRep) /
+            Math.max(1, nextTier.minRep - currentTier.minRep)) *
+            100,
+        ),
+      );
+      return {
+        label: `Next Rank: ${nextTier.badge} ${nextTier.name}`,
+        meta: `${progress.rep} / ${nextTier.minRep} REP`,
+        percent: pct,
+        ready: false,
+      };
+    }
+  }
+  const nextGrade = nextLicenceGrade(results.money);
+  if (!nextGrade) return null;
+  const pct = Math.min(
+    100,
+    Math.max(
+      0,
+      ((results.money - nextGrade.floor) / Math.max(1, nextGrade.target - nextGrade.floor)) * 100,
+    ),
+  );
+  return {
+    label: `Grade ${nextGrade.grade}`,
+    meta: `${formatMoney(results.money)} / ${formatMoney(nextGrade.target)}`,
+    percent: pct,
+    ready: false,
+  };
+}
+
+export function chooseRewardedCta(
+  payoutTotal: number,
+  balance: number,
+  owned: ReadonlySet<string>,
+  progress: OwnerProgress | undefined,
+  extras: ResultsExtras,
+  wasTestDrive = false,
+): RewardedCtaKind {
+  const coinOffer = extras.podiumBoost ? "podiumBoost" : extras.doubleCoins ? "doubleCoins" : null;
+  const next = nextCab(balance, owned, progress);
+  const unlocksCab = Boolean(next && next.short > 0 && next.short <= payoutTotal);
+  const canTestDrive = Boolean(extras.testDrive && !wasTestDrive);
+  if (coinOffer && (unlocksCab || payoutTotal >= DOUBLE_COINS_MIN_PAYOUT || !canTestDrive)) {
+    return coinOffer;
+  }
+  if (canTestDrive) return "testDrive";
+  return "none";
+}
+
+function walletLines(payout: Payout, repEarned?: number): HTMLElement[] {
   return [
     ...payout.lines.map((line) =>
       el("span", { class: "results-wallet-line ink" }, `+${line.amount} ${line.label}`),
     ),
     el("span", { class: "results-wallet-total ink" }, `Total ${formatCoins(payout.total)}`),
+    ...(repEarned !== undefined && repEarned > 0
+      ? [el("span", { class: "results-rep-pill" }, `+${repEarned} Rep`)]
+      : []),
   ];
 }
 
@@ -110,9 +231,9 @@ export function resultsView(
     el("div", { class: "results-stat" }, el("dt", {}, label), node);
   const stats = {
     money: stat("Earned", money),
+    rank: stat("Rank", rank),
     fares: stat("Fares", fares),
     poaches: stat("Poaches", poaches),
-    rank: stat("Rank", rank),
   };
   const grade = el(
     "div",
@@ -133,208 +254,118 @@ export function resultsView(
   const wallet = el(
     "div",
     { class: "results-wallet", "aria-hidden": "true" },
-    ...walletLines(payout),
+    ...walletLines(payout, results.repEarned),
   );
-  const nextGrade = nextLicenceGrade(results.money);
-  const gradeProgressPct = nextGrade
-    ? Math.min(
-        100,
-        Math.max(
-          0,
-          ((results.money - nextGrade.floor) / Math.max(1, nextGrade.target - nextGrade.floor)) *
-            100,
-        ),
-      )
-    : 100;
-  const nextGradeBar = nextGrade
-    ? el(
-        "div",
-        { class: "results-next-grade", "aria-hidden": "true" },
-        el(
-          "div",
-          { class: "results-next-grade-head" },
-          el("span", {}, `${formatMoney(nextGrade.remaining)} more for Grade ${nextGrade.grade}`),
-          el(
-            "span",
-            { class: "results-next-grade-target" },
-            `${formatMoney(results.money)} / ${formatMoney(nextGrade.target)}`,
-          ),
-        ),
-        el(
-          "div",
-          { class: "results-progress-track" },
-          el("span", {
-            class: "results-progress-fill",
-            style: `width:${gradeProgressPct.toFixed(1)}%`,
-          }),
-        ),
-      )
-    : el(
-        "p",
-        { class: "results-next-grade-top ink", "aria-hidden": "true" },
-        "Top licence S earned!",
-      );
-  const keepPrompt = guestKeepPrompt(platform);
-  const loginHint = guestLoginHint(platform);
-  const notice = el("p", { class: "results-notice ink", role: "status" });
-  const nextCabNote = el("p", { class: "results-next-cab ink" });
-  const showNextCab = (balance: number) => {
-    const next = nextCab(balance, results.shop.owned, results.shop.progress);
-    setText(nextCabNote, next ? nextCabLine(next) : "");
-    nextCabNote.hidden = !next;
-  };
-  showNextCab(results.shop.balance);
-  const progress =
-    results.shop.progress ?? (results.repEarned !== undefined ? EMPTY_PROGRESS : undefined);
-  let repBox: HTMLElement | null = null;
-  if (progress) {
-    const currentTier = tierForRep(progress.rep);
-    const nextTier = nextTierForRep(progress.rep);
-    const pct = nextTier
-      ? Math.min(
-          100,
-          Math.max(
-            0,
-            ((progress.rep - currentTier.minRep) /
-              Math.max(1, nextTier.minRep - currentTier.minRep)) *
-              100,
-          ),
-        )
-      : 100;
-    const tierUp =
-      results.tierAfter !== undefined &&
-      results.tierBefore !== undefined &&
-      results.tierAfter > results.tierBefore;
-    const promoted =
-      tierUp && results.tierAfter ? tierSpec(results.tierAfter as GarageTier) : undefined;
-    const teaser = nextUnlockTeaser(progress, results.shop.owned);
-    repBox = el(
-      "div",
-      { class: "results-rep", "aria-hidden": "true" },
-      promoted
-        ? el(
-            "p",
-            { class: "results-tier-up ink" },
-            `TIER UP! ${promoted.badge} ${promoted.name} — ${promoted.tagline}`,
-          )
-        : null,
+  const callout = resultsCallout(results);
+  const calloutBox = el(
+    "p",
+    { class: "results-callout ink", "data-tone": callout.tone, "aria-hidden": "true" },
+    callout.text,
+  );
+  const goalBox = el("div", { class: "results-goal", "aria-hidden": "true" });
+  const renderGoal = (balance: number) => {
+    const goal = closestGoal(results, balance);
+    goalBox.hidden = !goal;
+    goalBox.classList.toggle("is-ready", Boolean(goal?.ready));
+    if (!goal) return goalBox.replaceChildren();
+    goalBox.replaceChildren(
       el(
         "div",
-        { class: "results-rep-head" },
-        el(
-          "span",
-          { class: "results-rep-badge" },
-          results.repEarned !== undefined && results.repEarned > 0
-            ? `+${results.repEarned} Street Rep`
-            : `${currentTier.badge} ${currentTier.name}`,
-        ),
-        el(
-          "span",
-          { class: "results-next-grade-target" },
-          nextTier
-            ? `${progress.rep} / ${nextTier.minRep} REP`
-            : `${currentTier.badge} ${currentTier.name}`,
-        ),
+        { class: "results-goal-head" },
+        el("span", {}, goal.label),
+        el("span", { class: "results-goal-meta" }, goal.meta),
       ),
       el(
         "div",
         { class: "results-progress-track" },
         el("span", {
-          class: "results-progress-fill results-rep-fill",
-          style: `width:${pct.toFixed(1)}%`,
+          class: "results-progress-fill",
+          style: `width:${goal.percent.toFixed(1)}%`,
         }),
       ),
-      teaser ? el("p", { class: "results-rep-teaser" }, `Next unlock: ${teaser.headline}`) : null,
     );
-  }
+  };
+  renderGoal(results.shop.balance);
+
+  const keepPrompt = guestKeepPrompt(platform);
+  const loginHint = guestLoginHint(platform);
+  const footnoteText = results.guest
+    ? [keepPrompt, loginHint].filter(Boolean).join(" · ")
+    : "Saved to your London leaderboard.";
+  const notice = el("p", { class: "results-notice ink", role: "status" });
+
   let disposed = false;
-  const challengeBox = el("div", { class: "results-challenges", hidden: true });
+  const challengePill = el("p", { class: "results-challenges-pill", hidden: true });
   if (extras.challenges) {
     void extras.challenges.then((data) => {
-      if (disposed || !data || data.daily.goals.length === 0) return;
-      challengeBox.hidden = false;
-      challengeBox.replaceChildren(
-        el("p", { class: "results-challenges-title" }, "Daily challenges"),
-        ...data.daily.goals.slice(0, 3).map((goal) => {
-          const capped = Math.min(goal.progress, goal.target);
-          const pct = goal.target > 0 ? Math.min(100, (capped / goal.target) * 100) : 0;
-          return el(
-            "div",
-            { class: `results-challenge${goal.done ? " is-done" : ""}` },
-            el(
-              "div",
-              { class: "results-challenge-row" },
-              el("span", { class: "results-challenge-text" }, goal.text),
-              el(
-                "span",
-                { class: "results-challenge-meta" },
-                goal.done ? "DONE" : `${capped}/${goal.target} · +${goal.reward}◉`,
-              ),
-            ),
-            el(
-              "div",
-              { class: "results-progress-track" },
-              el("span", { class: "results-progress-fill", style: `width:${pct.toFixed(1)}%` }),
-            ),
-          );
-        }),
-      );
+      if (disposed || !data) return;
+      const doneCount = data.daily.goals.filter((goal) => goal.done).length;
+      if (doneCount <= 0) return;
+      challengePill.hidden = false;
+      setText(challengePill, `✓ ${doneCount} daily challenge${doneCount === 1 ? "" : "s"} done!`);
     });
   }
-  const doubleLabel = extras.podiumBoost
-    ? podiumBoostGoalLabel(
-        payout.total,
-        results.shop.balance,
-        results.shop.owned,
-        results.shop.progress,
-      )
-    : doubleCoinsGoalLabel(
-        payout.total,
-        results.shop.balance,
-        results.shop.owned,
-        results.shop.progress,
-      );
+
+  const ctaKind = chooseRewardedCta(
+    payout.total,
+    results.shop.balance,
+    results.shop.owned,
+    results.shop.progress,
+    extras,
+    Boolean(results.testDrive),
+  );
   const applyDoubleCoins = (walletBalance: number) => {
     const doubled = shiftPayoutLines(results.walletEarned, results.payout, {
       ...bonusExtras,
       adBonus: payout.total,
     });
-    wallet.replaceChildren(...walletLines(doubled));
-    showNextCab(walletBalance);
+    wallet.replaceChildren(...walletLines(doubled, results.repEarned));
+    renderGoal(walletBalance);
     return doubled;
   };
-  const double = extras.podiumBoost
-    ? rewardCoinsButton(doubleLabel, extras.podiumBoost, (outcome) => {
-        if (disposed) return;
-        primary?.focus();
-        if (outcome.kind !== "claimed") {
-          setText(notice, podiumBoostNotice(outcome));
-          return;
-        }
-        applyDoubleCoins(outcome.wallet);
-        setText(
-          notice,
-          `Coins doubled & Charged Start ready! Next round: 2× Coins + ${ITEMS[outcome.startItem].name}. Balance ${formatCoins(outcome.wallet)}.`,
-        );
-      })
-    : extras.doubleCoins &&
-      rewardCoinsButton(doubleLabel, extras.doubleCoins, (outcome) => {
-        if (disposed) return;
-        primary?.focus();
-        if (outcome.kind !== "claimed") {
-          setText(notice, doubleCoinsNotice(outcome));
-          return;
-        }
-        const doubled = applyDoubleCoins(outcome.wallet);
-        setText(
-          notice,
-          `Coins doubled! Total ${formatCoins(doubled.total)}. Balance ${formatCoins(outcome.wallet)}.`,
-        );
-      });
-  const testDriveBtn =
-    extras.testDrive &&
-    !results.testDrive &&
-    testDriveButton(
+  let rewardButton: HTMLButtonElement | null = null;
+  if (ctaKind === "podiumBoost" && extras.podiumBoost) {
+    const label = podiumBoostGoalLabel(
+      payout.total,
+      results.shop.balance,
+      results.shop.owned,
+      results.shop.progress,
+    );
+    rewardButton = rewardCoinsButton(label, extras.podiumBoost, (outcome) => {
+      if (disposed) return;
+      primary?.focus();
+      if (outcome.kind !== "claimed") {
+        setText(notice, podiumBoostNotice(outcome));
+        return;
+      }
+      applyDoubleCoins(outcome.wallet);
+      setText(
+        notice,
+        `Coins doubled & Charged Start ready! Next round: 2× Coins + ${ITEMS[outcome.startItem].name}. Balance ${formatCoins(outcome.wallet)}.`,
+      );
+    });
+  } else if (ctaKind === "doubleCoins" && extras.doubleCoins) {
+    const label = doubleCoinsGoalLabel(
+      payout.total,
+      results.shop.balance,
+      results.shop.owned,
+      results.shop.progress,
+    );
+    rewardButton = rewardCoinsButton(label, extras.doubleCoins, (outcome) => {
+      if (disposed) return;
+      primary?.focus();
+      if (outcome.kind !== "claimed") {
+        setText(notice, doubleCoinsNotice(outcome));
+        return;
+      }
+      const doubled = applyDoubleCoins(outcome.wallet);
+      setText(
+        notice,
+        `Coins doubled! Total ${formatCoins(doubled.total)}. Balance ${formatCoins(outcome.wallet)}.`,
+      );
+    });
+  } else if (ctaKind === "testDrive" && extras.testDrive && !results.testDrive) {
+    rewardButton = testDriveButton(
       extras.testDrive.name,
       extras.testDrive.perkName,
       extras.testDrive.run,
@@ -344,12 +375,14 @@ export function resultsView(
         else if (outcome === "failed") setText(notice, "Couldn't start test drive right now.");
       },
     );
+  }
+
   const spokenWallet = payout.lines.map((line) => `plus ${line.amount} ${line.label}`).join(", ");
   const passportLine = results.passport && resultsPassportLine(results.passport);
   const summary = el(
     "p",
     { class: "sr-only" },
-    `Earned ${formatMoney(results.money)}, ${results.fares} fares, ${results.poaches} poaches, rank ${formatRank(results.rank, results.ranked)}, licence grade ${results.grade}. ${spokenWallet}: ${spokenCoins(payout.total)} in total.${passportLine ? ` ${passportLine}.` : ""}`,
+    `Earned ${formatMoney(results.money)}, ${results.fares} fares, ${results.poaches} poaches, rank ${formatRank(results.rank, results.ranked)}, licence grade ${results.grade}. ${callout.text} ${spokenWallet}: ${spokenCoins(payout.total)} in total.${passportLine ? ` ${passportLine}.` : ""}`,
   );
   const card = el(
     "div",
@@ -359,39 +392,47 @@ export function resultsView(
       "aria-modal": "true",
       "aria-labelledby": "results-title",
     },
-    el("p", { class: "results-kicker ink", "aria-hidden": "true" }, "Meter off"),
-    el("h2", { id: "results-title", class: "results-title ink" }, "Shift complete!"),
-    results.testDrive &&
-      el(
-        "p",
-        { class: "results-testdrive-note ink" },
-        "Test drive complete · Buy this cab in the Garage!",
-      ),
     summary,
     el(
       "div",
-      { class: "results-body", "aria-hidden": "true" },
-      grade,
-      el("dl", { class: "results" }, stats.money, stats.fares, stats.poaches, stats.rank),
+      { class: "results-col-main" },
+      el(
+        "div",
+        { class: "results-head" },
+        el("p", { class: "results-kicker ink", "aria-hidden": "true" }, "Meter off"),
+        el(
+          "h2",
+          { id: "results-title", class: "results-title ink" },
+          results.testDrive ? "Test drive complete!" : "Shift complete!",
+        ),
+      ),
+      results.testDrive &&
+        el("p", { class: "results-testdrive-note ink" }, "Buy this cab in the Garage!"),
+      el(
+        "div",
+        { class: "results-body", "aria-hidden": "true" },
+        grade,
+        el("dl", { class: "results" }, stats.money, stats.rank, stats.fares, stats.poaches),
+      ),
+      calloutBox,
+      goalBox,
     ),
-    nextGradeBar,
-    repBox,
-    wallet,
-    nextCabNote,
-    challengeBox,
-    passportLine && el("p", { class: "results-passport ink", "aria-hidden": "true" }, passportLine),
-    results.guest && keepPrompt && el("p", { class: "results-register ink" }, keepPrompt),
-    results.guest
-      ? loginHint && el("p", { class: "muted" }, loginHint)
-      : el("p", { class: "muted" }, "Saved to your London leaderboard."),
-    primary,
-    double,
-    testDriveBtn,
-    ...rest,
-    (extras.podiumBoost || extras.doubleCoins || extras.testDrive) && notice,
+    el(
+      "div",
+      { class: "results-col-cta" },
+      wallet,
+      passportLine &&
+        el("p", { class: "results-passport ink", "aria-hidden": "true" }, passportLine),
+      challengePill,
+      el("div", { class: "results-actions" }, primary, rewardButton, ...rest),
+      ctaKind !== "none" && notice,
+      footnoteText && el("p", { class: "muted results-footnote" }, footnoteText),
+    ),
   );
 
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reduced =
+    typeof window !== "undefined" &&
+    Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
   const started = performance.now();
   let frame = 0;
   let lastTick = 0;

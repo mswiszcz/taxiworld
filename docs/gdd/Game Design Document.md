@@ -31,7 +31,7 @@ Taxiworld is a browser .io arcade taxi game. One real city, built from OpenStree
 | World      | One live city for everyone. Central London is the only city at release; other cities, weekly rotation and the city vote come after release.                                      |
 | Look       | Chunky low-poly, saturated colours, expressive characters, recognisable landmarks, dramatic camera, playful arcade UI, exaggerated speed effects                                 |
 | Score      | Pounds (£) earned in a shift: fares plus tips. Nothing else.                                                                                                                     |
-| Monetising | Cosmetics only. Nothing a player buys or grinds makes them faster, tougher or richer per shift.                                                                                  |
+| Monetising | No real-money pay-to-win. Real-money items (planned) are cosmetics only; gameplay cabs & signature perks unlock strictly with earned Cab Coins.                                  |
 
 The storyboard loop is the whole game in nine panels: pick a city, hit the streets, find a passenger, race through traffic, pull off stunts, drop off at speed, collect the style reward.
 
@@ -45,7 +45,7 @@ The storyboard loop is the whole game in nine panels: pick a city, hit the stree
 
 ## Anti-goals
 
-- **No pay-to-win and no veteran power.** Nothing that makes a paying or long-time player measurably faster, tougher or richer per shift.
+- **No real-money pay-to-win.** Real-money purchases never make a player faster, tougher or richer per shift. Coin-earned cab upgrades sit on a bounded `+4.2% → +7.0%` performance-index band with specialist perks (`shared/src/roster.ts`).
 - **No waiting in public play.** No lobbies, matchmaking screens, loading gates between shifts or forced tutorials in the public worlds. Private parties are the one opt-in exception: a group that chooses to play together waits in a party room ([[#Private parties]]).
 - **No separate points system.** Style shows as louder tip popups and combos, always in £.
 - **No grind.** Challenges reward style and variety, never hours played.
@@ -264,7 +264,7 @@ A city is **voteable before** its hero landmarks and flavour pack exist (**curre
 
 ## Economy and metaprogression
 
-Progression is cosmetic and expressive, never power. Inside a shift everyone is equal except for skill.
+Gameplay progression lets every player earn distinctive specialist cabs via Cab Coins while never selling power for real money.
 
 ### Two kinds of money
 
@@ -284,7 +284,7 @@ Progression is cosmetic and expressive, never power. Inside a shift everyone is 
 
 ### What the wallet buys
 
-- **Cabs:** seven paid cabs, 400 to 1,200 Cab Coins each (see [[#Cars and drivers]]). They are a coin sink, not a reward track.
+- **Cabs:** seven coin-unlockable cabs, 240 to 1,200 Cab Coins each (see [[#Cars and drivers]]). Earned purely with Cab Coins (never real-money gated), sitting on a gentle `+4.2% → +7.0%` upgrade curve with specialist passives.
 - **Cosmetics:** paint (with a gloss, metallic, pearl or matte finish), roof signs, trails, horns, persona pieces (hair, beards, hats, clothes), window and lamp tints, layered decals and a free vanity plate. The Hackney Classic also takes visual body-kit parts in the spirit of NFS: Most Wanted (2005): bumpers, skirts and bonnet. Rims, tyre profile, spoilers and exhaust tips fit every cab. Visual parts never change handling. Emotes are not built. Bought with the wallet only. See [[Cab Customisation]].
 - **New garage content**, one line per kind: paint (six more colours), roof sign (two), trail (two), horn (two voices), window tint (one), lamp tint (one), decal band (one), decal stripe (two), decal graphic (three, Hackney Classic only), rims (Wire Wheels) and spoiler (Big Wing).
 - **London black cab:** a free body choice for the Hackney Classic's handling, in a fixed black livery. It takes a roof sign, trail and horn, but no paint, decals or body kit.
@@ -292,7 +292,7 @@ Progression is cosmetic and expressive, never power. Inside a shift everyone is 
 
 ### The garage showroom
 
-The garage is where the wallet is spent, and it is the home screen. The cab sits on its stand in a bright workshop, and the menus sit over it. Home lists the entries; **Customise** opens the categories, which run down a rail on the left. The items of the chosen category sit on a strip along the bottom, and they fit at once: each one is tried on the cab as the player moves along the strip. The camera moves to the part being changed, such as a wheel for rims or the rear for a spoiler, and the player can drag to look around. One action button on the info card buys, fits or removes the item.
+The garage is where the wallet is spent, and it is the home screen. The cab sits on its stand in a bright workshop, and the home menu presents 4 focused hubs (**Drive**, **Garage**, **Play with friends**, **Rewards & Goals**) with notification dots when a cab is affordable, a free wheel spin is ready, or a challenge is completed. Opening **Garage** exposes **Cabs**, **Customise**, and **Driver Persona** tabs; **Customise** opens the category rail down the left and a bottom strip where each part is tried on live while the camera frames it. Opening **Rewards & Goals** houses **Daily Wheel**, **2× Coins Booster**, **Driving School**, **Challenges**, **Passport**, and **Leaderboard**. One action button on the info card buys, fits or removes the item.
 
 ### Passport
 
@@ -306,17 +306,17 @@ The passport rewards going everywhere. Each landmark a cab delivers a fare to ge
 
 ### Cars and drivers
 
-Cars carry the handling; the player's persona is cosmetic, and any persona drives any car. Ten cabs, each with its own stats (`shared/src/roster.ts`). Three are free from the start: a balanced heavy cab that wins bumps (Hackney Classic), a fast but loose roadster (Thames Roadster), and a quick, twitchy hatch for tight streets (Soho Hopper). Seven are bought with Cab Coins:
+Cars carry the handling and signature perks; the player's persona is cosmetic, and any persona drives any car. Eleven cabs, each with its own stats (`shared/src/roster.ts`). Four are free from the start: a balanced heavy cab that wins bumps (**Hackney Classic**), a fast but loose roadster (**Thames Roadster**), a steady cruiser (**Strand Cruiser**), and a quick, twitchy hatch for tight streets (**Soho Hopper**). Seven are bought purely with earned Cab Coins and add a specialist passive perk:
 
-- **Dawn Float** (400): silent, slow, and gone before the lights change.
-- **Brick Lane Tuk-Tuk** (550): fits anywhere, and gets shoved by everything.
-- **Ninety-Nine Van** (700): tall, tippy, born to slide.
-- **Shoreditch Volt** (800): silent, instant, and it stops on a sixpence.
-- **Chelsea Cabrio** (650): roof down, glued to the road.
-- **Mayfair Stretch** (1200): fast in a straight line. Corners by committee.
-- **Big Tex** (900): heavy, loud, and it hits like a freight train.
+- **Dawn Float** (240): whisper-quiet launch — **Silent Sneak** (nervous riders never scare + `1.4×` pickup radius).
+- **Brick Lane Tuk-Tuk** (400): agile alley crawler — **Alley Rat** (`2×` Shortcut tips + quickest reverse/turn).
+- **Chelsea Cabrio** (550): roof down, razor grip — **Show-Off** (`+25%` on all stunt & style tips).
+- **Ninety-Nine Van** (700): tall, born to slide — **Jingle Magnet** (`1.6×` street coin reach + nearby idle customers drift closer).
+- **Shoreditch Volt** (850): stops on a sixpence — **Regen Drift** (`1.75×` Nitro refill from every stunt & style tip).
+- **Big Tex** (1000): heavy bruiser — **Battering Ram** (boost-poach & shakedown at `25%` lower closing speed, `9 m/s`).
+- **Mayfair Stretch** (1200): fastest straight-line cab — **VIP Magnet** (`+25%` VIP & Group fare bonus + higher nearby VIP spawn bias).
 
-Every paid cab is a sidegrade. Its performance index sits inside the band the free cabs set, so no paid cab is measurably faster than the best free one, and that keeps the no-pay-to-win line. `shared/src/roster.test.ts` enforces the band and the radius cap. There is no career track: no level, XP or licence unlocks a cab. The player's figure is built in [[Persona]].
+Every coin-unlockable cab sits within a gentle `+4.2% → +7.0%` performance-index curve above the best free starter (test-enforced `<= bestFree * 1.085` in `shared/src/roster.test.ts`), rewarding earned unlocks and strategic switching without pay-to-win. The player's figure is built in [[Persona]].
 
 ### Persistent boards
 

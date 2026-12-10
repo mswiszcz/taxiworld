@@ -11,7 +11,15 @@ import {
   type TuningSlot,
 } from "@taxiworld/shared";
 import type { CarStats } from "../game/carStats.ts";
-import type { Category, Chip, HomeEntry, StatBar, Tile } from "../game/garageMenu.ts";
+import type {
+  Category,
+  Chip,
+  GarageTab,
+  HomeEntry,
+  PanelEntry,
+  StatBar,
+  Tile,
+} from "../game/garageMenu.ts";
 import { el } from "./dom.ts";
 
 export const CATEGORY_LABELS: Record<Category, [long: string, short: string]> = {
@@ -35,27 +43,45 @@ export const CATEGORY_ICONS: Record<Category, string> = {
 
 export const HOME_LABELS: Record<HomeEntry, string> = {
   drive: "Drive",
+  garage: "Garage",
   friends: "Play with friends",
-  school: "Driving School",
+  rewards: "Rewards & Goals",
+};
+
+export const HOME_ICONS: Partial<Record<HomeEntry, string>> = {
+  garage: "M3 15l3-6h12l3 6v3H3zM7 18v2M17 18v2",
+  friends:
+    "M8 11a3 3 0 1 0 0-.1M16 11a3 3 0 1 0 0-.1M3 20c0-3 2.5-5 5-5s5 2 5 5M11 20c0-3 2.5-5 5-5s5 2 5 5",
+  rewards: "M6 21V4M6 4h12l-2 4 2 4H6",
+};
+
+export const GARAGE_TAB_LABELS: Record<GarageTab, string> = {
   cabs: "Cabs",
   customise: "Customise",
-  persona: "Persona",
+  persona: "Driver Persona",
+};
+
+export const GARAGE_TAB_ICONS: Record<GarageTab, string> = {
+  cabs: "M3 15l3-6h12l3 6v3H3zM7 18v2M17 18v2",
+  customise: "M14 4l6 6-9 9H5v-6zM12 6l6 6",
+  persona: "M12 11a4 4 0 1 0 0-.1M4 21c0-4 4-6 8-6s8 2 8 6",
+};
+
+export const PANEL_LABELS: Record<PanelEntry, string> = {
   challenges: "Challenges",
   passport: "Passport",
   leaderboard: "Leaderboard",
 };
 
-export const HOME_ICONS: Partial<Record<HomeEntry, string>> = {
-  friends:
-    "M8 11a3 3 0 1 0 0-.1M16 11a3 3 0 1 0 0-.1M3 20c0-3 2.5-5 5-5s5 2 5 5M11 20c0-3 2.5-5 5-5s5 2 5 5",
-  school: "M3 9l9-5 9 5-9 5zM7 11v5c3 2 7 2 10 0v-5",
-  cabs: "M3 15l3-6h12l3 6v3H3zM7 18v2M17 18v2",
-  customise: "M14 4l6 6-9 9H5v-6zM12 6l6 6",
-  persona: "M12 11a4 4 0 1 0 0-.1M4 21c0-4 4-6 8-6s8 2 8 6",
+export const PANEL_ICONS: Record<PanelEntry, string> = {
   challenges: "M6 21V4M6 4h12l-2 4 2 4H6",
   passport: "M6 3h11v18H6zM12 9.5a2.5 2.5 0 1 0 0 .1M9 16h6",
   leaderboard: "M4 20V12h5v8M10 20V6h5v14M16 20v-6h5v6",
 };
+
+export const SCHOOL_ICON = "M3 9l9-5 9 5-9 5zM7 11v5c3 2 7 2 10 0v-5";
+export const WHEEL_ICON =
+  "M12 2a10 10 0 1 0 0 20a10 10 0 0 0 0-20zm0 7a3 3 0 1 0 0 6a3 3 0 0 0 0-6zM12 2v5M12 17v5M2 12h5M17 12h5";
 
 export const CATEGORY_NOTES: Partial<Record<Category, string>> = {
   bodyKit: "Aero bumpers, skirts, bonnets, wings and roof scoops fit per car.",

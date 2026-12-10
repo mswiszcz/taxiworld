@@ -39,10 +39,13 @@ import type { GarageFocus } from "../game/garageFocus.ts";
 import {
   CATEGORIES,
   DONE_CUES,
+  GARAGE_TABS,
+  homeNotifications,
   homeState,
   menuView,
   step,
   type Chip,
+  type GarageTab,
   type HomeEntry,
   type Intent,
   type MenuContext,
@@ -61,6 +64,8 @@ import {
   CATEGORY_ICONS,
   CATEGORY_LABELS,
   CATEGORY_NOTES,
+  GARAGE_TAB_ICONS,
+  GARAGE_TAB_LABELS,
   HOME_ICONS,
   HOME_LABELS,
   KIND_GLYPHS,
@@ -116,7 +121,11 @@ export interface Garage {
   element: HTMLElement;
   /** Takes a shop state answered elsewhere (a persona item bought in the editor). */
   receive(state: ShopState): void;
-  setPerks(perks: { wheelFree?: boolean; coinBoostShifts?: number }): void;
+  setPerks(perks: {
+    wheelFree?: boolean;
+    coinBoostShifts?: number;
+    challengeReady?: boolean;
+  }): void;
   focus(): void;
   home(): void;
   setPersonaOpen(open: boolean): void;
@@ -136,10 +145,14 @@ const KEY_INTENTS: Record<string, Intent> = {
   E: "nextChip",
 };
 
-const HINTS: Record<"home" | "browse" | "persona", [string, string][]> = {
+const HINTS: Record<"home" | "panel" | "browse" | "persona", [string, string][]> = {
   home: [
     ["↑↓", "Menu"],
     ["Enter", "Select"],
+  ],
+  panel: [
+    ["←→", "Tabs"],
+    ["Esc", "Back"],
   ],
   browse: [
     ["↑↓", "Menu"],
@@ -230,6 +243,7 @@ export function garage(options: GarageOptions): Garage {
   );
 
   const homeButtons = new Map<HomeEntry, HTMLButtonElement>();
+  const homeDots = new Map<HomeEntry, HTMLElement>();
   const homeMenu = el("nav", {
     class: "showroom-home",
     role: "menu",
@@ -239,6 +253,11 @@ export function garage(options: GarageOptions): Garage {
 
   function homeButton(entry: HomeEntry): HTMLButtonElement {
     const path = HOME_ICONS[entry];
+    const hasDot = entry === "garage" || entry === "rewards";
+    const dot = hasDot
+      ? el("span", { class: "showroom-entry-dot", "aria-hidden": "true", hidden: true })
+      : null;
+    if (dot) homeDots.set(entry, dot);
     const button = el(
       "button",
       {
@@ -249,10 +268,41 @@ export function garage(options: GarageOptions): Garage {
       },
       path ? icon(path) : null,
       el("span", { class: "showroom-entry-label" }, HOME_LABELS[entry]),
+      dot,
     );
     button.addEventListener("click", () => apply({ pick: "entry", entry }));
     return button;
   }
+
+  const subtabButtons = new Map<GarageTab, HTMLButtonElement>();
+  const cabSubtabDot = el("span", { class: "garage-tab-dot", "aria-hidden": "true", hidden: true });
+  for (const tab of GARAGE_TABS) {
+    const button = el(
+      "button",
+      {
+        type: "button",
+        role: "tab",
+        id: `garage-subtab-${tab}`,
+        class: "garage-subtab",
+      },
+      icon(GARAGE_TAB_ICONS[tab]),
+      el("span", {}, GARAGE_TAB_LABELS[tab]),
+      tab === "cabs" ? cabSubtabDot : null,
+    );
+    button.addEventListener("click", () => apply({ pick: "garageTab", tab }));
+    subtabButtons.set(tab, button);
+  }
+  const subtabsRow = el(
+    "div",
+    {
+      class: "garage-subtabs",
+      role: "tablist",
+      "aria-label": "Garage",
+      "aria-orientation": "horizontal",
+    },
+    ...subtabButtons.values(),
+  );
+  const topStrip = el("div", { class: "garage-top-strip" }, subtabsRow, cta);
 
   const railTabs = CATEGORIES.map((category) => {
     const [long, short] = CATEGORY_LABELS[category];
@@ -343,6 +393,24 @@ export function garage(options: GarageOptions): Garage {
     city: options.city,
     highlight: options.highlight,
     message: errorMessage,
+    party: options.party,
+    school: options.school,
+    portalAds: options.portalAds,
+    onPickTab: (panel) => apply({ pick: "panel", panel }),
+    onOpenWheel: options.onOpenWheel,
+    onClaimCoinBoost: options.onClaimCoinBoost
+      ? async () => {
+          if (busy || !options.onClaimCoinBoost) return;
+          const shifts = await options.onClaimCoinBoost();
+          if (shifts !== undefined) {
+            coinBoostShifts = shifts;
+            renderPerks();
+          } else {
+            setStatus("No ad available right now.");
+          }
+        }
+      : undefined,
+    onStartSchool: options.school ? () => apply({ pick: "school" }) : undefined,
   });
   const homeName = el("h2", { class: "home-card-name" });
   const homeTagline = el("p", { class: "home-card-tagline" });
@@ -351,28 +419,10 @@ export function garage(options: GarageOptions): Garage {
   const homeCoins = el("span", { class: "home-card-coins", "aria-hidden": "true" });
   let wheelFree = false;
   let coinBoostShifts = 0;
+  let challengeReady = false;
   let testDriveCar: CarId | undefined;
-  const wheelBadge = el("span", { class: "perk-badge", hidden: true }, "FREE");
-  const wheelBtn = el(
-    "button",
-    { type: "button", class: "btn home-perk-btn", hidden: true },
-    "Daily Wheel",
-    wheelBadge,
-  );
-  const boostBtn = el(
-    "button",
-    { type: "button", class: "btn btn-reward home-perk-btn", hidden: true },
-    videoIcon("results-double-icon"),
-    "2× Coins (2 shifts)",
-  );
   const boostBadge = el("span", { class: "perk-active-badge", hidden: true });
-  const homePerks = el(
-    "div",
-    { class: "home-card-perks", hidden: true },
-    wheelBtn,
-    boostBtn,
-    boostBadge,
-  );
+  const homePerks = el("div", { class: "home-card-perks", hidden: true }, boostBadge);
   const homeCard = el(
     "aside",
     { class: "home-card", "aria-label": "Your cab" },
@@ -422,7 +472,7 @@ export function garage(options: GarageOptions): Garage {
     shopRegion,
     panels.element,
     homeCard,
-    cta,
+    topStrip,
     showroomTools,
     options.personaDock ?? null,
     el("div", { class: "showroom-foot" }, back, options.footer, hints),
@@ -431,6 +481,7 @@ export function garage(options: GarageOptions): Garage {
   let personaDockEl = options.personaDock;
   const regions = [
     top,
+    subtabsRow,
     cta,
     homeMenu,
     rail,
@@ -679,7 +730,7 @@ export function garage(options: GarageOptions): Garage {
 
   function navigationOwner(view: MenuView): HTMLElement {
     if (view.level === "home") return homeButtons.get(view.entry)!;
-    if (view.level === "panel") return panels.element;
+    if (view.level === "panel") return panels.focusOwner();
     if (view.level === "rail") return railTabs[CATEGORIES.indexOf(view.category)]!;
     if (view.tiles.length > 0) return strip;
     return (chipRow.children[view.chip] as HTMLElement | undefined) ?? back;
@@ -693,6 +744,8 @@ export function garage(options: GarageOptions): Garage {
       target === strip ||
       railTabs.includes(target as HTMLButtonElement) ||
       homeMenu.contains(target) ||
+      subtabsRow.contains(target) ||
+      panels.containsNav(target) ||
       chipRow.contains(target)
     );
   }
@@ -751,15 +804,7 @@ export function garage(options: GarageOptions): Garage {
   }
 
   function renderPerks(): void {
-    const canWheel = Boolean(token && options.onOpenWheel);
-    const showBoostBtn = Boolean(
-      token && options.portalAds && options.onClaimCoinBoost && coinBoostShifts <= 0,
-    );
     const showBoostBadge = coinBoostShifts > 0;
-    wheelBtn.hidden = !canWheel;
-    wheelBtn.classList.toggle("is-free", wheelFree);
-    wheelBadge.hidden = !wheelFree;
-    boostBtn.hidden = !showBoostBtn;
     boostBadge.hidden = !showBoostBadge;
     if (showBoostBadge) {
       setText(
@@ -767,7 +812,49 @@ export function garage(options: GarageOptions): Garage {
         `⚡ 2× Coins (${coinBoostShifts} shift${coinBoostShifts === 1 ? "" : "s"} left)`,
       );
     }
-    homePerks.hidden = !canWheel && !showBoostBtn && !showBoostBadge;
+    homePerks.hidden = !showBoostBadge;
+
+    const notes = homeNotifications({ shop, wheelFree, challengeReady });
+    const garageDot = homeDots.get("garage");
+    if (garageDot) garageDot.hidden = !notes.garage;
+    const rewardsDot = homeDots.get("rewards");
+    if (rewardsDot) rewardsDot.hidden = !notes.rewards;
+    cabSubtabDot.hidden = !notes.garage;
+
+    const garageBtn = homeButtons.get("garage");
+    if (garageBtn) {
+      garageBtn.setAttribute(
+        "aria-label",
+        notes.garage ? `${HOME_LABELS.garage}, cab ready to buy` : HOME_LABELS.garage,
+      );
+    }
+    const rewardsBtn = homeButtons.get("rewards");
+    if (rewardsBtn) {
+      rewardsBtn.setAttribute(
+        "aria-label",
+        notes.rewards ? `${HOME_LABELS.rewards}, reward ready` : HOME_LABELS.rewards,
+      );
+    }
+
+    panels.setPerks({
+      wheelFree,
+      coinBoostShifts,
+      challengeReady,
+      busy: busy || launching,
+    });
+  }
+
+  function renderSubtabs(view: MenuView): void {
+    for (const [tab, button] of subtabButtons) {
+      const selected = personaOpen
+        ? tab === "persona"
+        : view.level === "cabs"
+          ? tab === "cabs"
+          : (view.level === "rail" || view.level === "strip") && tab === "customise";
+      button.setAttribute("aria-selected", String(selected));
+      button.tabIndex = selected ? 0 : -1;
+      button.disabled = launching;
+    }
   }
 
   function renderRail(view: MenuView): void {
@@ -784,7 +871,7 @@ export function garage(options: GarageOptions): Garage {
     }
     shopRegion.setAttribute(
       "aria-labelledby",
-      view.level === "cabs" ? "showroom-cabs" : `garage-tab-${view.category}`,
+      view.level === "cabs" ? "garage-subtab-cabs" : `garage-tab-${view.category}`,
     );
   }
 
@@ -884,7 +971,7 @@ export function garage(options: GarageOptions): Garage {
     const chip = view.level === "cabs" ? undefined : view.chips[view.chip];
     strip.setAttribute(
       "aria-label",
-      view.level === "cabs" ? HOME_LABELS.cabs : chip ? chipLabel(chip) : "Items",
+      view.level === "cabs" ? GARAGE_TAB_LABELS.cabs : chip ? chipLabel(chip) : "Items",
     );
     strip.replaceChildren(
       ...view.tiles.map((tile, index) => {
@@ -1062,7 +1149,13 @@ export function garage(options: GarageOptions): Garage {
   }
 
   function renderHints(view: MenuView): void {
-    const mode = personaOpen ? "persona" : view.level === "home" ? "home" : "browse";
+    const mode = personaOpen
+      ? "persona"
+      : view.level === "home"
+        ? "home"
+        : view.level === "panel"
+          ? "panel"
+          : "browse";
     const set = HINTS[mode];
     hints.replaceChildren(
       ...set.map(([key, label]) => el("span", {}, el("kbd", {}, key), ` ${label}`)),
@@ -1139,8 +1232,9 @@ export function garage(options: GarageOptions): Garage {
     const shopping = view.level === "rail" || view.level === "strip" || view.level === "cabs";
     element.dataset.level = view.level;
     renderHome(view);
+    renderSubtabs(view);
     renderRail(view);
-    panels.show(view.panel);
+    panels.show(view.panel, view.rewardTabs);
     shopRegion.hidden = !shopping;
     showroomTools.hidden =
       (!options.onResetCamera && !options.onWheelSpin) || view.level === "panel" || personaOpen;
@@ -1224,24 +1318,6 @@ export function garage(options: GarageOptions): Garage {
     spinWheelsBtn.setAttribute("aria-pressed", String(wheelSpinning));
     options.onWheelSpin?.(wheelSpinning);
   });
-  wheelBtn.addEventListener("click", () => options.onOpenWheel?.());
-  boostBtn.addEventListener("click", () => {
-    if (busy || !options.onClaimCoinBoost) return;
-    boostBtn.disabled = true;
-    void options
-      .onClaimCoinBoost()
-      .then((shifts) => {
-        if (shifts !== undefined) {
-          coinBoostShifts = shifts;
-          renderPerks();
-        } else {
-          setStatus("No ad available right now.");
-        }
-      })
-      .finally(() => {
-        boostBtn.disabled = false;
-      });
-  });
   testDriveBtn.addEventListener("click", () => {
     if (busy || !testDriveCar || !options.onTestDrive) return;
     const car = testDriveCar;
@@ -1275,6 +1351,7 @@ export function garage(options: GarageOptions): Garage {
     setPerks(perks) {
       if (perks.wheelFree !== undefined) wheelFree = perks.wheelFree;
       if (perks.coinBoostShifts !== undefined) coinBoostShifts = perks.coinBoostShifts;
+      if (perks.challengeReady !== undefined) challengeReady = perks.challengeReady;
       renderPerks();
     },
     focus() {
@@ -1301,11 +1378,16 @@ export function garage(options: GarageOptions): Garage {
       personaOpen = open;
       if (open) element.dataset.persona = "open";
       else delete element.dataset.persona;
-      renderHints(menuView(context(), menu));
+      const view = menuView(context(), menu);
+      renderSubtabs(view);
+      renderHints(view);
       measure();
       scheduleMeasure();
       if (!open) {
-        (homeButtons.get("persona") ?? navigationOwner(menuView(context(), menu))).focus();
+        (menu.level === "cabs" || menu.level === "rail" || menu.level === "strip"
+          ? (subtabButtons.get("persona") ?? navigationOwner(view))
+          : navigationOwner(view)
+        ).focus();
       }
     },
     starting(on) {

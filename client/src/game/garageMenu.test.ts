@@ -6,6 +6,7 @@ import {
   chipsFor,
   enterCategory,
   HOME_ENTRIES,
+  homeNotifications,
   homeState,
   menuView,
   step,
@@ -55,7 +56,15 @@ function drive(ctx: MenuContext, state: MenuState, ...intents: Intent[]): MenuSt
 }
 
 function browse(category: Category, chip = 0, tile = 0): MenuState {
-  return { category, chip, tile, level: "strip", entry: "customise" };
+  return {
+    category,
+    chip,
+    tile,
+    level: "strip",
+    entry: "garage",
+    garageTab: "customise",
+    panel: "challenges",
+  };
 }
 
 function chipIndex(ctx: MenuContext, category: Category, kind: string): number {
@@ -261,7 +270,7 @@ describe("step", () => {
   it("returns home on back from the rail", () => {
     expect(drive(ctx, enterCategory(ctx, "paint"), "back")).toMatchObject({
       level: "home",
-      entry: "customise",
+      entry: "garage",
     });
   });
 
@@ -566,45 +575,45 @@ describe("horn preview", () => {
 describe("home", () => {
   const ctx = context();
 
-  it("lists every entry", () => {
+  it("collapses top-level entries to the 4 clean hubs", () => {
+    expect(HOME_ENTRIES).toEqual(["drive", "garage", "friends", "rewards"]);
     expect(menuView(ctx, homeState()).home).toEqual(HOME_ENTRIES);
   });
 
   describe("with a party invite", () => {
-    it("drops friends, school and board", () => {
-      expect(menuView(context({ party: true }), homeState()).home).toEqual([
-        "drive",
-        "cabs",
-        "customise",
-        "persona",
-        "challenges",
-        "passport",
-      ]);
+    it("drops friends from home and leaderboard from rewardTabs", () => {
+      const party = context({ party: true });
+      const view = menuView(party, homeState());
+      expect(view.home).toEqual(["drive", "garage", "rewards"]);
+      expect(view.rewardTabs).toEqual(["challenges", "passport"]);
     });
 
     it("skips absent entries", () => {
       const party = context({ party: true });
-      expect(drive(party, homeState(), "down").entry).toBe("cabs");
+      expect(drive(party, homeState(), "down").entry).toBe("garage");
     });
 
     it("falls back from a dropped entry", () => {
-      expect(menuView(context({ party: true }), homeState("leaderboard")).entry).toBe("drive");
+      expect(menuView(context({ party: true }), homeState("friends")).entry).toBe("drive");
     });
   });
 
   describe("without leaderboard", () => {
-    it("drops the leaderboard entry and falls back to Drive", () => {
+    it("drops leaderboard from rewardTabs", () => {
       const noBoard = context({ leaderboard: false });
-      expect(menuView(noBoard, homeState()).home).not.toContain("leaderboard");
-      expect(menuView(noBoard, homeState("leaderboard")).entry).toBe("drive");
+      const view = menuView(noBoard, { ...homeState("rewards"), panel: "leaderboard" });
+      expect(view.rewardTabs).toEqual(["challenges", "passport"]);
+      expect(menuView(noBoard, { ...view, level: "panel" } as never)).toBeDefined();
+      const entered = drive(noBoard, { ...homeState("rewards"), panel: "leaderboard" }, "act");
+      expect(menuView(noBoard, entered).panel).toBe("challenges");
     });
   });
 
-  describe("without friends and school", () => {
-    it("drops both entries", () => {
-      const home = menuView(context({ friends: false, school: false }), homeState()).home;
+  describe("without friends", () => {
+    it("drops friends from home", () => {
+      const home = menuView(context({ friends: false }), homeState()).home;
       expect(home).not.toContain("friends");
-      expect(home).not.toContain("school");
+      expect(home).toEqual(["drive", "garage", "rewards"]);
     });
   });
 
@@ -612,77 +621,127 @@ describe("home", () => {
     expect(menuView(ctx, homeState()).entry).toBe("drive");
   });
 
-  it("wraps up from Drive", () => {
-    expect(drive(ctx, homeState(), "up").entry).toBe("leaderboard");
+  it("wraps up from Drive to rewards", () => {
+    expect(drive(ctx, homeState(), "up").entry).toBe("rewards");
   });
 
   it.each([
     ["drive", { kind: "start", mode: "drive" }],
     ["friends", { kind: "start", mode: "friends" }],
-    ["school", { kind: "start", mode: "school" }],
-    ["persona", { kind: "persona" }],
   ] as const)("fires %s on act", (entry, action) => {
     expect(step(ctx, homeState(entry), "act")).toMatchObject({ action, request: undefined });
   });
 
-  it.each([
-    ["cabs", "cabs"],
-    ["customise", "rail"],
-    ["challenges", "panel"],
-    ["passport", "panel"],
-    ["leaderboard", "panel"],
-  ] as const)("enters %s on act", (entry, level) => {
-    expect(drive(ctx, homeState(entry), "act").level).toBe(level);
+  it("opens Garage on Cabs and Rewards & Goals on Challenges", () => {
+    expect(drive(ctx, homeState("garage"), "act").level).toBe("cabs");
+    const panelState = drive(ctx, homeState("rewards"), "act");
+    expect(panelState.level).toBe("panel");
+    expect(menuView(ctx, panelState).panel).toBe("challenges");
   });
 
-  it("opens the chosen panel", () => {
-    const state = drive(ctx, homeState("passport"), "act");
-    expect(menuView(ctx, state).panel).toBe("passport");
+  it("cycles Rewards & Goals tabs with left/right and Q/E and returns to home(rewards) on back", () => {
+    const start = drive(ctx, homeState("rewards"), "act");
+    const passport = drive(ctx, start, "right");
+    expect(menuView(ctx, passport).panel).toBe("passport");
+    const board = drive(ctx, passport, "nextChip");
+    expect(menuView(ctx, board).panel).toBe("leaderboard");
+    const wrapped = drive(ctx, board, "nextChip");
+    expect(menuView(ctx, wrapped).panel).toBe("challenges");
+    const backLeft = drive(ctx, wrapped, "left");
+    expect(menuView(ctx, backLeft).panel).toBe("leaderboard");
+    expect(drive(ctx, backLeft, "back")).toMatchObject({ level: "home", entry: "rewards" });
   });
 
-  it("enters on right", () => {
-    expect(drive(ctx, homeState("cabs"), "right").level).toBe("cabs");
+  it("switches Rewards & Goals tab directly via pick panel and launches school via pick school", () => {
+    const picked = drive(ctx, homeState("rewards"), { pick: "panel", panel: "passport" });
+    expect(menuView(ctx, picked)).toMatchObject({ level: "panel", panel: "passport" });
+    expect(step(ctx, picked, { pick: "school" })).toMatchObject({
+      action: { kind: "start", mode: "school" },
+      cues: ["click"],
+    });
+    expect(step(context({ school: false }), picked, { pick: "school" }).action).toBeUndefined();
+  });
+
+  it("enters Garage on right", () => {
+    expect(drive(ctx, homeState("garage"), "right").level).toBe("cabs");
   });
 
   it("does not fire Drive on right", () => {
     expect(step(ctx, homeState(), "right").action).toBeUndefined();
   });
 
-  it("fires an entry on a click", () => {
-    const result = step(ctx, enterCategory(ctx), { pick: "entry", entry: "persona" });
-    expect(result.action).toEqual({ kind: "persona" });
+  it("switches between Cabs, Customise, and Driver Persona subtabs", () => {
+    const inCabs = drive(ctx, homeState("garage"), "act");
+    expect(menuView(ctx, inCabs).garageTab).toBe("cabs");
+    const toCustomise = drive(ctx, inCabs, { pick: "garageTab", tab: "customise" });
+    expect(menuView(ctx, toCustomise)).toMatchObject({ level: "rail", garageTab: "customise" });
+    const personaStep = step(ctx, toCustomise, { pick: "garageTab", tab: "persona" });
+    expect(personaStep).toMatchObject({ action: { kind: "persona" }, cues: ["click"] });
+    const backCabs = drive(ctx, toCustomise, { pick: "garageTab", tab: "cabs" });
+    expect(menuView(ctx, backCabs)).toMatchObject({ level: "cabs", garageTab: "cabs" });
   });
 
-  it("does nothing on back", () => {
-    expect(step(ctx, homeState("cabs"), "back")).toEqual({
-      state: homeState("cabs"),
+  it("does nothing on back from home", () => {
+    expect(step(ctx, homeState("garage"), "back")).toEqual({
+      state: homeState("garage"),
       request: undefined,
       action: undefined,
       cues: [],
     });
   });
 
-  it.each([["cabs"], ["leaderboard"]] as const)("keeps %s on up and down", (entry) => {
+  it.each([["garage"], ["rewards"]] as const)("keeps %s hub on up and down", (entry) => {
     const inside = drive(ctx, homeState(entry), "act");
     expect(drive(ctx, inside, "up")).toEqual(inside);
     expect(drive(ctx, inside, "down")).toEqual(inside);
   });
 
-  it.each([["cabs"], ["leaderboard"]] as const)("returns from %s on back", (entry) => {
-    expect(drive(ctx, homeState(entry), "act", "back")).toEqual(homeState(entry));
+  it.each([["garage"], ["rewards"]] as const)("returns from %s on back", (entry) => {
+    expect(drive(ctx, homeState(entry), "act", "back")).toMatchObject({
+      level: "home",
+      entry,
+    });
   });
 
-  it("returns to the last rail category", () => {
+  it("returns to the last rail category via Garage", () => {
     const state = drive(ctx, enterCategory(ctx, "decals"), "back", "act");
     expect(state).toMatchObject({ level: "rail", category: "decals" });
   });
 });
 
+describe("homeNotifications", () => {
+  it("flags garage when an unowned unlocked cab is affordable", () => {
+    expect(
+      homeNotifications({
+        shop: shop({ balance: CARS.float.price }),
+        wheelFree: false,
+        challengeReady: false,
+      }),
+    ).toEqual({ garage: true, rewards: false });
+
+    expect(
+      homeNotifications({
+        shop: shop({ balance: CARS.float.price - 1 }),
+        wheelFree: true,
+        challengeReady: false,
+      }),
+    ).toEqual({ garage: false, rewards: true });
+
+    expect(
+      homeNotifications({
+        shop: shop({ balance: 0 }),
+        wheelFree: false,
+        challengeReady: true,
+      }),
+    ).toEqual({ garage: false, rewards: true });
+  });
+});
+
 describe("the cab strip", () => {
-  const cabs = { ...homeState("cabs"), level: "cabs" as const };
+  const cabs = { ...homeState("garage"), level: "cabs" as const };
   const poor = context({ shop: shop({ balance: 0 }), shown: "pickup" });
 
-  it("shows the ten cabs", () => {
+  it("shows all eleven cabs", () => {
     expect(menuView(poor, cabs).tiles.map((tile) => tile.item)).toEqual(CAR_IDS);
   });
 
@@ -809,13 +868,7 @@ describe("the cab strip", () => {
 
   describe("when leaving with a locked cab shown", () => {
     it("shows the driven cab for Customise", () => {
-      const result = step(poor, drive(poor, cabs, "back", "down"), "act");
-      expect(result.action).toEqual({ kind: "show", car: "cabbie", select: false });
-      expect(result.state.level).toBe("rail");
-    });
-
-    it("shows it on a click too", () => {
-      const result = step(poor, cabs, { pick: "entry", entry: "customise" });
+      const result = step(poor, cabs, { pick: "garageTab", tab: "customise" });
       expect(result.action).toEqual({ kind: "show", car: "cabbie", select: false });
       expect(result.state.level).toBe("rail");
     });
@@ -823,7 +876,7 @@ describe("the cab strip", () => {
 
   describe("with the driven cab shown", () => {
     it("keeps it for Customise", () => {
-      expect(step(context(), homeState("customise"), "act").action).toBeUndefined();
+      expect(step(context(), cabs, { pick: "garageTab", tab: "customise" }).action).toBeUndefined();
     });
   });
 });
@@ -835,9 +888,10 @@ describe("while a shift starts", () => {
     "act",
     "back",
     "down",
-    { pick: "entry", entry: "persona" },
-    { pick: "entry", entry: "cabs" },
-    { pick: "entry", entry: "leaderboard" },
+    { pick: "garageTab", tab: "persona" },
+    { pick: "garageTab", tab: "cabs" },
+    { pick: "panel", panel: "leaderboard" },
+    { pick: "school" },
     { pick: "entry", entry: "drive" },
   ])("ignores %o", (intent) => {
     expect(step(ctx, homeState(), intent)).toEqual({
@@ -852,9 +906,12 @@ describe("while a shift starts", () => {
 describe("while a shop request runs", () => {
   const ctx = context({ busy: true, shop: shop({ balance: 99_999 }) });
 
-  it.each<Intent>(["act", { pick: "entry", entry: "drive" }])("does not start on %o", (intent) => {
-    expect(step(ctx, homeState(), intent).action).toBeUndefined();
-  });
+  it.each<Intent>(["act", { pick: "entry", entry: "drive" }, { pick: "school" }])(
+    "does not start on %o",
+    (intent) => {
+      expect(step(ctx, homeState(), intent).action).toBeUndefined();
+    },
+  );
 
   it("asks nothing", () => {
     const state = browse("paint", chipIndex(ctx, "paint", "paint"), 1);
@@ -862,10 +919,12 @@ describe("while a shop request runs", () => {
   });
 
   it("still navigates", () => {
-    expect(drive(ctx, homeState(), "down").entry).toBe("friends");
+    expect(drive(ctx, homeState(), "down").entry).toBe("garage");
   });
 
   it("still opens Persona", () => {
-    expect(step(ctx, homeState("persona"), "act").action).toEqual({ kind: "persona" });
+    expect(step(ctx, homeState("garage"), { pick: "garageTab", tab: "persona" }).action).toEqual({
+      kind: "persona",
+    });
   });
 });
