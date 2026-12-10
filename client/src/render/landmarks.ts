@@ -1,5 +1,11 @@
 import type { Area, Building, CityData, LatLon, Vec2 } from "@taxiworld/shared";
-import { LANDMARK_SOLIDS, pointInPolygon, projectLatLon } from "@taxiworld/shared";
+import {
+  DISTRICT_BBOXES,
+  LANDMARK_SOLIDS,
+  pointInPolygon,
+  projectLatLon,
+  type DistrictId,
+} from "@taxiworld/shared";
 import {
   FootprintIndex,
   bboxCentre,
@@ -342,6 +348,33 @@ export const LONDON_LANDMARKS: readonly LandmarkSpec[] = [
 
 export function landmarkModelNames(specs: readonly LandmarkSpec[]): string[] {
   return [...new Set(specs.flatMap((spec) => (spec.model ? [spec.model] : [])))];
+}
+
+const DISTRICT_LAT_MARGIN = 0.0022;
+const DISTRICT_LON_MARGIN = 0.0034;
+
+export function districtLandmarkModelNames(
+  specs: readonly LandmarkSpec[],
+  district: DistrictId,
+): string[] {
+  const bbox = DISTRICT_BBOXES[district];
+  const south = bbox.south - DISTRICT_LAT_MARGIN;
+  const north = bbox.north + DISTRICT_LAT_MARGIN;
+  const west = bbox.west - DISTRICT_LON_MARGIN;
+  const east = bbox.east + DISTRICT_LON_MARGIN;
+  return [
+    ...new Set(
+      specs.flatMap((spec) =>
+        spec.model &&
+        spec.at.lat >= south &&
+        spec.at.lat <= north &&
+        spec.at.lon >= west &&
+        spec.at.lon <= east
+          ? [spec.model]
+          : [],
+      ),
+    ),
+  ];
 }
 
 export function roofline(ring: readonly Vec2[], spacing: number): Vec2[] {

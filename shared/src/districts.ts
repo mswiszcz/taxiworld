@@ -1,20 +1,21 @@
-import type { CityData, Road } from "./city.ts";
+import type { CityData, Road, Vec2 } from "./city.ts";
 import type { CityId, PublicCityId } from "./constants.ts";
 import { projectLatLon, type LatLon } from "./landmarkSolids.ts";
 import { PARTY_MAPS } from "./party.ts";
 import {
   clipPolyline,
   findCrossings,
-  innerRect,
   insertRoadStops,
   insidePerimeter,
+  innerRect,
   isBlockade,
   perimeterLines,
   placeBlockades,
 } from "./perimeter.ts";
-import { SCHOOL_LEVEL_ID, type DataLevelId, type LevelId } from "./school.ts";
+import { SCHOOL_LEVEL_ID, type DataLevelId, type LevelId, type PackLevelId } from "./school.ts";
 
 export type DistrictId = Exclude<CityId, PublicCityId>;
+export const DISTRICT_PACK_MARGIN = 150;
 
 export const DISTRICT_BBOXES: Record<
   DistrictId,
@@ -32,6 +33,80 @@ export function isDistrict(id: CityId): id is DistrictId {
 export function levelDataId(level: LevelId): DataLevelId {
   if (level === SCHOOL_LEVEL_ID) return SCHOOL_LEVEL_ID;
   return PARTY_MAPS[level].parent ?? (level as PublicCityId);
+}
+
+export function packLevelId(level: LevelId): PackLevelId {
+  return level === "london-westminster" ? "london-westminster" : levelDataId(level);
+}
+
+function pointsOverlapBounds(points: readonly Vec2[], bounds: CityData["bounds"]): boolean {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const [x, y] of points) {
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+  }
+  return maxX >= bounds.minX && minX <= bounds.maxX && maxY >= bounds.minY && minY <= bounds.maxY;
+}
+
+const visualCache = new WeakMap<CityData, Map<DistrictId, CityData>>();
+
+export function districtVisualCity(base: CityData, id: CityId): CityData {
+  if (!isDistrict(id)) return base;
+  const cached = visualCache.get(base)?.get(id);
+  if (cached) return cached;
+
+  const core = districtBounds(base.origin, id, base.bounds);
+  const vis: CityData["bounds"] = {
+    minX: Math.max(base.bounds.minX, core.minX - DISTRICT_PACK_MARGIN),
+    minY: Math.max(base.bounds.minY, core.minY - DISTRICT_PACK_MARGIN),
+    maxX: Math.min(base.bounds.maxX, core.maxX + DISTRICT_PACK_MARGIN),
+    maxY: Math.min(base.bounds.maxY, core.maxY + DISTRICT_PACK_MARGIN),
+  };
+
+  const buildings = base.buildings.filter((b) => pointsOverlapBounds(b.footprint, vis));
+  const areas = base.areas.filter((a) => pointsOverlapBounds(a.polygon, vis));
+  const roads = base.roads.filter((r) => pointsOverlapBounds(r.points, vis));
+  const props = base.props.filter((p) => insidePerimeter(vis, p.position[0], p.position[1]));
+  const landmarks = base.landmarks.filter((l) =>
+    insidePerimeter(vis, l.position[0], l.position[1]),
+  );
+  const spawnPoints = base.spawnPoints.filter(([x, y]) => insidePerimeter(vis, x, y));
+  const adSlots = base.adSlots.filter((s) => insidePerimeter(vis, s.position[0], s.position[1]));
+  const shortcuts = base.shortcuts?.filter((shortcut) =>
+    shortcut.gates.some(
+      (g) =>
+        insidePerimeter(vis, g.left[0], g.left[1]) || insidePerimeter(vis, g.right[0], g.right[1]),
+    ),
+  );
+
+  const visual: CityData = {
+    ...base,
+    id,
+    name: PARTY_MAPS[id].name,
+    bounds: vis,
+    sourceBounds: base.bounds,
+    roads,
+    buildings,
+    areas,
+    landmarks,
+    spawnPoints,
+    props,
+    adSlots,
+    ...(shortcuts && { shortcuts }),
+  };
+
+  let byId = visualCache.get(base);
+  if (!byId) {
+    byId = new Map();
+    visualCache.set(base, byId);
+  }
+  byId.set(id, visual);
+  return visual;
 }
 
 export function districtBounds(

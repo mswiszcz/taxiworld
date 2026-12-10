@@ -36,19 +36,22 @@ export const CAR_MODEL_FILES = [
   "pickup",
 ] as const;
 
-export const SHARED_MODEL_FILES = [
-  "traffic",
-  "traffic_pack",
+export const TRAFFIC_MODEL_FILES = ["traffic", "traffic_pack"] as const;
+
+export const CROWD_MODEL_FILES = [
   ...CROWD_FIGURES.flatMap((name) => [name, `${name}_far`] as const),
   CROWD_ANIMS,
 ] as const;
+
+export const SHARED_MODEL_FILES = [...TRAFFIC_MODEL_FILES, ...CROWD_MODEL_FILES] as const;
 
 export const MODEL_FILES = [...CAR_MODEL_FILES, ...SHARED_MODEL_FILES] as const;
 export type ModelFile = (typeof MODEL_FILES)[number];
 
 const scenes = new Map<ModelFile, Object3D>();
 const fileLoads = new Map<ModelFile, Promise<void>>();
-let sharedLoading: Promise<void> | undefined;
+let crowdLoading: Promise<void> | undefined;
+let trafficLoading: Promise<void> | undefined;
 
 export function isModelLoaded(file: ModelFile): boolean {
   return scenes.has(file);
@@ -69,13 +72,21 @@ export function loadModelFile(file: ModelFile): Promise<void> {
 export function loadLibrary(
   quality: Pick<QualityProfile, "packAtlas" | "anisotropy">,
   cars?: readonly CarId[],
+  options: { traffic?: boolean } = {},
 ): Promise<void> {
-  sharedLoading ??= Promise.all([
+  crowdLoading ??= Promise.all([
     loadFigureAtlas(quality),
-    ...SHARED_MODEL_FILES.map((file) => loadModelFile(file)),
+    ...CROWD_MODEL_FILES.map((file) => loadModelFile(file)),
   ]).then(() => undefined);
+  const wantTraffic = options.traffic ?? true;
+  if (wantTraffic) {
+    trafficLoading ??= Promise.all(TRAFFIC_MODEL_FILES.map((file) => loadModelFile(file))).then(
+      () => undefined,
+    );
+  }
   return Promise.all([
-    sharedLoading,
+    crowdLoading,
+    ...(wantTraffic && trafficLoading ? [trafficLoading] : []),
     ...(cars ?? CAR_MODEL_FILES).map((car) => loadModelFile(car)),
   ]).then(() => undefined);
 }

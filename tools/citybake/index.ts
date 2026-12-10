@@ -14,11 +14,15 @@ import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:z
 import {
   CITY_PACK_QUALITIES,
   CITY_PACK_VERSION,
-  DATA_LEVEL_IDS,
+  PACK_LEVEL_IDS,
+  SCHOOL_LEVEL_ID,
   cityPackFilename,
+  districtVisualCity,
+  isDistrict,
+  levelDataId,
   withFlatBridgesDemoted,
   type CityData,
-  type DataLevelId,
+  type PackLevelId,
 } from "@taxiworld/shared";
 import { bakeCityPack } from "../../client/src/render/cityPack.ts";
 
@@ -26,27 +30,27 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const DATA_DIR = join(ROOT, "shared/data");
 const BAKED_DIR = join(DATA_DIR, ".baked");
 
-function parseArgs(argv: readonly string[]): { force: boolean; levels: DataLevelId[] } {
+function parseArgs(argv: readonly string[]): { force: boolean; levels: PackLevelId[] } {
   const force = argv.includes("--force");
   const requested = argv.filter((arg) => arg !== "--force");
-  if (requested.length === 0) return { force, levels: [...DATA_LEVEL_IDS] };
-  const levels: DataLevelId[] = [];
+  if (requested.length === 0) return { force, levels: [...PACK_LEVEL_IDS] };
+  const levels: PackLevelId[] = [];
   for (const arg of requested) {
-    if (!(DATA_LEVEL_IDS as readonly string[]).includes(arg)) {
-      throw new Error(`Unknown level "${arg}". Expected one of: ${DATA_LEVEL_IDS.join(", ")}`);
+    if (!(PACK_LEVEL_IDS as readonly string[]).includes(arg)) {
+      throw new Error(`Unknown level "${arg}". Expected one of: ${PACK_LEVEL_IDS.join(", ")}`);
     }
-    levels.push(arg as DataLevelId);
+    levels.push(arg as PackLevelId);
   }
   return { force, levels };
 }
 
-function belongsToOtherLevel(entry: string, id: DataLevelId): boolean {
-  return DATA_LEVEL_IDS.some(
+function belongsToOtherLevel(entry: string, id: PackLevelId): boolean {
+  return PACK_LEVEL_IDS.some(
     (other) => other !== id && other.startsWith(`${id}-`) && entry.startsWith(`${other}-`),
   );
 }
 
-function removeStale(id: DataLevelId, activePrefix: string): void {
+function removeStale(id: PackLevelId, activePrefix: string): void {
   if (!existsSync(BAKED_DIR)) return;
   for (const entry of readdirSync(BAKED_DIR)) {
     if (
@@ -64,13 +68,15 @@ function main(): void {
   mkdirSync(BAKED_DIR, { recursive: true });
 
   for (const id of levels) {
-    const jsonPath = join(DATA_DIR, `${id}.json`);
+    const sourceId = levelDataId(id);
+    const jsonPath = join(DATA_DIR, `${sourceId}.json`);
     if (!existsSync(jsonPath)) {
       console.warn(`Skipping missing city file: ${jsonPath}`);
       continue;
     }
     const json = readFileSync(jsonPath, "utf8");
-    const city = withFlatBridgesDemoted(JSON.parse(json) as CityData);
+    const parsed = withFlatBridgesDemoted(JSON.parse(json) as CityData);
+    const city = id !== SCHOOL_LEVEL_ID && isDistrict(id) ? districtVisualCity(parsed, id) : parsed;
     const hash = createHash("sha256").update(json).digest("base64url").slice(0, 22);
     removeStale(id, `${id}-${hash}-v${CITY_PACK_VERSION}-`);
 

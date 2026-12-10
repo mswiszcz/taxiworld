@@ -3,14 +3,18 @@ import {
   CollisionWorld,
   applyCityEvents,
   applyDistrict,
-  levelDataId,
   coinSites,
+  districtVisualCity,
+  isDistrict,
+  levelDataId,
+  packLevelId,
   withFlatBridgesDemoted,
   type CityData,
   type CityEvent,
   type CityEventsResponse,
   SCHOOL_LEVEL_ID,
   type CarId,
+  type DistrictId,
   type LevelId,
 } from "@taxiworld/shared";
 import { cityHashOf } from "../app/api.ts";
@@ -129,18 +133,21 @@ export function cachedCityAssets(
   quality: QualityProfile,
   maxTextureSize: number,
   dressed: boolean,
+  district?: DistrictId,
 ): Promise<CityAssets> {
   const fullKey = `${quality.name}:${maxTextureSize}:full`;
   const existingFull = cityAssetCache.get(fullKey);
   if (existingFull) return existingFull;
 
-  const key = `${quality.name}:${maxTextureSize}:${dressed ? "full" : "school"}`;
+  const key = `${quality.name}:${maxTextureSize}:${dressed ? (district ?? "full") : "school"}`;
   let pending = cityAssetCache.get(key);
   if (!pending) {
-    pending = loadCityAssets(quality, maxTextureSize, { dressed }).catch((error: unknown) => {
-      if (cityAssetCache.get(key) === pending) cityAssetCache.delete(key);
-      throw error;
-    });
+    pending = loadCityAssets(quality, maxTextureSize, { dressed, district }).catch(
+      (error: unknown) => {
+        if (cityAssetCache.get(key) === pending) cityAssetCache.delete(key);
+        throw error;
+      },
+    );
     cityAssetCache.set(key, pending);
   }
   return pending;
@@ -165,6 +172,7 @@ export async function loadLevel(
   place: string,
   dayEvents?: Promise<CityEventsResponse>,
   car?: CarId,
+  options: { traffic?: boolean } = {},
 ): Promise<LoadedLevel> {
   const t0 = performance.now();
   const dressed = level !== SCHOOL_LEVEL_ID;
@@ -183,8 +191,11 @@ export async function loadLevel(
   const quality = selectQuality(deviceTraits());
   const maxTextureSize = probeMaxTextureSize() ?? Infinity;
   const dataId = levelDataId(level);
+  const packId = packLevelId(level);
+  const district =
+    level !== SCHOOL_LEVEL_ID && isDistrict(level) && packId === level ? level : undefined;
   const knownHash = cityHashOf(dataId);
-  const initialPack = loadBakedCityPack(dataId, quality.name, knownHash);
+  const initialPack = loadBakedCityPack(packId, quality.name, knownHash);
   loading.progress(LOAD_START, `Fetching the map of ${place}…`);
   try {
     const cityPromise = track(cities.load(dataId), `Map of ${place} unfolded`);
@@ -193,7 +204,7 @@ export async function loadLevel(
         const resolvedHash = cityHashOf(dataId);
         const early = await initialPack;
         if (early && (!resolvedHash || early.cityHash === resolvedHash)) return early;
-        return loadBakedCityPack(dataId, quality.name, resolvedHash);
+        return loadBakedCityPack(packId, quality.name, resolvedHash);
       }),
       "Streets packed",
     );
@@ -203,11 +214,13 @@ export async function loadLevel(
       dayEvents
         ? timeTask(track(dayEvents, "Streets checked for the day"))
         : Promise.resolve(undefined),
-      timeTask(track(cachedCityAssets(quality, maxTextureSize, dressed), "Landmarks polished")),
+      timeTask(
+        track(cachedCityAssets(quality, maxTextureSize, dressed, district), "Landmarks polished"),
+      ),
       timeTask(
         track(
           Promise.all([
-            loadLibrary(quality, car ? [car] : undefined),
+            loadLibrary(quality, car ? [car] : undefined, { traffic: options.traffic ?? true }),
             loadFacadeTiles(quality.facadeTile),
             cachedVehicleAtlas(quality),
             loadPackAtlas("vehicles", quality),
@@ -218,6 +231,7 @@ export async function loadLevel(
     ]);
     const rawBase = cityTimed.value;
     const base = level === SCHOOL_LEVEL_ID ? rawBase : applyDistrict(rawBase, level);
+    const visualBase = district ? districtVisualCity(rawBase, district) : rawBase;
     const pack = packTimed.value;
     const day = dayTimed?.value;
     const assets = assetsTimed.value;
@@ -247,7 +261,7 @@ export async function loadLevel(
     };
     return {
       city,
-      visualCity: rawBase,
+      visualCity: visualBase,
       world,
       events,
       assets,

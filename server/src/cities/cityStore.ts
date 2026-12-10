@@ -6,6 +6,7 @@ import {
   cityPackFilename,
   isDistrict,
   levelDataId,
+  packLevelId,
   passportPage,
   type CityData,
   type CityEvent,
@@ -14,6 +15,7 @@ import {
   type CityPackQuality,
   type DataLevelId,
   type LevelId,
+  type PackLevelId,
 } from "@taxiworld/shared";
 import type { FastifyBaseLogger } from "fastify";
 import { createCityRuntime, type CityRuntime } from "../game/simulation.ts";
@@ -73,8 +75,8 @@ export class CityStore {
   }
 
   pack(id: LevelId, quality: CityPackQuality): Promise<LoadedCityPack | null> {
-    const dataId = levelDataId(id);
-    return memoised(this.packs, `${dataId}:${quality}`, () => this.readPack(dataId, quality));
+    const packId = packLevelId(id);
+    return memoised(this.packs, `${packId}:${quality}`, () => this.readPack(packId, quality));
   }
 
   async events(id: CityId, day: string): Promise<CityEventsResponse | null> {
@@ -140,8 +142,11 @@ export class CityStore {
     }
   }
 
-  private async readPack(id: LevelId, quality: CityPackQuality): Promise<LoadedCityPack | null> {
-    const city = await this.load(id);
+  private async readPack(
+    id: PackLevelId,
+    quality: CityPackQuality,
+  ): Promise<LoadedCityPack | null> {
+    const city = await this.load(levelDataId(id));
     if (!city) return null;
     const hash = city.etag.replaceAll('"', "");
     const base = join(this.directory, ".baked", cityPackFilename(id, hash, quality));

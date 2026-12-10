@@ -154,5 +154,14 @@ describe("packCache", () => {
     expect(storedKeys.some((key) => key.includes("london:desktop:hash-b"))).toBe(true);
     expect(fetchCityPack).toHaveBeenCalledWith("london", "desktop", "hash-soho");
     expect(storedKeys.some((key) => key.includes("london-soho"))).toBe(false);
+
+    const bufWestminster = new ArrayBuffer(8);
+    fetchCityPack.mockResolvedValueOnce(bufWestminster);
+    unpackCityPack.mockReturnValueOnce({ cityHash: "hash-west" } as unknown as BakedCityPack);
+    await loadBakedCityPack("london-westminster", "low", "hash-west");
+    await flushAsync();
+    expect(fetchCityPack).toHaveBeenCalledWith("london-westminster", "low", "hash-west");
+    const updatedKeys = [...(harness.stores.get(harness.openedNames[0]!)?.keys() ?? [])];
+    expect(updatedKeys.some((key) => key.includes("london-westminster:low:hash-west"))).toBe(true);
   });
 });

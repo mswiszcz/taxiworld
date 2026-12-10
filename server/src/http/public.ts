@@ -4,6 +4,7 @@ import {
   CITY_PACK_QUALITIES,
   DATA_LEVEL_IDS,
   LEADERBOARD_PERIODS,
+  PACK_LEVEL_IDS,
   PUBLIC_CITIES,
   isDayKey,
 } from "@taxiworld/shared";
@@ -25,7 +26,7 @@ const leaderboardQuery = z.object({
 });
 
 const levelParams = z.object({ id: z.enum(DATA_LEVEL_IDS) });
-const packParams = z.object({ id: z.enum(DATA_LEVEL_IDS), quality: z.enum(CITY_PACK_QUALITIES) });
+const packParams = z.object({ id: z.enum(PACK_LEVEL_IDS), quality: z.enum(CITY_PACK_QUALITIES) });
 const packQuery = z.object({ v: z.string().optional() });
 const cityParams = z.object({ id: z.enum(CITIES) });
 const eventsQuery = z.object({ day: z.string().refine(isDayKey).optional() });

@@ -146,6 +146,31 @@ describe("GET /api/cities/:id/pack/:quality", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("serves compact london-westminster baked pack keyed by london hash", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "taxiworld-westminster-pack-"));
+    try {
+      const londonJson = readFileSync(join(DATA_DIRECTORY, "london.json"), "utf8");
+      writeFileSync(join(dir, "london.json"), londonJson);
+      const hash = createHash("sha256").update(londonJson).digest("base64url").slice(0, 22);
+      const payload = Buffer.from("TWCT-westminster");
+      mkdirSync(join(dir, ".baked"), { recursive: true });
+      writeFileSync(
+        join(dir, ".baked", `${cityPackFilename("london-westminster", hash, "low")}.br`),
+        brotliCompressSync(payload),
+      );
+      const store = new CityStore(dir, { warn: () => undefined });
+
+      const response = await request(`/api/cities/london-westminster/pack/low?v=${hash}`, {
+        cities: store,
+        headers: { "accept-encoding": "br" },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.headers["content-encoding"]).toBe("br");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("GET /api/leaderboard", () => {

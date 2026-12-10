@@ -1,6 +1,6 @@
 import {
   CITY_PACK_VERSION,
-  levelDataId,
+  packLevelId,
   type CityPackQuality,
   type LevelId,
 } from "@taxiworld/shared";
@@ -18,8 +18,8 @@ let dbPromise: Promise<IDBDatabase | null> | undefined;
 let legacyCleaned = false;
 
 function packKey(level: LevelId, quality: CityPackQuality, hash: string | undefined): string {
-  const dataId = levelDataId(level);
-  return `poki_ignore:${dataId}:${quality}:${hash ?? "latest"}:v${CITY_PACK_VERSION}`;
+  const packId = packLevelId(level);
+  return `poki_ignore:${packId}:${quality}:${hash ?? "latest"}:v${CITY_PACK_VERSION}`;
 }
 
 function openDatabase(): Promise<IDBDatabase | null> {
@@ -108,8 +108,8 @@ function loadPackBuffer(
   quality: CityPackQuality,
   hash?: string,
 ): Promise<ArrayBuffer | undefined> {
-  const dataId = levelDataId(level);
-  const key = packKey(dataId, quality, hash);
+  const packId = packLevelId(level);
+  const key = packKey(packId, quality, hash);
   const cached = bufferCache.get(key);
   if (cached) {
     touchMemory(key, cached);
@@ -121,13 +121,13 @@ function loadPackBuffer(
       if (hash) {
         const stored = await readIdb(key);
         if (stored) return stored;
-        const inFlight = bufferCache.get(packKey(dataId, quality, undefined));
+        const inFlight = bufferCache.get(packKey(packId, quality, undefined));
         if (inFlight) {
           const shared = await inFlight;
           if (shared) return shared;
         }
       }
-      const downloaded = await fetchCityPack(dataId, quality, hash);
+      const downloaded = await fetchCityPack(packId, quality, hash);
       if (!downloaded) return undefined;
       return downloaded;
     } catch {
@@ -151,19 +151,19 @@ export async function loadBakedCityPack(
   quality: CityPackQuality,
   hash?: string,
 ): Promise<BakedCityPack | undefined> {
-  const dataId = levelDataId(level);
-  const buffer = await loadPackBuffer(dataId, quality, hash);
+  const packId = packLevelId(level);
+  const buffer = await loadPackBuffer(packId, quality, hash);
   if (!buffer) return undefined;
   try {
     const unpacked = unpackCityPack(buffer);
     if (hash && unpacked.cityHash !== hash) {
-      bufferCache.delete(packKey(dataId, quality, hash));
-      bufferCache.delete(packKey(dataId, quality, undefined));
+      bufferCache.delete(packKey(packId, quality, hash));
+      bufferCache.delete(packKey(packId, quality, undefined));
       return undefined;
     }
-    const resolvedKey = packKey(dataId, quality, unpacked.cityHash);
+    const resolvedKey = packKey(packId, quality, unpacked.cityHash);
     if (!bufferCache.has(resolvedKey)) touchMemory(resolvedKey, Promise.resolve(buffer));
-    void writeIdb(resolvedKey, `poki_ignore:${dataId}:${quality}:`, buffer);
+    void writeIdb(resolvedKey, `poki_ignore:${packId}:${quality}:`, buffer);
     return unpacked;
   } catch (error) {
     console.warn(`City pack "${level}/${quality}" failed; falling back to procedural`, error);

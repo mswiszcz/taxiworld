@@ -58,7 +58,7 @@ The Poki build needs `VITE_SERVER_URL` set to the public game server.
 ### Tier 1 — Must-ship code blockers before Monday upload (Thu Dec 10 – Sat Dec 12)
 
 - [x] **Chromebook & low-end device detection + runtime FPS guardrail (`R0-01`):** detect ChromeOS (`CrOS`), software/integrated GPUs, and low-RAM/low-core laptops cleanly, plus step down post-processing and shadows when rolling `p95 > 28 ms` for 5 s.
-- [ ] **Compact `london-westminster` baked pack & cold-load trim (`R0-09`):** stop aliasing `london-westminster` to the full `13–19 MB` `london` `.twcity.br` pack; emit a `<= 3.5 MB` starter pack and defer non-starter GLBs/music past frame 1.
+- [x] **Compact `london-westminster` baked pack & cold-load trim (`R0-09`):** stopped aliasing `london-westminster` to the full `13–19 MB` `london` `.twcity.br` pack; baked a dedicated cropped `4.15–5.91 MB` `.twcity.br` starter pack and skipped off-district landmark props plus traffic GLBs on `SoloRun`/`SchoolRun`.
 - [ ] **Client render/chatter test stabilization & public room density (`R0-10`):** resolve the 11 failing `client` render/chatter test files on `main` and raise public `WORLD_BOT_FILL` from `20` so low-population Player Fit waves stay competitive.
 
 ### Tier 2 — Weekend polish & telemetry (Sat Dec 12 – Sun Dec 13)

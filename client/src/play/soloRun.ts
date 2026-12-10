@@ -223,6 +223,7 @@ export class SoloRun {
         "Westminster",
         undefined,
         this.setup.loadout.car,
+        { traffic: false },
       );
     } catch (error) {
       console.error(error);

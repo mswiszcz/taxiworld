@@ -10,6 +10,10 @@ export type LevelId = (typeof LEVEL_IDS)[number];
 export const DATA_LEVEL_IDS = [...PUBLIC_CITIES, SCHOOL_LEVEL_ID] as const;
 export type DataLevelId = (typeof DATA_LEVEL_IDS)[number];
 
+export const COMPACT_PACK_DISTRICTS = ["london-westminster"] as const;
+export const PACK_LEVEL_IDS = [...DATA_LEVEL_IDS, ...COMPACT_PACK_DISTRICTS] as const;
+export type PackLevelId = (typeof PACK_LEVEL_IDS)[number];
+
 export const SCHOOL = {
   coinsPerStar: 10,
   maxStars: 3,

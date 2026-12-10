@@ -24,6 +24,7 @@ import {
   type CityData,
   type CityEvent,
   type CollisionWorld,
+  type DistrictId,
   type Vec2,
 } from "@taxiworld/shared";
 import { platform } from "../platform/index.ts";
@@ -59,7 +60,12 @@ import { eventDressing } from "./eventDressing.ts";
 import { EventCrowd } from "./eventCrowd.ts";
 import { FIGURE_CAPS, ShutZones, protestCap, type FigureCaps } from "./eventLayout.ts";
 import { crowdRig } from "./models/crowdRig.ts";
-import { LONDON_LANDMARKS, landmarkModelNames, planLandmarks } from "./landmarks.ts";
+import {
+  LONDON_LANDMARKS,
+  districtLandmarkModelNames,
+  landmarkModelNames,
+  planLandmarks,
+} from "./landmarks.ts";
 import { LandmarkView } from "./landmarkView.ts";
 import {
   bakeModel,
@@ -161,12 +167,26 @@ export interface CityAssets {
   sky: Texture;
 }
 
+function cityModelsFor(options: { dressed?: boolean; district?: DistrictId }): readonly string[] {
+  if (options.dressed === false) return SCHOOL_MODELS;
+  if (!options.district) return CITY_MODELS;
+  const districtLandmarks = districtLandmarkModelNames(LONDON_LANDMARKS, options.district);
+  return [
+    ...districtLandmarks,
+    "fountain",
+    ...(options.district === "london-westminster" ? ["palace_pinnacle", "palace_turret"] : []),
+    ...WATERFRONT_MODELS,
+    ...TRIM_PIECES,
+    ...SCHOOL_MODELS,
+  ];
+}
+
 export async function loadCityAssets(
   quality: QualityProfile,
   maxTextureSize: number,
-  options: { dressed?: boolean } = {},
+  options: { dressed?: boolean; district?: DistrictId } = {},
 ): Promise<CityAssets> {
-  const modelList = options.dressed === false ? SCHOOL_MODELS : CITY_MODELS;
+  const modelList = cityModelsFor(options);
   const wallReliefPromise = quality.name === "low" ? null : loadSurfacePack("wallrelief", quality);
   const [
     entries,

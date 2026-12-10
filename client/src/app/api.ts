@@ -1,4 +1,4 @@
-import { levelDataId } from "@taxiworld/shared";
+import { levelDataId, packLevelId } from "@taxiworld/shared";
 import type {
   AdBonusResponse,
   AdCoinBoostResponse,
@@ -145,11 +145,11 @@ export async function fetchCityPack(
   quality: CityPackQuality,
   hash?: string,
 ): Promise<ArrayBuffer | null> {
-  const dataId = levelDataId(level);
+  const packId = packLevelId(level);
   const query = hash ? `?v=${encodeURIComponent(hash)}` : "";
   let response: Response;
   try {
-    response = await fetch(serverUrl(`/api/cities/${dataId}/pack/${quality}${query}`));
+    response = await fetch(serverUrl(`/api/cities/${packId}/pack/${quality}${query}`));
   } catch {
     return null;
   }

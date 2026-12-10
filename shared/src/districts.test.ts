@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import londonJson from "../data/london.json" with { type: "json" };
 import type { CityData, Road, Vec2 } from "./city.ts";
 import { CITY_HOTSPOTS, type CityId } from "./constants.ts";
-import { applyDistrict, type DistrictId } from "./districts.ts";
+import { applyDistrict, districtVisualCity, packLevelId, type DistrictId } from "./districts.ts";
 import { dropoffPoints } from "./dropoff.ts";
 import { innerRect, insidePerimeter, perimeterLines, uncoveredCrossings } from "./perimeter.ts";
 import { CollisionWorld, pointInPolygon } from "./physics.ts";
@@ -198,4 +198,22 @@ describe("applyDistrict on london", () => {
       });
     });
   }
+});
+
+describe("packLevelId and districtVisualCity", () => {
+  it("routes london-westminster to its own compact pack while mapping other districts to london", () => {
+    expect(packLevelId("london-westminster")).toBe("london-westminster");
+    expect(packLevelId("london-soho")).toBe("london");
+    expect(packLevelId("london")).toBe("london");
+    expect(packLevelId("school")).toBe("school");
+  });
+
+  it("crops london-westminster visuals substantially while keeping landmarks and Thames water", () => {
+    const visual = districtVisualCity(london, "london-westminster");
+    expect(visual).toBe(districtVisualCity(london, "london-westminster"));
+    expect(visual.buildings.length).toBeLessThan(london.buildings.length * 0.5);
+    expect(visual.roads.length).toBeLessThan(london.roads.length * 0.6);
+    expect(visual.landmarks.some((l) => l.id === "big-ben")).toBe(true);
+    expect(visual.areas.some((a) => a.kind === "water")).toBe(true);
+  });
 });
