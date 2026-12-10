@@ -12,6 +12,7 @@ import {
 } from "@taxiworld/shared";
 import type { TouchLayout } from "../input/touchPad.ts";
 import { normalizeAudioSettings, type AudioSettings } from "../audio/audioSettings.ts";
+import { applyColorblindClass } from "../game/colorblind.ts";
 
 const SESSION_KEY = "taxiworld.session";
 const LOADOUT_KEY = "taxiworld.loadout";
@@ -135,6 +136,7 @@ export function loadColorblind(): boolean {
 
 export function saveColorblind(on: boolean): void {
   write(COLORBLIND_KEY, on);
+  applyColorblindClass(on);
 }
 
 export function loadTouchLayout(): TouchLayout {

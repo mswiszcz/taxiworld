@@ -8,6 +8,8 @@ import {
   COLUMN_HEIGHT,
   GOLD_COLUMN_RGB,
   GOLD_RING_TINT,
+  PICKUP_CYAN,
+  PICKUP_GREEN,
   beaconColumnGeometry,
   columnFade,
   fencePanelCount,
@@ -288,5 +290,12 @@ describe("PickupRing", () => {
 
   it("is one draw call", () => {
     expect(new PickupRing().root.children).toHaveLength(1);
+  });
+
+  it("supports cyan pickupGlow palette for colorblind mode", () => {
+    const greenColor = pickupGlow(6, 4, PICKUP_GREEN).geometry.getAttribute("color");
+    const cyanColor = pickupGlow(6, 4, PICKUP_CYAN).geometry.getAttribute("color");
+    expect(greenColor.getY(0)).toBeGreaterThan(greenColor.getZ(0));
+    expect(cyanColor.getZ(0)).toBeGreaterThan(cyanColor.getX(0));
   });
 });

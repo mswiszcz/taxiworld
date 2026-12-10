@@ -1,4 +1,5 @@
 import type { AudioSettingsControl } from "../audio/audioEngine.ts";
+import { COLORBLIND_NOTE } from "../game/colorblind.ts";
 import { createAudioSettings } from "./audioSettings.ts";
 import { el } from "./dom.ts";
 import "./settingsButton.css";
@@ -82,6 +83,7 @@ export function createSettingsButton(
           { class: "menu-choice-options" },
           el("label", { class: "menu-option" }, offInput, el("span", {}, "Off")),
           el("label", { class: "menu-option" }, onInput, el("span", {}, "On")),
+          el("p", { class: "menu-choice-note" }, COLORBLIND_NOTE),
         ),
       ),
     );

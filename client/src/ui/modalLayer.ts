@@ -1,6 +1,7 @@
 import type { GarageTier } from "@taxiworld/shared";
 import type { AudioSettingsControl } from "../audio/audioEngine.ts";
 import { CAMERA_VIEWS, VIEW_LABELS, type CameraView } from "../game/cameraView.ts";
+import { COLORBLIND_NOTE } from "../game/colorblind.ts";
 import {
   arrowHold,
   controlRows,
@@ -226,6 +227,7 @@ function choiceGroup<T extends string>(
   legend: string,
   choices: readonly Choice<T>[],
   onChoose: (value: T) => void,
+  hint?: string,
 ): ChoiceGroup<T> {
   const inputs = choices.map((choice) => {
     const input = el("input", { type: "radio", name, value: choice.value });
@@ -239,9 +241,12 @@ function choiceGroup<T extends string>(
       el("label", { class: "menu-option" }, inputs[index]!, el("span", {}, choice.label)),
     ),
   );
+  if (hint) {
+    options.append(el("p", { id: `${name}-hint`, class: "menu-choice-note" }, hint));
+  }
   const group = el(
     "fieldset",
-    { class: "menu-choice" },
+    { class: "menu-choice", ...(hint ? { "aria-describedby": `${name}-hint` } : {}) },
     el("legend", { class: "menu-choice-legend" }, legend),
     options,
   );
@@ -303,8 +308,12 @@ function settingChoice(
       };
     }
     case "colorblind": {
-      const colorblind = choiceGroup("menu-colorblind", "Colorblind mode", ON_OFF, (value) =>
-        menu.setColorblind?.(value === "on"),
+      const colorblind = choiceGroup(
+        "menu-colorblind",
+        "Colorblind mode",
+        ON_OFF,
+        (value) => menu.setColorblind?.(value === "on"),
+        COLORBLIND_NOTE,
       );
       return {
         group: colorblind.group,

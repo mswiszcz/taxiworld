@@ -41,6 +41,8 @@ import {
   COLUMN_RGB,
   GOLD_COLUMN_RGB,
   GOLD_RING_TINT,
+  PICKUP_CYAN,
+  PICKUP_GREEN,
   RING_TINT,
   beaconColumnGeometry,
   columnFade,
@@ -705,15 +707,16 @@ export class ChaosOrbBeacon {
 export class PickupRing {
   readonly root = new Group();
   private readonly glow: Mesh;
-  private readonly positions: Float32Array;
-  private readonly layout: PickupGlowLayout;
-  private readonly resources: { dispose: () => void }[];
+  private readonly material: MeshBasicMaterial;
+  private positions: Float32Array;
+  private layout: PickupGlowLayout;
 
   constructor(
     private readonly radius = PICKUP_RADIUS,
     private readonly effects: MarkerEffects = FULL_EFFECTS,
+    private colorblind = false,
   ) {
-    const material = new MeshBasicMaterial({
+    const material = (this.material = new MeshBasicMaterial({
       color: new Color().setScalar(glowStrength(effects.bloom)),
       vertexColors: true,
       transparent: true,
@@ -721,16 +724,33 @@ export class PickupRing {
       depthWrite: false,
       side: DoubleSide,
       fog: false,
-    });
+    }));
     material.forceSinglePass = true;
-    const { geometry, layout } = pickupGlow(radius, pickupGlowCount(effects.vfx));
+    const { geometry, layout } = pickupGlow(
+      radius,
+      pickupGlowCount(effects.vfx),
+      colorblind ? PICKUP_CYAN : PICKUP_GREEN,
+    );
     this.layout = layout;
     this.positions = geometry.getAttribute("position").array as Float32Array;
     this.glow = new Mesh(geometry, material);
     this.glow.frustumCulled = false;
-    this.resources = [material, geometry];
     this.root.add(this.glow);
     this.root.visible = false;
+  }
+
+  setColorblind(colorblind: boolean): void {
+    if (this.colorblind === colorblind) return;
+    this.colorblind = colorblind;
+    this.glow.geometry.dispose();
+    const { geometry, layout } = pickupGlow(
+      this.radius,
+      pickupGlowCount(this.effects.vfx),
+      colorblind ? PICKUP_CYAN : PICKUP_GREEN,
+    );
+    this.layout = layout;
+    this.positions = geometry.getAttribute("position").array as Float32Array;
+    this.glow.geometry = geometry;
   }
 
   show(x: number, y: number, z: number, time: number): void {
@@ -748,6 +768,7 @@ export class PickupRing {
   }
 
   dispose(): void {
-    for (const resource of this.resources) resource.dispose();
+    this.material.dispose();
+    this.glow.geometry.dispose();
   }
 }

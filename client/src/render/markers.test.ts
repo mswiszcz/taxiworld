@@ -307,6 +307,22 @@ describe("PickupRing", () => {
     const glow = new PickupRing().root.children[0] as Mesh;
     expect((glow.material as MeshStandardMaterial).forceSinglePass).toBe(true);
   });
+
+  it("defaults to lime green and swaps to cyan in colorblind mode", () => {
+    const ring = new PickupRing();
+    const glow = ring.root.children[0] as Mesh;
+    expect(glow.geometry.getAttribute("color").getY(0)).toBeGreaterThan(
+      glow.geometry.getAttribute("color").getZ(0),
+    );
+    ring.setColorblind(true);
+    expect(glow.geometry.getAttribute("color").getZ(0)).toBeGreaterThan(
+      glow.geometry.getAttribute("color").getX(0),
+    );
+    ring.setColorblind(false);
+    expect(glow.geometry.getAttribute("color").getY(0)).toBeGreaterThan(
+      glow.geometry.getAttribute("color").getZ(0),
+    );
+  });
 });
 
 describe("DestinationBeacon column", () => {

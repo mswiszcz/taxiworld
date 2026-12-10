@@ -9,6 +9,12 @@ import {
   type ParcelView,
   type Vec2,
 } from "@taxiworld/shared";
+import {
+  customerMarkerShape,
+  minimapColors,
+  passengerDotColor,
+  type CustomerMarkerShape,
+} from "../game/colorblind.ts";
 import type { StampState } from "../game/garage.ts";
 import { placeNames, type LandmarkMark } from "../game/landmarkMarks.ts";
 import {
@@ -42,10 +48,7 @@ const FADE = "rgba(0, 0, 0, 1)";
 const HAZE_DEPTH = 0.42;
 const INK = "#1b1b1f";
 const HUNTING = "#ffc21a";
-const CARRYING = "#3be37a";
 const GOLD = "#ffc21a";
-const EVENT_RED = "#e5484d";
-const EVENT_AMBER = "#f5a524";
 const SHORTCUT_GOLD = "#ffd23f";
 const SHORTCUT_DASH = [10, 7];
 const SHORTCUT_STROKES = [
@@ -124,6 +127,7 @@ interface CachedFollowLayer {
   roads: CityData["roads"];
   shortcuts: CityData["shortcuts"];
   eventsKey: string;
+  colorblind: boolean;
   canvas: HTMLCanvasElement;
 }
 
@@ -137,6 +141,7 @@ function eventsKeyOf(events: readonly CityEvent[]): string {
 function getCachedFollowLayer(
   city: CityData,
   events: readonly CityEvent[],
+  colorblind: boolean,
 ): HTMLCanvasElement | undefined {
   const key = eventsKeyOf(events);
   const index = followLayerCache.findIndex(
@@ -145,7 +150,8 @@ function getCachedFollowLayer(
       entry.areas === city.areas &&
       entry.roads === city.roads &&
       entry.shortcuts === city.shortcuts &&
-      entry.eventsKey === key,
+      entry.eventsKey === key &&
+      entry.colorblind === colorblind,
   );
   if (index < 0) return undefined;
   const [hit] = followLayerCache.splice(index, 1);
@@ -156,6 +162,7 @@ function getCachedFollowLayer(
 function setCachedFollowLayer(
   city: CityData,
   events: readonly CityEvent[],
+  colorblind: boolean,
   canvas: HTMLCanvasElement,
 ): void {
   if (typeof HTMLCanvasElement !== "function" || !(canvas instanceof HTMLCanvasElement)) return;
@@ -165,6 +172,7 @@ function setCachedFollowLayer(
     roads: city.roads,
     shortcuts: city.shortcuts,
     eventsKey: eventsKeyOf(events),
+    colorblind,
     canvas,
   });
   while (followLayerCache.length > FOLLOW_CACHE_LIMIT) followLayerCache.shift();
@@ -175,7 +183,7 @@ export class Minimap {
   private readonly context: CanvasRenderingContext2D;
   private readonly city: CityData;
   private readonly events: readonly CityEvent[];
-  private readonly followLayer: HTMLCanvasElement;
+  private followLayer: HTMLCanvasElement;
   private readonly ground: HTMLCanvasElement;
   private readonly groundContext: CanvasRenderingContext2D;
   private readonly frameLayers = new Map<MinimapMode, HTMLCanvasElement>();
@@ -183,6 +191,7 @@ export class Minimap {
   private size: CssSize = { width: 0, height: 0 };
   private namePlacement: NamePlacement | undefined;
   private current: MinimapMode = DEFAULT_MINIMAP_MODE;
+  private colorblind = false;
   private smallCss = SMALL_CSS_PER_UNIT;
   private followCss: number | undefined;
   private markerScale = 1;
@@ -196,22 +205,18 @@ export class Minimap {
     city: CityData,
     events: readonly CityEvent[],
     initialMode: MinimapMode = DEFAULT_MINIMAP_MODE,
+    colorblind = false,
   ) {
     this.city = city;
     this.events = events;
     this.current = initialMode;
+    this.colorblind = colorblind;
     this.canvas = document.createElement("canvas");
     this.canvas.className = "minimap";
     this.canvas.setAttribute("role", "img");
     this.canvas.setAttribute("aria-label", "Minimap");
     this.context = this.canvas.getContext("2d")!;
-    const cachedFollow = getCachedFollowLayer(city, events);
-    if (cachedFollow) {
-      this.followLayer = cachedFollow;
-    } else {
-      this.followLayer = this.cityLayer(this.followLayerFrame(), 1, true, 1);
-      setCachedFollowLayer(city, events, this.followLayer);
-    }
+    this.followLayer = this.loadFollowLayer();
     this.ground = document.createElement("canvas");
     this.groundContext = this.ground.getContext("2d")!;
     const follow = FOLLOW_VIEWS[initialMode] ?? FOLLOW_VIEWS.mini!;
@@ -219,6 +224,22 @@ export class Minimap {
     this.observer =
       typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => this.onResize());
     this.observer?.observe(this.canvas);
+  }
+
+  private loadFollowLayer(): HTMLCanvasElement {
+    const cached = getCachedFollowLayer(this.city, this.events, this.colorblind);
+    if (cached) return cached;
+    const built = this.cityLayer(this.followLayerFrame(), 1, true, 1);
+    setCachedFollowLayer(this.city, this.events, this.colorblind, built);
+    return built;
+  }
+
+  setColorblind(on: boolean): void {
+    if (this.colorblind === on) return;
+    this.colorblind = on;
+    this.followLayer = this.loadFollowLayer();
+    this.frameLayers.clear();
+    this.seeThroughRoads = undefined;
   }
 
   dispose(): void {
@@ -287,26 +308,41 @@ export class Minimap {
         state.time ?? 0,
       );
     }
+    const palette = minimapColors(this.colorblind);
     for (const parcel of state.parcels) this.parcel(toMap([parcel.x, parcel.y]), parcel.item);
     for (const cab of state.cabs) {
       const revenge = state.revengeNet !== undefined && cab.net === state.revengeNet;
+      const point = toMap([cab.x, cab.y]);
+      const radius = (revenge ? 6 : cab.bot ? 3 : 4) * depthScale(frame, [cab.x, cab.y]);
       this.dot(
-        toMap([cab.x, cab.y]),
-        (revenge ? 6 : cab.bot ? 3 : 4) * depthScale(frame, [cab.x, cab.y]),
-        revenge ? "#ff3b30" : cab.bot ? "rgba(255,255,255,0.5)" : "#ffffff",
+        point,
+        radius,
+        revenge ? palette.revenge : cab.bot ? "rgba(255,255,255,0.5)" : "#ffffff",
         revenge,
         revenge ? GOLD : INK,
       );
+      if (revenge && this.colorblind) this.targetRing(point, radius + 3);
     }
     for (const customer of state.customers) {
       const point = toMap([customer.x, customer.y]);
-      this.dot(
-        point,
-        5 * depthScale(frame, [customer.x, customer.y]),
+      const radius = 5 * depthScale(frame, [customer.x, customer.y]);
+      const color = passengerDotColor(
+        customer.passenger,
         PASSENGER_HEX[customer.passenger],
-        true,
-        customer.surge ? GOLD : INK,
+        this.colorblind,
       );
+      const outlineColor = customer.surge ? GOLD : INK;
+      if (this.colorblind) {
+        this.shapedMarker(
+          point,
+          radius,
+          color,
+          customerMarkerShape(customer.passenger),
+          outlineColor,
+        );
+      } else {
+        this.dot(point, radius, color, true, outlineColor);
+      }
       if (state.stampCustomers.has(customer.id)) this.ring(point);
     }
     const waypoints =
@@ -315,7 +351,7 @@ export class Minimap {
       const route = routeOnMap(frame, state.position, waypoints, follow ? EDGE_MARGIN : undefined);
       const routeOpacity = Math.min(1, Math.max(0, state.routeOpacity ?? 1));
       if (state.routed && routeOpacity > 0.01) {
-        this.route(route.points, state.destination ? CARRYING : HUNTING, routeOpacity);
+        this.route(route.points, state.destination ? palette.carrying : HUNTING, routeOpacity);
       }
       if (state.destination) {
         this.flag(follow ? pinFlag(frame, route.flag, FLAG_GLYPH.corners, FLAG_RIM) : route.flag);
@@ -584,15 +620,27 @@ export class Minimap {
     markerScale: number,
   ): void {
     const project = (point: Vec2) => toFramePoint(frame, point);
+    const palette = minimapColors(this.colorblind);
     for (const event of this.events) {
       const shut = isShutEvent(event);
-      context.strokeStyle = shut ? EVENT_RED : EVENT_AMBER;
-      context.lineWidth = Math.max(1.5, event.roadWidth / frame.metresPerPixel);
+      const eventWidth = Math.max(1.5, event.roadWidth / frame.metresPerPixel);
+      context.strokeStyle = shut ? palette.eventShut : palette.eventRoadworks;
+      context.lineWidth = eventWidth;
       context.lineCap = shut ? "round" : "butt";
       context.setLineDash(shut ? [] : [EVENT_DASH * markerScale, EVENT_DASH * markerScale]);
       context.beginPath();
       for (const point of event.path) context.lineTo(...project(point));
       context.stroke();
+      if (shut && this.colorblind) {
+        context.strokeStyle = "#ffffff";
+        context.lineWidth = Math.max(1.5, eventWidth * 0.35);
+        context.lineCap = "butt";
+        context.setLineDash([2 * markerScale, 5 * markerScale]);
+        context.beginPath();
+        for (const point of event.path) context.lineTo(...project(point));
+        context.stroke();
+        context.strokeStyle = palette.eventShut;
+      }
       context.setLineDash([]);
       if (!shut) continue;
       context.lineCap = "round";
@@ -812,6 +860,49 @@ export class Minimap {
       if (!outline) return;
       context.lineWidth = 2;
       context.strokeStyle = outlineColor;
+      context.stroke();
+    });
+  }
+
+  private shapedMarker(
+    point: Vec2,
+    radius: number,
+    color: string,
+    shape: CustomerMarkerShape,
+    outlineColor: string,
+  ): void {
+    this.marker(point, this.markerScale, (context) => {
+      context.fillStyle = color;
+      context.beginPath();
+      if (shape === "circle") {
+        context.arc(0, 0, radius, 0, Math.PI * 2);
+      } else if (shape === "triangle") {
+        context.moveTo(0, -radius * 1.25);
+        context.lineTo(radius * 1.15, radius * 0.95);
+        context.lineTo(-radius * 1.15, radius * 0.95);
+        context.closePath();
+      } else if (shape === "diamond") {
+        context.moveTo(0, -radius * 1.25);
+        context.lineTo(radius * 1.25, 0);
+        context.lineTo(0, radius * 1.25);
+        context.lineTo(-radius * 1.25, 0);
+        context.closePath();
+      } else {
+        context.rect(-radius * 0.9, -radius * 0.9, radius * 1.8, radius * 1.8);
+      }
+      context.fill();
+      context.lineWidth = 2;
+      context.strokeStyle = outlineColor;
+      context.stroke();
+    });
+  }
+
+  private targetRing(point: Vec2, radius: number): void {
+    this.marker(point, this.markerScale, (context) => {
+      context.beginPath();
+      context.arc(0, 0, radius, 0, Math.PI * 2);
+      context.lineWidth = 1.8;
+      context.strokeStyle = "#ffffff";
       context.stroke();
     });
   }

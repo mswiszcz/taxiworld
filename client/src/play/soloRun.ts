@@ -357,11 +357,11 @@ export class SoloRun {
     };
     const beacon = new DestinationBeacon(undefined, markerEffects, "dropoff", this.colorblind);
     const chaosBeacon = new ChaosOrbBeacon(undefined, markerEffects);
-    const pickupRing = new PickupRing(undefined, markerEffects);
+    const pickupRing = new PickupRing(undefined, markerEffects, this.colorblind);
     const feel = new CabFeel(scene, this.audio.sound, music);
     this.minimapStyle = loadMinimapMode();
     const initialMapMode: MinimapMode = isTouchMode() ? "mini" : this.minimapStyle;
-    const minimap = new Minimap(city, level.events, initialMapMode);
+    const minimap = new Minimap(city, level.events, initialMapMode, this.colorblind);
     const hud = new Hud({
       minimap: minimap.canvas,
       tags: this.tags.root,
@@ -373,6 +373,7 @@ export class SoloRun {
       ),
       onPrompt: () => undefined,
       menu: SOLO_MENU,
+      colorblind: this.colorblind,
     });
     hud.setMapMode(initialMapMode);
     hud.setMaxMph(dialMaxMph(spec.maxSpeed * TOP_SPEED_FACTOR));
@@ -751,6 +752,9 @@ export class SoloRun {
     saveColorblind(on);
     this.arrow.setColorblind(on);
     this.ready?.beacon.setColorblind(on);
+    this.ready?.pickupRing.setColorblind(on);
+    this.ready?.minimap.setColorblind(on);
+    this.ready?.hud.setColorblind(on);
     this.ready?.hud.flashNotice(`Colorblind mode: ${on ? "on" : "off"}`);
     this.ready?.hud.modal.syncMenu(this.settings());
   }

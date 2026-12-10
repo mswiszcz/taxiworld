@@ -509,4 +509,50 @@ describe("Minimap", () => {
       expect(visible.texts).toEqual(["Big Ben"]);
     });
   });
+
+  describe("in colorblind mode", () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("draws yellow carrying route, sky-blue/magenta customers, white hazard dashes on shut roads, and revenge target ring", () => {
+      const contexts = stubDocument();
+      const minimap = new Minimap(city(), [shutEvent()], "mini", true);
+      minimap.draw({
+        ...state(),
+        destination: [100, 0],
+        route: [
+          [0, 0],
+          [100, 0],
+        ],
+        customers: [
+          { id: 1, x: 40, y: 0, passenger: "regular", destination: 0, stops: 1 },
+          { id: 2, x: 60, y: 0, passenger: "impatient", destination: 0, stops: 1 },
+        ],
+        cabs: [{ net: 7, x: 30, y: 0, bot: false }],
+        revengeNet: 7,
+      });
+      const visible = contexts[0]!;
+      const followLayer = contexts[1]!;
+      expect(visible.strokes.some((stroke) => stroke.strokeStyle === "#ffc21a")).toBe(true);
+      expect(visible.strokes.some((stroke) => stroke.strokeStyle === CARRYING)).toBe(false);
+      expect(visible.fills.some((fill) => fill.style === "#38bdf8")).toBe(true);
+      expect(visible.fills.some((fill) => fill.style === "#ff5a8a")).toBe(true);
+      expect(visible.fills.some((fill) => fill.style === "#ff4db8")).toBe(true);
+      expect(visible.strokes.some((stroke) => stroke.strokeStyle === "#ffffff")).toBe(true);
+      expect(followLayer.strokes.some((stroke) => stroke.strokeStyle === "#ff4db8")).toBe(true);
+      expect(followLayer.strokes.some((stroke) => stroke.strokeStyle === "#ffffff")).toBe(true);
+    });
+
+    it("rebuilds cached layers when setColorblind is toggled live", () => {
+      const contexts = stubDocument();
+      const minimap = new Minimap(city(), [shutEvent()], "mini", false);
+      const beforeLayer = contexts[1]!;
+      expect(beforeLayer.strokes.some((stroke) => stroke.strokeStyle === EVENT_RED)).toBe(true);
+
+      minimap.setColorblind(true);
+      const afterLayer = contexts.at(-1)!;
+      expect(afterLayer.strokes.some((stroke) => stroke.strokeStyle === "#ff4db8")).toBe(true);
+      minimap.draw({ ...state(), destination: [100, 0] });
+      expect(contexts[0]!.strokes.some((stroke) => stroke.strokeStyle === "#ffc21a")).toBe(true);
+    });
+  });
 });

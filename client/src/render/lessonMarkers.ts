@@ -108,7 +108,7 @@ export class LessonMarkers {
   ) {
     this.arrow = new GuideArrow(true, effects?.reducedMotion ?? false, colorblind);
     this.beacon = new DestinationBeacon(SCHOOL.ringRadius, effects, "dropoff", colorblind);
-    this.ring = new PickupRing(SCHOOL.ringRadius, effects);
+    this.ring = new PickupRing(SCHOOL.ringRadius, effects, colorblind);
     this.cones = new Cones(this.root, models, packAtlas, shadows);
     this.root.add(this.course, this.arrow.root, this.beacon.root, this.ring.root);
   }
@@ -116,6 +116,7 @@ export class LessonMarkers {
   setColorblind(colorblind: boolean): void {
     this.arrow.setColorblind(colorblind);
     this.beacon.setColorblind(colorblind);
+    this.ring.setColorblind(colorblind);
   }
 
   setLesson(lesson: Lesson): void {

@@ -224,12 +224,36 @@ export function beaconGlowGeometry(radius: number, ringTint: Rgb = RING_TINT): B
   ]);
 }
 
+export interface PickupPalette {
+  ring: Rgb;
+  halo: Rgb;
+  glintTip: Rgb;
+  glintBelly: Rgb;
+  shaftFoot: Rgb;
+}
+
 const LIME: Rgb = [0.6, 0.95, 0.2];
 const HALO_TINT: Rgb = [0.12, 0.24, 0.08];
 const GLINT_TIP: Rgb = [0.75, 0.95, 0.45];
 const GLINT_BELLY: Rgb = [0.4, 0.8, 0.2];
 const SHAFT_FOOT: Rgb = [0.35, 0.7, 0.15];
 const DARK: Rgb = [0, 0, 0];
+
+export const PICKUP_GREEN: PickupPalette = {
+  ring: LIME,
+  halo: HALO_TINT,
+  glintTip: GLINT_TIP,
+  glintBelly: GLINT_BELLY,
+  shaftFoot: SHAFT_FOOT,
+};
+
+export const PICKUP_CYAN: PickupPalette = {
+  ring: [0.22, 0.78, 1],
+  halo: [0.06, 0.22, 0.3],
+  glintTip: [0.62, 0.92, 1],
+  glintBelly: [0.22, 0.74, 0.98],
+  shaftFoot: [0.16, 0.56, 0.85],
+};
 
 export interface PickupGlowLayout {
   shafts: { first: number; count: number };
@@ -245,12 +269,12 @@ export function pickupGlowCount(vfx: number): number {
   return Math.max(3, Math.round(6 * vfx));
 }
 
-function shaftGeometry(count: number): BufferGeometry {
+function shaftGeometry(count: number, shaftFoot: Rgb): BufferGeometry {
   const geometry = new BufferGeometry();
   const colors: number[] = [];
   const index: number[] = [];
   for (let i = 0; i < count; i++) {
-    colors.push(...SHAFT_FOOT, ...SHAFT_FOOT, ...DARK, ...DARK);
+    colors.push(...shaftFoot, ...shaftFoot, ...DARK, ...DARK);
     const base = i * 4;
     index.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
   }
@@ -260,18 +284,18 @@ function shaftGeometry(count: number): BufferGeometry {
   return geometry;
 }
 
-function glintGeometry(count: number): BufferGeometry {
+function glintGeometry(count: number, glintTip: Rgb, glintBelly: Rgb): BufferGeometry {
   const geometry = new BufferGeometry();
   const colors: number[] = [];
   const index: number[] = [];
   for (let i = 0; i < count; i++) {
     colors.push(
-      ...GLINT_TIP,
-      ...GLINT_TIP,
-      ...GLINT_BELLY,
-      ...GLINT_BELLY,
-      ...GLINT_BELLY,
-      ...GLINT_BELLY,
+      ...glintTip,
+      ...glintTip,
+      ...glintBelly,
+      ...glintBelly,
+      ...glintBelly,
+      ...glintBelly,
     );
     const base = i * 6;
     for (let side = 0; side < 4; side++) {
@@ -285,13 +309,17 @@ function glintGeometry(count: number): BufferGeometry {
   return geometry;
 }
 
-export function pickupGlow(radius: number, count: number): PickupGlow {
+export function pickupGlow(
+  radius: number,
+  count: number,
+  palette: PickupPalette = PICKUP_GREEN,
+): PickupGlow {
   const ring = new RingGeometry(radius - 0.35, radius, 48).rotateX(-Math.PI / 2);
-  paint(ring.translate(0, 0.25, 0), () => LIME);
+  paint(ring.translate(0, 0.25, 0), () => palette.ring);
   const halo = new CylinderGeometry(radius, radius, 1.2, 32, 1, true);
-  paint(halo.translate(0, 0.6, 0), (_x, y) => scaled(HALO_TINT, 1 - y / 1.2));
-  const shafts = shaftGeometry(count);
-  const glints = glintGeometry(count);
+  paint(halo.translate(0, 0.6, 0), (_x, y) => scaled(palette.halo, 1 - y / 1.2));
+  const shafts = shaftGeometry(count, palette.shaftFoot);
+  const glints = glintGeometry(count, palette.glintTip, palette.glintBelly);
   const first = ring.getAttribute("position").count + halo.getAttribute("position").count;
   const geometry = merge([ring, halo, shafts, glints]);
   const layout = {

@@ -496,12 +496,16 @@ export class Match {
     ));
     const surgeBeacon = (this.surgeBeacon = new DestinationBeacon(16, markerEffects, "surge"));
     const chaosBeacon = (this.chaosBeacon = new ChaosOrbBeacon(undefined, markerEffects));
-    const pickupRing = (this.pickupRing = new PickupRing(undefined, markerEffects));
+    const pickupRing = (this.pickupRing = new PickupRing(
+      undefined,
+      markerEffects,
+      this.colorblind,
+    ));
     this.feel = new CabFeel(scene, this.audio.sound, music);
     const minimapStart = performance.now();
     this.minimapStyle = loadMinimapMode();
     const initialMapMode: MinimapMode = isTouchMode() ? "mini" : this.minimapStyle;
-    this.minimap = new Minimap(city, level.events, initialMapMode);
+    this.minimap = new Minimap(city, level.events, initialMapMode, this.colorblind);
     const minimapMs = Math.round(performance.now() - minimapStart);
     this.hud = new Hud({
       minimap: this.minimap.canvas,
@@ -509,6 +513,7 @@ export class Match {
       attribution: city.attribution,
       badge: personaBadge(parsedPersona(this.loadout.persona), HUD_BADGE_PIXELS, this.kit),
       onPrompt: () => this.startShift(),
+      colorblind: this.colorblind,
     });
     this.hud.setMapMode(initialMapMode);
     this.show = new Presentation(this.hud, this.audio.sound, Boolean(this.setup.party), () =>
@@ -1922,6 +1927,9 @@ export class Match {
     saveColorblind(on);
     this.arrow.setColorblind(on);
     this.beacon?.setColorblind(on);
+    this.pickupRing?.setColorblind(on);
+    this.minimap?.setColorblind(on);
+    this.hud?.setColorblind(on);
     this.hud?.flashNotice(`Colorblind mode: ${on ? "on" : "off"}`);
     this.hud?.modal.syncMenu(this.settings());
   }

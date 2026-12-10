@@ -27,7 +27,7 @@ import type { MissionCard } from "../game/wallet.ts";
 import { isTouchMode } from "../input/touchMode.ts";
 import { el, setText } from "./dom.ts";
 import { crownIcon, itemIcon } from "./icons.ts";
-import { createMapLegend } from "./mapLegend.ts";
+import { createMapLegend, updateMapLegend } from "./mapLegend.ts";
 import { ModalLayer } from "./modalLayer.ts";
 import { passengerAvatar, personaImage } from "./portrait.ts";
 import {
@@ -127,6 +127,7 @@ export interface HudOptions {
   badge: Promise<string>;
   onPrompt: () => void;
   menu?: MenuContext;
+  colorblind?: boolean;
 }
 
 function outlined(className: string, text = ""): HTMLElement {
@@ -253,7 +254,7 @@ export class Hud {
     hidden: true,
   });
   private readonly minimap: HTMLElement;
-  private readonly mapLegend = createMapLegend();
+  private readonly mapLegend: HTMLElement;
   readonly modal: ModalLayer;
   private readonly timers = new Set<number>();
   private now = 0;
@@ -274,6 +275,7 @@ export class Hud {
 
   constructor(options: HudOptions) {
     this.modal = new ModalLayer(options.menu ?? MATCH_MENU, options.attribution);
+    this.mapLegend = createMapLegend(options.colorblind ?? false);
     this.speedometer = new Speedometer();
     this.buildNitro();
     this.mission.append(
@@ -608,6 +610,10 @@ export class Hud {
   setMapMode(mode: MinimapMode): void {
     this.root.dataset.map = mode;
     this.mapLegend.hidden = mode !== "full";
+  }
+
+  setColorblind(on: boolean): void {
+    updateMapLegend(this.mapLegend, on);
   }
 
   setPodiumMode(active: boolean): void {

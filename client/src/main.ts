@@ -47,6 +47,7 @@ import {
 } from "./app/storage.ts";
 import type { SoloMode } from "./game/soloSession.ts";
 import { cabLook } from "./game/cabLook.ts";
+import { applyColorblindClass } from "./game/colorblind.ts";
 import { shopBuild } from "./game/garage.ts";
 import { parsedPersona } from "./game/parsedPersona.ts";
 import { PersonaSession } from "./game/personaSync.ts";
@@ -80,6 +81,7 @@ let refreshLanding: (() => void) | undefined;
 const personaSession = new PersonaSession();
 const kit = createPersonaKit(selectQuality(deviceTraits()));
 const PARTY_BADGE_PIXELS = 80;
+applyColorblindClass(loadColorblind());
 const settingsButton = createSettingsButton(audioEngine, {
   colorblind: { get: loadColorblind, set: saveColorblind },
 });
