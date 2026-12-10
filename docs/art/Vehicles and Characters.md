@@ -314,7 +314,7 @@ Moods (`render/crowdMood.ts`):
 | `hail`    | waiting customer while the own cab has no fare            | `hail`: waving                                                                                     |
 | `leap`    | customer boarding, alighting or poached                   | `leap`, spread over the jump                                                                       |
 
-The protest figures of [[Client#Daily events|daily events]] stand frozen in a cheer clip (one in three) or a chat clip at a phase of their own (`protestMotion`).
+The protest figures of [[Client#Daily events|daily events]] animate through looping protest clips (`cheer_a`, `cheer_b`, `hail`, `chat_a`/`chat_b`/`chat_c`) at staggered phases and tempos (`protestMotion`); placard holders play `cheer_a` while their instanced placards pump and sway in rhythm (`EventCrowd`).
 
 Nobody waves at a passing cab: only customers hail. Only `cheer` turns a figure to face the cab (`facesCab`).
 

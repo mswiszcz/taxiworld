@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DISMISS_SECONDS, LEAP_SECONDS, RECOVER_SECONDS } from "./crowdMood.ts";
 import {
+  CLIP_LOOPS,
   CLIP_STRIDE,
   DRUNK_SHARE,
   benchClap,
@@ -373,23 +374,46 @@ describe("strollMotion", () => {
 });
 
 describe("protestMotion", () => {
-  const crowd = Array.from({ length: 60 }, (_, look) => protestMotion(look));
+  const looks = Array.from({ length: 60 }, (_, look) => look);
 
-  it("holds one person in one pose", () => {
-    expect(protestMotion(17)).toEqual(protestMotion(17));
+  it("is deterministic for a given look and time", () => {
+    expect(protestMotion(TABLE, 17, 3.5)).toEqual(protestMotion(TABLE, 17, 3.5));
   });
 
-  it("raises the arms of a third", () => {
-    expect(crowd.filter(({ clip }) => clip.startsWith("cheer_"))).toHaveLength(20);
+  it("advances phase as time progresses", () => {
+    const t0 = protestMotion(TABLE, 17, 0);
+    const t1 = protestMotion(TABLE, 17, 1.2);
+    expect(t1.clip).toBe(t0.clip);
+    expect(t1.phase).toBeGreaterThan(t0.phase);
   });
 
-  it("has the others talking", () => {
-    expect(crowd.filter(({ clip }) => clip.startsWith("chat_"))).toHaveLength(40);
+  it("mixes looping cheer, hail, and chat clips across empty-handed marchers", () => {
+    const crowd = looks.map((look) => protestMotion(TABLE, look, 2.5));
+    for (const { clip } of crowd) expect(CLIP_LOOPS[clip]).toBe(true);
+    expect(crowd.some(({ clip }) => clip.startsWith("cheer_"))).toBe(true);
+    expect(crowd.some(({ clip }) => clip === "hail")).toBe(true);
+    expect(crowd.some(({ clip }) => clip.startsWith("chat_"))).toBe(true);
   });
 
-  it("catches neighbours at different moments", () => {
-    const moments = new Set(crowd.map(({ phase }) => phase.toFixed(2)));
-    expect(moments.size).toBeGreaterThan(30);
+  it("keeps placard holders in cheer_a", () => {
+    for (const look of looks) {
+      expect(protestMotion(TABLE, look, 1.5, true).clip).toBe("cheer_a");
+    }
+  });
+
+  it("staggers initial phases and tempos across neighbours", () => {
+    const atStart = new Set(looks.map((look) => protestMotion(TABLE, look, 0).phase.toFixed(2)));
+    expect(atStart.size).toBeGreaterThan(30);
+    const deltas = new Set(
+      looks
+        .filter((look) => protestMotion(TABLE, look, 0, true).clip === "cheer_a")
+        .map((look) =>
+          (
+            protestMotion(TABLE, look, 1, true).phase - protestMotion(TABLE, look, 0, true).phase
+          ).toFixed(4),
+        ),
+    );
+    expect(deltas.size).toBeGreaterThan(1);
   });
 });
 

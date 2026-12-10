@@ -402,11 +402,35 @@ export function parkMotion(
 }
 
 const GOLDEN = 0.618034;
+const PROTEST_RATE_MIN = 0.9;
+const PROTEST_RATE_SPAN = 0.2;
+const PROTEST_RATE_STEPS = 5;
 
-export function protestMotion(look: number): Motion {
-  return only(
-    idleMotion(),
-    look % 3 === 0 ? pick(CHEERS, look) : chatClip(look),
-    (look * GOLDEN) % 1,
-  );
+function protestClip(look: number, placard: boolean): ClipName {
+  if (placard) return "cheer_a";
+  switch (look % 6) {
+    case 0:
+    case 3:
+      return "cheer_a";
+    case 1:
+      return "cheer_b";
+    case 2:
+      return "hail";
+    default:
+      return chatClip(look);
+  }
+}
+
+export function protestMotion(
+  table: ClipTable,
+  look: number,
+  time: number,
+  placard = false,
+  out: Motion = idleMotion(),
+): Motion {
+  const clip = protestClip(look, placard);
+  const offset = (look * GOLDEN) % 1;
+  const rate =
+    PROTEST_RATE_MIN + ((look % PROTEST_RATE_STEPS) / (PROTEST_RATE_STEPS - 1)) * PROTEST_RATE_SPAN;
+  return only(out, clip, offset + (time * rate) / table.clips[clip].seconds);
 }

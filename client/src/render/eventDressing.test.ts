@@ -30,9 +30,9 @@ describe("eventDressing", () => {
       }
     });
 
-    it("raises the placards with the marchers", () => {
-      solid!.computeBoundingBox();
-      expect(solid!.boundingBox!.max.y).toBeCloseTo(2.575 * FIGURE_SCALE);
+    it("leaves placards out of the static solid mesh and records their colours on marchers", () => {
+      expect(solid).toBeUndefined();
+      expect(crowd.some(({ placard }) => placard !== undefined)).toBe(true);
     });
   });
 });

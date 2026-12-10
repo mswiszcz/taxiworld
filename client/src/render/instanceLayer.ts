@@ -124,6 +124,26 @@ export class InstanceLayer {
     this.count++;
   }
 
+  setMotionAt(index: number, rows: PoseRows): void {
+    this.motion?.setXYZ(index, rows.a, rows.b, rows.mix);
+    this.motionOther?.setXYZW(index, rows.share, rows.otherA, rows.otherB, rows.otherMix);
+  }
+
+  commitMotion(): void {
+    if (this.count === 0) return;
+    if (this.motion) this.upload(this.motion, 3);
+    if (this.motionOther) this.upload(this.motionOther, 4);
+  }
+
+  setMatrixAt(index: number, matrix: Matrix4): void {
+    this.mesh.setMatrixAt(index, matrix);
+  }
+
+  commitMatrices(): void {
+    if (this.count === 0) return;
+    this.upload(this.mesh.instanceMatrix, 16);
+  }
+
   end(): void {
     this.mesh.count = this.count;
     this.mesh.visible = this.count > 0;

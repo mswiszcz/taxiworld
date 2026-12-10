@@ -50,12 +50,10 @@ import { applyGroundDetail, loadSurfacePack } from "./groundDetail.ts";
 import { partitionByChunk } from "./groundChunks.ts";
 import { OcclusionCuller } from "./occlusionCull.ts";
 import { GROUND_LAYERS, groundOcclusionGeometry } from "./groundOcclusion.ts";
-import { eventDressing, type EventFigure } from "./eventDressing.ts";
+import { eventDressing } from "./eventDressing.ts";
+import { EventCrowd } from "./eventCrowd.ts";
 import { FIGURE_CAPS, ShutZones, protestCap, type FigureCaps } from "./eventLayout.ts";
-import { motionRows, protestMotion } from "./crowdMotion.ts";
-import { dressed, figureLayer } from "./figures.ts";
 import { crowdRig } from "./models/crowdRig.ts";
-import { InstanceLayer } from "./instanceLayer.ts";
 import { LONDON_LANDMARKS, landmarkModelNames, planLandmarks } from "./landmarks.ts";
 import { LandmarkView } from "./landmarkView.ts";
 import {
@@ -67,7 +65,6 @@ import {
 } from "./modelBake.ts";
 import { loadDecalAtlas } from "./decalAtlas.ts";
 import { loadLandmarkAtlas } from "./landmarkAtlas.ts";
-import { figureGeometry } from "./models/people.ts";
 import { loadPackAtlas } from "./packAtlas.ts";
 import { PACK_PROP_MODELS, loadPropAtlas } from "./propAtlas.ts";
 import type { QualityProfile } from "./quality.ts";
@@ -267,14 +264,14 @@ export class CityView {
   readonly propPositions: ReadonlyMap<number, Vector3>;
   readonly ads: AdView;
   private readonly water: ToonWater;
-  private readonly owned: (BatchedMesh | BufferGeometry | Material | Texture | InstanceLayer)[] =
-    [];
+  private readonly owned: (BatchedMesh | BufferGeometry | Material | Texture)[] = [];
   private readonly smashables: Smashables;
   private readonly landmarks: LandmarkView;
   private readonly shortcuts: ShortcutMarkers;
   readonly streetLife: StreetLife;
   private readonly trims: StreetTrimView;
   private readonly ambience: Ambience;
+  private eventCrowd: EventCrowd | undefined;
   readonly staticShadow: StaticSunShadow;
   private readonly staticCasters = new Set<Object3D>();
   private readonly occluder: OcclusionCuller;
@@ -979,6 +976,7 @@ export class CityView {
     this.trims.update(camera);
     this.streetLife.cycleSignals(time);
     this.ambience.update(time);
+    this.eventCrowd?.animate(time, camera);
   }
 
   dispose(): void {
@@ -988,6 +986,7 @@ export class CityView {
     this.streetLife.dispose();
     this.trims.dispose();
     this.ambience.dispose();
+    this.eventCrowd?.dispose();
     this.ads.dispose();
     this.smashables.dispose();
     this.shortcuts.dispose();
@@ -1033,7 +1032,16 @@ export class CityView {
       (x, y) => this.surface.surfaceHeight(x, y) + ROAD_LIFT.major,
     );
     if (solid) this.add(solid, material, { cast: shadows, receive: true }).name = EVENT_DRESSING;
-    this.addEventCrowd(crowd, shadows);
+    if (crowd.length > 0) {
+      this.eventCrowd = new EventCrowd(
+        this.root,
+        crowd,
+        material,
+        shadows,
+        EVENT_DRESSING,
+        crowdRig().table,
+      );
+    }
     if (ground) {
       this.add(
         ground,
@@ -1049,27 +1057,6 @@ export class CityView {
         GROUND_LAYERS.markings + 0.5,
       ).name = EVENT_DRESSING;
     }
-  }
-
-  private addEventCrowd(crowd: readonly EventFigure[], shadows: boolean): void {
-    const layers = new Map<number, InstanceLayer>();
-    const colours = { skin: 0, hair: 0, top: 0, bottom: 0 };
-    const { table } = crowdRig();
-    for (const { variant, look, at } of crowd) {
-      let layer = layers.get(variant);
-      if (!layer) {
-        const geometry = figureGeometry(variant);
-        layer = figureLayer(this.root, geometry, { cast: shadows, receive: true }, EVENT_DRESSING);
-        layers.set(variant, layer);
-        this.owned.push(layer, geometry);
-      }
-      layer.pushZoned(
-        at,
-        dressed(variant, look, undefined, colours),
-        motionRows(table, protestMotion(look)),
-      );
-    }
-    for (const layer of layers.values()) layer.end();
   }
 
   private add(

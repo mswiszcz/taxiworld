@@ -7,6 +7,7 @@ import {
   IcosahedronGeometry,
   Matrix4,
   Quaternion,
+  Sphere,
   Vector3,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -24,6 +25,7 @@ export interface EventFigure {
   variant: number;
   look: number;
   at: Matrix4;
+  placard: number | undefined;
 }
 
 export interface EventDressing {
@@ -34,7 +36,7 @@ export interface EventDressing {
 
 export const DECAL_LIFT = 0.03;
 const RIM_RISE = 0.04;
-const PLACARD_HEX = ["#ff4d4d", "#ffd23f", "#3ba3ff", "#f5f5f5"] as const;
+export const PLACARD_HEX = ["#ff4d4d", "#ffd23f", "#3ba3ff", "#f5f5f5"] as const;
 const STICK_HEX = "#8a6a45";
 const RUBBLE_HEX = ["#6d6b74", "#a8a39a", "#6e5640"] as const;
 const FLOOR_HEX = "#11181d";
@@ -64,10 +66,12 @@ export function eventDressing(
       for (const figure of protestCrowd(event, figureCap)) {
         const [x, y] = figure.position;
         const at = kit.place(x, surfaceAt(x, y), y, figure.yaw, FIGURE_SCALE);
-        crowd.push({ variant: figure.variant, look: figure.look, at: at.clone() });
-        if (figure.placard !== undefined) {
-          solids.push(kit.placard(figure.placard).applyMatrix4(at));
-        }
+        crowd.push({
+          variant: figure.variant,
+          look: figure.look,
+          at: at.clone(),
+          placard: figure.placard,
+        });
       }
     } else if (event.kind === "collapse") {
       const site = collapseSite(event);
@@ -95,7 +99,6 @@ export function eventDressing(
       if (patch) ground.patch(patch);
     }
   }
-  kit.dispose();
   return { solid: merged(solids), ground: ground.geometry(), crowd };
 }
 
@@ -122,15 +125,16 @@ function painted(source: BufferGeometry, hex: string): BufferGeometry {
   return geometry;
 }
 
+export function placardGeometries(): { stick: BufferGeometry; board: BufferGeometry } {
+  const stick = painted(new BoxGeometry(0.05, 1.35, 0.05).translate(0, 0.05, 0), STICK_HEX);
+  const board = painted(new BoxGeometry(0.04, 0.55, 0.8).translate(0, 0.85, 0), "#ffffff");
+  const sphere = new Sphere(new Vector3(0, 0.4, 0), 1.6);
+  stick.boundingSphere = sphere.clone();
+  board.boundingSphere = sphere;
+  return { stick, board };
+}
+
 class SolidKit {
-  private readonly placards = PLACARD_HEX.map((hex) => {
-    const stick = painted(new BoxGeometry(0.05, 1.35, 0.05).translate(0.12, 1.5, 0.32), STICK_HEX);
-    const board = painted(new BoxGeometry(0.04, 0.55, 0.8).translate(0.12, 2.3, 0.32), hex);
-    const placard = mergeGeometries([stick, board], false)!;
-    stick.dispose();
-    board.dispose();
-    return placard;
-  });
   private readonly matrix = new Matrix4();
   private readonly rotation = new Quaternion();
   private readonly size = new Vector3();
@@ -141,10 +145,6 @@ class SolidKit {
       this.rotation.setFromAxisAngle(UP, yaw),
       this.size.setScalar(scale),
     );
-  }
-
-  placard(colour: number): BufferGeometry {
-    return this.placards[colour % this.placards.length]!.clone();
   }
 
   rubble(size: number, tone: number): BufferGeometry {
@@ -174,10 +174,6 @@ class SolidKit {
     jet.dispose();
     crown.dispose();
     return plume;
-  }
-
-  dispose(): void {
-    for (const geometry of this.placards) geometry.dispose();
   }
 }
 
