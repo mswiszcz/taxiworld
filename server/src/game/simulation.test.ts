@@ -455,6 +455,30 @@ describe("Simulation", () => {
       expect(ofKind(sim.step(), "pickup")).toEqual([]);
     });
 
+    it("picks up on a drift-stop at 6 m/s with handbrake held", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a");
+      const customer = waitingCustomer(sim);
+      park(cab, [customer.position[0] - 2, customer.position[1]]);
+      cab.car.vx = 6;
+      send(sim, cab.profile.id, { handbrake: true });
+      expect(ofKind(sim.step(), "pickup")).toEqual([
+        { kind: "pickup", net: cab.net, customerId: customer.id, passenger: "regular", stops: 1 },
+      ]);
+      expect([cab.car.vx, cab.car.vy]).toEqual([0, 0]);
+    });
+
+    it("does not pick up at 6 m/s without handbrake", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a");
+      const customer = waitingCustomer(sim);
+      park(cab, [customer.position[0] - 2, customer.position[1]]);
+      cab.car.vx = 6;
+      send(sim, cab.profile.id, { handbrake: false });
+      expect(ofKind(sim.step(), "pickup")).toEqual([]);
+      expect(cab.fare).toBeNull();
+    });
+
     it("ignores customers out of radius", () => {
       const { sim } = setup();
       const cab = join(sim, "a");
@@ -528,6 +552,31 @@ describe("Simulation", () => {
       fare.timeLeft = fare.timeLimit * 0.05;
       const [dropoff] = ofKind(deliver(sim, cab), "dropoff");
       expect(dropoff).toMatchObject({ rating: "slow", timeBonus: 0 });
+    });
+
+    it("drops off on a drift-stop at 6 m/s with handbrake held", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a");
+      pickUp(sim, cab);
+      const [x, y] = dropoffOf(cab);
+      park(cab, [x - 2, y]);
+      cab.car.vx = 6;
+      send(sim, cab.profile.id, { handbrake: true });
+      expect(ofKind(sim.step(), "dropoff")).toHaveLength(1);
+      expect([cab.car.vx, cab.car.vy]).toEqual([0, 0]);
+      expect(cab.fare).toBeNull();
+    });
+
+    it("does not drop off at 6 m/s without handbrake", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a");
+      pickUp(sim, cab);
+      const [x, y] = dropoffOf(cab);
+      park(cab, [x - 2, y]);
+      cab.car.vx = 6;
+      send(sim, cab.profile.id, { handbrake: false });
+      expect(ofKind(sim.step(), "dropoff")).toEqual([]);
+      expect(cab.fare).not.toBeNull();
     });
 
     it("does not drop off away from the destination", () => {

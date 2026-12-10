@@ -10,6 +10,7 @@ import {
   type CarId,
   type PassengerKind,
 } from "@taxiworld/shared";
+import type { TouchLayout } from "../input/touchPad.ts";
 
 const SESSION_KEY = "taxiworld.session";
 const LOADOUT_KEY = "taxiworld.loadout";
@@ -20,6 +21,7 @@ const GUIDE_ARROW_KEY = "taxiworld.guideArrow";
 const GPS_KEY = "taxiworld.gps";
 const SEEN_PASSENGER_INTROS_KEY = "taxiworld.seenPassengerIntros";
 const NEW_PASSENGER_PICKUPS_KEY = "taxiworld.newPassengerPickups";
+const TOUCH_LAYOUT_KEY = "taxiworld:touchLayout";
 
 export type Session = AuthResponse;
 
@@ -123,6 +125,15 @@ export function loadGuideArrow(): boolean {
 
 export function saveGuideArrow(shown: boolean): void {
   write(GUIDE_ARROW_KEY, shown);
+}
+
+export function loadTouchLayout(): TouchLayout {
+  const value = read(TOUCH_LAYOUT_KEY);
+  return value === "stick" || value === "arcade" ? value : "arcade";
+}
+
+export function saveTouchLayout(layout: TouchLayout): void {
+  write(TOUCH_LAYOUT_KEY, layout);
 }
 
 export function loadGps(): boolean {

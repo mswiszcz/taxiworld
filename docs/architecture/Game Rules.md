@@ -184,7 +184,7 @@ A bot carrying a group goes to the current leg. Its goal is valid only while the
 A cab picks up the **nearest** available waiting customer within `PICKUP_RADIUS` (**9 m**; **22 m** under Fare & Coin Magnet (at any speed)) when all hold:
 
 - on shift, not parked, with no fare;
-- speed < `STOPPED_SPEED` (**4.5 m/s**);
+- speed < `STOPPED_SPEED` (**4.5 m/s**), or speed < `DRIFT_STOP_SPEED` (**7.5 m/s**) while the handbrake is held (a drift-stop; velocity snaps to 0 on pickup);
 - on the ground (`car.airborne` is false; `z` is absolute height, see [[Terrain and Physics]]);
 - not out of its own time: an unshared clock at zero takes no pickups (`outOfOwnTime` in `server/src/game/simulation.ts`).
 
@@ -207,7 +207,7 @@ At pickup, the time above is multiplied by the passenger kind's `timeFactor` ([[
 
 ## Dropoff
 
-Stopped (same rules as pickup) within `DROPOFF_RADIUS` (**14 m**) of the destination's **drop-off point**, not the landmark anchor itself. The rating comes from the fraction of fare time left:
+Stopped (same rules as pickup, including the handbrake drift-stop below `DRIFT_STOP_SPEED` **7.5 m/s**, snapping velocity to 0 on delivery) within `DROPOFF_RADIUS` (**14 m**) of the destination's **drop-off point**, not the landmark anchor itself. The rating comes from the fraction of fare time left:
 
 | Rating   | Fare time left | Shared-clock cash bonus (`SPEED_BONUS`) | Party unshared time bonus |
 | -------- | -------------- | --------------------------------------- | ------------------------- |

@@ -47,6 +47,7 @@ describe("controlRows", () => {
     it("drops the item button on touch", () => {
       expect(actions(controlRows(SCHOOL_MENU, true))).toEqual([
         "Drive",
+        "Brake / reverse",
         "Handbrake",
         "Nitro",
         "Menu",
@@ -62,6 +63,12 @@ describe("menuSettings", () => {
 
   it("hides GPS and the arrow in the school", () => {
     expect(menuSettings(SCHOOL_MENU)).toEqual(["view", "sound"]);
+  });
+
+  it("adds the touch layout only for touch", () => {
+    expect(menuSettings(MATCH_MENU, true)).toContain("touchLayout");
+    expect(menuSettings(MATCH_MENU)).not.toContain("touchLayout");
+    expect(menuSettings(MATCH_MENU, false)).not.toContain("touchLayout");
   });
 });
 

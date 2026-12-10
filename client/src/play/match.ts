@@ -48,10 +48,12 @@ import {
   consumePendingNewPassenger,
   loadGps,
   loadGuideArrow,
+  loadTouchLayout,
   loadSeenPassengerIntros,
   markPassengerIntroSeen,
   saveGps,
   saveGuideArrow,
+  saveTouchLayout,
   type Loadout,
   type Session,
 } from "../app/storage.ts";
@@ -106,7 +108,7 @@ import { nextCab, resultsBalance } from "../game/nextCab.ts";
 import { Controls } from "../input/controls.ts";
 import { DriveInputSampler, lockedInput, type Action } from "../input/mapping.ts";
 import { buzz, isTouchMode } from "../input/touchMode.ts";
-import { TouchPad } from "../input/touchPad.ts";
+import { TouchPad, type TouchLayout } from "../input/touchPad.ts";
 import { INTERPOLATION_DELAY_MS, InterpolationBuffer, type Pose } from "../net/interpolation.ts";
 import { CarPredictor, TrafficTrack } from "../net/prediction.ts";
 import { TrafficLead } from "../net/trafficLead.ts";
@@ -205,7 +207,7 @@ const firstDrive = new FirstDrive();
 const PUBLIC_PLACE = "London";
 
 export class Match {
-  private readonly touchPad = new TouchPad();
+  private readonly touchPad = new TouchPad({ layout: loadTouchLayout(), enabled: isTouchMode });
   private readonly controls = new Controls([this.touchPad]);
   private readonly sampler = new DriveInputSampler();
   private readonly audio = new GameAudio();
@@ -1374,6 +1376,7 @@ export class Match {
           setGps: (on) => this.setGps(on),
           setGuideArrow: (shown) => this.setGuideArrow(shown),
           setMuted: (muted) => this.setMuted(muted),
+          setTouchLayout: (layout) => this.setTouchLayout(layout),
           tier: this.setup.party
             ? 5
             : this.shop?.progress
@@ -1394,6 +1397,7 @@ export class Match {
       partyGpsOff: this.partyGpsOff(),
       guideArrow: this.arrow.shown,
       muted: audioEngine.playerMuted,
+      touchLayout: this.touchPad.layout,
     };
   }
 
@@ -1424,6 +1428,14 @@ export class Match {
     this.arrow.shown = shown;
     saveGuideArrow(shown);
     this.hud?.flashNotice(`Guide arrow: ${shown ? "on" : "off"}`);
+    this.hud?.modal.syncMenu(this.settings());
+  }
+
+  private setTouchLayout(layout: TouchLayout): void {
+    saveTouchLayout(layout);
+    this.touchPad.setLayout(layout);
+    this.touch?.setLayout(layout);
+    this.hud?.flashNotice(`Touch controls: ${layout === "arcade" ? "Arcade" : "Floating stick"}`);
     this.hud?.modal.syncMenu(this.settings());
   }
 

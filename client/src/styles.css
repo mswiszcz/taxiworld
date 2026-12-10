@@ -3439,6 +3439,50 @@ html.touch .touch-controls {
   width: 190px;
 }
 
+.touch-steer-pad {
+  bottom: max(28px, env(safe-area-inset-bottom));
+  display: none;
+  gap: 16px;
+  left: max(16px, env(safe-area-inset-left));
+  position: absolute;
+  z-index: 2;
+}
+
+.touch-controls.is-arcade .touch-steer-pad {
+  display: flex;
+}
+
+.touch-controls.is-arcade .touch-stick-hint {
+  display: none;
+}
+
+.touch-controls.is-stick .touch-brake {
+  display: none;
+}
+
+.touch-btn.touch-left,
+.touch-btn.touch-right {
+  height: 84px;
+  position: relative;
+  width: 84px;
+}
+
+.touch-arrow {
+  font-size: 28px;
+  line-height: 1;
+}
+
+.touch-brake {
+  bottom: 106px;
+  height: 68px;
+  right: 104px;
+  width: 68px;
+}
+
+.rotate-overlay.is-dismissed {
+  display: none !important;
+}
+
 .touch-btn,
 .touch-pause {
   align-items: center;
@@ -3999,6 +4043,23 @@ html.touch .menu-option span {
   .rotate-overlay .muted {
     font: 15px var(--body);
     text-shadow: none;
+  }
+
+  html.touch.portrait-ok .rotate-overlay {
+    display: none;
+  }
+
+  html.touch.portrait-ok .touch-controls {
+    bottom: 0;
+    height: 38vh;
+    inset: auto 0 0;
+    max-height: 320px;
+    min-height: 180px;
+  }
+
+  html.touch.portrait-ok .touch-stick-zone {
+    height: 100%;
+    top: auto;
   }
 }
 

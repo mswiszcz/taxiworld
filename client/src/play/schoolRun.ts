@@ -13,7 +13,7 @@ import {
   type LessonEvent,
   type LessonRun,
 } from "@taxiworld/shared";
-import type { Loadout } from "../app/storage.ts";
+import { loadTouchLayout, saveTouchLayout, type Loadout } from "../app/storage.ts";
 import { audioEngine } from "../audio/audioEngine.ts";
 import { music } from "../audio/musicPlayer.ts";
 import { screechIntensity } from "../audio/sound.ts";
@@ -26,7 +26,7 @@ import { nextLessonId } from "../game/school.ts";
 import { Controls } from "../input/controls.ts";
 import { DriveInputSampler, type Action } from "../input/mapping.ts";
 import { buzz, isTouchMode } from "../input/touchMode.ts";
-import { TouchPad } from "../input/touchPad.ts";
+import { TouchPad, type TouchLayout } from "../input/touchPad.ts";
 import { platform } from "../platform/index.ts";
 import { CameraMoments } from "../render/cameraMoments.ts";
 import type { CameraDrive } from "../render/chaseCamera.ts";
@@ -89,7 +89,7 @@ interface Ready {
 }
 
 export class SchoolRun {
-  private readonly touchPad = new TouchPad();
+  private readonly touchPad = new TouchPad({ layout: loadTouchLayout(), enabled: isTouchMode });
   private readonly controls = new Controls([this.touchPad]);
   private readonly sampler = new DriveInputSampler();
   private readonly audio = new GameAudio();
@@ -489,18 +489,30 @@ export class SchoolRun {
           settings: () => this.settings(),
           setView: (view) => this.setView(view),
           setMuted: (muted) => this.setMuted(muted),
+          setTouchLayout: (layout) => this.setTouchLayout(layout),
         });
     }
   }
 
   private settings(): MenuSettings {
-    return { view: this.ready?.scene.camera.view ?? loadView(), muted: audioEngine.playerMuted };
+    return {
+      view: this.ready?.scene.camera.view ?? loadView(),
+      muted: audioEngine.playerMuted,
+      touchLayout: this.touchPad.layout,
+    };
   }
 
   private setView(view: CameraView): void {
     if (!this.ready) return;
     this.ready.scene.camera.view = view;
     saveView(view);
+    this.hud?.modal.syncMenu(this.settings());
+  }
+
+  private setTouchLayout(layout: TouchLayout): void {
+    saveTouchLayout(layout);
+    this.touchPad.setLayout(layout);
+    this.ready?.touch.setLayout(layout);
     this.hud?.modal.syncMenu(this.settings());
   }
 

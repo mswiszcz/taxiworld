@@ -7,6 +7,7 @@ import {
   CITY_HOTSPOTS,
   CollisionWorld,
   DROPOFF_RADIUS,
+  DRIFT_STOP_SPEED,
   IDLE_INPUT,
   INTEREST_RADIUS,
   ITEMS,
@@ -1377,9 +1378,20 @@ export class Simulation implements ItemContext {
   private handleFares(cab: Cab): void {
     if (!cab.onShift || cab.parked || cab.car.airborne) return;
     const magnet = hasEffect(cab.effects, "magnet");
-    if (!magnet && speedOf(cab.car) >= STOPPED_SPEED) return;
+    const speed = speedOf(cab.car);
+    if (!magnet && !(speed < STOPPED_SPEED || (cab.input.handbrake && speed < DRIFT_STOP_SPEED)))
+      return;
+    const driftStop = !magnet && speed >= STOPPED_SPEED;
     if (cab.fare) {
+      const before = this.events.length;
       this.tryDropoff(cab, magnet ? ITEMS.magnet.fareRadius : DROPOFF_RADIUS);
+      if (
+        driftStop &&
+        this.events.slice(before).some((event) => event.kind === "dropoff" && event.net === cab.net)
+      ) {
+        cab.car.vx = 0;
+        cab.car.vy = 0;
+      }
       return;
     }
     if (this.outOfOwnTime(cab)) return;
@@ -1405,6 +1417,10 @@ export class Simulation implements ItemContext {
       this.options.city.data.landmarks,
       [cab.car.x, cab.car.y],
     );
+    if (driftStop) {
+      cab.car.vx = 0;
+      cab.car.vy = 0;
+    }
     this.events.push({
       kind: "pickup",
       net: cab.net,

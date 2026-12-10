@@ -10,6 +10,7 @@ import {
   type MenuSettings,
 } from "../game/menuContext.ts";
 import { MENU_TAB_LABELS, MENU_TABS, tabForKey, type MenuTab } from "../game/menuTabs.ts";
+import type { TouchLayout } from "../input/touchPad.ts";
 import { isTouchMode } from "../input/touchMode.ts";
 import { el } from "./dom.ts";
 import { howToPlay } from "./howToPlay.ts";
@@ -22,6 +23,7 @@ export interface PauseMenu {
   setGps?: (on: boolean) => void;
   setGuideArrow?: (shown: boolean) => void;
   setMuted: (muted: boolean) => void;
+  setTouchLayout?: (layout: TouchLayout) => void;
   tier?: GarageTier;
 }
 
@@ -63,7 +65,7 @@ export class ModalLayer {
     const exit = el("button", { type: "button", class: "btn" }, this.context.exit);
     resume.addEventListener("click", menu.resume);
     exit.addEventListener("click", menu.exit);
-    const settings = settingsForm(menu, menuSettings(this.context));
+    const settings = settingsForm(menu, menuSettings(this.context, isTouchMode()));
     const content: Record<MenuTab, HTMLElement> = {
       howTo: howToPlay(menu.tier),
       controls: controlsTable(controlRows(this.context, isTouchMode())),
@@ -284,6 +286,21 @@ function settingChoice(
           arrow.check(onOff(settings.guideArrow ?? false));
           arrow.hold(arrowHold(settings));
         },
+      };
+    }
+    case "touchLayout": {
+      const layout = choiceGroup(
+        "menu-touch-layout",
+        "Touch controls",
+        [
+          { value: "arcade", label: "Arcade" },
+          { value: "stick", label: "Floating stick" },
+        ],
+        (value) => menu.setTouchLayout?.(value),
+      );
+      return {
+        group: layout.group,
+        sync: (settings) => layout.check(settings.touchLayout ?? "arcade"),
       };
     }
     case "sound": {

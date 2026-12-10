@@ -9,10 +9,14 @@ import {
 } from "./touchPad.ts";
 
 function padWithStick(dx: number, dy: number): TouchPad {
-  const pad = new TouchPad();
+  const pad = new TouchPad({ layout: "stick" });
   pad.startStick(1, 100, 200);
   pad.moveStick(1, 100 + dx, 200 + dy);
   return pad;
+}
+
+function arcadePad(enabled = true): TouchPad {
+  return new TouchPad({ layout: "arcade", enabled: () => enabled });
 }
 
 describe("joystickAxes", () => {
@@ -163,6 +167,66 @@ describe("TouchPad buttons", () => {
       pad.releaseAll();
       expect(pad.poll()).toMatchObject({ throttle: 0, nitroHeld: false });
     });
+  });
+});
+
+describe("TouchPad arcade layout", () => {
+  it("auto-accelerates when enabled", () => {
+    expect(arcadePad(true).poll().throttle).toBe(1);
+  });
+
+  it("stays neutral on desktop when disabled", () => {
+    expect(arcadePad(false).poll().throttle).toBe(0);
+    expect(new TouchPad().poll().throttle).toBe(0);
+    expect(new TouchPad().layout).toBe("arcade");
+  });
+
+  it("brakes and reverses when brake is held", () => {
+    const pad = arcadePad(true);
+    pad.press(5, "brake");
+    expect(pad.poll().throttle).toBe(-1);
+    expect(pad.poll().throttle).toBe(-1);
+    pad.release(5);
+    expect(pad.poll().throttle).toBe(1);
+  });
+
+  it("steers left and right with pure horizontal input", () => {
+    const left = arcadePad();
+    left.press(5, "left");
+    expect(left.poll().steer).toBe(1);
+    const right = arcadePad();
+    right.press(6, "right");
+    expect(right.poll().steer).toBe(-1);
+  });
+
+  it("uses only the horizontal axis from a stick drag, with no vertical leak", () => {
+    const pad = arcadePad(true);
+    pad.startStick(1, 100, 200);
+    pad.moveStick(1, 100 - STICK_RADIUS, 200 - STICK_RADIUS);
+    const controls = pad.poll();
+    expect(controls.steer).toBeGreaterThan(0);
+    expect(controls.throttle).toBe(1);
+    const verticalOnly = arcadePad(true);
+    verticalOnly.startStick(1, 100, 200);
+    verticalOnly.moveStick(1, 100, 200 - STICK_RADIUS);
+    expect(verticalOnly.poll()).toMatchObject({ steer: 0, throttle: 1 });
+  });
+
+  it("maps drift to handbrake and nitro to nitroHeld", () => {
+    const pad = arcadePad();
+    pad.press(5, "drift");
+    pad.press(6, "nitro");
+    expect(pad.poll()).toMatchObject({ handbrake: true, nitroHeld: true });
+  });
+
+  it("falls back to stick behaviour in stick layout", () => {
+    const pad = padWithStick(0, -STICK_RADIUS);
+    expect(pad.layout).toBe("stick");
+    expect(pad.poll()).toMatchObject({ throttle: 1, steer: 0 });
+    pad.setLayout("arcade");
+    expect(pad.layout).toBe("arcade");
+    expect(pad.stick).toBeUndefined();
+    expect(pad.poll().throttle).toBe(0);
   });
 });
 

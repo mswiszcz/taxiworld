@@ -1,10 +1,13 @@
 import type { ItemId } from "@taxiworld/shared";
 import { itemName } from "../game/format.ts";
-import type { TouchButton, TouchPad } from "../input/touchPad.ts";
+import type { TouchButton, TouchLayout, TouchPad } from "../input/touchPad.ts";
 import { el } from "./dom.ts";
 import { controlIcon, itemIcon } from "./icons.ts";
 
-const ACTION_BUTTONS: readonly [Exclude<TouchButton, "item" | "pause">, string][] = [
+const ACTION_BUTTONS: readonly [
+  Exclude<TouchButton, "item" | "pause" | "left" | "right" | "brake">,
+  string,
+][] = [
   ["drift", "Drift"],
   ["nitro", "Nitro"],
 ];
@@ -51,25 +54,63 @@ export class TouchControls {
     );
     this.bindButton("item", this.item);
     this.setItem(null);
+    const left = this.button(
+      "left",
+      "touch-btn touch-left",
+      "Left",
+      el("span", { class: "touch-arrow", "aria-hidden": "true" }, "←"),
+      el("span", { class: "touch-label" }, "Left"),
+    );
+    const right = this.button(
+      "right",
+      "touch-btn touch-right",
+      "Right",
+      el("span", { class: "touch-arrow", "aria-hidden": "true" }, "→"),
+      el("span", { class: "touch-label" }, "Right"),
+    );
+    const steerPad = el("div", { class: "touch-steer-pad" }, left, right);
+    const brake = this.button(
+      "brake",
+      "touch-btn touch-brake",
+      "Brake",
+      el("span", { class: "touch-label" }, "Brake"),
+    );
     this.root = el(
       "div",
       { class: "touch-controls" },
       this.zone,
-      el("div", { class: "touch-buttons" }, ...actions, ...(items ? [this.item] : [])),
+      steerPad,
+      el("div", { class: "touch-buttons" }, brake, ...actions, ...(items ? [this.item] : [])),
       this.pause,
     );
+    this.setLayout(this.pad.layout);
     this.root.addEventListener("contextmenu", (event) => event.preventDefault());
     this.root.addEventListener("gesturestart", (event) => event.preventDefault());
+    const dismiss = el(
+      "button",
+      { type: "button", class: "btn rotate-dismiss" },
+      "Play in portrait anyway",
+    );
     this.rotateOverlay = el(
       "div",
       { class: "rotate-overlay", role: "alert" },
       el("div", { class: "rotate-phone", "aria-hidden": "true" }),
       el("p", {}, "Rotate your phone"),
       el("p", { class: "muted" }, "Taxiworld plays in landscape."),
+      dismiss,
     );
+    dismiss.addEventListener("click", () => {
+      this.rotateOverlay.classList.add("is-dismissed");
+      document.documentElement.classList.add("portrait-ok");
+    });
     window.addEventListener("blur", this.releaseAll);
     document.addEventListener("visibilitychange", this.releaseAll);
     this.portrait.addEventListener("change", this.releaseAll);
+  }
+
+  setLayout(layout: TouchLayout): void {
+    this.root.classList.toggle("is-arcade", layout === "arcade");
+    this.root.classList.toggle("is-stick", layout === "stick");
   }
 
   setItem(item: ItemId | null): void {
@@ -104,6 +145,7 @@ export class TouchControls {
   }
 
   dispose(): void {
+    document.documentElement.classList.remove("portrait-ok");
     window.removeEventListener("blur", this.releaseAll);
     document.removeEventListener("visibilitychange", this.releaseAll);
     this.portrait.removeEventListener("change", this.releaseAll);

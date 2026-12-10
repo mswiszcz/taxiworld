@@ -36,6 +36,7 @@ export const TRAFFIC_FLING = { base: 1.3, perKick: 0.06, maxSpeed: 45 } as const
 export const PICKUP_RADIUS = 9;
 export const DROPOFF_RADIUS = 14;
 export const STOPPED_SPEED = 4.5;
+export const DRIFT_STOP_SPEED = 7.5;
 
 export const FARE_BASE = 5;
 export const FARE_PER_METER = 0.02;

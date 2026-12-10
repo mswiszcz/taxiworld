@@ -1,3 +1,4 @@
+import type { TouchLayout } from "../input/touchPad.ts";
 import type { CameraView } from "./cameraView.ts";
 
 export interface MenuSettings {
@@ -6,10 +7,11 @@ export interface MenuSettings {
   partyGpsOff?: boolean;
   guideArrow?: boolean;
   muted: boolean;
+  touchLayout?: TouchLayout;
 }
 
 export type MenuFeature = "items" | "nextShift" | "retry" | "gps" | "guideArrow" | "minimap";
-export type MenuSetting = "view" | "gps" | "guideArrow" | "sound";
+export type MenuSetting = "view" | "gps" | "guideArrow" | "sound" | "touchLayout";
 
 export const PARTY_GPS_NOTE = "Off for this party";
 const NEEDS_GPS_NOTE = "Needs GPS";
@@ -57,7 +59,8 @@ const KEYBOARD_CONTROLS: readonly ControlRow[] = [
 ];
 
 const TOUCH_CONTROLS: readonly ControlRow[] = [
-  { action: "Drive", keys: "Left thumb: drag anywhere on the left half" },
+  { action: "Drive", keys: "Auto-accelerate · Left/Right steer" },
+  { action: "Brake / reverse", keys: "Hold BRAKE" },
   { action: "Handbrake", keys: "Hold DRIFT" },
   { action: "Nitro", keys: "Hold NITRO" },
   { action: "Use item", keys: "Tap ITEM", needs: "items" },
@@ -82,8 +85,9 @@ export function controlRows(context: MenuContext, touch: boolean): [string, stri
   ]);
 }
 
-export function menuSettings(context: MenuContext): MenuSetting[] {
-  return offered(SETTINGS, context).map((row) => row.setting);
+export function menuSettings(context: MenuContext, touch = false): MenuSetting[] {
+  const settings = offered(SETTINGS, context).map((row) => row.setting);
+  return touch ? [...settings, "touchLayout"] : settings;
 }
 
 export function arrowHold(settings: Pick<MenuSettings, "gps" | "partyGpsOff">): string | undefined {
