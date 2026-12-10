@@ -59,19 +59,19 @@ Every milestone in Phase 4 holds scene triangles flat (`+0` to neutral) on `low`
   - `air-desktop`: `1,448,416` tris / `195` calls / `1.03 ms` scene GPU; `air-low`: `517,998` tris / `111` calls / `0.40 ms` scene GPU.
   - Live First Shift drive (`live-cruise.png` 68 mph, `live-drift.png` 52 mph, `live-boost.png` 84–85 mph): `0` console/WebGL errors.
 
-### 2. Milestone 4B — Blocky Toy-Hero Modular Pedestrians _(Done & GPU-verified — `tools/art/captures/gfx-p4b-r1/`, original `bpy`/`bmesh` from scratch)_
+### 2. Milestone 4B — Blocky Toy-Hero Modular Pedestrians _(Done & GPU-verified — `tools/art/captures/gfx-p4b-r2/`, sculpted original `bpy`/`bmesh` from scratch)_
 
 - **Original blocky toy-hero modular parts (`tools/art/toy_crowd.py` + `npm run art:crowd`):**
-  - Replaced all 24 legacy Poly Pro crowd GLBs (`ped_*_{man,woman}*.glb`) with 16 original bevelled low-poly `bmesh` modular parts × 2 LODs (`32` GLBs: `ped_body`, 5 tops `ped_top_{tee,jacket,backpack,hoodie,tank}`, 4 bottoms `ped_bottom_{jeans,shorts,skirt,cargos}`, and 6 headwear/hair styles `ped_head_{spiky,cap,bob,beanie,parted,bun}`) sharing the 18-bone `TOY_CANON` skeleton (`hips = 0.78`, `upper_arm = 1.215`), Cycles vertex AO (`_ao`), and linear glTF `COLOR_0` vertex colours.
-  - Verified against Nano Banana orthographic turnaround and wardrobe kit sheets (`ped_hero_turnaround.jpg`, `ped_modular_kit_sheet.jpg`) across 3 contact-sheet iterations plus `art:rig-audit` (`max_ratio` `1.000–1.343 <= 2.200`), `art:check`, and `art:audit`.
+  - Replaced all 24 legacy Poly Pro crowd GLBs (`ped_*_{man,woman}*.glb`) with 16 original sculpted low-poly `bmesh` modular parts × 2 LODs (`32` GLBs: `ped_body`, 5 tops `ped_top_{tee,jacket,backpack,hoodie,tank}`, 4 bottoms `ped_bottom_{jeans,shorts,skirt,cargos}`, and 6 headwear/hair styles `ped_head_{spiky,cap,bob,beanie,parted,bun}`) sharing the 18-bone `TOY_CANON` skeleton (`hips = 0.78`, `upper_arm = 1.215`), Cycles vertex AO (`_ao`), and linear glTF `COLOR_0` vertex colours.
+  - Iterated across 3 local Blender full-body + two-half portrait/shoe close-up rounds (`toy_crowd_sheet_p2_r{1..3}.png`, `toy_crowd_closeup_p2_r{1..3}.png`) and `inspect_model.py` diagnostics against Nano Banana orthographic turnaround and wardrobe kit sheets (`ped_hero_turnaround.jpg`, `ped_modular_kit_sheet.jpg`): 5-ring tapered-jaw head, catchlight eyes, arched brows, warm smile, 6-sided sculpted limbs/arms, 4-ring V-tapered athletic torsos, open bomber jacket panels clearing tucked inner tee, watertight sloped sneaker/boot lofts on 8-sided chamfered midsoles, stepped knit beanie cuff, domed cap, and A-line bob. Near parts range `84–356` tris (worst-case assembled near pedestrian `1,128 <= 1,150` tris, ~`1,000` tris avg); `art:rig-audit` passes at `max_ratio 1.000–1.340 <= 2.200`, `art:check`, and `art:audit`.
 - **Client modular randomization & rendering (`library.ts`, `crowdMaterial.ts`, `crowdRig.ts`, `people.ts`, `figures.ts`, `passengers.ts`, `eventCrowd.ts`, `crowdMotion.ts`):**
   - Enabled `vertexColors: true` without texture atlas dependency on `crowdMaterial.ts`, baked the shared single skeleton in `crowdRig.ts`, added `HEADWEAR_HEX` and `PEDESTRIAN_VARIANTS = 120` (`5 tops × 4 bottoms × 6 headwear`) in `people.ts`, and batched all 4 modular parts cleanly in `Figures`, `SeatedPassengers`, `passengerFigure`, and `EventCrowd` (mapping `variant = 2` to `ped_top_backpack + ped_bottom_jeans + ped_head_spiky` for the `pickup` showcase).
-- **Verified AMD Vulkan GPU captures (`tools/art/captures/gfx-p4b-r1/`):**
-  - `corner-desktop`: `1,354,268` tris / `211` calls / `1.15 ms` scene GPU; `corner-low`: `499,016` tris / `120` calls / `0.55 ms` scene GPU.
-  - `pickup-desktop`: `1,286,377` tris / `216` calls / `0.99 ms` scene GPU; `pickup-low`: `543,956` tris / `122` calls / `0.49 ms` scene GPU.
-  - `traffic-desktop`: `1,377,152` tris / `200` calls / `1.03 ms` scene GPU; `traffic-low`: `525,429` tris / `126` calls / `0.44 ms` scene GPU.
-  - `air-desktop`: `1,439,343` tris / `211` calls / `1.03 ms` scene GPU; `air-low`: `528,101` tris / `115` calls / `0.40 ms` scene GPU.
-  - Live First Shift drive (`live-cruise.png`, `live-drift.png`, `live-boost.png`): `0` console/WebGL errors.
+- **Verified AMD Vulkan GPU captures (`tools/art/captures/gfx-p4b-r2/`):**
+  - `corner-desktop`: `1,375,216` tris / `227` calls / `1.13 ms` scene GPU; `corner-low`: `507,318` tris / `122` calls / `0.56 ms` scene GPU (still below Phase 3 `1,428,751` / `520,660` baselines).
+  - `pickup-desktop`: `1,303,471` tris / `220` calls / `0.99 ms` scene GPU; `pickup-low`: `551,970` tris / `124` calls / `0.49 ms` scene GPU.
+  - `traffic-desktop`: `1,394,170` tris / `204` calls / `1.04 ms` scene GPU; `traffic-low`: `533,893` tris / `128` calls / `0.45 ms` scene GPU.
+  - `air-desktop`: `1,462,551` tris / `215` calls / `1.02 ms` scene GPU; `air-low`: `535,749` tris / `117` calls / `0.40 ms` scene GPU.
+  - Live First Shift drive (`live-cruise.png` 91 mph, `live-drift.png` 29 mph, `live-boost.png` 81 mph): `0` console/WebGL errors.
 
 ### 3. Milestone 4C — Hero Cab (`cabbie`) Silhouette, Open Door & Expressive Driver _(neutral tris)_
 
