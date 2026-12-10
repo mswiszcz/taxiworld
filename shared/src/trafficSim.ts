@@ -274,6 +274,10 @@ export class Traffic {
   hit(car: TrafficCar, other: CarState, body: ContactBody): boolean {
     if ((car.knock?.lift ?? 0) > TRAFFIC_CONTACT_BODY.airborne) return false;
     const own = trafficBodies(car.id);
+    const reach = body.radius + own.knocked.radius + 0.01;
+    if (Math.abs(car.state.x - other.x) > reach || Math.abs(car.state.y - other.y) > reach) {
+      return false;
+    }
     const trial = { ...car.state };
     const pushed = { ...other };
     if (!resolveCarPair(pushed, body, trial, own.knocked)) return false;

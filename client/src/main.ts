@@ -22,6 +22,7 @@ import {
   fetchShop,
   logout,
   lookupParty,
+  pokiProfile,
   postLessonResult,
 } from "./app/api.ts";
 import { audioEngine } from "./audio/audioEngine.ts";
@@ -493,7 +494,8 @@ async function play(
     },
     {
       city: "london",
-      shop,
+      shop:
+        shop ?? (import.meta.env.VITE_PLATFORM === "poki" ? pokiProfile.shopState() : undefined),
       testDrive: Boolean(testDriveCar),
       fromRookie,
       connect: (handlers, day) =>
@@ -512,6 +514,15 @@ async function play(
             persona: driveLoadout.persona,
             body: driveLoadout.body,
             platform: platform.id,
+            ...(import.meta.env.VITE_PLATFORM === "poki"
+              ? {
+                  profile: pokiProfile.helloProfile(
+                    "london",
+                    driveLoadout.car,
+                    session.user.username,
+                  ),
+                }
+              : {}),
           }),
         }),
     },

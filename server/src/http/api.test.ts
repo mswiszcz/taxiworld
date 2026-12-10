@@ -728,7 +728,7 @@ describe("GET /api/cities/:id/events", () => {
     const response = await app.inject("/api/cities/london/events");
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ day: TEST_DAY, events: fixtureEvents(TEST_DAY) });
-    expect(response.headers["cache-control"]).toBe("no-store");
+    expect(response.headers["cache-control"]).toBe("public, max-age=300");
   });
 
   it("serves yesterday's events", async () => {

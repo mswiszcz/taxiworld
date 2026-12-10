@@ -16,6 +16,7 @@ export interface ShiftMetrics {
 
 export interface ShiftOutcome {
   ownerId: string;
+  displayName?: string;
   guest: boolean;
   city: CityId;
   car: CarId;

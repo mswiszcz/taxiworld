@@ -12,6 +12,7 @@ import type {
   CityEventsResponse,
   CityId,
   CityPackQuality,
+  DataLevelId,
   LessonId,
   LevelId,
   LessonResultRequest,
@@ -32,15 +33,14 @@ import type {
   WheelState,
 } from "@taxiworld/shared";
 import { serverUrl } from "../net/serverUrl.ts";
+import { ApiError } from "./apiError.ts";
+import { LocalProfileStore } from "./localProfile.ts";
 
-export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+export { ApiError };
+
+export const pokiProfile = new LocalProfileStore();
+
+const isLocalPoki = (): boolean => import.meta.env.VITE_PLATFORM === "poki";
 
 function fallbackMessage(status: number): string {
   if (status >= 500) return "The game server is having trouble. Try again shortly.";
@@ -66,6 +66,32 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string):
   return (await response.json()) as T;
 }
 
+function postMetricEvent(
+  ownerId: string,
+  kind:
+    | "firstDrive"
+    | "rookieToLive"
+    | "ad:podiumBoost"
+    | "ad:doubleCoins"
+    | "ad:testDrive"
+    | "ad:coinBoost"
+    | "ad:wheel",
+  valueMs = 0,
+  meta?: string,
+): void {
+  fetch(serverUrl("/api/metrics/event"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      ownerId,
+      kind,
+      valueMs: Math.round(valueMs),
+      ...(meta ? { meta } : {}),
+    }),
+    keepalive: true,
+  }).catch(() => undefined);
+}
+
 export type AuthMode = "login" | "register";
 
 export function authenticate(
@@ -82,6 +108,7 @@ export function authenticate(
 }
 
 export function createGuest(name: string, previousToken?: string): Promise<AuthResponse> {
+  if (isLocalPoki()) return Promise.resolve(pokiProfile.createGuest(name));
   return request(
     "/api/auth/guest",
     { method: "POST", body: JSON.stringify({ name }) },
@@ -90,16 +117,40 @@ export function createGuest(name: string, previousToken?: string): Promise<AuthR
 }
 
 export function logout(token: string): Promise<void> {
+  if (isLocalPoki()) return Promise.resolve();
   return request("/api/auth/logout", { method: "POST" }, token);
 }
 
 export function fetchMe(token: string): Promise<unknown> {
+  if (isLocalPoki()) {
+    return Promise.resolve({
+      user: { id: pokiProfile.id, username: pokiProfile.name, guest: true },
+      best: [],
+      wallet: pokiProfile.shopState().balance,
+    });
+  }
   return request("/api/me", {}, token);
 }
 
 const cityHashes = new Map<LevelId, string>();
+const cachedLandmarks = new Map<DataLevelId, readonly { id: string; name: string }[]>();
 
-function rememberCityHash(level: LevelId, etag: string | null): void {
+interface PokiDataManifest {
+  hashes?: Partial<Record<DataLevelId, string>>;
+  packs?: Partial<Record<string, string>>;
+}
+
+let manifestPromise: Promise<PokiDataManifest | null> | undefined;
+
+function loadPokiManifest(): Promise<PokiDataManifest | null> {
+  if (!isLocalPoki()) return Promise.resolve(null);
+  manifestPromise ??= fetch("./data/manifest.json")
+    .then((response) => (response.ok ? (response.json() as Promise<PokiDataManifest>) : null))
+    .catch(() => null);
+  return manifestPromise;
+}
+
+function rememberCityHash(level: LevelId, etag: string | null | undefined): void {
   if (!etag) return;
   const clean = etag.replace(/^W\//, "").replaceAll('"', "");
   if (!clean) return;
@@ -125,6 +176,20 @@ export function cityHashOf(level: LevelId): string | undefined {
 
 export async function fetchCity(level: LevelId): Promise<CityData> {
   const dataId = levelDataId(level);
+  if (isLocalPoki()) {
+    const manifest = await loadPokiManifest();
+    try {
+      const local = await fetch(`./data/${dataId}.json`);
+      if (local.ok) {
+        const data = (await local.json()) as CityData;
+        rememberCityHash(level, manifest?.hashes?.[dataId] ?? local.headers.get("etag"));
+        cachedLandmarks.set(dataId, data.landmarks);
+        return data;
+      }
+    } catch {
+      // Fall back to server in dev mode when ./data is not bundled.
+    }
+  }
   let response: Response;
   try {
     response = await fetch(serverUrl(`/api/cities/${dataId}`));
@@ -137,7 +202,9 @@ export async function fetchCity(level: LevelId): Promise<CityData> {
     throw new ApiError(response.status, message);
   }
   rememberCityHash(level, response.headers.get("etag"));
-  return (await response.json()) as CityData;
+  const data = (await response.json()) as CityData;
+  cachedLandmarks.set(dataId, data.landmarks);
+  return data;
 }
 
 export async function fetchCityPack(
@@ -146,6 +213,19 @@ export async function fetchCityPack(
   hash?: string,
 ): Promise<ArrayBuffer | null> {
   const packId = packLevelId(level);
+  if (isLocalPoki()) {
+    const manifest = await loadPokiManifest();
+    const bundled = manifest?.packs?.[`${packId}:${quality}`];
+    const dataHash = manifest?.hashes?.[levelDataId(level)];
+    if (bundled && (!hash || !dataHash || dataHash === hash)) {
+      try {
+        const local = await fetch(`./data/${bundled}`);
+        if (local.ok) return local.arrayBuffer();
+      } catch {
+        // Fall through to remote fetch.
+      }
+    }
+  }
   const query = hash ? `?v=${encodeURIComponent(hash)}` : "";
   let response: Response;
   try {
@@ -175,6 +255,7 @@ function post<T>(path: string, token: string, body?: unknown): Promise<T> {
 }
 
 export function createParty(token: string): Promise<CreatePartyResponse> {
+  if (isLocalPoki()) return post("/api/parties", token, { name: pokiProfile.name });
   return post("/api/parties", token);
 }
 
@@ -183,42 +264,56 @@ export function lookupParty(code: string): Promise<PartyLookupResponse> {
 }
 
 export function fetchShop(token: string): Promise<ShopState> {
+  if (isLocalPoki()) return Promise.resolve(pokiProfile.shopState());
   return request("/api/shop", {}, token);
 }
 
 export function buyItem(token: string, item: ShopItemId): Promise<ShopState> {
+  if (isLocalPoki()) return Promise.resolve(pokiProfile.buy(item));
   return post("/api/shop/buy", token, { item });
 }
 
 export function savePersona(token: string, persona: string): Promise<ShopState> {
+  if (isLocalPoki()) return Promise.resolve(pokiProfile.setPersona(persona));
   return request("/api/persona", { method: "PUT", body: JSON.stringify({ persona }) }, token);
 }
 
 export function equipItem(token: string, item: ShopItemId, car: CarId): Promise<ShopState> {
+  if (isLocalPoki()) return Promise.resolve(pokiProfile.equip(item, car));
   return post("/api/shop/equip", token, { item, car });
 }
 
 export function unequipTuning(token: string, slot: TuningSlot, car: CarId): Promise<ShopState> {
+  if (isLocalPoki()) return Promise.resolve(pokiProfile.unequip({ slot, car }));
   return post("/api/shop/unequip", token, { slot, car });
 }
 
 export function unequipCosmetic(token: string, kind: StyleKind, car: CarId): Promise<ShopState> {
+  if (isLocalPoki()) return Promise.resolve(pokiProfile.unequip({ kind, car }));
   return post("/api/shop/unequip", token, { kind, car });
 }
 
 export function unequipPart(token: string, part: PartSlot, car: CarId): Promise<ShopState> {
+  if (isLocalPoki()) return Promise.resolve(pokiProfile.unequip({ part, car }));
   return post("/api/shop/unequip", token, { part, car });
 }
 
 export function fetchChallenges(token: string): Promise<ChallengesResponse> {
+  if (isLocalPoki()) return Promise.resolve(pokiProfile.challenges());
   return request("/api/challenges", {}, token);
 }
 
-export function fetchPassport(token: string, city: CityId): Promise<PassportResponse> {
+export async function fetchPassport(token: string, city: CityId): Promise<PassportResponse> {
+  if (isLocalPoki()) {
+    const dataId = levelDataId(city);
+    const landmarks = cachedLandmarks.get(dataId) ?? (await fetchCity(city)).landmarks;
+    return pokiProfile.passport(city, landmarks);
+  }
   return request(`/api/passport?city=${city}`, {}, token);
 }
 
 export function fetchSchool(token: string): Promise<SchoolState> {
+  if (isLocalPoki()) return Promise.resolve(pokiProfile.school());
   return request("/api/school", {}, token);
 }
 
@@ -227,34 +322,62 @@ export function postLessonResult(
   lesson: LessonId,
   score: number,
 ): Promise<LessonResultResponse> {
+  if (isLocalPoki()) return Promise.resolve(pokiProfile.recordSchoolResult(lesson, score));
   return post("/api/school/results", token, { lesson, score } satisfies LessonResultRequest);
 }
 
 export function claimAdBonus(token: string, bonus: string): Promise<AdBonusResponse> {
+  if (isLocalPoki()) {
+    const result = pokiProfile.claimAdBonus(bonus);
+    postMetricEvent(pokiProfile.id, "ad:doubleCoins", result.wallet);
+    return Promise.resolve(result);
+  }
   return post("/api/wallet/ad-bonus", token, { bonus });
 }
 
 export function claimPodiumBoost(token: string, bonus: string): Promise<PodiumBoostResponse> {
+  if (isLocalPoki()) {
+    const result = pokiProfile.claimPodiumBoost(bonus);
+    postMetricEvent(pokiProfile.id, "ad:podiumBoost", result.wallet);
+    return Promise.resolve(result);
+  }
   return post("/api/wallet/podium-boost", token, { bonus });
 }
 
 export function fetchPerks(token: string): Promise<AdPerksState> {
+  if (isLocalPoki()) return Promise.resolve(pokiProfile.perks());
   return request("/api/wallet/perks", {}, token);
 }
 
 export function claimAdTestDrive(token: string, car: CarId): Promise<AdTestDriveResponse> {
+  if (isLocalPoki()) {
+    const result = pokiProfile.claimAdTestDrive(car);
+    postMetricEvent(pokiProfile.id, "ad:testDrive", 0, car);
+    return Promise.resolve(result);
+  }
   return post("/api/wallet/ad-test-drive", token, { car });
 }
 
 export function claimAdCoinBoost(token: string): Promise<AdCoinBoostResponse> {
+  if (isLocalPoki()) {
+    const result = pokiProfile.claimAdCoinBoost();
+    postMetricEvent(pokiProfile.id, "ad:coinBoost", result.shiftsLeft);
+    return Promise.resolve(result);
+  }
   return post("/api/wallet/ad-coin-boost", token, {});
 }
 
 export function fetchWheel(token: string): Promise<WheelState> {
+  if (isLocalPoki()) return Promise.resolve(pokiProfile.wheel());
   return request("/api/wheel", {}, token);
 }
 
 export function spinWheel(token: string, mode: WheelSpinMode): Promise<WheelSpinResponse> {
+  if (isLocalPoki()) {
+    const result = pokiProfile.spinWheel(mode);
+    if (mode === "ad") postMetricEvent(pokiProfile.id, "ad:wheel", 0);
+    return Promise.resolve(result);
+  }
   return post("/api/wheel/spin", token, { mode });
 }
 
@@ -263,6 +386,13 @@ export function postFirstDrive(
   ms: number,
   options?: { quality?: string; fromRookie?: boolean },
 ): Promise<void> {
+  if (isLocalPoki()) {
+    postMetricEvent(pokiProfile.id, "firstDrive", ms, options?.quality);
+    if (options?.fromRookie) {
+      postMetricEvent(pokiProfile.id, "rookieToLive", ms, options?.quality);
+    }
+    return Promise.resolve();
+  }
   return post("/api/metrics/first-drive", token, {
     ms: Math.round(ms),
     ...(options?.quality ? { quality: options.quality } : {}),

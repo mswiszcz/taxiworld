@@ -25,8 +25,13 @@ function defaultWorldWorkers(): number {
 
 async function main(): Promise<void> {
   const config = loadConfig();
-  const pool = new pg.Pool({ connectionString: config.DATABASE_URL });
-  const redis = new Redis(config.REDIS_URL, { lazyConnect: true });
+  const pool = new pg.Pool({
+    connectionString: config.DATABASE_URL,
+    max: config.PG_POOL_MAX,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 5_000,
+  });
+  const redis = config.REDIS_URL ? new Redis(config.REDIS_URL, { lazyConnect: true }) : null;
   const clientDirectory = productionDirectory(config, CLIENT_DIRECTORY);
   const payments =
     config.PAID_ADS_ENABLED &&
@@ -59,9 +64,11 @@ async function main(): Promise<void> {
     logger: { level: config.NODE_ENV === "production" ? "info" : "debug" },
     worldWorkers: config.WORLD_WORKERS ?? defaultWorldWorkers(),
     today: todayFrom(config.CITY_EVENTS_DAY),
+    storageMode: config.STORAGE_MODE,
+    metricsSampleRate: config.METRICS_SAMPLE_RATE,
   });
   pool.on("error", (error) => app.log.error({ err: error }, "postgres client error"));
-  redis.on("error", (error: Error) => app.log.error({ err: error }, "redis error"));
+  redis?.on("error", (error: Error) => app.log.error({ err: error }, "redis error"));
   if (config.PAID_ADS_ENABLED && !payments) {
     app.log.info("Stripe not configured; ad payments disabled");
   }
@@ -69,14 +76,14 @@ async function main(): Promise<void> {
     app.log.warn({ path: CLIENT_DIRECTORY }, "client build not found; serving API only");
   }
 
-  await redis.connect();
+  if (redis) await redis.connect();
   const applied = await migrate(pool);
   if (applied.length > 0) app.log.info({ applied }, "migrations applied");
 
   const shutdown = async (signal: string) => {
     app.log.info({ signal }, "shutting down");
     await app.close();
-    await Promise.allSettled([pool.end(), redis.quit()]);
+    await Promise.allSettled([pool.end(), ...(redis ? [redis.quit()] : [])]);
     process.exit(0);
   };
   process.once("SIGINT", () => void shutdown("SIGINT"));

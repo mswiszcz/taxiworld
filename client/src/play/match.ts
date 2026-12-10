@@ -45,7 +45,13 @@ import {
   type ShopState,
   type WelcomeMessage,
 } from "@taxiworld/shared";
-import { claimAdTestDrive, claimPodiumBoost, fetchChallenges, postFirstDrive } from "../app/api.ts";
+import {
+  claimAdTestDrive,
+  claimPodiumBoost,
+  fetchChallenges,
+  pokiProfile,
+  postFirstDrive,
+} from "../app/api.ts";
 import {
   addPendingNewPassenger,
   consumePendingNewPassenger,
@@ -1214,6 +1220,14 @@ export class Match {
         return;
       }
       case "shiftOver": {
+        if (import.meta.env.VITE_PLATFORM === "poki" && !this.setup.party) {
+          const updated = pokiProfile.applyShift(event, this.setup.city, this.page ?? []);
+          if (this.shop) {
+            this.shop.balance = updated.balance;
+            this.shop.owned = new Set(updated.owned);
+            this.shop.progress = { ...updated.progress };
+          }
+        }
         this.setMusicScene("results");
         music.sting("timeUp");
         if (this.setup.party) return;
@@ -1240,13 +1254,15 @@ export class Match {
   private showResults(hud: Hud, event: Extract<GameEvent, { kind: "shiftOver" }>): void {
     const shop = this.shop;
     if (!shop) return;
-    shop.balance = resultsBalance(shop.balance, event, this.shiftCoins);
-    if (shop.progress) {
-      shop.progress = {
-        ...shop.progress,
-        rep: shop.progress.rep + (event.repEarned ?? 0),
-        shifts: shop.progress.shifts + 1,
-      };
+    if (import.meta.env.VITE_PLATFORM !== "poki") {
+      shop.balance = resultsBalance(shop.balance, event, this.shiftCoins);
+      if (shop.progress) {
+        shop.progress = {
+          ...shop.progress,
+          rep: shop.progress.rep + (event.repEarned ?? 0),
+          shifts: shop.progress.shifts + 1,
+        };
+      }
     }
     const intros = pendingPassengerIntros(
       event.tierBefore,
@@ -1587,7 +1603,14 @@ export class Match {
     this.lastStreakTier = "plain";
     this.ownMorph?.reset(false);
     const sendStart = () => {
-      if (!this.disposed && !this.snapshot?.self.onShift) this.link?.send({ t: "startShift" });
+      if (!this.disposed && !this.snapshot?.self.onShift) {
+        this.link?.send({
+          t: "startShift",
+          ...(import.meta.env.VITE_PLATFORM === "poki"
+            ? { profile: pokiProfile.shiftUpdate(this.setup.city, this.loadout.car) }
+            : {}),
+        });
+      }
     };
     if (this.watchedPodiumAd) {
       this.watchedPodiumAd = false;

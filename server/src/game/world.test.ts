@@ -7,6 +7,7 @@ import {
   INTEREST_RADIUS,
   MAX_PLAYERS_PER_WORLD,
   PARODY_CREATIVES,
+  PUBLIC_ROUND,
   RECONNECT_GRACE_SECONDS,
   TICK_RATE,
   adSlotProp,
@@ -102,10 +103,11 @@ describe("Lobby", () => {
     quietLobby();
     await fill(MAX_PLAYERS_PER_WORLD + 1);
     const [first, second] = lobby.worldsFor("london");
-    for (let i = 0; i < 60; i++) first!.disconnect(`p${i}`);
+    const drop = Math.floor(MAX_PLAYERS_PER_WORLD / 2);
+    for (let i = 0; i < drop; i++) first!.disconnect(`p${i}`);
     await expireGrace();
     await fill(1, "late");
-    expect([first!.humans, second!.humans]).toEqual([41, 1]);
+    expect([first!.humans, second!.humans]).toEqual([MAX_PLAYERS_PER_WORLD - drop + 1, 1]);
   });
 
   it("closes a world when its last driver expires", async () => {
@@ -117,10 +119,10 @@ describe("Lobby", () => {
     expect(lobby.worldsFor("london")).toEqual([]);
   });
 
-  it("opens a new world once existing worlds pass the 15 s join window", async () => {
+  it("opens a new world once existing worlds pass the join window", async () => {
     quietLobby();
     await fill(1, "early");
-    await vi.advanceTimersByTimeAsync(16_000);
+    await vi.advanceTimersByTimeAsync((PUBLIC_ROUND.joinWindowSeconds + 1) * 1000);
     await fill(1, "fresh");
     expect(lobby.worldsFor("london").map((world) => world.humans)).toEqual([1, 1]);
   });

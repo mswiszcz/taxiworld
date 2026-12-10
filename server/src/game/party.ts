@@ -20,11 +20,11 @@ import {
 import type { Today } from "../cities/days.ts";
 import type { CabProfile } from "./cab.ts";
 import type { HostClient, WorldHandle } from "./host/types.ts";
+import type { PartyPersistence } from "./partyRegistry.ts";
 import {
   PARTY_TTL_REFRESH_SECONDS,
   type PartyMemberRecord,
   type PartyRecord,
-  type PartyStore,
 } from "./partyStore.ts";
 import type { PartyMode, RoundResult } from "./simulation.ts";
 
@@ -68,7 +68,7 @@ export type RoundWorldFactory = (
 ) => Promise<RoundWorld | null>;
 
 export interface PartyDeps {
-  store: PartyStore;
+  store: PartyPersistence;
   createWorld: RoundWorldFactory;
   random: () => number;
   today: Today;

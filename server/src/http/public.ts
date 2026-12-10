@@ -1,4 +1,5 @@
-import { brotliDecompressSync, gunzipSync } from "node:zlib";
+import { promisify } from "node:util";
+import { brotliDecompress, gunzip } from "node:zlib";
 import {
   CITIES,
   CITY_PACK_QUALITIES,
@@ -14,8 +15,11 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import type { CityStore } from "../cities/cityStore.ts";
 import { isAcceptedDay, type Today } from "../cities/days.ts";
-import type { ShiftRepository } from "../db/shifts.ts";
+import type { LeaderboardSource } from "../db/batchedMetrics.ts";
 import type { WorldHost } from "../game/host/types.ts";
+
+const brotliDecompressAsync = promisify(brotliDecompress);
+const gunzipAsync = promisify(gunzip);
 
 export const LEADERBOARD_MAX_LIMIT = 100;
 
@@ -33,9 +37,9 @@ const eventsQuery = z.object({ day: z.string().refine(isDayKey).optional() });
 
 export interface PublicDeps {
   pool: Pick<Pool, "query">;
-  redis: Pick<Redis, "ping">;
+  redis: Pick<Redis, "ping"> | null;
   cities: CityStore;
-  shifts: ShiftRepository;
+  shifts: LeaderboardSource;
   worlds: Pick<WorldHost, "healthy">;
   today: Today;
 }
@@ -46,7 +50,7 @@ export function registerPublicRoutes(
 ): void {
   app.get("/health", async (request, reply) => {
     try {
-      await Promise.all([pool.query("SELECT 1"), redis.ping()]);
+      await Promise.all([pool.query("SELECT 1"), ...(redis ? [redis.ping()] : [])]);
     } catch (error) {
       request.log.error({ err: error }, "health check failed");
       return reply.code(503).send({ ok: false });
@@ -90,7 +94,7 @@ export function registerPublicRoutes(
         .type("application/octet-stream")
         .send(pack.gz);
     }
-    const raw = pack.br ? brotliDecompressSync(pack.br) : gunzipSync(pack.gz!);
+    const raw = pack.br ? await brotliDecompressAsync(pack.br) : await gunzipAsync(pack.gz!);
     return reply.type("application/octet-stream").send(raw);
   });
 
@@ -105,7 +109,7 @@ export function registerPublicRoutes(
     }
     const events = await cities.events(params.data.id, day);
     if (!events) return reply.code(503).send({ error: "City data is not available yet" });
-    return reply.header("cache-control", "no-store").send(events);
+    return reply.header("cache-control", "public, max-age=300").send(events);
   });
 
   app.get("/api/leaderboard", async (request, reply) => {

@@ -9,6 +9,7 @@ import {
   type PartySettings,
   type ServerMessage,
 } from "@taxiworld/shared";
+import { pokiProfile } from "../app/api.ts";
 import type { Loadout, Session } from "../app/storage.ts";
 import type { BoardRow } from "../game/board.ts";
 import { partyBoard } from "../game/partyBoard.ts";
@@ -154,6 +155,9 @@ export class PartySession {
       persona: loadout.persona,
       body: loadout.body,
       platform,
+      ...(import.meta.env.VITE_PLATFORM === "poki"
+        ? { profile: pokiProfile.helloProfile("london", loadout.car, session.user.username) }
+        : {}),
     };
   }
 

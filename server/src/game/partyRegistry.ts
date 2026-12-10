@@ -11,13 +11,15 @@ import type { PartyRecord, PartyStore } from "./partyStore.ts";
 
 export const PARTY_CODE_ATTEMPTS = 10;
 
+export type PartyPersistence = Pick<PartyStore, "create" | "save" | "touch" | "load">;
+
 export type PartyRegistryDeps = Omit<PartyDeps, "store" | "onClose"> & { node: string };
 
 export class PartyRegistry {
   private readonly parties = new Map<string, Party>();
 
   constructor(
-    private readonly store: PartyStore,
+    private readonly store: PartyPersistence,
     private readonly deps: PartyRegistryDeps,
   ) {}
 

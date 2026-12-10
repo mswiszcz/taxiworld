@@ -29,12 +29,12 @@ VITE_SERVER_URL=https://play.example.com npm run build:poki
 The root script (`package.json`) runs two steps:
 
 1. `npm run build -w client -- --mode poki`: in mode `poki`, `client/vite.config.ts` sets `base: "./"` (relative paths only), `outDir: "dist-poki"`, and bakes in `VITE_PLATFORM=poki` and `VITE_SERVER_URL` (trailing slashes dropped). The build fails with a message when `VITE_SERVER_URL` is empty; the dev server does not check it. The default mode is the web build: `base: "/"`, `dist`, platform `web`.
-2. `node tools/poki/package.ts`: zips `client/dist-poki` into `dist/taxiworld-poki.zip` with `index.html` at the zip root (uses the system `zip` command), then prints the file count, unpacked bytes and zipped bytes. It takes no argument and checks no size limits; Poki publishes none.
+2. `node tools/poki/package.ts`: copies static map data into `client/dist-poki/data/` (`shared/data/london.json`, `shared/data/school.json`, decompressed `london-westminster` and `school` `.twcity` packs from `shared/data/.baked/` when present, and `data/manifest.json` mapping hashes and packs so `api.ts` fetches `./data/*` from Poki's CDN before falling back to `VITE_SERVER_URL`), zips `client/dist-poki` into `dist/taxiworld-poki.zip` with `index.html` at the zip root (uses the system `zip` command), then prints the file count, unpacked bytes, category breakdown (`data` included) and zipped bytes. It takes no argument and checks no size limits; Poki publishes none.
 
 The web build contains no Poki SDK code. The Poki adapter is a dynamic import behind `VITE_PLATFORM === "poki"`, and the SDK script is injected at runtime, never written into `index.html`.
 
 > [!info] Size at the time of writing
-> 15.94 MB zipped (15,942,179 bytes), 460 files, 28.2 MB unpacked (after merging `main` `f004922c` — includes Hyde Park Cart + new superpower assets). Previous: 15.90 MB zipped, 455 files, 27.9 MB unpacked (`e7d6e5e8`: ETC1S pack atlases, data RDO 8, AAC music/stings, VBR SFX, `-9` zip); 20.1 MB zipped, 477 files, 32.1 MB unpacked (`74c058d2`); 25.6 MB zipped, 469 files, 37.6 MB unpacked (2026-12-10, `d67f9026`). Historical baseline: 826 KB zipped, 47 files, 3.4 MB unpacked (2026-12-03). The city JSON is fetched from our server at runtime, not shipped.
+> 38.28 MB zipped (38,283,804 bytes), 470 files, 132.8 MB unpacked (includes bundled `data/london.json`, `data/school.json`, `data/manifest.json`, and decompressed `london-westminster` + `school` `.twcity` packs). Previous (without bundled city data): 15.94 MB zipped (15,942,179 bytes), 460 files, 28.2 MB unpacked (`f004922c`); 15.90 MB zipped, 455 files, 27.9 MB unpacked (`e7d6e5e8`); 20.1 MB zipped, 477 files, 32.1 MB unpacked (`74c058d2`); 25.6 MB zipped, 469 files, 37.6 MB unpacked (2026-12-10, `d67f9026`); baseline: 826 KB zipped, 47 files, 3.4 MB unpacked (2026-12-03).
 
 ## Settings
 
@@ -110,6 +110,12 @@ All rewarded buttons on Poki use the non-green `.btn-reward` amber-orange style 
 3. **2× Cab Coins Booster (Rewards & Goals hub):** `rewardedBreak()` unlocks `POST /api/wallet/ad-coin-boost` (+2 shifts of 2× coins; cosmetic currency only, zero pay-to-win).
 4. **Daily Mystery Wheel extra spins (Rewards & Goals hub → Daily Wheel modal):** After the daily free spin (`GET /api/wheel`), up to 3 extra spins/day unlock via `rewardedBreak()` + `POST /api/wheel/spin` (`mode: "ad"`).
 
+### Local progression and Poki Cloud Save
+
+When `VITE_PLATFORM === "poki"`, `client/src/app/api.ts` routes profile, shop, garage, driving school, daily/weekly challenges, passport stamps, daily wheel, and rewarded ad perks through `LocalProfileStore` (`client/src/app/localProfile.ts`), persisting state in `localStorage` under `taxiworld.profile.v1` (with an in-memory fallback when storage is restricted). Logged-in Poki users get automatic cross-device sync via Poki Cloud Save without hitting our database.
+
+On WebSocket connect (`hello`) and wave requeue (`startShift`), the client sends a compact `profile` payload (`pokiHelloProfileSchema` / `pokiShiftUpdateSchema`) checked statelessly by the server (`STORAGE_MODE=lean`). Shift outcomes still batch asynchronously to Postgres `shift_metrics` and Top-100 `leaderboard_scores`, and funnel/ad events fire non-blocking `POST /api/metrics/event`.
+
 ### Privacy
 
 The home screen footer has a **Privacy** button in every build. It opens a modal `<dialog>` with a short notice of what Taxiworld stores. The text lives in `client/src/ui/privacy.ts` (`PRIVACY_NOTICE`). Esc or **Close** closes it.
@@ -159,8 +165,8 @@ The SDK turns debug mode on by itself on `localhost`, `127.0.0.1` and `[::1]`, a
 
 ## Known limits
 
-- **Poki players are guests.** No Poki account sign-in until we have a team API key ([[#Settings]]). Guest progress lives on the guest pass: coins, cabs, purchases and persona stay on the server for as long as this browser keeps its session, 400 days and sliding on use ([[Server#Sessions]]).
-- **Cloud saves.** Poki syncs `localStorage` across devices for logged-in Poki users. Our keys are `taxiworld.*`, not `poki_ignore*`, so a session token could roam. Not changed in this build.
+- **Poki players keep progression in Poki Cloud Save.** No Poki account sign-in until we have a team API key ([[#Settings]]). Coins, cabs, tuning, cosmetics, persona, school stars, passport stamps, challenges, and wheel state live in `localStorage` (`taxiworld.profile.v1`), synced automatically by Poki Cloud Save for logged-in Poki users; only funnel telemetry and Top-100 leaderboard entries hit Postgres on the `STORAGE_MODE=lean` server.
+- **Cloud saves ignore prefixes.** If any browser caches ever use `localStorage`, prefix them with `poki_ignore*` so Poki does not sync them; `taxiworld.profile.v1` is intentionally synced.
 - **Pointer lock and space-to-pause.** The game uses no pointer lock. The pause key is Esc or P, not Space.
 - **The shareable URL path is untested end to end.** `?gdparty=` forwarding into the iframe is read from SDK code. Verify it in Preview.
 - **Origins are unverified.** The Poki host wildcards come from SDK code.

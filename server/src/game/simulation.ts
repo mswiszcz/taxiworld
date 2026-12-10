@@ -136,7 +136,12 @@ import {
   tipFactor,
 } from "./fares.ts";
 import { ItemSystem, ParcelField, parcelTarget, type ItemContext } from "./items.ts";
-import type { AdBonusIssuer, ShiftOutcome, ShiftSink } from "./progress.ts";
+import {
+  shiftWalletRef,
+  type AdBonusIssuer,
+  type ShiftOutcome,
+  type ShiftSink,
+} from "./progress.ts";
 import {
   canBePoached,
   canPoach,
@@ -2450,6 +2455,11 @@ export class Simulation implements ItemContext {
       ...(cab.profile.testDrive && { testDrive: true }),
       ...(repEarned > 0 && { repEarned, tierBefore, tierAfter }),
       ...(podium && podium.length > 0 && { podium }),
+      ...(outcome && {
+        shiftRef: shiftWalletRef(outcome),
+        stats: outcome.stats,
+        stamps: outcome.stamps,
+      }),
     });
     if (this.options.party && !cab.profile.bot) this.bench(cab);
   }
@@ -2479,6 +2489,7 @@ export class Simulation implements ItemContext {
     this.round?.record(profile.id, cab.money, stats.fares, grade);
     const outcome: ShiftOutcome = {
       ownerId: profile.id,
+      displayName: profile.name,
       guest: profile.guest,
       city: this.options.city.id,
       car: profile.car,

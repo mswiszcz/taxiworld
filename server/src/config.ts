@@ -47,7 +47,15 @@ function booleanFlag(name: string, defaultValue = false) {
 const envSchema = z
   .object({
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
-    REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+    REDIS_URL: z
+      .string()
+      .trim()
+      .transform((value) => value || undefined)
+      .pipe(z.url({ protocol: /^rediss?$/ }).optional())
+      .optional(),
+    STORAGE_MODE: z.enum(["postgres", "lean"]).default("postgres"),
+    PG_POOL_MAX: z.coerce.number().int().min(1).max(200).default(30),
+    METRICS_SAMPLE_RATE: z.coerce.number().min(0.01).max(1).default(1),
     PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
     PUBLIC_URL: z.url({ protocol: /^https?$/ }).optional(),
@@ -90,6 +98,13 @@ const envSchema = z
     CHAOS_ORB_BOTS_ENABLED: booleanFlag("CHAOS_ORB_BOTS_ENABLED", true),
   })
   .superRefine((env, context) => {
+    if (env.STORAGE_MODE === "postgres" && !env.REDIS_URL) {
+      context.addIssue({
+        code: "custom",
+        path: ["REDIS_URL"],
+        message: "REDIS_URL is required when STORAGE_MODE=postgres",
+      });
+    }
     if (env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET && !env.PUBLIC_URL) {
       context.addIssue({ code: "custom", path: ["PUBLIC_URL"], message: STRIPE_NEEDS_PUBLIC_URL });
     }

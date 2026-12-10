@@ -18,6 +18,14 @@ export function reconnectDelay(attempt: number): number {
   return Math.min(MAX_DELAY_MS, BASE_DELAY_MS * 2 ** attempt);
 }
 
+export function jitteredReconnectDelay(
+  attempt: number,
+  random: () => number = Math.random,
+): number {
+  const cap = reconnectDelay(attempt);
+  return Math.round(cap * (0.5 + random() * 0.5));
+}
+
 export type ConnectionStatus =
   | { kind: "connecting" }
   | { kind: "open" }
@@ -86,7 +94,7 @@ export class GameSocket {
       this.handlers.ended?.(code);
       return;
     }
-    const delay = reconnectDelay(this.attempt++);
+    const delay = jitteredReconnectDelay(this.attempt++);
     this.handlers.status({ kind: "reconnecting", retryAt: performance.now() + delay });
     this.retryTimer = setTimeout(() => this.connect(), delay);
   }

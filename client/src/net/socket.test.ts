@@ -4,6 +4,7 @@ import {
   CLOSE_PARTY_REJECTED,
   CLOSE_REPLACED,
   GameSocket,
+  jitteredReconnectDelay,
   reconnectDelay,
 } from "./socket.ts";
 
@@ -16,6 +17,12 @@ describe("reconnectDelay", () => {
     it("caps the delay", () => {
       expect(reconnectDelay(20)).toBe(8000);
     });
+  });
+
+  it("applies half-to-full jitter around the capped delay", () => {
+    expect(jitteredReconnectDelay(0, () => 0)).toBe(250);
+    expect(jitteredReconnectDelay(0, () => 1)).toBe(500);
+    expect(jitteredReconnectDelay(20, () => 0.5)).toBe(6000);
   });
 });
 

@@ -298,6 +298,66 @@ describe("clientMessageSchema", () => {
     ).toBe(true);
   });
 
+  it("accepts startShift with optional Poki profile update", () => {
+    const parsed = clientMessageSchema.parse({
+      t: "startShift",
+      profile: {
+        rep: 250,
+        loadout: { tuning: { engine: "sportEngine" }, cosmetics: {}, plate: "TAXI1" },
+        passport: [{ landmark: "big-ben", gold: true }],
+        firstShiftEligible: false,
+        coinBoostShifts: 1,
+        startItem: "juggernaut",
+      },
+    });
+    expect(parsed).toMatchObject({
+      t: "startShift",
+      profile: {
+        rep: 250,
+        coinBoostShifts: 1,
+        startItem: "juggernaut",
+        passport: [{ landmark: "big-ben", gold: true }],
+      },
+    });
+  });
+
+  it("accepts hello with Poki stateless profile", () => {
+    const parsed = clientMessageSchema.parse({
+      t: "hello",
+      token: "poki-local",
+      city: "london",
+      day: "2026-12-10",
+      car: "cabbie",
+      persona: encodePersona(defaultPersona("male")),
+      platform: "poki",
+      profile: {
+        id: "poki-12345678",
+        name: "Cabby1",
+        rep: 120,
+        firstShiftEligible: true,
+      },
+    });
+    expect(parsed).toMatchObject({
+      t: "hello",
+      platform: "poki",
+      profile: { id: "poki-12345678", name: "Cabby1", rep: 120, firstShiftEligible: true },
+    });
+  });
+
+  it("rejects hello Poki profile with invalid id", () => {
+    expect(
+      clientMessageSchema.safeParse({
+        t: "hello",
+        token: "poki-local",
+        city: "london",
+        day: "2026-12-10",
+        car: "cabbie",
+        persona: encodePersona(defaultPersona("male")),
+        profile: { id: "bad", name: "Cabby1" },
+      }).success,
+    ).toBe(false);
+  });
+
   it("rejects unknown message types", () => {
     expect(clientMessageSchema.safeParse({ t: "teleport" }).success).toBe(false);
   });

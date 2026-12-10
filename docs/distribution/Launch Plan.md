@@ -45,10 +45,13 @@ The Poki build needs `VITE_SERVER_URL` set to the public game server.
 
 - [ ] **Create Poki developer account & request external domain allowlist:** submit our public API + WebSocket hostnames for Poki iframe approval.
 - [ ] **Host the game server publicly** over HTTPS/WSS with:
+  - Root `Dockerfile` (defaults `STORAGE_MODE=lean`, `PAID_ADS_ENABLED=false`, `OWN_ACCOUNTS_ENABLED=false`)
+  - `STORAGE_MODE=lean` (only Postgres is required for batched `shift_metrics`, `client_metrics`, and Top-100 `leaderboard_scores`; Redis is optional on a single node)
   - `CORS_ORIGINS=https://*.poki-gdn.com,https://*.gdn.poki.com`
   - `TRUST_PROXY` if it runs behind a proxy
   - `PAID_ADS_ENABLED=false`, `OWN_ACCOUNTS_ENABLED=false`
-  - Postgres and Redis configured
+  - Postgres configured (and optional Redis if multi-node)
+  - Note: `npm run build:poki` now bundles `london.json`, `school.json`, `manifest.json`, and compact `london-westminster`/`school` `.twcity` packs into `data/` inside `dist/taxiworld-poki.zip` so Poki's CDN serves city map loads.
   - Run `npm run bench:workers -w server` on the server and set `WORLD_WORKERS` if the container has a CPU limit. See [[Server#Benchmark on the server]].
 - [ ] Add `CORS_ORIGINS=`, `TRUST_PROXY=`, `AD_ADMIN_IDS=`, `PUBLIC_URL=`, `WORLD_WORKERS=`, `STRIPE_SECRET_KEY=` and `STRIPE_WEBHOOK_SECRET=` to `.env.example`, and set them in `.env`. The agent sandbox cannot edit either file.
 - [ ] **Privacy policy:**

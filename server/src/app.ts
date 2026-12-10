@@ -19,6 +19,7 @@ import { ImpressionStore, type ImpressionRedis } from "./ads/impressions.ts";
 import { SessionStore } from "./auth/sessions.ts";
 import { CityStore } from "./cities/cityStore.ts";
 import { todayFrom, type Today } from "./cities/days.ts";
+import { BatchedMetricsSink, CachedLeaderboard } from "./db/batchedMetrics.ts";
 import { ChallengeRepository } from "./db/challenges.ts";
 import { LoadoutRepository } from "./db/loadouts.ts";
 import { MetricsRepository } from "./db/metrics.ts";
@@ -30,7 +31,7 @@ import { ShiftRepository } from "./db/shifts.ts";
 import { UserRepository } from "./db/users.ts";
 import { WalletRepository } from "./db/wallet.ts";
 import { WheelRepository } from "./db/wheel.ts";
-import { AdBonusStore, type AdBonusRedis } from "./game/adBonusStore.ts";
+import { AdBonusStore, adBonusClaim, type AdBonusRedis } from "./game/adBonusStore.ts";
 import { AdPerksStore, type AdPerksRedis } from "./game/adPerksStore.ts";
 import { InProcessWorldHost } from "./game/host/inProcessHost.ts";
 import type { WorldHost } from "./game/host/types.ts";
@@ -38,6 +39,8 @@ import { WorkerPool } from "./game/host/workerPool.ts";
 import { Lobby } from "./game/lobby.ts";
 import { PartyRegistry } from "./game/partyRegistry.ts";
 import { PartyStore, type PartyRedis } from "./game/partyStore.ts";
+import { InMemoryPartyStore } from "./game/pokiProfile.ts";
+import { shiftWalletRef, type AdBonusIssuer } from "./game/progress.ts";
 import { registerAccountRoutes } from "./http/account.ts";
 import { adGuards, registerAdAuthRoutes } from "./http/adAuth.ts";
 import { registerAdCampaignRoutes } from "./http/adCampaigns.ts";
@@ -59,11 +62,13 @@ import { registerWheelRoutes } from "./http/wheel.ts";
 
 export interface AppOptions {
   pool: Pool;
-  redis: Pick<Redis, "ping" | "get" | "set" | "del"> &
-    PartyRedis &
-    ImpressionRedis &
-    AdBonusRedis &
-    AdPerksRedis;
+  redis:
+    | (Pick<Redis, "ping" | "get" | "set" | "del"> &
+        PartyRedis &
+        ImpressionRedis &
+        AdBonusRedis &
+        AdPerksRedis)
+    | null;
   cityDirectory: string;
   adDirectory: string;
   adAdmins?: readonly string[];
@@ -79,11 +84,18 @@ export interface AppOptions {
   logger?: FastifyServerOptions["logger"];
   worldWorkers?: number;
   today?: Today;
+  storageMode?: "postgres" | "lean";
+  metricsSampleRate?: number;
 }
 
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
-  const paidAds = options.paidAds ?? false;
-  const ownAccounts = options.ownAccounts ?? false;
+  const storageMode = options.storageMode ?? "postgres";
+  const leanMode = storageMode === "lean";
+  if (!leanMode && !options.redis) {
+    throw new Error("Redis is required when storageMode is postgres");
+  }
+  const paidAds = !leanMode && (options.paidAds ?? false) && options.redis !== null;
+  const ownAccounts = !leanMode && (options.ownAccounts ?? false);
   const app = Fastify({
     logger: options.logger ?? false,
     bodyLimit: 16 * 1024,
@@ -94,7 +106,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
   const users = new UserRepository(options.pool);
   const shifts = new ShiftRepository(options.pool);
-  const sessions = new SessionStore(options.redis);
+  const sessions = options.redis ? new SessionStore(options.redis) : null;
   const wallet = new WalletRepository(options.pool);
   const loadouts = new LoadoutRepository(options.pool);
   const challenges = new ChallengeRepository(options.pool);
@@ -107,25 +119,37 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const advertisers = new AdvertiserRepository(options.pool);
   const campaigns = new AdCampaignRepository(options.pool);
   const creatives = new AdCreativeRepository(options.pool);
-  const advertiserSessions = new AdvertiserSessionStore(options.redis);
-  const guards = adGuards({ sessions: advertiserSessions, advertisers, adminIds: adAdmins });
+  const advertiserSessions = options.redis ? new AdvertiserSessionStore(options.redis) : null;
+  const guards = advertiserSessions
+    ? adGuards({ sessions: advertiserSessions, advertisers, adminIds: adAdmins })
+    : undefined;
   const today = options.today ?? todayFrom(undefined);
   const cities = new CityStore(options.cityDirectory, app.log);
-  const adBonus = new AdBonusStore(options.redis, app.log);
-  const adPerks = new AdPerksStore(options.redis);
-  const shiftSink = new DatabaseShiftSink(
-    options.pool,
-    app.log,
-    (city) => cities.page(city, today()),
-    adPerks,
-  );
+  const adBonusStore = options.redis ? new AdBonusStore(options.redis, app.log) : null;
+  const adPerks = options.redis ? new AdPerksStore(options.redis) : undefined;
+  const batchedMetrics = leanMode
+    ? new BatchedMetricsSink({
+        pool: options.pool,
+        log: app.log,
+        sampleRate: options.metricsSampleRate ?? 1,
+      })
+    : null;
+  const shiftSink =
+    batchedMetrics ??
+    new DatabaseShiftSink(options.pool, app.log, (city) => cities.page(city, today()), adPerks);
+  const leaderboardSource = leanMode ? new CachedLeaderboard(options.pool) : shifts;
+  const localAdBonusIssuer: AdBonusIssuer | undefined = leanMode
+    ? { issue: (outcome) => (adBonusClaim(outcome) ? shiftWalletRef(outcome) : undefined) }
+    : (adBonusStore ?? undefined);
   const catalog = new CampaignCatalog(options.pool, app.log);
-  const impressions = new ImpressionStore({
-    redis: options.redis,
-    pool: options.pool,
-    log: app.log,
-  });
-  const adServing = { catalog, impressions };
+  const impressions = options.redis
+    ? new ImpressionStore({
+        redis: options.redis,
+        pool: options.pool,
+        log: app.log,
+      })
+    : null;
+  const adServing = impressions ? { catalog, impressions } : undefined;
   const worldWorkers = options.worldWorkers ?? 0;
   const workerPool =
     worldWorkers > 0
@@ -135,7 +159,11 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
           cities,
           today,
           catalog,
-          effects: { shifts: shiftSink, adBonus, impressions },
+          effects: {
+            shifts: shiftSink,
+            adBonus: !leanMode && adBonusStore ? adBonusStore : { save: async () => undefined },
+            impressions: impressions ?? { record: async () => undefined },
+          },
           log: app.log,
         })
       : null;
@@ -146,22 +174,23 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       shifts: shiftSink,
       ads: paidAds ? adServing : undefined,
       log: app.log,
-      adBonus,
+      adBonus: localAdBonusIssuer,
       chaosOrbBots: options.chaosOrbBots,
     });
   const lobby = new Lobby(worldHost);
-  const parties = new PartyRegistry(new PartyStore(options.redis), {
+  const partyPersistence = options.redis ? new PartyStore(options.redis) : new InMemoryPartyStore();
+  const parties = new PartyRegistry(partyPersistence, {
     node: hostname(),
     random: Math.random,
     log: app.log,
     today,
-    createWorld: async (id, map, options) => {
-      const world = worldHost.open(id, map, { ...options, adBonus: false });
+    createWorld: async (id, map, worldOptions) => {
+      const world = worldHost.open(id, map, { ...worldOptions, adBonus: false });
       return (await world.ready) ? world : null;
     },
   });
   app.addHook("onReady", async () => {
-    if (paidAds) {
+    if (paidAds && impressions) {
       catalog.start();
       impressions.start();
     }
@@ -170,8 +199,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     await worldHost.close();
     cities.close();
     parties.close();
-    await shiftSink.flush();
-    if (paidAds) {
+    if (batchedMetrics) await batchedMetrics.stop();
+    else await (shiftSink as DatabaseShiftSink).flush();
+    if (paidAds && impressions) {
       catalog.stop();
       await impressions.stop();
     }
@@ -194,51 +224,57 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     pool: options.pool,
     redis: options.redis,
     cities,
-    shifts,
+    shifts: leaderboardSource,
     worlds: worldHost,
     today,
   });
-  registerAuthRoutes(app, {
-    pool: options.pool,
-    users,
+  if (sessions && adBonusStore && adPerks) {
+    registerAuthRoutes(app, {
+      pool: options.pool,
+      users,
+      sessions,
+      wallet,
+      challenges,
+      school,
+      passport,
+      loadouts,
+      wheel,
+      progression,
+      adPerks,
+      ownAccounts,
+    });
+    registerAccountRoutes(app, { users, shifts, sessions, wallet });
+    registerShopRoutes(app, { sessions, loadouts, progression });
+    registerWalletRoutes(app, {
+      pool: options.pool,
+      sessions,
+      users,
+      wallet,
+      loadouts,
+      adBonus: adBonusStore,
+      adPerks,
+      metrics,
+    });
+    registerWheelRoutes(app, {
+      pool: options.pool,
+      sessions,
+      wallet,
+      loadouts,
+      wheel,
+      adPerks,
+      metrics,
+      today,
+    });
+    registerChallengeRoutes(app, { sessions, challenges });
+    registerPassportRoutes(app, { sessions, passport, cities, today });
+    registerSchoolRoutes(app, { pool: options.pool, sessions, school, wallet, progression });
+  }
+  registerMetricsRoutes(app, {
     sessions,
-    wallet,
-    challenges,
-    school,
-    passport,
-    loadouts,
-    wheel,
-    progression,
-    adPerks,
-    ownAccounts,
+    metrics: batchedMetrics ?? metrics,
+    leanMode,
   });
-  registerAccountRoutes(app, { users, shifts, sessions, wallet });
-  registerShopRoutes(app, { sessions, loadouts, progression });
-  registerWalletRoutes(app, {
-    pool: options.pool,
-    sessions,
-    users,
-    wallet,
-    loadouts,
-    adBonus,
-    adPerks,
-    metrics,
-  });
-  registerWheelRoutes(app, {
-    pool: options.pool,
-    sessions,
-    wallet,
-    loadouts,
-    wheel,
-    adPerks,
-    metrics,
-    today,
-  });
-  registerChallengeRoutes(app, { sessions, challenges });
-  registerPassportRoutes(app, { sessions, passport, cities, today });
-  registerSchoolRoutes(app, { pool: options.pool, sessions, school, wallet, progression });
-  registerMetricsRoutes(app, { sessions, metrics });
-  registerPartyRoutes(app, { sessions, users, parties });
+  registerPartyRoutes(app, { sessions, users, parties, leanMode });
   registerGameSocket(app, {
     sessions,
     users,
@@ -249,6 +285,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     today,
     wallet,
     adPerks,
+    leanMode,
     ...(workerPool && { frames: workerPool.metrics }),
     origins: {
       allows: allowsOrigin,
@@ -261,10 +298,10 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     guards,
     paidAds,
   });
-  if (paidAds) {
+  if (paidAds && guards) {
     registerAdAuthRoutes(app, {
       advertisers,
-      sessions: advertiserSessions,
+      sessions: advertiserSessions!,
       guards,
       adminIds: adAdmins,
     });

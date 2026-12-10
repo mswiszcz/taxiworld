@@ -3,7 +3,7 @@ export const TICK_DT = 1 / TICK_RATE;
 export const SNAPSHOT_RATE = 15;
 export const MAX_MESSAGE_BYTES = 1024;
 
-export const MAX_PLAYERS_PER_WORLD = 100;
+export const MAX_PLAYERS_PER_WORLD = 32;
 export const WORLD_BOT_FILL = 20;
 export const RECONNECT_GRACE_SECONDS = 10;
 export const INTEREST_RADIUS = 250;
@@ -11,7 +11,7 @@ export const LIVE_BOARD_SIZE = 5;
 
 export const PUBLIC_ROUND = {
   seconds: 180,
-  joinWindowSeconds: 15,
+  joinWindowSeconds: 45,
   overtimeSeconds: 5,
   hotDropThresholdSeconds: 3,
 } as const;

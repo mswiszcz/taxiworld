@@ -65,7 +65,7 @@ export async function registerAdCreativeRoutes(
   options: {
     directory: string;
     creatives: AdCreativeRepository;
-    guards: AdGuards;
+    guards?: AdGuards;
     paidAds?: boolean;
   },
 ): Promise<void> {
@@ -101,7 +101,7 @@ export async function registerAdCreativeRoutes(
 
       scope.get<CreativePreviewParams>(
         "/:id/preview",
-        { preHandler: guards.advertiser },
+        { preHandler: guards!.advertiser },
         async (request, reply) => {
           const session = advertiserOf(request);
           const found = await creatives.image(request.params.id);
@@ -118,7 +118,7 @@ export async function registerAdCreativeRoutes(
         },
       );
 
-      scope.get("/", { preHandler: guards.advertiser }, async (request) =>
+      scope.get("/", { preHandler: guards!.advertiser }, async (request) =>
         creatives.listForAdvertiser(advertiserOf(request).advertiserId),
       );
 
@@ -131,7 +131,7 @@ export async function registerAdCreativeRoutes(
       scope.post(
         "/",
         {
-          onRequest: guards.advertiser,
+          onRequest: guards!.advertiser,
           config: { rateLimit: UPLOAD_RATE_LIMIT },
           bodyLimit: AD_MAX_CREATIVE_BYTES,
         },

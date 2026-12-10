@@ -5,6 +5,7 @@ import {
   ownsCar,
   sanitisePersona,
   type HelloMessage,
+  type PokiShiftUpdate,
   type PublicCityId,
   type ServerMessage,
   type StampView,
@@ -23,10 +24,12 @@ import type { HostClient, LostReason, WorldHandle } from "../game/host/types.ts"
 import type { Lobby } from "../game/lobby.ts";
 import { partyError, type Party } from "../game/party.ts";
 import type { PartyRegistry } from "../game/partyRegistry.ts";
+import { applyPokiShiftUpdate, sanitizePokiProfile } from "../game/pokiProfile.ts";
 import type { LoadoutSource, PassportSource } from "../game/progress.ts";
 import { classifySocketOrigin, type SocketOrigins } from "./origins.ts";
 
 export const HELLO_TIMEOUT_MS = 20_000;
+export const HEARTBEAT_INTERVAL_MS = 30_000;
 export const MAX_MESSAGES_PER_SECOND = 90;
 export const MAX_BAD_MESSAGES = 10;
 export const MAX_BUFFERED_BYTES = 256 * 1024;
@@ -44,7 +47,7 @@ export const CLOSE_CODES = {
 } as const;
 
 export interface GameSocketDeps {
-  sessions: SessionStore;
+  sessions: SessionStore | null;
   users: UserRepository;
   lobby: Lobby;
   loadouts: LoadoutSource;
@@ -55,6 +58,7 @@ export interface GameSocketDeps {
   wallet?: WalletRepository;
   adPerks?: AdPerksStore;
   frames?: FrameMetrics;
+  leanMode?: boolean;
 }
 
 export interface Player {
@@ -90,22 +94,39 @@ class GameConnection implements HostClient {
   private badMessages = 0;
   private windowStart = Date.now();
   private windowCount = 0;
+  private alive = true;
   private readonly helloTimer: NodeJS.Timeout;
 
   constructor(
     private readonly socket: WebSocket,
     private readonly deps: GameSocketDeps,
     private readonly connections: Map<string, GameConnection>,
+    private readonly allSockets: Set<GameConnection>,
     private readonly log: FastifyBaseLogger,
     private readonly portal: boolean,
   ) {
+    allSockets.add(this);
     this.helloTimer = setTimeout(
       () => this.reject("unauthorized", "hello not received in time", CLOSE_CODES.helloTimeout),
       HELLO_TIMEOUT_MS,
     );
     socket.on("message", (data, isBinary) => this.receive(data.toString(), isBinary));
+    socket.on("pong", () => {
+      this.alive = true;
+    });
     socket.on("close", () => this.dispose());
     socket.on("error", (error) => this.log.warn({ err: error }, "websocket error"));
+  }
+
+  heartbeatTick(): void {
+    if (!this.open) return;
+    if (!this.alive) {
+      this.socket.terminate();
+      this.dispose();
+      return;
+    }
+    this.alive = false;
+    this.socket.ping();
   }
 
   private get open(): boolean {
@@ -125,7 +146,7 @@ class GameConnection implements HostClient {
         if (parsed?.t === "startShift") {
           const cab = this.world.find(this.userId);
           if (cab && !cab.onShift && !this.publicJoin.profile.testDrive) {
-            void this.requeuePublicWave();
+            void this.requeuePublicWave(parsed.profile);
             return;
           }
         }
@@ -151,6 +172,30 @@ class GameConnection implements HostClient {
   private async hello(message: HelloMessage): Promise<void> {
     this.phase = "authenticating";
     clearTimeout(this.helloTimer);
+    if (this.deps.leanMode && message.profile) {
+      const leanProfile = sanitizePokiProfile(
+        message.profile,
+        message.car,
+        message.persona,
+        message.body,
+      );
+      if (!leanProfile) {
+        this.reject("unauthorized", "Pick a different name.");
+        return;
+      }
+      this.connections
+        .get(leanProfile.id)
+        ?.close(CLOSE_CODES.replaced, "replaced by a newer connection");
+      this.connections.set(leanProfile.id, this);
+      this.userId = leanProfile.id;
+      const profile: CabProfile = {
+        ...leanProfile,
+        platform: this.portal ? (message.platform ?? "web") : "web",
+      };
+      if (message.party !== undefined) await this.joinParty(message.party, profile);
+      else await this.joinCity(message.city, message.day, profile);
+      return;
+    }
     const player = await this.identify(message.token);
     if (this.phase !== "authenticating") return;
     if (!player) {
@@ -221,7 +266,8 @@ class GameConnection implements HostClient {
       this.lost("unavailable");
       return;
     }
-    const startItem = (await this.deps.adPerks?.consumeStartItem(profile.id)) ?? null;
+    const startItem =
+      profile.startItem ?? (await this.deps.adPerks?.consumeStartItem(profile.id)) ?? null;
     if (this.phase !== "authenticating") {
       if (startItem) void this.deps.adPerks?.grantStartItem(profile.id, startItem);
       return;
@@ -244,7 +290,7 @@ class GameConnection implements HostClient {
     this.phase = "playing";
   }
 
-  private async requeuePublicWave(): Promise<void> {
+  private async requeuePublicWave(pokiUpdate?: PokiShiftUpdate): Promise<void> {
     const joined = this.publicJoin;
     const oldWorld = this.world;
     const userId = this.userId;
@@ -253,23 +299,32 @@ class GameConnection implements HostClient {
     let startItem: Awaited<ReturnType<AdPerksStore["consumeStartItem"]>> = null;
     let handedToNextWorld = false;
     try {
-      const [{ rep }, passport, coinBoostShifts, consumedItem] = await Promise.all([
-        this.deps.loadouts.load(userId, joined.profile.car),
-        this.loadPassport(userId, joined.city),
-        this.deps.adPerks ? this.deps.adPerks.getCoinBoost(userId) : 0,
-        this.deps.adPerks ? this.deps.adPerks.consumeStartItem(userId) : null,
-      ]);
-      startItem = consumedItem;
-      if (this.phase !== "playing") return;
-      const baseProfile: CabProfile = {
-        ...joined.profile,
-        firstShiftEligible: false,
-        coinBoostShifts,
-        startItem: undefined,
-        ...(rep !== undefined && { rep }),
-        ...(passport !== null && { passport }),
-      };
-      const nextProfile: CabProfile = startItem ? { ...baseProfile, startItem } : baseProfile;
+      let baseProfile: CabProfile;
+      let nextProfile: CabProfile;
+      if (this.deps.leanMode) {
+        nextProfile = pokiUpdate
+          ? applyPokiShiftUpdate(joined.profile, pokiUpdate)
+          : { ...joined.profile, firstShiftEligible: false, startItem: undefined };
+        baseProfile = { ...nextProfile, startItem: undefined };
+      } else {
+        const [{ rep }, passport, coinBoostShifts, consumedItem] = await Promise.all([
+          this.deps.loadouts.load(userId, joined.profile.car),
+          this.loadPassport(userId, joined.city),
+          this.deps.adPerks ? this.deps.adPerks.getCoinBoost(userId) : 0,
+          this.deps.adPerks ? this.deps.adPerks.consumeStartItem(userId) : null,
+        ]);
+        startItem = consumedItem;
+        if (this.phase !== "playing") return;
+        baseProfile = {
+          ...joined.profile,
+          firstShiftEligible: false,
+          coinBoostShifts,
+          startItem: undefined,
+          ...(rep !== undefined && { rep }),
+          ...(passport !== null && { passport }),
+        };
+        nextProfile = startItem ? { ...baseProfile, startItem } : baseProfile;
+      }
       this.publicJoin = { ...joined, profile: baseProfile };
       oldWorld.disconnect(userId);
       const nextWorld = await this.deps.lobby.join(
@@ -300,6 +355,7 @@ class GameConnection implements HostClient {
   }
 
   private async identify(token: string): Promise<Player | null> {
+    if (!this.deps.sessions) return null;
     const identity = await this.deps.sessions.resolve(token);
     return identity && playerFor(identity, this.deps.users);
   }
@@ -319,7 +375,13 @@ class GameConnection implements HostClient {
 
   sendEncoded(json: string, droppable: boolean, sentAt?: number): void {
     if (!this.open) return;
-    if (droppable && this.socket.bufferedAmount > MAX_BUFFERED_BYTES) return;
+    if (this.socket.bufferedAmount > MAX_BUFFERED_BYTES) {
+      if (droppable) return;
+      if (this.socket.bufferedAmount > MAX_BUFFERED_BYTES * 4) {
+        this.close(CLOSE_CODES.policy, "slow consumer");
+        return;
+      }
+    }
     if (droppable && sentAt !== undefined && Date.now() - sentAt > STALE_FRAME_MS) {
       this.deps.frames?.staleFrame();
       return;
@@ -363,6 +425,7 @@ class GameConnection implements HostClient {
   private dispose(): void {
     if (this.phase === "closed") return;
     this.phase = "closed";
+    this.allSockets.delete(this);
     clearTimeout(this.helloTimer);
     this.world?.disconnect(this.userId!);
     this.world = null;
@@ -376,6 +439,12 @@ class GameConnection implements HostClient {
 
 export function registerGameSocket(app: FastifyInstance, deps: GameSocketDeps): void {
   const connections = new Map<string, GameConnection>();
+  const allSockets = new Set<GameConnection>();
+  const heartbeat = setInterval(() => {
+    for (const connection of [...allSockets]) connection.heartbeatTick();
+  }, HEARTBEAT_INTERVAL_MS);
+  heartbeat.unref();
+
   const originOf = (request: FastifyRequest) =>
     classifySocketOrigin(request.headers.origin, request.headers.host, deps.origins);
   const preValidation = async (request: FastifyRequest, reply: FastifyReply) => {
@@ -384,9 +453,17 @@ export function registerGameSocket(app: FastifyInstance, deps: GameSocketDeps): 
     }
   };
   app.get("/ws", { websocket: true, preValidation }, (socket, request) => {
-    new GameConnection(socket, deps, connections, request.log, originOf(request) === "portal");
+    new GameConnection(
+      socket,
+      deps,
+      connections,
+      allSockets,
+      request.log,
+      originOf(request) === "portal",
+    );
   });
   app.addHook("preClose", async () => {
+    clearInterval(heartbeat);
     for (const connection of [...connections.values()]) {
       connection.close(CLOSE_CODES.unavailable, "server shutting down");
     }

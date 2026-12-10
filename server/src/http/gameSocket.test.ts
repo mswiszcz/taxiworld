@@ -15,7 +15,14 @@ import Fastify, { type FastifyInstance } from "fastify";
 import RedisMock from "ioredis-mock";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
-import { buildTestApp, registerUser, type TestApp } from "../test/app.ts";
+import { buildApp } from "../app.ts";
+import {
+  adDirectoryForTests,
+  buildTestApp,
+  cityDirectoryWithFixture,
+  registerUser,
+  type TestApp,
+} from "../test/app.ts";
 import { TEST_DAY, TEST_YESTERDAY } from "../test/fixtures.ts";
 import { startTestDatabase, type TestDatabase } from "../test/database.ts";
 import { SessionStore } from "../auth/sessions.ts";
@@ -653,5 +660,125 @@ describe("WebSocket /ws next public round", () => {
     secondSpy.mockRestore();
     joinSpy.mockRestore();
     client.socket.close();
+  });
+});
+
+describe("Poki lean mode (storageMode: lean, redis: null)", () => {
+  async function serveLean(worldWorkers = 0): Promise<void> {
+    await database.reset();
+    app = await buildApp({
+      pool: database.pool,
+      redis: null,
+      storageMode: "lean",
+      cityDirectory: await cityDirectoryWithFixture(),
+      adDirectory: await adDirectoryForTests(),
+      today: () => TEST_DAY,
+      worldWorkers,
+    });
+    const address = await app.listen({ port: 0, host: "127.0.0.1" });
+    url = `${address.replace("http", "ws")}/ws`;
+  }
+
+  beforeEach(() => serveLean(0));
+
+  it("joins statelessly via hello.profile, requeues with Podium Boost profile, and flushes telemetry", async () => {
+    const health = await app.inject({ method: "GET", url: "/health" });
+    expect(health.statusCode).toBe(200);
+    expect(health.json()).toEqual({ ok: true });
+
+    const joinSpy = vi.spyOn(Lobby.prototype, "join");
+    const client = await connectSocket(url);
+    client.send({
+      t: "hello",
+      token: "poki-local",
+      city: "london",
+      day: TEST_DAY,
+      car: "cabbie",
+      persona: TEST_PERSONA,
+      platform: "poki",
+      profile: {
+        id: "poki-12345678",
+        name: "LeanCab_1",
+        rep: 300,
+        loadout: { tuning: { engine: "torqueCam" }, cosmetics: {}, plate: "POKI1" },
+        passport: [{ landmark: "big-ben", gold: false }],
+        firstShiftEligible: true,
+        coinBoostShifts: 0,
+      },
+    });
+    const welcome = await client.next("welcome");
+    expect(welcome).toMatchObject({
+      t: "welcome",
+      selfId: "poki-12345678",
+      plate: "POKI1",
+      passport: [{ landmark: "big-ben", gold: false }],
+    });
+
+    const firstWorld = (await joinSpy.mock.results[0]!.value) as WorldHandle;
+    const cabSpy = vi.spyOn(firstWorld, "find").mockReturnValue({ money: 120, onShift: false });
+    client.send({
+      t: "startShift",
+      profile: {
+        rep: 420,
+        loadout: { tuning: { engine: "torqueCam" }, cosmetics: {}, plate: "POKI2" },
+        passport: [{ landmark: "big-ben", gold: true }],
+        firstShiftEligible: false,
+        coinBoostShifts: 1,
+        startItem: "juggernaut",
+      },
+    });
+    const second = await client.next("welcome");
+    expect(second).toMatchObject({
+      t: "welcome",
+      selfId: "poki-12345678",
+      plate: "POKI2",
+      chargedStart: "juggernaut",
+      passport: [{ landmark: "big-ben", gold: true }],
+    });
+
+    const metric = await app.inject({
+      method: "POST",
+      url: "/api/metrics/event",
+      payload: { ownerId: "poki-12345678", kind: "firstDrive", valueMs: 1850, meta: "desktop" },
+    });
+    expect(metric.statusCode).toBe(204);
+
+    const party = await app.inject({
+      method: "POST",
+      url: "/api/parties",
+      headers: { authorization: "Bearer poki-12345678" },
+      payload: { name: "LeanCab_1" },
+    });
+    expect(party.statusCode).toBe(201);
+    expect(party.json()).toMatchObject({ code: expect.any(String), ws: "/ws" });
+
+    cabSpy.mockRestore();
+    joinSpy.mockRestore();
+    client.socket.close();
+    await app.close();
+
+    const rows = await database.pool.query<{ kind: string; value_ms: number }>(
+      "SELECT kind, value_ms FROM client_metrics WHERE owner_id = 'poki-12345678'",
+    );
+    expect(rows.rows).toEqual([{ kind: "firstDrive", value_ms: 1850 }]);
+  });
+
+  it("rejects offensive Poki profile names", async () => {
+    const client = await connectSocket(url);
+    client.send({
+      t: "hello",
+      token: "poki-local",
+      city: "london",
+      day: TEST_DAY,
+      car: "cabbie",
+      persona: TEST_PERSONA,
+      platform: "poki",
+      profile: {
+        id: "poki-12345678",
+        name: "fuckyou",
+      },
+    });
+    expect(await client.next("error")).toMatchObject({ code: "unauthorized" });
+    expect(await client.closed).toBe(CLOSE_CODES.unauthorized);
   });
 });

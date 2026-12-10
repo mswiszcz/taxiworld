@@ -26,6 +26,7 @@ import {
 } from "./chaosOrb.ts";
 import { DAY_KEY_PATTERN } from "./cityEvents.ts";
 import { EFFECT_KINDS, type ActiveEffect, type EffectKind } from "./effects.ts";
+import type { ShiftStats } from "./challenges.ts";
 import { PASSENGER_KINDS, type PassengerKind } from "./passengers.ts";
 import type { StampKind, StampView } from "./passport.ts";
 import {
@@ -79,6 +80,36 @@ export const partySettingsSchema = z
 export const PLATFORMS = ["web", "poki"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
+export const pokiLoadoutSchema = z.object({
+  tuning: z.record(z.string(), z.string()).default({}),
+  cosmetics: z.record(z.string(), z.string()).default({}),
+  plate: z.string().max(16).optional(),
+});
+export type PokiLoadout = z.infer<typeof pokiLoadoutSchema>;
+
+export const pokiStampSchema = z.object({
+  landmark: z.string().min(1).max(80),
+  gold: z.boolean(),
+});
+export type PokiStamp = z.infer<typeof pokiStampSchema>;
+
+export const pokiShiftUpdateSchema = z.object({
+  rep: z.number().int().min(0).max(1_000_000).default(0),
+  loadout: pokiLoadoutSchema.default({ tuning: {}, cosmetics: {} }),
+  passport: z.array(pokiStampSchema).max(100).default([]),
+  firstShiftEligible: z.boolean().default(false),
+  coinBoostShifts: z.number().int().min(0).max(20).default(0),
+  startItem: z.enum(ITEM_IDS).optional(),
+  testDrive: z.boolean().optional(),
+});
+export type PokiShiftUpdate = z.infer<typeof pokiShiftUpdateSchema>;
+
+export const pokiHelloProfileSchema = pokiShiftUpdateSchema.extend({
+  id: z.string().regex(/^poki-[A-Za-z0-9_-]{8,64}$/),
+  name: z.string().min(1).max(32),
+});
+export type PokiHelloProfile = z.infer<typeof pokiHelloProfileSchema>;
+
 const helloFields = {
   t: z.literal("hello"),
   token: z.string().min(1).max(200),
@@ -89,6 +120,7 @@ const helloFields = {
   }),
   body: z.enum(CAB_BODIES).optional(),
   platform: z.enum(PLATFORMS).optional(),
+  profile: pokiHelloProfileSchema.optional(),
 };
 
 export const helloSchema = z.union([
@@ -109,7 +141,7 @@ export type HelloMessage = z.infer<typeof helloSchema>;
 export type HelloRequest = z.input<typeof helloSchema>;
 
 export const gameplayMessageSchema = z.discriminatedUnion("t", [
-  z.object({ t: z.literal("startShift") }),
+  z.object({ t: z.literal("startShift"), profile: pokiShiftUpdateSchema.optional() }),
   z.object({ t: z.literal("useItem") }),
   z.object({
     t: z.literal("devPower"),
@@ -710,6 +742,9 @@ export type GameEvent =
       tierBefore?: number;
       tierAfter?: number;
       podium?: PodiumEntry[];
+      shiftRef?: string;
+      stats?: ShiftStats;
+      stamps?: StampView[];
     }
   | { kind: "propBroken"; net: number; prop: number }
   | { kind: "propRestored"; prop: number }

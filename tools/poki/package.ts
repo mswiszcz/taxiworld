@@ -1,7 +1,26 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { brotliDecompressSync } from "node:zlib";
+import { PUBLIC_CITIES } from "../../shared/src/constants.ts";
+import { CITY_PACK_QUALITIES, cityPackFilename } from "../../shared/src/cityPack.ts";
+
+const DATA_LEVEL_IDS = [...PUBLIC_CITIES, "school"] as const;
+const BUNDLED_PACK_SOURCES = [
+  ["london-westminster", "london"],
+  ["school", "school"],
+] as const;
 
 function fail(message: string): never {
   console.error(message);
@@ -11,10 +30,45 @@ function fail(message: string): never {
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const build = join(root, "client/dist-poki");
 const zip = join(root, "dist/taxiworld-poki.zip");
+const dataSourceDir = join(root, "shared/data");
+const bakedDir = join(dataSourceDir, ".baked");
+const bundleDataDir = join(build, "data");
 
 if (!existsSync(join(build, "index.html"))) {
   fail(`${build}/index.html is missing. Run the client build in poki mode first.`);
 }
+
+function bundleCityData(): void {
+  rmSync(bundleDataDir, { recursive: true, force: true });
+  mkdirSync(bundleDataDir, { recursive: true });
+  const hashes: Record<string, string> = {};
+  const packs: Record<string, string> = {};
+
+  for (const id of DATA_LEVEL_IDS) {
+    const src = join(dataSourceDir, `${id}.json`);
+    if (!existsSync(src)) continue;
+    const raw = readFileSync(src, "utf8");
+    hashes[id] = createHash("sha256").update(raw).digest("base64url").slice(0, 22);
+    copyFileSync(src, join(bundleDataDir, `${id}.json`));
+  }
+
+  for (const [id, dataId] of BUNDLED_PACK_SOURCES) {
+    const hash = hashes[dataId];
+    if (!hash) continue;
+    for (const quality of CITY_PACK_QUALITIES) {
+      const baseName = cityPackFilename(id, hash, quality);
+      const brPath = join(bakedDir, `${baseName}.br`);
+      if (!existsSync(brPath)) continue;
+      const raw = brotliDecompressSync(readFileSync(brPath));
+      writeFileSync(join(bundleDataDir, baseName), raw);
+      packs[`${id}:${quality}`] = baseName;
+    }
+  }
+
+  writeFileSync(join(bundleDataDir, "manifest.json"), JSON.stringify({ hashes, packs }));
+}
+
+bundleCityData();
 
 function isDotPath(path: string): boolean {
   return path.split(sep).some((segment) => segment.startsWith("."));
@@ -38,6 +92,7 @@ const CATEGORIES = [
   "vinyls",
   "fonts",
   "audio",
+  "data",
   "other",
 ] as const;
 type Category = (typeof CATEGORIES)[number];
@@ -58,6 +113,7 @@ function categoryOf(path: string): Category {
     [".mp3", ".ogg", ".wav", ".opus", ".m4a"].some((ext) => lower.endsWith(ext))
   )
     return "audio";
+  if (top === "data") return "data";
   return "other";
 }
 
