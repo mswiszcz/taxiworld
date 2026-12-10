@@ -511,6 +511,14 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
         _append_bm(bm, box((3.56, 1.32, 0.14), (-0.03, 0.0, 0.38)), "trim", slot_names)
         for ax in (1.330, -1.403):
             _append_bm(bm, box((0.96, 1.40, 0.56), (ax, 0.0, 0.60)), "trim", slot_names)
+        bmesh.ops.dissolve_limit(
+            bm,
+            angle_limit=math.radians(2.0),
+            use_dissolve_boundaries=False,
+            verts=list(bm.verts),
+            edges=list(bm.edges),
+            delimit={"MATERIAL", "UV", "SEAM"},
+        )
     elif spec.extra == "promo_cruiser":
         if "tyre" not in slot_names:
             slot_names.append("tyre")

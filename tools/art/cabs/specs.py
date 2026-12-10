@@ -111,7 +111,7 @@ CAB_SPECS: dict[str, CabSpec] = {
     ),
     "cruiser": CabSpec(
         stem="SM_Vehicle_Land_Sedan_02",
-        paint="#FFD01A",
+        paint="#FFD22E",
         scale=(0.96, 1.02, 1.08),
         door_prefix="_Door_RL",
         has_stock_spoiler=False,
@@ -131,7 +131,7 @@ CAB_SPECS: dict[str, CabSpec] = {
     ),
     "float": CabSpec(
         stem="SM_Vehicle_Land_Farm_Truck",
-        paint="#F3EAD2",
+        paint="#FFD22E",
         scale=(0.94, 0.94, 0.94),
         door_prefix="_Door_L",
         electric=True,
@@ -144,7 +144,7 @@ CAB_SPECS: dict[str, CabSpec] = {
     ),
     "cart": CabSpec(
         stem="SM_Vehicle_Land_Airport_PassengerCar",
-        paint="#2E9E6B",
+        paint="#FFD22E",
         scale=(1.0, 1.0, 1.0),
         door_prefix="",
         electric=True,
@@ -155,7 +155,7 @@ CAB_SPECS: dict[str, CabSpec] = {
     ),
     "tuktuk": CabSpec(
         stem="",
-        paint="#F6C21A",
+        paint="#FFD22E",
         scale=(1.0, 1.0, 1.0),
         door_prefix="",
         trike=True,
@@ -165,7 +165,7 @@ CAB_SPECS: dict[str, CabSpec] = {
     ),
     "icecream": CabSpec(
         stem="SM_Vehicle_Land_Van",
-        paint="#FF9EC4",
+        paint="#FFD22E",
         scale=(1.0, 1.0, 1.0),
         door_prefix="_Door_FL_01",
         body_tris=3500,
@@ -173,7 +173,7 @@ CAB_SPECS: dict[str, CabSpec] = {
     ),
     "ecar": CabSpec(
         stem="SM_Vehicle_Land_Sedan_EV",
-        paint="#D5DAE2",
+        paint="#FFD22E",
         scale=(1.0, 1.04, 1.01),
         door_prefix="_Door_RL",
         electric=True,
@@ -184,7 +184,7 @@ CAB_SPECS: dict[str, CabSpec] = {
     ),
     "cabrio": CabSpec(
         stem="SM_Vehicle_Land_Sports",
-        paint="#E63946",
+        paint="#FFD22E",
         scale=(1.0, 1.0, 1.0),
         door_prefix="_Door_L",
         open_top=True,
@@ -194,7 +194,7 @@ CAB_SPECS: dict[str, CabSpec] = {
     ),
     "limo": CabSpec(
         stem="SM_Vehicle_Land_Sedan_02",
-        paint="#1E2028",
+        paint="#FFD22E",
         scale=(1.0, 1.0, 1.0),
         door_prefix="_Door_RL",
         stretch=1.40,
@@ -205,7 +205,7 @@ CAB_SPECS: dict[str, CabSpec] = {
     ),
     "pickup": CabSpec(
         stem="SM_Vehicle_Land_PickupTruck",
-        paint="#2E5FA8",
+        paint="#FFD22E",
         scale=(1.0, 1.0, 1.0),
         door_prefix="_Door_RL",
         extra="pickup_rollbar",
