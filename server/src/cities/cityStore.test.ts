@@ -2,7 +2,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { pickCityEvents, type CityData } from "@taxiworld/shared";
+import { blockadeConeProps, pickCityEvents, type CityData } from "@taxiworld/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCityRuntime } from "../game/simulation.ts";
 import {
@@ -160,7 +160,10 @@ describe("CityStore", () => {
       const { store } = await storeWith();
       const runtime = await store.runtime("london", TEST_DAY);
       expect(runtime?.events).toEqual([shut]);
-      expect(runtime?.data.props).toEqual(shut.ends);
+      expect(runtime?.data.props).toEqual([
+        ...shut.ends,
+        ...shut.ends.flatMap(blockadeConeProps),
+      ]);
     });
 
     it("drops the oldest of three days", async () => {
