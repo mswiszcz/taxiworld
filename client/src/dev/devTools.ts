@@ -73,6 +73,9 @@ export function mountDevTools(): void {
     position: () => devBridge.positionReport(window.location.origin),
     wireframe: (on?: boolean) =>
       on === undefined ? devBridge.wireframe.enabled : devBridge.setWireframe(on),
+    hitches: () => devBridge.hitchReport(),
+    markFreeze: (note?: string) => devBridge.markFreeze(note),
+    clearHitches: () => devBridge.clearHitches(),
     screenshot: async (opts?: { overlay?: boolean }) => {
       const captured = await captureAnnotatedCanvas(devBridge, {
         overlay: opts?.overlay ?? true,

@@ -28,6 +28,57 @@ Because current bottlenecks compound multiplicatively across overdraw, fragment 
 
 $$\text{Total Speedup} = \underbrace{3\text{–}6\times}_{\text{Overdraw + Early-Z}} \times \underbrace{3\text{–}5\times}_{\text{Shader ALU/Taps}} \times \underbrace{3\text{–}6\times}_{\text{Geometry + Occlusion/LOD}} \times \underbrace{2\text{–}4\times}_{\text{Shadow + Post + MSAA}} \approx \mathbf{54\times\text{–}720\times}\text{ GPU work reduction}$$
 
+## 1b. Current Measured GPU Re-Baseline (d67f9026, 2026-12-10)
+
+Renderer: `ANGLE (AMD, Vulkan 1.4.305 (AMD Radeon Graphics (RADV GFX1201) (0x00007551)), radv)` (from `tools/art/captures/2026-12-09T23-29-47-d67f9026/metrics.json`).
+
+| View              | Draw calls | Triangles | Scene GPU time | Bloom GPU time | Output GPU time |
+| ----------------- | ---------: | --------: | -------------: | -------------: | --------------: |
+| `corner-desktop`  |        255 | 1,256,995 |        0.95 ms |        0.14 ms |         0.04 ms |
+| `pickup-desktop`  |        245 | 1,142,601 |        0.86 ms |        1.70 ms |         0.04 ms |
+| `traffic-desktop` |        261 | 1,414,044 |        1.00 ms |        1.56 ms |         0.04 ms |
+| `air-desktop`     |        265 | 1,449,509 |        0.98 ms |        1.71 ms |         0.04 ms |
+| `corner-phone`    |        228 |   843,680 |        0.71 ms |                |                 |
+| `pickup-phone`    |        219 |   751,883 |        0.63 ms |                |                 |
+| `traffic-phone`   |        232 |   862,966 |        0.69 ms |                |                 |
+| `air-phone`       |        239 |   937,696 |        0.67 ms |                |                 |
+| `corner-low`      |        171 |   653,699 |        0.48 ms |                |                 |
+| `pickup-low`      |        166 |   595,945 |        0.41 ms |                |                 |
+| `traffic-low`     |        179 |   658,108 |        0.44 ms |                |                 |
+| `air-low`         |        177 |   636,406 |        0.37 ms |                |                 |
+
+Poki target budgets: `desktop` <= 1.2M tris / <= 220 calls; `phone` <= 600k tris / <= 140 calls; `low` <= 400k tris / <= 110 calls.
+
+Poki bundle breakdown at `d67f9026`: 469 files, 37.56 MB unpacked / 25.62 MB zipped (`models` 14.3 MB, `textures` 11.6 MB, `audio` 7.8 MB, `js` 2.05 MB, `wasm` 515 KB, `vinyls` 239 KB, `css` 106 KB).
+
+- Waves 1-5 landed: adaptive DPR; tiered facade shaders; quarter-res desktop bloom; rolling local `StaticSunShadow` + conservative 64x32 `OcclusionCuller`; per-car lazy GLBs + dynamic route/modal code-splitting + WebP vinyl atlas; plinth run-merging + profile parapet/pilaster/coping reductions.
+- Wave 6 priorities: `AdView`/`BusAdLayer` canvas atlas consolidation; `BatchedMesh` building & outskirts chunks; `fogFar` distance culling.
+
+### Wave 6 + Wave 6b + Wave 7 Verified Results (74c058d2)
+
+Measured at `74c058d2` (`tools/art/captures/2026-12-09T23-56-33-74c058d2/metrics.json`) against the `d67f9026` baseline above, on the same renderer: `ANGLE (AMD, Vulkan 1.4.305 (AMD Radeon Graphics (RADV GFX1201) (0x00007551)), radv)`. Deltas are versus `d67f9026`.
+
+| View              | Draw calls |         Triangles | Scene GPU time | Bloom GPU time | Output GPU time |
+| ----------------- | ---------: | ----------------: | -------------: | -------------: | --------------: |
+| `corner-desktop`  |  194 (-61) |  1,240,904 (-16k) |        0.99 ms |        0.14 ms |         0.04 ms |
+| `pickup-desktop`  |  189 (-56) |   1,140,590 (-2k) |        0.85 ms |        0.14 ms |         0.04 ms |
+| `traffic-desktop` |  185 (-76) | 1,235,313 (-179k) |        0.94 ms |        0.14 ms |         0.04 ms |
+| `air-desktop`     |  193 (-72) | 1,325,691 (-124k) |        0.93 ms |        0.15 ms |         0.04 ms |
+| `corner-phone`    |  164 (-64) |   624,383 (-219k) |        0.66 ms |                |                 |
+| `pickup-phone`    |  159 (-60) |   570,849 (-181k) |        0.55 ms |                |                 |
+| `traffic-phone`   |  159 (-73) |   584,005 (-279k) |        0.56 ms |                |                 |
+| `air-phone`       |  166 (-73) |   607,563 (-330k) |        0.54 ms |                |                 |
+| `corner-low`      |  109 (-62) |   447,438 (-206k) |        0.44 ms |                |                 |
+| `pickup-low`      |  113 (-53) |   489,617 (-106k) |        0.38 ms |                |                 |
+| `traffic-low`     |  115 (-64) |   461,837 (-196k) |        0.37 ms |                |                 |
+| `air-low`         |  109 (-68) |   456,202 (-180k) |        0.33 ms |                |                 |
+
+Wave 7 Poki bundle size (`build:poki`):
+
+- Before (`d67f9026`): 469 files, 37.56 MB unpacked / 25.62 MB zipped, initial entry JS 1,147.68 kB (409.15 kB gzip).
+- After Wave 7 (`74c058d2`): 477 files, 32.05 MB unpacked / 20.12 MB zipped (`textures` 7,853 KB, `audio` 6,191 KB, `models` 14,320 KB, `js` 2,064 KB, `wasm` 515 KB, `vinyls` 239 KB, `css` 106 KB), initial entry JS 152.86 kB (55.24 kB gzip, -86.7% via dynamic `Match` & `preloader` splitting).
+- After Zip Trim (`e7d6e5e8`): 455 files, 27.92 MB unpacked / 15.90 MB zipped (-4.22 MB / -21.0% vs `74c058d2`; `textures` 6,116 KB, `audio` 3,801 KB, `models` 14,320 KB, `js` 2,156 KB, `wasm` 515 KB, `vinyls` 239 KB, `css` 106 KB). Verified visual diff vs `74c058d2` (`tools/art/captures/2026-12-10T06-24-17-e7d6e5e8`): RMSE `0.0051–0.0080` across all 9 views.
+
 ---
 
 ## 2. Critical Bottlenecks Ranked by Impact
@@ -136,3 +187,21 @@ $$\text{Total Speedup} = \underbrace{3\text{–}6\times}_{\text{Overdraw + Early
 
 - Visual parity via `npm run art:capture` + `npm run art:diff` (`SSIM > 0.995` across London viewpoints).
 - Runtime GPU/CPU pass timing via `window.__taxiworld.stats()` (`PassTimer` in `client/src/play/levelScene.ts`).
+
+### Hitch captures (dev builds)
+
+`DevBridge` records hitches, GPU queue stalls, network snapshot stalls, WebGL context losses, and uncaught tick/window errors into a persistent log (`client/src/dev/hitchLog.ts`, `taxiworld.dev.hitches.v1`), including:
+
+- **WebGL2 `GpuFence` (`client/src/dev/gpuFence.ts`):** Non-blocking `fenceSync` queue latency (`gpuQ`, works in Firefox/Chrome/Safari without `EXT_disjoint_timer_query_webgl2`), automatically logging `gpu-stall` events on `>= 500 ms` queue stalls and `5 s` ongoing checkpoints.
+- **Full `Match.tick()` phase timings:** `[pred=... world=... bake=... cull=... render=... hud=...]` inside every frame record, plus `longtask`, `dpr`, `cab-batch`, and `programs+N` timeline notes.
+- **Network stall & error watchdogs:** Logs WebSocket state transitions, `net-stall` events when server snapshots pause `>= 1000 ms`, `webglcontextlost`/`restored`, `window.error`/`unhandledrejection`, and `gl.getError()` sampled at hitch time.
+
+After a freeze in a dev build (or right when one happens via the Perf panel's **Mark Freeze** button), paste the report back with:
+
+```js
+copy(__taxiworld.hitches());
+// or mark a freeze immediately:
+copy(__taxiworld.markFreeze("what happened"));
+```
+
+`__taxiworld.clearHitches()` resets the log. Gaps at or over 1000 ms are excluded from the FPS history (`MAX_FRAME_GAP_MS`) but are captured in the hitch log.

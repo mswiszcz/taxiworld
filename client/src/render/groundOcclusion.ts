@@ -12,16 +12,35 @@ export const GROUND_LAYERS = {
   contact: 5,
   route: 6,
 } as const;
-const STEP = 6;
-const RINGS = [0, 0.4, 1].map((t) => t * GROUND_OCCLUSION.reach);
-const ALPHAS = RINGS.map((distance) => 1 - contactOcclusion(distance, GROUND_OCCLUSION));
+
+export type GroundOcclusionDetail = "full" | "simple";
+
+const SETTINGS: Record<
+  GroundOcclusionDetail,
+  { step: number; rings: readonly number[]; alphas: readonly number[] }
+> = {
+  full: {
+    step: 6,
+    rings: [0, 0.4, 1].map((t) => t * GROUND_OCCLUSION.reach),
+    alphas: [0, 0.4, 1].map(
+      (t) => 1 - contactOcclusion(t * GROUND_OCCLUSION.reach, GROUND_OCCLUSION),
+    ),
+  },
+  simple: {
+    step: 14,
+    rings: [0, 1].map((t) => t * GROUND_OCCLUSION.reach),
+    alphas: [0, 1].map((t) => 1 - contactOcclusion(t * GROUND_OCCLUSION.reach, GROUND_OCCLUSION)),
+  },
+};
 
 type HeightAt = (x: number, y: number) => number;
 
 export function groundOcclusionGeometry(
   buildings: readonly Pick<Building, "footprint">[],
   heightAt: HeightAt,
+  detail: GroundOcclusionDetail = "full",
 ): BufferGeometry | undefined {
+  const { step, rings: distances, alphas } = SETTINGS[detail];
   const positions: number[] = [];
   const colors: number[] = [];
   const indices: number[] = [];
@@ -29,21 +48,21 @@ export function groundOcclusionGeometry(
     let ring = cleanRing(building.footprint);
     if (ring.length < 3) continue;
     if (signedArea(ring) < 0) ring = ring.reverse();
-    const rings = RINGS.map((distance) => (distance === 0 ? ring : offsetRing(ring, distance)));
+    const rings = distances.map((distance) => (distance === 0 ? ring : offsetRing(ring, distance)));
     for (let i = 0; i < ring.length; i++) {
       const j = (i + 1) % ring.length;
       const length = Math.hypot(ring[j]![0] - ring[i]![0], ring[j]![1] - ring[i]![1]);
-      const steps = Math.max(1, Math.ceil(length / STEP));
+      const steps = Math.max(1, Math.ceil(length / step));
       const base = positions.length / 3;
       for (let s = 0; s <= steps; s++) {
         const t = s / steps;
         rings.forEach((band, k) => {
           const [x, y] = lerp(band[i]!, band[j]!, t);
           positions.push(x, heightAt(x, y) + SKIRT_LIFT, -y);
-          colors.push(0, 0, 0, ALPHAS[k]!);
+          colors.push(0, 0, 0, alphas[k]!);
         });
       }
-      const stride = RINGS.length;
+      const stride = rings.length;
       for (let s = 0; s < steps; s++) {
         for (let k = 0; k < stride - 1; k++) {
           const a = base + s * stride + k;

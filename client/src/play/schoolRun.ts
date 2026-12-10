@@ -545,11 +545,12 @@ export class SchoolRun {
     const forward = forwardSpeedOf({ vx: car.vx, vy: car.vy, heading: pose.heading });
     const speed = speedOf(car);
     const braking = input.handbrake || (input.throttle < 0 && forward > 0.5);
+    const reversing = input.throttle < 0 && forward < -0.5;
     cab.place(pose, dt, {
       forward,
       steer: input.steer,
       braking,
-      reversing: input.throttle < 0 && forward < -0.5,
+      reversing,
       airborne: car.airborne,
       drifting: car.drifting,
     });
@@ -564,6 +565,7 @@ export class SchoolRun {
       persona: this.setup.loadout.persona,
       look: cab.look,
       braking,
+      reversing,
       frame: cab.rig.body.matrixWorld,
     };
     const { waiting, riding } = this.cast;

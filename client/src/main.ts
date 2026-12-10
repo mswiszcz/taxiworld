@@ -56,9 +56,7 @@ import {
   CLOSE_REPLACED,
   GameSocket,
 } from "./net/socket.ts";
-import { prefetchLevel } from "./play/preloader.ts";
 import { LessonSaver } from "./play/lessonSaver.ts";
-import { Match } from "./play/match.ts";
 
 import { initPlatform, platform } from "./platform/index.ts";
 import { personaBadge } from "./render/persona/badge.ts";
@@ -195,7 +193,7 @@ function showLanding(notice?: string): void {
       },
       onTestDrive: (car, shop) => {
         const session = storedSession();
-        if (session) play(session, loadLoadout(), shop, false, car);
+        if (session) void play(session, loadLoadout(), shop, false, car);
       },
       authenticated: (session) => {
         saveSession(session);
@@ -216,7 +214,10 @@ function showLanding(notice?: string): void {
 }
 
 function schedulePrefetch(): void {
-  const run = () => prefetchLevel("london", kit, loadLoadout().car);
+  const run = () =>
+    void import("./play/preloader.ts").then(({ prefetchLevel }) =>
+      prefetchLevel("london", kit, loadLoadout().car),
+    );
   if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 200 });
   else setTimeout(run, 50);
 }
@@ -318,9 +319,10 @@ async function joinParty(
   loadout: Loadout,
 ): Promise<void> {
   const entryGeneration = generation;
-  const [{ PartyStage }, { PartySession }] = await Promise.all([
+  const [{ PartyStage }, { PartySession }, { Match }] = await Promise.all([
     import("./play/partyHost.ts"),
     import("./play/partySession.ts"),
+    import("./play/match.ts"),
   ]);
   if (entryGeneration !== generation) return;
   savePartyCode(code);
@@ -371,7 +373,10 @@ async function joinParty(
         },
       };
     },
-    prefetch: (map) => prefetchLevel(map, kit, loadout.car),
+    prefetch: (map) =>
+      void import("./play/preloader.ts").then(({ prefetchLevel }) =>
+        prefetchLevel(map, kit, loadout.car),
+      ),
     copy: async (text) => navigator.clipboard.writeText(text),
     badge: (persona) => personaBadge(parsedPersona(persona), PARTY_BADGE_PIXELS, kit),
     now: Date.now,
@@ -432,13 +437,16 @@ async function startSolo(loadout: Loadout, shop: ShopState | null, mode: SoloMod
   void run.start();
 }
 
-function play(
+async function play(
   session: Session,
   loadout: Loadout,
   shop: ShopState | null,
   renewed = false,
   testDriveCar?: CarId,
-): void {
+): Promise<void> {
+  const entryGeneration = generation;
+  const { Match } = await import("./play/match.ts");
+  if (entryGeneration !== generation) return;
   const driveLoadout = testDriveCar ? { ...loadout, car: testDriveCar } : loadout;
   const container = document.createElement("div");
   container.className = "match";

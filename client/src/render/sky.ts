@@ -1,4 +1,4 @@
-import { Color, SRGBColorSpace, type Texture } from "three";
+import { Color, RepeatWrapping, SRGBColorSpace, type Texture } from "three";
 import type { TextureLoad } from "./adView.ts";
 import { loadKtx2 } from "./ktx2.ts";
 import { gradedToneMapped } from "./toneCurve.ts";
@@ -15,6 +15,7 @@ export async function loadSky(
   const texture = await load(`${import.meta.env.BASE_URL}textures/sky-${skyTexture}.ktx2`);
   texture.colorSpace = SRGBColorSpace;
   texture.flipY = false;
+  texture.wrapS = RepeatWrapping;
   return texture;
 }
 

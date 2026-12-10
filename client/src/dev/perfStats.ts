@@ -29,6 +29,7 @@ export interface RenderTelemetry {
   drawHeight: number;
   gpu?: PassTimes;
   gpuTotalMs?: number;
+  gpuQueueMs?: number;
   worldCounts?: WorldCounts;
   jsHeapMb?: { used: number; limit: number };
   gpuInfo?: GpuReport;
@@ -64,6 +65,8 @@ export function formatHudStrip(telemetry: RenderTelemetry): string {
   ];
   if (telemetry.lines > 0) parts.push(`${formatCompactCount(telemetry.lines)} lines`);
   if (telemetry.gpuTotalMs !== undefined) parts.push(`GPU ${telemetry.gpuTotalMs.toFixed(1)}ms`);
+  else if (telemetry.gpuQueueMs !== undefined)
+    parts.push(`GPUq ${telemetry.gpuQueueMs.toFixed(1)}ms`);
   parts.push(`DPR ${telemetry.dpr.toFixed(2)}`);
   return parts.join(" · ");
 }
@@ -83,6 +86,9 @@ export function formatStatsCopyText(telemetry: RenderTelemetry): string {
     const total =
       telemetry.gpuTotalMs !== undefined ? ` total=${telemetry.gpuTotalMs.toFixed(2)}ms` : "";
     if (passParts.length > 0) lines.push(`GPU Passes: ${passParts.join(" ")}${total}`);
+  }
+  if (telemetry.gpuQueueMs !== undefined) {
+    lines.push(`GPU Queue: ${telemetry.gpuQueueMs.toFixed(2)}ms`);
   }
   if (telemetry.worldCounts) {
     const w = telemetry.worldCounts;

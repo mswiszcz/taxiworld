@@ -22,15 +22,15 @@ export const LONDON_KINDS: readonly CosmeticKind[] = [
   "plateBorder",
 ];
 
-export const PLATE_TEXT = "TAXIWORLD";
-export const DEFAULT_PLATE_BG = "#f4f1e6";
-export const DEFAULT_PLATE_BORDER = "#1b1b1f";
-
 export interface CabBuild {
   body: CabBody;
   cosmetics: CosmeticLoadout;
   plate: string | undefined;
 }
+
+export const PLATE_TEXT = "TAXIWORLD";
+export const DEFAULT_PLATE_BG = "#f4f1e6";
+export const DEFAULT_PLATE_BORDER = "#1b1b1f";
 
 const PLATE_PATTERN = /^[A-Z0-9][A-Z0-9 -]{0,6}[A-Z0-9]$/;
 const UK_PLATE = /^[A-Z]{2}[0-9]{2} ?[A-Z]{3}$/;

@@ -1755,7 +1755,7 @@ def save_and_encode_atlas(atlas):
     os.makedirs(TEXTURES_DIR, exist_ok=True)
     for size in ATLAS_SIZES:
         out_ktx2 = os.path.join(TEXTURES_DIR, f"pack_animals-{size}.ktx2")
-        subprocess.run([KTX2_ENCODER, "color-uastc", ATLAS_PNG, out_ktx2, str(size)], check=True)
+        subprocess.run([KTX2_ENCODER, "color", ATLAS_PNG, out_ktx2, str(size)], check=True)
         print(f"wrote {out_ktx2} ({os.path.getsize(out_ktx2)} bytes)")
 
 

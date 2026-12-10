@@ -1,13 +1,13 @@
 import { dbToGain, mixStore } from "./mix.ts";
 import type { MusicId } from "./mixFile.ts";
 import type { SongRole } from "./musicDirector.ts";
-import themeA from "./music/theme-a.mp3?url";
-import themeB from "./music/theme-b.mp3?url";
-import garage from "./music/garage.mp3?url";
-import timeUp from "./music/time-up.mp3?url";
-import goodResult from "./music/good-result.mp3?url";
-import badResult from "./music/bad-result.mp3?url";
-import fareLost from "./music/fare-lost.mp3?url";
+import themeA from "./music/theme-a.m4a?url";
+import themeB from "./music/theme-b.m4a?url";
+import garage from "./music/garage.m4a?url";
+import timeUp from "./music/time-up.m4a?url";
+import goodResult from "./music/good-result.m4a?url";
+import badResult from "./music/bad-result.m4a?url";
+import fareLost from "./music/fare-lost.m4a?url";
 
 export type StingId = "timeUp" | "goodResult" | "badResult" | "fareLost";
 

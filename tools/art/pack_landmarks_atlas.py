@@ -82,9 +82,28 @@ def main():
         print(f"[pack_landmarks_atlas] wrote {ATLAS_PNG} ({ATLAS_SIZE}x{ATLAS_SIZE})")
 
     os.makedirs(TEX_DIR, exist_ok=True)
-    for size, mode in ((2048, "color-uastc"), (1024, "color-uastc"), (512, "color")):
+    for size in (2048, 1024, 512):
         out = os.path.join(TEX_DIR, f"landmarks_atlas-{size}.ktx2")
-        subprocess.run([KTX2_SH, mode, ATLAS_PNG, out, str(size)], check=True)
+        if size == 2048:
+            subprocess.run(
+                [
+                    "basisu",
+                    ATLAS_PNG,
+                    "-etc1s",
+                    "-srgb",
+                    "-quality",
+                    "75",
+                    "-effort",
+                    "4",
+                    "-mipmap",
+                    "-output_file",
+                    out,
+                ],
+                stdout=subprocess.DEVNULL,
+                check=True,
+            )
+        else:
+            subprocess.run([KTX2_SH, "color", ATLAS_PNG, out, str(size)], check=True)
         print(f"[pack_landmarks_atlas] encoded {out} ({os.path.getsize(out) / 1024:.1f} KB)")
 
     stale_256 = os.path.join(TEX_DIR, "landmarks_atlas-256.ktx2")

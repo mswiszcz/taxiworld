@@ -34,7 +34,7 @@ The root script (`package.json`) runs two steps:
 The web build contains no Poki SDK code. The Poki adapter is a dynamic import behind `VITE_PLATFORM === "poki"`, and the SDK script is injected at runtime, never written into `index.html`.
 
 > [!info] Size at the time of writing
-> 826 KB zipped, 47 files, 3.4 MB unpacked (2026-12-03). The city JSON is fetched from our server at runtime, not shipped.
+> 15.94 MB zipped (15,942,179 bytes), 460 files, 28.2 MB unpacked (after merging `main` `f004922c` — includes Hyde Park Cart + new superpower assets). Previous: 15.90 MB zipped, 455 files, 27.9 MB unpacked (`e7d6e5e8`: ETC1S pack atlases, data RDO 8, AAC music/stings, VBR SFX, `-9` zip); 20.1 MB zipped, 477 files, 32.1 MB unpacked (`74c058d2`); 25.6 MB zipped, 469 files, 37.6 MB unpacked (2026-12-10, `d67f9026`). Historical baseline: 826 KB zipped, 47 files, 3.4 MB unpacked (2026-12-03). The city JSON is fetched from our server at runtime, not shipped.
 
 ## Settings
 

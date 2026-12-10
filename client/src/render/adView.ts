@@ -2,9 +2,9 @@ import {
   BoxGeometry,
   BufferGeometry,
   CylinderGeometry,
-  DataTexture,
   DoubleSide,
   Group,
+  InstancedBufferAttribute,
   InstancedMesh,
   Material,
   Matrix4,
@@ -31,6 +31,7 @@ import {
 import { drawnCreative } from "../game/drawnCreative.ts";
 import type { Billboards } from "../platform/platform.ts";
 import { serverUrl } from "../net/serverUrl.ts";
+import { AdAtlas, applyAtlasUv, type UvRect } from "./adAtlas.ts";
 import { WALL_AD_OFFSET, type WallAdMount } from "./buildings/wallAds.ts";
 
 export type TextureLoad = (url: string) => Promise<Texture>;
@@ -48,12 +49,13 @@ export interface AdViewOptions {
   wallMounts?: ReadonlyMap<number, WallAdMount>;
   busStops?: readonly BusStopAdMount[];
   castShadow?: boolean;
+  lowQuality?: boolean;
 }
 
 const UP = new Vector3(0, 1, 0);
 const UNIT = new Vector3(1, 1, 1);
 const FRAME_COLOR = 0x2b2f3a;
-const PLACEHOLDER_COLOR = 0xf2e8cf;
+const PLACEHOLDER_HEX = "#f2e8cf";
 const WHITE = 0xffffff;
 const WALL_OFFSET = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
 const WALL_AD_FLOOR = 0.25;
@@ -66,34 +68,26 @@ const BUS_STOP_BEZEL = {
   offset: new Vector3(-0.658, 1.28, 1.32),
 };
 const BUS_STOP_FACE_X = { front: -0.624, back: -0.692 };
-
-let blank: Texture | undefined;
-
-function blankTexture(): Texture {
-  if (!blank) {
-    blank = new DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
-    blank.colorSpace = SRGBColorSpace;
-    blank.needsUpdate = true;
-  }
-  return blank;
-}
 const REPORT_DELAY_MS = 500;
 const HIDDEN = new Matrix4().makeScale(0, 0, 0);
-const FRAME_PARTS = ["legs", "panels", "poles"] as const;
+
+type AtlasKey = "wide" | "portrait";
 
 interface SlotPlan {
   kind: AdSlotKind;
   faces: Matrix4[];
 }
 
-type FramePart = (typeof FRAME_PARTS)[number];
-
 interface SlotPiece {
   slotId: number;
   matrix: Matrix4;
 }
 
-type Frames = Record<FramePart, SlotPiece[]>;
+interface BoxPiece {
+  matrix: Matrix4;
+  slotId?: number;
+  busStopId?: number;
+}
 
 interface SlotInstance {
   mesh: InstancedMesh;
@@ -102,9 +96,10 @@ interface SlotInstance {
 }
 
 interface FaceGroup {
-  kind: AdSlotKind;
-  creativeId: string;
-  pieces: SlotPiece[];
+  atlas: AtlasKey;
+  uvRect: InstancedBufferAttribute;
+  creatives: string[];
+  reportable: boolean;
 }
 
 const loadCreative: TextureLoad = async (url) => {
@@ -136,7 +131,8 @@ function billboardPlan(
   { id: slotId, position, heading }: AdSlot,
   ground: number,
   face: AdFace,
-  frames: Frames,
+  cylinders: SlotPiece[],
+  boxes: BoxPiece[],
   groundAt: GroundHeight,
 ): Matrix4[] {
   const frame = AD_FRAMES.billboard;
@@ -147,7 +143,7 @@ function billboardPlan(
     const [x, y] = offset(position, heading, -frame.setback, along);
     const legGround = groundAt(x, y);
     const legHeight = Math.max(0, legTop - legGround);
-    frames.legs.push({
+    cylinders.push({
       slotId,
       matrix: place(
         [x, y],
@@ -158,7 +154,7 @@ function billboardPlan(
     });
   }
   const panelY = ground + face.elevation + face.height / 2;
-  frames.panels.push({
+  boxes.push({
     slotId,
     matrix: place(
       offset(position, heading, panelCentre, 0),
@@ -179,11 +175,12 @@ function postPlan(
   { id: slotId, position, heading }: AdSlot,
   ground: number,
   face: AdFace,
-  frames: Frames,
+  cylinders: SlotPiece[],
+  boxes: BoxPiece[],
 ): Matrix4[] {
   const frame = AD_FRAMES.post;
   const poleHeight = face.elevation;
-  frames.poles.push({
+  cylinders.push({
     slotId,
     matrix: place(
       position,
@@ -193,7 +190,7 @@ function postPlan(
     ),
   });
   const panelY = ground + face.elevation + face.height / 2;
-  frames.panels.push({
+  boxes.push({
     slotId,
     matrix: place(
       position,
@@ -211,14 +208,14 @@ function postPlan(
 function wallPlan(
   { position, heading, bottom }: WallAdMount,
   face: AdFace,
-  bars: Matrix4[],
+  boxes: BoxPiece[],
 ): Matrix4[] {
   const y = bottom + face.height / 2;
   const barSize = new Vector3(face.width + WALL_BAR.overhang, WALL_BAR.height, WALL_BAR.depth);
   const barPos = offset(position, heading, WALL_BAR.centre, 0);
-  bars.push(
-    place(barPos, bottom - WALL_BAR.height / 2, heading, barSize),
-    place(barPos, bottom + face.height + WALL_BAR.height / 2, heading, barSize),
+  boxes.push(
+    { matrix: place(barPos, bottom - WALL_BAR.height / 2, heading, barSize) },
+    { matrix: place(barPos, bottom + face.height + WALL_BAR.height / 2, heading, barSize) },
   );
   return [place(offset(position, heading, WALL_AD_OFFSET + WALL_AD_PUSH, 0), y, heading, UNIT)];
 }
@@ -236,6 +233,23 @@ function instancedMesh(
   return mesh;
 }
 
+function writeUvRect(attr: InstancedBufferAttribute, index: number, rect: UvRect): void {
+  attr.setXYZW(index, rect[0], rect[1], rect[2], rect[3]);
+}
+
+function faceGeometryWithRects(
+  width: number,
+  height: number,
+  count: number,
+  initialRect: UvRect,
+): { geometry: PlaneGeometry; uvRect: InstancedBufferAttribute } {
+  const geometry = new PlaneGeometry(width, height);
+  const uvRect = new InstancedBufferAttribute(new Float32Array(count * 4), 4);
+  for (let i = 0; i < count; i++) writeUvRect(uvRect, i, initialRect);
+  geometry.setAttribute("aUvRect", uvRect);
+  return { geometry, uvRect };
+}
+
 export class AdView {
   readonly group = new Group();
   onShown: ((ads: AdAssignment[]) => void) | null = null;
@@ -248,11 +262,14 @@ export class AdView {
   private readonly assigned = new Map<number, string>();
   private readonly loaded = new Set<string>();
   private readonly reported = new Map<number, string>();
-  private readonly faceGeometries: Readonly<Record<AdSlotKind, BufferGeometry>>;
-  private readonly materials = new Map<string, MeshStandardMaterial>();
+  private readonly atlases: Record<AtlasKey, AdAtlas>;
   private readonly textures = new Map<string, Promise<Texture | undefined>>();
-  private readonly owned: (BufferGeometry | Material | Texture)[] = [];
-  private faceMeshes: InstancedMesh[] = [];
+  private readonly faceGroups: FaceGroup[] = [];
+  private readonly slotFaces = new Map<
+    number,
+    { kind: AdSlotKind; atlas: AtlasKey; uvRect: InstancedBufferAttribute; indices: number[] }
+  >();
+  private readonly owned: (BufferGeometry | Material | AdAtlas)[] = [];
   private reportTimer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
   private readonly load: TextureLoad;
@@ -268,37 +285,60 @@ export class AdView {
       wallMounts,
       busStops = [],
       castShadow = true,
+      lowQuality = false,
     }: AdViewOptions = {},
   ) {
     this.load = loader;
     this.billboards = billboards;
     this.castShadow = castShadow;
-    const frames: Frames = { legs: [], panels: [], poles: [] };
-    const wallBars: Matrix4[] = [];
+    const scale = lowQuality ? 0.5 : 1;
+    this.atlases = {
+      wide: this.own(
+        new AdAtlas({
+          cols: 4,
+          rows: 8,
+          width: Math.round(2048 * scale),
+          height: Math.round(1024 * scale),
+          placeholderColor: PLACEHOLDER_HEX,
+          anisotropy: lowQuality ? 2 : 8,
+        }),
+      ),
+      portrait: this.own(
+        new AdAtlas({
+          cols: 6,
+          rows: 6,
+          width: Math.round(2048 * scale),
+          height: Math.round(2048 * scale),
+          placeholderColor: PLACEHOLDER_HEX,
+          anisotropy: lowQuality ? 2 : 8,
+        }),
+      ),
+    };
+
+    const cylinders: SlotPiece[] = [];
+    const boxes: BoxPiece[] = [];
     for (const slot of slots) {
       const face = AD_FACES[slot.kind];
       if (slot.kind === "wall") {
         const mount = wallMounts?.get(slot.id);
         if (mount) {
-          this.plans.set(slot.id, { kind: slot.kind, faces: wallPlan(mount, face, wallBars) });
+          this.plans.set(slot.id, { kind: slot.kind, faces: wallPlan(mount, face, boxes) });
         }
         continue;
       }
       const ground = groundHeight(slot.position[0], slot.position[1]);
       const faces =
         slot.kind === "billboard"
-          ? billboardPlan(slot, ground, face, frames, groundHeight)
-          : postPlan(slot, ground, face, frames);
+          ? billboardPlan(slot, ground, face, cylinders, boxes, groundHeight)
+          : postPlan(slot, ground, face, cylinders, boxes);
       this.plans.set(slot.id, { kind: slot.kind, faces });
     }
-    this.faceGeometries = {
-      billboard: this.own(new PlaneGeometry(AD_FACES.billboard.width, AD_FACES.billboard.height)),
-      post: this.own(new PlaneGeometry(AD_FACES.post.width, AD_FACES.post.height)),
-      wall: this.own(new PlaneGeometry(AD_FACES.wall.width, AD_FACES.wall.height)),
-    };
-    this.addFrames(frames, wallBars);
-    this.addBusStops(busStops);
-    this.rebuildFaces();
+
+    const stopPieces = this.planBusStops(busStops, boxes);
+    this.addFrames(cylinders, boxes);
+    this.buildSlotFaces();
+    this.buildBusStopFaces(stopPieces);
+    this.syncFaces();
   }
 
   apply(ads: readonly AdAssignment[]): void {
@@ -306,7 +346,7 @@ export class AdView {
       if (!this.plans.has(slotId) || !AD_CREATIVE_ID.test(creativeId)) continue;
       this.assigned.set(slotId, creativeId);
     }
-    this.rebuildFaces();
+    this.syncFaces();
     this.scheduleReport();
   }
 
@@ -349,41 +389,11 @@ export class AdView {
     this.owned.length = 0;
   }
 
-  private addFrames(frames: Frames, wallBars: readonly Matrix4[]): void {
-    const material = this.own(
-      new MeshStandardMaterial({ color: FRAME_COLOR, roughness: 0.8, flatShading: true }),
-    );
-    const cylinder = this.own(new CylinderGeometry(1, 1, 1, 10));
-    const box = this.own(new BoxGeometry(1, 1, 1));
-    const geometries: Record<FramePart, BufferGeometry> = {
-      legs: cylinder,
-      panels: box,
-      poles: cylinder,
-    };
-    for (const part of FRAME_PARTS) {
-      const pieces = frames[part];
-      const mesh = instancedMesh(
-        geometries[part],
-        material,
-        pieces.map((piece) => piece.matrix),
-        part,
-      );
-      mesh.castShadow = this.castShadow;
-      this.group.add(mesh);
-      this.track(this.frameInstances, mesh, pieces);
-    }
-    if (wallBars.length > 0) {
-      this.group.add(instancedMesh(box, material, wallBars, "wall_bars"));
-    }
-  }
-
-  private addBusStops(busStops: readonly BusStopAdMount[]): void {
-    if (busStops.length === 0) return;
-    const frameMaterial = this.own(
-      new MeshStandardMaterial({ color: FRAME_COLOR, roughness: 0.75, flatShading: true }),
-    );
-    const frameGeo = this.own(new BoxGeometry(1, 1, 1));
-    const faceGeo = this.own(new PlaneGeometry(BUS_STOP_POSTER.width, BUS_STOP_POSTER.height));
+  private planBusStops(
+    busStops: readonly BusStopAdMount[],
+    boxes: BoxPiece[],
+  ): { slotId: number; matrix: Matrix4; creativeId: string }[] {
+    if (busStops.length === 0) return [];
     const frameLocal = new Matrix4().compose(
       BUS_STOP_BEZEL.offset,
       new Quaternion(),
@@ -399,69 +409,247 @@ export class AdView {
       new Quaternion().setFromAxisAngle(UP, -Math.PI / 2),
       UNIT,
     );
-    const frameMatrices: Matrix4[] = [];
-    const byCreative = new Map<string, SlotPiece[]>();
+    const facePieces: { slotId: number; matrix: Matrix4; creativeId: string }[] = [];
     const stopMatrix = new Matrix4();
     busStops.forEach((mount, index) => {
       stopMatrix.compose(mount.position, mount.rotation, UNIT);
-      const frame = stopMatrix.clone().multiply(frameLocal);
-      const frameIdx = frameMatrices.push(frame) - 1;
-      const list = this.busStopInstances.get(mount.id) ?? [];
-      list.push({ mesh: undefined as unknown as InstancedMesh, index: frameIdx, matrix: frame });
-      this.busStopInstances.set(mount.id, list);
+      boxes.push({ busStopId: mount.id, matrix: stopMatrix.clone().multiply(frameLocal) });
       const creativeId = parodyCreativeFor("post", index);
       if (!creativeId) return;
-      const pieces = byCreative.get(creativeId) ?? [];
-      pieces.push(
-        { slotId: mount.id, matrix: stopMatrix.clone().multiply(frontLocal) },
-        { slotId: mount.id, matrix: stopMatrix.clone().multiply(backLocal) },
+      facePieces.push(
+        { slotId: mount.id, matrix: stopMatrix.clone().multiply(frontLocal), creativeId },
+        { slotId: mount.id, matrix: stopMatrix.clone().multiply(backLocal), creativeId },
       );
-      byCreative.set(creativeId, pieces);
     });
-    const bezelMesh = instancedMesh(frameGeo, frameMaterial, frameMatrices, "bus_stop_bezel");
-    this.group.add(bezelMesh);
-    for (const instances of this.busStopInstances.values()) {
-      for (const item of instances) item.mesh = bezelMesh;
-    }
-    for (const [creativeId, pieces] of byCreative) {
-      const material = this.busStopMaterial(creativeId);
+    return facePieces;
+  }
+
+  private addFrames(cylinders: readonly SlotPiece[], boxes: readonly BoxPiece[]): void {
+    if (cylinders.length === 0 && boxes.length === 0) return;
+    const material = this.own(
+      new MeshStandardMaterial({ color: FRAME_COLOR, roughness: 0.78, flatShading: true }),
+    );
+    if (cylinders.length > 0) {
+      const cylinder = this.own(new CylinderGeometry(1, 1, 1, 10));
       const mesh = instancedMesh(
-        faceGeo,
+        cylinder,
         material,
-        pieces.map((p) => p.matrix),
-        `bus_stop:${creativeId}`,
+        cylinders.map((piece) => piece.matrix),
+        "frame_cylinders",
       );
+      mesh.castShadow = this.castShadow;
       this.group.add(mesh);
-      pieces.forEach(({ slotId, matrix }, idx) => {
-        this.busStopInstances.get(slotId)!.push({ mesh, index: idx, matrix });
+      this.track(this.frameInstances, mesh, cylinders);
+    }
+    if (boxes.length > 0) {
+      const box = this.own(new BoxGeometry(1, 1, 1));
+      const mesh = instancedMesh(
+        box,
+        material,
+        boxes.map((piece) => piece.matrix),
+        "frame_boxes",
+      );
+      mesh.castShadow = this.castShadow;
+      this.group.add(mesh);
+      boxes.forEach((piece, index) => {
+        if (piece.slotId !== undefined) {
+          this.pushTracked(this.frameInstances, piece.slotId, {
+            mesh,
+            index,
+            matrix: piece.matrix,
+          });
+          if (this.broken.has(piece.slotId)) mesh.setMatrixAt(index, HIDDEN);
+        }
+        if (piece.busStopId !== undefined) {
+          this.pushTracked(this.busStopInstances, piece.busStopId, {
+            mesh,
+            index,
+            matrix: piece.matrix,
+          });
+          if (this.brokenBusStops.has(piece.busStopId)) mesh.setMatrixAt(index, HIDDEN);
+        }
       });
     }
   }
 
-  private busStopMaterial(creativeId: string): MeshStandardMaterial {
-    const key = `bus_stop:${creativeId}`;
-    const cached = this.materials.get(key);
-    if (cached) return cached;
-    const material = this.own(
-      new MeshStandardMaterial({
-        ...WALL_OFFSET,
-        color: PLACEHOLDER_COLOR,
-        roughness: 0.45,
-        map: blankTexture(),
-        emissive: WHITE,
-        emissiveMap: blankTexture(),
-        emissiveIntensity: BUS_STOP_AD_FLOOR,
-      }),
+  private buildSlotFaces(): void {
+    const byKind: Record<AdSlotKind, { slotId: number; matrix: Matrix4 }[]> = {
+      billboard: [],
+      post: [],
+      wall: [],
+    };
+    for (const [slotId, plan] of this.plans) {
+      for (const matrix of plan.faces) byKind[plan.kind].push({ slotId, matrix });
+    }
+    for (const kind of ["billboard", "post", "wall"] as const) {
+      const pieces = byKind[kind];
+      if (pieces.length === 0) continue;
+      const atlasKey: AtlasKey = kind === "billboard" ? "wide" : "portrait";
+      const atlas = this.atlases[atlasKey];
+      const spec = AD_FACES[kind];
+      const { geometry, uvRect } = faceGeometryWithRects(
+        spec.width,
+        spec.height,
+        pieces.length,
+        atlas.placeholderRect,
+      );
+      this.own(geometry);
+      const material = this.own(
+        applyAtlasUv(
+          new MeshStandardMaterial({
+            color: WHITE,
+            roughness: 0.6,
+            map: atlas.texture,
+            ...(kind === "wall"
+              ? {
+                  ...WALL_OFFSET,
+                  side: DoubleSide,
+                  emissive: WHITE,
+                  emissiveMap: atlas.texture,
+                  emissiveIntensity: WALL_AD_FLOOR,
+                }
+              : {}),
+          }),
+        ),
+      );
+      const mesh = instancedMesh(
+        geometry,
+        material,
+        pieces.map((p) => p.matrix),
+        `${kind}s`,
+      );
+      this.group.add(mesh);
+      this.track(this.faceInstances, mesh, pieces);
+      const creatives = new Array<string>(pieces.length).fill("");
+      this.faceGroups.push({ atlas: atlasKey, uvRect, creatives, reportable: true });
+      pieces.forEach(({ slotId }, index) => {
+        let entry = this.slotFaces.get(slotId);
+        if (!entry) {
+          entry = { kind, atlas: atlasKey, uvRect, indices: [] };
+          this.slotFaces.set(slotId, entry);
+        }
+        entry.indices.push(index);
+      });
+    }
+  }
+
+  private buildBusStopFaces(
+    pieces: readonly { slotId: number; matrix: Matrix4; creativeId: string }[],
+  ): void {
+    if (pieces.length === 0) return;
+    const atlas = this.atlases.portrait;
+    const { geometry, uvRect } = faceGeometryWithRects(
+      BUS_STOP_POSTER.width,
+      BUS_STOP_POSTER.height,
+      pieces.length,
+      atlas.placeholderRect,
     );
-    this.materials.set(key, material);
-    void this.creativeTexture(creativeId).then((texture) => {
-      if (!texture) return;
-      material.map = texture;
-      material.emissiveMap = texture;
-      material.color.setHex(WHITE);
-      this.loaded.add(creativeId);
+    this.own(geometry);
+    const material = this.own(
+      applyAtlasUv(
+        new MeshStandardMaterial({
+          ...WALL_OFFSET,
+          color: WHITE,
+          roughness: 0.45,
+          map: atlas.texture,
+          emissive: WHITE,
+          emissiveMap: atlas.texture,
+          emissiveIntensity: BUS_STOP_AD_FLOOR,
+        }),
+      ),
+    );
+    const mesh = instancedMesh(
+      geometry,
+      material,
+      pieces.map((p) => p.matrix),
+      "bus_stops",
+    );
+    this.group.add(mesh);
+    const creatives = pieces.map((p) => p.creativeId);
+    const group: FaceGroup = { atlas: "portrait", uvRect, creatives, reportable: false };
+    this.faceGroups.push(group);
+    pieces.forEach(({ slotId, matrix, creativeId }, index) => {
+      this.pushTracked(this.busStopInstances, slotId, { mesh, index, matrix });
+      if (this.brokenBusStops.has(slotId)) mesh.setMatrixAt(index, HIDDEN);
+      writeUvRect(uvRect, index, atlas.rectOf(creativeId));
+      void this.ensureCreative("portrait", creativeId, false);
     });
-    return material;
+    uvRect.needsUpdate = true;
+  }
+
+  private syncFaces(): void {
+    for (const group of this.faceGroups) {
+      if (group.reportable) group.creatives.fill("");
+    }
+    const dirtyRects = new Set<InstancedBufferAttribute>();
+    for (const [slotId, entry] of this.slotFaces) {
+      const creativeId = this.drawn(slotId, entry.kind);
+      const atlas = this.atlases[entry.atlas];
+      const rect = creativeId ? atlas.rectOf(creativeId) : atlas.placeholderRect;
+      const group = this.faceGroups.find((candidate) => candidate.uvRect === entry.uvRect);
+      for (const index of entry.indices) {
+        if (group) group.creatives[index] = creativeId;
+        writeUvRect(entry.uvRect, index, rect);
+      }
+      dirtyRects.add(entry.uvRect);
+      if (creativeId) void this.ensureCreative(entry.atlas, creativeId, true);
+    }
+    for (const uvRect of dirtyRects) uvRect.needsUpdate = true;
+  }
+
+  private ensureCreative(
+    atlasKey: AtlasKey,
+    creativeId: string,
+    reportable: boolean,
+  ): Promise<void> {
+    const cacheKey = `${atlasKey}:${creativeId}`;
+    let pending = this.textures.get(cacheKey);
+    if (!pending) {
+      pending = this.load(serverUrl(adCreativeUrl(creativeId))).then(
+        (texture) => {
+          if (this.disposed) {
+            texture.dispose();
+            return undefined;
+          }
+          const rect = this.atlases[atlasKey].draw(creativeId, texture.image);
+          texture.dispose();
+          for (const group of this.faceGroups) {
+            if (group.atlas !== atlasKey) continue;
+            let touched = false;
+            for (let i = 0; i < group.creatives.length; i++) {
+              if (group.creatives[i] === creativeId) {
+                writeUvRect(group.uvRect, i, rect);
+                touched = true;
+              }
+            }
+            if (touched) group.uvRect.needsUpdate = true;
+          }
+          if (reportable) {
+            this.loaded.add(creativeId);
+            this.scheduleReport();
+          }
+          return undefined;
+        },
+        () => {
+          console.warn(`Ad creative "${creativeId}" failed to load`);
+          return undefined;
+        },
+      );
+      this.textures.set(cacheKey, pending);
+    } else if (reportable && this.loaded.has(creativeId)) {
+      this.scheduleReport();
+    }
+    return pending.then(() => undefined);
+  }
+
+  private pushTracked(
+    instances: Map<number, SlotInstance[]>,
+    id: number,
+    entry: SlotInstance,
+  ): void {
+    const list = instances.get(id) ?? [];
+    list.push(entry);
+    instances.set(id, list);
   }
 
   private track(
@@ -470,75 +658,8 @@ export class AdView {
     pieces: readonly SlotPiece[],
   ): void {
     pieces.forEach(({ slotId, matrix }, index) => {
-      const list = instances.get(slotId) ?? [];
-      list.push({ mesh, index, matrix });
-      instances.set(slotId, list);
+      this.pushTracked(instances, slotId, { mesh, index, matrix });
       if (this.broken.has(slotId)) mesh.setMatrixAt(index, HIDDEN);
-    });
-  }
-
-  private rebuildFaces(): void {
-    for (const mesh of this.faceMeshes) {
-      this.group.remove(mesh);
-      mesh.dispose();
-    }
-    this.faceInstances.clear();
-    const groups = new Map<string, FaceGroup>();
-    for (const [slotId, plan] of this.plans) {
-      const creativeId = this.drawn(slotId, plan.kind);
-      const key = `${plan.kind}:${creativeId}`;
-      const group = groups.get(key) ?? { kind: plan.kind, creativeId, pieces: [] };
-      group.pieces.push(...plan.faces.map((matrix) => ({ slotId, matrix })));
-      groups.set(key, group);
-    }
-    this.faceMeshes = [...groups].map(([key, { kind, creativeId, pieces }]) => {
-      const matrices = pieces.map((piece) => piece.matrix);
-      const mesh = instancedMesh(
-        this.faceGeometries[kind],
-        this.material(kind, creativeId),
-        matrices,
-        key,
-      );
-      this.track(this.faceInstances, mesh, pieces);
-      return mesh;
-    });
-    if (this.faceMeshes.length > 0) this.group.add(...this.faceMeshes);
-  }
-
-  private material(kind: AdSlotKind, creativeId: string): MeshStandardMaterial {
-    const key = `${kind}:${creativeId}`;
-    const cached = this.materials.get(key);
-    if (cached) return cached;
-    const material = this.own(
-      new MeshStandardMaterial({
-        color: PLACEHOLDER_COLOR,
-        roughness: 0.6,
-        ...(kind === "wall"
-          ? {
-              ...WALL_OFFSET,
-              side: DoubleSide,
-              map: blankTexture(),
-              emissive: WHITE,
-              emissiveMap: blankTexture(),
-              emissiveIntensity: WALL_AD_FLOOR,
-            }
-          : {}),
-      }),
-    );
-    this.materials.set(key, material);
-    if (creativeId) this.showCreative(creativeId, material, kind === "wall");
-    return material;
-  }
-
-  private showCreative(creativeId: string, material: MeshStandardMaterial, floor: boolean): void {
-    void this.creativeTexture(creativeId).then((texture) => {
-      if (!texture) return;
-      material.map = texture;
-      if (floor) material.emissiveMap = texture;
-      material.color.setHex(WHITE);
-      if (!floor) material.needsUpdate = true;
-      this.loaded.add(creativeId);
-      this.scheduleReport();
     });
   }
 
@@ -565,30 +686,7 @@ export class AdView {
     return drawnCreative(kind, slotId, this.assigned.get(slotId) ?? "", this.billboards);
   }
 
-  private creativeTexture(creativeId: string): Promise<Texture | undefined> {
-    const cached = this.textures.get(creativeId);
-    if (cached) return cached;
-    const pending = this.load(serverUrl(adCreativeUrl(creativeId))).then(
-      (texture) => this.keep(texture),
-      () => {
-        console.warn(`Ad creative "${creativeId}" failed to load`);
-        return undefined;
-      },
-    );
-    this.textures.set(creativeId, pending);
-    return pending;
-  }
-
-  private keep(texture: Texture): Texture | undefined {
-    if (this.disposed) {
-      texture.dispose();
-      return undefined;
-    }
-    this.owned.push(texture);
-    return texture;
-  }
-
-  private own<T extends BufferGeometry | Material>(resource: T): T {
+  private own<T extends BufferGeometry | Material | AdAtlas>(resource: T): T {
     this.owned.push(resource);
     return resource;
   }

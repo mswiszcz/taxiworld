@@ -54,7 +54,7 @@ export const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
     },
     density: 0.6,
     piers: 2,
-    scatterRadius: 240,
+    scatterRadius: 170,
     treeLodDistance: 35,
     trimReach: {
       trim_portico: 45,
@@ -64,8 +64,8 @@ export const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
       balcony_corbel: 35,
       balcony_parapet: 45,
     },
-    outskirts: 450,
-    outskirtRoofs: { detail: SHAPED_ROOFS, reach: 120 },
+    outskirts: 280,
+    outskirtRoofs: { detail: SHAPED_ROOFS, reach: 0 },
     ambience: { boats: 4, flocks: 3 },
   },
   low: {
@@ -85,7 +85,7 @@ export const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
     },
     density: 0.35,
     piers: 2,
-    scatterRadius: 170,
+    scatterRadius: 120,
     treeLodDistance: 20,
     trimReach: {
       trim_portico: 0,
@@ -95,10 +95,10 @@ export const CITY_QUALITY: Record<QualityProfile["name"], CityQuality> = {
       balcony_corbel: 0,
       balcony_parapet: 0,
     },
-    outskirts: 300,
+    outskirts: 180,
     outskirtRoofs: {
-      detail: { cornices: true, roofShapes: false, roofDetail: false, chimneys: 0 },
-      reach: 120,
+      detail: { cornices: false, roofShapes: false, roofDetail: false, chimneys: 0 },
+      reach: 0,
     },
     ambience: { boats: 3, flocks: 2 },
   },

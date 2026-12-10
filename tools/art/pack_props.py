@@ -577,7 +577,7 @@ def match_far_ao(far, near):
 def encode(pack, textures):
     for size in SIZES:
         path = os.path.join(textures, f"pack_props-{size}.ktx2")
-        subprocess.run([KTX2_ENCODER, "color-uastc", os.path.join(pack, ATLAS), path, str(size)], check=True)
+        subprocess.run([KTX2_ENCODER, "color", os.path.join(pack, ATLAS), path, str(size)], check=True)
         print(f"[pack] {os.path.basename(path)} {os.path.getsize(path) / 1024:.1f} KB")
 
 

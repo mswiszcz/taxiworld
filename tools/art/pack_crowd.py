@@ -654,7 +654,7 @@ def main():
     textures = os.path.join(args.out, "textures")
     for size in ATLAS_SIZES:
         staged = os.path.join(scratch, f"pack_characters-{size}.ktx2")
-        subprocess.run([KTX2_ENCODER, "color-uastc", atlas_path, staged, str(size)], check=True)
+        subprocess.run([KTX2_ENCODER, "color", atlas_path, staged, str(size)], check=True)
         moves.append((staged, os.path.join(textures, os.path.basename(staged))))
     publish(moves, scratch)
     for _, path in moves:

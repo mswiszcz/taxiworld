@@ -1,6 +1,6 @@
-import { RepeatWrapping, Texture } from "three";
+import { MeshStandardMaterial, RepeatWrapping, ShaderLib, Texture } from "three";
 import { describe, expect, it } from "vitest";
-import { loadSurfacePack } from "./groundDetail.ts";
+import { applyGroundDetail, loadSurfacePack } from "./groundDetail.ts";
 
 function loader(): { load: (url: string) => Promise<Texture>; urls: string[] } {
   const urls: string[] = [];
@@ -56,6 +56,37 @@ describe("loadSurfacePack", () => {
         PHONE.groundAnisotropy,
         PHONE.anisotropy,
       ]);
+    });
+  });
+});
+
+describe("applyGroundDetail", () => {
+  function patchedFragment(wetRoads: boolean): string {
+    const material = new MeshStandardMaterial();
+    applyGroundDetail(material, new Texture(), { wetRoads });
+    const shader = {
+      uniforms: {} as Record<string, { value: unknown }>,
+      vertexShader: ShaderLib.standard.vertexShader,
+      fragmentShader: ShaderLib.standard.fragmentShader,
+    };
+    material.onBeforeCompile!(shader as never, undefined as never);
+    return shader.fragmentShader;
+  }
+
+  describe("with wet roads", () => {
+    it("darkens puddles and lowers their roughness floor", () => {
+      const fragment = patchedFragment(true);
+      expect(fragment).toContain("float puddle = smoothstep(0.02, 0.28, broad)");
+      expect(fragment).toContain("puddle * 0.34");
+      expect(fragment).toContain(", 0.16, 1.0);");
+    });
+  });
+
+  describe("without wet roads", () => {
+    it("keeps the dry roughness floor and no puddles", () => {
+      const fragment = patchedFragment(false);
+      expect(fragment).not.toContain("puddle");
+      expect(fragment).toContain(", 0.45, 1.0);");
     });
   });
 });

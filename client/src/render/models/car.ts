@@ -97,6 +97,8 @@ const WHEELS = [
   ["wheel_rr", undefined],
 ] as const;
 const RUNNING_GEAR = /^(wheel|steer)_/;
+const SKIP_SHADOW_PART =
+  /^(glass|plate|brake|headlight|reverse|sign|caliper|disc|interior|cabin|seat)/;
 const RIM_MATERIALS = new Set(["rim", "chrome"]);
 
 const FINISHES: Record<
@@ -687,7 +689,7 @@ export function buildCar(
     if (name === "plate" && use === "live") mapPlate(object.geometry as BufferGeometry);
     if (RIM_MATERIALS.has(name)) rims.push(object);
     object.material = swaps(material, object) ?? object.material;
-    object.castShadow = name !== "glass";
+    object.castShadow = !SKIP_SHADOW_PART.test(name) && !SKIP_SHADOW_PART.test(object.name);
   });
 
   const seat = model.getObjectByName("driver_seat");

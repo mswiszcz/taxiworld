@@ -336,10 +336,12 @@ export class LandmarkView {
       ownsGeometries = true,
       atlas,
       onMaterial,
+      fountainSpray = true,
     }: {
       ownsGeometries?: boolean;
       atlas?: Texture;
       onMaterial?: (material: MeshStandardMaterial) => void;
+      fountainSpray?: boolean;
     } = {},
   ) {
     let built = ownsGeometries
@@ -441,7 +443,7 @@ export class LandmarkView {
       this.owned.push(noise, this.fountainWater.material);
       if (ownsGeometries) this.owned.push(built.fountainWater);
     }
-    this.fountainSpray = createFountainSpray(built.fountainPlacements);
+    this.fountainSpray = fountainSpray ? createFountainSpray(built.fountainPlacements) : undefined;
     if (this.fountainSpray) {
       this.root.add(this.fountainSpray.points);
       this.owned.push(this.fountainSpray);

@@ -3,7 +3,9 @@ import { Vector2, type PerspectiveCamera, type Scene, type WebGLRenderer } from 
 import type { PassTimes } from "../render/passTimer.ts";
 import type { ProfileName } from "./cameraParams.ts";
 import { gpuReport, type GpuReport } from "./crowdGpu.ts";
+import { GpuFence } from "./gpuFence.ts";
 import { FrameStats } from "./crowdStats.ts";
+import { HitchLog, type HitchKind, type HitchNet, type TickPhases } from "./hitchLog.ts";
 import { totalGpuMs, type RenderTelemetry, type WorldCounts } from "./perfStats.ts";
 import { buildPositionReport, type DevCabPose, type PositionReport } from "./positionInfo.ts";
 import { WireframeController } from "./wireframe.ts";
@@ -11,6 +13,13 @@ import { WireframeController } from "./wireframe.ts";
 const HISTORY_LIMIT = 90;
 const CAPTURE_TIMEOUT_MS = 500;
 const MAX_FRAME_GAP_MS = 1000;
+const HITCH_GAP_MS = 300;
+const GPU_STALL_THRESHOLD_MS = 500;
+const GPU_STALL_CLEAR_MS = 200;
+const NET_STALL_THRESHOLD_MS = 1000;
+const ONGOING_STALL_CHECKPOINT_MS = 5000;
+const ERROR_DEDUPE_WINDOW_MS = 5000;
+const HITCH_STORAGE_KEY = "taxiworld.dev.hitches.v1";
 const BYTES_PER_MB = 1024 * 1024;
 
 export interface DevPowerState {
@@ -58,6 +67,12 @@ interface PerformanceMemoryInfo {
   jsHeapSizeLimit?: number;
 }
 
+interface StallState {
+  startAt: number;
+  peakMs: number;
+  checkpointLogged: boolean;
+}
+
 function readJsHeapMb(): { used: number; limit: number } | undefined {
   const perf =
     typeof performance !== "undefined"
@@ -87,9 +102,42 @@ function copyWebGlCanvas(source: HTMLCanvasElement): HTMLCanvasElement {
   return copy;
 }
 
+function formatError(error: unknown): string {
+  if (error instanceof Error) {
+    const line = error.stack?.split("\n")[1]?.trim();
+    return line ? `${error.name}: ${error.message} (${line})` : `${error.name}: ${error.message}`;
+  }
+  return String(error);
+}
+
+const GL_ERROR_NAMES = new Map<number, string>([
+  [0x0500, "INVALID_ENUM"],
+  [0x0501, "INVALID_VALUE"],
+  [0x0502, "INVALID_OPERATION"],
+  [0x0505, "OUT_OF_MEMORY"],
+  [0x0506, "INVALID_FRAMEBUFFER_OPERATION"],
+  [0x9242, "CONTEXT_LOST_WEBGL"],
+]);
+
+function sampleGlError(renderer: WebGLRenderer): string | undefined {
+  try {
+    const gl = renderer.getContext();
+    if (!gl) return undefined;
+    if (gl.isContextLost()) return "CONTEXT_LOST";
+    const code = gl.getError();
+    if (!code) return undefined;
+    return GL_ERROR_NAMES.get(code) ?? `0x${code.toString(16)}`;
+  } catch {
+    return undefined;
+  }
+}
+
 export class DevBridge {
   readonly wireframe = new WireframeController();
+  readonly hitchLog = new HitchLog();
+
   private readonly handles: DevSceneHandle[] = [];
+  private readonly fences = new Map<DevSceneHandle, GpuFence>();
   private readonly frameStats = new FrameStats();
   private readonly frameHistory: number[] = [];
   private readonly gpuCache = new WeakMap<WebGLRenderer, GpuReport>();
@@ -97,7 +145,21 @@ export class DevBridge {
   private readonly pendingCaptures: PendingCapture[] = [];
   private readonly scratchSize = new Vector2();
   private lastFrameAt: number | undefined;
+  private frameStartAt: number | undefined;
   private lastFrameMs = 0;
+  private lastPrograms: number | undefined;
+  private latestPhases: TickPhases | undefined;
+  private latestPhasesAt = -Infinity;
+  private currentBakeMs: number | undefined;
+  private currentCullMs: number | undefined;
+  private latestNet: HitchNet | undefined;
+  private lastNetStatus: string | undefined;
+  private gpuStall: StallState | undefined;
+  private netStall: StallState | undefined;
+  private lastErrorKey: string | undefined;
+  private lastErrorAt = -Infinity;
+  private repeatedErrors = 0;
+  private watchersInstalled = false;
   private latestCounters = {
     calls: 0,
     triangles: 0,
@@ -110,8 +172,19 @@ export class DevBridge {
     drawWidth: 0,
     drawHeight: 0,
     gpu: undefined as PassTimes | undefined,
+    gpuQueueMs: undefined as number | undefined,
     worldCounts: undefined as WorldCounts | undefined,
   };
+
+  constructor() {
+    try {
+      const stored = window.localStorage.getItem(HITCH_STORAGE_KEY);
+      if (stored) this.hitchLog.restore(stored);
+    } catch {
+      // Ignore storage quota / privacy mode errors in dev.
+    }
+    this.installGlobalWatchers();
+  }
 
   active(): DevSceneHandle | undefined {
     return this.handles.at(-1);
@@ -124,11 +197,15 @@ export class DevBridge {
   register(handle: DevSceneHandle): () => void {
     this.handles.push(handle);
     this.lastFrameAt = undefined;
+    this.lastPrograms = undefined;
+    this.gpuStall = undefined;
     this.notify();
     let removed = false;
     return () => {
       if (removed) return;
       removed = true;
+      this.fences.get(handle)?.dispose();
+      this.fences.delete(handle);
       const index = this.handles.indexOf(handle);
       if (index >= 0) this.handles.splice(index, 1);
       if (this.handles.length === 0) {
@@ -136,12 +213,16 @@ export class DevBridge {
         this.rejectPendingCaptures(new Error("Active 3D scene closed"));
       }
       this.lastFrameAt = undefined;
+      this.lastPrograms = undefined;
+      this.gpuStall = undefined;
+      this.netStall = undefined;
       this.notify();
     };
   }
 
   beforeRender(handle: DevSceneHandle): void {
     if (handle !== this.active()) return;
+    this.frameStartAt = performance.now();
     this.wireframe.apply(handle.scene);
   }
 
@@ -156,8 +237,22 @@ export class DevBridge {
       if (this.frameHistory.length > HISTORY_LIMIT) this.frameHistory.shift();
     }
 
+    let fence = this.fences.get(handle);
+    if (!fence) {
+      fence = GpuFence.create(handle.renderer.getContext());
+      if (fence) this.fences.set(handle, fence);
+    }
+    const fenceSample = fence?.poll(now);
+    fence?.mark(now);
+
     const { info } = handle.renderer;
     handle.renderer.getDrawingBufferSize(this.scratchSize);
+    const programs = info.programs?.length ?? 0;
+    if (this.lastPrograms !== undefined && programs > this.lastPrograms) {
+      this.hitchLog.note(`programs+${programs - this.lastPrograms}`, now);
+    }
+    this.lastPrograms = programs;
+
     this.latestCounters = {
       calls: info.render.calls,
       triangles: info.render.triangles,
@@ -165,13 +260,38 @@ export class DevBridge {
       points: info.render.points,
       geometries: info.memory.geometries,
       textures: info.memory.textures,
-      programs: info.programs?.length ?? 0,
+      programs,
       dpr: handle.renderer.getPixelRatio(),
       drawWidth: this.scratchSize.x,
       drawHeight: this.scratchSize.y,
       gpu: handle.passTimer?.(),
+      gpuQueueMs: fence?.latestMs,
       worldCounts: handle.worldCounts?.(),
     };
+
+    const basePhases = now - this.latestPhasesAt <= 1000 ? this.latestPhases : undefined;
+    const recentPhases =
+      basePhases || this.currentBakeMs !== undefined || this.currentCullMs !== undefined
+        ? {
+            ...basePhases,
+            ...(this.currentBakeMs !== undefined ? { bakeMs: this.currentBakeMs } : {}),
+            ...(this.currentCullMs !== undefined ? { cullMs: this.currentCullMs } : {}),
+          }
+        : undefined;
+    this.currentBakeMs = undefined;
+    this.currentCullMs = undefined;
+    const jsMs =
+      recentPhases?.tickMs ??
+      (this.frameStartAt !== undefined ? now - this.frameStartAt : undefined);
+    this.frameStartAt = undefined;
+
+    if (dtMs >= HITCH_GAP_MS) {
+      this.recordHitch(handle, now, dtMs, { kind: "raf-gap", jsMs, phases: recentPhases });
+    }
+
+    if (fenceSample) {
+      this.updateGpuStall(handle, now, fenceSample.oldestPendingMs, fenceSample.maxCompletedMs);
+    }
 
     if (this.pendingCaptures.length > 0) {
       const batch = this.pendingCaptures.splice(0);
@@ -183,6 +303,269 @@ export class DevBridge {
           pending.reject(error instanceof Error ? error : new Error(String(error)));
         }
       }
+    }
+  }
+
+  recordNote(label: string, durationMs?: number, now = performance.now()): void {
+    this.hitchLog.note(label, now, durationMs);
+  }
+
+  recordBake(ms: number): void {
+    this.currentBakeMs = ms;
+    this.hitchLog.note("shadow-bake", performance.now(), ms);
+  }
+
+  recordCull(ms: number): void {
+    this.currentCullMs = ms;
+    if (ms >= 8) this.hitchLog.note("cull", performance.now(), ms);
+  }
+
+  recordTickPhases(phases: TickPhases, now = performance.now()): void {
+    this.latestPhases = { ...this.latestPhases, ...phases };
+    this.latestPhasesAt = now;
+  }
+
+  recordNetSample(
+    status: string,
+    snapshotAgeMs: number | undefined,
+    pendingInputs: number,
+    now = performance.now(),
+  ): void {
+    this.latestNet = { status, snapshotAgeMs, pendingInputs };
+    const handle = this.active();
+    if (this.lastNetStatus !== status) {
+      const prev = this.lastNetStatus;
+      this.lastNetStatus = status;
+      this.hitchLog.note(`ws:${status}`, now);
+      if (handle && prev === "open" && (status === "reconnecting" || status === "closed")) {
+        this.recordHitch(handle, now, snapshotAgeMs ?? 0, {
+          kind: "net-stall",
+          detail: `socket ${status}`,
+          checkGlError: false,
+        });
+      }
+    }
+
+    if (snapshotAgeMs !== undefined && snapshotAgeMs >= NET_STALL_THRESHOLD_MS) {
+      if (!this.netStall) {
+        this.netStall = {
+          startAt: now - snapshotAgeMs,
+          peakMs: snapshotAgeMs,
+          checkpointLogged: false,
+        };
+      } else {
+        this.netStall.peakMs = Math.max(this.netStall.peakMs, snapshotAgeMs);
+      }
+      if (
+        handle &&
+        !this.netStall.checkpointLogged &&
+        this.netStall.peakMs >= ONGOING_STALL_CHECKPOINT_MS
+      ) {
+        this.netStall.checkpointLogged = true;
+        this.recordHitch(handle, now, this.netStall.peakMs, {
+          kind: "net-stall",
+          detail: "snapshot stall (ongoing)",
+          checkGlError: false,
+        });
+      }
+    } else if (this.netStall) {
+      if (handle && this.netStall.peakMs >= NET_STALL_THRESHOLD_MS) {
+        this.recordHitch(handle, now, this.netStall.peakMs, {
+          kind: "net-stall",
+          detail: "snapshot recovered",
+          checkGlError: false,
+        });
+      }
+      this.netStall = undefined;
+    }
+  }
+
+  recordContextLost(now = performance.now()): void {
+    this.hitchLog.note("webglcontextlost", now);
+    const handle = this.active();
+    if (handle) {
+      this.recordHitch(handle, now, 0, {
+        kind: "context-lost",
+        detail: "webglcontextlost",
+        checkGlError: false,
+      });
+    }
+  }
+
+  recordContextRestored(now = performance.now()): void {
+    this.hitchLog.note("webglcontextrestored", now);
+  }
+
+  recordError(source: string, error: unknown, now = performance.now()): void {
+    const message = formatError(error);
+    const key = `${source}:${message}`;
+    if (this.lastErrorKey === key && now - this.lastErrorAt < ERROR_DEDUPE_WINDOW_MS) {
+      this.repeatedErrors += 1;
+      return;
+    }
+    const suffix = this.repeatedErrors > 0 ? ` (+${this.repeatedErrors} repeats)` : "";
+    this.repeatedErrors = 0;
+    this.lastErrorKey = key;
+    this.lastErrorAt = now;
+    this.hitchLog.note(`err:${source}`, now);
+    const handle = this.active();
+    if (handle) {
+      this.recordHitch(handle, now, 0, {
+        kind: "error",
+        detail: `${source}: ${message}${suffix}`,
+      });
+    }
+  }
+
+  markFreeze(detail = "manual", now = performance.now()): string {
+    const handle = this.active();
+    if (handle) {
+      this.recordHitch(handle, now, this.lastFrameMs, {
+        kind: "manual",
+        detail,
+        phases: now - this.latestPhasesAt <= 1000 ? this.latestPhases : undefined,
+      });
+    } else {
+      this.hitchLog.note(`manual:${detail}`, now);
+    }
+    return this.hitchReport();
+  }
+
+  hitchReport(): string {
+    return this.hitchLog.report();
+  }
+
+  clearHitches(): void {
+    this.hitchLog.clear();
+    try {
+      window.localStorage.removeItem(HITCH_STORAGE_KEY);
+    } catch {
+      // Ignore storage quota / privacy mode errors in dev.
+    }
+  }
+
+  private updateGpuStall(
+    handle: DevSceneHandle,
+    now: number,
+    oldestPendingMs: number,
+    maxCompletedMs?: number,
+  ): void {
+    const spikeMs = Math.max(oldestPendingMs, maxCompletedMs ?? 0);
+    if (!this.gpuStall) {
+      if (spikeMs < GPU_STALL_THRESHOLD_MS) return;
+      if (oldestPendingMs < GPU_STALL_CLEAR_MS && maxCompletedMs !== undefined) {
+        this.recordHitch(handle, now, maxCompletedMs, {
+          kind: "gpu-stall",
+          detail: "fence completed late",
+        });
+        return;
+      }
+      this.gpuStall = {
+        startAt: now - oldestPendingMs,
+        peakMs: spikeMs,
+        checkpointLogged: false,
+      };
+    } else {
+      this.gpuStall.peakMs = Math.max(this.gpuStall.peakMs, spikeMs);
+    }
+
+    if (!this.gpuStall.checkpointLogged && this.gpuStall.peakMs >= ONGOING_STALL_CHECKPOINT_MS) {
+      this.gpuStall.checkpointLogged = true;
+      this.recordHitch(handle, now, this.gpuStall.peakMs, {
+        kind: "gpu-stall",
+        detail: "gpu queue stalled (ongoing)",
+      });
+    }
+
+    if (oldestPendingMs < GPU_STALL_CLEAR_MS) {
+      this.recordHitch(handle, now, this.gpuStall.peakMs, {
+        kind: "gpu-stall",
+        detail: "gpu queue recovered",
+      });
+      this.gpuStall = undefined;
+    }
+  }
+
+  private installGlobalWatchers(): void {
+    if (this.watchersInstalled || typeof window === "undefined") return;
+    this.watchersInstalled = true;
+    window.addEventListener("error", (event) => {
+      this.recordError("window", event.error ?? event.message);
+    });
+    window.addEventListener("unhandledrejection", (event) => {
+      this.recordError("promise", event.reason);
+    });
+    if (typeof PerformanceObserver !== "undefined") {
+      try {
+        const observer = new PerformanceObserver((list) => {
+          for (const entry of list.getEntries()) {
+            this.hitchLog.note("longtask", performance.now(), entry.duration);
+          }
+        });
+        observer.observe({ entryTypes: ["longtask"] });
+      } catch {
+        // Browser may not support longtask observer.
+      }
+    }
+  }
+
+  private recordHitch(
+    handle: DevSceneHandle,
+    now: number,
+    gapMs: number,
+    options: {
+      kind: HitchKind;
+      detail?: string;
+      jsMs?: number;
+      phases?: TickPhases;
+      checkGlError?: boolean;
+    },
+  ): void {
+    const cab = handle.cab?.();
+    const heap = readJsHeapMb();
+    const glError = options.checkGlError === false ? undefined : sampleGlError(handle.renderer);
+    this.hitchLog.record({
+      kind: options.kind,
+      detail: options.detail,
+      wallTime: new Date().toISOString(),
+      atMs: now,
+      gapMs,
+      heapUsedMb: heap?.used,
+      heapLimitMb: heap?.limit,
+      calls: this.latestCounters.calls,
+      triangles: this.latestCounters.triangles,
+      programs: this.latestCounters.programs,
+      geometries: this.latestCounters.geometries,
+      textures: this.latestCounters.textures,
+      dpr: this.latestCounters.dpr,
+      gpuMs: totalGpuMs(this.latestCounters.gpu),
+      gpuSceneMs: this.latestCounters.gpu?.scene,
+      gpuBloomMs: this.latestCounters.gpu?.bloom,
+      gpuOutputMs: this.latestCounters.gpu?.output,
+      gpuQueueMs: this.latestCounters.gpuQueueMs,
+      jsMs: options.jsMs,
+      phases: options.phases,
+      net: this.latestNet ? { ...this.latestNet } : undefined,
+      glError,
+      cab: cab
+        ? {
+            x: cab.x,
+            y: cab.y,
+            z: cab.z,
+            heading: cab.heading,
+            speedMps: cab.speedMps,
+            car: cab.car,
+          }
+        : undefined,
+    });
+    this.persistHitches();
+  }
+
+  private persistHitches(): void {
+    try {
+      window.localStorage.setItem(HITCH_STORAGE_KEY, this.hitchLog.serialize());
+    } catch {
+      // Ignore storage quota / privacy mode errors in dev.
     }
   }
 
@@ -256,6 +639,7 @@ export class DevBridge {
       drawHeight: c.drawHeight,
       gpu: c.gpu,
       gpuTotalMs: totalGpuMs(c.gpu),
+      gpuQueueMs: c.gpuQueueMs,
       worldCounts: c.worldCounts,
       jsHeapMb: readJsHeapMb(),
       gpuInfo: this.readGpuInfo(handle.renderer),

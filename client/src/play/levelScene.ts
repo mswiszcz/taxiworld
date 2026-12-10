@@ -534,6 +534,12 @@ export class LevelScene {
     this.devUnregister = undefined;
     this.stage.beforeRender = undefined;
     this.stage.afterRender = undefined;
+    this.stage.onShadowBake = undefined;
+    this.stage.onCull = undefined;
+    this.stage.onDprChange = undefined;
+    this.stage.onContextLost = undefined;
+    this.stage.onContextRestored = undefined;
+    this.worldView.onCabBatch = undefined;
     this.camera.dispose();
     this.effects.dispose();
     this.streetParticles.dispose();
@@ -574,6 +580,13 @@ export class LevelScene {
         };
         this.stage.beforeRender = () => devBridge.beforeRender(handle);
         this.stage.afterRender = () => devBridge.afterRender(handle);
+        this.stage.onShadowBake = (ms) => devBridge.recordBake(ms);
+        this.stage.onCull = (ms) => devBridge.recordCull(ms);
+        this.stage.onDprChange = (from, to, frameMs) =>
+          devBridge.recordNote(`dpr:${from.toFixed(2)}->${to.toFixed(2)}`, frameMs);
+        this.stage.onContextLost = () => devBridge.recordContextLost();
+        this.stage.onContextRestored = () => devBridge.recordContextRestored();
+        this.worldView.onCabBatch = (label, ms) => devBridge.recordNote(`cab:${label}`, ms);
         this.devUnregister = devBridge.register(handle);
       });
     }

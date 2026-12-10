@@ -17,7 +17,7 @@ mode=$1 input=$2 output=$3 size=${4:-}
 case $mode in
   color) encoding=(-etc1s -srgb -quality 100 -effort 4) ;;
   color-uastc) encoding=(-uastc -uastc_level 2 -uastc_rdo_l 3 -srgb) ;;
-  data) encoding=(-uastc -uastc_level 2 -uastc_rdo_l 3 -linear) ;;
+  data) encoding=(-uastc -uastc_level 2 -uastc_rdo_l 8 -linear) ;;
   *) usage ;;
 esac
 [ -f "$input" ] || { echo "missing input: $input" >&2; exit 2; }
