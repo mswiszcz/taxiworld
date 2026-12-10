@@ -145,7 +145,7 @@ import { ChaosOrbBeacon, DestinationBeacon, GuideArrow, PickupRing } from "../re
 import { cabSize } from "../render/models/car.ts";
 import { PASSENGER_HEX } from "../render/models/people.ts";
 import { createPodiumStreetFlight, podiumWorldCameraPose } from "../game/podiumFlight.ts";
-import { podiumCameraShot, resolvePodiumAnchor } from "../game/podiumLayout.ts";
+import { podiumCameraFrame, resolvePodiumAnchor } from "../game/podiumLayout.ts";
 import {
   PodiumStage,
   preloadPodiumSet,
@@ -1318,10 +1318,7 @@ export class Match {
             fov: cam.fov,
           };
           const anchor = resolvePodiumAnchor(this.city, this.drawnHeight);
-          const dest = podiumWorldCameraPose(
-            anchor,
-            podiumCameraShot(stage.width, stage.height, 0, this.scene.reducedMotion),
-          );
+          const dest = podiumWorldCameraPose(anchor, podiumCameraFrame(stage.width, stage.height));
           const pose = this.ownPose(this.city, this.world);
           const speed = this.predictor ? speedOf(this.predictor.state) : 0;
           const roadPath = this.roadGraph?.path([pose.x, pose.y], [anchor.x, anchor.y]) ?? null;

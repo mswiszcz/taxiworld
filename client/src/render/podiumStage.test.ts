@@ -540,17 +540,24 @@ describe("PodiumStage", () => {
 
     const camera = new PerspectiveCamera(60, 16 / 9, 1, 600);
     expect(podium.isFlying).toBe(true);
-    podium.update(streetFlight.duration * 0.5, camera, 1280, 720);
+    podium.update(streetFlight.duration * 0.45, camera, 1280, 720);
     expect(podium.isFlying).toBe(true);
     expect(podium.shouldHideWorld).toBe(false);
     expect(podium.flightFx.blur).toBeGreaterThan(0.8);
     expect(podium.flightFx.boost).toBe(true);
 
+    // Advance right to arrival, then one frame past arrival to verify zero abrupt camera jump
     podium.update(streetFlight.duration * 0.6, camera, 1280, 720);
     expect(arrived).toBe(1);
     expect(podium.isFlying).toBe(false);
     expect(podium.shouldHideWorld).toBe(true);
     expect(podium.flightFx).toEqual(ZERO_PODIUM_FLIGHT_FX);
+
+    const arrivalPos = camera.position.clone();
+    const arrivalFov = camera.fov;
+    podium.update(1 / 60, camera, 1280, 720);
+    expect(camera.position.distanceTo(arrivalPos)).toBeLessThan(0.05);
+    expect(Math.abs(camera.fov - arrivalFov)).toBeLessThan(0.1);
 
     podium.dispose();
   });

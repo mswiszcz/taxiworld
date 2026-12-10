@@ -1,7 +1,7 @@
 import { projectLatLon, wrapAngle, type CityData, type Vec2 } from "@taxiworld/shared";
 
-export const WESTMINSTER_PODIUM_POS: Vec2 = [-34, -557.5];
-export const WESTMINSTER_CAMERA_POS: Vec2 = [-48, -554.5];
+export const WESTMINSTER_PODIUM_POS: Vec2 = [2, -598];
+export const WESTMINSTER_CAMERA_POS: Vec2 = [-10.5, -599.6];
 export const ELIZABETH_TOWER_AT = { lat: 51.50073, lon: -0.12462 } as const;
 
 export interface PodiumAnchor {
@@ -515,10 +515,21 @@ export function podiumCameraShot(
   height: number,
   elapsed: number,
   reducedMotion: boolean,
+  skipCrane = false,
 ): PodiumCameraFrame {
   const base = podiumCameraFrame(width, height);
   if (reducedMotion) return base;
   const t = Math.min(1, Math.max(0, elapsed / CRANE_SECONDS));
+  if (skipCrane) {
+    const swayWeight = t * t * (3 - 2 * t);
+    const swayX = Math.sin(elapsed * 0.45) * 0.65 * swayWeight;
+    const swayY = Math.sin(elapsed * 0.32) * 0.1 * swayWeight;
+    return {
+      fov: base.fov,
+      position: [base.position[0] + swayX, base.position[1] + swayY, base.position[2]],
+      target: [...base.target],
+    };
+  }
   const inv = 1 - t;
   const easeOut = inv * inv * inv;
   const swayWeight = 1 - easeOut;

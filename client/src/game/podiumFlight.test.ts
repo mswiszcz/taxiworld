@@ -41,13 +41,14 @@ describe("podiumFlight", () => {
     expect(flight.duration).toBeLessThan(4.5);
     expect(flight.cruiseSpeed).toBeGreaterThanOrEqual(200);
 
-    // Smooth non-instant start: at t = 0.05 s speed is near car speed, not 200 m/s
+    // Smooth non-instant start: at t = 0.05 s speed is >= car speed (never dips behind), not 200 m/s
     const startSample = flight.sample(0.05);
     expect(startSample.arrived).toBe(false);
+    expect(startSample.speedMps).toBeGreaterThanOrEqual(32);
     expect(startSample.speedMps).toBeLessThan(65);
 
     // Mid-flight street cruise hits >= 200 m/s at street height (not 72 m rooftop arc) + exaggerated nitro FX
-    const mid = flight.sample(flight.duration * 0.55);
+    const mid = flight.sample(flight.duration * 0.45);
     expect(mid.speedMps).toBeGreaterThanOrEqual(195);
     expect(mid.position[1]).toBeLessThan(15);
     expect(mid.fov).toBeGreaterThan(dest.fov + 5);
@@ -55,6 +56,13 @@ describe("podiumFlight", () => {
     expect(mid.fx.grade).toBeGreaterThan(1);
     expect(mid.fx.speedLines).toBe(1);
     expect(mid.fx.boost).toBe(true);
+
+    // Smooth power-curve deceleration glides gently into the podium instead of an abrupt jump
+    const decelEarly = flight.sample(flight.duration * 0.85);
+    const decelLate = flight.sample(flight.duration * 0.95);
+    expect(decelEarly.speedMps).toBeGreaterThan(decelLate.speedMps);
+    expect(decelLate.speedMps).toBeGreaterThan(0);
+    expect(decelLate.speedMps).toBeLessThan(20);
 
     // Arrival zeroes all nitro FX, bank, speed, and lands on dest pose
     const end = flight.sample(flight.duration);

@@ -57,16 +57,17 @@ type Point3 = readonly [number, number, number];
 
 const BASE_CRUISE_SPEED = 200;
 const MAX_CRUISE_SPEED = 850;
-const LONG_ROUTE_TARGET_CRUISE = 2.4;
-const DEFAULT_BRAKE_HOLD_SECONDS = 0.35;
-const ACCEL_SECONDS = 0.7;
-const DECEL_SECONDS = 0.65;
-const CAR_OVERTAKE_AHEAD = 14;
-const CAR_OVERTAKE_HEIGHT = 3.8;
+const LONG_ROUTE_TARGET_CRUISE = 2.2;
+const ACCEL_SECONDS = 0.85;
+const DECEL_SECONDS = 1.35;
+const DECEL_POWER = 2.4;
+const CAR_PASS_AHEAD = 5;
+const CAR_PASS_HEIGHT = 2.7;
 const STREET_HEIGHT = 5.0;
 const CORNER_LIFT_MAX = 3.5;
 const CORNER_FILLET_RADIUS = 12;
-const DEST_APPROACH_DIST = 26;
+const DEST_APPROACH_FAR = 48;
+const DEST_APPROACH_NEAR = 16;
 const LOOKAHEAD_METRES = 35;
 const MAX_BANK_RAD = 0.12;
 const MAX_FOV_BOOST = 22;
@@ -151,15 +152,17 @@ function buildStreetWaypoints(options: PodiumStreetFlightOptions): Point3[] {
   const { start, car, dest, anchor, roadPath, groundAt } = options;
   const fwdX = Math.cos(car.heading);
   const fwdZ = -Math.sin(car.heading);
-  const overtake: Point3 = [
-    car.x + fwdX * CAR_OVERTAKE_AHEAD,
-    car.z + CAR_OVERTAKE_HEIGHT,
-    -car.y + fwdZ * CAR_OVERTAKE_AHEAD,
+  const leadAhead = 18 + clamp(car.speed * 0.45, 0, 18);
+  const carPass: Point3 = [
+    car.x + fwdX * CAR_PASS_AHEAD,
+    car.z + CAR_PASS_HEIGHT,
+    -car.y + fwdZ * CAR_PASS_AHEAD,
   ];
+  const carLead: Point3 = [car.x + fwdX * leadAhead, car.z + 3.6, -car.y + fwdZ * leadAhead];
 
   const carSceneXZ: Point3 = [car.x, car.z, -car.y];
   const destPos: Point3 = dest.position;
-  const totalXZ = distXZ(overtake, destPos);
+  const totalXZ = distXZ(carPass, destPos);
 
   const streetRaw: [number, number][] = [];
   if (roadPath && roadPath.length >= 2) {
@@ -167,10 +170,10 @@ function buildStreetWaypoints(options: PodiumStreetFlightOptions): Point3[] {
       const sz = -wy;
       const fromCar = Math.hypot(wx - carSceneXZ[0], sz - carSceneXZ[2]);
       const fromDest = Math.hypot(wx - destPos[0], sz - destPos[2]);
-      if (fromCar < 18 || fromDest < 22) continue;
-      // Skip points that sit behind the overtake jump when the road snapped behind the car
-      const aheadDot = (wx - overtake[0]) * fwdX + (sz - overtake[2]) * fwdZ;
-      if (fromCar < 45 && aheadDot < 0) continue;
+      if (fromCar < leadAhead + 12 || fromDest < 42) continue;
+      // Skip points that sit behind the car's forward overtake corridor
+      const aheadDot = (wx - carLead[0]) * fwdX + (sz - carLead[2]) * fwdZ;
+      if (fromCar < leadAhead + 35 && aheadDot < 0) continue;
       if (streetRaw.length > 0) {
         const prev = streetRaw[streetRaw.length - 1]!;
         if (Math.hypot(wx - prev[0], sz - prev[1]) < 6) continue;
@@ -216,39 +219,37 @@ function buildStreetWaypoints(options: PodiumStreetFlightOptions): Point3[] {
   }
 
   const waypoints: Point3[] = [start.position];
-  if (totalXZ > 16) {
-    waypoints.push(overtake);
+  if (totalXZ > 24) {
+    waypoints.push(carPass, carLead);
+  } else if (totalXZ > 10) {
+    waypoints.push(carPass);
   }
 
   if (streetPoints.length > 0) {
     waypoints.push(...streetPoints);
-  } else if (totalXZ > 36) {
-    const midX = lerp(overtake[0], destPos[0], 0.5);
-    const midZ = lerp(overtake[2], destPos[2], 0.5);
+  } else if (totalXZ > 45) {
+    const anchorFrom = waypoints[waypoints.length - 1]!;
+    const midX = lerp(anchorFrom[0], destPos[0], 0.5);
+    const midZ = lerp(anchorFrom[2], destPos[2], 0.5);
     const apex = clamp(totalXZ * 0.14, 12, 58);
-    waypoints.push([midX, Math.max(overtake[1], destPos[1]) + apex, midZ]);
+    waypoints.push([midX, Math.max(anchorFrom[1], destPos[1]) + apex, midZ]);
   }
 
-  if (totalXZ > 36) {
-    const prev = waypoints[waypoints.length - 1]!;
-    const dx = prev[0] - destPos[0];
-    const dz = prev[2] - destPos[2];
-    const len = Math.hypot(dx, dz);
-    if (len > DEST_APPROACH_DIST + 6) {
-      waypoints.push([
-        destPos[0] + (dx / len) * DEST_APPROACH_DIST,
-        destPos[1] + 2.2,
-        destPos[2] + (dz / len) * DEST_APPROACH_DIST,
-      ]);
-    } else {
-      const sin = Math.sin(anchor.rotationY);
-      const cos = Math.cos(anchor.rotationY);
-      waypoints.push([
-        destPos[0] + sin * DEST_APPROACH_DIST * 0.7,
-        destPos[1] + 2.2,
-        destPos[2] + cos * DEST_APPROACH_DIST * 0.7,
-      ]);
-    }
+  const frontX = Math.sin(anchor.rotationY);
+  const frontZ = Math.cos(anchor.rotationY);
+  if (totalXZ > 70) {
+    waypoints.push([
+      destPos[0] + frontX * DEST_APPROACH_FAR,
+      destPos[1] + 2.6,
+      destPos[2] + frontZ * DEST_APPROACH_FAR,
+    ]);
+  }
+  if (totalXZ > 30) {
+    waypoints.push([
+      destPos[0] + frontX * DEST_APPROACH_NEAR,
+      destPos[1] + 0.7,
+      destPos[2] + frontZ * DEST_APPROACH_NEAR,
+    ]);
   }
 
   waypoints.push(destPos);
@@ -325,23 +326,17 @@ interface VelocityLut {
   speeds: Float64Array;
 }
 
-function buildVelocityLut(
-  totalLength: number,
-  carSpeed: number,
-  brakeHoldInput: number,
-): VelocityLut {
-  const v0 = clamp(carSpeed * 1.15, 14, 65);
+function buildVelocityLut(totalLength: number, carSpeed: number): VelocityLut {
+  const v0 = clamp(Math.max(carSpeed * 1.05, 16), 16, 70);
   const targetCruise = clamp(
     totalLength / LONG_ROUTE_TARGET_CRUISE,
     BASE_CRUISE_SPEED,
     MAX_CRUISE_SPEED,
   );
-  const holdDistEstimate = v0 * 0.9 * brakeHoldInput;
-  const accelDistEstimate = 0.5 * (v0 * 1.15 + targetCruise) * ACCEL_SECONDS;
-  const decelDistEstimate = 0.5 * targetCruise * DECEL_SECONDS;
-  const minFullRoute = holdDistEstimate + accelDistEstimate + decelDistEstimate;
+  const accelDistEstimate = 0.5 * (v0 + targetCruise) * ACCEL_SECONDS;
+  const decelDistEstimate = (targetCruise * DECEL_SECONDS) / (DECEL_POWER + 1);
+  const minFullRoute = accelDistEstimate + decelDistEstimate;
 
-  let brakeHold = brakeHoldInput;
   let accel = ACCEL_SECONDS;
   let decel = DECEL_SECONDS;
   let cruiseSpeed = targetCruise;
@@ -351,30 +346,24 @@ function buildVelocityLut(
     cruiseTime = (totalLength - minFullRoute) / cruiseSpeed;
   } else {
     const scale = totalLength / Math.max(1, minFullRoute);
-    brakeHold = Math.min(brakeHold, 0.22 * scale + 0.08);
-    accel = Math.max(0.32, ACCEL_SECONDS * Math.sqrt(scale));
-    decel = Math.max(0.35, DECEL_SECONDS * Math.sqrt(scale));
-    const denom = 0.5 * accel + 0.5 * decel;
-    const rawPeak =
-      (totalLength - v0 * 0.9 * brakeHold - 0.5 * v0 * 1.15 * accel) / Math.max(0.2, denom);
-    cruiseSpeed = clamp(rawPeak, Math.max(v0 * 1.35, 45), BASE_CRUISE_SPEED);
+    accel = Math.max(0.35, ACCEL_SECONDS * Math.sqrt(scale));
+    decel = Math.max(0.65, DECEL_SECONDS * Math.sqrt(scale));
+    const denom = 0.5 * accel + decel / (DECEL_POWER + 1);
+    const rawPeak = (totalLength - 0.5 * v0 * accel) / Math.max(0.2, denom);
+    cruiseSpeed = clamp(rawPeak, Math.max(v0 * 1.15, 28), BASE_CRUISE_SPEED);
   }
 
-  const duration = brakeHold + accel + cruiseTime + decel;
+  const duration = accel + cruiseTime + decel;
   const rawSpeedAt = (t: number): number => {
-    if (t <= brakeHold) {
-      const u = brakeHold > 1e-5 ? t / brakeHold : 1;
-      return lerp(v0 * 0.65, v0 * 1.15, u * u * (3 - 2 * u));
+    if (t <= accel) {
+      const u = t / accel;
+      return lerp(v0, cruiseSpeed, u * u * (3 - 2 * u));
     }
-    if (t <= brakeHold + accel) {
-      const u = (t - brakeHold) / accel;
-      return lerp(v0 * 1.15, cruiseSpeed, u * u * (3 - 2 * u));
-    }
-    if (t <= brakeHold + accel + cruiseTime) {
+    if (t <= accel + cruiseTime) {
       return cruiseSpeed;
     }
-    const u = clamp((t - brakeHold - accel - cruiseTime) / decel, 0, 1);
-    return lerp(cruiseSpeed, 0, u * u * (3 - 2 * u));
+    const u = clamp((t - accel - cruiseTime) / decel, 0, 1);
+    return cruiseSpeed * Math.pow(1 - u, DECEL_POWER);
   };
 
   const times = new Float64Array(LUT_STEPS + 1);
@@ -445,8 +434,7 @@ export function createPodiumStreetFlight(options: PodiumStreetFlightOptions): Po
     };
   }
 
-  const brakeHold = options.brakeHoldSeconds ?? DEFAULT_BRAKE_HOLD_SECONDS;
-  const lut = buildVelocityLut(totalLength, car.speed, brakeHold);
+  const lut = buildVelocityLut(totalLength, car.speed);
 
   const sampleMotion = (elapsed: number): { dist: number; speedMps: number } => {
     const t = clamp(elapsed, 0, lut.duration);
@@ -480,6 +468,7 @@ export function createPodiumStreetFlight(options: PodiumStreetFlightOptions): Po
 
       const progress = clamp(elapsed / lut.duration, 0, 1);
       const { dist, speedMps } = sampleMotion(elapsed);
+      const distanceToDest = Math.max(0, totalLength - dist);
       const rawPos = sampleAtDistance(samples, dist);
       // Blend final 8% seamlessly onto destOverride in case viewport resized mid-flight
       const endAlign = smoothstep(0.92, 1.0, progress);
@@ -487,8 +476,8 @@ export function createPodiumStreetFlight(options: PodiumStreetFlightOptions): Po
 
       const aheadDist = Math.min(totalLength, dist + LOOKAHEAD_METRES);
       const roadAim = sampleAtDistance(samples, aheadDist);
-      const startWeight = 1 - smoothstep(0, 0.35, elapsed);
-      const destWeight = smoothstep(0.7, 0.98, progress);
+      const startWeight = 1 - smoothstep(0.05, 0.55, elapsed);
+      const destWeight = smoothstep(75, 14, distanceToDest);
       const roadWeight = Math.max(0, 1 - startWeight - destWeight);
       const sumW = startWeight + roadWeight + destWeight || 1;
       const target: [number, number, number] = [
@@ -524,7 +513,9 @@ export function createPodiumStreetFlight(options: PodiumStreetFlightOptions): Po
           bankMask;
       }
 
-      const arrivalFade = 1 - smoothstep(lut.duration - 0.45, lut.duration, elapsed);
+      const fadeStart = Math.max(0, lut.duration - 1.1);
+      const fadeEnd = Math.max(fadeStart + 0.05, lut.duration - 0.15);
+      const arrivalFade = 1 - smoothstep(fadeStart, fadeEnd, elapsed);
       const speedNorm = smoothstep(35, 190, speedMps) * arrivalFade;
       const baseFov = lerp(start.fov, destOverride.fov, progress);
       const fov = Math.min(MAX_FOV, baseFov + speedNorm * MAX_FOV_BOOST);
@@ -545,7 +536,7 @@ export function createPodiumStreetFlight(options: PodiumStreetFlightOptions): Po
         fov,
         bank,
         speedMps,
-        distanceToDest: Math.max(0, totalLength - dist),
+        distanceToDest,
         progress,
         arrived: false,
         fx,

@@ -304,10 +304,12 @@ export class PodiumStage {
   private readonly podiumFocus = new Vector3();
   private readonly worldSample = new Vector3();
   private readonly flightDuration: number;
+  private readonly usedStreetFlight: boolean;
   private readonly winnerEntries: readonly PodiumEntry[];
   private crownHalo: Object3D | undefined;
   private setMounted = false;
   private flightElapsed = 0;
+  private postArrivalElapsed = 0;
   private arrived: boolean;
   private currentFlightFx: PodiumFlightFx = ZERO_PODIUM_FLIGHT_FX;
   private currentFlightDist = Infinity;
@@ -341,6 +343,7 @@ export class PodiumStage {
     this.root.updateMatrixWorld(true);
 
     this.arrived = !flight;
+    this.usedStreetFlight = Boolean(flight?.streetFlight);
     if (flight?.streetFlight) {
       this.flightDuration = flight.streetFlight.duration;
     } else if (flight) {
@@ -997,6 +1000,7 @@ export class PodiumStage {
       }
     } else {
       this.elapsed += dt;
+      this.postArrivalElapsed += dt;
     }
 
     this.cameraKick *= Math.exp(-12 * dt);
@@ -1093,7 +1097,7 @@ export class PodiumStage {
 
     const aspect = width / Math.max(1, height);
     if (flying && this.flight?.streetFlight) {
-      const destFrame = podiumCameraShot(width, height, this.elapsed, this.reducedMotion);
+      const destFrame = podiumCameraShot(width, height, 0, this.reducedMotion, true);
       this.worldCam.set(destFrame.position[0], destFrame.position[1], destFrame.position[2]);
       this.worldTarget.set(destFrame.target[0], destFrame.target[1], destFrame.target[2]);
       this.root.localToWorld(this.worldCam);
@@ -1120,6 +1124,7 @@ export class PodiumStage {
       this.currentFlightDist = sample.distanceToDest;
       if (sample.arrived) {
         this.arrived = true;
+        this.postArrivalElapsed = 0;
         this.currentFlightFx = ZERO_PODIUM_FLIGHT_FX;
         this.currentFlightDist = 0;
         this.flight.onArrive?.();
@@ -1152,12 +1157,19 @@ export class PodiumStage {
 
       if (progress >= 1) {
         this.arrived = true;
+        this.postArrivalElapsed = 0;
         this.currentFlightFx = ZERO_PODIUM_FLIGHT_FX;
         this.currentFlightDist = 0;
         this.flight.onArrive?.();
       }
     } else {
-      const frame = podiumCameraShot(width, height, this.elapsed, this.reducedMotion);
+      const frame = podiumCameraShot(
+        width,
+        height,
+        this.usedStreetFlight ? this.postArrivalElapsed : this.elapsed,
+        this.reducedMotion,
+        this.usedStreetFlight,
+      );
       const targetFov = frame.fov + this.fovPunch;
       if (this.cameraNeedsUpdate(camera, targetFov, aspect)) {
         camera.fov = targetFov;

@@ -149,6 +149,7 @@ describe("podiumLayout", () => {
     expect(Math.abs(settled.position[2] - base.position[2])).toBeLessThan(1e-3);
     expect(settled.fov).toBe(base.fov);
     expect(reduced).toEqual(base);
+    expect(podiumCameraShot(1280, 720, 0, false, true)).toEqual(base);
   });
 
   it("computes clamped rooftop-clearing aerial camera flight duration and trajectory", () => {
