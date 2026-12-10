@@ -101,10 +101,10 @@ _Files: `client/src/render/streetLife.ts`, `client/src/render/cityView.ts`, `cli
 
 ### H. Character & Crowd Shader (Phase 4)
 
-_Files: `client/src/render/models/crowdMaterial.ts`, `client/src/render/persona/kit.ts`_
+_Files: `client/src/render/models/people.ts`, `client/src/render/models/crowdMaterial.ts`, `client/src/render/persona/kit.ts`_
 
-- Wire `withVertexAo` onto `crowdMaterial` (documented in [[Art Direction]], currently missing in `crowdMaterial.ts`).
-- Apply `withStylizedWrap` + `withHeroRim` so faces and clothing stay bright and readable in street shade.
+- Wired `withVertexAo` onto `crowdMaterial` (with foot-to-waist ground-contact AO and vibrant arcade `TOP_HEX` hues in `people.ts`).
+- Applied `withStylizedWrap`, `withHeroRim`, and `applySharedStaticShadowMaterial` on `crowdMaterial.ts` so faces and clothing stay bright and readable in street shade while receiving static shadows.
 
 ### I. Post-Processing & VFX Shaders
 
@@ -150,9 +150,9 @@ _Files: `client/src/render/post/postSettings.ts`, `client/src/render/post/bloomP
   - [x] Ground-floor chunky 3D shopfront kits (`trim_shop_{cafe,bakery,bistro,pub}` <= 178 tris via `tools/art/street_trims.py` + `streetTrims.ts` / `streetTrimView.ts` with UV arcade signage `CAFE`/`BAKERY`/`BISTRO`/`THE CROWN`, mutually exclusive with `trim_portico`, active across `desktop`/`phone`/`low`), chunky 2-over-2 facade windows (`tools/art/facade_kit.py`), wet-road glare clamp (`groundDetail.ts`), shaded street lighting (`stage.ts`, `stylizedLighting.ts`, `toneCurve.ts`), grounded bridge traffic (`cameraActors.ts`), and 8 clustered low-poly tree GLBs (`146–152` tris near / `96` tris far via `tools/art/trees.py`)
   - [x] Bright cherry-blossom trees + foliage wind sway (`streetLife.ts`, `scatter.ts`), mowed park lawns & lit shadowed swaying park grass (`groundDetail.ts`, `grass.ts`, `cityView.ts`), and vibrant shadowed `toonWater.ts` (`staticShadow.ts`, `CITY_PACK_VERSION = 12`) — _Milestone 3B Option B + Milestone 3C done & GPU-verified (`tools/art/captures/gfx-p3c-r1/`: `corner-desktop` `1,428,751` tris, `pickup-desktop` `1,329,262` tris, `traffic-desktop` `1,389,386` tris, `water-desktop` `1,158,845` tris / `0.79 ms`, `corner-low` `520,660` tris / `0.55 ms`, `water-low` `445,374` tris / `0.43 ms`)_
 - [ ] **Phase 4 — Characters, Cab Model Polish, Camera & HUD** _(See [[GFX Phase 4 Plan]])_
-  - Milestone 4A: Wire `withVertexAo`, `withStylizedWrap`, `withHeroRim`, and static shadows on `crowdMaterial.ts` + tighter, lower Dutch-rolling arcade chase camera (`framings.ts`, `chaseCamera.ts`)
-  - Milestone 4B: Chunky toy-hero proportions, hair/accessory silhouettes, and dynamic jump poses (`pack_crowd.py`, `crowd_anims.py`)
-  - Milestone 4C: Chunky `cabbie` rear/taillight/wheel-arch & framed open-door polish (`tools/art/cabs/`), readable hero driver (`cabin.ts`, `persona/pose.ts`), and comic popup polish
+  - [x] Milestone 4A: Wire `withVertexAo`, `withStylizedWrap`, `withHeroRim`, and static shadows on `crowdMaterial.ts` with foot-to-waist AO + vibrant clothing in `people.ts`, plus tighter, lower Dutch-rolling arcade chase camera (`framings.ts`, `chaseCamera.ts`) — _Done & GPU-verified (`tools/art/captures/gfx-p4a-r1/`: `corner-desktop` `1,349,416` tris / `198` calls / `1.13 ms`, `corner-low` `494,329` tris / `114` calls / `0.54 ms`, `pickup-desktop` `1,279,734` tris / `200` calls / `0.99 ms`, live drive `68/52/85 mph`, `0` console/WebGL errors)_
+  - [ ] Milestone 4B: Chunky toy-hero proportions, hair/accessory silhouettes, and dynamic jump poses (`pack_crowd.py`, `crowd_anims.py`)
+  - [ ] Milestone 4C: Chunky `cabbie` rear/taillight/wheel-arch & framed open-door polish (`tools/art/cabs/`), readable hero driver (`cabin.ts`, `persona/pose.ts`), and comic popup polish
 
 ---
 

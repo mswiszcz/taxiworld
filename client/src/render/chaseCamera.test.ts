@@ -1,8 +1,9 @@
-import { Box3, MathUtils, PerspectiveCamera, Ray, Vector3 } from "three";
+import { Box3, PerspectiveCamera, Ray, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHASE_FRAMINGS } from "../game/framings.ts";
 import {
   ChaseCamera,
+  MAX_ROLL,
   chaseRollTarget,
   fitFraming,
   type CameraDrive,
@@ -12,7 +13,6 @@ import {
 import { CameraObstacles } from "./cameraObstacles.ts";
 import { BodyDynamics } from "./suspension.ts";
 
-const MAX_ROLL = MathUtils.degToRad(3);
 const CRUISE: RollInput = { forward: 15, lateral: 6, airborne: false, calm: false };
 let calm = false;
 
@@ -38,7 +38,7 @@ describe("chaseRollTarget", () => {
     expect(chaseRollTarget({ ...CRUISE, lateral: -6 })).toBeLessThan(0);
   });
 
-  it("caps the lean at 3 degrees", () => {
+  it("caps the lean at 4 degrees", () => {
     expect(chaseRollTarget({ ...CRUISE, lateral: 50 })).toBeCloseTo(MAX_ROLL);
     expect(chaseRollTarget({ ...CRUISE, lateral: -50 })).toBeCloseTo(-MAX_ROLL);
   });
@@ -239,7 +239,7 @@ describe("ChaseCamera roll", () => {
     expect(Math.abs(horizonAfter(2, turning))).toBeLessThan(1e-6);
   });
 
-  it("in a hard turn never leans past 3 degrees", () => {
+  it("in a hard turn never leans past 4 degrees", () => {
     const hard = (t: number): ChasePose => ({ x: 0, y: 0, z: 0, heading: 2.2 * t });
     expect(Math.abs(horizonAfter(3, hard, { forward: 30 }))).toBeLessThanOrEqual(
       Math.sin(MAX_ROLL) + 1e-9,

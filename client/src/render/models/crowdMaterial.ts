@@ -11,6 +11,9 @@ import type { TextureLoad } from "../adView.ts";
 import { loadKtx2 } from "../ktx2.ts";
 import { loadPackAtlas } from "../packAtlas.ts";
 import type { QualityProfile } from "../quality.ts";
+import { applySharedStaticShadowMaterial } from "../staticShadow.ts";
+import { withHeroRim, withStylizedWrap } from "../stylizedLighting.ts";
+import { withVertexAo } from "../vertexAo.ts";
 import { REFLECTION, reflectSky } from "./parts.ts";
 
 const ZONE_NEUTRAL = new Color().setRGB(0.8, 0.8, 0.8, SRGBColorSpace).r;
@@ -85,9 +88,15 @@ function zoned(shader: WebGLProgramParametersWithUniforms): void {
   );
 }
 
-export const crowdMaterial = reflectSky(
-  new MeshStandardMaterial({ roughness: 0.8, flatShading: true, side: DoubleSide }),
-  REFLECTION.baked,
+export const crowdMaterial = withHeroRim(
+  withStylizedWrap(
+    withVertexAo(
+      reflectSky(
+        new MeshStandardMaterial({ roughness: 0.8, flatShading: true, side: DoubleSide }),
+        REFLECTION.baked,
+      ),
+    ),
+  ),
 );
 crowdMaterial.onBeforeCompile = (shader) => {
   zoned(shader);
@@ -97,6 +106,7 @@ crowdMaterial.onBeforeCompile = (shader) => {
   );
 };
 crowdMaterial.customProgramCacheKey = () => "crowd-skinned";
+applySharedStaticShadowMaterial(crowdMaterial);
 
 export async function loadFigureAtlas(
   quality: Pick<QualityProfile, "packAtlas" | "anisotropy">,

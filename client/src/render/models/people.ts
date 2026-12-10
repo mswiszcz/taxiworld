@@ -26,17 +26,17 @@ export const PASSENGER_HEX: Record<PassengerKind, string> = {
 };
 
 export const TOP_HEX = [
-  "#c97b63",
-  "#7fa3c7",
-  "#d9a5b3",
-  "#8fb996",
-  "#e3c770",
-  "#9d8cc2",
-  "#b5544f",
-  "#ece7dc",
-  "#5f9ea0",
-  "#4f5d75",
-  "#d98e4a",
+  "#F06449",
+  "#3B9AE8",
+  "#F06292",
+  "#34B872",
+  "#F5C73B",
+  "#9B6CE8",
+  "#E03E42",
+  "#F2F4F8",
+  "#1FB8B0",
+  "#49628A",
+  "#FF852B",
 ] as const;
 
 export const BOTTOM_HEX = [
@@ -140,6 +140,7 @@ function figureAttributes(
   uvs: number[],
   zones: number[],
   skins: number[],
+  ao: number[],
   indices: number[],
 ): BufferGeometry {
   const geometry = new BufferGeometry();
@@ -147,6 +148,7 @@ function figureAttributes(
   geometry.setAttribute("uv", new BufferAttribute(new Float32Array(uvs), 2));
   geometry.setAttribute("zone", new BufferAttribute(new Float32Array(zones), 1));
   geometry.setAttribute("skin", new BufferAttribute(new Float32Array(skins), 4));
+  geometry.setAttribute("ao", new BufferAttribute(new Float32Array(ao), 1));
   geometry.setIndex(indices);
   geometry.boundingSphere = REACH.clone();
   return geometry;
@@ -157,6 +159,7 @@ export function skinnedFigure(root: Object3D, figure: number): BufferGeometry {
   const positions: number[] = [];
   const uvs: number[] = [];
   const zones: number[] = [];
+  const ao: number[] = [];
   const held: [Held, Held][] = [];
   const indices: number[] = [];
   const point = new Vector3();
@@ -171,6 +174,11 @@ export function skinnedFigure(root: Object3D, figure: number): BufferGeometry {
       positions.push(point.x, point.y, point.z);
       uvs.push(attributes.uv!.getX(vertex), attributes.uv!.getY(vertex));
       zones.push(zone);
+      ao.push(
+        attributes._ao
+          ? attributes._ao.getX(vertex)
+          : 0.78 + 0.22 * Math.min(1, Math.max(0, point.y / 0.65)),
+      );
       held.push(strongest(object, vertex));
     }
     const corners = index ? index.count : count;
@@ -185,7 +193,7 @@ export function skinnedFigure(root: Object3D, figure: number): BufferGeometry {
     first.weight,
     second.weight,
   ]);
-  return figureAttributes(positions, uvs, zones, skins, indices);
+  return figureAttributes(positions, uvs, zones, skins, ao, indices);
 }
 
 function standIn(figure: number): BufferGeometry {
@@ -198,6 +206,7 @@ function standIn(figure: number): BufferGeometry {
     Array.from(box.getAttribute("uv").array),
     new Array<number>(count).fill(ZONE.top),
     Array.from({ length: count }, () => [column, column, 1, 0]).flat(),
+    new Array<number>(count).fill(1),
     Array.from(box.getIndex()!.array),
   );
   box.dispose();

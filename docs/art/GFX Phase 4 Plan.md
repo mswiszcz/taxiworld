@@ -8,7 +8,7 @@ tags:
   - camera
   - plan
 date: 2026-12-10
-status: proposed
+status: in progress
 ---
 
 # GFX Phase 4 Plan — Hero Cab, Characters & Arcade Framing
@@ -44,13 +44,20 @@ Every milestone in Phase 4 holds scene triangles flat (`+0` to neutral) on `low`
 
 ## Suggested Order of Work (3 Milestones)
 
-### 1. Milestone 4A — Dynamic Arcade Camera & Crowd Lighting Quick-Win _(`+0` tris, zero Blender risk)_
+### 1. Milestone 4A — Dynamic Arcade Camera & Crowd Lighting Quick-Win _(Done & GPU-verified — `tools/art/captures/gfx-p4a-r1/`, `+0` tris, zero Blender)_
 
-- **Light & ground every pedestrian and jumping passenger (`client/src/render/models/crowdMaterial.ts`):**
-  - Wire `withVertexAo` ([vertexAo.ts](file:///Users/mswiszcz/Labs/Taxiworld/client/src/render/vertexAo.ts)), `withStylizedWrap` + `withHeroRim` ([stylizedLighting.ts](file:///Users/mswiszcz/Labs/Taxiworld/client/src/render/stylizedLighting.ts)), and `applySharedStaticShadowMaterial` ([staticShadow.ts](file:///Users/mswiszcz/Labs/Taxiworld/client/src/render/staticShadow.ts)) onto `crowdMaterial` so figures stop floating brightly in street shade and pick up sky rim separation cleanly.
+- **Light & ground every pedestrian and jumping passenger (`client/src/render/models/people.ts`, `client/src/render/models/crowdMaterial.ts`):**
+  - Updated `TOP_HEX` in [people.ts](file:///Users/mswiszcz/Labs/Taxiworld/client/src/render/models/people.ts) to vibrant arcade hues (`#F06449`, `#3B9AE8`, `#F06292`, `#34B872`, `#F5C73B`, `#9B6CE8`, `#E03E42`, `#F2F4F8`, `#1FB8B0`, `#49628A`, `#FF852B`), and added the `"ao"` vertex attribute reading baked `_ao` when present or foot-to-waist ground-contact AO (`0.78 + 0.22 * clamp(y / 0.65, 0, 1)`).
+  - Wired `withVertexAo` ([vertexAo.ts](file:///Users/mswiszcz/Labs/Taxiworld/client/src/render/vertexAo.ts)), `withStylizedWrap` + `withHeroRim` ([stylizedLighting.ts](file:///Users/mswiszcz/Labs/Taxiworld/client/src/render/stylizedLighting.ts)), and `applySharedStaticShadowMaterial` ([staticShadow.ts](file:///Users/mswiszcz/Labs/Taxiworld/client/src/render/staticShadow.ts)) onto `crowdMaterial` so figures stop floating brightly in street shade and pick up sky rim separation cleanly.
 - **Hero-first chase framing (`client/src/game/framings.ts`, `client/src/render/chaseCamera.ts`):**
-  - Tune `CHASE_FRAMINGS.close` toward closer, lower arcade framing (`distance: 9 -> 7.4`, `height: 3.2 -> 2.35`, `lookHeight: 1 -> 1.55`) and widen `chaseCamera.ts` feel (`BASE_FOV: 50 -> 58`, `MAX_FOV: 56 -> 66`, `KICK_FOV: 9 -> 12`, `MAX_ROLL: 3° -> 4°`) so the taxi reads large in the lower third while Big Ben, shopfronts, and sky command the upper screen.
-  - Keep reduced-motion (`prefers-reduced-motion: reduce`) guards and existing boom collision tests green.
+  - Tuned `CHASE_FRAMINGS.close` ([framings.ts](file:///Users/mswiszcz/Labs/Taxiworld/client/src/game/framings.ts)) to closer, lower arcade framing (`distance: 7.6`, `lag: 1.1`, `height: 2.65`, `airHeight: 1.9`, `lookAhead: 12`, `lookHeight: 1.35`) and widened [chaseCamera.ts](file:///Users/mswiszcz/Labs/Taxiworld/client/src/render/chaseCamera.ts) dynamics (`BASE_FOV: 56`, `MAX_FOV: 64`, `KICK_FOV: 11`, `ROLL_PER_ACCEL: 0.005`, exported `MAX_ROLL: 4°`) so the taxi reads large in the lower third while Big Ben, shopfronts, and sky command the upper screen.
+  - Kept reduced-motion (`prefers-reduced-motion: reduce`) guards and existing boom collision tests green.
+- **Verified AMD Vulkan GPU captures (`tools/art/captures/gfx-p4a-r1/`):**
+  - `corner-desktop`: `1,349,416` tris / `198` calls / `1.13 ms` scene GPU (down from `1,428,751` tris); `corner-low`: `494,329` tris / `114` calls / `0.54 ms` scene GPU (down from `520,660` tris).
+  - `pickup-desktop`: `1,279,734` tris / `200` calls / `0.99 ms` scene GPU (down from `1,329,262` tris); `pickup-low`: `536,395` tris / `117` calls / `0.48 ms` scene GPU (down from `558,002` tris).
+  - `traffic-desktop`: `1,376,548` tris / `196` calls / `1.03 ms` scene GPU; `traffic-low`: `524,854` tris / `122` calls / `0.44 ms` scene GPU.
+  - `air-desktop`: `1,448,416` tris / `195` calls / `1.03 ms` scene GPU; `air-low`: `517,998` tris / `111` calls / `0.40 ms` scene GPU.
+  - Live First Shift drive (`live-cruise.png` 68 mph, `live-drift.png` 52 mph, `live-boost.png` 84–85 mph): `0` console/WebGL errors.
 
 ### 2. Milestone 4B — Chunky Toy-Hero Pedestrians & Jumping Fares _(`+0` tris)_
 

@@ -168,6 +168,21 @@ describe("skinnedFigure", () => {
     it("keeps the triangle", () => {
       expect(triangles(skinnedFigure(rigged(rigid), 0))).toBe(1);
     });
+
+    it("assigns ground-contact AO from foot to waist", () => {
+      const root = legged(
+        [
+          [0, 0, 0],
+          [0, 0.325, 0],
+          [0, 1.0, 0],
+        ],
+        ["hips", "hips", "hips"],
+      );
+      const ao = values(skinnedFigure(root, 0), "ao");
+      expect(ao[0]).toBeCloseTo(0.78);
+      expect(ao[1]).toBeCloseTo(0.89);
+      expect(ao[2]).toBeCloseTo(1.0);
+    });
   });
 
   describe("with a vertex held by two bones", () => {
