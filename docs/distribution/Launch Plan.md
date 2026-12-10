@@ -12,6 +12,9 @@ aliases:
 
 Where Taxiworld ships, in what order, and what is left to do. Engineering details: [[Poki build]] (architecture), [[Distribution Platforms]] (portal ranking), [[Retention and Revenue Plan]] (full revenue roadmap), research notes in `docs/distribution/research/`. State as of 2026-12-10. Poki is the only portal build; the CrazyGames build was dropped on 2026-12-07.
 
+> [!info] Master Launch & Architecture View
+> See [[Launch Roadmap]] for the unified single-page launch checklist, Chromebook/GPU architecture upgrades, and post-launch roadmap. This note tracks the granular Poki upload schedule.
+
 ## Strategy
 
 ```mermaid
@@ -62,7 +65,8 @@ The Poki build needs `VITE_SERVER_URL` set to the public game server.
 
 - [x] **Chromebook & low-end device detection + runtime FPS guardrail (`R0-01`):** detect ChromeOS (`CrOS`), software/integrated GPUs, and low-RAM/low-core laptops cleanly, plus step down post-processing and shadows when rolling `p95 > 28 ms` for 5 s.
 - [x] **Compact `london-westminster` baked pack & cold-load trim (`R0-09`):** stopped aliasing `london-westminster` to the full `13–19 MB` `london` `.twcity.br` pack; baked a dedicated cropped `4.15–5.91 MB` `.twcity.br` starter pack and skipped off-district landmark props plus traffic GLBs on `SoloRun`/`SchoolRun`.
-- [ ] **Client render/chatter test stabilization & public room density (`R0-10`):** resolve the 11 failing `client` render/chatter test files on `main` and raise public `WORLD_BOT_FILL` from `20` so low-population Player Fit waves stay competitive.
+- [x] **Client render/chatter test stabilization & public room density (`R0-10`):** all 11 listed `client` render/chatter test files pass (`501/501` tests), and `WORLD_BOT_FILL = 30` / `MAX_PLAYERS_PER_WORLD = 60` are live in `shared/src/constants.ts` (`39ae8697`).
+- [ ] **Pack & obfuscate Poly Pro Universe `.glb` models (License Blocker):** bundle/obfuscate loose `.glb` models in `client/public/models/` loaded by `client/src/render/assets.ts` into a binary container before public release per `docs/superpowers/ledger/pack-swap.md`.
 
 ### Tier 2 — Weekend polish & telemetry (Sat Dec 12 – Sun Dec 13)
 
