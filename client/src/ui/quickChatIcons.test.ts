@@ -35,10 +35,20 @@ describe("quickChatIcons", () => {
     vi.unstubAllGlobals();
   });
 
-  it("builds a distinct cartoon SVG glyph for every quick-chat emote", () => {
+  it("builds a distinct flat borderless cartoon SVG glyph for every quick-chat emote", () => {
     const signatures = new Set<string>();
     for (const id of QUICK_CHAT_IDS) {
-      expect(QUICK_CHAT_ICON_SHAPES[id].length).toBeGreaterThan(2);
+      const shapes = QUICK_CHAT_ICON_SHAPES[id];
+      expect(shapes.length).toBeGreaterThan(2);
+      const hasBorderlessFill = shapes.some(
+        (s) =>
+          s.attrs.fill !== undefined && s.attrs.fill !== "none" && s.attrs.stroke === undefined,
+      );
+      expect(hasBorderlessFill).toBe(true);
+      for (const s of shapes) {
+        expect(s.attrs.stroke).not.toBe("#1b1b1f");
+      }
+
       const svg = quickChatIcon(id, "quick-chat-glyph-svg") as unknown as FakeSvgElement;
       expect(svg.namespaceURI).toBe("http://www.w3.org/2000/svg");
       expect(svg.tagName).toBe("svg");
@@ -46,7 +56,7 @@ describe("quickChatIcons", () => {
       expect(svg.getAttribute("class")).toBe("quick-chat-glyph-svg");
       expect(svg.getAttribute("data-emote")).toBe(id);
       expect(svg.getAttribute("aria-hidden")).toBe("true");
-      expect(svg.children.length).toBe(QUICK_CHAT_ICON_SHAPES[id].length);
+      expect(svg.children.length).toBe(shapes.length);
       const sig = svg.children
         .map((c) => `${c.tagName}:${c.getAttribute("d") ?? c.getAttribute("cx") ?? ""}`)
         .join("|");

@@ -1,7 +1,30 @@
 import type { QuickChatId } from "@taxiworld/shared";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-const INK = "#1b1b1f";
+
+const TAXI = "#ffc21a";
+const TAXI_SHADE = "#eb9c0a";
+const TAXI_LIGHT = "#ffe066";
+const FEATURE = "#2c1d4c";
+const MOUTH = "#8e1c64";
+const TONGUE = "#ff5c7a";
+const CYAN = "#2fd0ff";
+const CYAN_DEEP = "#189be0";
+const GO = "#3be37a";
+const GO_SHADE = "#1db95b";
+const GO_LIGHT = "#86f5b0";
+const ORANGE = "#ff8a00";
+const FLAME_OUTER = "#ff5722";
+const FLAME_CORE = "#ffe047";
+const STOP = "#ff4d5e";
+const STOP_SHADE = "#d92b44";
+const PURPLE = "#5b2bc2";
+const TEAL = "#22c78a";
+const TEAL_SHADE = "#169e6d";
+const TEA_DEEP = "#c96a12";
+const TEA_WARM = "#f59e0b";
+const STEAM_GREY = "#cfc8e8";
+const WHITE = "#ffffff";
 
 interface SvgShapeSpec {
   readonly tag: "path" | "circle" | "rect" | "polygon" | "ellipse";
@@ -12,18 +35,11 @@ function shape(tag: SvgShapeSpec["tag"], attrs: Readonly<Record<string, string>>
   return { tag, attrs };
 }
 
-function inkPath(d: string, fill: string, strokeWidth = "3"): SvgShapeSpec {
-  return shape("path", {
-    d,
-    fill,
-    stroke: INK,
-    "stroke-width": strokeWidth,
-    "stroke-linecap": "round",
-    "stroke-linejoin": "round",
-  });
+function flatPath(d: string, fill: string): SvgShapeSpec {
+  return shape("path", { d, fill });
 }
 
-function inkStroke(d: string, strokeWidth = "2.6", stroke = INK): SvgShapeSpec {
+function roundStroke(d: string, stroke: string, strokeWidth: string): SvgShapeSpec {
   return shape("path", {
     d,
     fill: "none",
@@ -37,250 +53,183 @@ function inkStroke(d: string, strokeWidth = "2.6", stroke = INK): SvgShapeSpec {
 export const QUICK_CHAT_ICON_SHAPES: Readonly<Record<QuickChatId, readonly SvgShapeSpec[]>> = {
   wave: [
     // Motion arcs
-    inkStroke("M7 18 C6 13, 9 9, 13 8", "2.6"),
-    inkStroke("M35 8 C39 10, 41 14, 41 19", "2.6"),
-    // Cartoon gloved waving hand
-    inkPath(
-      "M16 25 L12 15 C11 12.5, 14.5 11, 16 13.5 L19 20 L18.5 9.5 C18.5 7, 22.5 7, 22.5 9.5 L23 19 L25 8.5 C25.5 6, 29.5 6.5, 29 9.2 L27.5 19.5 L31 11.5 C32 9.2, 35.5 10.6, 34.4 13.2 L30 25.5 L34.5 22.8 C36.8 21.5, 38.8 24.5, 36.2 26.8 L30.5 32.8 C28 35.5, 25 36.8, 21.5 36.8 L19 36.8 C15.2 36.8, 12.8 33.8, 13 29.5 Z",
-      "#ffd60a",
+    roundStroke("M6.5 18.5 C5.8 13, 8.8 9, 13.5 7.8", ORANGE, "3.2"),
+    roundStroke("M35.5 7.5 C39.5 9.8, 41.5 14, 41.2 19.2", ORANGE, "3.2"),
+    // Plump borderless waving hand
+    flatPath(
+      "M15.5 24.5 L11.5 14.5 C10.6 11.8, 14.4 10.2, 16 12.8 L19.2 19.2 L18.4 8.8 C18.2 6, 22.6 5.8, 22.8 8.6 L23.3 18.4 L25.2 7.8 C25.7 5, 30 5.6, 29.4 8.6 L27.6 18.8 L31.2 10.8 C32.3 8.2, 36.1 9.8, 34.8 12.6 L30.2 25 L34.8 22.2 C37.4 20.6, 39.4 24, 36.6 26.6 L30.8 32.8 C28.2 35.6, 25 36.8, 21 36.8 L18.8 36.8 C15 36.8, 12.6 33.8, 13 29.2 Z",
+      TAXI,
     ),
-    // Cel-shaded cuff & glove stripes
-    inkPath("M14 34 L31 34 L29.5 41.5 L15.5 41.5 Z", "#ffffff", "2.8"),
-    inkStroke("M19 24 C19.5 27.5, 21 29.5, 24.5 30", "2.2"),
+    // Flat cel palm shade & crease
+    flatPath(
+      "M29.5 26 C31 29.2, 27.6 34.2, 21.8 34.8 L16.2 34.8 C18.2 36.2, 21.5 36.8, 25.5 36 C29 35.2, 32 32, 35 28.2 L32.2 25 Z",
+      TAXI_SHADE,
+    ),
+    roundStroke("M19 24.5 C19.8 28.2, 21.8 30, 25.4 30.2", TAXI_SHADE, "2.4"),
+    // Taxiworld purple cuff + taxi checker accents
+    flatPath("M14 34.5 L31.5 34.5 L30 42.5 L15.5 42.5 Z", PURPLE),
+    shape("rect", { x: "18.2", y: "36.8", width: "3.4", height: "3.4", fill: TAXI }),
+    shape("rect", { x: "24.6", y: "36.8", width: "3.4", height: "3.4", fill: TAXI }),
   ],
   gg: [
-    // Sunburst sparks
-    inkStroke("M24 5 L24 9.5", "2.8", "#ffd60a"),
-    inkStroke("M15 7.5 L17.5 11", "2.8", "#ffd60a"),
-    inkStroke("M33 7.5 L30.5 11", "2.8", "#ffd60a"),
+    // Impact rays
+    roundStroke("M24 4.5 L24 9.5", ORANGE, "3.2"),
+    roundStroke("M14.5 7.2 L17.4 11", TAXI, "3.2"),
+    roundStroke("M33.5 7.2 L30.6 11", TAXI, "3.2"),
     // Back clapping hand
-    inkPath(
-      "M23 29 L20 15.5 C19.4 12.8, 23 11.8, 24 14.4 L26 21 L27.5 12.5 C28 10, 31.6 10.6, 31.2 13.2 L29.5 22 L33.5 15.5 C34.8 13.3, 38 15, 36.8 17.5 L32 27.5 C30 31.5, 26.5 32.5, 23 29 Z",
-      "#4ade80",
+    flatPath(
+      "M22.5 29.5 L19.6 15.2 C19 12.2, 22.8 11.2, 24 14 L26 20.8 L27.6 12 C28.2 9.2, 32 9.8, 31.6 12.8 L29.6 21.8 L33.8 15 C35.2 12.6, 38.6 14.4, 37.2 17.2 L32.2 27.8 C30 32, 26.2 33, 22.5 29.5 Z",
+      GO_SHADE,
     ),
     // Front clapping hand
-    inkPath(
-      "M11 33 L8.5 22 C8 19.5, 11.4 18.6, 12.4 21 L14.5 26.5 L13.8 16.2 C13.8 13.5, 17.6 13.4, 18 16 L19.4 25 L21.4 16 C22 13.4, 25.6 14.2, 25 16.8 L23 26.5 L27 24.2 C29.2 23, 30.8 26, 28.4 28 L23 34 C20 37.5, 14 38.5, 11 33 Z",
-      "#bbf7d0",
+    flatPath(
+      "M10.8 33.4 L8.2 21.8 C7.6 19, 11.4 18, 12.4 20.8 L14.6 26.4 L13.8 15.8 C13.8 12.8, 17.8 12.6, 18.2 15.6 L19.6 24.8 L21.6 15.6 C22.2 12.8, 26 13.6, 25.4 16.6 L23.2 26.4 L27.4 24 C29.8 22.6, 31.4 25.8, 28.8 28.2 L23.2 34.4 C20 38, 13.8 38.8, 10.8 33.4 Z",
+      GO,
     ),
-    // Bold wrist band
-    inkPath("M10 34.5 L24 37.5 L22.5 42.5 L9 39.5 Z", "#ffd60a", "2.6"),
+    // Flat mint highlight along front thumb/palm
+    flatPath(
+      "M12.5 29 C13.5 32.5, 16.5 34.2, 20.5 33.6 C17.2 35.8, 13.2 34.8, 11.4 31.4 Z",
+      GO_LIGHT,
+    ),
+    // Purple cuff
+    flatPath("M9.8 35 L24.5 38 L23 43.2 L8.8 40 Z", PURPLE),
   ],
   laugh: [
-    // Bold arcade yellow face
-    shape("circle", {
-      cx: "24",
-      cy: "24",
-      r: "18",
-      fill: "#ffd60a",
-      stroke: INK,
-      "stroke-width": "3",
-    }),
-    // Cheek shine
-    inkStroke("M13 13 C15.5 10.5, 19 9.2, 23 9", "2.4", "#fff7b2"),
-    // Happy >< eyes
-    inkStroke("M13 17 L18.5 19.5 L13 22", "2.8"),
-    inkStroke("M35 17 L29.5 19.5 L35 22", "2.8"),
-    // Big wide open laugh mouth
-    inkPath("M14 25.5 Q24 23.5 34 25.5 Q34 36.5 24 36.5 Q14 36.5 14 25.5 Z", "#7f1d1d", "2.8"),
-    // Tongue
-    inkPath("M18.5 33.5 Q24 30 29.5 33.5 Q27 36.5 24 36.5 Q21 36.5 18.5 33.5 Z", "#f87171", "2.2"),
-    // Oversized cyan laugh tears
-    inkPath("M10 23.5 C6 25, 5.5 30, 8.8 31 C11.8 31.8, 13.2 28.5, 10 23.5 Z", "#38bdf8", "2.4"),
-    inkPath("M38 23.5 C42 25, 42.5 30, 39.2 31 C36.2 31.8, 34.8 28.5, 38 23.5 Z", "#38bdf8", "2.4"),
+    // Borderless yellow round face + flat bottom-right shadow crescent
+    shape("circle", { cx: "24", cy: "24", r: "19", fill: TAXI }),
+    flatPath("M37.5 10.5 A19 19 0 0 1 10.5 37.5 A19.6 19.6 0 0 0 37.5 10.5 Z", TAXI_SHADE),
+    // Bold rounded >< squint eyes
+    roundStroke("M12.5 16.5 L18.8 19.5 L12.5 22.5", FEATURE, "3.2"),
+    roundStroke("M35.5 16.5 L29.2 19.5 L35.5 22.5", FEATURE, "3.2"),
+    // Wide joyful berry-plum open mouth
+    flatPath("M13.5 25 Q24 23.6 34.5 25 Q34.5 37.5 24 37.5 Q13.5 37.5 13.5 25 Z", MOUTH),
+    // Crisp white teeth band + flat coral tongue
+    flatPath("M15.2 25.4 Q24 24.4 32.8 25.4 L32 28.4 Q24 27.6 16 28.4 Z", WHITE),
+    flatPath("M18 33.5 Q24 29.6 30 33.5 Q27.2 37.2 24 37.2 Q20.8 37.2 18 33.5 Z", TONGUE),
+    // Angled plump cyan comic teardrops with deep-cyan tips
+    flatPath("M11.6 22.2 C6.5 23.8, 4.4 28.8, 7.6 31.4 C10.4 33.6, 13.6 30.2, 11.6 22.2 Z", CYAN),
+    flatPath("M5.8 28.6 C6.2 30.6, 8.8 32.4, 11.2 30.4 C9.8 32.2, 6.8 31.8, 5.8 28.6 Z", CYAN_DEEP),
+    flatPath(
+      "M36.4 22.2 C41.5 23.8, 43.6 28.8, 40.4 31.4 C37.6 33.6, 34.4 30.2, 36.4 22.2 Z",
+      CYAN,
+    ),
+    flatPath(
+      "M42.2 28.6 C41.8 30.6, 39.2 32.4, 36.8 30.4 C38.2 32.2, 41.2 31.8, 42.2 28.6 Z",
+      CYAN_DEEP,
+    ),
   ],
   fire: [
-    // Floating embers
-    shape("circle", {
-      cx: "13",
-      cy: "11",
-      r: "2.3",
-      fill: "#fde047",
-      stroke: INK,
-      "stroke-width": "2",
-    }),
-    shape("circle", {
-      cx: "36",
-      cy: "14",
-      r: "2",
-      fill: "#fb923c",
-      stroke: INK,
-      "stroke-width": "2",
-    }),
-    // Outer bold orange flame
-    inkPath(
-      "M25 6 C25.5 13, 32 15.5, 31 22 C33.5 20.5, 35.5 18, 35.5 18 C39 22.5, 39 30.5, 35.5 35.5 C32.5 39.8, 28 42, 23.5 42 C16 42, 10.5 36.5, 10.5 29 C10.5 22.5, 14.8 18.5, 16.5 15 C16.5 18, 18 19.5, 19.5 20 C18.2 14, 21 8.8, 25 6 Z",
-      "#fb923c",
+    // Floating borderless embers
+    shape("circle", { cx: "12.5", cy: "11", r: "2.4", fill: ORANGE }),
+    shape("circle", { cx: "36.5", cy: "13.5", r: "2.1", fill: TAXI }),
+    // Outer bold flat flame
+    flatPath(
+      "M25.5 5 C26 12.5, 33 15.2, 31.8 22.2 C34.5 20.5, 36.6 17.8, 36.6 17.8 C40.4 22.8, 40.2 31.5, 36.2 36.8 C33 41, 28.2 43, 23.5 43 C15.4 43, 9.6 37, 9.6 29 C9.6 22, 14.2 17.8, 16.2 14.2 C16.4 17.4, 18 19.2, 19.6 19.8 C18.2 13.4, 21.2 8, 25.5 5 Z",
+      FLAME_OUTER,
     ),
-    // Mid golden-yellow flame
-    inkPath(
-      "M24.2 17 C25.5 22, 30.5 24, 30.5 30.2 C30.5 35.2, 27.5 38.5, 23.8 38.5 C19.5 38.5, 16.5 35, 16.5 30.2 C16.5 25.5, 20.5 22, 24.2 17 Z",
-      "#fde047",
-      "2.4",
+    // Mid bright orange flame
+    flatPath(
+      "M24.6 15.5 C26 21, 31.5 23.2, 31.5 30.2 C31.5 36.2, 28 39.8, 23.8 39.8 C18.8 39.8, 15.4 35.8, 15.4 30.2 C15.4 24.8, 20.2 20.8, 24.6 15.5 Z",
+      ORANGE,
     ),
-    // White-hot core
-    shape("ellipse", { cx: "23.8", cy: "32.5", rx: "3.4", ry: "4.6", fill: "#ffffff" }),
+    // Bright yellow core teardrop
+    flatPath(
+      "M24 23.8 C25.5 27.6, 28.2 29.5, 28.2 33.2 C28.2 36.4, 26.2 38.4, 23.8 38.4 C21.2 38.4, 19.4 36.2, 19.4 33.2 C19.4 29.5, 22 27.2, 24 23.8 Z",
+      FLAME_CORE,
+    ),
   ],
   sorry: [
-    // Bold yellow-violet nervous cartoon face
-    shape("circle", {
-      cx: "24",
-      cy: "25",
-      r: "17.5",
-      fill: "#ffd60a",
-      stroke: INK,
-      "stroke-width": "3",
-    }),
-    // Soft lavender forehead shade
-    inkPath("M11 15 A17 17 0 0 1 37 15 L35 17.5 Q24 14 13 17.5 Z", "#c4b5fd", "2.2"),
-    // High nervous brows
-    inkStroke("M13.5 18.5 Q17 15.5 20.5 17.5", "2.5"),
-    inkStroke("M27.5 17.5 Q31 15.5 34.5 18.5", "2.5"),
-    // Wide oval eyes
-    shape("ellipse", { cx: "17.5", cy: "23", rx: "2.4", ry: "3", fill: INK }),
-    shape("ellipse", { cx: "30.5", cy: "23", rx: "2.4", ry: "3", fill: INK }),
-    shape("circle", { cx: "16.8", cy: "21.8", r: "0.9", fill: "#ffffff" }),
-    shape("circle", { cx: "29.8", cy: "21.8", r: "0.9", fill: "#ffffff" }),
-    // Squiggly oops mouth
-    inkStroke("M15.5 32.5 Q19.5 29.5 24 32.5 Q28.5 35.5 32.5 32", "2.8"),
-    // Big comic sweat drop
-    inkPath(
-      "M37 8.5 C40.5 14, 42.5 18, 40.2 21.2 C38.2 23.8, 34 22.8, 33.8 19.6 C33.5 16.5, 35.5 12.5, 37 8.5 Z",
-      "#38bdf8",
-      "2.5",
+    // Borderless yellow round face + flat bottom shadow
+    shape("circle", { cx: "24", cy: "25", r: "18.5", fill: TAXI }),
+    flatPath("M37 11.8 A18.5 18.5 0 0 1 11 38 A19 19 0 0 0 37 11.8 Z", TAXI_SHADE),
+    // Worried raised brows
+    roundStroke("M12.8 17.2 Q16.5 13.8 20.5 15.8", FEATURE, "2.8"),
+    roundStroke("M27.5 15.8 Q31.5 13.8 35.2 17.2", FEATURE, "2.8"),
+    // Oversized playful white sclera eyes + big pupils (reference-inspired)
+    shape("circle", { cx: "17.4", cy: "23.2", r: "5", fill: WHITE }),
+    shape("circle", { cx: "30.6", cy: "23.2", r: "5", fill: WHITE }),
+    shape("circle", { cx: "18.4", cy: "23.6", r: "2.5", fill: FEATURE }),
+    shape("circle", { cx: "31.6", cy: "23.6", r: "2.5", fill: FEATURE }),
+    // Cute crooked oops mouth
+    roundStroke("M15.5 33.5 Q19.5 30.4 24 33.2 Q28.5 36 32.5 32.5", FEATURE, "3"),
+    // Plump borderless cyan sweat drop with deep-cyan tip
+    flatPath(
+      "M37.5 7 C41.4 12.8, 43.4 17.2, 41 20.8 C38.8 23.8, 34 22.8, 33.8 19.2 C33.5 15.8, 35.8 11.4, 37.5 7 Z",
+      CYAN,
+    ),
+    flatPath(
+      "M41.2 17.2 C41 20.8, 37.8 22.6, 35 21.4 C37.2 23.2, 40.4 22.2, 41.2 17.2 Z",
+      CYAN_DEEP,
     ),
   ],
   angry: [
-    // Fiery red comic face
-    shape("circle", {
-      cx: "24",
-      cy: "25",
-      r: "17.5",
-      fill: "#f87171",
-      stroke: INK,
-      "stroke-width": "3",
-    }),
-    // Crimson cel shade at top
-    inkPath("M10.5 15 A17.2 17.2 0 0 1 37.5 15 L35 18.5 Q24 15.5 13 18.5 Z", "#dc2626", "2.2"),
-    // Sharp V-brows
-    inkStroke("M12.5 17 L21 21.5", "3.2"),
-    inkStroke("M35.5 17 L27 21.5", "3.2"),
-    // Fierce eyes
-    shape("circle", { cx: "17.5", cy: "24", r: "2.4", fill: INK }),
-    shape("circle", { cx: "30.5", cy: "24", r: "2.4", fill: INK }),
-    // Gritted arcade mouth
-    inkPath("M15 30.5 L33 30.5 L31.5 36.2 L16.5 36.2 Z", "#ffffff", "2.5"),
-    inkStroke("M20 30.5 L20 36.2 M24 30.5 L24 36.2 M28 30.5 L28 36.2", "2"),
-    // Comic steam puffs on both cheeks
-    inkPath(
-      "M5 32 C3 29.5, 5.5 26, 8.5 27.5 C9.5 25.2, 13.2 26.2, 12.8 29.2 C15 30.2, 14 34, 11 33.8 C9 35.2, 6 34.2, 5 32 Z",
-      "#ffffff",
-      "2.2",
+    // Borderless coral-red round face + deep red shadow crescent
+    shape("circle", { cx: "24", cy: "25", r: "18.5", fill: STOP }),
+    flatPath("M37 11.8 A18.5 18.5 0 0 1 11 38 A19 19 0 0 0 37 11.8 Z", STOP_SHADE),
+    // Fierce white sclera eyes + pupils clipped visually by thick V-brows
+    shape("circle", { cx: "17.4", cy: "23", r: "4.6", fill: WHITE }),
+    shape("circle", { cx: "30.6", cy: "23", r: "4.6", fill: WHITE }),
+    shape("circle", { cx: "18.2", cy: "23.4", r: "2.3", fill: FEATURE }),
+    shape("circle", { cx: "29.8", cy: "23.4", r: "2.3", fill: FEATURE }),
+    roundStroke("M12 16 L21.2 21.2", FEATURE, "3.4"),
+    roundStroke("M36 16 L26.8 21.2", FEATURE, "3.4"),
+    // Gritted arcade mouth cavity + rounded white teeth bar
+    shape("rect", { x: "14.2", y: "30", width: "19.6", height: "7.2", rx: "3.6", fill: FEATURE }),
+    shape("rect", { x: "16", y: "31.5", width: "16", height: "4.2", rx: "2.1", fill: WHITE }),
+    roundStroke("M20.5 31.5 L20.5 35.7 M24 31.5 L24 35.7 M27.5 31.5 L27.5 35.7", FEATURE, "1.8"),
+    // Flat soft-lavender steam puffs on cheeks (contrasts on both white bubble and dark wheel)
+    flatPath(
+      "M5 32.5 C2.8 30, 5.2 26.2, 8.5 27.6 C9.6 25, 13.6 26.2, 13.2 29.4 C15.4 30.6, 14.2 34.8, 11.2 34.4 C9 35.8, 6 34.8, 5 32.5 Z",
+      STEAM_GREY,
     ),
-    inkPath(
-      "M43 32 C45 29.5, 42.5 26, 39.5 27.5 C38.5 25.2, 34.8 26.2, 35.2 29.2 C33 30.2, 34 34, 37 33.8 C39 35.2, 42 34.2, 43 32 Z",
-      "#ffffff",
-      "2.2",
+    flatPath(
+      "M43 32.5 C45.2 30, 42.8 26.2, 39.5 27.6 C38.4 25, 34.4 26.2, 34.8 29.4 C32.6 30.6, 33.8 34.8, 36.8 34.4 C39 35.8, 42 34.8, 43 32.5 Z",
+      STEAM_GREY,
     ),
   ],
   crown: [
-    // Bold chunky 3-peak royal cab crown
-    inkPath("M7 18 L15 26 L24 12 L33 26 L41 18 L37.5 36 L10.5 36 Z", "#facc15"),
-    // Amber cel-shaded right half
-    inkPath("M24 12 L33 26 L41 18 L37.5 36 L24 36 Z", "#eab308", "2.4"),
-    // Re-ink outer outline cleanly
-    inkStroke("M7 18 L15 26 L24 12 L33 26 L41 18 L37.5 36 L10.5 36 Z", "3"),
-    // Peak bobbles
-    shape("circle", {
-      cx: "7",
-      cy: "16.5",
-      r: "3",
-      fill: "#fde047",
-      stroke: INK,
-      "stroke-width": "2.6",
-    }),
-    shape("circle", {
-      cx: "24",
-      cy: "11",
-      r: "3.4",
-      fill: "#fde047",
-      stroke: INK,
-      "stroke-width": "2.6",
-    }),
-    shape("circle", {
-      cx: "41",
-      cy: "16.5",
-      r: "3",
-      fill: "#fde047",
-      stroke: INK,
-      "stroke-width": "2.6",
-    }),
-    // Crown band + taxi checker accent
-    inkPath("M10.5 33.5 L37.5 33.5 L36.5 38.5 L11.5 38.5 Z", "#ca8a04", "2.6"),
-    // Trio of arcade gems
-    shape("circle", {
-      cx: "24",
-      cy: "27.5",
-      r: "3.2",
-      fill: "#ef4444",
-      stroke: INK,
-      "stroke-width": "2.2",
-    }),
-    shape("circle", {
-      cx: "16",
-      cy: "29",
-      r: "2.3",
-      fill: "#38bdf8",
-      stroke: INK,
-      "stroke-width": "2",
-    }),
-    shape("circle", {
-      cx: "32",
-      cy: "29",
-      r: "2.3",
-      fill: "#4ade80",
-      stroke: INK,
-      "stroke-width": "2",
-    }),
+    // Borderless 3-peak golden cab crown + flat right facet
+    flatPath("M6.5 17.5 L15 26 L24 11 L33 26 L41.5 17.5 L38 35.5 L10 35.5 Z", TAXI),
+    flatPath("M24 11 L33 26 L41.5 17.5 L38 35.5 L24 35.5 Z", TAXI_SHADE),
+    // Peak circles
+    shape("circle", { cx: "6.5", cy: "16", r: "3.2", fill: TAXI_LIGHT }),
+    shape("circle", { cx: "24", cy: "9.8", r: "3.6", fill: TAXI_LIGHT }),
+    shape("circle", { cx: "41.5", cy: "16", r: "3.2", fill: TAXI_LIGHT }),
+    // Purple base band with Taxiworld yellow checker squares
+    flatPath("M10 33 L38 33 L37 39.5 L11 39.5 Z", PURPLE),
+    shape("rect", { x: "14.2", y: "34.7", width: "3.2", height: "3.2", fill: TAXI }),
+    shape("rect", { x: "22.4", y: "34.7", width: "3.2", height: "3.2", fill: TAXI }),
+    shape("rect", { x: "30.6", y: "34.7", width: "3.2", height: "3.2", fill: TAXI }),
+    // Three flat arcade gems
+    shape("circle", { cx: "24", cy: "26.8", r: "3.3", fill: STOP }),
+    shape("circle", { cx: "15.5", cy: "28.4", r: "2.4", fill: CYAN }),
+    shape("circle", { cx: "32.5", cy: "28.4", r: "2.4", fill: GO }),
   ],
   tea: [
-    // Rising comic steam ribbons
-    inkStroke("M18 14 C16.5 11, 20.5 9.5, 19 6.5", "2.6", "#34d399"),
-    inkStroke("M26 13 C24.5 10, 28.5 8.5, 27 5.5", "2.6", "#34d399"),
+    // Chunky curved cyan steam ribbons
+    roundStroke("M17.5 14 C16 10.8, 20.2 9.2, 18.6 6", CYAN, "3"),
+    roundStroke("M26 13 C24.5 9.8, 28.7 8.2, 27.1 5", CYAN, "3"),
     // Saucer
-    shape("ellipse", {
-      cx: "22",
-      cy: "39",
-      rx: "15.5",
-      ry: "3.8",
-      fill: "#a7f3d0",
-      stroke: INK,
-      "stroke-width": "2.8",
-    }),
-    // Mug handle
-    inkStroke("M32 22 C39.5 22, 39.5 32.5, 31.5 32.5", "5.5", INK),
-    inkStroke("M32 22 C38.5 22, 38.5 32.5, 31.5 32.5", "2.6", "#34d399"),
-    // Teacup body
-    inkPath(
-      "M10 19 L34 19 L32.2 31.5 C31.4 36.2, 27.5 38.5, 22 38.5 C16.5 38.5, 12.6 36.2, 11.8 31.5 Z",
-      "#34d399",
+    shape("ellipse", { cx: "22", cy: "39.5", rx: "16", ry: "4", fill: TEAL_SHADE }),
+    // Rounded mug handle
+    roundStroke("M32 22 C39.8 22, 39.8 32.8, 31.5 32.8", TEAL_SHADE, "4.5"),
+    // Teacup body + right cel shade
+    flatPath(
+      "M9.8 18.8 L34.2 18.8 L32.2 31.8 C31.4 36.6, 27.5 38.8, 22 38.8 C16.5 38.8, 12.6 36.6, 11.8 31.8 Z",
+      TEAL,
     ),
-    // Checker stripe on the mug (Taxiworld signature!)
-    shape("rect", { x: "14.5", y: "26.5", width: "3.8", height: "3.8", fill: INK }),
-    shape("rect", { x: "18.3", y: "26.5", width: "3.8", height: "3.8", fill: "#ffd60a" }),
-    shape("rect", { x: "22.1", y: "26.5", width: "3.8", height: "3.8", fill: INK }),
-    shape("rect", { x: "25.9", y: "26.5", width: "3.8", height: "3.8", fill: "#ffd60a" }),
-    // Tea rim + warm brew
-    shape("ellipse", {
-      cx: "22",
-      cy: "19",
-      rx: "12",
-      ry: "3.4",
-      fill: "#d97706",
-      stroke: INK,
-      "stroke-width": "2.8",
-    }),
-    inkStroke("M16.5 18.8 Q22 17.5 27.5 18.8", "2", "#fde68a"),
+    flatPath(
+      "M22.5 18.8 L34.2 18.8 L32.2 31.8 C31.4 36.6, 27.5 38.8, 22 38.8 L22.5 38.8 Z",
+      TEAL_SHADE,
+    ),
+    // Taxiworld checker stripe across mug
+    shape("rect", { x: "14.4", y: "26.6", width: "3.8", height: "3.8", fill: FEATURE }),
+    shape("rect", { x: "18.2", y: "26.6", width: "3.8", height: "3.8", fill: TAXI }),
+    shape("rect", { x: "22", y: "26.6", width: "3.8", height: "3.8", fill: FEATURE }),
+    shape("rect", { x: "25.8", y: "26.6", width: "3.8", height: "3.8", fill: TAXI }),
+    // Tea rim + warm brew surface
+    shape("ellipse", { cx: "22", cy: "18.8", rx: "12.2", ry: "3.6", fill: TEA_DEEP }),
+    shape("ellipse", { cx: "22", cy: "19.2", rx: "9.8", ry: "2.3", fill: TEA_WARM }),
   ],
 };
 

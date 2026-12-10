@@ -857,7 +857,7 @@ h3 {
 
 .speech-bubble-glyph {
   display: block;
-  filter: drop-shadow(0 2px 0 rgba(27, 27, 31, 0.2));
+  filter: drop-shadow(0 2px 0 rgba(18, 11, 51, 0.14));
   height: 50px;
   width: 50px;
 }
@@ -920,8 +920,11 @@ h3 {
 
 .quick-chat-slot.is-active,
 .quick-chat-slot:hover {
-  background: var(--slot-accent, var(--taxi));
-  border-color: #ffffff;
+  background: #2f1f73;
+  border-color: var(--slot-accent, var(--taxi));
+  box-shadow:
+    0 0 0 3px var(--slot-accent, var(--taxi)),
+    0 4px 0 rgba(10, 6, 30, 0.5);
   transform: translate(calc(-50% + var(--slot-x, 0px)), calc(-50% + var(--slot-y, 0px))) scale(1.16);
 }
 
@@ -3419,13 +3422,19 @@ dialog:not([open]) {
   display: none;
 }
 
+.hud.is-podium > :not(.hud-modal) {
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+}
+
 .hud-modal.is-podium {
   align-items: flex-end;
   background: linear-gradient(
     to bottom,
-    rgba(10, 6, 30, 0.04) 0%,
-    rgba(10, 6, 30, 0.16) 46%,
-    rgba(10, 6, 30, 0.84) 100%
+    rgba(10, 6, 30, 0) 0%,
+    rgba(10, 6, 30, 0.04) 55%,
+    rgba(10, 6, 30, 0.82) 100%
   );
   padding: 12px 16px 18px;
 }
