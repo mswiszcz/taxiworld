@@ -65,6 +65,10 @@ export class Roster {
     return this.entries.size;
   }
 
+  all(): RosterEntry[] {
+    return [...this.entries.values()];
+  }
+
   private add(entry: RosterEntry): void {
     this.entries.set(entry.net, entry);
     const build = cabBuildSchema.safeParse(entry.build);

@@ -426,4 +426,66 @@ describe("PodiumStage", () => {
 
     podium.dispose();
   });
+
+  it("mounts non-top-3 players as spectators plus clapping street crowd seated on local ground", () => {
+    const anchor = resolvePodiumAnchor(
+      {
+        origin: { lat: 51.50599, lon: -0.12599 },
+        landmarks: [{ id: "big-ben", name: "Big Ben", position: [100.2, -560.5] }],
+        spawnPoints: [[0, 0]],
+      },
+      () => 2.3,
+    );
+
+    const spectators = [
+      { net: 4, name: "Dan", persona: encodePersona(defaultPersona("male")) },
+      { net: 5, name: "Eva", persona: encodePersona(defaultPersona("female")) },
+      { net: 6, name: "Fox", persona: encodePersona(defaultPersona("male")), bot: true },
+      { net: 7, name: "Gus", persona: encodePersona(defaultPersona("male")), bot: true },
+      { net: 8, name: "Hana", persona: encodePersona(defaultPersona("female")), bot: true },
+      { net: 9, name: "Ian", persona: encodePersona(defaultPersona("male")), bot: true },
+      { net: 10, name: "Jax", persona: encodePersona(defaultPersona("male")), bot: true },
+    ];
+
+    const podium = new PodiumStage(
+      [
+        entry(1, "Ace", "roadster", 240),
+        entry(2, "Bea", "limo", 180),
+        entry(3, "Cal", "hatch", 120),
+      ],
+      anchor,
+      undefined,
+      false,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        spectators,
+        groundAt: (x) => (x < -30 ? 2.55 : 4.0),
+      },
+    );
+
+    expect(podium.spectators).toHaveLength(6);
+    expect(podium.crowdCount).toBe(38);
+    expect(podium.spectators.length + podium.crowdCount).toBe(44);
+    for (const spectator of podium.spectators) {
+      expect(spectator.root.position.y).toBeGreaterThanOrEqual(-0.5);
+      expect(spectator.root.position.y).toBeLessThanOrEqual(0.6);
+    }
+
+    const camera = new PerspectiveCamera(65, 16 / 9, 1, 600);
+    podium.update(0.25, camera, 1280, 720);
+    podium.update(1.4, camera, 1280, 720);
+
+    const lights: Light[] = [];
+    podium.root.traverse((obj) => {
+      if (obj instanceof Light) lights.push(obj);
+    });
+    expect(lights).toEqual([]);
+
+    podium.dispose();
+    expect(podium.spectators).toEqual([]);
+    expect(podium.crowdCount).toBe(0);
+  });
 });

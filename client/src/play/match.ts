@@ -144,7 +144,12 @@ import { ChaosOrbBeacon, DestinationBeacon, GuideArrow, PickupRing } from "../re
 import { cabSize } from "../render/models/car.ts";
 import { PASSENGER_HEX } from "../render/models/people.ts";
 import { resolvePodiumAnchor } from "../game/podiumLayout.ts";
-import { PodiumStage, preloadPodiumSet, type PodiumCameraFlight } from "../render/podiumStage.ts";
+import {
+  PodiumStage,
+  preloadPodiumSet,
+  type PodiumCameraFlight,
+  type PodiumSpectator,
+} from "../render/podiumStage.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
 import { Stage } from "../render/stage.ts";
 import { BoostTint } from "../ui/boostTint.ts";
@@ -1671,6 +1676,38 @@ export class Match {
     if (!this.scene || !this.city) return;
     this.disposePodium();
     const anchor = resolvePodiumAnchor(this.city, this.drawnHeight);
+    const winnerNets = new Set(entries.slice(0, 3).map((entry) => entry.net));
+    const spectators: PodiumSpectator[] = [];
+    if (!winnerNets.has(this.selfNet) && (this.selfNet > 0 || this.roster.get(this.selfNet))) {
+      spectators.push({
+        net: this.selfNet,
+        name: this.roster.name(this.selfNet),
+        persona: this.roster.get(this.selfNet)?.persona ?? this.loadout.persona,
+        bot: false,
+      });
+    }
+    const others = this.roster.all();
+    for (const entry of others) {
+      if (entry.net !== this.selfNet && !winnerNets.has(entry.net) && !entry.bot) {
+        spectators.push({
+          net: entry.net,
+          name: entry.name,
+          persona: entry.persona,
+          bot: false,
+        });
+      }
+    }
+    for (const entry of others) {
+      if (entry.net !== this.selfNet && !winnerNets.has(entry.net) && entry.bot) {
+        spectators.push({
+          net: entry.net,
+          name: entry.name,
+          persona: entry.persona,
+          bot: true,
+        });
+      }
+    }
+
     this.podium = new PodiumStage(
       entries,
       anchor,
@@ -1691,6 +1728,8 @@ export class Match {
         onFirework: () => this.audio.sound.thud(0.22),
       },
       flight,
+      undefined,
+      { spectators, groundAt: this.drawnHeight },
     );
     this.scene.stage.scene.add(this.podium.root);
     this.savedCameraNear = this.scene.stage.camera.near;

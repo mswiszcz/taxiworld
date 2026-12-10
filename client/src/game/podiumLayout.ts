@@ -118,6 +118,123 @@ export const PODIUM_SLOTS: readonly [PodiumSlot, PodiumSlot, PodiumSlot] = [
   },
 ];
 
+export interface PodiumSpectatorSlot {
+  x: number;
+  z: number;
+  yaw: number;
+  clip: "cheer_b" | "cheer_a";
+  idleTime: number;
+}
+
+export interface PodiumCrowdSlot {
+  x: number;
+  z: number;
+  yaw: number;
+  variant: number;
+  look: number;
+  clip: "cheer_b" | "cheer_a";
+  phase: number;
+  rate: number;
+}
+
+/** Both PersonaFigure and Figures face +X at yaw = 0, so facing (targetX, targetZ) is atan2(-dz, dx). */
+export function podiumFacingYaw(x: number, z: number, targetX = 0, targetZ = 0.9): number {
+  return Math.atan2(-(targetZ - z), targetX - x);
+}
+
+const VIP_COORDS: readonly { x: number; z: number; clip: "cheer_b" | "cheer_a" }[] = [
+  { x: -4.55, z: 2.85, clip: "cheer_b" },
+  { x: 4.55, z: 2.85, clip: "cheer_b" },
+  { x: -4.65, z: 4.15, clip: "cheer_b" },
+  { x: 4.65, z: 4.15, clip: "cheer_a" },
+  { x: -4.5, z: 5.45, clip: "cheer_b" },
+  { x: 4.5, z: 5.45, clip: "cheer_b" },
+];
+
+/** Front-row spots flanking the velvet stanchions for non-top-3 match players. */
+export const PODIUM_SPECTATOR_SLOTS: readonly PodiumSpectatorSlot[] = VIP_COORDS.map(
+  ({ x, z, clip }, index) => ({
+    x,
+    z,
+    yaw: podiumFacingYaw(x, z),
+    clip,
+    idleTime: index * 0.35,
+  }),
+);
+
+function crowdUnit(seed: number): number {
+  const raw = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+  return raw - Math.floor(raw);
+}
+
+const STREET_CROWD_TEMPLATE: readonly { x: number; z: number; jitter: number }[] = [
+  { x: 5.25, z: 1.35, jitter: 0.08 },
+  { x: 5.45, z: 2.4, jitter: 0.08 },
+  { x: 4.85, z: 6.55, jitter: 0.08 },
+  { x: 5.25, z: 7.65, jitter: 0.08 },
+  { x: 6.45, z: 1.75, jitter: 0.12 },
+  { x: 6.45, z: 2.95, jitter: 0.12 },
+  { x: 6.45, z: 4.15, jitter: 0.12 },
+  { x: 6.45, z: 5.35, jitter: 0.12 },
+  { x: 6.45, z: 6.6, jitter: 0.12 },
+  { x: 6.45, z: 7.9, jitter: 0.12 },
+  { x: 7.75, z: 2.05, jitter: 0.14 },
+  { x: 7.75, z: 3.4, jitter: 0.14 },
+  { x: 7.75, z: 4.75, jitter: 0.14 },
+  { x: 7.75, z: 6.15, jitter: 0.14 },
+  { x: 7.75, z: 7.55, jitter: 0.14 },
+  { x: 9.25, z: 1.85, jitter: 0.14 },
+  { x: 9.25, z: 3.45, jitter: 0.14 },
+  { x: 9.25, z: 5.05, jitter: 0.14 },
+  { x: 9.25, z: 6.65, jitter: 0.14 },
+];
+
+/** Deterministic clapping/cheering street crowd flanking both wings of the Westminster podium. */
+export function podiumCrowdSlots(occupiedSpectators = 0): PodiumCrowdSlot[] {
+  const taken = Math.max(
+    0,
+    Math.min(PODIUM_SPECTATOR_SLOTS.length, Math.floor(occupiedSpectators)),
+  );
+  const slots: PodiumCrowdSlot[] = [];
+
+  for (let i = taken; i < PODIUM_SPECTATOR_SLOTS.length; i++) {
+    const vip = PODIUM_SPECTATOR_SLOTS[i]!;
+    slots.push({
+      x: vip.x,
+      z: vip.z,
+      yaw: vip.yaw + (crowdUnit(i * 19 + 5) - 0.5) * 0.24,
+      variant: Math.floor(crowdUnit(i * 17 + 3) * 65536),
+      look: Math.floor(crowdUnit(i * 29 + 7) * 1024),
+      clip: vip.clip,
+      phase: crowdUnit(i * 43 + 11),
+      rate: 0.88 + crowdUnit(i * 53 + 13) * 0.24,
+    });
+  }
+
+  let seed = 100;
+  for (const side of [-1, 1] as const) {
+    for (const point of STREET_CROWD_TEMPLATE) {
+      const idx = seed++;
+      const jx = (crowdUnit(idx * 11 + 1) - 0.5) * 2 * point.jitter;
+      const jz = (crowdUnit(idx * 11 + 2) - 0.5) * 2 * point.jitter;
+      const x = side * point.x + jx;
+      const z = point.z + jz;
+      slots.push({
+        x,
+        z,
+        yaw: podiumFacingYaw(x, z) + (crowdUnit(idx * 19 + 5) - 0.5) * 0.36,
+        variant: Math.floor(crowdUnit(idx * 17 + 3) * 65536),
+        look: Math.floor(crowdUnit(idx * 29 + 7) * 1024),
+        clip: idx % 4 === 0 ? "cheer_a" : "cheer_b",
+        phase: crowdUnit(idx * 43 + 11),
+        rate: 0.88 + crowdUnit(idx * 53 + 13) * 0.24,
+      });
+    }
+  }
+
+  return slots;
+}
+
 const VISUAL_RANK_ORDER: readonly (1 | 2 | 3)[] = [2, 1, 3];
 
 /** Maps rank-sorted top-3 entries ([1st, 2nd, 3rd]) into visual left-to-right order (#2, #1, #3). */

@@ -20,16 +20,21 @@ import { cabLook, type HornVariant } from "../game/cabLook.ts";
 import { parsedPersona } from "../game/parsedPersona.ts";
 import {
   PODIUM_SLOTS,
+  PODIUM_SPECTATOR_SLOTS,
   podiumCameraShot,
   podiumCarDriftPose,
+  podiumCrowdSlots,
   podiumFlightCamera,
   podiumFlightDuration,
   type PodiumAnchor,
   type PodiumCameraFlightStart,
   type PodiumSlot,
+  type PodiumSpectatorSlot,
 } from "../game/podiumLayout.ts";
 import { loadModel } from "./assets.ts";
 import { toScene } from "./coords.ts";
+import { idleMotion, type ClipName } from "./crowdMotion.ts";
+import { Figures, type Figure } from "./figures.ts";
 import { LEVEL_GROUND } from "./groundTilt.ts";
 import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
 import { buildCar, type CarRig } from "./models/car.ts";
@@ -106,6 +111,31 @@ interface SearchlightBeam {
   baseTiltX: number;
   baseTiltZ: number;
   phase: number;
+}
+
+export interface PodiumSpectator {
+  net: number;
+  name: string;
+  persona: string;
+  bot?: boolean;
+}
+
+export interface PodiumAudienceOptions {
+  spectators?: readonly PodiumSpectator[];
+  groundAt?: (x: number, y: number) => number;
+}
+
+export interface MountedSpectator {
+  slot: PodiumSpectatorSlot;
+  root: Group;
+  figure: PersonaFigure | undefined;
+}
+
+interface CrowdMemberState {
+  figure: Figure;
+  clip: "cheer_b" | "cheer_a";
+  phase: number;
+  rate: number;
 }
 
 export interface MountedWinner {
@@ -241,6 +271,7 @@ export class PodiumStage {
   readonly root = new Group();
   readonly worldOrigin = new Vector3();
   readonly winners: MountedWinner[] = [];
+  readonly spectators: MountedSpectator[] = [];
   readonly crown: Group | undefined;
   readonly sparks = new SparkStreaks(SPARK_CAPACITY);
   readonly rings: ShockRings;
@@ -251,6 +282,10 @@ export class PodiumStage {
   private readonly halos: LampHalos | undefined;
   private readonly confettiMesh: InstancedMesh;
   private readonly confetti: ConfettiPiece[] = [];
+  private readonly crowdRoot = new Group();
+  private readonly crowdFigures: Figures;
+  private readonly crowdMembers: CrowdMemberState[] = [];
+  private readonly crowdMotion = idleMotion();
   private readonly searchlights: SearchlightBeam[] = [];
   private readonly ledStrips: MeshBasicMaterial[] = [];
   private readonly podiumMaterials = new Map<string, MeshStandardMaterial>();
@@ -258,6 +293,8 @@ export class PodiumStage {
   private readonly localCam = new Vector3();
   private readonly worldCam = new Vector3();
   private readonly worldTarget = new Vector3();
+  private readonly podiumFocus = new Vector3();
+  private readonly worldSample = new Vector3();
   private readonly flightDuration: number;
   private readonly winnerEntries: readonly PodiumEntry[];
   private crownHalo: Object3D | undefined;
@@ -285,11 +322,13 @@ export class PodiumStage {
     private readonly audio?: PodiumAudioCallbacks,
     private readonly flight?: PodiumCameraFlight,
     podiumSet?: Object3D,
+    audience?: PodiumAudienceOptions,
   ) {
     this.root.name = "westminster-podium";
     toScene(anchor.x, anchor.y, anchor.z, this.worldOrigin);
     this.root.position.copy(this.worldOrigin);
     this.root.rotation.y = anchor.rotationY;
+    this.root.updateMatrixWorld(true);
 
     this.arrived = !flight;
     if (flight) {
@@ -394,6 +433,12 @@ export class PodiumStage {
       });
     }
 
+    this.crowdRoot.name = "podium-crowd";
+    this.root.add(this.crowdRoot);
+    this.crowdFigures = new Figures(this.crowdRoot, true);
+    this.mountAudience(audience);
+    this.syncCrowd(0);
+
     const confettiGeo = new PlaneGeometry(0.16, 0.28);
     const confettiMat = new MeshBasicMaterial({ color: "#ffffff", side: DoubleSide });
     this.owned.push(confettiGeo, confettiMat);
@@ -428,6 +473,84 @@ export class PodiumStage {
 
   get driftSlip(): number {
     return this.activeDriftSlip;
+  }
+
+  get crowdCount(): number {
+    return this.crowdMembers.length;
+  }
+
+  private localGroundY(
+    localX: number,
+    localZ: number,
+    groundAt?: (x: number, y: number) => number,
+  ): number {
+    if (!groundAt) return 0;
+    this.worldSample.set(localX, 0, localZ);
+    this.root.localToWorld(this.worldSample);
+    const delta = groundAt(this.worldSample.x, -this.worldSample.z) - this.worldOrigin.y;
+    return Math.max(-0.5, Math.min(0.6, delta));
+  }
+
+  private mountAudience(audience?: PodiumAudienceOptions): void {
+    const groundAt = audience?.groundAt;
+    const extraPlayers = audience?.spectators?.slice(0, PODIUM_SPECTATOR_SLOTS.length) ?? [];
+    extraPlayers.forEach((player, index) => {
+      const slot = PODIUM_SPECTATOR_SLOTS[index]!;
+      const spectatorRoot = new Group();
+      spectatorRoot.name = `podium-spectator-${player.net}`;
+      const y = this.localGroundY(slot.x, slot.z, groundAt);
+      spectatorRoot.position.set(slot.x, y, slot.z);
+      spectatorRoot.rotation.y = slot.yaw;
+      this.root.add(spectatorRoot);
+
+      const figure = this.kit
+        ? new PersonaFigure(
+            parsedPersona(player.persona),
+            {
+              pose: "idle",
+              detail: "full",
+              idle: slot.clip as ClipName,
+              idleTime: slot.idleTime,
+            },
+            this.kit,
+          )
+        : undefined;
+      if (figure) {
+        spectatorRoot.add(figure.root);
+        if (this.reducedMotion) figure.celebrate();
+      }
+      this.spectators.push({ slot, root: spectatorRoot, figure });
+    });
+
+    for (const slot of podiumCrowdSlots(this.spectators.length)) {
+      const groundY = this.localGroundY(slot.x, slot.z, groundAt);
+      this.crowdMembers.push({
+        figure: {
+          variant: slot.variant,
+          look: slot.look,
+          x: slot.x,
+          y: -slot.z,
+          z: groundY,
+          yaw: slot.yaw,
+        },
+        clip: slot.clip,
+        phase: slot.phase,
+        rate: slot.rate,
+      });
+    }
+  }
+
+  private syncCrowd(time: number): void {
+    this.crowdFigures.begin();
+    const clips = this.crowdFigures.table.clips;
+    for (const member of this.crowdMembers) {
+      const seconds = Math.max(0.01, clips[member.clip].seconds);
+      this.crowdMotion.clip = member.clip;
+      this.crowdMotion.phase = member.phase + (time * member.rate) / seconds;
+      this.crowdMotion.share = 0;
+      this.crowdFigures.push(member.figure, this.crowdMotion, 0, "near");
+    }
+    this.crowdFigures.end();
   }
 
   private preparePodiumNode(
@@ -913,6 +1036,9 @@ export class PodiumStage {
         if (index === 0 && !this.reducedMotion) {
           this.coldSparkUntil = this.elapsed + COLD_SPARK_SECONDS;
         }
+        if (index === 0) {
+          for (const spectator of this.spectators) spectator.figure?.celebrate();
+        }
         if (!this.reducedMotion) {
           this.cameraKick = Math.max(this.cameraKick, index === 0 ? 0.14 : 0.09);
           this.fovPunch = Math.max(this.fovPunch, index === 0 ? 2.4 : 1.4);
@@ -1010,6 +1136,18 @@ export class PodiumStage {
       winner.figure.update(dt);
     }
 
+    if (this.spectators.length > 0) {
+      this.podiumFocus.set(0, 2.2, 0.9);
+      this.root.localToWorld(this.podiumFocus);
+      for (const spectator of this.spectators) {
+        if (!spectator.figure) continue;
+        spectator.figure.look(this.podiumFocus, 0.65);
+        spectator.figure.update(dt);
+      }
+    }
+
+    if (!this.reducedMotion) this.syncCrowd(this.elapsed);
+
     this.updateSpectacleEffects();
     this.sparks.update(dt);
     this.rings.update(dt);
@@ -1043,6 +1181,12 @@ export class PodiumStage {
       }
     }
     this.winners.length = 0;
+    for (const spectator of this.spectators) {
+      spectator.figure?.dispose();
+    }
+    this.spectators.length = 0;
+    this.crowdFigures.dispose();
+    this.crowdMembers.length = 0;
     this.searchlights.length = 0;
     this.ledStrips.length = 0;
     this.podiumMaterials.clear();
