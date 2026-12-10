@@ -20,7 +20,6 @@ import {
   AD_CREATIVE_ID,
   AD_FACES,
   AD_FRAMES,
-  adCreativeUrl,
   parodyCreativeFor,
   type AdAssignment,
   type AdFace,
@@ -30,7 +29,7 @@ import {
 } from "@taxiworld/shared";
 import { drawnCreative } from "../game/drawnCreative.ts";
 import type { Billboards } from "../platform/platform.ts";
-import { serverUrl } from "../net/serverUrl.ts";
+import { adAssetUrl } from "../net/serverUrl.ts";
 import { AdAtlas, applyAtlasUv, type UvRect } from "./adAtlas.ts";
 import { WALL_AD_OFFSET, type WallAdMount } from "./buildings/wallAds.ts";
 
@@ -605,7 +604,7 @@ export class AdView {
     const cacheKey = `${atlasKey}:${creativeId}`;
     let pending = this.textures.get(cacheKey);
     if (!pending) {
-      pending = this.load(serverUrl(adCreativeUrl(creativeId))).then(
+      pending = this.load(adAssetUrl(creativeId)).then(
         (texture) => {
           if (this.disposed) {
             texture.dispose();

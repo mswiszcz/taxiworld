@@ -52,6 +52,12 @@ export class Lobby {
     return [...this.worlds.values()].filter((world) => world.cityId === cityId);
   }
 
+  stats(): { worlds: number; humans: number } {
+    let humans = 0;
+    for (const world of this.worlds.values()) humans += world.humans;
+    return { worlds: this.worlds.size, humans };
+  }
+
   private openWorld(cityId: CityId, day: string): WorldHandle {
     const world = this.host.open(`${cityId}-${this.nextWorldId++}`, cityId, {
       ...this.worldOptions,

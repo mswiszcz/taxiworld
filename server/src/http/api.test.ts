@@ -781,3 +781,49 @@ describe("with a client build", () => {
     await withClient.app.close();
   });
 });
+
+describe("GET /metrics", () => {
+  it("is disabled when metricsToken is not set", async () => {
+    const response = await app.inject("/metrics");
+    expect(response.statusCode).toBe(404);
+  });
+
+  it("requires the matching Bearer token and returns server metrics when authorized", async () => {
+    const metered = await buildTestApp(database, {
+      storageMode: "lean",
+      redis: null,
+      metricsToken: "secret-metrics-token",
+      maxCcu: 500,
+    });
+    expect((await metered.app.inject("/metrics")).statusCode).toBe(401);
+    expect(
+      (
+        await metered.app.inject({
+          url: "/metrics",
+          headers: { authorization: "Bearer wrong-token" },
+        })
+      ).statusCode,
+    ).toBe(401);
+
+    const ok = await metered.app.inject({
+      url: "/metrics",
+      headers: { authorization: "Bearer secret-metrics-token" },
+    });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json()).toMatchObject({
+      storageMode: "lean",
+      ccu: 0,
+      maxCcu: 500,
+      lobby: { worlds: 0, humans: 0 },
+      ws: {
+        connected: 0,
+        activePlayers: 0,
+        maxCcu: 500,
+        slowConsumerCloses: 0,
+        overloadRejects: 0,
+      },
+      batchedMetrics: { shiftQueue: 0, clientQueue: 0, flushErrors: 0 },
+    });
+    await metered.app.close();
+  });
+});

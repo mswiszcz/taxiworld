@@ -1,6 +1,6 @@
-import { PARODY_CREATIVES, adCreativeUrl } from "@taxiworld/shared";
+import { PARODY_CREATIVES } from "@taxiworld/shared";
 import { CanvasTexture, DataTexture, SRGBColorSpace, type Texture } from "three";
-import { serverUrl } from "../../net/serverUrl.ts";
+import { adAssetUrl } from "../../net/serverUrl.ts";
 
 export const FLYER_ATLAS_COLS = 4;
 export const FLYER_ATLAS_ROWS = 2;
@@ -139,7 +139,7 @@ export function createFlyerAtlas(options?: FlyerAtlasOptions): FlyerAtlas {
     const creativeId = creatives[i]!;
     const col = i % FLYER_ATLAS_COLS;
     const row = Math.floor(i / FLYER_ATLAS_COLS);
-    void loader(serverUrl(adCreativeUrl(creativeId))).then((img) => {
+    void loader(adAssetUrl(creativeId)).then((img) => {
       if (!img || disposed || !ctx) return;
       try {
         ctx.drawImage(

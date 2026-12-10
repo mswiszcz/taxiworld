@@ -9,13 +9,40 @@ export const BAD_PROTOCOL_MESSAGE = "Message does not match the protocol";
 
 export type RawRoute = { message: GameplayMessage } | { bad: string };
 
+function parseFastInput(obj: Record<string, unknown>): ClientMessage | null {
+  const { seq, throttle, steer, handbrake, nitro } = obj;
+  if (
+    typeof seq !== "number" ||
+    !Number.isInteger(seq) ||
+    seq < 0 ||
+    typeof throttle !== "number" ||
+    !Number.isFinite(throttle) ||
+    throttle < -1 ||
+    throttle > 1 ||
+    typeof steer !== "number" ||
+    !Number.isFinite(steer) ||
+    steer < -1 ||
+    steer > 1 ||
+    typeof handbrake !== "boolean" ||
+    typeof nitro !== "boolean"
+  ) {
+    return null;
+  }
+  return { t: "input", seq, throttle, steer, handbrake, nitro };
+}
+
 export function parseClientMessage(raw: string): ClientMessage | null {
+  let json: unknown;
   try {
-    const parsed = clientMessageSchema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : null;
+    json = JSON.parse(raw);
   } catch {
     return null;
   }
+  if (json !== null && typeof json === "object" && (json as { t?: unknown }).t === "input") {
+    return parseFastInput(json as Record<string, unknown>);
+  }
+  const parsed = clientMessageSchema.safeParse(json);
+  return parsed.success ? parsed.data : null;
 }
 
 export function routeRawGameplay(raw: string): RawRoute {

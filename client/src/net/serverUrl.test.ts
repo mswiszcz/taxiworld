@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { socketUrlFor, withServer } from "./serverUrl.ts";
+import { adAssetUrlFor, socketUrlFor, withServer } from "./serverUrl.ts";
 
 const page = { protocol: "https:", host: "game.example.com" };
 
@@ -54,5 +54,37 @@ describe("socketUrlFor", () => {
         "ws://localhost:3000/ws?party=K7QX",
       );
     });
+  });
+});
+
+describe("adAssetUrlFor", () => {
+  it("resolves bundled local ./ads/ webps in Poki production builds for parody creatives", () => {
+    expect(
+      adAssetUrlFor("parody-crack-on-wide", {
+        pokiProd: true,
+        server: "https://play.example.com",
+        assetCdn: "https://cdn.example.com",
+      }),
+    ).toBe("./ads/parody-crack-on-wide.webp");
+  });
+
+  it("uses assetCdn when set outside Poki bundled parodies", () => {
+    expect(
+      adAssetUrlFor("parody-crack-on-wide", {
+        pokiProd: false,
+        server: "https://play.example.com",
+        assetCdn: "https://cdn.example.com/",
+      }),
+    ).toBe("https://cdn.example.com/api/ads/creatives/parody-crack-on-wide.webp");
+  });
+
+  it("falls back to server origin when assetCdn is unset", () => {
+    expect(
+      adAssetUrlFor("ad-0123456789abcdef01234567", {
+        pokiProd: false,
+        server: "https://play.example.com/",
+        assetCdn: "",
+      }),
+    ).toBe("https://play.example.com/api/ads/creatives/ad-0123456789abcdef01234567.png");
   });
 });

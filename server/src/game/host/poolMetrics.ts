@@ -57,6 +57,8 @@ export function mainLoopProbe(): MainLoopProbe {
 
 export class PoolMetrics implements FrameMetrics {
   private staleDrops = 0;
+  private totalStaleDrops = 0;
+  private lastMain: MainLoopSample = { eventLoopUtilization: 0, delayP99Ms: 0 };
   private readonly warnedAt = new Map<string, number>();
   private readonly mainLoop: MainLoopProbe;
   private readonly timer: NodeJS.Timeout;
@@ -69,6 +71,7 @@ export class PoolMetrics implements FrameMetrics {
 
   staleFrame(): void {
     this.staleDrops++;
+    this.totalStaleDrops++;
   }
 
   inspect(worker: number, details: readonly WorldStats[]): void {
@@ -87,8 +90,17 @@ export class PoolMetrics implements FrameMetrics {
     this.mainLoop.stop();
   }
 
+  snapshot() {
+    return {
+      main: this.lastMain,
+      totalStaleDrops: this.totalStaleDrops,
+      workers: this.deps.workers(),
+    };
+  }
+
   private summarize(): void {
-    const main = { ...this.mainLoop.sample(), staleDrops: this.staleDrops };
+    this.lastMain = this.mainLoop.sample();
+    const main = { ...this.lastMain, staleDrops: this.staleDrops };
     this.staleDrops = 0;
     const workers = this.deps.workers();
     this.deps.log.info(

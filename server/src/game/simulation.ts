@@ -110,6 +110,7 @@ import {
   type StatKey,
   type StepResult,
   type TipKind,
+  type TrafficCar,
   type Vec2,
   type ViewpointApproach,
 } from "@taxiworld/shared";
@@ -163,6 +164,9 @@ import { farthestPoint, innerSpawnPoints } from "./spawns.ts";
 import { ShortcutTracker } from "./shortcuts.ts";
 import { SurgeDirector, type ActiveSurge } from "./surge.ts";
 import { TipTracker, fareComboMultiplier, type TipAward } from "./tips.ts";
+import { SpatialGrid } from "./spatialGrid.ts";
+
+const COLLIDE_GRID_CELL = 32;
 
 const SHIFT_SPAWN_EDGE_MARGIN = 150;
 const CONTESTED_PICKUP_RADIUS = 60;
@@ -362,6 +366,8 @@ export class Simulation implements ItemContext {
   private readonly benched = new Set<Cab>();
   private readonly benchedAway = new Set<Cab>();
   private readonly waveFinished = new Map<number, PodiumEntry>();
+  private readonly cabGrid = new SpatialGrid<{ cab: Cab; index: number }>(COLLIDE_GRID_CELL);
+  private readonly trafficGrid = new SpatialGrid<TrafficCar>(COLLIDE_GRID_CELL);
   private round: PartyRound | null = null;
   private roundEnd: number = PUBLIC_ROUND.seconds;
   private nextNet = 1;
@@ -1502,20 +1508,31 @@ export class Simulation implements ItemContext {
     const masses = new Map(
       cabs.map((cab) => [cab.net, applyEffects(cab.spec, IDLE_INPUT, cab.effects).spec]),
     );
+    this.cabGrid.clear();
+    for (let i = 0; i < cabs.length; i++) {
+      const cab = cabs[i]!;
+      if (this.solid(cab)) this.cabGrid.insert(cab.car.x, cab.car.y, { cab, index: i });
+    }
+    this.trafficGrid.clear();
+    for (const trafficCar of this.traffic.cars) {
+      this.trafficGrid.insert(trafficCar.state.x, trafficCar.state.y, trafficCar);
+    }
+
     for (let i = 0; i < cabs.length; i++) {
       const a = cabs[i]!;
       if (!this.solid(a)) continue;
-      for (let j = i + 1; j < cabs.length; j++) {
-        const b = cabs[j]!;
-        if (!this.solid(b)) continue;
+      const ax0 = a.car.x;
+      const ay0 = a.car.y;
+      this.cabGrid.query3x3(ax0, ay0, ({ cab: b, index: j }) => {
+        if (j <= i) return;
         const reach = a.spec.radius + b.spec.radius;
-        if (Math.abs(a.car.x - b.car.x) >= reach || Math.abs(a.car.y - b.car.y) >= reach) continue;
-        if (Math.abs(a.car.z - b.car.z) > VERTICAL_CLEARANCE) continue;
+        if (Math.abs(a.car.x - b.car.x) >= reach || Math.abs(a.car.y - b.car.y) >= reach) return;
+        if (Math.abs(a.car.z - b.car.z) > VERTICAL_CLEARANCE) return;
         const closing = closingSpeed(a.car, b.car);
         const { attacker, victim } = rammer(a, b);
         const { x: ax, y: ay } = a.car;
         const { x: bx, y: by } = b.car;
-        if (!this.bump(a, b, masses)) continue;
+        if (!this.bump(a, b, masses)) return;
         if (!hasEffect(a.effects, "hover")) {
           this.world.resolveShore(a.car, ax, ay, masses.get(a.net)!.radius);
         }
@@ -1546,43 +1563,43 @@ export class Simulation implements ItemContext {
           this.pinballDeflect(cab, other.car.x, other.car.y);
           this.onPinballBounce(cab);
         }
-      }
-      for (const trafficCar of this.traffic.cars) {
-        if (Math.abs(a.car.z - trafficCar.state.z) > VERTICAL_CLEARANCE) continue;
+      });
+      this.trafficGrid.query3x3(ax0, ay0, (trafficCar) => {
+        if (Math.abs(a.car.z - trafficCar.state.z) > VERTICAL_CLEARANCE) return;
         const { x, y, vx, vy } = a.car;
         const body = masses.get(a.net)!;
-        if (!this.traffic.hit(trafficCar, a.car, body)) continue;
+        if (!this.traffic.hit(trafficCar, a.car, body)) return;
         if (hasEffect(a.effects, "overdrive")) {
           a.car.x = x;
           a.car.y = y;
           a.car.vx = vx;
           a.car.vy = vy;
-          continue;
+          return;
         }
         if (hasEffect(a.effects, "juggernaut") || hasEffect(a.effects, "kaiju")) {
           this.traffic.flingOutward(trafficCar, x, y, ITEMS.shockwave.flingSpeed);
           a.car.vx = vx;
           a.car.vy = vy;
           this.paySmashTip(a, ITEMS.juggernaut.smashTip);
-          continue;
+          return;
         }
         if (hasEffect(a.effects, "sirenPlow")) {
           this.traffic.flingOutward(trafficCar, x, y, SIREN_PLOW_FLING_SPEED);
           a.car.vx = vx;
           a.car.vy = vy;
           this.paySmashTip(a, ITEMS.juggernaut.smashTip);
-          continue;
+          return;
         }
         if (hasEffect(a.effects, "pinball")) {
           this.traffic.flingOutward(trafficCar, x, y, ITEMS.pinball.trafficFling);
           this.pinballDeflect(a, trafficCar.state.x, trafficCar.state.y);
           if (!hasEffect(a.effects, "hover")) this.world.resolveShore(a.car, x, y, body.radius);
           this.onPinballBounce(a);
-          continue;
+          return;
         }
         if (!hasEffect(a.effects, "hover")) this.world.resolveShore(a.car, x, y, body.radius);
         collisions.get(a.net)!.add(`traffic:${trafficCar.id}`);
-      }
+      });
     }
     return collisions;
   }

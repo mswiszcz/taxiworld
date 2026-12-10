@@ -73,6 +73,10 @@ export class BatchedMetricsSink implements ShiftSink {
   private shiftQueue: ShiftOutcome[] = [];
   private clientQueue: ClientMetricEntry[] = [];
   private leaderboardQueue: LeaderboardEntryRow[] = [];
+  private flushedShifts = 0;
+  private flushedClients = 0;
+  private flushedLeaderboard = 0;
+  private flushErrors = 0;
   private inFlight: Promise<void> | null = null;
   private stopped = false;
 
@@ -157,6 +161,19 @@ export class BatchedMetricsSink implements ShiftSink {
     }
   }
 
+  stats() {
+    return {
+      shiftQueue: this.shiftQueue.length,
+      clientQueue: this.clientQueue.length,
+      leaderboardQueue: this.leaderboardQueue.length,
+      flushedShifts: this.flushedShifts,
+      flushedClients: this.flushedClients,
+      flushedLeaderboard: this.flushedLeaderboard,
+      flushErrors: this.flushErrors,
+      sampleRate: this.sampleRate,
+    };
+  }
+
   private pendingCount(): number {
     return this.shiftQueue.length + this.clientQueue.length + this.leaderboardQueue.length;
   }
@@ -170,19 +187,31 @@ export class BatchedMetricsSink implements ShiftSink {
     this.leaderboardQueue = [];
 
     if (shifts.length > 0) {
-      await this.flushShifts(shifts).catch((err: unknown) => {
+      try {
+        await this.flushShifts(shifts);
+        this.flushedShifts += shifts.length;
+      } catch (err: unknown) {
+        this.flushErrors++;
         this.log.error({ err, count: shifts.length }, "failed to flush shift_metrics batch");
-      });
+      }
     }
     if (clients.length > 0) {
-      await this.flushClients(clients).catch((err: unknown) => {
+      try {
+        await this.flushClients(clients);
+        this.flushedClients += clients.length;
+      } catch (err: unknown) {
+        this.flushErrors++;
         this.log.error({ err, count: clients.length }, "failed to flush client_metrics batch");
-      });
+      }
     }
     if (leaders.length > 0) {
-      await this.flushLeaderboard(leaders).catch((err: unknown) => {
+      try {
+        await this.flushLeaderboard(leaders);
+        this.flushedLeaderboard += leaders.length;
+      } catch (err: unknown) {
+        this.flushErrors++;
         this.log.error({ err, count: leaders.length }, "failed to flush leaderboard_scores batch");
-      });
+      }
     }
   }
 

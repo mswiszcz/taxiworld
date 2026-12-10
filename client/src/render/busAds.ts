@@ -11,8 +11,8 @@ import {
   type BufferGeometry,
   type Object3D,
 } from "three";
-import { PARODY_CREATIVES, adCreativeUrl } from "@taxiworld/shared";
-import { serverUrl } from "../net/serverUrl.ts";
+import { PARODY_CREATIVES } from "@taxiworld/shared";
+import { adAssetUrl } from "../net/serverUrl.ts";
 import { AdAtlas, applyAtlasUv } from "./adAtlas.ts";
 import type { TextureLoad } from "./adView.ts";
 import { InstanceLayer } from "./instanceLayer.ts";
@@ -162,7 +162,7 @@ export class BusAdLayer {
 
   private ensureTexture(creativeId: string): void {
     if (this.textures.has(creativeId)) return;
-    const pending = this.load(serverUrl(adCreativeUrl(creativeId))).then(
+    const pending = this.load(adAssetUrl(creativeId)).then(
       (texture: Texture) => {
         if (this.disposed) {
           texture.dispose();

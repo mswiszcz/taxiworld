@@ -9,12 +9,56 @@ describe("routeRawGameplay", () => {
     });
   });
 
+  it("fast-paths valid input messages and strips extra fields", () => {
+    expect(
+      routeRawGameplay(
+        JSON.stringify({
+          t: "input",
+          seq: 42,
+          throttle: 1,
+          steer: -0.5,
+          handbrake: false,
+          nitro: true,
+          extra: "ignored",
+        }),
+      ),
+    ).toEqual({
+      message: { t: "input", seq: 42, throttle: 1, steer: -0.5, handbrake: false, nitro: true },
+    });
+  });
+
   describe("with invalid input", () => {
     it.each([
       ["broken JSON", "{"],
       ["an unknown type", JSON.stringify({ t: "teleport" })],
       ["an empty string", ""],
       ["a bad input field", JSON.stringify({ t: "input", seq: -1 })],
+      [
+        "a non-integer seq",
+        JSON.stringify({
+          t: "input",
+          seq: 1.5,
+          throttle: 0,
+          steer: 0,
+          handbrake: false,
+          nitro: false,
+        }),
+      ],
+      [
+        "out-of-range throttle",
+        JSON.stringify({
+          t: "input",
+          seq: 1,
+          throttle: 1.5,
+          steer: 0,
+          handbrake: false,
+          nitro: false,
+        }),
+      ],
+      [
+        "missing nitro boolean",
+        JSON.stringify({ t: "input", seq: 1, throttle: 0, steer: 0, handbrake: false }),
+      ],
     ])("refuses %s", (_label, raw) => {
       expect(routeRawGameplay(raw)).toEqual({ bad: "Message does not match the protocol" });
     });

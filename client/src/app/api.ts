@@ -1,4 +1,4 @@
-import { levelDataId, packLevelId } from "@taxiworld/shared";
+import { cityPackFilename, levelDataId, packLevelId } from "@taxiworld/shared";
 import type {
   AdBonusResponse,
   AdCoinBoostResponse,
@@ -32,7 +32,7 @@ import type {
   WheelSpinResponse,
   WheelState,
 } from "@taxiworld/shared";
-import { serverUrl } from "../net/serverUrl.ts";
+import { assetCdnUrl, serverUrl } from "../net/serverUrl.ts";
 import { ApiError } from "./apiError.ts";
 import { maybeGunzip } from "./gunzip.ts";
 import { LocalProfileStore } from "./localProfile.ts";
@@ -224,6 +224,17 @@ export async function fetchCityPack(
         if (local.ok) return await maybeGunzip(await local.arrayBuffer());
       } catch {
         // Fall through to remote fetch.
+      }
+    }
+  }
+  if (hash) {
+    const cdnGz = assetCdnUrl(`/${cityPackFilename(packId, hash, quality)}.gz`);
+    if (cdnGz) {
+      try {
+        const cdnResponse = await fetch(cdnGz);
+        if (cdnResponse.ok) return await maybeGunzip(await cdnResponse.arrayBuffer());
+      } catch {
+        // Fall through to game server fetch.
       }
     }
   }

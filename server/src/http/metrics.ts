@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { SessionStore } from "../auth/sessions.ts";
@@ -45,11 +46,20 @@ export interface MetricsDeps {
   sessions: SessionStore | null;
   metrics: MetricsRepository | MetricsRecorder;
   leanMode?: boolean;
+  metricsToken?: string;
+  readMetrics?: () => unknown;
+}
+
+function bearerMatches(header: string | undefined, expectedToken: string): boolean {
+  if (!header) return false;
+  const expected = Buffer.from(`Bearer ${expectedToken}`, "utf8");
+  const actual = Buffer.from(header, "utf8");
+  return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
 export function registerMetricsRoutes(
   app: FastifyInstance,
-  { sessions, metrics, leanMode = false }: MetricsDeps,
+  { sessions, metrics, leanMode = false, metricsToken, readMetrics }: MetricsDeps,
 ): void {
   if (sessions) {
     app.post(
@@ -81,5 +91,14 @@ export function registerMetricsRoutes(
         return reply.code(204).send();
       },
     );
+  }
+
+  if (metricsToken && readMetrics) {
+    app.get("/metrics", async (request, reply) => {
+      if (!bearerMatches(request.headers.authorization, metricsToken)) {
+        return reply.code(401).send({ error: "Unauthorized" });
+      }
+      return readMetrics();
+    });
   }
 }

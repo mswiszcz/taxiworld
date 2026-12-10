@@ -827,3 +827,81 @@ describe.each([0, 1])("WebSocket /ws binary snapshots on %i world workers", (wor
     ws.close();
   });
 });
+
+describe("WebSocket /ws MAX_CCU guardrail", () => {
+  it("admits up to maxCcu distinct players, rejects extras with unavailable, and allows reconnects", async () => {
+    await database.reset();
+    ({ app, redis } = await buildTestApp(database, {
+      storageMode: "lean",
+      redis: null,
+      maxCcu: 1,
+      metricsToken: "metrics-secret",
+    }));
+    const address = await app.listen({ port: 0, host: "127.0.0.1" });
+    url = `${address.replace("http", "ws")}/ws`;
+
+    const first = await connectSocket(url);
+    first.send({
+      t: "hello",
+      token: "poki-1",
+      city: "london",
+      day: TEST_DAY,
+      car: "cabbie",
+      persona: TEST_PERSONA,
+      platform: "poki",
+      profile: { id: "poki-firstplayer1", name: "FirstCab" },
+    });
+    expect(await first.next("welcome")).toMatchObject({
+      t: "welcome",
+      selfId: "poki-firstplayer1",
+    });
+
+    const second = await connectSocket(url);
+    second.send({
+      t: "hello",
+      token: "poki-2",
+      city: "london",
+      day: TEST_DAY,
+      car: "cabbie",
+      persona: TEST_PERSONA,
+      platform: "poki",
+      profile: { id: "poki-secondplayer2", name: "SecondCab" },
+    });
+    expect(await second.next("error")).toMatchObject({
+      code: "badMessage",
+      message: "City is not available",
+    });
+    expect(await second.closed).toBe(CLOSE_CODES.unavailable);
+
+    // Same playerId replacing its existing connection succeeds even at maxCcu.
+    const reconnect = await connectSocket(url);
+    reconnect.send({
+      t: "hello",
+      token: "poki-1b",
+      city: "london",
+      day: TEST_DAY,
+      car: "cabbie",
+      persona: TEST_PERSONA,
+      platform: "poki",
+      profile: { id: "poki-firstplayer1", name: "FirstCab" },
+    });
+    expect(await reconnect.next("welcome")).toMatchObject({
+      t: "welcome",
+      selfId: "poki-firstplayer1",
+    });
+    expect(await first.closed).toBe(CLOSE_CODES.replaced);
+
+    const metricsRes = await app.inject({
+      url: "/metrics",
+      headers: { authorization: "Bearer metrics-secret" },
+    });
+    expect(metricsRes.statusCode).toBe(200);
+    expect(metricsRes.json()).toMatchObject({
+      ccu: 1,
+      maxCcu: 1,
+      ws: { activePlayers: 1, overloadRejects: 1 },
+    });
+
+    reconnect.socket.close();
+  });
+});

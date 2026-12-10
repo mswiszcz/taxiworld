@@ -86,6 +86,8 @@ export interface AppOptions {
   today?: Today;
   storageMode?: "postgres" | "lean";
   metricsSampleRate?: number;
+  maxCcu?: number;
+  metricsToken?: string;
 }
 
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
@@ -269,13 +271,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     registerPassportRoutes(app, { sessions, passport, cities, today });
     registerSchoolRoutes(app, { pool: options.pool, sessions, school, wallet, progression });
   }
-  registerMetricsRoutes(app, {
-    sessions,
-    metrics: batchedMetrics ?? metrics,
-    leanMode,
-  });
   registerPartyRoutes(app, { sessions, users, parties, leanMode });
-  registerGameSocket(app, {
+  const socketMetrics = registerGameSocket(app, {
     sessions,
     users,
     lobby,
@@ -286,10 +283,30 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     wallet,
     adPerks,
     leanMode,
+    maxCcu: options.maxCcu,
     ...(workerPool && { frames: workerPool.metrics }),
     origins: {
       allows: allowsOrigin,
       ...(options.publicUrl && { publicOrigin: new URL(options.publicUrl).origin }),
+    },
+  });
+  registerMetricsRoutes(app, {
+    sessions,
+    metrics: batchedMetrics ?? metrics,
+    leanMode,
+    metricsToken: options.metricsToken,
+    readMetrics: () => {
+      const ws = socketMetrics.stats();
+      return {
+        uptimeSeconds: Math.round(process.uptime()),
+        storageMode,
+        ccu: ws.activePlayers,
+        maxCcu: ws.maxCcu,
+        lobby: lobby.stats(),
+        ws,
+        batchedMetrics: batchedMetrics?.stats() ?? null,
+        pool: workerPool?.metrics.snapshot() ?? null,
+      };
     },
   });
   await registerAdCreativeRoutes(app, {

@@ -33,6 +33,8 @@ const zip = join(root, "dist/taxiworld-poki.zip");
 const dataSourceDir = join(root, "shared/data");
 const bakedDir = join(dataSourceDir, ".baked");
 const bundleDataDir = join(build, "data");
+const adsSourceDir = join(root, "server/ads");
+const bundleAdsDir = join(build, "ads");
 
 if (!existsSync(join(build, "index.html"))) {
   fail(`${build}/index.html is missing. Run the client build in poki mode first.`);
@@ -74,7 +76,19 @@ function bundleCityData(): void {
   writeFileSync(join(bundleDataDir, "manifest.json"), JSON.stringify({ hashes, packs }));
 }
 
+function bundleParodyAds(): void {
+  rmSync(bundleAdsDir, { recursive: true, force: true });
+  if (!existsSync(adsSourceDir)) return;
+  mkdirSync(bundleAdsDir, { recursive: true });
+  for (const name of readdirSync(adsSourceDir)) {
+    if (name.startsWith("parody-") && name.endsWith(".webp")) {
+      copyFileSync(join(adsSourceDir, name), join(bundleAdsDir, name));
+    }
+  }
+}
+
 bundleCityData();
+bundleParodyAds();
 
 function isDotPath(path: string): boolean {
   return path.split(sep).some((segment) => segment.startsWith("."));
@@ -98,6 +112,7 @@ const CATEGORIES = [
   "vinyls",
   "fonts",
   "audio",
+  "ads",
   "data",
   "other",
 ] as const;
@@ -119,6 +134,7 @@ function categoryOf(path: string): Category {
     [".mp3", ".ogg", ".wav", ".opus", ".m4a"].some((ext) => lower.endsWith(ext))
   )
     return "audio";
+  if (top === "ads" || lower.endsWith(".webp")) return "ads";
   if (top === "data") return "data";
   return "other";
 }

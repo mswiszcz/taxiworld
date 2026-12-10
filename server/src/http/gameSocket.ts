@@ -60,6 +60,20 @@ export interface GameSocketDeps {
   adPerks?: AdPerksStore;
   frames?: FrameMetrics;
   leanMode?: boolean;
+  maxCcu?: number;
+}
+
+export interface SocketStats {
+  connected: number;
+  activePlayers: number;
+  maxCcu: number;
+  slowConsumerCloses: number;
+  overloadRejects: number;
+}
+
+interface SocketCounters {
+  slowConsumerCloses: number;
+  overloadRejects: number;
 }
 
 export interface Player {
@@ -104,6 +118,7 @@ class GameConnection implements HostClient {
     private readonly deps: GameSocketDeps,
     private readonly connections: Map<string, GameConnection>,
     private readonly allSockets: Set<GameConnection>,
+    private readonly counters: SocketCounters,
     private readonly log: FastifyBaseLogger,
     private readonly portal: boolean,
   ) {
@@ -186,11 +201,7 @@ class GameConnection implements HostClient {
         this.reject("unauthorized", "Pick a different name.");
         return;
       }
-      this.connections
-        .get(leanProfile.id)
-        ?.close(CLOSE_CODES.replaced, "replaced by a newer connection");
-      this.connections.set(leanProfile.id, this);
-      this.userId = leanProfile.id;
+      if (!this.registerConnection(leanProfile.id)) return;
       const profile: CabProfile = {
         ...leanProfile,
         platform: this.portal ? (message.platform ?? "web") : "web",
@@ -204,6 +215,11 @@ class GameConnection implements HostClient {
     if (this.phase !== "authenticating") return;
     if (!player) {
       this.reject("unauthorized", "Invalid or expired session");
+      return;
+    }
+    if (this.atCapacity(player.id)) {
+      this.counters.overloadRejects++;
+      this.lost("unavailable");
       return;
     }
     const isPublic = message.party === undefined;
@@ -223,9 +239,7 @@ class GameConnection implements HostClient {
         return;
       }
     }
-    this.connections.get(player.id)?.close(CLOSE_CODES.replaced, "replaced by a newer connection");
-    this.connections.set(player.id, this);
-    this.userId = player.id;
+    if (!this.registerConnection(player.id)) return;
     const profile: CabProfile = {
       ...player,
       car: message.car,
@@ -243,6 +257,23 @@ class GameConnection implements HostClient {
     };
     if (message.party !== undefined) await this.joinParty(message.party, profile);
     else await this.joinCity(message.city, message.day, profile);
+  }
+
+  private atCapacity(id: string): boolean {
+    const limit = this.deps.maxCcu ?? 0;
+    return limit > 0 && !this.connections.has(id) && this.connections.size >= limit;
+  }
+
+  private registerConnection(id: string): boolean {
+    if (this.atCapacity(id)) {
+      this.counters.overloadRejects++;
+      this.lost("unavailable");
+      return false;
+    }
+    this.connections.get(id)?.close(CLOSE_CODES.replaced, "replaced by a newer connection");
+    this.connections.set(id, this);
+    this.userId = id;
+    return true;
   }
 
   private async loadPassport(ownerId: string, city: PublicCityId): Promise<StampView[]> {
@@ -387,6 +418,7 @@ class GameConnection implements HostClient {
     if (this.socket.bufferedAmount > MAX_BUFFERED_BYTES) {
       if (droppable) return;
       if (this.socket.bufferedAmount > MAX_BUFFERED_BYTES * 4) {
+        this.counters.slowConsumerCloses++;
         this.close(CLOSE_CODES.policy, "slow consumer");
         return;
       }
@@ -446,9 +478,13 @@ class GameConnection implements HostClient {
   }
 }
 
-export function registerGameSocket(app: FastifyInstance, deps: GameSocketDeps): void {
+export function registerGameSocket(
+  app: FastifyInstance,
+  deps: GameSocketDeps,
+): { stats: () => SocketStats } {
   const connections = new Map<string, GameConnection>();
   const allSockets = new Set<GameConnection>();
+  const counters: SocketCounters = { slowConsumerCloses: 0, overloadRejects: 0 };
   const heartbeat = setInterval(() => {
     for (const connection of [...allSockets]) connection.heartbeatTick();
   }, HEARTBEAT_INTERVAL_MS);
@@ -467,6 +503,7 @@ export function registerGameSocket(app: FastifyInstance, deps: GameSocketDeps): 
       deps,
       connections,
       allSockets,
+      counters,
       request.log,
       originOf(request) === "portal",
     );
@@ -477,4 +514,13 @@ export function registerGameSocket(app: FastifyInstance, deps: GameSocketDeps): 
       connection.close(CLOSE_CODES.unavailable, "server shutting down");
     }
   });
+  return {
+    stats: () => ({
+      connected: allSockets.size,
+      activePlayers: connections.size,
+      maxCcu: deps.maxCcu ?? 0,
+      slowConsumerCloses: counters.slowConsumerCloses,
+      overloadRejects: counters.overloadRejects,
+    }),
+  };
 }

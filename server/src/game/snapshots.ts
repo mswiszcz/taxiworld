@@ -10,27 +10,48 @@ import {
   encodeTraffic,
   isPassengerUnlocked,
   type BoardTuple,
+  type CarTuple,
   type ChaosOrbTuple,
   type CoinTuple,
   type CrownTuple,
   type CustomerTuple,
   type GameEvent,
+  type ParcelTuple,
   type PassengerKind,
   type SnapshotMessage,
   type SurgeTuple,
+  type TrafficTuple,
 } from "@taxiworld/shared";
 import type { Cab } from "./cab.ts";
 import type { Simulation } from "./simulation.ts";
+import { SpatialGrid } from "./spatialGrid.ts";
 
-type Positioned = readonly [number, number, number, ...number[]];
+interface CustomerEntry {
+  x: number;
+  y: number;
+  passenger: PassengerKind;
+  tuple: CustomerTuple;
+}
 
-function inRange<T extends Positioned>(tuples: readonly T[], x: number, y: number): T[] {
-  const radiusSq = INTEREST_RADIUS * INTEREST_RADIUS;
-  return tuples.filter((tuple) => {
+interface CoinEntry {
+  x: number;
+  y: number;
+  tuple: CoinTuple;
+}
+
+function queryRadius<T extends readonly [number, number, number, ...number[]]>(
+  grid: SpatialGrid<T>,
+  x: number,
+  y: number,
+  radiusSq: number,
+): T[] {
+  const out: T[] = [];
+  grid.query3x3(x, y, (tuple) => {
     const dx = tuple[1] - x;
     const dy = tuple[2] - y;
-    return dx * dx + dy * dy <= radiusSq;
+    if (dx * dx + dy * dy <= radiusSq) out.push(tuple);
   });
+  return out;
 }
 
 export function withinInterest(viewer: Cab, subject: Cab | undefined): boolean {
@@ -65,34 +86,44 @@ export function eventVisible(event: GameEvent, viewer: Cab, simulation: Simulati
 }
 
 export class SnapshotFrame {
-  private readonly cars;
-  private readonly traffic;
-  private readonly customers: {
-    x: number;
-    y: number;
-    passenger: PassengerKind;
-    tuple: CustomerTuple;
-  }[];
-  private readonly parcels;
-  private readonly coins: { x: number; y: number; tuple: CoinTuple }[];
+  private readonly cars = new SpatialGrid<CarTuple>(INTEREST_RADIUS);
+  private readonly selfCars = new Map<number, CarTuple>();
+  private readonly traffic = new SpatialGrid<TrafficTuple>(INTEREST_RADIUS);
+  private readonly customers = new SpatialGrid<CustomerEntry>(INTEREST_RADIUS);
+  private readonly parcels = new SpatialGrid<ParcelTuple>(INTEREST_RADIUS);
+  private readonly coins = new SpatialGrid<CoinEntry>(INTEREST_RADIUS);
   private readonly board: BoardTuple[];
   private readonly crown: CrownTuple | null;
   private readonly surge: SurgeTuple | null;
   private readonly chaosOrb: ChaosOrbTuple | null;
 
   constructor(private readonly simulation: Simulation) {
-    this.cars = [...simulation.cabs()].map((cab) => encodeCar(simulation.carView(cab)));
-    this.traffic = simulation.traffic.snapshot().map(encodeTraffic);
-    this.customers = simulation.customers.all.map((customer) => ({
-      x: customer.position[0],
-      y: customer.position[1],
-      passenger: customer.passenger,
-      tuple: encodeCustomer(simulation.customers.view(customer)),
-    }));
-    this.parcels = simulation.parcels.views().map(encodeParcel);
-    this.coins = simulation.coins
-      .views()
-      .map((group) => ({ x: group.x, y: group.y, tuple: encodeCoins(group) }));
+    for (const cab of simulation.cabs()) {
+      const tuple = encodeCar(simulation.carView(cab));
+      this.selfCars.set(cab.net, tuple);
+      this.cars.insert(tuple[1], tuple[2], tuple);
+    }
+    for (const car of simulation.traffic.snapshot()) {
+      const tuple = encodeTraffic(car);
+      this.traffic.insert(tuple[1], tuple[2], tuple);
+    }
+    for (const customer of simulation.customers.all) {
+      const entry: CustomerEntry = {
+        x: customer.position[0],
+        y: customer.position[1],
+        passenger: customer.passenger,
+        tuple: encodeCustomer(simulation.customers.view(customer)),
+      };
+      this.customers.insert(entry.x, entry.y, entry);
+    }
+    for (const parcel of simulation.parcels.views()) {
+      const tuple = encodeParcel(parcel);
+      this.parcels.insert(tuple[1], tuple[2], tuple);
+    }
+    for (const group of simulation.coins.views()) {
+      const entry: CoinEntry = { x: group.x, y: group.y, tuple: encodeCoins(group) };
+      this.coins.insert(entry.x, entry.y, entry);
+    }
     this.board = simulation.standings.board().map((entry) => [entry.net, entry.money]);
     const crown = simulation.standings.crown;
     this.crown = crown && [
@@ -130,29 +161,48 @@ export class SnapshotFrame {
     const { x, y } = cab.car;
     const tier = this.simulation.passengerTier(cab);
     const radiusSq = INTEREST_RADIUS * INTEREST_RADIUS;
+    const cars: CarTuple[] = [];
+    let seenSelf = false;
+    this.cars.query3x3(x, y, (tuple) => {
+      if (tuple[0] === cab.net) {
+        seenSelf = true;
+        cars.push(tuple);
+        return;
+      }
+      const dx = tuple[1] - x;
+      const dy = tuple[2] - y;
+      if (dx * dx + dy * dy <= radiusSq) cars.push(tuple);
+    });
+    if (!seenSelf) {
+      const own = this.selfCars.get(cab.net);
+      if (own) cars.push(own);
+    }
+
+    const customers: CustomerTuple[] = [];
+    if (!this.simulation.inPickupCutoff(cab)) {
+      this.customers.query3x3(x, y, (entry) => {
+        if (!isPassengerUnlocked(entry.passenger, tier)) return;
+        const dx = entry.x - x;
+        const dy = entry.y - y;
+        if (dx * dx + dy * dy <= radiusSq) customers.push(entry.tuple);
+      });
+    }
+
+    const coins: CoinTuple[] = [];
+    this.coins.query3x3(x, y, (group) => {
+      const dx = group.x - x;
+      const dy = group.y - y;
+      if (dx * dx + dy * dy <= radiusSq) coins.push(group.tuple);
+    });
+
     return {
       t: "snapshot",
       k: this.simulation.tick,
-      c: this.cars.filter((tuple) => {
-        const dx = tuple[1] - x;
-        const dy = tuple[2] - y;
-        return tuple[0] === cab.net || dx * dx + dy * dy <= radiusSq;
-      }),
-      r: inRange(this.traffic, x, y),
-      u: this.simulation.inPickupCutoff(cab)
-        ? []
-        : this.customers
-            .filter((entry) => {
-              if (!isPassengerUnlocked(entry.passenger, tier)) return false;
-              const dx = entry.x - x;
-              const dy = entry.y - y;
-              return dx * dx + dy * dy <= radiusSq;
-            })
-            .map((entry) => entry.tuple),
-      p: inRange(this.parcels, x, y),
-      m: this.coins
-        .filter((group) => Math.hypot(group.x - x, group.y - y) <= INTEREST_RADIUS)
-        .map((group) => group.tuple),
+      c: cars,
+      r: queryRadius(this.traffic, x, y, radiusSq),
+      u: customers,
+      p: queryRadius(this.parcels, x, y, radiusSq),
+      m: coins,
       b: this.board,
       w: this.crown,
       z: this.surge,

@@ -56,6 +56,12 @@ const envSchema = z
     STORAGE_MODE: z.enum(["postgres", "lean"]).default("postgres"),
     PG_POOL_MAX: z.coerce.number().int().min(1).max(200).default(30),
     METRICS_SAMPLE_RATE: z.coerce.number().min(0.01).max(1).default(1),
+    MAX_CCU: z.coerce.number().int().min(0).max(100_000).default(0),
+    METRICS_TOKEN: z
+      .string()
+      .trim()
+      .transform((value) => value || undefined)
+      .optional(),
     PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
     PUBLIC_URL: z.url({ protocol: /^https?$/ }).optional(),

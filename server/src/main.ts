@@ -66,6 +66,8 @@ async function main(): Promise<void> {
     today: todayFrom(config.CITY_EVENTS_DAY),
     storageMode: config.STORAGE_MODE,
     metricsSampleRate: config.METRICS_SAMPLE_RATE,
+    maxCcu: config.MAX_CCU,
+    metricsToken: config.METRICS_TOKEN,
   });
   pool.on("error", (error) => app.log.error({ err: error }, "postgres client error"));
   redis?.on("error", (error: Error) => app.log.error({ err: error }, "redis error"));
