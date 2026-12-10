@@ -331,9 +331,13 @@ export class Stage {
     shadow.updateFocus(this.focusPoint);
   }
 
-  focus(target: Vector3): void {
-    this.camera.getWorldDirection(this.ahead).setY(0).normalize();
-    this.focusPoint.copy(target).addScaledVector(this.ahead, SHADOW_LEAD);
+  focus(target: Vector3, lead = SHADOW_LEAD): void {
+    if (lead !== 0) {
+      this.camera.getWorldDirection(this.ahead).setY(0).normalize();
+      this.focusPoint.copy(target).addScaledVector(this.ahead, lead);
+    } else {
+      this.focusPoint.copy(target);
+    }
     snapToShadowTexels(
       this.focusPoint,
       SHADOW_EXTENT[this.quality.name] * 2,

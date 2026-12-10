@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   BoxGeometry,
   Group,
+  Light,
   Mesh,
   MeshStandardMaterial,
   Object3D,
@@ -269,6 +270,37 @@ describe("PodiumStage", () => {
       expect(mat.metalness).toBeLessThanOrEqual(0.25);
     }
 
+    const lights: Light[] = [];
+    podium.root.traverse((obj) => {
+      if (obj instanceof Light) lights.push(obj);
+    });
+    expect(lights).toEqual([]);
+
+    const cloneMaterialSets = (targetName: string): Set<MeshStandardMaterial>[] =>
+      podium.root.children
+        .filter((child) => child.name === targetName)
+        .map((child) => {
+          const mats = new Set<MeshStandardMaterial>();
+          child.traverse((obj) => {
+            if (obj instanceof Mesh && obj.material instanceof MeshStandardMaterial) {
+              mats.add(obj.material);
+            }
+          });
+          return mats;
+        });
+
+    for (const sets of [
+      cloneMaterialSets("podium_car_pad"),
+      cloneMaterialSets("podium_stanchion_run"),
+    ]) {
+      expect(sets.length).toBeGreaterThan(1);
+      const [first, ...others] = sets;
+      for (const next of others) {
+        expect(next.size).toBe(first!.size);
+        for (const mat of next) expect(first!.has(mat)).toBe(true);
+      }
+    }
+
     const camera = new PerspectiveCamera(65, 16 / 9, 1, 600);
     const haloMounted = podium.crown!.getObjectByName("crown_halo")!;
     const initialHaloYaw = haloMounted.rotation.y;
@@ -359,6 +391,37 @@ describe("PodiumStage", () => {
       expect(mat.flatShading).toBe(true);
       expect(mat.defines?.USE_VERTEX_AO).toBe("");
       expect(mat.metalness).toBeLessThanOrEqual(0.25);
+    }
+
+    const lights: Light[] = [];
+    podium.root.traverse((obj) => {
+      if (obj instanceof Light) lights.push(obj);
+    });
+    expect(lights).toEqual([]);
+
+    const cloneMaterialSets = (targetName: string): Set<MeshStandardMaterial>[] =>
+      podium.root.children
+        .filter((child) => child.name === targetName)
+        .map((child) => {
+          const mats = new Set<MeshStandardMaterial>();
+          child.traverse((obj) => {
+            if (obj instanceof Mesh && obj.material instanceof MeshStandardMaterial) {
+              mats.add(obj.material);
+            }
+          });
+          return mats;
+        });
+
+    for (const sets of [
+      cloneMaterialSets("podium_car_pad"),
+      cloneMaterialSets("podium_stanchion_run"),
+    ]) {
+      expect(sets.length).toBeGreaterThan(1);
+      const [first, ...others] = sets;
+      for (const next of others) {
+        expect(next.size).toBe(first!.size);
+        for (const mat of next) expect(first!.has(mat)).toBe(true);
+      }
     }
 
     podium.dispose();

@@ -12,7 +12,6 @@ import {
   Object3D,
   PerspectiveCamera,
   PlaneGeometry,
-  PointLight,
   SRGBColorSpace,
   Vector3,
 } from "three";
@@ -119,6 +118,7 @@ export interface MountedWinner {
   rig: CarRig | undefined;
   horn: HornVariant;
   lamps: readonly CarLamp[];
+  braking: boolean;
   wasStarted: boolean;
   wasSettled: boolean;
   hopTimer: number;
@@ -133,6 +133,12 @@ function loadPodiumSetScene(): Promise<Object3D | undefined> {
   if (!podiumSetLoad) {
     podiumSetLoad = loadModel("podium_set").then(
       (scene) => {
+        scene.traverse((child) => {
+          if (!(child instanceof Mesh)) return;
+          if (!child.geometry.getAttribute("ao")) {
+            child.geometry.setAttribute("ao", bakedAo(child.geometry));
+          }
+        });
         cachedPodiumSet = scene;
         return scene;
       },
@@ -247,6 +253,7 @@ export class PodiumStage {
   private readonly confetti: ConfettiPiece[] = [];
   private readonly searchlights: SearchlightBeam[] = [];
   private readonly ledStrips: MeshBasicMaterial[] = [];
+  private readonly podiumMaterials = new Map<string, MeshStandardMaterial>();
   private readonly dummy = new Object3D();
   private readonly localCam = new Vector3();
   private readonly worldCam = new Vector3();
@@ -302,7 +309,6 @@ export class PodiumStage {
     this.particles = typeof document === "undefined" ? undefined : new Particles(PARTICLE_CAPACITY);
 
     this.buildSearchlights();
-    this.addPremiereLights();
 
     this.root.add(this.skids.mesh, this.sparks.mesh, this.rings.mesh);
     if (this.particles) this.root.add(this.particles.points);
@@ -362,6 +368,7 @@ export class PodiumStage {
         rig: undefined,
         horn: look.horn,
         lamps: [],
+        braking: false,
         wasStarted: this.reducedMotion,
         wasSettled: this.reducedMotion,
         hopTimer: 0,
@@ -461,18 +468,30 @@ export class PodiumStage {
         return;
       }
       const std = srcMat instanceof MeshStandardMaterial ? srcMat : undefined;
-      const mat = new MeshStandardMaterial({
-        name: matName,
-        color: std ? std.color.clone() : new Color("#ece0ca"),
-        roughness: std ? std.roughness : 0.72,
-        metalness: std ? Math.min(0.25, std.metalness) : 0.05,
-        flatShading: true,
-      });
-      withVertexAo(withHeroRim(withStylizedWrap(mat)));
-      if (matName === "gold_bright" || matName === "silver_bright" || matName === "bronze_bright") {
-        reflectSky(mat, 0.35);
+      const color = std ? std.color : new Color("#ece0ca");
+      const roughness = std ? std.roughness : 0.72;
+      const metalness = std ? Math.min(0.25, std.metalness) : 0.05;
+      const key = `${matName}|${color.getHexString()}|${roughness}|${metalness}`;
+      let mat = this.podiumMaterials.get(key);
+      if (!mat) {
+        mat = new MeshStandardMaterial({
+          name: matName,
+          color: color.clone(),
+          roughness,
+          metalness,
+          flatShading: true,
+        });
+        withVertexAo(withHeroRim(withStylizedWrap(mat)));
+        if (
+          matName === "gold_bright" ||
+          matName === "silver_bright" ||
+          matName === "bronze_bright"
+        ) {
+          reflectSky(mat, 0.35);
+        }
+        this.podiumMaterials.set(key, mat);
+        this.owned.push(mat);
       }
-      this.owned.push(mat);
       child.material = mat;
       child.castShadow = options.castShadow ?? true;
       child.receiveShadow = options.receiveShadow ?? true;
@@ -609,14 +628,6 @@ export class PodiumStage {
         phase: mount.phase,
       });
     }
-  }
-
-  private addPremiereLights(): void {
-    const warmRim = new PointLight("#ffe194", 2.4, 14, 1.5);
-    warmRim.position.set(-2.6, 4.2, 3.2);
-    const coolRim = new PointLight("#dbeafe", 2.1, 14, 1.5);
-    coolRim.position.set(2.6, 4.2, 3.2);
-    this.root.add(warmRim, coolRim);
   }
 
   private mountCar(winner: MountedWinner, entry: PodiumEntry): void {
@@ -852,6 +863,7 @@ export class PodiumStage {
       winner.carRoot.visible = pose.visible;
       winner.carRoot.position.set(pose.x, 0, pose.z);
       winner.carRoot.rotation.y = pose.yaw;
+      winner.braking = pose.braking;
 
       winner.rig?.update(dt, {
         forward: pose.forward,
@@ -976,14 +988,14 @@ export class PodiumStage {
       camera.lookAt(this.worldTarget);
     }
 
-    this.root.updateMatrixWorld(true);
+    this.root.updateWorldMatrix(true, false);
 
     if (this.halos) {
       this.halos.begin(camera.position);
       for (const winner of this.winners) {
         if (!winner.carRoot.visible || !winner.rig || winner.lamps.length === 0) continue;
-        const pose = podiumCarDriftPose(winner.slot, this.elapsed, this.reducedMotion);
-        this.halos.push(winner.rig.body.matrixWorld, winner.lamps, pose.braking, false);
+        winner.carRoot.updateMatrixWorld(true);
+        this.halos.push(winner.rig.body.matrixWorld, winner.lamps, winner.braking, false);
       }
       this.halos.end();
     }
@@ -1033,6 +1045,7 @@ export class PodiumStage {
     this.winners.length = 0;
     this.searchlights.length = 0;
     this.ledStrips.length = 0;
+    this.podiumMaterials.clear();
     this.crownHalo = undefined;
     this.skids.dispose();
     this.particles?.dispose();

@@ -301,6 +301,7 @@ export class Match {
   private surgeBeacon: DestinationBeacon | undefined;
   private chaosBeacon: ChaosOrbBeacon | undefined;
   private podium: PodiumStage | undefined;
+  private podiumSceneHidden = false;
   private savedCameraNear: number | undefined;
   private londonFogIntensity = 0;
   private soapIntensity = 0;
@@ -1694,9 +1695,12 @@ export class Match {
     this.scene.stage.scene.add(this.podium.root);
     this.savedCameraNear = this.scene.stage.camera.near;
     this.setPodiumSceneHidden(true);
+    this.tags.update([]);
   }
 
   private setPodiumSceneHidden(hidden: boolean): void {
+    if (this.podiumSceneHidden === hidden) return;
+    this.podiumSceneHidden = hidden;
     const visible = !hidden;
     this.hud?.setPodiumMode(hidden);
     if (this.touch) {
@@ -1736,15 +1740,13 @@ export class Match {
   private renderPodiumFrame(scene: LevelScene, stage: Stage, dt: number): void {
     const podium = this.podium;
     if (!podium) return;
-    this.setPodiumSceneHidden(true);
     this.boostTint?.set(0);
     stage.setLondonFog(0, false);
     podium.update(dt, stage.camera, stage.width, stage.height);
     scene.cityView.animate(this.time, stage.camera.position);
-    stage.focus(podium.worldOrigin);
+    stage.focus(podium.worldOrigin, 0);
     stage.render();
     if (!this.loading && !adBreakActive() && dt < 0.1) stage.adaptDpr(dt * 1000);
-    this.tags.update([]);
     const slip = podium.driftSlip;
     this.audio.sound.drive({
       speedRatio: 0,
