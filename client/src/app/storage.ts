@@ -19,6 +19,7 @@ const NAME_KEY = "taxiworld.name";
 const AUDIO_SETTINGS_KEY = "taxiworld.audio";
 const PARTY_KEY = "taxiworld.party";
 const GUIDE_ARROW_KEY = "taxiworld.guideArrow";
+const COLORBLIND_KEY = "taxiworld.colorblind";
 const GPS_KEY = "taxiworld.gps";
 const SEEN_PASSENGER_INTROS_KEY = "taxiworld.seenPassengerIntros";
 const NEW_PASSENGER_PICKUPS_KEY = "taxiworld.newPassengerPickups";
@@ -126,6 +127,14 @@ export function loadGuideArrow(): boolean {
 
 export function saveGuideArrow(shown: boolean): void {
   write(GUIDE_ARROW_KEY, shown);
+}
+
+export function loadColorblind(): boolean {
+  return read(COLORBLIND_KEY) === true;
+}
+
+export function saveColorblind(on: boolean): void {
+  write(COLORBLIND_KEY, on);
 }
 
 export function loadTouchLayout(): TouchLayout {

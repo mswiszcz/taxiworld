@@ -6,11 +6,12 @@ export interface MenuSettings {
   gps?: boolean;
   partyGpsOff?: boolean;
   guideArrow?: boolean;
+  colorblind?: boolean;
   touchLayout?: TouchLayout;
 }
 
 export type MenuFeature = "items" | "nextShift" | "retry" | "gps" | "guideArrow" | "minimap";
-export type MenuSetting = "view" | "gps" | "guideArrow" | "sound" | "touchLayout";
+export type MenuSetting = "view" | "gps" | "guideArrow" | "colorblind" | "sound" | "touchLayout";
 
 export const PARTY_GPS_NOTE = "Off for this party";
 const NEEDS_GPS_NOTE = "Needs GPS";
@@ -77,6 +78,7 @@ const SETTINGS: readonly SettingRow[] = [
   { setting: "view" },
   { setting: "gps", needs: "gps" },
   { setting: "guideArrow", needs: "guideArrow" },
+  { setting: "colorblind" },
   { setting: "sound" },
 ];
 

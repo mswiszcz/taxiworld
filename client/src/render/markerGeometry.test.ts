@@ -6,6 +6,8 @@ import {
   FLAG_CELLS,
   beaconSolidGeometry,
   COLUMN_HEIGHT,
+  GOLD_COLUMN_RGB,
+  GOLD_RING_TINT,
   beaconColumnGeometry,
   columnFade,
   fencePanelCount,
@@ -146,10 +148,15 @@ describe("beaconColumnGeometry", () => {
     expect(geometry.boundingBox!.max.y).toBe(COLUMN_HEIGHT);
   });
 
-  it("paints the column cab yellow", () => {
-    expect(color.getX(0)).toBeCloseTo(1);
-    expect(color.getY(0)).toBeCloseTo(0.76);
-    expect(color.getZ(0)).toBeCloseTo(0.1);
+  it("paints the column green by default and cab yellow when given GOLD_COLUMN_RGB", () => {
+    expect(color.getX(0)).toBeCloseTo(0.2);
+    expect(color.getY(0)).toBeCloseTo(1);
+    expect(color.getZ(0)).toBeCloseTo(0.42);
+
+    const gold = beaconColumnGeometry(RADIUS, GOLD_COLUMN_RGB).getAttribute("color");
+    expect(gold.getX(0)).toBeCloseTo(1);
+    expect(gold.getY(0)).toBeCloseTo(0.76);
+    expect(gold.getZ(0)).toBeCloseTo(0.1);
   });
 
   it("stays a strong beam at the top", () => {
@@ -175,12 +182,26 @@ describe("beaconGlowGeometry", () => {
     expect(gold.length).toBeGreaterThan(0);
   });
 
-  it("paints the rings cab yellow", () => {
+  it("paints the rings green by default and cab yellow when given GOLD_RING_TINT", () => {
     const ring = Array.from({ length: color.count }, (_, i) => i).filter(
       (i) => Math.abs(position.getY(i) - 0.3) < 1e-6,
     );
-    const yellows = ring.filter(
-      (i) => color.getX(i) > color.getY(i) && color.getY(i) > color.getZ(i) && color.getX(i) >= 1.2,
+    const greens = ring.filter(
+      (i) => color.getY(i) > color.getX(i) && color.getY(i) > color.getZ(i) && color.getY(i) >= 1.2,
+    );
+    expect(greens.length).toBeGreaterThan(0);
+
+    const goldGeometry = beaconGlowGeometry(RADIUS, GOLD_RING_TINT);
+    const goldPos = goldGeometry.getAttribute("position");
+    const goldColor = goldGeometry.getAttribute("color");
+    const goldRing = Array.from({ length: goldColor.count }, (_, i) => i).filter(
+      (i) => Math.abs(goldPos.getY(i) - 0.3) < 1e-6,
+    );
+    const yellows = goldRing.filter(
+      (i) =>
+        goldColor.getX(i) > goldColor.getY(i) &&
+        goldColor.getY(i) > goldColor.getZ(i) &&
+        goldColor.getX(i) >= 1.2,
     );
     expect(yellows.length).toBeGreaterThan(0);
   });

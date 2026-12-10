@@ -159,9 +159,11 @@ export function motionTime(time: number, reducedMotion: boolean): number {
   return reducedMotion ? 0 : time;
 }
 
-export const COLUMN_RGB: Rgb = [1, 0.76, 0.1];
+export const COLUMN_RGB: Rgb = [0.2, 1, 0.42];
 const COLUMN_ALPHA = { foot: 0.55, top: 0.38 };
-export const RING_TINT: Rgb = [1.25, 0.92, 0.18];
+export const RING_TINT: Rgb = [0.2, 1.3, 0.58];
+export const GOLD_COLUMN_RGB: Rgb = [1, 0.76, 0.1];
+export const GOLD_RING_TINT: Rgb = [1.25, 0.92, 0.18];
 const GLOW_TINT: Rgb = [0.5, 0.38, 0.07];
 const GLOW_BAND = { inner: 0.55, peak: 0.8, outer: 1 };
 const COLUMN_FADE = { hidden: 1.15, shown: 1.7 };

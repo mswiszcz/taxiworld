@@ -49,18 +49,27 @@ function xrayMesh(arrow: GuideArrow): Mesh<BufferGeometry, MeshBasicMaterial> {
 }
 
 describe("GuideArrow", () => {
-  it("uses cab yellow with a dark rim and GreaterDepth X-ray pass above the route ribbon", () => {
+  it("defaults to green with a dark rim and switches to cab yellow in colorblind mode", () => {
     const arrow = new GuideArrow(true);
     const rim = rimMesh(arrow);
     const body = arrowMesh(arrow);
     const xray = xrayMesh(arrow);
-    expect(`#${body.material.color.getHexString()}`).toBe("#ffc21a");
+    expect(`#${body.material.color.getHexString()}`).toBe("#3be37a");
+    expect(`#${body.material.emissive.getHexString()}`).toBe("#13a64a");
     expect(`#${rim.material.color.getHexString()}`).toBe("#1b1b1f");
-    expect(`#${xray.material.color.getHexString()}`).toBe("#ffc21a");
+    expect(`#${xray.material.color.getHexString()}`).toBe("#3be37a");
     expect(body.renderOrder).toBeGreaterThan(GROUND_LAYERS.route);
     expect(rim.renderOrder).toBeGreaterThan(GROUND_LAYERS.route);
     expect(xray.material.depthFunc).toBe(GreaterDepth);
     expect(xray.renderOrder).toBeGreaterThan(body.renderOrder);
+
+    arrow.setColorblind(true);
+    expect(`#${body.material.color.getHexString()}`).toBe("#ffc21a");
+    expect(`#${body.material.emissive.getHexString()}`).toBe("#e39a00");
+    expect(`#${xray.material.color.getHexString()}`).toBe("#ffc21a");
+
+    arrow.setColorblind(false);
+    expect(`#${body.material.color.getHexString()}`).toBe("#3be37a");
   });
 
   describe("when the player hides it", () => {
@@ -344,6 +353,43 @@ describe("DestinationBeacon column", () => {
       expect(column.visible).toBe(true);
       expect((column.material as MeshBasicMaterial).opacity).toBeGreaterThan(0);
       expect((column.material as MeshBasicMaterial).opacity).toBeLessThan(1);
+    });
+  });
+
+  describe("with colorblind mode", () => {
+    it("defaults dropoff beacon to green and switches to yellow when colorblind is enabled", () => {
+      const beacon = new DestinationBeacon(RADIUS);
+      beacon.show(0, 0, 0, { kicker: "DROP-OFF", title: "BIG BEN" });
+      const column = beacon.root.children[0] as Mesh;
+      const glow = beacon.root.children[1] as Mesh;
+      const columnColor = column.geometry.getAttribute("color");
+      expect(columnColor.getX(0)).toBeCloseTo(0.2);
+      expect(columnColor.getY(0)).toBeCloseTo(1);
+      expect(columnColor.getZ(0)).toBeCloseTo(0.42);
+      expect(glow.geometry.getAttribute("color").getY(0)).toBeGreaterThan(
+        glow.geometry.getAttribute("color").getX(0),
+      );
+
+      beacon.setColorblind(true);
+      const yellowCol = column.geometry.getAttribute("color");
+      expect(yellowCol.getX(0)).toBeCloseTo(1);
+      expect(yellowCol.getY(0)).toBeCloseTo(0.76);
+      expect(yellowCol.getZ(0)).toBeCloseTo(0.1);
+      expect(glow.geometry.getAttribute("color").getX(0)).toBeGreaterThan(
+        glow.geometry.getAttribute("color").getY(0),
+      );
+
+      beacon.setColorblind(false);
+      expect(column.geometry.getAttribute("color").getY(0)).toBeCloseTo(1);
+    });
+
+    it("keeps surge beacons gold regardless of colorblind mode", () => {
+      const surge = new DestinationBeacon(RADIUS, undefined, "surge", false);
+      const column = surge.root.children[0] as Mesh;
+      expect(column.geometry.getAttribute("color").getX(0)).toBeCloseTo(1);
+      surge.setColorblind(true);
+      surge.setColorblind(false);
+      expect(column.geometry.getAttribute("color").getX(0)).toBeCloseTo(1);
     });
   });
 });

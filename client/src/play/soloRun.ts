@@ -25,9 +25,11 @@ import {
 } from "@taxiworld/shared";
 import { MathUtils, Vector3 } from "three";
 import {
+  loadColorblind,
   loadGps,
   loadGuideArrow,
   loadTouchLayout,
+  saveColorblind,
   saveGps,
   saveGuideArrow,
   saveSoloIntroDone,
@@ -183,7 +185,8 @@ export class SoloRun {
   private readonly audio = new GameAudio();
   private readonly nitroGauge = new NitroGauge();
   private readonly drive: CameraDrive = { speed: 0, forward: 0, lateral: 0 };
-  private readonly arrow = new GuideArrow(loadGuideArrow());
+  private colorblind = loadColorblind();
+  private readonly arrow = new GuideArrow(loadGuideArrow(), false, this.colorblind);
   private readonly navigator = new Navigator();
   private readonly tags = new NameTags();
   private readonly chatter = new Chatter();
@@ -350,7 +353,7 @@ export class SoloRun {
       reducedMotion: scene.reducedMotion,
       bloom: quality.post === "full",
     };
-    const beacon = new DestinationBeacon(undefined, markerEffects);
+    const beacon = new DestinationBeacon(undefined, markerEffects, "dropoff", this.colorblind);
     const chaosBeacon = new ChaosOrbBeacon(undefined, markerEffects);
     const pickupRing = new PickupRing(undefined, markerEffects);
     const feel = new CabFeel(scene, this.audio.sound, music);
@@ -684,6 +687,7 @@ export class SoloRun {
           setView: (view) => this.setView(view),
           setGps: (on) => this.setGps(on),
           setGuideArrow: (shown) => this.setGuideArrow(shown),
+          setColorblind: (on) => this.setColorblind(on),
           audio: audioEngine,
           setTouchLayout: (layout) => this.setTouchLayout(layout),
         });
@@ -712,6 +716,7 @@ export class SoloRun {
       view: this.ready?.scene.camera.view ?? loadView(),
       gps: this.personalGps,
       guideArrow: this.arrow.shown,
+      colorblind: this.colorblind,
       touchLayout: this.touchPad.layout,
     };
   }
@@ -736,6 +741,15 @@ export class SoloRun {
     this.arrow.shown = shown;
     saveGuideArrow(shown);
     this.ready?.hud.flashNotice(`Guide arrow: ${shown ? "on" : "off"}`);
+    this.ready?.hud.modal.syncMenu(this.settings());
+  }
+
+  private setColorblind(on: boolean): void {
+    this.colorblind = on;
+    saveColorblind(on);
+    this.arrow.setColorblind(on);
+    this.ready?.beacon.setColorblind(on);
+    this.ready?.hud.flashNotice(`Colorblind mode: ${on ? "on" : "off"}`);
     this.ready?.hud.modal.syncMenu(this.settings());
   }
 

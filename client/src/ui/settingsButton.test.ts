@@ -215,4 +215,37 @@ describe("createSettingsButton", () => {
     expect(setChannelEnabled).not.toHaveBeenCalled();
     expect(() => dispose()).not.toThrow();
   });
+
+  it("renders and syncs colorblind mode when provided", () => {
+    const { control } = fakeControl();
+    let active = false;
+    const set = vi.fn((on: boolean) => {
+      active = on;
+    });
+    const { element, dialog, dispose } = createSettingsButton(control, {
+      colorblind: { get: () => active, set },
+    });
+    const btn = element as unknown as FakeElement;
+    const dlg = dialog as unknown as FakeElement;
+    const inputs: FakeElement[] = [];
+    const walk = (node: FakeElement) => {
+      if (node.getAttribute("name") === "settings-colorblind") inputs.push(node);
+      for (const child of node.children) walk(child);
+    };
+    walk(dlg);
+    expect(inputs).toHaveLength(2);
+    const offInput = inputs[0]! as unknown as FakeElement & { checked?: boolean };
+    const onInput = inputs[1]! as unknown as FakeElement & { checked?: boolean };
+    expect(offInput.checked).toBe(true);
+    expect(onInput.checked).toBe(false);
+
+    onInput.dispatch("change");
+    expect(set).toHaveBeenCalledWith(true);
+
+    btn.click();
+    expect(onInput.checked).toBe(true);
+    expect(offInput.checked).toBe(false);
+
+    dispose();
+  });
 });

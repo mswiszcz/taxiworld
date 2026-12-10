@@ -31,11 +31,13 @@ import { music } from "./audio/musicPlayer.ts";
 import { sfxBank } from "./audio/sfx.ts";
 import { bootDestination, portalGuestName, shouldAutoStartRookieIntro } from "./app/portalFlow.ts";
 import {
+  loadColorblind,
   loadLoadout,
   loadName,
   loadPartyCode,
   loadSession,
   loadSoloIntroDone,
+  saveColorblind,
   saveLoadout,
   saveName,
   savePartyCode,
@@ -78,7 +80,9 @@ let refreshLanding: (() => void) | undefined;
 const personaSession = new PersonaSession();
 const kit = createPersonaKit(selectQuality(deviceTraits()));
 const PARTY_BADGE_PIXELS = 80;
-const settingsButton = createSettingsButton(audioEngine);
+const settingsButton = createSettingsButton(audioEngine, {
+  colorblind: { get: loadColorblind, set: saveColorblind },
+});
 
 type ScreenScene = Extract<MusicScene, "menu" | "silent">;
 

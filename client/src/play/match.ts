@@ -37,6 +37,7 @@ import {
   type LicenceGrade,
   type OwnerProgress,
   type PartySettings,
+  type PodiumEntry,
   type QuickChatId,
   type SelfState,
   type ServerMessage,
@@ -57,11 +58,13 @@ import {
 import {
   addPendingNewPassenger,
   consumePendingNewPassenger,
+  loadColorblind,
   loadGps,
   loadGuideArrow,
   loadTouchLayout,
   loadSeenPassengerIntros,
   markPassengerIntroSeen,
+  saveColorblind,
   saveGps,
   saveGuideArrow,
   saveTouchLayout,
@@ -123,7 +126,6 @@ import { stampCustomers } from "../game/passportMarks.ts";
 import { tagOpacity, tagScale } from "../game/screenSpace.ts";
 import { missionCard } from "../game/wallet.ts";
 import { nextCab, resultsBalance } from "../game/nextCab.ts";
-import { driftSteerSign, driftStopInput, driftStopped } from "../game/shiftEnd.ts";
 import { Controls } from "../input/controls.ts";
 import { DriveInputSampler, lockedInput, type Action } from "../input/mapping.ts";
 import { buzz, isTouchMode } from "../input/touchMode.ts";
@@ -142,7 +144,7 @@ import { ChaosOrbBeacon, DestinationBeacon, GuideArrow, PickupRing } from "../re
 import { cabSize } from "../render/models/car.ts";
 import { PASSENGER_HEX } from "../render/models/people.ts";
 import { resolvePodiumAnchor } from "../game/podiumLayout.ts";
-import { PodiumStage } from "../render/podiumStage.ts";
+import { PodiumStage, type PodiumCameraFlight } from "../render/podiumStage.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
 import { Stage } from "../render/stage.ts";
 import { BoostTint } from "../ui/boostTint.ts";
@@ -292,7 +294,8 @@ export class Match {
   private readonly drive: CameraDrive = { speed: 0, forward: 0, lateral: 0 };
   private spec: CarSpec | undefined;
   private readonly nitroGauge = new NitroGauge();
-  private readonly arrow = new GuideArrow(loadGuideArrow());
+  private colorblind = loadColorblind();
+  private readonly arrow = new GuideArrow(loadGuideArrow(), false, this.colorblind);
   private personalGps = loadGps();
   private beacon: DestinationBeacon | undefined;
   private surgeBeacon: DestinationBeacon | undefined;
@@ -332,7 +335,6 @@ export class Match {
   private status: ConnectionStatus = { kind: "connecting" };
   private disposed = false;
   private resultsDue = false;
-  private shiftEndDrift: { steer: 1 | -1; reducedMotion: boolean } | undefined;
   private watchedPodiumAd = false;
   private rushAnnounced = false;
   private lastStreakTier: CabTier = "plain";
@@ -479,7 +481,12 @@ export class Match {
       reducedMotion: scene.reducedMotion,
       bloom: quality.post === "full",
     };
-    const beacon = (this.beacon = new DestinationBeacon(undefined, markerEffects));
+    const beacon = (this.beacon = new DestinationBeacon(
+      undefined,
+      markerEffects,
+      "dropoff",
+      this.colorblind,
+    ));
     const surgeBeacon = (this.surgeBeacon = new DestinationBeacon(16, markerEffects, "surge"));
     const chaosBeacon = (this.chaosBeacon = new ChaosOrbBeacon(undefined, markerEffects));
     const pickupRing = (this.pickupRing = new PickupRing(undefined, markerEffects));
@@ -840,7 +847,9 @@ export class Match {
     );
     this.remotes = frame.remotes;
     this.snapshot = snapshot;
-    if (snapshot.self.onShift && this.scene?.camera.framingCar) this.releaseShiftShot();
+    if (snapshot.self.onShift && (this.scene?.camera.framingCar || this.podium)) {
+      this.releaseShiftShot();
+    }
     this.coinRun?.snapshot(snapshot.coins, this.time);
     const began = this.show?.shift(snapshot.self.onShift, this.time);
     if (began === "first") this.announceEvents();
@@ -1277,13 +1286,23 @@ export class Match {
             this.resultsDue = false;
             if (!this.disposed && due) this.showResults(hud, event);
           });
-        this.shiftEndDrift = {
-          steer: driftSteerSign(this.lastInput.steer),
-          reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-        };
-        this.scene?.worldView.holdCheer(true);
-        if (this.scene) this.scene.camera.frameCar(results);
-        else results();
+        if (event.podium && event.podium.length > 0 && this.scene && this.city) {
+          const cam = this.scene.stage.camera;
+          const dir = cam.getWorldDirection(this.projected);
+          const start = {
+            position: [cam.position.x, cam.position.y, cam.position.z] as [number, number, number],
+            target: [
+              cam.position.x + dir.x * 18,
+              cam.position.y + dir.y * 18,
+              cam.position.z + dir.z * 18,
+            ] as [number, number, number],
+            fov: cam.fov,
+          };
+          this.audio.sound.cue("whoosh");
+          this.mountPodium(event.podium, { start, onArrive: results });
+        } else {
+          results();
+        }
         return;
       }
     }
@@ -1344,32 +1363,8 @@ export class Match {
     shop: NonNullable<Match["shop"]>,
   ): void {
     const podium = !this.setup.party ? event.podium : undefined;
-    if (podium && podium.length > 0 && this.scene && this.city) {
-      this.disposePodium();
-      const anchor = resolvePodiumAnchor(this.city, this.drawnHeight);
-      this.podium = new PodiumStage(
-        podium,
-        anchor,
-        this.kit,
-        this.scene.reducedMotion,
-        this.scene.stage.scene,
-        {
-          onDriftStart: () => this.audio.sound.cue("whoosh"),
-          onCarSettle: (rank, horn) => {
-            if (rank === 1) {
-              this.audio.sound.driftTurbo(2);
-              this.audio.sound.cheer();
-            } else {
-              this.audio.sound.thud(0.45);
-            }
-            this.audio.sound.playHorn(horn);
-          },
-          onFirework: () => this.audio.sound.thud(0.22),
-        },
-      );
-      this.scene.stage.scene.add(this.podium.root);
-      this.savedCameraNear = this.scene.stage.camera.near;
-      this.setPodiumSceneHidden(true);
+    if (podium && podium.length > 0 && !this.podium) {
+      this.mountPodium(podium);
     }
     hud.showResults(
       {
@@ -1670,8 +1665,44 @@ export class Match {
     midgameThen("nextShift", sendStart);
   }
 
+  private mountPodium(entries: readonly PodiumEntry[], flight?: PodiumCameraFlight): void {
+    if (!this.scene || !this.city) return;
+    this.disposePodium();
+    const anchor = resolvePodiumAnchor(this.city, this.drawnHeight);
+    this.podium = new PodiumStage(
+      entries,
+      anchor,
+      this.kit,
+      this.scene.reducedMotion,
+      this.scene.stage.scene,
+      {
+        onDriftStart: () => this.audio.sound.cue("whoosh"),
+        onCarSettle: (rank, horn) => {
+          if (rank === 1) {
+            this.audio.sound.driftTurbo(2);
+            this.audio.sound.cheer();
+          } else {
+            this.audio.sound.thud(0.45);
+          }
+          this.audio.sound.playHorn(horn);
+        },
+        onFirework: () => this.audio.sound.thud(0.22),
+      },
+      flight,
+    );
+    this.scene.stage.scene.add(this.podium.root);
+    this.savedCameraNear = this.scene.stage.camera.near;
+    this.setPodiumSceneHidden(true);
+  }
+
   private setPodiumSceneHidden(hidden: boolean): void {
     const visible = !hidden;
+    this.hud?.setPodiumMode(hidden);
+    if (this.touch) {
+      this.touch.root.style.visibility = hidden ? "hidden" : "";
+      this.touch.root.style.pointerEvents = hidden ? "none" : "";
+    }
+    this.popups.root.hidden = hidden;
     if (this.ownCab) this.ownCab.rig.root.visible = visible;
     if (this.scene) {
       this.scene.worldView.root.visible = visible;
@@ -1734,7 +1765,6 @@ export class Match {
     this.disposePodium();
     this.scene?.camera.releaseCar();
     this.scene?.worldView.holdCheer(false);
-    this.shiftEndDrift = undefined;
     this.resultsDue = false;
   }
 
@@ -1777,6 +1807,7 @@ export class Match {
           setView: (view) => this.setView(view),
           setGps: (on) => this.setGps(on),
           setGuideArrow: (shown) => this.setGuideArrow(shown),
+          setColorblind: (on) => this.setColorblind(on),
           audio: audioEngine,
           setTouchLayout: (layout) => this.setTouchLayout(layout),
           tier: this.setup.party
@@ -1809,6 +1840,7 @@ export class Match {
       gps: this.gps(),
       partyGpsOff: this.partyGpsOff(),
       guideArrow: this.arrow.shown,
+      colorblind: this.colorblind,
       touchLayout: this.touchPad.layout,
     };
   }
@@ -1840,6 +1872,15 @@ export class Match {
     this.arrow.shown = shown;
     saveGuideArrow(shown);
     this.hud?.flashNotice(`Guide arrow: ${shown ? "on" : "off"}`);
+    this.hud?.modal.syncMenu(this.settings());
+  }
+
+  private setColorblind(on: boolean): void {
+    this.colorblind = on;
+    saveColorblind(on);
+    this.arrow.setColorblind(on);
+    this.beacon?.setColorblind(on);
+    this.hud?.flashNotice(`Colorblind mode: ${on ? "on" : "off"}`);
     this.hud?.modal.syncMenu(this.settings());
   }
 
@@ -1946,17 +1987,12 @@ export class Match {
     while (this.accumulator >= TICK_DT) {
       this.accumulator -= TICK_DT;
       const held =
-        locked || this.hud?.modal.open || adBreakActive() || this.show?.inputLocked(this.time);
-      if (this.shiftEndDrift && driftStopped(predictor.state)) this.shiftEndDrift = undefined;
-      const input = this.shiftEndDrift
-        ? driftStopInput(
-            predictor.state,
-            this.shiftEndDrift.steer,
-            this.shiftEndDrift.reducedMotion,
-          )
-        : held
-          ? lockedInput(this.sampler.sample())
-          : this.sampler.sample();
+        locked ||
+        Boolean(this.podium) ||
+        this.hud?.modal.open ||
+        adBreakActive() ||
+        this.show?.inputLocked(this.time);
+      const input = held ? lockedInput(this.sampler.sample()) : this.sampler.sample();
       this.seq += 1;
       const before = speedOf(predictor.state);
       const step = predictor.applyInput(this.seq, input);

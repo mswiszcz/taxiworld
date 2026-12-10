@@ -14,7 +14,13 @@ import {
   type LessonEvent,
   type LessonRun,
 } from "@taxiworld/shared";
-import { loadTouchLayout, saveTouchLayout, type Loadout } from "../app/storage.ts";
+import {
+  loadColorblind,
+  loadTouchLayout,
+  saveColorblind,
+  saveTouchLayout,
+  type Loadout,
+} from "../app/storage.ts";
 import { audioEngine } from "../audio/audioEngine.ts";
 import { music } from "../audio/musicPlayer.ts";
 import { screechIntensity } from "../audio/sound.ts";
@@ -102,6 +108,7 @@ export class SchoolRun {
   private cast = NOBODY;
   private loading: LoadingScreen | undefined;
   private ready: Ready | undefined;
+  private colorblind = loadColorblind();
   private lesson: Lesson;
   private session: LessonSession | undefined;
   private hud: SchoolHud | undefined;
@@ -175,6 +182,7 @@ export class SchoolRun {
         reducedMotion: scene.reducedMotion,
         bloom: level.quality.post === "full",
       },
+      this.colorblind,
     );
     const smash = new StreetSmash({
       streetLife: scene.cityView.streetLife,
@@ -491,6 +499,7 @@ export class SchoolRun {
           exit: () => this.callbacks.back(),
           settings: () => this.settings(),
           setView: (view) => this.setView(view),
+          setColorblind: (on) => this.setColorblind(on),
           audio: audioEngine,
           setTouchLayout: (layout) => this.setTouchLayout(layout),
         });
@@ -500,8 +509,16 @@ export class SchoolRun {
   private settings(): MenuSettings {
     return {
       view: this.ready?.scene.camera.view ?? loadView(),
+      colorblind: this.colorblind,
       touchLayout: this.touchPad.layout,
     };
+  }
+
+  private setColorblind(on: boolean): void {
+    this.colorblind = on;
+    saveColorblind(on);
+    this.ready?.markers.setColorblind(on);
+    this.hud?.modal.syncMenu(this.settings());
   }
 
   private setView(view: CameraView): void {

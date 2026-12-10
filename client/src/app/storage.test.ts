@@ -2,10 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultPersona, encodePersona, personaSchema } from "@taxiworld/shared";
 import {
   loadAudioSettings,
+  loadColorblind,
   loadGps,
   loadGuideArrow,
   loadLoadout,
   saveAudioSettings,
+  saveColorblind,
   saveGps,
   saveGuideArrow,
   saveLoadout,
@@ -136,6 +138,35 @@ describe("loadGuideArrow", () => {
 
     it("saves without throwing", () => {
       expect(() => saveGuideArrow(true)).not.toThrow();
+    });
+  });
+});
+
+describe("loadColorblind", () => {
+  describe("without a saved choice", () => {
+    beforeEach(() => stubStorage());
+
+    it("defaults to off", () => {
+      expect(loadColorblind()).toBe(false);
+    });
+  });
+
+  describe("with a saved choice", () => {
+    beforeEach(() => stubStorage());
+
+    it("round-trips true and false", () => {
+      saveColorblind(true);
+      expect(loadColorblind()).toBe(true);
+      saveColorblind(false);
+      expect(loadColorblind()).toBe(false);
+    });
+  });
+
+  describe("with a garbage value", () => {
+    beforeEach(() => stubStorage(new Map([["taxiworld.colorblind", "{oops"]])));
+
+    it("falls back to off", () => {
+      expect(loadColorblind()).toBe(false);
     });
   });
 });

@@ -25,6 +25,7 @@ export interface PauseMenu {
   setView: (view: CameraView) => void;
   setGps?: (on: boolean) => void;
   setGuideArrow?: (shown: boolean) => void;
+  setColorblind?: (on: boolean) => void;
   audio: AudioSettingsControl;
   setTouchLayout?: (layout: TouchLayout) => void;
   tier?: GarageTier;
@@ -299,6 +300,15 @@ function settingChoice(
           arrow.check(onOff(settings.guideArrow ?? false));
           arrow.hold(arrowHold(settings));
         },
+      };
+    }
+    case "colorblind": {
+      const colorblind = choiceGroup("menu-colorblind", "Colorblind mode", ON_OFF, (value) =>
+        menu.setColorblind?.(value === "on"),
+      );
+      return {
+        group: colorblind.group,
+        sync: (settings) => colorblind.check(onOff(settings.colorblind ?? false)),
       };
     }
     case "touchLayout": {

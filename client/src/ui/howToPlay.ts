@@ -95,7 +95,7 @@ export function howToPlay(tier?: GarageTier): HTMLElement {
     ),
     section(
       "Deliver",
-      "Follow the route to the yellow beacon and stop inside its rings.",
+      "Follow the route to the green beacon and stop inside its rings.",
       "The fare timer by your driver counts down. If it runs out, the passenger leaves.",
       `Arrive with over ${percent(SPEEDY_FRACTION)} of the fare time left for Speedy: +${Math.round(SPEED_BONUS.speedy * 100)}% Speed Bonus and an instant Nitro refill! Over ${percent(NORMAL_FRACTION)} is Normal (+${Math.round(SPEED_BONUS.normal * 100)}%).`,
       `A fare pays ${formatMoney(FARE_BASE)} plus ${formatMoney(FARE_PER_METER * 1000)} per km, plus tips.`,

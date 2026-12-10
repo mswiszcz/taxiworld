@@ -30,7 +30,17 @@ function gearIcon(): SVGSVGElement {
   return svg;
 }
 
-export function createSettingsButton(control: AudioSettingsControl): {
+export interface SettingsOptions {
+  colorblind?: {
+    get(): boolean;
+    set(on: boolean): void;
+  };
+}
+
+export function createSettingsButton(
+  control: AudioSettingsControl,
+  options?: SettingsOptions,
+): {
   element: HTMLButtonElement;
   dialog: HTMLDialogElement;
   close(): void;
@@ -38,6 +48,44 @@ export function createSettingsButton(control: AudioSettingsControl): {
 } {
   let disposed = false;
   const audio = createAudioSettings(control);
+  const colorblind = options?.colorblind;
+  const colorblindListeners: Array<{ input: HTMLInputElement; handler: () => void }> = [];
+  let syncColorblind = () => {};
+  let colorblindSection: HTMLElement | undefined;
+  if (colorblind) {
+    const offInput = el("input", { type: "radio", name: "settings-colorblind", value: "off" });
+    const onInput = el("input", { type: "radio", name: "settings-colorblind", value: "on" });
+    const onOffChange = () => colorblind.set(false);
+    const onOnChange = () => colorblind.set(true);
+    offInput.addEventListener("change", onOffChange);
+    onInput.addEventListener("change", onOnChange);
+    colorblindListeners.push(
+      { input: offInput, handler: onOffChange },
+      { input: onInput, handler: onOnChange },
+    );
+    syncColorblind = () => {
+      const active = colorblind.get();
+      offInput.checked = !active;
+      onInput.checked = active;
+    };
+    syncColorblind();
+    colorblindSection = el(
+      "section",
+      { class: "settings-section" },
+      el("h3", { class: "settings-section-title" }, "Accessibility"),
+      el(
+        "fieldset",
+        { class: "menu-choice" },
+        el("legend", { class: "menu-choice-legend" }, "Colorblind mode"),
+        el(
+          "div",
+          { class: "menu-choice-options" },
+          el("label", { class: "menu-option" }, offInput, el("span", {}, "Off")),
+          el("label", { class: "menu-option" }, onInput, el("span", {}, "On")),
+        ),
+      ),
+    );
+  }
   const closeBtn = el(
     "button",
     { type: "button", class: "btn btn-primary settings-close" },
@@ -64,12 +112,14 @@ export function createSettingsButton(control: AudioSettingsControl): {
       el("h3", { class: "settings-section-title" }, "Audio"),
       audio.element,
     ),
+    ...(colorblindSection ? [colorblindSection] : []),
     el("div", { class: "settings-actions" }, closeBtn),
   );
 
   const isOpen = (): boolean => Boolean(dialog.open) || dialog.getAttribute("open") !== null;
 
   const open = (): void => {
+    syncColorblind();
     if (typeof dialog.showModal === "function") {
       if (!dialog.open) dialog.showModal();
     } else {
@@ -119,6 +169,9 @@ export function createSettingsButton(control: AudioSettingsControl): {
       closeBtn.removeEventListener("click", onDoneClick);
       dialog.removeEventListener("click", onDialogClick);
       dialog.removeEventListener("close", onDialogClose);
+      for (const { input, handler } of colorblindListeners) {
+        input.removeEventListener("change", handler);
+      }
       audio.dispose();
     },
   };

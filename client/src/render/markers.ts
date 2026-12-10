@@ -38,6 +38,10 @@ import {
 } from "./markerMaterials.ts";
 import {
   ATLAS_SIZE,
+  COLUMN_RGB,
+  GOLD_COLUMN_RGB,
+  GOLD_RING_TINT,
+  RING_TINT,
   beaconColumnGeometry,
   columnFade,
   beaconGlowGeometry,
@@ -65,7 +69,10 @@ const MOUNT_TILT = 0.42;
 const ARROW_CLEAR = 2;
 const ARROW_FULL = 4;
 const TURN_RATE = 9;
-const XRAY_OPACITY = 0.38;
+const GUIDE_GREEN = { color: "#3be37a", emissive: "#13a64a" } as const;
+const GUIDE_YELLOW = { color: "#ffc21a", emissive: "#e39a00" } as const;
+const BEACON_GREEN_ACCENT = "#3be37a";
+const BEACON_YELLOW_ACCENT = "#ffc21a";
 const PICKUP_RADIUS = 2.4;
 const FROZEN_TIME = 0.37;
 export const DISPLAY_FONT = '"Lilita One", "Arial Black", system-ui, sans-serif';
@@ -164,11 +171,13 @@ export function labelPlacement(eye: Point3, anchor: Point3, view: LabelView): La
   };
 }
 
+const XRAY_OPACITY = 0.38;
+
 function drawArcadeLabel(
   context: CanvasRenderingContext2D,
   kicker: string,
   title: string,
-  accent = "#ffc21a",
+  accent = BEACON_GREEN_ACCENT,
 ): void {
   context.translate(256, 80);
   context.transform(1, 0, -0.18, 1, 0, 0);
@@ -205,8 +214,8 @@ export class GuideArrow {
   private readonly arrowGroup = new Group();
   private readonly body: ExtrudeGeometry;
   private readonly material = new MeshStandardMaterial({
-    color: "#ffc21a",
-    emissive: "#e39a00",
+    color: GUIDE_GREEN.color,
+    emissive: GUIDE_GREEN.emissive,
     emissiveIntensity: 0.45,
     roughness: 0.25,
     metalness: 0.05,
@@ -220,7 +229,7 @@ export class GuideArrow {
     fog: false,
   });
   private readonly xrayMaterial = new MeshBasicMaterial({
-    color: "#ffc21a",
+    color: GUIDE_GREEN.color,
     transparent: true,
     opacity: XRAY_OPACITY,
     depthTest: true,
@@ -237,9 +246,10 @@ export class GuideArrow {
   private reducedMotion: boolean;
   private yaw: number | undefined;
 
-  constructor(shown = false, reducedMotion = false) {
+  constructor(shown = false, reducedMotion = false, colorblind = false) {
     this.shown = shown;
     this.reducedMotion = reducedMotion;
+    this.applyPalette(colorblind);
     const outline = new Shape();
     outline.moveTo(1.6, 0);
     outline.lineTo(0, 1.15);
@@ -280,6 +290,17 @@ export class GuideArrow {
 
   setReducedMotion(reducedMotion: boolean): void {
     this.reducedMotion = reducedMotion;
+  }
+
+  setColorblind(colorblind: boolean): void {
+    this.applyPalette(colorblind);
+  }
+
+  private applyPalette(colorblind: boolean): void {
+    const palette = colorblind ? GUIDE_YELLOW : GUIDE_GREEN;
+    this.material.color.set(palette.color);
+    this.material.emissive.set(palette.emissive);
+    this.xrayMaterial.color.set(palette.color);
   }
 
   dispose(): void {
@@ -371,6 +392,7 @@ export class DestinationBeacon {
   readonly root = new Group();
   private label: Sprite | undefined;
   private drawnLabel: DropoffLabel | undefined;
+  private readonly glow: Mesh;
   private readonly column: Mesh;
   private readonly columnMaterial: MeshBasicMaterial;
   private readonly glowClock: Clock;
@@ -385,15 +407,19 @@ export class DestinationBeacon {
   constructor(
     private readonly radius = DROPOFF_RADIUS,
     private readonly effects: MarkerEffects = FULL_EFFECTS,
-    theme: BeaconTheme = "dropoff",
+    private readonly theme: BeaconTheme = "dropoff",
+    private colorblind = false,
   ) {
     const glowing = breathingMaterial(glowStrength(effects.bloom));
-    const glowGeometry = beaconGlowGeometry(radius);
+    const glowGeometry = beaconGlowGeometry(radius, this.usesGold() ? GOLD_RING_TINT : RING_TINT);
     this.glowClock = glowing.clock;
-    const glow = new Mesh(glowGeometry, glowing.material);
+    const glow = (this.glow = new Mesh(glowGeometry, glowing.material));
 
     const columnMat = columnMaterial();
-    const columnGeometry = beaconColumnGeometry(radius);
+    const columnGeometry = beaconColumnGeometry(
+      radius,
+      this.usesGold() ? GOLD_COLUMN_RGB : COLUMN_RGB,
+    );
     const column = new Mesh(columnGeometry, columnMat);
     column.renderOrder = COLUMN_RENDER_ORDER;
     this.column = column;
@@ -404,15 +430,7 @@ export class DestinationBeacon {
     this.swayClock = swaying.clock;
     const solidGeometry = beaconSolidGeometry(radius, fencePanelCount(radius, effects.vfx));
     const solid = new Mesh(solidGeometry, swaying.material);
-    this.owned.push(
-      glowing.material,
-      glowGeometry,
-      columnMat,
-      columnGeometry,
-      atlas,
-      swaying.material,
-      solidGeometry,
-    );
+    this.owned.push(glowing.material, columnMat, atlas, swaying.material, solidGeometry);
 
     if (theme === "surge") {
       this.root.add(column, glow);
@@ -420,6 +438,27 @@ export class DestinationBeacon {
       this.root.add(column, glow, solid);
     }
     this.root.visible = false;
+  }
+
+  private usesGold(): boolean {
+    return this.theme === "surge" || this.colorblind;
+  }
+
+  setColorblind(colorblind: boolean): void {
+    if (this.colorblind === colorblind) return;
+    this.colorblind = colorblind;
+    if (this.theme === "surge") return;
+    this.column.geometry.dispose();
+    this.column.geometry = beaconColumnGeometry(
+      this.radius,
+      this.usesGold() ? GOLD_COLUMN_RGB : COLUMN_RGB,
+    );
+    this.glow.geometry.dispose();
+    this.glow.geometry = beaconGlowGeometry(
+      this.radius,
+      this.usesGold() ? GOLD_RING_TINT : RING_TINT,
+    );
+    if (this.drawnLabel) this.redrawLabel(this.drawnLabel);
   }
 
   show(x: number, y: number, z: number, label: DropoffLabel): void {
@@ -450,11 +489,17 @@ export class DestinationBeacon {
   dispose(): void {
     this.label?.material.map?.dispose();
     this.label?.material.dispose();
+    this.glow.geometry.dispose();
+    this.column.geometry.dispose();
     for (const resource of this.owned) resource.dispose();
   }
 
+  private labelAccent(): string {
+    return this.usesGold() ? BEACON_YELLOW_ACCENT : BEACON_GREEN_ACCENT;
+  }
+
   private createLabel(label: DropoffLabel): void {
-    const accent = "#ffc21a";
+    const accent = this.labelAccent();
     this.label = new Sprite(
       new SpriteMaterial({
         map: canvasTexture(LABEL_WIDTH, LABEL_HEIGHT, (context) =>
@@ -495,7 +540,7 @@ export class DestinationBeacon {
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Canvas 2D is not available");
     context.clearRect(0, 0, LABEL_WIDTH, LABEL_HEIGHT);
-    drawArcadeLabel(context, label.kicker, label.title, "#ffc21a");
+    drawArcadeLabel(context, label.kicker, label.title, this.labelAccent());
     texture.needsUpdate = true;
     this.drawnLabel = label;
   }

@@ -58,12 +58,12 @@ describe("controlRows", () => {
 });
 
 describe("menuSettings", () => {
-  it("offers GPS and the arrow in a match", () => {
-    expect(menuSettings(MATCH_MENU)).toEqual(["view", "gps", "guideArrow", "sound"]);
+  it("offers GPS, the arrow, and colorblind mode in a match", () => {
+    expect(menuSettings(MATCH_MENU)).toEqual(["view", "gps", "guideArrow", "colorblind", "sound"]);
   });
 
-  it("hides GPS and the arrow in the school", () => {
-    expect(menuSettings(SCHOOL_MENU)).toEqual(["view", "sound"]);
+  it("hides GPS and the arrow in the school while keeping colorblind mode", () => {
+    expect(menuSettings(SCHOOL_MENU)).toEqual(["view", "colorblind", "sound"]);
   });
 
   it("adds the touch layout only for touch", () => {
