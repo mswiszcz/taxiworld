@@ -300,6 +300,14 @@ export class Sound {
     this.hornVariant = variant;
   }
 
+  /** Plays a one-off horn salute in the requested variant without overwriting the own cab's horn. */
+  playHorn(variant: HornVariant): void {
+    const context = this.buses?.context;
+    if (!context) return;
+    const recorded = this.clipPool(HORN_SFX[variant], "horn")?.duration;
+    this.engine.duckMusic(Math.max(0.6, recorded ?? this.horn(context.currentTime, variant)));
+  }
+
   /** Selects the active cab's engine voice profile and resets shift state. */
   setCar(carId: CarId): void {
     this.carId = carId;
@@ -459,11 +467,9 @@ export class Sound {
       case "whoosh":
         if (!this.clip("whoosh")) this.sweep(now, 0.5, 0.3, 350, 2600, this.out("whoosh"));
         return;
-      case "horn": {
-        const recorded = this.clipPool(HORN_SFX[this.hornVariant], "horn")?.duration;
-        this.engine.duckMusic(Math.max(0.6, recorded ?? this.horn(now)));
+      case "horn":
+        this.playHorn(this.hornVariant);
         return;
-      }
       case "kaching":
         if (!this.clip("kaching")) this.kaching(now);
         this.engine.duckMusic(1);
@@ -899,9 +905,9 @@ export class Sound {
     filter.frequency.exponentialRampToValueAtTime(from, at + seconds);
   }
 
-  private horn(at: number): number {
+  private horn(at: number, variant: HornVariant = this.hornVariant): number {
     const context = this.buses!.context;
-    const voice = HORNS[this.hornVariant];
+    const voice = HORNS[variant];
     const filter = context.createBiquadFilter();
     filter.type = "lowpass";
     filter.frequency.value = voice.cutoff;

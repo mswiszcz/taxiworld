@@ -18,7 +18,7 @@ export interface PodiumSlot {
   z: number;
   height: number;
   playerYaw: number;
-  idleClip: "cheer_a" | "cheer_b";
+  idleClip: "cheer_a" | "cheer_b" | "dance_twist";
   carX: number;
   carZ: number;
   carYaw: number;
@@ -63,7 +63,7 @@ export const PODIUM_SLOTS: readonly [PodiumSlot, PodiumSlot, PodiumSlot] = [
     z: 0.9,
     height: 1.05,
     playerYaw: -Math.PI / 2,
-    idleClip: "cheer_a",
+    idleClip: "dance_twist",
     carX: 0,
     carZ: -4.4,
     carYaw: -Math.PI / 2 + 0.42,
@@ -273,5 +273,39 @@ export function podiumCameraFrame(width: number, height: number): PodiumCameraFr
     fov: 56,
     position: [0, 2.0, 12.5],
     target: [0, 3.2, 0],
+  };
+}
+
+const CRANE_SECONDS = 1.55;
+
+/**
+ * Adds a sweeping crane intro and gentle broadcast parallax over `podiumCameraFrame`.
+ */
+export function podiumCameraShot(
+  width: number,
+  height: number,
+  elapsed: number,
+  reducedMotion: boolean,
+): PodiumCameraFrame {
+  const base = podiumCameraFrame(width, height);
+  if (reducedMotion) return base;
+  const t = Math.min(1, Math.max(0, elapsed / CRANE_SECONDS));
+  const inv = 1 - t;
+  const easeOut = inv * inv * inv;
+  const swayWeight = 1 - easeOut;
+  const swayX = Math.sin(elapsed * 0.45) * 0.65 * swayWeight;
+  const swayY = Math.sin(elapsed * 0.32) * 0.1 * swayWeight;
+  return {
+    fov: base.fov + 4.0 * easeOut,
+    position: [
+      base.position[0] - 3.0 * easeOut + swayX,
+      base.position[1] + 1.55 * easeOut + swayY,
+      base.position[2] + 3.6 * easeOut,
+    ],
+    target: [
+      base.target[0] + 0.4 * easeOut,
+      base.target[1] + 0.25 * easeOut,
+      base.target[2] - 1.2 * easeOut,
+    ],
   };
 }

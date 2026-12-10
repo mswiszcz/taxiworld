@@ -1310,7 +1310,26 @@ export class Match {
     if (podium && podium.length > 0 && this.scene && this.city) {
       this.disposePodium();
       const anchor = resolvePodiumAnchor(this.city, this.drawnHeight);
-      this.podium = new PodiumStage(podium, anchor, this.kit, this.scene.reducedMotion);
+      this.podium = new PodiumStage(
+        podium,
+        anchor,
+        this.kit,
+        this.scene.reducedMotion,
+        this.scene.stage.scene,
+        {
+          onDriftStart: () => this.audio.sound.cue("whoosh"),
+          onCarSettle: (rank, horn) => {
+            if (rank === 1) {
+              this.audio.sound.driftTurbo(2);
+              this.audio.sound.cheer();
+            } else {
+              this.audio.sound.thud(0.45);
+            }
+            this.audio.sound.playHorn(horn);
+          },
+          onFirework: () => this.audio.sound.thud(0.22),
+        },
+      );
       this.scene.stage.scene.add(this.podium.root);
       this.savedCameraNear = this.scene.stage.camera.near;
       this.setPodiumSceneHidden(true);

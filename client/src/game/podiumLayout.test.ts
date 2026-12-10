@@ -5,6 +5,7 @@ import {
   PODIUM_SLOTS,
   WESTMINSTER_PODIUM_POS,
   podiumCameraFrame,
+  podiumCameraShot,
   podiumCarDriftPose,
   podiumDisplayOrder,
   podiumKeepouts,
@@ -41,6 +42,7 @@ describe("podiumLayout", () => {
 
     expect(first.driftDelay).toBeLessThan(second.driftDelay);
     expect(second.driftDelay).toBeLessThan(third.driftDelay);
+    expect(first.idleClip).toBe("dance_twist");
   });
 
   it("drives staggered car drift poses and settles onto final behind-player spots", () => {
@@ -126,5 +128,19 @@ describe("podiumLayout", () => {
     expect(landscape.position[2]).toBeGreaterThan(desktop.position[2]);
     expect(portrait.fov).toBe(58);
     expect(portrait.position[2]).toBeGreaterThan(landscape.position[2]);
+  });
+
+  it("sweeps a wide crane intro that settles smoothly into podiumCameraFrame", () => {
+    const base = podiumCameraFrame(1280, 720);
+    const opening = podiumCameraShot(1280, 720, 0, false);
+    const settled = podiumCameraShot(1280, 720, 1.6, false);
+    const reduced = podiumCameraShot(1280, 720, 0, true);
+
+    expect(opening.fov).toBeGreaterThan(base.fov);
+    expect(opening.position[1]).toBeGreaterThan(base.position[1]);
+    expect(opening.position[2]).toBeGreaterThan(base.position[2]);
+    expect(Math.abs(settled.position[2] - base.position[2])).toBeLessThan(1e-3);
+    expect(settled.fov).toBe(base.fov);
+    expect(reduced).toEqual(base);
   });
 });
