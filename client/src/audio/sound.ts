@@ -695,7 +695,7 @@ export class Sound {
   }
 
   private build(buses: AudioBuses): void {
-    const { context, sfx } = buses;
+    const { context, sfx, engine } = buses;
     this.buses = buses;
     this.noise = noiseBuffer(context);
 
@@ -715,9 +715,9 @@ export class Sound {
       this.engineDrive = context.createWaveShaper();
       this.engineDrive.curve = exhaustCurve(2.2);
       this.engineDrive.oversample = "2x";
-      this.enginePresence.connect(this.engineDrive).connect(this.engineGain).connect(sfx);
+      this.enginePresence.connect(this.engineDrive).connect(this.engineGain).connect(engine);
     } else {
-      this.enginePresence.connect(this.engineGain).connect(sfx);
+      this.enginePresence.connect(this.engineGain).connect(engine);
     }
     this.engineSynthGain = context.createGain();
     this.engineSynthGain.gain.value = 0;
@@ -814,7 +814,8 @@ export class Sound {
     const buses = this.buses;
     const picked = buses && this.bank.pick(pool);
     if (!buses || !picked) return undefined;
-    const { context, sfx } = buses;
+    const { context } = buses;
+    const bus = mixKey === "engine" ? buses.engine : buses.sfx;
     const source = context.createBufferSource();
     source.buffer = picked.buffer;
     source.playbackRate.value = rate;
@@ -824,9 +825,9 @@ export class Sound {
     const head = spatial ? this.spatialize(context, gain, spatial) : undefined;
     if (head) {
       source.connect(head.input);
-      gain.connect(sfx);
+      gain.connect(bus);
     } else {
-      source.connect(gain).connect(sfx);
+      source.connect(gain).connect(bus);
     }
     const voice: EngineLoopVoice = { source, gain };
     source.onended = () => {
@@ -978,10 +979,11 @@ export class Sound {
   }
 
   private out(id: SoundId, spatial?: SpatialCue): AudioNode {
-    const { context, sfx } = this.buses!;
+    const { context } = this.buses!;
+    const bus = id === "engine" ? this.buses!.engine : this.buses!.sfx;
     const gain = context.createGain();
     gain.gain.value = this.synthGain(id) * (spatial?.gain ?? 1);
-    gain.connect(sfx);
+    gain.connect(bus);
     return spatial ? this.spatialize(context, gain, spatial).input : gain;
   }
 }

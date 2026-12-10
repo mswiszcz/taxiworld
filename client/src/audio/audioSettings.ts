@@ -1,5 +1,5 @@
-export type AudioChannel = "master" | "music" | "sfx";
-export const AUDIO_CHANNELS: readonly AudioChannel[] = ["master", "music", "sfx"];
+export type AudioChannel = "master" | "music" | "sfx" | "engine";
+export const AUDIO_CHANNELS: readonly AudioChannel[] = ["master", "music", "sfx", "engine"];
 
 export interface ChannelSetting {
   enabled: boolean;
@@ -15,6 +15,7 @@ export function defaultAudioSettings(mutedByDefault: boolean): AudioSettings {
     master: { enabled: !mutedByDefault, volume: 1 },
     music: { enabled: true, volume: 1 },
     sfx: { enabled: true, volume: 1 },
+    engine: { enabled: true, volume: 1 },
   };
 }
 
@@ -73,6 +74,7 @@ export function normalizeAudioSettings(raw: unknown, mutedByDefault: boolean): A
     master: { ...defaults.master },
     music: { ...defaults.music },
     sfx: { ...defaults.sfx },
+    engine: { ...defaults.engine },
   };
 
   for (const channel of AUDIO_CHANNELS) {

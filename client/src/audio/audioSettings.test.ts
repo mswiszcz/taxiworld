@@ -16,14 +16,16 @@ describe("defaultAudioSettings", () => {
       master: { enabled: true, volume: 1 },
       music: { enabled: true, volume: 1 },
       sfx: { enabled: true, volume: 1 },
+      engine: { enabled: true, volume: 1 },
     });
   });
 
-  it("mutes only master when muted by default while keeping music and sfx enabled", () => {
+  it("mutes only master when muted by default while keeping music, sfx, and engine enabled", () => {
     expect(defaultAudioSettings(true)).toEqual({
       master: { enabled: false, volume: 1 },
       music: { enabled: true, volume: 1 },
       sfx: { enabled: true, volume: 1 },
+      engine: { enabled: true, volume: 1 },
     });
   });
 });
@@ -92,6 +94,7 @@ describe("normalizeAudioSettings", () => {
         master: { enabled: true, volume: 2 },
         music: { enabled: true, volume: 0 },
         sfx: { enabled: "yes", volume: Number.NaN },
+        engine: { enabled: false, volume: 0.4 },
       },
       true,
     );
@@ -99,6 +102,7 @@ describe("normalizeAudioSettings", () => {
       master: { enabled: true, volume: 1 },
       music: { enabled: false, volume: 0 },
       sfx: { enabled: true, volume: 1 },
+      engine: { enabled: false, volume: 0.4 },
     });
   });
 });

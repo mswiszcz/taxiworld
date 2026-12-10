@@ -39,11 +39,13 @@ describe("loadAudioSettings", () => {
         master: { enabled: false, volume: 1 },
         music: { enabled: true, volume: 1 },
         sfx: { enabled: true, volume: 1 },
+        engine: { enabled: true, volume: 1 },
       });
       expect(loadAudioSettings(false)).toEqual({
         master: { enabled: true, volume: 1 },
         music: { enabled: true, volume: 1 },
         sfx: { enabled: true, volume: 1 },
+        engine: { enabled: true, volume: 1 },
       });
     });
   });
@@ -56,6 +58,7 @@ describe("loadAudioSettings", () => {
         master: { enabled: true, volume: 0.8 },
         music: { enabled: false, volume: 0.45 },
         sfx: { enabled: true, volume: 0.6 },
+        engine: { enabled: true, volume: 0.3 },
       };
       saveAudioSettings(custom);
       expect(loadAudioSettings(true)).toEqual(custom);
@@ -70,6 +73,7 @@ describe("loadAudioSettings", () => {
         master: { enabled: true, volume: 1 },
         music: { enabled: true, volume: 1 },
         sfx: { enabled: true, volume: 1 },
+        engine: { enabled: true, volume: 1 },
       });
     });
   });
@@ -84,6 +88,7 @@ describe("loadAudioSettings", () => {
           master: { enabled: false, volume: 1 },
           music: { enabled: true, volume: 0.5 },
           sfx: { enabled: true, volume: 0.5 },
+          engine: { enabled: true, volume: 0.5 },
         }),
       ).not.toThrow();
     });

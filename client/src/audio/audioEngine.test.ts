@@ -6,6 +6,7 @@ const storage = vi.hoisted(() => ({
     master: { enabled: true, volume: 1 },
     music: { enabled: true, volume: 1 },
     sfx: { enabled: true, volume: 1 },
+    engine: { enabled: true, volume: 1 },
   } as AudioSettings,
   saved: [] as AudioSettings[],
 }));
@@ -146,16 +147,18 @@ describe("AudioEngine.unlock", () => {
     expect(context().resumes).toBe(1);
   });
 
-  it("starts master, sfx, and music levels from saved settings", () => {
+  it("starts master, sfx, engine, and music levels from saved settings", () => {
     storage.settings = {
       master: { enabled: true, volume: 0.5 },
       music: { enabled: true, volume: 0.5 },
       sfx: { enabled: true, volume: 0.5 },
+      engine: { enabled: true, volume: 0.5 },
     };
     const engine = new AudioEngine();
     engine.unlock();
     expect(engine.buses?.master.gain.value).toBeCloseTo(0.8 * 0.25);
     expect(engine.buses?.sfx.gain.value).toBeCloseTo(0.25);
+    expect(engine.buses?.engine.gain.value).toBeCloseTo(0.25);
     expect(engine.buses?.music.gain.value).toBeCloseTo(0.55 * 0.25);
   });
 
@@ -215,7 +218,7 @@ describe("AudioEngine.onReady", () => {
 });
 
 describe("AudioEngine channel settings", () => {
-  it("ramps master, music, and sfx buses on toggle and volume changes", () => {
+  it("ramps master, music, sfx, and engine buses independently on toggle and volume changes", () => {
     const engine = new AudioEngine();
     engine.unlock();
     engine.setChannelEnabled("master", false);
@@ -223,6 +226,8 @@ describe("AudioEngine channel settings", () => {
     engine.setChannelVolume("music", 0.5);
     engine.setChannelEnabled("sfx", false);
     engine.setChannelEnabled("sfx", true);
+    engine.setChannelVolume("engine", 0.5);
+    engine.setChannelEnabled("engine", false);
 
     expect(param(engine.buses!.master).targets).toEqual([
       [0, 2, 0.05],
@@ -233,6 +238,10 @@ describe("AudioEngine channel settings", () => {
     expect(param(engine.buses!.sfx).targets).toEqual([
       [0, 2, 0.05],
       [1, 2, 0.05],
+    ]);
+    expect(param(engine.buses!.engine).targets).toEqual([
+      [0.25, 2, 0.05],
+      [0, 2, 0.05],
     ]);
   });
 
@@ -252,6 +261,7 @@ describe("AudioEngine channel settings", () => {
         master: { enabled: true, volume: 1 },
         music: { enabled: true, volume: 0.5 },
         sfx: { enabled: true, volume: 1 },
+        engine: { enabled: true, volume: 1 },
       },
     ]);
   });
@@ -260,11 +270,13 @@ describe("AudioEngine channel settings", () => {
     const engine = new AudioEngine();
     engine.setChannelEnabled("master", false);
     engine.setChannelVolume("music", 0.5);
+    engine.setChannelVolume("engine", 0.5);
     expect(FakeContext.created).toHaveLength(0);
 
     engine.unlock();
     expect(engine.buses?.master.gain.value).toBe(0);
     expect(engine.buses?.music.gain.value).toBeCloseTo(0.55 * 0.25);
+    expect(engine.buses?.engine.gain.value).toBeCloseTo(0.25);
   });
 });
 

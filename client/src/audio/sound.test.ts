@@ -135,6 +135,7 @@ function setup(decoded: readonly string[] = SFX_URLS, load?: (url: string) => Pr
     context,
     master: new FakeGain(),
     sfx: new FakeGain(),
+    engine: new FakeGain(),
     music: new FakeGain(),
   } as unknown as AudioBuses;
   const engine = {
@@ -149,7 +150,7 @@ function setup(decoded: readonly string[] = SFX_URLS, load?: (url: string) => Pr
   const bank = new SfxBank(engine, SFX_URLS, loader, () => 0);
   const mix = new MixStore(structuredClone(mixStore.levels));
   const sound = new Sound(engine, bank, mix);
-  return { context, engine, sound, mix };
+  return { context, buses, engine, sound, mix };
 }
 
 const SIX_DB = 20 * Math.log10(2);
@@ -518,6 +519,51 @@ describe("Sound", () => {
       const before = context.sources.length;
       sound.driftTurbo(1);
       expect(context.sources.length).toBeGreaterThan(before);
+    });
+  });
+
+  describe("bus routing", () => {
+    it("routes engine synth, gear shift pops, and exhaust burbles to buses.engine while routing sfx to buses.sfx", async () => {
+      const { context, buses, sound } = setup();
+      await flush();
+
+      sound.drive({ speedRatio: 0.14, throttle: 1, drifting: false, airborne: false });
+      sound.drive({ speedRatio: 0.18, throttle: 1, drifting: false, airborne: false });
+      const upshiftSource = context.sources.find((source) =>
+        SFX.shiftPop.some((entry) => entry.url === source.buffer?.url),
+      );
+      expect(upshiftSource).toBeDefined();
+      expect((upshiftSource!.outputs[0] as FakeNode).outputs).toContain(buses.engine);
+
+      context.currentTime = 2;
+      sound.drive({ speedRatio: 0.3, throttle: 0, drifting: false, airborne: false });
+      const burbleSource = context.sources.find((source) =>
+        SFX.exhaustBurble.some((entry) => entry.url === source.buffer?.url),
+      );
+      expect(burbleSource).toBeDefined();
+      expect((burbleSource!.outputs[0] as FakeNode).outputs).toContain(buses.engine);
+
+      const engineUrls = new Set(ENGINE_LOOPS.map((entry) => entry.url));
+      const loopVoice = context.sources.find(
+        (source) => source.buffer?.url && engineUrls.has(source.buffer.url),
+      )!;
+      const engineFilter = (loopVoice.outputs[0] as FakeNode).outputs[0] as FakeFilter;
+      const enginePresence = engineFilter.outputs[0] as FakeFilter;
+      const engineDrive = enginePresence.outputs[0] as FakeShaper;
+      const engineGain = engineDrive.outputs[0] as FakeGain;
+      expect(engineGain.outputs).toContain(buses.engine);
+      expect(engineGain.outputs).not.toContain(buses.sfx);
+
+      sound.cue("tick");
+      const tickSource = context.sources.at(-1)!;
+      expect((tickSource.outputs[0] as FakeNode).outputs).toContain(buses.sfx);
+      expect((tickSource.outputs[0] as FakeNode).outputs).not.toContain(buses.engine);
+
+      sound.driftTurbo(2);
+      const turboSources = context.sources.slice(-2);
+      for (const source of turboSources) {
+        expect((source.outputs[0] as FakeNode).outputs).toContain(buses.sfx);
+      }
     });
   });
 });

@@ -19,6 +19,7 @@ export interface AudioBuses {
   context: AudioContext;
   master: GainNode;
   sfx: GainNode;
+  engine: GainNode;
   music: GainNode;
 }
 
@@ -143,6 +144,9 @@ export class AudioEngine implements AudioSettingsControl {
       case "sfx":
         this.applySfx();
         return;
+      case "engine":
+        this.applyEngine();
+        return;
       case "music":
         this.applyMusic();
         return;
@@ -161,6 +165,12 @@ export class AudioEngine implements AudioSettingsControl {
     sfx.gain.setTargetAtTime(this.sfxLevel(), context.currentTime, LEVEL_GLIDE);
   }
 
+  private applyEngine(): void {
+    if (!this.built) return;
+    const { context, engine } = this.built;
+    engine.gain.setTargetAtTime(this.engineLevel(), context.currentTime, LEVEL_GLIDE);
+  }
+
   private applyMusic(): void {
     if (!this.built) return;
     const { context, music } = this.built;
@@ -172,6 +182,7 @@ export class AudioEngine implements AudioSettingsControl {
   private applyLevels(): void {
     this.applyMaster();
     this.applySfx();
+    this.applyEngine();
     this.applyMusic();
   }
 
@@ -185,6 +196,10 @@ export class AudioEngine implements AudioSettingsControl {
 
   private sfxLevel(): number {
     return channelGain(this.settings.sfx) * dbToGain(this.mix.levels.buses.sfx);
+  }
+
+  private engineLevel(): number {
+    return channelGain(this.settings.engine) * dbToGain(this.mix.levels.buses.sfx);
   }
 
   private musicLevel(): number {
@@ -202,11 +217,14 @@ export class AudioEngine implements AudioSettingsControl {
     const sfx = context.createGain();
     sfx.gain.value = this.sfxLevel();
     sfx.connect(master);
+    const engine = context.createGain();
+    engine.gain.value = this.engineLevel();
+    engine.connect(master);
     const music = context.createGain();
     music.gain.value = this.musicLevel();
     music.connect(master);
     this.mix.onChange(() => this.applyLevels());
-    return { context, master, sfx, music };
+    return { context, master, sfx, engine, music };
   }
 }
 

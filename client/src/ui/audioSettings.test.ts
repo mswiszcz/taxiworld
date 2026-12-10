@@ -120,16 +120,17 @@ describe("createAudioSettings", () => {
     vi.unstubAllGlobals();
   });
 
-  it("renders Master, Music, and Sound FX rows matching initial settings", () => {
+  it("renders Master, Music, Sound FX, and Engine rows matching initial settings", () => {
     const { control } = fakeControl({
       master: { enabled: true, volume: 0.8 },
       music: { enabled: false, volume: 0.5 },
       sfx: { enabled: true, volume: 0.35 },
+      engine: { enabled: true, volume: 0.65 },
     });
     const { element } = createAudioSettings(control);
     const root = element as unknown as FakeElement;
 
-    expect(root.children).toHaveLength(3);
+    expect(root.children).toHaveLength(4);
 
     const master = rowControls(root, 0);
     expect(master.label.textContent).toBe("Master");
@@ -151,6 +152,12 @@ describe("createAudioSettings", () => {
     expect(sfx.toggle.getAttribute("aria-pressed")).toBe("true");
     expect(sfx.slider.value).toBe("35");
     expect(sfx.readout.textContent).toBe("35%");
+
+    const engine = rowControls(root, 3);
+    expect(engine.label.textContent).toBe("Engine");
+    expect(engine.toggle.getAttribute("aria-pressed")).toBe("true");
+    expect(engine.slider.value).toBe("65");
+    expect(engine.readout.textContent).toBe("65%");
   });
 
   it("toggles channel enabled state on button click", () => {
@@ -181,6 +188,14 @@ describe("createAudioSettings", () => {
     expect(setChannelVolume).toHaveBeenCalledWith("sfx", 0.42);
     expect(sfx.readout.textContent).toBe("42%");
     expect(sfx.slider.styles.get("--fill")).toBe("42%");
+
+    const engine = rowControls(root, 3);
+    engine.slider.value = "25";
+    engine.slider.dispatch("input");
+
+    expect(setChannelVolume).toHaveBeenCalledWith("engine", 0.25);
+    expect(engine.readout.textContent).toBe("25%");
+    expect(engine.slider.styles.get("--fill")).toBe("25%");
   });
 
   it("syncs external changes including master mute dimming", () => {
@@ -192,14 +207,19 @@ describe("createAudioSettings", () => {
       master: { enabled: false, volume: 0.7 },
       music: { enabled: true, volume: 0.6 },
       sfx: { enabled: true, volume: 0.9 },
+      engine: { enabled: true, volume: 0.4 },
     });
 
     const master = rowControls(root, 0);
     const music = rowControls(root, 1);
+    const engine = rowControls(root, 3);
     expect(master.row.getAttribute("data-muted")).toBe("true");
     expect(music.row.getAttribute("data-master-muted")).toBe("true");
+    expect(engine.row.getAttribute("data-master-muted")).toBe("true");
     expect(music.slider.value).toBe("60");
     expect(music.readout.textContent).toBe("60%");
+    expect(engine.slider.value).toBe("40");
+    expect(engine.readout.textContent).toBe("40%");
   });
 
   it("stops updating and handling events after dispose, and tolerates a second dispose", () => {

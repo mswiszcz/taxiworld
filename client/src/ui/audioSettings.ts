@@ -8,6 +8,7 @@ const CHANNEL_LABELS: Record<AudioChannel, string> = {
   master: "Master",
   music: "Music",
   sfx: "Sound FX",
+  engine: "Engine",
 };
 
 interface ChannelRow {
