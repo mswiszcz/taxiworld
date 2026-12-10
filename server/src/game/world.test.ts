@@ -6,6 +6,7 @@ import {
   FIRST_SHIFT_SECONDS,
   INTEREST_RADIUS,
   MAX_PLAYERS_PER_WORLD,
+  PARODY_CREATIVES,
   RECONNECT_GRACE_SECONDS,
   TICK_RATE,
   adSlotProp,
@@ -438,8 +439,8 @@ describe("World parody ads", () => {
     world.add(profileFor("a"), client);
     const welcome = messages[0] as Extract<ServerMessage, { t: "welcome" }>;
     expect(welcome.ads).toEqual([
-      [0, "parody-baker-st-crackers-wide"],
-      [1, "parody-space-taxi-tall"],
+      [0, PARODY_CREATIVES.billboard[0]],
+      [1, PARODY_CREATIVES.post[1 % PARODY_CREATIVES.post.length]],
     ]);
   });
 
@@ -455,8 +456,8 @@ describe("World parody ads", () => {
     const expected = {
       t: "ads",
       ads: [
-        [0, "parody-britbites-wide"],
-        [1, "parody-pigeon-post-tube-tall"],
+        [0, PARODY_CREATIVES.billboard[1 % PARODY_CREATIVES.billboard.length]],
+        [1, PARODY_CREATIVES.post[2 % PARODY_CREATIVES.post.length]],
       ],
     };
     expect(adMessages(first.messages)).toEqual([expected]);
