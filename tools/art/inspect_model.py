@@ -18,8 +18,8 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-PANEL_W = 640
-PANEL_H = 512
+PANEL_W = 960
+PANEL_H = 720
 SHEET_COLS = 3
 SHEET_ROWS = 2
 
@@ -198,6 +198,104 @@ def set_car_kit_visibility(objects, exhaust_variant=1):
             child.hide_render = hidden
 
 
+def set_car_max_kit_visibility(objects):
+    max_by_slot = {}
+    for obj in objects:
+        m = PART_SLOT.match(obj.name)
+        if m:
+            slot, var = m.group(1), int(m.group(2))
+            if var > max_by_slot.get(slot, -1):
+                max_by_slot[slot] = var
+    for obj in objects:
+        m = PART_SLOT.match(obj.name)
+        if not m:
+            obj.hide_render = False
+            continue
+        slot, var = m.group(1), int(m.group(2))
+        hidden = var != max_by_slot.get(slot, 0)
+        obj.hide_render = hidden
+        for child in obj.children_recursive:
+            child.hide_render = hidden
+
+
+def enable_opaque_backface_culling(meshes):
+    for m in meshes:
+        for mat in m.data.materials:
+            if mat and base_slot(mat.name) != "glass":
+                mat.use_backface_culling = True
+
+
+def apply_uv1_checker_overlay(meshes):
+    originals = {}
+    uv1_name = ""
+    for m in meshes:
+        if len(m.data.uv_layers) > 1:
+            uv1_name = m.data.uv_layers[1].name
+            break
+    if not uv1_name:
+        return originals
+
+    cache = {}
+    for m in meshes:
+        orig_mats = list(m.data.materials)
+        originals[m] = orig_mats
+        for idx, mat in enumerate(orig_mats):
+            if not mat or not mat.name.startswith("paint"):
+                continue
+            if mat not in cache:
+                base_col = (1.0, 0.82, 0.18, 1.0)
+                if mat.use_nodes and mat.node_tree:
+                    bsdf = mat.node_tree.nodes.get("Principled BSDF")
+                    if bsdf:
+                        base_col = tuple(bsdf.inputs["Base Color"].default_value)
+                chk_mat = bpy.data.materials.new(f"_uv1_{mat.name}")
+                chk_mat.use_nodes = True
+                chk_mat.use_backface_culling = True
+                nt = chk_mat.node_tree
+                nt.nodes.clear()
+                out = nt.nodes.new("ShaderNodeOutputMaterial")
+                bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+                bsdf.inputs["Roughness"].default_value = 0.35
+
+                uv_node = nt.nodes.new("ShaderNodeUVMap")
+                uv_node.uv_map = uv1_name
+
+                sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+                nt.links.new(uv_node.outputs["UV"], sep.inputs["Vector"])
+
+                gt = nt.nodes.new("ShaderNodeMath")
+                gt.operation = "GREATER_THAN"
+                gt.inputs[1].default_value = 0.30
+                nt.links.new(sep.outputs["Y"], gt.inputs[0])
+
+                lt = nt.nodes.new("ShaderNodeMath")
+                lt.operation = "LESS_THAN"
+                lt.inputs[1].default_value = 0.56
+                nt.links.new(sep.outputs["Y"], lt.inputs[0])
+
+                band = nt.nodes.new("ShaderNodeMath")
+                band.operation = "MULTIPLY"
+                nt.links.new(gt.outputs[0], band.inputs[0])
+                nt.links.new(lt.outputs[0], band.inputs[1])
+
+                checker = nt.nodes.new("ShaderNodeTexChecker")
+                checker.inputs["Scale"].default_value = 26.0
+                checker.inputs["Color1"].default_value = (0.06, 0.06, 0.08, 1.0)
+                checker.inputs["Color2"].default_value = (0.96, 0.96, 0.98, 1.0)
+                nt.links.new(uv_node.outputs["UV"], checker.inputs["Vector"])
+
+                mix = nt.nodes.new("ShaderNodeMix")
+                mix.data_type = "RGBA"
+                mix.inputs["A"].default_value = base_col
+                nt.links.new(band.outputs[0], mix.inputs["Factor"])
+                nt.links.new(checker.outputs["Color"], mix.inputs["B"])
+                nt.links.new(mix.outputs["Result"], bsdf.inputs["Base Color"])
+                nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+                cache[mat] = chk_mat
+            m.data.materials[idx] = cache[mat]
+    return originals
+
+
 def make_grid_mesh(center, axis_u, axis_v, axis_n, span_u, span_v, offset_n):
     """Create thin dark & bold 3D metric grid strips (10 cm minor, 50 cm major) behind ortho subject."""
     bm = bmesh.new()
@@ -246,7 +344,7 @@ def make_grid_mesh(center, axis_u, axis_v, axis_n, span_u, span_v, offset_n):
     return obj
 
 
-def build_id_materials(meshes):
+def build_id_materials(meshes, highlight_backfaces=False):
     originals = {}
     id_cache = {}
     for m in meshes:
@@ -258,11 +356,21 @@ def build_id_materials(meshes):
                 col = ID_PALETTE.get(sname, hash_color(sname))
                 id_mat = bpy.data.materials.new(f"_id_{sname}")
                 id_mat.use_nodes = True
+                id_mat.use_backface_culling = False
                 nt = id_mat.node_tree
                 nt.nodes.clear()
                 out = nt.nodes.new("ShaderNodeOutputMaterial")
                 em = nt.nodes.new("ShaderNodeEmission")
-                em.inputs[0].default_value = (*col, 1.0)
+                if highlight_backfaces and sname != "glass":
+                    geom = nt.nodes.new("ShaderNodeNewGeometry")
+                    mix = nt.nodes.new("ShaderNodeMix")
+                    mix.data_type = "RGBA"
+                    mix.inputs["A"].default_value = (*col, 1.0)
+                    mix.inputs["B"].default_value = (1.0, 0.0, 0.0, 1.0)
+                    nt.links.new(geom.outputs["Backfacing"], mix.inputs["Factor"])
+                    nt.links.new(mix.outputs["Result"], em.inputs[0])
+                else:
+                    em.inputs[0].default_value = (*col, 1.0)
                 em.inputs[1].default_value = 1.0
                 nt.links.new(em.outputs[0], out.inputs[0])
                 id_cache[sname] = id_mat
@@ -360,6 +468,7 @@ def main():
     scene, cam_obj = setup_scene()
     if is_car:
         set_car_kit_visibility(all_objs, exhaust_variant=args.exhaust)
+    enable_opaque_backface_culling(meshes)
     visible_meshes = [m for m in meshes if not m.hide_render]
     low, high = world_bounds(visible_meshes)
     center = (low + high) / 2
@@ -368,15 +477,19 @@ def main():
     print_telemetry(os.path.basename(args.glb), visible_meshes, low, high, arm_obj)
 
     panels = []
-    labels = []
 
     with tempfile.TemporaryDirectory() as tmp:
-        # 1. Front 3/4
+        # 1. Front 3/4 (+ UV1 checker stripe overlay for cars)
         if is_car:
             set_car_kit_visibility(all_objs, exhaust_variant=0)
+            uv_saved = apply_uv1_checker_overlay([m for m in meshes if not m.hide_render])
+        else:
+            uv_saved = {}
         aim_persp(cam_obj, center + Vector((diag * 0.96, diag * 0.78, diag * 0.36)), center)
         p1 = render_to_array(scene, os.path.join(tmp, "p1.png"))
-        stamp_header(p1, "1. FRONT 3/4")
+        if uv_saved:
+            restore_materials(uv_saved)
+        stamp_header(p1, "1. FRONT 3/4 + UV1 CHECKER" if is_car else "1. FRONT 3/4")
         panels.append(p1)
 
         # 2. Rear 3/4
@@ -412,14 +525,14 @@ def main():
         stamp_header(p4, "4. ORTHO FRONT / REAR")
         panels.append(p4)
 
-        # 5. Material ID pass
+        # 5. Material ID pass (+ red backface highlight)
         if is_car:
             set_car_kit_visibility(all_objs, exhaust_variant=0)
-        originals = build_id_materials([m for m in meshes if not m.hide_render])
+        originals = build_id_materials([m for m in meshes if not m.hide_render], highlight_backfaces=is_car)
         aim_persp(cam_obj, center + Vector((diag * 0.94, diag * 0.76, diag * 0.38)), center)
         p5 = render_to_array(scene, os.path.join(tmp, "p5.png"))
         restore_materials(originals)
-        stamp_header(p5, "5. MATERIAL ID PASS")
+        stamp_header(p5, "5. MATERIAL ID + BACKFACES" if is_car else "5. MATERIAL ID PASS")
         panels.append(p5)
 
         # 6. Mode-specific close-up
@@ -445,6 +558,44 @@ def main():
             restore_materials(glass_saved)
             stamp_header(p6, "6. CABIN / INTERIOR CLOSEUP")
             panels.append(p6)
+
+            # 7. Low arch / under-car
+            eye7 = Vector((center.x + diag * 0.58, center.y + diag * 0.56, max(0.24, low.z + 0.28)))
+            tgt7 = Vector((center.x + 0.15, center.y, low.z + 0.44))
+            aim_persp(cam_obj, eye7, tgt7, fov_deg=42)
+            p7 = render_to_array(scene, os.path.join(tmp, "p7.png"))
+            stamp_header(p7, "7. LOW ARCH / UNDER-CAR")
+            panels.append(p7)
+
+            # 8. Grille / rear lamp tight crops
+            car_h = high.z - low.z
+            aim_persp(
+                cam_obj,
+                Vector((high.x + 1.55, center.y + 0.78, low.z + car_h * 0.42)),
+                Vector((high.x - 0.35, center.y, low.z + car_h * 0.34)),
+                fov_deg=34,
+            )
+            p8l = render_to_array(scene, os.path.join(tmp, "p8l.png"), PANEL_W // 2, PANEL_H)
+            set_car_kit_visibility(all_objs, exhaust_variant=args.exhaust)
+            aim_persp(
+                cam_obj,
+                Vector((low.x - 1.55, center.y + 0.78, low.z + car_h * 0.46)),
+                Vector((low.x + 0.35, center.y, low.z + car_h * 0.40)),
+                fov_deg=34,
+            )
+            p8r = render_to_array(scene, os.path.join(tmp, "p8r.png"), PANEL_W // 2, PANEL_H)
+            p8 = np.concatenate([p8l, p8r], axis=1)
+            p8[:, PANEL_W // 2 - 1 : PANEL_W // 2 + 1] = (0.15, 0.15, 0.18, 1.0)
+            stamp_header(p8, "8. GRILLE / REAR LAMP CROPS")
+            panels.append(p8)
+
+            # 9. Max body kit
+            set_car_max_kit_visibility(all_objs)
+            aim_persp(cam_obj, center + Vector((diag * 0.96, diag * 0.78, diag * 0.36)), center)
+            p9 = render_to_array(scene, os.path.join(tmp, "p9.png"))
+            set_car_kit_visibility(all_objs, exhaust_variant=args.exhaust)
+            stamp_header(p9, "9. MAX BODY KIT")
+            panels.append(p9)
         elif arm_obj:
             j_obj, joints = build_joint_markers(arm_obj)
             if args.joints:
@@ -467,14 +618,17 @@ def main():
             stamp_header(p6, "6. ORTHO TOP")
             panels.append(p6)
 
-    row0 = np.concatenate(panels[:3], axis=1)
-    row1 = np.concatenate(panels[3:], axis=1)
-    sheet = np.concatenate([row0, row1], axis=0)
+    rows = [
+        np.concatenate(panels[i : i + SHEET_COLS], axis=1)
+        for i in range(0, len(panels), SHEET_COLS)
+    ]
+    sheet = np.concatenate(rows, axis=0)
+    sheet_rows = len(rows)
 
     out_path = args.out or os.path.splitext(args.glb)[0] + "_inspect.png"
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     out_w = PANEL_W * SHEET_COLS
-    out_h = PANEL_H * SHEET_ROWS
+    out_h = PANEL_H * sheet_rows
     img = bpy.data.images.new("_inspect_sheet", width=out_w, height=out_h, alpha=True)
     img.pixels.foreach_set(np.flipud(sheet).ravel())
     img.filepath_raw = out_path

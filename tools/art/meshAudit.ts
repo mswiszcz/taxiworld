@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import {
   Box3,
+  Ray,
   Triangle,
   Vector3,
   type BufferAttribute,
@@ -26,6 +27,13 @@ const ACCESSORY_MAX_GAP = 0.14;
 const MAX_TRIM_EDGE_RATIO = 0.92;
 const UV1_MARGIN = 0.02;
 const UV1_MIN_SPAN = 0.2;
+const WHEEL_LATERAL_TOLERANCE = 0.045;
+const WHEEL_AXLE_X_TOLERANCE = 0.04;
+const ISLAND_MIN_TRIS = 4;
+const ISLAND_MAX_GAP = 0.06;
+const EXTERIOR_WINDING_MIN_AREA = 0.004;
+const EXTERIOR_WINDING_MIN_BAD = 12;
+const EXTERIOR_WINDING_MAX_SHARE = 0.08;
 
 const LIMITS = {
   interiorOverPaintX: 0.03,
@@ -259,6 +267,258 @@ export function auditGenericScene(file: string, scene: Object3D): string[] {
  * - Missing or out-of-range `uv1` decal coordinates on painted meshes
  * - Detached kit parts, door, or license plate (`minSurfaceGap > limit`)
  */
+function isCoreBodyMesh(mesh: Mesh): boolean {
+  return (
+    mesh.name === "body" ||
+    mesh.parent?.name === "body" ||
+    mesh.name.startsWith("body_")
+  );
+}
+
+function quantKey(v: Vector3): string {
+  return `${Math.round(v.x * 1000)},${Math.round(v.y * 1000)},${Math.round(v.z * 1000)}`;
+}
+
+function checkWheelSymmetry(
+  file: string,
+  root: Object3D,
+  paintBox: Box3,
+  problems: string[],
+): void {
+  const bodyCenterZ = (paintBox.min.z + paintBox.max.z) / 2;
+  const centerOf = (name: string): Vector3 | undefined => {
+    const obj = root.getObjectByName(name);
+    if (!obj) return undefined;
+    const box = new Box3().setFromObject(obj);
+    return box.isEmpty() ? undefined : box.getCenter(new Vector3());
+  };
+  for (const [lName, rName] of [
+    ["wheel_fl", "wheel_fr"],
+    ["wheel_rl", "wheel_rr"],
+  ] as const) {
+    const left = centerOf(lName);
+    const right = centerOf(rName);
+    if (!left || !right) continue;
+    const axleCenterZ = (left.z + right.z) / 2;
+    const latDiff = Math.abs(axleCenterZ - bodyCenterZ);
+    if (latDiff > WHEEL_LATERAL_TOLERANCE) {
+      problems.push(
+        `${file}: ${lName}/${rName} centered at Z=${axleCenterZ.toFixed(3)}m vs paint center Z=${bodyCenterZ.toFixed(3)}m (diff ${latDiff.toFixed(3)}m > ${WHEEL_LATERAL_TOLERANCE}m)`,
+      );
+    }
+    const longDiff = Math.abs(left.x - right.x);
+    if (longDiff > WHEEL_AXLE_X_TOLERANCE) {
+      problems.push(
+        `${file}: ${lName}/${rName} X mismatch (${left.x.toFixed(3)}m vs ${right.x.toFixed(3)}m, diff ${longDiff.toFixed(3)}m > ${WHEEL_AXLE_X_TOLERANCE}m)`,
+      );
+    }
+    if ((left.z - bodyCenterZ) * (right.z - bodyCenterZ) > 0) {
+      problems.push(`${file}: ${lName}/${rName} sit on the same side of body center Z`);
+    }
+  }
+}
+
+function checkFloatingIslands(
+  file: string,
+  candidateTris: readonly BodyTriangle[],
+  allBodyTris: readonly BodyTriangle[],
+  paintBox: Box3,
+  hasCanopy: boolean,
+  problems: string[],
+): void {
+  if (hasCanopy || candidateTris.length < ISLAND_MIN_TRIS) return;
+  const bodyCenterZ = (paintBox.min.z + paintBox.max.z) / 2;
+  const halfW = (paintBox.max.z - paintBox.min.z) / 2;
+
+  const vertBuckets = new Map<string, number[]>();
+  const keys = candidateTris.map(({ tri }) => [quantKey(tri.a), quantKey(tri.b), quantKey(tri.c)]);
+  keys.forEach((triKeys, idx) => {
+    for (const k of triKeys) {
+      let list = vertBuckets.get(k);
+      if (!list) {
+        list = [];
+        vertBuckets.set(k, list);
+      }
+      list.push(idx);
+    }
+  });
+
+  const visited = new Uint8Array(candidateTris.length);
+  const components: number[][] = [];
+  for (let i = 0; i < candidateTris.length; i++) {
+    if (visited[i]) continue;
+    const comp: number[] = [];
+    const stack = [i];
+    visited[i] = 1;
+    while (stack.length > 0) {
+      const cur = stack.pop()!;
+      comp.push(cur);
+      for (const k of keys[cur]!) {
+        for (const nbr of vertBuckets.get(k)!) {
+          if (!visited[nbr]) {
+            visited[nbr] = 1;
+            stack.push(nbr);
+          }
+        }
+      }
+    }
+    components.push(comp);
+  }
+  if (components.length <= 1) return;
+
+  const centroid = new Vector3();
+  const minY = paintBox.min.y + 0.35;
+  const maxY = paintBox.max.y - 0.08;
+  for (const comp of components) {
+    if (comp.length < ISLAND_MIN_TRIS) continue;
+    const compSet = new Set(comp.map((idx) => candidateTris[idx]!));
+    const points: Vector3[] = [];
+    let allInsideCore = true;
+    for (const idx of comp) {
+      const { tri } = candidateTris[idx]!;
+      tri.getMidpoint(centroid);
+      if (
+        Math.abs(centroid.z - bodyCenterZ) >= halfW * 0.84 ||
+        centroid.y <= minY ||
+        centroid.y >= maxY
+      ) {
+        allInsideCore = false;
+        break;
+      }
+      points.push(tri.a, tri.b, tri.c);
+    }
+    if (!allInsideCore) continue;
+    const restTris = allBodyTris.filter((t) => !compSet.has(t));
+    if (restTris.length === 0) continue;
+    const gap = surfaceGap(points, restTris);
+    if (gap > ISLAND_MAX_GAP) {
+      problems.push(
+        `${file}: floating cabin island (${comp.length} tris) floats ${gap.toFixed(3)}m from body/cabin (limit ${ISLAND_MAX_GAP}m)`,
+      );
+    }
+  }
+}
+
+function checkSeeThrough(
+  file: string,
+  opaqueTris: readonly BodyTriangle[],
+  paintBox: Box3,
+  hasCanopy: boolean,
+  problems: string[],
+): void {
+  if (hasCanopy || opaqueTris.length === 0) return;
+  const bodyLength = paintBox.max.x - paintBox.min.x;
+  const bodyCenterZ = (paintBox.min.z + paintBox.max.z) / 2;
+  const halfW = (paintBox.max.z - paintBox.min.z) / 2;
+  if (bodyLength < 1.0 || halfW < 0.3) return;
+
+  const midX = paintBox.min.x + bodyLength * 0.4;
+  const ray = new Ray(new Vector3(), new Vector3(-1, 0, 0));
+  const hit = new Vector3();
+  const yLow = Math.max(paintBox.min.y + 0.25, 0.46);
+  const yHigh = Math.min(paintBox.max.y - 0.35, 0.72);
+  if (yHigh <= yLow) return;
+
+  let holes = 0;
+  for (let zi = -2; zi <= 2; zi++) {
+    const z = bodyCenterZ + halfW * 0.14 * zi;
+    let noseMaxY = -Infinity;
+    let noseMinY = Infinity;
+    for (const { box } of opaqueTris) {
+      if (box.max.x <= paintBox.min.x + bodyLength * 0.65) continue;
+      if (box.min.z <= z + 0.05 && box.max.z >= z - 0.05) {
+        noseMaxY = Math.max(noseMaxY, box.max.y);
+        noseMinY = Math.min(noseMinY, box.min.y);
+      }
+    }
+    const rowLow = Math.max(yLow, noseMinY + 0.04);
+    const rowHigh = Math.min(yHigh, noseMaxY - 0.06);
+    if (rowHigh <= rowLow) continue;
+    for (let yi = 0; yi < 3; yi++) {
+      const y = rowLow + ((rowHigh - rowLow) * yi) / 2;
+      ray.origin.set(paintBox.max.x + 0.5, y, z);
+      let sealed = false;
+      for (const { tri, box } of opaqueTris) {
+        if (box.max.x <= midX || !ray.intersectsBox(box)) continue;
+        const h = ray.intersectTriangle(tri.a, tri.b, tri.c, false, hit);
+        if (h && h.x > midX) {
+          sealed = true;
+          break;
+        }
+      }
+      if (!sealed) holes++;
+    }
+  }
+  if (holes > 0) {
+    problems.push(`${file}: front grille see-through gap (${holes} unblocked nose ray(s))`);
+  }
+}
+
+function checkExteriorWinding(
+  file: string,
+  paintTris: readonly BodyTriangle[],
+  opaqueTris: readonly BodyTriangle[],
+  paintBox: Box3,
+  problems: string[],
+): void {
+  const center = paintBox.getCenter(new Vector3());
+  const centroid = new Vector3();
+  const edge1 = new Vector3();
+  const edge2 = new Vector3();
+  const normal = new Vector3();
+  const outward = new Vector3();
+  const ray = new Ray();
+  const hit = new Vector3();
+
+  let shellTotal = 0;
+  let shellBad = 0;
+  for (const { tri } of paintTris) {
+    edge1.subVectors(tri.b, tri.a);
+    edge2.subVectors(tri.c, tri.a);
+    normal.crossVectors(edge1, edge2);
+    const doubleArea = normal.length();
+    if (doubleArea * 0.5 < EXTERIOR_WINDING_MIN_AREA) continue;
+    normal.divideScalar(doubleArea);
+
+    tri.getMidpoint(centroid);
+    if (centroid.y <= paintBox.min.y + 0.15) continue;
+    const onShell =
+      Math.abs(centroid.x - paintBox.min.x) < 0.08 ||
+      Math.abs(centroid.x - paintBox.max.x) < 0.08 ||
+      Math.abs(centroid.z - paintBox.min.z) < 0.08 ||
+      Math.abs(centroid.z - paintBox.max.z) < 0.08 ||
+      Math.abs(centroid.y - paintBox.max.y) < 0.08;
+    if (!onShell) continue;
+
+    shellTotal++;
+    outward.subVectors(centroid, center).normalize();
+    if (normal.dot(outward) >= -0.55) continue;
+
+    // Confirm no outer hull triangle sits just outside along the outward ray
+    ray.origin.copy(centroid).addScaledVector(outward, 0.012);
+    ray.direction.copy(outward);
+    let occludedOutside = false;
+    for (const { tri: oTri, box } of opaqueTris) {
+      if (oTri === tri || !ray.intersectsBox(box)) continue;
+      const h = ray.intersectTriangle(oTri.a, oTri.b, oTri.c, false, hit);
+      if (h && hit.distanceTo(centroid) < 0.45) {
+        occludedOutside = true;
+        break;
+      }
+    }
+    if (!occludedOutside) shellBad++;
+  }
+  if (
+    shellBad > EXTERIOR_WINDING_MIN_BAD &&
+    shellTotal > 0 &&
+    shellBad / shellTotal > EXTERIOR_WINDING_MAX_SHARE
+  ) {
+    problems.push(
+      `${file}: inverted exterior paint winding (${shellBad}/${shellTotal} outer shell faces point inward)`,
+    );
+  }
+}
+
 export function auditCarScene(file: string, scene: Object3D): string[] {
   const problems = auditGenericScene(file, scene);
   if (problems.length > 0) return problems;
@@ -266,6 +526,9 @@ export function auditCarScene(file: string, scene: Object3D): string[] {
   for (const root of scene.children) {
     const bodyBySlot = new Map<string, Box3>();
     const paintMeshes: Mesh[] = [];
+    const paintTris: BodyTriangle[] = [];
+    const opaqueCoreTris: BodyTriangle[] = [];
+    const islandCandidateTris: BodyTriangle[] = [];
     const bodyTris: BodyTriangle[] = [];
     const partPoints = new Map<string, Vector3[]>();
     let maxTrimEdge = 0;
@@ -298,6 +561,7 @@ export function auditCarScene(file: string, scene: Object3D): string[] {
       addGeometryBox(slotBox, mesh.geometry, mesh.matrixWorld);
       if (slot === "paint") paintMeshes.push(mesh);
 
+      const core = isCoreBodyMesh(mesh);
       const idx = mesh.geometry.getIndex();
       const count = idx ? idx.count : pos.count;
       for (let i = 0; i < count; i += 3) {
@@ -307,10 +571,14 @@ export function auditCarScene(file: string, scene: Object3D): string[] {
         const va = new Vector3().fromBufferAttribute(pos, ia).applyMatrix4(mesh.matrixWorld);
         const vb = new Vector3().fromBufferAttribute(pos, ib).applyMatrix4(mesh.matrixWorld);
         const vc = new Vector3().fromBufferAttribute(pos, ic).applyMatrix4(mesh.matrixWorld);
-        bodyTris.push({
+        const bt: BodyTriangle = {
           tri: new Triangle(va, vb, vc),
           box: new Box3().setFromPoints([va, vb, vc]),
-        });
+        };
+        bodyTris.push(bt);
+        if (slot === "paint") paintTris.push(bt);
+        if (core && slot !== "glass") opaqueCoreTris.push(bt);
+        if (core && (slot === "interior" || slot === "trim")) islandCandidateTris.push(bt);
         if (slot === "trim") {
           maxTrimEdge = Math.max(
             maxTrimEdge,
@@ -328,8 +596,13 @@ export function auditCarScene(file: string, scene: Object3D): string[] {
       continue;
     }
 
+    const hasCanopy = bodyBySlot.has("canvas");
     checkEnvelope(file, bodyBySlot, paintBox, problems);
     checkUv1(file, paintMeshes, problems);
+    checkWheelSymmetry(file, root, paintBox, problems);
+    checkFloatingIslands(file, islandCandidateTris, bodyTris, paintBox, hasCanopy, problems);
+    checkSeeThrough(file, opaqueCoreTris, paintBox, hasCanopy, problems);
+    checkExteriorWinding(file, paintTris, opaqueCoreTris, paintBox, problems);
 
     const bodyLength = paintBox.max.x - paintBox.min.x;
     if (bodyLength > 0 && maxTrimEdge > bodyLength * MAX_TRIM_EDGE_RATIO) {

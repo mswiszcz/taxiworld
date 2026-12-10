@@ -39,7 +39,7 @@ def strip_fbx_cabin(bm, slot_names, cabin_bounds, bbox, spec: CabSpec):
 
     cockpit_x0 = -1.12 if spec.open_top else gx_min
     inner_y = min(fender_hw * 0.74, max(0.45, glass_hw - 0.03))
-    ceil_cut = (belt_z + 0.14) if spec.open_top else (roof_z - 0.12)
+    ceil_cut = (belt_z + 0.14) if spec.open_top else (roof_z - 0.04)
 
     bm.normal_update()
     drop = []
@@ -270,7 +270,7 @@ def build_cube_interior(bm, slot_names, spec: CabSpec, bbox, cabin_bounds, sw_lo
             if hx1 - hx0 > 0.25:
                 _append_bm(
                     bm,
-                    box((hx1 - hx0, min(cab_hw * 1.38, roof_hw * 1.36), 0.025), ((hx0 + hx1) / 2.0, 0.0, roof_z - 0.065)),
+                    box((hx1 - hx0, min(cab_hw * 1.56, roof_hw * 1.52), 0.025), ((hx0 + hx1) / 2.0, 0.0, min(z_max - 0.06, roof_z + 0.01))),
                     "trim",
                     slot_names,
                 )
