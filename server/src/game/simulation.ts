@@ -30,6 +30,7 @@ import {
   RUSH_HOUR,
   RoadGraph,
   RoadNetwork,
+  SIREN_PLOW_FLING_SPEED,
   SPEED_BONUS,
   SPLASH_PENALTY_SECONDS,
   STOPPED_SPEED,
@@ -361,6 +362,7 @@ export class Simulation implements ItemContext {
   private roundEnd: number = PUBLIC_ROUND.seconds;
   private nextNet = 1;
   private planSlots = 0;
+  private nextQuakeTremorAt = Infinity;
   private events: GameEvent[] = [];
 
   constructor(private readonly options: SimulationOptions) {
@@ -591,14 +593,14 @@ export class Simulation implements ItemContext {
         cab.item = null;
         cab.vaultSlam = false;
         this.chaosOrb.clear(this.now);
-        this.traffic.setDensityScale(1);
+        this.resetChaosWorld();
         return true;
       case "fillNitro":
         cab.car.nitro = 1;
         return true;
       case "spawnOrb": {
         if (!orb) return false;
-        this.traffic.setDensityScale(1);
+        this.resetChaosWorld();
         const spawned = this.chaosOrb.forceSpawn(orb, this.now, [cab.car.x, cab.car.y]);
         if (!spawned) return false;
         this.events.push({
@@ -610,7 +612,7 @@ export class Simulation implements ItemContext {
       }
       case "triggerOrb": {
         if (!orb) return false;
-        this.traffic.setDensityScale(1);
+        this.resetChaosWorld();
         const claim = this.chaosOrb.forceClaim(
           orb,
           { net: cab.net, name: cab.profile.name, x: cab.car.x, y: cab.car.y },
@@ -645,7 +647,7 @@ export class Simulation implements ItemContext {
       this.waveFinished.clear();
       this.surge.reset(this.now);
       this.chaosOrb.reset(this.now);
-      this.traffic.setDensityScale(1);
+      this.resetChaosWorld();
     }
     this.beginShift(cab, Math.max(0, this.roundEnd - this.now));
   }
@@ -669,7 +671,7 @@ export class Simulation implements ItemContext {
     if (!this.options.party) throw new Error("party mode: off");
     if (this.round) throw new Error("party mode: round already started");
     this.chaosOrb.reset(this.now);
-    this.traffic.setDensityScale(1);
+    this.resetChaosWorld();
     const { countdownSeconds, hardCapSeconds } = this.options.party;
     const go = this.tick + Math.round(countdownSeconds * TICK_RATE);
     const listed = [...new Set(humans)].filter((id) => {
@@ -701,6 +703,7 @@ export class Simulation implements ItemContext {
     this.surge.step(this.now);
     const chaosOutcome = this.chaosOrb.step(this.now);
     if (chaosOutcome) this.onChaosOrbTransition(chaosOutcome);
+    this.stepEarthquake();
     this.planSlots = BOT_PLANS_PER_TICK;
     this.startDueRound();
     this.pilotBots();
@@ -709,7 +712,10 @@ export class Simulation implements ItemContext {
     this.updateDropoffShields();
     const escorts: EscortSource[] = [];
     for (const cab of this.byNet.values()) {
-      if (this.solid(cab) && hasEffect(cab.effects, "escort")) {
+      if (
+        this.solid(cab) &&
+        (hasEffect(cab.effects, "escort") || hasEffect(cab.effects, "sirenPlow"))
+      ) {
         escorts.push({ x: cab.car.x, y: cab.car.y, heading: cab.car.heading });
       }
     }
@@ -1303,6 +1309,8 @@ export class Simulation implements ItemContext {
     const { spec, input } = applyEffects(cab.spec, cab.input, cab.effects);
     const { x, y, vx, vy } = cab.car;
     const juggernaut = hasEffect(cab.effects, "juggernaut");
+    const heavySmash =
+      juggernaut || hasEffect(cab.effects, "kaiju") || hasEffect(cab.effects, "sirenPlow");
     const pinball = hasEffect(cab.effects, "pinball");
     const midas = hasEffect(cab.effects, "midas");
     const phantom = hasEffect(cab.effects, "phantomFleet");
@@ -1310,13 +1318,13 @@ export class Simulation implements ItemContext {
     if (
       cab.car.boosting ||
       result.driftBoost > 0 ||
-      juggernaut ||
+      heavySmash ||
       pinball ||
       hasEffect(cab.effects, "overdrive")
     ) {
       cab.boostAttackUntil = this.now + POACH.boostGraceSeconds;
     }
-    if (juggernaut && result.smashed.length > 0) {
+    if (heavySmash && result.smashed.length > 0) {
       cab.car.vx = vx;
       cab.car.vy = vy;
     }
@@ -1518,8 +1526,15 @@ export class Simulation implements ItemContext {
           a.car.vy = vy;
           continue;
         }
-        if (hasEffect(a.effects, "juggernaut")) {
+        if (hasEffect(a.effects, "juggernaut") || hasEffect(a.effects, "kaiju")) {
           this.traffic.flingOutward(trafficCar, x, y, ITEMS.shockwave.flingSpeed);
+          a.car.vx = vx;
+          a.car.vy = vy;
+          this.paySmashTip(a, ITEMS.juggernaut.smashTip);
+          continue;
+        }
+        if (hasEffect(a.effects, "sirenPlow")) {
+          this.traffic.flingOutward(trafficCar, x, y, SIREN_PLOW_FLING_SPEED);
           a.car.vx = vx;
           a.car.vy = vy;
           this.paySmashTip(a, ITEMS.juggernaut.smashTip);
@@ -1540,13 +1555,13 @@ export class Simulation implements ItemContext {
   }
 
   private bump(a: Cab, b: Cab, masses: Map<number, { radius: number; mass: number }>): boolean {
-    const aJuggernaut = hasEffect(a.effects, "juggernaut");
-    const bJuggernaut = hasEffect(b.effects, "juggernaut");
-    if (aJuggernaut === bJuggernaut)
+    const aHeavy = hasEffect(a.effects, "juggernaut") || hasEffect(a.effects, "kaiju");
+    const bHeavy = hasEffect(b.effects, "juggernaut") || hasEffect(b.effects, "kaiju");
+    if (aHeavy === bHeavy)
       return resolveCarPair(a.car, masses.get(a.net)!, b.car, masses.get(b.net)!);
-    const [juggernaut, other] = aJuggernaut ? [a, b] : [b, a];
-    const immovable = { radius: juggernaut.spec.radius, mass: TRAFFIC_BODY.mass };
-    return resolveCarPair(other.car, masses.get(other.net)!, { ...juggernaut.car }, immovable);
+    const [heavy, other] = aHeavy ? [a, b] : [b, a];
+    const immovable = { radius: masses.get(heavy.net)!.radius, mass: TRAFFIC_BODY.mass };
+    return resolveCarPair(other.car, masses.get(other.net)!, { ...heavy.car }, immovable);
   }
 
   private interceptPhantom(victim: Cab, attacker: Cab): boolean {
@@ -1978,6 +1993,48 @@ export class Simulation implements ItemContext {
     }
   }
 
+  private resetChaosWorld(): void {
+    this.traffic.setDensityScale(1);
+    this.traffic.setSpeedScale(1);
+    this.nextQuakeTremorAt = Infinity;
+  }
+
+  private stepEarthquake(): void {
+    const running = this.chaosOrb.runningEffect();
+    if (running?.kind !== "earthquake" || this.now + CLOCK_EPSILON < this.nextQuakeTremorAt) {
+      return;
+    }
+    this.nextQuakeTremorAt = this.now + CHAOS_ORB_CONFIG.earthquakeTremorIntervalSeconds;
+    const focus = this.chaosFocusPositions().map(([x, y]) => ({ x, y }));
+    this.traffic.pulseTremor(
+      focus,
+      CHAOS_ORB_CONFIG.earthquakeTrafficRadius,
+      CHAOS_ORB_CONFIG.earthquakeTrafficHopSpeed,
+      CHAOS_ORB_CONFIG.earthquakeTrafficJolt,
+    );
+    for (const cab of this.byNet.values()) {
+      if (!cab.onShift || !this.solid(cab)) continue;
+      if (cab.net === running.claimerNet) {
+        cab.car.nitro = Math.min(1, cab.car.nitro + CHAOS_ORB_CONFIG.earthquakeClaimerNitro);
+        cab.car.vx += Math.cos(cab.car.heading) * CHAOS_ORB_CONFIG.earthquakeClaimerBoost;
+        cab.car.vy += Math.sin(cab.car.heading) * CHAOS_ORB_CONFIG.earthquakeClaimerBoost;
+        const speed = Math.hypot(cab.car.vx, cab.car.vy);
+        const cap = cab.spec.maxSpeed * 1.45;
+        if (speed > cap) {
+          cab.car.vx *= cap / speed;
+          cab.car.vy *= cap / speed;
+        }
+      } else if (!cab.car.airborne) {
+        cab.car.vz = CHAOS_ORB_CONFIG.earthquakeHopVz;
+        cab.car.airborne = true;
+        const side = this.random() < 0.5 ? 1 : -1;
+        cab.car.vx += -Math.sin(cab.car.heading) * side * CHAOS_ORB_CONFIG.earthquakeLateralJolt;
+        cab.car.vy += Math.cos(cab.car.heading) * side * CHAOS_ORB_CONFIG.earthquakeLateralJolt;
+      }
+    }
+    this.events.push({ kind: "quakeTremor" });
+  }
+
   private onChaosOrbTransition(outcome: ChaosOrbStepOutcome): void {
     if (outcome.kind === "spawned") {
       this.events.push({ kind: "chaosOrbSpawned", orb: outcome.orb, landmark: outcome.landmark });
@@ -1985,6 +2042,8 @@ export class Simulation implements ItemContext {
     }
     if (outcome.kind === "ended") {
       if (outcome.orb === "rushHour") this.traffic.setDensityScale(1);
+      if (outcome.orb === "runawayTraffic") this.traffic.setSpeedScale(1);
+      if (outcome.orb === "earthquake") this.nextQuakeTremorAt = Infinity;
       return;
     }
     this.events.push({
@@ -2013,30 +2072,31 @@ export class Simulation implements ItemContext {
         if (claimer && this.solid(claimer))
           addEffect(claimer.effects, "juggernaut", outcome.duration);
         break;
-      case "coinShower": {
-        this.coins.respawnAll();
-        this.parcels.respawnAll();
-        const focus = this.chaosFocusPositions();
-        this.parcels.resize(
-          parcelTarget(this.byNet.size) + CHAOS_ORB_CONFIG.coinShowerExtraParcels,
-          focus,
-        );
-        this.coins.resize(
-          coinTarget(this.byNet.size) + CHAOS_ORB_CONFIG.coinShowerExtraCoins,
-          focus,
-          true,
-        );
-        if (claimer && this.solid(claimer)) addEffect(claimer.effects, "magnet", outcome.duration);
-        break;
-      }
       case "londonFog":
         break;
-      case "driftStorm":
+      case "kaijuRc":
+        if (claimer && this.solid(claimer)) addEffect(claimer.effects, "kaiju", outcome.duration);
         for (const cab of this.byNet.values()) {
-          if (cab.onShift && this.solid(cab)) {
-            addEffect(cab.effects, "driftStorm", outcome.duration);
+          if (cab.net !== outcome.claimerNet && cab.onShift && this.solid(cab)) {
+            addEffect(cab.effects, "rc", outcome.duration);
           }
         }
+        break;
+      case "soapStorm":
+        for (const cab of this.byNet.values()) {
+          if (cab.net !== outcome.claimerNet && cab.onShift && this.solid(cab)) {
+            addEffect(cab.effects, "soapy", outcome.duration);
+          }
+        }
+        break;
+      case "runawayTraffic":
+        this.traffic.setSpeedScale(CHAOS_ORB_CONFIG.runawayTrafficSpeedScale);
+        if (claimer && this.solid(claimer)) {
+          addEffect(claimer.effects, "sirenPlow", outcome.duration);
+        }
+        break;
+      case "earthquake":
+        this.nextQuakeTremorAt = this.now;
         break;
     }
   }
@@ -2237,8 +2297,8 @@ export class Simulation implements ItemContext {
     const rushBonus = rushHour ? RUSH_HOUR.fareBonus : 0;
     const chaosRunning = this.chaosOrb.runningEffect();
     const stormPerk =
-      chaosRunning?.kind === "driftStorm" && chaosRunning.claimerNet === cab.net
-        ? CHAOS_ORB_CONFIG.driftStormFareMultiplier
+      chaosRunning?.kind === "soapStorm" && chaosRunning.claimerNet === cab.net
+        ? CHAOS_ORB_CONFIG.soapStormFareMultiplier
         : 1;
     const perkFactor =
       (cab.spec.perk?.id === "vipMagnet" && (fare.passenger === "vip" || fare.passenger === "group")
@@ -2558,17 +2618,8 @@ export class Simulation implements ItemContext {
       );
     }
     this.customers.trim(target, everyone, INTEREST_RADIUS, this.now);
-    const coinShower = this.chaosOrb.runningEffect()?.kind === "coinShower";
-    const coinFocus = coinShower ? this.chaosFocusPositions() : undefined;
-    this.parcels.resize(
-      parcelTarget(everyone.length) + (coinShower ? CHAOS_ORB_CONFIG.coinShowerExtraParcels : 0),
-      coinFocus,
-    );
-    this.coins.resize(
-      coinTarget(everyone.length) + (coinShower ? CHAOS_ORB_CONFIG.coinShowerExtraCoins : 0),
-      coinFocus ?? everyone,
-      coinShower,
-    );
+    this.parcels.resize(parcelTarget(everyone.length));
+    this.coins.resize(coinTarget(everyone.length), everyone, false);
   }
 
   private chaosFocusPositions(): Vec2[] {

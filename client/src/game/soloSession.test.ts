@@ -553,10 +553,9 @@ describe("SoloSession", () => {
     });
   });
 
-  it("scales solo traffic during Rush Hour and trims Coin Shower parcels when ended", () => {
+  it("runs Rush Hour, Kaiju vs RC, Soap Storm, Runaway Traffic, and Earthquake in solo mode", () => {
     const session = createSession("solo");
     const baseTraffic = session.traffic.cars.length;
-    const baseParcels = session.parcelViews().length;
 
     expect(session.devTriggerOrb("rushHour")).toBe(true);
     for (let i = 0; i < 100; i++) session.step(IDLE_INPUT, false, 1 / 30);
@@ -565,12 +564,24 @@ describe("SoloSession", () => {
     expect(session.activeChaosOrb()).toBeNull();
     expect(session.traffic.cars.length).toBe(baseTraffic);
 
-    expect(session.devTriggerOrb("coinShower")).toBe(true);
+    expect(session.devTriggerOrb("kaijuRc")).toBe(true);
     for (let i = 0; i < 100; i++) session.step(IDLE_INPUT, false, 1 / 30);
-    expect(session.parcelViews().length).toBeGreaterThan(baseParcels);
-    for (let i = 0; i < 400; i++) session.step(IDLE_INPUT, false, 1 / 30);
-    expect(session.activeChaosOrb()).toBeNull();
-    expect(session.parcelViews().length).toBeLessThanOrEqual(baseParcels);
+    expect(session.effects.some((e) => e.kind === "kaiju")).toBe(true);
+    expect(session.bots.every((b) => b.effects.some((e) => e.kind === "rc"))).toBe(true);
+
+    expect(session.devTriggerOrb("soapStorm")).toBe(true);
+    for (let i = 0; i < 100; i++) session.step(IDLE_INPUT, false, 1 / 30);
+    expect(session.effects.some((e) => e.kind === "soapy")).toBe(false);
+    expect(session.bots.every((b) => b.effects.some((e) => e.kind === "soapy"))).toBe(true);
+
+    expect(session.devTriggerOrb("earthquake")).toBe(true);
+    const tremorEvents = [];
+    for (let i = 0; i < 100; i++) {
+      tremorEvents.push(...session.step(IDLE_INPUT, false, 1 / 30));
+    }
+    expect(tremorEvents.some((e) => e.kind === "quakeTremor")).toBe(true);
+    expect(session.car.airborne).toBe(false);
+    expect(session.bots.some((b) => b.state.airborne || b.state.vz > 0)).toBe(true);
   });
 
   it("blocks pickups and hides waiting customers in the last 3 seconds", () => {

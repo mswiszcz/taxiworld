@@ -360,8 +360,26 @@ Weights interpolate linearly; the item is uniform within its tier.
 | `spin`       | throttle 0, handbrake on, steer = ±1 following sign(sin(remaining × 2π × 1.5)) |
 | `pinball`    | wall restitution 1.25, zero wall friction, bounce speed clamped, nitro refill  |
 | `hover`      | deep water splash & shore resolution skipped, water speed cap ×1.15            |
+| `kaiju`      | `mass × 4`, `radius × 1.4` (1.85× visual scale, poach-proof, flings traffic)   |
+| `rc`         | `radius × 0.6`, turn rate ×1.35, accel ×1.3, max speed ×1.08 (0.5× visual)     |
+| `soapy`      | `grip × 0.25`, `driftGrip × 0.32`, turn rate ×1.15, coasting glide             |
+| `sirenPlow`  | `mass × 2.5`, max speed ×1.15, accel ×1.25, traffic yields & flings aside      |
 
 Effects tick down at the end of each tick and are re-applied rather than stacked when gained again (the longer remaining time wins).
+
+### Chaos Orbs
+
+Landmark pedestals (`ChaosOrbDirector` in `shared/src/chaosOrb.ts`) telegraph for **10 s**, sit live for **25 s**, award **+£75 + full nitro** on claim, and trigger a **3 s** wind-up before running:
+
+| Chaos Orb       | Duration | Global Twist                                                     | Claimer Perk                                  |
+| --------------- | -------- | ---------------------------------------------------------------- | --------------------------------------------- |
+| Pinball Bomb    | 10 s     | Rivals get `pinball` bounce physics                              | `juggernaut` Heavy Grip                       |
+| Rush Hour       | 12 s     | `2×` traffic density near players                                | `juggernaut` Double-Decker Bus                |
+| London Fog      | 12 s     | Pea-souper `scene.fog` tightening visibility                     | Clearer fog-light visibility cone             |
+| Kaiju vs RC     | 12 s     | Rivals shrink to `rc` micro-cabs (spongey squash-and-stretch)    | `kaiju` giant cab                             |
+| Soap Storm      | 12 s     | Rivals get `soapy` sliding physics + soapy road shader & bubbles | Crisp grip + `2×` fare payout                 |
+| Runaway Traffic | 12 s     | AI traffic surges to `2×` speed and ignores cab stops            | `sirenPlow` (yields/flings traffic)           |
+| Earthquake      | 12 s     | Swaying buildings + `2 s` tremors hopping traffic and rival cabs | Heavy Shocks (stays grounded + nitro & boost) |
 
 ## Tips
 

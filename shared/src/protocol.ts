@@ -761,7 +761,8 @@ export type GameEvent =
       windup: number;
       claimerName: string;
     }
-  | { kind: "chaosOrbStarted"; orb: ChaosOrbKind; claimerNet: number; duration: number };
+  | { kind: "chaosOrbStarted"; orb: ChaosOrbKind; claimerNet: number; duration: number }
+  | { kind: "quakeTremor" };
 
 export interface WelcomeMessage {
   t: "welcome";

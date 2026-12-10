@@ -6,6 +6,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  Vector2,
   Vector3,
   type BatchedMesh,
   type BufferGeometry,
@@ -318,6 +319,8 @@ export class CityView {
   private buildingCount = 0;
   private readonly batchCullGroups: BatchCullGroup[] = [];
   private readonly lastCullPos = new Vector3(Infinity, Infinity, Infinity);
+  private readonly soapUniform = { value: new Vector2(0, 0) };
+  private readonly quakeUniform = { value: new Vector2(0, 0) };
 
   constructor(
     city: CityData,
@@ -534,7 +537,10 @@ export class CityView {
     };
     const facadeDetail =
       quality.name === "desktop" ? "full" : quality.name === "phone" ? "medium" : "low";
-    const buildingMaterial = facadeMaterial(facadeTextures, { detail: facadeDetail });
+    const buildingMaterial = facadeMaterial(facadeTextures, {
+      detail: facadeDetail,
+      quake: this.quakeUniform,
+    });
     this.staticShadow.apply(buildingMaterial);
     const buildingChunks: TransformedChunk[] = pack
       ? pack.buildingChunks
@@ -655,6 +661,7 @@ export class CityView {
         roadMask,
         underRoad: "footways",
         wetRoads: true,
+        soap: this.soapUniform,
       });
       this.staticShadow.apply(roadMaterial);
       mountBatch(
@@ -712,7 +719,11 @@ export class CityView {
     if (outerWater) this.add(outerWater, waterMaterial, { cast: false, receive: false });
     if (pack) {
       if (pack.outskirtsChunks.length > 0) {
-        const hazeMaterial = facadeMaterial(facadeTextures, { hazed: true, detail: facadeDetail });
+        const hazeMaterial = facadeMaterial(facadeTextures, {
+          hazed: true,
+          detail: facadeDetail,
+          quake: this.quakeUniform,
+        });
         this.staticShadow.apply(hazeMaterial);
         mountTransformedBatch(
           pack.outskirtsChunks,
@@ -730,7 +741,11 @@ export class CityView {
       );
       if (outskirts) {
         setHaze(outskirts, visual.bounds, settings.outskirts);
-        const hazeMaterial = facadeMaterial(facadeTextures, { hazed: true, detail: facadeDetail });
+        const hazeMaterial = facadeMaterial(facadeTextures, {
+          hazed: true,
+          detail: facadeDetail,
+          quake: this.quakeUniform,
+        });
         this.staticShadow.apply(hazeMaterial);
         this.add(outskirts, hazeMaterial, { cast: false, receive: false });
       }
@@ -1051,6 +1066,14 @@ export class CityView {
       return;
     }
     this.smashables.setBroken(index, broken);
+  }
+
+  setSoapRoads(intensity: number, time: number): void {
+    this.soapUniform.value.set(Math.min(1, Math.max(0, intensity)), time);
+  }
+
+  setEarthquake(intensity: number, time: number): void {
+    this.quakeUniform.value.set(time, Math.max(0, intensity));
   }
 
   animate(time: number, camera: Vector3): void {

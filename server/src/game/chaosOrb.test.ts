@@ -2,7 +2,6 @@ import {
   CHAOS_ORB_CONFIG,
   CHAOS_ORB_KINDS,
   INTEREST_RADIUS,
-  ITEMS,
   hasEffect,
   type CityData,
   type Vec2,
@@ -195,20 +194,32 @@ describe("Chaos Orbs in Simulation", () => {
     expect(sim.traffic.cars.length).toBe(baseTraffic);
   });
 
-  it("doubles drift charge and awards 2x fare payout to claimer during Drift Storm", () => {
-    const { sim, host, rival, spot } = setupWithOrb("driftStorm");
+  it("grows claimer to Kaiju (poach-proof) and shrinks rivals to RC during Kaiju vs RC", () => {
+    const { sim, host, rival, spot } = setupWithOrb("kaijuRc");
     park(host, spot);
     sim.step();
     run(sim, CHAOS_ORB_CONFIG.windupSeconds);
 
-    expect(hasEffect(host.effects, "driftStorm")).toBe(true);
-    expect(hasEffect(rival.effects, "driftStorm")).toBe(true);
+    expect(hasEffect(host.effects, "kaiju")).toBe(true);
+    expect(hasEffect(rival.effects, "rc")).toBe(true);
+    carrying(sim, host);
+    expect(sim.carView(host).immune).toBe(true);
+  });
+
+  it("applies soapy physics to rivals only and awards 2x fare payout to claimer during Soap Storm", () => {
+    const { sim, host, rival, spot } = setupWithOrb("soapStorm");
+    park(host, spot);
+    sim.step();
+    run(sim, CHAOS_ORB_CONFIG.windupSeconds);
+
+    expect(hasEffect(host.effects, "soapy")).toBe(false);
+    expect(hasEffect(rival.effects, "soapy")).toBe(true);
 
     carrying(sim, host);
     const dropEvents = deliver(sim, host);
     const dropoff = ofKind(dropEvents, "dropoff")[0]!;
 
-    // Compare against same fare settled cleanly without Drift Storm
+    // Compare against same fare settled cleanly without Soap Storm
     run(sim, 13);
     expect(sim.activeChaosOrb()).toBeNull();
     carrying(sim, host);
@@ -216,30 +227,39 @@ describe("Chaos Orbs in Simulation", () => {
     expect(dropoff.earned).toBeGreaterThan(baseDrop.earned * 1.8);
   });
 
-  it("grants Giant Magnet and extra drops near players during Coin Shower", () => {
-    const { sim, host, rival, spot } = setupWithOrb("coinShower");
-    const baseParcels = sim.parcels.parcels.length;
-    const nearParcelsBefore = sim.parcels
-      .views()
-      .filter((p) => Math.hypot(p.x - rival.car.x, p.y - rival.car.y) <= INTEREST_RADIUS).length;
+  it("surges traffic speed with Siren Plow during Runaway Traffic and resets on end", () => {
+    const { sim, host, spot } = setupWithOrb("runawayTraffic");
     park(host, spot);
     sim.step();
     run(sim, CHAOS_ORB_CONFIG.windupSeconds);
 
-    expect(hasEffect(host.effects, "magnet")).toBe(true);
-    expect(sim.parcels.parcels.length).toBe(baseParcels + CHAOS_ORB_CONFIG.coinShowerExtraParcels);
-    const nearParcelsDuring = sim.parcels
-      .views()
-      .filter((p) => Math.hypot(p.x - rival.car.x, p.y - rival.car.y) <= INTEREST_RADIUS).length;
-    expect(nearParcelsDuring).toBeGreaterThan(nearParcelsBefore);
+    expect(hasEffect(host.effects, "sirenPlow")).toBe(true);
+    run(sim, 1.5);
+    const maxRunawaySpeed = Math.max(...sim.traffic.cars.map((c) => c.speed));
+    expect(maxRunawaySpeed).toBeGreaterThan(15);
 
-    // Giant Magnet lets the claimer collect a parcel from ITEMS.magnet.coinRadius away
-    const parcel = sim.parcels.parcels.find((p) => p.respawnAt === null)!;
-    host.item = null;
-    host.car.x = parcel.position[0] + ITEMS.magnet.coinRadius - 2;
-    host.car.y = parcel.position[1];
+    run(sim, 13);
+    expect(sim.activeChaosOrb()).toBeNull();
+    run(sim, 2);
+    const maxNormalSpeed = Math.max(...sim.traffic.cars.map((c) => c.speed));
+    expect(maxNormalSpeed).toBeLessThanOrEqual(14.5);
+  });
+
+  it("emits tremors that hop rivals & traffic while keeping claimer grounded with nitro during Earthquake", () => {
+    const { sim, host, rival, spot } = setupWithOrb("earthquake");
+    host.car.nitro = 0.2;
+    rival.car.airborne = false;
+    host.car.airborne = false;
+    park(host, spot);
     sim.step();
-    expect(host.item).toBe(parcel.item);
+    const events = run(sim, CHAOS_ORB_CONFIG.windupSeconds + 0.1);
+
+    expect(ofKind(events, "quakeTremor").length).toBeGreaterThanOrEqual(1);
+    expect(host.car.airborne).toBe(false);
+    expect(host.car.nitro).toBe(1);
+    expect(rival.car.airborne).toBe(true);
+    expect(rival.car.vz).toBeGreaterThan(0);
+    expect(sim.traffic.cars.some((c) => c.knock !== null)).toBe(true);
   });
 
   it("lets bots race and claim orbs when chaosOrbBots is true and blocks them when false", () => {

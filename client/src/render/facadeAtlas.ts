@@ -3,6 +3,7 @@ import {
   LinearMipmapLinearFilter,
   MeshStandardMaterial,
   SRGBColorSpace,
+  Vector2,
   type Texture,
 } from "three";
 import type { Vec2 } from "@taxiworld/shared";
@@ -315,7 +316,11 @@ export interface FacadeTextures {
 
 export function facadeMaterial(
   { atlas, maps, walls, wallRelief, wallDetail, roofs }: FacadeTextures,
-  { hazed = false, detail = "full" }: { hazed?: boolean; detail?: "full" | "medium" | "low" } = {},
+  {
+    hazed = false,
+    detail = "full",
+    quake,
+  }: { hazed?: boolean; detail?: "full" | "medium" | "low"; quake?: { value: Vector2 } } = {},
 ): MeshStandardMaterial {
   const material = new MeshStandardMaterial({
     vertexColors: true,
@@ -370,14 +375,35 @@ export function facadeMaterial(
     shader.uniforms.roofSurfaces = { value: roofs };
     shader.uniforms.surfaceAnisotropy = { value: Math.max(1, walls.anisotropy) };
     shader.uniforms.uHazeEnabled = { value: hazed ? 1 : 0 };
+    shader.uniforms.uQuake = quake ?? { value: new Vector2(0, 0) };
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
-        "#include <common>\nattribute vec2 facade;\nattribute float pavement;\nattribute float wallSurface;\nattribute float haze;\nvarying vec2 vFacade;\nvarying vec2 vWall;\nvarying float vPavement;\nvarying float vWallSurface;\nvarying float vUpright;\nvarying float vHaze;",
+        "#include <common>\nuniform vec2 uQuake;\nattribute vec2 facade;\nattribute float pavement;\nattribute float wallSurface;\nattribute float haze;\nvarying vec2 vFacade;\nvarying vec2 vWall;\nvarying float vPavement;\nvarying float vWallSurface;\nvarying float vUpright;\nvarying float vHaze;",
       )
       .replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\nvFacade = facade;\nvWall = uv;\nvPavement = pavement;\nvWallSurface = wallSurface;\nvUpright = step(abs(objectNormal.y), 0.5);\nvHaze = haze;",
+        `#include <begin_vertex>
+vFacade = facade;
+vWall = uv;
+vPavement = pavement;
+vWallSurface = wallSurface;
+vUpright = step(abs(objectNormal.y), 0.5);
+vHaze = haze;
+if (uQuake.y > 0.001) {
+#ifdef USE_BATCHING
+  vec3 quakeWp = (batchingMatrix * vec4(transformed, 1.0)).xyz;
+  float quakeInvScale = 1.0 / max(1e-4, length(batchingMatrix[0].xyz));
+#else
+  vec3 quakeWp = transformed;
+  float quakeInvScale = 1.0;
+#endif
+  float quakeH = vUpright > 0.5 ? max(0.0, uv.y) : max(0.0, quakeWp.y - 2.0);
+  float quakeAmp = min(1.0, quakeH / 18.0) * 0.42 * uQuake.y;
+  float quakePhase = quakeWp.x * 0.07 + quakeWp.z * 0.09;
+  transformed.x += sin(uQuake.x * 29.0 + quakePhase) * quakeAmp * quakeInvScale;
+  transformed.z += cos(uQuake.x * 23.0 + quakePhase * 1.3) * quakeAmp * quakeInvScale;
+}`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(

@@ -282,6 +282,8 @@ describe("facadeMaterial", () => {
       expect(shader.fragmentShader).not.toMatch(/<<<<<<<|=======|>>>>>>>/);
       expect(shader.fragmentShader).not.toContain("storeyHeight");
       expect(shader.vertexShader).toContain("vWallSurface = wallSurface;");
+      expect(shader.vertexShader).toContain("uniform vec2 uQuake;");
+      expect(shader.vertexShader).toContain("quakeAmp");
     });
   }
 

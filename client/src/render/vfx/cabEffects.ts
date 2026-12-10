@@ -86,6 +86,10 @@ const SPLASH_SPEED = [2, 3] as const;
 const SPLASH_LIFT = [3, 2.5] as const;
 const SPLASH_SIZE = [0.8, 0.5] as const;
 const SPLASH_LIFE = [0.6, 0.3] as const;
+const SOAP_PUFFS = [new Color("#eefbff"), new Color("#d8f3ff"), new Color("#f7e8ff")] as const;
+const SOAP_BUBBLE_RATE = 18;
+const QUAKE_RING_COLOR = "#d97706";
+const QUAKE_DUST = new Color("#b89c78");
 const COIN_SPARKS = ["#fff3b0", "#ffd23f", "#ffffff", "#ffb000"];
 const CONFETTI = ["#ffc21a", "#ff5a3c", "#3be37a", "#2fd0ff", "#b98cff", "#ffffff"];
 const AIR_CAPACITY = { desktop: 56, phone: 34, low: 22 } as const;
@@ -214,6 +218,7 @@ export class CabEffects {
   private smokeDebt = 0;
   private dustDebt = 0;
   private sparkDebt = 0;
+  private soapDebt = 0;
 
   constructor(
     quality: QualityProfile,
@@ -714,6 +719,81 @@ export class CabEffects {
         SPLASH_LIFE[0] + this.random() * SPLASH_LIFE[1],
         SPLASH_SIZE[0] + this.random() * SPLASH_SIZE[1],
       );
+    }
+  }
+
+  soapBubbles(x: number, y: number, z: number, vx: number, vy: number, dt: number): void {
+    this.soapDebt += SOAP_BUBBLE_RATE * this.smokeScale * dt;
+    if (this.soapDebt < 1) return;
+    if (!this.director.ask(this.smokePool)) {
+      this.soapDebt = Math.min(this.soapDebt, 1);
+      return;
+    }
+    while (this.soapDebt >= 1) {
+      this.soapDebt -= 1;
+      const spread = 2 + this.random() * 14;
+      const angle = this.random() * Math.PI * 2;
+      const bx = x + Math.cos(angle) * spread;
+      const by = y + Math.sin(angle) * spread;
+      const tone = SOAP_PUFFS[Math.floor(this.random() * SOAP_PUFFS.length)]!;
+      this.puff(
+        bx,
+        z + 0.25 + this.random() * 0.5,
+        -by,
+        vx * 0.15 + (this.random() - 0.5) * 2.4,
+        1.2 + this.random() * 1.8,
+        -vy * 0.15 + (this.random() - 0.5) * 2.4,
+        tone,
+        0.55 + this.random() * 0.45,
+        0.38 + this.random() * 0.34,
+      );
+    }
+  }
+
+  quakeTremor(x: number, y: number, z: number): void {
+    if (this.director.ask(this.ringPool)) {
+      this.rings.emit(x, y, z, 9.5, QUAKE_RING_COLOR, 0, 0);
+    }
+    if (this.director.ask(this.smokePool)) {
+      const count = Math.max(3, Math.ceil(10 * this.smokeScale));
+      for (let i = 0; i < count; i++) {
+        const angle = (i / count) * Math.PI * 2 + this.random() * 0.35;
+        const dist = 2.5 + this.random() * 8;
+        const out = 2.2 + this.random() * 3.5;
+        this.puff(
+          x + Math.cos(angle) * dist,
+          z + 0.15,
+          -(y + Math.sin(angle) * dist),
+          Math.cos(angle) * out,
+          1.4 + this.random() * 2.2,
+          -Math.sin(angle) * out,
+          QUAKE_DUST,
+          0.65 + this.random() * 0.35,
+          0.75 + this.random() * 0.45,
+        );
+      }
+    }
+    if (!this.reducedMotion && this.director.ask(this.debrisPool)) {
+      const count = Math.max(2, Math.ceil(6 * this.scale));
+      const chunks: Chunk[] = [];
+      for (let i = 0; i < count; i++) {
+        const angle = this.random() * Math.PI * 2;
+        const dist = 1.5 + this.random() * 7;
+        const out = 1.5 + this.random() * 3.5;
+        chunks.push({
+          x: x + Math.cos(angle) * dist,
+          y: y + Math.sin(angle) * dist,
+          z: z + 0.15,
+          vx: Math.cos(angle) * out,
+          vy: Math.sin(angle) * out,
+          vz: 4 + this.random() * 4.5,
+          color: ROAD_CHUNK,
+          size: 0.22 + this.random() * 0.16,
+          life: 0.55 + this.random() * 0.35,
+          dims: CHUNK_FLATTEN,
+        });
+      }
+      this.debris.emit(chunks, z);
     }
   }
 

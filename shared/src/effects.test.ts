@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   DOUBLE_DECKER_MASS_FACTOR,
+  KAIJU_MASS_FACTOR,
+  KAIJU_RADIUS_FACTOR,
   OVERDRIVE_ACCELERATION_FACTOR,
   OVERDRIVE_MAX_SPEED_FACTOR,
+  RC_RADIUS_FACTOR,
+  RC_TURN_RATE_FACTOR,
+  SIREN_PLOW_MASS_FACTOR,
+  SIREN_PLOW_SPEED_FACTOR,
+  SOAPY_GRIP_FACTOR,
   addEffect,
   applyEffects,
   tickEffects,
@@ -71,6 +78,32 @@ describe("applyEffects", () => {
       const result = under({ kind: "escort", remaining: 1 });
       expect(result.spec.maxSpeed).toBe(spec.maxSpeed);
       expect(result.input).toEqual(flooring);
+    });
+  });
+
+  describe("with Chaos Orb v2 effects", () => {
+    it("scales mass and radius for kaiju", () => {
+      const { spec: kaiju } = under({ kind: "kaiju", remaining: 1 });
+      expect(kaiju.mass).toBe(spec.mass * KAIJU_MASS_FACTOR);
+      expect(kaiju.radius).toBeCloseTo(spec.radius * KAIJU_RADIUS_FACTOR);
+    });
+
+    it("shrinks radius and sharpens turn rate for rc", () => {
+      const { spec: rc } = under({ kind: "rc", remaining: 1 });
+      expect(rc.radius).toBeCloseTo(spec.radius * RC_RADIUS_FACTOR);
+      expect(rc.turnRate).toBeCloseTo(spec.turnRate * RC_TURN_RATE_FACTOR);
+    });
+
+    it("cuts grip and enables soapy glide for soapy", () => {
+      const { spec: soapy, input } = under({ kind: "soapy", remaining: 1 });
+      expect(soapy.grip).toBeCloseTo(spec.grip * SOAPY_GRIP_FACTOR);
+      expect(input.soapy).toBe(true);
+    });
+
+    it("boosts mass and speed for sirenPlow", () => {
+      const { spec: plow } = under({ kind: "sirenPlow", remaining: 1 });
+      expect(plow.mass).toBe(spec.mass * SIREN_PLOW_MASS_FACTOR);
+      expect(plow.maxSpeed).toBeCloseTo(spec.maxSpeed * SIREN_PLOW_SPEED_FACTOR);
     });
   });
 

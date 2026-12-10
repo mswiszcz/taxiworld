@@ -14,6 +14,10 @@ export const EFFECT_KINDS = [
   "midas",
   "phantomFleet",
   "driftStorm",
+  "kaiju",
+  "rc",
+  "soapy",
+  "sirenPlow",
 ] as const;
 export type EffectKind = (typeof EFFECT_KINDS)[number];
 
@@ -26,6 +30,21 @@ export const DOUBLE_DECKER_MASS_FACTOR = 4;
 export const OVERDRIVE_MAX_SPEED_FACTOR = 1.45;
 export const OVERDRIVE_ACCELERATION_FACTOR = 2.2;
 export const SPIN_STEER_HZ = 1.5;
+export const KAIJU_MASS_FACTOR = 4;
+export const KAIJU_RADIUS_FACTOR = 1.4;
+export const KAIJU_VISUAL_SCALE = 1.85;
+export const RC_RADIUS_FACTOR = 0.6;
+export const RC_VISUAL_SCALE = 0.5;
+export const RC_TURN_RATE_FACTOR = 1.35;
+export const RC_ACCEL_FACTOR = 1.3;
+export const RC_MAX_SPEED_FACTOR = 1.08;
+export const SOAPY_GRIP_FACTOR = 0.25;
+export const SOAPY_DRIFT_GRIP_FACTOR = 0.32;
+export const SOAPY_TURN_RATE_FACTOR = 1.15;
+export const SIREN_PLOW_MASS_FACTOR = 2.5;
+export const SIREN_PLOW_SPEED_FACTOR = 1.15;
+export const SIREN_PLOW_ACCEL_FACTOR = 1.25;
+export const SIREN_PLOW_FLING_SPEED = 30;
 
 export function hasEffect(effects: readonly ActiveEffect[], kind: EffectKind): boolean {
   return effects.some((effect) => effect.kind === kind && effect.remaining > 0);
@@ -51,6 +70,27 @@ export function applyEffects(
     modified.acceleration *= OVERDRIVE_ACCELERATION_FACTOR;
   }
   if (hasEffect(effects, "juggernaut")) modified.mass *= DOUBLE_DECKER_MASS_FACTOR;
+  if (hasEffect(effects, "kaiju")) {
+    modified.mass *= KAIJU_MASS_FACTOR;
+    modified.radius *= KAIJU_RADIUS_FACTOR;
+  }
+  if (hasEffect(effects, "rc")) {
+    modified.radius *= RC_RADIUS_FACTOR;
+    modified.turnRate *= RC_TURN_RATE_FACTOR;
+    modified.acceleration *= RC_ACCEL_FACTOR;
+    modified.maxSpeed *= RC_MAX_SPEED_FACTOR;
+  }
+  if (hasEffect(effects, "soapy")) {
+    modified.grip *= SOAPY_GRIP_FACTOR;
+    modified.driftGrip *= SOAPY_DRIFT_GRIP_FACTOR;
+    modified.turnRate *= SOAPY_TURN_RATE_FACTOR;
+    driven = { ...driven, soapy: true };
+  }
+  if (hasEffect(effects, "sirenPlow")) {
+    modified.mass *= SIREN_PLOW_MASS_FACTOR;
+    modified.maxSpeed *= SIREN_PLOW_SPEED_FACTOR;
+    modified.acceleration *= SIREN_PLOW_ACCEL_FACTOR;
+  }
   if (hasEffect(effects, "hover")) driven = { ...driven, hover: true };
   if (hasEffect(effects, "pinball")) driven = { ...driven, pinball: true };
   if (hasEffect(effects, "driftStorm")) {

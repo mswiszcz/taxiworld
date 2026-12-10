@@ -15,6 +15,7 @@ import {
   LICENCE_GRADES,
   PASSENGERS,
   PICKUP_RADIUS,
+  SIREN_PLOW_FLING_SPEED,
   SPEED_BONUS,
   SPLASH_PENALTY_SECONDS,
   TIPS,
@@ -144,6 +145,7 @@ export type SoloEvent =
       claimerName: string;
     }
   | { kind: "chaosOrbStarted"; orb: ChaosOrbKind; claimerNet: number; duration: number }
+  | { kind: "quakeTremor" }
   | { kind: "shiftOver"; result: SoloResult };
 
 export interface SoloBotState {
@@ -370,6 +372,7 @@ export class SoloSession {
   private parcelIndex = 0;
   private readonly pickupRadius: number;
   private readonly chaosOrb: ChaosOrbDirector;
+  private nextQuakeTremorAt = Infinity;
   private readonly queuedEvents: SoloEvent[] = [];
 
   constructor(
@@ -436,8 +439,7 @@ export class SoloSession {
   }
 
   devSpawnOrb(kind: ChaosOrbKind): boolean {
-    this.traffic.setDensityScale(1);
-    this.trimExtraParcels();
+    this.resetChaosWorld();
     const res = this.chaosOrb.forceSpawn(kind, this.time, [this.car.x, this.car.y]);
     if (!res) return false;
     this.queuedEvents.push({ kind: "chaosOrbSpawned", orb: res.orb, landmark: res.landmark });
@@ -445,8 +447,7 @@ export class SoloSession {
   }
 
   devTriggerOrb(kind: ChaosOrbKind): boolean {
-    this.traffic.setDensityScale(1);
-    this.trimExtraParcels();
+    this.resetChaosWorld();
     const claim = this.chaosOrb.forceClaim(
       kind,
       { net: 0, name: "You", x: this.car.x, y: this.car.y },
@@ -469,8 +470,13 @@ export class SoloSession {
 
   clearChaosOrb(): void {
     this.chaosOrb.clear(this.time);
+    this.resetChaosWorld();
+  }
+
+  private resetChaosWorld(): void {
     this.traffic.setDensityScale(1);
-    this.trimExtraParcels();
+    this.traffic.setSpeedScale(1);
+    this.nextQuakeTremorAt = Infinity;
   }
 
   fillTrafficPoses(
@@ -580,6 +586,7 @@ export class SoloSession {
     this.time += dt;
     const chaosOutcome = this.chaosOrb.step(this.time);
     if (chaosOutcome) this.onChaosOrbTransition(chaosOutcome, events);
+    this.stepEarthquake(events);
 
     if (useItem && this.item !== null) {
       const activated = this.item;
@@ -856,8 +863,8 @@ export class SoloSession {
     const rating: FareRating = ratio > 0.5 ? "speedy" : ratio > 0.2 ? "normal" : "slow";
     const runningOrb = this.chaosOrb.runningEffect();
     const orbFareFactor =
-      runningOrb?.kind === "driftStorm" && runningOrb.claimerNet === 0
-        ? CHAOS_ORB_CONFIG.driftStormFareMultiplier
+      runningOrb?.kind === "soapStorm" && runningOrb.claimerNet === 0
+        ? CHAOS_ORB_CONFIG.soapStormFareMultiplier
         : 1;
     const fareMoney = roundCents(
       baseFare(fare.distance) *
@@ -1027,6 +1034,40 @@ export class SoloSession {
     }
   }
 
+  private stepEarthquake(events: SoloEvent[]): void {
+    const running = this.chaosOrb.runningEffect();
+    if (running?.kind !== "earthquake" || this.time + 1e-6 < this.nextQuakeTremorAt) return;
+    this.nextQuakeTremorAt = this.time + CHAOS_ORB_CONFIG.earthquakeTremorIntervalSeconds;
+    this.traffic.pulseTremor(
+      [{ x: this.car.x, y: this.car.y }],
+      CHAOS_ORB_CONFIG.earthquakeTrafficRadius,
+      CHAOS_ORB_CONFIG.earthquakeTrafficHopSpeed,
+      CHAOS_ORB_CONFIG.earthquakeTrafficJolt,
+    );
+    const applyCabTremor = (net: number, car: CarState, spec: CarSpec): void => {
+      if (net === running.claimerNet) {
+        car.nitro = Math.min(1, car.nitro + CHAOS_ORB_CONFIG.earthquakeClaimerNitro);
+        car.vx += Math.cos(car.heading) * CHAOS_ORB_CONFIG.earthquakeClaimerBoost;
+        car.vy += Math.sin(car.heading) * CHAOS_ORB_CONFIG.earthquakeClaimerBoost;
+        const speed = Math.hypot(car.vx, car.vy);
+        const cap = spec.maxSpeed * 1.45;
+        if (speed > cap) {
+          car.vx *= cap / speed;
+          car.vy *= cap / speed;
+        }
+      } else if (!car.airborne) {
+        car.vz = CHAOS_ORB_CONFIG.earthquakeHopVz;
+        car.airborne = true;
+        const side = this.random() < 0.5 ? 1 : -1;
+        car.vx += -Math.sin(car.heading) * side * CHAOS_ORB_CONFIG.earthquakeLateralJolt;
+        car.vy += Math.cos(car.heading) * side * CHAOS_ORB_CONFIG.earthquakeLateralJolt;
+      }
+    };
+    applyCabTremor(0, this.car, this.spec);
+    for (const bot of this.bots) applyCabTremor(bot.net, bot.state, CARS[bot.car]);
+    events.push({ kind: "quakeTremor" });
+  }
+
   private onChaosOrbTransition(outcome: ChaosOrbStepOutcome, events: SoloEvent[]): void {
     if (outcome.kind === "spawned") {
       events.push({ kind: "chaosOrbSpawned", orb: outcome.orb, landmark: outcome.landmark });
@@ -1034,7 +1075,8 @@ export class SoloSession {
     }
     if (outcome.kind === "ended") {
       if (outcome.orb === "rushHour") this.traffic.setDensityScale(1);
-      if (outcome.orb === "coinShower") this.trimExtraParcels();
+      if (outcome.orb === "runawayTraffic") this.traffic.setSpeedScale(1);
+      if (outcome.orb === "earthquake") this.nextQuakeTremorAt = Infinity;
       return;
     }
 
@@ -1066,37 +1108,30 @@ export class SoloSession {
         if (outcome.claimerNet === 0) addEffect(this.effects, "juggernaut", outcome.duration);
         else if (claimerBot) addEffect(claimerBot.effects, "juggernaut", outcome.duration);
         break;
-      case "coinShower":
-        if (outcome.claimerNet === 0) addEffect(this.effects, "magnet", outcome.duration);
-        else if (claimerBot) addEffect(claimerBot.effects, "magnet", outcome.duration);
-        while (this.parcels.length < SOLO_PARCEL_TARGET + CHAOS_ORB_CONFIG.coinShowerExtraParcels) {
-          const point = this.randomRoadPoint([this.car.x, this.car.y], 16, 130);
-          if (!point) break;
-          this.parcels.push({
-            id: this.nextParcelId++,
-            x: point[0],
-            y: point[1],
-            item: SOLO_PARCEL_ITEMS[this.parcelIndex++ % SOLO_PARCEL_ITEMS.length]!,
-          });
-        }
-        break;
       case "londonFog":
         break;
-      case "driftStorm":
-        addEffect(this.effects, "driftStorm", outcome.duration);
-        for (const bot of this.bots) addEffect(bot.effects, "driftStorm", outcome.duration);
+      case "kaijuRc":
+        if (outcome.claimerNet === 0) addEffect(this.effects, "kaiju", outcome.duration);
+        else addEffect(this.effects, "rc", outcome.duration);
+        for (const bot of this.bots) {
+          addEffect(bot.effects, bot.net === outcome.claimerNet ? "kaiju" : "rc", outcome.duration);
+        }
+        break;
+      case "soapStorm":
+        if (outcome.claimerNet !== 0) addEffect(this.effects, "soapy", outcome.duration);
+        for (const bot of this.bots) {
+          if (bot.net !== outcome.claimerNet) addEffect(bot.effects, "soapy", outcome.duration);
+        }
+        break;
+      case "runawayTraffic":
+        this.traffic.setSpeedScale(CHAOS_ORB_CONFIG.runawayTrafficSpeedScale);
+        if (outcome.claimerNet === 0) addEffect(this.effects, "sirenPlow", outcome.duration);
+        else if (claimerBot) addEffect(claimerBot.effects, "sirenPlow", outcome.duration);
+        break;
+      case "earthquake":
+        this.nextQuakeTremorAt = this.time;
         break;
     }
-  }
-
-  private trimExtraParcels(): void {
-    if (this.parcels.length <= SOLO_PARCEL_TARGET) return;
-    this.parcels.sort(
-      (a, b) =>
-        Math.hypot(a.x - this.car.x, a.y - this.car.y) -
-        Math.hypot(b.x - this.car.x, b.y - this.car.y),
-    );
-    this.parcels.length = SOLO_PARCEL_TARGET;
   }
 
   private spawnInitialParcels(spawn: Vec2, nearDropoff?: Vec2): void {
@@ -1299,9 +1334,15 @@ export class SoloSession {
 
   private stepTraffic(dt: number): void {
     const cabs = [this.car, ...this.bots.map((bot) => bot.state)];
-    const escorts: EscortSource[] = hasEffect(this.effects, "escort")
-      ? [{ x: this.car.x, y: this.car.y, heading: this.car.heading }]
-      : [];
+    const escorts: EscortSource[] = [];
+    if (hasEffect(this.effects, "escort") || hasEffect(this.effects, "sirenPlow")) {
+      escorts.push({ x: this.car.x, y: this.car.y, heading: this.car.heading });
+    }
+    for (const bot of this.bots) {
+      if (hasEffect(bot.effects, "escort") || hasEffect(bot.effects, "sirenPlow")) {
+        escorts.push({ x: bot.state.x, y: bot.state.y, heading: bot.state.heading });
+      }
+    }
     this.traffic.step(dt, cabs, escorts);
   }
 
@@ -1335,16 +1376,18 @@ export class SoloSession {
     const hover = hasEffect(this.effects, "hover");
     const overdrive = hasEffect(this.effects, "overdrive");
     const juggernaut = hasEffect(this.effects, "juggernaut");
+    const kaiju = hasEffect(this.effects, "kaiju");
+    const sirenPlow = hasEffect(this.effects, "sirenPlow");
     const pinball = hasEffect(this.effects, "pinball");
     for (let i = 0; i < this.bots.length; i++) {
       const bot = this.bots[i]!;
-      const botSpec = CARS[bot.car];
+      const botSpec = applyEffects(CARS[bot.car], IDLE_INPUT, bot.effects).spec;
       if (carContact(this.car, effectiveSpec, bot.state, botSpec)) {
         resolveCarPair(this.car, effectiveSpec, bot.state, botSpec, dt);
       }
       for (let j = i + 1; j < this.bots.length; j++) {
         const other = this.bots[j]!;
-        const otherSpec = CARS[other.car];
+        const otherSpec = applyEffects(CARS[other.car], IDLE_INPUT, other.effects).spec;
         if (carContact(bot.state, botSpec, other.state, otherSpec)) {
           resolveCarPair(bot.state, botSpec, other.state, otherSpec, dt);
         }
@@ -1359,8 +1402,13 @@ export class SoloSession {
             this.car.y = y;
             this.car.vx = vx;
             this.car.vy = vy;
-          } else if (juggernaut) {
-            this.traffic.flingOutward(trafficCar, x, y, ITEMS.shockwave.flingSpeed);
+          } else if (juggernaut || kaiju || sirenPlow) {
+            this.traffic.flingOutward(
+              trafficCar,
+              x,
+              y,
+              sirenPlow ? SIREN_PLOW_FLING_SPEED : ITEMS.shockwave.flingSpeed,
+            );
             this.car.vx = vx;
             this.car.vy = vy;
             if (this.fare) {
@@ -1377,9 +1425,27 @@ export class SoloSession {
       }
       for (const bot of this.bots) {
         if (Math.abs(bot.state.z - trafficCar.state.z) > VERTICAL_CLEARANCE) continue;
-        const { x, y } = bot.state;
-        if (this.traffic.hit(trafficCar, bot.state, CARS[bot.car])) {
-          this.world.resolveShore(bot.state, x, y, CARS[bot.car].radius);
+        const { x, y, vx, vy } = bot.state;
+        const botSpec = applyEffects(CARS[bot.car], IDLE_INPUT, bot.effects).spec;
+        if (this.traffic.hit(trafficCar, bot.state, botSpec)) {
+          if (
+            hasEffect(bot.effects, "juggernaut") ||
+            hasEffect(bot.effects, "kaiju") ||
+            hasEffect(bot.effects, "sirenPlow")
+          ) {
+            this.traffic.flingOutward(
+              trafficCar,
+              x,
+              y,
+              hasEffect(bot.effects, "sirenPlow")
+                ? SIREN_PLOW_FLING_SPEED
+                : ITEMS.shockwave.flingSpeed,
+            );
+            bot.state.vx = vx;
+            bot.state.vy = vy;
+          } else {
+            this.world.resolveShore(bot.state, x, y, botSpec.radius);
+          }
         }
       }
     }

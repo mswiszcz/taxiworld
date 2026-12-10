@@ -214,6 +214,10 @@ export class CarPredictor {
 
   private meetTraffic(body: ContactBody, ahead: number, touched?: TrafficContact[]): void {
     if (hasEffect(this.effects, "overdrive")) return;
+    const plow =
+      hasEffect(this.effects, "juggernaut") ||
+      hasEffect(this.effects, "kaiju") ||
+      hasEffect(this.effects, "sirenPlow");
     for (const car of this.traffic) {
       if (car.lift > TRAFFIC_CONTACT.airborne || this.knocked.has(car.id)) continue;
       if (Math.abs(this.car.z - car.z) > VERTICAL_CLEARANCE) continue;
@@ -238,15 +242,15 @@ export class CarPredictor {
       };
       touched?.push(contact);
       if (car.knocked) {
-        this.car = pushed;
+        if (!plow) this.car = pushed;
         continue;
       }
       const kick = Math.hypot(trial.vx - other.vx, trial.vy - other.vy);
-      if (kick < TRAFFIC_CONTACT.minKick) {
+      if (!plow && kick < TRAFFIC_CONTACT.minKick) {
         resolveCarPair(this.car, body, other, bodies.heavy);
         continue;
       }
-      this.car = pushed;
+      if (!plow) this.car = pushed;
       this.knocked.set(car.id, TRAFFIC_CONTACT.memory);
       contact.knocked = true;
       contact.after = { x: trial.x, y: trial.y, ...flungVelocity(other, trial) };

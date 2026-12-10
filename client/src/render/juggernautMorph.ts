@@ -1,9 +1,12 @@
+import { KAIJU_VISUAL_SCALE, RC_VISUAL_SCALE } from "@taxiworld/shared";
+
 export const JUGGERNAUT_ARROW_LIFT = 2.65;
 export const JUGGERNAUT_TAG_LIFT = 2.3;
 export const JUGGERNAUT_CAMERA_HEIGHT = 4.0;
 export const SQUASH_OUT_SECONDS = 0.16;
 
 export type MorphForm = "cab" | "bus";
+export type ScaleMode = "normal" | "kaiju" | "rc";
 
 export interface MorphPose {
   form: MorphForm;
@@ -51,6 +54,13 @@ export class JuggernautMorph {
   private lift: number;
   private liftVel = 0;
   private shrinkElapsed = 0;
+  private scaleMode: ScaleMode = "normal";
+  private bodyScale = 1;
+  private bodyScaleVel = 0;
+  private scaleSquash = 0;
+  private scaleSquashVel = 0;
+  private scaleLift = 0;
+  private scaleLiftVel = 0;
 
   constructor(
     private readonly reducedMotion = false,
@@ -62,7 +72,7 @@ export class JuggernautMorph {
   }
 
   get tagLift(): number {
-    return Math.max(0, this.lift) * JUGGERNAUT_TAG_LIFT;
+    return Math.max(0, this.lift, this.scaleLift) * JUGGERNAUT_TAG_LIFT;
   }
 
   reset(initialBus = false): void {
@@ -76,26 +86,51 @@ export class JuggernautMorph {
     this.lift = initialBus ? 1 : 0;
     this.liftVel = 0;
     this.shrinkElapsed = 0;
+    this.scaleMode = "normal";
+    this.bodyScale = 1;
+    this.bodyScaleVel = 0;
+    this.scaleSquash = 0;
+    this.scaleSquashVel = 0;
+    this.scaleLift = 0;
+    this.scaleLiftVel = 0;
   }
 
-  update(juggernaut: boolean, dt: number): MorphPose {
+  update(juggernaut: boolean, dt: number, scaleMode: ScaleMode = "normal"): MorphPose {
     const wanted: MorphForm = juggernaut ? "bus" : "cab";
     const clampedDt = Math.min(0.05, Math.max(0, dt));
+    const targetBodyScale =
+      scaleMode === "kaiju" ? KAIJU_VISUAL_SCALE : scaleMode === "rc" ? RC_VISUAL_SCALE : 1;
+    const targetScaleLift = scaleMode === "kaiju" ? 0.72 : 0;
 
     if (this.reducedMotion) {
       const swapped = this.form !== wanted;
       this.reset(wanted === "bus");
+      this.scaleMode = scaleMode;
+      this.bodyScale = targetBodyScale;
+      this.scaleLift = targetScaleLift;
+      const effectiveLift = Math.max(this.lift, this.scaleLift);
       return {
         form: this.form,
         cabVisible: this.form === "cab",
         busVisible: this.form === "bus",
-        scaleXZ: 1,
-        scaleY: 1,
-        lift: this.lift,
-        arrowLift: this.lift * JUGGERNAUT_ARROW_LIFT,
-        tagLift: this.lift * JUGGERNAUT_TAG_LIFT,
+        scaleXZ: targetBodyScale,
+        scaleY: targetBodyScale,
+        lift: effectiveLift,
+        arrowLift: effectiveLift * JUGGERNAUT_ARROW_LIFT,
+        tagLift: effectiveLift * JUGGERNAUT_TAG_LIFT,
         swapped,
       };
+    }
+
+    if (scaleMode !== this.scaleMode) {
+      if (targetBodyScale > this.bodyScale) {
+        this.scaleSquashVel -= 5.2;
+        this.bodyScaleVel += 3.5;
+      } else {
+        this.scaleSquashVel += 4.5;
+        this.bodyScaleVel -= 3.2;
+      }
+      this.scaleMode = scaleMode;
     }
 
     if (wanted !== this.target) {
@@ -116,6 +151,43 @@ export class JuggernautMorph {
     for (let i = 0; i < liftSteps; i++) {
       [this.lift, this.liftVel] = stepSpring(this.lift, this.liftVel, liftTarget, 220, 14, liftH);
       this.lift = clamp(this.lift, 0, 1.35);
+      [this.scaleLift, this.scaleLiftVel] = stepSpring(
+        this.scaleLift,
+        this.scaleLiftVel,
+        targetScaleLift,
+        220,
+        14,
+        liftH,
+      );
+      this.scaleLift = clamp(this.scaleLift, 0, 1.1);
+      [this.bodyScale, this.bodyScaleVel] = stepSpring(
+        this.bodyScale,
+        this.bodyScaleVel,
+        targetBodyScale,
+        220,
+        10,
+        liftH,
+      );
+      this.bodyScale = clamp(this.bodyScale, 0.2, 2.5);
+      [this.scaleSquash, this.scaleSquashVel] = stepSpring(
+        this.scaleSquash,
+        this.scaleSquashVel,
+        0,
+        290,
+        8.5,
+        liftH,
+      );
+    }
+    if (
+      Math.abs(this.bodyScale - targetBodyScale) < 0.002 &&
+      Math.abs(this.bodyScaleVel) < 0.01 &&
+      Math.abs(this.scaleSquash) < 0.002 &&
+      Math.abs(this.scaleSquashVel) < 0.01
+    ) {
+      this.bodyScale = targetBodyScale;
+      this.bodyScaleVel = 0;
+      this.scaleSquash = 0;
+      this.scaleSquashVel = 0;
     }
 
     let swapped = false;
@@ -176,14 +248,20 @@ export class JuggernautMorph {
       }
     }
 
-    const liftFactor = Math.max(0, this.lift);
+    const scaleStretch = clamp(1 + this.scaleSquash, 0.65, 1.45);
+    const modeScaleY = this.bodyScale * scaleStretch;
+    const modeScaleXZ = this.bodyScale / Math.sqrt(scaleStretch);
+    scaleXZ *= modeScaleXZ;
+    scaleY *= modeScaleY;
+
+    const liftFactor = Math.max(0, this.lift, this.scaleLift);
     return {
       form: this.form,
       cabVisible: this.form === "cab",
       busVisible: this.form === "bus",
       scaleXZ,
       scaleY,
-      lift: clamp(this.lift, 0, 1),
+      lift: clamp(liftFactor, 0, 1),
       arrowLift: liftFactor * JUGGERNAUT_ARROW_LIFT,
       tagLift: liftFactor * JUGGERNAUT_TAG_LIFT,
       swapped,

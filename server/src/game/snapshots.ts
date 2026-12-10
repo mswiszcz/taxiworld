@@ -49,7 +49,8 @@ export function eventVisible(event: GameEvent, viewer: Cab, simulation: Simulati
     event.kind === "propBroken" ||
     event.kind === "chaosOrbSpawned" ||
     event.kind === "chaosOrbClaimed" ||
-    event.kind === "chaosOrbStarted"
+    event.kind === "chaosOrbStarted" ||
+    event.kind === "quakeTremor"
   ) {
     return true;
   }

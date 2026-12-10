@@ -147,7 +147,11 @@ import { BoostTint } from "../ui/boostTint.ts";
 import { passengerIntroView, pendingPassengerIntros } from "../ui/passengerIntro.ts";
 import { BumpWatch, TrafficHits, type Bump, type HitKind } from "../render/vfx/comicWords.ts";
 import type { TrafficPose } from "../render/trafficPoses.ts";
-import { JUGGERNAUT_CAMERA_HEIGHT, JuggernautMorph } from "../render/juggernautMorph.ts";
+import {
+  JUGGERNAUT_CAMERA_HEIGHT,
+  JuggernautMorph,
+  type ScaleMode,
+} from "../render/juggernautMorph.ts";
 import type { CabPose, WorldView } from "../render/worldView.ts";
 import { personaBadge } from "../render/persona/badge.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
@@ -192,7 +196,6 @@ const HUD_BADGE_PIXELS = 72;
 const CAB_PROGRESS = 0.98;
 const BURST_HEIGHT = 2.2;
 const POP = ["#ff5a3c", "#ffd23f", "#ffffff", "#3dff7a"];
-const COIN_SHOWER_SPARKS = ["#ffd23f", "#facc15", "#fff4b8", "#f59e0b"];
 const TOP_SPEED_FACTOR = 1.25;
 const BUZZ_SHORT = 25;
 const BUZZ_LONG = 60;
@@ -289,7 +292,10 @@ export class Match {
   private podium: PodiumStage | undefined;
   private savedCameraNear: number | undefined;
   private londonFogIntensity = 0;
-  private nextCoinShowerBurstAt = 0;
+  private soapIntensity = 0;
+  private quakeIntensity = 0;
+  private quakePulse = 0;
+  private lastScaleMode: ScaleMode = "normal";
   private pickupRing: PickupRing | undefined;
   private passengerColor: string | undefined;
   private passengerName: string | undefined;
@@ -866,8 +872,19 @@ export class Match {
         tone: isClaimer ? "item-rare" : "bonus",
         durationMs: 2200,
       });
-      if (event.orb === "coinShower") this.audio.sound.coin(0);
+      if (event.orb === "rushHour" || event.orb === "runawayTraffic") this.audio.sound.cue("horn");
+      else if (event.orb === "earthquake") this.audio.sound.cue("slam");
       else this.audio.sound.cue("whoosh");
+      return;
+    }
+    if (event.kind === "quakeTremor") {
+      this.quakePulse = 1;
+      this.scene?.camera.kick(0.25, 0.65);
+      this.audio.sound.cue("slam");
+      const car = this.predictor?.state;
+      if (car) {
+        this.scene?.effects.quakeTremor(car.x, car.y, this.drawnHeight(car.x, car.y));
+      }
       return;
     }
     const mine = event.net === this.selfNet;
@@ -1034,7 +1051,13 @@ export class Match {
             tone: "bonus",
             durationMs: 2600,
           });
-          this.audio.sound.cue(event.orb === "rushHour" ? "horn" : "whoosh");
+          this.audio.sound.cue(
+            event.orb === "rushHour" || event.orb === "runawayTraffic"
+              ? "horn"
+              : event.orb === "earthquake"
+                ? "slam"
+                : "whoosh",
+          );
         }
         return;
       }
@@ -1951,7 +1974,17 @@ export class Match {
 
     const ownRig = ownCab.rig;
     const juggernaut = ownEffects.includes("juggernaut");
-    const morph = this.ownMorph?.update(juggernaut, dt);
+    const scaleMode: ScaleMode = ownEffects.includes("kaiju")
+      ? "kaiju"
+      : ownEffects.includes("rc")
+        ? "rc"
+        : "normal";
+    const morph = this.ownMorph?.update(juggernaut, dt, scaleMode);
+    if (scaleMode !== this.lastScaleMode) {
+      this.lastScaleMode = scaleMode;
+      this.scene?.camera.kick(0.18, 0.28);
+      this.audio.sound.blip(scaleMode === "kaiju" ? 0.52 : scaleMode === "rc" ? 1.75 : 1.0);
+    }
     const bodyScale = morph?.scaleXZ ?? 1;
     ownRig.root.visible = Boolean(this.predictor) && (morph?.cabVisible ?? true);
     const state = this.predictor?.state;
@@ -2188,19 +2221,40 @@ export class Match {
       this.londonFogIntensity,
       Boolean(chaosOrb?.kind === "londonFog" && chaosOrb.claimerNet === this.selfNet),
     );
-    if (
-      chaosOrb?.kind === "coinShower" &&
-      chaosOrb.phase === "running" &&
-      this.time >= this.nextCoinShowerBurstAt
-    ) {
-      this.nextCoinShowerBurstAt = this.time + 0.28;
-      const dist = 4 + Math.random() * 14;
-      const angle = pose.heading + (Math.random() - 0.5) * Math.PI * 1.4;
-      const bx = pose.x + Math.cos(angle) * dist;
-      const by = pose.y + Math.sin(angle) * dist;
-      const bz = this.drawnHeight(bx, by);
-      worldView.particles.burst(bx, bz + 6.5, -by, 10, COIN_SHOWER_SPARKS, 5.5, 1.1);
+    const soapActive =
+      chaosOrb?.kind === "soapStorm" &&
+      (chaosOrb.phase === "windup" || chaosOrb.phase === "running");
+    const targetSoap = soapActive ? 1 : 0;
+    const soapRate = targetSoap > this.soapIntensity ? dt / 1.5 : dt / 1.2;
+    this.soapIntensity =
+      this.soapIntensity < targetSoap
+        ? Math.min(targetSoap, this.soapIntensity + soapRate)
+        : Math.max(targetSoap, this.soapIntensity - soapRate);
+    this.scene?.cityView.setSoapRoads(this.soapIntensity, this.time);
+    if (this.soapIntensity > 0.05 && this.predictor) {
+      this.scene?.effects.soapBubbles(
+        pose.x,
+        pose.y,
+        this.drawnHeight(pose.x, pose.y),
+        this.predictor.state.vx,
+        this.predictor.state.vy,
+        dt,
+      );
     }
+    const quakeActive =
+      chaosOrb?.kind === "earthquake" &&
+      (chaosOrb.phase === "windup" || chaosOrb.phase === "running");
+    const targetQuake = quakeActive ? 1 : 0;
+    const quakeRate = targetQuake > this.quakeIntensity ? dt / 1.2 : dt / 1.0;
+    this.quakeIntensity =
+      this.quakeIntensity < targetQuake
+        ? Math.min(targetQuake, this.quakeIntensity + quakeRate)
+        : Math.max(targetQuake, this.quakeIntensity - quakeRate);
+    this.quakePulse = Math.max(0, this.quakePulse - dt / 0.85);
+    this.scene?.cityView.setEarthquake(
+      Math.min(1.4, this.quakeIntensity * 0.55 + this.quakePulse * 0.85),
+      this.time,
+    );
     this.showPickupRing(position, hailing);
     this.scene?.cityView.animate(this.time, stage.camera.position);
     this.fauna?.update(this.time, own, stage.camera.position, worldView.carThreats);

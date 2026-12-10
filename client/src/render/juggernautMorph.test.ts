@@ -1,3 +1,4 @@
+import { KAIJU_VISUAL_SCALE, RC_VISUAL_SCALE } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import {
   JUGGERNAUT_ARROW_LIFT,
@@ -125,5 +126,31 @@ describe("JuggernautMorph", () => {
       tagLift: 0,
       swapped: true,
     });
+  });
+
+  it("applies spongey overshoot and settle for Kaiju and RC scale modes and snaps under reducedMotion", () => {
+    const morph = new JuggernautMorph();
+    const kaijuFrames: MorphPose[] = [];
+    for (let i = 0; i < 160; i++) kaijuFrames.push(morph.update(false, 1 / 60, "kaiju"));
+    expect(Math.max(...kaijuFrames.map((f) => f.scaleY))).toBeGreaterThan(KAIJU_VISUAL_SCALE);
+    expect(kaijuFrames.some((f) => Math.abs(f.scaleY - f.scaleXZ) > 0.05)).toBe(true);
+    expect(kaijuFrames.at(-1)!.scaleXZ).toBeCloseTo(KAIJU_VISUAL_SCALE, 2);
+    expect(kaijuFrames.at(-1)!.scaleY).toBeCloseTo(KAIJU_VISUAL_SCALE, 2);
+    expect(kaijuFrames.at(-1)!.lift).toBeGreaterThan(0.5);
+
+    const rcFrames: MorphPose[] = [];
+    for (let i = 0; i < 160; i++) rcFrames.push(morph.update(false, 1 / 60, "rc"));
+    expect(Math.min(...rcFrames.map((f) => f.scaleY))).toBeLessThan(RC_VISUAL_SCALE);
+    expect(rcFrames.at(-1)!.scaleXZ).toBeCloseTo(RC_VISUAL_SCALE, 2);
+    expect(rcFrames.at(-1)!.scaleY).toBeCloseTo(RC_VISUAL_SCALE, 2);
+    expect(rcFrames.at(-1)!.lift).toBeCloseTo(0, 2);
+
+    const calm = new JuggernautMorph(true);
+    const snapKaiju = calm.update(false, 1 / 60, "kaiju");
+    expect(snapKaiju.scaleXZ).toBe(KAIJU_VISUAL_SCALE);
+    expect(snapKaiju.scaleY).toBe(KAIJU_VISUAL_SCALE);
+    const snapRc = calm.update(false, 1 / 60, "rc");
+    expect(snapRc.scaleXZ).toBe(RC_VISUAL_SCALE);
+    expect(snapRc.scaleY).toBe(RC_VISUAL_SCALE);
   });
 });

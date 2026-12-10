@@ -80,7 +80,11 @@ import { TouchPad, type TouchLayout } from "../input/touchPad.ts";
 import { platform } from "../platform/index.ts";
 import type { CameraDrive } from "../render/chaseCamera.ts";
 import { toScene } from "../render/coords.ts";
-import { JUGGERNAUT_CAMERA_HEIGHT, JuggernautMorph } from "../render/juggernautMorph.ts";
+import {
+  JUGGERNAUT_CAMERA_HEIGHT,
+  JuggernautMorph,
+  type ScaleMode,
+} from "../render/juggernautMorph.ts";
 import { ChaosOrbBeacon, DestinationBeacon, GuideArrow, PickupRing } from "../render/markers.ts";
 import { PASSENGER_HEX } from "../render/models/people.ts";
 import { personaBadge } from "../render/persona/badge.ts";
@@ -117,7 +121,6 @@ const BUZZ_LONG = 60;
 const NO_STAMPS: ReadonlySet<number> = new Set<number>();
 const GOOD_GRADES: ReadonlySet<LicenceGrade> = new Set(["S", "A", "B"]);
 const POP = ["#ff5a3c", "#ffd23f", "#ffffff", "#3dff7a"];
-const COIN_SHOWER_SPARKS = ["#ffd23f", "#facc15", "#fff4b8", "#f59e0b"];
 
 export interface SoloRunSetup {
   mode: SoloMode;
@@ -212,7 +215,10 @@ export class SoloRun {
   private lastFareChimed = false;
   private lastCueText: string | undefined;
   private londonFogIntensity = 0;
-  private nextCoinShowerBurstAt = 0;
+  private soapIntensity = 0;
+  private quakeIntensity = 0;
+  private quakePulse = 0;
+  private lastScaleMode: ScaleMode = "normal";
   private disposed = false;
 
   private readonly drawnHeight = (x: number, y: number, z = Infinity): number =>
@@ -531,6 +537,13 @@ export class SoloRun {
     ready.beacon.hide();
     ready.pickupRing.hide();
     ready.morph.reset(false);
+    this.londonFogIntensity = 0;
+    this.soapIntensity = 0;
+    this.quakeIntensity = 0;
+    this.quakePulse = 0;
+    this.lastScaleMode = "normal";
+    ready.scene.cityView.setSoapRoads(0, 0);
+    ready.scene.cityView.setEarthquake(0, 0);
     ready.scene.camera.releaseCar();
     ready.scene.worldView.holdCheer(false);
     this.shiftEndDrift = undefined;
@@ -871,7 +884,13 @@ export class SoloRun {
             tone: "bonus",
             durationMs: 2600,
           });
-          this.audio.sound.cue(event.orb === "rushHour" ? "horn" : "whoosh");
+          this.audio.sound.cue(
+            event.orb === "rushHour" || event.orb === "runawayTraffic"
+              ? "horn"
+              : event.orb === "earthquake"
+                ? "slam"
+                : "whoosh",
+          );
         }
         return;
       }
@@ -884,8 +903,20 @@ export class SoloRun {
           tone: isClaimer ? "item-rare" : "bonus",
           durationMs: 2200,
         });
-        if (event.orb === "coinShower") this.audio.sound.coin(0);
+        if (event.orb === "rushHour" || event.orb === "runawayTraffic")
+          this.audio.sound.cue("horn");
+        else if (event.orb === "earthquake") this.audio.sound.cue("slam");
         else this.audio.sound.cue("whoosh");
+        return;
+      }
+      case "quakeTremor": {
+        this.quakePulse = 1;
+        ready.scene.camera.kick(0.25, 0.65);
+        this.audio.sound.cue("slam");
+        const car = this.session?.car;
+        if (car) {
+          ready.scene.effects.quakeTremor(car.x, car.y, this.drawnHeight(car.x, car.y));
+        }
         return;
       }
       case "shiftOver":
@@ -1023,7 +1054,17 @@ export class SoloRun {
     const reversing = this.lastInput.throttle < 0 && forward < -0.5;
 
     const juggernaut = ownEffects.includes("juggernaut");
-    const morphPose = morph.update(juggernaut, dt);
+    const scaleMode: ScaleMode = ownEffects.includes("kaiju")
+      ? "kaiju"
+      : ownEffects.includes("rc")
+        ? "rc"
+        : "normal";
+    const morphPose = morph.update(juggernaut, dt, scaleMode);
+    if (scaleMode !== this.lastScaleMode) {
+      this.lastScaleMode = scaleMode;
+      camera.kick(0.18, 0.28);
+      this.audio.sound.blip(scaleMode === "kaiju" ? 0.52 : scaleMode === "rc" ? 1.75 : 1.0);
+    }
     const bodyScale = morphPose.scaleXZ;
     cab.rig.root.visible = morphPose.cabVisible;
 
@@ -1243,19 +1284,40 @@ export class SoloRun {
       this.londonFogIntensity,
       Boolean(chaosOrb?.kind === "londonFog" && chaosOrb.claimerNet === SELF),
     );
-    if (
-      chaosOrb?.kind === "coinShower" &&
-      chaosOrb.phase === "running" &&
-      this.time >= this.nextCoinShowerBurstAt
-    ) {
-      this.nextCoinShowerBurstAt = this.time + 0.28;
-      const dist = 4 + Math.random() * 14;
-      const angle = pose.heading + (Math.random() - 0.5) * Math.PI * 1.4;
-      const bx = pose.x + Math.cos(angle) * dist;
-      const by = pose.y + Math.sin(angle) * dist;
-      const bz = this.drawnHeight(bx, by);
-      worldView.particles.burst(bx, bz + 6.5, -by, 10, COIN_SHOWER_SPARKS, 5.5, 1.1);
+    const soapActive =
+      chaosOrb?.kind === "soapStorm" &&
+      (chaosOrb.phase === "windup" || chaosOrb.phase === "running");
+    const targetSoap = soapActive ? 1 : 0;
+    const soapRate = targetSoap > this.soapIntensity ? dt / 1.5 : dt / 1.2;
+    this.soapIntensity =
+      this.soapIntensity < targetSoap
+        ? Math.min(targetSoap, this.soapIntensity + soapRate)
+        : Math.max(targetSoap, this.soapIntensity - soapRate);
+    scene.cityView.setSoapRoads(this.soapIntensity, this.time);
+    if (this.soapIntensity > 0.05) {
+      scene.effects.soapBubbles(
+        pose.x,
+        pose.y,
+        this.drawnHeight(pose.x, pose.y),
+        car.vx,
+        car.vy,
+        dt,
+      );
     }
+    const quakeActive =
+      chaosOrb?.kind === "earthquake" &&
+      (chaosOrb.phase === "windup" || chaosOrb.phase === "running");
+    const targetQuake = quakeActive ? 1 : 0;
+    const quakeRate = targetQuake > this.quakeIntensity ? dt / 1.2 : dt / 1.0;
+    this.quakeIntensity =
+      this.quakeIntensity < targetQuake
+        ? Math.min(targetQuake, this.quakeIntensity + quakeRate)
+        : Math.max(targetQuake, this.quakeIntensity - quakeRate);
+    this.quakePulse = Math.max(0, this.quakePulse - dt / 0.85);
+    scene.cityView.setEarthquake(
+      Math.min(1.4, this.quakeIntensity * 0.55 + this.quakePulse * 0.85),
+      this.time,
+    );
 
     if (!hailing || Math.hypot(hailing.x - pose.x, hailing.y - pose.y) > CLOSE_RANGE) {
       pickupRing.hide();

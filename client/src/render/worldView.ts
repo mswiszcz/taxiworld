@@ -85,7 +85,7 @@ import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
 import { withVertexAo } from "./vertexAo.ts";
 import { InstanceLayer } from "./instanceLayer.ts";
 import { BusAdLayer } from "./busAds.ts";
-import { JuggernautMorph, type MorphPose } from "./juggernautMorph.ts";
+import { JuggernautMorph, type MorphPose, type ScaleMode } from "./juggernautMorph.ts";
 import { TrafficBrakes } from "./trafficBrake.ts";
 import { buildCar, glassMaterial, takeGlass } from "./models/car.ts";
 import { isModelLoaded, loadModelFile } from "./models/library.ts";
@@ -706,7 +706,12 @@ export class WorldView {
   private drawCab(cab: CabPose, frame: WorldViewFrame, own: boolean): void {
     const yaw = cab.heading + this.spinAngle(cab.effects, frame.time);
     const juggernaut = cab.effects.includes("juggernaut");
-    const morph = cab.morph ?? this.morphFor(cab.net, juggernaut, frame.dt);
+    const scaleMode: ScaleMode = cab.effects.includes("kaiju")
+      ? "kaiju"
+      : cab.effects.includes("rc")
+        ? "rc"
+        : "normal";
+    const morph = cab.morph ?? this.morphFor(cab.net, juggernaut, frame.dt, scaleMode);
     const baseFootprint = morph.busVisible ? this.busFootprint() : CAB_FOOTPRINT;
     this.shadowFootprint.length = baseFootprint.length * morph.scaleXZ;
     this.shadowFootprint.width = baseFootprint.width * morph.scaleXZ;
@@ -785,7 +790,7 @@ export class WorldView {
         ITEM_COLORS.magnet,
       );
     }
-    if (cab.effects.includes("escort")) {
+    if (cab.effects.includes("escort") || cab.effects.includes("sirenPlow")) {
       const strobe = Math.floor(frame.time * 8) % 2 === 0 ? "#ef4444" : ITEM_COLORS.escort;
       const pulse = 1 + Math.sin(frame.time * 8 + cab.net) * 0.1;
       this.parcelRings.push(cab.x, cab.z + 2.35, -cab.y, 0, 0.35 * pulse, strobe);
@@ -795,8 +800,16 @@ export class WorldView {
         -cab.y,
         0,
         1.25 * pulse,
-        ITEM_COLORS.escort,
+        cab.effects.includes("sirenPlow") ? "#ef4444" : ITEM_COLORS.escort,
       );
+    }
+    if (cab.effects.includes("soapy")) {
+      const pulse = 1 + Math.sin(frame.time * 9 + cab.net) * 0.1;
+      this.parcelRings.push(cab.x, cab.z + 0.2, -cab.y, 0, 1.15 * pulse, "#38bdf8");
+    }
+    if (cab.effects.includes("kaiju")) {
+      const pulse = 1 + Math.sin(frame.time * 6 + cab.net) * 0.1;
+      this.parcelRings.push(cab.x, cab.z + 0.25, -cab.y, 0, 1.8 * pulse, "#22c55e");
     }
     if (cab.effects.includes("pinball")) {
       const pulse = 1 + Math.sin(frame.time * 10 + cab.net) * 0.1;
@@ -842,13 +855,18 @@ export class WorldView {
     }
   }
 
-  private morphFor(net: number, juggernaut: boolean, dt: number): MorphPose {
+  private morphFor(
+    net: number,
+    juggernaut: boolean,
+    dt: number,
+    scaleMode: ScaleMode = "normal",
+  ): MorphPose {
     let morph = this.morphs.get(net);
     if (!morph) {
       morph = new JuggernautMorph(this.reducedMotion, juggernaut);
       this.morphs.set(net, morph);
     }
-    return morph.update(juggernaut, dt);
+    return morph.update(juggernaut, dt, scaleMode);
   }
 
   private drawDriver(cab: CabPose, body: Matrix4, frame: WorldViewFrame): void {

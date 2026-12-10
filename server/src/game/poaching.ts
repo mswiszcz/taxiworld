@@ -32,6 +32,8 @@ export function isBoostAttacking(cab: Cab, now: number): boolean {
     now <= cab.boostAttackUntil ||
     cab.car.boosting ||
     hasEffect(cab.effects, "juggernaut") ||
+    hasEffect(cab.effects, "kaiju") ||
+    hasEffect(cab.effects, "sirenPlow") ||
     hasEffect(cab.effects, "overdrive") ||
     hasEffect(cab.effects, "pinball")
   );
@@ -47,7 +49,7 @@ export function isDropoffShielded(cab: Cab, now: number): boolean {
 }
 
 export function isImmune(cab: Cab, now: number): boolean {
-  if (hasEffect(cab.effects, "juggernaut")) return true;
+  if (hasEffect(cab.effects, "juggernaut") || hasEffect(cab.effects, "kaiju")) return true;
   if (now - cab.lastPoachedAt < POACH.victimCooldownSeconds) return true;
   if (!cab.fare) return false;
   if (isDropoffShielded(cab, now)) return true;
@@ -77,7 +79,10 @@ export function ramPoaches(
     attacker.spec.perk?.id === "batteringRam" ? CAB_PERKS.batteringRamClosingFactor : 1;
   const threshold =
     POACH.minClosingSpeed * perkFactor * (carriesVip(victim) ? VIP.closingSpeedFactor : 1);
-  const hardEnough = closing >= threshold || hasEffect(attacker.effects, "juggernaut");
+  const hardEnough =
+    closing >= threshold ||
+    hasEffect(attacker.effects, "juggernaut") ||
+    hasEffect(attacker.effects, "kaiju");
   return hardEnough && canPoach(attacker, now) && canBePoached(victim, now);
 }
 
@@ -87,10 +92,13 @@ export function ramShakedowns(attacker: Cab, victim: Cab, closing: number, now: 
   const perkFactor =
     attacker.spec.perk?.id === "batteringRam" ? CAB_PERKS.batteringRamClosingFactor : 1;
   const threshold = POACH.minClosingSpeed * perkFactor;
-  const hardEnough = closing >= threshold || hasEffect(attacker.effects, "juggernaut");
+  const hardEnough =
+    closing >= threshold ||
+    hasEffect(attacker.effects, "juggernaut") ||
+    hasEffect(attacker.effects, "kaiju");
   if (!hardEnough) return false;
   if (!canPoach(attacker, now)) return false;
-  if (hasEffect(victim.effects, "juggernaut")) return false;
+  if (hasEffect(victim.effects, "juggernaut") || hasEffect(victim.effects, "kaiju")) return false;
   if (isDropoffShielded(victim, now)) return false;
   return now - victim.lastPoachedAt >= POACH.shakedownCooldownSeconds;
 }

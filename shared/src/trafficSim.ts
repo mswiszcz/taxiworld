@@ -178,6 +178,7 @@ export class Traffic {
   private readonly totalCars: number;
   private readonly baseCount: number;
   private nextId: number;
+  private speedScale = 1;
 
   constructor(
     private readonly network: RoadNetwork,
@@ -234,6 +235,44 @@ export class Traffic {
       else if (this.cars.length > this.baseCount) this.cars.pop();
       else break;
     }
+  }
+
+  setSpeedScale(scale: number): void {
+    this.speedScale = Math.max(0.25, scale);
+  }
+
+  pulseTremor(
+    focus: readonly Positioned[],
+    radius: number,
+    hopSpeed: number,
+    lateralJolt: number,
+  ): number {
+    let hopped = 0;
+    for (const car of this.cars) {
+      if ((car.knock?.lift ?? 0) > 0.1) continue;
+      if (
+        focus.length > 0 &&
+        !focus.some((p) => Math.hypot(car.state.x - p.x, car.state.y - p.y) <= radius)
+      ) {
+        continue;
+      }
+      const knock = car.knock ?? { time: 0, spin: 0, lift: 0, rise: 0, sliding: true };
+      knock.time = 0;
+      knock.sliding = true;
+      knock.rise = Math.max(knock.rise, hopSpeed * (0.75 + this.random() * 0.5));
+      knock.spin = clamp(
+        knock.spin + (this.random() - 0.5) * 3.5,
+        -TRAFFIC_KNOCK.maxSpin,
+        TRAFFIC_KNOCK.maxSpin,
+      );
+      const angle = this.random() * Math.PI * 2;
+      const jolt = lateralJolt * (0.5 + this.random() * 0.5);
+      car.state.vx += Math.cos(angle) * jolt;
+      car.state.vy += Math.sin(angle) * jolt;
+      car.knock = knock;
+      hopped++;
+    }
+    return hopped;
   }
 
   step(dt: number, cabs: readonly Kinematic[] = [], escorts: readonly EscortSource[] = []): void {
@@ -731,14 +770,14 @@ export class Traffic {
       turnFloor,
       1 - (turnBetween(here.heading, bend.heading) / Math.PI) * 1.1,
     );
-    const leader = this.nearestAhead(car, groups, cabs);
+    const leader = this.nearestAhead(car, groups, this.speedScale > 1.2 ? [] : cabs);
     if (leader.gap < TRAFFIC_SPACING.stop) return 0;
     const target = Math.min(
-      car.cruise * climbing * cresting * turning,
+      car.cruise * this.speedScale * climbing * cresting * turning,
       leader.speed + (leader.gap - TRAFFIC_SPACING.stop) * TRAFFIC_SPACING.follow,
     );
     if (target < car.speed) return Math.max(target, car.speed - BRAKING * dt);
-    return Math.min(target, car.speed + ACCELERATION * dt);
+    return Math.min(target, car.speed + ACCELERATION * Math.max(1, this.speedScale) * dt);
   }
 
   private ahead(car: TrafficCar, distance: number, from = car.along): Spot {

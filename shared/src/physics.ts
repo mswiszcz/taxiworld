@@ -35,6 +35,7 @@ export interface DriveInput {
   spinning?: boolean;
   hover?: boolean;
   pinball?: boolean;
+  soapy?: boolean;
   driftChargeFactor?: number;
 }
 
@@ -1166,7 +1167,12 @@ export function stepCar(
     const ground = world.groundAt(car.x, car.y, car.z, groundScratch);
     const slope = ground.gx * fx + ground.gy * fy;
     const coasting =
-      input.throttle === 0 && !input.hover && !input.pinball && !input.spinning && !car.boosting;
+      input.throttle === 0 &&
+      !input.hover &&
+      !input.pinball &&
+      !input.soapy &&
+      !input.spinning &&
+      !car.boosting;
     let cap = spec.maxSpeed * clamp(1 - slope * SLOPE_SPEED_LOSS, MIN_SPEED_CAP, MAX_OVERSPEED);
     if (input.hover && world.isInWater(car.x, car.y)) cap *= ITEMS.hover.waterSpeedFactor;
     forward = applyThrottle(forward, input, spec, cap, dt);
