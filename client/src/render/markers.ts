@@ -3,6 +3,7 @@ import {
   CanvasTexture,
   Color,
   DoubleSide,
+  GreaterDepth,
   Group,
   MathUtils,
   Mesh,
@@ -203,6 +204,30 @@ const GUIDE_VERTEX = /* glsl */ `
   }
 `;
 
+const GUIDE_SDF = /* glsl */ `
+  float r = length(vLocal) - rOffset;
+  float rRef = 3.0 + rOffset;
+  float s = abs(atan(vLocal.y, vLocal.x)) * rRef;
+  float halfArc = 1.48;
+  float u = s / halfArc;
+
+  float rOuter = mix(4.35, 3.05, u);
+  float rInner = mix(3.15, 2.55, u);
+  float dLead = (r - rOuter) * 0.75;
+  float dTrail = (rInner - r) * 0.92;
+  float dSide = (u - 1.0) * halfArc;
+  float sdf = max(max(dLead, dTrail), dSide);
+
+  float aa = max(fwidth(sdf), 0.008);
+  float rimWidth = 0.085;
+  float outerMask = 1.0 - smoothstep(-aa, aa, sdf);
+  float innerMask = 1.0 - smoothstep(-rimWidth - aa, -rimWidth + aa, sdf);
+
+  float radialT = clamp((r - rInner) / max(rOuter - rInner, 0.01), 0.0, 1.0);
+  float scanPhase = fract((r - 2.5) * 2.8 - time * 2.6 * motion);
+  float holoBar = smoothstep(0.0, 0.25, scanPhase) * (1.0 - smoothstep(0.55, 0.85, scanPhase));
+`;
+
 const GUIDE_FRAGMENT = /* glsl */ `
   uniform vec3 color;
   uniform vec3 outline;
@@ -213,27 +238,7 @@ const GUIDE_FRAGMENT = /* glsl */ `
   varying vec2 vLocal;
 
   void main() {
-    float r = length(vLocal) - rOffset;
-    float rRef = 3.0 + rOffset;
-    float s = abs(atan(vLocal.y, vLocal.x)) * rRef;
-    float halfArc = 1.08;
-    float u = s / halfArc;
-
-    float rOuter = mix(4.22, 2.98, u);
-    float rInner = mix(3.18, 2.66, u);
-    float dLead = (r - rOuter) * 0.65;
-    float dTrail = (rInner - r) * 0.88;
-    float dSide = (u - 1.0) * halfArc;
-    float sdf = max(max(dLead, dTrail), dSide);
-
-    float aa = max(fwidth(sdf), 0.008);
-    float rimWidth = 0.085;
-    float outerMask = 1.0 - smoothstep(-aa, aa, sdf);
-    float innerMask = 1.0 - smoothstep(-rimWidth - aa, -rimWidth + aa, sdf);
-
-    float radialT = clamp((r - rInner) / max(rOuter - rInner, 0.01), 0.0, 1.0);
-    float scanPhase = fract((r - 2.6) * 2.8 - time * 2.6 * motion);
-    float holoBar = smoothstep(0.0, 0.25, scanPhase) * (1.0 - smoothstep(0.55, 0.85, scanPhase));
+    ${GUIDE_SDF}
     float tipLift = smoothstep(0.4, 1.0, radialT) * 0.28 + holoBar * 0.14;
     vec3 core = mix(color, vec3(1.0, 0.98, 0.86), tipLift) * 1.24;
 
@@ -248,26 +253,50 @@ const GUIDE_FRAGMENT = /* glsl */ `
   }
 `;
 
+const GUIDE_XRAY_FRAGMENT = /* glsl */ `
+  uniform vec3 color;
+  uniform float time;
+  uniform float motion;
+  uniform float opacity;
+  uniform float rOffset;
+  varying vec2 vLocal;
+
+  void main() {
+    ${GUIDE_SDF}
+    float rim = outerMask * (1.0 - innerMask);
+    float fill = innerMask * (0.24 + holoBar * 0.14);
+    float alpha = max(rim * 0.46, fill) * opacity;
+    if (alpha < 0.01) discard;
+    vec3 rgb = mix(color, vec3(1.0, 0.98, 0.86), rim * 0.55 + holoBar * 0.2) * 1.15;
+    gl_FragColor = vec4(rgb, alpha);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
 export class GuideArrow {
   readonly root = new Group();
   shown: boolean;
   private readonly orbit = new Group();
   private readonly geometry: PlaneGeometry;
   private readonly material: ShaderMaterial;
+  private readonly xrayMaterial: ShaderMaterial;
+  private readonly xrayMesh: Mesh<PlaneGeometry, ShaderMaterial>;
   private readonly chevronCenter = new Vector3();
   private yaw: number | undefined;
 
   constructor(shown = false, reducedMotion = false) {
     this.shown = shown;
-    this.geometry = new PlaneGeometry(3.4, 3.6);
+    this.geometry = new PlaneGeometry(3.8, 4.4);
     this.geometry.rotateX(-Math.PI / 2);
     this.geometry.translate(3.65, 0, 0);
+    const motion = reducedMotion ? 0 : 1;
     this.material = new ShaderMaterial({
       uniforms: {
         color: { value: new Color("#ffc21a") },
         outline: { value: new Color("#1b1b1f") },
         time: { value: 0 },
-        motion: { value: reducedMotion ? 0 : 1 },
+        motion: { value: motion },
         opacity: { value: 1 },
         rOffset: { value: 0 },
       },
@@ -280,20 +309,43 @@ export class GuideArrow {
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
+    this.xrayMaterial = new ShaderMaterial({
+      uniforms: {
+        color: { value: new Color("#ffc21a") },
+        time: { value: 0 },
+        motion: { value: motion },
+        opacity: { value: 1 },
+        rOffset: { value: 0 },
+      },
+      vertexShader: GUIDE_VERTEX,
+      fragmentShader: GUIDE_XRAY_FRAGMENT,
+      transparent: true,
+      depthTest: true,
+      depthFunc: GreaterDepth,
+      depthWrite: false,
+      side: DoubleSide,
+    });
     const mesh = new Mesh(this.geometry, this.material);
+    mesh.frustumCulled = false;
     mesh.renderOrder = GROUND_LAYERS.route + 1;
-    this.orbit.add(mesh);
+    this.xrayMesh = new Mesh(this.geometry, this.xrayMaterial);
+    this.xrayMesh.frustumCulled = false;
+    this.xrayMesh.renderOrder = GROUND_LAYERS.route + 2;
+    this.orbit.add(mesh, this.xrayMesh);
     this.root.add(this.orbit);
     this.root.visible = false;
   }
 
   setReducedMotion(reducedMotion: boolean): void {
-    this.material.uniforms.motion!.value = reducedMotion ? 0 : 1;
+    const motion = reducedMotion ? 0 : 1;
+    this.material.uniforms.motion!.value = motion;
+    this.xrayMaterial.uniforms.motion!.value = motion;
   }
 
   dispose(): void {
     this.geometry.dispose();
     this.material.dispose();
+    this.xrayMaterial.dispose();
   }
 
   update(
@@ -320,6 +372,8 @@ export class GuideArrow {
     if (mountHeading === undefined) {
       const rOffset = MathUtils.clamp(options?.busLift ?? 0, 0, 1.35) * BUS_RADIUS_OFFSET;
       this.material.uniforms.rOffset!.value = rOffset;
+      this.xrayMaterial.uniforms.rOffset!.value = rOffset;
+      this.xrayMesh.visible = true;
       let baseZ = z + COMPASS_LIFT;
       let pitch = 0;
       const groundAt = options?.groundAt;
@@ -347,6 +401,8 @@ export class GuideArrow {
       fadeDistance = viewer.distanceTo(this.chevronCenter);
     } else {
       this.material.uniforms.rOffset!.value = 0;
+      this.xrayMaterial.uniforms.rOffset!.value = 0;
+      this.xrayMesh.visible = false;
       this.root.position.set(
         viewer.x + Math.cos(mountHeading) * MOUNT_AHEAD,
         viewer.y - MOUNT_DROP,
@@ -361,6 +417,8 @@ export class GuideArrow {
     const fade = MathUtils.smoothstep(fadeDistance, ARROW_CLEAR, ARROW_FULL);
     this.material.uniforms.time!.value = time;
     this.material.uniforms.opacity!.value = fade;
+    this.xrayMaterial.uniforms.time!.value = time;
+    this.xrayMaterial.uniforms.opacity!.value = fade;
     this.root.visible = fade > 0;
   }
 }

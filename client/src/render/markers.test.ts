@@ -1,4 +1,5 @@
 import {
+  GreaterDepth,
   PerspectiveCamera,
   Sprite,
   Vector3,
@@ -35,14 +36,23 @@ function arrowMesh(arrow: GuideArrow): Mesh<BufferGeometry, ShaderMaterial> {
   return arrow.root.children[0]!.children[0] as Mesh<BufferGeometry, ShaderMaterial>;
 }
 
+function xrayMesh(arrow: GuideArrow): Mesh<BufferGeometry, ShaderMaterial> {
+  return arrow.root.children[0]!.children[1] as Mesh<BufferGeometry, ShaderMaterial>;
+}
+
 describe("GuideArrow", () => {
   it("uses cab yellow with a dark outline and draws above the route ribbon", () => {
     const arrow = new GuideArrow(true);
     const mesh = arrowMesh(arrow);
+    const xray = xrayMesh(arrow);
     const { color, outline } = mesh.material.uniforms;
     expect(`#${color!.value.getHexString()}`).toBe("#ffc21a");
     expect(`#${outline!.value.getHexString()}`).toBe("#1b1b1f");
     expect(mesh.renderOrder).toBeGreaterThan(GROUND_LAYERS.route);
+    expect(mesh.frustumCulled).toBe(false);
+    expect(xray.frustumCulled).toBe(false);
+    expect(xray.material.depthFunc).toBe(GreaterDepth);
+    expect(xray.renderOrder).toBeGreaterThan(mesh.renderOrder);
   });
 
   describe("when the player hides it", () => {
@@ -70,6 +80,7 @@ describe("GuideArrow", () => {
       expect(at.y).toBeCloseTo(cab.z + 0.25, 4);
       expect(arrow.root.rotation.y).toBeCloseTo(HEADING, 6);
       expect(arrow.root.scale.x).toBe(1);
+      expect(xrayMesh(arrow).visible).toBe(true);
     });
 
     it("lifts and pitches upward along an uphill slope", () => {
@@ -119,6 +130,7 @@ describe("GuideArrow", () => {
       expect(drop).toBeGreaterThan(0.3);
       expect(drop).toBeLessThan(1.5);
       expect(arrow.root.scale.x).toBeCloseTo(0.42, 4);
+      expect(xrayMesh(arrow).visible).toBe(false);
     });
   });
 
@@ -163,8 +175,10 @@ describe("GuideArrow", () => {
     it("stops the holographic scanline motion", () => {
       const arrow = new GuideArrow(true);
       expect(arrowMesh(arrow).material.uniforms.motion!.value).toBe(1);
+      expect(xrayMesh(arrow).material.uniforms.motion!.value).toBe(1);
       arrow.setReducedMotion(true);
       expect(arrowMesh(arrow).material.uniforms.motion!.value).toBe(0);
+      expect(xrayMesh(arrow).material.uniforms.motion!.value).toBe(0);
     });
   });
 });
