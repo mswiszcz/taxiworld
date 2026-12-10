@@ -17,7 +17,7 @@ import {
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { bakedAo, withVertexAo } from "../vertexAo.ts";
 
-export const REFLECTION = { paint: 1.25, baked: 0.55, chrome: 1.5, glass: 1.65 } as const;
+export const REFLECTION = { paint: 1.15, baked: 0.65, chrome: 1.55, glass: 1.45 } as const;
 
 const materials = new Map<string, MeshStandardMaterial>();
 const skyReflective = new Set<MeshStandardMaterial>();

@@ -7,10 +7,10 @@ const NEUTRAL_START = 0.76;
 const NEUTRAL_DESATURATION = 0.15;
 const GAMMA = 2.2;
 const LUMA = [0.2126, 0.7152, 0.0722] as const;
-const SATURATION = 1.22;
-const CONTRAST = 1.06;
-const SHADOWS = { tint: "#5C6BFF", amount: 0.12 } as const;
-const HIGHLIGHTS = { tint: "#FFC98A", amount: 0.06 } as const;
+const SATURATION = 1.2;
+const CONTRAST = 1.08;
+const SHADOWS = { tint: "#5C6BFF", amount: 0.04 } as const;
+const HIGHLIGHTS = { tint: "#FFC470", amount: 0.05 } as const;
 
 export type Rgb = [number, number, number];
 

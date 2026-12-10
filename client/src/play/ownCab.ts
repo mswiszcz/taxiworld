@@ -8,6 +8,7 @@ import { emptyGround, wheelGround, type HeightAt } from "../render/groundTilt.ts
 import { buildCar, type CarFrame, type CarRig, type SeatedDriver } from "../render/models/car.ts";
 import { cabFigureDetail, projectedHeight, SEATED_HEIGHT } from "../render/persona/detail.ts";
 import type { Stage } from "../render/stage.ts";
+import { applySharedStaticShadow } from "../render/staticShadow.ts";
 import type { LevelScene } from "./levelScene.ts";
 
 export type CabMotion = Omit<CarFrame, "heading" | "z" | "ground">;
@@ -100,6 +101,7 @@ export class OwnCab {
 
   private build(visible: boolean): CarRig {
     const rig = buildCar(this.loadout.car, this.seated(), this.currentTier, this.currentLook);
+    applySharedStaticShadow(rig.root);
     this.scene.effects.setCab(this.loadout.car, this.currentLook.parts.exhaust);
     this.driverDetail = "cab";
     rig.root.visible = visible;

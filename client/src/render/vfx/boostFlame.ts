@@ -17,14 +17,58 @@ const FALL_PER_SECOND = 4;
 const POP_SECONDS = 0.2;
 const LENGTH = { min: 1, max: 2.2, pop: 1, cap: 2.8 } as const;
 const CORE_SHARE = 0.8;
-const RIM_RADIUS = 0.3;
-const CORE_RADIUS = 0.15;
+const RIM_RADIUS = 0.26;
+const CORE_RADIUS = 0.13;
 const CONE_SEGMENTS = { around: 8, along: 2 } as const;
-const CORE_COLORS = { base: "#e8ffff", tip: "#1a8cff" } as const;
-const RIM_COLORS = { base: "#1fb8ff", tip: "#1030ff" } as const;
+const CORE_COLORS = { base: "#f4ffff", tip: "#289eff" } as const;
+const RIM_COLORS = { base: "#28d4ff", tip: "#1238ff" } as const;
 type ConeMesh = InstancedMesh<BufferGeometry, MeshBasicMaterial>;
 const GRADE_SPEED = 1.7;
 const UP = new Vector3(0, 1, 0);
+
+function flameMaterial(
+  time: { value: number },
+  core: boolean,
+  additive: boolean,
+): MeshBasicMaterial {
+  const material = new MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    ...(additive ? { blending: AdditiveBlending } : {}),
+  });
+  material.customProgramCacheKey = () => (core ? "boost-flame-core" : "boost-flame-rim");
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uFlameTime = time;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nvarying float vFlameY;\nvarying float vFlameAngle;",
+      )
+      .replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nvFlameY = position.y;\nvFlameAngle = atan(position.z, position.x);",
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nuniform float uFlameTime;\nvarying float vFlameY;\nvarying float vFlameAngle;",
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+        {
+          float wave = sin(vFlameY * 14.0 - uFlameTime * 28.0 + vFlameAngle * 3.0) * 0.5 + 0.5;
+          float tipFade = smoothstep(1.0, ${core ? "0.38" : "0.18"} + wave * 0.18, vFlameY);
+          float hdrGain = ${core ? "mix(2.0, 1.0, vFlameY)" : "mix(1.25, 0.45, vFlameY)"};
+          diffuseColor.rgb *= hdrGain * (0.85 + 0.30 * wave);
+          diffuseColor.a *= tipFade;
+          if (diffuseColor.a < 0.02) discard;
+        }`,
+      );
+  };
+  return material;
+}
 
 export function flameLength(
   strength: number,
@@ -85,6 +129,7 @@ export class BoostFlame {
   private readonly orientation = new Quaternion();
   private readonly direction = new Vector3();
   private readonly size = new Vector3();
+  private readonly flameTime = { value: 0 };
   private clock = 0;
 
   constructor(
@@ -94,17 +139,12 @@ export class BoostFlame {
   ) {
     this.core = new InstancedMesh<BufferGeometry, MeshBasicMaterial>(
       cone(CORE_COLORS.base, CORE_COLORS.tip),
-      new MeshBasicMaterial({ vertexColors: true }),
+      flameMaterial(this.flameTime, true, false),
       exhausts,
     );
     this.rim = new InstancedMesh<BufferGeometry, MeshBasicMaterial>(
       cone(RIM_COLORS.base, RIM_COLORS.tip),
-      new MeshBasicMaterial({
-        vertexColors: true,
-        transparent: true,
-        depthWrite: false,
-        blending: AdditiveBlending,
-      }),
+      flameMaterial(this.flameTime, false, true),
       exhausts,
     );
     for (const mesh of [this.rim, this.core]) {
@@ -135,6 +175,7 @@ export class BoostFlame {
   ): void {
     this.envelope.update(boost, onset, dt, this.reducedMotion);
     this.clock += dt;
+    this.flameTime.value = this.reducedMotion ? 0 : this.clock;
     const { strength, pop } = this.envelope;
     this.root.visible = strength > 0;
     if (strength <= 0) return;

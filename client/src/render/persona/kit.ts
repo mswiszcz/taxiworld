@@ -20,6 +20,8 @@ import {
 import { loadModel } from "../assets.ts";
 import { loadPackAtlas } from "../packAtlas.ts";
 import type { QualityProfile } from "../quality.ts";
+import { applySharedStaticShadowMaterial } from "../staticShadow.ts";
+import { withHeroRim, withStylizedWrap } from "../stylizedLighting.ts";
 
 /** Linear luminance of the neutral 0.8 sRGB ramp painted into the character atlas. */
 export const ZONE_NEUTRAL = new Color().setRGB(0.8, 0.8, 0.8, SRGBColorSpace).r;
@@ -126,15 +128,20 @@ export class PersonaKit {
     const existing = this.materials.get(key);
     if (existing) return existing;
 
-    const created = new MeshStandardMaterial({
-      name: kind,
-      color: tintColor(tint),
-      map: this.atlasTexture ?? null,
-      flatShading: true,
-      roughness: 0.85,
-      metalness: 0,
-      side: DoubleSide,
-    });
+    const created = withHeroRim(
+      withStylizedWrap(
+        new MeshStandardMaterial({
+          name: kind,
+          color: tintColor(tint),
+          map: this.atlasTexture ?? null,
+          flatShading: true,
+          roughness: 0.85,
+          metalness: 0,
+          side: DoubleSide,
+        }),
+      ),
+    );
+    applySharedStaticShadowMaterial(created);
     this.materials.set(key, created);
     void this.atlas();
     return created;

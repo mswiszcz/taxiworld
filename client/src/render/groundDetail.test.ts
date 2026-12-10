@@ -74,11 +74,12 @@ describe("applyGroundDetail", () => {
   }
 
   describe("with wet roads", () => {
-    it("darkens puddles and lowers their roughness floor", () => {
+    it("darkens puddles, lowers their roughness floor, and adds grazing sheen", () => {
       const fragment = patchedFragment(true);
-      expect(fragment).toContain("float puddle = smoothstep(0.02, 0.28, broad)");
-      expect(fragment).toContain("puddle * 0.34");
-      expect(fragment).toContain(", 0.16, 1.0);");
+      expect(fragment).toContain("float puddle = smoothstep(0.06, 0.30, broad)");
+      expect(fragment).toContain("puddle * 0.46");
+      expect(fragment).toContain(", 0.18, 1.0);");
+      expect(fragment).toContain("roadFresnel");
     });
   });
 

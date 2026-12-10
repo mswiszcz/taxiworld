@@ -11,6 +11,7 @@ import {
   type Texture,
 } from "three";
 import { bakedAo, withVertexAo } from "../vertexAo.ts";
+import { withHeroRim } from "../stylizedLighting.ts";
 import { REFLECTION, reflectSky } from "./parts.ts";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
@@ -19,14 +20,16 @@ const BRAKE_BOOST = 3.4;
 const WHEEL_NODE = /_wheel_/;
 
 export function createTintMaterial(map?: Texture): MeshStandardMaterial {
-  const material = withVertexAo(
-    reflectSky(
-      new MeshStandardMaterial({
-        vertexColors: true,
-        roughness: 0.6,
-        flatShading: true,
-      }),
-      REFLECTION.baked,
+  const material = withHeroRim(
+    withVertexAo(
+      reflectSky(
+        new MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 0.6,
+          flatShading: true,
+        }),
+        REFLECTION.baked,
+      ),
     ),
   );
   material.map = map ?? null;

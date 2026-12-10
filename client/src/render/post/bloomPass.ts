@@ -30,6 +30,8 @@ export class BloomPass extends UnrealBloomPass {
       this.materialHighPassFilter.fragmentShader,
       ceiling,
     );
+    const smoothWidth = this.materialHighPassFilter.uniforms.smoothWidth;
+    if (smoothWidth) smoothWidth.value = 0.22;
     this.materialHighPassFilter.needsUpdate = true;
   }
 

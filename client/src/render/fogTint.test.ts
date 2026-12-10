@@ -1,6 +1,6 @@
 import { Color, ShaderChunk, SRGBColorSpace } from "three";
 import { describe, expect, it } from "vitest";
-import { aerialTint, wallHazedFog } from "./fogTint.ts";
+import { aerialTint, mieTint, wallHazedFog } from "./fogTint.ts";
 import { FAR_BEYOND_FOG } from "./sky.ts";
 import { gradedToneMapped } from "./toneCurve.ts";
 
@@ -38,6 +38,12 @@ describe("wall-hazed fog", () => {
     it("only reads normals in lit shaders", () => {
       expect(chunk).toMatch(/#if defined\( STANDARD \)[^\n]*TOON \)\n\s*float fogFlat/);
     });
+
+    it("attenuates fog with height and adds warm sun Mie scatter", () => {
+      expect(ShaderChunk.fog_vertex).toContain("vFogWorldY");
+      expect(chunk).toContain("fogMie");
+      expect(chunk).toContain("fogHeight");
+    });
   });
 
   describe("without the expected fog mix", () => {
@@ -72,5 +78,12 @@ describe("aerialTint", () => {
     it("differs from the linear tint", () => {
       expect(aerialTint("off")).not.toEqual(aerialTint("full"));
     });
+  });
+});
+
+describe("mieTint", () => {
+  it("leans warm gold-peach for sun forward scatter", () => {
+    const [r, , b] = mieTint("full");
+    expect(r).toBeGreaterThan(b);
   });
 });

@@ -145,7 +145,10 @@ describe("SpeedFeel", () => {
 describe("patchOutputShader", () => {
   describe("with the real output shader", () => {
     it("patches it", () => {
-      expect(patchOutputShader(OutputShader.fragmentShader)).not.toBe(OutputShader.fragmentShader);
+      const patched = patchOutputShader(OutputShader.fragmentShader);
+      expect(patched).not.toBe(OutputShader.fragmentShader);
+      expect(patched).toContain("uniform float speedTime;");
+      expect(patched).toContain("lineMask");
     });
   });
 
@@ -170,6 +173,7 @@ describe("foldSpeedBlur", () => {
     foldSpeedBlur(pass);
     expect(pass.material.uniforms.speedBlur?.value).toBe(0);
     expect(pass.material.uniforms.boostGrade?.value).toBe(0);
+    expect(pass.material.uniforms.speedTime?.value).toBe(0);
     pass.dispose();
   });
 });

@@ -166,8 +166,9 @@ function coneMaterial(): MeshBasicMaterial {
         float coneDist = clamp(vConePos.y + 0.5, 0.0, 1.0);
         float coneHalfWidth = mix(0.05, 0.5, coneDist * (2.0 - coneDist));
         float coneEdgeFade = 1.0 - smoothstep(coneHalfWidth * 0.45, coneHalfWidth, abs(vConePos.x));
+        float coneStreak = pow(coneEdgeFade, 1.8) + 0.55 * pow(coneEdgeFade, 5.0);
         float coneAxialFade = (1.0 - smoothstep(0.0, 1.0, coneDist)) * smoothstep(0.0, 0.12, coneDist);
-        diffuseColor.rgb *= coneEdgeFade * coneAxialFade;
+        diffuseColor.rgb *= coneStreak * coneAxialFade * 0.55;
       }
       #ifdef TONE_MAPPING
       diffuseColor.rgb *= ${DISPLAY_SPACE_STRENGTH.toFixed(2)};

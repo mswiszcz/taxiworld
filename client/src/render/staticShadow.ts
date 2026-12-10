@@ -27,17 +27,17 @@ export const STATIC_SHADOW_SIZE: Record<QualityProfile["name"], number> = {
   phone: 1024,
   low: 1024,
 };
-export const LOCAL_STATIC_EXTENT = 80;
-export const LOCAL_REBAKE_DISTANCE = 32;
+export const LOCAL_STATIC_EXTENT = 56;
+export const LOCAL_REBAKE_DISTANCE = 22;
 export const STATIC_SHADOW_EXTENT: Record<QualityProfile["name"], number> = {
-  desktop: 120,
-  phone: 80,
-  low: 80,
+  desktop: 72,
+  phone: 56,
+  low: 56,
 };
 export const STATIC_SHADOW_REBAKE: Record<QualityProfile["name"], number> = {
-  desktop: 45,
-  phone: 32,
-  low: 32,
+  desktop: 26,
+  phone: 22,
+  low: 22,
 };
 const LOCAL_CAMERA_DISTANCE = 260;
 
@@ -140,7 +140,8 @@ vec3 staticWn = objectNormal;
   staticWn = mat3(instanceMatrix) * staticWn;
 #endif
 vStaticWorldPos = (modelMatrix * staticWp).xyz;
-vStaticWorldNormal = normalize(mat3(modelMatrix) * staticWn + vec3(0.0, 1e-6, 0.0));
+vec3 staticNormRaw = mat3(modelMatrix) * staticWn;
+vStaticWorldNormal = dot(staticNormRaw, staticNormRaw) > 1e-6 ? normalize(staticNormRaw) : vec3(0.0, 1.0, 0.0);
 #include <project_vertex>`,
       );
 
@@ -167,20 +168,21 @@ float sampleStaticShadow(vec3 worldPos, vec3 worldNorm) {
   vec3 offsetPos = worldPos + normalize(worldNorm) * uStaticShadowBias.x + sunDir * uStaticShadowBias.y;
   vec4 coordVec = uStaticShadowMatrix * vec4(offsetPos, 1.0);
   vec3 coord = coordVec.xyz / max(coordVec.w, 0.00001);
-  if (coord.x <= 0.002 || coord.x >= 0.998 || coord.y <= 0.002 || coord.y >= 0.998 ||
+  if (coord.x <= 0.004 || coord.x >= 0.996 || coord.y <= 0.004 || coord.y >= 0.996 ||
       coord.z <= 0.0 || coord.z >= 1.0) {
     return 1.0;
   }
-  vec2 texel = uStaticShadowTexel;
-  vec2 texelPos = coord.xy / texel - 0.5;
-  vec2 f = fract(texelPos);
-  vec2 base = (floor(texelPos) + 0.5) * texel;
   float depth = coord.z - uStaticShadowBias.z;
-  float s00 = step(depth, unpackStaticShadowDepth(texture2D(uStaticShadowMap, base)));
-  float s10 = step(depth, unpackStaticShadowDepth(texture2D(uStaticShadowMap, base + vec2(texel.x, 0.0))));
-  float s01 = step(depth, unpackStaticShadowDepth(texture2D(uStaticShadowMap, base + vec2(0.0, texel.y))));
-  float s11 = step(depth, unpackStaticShadowDepth(texture2D(uStaticShadowMap, base + texel)));
-  float pcf = mix(mix(s00, s10, f.x), mix(s01, s11, f.x), f.y);
+  float angle = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
+  float pcf = 0.0;
+  const float radius = 2.1;
+  for (int i = 0; i < 8; i++) {
+    float r = sqrt((float(i) + 0.5) / 8.0) * radius;
+    float theta = float(i) * 2.39996323 + angle;
+    vec2 tap = coord.xy + vec2(cos(theta), sin(theta)) * r * uStaticShadowTexel;
+    pcf += step(depth, unpackStaticShadowDepth(texture2D(uStaticShadowMap, tap)));
+  }
+  pcf *= 0.125;
   float edge = min(min(coord.x, 1.0 - coord.x), min(coord.y, 1.0 - coord.y));
   return mix(1.0, pcf, smoothstep(0.0, 0.06, edge));
 }`,
@@ -271,7 +273,7 @@ export class StaticSunShadow implements StaticShadowFocus {
         uStaticShadowActive: { value: 0 },
         uStaticShadowBias: {
           value:
-            localExtent >= 110 ? new Vector3(0.14, 0.1, 0.0011) : new Vector3(0.16, 0.12, 0.0012),
+            localExtent >= 70 ? new Vector3(0.1, 0.07, 0.0009) : new Vector3(0.09, 0.06, 0.0008),
         },
       };
       this.aimLocalCamera(this.pendingCenter);

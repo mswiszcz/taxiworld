@@ -48,5 +48,6 @@ Multiplayer arcade taxi game in the browser, set in real cities generated from O
 - [[Tripo Queue]] — which boards go through Tripo, budgets and the cleanup each needs.
 - [[Asset Backlog]] — every asset still missing, by pipeline (Tripo, Codex, Blender, textures).
 - [[Graphics Gap]] — what separates the game from the concept frames, and the plan to close it on phones.
+- [[GFX Overhaul]] — harsh-truth visual audit against GDD targets, full shader overhaul spec (A–I), non-shader gaps, and phased execution plan.
 - [[Low-Poly Fidelity Plan]] — five-discipline gap analysis against the reference frames and the phased plan to reach that low-poly look.
 - [[London 3D Art Brief]] — first model, rig and environment deliveries for the London reference scenes.

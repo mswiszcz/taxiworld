@@ -1,6 +1,11 @@
 import { ShaderLib, type WebGLProgramParametersWithUniforms } from "three";
 import { describe, expect, it } from "vitest";
-import { breathingMaterial, glowStrength, swayingMaterial } from "./markerMaterials.ts";
+import {
+  breathingMaterial,
+  columnMaterial,
+  glowStrength,
+  swayingMaterial,
+} from "./markerMaterials.ts";
 import type { Texture } from "three";
 
 function compile(
@@ -8,8 +13,13 @@ function compile(
     onBeforeCompile: (shader: WebGLProgramParametersWithUniforms, renderer: never) => void;
   },
   vertexShader: string,
+  fragmentShader: string = ShaderLib.basic.fragmentShader,
 ) {
-  const shader = { vertexShader, uniforms: {} } as unknown as WebGLProgramParametersWithUniforms;
+  const shader = {
+    vertexShader,
+    fragmentShader,
+    uniforms: {},
+  } as unknown as WebGLProgramParametersWithUniforms;
   material.onBeforeCompile(shader, undefined as never);
   return shader;
 }
@@ -40,9 +50,24 @@ describe("breathingMaterial", () => {
     expect(breathingMaterial().material.forceSinglePass).toBe(true);
   });
 
+  it("pulses its glow in the fragment shader", () => {
+    const { material } = breathingMaterial();
+    const shader = compile(material, ShaderLib.basic.vertexShader, ShaderLib.basic.fragmentShader);
+    expect(shader.fragmentShader).toContain("breathPulse");
+  });
+
   it("dims the glow without bloom", () => {
     expect(breathingMaterial(glowStrength(false)).material.color.g).toBeLessThan(
       breathingMaterial(glowStrength(true)).material.color.g,
     );
+  });
+});
+
+describe("columnMaterial", () => {
+  it("adds animated energy-ribbon shading", () => {
+    const material = columnMaterial();
+    const shader = compile(material, ShaderLib.basic.vertexShader, ShaderLib.basic.fragmentShader);
+    expect(shader.fragmentShader).toContain("colRibbon");
+    expect(shader.fragmentShader).toContain("colRim");
   });
 });

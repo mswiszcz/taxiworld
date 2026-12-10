@@ -50,16 +50,17 @@ import { CAB_INTERIOR, cabinLayout, furnishCabin } from "./cabin.ts";
 import { modelNode } from "./library.ts";
 import { liveryTexture } from "./livery.ts";
 import { bakedAo, withVertexAo } from "../vertexAo.ts";
+import { withHeroRim } from "../stylizedLighting.ts";
 import { measureCab, type CabBounds, type CabSize } from "../cabSize.ts";
 import { box, canvasTexture, paint, REFLECTION, reflectSky, withBakedAo } from "./parts.ts";
 
 const MAX_WHEEL_ANGLE = 0.5;
 const STEERING_TURN = 1.2;
 const STEER_RATE = 10;
-const BRAKE_GLOW = 3;
-const BRAKE_IDLE = 0.95;
-const HEADLIGHT_GLOW = 2.4;
-const SIGN_GLOW = 1.05;
+const BRAKE_GLOW = 3.8;
+const BRAKE_IDLE = 1.35;
+const HEADLIGHT_GLOW = 2.8;
+const SIGN_GLOW = 1.55;
 const DEFAULT_WHEEL_RADIUS = 0.4;
 
 // UV1 horizontal span in world metres (car length + 2 * DECAL_PAD 0.15m) so checker squares stay 1:1.
@@ -105,7 +106,7 @@ const FINISHES: Record<
   PaintFinish,
   { roughness: number; metalness: number; sheen: number; env: number }
 > = {
-  gloss: { roughness: 0.31, metalness: 0.16, sheen: 0, env: REFLECTION.paint },
+  gloss: { roughness: 0.28, metalness: 0.1, sheen: 0, env: REFLECTION.paint },
   metallic: { roughness: 0.3, metalness: 0.55, sheen: 0, env: REFLECTION.paint },
   pearl: { roughness: 0.24, metalness: 0.3, sheen: 0.08, env: REFLECTION.paint },
   matte: { roughness: 0.85, metalness: 0, sheen: 0, env: REFLECTION.paint },
@@ -142,7 +143,7 @@ export function glassMaterial(tint: string | undefined): MeshStandardMaterial {
     const material = reflectSky(
       new MeshStandardMaterial({
         name: "glass",
-        color: tint ?? "#0d1820",
+        color: tint ?? "#0d192b",
         transparent: true,
         opacity: tint ? TINTED_OPACITY : GLASS_OPACITY,
         roughness: 0.05,
@@ -161,7 +162,13 @@ export function glassMaterial(tint: string | undefined): MeshStandardMaterial {
       }
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <emissivemap_fragment>",
-        "#include <emissivemap_fragment>\nvec3 glassEye = normalize(vViewPosition); float glassFresnel = pow(1.0 - abs(dot(normalize(normal), glassEye)), 2.5); totalEmissiveRadiance += vec3(0.45, 0.72, 1.0) * glassFresnel * 0.58;",
+        `#include <emissivemap_fragment>
+        vec3 glassEye = normalize(vViewPosition);
+        vec3 glassNorm = normalize(normal);
+        float glassFresnel = pow(1.0 - abs(dot(glassNorm, glassEye)), 2.5);
+        vec3 glassRefl = reflect(-glassEye, glassNorm);
+        float glassStreak = smoothstep(0.62, 0.92, dot(normalize(glassRefl), normalize(vec3(0.45, 0.82, 0.35))));
+        totalEmissiveRadiance += vec3(0.45, 0.72, 1.0) * glassFresnel * 0.38 + vec3(0.75, 0.92, 1.0) * glassStreak * 0.22;`,
       );
     };
     return material;
@@ -351,6 +358,63 @@ function trimMaterial(tier: CabTier): Material | undefined {
   return tier === "plain" ? undefined : CHROME;
 }
 
+const CAR_PAINT_PATCHED = new WeakSet<MeshStandardMaterial>();
+
+function applyCarPaintShader(material: MeshStandardMaterial): MeshStandardMaterial {
+  withHeroRim(material);
+  if (CAR_PAINT_PATCHED.has(material)) return material;
+  CAR_PAINT_PATCHED.add(material);
+  const prevCompile = material.onBeforeCompile;
+  const prevKey = material.customProgramCacheKey;
+  material.customProgramCacheKey = () => `${prevKey ? prevKey.call(material) : ""}|cab-coat`;
+  material.onBeforeCompile = (shader, renderer) => {
+    prevCompile.call(material, shader, renderer);
+    if (!shader.fragmentShader.includes("#include <emissivemap_fragment>")) {
+      throw new Error("Car paint patch expects #include <emissivemap_fragment>");
+    }
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <emissivemap_fragment>",
+      `#include <emissivemap_fragment>
+      {
+        vec3 coatEye = normalize(vViewPosition);
+        vec3 coatNorm = normalize(normal);
+        float coatNdotV = saturate(abs(dot(coatNorm, coatEye)));
+        float coatFresnel = pow(1.0 - coatNdotV, 3.8);
+        float bevelEdge = clamp(length(fwidth(coatNorm)) * 1.15, 0.0, 0.22);
+        totalEmissiveRadiance += vec3(0.85, 0.90, 1.0) * coatFresnel * 0.07
+          + vec3(1.0, 0.96, 0.86) * bevelEdge * (0.30 + 0.70 * coatNdotV) * 0.06;
+      }`,
+    );
+  };
+  return material;
+}
+
+function applyTaillightShader(material: MeshStandardMaterial): void {
+  material.customProgramCacheKey = () => "cab-taillight-lens";
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vLampLocal;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvLampLocal = position;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vLampLocal;")
+      .replace(
+        "#include <emissivemap_fragment>",
+        `#include <emissivemap_fragment>
+        {
+          vec3 lensEye = normalize(vViewPosition);
+          vec3 lensNorm = normalize(normal);
+          float lensNdotV = saturate(abs(dot(lensNorm, lensEye)));
+          float lensFresnel = pow(1.0 - lensNdotV, 2.6);
+          float lensHot = pow(lensNdotV, 1.4);
+          float lensRib = 0.86 + 0.14 * sin(vLampLocal.y * 45.0) * sin(vLampLocal.z * 30.0);
+          diffuseColor.rgb *= mix(0.45, 1.0, pow(lensNdotV, 0.65)) * lensRib;
+          totalEmissiveRadiance = totalEmissiveRadiance * (0.65 + 0.85 * lensHot) * lensRib
+            + vec3(1.0, 0.35, 0.12) * lensFresnel * 0.45;
+        }`,
+      );
+  };
+}
+
 function applyChameleonShader(material: MeshStandardMaterial): void {
   material.customProgramCacheKey = () => "chameleon_v1";
   material.onBeforeCompile = (shader) => {
@@ -413,17 +477,18 @@ function caliperMaterial(hex: string): MeshStandardMaterial {
 }
 
 function bodyPaint(carId: CarId, tier: CabTier, look: CabLook): MeshStandardMaterial {
-  if (tier === "gold" || tier === "royal") return GOLD_PAINT;
+  if (tier === "gold" || tier === "royal") return applyCarPaintShader(GOLD_PAINT);
   const finish = FINISHES[look.finish];
   const base = reflectSky(
     paint(look.paint ?? CARS[carId].color, finish.roughness, finish.metalness),
     finish.env,
   );
   if (look.finish === "chameleon") {
-    const cloned = withVertexAo(reflectSky(base.clone(), finish.env));
+    const cloned = withHeroRim(withVertexAo(reflectSky(base.clone(), finish.env)));
     applyChameleonShader(cloned);
     return cloned;
   }
+  if (look.finish !== "matte") applyCarPaintShader(base);
   return base;
 }
 
@@ -440,7 +505,12 @@ function liveryPaint(carId: CarId, tier: CabTier, look: CabLook): MeshStandardMa
   });
   material.color.set("#ffffff");
   material.emissive.copy(base.color).multiplyScalar(finish.sheen);
-  if (look.finish === "chameleon") applyChameleonShader(material);
+  if (look.finish === "chameleon") {
+    withHeroRim(material);
+    applyChameleonShader(material);
+  } else if (look.finish !== "matte") {
+    applyCarPaintShader(material);
+  }
   return material;
 }
 
@@ -501,11 +571,25 @@ function mergeParts(model: Object3D): BufferGeometry[] {
   return owned;
 }
 
+function underDoor(object: Object3D): boolean {
+  for (let node: Object3D | null = object; node; node = node.parent) {
+    if (node.name === "door_l") return true;
+  }
+  return false;
+}
+
 function carryAo(root: Object3D): void {
   root.traverse((node) => {
     if (!(node instanceof Mesh)) return;
     const geometry = node.geometry as BufferGeometry;
-    if (!geometry.getAttribute("ao")) geometry.setAttribute("ao", bakedAo(geometry));
+    const matName = (node.material as Material | undefined)?.name;
+    const ao = geometry.getAttribute("ao") ?? bakedAo(geometry);
+    if (underDoor(node) || matName === "interior" || matName === "cab_interior") {
+      for (let i = 0; i < ao.count; i++) {
+        if (ao.getX(i) < 0.55) ao.setX(i, 0.55);
+      }
+    }
+    if (!geometry.getAttribute("ao")) geometry.setAttribute("ao", ao);
   });
 }
 
@@ -626,6 +710,7 @@ export function buildCar(
     emissiveIntensity: BRAKE_IDLE,
     flatShading: true,
   });
+  applyTaillightShader(brake);
   withVertexAo(brake);
   const reverse = new MeshStandardMaterial({
     name: "light_reverse",
@@ -646,7 +731,9 @@ export function buildCar(
       if (material instanceof MeshStandardMaterial && material.map) {
         let finish = painted.get(material);
         if (!finish) {
-          finish = withVertexAo(reflectSky(material.clone(), REFLECTION.paint));
+          finish = applyCarPaintShader(
+            withVertexAo(reflectSky(material.clone(), REFLECTION.paint)),
+          );
           finish.color.copy(color.color);
           if (!finish.roughnessMap) finish.roughness = color.roughness;
           if (!finish.metalnessMap) finish.metalness = color.metalness;
@@ -689,7 +776,9 @@ export function buildCar(
     if (name === "plate" && use === "live") mapPlate(object.geometry as BufferGeometry);
     if (RIM_MATERIALS.has(name)) rims.push(object);
     object.material = swaps(material, object) ?? object.material;
-    object.castShadow = !SKIP_SHADOW_PART.test(name) && !SKIP_SHADOW_PART.test(object.name);
+    const shadowable = !SKIP_SHADOW_PART.test(name) && !SKIP_SHADOW_PART.test(object.name);
+    object.castShadow = shadowable;
+    object.receiveShadow = shadowable;
   });
 
   const seat = model.getObjectByName("driver_seat");

@@ -12,7 +12,7 @@ export interface PostSettings {
   samples: number;
 }
 
-const BLOOM: BloomSettings = { strength: 0.45, radius: 0.35, threshold: 1.7, ceiling: 16 };
+const BLOOM: BloomSettings = { strength: 0.42, radius: 0.34, threshold: 1.28, ceiling: 16 };
 const MSAA_SAMPLES = 4;
 
 export function postSettings(level: PostLevel): PostSettings | undefined {

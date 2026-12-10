@@ -17,14 +17,28 @@ const MAX_LENGTH = 0.5;
 const MIN_LENGTH = 0.08;
 const THICKNESS = 0.026;
 const SHRINK_SECONDS = 0.12;
-const HOT = new Color(2.6, 2.3, 1.6);
+const HOT = new Color(3.2, 2.7, 1.8);
 const COOL_AT = 0.4;
 const WARM = new Color("#ff7a10");
 const PALETTES: readonly [Color, Color][] = [
   [HOT, WARM],
-  [new Color(1.4, 2.5, 2.8), new Color("#00d8ff")],
-  [new Color(3.0, 2.4, 0.7), new Color("#ff6a00")],
+  [new Color(1.6, 2.8, 3.2), new Color("#00d8ff")],
+  [new Color(3.4, 2.7, 0.8), new Color("#ff6a00")],
 ];
+
+function sparkWedgeGeometry(): BoxGeometry {
+  const geometry = new BoxGeometry(1, 1, 1);
+  const pos = geometry.getAttribute("position");
+  for (let i = 0; i < pos.count; i++) {
+    const z = pos.getZ(i);
+    const taper = z > 0 ? 0.06 : 0.28;
+    pos.setXY(i, pos.getX(i) * taper, pos.getY(i) * taper);
+  }
+  geometry.rotateZ(Math.PI / 4);
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
 export type SparkTone = 0 | 1 | 2;
 const MIN_SPEED = 1e-4;
 const FORWARD = new Vector3(0, 0, 1);
@@ -62,7 +76,7 @@ export class SparkStreaks {
     this.life = new Float32Array(capacity);
     this.maxLife = new Float32Array(capacity).fill(1);
     this.mesh = new InstancedMesh(
-      new BoxGeometry(1, 1, 1),
+      sparkWedgeGeometry(),
       new MeshBasicMaterial({ blending: AdditiveBlending, transparent: true, depthWrite: false }),
       capacity,
     );

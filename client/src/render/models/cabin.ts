@@ -27,7 +27,9 @@ const RIDER_HALF_WIDTH = 0.24;
 
 export const CAB_INTERIOR = new MeshStandardMaterial({
   name: "cab_interior",
-  color: "#363942",
+  color: "#3f4452",
+  emissive: "#1a1e2a",
+  emissiveIntensity: 0.28,
   roughness: 0.85,
   flatShading: true,
   side: DoubleSide,

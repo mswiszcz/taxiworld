@@ -14,11 +14,11 @@ const RELIEF_NEAR = 12;
 const RELIEF_FAR = 45;
 const SUNK_GROUND = 0.3;
 const MAX_SINK_PUSH = 20;
-const WET_PUDDLE_FROM = 0.02;
-const WET_PUDDLE_TO = 0.28;
-const WET_PUDDLE_DARKEN = 0.28;
-const WET_PUDDLE_ROUGHNESS = 0.34;
-const WET_ROUGHNESS_FLOOR = 0.16;
+const WET_PUDDLE_FROM = 0.06;
+const WET_PUDDLE_TO = 0.3;
+const WET_PUDDLE_DARKEN = 0.18;
+const WET_PUDDLE_ROUGHNESS = 0.46;
+const WET_ROUGHNESS_FLOOR = 0.18;
 const UNDER_ROAD = {
   footways: "if (onRoad && vSurface.z > 0.5) discard;",
   hide: "if (onRoad) discard;",
@@ -206,6 +206,18 @@ export function applyGroundDetail(
           float reliefH = dot(fine.xyz, vSurface.xyz) * reliefFade * ${RELIEF_STRENGTH.toFixed(3)};
           normal = groundPerturbNormal(-vViewPosition, normal, vec2(dFdx(reliefH), dFdy(reliefH)), faceDirection);
         }`,
+      )
+      .replace(
+        "#include <emissivemap_fragment>",
+        wetRoads
+          ? `#include <emissivemap_fragment>
+        if (vSurface.x > 0.01) {
+          float roadNdotV = saturate(dot(normalize(normal), normalize(vViewPosition)));
+          float roadFresnel = pow(1.0 - roadNdotV, 3.6);
+          vec3 roadSheen = vec3(0.92, 0.91, 0.88);
+          totalEmissiveRadiance += roadSheen * roadFresnel * (0.02 + puddle * 0.09) * vSurface.x;
+        }`
+          : "#include <emissivemap_fragment>",
       );
   };
 }

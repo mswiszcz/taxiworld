@@ -3,13 +3,13 @@ import { Vector3, type MeshBasicMaterial } from "three";
 const CLOUD_DRIFT_PER_SECOND = 0.0012;
 const HORIZON_BAND_TOP = 0.3;
 const SUN_HALO_REACH = 6;
-const SUN_HALO_STRENGTH = 0.5;
+const SUN_HALO_STRENGTH = 0.65;
 const SUN_CORONA_POWER = 90;
 const SUN_CORONA_STRENGTH = 1.5;
 const SUN_DISC_INNER = 0.9993;
 const SUN_DISC_OUTER = 0.9997;
 const SUN_DISC_STRENGTH = 4;
-const ZENITH_DEEPEN = 0.16;
+const ZENITH_DEEPEN = 0.28;
 
 const skyTime = { value: 0 };
 
@@ -74,7 +74,7 @@ export function patchSkyFragmentShader(source: string, sunDirection: Vector3): s
         diffuseColor.rgb += vec3(1.0, 0.72, 0.42) * pow(max(sunDot, 0.0), ${SUN_CORONA_POWER.toFixed(1)}) * ${SUN_CORONA_STRENGTH.toFixed(2)};
         float sunDisc = smoothstep(${SUN_DISC_INNER.toFixed(4)}, ${SUN_DISC_OUTER.toFixed(4)}, sunDot);
         diffuseColor.rgb += vec3(1.0, 0.85, 0.6) * sunDisc * ${SUN_DISC_STRENGTH.toFixed(1)};
-        vec3 zenith = diffuseColor.rgb * vec3(0.72, 0.88, 1.18);
+        vec3 zenith = diffuseColor.rgb * vec3(0.58, 0.80, 1.24);
         diffuseColor.rgb = mix(diffuseColor.rgb, zenith, smoothstep(0.08, 0.65, skyDir.y) * ${ZENITH_DEEPEN.toFixed(2)});
       }`,
     );

@@ -70,8 +70,7 @@ const CAMERA_SHOWS = 6;
 const COVERAGE_CAP = 0.6;
 const PUFF_RADIUS = 0.5;
 const COVERAGE_RANGE = 25;
-const SELF_LIT = 0.8;
-const SELF_TONE = "vec3(0.88, 0.87, 0.97)";
+const SELF_LIT = 0.85;
 
 export type ChunkShape = "rock" | "slab" | "puff";
 
@@ -124,7 +123,11 @@ export function selfLitFragment(source: string): string {
   }
   return source.replace(
     OPAQUE_FRAGMENT,
-    `outgoingLight = mix(outgoingLight, diffuseColor.rgb * ${SELF_TONE}, ${SELF_LIT.toFixed(2)});\n${OPAQUE_FRAGMENT}`,
+    `float puffUp = dot( normal, normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ) );
+vec3 puffShade = mix( vec3( 0.68, 0.74, 0.92 ), vec3( 1.0, 0.98, 0.93 ), puffUp * 0.5 + 0.5 );
+float puffRim = pow( 1.0 - saturate( abs( dot( normal, geometryViewDir ) ) ), 2.5 ) * 0.22;
+outgoingLight = mix( outgoingLight, diffuseColor.rgb * puffShade + vec3( puffRim ), ${SELF_LIT.toFixed(2)} );
+${OPAQUE_FRAGMENT}`,
   );
 }
 

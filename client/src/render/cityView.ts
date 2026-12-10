@@ -643,13 +643,13 @@ export class CityView {
       const roadMaterial = reflectSky(
         new MeshStandardMaterial({
           vertexColors: true,
-          roughness: 0.85,
+          roughness: 0.8,
           depthWrite: false,
           polygonOffset: true,
           polygonOffsetFactor: -2,
           polygonOffsetUnits: -4,
         }),
-        0.18,
+        0.3,
       );
       applyGroundDetail(roadMaterial, groundSurfaces, {
         roadMask,

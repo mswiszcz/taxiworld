@@ -46,6 +46,10 @@ export class PostChain {
     this.output.uniforms.boostGrade!.value = grade;
   }
 
+  setTime(seconds: number): void {
+    this.output.uniforms.speedTime!.value = seconds;
+  }
+
   render(): void {
     this.composer.render();
   }

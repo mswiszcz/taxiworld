@@ -113,7 +113,7 @@ describe("StaticSunShadow", () => {
     expect(shadow.camera.right).toBe(LOCAL_STATIC_EXTENT);
     expect(shadow.camera.top).toBe(LOCAL_STATIC_EXTENT);
     expect(shadow.camera.bottom).toBe(-LOCAL_STATIC_EXTENT);
-    expect(shadow.uniforms.uStaticShadowBias.value.toArray()).toEqual([0.16, 0.12, 0.0012]);
+    expect(shadow.uniforms.uStaticShadowBias.value.toArray()).toEqual([0.09, 0.06, 0.0008]);
     shadow.updateFocus(new Vector3(0, 0, 0));
     expect(shadow.needsBake).toBe(true);
     const mockRenderer = {
@@ -162,15 +162,15 @@ describe("StaticSunShadow", () => {
     expect(shader.vertexShader).toContain("#ifdef USE_INSTANCING");
     expect(shader.vertexShader).toContain("instanceMatrix * staticWp");
     expect(shader.vertexShader).toContain(
-      "vStaticWorldNormal = normalize(mat3(modelMatrix) * staticWn + vec3(0.0, 1e-6, 0.0));",
+      "vStaticWorldNormal = dot(staticNormRaw, staticNormRaw) > 1e-6 ? normalize(staticNormRaw) : vec3(0.0, 1.0, 0.0);",
     );
     expect(shader.fragmentShader).toContain("float unpackStaticShadowDepth(const in vec4 v)");
     expect(shader.fragmentShader).toContain(
       "float sampleStaticShadow(vec3 worldPos, vec3 worldNorm)",
     );
     expect(shader.fragmentShader).toContain("unpackStaticShadowDepth(texture2D(uStaticShadowMap");
-    expect(shader.fragmentShader).toContain("vec2 f = fract(texelPos);");
-    expect(shader.fragmentShader).toContain("mix(mix(s00, s10, f.x), mix(s01, s11, f.x), f.y)");
+    expect(shader.fragmentShader).toContain("for (int i = 0; i < 8; i++)");
+    expect(shader.fragmentShader).toContain("pcf *= 0.125;");
     expect(shader.fragmentShader).not.toContain("unpackRGBAToDepth(");
     expect(shader.fragmentShader).toContain("reflectedLight.directDiffuse *= staticFactor;");
     expect(shader.fragmentShader).toContain("reflectedLight.directSpecular *= staticFactor;");
@@ -211,13 +211,13 @@ describe("StaticSunShadow", () => {
   });
 
   it("exposes per-quality extents and rebake distances", () => {
-    expect(STATIC_SHADOW_EXTENT).toEqual({ desktop: 120, phone: 80, low: 80 });
-    expect(STATIC_SHADOW_REBAKE).toEqual({ desktop: 45, phone: 32, low: 32 });
-    expect(LOCAL_STATIC_EXTENT).toBe(80);
-    expect(LOCAL_REBAKE_DISTANCE).toBe(32);
+    expect(STATIC_SHADOW_EXTENT).toEqual({ desktop: 72, phone: 56, low: 56 });
+    expect(STATIC_SHADOW_REBAKE).toEqual({ desktop: 26, phone: 22, low: 22 });
+    expect(LOCAL_STATIC_EXTENT).toBe(56);
+    expect(LOCAL_REBAKE_DISTANCE).toBe(22);
   });
 
-  it("uses the 120m bias at desktop extent", () => {
+  it("uses the 72m bias at desktop extent", () => {
     const shadow = new StaticSunShadow(
       BOUNDS,
       2048,
@@ -225,9 +225,9 @@ describe("StaticSunShadow", () => {
       STATIC_SHADOW_EXTENT.desktop,
       STATIC_SHADOW_REBAKE.desktop,
     );
-    expect(shadow.camera.left).toBe(-120);
-    expect(shadow.camera.right).toBe(120);
-    expect(shadow.uniforms.uStaticShadowBias.value.toArray()).toEqual([0.14, 0.1, 0.0011]);
+    expect(shadow.camera.left).toBe(-72);
+    expect(shadow.camera.right).toBe(72);
+    expect(shadow.uniforms.uStaticShadowBias.value.toArray()).toEqual([0.1, 0.07, 0.0009]);
     shadow.dispose();
   });
 

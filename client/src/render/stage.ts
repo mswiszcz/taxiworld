@@ -1,5 +1,6 @@
 import {
   BackSide,
+  Color,
   CustomToneMapping,
   Camera,
   DirectionalLight,
@@ -21,6 +22,7 @@ import {
 } from "three";
 import "./flatNormals.ts";
 import "./vertexAo.ts";
+import "./stylizedLighting.ts";
 import { AdaptiveDpr } from "./adaptiveDpr.ts";
 import { FpsGuardrail, type GuardrailAction } from "./fpsGuardrail.ts";
 import { EXPOSURE } from "./toneCurve.ts";
@@ -44,13 +46,13 @@ export const SHADOW_EXTENT: Record<QualityProfile["name"], number> = {
 const SHADOW_LEAD = 25;
 const SUN_DISTANCE = 200;
 const WARM_TIMEOUT_MS = 5000;
-const ENVIRONMENT_INTENSITY = 0.17;
+const ENVIRONMENT_INTENSITY = 0.19;
 const SKY_RADIUS = 950;
 const SKY_INSIDE_FAR = 50;
 const SKY_RENDER_ORDER = Number.MAX_SAFE_INTEGER;
 const SKY_SEGMENTS = { around: 64, up: 32 } as const;
-const SUN = { color: "#FFE2B6", intensity: 3.5 } as const;
-const FILL = { sky: "#C6DCFF", ground: "#C4A284", intensity: 2.6 } as const;
+const SUN = { color: "#FFE4B5", intensity: 4.1 } as const;
+const FILL = { sky: "#C2DCFF", ground: "#A89486", intensity: 1.95 } as const;
 const TARGET_FRAME_MS: Record<QualityProfile["name"], number> = {
   desktop: 16.7,
   phone: 33.3,
@@ -252,8 +254,31 @@ export class Stage {
       this.ownsEnvironment = false;
     } else {
       const generator = new PMREMGenerator(this.renderer);
-      const capture = new Scene().add(this.sky.clone());
+      const sunGeo = new SphereGeometry(22, 16, 12);
+      const sunMat = new MeshBasicMaterial({ color: new Color(3.8, 3.2, 2.2), fog: false });
+      const sunLobe = new Mesh(sunGeo, sunMat);
+      sunLobe.position.copy(SUN_DIRECTION).multiplyScalar(420);
+      const groundGeo = new SphereGeometry(
+        480,
+        24,
+        12,
+        0,
+        Math.PI * 2,
+        Math.PI * 0.5,
+        Math.PI * 0.5,
+      );
+      const groundMat = new MeshBasicMaterial({
+        color: "#2d3348",
+        side: BackSide,
+        fog: false,
+      });
+      const groundDome = new Mesh(groundGeo, groundMat);
+      const capture = new Scene().add(this.sky.clone(), sunLobe, groundDome);
       env = generator.fromScene(capture, 0, 1, this.camera.far);
+      sunGeo.dispose();
+      sunMat.dispose();
+      groundGeo.dispose();
+      groundMat.dispose();
       generator.dispose();
       if (this.pooled) {
         this.pooled.pmrem.set(panorama, env);
@@ -360,7 +385,9 @@ export class Stage {
   }
 
   render(): void {
-    updateSkyTime(performance.now() / 1000);
+    const nowSeconds = performance.now() / 1000;
+    updateSkyTime(nowSeconds);
+    this.post?.setTime(nowSeconds);
     if (this.staticShadow?.needsBake) {
       const bakeStart = performance.now();
       this.bakeStaticShadow?.();
