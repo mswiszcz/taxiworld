@@ -14,9 +14,9 @@ The exact rules the [[Server]] simulation enforces, implementing [[Game Design D
 
 ## Worlds
 
-- One world holds at most `MAX_PLAYERS_PER_WORLD` = **100** humans. Parked (disconnected) humans count toward the cap during their grace period; bots never do.
+- One world holds at most `MAX_PLAYERS_PER_WORLD` = **60** humans. Parked (disconnected) humans count toward the cap during their grace period; bots never do.
 - A joining player goes to the **fullest** live wave of the city that opened within `PUBLIC_ROUND.joinWindowSeconds` = **15 s** and still has room; otherwise a fresh public wave opens (waves past 15 s stay closed to new arrivals). A world with no humans left stops and is dropped.
-- Bots fill every world to `WORLD_BOT_FILL` = **20** cabs: bots = max(0, 20 − humans). One bot leaves per human above that, and returns when a human leaves.
+- Bots fill every world to `WORLD_BOT_FILL` = **30** cabs: bots = max(0, 30 − humans). One bot leaves per human above that, and returns when a human leaves.
 
 ## Shifts
 
