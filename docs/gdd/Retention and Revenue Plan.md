@@ -11,7 +11,7 @@ aliases:
   - Retention Backlog
   - Monetization Plan
 status: active
-updated: 2026-12-09
+updated: 2026-12-10
 ---
 
 # Retention & Revenue Plan ($100k–$150k Roadmap)
@@ -74,13 +74,14 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 | `R2-01` | P2 · D1–D30 Meta    | 7-Day Login Streak Calendar                                             | D1 & D7 retention           | `M`    | —                | [ ] todo |
 | `R2-02` | P2 · D1–D30 Meta    | 30-Tier Seasonal Track ("London Rush Pass")                             | D7–D30 retention, IAP       | `L`    | `R0-05`          | [ ] todo |
 | `R2-03` | P2 · D1–D30 Meta    | Daily Seeded "Hot Shift" Mode                                           | Daily habit, D7 retention   | `M`    | —                | [ ] todo |
-| `R2-04` | P2 · D1–D30 Meta    | City #2 Production — San Francisco (Big Air Signature)                  | Re-featuring, reactivation  | `L`    | —                | [ ] todo |
-| `R3-01` | P3 · Scale & Margin | Deterministic Client Traffic + Delta-Only Knocked Snapshots             | −50–65% WS bandwidth        | `L`    | —                | [ ] todo |
-| `R3-02` | P3 · Scale & Margin | Zero-Egress CDN & Low-Egress Game Server Deployment                     | Gross-to-net margin         | `M`    | —                | [ ] todo |
-| `R3-03` | P3 · Scale & Margin | Funnel & Monetization Telemetry Dashboard (`npm run metrics`)           | Measurability               | `S`    | —                | [ ] todo |
-| `R4-01` | P4 · Distribution   | Poki Player Fit & Web Fit Execution + Contract Guardrails               | $75k–$150k+ web track       | `M`    | `R0-*`, `R1-*`   | [ ] todo |
-| `R4-02` | P4 · Distribution   | Non-Poki Web Portal Fallback Stack + Discord Activities IAP             | Diversified web + IAP       | `L`    | `R4-01`          | [ ] todo |
-| `R4-03` | P4 · Distribution   | Steam PC Release (_Taxiworld: Street Rush_, $9.99–$12.99)               | $65k–$100k PC track         | `L`    | `R2-02`, `R2-04` | [ ] todo |
+| `R2-04` | P2 · Post-Release   | City #2 (Month +1) — New York (High-Speed Grid & Billboard Chaos)       | Poki Re-Feature #1, US eCPM  | `L`    | `R4-01`          | [ ] todo |
+| `R2-05` | P2 · Post-Release   | City #3 (Month +2) — Rio de Janeiro (Tropical Beach Stunt Playground)   | Poki Re-Feature #2, LatAm/BR | `L`    | `R2-04`          | [ ] todo |
+| `R3-01` | P3 · Scale & Margin | Deterministic Client Traffic + Delta-Only Knocked Snapshots             | −50–65% WS bandwidth         | `L`    | —                | [ ] todo |
+| `R3-02` | P3 · Scale & Margin | Zero-Egress CDN & Low-Egress Game Server Deployment                     | Gross-to-net margin          | `M`    | —                | [ ] todo |
+| `R3-03` | P3 · Scale & Margin | Funnel & Monetization Telemetry Dashboard (`npm run metrics`)           | Measurability                | `S`    | —                | [ ] todo |
+| `R4-01` | P4 · Distribution   | Poki Player Fit & Web Fit Execution + Contract Guardrails               | $75k–$150k+ web track        | `M`    | `R0-*`, `R1-*`   | [ ] todo |
+| `R4-02` | P4 · Distribution   | Non-Poki Web Portal Fallback Stack + Discord Activities IAP             | Diversified web + IAP        | `L`    | `R4-01`          | [ ] todo |
+| `R4-03` | P4 · Distribution   | Steam PC Release (_Taxiworld: Street Rush_, $9.99–$12.99)               | $65k–$100k PC track          | `L`    | `R2-02`, `R2-04`, `R2-05` | [ ] todo |
 | `R4-04` | P4 · Distribution   | Strategic Freeze on Advertiser Portal (`portal/`) Until 50k+ DAU        | Focus & ROI discipline      | `S`    | —                | [ ] todo |
 
 ---
@@ -472,19 +473,44 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 
 ---
 
-### - [ ] **R2-04 · City #2 Production — San Francisco (Big Air Signature)**
+> [!info] Post-Release City Expansion Cadence (Launch → Month +1 → Month +2)
+> - **Month 0 (Launch) — London:** Ship with London to validate Poki Player Fit & Web Fit without delaying launch or discarding London's 17 bespoke landmarks, 7 shortcuts, and 6 visual fidelity phases. Begin New York production once Player Fit passes.
+> - **Month +1 (~Weeks 4–6 post-launch) — New York (`R2-04`):** Coordinate exact drop date with our Poki contact as launch momentum levels off to earn our first Poki homepage re-feature and unlock high-eCPM US CTR. Pays the one-time engineering cost for reusable multi-city plumbing.
+> - **Month +2 (~Weeks 8–12 post-launch) — Rio de Janeiro (`R2-05`):** Reuses `R2-04` multi-city plumbing to deliver our second Poki re-feature with a high-contrast tropical beach biome aimed at Poki's massive Brazil/LatAm audience.
+> - **Size & Queue Guardrails:** Keep each new city compact (`~1.2–1.5 km²`, `.twcity.br <= 6 MB` fetched on demand) and ship city landmarks/atlases as per-city on-demand assets (`+2–4 MB` Poki zip delta per city, `~0 KB` cold-load penalty on London). Keep one live public city rotating weekly to protect `.io` room density while unlocking all cities in Private Parties.
+
+### - [ ] **R2-04 · Post-Release City #2 (Month +1) — New York (High-Speed Grid & Billboard Chaos)**
 
 - **Problem (Evidence):**
-  - London alone cannot sustain 30+ day freshness or trigger portal "Major Update" re-featuring & Steam launch value. `[[Game Design Document#Cities]]` and `[[Production Quality Backlog#P2 City expansion]]` already designate **San Francisco** as City #2.
+  - London alone cannot sustain 30+ day freshness or trigger Poki "Major Update" re-featuring & Steam launch value. New York offers instant yellow-cab / Times Square thumbnail recognition, strong US eCPM, and the fastest path to City #2 (reuses existing `AreaKind` and river/water rules, with `driveSide: "right"` already supported).
 - **Target Files:**
-  - `tools/mapgen/cities.ts`, `shared/src/constants.ts`, `shared/data/san-francisco.json`
+  - `tools/mapgen/cities.ts`, `tools/mapgen/overlays/new-york.ts`, `shared/src/constants.ts`, `shared/data/new-york.json`
+  - `tools/art/budgets.json`, `client/src/render/landmarks.ts` (per-city lazy-loaded landmark/texture atlases + facade palette preset)
+  - `docs/architecture/City Pipeline.md` (US 3DEP elevation attribution)
+- **Exact Changes:**
+  1. Generate a compact Midtown bbox (`~1.2–1.4 km²`: Times Square + Bryant Park + Rockefeller + Central Park South, `driveSide: "right"`, `.twcity.br <= 6 MB`) via `npm run mapgen -- new-york`.
+  2. Soft-cap filler skyscraper heights (`~70–110 m`) to preserve sunny arcade sightlines and chase-camera readability, add a glass/Art-Deco facade palette preset, lean on existing parody `adSlots` billboards in Times Square, audit Park Ave / Grand Central underpasses, and ship 3–5 hero landmarks on a dedicated on-demand per-city atlas (`+2–4 MB` Poki zip delta, `0 KB` cold-load impact on London).
+  3. Build the reusable multi-city plumbing: per-city lazy-loaded landmark/texture atlases (`tools/art/budgets.json` `onDemand`), per-city facade/lighting presets, weekly public live-city rotation (`London ↔ New York`) + community voting (`[[Improvement Loop]]` items #7–#9), and Private Party city picker.
+- **Verification:**
+  - `npm run citycheck`, `*.city.test.ts`, `npm run art:check`, verify London cold-load bytes do not regress, and remote GPU visual capture.
+
+---
+
+### - [ ] **R2-05 · Post-Release City #3 (Month +2) — Rio de Janeiro (Tropical Beach Stunt Playground)**
+
+- **Problem (Evidence):**
+  - Following New York ~1 month later, Rio provides maximum visual and gameplay contrast (sunny oceanfront beach stunts vs. London historic stone and NY skyscraper canyons) and targets Brazil/LatAm, one of Poki's highest-volume territories, for a second homepage re-feature.
+- **Target Files:**
+  - `shared/src/city.ts`, `tools/mapgen/cities.ts`, `tools/mapgen/overpass.ts`, `tools/mapgen/terrain.ts`, `tools/mapgen/overlays/rio.ts`
+  - `shared/src/constants.ts`, `shared/data/rio.json`, `tools/art/budgets.json`
   - `docs/architecture/City Pipeline.md` (elevation attribution)
 - **Exact Changes:**
-  1. Generate San Francisco via `npm run mapgen -- san-francisco` focusing on a compact, high-action waterfront/hill zone (`~1.2–1.5 km²`, keeping `.twcity.br` `<= 6 MB`).
-  2. Tune steep hills, crest jumps, airborne coin rings, cable-car traffic flavour, and 2–3 hero landmarks (Golden Gate / Coit Tower / Transamerica silhouette).
-  3. Enable weekly live-city rotation (`London ↔ San Francisco`) and community voting challenge (`[[Improvement Loop]]` items #7–#9).
+  1. Generate a compact Copacabana + Leme (or Ipanema + Arpoador) slice (`~1.3–1.5 km²`, `driveSide: "right"`, `.twcity.br <= 6 MB`) combining sweeping Avenida Atlântica high-speed driving, a wide drivable sandy beach, and steep inland coastal hills.
+  2. Extend `AreaKind` in `shared/src/city.ts` with `"beach"` (OSM `natural=beach`) featuring golden sand visuals, looser arcade sand-drift grip, smashable umbrellas/beach stalls, sand stunt ramps, a sloping `shoreline: "beach"` mode (skipping Thames-style 4.5 m masonry embankment walls), and OSM `natural=coastline` → seaward ocean polygon handling.
+  3. Add a low-poly palm tree scatter variant, wave-patterned *calçadão* promenade texture, and 3–5 hero landmarks/skyline silhouettes (Sugarloaf + cable car, Christ the Redeemer on Corcovado, Copacabana Palace, Fort Copacabana) on Rio's own on-demand atlas (`+2–4 MB` Poki zip delta, `0 KB` cold-load impact on other cities).
+  4. Register Rio in the weekly public live-city rotation (`London ↔ New York ↔ Rio`) and Private Party city picker, reusing `R2-04` multi-city plumbing.
 - **Verification:**
-  - `npm run citycheck`, `*.city.test.ts`, and remote GPU visual capture.
+  - `npm run citycheck`, `*.city.test.ts`, `npm run art:check`, unit tests for `"beach"` area handling, and remote GPU visual capture.
 
 ---
 
@@ -568,7 +594,7 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 - **Exact Changes:**
   1. Package `client/` in Electron or Tauri with locally bundled `.twcity` packs (0s load, 120 FPS, native Steamworks SDK for Achievements, Cloud Saves, Rich Presence, and Friends Lobby invites).
   2. Strip all ad SDKs and timers; convert all Rewarded Ad perks into gameplay unlocks, Season Pass milestones, and bonus challenges.
-  3. Ship with **London + San Francisco** (`R2-04`), **Offline Solo Career / Grand Prix Mode** (bot worlds with zero internet required), **Daily Hot Shift** (`R2-03`), and **Cross-Play Online Multiplayer**.
+  3. Ship with **London + New York + Rio** (`R2-04`, `R2-05`), **Offline Solo Career / Grand Prix Mode** (bot worlds with zero internet required), **Daily Hot Shift** (`R2-03`), and **Cross-Play Online Multiplayer**.
   4. Execute **Steam Next Fest Demo** + seed keys to 50–100 arcade-racing / chaotic-multiplayer YouTube & TikTok creators (custom NFS cabs + poaching + big-air stunts are natural short-form clip material).
 
 ---
