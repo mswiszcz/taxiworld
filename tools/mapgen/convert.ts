@@ -914,7 +914,13 @@ export function convertCity(
     ),
   );
 
-  const overlayBridges = new Map(overlay.bridges.map((bridge) => [bridge.osmWay, bridge]));
+  const osmBridges = overlay.bridges.filter(
+    (bridge): bridge is Extract<typeof bridge, { osmWay: number }> => "osmWay" in bridge,
+  );
+  const syntheticBridges = overlay.bridges.filter(
+    (bridge): bridge is Extract<typeof bridge, { line: Vec2[] }> => "line" in bridge,
+  );
+  const overlayBridges = new Map(osmBridges.map((bridge) => [bridge.osmWay, bridge]));
   const wayLines = new Map(
     elements.flatMap((element) =>
       element.type === "way" ? [[element.id, projectLine(element.geometry, project)] as const] : [],
@@ -944,39 +950,70 @@ export function convertCity(
   ]);
   const tunnelLines: Vec2[][] = [];
   const pedestrianLines: Vec2[][] = [];
-  const roadWays = elements.flatMap((element) => {
-    if (element.type !== "way") return [];
-    const tags = element.tags ?? {};
-    const bridge = overlayBridges.get(element.id);
-    if (bridge) {
-      const [start, end] = bridge.trim ?? [0, 0];
-      const road: Omit<Road, "points"> = {
-        kind: "pedestrian",
+  const roadWays = [
+    ...elements.flatMap((element) => {
+      if (element.type !== "way") return [];
+      const tags = element.tags ?? {};
+      const bridge = overlayBridges.get(element.id);
+      if (bridge) {
+        const [start, end] = bridge.trim ?? [0, 0];
+        const road: Omit<Road, "points"> = {
+          kind: "pedestrian",
+          width: bridge.width,
+          bridge: true,
+          parapets: false,
+          ...(bridge.cantilever ? { cantilever: bridge.cantilever } : {}),
+          ...(bridge.cantileverHeight !== undefined
+            ? { cantileverHeight: bridge.cantileverHeight }
+            : {}),
+          ...(tags.name ? { name: tags.name } : {}),
+        };
+        return [{ road, line: trimPolyline(lineOf(element.id), start, end), osmId: element.id }];
+      }
+      const line = projectLine(element.geometry, project);
+      const highwayKind = ROAD_KINDS[tags.highway ?? ""];
+      if (
+        !isArchway(tags) &&
+        VEHICULAR_HIGHWAYS.has(tags.highway ?? "") &&
+        (isYes(tags.tunnel) || (isYes(tags.covered) && highwayKind === "major"))
+      ) {
+        const clipped = clipPolyline(line, bounds);
+        tunnelLines.push(...clipped.map((p) => roundPoints(p)));
+      }
+      if (tags.highway === "pedestrian" && tags.area !== "yes") {
+        pedestrianLines.push(...clipPolyline(line, bounds).map((p) => roundPoints(p)));
+      }
+      const road = classifyRoad(tags, element.id, keepWays);
+      if (!road || (road.bridge && road.name && tunnelledNames.has(road.name))) return [];
+      if (tags.oneway === "-1") line.reverse();
+      return [{ road, line, osmId: element.id }];
+    }),
+    ...syntheticBridges.map((bridge) => ({
+      road: {
+        kind: "pedestrian" as const,
         width: bridge.width,
         bridge: true,
-        parapets: false,
-        ...(tags.name ? { name: tags.name } : {}),
-      };
-      return [{ road, line: trimPolyline(lineOf(element.id), start, end), osmId: element.id }];
-    }
-    const line = projectLine(element.geometry, project);
-    const highwayKind = ROAD_KINDS[tags.highway ?? ""];
-    if (
-      !isArchway(tags) &&
-      VEHICULAR_HIGHWAYS.has(tags.highway ?? "") &&
-      (isYes(tags.tunnel) || (isYes(tags.covered) && highwayKind === "major"))
-    ) {
-      const clipped = clipPolyline(line, bounds);
-      tunnelLines.push(...clipped.map((p) => roundPoints(p)));
-    }
-    if (tags.highway === "pedestrian" && tags.area !== "yes") {
-      pedestrianLines.push(...clipPolyline(line, bounds).map((p) => roundPoints(p)));
-    }
-    const road = classifyRoad(tags, element.id, keepWays);
-    if (!road || (road.bridge && road.name && tunnelledNames.has(road.name))) return [];
-    if (tags.oneway === "-1") line.reverse();
-    return [{ road, line, osmId: element.id }];
-  });
+        parapets: false as const,
+        ...(bridge.cantilever ? { cantilever: bridge.cantilever } : {}),
+        ...(bridge.cantileverHeight !== undefined
+          ? { cantileverHeight: bridge.cantileverHeight }
+          : {}),
+        ...(bridge.name ? { name: bridge.name } : {}),
+      },
+      line: bridge.line,
+      osmId: 0,
+    })),
+    ...(overlay.roads ?? []).map((road) => ({
+      road: {
+        kind: road.kind,
+        width: road.width,
+        bridge: false,
+        ...(road.name ? { name: road.name } : {}),
+      },
+      line: road.line,
+      osmId: 0,
+    })),
+  ];
 
   for (const element of elements) {
     const tags = element.tags ?? {};
@@ -1177,6 +1214,13 @@ export function convertCity(
         return Math.hypot(closest[0] - point[0], closest[1] - point[1]) < NO_SMASH_CLEARANCE;
       }),
     );
+  const excludedRamps = overlay.excludeRamps ?? [];
+  const isExcludedRamp = (prop: Prop): boolean =>
+    prop.kind === "ramp" &&
+    excludedRamps.some(
+      ({ position, radius }) =>
+        Math.hypot(prop.position[0] - position[0], prop.position[1] - position[1]) <= radius,
+    );
   const props: Prop[] = [
     ...generateProps({
       roads: sourcedRoads,
@@ -1187,7 +1231,9 @@ export function convertCity(
       isAirClear,
       heightAt: (x, y) => sampler.heightAt(x, y),
       existingRamps: authored.filter((p): p is RampProp => p.kind === "ramp"),
-    }).filter((prop) => prop.kind === "ramp" || !nearQuietPath(prop.position)),
+    }).filter((prop) =>
+      prop.kind === "ramp" ? !isExcludedRamp(prop) : !nearQuietPath(prop.position),
+    ),
     ...authored,
     ...perimeter.blockades,
   ];

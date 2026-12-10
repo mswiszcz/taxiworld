@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { adSlotProp } from "./ads.ts";
-import type { AdSlot, CityData, Prop, Terrain, Vec2 } from "./city.ts";
+import type { AdSlot, CityData, Prop, Road, Terrain, Vec2 } from "./city.ts";
 import {
   BRIDGE,
   CollisionWorld,
@@ -21,6 +21,7 @@ import {
   stepCar,
   type CarState,
   type DriveInput,
+  type HeightAt,
 } from "./physics.ts";
 import { CAR_WIDTH_SHARE, ITEMS, TRAFFIC_FLING } from "./constants.ts";
 import { CARS } from "./roster.ts";
@@ -2103,5 +2104,168 @@ describe("wave 1 superpowers", () => {
     );
     expect(car.heading).toBeCloseTo(Math.atan2(car.vy, car.vx), 6);
     expect(car.nitro).toBeGreaterThan(0.2);
+  });
+});
+
+describe("cantilevered bridges and deck-mounted ramps", () => {
+  const bank: HeightAt = (x) => (x < 0 ? 10 : 0);
+  const halfBridge: Road = {
+    kind: "pedestrian",
+    width: 5,
+    bridge: true,
+    parapets: false,
+    cantilever: "end",
+    points: [
+      [0, 0],
+      [60, 0],
+    ],
+  };
+
+  it("anchors only the non-cantilever bank and rises cleanly above water", () => {
+    const [span] = bridgeSpans([halfBridge], bank);
+    expect(span).toBeDefined();
+    expect(span!.cantilever).toBe(1);
+    expect(span!.abutments).toHaveLength(1);
+    expect(span!.stations[0]!.height).toBeCloseTo(10, 5);
+    expect(span!.stations.at(-1)!.height).toBeGreaterThan(10);
+  });
+
+  it("places a deck-mounted ramp on top of deckHeight without submerging and launches off the lip", () => {
+    const landingBank: HeightAt = (x) => (x < 0 || x >= 95 ? 10 : 0);
+    const lake: Vec2[] = [
+      [0, -200],
+      [95, -200],
+      [95, 200],
+      [0, 200],
+    ];
+    const world = emptyCity({
+      terrain: terrainOf(landingBank, 10),
+      areas: [{ kind: "water", polygon: lake }],
+      roads: [halfBridge],
+      props: [
+        {
+          kind: "ramp",
+          style: "plaza",
+          position: [54, 0],
+          heading: 0,
+          length: 10,
+          width: 6.8,
+          height: 5,
+        },
+      ],
+    });
+
+    const deckZ = world.deckHeight(54, 0);
+    const ground = world.groundAt(54, 0);
+    expect(deckZ).toBeGreaterThan(10);
+    expect(ground.onDeck).toBe(true);
+    expect(ground.height).toBeCloseTo(deckZ + 2.5, 4);
+    expect(world.isSubmerged(54, 0, ground.height)).toBe(false);
+
+    const car = createCarState([-10, 0], 0, world);
+    car.vx = 40;
+    let launched = false;
+    let splashed = false;
+    for (let i = 0; i < 150; i++) {
+      const res = stepCar(car, { ...IDLE_INPUT, throttle: 1 }, spec, world, DT);
+      if (res.launched) launched = true;
+      if (res.splashed) splashed = true;
+    }
+    expect(launched).toBe(true);
+    expect(splashed).toBe(false);
+    expect(car.x).toBeGreaterThan(95);
+  });
+
+  it("lets two opposing cantilevered half-bridges with matching cantileverHeight be jumped both ways at 90 mph", () => {
+    const banks: HeightAt = (x) => (Math.abs(x) >= 130 ? 22 : 16.7);
+    const river: Vec2[] = [
+      [-130, -150],
+      [130, -150],
+      [130, 150],
+      [-130, 150],
+    ];
+    const world = emptyCity({
+      terrain: terrainOf(banks, 10),
+      areas: [{ kind: "water", polygon: river }],
+      roads: [
+        {
+          kind: "pedestrian",
+          width: 5,
+          bridge: true,
+          parapets: false,
+          cantilever: "end",
+          cantileverHeight: 24,
+          points: [
+            [-135, 0],
+            [-20, 0],
+          ],
+        },
+        {
+          kind: "pedestrian",
+          width: 5,
+          bridge: true,
+          parapets: false,
+          cantilever: "end",
+          cantileverHeight: 24,
+          points: [
+            [135, 0],
+            [20, 0],
+          ],
+        },
+      ],
+      props: [
+        {
+          kind: "ramp",
+          style: "plaza",
+          position: [-25.5, 0],
+          heading: 0,
+          length: 10,
+          width: 6.8,
+          height: 5,
+        },
+        {
+          kind: "ramp",
+          style: "plaza",
+          position: [25.5, 0],
+          heading: Math.PI,
+          length: 10,
+          width: 6.8,
+          height: 5,
+        },
+      ],
+    });
+
+    const mphToMps = 1 / 2.236936;
+    const runCrossing = (dir: 1 | -1, mph: number) => {
+      const car = createCarState([-125 * dir, 0], dir === 1 ? 0 : Math.PI, world);
+      const vCap = mph * mphToMps;
+      car.vx = dir * vCap;
+      const capped = { ...CARS.roadster, maxSpeed: vCap };
+      let splashed = false;
+      let hitWall = false;
+      for (let i = 0; i < 300; i++) {
+        const res = stepCar(car, { ...IDLE_INPUT, throttle: 1 }, capped, world, DT);
+        if (res.hitWall) hitWall = true;
+        if (res.splashed) {
+          splashed = true;
+          break;
+        }
+        if (dir * car.x > 125) break;
+      }
+      return { splashed, hitWall, endX: car.x };
+    };
+
+    const east90 = runCrossing(1, 90);
+    expect(east90.splashed).toBe(false);
+    expect(east90.hitWall).toBe(false);
+    expect(east90.endX).toBeGreaterThan(125);
+
+    const west90 = runCrossing(-1, 90);
+    expect(west90.splashed).toBe(false);
+    expect(west90.hitWall).toBe(false);
+    expect(west90.endX).toBeLessThan(-125);
+
+    expect(runCrossing(1, 60).splashed).toBe(true);
+    expect(runCrossing(-1, 60).splashed).toBe(true);
   });
 });

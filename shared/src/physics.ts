@@ -121,6 +121,7 @@ export interface BridgeSpan {
   stations: BridgeStation[];
   abutments: [BridgeStation, BridgeStation][];
   rails: BridgeRail[];
+  cantilever?: -1 | 1;
 }
 
 export const BRIDGE = {
@@ -523,7 +524,11 @@ export class CollisionWorld {
     return this.groundAt(x, y, fromZ, this.scratch).height;
   }
 
-  groundAt(
+  deckHeight(x: number, y: number, fromZ = Infinity): number {
+    return this.surfaceBaseAt(x, y, fromZ, this.scratch).height;
+  }
+
+  private surfaceBaseAt(
     x: number,
     y: number,
     fromZ = Infinity,
@@ -531,6 +536,32 @@ export class CollisionWorld {
   ): Ground {
     if (!this.waterfront?.sample(x, y, out)) this.terrain.sample(x, y, out);
     out.onDeck = false;
+    let nearest = Infinity;
+    const floor = out.height;
+    for (const deck of this.decks.at(x, y)) {
+      const { distance, t } = distanceToSegment(x, y, deck);
+      if (distance > deck.halfWidth || distance >= nearest) continue;
+      const height = deck.ha + (deck.hb - deck.ha) * t;
+      if (height > fromZ + DECK_STEP || height < floor) continue;
+      const dx = deck.bx - deck.ax;
+      const dy = deck.by - deck.ay;
+      const grade = (deck.hb - deck.ha) / (dx * dx + dy * dy || 1);
+      nearest = distance;
+      out.height = height;
+      out.gx = dx * grade;
+      out.gy = dy * grade;
+      out.onDeck = true;
+    }
+    return out;
+  }
+
+  groundAt(
+    x: number,
+    y: number,
+    fromZ = Infinity,
+    out: Ground = { height: 0, gx: 0, gy: 0, onDeck: false },
+  ): Ground {
+    this.surfaceBaseAt(x, y, fromZ, out);
     for (const ramp of this.ramps.at(x, y)) {
       const dx = x - ramp.cx;
       const dy = y - ramp.cy;
@@ -548,22 +579,6 @@ export class CollisionWorld {
         out.gy += ramp.sin * ramp.slope;
       }
       break;
-    }
-    let nearest = Infinity;
-    const floor = out.height;
-    for (const deck of this.decks.at(x, y)) {
-      const { distance, t } = distanceToSegment(x, y, deck);
-      if (distance > deck.halfWidth || distance >= nearest) continue;
-      const height = deck.ha + (deck.hb - deck.ha) * t;
-      if (height > fromZ + DECK_STEP || height < floor) continue;
-      const dx = deck.bx - deck.ax;
-      const dy = deck.by - deck.ay;
-      const grade = (deck.hb - deck.ha) / (dx * dx + dy * dy || 1);
-      nearest = distance;
-      out.height = height;
-      out.gx = dx * grade;
-      out.gy = dy * grade;
-      out.onDeck = true;
     }
     return out;
   }
@@ -914,8 +929,8 @@ export class CollisionWorld {
     const pv = -pdx * ramp.sin + pdy * ramp.cos;
     const riseAt = (lu: number): number =>
       (clamp(lu, -ramp.halfLength, ramp.halfLength) + ramp.halfLength) * ramp.slope;
-    const baseZ = this.terrain.heightAt(car.x, car.y);
-    const prevBaseZ = this.terrain.heightAt(prevX, prevY);
+    const baseZ = this.deckHeight(car.x, car.y, car.z);
+    const prevBaseZ = this.deckHeight(prevX, prevY, car.z);
     if (
       pu >= -ramp.halfLength &&
       pu <= ramp.halfLength &&
@@ -1677,6 +1692,7 @@ function crossings(bridges: readonly Road[]): Road[][] {
 }
 
 function sameCrossing(a: Road, b: Road): boolean {
+  if (a.cantilever || b.cantilever) return false;
   const ends = (road: Road): Vec2[] => [road.points[0]!, road.points.at(-1)!];
   if (ends(a).some((p) => ends(b).some((q) => p[0] === q[0] && p[1] === q[1]))) return true;
   const [ua, ub] = [a, b].map((road) => unit(road.points[0]!, road.points.at(-1)!));
@@ -1824,6 +1840,15 @@ function spanOf(
   const all = group.flatMap((road) => road.points);
   const start = Math.min(...all.map(along));
   const length = Math.max(...all.map(along)) - start;
+  const sideOf = (p: Vec2): number => Math.sign(along(p) - start - length / 2);
+  const cantileverRoad = group.find((road) => road.cantilever);
+  const cantileverSide: -1 | 1 | 0 = cantileverRoad
+    ? (sideOf(
+        cantileverRoad.cantilever === "start"
+          ? cantileverRoad.points[0]!
+          : cantileverRoad.points.at(-1)!,
+      ) as -1 | 1 | 0)
+    : 0;
   const count = Math.max(1, Math.ceil(length / BRIDGE.station));
   const extentAt = (s: number): [number, number] => {
     let lo = Infinity;
@@ -1876,10 +1901,20 @@ function spanOf(
     }
     return top;
   };
-  const bankA = bankOf(-1);
-  const bankB = bankOf(1);
-  if (!Number.isFinite(bankA) || !Number.isFinite(bankB)) return null;
-  const rise = Math.min(BRIDGE.maxRise, length * BRIDGE.riseRatio);
+  let bankA: number;
+  let bankB: number;
+  if (cantileverSide !== 0) {
+    const anchored = bankOf(-cantileverSide);
+    if (!Number.isFinite(anchored)) return null;
+    const tipHeight = cantileverRoad?.cantileverHeight ?? anchored + Math.min(2, length * 0.04);
+    bankA = cantileverSide === -1 ? tipHeight : anchored;
+    bankB = cantileverSide === 1 ? tipHeight : anchored;
+  } else {
+    bankA = bankOf(-1);
+    bankB = bankOf(1);
+    if (!Number.isFinite(bankA) || !Number.isFinite(bankB)) return null;
+  }
+  const rise = cantileverSide !== 0 ? 0 : Math.min(BRIDGE.maxRise, length * BRIDGE.riseRatio);
   const heightAlong = (s: number): number => {
     const t = Math.min(1, Math.max(0, (s - start) / length));
     return bankA + (bankB - bankA) * t + rise * 4 * t * (1 - t);
@@ -1937,13 +1972,12 @@ function spanOf(
     const s = start + (length * k) / count;
     return { left: point(s, hi), right: point(s, lo), height: baseHeights[k]! };
   });
-  const sideOf = (p: Vec2): number => Math.sign(along(p) - start - length / 2);
   const ends = [
     { side: -1, bank: stations[0]! },
     { side: 1, bank: stations.at(-1)! },
   ];
   const abutments = ends
-    .filter(({ side }) => outer.some(({ end }) => sideOf(end) === side))
+    .filter(({ side }) => side !== cantileverSide && outer.some(({ end }) => sideOf(end) === side))
     .map(({ side, bank: { left, right, height } }): [BridgeStation, BridgeStation] => {
       const [ox, oy] = unit(right, left);
       const approach = approaches.get(side);
@@ -1985,7 +2019,7 @@ function spanOf(
     });
   const lines: BridgeStation[][] = [stations, ...abutments];
   const endEdges = ends
-    .filter(({ side }) => !outer.some(({ end }) => sideOf(end) === side))
+    .filter(({ side }) => side !== cantileverSide && !outer.some(({ end }) => sideOf(end) === side))
     .map(({ bank }) => ({ points: [bank.left, bank.right], heights: [bank.height, bank.height] }));
   const open = group.every((road) => road.parapets === false);
   const rails = open
@@ -1999,7 +2033,13 @@ function spanOf(
         ),
         ...endEdges,
       ].flatMap((rail) => guarded(rail, heightAt));
-  return { axis: [ux, uy], stations, abutments, rails };
+  return {
+    axis: [ux, uy],
+    stations,
+    abutments,
+    rails,
+    ...(cantileverSide !== 0 ? { cantilever: cantileverSide } : {}),
+  };
 }
 
 function offsetAlong(

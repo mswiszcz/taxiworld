@@ -830,7 +830,7 @@ function smashableCandidates(site: PropSite): Candidate<SmashableProp>[] {
 
   for (const { item: road, osmId } of site.roads) {
     if (road.bridge) continue;
-    if (road.kind === "pedestrian") {
+    if (road.kind === "pedestrian" && osmId !== 0) {
       alongRoad(road.points, PEDESTRIAN_BIN_SPACING, (point, angle, i) => {
         const side = i % 2 === 0 ? 1 : -1;
         add(

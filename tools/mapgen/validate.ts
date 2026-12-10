@@ -542,13 +542,23 @@ function shortcutErrors(city: CityData, world: CollisionWorld): string[] {
     ...repeated,
     ...shortcuts.flatMap((shortcut) => {
       const errors = gateErrors(shortcut);
+      for (const gate of shortcut.gates) {
+        const mx = (gate.left[0] + gate.right[0]) / 2;
+        const my = (gate.left[1] + gate.right[1]) / 2;
+        if (world.isBlocked(mx, my, SHORTCUT_CAB_RADIUS) || world.isSubmerged(mx, my, Infinity)) {
+          const at = [mx, my].map((v) => Math.round(v)).join(",");
+          errors.push(`Shortcut "${shortcut.id}" is not drivable at ${at}`);
+        }
+      }
       const samples = [
         shortcut.path[0]!,
         ...samplePolyline(shortcut.path, SHORTCUT_SAMPLE_STEP),
         shortcut.path.at(-1)!,
       ];
       const stuck = samples.find(
-        ([x, y]) => world.isBlocked(x, y, SHORTCUT_CAB_RADIUS) || world.isSubmerged(x, y, Infinity),
+        ([x, y]) =>
+          world.isBlocked(x, y, SHORTCUT_CAB_RADIUS) ||
+          (!shortcut.jump && !shortcut.oneWay && world.isSubmerged(x, y, Infinity)),
       );
       if (stuck) {
         const at = stuck.map((v) => Math.round(v)).join(",");
@@ -764,8 +774,18 @@ export function validateCity(city: CityData, expectWater: boolean): string[] {
     if (prop.kind === "blockade") return;
     const label = `Prop ${i} (${prop.kind}) at ${prop.position}`;
     const reach = propReach(prop);
-    if (prop.kind === "ramp" && !rampSamples(prop).every((p) => isClear(p, 0.5))) {
-      errors.push(`${label} overlaps a building, water or a bridge`);
+    if (prop.kind === "ramp") {
+      const samples = rampSamples(prop);
+      const onGround = samples.every((p) => isClear(p, 0.5));
+      const onBridgeDeck = samples.every(
+        (p) =>
+          insidePerimeter(city.bounds, p[0], p[1], 0.5) &&
+          world.groundAt(p[0], p[1]).onDeck &&
+          !world.isBlocked(p[0], p[1], 0.5, world.deckHeight(p[0], p[1])),
+      );
+      if (!onGround && !onBridgeDeck) {
+        errors.push(`${label} overlaps a building, water or a bridge`);
+      }
     }
     if (
       city.landmarks.some(

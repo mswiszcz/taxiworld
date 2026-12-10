@@ -2912,3 +2912,86 @@ describe("bumpSignParts", () => {
     expect(maxPostX).toBeLessThan(0.025 - 0.01);
   });
 });
+
+describe("cantilevered bridges and deck-mounted ramps", () => {
+  it("omits the far abutment and renders deck-mounted ramps at deckZ + DECK_LIFT", () => {
+    const road = {
+      kind: "pedestrian" as const,
+      width: 5,
+      bridge: true,
+      parapets: false as const,
+      cantilever: "end" as const,
+      points: [
+        [0, 0],
+        [40, 0],
+      ] as Vec2[],
+    };
+    const cols = 41;
+    const heights = new Float32Array(cols * cols);
+    for (let r = 0; r < cols; r++) {
+      for (let c = 0; c < cols; c++) {
+        const x = -40 + c * 4;
+        heights[r * cols + c] = x <= 0 ? 10 : 2;
+      }
+    }
+    const world = new CollisionWorld({
+      bounds: { minX: -40, minY: -80, maxX: 120, maxY: 80 },
+      buildings: [],
+      areas: [],
+      roads: [road],
+      props: [
+        {
+          kind: "ramp",
+          style: "plaza",
+          position: [34, 0],
+          heading: 0,
+          length: 10,
+          width: 6.8,
+          height: 5,
+        },
+      ],
+      terrain: {
+        cellSize: 4,
+        cols,
+        rows: cols,
+        minX: -40,
+        minY: -80,
+        waterLevel: 0,
+        heights: encodeHeights(heights),
+      },
+    });
+    const surface: CitySurface = {
+      surfaceHeight: (x, y) => world.terrainHeight(x, y),
+      terrainHeight: (x, y) => world.terrainHeight(x, y),
+      deckHeight: (x, y) => world.deckHeight(x, y),
+      waterLevel: () => 0,
+    };
+    const built = buildCityGeometry(
+      {
+        bounds: { minX: -40, minY: -80, maxX: 120, maxY: 80 },
+        buildings: [],
+        areas: [],
+        roads: [road],
+        props: [
+          {
+            kind: "ramp",
+            style: "plaza",
+            position: [34, 0],
+            heading: 0,
+            length: 10,
+            width: 6.8,
+            height: 5,
+          },
+        ],
+      },
+      surface,
+    );
+    const bridgeVerts = vertices(built.bridges!);
+    expect(Math.max(...bridgeVerts.map(([x]) => x))).toBeLessThan(41);
+    const rampVerts = vertices(built.ramps!);
+    const maxRampY = Math.max(...rampVerts.map(([, y]) => y));
+    const expectedLipY = world.deckHeight(39, 0) - 0.03 + 5;
+    expect(maxRampY).toBeGreaterThan(expectedLipY);
+    expect(maxRampY).toBeLessThan(expectedLipY + 0.2);
+  });
+});

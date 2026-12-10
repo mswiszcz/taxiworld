@@ -37,7 +37,7 @@ export function loadScene(id: CityId): CityScene {
     surface: {
       surfaceHeight: (x, y) => meshHeight(city.terrain, heights, x, y),
       terrainHeight: (x, y) => world.terrainHeight(x, y),
-      deckHeight: (x, y) => world.groundHeight(x, y),
+      deckHeight: (x, y) => world.deckHeight(x, y),
       waterLevel: () => city.terrain.waterLevel,
     },
   };

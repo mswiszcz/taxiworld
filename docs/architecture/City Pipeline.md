@@ -302,31 +302,33 @@ The shared checks come from `createAdSlotCheck` in `tools/mapgen/validate.ts`:
 
 `tools/mapgen/overlay.ts` defines what a city's hand-authored overlay may declare. London's overlay is `tools/mapgen/overlays/london.ts`. `index.ts` picks an overlay by city id (`OVERLAYS`). A city without an entry, such as a district, gets `NO_OVERLAY`, so it has no bridges, passages, authored props or shortcuts.
 
-An overlay declares four lists:
+An overlay declares six lists:
 
-- **`bridges`**: an OSM way admitted as a bridge deck, with a `width` and an optional `trim` in metres for its start and end. The deck becomes a `pedestrian` road with `bridge: true` and `parapets: false`, so it has no rails ([[Terrain and Physics#Bridge decks]]). London admits two footbridges: way 4254120 (Golden Jubilee Bridge, 2.5 m wide, trimmed 39 m at its end) and way 23713786 (Blue Bridge, 3 m wide).
+- **`bridges`**: an OSM way (`osmWay`, optional `trim` in metres) or a synthetic polyline (`line`, optional `name`) admitted as an open `pedestrian` bridge deck (`bridge: true`, `parapets: false`, optional `cantilever: "start" | "end"`, optional `cantileverHeight` in metres). A cantilevered half-bridge anchors only its non-cantilever bank, rises to `cantileverHeight` (or `anchored + min(2, length × 0.04)`) at the open launch tip, and omits the far abutment ([[Terrain and Physics#Bridge decks]]). London admits OSM way 23713786 (Blue Bridge, 3 m wide) and five synthetic cantilevered half-bridges: the opposing pairs `Jubilee Leap South` / `Jubilee Leap North` (both `cantileverHeight: 25`), `Temple Leap North` / `Temple Leap South` (both `cantileverHeight: 24`), and `Duck Island Pier` (each 5 m wide, `cantilever: "end"`).
+- **`roads`**: optional synthetic ground-level approach roads (`line`, `kind`, `width`, optional `name`). London adds four 8 m `pedestrian` approaches linking `Jubilee Leap` and `Temple Leap` to Belvedere Road, Victoria Embankment, and Upper Ground.
 - **`passages`**: an OSM way, or an explicit `line`, and a `width`. The corridor is cut out of the building footprints. London cuts four 6 m passages (ways 195406730, 372845797, 372846668 and 652441797).
-- **`props`**: hand-placed ramps and smashable props. Generated props are filtered for no-smash clearance, but authored props are not. An authored prop that sits too close to a landmark or spawn point is dropped with a warning. Authored props are added after the generated ones, so they sit outside the 400 generated-smashable cap (`MAX_SMASHABLES`). London has one ramp (the Embankment Steps kicker) and twelve barriers in four triples at Chinatown Gate.
-- **`shortcuts`**: `id`, `name`, `path`, `gateWidth`, `checkpoints` and an optional `noSmash`. `buildShortcut` (`tools/mapgen/overlay.ts`) makes:
+- **`props`**: hand-placed ramps and smashable props. Generated props are filtered for no-smash clearance, but authored props are not. An authored prop that sits too close to a landmark or spawn point is dropped with a warning. Authored props are added after the generated ones, so they sit outside the 400 generated-smashable cap (`MAX_SMASHABLES`). London has seven authored ramps (the Embankment Steps kicker, the four Thames split-bridge launch ramps, Mall Leap, and Duck Island Leap) and twelve barriers in four triples at Chinatown Gate.
+- **`excludeRamps`**: optional `{ position, radius }` circles used to drop unwanted procedurally generated ramps after `generateProps` finishes (without allowing `areaRamps` to backfill replacements). London excludes the two procedural park ramps along The Mall north of St James's Park Lake.
+- **`shortcuts`**: `id`, `name`, `path`, `gateWidth`, `checkpoints`, optional `noSmash`, optional `oneWay`, and optional `jump`. `buildShortcut` (`tools/mapgen/overlay.ts`) makes:
   - one gate across the first and last path points, `gateWidth` wide and square to the path;
   - one gate across each checkpoint point, square to the line between its two neighbours. A checkpoint must be a whole index strictly between the ends, or the build throws;
   - `maxSeconds` = the path length divided by 10 m/s, rounded up;
-  - `noSmash: true` only when the overlay sets it.
+  - `noSmash: true`, `oneWay: true`, and `jump: true` only when the overlay sets them.
 
   Gate ends are rounded to 0.1 m.
 
 `convertCity` (`tools/mapgen/convert.ts`) merges the overlay in this order:
 
-1. Bridge ways are admitted as open decks in place of their OSM class.
+1. Bridge ways and synthetic bridges are emitted as open decks (`parapets: false`).
 2. Passage corridors are cut from the building footprints, together with the water, before overlap resolution.
-3. Generated ramps are kept. Other generated props within 10 m of a `noSmash` path are dropped. Authored props are appended.
+3. Generated ramps matching `excludeRamps` are dropped; other generated props within 10 m of a `noSmash` path are dropped. Authored props are appended.
 4. Shortcuts are built from the overlay. The `shortcuts` key is written only when the list is not empty.
 
 The shortcut checks in [[#Validation]] run on the result.
 
 Cache: `MAPGEN_CACHE_DIR` sets the directory for Overpass responses and elevation tiles. It defaults to `tools/mapgen/.cache` (gitignored). A cached file is read before any request is made (`fetchOverpass`, `fetchTile`), so a city regenerates offline once its files are cached. Delete a cached file to fetch it again. Regenerate London with `npm run mapgen -- london`.
 
-London after the overlay: 1265 roads (7 bridge pieces, 2 of them open decks), 2938 buildings, 538 props (41 ramps, 395 generated smashables, 12 authored barriers, 90 blockades) and 7 shortcuts. See [[#Current cities]].
+London after the overlay: 975 roads (including Blue Bridge, 5 cantilevered half-bridges/piers, and 4 connecting approaches), 2888 buildings, 81 ramps, 12 authored barriers, and 10 shortcuts. See [[#Current cities]].
 
 ### Validation
 
@@ -336,14 +338,14 @@ The CLI fails loudly and writes nothing when:
 - fewer than 95% of spawn points are spawn sites (free, off plazas, on the main network, 40 m open both ways);
 - `expectWater` is set and no water area is at least 1 ha (fountains do not count);
 - the terrain grid does not cover the bounds;
-- a ramp footprint overlaps a building, water or a bridge deck;
+- a ramp footprint overlaps a building or water (unless every ramp sample sits cleanly on an unblocked bridge deck inside the perimeter);
 - a land node next to a water body (4-neighbours) is lower than the body's level, plus `BANK_FREEBOARD` (1.5 m) for deep water; the error names the body's lowest bank node;
-- a bridge deck station over water is less than `BRIDGE.clearance` (3.5 m) above the level of the water body under it (London's lowest stations: Golden Jubilee Bridge 4.2 m, Blue Bridge 4.6 m over the lake, Westminster Bridge 5.9 m, Waterloo Bridge 11.0 m);
+- a bridge deck station over water is less than `BRIDGE.clearance` (3.5 m) above the level of the water body under it (London's lowest stations: Blue Bridge 4.6 m over the lake, Westminster Bridge 5.9 m, Waterloo Bridge 11.0 m);
 - a bridge road belongs to no span from `bridgeSpans` (its crossing has no outer end or bend joint on one side of its middle, e.g. a stub hanging back off the deck), so physics would give it no deck; the error names the road's index and name;
 - a straight bridge piece strays from its span's axis by more than its road width (the spread of its points' offsets across the axis), because the span would become one slab skewed across the roads; with bends already split ([[Terrain and Physics#Bridge decks]]) this catches carriageways splayed apart within one crossing;
 - a bridge rail crosses the centreline of a non-pedestrian road whose surface there (the deck for a bridge road, the terrain for a street) is within the band the rail blocks (1 m below to 2.5 m above the rail), so the rail would wall off a drivable carriageway; streets passing under a deck are lower than that and pass;
 - a span mixes open decks (`parapets: false`) with railed roads;
-- a shortcut's id repeats, it has fewer than two gates, its `maxSeconds` is not positive, a gate midpoint is more than 2 m off its path, the gates are not in path order, a gate end lies outside the perimeter, or a path point (every 1 m, both ends included) is one a 2.2 m cab cannot drive (blocked by a wall or under deep water);
+- a shortcut's id repeats, it has fewer than two gates, its `maxSeconds` is not positive, a gate midpoint is more than 2 m off its path, the gates are not in path order, a gate end lies outside the perimeter, any gate centre is blocked or submerged, or a path point (every 1 m, both ends included) is blocked (or submerged when neither `jump` nor `oneWay` is set);
 - a prop is within 10 m (+ reach) of a landmark or sits on a spawn point;
 - an ad slot fails the checks above, ad slot ids repeat or fall outside `0..nextAdSlotId - 1`, or a wall slot is not on a building edge;
 - two building footprints overlap by more than 0.5 m²;

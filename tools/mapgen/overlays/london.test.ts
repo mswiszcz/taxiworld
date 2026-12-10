@@ -71,11 +71,18 @@ function cornerAhead(path: readonly Vec2[], s: number, reach: number): number {
   return sharpest;
 }
 
+const MPH_TO_MPS = 1 / 2.236936;
+
+interface DriveOptions {
+  cruise?: number;
+  place?: CollisionWorld;
+  nitro?: boolean;
+}
+
 function drive(
   path: readonly Vec2[],
   gates: readonly ShortcutGate[],
-  cruise?: number,
-  place = world,
+  { cruise, place = world, nitro = false }: DriveOptions = {},
 ): Run {
   const [a, b] = path;
   const heading = Math.atan2(b![1] - a![1], b![0] - a![0]);
@@ -96,10 +103,19 @@ function drive(
       1,
     );
     const limit =
-      cruise ?? clamp(spec.maxSpeed * (1 - cornerAhead(lead, progress, 8 + speed)), 9, 40);
+      cruise ??
+      (nitro
+        ? 90 * MPH_TO_MPS
+        : clamp(spec.maxSpeed * (1 - cornerAhead(lead, progress, 8 + speed)), 9, 40));
     const throttle = speed < limit ? 1 : speed > limit + 2 ? -1 : 0;
     const previous = { x: car.x, y: car.y };
-    const result = stepCar(car, { ...IDLE_INPUT, throttle, steer }, spec, place, DT);
+    const result = stepCar(
+      car,
+      { ...IDLE_INPUT, throttle, steer, nitro: nitro && speed < limit },
+      spec,
+      place,
+      DT,
+    );
     if (result.splashed) return { seconds: Infinity, splashed: true, smashed };
     if (next > 0) smashed += result.smashed.length;
     if (crossesGate(previous, car, gates[next]!)) {
@@ -138,10 +154,13 @@ function roadRoute(from: Vec2, to: Vec2): number {
 const byId = (id: string): Shortcut => shortcuts.find((shortcut) => shortcut.id === id)!;
 
 describe("London shortcuts", () => {
-  it("has the seven set pieces", () => {
+  it("has the ten set pieces", () => {
     expect(shortcuts.map((shortcut) => shortcut.id)).toEqual([
-      "jubilee-dash",
+      "jubilee-leap",
+      "temple-leap",
+      "mall-leap",
       "birdcage-cut",
+      "duck-island-leap",
       "horse-guards-arch",
       "somerset-court",
       "beadle-run",
@@ -160,12 +179,22 @@ describe("London shortcuts", () => {
       };
 
       it("beats maxSeconds forwards", () => {
-        expectClean(drive(shortcut.path, shortcut.gates));
+        expectClean(
+          drive(shortcut.path, shortcut.gates, {
+            nitro: Boolean(shortcut.jump || shortcut.oneWay),
+          }),
+        );
       });
 
-      it("beats maxSeconds backwards", () => {
-        expectClean(drive([...shortcut.path].reverse(), [...shortcut.gates].reverse()));
-      });
+      if (!shortcut.oneWay) {
+        it("beats maxSeconds backwards", () => {
+          expectClean(
+            drive([...shortcut.path].reverse(), [...shortcut.gates].reverse(), {
+              nitro: Boolean(shortcut.jump),
+            }),
+          );
+        });
+      }
 
       it("is shorter than the road route", () => {
         const route = roadRoute(shortcut.path[0]!, shortcut.path.at(-1)!);
@@ -174,7 +203,48 @@ describe("London shortcuts", () => {
     },
   );
 
-  describe.each(["jubilee-dash", "birdcage-cut"])("when steering off %s", (id) => {
+  describe.each(["jubilee-leap", "temple-leap", "mall-leap", "duck-island-leap"])(
+    "when jumping %s",
+    (id) => {
+      const shortcut = byId(id);
+
+      it("clears the water at 90 mph forwards without splashing", () => {
+        const run = drive(shortcut.path, shortcut.gates, {
+          cruise: 90 * MPH_TO_MPS,
+          nitro: true,
+        });
+        expect(run.splashed).toBe(false);
+        expect(run.seconds).toBeLessThanOrEqual(shortcut.maxSeconds);
+      });
+
+      it("splashes forwards when entered slowly at 60 mph", () => {
+        const run = drive(shortcut.path, shortcut.gates, {
+          cruise: 60 * MPH_TO_MPS,
+        });
+        expect(run.splashed).toBe(true);
+      });
+
+      if (!shortcut.oneWay) {
+        it("clears the water at 90 mph backwards without splashing", () => {
+          const run = drive([...shortcut.path].reverse(), [...shortcut.gates].reverse(), {
+            cruise: 90 * MPH_TO_MPS,
+            nitro: true,
+          });
+          expect(run.splashed).toBe(false);
+          expect(run.seconds).toBeLessThanOrEqual(shortcut.maxSeconds);
+        });
+
+        it("splashes backwards when entered slowly at 60 mph", () => {
+          const run = drive([...shortcut.path].reverse(), [...shortcut.gates].reverse(), {
+            cruise: 60 * MPH_TO_MPS,
+          });
+          expect(run.splashed).toBe(true);
+        });
+      }
+    },
+  );
+
+  describe.each(["birdcage-cut"])("when steering off %s", (id) => {
     const shortcut = byId(id);
     const middle = shortcut.gates[1]!;
     const deck = shortcut.path.slice(2, 5);
@@ -184,6 +254,19 @@ describe("London shortcuts", () => {
     });
   });
 
+  it("removes the two procedural park ramps along The Mall", () => {
+    const removed: Vec2[] = [
+      [-777.2, -351.1],
+      [-737.2, -321.1],
+    ];
+    const ramps = city.props.filter((prop) => prop.kind === "ramp");
+    for (const spot of removed) {
+      expect(
+        ramps.some((r) => Math.hypot(r.position[0] - spot[0], r.position[1] - spot[1]) < 15),
+      ).toBe(false);
+    }
+  });
+
   describe("when driving straight down chinatown-gate", () => {
     const { path, gates } = byId("chinatown-gate");
     const straight = [path[0]!, path.at(-1)!];
@@ -191,7 +274,7 @@ describe("London shortcuts", () => {
 
     it.each([6, 15, spec.maxSpeed])("smashes the slalom at %d m/s", (cruise) => {
       const run = (line: Vec2[], gates: ShortcutGate[]): number =>
-        drive(line, gates, cruise, new CollisionWorld(city)).smashed;
+        drive(line, gates, { cruise, place: new CollisionWorld(city) }).smashed;
       expect(run(straight, ends)).toBeGreaterThanOrEqual(2);
       expect(run([...straight].reverse(), [...ends].reverse())).toBeGreaterThanOrEqual(2);
     });

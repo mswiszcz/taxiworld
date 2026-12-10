@@ -1,6 +1,7 @@
 import type {
   LatLon,
   RampProp,
+  RoadKind,
   Shortcut,
   ShortcutGate,
   SmashableProp,
@@ -8,10 +9,27 @@ import type {
 } from "@taxiworld/shared";
 import { polylineLength, round1, roundPoints } from "./geometry.ts";
 
-export interface BridgeOverlay {
-  osmWay: number;
+export type BridgeOverlay =
+  | {
+      osmWay: number;
+      width: number;
+      trim?: [start: number, end: number];
+      cantilever?: "start" | "end";
+      cantileverHeight?: number;
+    }
+  | {
+      line: Vec2[];
+      width: number;
+      name?: string;
+      cantilever?: "start" | "end";
+      cantileverHeight?: number;
+    };
+
+export interface RoadOverlay {
+  line: Vec2[];
+  kind: RoadKind;
   width: number;
-  trim?: [start: number, end: number];
+  name?: string;
 }
 
 export type PassageOverlay = { width: number } & ({ osmWay: number } | { line: Vec2[] });
@@ -23,6 +41,8 @@ export interface ShortcutOverlay {
   gateWidth: number;
   checkpoints: number[];
   noSmash?: true;
+  oneWay?: true;
+  jump?: true;
 }
 
 export interface LandmarkEstate {
@@ -37,10 +57,17 @@ export interface DebugMarker {
   point: Vec2;
 }
 
+export interface RampExclusion {
+  position: Vec2;
+  radius: number;
+}
+
 export interface CityOverlay {
   bridges: BridgeOverlay[];
+  roads?: RoadOverlay[];
   passages: PassageOverlay[];
   props: (RampProp | SmashableProp)[];
+  excludeRamps?: readonly RampExclusion[];
   shortcuts: ShortcutOverlay[];
   keepWays?: readonly number[];
   protectedDeadEnds?: readonly string[];
@@ -50,8 +77,10 @@ export interface CityOverlay {
 
 export const NO_OVERLAY: CityOverlay = {
   bridges: [],
+  roads: [],
   passages: [],
   props: [],
+  excludeRamps: [],
   shortcuts: [],
   keepWays: [],
   protectedDeadEnds: [],
@@ -97,5 +126,7 @@ export function buildShortcut(overlay: ShortcutOverlay): Shortcut {
     gates,
     maxSeconds: Math.ceil(polylineLength(path) / PAR_SPEED),
     ...(overlay.noSmash ? { noSmash: true as const } : {}),
+    ...(overlay.oneWay ? { oneWay: true as const } : {}),
+    ...(overlay.jump ? { jump: true as const } : {}),
   };
 }

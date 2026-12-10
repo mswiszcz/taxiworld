@@ -36,6 +36,7 @@ class CollisionWorld {
   readonly terrain: TerrainSampler
   readonly brokenProps: ReadonlySet<number>
   terrainHeight(x, y): number
+  deckHeight(x, y, fromZ = Infinity): number             // surface height including bridge decks, excluding ramps
   groundHeight(x, y, fromZ = Infinity): number
   groundAt(x, y, fromZ = Infinity, out?: Ground): Ground   // { height, gx, gy, onDeck }
   isInWater(x, y): boolean                                 // 2D: in a water area and not under a deck
@@ -65,11 +66,11 @@ stepCar(car, input, spec, world, dt): StepResult
 
 ## Ground
 
-`groundAt(x, y, fromZ)` returns the highest of:
+`groundAt(x, y, fromZ)` evaluates terrain/waterfront and bridge decks first (`deckHeight`), and then adds any ramp at `(x, y)` on top (`onDeck` is preserved, so a ramp mounted on a cantilevered bridge deck stays dry and launches cars cleanly over water):
 
 1. **Terrain** — bilinear sample of the 8 m grid, with its gradient.
-2. **Ramp** — inside a ramp footprint, one-way ramps (`style` undefined, `"park"`, or `"plaza"`) raise the terrain linearly by `(u + length/2) × height/length` (`u` along the ramp heading) and add `height/length` to the gradient. Street speed bumps (`style: "bump"`) use the symmetric `bumpProfile` (`BUMP_SHOULDER_T = 0.25`, `BUMP_SHOULDER_H = 0.85`), peaking at `height` in the middle and ramping evenly down both approaches so cars launch in either direction.
-3. **Bridge deck** — on a bridge span or abutment (see [[#Bridge decks]]), if the deck is at least the terrain height and at most `DECK_STEP` (1 m) above `fromZ`. Where several deck segments cover the point, the one whose centreline is nearest wins, so a sloping deck reads as one smooth surface rather than the highest of overlapping pieces. Cars on the Victoria Embankment under Waterloo Bridge therefore stay on the road, and a car driving onto a deck from its abutment climbs onto it.
+2. **Bridge deck** — on a bridge span or abutment (see [[#Bridge decks]]), if the deck is at least the terrain height and at most `DECK_STEP` (1 m) above `fromZ`. Where several deck segments cover the point, the one whose centreline is nearest wins, so a sloping deck reads as one smooth surface rather than the highest of overlapping pieces. Cars on the Victoria Embankment under Waterloo Bridge therefore stay on the road, and a car driving onto a deck from its abutment climbs onto it.
+3. **Ramp** — inside a ramp footprint, one-way ramps (`style` undefined, `"park"`, or `"plaza"`) add `(u + length/2) × height/length` (`u` along the ramp heading) and `height/length` to the base gradient. Street speed bumps (`style: "bump"`) use the symmetric `bumpProfile` (`BUMP_SHOULDER_T = 0.25`, `BUMP_SHOULDER_H = 0.85`), peaking at `height` in the middle and ramping evenly down both approaches so cars launch in either direction.
 
 `groundHeight(x, y)` with the default `fromZ = Infinity` is the topmost surface — what spawning and rendering a deck want. `terrainHeight` ignores decks and ramps.
 
@@ -82,7 +83,8 @@ stepCar(car, input, spec, world, dt): StepResult
 - **Span**: the crossing's axis is the length-weighted direction of its segments. Every 4 m along the axis a **station** spans the outermost carriageway edges plus a 1.5 m footway each side. A way that ends before a station counts with the offset of its nearest end, so the deck keeps the full width of every carriageway to both ends even when OSM ends the ways a few metres apart. The span is the slab between consecutive stations.
 - **Abutments**: each end of the span that has at least one outer end (a way end no other way of the crossing uses) gets **one** 16 m ramp along the axis, as wide as the end station and flaring 2.5 m wider each side at its tip, so diverging approach streets stay on it. It ramps straight from the span height at the end to the lowest terrain across its tip (sampled every 2 m), so the whole tip meets the street flush and the deck leaves no lip where the street falls away to one side (Waterloo Bridge north end, bug hunt 2026-12-08). Where the terrain under the ramp is higher, `groundAt` takes the terrain, as everywhere on a deck. An end with only bend joints gets no abutment; its end station is railed instead.
 - **Profile**: the bank height of each side is the highest terrain along that side's abutments (sampled every 2 m). The deck runs linearly between the two bank heights plus one gentle crest, `rise × 4t(1 − t)` with `rise = min(3 m, length / 80)`: Westminster Bridge rises 3 m over 248 m. It never sags toward the water, even when OSM ends the way at the river wall.
-- **Open decks** (`Road.parapets: false`, set on the two London footbridges by the [[City Pipeline#Overlay|overlay]]): a span whose roads are all open gets no rails (`rails: []`), so a car that leaves the deck is not stopped. It falls to the ground below. Grounded in deep water it splashes, because a car on a deck is never counted as in water (`isSubmerged`). `validateCity` rejects a span that mixes open and railed roads.
+- **Open decks** (`Road.parapets: false`, set on London's Blue Bridge and cantilevered jump bridges by the [[City Pipeline#Overlay|overlay]]): a span whose roads are all open gets no rails (`rails: []`), so a car that leaves the deck is not stopped. It falls to the ground below. Grounded in deep water it splashes, because a car on a deck is never counted as in water (`isSubmerged`). `validateCity` rejects a span that mixes open and railed roads.
+- **Cantilevered half-bridges** (`Road.cantilever: "start" | "end"`, optional `cantileverHeight`): anchor only their non-cantilever bank, rise linearly to `cantileverHeight` (or `anchored + min(2, length × 0.04)`) at the open launch end with `rise = 0`, omit the far abutment and end rail, and never merge with any other bridge or get demoted by `demoteFlatBridges`.
 - **Parapets**: both span edges, both abutment edges and the end station of an end without an abutment are **rails**, so rails run only along the outer edges of a crossing and never between or across its carriageways, kept only where the deck stands more than 2 m above the terrain (and one point either side). A rail blocks a car like a wall, but only while the car is between 1 m below and 2.5 m above the deck there, so cabs on the embankment underneath drive through its line. Driving off the side of a high deck is impossible.
 
 Deck profile, tip to tip along each bridge way at 2 m steps (car following the deck; dip = deepest point below the lower of the highest points before and after it; London maps, 2026-12-01, merged abutments):

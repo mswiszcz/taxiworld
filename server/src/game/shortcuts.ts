@@ -69,7 +69,7 @@ export class ShortcutTracker {
         const end = run.direction === 1 ? last : 0;
         completed ||= gate === end;
         run = gate === end ? null : { ...run, next: gate + run.direction };
-      } else if (gate === 0 || gate === last) {
+      } else if (gate === 0 || (!shortcut.oneWay && gate === last)) {
         const direction = gate === 0 ? 1 : -1;
         run = { next: gate + direction, direction, startedAt: step.now, car: step.car };
       }

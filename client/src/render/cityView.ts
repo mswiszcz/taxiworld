@@ -372,7 +372,7 @@ export class CityView {
       waterfront: world.waterfront,
       surfaceHeight: (x, y) => meshHeight(grid, heights, x, y),
       terrainHeight: (x, y) => world.terrainHeight(x, y),
-      deckHeight: (x, y) => world.groundHeight(x, y),
+      deckHeight: (x, y) => world.deckHeight(x, y),
       waterLevel,
     };
     const plan = pack

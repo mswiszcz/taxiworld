@@ -197,6 +197,20 @@ describe("ShortcutTracker", () => {
     });
   });
 
+  describe("with oneWay", () => {
+    const jump: Shortcut = { ...loop, id: "jump", oneWay: true };
+
+    it("completes forwards from gate 0 to the end", () => {
+      const { drive } = driver([jump], -5);
+      expect(drive({ to: 25, at: 1 }, { to: 75, at: 2 }, { to: 105, at: 3 })).toEqual(["jump"]);
+    });
+
+    it("does not start or complete in reverse", () => {
+      const { drive } = driver([jump], 105);
+      expect(drive({ to: 75, at: 1 }, { to: 25, at: 2 }, { to: -5, at: 3 })).toEqual([]);
+    });
+  });
+
   describe("with two shortcuts sharing a step", () => {
     it("completes both", () => {
       const other = shortcutAlong("other", [-20, 120]);

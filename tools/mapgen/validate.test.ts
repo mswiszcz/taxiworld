@@ -487,6 +487,51 @@ describe("validateCity shortcuts", () => {
       const roads = [...buildCity().roads, deck];
       expect(validateCity(buildCity({ roads, shortcuts: [swim] }), false)).toEqual([]);
     });
+
+    it("accepts a one-way jump shortcut over deep water when both ends are dry", () => {
+      expect(validateCity(buildCity({ shortcuts: [{ ...swim, oneWay: true }] }), false)).toEqual(
+        [],
+      );
+    });
+
+    it("accepts a two-way jump shortcut over deep water when all gates are dry", () => {
+      expect(validateCity(buildCity({ shortcuts: [{ ...swim, jump: true }] }), false)).toEqual([]);
+    });
+
+    it("rejects a one-way shortcut whose end gate sits in deep water", () => {
+      const wetEnd = shortcut([
+        [300, 180],
+        [300, 260],
+      ]);
+      expect(validateCity(buildCity({ shortcuts: [{ ...wetEnd, oneWay: true }] }), false)).toEqual([
+        'Shortcut "lane-dash" is not drivable at 300,260',
+      ]);
+    });
+
+    it("accepts a ramp mounted on a cantilevered bridge deck", () => {
+      const pier = {
+        kind: "pedestrian" as const,
+        width: 5,
+        bridge: true,
+        parapets: false as const,
+        cantilever: "end" as const,
+        points: [
+          [300, 180],
+          [300, 280],
+        ] as Vec2[],
+      };
+      const deckRamp = {
+        kind: "ramp" as const,
+        style: "plaza" as const,
+        position: [300, 274] as Vec2,
+        heading: Math.PI / 2,
+        length: 10,
+        width: 6.8,
+        height: 5,
+      };
+      const roads = [...buildCity().roads, pier];
+      expect(validateCity(buildCity({ roads, props: [deckRamp] }), false)).toEqual([]);
+    });
   });
 
   describe("when a gate leaves the perimeter", () => {

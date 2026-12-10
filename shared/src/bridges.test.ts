@@ -58,6 +58,11 @@ describe("demoteFlatBridges", () => {
     expect(demoteFlatBridges([street, span()], dip(3))[0]).toBe(street);
   });
 
+  it("keeps a cantilevered bridge even over flat ground", () => {
+    const halfBridge: Road = { ...span("pedestrian"), parapets: false, cantilever: "end" };
+    expect(demoteFlatBridges([halfBridge], flat)[0]!.bridge).toBe(true);
+  });
+
   describe("with uneven banks", () => {
     const ramp: HeightAt = (x) => (x + 40) * 0.05;
 

@@ -388,6 +388,11 @@ export function buildCityGeometry(
   const layout = buildRoadLayout(city.roads, city.bounds);
   const markings = roadMarkings(city.roads, layout, city.signals);
   const roadIndex = new DrivableRoadIndex(city.roads);
+  const pedIndex = new DrivableRoadIndex(
+    city.roads,
+    undefined,
+    (road) => !road.bridge && road.kind === "pedestrian",
+  );
   const plazas = new PolygonGrid(
     city.areas.filter((area) => area.kind === "plaza").map((area) => area.polygon),
   );
@@ -409,6 +414,13 @@ export function buildCityGeometry(
         new Waterfront(river, city.bounds, city.roads, surface.surfaceHeight))
       : undefined;
   const groundDecks = new PolygonGrid(groundDeckQuads(spans, surface.surfaceHeight));
+  const bridgeDecks = new PolygonGrid(
+    spans.flatMap((span) =>
+      [span.stations, ...span.abutments].flatMap((line) =>
+        line.slice(1).map((b, i): Vec2[] => [line[i]!.left, line[i]!.right, b.right, b.left]),
+      ),
+    ),
+  );
   const {
     geometry: roads,
     kerbs,
@@ -472,6 +484,8 @@ export function buildCityGeometry(
         !buildingPolys.contains(x, y) &&
         !insideCutouts(x, y, decor.cutouts) &&
         !roadIndex.insideOther(x, y, undefined, 2.2) &&
+        !pedIndex.insideOther(x, y, undefined, 0.5) &&
+        !bridgeDecks.contains(x, y) &&
         !insideAnyRamp(x, y, ramps),
     ),
     ...banks,
@@ -485,7 +499,11 @@ export function buildCityGeometry(
     roadHoles,
     bridges: bridgeGeo,
     ...buildWater(water, surface, city.bounds),
-    ramps: buildRamps(ramps, (x, y) => surface.surfaceHeight(x, y) - sink.depth(x, y)),
+    ramps: buildRamps(ramps, (x, y) =>
+      bridgeDecks.contains(x, y)
+        ? surface.deckHeight(x, y) + DECK_LIFT
+        : surface.surfaceHeight(x, y) - sink.depth(x, y),
+    ),
   };
 }
 
@@ -545,9 +563,13 @@ class DrivableSegmentIndex {
   }[] = [];
   readonly grid = new SpatialGrid<(typeof this.segments)[number]>(32);
 
-  constructor(roads: readonly Road[], effWidth?: ReadonlyMap<Road, number>) {
+  constructor(
+    roads: readonly Road[],
+    effWidth?: ReadonlyMap<Road, number>,
+    include: (road: Road) => boolean = (road) => !road.bridge && road.kind !== "pedestrian",
+  ) {
     for (const road of roads) {
-      if (road.bridge || road.kind === "pedestrian") continue;
+      if (!include(road)) continue;
       const line = dedupe(road.points);
       const half = (effWidth?.get(road) ?? road.width) / 2;
       for (let i = 1; i < line.length; i++) {
@@ -3891,7 +3913,7 @@ function buildBridges(
       ...abutSlabs,
     );
     const builtPiers: BridgeStation[] = [];
-    for (const station of pierStations(stations, westminster)) {
+    for (const station of pierStations(stations, westminster, span.cantilever)) {
       const centre = midpoint(station.left, station.right);
       const ground = Math.min(
         surface.surfaceHeight(...station.left),
@@ -3925,7 +3947,7 @@ function buildBridges(
       }
       flushRail();
     }
-    if (westminster || span.roads.some((road) => road.parapets !== false)) {
+    if (!span.cantilever && (westminster || span.roads.some((road) => road.parapets !== false))) {
       solids.push(...bridgeFraming(stations, level, surface.surfaceHeight, westminster));
     }
   }
@@ -4464,10 +4486,17 @@ function midpoint(a: Vec2, b: Vec2): Vec2 {
   return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 }
 
-function pierStations(stations: readonly BridgeStation[], westminster: boolean): BridgeStation[] {
-  return bayBounds(stations.length, westminster)
-    .slice(1, -1)
-    .map((index) => stations[index]!);
+function pierStations(
+  stations: readonly BridgeStation[],
+  westminster: boolean,
+  cantilever?: -1 | 1,
+): BridgeStation[] {
+  const indices = bayBounds(stations.length, westminster).slice(1, -1);
+  if (cantilever && stations.length >= 3) {
+    const tipIndex = cantilever === 1 ? stations.length - 2 : 1;
+    if (!indices.includes(tipIndex)) indices.push(tipIndex);
+  }
+  return indices.map((index) => stations[index]!);
 }
 
 function onStreet(station: BridgeStation, streets: readonly Road[]): boolean {

@@ -17,6 +17,8 @@ export interface Road {
   width: number;
   bridge: boolean;
   parapets?: false;
+  cantilever?: "start" | "end";
+  cantileverHeight?: number;
   oneway?: true;
   deadEnd?: true;
   lanesForward?: number;
@@ -115,6 +117,8 @@ export interface Shortcut {
   gates: ShortcutGate[];
   maxSeconds: number;
   noSmash?: true;
+  oneWay?: true;
+  jump?: true;
 }
 
 export interface CityData {
