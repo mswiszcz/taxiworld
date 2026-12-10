@@ -32,6 +32,7 @@ export interface CabFx {
   boost: boolean;
   trailReach: number;
   airborne: boolean;
+  airTime?: number;
   speedLines: number;
 }
 
@@ -128,6 +129,7 @@ export class CabFxTracker {
         this.afterglow * MAX_REACH,
       ),
       airborne: input.airborne,
+      airTime: this.airTime,
       speedLines: input.overdrive
         ? 1
         : Math.max(ramp(ratio, LINES_FROM, LINES_FULL), this.afterglow * 0.7),

@@ -34,6 +34,7 @@ const DRIFT = { seconds: 1.2, speed: 18 };
 const BRAKE = { seconds: 1.2, from: 30, to: 12 };
 const LAUNCH = { seconds: 1, speed: 6 };
 const BOOST = { seconds: 2, speed: 30 };
+const AIR = { seconds: 0.9, speed: 24 };
 const ARC = { gravity: 9.8, climb: 6 } as const;
 const AIR_GAP = 0.3;
 const LANDING = { airSeconds: 0.75, afterSeconds: 0.2 };
@@ -151,6 +152,13 @@ function beats(fx: FxStage, aloft: boolean): Beat[] {
         boosting: true,
         airborne: aloft,
         airTime: aloft ? (i + 1) * STEP : 0,
+      }));
+    case "air":
+      return approach(AIR.seconds, AIR.speed, (i) => ({
+        ...PARKED,
+        speed: AIR.speed,
+        airborne: true,
+        airTime: (i + 1) * STEP,
       }));
     case "all":
       return approach(WORST.seconds, WORST.speed, () => ({

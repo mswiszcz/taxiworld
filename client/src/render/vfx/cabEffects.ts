@@ -11,6 +11,7 @@ import type { Particles } from "../particles.ts";
 import type { QualityProfile } from "../quality.ts";
 import type { Chunk } from "../shatter.ts";
 import type { CabFx } from "./cabFx.ts";
+import { AirStripes } from "./airStripes.ts";
 import { BoostFlame } from "./boostFlame.ts";
 import { CheerPops } from "./cheerPops.ts";
 import { FxDirector, type FxPool } from "./fxDirector.ts";
@@ -87,6 +88,7 @@ const SPLASH_SIZE = [0.8, 0.5] as const;
 const SPLASH_LIFE = [0.6, 0.3] as const;
 const COIN_SPARKS = ["#fff3b0", "#ffd23f", "#ffffff", "#ffb000"];
 const CONFETTI = ["#ffc21a", "#ff5a3c", "#3be37a", "#2fd0ff", "#b98cff", "#ffffff"];
+const AIR_CAPACITY = { desktop: 56, phone: 34, low: 22 } as const;
 
 export function landingChunkCount(strength: number, vfx: number): number {
   return Math.max(CHUNK_MIN, Math.round((CHUNK_BASE + CHUNK_EXTRA * strength) * vfx));
@@ -157,6 +159,7 @@ export class CabEffects {
   readonly director: FxDirector;
   private readonly smoke: ChunkPool;
   private readonly streaks: SparkStreaks;
+  private readonly air: AirStripes;
   private readonly flame: BoostFlame;
   private readonly exhausts = [new Vector3(), new Vector3()];
   private readonly sparkScale: number;
@@ -199,6 +202,7 @@ export class CabEffects {
   private readonly ringPool: FxPool;
   private readonly debrisPool: FxPool;
   private readonly popPool: FxPool;
+  private readonly airPool: FxPool;
   private readonly scale: number;
   private readonly puffSize: number;
   private readonly smokeScale: number;
@@ -224,6 +228,7 @@ export class CabEffects {
     this.sparkScale =
       Math.max(quality.vfx, SPARK_DENSITY_FLOOR) * (reducedMotion ? CALM_SPARKS : 1);
     this.streaks = new SparkStreaks(quality.fxPools.sparks);
+    this.air = new AirStripes(AIR_CAPACITY[quality.name], quality.vfx, random, reducedMotion);
     this.skids = new SkidMarks(quality.fxPools.skids);
     this.flame = new BoostFlame(random, reducedMotion);
     this.trails = new SpeedTrails(LOCAL_RIBBONS + REMOTE_RIBBONS, reducedMotion);
@@ -284,12 +289,14 @@ export class CabEffects {
     this.ringPool = director.pool("ambient", this.rings.mesh, "rings", { rank: 0 });
     this.debrisPool = director.pool("ambient", this.debris.mesh, "debris", { rank: 1 });
     this.popPool = director.pool("ambient", this.pops.points, "pops", { rank: 2 });
+    this.airPool = director.pool("ambient", this.air.mesh, "air", { rank: 3 });
     director.measure(this.skids.mesh, "skids");
     this.pops.admit = () => director.ask(this.popPool);
     this.root.add(
       this.skids.mesh,
       this.smoke.mesh,
       this.streaks.mesh,
+      this.air.mesh,
       this.flame.root,
       this.coins.points,
       this.confettiBits.points,
@@ -313,6 +320,7 @@ export class CabEffects {
     return (
       this.smoke.count +
       this.streaks.count +
+      this.air.count +
       this.coins.count +
       this.confettiBits.count +
       this.rings.count +
@@ -449,6 +457,25 @@ export class CabEffects {
     this.debris.update(dt);
     this.debris.mesh.visible = this.debris.count > 0;
     this.pops.update(dt, camera.position);
+    const airing = fx.airborne && this.director.ask(this.airPool);
+    this.ground.height = 0;
+    if (airing) this.groundAt(pose.x, pose.y, pose.z, this.ground);
+    const reach = this.bodyReach();
+    this.air.update(
+      pose,
+      {
+        active: airing,
+        airTime: fx.airTime ?? -1,
+        boost: fx.boost,
+        groundHeight: this.ground.height,
+        reachAlong: reach.along,
+        reachAcross: reach.across,
+        bodyScale: this.bodyScale,
+        doubleDecker: this.doubleDecker,
+      },
+      dt,
+      camera.position,
+    );
     this.director.resolve(dt);
   }
 
@@ -542,6 +569,7 @@ export class CabEffects {
 
   teleported(): void {
     for (let ribbon = 0; ribbon < LOCAL_RIBBONS; ribbon++) this.trails.release(ribbon);
+    this.air.teleported();
     this.skids.lift(0);
     this.skids.lift(1);
   }
@@ -549,6 +577,7 @@ export class CabEffects {
   expire(): void {
     this.smoke.expire();
     this.streaks.expire();
+    this.air.expire();
     this.coins.expire();
     this.confettiBits.expire();
     this.debris.expire();
@@ -691,6 +720,7 @@ export class CabEffects {
   dispose(): void {
     this.smoke.dispose();
     this.streaks.dispose();
+    this.air.dispose();
     this.flame.dispose();
     this.coins.dispose();
     this.confettiBits.dispose();

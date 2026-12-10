@@ -29,6 +29,7 @@ export const FX_STAGES = [
   "brake",
   "launch",
   "boost",
+  "air",
   "landing",
   "pickup",
   "dropoff",

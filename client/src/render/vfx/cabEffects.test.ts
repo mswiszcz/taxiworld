@@ -920,6 +920,7 @@ describe("CabEffects reservations", () => {
   describe.each(PROFILES)("with the promised mixes on %s", (_name, device) => {
     const PROMISED: Record<string, string[]> = {
       landing: ["smoke", "trails", "rings", "debris"],
+      "boosted air": ["flame", "trails", "air"],
       "boosted landing": ["flame", "trails", "smoke", "rings", "debris"],
       "boosted drift": ["flame", "trails", "smoke", "sparks"],
       "delivery in a boosted drift": [
@@ -1087,6 +1088,7 @@ describe("CabEffects reservations", () => {
     const LONGEST_LIFE: Record<string, number> = {
       smoke: 0.9,
       sparks: 0.28,
+      air: 0.34,
       flame: 0.25,
       trails: 0.4,
       rings: 0.3,
@@ -1104,9 +1106,12 @@ describe("CabEffects reservations", () => {
         const t = frame * STEP;
         moving.x += 30 * STEP;
         const boost = t >= 1 && t < 2.2;
+        const airborne = t >= 2.1 && t < 2.5;
         const fx: CabFx = {
           ...(t < 3 ? topDrift : quiet),
           boost,
+          airborne,
+          airTime: airborne ? t - 2.1 + STEP : 0,
           onset: frame === Math.round(1 / STEP),
           trailReach: boost ? 10 : 0,
           landedAfter: frame === Math.round(2.5 / STEP) ? 1.2 : 0,
@@ -1176,6 +1181,29 @@ describe("CabEffects reservations", () => {
       tier2.driftBurst(pose, 2);
       expect(tier1.count).toBeGreaterThan(0);
       expect(tier2.count).toBeGreaterThan(tier1.count);
+    });
+  });
+
+  describe("when airborne then landing", () => {
+    it("emits airtime stripes in the air, keeps landing debris, and returns to 0 calls", () => {
+      const effects = effectsOn(LOW);
+      const moving = { ...pose, z: 3 };
+      for (let t = 0; t < 0.45; t += STEP) {
+        moving.x += 25 * STEP;
+        effects.update(moving, { ...quiet, airborne: true, airTime: t + STEP }, STEP, camera, 900);
+      }
+      expect(poolOf(effects, "air").state).toBe("reserved");
+      expect(poolOf(effects, "air").calls).toBe(1);
+
+      moving.z = 0;
+      effects.update(moving, { ...quiet, landedAfter: 0.8 }, STEP, camera, 900);
+      expect(effects.debris.count).toBeGreaterThan(0);
+
+      for (let t = 0; t < 2; t += STEP) {
+        moving.x += 25 * STEP;
+        effects.update(moving, quiet, STEP, camera, 900);
+      }
+      expect(liveCost(effects.root, { calls: 0, triangles: 0 }).calls).toBe(0);
     });
   });
 });

@@ -89,4 +89,12 @@ describe("stageFx", () => {
       staged.dispose();
     });
   });
+
+  describe("with the air stage", () => {
+    it("emits airtime comic stripes and particles", () => {
+      const staged = stageFx("air", contextFor({ cab: { ...cab, z: 3.6 } }));
+      expect(staged.count()).toBeGreaterThan(0);
+      staged.dispose();
+    });
+  });
 });

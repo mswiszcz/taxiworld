@@ -298,14 +298,19 @@ describe("CabFxTracker", () => {
   });
 
   describe("when airborne", () => {
-    it("earns a trail after 0.35 s in the air", () => {
+    it("earns a trail after 0.35 s in the air and tracks airTime", () => {
       const tracker = new CabFxTracker();
       const air = { ...cruising, airborne: true };
       expect(tracker.update({ ...air, airTime: 0.3 }, DT)).toMatchObject({
         trailReach: 0,
         airborne: true,
+        airTime: 0.3,
       });
-      expect(tracker.update({ ...air, airTime: 0.4 }, DT).trailReach).toBe(10);
+      expect(tracker.update({ ...air, airTime: 0.4 }, DT)).toMatchObject({
+        trailReach: 10,
+        airTime: 0.4,
+      });
+      expect(tracker.update(cruising, DT).airTime).toBe(0);
     });
   });
 
