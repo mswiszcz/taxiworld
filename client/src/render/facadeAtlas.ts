@@ -524,7 +524,7 @@ if (uQuake.y > 0.001) {
           float lift = 1.0 + ${GRADIENT.lift.toFixed(3)} * vUpright * smoothstep(0.0, ${GRADIENT.metres.toFixed(1)}, vWall.y);
           diffuseColor.rgb = hueShift(diffuseColor.rgb, tone * ${(TONE.hue * 2).toFixed(3)}) * (1.0 + tone * ${(TONE.value * 2).toFixed(3)}) * lift;
           if (townhousePlot) {
-            diffuseColor.rgb = hueShift(diffuseColor.rgb, (plotRoll.x - 0.5) * 0.46) * (0.84 + 0.30 * plotRoll.y);
+            diffuseColor.rgb = hueShift(diffuseColor.rgb, (plotRoll.x - 0.5) * 0.78) * (0.82 + 0.34 * plotRoll.y);
             float plotEdge = abs(fract(vWall.x / plotSpan) - 0.5);
             float plotSeam = smoothstep(0.478, 0.496, plotEdge);
             diffuseColor.rgb *= 1.0 - plotSeam * 0.16;

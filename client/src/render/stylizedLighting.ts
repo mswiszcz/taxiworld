@@ -39,7 +39,7 @@ export function stylizedShadeChunk(chunk: string): string {
 \t\tfloat directLuma = dot( reflectedLight.directDiffuse, styleLuma );
 \t\tfloat litRatio = saturate( directLuma / ( albedoLuma * 0.55 ) );
 \t\tfloat inShadow = 1.0 - smoothstep( 0.04, 0.52, litRatio );
-\t\treflectedLight.indirectDiffuse *= mix( vec3( 1.0 ), vec3( 0.95, 0.96, 1.05 ), inShadow * 0.35 );
+\t\treflectedLight.indirectDiffuse *= mix( vec3( 1.0 ), vec3( 0.99, 0.98, 1.03 ), inShadow * 0.28 );
 \t\tfloat terminator = smoothstep( 0.03, 0.26, litRatio ) * ( 1.0 - smoothstep( 0.26, 0.72, litRatio ) );
 \t\treflectedLight.directDiffuse *= mix( vec3( 1.0 ), vec3( 1.10, 0.99, 0.84 ), terminator * 0.50 );
 \t\t#ifdef USE_HERO_RIM

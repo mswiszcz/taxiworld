@@ -5,7 +5,7 @@ tags:
   - rendering
   - plan
 date: 2026-12-10
-status: proposed
+status: done
 ---
 
 # GFX Phase 3 Plan — Street Life, Facades & Nature
@@ -97,15 +97,18 @@ For Poki (`low` Chromebooks and mid-range `phone` tiers), scene triangle counts 
 1. **Milestone 3A — Facades & Windows** _(Done & GPU-verified, `+0` tris / `+0` draw calls)_
    - Sharpened window trim (`ATLAS_MIP_BIAS 1.25 -> 0.85`), added 1-layer interior room depth (`desktop`/`phone`) + scattered warm golden lit panes with per-pane variation, added 2-bay townhouse plot colour rhythm + 1st-floor string course, cleaned up wall surface noise, and deepened pavement grounding (`WALL_OCCLUSION`).
    - Verified on remote AMD Vulkan GPU (`tools/art/captures/gfx-p3a-r1/`): zero triangle/call increase across `desktop` (`1,306,380` `corner`, `1,221,462` `pickup`) and Poki `low` (`447,036` `corner`, `489,217` `pickup`), `92 mph` cruise / `45 mph` drift / `81 mph` boost live drive with 0 console/WebGL errors.
-2. **Milestone 3B — Chunky 3D Shopfronts, Re-baked Windows & Clustered Trees (Option B)** _(Done & GPU-verified, net-negative `desktop` triangles)_
-   - Removed flat procedural shader shopfronts (`facadeAtlas.ts`) and floating 3D `shopAwnings.ts`; bumped `CITY_PACK_VERSION = 11` (`shared/src/cityPack.ts`).
+2. **Milestone 3B — Chunky 3D Shopfronts, Re-baked Windows & Clustered Trees (Option B + Polish)** _(Done & GPU-verified, net-negative `desktop` triangles)_
+   - Removed flat procedural shader shopfronts (`facadeAtlas.ts`) and floating 3D `shopAwnings.ts`; bumped `CITY_PACK_VERSION = 11` -> `12` (`shared/src/cityPack.ts`).
    - Updated `.agents/skills/3d-asset-pipeline/` (`SKILL.md` and `references/blender-authoring.md`) and added a `"shop trim"` family (`trisPerRoot: 180`) in `tools/art/budgets.json`.
-   - Authored 4 chunky low-poly 3D shopfront GLBs in `tools/art/street_trims.py` (`trim_shop_cafe` 170 tris, `trim_shop_bakery` 168 tris, `trim_shop_bistro` 176 tris, `trim_shop_pub` 178 tris) with Cycles vertex `_ao`, recessed plinths (`-STOOP`), glazed doorways, warm backlit windows, 3D fascia signage, and welded 5-stripe awnings.
+   - Authored 4 chunky low-poly 3D shopfront GLBs in `tools/art/street_trims.py` (`trim_shop_cafe` 166 tris, `trim_shop_bakery` 174 tris, `trim_shop_bistro` 172 tris, `trim_shop_pub` 178 tris) with Cycles vertex `_ao`, flush ground plinths & compact sills, warm shaded awning undersides (`#5E524B`), glazed doorways, warm backlit windows, welded 5-stripe awnings, and UV-mapped fascia signboards (`keep_uvs=True`) driven by `createShopSignTexture()` (`CAFE`, `BAKERY`, `BISTRO`, `THE CROWN` with `flipY = false`) in `streetTrimView.ts`.
    - Wired `SHOP_PIECES` & `shopfronts()` into `client/src/render/buildings/decor/streetTrims.ts` (mutually exclusive with `trim_portico` via `taken` spans, supporting street and open pedestrian/plaza frontages `contact.kind` `"street"`/`"nothing"` with `clearance > 1`, plus `ATLAS_ROWS.mansion`), shadow casting in `streetTrimView.ts`, doorway keep-outs in `streetPlacement.ts`, and `cityQuality.ts` reach (`desktop` `62 m`, `phone` `38 m`, Poki `low` `30 m`, with `trim_modillions: 0` & `balcony_corbel: 0`).
-   - Re-authored `tools/art/trees.py` for all 8 clustered tree GLBs (`tree_{round,small,autumn}` 152 tris, `tree_tall` 146 tris, `_far` LODs 96 tris; down ~72% from 546 tris, matching `PACK_PROP_MODELS` `export_normals=False`), re-baked chunky 2-over-2 windows in `tools/art/facade_kit.py` (`client/public/textures/facade/`), and clamped forward-sun wet-road specular glare in `client/src/render/groundDetail.ts` (`WET_ROUGHNESS_FLOOR = 0.30`, `WET_PUDDLE_ROUGHNESS = 0.34`, `roadFresnel`).
-   - Verified on remote AMD Vulkan GPU (`tools/art/captures/gfx-p3b-3d-r2/`): `corner-desktop` `1,422,628` tris (`207` calls, `1.13 ms` scene GPU; `−12,728` tris vs `r4`), `pickup-desktop` `1,329,262` tris (`201` calls, `1.01 ms`; `−21,998` vs `r4`), `traffic-desktop` `1,389,162` tris (`192` calls, `1.04 ms`), `air-desktop` `1,492,899` tris (`198` calls, `1.04 ms`); Poki `low` (with live 3D shopfronts at `30 m`): `corner-low` `515,997` tris (`114` calls, `0.54 ms`), `pickup-low` `558,016` tris (`118` calls, `0.49 ms`), 0 console/WebGL errors.
-3. **Milestone 3C — Lit Park Grass & Vibrant Shadowed Thames Water** _(Next — clustered trees already shipped in Option B)_
-   - Connect park grass and lawns to sunlight/shadows and breeze, and brighten/shadow the Thames in `toonWater.ts`.
+   - Fixed shaded street-canyon lighting (`stage.ts` `FILL` intensity `2.25`, softened shadow shift in `stylizedLighting.ts`, `SHADOWS.amount = 0.02` in `toneCurve.ts`), strengthened townhouse plot hue/value variety (`facadeAtlas.ts`), fixed floating dev-camera bridge traffic (`cameraActors.ts` `placedTraffic(..., shot === "traffic")`, `worldView.ts`), and clamped wet-road specular glare (`groundDetail.ts`).
+   - Re-authored `tools/art/trees.py` for all 8 clustered tree GLBs (`tree_{round,small,autumn}` 152 tris, `tree_tall` 146 tris, `_far` LODs 96 tris; down ~72% from 546 tris) and re-baked chunky 2-over-2 windows in `tools/art/facade_kit.py` (`client/public/textures/facade/`).
+3. **Milestone 3C — Living Parks, Cherry-Blossom Trees & Shadowed Thames** _(Done & GPU-verified, `+0` tris)_
+   - Brightened cherry-blossom palette (`#E44A94` / `#FF7DBC` / `#FFC2E2` in `tools/art/trees.py`), increased blossom tree frequency in `scatter.ts` (`0.58 -> 0.52`), and added `withStylizedWrap` + foliage wind sway (`uFoliageTime`) in `streetLife.ts` + `cityView.ts`.
+   - Added park lawn mowing stripes & patches (`groundDetail.ts`), upward `normal` + `sway` tip attributes (`grass.ts`), and upgraded park grass (`cityView.ts`) from unlit `MeshBasicMaterial` to lit `MeshStandardMaterial` with `withStylizedWrap`, vertex wind sway (`grassTime`), and `staticShadow.apply(...)`.
+   - Refactored `STATIC_SHADOW_SAMPLE_GLSL` & `bindStaticShadowUniforms` in `staticShadow.ts` and upgraded `toonWater.ts` (`WATER_LOOK` azure `#1564B8` / `#28C4EB`, domain-warped distant waves, static bridge/building shadows).
+   - Verified on remote AMD Vulkan GPU (`tools/art/captures/gfx-p3c-r1/`): `corner-desktop` `1,428,751` tris (`211` calls, `2.11 ms` scene GPU, `medianLuma 0.315`), `corner-low` `520,660` tris (`0.55 ms`), `pickup-desktop` `1,329,262` tris (`1.01 ms`, `medianLuma 0.565`), `pickup-low` `558,002` tris (`0.49 ms`), `traffic-desktop` `1,389,386` tris (`1.04 ms`, bridge traffic grounded), `air-desktop` `1,492,899` tris (`1.06 ms`), `water-desktop` `1,158,845` tris (`0.79 ms`, Westminster Bridge shadowed river), `water-low` `445,374` tris (`0.43 ms`), 0 console/WebGL errors.
 
 ### How We Verify Each Milestone
 

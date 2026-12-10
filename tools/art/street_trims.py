@@ -43,12 +43,17 @@ SHOP_PALETTE = {
     "shop_glow": ("#F5CA6E", 0.25),
     "shop_warm": ("#D88E3C", 0.45),
     "shop_glint": ("#8BC6E8", 0.20),
-    "shop_shade": ("#1B1F26", 0.82),
+    "shop_shade": ("#5E524B", 0.85),
+    "shop_sign": ("#FFFFFF", 0.65),
 }
 
 
 class ShopPiece(Piece):
     """Piece builder using dedicated shopfront materials so facade_kit PALETTE stays untouched."""
+
+    def __init__(self):
+        super().__init__()
+        self.uv_faces = []
 
     def slab(self, y, z, x, role, bottom=False, top=True):
         """Extruded wall-mounted slab omitting hidden -X backfaces (and optional top/bottom caps)."""
@@ -63,12 +68,27 @@ class ShopPiece(Piece):
         if bottom:
             self.face([(x0, y0, z0), (x0, y1, z0), (x1, y1, z0), (x1, y0, z0)], role, (0, 0, -1))
 
+    def sign_pane(self, y0, y1, z0, z1, x, uv_v0, uv_v1):
+        """Front-facing signboard quad mapped into the procedural fascia atlas."""
+        face = self.face([(x, y0, z0), (x, y1, z0), (x, y1, z1), (x, y0, z1)], "shop_sign", (1, 0, 0))
+        self.uv_faces.append((face, ((0.02, uv_v0), (0.98, uv_v0), (0.98, uv_v1), (0.02, uv_v1))))
+
     def finish(self, name):
         mesh = self.build_mesh(name)
         obj = bpy_object(name, mesh, [material(role, *SHOP_PALETTE[role]) for role in self.roles])
         return obj
 
     def build_mesh(self, name):
+        uv_layer = self.bm.loops.layers.uv.verify()
+        explicit = {face: coords for face, coords in self.uv_faces}
+        for face in self.bm.faces:
+            coords = explicit.get(face)
+            if coords:
+                for loop, uv in zip(face.loops, coords):
+                    loop[uv_layer].uv = uv
+            else:
+                for loop in face.loops:
+                    loop[uv_layer].uv = (0.5, 0.08)
         cull = [
             f
             for f in self.bm.faces
@@ -171,8 +191,9 @@ def build_shopfront(name, primary_role, variant, accent_role="shop_cream", door_
     piece = ShopPiece()
     door_mat = door_role or primary_role
 
-    # 1. Ground plinth skirt reaching -STOOP below storey origin + continuous opaque dark backing
-    piece.slab((-1.98, 1.98), (-STOOP, 0.04), (0.0, 0.24), "shop_stone")
+    # 1. Flush ground plinth skirt reaching -STOOP below storey origin + compact ground sill + opaque dark backing
+    piece.slab((-1.98, 1.98), (-STOOP, 0.04), (0.0, 0.06), "shop_stone")
+    piece.slab((-1.98, 1.98), (0.0, 0.06), (0.06, 0.14), "shop_stone", bottom=False, top=True)
     piece.pane([(-1.96, 0.04), (1.96, 0.04), (1.96, 3.16), (-1.96, 3.16)], 0.015, "shop_dark")
 
     # 2. Outer pilasters & divider pier between doorway & wide shop window (6 tris each)
@@ -203,30 +224,27 @@ def build_shopfront(name, primary_role, variant, accent_role="shop_cream", door_
     piece.slab((-0.56, 1.72), (1.92, 2.02), (0.045, 0.11), primary_role, bottom=True, top=True)
     piece.slab((0.52, 0.64), (0.65, 2.62), (0.045, 0.11), primary_role, bottom=False, top=False)
 
-    # 6. Distinct 3D fascia signage relief per shop archetype
+    # 6. Distinct 3D fascia signage relief + UV-mapped crisp arcade signboard per shop archetype
     if variant == "cafe":
-        # Full cream signboard plaque + bold gold center diamond + flanked menu word blocks
-        piece.slab((-1.64, 1.64), (2.72, 3.06), (0.22, 0.26), accent_role, bottom=True, top=True)
-        piece.pane([(-1.36, 2.82), (-0.34, 2.82), (-0.34, 2.96), (-1.36, 2.96)], 0.265, "shop_dark")
-        piece.pane([(0.34, 2.82), (1.36, 2.82), (1.36, 2.96), (0.34, 2.96)], 0.265, "shop_dark")
-        piece.slab((-0.14, 0.14), (2.78, 3.00), (0.26, 0.295), "shop_gold", bottom=True, top=True)
+        # Cream plaque frame + full-width CAFE sign face
+        piece.slab((-1.66, 1.66), (2.70, 3.08), (0.22, 0.255), accent_role, bottom=True, top=True)
+        piece.sign_pane(-1.60, 1.60, 2.72, 3.06, 0.26, 0.805, 0.995)
     elif variant == "bakery":
-        # Central gold crest + stepped cornice pediment + twin cream title panels
+        # Stepped cornice pediment + gold backing plaque + BAKERY sign face
         piece.slab((-0.56, 0.56), (3.16, 3.48), (0.015, 0.32), primary_role, bottom=False, top=True)
-        piece.slab((-0.34, 0.34), (2.72, 3.12), (0.22, 0.275), "shop_gold", bottom=True, top=True)
-        piece.pane([(-1.72, 2.80), (-0.58, 2.80), (-0.58, 3.00), (-1.72, 3.00)], 0.225, accent_role)
-        piece.pane([(0.58, 2.80), (1.72, 2.80), (1.72, 3.00), (0.58, 3.00)], 0.225, accent_role)
+        piece.slab((-1.66, 1.66), (2.70, 3.08), (0.22, 0.255), "shop_gold", bottom=True, top=True)
+        piece.sign_pane(-1.60, 1.60, 2.72, 3.06, 0.26, 0.610, 0.800)
     elif variant == "bistro":
-        # Twin bright gold horizontal fascia rails + long centered cream signboard bar
-        piece.slab((-1.82, 1.82), (2.68, 2.74), (0.22, 0.255), "shop_gold", bottom=True, top=True)
-        piece.slab((-1.82, 1.82), (3.04, 3.10), (0.22, 0.255), "shop_gold", bottom=True, top=True)
-        piece.slab((-1.28, 1.28), (2.81, 2.97), (0.22, 0.265), accent_role, bottom=True, top=True)
+        # Twin bright gold horizontal fascia rails + centered BISTRO sign face
+        piece.slab((-1.82, 1.82), (2.68, 2.73), (0.22, 0.25), "shop_gold", bottom=False, top=True)
+        piece.slab((-1.82, 1.82), (3.05, 3.10), (0.22, 0.25), "shop_gold", bottom=True, top=False)
+        piece.sign_pane(-1.54, 1.54, 2.75, 3.03, 0.23, 0.415, 0.605)
     else:  # "pub"
-        # Pitched mini-pediment crest + cream signboard plaque + dark oak inner bar + gold keystone
+        # Pitched mini-pediment crest + walnut plaque frame + THE CROWN sign face + gold keystone
         piece.prism([(0.015, 3.16), (0.34, 3.16), (0.26, 3.48), (0.015, 3.48)], "Y", -0.82, 0.82, primary_role)
-        piece.slab((-1.52, 1.52), (2.73, 3.05), (0.22, 0.26), accent_role, bottom=True, top=True)
-        piece.pane([(-1.20, 2.82), (1.20, 2.82), (1.20, 2.96), (-1.20, 2.96)], 0.265, "shop_wood")
-        piece.slab((-0.18, 0.18), (3.20, 3.36), (0.30, 0.35), "shop_gold", bottom=True, top=True)
+        piece.slab((-1.60, 1.60), (2.70, 3.08), (0.22, 0.255), "shop_wood", bottom=False, top=False)
+        piece.sign_pane(-1.52, 1.52, 2.72, 3.06, 0.26, 0.220, 0.410)
+        piece.slab((-0.18, 0.18), (3.20, 3.36), (0.30, 0.35), "shop_gold", bottom=False, top=False)
 
     # 7. Integrated 5-stripe sloped 3D awning welded directly below the fascia
     add_awning(piece, primary_role)
@@ -248,7 +266,7 @@ def main():
     for build in builders:
         reset()
         root = build()
-        export(root.name, [root])
+        export(root.name, [root], keep_uvs=root.name.startswith("trim_shop_"))
 
 
 main()

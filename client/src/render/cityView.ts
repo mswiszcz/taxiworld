@@ -114,6 +114,7 @@ import {
 } from "./textures.ts";
 import { setShoreUvs } from "./shoreField.ts";
 import { shoreTexture, toonWaterMaterial, waterNoiseTexture, type ToonWater } from "./toonWater.ts";
+import { withStylizedWrap } from "./stylizedLighting.ts";
 import {
   STATIC_SHADOW_EXTENT,
   STATIC_SHADOW_REBAKE,
@@ -321,6 +322,7 @@ export class CityView {
   private readonly lastCullPos = new Vector3(Infinity, Infinity, Infinity);
   private readonly soapUniform = { value: new Vector2(0, 0) };
   private readonly quakeUniform = { value: new Vector2(0, 0) };
+  private readonly grassTime = { value: 0 };
 
   constructor(
     city: CityData,
@@ -397,7 +399,7 @@ export class CityView {
       : cachedFacadeAtlas(quality.facadeTile, quality.anisotropy, maxTextureSize);
     const waterNoise = waterNoiseTexture();
     const shore = shoreTexture(pack ? pack.shore : geometry!.shore);
-    this.water = toonWaterMaterial(waterNoise, shore);
+    this.water = toonWaterMaterial(waterNoise, shore, this.staticShadow.uniforms);
     this.owned.push(waterNoise, shore);
     if (ownsAssets) {
       this.owned.push(
@@ -578,11 +580,32 @@ export class CityView {
     }
 
     if (pack?.batches.grass || geometry?.grass) {
+      const grassMaterial = withStylizedWrap(
+        new MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: DoubleSide }),
+      );
+      grassMaterial.customProgramCacheKey = () => "grass-sway";
+      grassMaterial.onBeforeCompile = (shader) => {
+        shader.uniforms.grassTime = this.grassTime;
+        shader.vertexShader = shader.vertexShader
+          .replace(
+            "#include <common>",
+            "#include <common>\nattribute float sway;\nuniform float grassTime;",
+          )
+          .replace(
+            "#include <begin_vertex>",
+            `#include <begin_vertex>
+            float grassWave = sin(grassTime * 2.3 + transformed.x * 0.55 + transformed.z * 0.45) * 0.055 * sway;
+            transformed.x += grassWave;
+            transformed.z += grassWave * 0.6;`,
+          );
+      };
+      this.staticShadow.apply(grassMaterial);
+      this.owned.push(grassMaterial);
       mountBatch(
         "grass",
         geometry?.grass,
-        new MeshBasicMaterial({ vertexColors: true, side: DoubleSide }),
-        { cast: false, receive: false },
+        grassMaterial,
+        { cast: false, receive: true },
         0,
         cullDistance.grass,
       );
@@ -1078,8 +1101,10 @@ export class CityView {
 
   animate(time: number, camera: Vector3): void {
     this.water.update(time);
+    this.grassTime.value = time;
     this.landmarks.animate(time);
     this.streetLife.update(camera);
+    this.streetLife.animate(time);
     this.trims.update(camera);
     this.streetLife.cycleSignals(time);
     this.ambience.update(time);

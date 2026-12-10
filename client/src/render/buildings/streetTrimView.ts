@@ -1,9 +1,63 @@
-import { Group, MeshStandardMaterial, type BufferGeometry, type Vector3 } from "three";
+import {
+  CanvasTexture,
+  Group,
+  MeshStandardMaterial,
+  SRGBColorSpace,
+  type BufferGeometry,
+  type Vector3,
+} from "three";
 import { InstanceLayer } from "../instanceLayer.ts";
 import { TRIM_PIECES, type TrimPiece, type TrimPlacement } from "./decor/streetTrims.ts";
 
 const CELL = 32;
 const REFRESH = 3;
+const SIGN_WIDTH = 512;
+const SIGN_HEIGHT = 256;
+
+const SIGN_BANDS: readonly {
+  y: number;
+  bg: string;
+  border: string;
+  text: string;
+  label: string;
+}[] = [
+  { y: 0, bg: "#F4EDD9", border: "#184F36", text: "#164A32", label: "CAFE" },
+  { y: 50, bg: "#B8292F", border: "#E8BC42", text: "#FFF6DF", label: "BAKERY" },
+  { y: 100, bg: "#1E3E6B", border: "#E8BC42", text: "#FFF6DF", label: "BISTRO" },
+  { y: 150, bg: "#F4EDD9", border: "#4B3021", text: "#3D2417", label: "THE CROWN" },
+];
+
+export function createShopSignTexture(): CanvasTexture | undefined {
+  if (typeof document === "undefined") return undefined;
+  const canvas = document.createElement("canvas");
+  canvas.width = SIGN_WIDTH;
+  canvas.height = SIGN_HEIGHT;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return undefined;
+
+  ctx.fillStyle = "#FFFFFF";
+  ctx.fillRect(0, 0, SIGN_WIDTH, SIGN_HEIGHT);
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = "900 32px Impact, 'Arial Black', sans-serif";
+  for (const band of SIGN_BANDS) {
+    ctx.fillStyle = band.bg;
+    ctx.fillRect(0, band.y, SIGN_WIDTH, 50);
+    ctx.strokeStyle = band.border;
+    ctx.lineWidth = 4;
+    ctx.strokeRect(10, band.y + 5, SIGN_WIDTH - 20, 40);
+    ctx.fillStyle = band.text;
+    ctx.fillText(band.label, SIGN_WIDTH / 2, band.y + 26);
+  }
+
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  texture.flipY = false;
+  texture.anisotropy = 4;
+  texture.needsUpdate = true;
+  return texture;
+}
 
 export class StreetTrimView {
   readonly root = new Group();
@@ -13,6 +67,13 @@ export class StreetTrimView {
     vertexColors: true,
     roughness: 0.85,
     flatShading: true,
+  });
+  private readonly signTexture = createShopSignTexture();
+  private readonly shopMaterial = new MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.82,
+    flatShading: true,
+    map: this.signTexture ?? null,
   });
   private last: [number, number] | undefined;
 
@@ -28,16 +89,21 @@ export class StreetTrimView {
       if (geometry && reach[piece] > 0)
         this.layers.set(
           piece,
-          new InstanceLayer(this.root, geometry, this.material, {
-            colored: true,
-            castShadow:
-              castShadow &&
-              (piece === "trim_portico" ||
-                piece === "balcony_slab" ||
-                piece.startsWith("trim_shop_")),
-            receiveShadow: true,
-            name: piece,
-          }),
+          new InstanceLayer(
+            this.root,
+            geometry,
+            piece.startsWith("trim_shop_") ? this.shopMaterial : this.material,
+            {
+              colored: true,
+              castShadow:
+                castShadow &&
+                (piece === "trim_portico" ||
+                  piece === "balcony_slab" ||
+                  piece.startsWith("trim_shop_")),
+              receiveShadow: true,
+              name: piece,
+            },
+          ),
         );
     }
     for (const placement of placements) {
@@ -70,6 +136,8 @@ export class StreetTrimView {
   dispose(): void {
     for (const layer of this.layers.values()) layer.dispose();
     this.material.dispose();
+    this.shopMaterial.dispose();
+    this.signTexture?.dispose();
     this.root.clear();
   }
 }

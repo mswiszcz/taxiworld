@@ -98,6 +98,54 @@ export const SHARED_UNIFORMS: StaticShadowUniforms = {
   uStaticShadowBias: { value: new Vector3(0.16, 0.12, 0.0012) },
 };
 
+export const STATIC_SHADOW_SAMPLE_GLSL = `
+uniform sampler2D uStaticShadowMap;
+uniform mat4 uStaticShadowMatrix;
+uniform vec2 uStaticShadowTexel;
+uniform vec3 uStaticShadowCenter;
+uniform float uStaticShadowDynamicExtent;
+uniform float uStaticShadowActive;
+uniform vec3 uStaticShadowBias;
+float unpackStaticShadowDepth(const in vec4 v) {
+  return dot(v, vec4(255.0 / 256.0, 255.0 / 65536.0, 255.0 / 16777216.0, 1.0 / 16777216.0));
+}
+float sampleStaticShadow(vec3 worldPos, vec3 worldNorm) {
+  vec3 sunDir = normalize(${SUN_DIR_GLSL});
+  vec3 offsetPos = worldPos + normalize(worldNorm) * uStaticShadowBias.x + sunDir * uStaticShadowBias.y;
+  vec4 coordVec = uStaticShadowMatrix * vec4(offsetPos, 1.0);
+  vec3 coord = coordVec.xyz / max(coordVec.w, 0.00001);
+  if (coord.x <= 0.004 || coord.x >= 0.996 || coord.y <= 0.004 || coord.y >= 0.996 ||
+      coord.z <= 0.0 || coord.z >= 1.0) {
+    return 1.0;
+  }
+  float depth = coord.z - uStaticShadowBias.z;
+  float angle = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
+  float pcf = 0.0;
+  const float radius = 2.1;
+  for (int i = 0; i < 8; i++) {
+    float r = sqrt((float(i) + 0.5) / 8.0) * radius;
+    float theta = float(i) * 2.39996323 + angle;
+    vec2 tap = coord.xy + vec2(cos(theta), sin(theta)) * r * uStaticShadowTexel;
+    pcf += step(depth, unpackStaticShadowDepth(texture2D(uStaticShadowMap, tap)));
+  }
+  pcf *= 0.125;
+  float edge = min(min(coord.x, 1.0 - coord.x), min(coord.y, 1.0 - coord.y));
+  return mix(1.0, pcf, smoothstep(0.0, 0.06, edge));
+}`;
+
+export function bindStaticShadowUniforms(
+  target: Record<string, { value: unknown }>,
+  uniforms: StaticShadowUniforms = SHARED_UNIFORMS,
+): void {
+  target.uStaticShadowMap = uniforms.uStaticShadowMap;
+  target.uStaticShadowMatrix = uniforms.uStaticShadowMatrix;
+  target.uStaticShadowTexel = uniforms.uStaticShadowTexel;
+  target.uStaticShadowCenter = uniforms.uStaticShadowCenter;
+  target.uStaticShadowDynamicExtent = uniforms.uStaticShadowDynamicExtent;
+  target.uStaticShadowActive = uniforms.uStaticShadowActive;
+  target.uStaticShadowBias = uniforms.uStaticShadowBias;
+}
+
 function patchMaterialWithUniforms(
   material: MeshStandardMaterial,
   uniforms: StaticShadowUniforms,
@@ -112,13 +160,7 @@ function patchMaterialWithUniforms(
     renderer: WebGLRenderer,
   ) => {
     prevCompile.call(material, shader, renderer);
-    shader.uniforms.uStaticShadowMap = uniforms.uStaticShadowMap;
-    shader.uniforms.uStaticShadowMatrix = uniforms.uStaticShadowMatrix;
-    shader.uniforms.uStaticShadowTexel = uniforms.uStaticShadowTexel;
-    shader.uniforms.uStaticShadowCenter = uniforms.uStaticShadowCenter;
-    shader.uniforms.uStaticShadowDynamicExtent = uniforms.uStaticShadowDynamicExtent;
-    shader.uniforms.uStaticShadowActive = uniforms.uStaticShadowActive;
-    shader.uniforms.uStaticShadowBias = uniforms.uStaticShadowBias;
+    bindStaticShadowUniforms(shader.uniforms, uniforms);
 
     requireInclude(shader.vertexShader, "#include <common>", "vertex");
     requireInclude(shader.vertexShader, "#include <project_vertex>", "vertex");
@@ -151,41 +193,9 @@ vStaticWorldNormal = dot(staticNormRaw, staticNormRaw) > 1e-6 ? normalize(static
       .replace(
         "#include <common>",
         `#include <common>
-uniform sampler2D uStaticShadowMap;
-uniform mat4 uStaticShadowMatrix;
-uniform vec2 uStaticShadowTexel;
-uniform vec3 uStaticShadowCenter;
-uniform float uStaticShadowDynamicExtent;
-uniform float uStaticShadowActive;
-uniform vec3 uStaticShadowBias;
+${STATIC_SHADOW_SAMPLE_GLSL}
 varying vec3 vStaticWorldPos;
-varying vec3 vStaticWorldNormal;
-float unpackStaticShadowDepth(const in vec4 v) {
-  return dot(v, vec4(255.0 / 256.0, 255.0 / 65536.0, 255.0 / 16777216.0, 1.0 / 16777216.0));
-}
-float sampleStaticShadow(vec3 worldPos, vec3 worldNorm) {
-  vec3 sunDir = normalize(${SUN_DIR_GLSL});
-  vec3 offsetPos = worldPos + normalize(worldNorm) * uStaticShadowBias.x + sunDir * uStaticShadowBias.y;
-  vec4 coordVec = uStaticShadowMatrix * vec4(offsetPos, 1.0);
-  vec3 coord = coordVec.xyz / max(coordVec.w, 0.00001);
-  if (coord.x <= 0.004 || coord.x >= 0.996 || coord.y <= 0.004 || coord.y >= 0.996 ||
-      coord.z <= 0.0 || coord.z >= 1.0) {
-    return 1.0;
-  }
-  float depth = coord.z - uStaticShadowBias.z;
-  float angle = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
-  float pcf = 0.0;
-  const float radius = 2.1;
-  for (int i = 0; i < 8; i++) {
-    float r = sqrt((float(i) + 0.5) / 8.0) * radius;
-    float theta = float(i) * 2.39996323 + angle;
-    vec2 tap = coord.xy + vec2(cos(theta), sin(theta)) * r * uStaticShadowTexel;
-    pcf += step(depth, unpackStaticShadowDepth(texture2D(uStaticShadowMap, tap)));
-  }
-  pcf *= 0.125;
-  float edge = min(min(coord.x, 1.0 - coord.x), min(coord.y, 1.0 - coord.y));
-  return mix(1.0, pcf, smoothstep(0.0, 0.06, edge));
-}`,
+varying vec3 vStaticWorldNormal;`,
       )
       .replace(
         "#include <lights_fragment_end>",

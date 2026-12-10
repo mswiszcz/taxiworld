@@ -116,7 +116,7 @@ import {
   type WheelSet,
 } from "./models/traffic.ts";
 import type { DrawnGround } from "./roadSink.ts";
-import { TrafficPoses } from "./trafficPoses.ts";
+import { TrafficPoses, type TrafficPose } from "./trafficPoses.ts";
 import { NearestCars, TrafficWheels } from "./trafficWheels.ts";
 import { kerbGroup, kerbside } from "./kerbside.ts";
 import { Particles } from "./particles.ts";
@@ -193,7 +193,7 @@ export interface WorldViewFrame {
   dt: number;
   own: CabPose | undefined;
   remotes: readonly CabPose[];
-  traffic: ReadonlyMap<number, Pose>;
+  traffic: ReadonlyMap<number, TrafficPose>;
   customers: readonly CustomerView[];
   stampCustomers: ReadonlySet<number>;
   carrying: boolean;

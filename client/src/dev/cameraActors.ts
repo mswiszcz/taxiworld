@@ -17,6 +17,7 @@ import { buildCar, PARKED } from "../render/models/car.ts";
 import type { Passenger } from "../render/passengers.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
 import type { DrawnGround } from "../render/roadSink.ts";
+import type { TrafficPose } from "../render/trafficPoses.ts";
 import type { StreetLife } from "../render/streetLife.ts";
 import type { QualityProfile } from "../render/quality.ts";
 import { WorldView, type Jumper, type WorldViewFrame } from "../render/worldView.ts";
@@ -97,6 +98,10 @@ const TABLEAUX: Record<CameraShot, Tableau> = {
 
 function placed(world: CollisionWorld, [x, y, degrees]: Placement): Pose {
   return { x, y, z: world.groundHeight(x, y), heading: (degrees * Math.PI) / 180 };
+}
+
+function placedTraffic([x, y, degrees]: Placement, deck = false): TrafficPose {
+  return { x, y, z: 0, heading: (degrees * Math.PI) / 180, deck };
 }
 
 export function cameraActors(
@@ -194,7 +199,9 @@ export function cameraActors(
           },
         ]
       : [],
-    traffic: new Map(tableau.traffic.map(([id, placement]) => [id, placed(world, placement)])),
+    traffic: new Map(
+      tableau.traffic.map(([id, placement]) => [id, placedTraffic(placement, shot === "traffic")]),
+    ),
     customers: tableau.customers ?? [],
     stampCustomers: new Set(tableau.stampCustomers),
     hiddenCustomers: new Set(),

@@ -308,7 +308,7 @@ const plazaPlanter = (unit: number): ScatterKind => (unit < 0.5 ? "planter" : "f
 const treeKind = (unit: number): ScatterKind =>
   unit < 0.1
     ? "tree_autumn"
-    : unit < 0.58
+    : unit < 0.52
       ? "tree_round"
       : unit < 0.72
         ? "tree_small"

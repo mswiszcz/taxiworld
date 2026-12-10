@@ -28,7 +28,7 @@ TREE_SINK = 0.12
 
 PALETTES = {
     "green": ("#1F8A5A", "#4CBB4A", "#9BE04F"),
-    "blossom": ("#D9468E", "#F27FB5", "#FFB3D5"),
+    "blossom": ("#E44A94", "#FF7DBC", "#FFC2E2"),
     "autumn": ("#A8431B", "#E57F1E", "#FFD84A"),
 }
 

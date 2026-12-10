@@ -193,6 +193,12 @@ export function applyGroundDetail(
             : ""
         }
         diffuseColor.rgb *= (1.0 + detail) * warmth;
+        if (vSurface.w > 0.01) {
+          float mowStripe = sin((groundUv.x * 0.85 + groundUv.y * 0.52) * 1.15);
+          float mowMix = smoothstep(-0.25, 0.25, mowStripe) - 0.5;
+          vec3 grassPatch = mix(vec3(0.92, 1.0, 0.9), vec3(1.07, 1.04, 0.9), clamp(broad + 0.5, 0.0, 1.0));
+          diffuseColor.rgb *= mix(vec3(1.0), grassPatch * (1.0 + mowMix * 0.095), vSurface.w);
+        }
         ${
           wetRoads
             ? `float puddle = smoothstep(${WET_PUDDLE_FROM.toFixed(2)}, ${WET_PUDDLE_TO.toFixed(2)}, broad) * vSurface.x;

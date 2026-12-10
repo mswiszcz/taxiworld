@@ -53,7 +53,7 @@ const SKY_INSIDE_FAR = 50;
 export const SKY_RENDER_ORDER = -1000;
 const SKY_SEGMENTS = { around: 64, up: 32 } as const;
 const SUN = { color: "#FFE4B5", intensity: 4.1 } as const;
-const FILL = { sky: "#C2DCFF", ground: "#A89486", intensity: 1.95 } as const;
+const FILL = { sky: "#D4E4FA", ground: "#B8A494", intensity: 2.25 } as const;
 const TARGET_FRAME_MS: Record<QualityProfile["name"], number> = {
   desktop: 16.7,
   phone: 33.3,

@@ -11,10 +11,12 @@ export function grassGeometry(
   isClear: (x: number, y: number) => boolean,
 ): BufferGeometry | undefined {
   const positions: number[] = [];
+  const normals: number[] = [];
   const colors: number[] = [];
+  const sways: number[] = [];
   const visited = new Set<string>();
-  const dark = new Color(0x58823a);
-  const light = new Color(0x8ca850);
+  const dark = new Color(0x4e8a36);
+  const light = new Color(0x92c84a);
   const tip = new Color();
   const base = new Color();
   const parks = areas.filter(({ kind }) => kind === "park");
@@ -55,7 +57,9 @@ export function grassGeometry(
             z + height,
             -(y + py / 2),
           );
+          normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
           colors.push(base.r, base.g, base.b, base.r, base.g, base.b, tip.r, tip.g, tip.b);
+          sways.push(0, 0, 1);
         }
         if (visited.size >= MAX_TUFTS) break;
       }
@@ -66,7 +70,9 @@ export function grassGeometry(
   if (positions.length === 0) return undefined;
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new BufferAttribute(new Float32Array(positions), 3));
+  geometry.setAttribute("normal", new BufferAttribute(new Float32Array(normals), 3));
   geometry.setAttribute("color", new BufferAttribute(new Float32Array(colors), 3));
+  geometry.setAttribute("sway", new BufferAttribute(new Float32Array(sways), 1));
   geometry.computeBoundingSphere();
   return geometry;
 }

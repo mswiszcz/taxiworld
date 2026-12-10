@@ -17,6 +17,7 @@ import { PropGrid } from "./propHits.ts";
 import { farModelName, type ScatterItem } from "./scatter.ts";
 import { SIGNAL_LAMPS, signalAspect, type SignalAspect, type SignalPlan } from "./signals.ts";
 import { NEAR_ONLY, propVariation } from "./vegetation.ts";
+import { withStylizedWrap } from "./stylizedLighting.ts";
 import { withTintMask, withVertexAo } from "./vertexAo.ts";
 import type { WaterfrontProp } from "./waterfrontProps.ts";
 
@@ -112,29 +113,58 @@ function parts(
   return found;
 }
 
+function applyFoliageSway(material: MeshStandardMaterial, time: { value: number }): void {
+  const prevCompile = material.onBeforeCompile;
+  const prevKey = material.customProgramCacheKey;
+  material.customProgramCacheKey = () => `${prevKey ? prevKey.call(material) : ""}|foliage-sway`;
+  material.onBeforeCompile = (shader, renderer) => {
+    prevCompile.call(material, shader, renderer);
+    shader.uniforms.uFoliageTime = time;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nuniform float uFoliageTime;")
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+        #ifdef USE_TINT_MASK
+          vec4 swayWp = vec4(transformed, 1.0);
+          #ifdef USE_BATCHING
+            swayWp = batchingMatrix * swayWp;
+          #endif
+          swayWp = modelMatrix * swayWp;
+          float swayAmp = 0.045 * tintMask * smoothstep(0.4, 2.2, position.y);
+          float swayWave = sin(uFoliageTime * 1.7 + swayWp.x * 0.35 + swayWp.z * 0.25);
+          transformed.x += swayWave * swayAmp;
+          transformed.z += swayWave * swayAmp * 0.6;
+        #endif`,
+      );
+  };
+}
+
 function layer(
   models: ReadonlyMap<string, BakedModel>,
   pack: boolean,
   atlas: Texture,
   kinds: readonly string[],
   extraGlows: number,
+  foliageTime?: { value: number },
 ): Layer {
   const solids = parts(models, "solid", pack);
   const glows = parts(models, "glow", pack);
-  const solid = batchFor(
-    solids,
-    kinds.filter((kind) => solids.has(kind)).length,
-    withTintMask(
-      withVertexAo(
-        new MeshStandardMaterial({
-          map: atlas,
-          roughness: 0.8,
-          flatShading: true,
-          vertexColors: pack,
-        }),
-      ),
+  let solidMaterial = withTintMask(
+    withVertexAo(
+      new MeshStandardMaterial({
+        map: atlas,
+        roughness: 0.8,
+        flatShading: true,
+        vertexColors: pack,
+      }),
     ),
   );
+  if (pack && foliageTime) {
+    solidMaterial = withStylizedWrap(solidMaterial);
+    applyFoliageSway(solidMaterial, foliageTime);
+  }
+  const solid = batchFor(solids, kinds.filter((kind) => solids.has(kind)).length, solidMaterial);
   const glow = batchFor(
     glows,
     kinds.filter((kind) => glows.has(kind)).length + extraGlows,
@@ -168,6 +198,7 @@ export class StreetLife {
   private culledOnce = false;
   private lastSignalTick = NaN;
   private readonly lastCull = new Vector3(Infinity, 0, 0);
+  private readonly foliageTime = { value: 0 };
   private readonly radius: number;
   private readonly radiusSq: number;
   private readonly lodSq: number;
@@ -201,7 +232,7 @@ export class StreetLife {
     const kinds = [...usable, ...fixed].map(({ kind }) => kind);
     const signals = usable.filter((item) => item.signal).length;
     const props = layer(models, false, atlases.props, kinds, signals);
-    const pack = layer(models, true, atlases.pack, kinds, 0);
+    const pack = layer(models, true, atlases.pack, kinds, 0, this.foliageTime);
     for (const [aspect, name] of Object.entries(SIGNAL_LAMPS)) {
       this.lamps[aspect as SignalAspect] = props.glowIds.get(name);
     }
@@ -307,6 +338,10 @@ export class StreetLife {
 
   sizeOf(id: number): number {
     return this.placements[id]!.size;
+  }
+
+  animate(time: number): void {
+    this.foliageTime.value = time;
   }
 
   isBroken(id: number): boolean {

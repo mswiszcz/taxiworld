@@ -12,6 +12,12 @@ import {
 import { hash2 } from "./cityMath.ts";
 import { SUN_DIRECTION } from "./shadowSnap.ts";
 import type { ShoreAtlas } from "./shoreField.ts";
+import {
+  SHARED_UNIFORMS,
+  STATIC_SHADOW_SAMPLE_GLSL,
+  bindStaticShadowUniforms,
+  type StaticShadowUniforms,
+} from "./staticShadow.ts";
 
 const NOISE_SIZE = 128;
 const FOAM_LATTICE = 8;
@@ -22,19 +28,19 @@ const PROJECT_VERTEX = "#include <project_vertex>";
 const MAP_FRAGMENT = "#include <map_fragment>";
 
 const WATER_LOOK = {
-  deep: "#134E73",
-  shallow: "#2E9BB3",
-  skyHorizon: "#9CD8F7",
-  skyZenith: "#3A86D8",
+  deep: "#1564B8",
+  shallow: "#28C4EB",
+  skyHorizon: "#ADE2FF",
+  skyZenith: "#2484F5",
   sun: "#FFF3D8",
-  caustic: "#8CE8FF",
-  foam: "#EEF8FF",
+  caustic: "#9AF0FF",
+  foam: "#F4FBFF",
   swellScale: 42,
   waveScale: 15,
   rippleScale: 5.5,
   causticScale: 11,
-  fadeMid: 380,
-  fadeDetail: 160,
+  fadeMid: 320,
+  fadeDetail: 130,
 };
 
 const fade = (t: number): number => t * t * t * (t * (t * 6 - 15) + 10);
@@ -128,14 +134,14 @@ const FRAGMENT = `
   float detailFade = 1.0 - smoothstep(${glsl(WATER_LOOK.fadeDetail * 0.45)}, ${glsl(WATER_LOOK.fadeDetail)}, waterDist);
 
   vec2 uvSwell = waterAt / ${glsl(WATER_LOOK.swellScale)} + waterTime * vec2(0.008, 0.004);
-  vec2 uvWave = waterAt / ${glsl(WATER_LOOK.waveScale)} + waterTime * vec2(-0.015, 0.011);
+  vec4 texSwell = texture2D(waterNoise, uvSwell);
+  vec2 nSwell = texSwell.gb - 0.5;
+  vec2 uvWave = waterAt / ${glsl(WATER_LOOK.waveScale)} + nSwell * 0.14 + waterTime * vec2(-0.015, 0.011);
   vec2 uvRipple = waterAt / ${glsl(WATER_LOOK.rippleScale)} + waterTime * vec2(0.024, -0.019);
 
-  vec4 texSwell = texture2D(waterNoise, uvSwell);
   vec4 texWave = texture2D(waterNoise, uvWave);
   vec4 texRipple = texture2D(waterNoise, uvRipple);
 
-  vec2 nSwell = texSwell.gb - 0.5;
   vec2 nWave = (texWave.gb - 0.5) * mix(0.35, 1.0, midFade);
   vec2 nRipple = (texRipple.gb - 0.5) * detailFade;
   vec2 slope = nSwell * 0.45 + nWave * 0.52 + nRipple * 0.42;
@@ -174,16 +180,21 @@ const FRAGMENT = `
   float NdotH = max(dot(N, H), 0.0);
   float specBroad = pow(NdotH, 42.0) * 0.28;
   float specSparkle = pow(NdotH, 280.0) * 1.45 * detailFade;
-  waterCol += waterSunColor * (specBroad + specSparkle);
+  float waterShadow = uStaticShadowActive > 0.5
+    ? sampleStaticShadow(vWaterWorld, vec3(0.0, 1.0, 0.0))
+    : 1.0;
+  waterCol = mix(waterCol * vec3(0.58, 0.68, 0.86), waterCol, waterShadow);
+  waterCol += waterSunColor * (specBroad + specSparkle) * waterShadow;
 
   // Delicate animated shoreline kiss + subtle wave crest sheen (replaces white blobs)
   float shoreWave = sin(waterShore * 28.0 - waterTime * 2.4 + (texWave.r - 0.5) * 4.5) * 0.5 + 0.5;
   float shoreKiss = 1.0 - smoothstep(0.01, 0.11, waterShore + (texWave.g - 0.5) * 0.045);
   float shoreRipple = (1.0 - smoothstep(0.06, 0.24, waterShore)) * smoothstep(0.76, 0.96, shoreWave) * 0.42;
-  float crestMist = smoothstep(0.88, 0.99, texWave.r * 0.55 + texRipple.r * 0.45) * 0.12 * waterShore * midFade;
+  float crestMist = smoothstep(0.88, 0.99, texWave.r * 0.55 + texRipple.r * 0.45) * 0.12 * waterShore * detailFade;
   float foamMask = clamp(max(shoreKiss * 0.72, shoreRipple) * (1.0 - smoothstep(220.0, 480.0, waterDist)) + crestMist, 0.0, 1.0);
 
-  diffuseColor.rgb = mix(waterCol, waterFoamColor, foamMask);
+  vec3 shadedFoam = waterFoamColor * mix(vec3(0.72, 0.78, 0.9), vec3(1.0), waterShadow);
+  diffuseColor.rgb = mix(waterCol, shadedFoam, foamMask);
 `;
 
 export interface ToonWater {
@@ -191,10 +202,14 @@ export interface ToonWater {
   update(time: number): void;
 }
 
-export function toonWaterMaterial(noise: DataTexture, shore: DataTexture): ToonWater {
+export function toonWaterMaterial(
+  noise: DataTexture,
+  shore: DataTexture,
+  shadowUniforms: StaticShadowUniforms = SHARED_UNIFORMS,
+): ToonWater {
   const material = new MeshBasicMaterial();
   const time = { value: 0 };
-  material.customProgramCacheKey = () => "realistic-water-v1";
+  material.customProgramCacheKey = () => "realistic-water-v2";
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     const anchors = [shader.vertexShader, shader.vertexShader, shader.fragmentShader];
     if (
@@ -202,6 +217,7 @@ export function toonWaterMaterial(noise: DataTexture, shore: DataTexture): ToonW
     ) {
       throw new Error("MeshBasicMaterial no longer matches the anchors the toon water patch uses");
     }
+    bindStaticShadowUniforms(shader.uniforms, shadowUniforms);
     Object.assign(shader.uniforms, {
       waterTime: time,
       waterNoise: { value: noise },
@@ -227,7 +243,7 @@ export function toonWaterMaterial(noise: DataTexture, shore: DataTexture): ToonW
     shader.fragmentShader = shader.fragmentShader
       .replace(
         COMMON,
-        `${COMMON}\nvarying vec2 vWaterShore;\nvarying vec3 vWaterWorld;\nuniform float waterTime;\nuniform sampler2D waterNoise;\nuniform sampler2D waterShoreField;\nuniform vec3 waterSunDir;\nuniform vec3 waterDeep;\nuniform vec3 waterShallow;\nuniform vec3 waterSkyHorizon;\nuniform vec3 waterSkyZenith;\nuniform vec3 waterSunColor;\nuniform vec3 waterCaustic;\nuniform vec3 waterFoamColor;`,
+        `${COMMON}\n${STATIC_SHADOW_SAMPLE_GLSL}\nvarying vec2 vWaterShore;\nvarying vec3 vWaterWorld;\nuniform float waterTime;\nuniform sampler2D waterNoise;\nuniform sampler2D waterShoreField;\nuniform vec3 waterSunDir;\nuniform vec3 waterDeep;\nuniform vec3 waterShallow;\nuniform vec3 waterSkyHorizon;\nuniform vec3 waterSkyZenith;\nuniform vec3 waterSunColor;\nuniform vec3 waterCaustic;\nuniform vec3 waterFoamColor;`,
       )
       .replace(MAP_FRAGMENT, FRAGMENT);
   };

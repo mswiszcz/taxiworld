@@ -9,7 +9,7 @@ const GAMMA = 2.2;
 const LUMA = [0.2126, 0.7152, 0.0722] as const;
 const SATURATION = 1.2;
 const CONTRAST = 1.08;
-const SHADOWS = { tint: "#5C6BFF", amount: 0.04 } as const;
+const SHADOWS = { tint: "#5C6BFF", amount: 0.02 } as const;
 const HIGHLIGHTS = { tint: "#FFC470", amount: 0.05 } as const;
 
 export type Rgb = [number, number, number];
