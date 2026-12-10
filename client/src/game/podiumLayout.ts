@@ -132,9 +132,29 @@ export interface PodiumCrowdSlot {
   yaw: number;
   variant: number;
   look: number;
-  clip: "cheer_b" | "cheer_a";
+  clip: "cheer_b" | "cheer_a" | "hail";
   phase: number;
   rate: number;
+}
+
+/** Returns true when `(x, z)` in local podium space stays at least `clearance` m from all car pads and Bezier drift paths. */
+export function clearOfPodiumDriftPaths(x: number, z: number, clearance = 2.8): boolean {
+  const steps = 24;
+  for (const slot of PODIUM_SLOTS) {
+    if (Math.hypot(x - slot.carX, z - slot.carZ) < clearance) return false;
+    const [p0x, p0z] = slot.driftStart;
+    const [p1x, p1z] = slot.driftControl;
+    const p2x = slot.carX;
+    const p2z = slot.carZ;
+    for (let i = 0; i <= steps; i++) {
+      const s = i / steps;
+      const inv = 1 - s;
+      const px = inv * inv * p0x + 2 * inv * s * p1x + s * s * p2x;
+      const pz = inv * inv * p0z + 2 * inv * s * p1z + s * s * p2z;
+      if (Math.hypot(x - px, z - pz) < clearance) return false;
+    }
+  }
+  return true;
 }
 
 /** Both PersonaFigure and Figures face +X at yaw = 0, so facing (targetX, targetZ) is atan2(-dz, dx). */
@@ -189,7 +209,93 @@ const STREET_CROWD_TEMPLATE: readonly { x: number; z: number; jitter: number }[]
   { x: 9.25, z: 6.65, jitter: 0.14 },
 ];
 
-/** Deterministic clapping/cheering street crowd flanking both wings of the Westminster podium. */
+const BACK_STREET_TEMPLATE: readonly { x: number; z: number; jitter: number }[] = [
+  // Center-back square behind Car #1
+  { x: -2.85, z: -8.0, jitter: 0.16 },
+  { x: -1.75, z: -8.35, jitter: 0.16 },
+  { x: 0.15, z: -7.85, jitter: 0.16 },
+  { x: 1.3, z: -8.15, jitter: 0.16 },
+  { x: -1.65, z: -10.35, jitter: 0.18 },
+  { x: -0.35, z: -10.9, jitter: 0.18 },
+  { x: 0.85, z: -10.45, jitter: 0.18 },
+  { x: 2.1, z: -11.65, jitter: 0.18 },
+  { x: 3.25, z: -12.35, jitter: 0.18 },
+  { x: -3.2, z: -13.25, jitter: 0.2 },
+  { x: -1.95, z: -13.95, jitter: 0.2 },
+  { x: -0.25, z: -15.1, jitter: 0.2 },
+  { x: 1.05, z: -15.75, jitter: 0.2 },
+  { x: -1.8, z: -17.1, jitter: 0.2 },
+  { x: 2.3, z: -17.4, jitter: 0.2 },
+  // Left-back street pockets behind Car #2
+  { x: -4.85, z: -8.25, jitter: 0.16 },
+  { x: -5.95, z: -8.85, jitter: 0.16 },
+  { x: -7.55, z: -9.45, jitter: 0.18 },
+  { x: -8.65, z: -10.25, jitter: 0.18 },
+  { x: -10.65, z: -11.2, jitter: 0.18 },
+  { x: -11.85, z: -11.95, jitter: 0.18 },
+  { x: -5.85, z: -12.4, jitter: 0.18 },
+  { x: -6.95, z: -13.15, jitter: 0.18 },
+  { x: -9.2, z: -14.45, jitter: 0.2 },
+  { x: -10.4, z: -15.15, jitter: 0.2 },
+  { x: -13.0, z: -14.2, jitter: 0.2 },
+  { x: -5.4, z: -15.8, jitter: 0.2 },
+  // Right-back street pockets behind Car #1's diagonal entry
+  { x: 5.15, z: -12.25, jitter: 0.18 },
+  { x: 6.25, z: -13.05, jitter: 0.18 },
+  { x: 7.65, z: -14.2, jitter: 0.18 },
+  { x: 8.75, z: -15.05, jitter: 0.18 },
+  { x: 4.95, z: -15.85, jitter: 0.18 },
+  { x: 6.15, z: -16.65, jitter: 0.18 },
+  { x: 9.85, z: -16.95, jitter: 0.2 },
+  { x: 11.05, z: -17.65, jitter: 0.2 },
+  { x: 12.55, z: -18.1, jitter: 0.2 },
+];
+
+const BACK_STREET_CLIPS: readonly PodiumCrowdSlot["clip"][] = [
+  "cheer_b",
+  "cheer_b",
+  "cheer_a",
+  "cheer_b",
+  "cheer_a",
+  "cheer_b",
+  "cheer_b",
+  "cheer_a",
+  "hail",
+  "cheer_b",
+];
+
+function buildBackStreetSpots(): readonly PodiumCrowdSlot[] {
+  const placed: PodiumCrowdSlot[] = [];
+  BACK_STREET_TEMPLATE.forEach((point, i) => {
+    const idx = 300 + i;
+    const jx = (crowdUnit(idx * 11 + 1) - 0.5) * 2 * point.jitter;
+    const jz = (crowdUnit(idx * 11 + 2) - 0.5) * 2 * point.jitter;
+    const x = point.x + jx;
+    const z = point.z + jz;
+    if (!clearOfPodiumDriftPaths(x, z, 2.8)) return;
+    if (Math.hypot(x + 6.55, z + 0.35) < 1.5 || Math.hypot(x - 6.55, z + 0.35) < 1.5) return;
+    if (placed.some((other) => Math.hypot(other.x - x, other.z - z) < 0.9)) return;
+    placed.push({
+      x,
+      z,
+      yaw: podiumFacingYaw(x, z, 0, -0.5) + (crowdUnit(idx * 19 + 5) - 0.5) * 0.44,
+      variant: Math.floor(crowdUnit(idx * 17 + 3) * 65536),
+      look: Math.floor(crowdUnit(idx * 29 + 7) * 1024),
+      clip: BACK_STREET_CLIPS[i % BACK_STREET_CLIPS.length]!,
+      phase: crowdUnit(idx * 43 + 11),
+      rate: 0.88 + crowdUnit(idx * 53 + 13) * 0.24,
+    });
+  });
+  return placed;
+}
+
+const BACK_STREET_SPOTS = buildBackStreetSpots();
+
+/** Total combined Westminster audience (VIP players + wing crowd + scattered back-street crowd). */
+export const PODIUM_AUDIENCE_TOTAL =
+  PODIUM_SPECTATOR_SLOTS.length + STREET_CROWD_TEMPLATE.length * 2 + BACK_STREET_SPOTS.length;
+
+/** Deterministic clapping/cheering street crowd flanking the podium and scattered behind the cars. */
 export function podiumCrowdSlots(occupiedSpectators = 0): PodiumCrowdSlot[] {
   const taken = Math.max(
     0,
@@ -230,6 +336,10 @@ export function podiumCrowdSlots(occupiedSpectators = 0): PodiumCrowdSlot[] {
         rate: 0.88 + crowdUnit(idx * 53 + 13) * 0.24,
       });
     }
+  }
+
+  for (const spot of BACK_STREET_SPOTS) {
+    slots.push(spot);
   }
 
   return slots;

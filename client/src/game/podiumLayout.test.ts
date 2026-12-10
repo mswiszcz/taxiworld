@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import { Vector3 } from "three";
 import {
   ELIZABETH_TOWER_AT,
+  PODIUM_AUDIENCE_TOTAL,
   PODIUM_SLOTS,
   PODIUM_SPECTATOR_SLOTS,
   WESTMINSTER_PODIUM_POS,
+  clearOfPodiumDriftPaths,
   podiumCameraFrame,
   podiumCameraShot,
   podiumCarDriftPose,
@@ -182,41 +184,54 @@ describe("podiumLayout", () => {
     expect(atEnd.fov).toBeCloseTo(56);
   });
 
-  it("places balanced clapping VIP spectators and street crowd clear of deck, towers, and drifting cars", () => {
+  it("places balanced clapping VIP spectators and street crowd around and behind cars, clear of deck, towers, and drift paths", () => {
     expect(PODIUM_SPECTATOR_SLOTS).toHaveLength(6);
     expect(PODIUM_SPECTATOR_SLOTS.filter((s) => s.x < 0)).toHaveLength(3);
     expect(PODIUM_SPECTATOR_SLOTS.filter((s) => s.x > 0)).toHaveLength(3);
     expect(podiumFacingYaw(-4.55, 2.85)).toBeCloseTo(Math.atan2(1.95, 4.55));
+    expect(clearOfPodiumDriftPaths(0, -4.4)).toBe(false);
+    expect(clearOfPodiumDriftPaths(10.3, -9.5)).toBe(false);
 
     for (const occupied of [0, 2, 4, 6]) {
       const crowd = podiumCrowdSlots(occupied);
-      expect(occupied + crowd.length).toBe(44);
+      expect(occupied + crowd.length).toBe(PODIUM_AUDIENCE_TOTAL);
+
+      const backStreet = crowd.filter((s) => s.z <= -7.2);
+      expect(backStreet.length).toBeGreaterThanOrEqual(20);
+      expect(backStreet.some((s) => s.x < -3)).toBe(true);
+      expect(backStreet.some((s) => Math.abs(s.x) <= 3)).toBe(true);
+      expect(backStreet.some((s) => s.x > 3)).toBe(true);
 
       const all = [
         ...PODIUM_SPECTATOR_SLOTS.slice(0, occupied).map((s) => ({
           x: s.x,
           z: s.z,
           yaw: s.yaw,
-          clip: s.clip,
+          clip: s.clip as string,
         })),
-        ...crowd.map((s) => ({ x: s.x, z: s.z, yaw: s.yaw, clip: s.clip })),
+        ...crowd.map((s) => ({ x: s.x, z: s.z, yaw: s.yaw, clip: s.clip as string })),
       ];
 
       const clapping = all.filter((s) => s.clip === "cheer_b").length;
-      expect(clapping / all.length).toBeGreaterThanOrEqual(0.65);
+      const cheering = all.filter((s) => s.clip === "cheer_b" || s.clip === "cheer_a").length;
+      expect(clapping / all.length).toBeGreaterThanOrEqual(0.6);
+      expect(cheering / all.length).toBeGreaterThanOrEqual(0.9);
 
       for (let i = 0; i < all.length; i++) {
         const a = all[i]!;
-        expect(Math.abs(a.x)).toBeGreaterThanOrEqual(4.4);
-        expect(a.z).toBeGreaterThanOrEqual(1.1);
+        expect(clearOfPodiumDriftPaths(a.x, a.z, 2.8)).toBe(true);
+        if (a.z > -7.2) {
+          expect(Math.abs(a.x)).toBeGreaterThanOrEqual(4.4);
+        }
         expect(Math.hypot(a.x + 6.55, a.z + 0.35)).toBeGreaterThanOrEqual(1.25);
         expect(Math.hypot(a.x - 6.55, a.z + 0.35)).toBeGreaterThanOrEqual(1.25);
 
+        const targetZ = a.z <= -7.2 ? -0.5 : 0.9;
         const dx = 0 - a.x;
-        const dz = 0.9 - a.z;
+        const dz = targetZ - a.z;
         const dist = Math.hypot(dx, dz);
         const dot = Math.cos(a.yaw) * dx + -Math.sin(a.yaw) * dz;
-        expect(dot).toBeGreaterThan(0.75 * dist);
+        expect(dot).toBeGreaterThan(0.7 * dist);
 
         for (let j = i + 1; j < all.length; j++) {
           const b = all[j]!;

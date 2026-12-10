@@ -28,6 +28,7 @@ import {
   podiumFlightDuration,
   type PodiumAnchor,
   type PodiumCameraFlightStart,
+  type PodiumCrowdSlot,
   type PodiumSlot,
   type PodiumSpectatorSlot,
 } from "../game/podiumLayout.ts";
@@ -133,7 +134,7 @@ export interface MountedSpectator {
 
 interface CrowdMemberState {
   figure: Figure;
-  clip: "cheer_b" | "cheer_a";
+  clip: PodiumCrowdSlot["clip"];
   phase: number;
   rate: number;
 }

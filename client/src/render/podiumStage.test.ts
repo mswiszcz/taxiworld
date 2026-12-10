@@ -20,7 +20,7 @@ import {
   encodePersona,
   type PodiumEntry,
 } from "@taxiworld/shared";
-import { PODIUM_SLOTS, resolvePodiumAnchor } from "../game/podiumLayout.ts";
+import { PODIUM_AUDIENCE_TOTAL, PODIUM_SLOTS, resolvePodiumAnchor } from "../game/podiumLayout.ts";
 import { PodiumStage } from "./podiumStage.ts";
 
 vi.mock(import("./models/library.ts"), async (original) => ({
@@ -467,8 +467,8 @@ describe("PodiumStage", () => {
     );
 
     expect(podium.spectators).toHaveLength(6);
-    expect(podium.crowdCount).toBe(38);
-    expect(podium.spectators.length + podium.crowdCount).toBe(44);
+    expect(podium.crowdCount).toBe(PODIUM_AUDIENCE_TOTAL - 6);
+    expect(podium.spectators.length + podium.crowdCount).toBe(PODIUM_AUDIENCE_TOTAL);
     for (const spectator of podium.spectators) {
       expect(spectator.root.position.y).toBeGreaterThanOrEqual(-0.5);
       expect(spectator.root.position.y).toBeLessThanOrEqual(0.6);
