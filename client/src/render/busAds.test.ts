@@ -57,6 +57,37 @@ describe("BusAdLayer", () => {
     busAds.dispose();
   });
 
+  it("applies non-uniform squash-and-stretch scale to deckerBusMatrix and ad banners", () => {
+    const root = new Group();
+    const busAds = new BusAdLayer(root, { loader: okLoad });
+    const busMatrix = deckerBusMatrix(10, 20, 0, 0, new Matrix4(), 1.25, 0.7);
+    const xAxis = new Vector3();
+    const yAxis = new Vector3();
+    const zAxis = new Vector3();
+    busMatrix.extractBasis(xAxis, yAxis, zAxis);
+    expect(xAxis.length()).toBeCloseTo(1.25);
+    expect(yAxis.length()).toBeCloseTo(0.7);
+    expect(zAxis.length()).toBeCloseTo(1.25);
+
+    busAds.begin();
+    busAds.push(deckerBusMatrix(10, 20, 0, 0), 0, "decker");
+    busAds.push(busMatrix, 0, "decker");
+    busAds.end();
+
+    const face = root.getObjectByName(`bus_ad:${PARODY_CREATIVES.billboard[0]}`) as InstancedMesh;
+    const unitAd = new Matrix4();
+    const scaledAd = new Matrix4();
+    face.getMatrixAt(0, unitAd);
+    face.getMatrixAt(2, scaledAd);
+    unitAd.extractBasis(xAxis, yAxis, zAxis);
+    const unitWidth = xAxis.length();
+    const unitHeight = yAxis.length();
+    scaledAd.extractBasis(xAxis, yAxis, zAxis);
+    expect(xAxis.length()).toBeCloseTo(unitWidth * 1.25);
+    expect(yAxis.length()).toBeCloseTo(unitHeight * 0.7);
+    busAds.dispose();
+  });
+
   it("ignores failed texture loads gracefully", async () => {
     const root = new Group();
     const busAds = new BusAdLayer(root, { loader: () => Promise.reject(new Error("offline")) });

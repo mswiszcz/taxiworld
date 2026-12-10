@@ -85,6 +85,7 @@ import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
 import { withVertexAo } from "./vertexAo.ts";
 import { InstanceLayer } from "./instanceLayer.ts";
 import { BusAdLayer, deckerBusMatrix } from "./busAds.ts";
+import { JuggernautMorph, type MorphPose } from "./juggernautMorph.ts";
 import { TrafficBrakes } from "./trafficBrake.ts";
 import { DOUBLE_DECKER_SCALE } from "./cabSize.ts";
 import { buildCar, glassMaterial, takeGlass } from "./models/car.ts";
@@ -166,6 +167,7 @@ export interface CabPose {
   vip?: boolean;
   immune?: boolean;
   frame?: Matrix4;
+  morph?: MorphPose;
 }
 
 export interface Jumper {
@@ -205,6 +207,7 @@ const SAME_LEVEL = 1.2;
 const PARCEL_HEIGHT = 1.4;
 const PARCEL_RING = 2.6;
 const CAB_FOOTPRINT: Footprint = { length: 4.4, width: 2.1 };
+const BUS_FOOTPRINT: Footprint = { length: 5.6, width: 2.4 };
 const PERSON_FOOTPRINT: Footprint = { length: 0.8 * FIGURE_SCALE, width: 0.8 * FIGURE_SCALE };
 const CROWD_CONTACT_RANGE = 40;
 const HEAD_RISE = FIGURE_HEIGHT - PASSENGER_HEIGHT;
@@ -361,6 +364,7 @@ export class WorldView {
   private readonly wheelMatrix = new Matrix4();
   private readonly cabPlacement: Placed = { x: 0, y: 0, heading: 0 };
   private readonly cabFootprint: Footprint = { length: 0, width: 0 };
+  private readonly shadowFootprint: Footprint = { length: 0, width: 0 };
   private cheerUntil = 0;
   onCheer: ((id: number, x: number, y: number, z: number, distance: number) => void) | undefined;
   private readonly customerRings: InstanceLayer;
@@ -377,6 +381,7 @@ export class WorldView {
   private readonly kerbGroups = new Map<number, Vec2[]>();
   private readonly bodies = new Map<number, BodyDynamics>();
   private readonly tilts = new Map<number, TiltFollower>();
+  private readonly morphs = new Map<number, JuggernautMorph>();
   private sampleAbove = 0;
   private readonly groundBelow: HeightAt = (x, y) => this.ground.height(x, y, this.sampleAbove);
   private readonly pendingCars = new Set<CarId>();
@@ -407,6 +412,7 @@ export class WorldView {
       nearDistance: NEAR_DISTANCE,
       castShadow: true,
     },
+    private readonly reducedMotion = false,
   ) {
     this.crowdLimit = crowdQuality.limit;
     this.crowdNearDistance = crowdQuality.nearDistance;
@@ -591,10 +597,15 @@ export class WorldView {
     return effects.includes("spin") ? time * SPIN_RATE : 0;
   }
 
+  juggernautTagLift(net: number): number {
+    return this.morphs.get(net)?.tagLift ?? 0;
+  }
+
   dispose(): void {
     for (const layer of this.layers) layer.dispose();
     this.pendingCars.clear();
     this.standInCars.clear();
+    this.morphs.clear();
     this.disposed = true;
     for (const batch of this.cabBatches.values()) disposeBatch(batch);
     this.cabBatches.clear();
@@ -636,24 +647,24 @@ export class WorldView {
   private drawCab(cab: CabPose, frame: WorldViewFrame, own: boolean): void {
     const yaw = cab.heading + this.spinAngle(cab.effects, frame.time);
     const juggernaut = cab.effects.includes("juggernaut");
+    const morph = cab.morph ?? this.morphFor(cab.net, juggernaut, frame.dt);
+    const baseFootprint = morph.busVisible ? BUS_FOOTPRINT : CAB_FOOTPRINT;
+    this.shadowFootprint.length = baseFootprint.length * morph.scaleXZ;
+    this.shadowFootprint.width = baseFootprint.width * morph.scaleXZ;
     this.shadows.push(
       cab.x,
       cab.y,
       cab.z - this.ground.drop(cab.x, cab.y, cab.z),
       yaw,
-      CAB_FOOTPRINT,
+      this.shadowFootprint,
     );
     if (own) {
-      if (cab.frame) this.halos.push(cab.frame, this.lampsOf(cab.car), cab.braking);
-    } else {
+      if (morph.cabVisible && cab.frame) {
+        this.halos.push(cab.frame, this.lampsOf(cab.car), cab.braking);
+      }
+    } else if (morph.cabVisible) {
       const batch = this.remoteBatch(cab);
-      const body = this.leaning(
-        cab,
-        yaw,
-        juggernaut ? DOUBLE_DECKER_SCALE : 1,
-        frame.dt,
-        frame.time,
-      );
+      const body = this.leaning(cab, yaw, morph.scaleXZ, morph.scaleY, frame.dt, frame.time);
       for (const layer of batch.layers) layer.pushMatrix(body);
       this.glassLayer(cab.car, cab.look.windowTint)?.pushMatrix(body);
       const seats = this.cabSeats.get(cab.car) ?? [];
@@ -664,12 +675,28 @@ export class WorldView {
       this.drawDriver(cab, body, frame);
       this.halos.push(body, this.lampsOf(cab.car), cab.braking);
     }
-    if (juggernaut) {
-      this.buses.push(cab.x, cab.z, -cab.y, yaw);
-      this.busAds.push(
-        deckerBusMatrix(cab.x, cab.y, cab.z, yaw, this.busAdMatrix),
-        cab.net,
-        "decker",
+    if (morph.busVisible) {
+      const busMatrix = deckerBusMatrix(
+        cab.x,
+        cab.y,
+        cab.z,
+        yaw,
+        this.busAdMatrix,
+        morph.scaleXZ,
+        morph.scaleY,
+      );
+      this.buses.pushMatrix(busMatrix);
+      this.busAds.push(busMatrix, cab.net, "decker");
+    }
+    if (!own && morph.swapped) {
+      this.particles.burst(
+        cab.x,
+        cab.z + 1.4,
+        -cab.y,
+        18,
+        ["#ffffff", "#ffc21a", "#ef4444"],
+        6,
+        0.7,
       );
     }
     if (cab.immune) {
@@ -715,7 +742,18 @@ export class WorldView {
       const pulse = 1 + Math.sin(frame.time * 5 + cab.net) * 0.12;
       this.glows.push(cab.x, cab.z + 0.08, -cab.y, 0, pulse);
     }
-    if (!own && cab.vip) this.drawEmblem("vip", frame, cab.x, cab.y, cab.z + 3.4, 1.2);
+    if (!own && cab.vip) {
+      this.drawEmblem("vip", frame, cab.x, cab.y, cab.z + 3.4 + morph.tagLift, 1.2);
+    }
+  }
+
+  private morphFor(net: number, juggernaut: boolean, dt: number): MorphPose {
+    let morph = this.morphs.get(net);
+    if (!morph) {
+      morph = new JuggernautMorph(this.reducedMotion, juggernaut);
+      this.morphs.set(net, morph);
+    }
+    return morph.update(juggernaut, dt);
   }
 
   private drawDriver(cab: CabPose, body: Matrix4, frame: WorldViewFrame): void {
@@ -728,7 +766,14 @@ export class WorldView {
     this.drivers.add(parsedPersona(cab.persona), this.driverMatrix.multiplyMatrices(body, seat));
   }
 
-  private leaning(cab: CabPose, yaw: number, scale: number, dt: number, time: number): Matrix4 {
+  private leaning(
+    cab: CabPose,
+    yaw: number,
+    scaleXZ: number,
+    scaleY: number,
+    dt: number,
+    time: number,
+  ): Matrix4 {
     let body = this.bodies.get(cab.net);
     let tilt = this.tilts.get(cab.net);
     if (!body || !tilt) {
@@ -762,7 +807,7 @@ export class WorldView {
       this.cabAxles.get(cab.car) ?? DEFAULT_AXLES,
       tilt.ground,
     );
-    const pivot = BODY_PIVOT * scale;
+    const pivot = BODY_PIVOT * scaleY;
     const { cabMatrix: matrix, step } = this;
     matrix.makeTranslation(cab.x, cab.z + hoverLift, -cab.y);
     matrix.multiply(step.makeRotationY(yaw));
@@ -772,22 +817,25 @@ export class WorldView {
     matrix.multiply(step.makeRotationZ(pose.pitch));
     matrix.multiply(
       step.makeScale(
-        scale * (1 + pose.squash * 0.5),
-        scale * (1 - pose.squash),
-        scale * (1 + pose.squash * 0.5),
+        scaleXZ * (1 + pose.squash * 0.5),
+        scaleY * (1 - pose.squash),
+        scaleXZ * (1 + pose.squash * 0.5),
       ),
     );
     return matrix.multiply(step.makeTranslation(0, -BODY_PIVOT, 0));
   }
 
   private pruneBodies(remotes: readonly CabPose[]): void {
-    if (this.bodies.size <= remotes.length) return;
+    if (this.bodies.size <= remotes.length && this.morphs.size <= remotes.length) return;
     const live = new Set(remotes.map((cab) => cab.net));
     for (const net of this.bodies.keys()) {
       if (live.has(net)) continue;
       this.bodies.delete(net);
       this.tilts.delete(net);
       this.driverLevels.forget(net);
+    }
+    for (const net of this.morphs.keys()) {
+      if (!live.has(net)) this.morphs.delete(net);
     }
   }
 

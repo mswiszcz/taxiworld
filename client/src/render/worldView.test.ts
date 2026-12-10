@@ -1248,4 +1248,26 @@ describe("WorldView remote car models", () => {
     expect(rebuilt[0]!.geometry).not.toBe(standInGeometry);
     for (const mesh of standIn) expect(mesh.parent).toBeNull();
   });
+
+  it("hides the remote cab mesh while morphed into the Juggernaut bus and restores it afterward", () => {
+    const world = view();
+    const normalRemote = { ...cab, net: 2 };
+    const juggernautRemote: CabPose = { ...normalRemote, effects: ["juggernaut"] };
+
+    world.update(frame({ remotes: [normalRemote] }));
+    expect(world.drawnCabs).toBe(1);
+
+    // Step past the squash-out phase so the morph swaps into the bus
+    for (let i = 1; i <= 15; i++) {
+      world.update(frame({ time: i * (1 / 30), dt: 1 / 30, remotes: [juggernautRemote] }));
+    }
+    expect(world.drawnCabs).toBe(0);
+    expect(world.juggernautTagLift(juggernautRemote.net)).toBeGreaterThan(0.5);
+
+    // Wear off juggernaut and step back into cab form
+    for (let i = 16; i <= 35; i++) {
+      world.update(frame({ time: i * (1 / 30), dt: 1 / 30, remotes: [normalRemote] }));
+    }
+    expect(world.drawnCabs).toBe(1);
+  });
 });

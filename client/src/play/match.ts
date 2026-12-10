@@ -129,6 +129,7 @@ import { BoostTint } from "../ui/boostTint.ts";
 import { passengerIntroView, pendingPassengerIntros } from "../ui/passengerIntro.ts";
 import { BumpWatch, TrafficHits, type Bump, type HitKind } from "../render/vfx/comicWords.ts";
 import type { TrafficPose } from "../render/trafficPoses.ts";
+import { JuggernautMorph } from "../render/juggernautMorph.ts";
 import type { CabPose } from "../render/worldView.ts";
 import { personaBadge } from "../render/persona/badge.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
@@ -300,6 +301,7 @@ export class Match {
   private partyClockLow = false;
   private lastRemoteBump = -Infinity;
   private lastHoverWakeAt = -Infinity;
+  private ownMorph: JuggernautMorph | undefined;
   private lastLowSecond: number | undefined;
   private lastFareChimed = false;
 
@@ -503,6 +505,7 @@ export class Match {
       persona: parsedPersona(this.roster.get(this.selfNet)?.persona ?? this.loadout.persona),
       kit: this.kit,
     }));
+    this.ownMorph = new JuggernautMorph(scene.reducedMotion);
     loading.progress(WARM_PROGRESS, "Warming up the engine…");
     const warmStart = performance.now();
     let warmTimings = { compileMs: 0, firstRenderMs: 0 };
@@ -691,6 +694,7 @@ export class Match {
     this.shiftCoins = 0;
     this.rushAnnounced = false;
     this.lastStreakTier = "plain";
+    this.ownMorph?.reset(false);
     if (message.chargedStart) {
       this.hud?.shout({
         main: "CHARGED START!",
@@ -737,6 +741,7 @@ export class Match {
         this.predictor.reconcile(server, snapshot.self.lastInputSeq, snapshot.self.effects);
       } else {
         this.predictor = new CarPredictor(this.spec, this.world, server, snapshot.self.effects);
+        this.ownMorph?.reset(snapshot.self.effects.some((effect) => effect.kind === "juggernaut"));
         this.scene?.camera.reset();
         this.onDrivable?.();
         this.onDrivable = undefined;
@@ -1369,6 +1374,7 @@ export class Match {
     this.shiftCoins = 0;
     this.rushAnnounced = false;
     this.lastStreakTier = "plain";
+    this.ownMorph?.reset(false);
     const sendStart = () => {
       if (!this.disposed && !this.snapshot?.self.onShift) this.link?.send({ t: "startShift" });
     };
@@ -1607,10 +1613,16 @@ export class Match {
       : 0;
 
     const ownRig = ownCab.rig;
-    ownRig.root.visible = Boolean(this.predictor);
+    const juggernaut = ownEffects.includes("juggernaut");
+    const morph = this.ownMorph?.update(juggernaut, dt);
+    const bodyScale = morph
+      ? (morph.busVisible ? DOUBLE_DECKER_SCALE : 1) * morph.scaleXZ
+      : juggernaut
+        ? DOUBLE_DECKER_SCALE
+        : 1;
+    ownRig.root.visible = Boolean(this.predictor) && (morph?.cabVisible ?? true);
     const state = this.predictor?.state;
     const braking = this.lastInput.handbrake || (this.lastInput.throttle < 0 && forward > 0.5);
-    const bodyScale = ownEffects.includes("juggernaut") ? DOUBLE_DECKER_SCALE : 1;
     const hovering = !(state?.airborne ?? false) && ownEffects.includes("hover");
     const renderPose = hovering
       ? { ...pose, z: pose.z + ITEMS.hover.hoverLift + Math.sin(this.time * 8) * 0.08 }
@@ -1635,8 +1647,14 @@ export class Match {
         drifting: state?.drifting ?? false,
       },
       worldView.spinAngle(ownEffects, this.time),
-      bodyScale,
+      morph?.cabVisible ? morph.scaleXZ : 1,
+      morph?.cabVisible ? morph.scaleY : 1,
     );
+    if (morph?.swapped) {
+      this.burstAtCab(this.selfNet, POP, 24);
+      this.scene?.camera.kick(0.22, 0.35);
+      this.audio.sound.blip(morph.form === "bus" ? 0.55 : 1.35);
+    }
     const own: CabPose | undefined = this.predictor
       ? {
           ...pose,
@@ -1651,6 +1669,7 @@ export class Match {
           braking,
           immune: snapshot?.cars.find((car) => car.net === this.selfNet)?.immune ?? false,
           frame: ownRig.body.matrixWorld,
+          morph,
         }
       : undefined;
     const jumping = boarding.animate(this.time);
@@ -1745,7 +1764,7 @@ export class Match {
     this.arrow.update(
       pose.x,
       pose.y,
-      pose.z,
+      pose.z + (morph?.arrowLift ?? 0),
       aim && bearingTo(position, aim),
       this.time,
       dt,
@@ -1938,7 +1957,8 @@ export class Match {
     const states = this.tagStateScratch;
     states.length = 0;
     for (const cab of remotes.values()) {
-      toScene(cab.x, cab.y, cab.z + cabLabels(cabSize(cab.car)).tag, this.projected);
+      const tagLift = this.scene?.worldView.juggernautTagLift(cab.net) ?? 0;
+      toScene(cab.x, cab.y, cab.z + cabLabels(cabSize(cab.car)).tag + tagLift, this.projected);
       const distance = this.projected.distanceTo(camera.position);
       const opacity = tagOpacity(distance);
       if (opacity <= 0) continue;

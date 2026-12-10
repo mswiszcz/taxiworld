@@ -55,11 +55,11 @@ export class OwnCab {
     this.current = this.build(visible);
   }
 
-  place(pose: Pose, dt: number, motion: CabMotion, spin = 0, scale = 1): void {
+  place(pose: Pose, dt: number, motion: CabMotion, spin = 0, scaleXZ = 1, scaleY = scaleXZ): void {
     const rig = this.current;
     toScene(pose.x, pose.y, pose.z, rig.root.position);
     rig.root.rotation.y = pose.heading + spin;
-    rig.root.scale.setScalar(scale);
+    rig.root.scale.set(scaleXZ, scaleY, scaleXZ);
     this.groundAbove = pose.z;
     rig.update(dt, {
       ...motion,

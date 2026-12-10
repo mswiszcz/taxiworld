@@ -30,7 +30,9 @@ interface BusSpec {
 }
 
 const UP = new Vector3(0, 1, 0);
-const UNIT = new Vector3(1, 1, 1);
+const BUS_POS = new Vector3();
+const BUS_ROT = new Quaternion();
+const BUS_SCALE = new Vector3();
 const FRAME_COLOR = 0x222630;
 const PLACEHOLDER_COLOR = 0xf2e8cf;
 const WHITE = 0xffffff;
@@ -194,6 +196,12 @@ export function deckerBusMatrix(
   z: number,
   yaw: number,
   target = new Matrix4(),
+  scaleXZ = 1,
+  scaleY = 1,
 ): Matrix4 {
-  return target.compose(new Vector3(x, z, -y), new Quaternion().setFromAxisAngle(UP, yaw), UNIT);
+  return target.compose(
+    BUS_POS.set(x, z, -y),
+    BUS_ROT.setFromAxisAngle(UP, yaw),
+    BUS_SCALE.set(scaleXZ, scaleY, scaleXZ),
+  );
 }
