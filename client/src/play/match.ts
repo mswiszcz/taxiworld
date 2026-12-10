@@ -1971,7 +1971,16 @@ export class Match {
     const fogActive =
       chaosOrb?.kind === "londonFog" &&
       (chaosOrb.phase === "windup" || chaosOrb.phase === "running");
-    const gpsActive = gps && !fogActive;
+    const targetFog = fogActive ? 1 : 0;
+    const fogRate = targetFog > this.londonFogIntensity ? dt / 3 : dt / 1.5;
+    if (this.londonFogIntensity < targetFog) {
+      this.londonFogIntensity = Math.min(targetFog, this.londonFogIntensity + fogRate);
+    } else if (this.londonFogIntensity > targetFog) {
+      this.londonFogIntensity = Math.max(targetFog, this.londonFogIntensity - fogRate);
+    }
+    const gpsOpacity = Math.max(0, 1 - this.londonFogIntensity * 1.25);
+    const gpsActive = gps && gpsOpacity > 0.01;
+    const fogBlinding = fogActive || this.londonFogIntensity > 0.01;
     const guidance =
       self &&
       this.navigator.update(this.time, position, self, city.landmarks, this.dropoffs, gpsActive);
@@ -1979,11 +1988,15 @@ export class Match {
     const metres = self?.fare && guidance ? metresLeft(guidance, position) : undefined;
     const mode = this.hudMode(self);
     const aim =
-      guidance && (gps || fogActive) && this.predictor && mode.guides
+      guidance && (gps || fogBlinding) && this.predictor && mode.guides
         ? guidance.target.position
         : undefined;
     const drawnPose = ownCab.drawnPose(pose);
-    this.showRoute(guidance?.route && gpsActive && aim ? guidance.along : undefined, drawnPose.z);
+    this.showRoute(
+      guidance?.route && gpsActive && aim ? guidance.along : undefined,
+      drawnPose.z,
+      gpsOpacity,
+    );
     const fx = feel.update(
       pose,
       {
@@ -2028,7 +2041,7 @@ export class Match {
       dt,
       stage.camera.position,
       camera.seated ? pose.heading : undefined,
-      fogActive,
+      fogBlinding,
     );
     if (destination) {
       const [x, y] = destination.position;
@@ -2074,13 +2087,6 @@ export class Match {
     }
     this.chaosBeacon?.animate(this.time, stage.camera.position);
 
-    const targetFog = fogActive ? 1 : 0;
-    const fogRate = targetFog > this.londonFogIntensity ? dt / 3 : dt / 1.5;
-    if (this.londonFogIntensity < targetFog) {
-      this.londonFogIntensity = Math.min(targetFog, this.londonFogIntensity + fogRate);
-    } else if (this.londonFogIntensity > targetFog) {
-      this.londonFogIntensity = Math.max(targetFog, this.londonFogIntensity - fogRate);
-    }
     stage.setLondonFog(
       this.londonFogIntensity,
       Boolean(chaosOrb?.kind === "londonFog" && chaosOrb.claimerNet === this.selfNet),
@@ -2414,7 +2420,7 @@ export class Match {
     );
   }
 
-  private showRoute(along: number | undefined, z: number): void {
+  private showRoute(along: number | undefined, z: number, opacity = 1): void {
     const ribbon = this.routeRibbon;
     if (!ribbon) return;
     if (along === undefined) {
@@ -2425,7 +2431,7 @@ export class Match {
       this.routeRevision = this.navigator.revision;
       ribbon.setRoute(this.navigator.route?.points, z);
     }
-    ribbon.update(this.time, along);
+    ribbon.update(this.time, along, opacity);
   }
 
   private ownPose(city: CityData, world: CollisionWorld): Pose {

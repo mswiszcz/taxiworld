@@ -85,6 +85,7 @@ const fragmentShader = /* glsl */ `
   uniform float time;
   uniform float cab;
   uniform float motion;
+  uniform float opacity;
   varying vec2 vRoute;
   void main() {
     float across = abs(vRoute.y);
@@ -102,7 +103,7 @@ const fragmentShader = /* glsl */ `
     float glow = (1.0 - across * across) * ${GLOW_ALPHA.toFixed(2)};
     vec3 core = mix(color, vec3(1.0), ${CORE_WHITE.toFixed(2)}) * ${CORE_GAIN.toFixed(2)};
     vec3 rgb = mix(mix(color, outline, outer), core, inner);
-    float alpha = max(outer * 0.97, glow) * fade;
+    float alpha = max(outer * 0.97, glow) * fade * opacity;
     if (alpha < 0.01) discard;
     gl_FragColor = vec4(rgb, alpha);
     #include <tonemapping_fragment>
@@ -113,6 +114,7 @@ const fragmentShader = /* glsl */ `
 export class RouteRibbon {
   readonly mesh: Mesh<BufferGeometry, ShaderMaterial>;
   private readonly step: number;
+  private hasGeometry = false;
 
   constructor(
     quality: QualityProfile["name"],
@@ -127,6 +129,7 @@ export class RouteRibbon {
         time: { value: 0 },
         cab: { value: 0 },
         motion: { value: reducedMotion ? 0 : 1 },
+        opacity: { value: 1 },
       },
       vertexShader,
       fragmentShader,
@@ -144,13 +147,18 @@ export class RouteRibbon {
     this.mesh.geometry.dispose();
     const geometry = points && routeRibbonGeometry(points, this.groundAt, startZ, this.step);
     this.mesh.geometry = geometry ?? new BufferGeometry();
-    this.mesh.visible = geometry !== undefined;
+    this.hasGeometry = geometry !== undefined;
+    this.mesh.visible =
+      this.hasGeometry && (this.mesh.material.uniforms.opacity!.value as number) > 0.01;
   }
 
-  update(time: number, along: number): void {
+  update(time: number, along: number, opacity = 1): void {
+    const clamped = Math.min(1, Math.max(0, opacity));
     const { uniforms } = this.mesh.material;
     uniforms.time!.value = time;
     uniforms.cab!.value = along;
+    uniforms.opacity!.value = clamped;
+    this.mesh.visible = this.hasGeometry && clamped > 0.01;
   }
 
   hide(): void {

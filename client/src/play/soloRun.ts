@@ -1127,7 +1127,16 @@ export class SoloRun {
     const fogActive =
       chaosOrb?.kind === "londonFog" &&
       (chaosOrb.phase === "windup" || chaosOrb.phase === "running");
-    const gpsActive = this.personalGps && !fogActive;
+    const targetFog = fogActive ? 1 : 0;
+    const fogRate = targetFog > this.londonFogIntensity ? dt / 3 : dt / 1.5;
+    if (this.londonFogIntensity < targetFog) {
+      this.londonFogIntensity = Math.min(targetFog, this.londonFogIntensity + fogRate);
+    } else if (this.londonFogIntensity > targetFog) {
+      this.londonFogIntensity = Math.max(targetFog, this.londonFogIntensity - fogRate);
+    }
+    const gpsOpacity = Math.max(0, 1 - this.londonFogIntensity * 1.25);
+    const gpsActive = this.personalGps && gpsOpacity > 0.01;
+    const fogBlinding = fogActive || this.londonFogIntensity > 0.01;
     const guidance = this.navigator.update(
       this.time,
       position,
@@ -1139,7 +1148,7 @@ export class SoloRun {
     const destination = guidance?.target;
     const metres = self.fare && guidance ? metresLeft(guidance, position) : undefined;
     const aim =
-      guidance && (this.personalGps || fogActive)
+      guidance && (this.personalGps || fogBlinding)
         ? guidance.target.position
         : this.mode === "rookie" && !session.goldenFareDone && hailing
           ? ([hailing.x, hailing.y] as Vec2)
@@ -1149,6 +1158,7 @@ export class SoloRun {
       ready.routeRibbon,
       guidance?.route && gpsActive ? guidance.along : undefined,
       drawnPose.z,
+      gpsOpacity,
     );
 
     const fx = feel.update(
@@ -1196,7 +1206,7 @@ export class SoloRun {
       dt,
       stage.camera.position,
       camera.seated ? pose.heading : undefined,
-      fogActive,
+      fogBlinding,
     );
 
     if (destination) {
@@ -1231,13 +1241,6 @@ export class SoloRun {
     }
     chaosBeacon.animate(this.time, stage.camera.position);
 
-    const targetFog = fogActive ? 1 : 0;
-    const fogRate = targetFog > this.londonFogIntensity ? dt / 3 : dt / 1.5;
-    if (this.londonFogIntensity < targetFog) {
-      this.londonFogIntensity = Math.min(targetFog, this.londonFogIntensity + fogRate);
-    } else if (this.londonFogIntensity > targetFog) {
-      this.londonFogIntensity = Math.max(targetFog, this.londonFogIntensity - fogRate);
-    }
     stage.setLondonFog(
       this.londonFogIntensity,
       Boolean(chaosOrb?.kind === "londonFog" && chaosOrb.claimerNet === SELF),
@@ -1448,7 +1451,7 @@ export class SoloRun {
     }
   }
 
-  private showRoute(ribbon: RouteRibbon, along: number | undefined, z: number): void {
+  private showRoute(ribbon: RouteRibbon, along: number | undefined, z: number, opacity = 1): void {
     if (along === undefined) {
       this.routeRevision = -1;
       return ribbon.hide();
@@ -1457,6 +1460,6 @@ export class SoloRun {
       this.routeRevision = this.navigator.revision;
       ribbon.setRoute(this.navigator.route?.points, z);
     }
-    ribbon.update(this.time, along);
+    ribbon.update(this.time, along, opacity);
   }
 }

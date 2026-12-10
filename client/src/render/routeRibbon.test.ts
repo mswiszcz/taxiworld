@@ -10,6 +10,32 @@ describe("RouteRibbon", () => {
     expect(`#${colour.getHexString()}`).toBe("#ffc21a");
     ribbon.dispose();
   });
+
+  it("fades out cleanly at zero opacity and fades back in", () => {
+    const ribbon = new RouteRibbon("desktop", flat, false);
+    ribbon.setRoute(
+      [
+        [0, 0],
+        [20, 0],
+      ],
+      0,
+    );
+    expect(ribbon.mesh.visible).toBe(true);
+    expect(ribbon.mesh.material.uniforms.opacity!.value).toBe(1);
+
+    ribbon.update(1, 5, 0.4);
+    expect(ribbon.mesh.material.uniforms.opacity!.value).toBeCloseTo(0.4);
+    expect(ribbon.mesh.visible).toBe(true);
+
+    ribbon.update(1, 5, 0);
+    expect(ribbon.mesh.material.uniforms.opacity!.value).toBe(0);
+    expect(ribbon.mesh.visible).toBe(false);
+
+    ribbon.update(1, 5, 0.6);
+    expect(ribbon.mesh.material.uniforms.opacity!.value).toBeCloseTo(0.6);
+    expect(ribbon.mesh.visible).toBe(true);
+    ribbon.dispose();
+  });
 });
 
 describe("routeRibbonGeometry", () => {
