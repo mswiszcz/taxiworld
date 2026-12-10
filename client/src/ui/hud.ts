@@ -93,7 +93,7 @@ export interface HudFrame {
   item: ItemId | null;
   board: readonly BoardRow[];
   boardShown: boolean;
-  frozen: boolean;
+  frozen?: boolean;
   boost: boolean;
   speedLines: number;
   tier?: CabTier | undefined;

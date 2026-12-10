@@ -35,7 +35,8 @@ export function isBoostAttacking(cab: Cab, now: number): boolean {
     hasEffect(cab.effects, "kaiju") ||
     hasEffect(cab.effects, "sirenPlow") ||
     hasEffect(cab.effects, "overdrive") ||
-    hasEffect(cab.effects, "pinball")
+    hasEffect(cab.effects, "pinball") ||
+    hasEffect(cab.effects, "tubeExpress")
   );
 }
 
@@ -49,7 +50,12 @@ export function isDropoffShielded(cab: Cab, now: number): boolean {
 }
 
 export function isImmune(cab: Cab, now: number): boolean {
-  if (hasEffect(cab.effects, "juggernaut") || hasEffect(cab.effects, "kaiju")) return true;
+  if (
+    hasEffect(cab.effects, "juggernaut") ||
+    hasEffect(cab.effects, "kaiju") ||
+    hasEffect(cab.effects, "tubeExpress")
+  )
+    return true;
   if (now - cab.lastPoachedAt < POACH.victimCooldownSeconds) return true;
   if (!cab.fare) return false;
   if (isDropoffShielded(cab, now)) return true;

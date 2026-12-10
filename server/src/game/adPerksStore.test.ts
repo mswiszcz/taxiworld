@@ -42,9 +42,9 @@ describe("AdPerksStore", () => {
     const store = new AdPerksStore(new RedisMock());
     expect(await store.peekStartItem("u1")).toBeNull();
     await store.grantStartItem("u1", "juggernaut");
-    await store.grantStartItem("u1", "freezeClock");
-    expect(await store.peekStartItem("u1")).toBe("freezeClock");
-    expect(await store.consumeStartItem("u1")).toBe("freezeClock");
+    await store.grantStartItem("u1", "tubeExpress");
+    expect(await store.peekStartItem("u1")).toBe("tubeExpress");
+    expect(await store.consumeStartItem("u1")).toBe("tubeExpress");
     expect(await store.peekStartItem("u1")).toBeNull();
     expect(await store.consumeStartItem("u1")).toBeNull();
   });

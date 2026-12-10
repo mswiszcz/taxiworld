@@ -678,28 +678,40 @@ describe("CarPredictor wave 1 superpowers", () => {
     expect(predictor.state.x).toBeGreaterThan(12);
   });
 
-  it("skips resolveShore when hover is active", () => {
-    const riverWorld = new CollisionWorld({
+  it("phases through traffic under hyperGrip and plows traffic under tubeExpress", () => {
+    const trafficCar = {
+      id: 1,
+      x: 12,
+      y: 0,
+      z: 0,
+      heading: 0,
+      lift: 0,
+      knocked: false,
+      deck: false,
+      vx: 0,
+      vy: 0,
+      turn: 0,
+      slowing: 0,
+    };
+    const cityWorld = new CollisionWorld({
       bounds: { minX: -500, minY: -500, maxX: 500, maxY: 500 },
       buildings: [],
-      areas: [
-        {
-          kind: "water",
-          polygon: [
-            [10, -100],
-            [110, -100],
-            [110, 100],
-            [10, 100],
-          ],
-        },
-      ],
+      areas: [],
       roads: [],
     });
-    const start = { ...snapshotOf(createCarState([8, 0])), vx: 20 };
-    const predictor = new CarPredictor(spec, riverWorld, start, [{ kind: "hover", remaining: 5 }]);
-    for (let i = 1; i <= 20; i++) {
-      predictor.applyInput(i, input({ throttle: 1, steer: 0 }));
-    }
-    expect(predictor.state.x).toBeGreaterThan(15);
+    const start = { ...snapshotOf(createCarState([9, 0])), vx: 22 };
+    const gripPredictor = new CarPredictor(spec, cityWorld, start, [
+      { kind: "hyperGrip", remaining: 5 },
+    ]);
+    gripPredictor.setTraffic([trafficCar]);
+    gripPredictor.applyInput(1, input({ throttle: 1, steer: 0 }));
+    expect(gripPredictor.contacts).toEqual([]);
+
+    const expressPredictor = new CarPredictor(spec, cityWorld, start, [
+      { kind: "tubeExpress", remaining: 2 },
+    ]);
+    expressPredictor.setTraffic([trafficCar]);
+    expressPredictor.applyInput(1, input({ throttle: 1, steer: 0 }));
+    expect(expressPredictor.contacts.some((c) => c.knocked)).toBe(true);
   });
 });

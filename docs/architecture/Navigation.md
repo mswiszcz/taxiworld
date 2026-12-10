@@ -54,7 +54,7 @@ The guide arrow row and the `G` key are held while GPS is off. `arrowHold` (`cli
 
 ## Guide arrow (`client/src/render/markers.ts`)
 
-- Shown only when the player turns it on: off by default, toggled with `G` or in Settings (`GuideArrow.shown`), and forced visible during London Fog (`forceShow`) or Rookie Intro. The route ribbon and minimap route do not depend on it.
+- Shown only when the player turns it on: off by default, toggled with `G` or in Settings (`GuideArrow.shown`), and forced visible during Rookie Intro (`forceShow`). The route ribbon and minimap route do not depend on it.
 - Ground-orbiting 3D arrow: renders as the classic beveled, dark-rimmed green (`#3BE37A` / `#1B1B1F`) 3D arrow hovering just above the asphalt (`0.34 m` above drawn ground, pitching smoothly to hug slopes and ramps via `groundAt`, drawn at `GROUND_LAYERS.route + 1`) and orbiting around the cab's footprint at `3.55 m`—with a translucent `GreaterDepth` X-ray silhouette (`GROUND_LAYERS.route + 2`) so straight-ahead targets remain readable through the cab body. During the Double-Decker Juggernaut morph (`busLift`), its orbital radius expands (`+2.4 m`) so it clears the bus bumpers without rising into the sky.
 - Mounted/hood camera (`mountHeading`): switches to a compact tilted orbital plane (`0.42×` scale, tilted `0.42 rad`) `6.5 m` ahead and `0.9 m` below the camera eye so all 360° bearings remain legible.
 - Aim: the drop-off point itself. The arrow shows the straight-line bearing from the cab to it, even when the planned route bends away (round a block, over a bridge, against a one-way system); the ribbon and the minimap show the road route.

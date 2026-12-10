@@ -44,7 +44,7 @@ export class PropBreaks {
       if (at && prop && prop.kind !== "ramp" && prop.kind !== "blockade" && !this.quiet) {
         const culprit = nearestSmasher(smashers, at.x, -at.z, PROP_CULPRIT_RANGE);
         this.smash.shatterSmashable(prop.kind, at, culprit, listener, time);
-        effects.debrisPuff(at.x, at.y + 0.3, at.z, culprit);
+        if (!culprit?.midas) effects.debrisPuff(at.x, at.y + 0.3, at.z, culprit);
         if (culprit?.own) camera.kick(0, SMASH_SHAKE);
         this.wordAtProp(index, at.x, -at.z, at.y, culprit, time);
       }

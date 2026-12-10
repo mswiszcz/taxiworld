@@ -1,15 +1,23 @@
 import { describe, expect, it } from "vitest";
 import {
   DOUBLE_DECKER_MASS_FACTOR,
+  HYPER_ACCEL_FACTOR,
+  HYPER_GRIP_FACTOR,
+  HYPER_MAX_SPEED_FACTOR,
+  HYPER_NITRO_REGEN_FACTOR,
   KAIJU_MASS_FACTOR,
   KAIJU_RADIUS_FACTOR,
+  LOW_GRAV_FACTOR,
   OVERDRIVE_ACCELERATION_FACTOR,
   OVERDRIVE_MAX_SPEED_FACTOR,
   RC_RADIUS_FACTOR,
   RC_TURN_RATE_FACTOR,
   SIREN_PLOW_MASS_FACTOR,
   SIREN_PLOW_SPEED_FACTOR,
+  SOAPY_BRAKING_FACTOR,
+  SOAPY_DRIFT_GRIP_FACTOR,
   SOAPY_GRIP_FACTOR,
+  SOAPY_TURN_RATE_FACTOR,
   addEffect,
   applyEffects,
   tickEffects,
@@ -50,18 +58,12 @@ describe("applyEffects", () => {
     });
   });
 
-  describe("with magnet or freeze clock", () => {
-    it("leaves the spec untouched", () => {
+  describe("with magnet or royalEscort", () => {
+    it("leaves the spec and driving input untouched", () => {
       expect(under({ kind: "magnet", remaining: 1 }).spec.maxSpeed).toBe(spec.maxSpeed);
-      expect(under({ kind: "freezeClock", remaining: 1 }).spec.maxSpeed).toBe(spec.maxSpeed);
-    });
-  });
-
-  describe("with hover", () => {
-    it("enables hover input while leaving spec untouched", () => {
-      const result = under({ kind: "hover", remaining: 1 });
-      expect(result.input.hover).toBe(true);
-      expect(result.spec.maxSpeed).toBe(spec.maxSpeed);
+      const escort = under({ kind: "royalEscort", remaining: 1 });
+      expect(escort.spec.maxSpeed).toBe(spec.maxSpeed);
+      expect(escort.input).toEqual(flooring);
     });
   });
 
@@ -73,11 +75,11 @@ describe("applyEffects", () => {
     });
   });
 
-  describe("with escort", () => {
-    it("leaves spec and input untouched", () => {
-      const result = under({ kind: "escort", remaining: 1 });
+  describe("with tubeExpress", () => {
+    it("marks tubeExpress input while leaving spec untouched", () => {
+      const result = under({ kind: "tubeExpress", remaining: 1 });
+      expect(result.input.tubeExpress).toBe(true);
       expect(result.spec.maxSpeed).toBe(spec.maxSpeed);
-      expect(result.input).toEqual(flooring);
     });
   });
 
@@ -94,10 +96,31 @@ describe("applyEffects", () => {
       expect(rc.turnRate).toBeCloseTo(spec.turnRate * RC_TURN_RATE_FACTOR);
     });
 
-    it("cuts grip and enables soapy glide for soapy", () => {
+    it("cuts grip deeply and enables soapy glide for soapy", () => {
       const { spec: soapy, input } = under({ kind: "soapy", remaining: 1 });
       expect(soapy.grip).toBeCloseTo(spec.grip * SOAPY_GRIP_FACTOR);
+      expect(soapy.driftGrip).toBeCloseTo(spec.driftGrip * SOAPY_DRIFT_GRIP_FACTOR);
+      expect(soapy.turnRate).toBeCloseTo(spec.turnRate * SOAPY_TURN_RATE_FACTOR);
+      expect(soapy.braking).toBeCloseTo(spec.braking * SOAPY_BRAKING_FACTOR);
       expect(input.soapy).toBe(true);
+    });
+
+    it("boosts speed, accel, nitro regen for hyper and adds grip for hyperGrip", () => {
+      const { spec: hyper, input: hyperIn } = under({ kind: "hyper", remaining: 1 });
+      expect(hyper.maxSpeed).toBeCloseTo(spec.maxSpeed * HYPER_MAX_SPEED_FACTOR);
+      expect(hyper.acceleration).toBeCloseTo(spec.acceleration * HYPER_ACCEL_FACTOR);
+      expect(hyper.grip).toBe(spec.grip);
+      expect(hyperIn.nitroRegenFactor).toBe(HYPER_NITRO_REGEN_FACTOR);
+
+      const { spec: grip, input: gripIn } = under({ kind: "hyperGrip", remaining: 1 });
+      expect(grip.maxSpeed).toBeCloseTo(spec.maxSpeed * HYPER_MAX_SPEED_FACTOR);
+      expect(grip.grip).toBeCloseTo(spec.grip * HYPER_GRIP_FACTOR);
+      expect(gripIn.nitroRegenFactor).toBe(HYPER_NITRO_REGEN_FACTOR);
+    });
+
+    it("reduces gravityFactor for lowGrav", () => {
+      const { input } = under({ kind: "lowGrav", remaining: 1 });
+      expect(input.gravityFactor).toBe(LOW_GRAV_FACTOR);
     });
 
     it("boosts mass and speed for sirenPlow", () => {

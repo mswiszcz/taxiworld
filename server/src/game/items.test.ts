@@ -1,4 +1,5 @@
 import {
+  ITEM_IDS,
   ITEMS,
   PARCELS,
   PINBALL_EFFECT,
@@ -215,27 +216,13 @@ describe("using items", () => {
     });
   });
 
-  describe("with Freeze Clock", () => {
-    it("pauses the fare clock while the synchronized round clock keeps ticking", () => {
-      const { sim } = setup();
-      const cab = join(sim, "a");
-      carrying(sim, cab);
-      const shiftLeft = cab.timeLeft;
-      const fareLeft = cab.fare!.timeLeft;
-      cab.effects.push({ kind: "freezeClock", remaining: 3 });
-      run(sim, 1);
-      expect(cab.timeLeft).toBeCloseTo(shiftLeft - 1, 5);
-      expect(cab.fare!.timeLeft).toBeCloseTo(fareLeft, 5);
-    });
-
-    it("clocks run again after it wears off", () => {
-      const { sim } = setup();
-      const cab = join(sim, "a");
-      cab.effects.push({ kind: "freezeClock", remaining: 0.1 });
-      run(sim, 0.5);
-      const left = cab.timeLeft;
-      run(sim, 0.5);
-      expect(cab.timeLeft).toBeLessThan(left);
+  describe("roster and tier balance", () => {
+    it("exposes 12 powers split 4 common / 4 uncommon / 4 rare with Micro Cab in common", () => {
+      expect(ITEM_IDS).toHaveLength(12);
+      const counts = { common: 0, uncommon: 0, rare: 0 };
+      for (const id of ITEM_IDS) counts[ITEMS[id].tier] += 1;
+      expect(counts).toEqual({ common: 4, uncommon: 4, rare: 4 });
+      expect(ITEMS.rc.tier).toBe("common");
     });
   });
 
@@ -298,7 +285,7 @@ describe("using items", () => {
     });
   });
 
-  describe("with Blue-Light Escort", () => {
+  describe("with Royal Escort", () => {
     it("parts traffic ahead to the kerb and earns a Close Shave tip", () => {
       const { sim } = setup();
       const cab = join(sim, "a");
@@ -318,7 +305,7 @@ describe("using items", () => {
       const initialX = trafficCar.state.x;
       const initialY = trafficCar.state.y;
 
-      use(sim, cab, "escort");
+      use(sim, cab, "royalEscort");
       send(sim, "a", { throttle: 1 });
       const events = run(sim, 1.5);
       const lateralShift = Math.abs(
@@ -327,6 +314,49 @@ describe("using items", () => {
       expect(lateralShift).toBeGreaterThan(0.5);
       expect(trafficCar.speed).toBeLessThan(10);
       expect(ofKind(events, "tip").some((event) => event.tip === "nearMiss")).toBe(true);
+    });
+
+    it("intercepts a rival ram, protects the fare, and spins out the attacker", () => {
+      const { sim } = setup();
+      const victim = join(sim, "a");
+      const attacker = join(sim, "b");
+      const fare = carrying(sim, victim);
+      fare.aboardSeconds = 10;
+      park(victim, [0, 0], 0);
+      use(sim, victim, "royalEscort");
+
+      park(attacker, [-3.4, 0], 0);
+      attacker.car.vx = 25;
+      attacker.car.nitro = 1;
+      send(sim, "b", { throttle: 1, nitro: true });
+      const events = run(sim, 0.25);
+
+      expect(victim.fare).toBe(fare);
+      expect(hasEffect(victim.effects, "royalEscort")).toBe(false);
+      expect(hasEffect(attacker.effects, "spin")).toBe(true);
+      expect(ofKind(events, "escortBurst")).toEqual([
+        expect.objectContaining({ net: victim.net, attacker: attacker.net }),
+      ]);
+      expect(ofKind(events, "spun")).toContainEqual({
+        kind: "spun",
+        net: attacker.net,
+        cause: "royalEscort",
+      });
+    });
+
+    it("sweeps roadside props with hologram wingmen", () => {
+      const { sim } = setup({}, [
+        {
+          kind: "bin",
+          position: [-ITEMS.royalEscort.wingBack, ITEMS.royalEscort.wingSide],
+          heading: 0,
+        },
+      ]);
+      const cab = join(sim, "a");
+      carrying(sim, cab);
+      park(cab, [0, 0], 0);
+      const events = use(sim, cab, "royalEscort");
+      expect(ofKind(events, "propBroken")).toHaveLength(1);
     });
   });
 
@@ -407,121 +437,71 @@ describe("using items", () => {
     });
   });
 
-  describe("with Hydro-Hover", () => {
-    it("skims across deep water without splashing and splashes once it expires", () => {
+  describe("with Oil Slick and Rocket Spring", () => {
+    it("drops an oil slick behind that spins and soaps a rival and awards a prank bonus", () => {
       const { sim } = setup();
-      const cab = join(sim, "a");
-      const fare = carrying(sim, cab);
-      park(cab, [150, 150]);
-      cab.car.vx = 15;
-      cab.effects.push({ kind: "hover", remaining: 0.3 });
-      const timeBefore = fare.timeLeft;
-      const hoveringEvents = run(sim, 0.2);
-      expect(ofKind(hoveringEvents, "splash")).toEqual([]);
-      expect(fare.timeLeft).toBeCloseTo(timeBefore - 0.2, 4);
+      const setter = join(sim, "a");
+      const victim = join(sim, "b");
+      park(setter, [0, 0], 0);
+      const beforeMoney = setter.money;
 
-      const expiredEvents = run(sim, 0.3);
-      expect(ofKind(expiredEvents, "splash")).toHaveLength(1);
-    });
-  });
+      const placeEvents = use(sim, setter, "oilSlick");
+      expect(ofKind(placeEvents, "trapPlaced")).toEqual([
+        expect.objectContaining({ net: setter.net, trap: "oilSlick" }),
+      ]);
+      const trap = sim.trapViews()[0]!;
+      expect(trap.x).toBeCloseTo(-ITEMS.oilSlick.dropBehind, 3);
 
-  describe("with Parachute Express", () => {
-    it("completes dropoff at full speed within range, grants style bonus, and keeps item if too far", () => {
-      const { sim } = setup();
-      const cab = join(sim, "a");
-      const fare = carrying(sim, cab);
-      const [dx, dy] = fare.destination.position;
-
-      // Too far: item is preserved without wasted activation
-      park(cab, [dx - ITEMS.parachute.dropoffRange - 30, dy]);
-      cab.car.vx = 25;
-      const farEvents = use(sim, cab, "parachute");
-      expect(cab.item).toBe("parachute");
-      expect(cab.fare).toBe(fare);
-      expect(ofKind(farEvents, "parachute")).toEqual([]);
-
-      // Inside range while moving fast: ejector drop completes fare and refills nitro
-      park(cab, [dx - ITEMS.parachute.dropoffRange + 15, dy]);
-      cab.car.vx = 25;
-      cab.car.nitro = 0.2;
-      const dropEvents = use(sim, cab, "parachute");
-      expect(cab.item).toBeNull();
-      expect(cab.fare).toBeNull();
-      expect(cab.car.nitro).toBeGreaterThan(0.5);
-      expect(ofKind(dropEvents, "parachute")).toEqual([
+      park(victim, [trap.x, trap.y], 0);
+      const hitEvents = sim.step();
+      expect(hasEffect(victim.effects, "soapy")).toBe(true);
+      expect(hasEffect(victim.effects, "spin")).toBe(true);
+      expect(setter.money).toBe(beforeMoney + ITEMS.oilSlick.prankBonus);
+      expect(ofKind(hitEvents, "trapHit")).toEqual([
         expect.objectContaining({
-          kind: "parachute",
-          net: cab.net,
-          mode: "drop",
-          toX: dx,
-          toY: dy,
+          net: victim.net,
+          owner: setter.net,
+          trap: "oilSlick",
+          bonus: ITEMS.oilSlick.prankBonus,
         }),
       ]);
-      expect(ofKind(dropEvents, "dropoff")).toEqual([
-        expect.objectContaining({ net: cab.net, bonus: ITEMS.parachute.styleBonus }),
-      ]);
+      expect(ofKind(hitEvents, "spun")).toContainEqual({
+        kind: "spun",
+        net: victim.net,
+        cause: "oilSlick",
+      });
     });
 
-    it("airdrops a waiting customer (preferring VIP) into an empty moving cab", () => {
+    it("drops a rocket spring behind that launches and spins a rival and awards a prank bonus", () => {
       const { sim } = setup();
-      const cab = join(sim, "a");
-      const regular = waitingCustomer(sim, cab.net);
-      const vip = sim.customers.spawnVipAt(
-        [regular.position[0] + 15, regular.position[1]],
-        cab.net,
-        sim.now,
-        5,
-      )!;
-      park(cab, [regular.position[0] - 10, regular.position[1]]);
-      cab.car.vx = 20;
+      const setter = join(sim, "a");
+      const victim = join(sim, "b");
+      park(setter, [0, 0], 0);
+      const beforeMoney = setter.money;
 
-      const events = use(sim, cab, "parachute");
-      expect(cab.fare?.customerId).toBe(vip.id);
-      expect(cab.fare?.passenger).toBe("vip");
-      expect(ofKind(events, "parachute")).toEqual([
-        expect.objectContaining({ kind: "parachute", net: cab.net, mode: "pickup" }),
+      const placeEvents = use(sim, setter, "rocketSpring");
+      expect(ofKind(placeEvents, "trapPlaced")).toEqual([
+        expect.objectContaining({ net: setter.net, trap: "rocketSpring" }),
       ]);
-      expect(ofKind(events, "pickup")).toHaveLength(1);
-    });
-  });
+      const trap = sim.trapViews()[0]!;
 
-  describe("with Golden Hail", () => {
-    it("spawns a 2x Surge VIP ahead when empty", () => {
-      const { sim } = setup();
-      const cab = join(sim, "a");
-      park(cab, [0, 0], 0);
-      const beforeIds = new Set(sim.customers.all.map((c) => c.id));
-
-      const events = use(sim, cab, "goldenHail");
-      const spawned = sim.customers.all.find((c) => !beforeIds.has(c.id));
-      expect(spawned).toBeDefined();
-      expect(spawned!.passenger).toBe("vip");
-      expect(spawned!.surge).toBe(true);
-      expect(spawned!.position[0]).toBeGreaterThan(10);
-      expect(ofKind(events, "goldenFlare")).toEqual([
-        expect.objectContaining({ kind: "goldenFlare", net: cab.net, upgraded: false }),
-      ]);
-    });
-
-    it("upgrades an active fare to Golden Surge and flags the cab as VIP", () => {
-      const { sim } = setup();
-      const cab = join(sim, "a");
-      const fare = carrying(sim, cab);
-      fare.passenger = "regular";
-      expect(fare.surge).toBe(false);
-
-      const events = use(sim, cab, "goldenHail");
-      expect(fare.surge).toBe(true);
-      expect(fare.golden).toBe(true);
-      expect(sim.carView(cab).vip).toBe(true);
-      expect(ofKind(events, "goldenFlare")).toEqual([
-        expect.objectContaining({ kind: "goldenFlare", net: cab.net, upgraded: true }),
-      ]);
+      park(victim, [trap.x, trap.y], 0);
+      const hitEvents = sim.step();
+      expect(victim.car.airborne).toBe(true);
+      expect(victim.car.vz).toBeGreaterThanOrEqual(ITEMS.rocketSpring.launchVz - 1);
+      expect(hasEffect(victim.effects, "spin")).toBe(true);
+      expect(setter.money).toBe(beforeMoney + ITEMS.rocketSpring.prankBonus);
+      expect(sim.trapViews()).toHaveLength(0);
+      expect(ofKind(hitEvents, "spun")).toContainEqual({
+        kind: "spun",
+        net: victim.net,
+        cause: "rocketSpring",
+      });
     });
   });
 
   describe("with Midas Smash", () => {
-    it("grants bonus Cab Coins and gold tips on prop smash & shakedown and drops trail coins for rivals", () => {
+    it("grants live match £ and gold tips on prop smash & shakedown and drops cash for rivals", () => {
       const { sim } = setup({}, [{ kind: "bin", position: [12, 0], heading: 0 }]);
       const cab = join(sim, "a");
       const rival = join(sim, "b");
@@ -529,20 +509,18 @@ describe("using items", () => {
       park(cab, [8, 0], 0);
       park(rival, [-100, -100], 0);
       cab.car.vx = 25;
+      const beforeMoney = cab.money;
       use(sim, cab, "midas");
 
       const smashEvents = run(sim, 0.35);
       expect(ofKind(smashEvents, "propBroken")).toHaveLength(1);
-      expect(ofKind(smashEvents, "midasCoins")).toContainEqual(
-        expect.objectContaining({ net: cab.net, coins: ITEMS.midas.smashCoins }),
+      expect(ofKind(smashEvents, "midasCash")).toContainEqual(
+        expect.objectContaining({ net: cab.net, money: ITEMS.midas.smashMoney }),
       );
-      expect(cab.wallet).toBeGreaterThanOrEqual(ITEMS.midas.smashCoins);
+      expect(cab.money).toBeGreaterThanOrEqual(beforeMoney + ITEMS.midas.smashMoney);
       expect(cab.fare!.tips).toBeGreaterThanOrEqual(ITEMS.midas.goldTip);
 
-      // Shakedown grants extra coins + gold tip
-      const walletBefore = cab.wallet;
-      const boostLeft = cab.car.nitro;
-      expect(boostLeft).toBeGreaterThanOrEqual(0);
+      // Shakedown grants extra match £ + midasCash event
       park(cab, [0, 0], 0);
       park(rival, [3.2, 0], 0);
       cab.car.vx = 22;
@@ -553,13 +531,15 @@ describe("using items", () => {
         expect.objectContaining({
           net: cab.net,
           victim: rival.net,
-          money: POACH.shakedownMoney + ITEMS.midas.goldTip,
-          coins: POACH.shakedownCoins + ITEMS.midas.shakedownCoins,
+          money: POACH.shakedownMoney + ITEMS.midas.shakedownMoney,
+          coins: POACH.shakedownCoins,
         }),
       ]);
-      expect(cab.wallet).toBeGreaterThan(walletBefore + POACH.shakedownCoins);
+      expect(ofKind(shakedownEvents, "midasCash")).toContainEqual(
+        expect.objectContaining({ net: cab.net, money: ITEMS.midas.shakedownMoney }),
+      );
 
-      // Drive to spawn a Midas coin drop and let rival drive over it
+      // Drive to spawn a Midas cash drop and let rival drive over it
       park(cab, [0, 0], 0);
       cab.car.vx = 20;
       cab.lastMidasDropAt = -Infinity;
@@ -568,14 +548,14 @@ describe("using items", () => {
       sim.step();
       park(rival, [rx, ry], 0);
       const trailEvents = sim.step();
-      expect(ofKind(trailEvents, "midasCoins")).toContainEqual(
-        expect.objectContaining({ net: rival.net, coins: ITEMS.midas.trailCoins }),
+      expect(ofKind(trailEvents, "midasCash")).toContainEqual(
+        expect.objectContaining({ net: rival.net, money: ITEMS.midas.trailMoney }),
       );
     });
   });
 
-  describe("with Tube Warp", () => {
-    it("teleports along the road network toward the active fare dropoff at speed", () => {
+  describe("with Tube Express", () => {
+    it("dashes along the road network toward the active fare dropoff and exits fast with nitro", () => {
       const { sim } = setup();
       const cab = join(sim, "a");
       const fare = carrying(sim, cab);
@@ -584,60 +564,17 @@ describe("using items", () => {
       const startDist = Math.hypot(dx - cab.car.x, dy - cab.car.y);
       cab.car.nitro = 0.2;
 
-      const events = use(sim, cab, "tubeWarp");
-      const endDist = Math.hypot(dx - cab.car.x, dy - cab.car.y);
-      expect(endDist).toBeLessThan(startDist - 100);
-      expect(speedOf(cab.car)).toBeGreaterThan(20);
+      const startEvents = use(sim, cab, "tubeExpress");
+      const express = ofKind(startEvents, "tubeExpress");
+      expect(express).toHaveLength(1);
+      expect(express[0]!.net).toBe(cab.net);
+      expect(hasEffect(cab.effects, "tubeExpress")).toBe(true);
       expect(cab.car.nitro).toBeGreaterThan(0.5);
-      const warps = ofKind(events, "tubeWarp");
-      expect(warps).toHaveLength(1);
-      expect(warps[0]!.net).toBe(cab.net);
-      expect(Math.hypot(warps[0]!.toX - cab.car.x, warps[0]!.toY - cab.car.y)).toBeLessThan(3);
-    });
-  });
 
-  describe("with Phantom Fleet", () => {
-    it("intercepts a rival ram, protects the fare, and spins out the attacker", () => {
-      const { sim } = setup();
-      const victim = join(sim, "a");
-      const attacker = join(sim, "b");
-      const fare = carrying(sim, victim);
-      fare.aboardSeconds = 10;
-      park(victim, [0, 0], 0);
-      use(sim, victim, "phantomFleet");
-
-      park(attacker, [-3.4, 0], 0);
-      attacker.car.vx = 25;
-      attacker.car.nitro = 1;
-      send(sim, "b", { throttle: 1, nitro: true });
-      const events = run(sim, 0.25);
-
-      expect(victim.fare).toBe(fare);
-      expect(hasEffect(victim.effects, "phantomFleet")).toBe(false);
-      expect(hasEffect(attacker.effects, "spin")).toBe(true);
-      expect(ofKind(events, "phantomBurst")).toEqual([
-        expect.objectContaining({ net: victim.net, attacker: attacker.net }),
-      ]);
-      expect(ofKind(events, "spun")).toContainEqual({
-        kind: "spun",
-        net: attacker.net,
-        cause: "phantomFleet",
-      });
-    });
-
-    it("sweeps roadside props with hologram wingmen", () => {
-      const { sim } = setup({}, [
-        {
-          kind: "bin",
-          position: [-ITEMS.phantomFleet.wingBack, ITEMS.phantomFleet.wingSide],
-          heading: 0,
-        },
-      ]);
-      const cab = join(sim, "a");
-      carrying(sim, cab);
-      park(cab, [0, 0], 0);
-      const events = use(sim, cab, "phantomFleet");
-      expect(ofKind(events, "propBroken")).toHaveLength(1);
+      run(sim, ITEMS.tubeExpress.seconds + 0.1);
+      const endDist = Math.hypot(dx - cab.car.x, dy - cab.car.y);
+      expect(endDist).toBeLessThan(startDist - 80);
+      expect(speedOf(cab.car)).toBeGreaterThan(15);
     });
   });
 

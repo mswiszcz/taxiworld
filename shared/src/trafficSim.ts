@@ -818,9 +818,9 @@ export class Traffic {
       const fx = Math.cos(escort.heading);
       const fy = Math.sin(escort.heading);
       const ahead = dx * fx + dy * fy;
-      if (ahead < -6 || ahead > ITEMS.escort.range) continue;
+      if (ahead < -6 || ahead > ITEMS.royalEscort.range) continue;
       const side = -dx * fy + dy * fx;
-      if (Math.abs(side) > ITEMS.escort.halfWidth) continue;
+      if (Math.abs(side) > ITEMS.royalEscort.halfWidth) continue;
       const dist = Math.hypot(dx, dy);
       if (dist >= bestDist) continue;
       bestDist = dist;
@@ -828,8 +828,8 @@ export class Traffic {
       const nx = -fy * sign;
       const ny = fx * sign;
       bestShift = {
-        ox: nx * ITEMS.escort.kerbShift,
-        oy: ny * ITEMS.escort.kerbShift,
+        ox: nx * ITEMS.royalEscort.kerbShift,
+        oy: ny * ITEMS.royalEscort.kerbShift,
         yielding: true,
       };
     }
@@ -857,7 +857,7 @@ export class Traffic {
       const gx = here.x + shift.ox - state.x;
       const gy = here.y + shift.oy - state.y;
       const dist = Math.hypot(gx, gy);
-      const stepSide = Math.min(dist, ITEMS.escort.sideSpeed * dt);
+      const stepSide = Math.min(dist, ITEMS.royalEscort.sideSpeed * dt);
       if (dist > 1e-6) {
         state.x += (gx / dist) * stepSide;
         state.y += (gy / dist) * stepSide;

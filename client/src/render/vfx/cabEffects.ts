@@ -92,6 +92,8 @@ const QUAKE_RING_COLOR = "#d97706";
 const QUAKE_DUST = new Color("#b89c78");
 const COIN_SPARKS = ["#fff3b0", "#ffd23f", "#ffffff", "#ffb000"];
 const CONFETTI = ["#ffc21a", "#ff5a3c", "#3be37a", "#2fd0ff", "#b98cff", "#ffffff"];
+const MONEY_BILLS = ["#22c55e", "#16a34a", "#4ade80", "#facc15", "#fde047"];
+const MAGNET_SPARKS = ["#22d3ee", "#67e8f9", "#ffd23f", "#ffffff"];
 const AIR_CAPACITY = { desktop: 56, phone: 34, low: 22 } as const;
 
 export function landingChunkCount(strength: number, vfx: number): number {
@@ -695,6 +697,105 @@ export class CabEffects {
         DUST,
         0.8,
         0.9,
+      );
+    }
+  }
+
+  /** Blasts flying banknotes and gold coins when Midas Smash shatters a street prop. */
+  moneyBurst(x: number, y: number, z: number, carry: Momentum = STILL): void {
+    const bills = Math.max(6, Math.ceil(16 * this.scale));
+    this.director.ask(this.confettiPool);
+    for (let i = 0; i < bills; i++) {
+      const angle = this.random() * Math.PI * 2;
+      const pace = 2.5 + this.random() * 5.5;
+      this.confettiBits.emit({
+        x: x + (this.random() - 0.5) * 0.8,
+        y: y + 0.5 + this.random() * 0.6,
+        z: z + (this.random() - 0.5) * 0.8,
+        vx: carry.vx * 0.35 + Math.cos(angle) * pace,
+        vy: 5.5 + this.random() * 5.5,
+        vz: -carry.vy * 0.35 + Math.sin(angle) * pace,
+        color: MONEY_BILLS[i % MONEY_BILLS.length]!,
+        life: 0.95 + this.random() * 0.55,
+        size: 0.34 + this.random() * 0.14,
+        grow: 0,
+      });
+    }
+    const coinCount = Math.max(3, Math.ceil(6 * this.scale));
+    this.director.ask(this.coinPool);
+    for (let i = 0; i < coinCount; i++) {
+      const angle = this.random() * Math.PI * 2;
+      const pace = 2 + this.random() * 4;
+      this.coins.emit({
+        x,
+        y: y + 0.6,
+        z,
+        vx: carry.vx * 0.3 + Math.cos(angle) * pace,
+        vy: 6.5 + this.random() * 4,
+        vz: -carry.vy * 0.3 + Math.sin(angle) * pace,
+        color: "#ffffff",
+        life: 0.7 + this.random() * 0.3,
+        size: 0.6,
+        grow: 0,
+      });
+    }
+    this.director.ask(this.particlePool);
+    this.sparks.burst(x, y + 0.6, z, Math.ceil(14 * this.scale), COIN_SPARKS, 7, 0.55, 0.3);
+  }
+
+  /** Emits inward-pulling magnetic sparks around the cab while Fare & Coin Magnet is active. */
+  magnetAura(x: number, y: number, z: number): void {
+    this.director.ask(this.particlePool);
+    const count = Math.max(2, Math.ceil(5 * this.sparkScale));
+    for (let i = 0; i < count; i++) {
+      const angle = this.random() * Math.PI * 2;
+      const radius = 5 + this.random() * 5;
+      const sx = x + Math.cos(angle) * radius;
+      const sy = y + 0.3 + this.random() * 1.4;
+      const sz = z + Math.sin(angle) * radius;
+      const pull = 14 + this.random() * 8;
+      this.sparks.emit(
+        sx,
+        sy,
+        sz,
+        -Math.cos(angle) * pull,
+        (y + 0.8 - sy) * 2.5,
+        -Math.sin(angle) * pull,
+        MAGNET_SPARKS[i % MAGNET_SPARKS.length]!,
+        0.34,
+        0,
+      );
+    }
+  }
+
+  /** Emits a short magnetic particle stream from a pulled coin toward the cab. */
+  magnetPull(
+    fromX: number,
+    fromY: number,
+    fromZ: number,
+    toX: number,
+    toY: number,
+    toZ: number,
+  ): void {
+    this.director.ask(this.particlePool);
+    const dx = toX - fromX;
+    const dy = toY - fromY;
+    const dz = toZ - fromZ;
+    const dist = Math.hypot(dx, dy, dz) || 1;
+    const speed = Math.min(45, dist / 0.25);
+    const count = Math.max(3, Math.ceil(7 * this.sparkScale));
+    for (let i = 0; i < count; i++) {
+      const t = (i / count) * 0.35;
+      this.sparks.emit(
+        fromX + dx * t + (this.random() - 0.5) * 0.5,
+        fromY + dy * t + (this.random() - 0.5) * 0.4,
+        fromZ + dz * t + (this.random() - 0.5) * 0.5,
+        (dx / dist) * speed + (this.random() - 0.5) * 3,
+        (dy / dist) * speed + 2 + this.random() * 2,
+        (dz / dist) * speed + (this.random() - 0.5) * 3,
+        MAGNET_SPARKS[i % MAGNET_SPARKS.length]!,
+        0.28,
+        0,
       );
     }
   }

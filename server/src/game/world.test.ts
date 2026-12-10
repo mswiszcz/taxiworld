@@ -762,8 +762,8 @@ describe("World paid ads", () => {
       cab.item = null;
       world.handle("a", { t: "startShift" });
 
-      world.handle("a", { t: "devPower", action: "grant", item: "tubeWarp" });
-      expect(cab.item).toBe("tubeWarp");
+      world.handle("a", { t: "devPower", action: "grant", item: "tubeExpress" });
+      expect(cab.item).toBe("tubeExpress");
 
       world.handle("a", { t: "devPower", action: "trigger", item: "midas" });
       world.step();
@@ -778,9 +778,9 @@ describe("World paid ads", () => {
       expect(cab.effects).toEqual([]);
       expect(cab.item).toBeNull();
 
-      world.handle("a", { t: "devPower", action: "spawnOrb", orb: "londonFog" });
+      world.handle("a", { t: "devPower", action: "spawnOrb", orb: "hyperLondon" });
       expect(world.simulation.activeChaosOrb()).toMatchObject({
-        kind: "londonFog",
+        kind: "hyperLondon",
         phase: "active",
       });
 
@@ -809,7 +809,7 @@ describe("World paid ads", () => {
 
         world.handle("a", { t: "devPower", action: "grant", item: "juggernaut" });
         world.handle("a", { t: "devPower", action: "trigger", item: "midas" });
-        world.handle("a", { t: "devPower", action: "spawnOrb", orb: "londonFog" });
+        world.handle("a", { t: "devPower", action: "spawnOrb", orb: "hyperLondon" });
         world.step();
 
         expect(cab.item).toBeNull();

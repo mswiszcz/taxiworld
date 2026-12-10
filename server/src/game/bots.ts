@@ -285,13 +285,20 @@ export class BotPilot {
     return this.route.pointAhead(Math.max(MIN_LOOKAHEAD, Math.min(MAX_LOOKAHEAD, lookahead)));
   }
 
-  private targetSpeed(cab: Cab, angle: number): number {
+  private targetSpeed(cab: Cab, angle: number, world: BotWorld): number {
     const goal = this.goal!;
     const sharp = Math.abs(angle) > SHARP_AIM_ANGLE;
     const top = sharp ? BOT_CORNER_SPEED : cab.spec.maxSpeed * BOT_SPEED_FACTOR;
     if (goal.kind === "chase" || !this.route) return top;
     const cruise = Math.min(top, this.route.speedLimit(BOT_BRAKING, cornerSpeed));
-    if (goal.kind === "roam" || goal.kind === "chaosOrb") return cruise;
+    if (goal.kind === "roam") return cruise;
+    if (goal.kind === "chaosOrb") {
+      if (world.chaosOrb?.live) return cruise;
+      const stopAt = CHAOS_ORB_CONFIG.claimRadius * 0.75;
+      if (gap(goal.position, cab.car.x, cab.car.y) <= stopAt) return 0;
+      const room = Math.max(0, this.route.remaining - stopAt);
+      return Math.min(cruise, Math.max(CREEP_SPEED, Math.sqrt(2 * BOT_BRAKING * room)));
+    }
     const stopAt = STOP_AT[goal.kind];
     const target = this.approachBlocked ? this.route.end : goal.position;
     if (gap(target, cab.car.x, cab.car.y) <= stopAt) return 0;
@@ -306,7 +313,7 @@ export class BotPilot {
     if (world.now < this.escapeUntil) return { ...IDLE_INPUT, ...this.escape };
     const point = this.aimPoint(cab);
     const angle = wrapAngle(Math.atan2(point[1] - car.y, point[0] - car.x) - car.heading);
-    const targetSpeed = this.targetSpeed(cab, angle);
+    const targetSpeed = this.targetSpeed(cab, angle, world);
     const forward = forwardSpeedOf(car);
     if (targetSpeed === 0) {
       this.slowSeconds = 0;
@@ -379,39 +386,22 @@ export class BotPilot {
         return near(ITEMS.shockwave.radius);
       case "overdrive":
         return cab.fare !== null && (this.route?.remaining ?? 0) > TURBO_DISTANCE;
-      case "freezeClock":
-        return cab.fare !== null;
       case "vault":
         return (cab.fare !== null && speedOf(cab.car) > 8) || near(20, true);
-      case "escort":
-        return cab.fare !== null;
-      case "hover":
-        return cab.fare !== null && (this.route?.remaining ?? 0) > 100;
-      case "parachute":
-        return (
-          (cab.fare !== null &&
-            gap(cab.fare.destination.position, x, y) <= ITEMS.parachute.dropoffRange) ||
-          (cab.fare === null &&
-            world.customers.some(
-              (customer) => gap(customer.position, x, y) <= ITEMS.parachute.pickupRange,
-            ))
-        );
-      case "goldenHail":
-        return cab.fare !== null
-          ? !cab.fare.surge
-          : !world.customers.some(
-              (customer) => customer.passenger === "vip" && gap(customer.position, x, y) <= 50,
-            );
       case "midas":
         return cab.fare !== null || near(35);
-      case "tubeWarp":
-        return (cab.fare !== null && (this.route?.remaining ?? 0) > 120) || cab.fare === null;
-      case "phantomFleet":
+      case "tubeExpress":
+        return (cab.fare !== null && (this.route?.remaining ?? 0) > 100) || cab.fare === null;
+      case "royalEscort":
         return cab.fare !== null || near(30);
       case "driftStorm":
         return cab.fare !== null || near(25);
       case "rc":
         return cab.fare !== null || near(25);
+      case "oilSlick":
+        return near(35, false);
+      case "rocketSpring":
+        return near(35, false) || (cab.fare === null && near(30));
     }
   }
 }

@@ -307,32 +307,48 @@ describe("SoloSession", () => {
     expect(session.car.nitro).toBeGreaterThan(0.2);
   });
 
-  it("hover prevents water splashes", () => {
-    const session = createSession("solo", {
-      areas: [
-        {
-          kind: "water",
-          polygon: [
-            [-90, -90],
-            [-30, -90],
-            [-30, -30],
-            [-90, -30],
-          ],
-        },
-      ],
-    });
-    session.item = "hover";
-    session.car.x = -60;
-    session.car.y = -60;
-    session.car.vx = 10;
-    session.car.vy = 0;
+  it("drops oilSlick and rocketSpring traps behind the cab and triggers them on bots", () => {
+    const session = createSession("solo");
+    session.car.x = 0;
+    session.car.y = 0;
+    session.car.heading = 0;
+    session.item = "oilSlick";
+    const placeEvents = session.step(IDLE_INPUT, true, 1 / 30);
+    expect(placeEvents).toContainEqual(
+      expect.objectContaining({ kind: "trapPlaced", trap: "oilSlick" }),
+    );
+    expect(session.trapViews()).toHaveLength(1);
 
-    const events = session.step(IDLE_INPUT, true, 1 / 30);
-    expect(events.some((e) => e.kind === "splash")).toBe(false);
+    const bot = session.bots[0]!;
+    const trap = session.trapViews()[0]!;
+    const moneyBefore = session.money;
+    bot.state.x = trap.x;
+    bot.state.y = trap.y;
+    const hitEvents = session.step(IDLE_INPUT, false, 1 / 30);
+    expect(hitEvents).toContainEqual(
+      expect.objectContaining({ kind: "trapHit", trap: "oilSlick" }),
+    );
+    expect(bot.effects.some((e) => e.kind === "soapy")).toBe(true);
+    expect(session.money).toBe(moneyBefore + ITEMS.oilSlick.prankBonus);
+
+    session.car.x = 40;
+    session.car.y = 0;
+    session.item = "rocketSpring";
+    session.step(IDLE_INPUT, true, 1 / 30);
+    const spring = session.trapViews().find((t) => t.kind === "rocketSpring")!;
+    bot.state.x = spring.x;
+    bot.state.y = spring.y;
+    const springEvents = session.step(IDLE_INPUT, false, 1 / 30);
+    expect(springEvents).toContainEqual(
+      expect.objectContaining({ kind: "trapHit", trap: "rocketSpring" }),
+    );
+    expect(bot.state.airborne).toBe(true);
   });
 
-  it("parachute drops off at speed within range and stays unused when out of range", () => {
-    const session = createSession("solo");
+  it("midas awards live match cash and gold tips on prop smash", () => {
+    const session = createSession("solo", {
+      props: [{ kind: "bin", position: [12, 0], heading: 0 }],
+    });
     const customer = session.customerViews()[0]!;
     session.car.x = customer.x;
     session.car.y = customer.y;
@@ -341,46 +357,7 @@ describe("SoloSession", () => {
     session.step(IDLE_INPUT, false, 1 / 30);
     expect(session.fare).not.toBeNull();
 
-    const [destX, destY] = session.fare!.destination;
-    session.item = "parachute";
-    session.car.x = destX - ITEMS.parachute.dropoffRange - 30;
-    session.car.y = destY;
-    session.car.vx = 25;
-    session.step(IDLE_INPUT, true, 1 / 30);
-    expect(session.item).toBe("parachute");
-    expect(session.fare).not.toBeNull();
-
-    session.car.x = destX - ITEMS.parachute.dropoffRange + 15;
-    session.car.y = destY;
-    session.car.vx = 25;
-    const dropEvents = session.step(IDLE_INPUT, true, 1 / 30);
-    expect(session.item).toBeNull();
-    expect(session.fare).toBeNull();
-    expect(dropEvents).toContainEqual(expect.objectContaining({ kind: "dropoff" }));
-    expect(session.fares).toBe(1);
-  });
-
-  it("goldenHail spawns a VIP ahead when empty and midas boosts prop smash tips", () => {
-    const session = createSession("solo", {
-      props: [{ kind: "bin", position: [12, 0], heading: 0 }],
-    });
-    const before = new Set(session.customerViews().map((c) => c.id));
-    session.item = "goldenHail";
-    session.car.x = 0;
-    session.car.y = 0;
-    session.car.heading = 0;
-    session.step(IDLE_INPUT, true, 1 / 30);
-    const vip = session.customerViews().find((c) => !before.has(c.id));
-    expect(vip?.passenger).toBe("vip");
-
-    // Pick up customer and test Midas Smash gold tip bonus on prop smash
-    session.car.x = vip!.x;
-    session.car.y = vip!.y;
-    session.car.vx = 0;
-    session.car.vy = 0;
-    session.step(IDLE_INPUT, false, 1 / 30);
-    expect(session.fare).not.toBeNull();
-
+    const moneyBefore = session.money;
     session.item = "midas";
     session.car.x = 8;
     session.car.y = 0;
@@ -388,11 +365,14 @@ describe("SoloSession", () => {
     session.car.heading = 0;
     const midasEvents = session.step(IDLE_INPUT, true, 1 / 30);
     expect(midasEvents.some((e) => e.kind === "itemUsed")).toBe(true);
-    for (let i = 0; i < 6; i++) session.step(IDLE_INPUT, false, 1 / 30);
+    const smashEvents = [];
+    for (let i = 0; i < 6; i++) smashEvents.push(...session.step(IDLE_INPUT, false, 1 / 30));
+    expect(smashEvents.some((e) => e.kind === "midasCash")).toBe(true);
+    expect(session.money).toBeGreaterThanOrEqual(moneyBefore + ITEMS.midas.smashMoney);
     expect(session.fare!.tips).toBeGreaterThanOrEqual(TIPS.smash.amount + ITEMS.midas.goldTip);
   });
 
-  it("tubeWarp advances toward dropoff along roads and driftStorm doubles drift charge rate", () => {
+  it("tubeExpress dashes along roads toward dropoff and driftStorm doubles drift charge rate", () => {
     const session = createSession("solo");
     const customer = session.customerViews()[0]!;
     session.car.x = customer.x;
@@ -403,8 +383,10 @@ describe("SoloSession", () => {
     const [destX, destY] = session.fare!.destination;
     const beforeDist = Math.hypot(destX - session.car.x, destY - session.car.y);
 
-    session.item = "tubeWarp";
-    session.step(IDLE_INPUT, true, 1 / 30);
+    session.item = "tubeExpress";
+    const startEvents = session.step(IDLE_INPUT, true, 1 / 30);
+    expect(startEvents.some((e) => e.kind === "tubeExpress")).toBe(true);
+    for (let i = 0; i < 70; i++) session.step(IDLE_INPUT, false, 1 / 30);
     const afterDist = Math.hypot(destX - session.car.x, destY - session.car.y);
     expect(afterDist).toBeLessThan(beforeDist);
 
@@ -542,17 +524,20 @@ describe("SoloSession", () => {
     // Triggering directly on the player gives instant £75 bounty + full nitro
     const beforeMoney = session.money;
     session.car.nitro = 0.2;
-    expect(session.devTriggerOrb("londonFog")).toBe(true);
+    expect(session.devTriggerOrb("hyperLondon")).toBe(true);
     expect(session.money).toBe(beforeMoney + 75);
     expect(session.car.nitro).toBe(1);
     expect(session.activeChaosOrb()).toMatchObject({
-      kind: "londonFog",
+      kind: "hyperLondon",
       phase: "windup",
       claimerNet: 0,
     });
+    for (let i = 0; i < 100; i++) session.step(IDLE_INPUT, false, 1 / 30);
+    expect(session.effects.some((e) => e.kind === "hyperGrip")).toBe(true);
+    expect(bot.effects.some((e) => e.kind === "hyper")).toBe(true);
   });
 
-  it("runs Rush Hour (dense + runaway), Soap Storm, Earthquake, and Micro Cab rare power in solo mode", () => {
+  it("runs Rush Hour (dense + runaway), Soap Storm, Low-Grav Quake, and Micro Cab common power in solo mode", () => {
     const session = createSession("solo");
     const baseTraffic = session.traffic.cars.length;
 
@@ -584,7 +569,7 @@ describe("SoloSession", () => {
     }
     expect(tremorEvents.some((e) => e.kind === "quakeTremor")).toBe(true);
     expect(session.car.airborne).toBe(false);
-    expect(session.bots.some((b) => b.state.airborne || b.state.vz > 0)).toBe(true);
+    expect(session.bots.every((b) => b.effects.some((e) => e.kind === "lowGrav"))).toBe(true);
   });
 
   it("blocks pickups and hides waiting customers in the last 3 seconds", () => {
@@ -599,15 +584,6 @@ describe("SoloSession", () => {
     session.car.vy = 0;
     expect(session.step(IDLE_INPUT, false, TICK_DT).some((e) => e.kind === "pickup")).toBe(false);
     expect(session.fare).toBeNull();
-
-    session.item = "parachute";
-    session.step(IDLE_INPUT, true, TICK_DT);
-    expect(session.item).toBe("parachute");
-    expect(session.fare).toBeNull();
-
-    session.item = "goldenHail";
-    session.step(IDLE_INPUT, true, TICK_DT);
-    expect(session.item).toBe("goldenHail");
   });
 
   it("picks a forward-facing and last-minute finishable destination in solo mode", () => {

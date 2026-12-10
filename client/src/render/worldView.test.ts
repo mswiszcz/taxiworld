@@ -1339,18 +1339,34 @@ describe("WorldView remote car models", () => {
     expect(trafficBus.visible).toBe(false);
   });
 
-  it("renders two hologram wingmen on phantomFleet mesh when phantomFleet effect is active", () => {
+  it("renders two hologram wingmen on royalEscort mesh and renders road traps", () => {
     const world = view();
-    const phantomMesh = world.root.getObjectByName("phantomFleet") as InstancedMesh;
-    expect(phantomMesh).toBeDefined();
+    const escortMesh = world.root.getObjectByName("royalEscort") as InstancedMesh;
+    const slickMesh = world.root.getObjectByName("oilSlicks") as InstancedMesh;
+    const springMesh = world.root.getObjectByName("rocketSprings") as InstancedMesh;
+    expect(escortMesh).toBeDefined();
+    expect(slickMesh).toBeDefined();
+    expect(springMesh).toBeDefined();
 
-    world.update(frame({ remotes: [{ ...cab, net: 2, effects: ["phantomFleet"] }] }));
-    expect(phantomMesh.count).toBe(2);
-    expect(phantomMesh.visible).toBe(true);
+    world.update(
+      frame({
+        remotes: [{ ...cab, net: 2, effects: ["royalEscort"] }],
+        traps: [
+          { id: 1, kind: "oilSlick", x: 10, y: 12 },
+          { id: 2, kind: "rocketSpring", x: -8, y: 15 },
+        ],
+      }),
+    );
+    expect(escortMesh.count).toBe(2);
+    expect(escortMesh.visible).toBe(true);
+    expect(slickMesh.count).toBe(1);
+    expect(springMesh.count).toBe(1);
 
-    world.update(frame({ time: 2, remotes: [{ ...cab, net: 2, effects: [] }] }));
-    expect(phantomMesh.count).toBe(0);
-    expect(phantomMesh.visible).toBe(false);
+    world.update(frame({ time: 2, remotes: [{ ...cab, net: 2, effects: [] }], traps: [] }));
+    expect(escortMesh.count).toBe(0);
+    expect(escortMesh.visible).toBe(false);
+    expect(slickMesh.count).toBe(0);
+    expect(springMesh.count).toBe(0);
   });
 });
 

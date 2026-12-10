@@ -2035,39 +2035,30 @@ describe("wave 1 superpowers", () => {
     );
   });
 
-  it("lets hover cross deep water without splashing, drag, or shore pushback", () => {
-    const river: Vec2[] = [
-      [20, -100],
-      [120, -100],
-      [120, 100],
-      [20, 100],
-    ];
-    const fountain: Vec2[] = [
-      [-60, -10],
-      [-40, -10],
-      [-40, 10],
-      [-60, 10],
-    ];
-    const waterWorld = emptyCity({
-      areas: [
-        { kind: "water", polygon: river },
-        { kind: "water", polygon: fountain },
-      ],
-    });
-    const wet = createCarState([-50, 0]);
-    wet.vx = 20;
-    const hoverWading = createCarState([-50, 0]);
-    hoverWading.vx = 20;
-    stepCar(wet, { ...IDLE_INPUT }, spec, waterWorld, DT);
-    stepCar(hoverWading, { ...IDLE_INPUT, hover: true }, spec, waterWorld, DT);
-    expect(hoverWading.vx).toBeGreaterThan(wet.vx);
+  it("gives bigger air under lowGrav and boosts nitro regen under hyper", () => {
+    const flat = emptyCity();
+    const normal = createCarState([0, 0]);
+    normal.z = 12;
+    normal.vz = 6;
+    normal.airborne = true;
+    const lowGrav = createCarState([0, 0]);
+    lowGrav.z = 12;
+    lowGrav.vz = 6;
+    lowGrav.airborne = true;
+    for (let i = 0; i < 15; i++) {
+      stepCar(normal, { ...IDLE_INPUT }, spec, flat, DT);
+      stepCar(lowGrav, { ...IDLE_INPUT, gravityFactor: 0.42 }, spec, flat, DT);
+    }
+    expect(lowGrav.z).toBeGreaterThan(normal.z);
+    expect(lowGrav.vz).toBeGreaterThan(normal.vz);
 
-    const crossing = createCarState([18, 0]);
-    crossing.vx = spec.maxSpeed;
-    const { car, results } = drive(waterWorld, { throttle: 1, hover: true }, 2.5, crossing);
-    expect(car.x).toBeGreaterThan(50);
-    expect(results.some((r) => r.splashed)).toBe(false);
-    expect(forwardSpeedOf(car)).toBeGreaterThan(spec.maxSpeed);
+    const baseRegen = createCarState([0, 0]);
+    baseRegen.nitro = 0.2;
+    const hyperRegen = createCarState([0, 0]);
+    hyperRegen.nitro = 0.2;
+    stepCar(baseRegen, { ...IDLE_INPUT, throttle: 1 }, spec, flat, DT);
+    stepCar(hyperRegen, { ...IDLE_INPUT, throttle: 1, nitroRegenFactor: 3 }, spec, flat, DT);
+    expect(hyperRegen.nitro).toBeGreaterThan(baseRegen.nitro);
   });
 
   it("bounces off walls with minBounceSpeed, heading alignment, and nitro refill under pinball", () => {

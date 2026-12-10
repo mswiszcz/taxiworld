@@ -120,11 +120,15 @@ describe("binarySnapshot", () => {
     const encoded = encodeBinarySnapshot(rich);
     expect(decodeBinarySnapshot(encoded)).toEqual(rich);
 
-    // Also verify null z, 4-tuple o, and null revengeTarget round-trip cleanly.
+    // Verify null z, 4-tuple o, traps h, and null revengeTarget round-trip cleanly.
     const withNulls: SnapshotMessage = {
       ...rich,
       z: null,
       o: [0, 0, 2, 5.1],
+      h: [
+        [7, 12.5, -8.25, 0],
+        [9, -3.75, 44.1, 1],
+      ],
       s: { ...rich.s, revengeTarget: null },
     };
     expect(decodeBinarySnapshot(encodeBinarySnapshot(withNulls))).toEqual(withNulls);

@@ -24,7 +24,6 @@ import {
   TRAFFIC_MAX_CARS,
   VERTICAL_CLEARANCE,
   addEffect,
-  advanceAlongPath,
   applyEffects,
   applyVaultImpulse,
   baseFare,
@@ -37,10 +36,12 @@ import {
   hasEffect,
   isBlockade,
   nameFromSeed,
+  pathLength,
   pickFareDestination,
   randomPersona,
   resolveCarPair,
   RoadNetwork,
+  samplePathAt,
   speedOf,
   stepCar,
   stepCountdownClock,
@@ -70,6 +71,8 @@ import {
   type QuickChatId,
   type RoadGraph,
   type SelfState,
+  type TrapKind,
+  type TrapView,
   type Vec2,
 } from "@taxiworld/shared";
 import type { TrafficPose } from "../render/trafficPoses.ts";
@@ -89,19 +92,18 @@ const DRIFT_TIP_COOLDOWN = 1.2;
 const ROUTE_CRUISE_SPEED = 12.5;
 const ROUTE_OVERHEAD_SECONDS = 7.5;
 const SOLO_PARCEL_ITEMS: readonly ItemId[] = [
-  "overdrive",
-  "juggernaut",
-  "freezeClock",
+  "magnet",
   "vault",
-  "escort",
-  "hover",
-  "parachute",
-  "goldenHail",
-  "midas",
-  "tubeWarp",
-  "phantomFleet",
-  "driftStorm",
   "rc",
+  "oilSlick",
+  "shockwave",
+  "overdrive",
+  "midas",
+  "rocketSpring",
+  "juggernaut",
+  "royalEscort",
+  "tubeExpress",
+  "driftStorm",
 ];
 const SOLO_PASSENGER_POOL: readonly PassengerKind[] = ["regular", "impatient", "vip", "thrill"];
 const BOT_WAYPOINT_REACH = 12;
@@ -140,6 +142,18 @@ export type SoloEvent =
   | { kind: "tip"; reason: "drift" | "air" | "smash"; amount: number; combo: number }
   | { kind: "parcel"; item: ItemId }
   | { kind: "itemUsed"; item: ItemId }
+  | { kind: "midasCash"; money: number; x: number; y: number }
+  | { kind: "tubeExpress"; duration: number }
+  | { kind: "trapPlaced"; trap: TrapKind; x: number; y: number }
+  | {
+      kind: "trapHit";
+      net: number;
+      owner: number;
+      trap: TrapKind;
+      x: number;
+      y: number;
+      bonus: number;
+    }
   | { kind: "driftBoost"; tier: 1 | 2 }
   | { kind: "splash" }
   | { kind: "chaosOrbSpawned"; orb: ChaosOrbKind; landmark: number }
@@ -376,8 +390,26 @@ export class SoloSession {
   private lastDriftArcAt = -Infinity;
   private nextCustomerId = 1;
   private nextParcelId = 1;
+  private nextTrapId = 1;
   private customers: SoloCustomer[] = [];
   private parcels: SoloParcel[] = [];
+  private traps: Array<{
+    id: number;
+    kind: TrapKind;
+    owner: number;
+    x: number;
+    y: number;
+    expiresAt: number;
+    charges: number;
+    trafficHits: Map<number, number>;
+  }> = [];
+  private tubeExpress: {
+    path: Vec2[];
+    traveled: number;
+    total: number;
+    speed: number;
+  } | null = null;
+  private wingShoves = new Map<number, number>();
   private parcelRespawnTimer = 0;
   private parcelIndex = 0;
   private readonly pickupRadius: number;
@@ -549,6 +581,10 @@ export class SoloSession {
     }));
   }
 
+  trapViews(): TrapView[] {
+    return this.traps.map(({ id, kind, x, y }) => ({ id, kind, x, y }));
+  }
+
   selfState(): SelfState {
     return {
       net: 0,
@@ -606,32 +642,41 @@ export class SoloSession {
       }
     }
 
-    const activeEffects = tickEffects(this.effects, dt);
-    this.effects.length = 0;
-    this.effects.push(...activeEffects);
+    let effectiveSpec = this.spec;
+    let result: ReturnType<typeof stepCar>;
+    if (this.tubeExpress) {
+      result = this.stepTubeExpress(dt);
+    } else {
+      const activeEffects = tickEffects(this.effects, dt);
+      this.effects.length = 0;
+      this.effects.push(...activeEffects);
 
-    const { spec: effectiveSpec, input: effectiveInput } = applyEffects(
-      this.spec,
-      input,
-      this.effects,
-    );
-    const result = stepCar(this.car, effectiveInput, effectiveSpec, this.world, dt);
+      const applied = applyEffects(this.spec, input, this.effects);
+      effectiveSpec = applied.spec;
+      result = stepCar(this.car, applied.input, effectiveSpec, this.world, dt);
+    }
 
-    if (hasEffect(this.effects, "phantomFleet")) {
+    if (hasEffect(this.effects, "royalEscort")) {
       const cos = Math.cos(this.car.heading);
       const sin = Math.sin(this.car.heading);
       const wing = new Array<number>();
       for (const side of [-1, 1]) {
         const wx =
-          this.car.x - cos * ITEMS.phantomFleet.wingBack - sin * ITEMS.phantomFleet.wingSide * side;
+          this.car.x - cos * ITEMS.royalEscort.wingBack - sin * ITEMS.royalEscort.wingSide * side;
         const wy =
-          this.car.y - sin * ITEMS.phantomFleet.wingBack + cos * ITEMS.phantomFleet.wingSide * side;
+          this.car.y - sin * ITEMS.royalEscort.wingBack + cos * ITEMS.royalEscort.wingSide * side;
         wing.length = 0;
         this.world.smashAt(wx, wy, 0, this.spec.radius, wing);
         for (const prop of wing) {
           if (!result.smashed.includes(prop)) result.smashed.push(prop);
         }
       }
+      this.stepRoyalEscortWingmen(events);
+    }
+    if (result.smashed.length > 0 && hasEffect(this.effects, "midas")) {
+      const bonusMoney = roundCents(ITEMS.midas.smashMoney * result.smashed.length);
+      this.money = roundCents(this.money + bonusMoney);
+      events.push({ kind: "midasCash", money: bonusMoney, x: this.car.x, y: this.car.y });
     }
     if (
       hasEffect(this.effects, "driftStorm") &&
@@ -671,6 +716,7 @@ export class SoloSession {
 
     this.stepBots(dt, events);
     this.stepTraffic(dt);
+    this.stepTraps(events);
     this.resolveCollisions(effectiveSpec, dt, events);
     this.collectParcels(events, dt);
     this.collectChaosOrbs(events);
@@ -699,7 +745,12 @@ export class SoloSession {
       this.awardTip("smash", amount, events);
     }
     if (result.landed && result.airTime >= TIPS.air.minAirSeconds) {
-      const amount = roundCents(TIPS.air.amount * this.combo);
+      const orb = this.chaosOrb.runningEffect();
+      const airFactor =
+        orb?.kind === "earthquake" && orb.claimerNet !== 0
+          ? CHAOS_ORB_CONFIG.earthquakeAirTipMultiplier
+          : 1;
+      const amount = roundCents(TIPS.air.amount * this.combo * airFactor);
       this.awardTip("air", amount, events);
     }
     if (this.car.drifting && !this.car.airborne && forwardSpeedOf(this.car) >= 8) {
@@ -728,84 +779,31 @@ export class SoloSession {
       this.vaultAirborne = true;
       return true;
     }
-    if (item === "parachute") {
-      if (this.fare) {
-        const dist = Math.hypot(
-          this.fare.destination[0] - this.car.x,
-          this.fare.destination[1] - this.car.y,
-        );
-        if (dist > ITEMS.parachute.dropoffRange) return false;
-        this.fare.tips = roundCents(this.fare.tips + ITEMS.parachute.styleBonus);
-        this.completeDropoff(events);
-        this.car.nitro = Math.min(1, this.car.nitro + ITEMS.parachute.nitroRefill);
-        return true;
-      }
-      if (this.inPickupCutoff()) return false;
-      const inRange = this.customers
-        .filter(
-          (c) => Math.hypot(c.x - this.car.x, c.y - this.car.y) <= ITEMS.parachute.pickupRange,
-        )
-        .sort((a, b) => {
-          const rankA = a.passenger === "vip" ? 0 : a.golden ? 1 : 2;
-          const rankB = b.passenger === "vip" ? 0 : b.golden ? 1 : 2;
-          if (rankA !== rankB) return rankA - rankB;
-          return (
-            Math.hypot(a.x - this.car.x, a.y - this.car.y) -
-            Math.hypot(b.x - this.car.x, b.y - this.car.y)
-          );
-        });
-      const picked = inRange[0];
-      if (!picked) return false;
-      this.boardCustomer(picked, events);
-      this.car.nitro = Math.min(1, this.car.nitro + ITEMS.parachute.pickupNitroRefill);
-      return true;
+    if (item === "oilSlick" || item === "rocketSpring") {
+      return this.dropTrap(item, events);
     }
-    if (item === "goldenHail") {
-      if (this.fare) {
-        this.fare.golden = true;
-        this.fare.tips = roundCents(this.fare.tips + 5);
-        return true;
-      }
-      if (this.inPickupCutoff()) return false;
-      const sx = this.car.x + Math.cos(this.car.heading) * ITEMS.goldenHail.spawnAhead;
-      const sy = this.car.y + Math.sin(this.car.heading) * ITEMS.goldenHail.spawnAhead;
-      const point: Vec2 = isDriveableClear(this.city, this.world, sx, sy, 2)
-        ? [sx, sy]
-        : [this.car.x, this.car.y];
-      this.customers.push({
-        id: this.nextCustomerId++,
-        x: point[0],
-        y: point[1],
-        destinationIndex: pickDestinationIndex(this.graph, this.dropoffs, point, 140, 340),
-        passenger: "vip",
-        golden: true,
-      });
-      return true;
+    if (item === "tubeExpress") {
+      return this.startTubeExpress(events);
     }
-    if (item === "tubeWarp") {
-      const target =
-        this.fare?.destination ??
-        (this.customers[0] ? ([this.customers[0].x, this.customers[0].y] as Vec2) : undefined) ??
-        ([
-          this.car.x + Math.cos(this.car.heading) * ITEMS.tubeWarp.distance,
-          this.car.y + Math.sin(this.car.heading) * ITEMS.tubeWarp.distance,
-        ] as Vec2);
-      const path = this.graph.path([this.car.x, this.car.y], target);
-      const dest = path
-        ? advanceAlongPath(
-            path,
-            ITEMS.tubeWarp.distance,
-            this.fare ? ITEMS.tubeWarp.minRemaining : 0,
-          )
-        : null;
-      if (!dest || dest.distance < 1) return false;
-      const prevNitro = this.car.nitro;
-      Object.assign(this.car, createCarState(dest.point, dest.heading, this.world));
-      const speed = this.spec.maxSpeed * ITEMS.tubeWarp.exitSpeedFactor;
-      this.car.vx = Math.cos(dest.heading) * speed;
-      this.car.vy = Math.sin(dest.heading) * speed;
-      this.car.nitro = Math.min(1, prevNitro + ITEMS.tubeWarp.nitroRefill);
-      this.world.smashAt(dest.point[0], dest.point[1], 0, this.spec.radius * 1.5, []);
+    if (item === "shockwave") {
+      const r = ITEMS.shockwave.radius;
+      for (const trafficCar of this.traffic.cars) {
+        const dx = trafficCar.state.x - this.car.x;
+        const dy = trafficCar.state.y - this.car.y;
+        if (dx * dx + dy * dy <= r * r) {
+          this.traffic.flingOutward(trafficCar, this.car.x, this.car.y, ITEMS.shockwave.flingSpeed);
+        }
+      }
+      for (const bot of this.bots) {
+        const dx = bot.state.x - this.car.x;
+        const dy = bot.state.y - this.car.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > r) continue;
+        const nx = dist > 1e-4 ? dx / dist : Math.cos(this.car.heading);
+        const ny = dist > 1e-4 ? dy / dist : Math.sin(this.car.heading);
+        bot.state.vx += nx * ITEMS.shockwave.flingSpeed;
+        bot.state.vy += ny * ITEMS.shockwave.flingSpeed;
+      }
       return true;
     }
     const specItem = ITEMS[item];
@@ -813,6 +811,211 @@ export class SoloSession {
       addEffect(this.effects, item as ActiveEffect["kind"], specItem.seconds);
     }
     return true;
+  }
+
+  private dropTrap(kind: TrapKind, events: SoloEvent[]): boolean {
+    const spec = ITEMS[kind];
+    const owned = this.traps.filter((trap) => trap.owner === 0 && trap.kind === kind);
+    if (owned.length >= spec.maxPerCab) {
+      const oldest = owned[0]!;
+      const idx = this.traps.indexOf(oldest);
+      if (idx !== -1) this.traps.splice(idx, 1);
+    }
+    const x = this.car.x - Math.cos(this.car.heading) * spec.dropBehind;
+    const y = this.car.y - Math.sin(this.car.heading) * spec.dropBehind;
+    this.traps.push({
+      id: this.nextTrapId++,
+      kind,
+      owner: 0,
+      x,
+      y,
+      expiresAt: this.time + spec.ttlSeconds,
+      charges: spec.charges,
+      trafficHits: new Map(),
+    });
+    events.push({ kind: "trapPlaced", trap: kind, x, y });
+    return true;
+  }
+
+  private startTubeExpress(events: SoloEvent[]): boolean {
+    const target: Vec2 = this.fare?.destination ??
+      (this.customers[0] ? [this.customers[0].x, this.customers[0].y] : undefined) ?? [
+        this.car.x + Math.cos(this.car.heading) * ITEMS.tubeExpress.distance,
+        this.car.y + Math.sin(this.car.heading) * ITEMS.tubeExpress.distance,
+      ];
+    const roadPath = this.graph.path([this.car.x, this.car.y], target);
+    const speed = ITEMS.tubeExpress.distance / ITEMS.tubeExpress.seconds;
+    let path: Vec2[] | null = null;
+    let total = 0;
+    if (roadPath && roadPath.length >= 2) {
+      const len = pathLength(roadPath);
+      const stopBefore = this.fare ? ITEMS.tubeExpress.minRemaining : 0;
+      const clamped = Math.max(0, Math.min(ITEMS.tubeExpress.distance, len - stopBefore));
+      if (clamped >= 8) {
+        path = roadPath;
+        total = clamped;
+      }
+    }
+    if (!path) {
+      const fallbackDist = ITEMS.tubeExpress.distance * 0.6;
+      path = [
+        [this.car.x, this.car.y],
+        [
+          this.car.x + Math.cos(this.car.heading) * fallbackDist,
+          this.car.y + Math.sin(this.car.heading) * fallbackDist,
+        ],
+      ];
+      total = fallbackDist;
+    }
+    const dashSeconds = Math.max(0.5, Math.min(ITEMS.tubeExpress.seconds, total / speed));
+    this.tubeExpress = { path, traveled: 0, total, speed };
+    addEffect(this.effects, "tubeExpress", dashSeconds + 0.05);
+    this.car.nitro = Math.min(1, this.car.nitro + ITEMS.tubeExpress.nitroRefill);
+    events.push({ kind: "tubeExpress", duration: dashSeconds });
+    return true;
+  }
+
+  private stepTubeExpress(dt: number): ReturnType<typeof stepCar> {
+    const dash = this.tubeExpress!;
+    dash.traveled = Math.min(dash.total, dash.traveled + dash.speed * dt);
+    const sample = samplePathAt(dash.path, dash.traveled);
+    if (sample) {
+      this.car.x = sample.point[0];
+      this.car.y = sample.point[1];
+      this.car.z = this.world.groundHeight(this.car.x, this.car.y, this.car.z + 2);
+      this.car.heading = sample.heading;
+      this.car.vx = Math.cos(sample.heading) * dash.speed;
+      this.car.vy = Math.sin(sample.heading) * dash.speed;
+      this.car.vz = 0;
+      this.car.airborne = false;
+      this.car.drifting = false;
+      this.car.boosting = true;
+    }
+    const smashed: number[] = [];
+    this.world.smashAt(this.car.x, this.car.y, 0, this.spec.radius * 1.5, smashed);
+    const activeEffects = tickEffects(this.effects, dt);
+    this.effects.length = 0;
+    this.effects.push(...activeEffects);
+    if (dash.traveled >= dash.total - 1e-3 || !hasEffect(this.effects, "tubeExpress")) {
+      const exitSpeed = this.spec.maxSpeed * ITEMS.tubeExpress.exitSpeedFactor;
+      this.car.vx = Math.cos(this.car.heading) * exitSpeed;
+      this.car.vy = Math.sin(this.car.heading) * exitSpeed;
+      this.car.boosting = false;
+      this.tubeExpress = null;
+      const filtered = this.effects.filter((effect) => effect.kind !== "tubeExpress");
+      this.effects.length = 0;
+      this.effects.push(...filtered);
+    }
+    return {
+      hitWall: false,
+      splashed: false,
+      launched: false,
+      landed: false,
+      airTime: 0,
+      smashed,
+      driftBoost: 0,
+    };
+  }
+
+  private stepRoyalEscortWingmen(events: SoloEvent[]): void {
+    const cos = Math.cos(this.car.heading);
+    const sin = Math.sin(this.car.heading);
+    const wingReach = ITEMS.royalEscort.wingRadius;
+    for (const side of [-1, 1]) {
+      const wx =
+        this.car.x - cos * ITEMS.royalEscort.wingBack - sin * ITEMS.royalEscort.wingSide * side;
+      const wy =
+        this.car.y - sin * ITEMS.royalEscort.wingBack + cos * ITEMS.royalEscort.wingSide * side;
+      for (const trafficCar of this.traffic.cars) {
+        if (Math.abs(this.car.z - trafficCar.state.z) > VERTICAL_CLEARANCE) continue;
+        if ((trafficCar.knock?.lift ?? 0) > 1.2) continue;
+        if (Math.hypot(trafficCar.state.x - wx, trafficCar.state.y - wy) > wingReach + 1.5)
+          continue;
+        this.traffic.flingOutward(trafficCar, wx, wy, ITEMS.royalEscort.trafficFling);
+        if (this.fare)
+          this.awardTip("smash", roundCents(ITEMS.juggernaut.smashTip * this.combo), events);
+      }
+      for (const bot of this.bots) {
+        if (Math.abs(this.car.z - bot.state.z) > VERTICAL_CLEARANCE) continue;
+        if (hasEffect(bot.effects, "juggernaut") || hasEffect(bot.effects, "kaiju")) continue;
+        const dist = Math.hypot(bot.state.x - wx, bot.state.y - wy);
+        if (dist > wingReach + CARS[bot.car].radius) continue;
+        if (this.time < (this.wingShoves.get(bot.net) ?? -Infinity)) continue;
+        this.wingShoves.set(bot.net, this.time + 0.5);
+        const nx = dist > 1e-6 ? (bot.state.x - wx) / dist : -sin * side;
+        const ny = dist > 1e-6 ? (bot.state.y - wy) / dist : cos * side;
+        bot.state.vx += nx * ITEMS.royalEscort.rivalShove;
+        bot.state.vy += ny * ITEMS.royalEscort.rivalShove;
+      }
+    }
+  }
+
+  private stepTraps(events: SoloEvent[]): void {
+    this.traps = this.traps.filter((trap) => trap.expiresAt > this.time && trap.charges > 0);
+    for (let i = this.traps.length - 1; i >= 0; i--) {
+      const trap = this.traps[i]!;
+      const spec = ITEMS[trap.kind];
+      for (const bot of this.bots) {
+        if (trap.charges <= 0) break;
+        if (
+          bot.net === trap.owner ||
+          Math.abs(bot.state.z - this.world.groundHeight(trap.x, trap.y)) > VERTICAL_CLEARANCE
+        ) {
+          continue;
+        }
+        if (hasEffect(bot.effects, "juggernaut") || hasEffect(bot.effects, "kaiju")) continue;
+        if (
+          Math.hypot(bot.state.x - trap.x, bot.state.y - trap.y) >
+          spec.radius + CARS[bot.car].radius
+        ) {
+          continue;
+        }
+        if (trap.kind === "oilSlick") {
+          addEffect(bot.effects, "soapy", ITEMS.oilSlick.soapySeconds);
+          addEffect(bot.effects, "spin", ITEMS.oilSlick.spinSeconds);
+        } else {
+          bot.state.vz = Math.max(bot.state.vz, ITEMS.rocketSpring.launchVz);
+          bot.state.airborne = true;
+          bot.state.vx += Math.cos(bot.state.heading) * ITEMS.rocketSpring.forwardKick;
+          bot.state.vy += Math.sin(bot.state.heading) * ITEMS.rocketSpring.forwardKick;
+          addEffect(bot.effects, "spin", ITEMS.rocketSpring.spinSeconds);
+        }
+        trap.charges--;
+        this.money = roundCents(this.money + spec.prankBonus);
+        events.push({
+          kind: "trapHit",
+          net: bot.net,
+          owner: trap.owner,
+          trap: trap.kind,
+          x: trap.x,
+          y: trap.y,
+          bonus: spec.prankBonus,
+        });
+      }
+      if (trap.charges <= 0) {
+        this.traps.splice(i, 1);
+        continue;
+      }
+      for (const trafficCar of this.traffic.cars) {
+        if ((trafficCar.knock?.lift ?? 0) > 1.2) continue;
+        if (this.time < (trap.trafficHits.get(trafficCar.id) ?? -Infinity)) continue;
+        if (
+          Math.hypot(trafficCar.state.x - trap.x, trafficCar.state.y - trap.y) >
+          spec.radius + 1.5
+        ) {
+          continue;
+        }
+        trap.trafficHits.set(trafficCar.id, this.time + 0.5);
+        if (trap.kind === "oilSlick") {
+          this.traffic.flingOutward(trafficCar, trap.x, trap.y, 12);
+        } else {
+          this.traffic.flingOutward(trafficCar, trap.x, trap.y, 18);
+          if (trafficCar.knock) {
+            trafficCar.knock.rise = Math.max(trafficCar.knock.rise, ITEMS.rocketSpring.trafficRise);
+          }
+        }
+      }
+    }
   }
 
   private boardCustomer(picked: SoloCustomer, events: SoloEvent[]): void {
@@ -900,12 +1103,14 @@ export class SoloSession {
   }
 
   private updateFareLifecycle(dt: number, events: SoloEvent[]): void {
+    const magnetized = hasEffect(this.effects, "magnet");
+    const stopOk = magnetized || speedOf(this.car) <= DRIFT_STOP_SPEED;
     if (!this.fare) {
       if (this.inPickupCutoff()) return;
-      if (speedOf(this.car) <= DRIFT_STOP_SPEED) {
+      const pickupRange = magnetized ? ITEMS.magnet.fareRadius : this.pickupRadius;
+      if (stopOk) {
         const picked = this.customers.find(
-          (customer) =>
-            Math.hypot(customer.x - this.car.x, customer.y - this.car.y) <= this.pickupRadius,
+          (customer) => Math.hypot(customer.x - this.car.x, customer.y - this.car.y) <= pickupRange,
         );
         if (picked) this.boardCustomer(picked, events);
       }
@@ -928,14 +1133,13 @@ export class SoloSession {
       this.fare.destination[0] - this.car.x,
       this.fare.destination[1] - this.car.y,
     );
-    if (dist <= DROPOFF_RADIUS && speedOf(this.car) <= DRIFT_STOP_SPEED) {
+    if (dist <= DROPOFF_RADIUS && stopOk) {
       this.completeDropoff(events);
     }
   }
 
   private updateClock(dt: number, events: SoloEvent[]): void {
-    const frozen = hasEffect(this.effects, "freezeClock");
-    if (!frozen && this.timeLeft > 0) {
+    if (this.timeLeft > 0) {
       this.timeLeft = stepCountdownClock(this.timeLeft, dt);
     }
     if (this.timeLeft <= 0) {
@@ -1064,12 +1268,6 @@ export class SoloSession {
           car.vx *= cap / speed;
           car.vy *= cap / speed;
         }
-      } else if (!car.airborne) {
-        car.vz = CHAOS_ORB_CONFIG.earthquakeHopVz;
-        car.airborne = true;
-        const side = this.random() < 0.5 ? 1 : -1;
-        car.vx += -Math.sin(car.heading) * side * CHAOS_ORB_CONFIG.earthquakeLateralJolt;
-        car.vy += Math.cos(car.heading) * side * CHAOS_ORB_CONFIG.earthquakeLateralJolt;
       }
     };
     applyCabTremor(0, this.car, this.spec);
@@ -1120,7 +1318,15 @@ export class SoloSession {
         if (outcome.claimerNet === 0) addEffect(this.effects, "sirenPlow", outcome.duration);
         else if (claimerBot) addEffect(claimerBot.effects, "sirenPlow", outcome.duration);
         break;
-      case "londonFog":
+      case "hyperLondon":
+        addEffect(this.effects, outcome.claimerNet === 0 ? "hyperGrip" : "hyper", outcome.duration);
+        for (const bot of this.bots) {
+          addEffect(
+            bot.effects,
+            bot.net === outcome.claimerNet ? "hyperGrip" : "hyper",
+            outcome.duration,
+          );
+        }
         break;
       case "soapStorm":
         if (outcome.claimerNet !== 0) addEffect(this.effects, "soapy", outcome.duration);
@@ -1130,6 +1336,10 @@ export class SoloSession {
         break;
       case "earthquake":
         this.nextQuakeTremorAt = this.time;
+        if (outcome.claimerNet !== 0) addEffect(this.effects, "lowGrav", outcome.duration);
+        for (const bot of this.bots) {
+          if (bot.net !== outcome.claimerNet) addEffect(bot.effects, "lowGrav", outcome.duration);
+        }
         break;
     }
   }
@@ -1223,7 +1433,7 @@ export class SoloSession {
   }
 
   private stepBots(dt: number, events: SoloEvent[]): void {
-    const escorting = hasEffect(this.effects, "escort");
+    const escorting = hasEffect(this.effects, "royalEscort");
     const fx = Math.cos(this.car.heading);
     const fy = Math.sin(this.car.heading);
     const orbTarget = this.chaosOrb.raceTarget(this.time);
@@ -1283,11 +1493,11 @@ export class SoloSession {
         const side = -dx * fy + dy * fx;
         if (
           ahead >= -6 &&
-          ahead <= ITEMS.escort.range &&
-          Math.abs(side) <= ITEMS.escort.halfWidth
+          ahead <= ITEMS.royalEscort.range &&
+          Math.abs(side) <= ITEMS.royalEscort.halfWidth
         ) {
           const sign = side >= 0 ? 1 : -1;
-          const nudge = ITEMS.escort.sideSpeed * dt * sign;
+          const nudge = ITEMS.royalEscort.sideSpeed * dt * sign;
           bot.state.vx += -fy * nudge;
           bot.state.vy += fx * nudge;
           if (this.time - bot.lastEmoteAt >= SOLO_BOT_EMOTE_COOLDOWN) {
@@ -1357,11 +1567,11 @@ export class SoloSession {
   private stepTraffic(dt: number): void {
     const cabs = [this.car, ...this.bots.map((bot) => bot.state)];
     const escorts: EscortSource[] = [];
-    if (hasEffect(this.effects, "escort") || hasEffect(this.effects, "sirenPlow")) {
+    if (hasEffect(this.effects, "royalEscort") || hasEffect(this.effects, "sirenPlow")) {
       escorts.push({ x: this.car.x, y: this.car.y, heading: this.car.heading });
     }
     for (const bot of this.bots) {
-      if (hasEffect(bot.effects, "escort") || hasEffect(bot.effects, "sirenPlow")) {
+      if (hasEffect(bot.effects, "royalEscort") || hasEffect(bot.effects, "sirenPlow")) {
         escorts.push({ x: bot.state.x, y: bot.state.y, heading: bot.state.heading });
       }
     }
@@ -1395,11 +1605,12 @@ export class SoloSession {
   }
 
   private resolveCollisions(effectiveSpec: CarSpec, dt: number, events: SoloEvent[]): void {
-    const hover = hasEffect(this.effects, "hover");
-    const overdrive = hasEffect(this.effects, "overdrive");
+    const phaseTraffic =
+      hasEffect(this.effects, "overdrive") || hasEffect(this.effects, "hyperGrip");
     const juggernaut = hasEffect(this.effects, "juggernaut");
     const kaiju = hasEffect(this.effects, "kaiju");
     const sirenPlow = hasEffect(this.effects, "sirenPlow");
+    const tubeExpress = hasEffect(this.effects, "tubeExpress");
     const pinball = hasEffect(this.effects, "pinball");
     for (let i = 0; i < this.bots.length; i++) {
       const bot = this.bots[i]!;
@@ -1416,20 +1627,19 @@ export class SoloSession {
       }
     }
     for (const trafficCar of this.traffic.cars) {
-      if (Math.abs(this.car.z - trafficCar.state.z) <= VERTICAL_CLEARANCE) {
+      if (!phaseTraffic && Math.abs(this.car.z - trafficCar.state.z) <= VERTICAL_CLEARANCE) {
         const { x, y, vx, vy } = this.car;
         if (this.traffic.hit(trafficCar, this.car, effectiveSpec)) {
-          if (overdrive) {
-            this.car.x = x;
-            this.car.y = y;
-            this.car.vx = vx;
-            this.car.vy = vy;
-          } else if (juggernaut || kaiju || sirenPlow) {
+          if (juggernaut || kaiju || sirenPlow || tubeExpress) {
             this.traffic.flingOutward(
               trafficCar,
               x,
               y,
-              sirenPlow ? SIREN_PLOW_FLING_SPEED : ITEMS.shockwave.flingSpeed,
+              tubeExpress
+                ? ITEMS.tubeExpress.trafficFling
+                : sirenPlow
+                  ? SIREN_PLOW_FLING_SPEED
+                  : ITEMS.shockwave.flingSpeed,
             );
             this.car.vx = vx;
             this.car.vy = vy;
@@ -1439,14 +1649,20 @@ export class SoloSession {
           } else if (pinball) {
             this.traffic.flingOutward(trafficCar, x, y, PINBALL_EFFECT.trafficFling);
             this.pinballDeflect(trafficCar.state.x, trafficCar.state.y);
-            if (!hover) this.world.resolveShore(this.car, x, y, effectiveSpec.radius);
-          } else if (!hover) {
+            this.world.resolveShore(this.car, x, y, effectiveSpec.radius);
+          } else {
             this.world.resolveShore(this.car, x, y, effectiveSpec.radius);
           }
         }
       }
       for (const bot of this.bots) {
-        if (Math.abs(bot.state.z - trafficCar.state.z) > VERTICAL_CLEARANCE) continue;
+        if (
+          hasEffect(bot.effects, "hyperGrip") ||
+          hasEffect(bot.effects, "overdrive") ||
+          Math.abs(bot.state.z - trafficCar.state.z) > VERTICAL_CLEARANCE
+        ) {
+          continue;
+        }
         const { x, y, vx, vy } = bot.state;
         const botSpec = applyEffects(CARS[bot.car], IDLE_INPUT, bot.effects).spec;
         if (this.traffic.hit(trafficCar, bot.state, botSpec)) {

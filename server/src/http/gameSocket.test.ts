@@ -633,12 +633,12 @@ describe("WebSocket /ws next public round", () => {
     const { token, user } = await registerUser(app);
     const joinSpy = vi.spyOn(Lobby.prototype, "join");
     const perks = new AdPerksStore(redis);
-    await perks.grantStartItem(user.id, "freezeClock");
+    await perks.grantStartItem(user.id, "tubeExpress");
 
     const client = await connectSocket(url);
     client.send(hello(token));
     const first = await client.next("welcome");
-    expect(first).toMatchObject({ t: "welcome", chargedStart: "freezeClock" });
+    expect(first).toMatchObject({ t: "welcome", chargedStart: "tubeExpress" });
     expect(await perks.peekStartItem(user.id)).toBeNull();
 
     const firstWorld = (await joinSpy.mock.results[0]!.value) as WorldHandle;

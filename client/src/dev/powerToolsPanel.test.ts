@@ -103,21 +103,21 @@ describe("powerToolsPanel", () => {
 
     const orbButtons = nodes.filter((n) => n.getAttribute("data-orb") !== null);
     expect(orbButtons.map((b) => b.getAttribute("data-orb"))).toHaveLength(CHAOS_ORB_KINDS.length);
-    orbButtons.find((b) => b.getAttribute("data-orb") === "londonFog")!.click();
-    expect(controller.spawnOrb).toHaveBeenCalledWith("londonFog");
+    orbButtons.find((b) => b.getAttribute("data-orb") === "hyperLondon")!.click();
+    expect(controller.spawnOrb).toHaveBeenCalledWith("hyperLondon");
 
     nodes.find((n) => n.children.includes("Trigger Orb Now"))!.click();
     orbButtons.find((b) => b.getAttribute("data-orb") === "pinballBomb")!.click();
     expect(controller.triggerOrb).toHaveBeenCalledWith("pinballBomb");
 
-    const tubeWarpBtn = powerButtons.find((b) => b.getAttribute("data-item") === "tubeWarp")!;
-    tubeWarpBtn.click();
-    expect(controller.trigger).toHaveBeenCalledWith("tubeWarp");
+    const tubeExpressBtn = powerButtons.find((b) => b.getAttribute("data-item") === "tubeExpress")!;
+    tubeExpressBtn.click();
+    expect(controller.trigger).toHaveBeenCalledWith("tubeExpress");
 
     const grantToggle = nodes.find((n) => n.children.includes("Grant to Slot (Q)"))!;
     grantToggle.click();
-    tubeWarpBtn.click();
-    expect(controller.grant).toHaveBeenCalledWith("tubeWarp");
+    tubeExpressBtn.click();
+    expect(controller.grant).toHaveBeenCalledWith("tubeExpress");
 
     const clearBtn = nodes.find((n) => n.children.includes("Clear Effects"))!;
     const nitroBtn = nodes.find((n) => n.children.includes("Fill Nitro"))!;
@@ -128,7 +128,7 @@ describe("powerToolsPanel", () => {
 
     controller = undefined;
     refresh();
-    expect(tubeWarpBtn.disabled).toBe(true);
+    expect(tubeExpressBtn.disabled).toBe(true);
     expect(clearBtn.disabled).toBe(true);
     expect(toasts.length).toBeGreaterThanOrEqual(4);
   });

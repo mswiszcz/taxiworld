@@ -58,6 +58,7 @@ function smashRig(groundAt: (x: number, y: number) => number = () => 0, items: S
   const crunch = vi.fn();
   const shake = vi.fn();
   const debrisPuff = vi.fn();
+  const moneyBurst = vi.fn();
   const chunks = new ChunkPool(1, () => 0.5);
   const smash = new StreetSmash({
     streetLife: {
@@ -70,13 +71,13 @@ function smashRig(groundAt: (x: number, y: number) => number = () => 0, items: S
     groundAt,
     sound: { crunch } as unknown as Sound,
     words: { hit } as unknown as ComicWords,
-    effects: () => ({ debrisPuff }) as unknown as CabEffects,
+    effects: () => ({ debrisPuff, moneyBurst }) as unknown as CabEffects,
     shake,
     chunks,
     vfx: 1,
     random: seededRandom(),
   });
-  return { smash, chunks, hit, crunch, shake, debrisPuff, setBroken, setGrowth };
+  return { smash, chunks, hit, crunch, shake, debrisPuff, moneyBurst, setBroken, setGrowth };
 }
 
 describe("StreetSmash.shatterSlot", () => {
@@ -371,6 +372,21 @@ describe("StreetSmash own persistent debris pool", () => {
     }
     expect(smash.chunks.count).toBeGreaterThan(0);
 
+    smash.dispose();
+  });
+
+  it("throws moneyBurst instead of debris when culprit has midas", () => {
+    const bench: ScatterItem = { kind: "bench", position: [0, 4.5], heading: 0 };
+    const { smash, chunks, debrisPuff, moneyBurst } = smashRig(() => 0, [bench]);
+    smash.update(0, 0.016, [{ ...cabAt(0), midas: true }], listener);
+    expect(moneyBurst).toHaveBeenCalledTimes(1);
+    expect(debrisPuff).not.toHaveBeenCalled();
+    expect(chunks.count).toBe(0);
+    expect(smash.shards.count).toBe(0);
+
+    smash.shatterSlot(billboard, [{ ...cabAt(-1), midas: true }], 1, listener);
+    expect(moneyBurst).toHaveBeenCalledTimes(2);
+    expect(smash.shards.count).toBe(0);
     smash.dispose();
   });
 });

@@ -225,7 +225,7 @@ describe("Chaos Orbs in Simulation", () => {
     expect(dropoff.earned).toBeGreaterThan(baseDrop.earned * 1.8);
   });
 
-  it("emits tremors that hop rivals & traffic while keeping claimer grounded with nitro during Earthquake", () => {
+  it("gives rivals lowGrav and keeps claimer grounded with nitro during Low-Grav Quake", () => {
     const { sim, host, rival, spot } = setupWithOrb("earthquake");
     host.car.nitro = 0.2;
     rival.car.airborne = false;
@@ -235,11 +235,29 @@ describe("Chaos Orbs in Simulation", () => {
     const events = run(sim, CHAOS_ORB_CONFIG.windupSeconds + 0.1);
 
     expect(ofKind(events, "quakeTremor").length).toBeGreaterThanOrEqual(1);
+    expect(hasEffect(host.effects, "lowGrav")).toBe(false);
+    expect(hasEffect(rival.effects, "lowGrav")).toBe(true);
     expect(host.car.airborne).toBe(false);
+    expect(rival.car.airborne).toBe(false);
     expect(host.car.nitro).toBe(1);
-    expect(rival.car.airborne).toBe(true);
-    expect(rival.car.vz).toBeGreaterThan(0);
     expect(sim.traffic.cars.some((c) => c.knock !== null)).toBe(true);
+  });
+
+  it("applies hyperGrip with traffic phasing to claimer and hyper to rivals during Hyper London", () => {
+    const { sim, host, rival, spot } = setupWithOrb("hyperLondon");
+    park(host, spot);
+    sim.step();
+    run(sim, CHAOS_ORB_CONFIG.windupSeconds);
+
+    expect(hasEffect(host.effects, "hyperGrip")).toBe(true);
+    expect(hasEffect(rival.effects, "hyper")).toBe(true);
+
+    const trafficCar = sim.traffic.cars[0]!;
+    trafficCar.knock = null;
+    park(host, [trafficCar.state.x - 1, trafficCar.state.y], 0);
+    host.car.vx = 25;
+    sim.step();
+    expect(trafficCar.knock).toBeNull();
   });
 
   it("lets bots race and claim orbs when chaosOrbBots is true and blocks them when false", () => {
@@ -276,12 +294,12 @@ describe("Chaos Orbs in Simulation", () => {
   });
 
   it("supports immediate spawnOrb and triggerOrb dev commands", () => {
-    const { sim, host, rival } = setupWithOrb("londonFog");
+    const { sim, host, rival } = setupWithOrb("hyperLondon");
     sim.devPower(host.profile.id, "clear");
     expect(sim.activeChaosOrb()).toBeNull();
 
-    expect(sim.devPower(host.profile.id, "spawnOrb", undefined, "londonFog")).toBe(true);
-    expect(sim.activeChaosOrb()).toMatchObject({ kind: "londonFog", phase: "active" });
+    expect(sim.devPower(host.profile.id, "spawnOrb", undefined, "hyperLondon")).toBe(true);
+    expect(sim.activeChaosOrb()).toMatchObject({ kind: "hyperLondon", phase: "active" });
 
     expect(sim.devPower(host.profile.id, "triggerOrb", undefined, "pinballBomb")).toBe(true);
     expect(sim.activeChaosOrb()).toMatchObject({

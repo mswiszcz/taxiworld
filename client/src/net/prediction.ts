@@ -188,7 +188,6 @@ export class CarPredictor {
   }
 
   private step(input: DriveInput, ticksAhead: number, touched?: TrafficContact[]): StepResult {
-    const hover = hasEffect(this.effects, "hover");
     const driven = applyEffects(this.spec, input, this.effects);
     const result = stepCar(this.car, driven.input, driven.spec, this.world, TICK_DT);
     this.effects = tickEffects(this.effects, TICK_DT);
@@ -196,7 +195,7 @@ export class CarPredictor {
     const body = applyEffects(this.spec, input, this.effects).spec;
     const { x, y } = this.car;
     this.meetTraffic(body, Math.min(ticksAhead * TICK_DT, TRAFFIC_CONTACT.lead), touched);
-    if (!hover) this.world.resolveShore(this.car, x, y, body.radius);
+    this.world.resolveShore(this.car, x, y, body.radius);
     return result;
   }
 
@@ -213,11 +212,12 @@ export class CarPredictor {
   }
 
   private meetTraffic(body: ContactBody, ahead: number, touched?: TrafficContact[]): void {
-    if (hasEffect(this.effects, "overdrive")) return;
+    if (hasEffect(this.effects, "overdrive") || hasEffect(this.effects, "hyperGrip")) return;
     const plow =
       hasEffect(this.effects, "juggernaut") ||
       hasEffect(this.effects, "kaiju") ||
-      hasEffect(this.effects, "sirenPlow");
+      hasEffect(this.effects, "sirenPlow") ||
+      hasEffect(this.effects, "tubeExpress");
     for (const car of this.traffic) {
       if (car.lift > TRAFFIC_CONTACT.airborne || this.knocked.has(car.id)) continue;
       if (Math.abs(this.car.z - car.z) > VERTICAL_CLEARANCE) continue;

@@ -1530,7 +1530,7 @@ describe("createCityRuntime", () => {
       const { sim: partySim } = setup({
         party: { roundSeconds: 60, hardCapSeconds: 90, countdownSeconds: 0, sharedClock: false },
       });
-      const partyCab = join(partySim, "b", { startItem: "freezeClock" });
+      const partyCab = join(partySim, "b", { startItem: "magnet" });
       expect(partyCab.item).toBeNull();
     });
   });
@@ -1797,7 +1797,7 @@ describe("createCityRuntime", () => {
       expect(cab.fare?.later).toEqual([]);
     });
 
-    it("blocks new pickups, parachute pickups, goldenHail spawns, snapshots, and replenish in the last 3 seconds", () => {
+    it("blocks new pickups, snapshots, and replenish in the last 3 seconds", () => {
       const { sim } = setup();
       const cab = join(sim, "a");
       regularCustomers(sim);
@@ -1809,15 +1809,6 @@ describe("createCityRuntime", () => {
       expect(new SnapshotFrame(sim).messageFor(cab).u).toEqual([]);
       expect(ofKind(sim.step(), "pickup")).toEqual([]);
       expect(cab.fare).toBeNull();
-
-      cab.item = "parachute";
-      expect(sim.parachute(cab)).toBe(false);
-      expect(cab.fare).toBeNull();
-
-      cab.item = "goldenHail";
-      const beforeCount = sim.customers.all.length;
-      expect(sim.goldenHail(cab)).toBe(false);
-      expect(sim.customers.all.length).toBe(beforeCount);
 
       while (sim.customers.all.length > 2) {
         const next = sim.customers.all[0]!;

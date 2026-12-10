@@ -270,21 +270,22 @@ export class RoadGraph {
   }
 }
 
-export function advanceAlongPath(
-  path: readonly Vec2[],
-  maxDistance: number,
-  stopBeforeEnd = 0,
-): { point: Vec2; heading: number; distance: number } | null {
-  if (path.length < 2) return null;
+export function pathLength(path: readonly Vec2[]): number {
   let total = 0;
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1]!;
     const b = path[i]!;
     total += Math.hypot(b[0] - a[0], b[1] - a[1]);
   }
-  const goalDist = Math.max(0, Math.min(maxDistance, total - stopBeforeEnd));
-  if (goalDist <= 0) return null;
-  let remaining = goalDist;
+  return total;
+}
+
+export function samplePathAt(
+  path: readonly Vec2[],
+  distance: number,
+): { point: Vec2; heading: number } | null {
+  if (path.length < 2) return null;
+  let remaining = Math.max(0, distance);
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1]!;
     const b = path[i]!;
@@ -296,10 +297,22 @@ export function advanceAlongPath(
       return {
         point: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t],
         heading,
-        distance: goalDist,
       };
     }
     remaining -= segLen;
   }
   return null;
+}
+
+export function advanceAlongPath(
+  path: readonly Vec2[],
+  maxDistance: number,
+  stopBeforeEnd = 0,
+): { point: Vec2; heading: number; distance: number } | null {
+  if (path.length < 2) return null;
+  const total = pathLength(path);
+  const goalDist = Math.max(0, Math.min(maxDistance, total - stopBeforeEnd));
+  if (goalDist <= 0) return null;
+  const sample = samplePathAt(path, goalDist);
+  return sample ? { ...sample, distance: goalDist } : null;
 }

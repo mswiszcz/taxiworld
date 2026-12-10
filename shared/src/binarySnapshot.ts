@@ -13,6 +13,7 @@ import type {
   SnapshotMessage,
   SurgeTuple,
   TrafficTuple,
+  TrapTuple,
 } from "./protocol.ts";
 
 export const BINARY_SNAPSHOT_TAG = 0x53;
@@ -23,6 +24,7 @@ const SECTION_SURGE_DEFINED = 2;
 const SECTION_SURGE_VALUE = 4;
 const SECTION_ORB_DEFINED = 8;
 const SECTION_ORB_VALUE = 16;
+const SECTION_TRAPS = 32;
 
 const TRAFFIC_EXTENDED = 0x80;
 const ORB_CLAIMER_NET = 1;
@@ -185,7 +187,8 @@ export function encodeBinarySnapshot(message: SnapshotMessage): Uint8Array<Array
     (message.z !== undefined ? SECTION_SURGE_DEFINED : 0) |
     (message.z ? SECTION_SURGE_VALUE : 0) |
     (message.o !== undefined ? SECTION_ORB_DEFINED : 0) |
-    (message.o ? SECTION_ORB_VALUE : 0);
+    (message.o ? SECTION_ORB_VALUE : 0) |
+    (message.h !== undefined ? SECTION_TRAPS : 0);
 
   writer.u8(BINARY_SNAPSHOT_TAG);
   writer.u8(BINARY_SNAPSHOT_VERSION);
@@ -280,6 +283,16 @@ export function encodeBinarySnapshot(message: SnapshotMessage): Uint8Array<Array
     writer.u8(orbFlags);
     if (orb[4] !== undefined) writer.u32(orb[4]);
     if (orb[5] !== undefined) writer.str(orb[5]);
+  }
+
+  if (message.h !== undefined) {
+    writer.u16(message.h.length);
+    for (const [id, x, y, kind] of message.h) {
+      writer.u32(id);
+      writer.i32(x * 100);
+      writer.i32(y * 100);
+      writer.u8(kind);
+    }
   }
 
   const s = message.s;
@@ -460,6 +473,15 @@ export function decodeBinarySnapshot(data: ArrayBuffer | Uint8Array): SnapshotMe
     }
   }
 
+  let h: TrapTuple[] | undefined;
+  if ((sectionFlags & SECTION_TRAPS) !== 0) {
+    const trapCount = reader.u16();
+    h = [];
+    for (let i = 0; i < trapCount; i++) {
+      h.push([reader.u32(), reader.i32() / 100, reader.i32() / 100, reader.u8()]);
+    }
+  }
+
   const net = reader.u32();
   const timeLeft = reader.i32() / 100;
   const money = reader.i32() / 100;
@@ -556,6 +578,7 @@ export function decodeBinarySnapshot(data: ArrayBuffer | Uint8Array): SnapshotMe
     w,
     ...(z !== undefined && { z }),
     ...(o !== undefined && { o }),
+    ...(h !== undefined && { h }),
     s,
   };
 }

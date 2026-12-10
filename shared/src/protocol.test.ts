@@ -122,13 +122,17 @@ describe("snapshot encoding", () => {
 
     const windup = snapshot({
       chaosOrb: {
-        kind: "londonFog",
+        kind: "hyperLondon",
         phase: "windup",
         landmark: 1,
         remaining: 2.7,
         claimerNet: 5,
         claimerName: "Ace",
       },
+      traps: [
+        { id: 1, kind: "oilSlick", x: 12.34, y: -56.78 },
+        { id: 2, kind: "rocketSpring", x: -4.5, y: 8.25 },
+      ],
     });
     expect(decodeSnapshot(JSON.parse(JSON.stringify(encodeSnapshot(windup))))).toEqual(windup);
 
@@ -289,7 +293,7 @@ describe("clientMessageSchema", () => {
 
   it("accepts devPower orb actions", () => {
     expect(
-      clientMessageSchema.safeParse({ t: "devPower", action: "spawnOrb", orb: "londonFog" })
+      clientMessageSchema.safeParse({ t: "devPower", action: "spawnOrb", orb: "hyperLondon" })
         .success,
     ).toBe(true);
     expect(

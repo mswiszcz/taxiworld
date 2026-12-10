@@ -13,6 +13,7 @@ import type {
   ShiftStats,
   StampView,
   StepResult,
+  Vec2,
 } from "@taxiworld/shared";
 import type { Leg } from "./customers.ts";
 import type { InputQueue } from "./inputQueue.ts";
@@ -106,6 +107,7 @@ export interface Cab {
   lastMidasDropAt: number;
   lastDriftArcAt: number;
   lastEmoteAt: number;
+  tubeExpress: { path: Vec2[]; traveled: number; total: number; speed: number } | null;
   revengeTarget: number | null;
   revengeUntil: number;
   firstShiftEligible: boolean;

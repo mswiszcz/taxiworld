@@ -185,7 +185,7 @@ A cab picks up the **nearest** available waiting customer within `PICKUP_RADIUS`
 - speed < `STOPPED_SPEED` (**4.5 m/s**), or speed < `DRIFT_STOP_SPEED` (**7.5 m/s**) while the handbrake is held (a drift-stop; velocity snaps to 0 on pickup);
 - on the ground (`car.airborne` is false; `z` is absolute height, see [[Terrain and Physics]]);
 - not out of its own time: an unshared clock at zero takes no pickups (`outOfOwnTime` in `server/src/game/simulation.ts`);
-- not in the final **3 s** (`CUSTOMERS.pickupCutoffSeconds`): once an on-shift cab's `timeLeft <= 3 s`, street pickups, Parachute pickups, and Golden Hail customer spawns are blocked, waiting customers are hidden in snapshots, and customer replenishment pauses when every active cab is in cutoff.
+- not in the final **3 s** (`CUSTOMERS.pickupCutoffSeconds`): once an on-shift cab's `timeLeft <= 3 s`, street pickups are blocked, waiting customers are hidden in snapshots, and customer replenishment pauses when every active cab is in cutoff.
 
 Cabs are checked slowest first, so when two qualify on the same tick the slower one wins (exact ties go to the earlier joiner). A customer reserved for another cab (poach priority, see [[#Poaching]]) is not available until the reservation ends.
 
@@ -335,40 +335,40 @@ Weights interpolate linearly; the item is uniform within its tier.
 
 - `useItem` uses the held item on the next tick (`itemUsed` event) and only on shift.
 
-| Item               | Tier     | Effect                                                                                                                                     |
-| ------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Juggernaut Bus     | rare     | `juggernaut` 7 s: mass x4, immovable in bumps, smashes traffic/props without slowing, +£3 smash tip, poach-proof.                          |
-| Fare & Coin Magnet | common   | `magnet` 8 s: coin reach 25 m, drive-by pickup/dropoff within 22 m at any speed.                                                           |
-| Shockwave Blast    | uncommon | Instant: flings traffic and rival cabs within 35 m, breaks props, poaches rivals in range (`cause: shockwave`).                            |
-| Overdrive Ghost    | uncommon | `overdrive` 6 s: max speed x1.45, acceleration x2.2, nitro held full, phases through traffic with near-miss tips.                          |
-| Freeze Clock       | rare     | `freezeClock` 8 s: pauses active fare timer (and unshared party shift clock; synchronized wave clock keeps ticking), style tips x2.        |
-| Rocket Vault       | common   | Instant: launches airborne (`vz = 15 m/s`, forward boost up to 1.35× max speed) to clear traffic; slams on landing (18 m blast, no poach). |
-| Blue-Light Escort  | common   | `escort` 8 s: traffic within 55 m ahead slows and pulls to the kerb; expands traffic Close Shave reach (+2.5 m).                           |
-| Hydro-Hover        | uncommon | `hover` 8 s: skim across deep water at up to 1.15× max speed with no splash penalty, shore pushback, or shallow-water drag.                |
-| Parachute Express  | uncommon | Instant: drops off aboard fare from 110 m (or air-drops into a pickup within 75 m) with style bonus and nitro refill.                      |
-| Golden Hail        | uncommon | Instant: converts current fare into a 3× Mega Surge fare (or hails a reserved VIP customer 32 m ahead).                                    |
-| Midas Smash        | uncommon | `midas` 8 s: props/shaves/shakedowns pay extra Cab Coins + +£2 gold tips and leave a coin trail behind your cab.                           |
-| Tube Warp          | rare     | Instant: warps 250 m along the road network toward your destination (or next customer) with exit boost and +40% nitro.                     |
-| Phantom Fleet      | rare     | `phantomFleet` 8 s: twin holographic decoys widen coin/prop sweep to 5.5 m and intercept/spin-out one incoming poacher.                    |
-| Drift Storm        | rare     | `driftStorm` 8 s: 2× drift boost charge, holds combo on traffic bumps, and zaps nearby rivals/traffic with lightning arcs while drifting.  |
-| Micro Cab          | rare     | `rc` 10 s: shrinks your cab to a nimble 0.5× micro-cab (`radius × 0.6`, `turnRate × 1.35`, `accel × 1.3`, `maxSpeed × 1.08`).              |
+| Item               | Tier     | Effect                                                                                                                                                  |
+| ------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Fare & Coin Magnet | common   | `magnet` 8 s: coin reach 25 m (animated magnet pull toward cab), drive-by pickup/dropoff within 22 m at any speed.                                      |
+| Rocket Vault       | common   | Instant: launches airborne (`vz = 15 m/s`, forward boost up to 1.35× max speed) to clear traffic; slams on landing (18 m blast, no poach).              |
+| Micro Cab          | common   | `rc` 10 s: shrinks your cab to a nimble 0.5× micro-cab (`radius × 0.6`, `turnRate × 1.35`, `accel × 1.3`, `maxSpeed × 1.08`).                           |
+| Oil Slick          | common   | Trap (`dropBehind: 3.8 m`, radius 3.2 m, 15 s TTL, max 2/cab, 2 charges): spills rivals with `soapy` (2.5 s) + `spin` (0.7 s) and +£10 prank bonus.     |
+| Shockwave Blast    | uncommon | Instant: flings traffic and rival cabs within 35 m, breaks props, poaches rivals in range (`cause: shockwave`).                                         |
+| Overdrive Ghost    | uncommon | `overdrive` 6 s: max speed x1.45, acceleration x2.2, nitro held full, phases through traffic with near-miss tips.                                       |
+| Midas Smash        | uncommon | `midas` 8 s: props (+£4), shaves (+£3), shakedowns (+£8), and cash drops (+£3) pay live match £ (+£2 gold tips) with cash explosions instead of debris. |
+| Rocket Spring      | uncommon | Trap (`dropBehind: 3.8 m`, radius 2.6 m, 15 s TTL, max 2/cab, 1 charge): yeets rivals airborne (`vz = 20 m/s`, forward kick, spin) and +£10 bonus.      |
+| Juggernaut Bus     | rare     | `juggernaut` 7 s: mass x4, immovable in bumps, smashes traffic/props without slowing, +£3 smash tip, poach-proof.                                       |
+| Royal Escort       | rare     | `royalEscort` 8 s: kerb-parts traffic, twin holo wingmen sweep coins/props (5.5 m) and fling traffic/rivals, intercepts 1 poacher (`escortBurst`).      |
+| Tube Express       | rare     | `tubeExpress` ~2.2 s: autopilot hyper-dash (up to 220 m along roads), flings traffic, poach-proof, exits at 0.9× max speed +40% nitro.                  |
+| Drift Storm        | rare     | `driftStorm` 8 s: 2× drift boost charge, holds combo on traffic bumps, and zaps nearby rivals/traffic with lightning arcs while drifting.               |
 
 ### Effects on physics
 
 `applyEffects(spec, input, effects)` in `shared/src/effects.ts` turns active effects into a modified `CarSpec` and `DriveInput` before `stepCar`; the client uses the same function for prediction.
 
-| Effect       | Modifier                                                                       |
-| ------------ | ------------------------------------------------------------------------------ |
-| `juggernaut` | `mass x 4`                                                                     |
-| `overdrive`  | max speed x1.45, acceleration x2.2                                             |
-| `spin`       | throttle 0, handbrake on, steer = ±1 following sign(sin(remaining × 2π × 1.5)) |
-| `pinball`    | wall restitution 1.25, zero wall friction, bounce speed clamped, nitro refill  |
-| `hover`      | deep water splash & shore resolution skipped, water speed cap ×1.15            |
-| `kaiju`      | `mass × 4`, `radius × 1.4` (1.85× visual scale, poach-proof, flings traffic)   |
-| `rc`         | `radius × 0.6`, turn rate ×1.35, accel ×1.3, max speed ×1.08 (0.5× visual)     |
-| `soapy`      | `grip × 0.25`, `driftGrip × 0.32`, turn rate ×1.15, coasting glide             |
-| `sirenPlow`  | `mass × 2.5`, max speed ×1.15, accel ×1.25, traffic yields & flings aside      |
-| `driftStorm` | `driftChargeFactor = 2`                                                        |
+| Effect        | Modifier                                                                         |
+| ------------- | -------------------------------------------------------------------------------- |
+| `juggernaut`  | `mass x 4`                                                                       |
+| `overdrive`   | max speed x1.45, acceleration x2.2                                               |
+| `spin`        | throttle 0, handbrake on, steer = ±1 following sign(sin(remaining × 2π × 1.5))   |
+| `pinball`     | wall restitution 1.25, zero wall friction, bounce speed clamped, nitro refill    |
+| `kaiju`       | `mass × 4`, `radius × 1.4` (1.85× visual scale, poach-proof, flings traffic)     |
+| `rc`          | `radius × 0.6`, turn rate ×1.35, accel ×1.3, max speed ×1.08 (0.5× visual scale) |
+| `soapy`       | `grip × 0.08`, `driftGrip × 0.1`, turn rate ×1.35, braking ×0.45, coasting glide |
+| `sirenPlow`   | `mass × 2.5`, max speed ×1.15, accel ×1.25, traffic yields & flings aside        |
+| `hyper`       | max speed ×1.4, acceleration ×1.6, nitro regen ×3                                |
+| `hyperGrip`   | `hyper` modifiers + `grip × 1.45`, `driftGrip × 1.45`, phases through traffic    |
+| `lowGrav`     | `gravityFactor = 0.42` (big air off ramps/crests)                                |
+| `tubeExpress` | autopilot hyper-dash along road path (`tubeExpress = true`)                      |
+| `driftStorm`  | `driftChargeFactor = 2`                                                          |
 
 Effects tick down at the end of each tick and are re-applied rather than stacked when gained again (the longer remaining time wins).
 
@@ -376,13 +376,13 @@ Effects tick down at the end of each tick and are re-applied rather than stacked
 
 Landmark pedestals (`ChaosOrbDirector` in `shared/src/chaosOrb.ts`) telegraph for **10 s**, sit live for **25 s**, award **+£75 + full nitro** on claim, and trigger a **3 s** wind-up before running:
 
-| Chaos Orb    | Duration | Global Twist                                                                        | Claimer Perk                                  |
-| ------------ | -------- | ----------------------------------------------------------------------------------- | --------------------------------------------- |
-| Pinball Bomb | 10 s     | Rivals get `pinball` bounce physics                                                 | `kaiju` Giant Cab                             |
-| Rush Hour    | 12 s     | `2×` traffic density near players AND `2×` runaway traffic speed (ignores cab stop) | `sirenPlow` (yields/flings traffic)           |
-| London Fog   | 12 s     | Pea-souper `scene.fog` tightening visibility                                        | Clearer fog-light visibility cone             |
-| Soap Storm   | 12 s     | Rivals get `soapy` sliding physics + soapy road shader & bubbles                    | Crisp grip + `2×` fare payout                 |
-| Earthquake   | 12 s     | Swaying buildings + `2 s` tremors hopping traffic and rival cabs                    | Heavy Shocks (stays grounded + nitro & boost) |
+| Chaos Orb      | Duration | Global Twist                                                                                      | Claimer Perk                                                           |
+| -------------- | -------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Pinball Bomb   | 10 s     | Rivals get `pinball` bounce physics                                                               | `kaiju` Giant Cab                                                      |
+| Rush Hour      | 12 s     | `2×` traffic density near players AND `2×` runaway traffic speed (ignores cab stop)               | `sirenPlow` (yields/flings traffic)                                    |
+| Hyper London   | 12 s     | Rivals get `hyper` (`1.4×` speed, `1.6×` accel, `3×` nitro regen)                                 | `hyperGrip` (`1.4×` speed, `1.75×` accel, `1.45×` grip, traffic phase) |
+| Soap Storm     | 12 s     | Rivals get extra-slippery `soapy` sliding physics + foamy road shader & bubbles                   | Crisp grip + `2×` fare payout                                          |
+| Low-Grav Quake | 12 s     | Swaying buildings + `2 s` traffic tremors + rivals get `lowGrav` (`0.42×` gravity, `2×` air tips) | Heavy Shocks (normal gravity + nitro & speed boost on tremors)         |
 
 ## Tips
 
@@ -550,7 +550,7 @@ Server-only tuning in `server/src/game/bots.ts`.
 - Steering (`server/src/game/botRoute.ts`): the bot tracks how far along its route it is (the nearest point of the route within the next 20 m; progress never goes back) and aims at the point 0.4 s ahead on the route, at least 5 m and at most 12 m. Steer = clamp(2 × angle error). Facing more than 2 rad away from the aim point below 11 m/s, it reverses with opposite lock.
 - Speed: 0.85 × max speed, 11 m/s while the aim point is more than 0.6 rad off, and never more than it can brake from (assumed braking 18 m/s²) for every corner ahead and for the stop. A corner is a route point where the direction 8 m before and 8 m after differ by at least 0.15 rad; its speed is 11 m/s × √(π/2 ÷ turn), so 11 m/s for a right angle. It stops 4.5 m from a customer or 6 m from a destination, creeping at 1.5 m/s or more until then, and at the stop it brakes forward and backward motion alike, then holds the handbrake once below 0.7 m/s.
 - Stuck (below 1.5 m/s, or below half the wanted speed when that is lower, for 1.2 s; never while stopped at a goal): for 1 s it backs out with opposite lock, or drives forward when it was stuck reversing in a three-point turn, then re-plans.
-- Items: Juggernaut when chasing or carrying near a rival; Magnet when carrying or near a customer; Shockwave with a rival within 35 m; Overdrive when carrying with >120 m of route left; Freeze Clock when carrying; Rocket Vault when carrying at speed (>8 m/s) or approaching a rival; Blue-Light Escort when carrying; Hydro-Hover when carrying with >100 m of route left; Parachute Express within 110 m of dropoff or 75 m of pickup; Golden Hail on a non-surge fare or without a nearby VIP; Midas Smash, Phantom Fleet, Drift Storm, and Micro Cab when carrying or near a rival; Tube Warp when carrying with >120 m left or empty; anything held for 15 s.
+- Items: Juggernaut when chasing or carrying near a rival; Magnet when carrying or near a customer; Shockwave with a rival within 35 m; Overdrive when carrying with >120 m of route left; Rocket Vault when carrying at speed (>8 m/s) or approaching a rival; Oil Slick / Rocket Spring when carrying near a rival behind (`< 30 m`); Midas Smash, Royal Escort, Drift Storm, and Micro Cab when carrying or near a rival; Tube Express when carrying with >120 m left or empty; anything held for 15 s.
 
 ## Collisions
 
@@ -874,7 +874,7 @@ Client-local simulation in `client/src/game/soloSession.ts`, rendered by `client
 - **Modes & clocks:** **Rookie Intro** (`"rookie"`) runs `ROOKIE_SHIFT_SECONDS = 45 s`; repeatable **Solo Practice** (`"solo"`) runs `SOLO_SHIFT_SECONDS = 90 s` from the home showroom. Both grant `SOLO_OVERTIME_SECONDS = 5 s` if a fare is still aboard when the main clock hits `0`.
 - **Auto-entry:** `shouldAutoStartRookieIntro` starts `"rookie"` automatically on landing only when there is no stored session and `taxiworld.soloIntroDone` is unset. Completing, restarting, joining live play, or returning to the garage saves `taxiworld.soloIntroDone = true`.
 - **Golden First Fare & prompts:** In `"rookie"` mode, the first customer spawns ~36 m straight ahead down a clear road (`findRookieStart`) heading toward a nearby landmark (`150–310 m` road distance) with full starting Nitro. A non-blocking `.solo-cue` HUD banner cycles `"pickup"` -> `"nitro"` -> `"dropoff"` -> `null` and disappears once the Golden First Fare finishes or expires.
-- **Traffic, passengers & parcels:** `SOLO_BOT_COUNT = 6` ambient AI cabs roam the road graph and resolve physical cab-to-cab collisions (`carContact` / `resolveCarPair`) but never pick up or poach fares. Style tips (drift, air, smash), combo multipliers, water splash penalties, and 2 cycling superpower parcels (`overdrive`, `juggernaut`, `freezeClock`) work locally.
+- **Traffic, passengers & parcels:** `SOLO_BOT_COUNT = 6` ambient AI cabs roam the road graph and resolve physical cab-to-cab collisions (`carContact` / `resolveCarPair`) but never pick up or poach fares. Style tips (drift, air, smash), combo multipliers, water splash penalties, and cycling street parcels across all 12 powers work locally.
 - **Zero economy & zero rewarded ads:** `SoloResult.coins` is always `0`. Both the Showroom button (`"No coins"`) and the Solo/Rookie Results Card (`"Practice mode · 0 Cab Coins"`, rewarded CTAs suppressed) award no Cab Coins, Rep, or leaderboard placement.
 
 ## Related

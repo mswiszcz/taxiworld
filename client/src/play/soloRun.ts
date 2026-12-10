@@ -230,8 +230,8 @@ export class SoloRun {
   private lastLowSecond: number | undefined;
   private lastEmoteAt = -Infinity;
   private lastCueText: string | undefined;
-  private londonFogIntensity = 0;
   private soapIntensity = 0;
+  private lastMagnetAuraAt = -Infinity;
   private quakeIntensity = 0;
   private quakePulse = 0;
   private lastScaleMode: ScaleMode = "normal";
@@ -559,8 +559,8 @@ export class SoloRun {
     ready.beacon.hide();
     ready.pickupRing.hide();
     ready.morph.reset(false);
-    this.londonFogIntensity = 0;
     this.soapIntensity = 0;
+    this.lastMagnetAuraAt = -Infinity;
     this.quakeIntensity = 0;
     this.quakePulse = 0;
     this.lastScaleMode = "normal";
@@ -886,40 +886,103 @@ export class SoloRun {
         this.audio.sound.blip(
           event.item === "midas"
             ? 1.4
-            : event.item === "phantomFleet"
+            : event.item === "royalEscort"
               ? 1.5
               : event.item === "driftStorm"
                 ? 1.7
-                : 0.6,
+                : event.item === "magnet"
+                  ? 1.3
+                  : event.item === "oilSlick" || event.item === "rocketSpring"
+                    ? 0.9
+                    : 0.6,
         );
-        if (event.item === "tubeWarp") {
-          ready.scene.effects.teleported();
-          ready.scene.effects.confetti(
-            session.car.x,
-            this.drawnHeight(session.car.x, session.car.y) + 1.5,
-            -session.car.y,
-            0.8,
-          );
-        }
-        if (event.item === "parachute" || event.item === "hover" || event.item === "tubeWarp") {
+        if (event.item === "tubeExpress") {
           this.audio.sound.cue("whoosh");
-        } else if (event.item === "goldenHail") {
-          this.audio.sound.cheer();
-          ready.scene.effects.confetti(
-            session.car.x,
-            this.drawnHeight(session.car.x, session.car.y) + 1.5,
-            -session.car.y,
-            0.7,
+        } else if (event.item === "royalEscort") {
+          this.audio.sound.cue("horn");
+        } else if (event.item === "midas") {
+          ready.scene.words.hit(
+            {
+              x: session.car.x,
+              y: session.car.y,
+              z: this.drawnHeight(session.car.x, session.car.y) + 1.5,
+              kind: "midas",
+              seed: this.frame,
+              source: SELF,
+              own: true,
+            },
+            this.time,
           );
         }
         hud.shout({
           main: `${itemName(event.item).toUpperCase()}!`,
-          tag: "BOOST ACTIVE",
+          tag: event.item === "magnet" ? "DRIVE-BY PICKUPS" : "BOOST ACTIVE",
           icon: itemIcon(event.item, "hud-shout-icon"),
           tone: `item-${ITEMS[event.item].tier}`,
           durationMs: 1600,
         });
         return;
+      case "midasCash": {
+        const z = this.drawnHeight(event.x, event.y);
+        ready.scene.effects.moneyBurst(event.x, z + 0.6, -event.y);
+        this.audio.sound.coin(1);
+        hud.tip({
+          key: "smash",
+          title: "MIDAS SMASH",
+          value: `+${formatMoney(event.money)}`,
+          combo: 0,
+        });
+        return;
+      }
+      case "tubeExpress": {
+        const z = this.drawnHeight(session.car.x, session.car.y);
+        ready.scene.effects.shockwave(session.car.x, z, -session.car.y, 10);
+        ready.scene.words.hit(
+          {
+            x: session.car.x,
+            y: session.car.y,
+            z: z + 1.5,
+            kind: "tubeExpress",
+            seed: this.frame,
+            source: SELF,
+            own: true,
+          },
+          this.time,
+        );
+        ready.scene.camera.kick(0.35, 0.5);
+        this.audio.sound.cue("whoosh");
+        return;
+      }
+      case "trapPlaced": {
+        const z = this.drawnHeight(event.x, event.y);
+        ready.scene.effects.shockwave(event.x, z, -event.y, 4);
+        this.audio.sound.blip(0.9);
+        return;
+      }
+      case "trapHit": {
+        const z = this.drawnHeight(event.x, event.y);
+        ready.scene.effects.shockwave(event.x, z, -event.y, 7);
+        ready.scene.words.hit(
+          {
+            x: event.x,
+            y: event.y,
+            z: z + 1.5,
+            kind: event.trap,
+            seed: this.frame,
+            source: SELF,
+            own: true,
+          },
+          this.time,
+        );
+        hud.tip({
+          key: "trap",
+          title: event.trap === "oilSlick" ? "OIL SLICK PRANK" : "ROCKET SPRING PRANK",
+          value: `+${formatMoney(event.bonus)}`,
+          combo: 0,
+        });
+        this.audio.sound.coin(2);
+        return;
+      }
       case "driftBoost":
         this.audio.sound.blip(event.tier === 2 ? 1.5 : 1.2);
         return;
@@ -1213,15 +1276,23 @@ export class SoloRun {
       hiddenCustomers: jumping.hidden,
       jumpers: jumping.figures,
       parcels,
+      traps: session.trapViews(),
     });
 
+    const smasherRemotes = this.remotePoses.map((bot) =>
+      bot.effects.includes("midas") ? { ...bot, midas: true } : bot,
+    );
     const smashers = smashersFrom(
-      { ...own, z: car.z },
-      this.remotePoses,
+      { ...own, z: car.z, midas: ownEffects.includes("midas") },
+      smasherRemotes,
       this.trafficPoses,
       (x, y) => ready.world.groundHeight(x, y),
       this.knockedTraffic,
     );
+    if (ownEffects.includes("magnet") && this.time - this.lastMagnetAuraAt >= 0.16) {
+      this.lastMagnetAuraAt = this.time;
+      scene.effects.magnetAura(pose.x, this.drawnHeight(pose.x, pose.y), -pose.y);
+    }
     scene.words.focus(pose.x, pose.y);
     props.sync(smashers, this.time, stage.camera.position);
     for (const bump of this.bumps.update(smashers, this.bumpHits)) {
@@ -1232,25 +1303,12 @@ export class SoloRun {
 
     const position: Vec2 = [pose.x, pose.y];
     const self = session.selfState();
-    const frozen = ownEffects.includes("freezeClock");
     const overdrive = ownEffects.includes("overdrive");
     const waiting = self.fare ? [] : customers;
     const hailing = nearestCustomer(position, waiting);
     const chaosOrb = session.activeChaosOrb();
     const chaosLandmark = chaosOrb ? ready.city.landmarks[chaosOrb.landmark] : undefined;
-    const fogActive =
-      chaosOrb?.kind === "londonFog" &&
-      (chaosOrb.phase === "windup" || chaosOrb.phase === "running");
-    const targetFog = fogActive ? 1 : 0;
-    const fogRate = targetFog > this.londonFogIntensity ? dt / 3 : dt / 1.5;
-    if (this.londonFogIntensity < targetFog) {
-      this.londonFogIntensity = Math.min(targetFog, this.londonFogIntensity + fogRate);
-    } else if (this.londonFogIntensity > targetFog) {
-      this.londonFogIntensity = Math.max(targetFog, this.londonFogIntensity - fogRate);
-    }
-    const gpsOpacity = Math.max(0, 1 - this.londonFogIntensity * 1.25);
-    const gpsActive = this.personalGps && gpsOpacity > 0.01;
-    const fogBlinding = fogActive || this.londonFogIntensity > 0.01;
+    const gpsActive = this.personalGps;
     const guidance = this.navigator.update(
       this.time,
       position,
@@ -1262,7 +1320,7 @@ export class SoloRun {
     const destination = guidance?.target;
     const metres = self.fare && guidance ? metresLeft(guidance, position) : undefined;
     const aim =
-      guidance && (this.personalGps || fogBlinding)
+      guidance && this.personalGps
         ? guidance.target.position
         : this.mode === "rookie" && !session.goldenFareDone && hailing
           ? ([hailing.x, hailing.y] as Vec2)
@@ -1272,7 +1330,7 @@ export class SoloRun {
       ready.routeRibbon,
       guidance?.route && gpsActive ? guidance.along : undefined,
       drawnPose.z,
-      gpsOpacity,
+      1,
     );
 
     const fx = feel.update(
@@ -1320,7 +1378,7 @@ export class SoloRun {
       dt,
       stage.camera.position,
       camera.seated ? pose.heading : undefined,
-      fogBlinding,
+      false,
       {
         busLift: morphPose.lift,
         groundAt: this.drawnHeight,
@@ -1359,10 +1417,6 @@ export class SoloRun {
     }
     chaosBeacon.animate(this.time, stage.camera.position);
 
-    stage.setLondonFog(
-      this.londonFogIntensity,
-      Boolean(chaosOrb?.kind === "londonFog" && chaosOrb.claimerNet === SELF),
-    );
     const soapActive =
       chaosOrb?.kind === "soapStorm" &&
       (chaosOrb.phase === "windup" || chaosOrb.phase === "running");
@@ -1554,7 +1608,6 @@ export class SoloRun {
       item: session.item,
       board: [],
       boardShown: false,
-      frozen,
       boost: cues.hudBoost,
       speedLines: cues.speedLines,
       tier: cab.tier,
@@ -1604,7 +1657,7 @@ export class SoloRun {
         routed: gpsActive,
         cabs: this.minimapCabs,
         landmarks: ready.landmarks,
-        routeOpacity: gpsOpacity,
+        routeOpacity: 1,
         chaosOrb:
           chaosOrb &&
           chaosLandmark &&

@@ -24,11 +24,11 @@ export type HitKind =
   | "vault"
   | "vaultSlam"
   | "pinball"
-  | "parachute"
-  | "goldenHail"
   | "midas"
-  | "tubeWarp"
-  | "phantomFleet"
+  | "tubeExpress"
+  | "royalEscort"
+  | "oilSlick"
+  | "rocketSpring"
   | "driftStorm"
   | "cone"
   | "barrier"
@@ -60,11 +60,11 @@ const WORDS: Record<HitKind, { texts: readonly string[]; fill: string; burst: st
   vault: { texts: ["VAULT!", "BOING!"], fill: WHITE, burst: "#a855f7" },
   vaultSlam: { texts: ["SLAM!"], fill: TAXI, burst: "#a855f7" },
   pinball: { texts: ["BOING!", "PING!", "ZING!"], fill: WHITE, burst: "#ec4899" },
-  parachute: { texts: ["AIRDROP!", "EJECT!"], fill: WHITE, burst: "#38bdf8" },
-  goldenHail: { texts: ["GOLDEN!", "VIP!"], fill: TAXI, burst: "#f59e0b" },
   midas: { texts: ["MIDAS!", "JACKPOT!"], fill: TAXI, burst: "#eab308" },
-  tubeWarp: { texts: ["MIND THE GAP!", "WARP!"], fill: WHITE, burst: "#6366f1" },
-  phantomFleet: { texts: ["DECOY!", "FOOLED!"], fill: WHITE, burst: "#14b8a6" },
+  tubeExpress: { texts: ["MIND THE GAP!", "EXPRESS!"], fill: WHITE, burst: "#6366f1" },
+  royalEscort: { texts: ["ESCORT!", "MAKE WAY!"], fill: WHITE, burst: "#2563eb" },
+  oilSlick: { texts: ["SLIP!", "WHOOPS!"], fill: WHITE, burst: "#c026d3" },
+  rocketSpring: { texts: ["YEET!", "BOING!"], fill: TAXI, burst: "#f97316" },
   driftStorm: { texts: ["ZAP!", "STORM!"], fill: TAXI, burst: "#a3e635" },
   cone: { texts: ["CONE!"], fill: WHITE, burst: ORANGE },
   barrier: { texts: ["BARRIER!"], fill: TAXI, burst: STOP },

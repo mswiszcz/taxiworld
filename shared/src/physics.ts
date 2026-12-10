@@ -41,10 +41,12 @@ export interface DriveInput {
   handbrake: boolean;
   nitro: boolean;
   spinning?: boolean;
-  hover?: boolean;
   pinball?: boolean;
   soapy?: boolean;
   driftChargeFactor?: number;
+  gravityFactor?: number;
+  nitroRegenFactor?: number;
+  tubeExpress?: boolean;
 }
 
 export interface StepResult {
@@ -1191,20 +1193,16 @@ export function stepCar(
   let lateral = -car.vx * fy + car.vy * fx;
   const grounded = !car.airborne;
   car.boosting = burnsNitro(car, input, grounded);
-  if (!car.boosting) car.nitro = Math.min(1, car.nitro + NITRO.regenPerSecond * dt);
+  if (!car.boosting) {
+    car.nitro = Math.min(1, car.nitro + NITRO.regenPerSecond * (input.nitroRegenFactor ?? 1) * dt);
+  }
 
   if (grounded) {
     const ground = world.groundAt(car.x, car.y, car.z, groundScratch);
     const slope = ground.gx * fx + ground.gy * fy;
     const coasting =
-      input.throttle === 0 &&
-      !input.hover &&
-      !input.pinball &&
-      !input.soapy &&
-      !input.spinning &&
-      !car.boosting;
-    let cap = spec.maxSpeed * clamp(1 - slope * SLOPE_SPEED_LOSS, MIN_SPEED_CAP, MAX_OVERSPEED);
-    if (input.hover && world.isInWater(car.x, car.y)) cap *= ITEMS.hover.waterSpeedFactor;
+      input.throttle === 0 && !input.pinball && !input.soapy && !input.spinning && !car.boosting;
+    const cap = spec.maxSpeed * clamp(1 - slope * SLOPE_SPEED_LOSS, MIN_SPEED_CAP, MAX_OVERSPEED);
     forward = applyThrottle(forward, input, spec, cap, dt);
     const limit = car.boosting ? Math.max(cap, spec.maxSpeed * MAX_OVERSPEED) : cap;
     if (car.boosting) {
@@ -1255,9 +1253,7 @@ export function stepCar(
   const previousY = car.y;
   car.x += car.vx * dt;
   car.y += car.vy * dt;
-  let hitWall = input.hover
-    ? false
-    : world.resolveShore(car, previousX, previousY, spec.radius, input.pinball);
+  let hitWall = world.resolveShore(car, previousX, previousY, spec.radius, input.pinball);
   const beforeWallsX = car.x;
   const beforeWallsY = car.y;
   hitWall = world.resolveWalls(car, spec.radius, previousX, previousY, input.pinball) || hitWall;
@@ -1270,7 +1266,7 @@ export function stepCar(
     hitWall = true;
   }
   clampToBounds(car, world.bounds, spec.radius, input.pinball);
-  if (!input.hover && (car.x !== beforeWallsX || car.y !== beforeWallsY)) {
+  if (car.x !== beforeWallsX || car.y !== beforeWallsY) {
     hitWall = world.resolveShore(car, previousX, previousY, spec.radius, input.pinball) || hitWall;
   }
   if (hitWall && input.pinball) {
@@ -1290,12 +1286,13 @@ export function stepCar(
   }
 
   const ground = world.groundAt(car.x, car.y, car.z, groundScratch);
+  const gravity = GRAVITY * (input.gravityFactor ?? 1);
   let launched = false;
   let landed = false;
   let airTime = 0;
   if (car.airborne) {
     car.airTime += dt;
-    car.vz -= GRAVITY * dt;
+    car.vz -= gravity * dt;
     car.z += car.vz * dt;
     if (car.z <= ground.height) {
       landed = true;
@@ -1303,8 +1300,8 @@ export function stepCar(
       settle(car, ground);
     }
   } else {
-    const ballistic = car.z + car.vz * dt - 0.5 * GRAVITY * dt * dt;
-    const nextVz = car.vz - GRAVITY * dt;
+    const ballistic = car.z + car.vz * dt - 0.5 * gravity * dt * dt;
+    const nextVz = car.vz - gravity * dt;
     const slopeVz = ground.gx * car.vx + ground.gy * car.vy;
     if (
       ballistic > ground.height + LAUNCH_GAP ||
@@ -1327,12 +1324,12 @@ export function stepCar(
     car.vy *= SMASH_SLOWDOWN;
   }
 
-  if (!car.airborne && !input.hover && world.isWading(car.x, car.y, car.z)) {
+  if (!car.airborne && world.isWading(car.x, car.y, car.z)) {
     const drag = Math.exp(-SHALLOW_WATER_DRAG * dt);
     car.vx *= drag;
     car.vy *= drag;
   }
-  const splashed = !car.airborne && !input.hover && world.isSubmerged(car.x, car.y, car.z);
+  const splashed = !car.airborne && world.isSubmerged(car.x, car.y, car.z);
   let driftBoost: DriftBoostTier = 0;
   if (hitWall || splashed || car.airborne || input.spinning) {
     car.driftCharge = 0;

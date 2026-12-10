@@ -25,10 +25,19 @@ import { GLINT_SHARE, Glints } from "./vfx/glint.ts";
 
 const SPIN_RATE = 3.2;
 
+export interface FlyingCoinPose {
+  x: number;
+  y: number;
+  z: number;
+  spin: number;
+  scale: number;
+}
+
 export interface CoinFrame {
   time: number;
   groups: readonly CoinGroupView[];
   hidden: (key: number) => boolean;
+  flying?: readonly FlyingCoinPose[];
   eye?: Eye;
 }
 
@@ -121,6 +130,11 @@ export class CoinView {
       this.hoops.push(site.anchor[0], centre, -site.anchor[1], site.heading + Math.PI / 2);
       for (const spot of hoopGlintSpots(site, centre, this.glintShare)) {
         this.glints.push(spot.x, spot.y, spot.z, spot.phase, frame.time);
+      }
+    }
+    if (frame.flying) {
+      for (const fly of frame.flying) {
+        this.coins.push(fly.x, fly.z, -fly.y, fly.spin, fly.scale);
       }
     }
     this.coins.end();

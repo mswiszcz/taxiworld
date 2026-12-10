@@ -312,8 +312,8 @@ export class Match {
   private podiumWorldHidden = false;
   private roadGraph: RoadGraph | undefined;
   private savedCameraNear: number | undefined;
-  private londonFogIntensity = 0;
   private soapIntensity = 0;
+  private lastMagnetAuraAt = -Infinity;
   private quakeIntensity = 0;
   private quakePulse = 0;
   private lastScaleMode: ScaleMode = "normal";
@@ -352,7 +352,6 @@ export class Match {
   private musicScene: MusicScene = "silent";
   private partyClockLow = false;
   private lastRemoteBump = -Infinity;
-  private lastHoverWakeAt = -Infinity;
   private ownMorph: JuggernautMorph | undefined;
   private lastLowSecond: number | undefined;
   private devBridge: import("../dev/devBridge.ts").DevBridge | undefined;
@@ -962,60 +961,64 @@ export class Match {
         }
         return;
       }
-      case "parachute": {
-        const fromZ = this.groundHeight2d(event.fromX, event.fromY);
-        const toZ = this.groundHeight2d(event.toX, event.toY);
-        this.scene?.effects.shockwave(event.fromX, fromZ, -event.fromY, 6);
-        if (event.mode === "drop") this.scene?.effects.dropoffBurst(event.toX, toZ, -event.toY);
-        else this.scene?.effects.pickupBurst(event.toX, toZ, -event.toY);
-        this.scene?.effects.confetti(event.toX, toZ + 1.5, -event.toY, 0.7);
-        this.wordAtCab(event.net, "parachute", event.net);
+      case "midasCash": {
+        const z = this.groundHeight2d(event.x, event.y);
+        this.scene?.effects.moneyBurst(event.x, z + 0.6, -event.y);
         if (mine) {
-          this.scene?.camera.kick(0.25, 0.3);
-          this.audio.sound.cue("whoosh");
+          this.audio.sound.coin(1);
+          hud.tip({
+            key: "smash",
+            title: "MIDAS SMASH",
+            value: `+${formatMoney(event.money)}`,
+            combo: 0,
+          });
         }
         return;
       }
-      case "goldenFlare": {
-        const z = this.groundHeight2d(event.x, event.y);
-        this.scene?.effects.shockwave(event.x, z, -event.y, 12);
-        this.scene?.effects.confetti(event.x, z + 2, -event.y, 0.8);
-        this.scene?.effects.coinPop(event.x, z + 1.6, -event.y);
-        this.wordAtCab(event.net, "goldenHail", event.net);
-        if (mine) this.audio.sound.cheer();
-        return;
-      }
-      case "midasCoins": {
-        const z = this.groundHeight2d(event.x, event.y);
-        this.scene?.effects.coinPop(event.x, z + 1.2, -event.y);
-        if (mine) {
-          this.shiftCoins += event.coins;
-          this.audio.sound.blip(1.8);
-        }
-        return;
-      }
-      case "tubeWarp": {
-        if (mine) this.scene?.effects.teleported();
+      case "tubeExpress": {
         const fromZ = this.groundHeight2d(event.fromX, event.fromY);
         const toZ = this.groundHeight2d(event.toX, event.toY);
         this.scene?.effects.shockwave(event.fromX, fromZ, -event.fromY, 10);
         this.scene?.effects.shockwave(event.toX, toZ, -event.toY, 12);
         this.scene?.effects.confetti(event.toX, toZ + 1.5, -event.toY, 0.8);
-        this.wordAtCab(event.net, "tubeWarp", event.net);
+        this.wordAtCab(event.net, "tubeExpress", event.net);
         if (mine) {
           this.scene?.camera.kick(0.4, 0.6);
           this.audio.sound.cue("whoosh");
         }
         return;
       }
-      case "phantomBurst": {
+      case "escortBurst": {
         const z = this.groundHeight2d(event.x, event.y);
         this.scene?.effects.shockwave(event.x, z, -event.y, 8);
         this.scene?.effects.confetti(event.x, z + 1.6, -event.y, 0.7);
-        this.wordAtCab(event.attacker, "phantomFleet", event.net);
+        this.wordAtCab(event.attacker, "royalEscort", event.net);
         if (mine || event.attacker === this.selfNet) {
           this.scene?.camera.kick(0.3, 0.5);
           this.audio.sound.blip(1.3);
+        }
+        return;
+      }
+      case "trapPlaced": {
+        const z = this.groundHeight2d(event.x, event.y);
+        this.scene?.effects.shockwave(event.x, z, -event.y, 4);
+        if (mine) this.audio.sound.blip(0.9);
+        return;
+      }
+      case "trapHit": {
+        const z = this.groundHeight2d(event.x, event.y);
+        this.scene?.effects.shockwave(event.x, z, -event.y, 7);
+        if (event.owner === this.selfNet) {
+          hud.tip({
+            key: "trap",
+            title: event.trap === "oilSlick" ? "OIL SLICK PRANK" : "ROCKET SPRING PRANK",
+            value: `+${formatMoney(event.bonus)}`,
+            combo: 0,
+          });
+          this.audio.sound.coin(2);
+        }
+        if (mine) {
+          this.scene?.camera.kick(0.35, 0.55);
         }
         return;
       }
@@ -1029,10 +1032,15 @@ export class Match {
       case "spun":
         this.wordAtCab(event.net, event.cause, event.net);
         if (mine) {
-          hud.toast(
-            event.cause === "phantomFleet" ? "Decoy! Spun out." : "Shockwave! Spun out.",
-            "bad",
-          );
+          const message =
+            event.cause === "royalEscort"
+              ? "Royal Escort! Spun out."
+              : event.cause === "oilSlick"
+                ? "Oil Slick! Spun out."
+                : event.cause === "rocketSpring"
+                  ? "Rocket Spring! Launched!"
+                  : "Shockwave! Spun out.";
+          hud.toast(message, "bad");
           hud.resetCombo(true);
           hud.impulseSpeedo(-65);
           this.audio.sound.impact("spin", 1);
@@ -1109,7 +1117,7 @@ export class Match {
         hud.shout({
           main: itemName(event.item).toUpperCase(),
           value: "ACTIVE!",
-          tag: tier.toUpperCase(),
+          tag: event.item === "magnet" ? "DRIVE-BY PICKUPS" : tier.toUpperCase(),
           icon: itemIcon(event.item, "hud-shout-icon"),
           tone: `item-${tier}`,
           durationMs: 1800,
@@ -1118,23 +1126,19 @@ export class Match {
           this.predictor?.applyVault();
           this.scene?.camera.kick(0.35, 0.5);
           this.audio.sound.cue("whoosh");
-        } else if (event.item === "escort") {
+        } else if (event.item === "royalEscort") {
           this.audio.sound.cue("horn");
-        } else if (
-          event.item === "hover" ||
-          event.item === "parachute" ||
-          event.item === "tubeWarp"
-        ) {
+        } else if (event.item === "tubeExpress") {
           this.audio.sound.cue("whoosh");
-        } else if (event.item === "goldenHail") {
-          this.audio.sound.cheer();
         } else if (event.item === "midas") {
           this.wordAtCab(event.net, "midas", event.net);
           this.audio.sound.blip(1.4);
-        } else if (event.item === "phantomFleet") {
-          this.audio.sound.blip(1.5);
         } else if (event.item === "driftStorm") {
           this.audio.sound.blip(1.7);
+        } else if (event.item === "magnet") {
+          this.audio.sound.blip(1.3);
+        } else if (event.item === "oilSlick" || event.item === "rocketSpring") {
+          this.audio.sound.blip(0.9);
         } else {
           this.audio.sound.blip(0.6);
         }
@@ -1827,7 +1831,6 @@ export class Match {
     const podium = this.podium;
     if (!podium) return;
     this.hud?.tickPodium(this.time);
-    stage.setLondonFog(0, false);
     if (
       podium.isFlying &&
       !this.podiumWorldHidden &&
@@ -2217,20 +2220,8 @@ export class Match {
     const state = this.predictor?.state;
     const braking = this.lastInput.handbrake || (this.lastInput.throttle < 0 && forward > 0.5);
     const reversing = this.lastInput.throttle < 0 && forward < -0.5;
-    const hovering = !(state?.airborne ?? false) && ownEffects.includes("hover");
-    const renderPose = hovering
-      ? { ...pose, z: pose.z + ITEMS.hover.hoverLift + Math.sin(this.time * 8) * 0.08 }
-      : pose;
-    if (
-      hovering &&
-      this.world?.isInWater(pose.x, pose.y) &&
-      this.time - this.lastHoverWakeAt >= 0.18
-    ) {
-      this.lastHoverWakeAt = this.time;
-      this.scene?.effects.splash(pose);
-    }
     ownCab.place(
-      renderPose,
+      pose,
       dt,
       {
         forward,
@@ -2292,10 +2283,14 @@ export class Match {
       hiddenCustomers: jumping.hidden,
       jumpers: jumping.figures,
       parcels: snapshot?.parcels ?? [],
+      traps: snapshot?.traps,
     });
+    const smasherRemotes = [...remotes.values()].map((cab) =>
+      cab.effects.includes("midas") ? { ...cab, midas: true } : cab,
+    );
     const smashers = smashersFrom(
-      own && { ...own, z: this.predictor?.state.z ?? pose.z },
-      remotes.values(),
+      own && { ...own, z: this.predictor?.state.z ?? pose.z, midas: ownEffects.includes("midas") },
+      smasherRemotes,
       traffic,
       this.groundHeight2d,
       this.predictor?.knockedCars,
@@ -2304,16 +2299,25 @@ export class Match {
     this.props?.sync(smashers, this.time, stage.camera.position);
     this.showBumps(smashers, pose);
     const ownCar = this.predictor && self?.onShift ? this.predictor.state : undefined;
+    const magnetized = ownEffects.includes("magnet");
     this.coinRun?.predict(
-      ownCar && this.spec && { ...ownCar, radius: this.spec.radius },
+      ownCar &&
+        this.spec && {
+          ...ownCar,
+          radius: magnetized ? ITEMS.magnet.coinRadius : this.spec.radius,
+          magnet: magnetized,
+        },
       this.time,
     );
+    if (magnetized && ownCar && this.time - this.lastMagnetAuraAt >= 0.16) {
+      this.lastMagnetAuraAt = this.time;
+      this.scene?.effects.magnetAura(ownCar.x, this.drawnHeight(ownCar.x, ownCar.y), -ownCar.y);
+    }
     this.coinRun?.draw(this.time, stage.camera.position);
     this.smash?.update(this.time, dt, smashers, stage.camera.position);
 
     const speed = this.predictor ? speedOf(this.predictor.state) : 0;
     const position: Vec2 = [pose.x, pose.y];
-    const frozen = ownEffects.includes("freezeClock");
     const overdrive = ownEffects.includes("overdrive");
     const waiting = self?.fare
       ? []
@@ -2321,35 +2325,15 @@ export class Match {
     const hailing = nearestCustomer(position, waiting);
     const gps = this.gps();
     const chaosOrb = snapshot?.chaosOrb;
-    const fogActive =
-      chaosOrb?.kind === "londonFog" &&
-      (chaosOrb.phase === "windup" || chaosOrb.phase === "running");
-    const targetFog = fogActive ? 1 : 0;
-    const fogRate = targetFog > this.londonFogIntensity ? dt / 3 : dt / 1.5;
-    if (this.londonFogIntensity < targetFog) {
-      this.londonFogIntensity = Math.min(targetFog, this.londonFogIntensity + fogRate);
-    } else if (this.londonFogIntensity > targetFog) {
-      this.londonFogIntensity = Math.max(targetFog, this.londonFogIntensity - fogRate);
-    }
-    const gpsOpacity = Math.max(0, 1 - this.londonFogIntensity * 1.25);
-    const gpsActive = gps && gpsOpacity > 0.01;
-    const fogBlinding = fogActive || this.londonFogIntensity > 0.01;
     const guidance =
-      self &&
-      this.navigator.update(this.time, position, self, city.landmarks, this.dropoffs, gpsActive);
+      self && this.navigator.update(this.time, position, self, city.landmarks, this.dropoffs, gps);
     const destination = guidance?.target;
     const metres = self?.fare && guidance ? metresLeft(guidance, position) : undefined;
     const mode = this.hudMode(self);
     const aim =
-      guidance && (gps || fogBlinding) && this.predictor && mode.guides
-        ? guidance.target.position
-        : undefined;
+      guidance && gps && this.predictor && mode.guides ? guidance.target.position : undefined;
     const drawnPose = ownCab.drawnPose(pose);
-    this.showRoute(
-      guidance?.route && gpsActive && aim ? guidance.along : undefined,
-      drawnPose.z,
-      gpsOpacity,
-    );
+    this.showRoute(guidance?.route && gps && aim ? guidance.along : undefined, drawnPose.z, 1);
     const fx = feel.update(
       pose,
       {
@@ -2394,7 +2378,7 @@ export class Match {
       dt,
       stage.camera.position,
       camera.seated ? pose.heading : undefined,
-      fogBlinding,
+      false,
       {
         busLift: morph?.lift ?? 0,
         groundAt: this.drawnHeight,
@@ -2444,10 +2428,6 @@ export class Match {
     }
     this.chaosBeacon?.animate(this.time, stage.camera.position);
 
-    stage.setLondonFog(
-      this.londonFogIntensity,
-      Boolean(chaosOrb?.kind === "londonFog" && chaosOrb.claimerNet === this.selfNet),
-    );
     const soapActive =
       chaosOrb?.kind === "soapStorm" &&
       (chaosOrb.phase === "windup" || chaosOrb.phase === "running");
@@ -2519,12 +2499,11 @@ export class Match {
         speed,
         destination,
         self,
-        frozen,
         cues,
         waiting,
         position,
         guidance,
-        gpsActive,
+        gps,
         surge,
         surgeLandmark,
         snapshot,
@@ -2555,12 +2534,11 @@ export class Match {
       speed,
       destination,
       self,
-      frozen,
       cues,
       waiting,
       position,
       guidance,
-      gpsActive,
+      gps,
       surge,
       surgeLandmark,
       snapshot,
@@ -2580,7 +2558,6 @@ export class Match {
     speed: number,
     destination: { position: Vec2; landmark: Landmark } | undefined,
     self: SelfState | undefined,
-    frozen: boolean,
     cues: BoostCues,
     waiting: CustomerView[],
     position: Vec2,
@@ -2686,7 +2663,7 @@ export class Match {
     } else {
       this.lastLowSecond = undefined;
     }
-    this.updateHud(hud, dt, speed, destination?.landmark, self, frozen, cues, waiting.length);
+    this.updateHud(hud, dt, speed, destination?.landmark, self, cues, waiting.length);
     if (this.time - this.lastMinimapAt >= 1 / 30 || minimap.mode !== this.lastMinimapMode) {
       this.lastMinimapAt = this.time;
       this.lastMinimapMode = minimap.mode;
@@ -2701,7 +2678,7 @@ export class Match {
         routed: gps,
         cabs: [...remotes.values()],
         landmarks: this.landmarks,
-        routeOpacity: Math.max(0, 1 - this.londonFogIntensity * 1.25),
+        routeOpacity: 1,
         surge:
           surge && surgeLandmark
             ? { position: surgeLandmark.position, radius: SURGE.radius }
@@ -2856,7 +2833,6 @@ export class Match {
     speed: number,
     destination: Landmark | undefined,
     self: SelfState | undefined,
-    frozen: boolean,
     cues: BoostCues,
     waiting: number,
   ): void {
@@ -2934,7 +2910,6 @@ export class Match {
         partyRows ??
         boardRows(this.snapshot?.board ?? [], this.roster, this.selfNet, this.snapshot?.crown?.net),
       boardShown: mode.guides,
-      frozen,
       boost: cues.hudBoost,
       speedLines: cues.speedLines,
       tier: streakTier,

@@ -39,7 +39,9 @@ const TRAFFIC_SPEED = 11;
 const AD_CULPRIT_RANGE = 8;
 const SHARD_CAPACITY = 160;
 const DEBRIS_CAPACITY = 200;
-export interface SmashingCab extends Smasher, BumpBody {}
+export interface SmashingCab extends Smasher, BumpBody {
+  midas?: boolean;
+}
 
 export interface MovingCab {
   net: number;
@@ -50,6 +52,7 @@ export interface MovingCab {
   vy: number;
   heading: number;
   car: CarId;
+  midas?: boolean;
 }
 
 export function smashersFrom(
@@ -187,18 +190,22 @@ export class StreetSmash {
     const reach = AD_CULPRIT_RANGE + face.width / 2;
     const culprit = nearestSmasher(smashers, x, y, reach);
     const impact = { x, y, base, culprit, heading: slot.heading };
-    for (const shard of shatterAdChunks(slot.kind, impact, vfx, this.random)) {
-      this.shards.emit([shard], groundAt(shard.x, shard.y));
-    }
-    const middle = base + face.elevation + face.height / 2;
     const effects = this.deps.effects();
-    const { legs, setback } = AD_FRAMES[slot.kind];
-    const cos = Math.cos(slot.heading);
-    const sin = Math.sin(slot.heading);
-    for (const along of legs) {
-      const legX = x - cos * setback - sin * along;
-      const legY = y - sin * setback + cos * along;
-      effects?.debrisPuff(legX, groundAt(legX, legY) + 0.4, -legY, culprit);
+    const middle = base + face.elevation + face.height / 2;
+    if (culprit?.midas) {
+      effects?.moneyBurst(x, middle, -y, culprit);
+    } else {
+      for (const shard of shatterAdChunks(slot.kind, impact, vfx, this.random)) {
+        this.shards.emit([shard], groundAt(shard.x, shard.y));
+      }
+      const { legs, setback } = AD_FRAMES[slot.kind];
+      const cos = Math.cos(slot.heading);
+      const sin = Math.sin(slot.heading);
+      for (const along of legs) {
+        const legX = x - cos * setback - sin * along;
+        const legY = y - sin * setback + cos * along;
+        effects?.debrisPuff(legX, groundAt(legX, legY) + 0.4, -legY, culprit);
+      }
     }
     this.crunch(AD_BREAK_RECIPES[slot.kind].sound, culprit, x, y, listener, time);
     if (!culprit) return;
@@ -217,9 +224,13 @@ export class StreetSmash {
     const base = this.bases[index]!;
     const size = streetLife.sizeOf(index);
     streetLife.setBroken(index, true);
-    const impact = { x, y, base, culprit: cab };
-    this.chunks.emit(shatterChunks(item.kind, impact, vfx, this.random, size), base);
-    this.deps.effects()?.debrisPuff(x, base + 0.4, -y, cab);
+    if (cab.midas) {
+      this.deps.effects()?.moneyBurst(x, base + 0.4, -y, cab);
+    } else {
+      const impact = { x, y, base, culprit: cab };
+      this.chunks.emit(shatterChunks(item.kind, impact, vfx, this.random, size), base);
+      this.deps.effects()?.debrisPuff(x, base + 0.4, -y, cab);
+    }
     const kind = propHitKind(item.kind);
     words.hit({ kind, seed: index, source: cab.source, own: cab.own, x, y, z: base }, time);
     this.crunch(BREAK_RECIPES[item.kind].sound, cab, x, y, listener, time);
@@ -232,9 +243,13 @@ export class StreetSmash {
     listener?: Vector3,
     time = 0,
   ): void {
-    const impact = { x: at.x, y: -at.z, base: at.y, culprit };
-    const chunks = shatterSmashableChunks(kind, impact, this.deps.vfx, this.random);
-    this.chunks.emit(chunks, at.y);
+    if (culprit?.midas) {
+      this.deps.effects()?.moneyBurst(at.x, at.y + 0.3, at.z, culprit);
+    } else {
+      const impact = { x: at.x, y: -at.z, base: at.y, culprit };
+      const chunks = shatterSmashableChunks(kind, impact, this.deps.vfx, this.random);
+      this.chunks.emit(chunks, at.y);
+    }
     if (listener) this.crunch(SMASHABLE_BREAKS[kind].sound, culprit, at.x, -at.z, listener, time);
   }
 

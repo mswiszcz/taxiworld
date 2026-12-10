@@ -9,6 +9,7 @@ import {
   type ItemId,
   type ItemTier,
   type ParcelView,
+  type TrapKind,
   type Vec2,
 } from "@taxiworld/shared";
 import type { Cab } from "./cab.ts";
@@ -135,9 +136,8 @@ export interface ItemContext {
   cab(net: number): Cab | undefined;
   shockwave(cab: Cab): void;
   vault(cab: Cab): void;
-  parachute(cab: Cab): boolean;
-  goldenHail(cab: Cab): boolean;
-  tubeWarp(cab: Cab): boolean;
+  tubeExpress(cab: Cab): boolean;
+  dropTrap(cab: Cab, kind: TrapKind): boolean;
   emit(event: GameEvent): void;
 }
 
@@ -168,29 +168,16 @@ export class ItemSystem {
       case "overdrive":
         addEffect(cab.effects, "overdrive", ITEMS.overdrive.seconds);
         return true;
-      case "freezeClock":
-        addEffect(cab.effects, "freezeClock", ITEMS.freezeClock.seconds);
-        return true;
       case "vault":
         this.context.vault(cab);
         return true;
-      case "escort":
-        addEffect(cab.effects, "escort", ITEMS.escort.seconds);
-        return true;
-      case "hover":
-        addEffect(cab.effects, "hover", ITEMS.hover.seconds);
-        return true;
-      case "parachute":
-        return this.context.parachute(cab);
-      case "goldenHail":
-        return this.context.goldenHail(cab);
       case "midas":
         addEffect(cab.effects, "midas", ITEMS.midas.seconds);
         return true;
-      case "tubeWarp":
-        return this.context.tubeWarp(cab);
-      case "phantomFleet":
-        addEffect(cab.effects, "phantomFleet", ITEMS.phantomFleet.seconds);
+      case "tubeExpress":
+        return this.context.tubeExpress(cab);
+      case "royalEscort":
+        addEffect(cab.effects, "royalEscort", ITEMS.royalEscort.seconds);
         return true;
       case "driftStorm":
         addEffect(cab.effects, "driftStorm", ITEMS.driftStorm.seconds);
@@ -198,6 +185,10 @@ export class ItemSystem {
       case "rc":
         addEffect(cab.effects, "rc", ITEMS.rc.seconds);
         return true;
+      case "oilSlick":
+        return this.context.dropTrap(cab, "oilSlick");
+      case "rocketSpring":
+        return this.context.dropTrap(cab, "rocketSpring");
     }
   }
 }

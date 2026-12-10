@@ -1,6 +1,8 @@
 import {
   AdditiveBlending,
   BoxGeometry,
+  CircleGeometry,
+  CylinderGeometry,
   DoubleSide,
   Group,
   Matrix4,
@@ -26,6 +28,7 @@ import {
   type EffectKind,
   type ParcelView,
   type Road,
+  type TrapView,
   type Vec2,
 } from "@taxiworld/shared";
 import { bodyLookKey, paintOnlyLook, type CabLook } from "../game/cabLook.ts";
@@ -202,6 +205,7 @@ export interface WorldViewFrame {
   hiddenCustomers: ReadonlySet<number>;
   jumpers: readonly Jumper[];
   parcels: readonly ParcelView[];
+  traps?: readonly TrapView[];
 }
 
 const SPIN_RATE = 14;
@@ -406,8 +410,10 @@ export class WorldView {
   private readonly busAdMatrix = new Matrix4();
   private readonly immuneRings: InstanceLayer;
   private readonly glows: InstanceLayer;
-  private readonly phantoms: InstanceLayer;
-  private readonly phantomMatrix = new Matrix4();
+  private readonly royalEscorts: InstanceLayer;
+  private readonly royalEscortMatrix = new Matrix4();
+  private readonly oilSlicks: InstanceLayer;
+  private readonly rocketSprings: InstanceLayer;
   private readonly kerbPoints = new Map<number, Vec2>();
   private readonly kerbGroups = new Map<number, Vec2[]>();
   private readonly bodies = new Map<number, BodyDynamics>();
@@ -584,18 +590,43 @@ export class WorldView {
       ),
       {},
     );
-    this.phantoms = this.layer(
+    this.royalEscorts = this.layer(
       trafficGeometry("blackcab"),
       this.own(
         new MeshBasicMaterial({
-          color: ITEM_COLORS.phantomFleet,
+          color: ITEM_COLORS.royalEscort,
           transparent: true,
           opacity: 0.42,
           depthWrite: false,
           blending: AdditiveBlending,
         }),
       ),
-      { name: "phantomFleet" },
+      { name: "royalEscort" },
+    );
+    this.oilSlicks = this.layer(
+      new CircleGeometry(ITEMS.oilSlick.radius, 24).rotateX(-Math.PI / 2),
+      this.own(
+        new MeshStandardMaterial({
+          color: "#1a1026",
+          roughness: 0.14,
+          metalness: 0.4,
+          transparent: true,
+          opacity: 0.9,
+        }),
+      ),
+      { name: "oilSlicks" },
+    );
+    this.rocketSprings = this.layer(
+      new CylinderGeometry(1.9, 2.3, 0.32, 16),
+      this.own(
+        new MeshStandardMaterial({
+          color: "#f97316",
+          emissive: "#f97316",
+          emissiveIntensity: 0.65,
+          roughness: 0.25,
+        }),
+      ),
+      { name: "rocketSprings" },
     );
   }
 
@@ -633,6 +664,7 @@ export class WorldView {
     this.drawCustomers(frame);
     this.drawCrowd(frame);
     this.drawParcels(frame);
+    this.drawTraps(frame);
 
     for (const layer of this.layers) layer.end();
     for (const batch of this.cabBatches.values()) for (const layer of batch.layers) layer.end();
@@ -792,8 +824,8 @@ export class WorldView {
         ITEM_COLORS.magnet,
       );
     }
-    if (cab.effects.includes("escort") || cab.effects.includes("sirenPlow")) {
-      const strobe = Math.floor(frame.time * 8) % 2 === 0 ? "#ef4444" : ITEM_COLORS.escort;
+    if (cab.effects.includes("royalEscort") || cab.effects.includes("sirenPlow")) {
+      const strobe = Math.floor(frame.time * 8) % 2 === 0 ? "#ef4444" : ITEM_COLORS.royalEscort;
       const pulse = 1 + Math.sin(frame.time * 8 + cab.net) * 0.1;
       this.parcelRings.push(cab.x, cab.z + 2.35, -cab.y, 0, 0.35 * pulse, strobe);
       this.parcelRings.push(
@@ -802,7 +834,7 @@ export class WorldView {
         -cab.y,
         0,
         1.25 * pulse,
-        cab.effects.includes("sirenPlow") ? "#ef4444" : ITEM_COLORS.escort,
+        cab.effects.includes("sirenPlow") ? "#ef4444" : ITEM_COLORS.royalEscort,
       );
     }
     if (cab.effects.includes("soapy")) {
@@ -822,29 +854,33 @@ export class WorldView {
       this.parcelRings.push(cab.x, cab.z + 0.55, -cab.y, 0, 1.15 * pulse, PINBALL_EFFECT.color);
       this.parcelRings.push(cab.x, cab.z + 0.95, -cab.y, 0, 1.05 * pulse, PINBALL_EFFECT.color);
     }
-    if (cab.effects.includes("hover")) {
-      const pulse = 1 + Math.sin(frame.time * 7 + cab.net) * 0.08;
-      this.parcelRings.push(cab.x, cab.z + 0.14, -cab.y, 0, 1.15 * pulse, ITEM_COLORS.hover);
+    if (cab.effects.includes("tubeExpress")) {
+      const pulse = 1 + Math.sin(frame.time * 12 + cab.net) * 0.12;
+      this.parcelRings.push(cab.x, cab.z + 0.22, -cab.y, 0, 1.45 * pulse, ITEM_COLORS.tubeExpress);
+    }
+    if (cab.effects.includes("hyper") || cab.effects.includes("hyperGrip")) {
+      const pulse = 1 + Math.sin(frame.time * 10 + cab.net) * 0.12;
+      this.parcelRings.push(cab.x, cab.z + 0.18, -cab.y, 0, 1.2 * pulse, "#38bdf8");
     }
     if (cab.effects.includes("midas")) {
       const pulse = 1 + Math.sin(frame.time * 9 + cab.net) * 0.1;
       this.parcelRings.push(cab.x, cab.z + 0.2, -cab.y, 0, 1.15 * pulse, ITEM_COLORS.midas);
       this.parcelRings.push(cab.x, cab.z + 0.7, -cab.y, 0, 1.05 * pulse, ITEM_COLORS.midas);
     }
-    if (cab.effects.includes("phantomFleet")) {
+    if (cab.effects.includes("royalEscort")) {
       for (const side of [-1, 1] as const) {
         const hoverBob = 0.06 + Math.sin(frame.time * 6 + cab.net + side) * 0.06;
-        this.phantomMatrix
+        this.royalEscortMatrix
           .makeTranslation(cab.x, cab.z + hoverBob, -cab.y)
           .multiply(this.step.makeRotationY(yaw))
           .multiply(
             this.step.makeTranslation(
-              -ITEMS.phantomFleet.wingBack,
+              -ITEMS.royalEscort.wingBack,
               0,
-              ITEMS.phantomFleet.wingSide * side,
+              ITEMS.royalEscort.wingSide * side,
             ),
           );
-        this.phantoms.pushMatrix(this.phantomMatrix);
+        this.royalEscorts.pushMatrix(this.royalEscortMatrix);
       }
     }
     if (cab.effects.includes("driftStorm")) {
@@ -895,7 +931,7 @@ export class WorldView {
     yaw: number,
     morph: MorphPose,
     dt: number,
-    time: number,
+    _time: number,
   ): Matrix4 {
     let tilt = this.busTilts.get(cab.net);
     if (!tilt) {
@@ -904,10 +940,6 @@ export class WorldView {
     }
     this.sampleAbove = cab.z;
     const airborne = cab.z - this.world.groundHeight(cab.x, cab.y, cab.z) > AIR_GAP;
-    const hoverLift =
-      !airborne && cab.effects.includes("hover")
-        ? ITEMS.hover.hoverLift + Math.sin(time * 8 + cab.net) * 0.08
-        : 0;
     const ground = wheelGround(
       this.groundBelow,
       cab.x,
@@ -918,7 +950,7 @@ export class WorldView {
       tilt.ground,
     );
     const { busAdMatrix: matrix, step } = this;
-    matrix.makeTranslation(cab.x, cab.z + hoverLift, -cab.y);
+    matrix.makeTranslation(cab.x, cab.z, -cab.y);
     matrix.multiply(step.makeRotationY(yaw));
     applyTilt(matrix, tilt.step(ground, airborne, dt), step);
     return matrix.multiply(step.makeScale(morph.scaleXZ, morph.scaleY, morph.scaleXZ));
@@ -930,7 +962,7 @@ export class WorldView {
     scaleXZ: number,
     scaleY: number,
     dt: number,
-    time: number,
+    _time: number,
   ): Matrix4 {
     let body = this.bodies.get(cab.net);
     let tilt = this.tilts.get(cab.net);
@@ -942,10 +974,6 @@ export class WorldView {
     }
     this.sampleAbove = cab.z;
     const airborne = cab.z - this.world.groundHeight(cab.x, cab.y, cab.z) > AIR_GAP;
-    const hoverLift =
-      !airborne && cab.effects.includes("hover")
-        ? ITEMS.hover.hoverLift + Math.sin(time * 8 + cab.net) * 0.08
-        : 0;
     const pose = body.update(
       {
         forward: forwardSpeedOf(cab),
@@ -967,7 +995,7 @@ export class WorldView {
     );
     const pivot = BODY_PIVOT * scaleY;
     const { cabMatrix: matrix, step } = this;
-    matrix.makeTranslation(cab.x, cab.z + hoverLift, -cab.y);
+    matrix.makeTranslation(cab.x, cab.z, -cab.y);
     matrix.multiply(step.makeRotationY(yaw));
     applyTilt(matrix, tilt.step(ground, airborne, dt), step);
     matrix.multiply(step.makeTranslation(0, pivot + pose.heave, 0));
@@ -1704,6 +1732,20 @@ export class WorldView {
       );
       const pulse = 1 + Math.sin(frame.time * 4 + parcel.id) * 0.15;
       this.parcelRings.push(parcel.x, z + 0.18, -parcel.y, 0, pulse, color);
+    }
+  }
+
+  private drawTraps(frame: WorldViewFrame): void {
+    if (!frame.traps) return;
+    for (const trap of frame.traps) {
+      const z = this.ground.height(trap.x, trap.y);
+      if (trap.kind === "oilSlick") {
+        this.oilSlicks.push(trap.x, z + 0.08, -trap.y, 0, 1);
+      } else {
+        const pulse = 1 + Math.sin(frame.time * 6 + trap.id) * 0.08;
+        this.rocketSprings.push(trap.x, z + 0.18, -trap.y, 0, pulse);
+        this.parcelRings.push(trap.x, z + 0.12, -trap.y, 0, 1.15 * pulse, ITEM_COLORS.rocketSpring);
+      }
     }
   }
 

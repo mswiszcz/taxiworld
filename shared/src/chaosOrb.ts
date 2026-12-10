@@ -4,7 +4,7 @@ import type { CityId } from "./constants.ts";
 export const CHAOS_ORB_KINDS = [
   "pinballBomb",
   "rushHour",
-  "londonFog",
+  "hyperLondon",
   "soapStorm",
   "earthquake",
 ] as const;
@@ -26,18 +26,13 @@ export const CHAOS_ORB_CONFIG = {
   rushHourMaxExtraCars: 120,
   soapStormFareMultiplier: 2,
   earthquakeTremorIntervalSeconds: 2,
-  earthquakeHopVz: 6.5,
-  earthquakeLateralJolt: 2.5,
   earthquakeTrafficHopSpeed: 7.5,
   earthquakeTrafficJolt: 3.5,
   earthquakeTrafficRadius: 180,
   earthquakeClaimerNitro: 0.35,
   earthquakeClaimerBoost: 5,
+  earthquakeAirTipMultiplier: 2,
   botPullRadius: 380,
-  fogNear: 3,
-  fogFar: 26,
-  fogLightsNear: 14,
-  fogLightsFar: 80,
 } as const;
 
 export interface ChaosOrbSpec {
@@ -69,14 +64,14 @@ export const CHAOS_ORBS: Record<ChaosOrbKind, ChaosOrbSpec> = {
     claimerPerk: "Siren Plow",
     globalLabel: "RUNAWAY RUSH HOUR!",
   },
-  londonFog: {
-    name: "London Fog",
-    short: "PEA-SOUPER",
-    icon: "🌫️",
-    color: "#94a3b8",
+  hyperLondon: {
+    name: "Hyper London",
+    short: "HYPER",
+    icon: "⚡",
+    color: "#38bdf8",
     durationSeconds: 12,
-    claimerPerk: "Fog Lights",
-    globalLabel: "LONDON FOG!",
+    claimerPerk: "Hyper Grip + Phase",
+    globalLabel: "HYPER LONDON!",
   },
   soapStorm: {
     name: "Soap Storm",
@@ -88,13 +83,13 @@ export const CHAOS_ORBS: Record<ChaosOrbKind, ChaosOrbSpec> = {
     globalLabel: "SOAP STORM!",
   },
   earthquake: {
-    name: "Earthquake",
+    name: "Low-Grav Quake",
     short: "QUAKE",
     icon: "🌋",
     color: "#d97706",
     durationSeconds: 12,
     claimerPerk: "Heavy Shocks",
-    globalLabel: "LONDON QUAKE!",
+    globalLabel: "LOW-GRAV QUAKE!",
   },
 };
 

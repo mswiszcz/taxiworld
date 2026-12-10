@@ -78,11 +78,11 @@ describe("sanitizePokiProfile", () => {
       passport: [{ landmark: "big-ben", gold: false }],
       firstShiftEligible: false,
       coinBoostShifts: 1,
-      startItem: "freezeClock",
+      startItem: "magnet",
     });
     expect(next.rep).toBe(400);
     expect(next.loadout.plate).toBe("CAB1");
-    expect(next.startItem).toBe("freezeClock");
+    expect(next.startItem).toBe("magnet");
     expect(next.coinBoostShifts).toBe(1);
   });
 });

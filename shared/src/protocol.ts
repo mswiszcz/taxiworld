@@ -271,6 +271,16 @@ export interface ParcelView {
   item: ItemId;
 }
 
+export const TRAP_KINDS = ["oilSlick", "rocketSpring"] as const;
+export type TrapKind = (typeof TRAP_KINDS)[number];
+
+export interface TrapView {
+  id: number;
+  kind: TrapKind;
+  x: number;
+  y: number;
+}
+
 export interface CoinGroupView {
   site: number;
   mask: number;
@@ -353,6 +363,7 @@ export interface Snapshot {
   crown: CrownView | null;
   surge?: SurgeView | null;
   chaosOrb?: ChaosOrbView | null;
+  traps?: TrapView[];
   self: SelfState;
 }
 
@@ -388,6 +399,7 @@ export type CustomerTuple =
       flags: number,
     ];
 export type ParcelTuple = [id: number, x: number, y: number, item: number];
+export type TrapTuple = [id: number, x: number, y: number, kind: number];
 export type CoinTuple = [site: number, mask: number];
 export type BoardTuple = [net: number, money: number];
 export type CrownTuple = [net: number, x: number, y: number];
@@ -417,6 +429,7 @@ export interface SnapshotMessage {
   w: CrownTuple | null;
   z?: SurgeTuple | null;
   o?: ChaosOrbTuple | null;
+  h?: TrapTuple[];
   s: SelfState;
 }
 
@@ -528,6 +541,10 @@ export function encodeParcel(parcel: ParcelView): ParcelTuple {
   return [parcel.id, cm(parcel.x), cm(parcel.y), ITEM_IDS.indexOf(parcel.item)];
 }
 
+export function encodeTrap(trap: TrapView): TrapTuple {
+  return [trap.id, cm(trap.x), cm(trap.y), TRAP_KINDS.indexOf(trap.kind)];
+}
+
 export function encodeCoins(group: CoinGroupView): CoinTuple {
   return [group.site, group.mask];
 }
@@ -567,6 +584,9 @@ export function encodeSnapshot(snapshot: Snapshot): SnapshotMessage {
     }),
     ...(snapshot.chaosOrb !== undefined && {
       o: encodeChaosOrb(snapshot.chaosOrb),
+    }),
+    ...(snapshot.traps !== undefined && {
+      h: snapshot.traps.map(encodeTrap),
     }),
     s: encodeSelf(snapshot.self),
   };
@@ -635,11 +655,19 @@ export function decodeSnapshot(message: SnapshotMessage): Snapshot {
           }
         : null,
     }),
+    ...(message.h !== undefined && {
+      traps: message.h.map(([id, x, y, kind]) => ({
+        id,
+        x,
+        y,
+        kind: TRAP_KINDS[kind] ?? TRAP_KINDS[0],
+      })),
+    }),
     self: message.s,
   };
 }
 
-export type SpinCause = "shockwave" | "phantomFleet";
+export type SpinCause = "shockwave" | "royalEscort" | "oilSlick" | "rocketSpring";
 
 export type GameEvent =
   | {
@@ -700,27 +728,27 @@ export type GameEvent =
   | { kind: "parcel"; net: number; item: ItemId }
   | { kind: "itemUsed"; net: number; item: ItemId }
   | { kind: "emote"; net: number; emote: QuickChatId }
+  | { kind: "midasCash"; net: number; x: number; y: number; money: number }
   | {
-      kind: "parachute";
-      net: number;
-      mode: "drop" | "pickup";
-      fromX: number;
-      fromY: number;
-      toX: number;
-      toY: number;
-    }
-  | { kind: "goldenFlare"; net: number; x: number; y: number; upgraded: boolean }
-  | { kind: "midasCoins"; net: number; x: number; y: number; coins: number }
-  | {
-      kind: "tubeWarp";
+      kind: "tubeExpress";
       net: number;
       fromX: number;
       fromY: number;
       toX: number;
       toY: number;
-      heading: number;
+      duration: number;
     }
-  | { kind: "phantomBurst"; net: number; attacker: number; x: number; y: number }
+  | { kind: "escortBurst"; net: number; attacker: number; x: number; y: number }
+  | { kind: "trapPlaced"; net: number; trap: TrapKind; x: number; y: number }
+  | {
+      kind: "trapHit";
+      net: number;
+      owner: number;
+      trap: TrapKind;
+      x: number;
+      y: number;
+      bonus: number;
+    }
   | { kind: "driftArc"; net: number; fromX: number; fromY: number; toX: number; toY: number }
   | { kind: "coin"; net: number; site: number; coin: number; amount: number }
   | { kind: "coinTrail"; net: number; site: number; amount: number }

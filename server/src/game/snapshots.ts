@@ -8,6 +8,7 @@ import {
   encodeParcel,
   encodeSelf,
   encodeTraffic,
+  encodeTrap,
   isPassengerUnlocked,
   type BoardTuple,
   type CarTuple,
@@ -21,6 +22,7 @@ import {
   type SnapshotMessage,
   type SurgeTuple,
   type TrafficTuple,
+  type TrapTuple,
 } from "@taxiworld/shared";
 import type { Cab } from "./cab.ts";
 import type { Simulation } from "./simulation.ts";
@@ -82,6 +84,7 @@ export function eventVisible(event: GameEvent, viewer: Cab, simulation: Simulati
   if (event.kind === "shakedown" && event.victim === viewer.net) return true;
   if (event.kind === "shakedown" && withinInterest(viewer, simulation.cab(event.victim)))
     return true;
+  if (event.kind === "trapHit" && event.owner === viewer.net) return true;
   return withinInterest(viewer, simulation.cab(event.net));
 }
 
@@ -91,6 +94,7 @@ export class SnapshotFrame {
   private readonly traffic = new SpatialGrid<TrafficTuple>(INTEREST_RADIUS);
   private readonly customers = new SpatialGrid<CustomerEntry>(INTEREST_RADIUS);
   private readonly parcels = new SpatialGrid<ParcelTuple>(INTEREST_RADIUS);
+  private readonly traps = new SpatialGrid<TrapTuple>(INTEREST_RADIUS);
   private readonly coins = new SpatialGrid<CoinEntry>(INTEREST_RADIUS);
   private readonly board: BoardTuple[];
   private readonly crown: CrownTuple | null;
@@ -119,6 +123,10 @@ export class SnapshotFrame {
     for (const parcel of simulation.parcels.views()) {
       const tuple = encodeParcel(parcel);
       this.parcels.insert(tuple[1], tuple[2], tuple);
+    }
+    for (const trap of simulation.trapViews()) {
+      const tuple = encodeTrap(trap);
+      this.traps.insert(tuple[1], tuple[2], tuple);
     }
     for (const group of simulation.coins.views()) {
       const entry: CoinEntry = { x: group.x, y: group.y, tuple: encodeCoins(group) };
@@ -195,6 +203,7 @@ export class SnapshotFrame {
       if (dx * dx + dy * dy <= radiusSq) coins.push(group.tuple);
     });
 
+    const traps = queryRadius(this.traps, x, y, radiusSq);
     return {
       t: "snapshot",
       k: this.simulation.tick,
@@ -207,6 +216,7 @@ export class SnapshotFrame {
       w: this.crown,
       z: this.surge,
       o: this.chaosOrb,
+      ...(traps.length > 0 && { h: traps }),
       s: encodeSelf(this.simulation.selfState(cab)),
     };
   }
