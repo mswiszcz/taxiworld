@@ -67,37 +67,38 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 
 ## 2. Master Progress Tracker
 
-| ID      | Phase               | Task                                                                                   | Primary Metric Impact         | Effort | Deps                      | Status                |
-| ------- | ------------------- | -------------------------------------------------------------------------------------- | ----------------------------- | ------ | ------------------------- | --------------------- |
-| `R0-01` | P0 · Pre-Player-Fit | Fix Chromebook & Low-End Desktop Quality Detection                                     | C2P, FPS on Chromebooks       | `S`    | —                         | [x] done (`7ea790d2`) |
-| `R0-02` | P0 · Pre-Player-Fit | Instant-Drop Compact First Shift (<4s Cold Load & 4× Rival Density)                    | C2P, Shift-1 density          | `M`    | `R0-01`                   | [x] done (`79f3eada`) |
-| `R0-03` | P0 · Pre-Player-Fit | Scripted First 25 Seconds ("Golden First Fare") & Shift-1 Rookie Shield                | Shift-1→2 replay rate         | `M`    | `R0-02`                   | [x] done (`79f3eada`) |
-| `R0-04` | P0 · Pre-Player-Fit | Overhaul Mobile Touch Controls & Forgiving Drift-Stop                                  | Mobile session length         | `M`    | —                         | [x] done (`40bdf0be`) |
-| `R0-05` | P0 · Pre-Player-Fit | Fix Double-Lock Bait-and-Switch Bug & Early Cab Unlock Pacing                          | RV trust, Shift-2 unlock      | `S`    | —                         | [x] done (`57b7e2a4`) |
-| `R0-06` | P0 · Pre-Player-Fit | Declutter Home Showroom & Results Card + Fix Stale Launch Docs                         | UX clarity, RV CTR            | `S`    | `R0-05`                   | [x] done (`a002fa50`) |
-| `R0-07` | P0 · Pre-Player-Fit | Replace Distance Colours with Passenger-Type Colours                                   | Readability, smaller wire     | `S`    | —                         | [x] done              |
-| `R0-08` | P0 · Pre-Player-Fit | Progressive Passenger Type Unlocks by Rank + Rank-Up Intro Spotlight                   | Onboarding, rank motivation   | `M`    | `R0-07`                   | [x] done              |
-| `R0-09` | P0 · Pre-Player-Fit | Bake True Compact `london-westminster` Pack & Trim Cold-Load Assets                    | C2P (`<4–5 s` cold load)      | `M`    | `R0-02`                   | [x] done (`31546d47`) |
-| `R0-10` | P0 · Pre-Player-Fit | Fix 11 Failing Render/Chatter Tests on `main` & Tune Public Bot Density                | Visual stability, `.io` pace  | `S`    | —                         | [ ] todo              |
-| `R1-01` | P1 · Core Addiction | Drift Mini-Turbo (2-Tier Arcade Boost on Drift Release)                                | Driving feel, playtime        | `M`    | —                         | [x] done              |
-| `R1-02` | P1 · Core Addiction | Signature Passive Abilities on Every Unlockable Cab                                    | Cab chase, Test Drive RV      | `M`    | `R0-05`                   | [x] done (`6d6dbe17`) |
-| `R1-03` | P1 · Core Addiction | Synchronized 3:00 .io Waves (`<=15 s` Join), Rebalanced Clocks, Streaks & 3-Act Shifts | Fair .io rank, tension, eCPM  | `L`    | —                         | [x] done (`90e23e8c`) |
-| `R1-04` | P1 · Core Addiction | Podium High-Intent Rewarded Boost ("Next Round 2× Coins + Superpower" / Solo Overtime) | RV/session (+40–80%)          | `M`    | `R1-03`                   | [x] done (`a9ebada7`) |
-| `R1-05` | P1 · Core Addiction | Rework Unrewarding Tuning Sidegrades into Expressive Kits                              | Coin sink satisfaction        | `S`    | —                         | [ ] todo              |
-| `R1-06` | P1 · Core Addiction | Top-3 3D Podium Between Synchronized Waves                                             | Cosmetic sink, RV CTR, replay | `M`    | `R1-03`                   | [ ] todo              |
-| `R1-07` | P1 · Core Addiction | London Speed Cameras ("Photo Radar") & Landmark Drop-Off Postcards                     | Clippability, charm, Passport | `S`    | `R1-06`                   | [ ] todo              |
-| `R2-01` | P2 · D1–D30 Meta    | 7-Day Login Streak Calendar                                                            | D1 & D7 retention             | `M`    | —                         | [ ] todo              |
-| `R2-02` | P2 · D1–D30 Meta    | 30-Tier Seasonal Track ("London Rush Pass")                                            | D7–D30 retention, IAP         | `L`    | `R0-05`                   | [ ] todo              |
-| `R2-03` | P2 · D1–D30 Meta    | Daily Seeded "Hot Shift" Mode                                                          | Daily habit, D7 retention     | `M`    | —                         | [ ] todo              |
-| `R2-04` | P2 · Post-Release   | City #2 (Month +1) — New York (High-Speed Grid & Billboard Chaos)                      | Poki Re-Feature #1, US eCPM   | `L`    | `R4-01`                   | [ ] todo              |
-| `R2-05` | P2 · Post-Release   | City #3 (Month +2) — Rio de Janeiro (Tropical Beach Stunt Playground)                  | Poki Re-Feature #2, LatAm/BR  | `L`    | `R2-04`                   | [ ] todo              |
-| `R3-01` | P3 · Scale & Margin | Deterministic Client Traffic + Delta-Only Knocked Snapshots                            | −50–65% WS bandwidth          | `L`    | —                         | [ ] todo              |
-| `R3-02` | P3 · Scale & Margin | Zero-Egress CDN & Low-Egress Game Server Deployment                                    | Gross-to-net margin           | `M`    | —                         | [ ] todo              |
-| `R3-03` | P3 · Scale & Margin | Funnel & Monetization Telemetry Dashboard (`npm run metrics`)                          | Measurability                 | `S`    | —                         | [x] done (`7ea790d2`) |
-| `R4-01` | P4 · Distribution   | Poki Player Fit & Web Fit Execution + Contract Guardrails                              | $75k–$150k+ web track         | `M`    | `R0-*`, `R1-*`            | [ ] todo              |
-| `R4-02` | P4 · Distribution   | Non-Poki Web Portal Fallback Stack + Discord Activities IAP                            | Diversified web + IAP         | `L`    | `R4-01`                   | [ ] todo              |
-| `R4-03` | P4 · Distribution   | Steam PC Release (_Taxiworld: Street Rush_, $9.99–$12.99)                              | $65k–$100k PC track           | `L`    | `R2-02`, `R2-04`, `R2-05` | [ ] todo              |
-| `R4-04` | P4 · Distribution   | Strategic Freeze on Advertiser Portal (`portal/`) Until 50k+ DAU                       | Focus & ROI discipline        | `S`    | —                         | [ ] todo              |
+| ID      | Phase               | Task                                                                                   | Primary Metric Impact          | Effort | Deps                      | Status                |
+| ------- | ------------------- | -------------------------------------------------------------------------------------- | ------------------------------ | ------ | ------------------------- | --------------------- |
+| `R0-01` | P0 · Pre-Player-Fit | Fix Chromebook & Low-End Desktop Quality Detection                                     | C2P, FPS on Chromebooks        | `S`    | —                         | [x] done (`7ea790d2`) |
+| `R0-02` | P0 · Pre-Player-Fit | Instant-Drop Compact First Shift (<4s Cold Load & 4× Rival Density)                    | C2P, Shift-1 density           | `M`    | `R0-01`                   | [x] done (`79f3eada`) |
+| `R0-03` | P0 · Pre-Player-Fit | Scripted First 25 Seconds ("Golden First Fare") & Shift-1 Rookie Shield                | Shift-1→2 replay rate          | `M`    | `R0-02`                   | [x] done (`79f3eada`) |
+| `R0-04` | P0 · Pre-Player-Fit | Overhaul Mobile Touch Controls & Forgiving Drift-Stop                                  | Mobile session length          | `M`    | —                         | [x] done (`40bdf0be`) |
+| `R0-05` | P0 · Pre-Player-Fit | Fix Double-Lock Bait-and-Switch Bug & Early Cab Unlock Pacing                          | RV trust, Shift-2 unlock       | `S`    | —                         | [x] done (`57b7e2a4`) |
+| `R0-06` | P0 · Pre-Player-Fit | Declutter Home Showroom & Results Card + Fix Stale Launch Docs                         | UX clarity, RV CTR             | `S`    | `R0-05`                   | [x] done (`a002fa50`) |
+| `R0-07` | P0 · Pre-Player-Fit | Replace Distance Colours with Passenger-Type Colours                                   | Readability, smaller wire      | `S`    | —                         | [x] done              |
+| `R0-08` | P0 · Pre-Player-Fit | Progressive Passenger Type Unlocks by Rank + Rank-Up Intro Spotlight                   | Onboarding, rank motivation    | `M`    | `R0-07`                   | [x] done              |
+| `R0-09` | P0 · Pre-Player-Fit | Bake True Compact `london-westminster` Pack & Trim Cold-Load Assets                    | C2P (`<4–5 s` cold load)       | `M`    | `R0-02`                   | [x] done (`31546d47`) |
+| `R0-10` | P0 · Pre-Player-Fit | Fix 11 Failing Render/Chatter Tests on `main` & Tune Public Bot Density                | Visual stability, `.io` pace   | `S`    | —                         | [ ] todo              |
+| `R1-01` | P1 · Core Addiction | Drift Mini-Turbo (2-Tier Arcade Boost on Drift Release)                                | Driving feel, playtime         | `M`    | —                         | [x] done              |
+| `R1-02` | P1 · Core Addiction | Signature Passive Abilities on Every Unlockable Cab                                    | Cab chase, Test Drive RV       | `M`    | `R0-05`                   | [x] done (`6d6dbe17`) |
+| `R1-03` | P1 · Core Addiction | Synchronized 3:00 .io Waves (`<=15 s` Join), Rebalanced Clocks, Streaks & 3-Act Shifts | Fair .io rank, tension, eCPM   | `L`    | —                         | [x] done (`90e23e8c`) |
+| `R1-04` | P1 · Core Addiction | Podium High-Intent Rewarded Boost ("Next Round 2× Coins + Superpower" / Solo Overtime) | RV/session (+40–80%)           | `M`    | `R1-03`                   | [x] done (`a9ebada7`) |
+| `R1-05` | P1 · Core Addiction | Rework Unrewarding Tuning Sidegrades into Expressive Kits                              | Coin sink satisfaction         | `S`    | —                         | [ ] todo              |
+| `R1-06` | P1 · Core Addiction | Top-3 3D Podium Between Synchronized Waves                                             | Cosmetic sink, RV CTR, replay  | `M`    | `R1-03`                   | [ ] todo              |
+| `R1-07` | P1 · Core Addiction | London Speed Cameras ("Photo Radar") & Landmark Drop-Off Postcards                     | Clippability, charm, Passport  | `S`    | `R1-06`                   | [ ] todo              |
+| `R1-08` | P1 · Core Addiction | Quake-Style Landmark Chaos Orbs (Server-Wide Events)                                   | .io convergence, chaos, replay | `M`    | `R1-03`                   | [ ] todo              |
+| `R2-01` | P2 · D1–D30 Meta    | 7-Day Login Streak Calendar                                                            | D1 & D7 retention              | `M`    | —                         | [ ] todo              |
+| `R2-02` | P2 · D1–D30 Meta    | 30-Tier Seasonal Track ("London Rush Pass")                                            | D7–D30 retention, IAP          | `L`    | `R0-05`                   | [ ] todo              |
+| `R2-03` | P2 · D1–D30 Meta    | Daily Seeded "Hot Shift" Mode                                                          | Daily habit, D7 retention      | `M`    | —                         | [ ] todo              |
+| `R2-04` | P2 · Post-Release   | City #2 (Month +1) — New York (High-Speed Grid & Billboard Chaos)                      | Poki Re-Feature #1, US eCPM    | `L`    | `R4-01`                   | [ ] todo              |
+| `R2-05` | P2 · Post-Release   | City #3 (Month +2) — Rio de Janeiro (Tropical Beach Stunt Playground)                  | Poki Re-Feature #2, LatAm/BR   | `L`    | `R2-04`                   | [ ] todo              |
+| `R3-01` | P3 · Scale & Margin | Deterministic Client Traffic + Delta-Only Knocked Snapshots                            | −50–65% WS bandwidth           | `L`    | —                         | [ ] todo              |
+| `R3-02` | P3 · Scale & Margin | Zero-Egress CDN & Low-Egress Game Server Deployment                                    | Gross-to-net margin            | `M`    | —                         | [ ] todo              |
+| `R3-03` | P3 · Scale & Margin | Funnel & Monetization Telemetry Dashboard (`npm run metrics`)                          | Measurability                  | `S`    | —                         | [x] done (`7ea790d2`) |
+| `R4-01` | P4 · Distribution   | Poki Player Fit & Web Fit Execution + Contract Guardrails                              | $75k–$150k+ web track          | `M`    | `R0-*`, `R1-*`            | [ ] todo              |
+| `R4-02` | P4 · Distribution   | Non-Poki Web Portal Fallback Stack + Discord Activities IAP                            | Diversified web + IAP          | `L`    | `R4-01`                   | [ ] todo              |
+| `R4-03` | P4 · Distribution   | Steam PC Release (_Taxiworld: Street Rush_, $9.99–$12.99)                              | $65k–$100k PC track            | `L`    | `R2-02`, `R2-04`, `R2-05` | [ ] todo              |
+| `R4-04` | P4 · Distribution   | Strategic Freeze on Advertiser Portal (`portal/`) Until 50k+ DAU                       | Focus & ROI discipline         | `S`    | —                         | [ ] todo              |
 
 ---
 
@@ -521,6 +522,31 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
   - Keep max 2 photos in client memory only (zero server upload/storage cost); disable or downscale cleanly on `low` quality profiles.
 - **Verification:**
   - Client unit test for photo trigger gating, memory cap (max 2 shots), and offscreen downscale cleanly skipped when `quality.name === "low"`.
+
+---
+
+### - [ ] **R1-08 · Quake-Style Landmark Chaos Orbs (Server-Wide Events)**
+
+- **Problem / Opportunity:**
+  - Street gift parcels deliver personal tactical effects, but rooms lack a rare, contested landmark objective that pulls drivers together mid-wave and triggers shared server-wide comedy and highlight clips.
+- **Core Mechanics (Quake Quad-Damage Model):**
+  1. **Fixed Landmark Pedestals Only:** Never drop from random street gift packs; spawn only on fixed iconic London landmark pedestals (e.g., Trafalgar Square, Piccadilly Circus, Parliament Square, Covent Garden Market, Westminster Bridge, Leicester Square; `2–3` pedestals on district maps), `1` active pedestal at a time (never repeating back-to-back).
+  2. **10 s Spawn Telegraph & Cadence:** `10 s` before spawning, render a vertical sky-beam + pulsing minimap orb icon + compact HUD countdown (`"ORB at Piccadilly Circus in 10s"`). Target **`2` spawns per `3:00` wave** (`~0:45` and `~1:50`, staggered against Mega Surge), **`25 s` despawn** if unclaimed, and **humans-only claim** (bots never steal it).
+  3. **3 s "Brace!" Wind-Up After Claim:** To avoid unfairly sabotaging drivers mid-drop-off, the claimer collects the **+£75 instant bounty** immediately while all players get a **`3 s` wind-up warning + audio cue** (`"🎱 <Name> GRABBED PINBALL BOMB — BRACE IN 3… 2… 1…"`, traffic horns, foghorn, or gold chimes) before the global effect turns on for **`10–12 s`**.
+- **5-Orb Asymmetric London Roster (Global Twist + Selfish Claimer Payoff):**
+  | Landmark Orb                      | 3 s Telegraph             | Global Effect (`10–12 s`)                                                                                                          | Claimer Payoff                                                              |
+  | --------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+  | **Pinball Bomb**                  | Arcade siren + `"BRACE!"` | Everyone else gets bouncy `pinball` physics (`10 s`)                                                                               | **+£75 + Heavy Grip** (immune, bowls through bouncing rivals)               |
+  | **Rush Hour**                     | Chorus of London horns    | Up to `2×` traffic density near active players (`12 s`, strict FPS cap)                                                            | **+£75 + Double-Decker Bus (`juggernaut`)** plowing through traffic         |
+  | **Coin Shower**                   | Gold chime + sparkles     | Bonus coins & gift parcels rain onto main roads (`12 s`)                                                                           | **+£75 + Giant Magnet (`magnet`)** vacuuming nearby pickups                 |
+  | **London Fog ("Pea-Souper")**     | Foghorn + mist rolls in   | Smooth `3 s` `scene.fog` roll-in tightening visibility (~`25–35 m` clear near cab; drop-off beacons/GPS glow through mist, `12 s`) | **+£75 + Fog Lights** (clear forward range + bright yellow headlight cones) |
+  | **Drift Storm** _(or Hover Wave)_ | Turbo rev-up              | `2×` drift mini-turbo charge for all (`12 s`)                                                                                      | **+£75 + `2×` Fare Payout** during the storm                                |
+- **Target Files:**
+  - `shared/src/effects.ts`, `shared/src/protocol.ts`
+  - `server/src/game/simulation.ts`, `server/src/game/traffic.ts`
+  - `client/src/render/stage.ts`, `client/src/ui/hud.ts`
+- **Verification:**
+  - Unit tests covering `2`-per-wave spawn cadence & non-repeating pedestals, humans-only claim, `3 s` post-claim wind-up before global effect activation, claimer immunity/perks, and traffic cap enforcement on low quality.
 
 ---
 
