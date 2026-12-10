@@ -560,14 +560,22 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
         # Measure front-door/A-pillar fender width, delete warped Charger front clip, and replace with crisp boxy nose
         cowl_ys = [abs(v.co.y) for v in bm.verts if 0.88 <= v.co.x <= 1.06 and 0.50 <= v.co.z <= 1.02]
         fw = min(1.00, max(cowl_ys)) if cowl_ys else min(fender_hw, 0.985)
-        nose_x, cowl_x = 2.36, 0.91
+        nose_x, cowl_x = 2.36, 0.90
         arch_x, arch_r, arch_z = 1.542, 0.455, 0.397
 
         glass_idx = slot_names.index("glass") if "glass" in slot_names else -1
         old_front = [
             f
             for f in bm.faces
-            if f.material_index != glass_idx and f.calc_center_median().x > 1.06 and f.calc_center_median().z < 1.135
+            if f.material_index != glass_idx
+            and (
+                (f.calc_center_median().x > 1.06 and f.calc_center_median().z < 1.14)
+                or (
+                    f.material_index == paint_idx
+                    and 0.72 < f.calc_center_median().z < 1.17
+                    and max(v.co.x for v in f.verts) > 1.08
+                )
+            )
         ]
         if old_front:
             bmesh.ops.delete(bm, geom=old_front, context="FACES")
@@ -594,8 +602,8 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
             (cowl_x, 0.34),
             *arc_pts,
             (nose_x, 0.42),
-            (nose_x, 0.955),
-            (cowl_x, 1.055),
+            (nose_x, 0.960),
+            (cowl_x, 1.074),
         ]
         for side in (1, -1):
             _append_bm(bm, extrude_contour(fender_pts, 0.10, center=(0.0, side * (fw - 0.05), 0.0), axis="Y"), "paint", slot_names)
@@ -605,34 +613,57 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
         _append_bm(bm, box((1.22, (fw - 0.16) * 2.0, 0.56), (1.56, 0.0, 0.64)), "trim", slot_names)
         _append_bm(bm, box((nose_x - 1.98, (fw - 0.01) * 2.0, 0.525), ((nose_x + 1.98) / 2.0, 0.0, 0.6925)), "paint", slot_names)
 
-        # Clean 3-station 6-pt lofted boxy hood (dead-flat plane from cowl 1.085 to nose 0.985, zero dents!)
+        # Clean single-piece 3-station 8-pt chamfered-crown lofted hood matching door beltline & windshield cowl
         hood_bm = bmesh.new()
         hood_stations = [
-            (cowl_x, fw, fw - 0.09, 0.86, 1.055, 1.085),
-            (2.02, fw, fw - 0.09, 0.86, 0.985, 1.015),
-            (nose_x, fw, fw - 0.09, 0.86, 0.955, 0.985),
+            (cowl_x, fw, fw - 0.085, 0.43, 0.86, 1.074, 1.132, 1.148),
+            (2.26, fw, fw - 0.085, 0.43, 0.86, 0.968, 0.996, 1.014),
+            (nose_x, fw, fw - 0.085, 0.43, 0.86, 0.960, 0.976, 0.986),
         ]
         rings = [
             [
                 hood_bm.verts.new((sx, -y_out, z_bot)),
                 hood_bm.verts.new((sx, y_out, z_bot)),
                 hood_bm.verts.new((sx, y_out, z_side)),
-                hood_bm.verts.new((sx, y_top, z_top)),
-                hood_bm.verts.new((sx, -y_top, z_top)),
+                hood_bm.verts.new((sx, y_deck, z_deck)),
+                hood_bm.verts.new((sx, y_crown, z_crown)),
+                hood_bm.verts.new((sx, -y_crown, z_crown)),
+                hood_bm.verts.new((sx, -y_deck, z_deck)),
                 hood_bm.verts.new((sx, -y_out, z_side)),
             ]
-            for sx, y_out, y_top, z_bot, z_side, z_top in hood_stations
+            for sx, y_out, y_deck, y_crown, z_bot, z_side, z_deck, z_crown in hood_stations
         ]
         for i in range(len(rings) - 1):
             r0, r1 = rings[i], rings[i + 1]
-            for j in range(6):
-                jn = (j + 1) % 6
+            for j in range(8):
+                jn = (j + 1) % 8
                 hood_bm.faces.new([r0[j], r0[jn], r1[jn], r1[j]])
         hood_bm.faces.new(rings[-1])
         hood_bm.faces.new(list(reversed(rings[0])))
         bmesh.ops.recalc_face_normals(hood_bm, faces=hood_bm.faces)
         _append_bm(bm, hood_bm, "paint", slot_names)
-        _append_bm(bm, box((1.38, 0.82, 0.022), (1.64, 0.0, 1.036), rot=("Y", 0.068)), "paint", slot_names)
+
+        # Curved dark wiper-cowl filler strip hugging the windshield base below the wipers
+        cowl_bm = bmesh.new()
+        cowl_curve = [(-0.80, 0.88), (-0.62, 1.01), (-0.35, 1.09), (0.0, 1.12), (0.35, 1.09), (0.62, 1.01), (0.80, 0.88)]
+        cowl_rings = [
+            [
+                cowl_bm.verts.new((x_ws - 0.10, cy_ws, 1.095)),
+                cowl_bm.verts.new((x_ws + 0.012, cy_ws, 1.095)),
+                cowl_bm.verts.new((x_ws + 0.012, cy_ws, 1.154)),
+                cowl_bm.verts.new((x_ws - 0.10, cy_ws, 1.154)),
+            ]
+            for cy_ws, x_ws in cowl_curve
+        ]
+        for i in range(len(cowl_rings) - 1):
+            r0, r1 = cowl_rings[i], cowl_rings[i + 1]
+            for j in range(4):
+                jn = (j + 1) % 4
+                cowl_bm.faces.new([r0[j], r0[jn], r1[jn], r1[j]])
+        cowl_bm.faces.new(cowl_rings[-1])
+        cowl_bm.faces.new(list(reversed(cowl_rings[0])))
+        bmesh.ops.recalc_face_normals(cowl_bm, faces=cowl_bm.faces)
+        _append_bm(bm, cowl_bm, "trim", slot_names)
 
         # Classic chrome-framed slatted center grille mounted flush on flat nose plane (x = nose_x)
         _append_bm(bm, box((0.03, 0.76, 0.27), (nose_x + 0.005, 0.0, 0.74)), "tyre", slot_names)
