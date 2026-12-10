@@ -133,6 +133,7 @@ import { Fauna } from "../render/fauna/fauna.ts";
 import { ChaosOrbBeacon, DestinationBeacon, GuideArrow, PickupRing } from "../render/markers.ts";
 import { cabSize } from "../render/models/car.ts";
 import { PASSENGER_HEX } from "../render/models/people.ts";
+import { PodiumStage } from "../render/podiumStage.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
 import { Stage } from "../render/stage.ts";
 import { BoostTint } from "../ui/boostTint.ts";
@@ -279,6 +280,7 @@ export class Match {
   private beacon: DestinationBeacon | undefined;
   private surgeBeacon: DestinationBeacon | undefined;
   private chaosBeacon: ChaosOrbBeacon | undefined;
+  private podium: PodiumStage | undefined;
   private londonFogIntensity = 0;
   private nextCoinShowerBurstAt = 0;
   private pickupRing: PickupRing | undefined;
@@ -666,6 +668,7 @@ export class Match {
     this.touch?.dispose();
     this.audio.dispose();
     this.ownCab?.dispose();
+    this.disposePodium();
     this.coinRun?.dispose();
     this.smash?.dispose();
     this.routeRibbon?.dispose();
@@ -744,6 +747,7 @@ export class Match {
     this.coinRun?.reset();
     this.show?.welcome(message.resumed);
     if (message.resumed) return;
+    this.disposePodium();
     this.hud?.modal.close();
     this.hud?.dispose();
     this.watchedPodiumAd = false;
@@ -1283,6 +1287,16 @@ export class Match {
     event: Extract<GameEvent, { kind: "shiftOver" }>,
     shop: NonNullable<Match["shop"]>,
   ): void {
+    const podium = !this.setup.party ? event.podium : undefined;
+    if (podium && podium.length > 0 && this.scene) {
+      this.disposePodium();
+      this.podium = new PodiumStage(
+        podium,
+        this.kit,
+        this.scene.reducedMotion,
+        this.scene.stage.scene.environment,
+      );
+    }
     hud.showResults(
       {
         money: event.money,
@@ -1299,6 +1313,8 @@ export class Match {
         firstShiftBonus: event.firstShiftBonus,
         coinBoostBonus: event.coinBoostBonus,
         testDrive: event.testDrive ?? this.setup.testDrive,
+        podium,
+        selfNet: this.selfNet,
         guest: this.session.user.guest,
         passport: this.passport
           ? {
@@ -1580,7 +1596,22 @@ export class Match {
     midgameThen("nextShift", sendStart);
   }
 
+  private disposePodium(): void {
+    this.podium?.dispose();
+    this.podium = undefined;
+  }
+
+  private renderStage(stage: Stage, dt: number): void {
+    if (this.podium) {
+      this.podium.update(dt, this.time, stage.width, stage.height);
+      stage.renderScene(this.podium.scene, this.podium.camera);
+    } else {
+      stage.render();
+    }
+  }
+
   private releaseShiftShot(): void {
+    this.disposePodium();
     this.scene?.camera.releaseCar();
     this.scene?.worldView.holdCheer(false);
     this.shiftEndDrift = undefined;
@@ -2122,7 +2153,7 @@ export class Match {
     if (import.meta.env.DEV && this.devBridge) {
       const devRenderStart = performance.now();
       this.devBridge.recordTickPhases({ worldMs: devRenderStart - devWorldStart }, now);
-      stage.render();
+      this.renderStage(stage, dt);
       if (!this.loading && !adBreakActive() && dt < 0.1) stage.adaptDpr(dt * 1000);
       const devHudStart = performance.now();
       this.afterRenderFrame(
@@ -2159,7 +2190,7 @@ export class Match {
       );
       return;
     }
-    stage.render();
+    this.renderStage(stage, dt);
     if (!this.loading && !adBreakActive() && dt < 0.1) stage.adaptDpr(dt * 1000);
     this.afterRenderFrame(
       stage,

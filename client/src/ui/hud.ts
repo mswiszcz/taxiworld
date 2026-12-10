@@ -711,7 +711,9 @@ export class Hud {
     again.addEventListener("click", actions.resume);
     exit.addEventListener("click", actions.exit);
     const view = resultsView(results, buttons ?? [again, exit], cues, extras);
-    this.modal.show(view.card, view.focus, view.dispose);
+    this.modal.show(view.card, view.focus, view.dispose, {
+      podium: Boolean(results.podium && results.podium.length > 0),
+    });
   }
 
   dispose(): void {

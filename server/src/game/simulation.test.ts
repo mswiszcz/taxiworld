@@ -1930,4 +1930,68 @@ describe("createCityRuntime", () => {
       expect(sim.customers.all.length).toBeLessThanOrEqual(reduced);
     });
   });
+
+  describe("R1-06 public wave podium", () => {
+    it("includes top 3 cabs sorted by money on public shiftOver including overtime finishers", () => {
+      const { sim } = setup();
+      const first = join(sim, "a", { name: "Ace", car: "roadster" });
+      const second = join(sim, "b", { name: "Bea", car: "limo" });
+      const third = join(sim, "c", { name: "Cal", car: "hatch" });
+      const fourth = join(sim, "d", { name: "Dan", car: "cabbie" });
+
+      first.money = 120;
+      second.money = 90;
+      third.money = 60;
+      fourth.money = 30;
+      first.fare = {
+        customerId: 99,
+        destination: buildTestCity().landmarks[0]!,
+        destinationIndex: 0,
+        distance: 100,
+        timeLimit: 30,
+        timeLeft: 10,
+        tips: 0,
+        aboardSeconds: 5,
+        passenger: "regular",
+        bonus: 0,
+        later: [],
+        stops: 1,
+        lastScareAt: -10,
+        seen: new Set(),
+        surge: false,
+        dropoffShieldTriggered: false,
+        dropoffShieldUntil: 0,
+      };
+
+      for (const cab of [first, second, third, fourth]) cab.timeLeft = 1 / TICK_RATE / 2;
+      const roundEvents = sim.step();
+      const regularOvers = ofKind(roundEvents, "shiftOver");
+      expect(regularOvers.map((e) => e.net).sort()).toEqual([second.net, third.net, fourth.net]);
+      expect(regularOvers[0]!.podium?.map((p) => p.net)).toEqual([
+        first.net,
+        second.net,
+        third.net,
+      ]);
+
+      // Finish overtime for the leader: podium still includes #2 and #3 who already finished
+      const lateEvents = run(sim, PUBLIC_ROUND.overtimeSeconds + 0.5);
+      const lateOver = ofKind(lateEvents, "shiftOver").find((e) => e.net === first.net)!;
+      expect(lateOver.podium?.map((p) => ({ net: p.net, car: p.car, name: p.name }))).toEqual([
+        { net: first.net, car: "roadster", name: "Ace" },
+        { net: second.net, car: "limo", name: "Bea" },
+        { net: third.net, car: "hatch", name: "Cal" },
+      ]);
+    });
+
+    it("omits podium in private party mode", () => {
+      const { sim } = setup({
+        party: { roundSeconds: 60, hardCapSeconds: 90, countdownSeconds: 0, sharedClock: false },
+      });
+      join(sim, "a");
+      sim.startRound(["a"]);
+      const events = run(sim, 60.5);
+      expect(ofKind(events, "shiftOver")).toHaveLength(1);
+      expect(ofKind(events, "shiftOver")[0]?.podium).toBeUndefined();
+    });
+  });
 });

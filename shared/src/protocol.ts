@@ -180,6 +180,15 @@ export interface RosterEntry {
   build: string;
 }
 
+export interface PodiumEntry {
+  net: number;
+  name: string;
+  money: number;
+  car: CarId;
+  build: string;
+  persona: string;
+}
+
 export interface CarView {
   net: number;
   x: number;
@@ -700,6 +709,7 @@ export type GameEvent =
       repEarned?: number;
       tierBefore?: number;
       tierAfter?: number;
+      podium?: PodiumEntry[];
     }
   | { kind: "propBroken"; net: number; prop: number }
   | { kind: "propRestored"; prop: number }

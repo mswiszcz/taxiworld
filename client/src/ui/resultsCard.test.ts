@@ -358,4 +358,36 @@ describe("resultsView", () => {
     ).toHaveLength(0);
     view.dispose();
   });
+
+  it("renders #2 · #1 · #3 podium strip and keeps Next round immediately enabled", () => {
+    dom = setupMockDom();
+    const nextBtn = dom.make("button");
+    nextBtn.setAttribute("class", "btn btn-primary");
+    nextBtn.textContent = "Next round";
+
+    const view = resultsView(
+      makeResults({
+        selfNet: 2,
+        podium: [
+          { net: 1, name: "Ace", money: 250, car: "roadster", build: "b", persona: "p" },
+          { net: 2, name: "Bea", money: 190, car: "limo", build: "b", persona: "p" },
+          { net: 3, name: "Cal", money: 140, car: "hatch", build: "b", persona: "p" },
+        ],
+      }),
+      [nextBtn as unknown as HTMLElement],
+      { tick: () => {}, slam: () => {} },
+    );
+
+    expect(view.card.className).toContain("results-card-podium");
+    expect(nextBtn.disabled).toBe(false);
+    expect(view.focus).toBe(nextBtn);
+    const medals = dom.all
+      .filter((node) => node.className.includes("podium-medal"))
+      .map((node) => node.textContent);
+    expect(medals).toEqual(["2ND", "1ST", "3RD"]);
+    const selfChip = dom.all.find((node) => node.className.includes("podium-chip is-rank-2"));
+    expect(selfChip?.className).toContain("is-self");
+    expect(selfChip?.textContent).toContain("Bea (YOU)");
+    view.dispose();
+  });
 });

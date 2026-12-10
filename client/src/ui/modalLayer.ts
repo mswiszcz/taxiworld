@@ -164,10 +164,16 @@ export class ModalLayer {
     this.syncSettings?.(settings);
   }
 
-  show(card: HTMLElement, focus: HTMLElement, dispose?: () => void): void {
+  show(
+    card: HTMLElement,
+    focus: HTMLElement,
+    dispose?: () => void,
+    options?: { podium?: boolean },
+  ): void {
     this.closeView?.();
     this.closeView = dispose;
     this.syncSettings = undefined;
+    this.root.classList.toggle("is-podium", Boolean(options?.podium));
     this.root.replaceChildren(card);
     this.root.hidden = false;
     focus.focus();
@@ -177,6 +183,7 @@ export class ModalLayer {
     this.closeView?.();
     this.closeView = undefined;
     this.syncSettings = undefined;
+    this.root.classList.remove("is-podium");
     this.root.hidden = true;
     this.root.replaceChildren();
   }

@@ -1,4 +1,5 @@
 import {
+  CARS,
   EMPTY_PROGRESS,
   ITEMS,
   nextLicenceGrade,
@@ -10,6 +11,7 @@ import {
   type GarageTier,
   type LicenceGrade,
   type OwnerProgress,
+  type PodiumEntry,
 } from "@taxiworld/shared";
 import {
   doubleCoinsNotice,
@@ -26,6 +28,7 @@ import {
   spokenCoins,
 } from "../game/format.ts";
 import { easeOut, resultsDone, resultsReveal, type ResultsStage } from "../game/presentation.ts";
+import { PODIUM_SLOTS, podiumDisplayOrder } from "../game/podiumLayout.ts";
 import { doubleCoinsGoalLabel, nextCab, podiumBoostGoalLabel } from "../game/nextCab.ts";
 import { resultsPassportLine, type ShiftPassport } from "../game/passportCopy.ts";
 import { platform } from "../platform/index.ts";
@@ -49,6 +52,8 @@ export interface ResultsCard {
   coinBoostBonus?: number;
   testDrive?: boolean;
   solo?: { mode: "rookie" | "solo" };
+  podium?: readonly PodiumEntry[];
+  selfNet?: number;
   guest: boolean;
   passport: ShiftPassport | undefined;
   shop: { balance: number; owned: ReadonlySet<string>; progress?: OwnerProgress };
@@ -397,15 +402,38 @@ export function resultsView(
     { class: "sr-only" },
     `Earned ${formatMoney(results.money)}, ${results.fares} fares, ${results.poaches} poaches, rank ${formatRank(results.rank, results.ranked)}, licence grade ${results.grade}. ${callout.text} ${spokenWallet}: ${spokenCoins(payout.total)} in total.${passportLine ? ` ${passportLine}.` : ""}`,
   );
+  const hasPodium = Boolean(results.podium && results.podium.length > 0);
+  const podiumStrip =
+    results.podium && results.podium.length > 0
+      ? el(
+          "div",
+          { class: "results-podium-strip", "aria-label": "Top 3 drivers" },
+          ...podiumDisplayOrder(results.podium).map(({ entry, rank: place }) => {
+            const slot = PODIUM_SLOTS[place - 1]!;
+            const self = results.selfNet !== undefined && entry.net === results.selfNet;
+            return el(
+              "div",
+              { class: `podium-chip is-rank-${place}${self ? " is-self" : ""}` },
+              el("span", { class: "podium-medal ink" }, slot.medal),
+              el("span", { class: "podium-driver" }, self ? `${entry.name} (YOU)` : entry.name),
+              el("span", { class: "podium-car muted" }, CARS[entry.car].name),
+              el("span", { class: "podium-money ink" }, formatMoney(entry.money)),
+            );
+          }),
+        )
+      : undefined;
   const card = el(
     "div",
     {
-      class: "panel modal-card results-card",
+      class: hasPodium
+        ? "panel modal-card results-card results-card-podium"
+        : "panel modal-card results-card",
       role: "dialog",
       "aria-modal": "true",
       "aria-labelledby": "results-title",
     },
     summary,
+    podiumStrip,
     el(
       "div",
       { class: "results-col-main" },

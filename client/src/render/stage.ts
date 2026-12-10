@@ -465,6 +465,11 @@ export class Stage {
     this.afterRender?.();
   }
 
+  renderScene(scene: Scene, camera: Camera): void {
+    this.renderer.info.reset();
+    this.renderer.render(scene, camera);
+  }
+
   measurePasses(timing: PassTiming): void {
     this.timing = timing;
     if (this.post) this.post.timing = timing;

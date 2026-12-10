@@ -98,6 +98,7 @@ import {
   type ItemId,
   type LicenceGrade,
   type PassengerKind,
+  type PodiumEntry,
   type RosterEntry,
   type RoundEndReason,
   type SelfState,
@@ -350,6 +351,7 @@ export class Simulation implements ItemContext {
   private readonly page: string[];
   private readonly benched = new Set<Cab>();
   private readonly benchedAway = new Set<Cab>();
+  private readonly waveFinished = new Map<number, PodiumEntry>();
   private round: PartyRound | null = null;
   private roundEnd: number = PUBLIC_ROUND.seconds;
   private nextNet = 1;
@@ -635,6 +637,7 @@ export class Simulation implements ItemContext {
     );
     if (this.now >= this.roundEnd - CLOCK_EPSILON && !anyHumanActive) {
       this.roundEnd = this.now + NEXT_SHIFT_SECONDS;
+      this.waveFinished.clear();
       this.surge.reset(this.now);
       this.chaosOrb.reset(this.now);
       this.traffic.setDensityScale(1);
@@ -1041,6 +1044,20 @@ export class Simulation implements ItemContext {
     const { name, car, persona, body, bot, loadout } = cab.profile;
     const build = encodeBuild(cabBuild(car, body, loadout.cosmetics, loadout.plate));
     return { net: cab.net, name, car, persona, bot, build };
+  }
+
+  private podiumEntry(cab: Cab): PodiumEntry {
+    const { name, car, persona, body, loadout } = cab.profile;
+    const build = encodeBuild(cabBuild(car, body, loadout.cosmetics, loadout.plate));
+    return { net: cab.net, name, money: cab.money, car, build, persona };
+  }
+
+  private publicPodium(): PodiumEntry[] {
+    const entries = new Map<number, PodiumEntry>(this.waveFinished);
+    for (const cab of this.byNet.values()) {
+      if (cab.onShift) entries.set(cab.net, this.podiumEntry(cab));
+    }
+    return [...entries.values()].sort((a, b) => b.money - a.money || a.net - b.net).slice(0, 3);
   }
 
   private get held(): boolean {
@@ -2413,6 +2430,9 @@ export class Simulation implements ItemContext {
     const tierBefore = tierForRep(beforeRep).tier;
     const tierAfter = tierForRep(beforeRep + repEarned).tier;
     if (repEarned > 0) cab.rep = beforeRep + repEarned;
+    const isPublic = this.isPublicRound();
+    if (isPublic) this.waveFinished.set(cab.net, this.podiumEntry(cab));
+    const podium = isPublic ? this.publicPodium() : undefined;
     this.events.push({
       kind: "shiftOver",
       net: cab.net,
@@ -2429,6 +2449,7 @@ export class Simulation implements ItemContext {
       ...(coinBoostBonus && { coinBoostBonus }),
       ...(cab.profile.testDrive && { testDrive: true }),
       ...(repEarned > 0 && { repEarned, tierBefore, tierAfter }),
+      ...(podium && podium.length > 0 && { podium }),
     });
     if (this.options.party && !cab.profile.bot) this.bench(cab);
   }
