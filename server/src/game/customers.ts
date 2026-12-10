@@ -558,7 +558,7 @@ export class CustomerPool {
     this.waiting.push(customer);
   }
 
-  private laterLegs(firstIndex: number): Leg[] {
+  laterLegs(firstIndex: number): Leg[] {
     const wanted =
       GROUP.minStops + Math.floor(this.random() * (GROUP.maxStops - GROUP.minStops + 1));
     const legs: Leg[] = [];

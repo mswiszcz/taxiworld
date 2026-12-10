@@ -443,7 +443,14 @@ describe("Simulation", () => {
       const customer = waitingCustomer(sim);
       park(cab, [customer.position[0] + 3, customer.position[1]]);
       expect(ofKind(sim.step(), "pickup")).toEqual([
-        { kind: "pickup", net: cab.net, customerId: customer.id, passenger: "regular", stops: 1 },
+        {
+          kind: "pickup",
+          net: cab.net,
+          customerId: customer.id,
+          destination: cab.fare!.destinationIndex,
+          passenger: "regular",
+          stops: 1,
+        },
       ]);
       expect(sim.customers.all).not.toContain(customer);
       expect(sim.selfState(cab).fare).toMatchObject({ customerId: customer.id, tips: 0 });
@@ -466,7 +473,14 @@ describe("Simulation", () => {
       cab.car.vx = 6;
       send(sim, cab.profile.id, { handbrake: true });
       expect(ofKind(sim.step(), "pickup")).toEqual([
-        { kind: "pickup", net: cab.net, customerId: customer.id, passenger: "regular", stops: 1 },
+        {
+          kind: "pickup",
+          net: cab.net,
+          customerId: customer.id,
+          destination: cab.fare!.destinationIndex,
+          passenger: "regular",
+          stops: 1,
+        },
       ]);
       expect([cab.car.vx, cab.car.vy]).toEqual([0, 0]);
     });
@@ -509,7 +523,14 @@ describe("Simulation", () => {
       a.car.vx = 2;
       const pickups = ofKind(sim.step(), "pickup");
       expect(pickups).toEqual([
-        { kind: "pickup", net: b.net, customerId: customer.id, passenger: "regular", stops: 1 },
+        {
+          kind: "pickup",
+          net: b.net,
+          customerId: customer.id,
+          destination: b.fare!.destinationIndex,
+          passenger: "regular",
+          stops: 1,
+        },
       ]);
     });
   });
@@ -1755,6 +1776,158 @@ describe("createCityRuntime", () => {
           baseFare(distance) * 2 * CAB_PERKS.vipMagnetFareFactor * (1 + SPEED_BONUS.speedy) * 100,
         ) / 100,
       );
+    });
+  });
+
+  describe("pickup UX improvements", () => {
+    function linearCity(landmarks: CityData["landmarks"]): CityData {
+      const base = buildTestCity();
+      return {
+        ...base,
+        roads: [
+          {
+            kind: "major",
+            width: 10,
+            bridge: false,
+            points: [
+              [-450, 0],
+              [0, 0],
+              [450, 0],
+            ],
+          },
+        ],
+        landmarks,
+        spawnPoints: [[0, 0]],
+      };
+    }
+
+    it("picks a forward-facing destination on pickup and reports it in the pickup event", () => {
+      const city = createCityRuntime(
+        "london",
+        linearCity([
+          { id: "behind", name: "Behind", position: [-250, 0] },
+          { id: "ahead", name: "Ahead", position: [250, 0] },
+        ]),
+      );
+      const { sim } = setup({ city });
+      const cab = join(sim, "a");
+      regularCustomers(sim);
+      const customer = waitingCustomer(sim, cab.net);
+      customer.destination = city.data.landmarks[0]!;
+      customer.destinationIndex = 0;
+      customer.distance = 250;
+      park(cab, [customer.position[0] - 2, customer.position[1]], 0);
+
+      const pickups = ofKind(sim.step(), "pickup");
+      expect(cab.fare?.destinationIndex).toBe(1);
+      expect(pickups).toEqual([
+        {
+          kind: "pickup",
+          net: cab.net,
+          customerId: cab.fare!.customerId,
+          destination: 1,
+          passenger: customer.passenger,
+          stops: 1,
+        },
+      ]);
+    });
+
+    it("picks a last-minute finishable destination and relaxes min distance when time is short", () => {
+      const city = createCityRuntime(
+        "london",
+        linearCity([
+          { id: "far", name: "Far", position: [380, 0] },
+          { id: "medium", name: "Medium", position: [180, 0] },
+          { id: "short", name: "Short", position: [80, 0] },
+        ]),
+      );
+      const { sim } = setup({ city });
+      const cab = join(sim, "a");
+      const customer = waitingCustomer(sim, cab.net);
+      customer.passenger = "regular";
+      customer.destination = city.data.landmarks[0]!;
+      customer.destinationIndex = 0;
+      customer.distance = 380;
+      cab.timeLeft = 10;
+      park(cab, [customer.position[0] - 2, customer.position[1]], 0);
+
+      sim.step();
+      expect(cab.fare?.destinationIndex).toBe(1);
+
+      const { sim: shortSim } = setup({ city });
+      const shortCab = join(shortSim, "b");
+      const shortCustomer = waitingCustomer(shortSim, shortCab.net);
+      shortCustomer.passenger = "regular";
+      shortCustomer.destination = city.data.landmarks[0]!;
+      shortCustomer.destinationIndex = 0;
+      shortCustomer.distance = 380;
+      shortCab.timeLeft = 5;
+      park(shortCab, [shortCustomer.position[0] - 2, shortCustomer.position[1]], 0);
+
+      shortSim.step();
+      expect(shortCab.fare?.destinationIndex).toBe(2);
+    });
+
+    it("trims group legs that cannot be finished on a last-minute pickup", () => {
+      const city = createCityRuntime(
+        "london",
+        linearCity([
+          { id: "first", name: "First", position: [160, 0] },
+          { id: "second", name: "Second", position: [420, 0] },
+        ]),
+      );
+      const { sim } = setup({ city });
+      const cab = join(sim, "a");
+      cab.rep = 4500;
+      const customer = waitingCustomer(sim, cab.net);
+      customer.passenger = "group";
+      customer.destination = city.data.landmarks[0]!;
+      customer.destinationIndex = 0;
+      customer.distance = 160;
+      customer.later = [
+        {
+          destination: city.data.landmarks[1]!,
+          destinationIndex: 1,
+          distance: 260,
+        },
+      ];
+      cab.timeLeft = 10;
+      park(cab, [customer.position[0] - 2, customer.position[1]], 0);
+
+      sim.step();
+      expect(cab.fare?.stops).toBe(1);
+      expect(cab.fare?.later).toEqual([]);
+    });
+
+    it("blocks new pickups, parachute pickups, goldenHail spawns, snapshots, and replenish in the last 3 seconds", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a");
+      regularCustomers(sim);
+      const customer = waitingCustomer(sim, cab.net);
+      cab.timeLeft = CUSTOMERS.pickupCutoffSeconds;
+      park(cab, [customer.position[0] + 2, customer.position[1]]);
+
+      expect(sim.inPickupCutoff(cab)).toBe(true);
+      expect(new SnapshotFrame(sim).messageFor(cab).u).toEqual([]);
+      expect(ofKind(sim.step(), "pickup")).toEqual([]);
+      expect(cab.fare).toBeNull();
+
+      cab.item = "parachute";
+      expect(sim.parachute(cab)).toBe(false);
+      expect(cab.fare).toBeNull();
+
+      cab.item = "goldenHail";
+      const beforeCount = sim.customers.all.length;
+      expect(sim.goldenHail(cab)).toBe(false);
+      expect(sim.customers.all.length).toBe(beforeCount);
+
+      while (sim.customers.all.length > 2) {
+        const next = sim.customers.all[0]!;
+        sim.customers.takeNearest(next.position[0], next.position[1], 1, cab.net, sim.now);
+      }
+      const reduced = sim.customers.all.length;
+      sim.step();
+      expect(sim.customers.all.length).toBeLessThanOrEqual(reduced);
     });
   });
 });

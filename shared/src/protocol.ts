@@ -598,7 +598,14 @@ export function decodeSnapshot(message: SnapshotMessage): Snapshot {
 export type SpinCause = "shockwave" | "phantomFleet";
 
 export type GameEvent =
-  | { kind: "pickup"; net: number; customerId: number; passenger: PassengerKind; stops: number }
+  | {
+      kind: "pickup";
+      net: number;
+      customerId: number;
+      destination: number;
+      passenger: PassengerKind;
+      stops: number;
+    }
   | {
       kind: "dropoff";
       net: number;

@@ -449,7 +449,14 @@ describe("passengers", () => {
       const cab = join(sim, "a");
       const { fare, events } = board(sim, cab, "vip");
       expect(ofKind(events, "pickup")).toEqual([
-        { kind: "pickup", net: cab.net, customerId: fare.customerId, passenger: "vip", stops: 1 },
+        {
+          kind: "pickup",
+          net: cab.net,
+          customerId: fare.customerId,
+          destination: fare.destinationIndex,
+          passenger: "vip",
+          stops: 1,
+        },
       ]);
       const [dropoff] = ofKind(deliver(sim, cab), "dropoff");
       expect(dropoff).toMatchObject({

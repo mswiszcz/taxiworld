@@ -1492,9 +1492,10 @@ export class Match {
     const customer = this.snapshot?.customers.find(
       (candidate) => candidate.id === event.customerId,
     );
-    const landmark = customer && this.city?.landmarks[customer.destination];
+    const destIndex = event.destination;
+    const landmark = this.city?.landmarks[destIndex];
     const from: Vec2 = customer ? [customer.x, customer.y] : [0, 0];
-    const dest = (customer && this.dropoffs[customer.destination]) ?? from;
+    const dest = this.dropoffs[destIndex] ?? from;
     const quote = fareQuote(from, dest, event.passenger);
     const destName = landmark?.name ?? "the destination";
     const freshUnlock = consumePendingNewPassenger(event.passenger);

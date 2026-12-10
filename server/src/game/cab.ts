@@ -56,6 +56,8 @@ export interface Fare {
   surge: boolean;
   megaSurge?: boolean;
   golden?: boolean;
+  dropoffShieldTriggered: boolean;
+  dropoffShieldUntil: number;
 }
 
 export interface Mission {

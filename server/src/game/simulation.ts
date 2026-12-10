@@ -7,7 +7,9 @@ import {
   cabBuild,
   encodeBuild,
   encodePersona,
+  estimatedFinishSeconds,
   CITY_HOTSPOTS,
+  CUSTOMERS,
   CollisionWorld,
   DROPOFF_RADIUS,
   DRIFT_STOP_SPEED,
@@ -61,6 +63,7 @@ import {
   isPassengerUnlocked,
   levelDataId,
   passportPage,
+  pickFareDestination,
   pickMission,
   randomName,
   randomPersona,
@@ -116,9 +119,10 @@ import {
   CustomerPool,
   customerTarget,
   type Customer,
+  type Leg,
   type Watcher,
 } from "./customers.ts";
-import { FareTimes, fareTimeLimit } from "./fareTime.ts";
+import { FareTimes, fareTimeLimit, routeLength } from "./fareTime.ts";
 import {
   fareTip,
   landmarksNear,
@@ -136,7 +140,9 @@ import {
   canBePoached,
   canPoach,
   closingSpeed,
+  hasDropoffShield,
   isBoostAttacking,
+  isDropoffShielded,
   isImmune,
   ramPoaches,
   ramShakedowns,
@@ -692,6 +698,7 @@ export class Simulation implements ItemContext {
     this.pilotBots();
     for (const cab of this.byNet.values()) this.useRequestedItem(cab);
     for (const cab of this.byNet.values()) if (this.solid(cab)) this.drive(cab);
+    this.updateDropoffShields();
     const escorts: EscortSource[] = [];
     for (const cab of this.byNet.values()) {
       if (this.solid(cab) && hasEffect(cab.effects, "escort")) {
@@ -763,7 +770,7 @@ export class Simulation implements ItemContext {
       cab.car.nitro = Math.min(1, cab.car.nitro + ITEMS.parachute.nitroRefill);
       return true;
     }
-    if (this.outOfOwnTime(cab)) return false;
+    if (this.outOfOwnTime(cab) || this.inPickupCutoff(cab)) return false;
     const customer = this.customers.takeBestInRange(
       cab.car.x,
       cab.car.y,
@@ -804,6 +811,7 @@ export class Simulation implements ItemContext {
       });
       return true;
     }
+    if (this.outOfOwnTime(cab) || this.inPickupCutoff(cab)) return false;
     const spot = this.clearSpotAhead(cab.car.x, cab.car.y, cab.car.heading);
     const customer = this.customers.spawnVipAt(
       spot,
@@ -1606,6 +1614,8 @@ export class Simulation implements ItemContext {
         ),
         surge: fare.surge,
         ...(fare.megaSurge && { megaSurge: true }),
+        dropoffShieldTriggered: false,
+        dropoffShieldUntil: -Infinity,
       };
       customerId = fare.customerId;
     } else {
@@ -1744,6 +1754,7 @@ export class Simulation implements ItemContext {
           rival.parked ||
           this.benched.has(rival) ||
           hasEffect(rival.effects, "juggernaut") ||
+          isDropoffShielded(rival, this.now) ||
           this.now - rival.lastPoachedAt < POACH.shakedownCooldownSeconds
         ) {
           continue;
@@ -2090,7 +2101,7 @@ export class Simulation implements ItemContext {
       }
       return;
     }
-    if (this.outOfOwnTime(cab)) return;
+    if (this.outOfOwnTime(cab) || this.inPickupCutoff(cab)) return;
     const radius = magnet
       ? ITEMS.magnet.fareRadius
       : PICKUP_RADIUS *
@@ -2112,6 +2123,48 @@ export class Simulation implements ItemContext {
   }
 
   private boardCustomer(cab: Cab, customer: Customer): void {
+    if (!customer.carried && !cab.profile.bot) {
+      const choice = pickFareDestination({
+        position: customer.position,
+        heading: cab.car.heading,
+        landmarks: this.options.city.data.landmarks,
+        dropoffs: this.options.city.dropoffs,
+        graph: this.options.city.graph,
+        preferredIndex: customer.destinationIndex,
+        timeLeft: cab.timeLeft,
+        random: this.random,
+      });
+      if (choice) {
+        if (choice.index !== customer.destinationIndex) {
+          customer.destination = choice.landmark;
+          customer.destinationIndex = choice.index;
+          customer.distance = choice.distance;
+          if (customer.passenger === "group") {
+            customer.later = this.customers.laterLegs(choice.index);
+          }
+        }
+        if (cab.timeLeft <= CUSTOMERS.lastMinuteThresholdSeconds && customer.later.length > 0) {
+          let usedSeconds = estimatedFinishSeconds(choice.routeLength);
+          let prevIndex = choice.index;
+          const kept: Leg[] = [];
+          const { graph, dropoffs } = this.options.city;
+          for (const leg of customer.later) {
+            const from = dropoffs[prevIndex];
+            const to = dropoffs[leg.destinationIndex];
+            if (!from || !to) break;
+            const legSeconds = estimatedFinishSeconds(routeLength(graph, from, to));
+            if (usedSeconds + legSeconds <= cab.timeLeft + CUSTOMERS.lastMinuteBufferSeconds) {
+              kept.push(leg);
+              usedSeconds += legSeconds;
+              prevIndex = leg.destinationIndex;
+            } else {
+              break;
+            }
+          }
+          customer.later = kept;
+        }
+      }
+    }
     const activeSurge = this.surge.surgeAt(customer.position, this.now);
     if (activeSurge) {
       customer.surge = true;
@@ -2128,6 +2181,7 @@ export class Simulation implements ItemContext {
       kind: "pickup",
       net: cab.net,
       customerId: customer.id,
+      destination: cab.fare.destinationIndex,
       passenger: customer.passenger,
       stops: cab.fare.stops,
     });
@@ -2299,6 +2353,23 @@ export class Simulation implements ItemContext {
     return this.outOfOwnTime(cab);
   }
 
+  inPickupCutoff(cab: Cab): boolean {
+    return cab.onShift && cab.timeLeft <= CUSTOMERS.pickupCutoffSeconds + CLOCK_EPSILON;
+  }
+
+  private updateDropoffShields(): void {
+    for (const cab of this.byNet.values()) {
+      if (!cab.onShift || cab.parked || this.benched.has(cab) || !cab.fare) continue;
+      if (cab.fare.dropoffShieldTriggered || !hasDropoffShield(cab)) continue;
+      const dropoff = this.options.city.dropoffs[cab.fare.destinationIndex];
+      if (!dropoff) continue;
+      if (Math.hypot(dropoff[0] - cab.car.x, dropoff[1] - cab.car.y) <= POACH.dropoffShieldRadius) {
+        cab.fare.dropoffShieldTriggered = true;
+        cab.fare.dropoffShieldUntil = this.now + POACH.dropoffShieldSeconds;
+      }
+    }
+  }
+
   private outOfOwnTime(cab: Cab): boolean {
     if (this.isPublicRound()) return cab.timeLeft <= CLOCK_EPSILON;
     return cab.timeLeft <= CLOCK_EPSILON && !this.sharesClock(cab);
@@ -2438,17 +2509,22 @@ export class Simulation implements ItemContext {
       };
       everyone.push(watcher.position);
       watchers.push(watcher);
-      if (cab.onShift && !cab.fare) seekers.push(watcher);
+      if (cab.onShift && !cab.fare && !this.inPickupCutoff(cab)) seekers.push(watcher);
     }
     const target = customerTarget(everyone.length);
     if (this.tick % TICK_RATE === 0) this.customers.refresh(watchers, seekers, this.now);
-    this.customers.replenish(
-      target,
-      watchers,
-      this.now,
-      this.surge.active(this.now)?.position ?? null,
-      this.worldAllowedPassengers(),
-    );
+    const activeCabs = [...this.byNet.values()].filter((cab) => cab.onShift);
+    const allInCutoff =
+      activeCabs.length > 0 && activeCabs.every((cab) => this.inPickupCutoff(cab));
+    if (!allInCutoff) {
+      this.customers.replenish(
+        target,
+        watchers,
+        this.now,
+        this.surge.active(this.now)?.position ?? null,
+        this.worldAllowedPassengers(),
+      );
+    }
     this.customers.trim(target, everyone, INTEREST_RADIUS, this.now);
     const coinShower = this.chaosOrb.runningEffect()?.kind === "coinShower";
     const coinFocus = coinShower ? this.chaosFocusPositions() : undefined;

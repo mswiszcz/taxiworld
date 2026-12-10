@@ -5,12 +5,13 @@ import {
   TICK_DT,
   TIPS,
   VIP,
+  addEffect,
   baseFare,
   type GameEvent,
 } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
-import { buildTestCity, regularCustomers } from "../test/fixtures.ts";
-import { carrying, join, ofKind, park, run, setup } from "../test/simulation.ts";
+import { buildTestCity, buildTestRuntime, regularCustomers } from "../test/fixtures.ts";
+import { carrying, dropoffOf, join, ofKind, park, run, setup } from "../test/simulation.ts";
 import type { Cab } from "./cab.ts";
 import type { Leg } from "./customers.ts";
 import type { Simulation } from "./simulation.ts";
@@ -148,7 +149,14 @@ describe("poaching", () => {
       park(rival, [customer.position[0], customer.position[1] + PICKUP_RADIUS - 1]);
       expect(ofKind(run(sim, POACH.prioritySeconds - 0.2), "pickup")).toEqual([]);
       expect(ofKind(run(sim, 0.4), "pickup")).toEqual([
-        { kind: "pickup", net: rival.net, customerId: customer.id, passenger: "regular", stops: 1 },
+        {
+          kind: "pickup",
+          net: rival.net,
+          customerId: customer.id,
+          destination: rival.fare!.destinationIndex,
+          passenger: "regular",
+          stops: 1,
+        },
       ]);
     });
 
@@ -426,6 +434,102 @@ describe("poaching", () => {
       victim.money = 100;
       sim.step();
       expect(ofKind(ram(sim, attacker, victim, 9.5), "poach")).toHaveLength(1);
+    });
+  });
+
+  describe("with the 100m drop-off approach shield", () => {
+    it("activates a 3s shield within 100m of the dropoff, blocks poaches/shakedowns, and triggers once per leg", () => {
+      const { sim, attacker, victim, fare } = vipDuel();
+      const [dx, dy] = dropoffOf(victim);
+      park(victim, [dx - (POACH.dropoffShieldRadius - 10), dy]);
+      sim.step();
+
+      expect(fare.dropoffShieldTriggered).toBe(true);
+      expect(sim.carView(victim).immune).toBe(true);
+
+      // Ram poach is blocked
+      park(attacker, [victim.car.x - 4.3, victim.car.y]);
+      attacker.car.vx = 15;
+      attacker.boostAttackUntil = sim.now + POACH.boostGraceSeconds;
+      attacker.car.boosting = true;
+      const ramEvents = sim.step();
+      expect(ofKind(ramEvents, "poach")).toEqual([]);
+      expect(ofKind(ramEvents, "shakedown")).toEqual([]);
+      expect(victim.fare).not.toBeNull();
+
+      // Shockwave poach is blocked
+      park(attacker, [victim.car.x - 10, victim.car.y]);
+      sim.shockwave(attacker);
+      expect(victim.fare).not.toBeNull();
+
+      // Drift Storm arc shakedown is blocked
+      addEffect(attacker.effects, "driftStorm", 5);
+      attacker.car.drifting = true;
+      park(attacker, [victim.car.x - 5, victim.car.y]);
+      expect(ofKind(sim.step(), "shakedown")).toEqual([]);
+
+      // Regular fare shakedown is also blocked during the shield
+      fare.passenger = "regular";
+      attacker.effects = [];
+      park(attacker, [victim.car.x - 4.3, victim.car.y]);
+      attacker.car.vx = 15;
+      attacker.boostAttackUntil = sim.now + POACH.boostGraceSeconds;
+      expect(ofKind(sim.step(), "shakedown")).toEqual([]);
+
+      // Leaving and re-entering 100m after the 3s shield expires does not re-trigger
+      fare.passenger = "vip";
+      run(sim, POACH.dropoffShieldSeconds);
+      expect(sim.carView(victim).immune).toBe(false);
+      park(victim, [dx - (POACH.dropoffShieldRadius + 50), dy]);
+      sim.step();
+      park(victim, [dx - (POACH.dropoffShieldRadius - 10), dy]);
+      sim.step();
+      expect(sim.carView(victim).immune).toBe(false);
+
+      // Now vulnerable to poach
+      expect(ofKind(ram(sim, attacker, victim, 15), "poach")).toHaveLength(1);
+    });
+
+    it("resets the 100m shield for the next leg of a group fare", () => {
+      const runtime = buildTestRuntime();
+      const { landmarks } = buildTestCity();
+      const { sim } = setup();
+      const victim = join(sim, "victim");
+      victim.rep = 4500;
+      regularCustomers(sim);
+      const customer = sim.customers.all.find((c) => !c.carried)!;
+      const next = 1 - customer.destinationIndex;
+      const from = runtime.dropoffs[customer.destinationIndex]!;
+      const to = runtime.dropoffs[next]!;
+      Object.assign(customer, {
+        passenger: "group",
+        later: [
+          {
+            destination: landmarks[next]!,
+            destinationIndex: next,
+            distance: Math.hypot(to[0] - from[0], to[1] - from[1]),
+          },
+        ],
+      });
+      park(victim, [customer.position[0] + 2, customer.position[1]]);
+      sim.step();
+
+      // Trigger shield on leg 1, then complete leg 1
+      const [dx1, dy1] = dropoffOf(victim);
+      park(victim, [dx1 - 50, dy1]);
+      sim.step();
+      expect(sim.carView(victim).immune).toBe(true);
+      park(victim, [dx1, dy1]);
+      sim.step();
+
+      // Leg 2 starts unshielded until approaching leg 2's drop-off
+      expect(victim.fare?.destinationIndex).toBe(next);
+      expect(victim.fare?.dropoffShieldTriggered).toBe(false);
+      const [dx2, dy2] = dropoffOf(victim);
+      park(victim, [dx2 - (POACH.dropoffShieldRadius - 10), dy2]);
+      sim.step();
+      expect(victim.fare?.dropoffShieldTriggered).toBe(true);
+      expect(sim.carView(victim).immune).toBe(true);
     });
   });
 });

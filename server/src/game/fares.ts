@@ -59,6 +59,8 @@ export function openFare(
     seen: new Set(passenger === "tourist" ? landmarksNear(landmarks, at) : []),
     surge: Boolean(customer.surge),
     ...(customer.megaSurge && { megaSurge: true }),
+    dropoffShieldTriggered: false,
+    dropoffShieldUntil: -Infinity,
   };
 }
 
@@ -151,5 +153,7 @@ export function nextLeg(fare: Fare, timeLimit: (from: number, to: number) => num
     timeLeft: limit,
     tips: 0,
     bonus: 0,
+    dropoffShieldTriggered: false,
+    dropoffShieldUntil: -Infinity,
   });
 }

@@ -61,6 +61,7 @@ This note is what every improvement loop reads and updates. [[Game Design Docume
 
 - Currency rates, shop prices and challenge reward sizes. They are tuning values in code; change them with a balance check.
 - Vote shortlist size and how a city qualifies.
+- **Drop-off approach shield (100 m / 3 s):** Currently built-in for all cabs (`hasDropoffShield` in `server/src/game/poaching.ts`). Decide whether to keep it universal or gate it as a Tier-X progression perk or equippable car upgrade.
 
 ## Phase 0 baseline scorecard
 

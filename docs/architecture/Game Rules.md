@@ -186,9 +186,12 @@ A cab picks up the **nearest** available waiting customer within `PICKUP_RADIUS`
 - on shift, not parked, with no fare;
 - speed < `STOPPED_SPEED` (**4.5 m/s**), or speed < `DRIFT_STOP_SPEED` (**7.5 m/s**) while the handbrake is held (a drift-stop; velocity snaps to 0 on pickup);
 - on the ground (`car.airborne` is false; `z` is absolute height, see [[Terrain and Physics]]);
-- not out of its own time: an unshared clock at zero takes no pickups (`outOfOwnTime` in `server/src/game/simulation.ts`).
+- not out of its own time: an unshared clock at zero takes no pickups (`outOfOwnTime` in `server/src/game/simulation.ts`);
+- not in the final **3 s** (`CUSTOMERS.pickupCutoffSeconds`): once an on-shift cab's `timeLeft <= 3 s`, street pickups, Parachute pickups, and Golden Hail customer spawns are blocked, waiting customers are hidden in snapshots, and customer replenishment pauses when every active cab is in cutoff.
 
 Cabs are checked slowest first, so when two qualify on the same tick the slower one wins (exact ties go to the earlier joiner). A customer reserved for another cab (poach priority, see [[#Poaching]]) is not available until the reservation ends.
+
+On a fresh street pickup for a human cab (`!customer.carried && !cab.profile.bot`; never for bots or a poached/released customer), `pickFareDestination` (`shared/src/fareDestination.ts`) chooses a **forward-facing** destination based on the cab's heading and initial road departure direction (`departureDot >= 0 && straightDot >= 0`) so players continue forward rather than turning around; if the customer's rolled destination already satisfies this (and any last-minute budget), it is kept (preserving passport marks and viewpoint approaches). When `cab.timeLeft <= 60 s` (`CUSTOMERS.lastMinuteThresholdSeconds`), the destination is chosen to be finishable within `timeLeft + 2 s` (`lastMinuteCruiseSpeed = 22 m/s`, `lastMinuteOverheadSeconds = 2 s`, `lastMinuteBufferSeconds = 2 s`), relaxing `minFareDistance` down to **40 m** (`lastMinuteMinDistance`) when needed, falling back to the closest landmark if all exceed the budget, and trimming Group `later` legs that will not fit. The chosen landmark index is sent in `pickup.destination`.
 
 ## Fare timer
 
@@ -304,7 +307,7 @@ A boosted ram that does not fully steal instead **shakes the victim down** (`ram
 
 ### Immunity shield
 
-`isImmune(cab, now)` is true while a cab has Juggernaut active, was poached or shaken down within the last **6 s**, or carries a passenger still inside its pickup immunity. `canBePoached` is `victim.fare !== null && !isImmune(...)`. The server sends `immune` on every `CarView` (flag `64`); the client draws a clear translucent glowing blue ring around any immune cab (own or remote). `boosting` (flag `128`) likewise reports `isBoostAttacking`.
+`isImmune(cab, now)` is true while a cab has Juggernaut active, was poached or shaken down within the last **6 s**, carries a passenger still inside its pickup immunity, or is inside its **3 s** drop-off approach shield (`POACH.dropoffShieldSeconds` = **3 s**). When a cab with an active fare comes within `POACH.dropoffShieldRadius` (**100 m**) of its current destination drop-off for the first time on that fare leg (`dropoffShieldTriggered`), it gains 3 s of immunity against poaches, shakedowns, and Drift Storm arcs (`isDropoffShielded`); Group fares reset the trigger on each leg. `canBePoached` is `victim.fare !== null && !isImmune(...)`. The server sends `immune` on every `CarView` (flag `64`); the client draws a clear translucent glowing blue ring around any immune cab (own or remote). `boosting` (flag `128`) likewise reports `isBoostAttacking`.
 
 Effect:
 

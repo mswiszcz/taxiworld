@@ -4,6 +4,7 @@ import {
   CAR_IDS,
   CARS,
   CHAOS_ORB_CONFIG,
+  CUSTOMERS,
   ChaosOrbDirector,
   DRIFT_STOP_SPEED,
   DROPOFF_RADIUS,
@@ -32,6 +33,7 @@ import {
   hasEffect,
   isBlockade,
   nameFromSeed,
+  pickFareDestination,
   randomPersona,
   resolveCarPair,
   RoadNetwork,
@@ -506,7 +508,12 @@ export class SoloSession {
     return null;
   }
 
+  private inPickupCutoff(): boolean {
+    return this.timeLeft <= CUSTOMERS.pickupCutoffSeconds;
+  }
+
   customerViews(): CustomerView[] {
+    if (this.inPickupCutoff()) return [];
     return this.customers.map((customer) => ({
       id: customer.id,
       x: customer.x,
@@ -716,6 +723,7 @@ export class SoloSession {
         this.car.nitro = Math.min(1, this.car.nitro + ITEMS.parachute.nitroRefill);
         return true;
       }
+      if (this.inPickupCutoff()) return false;
       const inRange = this.customers
         .filter(
           (c) => Math.hypot(c.x - this.car.x, c.y - this.car.y) <= ITEMS.parachute.pickupRange,
@@ -741,6 +749,7 @@ export class SoloSession {
         this.fare.tips = roundCents(this.fare.tips + 5);
         return true;
       }
+      if (this.inPickupCutoff()) return false;
       const sx = this.car.x + Math.cos(this.car.heading) * ITEMS.goldenHail.spawnAhead;
       const sy = this.car.y + Math.sin(this.car.heading) * ITEMS.goldenHail.spawnAhead;
       const point: Vec2 = isDriveableClear(this.city, this.world, sx, sy, 2)
@@ -791,19 +800,37 @@ export class SoloSession {
 
   private boardCustomer(picked: SoloCustomer, events: SoloEvent[]): void {
     this.customers = this.customers.filter((c) => c.id !== picked.id);
-    const destination = this.dropoffs[picked.destinationIndex] ?? ([picked.x, picked.y] as Vec2);
-    const distance =
+    let destinationIndex = picked.destinationIndex;
+    let destination = this.dropoffs[destinationIndex] ?? ([picked.x, picked.y] as Vec2);
+    let distance =
       roadPathDistance(this.graph, [picked.x, picked.y], destination) ??
       Math.hypot(destination[0] - picked.x, destination[1] - picked.y) * 1.35;
+    if (!(picked.golden && this.mode === "rookie")) {
+      const choice = pickFareDestination({
+        position: [picked.x, picked.y],
+        heading: this.car.heading,
+        landmarks: this.city.landmarks,
+        dropoffs: this.dropoffs,
+        graph: this.graph,
+        preferredIndex: destinationIndex,
+        timeLeft: this.timeLeft,
+        random: this.random,
+      });
+      if (choice) {
+        destinationIndex = choice.index;
+        destination = this.dropoffs[destinationIndex] ?? destination;
+        distance = choice.routeLength;
+      }
+    }
     const baseTime = distance / ROUTE_CRUISE_SPEED + ROUTE_OVERHEAD_SECONDS;
     const timeLimit = picked.golden
       ? Math.max(30, baseTime * 1.5)
       : Math.max(20, baseTime * PASSENGERS[picked.passenger].timeFactor);
-    const destinationName = this.city.landmarks[picked.destinationIndex]?.name ?? "London";
+    const destinationName = this.city.landmarks[destinationIndex]?.name ?? "London";
     this.fare = {
       customerId: picked.id,
       passenger: picked.passenger,
-      destinationIndex: picked.destinationIndex,
+      destinationIndex,
       destinationName,
       destination,
       distance,
@@ -857,6 +884,7 @@ export class SoloSession {
 
   private updateFareLifecycle(dt: number, events: SoloEvent[]): void {
     if (!this.fare) {
+      if (this.inPickupCutoff()) return;
       if (speedOf(this.car) <= DRIFT_STOP_SPEED) {
         const picked = this.customers.find(
           (customer) =>
@@ -1086,6 +1114,7 @@ export class SoloSession {
   }
 
   private fillCustomers(): void {
+    if (this.inPickupCutoff()) return;
     let attempts = 0;
     while (this.customers.length < SOLO_CUSTOMER_TARGET && attempts < 40) {
       attempts += 1;

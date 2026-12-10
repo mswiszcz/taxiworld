@@ -37,10 +37,20 @@ export function isBoostAttacking(cab: Cab, now: number): boolean {
   );
 }
 
+// Open question in docs/gdd/Improvement Loop.md: keep universal or gate behind a Tier-X perk / car upgrade.
+export function hasDropoffShield(_cab: Cab): boolean {
+  return true;
+}
+
+export function isDropoffShielded(cab: Cab, now: number): boolean {
+  return cab.fare !== null && now < cab.fare.dropoffShieldUntil;
+}
+
 export function isImmune(cab: Cab, now: number): boolean {
   if (hasEffect(cab.effects, "juggernaut")) return true;
   if (now - cab.lastPoachedAt < POACH.victimCooldownSeconds) return true;
   if (!cab.fare) return false;
+  if (isDropoffShielded(cab, now)) return true;
   const immunity = carriesVip(cab) ? VIP.pickupImmunitySeconds : POACH.pickupImmunitySeconds;
   return cab.fare.aboardSeconds < immunity;
 }
@@ -81,5 +91,6 @@ export function ramShakedowns(attacker: Cab, victim: Cab, closing: number, now: 
   if (!hardEnough) return false;
   if (!canPoach(attacker, now)) return false;
   if (hasEffect(victim.effects, "juggernaut")) return false;
+  if (isDropoffShielded(victim, now)) return false;
   return now - victim.lastPoachedAt >= POACH.shakedownCooldownSeconds;
 }

@@ -66,6 +66,12 @@ export const CUSTOMERS = {
   lifetimeMin: 20,
   lifetimeMax: 40,
   viewHalfAngle: Math.PI / 3,
+  pickupCutoffSeconds: 3,
+  lastMinuteThresholdSeconds: 60,
+  lastMinuteBufferSeconds: 2,
+  lastMinuteOverheadSeconds: 2,
+  lastMinuteCruiseSpeed: 22,
+  lastMinuteMinDistance: 40,
 } as const;
 
 export const TIPS = {
@@ -109,6 +115,8 @@ export const POACH = {
   shakedownCoins: 5,
   shakedownCooldownSeconds: 6,
   boostGraceSeconds: 0.75,
+  dropoffShieldRadius: 100,
+  dropoffShieldSeconds: 3,
 } as const;
 
 export const PARCELS = {

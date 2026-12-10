@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CARS,
+  CUSTOMERS,
   CollisionWorld,
   DRIFT_STOP_SPEED,
   IDLE_INPUT,
@@ -570,5 +571,51 @@ describe("SoloSession", () => {
     for (let i = 0; i < 400; i++) session.step(IDLE_INPUT, false, 1 / 30);
     expect(session.activeChaosOrb()).toBeNull();
     expect(session.parcelViews().length).toBeLessThanOrEqual(baseParcels);
+  });
+
+  it("blocks pickups and hides waiting customers in the last 3 seconds", () => {
+    const session = createSession("solo");
+    const customer = session.customerViews()[0]!;
+    session.timeLeft = CUSTOMERS.pickupCutoffSeconds;
+    expect(session.customerViews()).toEqual([]);
+
+    session.car.x = customer.x;
+    session.car.y = customer.y;
+    session.car.vx = 0;
+    session.car.vy = 0;
+    expect(session.step(IDLE_INPUT, false, TICK_DT).some((e) => e.kind === "pickup")).toBe(false);
+    expect(session.fare).toBeNull();
+
+    session.item = "parachute";
+    session.step(IDLE_INPUT, true, TICK_DT);
+    expect(session.item).toBe("parachute");
+    expect(session.fare).toBeNull();
+
+    session.item = "goldenHail";
+    session.step(IDLE_INPUT, true, TICK_DT);
+    expect(session.item).toBe("goldenHail");
+  });
+
+  it("picks a forward-facing and last-minute finishable destination in solo mode", () => {
+    const session = createSession("solo", {
+      landmarks: [
+        { id: "behind", name: "Behind", position: [-200, 0] },
+        { id: "farAhead", name: "Far Ahead", position: [240, 0] },
+        { id: "nearAhead", name: "Near Ahead", position: [120, 0] },
+      ],
+      spawnPoints: [[0, 0]],
+    });
+    const customer = session.customerViews()[0]!;
+    session.car.x = customer.x;
+    session.car.y = customer.y;
+    session.car.vx = 0;
+    session.car.vy = 0;
+    session.car.heading = 0;
+    session.timeLeft = 10;
+
+    session.step(IDLE_INPUT, false, TICK_DT);
+    expect(session.fare).not.toBeNull();
+    expect(session.fare!.destinationIndex).not.toBe(0);
+    expect(session.fare!.destinationIndex).toBe(2);
   });
 });

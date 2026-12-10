@@ -138,14 +138,16 @@ export class SnapshotFrame {
         return tuple[0] === cab.net || dx * dx + dy * dy <= radiusSq;
       }),
       r: inRange(this.traffic, x, y),
-      u: this.customers
-        .filter((entry) => {
-          if (!isPassengerUnlocked(entry.passenger, tier)) return false;
-          const dx = entry.x - x;
-          const dy = entry.y - y;
-          return dx * dx + dy * dy <= radiusSq;
-        })
-        .map((entry) => entry.tuple),
+      u: this.simulation.inPickupCutoff(cab)
+        ? []
+        : this.customers
+            .filter((entry) => {
+              if (!isPassengerUnlocked(entry.passenger, tier)) return false;
+              const dx = entry.x - x;
+              const dy = entry.y - y;
+              return dx * dx + dy * dy <= radiusSq;
+            })
+            .map((entry) => entry.tuple),
       p: inRange(this.parcels, x, y),
       m: this.coins
         .filter((group) => Math.hypot(group.x - x, group.y - y) <= INTEREST_RADIUS)
