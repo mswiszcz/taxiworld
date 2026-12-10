@@ -150,7 +150,7 @@ describe("Chaos Orbs in Simulation", () => {
     return { sim, host, rival, spot, orb };
   }
 
-  it("credits bounty + nitro immediately and gives Pinball Bomb Heavy Grip to claimer only", () => {
+  it("credits bounty + nitro immediately and gives Pinball Bomb Giant Cab to claimer only", () => {
     const { sim, host, rival, spot } = setupWithOrb("pinballBomb");
     host.car.nitro = 0.2;
     const beforeMoney = host.money;
@@ -165,12 +165,15 @@ describe("Chaos Orbs in Simulation", () => {
 
     const startEvents = run(sim, CHAOS_ORB_CONFIG.windupSeconds);
     expect(ofKind(startEvents, "chaosOrbStarted")).toHaveLength(1);
-    expect(hasEffect(host.effects, "juggernaut")).toBe(true);
+    expect(hasEffect(host.effects, "kaiju")).toBe(true);
+    expect(hasEffect(host.effects, "juggernaut")).toBe(false);
     expect(hasEffect(host.effects, "pinball")).toBe(false);
     expect(hasEffect(rival.effects, "pinball")).toBe(true);
+    carrying(sim, host);
+    expect(sim.carView(host).immune).toBe(true);
   });
 
-  it("scales traffic up for Rush Hour near the player and restores it when finished", () => {
+  it("combines dense and runaway traffic with Siren Plow during Rush Hour and resets on end", () => {
     const { sim, host, spot } = setupWithOrb("rushHour");
     park(host, spot);
     const baseTraffic = sim.traffic.cars.length;
@@ -182,28 +185,23 @@ describe("Chaos Orbs in Simulation", () => {
     sim.step();
     run(sim, CHAOS_ORB_CONFIG.windupSeconds);
 
-    expect(hasEffect(host.effects, "juggernaut")).toBe(true);
+    expect(hasEffect(host.effects, "sirenPlow")).toBe(true);
     expect(sim.traffic.cars.length).toBeGreaterThan(baseTraffic);
     const nearCountDuring = sim.traffic.cars.filter(
       (c) => Math.hypot(c.state.x - host.car.x, c.state.y - host.car.y) <= INTEREST_RADIUS,
     ).length;
     expect(nearCountDuring).toBeGreaterThan(nearCountBefore);
 
+    run(sim, 1.5);
+    const maxRunawaySpeed = Math.max(...sim.traffic.cars.map((c) => c.speed));
+    expect(maxRunawaySpeed).toBeGreaterThan(15);
+
     run(sim, 13);
     expect(sim.activeChaosOrb()).toBeNull();
     expect(sim.traffic.cars.length).toBe(baseTraffic);
-  });
-
-  it("grows claimer to Kaiju (poach-proof) and shrinks rivals to RC during Kaiju vs RC", () => {
-    const { sim, host, rival, spot } = setupWithOrb("kaijuRc");
-    park(host, spot);
-    sim.step();
-    run(sim, CHAOS_ORB_CONFIG.windupSeconds);
-
-    expect(hasEffect(host.effects, "kaiju")).toBe(true);
-    expect(hasEffect(rival.effects, "rc")).toBe(true);
-    carrying(sim, host);
-    expect(sim.carView(host).immune).toBe(true);
+    run(sim, 2);
+    const maxNormalSpeed = Math.max(...sim.traffic.cars.map((c) => c.speed));
+    expect(maxNormalSpeed).toBeLessThanOrEqual(14.5);
   });
 
   it("applies soapy physics to rivals only and awards 2x fare payout to claimer during Soap Storm", () => {
@@ -225,24 +223,6 @@ describe("Chaos Orbs in Simulation", () => {
     carrying(sim, host);
     const baseDrop = ofKind(deliver(sim, host), "dropoff")[0]!;
     expect(dropoff.earned).toBeGreaterThan(baseDrop.earned * 1.8);
-  });
-
-  it("surges traffic speed with Siren Plow during Runaway Traffic and resets on end", () => {
-    const { sim, host, spot } = setupWithOrb("runawayTraffic");
-    park(host, spot);
-    sim.step();
-    run(sim, CHAOS_ORB_CONFIG.windupSeconds);
-
-    expect(hasEffect(host.effects, "sirenPlow")).toBe(true);
-    run(sim, 1.5);
-    const maxRunawaySpeed = Math.max(...sim.traffic.cars.map((c) => c.speed));
-    expect(maxRunawaySpeed).toBeGreaterThan(15);
-
-    run(sim, 13);
-    expect(sim.activeChaosOrb()).toBeNull();
-    run(sim, 2);
-    const maxNormalSpeed = Math.max(...sim.traffic.cars.map((c) => c.speed));
-    expect(maxNormalSpeed).toBeLessThanOrEqual(14.5);
   });
 
   it("emits tremors that hop rivals & traffic while keeping claimer grounded with nitro during Earthquake", () => {
@@ -310,7 +290,7 @@ describe("Chaos Orbs in Simulation", () => {
       claimerNet: host.net,
     });
     run(sim, CHAOS_ORB_CONFIG.windupSeconds);
-    expect(hasEffect(host.effects, "juggernaut")).toBe(true);
+    expect(hasEffect(host.effects, "kaiju")).toBe(true);
     expect(hasEffect(rival.effects, "pinball")).toBe(true);
   });
 });

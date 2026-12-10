@@ -295,7 +295,7 @@ describe("SoloSession", () => {
         },
       ],
     });
-    session.item = "pinball";
+    session.effects.push({ kind: "pinball", remaining: 7 });
     session.car.x = 15;
     session.car.y = 0;
     session.car.heading = 0;
@@ -303,7 +303,6 @@ describe("SoloSession", () => {
     session.car.vy = 0;
     session.car.nitro = 0.2;
 
-    session.step(IDLE_INPUT, true, 1 / 30);
     for (let i = 0; i < 6; i++) session.step(IDLE_INPUT, false, 1 / 30);
     expect(session.car.nitro).toBeGreaterThan(0.2);
   });
@@ -527,7 +526,7 @@ describe("SoloSession", () => {
     const orb = session.activeChaosOrb()!;
     expect(orb).toMatchObject({ kind: "pinballBomb", phase: "active" });
 
-    // Place a solo AI bot on the pedestal and verify unfenced claim -> bot gets Heavy Grip, player gets pinball
+    // Place a solo AI bot on the pedestal and verify unfenced claim -> bot gets Giant Cab (kaiju), player gets pinball
     const bot = session.bots[0]!;
     const pos = session.dropoffs[orb.landmark]!;
     bot.state.x = pos[0];
@@ -538,7 +537,7 @@ describe("SoloSession", () => {
 
     for (let i = 0; i < 100; i++) session.step(IDLE_INPUT, false, 1 / 30);
     expect(session.effects.some((e) => e.kind === "pinball")).toBe(true);
-    expect(bot.effects.some((e) => e.kind === "juggernaut")).toBe(true);
+    expect(bot.effects.some((e) => e.kind === "kaiju")).toBe(true);
 
     // Triggering directly on the player gives instant £75 bounty + full nitro
     const beforeMoney = session.money;
@@ -553,21 +552,25 @@ describe("SoloSession", () => {
     });
   });
 
-  it("runs Rush Hour, Kaiju vs RC, Soap Storm, Runaway Traffic, and Earthquake in solo mode", () => {
+  it("runs Rush Hour (dense + runaway), Soap Storm, Earthquake, and Micro Cab rare power in solo mode", () => {
     const session = createSession("solo");
     const baseTraffic = session.traffic.cars.length;
 
     expect(session.devTriggerOrb("rushHour")).toBe(true);
     for (let i = 0; i < 100; i++) session.step(IDLE_INPUT, false, 1 / 30);
+    expect(session.effects.some((e) => e.kind === "sirenPlow")).toBe(true);
     expect(session.traffic.cars.length).toBeGreaterThan(baseTraffic);
+    for (let i = 0; i < 45; i++) session.step(IDLE_INPUT, false, 1 / 30);
+    expect(Math.max(...session.traffic.cars.map((c) => c.speed))).toBeGreaterThan(15);
     for (let i = 0; i < 400; i++) session.step(IDLE_INPUT, false, 1 / 30);
     expect(session.activeChaosOrb()).toBeNull();
     expect(session.traffic.cars.length).toBe(baseTraffic);
+    for (let i = 0; i < 60; i++) session.step(IDLE_INPUT, false, 1 / 30);
+    expect(Math.max(...session.traffic.cars.map((c) => c.speed))).toBeLessThanOrEqual(14.5);
 
-    expect(session.devTriggerOrb("kaijuRc")).toBe(true);
-    for (let i = 0; i < 100; i++) session.step(IDLE_INPUT, false, 1 / 30);
-    expect(session.effects.some((e) => e.kind === "kaiju")).toBe(true);
-    expect(session.bots.every((b) => b.effects.some((e) => e.kind === "rc"))).toBe(true);
+    session.item = "rc";
+    session.step(IDLE_INPUT, true, 1 / 30);
+    expect(session.effects.some((e) => e.kind === "rc")).toBe(true);
 
     expect(session.devTriggerOrb("soapStorm")).toBe(true);
     for (let i = 0; i < 100; i++) session.step(IDLE_INPUT, false, 1 / 30);

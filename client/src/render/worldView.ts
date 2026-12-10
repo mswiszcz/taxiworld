@@ -15,6 +15,7 @@ import {
 import {
   ITEM_COLORS,
   ITEMS,
+  PINBALL_EFFECT,
   forwardSpeedOf,
   type Area,
   type CabTier,
@@ -809,12 +810,16 @@ export class WorldView {
     }
     if (cab.effects.includes("kaiju")) {
       const pulse = 1 + Math.sin(frame.time * 6 + cab.net) * 0.1;
-      this.parcelRings.push(cab.x, cab.z + 0.25, -cab.y, 0, 1.8 * pulse, "#22c55e");
+      this.parcelRings.push(cab.x, cab.z + 0.25, -cab.y, 0, 1.8 * pulse, PINBALL_EFFECT.color);
+    }
+    if (cab.effects.includes("rc")) {
+      const pulse = 1 + Math.sin(frame.time * 8 + cab.net) * 0.1;
+      this.parcelRings.push(cab.x, cab.z + 0.16, -cab.y, 0, 0.75 * pulse, ITEM_COLORS.rc);
     }
     if (cab.effects.includes("pinball")) {
       const pulse = 1 + Math.sin(frame.time * 10 + cab.net) * 0.1;
-      this.parcelRings.push(cab.x, cab.z + 0.55, -cab.y, 0, 1.15 * pulse, ITEM_COLORS.pinball);
-      this.parcelRings.push(cab.x, cab.z + 0.95, -cab.y, 0, 1.05 * pulse, ITEM_COLORS.pinball);
+      this.parcelRings.push(cab.x, cab.z + 0.55, -cab.y, 0, 1.15 * pulse, PINBALL_EFFECT.color);
+      this.parcelRings.push(cab.x, cab.z + 0.95, -cab.y, 0, 1.05 * pulse, PINBALL_EFFECT.color);
     }
     if (cab.effects.includes("hover")) {
       const pulse = 1 + Math.sin(frame.time * 7 + cab.net) * 0.08;

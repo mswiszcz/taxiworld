@@ -1,4 +1,14 @@
-import { ITEMS, PARCELS, POACH, TICK_DT, hasEffect, speedOf, type ItemId } from "@taxiworld/shared";
+import {
+  ITEMS,
+  PARCELS,
+  PINBALL_EFFECT,
+  POACH,
+  TICK_DT,
+  addEffect,
+  hasEffect,
+  speedOf,
+  type ItemId,
+} from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import { buildTestCity, seededRandom } from "../test/fixtures.ts";
 import {
@@ -47,11 +57,11 @@ describe("rollItem", () => {
     }
   });
 
-  it("never rolls pinball from street parcels", () => {
+  it("can roll rc from rare street parcels", () => {
     const random = seededRandom(11);
-    for (let i = 0; i < 2000; i++) {
-      expect(rollItem(random, 0.5)).not.toBe("pinball");
-    }
+    const rolled = new Set<ItemId>();
+    for (let i = 0; i < 2000; i++) rolled.add(rollItem(random, 1));
+    expect(rolled.has("rc")).toBe(true);
   });
 });
 
@@ -320,7 +330,7 @@ describe("using items", () => {
     });
   });
 
-  describe("with Pinball Bumper", () => {
+  describe("with Pinball effect", () => {
     it("bounces off walls and traffic without breaking combo or scaring Nervous passengers, paying throttled tips", () => {
       const base = buildTestCity();
       const cityData = {
@@ -348,7 +358,7 @@ describe("using items", () => {
 
       park(cab, [8, 0]);
       cab.car.vx = 18;
-      use(sim, cab, "pinball");
+      addEffect(cab.effects, "pinball", 7);
       send(sim, "a", { throttle: 1 });
       const wallEvents = run(sim, 0.35);
       expect(ofKind(wallEvents, "pinballBounce").length).toBeGreaterThanOrEqual(1);
@@ -366,7 +376,7 @@ describe("using items", () => {
       const trafficCar = sim.traffic.cars[0]!;
       placeBehind(trafficCar);
       const hitEvents = [];
-      for (let i = 0; i < Math.ceil(ITEMS.pinball.tipCooldownSeconds / TICK_DT) + 2; i++) {
+      for (let i = 0; i < Math.ceil(PINBALL_EFFECT.tipCooldownSeconds / TICK_DT) + 2; i++) {
         hitEvents.push(...sim.step());
       }
       expect(trafficCar.knock).not.toBeNull();
@@ -380,6 +390,20 @@ describe("using items", () => {
       placeBehind(sim.traffic.cars[2]!);
       const second = sim.step();
       expect(ofKind(second, "pinballBounce")).toHaveLength(0);
+    });
+  });
+
+  describe("with Micro Cab", () => {
+    it("applies the rc shrink effect for ITEMS.rc.seconds", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a");
+      const events = use(sim, cab, "rc");
+      expect(ofKind(events, "itemUsed")).toEqual([{ kind: "itemUsed", net: cab.net, item: "rc" }]);
+      expect(hasEffect(cab.effects, "rc")).toBe(true);
+      expect(cab.effects.find((e) => e.kind === "rc")?.remaining).toBeCloseTo(
+        ITEMS.rc.seconds - TICK_DT,
+        4,
+      );
     });
   });
 

@@ -81,7 +81,7 @@ describe("applyEffects", () => {
     });
   });
 
-  describe("with Chaos Orb v2 effects", () => {
+  describe("with special effects", () => {
     it("scales mass and radius for kaiju", () => {
       const { spec: kaiju } = under({ kind: "kaiju", remaining: 1 });
       expect(kaiju.mass).toBe(spec.mass * KAIJU_MASS_FACTOR);

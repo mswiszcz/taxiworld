@@ -385,8 +385,6 @@ export class BotPilot {
         return (cab.fare !== null && speedOf(cab.car) > 8) || near(20, true);
       case "escort":
         return cab.fare !== null;
-      case "pinball":
-        return cab.fare !== null || near(25);
       case "hover":
         return cab.fare !== null && (this.route?.remaining ?? 0) > 100;
       case "parachute":
@@ -411,6 +409,8 @@ export class BotPilot {
       case "phantomFleet":
         return cab.fare !== null || near(30);
       case "driftStorm":
+        return cab.fare !== null || near(25);
+      case "rc":
         return cab.fare !== null || near(25);
     }
   }

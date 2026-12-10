@@ -15,6 +15,7 @@ import {
   LICENCE_GRADES,
   PASSENGERS,
   PICKUP_RADIUS,
+  PINBALL_EFFECT,
   SIREN_PLOW_FLING_SPEED,
   SPEED_BONUS,
   SPLASH_PENALTY_SECONDS,
@@ -98,6 +99,7 @@ const SOLO_PARCEL_ITEMS: readonly ItemId[] = [
   "tubeWarp",
   "phantomFleet",
   "driftStorm",
+  "rc",
 ];
 const SOLO_PASSENGER_POOL: readonly PassengerKind[] = ["regular", "impatient", "vip", "thrill"];
 const BOT_WAYPOINT_REACH = 12;
@@ -649,7 +651,7 @@ export class SoloSession {
     }
 
     if (hasEffect(this.effects, "pinball") && result.hitWall) {
-      this.car.nitro = Math.min(1, this.car.nitro + ITEMS.pinball.nitroRefill);
+      this.car.nitro = Math.min(1, this.car.nitro + PINBALL_EFFECT.nitroRefill);
     }
     if (this.vaultAirborne && result.landed) {
       this.vaultSlam(events);
@@ -1083,8 +1085,10 @@ export class SoloSession {
       return;
     }
     if (outcome.kind === "ended") {
-      if (outcome.orb === "rushHour") this.traffic.setDensityScale(1);
-      if (outcome.orb === "runawayTraffic") this.traffic.setSpeedScale(1);
+      if (outcome.orb === "rushHour") {
+        this.traffic.setDensityScale(1);
+        this.traffic.setSpeedScale(1);
+      }
       if (outcome.orb === "earthquake") this.nextQuakeTremorAt = Infinity;
       return;
     }
@@ -1098,12 +1102,12 @@ export class SoloSession {
     const claimerBot = this.bots.find((bot) => bot.net === outcome.claimerNet);
     switch (outcome.orb) {
       case "pinballBomb":
-        if (outcome.claimerNet === 0) addEffect(this.effects, "juggernaut", outcome.duration);
+        if (outcome.claimerNet === 0) addEffect(this.effects, "kaiju", outcome.duration);
         else addEffect(this.effects, "pinball", outcome.duration);
         for (const bot of this.bots) {
           addEffect(
             bot.effects,
-            bot.net === outcome.claimerNet ? "juggernaut" : "pinball",
+            bot.net === outcome.claimerNet ? "kaiju" : "pinball",
             outcome.duration,
           );
         }
@@ -1114,28 +1118,17 @@ export class SoloSession {
           CHAOS_ORB_CONFIG.rushHourMaxExtraCars,
           [{ x: this.car.x, y: this.car.y }],
         );
-        if (outcome.claimerNet === 0) addEffect(this.effects, "juggernaut", outcome.duration);
-        else if (claimerBot) addEffect(claimerBot.effects, "juggernaut", outcome.duration);
+        this.traffic.setSpeedScale(CHAOS_ORB_CONFIG.rushHourTrafficSpeedScale);
+        if (outcome.claimerNet === 0) addEffect(this.effects, "sirenPlow", outcome.duration);
+        else if (claimerBot) addEffect(claimerBot.effects, "sirenPlow", outcome.duration);
         break;
       case "londonFog":
-        break;
-      case "kaijuRc":
-        if (outcome.claimerNet === 0) addEffect(this.effects, "kaiju", outcome.duration);
-        else addEffect(this.effects, "rc", outcome.duration);
-        for (const bot of this.bots) {
-          addEffect(bot.effects, bot.net === outcome.claimerNet ? "kaiju" : "rc", outcome.duration);
-        }
         break;
       case "soapStorm":
         if (outcome.claimerNet !== 0) addEffect(this.effects, "soapy", outcome.duration);
         for (const bot of this.bots) {
           if (bot.net !== outcome.claimerNet) addEffect(bot.effects, "soapy", outcome.duration);
         }
-        break;
-      case "runawayTraffic":
-        this.traffic.setSpeedScale(CHAOS_ORB_CONFIG.runawayTrafficSpeedScale);
-        if (outcome.claimerNet === 0) addEffect(this.effects, "sirenPlow", outcome.duration);
-        else if (claimerBot) addEffect(claimerBot.effects, "sirenPlow", outcome.duration);
         break;
       case "earthquake":
         this.nextQuakeTremorAt = this.time;
@@ -1385,22 +1378,22 @@ export class SoloSession {
     const ny = dist > 1e-6 ? dy / dist : -Math.sin(this.car.heading);
     const dot = this.car.vx * nx + this.car.vy * ny;
     if (dot < 0) {
-      this.car.vx -= (1 + ITEMS.pinball.wallRestitution) * dot * nx;
-      this.car.vy -= (1 + ITEMS.pinball.wallRestitution) * dot * ny;
+      this.car.vx -= (1 + PINBALL_EFFECT.wallRestitution) * dot * nx;
+      this.car.vy -= (1 + PINBALL_EFFECT.wallRestitution) * dot * ny;
     }
-    const maxSpeed = this.spec.maxSpeed * ITEMS.pinball.maxBounceSpeedFactor;
+    const maxSpeed = this.spec.maxSpeed * PINBALL_EFFECT.maxBounceSpeedFactor;
     const speed = Math.hypot(this.car.vx, this.car.vy);
     if (speed > 1e-3) {
-      const target = Math.min(maxSpeed, Math.max(ITEMS.pinball.minBounceSpeed, speed));
+      const target = Math.min(maxSpeed, Math.max(PINBALL_EFFECT.minBounceSpeed, speed));
       const scale = target / speed;
       this.car.vx *= scale;
       this.car.vy *= scale;
     } else {
-      this.car.vx = nx * ITEMS.pinball.minBounceSpeed;
-      this.car.vy = ny * ITEMS.pinball.minBounceSpeed;
+      this.car.vx = nx * PINBALL_EFFECT.minBounceSpeed;
+      this.car.vy = ny * PINBALL_EFFECT.minBounceSpeed;
     }
     this.car.heading = Math.atan2(this.car.vy, this.car.vx);
-    this.car.nitro = Math.min(1, this.car.nitro + ITEMS.pinball.nitroRefill);
+    this.car.nitro = Math.min(1, this.car.nitro + PINBALL_EFFECT.nitroRefill);
   }
 
   private resolveCollisions(effectiveSpec: CarSpec, dt: number, events: SoloEvent[]): void {
@@ -1446,7 +1439,7 @@ export class SoloSession {
               this.awardTip("smash", roundCents(ITEMS.juggernaut.smashTip * this.combo), events);
             }
           } else if (pinball) {
-            this.traffic.flingOutward(trafficCar, x, y, ITEMS.pinball.trafficFling);
+            this.traffic.flingOutward(trafficCar, x, y, PINBALL_EFFECT.trafficFling);
             this.pinballDeflect(trafficCar.state.x, trafficCar.state.y);
             if (!hover) this.world.resolveShore(this.car, x, y, effectiveSpec.radius);
           } else if (!hover) {

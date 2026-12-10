@@ -904,7 +904,7 @@ export class Match {
         tone: isClaimer ? "item-rare" : "bonus",
         durationMs: 2200,
       });
-      if (event.orb === "rushHour" || event.orb === "runawayTraffic") this.audio.sound.cue("horn");
+      if (event.orb === "rushHour") this.audio.sound.cue("horn");
       else if (event.orb === "earthquake") this.audio.sound.cue("slam");
       else this.audio.sound.cue("whoosh");
       return;
@@ -1084,11 +1084,7 @@ export class Match {
             durationMs: 2600,
           });
           this.audio.sound.cue(
-            event.orb === "rushHour" || event.orb === "runawayTraffic"
-              ? "horn"
-              : event.orb === "earthquake"
-                ? "slam"
-                : "whoosh",
+            event.orb === "rushHour" ? "horn" : event.orb === "earthquake" ? "slam" : "whoosh",
           );
         }
         return;

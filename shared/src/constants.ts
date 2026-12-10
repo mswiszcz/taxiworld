@@ -171,7 +171,6 @@ export const ITEM_IDS = [
   "freezeClock",
   "vault",
   "escort",
-  "pinball",
   "hover",
   "parachute",
   "goldenHail",
@@ -179,6 +178,7 @@ export const ITEM_IDS = [
   "tubeWarp",
   "phantomFleet",
   "driftStorm",
+  "rc",
 ] as const;
 export type ItemId = (typeof ITEM_IDS)[number];
 
@@ -225,17 +225,6 @@ export const ITEMS = {
     kerbShift: 4.5,
     sideSpeed: 10,
     nearMissBonus: 2.5,
-  },
-  pinball: {
-    name: "Pinball Bumper",
-    tier: "common",
-    seconds: 7,
-    wallRestitution: 1.25,
-    minBounceSpeed: 22,
-    maxBounceSpeedFactor: 1.35,
-    trafficFling: 24,
-    nitroRefill: 0.2,
-    tipCooldownSeconds: 0.45,
   },
   hover: {
     name: "Hydro-Hover",
@@ -301,10 +290,25 @@ export const ITEMS = {
     arcCooldownSeconds: 0.65,
     arcTip: 1.5,
   },
+  rc: {
+    name: "Micro Cab",
+    tier: "rare",
+    seconds: 10,
+  },
 } as const satisfies Record<
   ItemId,
   { name: string; tier: ItemTier; [key: string]: string | number }
 >;
+
+export const PINBALL_EFFECT = {
+  wallRestitution: 1.25,
+  minBounceSpeed: 22,
+  maxBounceSpeedFactor: 1.35,
+  trafficFling: 24,
+  nitroRefill: 0.2,
+  tipCooldownSeconds: 0.45,
+  color: "#ec4899",
+} as const;
 
 export const PODIUM_BOOST = {
   coinBoostShifts: 1,
@@ -320,7 +324,6 @@ export const ITEM_COLORS: Record<ItemId, string> = {
   freezeClock: "#60a5fa",
   vault: "#a855f7",
   escort: "#2563eb",
-  pinball: "#ec4899",
   hover: "#10b981",
   parachute: "#38bdf8",
   goldenHail: "#f59e0b",
@@ -328,6 +331,7 @@ export const ITEM_COLORS: Record<ItemId, string> = {
   tubeWarp: "#6366f1",
   phantomFleet: "#14b8a6",
   driftStorm: "#a3e635",
+  rc: "#22c55e",
 };
 
 export const PROP_RESPAWN_SECONDS = 30;

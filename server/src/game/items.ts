@@ -28,18 +28,12 @@ export function tierWeights(poorness: number): Record<ItemTier, number> {
   return weights;
 }
 
-const STREET_PARCEL_EXCLUDED: ReadonlySet<ItemId> = new Set(["pinball"]);
-
 export function rollItem(random: () => number, poorness: number): ItemId {
   const weights = tierWeights(poorness);
   const total = ITEM_TIERS.reduce((sum, tier) => sum + weights[tier], 0);
   let roll = random() * total;
   const tier = ITEM_TIERS.find((candidate) => (roll -= weights[candidate]) < 0) ?? "common";
-  const filtered = ITEM_IDS.filter(
-    (item) => ITEMS[item].tier === tier && !STREET_PARCEL_EXCLUDED.has(item),
-  );
-  const items =
-    filtered.length > 0 ? filtered : ITEM_IDS.filter((item) => ITEMS[item].tier === tier);
+  const items = ITEM_IDS.filter((item) => ITEMS[item].tier === tier);
   return items[Math.floor(random() * items.length)]!;
 }
 
@@ -183,9 +177,6 @@ export class ItemSystem {
       case "escort":
         addEffect(cab.effects, "escort", ITEMS.escort.seconds);
         return true;
-      case "pinball":
-        addEffect(cab.effects, "pinball", ITEMS.pinball.seconds);
-        return true;
       case "hover":
         addEffect(cab.effects, "hover", ITEMS.hover.seconds);
         return true;
@@ -203,6 +194,9 @@ export class ItemSystem {
         return true;
       case "driftStorm":
         addEffect(cab.effects, "driftStorm", ITEMS.driftStorm.seconds);
+        return true;
+      case "rc":
+        addEffect(cab.effects, "rc", ITEMS.rc.seconds);
         return true;
     }
   }

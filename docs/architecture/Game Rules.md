@@ -346,8 +346,14 @@ Weights interpolate linearly; the item is uniform within its tier.
 | Freeze Clock       | rare     | `freezeClock` 8 s: pauses active fare timer (and unshared party shift clock; synchronized wave clock keeps ticking), style tips x2.        |
 | Rocket Vault       | common   | Instant: launches airborne (`vz = 15 m/s`, forward boost up to 1.35× max speed) to clear traffic; slams on landing (18 m blast, no poach). |
 | Blue-Light Escort  | common   | `escort` 8 s: traffic within 55 m ahead slows and pulls to the kerb; expands traffic Close Shave reach (+2.5 m).                           |
-| Pinball Bumper     | common   | `pinball` 7 s: walls and traffic ricochet with speed >= 22 m/s, fling traffic, preserve combo & Nervous bonus, refill nitro, +£2 tip.      |
 | Hydro-Hover        | uncommon | `hover` 8 s: skim across deep water at up to 1.15× max speed with no splash penalty, shore pushback, or shallow-water drag.                |
+| Parachute Express  | uncommon | Instant: drops off aboard fare from 110 m (or air-drops into a pickup within 75 m) with style bonus and nitro refill.                      |
+| Golden Hail        | uncommon | Instant: converts current fare into a 3× Mega Surge fare (or hails a reserved VIP customer 32 m ahead).                                    |
+| Midas Smash        | uncommon | `midas` 8 s: props/shaves/shakedowns pay extra Cab Coins + +£2 gold tips and leave a coin trail behind your cab.                           |
+| Tube Warp          | rare     | Instant: warps 250 m along the road network toward your destination (or next customer) with exit boost and +40% nitro.                     |
+| Phantom Fleet      | rare     | `phantomFleet` 8 s: twin holographic decoys widen coin/prop sweep to 5.5 m and intercept/spin-out one incoming poacher.                    |
+| Drift Storm        | rare     | `driftStorm` 8 s: 2× drift boost charge, holds combo on traffic bumps, and zaps nearby rivals/traffic with lightning arcs while drifting.  |
+| Micro Cab          | rare     | `rc` 10 s: shrinks your cab to a nimble 0.5× micro-cab (`radius × 0.6`, `turnRate × 1.35`, `accel × 1.3`, `maxSpeed × 1.08`).              |
 
 ### Effects on physics
 
@@ -364,6 +370,7 @@ Weights interpolate linearly; the item is uniform within its tier.
 | `rc`         | `radius × 0.6`, turn rate ×1.35, accel ×1.3, max speed ×1.08 (0.5× visual)     |
 | `soapy`      | `grip × 0.25`, `driftGrip × 0.32`, turn rate ×1.15, coasting glide             |
 | `sirenPlow`  | `mass × 2.5`, max speed ×1.15, accel ×1.25, traffic yields & flings aside      |
+| `driftStorm` | `driftChargeFactor = 2`                                                        |
 
 Effects tick down at the end of each tick and are re-applied rather than stacked when gained again (the longer remaining time wins).
 
@@ -371,15 +378,13 @@ Effects tick down at the end of each tick and are re-applied rather than stacked
 
 Landmark pedestals (`ChaosOrbDirector` in `shared/src/chaosOrb.ts`) telegraph for **10 s**, sit live for **25 s**, award **+£75 + full nitro** on claim, and trigger a **3 s** wind-up before running:
 
-| Chaos Orb       | Duration | Global Twist                                                     | Claimer Perk                                  |
-| --------------- | -------- | ---------------------------------------------------------------- | --------------------------------------------- |
-| Pinball Bomb    | 10 s     | Rivals get `pinball` bounce physics                              | `juggernaut` Heavy Grip                       |
-| Rush Hour       | 12 s     | `2×` traffic density near players                                | `juggernaut` Double-Decker Bus                |
-| London Fog      | 12 s     | Pea-souper `scene.fog` tightening visibility                     | Clearer fog-light visibility cone             |
-| Kaiju vs RC     | 12 s     | Rivals shrink to `rc` micro-cabs (spongey squash-and-stretch)    | `kaiju` giant cab                             |
-| Soap Storm      | 12 s     | Rivals get `soapy` sliding physics + soapy road shader & bubbles | Crisp grip + `2×` fare payout                 |
-| Runaway Traffic | 12 s     | AI traffic surges to `2×` speed and ignores cab stops            | `sirenPlow` (yields/flings traffic)           |
-| Earthquake      | 12 s     | Swaying buildings + `2 s` tremors hopping traffic and rival cabs | Heavy Shocks (stays grounded + nitro & boost) |
+| Chaos Orb    | Duration | Global Twist                                                                        | Claimer Perk                                  |
+| ------------ | -------- | ----------------------------------------------------------------------------------- | --------------------------------------------- |
+| Pinball Bomb | 10 s     | Rivals get `pinball` bounce physics                                                 | `kaiju` Giant Cab                             |
+| Rush Hour    | 12 s     | `2×` traffic density near players AND `2×` runaway traffic speed (ignores cab stop) | `sirenPlow` (yields/flings traffic)           |
+| London Fog   | 12 s     | Pea-souper `scene.fog` tightening visibility                                        | Clearer fog-light visibility cone             |
+| Soap Storm   | 12 s     | Rivals get `soapy` sliding physics + soapy road shader & bubbles                    | Crisp grip + `2×` fare payout                 |
+| Earthquake   | 12 s     | Swaying buildings + `2 s` tremors hopping traffic and rival cabs                    | Heavy Shocks (stays grounded + nitro & boost) |
 
 ## Tips
 
@@ -547,7 +552,7 @@ Server-only tuning in `server/src/game/bots.ts`.
 - Steering (`server/src/game/botRoute.ts`): the bot tracks how far along its route it is (the nearest point of the route within the next 20 m; progress never goes back) and aims at the point 0.4 s ahead on the route, at least 5 m and at most 12 m. Steer = clamp(2 × angle error). Facing more than 2 rad away from the aim point below 11 m/s, it reverses with opposite lock.
 - Speed: 0.85 × max speed, 11 m/s while the aim point is more than 0.6 rad off, and never more than it can brake from (assumed braking 18 m/s²) for every corner ahead and for the stop. A corner is a route point where the direction 8 m before and 8 m after differ by at least 0.15 rad; its speed is 11 m/s × √(π/2 ÷ turn), so 11 m/s for a right angle. It stops 4.5 m from a customer or 6 m from a destination, creeping at 1.5 m/s or more until then, and at the stop it brakes forward and backward motion alike, then holds the handbrake once below 0.7 m/s.
 - Stuck (below 1.5 m/s, or below half the wanted speed when that is lower, for 1.2 s; never while stopped at a goal): for 1 s it backs out with opposite lock, or drives forward when it was stuck reversing in a three-point turn, then re-plans.
-- Items: Juggernaut when chasing or carrying near a rival; Magnet when carrying or near a customer; Shockwave with a rival within 35 m; Overdrive when carrying with >120 m of route left; Freeze Clock when carrying; Rocket Vault when carrying at speed (>8 m/s) or approaching a rival; Blue-Light Escort when carrying; Pinball Bumper when carrying or near a rival; Hydro-Hover when carrying with >100 m of route left; anything held for 15 s.
+- Items: Juggernaut when chasing or carrying near a rival; Magnet when carrying or near a customer; Shockwave with a rival within 35 m; Overdrive when carrying with >120 m of route left; Freeze Clock when carrying; Rocket Vault when carrying at speed (>8 m/s) or approaching a rival; Blue-Light Escort when carrying; Hydro-Hover when carrying with >100 m of route left; Parachute Express within 110 m of dropoff or 75 m of pickup; Golden Hail on a non-surge fare or without a nearby VIP; Midas Smash, Phantom Fleet, Drift Storm, and Micro Cab when carrying or near a rival; Tube Warp when carrying with >120 m left or empty; anything held for 15 s.
 
 ## Collisions
 

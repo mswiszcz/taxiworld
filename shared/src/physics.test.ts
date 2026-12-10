@@ -23,7 +23,7 @@ import {
   type DriveInput,
   type HeightAt,
 } from "./physics.ts";
-import { CAR_WIDTH_SHARE, ITEMS, TRAFFIC_FLING } from "./constants.ts";
+import { CAR_WIDTH_SHARE, ITEMS, PINBALL_EFFECT, TRAFFIC_FLING } from "./constants.ts";
 import { CARS } from "./roster.ts";
 import { distanceToSegment } from "./perimeter.ts";
 import { encodeHeights } from "./terrain.ts";
@@ -2098,9 +2098,9 @@ describe("wave 1 superpowers", () => {
     }
     expect(bounced).toBe(true);
     expect(car.vx).toBeLessThan(0);
-    expect(speedOf(car)).toBeGreaterThanOrEqual(ITEMS.pinball.minBounceSpeed - 1e-6);
+    expect(speedOf(car)).toBeGreaterThanOrEqual(PINBALL_EFFECT.minBounceSpeed - 1e-6);
     expect(speedOf(car)).toBeLessThanOrEqual(
-      spec.maxSpeed * ITEMS.pinball.maxBounceSpeedFactor + 1e-6,
+      spec.maxSpeed * PINBALL_EFFECT.maxBounceSpeedFactor + 1e-6,
     );
     expect(car.heading).toBeCloseTo(Math.atan2(car.vy, car.vx), 6);
     expect(car.nitro).toBeGreaterThan(0.2);

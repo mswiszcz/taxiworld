@@ -23,6 +23,7 @@ import {
   NITRO,
   PARTY,
   PICKUP_RADIUS,
+  PINBALL_EFFECT,
   POACH,
   PROP_RESPAWN_SECONDS,
   PUBLIC_ROUND,
@@ -1394,7 +1395,7 @@ export class Simulation implements ItemContext {
   }
 
   private onPinballBounce(cab: Cab): void {
-    if (this.now - cab.lastPinballTipAt < ITEMS.pinball.tipCooldownSeconds) return;
+    if (this.now - cab.lastPinballTipAt < PINBALL_EFFECT.tipCooldownSeconds) return;
     cab.lastPinballTipAt = this.now;
     this.events.push({ kind: "pinballBounce", net: cab.net, x: cab.car.x, y: cab.car.y });
     if (cab.fare && tipFactor(cab.fare) > 0) {
@@ -1410,22 +1411,22 @@ export class Simulation implements ItemContext {
     const ny = dist > 1e-6 ? dy / dist : -Math.sin(cab.car.heading);
     const dot = cab.car.vx * nx + cab.car.vy * ny;
     if (dot < 0) {
-      cab.car.vx -= (1 + ITEMS.pinball.wallRestitution) * dot * nx;
-      cab.car.vy -= (1 + ITEMS.pinball.wallRestitution) * dot * ny;
+      cab.car.vx -= (1 + PINBALL_EFFECT.wallRestitution) * dot * nx;
+      cab.car.vy -= (1 + PINBALL_EFFECT.wallRestitution) * dot * ny;
     }
-    const maxSpeed = cab.spec.maxSpeed * ITEMS.pinball.maxBounceSpeedFactor;
+    const maxSpeed = cab.spec.maxSpeed * PINBALL_EFFECT.maxBounceSpeedFactor;
     const speed = Math.hypot(cab.car.vx, cab.car.vy);
     if (speed > 1e-3) {
-      const target = Math.min(maxSpeed, Math.max(ITEMS.pinball.minBounceSpeed, speed));
+      const target = Math.min(maxSpeed, Math.max(PINBALL_EFFECT.minBounceSpeed, speed));
       const scale = target / speed;
       cab.car.vx *= scale;
       cab.car.vy *= scale;
     } else {
-      cab.car.vx = nx * ITEMS.pinball.minBounceSpeed;
-      cab.car.vy = ny * ITEMS.pinball.minBounceSpeed;
+      cab.car.vx = nx * PINBALL_EFFECT.minBounceSpeed;
+      cab.car.vy = ny * PINBALL_EFFECT.minBounceSpeed;
     }
     cab.car.heading = Math.atan2(cab.car.vy, cab.car.vx);
-    cab.car.nitro = Math.min(1, cab.car.nitro + ITEMS.pinball.nitroRefill);
+    cab.car.nitro = Math.min(1, cab.car.nitro + PINBALL_EFFECT.nitroRefill);
   }
 
   private smash(cab: Cab, props: number[], midas = false): void {
@@ -1591,7 +1592,7 @@ export class Simulation implements ItemContext {
           return;
         }
         if (hasEffect(a.effects, "pinball")) {
-          this.traffic.flingOutward(trafficCar, x, y, ITEMS.pinball.trafficFling);
+          this.traffic.flingOutward(trafficCar, x, y, PINBALL_EFFECT.trafficFling);
           this.pinballDeflect(a, trafficCar.state.x, trafficCar.state.y);
           if (!hasEffect(a.effects, "hover")) this.world.resolveShore(a.car, x, y, body.radius);
           this.onPinballBounce(a);
@@ -2095,8 +2096,10 @@ export class Simulation implements ItemContext {
       return;
     }
     if (outcome.kind === "ended") {
-      if (outcome.orb === "rushHour") this.traffic.setDensityScale(1);
-      if (outcome.orb === "runawayTraffic") this.traffic.setSpeedScale(1);
+      if (outcome.orb === "rushHour") {
+        this.traffic.setDensityScale(1);
+        this.traffic.setSpeedScale(1);
+      }
       if (outcome.orb === "earthquake") this.nextQuakeTremorAt = Infinity;
       return;
     }
@@ -2109,8 +2112,7 @@ export class Simulation implements ItemContext {
     const claimer = this.byNet.get(outcome.claimerNet);
     switch (outcome.orb) {
       case "pinballBomb":
-        if (claimer && this.solid(claimer))
-          addEffect(claimer.effects, "juggernaut", outcome.duration);
+        if (claimer && this.solid(claimer)) addEffect(claimer.effects, "kaiju", outcome.duration);
         for (const cab of this.byNet.values()) {
           if (cab.net !== outcome.claimerNet && cab.onShift && this.solid(cab)) {
             addEffect(cab.effects, "pinball", outcome.duration);
@@ -2123,30 +2125,18 @@ export class Simulation implements ItemContext {
           CHAOS_ORB_CONFIG.rushHourMaxExtraCars,
           this.chaosFocusPositions().map(([x, y]) => ({ x, y })),
         );
-        if (claimer && this.solid(claimer))
-          addEffect(claimer.effects, "juggernaut", outcome.duration);
+        this.traffic.setSpeedScale(CHAOS_ORB_CONFIG.rushHourTrafficSpeedScale);
+        if (claimer && this.solid(claimer)) {
+          addEffect(claimer.effects, "sirenPlow", outcome.duration);
+        }
         break;
       case "londonFog":
-        break;
-      case "kaijuRc":
-        if (claimer && this.solid(claimer)) addEffect(claimer.effects, "kaiju", outcome.duration);
-        for (const cab of this.byNet.values()) {
-          if (cab.net !== outcome.claimerNet && cab.onShift && this.solid(cab)) {
-            addEffect(cab.effects, "rc", outcome.duration);
-          }
-        }
         break;
       case "soapStorm":
         for (const cab of this.byNet.values()) {
           if (cab.net !== outcome.claimerNet && cab.onShift && this.solid(cab)) {
             addEffect(cab.effects, "soapy", outcome.duration);
           }
-        }
-        break;
-      case "runawayTraffic":
-        this.traffic.setSpeedScale(CHAOS_ORB_CONFIG.runawayTrafficSpeedScale);
-        if (claimer && this.solid(claimer)) {
-          addEffect(claimer.effects, "sirenPlow", outcome.duration);
         }
         break;
       case "earthquake":

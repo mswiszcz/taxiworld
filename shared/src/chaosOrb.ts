@@ -5,9 +5,7 @@ export const CHAOS_ORB_KINDS = [
   "pinballBomb",
   "rushHour",
   "londonFog",
-  "kaijuRc",
   "soapStorm",
-  "runawayTraffic",
   "earthquake",
 ] as const;
 export type ChaosOrbKind = (typeof CHAOS_ORB_KINDS)[number];
@@ -24,9 +22,9 @@ export const CHAOS_ORB_CONFIG = {
   firstSpawnAtSeconds: 35,
   intervalSeconds: 65,
   rushHourTrafficScale: 2,
+  rushHourTrafficSpeedScale: 2,
   rushHourMaxExtraCars: 120,
   soapStormFareMultiplier: 2,
-  runawayTrafficSpeedScale: 2,
   earthquakeTremorIntervalSeconds: 2,
   earthquakeHopVz: 6.5,
   earthquakeLateralJolt: 2.5,
@@ -59,7 +57,7 @@ export const CHAOS_ORBS: Record<ChaosOrbKind, ChaosOrbSpec> = {
     icon: "🎱",
     color: "#ec4899",
     durationSeconds: 10,
-    claimerPerk: "Heavy Grip",
+    claimerPerk: "Giant Cab",
     globalLabel: "PINBALL LONDON!",
   },
   rushHour: {
@@ -68,8 +66,8 @@ export const CHAOS_ORBS: Record<ChaosOrbKind, ChaosOrbSpec> = {
     icon: "🚦",
     color: "#f97316",
     durationSeconds: 12,
-    claimerPerk: "Double-Decker Bus",
-    globalLabel: "LONDON RUSH HOUR!",
+    claimerPerk: "Siren Plow",
+    globalLabel: "RUNAWAY RUSH HOUR!",
   },
   londonFog: {
     name: "London Fog",
@@ -80,15 +78,6 @@ export const CHAOS_ORBS: Record<ChaosOrbKind, ChaosOrbSpec> = {
     claimerPerk: "Fog Lights",
     globalLabel: "LONDON FOG!",
   },
-  kaijuRc: {
-    name: "Kaiju vs RC",
-    short: "KAIJU RC",
-    icon: "🦖",
-    color: "#22c55e",
-    durationSeconds: 12,
-    claimerPerk: "Kaiju Cab",
-    globalLabel: "KAIJU VS RC!",
-  },
   soapStorm: {
     name: "Soap Storm",
     short: "SOAP STORM",
@@ -97,15 +86,6 @@ export const CHAOS_ORBS: Record<ChaosOrbKind, ChaosOrbSpec> = {
     durationSeconds: 12,
     claimerPerk: "Spiked Grip + 2× Fares",
     globalLabel: "SOAP STORM!",
-  },
-  runawayTraffic: {
-    name: "Runaway Traffic",
-    short: "RUNAWAY",
-    icon: "🚨",
-    color: "#ef4444",
-    durationSeconds: 12,
-    claimerPerk: "Siren Plow",
-    globalLabel: "RUNAWAY TRAFFIC!",
   },
   earthquake: {
     name: "Earthquake",

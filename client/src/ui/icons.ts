@@ -17,7 +17,6 @@ const ITEM_PATHS: Record<ItemId, string> = {
   vault: "M12 2l6 7h-4v7h-4V9H6z M5 19h14v3H5z",
   escort:
     "M7 15a5 5 0 0 1 10 0v2H7z M5 18h14v2H5z M11 3h2v4h-2z M4.9 6.3l1.4-1.4 2.8 2.8-1.4 1.4z M19.1 6.3l-2.8 2.8-1.4-1.4 2.8-2.8z",
-  pinball: "M12 2l2.6 5.4 6 .9-4.3 4.2 1 6-5.3-2.8-5.3 2.8 1-6-4.3-4.2 6-.9z",
   hover:
     "M4 13c0-3 3-5 8-5s8 2 8 5H4z M3 16c2 1.5 4 1.5 6 0s4-1.5 6 0 4 1.5 6 0v2c-2 1.5-4 1.5-6 0s-4-1.5-6 0-4 1.5-6 0z",
   parachute:
@@ -29,6 +28,7 @@ const ITEM_PATHS: Record<ItemId, string> = {
     "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zm0 3a5 5 0 1 1 0 10 5 5 0 0 1 0-10z M2 10.5h20v3H2z",
   phantomFleet: "M12 3l4 7-4-2-4 2z M6 13l4 7-4-2-4 2z M18 13l4 7-4-2-4 2z",
   driftStorm: "M13 2L5 13h5l-1 9 8-11h-5z M3 17c2 3 6 4 10 3",
+  rc: "M3 3h6L6.8 5.2 9 7.4 7.4 9 5.2 6.8 3 9z M21 3v6l-2.2-2.2-2.2 2.2L15 7.4l2.2-2.2L15 3z M3 21v-6l2.2 2.2 2.2-2.2L9 16.6l-2.2 2.2L9 21z M21 21h-6l2.2-2.2-2.2-2.2 1.6-1.6 2.2 2.2L21 15z M9.5 9.5h5v5h-5z",
 };
 
 const CONTROL_PATHS = {

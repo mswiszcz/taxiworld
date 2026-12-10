@@ -2,7 +2,14 @@ import { AD_FACES, AD_FRAMES, adSlotProp } from "./ads.ts";
 import type { AdSlot, CityData, Prop, Road, SmashableKind, Vec2 } from "./city.ts";
 import { decksOf, type Deck } from "./bridgeDecks.ts";
 import { blockadeCorners } from "./perimeter.ts";
-import { CAR_WIDTH_SHARE, DEEP_WATER_M2, ITEMS, TICK_DT, TRAFFIC_FLING } from "./constants.ts";
+import {
+  CAR_WIDTH_SHARE,
+  DEEP_WATER_M2,
+  ITEMS,
+  PINBALL_EFFECT,
+  TICK_DT,
+  TRAFFIC_FLING,
+} from "./constants.ts";
 import { fountainCurbPolygon, fountainSpots } from "./fountains.ts";
 import type { CarSpec } from "./roster.ts";
 import { TerrainSampler, type SurfacePoint } from "./terrain.ts";
@@ -869,8 +876,8 @@ export class CollisionWorld {
     if (intoBank < 0) {
       if (pinball) {
         const vt = car.vy * normalX - car.vx * normalY;
-        car.vx = -ITEMS.pinball.wallRestitution * intoBank * normalX - vt * normalY;
-        car.vy = -ITEMS.pinball.wallRestitution * intoBank * normalY + vt * normalX;
+        car.vx = -PINBALL_EFFECT.wallRestitution * intoBank * normalX - vt * normalY;
+        car.vy = -PINBALL_EFFECT.wallRestitution * intoBank * normalY + vt * normalX;
       } else {
         car.vx -= normalX * intoBank * 1.2;
         car.vy -= normalY * intoBank * 1.2;
@@ -1257,7 +1264,7 @@ export function stepCar(
   if (world.isBlocked(car.x, car.y, spec.radius * 0.5, car.z)) {
     car.x = previousX;
     car.y = previousY;
-    const bounce = input.pinball ? -ITEMS.pinball.wallRestitution : -0.2;
+    const bounce = input.pinball ? -PINBALL_EFFECT.wallRestitution : -0.2;
     car.vx *= bounce;
     car.vy *= bounce;
     hitWall = true;
@@ -1271,15 +1278,15 @@ export function stepCar(
     if (speed > 1e-3) {
       const target = clamp(
         speed,
-        ITEMS.pinball.minBounceSpeed,
-        spec.maxSpeed * ITEMS.pinball.maxBounceSpeedFactor,
+        PINBALL_EFFECT.minBounceSpeed,
+        spec.maxSpeed * PINBALL_EFFECT.maxBounceSpeedFactor,
       );
       const scale = target / speed;
       car.vx *= scale;
       car.vy *= scale;
       car.heading = Math.atan2(car.vy, car.vx);
     }
-    car.nitro = Math.min(1, car.nitro + ITEMS.pinball.nitroRefill);
+    car.nitro = Math.min(1, car.nitro + PINBALL_EFFECT.nitroRefill);
   }
 
   const ground = world.groundAt(car.x, car.y, car.z, groundScratch);
@@ -2273,7 +2280,7 @@ function distanceToLine(p: Vec2, line: readonly Vec2[]): number {
 function bounceOffWall(car: CarState, nx: number, ny: number, pinball: boolean): void {
   const vn = car.vx * nx + car.vy * ny;
   if (vn >= 0) return;
-  const restitution = pinball ? ITEMS.pinball.wallRestitution : WALL_RESTITUTION;
+  const restitution = pinball ? PINBALL_EFFECT.wallRestitution : WALL_RESTITUTION;
   const friction = pinball ? 0 : WALL_FRICTION;
   const vt = car.vy * nx - car.vx * ny;
   const scraped = Math.sign(vt) * Math.max(0, Math.abs(vt) + friction * vn);
@@ -2307,7 +2314,7 @@ function clampToBounds(
   radius: number,
   pinball = false,
 ): void {
-  const restitution = pinball ? ITEMS.pinball.wallRestitution : WALL_RESTITUTION;
+  const restitution = pinball ? PINBALL_EFFECT.wallRestitution : WALL_RESTITUTION;
   const clampAxis = (value: number, min: number, max: number, velocity: "vx" | "vy"): number => {
     if (value < min + radius) {
       car[velocity] = Math.abs(car[velocity]) * restitution;
