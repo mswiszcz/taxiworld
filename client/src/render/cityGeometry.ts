@@ -4843,7 +4843,7 @@ function addBumpSign(buf: RampBuffers, pos: Vec2, faceHeading: number, groundAt:
   const postHalf = 0.045;
   const postBot = -0.15;
   const postTop = 2.95;
-  const pf = -0.02;
+  const pf = -0.045;
   const pFL = pt3(pf + postHalf, -postHalf, postBot);
   const pFR = pt3(pf + postHalf, postHalf, postBot);
   const pBL = pt3(pf - postHalf, -postHalf, postBot);

@@ -7,14 +7,18 @@ import {
   derivedSmashableProps,
 } from "./derivedProps.ts";
 
-function city(props: Prop[], footprints: CityData["buildings"] = []): CityData {
+function city(
+  props: Prop[],
+  footprints: CityData["buildings"] = [],
+  roads: CityData["roads"] = [],
+): CityData {
   return {
     id: "test",
     name: "Test",
     attribution: "",
     origin: { lat: 0, lon: 0 },
     bounds: { minX: -500, minY: -500, maxX: 500, maxY: 500 },
-    roads: [],
+    roads,
     buildings: footprints,
     areas: [],
     landmarks: [],
@@ -85,6 +89,68 @@ describe("derivedSmashableProps", () => {
   it("ignores ramps that are not speed bumps", () => {
     const park: Prop = { ...BUMP, style: "park" };
     expect(derivedSmashableProps(city([park]))).toEqual([]);
+  });
+
+  it("places one sign on each kerb before the bump on a one-way road aligned with the bump", () => {
+    const road: CityData["roads"][number] = {
+      kind: "major",
+      width: 7,
+      bridge: false,
+      oneway: true,
+      points: [
+        [-40, 0],
+        [40, 0],
+      ],
+    };
+    const signs = derivedSmashableProps(city([BUMP], [], [road]));
+    expect(signs).toHaveLength(2);
+    expect(signs[0]).toMatchObject({ kind: "bump_sign", heading: Math.PI });
+    expect(signs[0]!.position[0]).toBeCloseTo(-5.2);
+    expect(signs[0]!.position[1]).toBeCloseTo(4.15);
+    expect(signs[1]).toMatchObject({ kind: "bump_sign", heading: Math.PI });
+    expect(signs[1]!.position[0]).toBeCloseTo(-5.2);
+    expect(signs[1]!.position[1]).toBeCloseTo(-4.15);
+  });
+
+  it("places both signs before the bump in the travel direction when a one-way road opposes ramp heading", () => {
+    const road: CityData["roads"][number] = {
+      kind: "major",
+      width: 7,
+      bridge: false,
+      oneway: true,
+      points: [
+        [40, 0],
+        [-40, 0],
+      ],
+    };
+    const signs = derivedSmashableProps(city([BUMP], [], [road]));
+    expect(signs).toHaveLength(2);
+    expect(signs[0]).toMatchObject({ kind: "bump_sign", heading: 0 });
+    expect(signs[0]!.position[0]).toBeCloseTo(5.2);
+    expect(signs[0]!.position[1]).toBeCloseTo(4.15);
+    expect(signs[1]).toMatchObject({ kind: "bump_sign", heading: 0 });
+    expect(signs[1]!.position[0]).toBeCloseTo(5.2);
+    expect(signs[1]!.position[1]).toBeCloseTo(-4.15);
+  });
+
+  it("keeps opposite left-kerb signs on a two-way road", () => {
+    const road: CityData["roads"][number] = {
+      kind: "major",
+      width: 7,
+      bridge: false,
+      points: [
+        [-40, 0],
+        [40, 0],
+      ],
+    };
+    const signs = derivedSmashableProps(city([BUMP], [], [road]));
+    expect(signs).toHaveLength(2);
+    expect(signs[0]).toMatchObject({ kind: "bump_sign", heading: Math.PI });
+    expect(signs[0]!.position[0]).toBeCloseTo(-5.2);
+    expect(signs[0]!.position[1]).toBeCloseTo(4.15);
+    expect(signs[1]).toMatchObject({ kind: "bump_sign", heading: 0 });
+    expect(signs[1]!.position[0]).toBeCloseTo(5.2);
+    expect(signs[1]!.position[1]).toBeCloseTo(-4.15);
   });
 });
 

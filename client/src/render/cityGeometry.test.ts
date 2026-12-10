@@ -53,6 +53,7 @@ import {
   ROAD_SPAN,
   WATER_LIFT,
   buildCityGeometry,
+  bumpSignParts,
   drapeLine,
   kerbProfiles,
   parapetRing,
@@ -2912,5 +2913,43 @@ describe("chimney shares", () => {
     it("stands none", () => {
       expect(stacks(0)).toEqual([]);
     });
+  });
+});
+
+describe("bumpSignParts", () => {
+  const trianglesOf = (geometry: BufferGeometry) => {
+    const pos = geometry.getAttribute("position");
+    const tris: [number, number, number][][] = [];
+    for (let i = 0; i < pos.count; i += 3) {
+      tris.push([
+        [pos.getX(i), pos.getY(i), pos.getZ(i)],
+        [pos.getX(i + 1), pos.getY(i + 1), pos.getZ(i + 1)],
+        [pos.getX(i + 2), pos.getY(i + 2), pos.getZ(i + 2)],
+      ]);
+    }
+    return tris;
+  };
+
+  it("keeps the post strictly behind the sign faces so no planes z-fight", () => {
+    const { body, faces } = bumpSignParts();
+    const faceXs = trianglesOf(faces).flatMap((tri) => tri.map(([x]) => x));
+    expect(faceXs.length).toBeGreaterThan(0);
+    for (const x of faceXs) expect(x).toBeCloseTo(0.025, 5);
+
+    const bodyTris = trianglesOf(body);
+    const coplanarWithFaces = bodyTris.filter((tri) =>
+      tri.every(([x]) => Math.abs(x - 0.025) < 0.01),
+    );
+    expect(coplanarWithFaces).toEqual([]);
+
+    // Post front face sits strictly between sign back (-0.015) and front (+0.025) with >= 1 cm margin
+    const postFaceXs = bodyTris
+      .filter(
+        (tri) => tri.some(([, y]) => y < 0) && tri.every(([x]) => Math.abs(x - tri[0]![0]) < 1e-4),
+      )
+      .map((tri) => tri[0]![0]);
+    const maxPostX = Math.max(...postFaceXs);
+    expect(maxPostX).toBeGreaterThan(-0.015 + 0.01);
+    expect(maxPostX).toBeLessThan(0.025 - 0.01);
   });
 });
