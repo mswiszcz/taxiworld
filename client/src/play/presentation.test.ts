@@ -1,6 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { PlateText } from "../game/objective.ts";
-import type { PlateAnchor } from "../render/plates.ts";
 import type { DropoffResult } from "../game/presentation.ts";
 
 const callouts = vi.hoisted(() => ({
@@ -55,74 +53,36 @@ const RESULT: DropoffResult = {
   stamp: null,
   stampCoins: 0,
 };
-const ANCHOR = { x: 4, y: 9, z: 1 };
-
 function setup() {
-  const shown: { text: PlateText; anchor: PlateAnchor; time: number }[] = [];
   const cue = vi.fn();
-  const show = new Presentation(
-    { layer() {} } as never,
-    { cue } as never,
-    false,
-    { show: (text, anchor, time) => shown.push({ text, anchor, time }) },
-    onGo,
-  );
-  return { show, shown, cue };
+  const show = new Presentation({ layer() {} } as never, { cue } as never, false, onGo);
+  return { show, cue };
 }
 
-describe("Presentation plates", () => {
+describe("Presentation pickup and dropoff", () => {
   beforeEach(() => {
     callouts.pushed.length = 0;
     callouts.announced.length = 0;
   });
 
   describe("on a pickup", () => {
-    it("raises exactly one pick up plate", () => {
-      const { show, shown } = setup();
-      show.pickup(5, 7, [0, 0], [100, 0], "Big Ben", "regular", 1, ANCHOR);
-      expect(shown).toHaveLength(1);
-      expect(shown[0]).toMatchObject({ time: 5, text: { kind: "pickup", title: "PICK UP!" } });
-    });
-
-    it("hangs the plate on the given spot", () => {
-      const { show, shown } = setup();
-      show.pickup(5, 7, [0, 0], [100, 0], "Big Ben", "regular", 1, ANCHOR);
-      expect(shown[0]?.anchor).toBe(ANCHOR);
-    });
-
-    it("names the destination on the plate", () => {
-      const { show, shown } = setup();
-      show.pickup(5, 7, [0, 0], [100, 0], "Big Ben", "regular", 1, ANCHOR);
-      expect(shown[0]?.text.detail).toContain("Big Ben");
-    });
-
     it("keeps the pickup screen-reader text", () => {
       const { show } = setup();
-      show.pickup(5, 7, [0, 0], [100, 0], "Big Ben", "regular", 1, ANCHOR);
+      show.pickup(5, 7, [0, 0], [100, 0], "Big Ben", "regular");
       expect(callouts.announced).toEqual([expect.stringMatching(/^Pick up! .* fare to Big Ben$/)]);
     });
 
     it("leaves no HUD callout behind", () => {
       const { show } = setup();
-      show.pickup(5, 7, [0, 0], [100, 0], "Big Ben", "regular", 1, ANCHOR);
+      show.pickup(5, 7, [0, 0], [100, 0], "Big Ben", "regular");
       expect(callouts.pushed).toEqual([]);
     });
   });
 
   describe("on a delivery", () => {
-    it("raises one drop-off plate with the fare", () => {
-      const { show, shown } = setup();
-      show.dropoff(8, RESULT, ANCHOR);
-      expect(shown).toHaveLength(1);
-      expect(shown[0]).toMatchObject({
-        time: 8,
-        text: { kind: "dropoff", title: "DROP-OFF!", line: "+£31.00" },
-      });
-    });
-
     it("keeps the breakdown in the HUD", () => {
       const { show } = setup();
-      show.dropoff(8, RESULT, ANCHOR);
+      show.dropoff(8, RESULT);
       expect(callouts.pushed).toEqual([expect.objectContaining({ kind: "dropoff" })]);
     });
   });

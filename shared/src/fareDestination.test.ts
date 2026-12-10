@@ -224,5 +224,126 @@ describe("pickFareDestination", () => {
 
       expect(choice?.index).toBe(1);
     });
+
+    it("picks the longest finishable forward destination in the final 30 seconds, overriding preferredIndex", () => {
+      const graph = new RoadGraph([
+        road([
+          [0, 0],
+          [700, 0],
+        ]),
+      ]);
+      const landmarks = [
+        landmark("short", [180, 0]),
+        landmark("medium", [340, 0]),
+        landmark("longest", [520, 0]),
+        landmark("tooFar", [650, 0]),
+      ];
+      const dropoffs: Vec2[] = [
+        [180, 0],
+        [340, 0],
+        [520, 0],
+        [650, 0],
+      ];
+
+      const choice = pickFareDestination({
+        position: [0, 0],
+        heading: 0,
+        landmarks,
+        dropoffs,
+        graph,
+        preferredIndex: 0,
+        timeLeft: 25,
+        random: () => 0,
+      });
+
+      expect(choice?.index).toBe(2);
+      expect(choice!.routeLength).toBeLessThanOrEqual(lastMinuteMaxRoute(25));
+    });
+
+    it("picks a much longer backward destination in the final 30 seconds when forward leaves room for a second ride", () => {
+      const graph = new RoadGraph([
+        road([
+          [-600, 0],
+          [0, 0],
+          [300, 0],
+        ]),
+      ]);
+      const landmarks = [landmark("shortAhead", [160, 0]), landmark("longBehind", [-500, 0])];
+      const dropoffs: Vec2[] = [
+        [160, 0],
+        [-500, 0],
+      ];
+
+      const choice = pickFareDestination({
+        position: [0, 0],
+        heading: 0,
+        landmarks,
+        dropoffs,
+        graph,
+        preferredIndex: 0,
+        timeLeft: 25,
+        random: () => 0,
+      });
+
+      expect(choice?.index).toBe(1);
+    });
+
+    it("keeps a forward destination in the final 30 seconds when it leaves <= pickupCutoffSeconds remaining", () => {
+      const graph = new RoadGraph([
+        road([
+          [-600, 0],
+          [0, 0],
+          [500, 0],
+        ]),
+      ]);
+      // timeLeft = 20 => maxRoute = 440. Forward = 340 => est finish = 340/22 + 2 = 17.45 s => 2.55 s left <= 3 s cutoff
+      const landmarks = [
+        landmark("forwardFull", [340, 0]),
+        landmark("slightlyLongerBehind", [-430, 0]),
+      ];
+      const dropoffs: Vec2[] = [
+        [340, 0],
+        [-430, 0],
+      ];
+
+      const choice = pickFareDestination({
+        position: [0, 0],
+        heading: 0,
+        landmarks,
+        dropoffs,
+        graph,
+        timeLeft: 20,
+        random: () => 0,
+      });
+
+      expect(choice?.index).toBe(0);
+    });
+
+    it("still preserves preferredIndex between 30 and 60 seconds left when forward and within budget", () => {
+      const graph = new RoadGraph([
+        road([
+          [0, 0],
+          [800, 0],
+        ]),
+      ]);
+      const landmarks = [landmark("shortPreferred", [200, 0]), landmark("longer", [500, 0])];
+      const dropoffs: Vec2[] = [
+        [200, 0],
+        [500, 0],
+      ];
+
+      const choice = pickFareDestination({
+        position: [0, 0],
+        heading: 0,
+        landmarks,
+        dropoffs,
+        graph,
+        preferredIndex: 0,
+        timeLeft: 45,
+        random: () => 0,
+      });
+
+      expect(choice?.index).toBe(0);
+    });
   });
 });

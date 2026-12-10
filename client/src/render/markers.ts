@@ -521,6 +521,7 @@ export class DestinationBeacon {
           drawArcadeLabel(context, label.kicker, label.title, accent),
         ),
         depthTest: false,
+        depthWrite: false,
         fog: false,
       }),
     );
@@ -672,6 +673,7 @@ export class ChaosOrbBeacon {
           drawArcadeLabel(context, label.kicker, label.title, accent),
         ),
         depthTest: false,
+        depthWrite: false,
         fog: false,
       }),
     );

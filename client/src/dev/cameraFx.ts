@@ -10,14 +10,13 @@ import {
   type Vec2,
 } from "@taxiworld/shared";
 import { Group, type Object3D, type PerspectiveCamera } from "three";
-import { dropoffLabel, dropoffPlate, pickupPlate, type PlateText } from "../game/objective.ts";
+import { dropoffLabel } from "../game/objective.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { hasHoop } from "../render/coinViewLayout.ts";
 import type { Eye } from "../render/nearFade.ts";
 import { CoinView } from "../render/coinView.ts";
 import { DestinationBeacon, PickupRing, type MarkerEffects } from "../render/markers.ts";
 import { Particles } from "../render/particles.ts";
-import { Plates, type PlateAnchor } from "../render/plates.ts";
 import type { QualityProfile } from "../render/quality.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
 import { CabEffects } from "../render/vfx/cabEffects.ts";
@@ -53,8 +52,6 @@ const BURST_SECONDS = {
 const SCRAPE_SPEED = 25;
 const CLASH = { closing: 12, side: 1.2 };
 const KERB_OFFSET = 3;
-const PLATE_HELD = 0.8;
-const PLATE_FARE = 14.5;
 const ROUTE_AHEAD = 220;
 const COIN_AHEAD = 9;
 const COIN_HEIGHT = 1.4;
@@ -237,19 +234,6 @@ function deliver(effects: CabEffects, cab: Pose): void {
   effects.confetti(cab.x, cab.z, -cab.y, 1);
 }
 
-function plateProp(
-  text: PlateText,
-  anchor: PlateAnchor,
-  { time, camera }: FxContext,
-  disposers: (() => void)[],
-): Object3D {
-  const plates = new Plates(false);
-  plates.show(text, anchor, time);
-  plates.update(time + PLATE_HELD, camera);
-  disposers.push(() => plates.dispose());
-  return plates.root;
-}
-
 const WORST_PROPS = ["dropoff", "coins", "route"] as const;
 
 interface Upkeep {
@@ -279,16 +263,8 @@ function stageProps(
       const ky = cab.y + Math.cos(cab.heading) * KERB_OFFSET;
       ring.show(kx, ky, world.groundHeight(kx, ky), time);
       effects.pickupBurst(cab.x, cab.z, -cab.y);
-      const landmark = nearest(city.landmarks, at, (mark) => mark.position);
-      const plate = plateProp(
-        pickupPlate(PLATE_FARE, landmark?.name ?? "", ""),
-        { x: kx, y: ky, z: world.groundHeight(kx, ky) },
-        context,
-        disposers,
-      );
       director.measure(ring.root, "pickup ring");
-      director.measure(plate, "world plates");
-      return [ring.root, plate];
+      return [ring.root];
     }
     case "dropoff": {
       const beacon = new DestinationBeacon(undefined, markerEffects(context));
@@ -296,15 +272,8 @@ function stageProps(
       beacon.show(cab.x, cab.y, cab.z, dropoffLabel(landmark?.name ?? "", undefined));
       beacon.animate(time, context.camera.position);
       if (burst) deliver(effects, cab);
-      const plate = plateProp(
-        dropoffPlate(PLATE_FARE * 2),
-        { x: cab.x, y: cab.y, z: cab.z },
-        context,
-        disposers,
-      );
       director.measure(beacon.root, "beacon");
-      director.measure(plate, "world plates");
-      return [beacon.root, plate];
+      return [beacon.root];
     }
     case "coins": {
       const sites = coinSites(city, world);

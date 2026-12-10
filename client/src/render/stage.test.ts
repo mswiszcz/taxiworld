@@ -1,6 +1,6 @@
 import { PerspectiveCamera, Scene, type WebGLRenderer } from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { warmRenderer } from "./stage.ts";
+import { SKY_RENDER_ORDER, warmRenderer } from "./stage.ts";
 
 const WARM_WAIT_MS = 5000;
 
@@ -39,5 +39,11 @@ describe("warmRenderer", () => {
       await vi.advanceTimersByTimeAsync(WARM_WAIT_MS);
       await expect(pending).resolves.toBeUndefined();
     });
+  });
+});
+
+describe("SKY_RENDER_ORDER", () => {
+  it("draws the transparent sky sphere before transparent world overlays", () => {
+    expect(SKY_RENDER_ORDER).toBeLessThan(0);
   });
 });

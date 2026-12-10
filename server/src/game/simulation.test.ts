@@ -1868,6 +1868,29 @@ describe("createCityRuntime", () => {
       expect(shortCab.fare?.destinationIndex).toBe(2);
     });
 
+    it("picks the longest finishable landmark in the final 30 seconds instead of a short pre-rolled one", () => {
+      const city = createCityRuntime(
+        "london",
+        linearCity([
+          { id: "short", name: "Short", position: [160, 0] },
+          { id: "longest", name: "Longest", position: [500, 0] },
+          { id: "tooFar", name: "Too Far", position: [650, 0] },
+        ]),
+      );
+      const { sim } = setup({ city });
+      const cab = join(sim, "a");
+      const customer = waitingCustomer(sim, cab.net);
+      customer.passenger = "regular";
+      customer.destination = city.data.landmarks[0]!;
+      customer.destinationIndex = 0;
+      customer.distance = 160;
+      cab.timeLeft = 25;
+      park(cab, [customer.position[0] - 2, customer.position[1]], 0);
+
+      sim.step();
+      expect(cab.fare?.destinationIndex).toBe(1);
+    });
+
     it("trims group legs that cannot be finished on a last-minute pickup", () => {
       const city = createCityRuntime(
         "london",

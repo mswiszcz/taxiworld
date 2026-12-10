@@ -9,7 +9,7 @@ tags:
 
 # Game Feel
 
-Presentation layer that makes a shift feel like an arcade run: the cab body on springs, the start ceremony, pickup and drop-off moments, the results card, the loading screen and the audio. Targets the GO!, PICK UP and drop-off panels of `docs/gdd/reference/storyboard.png` (PICK UP and DROP-OFF are world plates now, see [[UI and VFX#World plates]]). Wiring lives in [[Client]]; HUD and VFX basics in [[UI and VFX]].
+Presentation layer that makes a shift feel like an arcade run: the cab body on springs, the start ceremony, pickup and drop-off moments, the results card, the loading screen and the audio. Targets the GO!, PICK UP and drop-off panels of `docs/gdd/reference/storyboard.png`. Wiring lives in [[Client]]; HUD and VFX basics in [[UI and VFX]].
 
 > [!info] Rules of thumb
 > Nothing here touches gameplay or the server clock. Input is held back for at most 1.2 s (first shift only). Everything respects `prefers-reduced-motion` and the quality profile.
@@ -113,10 +113,10 @@ Remote cabs get no impact sound or camera feedback; their bumps still show a hit
 
 ## Pickup and drop-off moments
 
-| Moment   | Callout                                                                                                                  | World                                                                                          | Camera                           | Sound                 |
-| -------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- | -------------------------------- | --------------------- |
-| Pickup   | world plate "PICK UP!" + fare quote (`5 + distance × 0.02`) + destination, 1.9 s ([[UI and VFX#World plates]])           | sparkles, door swing                                                                           | punch-in (FOV −10 %, dolly 12 %) | horn, music ducks     |
-| Drop-off | world plate "DROP-OFF!" + total, then the HUD rating stamp, rows Fare / Style tips / Time bonus / Total counting up, 3 s | coins + confetti (more on Speedy), crowd cheer with star pops ([[UI and VFX#Secondary beats]]) | punch-in                         | ka-ching, music ducks |
+| Moment   | Callout                                                                                            | World                                                                                          | Camera                           | Sound                 |
+| -------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | -------------------------------- | --------------------- |
+| Pickup   | HUD shout "PICK UP!" + fare quote (`5 + distance × 0.02`) + destination + `aria-live` announcement | sparkles, door swing                                                                           | punch-in (FOV −10 %, dolly 12 %) | horn, music ducks     |
+| Drop-off | HUD shout + HUD rating stamp, rows Fare / Style tips / Time bonus / Total counting up, 3 s         | coins + confetti (more on Speedy), crowd cheer with star pops ([[UI and VFX#Secondary beats]]) | punch-in                         | ka-ching, music ducks |
 
 `CalloutQueue`: a higher priority callout (drop-off) interrupts, equal ones queue (max 2 waiting). Style tips come from the last snapshot's `fare.tips`. Every callout is also announced through an `aria-live="assertive"` region, and so is the pickup, which has no callout any more.
 

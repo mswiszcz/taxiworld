@@ -34,7 +34,6 @@ import { loadPackAtlas } from "../render/packAtlas.ts";
 import { loadVehicleAtlas } from "../render/vehicleAtlas.ts";
 import { CabEffects } from "../render/vfx/cabEffects.ts";
 import { StreetParticles } from "../render/vfx/streetParticles.ts";
-import { Plates } from "../render/plates.ts";
 import { ComicWords } from "../render/vfx/comicWords.ts";
 import { waterSurface } from "../render/waterSurface.ts";
 import { WorldView } from "../render/worldView.ts";
@@ -367,7 +366,6 @@ export class LevelScene {
   readonly streetParticles: StreetParticles;
   readonly waterSurface: (x: number, y: number) => number;
   readonly words: ComicWords;
-  readonly plates: Plates;
   readonly dynamic = new Group();
   readonly reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   readonly timings: {
@@ -480,8 +478,6 @@ export class LevelScene {
     this.worldView.onCheer = (id, x, y, z, distance) =>
       this.effects.pops.offer(id, x, y, z, distance);
     this.words = new ComicWords(this.reducedMotion);
-    this.plates = new Plates(this.reducedMotion);
-    this.effects.director.measure(this.plates.root, "world plates");
     this.effects.director.measure(this.words.root, "words");
     this.stage.scene.add(
       this.cityView.root,
@@ -505,9 +501,9 @@ export class LevelScene {
 
   async warm(): Promise<{ compileMs: number; firstRenderMs: number }> {
     this.world.insideBuilding(0, 0);
-    void Promise.all([this.words.prepare(), this.plates.prepare()]).then((lists) => {
+    void this.words.prepare().then((textures) => {
       if (this.disposed) return;
-      for (const texture of lists.flat()) this.stage.renderer.initTexture(texture);
+      for (const texture of textures) this.stage.renderer.initTexture(texture);
     });
     if (this.disposed) return { compileMs: 0, firstRenderMs: 0 };
     const tCompile = performance.now();
@@ -533,7 +529,6 @@ export class LevelScene {
     this.streetParticles.reset();
     this.worldView.particles.expire();
     this.words.expire();
-    this.plates.expire();
   }
 
   dispose(): void {
@@ -558,7 +553,6 @@ export class LevelScene {
     this.effects.dispose();
     this.streetParticles.dispose();
     this.words.dispose();
-    this.plates.dispose();
     this.worldView.dispose();
     this.cityView.dispose();
     this.stage.dispose();

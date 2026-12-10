@@ -400,7 +400,6 @@ export class SoloRun {
       smash.chunks.mesh,
       smash.shards.mesh,
       scene.words.root,
-      scene.plates.root,
     );
 
     const seated = { persona: parsedPersona(this.setup.loadout.persona), kit: this.setup.kit };
@@ -1270,7 +1269,6 @@ export class SoloRun {
     scene.effects.bodyScale = bodyScale;
     scene.effects.update(drawnPose, fx, dt, stage.camera, stage.height);
     scene.words.update(this.time, stage.camera);
-    scene.plates.update(this.time, stage.camera);
 
     const cues = feel.boostCues(fx, Math.abs(speed) / (ready.spec.maxSpeed || Infinity), dt);
     this.boostTint?.set(cues.grade);

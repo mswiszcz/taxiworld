@@ -13,6 +13,7 @@ import {
 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GROUND_LAYERS } from "./groundOcclusion.ts";
+import { SKY_RENDER_ORDER } from "./stage.ts";
 import {
   DestinationBeacon,
   GuideArrow,
@@ -363,6 +364,17 @@ describe("DestinationBeacon label", () => {
       ) => void;
       beforeRender(renderer, undefined, camera);
       expect(label.position.toArray()).toEqual(offset);
+    });
+  });
+
+  describe("when rendered over the sky", () => {
+    it("draws after the sky sphere without testing or writing depth", () => {
+      const beacon = new DestinationBeacon(14);
+      beacon.show(0, 0, 0, { kicker: "", title: "" });
+      const label = beacon.root.children.find((child) => child instanceof Sprite) as Sprite;
+      expect(label.material.depthTest).toBe(false);
+      expect(label.material.depthWrite).toBe(false);
+      expect(label.renderOrder).toBeGreaterThan(SKY_RENDER_ORDER);
     });
   });
 });

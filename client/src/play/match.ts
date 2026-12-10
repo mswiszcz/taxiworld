@@ -184,7 +184,6 @@ import { loadDayEvents } from "./preloader.ts";
 import { MAX_STEPS_PER_FRAME } from "./lessonSession.ts";
 import { OwnCab } from "./ownCab.ts";
 import type { MatchConnector, MatchLink } from "./partyRounds.ts";
-import type { PlateAnchor } from "../render/plates.ts";
 import { Presentation } from "./presentation.ts";
 import { PropBreaks } from "./propBreaks.ts";
 import { StreetSmash, smashersFrom, type SmashingCab } from "./streetSmash.ts";
@@ -484,12 +483,8 @@ export class Match {
       onPrompt: () => this.startShift(),
     });
     this.hud.setMapMode(initialMapMode);
-    this.show = new Presentation(
-      this.hud,
-      this.audio.sound,
-      Boolean(this.setup.party),
-      scene.plates,
-      () => this.setMusicScene("shift"),
+    this.show = new Presentation(this.hud, this.audio.sound, Boolean(this.setup.party), () =>
+      this.setMusicScene("shift"),
     );
     this.touch = new TouchControls(this.touchPad);
     const tint = (this.boostTint = new BoostTint(quality.post === "off"));
@@ -567,7 +562,6 @@ export class Match {
       this.smash.chunks.mesh,
       this.smash.shards.mesh,
       scene.words.root,
-      scene.plates.root,
     );
     this.ownCab = new OwnCab(scene, this.loadout, () => ({
       persona: parsedPersona(this.roster.get(this.selfNet)?.persona ?? this.loadout.persona),
@@ -1122,12 +1116,7 @@ export class Match {
           if (after.gold > before.gold) this.shiftGold += 1;
           this.shiftCoins += event.stampCoins;
         }
-        this.show?.dropoff(
-          this.time,
-          event,
-          this.plateAnchor(this.dropoffs[event.landmark]),
-          stampText,
-        );
+        this.show?.dropoff(this.time, event, stampText);
         this.audio.sound.cheer();
         if (event.rating === "speedy") this.audio.sound.speedyBonus();
         const ratingSub =
@@ -1566,27 +1555,12 @@ export class Match {
       tone: "pickup",
       durationMs: 2200,
     });
-    this.show?.pickup(
-      this.time,
-      event.customerId,
-      from,
-      dest,
-      destName,
-      event.passenger,
-      event.stops,
-      this.plateAnchor(customer && from),
-    );
+    this.show?.pickup(this.time, event.customerId, from, dest, destName, event.passenger);
   }
 
   private drawnRemotes(cabs: Iterable<RemoteCab>, scene: LevelScene): RemoteCab[] {
     const { drawn } = scene.cityView;
     return Array.from(cabs, (cab) => ({ ...cab, z: cab.z - drawn.drop(cab.x, cab.y, cab.z) }));
-  }
-
-  private plateAnchor(at: Vec2 | undefined): PlateAnchor {
-    const cab = this.predictor?.state;
-    const [x, y] = at ?? [cab?.x ?? 0, cab?.y ?? 0];
-    return { x, y, z: this.scene ? this.drawnHeight(x, y) : (cab?.z ?? 0) };
   }
 
   private effectAtCab(effect: (x: number, y: number, z: number) => void): void {
@@ -1647,7 +1621,6 @@ export class Match {
       this.scene.worldView.root.visible = visible;
       this.scene.effects.root.visible = visible;
       this.scene.words.root.visible = visible;
-      this.scene.plates.root.visible = visible;
     }
     if (this.coinRun) this.coinRun.view.root.visible = visible;
     this.arrow.root.visible = visible;
@@ -2243,7 +2216,6 @@ export class Match {
     scene.effects.bodyScale = bodyScale;
     scene.effects.update(drawnPose, fx, dt, stage.camera, stage.height);
     this.scene?.words.update(this.time, stage.camera);
-    this.scene?.plates.update(this.time, stage.camera);
 
     const cues = feel.boostCues(fx, Math.abs(speed) / (this.spec?.maxSpeed || Infinity), dt);
     this.boostTint?.set(cues.grade);

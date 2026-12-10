@@ -68,6 +68,7 @@ export const CUSTOMERS = {
   viewHalfAngle: Math.PI / 3,
   pickupCutoffSeconds: 3,
   lastMinuteThresholdSeconds: 60,
+  finalRideThresholdSeconds: 30,
   lastMinuteBufferSeconds: 2,
   lastMinuteOverheadSeconds: 2,
   lastMinuteCruiseSpeed: 22,

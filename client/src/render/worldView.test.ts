@@ -304,6 +304,18 @@ describe("WorldView passenger emblems", () => {
     const world = view();
     world.update(frame({ customers: [thrill, customer(2)] }));
     expect(world.drawnEmblems).toEqual({ thrill: 1 });
+    expect(world.drawnCustomerCues).toEqual({ rings: 2, markers: 1 });
+  });
+
+  it("replaces the generic pin with the type emblem for non-regular customers", () => {
+    const world = view();
+    world.update(frame({ customers: [thrill] }));
+    expect(world.drawnEmblems).toEqual({ thrill: 1 });
+    expect(world.drawnCustomerCues).toEqual({ rings: 1, markers: 0 });
+
+    world.update(frame({ customers: [customer(2)] }));
+    expect(world.drawnEmblems).toEqual({});
+    expect(world.drawnCustomerCues).toEqual({ rings: 1, markers: 1 });
   });
 
   it("shows no emblem while carrying a fare", () => {

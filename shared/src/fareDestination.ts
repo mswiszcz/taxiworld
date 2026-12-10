@@ -39,6 +39,7 @@ const DEPARTURE_LOOKAHEAD_M = 10;
 const FALLBACK_DETOUR_FACTOR = 1.35;
 const SAMPLE_CAP = 8;
 const PREFERRED_TIE_TOLERANCE = 0.15;
+const FINAL_RIDE_FORWARD_SHARE = 0.85;
 
 function gap(a: Vec2, b: Vec2): number {
   return Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -155,6 +156,7 @@ export function pickFareDestination(options: FareDestinationOptions): FareDestin
   if (candidates.length === 0) return null;
 
   const lastMinute = timeLeft !== undefined && timeLeft <= CUSTOMERS.lastMinuteThresholdSeconds;
+  const finalRide = timeLeft !== undefined && timeLeft <= CUSTOMERS.finalRideThresholdSeconds;
   const maxRoute = lastMinute ? lastMinuteMaxRoute(timeLeft) : Infinity;
   const normalMin = options.minDistance ?? CUSTOMERS.minFareDistance;
 
@@ -162,7 +164,7 @@ export function pickFareDestination(options: FareDestinationOptions): FareDestin
     preferredIndex !== undefined
       ? candidates.find((candidate) => candidate.index === preferredIndex)
       : undefined;
-  if (preferred) {
+  if (preferred && !finalRide) {
     const preferredMin =
       lastMinute && maxRoute < normalMin ? CUSTOMERS.lastMinuteMinDistance : normalMin;
     if (
@@ -183,7 +185,7 @@ export function pickFareDestination(options: FareDestinationOptions): FareDestin
   if (!lastMinute) {
     return pickNormalDestination(candidates, normalMin, preferred, random);
   }
-  return pickLastMinuteDestination(candidates, normalMin, maxRoute, random);
+  return pickLastMinuteDestination(candidates, normalMin, maxRoute, random, timeLeft, finalRide);
 }
 
 function pickNormalDestination(
@@ -242,12 +244,74 @@ function collectForwardSample(shuffled: readonly Candidate[]): Candidate[] {
   return matches;
 }
 
+function pickLongest(list: readonly Candidate[]): Candidate {
+  let best = list[0]!;
+  for (let i = 1; i < list.length; i++) {
+    const candidate = list[i]!;
+    const aEval = candidate.evaluate();
+    const bEval = best.evaluate();
+    const lenDiff = aEval.routeLength - bEval.routeLength;
+    if (lenDiff > 1e-6) {
+      best = candidate;
+    } else if (Math.abs(lenDiff) <= 1e-6) {
+      const dotDiff = aEval.departureDot - bEval.departureDot;
+      if (
+        dotDiff > 1e-6 ||
+        (Math.abs(dotDiff) <= 1e-6 && candidate.straightDot > best.straightDot)
+      ) {
+        best = candidate;
+      }
+    }
+  }
+  return best;
+}
+
+function fillsRemainingTime(
+  candidate: Candidate,
+  longestAny: Candidate,
+  timeLeft: number,
+): boolean {
+  const route = candidate.evaluate().routeLength;
+  const maxLen = longestAny.evaluate().routeLength;
+  return (
+    route >= maxLen * FINAL_RIDE_FORWARD_SHARE ||
+    timeLeft - estimatedFinishSeconds(route) <= CUSTOMERS.pickupCutoffSeconds
+  );
+}
+
 function pickLastMinuteDestination(
   candidates: readonly Candidate[],
   normalMin: number,
   maxRoute: number,
   random: () => number,
+  timeLeft: number,
+  finalRide: boolean,
 ): FareDestinationChoice {
+  if (finalRide) {
+    const fitting = candidates.filter(
+      (candidate) =>
+        candidate.distance >= CUSTOMERS.lastMinuteMinDistance &&
+        candidate.distance <= maxRoute &&
+        candidate.evaluate().routeLength <= maxRoute,
+    );
+    if (fitting.length > 0) {
+      const longestAny = pickLongest(fitting);
+      const tierA = fitting.filter((candidate) =>
+        isForward(candidate.straightDot, candidate.evaluate().departureDot),
+      );
+      if (tierA.length > 0) {
+        const bestA = pickLongest(tierA);
+        if (fillsRemainingTime(bestA, longestAny, timeLeft)) return toChoice(bestA);
+      }
+      const tierB = fitting.filter((candidate) => candidate.evaluate().departureDot >= 0);
+      if (tierB.length > 0) {
+        const bestB = pickLongest(tierB);
+        if (fillsRemainingTime(bestB, longestAny, timeLeft)) return toChoice(bestB);
+      }
+      return toChoice(longestAny);
+    }
+  }
+
   const bands = [
     candidates.filter(
       (candidate) => candidate.distance >= normalMin && candidate.distance <= maxRoute,

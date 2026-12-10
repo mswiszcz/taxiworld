@@ -212,8 +212,8 @@ const PERSON_FOOTPRINT: Footprint = { length: 0.8 * FIGURE_SCALE, width: 0.8 * F
 const CROWD_CONTACT_RANGE = 40;
 const HEAD_RISE = FIGURE_HEIGHT - PASSENGER_HEIGHT;
 const MARKER_HEIGHT = 2.7 + HEAD_RISE;
-const EMBLEM_HEIGHT = 4.3 + HEAD_RISE;
-const STAMP_HEIGHT = 6 + HEAD_RISE;
+const TYPE_MARKER_HEIGHT = 3.1 + HEAD_RISE;
+const STAMP_HEIGHT = 4.6 + HEAD_RISE;
 const CHEER_SECONDS = 2.2;
 const PUSH_TOLERANCE = 0.05;
 const UNMOVED = idleReaction();
@@ -1239,13 +1239,15 @@ export class WorldView {
       )[0]!;
       if (cue.ring) this.customerRings.push(x, z + 0.18, -y, 0, 1, tint);
       if (cue.marker) {
-        const pinYaw = frame.eye ? facingYaw(frame.eye, x, -y) : frame.time * 2;
-        this.customerMarkers.push(x, z + MARKER_HEIGHT + bob, -y, pinYaw, 1, tint);
         const emblem = emblemFor(waiting.passenger);
-        if (emblem) this.drawEmblem(emblem, frame, x, y, z + EMBLEM_HEIGHT + bob, 1);
+        if (emblem) {
+          this.drawEmblem(emblem, frame, x, y, z + TYPE_MARKER_HEIGHT + bob, 1);
+        } else {
+          const pinYaw = frame.eye ? facingYaw(frame.eye, x, -y) : frame.time * 2;
+          this.customerMarkers.push(x, z + MARKER_HEIGHT + bob, -y, pinYaw, 1, tint);
+        }
         if (frame.stampCustomers.has(waiting.id)) {
-          const stampHeight = z + (emblem ? STAMP_HEIGHT : EMBLEM_HEIGHT) + bob;
-          this.drawEmblem("stamp", frame, x, y, stampHeight, 0.85);
+          this.drawEmblem("stamp", frame, x, y, z + STAMP_HEIGHT + bob, 0.85);
         }
       }
     }
