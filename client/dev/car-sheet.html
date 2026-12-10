@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Taxiworld car sheet</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background: #14171d;
+        color: #f4f6fa;
+        font: 13px system-ui, sans-serif;
+      }
+      #sheet {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+        object-fit: contain;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="sheet" width="1920" height="960"></canvas>
+    <script type="module" src="/src/dev/carSheet.ts"></script>
+  </body>
+</html>
