@@ -401,6 +401,7 @@ export interface Chunk {
   life: number;
   dims?: ChunkDims;
   shape?: DebrisShape;
+  gravity?: number;
 }
 
 export interface Impact {

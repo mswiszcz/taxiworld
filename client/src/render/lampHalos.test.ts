@@ -1,3 +1,4 @@
+import type { Ground } from "@taxiworld/shared";
 import {
   BoxGeometry,
   Group,
@@ -9,6 +10,7 @@ import {
 } from "three";
 import { describe, expect, it } from "vitest";
 import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
+import type { DrawnGround } from "./roadSink.ts";
 
 function lamp(name: string, x: number): Mesh {
   const mesh = new Mesh(new BoxGeometry(0.1, 0.2, 1.6), new MeshStandardMaterial({ name }));
@@ -22,13 +24,13 @@ function car(): Group {
   return model;
 }
 
-function layer(): {
+function layer(ground?: Pick<DrawnGround, "at">): {
   halos: LampHalos;
   mesh: () => InstancedMesh;
   cones: () => InstancedMesh;
 } {
   const parent = new Group();
-  const halos = new LampHalos(parent);
+  const halos = new LampHalos(parent, ground);
   return {
     halos,
     mesh: () => parent.children[0] as InstancedMesh,
@@ -249,6 +251,76 @@ describe("LampHalos", () => {
       halos.end();
       const centre = new Vector3().setFromMatrixPosition(halosMatrix(cones(), 0));
       expect(centre.x).toBeCloseTo(2 + 4);
+    });
+  });
+
+  describe("with ground", () => {
+    const groundOf = (
+      sample: (x: number, y: number, fromZ: number) => Partial<Ground>,
+    ): Pick<DrawnGround, "at"> => ({
+      at: (x, y, fromZ, out) => {
+        const s = sample(x, y, fromZ);
+        out.height = s.height ?? 0;
+        out.gx = s.gx ?? 0;
+        out.gy = s.gy ?? 0;
+        out.onDeck = s.onDeck ?? false;
+        return out;
+      },
+    });
+
+    it("projects grounded cones onto the floor and tilts with slope", () => {
+      const { halos, cones } = layer(groundOf((x) => ({ height: 0.2 * x, gx: 0.2, gy: 0 })));
+      halos.begin();
+      halos.push(new Matrix4(), [HEAD]);
+      halos.end();
+      expect(cones().count).toBe(1);
+      const cone = halosMatrix(cones(), 0);
+      const centre = new Vector3().setFromMatrixPosition(cone);
+      expect(centre.y).toBeCloseTo(0.2 * 6 + 0.06);
+      const normal = new Vector3().setFromMatrixColumn(cone, 2).normalize();
+      expect(normal.x).toBeLessThan(0);
+      expect(normal.dot(new Vector3(-0.2, 1, 0).normalize())).toBeCloseTo(1);
+    });
+
+    it("keeps cones on the ground and fades them when a cab hops low", () => {
+      const flat = groundOf(() => ({ height: 0 }));
+      const grounded = layer(flat);
+      grounded.halos.begin();
+      grounded.halos.push(new Matrix4(), [HEAD]);
+      grounded.halos.end();
+
+      const lowHop = layer(flat);
+      lowHop.halos.begin();
+      lowHop.halos.push(new Matrix4().makeTranslation(0, 1.0, 0), [HEAD]);
+      lowHop.halos.end();
+
+      expect(lowHop.cones().count).toBe(1);
+      const conePos = new Vector3().setFromMatrixPosition(halosMatrix(lowHop.cones(), 0));
+      const haloPos = new Vector3().setFromMatrixPosition(halosMatrix(lowHop.mesh(), 0));
+      expect(conePos.y).toBeCloseTo(0.06);
+      expect(haloPos.y).toBeCloseTo(1.8);
+      expect(lowHop.cones().instanceColor!.getX(0)).toBeLessThan(
+        grounded.cones().instanceColor!.getX(0),
+      );
+    });
+
+    it("omits cones for flying cabs while keeping lamp halos", () => {
+      const { halos, mesh, cones } = layer(groundOf(() => ({ height: 0 })));
+      halos.begin();
+      halos.push(new Matrix4().makeTranslation(0, 4.0, 0), [HEAD, TAIL]);
+      halos.end();
+      expect(mesh().count).toBe(2);
+      expect(mesh().visible).toBe(true);
+      expect(cones().count).toBe(0);
+      expect(cones().visible).toBe(false);
+    });
+
+    it("omits cones over a cliff or bridge overhang", () => {
+      const { halos, cones } = layer(groundOf((x) => ({ height: x > 3 ? -5 : 0 })));
+      halos.begin();
+      halos.push(new Matrix4(), [HEAD]);
+      halos.end();
+      expect(cones().count).toBe(0);
     });
   });
 

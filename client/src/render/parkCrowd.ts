@@ -1,6 +1,6 @@
 import { pointInPolygon, type Area, type Vec2 } from "@taxiworld/shared";
 import { distanceToSegment, offsetRing, signedArea } from "./cityMath.ts";
-import { MEMBER_GAP, crowdMember, hash01, type CrowdMember } from "./crowd.ts";
+import { CHAT_GAP, MEMBER_GAP, crowdMember, hash01, type CrowdMember } from "./crowd.ts";
 import { CHAIR_SEAT, CLIP_STRIDE, parkGaitClip, type Gait } from "./crowdMotion.ts";
 import type { ScatterItem, ScatterKind } from "./scatter.ts";
 import { RECULL_DISTANCE } from "./walkers.ts";
@@ -338,7 +338,7 @@ export class ParkCrowd {
       });
     }
     const size = 2 + Math.floor(hash01(seed + 5) * 3);
-    const ring = (MEMBER_GAP * 0.7) / (2 * Math.sin(Math.PI / size));
+    const ring = CHAT_GAP / (2 * Math.sin(Math.PI / size));
     return Array.from({ length: size }, (_, k) => {
       const angle = yaw + (k / size) * Math.PI * 2;
       return person(

@@ -44,7 +44,8 @@ const TOTAL = 16;
 const SLEEP = 17;
 const FX = 18;
 const FY = 19;
-const STRIDE = 20;
+const LIFT = 20;
+const STRIDE = 21;
 const FLOOR_REFRESH_SQ = 1.0;
 const EXACT_CONTACT_SQ = 0.0625;
 
@@ -224,6 +225,7 @@ export class ChunkPool {
       s[k + SLEEP] = 0;
       s[k + FX] = chunk.x;
       s[k + FY] = chunk.y;
+      s[k + LIFT] = chunk.gravity !== undefined ? -chunk.gravity : PUFF_BUOYANCY;
       this.colors[slot]!.set(chunk.color);
     }
   }
@@ -372,12 +374,17 @@ export class ChunkPool {
   private driftPuff(k: number, dt: number): void {
     const s = this.state;
     const slow = Math.exp(-PUFF_DRAG * dt);
+    const lift = s[k + LIFT]!;
     s[k + VX]! *= slow;
     s[k + VY]! *= slow;
-    s[k + VZ] = s[k + VZ]! * slow + PUFF_BUOYANCY * dt;
+    s[k + VZ] = lift < 0 ? s[k + VZ]! + lift * dt : s[k + VZ]! * slow + lift * dt;
     s[k + X]! += s[k + VX]! * dt;
     s[k + Y]! += s[k + VY]! * dt;
     s[k + Z]! += s[k + VZ]! * dt;
+    if (lift < 0 && s[k + Z]! < s[k + FLOOR]!) {
+      s[k + Z] = s[k + FLOOR]!;
+      s[k + VZ] = 0;
+    }
     s[k + RX]! += s[k + SX]! * dt;
     s[k + RY]! += s[k + SY]! * dt;
   }

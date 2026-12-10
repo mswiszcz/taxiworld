@@ -9,6 +9,7 @@ export interface CabFxInput {
   handbrake: boolean;
   throttle: number;
   forwardSpeed: number;
+  lateralSpeed?: number;
   airborne: boolean;
   airTime: number;
   boosting: boolean;
@@ -21,6 +22,7 @@ export interface CabFx {
   dustRate: number;
   sparkRate: number;
   driftTier: DriftBoostTier;
+  lateralSpeed?: number;
   skidding: boolean;
   marking: boolean;
   markStrength: number;
@@ -113,6 +115,7 @@ export class CabFxTracker {
       dustRate,
       sparkRate,
       driftTier,
+      lateralSpeed: input.lateralSpeed ?? 0,
       skidding,
       marking,
       markStrength,

@@ -63,6 +63,7 @@ const SMOKE_STEADY_LIFE = 0.86;
 const SMOKE_LIFE_FALLOFF = 1.3;
 const DUST_FLAT = [1.3, 0.55, 1.3] as const;
 const DUST_PER_DEBT = 2;
+const DUST_GRAVITY = 16;
 const DRIFT_DUST = new Color("#a89a80");
 const DRIFT_DUST_HOT = new Color("#cbb489");
 const ROAD_CHUNK = "#7d8088";
@@ -372,25 +373,30 @@ export class CabEffects {
       }
     }
 
+    const lateral = fx.lateralSpeed ?? 0;
     this.dustDebt = smoking ? this.dustDebt + dustRate * dt : 0;
     while (this.dustDebt >= 1) {
       this.dustDebt -= 1;
       for (let grit = 0; grit < DUST_PER_DEBT; grit++) {
         const side = this.random() < 0.5 ? LEFT : RIGHT;
         const point = this.wheels[side]!;
-        const across = (this.random() - 0.5) * 1.6;
-        const back = 3 + this.random() * 3.5;
+        const outSign = Math.abs(lateral) > 0.5 ? Math.sign(lateral) : side === RIGHT ? -1 : 1;
+        const out = 3.5 + this.random() * 3.5;
+        const back = 1.5 + this.random() * 2.0;
+        const jitter = (this.random() - 0.5) * 1.4;
         this.puff(
           point.x + (this.random() - 0.5) * 0.3,
           point.y + 0.05,
           point.z + (this.random() - 0.5) * 0.3,
-          -cos * back + sin * across,
-          0.5 + this.random() * 0.9,
-          sin * back + cos * across,
+          -cos * back - sin * (outSign * out + jitter),
+          2.0 + this.random() * 1.6,
+          sin * back - cos * (outSign * out + jitter),
           fx.driftTier === 2 ? DRIFT_DUST_HOT : DRIFT_DUST,
-          0.25 + this.random() * 0.2,
+          0.3 + this.random() * 0.2,
           0.15 + this.random() * 0.15,
           DUST_FLAT,
+          DUST_GRAVITY,
+          point.y,
         );
       }
     }
@@ -789,6 +795,8 @@ export class CabEffects {
     life: number,
     size: number,
     dims?: Chunk["dims"],
+    gravity?: number,
+    floor = 0,
   ): void {
     const motion = this.smokeMotion;
     const chunk = this.puffChunk;
@@ -802,7 +810,8 @@ export class CabEffects {
     chunk.life = life;
     chunk.size = size * this.puffSize;
     chunk.dims = dims;
-    this.smoke.emit(this.puffBatch, 0);
+    chunk.gravity = gravity;
+    this.smoke.emit(this.puffBatch, floor);
   }
 
   private activeAnchors(): CabAnchors {

@@ -2,11 +2,11 @@ import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { CityData, Road } from "@taxiworld/shared";
 import {
+  CHAT_GAP,
   CrowdSpots,
   FIGURE_SCALE,
   FIGURE_WIDTH,
   GROUP_HALF_WIDTH,
-  MEMBER_GAP,
   leashed,
   type CrowdSite,
   type CrowdSpot,
@@ -490,16 +490,22 @@ describe("Walkers", () => {
       expect(stopped).toBe(0);
     });
 
-    it("turns a paused pair face to face", () => {
+    it("turns a paused pair face to face and spreads them apart", () => {
       let facing = 0;
+      let spread = 0;
       pairs((walker, first, second) => {
         if (walker.phase !== "pause" || walker.spot.members.length !== 2) return;
         const toSecond = Math.atan2(second.y - first.y, second.x - first.x);
         expect(Math.cos(first.yaw - toSecond)).toBeCloseTo(1);
         expect(Math.cos(second.yaw - toSecond)).toBeCloseTo(-1);
+        if (walker.stepping < 0.01) {
+          expect(Math.hypot(second.x - first.x, second.y - first.y)).toBeCloseTo(CHAT_GAP, 2);
+          spread += 1;
+        }
         facing += 1;
       });
       expect(facing).toBeGreaterThan(0);
+      expect(spread).toBeGreaterThan(0);
     });
   });
 
@@ -524,7 +530,7 @@ describe("Walkers", () => {
       for (const group of groups) {
         group.forEach((from, member) => {
           const to = group[(member + 1) % 3]!;
-          expect(Math.hypot(to.x - from.x, to.y - from.y)).toBeCloseTo(MEMBER_GAP, 2);
+          expect(Math.hypot(to.x - from.x, to.y - from.y)).toBeCloseTo(CHAT_GAP, 2);
         });
       }
     });

@@ -1,4 +1,6 @@
+import type { Ground } from "@taxiworld/shared";
 import { canvasTexture } from "./models/parts.ts";
+import type { DrawnGround } from "./roadSink.ts";
 import {
   AdditiveBlending,
   Box3,
@@ -45,6 +47,9 @@ const CONES: Record<LampKind, { length: number; width: number; strength: number 
 const BRAKING_CONE = { strength: 0.22, grow: 1.3 };
 const REVERSE_CONE = { strength: 0.22, grow: 1.15, color: new Color("#f5f9ff") };
 const CONE_LIFT = 0.06;
+const CONE_LIFT_START = 0.25;
+const CONE_FADE_HEIGHT = 2.5;
+const CONE_MAX_DROP = 2.5;
 const FADE = { edgeOn: 0.05, full: 0.65, near: 100, far: 120 };
 const DISPLAY_SPACE_STRENGTH = 0.35;
 const INITIAL_CAPACITY = 64;
@@ -176,12 +181,16 @@ export class LampHalos {
   private mesh: InstancedMesh;
   private cones: InstancedMesh;
   private count = 0;
+  private coneCount = 0;
   private readonly geometry = new PlaneGeometry(1, 1);
   private readonly material = haloMaterial();
   private readonly coneMaterial = coneMaterial();
   private readonly coneDir = new Vector3();
   private readonly coneSide = new Vector3();
+  private readonly coneForward = new Vector3();
+  private readonly coneNormal = new Vector3();
   private readonly coneCentre = new Vector3();
+  private readonly groundScratch: Ground = { height: 0, gx: 0, gy: 0, onDeck: false };
   private readonly matrix = new Matrix4();
   private readonly position = new Vector3();
   private readonly axis = new Vector3();
@@ -190,7 +199,10 @@ export class LampHalos {
   private readonly color = new Color();
   private eye: Vector3 | undefined;
 
-  constructor(private readonly parent: Object3D) {
+  constructor(
+    private readonly parent: Object3D,
+    private readonly ground?: Pick<DrawnGround, "at">,
+  ) {
     this.mesh = this.create(INITIAL_CAPACITY);
     this.mesh.visible = true;
     this.cones = this.createCones(INITIAL_CAPACITY);
@@ -198,6 +210,7 @@ export class LampHalos {
 
   begin(eye?: Vector3): void {
     this.count = 0;
+    this.coneCount = 0;
     this.eye = eye;
   }
 
@@ -226,12 +239,12 @@ export class LampHalos {
   end(): void {
     this.mesh.count = this.count;
     this.mesh.visible = this.count > 0;
-    this.upload(this.mesh.instanceMatrix, 16);
-    if (this.mesh.instanceColor) this.upload(this.mesh.instanceColor, 3);
-    this.cones.count = this.count;
-    this.cones.visible = this.count > 0;
-    this.upload(this.cones.instanceMatrix, 16);
-    if (this.cones.instanceColor) this.upload(this.cones.instanceColor, 3);
+    this.upload(this.mesh.instanceMatrix, 16, this.count);
+    if (this.mesh.instanceColor) this.upload(this.mesh.instanceColor, 3, this.count);
+    this.cones.count = this.coneCount;
+    this.cones.visible = this.coneCount > 0;
+    this.upload(this.cones.instanceMatrix, 16, this.coneCount);
+    if (this.cones.instanceColor) this.upload(this.cones.instanceColor, 3, this.coneCount);
   }
 
   dispose(): void {
@@ -249,29 +262,69 @@ export class LampHalos {
     const reverseCone = reversing && kind === "tail";
     const length =
       style.length * (braked ? BRAKING_CONE.grow : 1) * (reverseCone ? REVERSE_CONE.grow : 1);
-    const strength = reverseCone
+    let strength = reverseCone
       ? REVERSE_CONE.strength
       : braked
         ? BRAKING_CONE.strength
         : style.strength;
     const coneColor = reverseCone ? REVERSE_CONE.color : STYLES[kind].color;
-    this.coneDir.copy(this.axis).setY(0).normalize();
-    this.coneSide.crossVectors(this.coneDir, UP).normalize();
-    this.coneCentre.set(this.position.x, body.elements[13]! + CONE_LIFT, this.position.z);
-    this.coneCentre.addScaledVector(this.coneDir, length / 2);
-    this.matrix.makeBasis(
-      this.coneSide.multiplyScalar(style.width),
-      this.coneDir.multiplyScalar(length),
-      UP,
+    this.coneDir.copy(this.axis).setY(0);
+    if (this.coneDir.lengthSq() < 1e-6) return;
+    this.coneDir.normalize();
+    this.coneCentre.set(
+      this.position.x + (this.coneDir.x * length) / 2,
+      body.elements[13]! + CONE_LIFT,
+      this.position.z + (this.coneDir.z * length) / 2,
     );
+    if (this.ground) {
+      const carY = body.elements[13]!;
+      const carGround = this.ground.at(
+        body.elements[12]!,
+        -body.elements[14]!,
+        carY + 0.5,
+        this.groundScratch,
+      );
+      const carGroundHeight = carGround.height;
+      const carLift = Math.max(0, carY - carGroundHeight);
+      if (carLift >= CONE_FADE_HEIGHT) return;
+      const floor = this.ground.at(
+        this.coneCentre.x,
+        -this.coneCentre.z,
+        carY + 0.5,
+        this.groundScratch,
+      );
+      if (carGroundHeight - floor.height > CONE_MAX_DROP) return;
+      const t = Math.min(
+        1,
+        Math.max(0, (carLift - CONE_LIFT_START) / (CONE_FADE_HEIGHT - CONE_LIFT_START)),
+      );
+      strength *= (1 - t) * (1 - t);
+      this.coneCentre.y = floor.height + CONE_LIFT;
+      this.coneNormal.set(-floor.gx, 1, floor.gy).normalize();
+      this.coneSide.crossVectors(this.coneDir, this.coneNormal).normalize();
+      this.coneForward.crossVectors(this.coneNormal, this.coneSide).normalize();
+      this.matrix.makeBasis(
+        this.coneSide.multiplyScalar(style.width),
+        this.coneForward.multiplyScalar(length),
+        this.coneNormal,
+      );
+    } else {
+      this.coneSide.crossVectors(this.coneDir, UP).normalize();
+      this.matrix.makeBasis(
+        this.coneSide.multiplyScalar(style.width),
+        this.coneDir.multiplyScalar(length),
+        UP,
+      );
+    }
     this.matrix.setPosition(this.coneCentre);
-    this.cones.setMatrixAt(this.count, this.matrix);
-    this.cones.setColorAt(this.count, this.color.copy(coneColor).multiplyScalar(strength));
+    this.cones.setMatrixAt(this.coneCount, this.matrix);
+    this.cones.setColorAt(this.coneCount, this.color.copy(coneColor).multiplyScalar(strength));
+    this.coneCount++;
   }
 
-  private upload(attribute: BufferAttribute, itemSize: number): void {
+  private upload(attribute: BufferAttribute, itemSize: number, count: number): void {
     attribute.clearUpdateRanges();
-    attribute.addUpdateRange(0, this.count * itemSize);
+    attribute.addUpdateRange(0, count * itemSize);
     attribute.needsUpdate = true;
   }
 
@@ -313,7 +366,7 @@ export class LampHalos {
     this.mesh = next;
     const previousCones = this.cones;
     const nextCones = this.createCones(previousCones.instanceMatrix.count * 2);
-    for (let i = 0; i < this.count; i++) {
+    for (let i = 0; i < this.coneCount; i++) {
       previousCones.getMatrixAt(i, this.matrix);
       nextCones.setMatrixAt(i, this.matrix);
       previousCones.getColorAt(i, this.color);

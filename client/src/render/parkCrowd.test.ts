@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { pointInPolygon, type Area } from "@taxiworld/shared";
+import { CHAT_GAP } from "./crowd.ts";
 import {
   BENCH_LIFT,
   STRAY_PACE,
@@ -123,8 +124,14 @@ describe("ParkCrowd", () => {
             Math.cos(Math.atan2(other.y - p.y, other.x - p.x) - p.yaw) > 0.3,
         ),
       );
+      const nearest = Math.min(
+        ...chat.map((p) =>
+          Math.min(...chat.filter((o) => o !== p).map((o) => Math.hypot(o.x - p.x, o.y - p.y))),
+        ),
+      );
       expect(chat.length).toBeGreaterThan(0);
       expect(facing).toHaveLength(chat.length);
+      expect(nearest).toBeGreaterThanOrEqual(CHAT_GAP - 0.01);
     });
 
     it("walks strollers round the edge path", () => {

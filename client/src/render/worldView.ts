@@ -426,7 +426,7 @@ export class WorldView {
     this.crowdCastShadow = crowdQuality.castShadow;
     this.root.add(this.particles.points);
     this.shadows = new ContactShadows(this.root, ground);
-    this.halos = new LampHalos(this.root);
+    this.halos = new LampHalos(this.root, ground);
     const materials: Record<TrafficFile, MeshStandardMaterial> = {
       traffic: this.own(createTintMaterial(vehicleAtlas)),
       traffic_pack: this.own(createTintMaterial(packVehicleAtlas)),

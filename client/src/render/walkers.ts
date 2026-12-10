@@ -1,5 +1,6 @@
 import {
   BAND_WIDTH,
+  CHAT_GAP,
   FIGURE_SCALE,
   FIGURE_WIDTH,
   GROUP_HALF_WIDTH,
@@ -100,7 +101,7 @@ const PAUSE_SPAN = 3;
 const LEG_MIN = 4;
 const LEG_SPAN = 16;
 const ZEBRA_KEEPOUT = 6;
-const HUDDLE_DEPTH = (MEMBER_GAP * Math.sqrt(3)) / 2;
+const HUDDLE_DEPTH = (CHAT_GAP * Math.sqrt(3)) / 2;
 const HUDDLE_FACING = 0.2;
 const ZEBRA_SPREAD = ZEBRA_LENGTH - 2 * GROUP_HALF_WIDTH;
 export const RECULL_DISTANCE = 8;
@@ -125,7 +126,13 @@ export function paceOf(spotId: number, size: number): number {
 }
 
 function discRadius(size: number): number {
-  return ((size - 1) / 2) * MEMBER_GAP + BODY_RADIUS;
+  const span =
+    size === 2
+      ? Math.max(MEMBER_GAP, CHAT_GAP) / 2
+      : size === 3
+        ? Math.max(MEMBER_GAP, CHAT_GAP / Math.sqrt(3))
+        : 0;
+  return span + BODY_RADIUS;
 }
 
 export class Walkers {
@@ -191,16 +198,23 @@ export class Walkers {
 
   place(walker: Walker, member: number, out: Placement): Placement {
     const { lane } = walker;
-    const lateral = (member - (walker.spot.members.length - 1) / 2) * MEMBER_GAP;
+    const size = walker.spot.members.length;
+    const lateral = (member - (size - 1) / 2) * MEMBER_GAP;
     const seg = this.crowd.segment(lane.segment);
     if (walker.phase === "cross" || walker.phase === "wait") {
       this.crowd.point(lane.segment, walker.s + lateral, this.offset(walker), out);
       out.yaw = Math.atan2(-lane.side * seg.tx, lane.side * seg.ty);
       return out;
     }
-    const huddle = walker.spot.members.length === 3 ? 1 - walker.stepping : 0;
+    const chat = 1 - walker.stepping;
+    const huddle = size === 3 ? chat : 0;
     const depth = (lateral === 0 ? -2 : 1) * (HUDDLE_DEPTH / 3) * huddle;
-    const along = walker.s + lateral * (1 - huddle / 2);
+    const along =
+      size === 2
+        ? walker.s + (member - 0.5) * (MEMBER_GAP + (CHAT_GAP - MEMBER_GAP) * chat)
+        : size === 3
+          ? walker.s + (member - 1) * (MEMBER_GAP + (CHAT_GAP / 2 - MEMBER_GAP) * huddle)
+          : walker.s;
     this.crowd.point(lane.segment, along, this.offset(walker) + lane.side * depth, out);
     const toward = walker.phase === "pause" && lateral !== 0 ? -Math.sign(lateral) : walker.dir;
     out.yaw = Math.atan2(toward * seg.ty, toward * seg.tx);

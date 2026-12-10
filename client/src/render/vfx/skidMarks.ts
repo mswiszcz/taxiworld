@@ -101,8 +101,8 @@ export class SkidMarks {
     if (length < MIN_STEP) return;
     const s = Math.min(1, Math.max(0, strength));
     const width = 0.2 + 0.16 * s;
-    const alpha = 0.16 + 0.48 * s;
-    const grey = 0.62 - 0.52 * s;
+    const alpha = 0.28 + 0.57 * s;
+    const grey = 0.02 - 0.018 * s;
     const nx = -dz / length;
     const nz = dx / length;
     const p = this.positions;

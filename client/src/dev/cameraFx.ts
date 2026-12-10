@@ -124,6 +124,7 @@ function beats(fx: FxStage, aloft: boolean): Beat[] {
       return approach(DRIFT.seconds, speed, () => ({
         ...PARKED,
         speed,
+        lateralSpeed: -8,
         drifting: true,
         onGround: true,
       }));
@@ -155,6 +156,7 @@ function beats(fx: FxStage, aloft: boolean): Beat[] {
       return approach(WORST.seconds, WORST.speed, () => ({
         ...PARKED,
         speed: WORST.speed,
+        lateralSpeed: -8,
         drifting: true,
         onGround: true,
         overdrive: true,

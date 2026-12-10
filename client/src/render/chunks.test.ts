@@ -201,6 +201,18 @@ describe("ChunkPool puffs", () => {
       run(pool, 0.3);
       expect(heightOf(pool)).toBeGreaterThan(start);
     });
+
+    it("arcs back down to the floor when gravity is set", () => {
+      const pool = puffPool();
+      pool.emit([puff({ z: 0.1, vz: 3, life: 0.8, gravity: 16 })], 0);
+      pool.update(STEP);
+      const start = heightOf(pool);
+      run(pool, 0.15);
+      const peak = heightOf(pool);
+      run(pool, 0.45);
+      expect(peak).toBeGreaterThan(start);
+      expect(heightOf(pool)).toBeCloseTo(0, 3);
+    });
   });
 
   describe("when thrown sideways", () => {

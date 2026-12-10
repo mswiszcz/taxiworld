@@ -83,6 +83,7 @@ export const FIGURE_HEIGHT = PASSENGER_HEIGHT * FIGURE_SCALE;
 export const FIGURE_WIDTH = 0.6;
 export const NEAR_DISTANCE = 45;
 export const MEMBER_GAP = FIGURE_WIDTH * FIGURE_SCALE + 0.15;
+export const CHAT_GAP = 1.25;
 export const GROUP_HALF_WIDTH = MEMBER_GAP;
 export const BAND_WIDTH = 0.5;
 

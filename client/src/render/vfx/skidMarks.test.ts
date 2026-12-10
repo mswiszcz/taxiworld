@@ -116,6 +116,8 @@ describe("SkidMarks strength", () => {
     expect(hard.width).toBeGreaterThan(soft.width);
     expect(hard.coreAlpha).toBeGreaterThan(soft.coreAlpha);
     expect(hard.grey).toBeLessThan(soft.grey);
+    expect(hard.grey).toBeLessThan(0.01);
+    expect(soft.grey).toBeLessThan(0.03);
   });
 
   it("feathers the edges below the core", () => {

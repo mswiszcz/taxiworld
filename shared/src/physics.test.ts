@@ -975,10 +975,16 @@ describe("stepCar on terrain", () => {
       expect(speedOf(car)).toBe(0);
     });
 
-    it("when rolling back fast, does not hold mid-roll", () => {
+    it("when rolling back on uphill with no input, decelerates to a full stop", () => {
       const start = { ...createCarState([0, 0], 0, uphill), vx: -3 };
-      const { car } = drive(uphill, {}, 1, start);
-      expect(car.x).toBeLessThan(-1);
+      const { car } = drive(uphill, {}, 3, start);
+      expect(speedOf(car)).toBe(0);
+    });
+
+    it("when rolling downhill at speed with no input, decelerates to a full stop", () => {
+      const start = { ...createCarState([0, 0], 0, downhill), vx: 10 };
+      const { car } = drive(downhill, {}, 5, start);
+      expect(speedOf(car)).toBe(0);
     });
 
     it("when throttle is pressed, releases and pulls away uphill", () => {
@@ -996,11 +1002,21 @@ describe("stepCar on terrain", () => {
       expect(car.x).toBeLessThan(-0.5);
     });
 
-    it("when the grade is negligible, coasts instead of holding", () => {
+    it("on a gentle grade with no input, slows and holds at a full stop", () => {
       const gentle = emptyCity({ terrain: terrainOf((x) => 50 + 0.01 * x) });
-      const start = { ...createCarState([0, 0], 0, gentle), vx: -0.4 };
-      const { car } = drive(gentle, {}, 1, start);
-      expect(car.x).toBeLessThan(-0.2);
+      const creeping = { ...createCarState([0, 0], 0, gentle), vx: -0.4 };
+      drive(gentle, {}, 1, creeping);
+      expect(speedOf(creeping)).toBe(0);
+
+      const coasting = { ...createCarState([0, 0], 0, gentle), vx: 5 };
+      drive(gentle, {}, 3, coasting);
+      expect(speedOf(coasting)).toBe(0);
+    });
+
+    it("on flat ground with no input, coasts to a full stop", () => {
+      const start = { ...createCarState([0, 0], 0, flat), vx: 10 };
+      const { car } = drive(flat, {}, 5, start);
+      expect(speedOf(car)).toBe(0);
     });
   });
 

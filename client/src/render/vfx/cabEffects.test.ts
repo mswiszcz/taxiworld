@@ -105,6 +105,46 @@ describe("CabEffects smoke", () => {
       expect(smokeAfter(false, { ...dusty, dustRate: 0 }, 0.5)).toBe(0);
       expect(smokeAfter(true, dusty, 0.5)).toBeLessThan(smokeAfter(false, dusty, 0.5));
     });
+
+    it("throws ground dust outward opposite the turn and arcs it back down", () => {
+      const dustMesh = (effects: CabEffects): InstancedMesh => {
+        let mesh: InstancedMesh | undefined;
+        effects.root.traverse((child) => {
+          if (child instanceof InstancedMesh && child.material instanceof MeshLambertMaterial) {
+            mesh = child;
+          }
+        });
+        return mesh!;
+      };
+      const meanPos = (mesh: InstancedMesh): { y: number; z: number } => {
+        let sumY = 0;
+        let sumZ = 0;
+        for (let i = 0; i < mesh.count; i++) {
+          sumY += mesh.instanceMatrix.array[i * 16 + 13]!;
+          sumZ += mesh.instanceMatrix.array[i * 16 + 14]!;
+        }
+        return { y: sumY / mesh.count, z: sumZ / mesh.count };
+      };
+      const burstAfter = (lateralSpeed: number, holdSeconds: number) => {
+        const effects = effectsFor(false);
+        const camera = new PerspectiveCamera();
+        camera.position.set(0, 20, 20);
+        const dusty = { ...drifting, smokeRate: 0, sparkRate: 0, dustRate: 90, lateralSpeed };
+        for (let t = 0; t < 0.05; t += STEP) effects.update(pose, dusty, STEP, camera, 900);
+        const mesh = dustMesh(effects);
+        const start = meanPos(mesh);
+        for (let t = 0; t < holdSeconds; t += STEP) effects.update(pose, quiet, STEP, camera, 900);
+        return { start, end: meanPos(mesh) };
+      };
+
+      expect(burstAfter(-10, 0.15).end.z).toBeGreaterThan(0.4);
+      expect(burstAfter(10, 0.15).end.z).toBeLessThan(-0.4);
+
+      const peak = burstAfter(-10, 0.1);
+      const settled = burstAfter(-10, 0.28);
+      expect(peak.end.y).toBeGreaterThan(peak.start.y);
+      expect(settled.end.y).toBeLessThan(peak.end.y);
+    });
   });
 
   describe("with reduced motion", () => {
