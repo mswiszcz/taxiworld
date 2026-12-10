@@ -1173,5 +1173,88 @@ class PieceZones(unittest.TestCase):
         self.assertEqual(core.zone_colour(faces, ["top"] * 3 + [core.DETAIL], "top"), "#ff0000")
 
 
+class TestRigAndPartsSpec(unittest.TestCase):
+    def test_sanitize_weights_strips_forbidden_arm_bones_and_normalizes(self):
+        weights = [{"torso": 0.6, "upper_arm_l": 0.3, "spine": 0.1}, {"head": 0.2, "chest": 0.8}]
+        tags = ["coat", "head"]
+        rules = {"coat": {"forbid": ("upper_arm_l", "upper_arm_r")}, "head": {"force": {"head": 1.0}}}
+        clean = core.sanitize_weights_by_part(weights, tags, rules, max_bones=4)
+        self.assertNotIn("upper_arm_l", clean[0])
+        self.assertAlmostEqual(sum(clean[0].values()), 1.0, places=5)
+        self.assertAlmostEqual(clean[0]["torso"], 0.6 / 0.7, places=5)
+        self.assertEqual(clean[1], {"head": 1.0})
+
+    def test_audit_pose_stretch_reports_worst_edges_and_verts(self):
+        rest = [(0.0, 0.0, 0.0), (0.0, 1.0, 0.0), (1.0, 0.0, 0.0)]
+        posed = [(0.0, 0.0, 0.0), (0.0, 2.0, 0.0), (1.0, 0.0, 0.0)]
+        rep = core.audit_pose_stretch(
+            rest,
+            posed,
+            [(0, 1), (0, 2)],
+            [{"hips": 1.0}, {"arm": 1.0}, {"hips": 1.0}],
+            max_ratio=1.5,
+        )
+        self.assertEqual(rep["max_ratio"], 2.0)
+        self.assertEqual(rep["stretched_count"], 1)
+        self.assertEqual(rep["worst_verts"][0]["ratio"], 2.0)
+
+    def test_audit_clip_metrics_detects_slide_and_loop_drift(self):
+        good = core.audit_clip_metrics(
+            [0.90, 0.92, 0.90],
+            [(0.0, 0.0), (0.01, 0.0), (0.0, 0.0)],
+            [True, True, False],
+            0.0,
+            [(1.0, 0.0, 0.0, 0.0)],
+            [(1.0, 0.0, 0.0, 0.0)],
+        )
+        self.assertEqual(good["problems"], [])
+        bad = core.audit_clip_metrics(
+            [0.90, 0.92],
+            [(0.0, 0.0), (0.12, 0.0)],
+            [True, True],
+            -0.05,
+            [(1.0, 0.0, 0.0, 0.0)],
+            [(0.8, 0.2, 0.0, 0.0)],
+        )
+        self.assertEqual(len(bad["problems"]), 3)
+
+    def test_load_parts_spec_validates_dimensions_and_parents(self):
+        import json
+        import tempfile
+        from cabs.specs import load_parts_spec
+
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as tf:
+            json.dump(
+                [
+                    {
+                        "name": "receiver",
+                        "start_cm": 0,
+                        "end_cm": 40,
+                        "width_cm": 6,
+                        "height_cm": 12,
+                        "attach_to": None,
+                        "material": "trim",
+                    },
+                    {
+                        "name": "barrel",
+                        "start_cm": 40,
+                        "end_cm": 85,
+                        "width_cm": 3,
+                        "height_cm": 3,
+                        "attach_to": "receiver",
+                        "material": "chrome",
+                    },
+                ],
+                tf,
+            )
+            path = tf.name
+        try:
+            parts = load_parts_spec(path)
+            self.assertEqual(len(parts), 2)
+            self.assertEqual(parts[1].attach_to, "receiver")
+        finally:
+            os.remove(path)
+
+
 if __name__ == "__main__":
     unittest.main()

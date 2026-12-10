@@ -6,6 +6,7 @@ import { PNG } from "pngjs";
 import type { Mesh } from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { checkAtlasCells, type AtlasLayout } from "./atlasCells.ts";
+import { auditCarScene, checkCarAudits } from "./meshAudit.ts";
 import { TREE_MODELS, barkVertices, checkBark, checkTrunks } from "./treeTrunks.ts";
 import {
   checkModel,
@@ -86,8 +87,26 @@ function readBudgets(): Budgets {
 
 export async function checkFiles(paths: readonly string[], family?: string): Promise<string[]> {
   const budgets = readBudgets();
-  const models = await Promise.all(paths.map(loadModel));
-  return models.flatMap((model) => checkModel(model, budgets, family));
+  const models = await Promise.all(
+    paths.map(async (path) => {
+      const bytes = readFileSync(path);
+      const gltf = await new GLTFLoader().parseAsync(arrayBuffer(bytes), "");
+      return {
+        report: describeModel(basename(path), bytes.length, gltf.scene),
+        scene: gltf.scene,
+      };
+    }),
+  );
+  const problems = models.flatMap(({ report }) => checkModel(report, budgets, family));
+  for (const { report, scene } of models) {
+    const resolved =
+      family ??
+      Object.entries(budgets.families).find(([, cfg]) => cfg.assets?.includes(report.file))?.[0];
+    if (resolved === "cab" || resolved === "car") {
+      problems.push(...auditCarScene(report.file, scene));
+    }
+  }
+  return problems;
 }
 
 export async function checkTreeTrunks(repo = REPO): Promise<string[]> {
@@ -117,6 +136,7 @@ export async function checkArt(repo = REPO): Promise<string[]> {
     ...checkTextures(loadTextures(publicDir), budgets),
     ...(await checkAtlas(repo)),
     ...(await checkTreeTrunks(repo)),
+    ...(await checkCarAudits(repo)),
   ];
 }
 

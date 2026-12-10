@@ -19,7 +19,7 @@ In development, not released: there are no real players and no production data. 
 - World coordinates are metres in a local plane: `x` = east, `y` = north, origin at the city's `origin` lat/lon. Heading is radians, 0 = east, counter-clockwise. three.js mapping: `(x, z_height, -y)` → `Vector3(x, height, -y)`.
 - Server is authoritative. Client messages are validated with the zod schemas in `shared/src/protocol.ts`.
 - Persistent data → Postgres (`DATABASE_URL`). Realtime/ephemeral state (auth sessions) → Redis (`REDIS_URL`). Never hardcode connection settings; see `.env.example`.
-- 3D models: Tripo only generates (or regenerates) a model. Everything after that is done in Blender through the scripts in `tools/art/`: rescaling, orientation, placing a piece on the body, repairing or rebuilding bad geometry, cleanup. Before regenerating a model, check whether a Blender fix does the job. See `docs/art/Model Delivery.md`.
+- 3D models: Tripo only generates (or regenerates) organic silhouettes; hard-surface vehicles/props use `bpy`/`bmesh` (`tools/art/cabs/`, `tools/art/city_props.py`). Always follow `.claude/skills/3d-asset-pipeline/SKILL.md`: rebuild single targets, pass `npm run art:audit`, and inspect the `npm run art:inspect` diagnostic sheet locally before running remote GPU verification. See `docs/art/Model Delivery.md`.
 
 ## Commands
 
@@ -30,6 +30,11 @@ Run at the repo root:
 - `npm test` — vitest across all workspaces (`npx vitest run --project server` for one), then the intake unit tests (`python3 tools/art/intake_test.py`, plain Python, no Blender). Whole-city tests (`*.city.test.ts`) run in the `city` project; `--project client` skips them. Outside CI, vitest uses a quarter of the cores.
 - `npm run test:related -- <files>` — the local run for agents: only the test files that import the given source files. The full suite runs on the remote gate.
 - `npm run lint`, `npm run typecheck`.
+- `npm run art:vehicles -- [targets...]` — rebuild all cabs or specific targets (`hatch`, `cruiser`, `cabbie`, `traffic`, etc.; outside sandbox for Blender).
+- `npm run art:audit` — run `meshAudit.ts` geometry containment, surface attachment gap, trim spike, and UV1 checks.
+- `npm run art:inspect -- <glb>` — render a 2×3 Blender diagnostic contact sheet (3/4, rear exhaust check, ortho 10 cm grid, Material ID pass, cabin/joint closeup; outside sandbox).
+- `npm run art:rig-audit -- <glb>` — measure pose edge-stretch across diagnostic poses for rigged GLBs (outside sandbox).
+- `npm run art:check` — validate every GLB/KTX2 in `client/public/` against `tools/art/budgets.json` + `meshAudit.ts`.
 - `npm run remote:gate -- [ref]` — the default gate for agents: install, tests, typecheck and lint for a commit on the homelab box (sandbox off). Exit 75 means the box is unreachable: only then run the three commands locally. Uncommitted changes are not shipped.
 - `npm run remote:capture -- [ref]` and `tools/remote/stack.sh` — headless captures and browser e2e on the box's GPU. Agents do browser work there, not with a local dev server and browser: follow `docs/superpowers/ledger/briefs/remote-browser.md` and point worker briefs at it. Local only on exit 75. See `docs/architecture/Remote Offload.md`.
 - `npm run mapgen -- london` — regenerate a city from OSM.

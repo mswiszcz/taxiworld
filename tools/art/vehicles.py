@@ -576,16 +576,28 @@ def bus():
     return root
 
 
-def build():
-    export_cabbie()
-    for name in PLAYER_CABS:
-        reset_scene()
-        clear_materials()
-        root, m = build_cab(name)
-        bake_kit_ao(root)
-        unwrap_car(root, m)
-        export([root], f"{name}.glb", texcoords=True)
-    build_traffic()
+def _build_cab(name):
+    reset_scene()
+    clear_materials()
+    root, m = build_cab(name)
+    bake_kit_ao(root)
+    unwrap_car(root, m)
+    export([root], f"{name}.glb", texcoords=True)
+
+
+def build(targets=()):
+    valid = ("cabbie", *PLAYER_CABS, "traffic")
+    unknown = [t for t in targets if t not in valid]
+    if unknown:
+        sys.exit(f"vehicles: unknown target(s): {', '.join(unknown)} (expected one of: {', '.join(valid)})")
+    selected = targets if targets else valid
+    for target in selected:
+        if target == "cabbie":
+            export_cabbie()
+        elif target == "traffic":
+            build_traffic()
+        else:
+            _build_cab(target)
 
 
 def build_traffic():
@@ -599,4 +611,5 @@ def build_traffic():
 
 
 if __name__ == "__main__":
-    build()
+    args = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+    build(tuple(args[1:]))

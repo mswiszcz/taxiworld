@@ -11,7 +11,7 @@ date: 2026-12-07
 Pack and Tripo model delivery rules checked by `npm run art:check` and unit tests (`tools/art/intake_test.py`, `tools/art/intake.test.ts`).
 
 > [!info] Scope
-> Player persona kit models (`body_base_*`, `hair_*`, `beard_*`, `hat_*`, `glasses_*`, `top_*`, `bottom_*`, `shoes_*`) are exported from the purchased Poly Pro Universe pack via `tools/art/pack_persona.py` (`npm run art:persona`). [[#Crowd figures|Crowd figures]] (`ped_*`) come from the pack via `tools/art/pack_crowd.py`. Animals (`tools/art/intake.py`) stay on Tripo intake ([[#Animals]]). The player cab uses procedural geometry (`tools/art/cabbie.py`, [[Cab Customisation]]).
+> Player cabs are modularised in `tools/art/cabs/` (`specs.py`, `mesh_ops.py`, `modifiers.py`, `builder.py`; `pack_cabs.py` re-exports everything for compatibility) and rebuilt via `npm run art:vehicles -- [targets...]`. Player persona kit models (`body_base_*`, `hair_*`, `beard_*`, `hat_*`, `glasses_*`, `top_*`, `bottom_*`, `shoes_*`) are exported from the purchased Poly Pro Universe pack via `tools/art/pack_persona.py` (`npm run art:persona`). [[#Crowd figures|Crowd figures]] (`ped_*`) come from the pack via `tools/art/pack_crowd.py`. Animals (`tools/art/intake.py`) stay on Tripo intake ([[#Animals]]). See `.claude/skills/3d-asset-pipeline/SKILL.md`.
 
 ## Pack persona kit (`tools/art/pack_persona.py`)
 
@@ -103,8 +103,11 @@ Street props are modelled in detail, then reduced to low silhouettes that share 
 
 ## Verification
 
-- `npm run art:check` validates every GLB in `client/public/models/` against `tools/art/budgets.json` (`check.ts`).
-- `npm test` runs vitest suites (including `tools/art/intake.test.ts` validating all 202 pack persona GLBs) plus `python3 tools/art/intake_test.py` and `python3 tools/sfx/cut_sfx_test.py`.
+- `npm run art:audit` runs `tools/art/meshAudit.ts` across all car GLBs (envelope containment for interior/trim/glass vs paint, surface-to-surface attachment gaps for kit parts/doors/plates, trim collapse spikes, and `uv1` bounds).
+- `npm run art:inspect -- <model.glb>` renders a local 2×3 Blender diagnostic contact sheet (Front 3/4, Rear 3/4 with `exhaust_1`, Ortho Side with 10 cm/50 cm metric grid, Ortho Front/Rear, flat Material-ID pass, and cabin interior / bone joint closeup).
+- `npm run art:rig-audit -- <model.glb>` runs multi-pose vertex-stretch measurement across standard poses (`arms_up_90`, `arms_fwd_60`, `step_l`, `head_turn_60`); `intake_core.sanitize_weights_by_part` and `audit_clip_metrics` enforce rule-based part weighting and animation clip metrics in Python.
+- `npm run art:check` validates every GLB in `client/public/models/` against `tools/art/budgets.json` (`check.ts`) **and** runs `meshAudit.ts`.
+- `npm test` runs vitest suites (including `tools/art/meshAudit.test.ts`, `tools/art/intake.test.ts` validating all 202 pack persona GLBs) plus `python3 tools/art/intake_test.py` and `python3 tools/sfx/cut_sfx_test.py`.
 
 ## Related
 

@@ -14,6 +14,7 @@ Orthographic reference boards for every model in [[Vehicles and Characters]], [[
 ```sh
 tools/art/tripo/generate.sh tools/art/tripo/out              # every asset not generated yet
 tools/art/tripo/generate.sh tools/art/tripo/out fox bus      # only these
+TRIPO_SHOT=tpose tools/art/tripo/generate.sh tools/art/tripo/out <character> # paired front T-pose + top-down spread-finger views (#FFFFFF bg)
 TRIPO_JOBS=5 tools/art/tripo/generate.sh tools/art/tripo/out # parallel Codex runs (default 4)
 ```
 

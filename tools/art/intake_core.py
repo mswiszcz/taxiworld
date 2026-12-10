@@ -1183,3 +1183,106 @@ def neutral_texel(rgb, zone, medians, flatten):
     if stray in (None, zone):
         return neutral(rgb, medians[zone])
     return (ZONE_NEUTRAL,) * 3
+
+
+def sanitize_weights_by_part(weights_by_vert, part_tags, rules, max_bones=4):
+    """Apply rule-based bone masks per semantic part tag, cap at `max_bones`, and re-normalize to 1.0.
+
+    `rules`: mapping from part tag -> dict with optional:
+      - `forbid`: tuple/set of forbidden bone names (zeroed out before normalization)
+      - `force`: dict of exact `{bone: weight}` overriding all existing weights for that part
+    """
+    cleaned = []
+    for weights, tag in zip(weights_by_vert, part_tags):
+        rule = rules.get(tag, {})
+        if "force" in rule:
+            cur = {b: float(w) for b, w in rule["force"].items() if w > 0.0}
+        else:
+            forbid = set(rule.get("forbid", ()))
+            cur = {b: float(w) for b, w in weights.items() if b not in forbid and w > 0.0}
+        if not cur and weights:
+            top_bone, top_w = max(weights.items(), key=lambda kv: kv[1])
+            if top_w > 0.0:
+                cur = {top_bone: float(top_w)}
+        top = sorted(cur.items(), key=lambda kv: kv[1], reverse=True)[:max_bones]
+        total = sum(w for _, w in top)
+        cleaned.append({b: w / total for b, w in top} if total > 0.0 else {})
+    return cleaned
+
+
+def audit_pose_stretch(rest_verts, posed_verts, edges, weights_by_vert, max_ratio=1.65):
+    """Measure edge-length distortion and top-10 worst stretched vertices between rest pose and a test pose."""
+    worst_vert_stretch = {}
+    worst_edges = []
+    stretched_count = 0
+    best_max = 1.0
+
+    for a, b in edges:
+        rlen = length(sub(rest_verts[b], rest_verts[a]))
+        if rlen < 1e-5:
+            continue
+        plen = length(sub(posed_verts[b], posed_verts[a]))
+        ratio = plen / rlen
+        best_max = max(best_max, ratio)
+        if ratio > max_ratio:
+            stretched_count += 1
+        worst_edges.append((ratio, a, b, rlen, plen))
+        for vi in (a, b):
+            if ratio > worst_vert_stretch.get(vi, 1.0):
+                worst_vert_stretch[vi] = ratio
+
+    worst_edges.sort(reverse=True)
+    worst_verts = sorted(
+        (
+            {
+                "vert": vi,
+                "ratio": round(ratio, 3),
+                "bones": sorted(weights_by_vert[vi].items(), key=lambda kv: kv[1], reverse=True)[:3],
+            }
+            for vi, ratio in worst_vert_stretch.items()
+        ),
+        key=lambda item: item["ratio"],
+        reverse=True,
+    )[:10]
+
+    return {
+        "max_ratio": round(best_max, 4),
+        "stretched_count": stretched_count,
+        "worst_edges": [(round(r, 3), a, b) for r, a, b, _, _ in worst_edges[:10]],
+        "worst_verts": worst_verts,
+    }
+
+
+def audit_clip_metrics(pelvis_zs, foot_positions, planted_mask, min_vert_z, first_pose, last_pose, loop=True):
+    """Validate keyframe clip metrics: foot slide when planted, floor clearance, pelvis range, and loop closure."""
+    slide_max = 0.0
+    for f_i in range(1, len(planted_mask)):
+        if planted_mask[f_i] and planted_mask[f_i - 1]:
+            p0 = foot_positions[f_i - 1]
+            p1 = foot_positions[f_i]
+            slide = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+            slide_max = max(slide_max, slide)
+
+    pelvis_range_cm = (max(pelvis_zs) - min(pelvis_zs)) * 100.0 if pelvis_zs else 0.0
+    min_floor_cm = min_vert_z * 100.0
+    loop_error = 0.0
+    if loop and first_pose and last_pose:
+        for q0, q1 in zip(first_pose, last_pose):
+            diff = sum(abs(a - b) for a, b in zip(q0, q1))
+            loop_error = max(loop_error, diff)
+
+    problems = []
+    if slide_max * 100.0 > 4.0:
+        problems.append(f"foot slide {slide_max * 100.0:.2f}cm exceeds 4.0cm while planted")
+    if min_floor_cm < -1.5:
+        problems.append(f"lowest vertex sinks {min_floor_cm:.2f}cm below floor (limit -1.5cm)")
+    if loop and loop_error > 0.02:
+        problems.append(f"loop mismatch {loop_error:.4f} between first and last frame (limit 0.02)")
+
+    return {
+        "foot_slide_cm": round(slide_max * 100.0, 2),
+        "min_floor_cm": round(min_floor_cm, 2),
+        "pelvis_range_cm": round(pelvis_range_cm, 2),
+        "loop_error": round(loop_error, 4),
+        "problems": problems,
+    }
