@@ -936,14 +936,14 @@ html.colorblind .rating-slow .dropoff-rating-stamp {
   animation: quick-wheel-in 0.14s cubic-bezier(0.2, 1.6, 0.4, 1) both;
   background: radial-gradient(
     circle,
-    rgba(22, 15, 58, 0.42) 0 34px,
-    rgba(22, 15, 58, 0.78) 35px 140px,
-    transparent 141px
+    rgba(22, 15, 58, 0.42) 0 44px,
+    rgba(22, 15, 58, 0.78) 45px 180px,
+    transparent 181px
   );
   border-radius: 50%;
-  height: 280px;
+  height: 360px;
   position: relative;
-  width: 280px;
+  width: 360px;
 }
 
 .quick-chat-slot {
@@ -955,7 +955,7 @@ html.colorblind .rating-slow .dropoff-rating-stamp {
   color: #ffffff;
   cursor: pointer;
   display: flex;
-  height: 62px;
+  height: 78px;
   justify-content: center;
   left: 50%;
   padding: 0;
@@ -966,7 +966,7 @@ html.colorblind .rating-slow .dropoff-rating-stamp {
     transform 0.08s ease,
     border-color 0.08s ease,
     background 0.08s ease;
-  width: 62px;
+  width: 78px;
 }
 
 .quick-chat-slot.is-active,
@@ -989,8 +989,8 @@ html.colorblind .rating-slow .dropoff-rating-stamp {
 .quick-chat-glyph-svg {
   display: block;
   filter: drop-shadow(0 2px 0 rgba(10, 6, 30, 0.35));
-  height: 42px;
-  width: 42px;
+  height: 54px;
+  width: 54px;
 }
 
 .quick-chat-key {
@@ -998,8 +998,8 @@ html.colorblind .rating-slow .dropoff-rating-stamp {
   border-radius: 999px;
   bottom: -4px;
   color: var(--taxi);
-  font: 700 10px / 1 var(--ui);
-  padding: 2px 5px;
+  font: 700 11px / 1 var(--ui);
+  padding: 3px 6px;
   pointer-events: none;
   position: absolute;
   right: -2px;
@@ -1014,20 +1014,20 @@ html.colorblind .rating-slow .dropoff-rating-stamp {
   color: var(--taxi);
   cursor: pointer;
   display: flex;
-  height: 68px;
+  height: 88px;
   justify-content: center;
   left: 50%;
   padding: 0;
   position: absolute;
   top: 50%;
   transform: translate(-50%, -50%);
-  width: 68px;
+  width: 88px;
 }
 
 .quick-chat-hub-glyph {
   align-items: center;
   display: flex;
-  font: 400 22px / 1 var(--display);
+  font: 400 28px / 1 var(--display);
   justify-content: center;
   pointer-events: none;
 }
@@ -1035,8 +1035,8 @@ html.colorblind .rating-slow .dropoff-rating-stamp {
 .quick-chat-hub-svg {
   display: block;
   filter: drop-shadow(0 2px 0 rgba(10, 6, 30, 0.4));
-  height: 44px;
-  width: 44px;
+  height: 58px;
+  width: 58px;
 }
 
 @keyframes quick-wheel-in {

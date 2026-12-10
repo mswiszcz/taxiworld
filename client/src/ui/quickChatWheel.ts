@@ -8,7 +8,7 @@ import {
 import { el, setText } from "./dom.ts";
 import { quickChatIcon } from "./quickChatIcons.ts";
 
-const SLOT_RADIUS_PX = 104;
+const SLOT_RADIUS_PX = 134;
 
 export interface QuickChatWheelOptions {
   onPick: (emote: QuickChatId) => void;
