@@ -810,11 +810,15 @@ h3 {
 }
 
 .speech-bubble span {
-  animation: bubble-in 0.3s cubic-bezier(0.2, 1.8, 0.4, 1) both;
+  animation: bubble-in 0.42s cubic-bezier(0.22, 1.2, 0.36, 1) both;
   background: #ffffff;
-  border: 3px solid var(--outline);
-  border-radius: 18px;
-  box-shadow: 0 4px 0 rgba(10, 6, 30, 0.45);
+  border: 3.5px solid var(--outline);
+  border-bottom-width: 5.5px;
+  border-radius: 26px 32px 28px 24px / 22px 24px 26px 20px;
+  border-right-width: 5px;
+  box-shadow:
+    0 0 0 3px #ffffff,
+    6px 8px 0 2px rgba(27, 27, 31, 0.28);
   color: var(--outline);
   display: block;
   font: italic 400 20px / 1.1 var(--display);
@@ -823,48 +827,74 @@ h3 {
   position: relative;
   text-align: center;
   text-wrap: balance;
-  transform: translate(-30%, -100%);
+  transform: translate(-30%, -100%) rotate(-2deg);
+  transform-origin: 28% 100%;
   white-space: normal;
 }
 
-.speech-bubble span::after {
-  background: inherit;
-  border: solid var(--outline);
-  border-width: 0 3px 3px 0;
-  bottom: -9px;
+.speech-bubble span::before {
+  background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 24'><path d='M5 17C10 10 17 7 24 7' fill='none' stroke='%231b1b1f' stroke-width='3' stroke-linecap='round'/><path d='M11 6C15 3 20 2 25 3' fill='none' stroke='%231b1b1f' stroke-width='3.5' stroke-linecap='round'/></svg>")
+    center / 100% 100% no-repeat;
   content: "";
-  height: 14px;
-  left: 26%;
+  height: 24px;
+  pointer-events: none;
   position: absolute;
-  transform: skewX(-25deg) rotate(45deg);
-  width: 14px;
+  right: -12px;
+  top: -15px;
+  width: 28px;
+}
+
+.speech-bubble span::after {
+  background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 26'><path d='M10 3C10 12 6 19 2 24C12 22 21 15 26 3Z' fill='none' stroke='%23ffffff' stroke-width='6' stroke-linejoin='round'/><path d='M9 0L27 0L26 4C21 15 12 22 2 24C6 19 10 12 10 4Z' fill='%23ffffff'/><path d='M10 3C10 12 6 19 2 24C12 22 21 15 26 3' fill='none' stroke='%231b1b1f' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/></svg>")
+    center / 100% 100% no-repeat;
+  bottom: -22px;
+  content: "";
+  height: 24px;
+  left: 18%;
+  pointer-events: none;
+  position: absolute;
+  width: 34px;
 }
 
 .speech-bubble.tone-rider span {
   background: #fff3b0;
 }
 
+.speech-bubble.tone-rider span::after {
+  background-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 26'><path d='M10 3C10 12 6 19 2 24C12 22 21 15 26 3Z' fill='none' stroke='%23ffffff' stroke-width='6' stroke-linejoin='round'/><path d='M9 0L27 0L26 4C21 15 12 22 2 24C6 19 10 12 10 4Z' fill='%23fff3b0'/><path d='M10 3C10 12 6 19 2 24C12 22 21 15 26 3' fill='none' stroke='%231b1b1f' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+}
+
 .speech-bubble.tone-emote span {
   align-items: center;
-  background: #ffffff;
-  border-radius: 22px;
+  animation: bubble-emote-swing 0.48s cubic-bezier(0.22, 1.2, 0.36, 1) both;
+  background: transparent
+    url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 220 200'><defs><pattern id='dots' width='8' height='8' patternUnits='userSpaceOnUse'><circle cx='3.5' cy='3.5' r='2.1' fill='%231b1b1f'/></pattern></defs><path d='M110 24C162 24 198 50 198 86C198 122 162 146 112 147C102 164 95 177 84 186C88 172 86 158 78 147C42 141 20 116 20 86C20 50 58 24 110 24Z' transform='translate(6 7)' fill='%231b1b1f' opacity='0.22'/><path d='M110 24C162 24 198 50 198 86C198 122 162 146 112 147C102 164 95 177 84 186C88 172 86 158 78 147C42 141 20 116 20 86C20 50 58 24 110 24Z' transform='translate(9 10)' fill='%23ffffff' stroke='%23ffffff' stroke-width='8' stroke-linejoin='round'/><path d='M110 24C162 24 198 50 198 86C198 122 162 146 112 147C102 164 95 177 84 186C88 172 86 158 78 147C42 141 20 116 20 86C20 50 58 24 110 24Z' fill='%23ffffff' stroke='%23ffffff' stroke-width='14' stroke-linejoin='round'/><path d='M110 24C162 24 198 50 198 86C198 122 162 146 112 147C102 164 95 177 84 186C88 172 86 158 78 147C42 141 20 116 20 86C20 50 58 24 110 24Z' transform='translate(9 10)' fill='url(%23dots)'/><path d='M110 24C162 24 198 50 198 86C198 122 162 146 112 147C102 164 95 177 84 186C88 172 86 158 78 147C42 141 20 116 20 86C20 50 58 24 110 24Z' fill='%23ffffff' stroke='%231b1b1f' stroke-width='5.5' stroke-linejoin='round'/><path d='M166 40C188 54 197 72 197 88C197 114 176 135 144 143' fill='none' stroke='%231b1b1f' stroke-width='7' stroke-linecap='round'/><path d='M14 50C20 34 34 22 50 16' fill='none' stroke='%231b1b1f' stroke-width='3' stroke-linecap='round'/><path d='M23 26C30 20 37 16 44 13' fill='none' stroke='%231b1b1f' stroke-width='4.5' stroke-linecap='round'/><path d='M176 22C190 27 200 37 205 49' fill='none' stroke='%231b1b1f' stroke-width='3.5' stroke-linecap='round'/></svg>")
+    center / 100% 100% no-repeat;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  box-sizing: border-box;
   display: inline-flex;
+  height: 192px;
   justify-content: center;
-  min-width: 66px;
-  padding: 8px 12px;
-  transform: translate(-50%, -100%);
+  max-width: none;
+  min-width: 212px;
+  padding: 20px 26px 46px;
+  transform: translate(-38%, -100%) rotate(-3.5deg);
+  transform-origin: 38% 100%;
+  width: 212px;
 }
 
 .speech-bubble-glyph {
   display: block;
   filter: drop-shadow(0 2px 0 rgba(18, 11, 51, 0.14));
-  height: 50px;
-  width: 50px;
+  height: 100px;
+  width: 100px;
 }
 
+.speech-bubble.tone-emote span::before,
 .speech-bubble.tone-emote span::after {
-  left: 50%;
-  transform: translateX(-50%) skewX(-18deg) rotate(45deg);
+  display: none;
 }
 
 .quick-chat-wheel {
@@ -4362,13 +4392,15 @@ html.touch .speech-bubble span {
 }
 
 html.touch .speech-bubble.tone-emote span {
-  min-width: 52px;
-  padding: 6px 9px;
+  height: 138px;
+  min-width: 152px;
+  padding: 14px 18px 33px;
+  width: 152px;
 }
 
 html.touch .speech-bubble-glyph {
-  height: 36px;
-  width: 36px;
+  height: 72px;
+  width: 72px;
 }
 
 html.touch .burst-sub {
@@ -4831,9 +4863,41 @@ html.touch .menu-option span {
 }
 
 @keyframes bubble-in {
-  from {
+  0% {
     opacity: 0;
-    transform: translate(-30%, -60%) scale(0.3);
+    transform: translate(-30%, -82%) rotate(-18deg) scale(0.28);
+  }
+  48% {
+    opacity: 1;
+    transform: translate(-30%, -102%) rotate(6deg) scale(1.06);
+  }
+  74% {
+    transform: translate(-30%, -100%) rotate(-3.5deg) scale(0.99);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-30%, -100%) rotate(-2deg) scale(1);
+  }
+}
+
+@keyframes bubble-emote-swing {
+  0% {
+    opacity: 0;
+    transform: translate(-38%, -86%) rotate(-26deg) scale(0.22);
+  }
+  42% {
+    opacity: 1;
+    transform: translate(-38%, -103%) rotate(10deg) scale(1.1);
+  }
+  68% {
+    transform: translate(-38%, -99%) rotate(-7deg) scale(0.97);
+  }
+  85% {
+    transform: translate(-38%, -100%) rotate(-1.5deg) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-38%, -100%) rotate(-3.5deg) scale(1);
   }
 }
 
