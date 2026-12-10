@@ -14,12 +14,12 @@ if _ART_DIR not in sys.path:
 
 from common import box, cylinder, profile, quad  # noqa: E402
 
-from cabs.mesh_ops import _append_bm  # noqa: E402
+from cabs.mesh_ops import _append_bm, extrude_contour  # noqa: E402
 from cabs.specs import CabSpec  # noqa: E402
 
 
 def _boxify_cruiser(bm):
-    """Square up Strand Cruiser's hood, flat rear trunk deck, front/rear corners, and 3-box greenhouse."""
+    """Strip Charger spoiler and square Strand Cruiser's rear deck & 3-box greenhouse."""
 
     def smoothstep(e0, e1, t):
         u = min(max((t - e0) / (e1 - e0), 0.0), 1.0)
@@ -35,14 +35,6 @@ def _boxify_cruiser(bm):
         bmesh.ops.delete(bm, geom=wing_faces, context="FACES")
 
     for v in bm.verts:
-        front_t = smoothstep(0.85, 2.25, v.co.x)
-        upper_f = smoothstep(0.55, 0.96, v.co.z)
-        v.co.z += 0.095 * front_t * upper_f
-        front_corner = (
-            smoothstep(1.55, 2.35, v.co.x) * smoothstep(0.35, 0.88, abs(v.co.y)) * smoothstep(0.32, 0.98, v.co.z)
-        )
-        v.co.x += 0.09 * front_corner
-
         # Level rear trunk & quarter deck smoothly to match classic boxy 3-box sedan height
         rear_t = smoothstep(-1.72, -2.28, v.co.x) * smoothstep(0.88, 1.08, v.co.z)
         if rear_t > 0.0 and v.co.z > 1.04:
@@ -57,12 +49,11 @@ def _boxify_cruiser(bm):
         v.co.x -= 0.12 * roof_rear
         v.co.z += 0.03 * roof_rear
 
-        if abs(v.co.y) > 0.35:
+        if abs(v.co.y) > 0.35 and v.co.x < 1.05:
             sign_y = 1.0 if v.co.y > 0 else -1.0
             shoulder_t = smoothstep(1.00, 1.58, v.co.z) * smoothstep(0.35, 0.72, abs(v.co.y))
-            corner_t = smoothstep(1.45, 2.35, abs(v.co.x)) * smoothstep(0.40, 0.80, v.co.z)
-            front_shoulder = smoothstep(1.10, 2.30, v.co.x) * smoothstep(0.68, 1.02, v.co.z)
-            v.co.y += sign_y * (0.065 * shoulder_t + 0.045 * corner_t + 0.045 * front_shoulder)
+            corner_t = smoothstep(1.45, 2.35, -v.co.x) * smoothstep(0.40, 0.80, v.co.z)
+            v.co.y += sign_y * (0.065 * shoulder_t + 0.045 * corner_t)
 
 
 def _boxify_ecar(bm):
@@ -566,23 +557,84 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
                     if f.material_index == sidx and f.calc_center_median().x < x_min + 0.65:
                         f.material_index = paint_idx
 
-        bvh = BVHTree.FromBMesh(bm)
-        f_hits = [
-            bvh.ray_cast((x_max + 0.5, fy, fz), (-1.0, 0.0, 0.0), 3.0)[0]
-            for fy in (-0.72, -0.45, 0.0, 0.45, 0.72)
-            for fz in (0.65, 0.76)
-        ]
-        f_xs = [h.x for h in f_hits if h is not None]
-        nose_x = max(f_xs) + 0.015 if f_xs else (x_max - 0.05)
+        # Measure front-door/A-pillar fender width, delete warped Charger front clip, and replace with crisp boxy nose
+        cowl_ys = [abs(v.co.y) for v in bm.verts if 0.88 <= v.co.x <= 1.06 and 0.50 <= v.co.z <= 1.02]
+        fw = min(1.00, max(cowl_ys)) if cowl_ys else min(fender_hw, 0.985)
+        nose_x, cowl_x = 2.36, 0.91
+        arch_x, arch_r, arch_z = 1.542, 0.455, 0.397
 
-        # Seamless front fascia & pitched upper hood-cap bridge (zero V-dent or overhanging shelf)
-        _append_bm(bm, box((0.32, fender_hw * 1.84, 0.47), (nose_x - 0.15, 0.0, 0.735), bevel=0.020), "paint", slot_names)
-        _append_bm(
-            bm,
-            box((0.58, fender_hw * 1.76, 0.06), (nose_x - 0.30, 0.0, 0.965), rot=("Y", -0.06)),
-            "paint",
-            slot_names,
-        )
+        glass_idx = slot_names.index("glass") if "glass" in slot_names else -1
+        old_front = [
+            f
+            for f in bm.faces
+            if f.material_index != glass_idx and f.calc_center_median().x > 1.06 and f.calc_center_median().z < 1.135
+        ]
+        if old_front:
+            bmesh.ops.delete(bm, geom=old_front, context="FACES")
+            loose_v = [v for v in bm.verts if not v.link_faces]
+            if loose_v:
+                bmesh.ops.delete(bm, geom=loose_v, context="VERTS")
+
+        bvh = BVHTree.FromBMesh(bm)
+
+        # Twin flat boxy front fenders + 9-pt semicircular front wheel-arch cutouts & dark arch flares
+        arc_pts = []
+        flare_out, flare_in = [], []
+        for k in range(9):
+            ang = math.pi * (1.0 - k / 8.0)
+            ca, sa = math.cos(ang), math.sin(ang)
+            arc_pts.append((arch_x + ca * arch_r, max(0.35, arch_z + sa * arch_r)))
+            flare_out.append((arch_x + ca * (arch_r + 0.042), max(0.34, arch_z + sa * (arch_r + 0.042))))
+        for k in range(8, -1, -1):
+            ang = math.pi * (1.0 - k / 8.0)
+            ca, sa = math.cos(ang), math.sin(ang)
+            flare_in.append((arch_x + ca * (arch_r - 0.008), max(0.34, arch_z + sa * (arch_r - 0.008))))
+
+        fender_pts = [
+            (cowl_x, 0.34),
+            *arc_pts,
+            (nose_x, 0.42),
+            (nose_x, 0.955),
+            (cowl_x, 1.055),
+        ]
+        for side in (1, -1):
+            _append_bm(bm, extrude_contour(fender_pts, 0.10, center=(0.0, side * (fw - 0.05), 0.0), axis="Y"), "paint", slot_names)
+            _append_bm(bm, extrude_contour(flare_out + flare_in, 0.042, center=(0.0, side * (fw - 0.006), 0.0), axis="Y"), "trim", slot_names)
+
+        # Dark wheel-well inner tubs / firewall + lower front valance
+        _append_bm(bm, box((1.22, (fw - 0.16) * 2.0, 0.56), (1.56, 0.0, 0.64)), "trim", slot_names)
+        _append_bm(bm, box((nose_x - 1.98, (fw - 0.01) * 2.0, 0.525), ((nose_x + 1.98) / 2.0, 0.0, 0.6925)), "paint", slot_names)
+
+        # Clean 3-station 6-pt lofted boxy hood (dead-flat plane from cowl 1.085 to nose 0.985, zero dents!)
+        hood_bm = bmesh.new()
+        hood_stations = [
+            (cowl_x, fw, fw - 0.09, 0.86, 1.055, 1.085),
+            (2.02, fw, fw - 0.09, 0.86, 0.985, 1.015),
+            (nose_x, fw, fw - 0.09, 0.86, 0.955, 0.985),
+        ]
+        rings = [
+            [
+                hood_bm.verts.new((sx, -y_out, z_bot)),
+                hood_bm.verts.new((sx, y_out, z_bot)),
+                hood_bm.verts.new((sx, y_out, z_side)),
+                hood_bm.verts.new((sx, y_top, z_top)),
+                hood_bm.verts.new((sx, -y_top, z_top)),
+                hood_bm.verts.new((sx, -y_out, z_side)),
+            ]
+            for sx, y_out, y_top, z_bot, z_side, z_top in hood_stations
+        ]
+        for i in range(len(rings) - 1):
+            r0, r1 = rings[i], rings[i + 1]
+            for j in range(6):
+                jn = (j + 1) % 6
+                hood_bm.faces.new([r0[j], r0[jn], r1[jn], r1[j]])
+        hood_bm.faces.new(rings[-1])
+        hood_bm.faces.new(list(reversed(rings[0])))
+        bmesh.ops.recalc_face_normals(hood_bm, faces=hood_bm.faces)
+        _append_bm(bm, hood_bm, "paint", slot_names)
+        _append_bm(bm, box((1.38, 0.82, 0.022), (1.64, 0.0, 1.036), rot=("Y", 0.068)), "paint", slot_names)
+
+        # Classic chrome-framed slatted center grille mounted flush on flat nose plane (x = nose_x)
         _append_bm(bm, box((0.03, 0.76, 0.27), (nose_x + 0.005, 0.0, 0.74)), "tyre", slot_names)
         for gz in (0.59, 0.89):
             _append_bm(bm, box((0.05, 0.86, 0.042), (nose_x + 0.018, 0.0, gz)), "chrome", slot_names)
@@ -594,19 +646,20 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
 
         # Layered chrome-framed retro headlight buckets & wrap-around amber turn corners
         for side in (1, -1):
-            _append_bm(bm, box((0.06, 0.46, 0.25), (nose_x - 0.005, side * 0.64, 0.74)), "trim", slot_names)
+            _append_bm(bm, box((0.06, 0.50, 0.25), (nose_x - 0.005, side * 0.69, 0.74)), "trim", slot_names)
             for hz in (0.615, 0.865):
-                _append_bm(bm, box((0.048, 0.48, 0.022), (nose_x + 0.016, side * 0.64, hz)), "chrome", slot_names)
-            _append_bm(bm, box((0.048, 0.022, 0.27), (nose_x + 0.016, side * 0.425, 0.74)), "chrome", slot_names)
-            _append_bm(bm, box((0.045, 0.020, 0.23), (nose_x + 0.018, side * 0.72, 0.74)), "chrome", slot_names)
-            _append_bm(bm, box((0.042, 0.265, 0.20), (nose_x + 0.014, side * 0.575, 0.74)), "light_head", slot_names)
-            _append_bm(bm, box((0.13, 0.125, 0.20), (nose_x - 0.02, side * 0.79, 0.74)), "light_indicator", slot_names)
+                _append_bm(bm, box((0.048, 0.52, 0.022), (nose_x + 0.016, side * 0.69, hz)), "chrome", slot_names)
+            _append_bm(bm, box((0.048, 0.022, 0.27), (nose_x + 0.016, side * 0.44, 0.74)), "chrome", slot_names)
+            _append_bm(bm, box((0.045, 0.020, 0.23), (nose_x + 0.018, side * 0.78, 0.74)), "chrome", slot_names)
+            _append_bm(bm, box((0.042, 0.30, 0.20), (nose_x + 0.014, side * 0.61, 0.74)), "light_head", slot_names)
+            _append_bm(bm, box((0.15, 0.14, 0.20), (nose_x - 0.03, side * (fw - 0.06), 0.74)), "light_indicator", slot_names)
             for cz in (0.635, 0.845):
-                _append_bm(bm, box((0.14, 0.135, 0.024), (nose_x - 0.02, side * 0.79, cz)), "trim", slot_names)
+                _append_bm(bm, box((0.16, 0.15, 0.024), (nose_x - 0.03, side * (fw - 0.06), cz)), "trim", slot_names)
 
+        # Chunky chrome front bumper + dark front plate backing pad + wrap-around returns + bumperettes
         _append_bm(
             bm,
-            box((0.24, fender_hw * 1.98, 0.15), (nose_x - 0.02, 0.0, 0.41), bevel=0.025),
+            box((0.24, fw * 2.04, 0.15), (nose_x - 0.02, 0.0, 0.41), bevel=0.025),
             "chrome",
             slot_names,
         )
@@ -614,7 +667,7 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
         for side in (1, -1):
             _append_bm(
                 bm,
-                box((0.30, 0.06, 0.14), (nose_x - 0.15, side * (fender_hw * 0.96), 0.41)),
+                box((0.36, 0.06, 0.14), (nose_x - 0.18, side * (fw + 0.005), 0.41)),
                 "chrome",
                 slot_names,
             )
