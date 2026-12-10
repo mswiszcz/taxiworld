@@ -20,7 +20,8 @@ Before writing or editing a single vertex, open the GDD reference art with `read
 
 - Vehicles & driver: `docs/gdd/reference/boards/vehicle-taxi-driver.png`,
   `docs/gdd/reference/london-pickup.png`, `docs/gdd/reference/sf-big-air.png`
-- Characters: `docs/gdd/reference/boards/character-driver.png`
+- Characters: `docs/gdd/reference/boards/character-driver.png`,
+  `docs/gdd/reference/sf-dropoff.png`
 - Street props & buildings: `docs/gdd/reference/boards/env-ny-downtown-kit.png`,
   `docs/gdd/reference/boards/env-sf-hill-kit.png`
 - Palette, shading, budgets: `docs/art/Art Direction.md`, `docs/art/Model Delivery.md`,
@@ -31,6 +32,13 @@ Before writing or editing a single vertex, open the GDD reference art with `read
 - Author **original, chunky, bevelled low-poly arcade geometry** matching the GDD boards (clean
   planar facets, crisp chamfers, recessed light/grille housings, `1:1` uniform realistic
   proportions, zero real-world logos or brand silhouettes).
+- **Characters & Crowds (`tools/art/toy_crowd.py`):** Follow the locked **Target A ("Crafted Toy
+  Arcade")** standard for crowds/passengers (`london-pickup.png` / `sf-dropoff.png`) — faceted
+  V-jaw heads (`height:width ≈ 1.3`), sculpted 3D polygon expression overlays (`ped_face_*.glb`),
+  **no** 2D face decals, **no** white square pixel-dot eye glints, swept bangs peeking under
+  hats/caps, and structural variety via chunky 3D beards (`ped_head_beard`) and glasses/shades.
+  Reserve **Target B (`character-driver.png`)** richer sculpted detail strictly for close-up hero
+  driver UI/garage contexts.
 - Ground-floor shopfronts and awnings (`tools/art/street_trims.py` + `streetTrims.ts`) are authored
   as chunky 3D instanced GLB trims placed via `SliceEnvelope` / `keepOuts` mutual exclusion with
   `trim_portico` — never painted as flat 2D procedural wall decals or placed by re-guessing wall

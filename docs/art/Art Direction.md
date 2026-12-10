@@ -43,7 +43,12 @@ Per-asset fidelity: the model boards in `docs/gdd/reference/boards/` (taxi and d
 
 ## Characters
 
-Blocky toy figures (Minecraft-meets-Roblox proportions: big head, simple box limbs), sunglasses and caps common, bright clothes. Drivers lean an arm out of the window and fist-pump on tips. Pedestrians cheer near the cab after a tip or dropoff and leap clear of cars; only customers hail the cab, and the customer runs and leaps into the cab on pickup.
+- **Locked style — "Crafted Toy Arcade" (Target A):** Aim for Poki / web-arcade 1-second thumbnail and 120 km/h chase-cam readability (Subway Surfers / Crazy Taxi / LEGO Movie energy matching `docs/gdd/reference/london-pickup.png` and `docs/gdd/reference/sf-dropoff.png`). Explicitly **avoid** cheap voxel / Roblox / Minecraft box-and-pixel clones.
+- **Head & body proportions:** Faceted, slightly taller heads (`height:width ≈ 1.3`) with a crisp tapered V-jaw/chin, flat-shaded cheek planes, flush ears, and an angled sculpted nose wedge — never stubby cylinders or raw cubes.
+- **3D sculpted polygon faces (no 2D face decals, no voxel pixel-dot eyes):** Expressions are chunky 3D geometry built from angled faceted wedges and trapezoids (`ped_face_*.glb`, 6 moods: `grin`, `smirk`, `excited`, `impatient`, `surprised`, `laugh`) — bold wide joyful white-teeth grins, clean angled brows, smooth chevron laughs, tapered hexagonal "O" surprise, and cheek-lifted smirk. Never put tiny white square pixel-glint dots in eye corners, and never use 2D normal-mapped face stickers.
+- **Hair framing & structural crowd variety:** Dynamic angled swept hair fringes/bangs (including bangs peeking beneath caps and beanies), chunky 3D beards (`ped_head_beard`), and bold sunglasses / thick-framed glasses (`ped_head_spiky`, `ped_head_parted`) so street crowds vary structurally rather than looking like bare clone heads with swapped mouths.
+- **Two-tier rule (Target A vs. Target B):** Street crowds and gameplay passengers strictly follow **Target A** (`london-pickup.png` / `sf-dropoff.png`) for Chromebook/Poki performance and distance clarity. Reserve **Target B** (`docs/gdd/reference/boards/character-driver.png`) richer sculpted detail (layered hair spikes, nuanced eye/brow planes) strictly for close-up hero driver UI/garage contexts.
+- **Behaviour:** Drivers lean an arm out of the window and fist-pump on tips. Pedestrians cheer near the cab after a tip or dropoff and leap clear of cars; only customers hail the cab, and the customer runs and leaps into the cab on pickup.
 
 ## Assets pipeline
 
