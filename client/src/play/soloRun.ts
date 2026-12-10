@@ -91,6 +91,7 @@ import {
   type ScaleMode,
 } from "../render/juggernautMorph.ts";
 import { ChaosOrbBeacon, DestinationBeacon, GuideArrow, PickupRing } from "../render/markers.ts";
+import { cabSize } from "../render/models/car.ts";
 import { PASSENGER_HEX } from "../render/models/people.ts";
 import { personaBadge } from "../render/persona/badge.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
@@ -111,7 +112,7 @@ import { Boarding } from "./boarding.ts";
 import { CabFeel } from "./cabFeel.ts";
 import { Chatter, hailTarget } from "./chatter.ts";
 import { GameAudio } from "./gameAudio.ts";
-import { PlayerEmotes } from "./playerEmotes.ts";
+import { PlayerEmotes, type EmoteTarget } from "./playerEmotes.ts";
 import { MAX_STEPS_PER_FRAME } from "./lessonSession.ts";
 import { LevelScene, loadLevel, nextPaint, type LoadedLevel } from "./levelScene.ts";
 import { OwnCab } from "./ownCab.ts";
@@ -196,6 +197,7 @@ export class SoloRun {
   private readonly cue = el("div", { class: "solo-cue ink", hidden: true, "aria-live": "polite" });
   private readonly botLooks = new Map<number, CabLook>();
   private readonly remotePoses: CabPose[] = [];
+  private readonly emoteTargets: EmoteTarget[] = [];
   private readonly trafficPoses = new Map<number, TrafficPose>();
   private readonly knockedTraffic = new Set<number>();
   private readonly bumps = new BumpWatch();
@@ -987,6 +989,9 @@ export class SoloRun {
         }
         return;
       }
+      case "emote":
+        this.emotes.show(event.net, event.emote, this.time);
+        return;
       case "shiftOver":
         this.handleShiftOver(event.result);
         return;
@@ -1416,17 +1421,32 @@ export class SoloRun {
         (x, y) => this.drawnHeight(x, y),
       ),
     );
+    const ownLabels = cabLabels(cab.rig);
+    const emoteTargets = this.emoteTargets;
+    emoteTargets.length = 0;
+    emoteTargets.push({
+      net: SELF,
+      x: pose.x,
+      y: pose.y,
+      z: pose.z + ownLabels.bubbleHeight + morphPose.tagLift,
+      side: "left",
+      sideOffset: ownLabels.bubbleSide * 1.35,
+    });
+    for (const remote of this.remotePoses) {
+      const labels = cabLabels(cabSize(remote.car));
+      emoteTargets.push({
+        net: remote.net,
+        x: remote.x,
+        y: remote.y,
+        z: remote.z + labels.bubbleHeight,
+        side: "right",
+        sideOffset: labels.bubbleSide * 1.25,
+      });
+    }
     this.emotes.update(
       this.time,
       { camera: stage.camera, width: stage.width, height: stage.height },
-      [
-        {
-          net: SELF,
-          x: pose.x,
-          y: pose.y,
-          z: pose.z + cabLabels(cab.rig).tag + morphPose.tagLift,
-        },
-      ],
+      emoteTargets,
     );
 
     toScene(pose.x, pose.y, pose.z + BURST_HEIGHT, this.projected);

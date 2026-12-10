@@ -9,6 +9,7 @@ import {
   speedOf,
   wrapAngle,
   type DriveInput,
+  type QuickChatId,
   type RoadGraph,
   type Vec2,
 } from "@taxiworld/shared";
@@ -43,6 +44,8 @@ const STUCK_SPEED = 1.5;
 const TURBO_DISTANCE = 120;
 const GOAL_REFRESH_SECONDS = 1;
 const UNREACHABLE_SECONDS = 30;
+const BOT_EMOTE_RADIUS = 65;
+const AMBIENT_BOT_EMOTES: readonly QuickChatId[] = ["wave", "tea", "gg", "laugh"];
 const STOP_AT = { customer: PICKUP_RADIUS / 2, dropoff: 6 } as const;
 
 export interface BotWorld {
@@ -67,6 +70,7 @@ type Goal =
 export interface BotDecision {
   input: DriveInput;
   useItem: boolean;
+  emote?: QuickChatId;
 }
 
 function isFullPoachable(cab: Cab, world: BotWorld): boolean {
@@ -93,6 +97,8 @@ export class BotPilot {
   private escapeUntil = -Infinity;
   private escape = { throttle: -1, steer: 1 };
   private itemSince = -Infinity;
+  private nextAmbientEmoteAt = -1;
+  private emoteStep = 0;
 
   constructor(private readonly random: () => number) {}
 
@@ -103,7 +109,39 @@ export class BotPilot {
     }
     if (this.needsPlan()) this.plan(cab, world);
     const input = this.steer(cab, world, dt);
-    return { input, useItem: this.wantsItem(cab, world) };
+    return {
+      input,
+      useItem: this.wantsItem(cab, world),
+      emote: this.pickAmbientEmote(cab, world),
+    };
+  }
+
+  private pickAmbientEmote(cab: Cab, world: BotWorld): QuickChatId | undefined {
+    if (!cab.onShift || cab.parked) return undefined;
+    const hash = (): number => {
+      this.emoteStep += 1;
+      return Math.imul(cab.net ^ (this.emoteStep * 374761393), 2654435761) >>> 0;
+    };
+    if (this.nextAmbientEmoteAt < 0) {
+      this.nextAmbientEmoteAt = world.now + 2 + (hash() % 500) / 100;
+      return undefined;
+    }
+    if (world.now < this.nextAmbientEmoteAt) return undefined;
+    this.nextAmbientEmoteAt = world.now + 9 + (hash() % 900) / 100;
+
+    let witness = false;
+    for (const other of world.cabs()) {
+      if (other.net === cab.net || other.parked || !other.onShift) continue;
+      if (Math.hypot(other.car.x - cab.car.x, other.car.y - cab.car.y) <= BOT_EMOTE_RADIUS) {
+        witness = true;
+        if (!other.profile.bot) break;
+      }
+    }
+    if (!witness) return undefined;
+
+    if (world.crownNet === cab.net) return "crown";
+    if (speedOf(cab.car) > 18) return "fire";
+    return AMBIENT_BOT_EMOTES[hash() % AMBIENT_BOT_EMOTES.length]!;
   }
 
   private goalValid(cab: Cab, world: BotWorld): boolean {

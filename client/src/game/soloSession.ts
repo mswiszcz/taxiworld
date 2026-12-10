@@ -63,6 +63,7 @@ import {
   type LicenceGrade,
   type ParcelView,
   type PassengerKind,
+  type QuickChatId,
   type RoadGraph,
   type SelfState,
   type Vec2,
@@ -102,6 +103,9 @@ const SOLO_PASSENGER_POOL: readonly PassengerKind[] = ["regular", "impatient", "
 const BOT_WAYPOINT_REACH = 12;
 const BOT_STUCK_SECONDS = 2.5;
 const BOT_STUCK_MIN_STEP = 1.5;
+const SOLO_BOT_EMOTE_COOLDOWN = 5.5;
+const SOLO_BOT_EMOTE_RADIUS = 55;
+const SOLO_BOT_EMOTES: readonly QuickChatId[] = ["wave", "gg", "laugh", "tea"];
 
 export interface SoloResult {
   mode: SoloMode;
@@ -146,6 +150,7 @@ export type SoloEvent =
     }
   | { kind: "chaosOrbStarted"; orb: ChaosOrbKind; claimerNet: number; duration: number }
   | { kind: "quakeTremor" }
+  | { kind: "emote"; net: number; emote: QuickChatId }
   | { kind: "shiftOver"; result: SoloResult };
 
 export interface SoloBotState {
@@ -161,6 +166,8 @@ export interface SoloBotState {
   targetSpeed: number;
   stuckAt: Vec2;
   stuckTimer: number;
+  nextEmoteAt: number;
+  lastEmoteAt: number;
 }
 
 export interface SoloFare {
@@ -659,7 +666,7 @@ export class SoloSession {
       events.push({ kind: "splash" });
     }
 
-    this.stepBots(dt);
+    this.stepBots(dt, events);
     this.stepTraffic(dt);
     this.resolveCollisions(effectiveSpec, dt, events);
     this.collectParcels(events, dt);
@@ -1021,6 +1028,8 @@ export class SoloSession {
       );
       if (!botClaim) continue;
       bot.state.nitro = 1;
+      bot.lastEmoteAt = this.time;
+      events.push({ kind: "emote", net: bot.net, emote: "crown" });
       events.push({
         kind: "chaosOrbClaimed",
         net: bot.net,
@@ -1201,6 +1210,8 @@ export class SoloSession {
         targetSpeed: 14 + (i % 4) * 2,
         stuckAt: [point[0], point[1]],
         stuckTimer: 0,
+        nextEmoteAt: 3 + this.random() * 7,
+        lastEmoteAt: -Infinity,
       };
       this.bots.push(bot);
     }
@@ -1220,7 +1231,7 @@ export class SoloSession {
     return [from];
   }
 
-  private stepBots(dt: number): void {
+  private stepBots(dt: number, events: SoloEvent[]): void {
     const escorting = hasEffect(this.effects, "escort");
     const fx = Math.cos(this.car.heading);
     const fy = Math.sin(this.car.heading);
@@ -1288,6 +1299,26 @@ export class SoloSession {
           const nudge = ITEMS.escort.sideSpeed * dt * sign;
           bot.state.vx += -fy * nudge;
           bot.state.vy += fx * nudge;
+          if (this.time - bot.lastEmoteAt >= SOLO_BOT_EMOTE_COOLDOWN) {
+            bot.lastEmoteAt = this.time;
+            events.push({ kind: "emote", net: bot.net, emote: "angry" });
+          }
+        }
+      }
+      if (this.time >= bot.nextEmoteAt) {
+        bot.nextEmoteAt = this.time + 9 + this.random() * 10;
+        if (
+          this.time - bot.lastEmoteAt >= SOLO_BOT_EMOTE_COOLDOWN &&
+          Math.hypot(bot.state.x - this.car.x, bot.state.y - this.car.y) <= SOLO_BOT_EMOTE_RADIUS
+        ) {
+          bot.lastEmoteAt = this.time;
+          events.push({
+            kind: "emote",
+            net: bot.net,
+            emote: bot.targetingOrb
+              ? "fire"
+              : SOLO_BOT_EMOTES[Math.floor(this.random() * SOLO_BOT_EMOTES.length)]!,
+          });
         }
       }
       const moved = Math.hypot(bot.state.x - bot.stuckAt[0], bot.state.y - bot.stuckAt[1]);

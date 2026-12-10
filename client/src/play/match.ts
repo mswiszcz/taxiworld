@@ -2517,20 +2517,26 @@ export class Match {
     emoteTargets.length = 0;
     if (this.predictor && this.ownCab) {
       const ownTagLift = worldView.juggernautTagLift(this.selfNet);
+      const ownLabels = cabLabels(this.ownCab.rig);
       emoteTargets.push({
         net: this.selfNet,
         x: pose.x,
         y: pose.y,
-        z: pose.z + cabLabels(this.ownCab.rig).tag + ownTagLift,
+        z: pose.z + ownLabels.bubbleHeight + ownTagLift,
+        side: "left",
+        sideOffset: ownLabels.bubbleSide * 1.35,
       });
     }
     for (const cab of remotes.values()) {
       const tagLift = worldView.juggernautTagLift(cab.net);
+      const labels = cabLabels(cabSize(cab.car));
       emoteTargets.push({
         net: cab.net,
         x: cab.x,
         y: cab.y,
-        z: cab.z + cabLabels(cabSize(cab.car)).tag + tagLift + 0.9,
+        z: cab.z + labels.bubbleHeight + tagLift,
+        side: "right",
+        sideOffset: labels.bubbleSide * 1.25,
       });
     }
     this.emotes.update(

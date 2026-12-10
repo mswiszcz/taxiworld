@@ -18,6 +18,8 @@ export interface EmoteTarget {
   x: number;
   y: number;
   z: number;
+  side?: "left" | "right";
+  sideOffset?: number;
 }
 
 export class PlayerEmotes {
@@ -56,11 +58,23 @@ export class PlayerEmotes {
       return;
     }
 
+    const e = view.camera.matrixWorld.elements;
+    const rightX = e[0] ?? 1;
+    const rightY = e[1] ?? 0;
+    const rightZ = e[2] ?? 0;
+
     const out: BubbleState[] = [];
     for (const target of targets) {
       const entry = this.active.get(target.net);
       if (!entry) continue;
+      const side = target.side ?? "right";
       toScene(target.x, target.y, target.z, this.projected);
+      if (target.sideOffset) {
+        const shift = (side === "left" ? -1 : 1) * target.sideOffset;
+        this.projected.x += rightX * shift;
+        this.projected.y += rightY * shift;
+        this.projected.z += rightZ * shift;
+      }
       const distance = this.projected.distanceTo(view.camera.position);
       if (distance > EMOTE_MAX_DISTANCE) continue;
       this.projected.project(view.camera);
@@ -75,6 +89,7 @@ export class PlayerEmotes {
         key: `emote:${target.net}:${entry.seq}`,
         text: "",
         emote: entry.emote,
+        side,
         tone: "emote",
         x: ((this.projected.x + 1) / 2) * view.width,
         y: ((1 - this.projected.y) / 2) * view.height,

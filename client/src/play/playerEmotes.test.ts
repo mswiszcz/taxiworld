@@ -91,6 +91,31 @@ describe("PlayerEmotes", () => {
     ]);
   });
 
+  it("offsets emote bubbles beside the cab on left or right side of camera view", () => {
+    const emotes = new PlayerEmotes();
+    const view = viewAt();
+
+    emotes.show(1, "wave", 1);
+    emotes.show(2, "laugh", 1);
+    emotes.update(1.5, view, [
+      { net: 1, x: 0, y: 0, z: 2, side: "left", sideOffset: 2 },
+      { net: 2, x: 0, y: 0, z: 2, side: "right", sideOffset: 2 },
+    ]);
+
+    const root = emotes.root as unknown as FakeElement;
+    expect(root.children).toHaveLength(2);
+    const [leftNode, rightNode] = root.children;
+    expect(leftNode?.attrs.get("data-side")).toBe("left");
+    expect(rightNode?.attrs.get("data-side")).toBe("right");
+
+    const xOf = (node: FakeElement | undefined): number => {
+      const match = /translate\((-?\d+)px/.exec(node?.style.transform ?? "");
+      return Number(match?.[1] ?? 0);
+    };
+    expect(xOf(leftNode)).toBeLessThan(view.width / 2);
+    expect(xOf(rightNode)).toBeGreaterThan(view.width / 2);
+  });
+
   it("replaces an older emote with a fresh node and expires after duration", () => {
     const emotes = new PlayerEmotes();
     const view = viewAt();

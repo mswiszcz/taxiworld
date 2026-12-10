@@ -2053,5 +2053,27 @@ describe("createCityRuntime", () => {
       sim.requestEmote("sender", "fire");
       expect(ofKind(sim.step(), "emote")).toEqual([]);
     });
+
+    it("emits bot quick-chat emotes near players and respects the bot emote cooldown", () => {
+      const { sim } = setup({ botTarget: 2 });
+      const human = join(sim, "human");
+      const bot = [...sim.cabs()].find((candidate) => candidate.profile.bot)!;
+      expect(bot).toBeDefined();
+
+      const burstEmotes: { time: number; emote: string }[] = [];
+      for (let tick = 0; tick < 18 * TICK_RATE; tick++) {
+        // Keep the human cab near the bot so ambient proximity emotes always have a witness
+        park(human, [bot.car.x + 12, bot.car.y]);
+        for (const event of ofKind(sim.step(), "emote")) {
+          if (event.net === bot.net) {
+            burstEmotes.push({ time: sim.now, emote: event.emote });
+          }
+        }
+      }
+      expect(burstEmotes.length).toBeGreaterThanOrEqual(2);
+      for (let i = 1; i < burstEmotes.length; i++) {
+        expect(burstEmotes[i]!.time - burstEmotes[i - 1]!.time).toBeGreaterThanOrEqual(5.45);
+      }
+    });
   });
 });

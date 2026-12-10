@@ -6,6 +6,7 @@ export interface BubbleState {
   key: string;
   text: string;
   emote?: QuickChatId;
+  side?: "left" | "right";
   x: number;
   y: number;
   scale: number;
@@ -27,6 +28,7 @@ export class SpeechBubbles {
         this.nodes.set(bubble.key, node);
         this.root.append(node);
       }
+      if (bubble.side) node.setAttribute("data-side", bubble.side);
       const span = node.firstElementChild as HTMLElement;
       if (bubble.emote !== undefined) {
         if (this.renderedEmotes.get(bubble.key) !== bubble.emote) {

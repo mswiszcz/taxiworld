@@ -334,6 +334,8 @@ interface BankedShift {
   outcome?: ShiftOutcome;
 }
 
+const BOT_EMOTE_COOLDOWN_SECONDS = 5.5;
+
 export class Simulation implements ItemContext {
   tick = 0;
   now = 0;
@@ -576,6 +578,15 @@ export class Simulation implements ItemContext {
     const cab = this.byId.get(id);
     if (!cab || cab.parked) return;
     if (this.now - cab.lastEmoteAt < QUICK_CHAT_COOLDOWN_SECONDS) return;
+    cab.lastEmoteAt = this.now;
+    this.events.push({ kind: "emote", net: cab.net, emote });
+  }
+
+  private emitBotEmote(cab: Cab, emote: QuickChatId, chance = 1): void {
+    if (!cab.profile.bot || !cab.onShift || cab.parked) return;
+    if (this.now - cab.lastEmoteAt < BOT_EMOTE_COOLDOWN_SECONDS) return;
+    const roll = (((this.tick * 1103515245 + cab.net * 12345) >>> 16) % 100) / 100;
+    if (chance < 1 && roll >= chance) return;
     cab.lastEmoteAt = this.now;
     this.events.push({ kind: "emote", net: cab.net, emote });
   }
@@ -1294,6 +1305,7 @@ export class Simulation implements ItemContext {
       const decision = pilot.decide(cab, world, TICK_DT);
       cab.input = decision.input;
       cab.itemRequested = decision.useItem;
+      if (decision.emote) this.emitBotEmote(cab, decision.emote, 1);
     }
   }
 
@@ -1480,6 +1492,7 @@ export class Simulation implements ItemContext {
     }
     cab.tips.resetCombo();
     this.events.push({ kind: "splash", net: cab.net });
+    this.emitBotEmote(cab, "sorry", 0.85);
   }
 
   private collide(): Map<number, Set<string>> {
@@ -1516,6 +1529,14 @@ export class Simulation implements ItemContext {
           if (!this.interceptPhantom(victim, attacker)) this.poach(attacker, victim, "ram");
         } else if (ramShakedowns(attacker, victim, closing, this.now)) {
           if (!this.interceptPhantom(victim, attacker)) this.shakedown(attacker, victim);
+        } else if (closing > 4) {
+          const alt = (this.tick + victim.net) % 10 < 7;
+          this.emitBotEmote(victim, alt ? "angry" : "sorry", 0.45);
+          this.emitBotEmote(
+            attacker,
+            (this.tick + attacker.net) % 2 === 0 ? "sorry" : "laugh",
+            0.3,
+          );
         }
         for (const [cab, other] of [
           [a, b],
@@ -1625,6 +1646,8 @@ export class Simulation implements ItemContext {
       money: POACH.shakedownMoney + bonusMoney,
       coins: POACH.shakedownCoins + bonusCoins,
     });
+    this.emitBotEmote(attacker, "laugh", 0.7);
+    this.emitBotEmote(victim, "angry", 0.8);
   }
 
   private poach(attacker: Cab, victim: Cab, cause: "ram" | "shockwave"): void {
@@ -1713,6 +1736,8 @@ export class Simulation implements ItemContext {
     attacker.stats.poaches++;
     this.refillNitro(attacker);
     this.rewardTip(attacker, award);
+    this.emitBotEmote(attacker, (this.tick + attacker.net) % 2 === 0 ? "laugh" : "crown", 0.85);
+    this.emitBotEmote(victim, "angry", 0.9);
   }
 
   private obstaclesAround(cab: Cab, trafficDistance: number): Obstacle[] {
@@ -2363,6 +2388,13 @@ export class Simulation implements ItemContext {
       ...(fare.surge && { surge: true }),
       ...(fare.megaSurge && { megaSurge: true }),
     });
+    if (rating === "speedy" || cab.streak >= 2) {
+      this.emitBotEmote(
+        cab,
+        this.standings.crown === cab ? "crown" : (this.tick + cab.net) % 2 === 0 ? "fire" : "gg",
+        0.6,
+      );
+    }
     if (continues) return;
     cab.stats.fares++;
     this.checkMission(cab);

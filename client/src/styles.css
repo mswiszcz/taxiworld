@@ -811,14 +811,12 @@ h3 {
 
 .speech-bubble span {
   animation: bubble-in 0.42s cubic-bezier(0.22, 1.2, 0.36, 1) both;
-  background: #ffffff;
-  border: 3.5px solid var(--outline);
-  border-bottom-width: 5.5px;
-  border-radius: 26px 32px 28px 24px / 22px 24px 26px 20px;
-  border-right-width: 5px;
+  background: #fffdf4;
+  border: 4px solid var(--outline);
+  border-radius: 20px 24px 20px 18px;
   box-shadow:
-    0 0 0 3px #ffffff,
-    6px 8px 0 2px rgba(27, 27, 31, 0.28);
+    3px 3px 0 #ffc21a,
+    6px 7px 0 var(--outline);
   color: var(--outline);
   display: block;
   font: italic 400 20px / 1.1 var(--display);
@@ -832,28 +830,16 @@ h3 {
   white-space: normal;
 }
 
-.speech-bubble span::before {
-  background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 24'><path d='M5 17C10 10 17 7 24 7' fill='none' stroke='%231b1b1f' stroke-width='3' stroke-linecap='round'/><path d='M11 6C15 3 20 2 25 3' fill='none' stroke='%231b1b1f' stroke-width='3.5' stroke-linecap='round'/></svg>")
-    center / 100% 100% no-repeat;
-  content: "";
-  height: 24px;
-  pointer-events: none;
-  position: absolute;
-  right: -12px;
-  top: -15px;
-  width: 28px;
-}
-
 .speech-bubble span::after {
-  background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 26'><path d='M10 3C10 12 6 19 2 24C12 22 21 15 26 3Z' fill='none' stroke='%23ffffff' stroke-width='6' stroke-linejoin='round'/><path d='M9 0L27 0L26 4C21 15 12 22 2 24C6 19 10 12 10 4Z' fill='%23ffffff'/><path d='M10 3C10 12 6 19 2 24C12 22 21 15 26 3' fill='none' stroke='%231b1b1f' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/></svg>")
+  background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 24'><path d='M6 0L22 0L6 20Z' fill='%23fffdf4'/><path d='M6 2V20L22 2' fill='none' stroke='%231b1b1f' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/></svg>")
     center / 100% 100% no-repeat;
-  bottom: -22px;
+  bottom: -20px;
   content: "";
-  height: 24px;
-  left: 18%;
+  height: 20px;
+  left: 20%;
   pointer-events: none;
   position: absolute;
-  width: 34px;
+  width: 24px;
 }
 
 .speech-bubble.tone-rider span {
@@ -861,28 +847,35 @@ h3 {
 }
 
 .speech-bubble.tone-rider span::after {
-  background-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 26'><path d='M10 3C10 12 6 19 2 24C12 22 21 15 26 3Z' fill='none' stroke='%23ffffff' stroke-width='6' stroke-linejoin='round'/><path d='M9 0L27 0L26 4C21 15 12 22 2 24C6 19 10 12 10 4Z' fill='%23fff3b0'/><path d='M10 3C10 12 6 19 2 24C12 22 21 15 26 3' fill='none' stroke='%231b1b1f' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+  background-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 24'><path d='M6 0L22 0L6 20Z' fill='%23fff3b0'/><path d='M6 2V20L22 2' fill='none' stroke='%231b1b1f' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/></svg>");
 }
 
 .speech-bubble.tone-emote span {
   align-items: center;
-  animation: bubble-emote-swing 0.48s cubic-bezier(0.22, 1.2, 0.36, 1) both;
+  animation: bubble-emote-swing-right 0.46s cubic-bezier(0.22, 1.2, 0.36, 1) both;
   background: transparent
-    url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 220 200'><defs><pattern id='dots' width='8' height='8' patternUnits='userSpaceOnUse'><circle cx='3.5' cy='3.5' r='2.1' fill='%231b1b1f'/></pattern></defs><path d='M110 24C162 24 198 50 198 86C198 122 162 146 112 147C102 164 95 177 84 186C88 172 86 158 78 147C42 141 20 116 20 86C20 50 58 24 110 24Z' transform='translate(6 7)' fill='%231b1b1f' opacity='0.22'/><path d='M110 24C162 24 198 50 198 86C198 122 162 146 112 147C102 164 95 177 84 186C88 172 86 158 78 147C42 141 20 116 20 86C20 50 58 24 110 24Z' transform='translate(9 10)' fill='%23ffffff' stroke='%23ffffff' stroke-width='8' stroke-linejoin='round'/><path d='M110 24C162 24 198 50 198 86C198 122 162 146 112 147C102 164 95 177 84 186C88 172 86 158 78 147C42 141 20 116 20 86C20 50 58 24 110 24Z' fill='%23ffffff' stroke='%23ffffff' stroke-width='14' stroke-linejoin='round'/><path d='M110 24C162 24 198 50 198 86C198 122 162 146 112 147C102 164 95 177 84 186C88 172 86 158 78 147C42 141 20 116 20 86C20 50 58 24 110 24Z' transform='translate(9 10)' fill='url(%23dots)'/><path d='M110 24C162 24 198 50 198 86C198 122 162 146 112 147C102 164 95 177 84 186C88 172 86 158 78 147C42 141 20 116 20 86C20 50 58 24 110 24Z' fill='%23ffffff' stroke='%231b1b1f' stroke-width='5.5' stroke-linejoin='round'/><path d='M166 40C188 54 197 72 197 88C197 114 176 135 144 143' fill='none' stroke='%231b1b1f' stroke-width='7' stroke-linecap='round'/><path d='M14 50C20 34 34 22 50 16' fill='none' stroke='%231b1b1f' stroke-width='3' stroke-linecap='round'/><path d='M23 26C30 20 37 16 44 13' fill='none' stroke='%231b1b1f' stroke-width='4.5' stroke-linecap='round'/><path d='M176 22C190 27 200 37 205 49' fill='none' stroke='%231b1b1f' stroke-width='3.5' stroke-linecap='round'/></svg>")
+    url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 216 190'><path d='M44 18Q112 10 178 16Q200 18 202 42Q204 78 198 114Q194 138 170 139L84 140L28 178L54 138L34 136Q14 134 16 108Q18 74 22 40Q24 18 44 18Z' transform='translate(8 8)' fill='%231b1b1f'/><path d='M44 18Q112 10 178 16Q200 18 202 42Q204 78 198 114Q194 138 170 139L84 140L28 178L54 138L34 136Q14 134 16 108Q18 74 22 40Q24 18 44 18Z' transform='translate(4 4)' fill='%23ffc21a'/><path d='M44 18Q112 10 178 16Q200 18 202 42Q204 78 198 114Q194 138 170 139L84 140L28 178L54 138L34 136Q14 134 16 108Q18 74 22 40Q24 18 44 18Z' fill='%23fffdf4'/><path d='M21 108Q110 120 194 108Q190 135 168 136L84 137L54 135L34 133Q21 131 21 108Z' fill='%23ffefc2'/><path d='M44 18Q112 10 178 16Q200 18 202 42Q204 78 198 114Q194 138 170 139L84 140L28 178L54 138L34 136Q14 134 16 108Q18 74 22 40Q24 18 44 18Z' fill='none' stroke='%231b1b1f' stroke-width='5.5' stroke-linejoin='round'/></svg>")
     center / 100% 100% no-repeat;
   border: none;
   border-radius: 0;
   box-shadow: none;
   box-sizing: border-box;
   display: inline-flex;
-  height: 192px;
+  height: 180px;
   justify-content: center;
   max-width: none;
-  min-width: 212px;
-  padding: 20px 26px 46px;
-  transform: translate(-38%, -100%) rotate(-3.5deg);
-  transform-origin: 38% 100%;
-  width: 212px;
+  min-width: 204px;
+  padding: 18px 24px 44px;
+  transform: translate(-13%, -94%) rotate(-3deg);
+  transform-origin: 13% 94%;
+  width: 204px;
+}
+
+.speech-bubble.tone-emote[data-side="left"] span {
+  animation-name: bubble-emote-swing-left;
+  background-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 216 190'><path d='M172 18Q104 10 38 16Q16 18 14 42Q12 78 18 114Q22 138 46 139L132 140L188 178L162 138L182 136Q202 134 200 108Q198 74 194 40Q192 18 172 18Z' transform='translate(-8 8)' fill='%231b1b1f'/><path d='M172 18Q104 10 38 16Q16 18 14 42Q12 78 18 114Q22 138 46 139L132 140L188 178L162 138L182 136Q202 134 200 108Q198 74 194 40Q192 18 172 18Z' transform='translate(-4 4)' fill='%23ffc21a'/><path d='M172 18Q104 10 38 16Q16 18 14 42Q12 78 18 114Q22 138 46 139L132 140L188 178L162 138L182 136Q202 134 200 108Q198 74 194 40Q192 18 172 18Z' fill='%23fffdf4'/><path d='M195 108Q106 120 22 108Q26 135 48 136L132 137L162 135L182 133Q195 131 195 108Z' fill='%23ffefc2'/><path d='M172 18Q104 10 38 16Q16 18 14 42Q12 78 18 114Q22 138 46 139L132 140L188 178L162 138L182 136Q202 134 200 108Q198 74 194 40Q192 18 172 18Z' fill='none' stroke='%231b1b1f' stroke-width='5.5' stroke-linejoin='round'/></svg>");
+  transform: translate(-87%, -94%) rotate(3deg);
+  transform-origin: 87% 94%;
 }
 
 .speech-bubble-glyph {
@@ -892,7 +885,6 @@ h3 {
   width: 100px;
 }
 
-.speech-bubble.tone-emote span::before,
 .speech-bubble.tone-emote span::after {
   display: none;
 }
@@ -4392,10 +4384,10 @@ html.touch .speech-bubble span {
 }
 
 html.touch .speech-bubble.tone-emote span {
-  height: 138px;
-  min-width: 152px;
-  padding: 14px 18px 33px;
-  width: 152px;
+  height: 128px;
+  min-width: 146px;
+  padding: 12px 18px 32px;
+  width: 146px;
 }
 
 html.touch .speech-bubble-glyph {
@@ -4880,24 +4872,45 @@ html.touch .menu-option span {
   }
 }
 
-@keyframes bubble-emote-swing {
+@keyframes bubble-emote-swing-right {
   0% {
     opacity: 0;
-    transform: translate(-38%, -86%) rotate(-26deg) scale(0.22);
+    transform: translate(-13%, -76%) rotate(-24deg) scale(0.22);
   }
-  42% {
+  44% {
     opacity: 1;
-    transform: translate(-38%, -103%) rotate(10deg) scale(1.1);
+    transform: translate(-13%, -96%) rotate(9deg) scale(1.08);
   }
-  68% {
-    transform: translate(-38%, -99%) rotate(-7deg) scale(0.97);
+  70% {
+    transform: translate(-13%, -93%) rotate(-6deg) scale(0.98);
   }
-  85% {
-    transform: translate(-38%, -100%) rotate(-1.5deg) scale(1.01);
+  86% {
+    transform: translate(-13%, -94%) rotate(-1.5deg) scale(1.01);
   }
   100% {
     opacity: 1;
-    transform: translate(-38%, -100%) rotate(-3.5deg) scale(1);
+    transform: translate(-13%, -94%) rotate(-3deg) scale(1);
+  }
+}
+
+@keyframes bubble-emote-swing-left {
+  0% {
+    opacity: 0;
+    transform: translate(-87%, -76%) rotate(24deg) scale(0.22);
+  }
+  44% {
+    opacity: 1;
+    transform: translate(-87%, -96%) rotate(-9deg) scale(1.08);
+  }
+  70% {
+    transform: translate(-87%, -93%) rotate(6deg) scale(0.98);
+  }
+  86% {
+    transform: translate(-87%, -94%) rotate(1.5deg) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-87%, -94%) rotate(3deg) scale(1);
   }
 }
 
