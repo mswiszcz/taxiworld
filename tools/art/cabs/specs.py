@@ -197,7 +197,8 @@ CAB_SPECS: dict[str, CabSpec] = {
         door_prefix="_Door_RL",
         stretch=1.40,
         stretch_cut_x=-0.18,
-        body_tris=3680,
+        extra="limo_front",
+        body_tris=3150,
         band_z=0.86,
     ),
     "pickup": CabSpec(
