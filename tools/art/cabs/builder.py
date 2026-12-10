@@ -557,6 +557,8 @@ def build_cab(name: str):
         else:
             rp_z = avg_z
             rp_x = (min(pxs) - (spec.stretch / 2 if spec.stretch > 0 else 0)) * sx
+    if spec.extra == "promo_cruiser":
+        fp_z, rp_z, rp_x = 0.41, 0.41, None
 
     root = empty(name)
     body_mesh = bpy.data.meshes.new("body")

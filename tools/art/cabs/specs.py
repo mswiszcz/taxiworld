@@ -110,14 +110,14 @@ CAB_SPECS: dict[str, CabSpec] = {
         band_z=0.76,
     ),
     "cruiser": CabSpec(
-        stem="SM_Vehicle_Land_Taxi",
+        stem="SM_Vehicle_Land_Sedan_02",
         paint="#FFD01A",
         scale=(0.96, 1.02, 1.08),
         door_prefix="_Door_RL",
-        has_stock_spoiler=True,
-        strip_fbx_sign=True,
+        has_stock_spoiler=False,
+        strip_fbx_sign=False,
         extra="promo_cruiser",
-        body_tris=3450,
+        body_tris=3050,
         band_z=0.86,
     ),
     "hatch": CabSpec(

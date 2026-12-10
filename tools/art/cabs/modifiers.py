@@ -19,11 +19,20 @@ from cabs.specs import CabSpec  # noqa: E402
 
 
 def _boxify_cruiser(bm):
-    """Lift and square up Strand Cruiser's hood, fenders, front nose corners, and greenhouse shoulders."""
+    """Square up Strand Cruiser's hood, flat rear trunk deck, front/rear corners, and 3-box greenhouse."""
 
     def smoothstep(e0, e1, t):
         u = min(max((t - e0) / (e1 - e0), 0.0), 1.0)
         return u * u * (3.0 - 2.0 * u)
+
+    # Strip Sedan_02's stock Charger pedestal trunk spoiler & pedestals cleanly without cutting quarter fenders
+    wing_faces = [
+        f
+        for f in bm.faces
+        if f.calc_center_median().x < -2.06 and f.calc_center_median().z > 1.155
+    ]
+    if wing_faces:
+        bmesh.ops.delete(bm, geom=wing_faces, context="FACES")
 
     for v in bm.verts:
         front_t = smoothstep(0.90, 2.35, v.co.x)
@@ -33,6 +42,21 @@ def _boxify_cruiser(bm):
             smoothstep(1.55, 2.38, v.co.x) * smoothstep(0.35, 0.88, abs(v.co.y)) * smoothstep(0.32, 0.95, v.co.z)
         )
         v.co.x += 0.16 * front_corner
+
+        # Level rear trunk & quarter deck smoothly to match classic boxy 3-box sedan height
+        rear_t = smoothstep(-1.72, -2.28, v.co.x) * smoothstep(0.88, 1.08, v.co.z)
+        if rear_t > 0.0 and v.co.z > 1.04:
+            v.co.z = v.co.z * (1.0 - 0.55 * rear_t) + 1.04 * (0.55 * rear_t)
+        rear_corner = (
+            smoothstep(-1.60, -2.32, v.co.x) * smoothstep(0.45, 0.88, abs(v.co.y)) * smoothstep(0.32, 0.98, v.co.z)
+        )
+        v.co.x -= 0.055 * rear_corner
+
+        # Upright retro 3-box rear C-pillar & greenhouse shoulder
+        roof_rear = smoothstep(-0.45, -1.35, v.co.x) * smoothstep(1.16, 1.56, v.co.z)
+        v.co.x -= 0.12 * roof_rear
+        v.co.z += 0.03 * roof_rear
+
         if abs(v.co.y) > 0.35:
             sign_y = 1.0 if v.co.y > 0 else -1.0
             shoulder_t = smoothstep(1.00, 1.58, v.co.z) * smoothstep(0.35, 0.72, abs(v.co.y))
@@ -503,10 +527,20 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
             slot_names.append("tyre")
         paint_idx = slot_names.index("paint")
         trim_idx = slot_names.index("trim")
+        int_idx = slot_names.index("interior")
+
         bm.normal_update()
         for f in bm.faces:
             c = f.calc_center_median()
             if (
+                f.material_index == paint_idx
+                and -1.05 < c.x < 0.72
+                and abs(c.y) < fender_hw * 0.90
+                and c.z > 1.18
+                and (f.normal.z < -0.15 or f.normal.y * c.y < -0.05)
+            ):
+                f.material_index = int_idx
+            elif (
                 f.material_index == trim_idx
                 and -0.25 < c.x < 1.15
                 and 0.50 < c.z < 0.86
@@ -516,12 +550,21 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
                 f.material_index = paint_idx
             elif f.material_index == trim_idx and c.x > x_max - 0.50 and c.z > 0.54:
                 f.material_index = paint_idx
+            elif f.material_index == trim_idx and c.x < x_min + 0.55 and c.z < 0.62:
+                f.material_index = paint_idx
         for sname in ("light_head", "light_indicator"):
             if sname in slot_names:
                 sidx = slot_names.index(sname)
                 for f in bm.faces:
                     if f.material_index == sidx and f.calc_center_median().x > x_max - 0.55:
                         f.material_index = paint_idx
+        for sname in ("light_brake", "light_indicator", "light_reverse"):
+            if sname in slot_names:
+                sidx = slot_names.index(sname)
+                for f in bm.faces:
+                    if f.material_index == sidx and f.calc_center_median().x < x_min + 0.65:
+                        f.material_index = paint_idx
+
         bvh = BVHTree.FromBMesh(bm)
         hit = bvh.ray_cast((x_max + 0.5, 0.0, 0.75), (-1.0, 0.0, 0.0), 3.0)[0]
         nose_x = hit.x if hit is not None else (x_max - 0.08)
@@ -547,7 +590,57 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
         for side in (1, -1):
             _append_bm(
                 bm,
-                box((0.11, 0.11, 0.24), (nose_x + 0.07, side * 0.43, 0.45), bevel=0.015),
+                box((0.30, 0.06, 0.14), (nose_x - 0.15, side * (fender_hw * 0.96), 0.41)),
+                "chrome",
+                slot_names,
+            )
+            _append_bm(
+                bm,
+                box((0.11, 0.11, 0.24), (nose_x + 0.07, side * 0.43, 0.45)),
+                "trim",
+                slot_names,
+            )
+
+        # Promo back-shot matching rear fascia: raycast across rear width so tail face sits cleanly proud of curved quarters
+        r_hits = [
+            bvh.ray_cast((x_min - 0.5, ry, 0.74), (1.0, 0.0, 0.0), 3.0)[0]
+            for ry in (-0.68, -0.35, 0.0, 0.35, 0.68)
+        ]
+        r_xs = [h.x for h in r_hits if h is not None]
+        tail_x = min(r_xs) - 0.015 if r_xs else (x_min + 0.04)
+        # Full squared rear tail fascia & flat trunk cap spanning seamlessly into side quarters
+        _append_bm(bm, box((0.38, fender_hw * 1.84, 0.52), (tail_x + 0.18, 0.0, 0.755), bevel=0.022), "paint", slot_names)
+        _append_bm(bm, box((0.52, fender_hw * 1.82, 0.05), (tail_x + 0.28, 0.0, 1.015)), "paint", slot_names)
+        # Small dark slatted center panel between tail lights + slim chrome trunk badge
+        _append_bm(bm, box((0.03, 0.54, 0.22), (tail_x - 0.005, 0.0, 0.75)), "tyre", slot_names)
+        for rz in (0.685, 0.75, 0.815):
+            _append_bm(bm, box((0.032, 0.52, 0.018), (tail_x - 0.016, 0.0, rz)), "trim", slot_names)
+        _append_bm(bm, box((0.032, 0.026, 0.22), (tail_x - 0.017, 0.0, 0.75)), "trim", slot_names)
+        _append_bm(bm, box((0.025, 0.12, 0.025), (tail_x - 0.014, 0.0, 0.92)), "chrome", slot_names)
+        for side in (1, -1):
+            _append_bm(bm, box((0.05, 0.52, 0.25), (tail_x + 0.004, side * 0.61, 0.75)), "trim", slot_names)
+            _append_bm(bm, box((0.12, 0.15, 0.21), (tail_x + 0.025, side * 0.77, 0.75)), "light_brake", slot_names)
+            _append_bm(bm, box((0.05, 0.17, 0.21), (tail_x - 0.016, side * 0.61, 0.75)), "light_indicator", slot_names)
+            _append_bm(bm, box((0.05, 0.15, 0.21), (tail_x - 0.016, side * 0.45, 0.75)), "light_brake", slot_names)
+            _append_bm(bm, box((0.045, 0.12, 0.040), (tail_x - 0.016, side * 0.45, 0.635)), "light_reverse", slot_names)
+        _append_bm(
+            bm,
+            box((0.24, fender_hw * 1.98, 0.15), (tail_x + 0.01, 0.0, 0.41), bevel=0.025),
+            "chrome",
+            slot_names,
+        )
+        _append_bm(bm, box((0.02, 0.50, 0.18), (tail_x - 0.105, 0.0, 0.41)), "trim", slot_names)
+        _append_bm(bm, box((0.24, fender_hw * 1.72, 0.10), (tail_x + 0.15, 0.0, 0.30)), "trim", slot_names)
+        for side in (1, -1):
+            _append_bm(
+                bm,
+                box((0.30, 0.06, 0.14), (tail_x + 0.14, side * (fender_hw * 0.96), 0.41)),
+                "chrome",
+                slot_names,
+            )
+            _append_bm(
+                bm,
+                box((0.11, 0.11, 0.24), (tail_x - 0.08, side * 0.43, 0.45)),
                 "trim",
                 slot_names,
             )
