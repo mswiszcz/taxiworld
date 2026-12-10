@@ -43,15 +43,17 @@ describe("AirStripes", () => {
     air.dispose();
   });
 
-  it("emits comic stripes and particles around and below the car, clamped above ground", () => {
+  it("emits stripes and particles from the front, around, and below the car, clamped above ground", () => {
     const air = new AirStripes(56, 1, mulberry32(2), false);
     const eye = new Vector3(0, 8, 16);
     const groundHeight = 2;
     const poseZ = 3.2;
+    let lastPoseX = 0;
 
     for (let i = 0; i < 24; i++) {
+      lastPoseX = i * 0.4;
       air.update(
-        { ...BASE_POSE, x: i * 0.4, z: poseZ },
+        { ...BASE_POSE, x: lastPoseX, z: poseZ },
         { ...BASE_STATE, groundHeight, airTime: (i + 1) * STEP },
         STEP,
         eye,
@@ -71,6 +73,7 @@ describe("AirStripes", () => {
     const below = items.filter((p) => p.y < poseZ);
     expect(around.length).toBeGreaterThan(0);
     expect(below.length).toBeGreaterThan(0);
+    expect(items.some((p) => p.x > lastPoseX)).toBe(true);
     for (const p of items) {
       expect(p.y).toBeGreaterThanOrEqual(groundHeight + 0.13);
     }

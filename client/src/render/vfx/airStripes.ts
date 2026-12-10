@@ -371,22 +371,33 @@ export class AirStripes {
     let upOff: number;
     let alongOff: number;
     let kind: number;
+    let fromFront = false;
 
     if (!below) {
-      const angle = (-0.15 + this.random() * 1.3) * Math.PI;
-      sideOff = Math.cos(angle) * halfWid * (1.2 + this.random() * 0.75);
-      upOff = 0.35 + Math.sin(angle) * cabH * (0.65 + this.random() * 0.45);
-      alongOff = (this.random() * 1.6 - 0.35) * halfLen;
+      fromFront = this.random() < 0.55;
+      if (fromFront) {
+        alongOff = (1.05 + this.random() * 1.15) * halfLen;
+        sideOff = (this.random() * 2 - 1) * halfWid * 1.35;
+        upOff =
+          Math.abs(sideOff) < halfWid * 1.05 && alongOff < 1.35 * halfLen
+            ? cabH * (0.95 + this.random() * 0.45)
+            : 0.25 + this.random() * cabH * 1.05;
+      } else {
+        const angle = (-0.1 + this.random() * 1.2) * Math.PI;
+        sideOff = Math.cos(angle) * halfWid * (1.12 + this.random() * 0.65);
+        upOff = 0.3 + Math.sin(angle) * cabH * (0.65 + this.random() * 0.45);
+        alongOff = (0.35 + this.random() * 1.15) * halfLen;
+      }
       const roll = this.random();
       kind = roll < 0.76 ? KIND_STRIPE : roll < 0.9 ? KIND_PUFF : KIND_STAR;
     } else {
-      sideOff = (this.random() * 2 - 1) * halfWid * 1.25;
+      sideOff = (this.random() * 2 - 1) * halfWid * 1.15;
       const dropBand = Math.min(
         MAX_DROP_BAND,
         Math.max(MIN_DROP_BAND, clearance * DROP_CLEARANCE_SHARE),
       );
-      upOff = -(0.08 + this.random() * dropBand);
-      alongOff = (this.random() * 1.5 - 0.65) * halfLen;
+      upOff = -(0.06 + this.random() * dropBand);
+      alongOff = (0.55 + this.random() * 1.35) * halfLen;
       const roll = this.random();
       kind = roll < 0.72 ? KIND_STRIPE : roll < 0.92 ? KIND_PUFF : KIND_STAR;
     }
@@ -397,7 +408,7 @@ export class AirStripes {
 
     const flowScale = this.reducedMotion ? CALM_FLOW : 1;
     const extraRush =
-      (kind === KIND_STRIPE ? 7 + this.random() * 6 : 2.5 + this.random() * 3) * flowScale;
+      (kind === KIND_STRIPE ? 5 + this.random() * 5 : 2 + this.random() * 2.5) * flowScale;
     const baseVx =
       this.velSmooth.lengthSq() >= MIN_FLOW_SPEED * MIN_FLOW_SPEED
         ? this.velSmooth.x
@@ -409,9 +420,16 @@ export class AirStripes {
         ? this.velSmooth.z
         : -sin * FALLBACK_SPEED;
 
-    let pvX = 0.45 * baseVx + this.flowDir.x * extraRush;
-    let pvY = 0.45 * baseVy + this.flowDir.y * extraRush;
-    let pvZ = 0.45 * baseVz + this.flowDir.z * extraRush;
+    let pvX = 0.55 * baseVx + this.flowDir.x * extraRush;
+    let pvY = 0.55 * baseVy + this.flowDir.y * extraRush;
+    let pvZ = 0.55 * baseVz + this.flowDir.z * extraRush;
+
+    if (fromFront && Math.abs(sideOff) < halfWid * 1.1) {
+      const outSign = sideOff === 0 ? (this.random() < 0.5 ? -1 : 1) : Math.sign(sideOff);
+      const partOut = (0.8 + this.random() * 1.2) * flowScale;
+      pvX += sin * outSign * partOut;
+      pvZ += cos * outSign * partOut;
+    }
 
     if (below) {
       const outSign = sideOff === 0 ? (this.random() < 0.5 ? -1 : 1) : Math.sign(sideOff);
