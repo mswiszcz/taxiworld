@@ -888,7 +888,7 @@ describe("WorldView rival drivers", () => {
 describe("WorldView cheering", () => {
   const DT = 1 / 60;
 
-  function cheered(cheering: boolean): number[] {
+  function cheered(cheering: boolean, hold = false): number[] {
     const world = view();
     const distances: number[] = [];
     world.onCheer = (_id, x, y, _z, distance) => {
@@ -896,6 +896,7 @@ describe("WorldView cheering", () => {
       distances.push(distance);
     };
     if (cheering) world.cheer(1);
+    if (hold) world.holdCheer(true);
     for (let i = 0; i < 30; i++) world.update(frame({ time: 1 + i * DT, dt: DT, own: cab }));
     return distances;
   }
@@ -909,6 +910,21 @@ describe("WorldView cheering", () => {
   describe("without a cheer", () => {
     it("reports nobody", () => {
       expect(cheered(false)).toEqual([]);
+    });
+  });
+
+  describe("when the cheer is held for the shift end", () => {
+    it("keeps every pedestrian cheering past the timed cheer", () => {
+      const world = view();
+      const ids: number[] = [];
+      world.onCheer = (id) => ids.push(id);
+      world.holdCheer(true);
+      for (let i = 0; i < 240; i++) world.update(frame({ time: 1 + i * DT, dt: DT, own: cab }));
+      expect(ids.length).toBeGreaterThan(0);
+      world.holdCheer(false);
+      const before = ids.length;
+      for (let i = 240; i < 270; i++) world.update(frame({ time: 1 + i * DT, dt: DT, own: cab }));
+      expect(ids.length).toBe(before);
     });
   });
 });

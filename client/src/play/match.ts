@@ -106,6 +106,7 @@ import { stampCustomers } from "../game/passportMarks.ts";
 import { tagOpacity, tagScale } from "../game/screenSpace.ts";
 import { missionCard } from "../game/wallet.ts";
 import { nextCab, resultsBalance } from "../game/nextCab.ts";
+import { driftSteerSign, driftStopInput, driftStopped } from "../game/shiftEnd.ts";
 import { Controls } from "../input/controls.ts";
 import { DriveInputSampler, lockedInput, type Action } from "../input/mapping.ts";
 import { buzz, isTouchMode } from "../input/touchMode.ts";
@@ -293,6 +294,7 @@ export class Match {
   private status: ConnectionStatus = { kind: "connecting" };
   private disposed = false;
   private resultsDue = false;
+  private shiftEndDrift: { steer: 1 | -1; reducedMotion: boolean } | undefined;
   private watchedPodiumAd = false;
   private rushAnnounced = false;
   private lastStreakTier: CabTier = "plain";
@@ -785,7 +787,7 @@ export class Match {
     );
     this.remotes = frame.remotes;
     this.snapshot = snapshot;
-    if (snapshot.self.onShift && this.scene?.camera.framingDriver) this.releaseShiftShot();
+    if (snapshot.self.onShift && this.scene?.camera.framingCar) this.releaseShiftShot();
     this.coinRun?.snapshot(snapshot.coins, this.time);
     const began = this.show?.shift(snapshot.self.onShift, this.time);
     if (began === "first") this.announceEvents();
@@ -1139,7 +1141,12 @@ export class Match {
             this.resultsDue = false;
             if (!this.disposed && due) this.showResults(hud, event);
           });
-        if (this.scene) this.scene.camera.frameDriver(results);
+        this.shiftEndDrift = {
+          steer: driftSteerSign(this.lastInput.steer),
+          reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+        };
+        this.scene?.worldView.holdCheer(true);
+        if (this.scene) this.scene.camera.frameCar(results);
         else results();
         return;
       }
@@ -1494,7 +1501,9 @@ export class Match {
   }
 
   private releaseShiftShot(): void {
-    this.scene?.camera.releaseDriver();
+    this.scene?.camera.releaseCar();
+    this.scene?.worldView.holdCheer(false);
+    this.shiftEndDrift = undefined;
     this.resultsDue = false;
   }
 
@@ -1691,7 +1700,16 @@ export class Match {
       this.accumulator -= TICK_DT;
       const held =
         locked || this.hud?.modal.open || adBreakActive() || this.show?.inputLocked(this.time);
-      const input = held ? lockedInput(this.sampler.sample()) : this.sampler.sample();
+      if (this.shiftEndDrift && driftStopped(predictor.state)) this.shiftEndDrift = undefined;
+      const input = this.shiftEndDrift
+        ? driftStopInput(
+            predictor.state,
+            this.shiftEndDrift.steer,
+            this.shiftEndDrift.reducedMotion,
+          )
+        : held
+          ? lockedInput(this.sampler.sample())
+          : this.sampler.sample();
       this.seq += 1;
       const before = speedOf(predictor.state);
       const step = predictor.applyInput(this.seq, input);
@@ -1897,7 +1915,7 @@ export class Match {
       ),
       bus: Boolean(morph?.busVisible),
     });
-    if (this.predictor && !camera.framingDriver) this.show?.camera(stage.camera, pose, this.time);
+    if (this.predictor && !camera.framingCar) this.show?.camera(stage.camera, pose, this.time);
     camera.settle();
     ownCab.detailDriver(stage);
     worldView.particles.update(dt, stage.camera.position);

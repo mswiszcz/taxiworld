@@ -222,6 +222,7 @@ interface CrowdScene {
   cab: Mover;
   time: number;
   cheering: boolean;
+  cheerAll: boolean;
 }
 
 interface Habit {
@@ -367,6 +368,7 @@ export class WorldView {
   private readonly cabFootprint: Footprint = { length: 0, width: 0 };
   private readonly shadowFootprint: Footprint = { length: 0, width: 0 };
   private cheerUntil = 0;
+  private cheerHold = false;
   onCheer: ((id: number, x: number, y: number, z: number, distance: number) => void) | undefined;
   onCabBatch?: (label: string, ms: number) => void;
   private readonly customerRings: InstanceLayer;
@@ -614,6 +616,10 @@ export class WorldView {
 
   cheer(time: number): void {
     this.cheerUntil = time + CHEER_SECONDS;
+  }
+
+  holdCheer(on: boolean): void {
+    this.cheerHold = on;
   }
 
   spinAngle(effects: readonly EffectKind[], time: number): number {
@@ -1194,11 +1200,11 @@ export class WorldView {
         still,
         this.threats,
         frame.time,
-        false,
+        this.cheerHold,
         reaction,
       );
-      const mood = reaction.remaining > 0 ? reaction.mood : cue.mood;
-      const facing = cue.facesCab ? cab : undefined;
+      const mood = reaction.remaining > 0 ? reaction.mood : this.cheerHold ? "cheer" : cue.mood;
+      const facing = cue.facesCab || (this.cheerHold && cab) ? cab : undefined;
       const { x, y, z } = riderIds(waiting.id, waiting.stops).map((id, member) =>
         this.drawWaiting(id, spots[member] ?? spots[0]!, tint, mood, facing, frame.time),
       )[0]!;
@@ -1353,11 +1359,16 @@ export class WorldView {
     this.ownerSlots.length = 0;
     const cab = frame.own;
     if (!cab) return;
-    this.walkers.update(cab.x, cab.y, frame.dt, this.threats);
+    this.walkers.update(cab.x, cab.y, this.cheerHold ? 0 : frame.dt, this.threats);
     this.reactions.prune(frame.time);
     this.fades.prune(frame.time);
     this.turns.prune(frame.time);
-    const scene: CrowdScene = { cab, time: frame.time, cheering: this.cheerUntil > frame.time };
+    const scene: CrowdScene = {
+      cab,
+      time: frame.time,
+      cheering: this.cheerUntil > frame.time || this.cheerHold,
+      cheerAll: this.cheerHold,
+    };
     const { figure, placement } = this;
     const { table } = this.figures;
     this.standingCount = 0;
@@ -1445,7 +1456,7 @@ export class WorldView {
     at: Placement,
     phase: number,
     lift: number,
-    { cab, time: now, cheering }: CrowdScene,
+    { cab, time: now, cheering, cheerAll }: CrowdScene,
     habit: Habit,
   ): number {
     const { figure } = this;
@@ -1467,7 +1478,14 @@ export class WorldView {
     }
     const pushed = Math.hypot(clear.x - wantX, clear.y - wantY) > PUSH_TOLERANCE;
     let raised = lift;
-    const mood = reaction.mood === "cheer" && habit.cheer === "never" ? "idle" : reaction.mood;
+    const dodging =
+      reaction.mood === "scatter" || reaction.mood === "dismiss" || reaction.mood === "leap";
+    const mood =
+      cheerAll && !dodging
+        ? "cheer"
+        : reaction.mood === "cheer" && habit.cheer === "never"
+          ? "idle"
+          : reaction.mood;
     const clapping = mood === "cheer" && habit.cheer === "seated";
     if (clapping) benchClap(this.figures.table, time, this.motion);
     else if (mood !== "idle") {
@@ -1487,7 +1505,7 @@ export class WorldView {
     person.look = figure.look;
     person.raised = raised;
     person.detail = near ? "near" : "far";
-    person.mood = near ? mood : "idle";
+    person.mood = near || cheerAll ? mood : "idle";
     const facing =
       !near || clapping
         ? at.yaw

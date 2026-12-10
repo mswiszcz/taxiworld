@@ -13,7 +13,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CameraView } from "../game/cameraView.ts";
 import { CameraDirector } from "./cameraDirector.ts";
 import type { CameraObstacles, Point3 } from "./cameraObstacles.ts";
-import type { ShotDriver } from "./driverShot.ts";
 import { JUGGERNAUT_CAMERA_HEIGHT } from "./juggernautMorph.ts";
 
 const PARKED = { speed: 0, forward: 0, lateral: 0 };
@@ -30,22 +29,7 @@ interface Rig {
   body: Mesh<BoxGeometry, MeshBasicMaterial>;
   glass: Mesh;
   figure: Group;
-  driver: LookingDriver;
   steering: Object3D;
-}
-
-class LookingDriver implements ShotDriver {
-  readonly target = new Vector3();
-  amount = 0;
-
-  look(target: Vector3, amount: number): void {
-    this.target.copy(target);
-    this.amount = amount;
-  }
-
-  lookAhead(): void {
-    this.amount = 0;
-  }
 }
 
 function buildRig(height = 2.2): Rig {
@@ -75,8 +59,7 @@ function buildRig(height = 2.2): Rig {
   root.add(model);
   root.position.set(10, 2, -20);
   root.rotation.y = 0.7;
-  const driver = new LookingDriver();
-  return { root, height, model, chassis, body, glass, figure, driver, steering };
+  return { root, height, model, chassis, body, glass, figure, steering };
 }
 
 function director(view: CameraView) {
@@ -455,8 +438,8 @@ describe("CameraDirector own cab trim", () => {
   });
 });
 
-describe("CameraDirector driver shot", () => {
-  const GLIDE_FRAMES = Math.ceil(1.4 / FRAME) + 1;
+describe("CameraDirector car shot", () => {
+  const GLIDE_FRAMES = Math.ceil(0.9 / FRAME) + 1;
 
   function cabLocal(rig: Rig, camera: PerspectiveCamera): Vector3 {
     rig.root.updateMatrixWorld(true);
@@ -468,7 +451,7 @@ describe("CameraDirector driver shot", () => {
     const { camera, director: cameraDirector } = director(view);
     settle(cameraDirector, rig, 30);
     const arrived = vi.fn();
-    cameraDirector.frameDriver(arrived);
+    cameraDirector.frameCar(arrived);
     return { rig, camera, cameraDirector, arrived };
   }
 
@@ -482,17 +465,28 @@ describe("CameraDirector driver shot", () => {
     expect(camera.fov).toBeCloseTo(steady.camera.fov, 9);
   });
 
-  it("arrives at the driver's window", () => {
+  it("arrives low at the front corner of the car", () => {
     const { camera, cameraDirector, rig, arrived } = shotOf("close");
     settle(cameraDirector, rig, GLIDE_FRAMES - 1);
     expect(arrived).not.toHaveBeenCalled();
     settle(cameraDirector, rig, 1);
     expect(arrived).toHaveBeenCalledOnce();
     const local = cabLocal(rig, camera);
-    expect(local.z).toBeGreaterThan(2);
-    expect(local.x).toBeGreaterThan(0.5);
-    expect(camera.fov).toBeCloseTo(38, 6);
+    expect(local.z).toBeGreaterThan(4);
+    expect(local.x).toBeGreaterThan(3);
+    expect(local.y).toBeLessThan(1.2);
+    expect(camera.fov).toBeCloseTo(40, 6);
     settle(cameraDirector, rig, 60);
+    expect(arrived).toHaveBeenCalledOnce();
+  });
+
+  it("waits for the car to stop before arriving", () => {
+    const { cameraDirector, rig, arrived } = shotOf("close");
+    const moving = { speed: 20, forward: 20, lateral: 0 };
+    for (let i = 0; i < GLIDE_FRAMES + 30; i++)
+      cameraDirector.update(rig, pose, moving, FRAME, false);
+    expect(arrived).not.toHaveBeenCalled();
+    settle(cameraDirector, rig, 2);
     expect(arrived).toHaveBeenCalledOnce();
   });
 
@@ -503,19 +497,6 @@ describe("CameraDirector driver shot", () => {
       const { x, y, z } = cabLocal(rig, camera);
       expect(Math.abs(x) < 2.1 && y < 2.2 && Math.abs(z) < 1).toBe(false);
     }
-  });
-
-  it("turns the driver to the camera", () => {
-    const { camera, cameraDirector, rig } = shotOf("close");
-    settle(cameraDirector, rig, GLIDE_FRAMES);
-    expect(rig.driver.amount).toBe(1);
-    expect(rig.driver.target.distanceTo(camera.position)).toBeLessThan(1e-9);
-  });
-
-  it("keeps the head ahead at first", () => {
-    const { cameraDirector, rig } = shotOf("close");
-    settle(cameraDirector, rig, 1);
-    expect(rig.driver.amount).toBe(0);
   });
 
   it("holds the shot while the cab moves", () => {
@@ -531,10 +512,9 @@ describe("CameraDirector driver shot", () => {
   it("releases back to the chase", () => {
     const { camera, cameraDirector, rig } = shotOf("close");
     settle(cameraDirector, rig, GLIDE_FRAMES);
-    cameraDirector.releaseDriver();
+    cameraDirector.releaseCar();
     settle(cameraDirector, rig, 1);
-    expect(cameraDirector.framingDriver).toBe(false);
-    expect(rig.driver.amount).toBe(0);
+    expect(cameraDirector.framingCar).toBe(false);
     expect(cabLocal(rig, camera).x).toBeLessThan(-5);
     expect(camera.fov).toBeCloseTo(50, 6);
   });
@@ -544,7 +524,7 @@ describe("CameraDirector driver shot", () => {
     settle(cameraDirector, rig, 1);
     cameraDirector.settle();
     expect(rig.glass.visible).toBe(false);
-    cameraDirector.releaseDriver();
+    cameraDirector.releaseCar();
     settle(cameraDirector, rig, 1);
     cameraDirector.settle();
     expect(rig.glass.visible).toBe(true);
@@ -553,10 +533,10 @@ describe("CameraDirector driver shot", () => {
   it("plays again on the next shift end", () => {
     const { cameraDirector, rig } = shotOf("close");
     settle(cameraDirector, rig, GLIDE_FRAMES);
-    cameraDirector.releaseDriver();
+    cameraDirector.releaseCar();
     settle(cameraDirector, rig, 30);
     const again = vi.fn();
-    cameraDirector.frameDriver(again);
+    cameraDirector.frameCar(again);
     settle(cameraDirector, rig, 2);
     expect(again).not.toHaveBeenCalled();
     settle(cameraDirector, rig, GLIDE_FRAMES);
@@ -564,7 +544,7 @@ describe("CameraDirector driver shot", () => {
   });
 
   describe("with the cockpit view", () => {
-    it("leaves through the driver's window", () => {
+    it("leaves through the window", () => {
       const { camera, cameraDirector, rig } = shotOf("cockpit");
       for (let i = 0; i < GLIDE_FRAMES; i++) {
         settle(cameraDirector, rig, 1);
@@ -573,19 +553,19 @@ describe("CameraDirector driver shot", () => {
       }
     });
 
-    it("shows the driver at the shot", () => {
+    it("shows the cab at the shot", () => {
       const { camera, cameraDirector, rig } = shotOf("cockpit");
       cameraDirector.settle();
       expect(rig.figure.visible).toBe(false);
       settle(cameraDirector, rig, GLIDE_FRAMES);
       cameraDirector.settle();
       expect([rig.glass.visible, rig.figure.visible]).toEqual([false, true]);
-      expect(cabLocal(rig, camera).z).toBeGreaterThan(2);
+      expect(Math.abs(cabLocal(rig, camera).z)).toBeGreaterThan(1.5);
     });
   });
 
-  describe("with a wall at the driver's window", () => {
-    it("shoots from the passenger side", () => {
+  describe("with a wall at the car's side", () => {
+    it("shoots from the other side", () => {
       const right = { x: Math.sin(pose.heading), y: -Math.cos(pose.heading) };
       const wall = {
         clearFraction: (from: Point3, to: Point3) =>
@@ -596,10 +576,9 @@ describe("CameraDirector driver shot", () => {
       const camera = new PerspectiveCamera(65, 1, 1, 1000);
       const cameraDirector = new CameraDirector(camera, "close", undefined, wall);
       settle(cameraDirector, rig, 30);
-      cameraDirector.frameDriver(() => undefined);
+      cameraDirector.frameCar(() => undefined);
       settle(cameraDirector, rig, GLIDE_FRAMES);
       expect(cabLocal(rig, camera).z).toBeLessThan(-1.5);
-      expect(rig.driver.target.distanceTo(camera.position)).toBeLessThan(1e-9);
     });
   });
 
@@ -609,8 +588,7 @@ describe("CameraDirector driver shot", () => {
       const { camera, cameraDirector, rig, arrived } = shotOf("close");
       settle(cameraDirector, rig, 1);
       expect(arrived).toHaveBeenCalledOnce();
-      expect(cabLocal(rig, camera).z).toBeGreaterThan(2);
-      expect(rig.driver.amount).toBe(1);
+      expect(cabLocal(rig, camera).z).toBeGreaterThan(4);
     });
   });
 });
