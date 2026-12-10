@@ -2,7 +2,14 @@ import type { Pool } from "pg";
 import type { ShiftOutcome } from "../game/progress.ts";
 import type { Queryable } from "./transaction.ts";
 
-export type ClientMetricKind = "firstDrive";
+export type ClientMetricKind =
+  | "firstDrive"
+  | "rookieToLive"
+  | "ad:podiumBoost"
+  | "ad:doubleCoins"
+  | "ad:testDrive"
+  | "ad:coinBoost"
+  | "ad:wheel";
 
 export class MetricsRepository {
   constructor(private readonly pool: Pool) {}
@@ -39,10 +46,11 @@ export class MetricsRepository {
     guest: boolean,
     kind: ClientMetricKind,
     valueMs: number,
+    meta?: string,
   ): Promise<void> {
     await this.pool.query(
-      "INSERT INTO client_metrics (owner_id, guest, kind, value_ms) VALUES ($1, $2, $3, $4)",
-      [ownerId, guest, kind, valueMs],
+      "INSERT INTO client_metrics (owner_id, guest, kind, value_ms, meta) VALUES ($1, $2, $3, $4, $5)",
+      [ownerId, guest, kind, valueMs, meta ?? null],
     );
   }
 }

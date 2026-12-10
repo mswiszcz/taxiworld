@@ -1,6 +1,6 @@
 import { parseArgs } from "node:util";
 import pg from "pg";
-import { formatReport, loadMetrics, summarize } from "../src/metrics/report.ts";
+import { formatReport, loadMetrics, summarizeFull } from "../src/metrics/report.ts";
 
 const MIN_DAYS = 1;
 const MAX_DAYS = 365;
@@ -29,8 +29,8 @@ if (!connectionString) fail("DATABASE_URL is not set");
 
 const pool = new pg.Pool({ connectionString });
 try {
-  const { shifts, firstDriveMs, partyShifts } = await loadMetrics(pool, days);
-  console.log(formatReport(summarize(shifts, firstDriveMs, partyShifts), days));
+  const loaded = await loadMetrics(pool, days);
+  console.log(formatReport(summarizeFull(loaded), days));
 } finally {
   await pool.end();
 }

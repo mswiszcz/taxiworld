@@ -22,6 +22,7 @@ import {
 import "./flatNormals.ts";
 import "./vertexAo.ts";
 import { AdaptiveDpr } from "./adaptiveDpr.ts";
+import { FpsGuardrail, type GuardrailAction } from "./fpsGuardrail.ts";
 import { EXPOSURE } from "./toneCurve.ts";
 import { UNTIMED, type PassTiming } from "./passTimer.ts";
 import { PostChain } from "./post/postChain.ts";
@@ -170,9 +171,10 @@ export class Stage {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(65, 1, 1);
   private readonly sun = new DirectionalLight(SUN.color, SUN.intensity);
-  private readonly post: PostChain | undefined;
+  private post: PostChain | undefined;
   private readonly speedFeel = new SpeedFeel();
   private readonly dprControl: AdaptiveDpr;
+  private readonly fpsGuardrail: FpsGuardrail;
   private readonly pooled: PooledStage | undefined;
   private timing: PassTiming = UNTIMED;
   beforeRender?: () => void;
@@ -180,6 +182,7 @@ export class Stage {
   onShadowBake?: (ms: number) => void;
   onCull?: (ms: number) => void;
   onDprChange?: (from: number, to: number, frameMs: number) => void;
+  onGuardrail?: (action: GuardrailAction) => void;
   onContextLost?: () => void;
   onContextRestored?: () => void;
   private readonly ahead = new Vector3();
@@ -230,6 +233,10 @@ export class Stage {
     configureLighting(this.scene, this.sun, quality);
 
     this.post = settings && new PostChain(this.renderer, this.scene, this.camera, settings);
+    this.fpsGuardrail = new FpsGuardrail({
+      hasPost: Boolean(this.post),
+      hasShadows: quality.shadowMapSize > 0,
+    });
     this.canvas.addEventListener("webglcontextlost", this.handleContextLost);
     this.canvas.addEventListener("webglcontextrestored", this.handleContextRestored);
     this.resize();
@@ -329,6 +336,20 @@ export class Stage {
   }
 
   adaptDpr(frameMs: number): void {
+    const guardrail = this.fpsGuardrail.sample(frameMs);
+    if (guardrail === "disablePost") {
+      this.post?.dispose();
+      this.post = undefined;
+      hazeWalls("off");
+      const horizon = horizonFog("off");
+      this.scene.background = horizon;
+      this.scene.fog = new Fog(horizon, FOG_NEAR, this.quality.fogFar);
+      this.onGuardrail?.("disablePost");
+    } else if (guardrail === "disableShadows") {
+      this.renderer.shadowMap.enabled = false;
+      this.sun.castShadow = false;
+      this.onGuardrail?.("disableShadows");
+    }
     const next = this.dprControl.sample(frameMs);
     if (next === undefined) return;
     const prev = this.renderer.getPixelRatio();

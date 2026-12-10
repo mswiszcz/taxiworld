@@ -423,7 +423,7 @@ async function startSolo(loadout: Loadout, shop: ShopState | null, mode: SoloMod
     {
       playLive: () => {
         void sessionFor(cabName())
-          .then((session) => play(session, loadout, shop))
+          .then((session) => play(session, loadout, shop, false, undefined, mode === "rookie"))
           .catch((error: unknown) =>
             showLanding(
               error instanceof ApiError ? error.message : "Could not connect to Live London.",
@@ -443,6 +443,7 @@ async function play(
   shop: ShopState | null,
   renewed = false,
   testDriveCar?: CarId,
+  fromRookie = false,
 ): Promise<void> {
   const entryGeneration = generation;
   const { Match } = await import("./play/match.ts");
@@ -473,6 +474,7 @@ async function play(
       city: "london",
       shop,
       testDrive: Boolean(testDriveCar),
+      fromRookie,
       connect: (handlers, day) =>
         new GameSocket(gameSocketUrl(), {
           ...handlers,

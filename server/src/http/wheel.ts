@@ -16,6 +16,7 @@ import { z } from "zod";
 import type { SessionStore } from "../auth/sessions.ts";
 import type { Today } from "../cities/days.ts";
 import type { LoadoutRepository } from "../db/loadouts.ts";
+import type { MetricsRepository } from "../db/metrics.ts";
 import { inTransaction, lockOwner } from "../db/transaction.ts";
 import type { WalletRepository } from "../db/wallet.ts";
 import type { WheelRepository } from "../db/wheel.ts";
@@ -35,12 +36,13 @@ export interface WheelDeps {
   loadouts: LoadoutRepository;
   wheel: WheelRepository;
   adPerks: AdPerksStore;
+  metrics?: MetricsRepository;
   today: Today;
 }
 
 export function registerWheelRoutes(
   app: FastifyInstance,
-  { pool, sessions, wallet, loadouts, wheel, adPerks, today }: WheelDeps,
+  { pool, sessions, wallet, loadouts, wheel, adPerks, metrics, today }: WheelDeps,
 ): void {
   const preHandler = authenticate(sessions);
 
@@ -61,7 +63,8 @@ export function registerWheelRoutes(
     async (request, reply) => {
       const parsed = spinSchema.safeParse(request.body);
       if (!parsed.success) return reply.code(400).send({ error: "Choose free or ad spin" });
-      const ownerId = sessionOf(request).identity.id;
+      const { identity } = sessionOf(request);
+      const ownerId = identity.id;
       const day = today();
       const { mode } = parsed.data;
       let boostShifts = 0;
@@ -112,6 +115,11 @@ export function registerWheelRoutes(
         });
 
         if (boostShifts > 0) await adPerks.addCoinBoost(ownerId, boostShifts);
+        if (mode === "ad") {
+          void metrics
+            ?.recordClient(identity.id, identity.guest, "ad:wheel", 0)
+            .catch(() => undefined);
+        }
         const shop = await loadouts.state(ownerId);
         const response: WheelSpinResponse = { ...result, shop };
         return response;

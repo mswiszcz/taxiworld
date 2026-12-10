@@ -15,6 +15,7 @@ import { z } from "zod";
 import type { SessionStore } from "../auth/sessions.ts";
 import type { LoadoutRepository } from "../db/loadouts.ts";
 import { inTransaction, lockOwner } from "../db/transaction.ts";
+import type { MetricsRepository } from "../db/metrics.ts";
 import type { UserRepository } from "../db/users.ts";
 import type { WalletRepository } from "../db/wallet.ts";
 import type { AdBonusClaim, AdBonusStore } from "../game/adBonusStore.ts";
@@ -39,11 +40,12 @@ export interface WalletDeps {
   loadouts: LoadoutRepository;
   adBonus: AdBonusStore;
   adPerks: AdPerksStore;
+  metrics?: MetricsRepository;
 }
 
 export function registerWalletRoutes(
   app: FastifyInstance,
-  { pool, sessions, users, wallet, loadouts, adBonus, adPerks }: WalletDeps,
+  { pool, sessions, users, wallet, loadouts, adBonus, adPerks, metrics }: WalletDeps,
 ): void {
   const preHandler = authenticate(sessions);
   const rateLimited = { preHandler, config: { rateLimit: AD_BONUS_RATE_LIMIT } };
@@ -73,6 +75,10 @@ export function registerWalletRoutes(
         throw error;
       });
       if (!credited) return reply.code(404).send(NOT_FOUND);
+      const { identity } = sessionOf(request);
+      void metrics
+        ?.recordClient(identity.id, identity.guest, "ad:doubleCoins", claim.amount)
+        .catch(() => undefined);
       const response: AdBonusResponse = { wallet: await wallet.balance(ownerId) };
       return response;
     },
@@ -105,13 +111,21 @@ export function registerWalletRoutes(
       return reply.code(409).send({ error: "You already own that cab" });
     }
     await adPerks.grantTestDrive(ownerId, car);
+    const { identity } = sessionOf(request);
+    void metrics
+      ?.recordClient(identity.id, identity.guest, "ad:testDrive", 0, car)
+      .catch(() => undefined);
     const response: AdTestDriveResponse = { car, expiresInSeconds: TEST_DRIVE_TTL_SECONDS };
     return response;
   });
 
   app.post("/api/wallet/ad-coin-boost", rateLimited, async (request) => {
-    const ownerId = sessionOf(request).identity.id;
+    const { identity } = sessionOf(request);
+    const ownerId = identity.id;
     const shiftsLeft = await adPerks.addCoinBoost(ownerId, WALLET.coinBoostShifts);
+    void metrics
+      ?.recordClient(identity.id, identity.guest, "ad:coinBoost", shiftsLeft)
+      .catch(() => undefined);
     const response: AdCoinBoostResponse = { shiftsLeft };
     return response;
   });
@@ -134,6 +148,10 @@ export function registerWalletRoutes(
       throw error;
     });
     if (!credited) return reply.code(404).send(NOT_FOUND);
+    const { identity } = sessionOf(request);
+    void metrics
+      ?.recordClient(identity.id, identity.guest, "ad:podiumBoost", claim.amount)
+      .catch(() => undefined);
     const startItem = pickPodiumStartItem();
     const [shiftsLeft] = await Promise.all([
       adPerks.addCoinBoost(ownerId, PODIUM_BOOST.coinBoostShifts),

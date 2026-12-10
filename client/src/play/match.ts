@@ -199,6 +199,7 @@ export interface MatchSetup {
   connect: MatchConnector;
   shop?: ShopState | null;
   testDrive?: boolean;
+  fromRookie?: boolean;
   party?: {
     startTick: number | null;
     board: () => BoardRow[];
@@ -1735,7 +1736,12 @@ export class Match {
   private reportFirstDrive(throttle: number): void {
     const onShift = this.snapshot?.self.onShift ?? false;
     const ms = firstDrive.observe(throttle, onShift, performance.now());
-    if (ms !== undefined) postFirstDrive(this.session.token, ms).catch(() => undefined);
+    if (ms !== undefined) {
+      postFirstDrive(this.session.token, ms, {
+        quality: this.scene?.stage.quality.name,
+        fromRookie: this.setup.fromRookie,
+      }).catch(() => undefined);
+    }
   }
 
   private render(now: number, dt: number, devTickStart = 0): void {

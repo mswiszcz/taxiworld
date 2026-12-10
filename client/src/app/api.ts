@@ -258,6 +258,14 @@ export function spinWheel(token: string, mode: WheelSpinMode): Promise<WheelSpin
   return post("/api/wheel/spin", token, { mode });
 }
 
-export function postFirstDrive(token: string, ms: number): Promise<void> {
-  return post("/api/metrics/first-drive", token, { ms: Math.round(ms) });
+export function postFirstDrive(
+  token: string,
+  ms: number,
+  options?: { quality?: string; fromRookie?: boolean },
+): Promise<void> {
+  return post("/api/metrics/first-drive", token, {
+    ms: Math.round(ms),
+    ...(options?.quality ? { quality: options.quality } : {}),
+    ...(options?.fromRookie ? { fromRookie: true } : {}),
+  });
 }

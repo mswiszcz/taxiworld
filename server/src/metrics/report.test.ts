@@ -1,6 +1,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { startTestDatabase, type TestDatabase } from "../test/database.ts";
-import { formatReport, loadMetrics, summarize, type ShiftMetricRow } from "./report.ts";
+import {
+  formatReport,
+  loadMetrics,
+  summarize,
+  summarizeFull,
+  type ShiftMetricRow,
+} from "./report.ts";
 
 function shift(overrides: Partial<ShiftMetricRow> = {}): ShiftMetricRow {
   return {
@@ -172,5 +178,94 @@ describe("loadMetrics", () => {
       const { partyShifts } = await loadMetrics(database.pool, 7);
       expect(partyShifts).toBe(0);
     });
+  });
+
+  it("loads quality breakdown, rookie conversions, rewarded ads, and D1/D7 cohorts from Postgres", async () => {
+    const dayAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+    await database.pool.query(
+      `INSERT INTO shift_metrics (owner_id, guest, city, session_shift, duration_seconds, money, fares,
+         poaches, tips, tip_money, carrying_seconds, contested_pickups, crowd_avg, party, played_at)
+       VALUES
+         ('u-d1', false, 'london', 1, 200, 50, 2, 0, 1, 2, 60, 0, 2, false, $1),
+         ('u-d1', false, 'london', 1, 210, 60, 2, 0, 1, 2, 60, 0, 2, false, $2),
+         ('u-d7', false, 'london', 1, 180, 40, 1, 0, 0, 0, 30, 0, 1, false, $3),
+         ('u-d7', false, 'london', 2, 180, 45, 2, 0, 0, 0, 30, 0, 1, false, $4)`,
+      [dayAgo(2), dayAgo(1), dayAgo(8), dayAgo(1)],
+    );
+    await database.pool.query(
+      `INSERT INTO client_metrics (owner_id, guest, kind, value_ms, meta)
+       VALUES
+         ('u-d1', false, 'firstDrive', 3100, 'low'),
+         ('u-d1', false, 'rookieToLive', 3100, 'low'),
+         ('u-d7', false, 'firstDrive', 4200, 'desktop'),
+         ('u-d1', false, 'ad:podiumBoost', 100, null),
+         ('u-d7', false, 'ad:wheel', 0, null)`,
+    );
+
+    const loaded = await loadMetrics(database.pool, 14);
+    const full = summarizeFull(loaded);
+
+    expect(full.firstDriveByQuality.low).toEqual({ count: 1, p50Ms: 3100, p95Ms: 3100 });
+    expect(full.firstDriveByQuality.desktop).toEqual({ count: 1, p50Ms: 4200, p95Ms: 4200 });
+    expect(full.rookieToLiveCount).toBe(1);
+    expect(full.rewardedAdsTotal).toBe(2);
+    expect(full.rewardedAds.podiumBoost).toBe(1);
+    expect(full.rewardedAds.wheel).toBe(1);
+    expect(full.d1Eligible).toBe(2);
+    expect(full.d1Retention).toBe(50);
+    expect(full.d7Eligible).toBe(1);
+    expect(full.d7Retention).toBe(100);
+  });
+});
+
+describe("summarizeFull", () => {
+  it("computes session playtime buckets, Shift 1->2 rate, quality p95, and ads/session", () => {
+    const report = summarizeFull({
+      shifts: [
+        shift({
+          ownerId: "a",
+          sessionShift: 1,
+          durationSeconds: 180,
+          playedAt: "2026-12-09T10:00:00Z",
+        }),
+        shift({
+          ownerId: "a",
+          sessionShift: 2,
+          durationSeconds: 450,
+          playedAt: "2026-12-09T10:05:00Z",
+        }),
+        shift({
+          ownerId: "b",
+          sessionShift: 1,
+          durationSeconds: 120,
+          playedAt: "2026-12-09T11:00:00Z",
+        }),
+      ],
+      firstDriveSamples: [
+        { ms: 2000, quality: "low" },
+        { ms: 4000, quality: "low" },
+        { ms: 6000, quality: "desktop" },
+      ],
+      rookieToLiveCount: 2,
+      rewardedAds: { podiumBoost: 2, testDrive: 1 },
+    });
+
+    expect(report.sessions).toBe(2);
+    expect(report.avgSessionSeconds).toBe(375);
+    expect(report.medianSessionSeconds).toBe(120);
+    expect(report.pctSessionsOver3Min).toBe(50);
+    expect(report.pctSessionsOver10Min).toBe(50);
+    expect(report.shift1To2Rate).toBe(50);
+    expect(report.firstDriveP95Ms).toBe(6000);
+    expect(report.firstDriveByQuality.low).toEqual({ count: 2, p50Ms: 2000, p95Ms: 4000 });
+    expect(report.rookieToLiveCount).toBe(2);
+    expect(report.rewardedAdsTotal).toBe(3);
+    expect(report.rewardedAdsPerSession).toBe(1.5);
+
+    const rendered = formatReport(report, 7);
+    expect(rendered).toContain("Avg session playtime");
+    expect(rendered).toContain("Sessions >= 3 min");
+    expect(rendered).toContain("Rookie -> Live conversions");
+    expect(rendered).toContain("Rewarded ads / session");
   });
 });

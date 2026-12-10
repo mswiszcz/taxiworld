@@ -220,6 +220,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     loadouts,
     adBonus,
     adPerks,
+    metrics,
   });
   registerWheelRoutes(app, {
     pool: options.pool,
@@ -228,6 +229,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     loadouts,
     wheel,
     adPerks,
+    metrics,
     today,
   });
   registerChallengeRoutes(app, { sessions, challenges });
