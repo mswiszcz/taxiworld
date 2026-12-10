@@ -20,6 +20,7 @@ In development, not released: there are no real players and no production data. 
 - Server is authoritative. Client messages are validated with the zod schemas in `shared/src/protocol.ts`.
 - Persistent data → Postgres (`DATABASE_URL`). Realtime/ephemeral state (auth sessions) → Redis (`REDIS_URL`). Never hardcode connection settings; see `.env.example`.
 - 3D models: Tripo only generates (or regenerates) organic silhouettes; hard-surface vehicles/props use `bpy`/`bmesh` (`tools/art/cabs/`, `tools/art/city_props.py`). Always follow `.agents/skills/3d-asset-pipeline/SKILL.md` (also symlinked at `.claude/skills/3d-asset-pipeline/SKILL.md`): align to GDD references, rebuild single targets, pass `npm run art:audit`, and inspect both `npm run art:inspect` and `npm run art:inspect:game` locally before running remote GPU verification. See `docs/art/Model Delivery.md`.
+- Git workflow: always end completed work with a commit (stage only your task's files; leave unrelated working-tree changes untouched). For bigger work, always develop in an isolated git worktree (under `.claude/worktrees/`) and squash-merge it into `main` when done, unless the user explicitly asks to wait before merging.
 
 ## Commands
 
