@@ -1,7 +1,6 @@
 import { mulberry32 } from "@taxiworld/shared";
 import {
   BoxGeometry,
-  Color,
   InstancedMesh,
   Matrix4,
   Mesh,
@@ -24,10 +23,12 @@ const FLAME_CALLS = 2;
 
 const drifting: CabFx = {
   smokeRate: 34,
+  dustRate: 30,
   sparkRate: 120,
   driftTier: 0,
   skidding: true,
   marking: true,
+  markStrength: 0.85,
   ignited: false,
   onset: false,
   landedAfter: 0,
@@ -40,6 +41,7 @@ const drifting: CabFx = {
 const landing: CabFx = {
   ...drifting,
   smokeRate: 0,
+  dustRate: 0,
   sparkRate: 0,
   skidding: false,
   marking: false,
@@ -96,6 +98,13 @@ describe("CabEffects smoke", () => {
     it("trails clumps behind the cab", () => {
       expect(smokeAfter(false, drifting, 0.5)).toBeGreaterThan(0);
     });
+
+    it("sprays ground dust at the rear tyres on its own", () => {
+      const dusty = { ...drifting, smokeRate: 0, sparkRate: 0 };
+      expect(smokeAfter(false, dusty, 0.5)).toBeGreaterThan(0);
+      expect(smokeAfter(false, { ...dusty, dustRate: 0 }, 0.5)).toBe(0);
+      expect(smokeAfter(true, dusty, 0.5)).toBeLessThan(smokeAfter(false, dusty, 0.5));
+    });
   });
 
   describe("with reduced motion", () => {
@@ -113,7 +122,14 @@ describe("CabEffects smoke", () => {
   });
 });
 
-const quiet: CabFx = { ...drifting, smokeRate: 0, sparkRate: 0, skidding: false, marking: false };
+const quiet: CabFx = {
+  ...drifting,
+  smokeRate: 0,
+  dustRate: 0,
+  sparkRate: 0,
+  skidding: false,
+  marking: false,
+};
 
 describe("CabEffects drift sparks", () => {
   beforeEach(() => {
@@ -538,7 +554,7 @@ describe("CabEffects draw calls", () => {
       const effects = effectsFor(false);
       play(
         effects,
-        { ...drifting, smokeRate: 0, sparkRate: 0, skidding: false, marking: false },
+        { ...drifting, smokeRate: 0, dustRate: 0, sparkRate: 0, skidding: false, marking: false },
         0.2,
       );
       expect(callsOf(effects)).toBe(0);
@@ -672,7 +688,11 @@ describe("CabEffects inside the budget", () => {
       const effects = limited(1);
       effects.splash(pose);
       expect(
-        worstCalls(effects, { ...drifting, smokeRate: 0, skidding: false, marking: false }, 0.3),
+        worstCalls(
+          effects,
+          { ...drifting, smokeRate: 0, dustRate: 0, skidding: false, marking: false },
+          0.3,
+        ),
       ).toBe(1);
     });
   });
@@ -683,7 +703,11 @@ describe("CabEffects inside the budget", () => {
       effects.debrisPuff(0, 0, 0);
       effects.splash(pose);
       expect(
-        worstCalls(effects, { ...drifting, smokeRate: 0, skidding: false, marking: false }, 0.3),
+        worstCalls(
+          effects,
+          { ...drifting, smokeRate: 0, dustRate: 0, skidding: false, marking: false },
+          0.3,
+        ),
       ).toBe(1);
     });
   });
@@ -740,11 +764,8 @@ describe("CabEffects reservations", () => {
   };
 
   const skidMarksOf = (effects: CabEffects): number => {
-    const mesh = meshWhere(
-      effects,
-      (child) => (child.material as { color?: Color }).color?.getHex() === 0x1b1b1f,
-    );
-    return mesh?.visible ? mesh.geometry.drawRange.count / 6 : 0;
+    const mesh = meshWhere(effects, (child) => child.name === "skids");
+    return mesh?.visible ? mesh.geometry.drawRange.count / 18 : 0;
   };
 
   const frontPuff = (smoke: InstancedMesh): number => {
@@ -900,7 +921,7 @@ describe("CabEffects reservations", () => {
   describe.each(PROFILES)("with a drift at any speed on %s", (_name, device) => {
     it.each([0.2, 0.5, 1])("lays whole clumps at %s of top", (share) => {
       const effects = effectsOn(device);
-      play(effects, { ...topDrift, smokeRate: 12 + 22 * share, sparkRate: 0 }, 0.3);
+      play(effects, { ...topDrift, smokeRate: 12 + 22 * share, dustRate: 0, sparkRate: 0 }, 0.3);
       const puffs = smokeOf(effects).count;
       expect(puffs).toBeGreaterThan(0);
       expect(puffs % 5).toBe(0);

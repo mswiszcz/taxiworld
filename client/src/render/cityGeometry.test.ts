@@ -159,7 +159,7 @@ it("keeps all mural corners on a facade", () => {
     flat,
   );
   const ads = new AdView(adSlots, flat.surfaceHeight, { wallMounts: geometry.wallAdMounts });
-  const mural = ads.group.getObjectByName("wall:") as InstancedMesh;
+  const mural = ads.group.getObjectByName("walls") as InstancedMesh;
   expect(mural.count).toBe(1);
   const matrix = new Matrix4();
   mural.getMatrixAt(0, matrix);

@@ -9,17 +9,18 @@ import {
   TextureLoader,
   Vector3,
   type BufferGeometry,
-  type Material,
   type Object3D,
 } from "three";
 import { PARODY_CREATIVES, adCreativeUrl } from "@taxiworld/shared";
 import { serverUrl } from "../net/serverUrl.ts";
+import { AdAtlas, applyAtlasUv } from "./adAtlas.ts";
 import type { TextureLoad } from "./adView.ts";
 import { InstanceLayer } from "./instanceLayer.ts";
 
 export interface BusAdOptions {
   loader?: TextureLoad;
   creatives?: readonly string[];
+  lowQuality?: boolean;
 }
 
 interface BusSpec {
@@ -29,7 +30,7 @@ interface BusSpec {
 
 const UP = new Vector3(0, 1, 0);
 const FRAME_COLOR = 0x222630;
-const PLACEHOLDER_COLOR = 0xf2e8cf;
+const PLACEHOLDER_HEX = "#f2e8cf";
 const WHITE = 0xffffff;
 const PANEL_OFFSET = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
 const FACE_DEPTH = 0.03;
@@ -70,24 +71,33 @@ function makeSpec(
 const BUS_AD_SPEC = makeSpec(4.4, 1.1, -0.3, 2.02, 1.198, 1.216);
 
 export class BusAdLayer {
-  private readonly parent: Object3D;
   private readonly load: TextureLoad;
   private readonly creatives: readonly string[];
+  private readonly atlas: AdAtlas;
   private readonly frameGeometry: BufferGeometry;
   private readonly faceGeometry: BufferGeometry;
   private readonly frameMaterial: MeshStandardMaterial;
+  private readonly faceMaterial: MeshStandardMaterial;
   private readonly frames: InstanceLayer;
-  private readonly layers = new Map<string, InstanceLayer>();
-  private readonly materials = new Map<string, MeshStandardMaterial>();
-  private readonly textures = new Map<string, Promise<Texture | undefined>>();
-  private readonly ownedTextures: Texture[] = [];
+  private readonly faces: InstanceLayer;
+  private readonly textures = new Map<string, Promise<void>>();
   private readonly scratch = new Matrix4();
   private disposed = false;
 
-  constructor(parent: Object3D, { loader = loadCreative, creatives }: BusAdOptions = {}) {
-    this.parent = parent;
+  constructor(
+    parent: Object3D,
+    { loader = loadCreative, creatives, lowQuality = false }: BusAdOptions = {},
+  ) {
     this.load = loader;
     this.creatives = creatives ?? PARODY_CREATIVES.billboard;
+    this.atlas = new AdAtlas({
+      cols: 4,
+      rows: 8,
+      width: lowQuality ? 1024 : 2048,
+      height: lowQuality ? 512 : 1024,
+      placeholderColor: PLACEHOLDER_HEX,
+      anisotropy: lowQuality ? 2 : 8,
+    });
     this.frameGeometry = new BoxGeometry(1, 1, 1);
     this.faceGeometry = new PlaneGeometry(1, 1);
     this.frameMaterial = new MeshStandardMaterial({
@@ -95,15 +105,28 @@ export class BusAdLayer {
       roughness: 0.75,
       flatShading: true,
     });
+    this.faceMaterial = applyAtlasUv(
+      new MeshStandardMaterial({
+        ...PANEL_OFFSET,
+        color: WHITE,
+        roughness: 0.5,
+        map: this.atlas.texture,
+      }),
+    );
     this.frames = new InstanceLayer(parent, this.frameGeometry, this.frameMaterial, {
       initialCapacity: 16,
       name: "bus_ad_frames",
+    });
+    this.faces = new InstanceLayer(parent, this.faceGeometry, this.faceMaterial, {
+      initialCapacity: 16,
+      uvRect: true,
+      name: "bus_ad_faces",
     });
   }
 
   begin(): void {
     this.frames.begin();
-    for (const layer of this.layers.values()) layer.begin();
+    this.faces.begin();
   }
 
   push(busMatrix: Matrix4, busId: number): void {
@@ -114,70 +137,42 @@ export class BusAdLayer {
     }
     const index = ((busId % this.creatives.length) + this.creatives.length) % this.creatives.length;
     const creativeId = this.creatives[index]!;
-    const layer = this.creativeLayer(creativeId);
+    this.ensureTexture(creativeId);
+    const rect = this.atlas.rectOf(creativeId);
     for (const local of spec.face) {
-      layer.pushMatrix(this.scratch.multiplyMatrices(busMatrix, local));
+      this.faces.pushUvRect(this.scratch.multiplyMatrices(busMatrix, local), rect);
     }
   }
 
   end(): void {
     this.frames.end();
-    for (const layer of this.layers.values()) layer.end();
+    this.faces.end();
   }
 
   dispose(): void {
     this.disposed = true;
     this.frames.dispose();
-    for (const layer of this.layers.values()) layer.dispose();
-    this.layers.clear();
+    this.faces.dispose();
     this.frameGeometry.dispose();
     this.faceGeometry.dispose();
     this.frameMaterial.dispose();
-    for (const material of this.materials.values()) (material as Material).dispose();
-    this.materials.clear();
-    for (const texture of this.ownedTextures) texture.dispose();
-    this.ownedTextures.length = 0;
+    this.faceMaterial.dispose();
+    this.atlas.dispose();
   }
 
-  private creativeLayer(creativeId: string): InstanceLayer {
-    const existing = this.layers.get(creativeId);
-    if (existing) return existing;
-    const material = new MeshStandardMaterial({
-      ...PANEL_OFFSET,
-      color: PLACEHOLDER_COLOR,
-      roughness: 0.5,
-    });
-    this.materials.set(creativeId, material);
-    const layer = new InstanceLayer(this.parent, this.faceGeometry, material, {
-      initialCapacity: 8,
-      name: `bus_ad:${creativeId}`,
-    });
-    layer.begin();
-    this.layers.set(creativeId, layer);
-    void this.loadTexture(creativeId).then((texture) => {
-      if (!texture || this.disposed) return;
-      material.map = texture;
-      material.color.setHex(WHITE);
-      material.needsUpdate = true;
-    });
-    return layer;
-  }
-
-  private loadTexture(creativeId: string): Promise<Texture | undefined> {
-    const cached = this.textures.get(creativeId);
-    if (cached) return cached;
+  private ensureTexture(creativeId: string): void {
+    if (this.textures.has(creativeId)) return;
     const pending = this.load(serverUrl(adCreativeUrl(creativeId))).then(
-      (texture) => {
+      (texture: Texture) => {
         if (this.disposed) {
           texture.dispose();
-          return undefined;
+          return;
         }
-        this.ownedTextures.push(texture);
-        return texture;
+        this.atlas.draw(creativeId, texture.image);
+        texture.dispose();
       },
       () => undefined,
     );
     this.textures.set(creativeId, pending);
-    return pending;
   }
 }

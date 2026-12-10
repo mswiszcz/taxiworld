@@ -161,7 +161,7 @@ class Atlas:
             image.save()
             for side in KTX2_SIZES:
                 path = os.path.join(textures, f"pack_vehicles-{side}.ktx2")
-                subprocess.run([vehicle_atlas.KTX2_ENCODER, "color-uastc", png, path, str(side)], check=True)
+                subprocess.run([vehicle_atlas.KTX2_ENCODER, "color", png, path, str(side)], check=True)
                 print(f"wrote {path} ({os.path.getsize(path)} bytes)")
         bpy.data.images.remove(image)
 

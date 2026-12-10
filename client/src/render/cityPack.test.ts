@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { BatchedMesh, MeshBasicMaterial } from "three";
 import {
   CollisionWorld,
   decodeHeights,
@@ -7,7 +8,7 @@ import {
   type CityEvent,
 } from "@taxiworld/shared";
 import { buildCityGeometry, type CitySurface } from "./cityGeometry.ts";
-import { bakeCityPack, unpackCityPack } from "./cityPack.ts";
+import { bakeCityPack, buildTransformedBatchedLayer, unpackCityPack } from "./cityPack.ts";
 import { CITY_QUALITY } from "./cityQuality.ts";
 import { ShutZones } from "./eventLayout.ts";
 import { LONDON_LANDMARKS, planLandmarks } from "./landmarks.ts";
@@ -300,5 +301,23 @@ describe("cityPack", () => {
         (item) => !shut.contains(item.position[0], item.position[1], RADIUS[item.kind]),
       ),
     ).toBe(true);
+  });
+
+  it("batches unpacked building chunks into a single BatchedMesh preserving Float16 pavement", () => {
+    const city = syntheticCity();
+    const bytes = bakeCityPack(city, "phone", "batch-test");
+    const pack = unpackCityPack(bytes.buffer as ArrayBuffer);
+    expect(pack.buildingChunks.length).toBeGreaterThan(0);
+
+    const material = new MeshBasicMaterial();
+    const batch = buildTransformedBatchedLayer(pack.buildingChunks, material);
+    expect(batch).toBeInstanceOf(BatchedMesh);
+    expect(batch.instanceCount).toBe(pack.buildingChunks.length);
+    const pav = batch.geometry.getAttribute("pavement") as
+      { isFloat16BufferAttribute?: boolean } | undefined;
+    expect(pav?.isFloat16BufferAttribute).toBe(true);
+
+    batch.dispose();
+    material.dispose();
   });
 });

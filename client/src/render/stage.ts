@@ -31,6 +31,7 @@ import type { QualityProfile } from "./quality.ts";
 import { FAR_BEYOND_FOG, FOG_NEAR, horizonFog } from "./sky.ts";
 import { hazeWalls } from "./fogTint.ts";
 import { SUN_DIRECTION, snapToShadowTexels } from "./shadowSnap.ts";
+import { applySkyShader, updateSkyTime } from "./skyShader.ts";
 import { setSkyReflection } from "./models/parts.ts";
 import type { StaticShadowFocus } from "./staticShadow.ts";
 
@@ -48,7 +49,7 @@ const SKY_INSIDE_FAR = 50;
 const SKY_RENDER_ORDER = Number.MAX_SAFE_INTEGER;
 const SKY_SEGMENTS = { around: 64, up: 32 } as const;
 const SUN = { color: "#FFE2B6", intensity: 3.5 } as const;
-const FILL = { sky: "#B8D6FF", ground: "#8480A0", intensity: 1.95 } as const;
+const FILL = { sky: "#C6DCFF", ground: "#C4A284", intensity: 2.6 } as const;
 const TARGET_FRAME_MS: Record<QualityProfile["name"], number> = {
   desktop: 16.7,
   phone: 33.3,
@@ -65,13 +66,7 @@ function skySphere(panorama: Texture): Mesh<SphereGeometry, MeshBasicMaterial> {
       depthWrite: false,
     }),
   );
-  sphere.material.customProgramCacheKey = () => "sky-sphere";
-  sphere.material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace(
-      "#include <project_vertex>",
-      "#include <project_vertex>\ngl_Position.z = gl_Position.w;",
-    );
-  };
+  applySkyShader(sphere.material, SUN_DIRECTION);
   sphere.scale.z = -1;
   sphere.frustumCulled = false;
   sphere.renderOrder = SKY_RENDER_ORDER;
@@ -182,6 +177,11 @@ export class Stage {
   private timing: PassTiming = UNTIMED;
   beforeRender?: () => void;
   afterRender?: () => void;
+  onShadowBake?: (ms: number) => void;
+  onCull?: (ms: number) => void;
+  onDprChange?: (from: number, to: number, frameMs: number) => void;
+  onContextLost?: () => void;
+  onContextRestored?: () => void;
   private readonly ahead = new Vector3();
   private readonly focusPoint = new Vector3();
   private staticShadow: StaticShadowFocus | undefined;
@@ -191,6 +191,14 @@ export class Stage {
   private environment: WebGLRenderTarget | undefined;
   private ownsEnvironment = false;
   private size = { width: 1, height: 1 };
+  private readonly handleContextLost = (event: Event): void => {
+    event.preventDefault();
+    this.onContextLost?.();
+  };
+  private readonly handleContextRestored = (): void => {
+    this.staticShadow?.invalidate?.();
+    this.onContextRestored?.();
+  };
 
   constructor(
     canvas: HTMLCanvasElement | undefined,
@@ -222,6 +230,8 @@ export class Stage {
     configureLighting(this.scene, this.sun, quality);
 
     this.post = settings && new PostChain(this.renderer, this.scene, this.camera, settings);
+    this.canvas.addEventListener("webglcontextlost", this.handleContextLost);
+    this.canvas.addEventListener("webglcontextrestored", this.handleContextRestored);
     this.resize();
   }
 
@@ -321,14 +331,27 @@ export class Stage {
   adaptDpr(frameMs: number): void {
     const next = this.dprControl.sample(frameMs);
     if (next === undefined) return;
+    const prev = this.renderer.getPixelRatio();
     this.renderer.setPixelRatio(next);
     this.renderer.setSize(this.size.width, this.size.height, false);
     this.post?.setSize(this.size.width, this.size.height, next);
+    this.onDprChange?.(prev, next, frameMs);
   }
 
   render(): void {
-    if (this.staticShadow?.needsBake) this.bakeStaticShadow?.();
-    this.cullCity?.(this.camera);
+    updateSkyTime(performance.now() / 1000);
+    if (this.staticShadow?.needsBake) {
+      const bakeStart = performance.now();
+      this.bakeStaticShadow?.();
+      this.onShadowBake?.(performance.now() - bakeStart);
+    }
+    if (this.onCull) {
+      const cullStart = performance.now();
+      this.cullCity?.(this.camera);
+      this.onCull(performance.now() - cullStart);
+    } else {
+      this.cullCity?.(this.camera);
+    }
     this.renderer.info.reset();
     this.sky?.position.copy(this.camera.position);
     this.beforeRender?.();
@@ -343,6 +366,8 @@ export class Stage {
   }
 
   dispose(): void {
+    this.canvas.removeEventListener("webglcontextlost", this.handleContextLost);
+    this.canvas.removeEventListener("webglcontextrestored", this.handleContextRestored);
     this.post?.dispose();
     this.disposeSky();
     this.scene.clear();

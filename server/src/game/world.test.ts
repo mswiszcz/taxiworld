@@ -6,6 +6,7 @@ import {
   FIRST_SHIFT_SECONDS,
   INTEREST_RADIUS,
   MAX_PLAYERS_PER_WORLD,
+  PARODY_CREATIVES,
   RECONNECT_GRACE_SECONDS,
   TICK_RATE,
   adSlotProp,
@@ -438,8 +439,8 @@ describe("World parody ads", () => {
     world.add(profileFor("a"), client);
     const welcome = messages[0] as Extract<ServerMessage, { t: "welcome" }>;
     expect(welcome.ads).toEqual([
-      [0, "parody-baker-st-crackers-wide"],
-      [1, "parody-space-taxi-tall"],
+      [0, PARODY_CREATIVES.billboard[0]],
+      [1, PARODY_CREATIVES.post[1 % PARODY_CREATIVES.post.length]],
     ]);
   });
 
@@ -455,8 +456,8 @@ describe("World parody ads", () => {
     const expected = {
       t: "ads",
       ads: [
-        [0, "parody-britbites-wide"],
-        [1, "parody-pigeon-post-tube-tall"],
+        [0, PARODY_CREATIVES.billboard[1 % PARODY_CREATIVES.billboard.length]],
+        [1, PARODY_CREATIVES.post[2 % PARODY_CREATIVES.post.length]],
       ],
     };
     expect(adMessages(first.messages)).toEqual([expected]);
@@ -746,6 +747,57 @@ describe("World paid ads", () => {
       world.add(profileFor("a"), recorder().client);
       twoSamples(world);
       expect(recorded).toEqual([]);
+    });
+  });
+
+  describe("devPower message", () => {
+    it("grants, triggers, fills nitro, and clears superpowers when not in production", () => {
+      const world = quietWorld();
+      const { client } = recorder();
+      world.add(profileFor("a"), client);
+      const cab = world.simulation.find("a")!;
+      world.simulation.parcels.parcels.length = 0;
+      cab.item = null;
+      world.handle("a", { t: "startShift" });
+
+      world.handle("a", { t: "devPower", action: "grant", item: "tubeWarp" });
+      expect(cab.item).toBe("tubeWarp");
+
+      world.handle("a", { t: "devPower", action: "trigger", item: "midas" });
+      world.step();
+      expect(cab.item).toBeNull();
+      expect(cab.effects.some((e) => e.kind === "midas")).toBe(true);
+
+      cab.car.nitro = 0.1;
+      world.handle("a", { t: "devPower", action: "fillNitro" });
+      expect(cab.car.nitro).toBe(1);
+
+      world.handle("a", { t: "devPower", action: "clear" });
+      expect(cab.effects).toEqual([]);
+      expect(cab.item).toBeNull();
+    });
+
+    it("ignores devPower when NODE_ENV is production", () => {
+      const prevEnv = process.env.NODE_ENV;
+      process.env.NODE_ENV = "production";
+      try {
+        const world = quietWorld();
+        const { client } = recorder();
+        world.add(profileFor("a"), client);
+        const cab = world.simulation.find("a")!;
+        world.simulation.parcels.parcels.length = 0;
+        world.handle("a", { t: "startShift" });
+        cab.item = null;
+
+        world.handle("a", { t: "devPower", action: "grant", item: "juggernaut" });
+        world.handle("a", { t: "devPower", action: "trigger", item: "midas" });
+        world.step();
+
+        expect(cab.item).toBeNull();
+        expect(cab.effects).toEqual([]);
+      } finally {
+        process.env.NODE_ENV = prevEnv;
+      }
     });
   });
 });

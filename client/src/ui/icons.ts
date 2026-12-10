@@ -25,6 +25,10 @@ const ITEM_PATHS: Record<ItemId, string> = {
   goldenHail: "M12 2l2.4 6.6L21 9l-5.2 4.2L17.4 20 12 16.4 6.6 20l1.6-6.8L3 9l6.6-.4z",
   midas:
     "M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 4l2.2 3.8L18 9l-1.5 5H7.5L6 9l3.8.8z M8 15.5h8v2H8z",
+  tubeWarp:
+    "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zm0 3a5 5 0 1 1 0 10 5 5 0 0 1 0-10z M2 10.5h20v3H2z",
+  phantomFleet: "M12 3l4 7-4-2-4 2z M6 13l4 7-4-2-4 2z M18 13l4 7-4-2-4 2z",
+  driftStorm: "M13 2L5 13h5l-1 9 8-11h-5z M3 17c2 3 6 4 10 3",
 };
 
 const CONTROL_PATHS = {

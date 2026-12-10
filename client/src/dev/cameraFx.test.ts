@@ -1,4 +1,4 @@
-import { Mesh, PerspectiveCamera, type Color } from "three";
+import { Mesh, PerspectiveCamera } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Pose } from "../net/interpolation.ts";
 import { selectQuality } from "../render/quality.ts";
@@ -69,11 +69,7 @@ describe("stageFx", () => {
       const staged = stageFx(fx, contextFor());
       let marks = 0;
       staged.root.traverse((child) => {
-        if (
-          child instanceof Mesh &&
-          child.visible &&
-          (child.material as { color?: Color }).color?.getHex() === 0x1b1b1f
-        ) {
+        if (child instanceof Mesh && child.visible && child.name === "skids") {
           marks = child.geometry.drawRange.count;
         }
       });

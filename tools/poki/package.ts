@@ -70,7 +70,7 @@ for (const entry of sized) {
 mkdirSync(dirname(zip), { recursive: true });
 rmSync(zip, { force: true });
 try {
-  execFileSync("zip", ["-r", "-X", "-q", zip, ".", "-x", "*/.*", ".*"], {
+  execFileSync("zip", ["-9", "-r", "-X", "-q", zip, ".", "-x", "*/.*", ".*"], {
     cwd: build,
     stdio: "inherit",
   });

@@ -1,4 +1,4 @@
-import { Color, SRGBColorSpace, Texture } from "three";
+import { Color, RepeatWrapping, SRGBColorSpace, Texture } from "three";
 import { describe, expect, it } from "vitest";
 import { horizonFog, loadSky } from "./sky.ts";
 
@@ -36,6 +36,7 @@ describe("loadSky", () => {
       const texture = await loadSky({ skyTexture: 2048 }, load);
       expect(texture.colorSpace).toBe(SRGBColorSpace);
       expect(texture.flipY).toBe(false);
+      expect(texture.wrapS).toBe(RepeatWrapping);
     });
   });
 });

@@ -73,4 +73,18 @@ describe("groundOcclusionGeometry", () => {
       expect(groundOcclusionGeometry([{ footprint: line }], slope)).toBeUndefined();
     });
   });
+
+  describe("with simple detail", () => {
+    it("stays outside the footprint with fewer triangles than full", () => {
+      const simple = groundOcclusionGeometry([{ footprint: square }], slope, "simple")!;
+      expect(simple.getIndex()!.count).toBeLessThan(geometry.getIndex()!.count);
+      const p = simple.getAttribute("position");
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i);
+        const y = -p.getZ(i);
+        const inside = pointInPolygon(x, y, square) && x > 0.01 && x < 9.99 && y > 0.01 && y < 9.99;
+        expect(inside).toBe(false);
+      }
+    });
+  });
 });

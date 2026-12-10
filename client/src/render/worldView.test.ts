@@ -1318,4 +1318,18 @@ describe("WorldView remote car models", () => {
     expect(trafficBus.count).toBe(0);
     expect(trafficBus.visible).toBe(false);
   });
+
+  it("renders two hologram wingmen on phantomFleet mesh when phantomFleet effect is active", () => {
+    const world = view();
+    const phantomMesh = world.root.getObjectByName("phantomFleet") as InstancedMesh;
+    expect(phantomMesh).toBeDefined();
+
+    world.update(frame({ remotes: [{ ...cab, net: 2, effects: ["phantomFleet"] }] }));
+    expect(phantomMesh.count).toBe(2);
+    expect(phantomMesh.visible).toBe(true);
+
+    world.update(frame({ time: 2, remotes: [{ ...cab, net: 2, effects: [] }] }));
+    expect(phantomMesh.count).toBe(0);
+    expect(phantomMesh.visible).toBe(false);
+  });
 });

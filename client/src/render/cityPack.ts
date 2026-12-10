@@ -5,6 +5,7 @@ import {
   DataTexture,
   DataUtils,
   Float16BufferAttribute,
+  Matrix4,
   RedFormat,
   Sphere,
   Vector3,
@@ -583,6 +584,7 @@ export function bakeCityPack(
   const occlusion = groundOcclusionGeometry(
     city.buildings.filter((_, index) => !geometry.skippedBuildings.has(index)),
     surface.surfaceHeight,
+    quality === "desktop" ? "full" : "simple",
   );
 
   const exits = exitRects(riverEdges, city.bounds, settings.outskirts);
@@ -1047,6 +1049,62 @@ export function buildBatchedLayer(
     batch.addInstance(batch.addGeometry(geometry));
     geometry.dispose();
   }
+  return batch;
+}
+
+export interface TransformedChunk {
+  geometry: BufferGeometry;
+  minX?: number;
+  minY?: number;
+  minZ?: number;
+  scale?: number;
+}
+
+/**
+ * Packs pre-built chunks (with optional per-chunk scale/translation) into one BatchedMesh,
+ * preserving Float16 attributes such as `pavement` on unpacked building geometry.
+ */
+export function buildTransformedBatchedLayer(
+  chunks: readonly TransformedChunk[],
+  material: Material,
+): BatchedMesh {
+  let vertices = 0;
+  let indices = 0;
+  for (const { geometry } of chunks) {
+    vertices += geometry.getAttribute("position").count;
+    indices += geometry.index ? geometry.index.count : 0;
+  }
+  const batch = new BatchedMesh(
+    Math.max(1, chunks.length),
+    Math.max(3, vertices),
+    indices,
+    material,
+  );
+  batch.sortObjects = false;
+  const matrix = new Matrix4();
+  let checkedFloat16 = false;
+  for (const { geometry, minX = 0, minY = 0, minZ = 0, scale = 1 } of chunks) {
+    const geoId = batch.addGeometry(geometry);
+    if (!checkedFloat16) {
+      checkedFloat16 = true;
+      const sourcePav = geometry.getAttribute("pavement") as
+        (BufferAttribute & { isFloat16BufferAttribute?: boolean }) | undefined;
+      const batchPav = batch.geometry.getAttribute("pavement");
+      if (sourcePav?.isFloat16BufferAttribute && batchPav?.array instanceof Uint16Array) {
+        batch.geometry.setAttribute(
+          "pavement",
+          new Float16BufferAttribute(batchPav.array, batchPav.itemSize),
+        );
+      }
+    }
+    const instId = batch.addInstance(geoId);
+    if (scale !== 1 || minX !== 0 || minY !== 0 || minZ !== 0) {
+      matrix.makeScale(scale, scale, scale).setPosition(minX, minY, minZ);
+      batch.setMatrixAt(instId, matrix);
+    }
+    geometry.dispose();
+  }
+  batch.computeBoundingSphere();
   return batch;
 }
 

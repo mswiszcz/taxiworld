@@ -68,6 +68,10 @@ export class TipTracker {
     this.lastTipAt = -Infinity;
   }
 
+  holdCombo(now: number): void {
+    if (this.combo > 0) this.lastTipAt = Math.max(this.lastTipAt, now);
+  }
+
   currentCombo(now: number): number {
     return now - this.lastTipAt <= COMBO_WINDOW_SECONDS ? this.combo : 0;
   }

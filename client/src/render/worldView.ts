@@ -89,7 +89,7 @@ import { JuggernautMorph, type MorphPose } from "./juggernautMorph.ts";
 import { TrafficBrakes } from "./trafficBrake.ts";
 import { buildCar, glassMaterial, takeGlass } from "./models/car.ts";
 import { isModelLoaded, loadModelFile } from "./models/library.ts";
-import { applySharedStaticShadow } from "./staticShadow.ts";
+import { applySharedStaticShadowMaterial } from "./staticShadow.ts";
 import { glowGeometry } from "./models/effects.ts";
 import {
   bakeCabParts,
@@ -163,6 +163,7 @@ export interface CabPose {
   look: CabLook;
   passengers?: Seating;
   braking?: boolean;
+  reversing?: boolean;
   vip?: boolean;
   immune?: boolean;
   frame?: Matrix4;
@@ -369,6 +370,7 @@ export class WorldView {
   private cheerUntil = 0;
   private cheerHold = false;
   onCheer: ((id: number, x: number, y: number, z: number, distance: number) => void) | undefined;
+  onCabBatch?: (label: string, ms: number) => void;
   private readonly customerRings: InstanceLayer;
   private readonly customerMarkers: InstanceLayer;
   private readonly emblems = new Map<EmblemKind, InstanceLayer>();
@@ -378,6 +380,8 @@ export class WorldView {
   private readonly busAdMatrix = new Matrix4();
   private readonly immuneRings: InstanceLayer;
   private readonly glows: InstanceLayer;
+  private readonly phantoms: InstanceLayer;
+  private readonly phantomMatrix = new Matrix4();
   private readonly kerbPoints = new Map<number, Vec2>();
   private readonly kerbGroups = new Map<number, Vec2[]>();
   private readonly bodies = new Map<number, BodyDynamics>();
@@ -438,7 +442,7 @@ export class WorldView {
         return [
           variant,
           this.layer(geometry, materials[trafficFile(variant)], {
-            castShadow: true,
+            castShadow: crowdQuality.castShadow,
             colored: true,
             braking: true,
             name: `traffic:${variant}`,
@@ -522,7 +526,7 @@ export class WorldView {
       );
       this.emblems.set(kind, this.layer(emblemGeometry(), material, {}));
     }
-    this.busAds = new BusAdLayer(this.root);
+    this.busAds = new BusAdLayer(this.root, { lowQuality: this.fullBuildLimit <= 4 });
     const immuneRing = new RingGeometry(2.7, 3.25, 40);
     immuneRing.rotateX(-Math.PI / 2);
     this.immuneRings = this.layer(
@@ -551,6 +555,19 @@ export class WorldView {
         }),
       ),
       {},
+    );
+    this.phantoms = this.layer(
+      trafficGeometry("blackcab"),
+      this.own(
+        new MeshBasicMaterial({
+          color: ITEM_COLORS.phantomFleet,
+          transparent: true,
+          opacity: 0.42,
+          depthWrite: false,
+          blending: AdditiveBlending,
+        }),
+      ),
+      { name: "phantomFleet" },
     );
   }
 
@@ -671,9 +688,10 @@ export class WorldView {
       yaw,
       this.shadowFootprint,
     );
+    const reversing = cab.reversing ?? forwardSpeedOf(cab) < -0.5;
     if (own) {
       if (morph.cabVisible && cab.frame) {
-        this.halos.push(cab.frame, this.lampsOf(cab.car), cab.braking);
+        this.halos.push(cab.frame, this.lampsOf(cab.car), cab.braking, reversing);
       }
     } else if (morph.cabVisible) {
       const batch = this.remoteBatch(cab);
@@ -686,7 +704,7 @@ export class WorldView {
         if (passenger && seat) this.passengers.push(body, seat, passenger);
       });
       this.drawDriver(cab, body, frame);
-      this.halos.push(body, this.lampsOf(cab.car), cab.braking);
+      this.halos.push(body, this.lampsOf(cab.car), cab.braking, reversing);
     }
     if (morph.busVisible) {
       this.activeBuses.add(cab.net);
@@ -708,7 +726,7 @@ export class WorldView {
           this.juggernautWheels,
         );
       }
-      this.halos.push(busMatrix, this.trafficLamps.get("bus")!, cab.braking);
+      this.halos.push(busMatrix, this.trafficLamps.get("bus")!, cab.braking, reversing);
     }
     if (!own && morph.swapped) {
       this.particles.burst(
@@ -764,6 +782,27 @@ export class WorldView {
       const pulse = 1 + Math.sin(frame.time * 9 + cab.net) * 0.1;
       this.parcelRings.push(cab.x, cab.z + 0.2, -cab.y, 0, 1.15 * pulse, ITEM_COLORS.midas);
       this.parcelRings.push(cab.x, cab.z + 0.7, -cab.y, 0, 1.05 * pulse, ITEM_COLORS.midas);
+    }
+    if (cab.effects.includes("phantomFleet")) {
+      for (const side of [-1, 1] as const) {
+        const hoverBob = 0.06 + Math.sin(frame.time * 6 + cab.net + side) * 0.06;
+        this.phantomMatrix
+          .makeTranslation(cab.x, cab.z + hoverBob, -cab.y)
+          .multiply(this.step.makeRotationY(yaw))
+          .multiply(
+            this.step.makeTranslation(
+              -ITEMS.phantomFleet.wingBack,
+              0,
+              ITEMS.phantomFleet.wingSide * side,
+            ),
+          );
+        this.phantoms.pushMatrix(this.phantomMatrix);
+      }
+    }
+    if (cab.effects.includes("driftStorm")) {
+      const pulse = 1 + Math.sin(frame.time * 14 + cab.net) * 0.12;
+      this.parcelRings.push(cab.x, cab.z + 0.24, -cab.y, 0, 1.2 * pulse, ITEM_COLORS.driftStorm);
+      this.parcelRings.push(cab.x, cab.z + 0.75, -cab.y, 0, 1.05 * pulse, ITEM_COLORS.driftStorm);
     }
     if (cab.tier === "royal") {
       const pulse = 1 + Math.sin(frame.time * 5 + cab.net) * 0.12;
@@ -993,6 +1032,7 @@ export class WorldView {
     this.batchSeen.set(key, this.now);
     let batch = this.cabBatches.get(key);
     if (batch) return batch;
+    const start = this.onCabBatch ? performance.now() : 0;
     const rig = buildCar(car, undefined, tier, look, "baked");
     const resources: CabBatch["resources"] = [];
     try {
@@ -1004,18 +1044,19 @@ export class WorldView {
       const layers = bakeCabParts(rig.root).map(({ geometry, map }) => {
         resources.push(geometry);
         const material = map ? cabMaterial(map, resources) : withBakedAo(bakedMaterial);
+        applySharedStaticShadowMaterial(material);
         const layer = new InstanceLayer(this.root, geometry, material, {
           castShadow: true,
         });
         layer.begin();
         return layer;
       });
-      applySharedStaticShadow(this.root);
       batch = { layers, resources };
     } finally {
       rig.dispose();
     }
     this.cabBatches.set(key, batch);
+    this.onCabBatch?.(key, performance.now() - start);
     return batch;
   }
 
@@ -1209,6 +1250,7 @@ export class WorldView {
           frame.time,
         ),
         jumper.lift,
+        this.fullBuildLimit <= 4 ? "far" : "near",
       );
     }
   }
@@ -1251,6 +1293,7 @@ export class WorldView {
         time,
       ),
       reaction.lift,
+      this.fullBuildLimit <= 4 ? "far" : "near",
     );
     this.shadows.push(x, y, z, 0, PERSON_FOOTPRINT);
     return { x, y, z };
@@ -1524,7 +1567,12 @@ export class WorldView {
         PERSON_FOOTPRINT,
         this.crowdCastShadow ? 1 : 1.15,
       );
-    this.figures.push(figure, person.motion, person.raised, person.detail);
+    this.figures.push(
+      figure,
+      person.motion,
+      person.raised,
+      this.fullBuildLimit <= 4 ? "far" : person.detail,
+    );
   }
 
   private collectCars(frame: WorldViewFrame): void {

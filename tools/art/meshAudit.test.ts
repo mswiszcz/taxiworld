@@ -111,4 +111,83 @@ describe("meshAudit", () => {
     );
     expect(auditCarScene("testcab.glb", scene).some((p) => p.includes("non-finite"))).toBe(true);
   });
+
+  it("flags laterally off-center wheel axles", () => {
+    const scene = makeCleanCar();
+    const car = scene.getObjectByName("testcab") as Group;
+    for (const [name, x, z] of [
+      ["wheel_fl", 1.2, 0.98],
+      ["wheel_fr", 1.2, -0.82],
+    ] as const) {
+      const wheel = new Mesh(new BoxGeometry(0.6, 0.6, 0.25), new MeshStandardMaterial({ name: "tyre" }));
+      wheel.name = name;
+      wheel.position.set(x, 0.3, z);
+      car.add(wheel);
+    }
+    const problems = auditCarScene("testcab.glb", scene);
+    expect(problems.some((p) => p.includes("wheel_fl/wheel_fr centered at Z="))).toBe(true);
+  });
+
+  it("flags detached floating trim islands inside the cabin", () => {
+    const scene = makeCleanCar();
+    const body = scene.getObjectByName("body") as Group;
+    const interior = scene.getObjectByName("body_interior") as Mesh;
+    interior.scale.set(0.6, 0.35, 0.6);
+    interior.position.set(0, 0.45, 0);
+    const island = new Mesh(
+      new BoxGeometry(0.2, 0.2, 0.2),
+      new MeshStandardMaterial({ name: "trim" }),
+    );
+    island.name = "body_trim_island";
+    island.position.set(0, 1.15, 0);
+    body.add(island);
+    const problems = auditCarScene("testcab.glb", scene);
+    expect(problems.some((p) => p.includes("floating cabin island"))).toBe(true);
+  });
+
+  it("flags a hollow see-through front grille", () => {
+    const scene = makeCleanCar();
+    const body = scene.getObjectByName("body") as Group;
+    const paint = body.children[0] as Mesh;
+    const idx = paint.geometry.getIndex()!;
+    const pos = paint.geometry.getAttribute("position");
+    const kept: number[] = [];
+    for (let i = 0; i < idx.count; i += 3) {
+      const a = idx.getX(i);
+      const b = idx.getX(i + 1);
+      const c = idx.getX(i + 2);
+      const cx = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3;
+      if (Math.abs(cx - 2.0) > 0.05) kept.push(a, b, c);
+    }
+    paint.geometry.setIndex(kept);
+    const interior = scene.getObjectByName("body_interior") as Mesh;
+    interior.scale.set(0.4, 0.2, 0.4);
+    interior.position.y = 1.4;
+    const trim = scene.getObjectByName("body_trim") as Mesh;
+    trim.position.x = -1.2;
+    const problems = auditCarScene("testcab.glb", scene);
+    expect(problems.some((p) => p.includes("front grille see-through gap"))).toBe(true);
+  });
+
+  it("flags inverted exterior paint triangle winding", () => {
+    const scene = makeCleanCar();
+    const body = scene.getObjectByName("body") as Group;
+    const oldPaint = body.children[0] as Mesh;
+    const paint = new Mesh(
+      withUv1(new BoxGeometry(4.0, 1.4, 1.8, 2, 2, 2)),
+      oldPaint.material,
+    );
+    paint.name = "body";
+    paint.position.set(0, 0.9, 0);
+    const idx = paint.geometry.getIndex()!;
+    const flipped: number[] = [];
+    for (let i = 0; i < idx.count; i += 3) {
+      flipped.push(idx.getX(i), idx.getX(i + 2), idx.getX(i + 1));
+    }
+    paint.geometry.setIndex(flipped);
+    body.remove(oldPaint);
+    body.add(paint);
+    const problems = auditCarScene("testcab.glb", scene);
+    expect(problems.some((p) => p.includes("inverted exterior paint winding"))).toBe(true);
+  });
 });

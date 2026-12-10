@@ -97,6 +97,11 @@ describe("groundPlane", () => {
     expect(settled(camber, Math.PI).roll).toBeCloseTo(-Math.atan(CAMBER));
   });
 
+  it("rolls fully on a steep cross slope", () => {
+    expect(settled(northUp, 0).roll).toBeCloseTo(Math.atan(GRADE));
+    expect(settled(northUp, Math.PI).roll).toBeCloseTo(-Math.atan(GRADE));
+  });
+
   it.each([
     ["one wheel", (x: number, y: number) => (x > 0.5 && y > 0.5 ? 0.15 : 0)],
     ["two wheels", (_x: number, y: number) => (y > 0.5 ? 0.25 : 0)],
@@ -109,10 +114,9 @@ describe("groundPlane", () => {
   });
 
   describe("when wedged on steep ground", () => {
-    it("bounds roll to road camber", () => {
-      const roll = settled(northUp, 0).roll;
-      expect(roll).toBeGreaterThan(0);
-      expect(roll).toBeLessThanOrEqual(Math.atan(0.025) + 1e-9);
+    it("bounds roll to the steepest ramp", () => {
+      const cliff: HeightAt = (_x, y) => y * 0.9;
+      expect(settled(cliff, 0).roll).toBeLessThanOrEqual(Math.atan(0.3) + 1e-9);
     });
 
     it("bounds pitch to the steepest ramp", () => {
@@ -134,6 +138,7 @@ describe("settled lift", () => {
     ["uphill", eastUp, 0],
     ["downhill", eastUp, Math.PI],
     ["on a camber", camber, 0.4],
+    ["on a steep cross slope", northUp, 0],
     ["flat", flat, 1],
   ] as const)("seats all wheels %s", (_name, heightAt, heading) => {
     for (const gap of placed(heightAt, 0, 0, heading, settled(heightAt, heading))) {
@@ -219,6 +224,18 @@ describe("TiltFollower", () => {
       let tilt = follower.step(below, true, FRAME);
       for (let i = 0; i < 180; i++) tilt = follower.step(below, true, FRAME);
       expect(Math.abs(tilt.pitch)).toBeLessThan(0.01);
+    });
+
+    it("levels roll in air instead of following the ground below", () => {
+      const follower = new TiltFollower();
+      const onSlope = wheelGround(northUp, 0, 0, 0, 0, CAB);
+      expect(follower.step(onSlope, false, FRAME).roll).toBeCloseTo(Math.atan(GRADE));
+      const below = wheelGround(northUp, 0, 0, 3, Math.PI, CAB);
+      let tilt = follower.step(below, true, FRAME);
+      expect(tilt.roll).toBeGreaterThan(0);
+      expect(tilt.roll).toBeLessThan(Math.atan(GRADE));
+      for (let i = 0; i < 180; i++) tilt = follower.step(below, true, FRAME);
+      expect(Math.abs(tilt.roll)).toBeLessThan(0.01);
     });
   });
 });

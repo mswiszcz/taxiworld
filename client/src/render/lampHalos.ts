@@ -38,6 +38,13 @@ const STYLES: Record<LampKind, HaloStyle> = {
   tail: { color: new Color("#ff2a2a"), size: 0.45, strength: 0.22 },
 };
 const BRAKING = { strength: 0.6, grow: 1.15 };
+const CONES: Record<LampKind, { length: number; width: number; strength: number }> = {
+  head: { length: 8, width: 2.4, strength: 0.18 },
+  tail: { length: 3, width: 1.2, strength: 0.035 },
+};
+const BRAKING_CONE = { strength: 0.22, grow: 1.3 };
+const REVERSE_CONE = { strength: 0.22, grow: 1.15, color: new Color("#f5f9ff") };
+const CONE_LIFT = 0.06;
 const FADE = { edgeOn: 0.05, full: 0.65, near: 100, far: 120 };
 const DISPLAY_SPACE_STRENGTH = 0.35;
 const INITIAL_CAPACITY = 64;
@@ -118,11 +125,63 @@ function haloMaterial(): MeshBasicMaterial {
   return material;
 }
 
+function coneMaterial(): MeshBasicMaterial {
+  const material = new MeshBasicMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    fog: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -4,
+  });
+  material.customProgramCacheKey = () => "lamp-cone-floor";
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+      varying vec2 vConePos;`,
+      )
+      .replace(
+        "#include <project_vertex>",
+        `#include <project_vertex>
+      vConePos = position.xy;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+      varying vec2 vConePos;`,
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+      {
+        float coneDist = clamp(vConePos.y + 0.5, 0.0, 1.0);
+        float coneHalfWidth = mix(0.05, 0.5, coneDist * (2.0 - coneDist));
+        float coneEdgeFade = 1.0 - smoothstep(coneHalfWidth * 0.45, coneHalfWidth, abs(vConePos.x));
+        float coneAxialFade = (1.0 - smoothstep(0.0, 1.0, coneDist)) * smoothstep(0.0, 0.12, coneDist);
+        diffuseColor.rgb *= coneEdgeFade * coneAxialFade;
+      }
+      #ifdef TONE_MAPPING
+      diffuseColor.rgb *= ${DISPLAY_SPACE_STRENGTH.toFixed(2)};
+      #endif`,
+      );
+  };
+  return material;
+}
+
 export class LampHalos {
   private mesh: InstancedMesh;
+  private cones: InstancedMesh;
   private count = 0;
   private readonly geometry = new PlaneGeometry(1, 1);
   private readonly material = haloMaterial();
+  private readonly coneMaterial = coneMaterial();
+  private readonly coneDir = new Vector3();
+  private readonly coneSide = new Vector3();
+  private readonly coneCentre = new Vector3();
   private readonly matrix = new Matrix4();
   private readonly position = new Vector3();
   private readonly axis = new Vector3();
@@ -134,6 +193,7 @@ export class LampHalos {
   constructor(private readonly parent: Object3D) {
     this.mesh = this.create(INITIAL_CAPACITY);
     this.mesh.visible = true;
+    this.cones = this.createCones(INITIAL_CAPACITY);
   }
 
   begin(eye?: Vector3): void {
@@ -141,7 +201,7 @@ export class LampHalos {
     this.eye = eye;
   }
 
-  push(body: Matrix4, lamps: readonly CarLamp[], braking = false): void {
+  push(body: Matrix4, lamps: readonly CarLamp[], braking = false, reversing = false): void {
     for (const lamp of lamps) {
       const style = STYLES[lamp.kind];
       const braked = braking && lamp.kind === "tail";
@@ -158,6 +218,7 @@ export class LampHalos {
       if (this.count >= this.mesh.instanceMatrix.count) this.grow();
       this.mesh.setMatrixAt(this.count, this.matrix);
       this.mesh.setColorAt(this.count, this.color.copy(style.color).multiplyScalar(strength));
+      this.pushCone(body, lamp.kind, braked, reversing);
       this.count++;
     }
   }
@@ -167,13 +228,45 @@ export class LampHalos {
     this.mesh.visible = this.count > 0;
     this.upload(this.mesh.instanceMatrix, 16);
     if (this.mesh.instanceColor) this.upload(this.mesh.instanceColor, 3);
+    this.cones.count = this.count;
+    this.cones.visible = this.count > 0;
+    this.upload(this.cones.instanceMatrix, 16);
+    if (this.cones.instanceColor) this.upload(this.cones.instanceColor, 3);
   }
 
   dispose(): void {
     this.parent.remove(this.mesh);
     this.mesh.dispose();
+    this.parent.remove(this.cones);
+    this.cones.dispose();
     this.geometry.dispose();
     this.material.dispose();
+    this.coneMaterial.dispose();
+  }
+
+  private pushCone(body: Matrix4, kind: LampKind, braked: boolean, reversing: boolean): void {
+    const style = CONES[kind];
+    const reverseCone = reversing && kind === "tail";
+    const length =
+      style.length * (braked ? BRAKING_CONE.grow : 1) * (reverseCone ? REVERSE_CONE.grow : 1);
+    const strength = reverseCone
+      ? REVERSE_CONE.strength
+      : braked
+        ? BRAKING_CONE.strength
+        : style.strength;
+    const coneColor = reverseCone ? REVERSE_CONE.color : STYLES[kind].color;
+    this.coneDir.copy(this.axis).setY(0).normalize();
+    this.coneSide.crossVectors(this.coneDir, UP).normalize();
+    this.coneCentre.set(this.position.x, body.elements[13]! + CONE_LIFT, this.position.z);
+    this.coneCentre.addScaledVector(this.coneDir, length / 2);
+    this.matrix.makeBasis(
+      this.coneSide.multiplyScalar(style.width),
+      this.coneDir.multiplyScalar(length),
+      UP,
+    );
+    this.matrix.setPosition(this.coneCentre);
+    this.cones.setMatrixAt(this.count, this.matrix);
+    this.cones.setColorAt(this.count, this.color.copy(coneColor).multiplyScalar(strength));
   }
 
   private upload(attribute: BufferAttribute, itemSize: number): void {
@@ -194,6 +287,18 @@ export class LampHalos {
     return mesh;
   }
 
+  private createCones(capacity: number): InstancedMesh {
+    const mesh = new InstancedMesh(this.geometry, this.coneMaterial, capacity);
+    mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    mesh.setColorAt(0, this.color.set("#000000"));
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 3;
+    mesh.count = 0;
+    mesh.visible = false;
+    this.parent.add(mesh);
+    return mesh;
+  }
+
   private grow(): void {
     const previous = this.mesh;
     const next = this.create(previous.instanceMatrix.count * 2);
@@ -206,5 +311,16 @@ export class LampHalos {
     this.parent.remove(previous);
     previous.dispose();
     this.mesh = next;
+    const previousCones = this.cones;
+    const nextCones = this.createCones(previousCones.instanceMatrix.count * 2);
+    for (let i = 0; i < this.count; i++) {
+      previousCones.getMatrixAt(i, this.matrix);
+      nextCones.setMatrixAt(i, this.matrix);
+      previousCones.getColorAt(i, this.color);
+      nextCones.setColorAt(i, this.color);
+    }
+    this.parent.remove(previousCones);
+    previousCones.dispose();
+    this.cones = nextCones;
   }
 }

@@ -14,6 +14,11 @@ const RELIEF_NEAR = 12;
 const RELIEF_FAR = 45;
 const SUNK_GROUND = 0.3;
 const MAX_SINK_PUSH = 20;
+const WET_PUDDLE_FROM = 0.02;
+const WET_PUDDLE_TO = 0.28;
+const WET_PUDDLE_DARKEN = 0.28;
+const WET_PUDDLE_ROUGHNESS = 0.34;
+const WET_ROUGHNESS_FLOOR = 0.16;
 const UNDER_ROAD = {
   footways: "if (onRoad && vSurface.z > 0.5) discard;",
   hide: "if (onRoad) discard;",
@@ -36,6 +41,7 @@ export interface GroundDetailOptions {
   roadMask?: RoadMaskTexture;
   underRoad?: "footways" | "hide" | "sink";
   stoneCourses?: boolean;
+  wetRoads?: boolean;
 }
 
 export type Surface = "asphalt" | "slab" | "plaza" | "grass" | "none";
@@ -75,9 +81,9 @@ export function applyGroundDetail(
   detail: Texture,
   options: GroundDetailOptions = {},
 ): void {
-  const { triplanar, riverMask, roadMask, underRoad = "hide", stoneCourses } = options;
+  const { triplanar, riverMask, roadMask, underRoad = "hide", stoneCourses, wetRoads } = options;
   material.customProgramCacheKey = () =>
-    `ground-detail-${Boolean(triplanar)}-${Boolean(riverMask)}-${Boolean(roadMask)}-${underRoad}-${Boolean(stoneCourses)}`;
+    `ground-detail-${Boolean(triplanar)}-${Boolean(riverMask)}-${Boolean(roadMask)}-${underRoad}-${Boolean(stoneCourses)}-${Boolean(wetRoads)}`;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.groundDetail = { value: detail };
     if (riverMask) {
@@ -175,11 +181,20 @@ export function applyGroundDetail(
         detail -= max(bedJoint, headJoint) * vSurface.y * 0.18;`
             : ""
         }
-        diffuseColor.rgb *= (1.0 + detail) * warmth;`,
+        diffuseColor.rgb *= (1.0 + detail) * warmth;
+        ${
+          wetRoads
+            ? `float puddle = smoothstep(${WET_PUDDLE_FROM.toFixed(2)}, ${WET_PUDDLE_TO.toFixed(2)}, broad) * vSurface.x;
+        diffuseColor.rgb *= 1.0 - puddle * ${WET_PUDDLE_DARKEN.toFixed(2)};`
+            : ""
+        }`,
       )
       .replace(
         "#include <roughnessmap_fragment>",
-        `#include <roughnessmap_fragment>
+        wetRoads
+          ? `#include <roughnessmap_fragment>
+        roughnessFactor = clamp(roughnessFactor - detail * 0.24 * vSurface.x - detail * 0.10 * (vSurface.y + vSurface.z) - 0.10 * vSurface.x - puddle * ${WET_PUDDLE_ROUGHNESS.toFixed(2)}, ${WET_ROUGHNESS_FLOOR.toFixed(2)}, 1.0);`
+          : `#include <roughnessmap_fragment>
         roughnessFactor = clamp(roughnessFactor - detail * 0.24 * vSurface.x - detail * 0.10 * (vSurface.y + vSurface.z) - 0.10 * vSurface.x, 0.45, 1.0);`,
       )
       .replace(

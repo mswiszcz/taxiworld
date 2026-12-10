@@ -18,10 +18,13 @@ import {
 } from "three";
 import {
   decodeHeights,
+  pointInPolygon,
   propAdSlot,
+  type Area,
   type CityData,
   type CityEvent,
   type CollisionWorld,
+  type Vec2,
 } from "@taxiworld/shared";
 import { platform } from "../platform/index.ts";
 import { AdView } from "./adView.ts";
@@ -39,9 +42,11 @@ import {
 } from "./closures.ts";
 import {
   buildBatchedLayer,
+  buildTransformedBatchedLayer,
   riverMaskTexture,
   type BakedCityPack,
   type BatchLayerName,
+  type TransformedChunk,
 } from "./cityPack.ts";
 import { ROAD_LIFT, WATER_LIFT, buildCityGeometry, type CitySurface } from "./cityGeometry.ts";
 import { CITY_QUALITY } from "./cityQuality.ts";
@@ -65,6 +70,7 @@ import {
 } from "./modelBake.ts";
 import { loadDecalAtlas } from "./decalAtlas.ts";
 import { loadLandmarkAtlas } from "./landmarkAtlas.ts";
+import { reflectSky } from "./models/parts.ts";
 import { loadPackAtlas } from "./packAtlas.ts";
 import { PACK_PROP_MODELS, loadPropAtlas } from "./propAtlas.ts";
 import type { QualityProfile } from "./quality.ts";
@@ -213,10 +219,6 @@ interface CullBox {
   maxZ: number;
 }
 
-interface BuildingCullEntry extends CullBox {
-  mesh: Mesh;
-}
-
 interface BatchCullInstance extends CullBox {
   index: number;
   cx: number;
@@ -255,6 +257,22 @@ function measureBox(
   return { minX, minY, minZ, maxX, maxY, maxZ, cx, cy, cz, maxDistSq: limit * limit };
 }
 
+export function isOpenGround(
+  areas: readonly Area[],
+  onAsphalt: (x: number, y: number) => boolean,
+  x: number,
+  y: number,
+): boolean {
+  if (onAsphalt(x, y)) return false;
+  let park = false;
+  for (const area of areas) {
+    if (!pointInPolygon(x, y, area.polygon as Vec2[])) continue;
+    if (area.kind !== "park") return false;
+    park = true;
+  }
+  return park;
+}
+
 export class CityView {
   readonly root = new Group();
   readonly surface: CitySurface;
@@ -263,6 +281,7 @@ export class CityView {
   readonly cameraObstacles: CameraObstacles;
   readonly propPositions: ReadonlyMap<number, Vector3>;
   readonly ads: AdView;
+  private readonly areas: readonly Area[];
   private readonly water: ToonWater;
   private readonly owned: (BatchedMesh | BufferGeometry | Material | Texture)[] = [];
   private readonly smashables: Smashables;
@@ -275,7 +294,8 @@ export class CityView {
   readonly staticShadow: StaticSunShadow;
   private readonly staticCasters = new Set<Object3D>();
   private readonly occluder: OcclusionCuller;
-  private readonly buildingEntries: BuildingCullEntry[] = [];
+  private buildingBatch: BatchedMesh | undefined;
+  private buildingCount = 0;
   private readonly batchCullGroups: BatchCullGroup[] = [];
   private readonly lastCullPos = new Vector3(Infinity, Infinity, Infinity);
 
@@ -308,9 +328,10 @@ export class CityView {
     const shadows = quality.shadowMapSize > 0;
     const minorShadows = quality.name === "desktop" && shadows;
     const cullDistance = {
-      occlusion: { desktop: 240, phone: 160, low: 120 }[quality.name],
-      markings: { desktop: 260, phone: 180, low: 140 }[quality.name],
-      grass: { desktop: 180, phone: 130, low: 100 }[quality.name],
+      occlusion: { desktop: 240, phone: 110, low: 75 }[quality.name],
+      markings: { desktop: 260, phone: 130, low: 95 }[quality.name],
+      grass: { desktop: 180, phone: 95, low: 65 }[quality.name],
+      kerbs: { desktop: 450, phone: 180, low: 120 }[quality.name],
     };
     this.staticShadow = new StaticSunShadow(
       visual.bounds,
@@ -340,6 +361,7 @@ export class CityView {
           cutouts: plan.cutouts,
           detail: settings.detail,
         });
+    this.areas = city.areas;
     this.sink = new RoadSink(pack ? pack.roadMask : geometry!.roadMask);
     this.drawn = new DrawnGround(world, this.sink);
     const drawnTops = pack ? pack.drawnTops : geometry!.drawnTops;
@@ -396,6 +418,26 @@ export class CityView {
       return batch;
     };
 
+    const mountTransformedBatch = (
+      chunks: readonly TransformedChunk[],
+      material: Material,
+      shadowOpts: { cast: boolean; receive: boolean },
+      maxDistance: number,
+    ): BatchedMesh | undefined => {
+      if (chunks.length === 0) return undefined;
+      const instances = chunks.map(
+        ({ geometry, minX = 0, minY = 0, minZ = 0, scale = 1 }, index) => ({
+          index,
+          ...measureBox(geometry, scratchBox, maxDistance, minX, minY, minZ, scale),
+        }),
+      );
+      const batch = buildTransformedBatchedLayer(chunks, material);
+      this.place(batch, shadowOpts, 0);
+      this.owned.push(batch, material);
+      this.batchCullGroups.push({ batch, instances });
+      return batch;
+    };
+
     const terrainMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 1 });
     const river = pack ? undefined : mainRiver(visual.areas);
     const riverEdges = river ? waterExits(river.polygon, visual.bounds) : [];
@@ -428,13 +470,21 @@ export class CityView {
         })();
     const hazedTerrainMaterial = hazed(terrainMaterial);
     this.staticShadow.apply(hazedTerrainMaterial);
-    mountBatch("terrain", terrain, hazedTerrainMaterial, { cast: false, receive: true });
+    mountBatch(
+      "terrain",
+      terrain,
+      hazedTerrainMaterial,
+      { cast: false, receive: true },
+      0,
+      quality.fogFar,
+    );
 
     const occlusion = pack
       ? undefined
       : groundOcclusionGeometry(
           visual.buildings.filter((_, index) => !geometry!.skippedBuildings.has(index)),
           this.surface.surfaceHeight,
+          quality.name === "desktop" ? "full" : "simple",
         );
     if (pack?.batches.occlusion || occlusion) {
       mountBatch(
@@ -466,39 +516,18 @@ export class CityView {
       quality.name === "desktop" ? "full" : quality.name === "phone" ? "medium" : "low";
     const buildingMaterial = facadeMaterial(facadeTextures, { detail: facadeDetail });
     this.staticShadow.apply(buildingMaterial);
-    if (pack) {
-      for (const { minX, minY, minZ, scale, geometry: chunk } of pack.buildingChunks) {
-        const bounds = measureBox(chunk, scratchBox, Infinity, minX, minY, minZ, scale);
-        const mesh = this.add(chunk, buildingMaterial, { cast: false, receive: true });
-        mesh.position.set(minX, minY, minZ);
-        mesh.scale.setScalar(scale);
-        mesh.updateMatrix();
-        this.staticCasters.add(mesh);
-        this.buildingEntries.push({
-          mesh,
-          minX: bounds.minX,
-          minY: bounds.minY,
-          minZ: bounds.minZ,
-          maxX: bounds.maxX,
-          maxY: bounds.maxY,
-          maxZ: bounds.maxZ,
-        });
-      }
-    } else {
-      for (const chunk of geometry!.buildingChunks) {
-        const bounds = measureBox(chunk, scratchBox);
-        const mesh = this.add(chunk, buildingMaterial, { cast: false, receive: true });
-        this.staticCasters.add(mesh);
-        this.buildingEntries.push({
-          mesh,
-          minX: bounds.minX,
-          minY: bounds.minY,
-          minZ: bounds.minZ,
-          maxX: bounds.maxX,
-          maxY: bounds.maxY,
-          maxZ: bounds.maxZ,
-        });
-      }
+    const buildingChunks: TransformedChunk[] = pack
+      ? pack.buildingChunks
+      : geometry!.buildingChunks.map((chunk) => ({ geometry: chunk }));
+    this.buildingBatch = mountTransformedBatch(
+      buildingChunks,
+      buildingMaterial,
+      { cast: false, receive: true },
+      quality.fogFar,
+    );
+    if (this.buildingBatch) {
+      this.buildingCount = buildingChunks.length;
+      this.staticCasters.add(this.buildingBatch);
     }
 
     if (pack?.batches.areas || geometry?.areas) {
@@ -518,7 +547,7 @@ export class CityView {
         areaMaterial,
         { cast: false, receive: true },
         GROUND_LAYERS.areas,
-        Infinity,
+        quality.fogFar,
       );
     }
 
@@ -548,7 +577,7 @@ export class CityView {
         paving,
         { cast: false, receive: true },
         0,
-        Infinity,
+        quality.fogFar,
       );
     }
     if (pack?.batches.banks || geometry?.banks) {
@@ -565,7 +594,7 @@ export class CityView {
         bankMaterial,
         { cast: false, receive: true },
         0,
-        Infinity,
+        quality.fogFar,
       );
     }
 
@@ -586,20 +615,27 @@ export class CityView {
         kerbMaterial,
         { cast: false, receive: true },
         0,
-        Infinity,
+        cullDistance.kerbs,
       );
     }
 
     if (pack?.batches.roads || geometry?.roads) {
-      const roadMaterial = new MeshStandardMaterial({
-        vertexColors: true,
-        roughness: 0.95,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -4,
+      const roadMaterial = reflectSky(
+        new MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 0.85,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -4,
+        }),
+        0.18,
+      );
+      applyGroundDetail(roadMaterial, groundSurfaces, {
+        roadMask,
+        underRoad: "footways",
+        wetRoads: true,
       });
-      applyGroundDetail(roadMaterial, groundSurfaces, { roadMask, underRoad: "footways" });
       this.staticShadow.apply(roadMaterial);
       mountBatch(
         "roads",
@@ -607,7 +643,7 @@ export class CityView {
         roadMaterial,
         { cast: false, receive: true },
         GROUND_LAYERS.roads,
-        Infinity,
+        quality.fogFar,
       );
     }
     if (pack?.batches.markings || geometry?.markings) {
@@ -658,12 +694,12 @@ export class CityView {
       if (pack.outskirtsChunks.length > 0) {
         const hazeMaterial = facadeMaterial(facadeTextures, { hazed: true, detail: facadeDetail });
         this.staticShadow.apply(hazeMaterial);
-        for (const { minX, minY, minZ, scale, geometry: chunk } of pack.outskirtsChunks) {
-          const mesh = this.add(chunk, hazeMaterial, { cast: false, receive: false });
-          mesh.position.set(minX, minY, minZ);
-          mesh.scale.setScalar(scale);
-          mesh.updateMatrix();
-        }
+        mountTransformedBatch(
+          pack.outskirtsChunks,
+          hazeMaterial,
+          { cast: false, receive: false },
+          quality.fogFar,
+        );
       }
     } else {
       const exits = exitRects(riverEdges, visual.bounds, settings.outskirts);
@@ -760,6 +796,7 @@ export class CityView {
         ownsGeometries: ownsAssets,
         atlas: landmarkAtlas,
         onMaterial: (material) => this.staticShadow.apply(material),
+        fountainSpray: quality.name !== "low",
       },
     );
     this.root.add(this.landmarks.root);
@@ -815,7 +852,7 @@ export class CityView {
       streetHeight,
       {
         radius: settings.scatterRadius,
-        shadows,
+        shadows: minorShadows,
         lodDistance: settings.treeLodDistance,
         standing,
         onBroken: (id, broken) => this.ads?.setBusStopBroken(id, broken),
@@ -828,6 +865,7 @@ export class CityView {
       }
     }
     this.root.add(this.streetLife.root);
+    this.staticCasters.add(this.streetLife.root);
     this.staticShadow.applyToTree(this.streetLife.root);
 
     const bakeOne = ownsAssets ? bakeSingle : cachedBakeSingle;
@@ -891,6 +929,7 @@ export class CityView {
       busStops: this.streetLife.busStopMounts(),
       billboards: platform.billboards,
       castShadow: minorShadows,
+      lowQuality: quality.name === "low",
     });
     this.root.add(this.ads.group);
     this.staticShadow.applyToTree(this.ads.group);
@@ -905,14 +944,15 @@ export class CityView {
     this.staticShadow.applyToTree(this.shortcuts.root);
   }
 
+  onOpenGround(x: number, y: number): boolean {
+    return isOpenGround(this.areas, (ax, ay) => this.sink.onAsphalt(ax, ay), x, y);
+  }
+
   cull(camera: Camera, force = false): void {
     const rebuilt = this.occluder.update(camera, force);
     const movedFar = camera.position.distanceToSquared(this.lastCullPos) >= 16;
     if (!rebuilt && !movedFar) return;
     this.lastCullPos.copy(camera.position);
-    for (const b of this.buildingEntries) {
-      b.mesh.visible = this.occluder.isBoxVisible(b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ);
-    }
     const cx = camera.position.x;
     const cy = camera.position.y;
     const cz = camera.position.z;
@@ -952,9 +992,22 @@ export class CityView {
       savedRootVisible.set(child, child.visible);
       child.visible = this.staticCasters.has(child);
     }
+    let savedBuildingVisible: boolean[] | undefined;
+    if (this.buildingBatch && this.buildingCount > 0) {
+      savedBuildingVisible = new Array<boolean>(this.buildingCount);
+      for (let i = 0; i < this.buildingCount; i++) {
+        savedBuildingVisible[i] = this.buildingBatch.getVisibleAt(i);
+        if (!savedBuildingVisible[i]) this.buildingBatch.setVisibleAt(i, true);
+      }
+    }
     try {
       this.staticShadow.bake(renderer, scene);
     } finally {
+      if (this.buildingBatch && savedBuildingVisible) {
+        for (let i = 0; i < savedBuildingVisible.length; i++) {
+          if (!savedBuildingVisible[i]) this.buildingBatch.setVisibleAt(i, false);
+        }
+      }
       for (const [child, visible] of savedSceneVisible) child.visible = visible;
       for (const [child, visible] of savedRootVisible) child.visible = visible;
     }

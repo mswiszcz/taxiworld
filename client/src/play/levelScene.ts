@@ -35,7 +35,7 @@ import { ComicWords } from "../render/vfx/comicWords.ts";
 import { waterSurface } from "../render/waterSurface.ts";
 import { WorldView } from "../render/worldView.ts";
 import type { DevCabPose } from "../dev/positionInfo.ts";
-import type { DevSceneHandle } from "../dev/devBridge.ts";
+import type { DevPowerController, DevSceneHandle } from "../dev/devBridge.ts";
 import type { LoadingScreen } from "../ui/loadingScreen.ts";
 import { cities } from "./cityCache.ts";
 import { loadBakedCityPack } from "./packCache.ts";
@@ -370,6 +370,7 @@ export class LevelScene {
   private countedActive = false;
   private disposed = false;
   devCab?: () => DevCabPose | undefined;
+  devPowers?: DevPowerController;
 
   constructor(
     {
@@ -533,6 +534,12 @@ export class LevelScene {
     this.devUnregister = undefined;
     this.stage.beforeRender = undefined;
     this.stage.afterRender = undefined;
+    this.stage.onShadowBake = undefined;
+    this.stage.onCull = undefined;
+    this.stage.onDprChange = undefined;
+    this.stage.onContextLost = undefined;
+    this.stage.onContextRestored = undefined;
+    this.worldView.onCabBatch = undefined;
     this.camera.dispose();
     this.effects.dispose();
     this.streetParticles.dispose();
@@ -562,6 +569,7 @@ export class LevelScene {
           city: this.city,
           surfaceHeight: (x, y) => this.cityView.surface.surfaceHeight(x, y),
           cab: () => this.devCab?.(),
+          powers: () => this.devPowers,
           passTimer: () => this.passTimer?.times,
           worldCounts: () => ({
             cabsDrawn: this.worldView.drawnCabs,
@@ -572,6 +580,13 @@ export class LevelScene {
         };
         this.stage.beforeRender = () => devBridge.beforeRender(handle);
         this.stage.afterRender = () => devBridge.afterRender(handle);
+        this.stage.onShadowBake = (ms) => devBridge.recordBake(ms);
+        this.stage.onCull = (ms) => devBridge.recordCull(ms);
+        this.stage.onDprChange = (from, to, frameMs) =>
+          devBridge.recordNote(`dpr:${from.toFixed(2)}->${to.toFixed(2)}`, frameMs);
+        this.stage.onContextLost = () => devBridge.recordContextLost();
+        this.stage.onContextRestored = () => devBridge.recordContextRestored();
+        this.worldView.onCabBatch = (label, ms) => devBridge.recordNote(`cab:${label}`, ms);
         this.devUnregister = devBridge.register(handle);
       });
     }

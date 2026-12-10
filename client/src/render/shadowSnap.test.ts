@@ -6,6 +6,14 @@ const SPAN = 180;
 const MAP = 2048;
 const TEXEL = SPAN / MAP;
 
+describe("SUN_DIRECTION", () => {
+  it("sits at golden-hour elevation", () => {
+    const elevation = Math.asin(SUN_DIRECTION.y);
+    expect(elevation).toBeGreaterThan(0.35);
+    expect(elevation).toBeLessThan(0.52);
+  });
+});
+
 describe("snapToShadowTexels", () => {
   describe("when the cab creeps within a texel", () => {
     it("keeps the shadow frame still", () => {

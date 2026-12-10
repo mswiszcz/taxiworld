@@ -23,9 +23,8 @@ function use(sim: Simulation, cab: Cab, item: ItemId) {
 
 function rareShare(poorness: number): number {
   const random = seededRandom(9);
-  const rare = new Set<ItemId>(["juggernaut", "freezeClock"]);
   let count = 0;
-  for (let i = 0; i < 4000; i++) if (rare.has(rollItem(random, poorness))) count++;
+  for (let i = 0; i < 4000; i++) if (ITEMS[rollItem(random, poorness)].tier === "rare") count++;
   return count / 4000;
 }
 
@@ -541,6 +540,99 @@ describe("using items", () => {
       expect(ofKind(trailEvents, "midasCoins")).toContainEqual(
         expect.objectContaining({ net: rival.net, coins: ITEMS.midas.trailCoins }),
       );
+    });
+  });
+
+  describe("with Tube Warp", () => {
+    it("teleports along the road network toward the active fare dropoff at speed", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a");
+      const fare = carrying(sim, cab);
+      const [dx, dy] = fare.destination.position;
+      park(cab, [dx, dy > 0 ? -300 : 400], dy > 0 ? Math.PI / 2 : -Math.PI / 2);
+      const startDist = Math.hypot(dx - cab.car.x, dy - cab.car.y);
+      cab.car.nitro = 0.2;
+
+      const events = use(sim, cab, "tubeWarp");
+      const endDist = Math.hypot(dx - cab.car.x, dy - cab.car.y);
+      expect(endDist).toBeLessThan(startDist - 100);
+      expect(speedOf(cab.car)).toBeGreaterThan(20);
+      expect(cab.car.nitro).toBeGreaterThan(0.5);
+      const warps = ofKind(events, "tubeWarp");
+      expect(warps).toHaveLength(1);
+      expect(warps[0]!.net).toBe(cab.net);
+      expect(Math.hypot(warps[0]!.toX - cab.car.x, warps[0]!.toY - cab.car.y)).toBeLessThan(3);
+    });
+  });
+
+  describe("with Phantom Fleet", () => {
+    it("intercepts a rival ram, protects the fare, and spins out the attacker", () => {
+      const { sim } = setup();
+      const victim = join(sim, "a");
+      const attacker = join(sim, "b");
+      const fare = carrying(sim, victim);
+      fare.aboardSeconds = 10;
+      park(victim, [0, 0], 0);
+      use(sim, victim, "phantomFleet");
+
+      park(attacker, [-3.4, 0], 0);
+      attacker.car.vx = 25;
+      attacker.car.nitro = 1;
+      send(sim, "b", { throttle: 1, nitro: true });
+      const events = run(sim, 0.25);
+
+      expect(victim.fare).toBe(fare);
+      expect(hasEffect(victim.effects, "phantomFleet")).toBe(false);
+      expect(hasEffect(attacker.effects, "spin")).toBe(true);
+      expect(ofKind(events, "phantomBurst")).toEqual([
+        expect.objectContaining({ net: victim.net, attacker: attacker.net }),
+      ]);
+      expect(ofKind(events, "spun")).toContainEqual({
+        kind: "spun",
+        net: attacker.net,
+        cause: "phantomFleet",
+      });
+    });
+
+    it("sweeps roadside props with hologram wingmen", () => {
+      const { sim } = setup({}, [
+        {
+          kind: "bin",
+          position: [-ITEMS.phantomFleet.wingBack, ITEMS.phantomFleet.wingSide],
+          heading: 0,
+        },
+      ]);
+      const cab = join(sim, "a");
+      carrying(sim, cab);
+      park(cab, [0, 0], 0);
+      const events = use(sim, cab, "phantomFleet");
+      expect(ofKind(events, "propBroken")).toHaveLength(1);
+    });
+  });
+
+  describe("with Drift Storm", () => {
+    it("doubles drift charge rate, holds combo on traffic contact, and arcs lightning to nearby traffic", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a");
+      carrying(sim, cab);
+      cab.tips.pay("drift", sim.now);
+      expect(cab.tips.currentCombo(sim.now)).toBe(1);
+
+      use(sim, cab, "driftStorm");
+      const trafficCar = sim.traffic.cars[0]!;
+
+      const steps = 3;
+      const events = [];
+      for (let i = 0; i < steps; i++) {
+        park(cab, [trafficCar.state.x - 5, trafficCar.state.y - 5], 0);
+        cab.car.vx = 22;
+        cab.car.vy = -12;
+        send(sim, "a", { throttle: 1, steer: 1, handbrake: true });
+        events.push(...sim.step());
+      }
+      expect(cab.car.driftCharge).toBeCloseTo(steps * TICK_DT * ITEMS.driftStorm.chargeFactor, 5);
+      expect(cab.tips.currentCombo(sim.now)).toBeGreaterThanOrEqual(1);
+      expect(ofKind(events, "driftArc").length).toBeGreaterThanOrEqual(1);
     });
   });
 });

@@ -24,6 +24,7 @@ import {
   STATIC_SHADOW_SIZE,
   StaticSunShadow,
   applySharedStaticShadow,
+  applySharedStaticShadowMaterial,
 } from "./staticShadow.ts";
 
 const BOUNDS = { minX: -1000, maxX: 1200, minY: -800, maxY: 900 };
@@ -124,7 +125,7 @@ describe("StaticSunShadow", () => {
       setClearColor: () => {},
       render: () => {},
     } as unknown as WebGLRenderer;
-    shadow.bake(mockRenderer, {} as never);
+    shadow.bake(mockRenderer, new Scene());
     expect(shadow.needsBake).toBe(false);
     shadow.updateFocus(new Vector3(LOCAL_REBAKE_DISTANCE - 5, 0, 0));
     expect(shadow.needsBake).toBe(false);
@@ -234,7 +235,7 @@ describe("StaticSunShadow", () => {
     const shadow = new StaticSunShadow(BOUNDS, 1024, 0, LOCAL_STATIC_EXTENT, 45);
     shadow.updateFocus(new Vector3(0, 0, 0));
     expect(shadow.needsBake).toBe(true);
-    shadow.bake(mockRenderer(), {} as never);
+    shadow.bake(mockRenderer(), new Scene());
     expect(shadow.needsBake).toBe(false);
     shadow.updateFocus(new Vector3(40, 0, 0));
     expect(shadow.needsBake).toBe(false);
@@ -280,14 +281,26 @@ describe("StaticSunShadow", () => {
     const root = new Group();
     root.add(new Mesh(new BoxGeometry(1, 1, 1), material));
     applySharedStaticShadow(root);
+    const patchedVersion = material.version;
     applySharedStaticShadow(root);
+    expect(material.version).toBe(patchedVersion);
     shadow.applyToTree(root);
     shadow.apply(material);
+    expect(material.version).toBe(patchedVersion);
     const key = material.customProgramCacheKey();
     expect(key).toBe("orig|static-shadow");
     expect(key.split("|static-shadow")).toHaveLength(2);
     compile(material);
     expect(chained).toBe(1);
+
+    const direct = new MeshStandardMaterial();
+    const initialDirectVersion = direct.version;
+    applySharedStaticShadowMaterial(direct);
+    const patchedDirectVersion = direct.version;
+    expect(patchedDirectVersion).toBeGreaterThan(initialDirectVersion);
+    applySharedStaticShadowMaterial(direct);
+    expect(direct.version).toBe(patchedDirectVersion);
+
     shadow.dispose();
   });
 
@@ -301,7 +314,7 @@ describe("StaticSunShadow", () => {
     const point = new Vector3(10, 0, -20);
     shadow.updateFocus(point);
     expect(SHARED_UNIFORMS.uStaticShadowCenter.value).toEqual(point);
-    shadow.bake(mockRenderer(), {} as never);
+    shadow.bake(mockRenderer(), new Scene());
     expect(SHARED_UNIFORMS.uStaticShadowActive.value).toBe(1);
     expect(SHARED_UNIFORMS.uStaticShadowMap.value).toBe(shadow.target.texture);
     expect(SHARED_UNIFORMS.uStaticShadowMatrix.value.elements).toEqual(
@@ -371,6 +384,48 @@ describe("StaticSunShadow", () => {
     expect(throwingRenderer.autoClear).toBe(false);
 
     originalOverride.dispose();
+    shadow.dispose();
+  });
+
+  it("hides transparent meshes during bake and restores them", () => {
+    const shadow = new StaticSunShadow(BOUNDS, 512, 0, LOCAL_STATIC_EXTENT);
+    const scene = new Scene();
+    const cone = new Mesh(
+      new BoxGeometry(1, 1, 1),
+      new MeshBasicMaterial({ transparent: true, opacity: 0.5 }),
+    );
+    const solid = new Mesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial());
+    scene.add(cone, solid);
+
+    const seen: [boolean, boolean] = [true, true];
+    const renderer = {
+      getContext: () => ({ isContextLost: () => false }),
+      getRenderTarget: () => null,
+      getClearColor: () => {},
+      getClearAlpha: () => 1,
+      setRenderTarget: () => {},
+      setClearColor: () => {},
+      render: () => {
+        seen[0] = cone.visible;
+        seen[1] = solid.visible;
+      },
+    } as unknown as WebGLRenderer;
+
+    shadow.bake(renderer, scene);
+    expect(seen).toEqual([false, true]);
+    expect(cone.visible).toBe(true);
+
+    const throwingRenderer = {
+      ...renderer,
+      render: () => {
+        throw new Error("render boom");
+      },
+    } as unknown as WebGLRenderer;
+    expect(() => shadow.bake(throwingRenderer, scene)).toThrow("render boom");
+    expect(cone.visible).toBe(true);
+
+    cone.geometry.dispose();
+    solid.geometry.dispose();
     shadow.dispose();
   });
 });

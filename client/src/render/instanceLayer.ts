@@ -21,6 +21,7 @@ export interface LayerOptions {
   colored?: boolean;
   braking?: boolean;
   zoned?: boolean;
+  uvRect?: boolean;
   depthMaterial?: Material;
   initialCapacity?: number;
   renderOrder?: number;
@@ -52,6 +53,7 @@ export class InstanceLayer {
   private mesh: InstancedMesh;
   private brake: InstancedBufferAttribute | undefined;
   private zones: InstancedBufferAttribute | undefined;
+  private uvRect: InstancedBufferAttribute | undefined;
   private motion: InstancedBufferAttribute | undefined;
   private motionOther: InstancedBufferAttribute | undefined;
   private capacity = 0;
@@ -115,6 +117,13 @@ export class InstanceLayer {
     this.count++;
   }
 
+  pushUvRect(matrix: Matrix4, rect: readonly [number, number, number, number]): void {
+    if (this.count >= this.capacity) this.grow();
+    this.mesh.setMatrixAt(this.count, matrix);
+    this.uvRect?.setXYZW(this.count, rect[0], rect[1], rect[2], rect[3]);
+    this.count++;
+  }
+
   pushZoned(matrix: Matrix4, { skin, hair, top, bottom }: ZoneColours, rows: PoseRows): void {
     if (this.count >= this.capacity) this.grow();
     this.mesh.setMatrixAt(this.count, matrix);
@@ -152,6 +161,7 @@ export class InstanceLayer {
     if (this.mesh.instanceColor) this.upload(this.mesh.instanceColor, 3);
     if (this.brake) this.upload(this.brake, 1);
     if (this.zones) this.upload(this.zones, 4);
+    if (this.uvRect) this.upload(this.uvRect, 4);
     if (this.motion) this.upload(this.motion, 3);
     if (this.motionOther) this.upload(this.motionOther, 4);
     this.mesh.computeBoundingSphere();
@@ -177,6 +187,7 @@ export class InstanceLayer {
       this.motion = this.perInstance("motion", 3, capacity, this.motion);
       this.motionOther = this.perInstance("motionOther", 4, capacity, this.motionOther);
     }
+    if (this.options.uvRect) this.uvRect = this.perInstance("aUvRect", 4, capacity, this.uvRect);
     if (this.options.depthMaterial) mesh.customDepthMaterial = this.options.depthMaterial;
     if (this.options.colored) mesh.setColorAt(0, this.color.set("#ffffff"));
     mesh.name = this.options.name ?? "";
@@ -205,7 +216,7 @@ export class InstanceLayer {
 
   private grow(): void {
     const previous = this.mesh;
-    if (this.brake || this.zones) this.geometry.dispose();
+    if (this.brake || this.zones || this.uvRect) this.geometry.dispose();
     const next = this.create(this.capacity * 2);
     for (let i = 0; i < this.count; i++) {
       previous.getMatrixAt(i, this.matrix);

@@ -2,6 +2,7 @@ import {
   Color,
   DataTexture,
   Matrix4,
+  Mesh,
   MeshDepthMaterial,
   MeshStandardMaterial,
   NearestFilter,
@@ -43,6 +44,7 @@ const LOCAL_CAMERA_DISTANCE = 260;
 export interface StaticShadowFocus {
   readonly needsBake: boolean;
   updateFocus(point: Vector3): void;
+  invalidate?(): void;
 }
 
 const RIGHT = new Vector3(0, 1, 0).cross(SUN_DIRECTION).normalize();
@@ -200,6 +202,10 @@ if (uStaticShadowActive > 0.5) {
   material.needsUpdate = true;
 }
 
+export function applySharedStaticShadowMaterial(material: MeshStandardMaterial): void {
+  patchMaterialWithUniforms(material, SHARED_UNIFORMS);
+}
+
 export function applySharedStaticShadow(root: Object3D): void {
   root.traverse((obj) => {
     const mesh = obj as { isMesh?: boolean; material?: Material | Material[] };
@@ -208,7 +214,6 @@ export function applySharedStaticShadow(root: Object3D): void {
     for (const material of materials) {
       if (material instanceof MeshStandardMaterial) {
         patchMaterialWithUniforms(material, SHARED_UNIFORMS);
-        material.needsUpdate = true;
       }
     }
   });
@@ -368,6 +373,15 @@ export class StaticSunShadow implements StaticShadowFocus {
     const savedAutoClear = renderer.autoClear;
     const savedOverride = scene.overrideMaterial;
     const savedBackground = scene.background;
+    const hidden: Object3D[] = [];
+    scene.traverse((object) => {
+      if (!object.visible || !(object instanceof Mesh)) return;
+      const materials: Material[] = [object.material].flat();
+      if (materials.some((material) => material.transparent)) {
+        hidden.push(object);
+        object.visible = false;
+      }
+    });
     try {
       if (this.localExtent > 0) this.aimLocalCamera(this.pendingCenter);
       scene.overrideMaterial = this.depthMaterial;
@@ -382,6 +396,7 @@ export class StaticSunShadow implements StaticShadowFocus {
       this.needsBake = false;
       this.syncSharedUniforms();
     } finally {
+      for (const object of hidden) object.visible = true;
       scene.background = savedBackground;
       scene.overrideMaterial = savedOverride;
       renderer.autoClear = savedAutoClear;
@@ -408,6 +423,11 @@ export class StaticSunShadow implements StaticShadowFocus {
       }
     }
     if (activeShadow === this || !activeShadow) this.syncSharedUniforms();
+  }
+
+  invalidate(): void {
+    this.hasBaked = false;
+    this.needsBake = true;
   }
 
   dispose(): void {

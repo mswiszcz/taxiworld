@@ -291,3 +291,44 @@ describe("CabFeel drift mini-turbo", () => {
     expect(kick).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("CabFeel ground dust", () => {
+  function feelOnGround(onGround: boolean) {
+    const scene = {
+      camera: { kick: vi.fn(), jolt: vi.fn() },
+      effects: {
+        teleported: vi.fn(),
+        scrape: vi.fn(),
+        clash: vi.fn(),
+        splash: vi.fn(),
+        driftBurst: vi.fn(),
+      },
+      words: { hit: vi.fn() },
+      waterSurface: () => 0,
+      cityView: { onOpenGround: () => onGround },
+    } as unknown as LevelScene;
+    const sound = {
+      cue: vi.fn(),
+      impact: vi.fn(),
+      thud: vi.fn(),
+      driftTurbo: vi.fn(),
+    } as unknown as Sound;
+    const music = { impact: vi.fn() };
+    return new CabFeel(scene, sound, music);
+  }
+
+  const skidding: CabFxInput = { ...cruising, speed: 25, drifting: true };
+
+  it("throws dust when the city view puts the cab on open ground", () => {
+    expect(feelOnGround(true).update(pose, skidding, DT, 0, 0).dustRate).toBeGreaterThan(0);
+  });
+
+  it("throws no dust on a street or pavement", () => {
+    expect(feelOnGround(false).update(pose, skidding, DT, 0, 0).dustRate).toBe(0);
+  });
+
+  it("keeps an explicit surface over the city view", () => {
+    const input: CabFxInput = { ...skidding, onGround: false };
+    expect(feelOnGround(true).update(pose, input, DT, 0, 0).dustRate).toBe(0);
+  });
+});

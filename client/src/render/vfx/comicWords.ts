@@ -27,6 +27,9 @@ export type HitKind =
   | "parachute"
   | "goldenHail"
   | "midas"
+  | "tubeWarp"
+  | "phantomFleet"
+  | "driftStorm"
   | "cone"
   | "barrier";
 
@@ -59,6 +62,9 @@ const WORDS: Record<HitKind, { texts: readonly string[]; fill: string; burst: st
   parachute: { texts: ["AIRDROP!", "EJECT!"], fill: WHITE, burst: "#38bdf8" },
   goldenHail: { texts: ["GOLDEN!", "VIP!"], fill: TAXI, burst: "#f59e0b" },
   midas: { texts: ["MIDAS!", "JACKPOT!"], fill: TAXI, burst: "#eab308" },
+  tubeWarp: { texts: ["MIND THE GAP!", "WARP!"], fill: WHITE, burst: "#6366f1" },
+  phantomFleet: { texts: ["DECOY!", "FOOLED!"], fill: WHITE, burst: "#14b8a6" },
+  driftStorm: { texts: ["ZAP!", "STORM!"], fill: TAXI, burst: "#a3e635" },
   cone: { texts: ["CONE!"], fill: WHITE, burst: ORANGE },
   barrier: { texts: ["BARRIER!"], fill: TAXI, burst: STOP },
 };

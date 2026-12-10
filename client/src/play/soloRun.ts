@@ -271,6 +271,32 @@ export class SoloRun {
           car: this.setup.loadout.car,
         };
       };
+      scene.devPowers = {
+        grant: (item) => {
+          if (this.session) this.session.item = item;
+        },
+        trigger: (item) => {
+          if (!this.session) return;
+          this.session.item = item;
+          this.pendingUseItem = true;
+        },
+        clear: () => {
+          if (!this.session) return;
+          this.session.effects.length = 0;
+          this.session.item = null;
+        },
+        fillNitro: () => {
+          if (this.session) this.session.car.nitro = 1;
+        },
+        state: () =>
+          this.session
+            ? {
+                item: this.session.item,
+                effects: this.session.effects,
+                hasFare: Boolean(this.session.fare),
+              }
+            : undefined,
+      };
     }
 
     const markerEffects = {
@@ -720,8 +746,25 @@ export class SoloRun {
         return;
       }
       case "itemUsed":
-        this.audio.sound.blip(event.item === "midas" ? 1.4 : 0.6);
-        if (event.item === "parachute" || event.item === "hover") {
+        this.audio.sound.blip(
+          event.item === "midas"
+            ? 1.4
+            : event.item === "phantomFleet"
+              ? 1.5
+              : event.item === "driftStorm"
+                ? 1.7
+                : 0.6,
+        );
+        if (event.item === "tubeWarp") {
+          ready.scene.effects.teleported();
+          ready.scene.effects.confetti(
+            session.car.x,
+            this.drawnHeight(session.car.x, session.car.y) + 1.5,
+            -session.car.y,
+            0.8,
+          );
+        }
+        if (event.item === "parachute" || event.item === "hover" || event.item === "tubeWarp") {
           this.audio.sound.cue("whoosh");
         } else if (event.item === "goldenHail") {
           this.audio.sound.cheer();

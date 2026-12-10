@@ -121,7 +121,12 @@ function beats(fx: FxStage, aloft: boolean): Beat[] {
     case "drift":
     case "topdrift": {
       const speed = fx === "drift" ? DRIFT.speed : PARKED.topSpeed;
-      return approach(DRIFT.seconds, speed, () => ({ ...PARKED, speed, drifting: true }));
+      return approach(DRIFT.seconds, speed, () => ({
+        ...PARKED,
+        speed,
+        drifting: true,
+        onGround: true,
+      }));
     }
     case "brake": {
       const count = frames(BRAKE.seconds);
@@ -151,6 +156,7 @@ function beats(fx: FxStage, aloft: boolean): Beat[] {
         ...PARKED,
         speed: WORST.speed,
         drifting: true,
+        onGround: true,
         overdrive: true,
         boosting: true,
       }));

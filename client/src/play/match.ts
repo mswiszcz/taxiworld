@@ -131,7 +131,7 @@ import { passengerIntroView, pendingPassengerIntros } from "../ui/passengerIntro
 import { BumpWatch, TrafficHits, type Bump, type HitKind } from "../render/vfx/comicWords.ts";
 import type { TrafficPose } from "../render/trafficPoses.ts";
 import { JUGGERNAUT_CAMERA_HEIGHT, JuggernautMorph } from "../render/juggernautMorph.ts";
-import type { CabPose } from "../render/worldView.ts";
+import type { CabPose, WorldView } from "../render/worldView.ts";
 import { personaBadge } from "../render/persona/badge.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
 import { parsedPersona } from "../game/parsedPersona.ts";
@@ -306,6 +306,7 @@ export class Match {
   private ownMorph: JuggernautMorph | undefined;
   private lastLowSecond: number | undefined;
   private lastFareChimed = false;
+  private devBridge: import("../dev/devBridge.ts").DevBridge | undefined;
 
   constructor(
     private readonly container: HTMLElement,
@@ -330,6 +331,11 @@ export class Match {
 
   async start(): Promise<void> {
     const matchStart = performance.now();
+    if (import.meta.env.DEV) {
+      void import("../dev/devBridge.ts").then(({ devBridge }) => {
+        if (!this.disposed) this.devBridge = devBridge;
+      });
+    }
     const loading = new LoadingScreen(
       this.setup.party ? { kicker: "Party map", name: this.place } : undefined,
     );
@@ -350,7 +356,16 @@ export class Match {
             if (linkReady) this.onMessage(message);
             else queuedMessages.push(message);
           },
-          status: (status) => (this.status = status),
+          status: (status) => {
+            this.status = status;
+            if (import.meta.env.DEV) {
+              this.devBridge?.recordNetSample(
+                status.kind,
+                this.snapshotAt ? performance.now() - this.snapshotAt : undefined,
+                this.predictor?.pendingCount ?? 0,
+              );
+            }
+          },
         },
         day,
       );
@@ -400,6 +415,18 @@ export class Match {
           speedMps: state ? Math.hypot(state.vx, state.vy) : 0,
           car: this.loadout.car,
         };
+      };
+      scene.devPowers = {
+        grant: (item) => this.link?.send({ t: "devPower", action: "grant", item }),
+        trigger: (item) => this.link?.send({ t: "devPower", action: "trigger", item }),
+        clear: () => this.link?.send({ t: "devPower", action: "clear" }),
+        fillNitro: () => this.link?.send({ t: "devPower", action: "fillNitro" }),
+        state: () => {
+          const self = this.snapshot?.self;
+          return self
+            ? { item: self.item, effects: self.effects, hasFare: Boolean(self.fare) }
+            : undefined;
+        },
       };
     }
     const markerEffects = {
@@ -858,10 +885,45 @@ export class Match {
         }
         return;
       }
+      case "tubeWarp": {
+        if (mine) this.scene?.effects.teleported();
+        const fromZ = this.groundHeight2d(event.fromX, event.fromY);
+        const toZ = this.groundHeight2d(event.toX, event.toY);
+        this.scene?.effects.shockwave(event.fromX, fromZ, -event.fromY, 10);
+        this.scene?.effects.shockwave(event.toX, toZ, -event.toY, 12);
+        this.scene?.effects.confetti(event.toX, toZ + 1.5, -event.toY, 0.8);
+        this.wordAtCab(event.net, "tubeWarp", event.net);
+        if (mine) {
+          this.scene?.camera.kick(0.4, 0.6);
+          this.audio.sound.cue("whoosh");
+        }
+        return;
+      }
+      case "phantomBurst": {
+        const z = this.groundHeight2d(event.x, event.y);
+        this.scene?.effects.shockwave(event.x, z, -event.y, 8);
+        this.scene?.effects.confetti(event.x, z + 1.6, -event.y, 0.7);
+        this.wordAtCab(event.attacker, "phantomFleet", event.net);
+        if (mine || event.attacker === this.selfNet) {
+          this.scene?.camera.kick(0.3, 0.5);
+          this.audio.sound.blip(1.3);
+        }
+        return;
+      }
+      case "driftArc": {
+        const z = this.groundHeight2d(event.toX, event.toY);
+        this.scene?.effects.shockwave(event.toX, z, -event.toY, 5);
+        this.wordAtCab(event.net, "driftStorm", event.net);
+        if (mine) this.audio.sound.blip(2.1);
+        return;
+      }
       case "spun":
         this.wordAtCab(event.net, event.cause, event.net);
         if (mine) {
-          hud.toast("Shockwave! Spun out.", "bad");
+          hud.toast(
+            event.cause === "phantomFleet" ? "Decoy! Spun out." : "Shockwave! Spun out.",
+            "bad",
+          );
           hud.resetCombo(true);
           hud.impulseSpeedo(-65);
           this.audio.sound.impact("spin", 1);
@@ -917,13 +979,21 @@ export class Match {
           this.audio.sound.cue("whoosh");
         } else if (event.item === "escort") {
           this.audio.sound.cue("horn");
-        } else if (event.item === "hover" || event.item === "parachute") {
+        } else if (
+          event.item === "hover" ||
+          event.item === "parachute" ||
+          event.item === "tubeWarp"
+        ) {
           this.audio.sound.cue("whoosh");
         } else if (event.item === "goldenHail") {
           this.audio.sound.cheer();
         } else if (event.item === "midas") {
           this.wordAtCab(event.net, "midas", event.net);
           this.audio.sound.blip(1.4);
+        } else if (event.item === "phantomFleet") {
+          this.audio.sound.blip(1.5);
+        } else if (event.item === "driftStorm") {
+          this.audio.sound.blip(1.7);
         } else {
           this.audio.sound.blip(0.6);
         }
@@ -1536,6 +1606,20 @@ export class Match {
 
   private readonly tick = (now: number): void => {
     this.frame = requestAnimationFrame(this.tick);
+    if (import.meta.env.DEV && this.devBridge) {
+      const t0 = performance.now();
+      try {
+        this.stepAndRender(now, t0);
+      } catch (error) {
+        this.devBridge.recordError("tick", error);
+        throw error;
+      }
+      return;
+    }
+    this.stepAndRender(now, 0);
+  };
+
+  private stepAndRender(now: number, devTickStart: number): void {
     const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
     this.time += dt;
@@ -1547,9 +1631,22 @@ export class Match {
     this.syncGameplay();
     music.setPaused(this.hud?.modal.open ?? false);
     this.runCountdown(now);
+    const predStart = import.meta.env.DEV && this.devBridge ? performance.now() : 0;
     this.stepPrediction(dt, this.countingDown(now));
-    this.render(now, dt);
-  };
+    if (import.meta.env.DEV && this.devBridge) {
+      const predMs = performance.now() - predStart;
+      this.devBridge.recordTickPhases({ predMs, bakeMs: 0, cullMs: 0 }, now);
+      if (this.predictor && this.snapshotAt > 0) {
+        this.devBridge.recordNetSample(
+          this.status.kind,
+          now - this.snapshotAt,
+          this.predictor.pendingCount,
+          now,
+        );
+      }
+    }
+    this.render(now, dt, devTickStart);
+  }
 
   private syncGameplay(): void {
     const playing =
@@ -1640,7 +1737,8 @@ export class Match {
     if (ms !== undefined) postFirstDrive(this.session.token, ms).catch(() => undefined);
   }
 
-  private render(now: number, dt: number): void {
+  private render(now: number, dt: number, devTickStart = 0): void {
+    const devWorldStart = import.meta.env.DEV && this.devBridge ? performance.now() : 0;
     const { scene, feel, hud, minimap, city, ownCab, world, boarding } = this;
     if (!scene || !feel || !hud || !minimap || !city || !ownCab || !world || !boarding) return;
     const { stage, camera, worldView } = scene;
@@ -1674,6 +1772,7 @@ export class Match {
     ownRig.root.visible = Boolean(this.predictor) && (morph?.cabVisible ?? true);
     const state = this.predictor?.state;
     const braking = this.lastInput.handbrake || (this.lastInput.throttle < 0 && forward > 0.5);
+    const reversing = this.lastInput.throttle < 0 && forward < -0.5;
     const hovering = !(state?.airborne ?? false) && ownEffects.includes("hover");
     const renderPose = hovering
       ? { ...pose, z: pose.z + ITEMS.hover.hoverLift + Math.sin(this.time * 8) * 0.08 }
@@ -1693,7 +1792,7 @@ export class Match {
         forward,
         steer: this.lastInput.steer,
         braking,
-        reversing: this.lastInput.throttle < 0 && forward < -0.5,
+        reversing,
         airborne: state?.airborne ?? false,
         drifting: state?.drifting ?? false,
       },
@@ -1718,6 +1817,7 @@ export class Match {
           persona: this.loadout.persona,
           look: ownCab.look,
           braking,
+          reversing,
           immune: snapshot?.cars.find((car) => car.net === this.selfNet)?.immune ?? false,
           frame: ownRig.body.matrixWorld,
           morph,
@@ -1873,9 +1973,104 @@ export class Match {
     const cues = feel.boostCues(fx, Math.abs(speed) / (this.spec?.maxSpeed || Infinity), dt);
     this.boostTint?.set(cues.grade);
     stage.focus(ownRig.root.position);
+    if (import.meta.env.DEV && this.devBridge) {
+      const devRenderStart = performance.now();
+      this.devBridge.recordTickPhases({ worldMs: devRenderStart - devWorldStart }, now);
+      stage.render();
+      if (!this.loading && !adBreakActive() && dt < 0.1) stage.adaptDpr(dt * 1000);
+      const devHudStart = performance.now();
+      this.afterRenderFrame(
+        stage,
+        hud,
+        minimap,
+        remotes,
+        pose,
+        dt,
+        speed,
+        destination,
+        self,
+        frozen,
+        cues,
+        waiting,
+        position,
+        aim,
+        guidance,
+        gps,
+        surge,
+        surgeLandmark,
+        snapshot,
+        state,
+        hailing,
+        worldView,
+      );
+      const end = performance.now();
+      this.devBridge.recordTickPhases(
+        {
+          renderMs: devHudStart - devRenderStart,
+          hudMs: end - devHudStart,
+          tickMs: devTickStart > 0 ? end - devTickStart : undefined,
+        },
+        now,
+      );
+      return;
+    }
     stage.render();
     if (!this.loading && !adBreakActive() && dt < 0.1) stage.adaptDpr(dt * 1000);
+    this.afterRenderFrame(
+      stage,
+      hud,
+      minimap,
+      remotes,
+      pose,
+      dt,
+      speed,
+      destination,
+      self,
+      frozen,
+      cues,
+      waiting,
+      position,
+      aim,
+      guidance,
+      gps,
+      surge,
+      surgeLandmark,
+      snapshot,
+      state,
+      hailing,
+      worldView,
+    );
+  }
 
+  private afterRenderFrame(
+    stage: Stage,
+    hud: Hud,
+    minimap: Minimap,
+    remotes: Map<number, RemoteCab>,
+    pose: Pose,
+    dt: number,
+    speed: number,
+    destination: { position: Vec2; landmark: Landmark } | undefined,
+    self: SelfState | undefined,
+    frozen: boolean,
+    cues: BoostCues,
+    waiting: CustomerView[],
+    position: Vec2,
+    aim: Vec2 | undefined,
+    guidance: ReturnType<Navigator["update"]>,
+    gps: boolean,
+    surge: Snapshot["surge"],
+    surgeLandmark: Landmark | undefined,
+    snapshot: Snapshot | undefined,
+    state: CarPredictor["state"] | undefined,
+    hailing: CustomerView | undefined,
+    worldView: WorldView,
+  ): void {
+    const { speedRatio, throttle, handbrake } = {
+      speedRatio: this.spec ? speed / this.spec.maxSpeed : 0,
+      throttle: this.predictor ? this.lastInput.throttle : 0,
+      handbrake: this.predictor ? this.lastInput.handbrake : false,
+    };
     this.tags.update(this.tagStates(remotes, stage));
     this.popups.update(this.time, {
       camera: stage.camera,
@@ -1886,16 +2081,13 @@ export class Match {
     this.show?.overlay(
       this.time,
       { camera: stage.camera, width: stage.width, height: stage.height },
-      this.predictor ? { ...pose, size: ownRig } : undefined,
+      this.predictor ? { ...pose, size: this.ownCab!.rig } : undefined,
       hailTarget(
         hailing,
         (customer) => worldView.kerbPoint(customer),
         (x, y) => this.drawnHeight(x, y),
       ),
     );
-    const speedRatio = this.spec ? speed / this.spec.maxSpeed : 0;
-    const throttle = this.predictor ? this.lastInput.throttle : 0;
-    const handbrake = this.predictor ? this.lastInput.handbrake : false;
     this.audio.sound.drive({
       speedRatio,
       throttle,

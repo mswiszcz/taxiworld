@@ -60,6 +60,12 @@ export class CabFeel {
       this.scene.effects.teleported();
     }
     this.lastPose = pose;
+    if (input.onGround === undefined) {
+      input = {
+        ...input,
+        onGround: this.scene.cityView?.onOpenGround?.(pose.x, pose.y) ?? false,
+      };
+    }
     const fx = this.tracker.update(input, dt);
     if (fx.landedAfter > 0) {
       this.airTime = fx.landedAfter;

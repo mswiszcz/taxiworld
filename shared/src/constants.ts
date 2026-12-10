@@ -167,6 +167,9 @@ export const ITEM_IDS = [
   "parachute",
   "goldenHail",
   "midas",
+  "tubeWarp",
+  "phantomFleet",
+  "driftStorm",
 ] as const;
 export type ItemId = (typeof ITEM_IDS)[number];
 
@@ -262,6 +265,33 @@ export const ITEMS = {
     trailMinSpeed: 6,
     trailCoins: 1,
   },
+  tubeWarp: {
+    name: "Tube Warp",
+    tier: "rare",
+    distance: 250,
+    minRemaining: 12,
+    exitSpeedFactor: 0.9,
+    nitroRefill: 0.4,
+  },
+  phantomFleet: {
+    name: "Phantom Fleet",
+    tier: "rare",
+    seconds: 8,
+    wingBack: 4.5,
+    wingSide: 3.4,
+    sweepRadius: 5.5,
+    spinSeconds: 1.1,
+    bounceSpeed: 24,
+  },
+  driftStorm: {
+    name: "Drift Storm",
+    tier: "rare",
+    seconds: 8,
+    chargeFactor: 2,
+    arcRange: 14,
+    arcCooldownSeconds: 0.65,
+    arcTip: 1.5,
+  },
 } as const satisfies Record<
   ItemId,
   { name: string; tier: ItemTier; [key: string]: string | number }
@@ -286,6 +316,9 @@ export const ITEM_COLORS: Record<ItemId, string> = {
   parachute: "#38bdf8",
   goldenHail: "#f59e0b",
   midas: "#eab308",
+  tubeWarp: "#6366f1",
+  phantomFleet: "#14b8a6",
+  driftStorm: "#a3e635",
 };
 
 export const PROP_RESPAWN_SECONDS = 30;

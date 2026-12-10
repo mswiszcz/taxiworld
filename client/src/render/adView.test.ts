@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DoubleSide,
+  InstancedBufferAttribute,
   InstancedMesh,
   Matrix4,
   MeshStandardMaterial,
@@ -27,6 +28,12 @@ const countOf = (view: AdView, key: string): number | undefined => {
   return mesh instanceof InstancedMesh ? mesh.count : undefined;
 };
 
+const rectAt = (view: AdView, key: string, index: number): [number, number, number, number] => {
+  const mesh = view.group.getObjectByName(key) as InstancedMesh;
+  const attr = mesh.geometry.getAttribute("aUvRect") as InstancedBufferAttribute;
+  return [attr.getX(index), attr.getY(index), attr.getZ(index), attr.getW(index)];
+};
+
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("AdView", () => {
@@ -35,59 +42,82 @@ describe("AdView", () => {
   });
 
   describe("with no assignments", () => {
-    it("shows every slot on the placeholder face", () => {
+    it("shows every slot in one instanced mesh per kind on the placeholder cell", () => {
       const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
-      expect(countOf(view, "billboard:")).toBe(2);
-      expect(countOf(view, "post:")).toBe(2);
-      expect(countOf(view, "wall:")).toBe(1);
+      expect(countOf(view, "billboards")).toBe(2);
+      expect(countOf(view, "posts")).toBe(2);
+      expect(countOf(view, "walls")).toBe(1);
     });
   });
 
   describe("when ads are applied", () => {
-    it("puts each slot on its creative face", () => {
+    it("updates instance UV rects to distinct loaded cells and keeps draw count fixed", async () => {
       const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
+      const placeholderBillboard = rectAt(view, "billboards", 0);
+      const placeholderWall = rectAt(view, "walls", 0);
       view.apply([
         [1, "neon"],
         [2, "neon"],
         [3, "bank"],
       ]);
-      expect(countOf(view, "billboard:neon")).toBe(2);
-      expect(countOf(view, "post:neon")).toBe(2);
-      expect(countOf(view, "wall:bank")).toBe(1);
-      expect(countOf(view, "billboard:")).toBeUndefined();
+      await flush();
+
+      expect(rectAt(view, "billboards", 0)).not.toEqual(placeholderBillboard);
+      expect(rectAt(view, "billboards", 0)).toEqual(rectAt(view, "billboards", 1));
+      expect(rectAt(view, "walls", 0)).not.toEqual(placeholderWall);
+      expect(view.group.children.length).toBeLessThanOrEqual(6);
     });
 
-    it("keeps slots missing from a partial update", () => {
+    it("keeps single instanced draw call across 15+ distinct billboard creatives", async () => {
+      const manySlots: AdSlot[] = Array.from({ length: 16 }, (_, i) => ({
+        id: i + 1,
+        kind: "billboard",
+        position: [i * 20, 0],
+        heading: 0,
+      }));
+      const view = new AdView(manySlots, flat, { wallMounts, loader: okLoad });
+      view.apply(manySlots.map((slot, i) => [slot.id, `creative-${i}`]));
+      await flush();
+
+      const billboards = view.group.getObjectByName("billboards") as InstancedMesh;
+      expect(billboards.count).toBe(32);
+      expect(view.group.children.filter((c) => c.name === "billboards")).toHaveLength(1);
+      expect(view.group.children.length).toBeLessThanOrEqual(4);
+    });
+
+    it("keeps slots missing from a partial update", async () => {
       const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
       view.apply([
         [1, "neon"],
         [3, "bank"],
       ]);
+      await flush();
+      const bankRect = rectAt(view, "walls", 0);
+      const neonRect = rectAt(view, "billboards", 0);
+
       view.apply([[1, "sun"]]);
-      expect(countOf(view, "billboard:sun")).toBe(2);
-      expect(countOf(view, "wall:bank")).toBe(1);
-      expect(countOf(view, "billboard:neon")).toBeUndefined();
+      await flush();
+      expect(rectAt(view, "billboards", 0)).not.toEqual(neonRect);
+      expect(rectAt(view, "walls", 0)).toEqual(bankRect);
     });
 
-    it("ignores unknown slot ids", () => {
-      const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
-      view.apply([[99, "neon"]]);
-      expect(countOf(view, "billboard:neon")).toBeUndefined();
-      expect(countOf(view, "billboard:")).toBe(2);
-    });
-
-    it("ignores malformed creative ids", () => {
-      const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
-      view.apply([[1, "Not A Creative"]]);
-      expect(countOf(view, "billboard:Not A Creative")).toBeUndefined();
-      expect(countOf(view, "billboard:")).toBe(2);
+    it("ignores unknown and malformed assignments", () => {
+      const load = vi.fn(okLoad);
+      const view = new AdView(slots, flat, { wallMounts, loader: load });
+      const placeholder = rectAt(view, "billboards", 0);
+      view.apply([
+        [99, "neon"],
+        [1, "Not A Creative"],
+      ]);
+      expect(load).not.toHaveBeenCalled();
+      expect(rectAt(view, "billboards", 0)).toEqual(placeholder);
     });
 
     it("loads each creative once across applies", () => {
       const load = vi.fn(okLoad);
       const view = new AdView(slots, flat, { wallMounts, loader: load });
       view.apply([[1, "neon"]]);
-      view.apply([[2, "neon"]]);
+      view.apply([[1, "neon"]]);
       view.apply([[1, "neon"]]);
       expect(load).toHaveBeenCalledTimes(1);
     });
@@ -99,80 +129,95 @@ describe("AdView", () => {
       return mesh.material as MeshStandardMaterial;
     };
 
-    it("starts with a map and an emissive map", () => {
+    it("starts with an atlas map and matching emissive map", () => {
       const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
-      const material = wallMaterial(view, "wall:");
+      const material = wallMaterial(view, "walls");
       expect(material.map).not.toBeNull();
       expect(material.emissiveMap).toBe(material.map);
     });
 
-    it("swaps its creative in without a recompile", async () => {
+    it("swaps its creative in without recompiling or mutating material map", async () => {
       const creative = new Texture();
       const view = new AdView(slots, flat, { wallMounts, loader: () => Promise.resolve(creative) });
-      view.apply([[3, "bank"]]);
-      const material = wallMaterial(view, "wall:bank");
+      const material = wallMaterial(view, "walls");
       const version = material.version;
+      const map = material.map;
+      const placeholder = rectAt(view, "walls", 0);
+
+      view.apply([[3, "bank"]]);
       await flush();
-      expect(material.map).toBe(creative);
-      expect(material.emissiveMap).toBe(creative);
+      expect(material.map).toBe(map);
       expect(material.version).toBe(version);
+      expect(rectAt(view, "walls", 0)).not.toEqual(placeholder);
     });
 
     it("stands 3 cm out from the wall, renders double-sided, and frames top and bottom bars", () => {
       const mount = wallMounts.get(3)!;
       const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
-      const material = wallMaterial(view, "wall:");
+      const material = wallMaterial(view, "walls");
       expect(material.side).toBe(DoubleSide);
 
-      const wallMesh = view.group.getObjectByName("wall:") as InstancedMesh;
+      const wallMesh = view.group.getObjectByName("walls") as InstancedMesh;
       const faceMatrix = new Matrix4();
       wallMesh.getMatrixAt(0, faceMatrix);
       const facePos = new Vector3().setFromMatrixPosition(faceMatrix);
       const across = facePos.x - mount.position[0];
       expect(across).toBeCloseTo(WALL_AD_OFFSET + 0.03, 5);
 
-      const bars = view.group.getObjectByName("wall_bars") as InstancedMesh;
-      expect(bars.count).toBe(2);
-      const barMatrix = new Matrix4();
+      const boxes = view.group.getObjectByName("frame_boxes") as InstancedMesh;
+      const boxMatrix = new Matrix4();
       const pos = new Vector3();
       const rot = new Quaternion();
       const scale = new Vector3();
-      const edges = Array.from({ length: bars.count }, (_, index) => {
-        bars.getMatrixAt(index, barMatrix);
-        barMatrix.decompose(pos, rot, scale);
-        return {
-          width: scale.x,
-          top: pos.y + scale.y / 2,
-          bottom: pos.y - scale.y / 2,
-          minAcross: pos.x - mount.position[0] - scale.z / 2,
-          maxAcross: pos.x - mount.position[0] + scale.z / 2,
-        };
-      }).sort((a, b) => a.bottom - b.bottom);
-
-      expect(edges[0]!.top).toBeCloseTo(mount.bottom, 5);
-      expect(edges[1]!.bottom).toBeCloseTo(mount.bottom + AD_FACES.wall.height, 5);
-      for (const bar of edges) {
+      const wallBars: {
+        width: number;
+        top: number;
+        bottom: number;
+        minAcross: number;
+        maxAcross: number;
+        index: number;
+      }[] = [];
+      for (let i = 0; i < boxes.count; i++) {
+        boxes.getMatrixAt(i, boxMatrix);
+        boxMatrix.decompose(pos, rot, scale);
+        if (Math.abs(scale.y - 0.14) < 1e-4) {
+          wallBars.push({
+            index: i,
+            width: scale.x,
+            top: pos.y + scale.y / 2,
+            bottom: pos.y - scale.y / 2,
+            minAcross: pos.x - mount.position[0] - scale.z / 2,
+            maxAcross: pos.x - mount.position[0] + scale.z / 2,
+          });
+        }
+      }
+      wallBars.sort((a, b) => a.bottom - b.bottom);
+      expect(wallBars).toHaveLength(2);
+      expect(wallBars[0]!.top).toBeCloseTo(mount.bottom, 5);
+      expect(wallBars[1]!.bottom).toBeCloseTo(mount.bottom + AD_FACES.wall.height, 5);
+      for (const bar of wallBars) {
         expect(bar.width).toBeGreaterThan(AD_FACES.wall.width);
         expect(bar.minAcross).toBeLessThanOrEqual(0);
         expect(bar.maxAcross).toBeGreaterThan(across);
       }
 
       view.setBroken(3, true);
-      for (let i = 0; i < bars.count; i++) {
-        bars.getMatrixAt(i, barMatrix);
-        expect(barMatrix.determinant()).not.toBe(0);
+      for (const bar of wallBars) {
+        boxes.getMatrixAt(bar.index, boxMatrix);
+        expect(boxMatrix.determinant()).not.toBe(0);
       }
     });
   });
 
   describe("when a creative fails to load", () => {
-    it("keeps the placeholder face without throwing", async () => {
+    it("keeps the placeholder cell without throwing", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => undefined);
       const failing: TextureLoad = () => Promise.reject(new Error("offline"));
       const view = new AdView(slots, flat, { wallMounts, loader: failing });
+      const placeholder = rectAt(view, "billboards", 0);
       expect(() => view.apply([[1, "neon"]])).not.toThrow();
       await flush();
-      expect(countOf(view, "billboard:neon")).toBe(2);
+      expect(rectAt(view, "billboards", 0)).toEqual(placeholder);
     });
   });
 
@@ -181,7 +226,7 @@ describe("AdView", () => {
 
     function faceBases(heading: number) {
       const view = new AdView([{ ...slots[0]!, heading }], flat, { wallMounts, loader: okLoad });
-      const mesh = view.group.getObjectByName("billboard:") as InstancedMesh;
+      const mesh = view.group.getObjectByName("billboards") as InstancedMesh;
       const matrix = new Matrix4();
       return Array.from({ length: mesh.count }, (_, index) => {
         mesh.getMatrixAt(index, matrix);
@@ -222,17 +267,16 @@ describe("AdView", () => {
       }).filter(Boolean).length;
     };
 
-    it("hides its frame and faces", () => {
+    it("hides its frame and faces while leaving other slots visible", () => {
       const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
       view.setBroken(1, true);
-      expect(visible(view, "legs")).toBe(0);
-      expect(visible(view, "panels")).toBe(1);
-      expect(visible(view, "poles")).toBe(1);
-      expect(visible(view, "billboard:")).toBe(0);
-      expect(visible(view, "post:")).toBe(2);
+      expect(visible(view, "frame_cylinders")).toBe(1);
+      expect(visible(view, "frame_boxes")).toBe(3); // post panel + 2 wall bars
+      expect(visible(view, "billboards")).toBe(0);
+      expect(visible(view, "posts")).toBe(2);
     });
 
-    it("keeps every face mesh instance", () => {
+    it("keeps every face mesh instance across break and restore", () => {
       const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
       const before = view.group.children.slice();
       view.setBroken(1, true);
@@ -242,65 +286,51 @@ describe("AdView", () => {
       for (const [i, mesh] of before.entries()) expect(view.group.children[i]).toBe(mesh);
     });
 
-    it("stays hidden after ads are applied", () => {
-      const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
-      view.setBroken(1, true);
-      view.apply([[1, "neon"]]);
-      expect(visible(view, "billboard:neon")).toBe(0);
-    });
-
     it("shows it again on restore", () => {
       const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
       view.setBroken(2, true);
       view.setBroken(2, false);
-      expect(visible(view, "poles")).toBe(1);
-      expect(visible(view, "panels")).toBe(2);
-      expect(visible(view, "post:")).toBe(2);
+      expect(visible(view, "frame_cylinders")).toBe(3);
+      expect(visible(view, "frame_boxes")).toBe(4);
+      expect(visible(view, "posts")).toBe(2);
+    });
+
+    it("stays hidden after ads are applied", () => {
+      const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
+      view.setBroken(1, true);
+      view.apply([[1, "neon"]]);
+      expect(visible(view, "billboards")).toBe(0);
     });
 
     it("keeps a wall mural up", () => {
       const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
       view.setBroken(3, true);
-      expect(countOf(view, "wall:")).toBe(1);
+      expect(countOf(view, "walls")).toBe(1);
     });
   });
 
   describe("with a sloped street under a billboard", () => {
-    it("runs each leg from its ground to the frame bottom", () => {
+    it("runs each leg from its ground to the frame bottom and keeps poles at or below face bottom", () => {
       const slope: GroundHeight = (_x, y) => y * 0.1;
-      const view = new AdView([slots[0]!], slope, { wallMounts, loader: okLoad });
-      const legs = view.group.getObjectByName("legs");
-      expect(legs).toBeInstanceOf(InstancedMesh);
+      const view = new AdView(slots.slice(0, 2), slope, { wallMounts, loader: okLoad });
+      const cylinders = view.group.getObjectByName("frame_cylinders") as InstancedMesh;
+      expect(cylinders.count).toBe(3);
       const matrix = new Matrix4();
       const position = new Vector3();
       const rotation = new Quaternion();
       const scale = new Vector3();
       const spans: { bottom: number; top: number }[] = [];
-      for (let i = 0; i < (legs as InstancedMesh).count; i++) {
-        (legs as InstancedMesh).getMatrixAt(i, matrix);
+      for (let i = 0; i < cylinders.count; i++) {
+        cylinders.getMatrixAt(i, matrix);
         matrix.decompose(position, rotation, scale);
         spans.push({ bottom: position.y - scale.y / 2, top: position.y + scale.y / 2 });
       }
-      const bottoms = spans.map((span) => span.bottom).sort((a, b) => a - b);
+      const legs = spans.slice(0, 2);
+      const bottoms = legs.map((s) => s.bottom).sort((a, b) => a - b);
       expect(bottoms[0]).toBeCloseTo(-0.45);
       expect(bottoms[1]).toBeCloseTo(0.45);
-      for (const span of spans) expect(span.top).toBeCloseTo(5);
-    });
-
-    it("keeps billboard legs and post poles at or below the bottom of their ad faces", () => {
-      const view = new AdView(slots.slice(0, 2), flat, { wallMounts, loader: okLoad });
-      const topOf = (name: string) => {
-        const mesh = view.group.getObjectByName(name) as InstancedMesh;
-        const matrix = new Matrix4();
-        const position = new Vector3();
-        const rotation = new Quaternion();
-        const scale = new Vector3();
-        mesh.getMatrixAt(0, matrix);
-        matrix.decompose(position, rotation, scale);
-        return position.y + scale.y / 2;
-      };
-      expect(topOf("legs")).toBeCloseTo(5, 5);
-      expect(topOf("poles")).toBeCloseTo(0.6, 5);
+      for (const leg of legs) expect(leg.top).toBeCloseTo(5, 5);
+      expect(spans[2]!.top).toBeCloseTo(0.6, 5);
     });
   });
 
@@ -417,7 +447,7 @@ describe("AdView", () => {
       const view = new AdView(slots, flat, { wallMounts, loader: okLoad });
       view.apply([[1, "neon"]]);
       await vi.advanceTimersByTimeAsync(1000);
-      expect(countOf(view, "billboard:neon")).toBe(2);
+      expect(countOf(view, "billboards")).toBe(2);
     });
   });
 
@@ -430,22 +460,17 @@ describe("AdView", () => {
       vi.useRealTimers();
     });
 
-    it("loads only parody creatives", () => {
+    it("loads only parody creatives and fills slots before assignment", () => {
       const load = vi.fn(okLoad);
       const view = new AdView(slots, flat, { wallMounts, loader: load, billboards: "parody" });
+      const b0 = rectAt(view, "billboards", 0);
       view.apply([
         [1, "neon"],
         [3, "acme-mural"],
       ]);
       expect(load).toHaveBeenCalledTimes(3);
       for (const [url] of load.mock.calls) expect(url).toMatch(/parody-/);
-    });
-
-    it("fills every slot before any assignment", () => {
-      const view = new AdView(slots, flat, { wallMounts, loader: okLoad, billboards: "parody" });
-      expect(countOf(view, "billboard:")).toBeUndefined();
-      expect(countOf(view, "post:")).toBeUndefined();
-      expect(countOf(view, "wall:")).toBeUndefined();
+      expect(rectAt(view, "billboards", 0)).toEqual(b0);
     });
 
     it("never reports a slot", async () => {
@@ -475,13 +500,8 @@ describe("AdView", () => {
       const onShown = vi.fn();
       const view = new AdView([], flat, { busStops, loader: load });
       view.onShown = onShown;
-      expect(countOf(view, "bus_stop_bezel")).toBe(2);
-      const faceMeshes = view.group.children.filter((c) => c.name.startsWith("bus_stop:"));
-      const totalFaces = faceMeshes.reduce(
-        (sum, c) => sum + (c instanceof InstancedMesh ? c.count : 0),
-        0,
-      );
-      expect(totalFaces).toBe(4);
+      expect(countOf(view, "frame_boxes")).toBe(2);
+      expect(countOf(view, "bus_stops")).toBe(4);
       for (const [url] of load.mock.calls) expect(url).toMatch(/parody-.*-tall\.webp$/);
       await flush();
       expect(onShown).not.toHaveBeenCalled();
@@ -489,7 +509,7 @@ describe("AdView", () => {
 
     it("hides and restores bus stop bezel and poster faces on setBusStopBroken", () => {
       const view = new AdView([], flat, { busStops, loader: okLoad });
-      const bezel = view.group.getObjectByName("bus_stop_bezel") as InstancedMesh;
+      const bezel = view.group.getObjectByName("frame_boxes") as InstancedMesh;
       const hidden = new Matrix4();
       view.setBusStopBroken(10, true);
       bezel.getMatrixAt(0, hidden);

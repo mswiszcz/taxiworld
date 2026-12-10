@@ -22,10 +22,18 @@ function car(): Group {
   return model;
 }
 
-function layer(): { halos: LampHalos; mesh: () => InstancedMesh } {
+function layer(): {
+  halos: LampHalos;
+  mesh: () => InstancedMesh;
+  cones: () => InstancedMesh;
+} {
   const parent = new Group();
   const halos = new LampHalos(parent);
-  return { halos, mesh: () => parent.children[0] as InstancedMesh };
+  return {
+    halos,
+    mesh: () => parent.children[0] as InstancedMesh,
+    cones: () => parent.children[1] as InstancedMesh,
+  };
 }
 
 const HEAD: CarLamp = { kind: "head", at: new Vector3(2, 0.8, 0.5) };
@@ -167,6 +175,80 @@ describe("LampHalos", () => {
         halos.end();
       }
       expect(mesh().instanceMatrix.updateRanges).toHaveLength(1);
+    });
+  });
+
+  describe("with light cones", () => {
+    it("draws one flat cone per lamp on the floor along the car axis", () => {
+      const { halos, cones } = layer();
+      halos.begin(new Vector3(22, 3, 0.5));
+      halos.push(new Matrix4(), [HEAD, TAIL]);
+      halos.end();
+      expect(cones().count).toBe(2);
+      expect(cones().visible).toBe(true);
+      const headCone = halosMatrix(cones(), 0);
+      const length = new Vector3().setFromMatrixColumn(headCone, 1).length();
+      expect(length).toBeCloseTo(8);
+      const width = new Vector3().setFromMatrixColumn(headCone, 0).length();
+      expect(width).toBeCloseTo(2.4);
+      const normal = new Vector3().setFromMatrixColumn(headCone, 2).normalize();
+      expect(Math.abs(normal.y)).toBeCloseTo(1);
+      const headCentre = new Vector3().setFromMatrixPosition(headCone);
+      expect(headCentre.x).toBeCloseTo(2 + 4);
+      expect(headCentre.y).toBeCloseTo(0.06);
+      const tailCentre = new Vector3().setFromMatrixPosition(halosMatrix(cones(), 1));
+      expect(tailCentre.x).toBeCloseTo(-2 - 1.5);
+    });
+
+    it("keeps the cone fixed to the car when the eye moves", () => {
+      const { halos, cones } = layer();
+      halos.begin(new Vector3(30, 3, 0.5));
+      halos.push(new Matrix4(), [HEAD]);
+      halos.end();
+      const ahead = new Vector3().setFromMatrixPosition(halosMatrix(cones(), 0));
+      halos.begin(new Vector3(-30, 3, -20));
+      halos.push(new Matrix4(), [HEAD]);
+      halos.end();
+      const behind = new Vector3().setFromMatrixPosition(halosMatrix(cones(), 0));
+      expect(behind.distanceTo(ahead)).toBeLessThan(1e-6);
+    });
+
+    it("brightens and lengthens the tail cone when braking", () => {
+      const { halos, cones } = layer();
+      halos.begin(new Vector3(0, 3, 0.5));
+      halos.push(new Matrix4(), [TAIL]);
+      halos.push(new Matrix4(), [TAIL], true);
+      halos.end();
+      const length = (i: number) =>
+        new Vector3().setFromMatrixColumn(halosMatrix(cones(), i), 1).length();
+      expect(length(1)).toBeGreaterThan(length(0));
+      expect(cones().instanceColor!.getX(1)).toBeGreaterThan(cones().instanceColor!.getX(0) * 4);
+    });
+
+    it("draws a bright white tail cone only when reversing", () => {
+      const { halos, cones } = layer();
+      halos.begin(new Vector3(0, 3, 0.5));
+      halos.push(new Matrix4(), [TAIL]);
+      halos.push(new Matrix4(), [TAIL], false, true);
+      halos.push(new Matrix4(), [HEAD], false, true);
+      halos.end();
+      const colour = cones().instanceColor!;
+      expect(colour.getX(0)).toBeCloseTo(0.035);
+      expect(colour.getX(1)).toBeGreaterThan(0.18);
+      expect(Math.abs(colour.getY(1) - colour.getX(1))).toBeLessThan(0.02);
+      expect(Math.abs(colour.getZ(1) - colour.getX(1))).toBeLessThan(0.02);
+      const length = (i: number) =>
+        new Vector3().setFromMatrixColumn(halosMatrix(cones(), i), 1).length();
+      expect(length(1)).toBeGreaterThan(length(0));
+    });
+
+    it("places cones the same with no eye", () => {
+      const { halos, cones } = layer();
+      halos.begin();
+      halos.push(new Matrix4(), [HEAD]);
+      halos.end();
+      const centre = new Vector3().setFromMatrixPosition(halosMatrix(cones(), 0));
+      expect(centre.x).toBeCloseTo(2 + 4);
     });
   });
 

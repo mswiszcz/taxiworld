@@ -13,14 +13,17 @@ export interface CabFxInput {
   airTime: number;
   boosting: boolean;
   overdrive: boolean;
+  onGround?: boolean;
 }
 
 export interface CabFx {
   smokeRate: number;
+  dustRate: number;
   sparkRate: number;
   driftTier: DriftBoostTier;
   skidding: boolean;
   marking: boolean;
+  markStrength: number;
   ignited: boolean;
   onset: boolean;
   landedAfter: number;
@@ -37,6 +40,10 @@ const LAUNCH_MARK_THROTTLE = 0.8;
 const LAUNCH_MARK_SPEED = 8;
 const SMOKE_BASE = 12;
 const SMOKE_PER_SPEED = 22;
+const DUST_BASE = 16;
+const DUST_PER_SPEED = 30;
+const BRAKE_MARK_STRENGTH = 0.45;
+const LAUNCH_MARK_STRENGTH = 0.3;
 const SPARK_MIN_SPEED = 14;
 const SPARK_BASE = 220;
 const SPARK_PER_SPEED = 200;
@@ -89,12 +96,26 @@ export class CabFxTracker {
     const boost = input.overdrive || input.boosting;
     const onset = ignited || (input.overdrive && !this.wasOverdrive);
     this.wasOverdrive = input.overdrive;
+    const tierBoost = driftTier === 2 ? 1.7 : driftTier === 1 ? 1.3 : 1;
+    const dustRate =
+      skidding && input.onGround
+        ? (DUST_BASE + DUST_PER_SPEED * Math.min(1, ratio)) * tierBoost
+        : 0;
+    const markStrength = !marking
+      ? 0
+      : skidding
+        ? Math.min(1, (0.7 + 0.3 * Math.min(1, ratio)) * tierBoost)
+        : hardBraking
+          ? BRAKE_MARK_STRENGTH
+          : LAUNCH_MARK_STRENGTH;
     return {
       smokeRate: skidding ? SMOKE_BASE + SMOKE_PER_SPEED * Math.min(1, ratio) : 0,
+      dustRate,
       sparkRate,
       driftTier,
       skidding,
       marking,
+      markStrength,
       ignited,
       onset,
       landedAfter,

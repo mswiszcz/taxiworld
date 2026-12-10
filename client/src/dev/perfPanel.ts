@@ -135,6 +135,8 @@ export function perfPanel(
     title: "Pin FPS/GPU HUD (Alt+4)",
   });
   const copyBtn = el("button", { type: "button", class: "dev-btn" }, "Copy Stats");
+  const hitchBtn = el("button", { type: "button", class: "dev-btn" }, "Copy Hitch Report");
+  const freezeBtn = el("button", { type: "button", class: "dev-btn" }, "Mark Freeze");
   const resetBtn = el("button", { type: "button", class: "dev-btn" }, "Reset");
   const status = el("p", { class: "dev-status", role: "status" });
 
@@ -157,11 +159,13 @@ export function perfPanel(
     buffer: metricRow("Buffer px"),
     gpuPasses: metricRow("GPU passes"),
     gpuTotal: metricRow("GPU total"),
+    gpuQueue: metricRow("GPU Queue"),
     geoms: metricRow("Geometries"),
     textures: metricRow("Textures"),
     programs: metricRow("Programs"),
     world: metricRow("World drawn"),
     heap: metricRow("JS Heap"),
+    hitches: metricRow("Hitches >300ms"),
     gpuHw: metricRow("GPU"),
     caps: metricRow("MultiDraw / Tex"),
   };
@@ -216,6 +220,7 @@ export function perfPanel(
       setText(m.gpuPasses.value, "Timer query n/a");
       setText(m.gpuTotal.value, "—");
     }
+    setText(m.gpuQueue.value, t.gpuQueueMs !== undefined ? `${t.gpuQueueMs.toFixed(1)} ms` : "—");
 
     setText(m.geoms.value, String(t.geometries));
     setText(m.textures.value, String(t.textures));
@@ -227,6 +232,13 @@ export function perfPanel(
       setText(m.world.value, "—");
     }
     setText(m.heap.value, t.jsHeapMb ? `${t.jsHeapMb.used} / ${t.jsHeapMb.limit} MB` : "n/a");
+    const hitchSummary = bridge.hitchLog.summary();
+    setText(
+      m.hitches.value,
+      hitchSummary.count === 0
+        ? "0"
+        : `${hitchSummary.count} (last ${Math.round(hitchSummary.lastGapMs ?? 0)}ms)`,
+    );
     setText(m.gpuHw.value, t.gpuInfo ? t.gpuInfo.gpu : "n/a");
     setText(
       m.caps.value,
@@ -237,7 +249,7 @@ export function perfPanel(
   const element = el(
     "div",
     { class: "dev-perf" },
-    el("div", { class: "dev-actions" }, pinBtn, copyBtn, resetBtn, status),
+    el("div", { class: "dev-actions" }, pinBtn, copyBtn, hitchBtn, freezeBtn, resetBtn, status),
     spark,
     el(
       "div",
@@ -253,11 +265,13 @@ export function perfPanel(
       m.buffer.row,
       m.gpuPasses.row,
       m.gpuTotal.row,
+      m.gpuQueue.row,
       m.geoms.row,
       m.textures.row,
       m.programs.row,
       m.world.row,
       m.heap.row,
+      m.hitches.row,
       m.gpuHw.row,
       m.caps.row,
     ),
@@ -296,6 +310,34 @@ export function perfPanel(
       status.dataset.ok = "false";
       setText(status, "Clipboard blocked.");
       onToast("Clipboard blocked.", false);
+    }
+  });
+
+  hitchBtn.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(bridge.hitchReport());
+      status.dataset.ok = "true";
+      setText(status, "Copied hitch report.");
+      onToast("Copied hitch report.", true);
+    } catch {
+      status.dataset.ok = "false";
+      setText(status, "Clipboard blocked.");
+      onToast("Clipboard blocked.", false);
+    }
+  });
+
+  freezeBtn.addEventListener("click", async () => {
+    const report = bridge.markFreeze("manual-button");
+    refreshAll();
+    try {
+      await navigator.clipboard.writeText(report);
+      status.dataset.ok = "true";
+      setText(status, "Marked freeze & copied.");
+      onToast("Marked freeze & copied.", true);
+    } catch {
+      status.dataset.ok = "false";
+      setText(status, "Marked freeze (clipboard blocked).");
+      onToast("Marked freeze (clipboard blocked).", false);
     }
   });
 
