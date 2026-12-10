@@ -57,32 +57,39 @@ def _boxify_cruiser(bm):
 
 
 def _boxify_ecar(bm):
-    """Square up Shoreditch Volt's droopy hood, fastback rear, pinched corners & sloped tumblehome."""
+    """Square up Shoreditch Volt's droopy hood, fastback rear, pinched corners & athletic haunches."""
 
     def smoothstep(e0, e1, t):
         u = min(max((t - e0) / (e1 - e0), 0.0), 1.0)
         return u * u * (3.0 - 2.0 * u)
 
     for v in bm.verts:
-        front_t = smoothstep(0.95, 2.35, v.co.x)
-        upper_f = smoothstep(0.58, 0.90, v.co.z)
-        v.co.z += 0.13 * front_t * upper_f
+        front_t = smoothstep(0.85, 2.28, v.co.x)
+        upper_f = smoothstep(0.52, 0.90, v.co.z)
+        v.co.z += 0.115 * front_t * upper_f
         front_corner = (
-            smoothstep(1.65, 2.40, v.co.x) * smoothstep(0.45, 0.90, abs(v.co.y)) * smoothstep(0.38, 0.92, v.co.z)
+            smoothstep(1.55, 2.40, v.co.x) * smoothstep(0.40, 0.90, abs(v.co.y)) * smoothstep(0.36, 0.94, v.co.z)
         )
-        v.co.x += 0.07 * front_corner
+        v.co.x += 0.085 * front_corner
+        v.co.x += 0.045 * smoothstep(1.85, 2.45, v.co.x) * smoothstep(0.55, 0.92, v.co.z)
 
         rear_t = smoothstep(-1.10, -2.35, v.co.x)
-        upper_r = smoothstep(0.68, 1.15, v.co.z)
-        v.co.z += 0.08 * rear_t * upper_r
-        fastback_t = smoothstep(-0.70, -2.10, v.co.x) * smoothstep(0.85, 1.48, v.co.z)
-        v.co.z += 0.11 * fastback_t
+        upper_r = smoothstep(0.66, 1.15, v.co.z)
+        v.co.z += 0.095 * rear_t * upper_r
+        fastback_t = smoothstep(-0.75, -2.10, v.co.x) * smoothstep(0.85, 1.46, v.co.z)
+        v.co.z += 0.040 * fastback_t
 
         if abs(v.co.y) > 0.35:
             sign_y = 1.0 if v.co.y > 0 else -1.0
-            corner_t = smoothstep(1.35, 2.35, abs(v.co.x)) * smoothstep(0.42, 0.80, v.co.z)
-            shoulder_t = smoothstep(0.92, 1.48, v.co.z) * smoothstep(0.35, 0.72, abs(v.co.y))
-            v.co.y += sign_y * (0.080 * corner_t + 0.095 * shoulder_t)
+            corner_t = smoothstep(1.25, 2.35, abs(v.co.x)) * smoothstep(0.38, 0.86, v.co.z)
+            shoulder_t = smoothstep(0.86, 1.46, v.co.z) * smoothstep(0.35, 0.72, abs(v.co.y))
+            haunch_t = (
+                smoothstep(0.85, 1.65, abs(v.co.x))
+                * smoothstep(0.36, 0.72, v.co.z)
+                * (1.0 - smoothstep(0.96, 1.18, v.co.z))
+                * smoothstep(0.55, 0.88, abs(v.co.y))
+            )
+            v.co.y += sign_y * (0.090 * corner_t + 0.105 * shoulder_t + 0.045 * haunch_t)
 
 
 def _unify_float_side_paint(bm, slot_names, body_bbox=None):
@@ -332,8 +339,6 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
                 slot_names,
             )
 
-        _append_bm(bm, box((0.36, fender_hw * 1.32, 0.16), (win_cx, 0.0, 0.72), bevel=0.02), "interior", slot_names)
-        _append_bm(bm, box((0.12, fender_hw * 1.30, 0.42), (bay_x0 + 0.08, 0.0, 0.98), bevel=0.02), "interior", slot_names)
         stray_int = [
             f
             for f in bm.faces
@@ -447,73 +452,73 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
             _append_bm(bm, brace, "chrome", slot_names)
             _append_bm(bm, box((0.98, 0.21, 0.26), (-1.66, side * 0.705, 0.87)), "trim", slot_names)
     elif spec.extra == "hatch_interior":
-        cx_min = metrics_hints["cx_min"]
-        cx_max = metrics_hints["cx_max"]
-        sx_pos = metrics_hints["seat_x"]
-        sy_pos = metrics_hints["seat_y"]
-        sz_pos = metrics_hints["seat_z"]
-        floor_x0 = max(x_min + 0.24, cx_min + 0.10)
-        floor_x1 = min(cx_max - 0.12, x_max - 0.65)
-        _append_bm(
-            bm,
-            box((max(0.50, floor_x1 - floor_x0), fender_hw * 1.36, 0.06), ((floor_x1 + floor_x0) / 2, 0.0, 0.44)),
-            "interior",
-            slot_names,
-        )
-        _append_bm(bm, box((0.28, fender_hw * 1.40, 0.28), (cx_max - 0.14, 0.0, 0.98)), "interior", slot_names)
-        _append_bm(bm, box((0.14, 0.36, 0.09), (cx_max - 0.16, sy_pos, 1.14)), "trim", slot_names)
-        _append_bm(
-            bm,
-            box((max(0.28, cx_max - sx_pos + 0.16), 0.18, 0.22), ((cx_max + sx_pos) / 2 - 0.05, 0.0, 0.58)),
-            "interior",
-            slot_names,
-        )
-        for sy in (sy_pos, -sy_pos):
-            _append_bm(bm, box((0.40, 0.38, 0.12), (sx_pos, sy, sz_pos - 0.06)), "interior", slot_names)
-            _append_bm(
-                bm,
-                box((0.12, 0.36, 0.44), (sx_pos - 0.18, sy, sz_pos + 0.16), rot=("Y", -0.18)),
-                "interior",
-                slot_names,
-            )
-            _append_bm(bm, box((0.10, 0.20, 0.14), (sx_pos - 0.22, sy, sz_pos + 0.43)), "trim", slot_names)
-        rear_x = max(floor_x0 + 0.32, sx_pos - 0.86)
-        _append_bm(bm, box((0.40, fender_hw * 1.26, 0.13), (rear_x, 0.0, sz_pos - 0.04)), "interior", slot_names)
-        _append_bm(
-            bm,
-            box((0.13, fender_hw * 1.24, 0.44), (rear_x - 0.18, 0.0, sz_pos + 0.18), rot=("Y", -0.16)),
-            "interior",
-            slot_names,
-        )
-        for hy in (-fender_hw * 0.38, fender_hw * 0.38):
-            _append_bm(bm, box((0.10, 0.20, 0.14), (rear_x - 0.22, hy, sz_pos + 0.44)), "trim", slot_names)
-        cargo_x0 = max(x_min + 0.28, cx_min + 0.14)
-        cargo_x1 = rear_x - 0.24
-        if cargo_x1 - cargo_x0 > 0.12:
-            _append_bm(
-                bm,
-                box((cargo_x1 - cargo_x0, fender_hw * 1.28, 0.06), ((cargo_x1 + cargo_x0) / 2, 0.0, 0.96)),
-                "trim",
-                slot_names,
-            )
-        paint_idx = slot_names.index("paint")
-        rxs = [
-            v.co.x
-            for f in bm.faces
-            if f.material_index == paint_idx
-            for v in f.verts
-            if v.co.z > z_max - 0.09 and abs(v.co.y) < 0.42
-        ]
-        if rxs:
-            hx0 = min(rxs) + 0.22
-            hx1 = max(rxs) - 0.26
-            if hx1 - hx0 > 0.25:
+        light_slots = {
+            slot_names.index(n)
+            for n in ("light_brake", "light_indicator", "light_reverse", "paint")
+            if n in slot_names
+        }
+        trim_idx = slot_names.index("trim") if "trim" in slot_names else -1
+        if trim_idx >= 0:
+            if light_slots:
+                for f in bm.faces:
+                    if f.material_index in light_slots:
+                        c = f.calc_center_median()
+                        if c.x < -1.84 and 0.960 < c.z < 1.185 and 0.605 < abs(c.y) < 0.875:
+                            f.material_index = trim_idx
+            arch_drop = [
+                f
+                for f in bm.faces
+                if f.material_index == trim_idx
+                and (c := f.calc_center_median()) is not None
+                and 0.26 < c.z < 0.88
+                and abs(c.y) > 0.80
+                and (0.82 < c.x < 1.84 or -1.88 < c.x < -0.92)
+            ]
+            if arch_drop:
+                bmesh.ops.delete(bm, geom=arch_drop, context="FACES")
+                loose_v = [v for v in bm.verts if not v.link_faces]
+                if loose_v:
+                    bmesh.ops.delete(bm, geom=loose_v, context="VERTS")
+
+        bvh = BVHTree.FromBMesh(bm)
+        for side in (-1.0, 1.0):
+            hit, _, _, _ = bvh.ray_cast(Vector((x_min - 0.5, side * 0.745, 1.072)), Vector((1.0, 0.0, 0.0)), 1.5)
+            lx = (hit.x if hit is not None else -1.94) - 0.014
+            cy = side * 0.745
+            _append_bm(bm, box((0.036, 0.275, 0.235), (lx + 0.008, cy, 1.072)), "trim", slot_names)
+            _append_bm(bm, box((0.034, 0.230, 0.066), (lx - 0.004, cy, 1.138)), "light_indicator", slot_names)
+            _append_bm(bm, box((0.034, 0.230, 0.096), (lx - 0.004, cy, 1.030)), "light_brake", slot_names)
+            _append_bm(bm, box((0.034, 0.090, 0.044), (lx - 0.009, cy, 1.012)), "light_reverse", slot_names)
+
+            for ax in (1.330, -1.403):
+                az, r_in, r_out = 0.360, 0.415, 0.545
+                thetas = [math.pi - (math.pi * i / 6.0) for i in range(7)]
+                outer = [(ax + r_out * math.cos(t), az + r_out * math.sin(t)) for t in thetas]
+                inner = [(ax + r_in * math.cos(t), az + r_in * math.sin(t)) for t in reversed(thetas)]
+                outer[0] = (ax - r_out, 0.30)
+                outer[-1] = (ax + r_out, 0.30)
+                inner[0] = (ax + r_in, 0.30)
+                inner[-1] = (ax - r_in, 0.30)
                 _append_bm(
                     bm,
-                    box((hx1 - hx0, fender_hw * 0.80, 0.03), ((hx1 + hx0) / 2, 0.0, z_max - 0.13)),
+                    extrude_contour(outer + inner, 0.135, center=(0.0, side * 0.90, 0.0), axis="Y"),
                     "trim",
                     slot_names,
                 )
+
+            _append_bm(bm, box((1.88, 0.12, 0.13), (-0.03, side * 0.905, 0.365)), "trim", slot_names)
+
+        _append_bm(bm, box((3.56, 1.32, 0.14), (-0.03, 0.0, 0.38)), "trim", slot_names)
+        for ax in (1.330, -1.403):
+            _append_bm(bm, box((0.96, 1.40, 0.56), (ax, 0.0, 0.60)), "trim", slot_names)
+        bmesh.ops.dissolve_limit(
+            bm,
+            angle_limit=math.radians(2.0),
+            use_dissolve_boundaries=False,
+            verts=list(bm.verts),
+            edges=list(bm.edges),
+            delimit={"MATERIAL", "UV", "SEAM"},
+        )
     elif spec.extra == "promo_cruiser":
         if "tyre" not in slot_names:
             slot_names.append("tyre")
@@ -752,3 +757,240 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
                 "trim",
                 slot_names,
             )
+    elif spec.extra == "ecar_cladding":
+        bvh = BVHTree.FromBMesh(bm)
+
+        def _loft_strip(stations, slot_name):
+            sbm = bmesh.new()
+            s_rings = [
+                [
+                    sbm.verts.new((x0, sy, z0)),
+                    sbm.verts.new((x1, sy, z0)),
+                    sbm.verts.new((x1, sy, z1)),
+                    sbm.verts.new((x0, sy, z1)),
+                ]
+                for sy, x0, x1, z0, z1 in stations
+            ]
+            for i in range(len(s_rings) - 1):
+                r0, r1 = s_rings[i], s_rings[i + 1]
+                for j in range(4):
+                    jn = (j + 1) % 4
+                    sbm.faces.new([r0[j], r0[jn], r1[jn], r1[j]])
+            sbm.faces.new(s_rings[-1])
+            sbm.faces.new(list(reversed(s_rings[0])))
+            bmesh.ops.recalc_face_normals(sbm, faces=sbm.faces)
+            _append_bm(bm, sbm, slot_name, slot_names)
+
+        # 1. Lower EV battery-pack rocker skirts + 2. Slim wheel-arch flare lips
+        for side in (1, -1):
+            sill_hits = [
+                bvh.ray_cast((sx, side * (fender_hw + 0.6), sz), (0.0, -side, 0.0), fender_hw + 1.0)[0]
+                for sx in (-0.85, -0.35, 0.15, 0.65, 1.05)
+                for sz in (0.28, 0.34)
+            ]
+            sill_ys = [abs(h.y) for h in sill_hits if h is not None and abs(h.y) > fender_hw * 0.60]
+            sill_y = (sum(sill_ys) / len(sill_ys)) if sill_ys else fender_hw * 0.94
+            _append_bm(
+                bm,
+                box((2.10, 0.065, 0.085), (0.10, side * (sill_y - 0.020), 0.255), bevel=0.014),
+                "trim",
+                slot_names,
+            )
+
+            for ax in (1.666, -1.477):
+                arch_hits = [
+                    bvh.ray_cast((ax, side * (fender_hw + 0.6), 0.78), (0.0, -side, 0.0), fender_hw + 1.0)[0],
+                    bvh.ray_cast((ax - 0.30, side * (fender_hw + 0.6), 0.62), (0.0, -side, 0.0), fender_hw + 1.0)[0],
+                    bvh.ray_cast((ax + 0.30, side * (fender_hw + 0.6), 0.62), (0.0, -side, 0.0), fender_hw + 1.0)[0],
+                ]
+                arch_ys = [abs(h.y) for h in arch_hits if h is not None and abs(h.y) > fender_hw * 0.60]
+                arch_y = (sum(arch_ys) / len(arch_ys)) if arch_ys else fender_hw * 0.95
+                r_in, r_out, az = 0.405, 0.452, 0.385
+                flare_out, flare_in = [], []
+                for k in range(9):
+                    ang = math.pi * (1.0 - k / 8.0)
+                    ca, sa = math.cos(ang), math.sin(ang)
+                    flare_out.append((ax + ca * r_out, max(0.24, az + sa * r_out)))
+                for k in range(8, -1, -1):
+                    ang = math.pi * (1.0 - k / 8.0)
+                    ca, sa = math.cos(ang), math.sin(ang)
+                    flare_in.append((ax + ca * r_in, max(0.24, az + sa * r_in)))
+                _append_bm(
+                    bm,
+                    extrude_contour(flare_out + flare_in, 0.040, center=(0.0, side * (arch_y - 0.008), 0.0), axis="Y"),
+                    "trim",
+                    slot_names,
+                )
+
+        # 3. Contoured EV front chin splitter + lower intake grille hugging exact nose curvature
+        chin_ys = (-0.76, -0.56, -0.34, 0.0, 0.34, 0.56, 0.76)
+        chin_stations = []
+        for fy in chin_ys:
+            h = bvh.ray_cast((x_max + 0.5, fy, 0.29), (-1.0, 0.0, 0.0), 2.0)[0]
+            hx = h.x if h is not None else (x_max - 0.06 - 0.16 * (abs(fy) ** 2))
+            taper = 0.015 if abs(fy) > 0.70 else 0.0
+            chin_stations.append((fy, hx - 0.15, hx + 0.018, 0.195 + taper, 0.265 - taper))
+        _loft_strip(chin_stations, "trim")
+
+        grille_ys = (-0.54, -0.34, 0.0, 0.34, 0.54)
+        grille_stations = []
+        chrome_stations = []
+        for fy in grille_ys:
+            h = bvh.ray_cast((x_max + 0.5, fy, 0.36), (-1.0, 0.0, 0.0), 2.0)[0]
+            hx = h.x if h is not None else (x_max - 0.06 - 0.14 * (abs(fy) ** 2))
+            grille_stations.append((fy, hx - 0.07, hx + 0.012, 0.315, 0.410))
+            if abs(fy) <= 0.46:
+                chrome_stations.append((fy, hx - 0.03, hx + 0.018, 0.354, 0.372))
+        _loft_strip(grille_stations, "trim")
+        _loft_strip(chrome_stations, "chrome")
+
+        # 4. Contoured lower rear diffuser valance hugging exact tail curvature
+        tail_ys = (-0.74, -0.54, -0.32, 0.0, 0.32, 0.54, 0.74)
+        rear_stations = []
+        for ry in tail_ys:
+            h = bvh.ray_cast((x_min - 0.5, ry, 0.30), (1.0, 0.0, 0.0), 2.0)[0]
+            hx = h.x if h is not None else (x_min + 0.06 + 0.16 * (abs(ry) ** 2))
+            taper = 0.018 if abs(ry) > 0.68 else 0.0
+            rear_stations.append((ry, hx - 0.018, hx + 0.15, 0.205 + taper, 0.315 - taper))
+        _loft_strip(rear_stations, "trim")
+    elif spec.extra == "limo_front":
+        if "tyre" not in slot_names:
+            slot_names.append("tyre")
+        paint_idx = slot_names.index("paint")
+        glass_idx = slot_names.index("glass") if "glass" in slot_names else -1
+
+        cowl_ys = [abs(v.co.y) for v in bm.verts if 1.60 <= v.co.x <= 1.78 and 0.45 <= v.co.z <= 0.96]
+        fw = min(0.985, max(cowl_ys)) if cowl_ys else min(fender_hw, 0.979)
+        nose_x, cowl_x = 3.16, 1.63
+        arch_x, arch_r, arch_z = 2.306, 0.445, 0.389
+
+        old_front = [
+            f
+            for f in bm.faces
+            if f.material_index != glass_idx
+            and (
+                (f.calc_center_median().x > 1.80 and f.calc_center_median().z < 1.055)
+                or (
+                    f.material_index == paint_idx
+                    and 0.66 < f.calc_center_median().z < 1.085
+                    and max(v.co.x for v in f.verts) > 1.82
+                )
+            )
+        ]
+        if old_front:
+            bmesh.ops.delete(bm, geom=old_front, context="FACES")
+            loose_v = [v for v in bm.verts if not v.link_faces]
+            if loose_v:
+                bmesh.ops.delete(bm, geom=loose_v, context="VERTS")
+
+        # Twin stately long front fenders + slim dark wheel-arch flare lips
+        arc_pts, flare_out, flare_in = [], [], []
+        for k in range(9):
+            ang = math.pi * (1.0 - k / 8.0)
+            ca, sa = math.cos(ang), math.sin(ang)
+            arc_pts.append((arch_x + ca * arch_r, max(0.32, arch_z + sa * arch_r)))
+            flare_out.append((arch_x + ca * (arch_r + 0.036), max(0.31, arch_z + sa * (arch_r + 0.036))))
+        for k in range(8, -1, -1):
+            ang = math.pi * (1.0 - k / 8.0)
+            ca, sa = math.cos(ang), math.sin(ang)
+            flare_in.append((arch_x + ca * (arch_r - 0.008), max(0.31, arch_z + sa * (arch_r - 0.008))))
+
+        fender_pts = [
+            (cowl_x, 0.29),
+            *arc_pts,
+            (nose_x, 0.25),
+            (nose_x, 0.910),
+            (cowl_x, 0.994),
+        ]
+        for side in (1, -1):
+            _append_bm(bm, extrude_contour(fender_pts, 0.10, center=(0.0, side * (fw - 0.05), 0.0), axis="Y"), "paint", slot_names)
+            _append_bm(bm, extrude_contour(flare_out + flare_in, 0.036, center=(0.0, side * (fw - 0.004), 0.0), axis="Y"), "trim", slot_names)
+
+        # Dark wheel-well inner tubs / firewall + flat formal nose backing block
+        _append_bm(bm, box((1.24, (fw - 0.16) * 2.0, 0.52), (2.30, 0.0, 0.58)), "trim", slot_names)
+        _append_bm(bm, box((nose_x - 2.74, (fw - 0.01) * 2.0, 0.52), ((nose_x + 2.74) / 2.0, 0.0, 0.65)), "paint", slot_names)
+
+        # Single-piece 3-station 8-pt sculpted luxury hood with raised cathedral center crest
+        hood_bm = bmesh.new()
+        hood_stations = [
+            (cowl_x, fw, fw - 0.085, 0.34, 0.80, 0.994, 1.048, 1.063),
+            (3.06, fw, fw - 0.085, 0.34, 0.80, 0.915, 0.946, 0.974),
+            (nose_x, fw, fw - 0.085, 0.34, 0.80, 0.910, 0.928, 0.960),
+        ]
+        rings = [
+            [
+                hood_bm.verts.new((sx, -y_out, z_bot)),
+                hood_bm.verts.new((sx, y_out, z_bot)),
+                hood_bm.verts.new((sx, y_out, z_side)),
+                hood_bm.verts.new((sx, y_deck, z_deck)),
+                hood_bm.verts.new((sx, y_crown, z_crown)),
+                hood_bm.verts.new((sx, -y_crown, z_crown)),
+                hood_bm.verts.new((sx, -y_deck, z_deck)),
+                hood_bm.verts.new((sx, -y_out, z_side)),
+            ]
+            for sx, y_out, y_deck, y_crown, z_bot, z_side, z_deck, z_crown in hood_stations
+        ]
+        for i in range(len(rings) - 1):
+            r0, r1 = rings[i], rings[i + 1]
+            for j in range(8):
+                jn = (j + 1) % 8
+                hood_bm.faces.new([r0[j], r0[jn], r1[jn], r1[j]])
+        hood_bm.faces.new(rings[-1])
+        hood_bm.faces.new(list(reversed(rings[0])))
+        bmesh.ops.recalc_face_normals(hood_bm, faces=hood_bm.faces)
+        _append_bm(bm, hood_bm, "paint", slot_names)
+
+        # Curved dark wiper-cowl filler strip hugging stretched windshield base below wipers
+        cowl_bm = bmesh.new()
+        cowl_curve = [(-0.79, 1.61), (-0.62, 1.75), (-0.34, 1.83), (0.0, 1.86), (0.34, 1.83), (0.62, 1.75), (0.79, 1.61)]
+        cowl_rings = [
+            [
+                cowl_bm.verts.new((x_ws - 0.10, cy_ws, 1.015)),
+                cowl_bm.verts.new((x_ws + 0.012, cy_ws, 1.015)),
+                cowl_bm.verts.new((x_ws + 0.012, cy_ws, 1.068)),
+                cowl_bm.verts.new((x_ws - 0.10, cy_ws, 1.068)),
+            ]
+            for cy_ws, x_ws in cowl_curve
+        ]
+        for i in range(len(cowl_rings) - 1):
+            r0, r1 = cowl_rings[i], cowl_rings[i + 1]
+            for j in range(4):
+                jn = (j + 1) % 4
+                cowl_bm.faces.new([r0[j], r0[jn], r1[jn], r1[j]])
+        cowl_bm.faces.new(cowl_rings[-1])
+        cowl_bm.faces.new(list(reversed(cowl_rings[0])))
+        bmesh.ops.recalc_face_normals(cowl_bm, faces=cowl_bm.faces)
+        _append_bm(bm, cowl_bm, "trim", slot_names)
+
+        # Tall Rolls-Royce Pantheon chrome waterfall grille + hood ornament
+        _append_bm(bm, box((0.035, 0.60, 0.45), (nose_x + 0.015, 0.0, 0.705)), "tyre", slot_names)
+        _append_bm(bm, box((0.075, 0.72, 0.055), (nose_x + 0.025, 0.0, 0.945), bevel=0.010), "chrome", slot_names)
+        _append_bm(bm, box((0.068, 0.56, 0.024), (nose_x + 0.024, 0.0, 0.978)), "chrome", slot_names)
+        _append_bm(bm, box((0.068, 0.70, 0.036), (nose_x + 0.022, 0.0, 0.465)), "chrome", slot_names)
+        for side in (1, -1):
+            _append_bm(bm, box((0.068, 0.048, 0.50), (nose_x + 0.022, side * 0.325, 0.705)), "chrome", slot_names)
+        for gy in (-0.24, -0.16, -0.08, 0.0, 0.08, 0.16, 0.24):
+            _append_bm(bm, box((0.032, 0.018, 0.45), (nose_x + 0.036, gy, 0.705)), "chrome", slot_names)
+        _append_bm(bm, box((0.044, 0.044, 0.020), (nose_x + 0.018, 0.0, 0.996)), "chrome", slot_names)
+        _append_bm(bm, box((0.032, 0.016, 0.056), (nose_x + 0.024, 0.0, 1.028), rot=("Y", 0.22)), "chrome", slot_names)
+
+        # Sleek wide luxury executive LED headlamps + wrap-around corner indicators
+        for side in (1, -1):
+            _append_bm(bm, box((0.060, 0.52, 0.175), (nose_x - 0.002, side * 0.66, 0.78)), "trim", slot_names)
+            _append_bm(bm, box((0.044, 0.42, 0.125), (nose_x + 0.012, side * 0.64, 0.78)), "light_head", slot_names)
+            for hz in (0.695, 0.865):
+                _append_bm(bm, box((0.048, 0.52, 0.020), (nose_x + 0.016, side * 0.66, hz)), "chrome", slot_names)
+            _append_bm(bm, box((0.045, 0.020, 0.18), (nose_x + 0.016, side * 0.415, 0.78)), "chrome", slot_names)
+            _append_bm(bm, box((0.14, 0.12, 0.125), (nose_x - 0.035, side * (fw - 0.048), 0.78)), "light_indicator", slot_names)
+            for cz in (0.71, 0.85):
+                _append_bm(bm, box((0.15, 0.13, 0.020), (nose_x - 0.035, side * (fw - 0.048), cz)), "trim", slot_names)
+
+        # Integrated body-colored luxury lower bumper apron + full-width chrome blade + corner DRLs + plate pad
+        _append_bm(bm, box((0.18, fw * 1.98, 0.20), (nose_x - 0.02, 0.0, 0.35), bevel=0.022), "paint", slot_names)
+        _append_bm(bm, box((0.035, 1.66, 0.095), (nose_x + 0.058, 0.0, 0.295)), "tyre", slot_names)
+        _append_bm(bm, box((0.038, fw * 1.96, 0.026), (nose_x + 0.068, 0.0, 0.418)), "chrome", slot_names)
+        for side in (1, -1):
+            _append_bm(bm, box((0.30, 0.032, 0.026), (nose_x - 0.10, side * (fw + 0.004), 0.418)), "chrome", slot_names)
+            _append_bm(bm, box((0.032, 0.22, 0.072), (nose_x + 0.056, side * 0.70, 0.295)), "chrome", slot_names)
+            _append_bm(bm, box((0.036, 0.18, 0.050), (nose_x + 0.062, side * 0.70, 0.295)), "light_head", slot_names)
+        _append_bm(bm, box((0.022, 0.48, 0.14), (nose_x + 0.074, 0.0, 0.35)), "trim", slot_names)

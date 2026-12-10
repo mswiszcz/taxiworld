@@ -457,14 +457,16 @@ def _ensure_closed_glass_header(bm, glass_idx, seat_x):
     if not g_verts:
         return
     ahead = [v for v in g_verts if v.co.x > seat_x + 0.1]
-    if not ahead:
+    behind = [v for v in g_verts if v.co.x <= seat_x + 0.1]
+    if not ahead or not behind:
         return
-    top_z = max(v.co.z for v in ahead)
-    if top_z > 1.35:
+    top_ahead = max(v.co.z for v in ahead)
+    top_behind = max(v.co.z for v in behind)
+    if top_ahead >= top_behind - 0.04:
         return
-    raise_z = 1.44 - top_z
+    raise_z = (top_behind - 0.01) - top_ahead
     for v in ahead:
-        if v.co.z > top_z - 0.16:
+        if v.co.z > top_ahead - 0.16:
             v.co.z += raise_z
 
 
