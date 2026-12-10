@@ -1,4 +1,4 @@
-import { LESSON_IDS, SCHOOL } from "@taxiworld/shared";
+import { CARS, LESSON_IDS, SCHOOL } from "@taxiworld/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ChallengeRepository } from "../db/challenges.ts";
 import { LoadoutRepository } from "../db/loadouts.ts";
@@ -147,7 +147,7 @@ describe("handing over a guest's loadout", () => {
   describe("when both bought the same cab", () => {
     it("refunds nothing", async () => {
       for (const ownerId of [userId, GUEST]) {
-        await wallet.credit(database.pool, ownerId, 900, "shift", `shift-${ownerId}`);
+        await wallet.credit(database.pool, ownerId, CARS.pickup.price, "shift", `shift-${ownerId}`);
         await loadouts.buy(ownerId, "pickup");
       }
       await handOver();

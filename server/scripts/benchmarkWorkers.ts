@@ -31,6 +31,7 @@ const WORKERS = numberEnv("WORKERS", Math.min(8, Math.max(1, availableParallelis
 const HUMANS = numberEnv("HUMANS", 100);
 const BOTS = numberEnv("BOTS", 20);
 const SECONDS = numberEnv("SECONDS", 60);
+const BINARY = process.env.BINARY === "1";
 const CITY = (process.env.CITY ?? "london") as CityId;
 if (!CITIES.includes(CITY))
   throw new Error(`unknown CITY ${CITY}; try one of ${CITIES.join(", ")}`);
@@ -72,16 +73,16 @@ function observe(index: number, batch: FromWorkerBatch): void {
 }
 
 function benchClient(): HostClient {
-  const count = (json: string, stale: boolean) => {
+  const count = (data: string | Uint8Array, stale: boolean) => {
     if (!measuring) return;
     out.frames++;
-    out.bytes += Buffer.byteLength(json);
+    out.bytes += typeof data === "string" ? Buffer.byteLength(data) : data.byteLength;
     if (stale) out.stale++;
   };
   return {
     send: (message) => count(JSON.stringify(message), false),
-    sendEncoded: (json, droppable, sentAt) =>
-      count(json, droppable && sentAt !== undefined && Date.now() - sentAt > STALE_FRAME_MS),
+    sendEncoded: (data, droppable, sentAt) =>
+      count(data, droppable && sentAt !== undefined && Date.now() - sentAt > STALE_FRAME_MS),
     badMessage: () => out.bad++,
     lost: () => out.lost++,
   };
@@ -145,6 +146,7 @@ const worlds = Array.from({ length: WORLDS }, (_, w) => {
         body: "hackney",
         loadout: { tuning: {}, cosmetics: {} },
         passport: null,
+        ...(BINARY && { binary: true }),
       },
       benchClient(),
     );

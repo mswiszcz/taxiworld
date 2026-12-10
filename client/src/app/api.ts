@@ -34,6 +34,7 @@ import type {
 } from "@taxiworld/shared";
 import { serverUrl } from "../net/serverUrl.ts";
 import { ApiError } from "./apiError.ts";
+import { maybeGunzip } from "./gunzip.ts";
 import { LocalProfileStore } from "./localProfile.ts";
 
 export { ApiError };
@@ -220,7 +221,7 @@ export async function fetchCityPack(
     if (bundled && (!hash || !dataHash || dataHash === hash)) {
       try {
         const local = await fetch(`./data/${bundled}`);
-        if (local.ok) return local.arrayBuffer();
+        if (local.ok) return await maybeGunzip(await local.arrayBuffer());
       } catch {
         // Fall through to remote fetch.
       }

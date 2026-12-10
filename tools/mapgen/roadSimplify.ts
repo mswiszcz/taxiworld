@@ -635,7 +635,7 @@ function collapseDualPass(
   const kept: GraphEdge[] = [];
   for (const e of edges) {
     if (retired.has(e.id)) continue;
-    let pts = [...e.points];
+    const pts = [...e.points];
     let dropCrossConnector = false;
     for (const rw of rewires) {
       const { target, oldA, oldB } = rw;

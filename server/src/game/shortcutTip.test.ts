@@ -38,7 +38,9 @@ function world() {
 
 function board(sim: Simulation, cab: Cab, passenger: PassengerKind = "regular", later: Leg[] = []) {
   cab.rep = 4500;
-  Object.assign(waitingCustomer(sim, cab.net), { passenger, later });
+  for (const customer of sim.customers.all) {
+    if (!customer.carried) Object.assign(customer, { passenger, later: [...later] });
+  }
   return pickUp(sim, cab);
 }
 

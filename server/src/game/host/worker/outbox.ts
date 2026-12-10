@@ -1,9 +1,10 @@
-import type { ServerMessage } from "@taxiworld/shared";
+import { encodeBinarySnapshot, type ServerMessage } from "@taxiworld/shared";
+import type { Transferable } from "node:worker_threads";
 import type { WorldClient } from "../../world.ts";
 import type { ConnectionId, FromWorkerBatch, FromWorkerItem } from "../protocol.ts";
 
 export interface MessagePortLike {
-  postMessage(value: unknown): void;
+  postMessage(value: unknown, transferList?: readonly Transferable[]): void;
   on(event: "message", listener: (value: unknown) => void): unknown;
 }
 
@@ -20,7 +21,12 @@ export class Outbox {
   private flush(): void {
     const batch: FromWorkerBatch = { t: "batch", sentAt: Date.now(), items: this.items };
     this.items = [];
-    this.port.postMessage(batch);
+    const transfers: Transferable[] = [];
+    for (const item of batch.items) {
+      if (item.t === "binFrame") transfers.push(item.bytes.buffer);
+    }
+    if (transfers.length > 0) this.port.postMessage(batch, transfers);
+    else this.port.postMessage(batch);
   }
 }
 
@@ -28,9 +34,19 @@ export class PortClient implements WorldClient {
   constructor(
     private readonly cid: ConnectionId,
     private readonly outbox: Outbox,
+    private readonly binary = false,
   ) {}
 
   send(message: ServerMessage): void {
+    if (this.binary && message.t === "snapshot") {
+      this.outbox.push({
+        t: "binFrame",
+        cid: this.cid,
+        bytes: encodeBinarySnapshot(message),
+        drop: true,
+      });
+      return;
+    }
     this.outbox.push({
       t: "frame",
       cid: this.cid,

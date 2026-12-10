@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { brotliDecompressSync } from "node:zlib";
+import { brotliDecompressSync, gzipSync } from "node:zlib";
 import { PUBLIC_CITIES } from "../../shared/src/constants.ts";
 import { CITY_PACK_QUALITIES, cityPackFilename } from "../../shared/src/cityPack.ts";
 
@@ -57,11 +57,17 @@ function bundleCityData(): void {
     if (!hash) continue;
     for (const quality of CITY_PACK_QUALITIES) {
       const baseName = cityPackFilename(id, hash, quality);
+      const gzName = `${baseName}.gz`;
+      const gzPath = join(bakedDir, gzName);
       const brPath = join(bakedDir, `${baseName}.br`);
-      if (!existsSync(brPath)) continue;
-      const raw = brotliDecompressSync(readFileSync(brPath));
-      writeFileSync(join(bundleDataDir, baseName), raw);
-      packs[`${id}:${quality}`] = baseName;
+      if (existsSync(gzPath)) {
+        copyFileSync(gzPath, join(bundleDataDir, gzName));
+        packs[`${id}:${quality}`] = gzName;
+      } else if (existsSync(brPath)) {
+        const raw = brotliDecompressSync(readFileSync(brPath));
+        writeFileSync(join(bundleDataDir, gzName), gzipSync(raw, { level: 9 }));
+        packs[`${id}:${quality}`] = gzName;
+      }
     }
   }
 

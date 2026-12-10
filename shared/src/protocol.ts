@@ -120,6 +120,7 @@ const helloFields = {
   }),
   body: z.enum(CAB_BODIES).optional(),
   platform: z.enum(PLATFORMS).optional(),
+  binary: z.boolean().optional(),
   profile: pokiHelloProfileSchema.optional(),
 };
 

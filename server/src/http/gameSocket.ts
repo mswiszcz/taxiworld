@@ -1,6 +1,7 @@
 import {
   PARTY_ERRORS,
   cabBody,
+  encodeBinarySnapshot,
   encodePersona,
   ownsCar,
   sanitisePersona,
@@ -95,6 +96,7 @@ class GameConnection implements HostClient {
   private windowStart = Date.now();
   private windowCount = 0;
   private alive = true;
+  private binarySnapshots = false;
   private readonly helloTimer: NodeJS.Timeout;
 
   constructor(
@@ -172,6 +174,7 @@ class GameConnection implements HostClient {
   private async hello(message: HelloMessage): Promise<void> {
     this.phase = "authenticating";
     clearTimeout(this.helloTimer);
+    this.binarySnapshots = Boolean(message.binary);
     if (this.deps.leanMode && message.profile) {
       const leanProfile = sanitizePokiProfile(
         message.profile,
@@ -191,6 +194,7 @@ class GameConnection implements HostClient {
       const profile: CabProfile = {
         ...leanProfile,
         platform: this.portal ? (message.platform ?? "web") : "web",
+        ...(this.binarySnapshots && { binary: true }),
       };
       if (message.party !== undefined) await this.joinParty(message.party, profile);
       else await this.joinCity(message.city, message.day, profile);
@@ -235,6 +239,7 @@ class GameConnection implements HostClient {
       ...(testDrive && { testDrive: true }),
       ...(isPublic && !hasFirstShift && { firstShiftEligible: true }),
       ...(coinBoostShifts > 0 && { coinBoostShifts }),
+      ...(this.binarySnapshots && { binary: true }),
     };
     if (message.party !== undefined) await this.joinParty(message.party, profile);
     else await this.joinCity(message.city, message.day, profile);
@@ -367,13 +372,17 @@ class GameConnection implements HostClient {
 
   send(message: ServerMessage): void {
     if (!this.open) return;
-    this.sendEncoded(JSON.stringify(message), message.t === "snapshot");
+    if (this.binarySnapshots && message.t === "snapshot") {
+      this.sendEncoded(encodeBinarySnapshot(message), true);
+    } else {
+      this.sendEncoded(JSON.stringify(message), message.t === "snapshot");
+    }
     if (message.t === "partyError" && PARTY_ERRORS[message.code].fatal) {
       this.close(CLOSE_CODES.partyRejected, message.code);
     }
   }
 
-  sendEncoded(json: string, droppable: boolean, sentAt?: number): void {
+  sendEncoded(data: string | Uint8Array, droppable: boolean, sentAt?: number): void {
     if (!this.open) return;
     if (this.socket.bufferedAmount > MAX_BUFFERED_BYTES) {
       if (droppable) return;
@@ -386,7 +395,7 @@ class GameConnection implements HostClient {
       this.deps.frames?.staleFrame();
       return;
     }
-    this.socket.send(json);
+    this.socket.send(data);
   }
 
   lost(reason: LostReason): void {

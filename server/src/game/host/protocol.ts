@@ -71,6 +71,7 @@ export type FromWorkerItem =
   | { t: "ready"; wid: WorldId }
   | { t: "lost"; wid: WorldId; reason: LostReason; error?: SerializedError }
   | { t: "frame"; cid: ConnectionId; json: string; drop: boolean }
+  | { t: "binFrame"; cid: ConnectionId; bytes: Uint8Array<ArrayBuffer>; drop: boolean }
   | { t: "bad"; cid: ConnectionId; text: string }
   | { t: "shift"; outcome: ShiftOutcome }
   | { t: "adBonus"; token: string; claim: AdBonusClaim }

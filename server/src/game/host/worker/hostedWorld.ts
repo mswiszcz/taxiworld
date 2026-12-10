@@ -44,7 +44,7 @@ export class HostedWorld extends World {
 
   connect(profile: CabProfile, cid: ConnectionId): void {
     this.members.set(profile.id, cid);
-    this.add(profile, new PortClient(cid, this.services.outbox));
+    this.add(profile, new PortClient(cid, this.services.outbox, Boolean(profile.binary)));
   }
 
   release(id: string, cid: ConnectionId): void {

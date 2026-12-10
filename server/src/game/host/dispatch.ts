@@ -23,6 +23,9 @@ export function dispatchWorkerBatch(
       case "frame":
         connections.get(item.cid)?.sendEncoded(item.json, item.drop, batch.sentAt);
         break;
+      case "binFrame":
+        connections.get(item.cid)?.sendEncoded(item.bytes, item.drop, batch.sentAt);
+        break;
       case "bad":
         connections.get(item.cid)?.badMessage(item.text);
         break;

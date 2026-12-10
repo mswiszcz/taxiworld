@@ -1,4 +1,4 @@
-import type { ClientRequest, ServerMessage } from "@taxiworld/shared";
+import { decodeBinarySnapshot, type ClientRequest, type ServerMessage } from "@taxiworld/shared";
 
 const BASE_DELAY_MS = 500;
 const MAX_DELAY_MS = 8000;
@@ -66,19 +66,33 @@ export class GameSocket {
   private connect(): void {
     this.handlers.status({ kind: "connecting" });
     const socket = new WebSocket(this.url);
+    socket.binaryType = "arraybuffer";
     this.socket = socket;
     socket.addEventListener("open", () => {
       this.attempt = 0;
       this.handlers.status({ kind: "open" });
-      socket.send(JSON.stringify(this.handlers.hello()));
+      const hello = this.handlers.hello();
+      const request =
+        hello.t === "hello" && hello.binary === undefined ? { ...hello, binary: true } : hello;
+      socket.send(JSON.stringify(request));
     });
     socket.addEventListener("message", (event) => {
-      if (typeof event.data !== "string") return;
       let message: ServerMessage;
-      try {
-        message = JSON.parse(event.data) as ServerMessage;
-      } catch (error) {
-        console.error("Unparseable server message", error);
+      if (event.data instanceof ArrayBuffer) {
+        try {
+          message = decodeBinarySnapshot(event.data);
+        } catch (error) {
+          console.error("Unparseable binary snapshot", error);
+          return;
+        }
+      } else if (typeof event.data === "string") {
+        try {
+          message = JSON.parse(event.data) as ServerMessage;
+        } catch (error) {
+          console.error("Unparseable server message", error);
+          return;
+        }
+      } else {
         return;
       }
       this.handlers.message(message);

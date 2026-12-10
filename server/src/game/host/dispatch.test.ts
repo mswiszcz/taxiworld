@@ -29,13 +29,13 @@ async function setup() {
     impressions: { record: vi.fn(async () => void calls.push("impression")) },
     log: { error: vi.fn(), warn: vi.fn(), info: vi.fn() },
   } satisfies WorkerEffects;
-  const frames: { json: string; droppable: boolean; sentAt?: number }[] = [];
+  const frames: { data: string | Uint8Array; droppable: boolean; sentAt?: number }[] = [];
   const recorder = hostRecorder();
   const client: HostClient = {
     ...recorder.client,
-    sendEncoded: (json, droppable, sentAt) => {
+    sendEncoded: (data, droppable, sentAt) => {
       calls.push("frame");
-      frames.push({ json, droppable, sentAt });
+      frames.push({ data, droppable, sentAt });
     },
   };
   world.add(profileFor("a"), client);
@@ -55,7 +55,14 @@ describe("dispatchWorkerBatch", () => {
   it("delivers a frame with its batch time", async () => {
     const { frames, cid, dispatch } = await setup();
     dispatch({ t: "frame", cid, json: "{}", drop: true });
-    expect(frames).toEqual([{ json: "{}", droppable: true, sentAt: SENT_AT }]);
+    expect(frames).toEqual([{ data: "{}", droppable: true, sentAt: SENT_AT }]);
+  });
+
+  it("delivers a binFrame with its batch time", async () => {
+    const { frames, cid, dispatch } = await setup();
+    const bytes = new Uint8Array([0x53, 1, 2, 3]);
+    dispatch({ t: "binFrame", cid, bytes, drop: true });
+    expect(frames).toEqual([{ data: bytes, droppable: true, sentAt: SENT_AT }]);
   });
 
   it("drops frames after a disconnect", async () => {

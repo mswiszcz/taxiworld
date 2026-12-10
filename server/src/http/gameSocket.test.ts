@@ -4,6 +4,7 @@ import {
   MAX_MESSAGE_BYTES,
   TICK_RATE,
   cabBuildSchema,
+  decodeBinarySnapshot,
   decodeSnapshot,
   defaultPersona,
   encodeBuild,
@@ -780,5 +781,49 @@ describe("Poki lean mode (storageMode: lean, redis: null)", () => {
     });
     expect(await client.next("error")).toMatchObject({ code: "unauthorized" });
     expect(await client.closed).toBe(CLOSE_CODES.unauthorized);
+  });
+});
+
+describe.each([0, 1])("WebSocket /ws binary snapshots on %i world workers", (worldWorkers) => {
+  beforeEach(() => serve(worldWorkers));
+
+  it("streams snapshots as binary frames when hello sets binary: true", async () => {
+    const token = await guestToken("BinDriver");
+    const ws = new WebSocket(url);
+    await new Promise<void>((resolve, reject) => {
+      ws.once("open", () => resolve());
+      ws.once("error", reject);
+    });
+
+    const received = await new Promise<{
+      welcomeNet: number;
+      binarySnapshots: number;
+      decodedNet: number;
+    }>((resolve, reject) => {
+      let welcomeNet = -1;
+      let binarySnapshots = 0;
+      const timer = setTimeout(
+        () => reject(new Error("timed out waiting for binary snapshot")),
+        5000,
+      );
+      ws.on("message", (data, isBinary) => {
+        if (!isBinary) {
+          const msg = JSON.parse(data.toString()) as { t: string; net?: number };
+          if (msg.t === "welcome") welcomeNet = msg.net ?? -1;
+          return;
+        }
+        binarySnapshots++;
+        const snapshot = decodeSnapshot(decodeBinarySnapshot(data as Buffer));
+        if (welcomeNet >= 0 && snapshot.self.net === welcomeNet && snapshot.cars.length >= 1) {
+          clearTimeout(timer);
+          resolve({ welcomeNet, binarySnapshots, decodedNet: snapshot.self.net });
+        }
+      });
+      ws.send(JSON.stringify({ ...hello(token), binary: true }));
+    });
+
+    expect(received.binarySnapshots).toBeGreaterThanOrEqual(1);
+    expect(received.decodedNet).toBe(received.welcomeNet);
+    ws.close();
   });
 });

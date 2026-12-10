@@ -94,7 +94,12 @@ function ptAlong(pts: readonly Vec2[], lengths: readonly number[], s: number): V
   return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
 }
 
-function slicePts(pts: readonly Vec2[], lengths: readonly number[], from: number, to: number): Vec2[] {
+function slicePts(
+  pts: readonly Vec2[],
+  lengths: readonly number[],
+  from: number,
+  to: number,
+): Vec2[] {
   if (to <= from + 1e-4) {
     const mid = ptAlong(pts, lengths, (from + to) * 0.5);
     return [mid];
@@ -275,7 +280,14 @@ function buildCornerArc(
       const dy = p1[1] - p0[1];
       const s0 = (dx * next.uy - dy * next.ux) / det;
       const s1 = (curr.uy * dx - curr.ux * dy) / det;
-      if (Number.isFinite(s0) && Number.isFinite(s1) && s0 > 0.05 && s1 > 0.05 && s0 <= 14 && s1 <= 14) {
+      if (
+        Number.isFinite(s0) &&
+        Number.isFinite(s1) &&
+        s0 > 0.05 &&
+        s1 > 0.05 &&
+        s0 <= 14 &&
+        s1 <= 14
+      ) {
         const ix: Vec2 = [p0[0] - curr.ux * s0, p0[1] - curr.uy * s0];
         if (Math.hypot(ix[0] - jx, ix[1] - jy) <= Math.max(curr.half, next.half) * 4.5) {
           return quadBezier(p0, ix, p1, FILLET_STEPS);
@@ -412,7 +424,7 @@ function dissolveShortJunctionStubs(
   input: readonly RawSplitPiece[],
   nearBridgeEnd: (p: Vec2) => boolean,
 ): RawSplitPiece[] {
-  let pieces = input.map((p) => ({ ...p, points: [...p.points] }));
+  const pieces = input.map((p) => ({ ...p, points: [...p.points] }));
   for (;;) {
     interface EndRef {
       idx: number;
@@ -435,7 +447,14 @@ function dissolveShortJunctionStubs(
         if (!list) atVertex.set(k, (list = []));
         list.push(ref);
       };
-      pushRef(ks, { idx, atStart: true, otherKey: ke, outDir: dir(p.points[0]!, p.points[1]!), len, half });
+      pushRef(ks, {
+        idx,
+        atStart: true,
+        otherKey: ke,
+        outDir: dir(p.points[0]!, p.points[1]!),
+        len,
+        half,
+      });
       pushRef(ke, {
         idx,
         atStart: false,
@@ -461,9 +480,7 @@ function dissolveShortJunctionStubs(
 
       const jRefs = atVertex.get(short.otherKey);
       if (!jRefs || jRefs.length < 3) continue;
-      const jPt = short.atStart
-        ? pieces[short.idx]!.points.at(-1)!
-        : pieces[short.idx]!.points[0]!;
+      const jPt = short.atStart ? pieces[short.idx]!.points.at(-1)! : pieces[short.idx]!.points[0]!;
       if (nearBridgeEnd(jPt)) continue;
 
       const maxHalf = Math.max(...jRefs.map((r) => r.half));
@@ -513,10 +530,7 @@ function armDepartureDir(
   return u1;
 }
 
-export function buildRoadLayout(
-  roads: readonly Road[],
-  bounds?: CityData["bounds"],
-): RoadLayout {
+export function buildRoadLayout(roads: readonly Road[], bounds?: CityData["bounds"]): RoadLayout {
   const bridgeEnds: Vec2[] = roads.flatMap((r) =>
     r.bridge && r.points.length >= 2 ? [r.points[0]!, r.points.at(-1)!] : [],
   );
@@ -665,12 +679,7 @@ export function buildRoadLayout(
       const capKind: EndCapKind = nearBridgeEnd(nodeV.point)
         ? "open"
         : (piece.road.endCaps?.[1] ?? (nearBounds(nodeV.point, bounds) ? "open" : "culdesac"));
-      endCap = buildEndCap(
-        centerline.at(-1)!,
-        centerline.at(-2)!,
-        piece.road.width / 2,
-        capKind,
-      );
+      endCap = buildEndCap(centerline.at(-1)!, centerline.at(-2)!, piece.road.width / 2, capKind);
     }
 
     return {
@@ -745,7 +754,10 @@ export function buildRoadLayout(
     }
 
     let ring = dedupePts(rawRing);
-    if (ring.length >= 2 && Math.hypot(ring[0]![0] - ring.at(-1)![0], ring[0]![1] - ring.at(-1)![1]) < 1e-4) {
+    if (
+      ring.length >= 2 &&
+      Math.hypot(ring[0]![0] - ring.at(-1)![0], ring[0]![1] - ring.at(-1)![1]) < 1e-4
+    ) {
       ring.pop();
     }
     if (ring.length >= 3) {
@@ -785,13 +797,13 @@ export function roadLayoutPolygons(layout: RoadLayout, margin = 0): Vec2[][] {
     const line = edge.centerline;
     if (line.length < 2) continue;
     const half = edge.road.width / 2 + margin;
-    const { left, right } = margin === 0
-      ? { left: edge.leftEdge, right: edge.rightEdge }
-      : offsetSides(line, half);
+    const { left, right } =
+      margin === 0 ? { left: edge.leftEdge, right: edge.rightEdge } : offsetSides(line, half);
     for (let i = 1; i < line.length; i++) {
-      const ring = [right[i - 1]!, right[i]!, left[i]!, left[i - 1]!].map(
-        ([x, y]): Vec2 => [round2(x), round2(y)],
-      );
+      const ring = [right[i - 1]!, right[i]!, left[i]!, left[i - 1]!].map(([x, y]): Vec2 => [
+        round2(x),
+        round2(y),
+      ]);
       if (Math.abs(signedArea(ring)) > 0.01) polys.push(ring);
     }
     if (edge.startCap?.polygon && edge.startCap.polygon.length >= 3) {
@@ -809,12 +821,7 @@ export function roadLayoutPolygons(layout: RoadLayout, margin = 0): Vec2[][] {
   return polys;
 }
 
-export function pointNearRoadLayout(
-  x: number,
-  y: number,
-  layout: RoadLayout,
-  margin = 0,
-): boolean {
+export function pointNearRoadLayout(x: number, y: number, layout: RoadLayout, margin = 0): boolean {
   for (const edge of layout.edges) {
     const half = edge.road.width / 2 + margin;
     const line = edge.centerline;
