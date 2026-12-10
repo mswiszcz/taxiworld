@@ -1,3 +1,12 @@
+---
+title: Kongregate
+tags:
+  - distribution
+  - research
+date: 2026-12-03
+status: historical-research
+---
+
 # Kongregate distribution: research for Taxiworld
 
 Researched 2026-12-03. Primary sources only:

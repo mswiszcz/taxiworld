@@ -1,3 +1,12 @@
+---
+title: Armor Games and Newgrounds
+tags:
+  - distribution
+  - research
+date: 2026-12-03
+status: historical-research
+---
+
 # Distribution research: Armor Games and Newgrounds (as of 2026-12-03)
 
 Scope: whether Taxiworld (3D multiplayer, own Node/WS server, own accounts + guest, ~3.4 MB build, CrazyGames platform seam already in place) should also ship to Armor Games (AG) and Newgrounds (NG).

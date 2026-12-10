@@ -1,3 +1,12 @@
+---
+title: Portal Survey
+tags:
+  - distribution
+  - research
+date: 2026-12-03
+status: historical-research
+---
+
 # Taxiworld — browser-game distribution survey
 
 Researched 2026-12-03. Scope: where to ship a 3D multiplayer arcade taxi game (three.js, own Node/WS server, own accounts + guests, 3.4 MB build / 824 KB zipped, desktop + touch) in addition to CrazyGames.

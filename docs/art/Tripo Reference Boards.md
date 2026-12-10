@@ -3,6 +3,7 @@ title: Tripo Reference Boards
 tags:
   - art
   - tools
+status: archived
 ---
 
 # Tripo Reference Boards

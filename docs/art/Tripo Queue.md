@@ -4,6 +4,7 @@ tags:
   - art
   - tools
 date: 2026-12-07
+status: archived
 ---
 
 # Tripo Queue

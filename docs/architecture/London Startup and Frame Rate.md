@@ -4,6 +4,7 @@ date: 2026-12-08
 tags:
   - architecture
   - performance
+status: archived
 ---
 
 # London startup and frame rate

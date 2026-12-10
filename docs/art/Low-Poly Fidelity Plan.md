@@ -4,7 +4,7 @@ tags:
   - art
   - production
   - plan
-status: proposed
+status: archived
 updated: 2026-12-07
 baseline: main @ 3d0ca11
 ---

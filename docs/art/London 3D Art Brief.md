@@ -3,7 +3,7 @@ title: London 3D Art Brief
 tags:
   - art
   - production
-status: draft
+status: archived
 ---
 
 # London 3D Art Brief

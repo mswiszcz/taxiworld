@@ -4,7 +4,7 @@ tags:
   - gdd
   - art
   - production
-status: proposed
+status: archived
 updated: 2026-12-04
 ---
 
