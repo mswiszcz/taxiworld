@@ -34,6 +34,7 @@ Multiplayer arcade taxi game in the browser, set in real cities generated from O
 - [[Performance Report]] — measured London city pack bottlenecks, zero-loss 20×–100× GPU/CPU optimization architecture, and phased implementation roadmap.
 - [[Navigation]] — shared road graph, route planning, guide arrow, route ribbon and minimap route.
 - [[Poki]] — the Poki test build: parody billboards, guest-only players, SDK touch points, privacy notice, test-upload checklist.
+- [[Launch Roadmap]] — single-page master launch checklist, architecture & Chromebook perf upgrades, and post-launch roadmap.
 - [[Launch Plan]] — Poki-first launch strategy, build status and the to-do list.
 - [[Distribution Platforms]] — where else to ship: ranked portals, the Poki exclusivity decision, and what each new portal needs.
 - [[Local Setup]] — running the stack locally.
