@@ -15,6 +15,7 @@ const COMMANDS: ReadonlySet<Action> = new Set([
   "useItem",
   "menu",
   "minimap",
+  "fullMap",
   "camera",
   "guideArrow",
 ]);

@@ -1,18 +1,39 @@
 import type { CityData, Vec2 } from "@taxiworld/shared";
 
-export const MINIMAP_MODES = ["small", "medium", "full", "overlay"] as const;
-export type MinimapMode = (typeof MINIMAP_MODES)[number];
+export const MINIMAP_MODES = ["mini", "standard", "overlay"] as const;
+export type MinimapStyle = (typeof MINIMAP_MODES)[number];
+export type MinimapMode = MinimapStyle | "full";
+
+export const DEFAULT_MINIMAP_MODE: MinimapStyle = "standard";
+const MINIMAP_KEY = "taxiworld.minimap";
 
 export const MINIMAP_LABELS: Record<MinimapMode, string> = {
-  small: "small",
-  medium: "medium",
-  full: "full",
+  mini: "mini",
+  standard: "standard",
   overlay: "see-through",
+  full: "full",
 };
 
-export function nextMinimapMode(mode: MinimapMode): MinimapMode {
+export function nextMinimapMode(mode: MinimapStyle): MinimapStyle {
   const index = MINIMAP_MODES.indexOf(mode);
   return MINIMAP_MODES[(index + 1) % MINIMAP_MODES.length]!;
+}
+
+export function loadMinimapMode(): MinimapStyle {
+  try {
+    const stored = localStorage.getItem(MINIMAP_KEY);
+    return MINIMAP_MODES.find((mode) => mode === stored) ?? DEFAULT_MINIMAP_MODE;
+  } catch {
+    return DEFAULT_MINIMAP_MODE;
+  }
+}
+
+export function saveMinimapMode(mode: MinimapStyle): void {
+  try {
+    localStorage.setItem(MINIMAP_KEY, mode);
+  } catch {
+    return;
+  }
 }
 
 export interface MapFrame {

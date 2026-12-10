@@ -41,6 +41,7 @@ interface StubContext {
   draws: Draw[];
   fills: Fill[];
   dashes: number[][];
+  texts: string[];
   properties: Map<string, string>;
 }
 
@@ -58,8 +59,13 @@ function stubContext(): StubContext {
     draws: [],
     fills: [],
     dashes: [],
+    texts: [],
     lineWidth: 1,
     strokeStyle: "",
+    fillText: (text: string) => {
+      (state.texts as string[]).push(text);
+    },
+    measureText: (text: string) => ({ width: text.length * 8 }),
     beginPath: () => {
       path = [];
     },
@@ -212,6 +218,11 @@ describe("Minimap", () => {
     vi.unstubAllGlobals();
   });
 
+  it("defaults to standard mode", () => {
+    stubDocument();
+    expect(new Minimap(city(), []).mode).toBe("standard");
+  });
+
   describe("when a street is shut", () => {
     it("paints the end bars on the canvas that paints the roads", () => {
       const contexts = stubDocument();
@@ -248,7 +259,7 @@ describe("Minimap", () => {
   describe.each([0, 0.7, Math.PI / 2, 2.5, Math.PI, -1.2])("when heading %s", (heading) => {
     const bigCity = city({ bounds: { minX: -5000, minY: -5000, maxX: 5000, maxY: 5000 } });
 
-    it.each(["small", "medium", "overlay"] as const)("fills the %s disc", (mode) => {
+    it.each(["mini", "standard", "overlay"] as const)("fills the %s disc", (mode) => {
       const canvases: StubCanvas[] = [];
       const contexts = stubDocument(canvases);
       const minimap = new Minimap(bigCity, []);
@@ -267,7 +278,7 @@ describe("Minimap", () => {
     it("samples only inside the city layer", () => {
       const canvases: StubCanvas[] = [];
       const contexts = stubDocument(canvases);
-      const minimap = new Minimap(city(), []);
+      const minimap = new Minimap(city(), [], "mini");
       minimap.draw({ ...state(), position: [0, 0], heading: 0.4 });
       const [left, top, width, height] = contexts[2]!.draws[0]!.source;
       expect(left).toBe(0);
@@ -278,7 +289,7 @@ describe("Minimap", () => {
 
     it("hatches the disc beyond the city", () => {
       const contexts = stubDocument();
-      const minimap = new Minimap(city(), []);
+      const minimap = new Minimap(city(), [], "mini");
       minimap.draw({ ...state(), position: [0, 0], heading: 0.4 });
       expect(contexts[2]!.fills.map((fill) => fill.style)).toEqual([OFF_MAP, BACKGROUND]);
       expect(contexts[0]!.fills.map((fill) => fill.style)).toContain(HATCH);
@@ -380,7 +391,7 @@ describe("Minimap", () => {
       return fills;
     };
 
-    describe.each(["small", "full"] as const)("with the %s map", (mode) => {
+    describe.each(["mini", "full"] as const)("with the %s map", (mode) => {
       it("strokes no route line and still draws the flag", () => {
         const contexts = stubDocument();
         const minimap = new Minimap(city(), []);
@@ -404,7 +415,7 @@ describe("Minimap", () => {
       visible.fillRect = (...args: number[]) => {
         if (args.every((value, index) => value === POLE[index])) flags.push(at);
       };
-      minimap.setMode("small");
+      minimap.setMode("mini");
       minimap.draw({ ...state(), destination: [50 + 2000, 0], routed: false });
       expect(routeStrokes(contexts[0]!)).toEqual([]);
       expect(flags).toHaveLength(1);
@@ -418,9 +429,62 @@ describe("Minimap", () => {
     it("keeps the straight line when the route is on", () => {
       const contexts = stubDocument();
       const minimap = new Minimap(city(), []);
-      minimap.setMode("small");
+      minimap.setMode("mini");
       minimap.draw({ ...state(), destination, routed: true });
       expect(routeStrokes(contexts[0]!).map((stroke) => stroke.strokeStyle)).toEqual([CARRYING]);
+    });
+  });
+
+  describe("landmark visibility by mode", () => {
+    const landmark = {
+      name: "Big Ben",
+      position: [60, 0] as [number, number],
+      state: "empty" as const,
+    };
+    const landmarkFills = (context: StubContext) =>
+      context.fills.filter((fill) => fill.style === INK && fill.rect === undefined);
+
+    it.each(["mini", "standard"] as const)(
+      "hides standard landmarks in %s mode while keeping orbs, customers, destination, and surge events",
+      (mode) => {
+        const contexts = stubDocument();
+        const minimap = new Minimap(city(), [], mode);
+        minimap.draw({
+          ...state(),
+          landmarks: [landmark],
+          customers: [{ id: 1, x: 70, y: 0, passenger: "regular", destination: 0, stops: 1 }],
+          destination: [100, 0],
+          surge: { position: [80, 0], radius: 40 },
+          chaosOrb: { position: [90, 0], color: "#ec4899", live: true },
+        });
+        const visible = contexts[0]!;
+        expect(landmarkFills(visible)).toHaveLength(0);
+        expect(visible.texts).toEqual([]);
+        expect(visible.fills.some((fill) => fill.style === "#ec4899")).toBe(true);
+        expect(visible.fills.some((fill) => fill.style === "#22c55e")).toBe(true);
+        expect(visible.fills.some((fill) => fill.style === "rgba(255, 194, 26, 0.16)")).toBe(true);
+        expect(visible.fills.some((fill) => fill.rect !== undefined && fill.style === INK)).toBe(
+          true,
+        );
+      },
+    );
+
+    it("draws landmarks in see-through mode without names", () => {
+      const contexts = stubDocument();
+      const minimap = new Minimap(city(), [], "overlay");
+      minimap.draw({ ...state(), landmarks: [landmark] });
+      const visible = contexts[0]!;
+      expect(landmarkFills(visible)).toHaveLength(1);
+      expect(visible.texts).toEqual([]);
+    });
+
+    it("draws landmarks with names in full mode", () => {
+      const contexts = stubDocument();
+      const minimap = new Minimap(city(), [], "full");
+      minimap.draw({ ...state(), landmarks: [landmark] });
+      const visible = contexts[0]!;
+      expect(landmarkFills(visible)).toHaveLength(1);
+      expect(visible.texts).toEqual(["Big Ben"]);
     });
   });
 });

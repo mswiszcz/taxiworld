@@ -11,6 +11,7 @@ export type Action =
   | "useItem"
   | "menu"
   | "minimap"
+  | "fullMap"
   | "camera"
   | "guideArrow";
 
@@ -31,7 +32,8 @@ const KEY_BINDINGS: Readonly<Record<string, Action>> = {
   KeyQ: "useItem",
   Escape: "menu",
   KeyP: "menu",
-  KeyM: "minimap",
+  KeyM: "fullMap",
+  KeyN: "minimap",
   KeyC: "camera",
   KeyG: "guideArrow",
 };

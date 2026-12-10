@@ -42,7 +42,14 @@ import { formatMoney, itemName, ratingLabel, tipPanel } from "../game/format.ts"
 import { shopBuild } from "../game/garage.ts";
 import { landmarkMarks, type LandmarkMark } from "../game/landmarkMarks.ts";
 import { SOLO_MENU, type MenuSettings } from "../game/menuContext.ts";
-import { MINIMAP_LABELS, nextMinimapMode, type MinimapMode } from "../game/minimapMode.ts";
+import {
+  loadMinimapMode,
+  MINIMAP_LABELS,
+  nextMinimapMode,
+  saveMinimapMode,
+  type MinimapMode,
+  type MinimapStyle,
+} from "../game/minimapMode.ts";
 import {
   CLOSE_RANGE,
   Navigator,
@@ -190,6 +197,7 @@ export class SoloRun {
   private time = 0;
   private lastMinimapAt = -Infinity;
   private lastMinimapMode: MinimapMode | undefined;
+  private minimapStyle: MinimapStyle = loadMinimapMode();
   private lastLowSecond: number | undefined;
   private lastFareChimed = false;
   private lastCueText: string | undefined;
@@ -309,7 +317,9 @@ export class SoloRun {
     const beacon = new DestinationBeacon(undefined, markerEffects);
     const pickupRing = new PickupRing(undefined, markerEffects);
     const feel = new CabFeel(scene, this.audio.sound, music);
-    const minimap = new Minimap(city, level.events);
+    this.minimapStyle = loadMinimapMode();
+    const initialMapMode: MinimapMode = isTouchMode() ? "mini" : this.minimapStyle;
+    const minimap = new Minimap(city, level.events, initialMapMode);
     const hud = new Hud({
       minimap: minimap.canvas,
       tags: this.tags.root,
@@ -322,6 +332,7 @@ export class SoloRun {
       onPrompt: () => undefined,
       menu: SOLO_MENU,
     });
+    hud.setMapMode(initialMapMode);
     hud.setMaxMph(dialMaxMph(spec.maxSpeed * TOP_SPEED_FACTOR));
     const touch = new TouchControls(this.touchPad, { items: true });
     const tint = (this.boostTint = new BoostTint(quality.post === "off"));
@@ -571,7 +582,14 @@ export class SoloRun {
     if (!ready || !session) return;
     if (command === "minimap") {
       if (ready.hud.modal.open || isTouchMode()) return;
-      const mode = nextMinimapMode(ready.minimap.mode);
+      this.minimapStyle = nextMinimapMode(this.minimapStyle);
+      saveMinimapMode(this.minimapStyle);
+      ready.hud.setMapMode(this.minimapStyle);
+      ready.minimap.setMode(this.minimapStyle);
+      ready.hud.flashNotice(`Map: ${MINIMAP_LABELS[this.minimapStyle]}`);
+    } else if (command === "fullMap") {
+      if (ready.hud.modal.open || isTouchMode()) return;
+      const mode: MinimapMode = ready.minimap.mode === "full" ? this.minimapStyle : "full";
       ready.hud.setMapMode(mode);
       ready.minimap.setMode(mode);
       ready.hud.flashNotice(`Map: ${MINIMAP_LABELS[mode]}`);

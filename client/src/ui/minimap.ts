@@ -14,6 +14,7 @@ import { placeNames, type LandmarkMark } from "../game/landmarkMarks.ts";
 import {
   boundsOnFrame,
   cityFrame,
+  DEFAULT_MINIMAP_MODE,
   depthScale,
   followFrame,
   groundRow,
@@ -28,8 +29,8 @@ import { PASSENGER_HEX } from "../render/models/people.ts";
 
 const PIXELS_PER_METRE = 0.5;
 const FOLLOW_VIEWS: Partial<Record<MinimapMode, { metres: number; size: number }>> = {
-  small: { metres: 600, size: 256 },
-  medium: { metres: 1000, size: 512 },
+  mini: { metres: 600, size: 256 },
+  standard: { metres: 1000, size: 512 },
   overlay: { metres: 1200, size: 768 },
 };
 const FRAME_PADDING_CSS = 24;
@@ -180,7 +181,7 @@ export class Minimap {
   private readonly observer: ResizeObserver | undefined;
   private size: CssSize = { width: 0, height: 0 };
   private namePlacement: NamePlacement | undefined;
-  private current: MinimapMode = "small";
+  private current: MinimapMode = DEFAULT_MINIMAP_MODE;
   private smallCss = SMALL_CSS_PER_UNIT;
   private followCss: number | undefined;
   private markerScale = 1;
@@ -190,9 +191,14 @@ export class Minimap {
   private seeThroughRoads: HTMLCanvasElement | undefined;
   private readonly hatches = new Map<string, CanvasPattern | null>();
 
-  constructor(city: CityData, events: readonly CityEvent[]) {
+  constructor(
+    city: CityData,
+    events: readonly CityEvent[],
+    initialMode: MinimapMode = DEFAULT_MINIMAP_MODE,
+  ) {
     this.city = city;
     this.events = events;
+    this.current = initialMode;
     this.canvas = document.createElement("canvas");
     this.canvas.className = "minimap";
     this.canvas.setAttribute("role", "img");
@@ -207,7 +213,8 @@ export class Minimap {
     }
     this.ground = document.createElement("canvas");
     this.groundContext = this.ground.getContext("2d")!;
-    this.resize(FOLLOW_VIEWS.small!.size, FOLLOW_VIEWS.small!.size);
+    const follow = FOLLOW_VIEWS[initialMode] ?? FOLLOW_VIEWS.mini!;
+    this.resize(follow.size, follow.size);
     this.observer =
       typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => this.onResize());
     this.observer?.observe(this.canvas);
@@ -261,7 +268,9 @@ export class Minimap {
       context.drawImage(this.frameLayer(frame, scale), 0, 0, width, height);
     }
 
-    this.landmarks(frame, state.landmarks, css, !follow);
+    if (this.current !== "mini" && this.current !== "standard") {
+      this.landmarks(frame, state.landmarks, css, !follow);
+    }
     if (state.surge) {
       this.surgeZone(
         toMap(state.surge.position),
@@ -338,7 +347,7 @@ export class Minimap {
     const { width } = this.cssSize();
     if (this.followCss === undefined && width > 0) {
       this.followCss = width / this.canvas.width;
-      if (this.current === "small" && this.followCss !== this.smallCss) {
+      if (this.current === "mini" && this.followCss !== this.smallCss) {
         this.smallCss = this.followCss;
         this.frameLayers.clear();
       }

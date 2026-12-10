@@ -15,7 +15,8 @@ describe("controlRows", () => {
         "Menu",
         "Camera view",
         "Guide arrow",
-        "Map size",
+        "Minimap mode",
+        "Full map",
       ]);
     });
 

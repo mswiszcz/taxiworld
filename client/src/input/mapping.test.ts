@@ -60,8 +60,12 @@ describe("keyboardControls", () => {
     expect(actionForKey("KeyG")).toBe("guideArrow");
   });
 
-  it("maps M to the minimap", () => {
-    expect(actionForKey("KeyM")).toBe("minimap");
+  it("maps M to the full map", () => {
+    expect(actionForKey("KeyM")).toBe("fullMap");
+  });
+
+  it("maps N to the minimap", () => {
+    expect(actionForKey("KeyN")).toBe("minimap");
   });
 });
 

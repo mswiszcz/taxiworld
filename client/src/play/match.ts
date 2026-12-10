@@ -102,7 +102,14 @@ import { partyRank } from "../game/partyBoard.ts";
 import { hudMode, type HudMode } from "../game/partyHud.ts";
 import { countdownBeat, isBenched, secondsToGo } from "../game/partyCountdown.ts";
 import { landmarkMarks, type LandmarkMark } from "../game/landmarkMarks.ts";
-import { MINIMAP_LABELS, nextMinimapMode, type MinimapMode } from "../game/minimapMode.ts";
+import {
+  loadMinimapMode,
+  MINIMAP_LABELS,
+  nextMinimapMode,
+  saveMinimapMode,
+  type MinimapMode,
+  type MinimapStyle,
+} from "../game/minimapMode.ts";
 import { Passport } from "../game/passport.ts";
 import { stampCustomers } from "../game/passportMarks.ts";
 import { tagOpacity, tagScale } from "../game/screenSpace.ts";
@@ -296,6 +303,7 @@ export class Match {
   private time = 0;
   private lastMinimapAt = -Infinity;
   private lastMinimapMode: MinimapMode | undefined;
+  private minimapStyle: MinimapStyle = loadMinimapMode();
   private status: ConnectionStatus = { kind: "connecting" };
   private disposed = false;
   private resultsDue = false;
@@ -445,7 +453,9 @@ export class Match {
     const pickupRing = (this.pickupRing = new PickupRing(undefined, markerEffects));
     this.feel = new CabFeel(scene, this.audio.sound, music);
     const minimapStart = performance.now();
-    this.minimap = new Minimap(city, level.events);
+    this.minimapStyle = loadMinimapMode();
+    const initialMapMode: MinimapMode = isTouchMode() ? "mini" : this.minimapStyle;
+    this.minimap = new Minimap(city, level.events, initialMapMode);
     const minimapMs = Math.round(performance.now() - minimapStart);
     this.hud = new Hud({
       minimap: this.minimap.canvas,
@@ -454,6 +464,7 @@ export class Match {
       badge: personaBadge(parsedPersona(this.loadout.persona), HUD_BADGE_PIXELS, this.kit),
       onPrompt: () => this.startShift(),
     });
+    this.hud.setMapMode(initialMapMode);
     this.show = new Presentation(
       this.hud,
       this.audio.sound,
@@ -1575,7 +1586,14 @@ export class Match {
     }
     if (command === "minimap") {
       if (hud.modal.open || !this.minimap || isTouchMode()) return;
-      const mode = nextMinimapMode(this.minimap.mode);
+      this.minimapStyle = nextMinimapMode(this.minimapStyle);
+      saveMinimapMode(this.minimapStyle);
+      hud.setMapMode(this.minimapStyle);
+      this.minimap.setMode(this.minimapStyle);
+      hud.flashNotice(`Map: ${MINIMAP_LABELS[this.minimapStyle]}`);
+    } else if (command === "fullMap") {
+      if (hud.modal.open || !this.minimap || isTouchMode()) return;
+      const mode: MinimapMode = this.minimap.mode === "full" ? this.minimapStyle : "full";
       hud.setMapMode(mode);
       this.minimap.setMode(mode);
       hud.flashNotice(`Map: ${MINIMAP_LABELS[mode]}`);

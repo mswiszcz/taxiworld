@@ -1,28 +1,87 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  DEFAULT_MINIMAP_MODE,
   cityFrame,
   depthScale,
   followFrame,
   groundRow,
+  loadMinimapMode,
   nextMinimapMode,
+  saveMinimapMode,
   boundsOnFrame,
   nearestForward,
   northAngle,
   toFramePoint,
 } from "./minimapMode.ts";
 
+function stubStorage(store = new Map<string, string>()) {
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => void store.set(key, value),
+  });
+  return store;
+}
+
+function stubBrokenStorage() {
+  const fail = () => {
+    throw new Error("denied");
+  };
+  vi.stubGlobal("localStorage", { getItem: fail, setItem: fail });
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
 const bounds = { minX: -1000, minY: -500, maxX: 1000, maxY: 500 };
 
 describe("nextMinimapMode", () => {
-  describe("when the mode is small", () => {
-    it("steps to medium", () => {
-      expect(nextMinimapMode("small")).toBe("medium");
+  it.each([
+    ["mini", "standard"],
+    ["standard", "overlay"],
+    ["overlay", "mini"],
+  ] as const)("steps from %s to %s", (from, to) => {
+    expect(nextMinimapMode(from)).toBe(to);
+  });
+});
+
+describe("loadMinimapMode", () => {
+  describe("with a stored mode", () => {
+    beforeEach(() => stubStorage());
+
+    it.each(["mini", "standard", "overlay"] as const)("returns the saved %s mode", (mode) => {
+      saveMinimapMode(mode);
+      expect(loadMinimapMode()).toBe(mode);
     });
   });
 
-  describe("when the mode is overlay", () => {
-    it("wraps to small", () => {
-      expect(nextMinimapMode("overlay")).toBe("small");
+  describe("without a stored mode", () => {
+    beforeEach(() => stubStorage());
+
+    it("defaults to standard", () => {
+      expect(DEFAULT_MINIMAP_MODE).toBe("standard");
+      expect(loadMinimapMode()).toBe("standard");
+    });
+  });
+
+  describe("with an invalid or non-persisted stored value", () => {
+    it.each(["full", "small", "garbage"])("ignores %s and defaults to standard", (value) => {
+      stubStorage(new Map([["taxiworld.minimap", value]]));
+      expect(loadMinimapMode()).toBe("standard");
+    });
+  });
+
+  describe("when storage throws", () => {
+    beforeEach(() => stubBrokenStorage());
+
+    it("defaults to standard and saves without throwing", () => {
+      expect(loadMinimapMode()).toBe("standard");
+      expect(() => saveMinimapMode("mini")).not.toThrow();
+    });
+  });
+
+  describe("without storage at all", () => {
+    it("defaults to standard", () => {
+      vi.stubGlobal("localStorage", undefined);
+      expect(loadMinimapMode()).toBe("standard");
     });
   });
 });

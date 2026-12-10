@@ -27,6 +27,7 @@ import type { MissionCard } from "../game/wallet.ts";
 import { isTouchMode } from "../input/touchMode.ts";
 import { el, setText } from "./dom.ts";
 import { crownIcon, itemIcon } from "./icons.ts";
+import { createMapLegend } from "./mapLegend.ts";
 import { ModalLayer } from "./modalLayer.ts";
 import { passengerAvatar, personaImage } from "./portrait.ts";
 import {
@@ -252,6 +253,7 @@ export class Hud {
     hidden: true,
   });
   private readonly minimap: HTMLElement;
+  private readonly mapLegend = createMapLegend();
   readonly modal: ModalLayer;
   private readonly timers = new Set<number>();
   private now = 0;
@@ -314,6 +316,7 @@ export class Hud {
         { class: "hud-minimap-compass", "aria-hidden": "true" },
         el("span", { class: "hud-minimap-north" }, "N"),
       ),
+      this.mapLegend,
     );
     this.root = el(
       "div",
@@ -604,6 +607,7 @@ export class Hud {
 
   setMapMode(mode: MinimapMode): void {
     this.root.dataset.map = mode;
+    this.mapLegend.hidden = mode !== "full";
   }
 
   flashNotice(text: string): void {

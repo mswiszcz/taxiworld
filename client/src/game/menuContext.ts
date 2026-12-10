@@ -61,7 +61,8 @@ const KEYBOARD_CONTROLS: readonly ControlRow[] = [
   { action: "Menu", keys: "Esc / P" },
   { action: "Camera view", keys: "C · View" },
   { action: "Guide arrow", keys: "G", needs: "guideArrow" },
-  { action: "Map size", keys: "M", needs: "minimap" },
+  { action: "Minimap mode", keys: "N", needs: "minimap" },
+  { action: "Full map", keys: "M", needs: "minimap" },
 ];
 
 const TOUCH_CONTROLS: readonly ControlRow[] = [
