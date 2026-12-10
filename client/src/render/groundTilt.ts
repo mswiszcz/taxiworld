@@ -44,8 +44,7 @@ export function emptyGround(axles: Axles = DEFAULT_AXLES): WheelGround {
 
 export const LEVEL_GROUND: WheelGround = emptyGround();
 
-const MAX_PITCH = Math.atan(0.3);
-const MAX_ROLL = Math.atan(0.025);
+const MAX_SLOPE = Math.atan(0.3);
 const MAX_STEP = 0.08;
 const MAX_LIFT = 1.2;
 const SINK_TOLERANCE = 0.03;
@@ -107,8 +106,8 @@ export function groundPlane(
   const behind = (centre - rear) / -axles.rear;
   const toLeft = (left - centre) / axles.halfTrack;
   const fromRight = (centre - right) / axles.halfTrack;
-  into.pitch = clamp(Math.atan(minmod(ahead, behind)), MAX_PITCH);
-  into.roll = clamp(Math.atan(minmod(toLeft, fromRight)), MAX_ROLL);
+  into.pitch = clamp(Math.atan(minmod(ahead, behind)), MAX_SLOPE);
+  into.roll = clamp(Math.atan(minmod(toLeft, fromRight)), MAX_SLOPE);
   return into;
 }
 
