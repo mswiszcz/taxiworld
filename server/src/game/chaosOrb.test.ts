@@ -1,13 +1,19 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   CHAOS_ORB_CONFIG,
   CHAOS_ORB_KINDS,
   INTEREST_RADIUS,
   hasEffect,
+  resolveChaosPedestal,
+  type ChaosOrbKind,
   type CityData,
   type Vec2,
 } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
-import { buildTestRuntime, seededRandom } from "../test/fixtures.ts";
+import { createCityRuntime } from "./simulation.ts";
+import { buildTestCity, buildTestRuntime, seededRandom } from "../test/fixtures.ts";
 import { carrying, deliver, join, ofKind, park, run, setup } from "../test/simulation.ts";
 import { ChaosOrbDirector } from "./chaosOrb.ts";
 
@@ -121,13 +127,12 @@ describe("ChaosOrbDirector", () => {
 });
 
 describe("Chaos Orbs in Simulation", () => {
-  function setupWithOrb(kind: (typeof CHAOS_ORB_KINDS)[number]) {
+  function setupWithOrb(kind: ChaosOrbKind, city = buildTestRuntime()) {
     const kindIdx = CHAOS_ORB_KINDS.indexOf(kind);
     const fallback = seededRandom(7);
     let override: number[] = [];
     const rand = () => (override.length > 0 ? override.shift()! : fallback());
-    const { sim } = setup({ botTarget: 0, random: rand });
-    const city = buildTestRuntime();
+    const { sim } = setup({ city, botTarget: 0, random: rand });
     const host = join(sim, "host", { bot: false, name: "Host" });
     const rival = join(sim, "rival", { bot: false, name: "Rival" });
 
@@ -146,8 +151,8 @@ describe("Chaos Orbs in Simulation", () => {
       { kind: "chaosOrbSpawned", orb: kind, landmark: orb.landmark },
     ]);
 
-    const spot = city.dropoffs[orb.landmark]!;
-    return { sim, host, rival, spot, orb };
+    const pedestal = resolveChaosPedestal(city, orb.landmark)!;
+    return { sim, host, rival, spot: pedestal.position, pedestal, orb };
   }
 
   it("credits bounty + nitro immediately and gives Pinball Bomb Giant Cab to claimer only", () => {
@@ -283,14 +288,74 @@ describe("Chaos Orbs in Simulation", () => {
     expect(oLandmark).toBe(true);
 
     const city = buildTestRuntime();
-    park(bot, city.dropoffs[blockedSim.activeChaosOrb()!.landmark]!);
-    park(openBot, city.dropoffs[openSim.activeChaosOrb()!.landmark]!);
+    const blockedPedestal = resolveChaosPedestal(city, blockedSim.activeChaosOrb()!.landmark)!;
+    const openPedestal = resolveChaosPedestal(city, openSim.activeChaosOrb()!.landmark)!;
+    park(bot, blockedPedestal.position);
+    park(openBot, openPedestal.position);
+    if (blockedPedestal.height !== undefined) bot.car.z = blockedPedestal.height + 3.2;
+    if (openPedestal.height !== undefined) openBot.car.z = openPedestal.height + 3.2;
 
     blockedSim.step();
     openSim.step();
     expect(blockedSim.activeChaosOrb()?.phase).toBe("active");
     expect(openSim.activeChaosOrb()?.phase).toBe("windup");
     expect(openSim.activeChaosOrb()?.claimerNet).toBe(openBot.net);
+  });
+
+  it("places London Chaos Orbs at Jubilee Jump Bridge, National Gallery Plaza, and Big Ben Park", () => {
+    const londonPath = resolve(
+      dirname(fileURLToPath(import.meta.url)),
+      "../../../shared/data/london.json",
+    );
+    const londonData = JSON.parse(readFileSync(londonPath, "utf8")) as Pick<CityData, "landmarks">;
+    const byId = (id: string) => {
+      const idx = londonData.landmarks.findIndex((entry) => entry.id === id);
+      expect(idx).toBeGreaterThanOrEqual(0);
+      return resolveChaosPedestal({ id: "london", data: londonData }, idx)!;
+    };
+
+    const bridge = byId("london-eye");
+    expect(bridge).toMatchObject({
+      name: "Jubilee Jump Bridge",
+      position: [334.5, -195.9],
+      height: 31.2,
+      airborne: true,
+    });
+    expect(byId("national-gallery")).toMatchObject({
+      name: "National Gallery Plaza",
+      position: [-155.0, 268.0],
+    });
+    expect(byId("big-ben")).toMatchObject({
+      name: "Big Ben Park",
+      position: [56.6, -608.9],
+    });
+  });
+
+  it("requires airborne jump altitude for Jubilee Jump Bridge and skips bot raceTarget", () => {
+    const airborneCity = createCityRuntime("london", {
+      ...buildTestCity(),
+      landmarks: [{ id: "london-eye", name: "London Eye", position: [300, -190] }],
+    });
+    const { sim, host, spot, pedestal } = setupWithOrb("pinballBomb", airborneCity);
+    expect(pedestal.airborne).toBe(true);
+
+    // River-level cab under the gap cannot claim it
+    park(host, spot);
+    host.car.z = 16.7;
+    sim.step();
+    expect(sim.activeChaosOrb()?.phase).toBe("active");
+
+    // Jumping cab through the mid-air orb claims it
+    host.car.z = 34.4;
+    sim.step();
+    expect(sim.activeChaosOrb()?.phase).toBe("windup");
+
+    // ChaosOrbDirector.raceTarget returns null while airborne so bots avoid the Thames
+    const director = new ChaosOrbDirector(airborneCity, () => 0);
+    const liveAt = CHAOS_ORB_CONFIG.firstSpawnAtSeconds + CHAOS_ORB_CONFIG.telegraphSeconds;
+    director.step(CHAOS_ORB_CONFIG.firstSpawnAtSeconds);
+    director.step(liveAt);
+    expect(director.raceTarget(liveAt)).toBeNull();
   });
 
   it("supports immediate spawnOrb and triggerOrb dev commands", () => {

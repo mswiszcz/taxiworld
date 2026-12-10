@@ -34,6 +34,7 @@
     "art:animals": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/art/animals.py -- client/public/models",
     "art:persona": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/art/pack_persona.py --",
     "art:podium": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/art/podium_set.py -- client/public/models",
+    "art:orbs": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/art/chaos_orbs.py -- client/public/models",
     "art:city": "npm run art:landmarks && npm run art:props && npm run art:facades && npm run art:decals",
     "art:intake": "/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup --python-exit-code 1 --python tools/art/intake.py --",
     "art:intake:dryrun": "tools/art/intake_dryrun.sh",

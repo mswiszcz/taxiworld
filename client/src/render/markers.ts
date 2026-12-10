@@ -14,6 +14,7 @@ import {
   NearestFilter,
   OctahedronGeometry,
   PerspectiveCamera,
+  Quaternion,
   Shape,
   SRGBColorSpace,
   Sprite,
@@ -22,9 +23,13 @@ import {
   Vector3,
   type Camera,
   type Material,
+  type Object3D,
   type Texture,
 } from "three";
-import { DROPOFF_RADIUS } from "@taxiworld/shared";
+import { CHAOS_ORBS, DROPOFF_RADIUS, type ChaosOrbKind } from "@taxiworld/shared";
+import { REFLECTION, reflectSky } from "./models/parts.ts";
+import { withHeroRim, withStylizedWrap } from "./stylizedLighting.ts";
+import { bakedAo, withVertexAo } from "./vertexAo.ts";
 import { approachAngle } from "../game/angles.ts";
 import type { DropoffLabel } from "../game/objective.ts";
 import { toScene } from "./coords.ts";
@@ -548,6 +553,89 @@ export class DestinationBeacon {
   }
 }
 
+const ORB_BASE_HEIGHT = 3.2;
+const AIRBORNE_GLOW_LIFT = 1.2;
+const HALO_SPIN_AXIS = new Vector3(0, 1, 0);
+const HALO_SPIN_QUAT = new Quaternion();
+
+interface MountedOrbMaterial {
+  material: MeshBasicMaterial | MeshStandardMaterial;
+  glow: boolean;
+}
+
+interface MountedOrbHalo {
+  object: Object3D;
+  baseQuaternion: Quaternion;
+}
+
+interface MountedOrbModel {
+  root: Object3D;
+  materials: MountedOrbMaterial[];
+  halos: MountedOrbHalo[];
+}
+
+export interface ChaosOrbShowOptions {
+  kind?: ChaosOrbKind;
+  airborne?: boolean;
+}
+
+function hydrateOrbModel(source: Object3D, owned: { dispose: () => void }[]): MountedOrbModel {
+  const root = source.clone(true);
+  root.position.set(0, 0, 0);
+  root.rotation.set(0, 0, 0);
+  root.scale.set(1, 1, 1);
+
+  const materials: MountedOrbMaterial[] = [];
+  const halos: MountedOrbHalo[] = [];
+  const clonedMaterials = new Map<Material, MeshBasicMaterial | MeshStandardMaterial>();
+
+  const convertMaterial = (raw: Material): MeshBasicMaterial | MeshStandardMaterial => {
+    const existing = clonedMaterials.get(raw);
+    if (existing) return existing;
+
+    let converted: MeshBasicMaterial | MeshStandardMaterial;
+    const isGlow = raw.name.startsWith("glow_") && raw instanceof MeshStandardMaterial;
+    if (isGlow) {
+      converted = new MeshBasicMaterial({
+        color: raw.color.clone().multiplyScalar(1.55),
+        transparent: true,
+        opacity: 1,
+      });
+    } else if (raw instanceof MeshStandardMaterial) {
+      const next = raw.clone();
+      withVertexAo(withHeroRim(withStylizedWrap(next)));
+      reflectSky(next, next.metalness > 0.5 ? REFLECTION.chrome : REFLECTION.baked);
+      converted = next;
+    } else {
+      converted = new MeshStandardMaterial({ color: "#ec4899", roughness: 0.45 });
+    }
+
+    clonedMaterials.set(raw, converted);
+    owned.push(converted);
+    materials.push({ material: converted, glow: isGlow });
+    return converted;
+  };
+
+  root.traverse((child) => {
+    if (child !== root && child.name.startsWith("halo")) {
+      halos.push({ object: child, baseQuaternion: child.quaternion.clone() });
+    }
+    if (!(child instanceof Mesh)) return;
+    const geometry = child.geometry.clone();
+    geometry.setAttribute("ao", bakedAo(geometry));
+    child.geometry = geometry;
+    owned.push(geometry);
+
+    if (Array.isArray(child.material)) {
+      child.material = child.material.map(convertMaterial);
+    } else if (child.material) {
+      child.material = convertMaterial(child.material);
+    }
+  });
+
+  return { root, materials, halos };
+}
+
 export class ChaosOrbBeacon {
   readonly root = new Group();
   private label: Sprite | undefined;
@@ -556,10 +644,15 @@ export class ChaosOrbBeacon {
   private drawnAccent = "";
   private readonly column: Mesh;
   private readonly columnMaterial: MeshBasicMaterial;
+  private readonly glow: Mesh;
+  private readonly orbHolder = new Group();
   private readonly orb: Mesh;
   private readonly orbMaterial: MeshStandardMaterial;
   private readonly glowClock: Clock;
   private readonly owned: (Material | Texture | { dispose: () => void })[] = [];
+  private readonly modelOwned: { dispose: () => void }[] = [];
+  private readonly orbModels = new Map<ChaosOrbKind, MountedOrbModel>();
+  private activeModel: MountedOrbModel | undefined;
   private readonly viewport = new Vector2();
   private readonly eye = new Vector3();
   private readonly anchor = new Vector3();
@@ -574,6 +667,7 @@ export class ChaosOrbBeacon {
     const glowGeometry = beaconGlowGeometry(radius);
     this.glowClock = glowing.clock;
     const glow = new Mesh(glowGeometry, glowing.material);
+    this.glow = glow;
 
     const columnMat = columnMaterial();
     const columnGeometry = beaconColumnGeometry(radius);
@@ -593,9 +687,10 @@ export class ChaosOrbBeacon {
       opacity: 0.95,
     });
     const orb = new Mesh(orbGeometry, orbMaterial);
-    orb.position.y = 3.2;
     this.orb = orb;
     this.orbMaterial = orbMaterial;
+    this.orbHolder.position.y = ORB_BASE_HEIGHT;
+    this.orbHolder.add(orb);
 
     this.owned.push(
       glowing.material,
@@ -605,18 +700,76 @@ export class ChaosOrbBeacon {
       orbGeometry,
       orbMaterial,
     );
-    this.root.add(column, glow, orb);
+    this.root.add(column, glow, this.orbHolder);
     this.root.visible = false;
   }
 
-  show(x: number, y: number, z: number, color: string, live: boolean, label: DropoffLabel): void {
+  setModels(scene: Object3D): void {
+    this.clearModels();
+    for (const kind of Object.keys(CHAOS_ORBS) as ChaosOrbKind[]) {
+      const source = scene.getObjectByName(`orb_${kind}`);
+      if (!source) continue;
+      const mounted = hydrateOrbModel(source, this.modelOwned);
+      mounted.root.visible = false;
+      this.orbHolder.add(mounted.root);
+      this.orbModels.set(kind, mounted);
+    }
+  }
+
+  private clearModels(): void {
+    for (const mounted of this.orbModels.values()) {
+      this.orbHolder.remove(mounted.root);
+    }
+    this.orbModels.clear();
+    this.activeModel = undefined;
+    for (const resource of this.modelOwned) resource.dispose();
+    this.modelOwned.length = 0;
+  }
+
+  show(
+    x: number,
+    y: number,
+    z: number,
+    color: string,
+    live: boolean,
+    label: DropoffLabel,
+    options?: ChaosOrbShowOptions,
+  ): void {
     this.root.visible = true;
     toScene(x, y, z, this.root.position);
+    this.glow.position.y = options?.airborne ? AIRBORNE_GLOW_LIFT : 0;
     this.columnMaterial.color.set(color);
-    this.orbMaterial.color.set(color);
-    this.orbMaterial.emissive.set(color);
-    this.orbMaterial.opacity = live ? 0.96 : 0.45;
-    this.orb.scale.setScalar(live ? 1.1 : 0.72);
+
+    const mounted = options?.kind ? this.orbModels.get(options.kind) : undefined;
+    for (const entry of this.orbModels.values()) {
+      entry.root.visible = entry === mounted;
+    }
+
+    if (mounted) {
+      this.activeModel = mounted;
+      this.orb.visible = false;
+      mounted.root.scale.setScalar(live ? 1.15 : 0.8);
+      for (const item of mounted.materials) {
+        if (item.glow) {
+          item.material.opacity = live ? 1 : 0.42;
+        } else {
+          const wantTransparent = !live;
+          if (item.material.transparent !== wantTransparent) {
+            item.material.transparent = wantTransparent;
+            item.material.needsUpdate = true;
+          }
+          item.material.opacity = live ? 1 : 0.48;
+        }
+      }
+    } else {
+      this.activeModel = undefined;
+      this.orb.visible = true;
+      this.orbMaterial.color.set(color);
+      this.orbMaterial.emissive.set(color);
+      this.orbMaterial.opacity = live ? 0.96 : 0.45;
+      this.orb.scale.setScalar(live ? 1.1 : 0.72);
+    }
+
     if (!this.label) {
       this.createLabel(label, color);
     } else if (
@@ -642,14 +795,21 @@ export class ChaosOrbBeacon {
     const moving = motionTime(time, this.effects.reducedMotion);
     this.glowClock.value = moving;
     if (!this.effects.reducedMotion) {
-      this.orb.position.y = 3.2 + Math.sin(time * 3.2) * 0.45;
-      this.orb.rotation.y = time * 1.8;
+      this.orbHolder.position.y = ORB_BASE_HEIGHT + Math.sin(time * 3.2) * 0.45;
+      this.orbHolder.rotation.y = this.activeModel ? time * 1.15 : time * 1.8;
+      if (this.activeModel) {
+        HALO_SPIN_QUAT.setFromAxisAngle(HALO_SPIN_AXIS, time * 1.6);
+        for (const halo of this.activeModel.halos) {
+          halo.object.quaternion.copy(halo.baseQuaternion).multiply(HALO_SPIN_QUAT);
+        }
+      }
     }
   }
 
   dispose(): void {
     this.label?.material.map?.dispose();
     this.label?.material.dispose();
+    this.clearModels();
     for (const resource of this.owned) resource.dispose();
   }
 

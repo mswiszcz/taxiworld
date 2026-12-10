@@ -11,11 +11,13 @@ import {
   forwardSpeedOf,
   lateralSpeedOf,
   nameFromSeed,
+  resolveChaosPedestal,
   speedOf,
   tunedSpec,
   type CarSpec,
   type CityData,
   type CityEvent,
+  type CityId,
   type CollisionWorld,
   type CustomerView,
   type DriveInput,
@@ -85,6 +87,7 @@ import { TouchPad, type TouchLayout } from "../input/touchPad.ts";
 import { platform } from "../platform/index.ts";
 import type { CameraDrive } from "../render/chaseCamera.ts";
 import { cabLabels } from "../render/cabSize.ts";
+import { loadModel } from "../render/assets.ts";
 import { toScene } from "../render/coords.ts";
 import {
   JUGGERNAUT_CAMERA_HEIGHT,
@@ -357,6 +360,11 @@ export class SoloRun {
     };
     const beacon = new DestinationBeacon(undefined, markerEffects, "dropoff", this.colorblind);
     const chaosBeacon = new ChaosOrbBeacon(undefined, markerEffects);
+    void loadModel("chaos_orbs")
+      .then((models) => {
+        if (!this.disposed) chaosBeacon.setModels(models);
+      })
+      .catch(() => undefined);
     const pickupRing = new PickupRing(undefined, markerEffects, this.colorblind);
     const feel = new CabFeel(scene, this.audio.sound, music);
     this.minimapStyle = loadMinimapMode();
@@ -993,8 +1001,18 @@ export class SoloRun {
         return;
       case "chaosOrbSpawned": {
         const spec = CHAOS_ORBS[event.orb];
-        const where = ready.city.landmarks[event.landmark]?.name ?? "London";
-        hud.burst([`${spec.icon} ${spec.name.toUpperCase()} LIVE!`, `Race to ${where}!`], "good");
+        const pedestal = resolveChaosPedestal(
+          { id: ready.city.id as CityId, data: ready.city },
+          event.landmark,
+        );
+        const where = pedestal?.name ?? ready.city.landmarks[event.landmark]?.name ?? "London";
+        hud.burst(
+          [
+            `${spec.icon} ${spec.name.toUpperCase()} LIVE!`,
+            pedestal?.airborne ? `Jump to ${where}!` : `Race to ${where}!`,
+          ],
+          "good",
+        );
         this.audio.sound.blip(1.5);
         return;
       }
@@ -1307,6 +1325,9 @@ export class SoloRun {
     const waiting = self.fare ? [] : customers;
     const hailing = nearestCustomer(position, waiting);
     const chaosOrb = session.activeChaosOrb();
+    const chaosPedestal = chaosOrb
+      ? resolveChaosPedestal({ id: ready.city.id as CityId, data: ready.city }, chaosOrb.landmark)
+      : null;
     const chaosLandmark = chaosOrb ? ready.city.landmarks[chaosOrb.landmark] : undefined;
     const gpsActive = this.personalGps;
     const guidance = this.navigator.update(
@@ -1400,18 +1421,27 @@ export class SoloRun {
 
     if (
       chaosOrb &&
-      chaosLandmark &&
+      chaosPedestal &&
       (chaosOrb.phase === "telegraph" || chaosOrb.phase === "active")
     ) {
-      const [cx, cy] = chaosLandmark.position;
+      const [cx, cy] = chaosPedestal.position;
+      const cz = chaosPedestal.height ?? this.drawnHeight(cx, cy);
       const spec = CHAOS_ORBS[chaosOrb.kind];
       const live = chaosOrb.phase === "active";
-      chaosBeacon.show(cx, cy, this.drawnHeight(cx, cy), spec.color, live, {
-        kicker: live
-          ? `${spec.icon} ${spec.short} ORB`
-          : `${spec.icon} ${spec.short} IN ${Math.max(1, Math.ceil(chaosOrb.remaining))}s`,
-        title: live ? "GRAB IT!" : chaosLandmark.name.toUpperCase(),
-      });
+      chaosBeacon.show(
+        cx,
+        cy,
+        cz,
+        spec.color,
+        live,
+        {
+          kicker: live
+            ? `${spec.icon} ${spec.short} ORB`
+            : `${spec.icon} ${spec.short} IN ${Math.max(1, Math.ceil(chaosOrb.remaining))}s`,
+          title: live ? "GRAB IT!" : chaosPedestal.name.toUpperCase(),
+        },
+        { kind: chaosOrb.kind, airborne: chaosPedestal.airborne },
+      );
     } else {
       chaosBeacon.hide();
     }
@@ -1619,7 +1649,7 @@ export class SoloRun {
               icon: spec.icon,
               name: spec.name,
               phase: chaosOrb.phase,
-              landmark: chaosLandmark?.name ?? "London",
+              landmark: chaosPedestal?.name ?? chaosLandmark?.name ?? "London",
               timeLeft: chaosOrb.remaining,
               claimerName: chaosOrb.claimerName,
               isClaimer: chaosOrb.claimerNet === SELF,
@@ -1660,10 +1690,10 @@ export class SoloRun {
         routeOpacity: 1,
         chaosOrb:
           chaosOrb &&
-          chaosLandmark &&
+          chaosPedestal &&
           (chaosOrb.phase === "telegraph" || chaosOrb.phase === "active")
             ? {
-                position: chaosLandmark.position,
+                position: chaosPedestal.position,
                 color: CHAOS_ORBS[chaosOrb.kind].color,
                 live: chaosOrb.phase === "active",
               }

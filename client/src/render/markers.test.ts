@@ -1,19 +1,24 @@
 import {
+  BoxGeometry,
+  BufferAttribute,
   GreaterDepth,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
   PerspectiveCamera,
   Sprite,
+  TorusGeometry,
   Vector3,
   type BufferGeometry,
   type Camera,
-  type Mesh,
-  type MeshBasicMaterial,
-  type MeshStandardMaterial,
   type Vector2,
 } from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GROUND_LAYERS } from "./groundOcclusion.ts";
 import { SKY_RENDER_ORDER } from "./stage.ts";
 import {
+  ChaosOrbBeacon,
   DestinationBeacon,
   GuideArrow,
   PickupRing,
@@ -449,5 +454,124 @@ describe("DestinationBeacon label", () => {
       expect(label.material.depthWrite).toBe(false);
       expect(label.renderOrder).toBeGreaterThan(SKY_RENDER_ORDER);
     });
+  });
+});
+
+function fakeOrbScene(): Group {
+  const scene = new Group();
+
+  const makeOrbRoot = (name: string, glowMat: boolean) => {
+    const root = new Group();
+    root.name = name;
+    const bodyGeo = new BoxGeometry(1, 1, 1);
+    bodyGeo.setAttribute(
+      "_ao",
+      new BufferAttribute(new Float32Array(bodyGeo.attributes.position!.count).fill(0.8), 1),
+    );
+    const bodyMat = new MeshStandardMaterial({
+      name: glowMat ? "glow_core" : "body_paint",
+      color: "#ff5500",
+    });
+    const body = new Mesh(bodyGeo, bodyMat);
+
+    const haloGeo = new TorusGeometry(1.2, 0.08, 6, 12);
+    const halo = new Mesh(
+      haloGeo,
+      new MeshStandardMaterial({ name: "halo_mat", color: "#ffffff" }),
+    );
+    halo.name = name === "orb_pinballBomb" ? "halo" : "halo.001";
+    halo.rotation.x = 0.4;
+    root.add(body, halo);
+    return root;
+  };
+
+  scene.add(makeOrbRoot("orb_pinballBomb", false), makeOrbRoot("orb_earthquake", true));
+  return scene;
+}
+
+describe("ChaosOrbBeacon", () => {
+  beforeEach(() => {
+    const context = new Proxy({}, { get: () => () => ({ addColorStop() {} }) });
+    vi.stubGlobal("document", { createElement: () => ({ getContext: () => context }) });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("uses the fallback octahedron until GLB orb models are attached", () => {
+    const beacon = new ChaosOrbBeacon();
+    beacon.show(
+      10,
+      20,
+      5,
+      "#ef4444",
+      false,
+      { kicker: "ORB", title: "TEST" },
+      {
+        kind: "pinballBomb",
+      },
+    );
+
+    const holder = beacon.root.children[2] as Group;
+    const fallback = holder.children[0] as Mesh<BufferGeometry, MeshStandardMaterial>;
+    expect(fallback.visible).toBe(true);
+    expect(fallback.material.opacity).toBeCloseTo(0.45);
+    beacon.dispose();
+  });
+
+  it("mounts 3D orb models, converts glow materials, animates halos, and lifts airborne ring", () => {
+    const beacon = new ChaosOrbBeacon();
+    const scene = fakeOrbScene();
+    beacon.setModels(scene);
+
+    beacon.show(
+      10,
+      20,
+      31.2,
+      "#fbbf24",
+      true,
+      { kicker: "QUAKE", title: "GRAB IT!" },
+      {
+        kind: "earthquake",
+        airborne: true,
+      },
+    );
+
+    const glowRing = beacon.root.children[1] as Mesh;
+    const holder = beacon.root.children[2] as Group;
+    const fallback = holder.children[0] as Mesh;
+    const pinball = holder.getObjectByName("orb_pinballBomb")!;
+    const quake = holder.getObjectByName("orb_earthquake")!;
+    const quakeMesh = quake.children[0] as Mesh;
+    const quakeHalo = quake.getObjectByName("halo.001")!;
+
+    expect(glowRing.position.y).toBeGreaterThan(0);
+    expect(fallback.visible).toBe(false);
+    expect(pinball.visible).toBe(false);
+    expect(quake.visible).toBe(true);
+    expect(quakeMesh.geometry.getAttribute("ao")).toBeDefined();
+    expect(quakeMesh.material).toBeInstanceOf(MeshBasicMaterial);
+    expect((quakeMesh.material as MeshBasicMaterial).opacity).toBe(1);
+
+    // Telegraph phase turns orb translucent and grounded clears glow lift
+    beacon.show(
+      0,
+      0,
+      0,
+      "#ef4444",
+      false,
+      { kicker: "SOON", title: "PLAZA" },
+      {
+        kind: "earthquake",
+        airborne: false,
+      },
+    );
+    expect(glowRing.position.y).toBe(0);
+    expect((quakeMesh.material as MeshBasicMaterial).opacity).toBeLessThan(0.5);
+
+    const beforeSpin = quakeHalo.quaternion.clone();
+    beacon.animate(1.25, new Vector3(0, 10, 0));
+    expect(quakeHalo.quaternion.equals(beforeSpin)).toBe(false);
+
+    beacon.dispose();
   });
 });

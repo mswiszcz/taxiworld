@@ -308,6 +308,76 @@ describe("bots", () => {
     });
   });
 
+  describe("with a chaos orb", () => {
+    it("abandons an orb whose off-road approach is blocked", () => {
+      const { sim } = setup({ botTarget: 1 });
+      const [bot] = [...sim.cabs()];
+      park(bot!, [0, -300]);
+      const { graph, dropoffs } = buildTestRuntime();
+      vi.spyOn(graph, "isClear").mockReturnValue(false);
+      const orbSpot: Vec2 = [120, -240];
+      const roadCustomer: Customer = {
+        ...waitingCustomer(sim),
+        position: [60, -300],
+      };
+      const pilot = new BotPilot(seededRandom());
+
+      // First tick plans toward chaosOrb, sees approachBlocked, and marks it unreachable
+      pilot.decide(
+        bot!,
+        {
+          now: 0,
+          graph,
+          dropoffs,
+          customers: [roadCustomer],
+          chaosOrb: { position: orbSpot, live: true },
+          cabs: () => [bot!],
+          takePlanSlot: () => true,
+        },
+        1 / 30,
+      );
+
+      // Next tick switches away from the blocked orb instead of orbiting around it
+      const next = pilot.decide(
+        bot!,
+        {
+          now: 1 / 30,
+          graph,
+          dropoffs,
+          customers: [roadCustomer],
+          chaosOrb: { position: orbSpot, live: true },
+          cabs: () => [bot!],
+          takePlanSlot: () => true,
+        },
+        1 / 30,
+      );
+      expect(next.input.nitro).toBe(false);
+    });
+
+    it("brakes on approach to a telegraphing orb", () => {
+      const { sim } = setup({ botTarget: 1 });
+      const [bot] = [...sim.cabs()];
+      const { graph, dropoffs } = buildTestRuntime();
+      park(bot!, [0, -15], Math.PI / 2);
+      bot!.car.vy = 25;
+      const pilot = new BotPilot(seededRandom());
+      const input = pilot.decide(
+        bot!,
+        {
+          now: 0,
+          graph,
+          dropoffs,
+          customers: [],
+          chaosOrb: { position: [0, 0], live: false },
+          cabs: () => [bot!],
+          takePlanSlot: () => true,
+        },
+        1 / 30,
+      ).input;
+      expect(input.throttle).toBe(-1);
+    });
+  });
+
   describe("with a real district", () => {
     it("never drives in circles", async () => {
       const url = new URL("../../../shared/data/london.json", import.meta.url);

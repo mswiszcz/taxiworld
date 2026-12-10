@@ -93,23 +93,89 @@ export const CHAOS_ORBS: Record<ChaosOrbKind, ChaosOrbSpec> = {
   },
 };
 
-export const CHAOS_PEDESTAL_LANDMARKS: Partial<Record<CityId, readonly string[]>> = {
-  london: [
-    "trafalgar-square",
-    "piccadilly-circus",
-    "parliament-square",
-    "covent-garden-market",
-    "westminster-bridge",
-    "leicester-square",
-  ],
-  "london-westminster": ["parliament-square", "westminster-bridge", "trafalgar-square"],
-  "london-covent-garden": ["covent-garden-market", "trafalgar-square", "leicester-square"],
-  "london-soho": ["piccadilly-circus", "leicester-square"],
+export interface CustomChaosPedestal {
+  name: string;
+  position: Vec2;
+  height?: number;
+  claimRadius: number;
+  airborne?: boolean;
+}
+
+export const CHAOS_CUSTOM_PEDESTALS: Record<string, CustomChaosPedestal> = {
+  "london-eye": {
+    name: "Jubilee Jump Bridge",
+    position: [334.5, -195.9],
+    height: 31.2,
+    claimRadius: 8.5,
+    airborne: true,
+  },
+  "national-gallery": {
+    name: "National Gallery Plaza",
+    position: [-155.0, 268.0],
+    claimRadius: 6.5,
+  },
+  "big-ben": {
+    name: "Big Ben Park",
+    position: [56.6, -608.9],
+    claimRadius: 6.5,
+  },
 };
 
-interface Pedestal {
+export const CHAOS_PEDESTAL_LANDMARKS: Partial<Record<CityId, readonly string[]>> = {
+  london: ["london-eye", "national-gallery", "big-ben"],
+  "london-westminster": ["london-eye", "big-ben"],
+  "london-covent-garden": ["national-gallery", "covent-garden-market", "leicester-square"],
+  "london-soho": ["national-gallery", "piccadilly-circus", "leicester-square"],
+};
+
+export interface ChaosPedestal {
   landmark: number;
+  name: string;
   position: Vec2;
+  height?: number;
+  claimRadius: number;
+  airborne?: boolean;
+}
+
+const CUSTOM_PEDESTAL_MATCH_RADIUS = 350;
+const ORB_CENTER_LIFT = 3.2;
+const AIRBORNE_VERTICAL_TOLERANCE = 8.5;
+
+export function resolveChaosPedestal(
+  city: {
+    id: CityId;
+    data: Pick<CityData, "landmarks">;
+    dropoffs?: readonly (Vec2 | null)[];
+  },
+  landmarkIndex: number,
+): ChaosPedestal | null {
+  const landmark = city.data.landmarks[landmarkIndex];
+  if (!landmark) return null;
+  const custom = city.id.startsWith("london") ? CHAOS_CUSTOM_PEDESTALS[landmark.id] : undefined;
+  if (
+    custom &&
+    Math.hypot(
+      landmark.position[0] - custom.position[0],
+      landmark.position[1] - custom.position[1],
+    ) <= CUSTOM_PEDESTAL_MATCH_RADIUS
+  ) {
+    return {
+      landmark: landmarkIndex,
+      name: custom.name,
+      position: custom.position,
+      ...(custom.height !== undefined && { height: custom.height }),
+      claimRadius: custom.claimRadius,
+      ...(custom.airborne && { airborne: true }),
+    };
+  }
+  const position = city.dropoffs ? city.dropoffs[landmarkIndex] : landmark.position;
+  if (!position) return null;
+  return {
+    landmark: landmarkIndex,
+    name: landmark.name,
+    position,
+    claimRadius: CHAOS_ORB_CONFIG.claimRadius,
+  };
 }
 
 interface OrbState {
@@ -117,6 +183,9 @@ interface OrbState {
   kind: ChaosOrbKind;
   landmark: number;
   position: Vec2;
+  height?: number;
+  claimRadius: number;
+  airborne?: boolean;
   phaseEndsAt: number;
   claimerNet?: number;
   claimerName?: string;
@@ -155,25 +224,25 @@ function buildPedestals(city: {
   data: Pick<CityData, "landmarks">;
   dropoffs: readonly (Vec2 | null)[];
   hotspots?: readonly string[];
-}): Pedestal[] {
-  const byId = new Map<string, Pedestal>();
+}): ChaosPedestal[] {
+  const byId = new Map<string, ChaosPedestal>();
   city.data.landmarks.forEach((landmark, index) => {
-    const position = city.dropoffs[index];
-    if (position) byId.set(landmark.id, { landmark: index, position });
+    const resolved = resolveChaosPedestal(city, index);
+    if (resolved) byId.set(landmark.id, resolved);
   });
   const preferred = (CHAOS_PEDESTAL_LANDMARKS[city.id] ?? [])
     .map((id) => byId.get(id))
-    .filter((entry): entry is Pedestal => entry !== undefined);
+    .filter((entry): entry is ChaosPedestal => entry !== undefined);
   if (preferred.length > 0) return preferred;
   const hotspotPedestals = (city.hotspots ?? [])
     .map((id) => byId.get(id))
-    .filter((entry): entry is Pedestal => entry !== undefined);
+    .filter((entry): entry is ChaosPedestal => entry !== undefined);
   if (hotspotPedestals.length > 0) return hotspotPedestals;
   return [...byId.values()];
 }
 
 export class ChaosOrbDirector {
-  private readonly pedestals: Pedestal[];
+  private readonly pedestals: ChaosPedestal[];
   private readonly botsCanClaim: boolean;
   private readonly enabled: boolean;
   private state: OrbState | null = null;
@@ -226,6 +295,9 @@ export class ChaosOrbDirector {
       kind,
       landmark: pedestal.landmark,
       position: pedestal.position,
+      ...(pedestal.height !== undefined && { height: pedestal.height }),
+      claimRadius: pedestal.claimRadius,
+      ...(pedestal.airborne && { airborne: true }),
       phaseEndsAt: now + CHAOS_ORB_CONFIG.liveSeconds,
     };
     return { orb: kind, landmark: pedestal.landmark };
@@ -246,6 +318,9 @@ export class ChaosOrbDirector {
       kind,
       landmark,
       position,
+      ...(pedestal?.height !== undefined && { height: pedestal.height }),
+      claimRadius: pedestal?.claimRadius ?? CHAOS_ORB_CONFIG.claimRadius,
+      ...(pedestal?.airborne && { airborne: true }),
       phaseEndsAt: now + CHAOS_ORB_CONFIG.windupSeconds,
       claimerNet: cab.net,
       claimerName: cab.name,
@@ -259,7 +334,11 @@ export class ChaosOrbDirector {
   }
 
   raceTarget(_now: number): { position: Vec2; live: boolean } | null {
-    if (!this.state || (this.state.phase !== "telegraph" && this.state.phase !== "active")) {
+    if (
+      !this.state ||
+      this.state.airborne ||
+      (this.state.phase !== "telegraph" && this.state.phase !== "active")
+    ) {
       return null;
     }
     return { position: this.state.position, live: this.state.phase === "active" };
@@ -283,6 +362,9 @@ export class ChaosOrbDirector {
         kind,
         landmark: pedestal.landmark,
         position: pedestal.position,
+        ...(pedestal.height !== undefined && { height: pedestal.height }),
+        claimRadius: pedestal.claimRadius,
+        ...(pedestal.airborne && { airborne: true }),
         phaseEndsAt: now + CHAOS_ORB_CONFIG.telegraphSeconds,
       };
       return null;
@@ -327,6 +409,7 @@ export class ChaosOrbDirector {
       parked: boolean;
       x: number;
       y: number;
+      z?: number;
       name: string;
     },
     now: number,
@@ -334,7 +417,14 @@ export class ChaosOrbDirector {
     if (!this.state || this.state.phase !== "active") return null;
     if ((cab.bot && !this.botsCanClaim) || !cab.onShift || cab.parked) return null;
     const distance = Math.hypot(cab.x - this.state.position[0], cab.y - this.state.position[1]);
-    if (distance > CHAOS_ORB_CONFIG.claimRadius) return null;
+    if (distance > this.state.claimRadius) return null;
+    if (
+      this.state.height !== undefined &&
+      cab.z !== undefined &&
+      Math.abs(cab.z - (this.state.height + ORB_CENTER_LIFT)) > AIRBORNE_VERTICAL_TOLERANCE
+    ) {
+      return null;
+    }
     this.state.phase = "windup";
     this.state.phaseEndsAt = now + CHAOS_ORB_CONFIG.windupSeconds;
     this.state.claimerNet = cab.net;
@@ -366,7 +456,7 @@ export class ChaosOrbDirector {
     return { kind: this.state.kind, claimerNet: this.state.claimerNet };
   }
 
-  private pickPedestalNear(near?: Vec2): Pedestal | null {
+  private pickPedestalNear(near?: Vec2): ChaosPedestal | null {
     if (this.pedestals.length === 0) return null;
     if (!near) return this.pedestals[0]!;
     let best = this.pedestals[0]!;

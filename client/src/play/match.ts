@@ -19,6 +19,7 @@ import {
   dropoffPoints,
   nameFromSeed,
   passportPage,
+  resolveChaosPedestal,
   forwardSpeedOf,
   lateralSpeedOf,
   speedOf,
@@ -139,6 +140,7 @@ import { Roster, readSnapshot, type RemoteCab } from "../net/worldModel.ts";
 import { platform } from "../platform/index.ts";
 import { cabLabels } from "../render/cabSize.ts";
 import type { CameraDrive } from "../render/chaseCamera.ts";
+import { loadModel } from "../render/assets.ts";
 import { toScene } from "../render/coords.ts";
 import { Fauna } from "../render/fauna/fauna.ts";
 import { ChaosOrbBeacon, DestinationBeacon, GuideArrow, PickupRing } from "../render/markers.ts";
@@ -498,6 +500,11 @@ export class Match {
     ));
     const surgeBeacon = (this.surgeBeacon = new DestinationBeacon(16, markerEffects, "surge"));
     const chaosBeacon = (this.chaosBeacon = new ChaosOrbBeacon(undefined, markerEffects));
+    void loadModel("chaos_orbs")
+      .then((models) => {
+        if (!this.disposed) chaosBeacon.setModels(models);
+      })
+      .catch(() => undefined);
     const pickupRing = (this.pickupRing = new PickupRing(
       undefined,
       markerEffects,
@@ -893,8 +900,17 @@ export class Match {
     if (!hud) return;
     if (event.kind === "chaosOrbSpawned") {
       const spec = CHAOS_ORBS[event.orb];
-      const where = this.landmarkName(event.landmark) ?? "London";
-      hud.burst([`${spec.icon} ${spec.name.toUpperCase()} LIVE!`, `Race to ${where}!`], "good");
+      const pedestal = this.city
+        ? resolveChaosPedestal({ id: this.setup.city, data: this.city }, event.landmark)
+        : null;
+      const where = pedestal?.name ?? this.landmarkName(event.landmark) ?? "London";
+      hud.burst(
+        [
+          `${spec.icon} ${spec.name.toUpperCase()} LIVE!`,
+          pedestal?.airborne ? `Jump to ${where}!` : `Race to ${where}!`,
+        ],
+        "good",
+      );
       this.audio.sound.blip(1.5);
       return;
     }
@@ -2408,21 +2424,32 @@ export class Match {
       this.surgeBeacon?.hide();
     }
     this.surgeBeacon?.animate(this.time, stage.camera.position);
-    const chaosLandmark = chaosOrb ? city.landmarks[chaosOrb.landmark] : undefined;
+    const chaosPedestal = chaosOrb
+      ? resolveChaosPedestal({ id: this.setup.city, data: city }, chaosOrb.landmark)
+      : null;
     if (
       chaosOrb &&
-      chaosLandmark &&
+      chaosPedestal &&
       (chaosOrb.phase === "telegraph" || chaosOrb.phase === "active")
     ) {
-      const [cx, cy] = chaosLandmark.position;
+      const [cx, cy] = chaosPedestal.position;
+      const cz = chaosPedestal.height ?? this.drawnHeight(cx, cy);
       const spec = CHAOS_ORBS[chaosOrb.kind];
       const live = chaosOrb.phase === "active";
-      this.chaosBeacon?.show(cx, cy, this.drawnHeight(cx, cy), spec.color, live, {
-        kicker: live
-          ? `${spec.icon} ${spec.short} ORB`
-          : `${spec.icon} ${spec.short} IN ${Math.max(1, Math.ceil(chaosOrb.remaining))}s`,
-        title: live ? "GRAB IT!" : chaosLandmark.name.toUpperCase(),
-      });
+      this.chaosBeacon?.show(
+        cx,
+        cy,
+        cz,
+        spec.color,
+        live,
+        {
+          kicker: live
+            ? `${spec.icon} ${spec.short} ORB`
+            : `${spec.icon} ${spec.short} IN ${Math.max(1, Math.ceil(chaosOrb.remaining))}s`,
+          title: live ? "GRAB IT!" : chaosPedestal.name.toUpperCase(),
+        },
+        { kind: chaosOrb.kind, airborne: chaosPedestal.airborne },
+      );
     } else {
       this.chaosBeacon?.hide();
     }
@@ -2685,12 +2712,15 @@ export class Match {
             : undefined,
         chaosOrb: (() => {
           const orb = snapshot?.chaosOrb;
-          const orbLandmark = orb ? this.city?.landmarks[orb.landmark] : undefined;
-          if (!orb || !orbLandmark || (orb.phase !== "telegraph" && orb.phase !== "active")) {
+          const orbPedestal =
+            orb && this.city
+              ? resolveChaosPedestal({ id: this.setup.city, data: this.city }, orb.landmark)
+              : null;
+          if (!orb || !orbPedestal || (orb.phase !== "telegraph" && orb.phase !== "active")) {
             return undefined;
           }
           return {
-            position: orbLandmark.position,
+            position: orbPedestal.position,
             color: CHAOS_ORBS[orb.kind].color,
             live: orb.phase === "active",
           };
@@ -2925,11 +2955,14 @@ export class Match {
         ? (() => {
             const orb = this.snapshot.chaosOrb;
             const spec = CHAOS_ORBS[orb.kind];
+            const orbPedestal = this.city
+              ? resolveChaosPedestal({ id: this.setup.city, data: this.city }, orb.landmark)
+              : null;
             return {
               icon: spec.icon,
               name: spec.name,
               phase: orb.phase,
-              landmark: this.landmarkName(orb.landmark) ?? "London",
+              landmark: orbPedestal?.name ?? this.landmarkName(orb.landmark) ?? "London",
               timeLeft: orb.remaining,
               claimerName: orb.claimerName,
               isClaimer: orb.claimerNet === this.selfNet,

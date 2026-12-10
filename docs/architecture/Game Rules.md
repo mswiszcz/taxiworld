@@ -374,7 +374,7 @@ Effects tick down at the end of each tick and are re-applied rather than stacked
 
 ### Chaos Orbs
 
-Landmark pedestals (`ChaosOrbDirector` in `shared/src/chaosOrb.ts`) telegraph for **10 s**, sit live for **25 s**, award **+£75 + full nitro** on claim, and trigger a **3 s** wind-up before running:
+Fixed London Chaos Orb pedestals (`ChaosOrbDirector` and `resolveChaosPedestal` in `shared/src/chaosOrb.ts`, 3D models in `client/public/models/chaos_orbs.glb`) telegraph for **10 s**, sit live for **25 s**, award **+£75 + full nitro** on claim, and trigger a **3 s** wind-up before running. London uses three tuned landmarks (`Jubilee Jump Bridge` mid-air between the two jump ramps at `height: 31.2 m` requiring a jump within `±8.5 m` of orb height `z`, `National Gallery Plaza` in front of the portico, and the octagonal green pad at `Big Ben Park`; solo Westminster uses `Jubilee Jump Bridge` and `Big Ben Park`):
 
 | Chaos Orb      | Duration | Global Twist                                                                                      | Claimer Perk                                                           |
 | -------------- | -------- | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |

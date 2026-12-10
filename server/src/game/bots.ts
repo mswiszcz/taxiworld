@@ -46,7 +46,11 @@ const GOAL_REFRESH_SECONDS = 1;
 const UNREACHABLE_SECONDS = 30;
 const BOT_EMOTE_RADIUS = 65;
 const AMBIENT_BOT_EMOTES: readonly QuickChatId[] = ["wave", "tea", "gg", "laugh"];
-const STOP_AT = { customer: PICKUP_RADIUS / 2, dropoff: 6 } as const;
+const STOP_AT = {
+  customer: PICKUP_RADIUS / 2,
+  dropoff: 6,
+  chaosOrb: CHAOS_ORB_CONFIG.claimRadius * 0.75,
+} as const;
 
 export interface BotWorld {
   readonly now: number;
@@ -91,6 +95,7 @@ export class BotPilot {
   private plannedFor: Vec2 | null = null;
   private approachBlocked = false;
   private readonly unreachable = new Map<number, number>();
+  private unreachableOrb: { position: Vec2; until: number } | null = null;
   private nextGoalAt = 0;
   private chaseUntil = -Infinity;
   private slowSeconds = 0;
@@ -169,6 +174,7 @@ export class BotPilot {
         return (
           cab.fare === null &&
           world.chaosOrb != null &&
+          !this.orbUnreachable(goal.position, world.now) &&
           gap(goal.position, world.chaosOrb.position[0], world.chaosOrb.position[1]) < 1
         );
     }
@@ -187,9 +193,17 @@ export class BotPilot {
     );
   }
 
+  private orbUnreachable(position: Vec2, now: number): boolean {
+    return (
+      this.unreachableOrb !== null &&
+      now < this.unreachableOrb.until &&
+      gap(this.unreachableOrb.position, position[0], position[1]) < 1
+    );
+  }
+
   private chaosOrbGoal(cab: Cab, world: BotWorld): Goal | null {
     const orb = world.chaosOrb;
-    if (!orb) return null;
+    if (!orb || this.orbUnreachable(orb.position, world.now)) return null;
     if (gap(orb.position, cab.car.x, cab.car.y) > CHAOS_ORB_CONFIG.botPullRadius) return null;
     return { kind: "chaosOrb", position: orb.position };
   }
@@ -271,6 +285,13 @@ export class BotPilot {
       this.unreachable.set(goal.customerId, world.now + UNREACHABLE_SECONDS);
       this.nextGoalAt = world.now;
     }
+    if (this.approachBlocked && goal.kind === "chaosOrb") {
+      this.unreachableOrb = {
+        position: [target[0], target[1]],
+        until: world.now + UNREACHABLE_SECONDS,
+      };
+      this.nextGoalAt = world.now;
+    }
   }
 
   private replan(): void {
@@ -291,14 +312,7 @@ export class BotPilot {
     const top = sharp ? BOT_CORNER_SPEED : cab.spec.maxSpeed * BOT_SPEED_FACTOR;
     if (goal.kind === "chase" || !this.route) return top;
     const cruise = Math.min(top, this.route.speedLimit(BOT_BRAKING, cornerSpeed));
-    if (goal.kind === "roam") return cruise;
-    if (goal.kind === "chaosOrb") {
-      if (world.chaosOrb?.live) return cruise;
-      const stopAt = CHAOS_ORB_CONFIG.claimRadius * 0.75;
-      if (gap(goal.position, cab.car.x, cab.car.y) <= stopAt) return 0;
-      const room = Math.max(0, this.route.remaining - stopAt);
-      return Math.min(cruise, Math.max(CREEP_SPEED, Math.sqrt(2 * BOT_BRAKING * room)));
-    }
+    if (goal.kind === "roam" || (goal.kind === "chaosOrb" && world.chaosOrb?.live)) return cruise;
     const stopAt = STOP_AT[goal.kind];
     const target = this.approachBlocked ? this.route.end : goal.position;
     if (gap(target, cab.car.x, cab.car.y) <= stopAt) return 0;

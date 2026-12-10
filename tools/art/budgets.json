@@ -422,6 +422,11 @@
       "assets": ["podium_set.glb"],
       "trisPerRoot": 1600,
       "attributes": ["_ao"]
+    },
+    "chaos orb": {
+      "assets": ["chaos_orbs.glb"],
+      "trisPerRoot": 900,
+      "attributes": ["_ao"]
     }
   },
   "groups": {

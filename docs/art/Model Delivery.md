@@ -109,6 +109,14 @@ npm run art:podium
 
 Authors the 9-root Westminster ceremony kit into `client/public/models/podium_set.glb` (on-demand `"podium set"` family/group in `tools/art/budgets.json`, `<= 1,600` tris/root, `<= 256 KB` total, baked `_ao`): `podium_deck` (terraced stone/slate stage, threshold step, red carpet runner & gold rails), `podium_plinth_1/2/3` (octagonal gold/silver/bronze winner plinths with `plaque_anchor_1/2/3` empties), `podium_stanchion_run`, `podium_truss_left/right` (3D checkerboard lanterns, LED bars, spotlight canopies & confetti cannons), `podium_crown` (with counter-rotating `crown_halo`), and `podium_car_pad`. `PodiumStage` (`client/src/render/podiumStage.ts`) preloads the kit during city setup via `preloadPodiumSet()` and clones instances with stylized flat-shaded AO materials (`metalness <= 0.25`) while keeping shared GLB geometries cached across shifts.
 
+## Chaos Orbs (`tools/art/chaos_orbs.py`)
+
+```sh
+npm run art:orbs
+```
+
+Builds the 5 active Chaos Orb power-up pickup models in one packed glTF (`client/public/models/chaos_orbs.glb`): `orb_pinballBomb`, `orb_rushHour`, `orb_hyperLondon`, `orb_soapStorm`, and `orb_earthquake`. Each root stays ≤ 900 tris, carries baked `_ao` vertex occlusion (no bottom ground-plane occlusion because the orbs float mid-air), uses flat-shaded faceted `bmesh` meshes with glowing `glow_*` highlight parts (`MeshBasicMaterial` on client hydration), and includes a tilted orbiting `halo*` ring child spun independently by `ChaosOrbBeacon`.
+
 ## Verification
 
 - `npm run art:audit` runs `tools/art/meshAudit.ts` across all car GLBs (envelope containment for interior/trim/glass vs paint, surface-to-surface attachment gaps for kit parts/doors/plates, trim collapse spikes, and `uv1` bounds).

@@ -2187,6 +2187,7 @@ export class Simulation implements ItemContext {
           parked: cab.parked,
           x: cab.car.x,
           y: cab.car.y,
+          z: cab.car.z,
           name: cab.profile.name,
         },
         this.now,
