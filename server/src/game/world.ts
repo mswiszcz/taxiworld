@@ -132,6 +132,7 @@ export class World {
   handle(id: string, message: GameplayMessage): void {
     if (message.t === "startShift") this.simulation.startShift(id);
     else if (message.t === "useItem") this.simulation.requestItem(id);
+    else if (message.t === "emote") this.simulation.requestEmote(id, message.emote);
     else if (message.t === "devPower") {
       if (process.env.NODE_ENV !== "production") {
         this.simulation.devPower(id, message.action, message.item, message.orb);

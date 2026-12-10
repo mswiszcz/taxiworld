@@ -67,6 +67,10 @@ describe("keyboardControls", () => {
   it("maps N to the minimap", () => {
     expect(actionForKey("KeyN")).toBe("minimap");
   });
+
+  it("maps T to quick chat", () => {
+    expect(actionForKey("KeyT")).toBe("quickChat");
+  });
 });
 
 describe("gamepadControls", () => {

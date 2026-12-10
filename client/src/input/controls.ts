@@ -18,6 +18,7 @@ const COMMANDS: ReadonlySet<Action> = new Set([
   "fullMap",
   "camera",
   "guideArrow",
+  "quickChat",
 ]);
 
 export class Controls {

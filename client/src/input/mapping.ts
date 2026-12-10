@@ -13,7 +13,8 @@ export type Action =
   | "minimap"
   | "fullMap"
   | "camera"
-  | "guideArrow";
+  | "guideArrow"
+  | "quickChat";
 
 const KEY_BINDINGS: Readonly<Record<string, Action>> = {
   KeyW: "throttle",
@@ -36,6 +37,7 @@ const KEY_BINDINGS: Readonly<Record<string, Action>> = {
   KeyN: "minimap",
   KeyC: "camera",
   KeyG: "guideArrow",
+  KeyT: "quickChat",
 };
 
 export const GAMEPAD_BUTTONS = {

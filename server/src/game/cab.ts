@@ -106,6 +106,7 @@ export interface Cab {
   lastSmashRefillAt: number;
   lastMidasDropAt: number;
   lastDriftArcAt: number;
+  lastEmoteAt: number;
   revengeTarget: number | null;
   revengeUntil: number;
   firstShiftEligible: boolean;

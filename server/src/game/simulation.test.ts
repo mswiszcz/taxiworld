@@ -14,6 +14,7 @@ import {
   PICKUP_RADIUS,
   POACH,
   PUBLIC_ROUND,
+  QUICK_CHAT_COOLDOWN_SECONDS,
   RUSH_HOUR,
   SPEED_BONUS,
   SURGE,
@@ -70,7 +71,7 @@ import type { Customer } from "./customers.ts";
 import { INPUT_QUEUE } from "./inputQueue.ts";
 import { fareTimeLimit } from "./fareTime.ts";
 import { Simulation, createCityRuntime, rateFare } from "./simulation.ts";
-import { SnapshotFrame } from "./snapshots.ts";
+import { SnapshotFrame, eventVisible } from "./snapshots.ts";
 
 describe("Simulation", () => {
   describe("when a player joins", () => {
@@ -2015,6 +2016,42 @@ describe("createCityRuntime", () => {
       const events = run(sim, 60.5);
       expect(ofKind(events, "shiftOver")).toHaveLength(1);
       expect(ofKind(events, "shiftOver")[0]?.podium).toBeUndefined();
+    });
+  });
+
+  describe("quick chat emotes", () => {
+    it("emits emote events, enforces cooldown, ignores parked cabs, and respects interest radius", () => {
+      const { sim } = setup();
+      const sender = join(sim, "sender");
+      const near = join(sim, "near");
+      const far = join(sim, "far");
+      park(sender, [0, 0]);
+      park(near, [40, 0]);
+      park(far, [600, 0]);
+
+      sim.requestEmote("sender", "wave");
+      const first = ofKind(sim.step(), "emote");
+      expect(first).toEqual([{ kind: "emote", net: sender.net, emote: "wave" }]);
+      expect(eventVisible(first[0]!, sender, sim)).toBe(true);
+      expect(eventVisible(first[0]!, near, sim)).toBe(true);
+      expect(eventVisible(first[0]!, far, sim)).toBe(false);
+
+      // Cooldown blocks immediate second emote
+      sim.requestEmote("sender", "gg");
+      expect(ofKind(sim.step(), "emote")).toEqual([]);
+
+      // After cooldown expires, next emote succeeds
+      run(sim, QUICK_CHAT_COOLDOWN_SECONDS + 0.1);
+      sim.requestEmote("sender", "tea");
+      expect(ofKind(sim.step(), "emote")).toEqual([
+        { kind: "emote", net: sender.net, emote: "tea" },
+      ]);
+
+      // Parked cab cannot emote
+      sim.park("sender");
+      run(sim, QUICK_CHAT_COOLDOWN_SECONDS + 0.1);
+      sim.requestEmote("sender", "fire");
+      expect(ofKind(sim.step(), "emote")).toEqual([]);
     });
   });
 });

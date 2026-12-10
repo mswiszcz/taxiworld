@@ -119,6 +119,9 @@ export function howToPlay(tier?: GarageTier): HTMLElement {
       "Items",
       `Drive through a glowing holographic parcel to get that superpower. You hold one at a time; use it with ${key("Q", "ITEM")}. Cabs lower on the board are more likely to get rare ones.`,
       `Items: ${items}.`,
+      ...(touch
+        ? []
+        : ["Quick chat (T): hold or tap T to flash a big-glyph bubble above your cab."]),
     ),
     section(
       "Cab Coins and missions",

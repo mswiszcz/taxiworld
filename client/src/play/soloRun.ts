@@ -3,6 +3,7 @@ import {
   CHAOS_ORBS,
   IDLE_INPUT,
   ITEMS,
+  QUICK_CHAT_COOLDOWN_SECONDS,
   TICK_DT,
   RoadGraph,
   cabBuild,
@@ -18,6 +19,7 @@ import {
   type CustomerView,
   type DriveInput,
   type LicenceGrade,
+  type QuickChatId,
   type ShopState,
   type Vec2,
 } from "@taxiworld/shared";
@@ -79,6 +81,7 @@ import { buzz, isTouchMode } from "../input/touchMode.ts";
 import { TouchPad, type TouchLayout } from "../input/touchPad.ts";
 import { platform } from "../platform/index.ts";
 import type { CameraDrive } from "../render/chaseCamera.ts";
+import { cabLabels } from "../render/cabSize.ts";
 import { toScene } from "../render/coords.ts";
 import {
   JUGGERNAUT_CAMERA_HEIGHT,
@@ -100,11 +103,13 @@ import { itemIcon } from "../ui/icons.ts";
 import { LoadingScreen, WARM_PROGRESS } from "../ui/loadingScreen.ts";
 import { Minimap } from "../ui/minimap.ts";
 import { NameTags } from "../ui/nameTags.ts";
+import { QuickChatWheel } from "../ui/quickChatWheel.ts";
 import { TouchControls } from "../ui/touchControls.ts";
 import { Boarding } from "./boarding.ts";
 import { CabFeel } from "./cabFeel.ts";
 import { Chatter, hailTarget } from "./chatter.ts";
 import { GameAudio } from "./gameAudio.ts";
+import { PlayerEmotes } from "./playerEmotes.ts";
 import { MAX_STEPS_PER_FRAME } from "./lessonSession.ts";
 import { LevelScene, loadLevel, nextPaint, type LoadedLevel } from "./levelScene.ts";
 import { OwnCab } from "./ownCab.ts";
@@ -182,6 +187,8 @@ export class SoloRun {
   private readonly navigator = new Navigator();
   private readonly tags = new NameTags();
   private readonly chatter = new Chatter();
+  private readonly emotes = new PlayerEmotes();
+  private readonly quickChat = new QuickChatWheel({ onPick: (emote) => this.sendEmote(emote) });
   private readonly projected = new Vector3();
   private readonly cue = el("div", { class: "solo-cue ink", hidden: true, "aria-live": "polite" });
   private readonly botLooks = new Map<number, CabLook>();
@@ -216,6 +223,7 @@ export class SoloRun {
   private minimapStyle: MinimapStyle = loadMinimapMode();
   private lastLowSecond: number | undefined;
   private lastFareChimed = false;
+  private lastEmoteAt = -Infinity;
   private lastCueText: string | undefined;
   private londonFogIntensity = 0;
   private soapIntensity = 0;
@@ -363,7 +371,7 @@ export class SoloRun {
     });
     hud.setMapMode(initialMapMode);
     hud.setMaxMph(dialMaxMph(spec.maxSpeed * TOP_SPEED_FACTOR));
-    hud.layer(this.chatter.root);
+    hud.layer(this.chatter.root, this.emotes.root, this.quickChat.root);
     const touch = new TouchControls(this.touchPad, { items: true });
     const tint = (this.boostTint = new BoostTint(quality.post === "off"));
     const smash = new StreetSmash({
@@ -495,6 +503,8 @@ export class SoloRun {
     this.ready?.chaosBeacon.dispose();
     this.ready?.pickupRing.dispose();
     this.arrow.dispose();
+    this.quickChat.dispose();
+    this.emotes.clear();
     this.chatter.hush();
     this.fareLandmarkId = undefined;
     this.ready?.minimap.dispose();
@@ -566,6 +576,8 @@ export class SoloRun {
     this.passengerColor = undefined;
     this.passengerName = undefined;
     this.fareLandmarkId = undefined;
+    this.quickChat.close();
+    this.emotes.clear();
     this.chatter.hush();
     this.pendingUseItem = false;
     this.finished = false;
@@ -653,6 +665,10 @@ export class SoloRun {
       if (this.personalGps) this.setGuideArrow(!this.arrow.shown);
       else ready.hud.flashNotice("GPS is off");
     } else if (command === "menu") {
+      if (this.quickChat.open) {
+        this.quickChat.close();
+        return;
+      }
       if (this.finished) return;
       if (ready.hud.modal.open) ready.hud.modal.close();
       else {
@@ -676,7 +692,19 @@ export class SoloRun {
       if (session.item && !ready.hud.modal.open && !this.finished) {
         this.pendingUseItem = true;
       }
+    } else if (command === "quickChat") {
+      if (!ready.hud.modal.open && !this.finished) {
+        this.quickChat.onKeyDownT();
+      }
     }
+  }
+
+  private sendEmote(emote: QuickChatId): void {
+    if (this.disposed || this.finished) return;
+    if (this.time - this.lastEmoteAt < QUICK_CHAT_COOLDOWN_SECONDS) return;
+    this.lastEmoteAt = this.time;
+    this.emotes.show(SELF, emote, this.time);
+    this.audio.sound.blip(1.25);
   }
 
   private settings(): MenuSettings {
@@ -1373,6 +1401,18 @@ export class SoloRun {
         (customer) => worldView.kerbPoint(customer),
         (x, y) => this.drawnHeight(x, y),
       ),
+    );
+    this.emotes.update(
+      this.time,
+      { camera: stage.camera, width: stage.width, height: stage.height },
+      [
+        {
+          net: SELF,
+          x: pose.x,
+          y: pose.y,
+          z: pose.z + cabLabels(cab.rig).tag + morphPose.tagLift,
+        },
+      ],
     );
 
     toScene(pose.x, pose.y, pose.z + BURST_HEIGHT, this.projected);

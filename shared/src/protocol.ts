@@ -42,6 +42,7 @@ import {
 } from "./party.ts";
 import { CAR_IDS, type CarId, type CarSpec } from "./roster.ts";
 import { defaultPersona, personaSchema } from "./persona.ts";
+import { QUICK_CHAT_IDS, type QuickChatId } from "./quickChat.ts";
 
 export const inputSchema = z.object({
   t: z.literal("input"),
@@ -144,6 +145,7 @@ export type HelloRequest = z.input<typeof helloSchema>;
 export const gameplayMessageSchema = z.discriminatedUnion("t", [
   z.object({ t: z.literal("startShift"), profile: pokiShiftUpdateSchema.optional() }),
   z.object({ t: z.literal("useItem") }),
+  z.object({ t: z.literal("emote"), emote: z.enum(QUICK_CHAT_IDS) }),
   z.object({
     t: z.literal("devPower"),
     action: z.enum(["grant", "trigger", "clear", "fillNitro", "spawnOrb", "triggerOrb"]),
@@ -698,6 +700,7 @@ export type GameEvent =
   | { kind: "pinballBounce"; net: number; x: number; y: number }
   | { kind: "parcel"; net: number; item: ItemId }
   | { kind: "itemUsed"; net: number; item: ItemId }
+  | { kind: "emote"; net: number; emote: QuickChatId }
   | {
       kind: "parachute";
       net: number;

@@ -26,6 +26,7 @@ import {
   POACH,
   PROP_RESPAWN_SECONDS,
   PUBLIC_ROUND,
+  QUICK_CHAT_COOLDOWN_SECONDS,
   RECONNECT_GRACE_SECONDS,
   RUSH_HOUR,
   RoadGraph,
@@ -100,6 +101,7 @@ import {
   type LicenceGrade,
   type PassengerKind,
   type PodiumEntry,
+  type QuickChatId,
   type RosterEntry,
   type RoundEndReason,
   type SelfState,
@@ -482,6 +484,7 @@ export class Simulation implements ItemContext {
       lastSmashRefillAt: -Infinity,
       lastMidasDropAt: -Infinity,
       lastDriftArcAt: -Infinity,
+      lastEmoteAt: -Infinity,
       revengeTarget: null,
       revengeUntil: -Infinity,
       firstShiftEligible: Boolean(profile.firstShiftEligible),
@@ -567,6 +570,14 @@ export class Simulation implements ItemContext {
   requestItem(id: string): void {
     const cab = this.byId.get(id);
     if (cab && !cab.parked) cab.itemRequested = true;
+  }
+
+  requestEmote(id: string, emote: QuickChatId): void {
+    const cab = this.byId.get(id);
+    if (!cab || cab.parked) return;
+    if (this.now - cab.lastEmoteAt < QUICK_CHAT_COOLDOWN_SECONDS) return;
+    cab.lastEmoteAt = this.now;
+    this.events.push({ kind: "emote", net: cab.net, emote });
   }
 
   devPower(
@@ -1165,6 +1176,7 @@ export class Simulation implements ItemContext {
       lastPinballTipAt: -Infinity,
       lastMidasDropAt: -Infinity,
       lastDriftArcAt: -Infinity,
+      lastEmoteAt: -Infinity,
       boostAttackUntil: -Infinity,
       revengeTarget: null,
       revengeUntil: -Infinity,

@@ -8,6 +8,7 @@ import {
   PARTY_MAPS,
   PASSENGERS,
   POACH,
+  QUICK_CHAT_COOLDOWN_SECONDS,
   RUSH_HOUR,
   SURGE,
   RoadGraph,
@@ -36,6 +37,7 @@ import {
   type LicenceGrade,
   type OwnerProgress,
   type PartySettings,
+  type QuickChatId,
   type SelfState,
   type ServerMessage,
   type Snapshot,
@@ -165,6 +167,7 @@ import { LoadingScreen, WARM_PROGRESS } from "../ui/loadingScreen.ts";
 import { Minimap } from "../ui/minimap.ts";
 import { NameTags, type TagState } from "../ui/nameTags.ts";
 import { WorldPopups } from "../ui/popups.ts";
+import { QuickChatWheel } from "../ui/quickChatWheel.ts";
 import type { ResultsExtras } from "../ui/resultsCard.ts";
 import { TouchControls } from "../ui/touchControls.ts";
 import { Boarding } from "./boarding.ts";
@@ -173,6 +176,7 @@ import { CabFeel, type BoostCues } from "./cabFeel.ts";
 import { impactStrength } from "./impact.ts";
 import { CoinRun } from "./coinRun.ts";
 import { GameAudio } from "./gameAudio.ts";
+import { PlayerEmotes, type EmoteTarget } from "./playerEmotes.ts";
 import {
   LevelScene,
   cachedCoinSites,
@@ -267,6 +271,10 @@ export class Match {
     this.world?.groundHeight(x, y) ?? 0;
   private readonly remotePoses: CabPose[] = [];
   private readonly tagStateScratch: TagState[] = [];
+  private readonly emoteTargetScratch: EmoteTarget[] = [];
+  private readonly emotes = new PlayerEmotes();
+  private quickChat: QuickChatWheel | undefined;
+  private lastEmoteAt = -Infinity;
   private props: PropBreaks | undefined;
   private city: CityData | undefined;
   private loaded: CityEventsResponse | undefined;
@@ -509,7 +517,8 @@ export class Match {
     if (standbyHit) scene.stage.resize();
 
     scene.cityView.ads.onShown = (ads) => this.sendAdsLoaded(ads);
-    this.hud.layer(this.popups.root);
+    this.quickChat = new QuickChatWheel({ onPick: (emote) => this.sendEmote(emote) });
+    this.hud.layer(this.popups.root, this.emotes.root, this.quickChat.root);
     const coinStart = performance.now();
     this.coinRun = new CoinRun({
       sites: cachedCoinSites(city, world),
@@ -674,6 +683,8 @@ export class Match {
     this.loading?.dispose();
     this.link?.close();
     this.controls.dispose();
+    this.quickChat?.dispose();
+    this.emotes.clear();
     this.touch?.dispose();
     this.audio.dispose();
     this.ownCab?.dispose();
@@ -1108,6 +1119,19 @@ export class Match {
         }
         return;
       }
+      case "emote": {
+        if (!mine || !this.emotes.hasRecent(event.net, event.emote, this.time)) {
+          this.emotes.show(event.net, event.emote, this.time);
+          if (!mine) {
+            const at = this.cabPosition(event.net);
+            const ownAt = this.predictor?.state;
+            if (at && ownAt && Math.hypot(at[0] - ownAt.x, at[1] - ownAt.y) <= 65) {
+              this.audio.sound.blip(1.1);
+            }
+          }
+        }
+        return;
+      }
     }
     if (!mine) return;
     switch (event.kind) {
@@ -1268,6 +1292,7 @@ export class Match {
   private showResults(hud: Hud, event: Extract<GameEvent, { kind: "shiftOver" }>): void {
     const shop = this.shop;
     if (!shop) return;
+    this.quickChat?.close();
     if (import.meta.env.VITE_PLATFORM !== "poki") {
       shop.balance = resultsBalance(shop.balance, event, this.shiftCoins);
       if (shop.progress) {
@@ -1657,6 +1682,7 @@ export class Match {
     this.arrow.root.visible = visible;
     if (this.routeRibbon) this.routeRibbon.mesh.visible = visible;
     if (hidden) {
+      this.quickChat?.close();
       this.beacon?.hide();
       this.surgeBeacon?.hide();
       this.chaosBeacon?.hide();
@@ -1719,6 +1745,10 @@ export class Match {
       if (command === "startShift" || command === "menu") this.passengerIntroContinue();
       return;
     }
+    if (command === "menu" && this.quickChat?.open) {
+      this.quickChat.close();
+      return;
+    }
     if (command === "minimap") {
       if (hud.modal.open || !this.minimap || isTouchMode()) return;
       this.minimapStyle = nextMinimapMode(this.minimapStyle);
@@ -1759,7 +1789,18 @@ export class Match {
       if (!this.snapshot?.self.onShift) this.startShift();
     } else if (command === "useItem") {
       if (this.snapshot?.self.item && !hud.modal.open) this.link?.send({ t: "useItem" });
+    } else if (command === "quickChat") {
+      if (!hud.modal.open && !this.resultsDue && !this.podium) this.quickChat?.onKeyDownT();
     }
+  }
+
+  private sendEmote(emote: QuickChatId): void {
+    if (!this.predictor || this.disposed) return;
+    if (this.time - this.lastEmoteAt < QUICK_CHAT_COOLDOWN_SECONDS) return;
+    this.lastEmoteAt = this.time;
+    this.link?.send({ t: "emote", emote });
+    this.emotes.show(this.selfNet, emote, this.time);
+    this.audio.sound.blip(1.25);
   }
 
   private settings(): MenuSettings {
@@ -2393,6 +2434,31 @@ export class Match {
         (customer) => worldView.kerbPoint(customer),
         (x, y) => this.drawnHeight(x, y),
       ),
+    );
+    const emoteTargets = this.emoteTargetScratch;
+    emoteTargets.length = 0;
+    if (this.predictor && this.ownCab) {
+      const ownTagLift = worldView.juggernautTagLift(this.selfNet);
+      emoteTargets.push({
+        net: this.selfNet,
+        x: pose.x,
+        y: pose.y,
+        z: pose.z + cabLabels(this.ownCab.rig).tag + ownTagLift,
+      });
+    }
+    for (const cab of remotes.values()) {
+      const tagLift = worldView.juggernautTagLift(cab.net);
+      emoteTargets.push({
+        net: cab.net,
+        x: cab.x,
+        y: cab.y,
+        z: cab.z + cabLabels(cabSize(cab.car)).tag + tagLift + 0.9,
+      });
+    }
+    this.emotes.update(
+      this.time,
+      { camera: stage.camera, width: stage.width, height: stage.height },
+      emoteTargets,
     );
     this.audio.sound.drive({
       speedRatio,
