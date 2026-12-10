@@ -34,7 +34,14 @@ export class MountedCamera {
 
   readonly eye = new Vector3();
 
-  update(mounts: CabMounts, mount: MountedView, heading: number, speed: number, dt: number): void {
+  update(
+    mounts: CabMounts,
+    mount: MountedView,
+    heading: number,
+    speed: number,
+    dt: number,
+    mountOverride?: Vector3,
+  ): void {
     const { chassis } = mounts;
     chassis.updateWorldMatrix(true, false);
     this.ahead.copy(FORWARD).transformDirection(chassis.matrixWorld);
@@ -42,7 +49,7 @@ export class MountedCamera {
     this.unspin.setFromAxisAngle(UP, heading - Math.atan2(-this.ahead.z, this.ahead.x));
     this.pivot.setFromMatrixPosition(mounts.root.matrixWorld);
     this.eye
-      .copy(mounts[mount])
+      .copy(mountOverride ?? mounts[mount])
       .applyMatrix4(chassis.matrixWorld)
       .sub(this.pivot)
       .applyQuaternion(this.unspin)

@@ -77,10 +77,16 @@ describe("RemoteTrails", () => {
       const trails = new RemoteTrails({
         isLive: () => false,
         drop: () => undefined,
-        feed: (_slot, state) => models.push(state.car),
+        feed: (_slot, state) => models.push(`${state.car}:${state.bus}`),
       });
       trails.update([cab(1, { car: "limo" })], EYE, STEP, ground);
-      expect(models).toEqual(["limo"]);
+      trails.update(
+        [cab(2, { car: "tuktuk", effects: ["overdrive", "juggernaut"] })],
+        EYE,
+        STEP,
+        ground,
+      );
+      expect(models).toEqual(["limo:false", "tuktuk:true"]);
     });
   });
 

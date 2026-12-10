@@ -16,6 +16,7 @@ import {
   TIPS,
   addEffect,
   applyEffects,
+  applyVaultImpulse,
   baseFare,
   carContact,
   createCarState,
@@ -63,7 +64,15 @@ const DRIFT_TIP_SECONDS = TIPS.drift.minSeconds;
 const DRIFT_TIP_COOLDOWN = 1.2;
 const ROUTE_CRUISE_SPEED = 12.5;
 const ROUTE_OVERHEAD_SECONDS = 7.5;
-const SOLO_PARCEL_ITEMS: readonly ItemId[] = ["overdrive", "juggernaut", "freezeClock"];
+const SOLO_PARCEL_ITEMS: readonly ItemId[] = [
+  "overdrive",
+  "juggernaut",
+  "freezeClock",
+  "vault",
+  "escort",
+  "pinball",
+  "hover",
+];
 const SOLO_PASSENGER_POOL: readonly PassengerKind[] = ["regular", "impatient", "vip", "thrill"];
 const BOT_WAYPOINT_REACH = 12;
 const BOT_STUCK_SECONDS = 2.5;
@@ -310,6 +319,7 @@ export class SoloSession {
   finished = false;
 
   private usedNitroOnGolden = false;
+  private vaultAirborne = false;
   private combo = 1;
   private driftAccum = 0;
   private driftTipCooldown = 0;
@@ -434,8 +444,12 @@ export class SoloSession {
       const activated = this.item;
       this.item = null;
       const specItem = ITEMS[activated];
-      if ("seconds" in specItem)
+      if (activated === "vault") {
+        applyVaultImpulse(this.car, this.spec);
+        this.vaultAirborne = true;
+      } else if ("seconds" in specItem) {
         addEffect(this.effects, activated as ActiveEffect["kind"], specItem.seconds);
+      }
       events.push({ kind: "itemUsed", item: activated });
     }
 
@@ -449,6 +463,13 @@ export class SoloSession {
       this.effects,
     );
     const result = stepCar(this.car, effectiveInput, effectiveSpec, this.world, dt);
+
+    if (hasEffect(this.effects, "pinball") && result.hitWall) {
+      this.car.nitro = Math.min(1, this.car.nitro + ITEMS.pinball.nitroRefill);
+    }
+    if (this.vaultAirborne && result.landed) {
+      this.vaultSlam(events);
+    }
 
     if (this.car.boosting && this.fare?.golden) this.usedNitroOnGolden = true;
     if (result.driftBoost === 1 || result.driftBoost === 2) {
@@ -734,6 +755,9 @@ export class SoloSession {
   }
 
   private stepBots(dt: number): void {
+    const escorting = hasEffect(this.effects, "escort");
+    const fx = Math.cos(this.car.heading);
+    const fy = Math.sin(this.car.heading);
     for (const bot of this.bots) {
       if (bot.route.length === 0 || bot.routeIndex >= bot.route.length) {
         bot.route = this.pickBotRoute([bot.state.x, bot.state.y]);
@@ -760,6 +784,22 @@ export class SoloSession {
         };
       }
       stepCar(bot.state, input, CARS[bot.car], this.world, dt);
+      if (escorting) {
+        const dx = bot.state.x - this.car.x;
+        const dy = bot.state.y - this.car.y;
+        const ahead = dx * fx + dy * fy;
+        const side = -dx * fy + dy * fx;
+        if (
+          ahead >= -6 &&
+          ahead <= ITEMS.escort.range &&
+          Math.abs(side) <= ITEMS.escort.halfWidth
+        ) {
+          const sign = side >= 0 ? 1 : -1;
+          const nudge = ITEMS.escort.sideSpeed * dt * sign;
+          bot.state.vx += -fy * nudge;
+          bot.state.vy += fx * nudge;
+        }
+      }
       const moved = Math.hypot(bot.state.x - bot.stuckAt[0], bot.state.y - bot.stuckAt[1]);
       if (moved < BOT_STUCK_MIN_STEP) {
         bot.stuckTimer += dt;
@@ -773,6 +813,26 @@ export class SoloSession {
         bot.stuckTimer = 0;
         bot.stuckAt = [bot.state.x, bot.state.y];
       }
+    }
+  }
+
+  private vaultSlam(events: SoloEvent[]): void {
+    this.vaultAirborne = false;
+    const smashed: number[] = [];
+    this.world.smashAt(this.car.x, this.car.y, 0, ITEMS.vault.slamRadius, smashed);
+    if (smashed.length > 0 && this.fare) {
+      const amount = roundCents(ITEMS.vault.smashTip * smashed.length * this.combo);
+      this.awardTip("smash", amount, events);
+    }
+    for (const bot of this.bots) {
+      const dx = bot.state.x - this.car.x;
+      const dy = bot.state.y - this.car.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > ITEMS.vault.slamRadius) continue;
+      const nx = dist > 1e-4 ? dx / dist : Math.cos(this.car.heading);
+      const ny = dist > 1e-4 ? dy / dist : Math.sin(this.car.heading);
+      bot.state.vx += nx * ITEMS.vault.slamFling;
+      bot.state.vy += ny * ITEMS.vault.slamFling;
     }
   }
 

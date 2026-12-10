@@ -1,4 +1,4 @@
-import { Vector3 } from "three";
+import { MathUtils, Vector3 } from "three";
 import {
   CARS,
   IDLE_INPUT,
@@ -116,7 +116,7 @@ import { TrafficLead } from "../net/trafficLead.ts";
 import type { ConnectionStatus } from "../net/socket.ts";
 import { Roster, readSnapshot, type RemoteCab } from "../net/worldModel.ts";
 import { platform } from "../platform/index.ts";
-import { cabLabels, DOUBLE_DECKER_SCALE } from "../render/cabSize.ts";
+import { cabLabels } from "../render/cabSize.ts";
 import type { CameraDrive } from "../render/chaseCamera.ts";
 import { toScene } from "../render/coords.ts";
 import { Fauna } from "../render/fauna/fauna.ts";
@@ -129,7 +129,7 @@ import { BoostTint } from "../ui/boostTint.ts";
 import { passengerIntroView, pendingPassengerIntros } from "../ui/passengerIntro.ts";
 import { BumpWatch, TrafficHits, type Bump, type HitKind } from "../render/vfx/comicWords.ts";
 import type { TrafficPose } from "../render/trafficPoses.ts";
-import { JuggernautMorph } from "../render/juggernautMorph.ts";
+import { JUGGERNAUT_CAMERA_HEIGHT, JuggernautMorph } from "../render/juggernautMorph.ts";
 import type { CabPose } from "../render/worldView.ts";
 import { personaBadge } from "../render/persona/badge.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
@@ -1615,11 +1615,7 @@ export class Match {
     const ownRig = ownCab.rig;
     const juggernaut = ownEffects.includes("juggernaut");
     const morph = this.ownMorph?.update(juggernaut, dt);
-    const bodyScale = morph
-      ? (morph.busVisible ? DOUBLE_DECKER_SCALE : 1) * morph.scaleXZ
-      : juggernaut
-        ? DOUBLE_DECKER_SCALE
-        : 1;
+    const bodyScale = morph?.scaleXZ ?? 1;
     ownRig.root.visible = Boolean(this.predictor) && (morph?.cabVisible ?? true);
     const state = this.predictor?.state;
     const braking = this.lastInput.handbrake || (this.lastInput.throttle < 0 && forward > 0.5);
@@ -1756,7 +1752,14 @@ export class Match {
     this.drive.speed = speed;
     this.drive.forward = forward;
     this.drive.lateral = ownRig.lateral;
-    camera.update(ownRig, pose, this.drive, dt, this.predictor?.state.airborne ?? false);
+    camera.update(ownRig, pose, this.drive, dt, this.predictor?.state.airborne ?? false, {
+      height: MathUtils.lerp(
+        ownRig.height,
+        Math.max(ownRig.height, JUGGERNAUT_CAMERA_HEIGHT),
+        morph?.lift ?? 0,
+      ),
+      bus: Boolean(morph?.busVisible),
+    });
     if (this.predictor && !camera.framingDriver) this.show?.camera(stage.camera, pose, this.time);
     camera.settle();
     ownCab.detailDriver(stage);
@@ -1806,6 +1809,7 @@ export class Match {
       stage.camera.position,
     );
     scene.effects.watchRemotes(this.drawnRemotes(remotes.values(), scene), this.drawnHeight);
+    scene.effects.doubleDecker = Boolean(morph?.busVisible);
     scene.effects.bodyScale = bodyScale;
     scene.effects.update(drawnPose, fx, dt, stage.camera, stage.height);
     this.scene?.words.update(this.time, stage.camera);

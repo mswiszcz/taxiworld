@@ -17,6 +17,7 @@ const SHAKE_METRES = 0.18;
 const JOLT_DECAY = 9;
 const TOP_SPEED = 45;
 const SMOOTH_RATE = 6;
+const FIT_RATE = 6;
 const AIR_RATE = 3;
 const YAW_RATE = 4;
 const PIVOT_HEIGHT = 1.5;
@@ -112,6 +113,18 @@ export class ChaseCamera {
   fit(cabHeight: number): void {
     this.cabHeight = cabHeight;
     this.fitted = fitFraming(this.framing, cabHeight);
+  }
+
+  fitTo(cabHeight: number, dt: number): void {
+    if (Math.abs(cabHeight - this.cabHeight) < 1e-4) {
+      if (this.cabHeight !== cabHeight) this.fit(cabHeight);
+      return;
+    }
+    if (this.calm.matches) {
+      this.fit(cabHeight);
+      return;
+    }
+    this.fit(MathUtils.lerp(this.cabHeight, cabHeight, 1 - Math.exp(-FIT_RATE * dt)));
   }
 
   kick(fov: number, shake: number): void {

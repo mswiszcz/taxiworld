@@ -1,6 +1,11 @@
 import type { CarId, DriftBoostTier, Ground } from "@taxiworld/shared";
 import { Color, Group, Vector3, type PerspectiveCamera, type Texture } from "three";
-import { cabAnchors, singleExhaust, type CabAnchors } from "../cabAnchors.ts";
+import {
+  cabAnchors,
+  DOUBLE_DECKER_ANCHORS,
+  singleExhaust,
+  type CabAnchors,
+} from "../cabAnchors.ts";
 import { ChunkPool } from "../chunks.ts";
 import type { Particles } from "../particles.ts";
 import type { QualityProfile } from "../quality.ts";
@@ -160,6 +165,7 @@ export class CabEffects {
   private cab: CabAnchors = cabAnchors("cabbie", 0);
   private flameTips: readonly Vector3[] = this.exhausts;
   private readonly emit = new Vector3();
+  doubleDecker = false;
   bodyScale = 1;
   private readonly ground: Ground = { height: 0, gx: 0, gy: 0, onDeck: false };
   private readonly tail = new Vector3();
@@ -219,7 +225,7 @@ export class CabEffects {
       isLive: (slot) => this.trails.isLive(LOCAL_RIBBONS + slot),
       drop: (slot) => this.trails.release(LOCAL_RIBBONS + slot),
       feed: (slot, cab, reach, airborne) => {
-        const { tail } = cabAnchors(cab.car, 0);
+        const { tail } = cab.bus ? DOUBLE_DECKER_ANCHORS : cabAnchors(cab.car, 0);
         this.middle.lerpVectors(tail[LEFT], tail[RIGHT], 0.5);
         this.trails.feed(
           LOCAL_RIBBONS + slot,
@@ -312,7 +318,7 @@ export class CabEffects {
   update(pose: CabPoseFx, fx: CabFx, dt: number, camera: PerspectiveCamera, height: number): void {
     const cos = Math.cos(pose.heading);
     const sin = Math.sin(pose.heading);
-    const { exhaust, tail, wheel } = this.cab;
+    const { exhaust, tail, wheel } = this.activeAnchors();
     const scale = this.bodyScale;
     const burning = fx.boost && this.director.ask(this.flamePool);
     const trailReach = this.trailing(fx.trailReach);
@@ -364,7 +370,13 @@ export class CabEffects {
     for (let side = LEFT; side <= RIGHT; side++) {
       anchorPoint(pose, exhaust[side]!, scale, exhaust[side]!.y * scale, this.exhausts[side]!);
     }
-    this.flame.update(this.flameTips, pose.heading, dt, burning, fx.onset && burning);
+    this.flame.update(
+      this.doubleDecker ? this.exhausts : this.flameTips,
+      pose.heading,
+      dt,
+      burning,
+      fx.onset && burning,
+    );
     if (fx.landedAfter > 0) {
       const strength = Math.min(1, fx.landedAfter / 1.5);
       this.dust(pose, strength);
@@ -713,7 +725,7 @@ export class CabEffects {
   ): void {
     const cos = Math.cos(pose.heading);
     const sin = Math.sin(pose.heading);
-    const tyre = this.cab.wheel[side === 1 ? LEFT : RIGHT]!;
+    const tyre = this.activeAnchors().wheel[side === 1 ? LEFT : RIGHT]!;
     const point = anchorPoint(
       pose,
       tyre,
@@ -763,8 +775,12 @@ export class CabEffects {
     this.smoke.emit(this.puffBatch, 0);
   }
 
+  private activeAnchors(): CabAnchors {
+    return this.doubleDecker ? DOUBLE_DECKER_ANCHORS : this.cab;
+  }
+
   private bodyReach(): { along: number; across: number } {
-    const { tail, wheel } = this.cab;
+    const { tail, wheel } = this.activeAnchors();
     this.reach.along = (-tail[0].x / STOCK_REAR) * this.bodyScale;
     this.reach.across = (Math.abs(wheel[0].z) / STOCK_TRACK) * this.bodyScale;
     return this.reach;

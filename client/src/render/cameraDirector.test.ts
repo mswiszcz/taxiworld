@@ -14,6 +14,7 @@ import type { CameraView } from "../game/cameraView.ts";
 import { CameraDirector } from "./cameraDirector.ts";
 import type { CameraObstacles, Point3 } from "./cameraObstacles.ts";
 import type { ShotDriver } from "./driverShot.ts";
+import { JUGGERNAUT_CAMERA_HEIGHT } from "./juggernautMorph.ts";
 
 const PARKED = { speed: 0, forward: 0, lateral: 0 };
 
@@ -136,10 +137,50 @@ describe("CameraDirector chase views", () => {
       expect(placed("close", 3.5).x).toBeLessThan(placed("close").x);
       expect(placed("close", 3.5).y).toBeGreaterThan(placed("close").y);
     });
+
+    it("smoothly transitions chase camera to JUGGERNAUT_CAMERA_HEIGHT and back", () => {
+      const rig = buildRig();
+      const { camera, director: cameraDirector } = director("close");
+      const atRest = { x: pose.x, y: pose.y, z: pose.z, heading: 0 };
+      for (let i = 0; i < 60; i++) cameraDirector.update(rig, atRest, PARKED, FRAME, false);
+      const cabPos = camera.position.clone();
+
+      for (let i = 0; i < 60; i++) {
+        cameraDirector.update(rig, atRest, PARKED, FRAME, false, {
+          height: JUGGERNAUT_CAMERA_HEIGHT,
+          bus: true,
+        });
+      }
+      expect(camera.position.x).toBeLessThan(cabPos.x);
+      expect(camera.position.y).toBeGreaterThan(cabPos.y);
+
+      for (let i = 0; i < 90; i++) {
+        cameraDirector.update(rig, atRest, PARKED, FRAME, false, {
+          height: rig.height,
+          bus: false,
+        });
+      }
+      expect(camera.position.distanceTo(cabPos)).toBeLessThan(0.05);
+    });
   });
 });
 
 describe("CameraDirector mounted views", () => {
+  it("moves hood and cockpit views onto the upper deck when morphed into the bus", () => {
+    for (const view of ["hood", "cockpit"] as const) {
+      const rig = buildRig();
+      rig.root.position.set(pose.x, pose.z, -pose.y);
+      rig.root.updateMatrixWorld(true);
+      const { camera, director: cameraDirector } = director(view);
+      cameraDirector.update(rig, pose, PARKED, FRAME, false, {
+        height: JUGGERNAUT_CAMERA_HEIGHT,
+        bus: true,
+      });
+      const localEye = rig.root.worldToLocal(camera.position.clone());
+      expect(localEye.x).toBeGreaterThan(4.6);
+      expect(localEye.y).toBeGreaterThan(3.0);
+    }
+  });
   it("puts hood ahead of the windscreen", () => {
     const rig = buildRig();
     const { camera, director: cameraDirector } = director("hood");
