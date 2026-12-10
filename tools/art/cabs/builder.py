@@ -29,6 +29,7 @@ from car_parts import (  # noqa: E402
 from common import Builder, box, cylinder, effect_anchors, empty  # noqa: E402
 from pack_traffic import import_car, pack_source, wheel_spots  # noqa: E402
 
+from cabs.interior import build_cube_interior, strip_fbx_cabin  # noqa: E402
 from cabs.mesh_ops import (  # noqa: E402
     _add_cabin_floor_seal,
     _add_taxi_sign,
@@ -51,7 +52,6 @@ from cabs.modifiers import (  # noqa: E402
     _boxify_cruiser,
     _boxify_ecar,
     _seal_front_grille,
-    _strip_hatch_cavity,
     _unify_float_side_paint,
 )
 from cabs.specs import CAB_SPECS, CabSpec  # noqa: E402
@@ -472,10 +472,6 @@ def build_cab(name: str):
     if door_occ_mesh is not None:
         bpy.data.meshes.remove(door_occ_mesh)
 
-    if spec.extra == "hatch_interior":
-        _strip_hatch_cavity(bm, slot_names, cx_min, cx_max, x_min, x_max, fender_hw, z_max)
-        cabin_faces = []
-
     seat_y = -(fender_hw * 0.44) if not spec.trike else -0.22
     sw_mesh, sw_loc = _extract_steering(parts, shift, scale_vec, seat_y, spec.stretch)
     seat_x = sw_loc[0] - 0.40 if spec.extra == "float_crewcab" else sw_loc[0] - 0.44
@@ -489,10 +485,22 @@ def build_cab(name: str):
     else:
         _ensure_closed_glass_header(bm, slot_names.index("glass"), seat_x)
 
-    int_target = 640 if spec.open_top else (100 if name in ("hatch", "pickup") else 220)
-    _decimate_interior_subset(bm, cabin_faces, mats, slot_names, int_target)
-    _decimate_excess_trim_only(bm, mats, slot_names, spec.body_tris, name, fender_hw)
-    _add_cabin_floor_seal(bm, slot_names, cabin_bounds, fender_hw, spots["fl"][1] * ((sx + sz) / 2), spec)
+    if spec.extra != "cart_canopy":
+        strip_fbx_cabin(bm, slot_names, cabin_bounds, (x_min, x_max, fender_hw, z_max), spec)
+        _decimate_excess_trim_only(bm, mats, slot_names, spec.body_tris, name, fender_hw)
+        build_cube_interior(
+            bm,
+            slot_names,
+            spec,
+            (x_min, x_max, fender_hw, z_max),
+            cabin_bounds,
+            sw_loc,
+            (seat_x, seat_y, seat_z),
+        )
+    else:
+        _decimate_interior_subset(bm, cabin_faces, mats, slot_names, 220)
+        _decimate_excess_trim_only(bm, mats, slot_names, spec.body_tris, name, fender_hw)
+        _add_cabin_floor_seal(bm, slot_names, cabin_bounds, fender_hw, spots["fl"][1] * ((sx + sz) / 2), spec)
 
     bay_center_z = 1.40
     bay_cut_mid = spec.stretch_cut_x + ((bay_center_z / sz) - 1.0) * spec.stretch_tilt_z

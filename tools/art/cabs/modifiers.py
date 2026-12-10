@@ -76,7 +76,7 @@ def _boxify_ecar(bm):
         upper_r = smoothstep(0.68, 1.15, v.co.z)
         v.co.z += 0.08 * rear_t * upper_r
         fastback_t = smoothstep(-0.70, -2.10, v.co.x) * smoothstep(0.85, 1.48, v.co.z)
-        v.co.z += 0.11 * fastback_t
+        v.co.z += 0.040 * fastback_t
 
         if abs(v.co.y) > 0.35:
             sign_y = 1.0 if v.co.y > 0 else -1.0
@@ -332,8 +332,6 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
                 slot_names,
             )
 
-        _append_bm(bm, box((0.36, fender_hw * 1.32, 0.16), (win_cx, 0.0, 0.72), bevel=0.02), "interior", slot_names)
-        _append_bm(bm, box((0.12, fender_hw * 1.30, 0.42), (bay_x0 + 0.08, 0.0, 0.98), bevel=0.02), "interior", slot_names)
         stray_int = [
             f
             for f in bm.faces
@@ -446,74 +444,6 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
             bmesh.ops.translate(brace, vec=(p0 + p1) / 2, verts=list(brace.verts))
             _append_bm(bm, brace, "chrome", slot_names)
             _append_bm(bm, box((0.98, 0.21, 0.26), (-1.66, side * 0.705, 0.87)), "trim", slot_names)
-    elif spec.extra == "hatch_interior":
-        cx_min = metrics_hints["cx_min"]
-        cx_max = metrics_hints["cx_max"]
-        sx_pos = metrics_hints["seat_x"]
-        sy_pos = metrics_hints["seat_y"]
-        sz_pos = metrics_hints["seat_z"]
-        floor_x0 = max(x_min + 0.24, cx_min + 0.10)
-        floor_x1 = min(cx_max - 0.12, x_max - 0.65)
-        _append_bm(
-            bm,
-            box((max(0.50, floor_x1 - floor_x0), fender_hw * 1.36, 0.06), ((floor_x1 + floor_x0) / 2, 0.0, 0.44)),
-            "interior",
-            slot_names,
-        )
-        _append_bm(bm, box((0.28, fender_hw * 1.40, 0.28), (cx_max - 0.14, 0.0, 0.98)), "interior", slot_names)
-        _append_bm(bm, box((0.14, 0.36, 0.09), (cx_max - 0.16, sy_pos, 1.14)), "trim", slot_names)
-        _append_bm(
-            bm,
-            box((max(0.28, cx_max - sx_pos + 0.16), 0.18, 0.22), ((cx_max + sx_pos) / 2 - 0.05, 0.0, 0.58)),
-            "interior",
-            slot_names,
-        )
-        for sy in (sy_pos, -sy_pos):
-            _append_bm(bm, box((0.40, 0.38, 0.12), (sx_pos, sy, sz_pos - 0.06)), "interior", slot_names)
-            _append_bm(
-                bm,
-                box((0.12, 0.36, 0.44), (sx_pos - 0.18, sy, sz_pos + 0.16), rot=("Y", -0.18)),
-                "interior",
-                slot_names,
-            )
-            _append_bm(bm, box((0.10, 0.20, 0.14), (sx_pos - 0.22, sy, sz_pos + 0.43)), "trim", slot_names)
-        rear_x = max(floor_x0 + 0.32, sx_pos - 0.86)
-        _append_bm(bm, box((0.40, fender_hw * 1.26, 0.13), (rear_x, 0.0, sz_pos - 0.04)), "interior", slot_names)
-        _append_bm(
-            bm,
-            box((0.13, fender_hw * 1.24, 0.44), (rear_x - 0.18, 0.0, sz_pos + 0.18), rot=("Y", -0.16)),
-            "interior",
-            slot_names,
-        )
-        for hy in (-fender_hw * 0.38, fender_hw * 0.38):
-            _append_bm(bm, box((0.10, 0.20, 0.14), (rear_x - 0.22, hy, sz_pos + 0.44)), "trim", slot_names)
-        cargo_x0 = max(x_min + 0.28, cx_min + 0.14)
-        cargo_x1 = rear_x - 0.24
-        if cargo_x1 - cargo_x0 > 0.12:
-            _append_bm(
-                bm,
-                box((cargo_x1 - cargo_x0, fender_hw * 1.28, 0.06), ((cargo_x1 + cargo_x0) / 2, 0.0, 0.96)),
-                "trim",
-                slot_names,
-            )
-        paint_idx = slot_names.index("paint")
-        rxs = [
-            v.co.x
-            for f in bm.faces
-            if f.material_index == paint_idx
-            for v in f.verts
-            if v.co.z > z_max - 0.09 and abs(v.co.y) < 0.42
-        ]
-        if rxs:
-            hx0 = min(rxs) + 0.22
-            hx1 = max(rxs) - 0.26
-            if hx1 - hx0 > 0.25:
-                _append_bm(
-                    bm,
-                    box((hx1 - hx0, fender_hw * 0.80, 0.03), ((hx1 + hx0) / 2, 0.0, z_max - 0.13)),
-                    "trim",
-                    slot_names,
-                )
     elif spec.extra == "promo_cruiser":
         if "tyre" not in slot_names:
             slot_names.append("tyre")

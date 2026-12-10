@@ -126,7 +126,7 @@ CAB_SPECS: dict[str, CabSpec] = {
         scale=(1.02, 1.08, 0.96),
         door_prefix="_Door_RL",
         extra="hatch_interior",
-        body_tris=3300,
+        body_tris=3050,
         band_z=0.88,
     ),
     "float": CabSpec(
