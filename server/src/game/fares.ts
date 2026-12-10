@@ -96,13 +96,14 @@ export interface SettleBonusOptions {
   streakBonus?: number;
   speedBonus?: number;
   rushBonus?: number;
+  perkFactor?: number;
 }
 
 export function settle(
   fare: Fare,
   rating: FareRating,
   comboMult = 1,
-  { streakBonus = 0, speedBonus = 0, rushBonus = 0 }: SettleBonusOptions = {},
+  { streakBonus = 0, speedBonus = 0, rushBonus = 0, perkFactor = 1 }: SettleBonusOptions = {},
 ): Settlement {
   const group = fare.passenger === "group";
   const bonus = group
@@ -117,7 +118,11 @@ export function settle(
   );
   return {
     fareMoney: roundCents(
-      baseFare(fare.distance) * PASSENGERS[fare.passenger].fareFactor * surgeMult * pooledBonus +
+      baseFare(fare.distance) *
+        PASSENGERS[fare.passenger].fareFactor *
+        perkFactor *
+        surgeMult *
+        pooledBonus +
         fare.tips +
         bonus,
     ),

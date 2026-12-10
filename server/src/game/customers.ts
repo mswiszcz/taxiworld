@@ -1,7 +1,9 @@
 import {
+  CAB_PERKS,
   CUSTOMERS,
   GROUP,
   INTEREST_RADIUS,
+  PICKUP_RADIUS,
   SURGE,
   pickPassenger,
   type CityData,
@@ -45,6 +47,7 @@ export interface Watcher {
   position: Vec2;
   heading: number;
   allowedPassengers?: readonly PassengerKind[];
+  vipBias?: boolean;
 }
 
 interface Destination {
@@ -211,7 +214,7 @@ export class CustomerPool {
     while (this.waiting.length < target) {
       const { stop, destination } = this.chooseStop(watchers, occupied, surgeCenter);
       occupied.add(stop);
-      this.spawnAt(stop, now, destination, surgeCenter, allowed);
+      this.spawnAt(stop, now, destination, surgeCenter, allowed, watchers);
     }
   }
 
@@ -277,6 +280,22 @@ export class CustomerPool {
     };
     this.waiting.push(customer);
     return customer;
+  }
+
+  attract(position: Vec2, dt: number): void {
+    const minDistance = PICKUP_RADIUS * 0.6;
+    for (const customer of this.waiting) {
+      if (customer.carried || customer.reservedFor !== null) continue;
+      const dx = position[0] - customer.position[0];
+      const dy = position[1] - customer.position[1];
+      const dist = Math.hypot(dx, dy);
+      if (dist <= minDistance || dist > CAB_PERKS.jingleMagnetCustomerRadius) continue;
+      const step = Math.min(dist - minDistance, CAB_PERKS.jingleMagnetCustomerSpeed * dt);
+      customer.position = [
+        customer.position[0] + (dx / dist) * step,
+        customer.position[1] + (dy / dist) * step,
+      ];
+    }
   }
 
   view(customer: Customer): CustomerView {
@@ -345,7 +364,7 @@ export class CustomerPool {
       const index = this.pick(open.filter((candidate) => counts[candidate] === fewest));
       const stops = bySector[index]!;
       const stop = stops.splice(Math.floor(this.random() * stops.length), 1)[0]!;
-      this.spawnAt(stop, now, undefined, null, seeker.allowedPassengers);
+      this.spawnAt(stop, now, undefined, null, seeker.allowedPassengers, watchers);
       counts[index]!++;
       missing--;
     }
@@ -358,7 +377,7 @@ export class CustomerPool {
     ) {
       const stop = this.nearestToHeading(seeker, watchers);
       if (!stop) return;
-      this.spawnAt(stop, now, undefined, null, seeker.allowedPassengers);
+      this.spawnAt(stop, now, undefined, null, seeker.allowedPassengers, watchers);
     }
   }
 
@@ -437,11 +456,25 @@ export class CustomerPool {
     destination?: Destination,
     surgeCenter: Vec2 | null = null,
     allowed?: readonly PassengerKind[],
+    watchers?: readonly Watcher[],
   ): void {
     const { landmark, index, distance: fareDistance } = destination ?? this.pick(stop.destinations);
     const lifetime =
       CUSTOMERS.lifetimeMin + this.random() * (CUSTOMERS.lifetimeMax - CUSTOMERS.lifetimeMin);
-    const rolled = pickPassenger(this.random(), allowed);
+    let rolled = pickPassenger(this.random(), allowed);
+    const vipEligible = !allowed || allowed.includes("vip");
+    if (
+      rolled !== "vip" &&
+      vipEligible &&
+      watchers?.some(
+        (watcher) =>
+          watcher.vipBias &&
+          distance(stop.position, watcher.position) <= CAB_PERKS.vipMagnetBiasRadius,
+      ) &&
+      this.random() < CAB_PERKS.vipMagnetExtraVipChance
+    ) {
+      rolled = "vip";
+    }
     const later = rolled === "group" ? this.laterLegs(index) : [];
     const inSurge = surgeCenter ? distance(stop.position, surgeCenter) <= SURGE.radius : false;
     const customer: Customer = {

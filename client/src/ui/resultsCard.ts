@@ -67,6 +67,7 @@ export interface ResultsCues {
 export interface ResultsTestDrive {
   car: CarId;
   name: string;
+  perkName?: string;
   run: () => Promise<"started" | "unavailable" | "failed">;
 }
 
@@ -333,11 +334,16 @@ export function resultsView(
   const testDriveBtn =
     extras.testDrive &&
     !results.testDrive &&
-    testDriveButton(extras.testDrive.name, extras.testDrive.run, (outcome) => {
-      if (disposed) return;
-      if (outcome === "unavailable") setText(notice, "No ad available right now");
-      else if (outcome === "failed") setText(notice, "Couldn't start test drive right now.");
-    });
+    testDriveButton(
+      extras.testDrive.name,
+      extras.testDrive.perkName,
+      extras.testDrive.run,
+      (outcome) => {
+        if (disposed) return;
+        if (outcome === "unavailable") setText(notice, "No ad available right now");
+        else if (outcome === "failed") setText(notice, "Couldn't start test drive right now.");
+      },
+    );
   const spokenWallet = payout.lines.map((line) => `plus ${line.amount} ${line.label}`).join(", ");
   const passportLine = results.passport && resultsPassportLine(results.passport);
   const summary = el(
@@ -463,6 +469,7 @@ function rewardCoinsButton<T>(
 
 function testDriveButton(
   name: string,
+  perkName: string | undefined,
   watch: () => Promise<"started" | "unavailable" | "failed">,
   done: (outcome: "started" | "unavailable" | "failed") => void,
 ): HTMLButtonElement {
@@ -470,7 +477,7 @@ function testDriveButton(
     "button",
     { type: "button", class: "btn btn-reward results-testdrive" },
     videoIcon("results-double-icon"),
-    `Free test drive: ${name}`,
+    `Free test drive: ${name}${perkName ? ` · ${perkName}` : ""}`,
   );
   button.addEventListener("click", async () => {
     button.disabled = true;

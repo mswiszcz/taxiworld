@@ -613,6 +613,22 @@ A drop-off can earn a stamp, a page bonus, or both.
 - Progress is recorded when a shift banks, not live. `GET /api/challenges` returns both boards with each goal's `progress` and `done`.
 - City-specific challenges are not built (after release).
 
+## Cab roster & signature perks
+
+All unlockable cabs sit on a gentle `+4.2% → +7.0%` performance-index curve above the best free starter (`CARS` and `CAB_PERKS` in `shared/src/roster.ts`), unlocked purely with earned Cab Coins:
+
+| Cab                            | Unlock (`Cab Coins`)         | Signature perk                                                                     |
+| ------------------------------ | ---------------------------- | ---------------------------------------------------------------------------------- |
+| `roadster`                     | `Thames Roadster` (`Free`)   | Fastest free starter (`maxSpeed: 44`), loose handling                              |
+| `cabbie` / `cruiser` / `hatch` | Free starters (`Free`)       | Balanced all-rounders                                                              |
+| `float`                        | `Dawn Float` (`240`)         | **Silent Sneak** — Nervous riders never scare + `1.4×` pickup radius               |
+| `tuktuk`                       | `Brick Lane Tuk-Tuk` (`400`) | **Alley Rat** — `2×` Shortcut tips + quickest reverse/turn                         |
+| `cabrio`                       | `Chelsea Cabrio` (`550`)     | **Show-Off** — `+25%` on all stunt & style tips                                    |
+| `icecream`                     | `Ninety-Nine Van` (`700`)    | **Jingle Magnet** — `1.6×` street coin reach + idle customers drift closer         |
+| `ecar`                         | `Shoreditch Volt` (`850`)    | **Regen Drift** — `1.75×` Nitro refill from every stunt & style tip                |
+| `pickup`                       | `Big Tex` (`1000`)           | **Battering Ram** — Boost-poach & shakedown at `25%` lower closing speed (`9 m/s`) |
+| `limo`                         | `Mayfair Stretch` (`1200`)   | **VIP Magnet** — `+25%` VIP & Group fare bonus + higher nearby VIP spawn bias      |
+
 ## Nitro
 
 The nitro meter is `CarState.nitro`, a value from 0 to 1 that starts full (`createCarState`). The constants are in `NITRO` in `shared/src/physics.ts`. Each car's thrust is `CarSpec.nitroThrust` in `shared/src/roster.ts`.
@@ -622,8 +638,8 @@ The nitro meter is `CarState.nitro`, a value from 0 to 1 that starts full (`crea
 | Full meter lasts       | `burnSeconds` = 4 s of continuous burn                     |
 | Meter needed to ignite | `igniteMin` = 0.1                                          |
 | Passive regeneration   | `regenPerSecond` = 1/60 per second (empty to full in 60 s) |
-| Refill per style event | `styleRefill` = 0.15, capped at 1                          |
-| Thrust                 | `nitroThrust` per car, 8 to 13.6 m/s²                      |
+| Refill per style event | `styleRefill` = 0.15 (`× 1.75` for `ecar`), capped at 1    |
+| Thrust                 | `nitroThrust` per car, 8.8 to 14.8 m/s²                    |
 
 - Hold to burn. `input.nitro` is a level, read on every step.
 - Ignition: a burn starts on a grounded step when `nitro` is held, throttle is ≥ 0 and the meter is at least `igniteMin`.

@@ -406,4 +406,24 @@ describe("poaching", () => {
       expect(attacker.stats.tipMoney).toBe(TIPS.poach.amount);
     });
   });
+
+  describe("with Big Tex (Battering Ram)", () => {
+    it("shakes down and poaches crowns at 9.5 m/s where normal cabs fail", () => {
+      const { sim: normalSim, attacker: normalAttacker, victim: normalVictim } = duel();
+      normalVictim.money = 100;
+      normalSim.step();
+      expect(ofKind(ram(normalSim, normalAttacker, normalVictim, 9.5), "poach")).toEqual([]);
+      expect(ofKind(ram(normalSim, normalAttacker, normalVictim, 9.5), "shakedown")).toEqual([]);
+
+      const { sim } = setup();
+      const victim = join(sim, "v");
+      const attacker = join(sim, "a", { car: "pickup" });
+      regularCustomers(sim);
+      carrying(sim, victim);
+      victim.fare!.aboardSeconds = POACH.pickupImmunitySeconds + 1;
+      victim.money = 100;
+      sim.step();
+      expect(ofKind(ram(sim, attacker, victim, 9.5), "poach")).toHaveLength(1);
+    });
+  });
 });

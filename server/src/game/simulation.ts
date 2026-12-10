@@ -1,6 +1,8 @@
 import {
+  CAB_PERKS,
   CARS,
   CAR_IDS,
+  COINS,
   cabBuild,
   encodeBuild,
   encodePersona,
@@ -601,6 +603,7 @@ export class Simulation implements ItemContext {
     }
     this.collectParcels();
     this.collectCoins();
+    this.attractCustomers();
     this.items.step(TICK_DT);
     const slowestFirst = [...this.byNet.values()].sort((a, b) => speedOf(a.car) - speedOf(b.car));
     for (const cab of slowestFirst) this.handleFares(cab);
@@ -1268,9 +1271,14 @@ export class Simulation implements ItemContext {
 
   private payFareTip(cab: Cab, fare: Fare, award: TipAward, shortcut?: string): void {
     const base = fareTip(fare, award);
+    const perkId = cab.spec.perk?.id;
     const mult =
       (hasEffect(cab.effects, "freezeClock") ? ITEMS.freezeClock.tipMultiplier : 1) *
-      (this.inRushHour(cab) ? RUSH_HOUR.tipMultiplier : 1);
+      (this.inRushHour(cab) ? RUSH_HOUR.tipMultiplier : 1) *
+      (perkId === "showOff" ? CAB_PERKS.showOffTipMultiplier : 1) *
+      (perkId === "alleyRat" && award.tip === "shortcut"
+        ? CAB_PERKS.alleyRatShortcutMultiplier
+        : 1);
     const tip = mult !== 1 ? { ...base, amount: roundCents(base.amount * mult) } : base;
     fare.tips = roundCents(fare.tips + tip.amount);
     this.events.push({ kind: "tip", net: cab.net, ...tip, ...(shortcut && { shortcut }) });
@@ -1282,10 +1290,11 @@ export class Simulation implements ItemContext {
     if (!fare) return;
     const { hitWall, splashed, landed, airTime } = cab.lastStep;
     const shaken =
-      touchedTraffic(collided) ||
-      hitWall ||
-      splashed ||
-      (landed && airTime >= TIPS.air.minAirSeconds);
+      cab.spec.perk?.id !== "silentSneak" &&
+      (touchedTraffic(collided) ||
+        hitWall ||
+        splashed ||
+        (landed && airTime >= TIPS.air.minAirSeconds));
     if (shaken && scare(fare, this.now)) {
       this.events.push({ kind: "scare", net: cab.net, bonus: fare.bonus });
     }
@@ -1302,7 +1311,8 @@ export class Simulation implements ItemContext {
   }
 
   private refillNitro(cab: Cab): void {
-    cab.car.nitro = Math.min(1, cab.car.nitro + NITRO.styleRefill);
+    const factor = cab.spec.perk?.id === "regenDrift" ? CAB_PERKS.regenDriftNitroFactor : 1;
+    cab.car.nitro = Math.min(1, cab.car.nitro + NITRO.styleRefill * factor);
   }
 
   private rewardTip(cab: Cab, award: TipAward): void {
@@ -1344,15 +1354,30 @@ export class Simulation implements ItemContext {
     }
   }
 
+  private attractCustomers(): void {
+    for (const cab of this.byNet.values()) {
+      if (!cab.onShift || cab.parked || cab.fare !== null) continue;
+      if (cab.spec.perk?.id === "jingleMagnet") {
+        this.customers.attract([cab.car.x, cab.car.y], TICK_DT);
+      }
+    }
+  }
+
   private collectCoins(): void {
     this.coins.respawn(this.now);
     for (const cab of this.byNet.values()) {
       if (!cab.onShift || cab.parked) continue;
+      const magnet = hasEffect(cab.effects, "magnet");
+      const jingle = !magnet && cab.spec.perk?.id === "jingleMagnet";
       const collector = {
         net: cab.net,
         car: cab.car,
         radius: cab.spec.radius,
-        ...(hasEffect(cab.effects, "magnet") ? { coinRadius: ITEMS.magnet.coinRadius } : {}),
+        ...(magnet
+          ? { coinRadius: ITEMS.magnet.coinRadius }
+          : jingle
+            ? { coinRadius: (cab.spec.radius + COINS.reach) * CAB_PERKS.jingleMagnetCoinFactor }
+            : {}),
       };
       for (const pickup of this.coins.collect(collector, this.now)) {
         this.events.push({
@@ -1395,7 +1420,10 @@ export class Simulation implements ItemContext {
       return;
     }
     if (this.outOfOwnTime(cab)) return;
-    const radius = magnet ? ITEMS.magnet.fareRadius : PICKUP_RADIUS;
+    const radius = magnet
+      ? ITEMS.magnet.fareRadius
+      : PICKUP_RADIUS *
+        (cab.spec.perk?.id === "silentSneak" ? CAB_PERKS.silentSneakPickupFactor : 1);
     const customer = this.customers.takeNearest(
       cab.car.x,
       cab.car.y,
@@ -1452,6 +1480,10 @@ export class Simulation implements ItemContext {
     const speedBonus = shared ? SPEED_BONUS[rating] : 0;
     const rushHour = this.inRushHour(cab);
     const rushBonus = rushHour ? RUSH_HOUR.fareBonus : 0;
+    const perkFactor =
+      cab.spec.perk?.id === "vipMagnet" && (fare.passenger === "vip" || fare.passenger === "group")
+        ? CAB_PERKS.vipMagnetFareFactor
+        : 1;
     const {
       fareMoney,
       tips,
@@ -1461,6 +1493,7 @@ export class Simulation implements ItemContext {
       streakBonus: streak,
       speedBonus,
       rushBonus,
+      perkFactor,
     });
     const overtimeCut = overtime ? roundCents(fareMoney * PARTY.overtimeFareCut) : 0;
     const earned = roundCents(fareMoney - overtimeCut);
@@ -1717,6 +1750,7 @@ export class Simulation implements ItemContext {
         position: [cab.car.x, cab.car.y],
         heading: cab.car.heading,
         allowedPassengers: this.allowedPassengers(cab),
+        ...(cab.spec.perk?.id === "vipMagnet" && { vipBias: true }),
       };
       everyone.push(watcher.position);
       watchers.push(watcher);

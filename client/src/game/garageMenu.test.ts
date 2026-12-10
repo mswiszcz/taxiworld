@@ -714,14 +714,12 @@ describe("the cab strip", () => {
     });
   });
 
-  describe("with a tier-locked cab", () => {
+  describe("with a paid cab at Tier 1", () => {
     const richRookie = context({ shop: shop({ balance: CARS.pickup.price }), shown: "pickup" });
 
-    it("refuses purchase and shows the required tier badge", () => {
-      expect(menuView(richRookie, cabs).focused?.view?.action).toBe("locked");
-      expect(menuView(richRookie, cabs).focused?.view?.status).toBe("T4");
-      expect(step(richRookie, cabs, "act").request).toBeUndefined();
-      expect(step(richRookie, cabs, "act").cues).toEqual(["fail"]);
+    it("lets any rank buy with coins without a Rep tier lock", () => {
+      expect(menuView(richRookie, cabs).focused?.view?.action).toBe("buy");
+      expect(step(richRookie, cabs, "act").request).toEqual({ verb: "buy", item: "pickup" });
     });
   });
 

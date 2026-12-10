@@ -1,7 +1,9 @@
 import { readFile } from "node:fs/promises";
 import {
   BONUS_POOL,
+  CAB_PERKS,
   CAB_TIERS,
+  COINS,
   CUSTOMERS,
   DROPOFF_RADIUS,
   FARE_BASE,
@@ -9,6 +11,7 @@ import {
   FIRST_SHIFT_SECONDS,
   NEXT_SHIFT_SECONDS,
   NITRO,
+  PICKUP_RADIUS,
   POACH,
   PUBLIC_ROUND,
   RUSH_HOUR,
@@ -1633,6 +1636,125 @@ describe("createCityRuntime", () => {
       });
       const partyCab = join(partySim, "b", { startItem: "freezeClock" });
       expect(partyCab.item).toBeNull();
+    });
+  });
+
+  describe("R1-02 cab signature perks", () => {
+    it("Dawn Float (silentSneak): prevents nervous scares and expands pickup radius 1.4x", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a", { car: "float", rep: 4500 });
+      const customer = waitingCustomer(sim, cab.net);
+      customer.passenger = "nervous";
+      park(cab, [customer.position[0] + PICKUP_RADIUS + 1.5, customer.position[1]]);
+      expect(ofKind(sim.step(), "pickup")).toHaveLength(1);
+
+      const bonusBefore = cab.fare!.bonus;
+      park(cab, [-200, -150]);
+      expect(ofKind(sim.step(), "scare")).toEqual([]);
+      expect(cab.fare!.bonus).toBe(bonusBefore);
+    });
+
+    it("Brick Lane Tuk-Tuk (alleyRat): pays 2x Shortcut tips", () => {
+      const cityData = buildTestCity();
+      cityData.shortcuts = [
+        {
+          id: "alley",
+          name: "Back Alley",
+          maxSeconds: 10,
+          path: [
+            [-5, 0],
+            [5, 0],
+          ],
+          gates: [
+            { left: [-5, -5], right: [-5, 5] },
+            { left: [5, -5], right: [5, 5] },
+          ],
+        },
+      ];
+      const city = { ...createCityRuntime("london", cityData), hotspots: [] };
+      const { sim } = setup({ city });
+      const tuktuk = join(sim, "a", { car: "tuktuk" });
+      carrying(sim, tuktuk);
+      park(tuktuk, [-8, 0], 0);
+      tuktuk.car.vx = 25;
+      send(sim, "a", { throttle: 1 });
+      const tips = ofKind(run(sim, 1), "tip").filter((tip) => tip.tip === "shortcut");
+      expect(tips[0]?.amount).toBe(TIPS.shortcut.amount * CAB_PERKS.alleyRatShortcutMultiplier);
+    });
+
+    it("Chelsea Cabrio (showOff): pays +25% on style tips", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a", { car: "cabrio" });
+      carrying(sim, cab);
+      const rival = join(sim, "b");
+      const width = (cab.spec.radius + rival.spec.radius) * CAR_WIDTH_SHARE;
+      park(rival, [0, width + 1]);
+      park(cab, [-10, 0], 0);
+      cab.car.vx = 25;
+      send(sim, "a", { throttle: 1 });
+      const [tip] = ofKind(run(sim, 1), "tip");
+      expect(tip?.amount).toBe(
+        Math.round(TIPS.nearMiss.amount * CAB_PERKS.showOffTipMultiplier * 100) / 100,
+      );
+    });
+
+    it("Ninety-Nine Van (jingleMagnet): widens coin reach 1.6x and attracts idle customers", () => {
+      const city = createCityRuntime("london", buildTestCity());
+      const { sim } = setup({ city });
+      const cab = join(sim, "a", { car: "icecream" });
+      const customer = waitingCustomer(sim, cab.net);
+      customer.position = [18, 0];
+      park(cab, [0, 0]);
+      const startDist = Math.hypot(
+        customer.position[0] - cab.car.x,
+        customer.position[1] - cab.car.y,
+      );
+      run(sim, 1);
+      const endDist = Math.hypot(
+        customer.position[0] - cab.car.x,
+        customer.position[1] - cab.car.y,
+      );
+      expect(endDist).toBeLessThan(startDist);
+
+      const coin = city.coinSites.find((site) => site.coins.some((c) => c.z < 1))?.coins[0];
+      if (coin) {
+        const offset = cab.spec.radius + COINS.reach + 0.5;
+        park(cab, [coin.x + offset, coin.y]);
+        expect(ofKind(sim.step(), "coin").length).toBeGreaterThanOrEqual(1);
+      }
+    });
+
+    it("Shoreditch Volt (regenDrift): refills 1.75x Nitro from style events", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a", { car: "ecar" });
+      cab.car.nitro = 0.2;
+      const rival = join(sim, "b");
+      const width = (cab.spec.radius + rival.spec.radius) * CAR_WIDTH_SHARE;
+      park(rival, [0, width + 1]);
+      park(cab, [-10, 0], 0);
+      cab.car.vx = 25;
+      send(sim, "a", { throttle: 1 });
+      run(sim, 1);
+      expect(cab.car.nitro).toBeGreaterThanOrEqual(
+        0.2 + NITRO.styleRefill * CAB_PERKS.regenDriftNitroFactor - 0.01,
+      );
+    });
+
+    it("Mayfair Stretch (vipMagnet): pays +25% on VIP and Group fares and boosts nearby VIP spawns", () => {
+      const { sim } = setup();
+      const limo = join(sim, "a", { car: "limo", rep: 4500 });
+      regularCustomers(sim);
+      const customer = waitingCustomer(sim, limo.net);
+      customer.passenger = "vip";
+      park(limo, [customer.position[0] + 2, customer.position[1]]);
+      sim.step();
+      const distance = limo.fare!.distance;
+      const [dropoff] = ofKind(deliver(sim, limo), "dropoff");
+      expect(dropoff!.earned).toBe(
+        Math.round(
+          baseFare(distance) * 2 * CAB_PERKS.vipMagnetFareFactor * (1 + SPEED_BONUS.speedy) * 100,
+        ) / 100,
+      );
     });
   });
 });

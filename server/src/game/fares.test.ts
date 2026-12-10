@@ -207,6 +207,13 @@ describe("settle", () => {
     ).toBe(roundCents(base * SURGE.megaMultiplier * 3.5));
   });
 
+  it("multiplies fare pay by perkFactor for cab perks like VIP Magnet", () => {
+    const vip = fare("vip");
+    expect(settle(vip, "speedy", 1, { perkFactor: 1.25 }).fareMoney).toBe(
+      roundCents(base * 2 * 1.25),
+    );
+  });
+
   describe("with a group", () => {
     it("pays no bonus before the last stop", () => {
       expect(settle(fare("group", { later: [leg] }), "speedy")).toEqual({

@@ -1,5 +1,6 @@
 import { Vector3 } from "three";
 import {
+  CARS,
   IDLE_INPUT,
   ITEMS,
   PARTY,
@@ -1128,6 +1129,7 @@ export class Match {
         ? {
             car: nextUnowned.car,
             name: nextUnowned.name,
+            perkName: CARS[nextUnowned.car].perk?.name,
             run: async (): Promise<"started" | "unavailable" | "failed"> => {
               if (!(await adBreak(() => platform.rewarded()))) return "unavailable";
               try {

@@ -1,4 +1,4 @@
-import { POACH, VIP, hasEffect, type CarState } from "@taxiworld/shared";
+import { CAB_PERKS, POACH, VIP, hasEffect, type CarState } from "@taxiworld/shared";
 import type { Cab } from "./cab.ts";
 
 function normal(from: CarState, to: CarState): [number, number] {
@@ -62,7 +62,10 @@ export function ramPoaches(
 ): boolean {
   if (!isBoostAttacking(attacker, now)) return false;
   if (!carriesVip(victim) && !isCrown) return false;
-  const threshold = POACH.minClosingSpeed * (carriesVip(victim) ? VIP.closingSpeedFactor : 1);
+  const perkFactor =
+    attacker.spec.perk?.id === "batteringRam" ? CAB_PERKS.batteringRamClosingFactor : 1;
+  const threshold =
+    POACH.minClosingSpeed * perkFactor * (carriesVip(victim) ? VIP.closingSpeedFactor : 1);
   const hardEnough = closing >= threshold || hasEffect(attacker.effects, "juggernaut");
   return hardEnough && canPoach(attacker, now) && canBePoached(victim, now);
 }
@@ -70,7 +73,10 @@ export function ramPoaches(
 export function ramShakedowns(attacker: Cab, victim: Cab, closing: number, now: number): boolean {
   if (!isBoostAttacking(attacker, now)) return false;
   if (!victim.onShift || victim.parked) return false;
-  const hardEnough = closing >= POACH.minClosingSpeed || hasEffect(attacker.effects, "juggernaut");
+  const perkFactor =
+    attacker.spec.perk?.id === "batteringRam" ? CAB_PERKS.batteringRamClosingFactor : 1;
+  const threshold = POACH.minClosingSpeed * perkFactor;
+  const hardEnough = closing >= threshold || hasEffect(attacker.effects, "juggernaut");
   if (!hardEnough) return false;
   if (!canPoach(attacker, now)) return false;
   if (hasEffect(victim.effects, "juggernaut")) return false;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_CAR_RADIUS } from "./physics.ts";
-import { CAR_IDS, CARS, type CarId } from "./roster.ts";
+import { CAR_IDS, CAB_PERK_IDS, CARS, type CarId } from "./roster.ts";
 import { performanceIndex } from "./tuning.ts";
 
 const FREE = CAR_IDS.filter((id) => CARS[id].price === 0);
@@ -9,12 +9,21 @@ const PAID = CAR_IDS.filter((id) => CARS[id].price > 0);
 const indexOf = (id: CarId) => performanceIndex(CARS[id]);
 
 describe("when the roster is priced", () => {
-  it("no paid cab beats the best free cab", () => {
-    expect(Math.max(...PAID.map(indexOf))).toBeLessThanOrEqual(Math.max(...FREE.map(indexOf)));
+  it("gives every paid cab a modest performance upgrade over the best free starter", () => {
+    const bestFree = Math.max(...FREE.map(indexOf));
+    expect(Math.min(...PAID.map(indexOf))).toBeGreaterThan(bestFree);
   });
 
-  it("no paid cab is below the worst free cab", () => {
-    expect(Math.min(...PAID.map(indexOf))).toBeGreaterThanOrEqual(Math.min(...FREE.map(indexOf)));
+  it("keeps paid cabs within an 8.5% fair ceiling above the best free starter", () => {
+    const bestFree = Math.max(...FREE.map(indexOf));
+    expect(Math.max(...PAID.map(indexOf))).toBeLessThanOrEqual(bestFree * 1.085);
+  });
+
+  it("gives every paid cab a unique signature perk and none to free starters", () => {
+    for (const id of FREE) expect(CARS[id].perk).toBeUndefined();
+    const perkIds = PAID.map((id) => CARS[id].perk?.id);
+    expect(new Set(perkIds).size).toBe(PAID.length);
+    for (const id of perkIds) expect(CAB_PERK_IDS).toContain(id);
   });
 });
 
@@ -26,6 +35,7 @@ describe("when the roster is on the road", () => {
 
 type Stat =
   | "maxSpeed"
+  | "reverseSpeed"
   | "acceleration"
   | "turnRate"
   | "driftGrip"
@@ -47,12 +57,13 @@ describe("with each cab's character", () => {
     expect([...lowest("maxSpeed"), ...highest("acceleration")]).toEqual(["float", "float"]);
   });
 
-  it("the tuk-tuk is lightest, turns tightest", () => {
-    expect([...lowest("mass"), ...lowest("radius"), ...highest("turnRate")]).toEqual([
-      "tuktuk",
-      "tuktuk",
-      "tuktuk",
-    ]);
+  it("the tuk-tuk is lightest, turns tightest, and reverses fastest", () => {
+    expect([
+      ...lowest("mass"),
+      ...lowest("radius"),
+      ...highest("turnRate"),
+      ...highest("reverseSpeed"),
+    ]).toEqual(["tuktuk", "tuktuk", "tuktuk", "tuktuk"]);
   });
 
   it("the van holds a drift best", () => {
@@ -67,7 +78,8 @@ describe("with each cab's character", () => {
     expect(highest("grip")).toEqual(["cabrio"]);
   });
 
-  it("the limo corners least and is widest", () => {
+  it("the limo is fastest, corners least, and is widest", () => {
+    expect(highest("maxSpeed")).toEqual(["limo"]);
     expect(lowest("turnRate")).toEqual(["limo"]);
     expect(highest("radius")).toEqual(["limo"]);
     expect(CARS.limo.radius).toBe(MAX_CAR_RADIUS);

@@ -294,6 +294,7 @@ export function garage(options: GarageOptions): Garage {
 
   const cardName = el("h3", { class: "garage-card-name" });
   const cardNote = el("p", { class: "garage-card-note" });
+  const cardPerk = el("p", { class: "garage-card-perk", hidden: true });
   const cardStats = el("div", { class: "garage-stats" });
   const cardDeltas = el("ul", { class: "garage-deltas", "aria-label": "Stat changes" });
   const cardUnlock = el("div", { class: "garage-unlock", hidden: true });
@@ -312,6 +313,7 @@ export function garage(options: GarageOptions): Garage {
     { class: "garage-card-item" },
     cardName,
     cardNote,
+    cardPerk,
     cardStats,
     cardDeltas,
     cardUnlock,
@@ -344,6 +346,7 @@ export function garage(options: GarageOptions): Garage {
   });
   const homeName = el("h2", { class: "home-card-name" });
   const homeTagline = el("p", { class: "home-card-tagline" });
+  const homePerk = el("p", { class: "home-card-perk", hidden: true });
   const homeStats = el("div", { class: "garage-stats home-card-stats" });
   const homeCoins = el("span", { class: "home-card-coins", "aria-hidden": "true" });
   let wheelFree = false;
@@ -373,7 +376,7 @@ export function garage(options: GarageOptions): Garage {
   const homeCard = el(
     "aside",
     { class: "home-card", "aria-label": "Your cab" },
-    el("div", { class: "home-card-cab" }, homeName, homeTagline, homeStats),
+    el("div", { class: "home-card-cab" }, homeName, homeTagline, homePerk, homeStats),
     options.profile,
     homeCoins,
     homePerks,
@@ -741,6 +744,8 @@ export function garage(options: GarageOptions): Garage {
     const spec = CARS[cab.selected];
     setText(homeName, spec.name);
     setText(homeTagline, spec.tagline);
+    setText(homePerk, spec.perk ? `★ ${spec.perk.name} — ${spec.perk.description}` : "");
+    homePerk.hidden = !spec.perk;
     homeStats.replaceChildren(...statBars(view.level === "home" ? (view.stats ?? []) : []));
     renderPerks();
   }
@@ -949,6 +954,10 @@ export function garage(options: GarageOptions): Garage {
     const name = tileName(tile, chip);
     setText(cardName, name);
     setText(cardNote, cardNoteText(view, tile));
+    const cabPerk =
+      view.level === "cabs" && tile.item && isCar(tile.item) ? CARS[tile.item].perk : undefined;
+    setText(cardPerk, cabPerk ? `★ ${cabPerk.name} — ${cabPerk.description}` : "");
+    cardPerk.hidden = !cabPerk;
     cardStats.replaceChildren(...statBars(view.stats ?? []));
     cardStats.hidden = !view.stats;
     const deltas =
