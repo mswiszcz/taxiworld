@@ -133,15 +133,6 @@ const all = (...rules: UnlockRule[]): UnlockRule => ({ kind: "all", rules });
 type FencedItemId = CarId | TuningPartId | CosmeticId;
 
 export const ITEM_UNLOCKS: Partial<Record<FencedItemId, UnlockRule>> = {
-  // Cars
-  float: tier(2),
-  tuktuk: tier(2),
-  cabrio: tier(3),
-  icecream: tier(3),
-  ecar: tier(4),
-  pickup: tier(4),
-  limo: tier(5),
-
   // Body Shop
   rearBumperDiffuser: tier(2),
   skirtsSport: tier(2),

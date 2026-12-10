@@ -1119,7 +1119,7 @@ export class Match {
       !this.setup.testDrive &&
       this.callbacks.testDrive &&
       this.shop
-        ? nextCab(this.shop.balance, this.shop.owned)
+        ? nextCab(this.shop.balance, this.shop.owned, this.shop.progress)
         : null;
     const testDrive =
       nextUnowned && this.callbacks.testDrive

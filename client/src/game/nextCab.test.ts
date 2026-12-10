@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CARS } from "@taxiworld/shared";
+import { CARS, EMPTY_PROGRESS } from "@taxiworld/shared";
 import {
   doubleCoinsGoalLabel,
   nextCab,
@@ -9,6 +9,20 @@ import {
 } from "./nextCab.ts";
 
 describe("nextCab", () => {
+  it("prices the float at 240 Cab Coins", () => {
+    expect(CARS.float.price).toBe(240);
+  });
+
+  it("returns the float at empty progress via unlockStatus", () => {
+    expect(nextCab(0, new Set(), EMPTY_PROGRESS)).toEqual({
+      car: "float",
+      name: CARS.float.name,
+      price: 240,
+      short: 240,
+    });
+    expect(nextCab(0, new Set(), EMPTY_PROGRESS)?.car).toBe("float");
+  });
+
   it("picks the cheapest cab not owned", () => {
     expect(nextCab(100, new Set())).toEqual({
       car: "float",
@@ -96,6 +110,12 @@ describe("doubleCoinsGoalLabel", () => {
 
   it("uses the plain label when still short after doubling", () => {
     expect(doubleCoinsGoalLabel(20, 0, new Set())).toBe("Double coins (+20)");
+  });
+
+  it("anchors to the float at empty progress when doubling reaches 240", () => {
+    expect(doubleCoinsGoalLabel(40, 240 - 30, new Set(), EMPTY_PROGRESS)).toBe(
+      `Double coins (+40) · Unlocks ${CARS.float.name}!`,
+    );
   });
 });
 

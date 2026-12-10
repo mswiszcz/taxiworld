@@ -178,7 +178,7 @@ export function resultsView(
   const notice = el("p", { class: "results-notice ink", role: "status" });
   const nextCabNote = el("p", { class: "results-next-cab ink" });
   const showNextCab = (balance: number) => {
-    const next = nextCab(balance, results.shop.owned);
+    const next = nextCab(balance, results.shop.owned, results.shop.progress);
     setText(nextCabNote, next ? nextCabLine(next) : "");
     nextCabNote.hidden = !next;
   };
@@ -281,8 +281,18 @@ export function resultsView(
     });
   }
   const doubleLabel = extras.podiumBoost
-    ? podiumBoostGoalLabel(payout.total, results.shop.balance, results.shop.owned)
-    : doubleCoinsGoalLabel(payout.total, results.shop.balance, results.shop.owned);
+    ? podiumBoostGoalLabel(
+        payout.total,
+        results.shop.balance,
+        results.shop.owned,
+        results.shop.progress,
+      )
+    : doubleCoinsGoalLabel(
+        payout.total,
+        results.shop.balance,
+        results.shop.owned,
+        results.shop.progress,
+      );
   const applyDoubleCoins = (walletBalance: number) => {
     const doubled = shiftPayoutLines(results.walletEarned, results.payout, {
       ...bonusExtras,

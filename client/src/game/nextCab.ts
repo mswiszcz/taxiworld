@@ -1,4 +1,12 @@
-import { CAR_IDS, CARS, ownsCar, type CarId } from "@taxiworld/shared";
+import {
+  CAR_IDS,
+  CARS,
+  EMPTY_PROGRESS,
+  ownsCar,
+  unlockStatus,
+  type CarId,
+  type OwnerProgress,
+} from "@taxiworld/shared";
 import { shiftPayoutLines } from "./wallet.ts";
 
 export interface NextCab {
@@ -8,10 +16,14 @@ export interface NextCab {
   short: number;
 }
 
-export function nextCab(balance: number, owned: ReadonlySet<string>): NextCab | null {
-  const wanted = CAR_IDS.filter((car) => !ownsCar(owned, car)).sort(
-    (a, b) => CARS[a].price - CARS[b].price,
-  );
+export function nextCab(
+  balance: number,
+  owned: ReadonlySet<string>,
+  progress: OwnerProgress = EMPTY_PROGRESS,
+): NextCab | null {
+  const wanted = CAR_IDS.filter(
+    (car) => !ownsCar(owned, car) && unlockStatus(car, progress, owned).unlocked,
+  ).sort((a, b) => CARS[a].price - CARS[b].price);
   const car = wanted[0];
   if (car === undefined) return null;
   const { name, price } = CARS[car];
@@ -28,8 +40,9 @@ export function doubleCoinsGoalLabel(
   amount: number,
   balance: number,
   owned: ReadonlySet<string>,
+  progress: OwnerProgress = EMPTY_PROGRESS,
 ): string {
-  const next = nextCab(balance, owned);
+  const next = nextCab(balance, owned, progress);
   if (next && next.short > 0 && next.short <= amount) {
     return `Double coins (+${amount}) · Unlocks ${next.name}!`;
   }
@@ -40,8 +53,9 @@ export function podiumBoostGoalLabel(
   amount: number,
   balance: number,
   owned: ReadonlySet<string>,
+  progress: OwnerProgress = EMPTY_PROGRESS,
 ): string {
-  const next = nextCab(balance, owned);
+  const next = nextCab(balance, owned, progress);
   if (next && next.short > 0 && next.short <= amount) {
     return `Double coins (+${amount}) + Charged Start · Unlocks ${next.name}!`;
   }

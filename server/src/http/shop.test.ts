@@ -1,4 +1,5 @@
 import {
+  CARS,
   EMPTY_PROGRESS,
   defaultPersona,
   encodePersona,
@@ -207,9 +208,17 @@ describe("POST /api/shop/buy", () => {
     });
   });
 
+  it("lets a fresh 0-Rep account buy the float for 240 Cab Coins", async () => {
+    expect(CARS.float.price).toBe(240);
+    await fund(userId, CARS.float.price);
+    const response = await buy("float");
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ balance: 0, owned: ["float"] });
+  });
+
   it("refuses locked Tier 2+ and milestone items with 403", async () => {
     await fund(userId, 5000);
-    const lockedTier = await buy("float");
+    const lockedTier = await buy("rearBumperDiffuser");
     expect(lockedTier.statusCode).toBe(403);
     expect(lockedTier.json().error).toContain("Tier 2");
 

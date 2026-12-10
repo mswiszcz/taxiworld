@@ -82,13 +82,27 @@ describe("unlockStatus", () => {
     expect(unlockStatus("torqueCam", EMPTY_PROGRESS).unlocked).toBe(true);
   });
 
-  it("fences Tier 2+ cars and parts until Rep meets the tier", () => {
-    const locked = unlockStatus("float", EMPTY_PROGRESS);
+  it("unlocks all paid cabs at empty progress", () => {
+    for (const car of [
+      "float",
+      "tuktuk",
+      "cabrio",
+      "icecream",
+      "ecar",
+      "pickup",
+      "limo",
+    ] as const) {
+      expect(unlockStatus(car, EMPTY_PROGRESS).unlocked).toBe(true);
+    }
+  });
+
+  it("fences Tier 2+ parts until Rep meets the tier", () => {
+    const locked = unlockStatus("rearBumperDiffuser", EMPTY_PROGRESS);
     expect(locked.unlocked).toBe(false);
     expect(locked.badge).toBe("T2");
     expect(formatUnlockError(locked)).toContain("Tier 2");
 
-    const unlocked = unlockStatus("float", { ...EMPTY_PROGRESS, rep: 250 });
+    const unlocked = unlockStatus("rearBumperDiffuser", { ...EMPTY_PROGRESS, rep: 250 });
     expect(unlocked.unlocked).toBe(true);
   });
 
