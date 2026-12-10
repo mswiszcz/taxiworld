@@ -1429,7 +1429,7 @@ export class SoloRun {
         routed: gpsActive,
         cabs: this.minimapCabs,
         landmarks: ready.landmarks,
-        fog: this.londonFogIntensity,
+        routeOpacity: gpsOpacity,
         chaosOrb:
           chaosOrb &&
           chaosLandmark &&

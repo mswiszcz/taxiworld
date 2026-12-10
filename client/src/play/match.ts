@@ -2293,7 +2293,7 @@ export class Match {
         routed: gps,
         cabs: [...remotes.values()],
         landmarks: this.landmarks,
-        fog: this.londonFogIntensity,
+        routeOpacity: Math.max(0, 1 - this.londonFogIntensity * 1.25),
         surge:
           surge && surgeLandmark
             ? { position: surgeLandmark.position, radius: SURGE.radius }
