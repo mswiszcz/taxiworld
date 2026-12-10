@@ -78,6 +78,7 @@ describe("propHitKind", () => {
   it("names cones and barriers", () => {
     expect(comicWord(propHitKind("cone"), 3).text).toBe("CONE!");
     expect(comicWord(propHitKind("barrier"), 3).text).toBe("BARRIER!");
+    expect(comicWord(propHitKind("bump_sign"), 3).text).toBe("SIGN!");
   });
 });
 

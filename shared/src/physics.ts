@@ -238,6 +238,7 @@ export const SMASHABLE_RADIUS: Record<SmashableKind, number> = {
   bollard: 0.3,
   cone: 0.35,
   barrier: 1,
+  bump_sign: 0.25,
 };
 
 export const IDLE_INPUT: DriveInput = {
@@ -1093,8 +1094,12 @@ export class CollisionWorld {
       );
       return;
     }
-    for (const [kx, ky, kr] of this.junctionKeepouts.at(x, y)) {
-      if (Math.hypot(x - kx, y - ky) < kr) return;
+    // Cones and bump signs stand at junction mouths by construction, so the
+    // junction keepout that hides scattered props must not hide them.
+    if (prop.kind !== "cone" && prop.kind !== "bump_sign") {
+      for (const [kx, ky, kr] of this.junctionKeepouts.at(x, y)) {
+        if (Math.hypot(x - kx, y - ky) < kr) return;
+      }
     }
     this.activeSmashables.add(index);
     this.addSmashable({

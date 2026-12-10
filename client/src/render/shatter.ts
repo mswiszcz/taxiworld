@@ -383,6 +383,16 @@ export const SMASHABLE_BREAKS: Record<SmashableKind, SmashableRecipe> = {
       { color: IRON, share: 0.15, from: 0, to: 0.5, size: 0.3, dims: BAR, shape: "bar" },
     ],
   },
+  bump_sign: {
+    count: 12,
+    height: 3,
+    sound: "metal",
+    parts: [
+      { color: IRON, share: 0.4, from: 0, to: 1, size: 0.3, dims: BAR, shape: "bar" },
+      { color: WHITE, share: 0.35, from: 0.6, to: 1, size: 0.35, dims: SHARD, shape: "shard" },
+      { color: RED, share: 0.25, from: 0.75, to: 1, size: 0.3, dims: SHARD, shape: "shard" },
+    ],
+  },
 };
 
 export const MIN_CHUNKS = 4;

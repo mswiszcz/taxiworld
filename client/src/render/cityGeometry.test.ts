@@ -1174,7 +1174,7 @@ describe("buildCityGeometry", () => {
       expect(Math.max(...ys)).toBeCloseTo(2.1);
     });
 
-    it("emits speed bump stripes, rubber caps, and both warning signs unless blocked by a building", () => {
+    it("emits speed bump stripes and rubber caps without warning signs", () => {
       const bump: RampProp = {
         kind: "ramp",
         style: "bump",
@@ -1188,20 +1188,7 @@ describe("buildCityGeometry", () => {
         { ...emptyCity, props: [bump] },
         { ...slope, surfaceHeight: () => 0, terrainHeight: () => 0 },
       );
-      expect(open.ramps!.groups.map((g) => g.materialIndex)).toEqual([1, 6, 7]);
-      const signFaceTris = open.ramps!.groups.find((g) => g.materialIndex === 7)!.count / 3;
-      expect(signFaceTris).toBe(6);
-
-      const blocked = buildCityGeometry(
-        {
-          ...emptyCity,
-          buildings: [{ height: 10, base: 0, footprint: square(-8, 1, 6) }],
-          props: [bump],
-        },
-        { ...slope, surfaceHeight: () => 0, terrainHeight: () => 0 },
-      );
-      const oneSignTris = blocked.ramps!.groups.find((g) => g.materialIndex === 7)!.count / 3;
-      expect(oneSignTris).toBe(3);
+      expect(open.ramps!.groups.map((g) => g.materialIndex)).toEqual([1, 6]);
     });
   });
 

@@ -928,7 +928,18 @@ export class CityView {
     const painted = closureMaterial();
     const atlased = atlasMaterial(propAtlas);
     const packed = atlasMaterial(packAtlas);
-    this.owned.push(painted, atlased, packed);
+    const signTexture = speedBumpSignTexture();
+    const plain = new MeshStandardMaterial({
+      color: "#2E333E",
+      roughness: 0.68,
+      side: DoubleSide,
+    });
+    const sign = new MeshStandardMaterial({
+      map: signTexture,
+      roughness: 0.45,
+      side: DoubleSide,
+    });
+    this.owned.push(painted, atlased, packed, plain, sign, signTexture);
     this.smashables = new Smashables(
       city.props,
       {
@@ -936,7 +947,7 @@ export class CityView {
         groundHeight: (x, y) => this.drawn.height(x, y),
       },
       models,
-      { atlas: atlased, pack: packed },
+      { atlas: atlased, pack: packed, plain, sign },
       minorShadows,
     );
     this.propPositions = this.smashables.positions;
