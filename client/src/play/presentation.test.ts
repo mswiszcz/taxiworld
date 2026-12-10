@@ -43,7 +43,6 @@ const RESULT: DropoffResult = {
   rating: "speedy",
   earned: 31,
   timeBonus: 0,
-  overtimeCut: 0,
   passenger: "regular",
   tips: 0,
   bonus: 0,

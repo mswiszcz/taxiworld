@@ -21,7 +21,7 @@ The exact rules the [[Server]] simulation enforces, implementing [[Game Design D
 ## Shifts
 
 - Joining spawns the cab at a random spawn point (on the main road network, with at least 40 m of open road both ways; see [[City Pipeline]]), facing along the nearest non-pedestrian road, **already on shift** on the wave's synchronized `PUBLIC_ROUND.seconds` = **180 s** (`3:00`) clock (`FIRST_SHIFT_SECONDS`). Late joiners arriving at or after `PUBLIC_ROUND.hotDropThresholdSeconds` = **3 s** receive a **Hot Drop** full nitro tank (`nitro = 1`, `welcome.hotDrop = true`).
-- When the shared wave clock reaches 0 the shift ends: `shiftOver { money, fares, poaches, rank, ranked, grade, payout, walletEarned, bonus?, firstShiftBonus?, coinBoostBonus?, testDrive? }`, and the cab stays in the world off shift (synchronized podium / results card). A cab with a fare aboard gets up to `PUBLIC_ROUND.overtimeSeconds` = **5 s** of synchronized overtime grace (`lastFareSeconds < 5 s`, `onLastFare` in `server/src/game/simulation.ts`) until that fare ends by drop-off, fare timer, poach or the 5 s cap, and `shiftOver` follows on the next tick. A parked cab never gets this: it is banked as a full shift once its clock is at zero, including one that disconnected during its last fare. The last drop-off pays with `SPEED_BONUS[rating]` and `timeBonus = 0` with no next leg ([[#Dropoff]]). Shared-clock party rounds keep their overtime ([[#Shared clock]]). `rank` is the cab's position by money at the banking tick, counting the money earned on that tick (`positionByMoneyNow` in `server/src/game/rank.ts`), not the last [[#Live board]] snapshot; `ranked` counts cabs on shift (at least `rank`). `payout` is the [[#Shift payout]]; `walletEarned` is the Cab Coins collected this shift ([[#Wallet]]).
+- When the shared wave clock reaches 0 the shift ends for everyone on the exact same tick (no carried-fare overtime; the final 5 displayed seconds stretch progressively across `1.15 / 1.25 / 1.40 / 1.55 / 1.65` = **7.0 s** real via `FINAL_COUNTDOWN_REAL_DURATIONS` in `shared/src/countdown.ts`, with active fare timers scaled proportionally by `countdownClockRate` and `CUSTOMERS.lastMinuteBufferSeconds = 0`): `shiftOver { money, fares, poaches, rank, ranked, grade, payout, walletEarned, bonus?, firstShiftBonus?, coinBoostBonus?, testDrive?, podium? }`, and the cab stays in the world off shift (synchronized podium / results card). `rank` is the cab's position by money at the banking tick, counting the money earned on that tick (`positionByMoneyNow` in `server/src/game/rank.ts`), not the last [[#Live board]] snapshot; `ranked` counts cabs on shift (at least `rank`). `payout` is the [[#Shift payout]]; `walletEarned` is the Cab Coins collected this shift ([[#Wallet]]).
 - `startShift` (ignored while on shift or after a 1-shift `testDrive`) re-queues the player through the lobby into a fresh public wave (excluding the finished world) on a fresh `NEXT_SHIFT_SECONDS` = **180 s** round (`requeuePublicWave` in `server/src/http/gameSocket.ts`), so rewarded-ad viewers never delay players clicking Next Round immediately. Money, fares, poaches, streak, held item, effects, shift wallet and stats reset, and a new [[#Missions|mission]] is picked.
 - Bots start their next shift on the following tick.
 - A new shift reserves no customer: the empty cab is surrounded by interested people (see [[#Interested people around empty cabs]]). Shift spawn points with a waiting customer within `CAB_CLEARANCE` = **30 m** are skipped (all spawns if none are clear).
@@ -44,7 +44,7 @@ A banked human shift is recorded through the `ShiftSink` (`game/progress.ts`). W
 `LICENCE_GRADES` and `nextLicenceGrade()`; computed by `licenceGrade()` in `server/src/game/rank.ts`. One table serves both shifts and drives the Results Card next-grade progress bar.
 
 > [!note] Shift length
-> Public shifts use synchronized 3:00 on-demand waves (`PUBLIC_ROUND.seconds` = `FIRST_SHIFT_SECONDS` = `NEXT_SHIFT_SECONDS` = **180 s**, **15 s** join window, **5 s** overtime grace; party rounds default to **90 s**, hard cap **240 s**), ensuring everyone starts and finishes within the same wave and clearing Poki's 3-minute session target in a single round.
+> Public shifts use synchronized 3:00 on-demand waves (`PUBLIC_ROUND.seconds` = `FIRST_SHIFT_SECONDS` = `NEXT_SHIFT_SECONDS` = **180 s**, **15 s** join window, progressive **7.0 s** final `5 → 0` countdown; party rounds default to **90 s**, hard cap **240 s**), ensuring everyone starts and finishes within the same wave and clearing Poki's 3-minute session target in a single round.
 
 ## Reconnect grace
 
@@ -52,7 +52,7 @@ A banked human shift is recorded through the `ShiftSink` (`game/progress.ts`). W
 - A `hello` with the same identity (same account, or the same guest token) within that time resumes the same cab and shift in the same world (`welcome.resumed = true`, `lastInputSeq` back to 0).
 - After 10 s the cab disappears (`left` event). If it was on shift, the shift is **banked** (see [[#Persistence]]).
 - A second connection for the same identity closes the first (`4409`), which parks the cab, and then resumes it.
-- A parked cab is never on a last fare ([[#Shifts]]). If its clock is at zero, it is banked as a full shift on the next tick, including one that disconnected during its last fare.
+- If its clock reaches zero while parked, it is banked as a full shift on the next tick.
 
 ## Customers
 
@@ -143,18 +143,16 @@ Every customer has a kind, `PassengerKind` in `shared/src/passengers.ts`. The ro
 For each drop-off:
 
 ```
-fareMoney = roundCents(baseFare(distance) × fareFactor + tips + bonus)
-earned    = fareMoney − overtimeCut
+earned = roundCents(baseFare(distance) × fareFactor + tips + bonus)
 ```
 
 - `bonus` is the calm bonus left (Nervous), the sightseeing money earned (Tourist), or the group bonus (Group). Other kinds have no bonus.
 - Group bonus: `GROUP.bonusPerStop` = **£4** × stops, paid on the last drop-off only. Earlier drop-offs carry 0.
 - Time bonus: under shared/synchronized clocks (all public waves and shared-clock parties) personal shift time bonus is **0**; instead `SPEED_BONUS[rating]` pays cash (**+30 % / +10 % / +0 %**) and a Speedy drop-off refills Nitro. Unshared party rounds still add `TIME_BONUS[rating]` (× `GROUP.timeBonusFactor` = **0.5** for a group).
-- `overtimeCut` is the shared-clock cut ([[#Shared clock]]).
 
 ### Group continuation
 
-- After a leg is paid, a group fare with legs left continues. Except in shared-clock overtime, where a group drop-off ends the fare with no group bonus.
+- After a leg is paid, a group fare with legs left continues.
 - The next leg is the next landmark, with a new timer = time left = the route time from the previous drop-off to the next one (`legTime`). No kind factor is applied.
 - Reset on every leg: tips, bonus, and the rating and time bonus used for that leg.
 - Kept across legs: the combo, the shift clock, the time on board and the streak. A middle drop-off does not reset the combo.
@@ -220,7 +218,7 @@ Stopped (same rules as pickup, including the handbrake drift-stop below `DRIFT_S
 
 ```
 bonusPool = min(BONUS_POOL.maxMultiplier, 1 + (comboMult − 1) + streakBonus + speedBonus + rushBonus)
-earned    = roundCents(baseFare(distance) × fareFactor × surgeMultiplier × bonusPool + tips + bonus) − overtimeCut
+earned    = roundCents(baseFare(distance) × fareFactor × surgeMultiplier × bonusPool + tips + bonus)
 ```
 
 This is the regular fare. `surgeMultiplier` is `SURGE.fareMultiplier` (**2×**) for a normal Surge pickup or `SURGE.megaMultiplier` (**3×**) for an Act-2 Mega-Surge pickup; `comboMultiplier` comes from `FARE_COMBO` (`1 + 0.15 × (combo − 1)`, capped at **2.5×**); `streakBonus` comes from `CAB_TIERS` (`0 / +15% / +35% / +60%`); `speedBonus` comes from `SPEED_BONUS` (`+30% / +10% / 0%`); and `rushBonus` is `RUSH_HOUR.fareBonus` (**+50%**) during the final `RUSH_HOUR.seconds` = **30 s** of the round. The additive bonus pool is capped at `BONUS_POOL.maxMultiplier` = **3.5×** before `tips` and `bonus`. Every kind multiplies the base by `fareFactor` and may add a bonus; see [[#Passenger types]] for the formula that applies to each drop-off.
@@ -768,15 +766,13 @@ Private party rules, from the design in [[Game Design Document#Private parties]]
 | Party record lifetime without anyone online | 600 s | `expirySeconds`             |
 | Record TTL refresh while anyone is online   | 60 s  | `PARTY_TTL_REFRESH_SECONDS` |
 
-With personal clocks, the shift clock uses the normal rules, so drop-off time bonuses still add to a human's clock. With a shared clock, `roundSeconds` is the chosen length and the hard cap is that length + `overtimeSeconds`.
+With personal clocks, the shift clock uses the normal rules, so drop-off time bonuses still add to a human's clock. With a shared clock, `roundSeconds` is the chosen length and the hard cap is `realSecondsRemaining(roundSeconds)` (including the +2.0 s final-5 stretch).
 
 ### Shared clock
 
 When the host picks a shared clock length (`partyRoundMode` in `server/src/game/party.ts`):
 
-- Every listed human's clock reads the shared length minus the time since GO. Everyone without a passenger clocks out on the same tick.
-- Carrying a passenger adds `overtimeSeconds` = **5 s** to that player's clock. The clock jumps up on every pickup and drops back when the passenger is delivered, runs out of fare time or is poached.
-- So a player carrying a passenger when the shared clock ends keeps driving for up to 5 s of **overtime**. A drop-off in overtime loses `overtimeFareCut` = **25 %** of the fare (tips included), sent as `overtimeCut` on the `dropoff` event. Once the passenger is gone, the player clocks out.
+- Every listed human's clock reads the shared length minus the time since GO (with the final 5 displayed seconds stretched progressively across 7.0 real seconds). Everyone clocks out on the exact same tick with no overtime.
 - Drop-offs add no time, and splashes cost none.
 - Bots keep personal clocks and restart their shifts as usual.
 

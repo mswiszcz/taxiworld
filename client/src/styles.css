@@ -3516,6 +3516,138 @@ dialog:not([open]) {
   visibility: hidden;
 }
 
+.hud.is-podium.is-podium-flight > :is(.hud-speedlines, .hud-end-countdown, .hud-flight-pill) {
+  opacity: 1;
+  visibility: visible;
+}
+
+.hud-end-pulse {
+  --urgency: 0.4;
+  box-shadow: inset 0 0 88px rgba(255, 62, 48, calc(0.14 + var(--urgency) * 0.24));
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  z-index: 2;
+}
+
+.hud-end-pulse.is-beat {
+  animation: end-pulse-beat 0.72s ease-out both;
+}
+
+@keyframes end-pulse-beat {
+  0% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0.15;
+  }
+}
+
+.hud-end-countdown {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  left: 50%;
+  pointer-events: none;
+  position: absolute;
+  top: calc(var(--top) + 4px);
+  transform: translateX(-50%);
+  z-index: 6;
+}
+
+.hud-end-countdown.is-pop {
+  animation: end-count-pop 0.36s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+
+@keyframes end-count-pop {
+  0% {
+    opacity: 0.55;
+    transform: translateX(-50%) scale(1.42) rotate(-4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1) rotate(-3deg);
+  }
+}
+
+.hud-end-countdown-kicker {
+  --stroke: 0.22em;
+  color: #fff3b0;
+  font: 700 11px / 1 var(--display);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.hud-end-countdown-digit {
+  --stroke: 0.11em;
+  color: var(--taxi);
+  font: italic 400 clamp(44px, 7.2vw, 76px) / 0.92 var(--display);
+  transform: rotate(-3deg);
+}
+
+.hud-end-countdown[data-step="3"] .hud-end-countdown-digit,
+.hud-end-countdown[data-step="2"] .hud-end-countdown-digit {
+  color: #ff8a1f;
+}
+
+.hud-end-countdown[data-step="1"] .hud-end-countdown-digit {
+  color: #ff4747;
+}
+
+.hud-end-countdown[data-step="0"] .hud-end-countdown-digit {
+  color: #ffffff;
+}
+
+.hud-end-countdown[data-step="0"] .hud-end-countdown-kicker {
+  color: var(--taxi);
+  font-size: 14px;
+}
+
+.hud:has(.hud-end-countdown:not([hidden])) .hud-banners {
+  top: calc(var(--top) + 88px);
+}
+
+.hud-flight-pill {
+  --stroke: 0.2em;
+  background: rgba(11, 16, 34, 0.88);
+  border: 2px solid var(--taxi);
+  border-radius: 999px;
+  bottom: calc(var(--bottom) + 14px);
+  box-shadow:
+    0 4px 0 rgba(5, 6, 14, 0.65),
+    0 8px 20px rgba(0, 0, 0, 0.45);
+  color: var(--taxi);
+  font: 700 13px / 1 var(--display);
+  left: 50%;
+  letter-spacing: 0.08em;
+  padding: 7px 16px;
+  pointer-events: none;
+  position: absolute;
+  transform: translateX(-50%) skewX(var(--slant));
+  white-space: nowrap;
+  z-index: 6;
+}
+
+@media (max-height: 500px), (pointer: coarse) {
+  .hud-end-countdown-digit {
+    font-size: clamp(34px, 8vh, 52px);
+  }
+  .hud:has(.hud-end-countdown:not([hidden])) .hud-banners {
+    top: calc(var(--top) + 66px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud-end-pulse {
+    display: none;
+  }
+  .hud-end-countdown.is-pop {
+    animation: none;
+  }
+}
+
 .hud-modal.is-podium {
   align-items: flex-end;
   background: linear-gradient(

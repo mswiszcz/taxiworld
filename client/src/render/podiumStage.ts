@@ -19,6 +19,11 @@ import { cabBuildSchema, type PodiumEntry } from "@taxiworld/shared";
 import { cabLook, type HornVariant } from "../game/cabLook.ts";
 import { parsedPersona } from "../game/parsedPersona.ts";
 import {
+  ZERO_PODIUM_FLIGHT_FX,
+  type PodiumFlightFx,
+  type PodiumStreetFlight,
+} from "../game/podiumFlight.ts";
+import {
   PODIUM_SLOTS,
   PODIUM_SPECTATOR_SLOTS,
   podiumCameraShot,
@@ -55,6 +60,7 @@ const STANCHION_X = 3.5;
 const TRUSS_X = 6.55;
 const TRUSS_Z = -0.35;
 const PODIUM_CAMERA_NEAR = 0.5;
+const WORLD_HIDE_DISTANCE = 55;
 const CONFETTI_COUNT = 180;
 const CANNON_CONFETTI_COUNT = 60;
 const CANNON_BURST_SECONDS = 1.8;
@@ -90,6 +96,7 @@ export interface PodiumAudioCallbacks {
 
 export interface PodiumCameraFlight {
   start: PodiumCameraFlightStart;
+  streetFlight?: PodiumStreetFlight;
   onArrive?: () => void;
 }
 
@@ -302,6 +309,8 @@ export class PodiumStage {
   private setMounted = false;
   private flightElapsed = 0;
   private arrived: boolean;
+  private currentFlightFx: PodiumFlightFx = ZERO_PODIUM_FLIGHT_FX;
+  private currentFlightDist = Infinity;
   private elapsed = 0;
   private activeDriftSlip = 0;
   private cameraKick = 0;
@@ -332,7 +341,9 @@ export class PodiumStage {
     this.root.updateMatrixWorld(true);
 
     this.arrived = !flight;
-    if (flight) {
+    if (flight?.streetFlight) {
+      this.flightDuration = flight.streetFlight.duration;
+    } else if (flight) {
       const [sx, sy, sz] = flight.start.position;
       const dist = Math.hypot(
         sx - this.worldOrigin.x,
@@ -478,6 +489,20 @@ export class PodiumStage {
 
   get crowdCount(): number {
     return this.crowdMembers.length;
+  }
+
+  get isFlying(): boolean {
+    return Boolean(this.flight) && !this.arrived;
+  }
+
+  get flightFx(): PodiumFlightFx {
+    return this.reducedMotion || this.arrived ? ZERO_PODIUM_FLIGHT_FX : this.currentFlightFx;
+  }
+
+  get shouldHideWorld(): boolean {
+    return (
+      this.arrived || !this.flight?.streetFlight || this.currentFlightDist <= WORLD_HIDE_DISTANCE
+    );
   }
 
   private localGroundY(
@@ -1067,7 +1092,39 @@ export class PodiumStage {
     }
 
     const aspect = width / Math.max(1, height);
-    if (flying && this.flight) {
+    if (flying && this.flight?.streetFlight) {
+      const destFrame = podiumCameraShot(width, height, this.elapsed, this.reducedMotion);
+      this.worldCam.set(destFrame.position[0], destFrame.position[1], destFrame.position[2]);
+      this.worldTarget.set(destFrame.target[0], destFrame.target[1], destFrame.target[2]);
+      this.root.localToWorld(this.worldCam);
+      this.root.localToWorld(this.worldTarget);
+
+      const sample = this.flight.streetFlight.sample(this.flightElapsed, {
+        fov: destFrame.fov,
+        position: [this.worldCam.x, this.worldCam.y, this.worldCam.z],
+        target: [this.worldTarget.x, this.worldTarget.y, this.worldTarget.z],
+      });
+      if (this.cameraNeedsUpdate(camera, sample.fov, aspect)) {
+        camera.fov = sample.fov;
+        camera.aspect = aspect;
+        camera.near = PODIUM_CAMERA_NEAR;
+        camera.updateProjectionMatrix();
+      }
+      camera.position.set(sample.position[0], sample.position[1], sample.position[2]);
+      camera.up.set(0, 1, 0);
+      this.worldTarget.set(sample.target[0], sample.target[1], sample.target[2]);
+      camera.lookAt(this.worldTarget);
+      if (sample.bank !== 0) camera.rotateZ(sample.bank);
+
+      this.currentFlightFx = sample.fx;
+      this.currentFlightDist = sample.distanceToDest;
+      if (sample.arrived) {
+        this.arrived = true;
+        this.currentFlightFx = ZERO_PODIUM_FLIGHT_FX;
+        this.currentFlightDist = 0;
+        this.flight.onArrive?.();
+      }
+    } else if (flying && this.flight) {
       const destFrame = podiumCameraShot(width, height, this.elapsed, this.reducedMotion);
       this.worldCam.set(destFrame.position[0], destFrame.position[1], destFrame.position[2]);
       this.worldTarget.set(destFrame.target[0], destFrame.target[1], destFrame.target[2]);
@@ -1089,11 +1146,14 @@ export class PodiumStage {
         camera.updateProjectionMatrix();
       }
       camera.position.set(flyShot.position[0], flyShot.position[1], flyShot.position[2]);
+      camera.up.set(0, 1, 0);
       this.worldTarget.set(flyShot.target[0], flyShot.target[1], flyShot.target[2]);
       camera.lookAt(this.worldTarget);
 
       if (progress >= 1) {
         this.arrived = true;
+        this.currentFlightFx = ZERO_PODIUM_FLIGHT_FX;
+        this.currentFlightDist = 0;
         this.flight.onArrive?.();
       }
     } else {
@@ -1112,6 +1172,7 @@ export class PodiumStage {
       this.root.localToWorld(this.worldCam);
       this.root.localToWorld(this.worldTarget);
       camera.position.copy(this.worldCam);
+      camera.up.set(0, 1, 0);
       camera.lookAt(this.worldTarget);
     }
 

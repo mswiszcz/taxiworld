@@ -355,6 +355,23 @@ export class Stage {
     return this.speedFeel.grade;
   }
 
+  applyFlightSpeedFeel(blur: number, grade: number, reducedMotion: boolean): void {
+    if (reducedMotion) {
+      this.resetSpeedFeel();
+      return;
+    }
+    this.speedFeel.blur = blur;
+    this.speedFeel.grade = grade;
+    this.setSpeedBlur(blur);
+    this.setBoostGrade(grade);
+  }
+
+  resetSpeedFeel(): void {
+    this.speedFeel.reset();
+    this.setSpeedBlur(0);
+    this.setBoostGrade(0);
+  }
+
   setSpeedBlur(strength: number): void {
     this.post?.setSpeedBlur(strength);
   }

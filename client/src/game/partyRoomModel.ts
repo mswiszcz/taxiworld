@@ -148,8 +148,7 @@ export function timerName(sharedClock: SharedClockSeconds | null): string {
 
 export function timerHint(sharedClock: SharedClockSeconds | null): string {
   if (sharedClock === null) return "Each driver earns extra time with every drop-off.";
-  const cut = Math.round(PARTY.overtimeFareCut * 100);
-  return `Everyone stops together. Carrying a passenger? You get ${PARTY.overtimeSeconds} s of overtime to drop them off, at ${cut}% less fare.`;
+  return "Everyone stops together when the clock hits zero.";
 }
 
 export function withLocked(settings: PartySettings, locked: boolean): PartySettings {

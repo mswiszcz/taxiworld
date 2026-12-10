@@ -20,7 +20,17 @@ import {
   encodePersona,
   type PodiumEntry,
 } from "@taxiworld/shared";
-import { PODIUM_AUDIENCE_TOTAL, PODIUM_SLOTS, resolvePodiumAnchor } from "../game/podiumLayout.ts";
+import {
+  createPodiumStreetFlight,
+  podiumWorldCameraPose,
+  ZERO_PODIUM_FLIGHT_FX,
+} from "../game/podiumFlight.ts";
+import {
+  PODIUM_AUDIENCE_TOTAL,
+  PODIUM_SLOTS,
+  podiumCameraFrame,
+  resolvePodiumAnchor,
+} from "../game/podiumLayout.ts";
 import { PodiumStage } from "./podiumStage.ts";
 
 vi.mock(import("./models/library.ts"), async (original) => ({
@@ -487,5 +497,61 @@ describe("PodiumStage", () => {
     podium.dispose();
     expect(podium.spectators).toEqual([]);
     expect(podium.crowdCount).toBe(0);
+  });
+
+  it("drives streetFlight nitro FX, world visibility handoff, and resets camera up/FX on arrival", () => {
+    const anchor = resolvePodiumAnchor(
+      {
+        origin: { lat: 51.50599, lon: -0.12599 },
+        landmarks: [{ id: "big-ben", name: "Big Ben", position: [100.2, -560.5] }],
+        spawnPoints: [[0, 0]],
+      },
+      () => 2.3,
+    );
+    const dest = podiumWorldCameraPose(anchor, podiumCameraFrame(1280, 720));
+    const start = {
+      position: [300, 5, 100] as [number, number, number],
+      target: [300, 3, 120] as [number, number, number],
+      fov: 60,
+    };
+    const streetFlight = createPodiumStreetFlight({
+      start,
+      car: { x: 300, y: -100, z: 2.3, heading: -Math.PI / 2, speed: 30 },
+      dest,
+      anchor,
+      roadPath: [
+        [300, -100],
+        [150, -300],
+        [anchor.x, anchor.y],
+      ],
+      groundAt: () => 2.3,
+      reducedMotion: false,
+    });
+    let arrived = 0;
+    const podium = new PodiumStage(
+      [entry(1, "Ace", "roadster", 240)],
+      anchor,
+      undefined,
+      false,
+      undefined,
+      undefined,
+      { start, streetFlight, onArrive: () => arrived++ },
+    );
+
+    const camera = new PerspectiveCamera(60, 16 / 9, 1, 600);
+    expect(podium.isFlying).toBe(true);
+    podium.update(streetFlight.duration * 0.5, camera, 1280, 720);
+    expect(podium.isFlying).toBe(true);
+    expect(podium.shouldHideWorld).toBe(false);
+    expect(podium.flightFx.blur).toBeGreaterThan(0.8);
+    expect(podium.flightFx.boost).toBe(true);
+
+    podium.update(streetFlight.duration * 0.6, camera, 1280, 720);
+    expect(arrived).toBe(1);
+    expect(podium.isFlying).toBe(false);
+    expect(podium.shouldHideWorld).toBe(true);
+    expect(podium.flightFx).toEqual(ZERO_PODIUM_FLIGHT_FX);
+
+    podium.dispose();
   });
 });

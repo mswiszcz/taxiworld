@@ -656,7 +656,6 @@ export type GameEvent =
       rating: FareRating;
       earned: number;
       timeBonus: number;
-      overtimeCut: number;
       passenger: PassengerKind;
       tips: number;
       bonus: number;

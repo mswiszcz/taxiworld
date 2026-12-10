@@ -19,7 +19,6 @@ import type { TrafficPose } from "../render/trafficPoses.ts";
 import {
   ROOKIE_SHIFT_SECONDS,
   SOLO_BOT_COUNT,
-  SOLO_OVERTIME_SECONDS,
   SOLO_SHIFT_SECONDS,
   SoloSession,
 } from "./soloSession.ts";
@@ -218,7 +217,7 @@ describe("SoloSession", () => {
     expect(session.customerViews().length).toBe(customerCount);
   });
 
-  it("grants 5s overtime when clock expires with a fare aboard and ends with 0 Cab Coins", () => {
+  it("ends immediately at zero even with a fare aboard, and stretches the final 5 displayed seconds to 7.0 real seconds", () => {
     const session = createSession("rookie");
     const customer = session.customerViews()[0]!;
     session.car.x = customer.x;
@@ -228,16 +227,17 @@ describe("SoloSession", () => {
     session.step(IDLE_INPUT, false, 0.05);
     expect(session.fare).not.toBeNull();
 
-    // Run shift clock to zero while holding fare
-    session.timeLeft = 0.05;
-    const midEvents = session.step(IDLE_INPUT, false, 0.1);
-    expect(midEvents.some((e) => e.kind === "shiftOver")).toBe(false);
+    // Final 5 displayed seconds take 7.0 real seconds (still on shift after 6.0 real seconds)
+    session.timeLeft = 5;
+    for (let i = 0; i < 60; i++) session.step(IDLE_INPUT, false, 0.1);
     expect(session.finished).toBe(false);
-    expect(session.overtimeLeft).toBeLessThan(SOLO_OVERTIME_SECONDS);
+    expect(session.timeLeft).toBeGreaterThan(0);
 
-    // Exhaust overtime
-    session.overtimeLeft = 0.05;
-    const endEvents = session.step(IDLE_INPUT, false, 0.1);
+    // Remaining ~1.0 real second finishes the shift immediately despite the active fare
+    let endEvents: ReturnType<SoloSession["step"]> = [];
+    for (let i = 0; i < 12 && !session.finished; i++) {
+      endEvents = session.step(IDLE_INPUT, false, 0.1);
+    }
     expect(session.finished).toBe(true);
     expect(endEvents).toContainEqual({
       kind: "shiftOver",

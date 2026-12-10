@@ -79,7 +79,6 @@ export interface Cab {
   parkedSeconds: number;
   onShift: boolean;
   timeLeft: number;
-  lastFareSeconds: number;
   shiftSeconds: number;
   money: number;
   wallet: number;

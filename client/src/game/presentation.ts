@@ -53,24 +53,21 @@ export function dropoffBreakdown({
   rating,
   earned,
   timeBonus,
-  overtimeCut,
   passenger,
   tips,
   bonus,
   comboMult,
   surge,
 }: DropoffResult): DropoffBreakdown {
-  const gross = earned + overtimeCut;
-  const tipped = Math.min(Math.max(0, tips), gross);
+  const tipped = Math.min(Math.max(0, tips), earned);
   const kindLabel = bonusLabel(passenger);
-  const kindBonus = kindLabel === undefined ? 0 : Math.min(Math.max(0, bonus), gross - tipped);
+  const kindBonus = kindLabel === undefined ? 0 : Math.min(Math.max(0, bonus), earned - tipped);
   const rows: BreakdownRow[] = [
-    { label: "Fare", amount: gross - tipped - kindBonus, unit: "money" },
+    { label: "Fare", amount: earned - tipped - kindBonus, unit: "money" },
   ];
   if (tipped > 0) rows.push({ label: "Style tips", amount: tipped, unit: "money" });
   if (kindBonus > 0 && kindLabel !== undefined)
     rows.push({ label: kindLabel, amount: kindBonus, unit: "money" });
-  if (overtimeCut > 0) rows.push({ label: "Overtime", amount: -overtimeCut, unit: "money" });
   if (timeBonus > 0) rows.push({ label: "Time bonus", amount: timeBonus, unit: "seconds" });
   return {
     rating,

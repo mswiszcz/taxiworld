@@ -15,8 +15,6 @@ export const PARTY = {
   fewBotsCabs: 6,
   codeLength: 4,
   codeAlphabet: "23456789ABCDEFGHJKMNPQRSTUVWXYZ",
-  overtimeSeconds: 5,
-  overtimeFareCut: 0.25,
 } as const;
 
 export const SHARED_CLOCK_CHOICES = [60, 90, 120, 180, 240, 300] as const;

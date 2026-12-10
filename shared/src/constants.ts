@@ -12,7 +12,6 @@ export const LIVE_BOARD_SIZE = 5;
 export const PUBLIC_ROUND = {
   seconds: 180,
   joinWindowSeconds: 15,
-  overtimeSeconds: 5,
   hotDropThresholdSeconds: 3,
 } as const;
 
@@ -69,7 +68,7 @@ export const CUSTOMERS = {
   pickupCutoffSeconds: 3,
   lastMinuteThresholdSeconds: 60,
   finalRideThresholdSeconds: 30,
-  lastMinuteBufferSeconds: 2,
+  lastMinuteBufferSeconds: 0,
   lastMinuteOverheadSeconds: 2,
   lastMinuteCruiseSpeed: 22,
   lastMinuteMinDistance: 40,

@@ -1,15 +1,15 @@
 import {
-  PARTY,
   RECONNECT_GRACE_SECONDS,
   TICK_RATE,
   TIME_BONUS,
   WALLET,
+  displaySecondsRemaining,
+  realSecondsRemaining,
   type ServerMessage,
 } from "@taxiworld/shared";
 import { describe, expect, it, vi } from "vitest";
 import {
   TEST_DAY,
-  buildTestCity,
   buildTestRuntime,
   profileFor,
   regularCustomers,
@@ -33,7 +33,7 @@ import { World } from "./world.ts";
 
 const MODE = { roundSeconds: 5, hardCapSeconds: 15, countdownSeconds: 1, sharedClock: false };
 const COUNTDOWN_TICKS = MODE.countdownSeconds * TICK_RATE;
-const ROUND_TICKS = MODE.roundSeconds * TICK_RATE;
+const ROUND_TICKS = Math.round(realSecondsRemaining(MODE.roundSeconds) * TICK_RATE);
 const HARD_CAP_TICKS = MODE.hardCapSeconds * TICK_RATE;
 
 function party(options: Partial<SimulationOptions> = {}) {
@@ -150,7 +150,9 @@ describe("Simulation party mode", () => {
         [true, expect.closeTo(1 / TICK_RATE)],
         [true, expect.closeTo(1 / TICK_RATE)],
       ]);
-      expect(cabs[0]!.timeLeft).toBeCloseTo(MODE.roundSeconds - 1 / TICK_RATE);
+      expect(cabs[0]!.timeLeft).toBeCloseTo(
+        displaySecondsRemaining(realSecondsRemaining(MODE.roundSeconds) - 1 / TICK_RATE),
+      );
     });
 
     it("starts bots too", () => {
@@ -184,7 +186,7 @@ describe("Simulation party mode", () => {
   describe("with a shared clock", () => {
     const SHARED = {
       ...MODE,
-      hardCapSeconds: MODE.roundSeconds + PARTY.overtimeSeconds,
+      hardCapSeconds: realSecondsRemaining(MODE.roundSeconds),
       sharedClock: true,
     };
 
@@ -193,16 +195,11 @@ describe("Simulation party mode", () => {
     }
 
     function toClockEnd(sim: Simulation, cab: Cab) {
-      return ticks(sim, Math.round((MODE.roundSeconds - cab.shiftSeconds) * TICK_RATE));
+      return ticks(
+        sim,
+        Math.round((realSecondsRemaining(MODE.roundSeconds) - cab.shiftSeconds) * TICK_RATE),
+      );
     }
-
-    it("adds overtime on pickup", () => {
-      const { sim, cabs } = shared(["a", "b"]);
-      const [a, b] = cabs;
-      carrying(sim, a!);
-      sim.step();
-      expect(a!.timeLeft - b!.timeLeft).toBeCloseTo(PARTY.overtimeSeconds);
-    });
 
     it("gives no time bonus on drop-off", () => {
       const { sim, cabs } = shared(["a", "b"]);
@@ -210,87 +207,23 @@ describe("Simulation party mode", () => {
       regularCustomers(sim);
       carrying(sim, a!);
       const dropoff = ofKind(deliver(sim, a!), "dropoff")[0]!;
-      expect(dropoff).toMatchObject({ timeBonus: 0, overtimeCut: 0 });
+      expect(dropoff).toMatchObject({ timeBonus: 0 });
       expect(a!.timeLeft).toBeCloseTo(b!.timeLeft);
     });
 
-    it("takes overtime back when the fare fails", () => {
+    it("clocks everyone out together at zero even when carrying a fare", () => {
       const { sim, cabs } = shared(["a", "b"]);
       const [a, b] = cabs;
-      carrying(sim, a!).timeLeft = 0.001;
-      expect(ofKind(sim.step(), "fareFailed")).toHaveLength(1);
-      expect(a!.timeLeft).toBeCloseTo(b!.timeLeft);
-    });
-
-    it("takes overtime back when poached", () => {
-      const { sim, cabs } = shared(["a", "b"]);
-      const [a, b] = cabs;
-      carrying(sim, a!);
-      park(b!, [a!.car.x - 20, a!.car.y]);
-      sim.shockwave(b!);
-      sim.step();
-      expect(a!.fare).toBeNull();
-      expect(a!.timeLeft).toBeCloseTo(b!.timeLeft);
-    });
-
-    it("clocks everyone out together", () => {
-      const { sim, cabs } = shared(["a", "b"]);
-      const events = toClockEnd(sim, cabs[0]!);
-      expect(ofKind(events, "shiftOver")).toHaveLength(2);
+      carrying(sim, a!).timeLeft = 60;
+      const events = toClockEnd(sim, a!);
+      expect(
+        ofKind(events, "shiftOver")
+          .map((e) => e.net)
+          .sort(),
+      ).toEqual([a!.net, b!.net].sort());
+      expect(a!.onShift).toBe(false);
+      expect(b!.onShift).toBe(false);
       expect(sim.takeRoundEnd()).toMatchObject({ reason: "clock" });
-    });
-
-    describe("when carrying at the clock end", () => {
-      function overtime() {
-        const setup = shared(["a", "b"]);
-        const [a, b] = setup.cabs;
-        carrying(setup.sim, a!).timeLeft = 60;
-        const events = toClockEnd(setup.sim, a!);
-        return { ...setup, a: a!, b: b!, events };
-      }
-
-      it("keeps the carrier driving", () => {
-        const { a, b, events } = overtime();
-        expect(ofKind(events, "shiftOver").map((event) => event.net)).toEqual([b.net]);
-        expect(a.onShift).toBe(true);
-        expect(a.timeLeft).toBeCloseTo(PARTY.overtimeSeconds, 0);
-      });
-
-      it("cuts the overtime fare", () => {
-        const { sim, a } = overtime();
-        const dropoff = ofKind(deliver(sim, a), "dropoff")[0]!;
-        const gross = dropoff.earned + dropoff.overtimeCut;
-        expect(dropoff.overtimeCut).toBeCloseTo(gross * PARTY.overtimeFareCut, 2);
-        expect(a.money).toBe(dropoff.earned);
-      });
-
-      it("clocks out after the drop-off", () => {
-        const { sim, a } = overtime();
-        const events = deliver(sim, a);
-        expect(ofKind(events, "shiftOver").map((event) => event.net)).toEqual([a.net]);
-        expect(sim.takeRoundEnd()).toMatchObject({ reason: "clock" });
-      });
-
-      it("ends a group fare without the bonus", () => {
-        const { sim, a } = overtime();
-        const next = 1 - a.fare!.destinationIndex;
-        const leg = {
-          destination: buildTestCity().landmarks[next]!,
-          destinationIndex: next,
-          distance: 500,
-        };
-        Object.assign(a.fare!, { passenger: "group", later: [leg], stops: 2 });
-        const [dropoff] = ofKind(deliver(sim, a), "dropoff");
-        expect(dropoff).toMatchObject({ passenger: "group", bonus: 0, stopsLeft: 0, next: null });
-        expect(a.fare).toBeNull();
-      });
-
-      it("clocks out when overtime runs out", () => {
-        const { sim, a } = overtime();
-        const events = ticks(sim, PARTY.overtimeSeconds * TICK_RATE);
-        expect(ofKind(events, "shiftOver").map((event) => event.net)).toEqual([a.net]);
-        expect(sim.takeRoundEnd()).toMatchObject({ reason: "clock" });
-      });
     });
 
     it("keeps bots on their own clocks", () => {
@@ -685,7 +618,9 @@ describe("World party round", () => {
       expect(world.simulation.find("a")).toMatchObject({
         onShift: true,
         parked: false,
-        timeLeft: expect.closeTo(MODE.roundSeconds - 2 - 1 / TICK_RATE),
+        timeLeft: expect.closeTo(
+          displaySecondsRemaining(realSecondsRemaining(MODE.roundSeconds) - 2 - 1 / TICK_RATE),
+        ),
       });
     });
   });

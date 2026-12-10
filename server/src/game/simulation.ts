@@ -13,6 +13,7 @@ import {
   CollisionWorld,
   DROPOFF_RADIUS,
   DRIFT_STOP_SPEED,
+  FINAL_COUNTDOWN_SECONDS,
   IDLE_INPUT,
   INTEREST_RADIUS,
   ITEMS,
@@ -43,6 +44,10 @@ import {
   TOURIST,
   TRAFFIC_BODY,
   TRAFFIC_MAX_CARS,
+  countdownClockRate,
+  displaySecondsRemaining,
+  realSecondsRemaining,
+  stepCountdownClock,
   Traffic,
   VERTICAL_CLEARANCE,
   WALLET,
@@ -254,11 +259,9 @@ export function createCityRuntime(
 //   mission rewards pay as in public. Every ShiftOutcome from this Simulation has party true.
 // - botTarget comes from partyBotTarget(settings.bots, map) and is the total cab count, as in
 //   public.
-// - sharedClock: every listed human's clock reads roundSeconds minus the time since GO, plus
-//   PARTY.overtimeSeconds while carrying a fare, so it jumps on every pickup and drops back when
-//   the fare is delivered, fails or is poached. Drop-offs add no time and splashes cost none. A
-//   drop-off after roundSeconds is overtime: PARTY.overtimeFareCut of the fare is taken off and
-//   reported as overtimeCut. Bots keep personal clocks.
+// - sharedClock: every listed human's clock reads roundSeconds minus the time since GO (with
+//   the final 5 displayed seconds stretched progressively over 7.0 real seconds). Drop-offs add
+//   no time, splashes cost none, and everyone stops together at zero. Bots keep personal clocks.
 export interface PartyMode {
   roundSeconds: number;
   hardCapSeconds: number;
@@ -370,7 +373,7 @@ export class Simulation implements ItemContext {
   private readonly cabGrid = new SpatialGrid<{ cab: Cab; index: number }>(COLLIDE_GRID_CELL);
   private readonly trafficGrid = new SpatialGrid<TrafficCar>(COLLIDE_GRID_CELL);
   private round: PartyRound | null = null;
-  private roundEnd: number = PUBLIC_ROUND.seconds;
+  private roundEnd: number = realSecondsRemaining(PUBLIC_ROUND.seconds);
   private nextNet = 1;
   private planSlots = 0;
   private nextQuakeTremorAt = Infinity;
@@ -466,7 +469,6 @@ export class Simulation implements ItemContext {
       parkedSeconds: 0,
       onShift: false,
       timeLeft: 0,
-      lastFareSeconds: 0,
       shiftSeconds: 0,
       money: 0,
       wallet: 0,
@@ -508,7 +510,7 @@ export class Simulation implements ItemContext {
     if (this.options.party) {
       this.placeApart(cab);
     } else {
-      this.beginShift(cab, Math.max(0, this.roundEnd - this.now));
+      this.beginShift(cab, displaySecondsRemaining(Math.max(0, this.roundEnd - this.now)));
       if (!profile.bot && profile.startItem) {
         cab.item = profile.startItem;
       }
@@ -672,13 +674,13 @@ export class Simulation implements ItemContext {
       (candidate) => !candidate.profile.bot && candidate.onShift,
     );
     if (this.now >= this.roundEnd - CLOCK_EPSILON && !anyHumanActive) {
-      this.roundEnd = this.now + NEXT_SHIFT_SECONDS;
+      this.roundEnd = this.now + realSecondsRemaining(NEXT_SHIFT_SECONDS);
       this.waveFinished.clear();
       this.surge.reset(this.now);
       this.chaosOrb.reset(this.now);
       this.resetChaosWorld();
     }
-    this.beginShift(cab, Math.max(0, this.roundEnd - this.now));
+    this.beginShift(cab, displaySecondsRemaining(Math.max(0, this.roundEnd - this.now)));
   }
 
   // contract — startRound
@@ -813,7 +815,7 @@ export class Simulation implements ItemContext {
       cab.car.nitro = Math.min(1, cab.car.nitro + ITEMS.parachute.nitroRefill);
       return true;
     }
-    if (this.outOfOwnTime(cab) || this.inPickupCutoff(cab)) return false;
+    if (cab.timeLeft <= CLOCK_EPSILON || this.inPickupCutoff(cab)) return false;
     const customer = this.customers.takeBestInRange(
       cab.car.x,
       cab.car.y,
@@ -854,7 +856,7 @@ export class Simulation implements ItemContext {
       });
       return true;
     }
-    if (this.outOfOwnTime(cab) || this.inPickupCutoff(cab)) return false;
+    if (cab.timeLeft <= CLOCK_EPSILON || this.inPickupCutoff(cab)) return false;
     const spot = this.clearSpotAhead(cab.car.x, cab.car.y, cab.car.heading);
     const customer = this.customers.spawnVipAt(
       spot,
@@ -1172,7 +1174,6 @@ export class Simulation implements ItemContext {
       car: createCarState(position, this.roadHeading(position), this.world),
       onShift: true,
       timeLeft: seconds,
-      lastFareSeconds: 0,
       shiftSeconds: 0,
       money: 0,
       wallet: 0,
@@ -1306,7 +1307,9 @@ export class Simulation implements ItemContext {
       if (!cab.onShift && (!this.isPublicRound() || this.now < this.roundEnd - CLOCK_EPSILON)) {
         this.beginShift(
           cab,
-          this.isPublicRound() ? Math.max(0, this.roundEnd - this.now) : NEXT_SHIFT_SECONDS,
+          this.isPublicRound()
+            ? displaySecondsRemaining(Math.max(0, this.roundEnd - this.now))
+            : NEXT_SHIFT_SECONDS,
         );
       }
       const decision = pilot.decide(cab, world, TICK_DT);
@@ -1677,7 +1680,7 @@ export class Simulation implements ItemContext {
     if (revenge > 0) attacker.revengeTarget = null;
     victim.revengeTarget = attacker.net;
     victim.revengeUntil = this.now + POACH.revengeWindowSeconds;
-    const instant = cause === "ram" && attacker.fare === null && !this.outOfOwnTime(attacker);
+    const instant = cause === "ram" && attacker.fare === null && attacker.timeLeft > CLOCK_EPSILON;
     let customerId: number;
     if (instant) {
       attacker.fare = {
@@ -2227,7 +2230,7 @@ export class Simulation implements ItemContext {
       }
       return;
     }
-    if (this.outOfOwnTime(cab) || this.inPickupCutoff(cab)) return;
+    if (cab.timeLeft <= CLOCK_EPSILON || this.inPickupCutoff(cab)) return;
     const radius = magnet
       ? ITEMS.magnet.fareRadius
       : PICKUP_RADIUS *
@@ -2324,11 +2327,8 @@ export class Simulation implements ItemContext {
     const landmark = fare.destinationIndex;
     const [dx, dy] = this.options.city.dropoffs[fare.destinationIndex]!;
     if (Math.hypot(dx - cab.car.x, dy - cab.car.y) > radius) return;
-    const lastFare = this.onLastFare(cab);
     const rating = rateFare(fare.timeLeft, fare.timeLimit);
-    const partyShared = this.sharesClock(cab);
     const shared = this.isSharedClock(cab);
-    const overtime = partyShared && this.inOvertime(cab);
     const combo = tipFactor(fare) > 0 ? cab.tips.currentCombo(this.now) : 0;
     const comboMult = fareComboMultiplier(combo);
     const baseStreak = streakBonus(cab.streak);
@@ -2359,9 +2359,8 @@ export class Simulation implements ItemContext {
       rushBonus,
       perkFactor,
     });
-    const overtimeCut = overtime ? roundCents(fareMoney * PARTY.overtimeFareCut) : 0;
-    const earned = roundCents(fareMoney - overtimeCut);
-    const timeBonus = shared || lastFare ? 0 : earnedTime;
+    const earned = fareMoney;
+    const timeBonus = shared ? 0 : earnedTime;
     cab.money = roundCents(cab.money + earned);
     cab.timeLeft += timeBonus;
     cab.streak = rating === "slow" ? dropOneTier(cab.streak) : cab.streak + 1;
@@ -2370,7 +2369,7 @@ export class Simulation implements ItemContext {
       if (shared) this.refillNitro(cab);
     }
     const { stamp, coins: stampCoins } = this.stampPassport(cab, landmark, rating);
-    const continues = fare.later.length > 0 && !overtime && !lastFare;
+    const continues = fare.later.length > 0;
     if (continues) nextLeg(fare, (from, to) => this.legTime(from, to));
     else this.endFare(cab);
     this.events.push({
@@ -2379,7 +2378,6 @@ export class Simulation implements ItemContext {
       rating,
       earned,
       timeBonus,
-      overtimeCut,
       passenger: fare.passenger,
       tips,
       bonus,
@@ -2453,10 +2451,12 @@ export class Simulation implements ItemContext {
     if (!cab.onShift) return;
     const frozen = hasEffect(cab.effects, "freezeClock");
     if (!frozen) cab.shiftSeconds += TICK_DT;
+    const clockRate =
+      cab.timeLeft <= FINAL_COUNTDOWN_SECONDS ? countdownClockRate(cab.timeLeft) : 1;
     if (cab.fare) {
       cab.carryingSeconds += TICK_DT;
       cab.fare.aboardSeconds += TICK_DT;
-      if (!frozen) cab.fare.timeLeft -= TICK_DT;
+      if (!frozen) cab.fare.timeLeft -= TICK_DT * clockRate;
       if (cab.fare.timeLeft <= CLOCK_EPSILON) {
         cab.streak = dropOneTier(cab.streak);
         this.endFare(cab);
@@ -2464,26 +2464,18 @@ export class Simulation implements ItemContext {
       }
     }
     if (this.isPublicRound()) {
-      if (cab.timeLeft <= CLOCK_EPSILON && cab.fare !== null) cab.lastFareSeconds += TICK_DT;
-      cab.timeLeft = Math.max(0, cab.timeLeft - TICK_DT);
-      if (cab.timeLeft <= CLOCK_EPSILON && !this.onLastFare(cab)) this.endShift(cab);
+      cab.timeLeft = stepCountdownClock(cab.timeLeft, TICK_DT);
+      if (cab.timeLeft <= CLOCK_EPSILON) this.endShift(cab);
       return;
     }
     cab.timeLeft = this.sharesClock(cab)
-      ? Math.max(0, this.sharedClockEnd(cab) - cab.shiftSeconds)
-      : Math.max(0, cab.timeLeft - (frozen ? 0 : TICK_DT));
-    if (cab.timeLeft <= CLOCK_EPSILON && !this.onLastFare(cab)) this.endShift(cab);
-  }
-
-  private onLastFare(cab: Cab): boolean {
-    if (!cab.onShift || cab.parked || cab.fare === null) return false;
-    if (this.isPublicRound()) {
-      return (
-        cab.timeLeft <= CLOCK_EPSILON &&
-        cab.lastFareSeconds < PUBLIC_ROUND.overtimeSeconds - CLOCK_EPSILON
-      );
-    }
-    return this.outOfOwnTime(cab);
+      ? displaySecondsRemaining(
+          Math.max(0, realSecondsRemaining(this.options.party!.roundSeconds) - cab.shiftSeconds),
+        )
+      : frozen
+        ? cab.timeLeft
+        : stepCountdownClock(cab.timeLeft, TICK_DT);
+    if (cab.timeLeft <= CLOCK_EPSILON) this.endShift(cab);
   }
 
   inPickupCutoff(cab: Cab): boolean {
@@ -2503,23 +2495,10 @@ export class Simulation implements ItemContext {
     }
   }
 
-  private outOfOwnTime(cab: Cab): boolean {
-    if (this.isPublicRound()) return cab.timeLeft <= CLOCK_EPSILON;
-    return cab.timeLeft <= CLOCK_EPSILON && !this.sharesClock(cab);
-  }
-
   private sharesClock(cab: Cab): boolean {
     return (
       this.options.party?.sharedClock === true && this.round?.isListed(cab.profile.id) === true
     );
-  }
-
-  private sharedClockEnd(cab: Cab): number {
-    return this.options.party!.roundSeconds + (cab.fare ? PARTY.overtimeSeconds : 0);
-  }
-
-  private inOvertime(cab: Cab): boolean {
-    return cab.shiftSeconds >= this.options.party!.roundSeconds - CLOCK_EPSILON;
   }
 
   private endFare(cab: Cab): void {

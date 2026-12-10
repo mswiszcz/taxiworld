@@ -9,6 +9,7 @@ import {
   DRIFT_STOP_SPEED,
   DROPOFF_RADIUS,
   FARE_COMBO,
+  FINAL_COUNTDOWN_SECONDS,
   IDLE_INPUT,
   INTEREST_RADIUS,
   ITEMS,
@@ -28,6 +29,7 @@ import {
   applyVaultImpulse,
   baseFare,
   carContact,
+  countdownClockRate,
   createCarState,
   dropoffPoints,
   encodePersona,
@@ -41,6 +43,7 @@ import {
   RoadNetwork,
   speedOf,
   stepCar,
+  stepCountdownClock,
   tickEffects,
   Traffic,
   trafficCuts,
@@ -76,7 +79,6 @@ export type SoloPrompt = "pickup" | "nitro" | "dropoff" | null;
 
 export const ROOKIE_SHIFT_SECONDS = 45;
 export const SOLO_SHIFT_SECONDS = 90;
-export const SOLO_OVERTIME_SECONDS = 5;
 export const SOLO_BOT_COUNT = 6;
 const SOLO_CUSTOMER_TARGET = 7;
 const SOLO_PARCEL_TARGET = 2;
@@ -358,7 +360,6 @@ export class SoloSession {
 
   time = 0;
   timeLeft: number;
-  overtimeLeft = SOLO_OVERTIME_SECONDS;
   money = 0;
   fares = 0;
   readonly coins = 0 as const;
@@ -911,7 +912,9 @@ export class SoloSession {
       return;
     }
 
-    this.fare.timeLeft = Math.max(0, this.fare.timeLeft - dt);
+    const fareRate =
+      this.timeLeft <= FINAL_COUNTDOWN_SECONDS ? countdownClockRate(this.timeLeft) : 1;
+    this.fare.timeLeft = Math.max(0, this.fare.timeLeft - dt * fareRate);
     if (this.fare.timeLeft <= 0) {
       const wasGolden = this.fare.golden;
       this.fare = null;
@@ -933,26 +936,21 @@ export class SoloSession {
   private updateClock(dt: number, events: SoloEvent[]): void {
     const frozen = hasEffect(this.effects, "freezeClock");
     if (!frozen && this.timeLeft > 0) {
-      this.timeLeft = Math.max(0, this.timeLeft - dt);
+      this.timeLeft = stepCountdownClock(this.timeLeft, dt);
     }
     if (this.timeLeft <= 0) {
-      if (this.fare && this.overtimeLeft > 0) {
-        this.overtimeLeft = Math.max(0, this.overtimeLeft - dt);
-      }
-      if (!this.fare || this.overtimeLeft <= 0) {
-        this.finished = true;
-        events.push({
-          kind: "shiftOver",
-          result: {
-            mode: this.mode,
-            money: this.money,
-            fares: this.fares,
-            grade: gradeForMoney(this.money),
-            goldenFareDone: this.goldenFareDone,
-            coins: 0,
-          },
-        });
-      }
+      this.finished = true;
+      events.push({
+        kind: "shiftOver",
+        result: {
+          mode: this.mode,
+          money: this.money,
+          fares: this.fares,
+          grade: gradeForMoney(this.money),
+          goldenFareDone: this.goldenFareDone,
+          coins: 0,
+        },
+      });
     }
   }
 

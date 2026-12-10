@@ -73,7 +73,6 @@ function dropoff(overrides: Partial<DropoffResult> = {}): DropoffResult {
     rating: "normal",
     earned: 10,
     timeBonus: 0,
-    overtimeCut: 0,
     passenger: "regular",
     tips: 0,
     stamp: null,
@@ -143,18 +142,6 @@ describe("dropoffBreakdown", () => {
         dropoff({ earned: 9, passenger: "mystery" as PassengerKind, bonus: 4 }),
       );
       expect(breakdown.rows).toEqual([{ label: "Fare", amount: 9, unit: "money" }]);
-    });
-  });
-
-  describe("with an overtime cut", () => {
-    it("shows the fare before the cut", () => {
-      const breakdown = dropoffBreakdown(dropoff({ earned: 9, overtimeCut: 3, tips: 2 }));
-      expect(breakdown.rows).toEqual([
-        { label: "Fare", amount: 10, unit: "money" },
-        { label: "Style tips", amount: 2, unit: "money" },
-        { label: "Overtime", amount: -3, unit: "money" },
-      ]);
-      expect(breakdown.total).toBe(9);
     });
   });
 

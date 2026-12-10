@@ -3,8 +3,9 @@ import {
   PARTY_ERRORS,
   RECONNECT_GRACE_SECONDS,
   isPartyMessage,
-  resolveRoundMap,
   partyBotTarget,
+  realSecondsRemaining,
+  resolveRoundMap,
   type CityId,
   type ClientMessage,
   type PartyClientMessage,
@@ -42,7 +43,7 @@ export function partyRoundMode({ sharedClock }: PartySettings): PartyMode {
   }
   return {
     roundSeconds: sharedClock,
-    hardCapSeconds: sharedClock + PARTY.overtimeSeconds,
+    hardCapSeconds: realSecondsRemaining(sharedClock),
     countdownSeconds,
     sharedClock: true,
   };

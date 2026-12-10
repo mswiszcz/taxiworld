@@ -287,7 +287,7 @@ describe("full party game", () => {
       }
       const end = await driveUntil(
         hostClient.next("roundEnd"),
-        PARTY.countdownSeconds + PARTY.roundSeconds + 1,
+        PARTY.countdownSeconds + PARTY.roundSeconds + 3,
       );
       expect(end).toMatchObject({ round, reason: "clock" });
       expect(end.standings.map((standing) => standing.id).sort()).toEqual(

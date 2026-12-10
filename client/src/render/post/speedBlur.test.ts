@@ -140,6 +140,16 @@ describe("SpeedFeel", () => {
     feel.update(0.2, false, 1 / 60, false);
     expect(feel.grade).toBeGreaterThan(0.9);
   });
+
+  it("zeroes blur and grade immediately on reset", () => {
+    const feel = new SpeedFeel();
+    for (let i = 0; i < 30; i++) feel.update(1, true, 1 / 60, false);
+    expect(feel.blur).toBeGreaterThan(0.9);
+    expect(feel.grade).toBe(1);
+    feel.reset();
+    expect(feel.blur).toBe(0);
+    expect(feel.grade).toBe(0);
+  });
 });
 
 describe("patchOutputShader", () => {

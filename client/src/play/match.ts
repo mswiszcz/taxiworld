@@ -2,6 +2,7 @@ import { MathUtils, Vector3 } from "three";
 import {
   CARS,
   CHAOS_ORBS,
+  FINAL_COUNTDOWN_SECONDS,
   IDLE_INPUT,
   ITEMS,
   PARTY,
@@ -143,7 +144,8 @@ import { Fauna } from "../render/fauna/fauna.ts";
 import { ChaosOrbBeacon, DestinationBeacon, GuideArrow, PickupRing } from "../render/markers.ts";
 import { cabSize } from "../render/models/car.ts";
 import { PASSENGER_HEX } from "../render/models/people.ts";
-import { resolvePodiumAnchor } from "../game/podiumLayout.ts";
+import { createPodiumStreetFlight, podiumWorldCameraPose } from "../game/podiumFlight.ts";
+import { podiumCameraShot, resolvePodiumAnchor } from "../game/podiumLayout.ts";
 import {
   PodiumStage,
   preloadPodiumSet,
@@ -307,6 +309,8 @@ export class Match {
   private chaosBeacon: ChaosOrbBeacon | undefined;
   private podium: PodiumStage | undefined;
   private podiumSceneHidden = false;
+  private podiumWorldHidden = false;
+  private roadGraph: RoadGraph | undefined;
   private savedCameraNear: number | undefined;
   private londonFogIntensity = 0;
   private soapIntensity = 0;
@@ -351,7 +355,6 @@ export class Match {
   private lastHoverWakeAt = -Infinity;
   private ownMorph: JuggernautMorph | undefined;
   private lastLowSecond: number | undefined;
-  private lastFareChimed = false;
   private devBridge: import("../dev/devBridge.ts").DevBridge | undefined;
 
   constructor(
@@ -650,6 +653,7 @@ export class Match {
       city.roads,
       (x, y, radius) => world.isBlocked(x, y, radius) || world.isInWater(x, y),
     );
+    this.roadGraph = graph;
     this.navigator.useGraph(graph);
     const rawDropoffs = dropoffPoints(city, world, graph);
     this.page = passportPage(city.landmarks, rawDropoffs);
@@ -1285,7 +1289,13 @@ export class Match {
         }
         this.setMusicScene("results");
         music.sting("timeUp");
-        if (this.setup.party) return;
+        hud.showTimeUp(this.time);
+        if (this.setup.party) {
+          this.scene?.stage.resetSpeedFeel();
+          this.boostTint?.set(0);
+          hud.clearSpeedLines();
+          return;
+        }
         this.watchedPodiumAd = false;
         this.resultsDue = true;
         const results = () =>
@@ -1294,8 +1304,9 @@ export class Match {
             this.resultsDue = false;
             if (!this.disposed && due) this.showResults(hud, event);
           });
-        if (event.podium && event.podium.length > 0 && this.scene && this.city) {
-          const cam = this.scene.stage.camera;
+        if (event.podium && event.podium.length > 0 && this.scene && this.city && this.world) {
+          const stage = this.scene.stage;
+          const cam = stage.camera;
           const dir = cam.getWorldDirection(this.projected);
           const start = {
             position: [cam.position.x, cam.position.y, cam.position.z] as [number, number, number],
@@ -1306,9 +1317,34 @@ export class Match {
             ] as [number, number, number],
             fov: cam.fov,
           };
+          const anchor = resolvePodiumAnchor(this.city, this.drawnHeight);
+          const dest = podiumWorldCameraPose(
+            anchor,
+            podiumCameraShot(stage.width, stage.height, 0, this.scene.reducedMotion),
+          );
+          const pose = this.ownPose(this.city, this.world);
+          const speed = this.predictor ? speedOf(this.predictor.state) : 0;
+          const roadPath = this.roadGraph?.path([pose.x, pose.y], [anchor.x, anchor.y]) ?? null;
+          const streetFlight = createPodiumStreetFlight({
+            start,
+            car: { ...pose, speed },
+            dest,
+            anchor,
+            roadPath,
+            groundAt: this.drawnHeight,
+            reducedMotion: this.scene.reducedMotion,
+          });
           this.audio.sound.cue("whoosh");
-          this.mountPodium(event.podium, { start, onArrive: results });
+          this.mountPodium(event.podium, { start, streetFlight, onArrive: results });
+          if (streetFlight.duration > 0) {
+            hud.setFlightPill(
+              event.rank > 0 ? `WESTMINSTER PODIUM · #${event.rank}` : "WESTMINSTER PODIUM",
+            );
+          }
         } else {
+          this.scene?.stage.resetSpeedFeel();
+          this.boostTint?.set(0);
+          hud.clearSpeedLines();
           results();
         }
         return;
@@ -1648,7 +1684,6 @@ export class Match {
       return;
     this.releaseShiftShot();
     this.lastLowSecond = undefined;
-    this.lastFareChimed = false;
     this.shiftFresh = 0;
     this.shiftGold = 0;
     this.shiftCoins = 0;
@@ -1734,27 +1769,36 @@ export class Match {
     );
     this.scene.stage.scene.add(this.podium.root);
     this.savedCameraNear = this.scene.stage.camera.near;
-    this.setPodiumSceneHidden(true);
+    const flying = Boolean(
+      flight &&
+      (flight.streetFlight ? flight.streetFlight.duration > 0 : !this.scene.reducedMotion),
+    );
+    this.setPodiumSceneHidden(true, flying);
     this.tags.update([]);
   }
 
-  private setPodiumSceneHidden(hidden: boolean): void {
-    if (this.podiumSceneHidden === hidden) return;
-    this.podiumSceneHidden = hidden;
-    const visible = !hidden;
-    this.hud?.setPodiumMode(hidden);
-    if (this.touch) {
-      this.touch.root.style.visibility = hidden ? "hidden" : "";
-      this.touch.root.style.pointerEvents = hidden ? "none" : "";
-    }
-    this.popups.root.hidden = hidden;
-    if (this.ownCab) this.ownCab.rig.root.visible = visible;
+  private setPodiumWorldVisible(visible: boolean): void {
+    this.podiumWorldHidden = !visible;
+    if (this.ownCab) this.ownCab.rig.root.visible = visible && Boolean(this.predictor);
     if (this.scene) {
       this.scene.worldView.root.visible = visible;
       this.scene.effects.root.visible = visible;
       this.scene.words.root.visible = visible;
     }
     if (this.coinRun) this.coinRun.view.root.visible = visible;
+  }
+
+  private setPodiumSceneHidden(hidden: boolean, keepWorldDuringFlight = false): void {
+    this.hud?.setPodiumMode(hidden, hidden && keepWorldDuringFlight);
+    this.setPodiumWorldVisible(!hidden || keepWorldDuringFlight);
+    if (this.podiumSceneHidden === hidden) return;
+    this.podiumSceneHidden = hidden;
+    const visible = !hidden;
+    if (this.touch) {
+      this.touch.root.style.visibility = hidden ? "hidden" : "";
+      this.touch.root.style.pointerEvents = hidden ? "none" : "";
+    }
+    this.popups.root.hidden = hidden;
     this.arrow.root.visible = visible;
     if (this.routeRibbon) this.routeRibbon.mesh.visible = visible;
     if (hidden) {
@@ -1774,17 +1818,72 @@ export class Match {
       this.scene.stage.camera.updateProjectionMatrix();
       this.savedCameraNear = undefined;
     }
+    this.scene?.stage.resetSpeedFeel();
+    this.boostTint?.set(0);
+    this.hud?.clearSpeedLines();
+    this.hud?.clearEndCountdown();
+    this.hud?.setFlightPill(undefined);
     this.setPodiumSceneHidden(false);
   }
 
   private renderPodiumFrame(scene: LevelScene, stage: Stage, dt: number): void {
     const podium = this.podium;
     if (!podium) return;
-    this.boostTint?.set(0);
+    this.hud?.tickPodium(this.time);
     stage.setLondonFog(0, false);
+    if (
+      podium.isFlying &&
+      !this.podiumWorldHidden &&
+      this.ownCab &&
+      this.predictor &&
+      this.city &&
+      this.world
+    ) {
+      const pose = this.ownPose(this.city, this.world);
+      const forward = forwardSpeedOf({
+        vx: this.predictor.state.vx,
+        vy: this.predictor.state.vy,
+        heading: pose.heading,
+      });
+      this.ownCab.place(
+        pose,
+        dt,
+        {
+          forward,
+          steer: 0,
+          braking: true,
+          reversing: false,
+          airborne: this.predictor.state.airborne,
+          drifting: false,
+        },
+        0,
+        1,
+        1,
+      );
+    }
     podium.update(dt, stage.camera, stage.width, stage.height);
+    if (podium.isFlying) {
+      if (!this.podiumWorldHidden && podium.shouldHideWorld) {
+        this.setPodiumWorldVisible(false);
+      }
+      const fx = podium.flightFx;
+      stage.applyFlightSpeedFeel(fx.blur, fx.grade, scene.reducedMotion);
+      this.boostTint?.set(fx.grade);
+      this.hud?.setFlightSpeedLines(fx.speedLines, fx.boost);
+    } else {
+      if (!this.podiumWorldHidden) this.setPodiumWorldVisible(false);
+      stage.resetSpeedFeel();
+      this.boostTint?.set(0);
+      this.hud?.clearSpeedLines();
+      this.hud?.setFlightPill(undefined);
+      this.hud?.setPodiumMode(true, false);
+    }
     scene.cityView.animate(this.time, stage.camera.position);
-    stage.focus(podium.worldOrigin, 0);
+    if (podium.isFlying && !podium.shouldHideWorld) {
+      stage.focus(stage.camera.position, 40);
+    } else {
+      stage.focus(podium.worldOrigin, 0);
+    }
     stage.render();
     if (!this.loading && !adBreakActive() && dt < 0.1) stage.adaptDpr(dt * 1000);
     const slip = podium.driftSlip;
@@ -2402,7 +2501,9 @@ export class Match {
     scene.effects.update(drawnPose, fx, dt, stage.camera, stage.height);
     this.scene?.words.update(this.time, stage.camera);
 
-    const cues = feel.boostCues(fx, Math.abs(speed) / (this.spec?.maxSpeed || Infinity), dt);
+    const rawCues = feel.boostCues(fx, Math.abs(speed) / (this.spec?.maxSpeed || Infinity), dt);
+    const cues = mode.onShift ? rawCues : { grade: 0, speedLines: 0, hudBoost: false };
+    if (!mode.onShift) stage.resetSpeedFeel();
     this.boostTint?.set(cues.grade);
     stage.focus(ownRig.root.position);
     if (import.meta.env.DEV && this.devBridge) {
@@ -2583,18 +2684,10 @@ export class Match {
       const second = Math.ceil(timeLeft);
       if (this.lastLowSecond === undefined || second < this.lastLowSecond) {
         this.lastLowSecond = second;
-        this.audio.sound.cue("tick");
+        this.audio.sound.cue(second <= FINAL_COUNTDOWN_SECONDS ? "beep" : "tick");
       }
     } else {
       this.lastLowSecond = undefined;
-    }
-    if (self?.onShift && timeLeft !== undefined && timeLeft <= 0 && self.fare) {
-      if (!this.lastFareChimed) {
-        this.lastFareChimed = true;
-        this.audio.sound.cue("lastFare");
-      }
-    } else {
-      this.lastFareChimed = false;
     }
     this.updateHud(hud, dt, speed, destination?.landmark, self, frozen, cues, waiting.length);
     if (this.time - this.lastMinimapAt >= 1 / 30 || minimap.mode !== this.lastMinimapMode) {
@@ -2837,7 +2930,6 @@ export class Match {
           destination: fare ? (destination?.name ?? "the destination") : undefined,
           waiting,
         }),
-      lastFare: mode.onShift && Boolean(fare) && (self?.timeLeft ?? 0) <= 0,
       passengerColor: this.passengerColor,
       passengerName: this.passengerName,
       item: self?.item ?? null,

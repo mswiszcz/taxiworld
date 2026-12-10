@@ -135,11 +135,11 @@ describe("pickFareDestination", () => {
   });
 
   describe("last-minute finishable calculation", () => {
-    it("computes finish time and max route using +2 s buffer", () => {
+    it("computes finish time and max route without overtime buffer", () => {
       expect(estimatedFinishSeconds(220)).toBeCloseTo(
         220 / CUSTOMERS.lastMinuteCruiseSpeed + CUSTOMERS.lastMinuteOverheadSeconds,
       );
-      expect(lastMinuteMaxRoute(10)).toBeCloseTo(220);
+      expect(lastMinuteMaxRoute(10)).toBeCloseTo(176);
     });
 
     it("picks a finishable destination over a too-far destination", () => {
@@ -149,10 +149,10 @@ describe("pickFareDestination", () => {
           [800, 0],
         ]),
       ]);
-      const landmarks = [landmark("far", [600, 0]), landmark("finishable", [180, 0])];
+      const landmarks = [landmark("far", [600, 0]), landmark("finishable", [170, 0])];
       const dropoffs: Vec2[] = [
         [600, 0],
-        [180, 0],
+        [170, 0],
       ];
 
       const choice = pickFareDestination({
@@ -235,13 +235,13 @@ describe("pickFareDestination", () => {
       const landmarks = [
         landmark("short", [180, 0]),
         landmark("medium", [340, 0]),
-        landmark("longest", [520, 0]),
+        landmark("longest", [490, 0]),
         landmark("tooFar", [650, 0]),
       ];
       const dropoffs: Vec2[] = [
         [180, 0],
         [340, 0],
-        [520, 0],
+        [490, 0],
         [650, 0],
       ];
 

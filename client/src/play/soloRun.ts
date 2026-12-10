@@ -1,6 +1,7 @@
 import {
   CARS,
   CHAOS_ORBS,
+  FINAL_COUNTDOWN_SECONDS,
   IDLE_INPUT,
   ITEMS,
   QUICK_CHAT_COOLDOWN_SECONDS,
@@ -227,7 +228,6 @@ export class SoloRun {
   private lastMinimapMode: MinimapMode | undefined;
   private minimapStyle: MinimapStyle = loadMinimapMode();
   private lastLowSecond: number | undefined;
-  private lastFareChimed = false;
   private lastEmoteAt = -Infinity;
   private lastCueText: string | undefined;
   private londonFogIntensity = 0;
@@ -589,8 +589,11 @@ export class SoloRun {
     this.finished = false;
     this.accumulator = 0;
     this.lastLowSecond = undefined;
-    this.lastFareChimed = false;
     this.lastCueText = undefined;
+    ready.hud.clearEndCountdown();
+    ready.hud.clearSpeedLines();
+    ready.scene.stage.resetSpeedFeel();
+    this.boostTint?.set(0);
     this.cue.hidden = true;
     music.setScene("shift");
   }
@@ -1002,6 +1005,10 @@ export class SoloRun {
     if (!ready || this.finished) return;
     this.finished = true;
     this.cue.hidden = true;
+    ready.hud.showTimeUp(this.time);
+    ready.scene.stage.resetSpeedFeel();
+    this.boostTint?.set(0);
+    ready.hud.clearSpeedLines();
     saveSoloIntroDone(true);
     music.setScene("results");
     music.sting(GOOD_GRADES.has(result.grade) ? "goodResult" : "badResult");
@@ -1404,7 +1411,9 @@ export class SoloRun {
     scene.effects.update(drawnPose, fx, dt, stage.camera, stage.height);
     scene.words.update(this.time, stage.camera);
 
-    const cues = feel.boostCues(fx, Math.abs(speed) / (ready.spec.maxSpeed || Infinity), dt);
+    const rawCues = feel.boostCues(fx, Math.abs(speed) / (ready.spec.maxSpeed || Infinity), dt);
+    const cues = session.finished ? { grade: 0, speedLines: 0, hudBoost: false } : rawCues;
+    if (session.finished) stage.resetSpeedFeel();
     this.boostTint?.set(cues.grade);
     stage.focus(cab.rig.root.position);
     stage.render();
@@ -1498,18 +1507,10 @@ export class SoloRun {
       const second = Math.ceil(session.timeLeft);
       if (this.lastLowSecond === undefined || second < this.lastLowSecond) {
         this.lastLowSecond = second;
-        this.audio.sound.cue("tick");
+        this.audio.sound.cue(second <= FINAL_COUNTDOWN_SECONDS ? "beep" : "tick");
       }
     } else {
       this.lastLowSecond = undefined;
-    }
-    if (!paused && !session.finished && session.timeLeft <= 0 && session.fare) {
-      if (!this.lastFareChimed) {
-        this.lastFareChimed = true;
-        this.audio.sound.cue("lastFare");
-      }
-    } else {
-      this.lastFareChimed = false;
     }
 
     const fare = session.fare;
@@ -1548,7 +1549,6 @@ export class SoloRun {
         destination: fare ? (destination?.landmark.name ?? "the destination") : undefined,
         waiting: waiting.length,
       }),
-      lastFare: !session.finished && Boolean(fare) && session.timeLeft <= 0,
       passengerColor: this.passengerColor,
       passengerName: this.passengerName,
       item: session.item,

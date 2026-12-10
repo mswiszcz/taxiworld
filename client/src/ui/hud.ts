@@ -1,4 +1,5 @@
 import {
+  FINAL_COUNTDOWN_SECONDS,
   LICENCE_GRADES,
   cabTierBonus,
   type CabTier,
@@ -87,7 +88,6 @@ export interface HudFrame {
       }
     | undefined;
   objective: Objective;
-  lastFare: boolean;
   passengerColor: string | undefined;
   passengerName: string | undefined;
   item: ItemId | null;
@@ -150,7 +150,6 @@ export class Hud {
     this.timerLabel,
     this.timer,
   );
-  private lastFareShown = false;
   private readonly money = outlined("hud-panel-value");
   private readonly gradeLabel = el("span", { class: "hud-grade-pill" }, "D £75");
   private readonly gradeFill = el("span", { class: "hud-grade-fill" });
@@ -253,6 +252,26 @@ export class Hud {
     "aria-hidden": "true",
     hidden: true,
   });
+  private readonly endPulse = el("div", {
+    class: "hud-end-pulse",
+    "aria-hidden": "true",
+    hidden: true,
+  });
+  private readonly endCountdownKicker = el("span", { class: "hud-end-countdown-kicker ink" });
+  private readonly endCountdownDigit = el("span", { class: "hud-end-countdown-digit ink" });
+  private readonly endCountdown = el(
+    "div",
+    { class: "hud-end-countdown", "aria-hidden": "true", hidden: true },
+    this.endCountdownKicker,
+    this.endCountdownDigit,
+  );
+  private readonly flightPill = el("div", {
+    class: "hud-flight-pill ink",
+    "aria-hidden": "true",
+    hidden: true,
+  });
+  private endCountdownStep = -1;
+  private timeUpUntil = 0;
   private readonly minimap: HTMLElement;
   private readonly mapLegend: HTMLElement;
   readonly modal: ModalLayer;
@@ -324,8 +343,10 @@ export class Hud {
       "div",
       { class: "hud" },
       this.speedLines,
+      this.endPulse,
       options.tags,
       this.banner,
+      this.endCountdown,
       el("div", { class: "hud-banners" }, this.surgeBanner, this.chaosBanner),
       this.action,
       el(
@@ -365,6 +386,7 @@ export class Hud {
       this.nitro,
       this.item,
       this.prompt,
+      this.flightPill,
       this.bursts,
       this.toasts,
       this.minimap,
@@ -382,15 +404,20 @@ export class Hud {
     this.timerPanel.hidden = !frame.onShift;
     this.action.hidden = !frame.onShift;
     setText(this.timer, formatClock(frame.timeLeft));
-    setText(this.timerLabel, frame.lastFare ? "Last fare" : "Time");
     this.timerPanel.classList.toggle(
       "is-low",
       frame.onShift && frame.timeLeft <= PANIC_ENTER_SECONDS,
     );
-    this.timerPanel.classList.toggle("is-last-fare", frame.lastFare);
     this.timerPanel.classList.toggle("is-frozen", frame.frozen);
-    if (frame.lastFare && !this.lastFareShown) this.toast("Time's up · finish this fare", "info");
-    this.lastFareShown = frame.lastFare;
+    if (frame.onShift && frame.timeLeft > 0 && frame.timeLeft <= FINAL_COUNTDOWN_SECONDS) {
+      const digit = Math.min(FINAL_COUNTDOWN_SECONDS, Math.max(1, Math.ceil(frame.timeLeft)));
+      this.timeUpUntil = 0;
+      this.renderEndCountdown(digit, "FINAL SECONDS", String(digit));
+    } else if (this.now < this.timeUpUntil) {
+      this.endPulse.hidden = true;
+    } else {
+      this.clearEndCountdown();
+    }
     this.shownMoney = tickToward(this.shownMoney, frame.money, dt);
     setText(this.money, formatMoney(this.shownMoney));
     this.money.classList.toggle("is-ticking", this.shownMoney < frame.money);
@@ -413,16 +440,7 @@ export class Hud {
     this.renderBoard(frame.board);
     this.renderTips();
     this.renderCombo();
-    const speedLinesShown = frame.speedLines > 0;
-    this.speedLines.hidden = !speedLinesShown;
-    if (speedLinesShown) {
-      const lines = frame.speedLines.toFixed(2);
-      if (lines !== this.lastSpeedLines) {
-        this.lastSpeedLines = lines;
-        this.speedLines.style.setProperty("--lines", lines);
-      }
-      this.speedLines.classList.toggle("is-boost", frame.boost);
-    }
+    this.applySpeedLines(frame.speedLines, frame.boost);
     this.root.classList.toggle("is-rush-hour", Boolean(frame.rushHour));
     const tier = frame.tier ?? "plain";
     const bonus = cabTierBonus(tier);
@@ -616,8 +634,85 @@ export class Hud {
     updateMapLegend(this.mapLegend, on);
   }
 
-  setPodiumMode(active: boolean): void {
+  setPodiumMode(active: boolean, flying = false): void {
     this.root.classList.toggle("is-podium", active);
+    this.root.classList.toggle("is-podium-flight", active && flying);
+  }
+
+  showTimeUp(now: number, durationSeconds = 0.85): void {
+    this.now = Math.max(this.now, now);
+    this.timeUpUntil = this.now + durationSeconds;
+    this.renderEndCountdown(0, "TIME'S UP!", "0");
+  }
+
+  tickPodium(now: number): void {
+    this.now = Math.max(this.now, now);
+    if (!this.endCountdown.hidden && this.now >= this.timeUpUntil) {
+      this.clearEndCountdown();
+    }
+  }
+
+  clearEndCountdown(): void {
+    this.timeUpUntil = 0;
+    this.endCountdownStep = -1;
+    this.endCountdown.hidden = true;
+    this.endCountdown.classList.remove("is-pop");
+    this.endPulse.hidden = true;
+    this.endPulse.classList.remove("is-beat");
+  }
+
+  setFlightPill(text: string | undefined): void {
+    this.flightPill.hidden = !text;
+    if (text) setText(this.flightPill, text);
+  }
+
+  setFlightSpeedLines(level: number, boost: boolean): void {
+    this.applySpeedLines(level, boost);
+  }
+
+  clearSpeedLines(): void {
+    this.applySpeedLines(0, false);
+  }
+
+  private renderEndCountdown(step: number, kicker: string, digit: string): void {
+    this.endCountdown.hidden = false;
+    this.endCountdown.dataset.step = String(step);
+    if (step === this.endCountdownStep) return;
+    this.endCountdownStep = step;
+    setText(this.endCountdownKicker, kicker);
+    setText(this.endCountdownDigit, digit);
+    if (!prefersReducedMotion()) restart(this.endCountdown, "is-pop");
+    if (step > 0) {
+      this.endPulse.hidden = false;
+      this.endPulse.style.setProperty(
+        "--urgency",
+        ((FINAL_COUNTDOWN_SECONDS + 1 - step) / FINAL_COUNTDOWN_SECONDS).toFixed(2),
+      );
+      if (!prefersReducedMotion()) restart(this.endPulse, "is-beat");
+    } else {
+      this.endPulse.hidden = true;
+      this.endPulse.classList.remove("is-beat");
+    }
+  }
+
+  private applySpeedLines(level: number, boost: boolean): void {
+    const clamped = Math.max(0, Math.min(1, level));
+    const shown = clamped > 0;
+    this.speedLines.hidden = !shown;
+    if (!shown) {
+      if (this.lastSpeedLines !== "") {
+        this.lastSpeedLines = "";
+        this.speedLines.style.setProperty("--lines", "0");
+      }
+      this.speedLines.classList.remove("is-boost");
+      return;
+    }
+    const lines = clamped.toFixed(2);
+    if (lines !== this.lastSpeedLines) {
+      this.lastSpeedLines = lines;
+      this.speedLines.style.setProperty("--lines", lines);
+    }
+    this.speedLines.classList.toggle("is-boost", boost);
   }
 
   flashNotice(text: string): void {

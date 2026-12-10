@@ -28,11 +28,11 @@ const GRADED_SAMPLE = /* glsl */ `
 			float grain = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
 			vec4 sum = vec4( 0.0 );
 			for ( int tap = 0; tap < ${TAPS}; tap ++ ) {
-				vec2 baseUv = vUv - stride * ( float( tap ) + grain );
+				vec2 baseUv = clamp( vUv - stride * ( float( tap ) + grain ), 0.0, 1.0 );
 				vec4 c = texture2D( tDiffuse, baseUv );
 				if ( boostGrade > 0.0 && rad > 0.60 ) {
-					c.r = texture2D( tDiffuse, baseUv + caShift ).r;
-					c.b = texture2D( tDiffuse, baseUv - caShift ).b;
+					c.r = texture2D( tDiffuse, clamp( baseUv + caShift, 0.0, 1.0 ) ).r;
+					c.b = texture2D( tDiffuse, clamp( baseUv - caShift, 0.0, 1.0 ) ).b;
 				}
 				sum += c;
 			}
@@ -89,6 +89,10 @@ export class BoostGrade {
         : Math.max(target, this.value - step);
     return this.value;
   }
+
+  reset(): void {
+    this.value = 0;
+  }
 }
 
 export class SpeedFeel {
@@ -99,6 +103,12 @@ export class SpeedFeel {
   update(speedShare: number, boost: boolean, dt: number, reducedMotion: boolean): void {
     this.grade = this.boost.update(boost, dt, reducedMotion);
     this.blur = speedBlurStrength(speedShare, reducedMotion, this.grade);
+  }
+
+  reset(): void {
+    this.blur = 0;
+    this.grade = 0;
+    this.boost.reset();
   }
 }
 

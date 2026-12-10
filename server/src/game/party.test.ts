@@ -7,6 +7,7 @@ import {
   defaultPersona,
   encodePersona,
   partyBotTarget,
+  realSecondsRemaining,
   type CityId,
   type GameplayMessage,
   type PartySettings,
@@ -579,14 +580,14 @@ describe("Party countdown", () => {
       const { world, host } = await startedParty(2, { sharedClock: 90 });
       expect(world.options.party).toEqual({
         roundSeconds: 90,
-        hardCapSeconds: 90 + PARTY.overtimeSeconds,
+        hardCapSeconds: realSecondsRemaining(90),
         countdownSeconds: PARTY.countdownSeconds,
         sharedClock: true,
       });
       expect(host.inbox.last("roundStart")).toMatchObject({ roundSeconds: 90 });
       await settle(PARTY.countdownSeconds * 1000);
       expect(host.inbox.last("partyState")).toMatchObject({
-        endsInMs: (90 + PARTY.overtimeSeconds) * 1000,
+        endsInMs: realSecondsRemaining(90) * 1000,
       });
     });
   });
@@ -1010,7 +1011,7 @@ describe("Default party settings", () => {
     await settle();
     expect(worlds[0]!.options.party).toMatchObject({
       roundSeconds: 180,
-      hardCapSeconds: 180 + PARTY.overtimeSeconds,
+      hardCapSeconds: realSecondsRemaining(180),
       sharedClock: true,
     });
     expect(host.inbox.last("roundStart")).toMatchObject({ roundSeconds: 180 });
