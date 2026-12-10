@@ -46,6 +46,13 @@ describe("rollItem", () => {
       expect(weights.reduce((sum, w) => sum + w, 0)).toBeCloseTo(1);
     }
   });
+
+  it("never rolls pinball from street parcels", () => {
+    const random = seededRandom(11);
+    for (let i = 0; i < 2000; i++) {
+      expect(rollItem(random, 0.5)).not.toBe("pinball");
+    }
+  });
 });
 
 describe("ParcelField", () => {

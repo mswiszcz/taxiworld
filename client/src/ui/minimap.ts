@@ -97,6 +97,7 @@ export interface MinimapState {
   cabs: readonly MinimapCab[];
   landmarks: readonly LandmarkMark[];
   surge?: { position: Vec2; radius: number } | undefined;
+  chaosOrb?: { position: Vec2; color: string; live: boolean } | undefined;
   revengeNet?: number | undefined;
   time?: number;
 }
@@ -265,6 +266,14 @@ export class Minimap {
       this.surgeZone(
         toMap(state.surge.position),
         (state.surge.radius / frame.metresPerPixel) * depthScale(frame, state.surge.position),
+        state.time ?? 0,
+      );
+    }
+    if (state.chaosOrb) {
+      this.chaosOrbMarker(
+        toMap(state.chaosOrb.position),
+        state.chaosOrb.color,
+        state.chaosOrb.live,
         state.time ?? 0,
       );
     }
@@ -756,6 +765,23 @@ export class Minimap {
     context.stroke();
     context.setLineDash([]);
     context.restore();
+  }
+
+  private chaosOrbMarker(point: Vec2, color: string, live: boolean, time: number): void {
+    const pulse = 1 + Math.sin(time * 6) * 0.16;
+    const size = (live ? 9 : 7) * pulse;
+    this.marker(point, this.markerScale, (context) => {
+      context.save();
+      context.rotate(Math.PI / 4);
+      context.fillStyle = color;
+      context.strokeStyle = "#ffffff";
+      context.lineWidth = 2.5;
+      context.beginPath();
+      context.rect(-size / 2, -size / 2, size, size);
+      context.fill();
+      context.stroke();
+      context.restore();
+    });
   }
 
   private dot(

@@ -76,6 +76,12 @@ export class CoinField {
     }
   }
 
+  respawnAll(): void {
+    for (const group of this.groups) {
+      group.respawnAt = group.respawnAt.map(() => null);
+    }
+  }
+
   collect(collector: CoinCollector, now: number): CoinPickup[] {
     const { car, radius, coinRadius } = collector;
     const pickups: CoinPickup[] = [];

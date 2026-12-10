@@ -11,6 +11,7 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   NearestFilter,
+  OctahedronGeometry,
   PerspectiveCamera,
   Shape,
   SRGBColorSpace,
@@ -431,6 +432,161 @@ export class DestinationBeacon {
     drawArcadeLabel(context, label.kicker, label.title, "#ffc21a");
     texture.needsUpdate = true;
     this.drawnLabel = label;
+  }
+}
+
+export class ChaosOrbBeacon {
+  readonly root = new Group();
+  private label: Sprite | undefined;
+  private drawnKicker = "";
+  private drawnTitle = "";
+  private drawnAccent = "";
+  private readonly column: Mesh;
+  private readonly columnMaterial: MeshBasicMaterial;
+  private readonly orb: Mesh;
+  private readonly orbMaterial: MeshStandardMaterial;
+  private readonly glowClock: Clock;
+  private readonly owned: (Material | Texture | { dispose: () => void })[] = [];
+  private readonly viewport = new Vector2();
+  private readonly eye = new Vector3();
+  private readonly anchor = new Vector3();
+  private readonly eyePoint: Point3 = [0, 0, 0];
+  private readonly anchorPoint: Point3 = [0, 0, 0];
+
+  constructor(
+    private readonly radius = 7,
+    private readonly effects: MarkerEffects = FULL_EFFECTS,
+  ) {
+    const glowing = breathingMaterial(glowStrength(effects.bloom));
+    const glowGeometry = beaconGlowGeometry(radius);
+    this.glowClock = glowing.clock;
+    const glow = new Mesh(glowGeometry, glowing.material);
+
+    const columnMat = columnMaterial();
+    const columnGeometry = beaconColumnGeometry(radius);
+    const column = new Mesh(columnGeometry, columnMat);
+    column.renderOrder = COLUMN_RENDER_ORDER;
+    this.column = column;
+    this.columnMaterial = columnMat;
+
+    const orbGeometry = new OctahedronGeometry(1.5, 1);
+    const orbMaterial = new MeshStandardMaterial({
+      color: "#ec4899",
+      emissive: "#ec4899",
+      emissiveIntensity: 1.1,
+      roughness: 0.2,
+      metalness: 0.1,
+      transparent: true,
+      opacity: 0.95,
+    });
+    const orb = new Mesh(orbGeometry, orbMaterial);
+    orb.position.y = 3.2;
+    this.orb = orb;
+    this.orbMaterial = orbMaterial;
+
+    this.owned.push(
+      glowing.material,
+      glowGeometry,
+      columnMat,
+      columnGeometry,
+      orbGeometry,
+      orbMaterial,
+    );
+    this.root.add(column, glow, orb);
+    this.root.visible = false;
+  }
+
+  show(x: number, y: number, z: number, color: string, live: boolean, label: DropoffLabel): void {
+    this.root.visible = true;
+    toScene(x, y, z, this.root.position);
+    this.columnMaterial.color.set(color);
+    this.orbMaterial.color.set(color);
+    this.orbMaterial.emissive.set(color);
+    this.orbMaterial.opacity = live ? 0.96 : 0.45;
+    this.orb.scale.setScalar(live ? 1.1 : 0.72);
+    if (!this.label) {
+      this.createLabel(label, color);
+    } else if (
+      this.drawnKicker !== label.kicker ||
+      this.drawnTitle !== label.title ||
+      this.drawnAccent !== color
+    ) {
+      this.redrawLabel(label, color);
+    }
+  }
+
+  hide(): void {
+    this.root.visible = false;
+  }
+
+  animate(time: number, eye: Vector3): void {
+    const fade = columnFade(
+      Math.hypot(eye.x - this.root.position.x, eye.z - this.root.position.z),
+      this.radius,
+    );
+    this.columnMaterial.opacity = fade;
+    this.column.visible = fade > 0;
+    const moving = motionTime(time, this.effects.reducedMotion);
+    this.glowClock.value = moving;
+    if (!this.effects.reducedMotion) {
+      this.orb.position.y = 3.2 + Math.sin(time * 3.2) * 0.45;
+      this.orb.rotation.y = time * 1.8;
+    }
+  }
+
+  dispose(): void {
+    this.label?.material.map?.dispose();
+    this.label?.material.dispose();
+    for (const resource of this.owned) resource.dispose();
+  }
+
+  private createLabel(label: DropoffLabel, accent: string): void {
+    this.label = new Sprite(
+      new SpriteMaterial({
+        map: canvasTexture(LABEL_WIDTH, LABEL_HEIGHT, (context) =>
+          drawArcadeLabel(context, label.kicker, label.title, accent),
+        ),
+        depthTest: false,
+        fog: false,
+      }),
+    );
+    this.label.renderOrder = 10;
+    this.label.material.sizeAttenuation = false;
+    this.label.frustumCulled = false;
+    this.label.onBeforeRender = (renderer, _scene, camera) => this.placeLabel(renderer, camera);
+    this.root.add(this.label);
+    this.drawnKicker = label.kicker;
+    this.drawnTitle = label.title;
+    this.drawnAccent = accent;
+  }
+
+  private placeLabel(renderer: { getSize: (target: Vector2) => Vector2 }, camera: Camera): void {
+    const label = this.label;
+    if (!label || !(camera instanceof PerspectiveCamera)) return;
+    const anchor = this.root.getWorldPosition(this.anchor);
+    const eye = camera.getWorldPosition(this.eye);
+    const { offset, scale } = labelPlacement(
+      copyPoint(this.eyePoint, eye),
+      copyPoint(this.anchorPoint, anchor),
+      { viewportHeight: renderer.getSize(this.viewport).y, fov: camera.fov, far: camera.far },
+    );
+    label.position.fromArray(offset);
+    label.scale.set(scale[0], scale[1], 1);
+    label.updateMatrixWorld();
+  }
+
+  private redrawLabel(label: DropoffLabel, accent: string): void {
+    const texture = this.label?.material.map;
+    if (!texture) return;
+    const canvas = texture.image as HTMLCanvasElement;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Canvas 2D is not available");
+    context.clearRect(0, 0, LABEL_WIDTH, LABEL_HEIGHT);
+    drawArcadeLabel(context, label.kicker, label.title, accent);
+    texture.needsUpdate = true;
+    this.drawnKicker = label.kicker;
+    this.drawnTitle = label.title;
+    this.drawnAccent = accent;
   }
 }
 

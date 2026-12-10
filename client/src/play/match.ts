@@ -1,6 +1,7 @@
 import { MathUtils, Vector3 } from "three";
 import {
   CARS,
+  CHAOS_ORBS,
   IDLE_INPUT,
   ITEMS,
   PARTY,
@@ -122,7 +123,7 @@ import { cabLabels } from "../render/cabSize.ts";
 import type { CameraDrive } from "../render/chaseCamera.ts";
 import { toScene } from "../render/coords.ts";
 import { Fauna } from "../render/fauna/fauna.ts";
-import { DestinationBeacon, GuideArrow, PickupRing } from "../render/markers.ts";
+import { ChaosOrbBeacon, DestinationBeacon, GuideArrow, PickupRing } from "../render/markers.ts";
 import { cabSize } from "../render/models/car.ts";
 import { PASSENGER_HEX } from "../render/models/people.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
@@ -269,6 +270,8 @@ export class Match {
   private personalGps = loadGps();
   private beacon: DestinationBeacon | undefined;
   private surgeBeacon: DestinationBeacon | undefined;
+  private chaosBeacon: ChaosOrbBeacon | undefined;
+  private londonFogIntensity = 0;
   private pickupRing: PickupRing | undefined;
   private passengerColor: string | undefined;
   private passengerName: string | undefined;
@@ -438,6 +441,7 @@ export class Match {
     };
     const beacon = (this.beacon = new DestinationBeacon(undefined, markerEffects));
     const surgeBeacon = (this.surgeBeacon = new DestinationBeacon(16, markerEffects, "surge"));
+    const chaosBeacon = (this.chaosBeacon = new ChaosOrbBeacon(undefined, markerEffects));
     const pickupRing = (this.pickupRing = new PickupRing(undefined, markerEffects));
     this.feel = new CabFeel(scene, this.audio.sound, music);
     const minimapStart = performance.now();
@@ -515,6 +519,7 @@ export class Match {
     director.measure(this.routeRibbon.mesh, "route ribbon");
     director.measure(beacon.root, "beacon");
     director.measure(surgeBeacon.root, "surge beacon");
+    director.measure(chaosBeacon.root, "chaos beacon");
     director.measure(pickupRing.root, "pickup ring");
     director.measure(this.coinRun.view.root, "coins");
     director.measure(this.smash.chunks.mesh, "street debris");
@@ -524,6 +529,7 @@ export class Match {
       this.routeRibbon.mesh,
       beacon.root,
       surgeBeacon.root,
+      chaosBeacon.root,
       pickupRing.root,
       scene.effects.root,
       this.coinRun.view.root,
@@ -645,6 +651,7 @@ export class Match {
     this.routeRibbon?.dispose();
     this.beacon?.dispose();
     this.surgeBeacon?.dispose();
+    this.chaosBeacon?.dispose();
     this.arrow.dispose();
     this.pickupRing?.dispose();
     this.fauna?.dispose();
@@ -816,6 +823,26 @@ export class Match {
     }
     const hud = this.hud;
     if (!hud) return;
+    if (event.kind === "chaosOrbSpawned") {
+      const spec = CHAOS_ORBS[event.orb];
+      const where = this.landmarkName(event.landmark) ?? "London";
+      hud.burst([`${spec.icon} ${spec.name.toUpperCase()} LIVE!`, `Race to ${where}!`], "good");
+      this.audio.sound.blip(1.5);
+      return;
+    }
+    if (event.kind === "chaosOrbStarted") {
+      const spec = CHAOS_ORBS[event.orb];
+      const isClaimer = event.claimerNet === this.selfNet;
+      hud.shout({
+        main: `${spec.icon} ${spec.globalLabel}`,
+        value: isClaimer ? spec.claimerPerk.toUpperCase() : "SURVIVE!",
+        tone: isClaimer ? "item-rare" : "bonus",
+        durationMs: 2200,
+      });
+      if (event.orb === "coinShower") this.audio.sound.coin(0);
+      else this.audio.sound.cue("whoosh");
+      return;
+    }
     const mine = event.net === this.selfNet;
     this.animateRiders(event, mine);
     switch (event.kind) {
@@ -954,6 +981,36 @@ export class Match {
           this.audio.sound.blip(1.5);
         }
         return;
+      case "chaosOrbClaimed": {
+        const spec = CHAOS_ORBS[event.orb];
+        if (mine) {
+          hud.tip({
+            key: "chaosOrb",
+            title: "ORB BOUNTY",
+            value: `+${formatMoney(event.bounty)}`,
+            combo: 0,
+          });
+          hud.shout({
+            main: `${spec.icon} ${spec.name.toUpperCase()}!`,
+            value: `+${formatMoney(event.bounty)}`,
+            tag: spec.claimerPerk.toUpperCase(),
+            sub: `STARTS IN ${Math.ceil(event.windup)}s`,
+            tone: "item-rare",
+            durationMs: 2600,
+          });
+          this.audio.sound.cheer();
+          buzz(BUZZ_LONG);
+        } else {
+          hud.shout({
+            main: `${spec.icon} ${event.claimerName} GRABBED ${spec.short}!`,
+            value: `BRACE IN ${Math.ceil(event.windup)}s!`,
+            tone: "bonus",
+            durationMs: 2600,
+          });
+          this.audio.sound.cue(event.orb === "rushHour" ? "horn" : "whoosh");
+        }
+        return;
+      }
       case "itemUsed": {
         if (event.item === "vault") {
           const at = this.cabPosition(event.net);
@@ -1961,6 +2018,41 @@ export class Match {
       this.surgeBeacon?.hide();
     }
     this.surgeBeacon?.animate(this.time, stage.camera.position);
+    const chaosOrb = snapshot?.chaosOrb;
+    const chaosLandmark = chaosOrb ? city.landmarks[chaosOrb.landmark] : undefined;
+    if (
+      chaosOrb &&
+      chaosLandmark &&
+      (chaosOrb.phase === "telegraph" || chaosOrb.phase === "active")
+    ) {
+      const [cx, cy] = chaosLandmark.position;
+      const spec = CHAOS_ORBS[chaosOrb.kind];
+      const live = chaosOrb.phase === "active";
+      this.chaosBeacon?.show(cx, cy, this.drawnHeight(cx, cy), spec.color, live, {
+        kicker: live
+          ? `${spec.icon} ${spec.short} ORB`
+          : `${spec.icon} ${spec.short} IN ${Math.max(1, Math.ceil(chaosOrb.remaining))}s`,
+        title: live ? "GRAB IT!" : chaosLandmark.name.toUpperCase(),
+      });
+    } else {
+      this.chaosBeacon?.hide();
+    }
+    this.chaosBeacon?.animate(this.time, stage.camera.position);
+
+    const fogActive =
+      chaosOrb?.kind === "londonFog" &&
+      (chaosOrb.phase === "windup" || chaosOrb.phase === "running");
+    const targetFog = fogActive ? 1 : 0;
+    const fogRate = targetFog > this.londonFogIntensity ? dt / 3 : dt / 1.5;
+    if (this.londonFogIntensity < targetFog) {
+      this.londonFogIntensity = Math.min(targetFog, this.londonFogIntensity + fogRate);
+    } else if (this.londonFogIntensity > targetFog) {
+      this.londonFogIntensity = Math.max(targetFog, this.londonFogIntensity - fogRate);
+    }
+    stage.setLondonFog(
+      this.londonFogIntensity,
+      Boolean(chaosOrb?.kind === "londonFog" && chaosOrb.claimerNet === this.selfNet),
+    );
     this.showPickupRing(position, hailing);
     this.scene?.cityView.animate(this.time, stage.camera.position);
     this.fauna?.update(this.time, own, stage.camera.position, worldView.carThreats);
@@ -2163,6 +2255,18 @@ export class Match {
           surge && surgeLandmark
             ? { position: surgeLandmark.position, radius: SURGE.radius }
             : undefined,
+        chaosOrb: (() => {
+          const orb = snapshot?.chaosOrb;
+          const orbLandmark = orb ? this.city?.landmarks[orb.landmark] : undefined;
+          if (!orb || !orbLandmark || (orb.phase !== "telegraph" && orb.phase !== "active")) {
+            return undefined;
+          }
+          return {
+            position: orbLandmark.position,
+            color: CHAOS_ORBS[orb.kind].color,
+            live: orb.phase === "active",
+          };
+        })(),
         revengeNet: self?.revengeTarget ?? undefined,
         time: this.time,
       });
@@ -2391,6 +2495,23 @@ export class Match {
             timeLeft: this.snapshot.surge.remaining,
             mega: this.snapshot.surge.mega,
           }
+        : undefined,
+      chaosOrb: this.snapshot?.chaosOrb
+        ? (() => {
+            const orb = this.snapshot.chaosOrb;
+            const spec = CHAOS_ORBS[orb.kind];
+            return {
+              icon: spec.icon,
+              name: spec.name,
+              phase: orb.phase,
+              landmark: this.landmarkName(orb.landmark) ?? "London",
+              timeLeft: orb.remaining,
+              claimerName: orb.claimerName,
+              isClaimer: orb.claimerNet === this.selfNet,
+              claimerPerk: spec.claimerPerk,
+              color: spec.color,
+            };
+          })()
         : undefined,
       coinBoost: self?.coinBoost,
     });

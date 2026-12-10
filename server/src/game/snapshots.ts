@@ -1,4 +1,6 @@
 import {
+  CHAOS_ORB_KINDS,
+  CHAOS_ORB_PHASES,
   INTEREST_RADIUS,
   encodeCar,
   encodeCoins,
@@ -8,6 +10,7 @@ import {
   encodeTraffic,
   isPassengerUnlocked,
   type BoardTuple,
+  type ChaosOrbTuple,
   type CoinTuple,
   type CrownTuple,
   type CustomerTuple,
@@ -40,7 +43,16 @@ export function withinInterest(viewer: Cab, subject: Cab | undefined): boolean {
 
 export function eventVisible(event: GameEvent, viewer: Cab, simulation: Simulation): boolean {
   if (event.kind === "propRestored") return true;
-  if (event.kind === "joined" || event.kind === "left" || event.kind === "propBroken") return true;
+  if (
+    event.kind === "joined" ||
+    event.kind === "left" ||
+    event.kind === "propBroken" ||
+    event.kind === "chaosOrbSpawned" ||
+    event.kind === "chaosOrbClaimed" ||
+    event.kind === "chaosOrbStarted"
+  ) {
+    return true;
+  }
   if (event.net === viewer.net) return true;
   if (event.kind === "shiftOver" || event.kind === "scare" || event.kind === "sight") return false;
   if (event.kind === "poach" && event.victim === viewer.net) return true;
@@ -65,6 +77,7 @@ export class SnapshotFrame {
   private readonly board: BoardTuple[];
   private readonly crown: CrownTuple | null;
   private readonly surge: SurgeTuple | null;
+  private readonly chaosOrb: ChaosOrbTuple | null;
 
   constructor(private readonly simulation: Simulation) {
     this.cars = [...simulation.cabs()].map((cab) => encodeCar(simulation.carView(cab)));
@@ -92,6 +105,24 @@ export class SnapshotFrame {
       Math.round(surge.remaining * 10) / 10,
       ...(surge.mega ? ([1] as const) : ([] as const)),
     ];
+    const chaosOrb = simulation.activeChaosOrb();
+    this.chaosOrb = chaosOrb
+      ? chaosOrb.claimerNet !== undefined && chaosOrb.claimerName !== undefined
+        ? [
+            CHAOS_ORB_KINDS.indexOf(chaosOrb.kind),
+            CHAOS_ORB_PHASES.indexOf(chaosOrb.phase),
+            chaosOrb.landmark,
+            Math.round(chaosOrb.remaining * 10) / 10,
+            chaosOrb.claimerNet,
+            chaosOrb.claimerName,
+          ]
+        : [
+            CHAOS_ORB_KINDS.indexOf(chaosOrb.kind),
+            CHAOS_ORB_PHASES.indexOf(chaosOrb.phase),
+            chaosOrb.landmark,
+            Math.round(chaosOrb.remaining * 10) / 10,
+          ]
+      : null;
   }
 
   messageFor(cab: Cab): SnapshotMessage {
@@ -122,6 +153,7 @@ export class SnapshotFrame {
       b: this.board,
       w: this.crown,
       z: this.surge,
+      o: this.chaosOrb,
       s: encodeSelf(this.simulation.selfState(cab)),
     };
   }

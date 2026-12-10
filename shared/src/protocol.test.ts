@@ -112,6 +112,30 @@ describe("snapshot encoding", () => {
     expect(decodeSnapshot(wire)).toEqual(original);
   });
 
+  it("round-trips chaosOrb across telegraph, claimed windup, and null states", () => {
+    const telegraph = snapshot({
+      chaosOrb: { kind: "pinballBomb", phase: "telegraph", landmark: 2, remaining: 9.4 },
+    });
+    expect(decodeSnapshot(JSON.parse(JSON.stringify(encodeSnapshot(telegraph))))).toEqual(
+      telegraph,
+    );
+
+    const windup = snapshot({
+      chaosOrb: {
+        kind: "londonFog",
+        phase: "windup",
+        landmark: 1,
+        remaining: 2.7,
+        claimerNet: 5,
+        claimerName: "Ace",
+      },
+    });
+    expect(decodeSnapshot(JSON.parse(JSON.stringify(encodeSnapshot(windup))))).toEqual(windup);
+
+    const empty = snapshot({ chaosOrb: null });
+    expect(decodeSnapshot(JSON.parse(JSON.stringify(encodeSnapshot(empty))))).toEqual(empty);
+  });
+
   it("rounds positions to centimetres", () => {
     const encoded = encodeSnapshot(
       snapshot({

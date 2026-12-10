@@ -2,6 +2,7 @@ import {
   LICENCE_GRADES,
   cabTierBonus,
   type CabTier,
+  type ChaosOrbPhase,
   type FareRating,
   type ItemId,
   type PassengerKind,
@@ -97,6 +98,19 @@ export interface HudFrame {
   tier?: CabTier | undefined;
   rushHour?: boolean | undefined;
   surge?: { landmark: string; timeLeft: number; mega?: boolean } | undefined;
+  chaosOrb?:
+    | {
+        icon: string;
+        name: string;
+        phase: ChaosOrbPhase;
+        landmark: string;
+        timeLeft: number;
+        claimerName?: string;
+        isClaimer?: boolean;
+        claimerPerk: string;
+        color: string;
+      }
+    | undefined;
   coinBoost?: number | undefined;
 }
 
@@ -229,6 +243,7 @@ export class Hud {
   private readonly flightLayer = el("div", { class: "hud-flight-layer", "aria-hidden": "true" });
   private readonly banner = el("div", { class: "hud-banner", role: "status", hidden: true });
   private readonly surgeBanner = el("div", { class: "hud-surge", role: "status", hidden: true });
+  private readonly chaosBanner = el("div", { class: "hud-chaos", role: "status", hidden: true });
   private readonly boostBadge = el("span", { class: "hud-boost-badge ink", hidden: true });
   private readonly streakBadge = el("span", { class: "hud-streak-badge ink", hidden: true });
   private readonly speedLines = el("div", {
@@ -306,7 +321,7 @@ export class Hud {
       this.speedLines,
       options.tags,
       this.banner,
-      this.surgeBanner,
+      el("div", { class: "hud-banners" }, this.surgeBanner, this.chaosBanner),
       this.action,
       el(
         "div",
@@ -429,6 +444,27 @@ export class Hud {
         this.surgeBanner,
         `${multLabel} · ${frame.surge.landmark} · ${Math.max(1, Math.ceil(frame.surge.timeLeft))}s`,
       );
+    }
+    this.chaosBanner.hidden = !frame.chaosOrb;
+    if (frame.chaosOrb) {
+      const orb = frame.chaosOrb;
+      const secs = Math.max(1, Math.ceil(orb.timeLeft));
+      this.chaosBanner.classList.toggle("is-windup", orb.phase === "windup");
+      this.chaosBanner.style.borderColor = orb.color;
+      let text: string;
+      if (orb.phase === "telegraph") {
+        text = `${orb.icon} ${orb.name.toUpperCase()} at ${orb.landmark} in ${secs}s`;
+      } else if (orb.phase === "active") {
+        text = `${orb.icon} ${orb.name.toUpperCase()} LIVE at ${orb.landmark} · ${secs}s`;
+      } else if (orb.phase === "windup") {
+        const who = orb.isClaimer ? "YOU" : (orb.claimerName ?? "Rival");
+        text = `${orb.icon} ${who} GRABBED ${orb.name.toUpperCase()} — BRACE IN ${secs}s!`;
+      } else {
+        text = orb.isClaimer
+          ? `${orb.icon} ${orb.name.toUpperCase()} · ${orb.claimerPerk} active · ${secs}s`
+          : `${orb.icon} ${orb.name.toUpperCase()} ACTIVE · ${secs}s`;
+      }
+      setText(this.chaosBanner, text);
     }
     const boostShifts = frame.coinBoost ?? 0;
     this.boostBadge.hidden = boostShifts <= 0;

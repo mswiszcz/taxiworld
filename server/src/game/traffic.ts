@@ -1,4 +1,5 @@
 import {
+  CHAOS_ORB_CONFIG,
   createCarState,
   DECK_STEP,
   flungVelocity,
@@ -174,6 +175,8 @@ export class Traffic {
   private readonly paths: Path[];
   private readonly laneStarts: number[] = [];
   private readonly totalCars: number;
+  private readonly baseCount: number;
+  private nextId: number;
 
   constructor(
     private readonly network: RoadNetwork,
@@ -195,9 +198,32 @@ export class Traffic {
       return { starts, length };
     });
     this.totalCars = total;
-    if (total === 0) return;
+    if (total === 0) {
+      this.baseCount = 0;
+      this.nextId = 0;
+      return;
+    }
     const count = trafficCount(total, maxCars);
     for (let id = 0; id < count; id++) this.cars.push(this.spawn(id));
+    this.baseCount = this.cars.length;
+    this.nextId = count;
+  }
+
+  setDensityScale(scale: number, maxExtra: number = CHAOS_ORB_CONFIG.rushHourMaxExtraCars): void {
+    if (this.totalCars === 0) return;
+    const target = Math.min(
+      this.baseCount + maxExtra,
+      Math.max(this.baseCount, Math.round(this.baseCount * scale)),
+    );
+    while (this.cars.length < target) this.cars.push(this.spawn(this.nextId++));
+    while (this.cars.length > target) {
+      const idx = this.cars.findIndex(
+        (car, index) => index >= this.baseCount && car.knock === null,
+      );
+      if (idx !== -1) this.cars.splice(idx, 1);
+      else if (this.cars.length > this.baseCount) this.cars.pop();
+      else break;
+    }
   }
 
   step(dt: number, cabs: readonly Kinematic[] = [], escorts: readonly EscortSource[] = []): void {

@@ -2,6 +2,7 @@ import {
   CAB_PERKS,
   CARS,
   CAR_IDS,
+  CHAOS_ORB_CONFIG,
   COINS,
   cabBuild,
   encodeBuild,
@@ -75,6 +76,7 @@ import {
   type BodyShape,
   type CarBody,
   type CarView,
+  type ChaosOrbView,
   type CityData,
   type CityEvent,
   type CityId,
@@ -100,6 +102,7 @@ import {
 } from "@taxiworld/shared";
 import { BotPilot, BOT_PLANS_PER_TICK, type BotWorld } from "./bots.ts";
 import type { Cab, CabProfile, Fare } from "./cab.ts";
+import { ChaosOrbDirector, type ChaosOrbStepOutcome } from "./chaosOrb.ts";
 import { CoinField, coinTarget } from "./coins.ts";
 import { InputQueue } from "./inputQueue.ts";
 import {
@@ -322,6 +325,7 @@ export class Simulation implements ItemContext {
   readonly traffic: Traffic;
   readonly world: CollisionWorld;
   private readonly surge: SurgeDirector;
+  private readonly chaosOrb: ChaosOrbDirector;
   private restores: { index: number; at: number }[] = [];
   private midasDrops: { x: number; y: number; owner: number; expiresAt: number; coins: number }[] =
     [];
@@ -362,6 +366,7 @@ export class Simulation implements ItemContext {
     this.world = new CollisionWorld(data);
     this.traffic = new Traffic(options.city.network, TRAFFIC_MAX_CARS, this.random, this.world);
     this.surge = new SurgeDirector(options.city, !options.party, this.random);
+    this.chaosOrb = new ChaosOrbDirector({ ...options.city, data }, this.random);
     this.balanceBots();
     this.refill();
   }
@@ -384,6 +389,10 @@ export class Simulation implements ItemContext {
 
   activeSurge(): ActiveSurge | null {
     return this.surge.active(this.now);
+  }
+
+  activeChaosOrb(): ChaosOrbView | null {
+    return this.chaosOrb.view(this.now);
   }
 
   get humans(): number {
@@ -575,6 +584,8 @@ export class Simulation implements ItemContext {
     if (this.now >= this.roundEnd - CLOCK_EPSILON && !anyHumanActive) {
       this.roundEnd = this.now + NEXT_SHIFT_SECONDS;
       this.surge.reset(this.now);
+      this.chaosOrb.reset(this.now);
+      this.traffic.setDensityScale(1);
     }
     this.beginShift(cab, Math.max(0, this.roundEnd - this.now));
   }
@@ -597,6 +608,8 @@ export class Simulation implements ItemContext {
   startRound(humans: readonly string[]): number {
     if (!this.options.party) throw new Error("party mode: off");
     if (this.round) throw new Error("party mode: round already started");
+    this.chaosOrb.reset(this.now);
+    this.traffic.setDensityScale(1);
     const { countdownSeconds, hardCapSeconds } = this.options.party;
     const go = this.tick + Math.round(countdownSeconds * TICK_RATE);
     const listed = [...new Set(humans)].filter((id) => {
@@ -626,6 +639,8 @@ export class Simulation implements ItemContext {
     this.tick++;
     this.now += TICK_DT;
     this.surge.step(this.now);
+    const chaosOutcome = this.chaosOrb.step(this.now);
+    if (chaosOutcome) this.onChaosOrbTransition(chaosOutcome);
     this.planSlots = BOT_PLANS_PER_TICK;
     this.startDueRound();
     this.pilotBots();
@@ -650,6 +665,7 @@ export class Simulation implements ItemContext {
       this.observePassenger(cab, collided);
     }
     this.collectParcels();
+    this.collectChaosOrb();
     this.collectCoins();
     this.stepMidasDrops();
     this.attractCustomers();
@@ -1851,6 +1867,85 @@ export class Simulation implements ItemContext {
     });
   }
 
+  private collectChaosOrb(): void {
+    for (const cab of this.byNet.values()) {
+      if (!cab.onShift || cab.parked) continue;
+      const claim = this.chaosOrb.tryClaim(
+        {
+          net: cab.net,
+          bot: cab.profile.bot,
+          onShift: cab.onShift,
+          parked: cab.parked,
+          x: cab.car.x,
+          y: cab.car.y,
+          name: cab.profile.name,
+        },
+        this.now,
+      );
+      if (!claim) continue;
+      cab.money = roundCents(cab.money + claim.bounty);
+      cab.car.nitro = 1;
+      this.events.push({
+        kind: "chaosOrbClaimed",
+        net: cab.net,
+        orb: claim.orb,
+        landmark: claim.landmark,
+        bounty: claim.bounty,
+        windup: claim.windup,
+        claimerName: cab.profile.name,
+      });
+      break;
+    }
+  }
+
+  private onChaosOrbTransition(outcome: ChaosOrbStepOutcome): void {
+    if (outcome.kind === "spawned") {
+      this.events.push({ kind: "chaosOrbSpawned", orb: outcome.orb, landmark: outcome.landmark });
+      return;
+    }
+    if (outcome.kind === "ended") {
+      if (outcome.orb === "rushHour") this.traffic.setDensityScale(1);
+      return;
+    }
+    this.events.push({
+      kind: "chaosOrbStarted",
+      orb: outcome.orb,
+      claimerNet: outcome.claimerNet,
+      duration: outcome.duration,
+    });
+    const claimer = this.byNet.get(outcome.claimerNet);
+    switch (outcome.orb) {
+      case "pinballBomb":
+        if (claimer && this.solid(claimer))
+          addEffect(claimer.effects, "juggernaut", outcome.duration);
+        for (const cab of this.byNet.values()) {
+          if (cab.net !== outcome.claimerNet && cab.onShift && this.solid(cab)) {
+            addEffect(cab.effects, "pinball", outcome.duration);
+          }
+        }
+        break;
+      case "rushHour":
+        this.traffic.setDensityScale(CHAOS_ORB_CONFIG.rushHourTrafficScale);
+        if (claimer && this.solid(claimer))
+          addEffect(claimer.effects, "juggernaut", outcome.duration);
+        break;
+      case "coinShower":
+        this.coins.respawnAll();
+        this.parcels.respawnAll();
+        if (claimer && this.solid(claimer)) addEffect(claimer.effects, "magnet", outcome.duration);
+        break;
+      case "londonFog":
+        break;
+      case "driftStorm":
+        for (const cab of this.byNet.values()) {
+          if (cab.onShift && this.solid(cab)) {
+            addEffect(cab.effects, "driftStorm", outcome.duration);
+          }
+        }
+        break;
+    }
+  }
+
   private collectParcels(): void {
     this.parcels.respawn(this.now);
     for (const cab of this.byNet.values()) {
@@ -2001,10 +2096,15 @@ export class Simulation implements ItemContext {
     const speedBonus = shared ? SPEED_BONUS[rating] : 0;
     const rushHour = this.inRushHour(cab);
     const rushBonus = rushHour ? RUSH_HOUR.fareBonus : 0;
-    const perkFactor =
-      cab.spec.perk?.id === "vipMagnet" && (fare.passenger === "vip" || fare.passenger === "group")
-        ? CAB_PERKS.vipMagnetFareFactor
+    const chaosRunning = this.chaosOrb.runningEffect();
+    const stormPerk =
+      chaosRunning?.kind === "driftStorm" && chaosRunning.claimerNet === cab.net
+        ? CHAOS_ORB_CONFIG.driftStormFareMultiplier
         : 1;
+    const perkFactor =
+      (cab.spec.perk?.id === "vipMagnet" && (fare.passenger === "vip" || fare.passenger === "group")
+        ? CAB_PERKS.vipMagnetFareFactor
+        : 1) * stormPerk;
     const {
       fareMoney,
       tips,
@@ -2287,8 +2387,14 @@ export class Simulation implements ItemContext {
       this.worldAllowedPassengers(),
     );
     this.customers.trim(target, everyone, INTEREST_RADIUS, this.now);
-    this.parcels.resize(parcelTarget(everyone.length));
-    this.coins.resize(coinTarget(everyone.length), everyone);
+    const coinShower = this.chaosOrb.runningEffect()?.kind === "coinShower";
+    this.parcels.resize(
+      parcelTarget(everyone.length) + (coinShower ? CHAOS_ORB_CONFIG.coinShowerExtraParcels : 0),
+    );
+    this.coins.resize(
+      coinTarget(everyone.length) + (coinShower ? CHAOS_ORB_CONFIG.coinShowerExtraCoins : 0),
+      everyone,
+    );
   }
 
   private nearestSpawnPoint(car: { x: number; y: number }): Vec2 {

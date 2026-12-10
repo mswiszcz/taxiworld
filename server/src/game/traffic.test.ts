@@ -1038,3 +1038,23 @@ describe("with an event stretch", () => {
     });
   });
 });
+
+describe("Traffic.setDensityScale", () => {
+  it("scales traffic up within maxExtra and restores cleanly back to base", () => {
+    const network = new RoadNetwork(denseLoop());
+    const traffic = new Traffic(
+      network,
+      6,
+      seeded(5),
+      ground(() => 0),
+    );
+    const base = traffic.cars.length;
+    expect(base).toBeGreaterThan(0);
+
+    traffic.setDensityScale(2, 4);
+    expect(traffic.cars.length).toBe(Math.min(base + 4, base * 2));
+
+    traffic.setDensityScale(1);
+    expect(traffic.cars.length).toBe(base);
+  });
+});

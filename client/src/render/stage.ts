@@ -23,6 +23,7 @@ import {
 import "./flatNormals.ts";
 import "./vertexAo.ts";
 import "./stylizedLighting.ts";
+import { CHAOS_ORB_CONFIG } from "@taxiworld/shared";
 import { AdaptiveDpr } from "./adaptiveDpr.ts";
 import { FpsGuardrail, type GuardrailAction } from "./fpsGuardrail.ts";
 import { EXPOSURE } from "./toneCurve.ts";
@@ -58,6 +59,8 @@ const TARGET_FRAME_MS: Record<QualityProfile["name"], number> = {
   phone: 33.3,
   low: 33.3,
 };
+const PEA_SOUP_COLOR = new Color("#8fa39b");
+const FOG_LIGHTS_COLOR = new Color("#b5a87a");
 
 function skySphere(panorama: Texture): Mesh<SphereGeometry, MeshBasicMaterial> {
   const sphere = new Mesh(
@@ -196,6 +199,9 @@ export class Stage {
   private environment: WebGLRenderTarget | undefined;
   private ownsEnvironment = false;
   private size = { width: 1, height: 1 };
+  private baseFogColor = new Color();
+  private londonFogIntensity = 0;
+  private londonFogLights = false;
   private readonly handleContextLost = (event: Event): void => {
     event.preventDefault();
     this.onContextLost?.();
@@ -233,6 +239,7 @@ export class Stage {
     });
     this.camera.far = quality.fogFar + FAR_BEYOND_FOG;
     configureLighting(this.scene, this.sun, quality);
+    this.baseFogColor.copy(horizonFog(quality.post));
 
     this.post = settings && new PostChain(this.renderer, this.scene, this.camera, settings);
     this.fpsGuardrail = new FpsGuardrail({
@@ -351,6 +358,41 @@ export class Stage {
     this.post?.setBoostGrade(grade);
   }
 
+  setLondonFog(intensity: number, hasFogLights: boolean): void {
+    const clamped = Math.min(1, Math.max(0, intensity));
+    if (
+      clamped === this.londonFogIntensity &&
+      hasFogLights === this.londonFogLights &&
+      this.scene.fog instanceof Fog
+    ) {
+      return;
+    }
+    this.londonFogIntensity = clamped;
+    this.londonFogLights = hasFogLights;
+    this.applyFog();
+  }
+
+  private applyFog(): void {
+    if (!(this.scene.fog instanceof Fog)) return;
+    const t = this.londonFogIntensity;
+    if (t <= 0) {
+      this.scene.fog.color.copy(this.baseFogColor);
+      this.scene.fog.near = FOG_NEAR;
+      this.scene.fog.far = this.quality.fogFar;
+      return;
+    }
+    const targetColor = this.londonFogLights ? FOG_LIGHTS_COLOR : PEA_SOUP_COLOR;
+    const targetNear = this.londonFogLights
+      ? CHAOS_ORB_CONFIG.fogLightsNear
+      : CHAOS_ORB_CONFIG.fogNear;
+    const targetFar = this.londonFogLights
+      ? CHAOS_ORB_CONFIG.fogLightsFar
+      : CHAOS_ORB_CONFIG.fogFar;
+    this.scene.fog.color.copy(this.baseFogColor).lerp(targetColor, t);
+    this.scene.fog.near = FOG_NEAR + (targetNear - FOG_NEAR) * t;
+    this.scene.fog.far = this.quality.fogFar + (targetFar - this.quality.fogFar) * t;
+  }
+
   async warm(textures: readonly Texture[]): Promise<void> {
     const target = this.post && new WebGLRenderTarget(1, 1, { type: HalfFloatType });
     try {
@@ -367,8 +409,10 @@ export class Stage {
       this.post = undefined;
       hazeWalls("off");
       const horizon = horizonFog("off");
+      this.baseFogColor.copy(horizon);
       this.scene.background = horizon;
       this.scene.fog = new Fog(horizon, FOG_NEAR, this.quality.fogFar);
+      this.applyFog();
       this.onGuardrail?.("disablePost");
     } else if (guardrail === "disableShadows") {
       this.renderer.shadowMap.enabled = false;

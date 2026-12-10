@@ -40,3 +40,4 @@ export * from "./wheel.ts";
 export * from "./bridges.ts";
 export * from "./roadGeometry.ts";
 export * from "./progression.ts";
+export * from "./chaosOrb.ts";

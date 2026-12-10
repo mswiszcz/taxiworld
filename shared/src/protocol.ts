@@ -18,6 +18,12 @@ import {
   type AdAssignment,
 } from "./ads.ts";
 import { CAB_BODIES } from "./cabBuild.ts";
+import {
+  CHAOS_ORB_KINDS,
+  CHAOS_ORB_PHASES,
+  type ChaosOrbKind,
+  type ChaosOrbPhase,
+} from "./chaosOrb.ts";
 import { DAY_KEY_PATTERN } from "./cityEvents.ts";
 import { EFFECT_KINDS, type ActiveEffect, type EffectKind } from "./effects.ts";
 import { PASSENGER_KINDS, type PassengerKind } from "./passengers.ts";
@@ -242,6 +248,15 @@ export interface SurgeView {
   mega?: boolean;
 }
 
+export interface ChaosOrbView {
+  kind: ChaosOrbKind;
+  phase: ChaosOrbPhase;
+  landmark: number;
+  remaining: number;
+  claimerNet?: number;
+  claimerName?: string;
+}
+
 export interface SelfState {
   net: number;
   timeLeft: number;
@@ -292,6 +307,7 @@ export interface Snapshot {
   board: BoardEntry[];
   crown: CrownView | null;
   surge?: SurgeView | null;
+  chaosOrb?: ChaosOrbView | null;
   self: SelfState;
 }
 
@@ -332,6 +348,17 @@ export type BoardTuple = [net: number, money: number];
 export type CrownTuple = [net: number, x: number, y: number];
 export type SurgeTuple =
   [landmark: number, remaining: number] | [landmark: number, remaining: number, mega: 1];
+export type ChaosOrbTuple =
+  | [kind: number, phase: number, landmark: number, remaining: number]
+  | [kind: number, phase: number, landmark: number, remaining: number, claimerNet: number]
+  | [
+      kind: number,
+      phase: number,
+      landmark: number,
+      remaining: number,
+      claimerNet: number,
+      claimerName: string,
+    ];
 
 export interface SnapshotMessage {
   t: "snapshot";
@@ -344,6 +371,7 @@ export interface SnapshotMessage {
   b: BoardTuple[];
   w: CrownTuple | null;
   z?: SurgeTuple | null;
+  o?: ChaosOrbTuple | null;
   s: SelfState;
 }
 
@@ -492,8 +520,24 @@ export function encodeSnapshot(snapshot: Snapshot): SnapshotMessage {
           ? [snapshot.surge.landmark, Math.round(snapshot.surge.remaining * 10) / 10, 1]
           : [snapshot.surge.landmark, Math.round(snapshot.surge.remaining * 10) / 10]),
     }),
+    ...(snapshot.chaosOrb !== undefined && {
+      o: encodeChaosOrb(snapshot.chaosOrb),
+    }),
     s: encodeSelf(snapshot.self),
   };
+}
+
+function encodeChaosOrb(orb: ChaosOrbView | null): ChaosOrbTuple | null {
+  if (!orb) return null;
+  const base: [number, number, number, number] = [
+    CHAOS_ORB_KINDS.indexOf(orb.kind),
+    CHAOS_ORB_PHASES.indexOf(orb.phase),
+    orb.landmark,
+    Math.round(orb.remaining * 10) / 10,
+  ];
+  if (orb.claimerNet === undefined) return base;
+  if (orb.claimerName === undefined) return [...base, orb.claimerNet];
+  return [...base, orb.claimerNet, orb.claimerName];
 }
 
 export function decodeSnapshot(message: SnapshotMessage): Snapshot {
@@ -534,6 +578,18 @@ export function decodeSnapshot(message: SnapshotMessage): Snapshot {
           ...(message.z[2] ? { mega: true } : {}),
         }
       : null,
+    ...(message.o !== undefined && {
+      chaosOrb: message.o
+        ? {
+            kind: CHAOS_ORB_KINDS[message.o[0]] ?? CHAOS_ORB_KINDS[0],
+            phase: CHAOS_ORB_PHASES[message.o[1]] ?? CHAOS_ORB_PHASES[0],
+            landmark: message.o[2],
+            remaining: message.o[3],
+            ...(message.o[4] !== undefined && { claimerNet: message.o[4] }),
+            ...(message.o[5] !== undefined && { claimerName: message.o[5] }),
+          }
+        : null,
+    }),
     self: message.s,
   };
 }
@@ -640,7 +696,18 @@ export type GameEvent =
   | { kind: "propBroken"; net: number; prop: number }
   | { kind: "propRestored"; prop: number }
   | { kind: "joined"; net: number; player: RosterEntry }
-  | { kind: "left"; net: number };
+  | { kind: "left"; net: number }
+  | { kind: "chaosOrbSpawned"; orb: ChaosOrbKind; landmark: number }
+  | {
+      kind: "chaosOrbClaimed";
+      net: number;
+      orb: ChaosOrbKind;
+      landmark: number;
+      bounty: number;
+      windup: number;
+      claimerName: string;
+    }
+  | { kind: "chaosOrbStarted"; orb: ChaosOrbKind; claimerNet: number; duration: number };
 
 export interface WelcomeMessage {
   t: "welcome";
