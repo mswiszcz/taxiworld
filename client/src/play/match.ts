@@ -139,6 +139,7 @@ import { Fauna } from "../render/fauna/fauna.ts";
 import { ChaosOrbBeacon, DestinationBeacon, GuideArrow, PickupRing } from "../render/markers.ts";
 import { cabSize } from "../render/models/car.ts";
 import { PASSENGER_HEX } from "../render/models/people.ts";
+import { resolvePodiumAnchor } from "../game/podiumLayout.ts";
 import { PodiumStage } from "../render/podiumStage.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
 import { Stage } from "../render/stage.ts";
@@ -287,6 +288,7 @@ export class Match {
   private surgeBeacon: DestinationBeacon | undefined;
   private chaosBeacon: ChaosOrbBeacon | undefined;
   private podium: PodiumStage | undefined;
+  private savedCameraNear: number | undefined;
   private londonFogIntensity = 0;
   private nextCoinShowerBurstAt = 0;
   private pickupRing: PickupRing | undefined;
@@ -1305,14 +1307,13 @@ export class Match {
     shop: NonNullable<Match["shop"]>,
   ): void {
     const podium = !this.setup.party ? event.podium : undefined;
-    if (podium && podium.length > 0 && this.scene) {
+    if (podium && podium.length > 0 && this.scene && this.city) {
       this.disposePodium();
-      this.podium = new PodiumStage(
-        podium,
-        this.kit,
-        this.scene.reducedMotion,
-        this.scene.stage.scene.environment,
-      );
+      const anchor = resolvePodiumAnchor(this.city, this.drawnHeight);
+      this.podium = new PodiumStage(podium, anchor, this.kit, this.scene.reducedMotion);
+      this.scene.stage.scene.add(this.podium.root);
+      this.savedCameraNear = this.scene.stage.camera.near;
+      this.setPodiumSceneHidden(true);
     }
     hud.showResults(
       {
@@ -1620,18 +1621,64 @@ export class Match {
     midgameThen("nextShift", sendStart);
   }
 
+  private setPodiumSceneHidden(hidden: boolean): void {
+    const visible = !hidden;
+    if (this.ownCab) this.ownCab.rig.root.visible = visible;
+    if (this.scene) {
+      this.scene.worldView.root.visible = visible;
+      this.scene.effects.root.visible = visible;
+      this.scene.words.root.visible = visible;
+      this.scene.plates.root.visible = visible;
+    }
+    if (this.coinRun) this.coinRun.view.root.visible = visible;
+    this.arrow.root.visible = visible;
+    if (this.routeRibbon) this.routeRibbon.mesh.visible = visible;
+    if (hidden) {
+      this.beacon?.hide();
+      this.surgeBeacon?.hide();
+      this.chaosBeacon?.hide();
+      this.pickupRing?.hide();
+    }
+  }
+
   private disposePodium(): void {
     this.podium?.dispose();
     this.podium = undefined;
+    if (this.savedCameraNear !== undefined && this.scene) {
+      this.scene.stage.camera.near = this.savedCameraNear;
+      this.scene.stage.camera.updateProjectionMatrix();
+      this.savedCameraNear = undefined;
+    }
+    this.setPodiumSceneHidden(false);
   }
 
-  private renderStage(stage: Stage, dt: number): void {
-    if (this.podium) {
-      this.podium.update(dt, this.time, stage.width, stage.height);
-      stage.renderScene(this.podium.scene, this.podium.camera);
-    } else {
-      stage.render();
-    }
+  private renderPodiumFrame(scene: LevelScene, stage: Stage, dt: number): void {
+    const podium = this.podium;
+    if (!podium) return;
+    this.setPodiumSceneHidden(true);
+    this.boostTint?.set(0);
+    stage.setLondonFog(0, false);
+    podium.update(dt, stage.camera, stage.width, stage.height);
+    scene.cityView.animate(this.time, stage.camera.position);
+    stage.focus(podium.worldOrigin);
+    stage.render();
+    if (!this.loading && !adBreakActive() && dt < 0.1) stage.adaptDpr(dt * 1000);
+    this.tags.update([]);
+    const slip = podium.driftSlip;
+    this.audio.sound.drive({
+      speedRatio: 0,
+      throttle: 0,
+      drifting: slip > 0.05,
+      airborne: false,
+      boosting: false,
+      slip,
+    });
+    music.drive({
+      speedRatio: 0,
+      throttle: 0,
+      airborne: false,
+      boosting: false,
+    });
   }
 
   private releaseShiftShot(): void {
@@ -1883,6 +1930,10 @@ export class Match {
     const { scene, feel, hud, minimap, city, ownCab, world, boarding } = this;
     if (!scene || !feel || !hud || !minimap || !city || !ownCab || !world || !boarding) return;
     const { stage, camera, worldView } = scene;
+    if (this.podium) {
+      this.renderPodiumFrame(scene, stage, dt);
+      return;
+    }
     const self = this.snapshot?.self;
     const snapshot = this.snapshot;
 
@@ -2181,7 +2232,7 @@ export class Match {
     if (import.meta.env.DEV && this.devBridge) {
       const devRenderStart = performance.now();
       this.devBridge.recordTickPhases({ worldMs: devRenderStart - devWorldStart }, now);
-      this.renderStage(stage, dt);
+      stage.render();
       if (!this.loading && !adBreakActive() && dt < 0.1) stage.adaptDpr(dt * 1000);
       const devHudStart = performance.now();
       this.afterRenderFrame(
@@ -2218,7 +2269,7 @@ export class Match {
       );
       return;
     }
-    this.renderStage(stage, dt);
+    stage.render();
     if (!this.loading && !adBreakActive() && dt < 0.1) stage.adaptDpr(dt * 1000);
     this.afterRenderFrame(
       stage,

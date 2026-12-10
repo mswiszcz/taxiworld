@@ -1,6 +1,7 @@
 import type { CollisionWorld } from "@taxiworld/shared";
 import type { CityGeometry } from "./cityGeometry.ts";
 import { ShutZones } from "./eventLayout.ts";
+import { podiumKeepouts } from "../game/podiumLayout.ts";
 import { fountainSpots, type LandmarkPlan } from "./landmarks.ts";
 import { scatterStreetLife, type ScatterCity, type ScatterItem } from "./scatter.ts";
 
@@ -22,6 +23,7 @@ export function placeStreetLife(
       position: spot.position,
       radius: FOUNTAIN_KEEPOUT,
     })),
+    ...podiumKeepouts(city),
   ];
   return scatterStreetLife(
     city,

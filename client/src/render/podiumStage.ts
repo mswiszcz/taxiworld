@@ -1,13 +1,8 @@
 import {
-  AdditiveBlending,
+  BoxGeometry,
   CanvasTexture,
   Color,
-  ConeGeometry,
-  CylinderGeometry,
-  DirectionalLight,
-  Fog,
   Group,
-  HemisphereLight,
   InstancedMesh,
   Mesh,
   MeshBasicMaterial,
@@ -15,27 +10,36 @@ import {
   Object3D,
   PerspectiveCamera,
   PlaneGeometry,
-  RingGeometry,
-  Scene,
-  SpotLight,
   SRGBColorSpace,
   Vector3,
-  type Texture,
 } from "three";
 import { cabBuildSchema, type PodiumEntry } from "@taxiworld/shared";
 import { cabLook } from "../game/cabLook.ts";
 import { parsedPersona } from "../game/parsedPersona.ts";
-import { PODIUM_SLOTS, podiumCameraFrame, type PodiumSlot } from "../game/podiumLayout.ts";
-import { buildCar, PARKED, type CarRig } from "./models/car.ts";
+import {
+  PODIUM_SLOTS,
+  podiumCameraFrame,
+  podiumCarDriftPose,
+  type PodiumAnchor,
+  type PodiumSlot,
+} from "../game/podiumLayout.ts";
+import { toScene } from "./coords.ts";
+import { LEVEL_GROUND } from "./groundTilt.ts";
+import { buildCar, type CarRig } from "./models/car.ts";
 import { isModelLoaded, loadModelFile } from "./models/library.ts";
+import { Particles } from "./particles.ts";
+import { PersonaFigure } from "./persona/figure.ts";
 import type { PersonaKit } from "./persona/kit.ts";
+import { SkidMarks } from "./vfx/skidMarks.ts";
 
-const BG_COLOR = "#0e1528";
-const FLOOR_COLOR = "#161e33";
 const PLINTH_COLOR = "#1e293b";
-const RING_COLOR = "#ffc21a";
+const CARPET_COLOR = "#991b1b";
+const CARPET_TRIM_COLOR = "#f59e0b";
 const CONFETTI_COUNT = 96;
 const CONFETTI_COLORS = ["#ffc21a", "#3dff7a", "#38bdf8", "#fb7185", "#ffffff"];
+const TIRE_SMOKE_COLORS = ["#9aa6b8", "#b4c0d0"] as const;
+const SKID_CAPACITY = 240;
+const PARTICLE_CAPACITY = 512;
 
 interface ConfettiPiece {
   x: number;
@@ -47,10 +51,13 @@ interface ConfettiPiece {
   spinSpeed: number;
 }
 
-interface MountedWinner {
+export interface MountedWinner {
   slot: PodiumSlot;
-  root: Group;
+  playerRoot: Group;
+  carRoot: Group;
+  figure: PersonaFigure | undefined;
   rig: CarRig | undefined;
+  wasSettled: boolean;
   nextCelebrateAt: number;
 }
 
@@ -75,7 +82,7 @@ function rankPlaque(slot: PodiumSlot, owned: { dispose(): void }[]): Mesh | unde
 
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
-  const geometry = new PlaneGeometry(1.15, 0.56);
+  const geometry = new PlaneGeometry(1.12, 0.54);
   const material = new MeshBasicMaterial({ map: texture });
   owned.push(texture, geometry, material);
   return new Mesh(geometry, material);
@@ -87,117 +94,137 @@ function seededUnit(seed: number): number {
 }
 
 /**
- * Live 3D #2 · #1 · #3 podium showcase rendered between synchronized public waves.
- * Reuses the active Stage WebGLRenderer cleanly via renderScene().
+ * In-world 3D #2 · #1 · #3 Westminster podium mounted directly into the active city scene.
+ * Players stand on stepped plinths in front of Big Ben while their driverless cabs drift into place behind them.
  */
 export class PodiumStage {
-  readonly scene = new Scene();
-  readonly camera = new PerspectiveCamera(40, 16 / 9, 0.2, 120);
+  readonly root = new Group();
+  readonly worldOrigin = new Vector3();
   readonly winners: MountedWinner[] = [];
 
   private readonly owned: { dispose(): void }[] = [];
+  private readonly skids = new SkidMarks(SKID_CAPACITY);
+  private readonly particles: Particles | undefined;
   private readonly confettiMesh: InstancedMesh;
   private readonly confetti: ConfettiPiece[] = [];
   private readonly dummy = new Object3D();
-  private readonly lookTarget = new Vector3();
-  private readonly spotTargets: Object3D[] = [];
+  private readonly localCam = new Vector3();
+  private readonly worldCam = new Vector3();
+  private readonly worldTarget = new Vector3();
+  private elapsed = 0;
+  private activeDriftSlip = 0;
   private disposed = false;
 
   constructor(
     entries: readonly PodiumEntry[],
+    anchor: PodiumAnchor,
     private readonly kit: PersonaKit | undefined,
     private readonly reducedMotion: boolean,
-    environment?: Texture | null,
   ) {
-    this.scene.background = new Color(BG_COLOR);
-    this.scene.fog = new Fog(BG_COLOR, 18, 56);
-    if (environment) this.scene.environment = environment;
+    this.root.name = "westminster-podium";
+    toScene(anchor.x, anchor.y, anchor.z, this.worldOrigin);
+    this.root.position.copy(this.worldOrigin);
+    this.root.rotation.y = anchor.rotationY;
 
-    const hemi = new HemisphereLight("#c8dcff", "#252b3d", 1.35);
-    const key = new DirectionalLight("#fff1d6", 2.4);
-    key.position.set(6, 14, 10);
-    this.scene.add(hemi, key);
-
-    const floorGeo = new CylinderGeometry(11.5, 11.5, 0.2, 48);
-    const floorMat = new MeshStandardMaterial({
-      color: FLOOR_COLOR,
-      roughness: 0.85,
-      metalness: 0.1,
+    const borderGeo = new PlaneGeometry(8.9, 3.7);
+    const borderMat = new MeshStandardMaterial({
+      color: CARPET_TRIM_COLOR,
+      roughness: 0.5,
+      metalness: 0.35,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     });
-    const floor = new Mesh(floorGeo, floorMat);
-    floor.position.y = -0.1;
+    const border = new Mesh(borderGeo, borderMat);
+    border.rotation.x = -Math.PI / 2;
+    border.position.set(0, 0.02, 1.0);
+    border.receiveShadow = true;
 
-    const ringGeo = new RingGeometry(8.8, 9.05, 48);
-    const ringMat = new MeshBasicMaterial({ color: RING_COLOR });
-    const ring = new Mesh(ringGeo, ringMat);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.01;
-    this.owned.push(floorGeo, floorMat, ringGeo, ringMat);
-    this.scene.add(floor, ring);
+    const carpetGeo = new PlaneGeometry(8.5, 3.3);
+    const carpetMat = new MeshStandardMaterial({
+      color: CARPET_COLOR,
+      roughness: 0.88,
+      metalness: 0.04,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const carpet = new Mesh(carpetGeo, carpetMat);
+    carpet.rotation.x = -Math.PI / 2;
+    carpet.position.set(0, 0.03, 1.0);
+    carpet.receiveShadow = true;
 
-    const coneGeo = new ConeGeometry(2.8, 9.5, 24, 1, true);
     const plinthBaseMat = new MeshStandardMaterial({
       color: PLINTH_COLOR,
       roughness: 0.72,
       metalness: 0.2,
     });
-    this.owned.push(coneGeo, plinthBaseMat);
+    this.owned.push(borderGeo, borderMat, carpetGeo, carpetMat, plinthBaseMat);
+    this.particles = typeof document === "undefined" ? undefined : new Particles(PARTICLE_CAPACITY);
+    this.root.add(border, carpet, this.skids.mesh);
+    if (this.particles) this.root.add(this.particles.points);
 
     const topThree = entries.slice(0, 3);
     topThree.forEach((entry, index) => {
       const slot = PODIUM_SLOTS[index]!;
-      const plinthGeo = new CylinderGeometry(1.95, 2.15, slot.height, 8);
-      const rimGeo = new CylinderGeometry(2.02, 2.02, 0.08, 8);
-      const rimMat = new MeshStandardMaterial({
+      const plinthGeo = new BoxGeometry(2.15, slot.height, 1.85);
+      const capGeo = new BoxGeometry(2.24, 0.09, 1.94);
+      const capMat = new MeshStandardMaterial({
         color: slot.color,
         roughness: 0.3,
-        metalness: 0.65,
+        metalness: 0.55,
       });
-      this.owned.push(plinthGeo, rimGeo, rimMat);
+      this.owned.push(plinthGeo, capGeo, capMat);
 
       const plinth = new Mesh(plinthGeo, plinthBaseMat);
       plinth.position.set(slot.x, slot.height / 2, slot.z);
+      plinth.castShadow = true;
+      plinth.receiveShadow = true;
 
-      const rim = new Mesh(rimGeo, rimMat);
-      rim.position.set(slot.x, slot.height - 0.04, slot.z);
-
-      const spotTarget = new Object3D();
-      spotTarget.position.set(slot.x, slot.height, slot.z);
-      this.spotTargets.push(spotTarget);
-
-      const spot = new SpotLight(slot.spotColor, 18, 20, Math.PI / 5, 0.55, 1.2);
-      spot.position.set(slot.x, 9.5, slot.z + 1.8);
-      spot.target = spotTarget;
-
-      const coneMat = new MeshBasicMaterial({
-        color: slot.spotColor,
-        transparent: true,
-        opacity: 0.08,
-        blending: AdditiveBlending,
-        depthWrite: false,
-      });
-      this.owned.push(coneMat);
-      const cone = new Mesh(coneGeo, coneMat);
-      cone.position.set(slot.x, 4.75, slot.z);
-
-      this.scene.add(plinth, rim, spotTarget, spot, cone);
+      const cap = new Mesh(capGeo, capMat);
+      cap.position.set(slot.x, slot.height - 0.045, slot.z);
+      cap.castShadow = true;
+      cap.receiveShadow = true;
+      this.root.add(plinth, cap);
 
       const plaque = rankPlaque(slot, this.owned);
       if (plaque) {
-        plaque.position.set(slot.x, Math.max(0.28, slot.height * 0.52), slot.z + 1.98);
-        this.scene.add(plaque);
+        plaque.position.set(slot.x, Math.max(0.24, slot.height * 0.52), slot.z + 0.94);
+        this.root.add(plaque);
       }
 
-      const root = new Group();
-      root.position.set(slot.x, slot.height, slot.z);
-      root.rotation.y = slot.yaw;
-      this.scene.add(root);
+      const playerRoot = new Group();
+      playerRoot.position.set(slot.x, slot.height, slot.z);
+      playerRoot.rotation.y = slot.playerYaw;
+      this.root.add(playerRoot);
+
+      const figure = this.kit
+        ? new PersonaFigure(
+            parsedPersona(entry.persona),
+            { pose: "idle", detail: "full", idle: slot.idleClip, idleTime: index * 0.45 },
+            this.kit,
+          )
+        : undefined;
+      if (figure) {
+        playerRoot.add(figure.root);
+        if (this.reducedMotion) figure.celebrate();
+      }
+
+      const carRoot = new Group();
+      const initialPose = podiumCarDriftPose(slot, 0, this.reducedMotion);
+      carRoot.position.set(initialPose.x, 0, initialPose.z);
+      carRoot.rotation.y = initialPose.yaw;
+      carRoot.visible = initialPose.visible;
+      this.root.add(carRoot);
 
       const winner: MountedWinner = {
         slot,
-        root,
+        playerRoot,
+        carRoot,
+        figure,
         rig: undefined,
-        nextCelebrateAt: 0.8 + index * 0.7,
+        wasSettled: this.reducedMotion,
+        nextCelebrateAt: slot.driftDelay + slot.driftDuration + 0.6 + index * 0.4,
       };
       this.winners.push(winner);
       this.mountCar(winner, entry);
@@ -218,8 +245,8 @@ export class PodiumStage {
     for (let i = 0; i < CONFETTI_COUNT; i++) {
       this.confetti.push({
         x: (seededUnit(i * 3 + 1) - 0.5) * 14,
-        y: 1 + seededUnit(i * 3 + 2) * 8,
-        z: (seededUnit(i * 3 + 3) - 0.5) * 6,
+        y: 1 + seededUnit(i * 3 + 2) * 7.5,
+        z: -5 + seededUnit(i * 3 + 3) * 8,
         fallSpeed: 1.2 + seededUnit(i * 5 + 1) * 1.4,
         swayFreq: 1.5 + seededUnit(i * 5 + 2) * 2.0,
         phase: seededUnit(i * 5 + 3) * Math.PI * 2,
@@ -230,31 +257,75 @@ export class PodiumStage {
     }
     this.confettiMesh.instanceColor!.needsUpdate = true;
     this.syncConfetti(0);
-    this.scene.add(this.confettiMesh);
-    this.update(0, 0, 1280, 720);
+    this.root.add(this.confettiMesh);
+    this.root.updateMatrixWorld(true);
+  }
+
+  get driftSlip(): number {
+    return this.activeDriftSlip;
   }
 
   private mountCar(winner: MountedWinner, entry: PodiumEntry): void {
     if (winner.rig) {
-      winner.root.remove(winner.rig.root);
+      winner.carRoot.remove(winner.rig.root);
       winner.rig.dispose();
     }
     const parsed = cabBuildSchema.safeParse(entry.build);
     const look = cabLook(parsed.success ? parsed.data : undefined);
-    const seated = this.kit ? { persona: parsedPersona(entry.persona), kit: this.kit } : undefined;
-    const rig = buildCar(entry.car, seated, "plain", look);
-    winner.root.add(rig.root);
-    winner.root.updateMatrixWorld(true);
-    for (let step = 0; step < 8; step++) rig.update(1 / 60, PARKED);
-    rig.celebrate();
+    const rig = buildCar(entry.car, undefined, "plain", look);
+    winner.carRoot.add(rig.root);
+    winner.carRoot.updateMatrixWorld(true);
+    for (let step = 0; step < 8; step++) {
+      rig.update(1 / 60, {
+        forward: 0,
+        heading: winner.carRoot.rotation.y,
+        z: 0,
+        steer: 0,
+        braking: false,
+        reversing: false,
+        airborne: false,
+        drifting: false,
+        ground: LEVEL_GROUND,
+      });
+    }
     winner.rig = rig;
+  }
+
+  private emitDriftMarks(winner: MountedWinner, index: number, slip: number, yaw: number): void {
+    const rig = winner.rig;
+    if (!rig) return;
+    const cos = Math.cos(yaw);
+    const sin = Math.sin(yaw);
+    const rear = -rig.halfLength * 0.62;
+    const track = rig.halfWidth * 0.78;
+    const baseX = winner.carRoot.position.x + cos * rear;
+    const baseZ = winner.carRoot.position.z - sin * rear;
+
+    for (let side = 0; side < 2; side++) {
+      const sign = side === 0 ? -1 : 1;
+      const wx = baseX + sin * sign * track;
+      const wz = baseZ + cos * sign * track;
+      this.skids.mark(index * 2 + side, wx, 0.01, wz, slip);
+      const shade = TIRE_SMOKE_COLORS[(index + side) % TIRE_SMOKE_COLORS.length]!;
+      this.particles?.emit(
+        wx + (Math.random() - 0.5) * 0.25,
+        0.22,
+        wz + (Math.random() - 0.5) * 0.25,
+        (Math.random() - 0.5) * 1.4,
+        1.1 + Math.random() * 1.0,
+        (Math.random() - 0.5) * 1.4,
+        shade,
+        0.55 + Math.random() * 0.25,
+        -0.06,
+      );
+    }
   }
 
   private syncConfetti(time: number): void {
     for (let i = 0; i < this.confetti.length; i++) {
       const piece = this.confetti[i]!;
       const travel = this.reducedMotion ? 0 : time * piece.fallSpeed;
-      const y = 1 + ((piece.y - 1 - (travel % 8) + 8) % 8);
+      const y = 1 + ((piece.y - 1 - (travel % 7.5) + 7.5) % 7.5);
       const x =
         piece.x + (this.reducedMotion ? 0 : Math.sin(time * piece.swayFreq + piece.phase) * 0.4);
       this.dummy.position.set(x, y, piece.z);
@@ -269,43 +340,105 @@ export class PodiumStage {
     this.confettiMesh.instanceMatrix.needsUpdate = true;
   }
 
-  update(dt: number, time: number, width: number, height: number): void {
+  update(dt: number, camera: PerspectiveCamera, width: number, height: number): void {
+    this.elapsed += dt;
+    this.root.updateMatrixWorld(true);
+
     const frame = podiumCameraFrame(width, height);
     const aspect = width / Math.max(1, height);
-    if (this.camera.fov !== frame.fov || Math.abs(this.camera.aspect - aspect) > 1e-4) {
-      this.camera.fov = frame.fov;
-      this.camera.aspect = aspect;
-      this.camera.updateProjectionMatrix();
+    if (this.cameraNeedsUpdate(camera, frame.fov, aspect)) {
+      camera.fov = frame.fov;
+      camera.aspect = aspect;
+      camera.near = 0.25;
+      camera.updateProjectionMatrix();
     }
-    const sway = this.reducedMotion ? 0 : Math.sin(time * 0.45) * 0.75;
-    this.camera.position.set(frame.position[0] + sway, frame.position[1], frame.position[2]);
-    this.lookTarget.set(frame.target[0], frame.target[1], frame.target[2]);
-    this.camera.lookAt(this.lookTarget);
+    const sway = this.reducedMotion ? 0 : Math.sin(this.elapsed * 0.45) * 0.55;
+    this.worldCam.set(frame.position[0] + sway, frame.position[1], frame.position[2]);
+    this.worldTarget.set(frame.target[0], frame.target[1], frame.target[2]);
+    this.root.localToWorld(this.worldCam);
+    this.root.localToWorld(this.worldTarget);
+    camera.position.copy(this.worldCam);
+    camera.lookAt(this.worldTarget);
 
-    for (const winner of this.winners) {
-      if (!winner.rig) continue;
-      if (!this.reducedMotion && time >= winner.nextCelebrateAt) {
-        winner.nextCelebrateAt = time + 2.4;
-        winner.rig.celebrate();
+    let maxSlip = 0;
+    this.winners.forEach((winner, index) => {
+      const pose = podiumCarDriftPose(winner.slot, this.elapsed, this.reducedMotion);
+      winner.carRoot.visible = pose.visible;
+      winner.carRoot.position.set(pose.x, 0, pose.z);
+      winner.carRoot.rotation.y = pose.yaw;
+
+      winner.rig?.update(dt, {
+        forward: pose.forward,
+        heading: pose.yaw,
+        z: 0,
+        steer: pose.steer,
+        braking: pose.braking,
+        reversing: false,
+        airborne: false,
+        drifting: pose.drifting,
+        ground: LEVEL_GROUND,
+      });
+
+      if (pose.drifting && winner.rig) {
+        maxSlip = Math.max(maxSlip, pose.slip);
+        this.emitDriftMarks(winner, index, pose.slip, pose.yaw);
+      } else {
+        this.skids.lift(index * 2);
+        this.skids.lift(index * 2 + 1);
       }
-      winner.rig.update(dt, PARKED);
-    }
 
-    if (!this.reducedMotion) this.syncConfetti(time);
+      if (!winner.wasSettled && pose.settled) {
+        winner.wasSettled = true;
+        winner.figure?.celebrate();
+        this.particles?.burst(
+          winner.slot.x,
+          winner.slot.height + 1.8,
+          winner.slot.z - 0.8,
+          18,
+          CONFETTI_COLORS,
+          5.5,
+          0.9,
+          0.6,
+        );
+      }
+
+      if (winner.figure) {
+        winner.figure.look(camera.position, 0.85);
+        if (!this.reducedMotion && this.elapsed >= winner.nextCelebrateAt) {
+          winner.nextCelebrateAt = this.elapsed + 2.4;
+          winner.figure.celebrate();
+        }
+        winner.figure.update(dt);
+      }
+    });
+
+    this.activeDriftSlip = maxSlip;
+    this.localCam.copy(camera.position);
+    this.root.worldToLocal(this.localCam);
+    this.particles?.update(dt, this.localCam);
+    if (!this.reducedMotion) this.syncConfetti(this.elapsed);
+  }
+
+  private cameraNeedsUpdate(camera: PerspectiveCamera, fov: number, aspect: number): boolean {
+    return camera.fov !== fov || Math.abs(camera.aspect - aspect) > 1e-4 || camera.near !== 0.25;
   }
 
   dispose(): void {
     this.disposed = true;
+    this.root.removeFromParent();
     for (const winner of this.winners) {
+      winner.figure?.dispose();
       if (winner.rig) {
-        winner.root.remove(winner.rig.root);
+        winner.carRoot.remove(winner.rig.root);
         winner.rig.dispose();
         winner.rig = undefined;
       }
     }
     this.winners.length = 0;
+    this.skids.dispose();
+    this.particles?.dispose();
     for (const resource of this.owned) resource.dispose();
     this.owned.length = 0;
-    this.scene.clear();
+    this.root.clear();
   }
 }

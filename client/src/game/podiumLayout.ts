@@ -1,12 +1,48 @@
+import { projectLatLon, wrapAngle, type CityData, type Vec2 } from "@taxiworld/shared";
+
+export const WESTMINSTER_PODIUM_POS: Vec2 = [-34, -557.5];
+export const WESTMINSTER_CAMERA_POS: Vec2 = [-48, -554.5];
+export const ELIZABETH_TOWER_AT = { lat: 51.50073, lon: -0.12462 } as const;
+
+export interface PodiumAnchor {
+  x: number;
+  y: number;
+  z: number;
+  rotationY: number;
+  landmark: Vec2;
+}
+
 export interface PodiumSlot {
   rank: 1 | 2 | 3;
   x: number;
   z: number;
   height: number;
-  yaw: number;
+  playerYaw: number;
+  idleClip: "cheer_a" | "cheer_b";
+  carX: number;
+  carZ: number;
+  carYaw: number;
+  driftDelay: number;
+  driftDuration: number;
+  driftStart: readonly [number, number];
+  driftControl: readonly [number, number];
+  driftSpinSign: 1 | -1;
   color: string;
   spotColor: string;
   medal: "1ST" | "2ND" | "3RD";
+}
+
+export interface PodiumCarDriftPose {
+  x: number;
+  z: number;
+  yaw: number;
+  forward: number;
+  steer: number;
+  braking: boolean;
+  drifting: boolean;
+  slip: number;
+  settled: boolean;
+  visible: boolean;
 }
 
 export interface PodiumCameraFrame {
@@ -15,34 +51,65 @@ export interface PodiumCameraFrame {
   target: [number, number, number];
 }
 
-/** Rank 1 center, Rank 2 left, Rank 3 right. Car geometry faces +X, so -PI/2 points toward +Z camera. */
+/**
+ * Local podium frame: +Z faces the camera, -Z points toward Big Ben / Westminster landmark,
+ * +X is camera right, +Y is up.
+ * Players stand on stepped front plinths while their driverless cabs drift in behind them.
+ */
 export const PODIUM_SLOTS: readonly [PodiumSlot, PodiumSlot, PodiumSlot] = [
   {
     rank: 1,
     x: 0,
-    z: 0,
-    height: 1.15,
-    yaw: -Math.PI / 2 + 0.34,
+    z: 0.9,
+    height: 1.05,
+    playerYaw: -Math.PI / 2,
+    idleClip: "cheer_a",
+    carX: 0,
+    carZ: -4.4,
+    carYaw: -Math.PI / 2 + 0.42,
+    driftDelay: 0.08,
+    driftDuration: 1.05,
+    driftStart: [15.0, -15.0],
+    driftControl: [7.0, -4.2],
+    driftSpinSign: -1,
     color: "#ffc21a",
     spotColor: "#ffe066",
     medal: "1ST",
   },
   {
     rank: 2,
-    x: -4.2,
-    z: 0.65,
-    height: 0.72,
-    yaw: -Math.PI / 2 + 0.56,
+    x: -2.4,
+    z: 1.05,
+    height: 0.65,
+    playerYaw: -Math.PI / 2 + 0.14,
+    idleClip: "cheer_b",
+    carX: -5.2,
+    carZ: -3.2,
+    carYaw: -Math.PI / 2 + 0.64,
+    driftDelay: 0.28,
+    driftDuration: 1.05,
+    driftStart: [-22.0, -11.5],
+    driftControl: [-11.0, -2.5],
+    driftSpinSign: 1,
     color: "#cbd5e1",
     spotColor: "#bae6fd",
     medal: "2ND",
   },
   {
     rank: 3,
-    x: 4.2,
-    z: 0.75,
-    height: 0.44,
-    yaw: -Math.PI / 2 - 0.56,
+    x: 2.4,
+    z: 1.15,
+    height: 0.38,
+    playerYaw: -Math.PI / 2 - 0.14,
+    idleClip: "cheer_a",
+    carX: 5.2,
+    carZ: -3.2,
+    carYaw: -Math.PI / 2 - 0.64,
+    driftDelay: 0.48,
+    driftDuration: 1.05,
+    driftStart: [22.0, -11.5],
+    driftControl: [11.5, -2.5],
+    driftSpinSign: -1,
     color: "#d97706",
     spotColor: "#fdba74",
     medal: "3RD",
@@ -61,28 +128,150 @@ export function podiumDisplayOrder<T>(entries: readonly T[]): { entry: T; rank: 
   return ordered;
 }
 
-/** Frames the 3 podium cars in the upper portion of the viewport above the bottom Results Card. */
+/** Places the podium in Westminster facing Big Ben when present, or a clean street spot in other maps. */
+export function resolvePodiumAnchor(
+  city: Pick<CityData, "origin" | "landmarks" | "spawnPoints">,
+  groundAt: (x: number, y: number) => number,
+): PodiumAnchor {
+  let pos: Vec2;
+  let landmark: Vec2;
+  if (city.landmarks.some((candidate) => candidate.id === "big-ben")) {
+    pos = WESTMINSTER_PODIUM_POS;
+    landmark = projectLatLon(city.origin, ELIZABETH_TOWER_AT);
+  } else {
+    landmark = city.landmarks[0]?.position ?? [0, 0];
+    const spawn = city.spawnPoints.find(
+      (point) => Math.hypot(point[0] - landmark[0], point[1] - landmark[1]) >= 20,
+    );
+    pos = spawn ?? [landmark[0] - 45, landmark[1]];
+  }
+  const dx = landmark[0] - pos[0];
+  const dy = landmark[1] - pos[1];
+  const len = Math.hypot(dx, dy);
+  const ux = len > 1e-4 ? dx / len : 1;
+  const uy = len > 1e-4 ? dy / len : 0;
+  // Local -Z in Three.js world space equals (sin(rotY), 0, cos(rotY)) -> maps to (-ux, uy) in world XZ.
+  const rotationY = Math.atan2(-ux, uy);
+  return {
+    x: pos[0],
+    y: pos[1],
+    z: groundAt(pos[0], pos[1]),
+    rotationY,
+    landmark,
+  };
+}
+
+/** Reserves Westminster street/camera space so street props never block the podium or Big Ben view. */
+export function podiumKeepouts(
+  city: Pick<CityData, "landmarks">,
+): { position: Vec2; radius: number }[] {
+  if (!city.landmarks.some((landmark) => landmark.id === "big-ben")) return [];
+  return [
+    { position: WESTMINSTER_PODIUM_POS, radius: 15 },
+    { position: WESTMINSTER_CAMERA_POS, radius: 7 },
+  ];
+}
+
+/** Computes the local car drift-in pose at elapsed podium seconds for staggered #1 -> #2 -> #3 entry. */
+export function podiumCarDriftPose(
+  slot: PodiumSlot,
+  elapsed: number,
+  reducedMotion: boolean,
+): PodiumCarDriftPose {
+  if (reducedMotion || elapsed >= slot.driftDelay + slot.driftDuration) {
+    return {
+      x: slot.carX,
+      z: slot.carZ,
+      yaw: slot.carYaw,
+      forward: 0,
+      steer: 0,
+      braking: false,
+      drifting: false,
+      slip: 0,
+      settled: true,
+      visible: true,
+    };
+  }
+  if (elapsed < slot.driftDelay) {
+    return {
+      x: slot.driftStart[0],
+      z: slot.driftStart[1],
+      yaw: slot.carYaw,
+      forward: 0,
+      steer: 0,
+      braking: false,
+      drifting: false,
+      slip: 0,
+      settled: false,
+      visible: false,
+    };
+  }
+  const u = (elapsed - slot.driftDelay) / slot.driftDuration;
+  const inv = 1 - u;
+  const s = 1 - Math.pow(inv, 2.4);
+  const dsDu = 2.4 * Math.pow(inv, 1.4);
+  const sInv = 1 - s;
+
+  const [p0x, p0z] = slot.driftStart;
+  const [p1x, p1z] = slot.driftControl;
+  const p2x = slot.carX;
+  const p2z = slot.carZ;
+
+  const x = sInv * sInv * p0x + 2 * sInv * s * p1x + s * s * p2x;
+  const z = sInv * sInv * p0z + 2 * sInv * s * p1z + s * s * p2z;
+
+  const dxdS = 2 * sInv * (p1x - p0x) + 2 * s * (p2x - p1x);
+  const dzdS = 2 * sInv * (p1z - p0z) + 2 * s * (p2z - p1z);
+  const vx = (dxdS * dsDu) / slot.driftDuration;
+  const vz = (dzdS * dsDu) / slot.driftDuration;
+
+  const forward = Math.hypot(vx, vz);
+  const travelYaw = forward > 1e-4 ? Math.atan2(-vz, vx) : slot.carYaw;
+  const blend = u * u * (3 - 2 * u);
+  const extraSlip = Math.sin(u * Math.PI) * Math.sqrt(inv) * 0.52 * slot.driftSpinSign;
+  const yaw = travelYaw + wrapAngle(slot.carYaw - travelYaw) * blend + extraSlip;
+  const slipAngle = wrapAngle(yaw - travelYaw);
+  const steer = Math.max(-1, Math.min(1, -slipAngle * 1.4));
+  const drifting = u > 0.12 && u < 0.92;
+  const braking = u > 0.35 && u < 0.96;
+  const slip = drifting ? Math.min(0.85, Math.sin(u * Math.PI) * 0.85) : 0;
+
+  return {
+    x,
+    z,
+    yaw,
+    forward,
+    steer,
+    braking,
+    drifting,
+    slip,
+    settled: false,
+    visible: true,
+  };
+}
+
+/** Frames winners + drifting cars above the bottom Results Card with Big Ben visible behind them. */
 export function podiumCameraFrame(width: number, height: number): PodiumCameraFrame {
   const safeHeight = Math.max(1, height);
   const aspect = Math.max(0.4, width / safeHeight);
   if (aspect < 1.2) {
-    const distance = Math.min(24, 15.5 / Math.max(0.55, aspect));
+    const distance = Math.min(24, 15.0 / Math.max(0.5, aspect));
     return {
-      fov: 44,
-      position: [0, 5.0, distance],
-      target: [0, -1.0, 0],
+      fov: 58,
+      position: [0, 2.1, distance],
+      target: [0, 3.2, 0],
     };
   }
   if (safeHeight <= 500 && aspect >= 1.7) {
     return {
-      fov: 42,
-      position: [0, 4.3, 14.8],
-      target: [0, -0.1, 0],
+      fov: 58,
+      position: [0, 2.0, 13.8],
+      target: [0, 3.1, 0],
     };
   }
   return {
-    fov: 40,
-    position: [0, 4.1, 13.8],
-    target: [0, 0.35, 0],
+    fov: 56,
+    position: [0, 2.0, 12.5],
+    target: [0, 3.2, 0],
   };
 }

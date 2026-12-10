@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { PODIUM_SLOTS, podiumCameraFrame, podiumDisplayOrder } from "./podiumLayout.ts";
+import { Vector3 } from "three";
+import {
+  ELIZABETH_TOWER_AT,
+  PODIUM_SLOTS,
+  WESTMINSTER_PODIUM_POS,
+  podiumCameraFrame,
+  podiumCarDriftPose,
+  podiumDisplayOrder,
+  podiumKeepouts,
+  resolvePodiumAnchor,
+} from "./podiumLayout.ts";
 
 describe("podiumLayout", () => {
   it("orders 1, 2, or 3 winners into visual #2 · #1 · #3 podium slots", () => {
@@ -16,7 +26,7 @@ describe("podiumLayout", () => {
     ]);
   });
 
-  it("places #1 plinth highest and at center ahead of #2 and #3", () => {
+  it("places stepped #1/#2/#3 player plinths in front, driverless cars behind, and staggers #1 -> #2 -> #3 drift", () => {
     const [first, second, third] = PODIUM_SLOTS;
     expect(first.rank).toBe(1);
     expect(first.x).toBe(0);
@@ -24,6 +34,86 @@ describe("podiumLayout", () => {
     expect(second.height).toBeGreaterThan(third.height);
     expect(second.x).toBeLessThan(0);
     expect(third.x).toBeGreaterThan(0);
+
+    for (const slot of PODIUM_SLOTS) {
+      expect(slot.carZ).toBeLessThan(slot.z);
+    }
+
+    expect(first.driftDelay).toBeLessThan(second.driftDelay);
+    expect(second.driftDelay).toBeLessThan(third.driftDelay);
+  });
+
+  it("drives staggered car drift poses and settles onto final behind-player spots", () => {
+    const [first, second] = PODIUM_SLOTS;
+
+    const beforeFirst = podiumCarDriftPose(first, first.driftDelay - 0.02, false);
+    expect(beforeFirst.visible).toBe(false);
+    expect(beforeFirst.settled).toBe(false);
+
+    const midFirst = podiumCarDriftPose(first, first.driftDelay + 0.45, false);
+    const earlySecond = podiumCarDriftPose(second, second.driftDelay - 0.02, false);
+    expect(midFirst.visible).toBe(true);
+    expect(midFirst.drifting).toBe(true);
+    expect(midFirst.forward).toBeGreaterThan(1);
+    expect(Math.abs(midFirst.steer)).toBeGreaterThan(0.01);
+    expect(earlySecond.visible).toBe(false);
+
+    const settled = podiumCarDriftPose(first, first.driftDelay + first.driftDuration + 0.1, false);
+    expect(settled.settled).toBe(true);
+    expect(settled.drifting).toBe(false);
+    expect(settled.x).toBe(first.carX);
+    expect(settled.z).toBe(first.carZ);
+    expect(settled.yaw).toBe(first.carYaw);
+
+    const reduced = podiumCarDriftPose(second, 0, true);
+    expect(reduced.settled).toBe(true);
+    expect(reduced.visible).toBe(true);
+    expect(reduced.x).toBe(second.carX);
+    expect(reduced.z).toBe(second.carZ);
+  });
+
+  it("anchors Westminster podium aiming local -Z toward Big Ben and falls back for non-London maps", () => {
+    const londonAnchor = resolvePodiumAnchor(
+      {
+        origin: { lat: 51.50599, lon: -0.12599 },
+        landmarks: [{ id: "big-ben", name: "Big Ben", position: [100.2, -560.5] }],
+        spawnPoints: [[0, 0]],
+      },
+      () => 2.3,
+    );
+    expect([londonAnchor.x, londonAnchor.y]).toEqual(WESTMINSTER_PODIUM_POS);
+    expect(londonAnchor.z).toBe(2.3);
+
+    // Local -Z = (0, 0, -1) rotated by rotationY around Y gives (-sin(rotY), 0, -cos(rotY))
+    const backVector = new Vector3(0, 0, -1).applyAxisAngle(
+      new Vector3(0, 1, 0),
+      londonAnchor.rotationY,
+    );
+    const toLandmark = new Vector3(
+      londonAnchor.landmark[0] - londonAnchor.x,
+      0,
+      -(londonAnchor.landmark[1] - londonAnchor.y),
+    ).normalize();
+    expect(backVector.dot(toLandmark)).toBeGreaterThan(0.999);
+    expect(ELIZABETH_TOWER_AT.lat).toBeCloseTo(51.50073);
+
+    expect(
+      podiumKeepouts({ landmarks: [{ id: "big-ben", name: "Big Ben", position: [100, -560] }] }),
+    ).toHaveLength(2);
+    expect(podiumKeepouts({ landmarks: [{ id: "yard", name: "Yard", position: [0, 0] }] })).toEqual(
+      [],
+    );
+
+    const fallback = resolvePodiumAnchor(
+      {
+        origin: { lat: 0, lon: 0 },
+        landmarks: [{ id: "yard", name: "Yard", position: [30, 0] }],
+        spawnPoints: [[0, 0]],
+      },
+      () => 0,
+    );
+    expect([fallback.x, fallback.y]).toEqual([0, 0]);
+    expect(fallback.landmark).toEqual([30, 0]);
   });
 
   it("computes responsive podium camera framing for desktop, mobile landscape, and portrait", () => {
@@ -31,10 +121,10 @@ describe("podiumLayout", () => {
     const landscape = podiumCameraFrame(844, 390);
     const portrait = podiumCameraFrame(390, 844);
 
-    expect(desktop.fov).toBe(40);
-    expect(landscape.fov).toBe(42);
+    expect(desktop.fov).toBe(56);
+    expect(landscape.fov).toBe(58);
     expect(landscape.position[2]).toBeGreaterThan(desktop.position[2]);
-    expect(portrait.fov).toBe(44);
+    expect(portrait.fov).toBe(58);
     expect(portrait.position[2]).toBeGreaterThan(landscape.position[2]);
   });
 });
