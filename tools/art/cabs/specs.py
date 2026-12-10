@@ -117,7 +117,7 @@ CAB_SPECS: dict[str, CabSpec] = {
         has_stock_spoiler=False,
         strip_fbx_sign=False,
         extra="promo_cruiser",
-        body_tris=3050,
+        body_tris=2950,
         band_z=0.86,
     ),
     "hatch": CabSpec(
