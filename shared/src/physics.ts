@@ -216,6 +216,8 @@ export function driftBoostTier(charge: number): DriftBoostTier {
 }
 const SLOPE_GRAVITY = 0.7;
 const SLOPE_SPEED_LOSS = 1.5;
+const AUTO_HOLD_SPEED = 0.5;
+const AUTO_HOLD_MIN_GRADE = 0.02;
 const MIN_SPEED_CAP = 0.5;
 const MAX_OVERSPEED = 1.25;
 const OVERSPEED_DECAY = 1.2;
@@ -1154,6 +1156,15 @@ export function stepCar(
   if (grounded) {
     const ground = world.groundAt(car.x, car.y, car.z, groundScratch);
     const slope = ground.gx * fx + ground.gy * fy;
+    const autoHold =
+      input.throttle === 0 &&
+      !input.hover &&
+      !input.pinball &&
+      !input.spinning &&
+      !car.boosting &&
+      Math.abs(forward) < AUTO_HOLD_SPEED &&
+      Math.abs(lateral) < AUTO_HOLD_SPEED &&
+      Math.hypot(ground.gx, ground.gy) > AUTO_HOLD_MIN_GRADE;
     let cap = spec.maxSpeed * clamp(1 - slope * SLOPE_SPEED_LOSS, MIN_SPEED_CAP, MAX_OVERSPEED);
     if (input.hover && world.isInWater(car.x, car.y)) cap *= ITEMS.hover.waterSpeedFactor;
     forward = applyThrottle(forward, input, spec, cap, dt);
@@ -1164,7 +1175,7 @@ export function stepCar(
       car.boosting = car.nitro > 0;
     }
     if (forward > limit) forward = limit + (forward - limit) * Math.exp(-OVERSPEED_DECAY * dt);
-    forward -= GRAVITY * SLOPE_GRAVITY * slope * dt;
+    if (!autoHold) forward -= GRAVITY * SLOPE_GRAVITY * slope * dt;
     const sliding = car.drifting && Math.abs(input.steer) > 0.3;
     const grip = input.handbrake ? spec.driftGrip : sliding ? spec.driftGrip * 1.3 : spec.grip;
     const gripped = lateral * (1 - Math.exp(-grip * dt));
@@ -1175,6 +1186,10 @@ export function stepCar(
       -spec.reverseSpeed * MAX_OVERSPEED,
       Math.max(cap, spec.maxSpeed) * MAX_OVERSPEED,
     );
+    if (autoHold) {
+      forward = 0;
+      lateral = 0;
+    }
 
     const steerAuthority = Math.min(Math.abs(forward) / 8, 1) * Math.sign(forward);
     const handbrakeBoost = input.handbrake ? 1.2 : 1;

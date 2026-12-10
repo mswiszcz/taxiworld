@@ -955,6 +955,55 @@ describe("stepCar on terrain", () => {
     expect(car.vx).toBeGreaterThan(3);
   });
 
+  describe("with auto-hold", () => {
+    it("when stationary uphill, holds without rolling back", () => {
+      const { car } = drive(uphill, {}, 2, createCarState([0, 0], 0, uphill));
+      expect(car.x).toBeCloseTo(0, 3);
+      expect(speedOf(car)).toBe(0);
+    });
+
+    it("when stationary downhill, holds without rolling forward", () => {
+      const { car } = drive(downhill, {}, 2, createCarState([0, 0], 0, downhill));
+      expect(car.x).toBeCloseTo(0, 3);
+      expect(speedOf(car)).toBe(0);
+    });
+
+    it("when creeping back slowly, holds instead of rolling away", () => {
+      const start = { ...createCarState([0, 0], 0, uphill), vx: -0.4 };
+      const { car } = drive(uphill, {}, 1, start);
+      expect(Math.abs(car.x)).toBeLessThan(0.1);
+      expect(speedOf(car)).toBe(0);
+    });
+
+    it("when rolling back fast, does not hold mid-roll", () => {
+      const start = { ...createCarState([0, 0], 0, uphill), vx: -3 };
+      const { car } = drive(uphill, {}, 1, start);
+      expect(car.x).toBeLessThan(-1);
+    });
+
+    it("when throttle is pressed, releases and pulls away uphill", () => {
+      const car = createCarState([0, 0], 0, uphill);
+      drive(uphill, {}, 1, car);
+      drive(uphill, { throttle: 1 }, 1, car);
+      expect(car.x).toBeGreaterThan(0.5);
+      expect(car.vx).toBeGreaterThan(1);
+    });
+
+    it("when reversing, releases and rolls back by choice", () => {
+      const car = createCarState([0, 0], 0, uphill);
+      drive(uphill, {}, 1, car);
+      drive(uphill, { throttle: -1 }, 1, car);
+      expect(car.x).toBeLessThan(-0.5);
+    });
+
+    it("when the grade is negligible, coasts instead of holding", () => {
+      const gentle = emptyCity({ terrain: terrainOf((x) => 50 + 0.01 * x) });
+      const start = { ...createCarState([0, 0], 0, gentle), vx: -0.4 };
+      const { car } = drive(gentle, {}, 1, start);
+      expect(car.x).toBeLessThan(-0.2);
+    });
+  });
+
   it("follows the slope while grounded", () => {
     const { car, results } = drive(uphill, { throttle: 1 }, 2, createCarState([0, 0], 0, uphill));
     expect(car.airborne).toBe(false);
