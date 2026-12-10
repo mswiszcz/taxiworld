@@ -75,13 +75,13 @@ gantt
 - **Swoop**: starts 24 m above the cab (a crane shot, safe in narrow streets), orbits from beside to behind and ends on the Close chase pose (9 m behind, 3.2 m up, `CHASE_FRAMINGS.close`). It hands over to the chase camera between 55 % and 80 % of its length, so the first shift's GO! (at 80 %) starts on the gameplay framing.
 - Beeps on 3 · 2 · 1, a bright chord on GO!.
 
-## Shift-end driver shot
+## Shift-end car shot
 
-- Triggered by `shiftOver` in public play only; party results skip it. The camera glides 1.4 s to a point just outside the driver's window and the driver turns to face it; the results card opens when the glide lands, unless a snapshot shows the cab back on shift first (a reconnect). Then the shot releases and no card opens. Full rules in [[Client#Chase camera]].
-- The glide uses a quadratic curve. From a chase view it lifts about 1.6 m at the midpoint. From Hood or Cockpit it runs through the window point, 1.6 m out from the cab's centreline.
-- The driver's head turns over the last 0.5 s, capped at about 66° (1.15 rad). Only the yaw is posed; the body and arms do not move.
-- Glass panes hide for the duration of the shot, and camera kicks are ignored.
-- With `prefers-reduced-motion` the camera cuts to the shot, the head turns at once and the card opens immediately.
+- Triggered by `shiftOver` in public play only; party results skip it. The player's input is replaced by a drift-to-stop (`driftStopInput` in `game/shiftEnd.ts`: brake, handbrake on, steer into the drift in the direction the player was turning), and the camera sweeps low and fast to a hero framing of the whole car. The results card opens when the glide has landed and the car has stopped (at most 3.5 s), unless a snapshot shows the cab back on shift first (a reconnect). Then the shot releases and no card opens. Full rules in [[Client#Chase camera]].
+- The glide takes 0.9 s on a quadratic curve that lowers instead of lifting. From a chase view it sweeps low around the car's side. From Hood or Cockpit it runs through the window point, 1.6 m out from the car's centreline.
+- The shot sits 3.4 m ahead of and 4.6 m out from the car centre, about 0.95 m up, aimed at the car centre with a 40° FOV, so the whole cab fills the frame. Glass panes hide for the duration of the shot, and camera kicks are ignored.
+- Every person in view stops what they are doing and cheers at the car for the whole shot and while the results card is up (`WorldView.holdCheer`): street walkers freeze in place, waiting customers face the cab, and seated park figures clap.
+- With `prefers-reduced-motion` the camera cuts to the shot and the card opens at once; the car brakes in a straight line with no drift steer.
 
 ## Chase camera roll
 
@@ -104,7 +104,7 @@ The own cab's collisions are heard and felt, not only read. `CabFeel` (`play/cab
 
 - **Strength** (`impactStrength`): `0.3 + 0.7 × min(1, speed / full speed)`, so the lightest counted touch is still heard and a glancing wall touch at high speed stays soft. It scales the sound's level and brightness, the shake and the jolt.
 - **Shake**: `kick(0, 0.6 × strength)`, the same decaying jitter a prop smash uses (up to 0.18 m at shake 1, decay 6/s).
-- **Jolt** (`ChaseCamera.jolt`, `impactJolt`): the whole view (camera and look-at point) is shoved up to 0.5 m × strength straight away from the contact and eases back at 9/s, so it is gone in about half a second. For a wall the direction is the bounce, the velocity change over the tick; for a car it runs from the contact point to the cab. A newer jolt replaces the one in flight. Mounted views and the driver shot ignore it, like kicks.
+- **Jolt** (`ChaseCamera.jolt`, `impactJolt`): the whole view (camera and look-at point) is shoved up to 0.5 m × strength straight away from the contact and eases back at 9/s, so it is gone in about half a second. For a wall the direction is the bounce, the velocity change over the tick; for a car it runs from the contact point to the cab. A newer jolt replaces the one in flight. Mounted views and the car shot ignore it, like kicks.
 - **Cooldown** (`ImpactCooldown`): wall and car impacts share one cooldown of 0.25 s. An impact inside it plays no sound, shake, jolt or car sparks; it does not extend the cooldown. The watches already report a contact once, so scraping along a wall is one clang, and the cooldown covers a cab chattering on and off a wall or a pile-up of traffic. The own cab's traffic bumps come once per touching episode (`TrafficHits`), so a cab resting on a car bumps once. Splash and spin-out are single events and skip the cooldown.
 - **Sparks**: a car impact calls `CabEffects.clash`, which uses the wall scrape's spark pool and asks the effect director first ([[UI and VFX#Effect budget]]).
 - **Reduced motion**: sounds play; there is no shake and no jolt.
@@ -197,7 +197,7 @@ Hits are tested once per rendered frame for every cab in the interest radius; a 
 
 ## Results card
 
-Staged reveal (`RESULTS_STAGES`): money counts up from 0.35 s with ticks, fares and poaches follow, the licence grade slams in at 1.85 s with a flash ring and the spinning ray burst, rank at 2.25 s. Buttons are live from the start (Enter works immediately), once the driver shot has landed ([[#Shift-end driver shot]]); Enter is ignored during the shot. Screen readers get a one-line summary. With reduced motion everything shows at once.
+Staged reveal (`RESULTS_STAGES`): money counts up from 0.35 s with ticks, fares and poaches follow, the licence grade slams in at 1.85 s with a flash ring and the spinning ray burst, rank at 2.25 s. Buttons are live from the start (Enter works immediately), once the car shot has landed ([[#Shift-end car shot]]); Enter is ignored during the shot. Screen readers get a one-line summary. With reduced motion everything shows at once.
 
 ## Loading screen
 

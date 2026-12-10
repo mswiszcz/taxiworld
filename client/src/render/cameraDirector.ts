@@ -5,7 +5,7 @@ import type { GroundAt } from "./cameraBoom.ts";
 import { findCabMounts, releaseCab, trimCab, type CabMounts, type CabTrim } from "./cabMounts.ts";
 import type { CameraObstacles } from "./cameraObstacles.ts";
 import { ChaseCamera, type CameraDrive, type ChasePose } from "./chaseCamera.ts";
-import { DriverShot, type ShotCab, type ShotDriver } from "./driverShot.ts";
+import { CarShot, type ShotCab } from "./carShot.ts";
 import { MountedCamera } from "./mountedCamera.ts";
 
 const SNUG = 0.6;
@@ -24,13 +24,12 @@ export class CameraDirector {
   private current: CameraView;
   private readonly chase: ChaseCamera;
   private readonly mounted: MountedCamera;
-  private readonly shot: DriverShot;
+  private readonly shot: CarShot;
   private readonly chaseNear: number;
   private readonly calm = window.matchMedia("(prefers-reduced-motion: reduce)");
   private cab: Object3D | undefined;
   private fitted: Object3D | undefined;
   private mounts: CabMounts | undefined;
-  private driver: ShotDriver | undefined;
   private trimmed: CabTrim | undefined;
 
   constructor(
@@ -41,7 +40,7 @@ export class CameraDirector {
   ) {
     this.chase = new ChaseCamera(camera, ground, obstacles);
     this.mounted = new MountedCamera(camera, () => this.calm.matches);
-    this.shot = new DriverShot(camera, () => this.calm.matches, ground, obstacles);
+    this.shot = new CarShot(camera, () => this.calm.matches, ground, obstacles);
     this.chaseNear = camera.near;
     this.current = view;
     this.aim();
@@ -60,16 +59,16 @@ export class CameraDirector {
     this.aim();
   }
 
-  get framingDriver(): boolean {
+  get framingCar(): boolean {
     return this.shot.active;
   }
 
-  frameDriver(onArrive: () => void): void {
+  frameCar(onArrive: () => void): void {
     this.shot.begin(isMounted(this.current), onArrive);
   }
 
-  releaseDriver(): void {
-    this.shot.release(this.driver);
+  releaseCar(): void {
+    this.shot.release();
   }
 
   kick(fov: number, shake: number): void {
@@ -89,7 +88,10 @@ export class CameraDirector {
     vehicle?: VehicleCamera,
   ): void {
     this.follow(cab, pose, drive, dt, airborne, vehicle);
-    if (this.shot.active) this.shot.update(this.mountsOf(cab), this.driver, pose.heading, dt);
+    if (this.shot.active) {
+      this.mountsOf(cab);
+      this.shot.update(cab, pose.heading, drive.speed, dt);
+    }
   }
 
   settle(): void {
@@ -119,10 +121,8 @@ export class CameraDirector {
 
   dispose(): void {
     if (this.mounts) releaseCab(this.mounts);
-    this.driver?.lookAhead();
     this.cab = undefined;
     this.mounts = undefined;
-    this.driver = undefined;
     this.trimmed = undefined;
   }
 
@@ -169,7 +169,6 @@ export class CameraDirector {
     if (cab.root !== this.cab) {
       this.dispose();
       this.cab = cab.root;
-      this.driver = cab.driver;
       this.mounts = findCabMounts(cab.root);
     }
     return this.mounts;

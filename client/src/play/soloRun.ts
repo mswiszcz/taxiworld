@@ -53,6 +53,7 @@ import {
 import { NitroGauge } from "../game/nitro.ts";
 import { dropoffLabel, objective } from "../game/objective.ts";
 import { parsedPersona } from "../game/parsedPersona.ts";
+import { driftSteerSign, driftStopInput, driftStopped } from "../game/shiftEnd.ts";
 import { fareReadout, passengerLabel } from "../game/passengerCopy.ts";
 import {
   SoloSession,
@@ -180,6 +181,7 @@ export class SoloRun {
   private lastInput: DriveInput = IDLE_INPUT;
   private pendingUseItem = false;
   private finished = false;
+  private shiftEndDrift: { steer: 1 | -1; reducedMotion: boolean } | undefined;
   private playing = false;
   private accumulator = 0;
   private lastFrame = 0;
@@ -465,7 +467,9 @@ export class SoloRun {
     ready.beacon.hide();
     ready.pickupRing.hide();
     ready.morph.reset(false);
-    ready.scene.camera.releaseDriver();
+    ready.scene.camera.releaseCar();
+    ready.scene.worldView.holdCheer(false);
+    this.shiftEndDrift = undefined;
     this.session = new SoloSession(ready.city, ready.world, ready.graph, ready.spec, this.mode);
     this.routeRevision = -1;
     this.passengerColor = undefined;
@@ -498,8 +502,26 @@ export class SoloRun {
     this.setPlaying(!this.loading && !paused && !this.disposed);
 
     if (paused) {
-      this.lastInput = IDLE_INPUT;
       this.pendingUseItem = false;
+      if (this.finished && !ready.hud.modal.open && this.shiftEndDrift) {
+        if (driftStopped(session.car)) {
+          this.shiftEndDrift = undefined;
+          this.lastInput = IDLE_INPUT;
+        } else {
+          this.accumulator = Math.min(this.accumulator + dt, TICK_DT * MAX_STEPS_PER_FRAME);
+          while (this.accumulator >= TICK_DT) {
+            this.accumulator -= TICK_DT;
+            this.lastInput = driftStopInput(
+              session.car,
+              this.shiftEndDrift.steer,
+              this.shiftEndDrift.reducedMotion,
+            );
+            session.driftStep(this.lastInput, TICK_DT);
+          }
+        }
+      } else {
+        this.lastInput = IDLE_INPUT;
+      }
     } else {
       this.accumulator = Math.min(this.accumulator + dt, TICK_DT * MAX_STEPS_PER_FRAME);
       while (this.accumulator >= TICK_DT) {
@@ -744,7 +766,12 @@ export class SoloRun {
       if (this.disposed) return;
       this.presentResults(ready, result);
     };
-    ready.scene.camera.frameDriver(present);
+    this.shiftEndDrift = {
+      steer: driftSteerSign(this.lastInput.steer),
+      reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    };
+    ready.scene.worldView.holdCheer(true);
+    ready.scene.camera.frameCar(present);
   }
 
   private presentResults(ready: Ready, result: SoloResult): void {

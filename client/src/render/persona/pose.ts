@@ -1,5 +1,10 @@
 import { Bone, Matrix4, Quaternion, Vector3, type Object3D, type Skeleton } from "three";
-import { headYaw } from "../../game/driverShot.ts";
+const HEAD_TURN_LIMIT = 1.15;
+
+function headYaw(ahead: number, side: number): number {
+  const yaw = Math.atan2(-side, ahead);
+  return Math.min(HEAD_TURN_LIMIT, Math.max(-HEAD_TURN_LIMIT, yaw));
+}
 import { RIG_BONES, rigJoints, type PlacedFrame, type RigPose } from "../models/crowdRig.ts";
 
 export type PersonaPose = "seated" | "idle";

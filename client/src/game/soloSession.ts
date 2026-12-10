@@ -438,6 +438,12 @@ export class SoloSession {
     };
   }
 
+  driftStep(input: DriveInput, dt: number): void {
+    if (!this.finished) return;
+    const { spec, input: effectiveInput } = applyEffects(this.spec, input, this.effects);
+    stepCar(this.car, effectiveInput, spec, this.world, dt);
+  }
+
   step(input: DriveInput, useItem: boolean, dt: number): SoloEvent[] {
     if (this.finished) return [];
     const events: SoloEvent[] = [];

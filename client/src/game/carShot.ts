@@ -4,9 +4,9 @@ export interface ShotPoint {
   z: number;
 }
 
-export interface DriverFraming {
+export interface CarFraming {
   position: ShotPoint;
-  head: ShotPoint;
+  focus: ShotPoint;
   window: ShotPoint;
 }
 
@@ -14,23 +14,20 @@ export type ShotSide = 1 | -1;
 
 export interface GlideFrame {
   blend: number;
-  turn: number;
   arrived: boolean;
 }
 
-export const SHOT_FOV = 38;
-const GLIDE_LIFT = 1.6;
+export const SHOT_FOV = 40;
+const GLIDE_SECONDS = 0.9;
+const SWEEP_OUT = 4.2;
 const WINDOW_OUT = 1.6;
 const CLEAR_ENOUGH = 0.75;
-const GLIDE_SECONDS = 1.4;
-const TURN_SECONDS = 0.5;
-const SHOT_AHEAD = 1.3;
-const SHOT_SIDE = 2.2;
-const SHOT_RISE = -0.05;
-const HEAD_AHEAD_OF_EYE = 0.22;
-const HEAD_BELOW_EYE = 0.14;
-const HEAD_TURN_LIMIT = 1.15;
-const SUBJECT_ACROSS = 0.185;
+const SHOT_AHEAD = 3.4;
+const SHOT_SIDE = 4.6;
+const SHOT_HEIGHT = 0.95;
+const FOCUS_HEIGHT = 0.85;
+const WINDOW_HEIGHT = 1.1;
+const SUBJECT_ACROSS = 0.35;
 
 function smoothstep(t: number): number {
   const clamped = Math.min(1, Math.max(0, t));
@@ -43,34 +40,34 @@ export function shotSide(driverClear: number, passengerClear: number): ShotSide 
 
 const origin = (): ShotPoint => ({ x: 0, y: 0, z: 0 });
 
-export function driverFraming(
-  eye: ShotPoint,
+export function carFraming(
+  centre: ShotPoint,
   heading: number,
   side: ShotSide,
-  out: DriverFraming = { position: origin(), head: origin(), window: origin() },
-): DriverFraming {
+  out: CarFraming = { position: origin(), focus: origin(), window: origin() },
+): CarFraming {
   const cos = Math.cos(heading);
   const sin = Math.sin(heading);
-  const local = (target: ShotPoint, ahead: number, side: number, up: number) =>
+  const local = (target: ShotPoint, ahead: number, sideway: number, up: number) =>
     Object.assign(target, {
-      x: eye.x + ahead * cos + side * sin,
-      y: eye.y + ahead * sin - side * cos,
-      z: eye.z + up,
+      x: centre.x + ahead * cos + sideway * sin,
+      y: centre.y + ahead * sin - sideway * cos,
+      z: centre.z + up,
     });
-  local(out.position, SHOT_AHEAD + HEAD_AHEAD_OF_EYE, SHOT_SIDE * side, SHOT_RISE);
-  local(out.head, HEAD_AHEAD_OF_EYE, 0, -HEAD_BELOW_EYE);
-  local(out.window, 0, WINDOW_OUT * side, 0);
+  local(out.position, SHOT_AHEAD, SHOT_SIDE * side, SHOT_HEIGHT);
+  local(out.focus, 0, 0, FOCUS_HEIGHT);
+  local(out.window, 0, WINDOW_OUT * side, WINDOW_HEIGHT);
   return out;
 }
 
 export function framedAim(
   camera: ShotPoint,
-  head: ShotPoint,
+  focus: ShotPoint,
   aspect: number,
   out: ShotPoint = origin(),
 ): ShotPoint {
-  const dx = head.x - camera.x;
-  const dy = head.y - camera.y;
+  const dx = focus.x - camera.x;
+  const dy = focus.y - camera.y;
   const halfWidth = Math.tan(((SHOT_FOV / 2) * Math.PI) / 180) * aspect;
   const turn = Math.atan((1 - 2 * SUBJECT_ACROSS) * halfWidth);
   const cos = Math.cos(turn);
@@ -78,20 +75,21 @@ export function framedAim(
   return Object.assign(out, {
     x: camera.x + dx * cos + dy * sin,
     y: camera.y - dx * sin + dy * cos,
-    z: head.z,
+    z: focus.z,
   });
 }
 
 export function glideFrame(
   elapsed: number,
   reducedMotion: boolean,
-  out: GlideFrame = { blend: 0, turn: 0, arrived: false },
+  stopped: boolean,
+  out: GlideFrame = { blend: 0, arrived: false },
 ): GlideFrame {
-  if (reducedMotion) return Object.assign(out, { blend: 1, turn: 1, arrived: true });
+  if (reducedMotion) return Object.assign(out, { blend: 1, arrived: true });
+  const landed = elapsed >= GLIDE_SECONDS;
   return Object.assign(out, {
     blend: smoothstep(elapsed / GLIDE_SECONDS),
-    turn: smoothstep((elapsed - GLIDE_SECONDS + TURN_SECONDS) / TURN_SECONDS),
-    arrived: elapsed >= GLIDE_SECONDS,
+    arrived: landed && stopped,
   });
 }
 
@@ -100,13 +98,17 @@ export function glideVia(
   to: ShotPoint,
   window: ShotPoint,
   inside: boolean,
+  heading: number,
+  side: ShotSide,
   out: ShotPoint = origin(),
 ): ShotPoint {
   if (inside) return window;
+  const sideX = Math.sin(heading) * side;
+  const sideY = -Math.cos(heading) * side;
   return Object.assign(out, {
-    x: (from.x + to.x) / 2,
-    y: (from.y + to.y) / 2,
-    z: (from.z + to.z) / 2 + 2 * GLIDE_LIFT,
+    x: (from.x + to.x) / 2 + sideX * SWEEP_OUT,
+    y: (from.y + to.y) / 2 + sideY * SWEEP_OUT,
+    z: Math.min(from.z, to.z) + 0.4,
   });
 }
 
@@ -125,9 +127,4 @@ export function glidePoint(
     y: start * from.y + middle * via.y + end * to.y,
     z: start * from.z + middle * via.z + end * to.z,
   });
-}
-
-export function headYaw(ahead: number, side: number): number {
-  const yaw = Math.atan2(-side, ahead);
-  return Math.min(HEAD_TURN_LIMIT, Math.max(-HEAD_TURN_LIMIT, yaw));
 }
