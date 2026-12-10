@@ -1,4 +1,4 @@
-import type { CityData } from "@taxiworld/shared";
+import type { CityData, EffectKind, ItemId } from "@taxiworld/shared";
 import { Vector2, type PerspectiveCamera, type Scene, type WebGLRenderer } from "three";
 import type { PassTimes } from "../render/passTimer.ts";
 import type { ProfileName } from "./cameraParams.ts";
@@ -13,6 +13,20 @@ const CAPTURE_TIMEOUT_MS = 500;
 const MAX_FRAME_GAP_MS = 1000;
 const BYTES_PER_MB = 1024 * 1024;
 
+export interface DevPowerState {
+  item: ItemId | null;
+  effects: readonly { kind: EffectKind; remaining: number }[];
+  hasFare: boolean;
+}
+
+export interface DevPowerController {
+  grant(item: ItemId): void;
+  trigger(item: ItemId): void;
+  clear(): void;
+  fillNitro(): void;
+  state(): DevPowerState | undefined;
+}
+
 export interface DevSceneHandle {
   kind: "level" | "garage";
   canvas: HTMLCanvasElement;
@@ -23,6 +37,7 @@ export interface DevSceneHandle {
   city?: CityData;
   surfaceHeight?: (x: number, y: number) => number;
   cab?: () => DevCabPose | undefined;
+  powers?: () => DevPowerController | undefined;
   passTimer?: () => PassTimes | undefined;
   worldCounts?: () => WorldCounts;
 }
@@ -100,6 +115,10 @@ export class DevBridge {
 
   active(): DevSceneHandle | undefined {
     return this.handles.at(-1);
+  }
+
+  powers(): DevPowerController | undefined {
+    return this.active()?.powers?.();
   }
 
   register(handle: DevSceneHandle): () => void {

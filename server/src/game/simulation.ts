@@ -84,6 +84,7 @@ import {
   type GameEvent,
   type GarageTier,
   type InputMessage,
+  type ItemId,
   type LicenceGrade,
   type PassengerKind,
   type RosterEntry,
@@ -533,6 +534,35 @@ export class Simulation implements ItemContext {
   requestItem(id: string): void {
     const cab = this.byId.get(id);
     if (cab && !cab.parked) cab.itemRequested = true;
+  }
+
+  devPower(
+    id: string,
+    action: "grant" | "trigger" | "clear" | "fillNitro",
+    item?: ItemId,
+  ): boolean {
+    const cab = this.byId.get(id);
+    if (!cab || !cab.onShift || cab.parked) return false;
+    switch (action) {
+      case "grant":
+        if (!item) return false;
+        cab.item = item;
+        this.events.push({ kind: "parcel", net: cab.net, item });
+        return true;
+      case "trigger":
+        if (!item) return false;
+        cab.item = item;
+        cab.itemRequested = true;
+        return true;
+      case "clear":
+        cab.effects = [];
+        cab.item = null;
+        cab.vaultSlam = false;
+        return true;
+      case "fillNitro":
+        cab.car.nitro = 1;
+        return true;
+    }
   }
 
   startShift(id: string): void {

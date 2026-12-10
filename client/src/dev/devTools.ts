@@ -1,3 +1,4 @@
+import type { ItemId } from "@taxiworld/shared";
 import { mixStore } from "../audio/mix.ts";
 import { music } from "../audio/musicPlayer.ts";
 import { Sound } from "../audio/sound.ts";
@@ -5,6 +6,7 @@ import { audioMixerPanel } from "./audioMixerPanel.ts";
 import { devBridge } from "./devBridge.ts";
 import { isTyping, mountDevPanel, type DevPanelHandle } from "./devPanel.ts";
 import { perfPanel } from "./perfPanel.ts";
+import { powerToolsPanel } from "./powerToolsPanel.ts";
 import { sceneToolsPanel } from "./sceneToolsPanel.ts";
 import { captureAnnotatedCanvas } from "./screenshot.ts";
 
@@ -17,6 +19,7 @@ export function mountDevTools(): void {
 
   const scene = sceneToolsPanel(devBridge, toast);
   const perf = perfPanel(devBridge, toast);
+  const powers = powerToolsPanel(devBridge, toast);
   const audio = audioMixerPanel(mixStore, {
     sound: () => (preview ??= new Sound()),
     sting: (id) => music.sting(id),
@@ -26,6 +29,7 @@ export function mountDevTools(): void {
     [
       { label: "Inspect", element: scene.element },
       { label: "Perf", element: perf.element },
+      { label: "Powers", element: powers.element },
       { label: "Audio", element: audio },
     ],
     [perf.hud],
@@ -80,5 +84,8 @@ export function mountDevTools(): void {
         position: captured.report,
       };
     },
+    power: (item: ItemId) => devBridge.powers()?.trigger(item),
+    grantPower: (item: ItemId) => devBridge.powers()?.grant(item),
+    clearPowers: () => devBridge.powers()?.clear(),
   });
 }

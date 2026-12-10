@@ -106,6 +106,11 @@ export const gameplayMessageSchema = z.discriminatedUnion("t", [
   z.object({ t: z.literal("startShift") }),
   z.object({ t: z.literal("useItem") }),
   z.object({
+    t: z.literal("devPower"),
+    action: z.enum(["grant", "trigger", "clear", "fillNitro"]),
+    item: z.enum(ITEM_IDS).optional(),
+  }),
+  z.object({
     t: z.literal("adsLoaded"),
     ads: z
       .array(z.tuple([z.number().int().nonnegative(), z.string().regex(AD_CREATIVE_ID)]))

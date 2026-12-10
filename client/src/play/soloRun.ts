@@ -269,6 +269,32 @@ export class SoloRun {
           car: this.setup.loadout.car,
         };
       };
+      scene.devPowers = {
+        grant: (item) => {
+          if (this.session) this.session.item = item;
+        },
+        trigger: (item) => {
+          if (!this.session) return;
+          this.session.item = item;
+          this.pendingUseItem = true;
+        },
+        clear: () => {
+          if (!this.session) return;
+          this.session.effects.length = 0;
+          this.session.item = null;
+        },
+        fillNitro: () => {
+          if (this.session) this.session.car.nitro = 1;
+        },
+        state: () =>
+          this.session
+            ? {
+                item: this.session.item,
+                effects: this.session.effects,
+                hasFare: Boolean(this.session.fare),
+              }
+            : undefined,
+      };
     }
 
     const markerEffects = {
