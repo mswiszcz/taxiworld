@@ -52,10 +52,11 @@ def strip_fbx_cabin(bm, slot_names, cabin_bounds, bbox, spec: CabSpec):
                 continue
             drop.append(f)
         elif f.material_index == trim_idx:
+            seat_ceil = (z_max + 0.05) if (spec.open_top and c.x <= -0.18) else ceil_cut
             in_inner_trim = (
-                (cockpit_x0 + 0.08) <= c.x <= (gx_max - 0.14)
-                and abs(c.y) < inner_y * 0.94
-                and 0.34 < c.z < ceil_cut
+                (cockpit_x0 + (0.04 if spec.open_top else 0.08)) <= c.x <= (gx_max - 0.14)
+                and abs(c.y) < inner_y * (0.96 if spec.open_top else 0.94)
+                and 0.34 < c.z < seat_ceil
                 and (glass_bvh is None or (glass_bvh.find_nearest(c)[3] or 99.0) > 0.045)
             )
             is_suv_belly = spec.stem == "SM_Vehicle_Land_SUV" and (
@@ -74,12 +75,6 @@ def strip_fbx_cabin(bm, slot_names, cabin_bounds, bbox, spec: CabSpec):
                 c = f.calc_center_median()
                 if c.z > 1.56 and -0.48 < c.x < 0.34 and abs(c.y) < 0.52:
                     f.material_index = paint_idx
-        _append_bm(
-            bm,
-            box((x_max - x_min - 0.65, fender_hw * 1.38, 0.02), ((x_max + x_min - 0.05) / 2, 0.0, 0.35)),
-            "trim",
-            slot_names,
-        )
 
     if not spec.open_top:
         bm.normal_update()
@@ -182,7 +177,7 @@ def build_cube_interior(bm, slot_names, spec: CabSpec, bbox, cabin_bounds, sw_lo
     seat_ceil = (belt_z + 0.02) if spec.open_top else (roof_z - 0.24)
     back_h = min(0.44, max(0.28, seat_ceil - sz))
     hr_ceil = (belt_z + 0.10) if spec.open_top else (roof_z - 0.14)
-    hr_z = min(hr_ceil, sz + back_h + 0.05)
+    hr_z = min(hr_ceil, sz + back_h + 0.015)
     seat_y_off = min(abs(sy), max(0.22, cab_hw - 0.24))
     for side_y in (-seat_y_off, seat_y_off):
         _append_bm(bm, box((0.40, 0.38, 0.11), (sx, side_y, sz - 0.055)), "interior", slot_names)
@@ -192,11 +187,11 @@ def build_cube_interior(bm, slot_names, spec: CabSpec, bbox, cabin_bounds, sw_lo
             "interior",
             slot_names,
         )
-        _append_bm(bm, box((0.09, 0.20, 0.11), (sx - 0.22, side_y, hr_z)), "trim", slot_names)
+        _append_bm(bm, box((0.09, 0.20, 0.13), (sx - 0.21, side_y, hr_z)), "trim", slot_names)
 
     # 5. Rear seating cubes (tailored to stretch limo, multi-row van, or standard 4/5-seat cabin)
     rear_back_h = min(0.44, max(0.28, seat_ceil - sz))
-    rear_hr_z = min(hr_ceil, sz + rear_back_h + 0.05)
+    rear_hr_z = min(hr_ceil, sz + rear_back_h + 0.015)
     bench_w = cab_hw * 1.68
 
     def _add_bench(rx, width, bz):
@@ -209,7 +204,7 @@ def build_cube_interior(bm, slot_names, spec: CabSpec, bbox, cabin_bounds, sw_lo
         )
         hr_off = min(0.42, width * 0.28)
         for hy in (-hr_off, hr_off):
-            _append_bm(bm, box((0.09, 0.20, 0.11), (rx - 0.22, hy, rear_hr_z)), "trim", slot_names)
+            _append_bm(bm, box((0.09, 0.20, 0.13), (rx - 0.21, hy, rear_hr_z)), "trim", slot_names)
 
     if is_limo:
         rear_x = max(x_back + 0.34, sx - 2.25)

@@ -370,7 +370,11 @@ def build_cab(name: str):
     ground = min(c.z - r for c, r, _, _ in spots.values())
     xs = [v.co.x for v in bm.verts]
     ys = [v.co.y for v in bm.verts]
-    shift = Vector((-(min(xs) + max(xs)) / 2, -(min(ys) + max(ys)) / 2, -ground))
+    if "fl" in spots and "fr" in spots:
+        center_y = (spots["fl"][0].y + spots["fr"][0].y) / 2.0
+    else:
+        center_y = (min(ys) + max(ys)) / 2.0
+    shift = Vector((-(min(xs) + max(xs)) / 2, -center_y, -ground))
     sx, sy, sz = spec.scale
     scale_vec = Vector((sx, sy, sz))
 

@@ -444,6 +444,66 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
             bmesh.ops.translate(brace, vec=(p0 + p1) / 2, verts=list(brace.verts))
             _append_bm(bm, brace, "chrome", slot_names)
             _append_bm(bm, box((0.98, 0.21, 0.26), (-1.66, side * 0.705, 0.87)), "trim", slot_names)
+    elif spec.extra == "hatch_interior":
+        light_slots = {
+            slot_names.index(n)
+            for n in ("light_brake", "light_indicator", "light_reverse", "paint")
+            if n in slot_names
+        }
+        trim_idx = slot_names.index("trim") if "trim" in slot_names else -1
+        if trim_idx >= 0:
+            if light_slots:
+                for f in bm.faces:
+                    if f.material_index in light_slots:
+                        c = f.calc_center_median()
+                        if c.x < -1.84 and 0.960 < c.z < 1.185 and 0.605 < abs(c.y) < 0.875:
+                            f.material_index = trim_idx
+            arch_drop = [
+                f
+                for f in bm.faces
+                if f.material_index == trim_idx
+                and (c := f.calc_center_median()) is not None
+                and 0.26 < c.z < 0.88
+                and abs(c.y) > 0.80
+                and (0.82 < c.x < 1.84 or -1.88 < c.x < -0.92)
+            ]
+            if arch_drop:
+                bmesh.ops.delete(bm, geom=arch_drop, context="FACES")
+                loose_v = [v for v in bm.verts if not v.link_faces]
+                if loose_v:
+                    bmesh.ops.delete(bm, geom=loose_v, context="VERTS")
+
+        bvh = BVHTree.FromBMesh(bm)
+        for side in (-1.0, 1.0):
+            hit, _, _, _ = bvh.ray_cast(Vector((x_min - 0.5, side * 0.745, 1.072)), Vector((1.0, 0.0, 0.0)), 1.5)
+            lx = (hit.x if hit is not None else -1.94) - 0.014
+            cy = side * 0.745
+            _append_bm(bm, box((0.036, 0.275, 0.235), (lx + 0.008, cy, 1.072)), "trim", slot_names)
+            _append_bm(bm, box((0.034, 0.230, 0.066), (lx - 0.004, cy, 1.138)), "light_indicator", slot_names)
+            _append_bm(bm, box((0.034, 0.230, 0.096), (lx - 0.004, cy, 1.030)), "light_brake", slot_names)
+            _append_bm(bm, box((0.034, 0.090, 0.044), (lx - 0.009, cy, 1.012)), "light_reverse", slot_names)
+
+            for ax in (1.330, -1.403):
+                az, r_in, r_out = 0.360, 0.415, 0.545
+                thetas = [math.pi - (math.pi * i / 6.0) for i in range(7)]
+                outer = [(ax + r_out * math.cos(t), az + r_out * math.sin(t)) for t in thetas]
+                inner = [(ax + r_in * math.cos(t), az + r_in * math.sin(t)) for t in reversed(thetas)]
+                outer[0] = (ax - r_out, 0.30)
+                outer[-1] = (ax + r_out, 0.30)
+                inner[0] = (ax + r_in, 0.30)
+                inner[-1] = (ax - r_in, 0.30)
+                _append_bm(
+                    bm,
+                    extrude_contour(outer + inner, 0.135, center=(0.0, side * 0.90, 0.0), axis="Y"),
+                    "trim",
+                    slot_names,
+                )
+
+            _append_bm(bm, box((1.88, 0.12, 0.13), (-0.03, side * 0.905, 0.365)), "trim", slot_names)
+
+        _append_bm(bm, box((3.56, 1.32, 0.14), (-0.03, 0.0, 0.38)), "trim", slot_names)
+        for ax in (1.330, -1.403):
+            _append_bm(bm, box((0.96, 1.40, 0.56), (ax, 0.0, 0.60)), "trim", slot_names)
     elif spec.extra == "promo_cruiser":
         if "tyre" not in slot_names:
             slot_names.append("tyre")
