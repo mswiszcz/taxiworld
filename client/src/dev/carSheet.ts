@@ -33,13 +33,20 @@ import { createPersonaKit } from "../render/persona/kit.ts";
 import { deviceTraits, selectQuality } from "../render/quality.ts";
 import { EXPOSURE } from "../render/toneCurve.ts";
 
-const COLS = 3;
-const ROWS = 2;
-const PANEL_W = 640;
-const PANEL_H = 480;
-const SHEET_W = COLS * PANEL_W;
-const SHEET_H = ROWS * PANEL_H;
+const BIG_W = 640;
+const BIG_H = 480;
+const WHEEL_W = 480;
+const WHEEL_H = 360;
+const SHEET_W = 1920;
+const SHEET_H = 1800;
 const HEADER_H = 32;
+
+interface PanelRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 
 export interface SheetMetrics {
   car: CarId;
@@ -80,7 +87,7 @@ const ctx = sheetCanvas.getContext("2d")!;
 
 const quality = selectQuality(deviceTraits());
 const renderer = new WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-renderer.setSize(PANEL_W, PANEL_H, false);
+renderer.setSize(BIG_W, BIG_H, false);
 renderer.setPixelRatio(1);
 renderer.outputColorSpace = SRGBColorSpace;
 renderer.toneMapping = CustomToneMapping;
@@ -157,7 +164,7 @@ function makeGridFloor(): Mesh {
 
 scene.add(makeGridFloor());
 
-const camera = new PerspectiveCamera(40, PANEL_W / PANEL_H, 0.1, 100);
+const camera = new PerspectiveCamera(40, BIG_W / BIG_H, 0.1, 100);
 const driverPersona = defaultPersona("male");
 const personaKit = createPersonaKit(quality);
 
@@ -186,36 +193,32 @@ function maxPartsFor(carId: CarId): Record<PartSlot, number> {
   return parts;
 }
 
-function drawHeader(panelIndex: number, label: string): void {
-  const col = panelIndex % COLS;
-  const row = Math.floor(panelIndex / COLS);
-  const x0 = col * PANEL_W;
-  const y0 = row * PANEL_H;
+function drawHeader(rect: PanelRect, label: string): void {
   ctx.fillStyle = "rgba(18, 21, 28, 0.86)";
-  ctx.fillRect(x0, y0, PANEL_W, HEADER_H);
+  ctx.fillRect(rect.x, rect.y, rect.w, HEADER_H);
   ctx.fillStyle = "#f4f6fa";
   ctx.font = "bold 14px ui-monospace, SFMono-Regular, Menlo, monospace";
   ctx.textBaseline = "middle";
-  ctx.fillText(label, x0 + 12, y0 + HEADER_H / 2);
+  ctx.fillText(label, rect.x + 12, rect.y + HEADER_H / 2);
 }
 
 function renderPanel(
-  panelIndex: number,
+  rect: PanelRect,
   label: string,
   eye: Vector3,
   target: Vector3,
   fov = 40,
 ): void {
+  renderer.setSize(rect.w, rect.h, false);
+  camera.aspect = rect.w / rect.h;
   camera.fov = fov;
   camera.updateProjectionMatrix();
   camera.position.copy(eye);
   camera.lookAt(target);
   renderer.render(scene, camera);
 
-  const col = panelIndex % COLS;
-  const row = Math.floor(panelIndex / COLS);
-  ctx.drawImage(renderer.domElement, col * PANEL_W, row * PANEL_H, PANEL_W, PANEL_H);
-  drawHeader(panelIndex, label);
+  ctx.drawImage(renderer.domElement, rect.x, rect.y, rect.w, rect.h);
+  drawHeader(rect, label);
 }
 
 function stepRig(rig: CarRig, frame: CarFrame, steps: number, dt = 0.05): void {
@@ -265,7 +268,7 @@ async function renderCar(carId: CarId): Promise<SheetMetrics> {
     // 1. High gameplay chase angle (braking)
     stepRig(rig, { ...PARKED, braking: true }, 6);
     renderPanel(
-      0,
+      { x: 0, y: 0, w: BIG_W, h: BIG_H },
       "1. CHASE CAM (GAMEPLAY)",
       new Vector3(-diag * 0.88, rig.height * 1.48 + 0.9, doorSideZ * diag * 0.42),
       new Vector3(rig.halfLength * 0.18, rig.height * 0.52, 0),
@@ -275,7 +278,7 @@ async function renderCar(carId: CarId): Promise<SheetMetrics> {
     // 2. Front 3/4 with stock checker livery + plate + headlights
     stepRig(rig, PARKED, 2);
     renderPanel(
-      1,
+      { x: BIG_W, y: 0, w: BIG_W, h: BIG_H },
       "2. FRONT 3/4 (LIVERY)",
       new Vector3(diag * 0.92, center.y + diag * 0.34, doorSideZ * diag * 0.72),
       center,
@@ -284,7 +287,7 @@ async function renderCar(carId: CarId): Promise<SheetMetrics> {
 
     // 3. Low wheel-arch / front grille / underbody clearance
     renderPanel(
-      2,
+      { x: BIG_W * 2, y: 0, w: BIG_W, h: BIG_H },
       "3. LOW ARCH / GRILLE",
       new Vector3(rig.halfLength + diag * 0.44, 0.34, doorSideZ * (rig.halfWidth + diag * 0.42)),
       new Vector3(rig.halfLength * 0.35, 0.46, 0),
@@ -294,18 +297,74 @@ async function renderCar(carId: CarId): Promise<SheetMetrics> {
     // 4. Rear tight (brake + reverse glowing, exhaust 1)
     stepRig(rig, { ...PARKED, braking: true, reversing: true }, 4);
     renderPanel(
-      3,
+      { x: 0, y: BIG_H, w: BIG_W, h: BIG_H },
       "4. REAR / LIGHTS / EXH",
       new Vector3(-rig.halfLength - diag * 0.48, rig.height * 0.52 + 0.35, doorSideZ * diag * 0.44),
       new Vector3(-rig.halfLength * 0.55, rig.height * 0.42, 0),
       38,
     );
 
-    // 5. Door open + seated driver + interior cubes
+    // Reset lights cleanly before wheel + top detail shots (while door is still closed)
+    stepRig(rig, PARKED, 2);
+    rig.root.updateMatrixWorld(true);
+
+    // 7-10. Four wheel shots taking ~1/2 of car side into frame
+    const wheelShots = [
+      ["wheel_fl", "7. WHEEL FL (1/2 SIDE)", 1, -1],
+      ["wheel_rl", "8. WHEEL RL (1/2 SIDE)", -1, -1],
+      ["wheel_fr", "9. WHEEL FR (1/2 SIDE)", 1, 1],
+      ["wheel_rr", "10. WHEEL RR (1/2 SIDE)", -1, 1],
+    ] as const;
+    wheelShots.forEach(([wheelName, label, endSign, fallbackSideZ], idx) => {
+      const wheelObj = rig!.root.getObjectByName(wheelName);
+      const wb = wheelObj ? new Box3().setFromObject(wheelObj) : undefined;
+      const wc =
+        wb && !wb.isEmpty()
+          ? wb.getCenter(new Vector3())
+          : new Vector3(endSign * rig!.halfLength * 0.55, 0.36, fallbackSideZ * rig!.halfWidth);
+      const sideZ = Math.abs(wc.z) > 0.15 ? Math.sign(wc.z) : fallbackSideZ;
+      const targetX = (wc.x + endSign * rig!.halfLength * 0.5) * 0.5;
+      const targetY = Math.max(0.42, rig!.height * 0.34);
+      const targetZ = sideZ * rig!.halfWidth * 0.85;
+      const dist = rig!.halfLength * 1.45;
+      renderPanel(
+        { x: idx * WHEEL_W, y: BIG_H * 2, w: WHEEL_W, h: WHEEL_H },
+        label,
+        new Vector3(targetX + endSign * rig!.halfLength * 0.1, targetY + 0.08, sideZ * (rig!.halfWidth + dist)),
+        new Vector3(targetX, targetY, targetZ),
+        34,
+      );
+    });
+
+    // 11-13. Hood, Trunk / Bed, Roof close-ups
+    const row4Y = BIG_H * 2 + WHEEL_H;
+    renderPanel(
+      { x: 0, y: row4Y, w: BIG_W, h: BIG_H },
+      "11. HOOD",
+      new Vector3(rig.halfLength + diag * 0.4, rig.height * 1.15 + diag * 0.32, doorSideZ * diag * 0.15),
+      new Vector3(rig.halfLength * 0.48, rig.height * 0.48, 0),
+      38,
+    );
+    renderPanel(
+      { x: BIG_W, y: row4Y, w: BIG_W, h: BIG_H },
+      "12. TRUNK / BED",
+      new Vector3(-rig.halfLength - diag * 0.4, rig.height * 1.18 + diag * 0.32, doorSideZ * diag * 0.15),
+      new Vector3(-rig.halfLength * 0.48, rig.height * 0.5, 0),
+      38,
+    );
+    renderPanel(
+      { x: BIG_W * 2, y: row4Y, w: BIG_W, h: BIG_H },
+      "13. ROOF",
+      new Vector3(diag * 0.22, rig.height + diag * 0.72, doorSideZ * diag * 0.36),
+      new Vector3(0, rig.height * 0.85, 0),
+      40,
+    );
+
+    // 5. Door open + seated driver + interior cubes (rendered last on stockRig)
     rig.swingDoor();
     stepRig(rig, { ...PARKED, steer: 0.35 }, 7);
     renderPanel(
-      4,
+      { x: BIG_W, y: BIG_H, w: BIG_W, h: BIG_H },
       "5. DOOR OPEN + DRIVER",
       new Vector3(rig.halfLength * 0.55, rig.height * 0.85 + 0.3, doorSideZ * (rig.halfWidth + diag * 0.48)),
       new Vector3(0, rig.height * 0.52, doorSideZ * rig.halfWidth * 0.25),
@@ -328,9 +387,10 @@ async function renderCar(carId: CarId): Promise<SheetMetrics> {
     // 6. Max body kit + slammed stance
     rig = buildCar(carId, { persona: driverPersona, kit: personaKit }, "plain", maxKitLook, "live");
     scene.add(rig.root);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     stepRig(rig, PARKED, 6);
     renderPanel(
-      5,
+      { x: BIG_W * 2, y: BIG_H, w: BIG_W, h: BIG_H },
       "6. MAX KIT + SLAMMED",
       new Vector3(diag * 0.94, center.y + diag * 0.36, doorSideZ * diag * 0.74),
       center,

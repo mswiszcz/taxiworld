@@ -90,7 +90,7 @@ let viteProc: ChildProcess | undefined;
 try {
   viteProc = await ensureVite(values.url);
   browser("open", "about:blank");
-  browser("set", "viewport", "1920", "960");
+  browser("set", "viewport", "1920", "1800");
   browser("open", `${values.url}/dev/car-sheet.html?car=${encodeURIComponent(cars[0]!)}`);
   await waitForSheetReady();
 
