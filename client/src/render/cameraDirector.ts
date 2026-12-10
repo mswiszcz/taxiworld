@@ -1,5 +1,5 @@
-import type { Object3D, PerspectiveCamera } from "three";
-import { isMounted, type CameraView } from "../game/cameraView.ts";
+import { Vector3, type Object3D, type PerspectiveCamera } from "three";
+import { isMounted, type CameraView, type MountedView } from "../game/cameraView.ts";
 import { CHASE_FRAMINGS } from "../game/framings.ts";
 import type { GroundAt } from "./cameraBoom.ts";
 import { findCabMounts, releaseCab, trimCab, type CabMounts, type CabTrim } from "./cabMounts.ts";
@@ -9,6 +9,16 @@ import { DriverShot, type ShotCab, type ShotDriver } from "./driverShot.ts";
 import { MountedCamera } from "./mountedCamera.ts";
 
 const SNUG = 0.6;
+
+export interface VehicleCamera {
+  height?: number;
+  bus?: boolean;
+}
+
+const BUS_MOUNTS: Readonly<Record<MountedView, Vector3>> = {
+  hood: new Vector3(4.78, 3.25, 0),
+  cockpit: new Vector3(4.72, 3.15, 0.35),
+};
 
 export class CameraDirector {
   private current: CameraView;
@@ -70,8 +80,15 @@ export class CameraDirector {
     if (!isMounted(this.current) && !this.shot.active) this.chase.jolt(x, y);
   }
 
-  update(cab: ShotCab, pose: ChasePose, drive: CameraDrive, dt: number, airborne: boolean): void {
-    this.follow(cab, pose, drive, dt, airborne);
+  update(
+    cab: ShotCab,
+    pose: ChasePose,
+    drive: CameraDrive,
+    dt: number,
+    airborne: boolean,
+    vehicle?: VehicleCamera,
+  ): void {
+    this.follow(cab, pose, drive, dt, airborne, vehicle);
     if (this.shot.active) this.shot.update(this.mountsOf(cab), this.driver, pose.heading, dt);
   }
 
@@ -115,19 +132,30 @@ export class CameraDirector {
     drive: CameraDrive,
     dt: number,
     airborne: boolean,
+    vehicle?: VehicleCamera,
   ): void {
     const view = this.current;
     if (isMounted(view)) {
       const mounts = this.mountsOf(cab);
       if (mounts) {
-        this.mounted.update(mounts, view, pose.heading, drive.speed, dt);
+        this.mounted.update(
+          mounts,
+          view,
+          pose.heading,
+          drive.speed,
+          dt,
+          vehicle?.bus ? BUS_MOUNTS[view] : undefined,
+        );
         return;
       }
     }
     this.camera.near = this.chaseNear;
+    const targetHeight = vehicle?.height ?? cab.height;
     if (cab.root !== this.fitted) {
       this.fitted = cab.root;
-      this.chase.fit(cab.height);
+      this.chase.fit(targetHeight);
+    } else {
+      this.chase.fitTo(targetHeight, dt);
     }
     this.chase.update(pose, drive, dt, airborne);
   }

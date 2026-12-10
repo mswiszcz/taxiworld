@@ -586,6 +586,17 @@ export type GameEvent =
   | { kind: "pinballBounce"; net: number; x: number; y: number }
   | { kind: "parcel"; net: number; item: ItemId }
   | { kind: "itemUsed"; net: number; item: ItemId }
+  | {
+      kind: "parachute";
+      net: number;
+      mode: "drop" | "pickup";
+      fromX: number;
+      fromY: number;
+      toX: number;
+      toY: number;
+    }
+  | { kind: "goldenFlare"; net: number; x: number; y: number; upgraded: boolean }
+  | { kind: "midasCoins"; net: number; x: number; y: number; coins: number }
   | { kind: "coin"; net: number; site: number; coin: number; amount: number }
   | { kind: "coinTrail"; net: number; site: number; amount: number }
   | { kind: "missionDone"; net: number; mission: string; reward: number }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   JUGGERNAUT_ARROW_LIFT,
+  JUGGERNAUT_CAMERA_HEIGHT,
   JUGGERNAUT_TAG_LIFT,
   JuggernautMorph,
   SQUASH_OUT_SECONDS,
@@ -28,6 +29,7 @@ describe("JuggernautMorph", () => {
       busVisible: false,
       scaleXZ: 1,
       scaleY: 1,
+      lift: 0,
       arrowLift: 0,
       tagLift: 0,
       swapped: false,
@@ -58,8 +60,10 @@ describe("JuggernautMorph", () => {
     expect(settled.form).toBe("bus");
     expect(settled.scaleXZ).toBe(1);
     expect(settled.scaleY).toBe(1);
+    expect(settled.lift).toBeCloseTo(1, 2);
     expect(settled.arrowLift).toBeCloseTo(JUGGERNAUT_ARROW_LIFT, 2);
     expect(settled.tagLift).toBeCloseTo(JUGGERNAUT_TAG_LIFT, 2);
+    expect(JUGGERNAUT_CAMERA_HEIGHT).toBeGreaterThanOrEqual(4);
     expect(3.1 + JUGGERNAUT_ARROW_LIFT).toBeGreaterThan(5.2);
     expect(3.4 + JUGGERNAUT_TAG_LIFT).toBeGreaterThan(5.2);
   });
@@ -76,6 +80,7 @@ describe("JuggernautMorph", () => {
     const settled = frames.at(-1)!;
     expect(settled.cabVisible).toBe(true);
     expect(settled.busVisible).toBe(false);
+    expect(settled.lift).toBe(0);
     expect(settled.arrowLift).toBeCloseTo(0, 2);
     expect(settled.tagLift).toBeCloseTo(0, 2);
   });
@@ -103,6 +108,7 @@ describe("JuggernautMorph", () => {
       busVisible: true,
       scaleXZ: 1,
       scaleY: 1,
+      lift: 1,
       arrowLift: JUGGERNAUT_ARROW_LIFT,
       tagLift: JUGGERNAUT_TAG_LIFT,
       swapped: true,
@@ -114,6 +120,7 @@ describe("JuggernautMorph", () => {
       busVisible: false,
       scaleXZ: 1,
       scaleY: 1,
+      lift: 0,
       arrowLift: 0,
       tagLift: 0,
       swapped: true,

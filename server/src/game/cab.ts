@@ -55,6 +55,7 @@ export interface Fare {
   seen: Set<number>;
   surge: boolean;
   megaSurge?: boolean;
+  golden?: boolean;
 }
 
 export interface Mission {
@@ -100,6 +101,7 @@ export interface Cab {
   lastPoachAt: number;
   boostAttackUntil: number;
   lastSmashRefillAt: number;
+  lastMidasDropAt: number;
   revengeTarget: number | null;
   revengeUntil: number;
   firstShiftEligible: boolean;

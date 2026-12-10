@@ -4,6 +4,7 @@ import {
   CollisionWorld,
   DRIFT_STOP_SPEED,
   IDLE_INPUT,
+  ITEMS,
   PICKUP_RADIUS,
   RoadGraph,
   TIPS,
@@ -19,7 +20,7 @@ import {
   SoloSession,
 } from "./soloSession.ts";
 
-function buildTestCity(): CityData {
+function buildTestCity(over: Partial<CityData> = {}): CityData {
   const xs = [-240, -120, 0, 120, 240];
   const ys = [-240, -120, 0, 120, 240];
   const roads = [
@@ -56,15 +57,16 @@ function buildTestCity(): CityData {
       [180, 120],
       [-120, -120],
     ],
-    terrain: { cellSize: 1, cols: 0, rows: 0, minX: 0, minY: 0, waterLevel: 0, heights: "" },
+    terrain: { cellSize: 1, cols: 1, rows: 1, minX: 0, minY: 0, waterLevel: -1, heights: "AAA=" },
     props: [],
     perimeter: [],
     adSlots: [],
+    ...over,
   };
 }
 
-function createSession(mode: "rookie" | "solo"): SoloSession {
-  const city = buildTestCity();
+function createSession(mode: "rookie" | "solo", over: Partial<CityData> = {}): SoloSession {
+  const city = buildTestCity(over);
   const world = new CollisionWorld(city);
   const graph = new RoadGraph(
     city.roads,
@@ -240,5 +242,150 @@ describe("SoloSession", () => {
         coins: 0,
       }),
     });
+  });
+
+  it("vault launches the cab and slams nearby bots away on landing", () => {
+    const session = createSession("solo");
+    session.item = "vault";
+    session.car.x = 0;
+    session.car.y = 0;
+    session.car.heading = 0;
+    session.car.vx = 10;
+    session.car.vy = 0;
+
+    const launchEvents = session.step(IDLE_INPUT, true, 1 / 30);
+    expect(launchEvents).toContainEqual({ kind: "itemUsed", item: "vault" });
+    expect(session.car.airborne).toBe(true);
+    expect(session.car.z).toBeGreaterThan(0);
+
+    // Step until the cab descends close to landing, then place a bot right under it
+    while (session.car.vz > 0 || session.car.z > 1.5) {
+      session.step(IDLE_INPUT, false, 1 / 30);
+    }
+    const bot = session.bots[0]!;
+    bot.state.x = session.car.x + 4;
+    bot.state.y = session.car.y;
+    bot.state.vx = 0;
+    bot.state.vy = 0;
+
+    let slamCheck = 0;
+    while (session.car.airborne && slamCheck++ < 30) {
+      session.step(IDLE_INPUT, false, 1 / 30);
+    }
+    expect(session.car.airborne).toBe(false);
+    expect(bot.state.vx).toBeGreaterThan(ITEMS.vault.slamFling * 0.5);
+  });
+
+  it("pinball refills nitro when bouncing off walls", () => {
+    const session = createSession("solo", {
+      buildings: [
+        {
+          base: 0,
+          height: 10,
+          footprint: [
+            [18, -20],
+            [28, -20],
+            [28, 20],
+            [18, 20],
+          ],
+        },
+      ],
+    });
+    session.item = "pinball";
+    session.car.x = 15;
+    session.car.y = 0;
+    session.car.heading = 0;
+    session.car.vx = 30;
+    session.car.vy = 0;
+    session.car.nitro = 0.2;
+
+    session.step(IDLE_INPUT, true, 1 / 30);
+    for (let i = 0; i < 6; i++) session.step(IDLE_INPUT, false, 1 / 30);
+    expect(session.car.nitro).toBeGreaterThan(0.2);
+  });
+
+  it("hover prevents water splashes", () => {
+    const session = createSession("solo", {
+      areas: [
+        {
+          kind: "water",
+          polygon: [
+            [-90, -90],
+            [-30, -90],
+            [-30, -30],
+            [-90, -30],
+          ],
+        },
+      ],
+    });
+    session.item = "hover";
+    session.car.x = -60;
+    session.car.y = -60;
+    session.car.vx = 10;
+    session.car.vy = 0;
+
+    const events = session.step(IDLE_INPUT, true, 1 / 30);
+    expect(events.some((e) => e.kind === "splash")).toBe(false);
+  });
+
+  it("parachute drops off at speed within range and stays unused when out of range", () => {
+    const session = createSession("solo");
+    const customer = session.customerViews()[0]!;
+    session.car.x = customer.x;
+    session.car.y = customer.y;
+    session.car.vx = 0;
+    session.car.vy = 0;
+    session.step(IDLE_INPUT, false, 1 / 30);
+    expect(session.fare).not.toBeNull();
+
+    const [destX, destY] = session.fare!.destination;
+    session.item = "parachute";
+    session.car.x = destX - ITEMS.parachute.dropoffRange - 30;
+    session.car.y = destY;
+    session.car.vx = 25;
+    session.step(IDLE_INPUT, true, 1 / 30);
+    expect(session.item).toBe("parachute");
+    expect(session.fare).not.toBeNull();
+
+    session.car.x = destX - ITEMS.parachute.dropoffRange + 15;
+    session.car.y = destY;
+    session.car.vx = 25;
+    const dropEvents = session.step(IDLE_INPUT, true, 1 / 30);
+    expect(session.item).toBeNull();
+    expect(session.fare).toBeNull();
+    expect(dropEvents).toContainEqual(expect.objectContaining({ kind: "dropoff" }));
+    expect(session.fares).toBe(1);
+  });
+
+  it("goldenHail spawns a VIP ahead when empty and midas boosts prop smash tips", () => {
+    const session = createSession("solo", {
+      props: [{ kind: "bin", position: [12, 0], heading: 0 }],
+    });
+    const before = new Set(session.customerViews().map((c) => c.id));
+    session.item = "goldenHail";
+    session.car.x = 0;
+    session.car.y = 0;
+    session.car.heading = 0;
+    session.step(IDLE_INPUT, true, 1 / 30);
+    const vip = session.customerViews().find((c) => !before.has(c.id));
+    expect(vip?.passenger).toBe("vip");
+
+    // Pick up customer and test Midas Smash gold tip bonus on prop smash
+    session.car.x = vip!.x;
+    session.car.y = vip!.y;
+    session.car.vx = 0;
+    session.car.vy = 0;
+    session.step(IDLE_INPUT, false, 1 / 30);
+    expect(session.fare).not.toBeNull();
+
+    session.item = "midas";
+    session.car.x = 8;
+    session.car.y = 0;
+    session.car.vx = 25;
+    session.car.heading = 0;
+    const midasEvents = session.step(IDLE_INPUT, true, 1 / 30);
+    expect(midasEvents.some((e) => e.kind === "itemUsed")).toBe(true);
+    for (let i = 0; i < 6; i++) session.step(IDLE_INPUT, false, 1 / 30);
+    expect(session.fare!.tips).toBeGreaterThanOrEqual(TIPS.smash.amount + ITEMS.midas.goldTip);
   });
 });

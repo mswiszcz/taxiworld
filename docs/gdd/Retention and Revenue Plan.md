@@ -39,6 +39,17 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 | **Day 1 Retention**        | `< 12%`                                                                        | `16%–22%`               | **`25%+`**                                 | Server owner session telemetry (`R3-03`)     |
 | **Rewarded Ads / Session** | `< 0.4`                                                                        | `0.8–1.2`               | **`1.5–2.2+`**                             | Wallet ledger + `R3-03` telemetry            |
 
+### Codebase Audit Snapshot (`2026-12-10` · `79f3eada`)
+
+| Business Criterion             | Score      | Verified Reality in Code                                                                                                                                                                                  | Key Gap / Next Task                                                                            |
+| ------------------------------ | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| **Core Loop & Arcade Feel**    | `8.5 / 10` | 3:00 3-act `.io` waves, 9 superpowers, 2-tier drift mini-turbo, 7 rank-unlocked passenger types, 11+ perked cabs, 45 s Rookie Intro                                                                       | Rework tuning sidegrades (`R1-05`), tune `WORLD_BOT_FILL` in public rooms (`R0-10`)            |
+| **Cold Load & C2P (<4–5 s)**   | `3.0 / 10` | `levelDataId("london-westminster")` still resolves to full `"london"` (`shared/src/districts.ts`); baked `.twcity.br` packs are 13–19 MB + 15 MB GLBs + 12 MB textures + 8 MB audio (`client/dist` 40 MB) | Bake compact `london-westminster` pack & defer non-essential load (`R0-09`)                    |
+| **Chromebook / Low-End Reach** | `4.0 / 10` | `selectQuality()` routes all `!coarsePointer` devices to `desktop` (2048px shadows, 4× MSAA, full bloom, 19 MB pack)                                                                                      | Add CrOS/GPU/RAM detection + adaptive FPS guardrail (`R0-01`)                                  |
+| **D1 / D7 Retention Meta**     | `6.0 / 10` | Daily Wheel (`wheel.ts`), Daily/Weekly Challenges, Passport, 1 city (`london`)                                                                                                                            | Add 7-day login streak (`R2-01`), Daily Hot Shift (`R2-03`), Pass (`R2-02`), City #2 (`R2-04`) |
+| **Monetization & Channels**    | `6.5 / 10` | 4 Poki RV placements + midgames (`poki.ts`, `adBreak.ts`), `0` coins on Solo                                                                                                                              | Expand to Steam (`R4-03`), Discord IAP & fallback web portals (`R4-02`)                        |
+| **Telemetry & Unit Economics** | `4.0 / 10` | `report.ts` lacks session playtime, Rookie→Live conversion, D1/D7 & RV CTR; `public.ts` streams 13–19 MB packs from Node + 800-car traffic                                                                | Extend `npm run metrics` (`R3-03`), CDN packs (`R3-02`), deterministic traffic (`R3-01`)       |
+
 ### How Agents Should Work This Backlog
 
 1. **Pick one unchecked `- [ ]` task ID** in priority order (`R0` → `R1` → `R2` → `R3` → `R4`), respecting any listed **Dependencies**.
@@ -56,33 +67,35 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 
 ## 2. Master Progress Tracker
 
-| ID      | Phase               | Task                                                                    | Primary Metric Impact       | Effort | Deps             | Status   |
-| ------- | ------------------- | ----------------------------------------------------------------------- | --------------------------- | ------ | ---------------- | -------- |
-| `R0-01` | P0 · Pre-Player-Fit | Fix Chromebook & Low-End Desktop Quality Detection                      | C2P, FPS on Chromebooks     | `S`    | —                | [ ] todo |
-| `R0-02` | P0 · Pre-Player-Fit | Instant-Drop Compact First Shift (<4s Cold Load & 4× Rival Density)     | C2P, Shift-1 density        | `M`    | `R0-01`          | [ ] todo |
-| `R0-03` | P0 · Pre-Player-Fit | Scripted First 25 Seconds ("Golden First Fare") & Shift-1 Rookie Shield | Shift-1→2 replay rate       | `M`    | `R0-02`          | [ ] todo |
-| `R0-04` | P0 · Pre-Player-Fit | Overhaul Mobile Touch Controls & Forgiving Drift-Stop                   | Mobile session length       | `M`    | —                | [ ] todo |
-| `R0-05` | P0 · Pre-Player-Fit | Fix Double-Lock Bait-and-Switch Bug & Early Cab Unlock Pacing           | RV trust, Shift-2 unlock    | `S`    | —                | [ ] todo |
-| `R0-06` | P0 · Pre-Player-Fit | Declutter Home Showroom & Results Card + Fix Stale Launch Docs          | UX clarity, RV CTR          | `S`    | `R0-05`          | [ ] todo |
-| `R0-07` | P0 · Pre-Player-Fit | Replace Distance Colours with Passenger-Type Colours                    | Readability, smaller wire   | `S`    | —                | [x] done |
-| `R0-08` | P0 · Pre-Player-Fit | Progressive Passenger Type Unlocks by Rank + Rank-Up Intro Spotlight    | Onboarding, rank motivation | `M`    | `R0-07`          | [x] done |
-| `R1-01` | P1 · Core Addiction | Drift Mini-Turbo (2-Tier Arcade Boost on Drift Release)                 | Driving feel, playtime      | `M`    | —                | [x] done |
-| `R1-02` | P1 · Core Addiction | Signature Passive Abilities on Every Unlockable Cab                     | Cab chase, Test Drive RV    | `M`    | `R0-05`          | [ ] todo |
-| `R1-03` | P1 · Core Addiction | Meaningful Streak Multipliers (`CAB_TIERS`) + 3-Act Escalating Shifts   | Session tension, replay     | `M`    | —                | [ ] todo |
-| `R1-04` | P1 · Core Addiction | `+30s OVERTIME` Rewarded Ad Placement                                   | RV/session (+40–80%)        | `M`    | `R1-03`          | [ ] todo |
-| `R1-05` | P1 · Core Addiction | Rework Unrewarding Tuning Sidegrades into Expressive Kits               | Coin sink satisfaction      | `S`    | —                | [ ] todo |
-| `R2-01` | P2 · D1–D30 Meta    | 7-Day Login Streak Calendar                                             | D1 & D7 retention           | `M`    | —                | [ ] todo |
-| `R2-02` | P2 · D1–D30 Meta    | 30-Tier Seasonal Track ("London Rush Pass")                             | D7–D30 retention, IAP       | `L`    | `R0-05`          | [ ] todo |
-| `R2-03` | P2 · D1–D30 Meta    | Daily Seeded "Hot Shift" Mode                                           | Daily habit, D7 retention   | `M`    | —                | [ ] todo |
-| `R2-04` | P2 · Post-Release   | City #2 (Month +1) — New York (High-Speed Grid & Billboard Chaos)       | Poki Re-Feature #1, US eCPM  | `L`    | `R4-01`          | [ ] todo |
-| `R2-05` | P2 · Post-Release   | City #3 (Month +2) — Rio de Janeiro (Tropical Beach Stunt Playground)   | Poki Re-Feature #2, LatAm/BR | `L`    | `R2-04`          | [ ] todo |
-| `R3-01` | P3 · Scale & Margin | Deterministic Client Traffic + Delta-Only Knocked Snapshots             | −50–65% WS bandwidth         | `L`    | —                | [ ] todo |
-| `R3-02` | P3 · Scale & Margin | Zero-Egress CDN & Low-Egress Game Server Deployment                     | Gross-to-net margin          | `M`    | —                | [ ] todo |
-| `R3-03` | P3 · Scale & Margin | Funnel & Monetization Telemetry Dashboard (`npm run metrics`)           | Measurability                | `S`    | —                | [ ] todo |
-| `R4-01` | P4 · Distribution   | Poki Player Fit & Web Fit Execution + Contract Guardrails               | $75k–$150k+ web track        | `M`    | `R0-*`, `R1-*`   | [ ] todo |
-| `R4-02` | P4 · Distribution   | Non-Poki Web Portal Fallback Stack + Discord Activities IAP             | Diversified web + IAP        | `L`    | `R4-01`          | [ ] todo |
-| `R4-03` | P4 · Distribution   | Steam PC Release (_Taxiworld: Street Rush_, $9.99–$12.99)               | $65k–$100k PC track          | `L`    | `R2-02`, `R2-04`, `R2-05` | [ ] todo |
-| `R4-04` | P4 · Distribution   | Strategic Freeze on Advertiser Portal (`portal/`) Until 50k+ DAU        | Focus & ROI discipline      | `S`    | —                | [ ] todo |
+| ID      | Phase               | Task                                                                                   | Primary Metric Impact        | Effort | Deps                      | Status                |
+| ------- | ------------------- | -------------------------------------------------------------------------------------- | ---------------------------- | ------ | ------------------------- | --------------------- |
+| `R0-01` | P0 · Pre-Player-Fit | Fix Chromebook & Low-End Desktop Quality Detection                                     | C2P, FPS on Chromebooks      | `S`    | —                         | [ ] todo              |
+| `R0-02` | P0 · Pre-Player-Fit | Instant-Drop Compact First Shift (<4s Cold Load & 4× Rival Density)                    | C2P, Shift-1 density         | `M`    | `R0-01`                   | [x] done (`79f3eada`) |
+| `R0-03` | P0 · Pre-Player-Fit | Scripted First 25 Seconds ("Golden First Fare") & Shift-1 Rookie Shield                | Shift-1→2 replay rate        | `M`    | `R0-02`                   | [x] done (`79f3eada`) |
+| `R0-04` | P0 · Pre-Player-Fit | Overhaul Mobile Touch Controls & Forgiving Drift-Stop                                  | Mobile session length        | `M`    | —                         | [x] done (`40bdf0be`) |
+| `R0-05` | P0 · Pre-Player-Fit | Fix Double-Lock Bait-and-Switch Bug & Early Cab Unlock Pacing                          | RV trust, Shift-2 unlock     | `S`    | —                         | [x] done (`57b7e2a4`) |
+| `R0-06` | P0 · Pre-Player-Fit | Declutter Home Showroom & Results Card + Fix Stale Launch Docs                         | UX clarity, RV CTR           | `S`    | `R0-05`                   | [x] done (`a002fa50`) |
+| `R0-07` | P0 · Pre-Player-Fit | Replace Distance Colours with Passenger-Type Colours                                   | Readability, smaller wire    | `S`    | —                         | [x] done              |
+| `R0-08` | P0 · Pre-Player-Fit | Progressive Passenger Type Unlocks by Rank + Rank-Up Intro Spotlight                   | Onboarding, rank motivation  | `M`    | `R0-07`                   | [x] done              |
+| `R0-09` | P0 · Pre-Player-Fit | Bake True Compact `london-westminster` Pack & Trim Cold-Load Assets                    | C2P (`<4–5 s` cold load)     | `M`    | `R0-02`                   | [ ] todo              |
+| `R0-10` | P0 · Pre-Player-Fit | Fix 11 Failing Render/Chatter Tests on `main` & Tune Public Bot Density                | Visual stability, `.io` pace | `S`    | —                         | [ ] todo              |
+| `R1-01` | P1 · Core Addiction | Drift Mini-Turbo (2-Tier Arcade Boost on Drift Release)                                | Driving feel, playtime       | `M`    | —                         | [x] done              |
+| `R1-02` | P1 · Core Addiction | Signature Passive Abilities on Every Unlockable Cab                                    | Cab chase, Test Drive RV     | `M`    | `R0-05`                   | [x] done (`6d6dbe17`) |
+| `R1-03` | P1 · Core Addiction | Synchronized 3:00 .io Waves (`<=15 s` Join), Rebalanced Clocks, Streaks & 3-Act Shifts | Fair .io rank, tension, eCPM | `L`    | —                         | [x] done (`90e23e8c`) |
+| `R1-04` | P1 · Core Addiction | Podium High-Intent Rewarded Boost ("Next Round 2× Coins + Superpower" / Solo Overtime) | RV/session (+40–80%)         | `M`    | `R1-03`                   | [x] done (`a9ebada7`) |
+| `R1-05` | P1 · Core Addiction | Rework Unrewarding Tuning Sidegrades into Expressive Kits                              | Coin sink satisfaction       | `S`    | —                         | [ ] todo              |
+| `R2-01` | P2 · D1–D30 Meta    | 7-Day Login Streak Calendar                                                            | D1 & D7 retention            | `M`    | —                         | [ ] todo              |
+| `R2-02` | P2 · D1–D30 Meta    | 30-Tier Seasonal Track ("London Rush Pass")                                            | D7–D30 retention, IAP        | `L`    | `R0-05`                   | [ ] todo              |
+| `R2-03` | P2 · D1–D30 Meta    | Daily Seeded "Hot Shift" Mode                                                          | Daily habit, D7 retention    | `M`    | —                         | [ ] todo              |
+| `R2-04` | P2 · Post-Release   | City #2 (Month +1) — New York (High-Speed Grid & Billboard Chaos)                      | Poki Re-Feature #1, US eCPM  | `L`    | `R4-01`                   | [ ] todo              |
+| `R2-05` | P2 · Post-Release   | City #3 (Month +2) — Rio de Janeiro (Tropical Beach Stunt Playground)                  | Poki Re-Feature #2, LatAm/BR | `L`    | `R2-04`                   | [ ] todo              |
+| `R3-01` | P3 · Scale & Margin | Deterministic Client Traffic + Delta-Only Knocked Snapshots                            | −50–65% WS bandwidth         | `L`    | —                         | [ ] todo              |
+| `R3-02` | P3 · Scale & Margin | Zero-Egress CDN & Low-Egress Game Server Deployment                                    | Gross-to-net margin          | `M`    | —                         | [ ] todo              |
+| `R3-03` | P3 · Scale & Margin | Funnel & Monetization Telemetry Dashboard (`npm run metrics`)                          | Measurability                | `S`    | —                         | [ ] todo              |
+| `R4-01` | P4 · Distribution   | Poki Player Fit & Web Fit Execution + Contract Guardrails                              | $75k–$150k+ web track        | `M`    | `R0-*`, `R1-*`            | [ ] todo              |
+| `R4-02` | P4 · Distribution   | Non-Poki Web Portal Fallback Stack + Discord Activities IAP                            | Diversified web + IAP        | `L`    | `R4-01`                   | [ ] todo              |
+| `R4-03` | P4 · Distribution   | Steam PC Release (_Taxiworld: Street Rush_, $9.99–$12.99)                              | $65k–$100k PC track          | `L`    | `R2-02`, `R2-04`, `R2-05` | [ ] todo              |
+| `R4-04` | P4 · Distribution   | Strategic Freeze on Advertiser Portal (`portal/`) Until 50k+ DAU                       | Focus & ROI discipline       | `S`    | —                         | [ ] todo              |
 
 ---
 
@@ -115,7 +128,7 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 
 ---
 
-### - [ ] **R0-02 · Instant-Drop Compact First Shift (<4s Cold Load & 4× Rival Density)**
+### - [x] **R0-02 · Instant-Drop Compact First Shift (<4s Cold Load & 4× Rival Density)** (`79f3eada`)
 
 - **Problem (Evidence):**
   - Full `london` `.twcity.br` packs are **19 MB** (`desktop`), **15 MB** (`phone`), **13 MB** (`low`), plus 23 MB in `client/public/` and 8 MB audio (`client/src/audio/`).
@@ -140,9 +153,12 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
   - Measure cold-start `FirstDrive` timing under 25 Mbit/s throttle (target `≤ 4.0–5.0 s`).
   - Run server lobby/world tests (`npm run test:related -- server/src/game/lobby.ts server/src/game/world.ts client/src/main.ts`) + `npm run typecheck`.
 
+> [!note] Split Status (`79f3eada` → `R0-09` / `R0-10`)
+> Commit `79f3eada` shipped the instant-drop 45 s client-local Rookie Intro & 90 s Solo Practice runner on `london-westminster` with background `london` prefetching. However, `levelDataId("london-westminster")` still aliases to the full **13–19 MB** `"london"` `.twcity.br` pack and `library.ts` still eagerly fetches all shared GLBs; finishing the cold-load byte reduction and public-room `WORLD_BOT_FILL` tuning is tracked in **`R0-09`** and **`R0-10`** below.
+
 ---
 
-### - [ ] **R0-03 · Scripted First 25 Seconds ("Golden First Fare") & Shift-1 Rookie Shield**
+### - [x] **R0-03 · Scripted First 25 Seconds ("Golden First Fare") & Shift-1 Rookie Shield** (`79f3eada`)
 
 - **Problem (Evidence):**
   - New players spawn at a random road point (`server/src/game/simulation.ts`), may miss the nearest customer behind/beside them, don't immediately intuit brake-in-ring vs. driving through, and can be poached by bots on Shift 1 before earning £1.
@@ -171,7 +187,7 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 
 ---
 
-### - [ ] **R0-04 · Overhaul Mobile Touch Controls & Forgiving Drift-Stop**
+### - [x] **R0-04 · Overhaul Mobile Touch Controls & Forgiving Drift-Stop** (`40bdf0be`)
 
 - **Problem (Evidence):**
   - `client/src/input/touchPad.ts` (`joystickAxes`, lines 30–43) maps a single floating left-thumb joystick to **both** steering (`-sx`) and throttle/reverse (`-sy`). Steering hard left/right unintentionally cuts throttle or reverses.
@@ -199,7 +215,7 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 
 ---
 
-### - [ ] **R0-05 · Fix Double-Lock Bait-and-Switch Bug & Early Cab Unlock Pacing**
+### - [x] **R0-05 · Fix Double-Lock Bait-and-Switch Bug & Early Cab Unlock Pacing** (`57b7e2a4`)
 
 - **Problem (Evidence):**
   - `doubleCoinsGoalLabel()` in `client/src/game/nextCab.ts` checks only `nextCab(balance, owned)` (price vs. balance) and prints `"Double coins (+N) · Unlocks Dawn Float!"` without checking `unlockStatus()` from `shared/src/progression.ts`.
@@ -223,7 +239,7 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 
 ---
 
-### - [ ] **R0-06 · Declutter Home Showroom & Results Card + Fix Stale Launch Docs**
+### - [x] **R0-06 · Declutter Home Showroom & Results Card + Fix Stale Launch Docs** (`a002fa50`)
 
 - **Problem (Evidence):**
   - `HOME_ENTRIES` in `client/src/game/garageMenu.ts` presents **9 top-level menu buttons** (`drive`, `friends`, `school`, `cabs`, `customise`, `persona`, `challenges`, `passport`, `leaderboard`), plus perks, name input, and tools — overwhelming casual portal players.
@@ -303,6 +319,41 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 
 ---
 
+### - [ ] **R0-09 · Bake True Compact `london-westminster` Pack & Trim Cold-Load Assets**
+
+- **Problem (Evidence):**
+  - `levelDataId("london-westminster")` in `shared/src/districts.ts` maps `"london-westminster"` to `"london"`, and `tools/citybake/index.ts` only bakes `london` (`13–19 MB .twcity.br`) and `school` (`306–618 KB .twcity.br`).
+  - On top of the pack + `1.0 MB` `london.json`, `loadLibrary()` in `client/src/render/models/library.ts` eagerly loads all 24 `SHARED_MODEL_FILES` (`client/public/models` is `15 MB` total), alongside `12 MB` textures and `8 MB` audio (`client/dist` is `40 MB`).
+  - Consequently, even a brand-new visitor auto-dropping into the 45 s Rookie Intro downloads ~25–35+ MB before moving, blowing past the `< 4–5 s` Web Fit C2P gate.
+- **Target Files:**
+  - `shared/src/districts.ts`, `shared/src/cityPack.ts`
+  - `tools/citybake/index.ts`
+  - `client/src/play/levelScene.ts`, `client/src/play/preloader.ts`, `client/src/render/models/library.ts`
+- **Exact Changes:**
+  1. Decouple pack lookup for `london-westminster` so `tools/citybake/index.ts` emits a dedicated cropped **`london-westminster` baked pack (`<= 3.5 MB .twcity.br`)** and matching cropped city JSON slice (~300 KB).
+  2. Defer non-starter GLBs (`SHARED_MODEL_FILES` far LODs / secondary traffic variants / unused hero cars) and non-essential music stems until after first drivable frame (`scene.warm()`), keeping only the active car, close pedestrian variants, and core SFX on the critical path.
+- **Verification:**
+  - Measure first-time Rookie Intro transferred bytes and cold-start load time under 25 Mbps throttle (target `< 8 MB` critical transfer, `<= 4.5 s` to movement).
+  - Verify seamless handoff when clicking **Join Live London** after background `prefetchLevel("london")`.
+
+---
+
+### - [ ] **R0-10 · Fix 11 Failing Render/Chatter Tests on `main` & Tune Public Bot Density**
+
+- **Problem (Evidence):**
+  - Running the full client test suite on `main` (`79f3eada`) fails 52 assertions across 11 files (`src/play/chatter.test.ts`, `src/render/cityGeometry.test.ts`, `cityPack.test.ts`, `crowd.test.ts`, `junctionFurniture.test.ts`, `roadSink.test.ts`, `scatter.test.ts`, `scatterBenches.test.ts`, `streetMarkings.test.ts`, `streetSurface.test.ts`, `walkers.test.ts`), indicating drifted test expectations or visual/geometry regressions around junctions, crossings, and rider chat bubble offsets.
+  - Meanwhile, public `london` (`3.7 km²`) defaults to `WORLD_BOT_FILL = 20` (`shared/src/constants.ts`), leaving low-player Player Fit rooms noticeably sparse (~1 cab per 185,000 m²).
+- **Target Files:**
+  - Failing test suites / render modules under `client/src/render/` and `client/src/play/chatter.ts`
+  - `shared/src/constants.ts` (`WORLD_BOT_FILL`)
+- **Exact Changes:**
+  1. Audit and resolve all 11 failing client test files so the full `npm test` suite passes green before Poki submission.
+  2. Raise or area-scale public `WORLD_BOT_FILL` (e.g., `28–32` bots in full `london`) and run a GPU visual capture check of central junctions/zebras.
+- **Verification:**
+  - `cd client && npx vitest run` exits `0` (293/293 files), `npm run typecheck`, `npm run lint`.
+
+---
+
 ## 4. Phase 1 (`R1-*`) — Core Gameplay Addiction & High-eCPM Rewarded Monetization
 
 > [!info] Goal
@@ -330,7 +381,7 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 
 ---
 
-### - [ ] **R1-02 · Signature Passive Abilities on Every Unlockable Cab**
+### - [x] **R1-02 · Signature Passive Abilities on Every Unlockable Cab** (`6d6dbe17`)
 
 - **Problem (Evidence):**
   - `shared/src/roster.ts` strictly keeps all 7 paid cabs inside the free starter cabs' performance band (`Dawn Float` has `maxSpeed: 33.5`, slower than free cabs at `38` and `46`). Players have weak gameplay motivation to unlock or test-drive new cabs.
@@ -356,47 +407,66 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 
 ---
 
-### - [ ] **R1-03 · Meaningful Streak Multipliers (`CAB_TIERS`) + 3-Act Escalating Shifts**
+### - [x] **R1-03 · Synchronized 3:00 On-Demand `.io` Waves, Rebalanced Fare Clocks, Streak Multipliers & 3-Act Shifts** (`90e23e8c`)
 
 - **Problem (Evidence):**
-  - `CAB_TIERS` (`plain`, `chrome`, `gold`, `royal` in `shared/src/constants.ts`) currently only alter cab appearance; there is no economic reward for protecting a streak or poaching a Royal rival.
-  - Shifts play at flat intensity from `1:30` down to `0:00` aside from a periodic Surge Zone.
+  - Personal staggered 90 s shifts (`FIRST_SHIFT_SECONDS = 90`, `NEXT_SHIFT_SECONDS = 90`) only allow ~2–3 rides per shift — too short to reach `royal` streak (7 fares), sustain Revenge arcs, or justify a Poki midgame ad every round.
+  - Because each cab's personal clock starts when that player clicks Drive, the live `.io` leaderboard compares players 75 s into a shift against players 5 s into a shift, undermining competitive rank meaning and preventing synchronized climax/podium moments.
+  - `FARE_TIME` (`cruiseSpeed: 8.8`, `overheadSeconds: 11` in `server/src/game/fareTime.ts`) is currently so generous (~62 s for 400 m) that slow bots hit `"speedy"` (`> 50%` left) on most trips.
+  - `CAB_TIERS` (`plain`, `chrome`, `gold`, `royal`) currently only alter cab appearance, giving players zero economic incentive to protect a streak or poach a Royal rival.
 - **Target Files:**
-  - `shared/src/constants.ts`
-  - `server/src/game/simulation.ts`, `server/src/game/surge.ts`
-  - `client/src/ui/hud.ts`, `client/src/audio/musicDirector.ts`
+  - `shared/src/constants.ts`, `shared/src/protocol.ts`, `shared/src/progression.ts`
+  - `server/src/game/lobby.ts`, `server/src/game/world.ts`, `server/src/game/simulation.ts`, `server/src/game/fareTime.ts`, `server/src/game/fares.ts`, `server/src/game/surge.ts`
+  - `client/src/play/match.ts`, `client/src/ui/hud.ts`, `client/src/ui/resultsCard.ts`, `client/src/audio/musicDirector.ts`
+  - `docs/architecture/Game Rules.md`, `docs/architecture/Protocol.md`, `docs/gdd/Game Design Document.md`, `docs/distribution/Distribution Platforms.md`
 - **Exact Changes:**
-  1. Attach a **Streak Fare Multiplier** to `CAB_TIERS` (`plain: 1.0`, `chrome: 1.15`, `gold: 1.35`, `royal: 1.60`) applied to base fare on drop-off (`[[Game Rules#Dropoff]]`). Show the active multiplier badge on the HUD (`GOLD 1.35×`).
-  2. Enhance `SurgeDirector` (`server/src/game/surge.ts`) so high-population / mid-shift windows can spawn a **Golden VIP Mega-Surge (`3×` fare, global beacon)** at a central square, pulling 6–10 cabs into one chaotic convergence.
-  3. Add **Final 20s "Rush Hour Fever"**: when a player's shift clock is `<= 20 s` (before `onLastFare`), grant `1.5×` fares & tips with a subtle HUD pulse + music intensity lift (`musicDirector.ts`), creating thrilling buzzer-beater Grade jumps.
+  1. **On-Demand Synchronized 3:00 `.io` Waves (`lobby.ts`, `world.ts`, `simulation.ts`):**
+     - Set public rounds to `PUBLIC_ROUND_SECONDS = 180` (**3:00**) with `PUBLIC_ROUND_JOIN_WINDOW_SECONDS = 15` (**`< 15 s` join window**) and `PUBLIC_ROUND_OVERTIME_SECONDS = 15` (finish-your-last-fare cap at `0:00`, mirroring existing `PartyRound` shared-clock behavior).
+     - Update `Lobby.join()` so incoming players drop immediately (**0 s wait**) into the fullest non-full public world whose round elapsed time is `<= 15 s`; if every active room is `> 15 s` elapsed (or full), open a fresh bot-filled round at `t = 0` immediately. Under steady concurrency, this organically yields staggered ~15–30 s waves without burning idle instances when traffic is light.
+     - Grant late joiners arriving `3–15 s` into an active wave full nitro + a quick `"HOT DROP!"` HUD callout.
+     - **Synchronized Podium & Decoupled Re-Queue:** At round end (`0:00` + carried-fare grace), everyone in the room sees the Synchronized Podium (`#1 / #2 / #3` + Rank-Up Spotlight + Results Card) and triggers the Poki `commercialBreak` simultaneously. Players who skip optional rewarded ads click **Next Round** and land together in the same fresh `< 15 s` wave; players who watch a 30 s rewarded ad (`Double Coins` / `Test Drive` / `Next-Round Boost`) never stall the room and drop cleanly into the freshest `< 15 s` wave when they return.
+  2. **Rebalanced Passenger Clock & Shared-Clock Speed Bonus (`fareTime.ts`, `fares.ts`, `constants.ts`):**
+     - Tighten `FARE_TIME` (`cruiseSpeed: ~13.5`, `overheadSeconds: ~7`) so hitting `"speedy"` (`> 50%` time remaining) genuinely requires drift mini-turbos, nitro management, clean lines, and shortcuts.
+     - On synchronized shared-clock rounds, replace personal `+12 / +6 / +2 s` time extensions with **Speed Bonus cash** (`SPEED_BONUS`: `speedy: +30%`, `normal: +10%`, `slow: 0%` + instant Nitro refill on Speedy drop-offs!).
+     - Keep `Freeze Clock` superpower freezing the **passenger's fare timer** (protecting Speedy cash bonuses) + `2×` stunt tips without extending or desyncing the shared lobby clock.
+     - Recalibrate `LICENCE_GRADES` thresholds (`E`–`S`) for 3:00 rounds (~6–8 fares).
+  3. **Meaningful `CAB_TIERS` Streak Multipliers & 3-Act Escalating Rounds (`constants.ts`, `simulation.ts`, `surge.ts`, `hud.ts`, `musicDirector.ts`):**
+     - Attach Streak Fare Bonuses to `CAB_TIERS` (`plain: +0%`, `chrome: +15%`, `gold: +35%`, `royal: +60%`) and display a spring-animated streak multiplier badge on the HUD (`GOLD +35%`), plus tier-up / tier-drop feedback.
+     - Structure each 3:00 round as a 3-Act arc:
+       - **Act 1 (`3:00 → 1:45`):** Build streaks & rivalries.
+       - **Act 2 (`1:45 → 0:30`):** Mid-round **Golden Mega-Surge (`3×` fare, global beacon)** pulling the room into a chaotic city-center convergence.
+       - **Act 3 (`0:30 → 0:00` · "RUSH HOUR!"):** Final **30 s** (`RUSH_START_SECONDS = 30`) grants **`+50%` fares & tips**, triggers a spring HUD banner, amber vignette pulse, and music speed/intensity lift (`musicDirector.ts`), creating dramatic buzzer-beater leaderboard swings right into the shared podium.
+     - Use a bounded additive bonus pool (`1 + comboBonus + streakBonus + rushBonus + speedBonus`, capped at `3.5×`) after passenger/surge factors so bonuses stack cleanly without 30× leaderboard explosions.
 - **Guardrails:**
-  - Update `[[Game Rules]]` formulas (`earned = ...`) and `shared/src/constants.test.ts` in the same commit.
+  - Keep Private Party custom round durations/rules untouched.
+  - Keep `0 s` wait on initial entry (`R0-02` compatibility) and ensure bots re-fill / cycle cleanly across waves.
+  - Update `[[Game Rules]]`, `[[Protocol]]`, `[[Game Design Document]]`, and `[[Distribution Platforms]]` formulas/constants in the same commit.
 - **Verification:**
-  - Server simulation tests verifying Chrome/Gold/Royal fare multipliers, Rush Hour Fever multiplier, and tier drop on poach/slow delivery.
+  - Server tests for `Lobby.join()` (`<= 15 s` join window, fresh wave creation past `15 s`, decoupled re-queue), synchronized round end + grace cap, tightened `FARE_TIME` ratings, Speed Bonus cash + Nitro refill, `CAB_TIERS` streak multipliers, bounded stacking cap, Rush Hour `+50%` window, and `Freeze Clock` shared-clock safety.
+  - Client tests for synced round HUD/Rush Hour cues, streak multiplier badge, and simultaneous midgame + decoupled post-RV wave rejoin.
 
 ---
 
-### - [ ] **R1-04 · `+30s OVERTIME` Rewarded Ad Placement**
+### - [x] **R1-04 · Podium High-Intent Rewarded Boost ("Next Round 2× Coins + Superpower" / Solo Overtime)** (`a9ebada7`)
 
 - **Problem (Evidence):**
-  - All 4 existing Poki rewarded placements (`[[Poki#Rewarded placements]]`) sit outside the core adrenaline loop (post-shift double coins, test drive, garage boost, wheel). Industry benchmarks show an in-run **Continue / Overtime** rewarded ad converts **25%–45%** of near-miss endings and lifts RV/session dramatically.
+  - Existing Poki rewarded placements (`[[Poki#Rewarded placements]]`) miss the high-emotion peak right as a 3:00 synchronized round concludes on the Podium. Furthermore, players choosing to watch a 30 s rewarded ad must never freeze other players waiting for the next wave (`R1-03`).
 - **Target Files:**
   - `shared/src/constants.ts`, `shared/src/protocol.ts`
-  - `server/src/game/simulation.ts`, `server/src/game/adPerksStore.ts`, `server/src/db/shifts.ts`
-  - `client/src/play/match.ts`, `client/src/ui/hud.ts`, `client/src/app/api.ts`
+  - `server/src/game/simulation.ts`, `server/src/game/adPerksStore.ts`, `server/src/http/wallet.ts`
+  - `client/src/play/match.ts`, `client/src/ui/resultsCard.ts`, `client/src/app/api.ts`
   - `docs/architecture/Poki.md`, `docs/architecture/Game Rules.md`
 - **Exact Changes:**
-  1. When a public shift clock hits `0:00` (and any `onLastFare` completes) on a rewarded-ad platform (`portalBuild && platform.adsAvailable`), if `overtimeUsed === false` and the player either (a) is within `£75` of the next Licence Grade, (b) holds `chrome`+ streak, or (c) is Top 3 / within `£75` of `#1` Crown, pause transition to Results Card for a **5-second Overtime Offer modal**:
-     - Non-green `.btn-reward` CTA: **`Watch Ad → +30s OVERTIME (Keep Streak!)`**
-     - Equal/clear secondary CTA: **`Finish Shift`** (auto-proceeds cleanly if ignored or clicked).
-  2. On `platform.rewarded() === true`, send a single-use `overtime` request/token to the server, adding `+30 s` to `timeLeft`, keeping current `money`, `streak`, and `cab` state, and setting `overtimeUsed = true` (strictly max `1×` per shift).
-  3. **Leaderboard fairness rule:** Flag `overtimeUsed: true` on the banked shift; exclude overtime-extended shifts from **all-time persistent leaderboard** (`server/src/db/shifts.ts`) while allowing full shift `money`, Grade, Cab Coins, Street Rep, Passport stamps, and Challenge progress.
+  1. Because the room's synchronized podium locks at `0:00` (+ carried-fare grace) and anyone clicking **Next Round** re-enters via `Lobby.join()` into the newest `< 15 s` wave without blocking anyone else, offer **one high-intent contextual Podium RV CTA** on `portalBuild && platform.adsAvailable`:
+     - Show **`Watch Ad → Double Coins + Start Next Round Charged`** (grants Double Coins on the just-finished round OR arms **`2×` Coins + a starting rare Superpower** for the player's next round when they finish the ad — or when within `£100` of a personal best / Licence S, offer optional decoupled **Solo Last-Call `+30 s`** flagged `overtimeUsed: true` and excluded from persistent all-time high scores).
+     - After the rewarded ad settles, clicking **Next Round** drops the player smoothly into whichever active wave is within the `< 15 s` join window (or starts a fresh wave immediately).
+  2. Enforce server-side single-use signed perk tokens (`adPerksStore.ts`) so starting superpowers / `2×` boosts cannot be spoofed or stacked infinitely.
 - **Guardrails:**
-  - Strictly respect `[[Poki#Rewarded placements]]`: never grant overtime if `rewardedBreak()` resolves `false`; show `"No ad available right now"` and continue cleanly to Results Card.
+  - Strictly respect `[[Poki#Rewarded placements]]`: never grant rewards if `rewardedBreak()` resolves `false`; fail softly (`"No ad available right now"`) and keep `Next Round` always larger/equal and unobstructed.
   - Never offer in Private Parties.
 - **Verification:**
-  - Server tests confirming max-1-overtime enforcement, clock resumption with kept streak/money, and persistent leaderboard exclusion.
-  - Client test confirming fallback to Results Card when `rewarded()` returns `false` or timer expires.
+  - Server tests for signed next-round perk redemption, max-1-use enforcement, and zero block/leak across lobby waves.
+  - Client tests verifying graceful fallback on `rewarded() === false` and seamless wave re-entry via `Lobby.join()`.
 
 ---
 
@@ -474,6 +544,7 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 ---
 
 > [!info] Post-Release City Expansion Cadence (Launch → Month +1 → Month +2)
+>
 > - **Month 0 (Launch) — London:** Ship with London to validate Poki Player Fit & Web Fit without delaying launch or discarding London's 17 bespoke landmarks, 7 shortcuts, and 6 visual fidelity phases. Begin New York production once Player Fit passes.
 > - **Month +1 (~Weeks 4–6 post-launch) — New York (`R2-04`):** Coordinate exact drop date with our Poki contact as launch momentum levels off to earn our first Poki homepage re-feature and unlock high-eCPM US CTR. Pays the one-time engineering cost for reusable multi-city plumbing.
 > - **Month +2 (~Weeks 8–12 post-launch) — Rio de Janeiro (`R2-05`):** Reuses `R2-04` multi-city plumbing to deliver our second Poki re-feature with a high-contrast tropical beach biome aimed at Poki's massive Brazil/LatAm audience.
@@ -507,7 +578,7 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 - **Exact Changes:**
   1. Generate a compact Copacabana + Leme (or Ipanema + Arpoador) slice (`~1.3–1.5 km²`, `driveSide: "right"`, `.twcity.br <= 6 MB`) combining sweeping Avenida Atlântica high-speed driving, a wide drivable sandy beach, and steep inland coastal hills.
   2. Extend `AreaKind` in `shared/src/city.ts` with `"beach"` (OSM `natural=beach`) featuring golden sand visuals, looser arcade sand-drift grip, smashable umbrellas/beach stalls, sand stunt ramps, a sloping `shoreline: "beach"` mode (skipping Thames-style 4.5 m masonry embankment walls), and OSM `natural=coastline` → seaward ocean polygon handling.
-  3. Add a low-poly palm tree scatter variant, wave-patterned *calçadão* promenade texture, and 3–5 hero landmarks/skyline silhouettes (Sugarloaf + cable car, Christ the Redeemer on Corcovado, Copacabana Palace, Fort Copacabana) on Rio's own on-demand atlas (`+2–4 MB` Poki zip delta, `0 KB` cold-load impact on other cities).
+  3. Add a low-poly palm tree scatter variant, wave-patterned _calçadão_ promenade texture, and 3–5 hero landmarks/skyline silhouettes (Sugarloaf + cable car, Christ the Redeemer on Corcovado, Copacabana Palace, Fort Copacabana) on Rio's own on-demand atlas (`+2–4 MB` Poki zip delta, `0 KB` cold-load impact on other cities).
   4. Register Rio in the weekly public live-city rotation (`London ↔ New York ↔ Rio`) and Private Party city picker, reusing `R2-04` multi-city plumbing.
 - **Verification:**
   - `npm run citycheck`, `*.city.test.ts`, `npm run art:check`, unit tests for `"beach"` area handling, and remote GPU visual capture.
@@ -534,7 +605,7 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 
 - **Target Files:** Deployment config / `server/src/http/public.ts`, `server/src/app.ts`, `docs/architecture/Poki.md`, `docs/distribution/Launch Plan.md`
 - **Exact Changes:**
-  1. Host static build assets, `.twcity.{br,gz}`, GLBs, KTX2 textures, and audio on **Cloudflare R2 / CDN** (`$0` egress, immutable `?v=<hash>` caching).
+  1. Move static build assets and the 13–19 MB `.twcity.{br,gz}` packs (currently streamed directly by Fastify in `server/src/http/public.ts`), GLBs, KTX2 textures, and audio onto **Cloudflare R2 / CDN** (`$0` egress, immutable `?v=<hash>` caching).
   2. Deploy Node/WS + Postgres + Redis on high-bandwidth bare metal / low-egress regional VPS (Hetzner / OVH / equivalent with unmetered or `~$0.001/GB` bandwidth), running `npm run bench:workers -w server` to tune `WORLD_WORKERS`.
   3. Target total infrastructure cost **`< 5%` of gross revenue** at 5,000+ CCU.
 - **Verification:** Load test `/api/cities/:id/pack/:quality` + WebSocket world under 100+ simulated cabs; verify CORS headers (`CORS_ORIGINS`) work through CDN and reverse proxy (`TRUST_PROXY`).
@@ -547,10 +618,10 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 - **Exact Changes:**
   1. Extend `npm run metrics` to output the exact Player Fit & $100k trajectory scorecard:
      - `FirstDrive` load-to-motion `p50` / `p95` (broken down by quality profile `desktop` / `phone` / `low` and cold vs warm).
-     - **Shift-1 completion rate** & **Shift-1 → Shift-2 conversion rate**.
+     - **Shift-1 completion rate**, **Rookie Intro → Live London conversion**, & **Shift-1 → Shift-2 conversion rate**.
      - **Session playtime distribution** (`avg`, `median`, `% > 3 min`, `% > 10 min`).
      - **D1 and D7 retention cohorts** (keyed by persistent guest/account owner ID).
-     - **Rewarded Ad conversion** per placement (`doubleCoins`, `overtime`, `testDrive`, `coinBoost`, `wheel`) vs eligible impressions.
+     - **Rewarded Ad conversion** per placement (`podiumBoost`, `doubleCoins`, `overtime`, `testDrive`, `coinBoost`, `wheel`) vs eligible impressions.
 - **Verification:** Unit tests in `server/src/metrics/report.test.ts` validating SQL/aggregation outputs on seeded test fixtures.
 
 ---
@@ -617,10 +688,13 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 
 ## 8. Completion Log
 
-| Date       | Task ID | Commit     | Metric Before → After | Notes                                                                                                                                                |
-| ---------- | ------- | ---------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2026-12-09 | `R1-01` | —          | —                     | Implemented 2-tier Drift Mini-Turbo physics, cyan/gold sparks, turbo audio/VFX, and tests                                                            |
-| 2026-12-09 | `R0-07` | `2dc9b6de` | —                     | Replaced 5-step distance colours with `PASSENGER_HEX[passenger]`, shrank wire `CustomerTuple`                                                        |
-| 2026-12-09 | —       | `38d57022` | —                     | Boost-only poaching overhaul: VIP/Crown instant yoink, regular £12+5c shakedowns, 0.75 s boost grace, glowing blue immunity shield                   |
-| 2026-12-09 | —       | `aeb0adc4` | —                     | Replaced 7 subtle items with 5 city superpowers (`juggernaut`, `magnet`, `shockwave`, `overdrive`, `freezeClock`) + holographic colour-coded pickups |
-| 2026-12-09 | `R0-08` | `b2a7d5cf` | —                     | Rank-gated passenger unlocks (`T1`–`T5`), snapshot/pickup gating, Private Party bypass, post-shift Rank-Up Intro Spotlight & first-pickup `NEW!` tag |
+| Date       | Task ID          | Commit     | Metric Before → After | Notes                                                                                                                                                                                                                                                                                                                                                              |
+| ---------- | ---------------- | ---------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 2026-12-09 | `R1-01`          | —          | —                     | Implemented 2-tier Drift Mini-Turbo physics, cyan/gold sparks, turbo audio/VFX, and tests                                                                                                                                                                                                                                                                          |
+| 2026-12-09 | `R0-07`          | `2dc9b6de` | —                     | Replaced 5-step distance colours with `PASSENGER_HEX[passenger]`, shrank wire `CustomerTuple`                                                                                                                                                                                                                                                                      |
+| 2026-12-09 | —                | `38d57022` | —                     | Boost-only poaching overhaul: VIP/Crown instant yoink, regular £12+5c shakedowns, 0.75 s boost grace, glowing blue immunity shield                                                                                                                                                                                                                                 |
+| 2026-12-09 | —                | `aeb0adc4` | —                     | Replaced 7 subtle items with 5 city superpowers (`juggernaut`, `magnet`, `shockwave`, `overdrive`, `freezeClock`) + holographic colour-coded pickups                                                                                                                                                                                                               |
+| 2026-12-09 | `R0-08`          | `b2a7d5cf` | —                     | Rank-gated passenger unlocks (`T1`–`T5`), snapshot/pickup gating, Private Party bypass, post-shift Rank-Up Intro Spotlight & first-pickup `NEW!` tag                                                                                                                                                                                                               |
+| 2026-12-10 | `R1-02`          | `6d6dbe17` | —                     | Retuned all 11 cabs with a gentle earned-upgrade curve (`+4.2%`–`+7.0%` PI above best starter, capped `<= 1.085×`) + all 7 authoritative signature perks (`silentSneak`, `alleyRat`, `showOff`, `jingleMagnet`, `regenDrift`, `batteringRam`, `vipMagnet`), Garage/Results UI pills, tests & `Game Rules.md` update                                                |
+| 2026-12-10 | `R0-06`          | `a002fa50` | —                     | Collapsed Home Showroom into 4 hubs (`drive`, `garage`, `friends`, `rewards`) + Garage subtabs + Rewards & Goals hub + notification dots, redesigned above-the-fold Results Card with single closest goal bar & single rewarded CTA + 844×390 landscape 2-col layout, synced GDD/Poki/Game Rules docs, added `resultsCard.test.ts` & updated `garageMenu.test.ts`  |
+| 2026-12-10 | `R0-02`, `R0-03` | `79f3eada` | —                     | Added 100% client-local Solo Practice (90 s, 0 Cab Coins, `"No coins"` hub badge) & automatic first-time 45 s Rookie Intro on `london-westminster` with background full `london` prefetch, scripted ~25 s Golden First Fare (~36 m ahead + non-blocking `.solo-cue` prompts), 6 ambient non-poaching AI bots, `Join Live London` 0-coin Results Card, tests & docs |

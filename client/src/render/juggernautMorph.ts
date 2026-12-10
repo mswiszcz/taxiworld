@@ -1,5 +1,6 @@
 export const JUGGERNAUT_ARROW_LIFT = 2.65;
 export const JUGGERNAUT_TAG_LIFT = 2.3;
+export const JUGGERNAUT_CAMERA_HEIGHT = 4.0;
 export const SQUASH_OUT_SECONDS = 0.16;
 
 export type MorphForm = "cab" | "bus";
@@ -10,6 +11,7 @@ export interface MorphPose {
   busVisible: boolean;
   scaleXZ: number;
   scaleY: number;
+  lift: number;
   arrowLift: number;
   tagLift: number;
   swapped: boolean;
@@ -89,6 +91,7 @@ export class JuggernautMorph {
         busVisible: this.form === "bus",
         scaleXZ: 1,
         scaleY: 1,
+        lift: this.lift,
         arrowLift: this.lift * JUGGERNAUT_ARROW_LIFT,
         tagLift: this.lift * JUGGERNAUT_TAG_LIFT,
         swapped,
@@ -180,6 +183,7 @@ export class JuggernautMorph {
       busVisible: this.form === "bus",
       scaleXZ,
       scaleY,
+      lift: clamp(this.lift, 0, 1),
       arrowLift: liftFactor * JUGGERNAUT_ARROW_LIFT,
       tagLift: liftFactor * JUGGERNAUT_TAG_LIFT,
       swapped,

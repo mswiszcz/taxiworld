@@ -108,6 +108,8 @@ export interface ItemContext {
   cab(net: number): Cab | undefined;
   shockwave(cab: Cab): void;
   vault(cab: Cab): void;
+  parachute(cab: Cab): boolean;
+  goldenHail(cab: Cab): boolean;
   emit(event: GameEvent): void;
 }
 
@@ -152,6 +154,13 @@ export class ItemSystem {
         return true;
       case "hover":
         addEffect(cab.effects, "hover", ITEMS.hover.seconds);
+        return true;
+      case "parachute":
+        return this.context.parachute(cab);
+      case "goldenHail":
+        return this.context.goldenHail(cab);
+      case "midas":
+        addEffect(cab.effects, "midas", ITEMS.midas.seconds);
         return true;
     }
   }

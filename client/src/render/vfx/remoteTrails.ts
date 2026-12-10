@@ -6,7 +6,6 @@ import {
   type EffectKind,
 } from "@taxiworld/shared";
 import type { Vector3 } from "three";
-import { DOUBLE_DECKER_SCALE } from "../cabSize.ts";
 import { lodShare, type LodBand } from "./fxBudget.ts";
 import { trailReach } from "./trailReach.ts";
 
@@ -35,6 +34,7 @@ export interface RemoteSource {
 export interface RemoteState {
   net: number;
   car: CarId;
+  bus: boolean;
   scale: number;
   x: number;
   y: number;
@@ -70,6 +70,7 @@ export class RemoteTrails {
   private readonly states: RemoteState[] = Array.from({ length: REMOTE_RIBBONS }, () => ({
     net: FREE,
     car: "cabbie",
+    bus: false,
     scale: 1,
     x: 0,
     y: 0,
@@ -202,7 +203,8 @@ export class RemoteTrails {
 
   private refresh(state: RemoteState, cab: RemoteSource, boost: boolean): void {
     state.car = cab.car;
-    state.scale = cab.effects.includes("juggernaut") ? DOUBLE_DECKER_SCALE : 1;
+    state.bus = cab.effects.includes("juggernaut");
+    state.scale = 1;
     state.x = cab.x;
     state.y = cab.y;
     state.z = cab.z;

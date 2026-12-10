@@ -16,6 +16,7 @@ import {
   TIPS,
   addEffect,
   applyEffects,
+  applyVaultImpulse,
   baseFare,
   carContact,
   createCarState,
@@ -63,7 +64,18 @@ const DRIFT_TIP_SECONDS = TIPS.drift.minSeconds;
 const DRIFT_TIP_COOLDOWN = 1.2;
 const ROUTE_CRUISE_SPEED = 12.5;
 const ROUTE_OVERHEAD_SECONDS = 7.5;
-const SOLO_PARCEL_ITEMS: readonly ItemId[] = ["overdrive", "juggernaut", "freezeClock"];
+const SOLO_PARCEL_ITEMS: readonly ItemId[] = [
+  "overdrive",
+  "juggernaut",
+  "freezeClock",
+  "vault",
+  "escort",
+  "pinball",
+  "hover",
+  "parachute",
+  "goldenHail",
+  "midas",
+];
 const SOLO_PASSENGER_POOL: readonly PassengerKind[] = ["regular", "impatient", "vip", "thrill"];
 const BOT_WAYPOINT_REACH = 12;
 const BOT_STUCK_SECONDS = 2.5;
@@ -310,6 +322,7 @@ export class SoloSession {
   finished = false;
 
   private usedNitroOnGolden = false;
+  private vaultAirborne = false;
   private combo = 1;
   private driftAccum = 0;
   private driftTipCooldown = 0;
@@ -432,11 +445,10 @@ export class SoloSession {
 
     if (useItem && this.item !== null) {
       const activated = this.item;
-      this.item = null;
-      const specItem = ITEMS[activated];
-      if ("seconds" in specItem)
-        addEffect(this.effects, activated as ActiveEffect["kind"], specItem.seconds);
-      events.push({ kind: "itemUsed", item: activated });
+      if (this.activateItem(activated, events)) {
+        this.item = null;
+        events.push({ kind: "itemUsed", item: activated });
+      }
     }
 
     const activeEffects = tickEffects(this.effects, dt);
@@ -449,6 +461,13 @@ export class SoloSession {
       this.effects,
     );
     const result = stepCar(this.car, effectiveInput, effectiveSpec, this.world, dt);
+
+    if (hasEffect(this.effects, "pinball") && result.hitWall) {
+      this.car.nitro = Math.min(1, this.car.nitro + ITEMS.pinball.nitroRefill);
+    }
+    if (this.vaultAirborne && result.landed) {
+      this.vaultSlam(events);
+    }
 
     if (this.car.boosting && this.fare?.golden) this.usedNitroOnGolden = true;
     if (result.driftBoost === 1 || result.driftBoost === 2) {
@@ -482,7 +501,10 @@ export class SoloSession {
       return;
     }
     if (result.smashed.length > 0) {
-      const amount = roundCents(TIPS.smash.amount * result.smashed.length * this.combo);
+      const bonus = hasEffect(this.effects, "midas")
+        ? ITEMS.midas.goldTip * result.smashed.length
+        : 0;
+      const amount = roundCents(TIPS.smash.amount * result.smashed.length * this.combo + bonus);
       this.awardTip("smash", amount, events);
     }
     if (result.landed && result.airTime >= TIPS.air.minAirSeconds) {
@@ -509,6 +531,129 @@ export class SoloSession {
     events.push({ kind: "tip", reason, amount, combo: this.combo });
   }
 
+  private activateItem(item: ItemId, events: SoloEvent[]): boolean {
+    if (item === "vault") {
+      applyVaultImpulse(this.car, this.spec);
+      this.vaultAirborne = true;
+      return true;
+    }
+    if (item === "parachute") {
+      if (this.fare) {
+        const dist = Math.hypot(
+          this.fare.destination[0] - this.car.x,
+          this.fare.destination[1] - this.car.y,
+        );
+        if (dist > ITEMS.parachute.dropoffRange) return false;
+        this.fare.tips = roundCents(this.fare.tips + ITEMS.parachute.styleBonus);
+        this.completeDropoff(events);
+        this.car.nitro = Math.min(1, this.car.nitro + ITEMS.parachute.nitroRefill);
+        return true;
+      }
+      const inRange = this.customers
+        .filter(
+          (c) => Math.hypot(c.x - this.car.x, c.y - this.car.y) <= ITEMS.parachute.pickupRange,
+        )
+        .sort((a, b) => {
+          const rankA = a.passenger === "vip" ? 0 : a.golden ? 1 : 2;
+          const rankB = b.passenger === "vip" ? 0 : b.golden ? 1 : 2;
+          if (rankA !== rankB) return rankA - rankB;
+          return (
+            Math.hypot(a.x - this.car.x, a.y - this.car.y) -
+            Math.hypot(b.x - this.car.x, b.y - this.car.y)
+          );
+        });
+      const picked = inRange[0];
+      if (!picked) return false;
+      this.boardCustomer(picked, events);
+      this.car.nitro = Math.min(1, this.car.nitro + ITEMS.parachute.pickupNitroRefill);
+      return true;
+    }
+    if (item === "goldenHail") {
+      if (this.fare) {
+        this.fare.golden = true;
+        this.fare.tips = roundCents(this.fare.tips + 5);
+        return true;
+      }
+      const sx = this.car.x + Math.cos(this.car.heading) * ITEMS.goldenHail.spawnAhead;
+      const sy = this.car.y + Math.sin(this.car.heading) * ITEMS.goldenHail.spawnAhead;
+      const point: Vec2 = isDriveableClear(this.city, this.world, sx, sy, 2)
+        ? [sx, sy]
+        : [this.car.x, this.car.y];
+      this.customers.push({
+        id: this.nextCustomerId++,
+        x: point[0],
+        y: point[1],
+        destinationIndex: pickDestinationIndex(this.graph, this.dropoffs, point, 140, 340),
+        passenger: "vip",
+        golden: true,
+      });
+      return true;
+    }
+    const specItem = ITEMS[item];
+    if ("seconds" in specItem) {
+      addEffect(this.effects, item as ActiveEffect["kind"], specItem.seconds);
+    }
+    return true;
+  }
+
+  private boardCustomer(picked: SoloCustomer, events: SoloEvent[]): void {
+    this.customers = this.customers.filter((c) => c.id !== picked.id);
+    const destination = this.dropoffs[picked.destinationIndex] ?? ([picked.x, picked.y] as Vec2);
+    const distance =
+      roadPathDistance(this.graph, [picked.x, picked.y], destination) ??
+      Math.hypot(destination[0] - picked.x, destination[1] - picked.y) * 1.35;
+    const baseTime = distance / ROUTE_CRUISE_SPEED + ROUTE_OVERHEAD_SECONDS;
+    const timeLimit = picked.golden
+      ? Math.max(30, baseTime * 1.5)
+      : Math.max(20, baseTime * PASSENGERS[picked.passenger].timeFactor);
+    const destinationName = this.city.landmarks[picked.destinationIndex]?.name ?? "London";
+    this.fare = {
+      customerId: picked.id,
+      passenger: picked.passenger,
+      destinationIndex: picked.destinationIndex,
+      destinationName,
+      destination,
+      distance,
+      timeLimit,
+      timeLeft: timeLimit,
+      tips: 0,
+      golden: picked.golden,
+    };
+    this.combo = 1;
+    this.fillCustomers();
+    events.push({
+      kind: "pickup",
+      customerId: picked.id,
+      passenger: picked.passenger,
+      destination: destinationName,
+      golden: picked.golden,
+    });
+  }
+
+  private completeDropoff(events: SoloEvent[]): void {
+    const fare = this.fare!;
+    const ratio = fare.timeLimit > 0 ? fare.timeLeft / fare.timeLimit : 0;
+    const rating: FareRating = ratio > 0.5 ? "speedy" : ratio > 0.2 ? "normal" : "slow";
+    const fareMoney = roundCents(
+      baseFare(fare.distance) * PASSENGERS[fare.passenger].fareFactor * (1 + SPEED_BONUS[rating]),
+    );
+    const tips = fare.tips;
+    this.money = roundCents(this.money + fareMoney + tips);
+    this.fares += 1;
+    if (rating === "speedy") this.car.nitro = Math.min(1, this.car.nitro + 0.35);
+    if (fare.golden) this.goldenFareDone = true;
+    this.fare = null;
+    this.combo = 1;
+    events.push({
+      kind: "dropoff",
+      fareMoney,
+      tips,
+      bonus: 0,
+      rating,
+      golden: fare.golden,
+    });
+  }
+
   private updateFareLifecycle(dt: number, events: SoloEvent[]): void {
     if (!this.fare) {
       if (speedOf(this.car) <= DRIFT_STOP_SPEED) {
@@ -516,40 +661,7 @@ export class SoloSession {
           (customer) =>
             Math.hypot(customer.x - this.car.x, customer.y - this.car.y) <= this.pickupRadius,
         );
-        if (picked) {
-          this.customers = this.customers.filter((c) => c.id !== picked.id);
-          const destination =
-            this.dropoffs[picked.destinationIndex] ?? ([picked.x, picked.y] as Vec2);
-          const distance =
-            roadPathDistance(this.graph, [picked.x, picked.y], destination) ??
-            Math.hypot(destination[0] - picked.x, destination[1] - picked.y) * 1.35;
-          const baseTime = distance / ROUTE_CRUISE_SPEED + ROUTE_OVERHEAD_SECONDS;
-          const timeLimit = picked.golden
-            ? Math.max(30, baseTime * 1.5)
-            : Math.max(20, baseTime * PASSENGERS[picked.passenger].timeFactor);
-          const destinationName = this.city.landmarks[picked.destinationIndex]?.name ?? "London";
-          this.fare = {
-            customerId: picked.id,
-            passenger: picked.passenger,
-            destinationIndex: picked.destinationIndex,
-            destinationName,
-            destination,
-            distance,
-            timeLimit,
-            timeLeft: timeLimit,
-            tips: 0,
-            golden: picked.golden,
-          };
-          this.combo = 1;
-          this.fillCustomers();
-          events.push({
-            kind: "pickup",
-            customerId: picked.id,
-            passenger: picked.passenger,
-            destination: destinationName,
-            golden: picked.golden,
-          });
-        }
+        if (picked) this.boardCustomer(picked, events);
       }
       return;
     }
@@ -569,27 +681,7 @@ export class SoloSession {
       this.fare.destination[1] - this.car.y,
     );
     if (dist <= DROPOFF_RADIUS && speedOf(this.car) <= DRIFT_STOP_SPEED) {
-      const fare = this.fare;
-      const ratio = fare.timeLimit > 0 ? fare.timeLeft / fare.timeLimit : 0;
-      const rating: FareRating = ratio > 0.5 ? "speedy" : ratio > 0.2 ? "normal" : "slow";
-      const fareMoney = roundCents(
-        baseFare(fare.distance) * PASSENGERS[fare.passenger].fareFactor * (1 + SPEED_BONUS[rating]),
-      );
-      const tips = fare.tips;
-      this.money = roundCents(this.money + fareMoney + tips);
-      this.fares += 1;
-      if (rating === "speedy") this.car.nitro = Math.min(1, this.car.nitro + 0.35);
-      if (fare.golden) this.goldenFareDone = true;
-      this.fare = null;
-      this.combo = 1;
-      events.push({
-        kind: "dropoff",
-        fareMoney,
-        tips,
-        bonus: 0,
-        rating,
-        golden: fare.golden,
-      });
+      this.completeDropoff(events);
     }
   }
 
@@ -734,6 +826,9 @@ export class SoloSession {
   }
 
   private stepBots(dt: number): void {
+    const escorting = hasEffect(this.effects, "escort");
+    const fx = Math.cos(this.car.heading);
+    const fy = Math.sin(this.car.heading);
     for (const bot of this.bots) {
       if (bot.route.length === 0 || bot.routeIndex >= bot.route.length) {
         bot.route = this.pickBotRoute([bot.state.x, bot.state.y]);
@@ -760,6 +855,22 @@ export class SoloSession {
         };
       }
       stepCar(bot.state, input, CARS[bot.car], this.world, dt);
+      if (escorting) {
+        const dx = bot.state.x - this.car.x;
+        const dy = bot.state.y - this.car.y;
+        const ahead = dx * fx + dy * fy;
+        const side = -dx * fy + dy * fx;
+        if (
+          ahead >= -6 &&
+          ahead <= ITEMS.escort.range &&
+          Math.abs(side) <= ITEMS.escort.halfWidth
+        ) {
+          const sign = side >= 0 ? 1 : -1;
+          const nudge = ITEMS.escort.sideSpeed * dt * sign;
+          bot.state.vx += -fy * nudge;
+          bot.state.vy += fx * nudge;
+        }
+      }
       const moved = Math.hypot(bot.state.x - bot.stuckAt[0], bot.state.y - bot.stuckAt[1]);
       if (moved < BOT_STUCK_MIN_STEP) {
         bot.stuckTimer += dt;
@@ -773,6 +884,26 @@ export class SoloSession {
         bot.stuckTimer = 0;
         bot.stuckAt = [bot.state.x, bot.state.y];
       }
+    }
+  }
+
+  private vaultSlam(events: SoloEvent[]): void {
+    this.vaultAirborne = false;
+    const smashed: number[] = [];
+    this.world.smashAt(this.car.x, this.car.y, 0, ITEMS.vault.slamRadius, smashed);
+    if (smashed.length > 0 && this.fare) {
+      const amount = roundCents(ITEMS.vault.smashTip * smashed.length * this.combo);
+      this.awardTip("smash", amount, events);
+    }
+    for (const bot of this.bots) {
+      const dx = bot.state.x - this.car.x;
+      const dy = bot.state.y - this.car.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > ITEMS.vault.slamRadius) continue;
+      const nx = dist > 1e-4 ? dx / dist : Math.cos(this.car.heading);
+      const ny = dist > 1e-4 ? dy / dist : Math.sin(this.car.heading);
+      bot.state.vx += nx * ITEMS.vault.slamFling;
+      bot.state.vy += ny * ITEMS.vault.slamFling;
     }
   }
 

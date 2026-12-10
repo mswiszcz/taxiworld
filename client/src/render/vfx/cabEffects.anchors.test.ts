@@ -9,6 +9,7 @@ import {
   type Object3D,
 } from "three";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { DOUBLE_DECKER_ANCHORS } from "../cabAnchors.ts";
 import { DOUBLE_DECKER_SCALE, cabBox } from "../cabSize.ts";
 import { carModel } from "../models/testModels.ts";
 import { Particles } from "../particles.ts";
@@ -87,9 +88,6 @@ function instancesOf(effects: CabEffects, test: (mesh: Mesh) => boolean): Vector
 
 const flamesOf = (effects: CabEffects): Vector3[] =>
   instancesOf(effects, (mesh) => mesh.geometry.type === "ConeGeometry");
-
-const sparksOf = (effects: CabEffects): Vector3[] =>
-  instancesOf(effects, (mesh) => mesh.geometry.type === "BoxGeometry");
 
 function ribbonVertices(effects: CabEffects): Vector3[] {
   const found: Vector3[] = [];
@@ -197,13 +195,11 @@ describe("CabEffects anchors", () => {
       expect(Math.abs(head - rear())).toBeLessThan(REAR_TOLERANCE);
     });
 
-    it("starts a remote double-decker wider", () => {
-      const plain = ribbonHead(effectsFor("cabbie"), car);
+    it("starts a remote double-decker at the sculpted bus tail", () => {
       const decker = ribbonHead(effectsFor("cabbie"), car, {
         effects: ["overdrive", "juggernaut"],
       });
-      expect(decker).toBeLessThan(plain);
-      expect(decker / plain).toBeCloseTo(DOUBLE_DECKER_SCALE, 1);
+      expect(Math.abs(decker - DOUBLE_DECKER_ANCHORS.tail[0].x)).toBeLessThan(REAR_TOLERANCE);
     });
   });
 
@@ -285,24 +281,19 @@ describe("CabEffects anchors", () => {
   });
 
   describe("with a double-decker body", () => {
-    it("scrapes from the scaled nose", () => {
-      const nose = (scale: number): number => {
-        const effects = effectsFor("limo");
-        effects.bodyScale = scale;
-        effects.scrape({ ...POSE, vx: 0, vy: 0 }, 20, { x: 0, y: -1 });
-        effects.update(POSE, quiet, 1e-6, camera, 900);
-        return mean(sparksOf(effects).map((at) => at.x));
-      };
-      expect(nose(DOUBLE_DECKER_SCALE) / nose(1)).toBeCloseTo(DOUBLE_DECKER_SCALE, 3);
-    });
+    it("places twin exhaust flames at DOUBLE_DECKER_ANCHORS even for single-pipe cabs and scales with bodyScale", () => {
+      const bus = effectsFor("tuktuk");
+      bus.doubleDecker = true;
+      play(bus, boosting, 0.2);
+      const busFlames = flamesOf(bus);
+      expect(busFlames).toHaveLength(2 * FLAME_MESHES);
+      expect(Math.abs(busFlames[0]!.x - DOUBLE_DECKER_ANCHORS.exhaust[0].x)).toBeLessThan(0.5);
 
-    it("scales the flame start with the body", () => {
-      const plain = effectsFor("limo");
-      const decker = effectsFor("limo");
-      decker.bodyScale = DOUBLE_DECKER_SCALE;
-      play(plain, boosting, 0.2);
-      play(decker, boosting, 0.2);
-      expect(flamesOf(decker)[0]!.x / flamesOf(plain)[0]!.x).toBeCloseTo(DOUBLE_DECKER_SCALE, 3);
+      const squashed = effectsFor("tuktuk");
+      squashed.doubleDecker = true;
+      squashed.bodyScale = DOUBLE_DECKER_SCALE;
+      play(squashed, boosting, 0.2);
+      expect(flamesOf(squashed)[0]!.x / busFlames[0]!.x).toBeCloseTo(DOUBLE_DECKER_SCALE, 3);
     });
   });
 });

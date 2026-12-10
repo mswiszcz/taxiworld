@@ -18,6 +18,12 @@ const STAND_IN_ANCHORS: CabAnchors = {
   wheel: [new Vector3(-1.25, 0, -0.8), new Vector3(-1.25, 0, 0.8)],
 };
 
+export const DOUBLE_DECKER_ANCHORS: CabAnchors = {
+  exhaust: [new Vector3(-4.62, 0.38, -0.55), new Vector3(-4.62, 0.38, 0.55)],
+  tail: [new Vector3(-4.62, 0.75, -0.95), new Vector3(-4.62, 0.75, 0.95)],
+  wheel: [new Vector3(-1.68, 0, -0.91), new Vector3(-1.68, 0, 0.91)],
+};
+
 const known = new Map<CarId, Map<number, CabAnchors>>();
 
 function exhaustNodes(variant: number): readonly [string, string] {

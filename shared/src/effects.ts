@@ -10,6 +10,7 @@ export const EFFECT_KINDS = [
   "escort",
   "pinball",
   "hover",
+  "midas",
 ] as const;
 export type EffectKind = (typeof EFFECT_KINDS)[number];
 

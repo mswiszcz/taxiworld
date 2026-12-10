@@ -18,7 +18,7 @@ import {
   type ShopState,
   type Vec2,
 } from "@taxiworld/shared";
-import { Vector3 } from "three";
+import { MathUtils, Vector3 } from "three";
 import {
   loadGps,
   loadGuideArrow,
@@ -69,13 +69,12 @@ import { TouchPad, type TouchLayout } from "../input/touchPad.ts";
 import { platform } from "../platform/index.ts";
 import type { CameraDrive } from "../render/chaseCamera.ts";
 import { toScene } from "../render/coords.ts";
-import { JuggernautMorph } from "../render/juggernautMorph.ts";
+import { JUGGERNAUT_CAMERA_HEIGHT, JuggernautMorph } from "../render/juggernautMorph.ts";
 import { DestinationBeacon, GuideArrow, PickupRing } from "../render/markers.ts";
 import { PASSENGER_HEX } from "../render/models/people.ts";
 import { personaBadge } from "../render/persona/badge.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
-import { DOUBLE_DECKER_SCALE } from "../render/cabSize.ts";
 import type { CabPose } from "../render/worldView.ts";
 import { BoostTint } from "../ui/boostTint.ts";
 import { el, setText } from "../ui/dom.ts";
@@ -699,12 +698,23 @@ export class SoloRun {
         return;
       }
       case "itemUsed":
-        this.audio.sound.blip(0.6);
+        this.audio.sound.blip(event.item === "midas" ? 1.4 : 0.6);
+        if (event.item === "parachute" || event.item === "hover") {
+          this.audio.sound.cue("whoosh");
+        } else if (event.item === "goldenHail") {
+          this.audio.sound.cheer();
+          ready.scene.effects.confetti(
+            session.car.x,
+            this.drawnHeight(session.car.x, session.car.y) + 1.5,
+            -session.car.y,
+            0.7,
+          );
+        }
         hud.shout({
           main: `${itemName(event.item).toUpperCase()}!`,
           tag: "BOOST ACTIVE",
           icon: itemIcon(event.item, "hud-shout-icon"),
-          tone: "item-uncommon",
+          tone: `item-${ITEMS[event.item].tier}`,
           durationMs: 1600,
         });
         return;
@@ -845,7 +855,7 @@ export class SoloRun {
 
     const juggernaut = ownEffects.includes("juggernaut");
     const morphPose = morph.update(juggernaut, dt);
-    const bodyScale = (morphPose.busVisible ? DOUBLE_DECKER_SCALE : 1) * morphPose.scaleXZ;
+    const bodyScale = morphPose.scaleXZ;
     cab.rig.root.visible = morphPose.cabVisible;
 
     cab.place(
@@ -973,7 +983,14 @@ export class SoloRun {
     this.drive.speed = speed;
     this.drive.forward = forward;
     this.drive.lateral = cab.rig.lateral;
-    camera.update(cab.rig, pose, this.drive, dt, car.airborne);
+    camera.update(cab.rig, pose, this.drive, dt, car.airborne, {
+      height: MathUtils.lerp(
+        cab.rig.height,
+        Math.max(cab.rig.height, JUGGERNAUT_CAMERA_HEIGHT),
+        morphPose.lift,
+      ),
+      bus: morphPose.busVisible,
+    });
     camera.settle();
     cab.detailDriver(stage);
     worldView.particles.update(dt, stage.camera.position);
@@ -1010,6 +1027,7 @@ export class SoloRun {
 
     scene.cityView.animate(this.time, stage.camera.position);
     scene.streetParticles.update(this.time, dt, own, worldView.carThreats, stage.camera.position);
+    scene.effects.doubleDecker = morphPose.busVisible;
     scene.effects.bodyScale = bodyScale;
     scene.effects.update(drawnPose, fx, dt, stage.camera, stage.height);
     scene.words.update(this.time, stage.camera);

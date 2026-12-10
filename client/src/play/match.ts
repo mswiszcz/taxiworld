@@ -1,4 +1,4 @@
-import { Vector3 } from "three";
+import { MathUtils, Vector3 } from "three";
 import {
   CARS,
   IDLE_INPUT,
@@ -116,7 +116,7 @@ import { TrafficLead } from "../net/trafficLead.ts";
 import type { ConnectionStatus } from "../net/socket.ts";
 import { Roster, readSnapshot, type RemoteCab } from "../net/worldModel.ts";
 import { platform } from "../platform/index.ts";
-import { cabLabels, DOUBLE_DECKER_SCALE } from "../render/cabSize.ts";
+import { cabLabels } from "../render/cabSize.ts";
 import type { CameraDrive } from "../render/chaseCamera.ts";
 import { toScene } from "../render/coords.ts";
 import { Fauna } from "../render/fauna/fauna.ts";
@@ -129,7 +129,7 @@ import { BoostTint } from "../ui/boostTint.ts";
 import { passengerIntroView, pendingPassengerIntros } from "../ui/passengerIntro.ts";
 import { BumpWatch, TrafficHits, type Bump, type HitKind } from "../render/vfx/comicWords.ts";
 import type { TrafficPose } from "../render/trafficPoses.ts";
-import { JuggernautMorph } from "../render/juggernautMorph.ts";
+import { JUGGERNAUT_CAMERA_HEIGHT, JuggernautMorph } from "../render/juggernautMorph.ts";
 import type { CabPose } from "../render/worldView.ts";
 import { personaBadge } from "../render/persona/badge.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
@@ -824,6 +824,38 @@ export class Match {
         }
         return;
       }
+      case "parachute": {
+        const fromZ = this.groundHeight2d(event.fromX, event.fromY);
+        const toZ = this.groundHeight2d(event.toX, event.toY);
+        this.scene?.effects.shockwave(event.fromX, fromZ, -event.fromY, 6);
+        if (event.mode === "drop") this.scene?.effects.dropoffBurst(event.toX, toZ, -event.toY);
+        else this.scene?.effects.pickupBurst(event.toX, toZ, -event.toY);
+        this.scene?.effects.confetti(event.toX, toZ + 1.5, -event.toY, 0.7);
+        this.wordAtCab(event.net, "parachute", event.net);
+        if (mine) {
+          this.scene?.camera.kick(0.25, 0.3);
+          this.audio.sound.cue("whoosh");
+        }
+        return;
+      }
+      case "goldenFlare": {
+        const z = this.groundHeight2d(event.x, event.y);
+        this.scene?.effects.shockwave(event.x, z, -event.y, 12);
+        this.scene?.effects.confetti(event.x, z + 2, -event.y, 0.8);
+        this.scene?.effects.coinPop(event.x, z + 1.6, -event.y);
+        this.wordAtCab(event.net, "goldenHail", event.net);
+        if (mine) this.audio.sound.cheer();
+        return;
+      }
+      case "midasCoins": {
+        const z = this.groundHeight2d(event.x, event.y);
+        this.scene?.effects.coinPop(event.x, z + 1.2, -event.y);
+        if (mine) {
+          this.shiftCoins += event.coins;
+          this.audio.sound.blip(1.8);
+        }
+        return;
+      }
       case "spun":
         this.wordAtCab(event.net, event.cause, event.net);
         if (mine) {
@@ -883,8 +915,13 @@ export class Match {
           this.audio.sound.cue("whoosh");
         } else if (event.item === "escort") {
           this.audio.sound.cue("horn");
-        } else if (event.item === "hover") {
+        } else if (event.item === "hover" || event.item === "parachute") {
           this.audio.sound.cue("whoosh");
+        } else if (event.item === "goldenHail") {
+          this.audio.sound.cheer();
+        } else if (event.item === "midas") {
+          this.wordAtCab(event.net, "midas", event.net);
+          this.audio.sound.blip(1.4);
         } else {
           this.audio.sound.blip(0.6);
         }
@@ -1615,11 +1652,7 @@ export class Match {
     const ownRig = ownCab.rig;
     const juggernaut = ownEffects.includes("juggernaut");
     const morph = this.ownMorph?.update(juggernaut, dt);
-    const bodyScale = morph
-      ? (morph.busVisible ? DOUBLE_DECKER_SCALE : 1) * morph.scaleXZ
-      : juggernaut
-        ? DOUBLE_DECKER_SCALE
-        : 1;
+    const bodyScale = morph?.scaleXZ ?? 1;
     ownRig.root.visible = Boolean(this.predictor) && (morph?.cabVisible ?? true);
     const state = this.predictor?.state;
     const braking = this.lastInput.handbrake || (this.lastInput.throttle < 0 && forward > 0.5);
@@ -1756,7 +1789,14 @@ export class Match {
     this.drive.speed = speed;
     this.drive.forward = forward;
     this.drive.lateral = ownRig.lateral;
-    camera.update(ownRig, pose, this.drive, dt, this.predictor?.state.airborne ?? false);
+    camera.update(ownRig, pose, this.drive, dt, this.predictor?.state.airborne ?? false, {
+      height: MathUtils.lerp(
+        ownRig.height,
+        Math.max(ownRig.height, JUGGERNAUT_CAMERA_HEIGHT),
+        morph?.lift ?? 0,
+      ),
+      bus: Boolean(morph?.busVisible),
+    });
     if (this.predictor && !camera.framingDriver) this.show?.camera(stage.camera, pose, this.time);
     camera.settle();
     ownCab.detailDriver(stage);
@@ -1806,6 +1846,7 @@ export class Match {
       stage.camera.position,
     );
     scene.effects.watchRemotes(this.drawnRemotes(remotes.values(), scene), this.drawnHeight);
+    scene.effects.doubleDecker = Boolean(morph?.busVisible);
     scene.effects.bodyScale = bodyScale;
     scene.effects.update(drawnPose, fx, dt, stage.camera, stage.height);
     this.scene?.words.update(this.time, stage.camera);
