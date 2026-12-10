@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { BlockadeProp, CityEvent, Vec2 } from "@taxiworld/shared";
 import {
   BARRIER_LENGTH,
-  CONE_SETBACK,
   PANEL_LENGTH,
   blockadeLayout,
   cityClosures,
@@ -37,10 +36,10 @@ describe("blockadeLayout", () => {
     expect(Math.max(...ys) - Math.min(...ys)).toBeCloseTo(15 - 15 / barriers.length);
   });
 
-  it("puts cones on the city side", () => {
-    const cones = of(layout, "traffic_cone");
-    expect(cones.length).toBeGreaterThanOrEqual(2);
-    for (const cone of cones) expect(cone.position[0]).toBeLessThanOrEqual(100 - CONE_SETBACK);
+  it("places no cones, which are smashable props instead", () => {
+    expect(new Set(layout.map((placement) => placement.model))).toEqual(
+      new Set(["road_barrier", "road_closed_sign"]),
+    );
   });
 
   it("faces one sign into the city", () => {
@@ -93,8 +92,8 @@ describe("slopeAcross", () => {
     expect(slopeAcross(panel, (x) => -0.2 * x)).toBeCloseTo(0.2);
   });
 
-  it("is flat for cones", () => {
-    expect(slopeAcross({ ...panel, model: "traffic_cone" }, (x) => x)).toBe(0);
+  it("is flat for signs", () => {
+    expect(slopeAcross({ ...panel, model: "road_closed_sign" }, (x) => x)).toBe(0);
   });
 });
 

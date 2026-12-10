@@ -535,17 +535,24 @@ function handEvent(kind: CityEvent["kind"]): CityEvent {
 }
 
 describe("applyCityEvents", () => {
-  it("returns the city itself for no events", () => {
-    expect(applyCityEvents(STREET, [])).toBe(STREET);
+  it("keeps the city props for no events", () => {
+    const applied = applyCityEvents(STREET, []);
+    expect(applied.props).toEqual(STREET.props);
+    expect(applied.spawnPoints).toEqual(STREET.spawnPoints);
   });
 
-  it("appends shut ends, then obstacles", () => {
+  it("appends shut ends, then obstacles, then derived cones", () => {
     const protest = handEvent("protest");
     const works = handEvent("roadworks");
-    expect(applyCityEvents(STREET, [works, protest]).props).toEqual([
-      ...STREET.props,
-      ...protest.ends,
-      ...works.obstacles,
+    const props = applyCityEvents(STREET, [works, protest]).props;
+    expect(props.slice(0, 4)).toEqual([...STREET.props, ...protest.ends, ...works.obstacles]);
+    expect(props.slice(4).map((prop) => prop.kind)).toEqual([
+      "cone",
+      "cone",
+      "cone",
+      "cone",
+      "cone",
+      "cone",
     ]);
   });
 

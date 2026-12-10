@@ -9,11 +9,15 @@ import {
   type Object3D,
 } from "three";
 import type { CityData, SmashableKind, SmashableProp } from "@taxiworld/shared";
+import { bumpSignParts } from "./cityGeometry.ts";
 import { bakeSingle } from "./modelBake.ts";
 
-type SmashablePaint = "atlas" | "pack";
+type SmashablePaint = "atlas" | "pack" | "plain" | "sign";
 
-export const SMASHABLE_MODELS: Record<SmashableKind, { model: string; paint: SmashablePaint }> = {
+export const SMASHABLE_MODELS: Record<
+  Exclude<SmashableKind, "bump_sign">,
+  { model: string; paint: SmashablePaint }
+> = {
   stall: { model: "stall", paint: "atlas" },
   bin: { model: "bin", paint: "pack" },
   bollard: { model: "bollard", paint: "pack" },
@@ -31,8 +35,7 @@ export function setInstanceMatrix(mesh: InstancedMesh, slot: number, matrix: Mat
 }
 
 interface PropSlot {
-  mesh: InstancedMesh;
-  slot: number;
+  parts: { mesh: InstancedMesh; slot: number }[];
   matrix: Matrix4;
 }
 
@@ -63,39 +66,64 @@ export class Smashables {
     const rotation = new Quaternion();
     const scale = new Vector3(1, 1, 1);
     for (const [kind, entries] of byKind) {
-      const { model: name, paint } = SMASHABLE_MODELS[kind];
-      const model = models.get(name);
-      if (!model) continue;
-      const geometry = bakeSingle(model);
-      this.geometries.push(geometry);
-      const mesh = new InstancedMesh(geometry, materials[paint], entries.length);
-      mesh.castShadow = shadows;
-      mesh.receiveShadow = shadows;
-      entries.forEach(([index, prop], slot) => {
-        const [x, y] = prop.position;
-        const position = new Vector3(x, world.groundHeight(x, y), -y);
-        const matrix = new Matrix4().compose(
-          position,
-          rotation.setFromAxisAngle(UP, prop.heading),
-          scale,
-        );
-        mesh.setMatrixAt(slot, matrix);
-        this.slots.set(index, { mesh, slot, matrix });
-        this.positions.set(index, position);
+      const parts = this.partsFor(kind, models, materials);
+      parts.forEach(({ geometry, material }, partIndex) => {
+        const mesh = new InstancedMesh(geometry, material, entries.length);
+        mesh.castShadow = shadows;
+        mesh.receiveShadow = shadows;
+        entries.forEach(([index, prop], slot) => {
+          if (partIndex === 0) {
+            const [x, y] = prop.position;
+            const position = new Vector3(x, world.groundHeight(x, y), -y);
+            const matrix = new Matrix4().compose(
+              position,
+              rotation.setFromAxisAngle(UP, prop.heading),
+              scale,
+            );
+            this.slots.set(index, { parts: [], matrix });
+            this.positions.set(index, position);
+          }
+          const entry = this.slots.get(index)!;
+          mesh.setMatrixAt(slot, entry.matrix);
+          entry.parts.push({ mesh, slot });
+        });
+        mesh.computeBoundingSphere();
+        this.root.add(mesh);
       });
-      mesh.computeBoundingSphere();
-      this.root.add(mesh);
     }
   }
 
   setBroken(index: number, broken: boolean): void {
     const prop = this.slots.get(index);
     if (!prop) return;
-    setInstanceMatrix(prop.mesh, prop.slot, broken ? HIDDEN : prop.matrix);
+    for (const part of prop.parts) {
+      setInstanceMatrix(part.mesh, part.slot, broken ? HIDDEN : prop.matrix);
+    }
   }
 
   dispose(): void {
     for (const geometry of this.geometries) geometry.dispose();
     this.root.clear();
+  }
+
+  private partsFor(
+    kind: SmashableKind,
+    models: ReadonlyMap<string, Object3D>,
+    materials: Record<SmashablePaint, Material>,
+  ): { geometry: BufferGeometry; material: Material }[] {
+    if (kind === "bump_sign") {
+      const { body, faces } = bumpSignParts();
+      this.geometries.push(body, faces);
+      return [
+        { geometry: body, material: materials.plain },
+        { geometry: faces, material: materials.sign },
+      ];
+    }
+    const { model: name, paint } = SMASHABLE_MODELS[kind];
+    const model = models.get(name);
+    if (!model) return [];
+    const geometry = bakeSingle(model);
+    this.geometries.push(geometry);
+    return [{ geometry, material: materials[paint] }];
   }
 }

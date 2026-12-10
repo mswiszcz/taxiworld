@@ -454,11 +454,7 @@ export function buildCityGeometry(
     roadHoles,
     bridges: bridgeGeo,
     ...buildWater(water, surface, city.bounds),
-    ramps: buildRamps(
-      ramps,
-      (x, y) => surface.surfaceHeight(x, y) - sink.depth(x, y),
-      buildingPolys,
-    ),
+    ramps: buildRamps(ramps, (x, y) => surface.surfaceHeight(x, y) - sink.depth(x, y)),
   };
 }
 
@@ -4800,12 +4796,7 @@ function addBumpSign(buf: RampBuffers, pos: Vec2, faceHeading: number, groundAt:
   pushRampQuad(buf, 1, sFR, sBR, sBRt, sFRt);
 }
 
-function addSpeedBump(
-  buf: RampBuffers,
-  ramp: RampProp,
-  groundAt: HeightAt,
-  buildingPolys?: PolygonGrid,
-): void {
+function addSpeedBump(buf: RampBuffers, ramp: RampProp, groundAt: HeightAt): void {
   const cos = Math.cos(ramp.heading);
   const sin = Math.sin(ramp.heading);
   const pt = (u: number, v: number): Vec2 => [
@@ -4870,25 +4861,25 @@ function addSpeedBump(
     at(pFrontL, 0.04),
     at(pFrontR, 0.04),
   );
+}
 
-  // Two UK speed-bump warning signs on left kerbs for both approach directions
-  for (const [uOffset, sideSign, faceHeading] of [
-    [-halfL - 1.2, 1, ramp.heading + Math.PI],
-    [halfL + 1.2, -1, ramp.heading],
-  ] as const) {
-    let signPos = pt(uOffset, sideSign * (halfW + 0.65));
-    if (buildingPolys?.contains(signPos[0], signPos[1])) {
-      signPos = pt(uOffset, sideSign * (halfW + 0.35));
-      if (buildingPolys.contains(signPos[0], signPos[1])) continue;
-    }
-    addBumpSign(buf, signPos, faceHeading, groundAt);
-  }
+export function bumpSignParts(): { body: BufferGeometry; faces: BufferGeometry } {
+  const buf = emptyRampBuffers();
+  addBumpSign(buf, [0, 0], 0, () => 0);
+  const part = (group: number): BufferGeometry => {
+    const geometry = new BufferGeometry();
+    geometry.setAttribute("position", new BufferAttribute(new Float32Array(buf.pos[group]!), 3));
+    geometry.setAttribute("uv", new BufferAttribute(new Float32Array(buf.uv[group]!), 2));
+    geometry.computeVertexNormals();
+    geometry.computeBoundingSphere();
+    return geometry;
+  };
+  return { body: part(1), faces: part(7) };
 }
 
 function buildRamps(
   ramps: readonly RampProp[],
   groundAt: HeightAt,
-  buildingPolys?: PolygonGrid,
 ): BufferGeometry | undefined {
   if (ramps.length === 0) return undefined;
   const buf = emptyRampBuffers();
@@ -4898,7 +4889,7 @@ function buildRamps(
     } else if (ramp.style === "plaza") {
       addFramedRamp(buf, ramp, groundAt, 4, 5);
     } else if (ramp.style === "bump") {
-      addSpeedBump(buf, ramp, groundAt, buildingPolys);
+      addSpeedBump(buf, ramp, groundAt);
     } else {
       const face = rampFaces(ramp, groundAt);
       buf.pos[0]!.push(...face.striped);

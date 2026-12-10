@@ -18,12 +18,7 @@ import {
 } from "@taxiworld/shared";
 import { withVertexAo } from "./vertexAo.ts";
 
-export const CLOSURE_MODELS = [
-  "road_barrier",
-  "traffic_cone",
-  "road_closed_sign",
-  "hoarding_panel",
-] as const;
+export const CLOSURE_MODELS = ["road_barrier", "road_closed_sign", "hoarding_panel"] as const;
 
 export type ClosureModel = (typeof CLOSURE_MODELS)[number];
 
@@ -36,8 +31,6 @@ export interface ClosurePlacement {
 
 export const BARRIER_LENGTH = 2;
 export const PANEL_LENGTH = 2.4;
-export const CONE_SETBACK = 2.4;
-export const CONE_SPACING = 2.6;
 export const SIGN_SETBACK = 1.1;
 const CHUNK_SIZE = 256;
 const SPANS: Partial<Record<ClosureModel, number>> = {
@@ -72,16 +65,6 @@ export function blockadeLayout(blockade: BlockadeProp): ClosurePlacement[] {
       position: along(a, b, (k + 0.5) / barriers),
       heading,
       stretch: width / barriers / BARRIER_LENGTH,
-    });
-  }
-  const cones = Math.max(2, Math.floor(width / CONE_SPACING));
-  for (let k = 0; k < cones; k++) {
-    const stagger = k % 2 === 0 ? 0 : 0.6;
-    placements.push({
-      model: "traffic_cone",
-      position: along(a, b, (k + 0.5) / cones, CONE_SETBACK + stagger, heading),
-      heading,
-      stretch: 1,
     });
   }
   placements.push({

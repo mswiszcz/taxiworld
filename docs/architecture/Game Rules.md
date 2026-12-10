@@ -471,7 +471,7 @@ Ending a tick on **deep** water (not a bridge) triggers `splash`: the cab respaw
 
 ## Street props
 
-Smashable props are per world: each world owns its own `CollisionWorld`. A prop broken by a cab (`propBroken { net, prop }`, one per prop, sent to every client) is restored after `PROP_RESPAWN_SECONDS` = **30 s** (`propRestored { prop }`). `welcome.brokenProps` lists the props broken at join time. Ramps never break.
+Smashable props are per world: each world owns its own `CollisionWorld`. A prop broken by a cab (`propBroken { net, prop }`, one per prop, sent to every client) is restored after `PROP_RESPAWN_SECONDS` = **30 s** (`propRestored { prop }`). `welcome.brokenProps` lists the props broken at join time. Ramps never break. The cones in front of a blockade and the triangular warning signs at a speed bump are smashable props too (derived per session, see [[City Pipeline#Daily events]]), so both fly apart when hit and regrow with the rest.
 
 Billboards and posts ([[Advertising]]) break the same way: hitting a billboard leg or a post breaks the whole slot. They share the prop key space: a slot's key is `adSlotProp(id)` = `-1 - id`, so it never collides with a prop index (≥ 0). A broken slot stops blocking, is hidden on every client and records no impressions until restored. Wall murals never break.
 

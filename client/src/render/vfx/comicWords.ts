@@ -22,7 +22,8 @@ export type HitKind =
   | "landing"
   | "shockwave"
   | "cone"
-  | "barrier";
+  | "barrier"
+  | "sign";
 
 export interface ComicWord {
   text: string;
@@ -49,6 +50,7 @@ const WORDS: Record<HitKind, { texts: readonly string[]; fill: string; burst: st
   shockwave: { texts: ["BOOM!"], fill: WHITE, burst: ORANGE },
   cone: { texts: ["CONE!"], fill: WHITE, burst: ORANGE },
   barrier: { texts: ["BARRIER!"], fill: TAXI, burst: STOP },
+  sign: { texts: ["SIGN!"], fill: WHITE, burst: STOP },
 };
 
 const PROP_HITS: Readonly<Record<string, HitKind>> = {
@@ -60,6 +62,7 @@ const PROP_HITS: Readonly<Record<string, HitKind>> = {
   stall: "soft",
   cone: "cone",
   barrier: "barrier",
+  bump_sign: "sign",
 };
 
 export function propHitKind(kind: string): HitKind {

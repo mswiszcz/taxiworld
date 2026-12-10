@@ -1,9 +1,9 @@
 import { BufferGeometry, type ColorRepresentation, type Object3D, type Texture } from "three";
-import { atlasMaterial, type ClosureModel } from "./closures.ts";
+import { atlasMaterial } from "./closures.ts";
 import { InstanceLayer } from "./instanceLayer.ts";
 import { bakeSingle } from "./modelBake.ts";
 
-const CONE_MODEL: ClosureModel = "traffic_cone";
+const CONE_MODEL = "traffic_cone";
 
 export interface PlacedCone {
   x: number;
