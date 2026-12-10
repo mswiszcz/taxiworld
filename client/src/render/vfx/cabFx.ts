@@ -13,6 +13,7 @@ export interface CabFxInput {
   airTime: number;
   boosting: boolean;
   overdrive: boolean;
+  onGround?: boolean;
 }
 
 export interface CabFx {
@@ -96,7 +97,10 @@ export class CabFxTracker {
     const onset = ignited || (input.overdrive && !this.wasOverdrive);
     this.wasOverdrive = input.overdrive;
     const tierBoost = driftTier === 2 ? 1.7 : driftTier === 1 ? 1.3 : 1;
-    const dustRate = skidding ? (DUST_BASE + DUST_PER_SPEED * Math.min(1, ratio)) * tierBoost : 0;
+    const dustRate =
+      skidding && input.onGround
+        ? (DUST_BASE + DUST_PER_SPEED * Math.min(1, ratio)) * tierBoost
+        : 0;
     const markStrength = !marking
       ? 0
       : skidding

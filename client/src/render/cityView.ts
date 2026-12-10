@@ -18,10 +18,13 @@ import {
 } from "three";
 import {
   decodeHeights,
+  pointInPolygon,
   propAdSlot,
+  type Area,
   type CityData,
   type CityEvent,
   type CollisionWorld,
+  type Vec2,
 } from "@taxiworld/shared";
 import { platform } from "../platform/index.ts";
 import { AdView } from "./adView.ts";
@@ -255,6 +258,22 @@ function measureBox(
   return { minX, minY, minZ, maxX, maxY, maxZ, cx, cy, cz, maxDistSq: limit * limit };
 }
 
+export function isOpenGround(
+  areas: readonly Area[],
+  onAsphalt: (x: number, y: number) => boolean,
+  x: number,
+  y: number,
+): boolean {
+  if (onAsphalt(x, y)) return false;
+  let park = false;
+  for (const area of areas) {
+    if (!pointInPolygon(x, y, area.polygon as Vec2[])) continue;
+    if (area.kind !== "park") return false;
+    park = true;
+  }
+  return park;
+}
+
 export class CityView {
   readonly root = new Group();
   readonly surface: CitySurface;
@@ -263,6 +282,7 @@ export class CityView {
   readonly cameraObstacles: CameraObstacles;
   readonly propPositions: ReadonlyMap<number, Vector3>;
   readonly ads: AdView;
+  private readonly areas: readonly Area[];
   private readonly water: ToonWater;
   private readonly owned: (BatchedMesh | BufferGeometry | Material | Texture)[] = [];
   private readonly smashables: Smashables;
@@ -340,6 +360,7 @@ export class CityView {
           cutouts: plan.cutouts,
           detail: settings.detail,
         });
+    this.areas = city.areas;
     this.sink = new RoadSink(pack ? pack.roadMask : geometry!.roadMask);
     this.drawn = new DrawnGround(world, this.sink);
     const drawnTops = pack ? pack.drawnTops : geometry!.drawnTops;
@@ -903,6 +924,10 @@ export class CityView {
     );
     this.root.add(this.shortcuts.root);
     this.staticShadow.applyToTree(this.shortcuts.root);
+  }
+
+  onOpenGround(x: number, y: number): boolean {
+    return isOpenGround(this.areas, (ax, ay) => this.sink.onAsphalt(ax, ay), x, y);
   }
 
   cull(camera: Camera, force = false): void {

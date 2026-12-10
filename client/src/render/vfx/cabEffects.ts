@@ -61,7 +61,8 @@ const PUFF_SIZE = { desktop: 1, phone: 1.05, low: 1 } as const;
 const SMOKE_CLUMP = 5;
 const SMOKE_STEADY_LIFE = 0.86;
 const SMOKE_LIFE_FALLOFF = 1.3;
-const DUST_FLAT = [1.5, 0.45, 1.5] as const;
+const DUST_FLAT = [1.3, 0.55, 1.3] as const;
+const DUST_PER_DEBT = 2;
 const DRIFT_DUST = new Color("#a89a80");
 const DRIFT_DUST_HOT = new Color("#cbb489");
 const ROAD_CHUNK = "#7d8088";
@@ -343,7 +344,7 @@ export class CabEffects {
 
     const smokeRate = fx.smokeRate * this.smokeScale;
     const dustRate = fx.dustRate * this.smokeScale;
-    const load = smokeRate + dustRate / SMOKE_CLUMP;
+    const load = smokeRate + (dustRate * DUST_PER_DEBT) / SMOKE_CLUMP;
     const life = Math.min(1, this.smokeCeiling / load) ** SMOKE_LIFE_FALLOFF;
     this.smokeDebt = smoking ? this.smokeDebt + smokeRate * dt : 0;
     while (this.smokeDebt >= 1) {
@@ -374,22 +375,24 @@ export class CabEffects {
     this.dustDebt = smoking ? this.dustDebt + dustRate * dt : 0;
     while (this.dustDebt >= 1) {
       this.dustDebt -= 1;
-      const side = this.random() < 0.5 ? LEFT : RIGHT;
-      const point = this.wheels[side]!;
-      const out = (side === RIGHT ? 1 : -1) * (1 + this.random() * 2);
-      const back = 1.5 + this.random() * 2.5;
-      this.puff(
-        point.x + (this.random() - 0.5) * 0.4,
-        point.y + 0.06,
-        point.z + (this.random() - 0.5) * 0.4,
-        -cos * back + sin * out,
-        0.3 + this.random() * 0.7,
-        sin * back + cos * out,
-        fx.driftTier === 2 ? DRIFT_DUST_HOT : DRIFT_DUST,
-        0.35 + this.random() * 0.3,
-        0.35 + this.random() * 0.25,
-        DUST_FLAT,
-      );
+      for (let grit = 0; grit < DUST_PER_DEBT; grit++) {
+        const side = this.random() < 0.5 ? LEFT : RIGHT;
+        const point = this.wheels[side]!;
+        const across = (this.random() - 0.5) * 1.6;
+        const back = 3 + this.random() * 3.5;
+        this.puff(
+          point.x + (this.random() - 0.5) * 0.3,
+          point.y + 0.05,
+          point.z + (this.random() - 0.5) * 0.3,
+          -cos * back + sin * across,
+          0.5 + this.random() * 0.9,
+          sin * back + cos * across,
+          fx.driftTier === 2 ? DRIFT_DUST_HOT : DRIFT_DUST,
+          0.25 + this.random() * 0.2,
+          0.15 + this.random() * 0.15,
+          DUST_FLAT,
+        );
+      }
     }
 
     if (sparking) this.emitSparks(fx.sparkRate, pose, dt, fx.driftTier);

@@ -377,12 +377,14 @@ describe("CabFxTracker", () => {
   });
 
   describe("when drifting on the ground", () => {
+    const onGround = { onGround: true };
+
     it("throws dust that grows with speed and drift tier", () => {
       const tracker = new CabFxTracker();
-      const slow = tracker.update({ ...cruising, speed: 12, drifting: true }, DT);
-      const fast = tracker.update({ ...cruising, speed: 36, drifting: true }, DT);
+      const slow = tracker.update({ ...cruising, ...onGround, speed: 12, drifting: true }, DT);
+      const fast = tracker.update({ ...cruising, ...onGround, speed: 36, drifting: true }, DT);
       const charged = tracker.update(
-        { ...cruising, speed: 36, drifting: true, driftCharge: 1.7 },
+        { ...cruising, ...onGround, speed: 36, drifting: true, driftCharge: 1.7 },
         DT,
       );
       expect(slow.dustRate).toBeGreaterThan(0);
@@ -390,14 +392,24 @@ describe("CabFxTracker", () => {
       expect(charged.dustRate).toBeGreaterThan(fast.dustRate);
     });
 
+    it("throws no dust on a street or pavement, or when the surface is unknown", () => {
+      const tracker = new CabFxTracker();
+      const skid = { ...cruising, speed: 25, drifting: true };
+      expect(tracker.update({ ...skid, onGround: false }, DT).dustRate).toBe(0);
+      expect(tracker.update(skid, DT).dustRate).toBe(0);
+      expect(tracker.update({ ...skid, onGround: false }, DT).smokeRate).toBeGreaterThan(0);
+    });
+
     it("throws no dust while cruising, braking or airborne", () => {
       const tracker = new CabFxTracker();
-      expect(tracker.update(cruising, DT).dustRate).toBe(0);
+      expect(tracker.update({ ...cruising, ...onGround }, DT).dustRate).toBe(0);
       expect(
-        tracker.update({ ...cruising, speed: 25, forwardSpeed: 25, throttle: -1 }, DT).dustRate,
+        tracker.update({ ...cruising, ...onGround, speed: 25, forwardSpeed: 25, throttle: -1 }, DT)
+          .dustRate,
       ).toBe(0);
       expect(
-        tracker.update({ ...cruising, speed: 25, drifting: true, airborne: true }, DT).dustRate,
+        tracker.update({ ...cruising, ...onGround, speed: 25, drifting: true, airborne: true }, DT)
+          .dustRate,
       ).toBe(0);
     });
 
