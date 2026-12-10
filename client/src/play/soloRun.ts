@@ -1,5 +1,6 @@
 import {
   CARS,
+  CHAOS_ORBS,
   IDLE_INPUT,
   ITEMS,
   TICK_DT,
@@ -79,7 +80,7 @@ import { platform } from "../platform/index.ts";
 import type { CameraDrive } from "../render/chaseCamera.ts";
 import { toScene } from "../render/coords.ts";
 import { JUGGERNAUT_CAMERA_HEIGHT, JuggernautMorph } from "../render/juggernautMorph.ts";
-import { DestinationBeacon, GuideArrow, PickupRing } from "../render/markers.ts";
+import { ChaosOrbBeacon, DestinationBeacon, GuideArrow, PickupRing } from "../render/markers.ts";
 import { PASSENGER_HEX } from "../render/models/people.ts";
 import { personaBadge } from "../render/persona/badge.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
@@ -139,6 +140,7 @@ interface Ready {
   hud: Hud;
   minimap: Minimap;
   beacon: DestinationBeacon;
+  chaosBeacon: ChaosOrbBeacon;
   pickupRing: PickupRing;
   routeRibbon: RouteRibbon;
   touch: TouchControls;
@@ -201,6 +203,7 @@ export class SoloRun {
   private lastLowSecond: number | undefined;
   private lastFareChimed = false;
   private lastCueText: string | undefined;
+  private londonFogIntensity = 0;
   private disposed = false;
 
   private readonly drawnHeight = (x: number, y: number, z = Infinity): number =>
@@ -294,9 +297,16 @@ export class SoloRun {
           if (!this.session) return;
           this.session.effects.length = 0;
           this.session.item = null;
+          this.session.clearChaosOrb();
         },
         fillNitro: () => {
           if (this.session) this.session.car.nitro = 1;
+        },
+        spawnOrb: (orb) => {
+          this.session?.devSpawnOrb(orb);
+        },
+        triggerOrb: (orb) => {
+          this.session?.devTriggerOrb(orb);
         },
         state: () =>
           this.session
@@ -304,6 +314,7 @@ export class SoloRun {
                 item: this.session.item,
                 effects: this.session.effects,
                 hasFare: Boolean(this.session.fare),
+                chaosOrb: this.session.activeChaosOrb(),
               }
             : undefined,
       };
@@ -315,6 +326,7 @@ export class SoloRun {
       bloom: quality.post === "full",
     };
     const beacon = new DestinationBeacon(undefined, markerEffects);
+    const chaosBeacon = new ChaosOrbBeacon(undefined, markerEffects);
     const pickupRing = new PickupRing(undefined, markerEffects);
     const feel = new CabFeel(scene, this.audio.sound, music);
     this.minimapStyle = loadMinimapMode();
@@ -365,6 +377,7 @@ export class SoloRun {
     const { director } = scene.effects;
     director.measure(routeRibbon.mesh, "route ribbon");
     director.measure(beacon.root, "beacon");
+    director.measure(chaosBeacon.root, "chaos beacon");
     director.measure(pickupRing.root, "pickup ring");
     director.measure(smash.chunks.mesh, "street debris");
     director.measure(smash.shards.mesh, "shards");
@@ -372,6 +385,7 @@ export class SoloRun {
       this.arrow.root,
       routeRibbon.mesh,
       beacon.root,
+      chaosBeacon.root,
       pickupRing.root,
       scene.effects.root,
       smash.chunks.mesh,
@@ -399,6 +413,7 @@ export class SoloRun {
       hud,
       minimap,
       beacon,
+      chaosBeacon,
       pickupRing,
       routeRibbon,
       touch,
@@ -458,6 +473,7 @@ export class SoloRun {
     this.ready?.smash.dispose();
     this.ready?.routeRibbon.dispose();
     this.ready?.beacon.dispose();
+    this.ready?.chaosBeacon.dispose();
     this.ready?.pickupRing.dispose();
     this.arrow.dispose();
     this.ready?.minimap.dispose();
@@ -811,6 +827,56 @@ export class SoloRun {
         hud.resetCombo(true);
         hud.impulseSpeedo(-65);
         return;
+      case "chaosOrbSpawned": {
+        const spec = CHAOS_ORBS[event.orb];
+        const where = ready.city.landmarks[event.landmark]?.name ?? "London";
+        hud.burst([`${spec.icon} ${spec.name.toUpperCase()} LIVE!`, `Race to ${where}!`], "good");
+        this.audio.sound.blip(1.5);
+        return;
+      }
+      case "chaosOrbClaimed": {
+        const spec = CHAOS_ORBS[event.orb];
+        if (event.net === SELF) {
+          hud.tip({
+            key: "chaosOrb",
+            title: "ORB BOUNTY",
+            value: `+${formatMoney(event.bounty)}`,
+            combo: 0,
+          });
+          hud.shout({
+            main: `${spec.icon} ${spec.name.toUpperCase()}!`,
+            value: `+${formatMoney(event.bounty)}`,
+            tag: spec.claimerPerk.toUpperCase(),
+            sub: `STARTS IN ${Math.ceil(event.windup)}s`,
+            tone: "item-rare",
+            durationMs: 2600,
+          });
+          this.audio.sound.cheer();
+          buzz(BUZZ_LONG);
+        } else {
+          hud.shout({
+            main: `${spec.icon} ${event.claimerName} GRABBED ${spec.short}!`,
+            value: `BRACE IN ${Math.ceil(event.windup)}s!`,
+            tone: "bonus",
+            durationMs: 2600,
+          });
+          this.audio.sound.cue(event.orb === "rushHour" ? "horn" : "whoosh");
+        }
+        return;
+      }
+      case "chaosOrbStarted": {
+        const spec = CHAOS_ORBS[event.orb];
+        const isClaimer = event.claimerNet === SELF;
+        hud.shout({
+          main: `${spec.icon} ${spec.globalLabel}`,
+          value: isClaimer ? spec.claimerPerk.toUpperCase() : "SURVIVE!",
+          tone: isClaimer ? "item-rare" : "bonus",
+          durationMs: 2200,
+        });
+        if (event.orb === "coinShower") this.audio.sound.coin(0);
+        else this.audio.sound.cue("whoosh");
+        return;
+      }
       case "shiftOver":
         this.handleShiftOver(event.result);
         return;
@@ -911,7 +977,7 @@ export class SoloRun {
       vx: bot.state.vx,
       vy: bot.state.vy,
       tier: "plain",
-      effects: [],
+      effects: bot.effects.map((e) => e.kind),
       car: bot.car,
       persona: bot.persona,
       look: this.botLooks.get(bot.net) ?? cabLook(cabBuild(bot.car, "hackney", {}, undefined)),
@@ -929,6 +995,7 @@ export class SoloRun {
       hud,
       minimap,
       beacon,
+      chaosBeacon,
       pickupRing,
       touch,
       smash,
@@ -1110,6 +1177,42 @@ export class SoloRun {
     }
     beacon.animate(this.time, stage.camera.position);
 
+    const chaosOrb = session.activeChaosOrb();
+    const chaosLandmark = chaosOrb ? ready.city.landmarks[chaosOrb.landmark] : undefined;
+    if (
+      chaosOrb &&
+      chaosLandmark &&
+      (chaosOrb.phase === "telegraph" || chaosOrb.phase === "active")
+    ) {
+      const [cx, cy] = chaosLandmark.position;
+      const spec = CHAOS_ORBS[chaosOrb.kind];
+      const live = chaosOrb.phase === "active";
+      chaosBeacon.show(cx, cy, this.drawnHeight(cx, cy), spec.color, live, {
+        kicker: live
+          ? `${spec.icon} ${spec.short} ORB`
+          : `${spec.icon} ${spec.short} IN ${Math.max(1, Math.ceil(chaosOrb.remaining))}s`,
+        title: live ? "GRAB IT!" : chaosLandmark.name.toUpperCase(),
+      });
+    } else {
+      chaosBeacon.hide();
+    }
+    chaosBeacon.animate(this.time, stage.camera.position);
+
+    const fogActive =
+      chaosOrb?.kind === "londonFog" &&
+      (chaosOrb.phase === "windup" || chaosOrb.phase === "running");
+    const targetFog = fogActive ? 1 : 0;
+    const fogRate = targetFog > this.londonFogIntensity ? dt / 3 : dt / 1.5;
+    if (this.londonFogIntensity < targetFog) {
+      this.londonFogIntensity = Math.min(targetFog, this.londonFogIntensity + fogRate);
+    } else if (this.londonFogIntensity > targetFog) {
+      this.londonFogIntensity = Math.max(targetFog, this.londonFogIntensity - fogRate);
+    }
+    stage.setLondonFog(
+      this.londonFogIntensity,
+      Boolean(chaosOrb?.kind === "londonFog" && chaosOrb.claimerNet === SELF),
+    );
+
     if (!hailing || Math.hypot(hailing.x - pose.x, hailing.y - pose.y) > CLOSE_RANGE) {
       pickupRing.hide();
     } else {
@@ -1241,6 +1344,22 @@ export class SoloRun {
       speedLines: cues.speedLines,
       tier: cab.tier,
       rushHour: false,
+      chaosOrb: chaosOrb
+        ? (() => {
+            const spec = CHAOS_ORBS[chaosOrb.kind];
+            return {
+              icon: spec.icon,
+              name: spec.name,
+              phase: chaosOrb.phase,
+              landmark: chaosLandmark?.name ?? "London",
+              timeLeft: chaosOrb.remaining,
+              claimerName: chaosOrb.claimerName,
+              isClaimer: chaosOrb.claimerNet === SELF,
+              claimerPerk: spec.claimerPerk,
+              color: spec.color,
+            };
+          })()
+        : undefined,
     });
     hud.setPrompt(undefined);
     hud.setBanner(
@@ -1271,6 +1390,16 @@ export class SoloRun {
         routed: this.personalGps,
         cabs: this.minimapCabs,
         landmarks: ready.landmarks,
+        chaosOrb:
+          chaosOrb &&
+          chaosLandmark &&
+          (chaosOrb.phase === "telegraph" || chaosOrb.phase === "active")
+            ? {
+                position: chaosLandmark.position,
+                color: CHAOS_ORBS[chaosOrb.kind].color,
+                live: chaosOrb.phase === "active",
+              }
+            : undefined,
         time: this.time,
       });
     }

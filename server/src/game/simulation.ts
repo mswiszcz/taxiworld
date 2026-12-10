@@ -76,6 +76,7 @@ import {
   type BodyShape,
   type CarBody,
   type CarView,
+  type ChaosOrbKind,
   type ChaosOrbView,
   type CityData,
   type CityEvent,
@@ -249,6 +250,7 @@ export interface SimulationOptions {
   random?: () => number;
   botTarget?: number;
   party?: PartyMode;
+  chaosOrbBots?: boolean;
 }
 
 export interface RoundStanding {
@@ -335,6 +337,7 @@ export class Simulation implements ItemContext {
   private readonly random: () => number;
   private readonly shiftSpawns: Vec2[];
   private readonly botTarget: number;
+  private readonly chaosOrbBots: boolean;
   private readonly page: string[];
   private readonly benched = new Set<Cab>();
   private readonly benchedAway = new Set<Cab>();
@@ -347,6 +350,7 @@ export class Simulation implements ItemContext {
   constructor(private readonly options: SimulationOptions) {
     this.random = options.random ?? Math.random;
     this.botTarget = options.botTarget ?? WORLD_BOT_FILL;
+    this.chaosOrbBots = options.chaosOrbBots ?? process.env.CHAOS_ORB_BOTS_ENABLED !== "false";
     const { data, hotspots } = options.city;
     this.page = passportPage(data.landmarks, options.city.dropoffs);
     this.customers = new CustomerPool(
@@ -366,7 +370,9 @@ export class Simulation implements ItemContext {
     this.world = new CollisionWorld(data);
     this.traffic = new Traffic(options.city.network, TRAFFIC_MAX_CARS, this.random, this.world);
     this.surge = new SurgeDirector(options.city, !options.party, this.random);
-    this.chaosOrb = new ChaosOrbDirector({ ...options.city, data }, this.random);
+    this.chaosOrb = new ChaosOrbDirector({ ...options.city, data }, this.random, {
+      botsCanClaim: this.chaosOrbBots,
+    });
     this.balanceBots();
     this.refill();
   }
@@ -547,8 +553,9 @@ export class Simulation implements ItemContext {
 
   devPower(
     id: string,
-    action: "grant" | "trigger" | "clear" | "fillNitro",
+    action: "grant" | "trigger" | "clear" | "fillNitro" | "spawnOrb" | "triggerOrb",
     item?: ItemId,
+    orb?: ChaosOrbKind,
   ): boolean {
     const cab = this.byId.get(id);
     if (!cab || !cab.onShift || cab.parked) return false;
@@ -567,10 +574,46 @@ export class Simulation implements ItemContext {
         cab.effects = [];
         cab.item = null;
         cab.vaultSlam = false;
+        this.chaosOrb.clear(this.now);
+        this.traffic.setDensityScale(1);
         return true;
       case "fillNitro":
         cab.car.nitro = 1;
         return true;
+      case "spawnOrb": {
+        if (!orb) return false;
+        this.traffic.setDensityScale(1);
+        const spawned = this.chaosOrb.forceSpawn(orb, this.now, [cab.car.x, cab.car.y]);
+        if (!spawned) return false;
+        this.events.push({
+          kind: "chaosOrbSpawned",
+          orb: spawned.orb,
+          landmark: spawned.landmark,
+        });
+        return true;
+      }
+      case "triggerOrb": {
+        if (!orb) return false;
+        this.traffic.setDensityScale(1);
+        const claim = this.chaosOrb.forceClaim(
+          orb,
+          { net: cab.net, name: cab.profile.name, x: cab.car.x, y: cab.car.y },
+          this.now,
+        );
+        if (!claim) return false;
+        cab.money = roundCents(cab.money + claim.bounty);
+        cab.car.nitro = 1;
+        this.events.push({
+          kind: "chaosOrbClaimed",
+          net: cab.net,
+          orb: claim.orb,
+          landmark: claim.landmark,
+          bounty: claim.bounty,
+          windup: claim.windup,
+          claimerName: cab.profile.name,
+        });
+        return true;
+      }
     }
   }
 
@@ -1179,6 +1222,7 @@ export class Simulation implements ItemContext {
         isPassengerUnlocked(customer.passenger, botTier),
       ),
       surge: surge && { position: surge.position, radius: SURGE.radius },
+      chaosOrb: this.chaosOrbBots ? this.chaosOrb.raceTarget(this.now) : null,
       crownNet: this.standings.crown?.net ?? null,
       cabs: () => this.byNet.values(),
       takePlanSlot: () => this.planSlots-- > 0,

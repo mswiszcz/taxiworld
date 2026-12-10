@@ -775,6 +775,22 @@ describe("World paid ads", () => {
       world.handle("a", { t: "devPower", action: "clear" });
       expect(cab.effects).toEqual([]);
       expect(cab.item).toBeNull();
+
+      world.handle("a", { t: "devPower", action: "spawnOrb", orb: "londonFog" });
+      expect(world.simulation.activeChaosOrb()).toMatchObject({
+        kind: "londonFog",
+        phase: "active",
+      });
+
+      world.handle("a", { t: "devPower", action: "triggerOrb", orb: "pinballBomb" });
+      expect(world.simulation.activeChaosOrb()).toMatchObject({
+        kind: "pinballBomb",
+        phase: "windup",
+        claimerNet: cab.net,
+      });
+
+      world.handle("a", { t: "devPower", action: "clear" });
+      expect(world.simulation.activeChaosOrb()).toBeNull();
     });
 
     it("ignores devPower when NODE_ENV is production", () => {
@@ -791,10 +807,12 @@ describe("World paid ads", () => {
 
         world.handle("a", { t: "devPower", action: "grant", item: "juggernaut" });
         world.handle("a", { t: "devPower", action: "trigger", item: "midas" });
+        world.handle("a", { t: "devPower", action: "spawnOrb", orb: "londonFog" });
         world.step();
 
         expect(cab.item).toBeNull();
         expect(cab.effects).toEqual([]);
+        expect(world.simulation.activeChaosOrb()).toBeNull();
       } finally {
         process.env.NODE_ENV = prevEnv;
       }

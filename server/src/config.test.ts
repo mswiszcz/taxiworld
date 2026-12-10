@@ -184,10 +184,21 @@ describe("feature flags", () => {
     },
   );
 
-  it.each(["PAID_ADS_ENABLED", "OWN_ACCOUNTS_ENABLED"] as const)(
+  it.each(["PAID_ADS_ENABLED", "OWN_ACCOUNTS_ENABLED", "CHAOS_ORB_BOTS_ENABLED"] as const)(
     "rejects invalid values for %s",
     (key) => {
       expect(() => loadConfig({ ...BASE, [key]: "yes" })).toThrow(`${key} must be true or false`);
     },
   );
+
+  it("defaults CHAOS_ORB_BOTS_ENABLED to true and respects false", () => {
+    expect(loadConfig(BASE).CHAOS_ORB_BOTS_ENABLED).toBe(true);
+    expect(loadConfig({ ...BASE, CHAOS_ORB_BOTS_ENABLED: "" }).CHAOS_ORB_BOTS_ENABLED).toBe(true);
+    expect(loadConfig({ ...BASE, CHAOS_ORB_BOTS_ENABLED: " false " }).CHAOS_ORB_BOTS_ENABLED).toBe(
+      false,
+    );
+    expect(loadConfig({ ...BASE, CHAOS_ORB_BOTS_ENABLED: "true" }).CHAOS_ORB_BOTS_ENABLED).toBe(
+      true,
+    );
+  });
 });

@@ -39,7 +39,10 @@ export interface WorldClient {
 // Fires once per party round, from inside step(), after that tick's events (and its snapshot,
 // on a snapshot tick) are sent. The listener may stop the world there; step() does nothing
 // after the call. onEmpty is skipped on that tick and fires on any later tick with no humans.
-export type WorldOptions = Pick<SimulationOptions, "random" | "botTarget" | "party" | "adBonus"> & {
+export type WorldOptions = Pick<
+  SimulationOptions,
+  "random" | "botTarget" | "party" | "adBonus" | "chaosOrbBots"
+> & {
   onEmpty?: (world: World) => void;
   onRoundEnd?: (world: World, result: RoundResult) => void;
   clock?: () => number;
@@ -131,7 +134,7 @@ export class World {
     else if (message.t === "useItem") this.simulation.requestItem(id);
     else if (message.t === "devPower") {
       if (process.env.NODE_ENV !== "production") {
-        this.simulation.devPower(id, message.action, message.item);
+        this.simulation.devPower(id, message.action, message.item, message.orb);
       }
     } else if (message.t === "adsLoaded") this.markLoaded(id, message.ads);
     else this.simulation.applyInput(id, message);

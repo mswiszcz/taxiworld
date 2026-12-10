@@ -59,8 +59,8 @@ const TARGET_FRAME_MS: Record<QualityProfile["name"], number> = {
   phone: 33.3,
   low: 33.3,
 };
-const PEA_SOUP_COLOR = new Color("#8fa39b");
-const FOG_LIGHTS_COLOR = new Color("#b5a87a");
+const SMOKE_FOG_COLOR = new Color("#edf2f5");
+const FOG_LIGHTS_COLOR = new Color("#f6f8fa");
 
 function skySphere(panorama: Texture): Mesh<SphereGeometry, MeshBasicMaterial> {
   const sphere = new Mesh(
@@ -69,6 +69,7 @@ function skySphere(panorama: Texture): Mesh<SphereGeometry, MeshBasicMaterial> {
       map: panorama,
       side: BackSide,
       fog: false,
+      transparent: true,
       depthWrite: false,
     }),
   );
@@ -379,9 +380,14 @@ export class Stage {
       this.scene.fog.color.copy(this.baseFogColor);
       this.scene.fog.near = FOG_NEAR;
       this.scene.fog.far = this.quality.fogFar;
+      if (this.scene.background instanceof Color) this.scene.background.copy(this.baseFogColor);
+      if (this.sky) {
+        this.sky.material.opacity = 1;
+        this.sky.visible = true;
+      }
       return;
     }
-    const targetColor = this.londonFogLights ? FOG_LIGHTS_COLOR : PEA_SOUP_COLOR;
+    const targetColor = this.londonFogLights ? FOG_LIGHTS_COLOR : SMOKE_FOG_COLOR;
     const targetNear = this.londonFogLights
       ? CHAOS_ORB_CONFIG.fogLightsNear
       : CHAOS_ORB_CONFIG.fogNear;
@@ -391,6 +397,13 @@ export class Stage {
     this.scene.fog.color.copy(this.baseFogColor).lerp(targetColor, t);
     this.scene.fog.near = FOG_NEAR + (targetNear - FOG_NEAR) * t;
     this.scene.fog.far = this.quality.fogFar + (targetFar - this.quality.fogFar) * t;
+    if (this.scene.background instanceof Color) {
+      this.scene.background.copy(this.baseFogColor).lerp(targetColor, t);
+    }
+    if (this.sky) {
+      this.sky.material.opacity = 1 - t;
+      this.sky.visible = t < 0.999;
+    }
   }
 
   async warm(textures: readonly Texture[]): Promise<void> {

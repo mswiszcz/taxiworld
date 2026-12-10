@@ -66,28 +66,28 @@ describe("ChaosOrbDirector", () => {
     expect(second!.kind).not.toBe(first!.kind);
   });
 
-  it("ignores bots and lets humans claim with a 3s wind-up before starting", () => {
+  it("respects botsCanClaim flag and enforces 3s wind-up before starting", () => {
     const city = fakeCity(["trafalgar-square"], [[50, 0]]);
-    const director = new ChaosOrbDirector(city, () => 0);
-
-    director.step(CHAOS_ORB_CONFIG.firstSpawnAtSeconds);
     const liveAt = CHAOS_ORB_CONFIG.firstSpawnAtSeconds + CHAOS_ORB_CONFIG.telegraphSeconds;
-    director.step(liveAt);
 
+    // botsCanClaim: false -> bots blocked
+    const noBots = new ChaosOrbDirector(city, () => 0, { botsCanClaim: false });
+    noBots.step(CHAOS_ORB_CONFIG.firstSpawnAtSeconds);
+    noBots.step(liveAt);
     expect(
-      director.tryClaim(
+      noBots.tryClaim(
         { net: 1, bot: true, onShift: true, parked: false, x: 50, y: 0, name: "Bot" },
         liveAt,
       ),
     ).toBeNull();
     expect(
-      director.tryClaim(
+      noBots.tryClaim(
         { net: 2, bot: false, onShift: false, parked: false, x: 50, y: 0, name: "OffShift" },
         liveAt,
       ),
     ).toBeNull();
 
-    const claim = director.tryClaim(
+    const claim = noBots.tryClaim(
       { net: 3, bot: false, onShift: true, parked: false, x: 52, y: 0, name: "Ada" },
       liveAt,
     );
@@ -95,17 +95,27 @@ describe("ChaosOrbDirector", () => {
       bounty: CHAOS_ORB_CONFIG.claimBounty,
       windup: CHAOS_ORB_CONFIG.windupSeconds,
     });
-    expect(director.view(liveAt + 1)).toMatchObject({
+    expect(noBots.view(liveAt + 1)).toMatchObject({
       phase: "windup",
       claimerNet: 3,
       claimerName: "Ada",
     });
-    expect(director.runningEffect()).toBeNull();
+    expect(noBots.runningEffect()).toBeNull();
 
-    // Starts after 3 s windup
-    const started = director.step(liveAt + CHAOS_ORB_CONFIG.windupSeconds);
+    const started = noBots.step(liveAt + CHAOS_ORB_CONFIG.windupSeconds);
     expect(started).toMatchObject({ kind: "started", claimerNet: 3 });
-    expect(director.runningEffect()).toMatchObject({ claimerNet: 3 });
+    expect(noBots.runningEffect()).toMatchObject({ claimerNet: 3 });
+
+    // default botsCanClaim: true -> AI cabs can claim
+    const withBots = new ChaosOrbDirector(city, () => 0);
+    withBots.step(CHAOS_ORB_CONFIG.firstSpawnAtSeconds);
+    withBots.step(liveAt);
+    expect(
+      withBots.tryClaim(
+        { net: 9, bot: true, onShift: true, parked: false, x: 50, y: 0, name: "Bot" },
+        liveAt,
+      ),
+    ).toMatchObject({ bounty: CHAOS_ORB_CONFIG.claimBounty });
   });
 });
 
@@ -206,5 +216,57 @@ describe("Chaos Orbs in Simulation", () => {
 
     expect(hasEffect(host.effects, "magnet")).toBe(true);
     expect(sim.parcels.parcels.length).toBe(baseParcels + CHAOS_ORB_CONFIG.coinShowerExtraParcels);
+  });
+
+  it("lets bots race and claim orbs when chaosOrbBots is true and blocks them when false", () => {
+    const { sim: blockedSim } = setup({ botTarget: 1, chaosOrbBots: false });
+    const bot = [...blockedSim.cabs()].find((c) => c.profile.bot)!;
+    const { sim: openSim } = setup({ botTarget: 1, chaosOrbBots: true });
+    const openBot = [...openSim.cabs()].find((c) => c.profile.bot)!;
+
+    for (const s of [blockedSim, openSim]) {
+      s.devPower(
+        (s === blockedSim ? bot : openBot).profile.id,
+        "spawnOrb",
+        undefined,
+        "pinballBomb",
+      );
+    }
+    // Wait — devPower needs cab.onShift which bots get in step(); run 1 step first
+    blockedSim.step();
+    openSim.step();
+    const bLandmark = blockedSim.devPower(bot.profile.id, "spawnOrb", undefined, "pinballBomb");
+    const oLandmark = openSim.devPower(openBot.profile.id, "spawnOrb", undefined, "pinballBomb");
+    expect(bLandmark).toBe(true);
+    expect(oLandmark).toBe(true);
+
+    const city = buildTestRuntime();
+    park(bot, city.dropoffs[blockedSim.activeChaosOrb()!.landmark]!);
+    park(openBot, city.dropoffs[openSim.activeChaosOrb()!.landmark]!);
+
+    blockedSim.step();
+    openSim.step();
+    expect(blockedSim.activeChaosOrb()?.phase).toBe("active");
+    expect(openSim.activeChaosOrb()?.phase).toBe("windup");
+    expect(openSim.activeChaosOrb()?.claimerNet).toBe(openBot.net);
+  });
+
+  it("supports immediate spawnOrb and triggerOrb dev commands", () => {
+    const { sim, host, rival } = setupWithOrb("londonFog");
+    sim.devPower(host.profile.id, "clear");
+    expect(sim.activeChaosOrb()).toBeNull();
+
+    expect(sim.devPower(host.profile.id, "spawnOrb", undefined, "londonFog")).toBe(true);
+    expect(sim.activeChaosOrb()).toMatchObject({ kind: "londonFog", phase: "active" });
+
+    expect(sim.devPower(host.profile.id, "triggerOrb", undefined, "pinballBomb")).toBe(true);
+    expect(sim.activeChaosOrb()).toMatchObject({
+      kind: "pinballBomb",
+      phase: "windup",
+      claimerNet: host.net,
+    });
+    run(sim, CHAOS_ORB_CONFIG.windupSeconds);
+    expect(hasEffect(host.effects, "juggernaut")).toBe(true);
+    expect(hasEffect(rival.effects, "pinball")).toBe(true);
   });
 });

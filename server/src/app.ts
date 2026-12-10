@@ -75,6 +75,7 @@ export interface AppOptions {
   portalDirectory?: string;
   paidAds?: boolean;
   ownAccounts?: boolean;
+  chaosOrbBots?: boolean;
   logger?: FastifyServerOptions["logger"];
   worldWorkers?: number;
   today?: Today;
@@ -146,6 +147,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       ads: paidAds ? adServing : undefined,
       log: app.log,
       adBonus,
+      chaosOrbBots: options.chaosOrbBots,
     });
   const lobby = new Lobby(worldHost);
   const parties = new PartyRegistry(new PartyStore(options.redis), {

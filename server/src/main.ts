@@ -55,6 +55,7 @@ async function main(): Promise<void> {
       : undefined,
     paidAds: config.PAID_ADS_ENABLED,
     ownAccounts: config.OWN_ACCOUNTS_ENABLED,
+    chaosOrbBots: config.CHAOS_ORB_BOTS_ENABLED,
     logger: { level: config.NODE_ENV === "production" ? "info" : "debug" },
     worldWorkers: config.WORLD_WORKERS ?? defaultWorldWorkers(),
     today: todayFrom(config.CITY_EVENTS_DAY),

@@ -1,4 +1,4 @@
-import type { ItemId } from "@taxiworld/shared";
+import type { ChaosOrbKind, ItemId } from "@taxiworld/shared";
 import { mixStore } from "../audio/mix.ts";
 import { music } from "../audio/musicPlayer.ts";
 import { Sound } from "../audio/sound.ts";
@@ -89,6 +89,8 @@ export function mountDevTools(): void {
     },
     power: (item: ItemId) => devBridge.powers()?.trigger(item),
     grantPower: (item: ItemId) => devBridge.powers()?.grant(item),
+    spawnOrb: (orb: ChaosOrbKind) => devBridge.powers()?.spawnOrb(orb),
+    triggerOrb: (orb: ChaosOrbKind) => devBridge.powers()?.triggerOrb(orb),
     clearPowers: () => devBridge.powers()?.clear(),
   });
 }

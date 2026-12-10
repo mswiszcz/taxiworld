@@ -113,8 +113,9 @@ export const gameplayMessageSchema = z.discriminatedUnion("t", [
   z.object({ t: z.literal("useItem") }),
   z.object({
     t: z.literal("devPower"),
-    action: z.enum(["grant", "trigger", "clear", "fillNitro"]),
+    action: z.enum(["grant", "trigger", "clear", "fillNitro", "spawnOrb", "triggerOrb"]),
     item: z.enum(ITEM_IDS).optional(),
+    orb: z.enum(CHAOS_ORB_KINDS).optional(),
   }),
   z.object({
     t: z.literal("adsLoaded"),

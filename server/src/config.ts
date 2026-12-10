@@ -35,11 +35,11 @@ function commaList(value: string): string[] {
     .filter((entry) => entry.length > 0);
 }
 
-function booleanFlag(name: string) {
+function booleanFlag(name: string, defaultValue = false) {
   return z
     .string()
     .default("")
-    .transform((value) => value.trim() || "false")
+    .transform((value) => value.trim() || (defaultValue ? "true" : "false"))
     .pipe(z.enum(["true", "false"], `${name} must be true or false`))
     .transform((value) => value === "true");
 }
@@ -87,6 +87,7 @@ const envSchema = z
     STRIPE_WEBHOOK_SECRET: z.string().min(1).optional(),
     PAID_ADS_ENABLED: booleanFlag("PAID_ADS_ENABLED"),
     OWN_ACCOUNTS_ENABLED: booleanFlag("OWN_ACCOUNTS_ENABLED"),
+    CHAOS_ORB_BOTS_ENABLED: booleanFlag("CHAOS_ORB_BOTS_ENABLED", true),
   })
   .superRefine((env, context) => {
     if (env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET && !env.PUBLIC_URL) {

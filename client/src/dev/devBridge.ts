@@ -1,4 +1,4 @@
-import type { CityData, EffectKind, ItemId } from "@taxiworld/shared";
+import type { ChaosOrbKind, ChaosOrbView, CityData, EffectKind, ItemId } from "@taxiworld/shared";
 import { Vector2, type PerspectiveCamera, type Scene, type WebGLRenderer } from "three";
 import type { PassTimes } from "../render/passTimer.ts";
 import type { ProfileName } from "./cameraParams.ts";
@@ -26,11 +26,14 @@ export interface DevPowerState {
   item: ItemId | null;
   effects: readonly { kind: EffectKind; remaining: number }[];
   hasFare: boolean;
+  chaosOrb?: ChaosOrbView | null;
 }
 
 export interface DevPowerController {
   grant(item: ItemId): void;
   trigger(item: ItemId): void;
+  spawnOrb(orb: ChaosOrbKind): void;
+  triggerOrb(orb: ChaosOrbKind): void;
   clear(): void;
   fillNitro(): void;
   state(): DevPowerState | undefined;

@@ -1,4 +1,5 @@
 import {
+  CHAOS_ORB_CONFIG,
   IDLE_INPUT,
   ITEMS,
   PICKUP_RADIUS,
@@ -50,6 +51,7 @@ export interface BotWorld {
   readonly dropoffs: readonly (Vec2 | null)[];
   readonly customers: readonly Customer[];
   readonly surge?: { position: Vec2; radius: number } | null;
+  readonly chaosOrb?: { position: Vec2; live: boolean } | null;
   readonly crownNet?: number | null;
   cabs(): Iterable<Cab>;
   takePlanSlot(): boolean;
@@ -58,6 +60,7 @@ export interface BotWorld {
 type Goal =
   | { kind: "customer"; customerId: number; position: Vec2 }
   | { kind: "dropoff"; destinationIndex: number; position: Vec2 }
+  | { kind: "chaosOrb"; position: Vec2 }
   | { kind: "chase"; net: number; position: Vec2 }
   | { kind: "roam"; position: Vec2 };
 
@@ -124,6 +127,12 @@ export class BotPilot {
       }
       case "roam":
         return cab.fare === null && gap(goal.position, cab.car.x, cab.car.y) > ROAM_REACHED;
+      case "chaosOrb":
+        return (
+          cab.fare === null &&
+          world.chaosOrb != null &&
+          gap(goal.position, world.chaosOrb.position[0], world.chaosOrb.position[1]) < 1
+        );
     }
   }
 
@@ -133,10 +142,18 @@ export class BotPilot {
       return { kind: "dropoff", destinationIndex, position: world.dropoffs[destinationIndex]! };
     }
     return (
+      this.chaosOrbGoal(cab, world) ??
       this.chaseGoal(cab, world) ??
       this.customerGoal(cab, world) ??
       this.roamGoal(cab, world.graph.nodes)
     );
+  }
+
+  private chaosOrbGoal(cab: Cab, world: BotWorld): Goal | null {
+    const orb = world.chaosOrb;
+    if (!orb) return null;
+    if (gap(orb.position, cab.car.x, cab.car.y) > CHAOS_ORB_CONFIG.botPullRadius) return null;
+    return { kind: "chaosOrb", position: orb.position };
   }
 
   private chaseGoal(cab: Cab, world: BotWorld): Goal | null {
@@ -236,7 +253,7 @@ export class BotPilot {
     const top = sharp ? BOT_CORNER_SPEED : cab.spec.maxSpeed * BOT_SPEED_FACTOR;
     if (goal.kind === "chase" || !this.route) return top;
     const cruise = Math.min(top, this.route.speedLimit(BOT_BRAKING, cornerSpeed));
-    if (goal.kind === "roam") return cruise;
+    if (goal.kind === "roam" || goal.kind === "chaosOrb") return cruise;
     const stopAt = STOP_AT[goal.kind];
     const target = this.approachBlocked ? this.route.end : goal.position;
     if (gap(target, cab.car.x, cab.car.y) <= stopAt) return 0;
@@ -274,7 +291,9 @@ export class BotPilot {
       throttle,
       steer: Math.max(-1, Math.min(1, angle * 2)),
       handbrake: Math.abs(angle) > 1.2 && speed > 15,
-      nitro: this.goal.kind === "chase" && throttle > 0,
+      nitro:
+        (this.goal.kind === "chase" && throttle > 0) ||
+        (this.goal.kind === "chaosOrb" && throttle > 0 && Math.abs(angle) < 0.35),
     };
   }
 

@@ -3,6 +3,8 @@ import {
   CAB_PERKS,
   CAR_IDS,
   CARS,
+  CHAOS_ORB_CONFIG,
+  ChaosOrbDirector,
   DRIFT_STOP_SPEED,
   DROPOFF_RADIUS,
   FARE_COMBO,
@@ -36,7 +38,11 @@ import {
   type CarId,
   type CarSpec,
   type CarState,
+  type ChaosOrbKind,
+  type ChaosOrbSnapshot,
+  type ChaosOrbStepOutcome,
   type CityData,
+  type CityId,
   type CollisionWorld,
   type CustomerView,
   type DriveInput,
@@ -71,7 +77,6 @@ const SOLO_PARCEL_ITEMS: readonly ItemId[] = [
   "freezeClock",
   "vault",
   "escort",
-  "pinball",
   "hover",
   "parachute",
   "goldenHail",
@@ -116,6 +121,17 @@ export type SoloEvent =
   | { kind: "itemUsed"; item: ItemId }
   | { kind: "driftBoost"; tier: 1 | 2 }
   | { kind: "splash" }
+  | { kind: "chaosOrbSpawned"; orb: ChaosOrbKind; landmark: number }
+  | {
+      kind: "chaosOrbClaimed";
+      net: number;
+      orb: ChaosOrbKind;
+      landmark: number;
+      bounty: number;
+      windup: number;
+      claimerName: string;
+    }
+  | { kind: "chaosOrbStarted"; orb: ChaosOrbKind; claimerNet: number; duration: number }
   | { kind: "shiftOver"; result: SoloResult };
 
 export interface SoloBotState {
@@ -124,6 +140,8 @@ export interface SoloBotState {
   name: string;
   persona: string;
   state: CarState;
+  effects: ActiveEffect[];
+  targetingOrb?: Vec2;
   route: Vec2[];
   routeIndex: number;
   targetSpeed: number;
@@ -338,6 +356,8 @@ export class SoloSession {
   private parcelRespawnTimer = 0;
   private parcelIndex = 0;
   private readonly pickupRadius: number;
+  private readonly chaosOrb: ChaosOrbDirector;
+  private readonly queuedEvents: SoloEvent[] = [];
 
   constructor(
     private readonly city: CityData,
@@ -375,6 +395,47 @@ export class SoloSession {
     this.fillCustomers();
     this.spawnInitialParcels(start.spawn, this.dropoffs[start.destinationIndex]);
     this.spawnBots(start.spawn);
+    this.chaosOrb = new ChaosOrbDirector(
+      { id: city.id as CityId, data: city, dropoffs: this.dropoffs },
+      this.random,
+      { botsCanClaim: true, enabled: mode === "solo" },
+    );
+  }
+
+  activeChaosOrb(): ChaosOrbSnapshot | null {
+    return this.chaosOrb.view(this.time);
+  }
+
+  devSpawnOrb(kind: ChaosOrbKind): boolean {
+    const res = this.chaosOrb.forceSpawn(kind, this.time, [this.car.x, this.car.y]);
+    if (!res) return false;
+    this.queuedEvents.push({ kind: "chaosOrbSpawned", orb: res.orb, landmark: res.landmark });
+    return true;
+  }
+
+  devTriggerOrb(kind: ChaosOrbKind): boolean {
+    const claim = this.chaosOrb.forceClaim(
+      kind,
+      { net: 0, name: "You", x: this.car.x, y: this.car.y },
+      this.time,
+    );
+    if (!claim) return false;
+    this.money = roundCents(this.money + claim.bounty);
+    this.car.nitro = 1;
+    this.queuedEvents.push({
+      kind: "chaosOrbClaimed",
+      net: 0,
+      orb: claim.orb,
+      landmark: claim.landmark,
+      bounty: claim.bounty,
+      windup: claim.windup,
+      claimerName: "You",
+    });
+    return true;
+  }
+
+  clearChaosOrb(): void {
+    this.chaosOrb.clear(this.time);
   }
 
   get currentPrompt(): SoloPrompt {
@@ -451,8 +512,10 @@ export class SoloSession {
 
   step(input: DriveInput, useItem: boolean, dt: number): SoloEvent[] {
     if (this.finished) return [];
-    const events: SoloEvent[] = [];
+    const events: SoloEvent[] = this.queuedEvents.splice(0);
     this.time += dt;
+    const chaosOutcome = this.chaosOrb.step(this.time);
+    if (chaosOutcome) this.onChaosOrbTransition(chaosOutcome, events);
 
     if (useItem && this.item !== null) {
       const activated = this.item;
@@ -528,6 +591,7 @@ export class SoloSession {
     this.stepBots(dt);
     this.resolveCollisions(effectiveSpec, dt);
     this.collectParcels(events, dt);
+    this.collectChaosOrbs(events);
     this.updateStyleTips(result, dt, events);
     this.updateFareLifecycle(dt, events);
     this.updateClock(dt, events);
@@ -705,8 +769,16 @@ export class SoloSession {
     const fare = this.fare!;
     const ratio = fare.timeLimit > 0 ? fare.timeLeft / fare.timeLimit : 0;
     const rating: FareRating = ratio > 0.5 ? "speedy" : ratio > 0.2 ? "normal" : "slow";
+    const runningOrb = this.chaosOrb.runningEffect();
+    const orbFareFactor =
+      runningOrb?.kind === "driftStorm" && runningOrb.claimerNet === 0
+        ? CHAOS_ORB_CONFIG.driftStormFareMultiplier
+        : 1;
     const fareMoney = roundCents(
-      baseFare(fare.distance) * PASSENGERS[fare.passenger].fareFactor * (1 + SPEED_BONUS[rating]),
+      baseFare(fare.distance) *
+        PASSENGERS[fare.passenger].fareFactor *
+        (1 + SPEED_BONUS[rating]) *
+        orbFareFactor,
     );
     const tips = fare.tips;
     this.money = roundCents(this.money + fareMoney + tips);
@@ -784,9 +856,11 @@ export class SoloSession {
 
   private collectParcels(events: SoloEvent[], dt: number): void {
     if (this.item === null) {
+      const pickupRadius = hasEffect(this.effects, "magnet")
+        ? ITEMS.magnet.coinRadius
+        : PARCEL_PICKUP_RADIUS;
       const hit = this.parcels.find(
-        (parcel) =>
-          Math.hypot(parcel.x - this.car.x, parcel.y - this.car.y) <= PARCEL_PICKUP_RADIUS,
+        (parcel) => Math.hypot(parcel.x - this.car.x, parcel.y - this.car.y) <= pickupRadius,
       );
       if (hit) {
         this.parcels = this.parcels.filter((p) => p.id !== hit.id);
@@ -809,6 +883,114 @@ export class SoloSession {
           });
         }
       }
+    }
+  }
+
+  private collectChaosOrbs(events: SoloEvent[]): void {
+    const playerClaim = this.chaosOrb.tryClaim(
+      {
+        net: 0,
+        bot: false,
+        onShift: !this.finished,
+        parked: false,
+        x: this.car.x,
+        y: this.car.y,
+        name: "You",
+      },
+      this.time,
+    );
+    if (playerClaim) {
+      this.money = roundCents(this.money + playerClaim.bounty);
+      this.car.nitro = 1;
+      events.push({
+        kind: "chaosOrbClaimed",
+        net: 0,
+        orb: playerClaim.orb,
+        landmark: playerClaim.landmark,
+        bounty: playerClaim.bounty,
+        windup: playerClaim.windup,
+        claimerName: "You",
+      });
+      return;
+    }
+    for (const bot of this.bots) {
+      const botClaim = this.chaosOrb.tryClaim(
+        {
+          net: bot.net,
+          bot: true,
+          onShift: true,
+          parked: false,
+          x: bot.state.x,
+          y: bot.state.y,
+          name: bot.name,
+        },
+        this.time,
+      );
+      if (!botClaim) continue;
+      bot.state.nitro = 1;
+      events.push({
+        kind: "chaosOrbClaimed",
+        net: bot.net,
+        orb: botClaim.orb,
+        landmark: botClaim.landmark,
+        bounty: botClaim.bounty,
+        windup: botClaim.windup,
+        claimerName: bot.name,
+      });
+      return;
+    }
+  }
+
+  private onChaosOrbTransition(outcome: ChaosOrbStepOutcome, events: SoloEvent[]): void {
+    if (outcome.kind === "spawned") {
+      events.push({ kind: "chaosOrbSpawned", orb: outcome.orb, landmark: outcome.landmark });
+      return;
+    }
+    if (outcome.kind === "ended") return;
+
+    events.push({
+      kind: "chaosOrbStarted",
+      orb: outcome.orb,
+      claimerNet: outcome.claimerNet,
+      duration: outcome.duration,
+    });
+    const claimerBot = this.bots.find((bot) => bot.net === outcome.claimerNet);
+    switch (outcome.orb) {
+      case "pinballBomb":
+        if (outcome.claimerNet === 0) addEffect(this.effects, "juggernaut", outcome.duration);
+        else addEffect(this.effects, "pinball", outcome.duration);
+        for (const bot of this.bots) {
+          addEffect(
+            bot.effects,
+            bot.net === outcome.claimerNet ? "juggernaut" : "pinball",
+            outcome.duration,
+          );
+        }
+        break;
+      case "rushHour":
+        if (outcome.claimerNet === 0) addEffect(this.effects, "juggernaut", outcome.duration);
+        else if (claimerBot) addEffect(claimerBot.effects, "juggernaut", outcome.duration);
+        break;
+      case "coinShower":
+        if (outcome.claimerNet === 0) addEffect(this.effects, "magnet", outcome.duration);
+        else if (claimerBot) addEffect(claimerBot.effects, "magnet", outcome.duration);
+        while (this.parcels.length < SOLO_PARCEL_TARGET + CHAOS_ORB_CONFIG.coinShowerExtraParcels) {
+          const point = this.randomRoadPoint([this.car.x, this.car.y], 25, 220);
+          if (!point) break;
+          this.parcels.push({
+            id: this.nextParcelId++,
+            x: point[0],
+            y: point[1],
+            item: SOLO_PARCEL_ITEMS[this.parcelIndex++ % SOLO_PARCEL_ITEMS.length]!,
+          });
+        }
+        break;
+      case "londonFog":
+        break;
+      case "driftStorm":
+        addEffect(this.effects, "driftStorm", outcome.duration);
+        for (const bot of this.bots) addEffect(bot.effects, "driftStorm", outcome.duration);
+        break;
     }
   }
 
@@ -872,6 +1054,7 @@ export class SoloSession {
         name: nameFromSeed(seed),
         persona: encodePersona(randomPersona(this.random)),
         state,
+        effects: [],
         route: this.pickBotRoute(point),
         routeIndex: 0,
         targetSpeed: 14 + (i % 4) * 2,
@@ -900,7 +1083,28 @@ export class SoloSession {
     const escorting = hasEffect(this.effects, "escort");
     const fx = Math.cos(this.car.heading);
     const fy = Math.sin(this.car.heading);
+    const orbTarget = this.chaosOrb.raceTarget(this.time);
     for (const bot of this.bots) {
+      bot.effects = tickEffects(bot.effects, dt);
+      if (
+        orbTarget &&
+        Math.hypot(orbTarget.position[0] - bot.state.x, orbTarget.position[1] - bot.state.y) <=
+          CHAOS_ORB_CONFIG.botPullRadius
+      ) {
+        if (
+          !bot.targetingOrb ||
+          bot.targetingOrb[0] !== orbTarget.position[0] ||
+          bot.targetingOrb[1] !== orbTarget.position[1]
+        ) {
+          bot.route = this.graph.path([bot.state.x, bot.state.y], orbTarget.position) ?? [
+            orbTarget.position,
+          ];
+          bot.routeIndex = 0;
+          bot.targetingOrb = orbTarget.position;
+        }
+      } else if (bot.targetingOrb) {
+        bot.targetingOrb = undefined;
+      }
       if (bot.route.length === 0 || bot.routeIndex >= bot.route.length) {
         bot.route = this.pickBotRoute([bot.state.x, bot.state.y]);
         bot.routeIndex = 0;
@@ -917,15 +1121,18 @@ export class SoloSession {
         const desiredHeading = Math.atan2(dy, dx);
         const diff = wrapAngle(desiredHeading - bot.state.heading);
         const speed = speedOf(bot.state);
-        const limit = Math.abs(diff) > 0.65 ? Math.min(bot.targetSpeed, 10) : bot.targetSpeed;
+        const racingOrb = Boolean(bot.targetingOrb);
+        const topSpeed = racingOrb ? CARS[bot.car].maxSpeed : bot.targetSpeed;
+        const limit = Math.abs(diff) > 0.65 ? Math.min(topSpeed, 10) : topSpeed;
         input = {
           throttle: speed < limit ? 1 : 0,
           steer: clamp(diff * 2.2, -1, 1),
           handbrake: false,
-          nitro: false,
+          nitro: racingOrb && Math.abs(diff) < 0.35,
         };
       }
-      stepCar(bot.state, input, CARS[bot.car], this.world, dt);
+      const { spec: botSpec, input: botInput } = applyEffects(CARS[bot.car], input, bot.effects);
+      stepCar(bot.state, botInput, botSpec, this.world, dt);
       if (escorting) {
         const dx = bot.state.x - this.car.x;
         const dy = bot.state.y - this.car.y;

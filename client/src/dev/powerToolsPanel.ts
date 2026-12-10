@@ -1,8 +1,11 @@
 import {
+  CHAOS_ORBS,
+  CHAOS_ORB_KINDS,
   ITEM_COLORS,
   ITEM_IDS,
   ITEM_TIERS,
   ITEMS,
+  type ChaosOrbKind,
   type ItemId,
   type ItemTier,
 } from "@taxiworld/shared";
@@ -25,7 +28,10 @@ function summarizePowers(state: DevPowerState | undefined): string {
     state.effects.length > 0
       ? state.effects.map((e) => `${e.kind} (${e.remaining.toFixed(1)}s)`).join(", ")
       : "None";
-  return `Slot    ${slot}\nFare    ${state.hasFare ? "Carrying" : "Empty"}\nActive  ${effects}`;
+  const orbLine = state.chaosOrb
+    ? `${CHAOS_ORBS[state.chaosOrb.kind].name} (${state.chaosOrb.phase}, ${state.chaosOrb.remaining.toFixed(1)}s)`
+    : "None";
+  return `Slot    ${slot}\nFare    ${state.hasFare ? "Carrying" : "Empty"}\nActive  ${effects}\nOrb     ${orbLine}`;
 }
 
 export function powerToolsPanel(
@@ -33,6 +39,7 @@ export function powerToolsPanel(
   onToast: (message: string, ok?: boolean) => void,
 ): { element: HTMLElement; refresh(): void } {
   let mode: "trigger" | "grant" = "trigger";
+  let orbMode: "spawn" | "trigger" = "spawn";
 
   const triggerBtn = el(
     "button",
@@ -46,6 +53,16 @@ export function powerToolsPanel(
   );
   const clearBtn = el("button", { type: "button", class: "dev-btn" }, "Clear Effects");
   const nitroBtn = el("button", { type: "button", class: "dev-btn" }, "Fill Nitro");
+  const spawnOrbModeBtn = el(
+    "button",
+    { type: "button", class: "dev-btn", "aria-pressed": "true" },
+    "Spawn Live Orb",
+  );
+  const triggerOrbModeBtn = el(
+    "button",
+    { type: "button", class: "dev-btn", "aria-pressed": "false" },
+    "Trigger Orb Now",
+  );
   const readout = el("pre", { class: "dev-readout" });
 
   const powerButtons: HTMLButtonElement[] = [];
@@ -53,6 +70,11 @@ export function powerToolsPanel(
   const syncMode = (): void => {
     triggerBtn.setAttribute("aria-pressed", String(mode === "trigger"));
     grantBtn.setAttribute("aria-pressed", String(mode === "grant"));
+  };
+
+  const syncOrbMode = (): void => {
+    spawnOrbModeBtn.setAttribute("aria-pressed", String(orbMode === "spawn"));
+    triggerOrbModeBtn.setAttribute("aria-pressed", String(orbMode === "trigger"));
   };
 
   const requireController = () => {
@@ -68,6 +90,14 @@ export function powerToolsPanel(
   grantBtn.addEventListener("click", () => {
     mode = "grant";
     syncMode();
+  });
+  spawnOrbModeBtn.addEventListener("click", () => {
+    orbMode = "spawn";
+    syncOrbMode();
+  });
+  triggerOrbModeBtn.addEventListener("click", () => {
+    orbMode = "trigger";
+    syncOrbMode();
   });
   clearBtn.addEventListener("click", () => {
     const controller = requireController();
@@ -115,6 +145,37 @@ export function powerToolsPanel(
     );
   });
 
+  const makeOrbButton = (orb: ChaosOrbKind): HTMLButtonElement => {
+    const spec = CHAOS_ORBS[orb];
+    const button = el(
+      "button",
+      { type: "button", class: "dev-btn dev-power-btn", "data-orb": orb },
+      el("span", {}, `${spec.icon} ${spec.name}`),
+    );
+    button.style.borderLeftColor = spec.color;
+    button.addEventListener("click", () => {
+      const controller = requireController();
+      if (!controller) return;
+      if (orbMode === "spawn") {
+        controller.spawnOrb(orb);
+        onToast(`Spawned ${spec.name} Orb`, true);
+      } else {
+        controller.triggerOrb(orb);
+        onToast(`Triggered ${spec.name} Orb`, true);
+      }
+    });
+    powerButtons.push(button);
+    return button;
+  };
+
+  const chaosOrbSection = el(
+    "section",
+    { class: "dev-section" },
+    el("h3", {}, "Chaos Orbs (Global)"),
+    el("div", { class: "dev-actions" }, spawnOrbModeBtn, triggerOrbModeBtn),
+    el("div", { class: "dev-power-grid" }, ...CHAOS_ORB_KINDS.map(makeOrbButton)),
+  );
+
   const element = el(
     "div",
     {},
@@ -125,6 +186,7 @@ export function powerToolsPanel(
       el("div", { class: "dev-actions" }, triggerBtn, grantBtn, clearBtn, nitroBtn),
     ),
     el("section", { class: "dev-section" }, el("h3", {}, "Live State"), readout),
+    chaosOrbSection,
     ...tierSections,
   );
 

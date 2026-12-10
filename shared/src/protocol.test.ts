@@ -287,6 +287,17 @@ describe("clientMessageSchema", () => {
     expect(clientMessageSchema.safeParse({ t: "useItem" }).success).toBe(true);
   });
 
+  it("accepts devPower orb actions", () => {
+    expect(
+      clientMessageSchema.safeParse({ t: "devPower", action: "spawnOrb", orb: "londonFog" })
+        .success,
+    ).toBe(true);
+    expect(
+      clientMessageSchema.safeParse({ t: "devPower", action: "triggerOrb", orb: "pinballBomb" })
+        .success,
+    ).toBe(true);
+  });
+
   it("rejects unknown message types", () => {
     expect(clientMessageSchema.safeParse({ t: "teleport" }).success).toBe(false);
   });

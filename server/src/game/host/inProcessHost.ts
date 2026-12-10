@@ -15,6 +15,7 @@ export interface InProcessWorldHostDeps {
   ads?: AdServing;
   log?: Pick<FastifyBaseLogger, "error">;
   random?: () => number;
+  chaosOrbBots?: boolean;
 }
 
 export class InProcessWorldHost implements WorldHost {
@@ -51,10 +52,11 @@ export class InProcessWorldHost implements WorldHost {
     options: HostedWorldOptions,
     handle: WorldHandle,
   ): World {
-    const { shifts, adBonus, ads, log, random } = this.deps;
+    const { shifts, adBonus, ads, log, random, chaosOrbBots } = this.deps;
     return new World(id, runtime, options.day, shifts, {
       botTarget: options.botTarget,
       party: options.party,
+      chaosOrbBots,
       adBonus: options.adBonus ? adBonus : undefined,
       ads,
       log,

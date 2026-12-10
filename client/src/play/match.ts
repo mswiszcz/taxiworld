@@ -432,12 +432,19 @@ export class Match {
       scene.devPowers = {
         grant: (item) => this.link?.send({ t: "devPower", action: "grant", item }),
         trigger: (item) => this.link?.send({ t: "devPower", action: "trigger", item }),
+        spawnOrb: (orb) => this.link?.send({ t: "devPower", action: "spawnOrb", orb }),
+        triggerOrb: (orb) => this.link?.send({ t: "devPower", action: "triggerOrb", orb }),
         clear: () => this.link?.send({ t: "devPower", action: "clear" }),
         fillNitro: () => this.link?.send({ t: "devPower", action: "fillNitro" }),
         state: () => {
           const self = this.snapshot?.self;
           return self
-            ? { item: self.item, effects: self.effects, hasFare: Boolean(self.fare) }
+            ? {
+                item: self.item,
+                effects: self.effects,
+                hasFare: Boolean(self.fare),
+                chaosOrb: this.snapshot?.chaosOrb,
+              }
             : undefined;
         },
       };

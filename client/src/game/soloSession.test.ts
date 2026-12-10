@@ -415,4 +415,36 @@ describe("SoloSession", () => {
     session.step({ throttle: 1, steer: 1, handbrake: true, nitro: false }, true, dt);
     expect(session.car.driftCharge).toBeGreaterThan(dt * 1.4);
   });
+
+  it("spawns Chaos Orbs unfenced and allows solo AI bots to claim them", () => {
+    const session = createSession("solo");
+    expect(session.devSpawnOrb("pinballBomb")).toBe(true);
+    const orb = session.activeChaosOrb()!;
+    expect(orb).toMatchObject({ kind: "pinballBomb", phase: "active" });
+
+    // Place a solo AI bot on the pedestal and verify unfenced claim -> bot gets Heavy Grip, player gets pinball
+    const bot = session.bots[0]!;
+    const pos = session.dropoffs[orb.landmark]!;
+    bot.state.x = pos[0];
+    bot.state.y = pos[1];
+    const claimEvents = session.step(IDLE_INPUT, false, 1 / 30);
+    expect(claimEvents.some((e) => e.kind === "chaosOrbClaimed" && e.net === bot.net)).toBe(true);
+    expect(session.activeChaosOrb()?.phase).toBe("windup");
+
+    for (let i = 0; i < 100; i++) session.step(IDLE_INPUT, false, 1 / 30);
+    expect(session.effects.some((e) => e.kind === "pinball")).toBe(true);
+    expect(bot.effects.some((e) => e.kind === "juggernaut")).toBe(true);
+
+    // Triggering directly on the player gives instant £75 bounty + full nitro
+    const beforeMoney = session.money;
+    session.car.nitro = 0.2;
+    expect(session.devTriggerOrb("londonFog")).toBe(true);
+    expect(session.money).toBe(beforeMoney + 75);
+    expect(session.car.nitro).toBe(1);
+    expect(session.activeChaosOrb()).toMatchObject({
+      kind: "londonFog",
+      phase: "windup",
+      claimerNet: 0,
+    });
+  });
 });

@@ -1,4 +1,4 @@
-import { ITEM_IDS } from "@taxiworld/shared";
+import { CHAOS_ORB_KINDS, ITEM_IDS } from "@taxiworld/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DevPowerController } from "./devBridge.ts";
 import { powerToolsPanel } from "./powerToolsPanel.ts";
@@ -70,12 +70,15 @@ describe("powerToolsPanel", () => {
     let controller: DevPowerController | undefined = {
       grant: vi.fn(),
       trigger: vi.fn(),
+      spawnOrb: vi.fn(),
+      triggerOrb: vi.fn(),
       clear: vi.fn(),
       fillNitro: vi.fn(),
       state: () => ({
         item: "vault",
         effects: [{ kind: "midas", remaining: 5.2 }],
         hasFare: true,
+        chaosOrb: null,
       }),
     };
     const listeners = new Set<() => void>();
@@ -97,6 +100,15 @@ describe("powerToolsPanel", () => {
     for (const id of ITEM_IDS) {
       expect(powerButtons.some((b) => b.getAttribute("data-item") === id)).toBe(true);
     }
+
+    const orbButtons = nodes.filter((n) => n.getAttribute("data-orb") !== null);
+    expect(orbButtons.map((b) => b.getAttribute("data-orb"))).toHaveLength(CHAOS_ORB_KINDS.length);
+    orbButtons.find((b) => b.getAttribute("data-orb") === "londonFog")!.click();
+    expect(controller.spawnOrb).toHaveBeenCalledWith("londonFog");
+
+    nodes.find((n) => n.children.includes("Trigger Orb Now"))!.click();
+    orbButtons.find((b) => b.getAttribute("data-orb") === "pinballBomb")!.click();
+    expect(controller.triggerOrb).toHaveBeenCalledWith("pinballBomb");
 
     const tubeWarpBtn = powerButtons.find((b) => b.getAttribute("data-item") === "tubeWarp")!;
     tubeWarpBtn.click();
