@@ -86,6 +86,57 @@ describe("stepCar", () => {
     expect(speedOf(car)).toBeLessThan(spec.reverseSpeed + 0.01);
   });
 
+  describe("when braking to a stop", () => {
+    const KM50 = 50 / 3.6;
+    const KM75 = 75 / 3.6;
+
+    function dropInOneTick(speed: number, throttle: number) {
+      const car = createCarState([0, 0]);
+      car.vx = speed;
+      stepCar(car, { ...IDLE_INPUT, throttle }, spec, emptyCity(), DT);
+      return Math.abs(speed - forwardSpeedOf(car));
+    }
+
+    function distanceTo(speed: number, target: number) {
+      const car = createCarState([0, 0]);
+      car.vx = speed;
+      const world = emptyCity();
+      for (let tick = 0; tick < 300 && forwardSpeedOf(car) > target; tick++)
+        stepCar(car, { ...IDLE_INPUT, throttle: -1 }, spec, world, DT);
+      return car.x;
+    }
+
+    it("brakes 1.5x as hard at 75 km/h as at a standstill", () => {
+      expect(dropInOneTick(KM75, -1) / dropInOneTick(1, -1)).toBeCloseTo(
+        1.5 / (1 + 1 / (150 / 3.6)),
+        2,
+      );
+    });
+
+    it("caps brake scaling at 1.6x above 90 km/h", () => {
+      const expected = 1.6 * spec.braking * DT;
+      expect(dropInOneTick(100 / 3.6, -1)).toBeCloseTo(expected, 6);
+      expect(dropInOneTick(120 / 3.6, -1)).toBeCloseTo(expected, 6);
+    });
+
+    it("brakes a backward roll the same way", () => {
+      expect(dropInOneTick(-8, 1)).toBeCloseTo(dropInOneTick(8, -1), 6);
+    });
+
+    it("reaches a stop from 50 km/h in less road than 100 to 50", () => {
+      expect(distanceTo(KM50, 0)).toBeLessThan(distanceTo(2 * KM50, KM50));
+    });
+
+    it("still comes to rest instead of crawling", () => {
+      const car = createCarState([0, 0]);
+      car.vx = KM50;
+      const world = emptyCity();
+      for (let tick = 0; tick < 60 && forwardSpeedOf(car) > 0; tick++)
+        stepCar(car, { ...IDLE_INPUT, throttle: -1 }, spec, world, DT);
+      expect(forwardSpeedOf(car)).toBeLessThanOrEqual(0);
+    });
+  });
+
   it("does not turn while stationary", () => {
     const { car } = drive(emptyCity(), { steer: 1 }, 1);
     expect(car.heading).toBe(0);

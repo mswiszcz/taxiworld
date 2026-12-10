@@ -189,6 +189,8 @@ export const NITRO = {
   regenPerSecond: 1 / 60,
   styleRefill: 0.15,
 } as const;
+const BRAKE_SPEED_SCALE = 150 / 3.6;
+const BRAKE_MAX_MULTIPLIER = 1.6;
 const WALL_RESTITUTION = 0.3;
 const WALL_FRICTION = 0.2;
 const DRIFT_LATERAL_SPEED = 4;
@@ -1310,18 +1312,17 @@ function applyThrottle(
   dt: number,
 ): number {
   let v = forward;
+  const braking =
+    spec.braking * Math.min(BRAKE_MAX_MULTIPLIER, 1 + Math.abs(v) / BRAKE_SPEED_SCALE);
   if (input.throttle > 0) {
     v =
       v < 0
-        ? Math.min(spec.acceleration * input.throttle * dt, v + spec.braking * input.throttle * dt)
+        ? Math.min(spec.acceleration * input.throttle * dt, v + braking * input.throttle * dt)
         : Math.max(v, Math.min(cap, v + spec.acceleration * input.throttle * dt));
   } else if (input.throttle < 0) {
     v =
       v > 0
-        ? Math.max(
-            spec.acceleration * 0.6 * input.throttle * dt,
-            v + spec.braking * input.throttle * dt,
-          )
+        ? Math.max(spec.acceleration * 0.6 * input.throttle * dt, v + braking * input.throttle * dt)
         : v + spec.acceleration * 0.6 * input.throttle * dt;
   } else {
     v *= Math.exp(-0.5 * dt);
