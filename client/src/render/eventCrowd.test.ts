@@ -12,6 +12,7 @@ import { FIGURE_SCALE } from "./crowd.ts";
 import { layoutClips } from "./crowdMotion.ts";
 import { placardGeometries, type EventFigure } from "./eventDressing.ts";
 import { ANIMATE_RADIUS, EventCrowd, placardWorldMatrix } from "./eventCrowd.ts";
+import { dressedPerson } from "./models/people.ts";
 
 const TEST_TABLE = layoutClips([
   { name: "cheer_a", frames: 29, seconds: 2.9 },
@@ -86,14 +87,15 @@ describe("EventCrowd", () => {
     makeFigure(12, -21, 7, undefined, 0),
     makeFigure(14, -22, 11, 2, 1),
   ];
+  // 5 modular body/outfit layers (2 variants) + distinct 3D expression overlays + 2 placard meshes
+  const expectedMeshes = 5 + new Set(figures.map((f) => dressedPerson(f.look).face)).size + 2;
 
   it("populates named figure and placard InstancedMeshes immediately on construction", () => {
     const root = new Group();
     const material = new MeshStandardMaterial({ vertexColors: true });
     const crowd = new EventCrowd(root, figures, material, true, "event-dressing", TEST_TABLE);
     const meshes = crowdMeshes(root);
-    // 5 modular figure part layers (2 variants) + 2 placard meshes (sticks, boards)
-    expect(meshes).toHaveLength(7);
+    expect(meshes).toHaveLength(expectedMeshes);
     for (const mesh of meshes) {
       expect(mesh.name).toBe("event-dressing");
       expect(mesh.count).toBeGreaterThan(0);
@@ -148,7 +150,7 @@ describe("EventCrowd", () => {
     const root = new Group();
     const material = new MeshStandardMaterial({ vertexColors: true });
     const crowd = new EventCrowd(root, figures, material, false, "event-dressing", TEST_TABLE);
-    expect(crowdMeshes(root).length).toBe(7);
+    expect(crowdMeshes(root).length).toBe(expectedMeshes);
     crowd.dispose();
     expect(crowdMeshes(root)).toHaveLength(0);
     material.dispose();

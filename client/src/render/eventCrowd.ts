@@ -12,7 +12,7 @@ import { PLACARD_HEX, placardGeometries, type EventFigure } from "./eventDressin
 import { dressed, figureLayer } from "./figures.ts";
 import { InstanceLayer, restRows } from "./instanceLayer.ts";
 import { crowdRig } from "./models/crowdRig.ts";
-import { CROWD_BODY, type CrowdPart } from "./models/library.ts";
+import { CROWD_BODY, CROWD_FACES, type CrowdPart } from "./models/library.ts";
 import { crowdOutfit, partGeometry, type PersonColours } from "./models/people.ts";
 
 const PLACARD_GRIP = new Vector3(0.12, 1.45, 0.32);
@@ -134,8 +134,22 @@ export class EventCrowd {
     private readonly table: ClipTable = crowdRig().table,
   ) {
     const batches = new Map<CrowdPart, VariantBatch>();
-    const colours: PersonColours = { skin: 0, hair: 0, top: 0, bottom: 0, headwear: 0 };
-    const headwearColours: PersonColours = { skin: 0, hair: 0, top: 0, bottom: 0, headwear: 0 };
+    const colours: PersonColours = {
+      skin: 0,
+      hair: 0,
+      top: 0,
+      bottom: 0,
+      headwear: 0,
+      face: CROWD_FACES[0],
+    };
+    const headwearColours: PersonColours = {
+      skin: 0,
+      hair: 0,
+      top: 0,
+      bottom: 0,
+      headwear: 0,
+      face: CROWD_FACES[0],
+    };
     const placardFigures: EventFigure[] = [];
     for (const figure of crowd) {
       const hasPlacard = figure.placard !== undefined;
@@ -150,6 +164,7 @@ export class EventCrowd {
       const rows = motionRows(this.table, this.motion, this.rows);
       for (const [part, partColours] of [
         [CROWD_BODY, bodyColours],
+        [bodyColours.face, bodyColours],
         [outfit.top, bodyColours],
         [outfit.bottom, bodyColours],
         [outfit.headwear, headwearColours],

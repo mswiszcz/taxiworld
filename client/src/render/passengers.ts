@@ -11,7 +11,7 @@ import { dressed, figureLayer } from "./figures.ts";
 import type { InstanceLayer, PoseRows } from "./instanceLayer.ts";
 import { crowdDepthMaterial, crowdMaterial } from "./models/crowdMaterial.ts";
 import { crowdRig } from "./models/crowdRig.ts";
-import { CROWD_BODY, type CrowdPart } from "./models/library.ts";
+import { CROWD_BODY, CROWD_FACES, type CrowdPart } from "./models/library.ts";
 import {
   PEDESTRIAN_VARIANTS,
   assembledFigureGeometry,
@@ -80,8 +80,20 @@ function colours(passenger: Passenger, target: PersonColours): PersonColours {
 }
 
 export function passengerFigure(passenger: Passenger): InstancedMesh {
-  const c = colours(passenger, { skin: 0, hair: 0, top: 0, bottom: 0, headwear: 0 });
-  const geometry = assembledFigureGeometry(passenger.customerId % PEDESTRIAN_VARIANTS, c.headwear);
+  const c = colours(passenger, {
+    skin: 0,
+    hair: 0,
+    top: 0,
+    bottom: 0,
+    headwear: 0,
+    face: CROWD_FACES[0],
+  });
+  const geometry = assembledFigureGeometry(
+    passenger.customerId % PEDESTRIAN_VARIANTS,
+    c.headwear,
+    "near",
+    c.face,
+  );
   const { a, b, mix } = seatedRows();
   geometry.setAttribute(
     "zones",
@@ -111,6 +123,7 @@ export class SeatedPassengers {
     top: 0,
     bottom: 0,
     headwear: 0,
+    face: CROWD_FACES[0],
   };
   private readonly headwearColours: PersonColours = {
     skin: 0,
@@ -118,6 +131,7 @@ export class SeatedPassengers {
     top: 0,
     bottom: 0,
     headwear: 0,
+    face: CROWD_FACES[0],
   };
 
   constructor(private readonly parent: Object3D) {}
@@ -147,6 +161,7 @@ export class SeatedPassengers {
     this.headwearColours.bottom = c.bottom;
     this.matrix.multiplyMatrices(cab, seat);
     this.partLayer(CROWD_BODY).layer.pushZoned(this.matrix, c, this.rows);
+    this.partLayer(c.face).layer.pushZoned(this.matrix, c, this.rows);
     this.partLayer(outfit.top).layer.pushZoned(this.matrix, c, this.rows);
     this.partLayer(outfit.bottom).layer.pushZoned(this.matrix, c, this.rows);
     this.partLayer(outfit.headwear).layer.pushZoned(this.matrix, this.headwearColours, this.rows);

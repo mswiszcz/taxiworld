@@ -99,7 +99,8 @@ import {
   reflectSky,
   withBakedAo,
 } from "./models/parts.ts";
-import { PASSENGER_HEX, customerRingGeometry } from "./models/people.ts";
+import type { CrowdFace } from "./models/library.ts";
+import { PASSENGER_FACE, PASSENGER_HEX, customerRingGeometry } from "./models/people.ts";
 import { customerMarkerGeometry, customerMarkerMaterial, facingYaw } from "./models/peoplePin.ts";
 import { createTintMaterial } from "./models/tint.ts";
 import { ShutZones } from "./eventLayout.ts";
@@ -1256,9 +1257,15 @@ export class WorldView {
         reaction,
       );
       const mood = reaction.remaining > 0 ? reaction.mood : this.cheerHold ? "cheer" : cue.mood;
+      const face: CrowdFace =
+        reaction.remaining > 0
+          ? "ped_face_surprised"
+          : this.cheerHold
+            ? "ped_face_laugh"
+            : PASSENGER_FACE[waiting.passenger];
       const facing = cue.facesCab || (this.cheerHold && cab) ? cab : undefined;
       const { x, y, z } = riderIds(waiting.id, waiting.stops).map((id, member) =>
-        this.drawWaiting(id, spots[member] ?? spots[0]!, tint, mood, facing, frame.time),
+        this.drawWaiting(id, spots[member] ?? spots[0]!, tint, mood, face, facing, frame.time),
       )[0]!;
       if (cue.ring) this.customerRings.push(x, z + 0.18, -y, 0, 1, tint);
       if (cue.marker) {
@@ -1285,6 +1292,7 @@ export class WorldView {
           variant: jumper.id,
           look: jumper.id,
           top: jumper.tint,
+          face: "ped_face_excited",
           x: jumper.x,
           y: jumper.y,
           z: ground,
@@ -1314,6 +1322,7 @@ export class WorldView {
     [spotX, spotY]: Vec2,
     tint: string,
     mood: Mood,
+    face: CrowdFace,
     facing: { x: number; y: number } | undefined,
     time: number,
   ): { x: number; y: number; z: number } {
@@ -1328,6 +1337,7 @@ export class WorldView {
         variant: id,
         look: id,
         top: tint,
+        face,
         x,
         y,
         z,

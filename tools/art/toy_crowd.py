@@ -6,7 +6,8 @@ matching the chunky faceted toy-hero style of `docs/gdd/reference/london-pickup.
   - `ped_body` (+ `_far`)
   - 5 tops (`ped_top_{tee,jacket,backpack,hoodie,tank}` + `_far`)
   - 4 bottoms (`ped_bottom_{jeans,shorts,skirt,cargos}` + `_far`)
-  - 6 headwear/hair (`ped_head_{spiky,cap,bob,beanie,parted,bun}` + `_far`)
+  - 7 headwear/hair (`ped_head_{spiky,cap,bob,beanie,parted,bun,beard}` + `_far`)
+  - 6 3D modular facial expressions (`ped_face_{grin,smirk,excited,impatient,surprised,laugh}` + `_far`)
 
 Run:
   Blender --background --factory-startup --python-exit-code 1 --python tools/art/toy_crowd.py -- [--out DIR] [--sheet PATH] [--closeup PATH]
@@ -71,6 +72,7 @@ WHITE_HEX = "#FFFFFF"
 DARK_INK = "#141820"
 MOUTH_DARK = "#4A1E24"
 SMILE_WHITE = "#F8FAFC"
+TONGUE_CORAL = "#E85C62"
 TEE_WHITE = "#F2F5FA"
 SOLE_WHITE = "#F6F8FC"
 BELT_DARK = "#242933"
@@ -100,7 +102,7 @@ PREVIEW_OUTFITS = (
     ("ped_top_tank", "ped_bottom_jeans", "ped_head_bun", "#F5C73B", "#3F6FB5", "#F06292", "#1B1B20", "#C68642"),
     ("ped_top_backpack", "ped_bottom_shorts", "ped_head_parted", "#1FB8B0", "#2B2D33", "#2563EB", "#262220", "#E8B490"),
     ("ped_top_jacket", "ped_bottom_skirt", "ped_head_cap", "#9B6CE8", "#8A2F3A", "#F97316", "#D9A441", "#F5CFAF"),
-    ("ped_top_hoodie", "ped_bottom_cargos", "ped_head_spiky", "#E03E42", "#556B2F", "#8B5CF6", "#5E3C24", "#6B4423"),
+    ("ped_top_hoodie", "ped_bottom_cargos", "ped_head_beard", "#E03E42", "#556B2F", "#8B5CF6", "#3A2418", "#E0AA86"),
 )
 
 CLOSEUP_OUTFITS = PREVIEW_OUTFITS[:6]
@@ -112,6 +114,7 @@ def parse():
     p.add_argument("--out", default=os.path.join(REPO, "client", "public"), help="Public root containing models/")
     p.add_argument("--sheet", help="Optional PNG path for 8-combo full-body EEVEE diagnostic sheet")
     p.add_argument("--closeup", help="Optional PNG path for 6-portrait face/headwear close-up EEVEE sheet")
+    p.add_argument("--expressions", help="Optional PNG path for 6-expression 3D close-up contact sheet")
     return p.parse_args(argv)
 
 
@@ -304,6 +307,54 @@ class MeshBuilder:
             self.face_col.append(rgba)
         temp.free()
 
+    def add_polygon_prism(
+        self,
+        pts_yz,
+        x_back,
+        x_front,
+        weights,
+        zone,
+        color_hex=WHITE_HEX,
+        shade=1.0,
+        front_scale=1.0,
+        x_shift_front=0.0,
+    ):
+        """Extrude any 2D (y, z) polygon along +X into a beveled faceted 3D prism."""
+        n = len(pts_yz)
+        assert n >= 3
+        sy, sz = front_scale if isinstance(front_scale, tuple) else (front_scale, front_scale)
+        cy = sum(p[0] for p in pts_yz) / n
+        cz = sum(p[1] for p in pts_yz) / n
+
+        temp = bmesh.new()
+        back_v = [temp.verts.new((x_back, y, z)) for y, z in pts_yz]
+        front_v = [
+            temp.verts.new((x_front + x_shift_front, cy + (y - cy) * sy, cz + (z - cz) * sz))
+            for y, z in pts_yz
+        ]
+        temp.faces.new(list(reversed(back_v)))
+        temp.faces.new(list(front_v))
+        for i in range(n):
+            ni = (i + 1) % n
+            temp.faces.new((back_v[i], front_v[i], front_v[ni], back_v[ni]))
+        ngons = [f for f in temp.faces if len(f.verts) > 3]
+        if ngons:
+            bmesh.ops.triangulate(temp, faces=ngons, ngon_method="EAR_CLIP")
+        bmesh.ops.recalc_face_normals(temp, faces=list(temp.faces))
+
+        rgba = hex_rgba(color_hex, shade)
+        cw = clamp_weights(weights) if not callable(weights) else None
+        v_map = {}
+        for v in temp.verts:
+            nv = self.bm.verts.new(v.co)
+            v_map[v] = nv
+            self.vert_weights.append(clamp_weights(weights(v.co)) if callable(weights) else cw)
+        for f in temp.faces:
+            self.bm.faces.new([v_map[v] for v in f.verts])
+            self.face_zone.append(zone)
+            self.face_col.append(rgba)
+        temp.free()
+
     def build_mesh(self, obj_name):
         self.bm.verts.index_update()
         self.bm.faces.index_update()
@@ -419,55 +470,39 @@ def build_body(detail):
         lambda c, rx, ry, ax=X_FWD, ay=Vector((0, 1, 0)): chamfer_ring(c, rx, ry, ax, ay, sides=6 if near else 4)
     )
 
-    # 1. Sculpted 5-ring faceted toy-hero head (z = 1.335 .. 1.652): tapered chin -> cheekbones -> domed crown.
+    # 1. Sculpted 5-ring faceted toy-hero head (z = 1.326 .. 1.662): crisp V-tapered jaw -> cheekbones -> domed crown.
     head_w = {"head": 1.0}
     if near:
         head_rings = [
-            chamfer_ring((0.014, 0.0, 1.335), 0.106, 0.094, sides=8, oct_ratio=0.68),
-            chamfer_ring((0.010, 0.0, 1.402), 0.122, 0.122, sides=8, oct_ratio=0.72),
-            chamfer_ring((0.004, 0.0, 1.500), 0.128, 0.138, sides=8, oct_ratio=0.72),
-            chamfer_ring((0.002, 0.0, 1.595), 0.125, 0.134, sides=8, oct_ratio=0.72),
-            chamfer_ring((-0.002, 0.0, 1.652), 0.100, 0.108, sides=8, oct_ratio=0.66),
+            chamfer_ring((0.014, 0.0, 1.326), 0.094, 0.070, sides=8, oct_ratio=0.58),
+            chamfer_ring((0.010, 0.0, 1.405), 0.114, 0.108, sides=8, oct_ratio=0.66),
+            chamfer_ring((0.004, 0.0, 1.505), 0.124, 0.128, sides=8, oct_ratio=0.68),
+            chamfer_ring((0.002, 0.0, 1.602), 0.122, 0.126, sides=8, oct_ratio=0.68),
+            chamfer_ring((-0.002, 0.0, 1.662), 0.096, 0.100, sides=8, oct_ratio=0.62),
         ]
         mb.add_shaded_loft(head_rings, [head_w] * 5, (0.88, 0.95, 1.00, 1.02, 1.04), "skin")
-        # Angled chamfered ears + sculpted nose wedge.
+        # Flush angled ears + crisp tapered nose wedge.
         for side in (1, -1):
             mb.add_box(
-                (0.048, 0.030, 0.086),
-                (-0.008, side * 0.144, 1.488),
+                (0.044, 0.028, 0.082),
+                (-0.008, side * 0.132, 1.494),
                 head_w,
                 "skin",
                 shade=0.92,
                 rot=(0.0, 0.0, side * -0.18),
             )
         mb.add_box(
-            (0.036, 0.036, 0.050),
-            (0.132, 0.0, 1.468),
+            (0.032, 0.028, 0.052),
+            (0.130, 0.0, 1.472),
             head_w,
             "skin",
             shade=0.95,
-            taper_x=(1.0, 0.70),
-            taper_y=(1.0, 0.72),
+            rot=(0.0, -0.16, 0.0),
+            taper_x=(1.0, 0.55),
+            taper_y=(1.0, 0.62),
         )
     else:
-        mb.add_box((0.250, 0.270, 0.312), (0.004, 0.0, 1.492), head_w, "skin", taper_x=(0.90, 1.0), taper_y=(0.86, 1.0))
-
-    # Expressive eyes with crisp catchlights, upbeat slightly-arched brows, and warm confident smile.
-    eye_h = 0.044 if near else 0.048
-    for side in (1, -1):
-        mb.add_box((0.018, 0.038, eye_h), (0.128, side * 0.054, 1.505), head_w, "detail", DARK_INK)
-        if near:
-            mb.add_box((0.010, 0.014, 0.014), (0.136, side * 0.054 + 0.008, 1.518), head_w, "detail", WHITE_HEX)
-            mb.add_box(
-                (0.018, 0.050, 0.016),
-                (0.128, side * 0.056, 1.550),
-                head_w,
-                "hair",
-                shade=0.95,
-                rot=(side * 0.07, 0.0, 0.0),
-            )
-    # Clean warm toy-hero smile (single tapered bar so zero hairline Z-fighting).
-    mb.add_box((0.018, 0.094, 0.024), (0.122, 0.0, 1.398), head_w, "detail", MOUTH_DARK, taper_y=(0.74, 1.0))
+        mb.add_box((0.240, 0.246, 0.328), (0.004, 0.0, 1.494), head_w, "skin", taper_x=(0.88, 1.0), taper_y=(0.78, 1.0))
 
     # 2. Slimmer hero neck + tucked shoulder bridge (`z = 1.15 .. 1.35`, never pokes through tops).
     mb.add_box((0.096, 0.102, 0.110), (0.0, 0.0, 1.300), {"neck": 0.65, "head": 0.35}, "skin", shade=0.90)
@@ -963,130 +998,361 @@ def build_bottom(variant, detail):
 def add_sunglasses(mb, near):
     head_w = {"head": 1.0}
     for sign in (1.0, -1.0):
-        # Slanted Wayfarer lens + subtle bright diagonal sky glint.
-        mb.add_box((0.020, 0.098, 0.062), (0.134, sign * 0.064, 1.508), head_w, "detail", DARK_INK, rot=(0.0, 0.05, 0.0))
+        # Slanted Wayfarer lens + subtle bright diagonal sky glint, hugging sleeker temples.
+        mb.add_box((0.018, 0.088, 0.056), (0.138, sign * 0.056, 1.510), head_w, "detail", DARK_INK, rot=(0.0, 0.05, 0.0))
         if near:
-            mb.add_box((0.010, 0.032, 0.044), (0.140, sign * 0.072, 1.512), head_w, "detail", SHADE_GLINT, rot=(0.45, 0.05, 0.0))
-            mb.add_box((0.146, 0.016, 0.018), (0.062, sign * 0.140, 1.515), head_w, "detail", SHADE_FRAME)
-    mb.add_box((0.018, 0.052, 0.018), (0.134, 0.0, 1.522), head_w, "detail", SHADE_FRAME)
+            mb.add_box((0.008, 0.028, 0.040), (0.144, sign * 0.063, 1.514), head_w, "detail", SHADE_GLINT, rot=(0.45, 0.05, 0.0))
+            mb.add_box((0.142, 0.014, 0.016), (0.064, sign * 0.130, 1.516), head_w, "detail", SHADE_FRAME)
+    mb.add_box((0.016, 0.044, 0.016), (0.138, 0.0, 1.522), head_w, "detail", SHADE_FRAME)
+
+
+def add_glasses(mb, near):
+    """Chunky open-framed low-poly glasses so facial expressions remain readable inside the frames."""
+    head_w = {"head": 1.0}
+    for sign in (1.0, -1.0):
+        cy = sign * 0.054
+        if near:
+            # 4-bar hollow frame around eye (inner aperture y=+/-0.024..0.084, z=1.484..1.532).
+            mb.add_box((0.012, 0.080, 0.011), (0.140, cy, 1.537), head_w, "detail", SHADE_FRAME)
+            mb.add_box((0.012, 0.080, 0.010), (0.140, cy, 1.479), head_w, "detail", SHADE_FRAME)
+            mb.add_box((0.012, 0.011, 0.068), (0.140, sign * 0.019, 1.508), head_w, "detail", SHADE_FRAME)
+            mb.add_box((0.012, 0.012, 0.068), (0.140, sign * 0.089, 1.508), head_w, "detail", SHADE_FRAME)
+            mb.add_box((0.142, 0.012, 0.014), (0.066, sign * 0.130, 1.520), head_w, "detail", SHADE_FRAME)
+        else:
+            mb.add_box((0.012, 0.082, 0.014), (0.140, cy, 1.534), head_w, "detail", SHADE_FRAME)
+            mb.add_box((0.012, 0.014, 0.056), (0.140, sign * 0.086, 1.508), head_w, "detail", SHADE_FRAME)
+    mb.add_box((0.012, 0.036, 0.012), (0.140, 0.0, 1.524), head_w, "detail", SHADE_FRAME)
 
 
 def build_headwear(variant, detail):
     mb = MeshBuilder(variant)
     near = detail == "near"
     hw = {"head": 1.0}
-    bev = 0.010 if near else 0.0
 
     if variant == "ped_head_spiky":
-        # Fitted back/temple cap + 4 dynamic angled swept wedge spikes + Wayfarers.
-        mb.add_box((0.254, 0.282, 0.082), (-0.010, 0.0, 1.622), hw, "hair", shade=0.96)
-        mb.add_box((0.155, 0.282, 0.148), (-0.070, 0.0, 1.545), hw, "hair", shade=0.90)
+        # Fitted faceted back/temple cap + 4 dynamic angled swept wedge spikes + Wayfarers.
+        mb.add_box((0.266, 0.266, 0.086), (0.003, 0.0, 1.626), hw, "hair", shade=0.96, taper_x=(1.0, 0.90), taper_y=(1.0, 0.90))
+        mb.add_box((0.150, 0.264, 0.148), (-0.066, 0.0, 1.550), hw, "hair", shade=0.90)
         if near:
             for sign in (1.0, -1.0):
-                mb.add_box((0.076, 0.024, 0.095), (0.042, sign * 0.138, 1.564), hw, "hair", shade=0.94)
-            # 4 crisp wedge spikes fanning forward & up (`z <= 1.742`).
-            mb.add_wedge_spike((0.025, 0.000, 1.650), 0.085, 0.090, 0.092, 0.045, 0.000, hw, "hair", shade=1.06)
-            mb.add_wedge_spike((-0.025, 0.055, 1.645), 0.068, 0.062, 0.084, 0.032, 0.015, hw, "hair", shade=1.02)
-            mb.add_wedge_spike((-0.025, -0.055, 1.645), 0.068, 0.062, 0.084, 0.032, -0.015, hw, "hair", shade=1.02)
-            mb.add_wedge_spike((-0.065, 0.000, 1.640), 0.065, 0.075, 0.075, -0.015, 0.000, hw, "hair", shade=0.96)
+                mb.add_box((0.078, 0.022, 0.104), (0.040, sign * 0.128, 1.562), hw, "hair", shade=0.94)
+            mb.add_wedge_spike((0.028, 0.000, 1.652), 0.084, 0.086, 0.088, 0.044, 0.000, hw, "hair", shade=1.06)
+            mb.add_wedge_spike((-0.022, 0.052, 1.646), 0.064, 0.058, 0.082, 0.030, 0.014, hw, "hair", shade=1.02)
+            mb.add_wedge_spike((-0.022, -0.052, 1.646), 0.064, 0.058, 0.082, 0.030, -0.014, hw, "hair", shade=1.02)
+            mb.add_wedge_spike((-0.062, 0.000, 1.642), 0.062, 0.070, 0.074, -0.014, 0.000, hw, "hair", shade=0.96)
         else:
-            mb.add_wedge_spike((0.010, 0.0, 1.650), 0.105, 0.110, 0.090, 0.045, 0.0, hw, "hair", shade=1.04)
+            mb.add_wedge_spike((0.012, 0.0, 1.652), 0.100, 0.102, 0.086, 0.042, 0.0, hw, "hair", shade=1.04)
         add_sunglasses(mb, near)
 
     elif variant == "ped_head_cap":
-        # Tucked temple/back hair + 3-ring lofted domed cap crown + crisp badge + visor peak.
-        mb.add_box((0.180, 0.282, 0.088), (-0.050, 0.0, 1.542), hw, "hair", shade=0.92)
+        # Tucked temple/back hair + connected swept side fringe under visor + domed cap crown.
+        mb.add_box((0.172, 0.262, 0.088), (-0.048, 0.0, 1.548), hw, "hair", shade=0.92)
         if near:
             for sign in (1.0, -1.0):
-                mb.add_box((0.042, 0.022, 0.058), (-0.012, sign * 0.136, 1.542), hw, "hair", shade=0.95)
+                mb.add_box((0.046, 0.022, 0.064), (-0.010, sign * 0.126, 1.546), hw, "hair", shade=0.95)
+            # Connected asymmetrical hair fringe rooted smoothly inside the cap hairline (z=1.590 -> 1.558).
+            fringe_pts = ((-0.084, 1.576), (-0.046, 1.560), (0.002, 1.576), (0.044, 1.564), (0.086, 1.578), (0.080, 1.598), (-0.080, 1.598))
+            mb.add_polygon_prism(fringe_pts, 0.090, 0.132, hw, "hair", shade=0.98, front_scale=0.94)
             cap_rings = (
-                chamfer_ring((0.002, 0.0, 1.572), 0.142, 0.148, sides=8),
-                chamfer_ring((0.000, 0.0, 1.645), 0.134, 0.140, sides=8),
-                chamfer_ring((-0.002, 0.0, 1.702), 0.096, 0.100, sides=8),
-                chamfer_ring((-0.002, 0.0, 1.722), 0.034, 0.036, sides=8),
+                chamfer_ring((0.002, 0.0, 1.578), 0.138, 0.138, sides=8, oct_ratio=0.70),
+                chamfer_ring((0.000, 0.0, 1.650), 0.130, 0.130, sides=8, oct_ratio=0.70),
+                chamfer_ring((-0.002, 0.0, 1.706), 0.094, 0.094, sides=8, oct_ratio=0.68),
+                chamfer_ring((-0.002, 0.0, 1.724), 0.032, 0.032, sides=8, oct_ratio=0.66),
             )
             mb.add_shaded_loft(cap_rings, [hw] * 4, (0.94, 0.99, 1.04, 1.06), "top")
-            mb.add_box((0.018, 0.058, 0.038), (0.136, 0.0, 1.622), hw, "detail", CAP_PATCH, rot=(0.0, -0.10, 0.0))
-            mb.add_box((0.034, 0.034, 0.016), (-0.002, 0.0, 1.728), hw, "top", shade=0.88)
+            mb.add_box((0.018, 0.054, 0.036), (0.134, 0.0, 1.628), hw, "detail", CAP_PATCH, rot=(0.0, -0.10, 0.0))
+            mb.add_box((0.032, 0.032, 0.016), (-0.002, 0.0, 1.730), hw, "top", shade=0.88)
         else:
-            mb.add_box((0.280, 0.296, 0.132), (0.002, 0.0, 1.635), hw, "top", taper_x=(1.0, 0.86), taper_y=(1.0, 0.86))
-        mb.add_box((0.125, 0.245, 0.022), (0.192, 0.0, 1.576), hw, "top", shade=0.92, rot=(0.0, 0.10, 0.0), taper_y=(1.0, 0.78))
+            mb.add_box((0.268, 0.274, 0.128), (0.002, 0.0, 1.640), hw, "top", taper_x=(1.0, 0.86), taper_y=(1.0, 0.86))
+        mb.add_box((0.122, 0.230, 0.022), (0.186, 0.0, 1.582), hw, "top", shade=0.92, rot=(0.0, 0.10, 0.0), taper_y=(1.0, 0.78))
 
     elif variant == "ped_head_bob":
-        # Sculpted flared A-line bob wrapping temples/cheeks + parted brow bangs.
+        # Sculpted flared A-line bob hugging sleeker temples/cheeks + parted brow bangs.
         if near:
             bob_rings = (
-                chamfer_ring((-0.025, 0.0, 1.320), 0.125, 0.168, sides=8),
-                chamfer_ring((-0.022, 0.0, 1.480), 0.118, 0.156, sides=8),
-                chamfer_ring((-0.008, 0.0, 1.610), 0.138, 0.152, sides=8),
-                chamfer_ring((-0.005, 0.0, 1.688), 0.106, 0.114, sides=8),
+                chamfer_ring((-0.024, 0.0, 1.326), 0.118, 0.154, sides=8),
+                chamfer_ring((-0.020, 0.0, 1.484), 0.112, 0.144, sides=8),
+                chamfer_ring((-0.008, 0.0, 1.612), 0.132, 0.140, sides=8),
+                chamfer_ring((-0.004, 0.0, 1.692), 0.102, 0.106, sides=8),
             )
             mb.add_shaded_loft(bob_rings, [hw] * 4, (0.90, 0.96, 1.02, 1.05), "hair")
             for sign in (1.0, -1.0):
-                mb.add_box((0.128, 0.048, 0.215), (0.038, sign * 0.144, 1.490), hw, "hair", shade=0.98, rot=(sign * -0.10, 0.0, 0.0), taper_x=(1.0, 0.85))
-                mb.add_box((0.075, 0.088, 0.054), (0.098, sign * 0.080, 1.594), hw, "hair", shade=0.98, rot=(sign * 0.18, 0.22, 0.0))
+                mb.add_box((0.118, 0.044, 0.210), (0.036, sign * 0.132, 1.494), hw, "hair", shade=0.98, rot=(sign * -0.10, 0.0, 0.0), taper_x=(1.0, 0.85))
+                mb.add_box((0.068, 0.080, 0.048), (0.096, sign * 0.072, 1.602), hw, "hair", shade=0.98, rot=(sign * 0.18, 0.22, 0.0))
         else:
-            mb.add_box((0.280, 0.305, 0.100), (-0.005, 0.0, 1.632), hw, "hair")
-            mb.add_box((0.165, 0.310, 0.245), (-0.075, 0.0, 1.480), hw, "hair", shade=0.92, taper_y=(1.08, 0.96))
+            mb.add_box((0.264, 0.280, 0.098), (-0.005, 0.0, 1.638), hw, "hair")
+            mb.add_box((0.156, 0.286, 0.240), (-0.072, 0.0, 1.486), hw, "hair", shade=0.92, taper_y=(1.08, 0.96))
 
     elif variant == "ped_head_beanie":
-        # Lofted domed ribbed knit beanie rising cleanly out of cozy folded cuff + bangs & side tufts.
-        mb.add_box((0.178, 0.282, 0.084), (-0.050, 0.0, 1.540), hw, "hair", shade=0.92)
+        # Cozy folded knit beanie hugging head + connected swept forehead fringe peeking under cuff.
+        mb.add_box((0.170, 0.262, 0.084), (-0.048, 0.0, 1.546), hw, "hair", shade=0.92)
         if near:
-            for sign in (1.0, -1.0):
-                mb.add_wedge_spike((0.065, sign * 0.072, 1.580), 0.032, 0.048, -0.042, 0.025, sign * 0.010, hw, "hair", shade=0.96)
+            fringe_pts = ((-0.080, 1.564), (-0.042, 1.552), (0.008, 1.568), (0.056, 1.556), (0.082, 1.572), (0.080, 1.592), (-0.080, 1.592))
+            mb.add_polygon_prism(fringe_pts, 0.090, 0.134, hw, "hair", shade=0.98, front_scale=0.94)
             beanie_rings = (
-                chamfer_ring((0.0, 0.0, 1.576), 0.156, 0.164, sides=8),
-                chamfer_ring((0.0, 0.0, 1.622), 0.155, 0.163, sides=8),
-                chamfer_ring((0.0, 0.0, 1.628), 0.144, 0.152, sides=8),
-                chamfer_ring((-0.004, 0.0, 1.685), 0.126, 0.134, sides=8),
-                chamfer_ring((-0.006, 0.0, 1.732), 0.068, 0.072, sides=8),
+                chamfer_ring((0.0, 0.0, 1.568), 0.148, 0.150, sides=8),
+                chamfer_ring((0.0, 0.0, 1.614), 0.147, 0.149, sides=8),
+                chamfer_ring((0.0, 0.0, 1.620), 0.136, 0.138, sides=8),
+                chamfer_ring((-0.004, 0.0, 1.678), 0.120, 0.122, sides=8),
+                chamfer_ring((-0.006, 0.0, 1.728), 0.064, 0.066, sides=8),
             )
             mb.add_shaded_loft(beanie_rings, [hw] * 5, (0.85, 0.88, 0.96, 1.01, 1.06), "top")
         else:
-            mb.add_box((0.290, 0.308, 0.066), (0.0, 0.0, 1.608), hw, "top", shade=0.88)
-            mb.add_box((0.255, 0.275, 0.100), (-0.006, 0.0, 1.682), hw, "top", taper_x=(1.0, 0.72), taper_y=(1.0, 0.72))
+            mb.add_box((0.274, 0.284, 0.064), (0.0, 0.0, 1.602), hw, "top", shade=0.88)
+            mb.add_box((0.242, 0.252, 0.098), (-0.006, 0.0, 1.676), hw, "top", taper_x=(1.0, 0.72), taper_y=(1.0, 0.72))
 
     elif variant == "ped_head_parted":
-        # Layered sculpted side-part crest + tapered nape + Wayfarers.
-        mb.add_box((0.264, 0.286, 0.084), (-0.004, 0.0, 1.622), hw, "hair")
-        mb.add_box((0.160, 0.284, 0.148), (-0.070, 0.0, 1.545), hw, "hair", shade=0.90)
-        mb.add_box((0.242, 0.175, 0.056), (0.020, 0.052, 1.674), hw, "hair", shade=1.04, taper_x=(1.0, 0.84), taper_y=(1.0, 0.84))
-        add_sunglasses(mb, near)
+        # Layered sculpted side-part crest + connected swept lock + tapered nape + clear-framed glasses.
+        mb.add_box((0.268, 0.266, 0.086), (0.003, 0.0, 1.626), hw, "hair", taper_x=(1.0, 0.90), taper_y=(1.0, 0.90))
+        mb.add_box((0.154, 0.264, 0.144), (-0.066, 0.0, 1.550), hw, "hair", shade=0.90)
+        mb.add_box((0.232, 0.166, 0.056), (0.018, 0.048, 1.678), hw, "hair", shade=1.04, taper_x=(1.0, 0.84), taper_y=(1.0, 0.84))
+        if near:
+            lock_pts = ((-0.072, 1.584), (-0.036, 1.564), (0.014, 1.586), (0.062, 1.586), (0.062, 1.628), (-0.074, 1.628))
+            mb.add_polygon_prism(lock_pts, 0.092, 0.136, hw, "hair", shade=1.02, front_scale=0.94)
+        add_glasses(mb, near)
 
     elif variant == "ped_head_bun":
-        # Domed hairline + octagonal top-bun + bright contrasting faceted hair band + cheek locks.
-        mb.add_box((0.264, 0.288, 0.090), (-0.006, 0.0, 1.620), hw, "hair", shade=0.96)
-        mb.add_box((0.155, 0.284, 0.140), (-0.072, 0.0, 1.540), hw, "hair", shade=0.90)
+        # Faceted domed hair cap + swept side-part bangs + top bun + contrasting band + cheek locks.
+        mb.add_box((0.148, 0.262, 0.140), (-0.066, 0.0, 1.546), hw, "hair", shade=0.90)
         if near:
+            cap_hair = (
+                chamfer_ring((-0.002, 0.0, 1.578), 0.132, 0.134, sides=8, oct_ratio=0.68),
+                chamfer_ring((-0.004, 0.0, 1.628), 0.128, 0.130, sides=8, oct_ratio=0.68),
+                chamfer_ring((-0.006, 0.0, 1.668), 0.104, 0.106, sides=8, oct_ratio=0.64),
+            )
+            mb.add_shaded_loft(cap_hair, [hw] * 3, (0.94, 0.99, 1.03), "hair")
+            part_pts = ((-0.084, 1.578), (-0.048, 1.564), (0.0, 1.580), (0.048, 1.564), (0.084, 1.578), (0.080, 1.608), (-0.080, 1.608))
+            mb.add_polygon_prism(part_pts, 0.092, 0.133, hw, "hair", shade=1.00, front_scale=0.94)
             mb.add_ring_loft(
-                (chamfer_ring((-0.045, 0.0, 1.656), 0.068, 0.074, sides=8), chamfer_ring((-0.045, 0.0, 1.682), 0.064, 0.070, sides=8)),
+                (chamfer_ring((-0.042, 0.0, 1.658), 0.064, 0.068, sides=8), chamfer_ring((-0.042, 0.0, 1.682), 0.060, 0.064, sides=8)),
                 [hw, hw],
                 "top",
                 shade=1.02,
             )
             mb.add_shaded_loft(
-                (chamfer_ring((-0.048, 0.0, 1.676), 0.060, 0.064, sides=8), chamfer_ring((-0.048, 0.0, 1.720), 0.068, 0.072, sides=8), chamfer_ring((-0.048, 0.0, 1.744), 0.042, 0.044, sides=8)),
+                (chamfer_ring((-0.045, 0.0, 1.678), 0.056, 0.060, sides=8), chamfer_ring((-0.045, 0.0, 1.720), 0.064, 0.068, sides=8), chamfer_ring((-0.045, 0.0, 1.742), 0.040, 0.042, sides=8)),
                 [hw] * 3,
                 (0.95, 1.03, 1.06),
                 "hair",
             )
             for sign in (1.0, -1.0):
-                mb.add_wedge_spike((0.088, sign * 0.126, 1.590), 0.030, 0.022, -0.095, -0.008, 0.0, hw, "hair", shade=0.98)
+                mb.add_wedge_spike((0.086, sign * 0.116, 1.592), 0.028, 0.020, -0.092, -0.006, 0.0, hw, "hair", shade=0.98)
         else:
-            mb.add_box((0.120, 0.136, 0.030), (-0.045, 0.0, 1.670), hw, "top")
-            mb.add_box((0.114, 0.114, 0.080), (-0.048, 0.0, 1.702), hw, "hair", shade=1.02)
+            mb.add_box((0.246, 0.262, 0.086), (-0.006, 0.0, 1.626), hw, "hair", shade=0.96)
+            mb.add_box((0.114, 0.126, 0.028), (-0.042, 0.0, 1.670), hw, "top")
+            mb.add_box((0.108, 0.108, 0.078), (-0.045, 0.0, 1.702), hw, "hair", shade=1.02)
+
+    elif variant == "ped_head_beard":
+        # Casual swept hair + connected front bang + flush fitted 3D jaw/chin beard & mustache.
+        mb.add_box((0.266, 0.264, 0.086), (0.003, 0.0, 1.626), hw, "hair", shade=0.96, taper_x=(1.0, 0.88), taper_y=(1.0, 0.90))
+        mb.add_box((0.152, 0.262, 0.148), (-0.066, 0.0, 1.550), hw, "hair", shade=0.90)
+        if near:
+            mb.add_wedge_spike((0.080, 0.016, 1.650), 0.068, 0.074, 0.066, 0.036, 0.012, hw, "hair", shade=1.04)
+            lock_pts = ((-0.076, 1.584), (-0.034, 1.564), (0.018, 1.586), (0.072, 1.586), (0.072, 1.628), (-0.076, 1.628))
+            mb.add_polygon_prism(lock_pts, 0.092, 0.136, hw, "hair", shade=1.00, front_scale=0.94)
+            # Lower chin beard wrapping jaw cleanly (`z = 1.300..1.370`, overlaps sideburns & chamfer panels).
+            mb.add_box(
+                (0.146, 0.214, 0.070),
+                (0.050, 0.0, 1.335),
+                hw,
+                "hair",
+                shade=0.92,
+                taper_x=(0.76, 1.0),
+                taper_y=(0.56, 1.0),
+            )
+            for sign in (1.0, -1.0):
+                # Flat sideburn strip hugging `y = +-0.108..0.128` + 43-deg cheek chamfer hugging jaw corner.
+                mb.add_box((0.134, 0.036, 0.150), (0.014, sign * 0.114, 1.430), hw, "hair", shade=0.91)
+                mb.add_box(
+                    (0.082, 0.032, 0.114),
+                    (0.100, sign * 0.090, 1.396),
+                    hw,
+                    "hair",
+                    shade=0.95,
+                    rot=(0.0, 0.0, sign * -0.76),
+                    taper_x=(0.94, 1.0),
+                )
+            stache_pts = (
+                (-0.052, 1.427),
+                (-0.022, 1.444),
+                (0.000, 1.447),
+                (0.022, 1.444),
+                (0.052, 1.427),
+                (0.020, 1.434),
+                (0.000, 1.435),
+                (-0.020, 1.434),
+            )
+            mb.add_polygon_prism(stache_pts, 0.118, 0.135, hw, "hair", shade=0.88, front_scale=0.88)
+        else:
+            mb.add_box((0.142, 0.214, 0.068), (0.050, 0.0, 1.336), hw, "hair", shade=0.92, taper_x=(0.78, 1.0), taper_y=(0.60, 1.0))
+            for sign in (1.0, -1.0):
+                mb.add_box((0.126, 0.034, 0.132), (0.048, sign * 0.104, 1.422), hw, "hair", shade=0.94, rot=(0.0, 0.0, sign * -0.58))
     else:
         raise ValueError(f"Unknown headwear variant: {variant}")
 
     return mb.build_mesh("figure")
 
 
+FACE_VARIANTS = (
+    "ped_face_grin",
+    "ped_face_smirk",
+    "ped_face_excited",
+    "ped_face_impatient",
+    "ped_face_surprised",
+    "ped_face_laugh",
+)
+
+
+def build_face(variant, detail):
+    """Sculpted Crafted Toy Arcade 3D polygon expression overlays (`x <= 0.136` clears glasses & Wayfarers)."""
+    mb = MeshBuilder(variant)
+    near = detail == "near"
+    hw = {"head": 1.0}
+
+    def add_faceted_eye(side, cz=1.510, w=0.032, h=0.040, top_tilt=0.0):
+        # Clean 6-sided faceted toy eye (NO voxel corner pixel squares!).
+        cy = side * 0.048
+        hw_y, hh_z = w * 0.5, h * 0.5
+        s_tilt = side * top_tilt
+        pts = (
+            (cy - hw_y * 0.68, cz - hh_z),
+            (cy + hw_y * 0.68, cz - hh_z),
+            (cy + hw_y, cz + hh_z * 0.25 + s_tilt * 0.5),
+            (cy + hw_y * 0.72, cz + hh_z + s_tilt),
+            (cy - hw_y * 0.72, cz + hh_z - s_tilt),
+            (cy - hw_y, cz + hh_z * 0.25 - s_tilt * 0.5),
+        )
+        mb.add_polygon_prism(pts, 0.121, 0.134, hw, "detail", DARK_INK, front_scale=0.86 if near else 1.0)
+
+    def add_sculpted_brow(side, inner_z, outer_z, inner_h=0.016, outer_h=0.011, w=0.048):
+        if not near:
+            return
+        iy = side * 0.024
+        oy = side * (0.024 + w)
+        pts = (
+            (iy, inner_z - inner_h * 0.5),
+            (oy, outer_z - outer_h * 0.5),
+            (oy, outer_z + outer_h * 0.5),
+            (iy, inner_z + inner_h * 0.5),
+        )
+        mb.add_polygon_prism(pts, 0.119, 0.135, hw, "hair", shade=0.92, front_scale=0.88)
+
+    if variant == "ped_face_grin":
+        for side in (1, -1):
+            add_faceted_eye(side, cz=1.510, w=0.032, h=0.040)
+            add_sculpted_brow(side, 1.548, 1.544)
+        # Bold wide joyful GDD curved D-smile with bright upper teeth & warm coral lower accent.
+        mouth_pts = ((-0.034, 1.379), (0.034, 1.379), (0.052, 1.396), (0.054, 1.422), (-0.054, 1.422), (-0.052, 1.396))
+        mb.add_polygon_prism(mouth_pts, 0.116, 0.130, hw, "detail", MOUTH_DARK, front_scale=0.95)
+        if near:
+            teeth_pts = ((-0.046, 1.402), (0.046, 1.402), (0.049, 1.420), (-0.049, 1.420))
+            mb.add_polygon_prism(teeth_pts, 0.125, 0.133, hw, "detail", SMILE_WHITE, front_scale=0.92)
+            tongue_pts = ((-0.026, 1.382), (0.026, 1.382), (0.030, 1.395), (-0.030, 1.395))
+            mb.add_polygon_prism(tongue_pts, 0.124, 0.132, hw, "detail", TONGUE_CORAL, front_scale=0.90)
+
+    elif variant == "ped_face_smirk":
+        for side in (1, -1):
+            add_faceted_eye(side, cz=1.506, w=0.034, h=0.036)
+            if near:
+                cy = side * 0.048
+                lid_pts = ((cy - 0.019, 1.512), (cy + 0.019, 1.512), (cy + 0.016, 1.528), (cy - 0.016, 1.528))
+                mb.add_polygon_prism(lid_pts, 0.123, 0.135, hw, "skin", shade=0.92, front_scale=0.92)
+        add_sculpted_brow(-1, 1.540, 1.538)
+        add_sculpted_brow(1, 1.552, 1.558)
+        # Confident bold asymmetric cheek-lifted grin-smirk (clear upper white wedge on raised side).
+        smirk_pts = (
+            (-0.038, 1.392),
+            (0.008, 1.387),
+            (0.046, 1.400),
+            (0.054, 1.422),
+            (0.008, 1.412),
+            (-0.038, 1.404),
+        )
+        mb.add_polygon_prism(smirk_pts, 0.116, 0.130, hw, "detail", MOUTH_DARK, front_scale=0.93)
+        if near:
+            glint_pts = ((0.008, 1.402), (0.045, 1.409), (0.049, 1.420), (0.008, 1.411))
+            mb.add_polygon_prism(glint_pts, 0.125, 0.133, hw, "detail", SMILE_WHITE, front_scale=0.90)
+
+    elif variant == "ped_face_excited":
+        for side in (1, -1):
+            add_faceted_eye(side, cz=1.512, w=0.035, h=0.046)
+            add_sculpted_brow(side, 1.560, 1.550, inner_h=0.016, outer_h=0.011, w=0.050)
+        # Huge energetic arcade cheer mouth matching jumping SF/London passenger.
+        mouth_pts = ((-0.036, 1.372), (0.036, 1.372), (0.058, 1.404), (0.054, 1.426), (-0.054, 1.426), (-0.058, 1.404))
+        mb.add_polygon_prism(mouth_pts, 0.116, 0.130, hw, "detail", MOUTH_DARK, front_scale=0.95)
+        if near:
+            teeth_pts = ((-0.046, 1.408), (0.046, 1.408), (0.050, 1.424), (-0.050, 1.424))
+            mb.add_polygon_prism(teeth_pts, 0.125, 0.133, hw, "detail", SMILE_WHITE, front_scale=0.92)
+            tongue_pts = ((-0.028, 1.376), (0.028, 1.376), (0.034, 1.398), (0.0, 1.402), (-0.034, 1.398))
+            mb.add_polygon_prism(tongue_pts, 0.124, 0.132, hw, "detail", TONGUE_CORAL, front_scale=0.90)
+
+    elif variant == "ped_face_impatient":
+        for side in (1, -1):
+            # Angled top edge matching fierce brow slope.
+            add_faceted_eye(side, cz=1.500, w=0.034, h=0.028, top_tilt=-0.008)
+            add_sculpted_brow(side, 1.532, 1.548, inner_h=0.020, outer_h=0.012, w=0.052)
+        # Sculpted gritty clenched-teeth scowl trapezoid.
+        mouth_pts = ((-0.050, 1.384), (-0.022, 1.391), (0.022, 1.391), (0.050, 1.384), (0.046, 1.410), (0.0, 1.416), (-0.046, 1.410))
+        mb.add_polygon_prism(mouth_pts, 0.116, 0.130, hw, "detail", MOUTH_DARK, front_scale=0.94)
+        if near:
+            teeth_pts = ((-0.042, 1.391), (0.0, 1.396), (0.042, 1.391), (0.040, 1.408), (0.0, 1.412), (-0.040, 1.408))
+            mb.add_polygon_prism(teeth_pts, 0.125, 0.133, hw, "detail", SMILE_WHITE, front_scale=0.92)
+
+    elif variant == "ped_face_surprised":
+        for side in (1, -1):
+            cy = side * 0.048
+            # Bold faceted polygonal wide eyes with crisp iris (NO tiny white square corner dot).
+            sclera_pts = ((cy - 0.014, 1.484), (cy + 0.014, 1.484), (cy + 0.022, 1.508), (cy + 0.014, 1.534), (cy - 0.014, 1.534), (cy - 0.022, 1.508))
+            mb.add_polygon_prism(sclera_pts, 0.121, 0.131, hw, "detail", SMILE_WHITE, front_scale=0.92)
+            if near:
+                iris_pts = ((cy - 0.009, 1.494), (cy + 0.009, 1.494), (cy + 0.013, 1.508), (cy + 0.009, 1.522), (cy - 0.009, 1.522), (cy - 0.013, 1.508))
+                mb.add_polygon_prism(iris_pts, 0.126, 0.135, hw, "detail", DARK_INK, front_scale=0.88)
+            add_sculpted_brow(side, 1.560, 1.550, inner_h=0.015, outer_h=0.010, w=0.046)
+        # Sculpted 6-sided polygonal open "O" mouth + subtle coral tongue at bottom.
+        o_pts = ((-0.018, 1.374), (0.018, 1.374), (0.031, 1.400), (0.018, 1.425), (-0.018, 1.425), (-0.031, 1.400))
+        mb.add_polygon_prism(o_pts, 0.116, 0.130, hw, "detail", MOUTH_DARK, front_scale=0.94)
+        if near:
+            tongue_pts = ((-0.015, 1.377), (0.015, 1.377), (0.018, 1.391), (-0.018, 1.391))
+            mb.add_polygon_prism(tongue_pts, 0.125, 0.132, hw, "detail", TONGUE_CORAL, front_scale=0.90)
+
+    elif variant == "ped_face_laugh":
+        for side in (1, -1):
+            cy = side * 0.048
+            if near:
+                # Clean seamless 6-point happy crescent arch (`^`) per eye.
+                arch_pts = (
+                    (cy - 0.020, 1.496),
+                    (cy, 1.510),
+                    (cy + 0.020, 1.496),
+                    (cy + 0.018, 1.512),
+                    (cy, 1.526),
+                    (cy - 0.018, 1.512),
+                )
+                mb.add_polygon_prism(arch_pts, 0.121, 0.134, hw, "detail", DARK_INK, front_scale=0.88)
+            else:
+                arch_pts = ((cy - 0.018, 1.498), (cy + 0.018, 1.498), (cy + 0.018, 1.514), (cy - 0.018, 1.514))
+                mb.add_polygon_prism(arch_pts, 0.121, 0.134, hw, "detail", DARK_INK)
+            add_sculpted_brow(side, 1.564, 1.554)
+        # Massive joyful GDD wide-open laugh trapezoid.
+        mouth_pts = ((-0.038, 1.374), (0.038, 1.374), (0.060, 1.404), (0.056, 1.425), (-0.056, 1.425), (-0.060, 1.404))
+        mb.add_polygon_prism(mouth_pts, 0.116, 0.130, hw, "detail", MOUTH_DARK, front_scale=0.95)
+        if near:
+            teeth_pts = ((-0.048, 1.406), (0.048, 1.406), (0.052, 1.423), (-0.052, 1.423))
+            mb.add_polygon_prism(teeth_pts, 0.125, 0.133, hw, "detail", SMILE_WHITE, front_scale=0.92)
+            tongue_pts = ((-0.030, 1.377), (0.030, 1.377), (0.036, 1.397), (0.0, 1.401), (-0.036, 1.397))
+            mb.add_polygon_prism(tongue_pts, 0.124, 0.132, hw, "detail", TONGUE_CORAL, front_scale=0.90)
+    else:
+        raise ValueError(f"Unknown face variant: {variant}")
+
+    return mb.build_mesh("figure")
+
+
 BUILDERS = {
     "ped_body": build_body,
+    **{k: (lambda d, v=k: build_face(v, d)) for k in FACE_VARIANTS},
     **{k: (lambda d, v=k: build_top(v, d)) for k in ("ped_top_tee", "ped_top_jacket", "ped_top_backpack", "ped_top_hoodie", "ped_top_tank")},
     **{k: (lambda d, v=k: build_bottom(v, d)) for k in ("ped_bottom_jeans", "ped_bottom_shorts", "ped_bottom_skirt", "ped_bottom_cargos")},
-    **{k: (lambda d, v=k: build_headwear(v, d)) for k in ("ped_head_spiky", "ped_head_cap", "ped_head_bob", "ped_head_beanie", "ped_head_parted", "ped_head_bun")},
+    **{k: (lambda d, v=k: build_headwear(v, d)) for k in ("ped_head_spiky", "ped_head_cap", "ped_head_bob", "ped_head_beanie", "ped_head_parted", "ped_head_bun", "ped_head_beard")},
 }
 
 
@@ -1211,7 +1477,7 @@ def setup_studio_scene(width=1920, height=1080):
     return scene
 
 
-def spawn_combo(scene, idx, outfit, location, yaw):
+def spawn_combo(scene, idx, outfit, location, yaw, face="ped_face_grin"):
     top, bottom, head, top_hex, bot_hex, hw_hex, hair_hex, skin_hex = outfit
 
     def make_zone_mat(mat_name, hex_code):
@@ -1238,7 +1504,7 @@ def spawn_combo(scene, idx, outfit, location, yaw):
     parent.location = location
     parent.rotation_euler = (0.0, 0.0, yaw)
     scene.collection.objects.link(parent)
-    for part in ("ped_body", top, bottom, head):
+    for part in [p for p in ("ped_body", face, top, bottom, head) if p]:
         obj = BUILDERS[part]("near")
         obj.name = f"combo_{idx}_{part}"
         obj.parent = parent
@@ -1260,9 +1526,19 @@ def spawn_combo(scene, idx, outfit, location, yaw):
 def render_combo_sheet(sheet_path):
     scene = setup_studio_scene(1920, 1080)
     angles = (0.0, -0.48, 0.48, -1.45, 0.35, -0.45, 0.45, 3.14)
+    faces = (
+        "ped_face_grin",
+        "ped_face_smirk",
+        "ped_face_excited",
+        "ped_face_surprised",
+        "ped_face_laugh",
+        "ped_face_impatient",
+        "ped_face_grin",
+        "ped_face_excited",
+    )
     for idx, outfit in enumerate(PREVIEW_OUTFITS):
         row, col = idx // 4, idx % 4
-        spawn_combo(scene, idx, outfit, (0.0, (col - 1.5) * 1.35, (1 - row) * 2.00 + 0.05), angles[idx])
+        spawn_combo(scene, idx, outfit, (0.0, (col - 1.5) * 1.35, (1 - row) * 2.00 + 0.05), angles[idx], faces[idx])
     cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
     cam.data.type = "ORTHO"
     cam.data.ortho_scale = 7.4
@@ -1316,6 +1592,103 @@ def render_closeup_sheet(closeup_path):
         bpy.data.images.remove(out_img)
 
 
+def render_expressions_sheet(expr_path):
+    """Render tight labeled 2x3 3D close-up contact sheet showing all 6 chunky 3D facial expressions."""
+    FONT_5X7 = {
+        "0": ("01110", "10011", "10101", "10101", "11001", "10001", "01110"),
+        "1": ("00100", "01100", "00100", "00100", "00100", "00100", "01110"),
+        "2": ("01110", "10001", "00001", "00110", "01000", "10000", "11111"),
+        "3": ("11110", "00001", "00001", "01110", "00001", "00001", "11110"),
+        "4": ("00010", "00110", "01010", "10010", "11111", "00010", "00010"),
+        "5": ("11111", "10000", "11110", "00001", "00001", "10001", "01110"),
+        ":": ("00000", "00100", "00100", "00000", "00100", "00100", "00000"),
+        " ": ("00000", "00000", "00000", "00000", "00000", "00000", "00000"),
+        "A": ("01110", "10001", "10001", "11111", "10001", "10001", "10001"),
+        "C": ("01111", "10000", "10000", "10000", "10000", "10000", "01111"),
+        "D": ("11110", "10001", "10001", "10001", "10001", "10001", "11110"),
+        "E": ("11111", "10000", "10000", "11110", "10000", "10000", "11111"),
+        "G": ("01111", "10000", "10000", "10111", "10001", "10001", "01111"),
+        "H": ("10001", "10001", "10001", "11111", "10001", "10001", "10001"),
+        "I": ("01110", "00100", "00100", "00100", "00100", "00100", "01110"),
+        "K": ("10001", "10010", "10100", "11000", "10100", "10010", "10001"),
+        "L": ("10000", "10000", "10000", "10000", "10000", "10000", "11111"),
+        "M": ("10001", "11011", "10101", "10001", "10001", "10001", "10001"),
+        "N": ("10001", "11001", "10101", "10011", "10001", "10001", "10001"),
+        "P": ("11110", "10001", "10001", "11110", "10000", "10000", "10000"),
+        "R": ("11110", "10001", "10001", "11110", "10100", "10010", "10001"),
+        "S": ("01111", "10000", "10000", "01110", "00001", "00001", "11110"),
+        "T": ("11111", "00100", "00100", "00100", "00100", "00100", "00100"),
+        "U": ("10001", "10001", "10001", "10001", "10001", "10001", "01110"),
+        "X": ("10001", "10001", "01010", "00100", "01010", "10001", "10001"),
+    }
+    show_outfits = (
+        ("ped_top_backpack", "ped_bottom_jeans", "ped_head_cap", "#F06449", "#2D4B82", "#E53935", "#3A2618", "#F4C29F"),
+        ("ped_top_jacket", "ped_bottom_cargos", "ped_head_bun", "#3B9AE8", "#4B5548", "#F06292", "#1B1B20", "#C68642"),
+        ("ped_top_hoodie", "ped_bottom_shorts", "ped_head_beanie", "#34B872", "#B9A27C", "#F5B800", "#1E1D23", "#8D5524"),
+        ("ped_top_tee", "ped_bottom_jeans", "ped_head_beard", "#E03E42", "#2D3E66", "#2563EB", "#2E1E16", "#E8B490"),
+        ("ped_top_tank", "ped_bottom_shorts", "ped_head_bob", "#F5C73B", "#3F6FB5", "#14B8A6", "#8C4A27", "#F2C6A0"),
+        ("ped_top_hoodie", "ped_bottom_cargos", "ped_head_parted", "#9B6CE8", "#556B2F", "#2563EB", "#1B1B20", "#D99B72"),
+    )
+    yaws = (-0.28, 0.28, -0.32, 0.25, -0.25, 0.30)
+
+    def render_row(row_idx, png_out):
+        scene = setup_studio_scene(1920, 540)
+        for col in range(3):
+            idx = row_idx * 3 + col
+            spawn_combo(scene, idx, show_outfits[idx], (0.0, (col - 1.0) * 0.88, 0.0), yaws[idx], FACE_VARIANTS[idx])
+        cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
+        cam.data.type = "ORTHO"
+        cam.data.ortho_scale = 2.45
+        cam.location = (4.5, 0.0, 1.48)
+        cam.rotation_euler = (math.pi / 2, 0.0, math.pi / 2)
+        scene.collection.objects.link(cam)
+        scene.camera = cam
+        scene.render.filepath = png_out
+        bpy.ops.render.render(write_still=True)
+
+    def stamp_label(arr, text, x0, y0, scale=4):
+        for ci, ch in enumerate(text.upper()):
+            glyph = FONT_5X7.get(ch)
+            if not glyph:
+                continue
+            for gy, row_str in enumerate(glyph):
+                for gx, bit in enumerate(row_str):
+                    if bit != "1":
+                        continue
+                    px0 = x0 + ci * 6 * scale + gx * scale
+                    py0 = y0 + gy * scale
+                    arr[py0 : py0 + scale, px0 : px0 + scale, :3] = (0.14, 0.16, 0.20)
+                    arr[py0 : py0 + scale, px0 : px0 + scale, 3] = 1.0
+
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        r0 = os.path.join(tmp, "r0.png")
+        r1 = os.path.join(tmp, "r1.png")
+        render_row(0, r0)
+        render_row(1, r1)
+
+        def load_arr(p):
+            im = bpy.data.images.load(p)
+            w, h = im.size
+            arr = np.flipud(np.asarray(im.pixels[:], dtype=np.float32).reshape(h, w, 4)).copy()
+            bpy.data.images.remove(im)
+            return arr
+
+        sheet = np.concatenate([load_arr(r0), load_arr(r1)], axis=0)
+        for idx, name in enumerate(FACE_VARIANTS):
+            row, col = idx // 3, idx % 3
+            label = f"{idx}: {name.removeprefix('ped_face_')}"
+            stamp_label(sheet, label, col * 640 + 48, row * 540 + 24, scale=4)
+        os.makedirs(os.path.dirname(os.path.abspath(expr_path)), exist_ok=True)
+        out_img = bpy.data.images.new("_expr_sheet", width=1920, height=1080, alpha=True)
+        out_img.pixels.foreach_set(np.flipud(sheet).ravel())
+        out_img.filepath_raw = expr_path
+        out_img.file_format = "PNG"
+        out_img.save()
+        bpy.data.images.remove(out_img)
+
+
 def main():
     args = parse()
     with open(BUDGETS) as file:
@@ -1339,7 +1712,7 @@ def main():
                 bake_part_ao([obj], [obj, body_obj, rep_bot])
             elif part.startswith("ped_bottom_"):
                 bake_part_ao([obj], [obj, body_obj, rep_top])
-            elif part.startswith("ped_head_"):
+            elif part.startswith("ped_head_") or part.startswith("ped_face_"):
                 bake_part_ao([obj], [obj, body_obj])
 
         for part, obj in built.items():
@@ -1369,6 +1742,9 @@ def main():
     if args.closeup:
         render_closeup_sheet(args.closeup)
         print(f"toy_crowd: wrote closeup {args.closeup}")
+    if args.expressions:
+        render_expressions_sheet(args.expressions)
+        print(f"toy_crowd: wrote expressions {args.expressions}")
 
 
 if __name__ == "__main__":

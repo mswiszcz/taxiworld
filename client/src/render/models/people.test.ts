@@ -17,7 +17,14 @@ import { describe, expect, it } from "vitest";
 import { SKIN_TONES } from "@taxiworld/shared";
 import { PASSENGER_HEIGHT, PASSENGER_HIP, PASSENGER_SHOULDER } from "../crowd.ts";
 import { RIG_BONES, rigJoints } from "./crowdRig.ts";
-import { CROWD_BODY, CROWD_BOTTOMS, CROWD_HEADWEAR, CROWD_PARTS, CROWD_TOPS } from "./library.ts";
+import {
+  CROWD_BODY,
+  CROWD_BOTTOMS,
+  CROWD_FACES,
+  CROWD_HEADWEAR,
+  CROWD_PARTS,
+  CROWD_TOPS,
+} from "./library.ts";
 import {
   BOTTOM_HEX,
   HEADWEAR_HEX,
@@ -378,6 +385,7 @@ describe("dressedPerson", () => {
     for (const zone of ["skin", "hair", "top", "bottom", "headwear"] as const) {
       expect(new Set(people.map((person) => person[zone])).size).toBeGreaterThanOrEqual(5);
     }
+    expect(new Set(people.map((person) => person.face)).size).toBe(CROWD_FACES.length);
   });
 
   it("mixes the zones independently", () => {

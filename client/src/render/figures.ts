@@ -7,8 +7,10 @@ import { crowdRig } from "./models/crowdRig.ts";
 import {
   CROWD_BODY,
   CROWD_BOTTOMS,
+  CROWD_FACES,
   CROWD_HEADWEAR,
   CROWD_TOPS,
+  type CrowdFace,
   type CrowdPart,
 } from "./models/library.ts";
 import {
@@ -23,6 +25,7 @@ export interface Figure {
   variant: number;
   look: number;
   top?: string | undefined;
+  face?: CrowdFace | undefined;
   x: number;
   y: number;
   z: number;
@@ -45,6 +48,7 @@ export function dressed(
   target.top = top === undefined ? person.top : packedColour(top);
   target.bottom = person.bottom;
   target.headwear = person.headwear;
+  target.face = person.face;
   return target;
 }
 
@@ -82,6 +86,7 @@ function makePartLayers(parent: Object3D, part: CrowdPart, castShadow: boolean):
 export class Figures {
   readonly table: ClipTable = crowdRig().table;
   private readonly body: PartLayers;
+  private readonly faces: Record<CrowdFace, PartLayers>;
   private readonly tops: Record<(typeof CROWD_TOPS)[number], PartLayers>;
   private readonly bottoms: Record<(typeof CROWD_BOTTOMS)[number], PartLayers>;
   private readonly headwear: Record<(typeof CROWD_HEADWEAR)[number], PartLayers>;
@@ -90,18 +95,29 @@ export class Figures {
   private readonly position = new Vector3();
   private readonly rotation = new Quaternion();
   private readonly size = new Vector3().setScalar(FIGURE_SCALE);
-  private readonly colours: PersonColours = { skin: 0, hair: 0, top: 0, bottom: 0, headwear: 0 };
+  private readonly colours: PersonColours = {
+    skin: 0,
+    hair: 0,
+    top: 0,
+    bottom: 0,
+    headwear: 0,
+    face: CROWD_FACES[0],
+  };
   private readonly headwearColours: PersonColours = {
     skin: 0,
     hair: 0,
     top: 0,
     bottom: 0,
     headwear: 0,
+    face: CROWD_FACES[0],
   };
   private readonly rows: PoseRows = restRows();
 
   constructor(parent: Object3D, castShadow = true) {
     this.body = makePartLayers(parent, CROWD_BODY, castShadow);
+    this.faces = Object.fromEntries(
+      CROWD_FACES.map((part) => [part, makePartLayers(parent, part, castShadow)]),
+    ) as Record<CrowdFace, PartLayers>;
     this.tops = Object.fromEntries(
       CROWD_TOPS.map((part) => [part, makePartLayers(parent, part, castShadow)]),
     ) as Record<(typeof CROWD_TOPS)[number], PartLayers>;
@@ -113,6 +129,7 @@ export class Figures {
     ) as Record<(typeof CROWD_HEADWEAR)[number], PartLayers>;
     this.allLayers = [
       this.body,
+      ...Object.values(this.faces),
       ...Object.values(this.tops),
       ...Object.values(this.bottoms),
       ...Object.values(this.headwear),
@@ -148,7 +165,9 @@ export class Figures {
     this.headwearColours.top = colours.headwear;
     this.headwearColours.bottom = colours.bottom;
     const rows = motionRows(this.table, motion, this.rows);
+    const face = figure.face ?? colours.face;
     this.body[detail].pushZoned(this.base, colours, rows);
+    this.faces[face][detail].pushZoned(this.base, colours, rows);
     this.tops[outfit.top][detail].pushZoned(this.base, colours, rows);
     this.bottoms[outfit.bottom][detail].pushZoned(this.base, colours, rows);
     this.headwear[outfit.headwear][detail].pushZoned(this.base, this.headwearColours, rows);

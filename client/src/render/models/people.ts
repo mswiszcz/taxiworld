@@ -17,12 +17,24 @@ import { RIG_BONES } from "./crowdRig.ts";
 import {
   CROWD_BODY,
   CROWD_BOTTOMS,
+  CROWD_FACES,
   CROWD_HEADWEAR,
   CROWD_PARTS,
   CROWD_TOPS,
   modelNode,
+  type CrowdFace,
   type CrowdPart,
 } from "./library.ts";
+
+export const PASSENGER_FACE: Record<PassengerKind, CrowdFace> = {
+  regular: "ped_face_grin",
+  vip: "ped_face_smirk",
+  thrill: "ped_face_excited",
+  impatient: "ped_face_impatient",
+  tourist: "ped_face_surprised",
+  group: "ped_face_laugh",
+  nervous: "ped_face_surprised",
+};
 
 export const PASSENGER_HEX: Record<PassengerKind, string> = {
   regular: "#22c55e",
@@ -76,6 +88,7 @@ export const PEDESTRIAN_VARIANTS = CROWD_TOPS.length * CROWD_BOTTOMS.length * CR
 
 export interface PersonColours extends ZoneColours {
   headwear: number;
+  face: CrowdFace;
 }
 
 export interface CrowdOutfit {
@@ -104,7 +117,7 @@ const HEADWEAR = HEADWEAR_HEX.map(packedColour);
 const SKIN_CONTRAST = 60;
 const OUTFIT_CONTRAST = 30;
 
-function picked(palette: readonly number[], random: () => number): number {
+function picked<T>(palette: readonly T[], random: () => number): T {
   return palette[Math.floor(random() * palette.length)]!;
 }
 
@@ -127,7 +140,8 @@ export function dressedPerson(look: number): PersonColours {
     random,
   );
   const headwear = picked(HEADWEAR, random);
-  return { skin, hair, top, bottom, headwear };
+  const face = picked(CROWD_FACES, random);
+  return { skin, hair, top, bottom, headwear, face };
 }
 
 export function personColours(variant: number, look: number): PersonColours {
@@ -289,15 +303,17 @@ export function assembledFigureGeometry(
   variant: number,
   headwearColour: number,
   detail: "near" | "far" = "near",
+  face: CrowdFace = CROWD_FACES[0],
 ): BufferGeometry {
   const outfit = crowdOutfit(variant);
   const parts = [
     partGeometry(CROWD_BODY, detail),
+    partGeometry(face, detail),
     partGeometry(outfit.top, detail),
     partGeometry(outfit.bottom, detail),
     partGeometry(outfit.headwear, detail),
   ];
-  const hw = parts[3]!;
+  const hw = parts[4]!;
   const zone = hw.getAttribute("zone");
   const col = hw.getAttribute("color");
   if (zone && col) {

@@ -4,6 +4,15 @@ import { loadModel } from "../assets.ts";
 import type { QualityProfile } from "../quality.ts";
 
 export const CROWD_BODY = "ped_body" as const;
+export const CROWD_FACES = [
+  "ped_face_grin",
+  "ped_face_smirk",
+  "ped_face_excited",
+  "ped_face_impatient",
+  "ped_face_surprised",
+  "ped_face_laugh",
+] as const;
+export type CrowdFace = (typeof CROWD_FACES)[number];
 export const CROWD_TOPS = [
   "ped_top_tee",
   "ped_top_jacket",
@@ -24,9 +33,11 @@ export const CROWD_HEADWEAR = [
   "ped_head_beanie",
   "ped_head_parted",
   "ped_head_bun",
+  "ped_head_beard",
 ] as const;
 export const CROWD_PARTS = [
   CROWD_BODY,
+  ...CROWD_FACES,
   ...CROWD_TOPS,
   ...CROWD_BOTTOMS,
   ...CROWD_HEADWEAR,
