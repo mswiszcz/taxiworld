@@ -1,5 +1,4 @@
 import {
-  Color,
   DoubleSide,
   DynamicDrawUsage,
   InstancedBufferAttribute,
@@ -48,10 +47,6 @@ const MAX_DROP_BAND = 1.5;
 const DROP_CLEARANCE_SHARE = 0.65;
 const BILLBOARD_SPIN = 3.2;
 
-const WHITE = new Color("#ffffff");
-const CYAN = new Color("#7ce8ff");
-const GOLD = new Color("#ffc21a");
-
 const KIND_STRIPE = 0;
 const KIND_PUFF = 1;
 const KIND_STAR = 2;
@@ -59,17 +54,14 @@ const KIND_STAR = 2;
 const VERTEX_SHADER = /* glsl */ `
 attribute vec3 aAxis;
 attribute vec2 aSize;
-attribute vec3 aFill;
 attribute vec4 aMeta;
 
 varying vec2 vUv;
-varying vec3 vFill;
 varying vec4 vMeta;
 varying float vFlip;
 
 void main() {
   vUv = uv;
-  vFill = aFill;
   vMeta = aMeta;
   vFlip = aAxis.z;
 
@@ -96,11 +88,11 @@ void main() {
 
 const FRAGMENT_SHADER = /* glsl */ `
 varying vec2 vUv;
-varying vec3 vFill;
 varying vec4 vMeta;
 varying float vFlip;
 
-const vec3 INK = vec3(0.011, 0.011, 0.014);
+const vec3 SOFT_WHITE = vec3(0.92, 0.95, 1.0);
+const vec3 PURE_WHITE = vec3(1.0, 1.0, 1.0);
 
 void main() {
   float age = vMeta.x;
@@ -109,22 +101,22 @@ void main() {
   float fade = vMeta.w;
   if (fade <= 0.01) discard;
 
-  vec3 rgb = vFill;
+  vec3 rgb = PURE_WHITE;
   float alpha = 0.0;
 
   if (kind < 0.5) {
-    float head = smoothstep(0.0, 0.22, age);
-    float tail = smoothstep(0.55, 1.0, age);
+    float head = smoothstep(0.0, 0.18, age);
+    float tail = smoothstep(0.52, 1.0, age);
     float s = (vUv.x - tail) / max(0.001, head - tail);
     if (s <= 0.0 || s >= 1.0) discard;
-    if (seed > 0.5 && s > 0.14 && s < 0.23) discard;
-    float profile = pow(s, 0.65) * pow(1.0 - s, 0.42) * 1.75;
+    if (seed > 0.65 && s > 0.15 && s < 0.22) discard;
+    float profile = pow(s, 0.6) * pow(1.0 - s, 0.38) * 1.72;
     float edge = (abs(vUv.y - 0.5) * 2.0) / max(profile, 0.001);
     if (edge > 1.0) discard;
-    float ink = step(0.56, edge) + step(profile, 0.22);
-    float core = (1.0 - step(0.24, edge)) * step(0.35, s);
-    rgb = ink > 0.0 ? INK : mix(vFill, vec3(1.0), core * 0.85);
-    alpha = (1.0 - smoothstep(0.86, 1.0, edge)) * fade * 0.94;
+    float body = pow(clamp(1.0 - edge, 0.0, 1.0), 0.75);
+    float core = pow(clamp(1.0 - edge * 1.9, 0.0, 1.0), 1.6) * smoothstep(0.05, 0.45, s);
+    rgb = mix(SOFT_WHITE, PURE_WHITE, clamp(core * 0.8 + 0.25, 0.0, 1.0)) * (1.0 + 0.18 * core);
+    alpha = (body * 0.68 + core * 0.32) * fade * 0.88;
   } else if (kind < 1.5) {
     vec2 p = (vUv - 0.5) * 2.0;
     p.x *= vFlip;
@@ -135,18 +127,16 @@ void main() {
     float c3 = length(p - vec2(0.02, 0.24)) - 0.32;
     float d = min(min(c1, c2), c3);
     if (d > 0.0) discard;
-    vec3 shaded = p.y < -0.10 ? mix(vFill, vec3(0.45, 0.78, 1.0), 0.32) : vFill;
-    rgb = d > -0.13 ? INK : shaded;
-    alpha = (1.0 - smoothstep(-0.04, 0.0, d)) * fade * 0.92;
+    rgb = mix(SOFT_WHITE, PURE_WHITE, smoothstep(-0.35, 0.35, p.y));
+    alpha = smoothstep(0.0, -0.26, d) * fade * 0.62;
   } else {
     vec2 p = (vUv - 0.5) * 2.0;
     float scale = smoothstep(0.0, 0.15, age) * (1.0 - smoothstep(0.60, 1.0, age));
     p /= max(scale, 0.001);
     float star = pow(abs(p.x), 0.58) + pow(abs(p.y), 0.58) - 0.88;
     if (star > 0.0) discard;
-    vec3 inside = length(p) < 0.22 ? vec3(1.0) : vFill;
-    rgb = star > -0.18 ? INK : inside;
-    alpha = (1.0 - smoothstep(-0.05, 0.0, star)) * fade * 0.96;
+    rgb = PURE_WHITE * 1.15;
+    alpha = smoothstep(0.0, -0.35, star) * fade * 0.85;
   }
 
   if (alpha < 0.01) discard;
@@ -176,12 +166,10 @@ export class AirStripes {
 
   private readonly axisArray: Float32Array;
   private readonly sizeArray: Float32Array;
-  private readonly fillArray: Float32Array;
   private readonly metaArray: Float32Array;
 
   private readonly axisAttr: InstancedBufferAttribute;
   private readonly sizeAttr: InstancedBufferAttribute;
-  private readonly fillAttr: InstancedBufferAttribute;
   private readonly metaAttr: InstancedBufferAttribute;
 
   private readonly matrix = new Matrix4();
@@ -219,18 +207,15 @@ export class AirStripes {
 
     this.axisArray = new Float32Array(capacity * 3);
     this.sizeArray = new Float32Array(capacity * 2);
-    this.fillArray = new Float32Array(capacity * 3);
     this.metaArray = new Float32Array(capacity * 4);
 
     this.axisAttr = new InstancedBufferAttribute(this.axisArray, 3).setUsage(DynamicDrawUsage);
     this.sizeAttr = new InstancedBufferAttribute(this.sizeArray, 2).setUsage(DynamicDrawUsage);
-    this.fillAttr = new InstancedBufferAttribute(this.fillArray, 3).setUsage(DynamicDrawUsage);
     this.metaAttr = new InstancedBufferAttribute(this.metaArray, 4).setUsage(DynamicDrawUsage);
 
     const geometry = new PlaneGeometry(1, 1);
     geometry.setAttribute("aAxis", this.axisAttr);
     geometry.setAttribute("aSize", this.sizeAttr);
-    geometry.setAttribute("aFill", this.fillAttr);
     geometry.setAttribute("aMeta", this.metaAttr);
 
     const material = new ShaderMaterial({
@@ -309,7 +294,6 @@ export class AirStripes {
     this.upload(this.mesh.instanceMatrix, 16);
     this.upload(this.axisAttr, 3);
     this.upload(this.sizeAttr, 2);
-    this.upload(this.fillAttr, 3);
     this.upload(this.metaAttr, 4);
   }
 
@@ -394,7 +378,7 @@ export class AirStripes {
       upOff = 0.35 + Math.sin(angle) * cabH * (0.65 + this.random() * 0.45);
       alongOff = (this.random() * 1.6 - 0.35) * halfLen;
       const roll = this.random();
-      kind = roll < 0.68 ? KIND_STRIPE : roll < 0.82 ? KIND_PUFF : KIND_STAR;
+      kind = roll < 0.76 ? KIND_STRIPE : roll < 0.9 ? KIND_PUFF : KIND_STAR;
     } else {
       sideOff = (this.random() * 2 - 1) * halfWid * 1.25;
       const dropBand = Math.min(
@@ -404,7 +388,7 @@ export class AirStripes {
       upOff = -(0.08 + this.random() * dropBand);
       alongOff = (this.random() * 1.5 - 0.65) * halfLen;
       const roll = this.random();
-      kind = roll < 0.58 ? KIND_STRIPE : roll < 0.88 ? KIND_PUFF : KIND_STAR;
+      kind = roll < 0.72 ? KIND_STRIPE : roll < 0.92 ? KIND_PUFF : KIND_STAR;
     }
 
     const worldX = pose.x + cos * alongOff + sin * sideOff;
@@ -460,8 +444,8 @@ export class AirStripes {
     let sizeX: number;
     let sizeY: number;
     if (kind === KIND_STRIPE) {
-      sizeX = (below ? 1.6 : 1.5) + this.random() * (below ? 1.8 : 1.7) + (boosted ? 0.6 : 0);
-      sizeY = (below ? 0.12 : 0.09) + this.random() * (below ? 0.12 : 0.1);
+      sizeX = (below ? 1.9 : 1.8) + this.random() * 2.0 + (boosted ? 0.6 : 0);
+      sizeY = (below ? 0.08 : 0.06) + this.random() * (below ? 0.09 : 0.08);
       const axIdx = slot * 3;
       this.axisArray[axIdx] = this.flowDir.x;
       this.axisArray[axIdx + 1] = this.flowDir.y;
@@ -481,20 +465,6 @@ export class AirStripes {
     const szIdx = slot * 2;
     this.sizeArray[szIdx] = sizeX;
     this.sizeArray[szIdx + 1] = sizeY;
-
-    const paletteRoll = this.random();
-    let fill: Color;
-    if (kind === KIND_STAR) {
-      fill = paletteRoll < 0.55 ? GOLD : paletteRoll < 0.88 ? WHITE : CYAN;
-    } else if (boosted) {
-      fill = paletteRoll < 0.42 ? WHITE : paletteRoll < 0.68 ? CYAN : GOLD;
-    } else {
-      fill = paletteRoll < 0.55 ? WHITE : paletteRoll < 0.85 ? CYAN : GOLD;
-    }
-    const fIdx = slot * 3;
-    this.fillArray[fIdx] = fill.r;
-    this.fillArray[fIdx + 1] = fill.g;
-    this.fillArray[fIdx + 2] = fill.b;
   }
 
   private writeSlot(slot: number, eye?: Eye): void {
@@ -565,7 +535,6 @@ export class AirStripes {
     this.flips[index] = this.flips[last]!;
     this.axisArray.copyWithin(index * 3, last * 3, last * 3 + 3);
     this.sizeArray.copyWithin(index * 2, last * 2, last * 2 + 2);
-    this.fillArray.copyWithin(index * 3, last * 3, last * 3 + 3);
     this.metaArray.copyWithin(index * 4, last * 4, last * 4 + 4);
   }
 

@@ -19,25 +19,13 @@ const BASE_STATE: AirEmitState = {
 function readParticles(air: AirStripes) {
   const mat = air.mesh.instanceMatrix.array;
   const meta = (air.mesh.geometry.getAttribute("aMeta") as InstancedBufferAttribute).array;
-  const fill = (air.mesh.geometry.getAttribute("aFill") as InstancedBufferAttribute).array;
-  const items: {
-    x: number;
-    y: number;
-    z: number;
-    kind: number;
-    r: number;
-    g: number;
-    b: number;
-  }[] = [];
+  const items: { x: number; y: number; z: number; kind: number }[] = [];
   for (let i = 0; i < air.count; i++) {
     items.push({
       x: mat[i * 16 + 12]!,
       y: mat[i * 16 + 13]!,
       z: mat[i * 16 + 14]!,
       kind: meta[i * 4 + 1]!,
-      r: fill[i * 3]!,
-      g: fill[i * 3 + 1]!,
-      b: fill[i * 3 + 2]!,
     });
   }
   return items;
@@ -109,7 +97,7 @@ describe("AirStripes", () => {
     expect(run(1.6, 1.5, 1.2)).toBeGreaterThan(run(0.7, 0.7, 0.9));
   });
 
-  it("ramps density and adds gold accents during boosted or extended airtime", () => {
+  it("ramps density during boosted or extended airtime", () => {
     const normal = new AirStripes(80, 1, mulberry32(4), false);
     const boosted = new AirStripes(80, 1, mulberry32(4), false);
     const eye = new Vector3(0, 8, 16);
@@ -121,8 +109,6 @@ describe("AirStripes", () => {
     }
 
     expect(boosted.count).toBeGreaterThan(normal.count);
-    const goldCount = readParticles(boosted).filter((p) => p.r > 0.9 && p.b < 0.2).length;
-    expect(goldCount).toBeGreaterThan(0);
     normal.dispose();
     boosted.dispose();
   });
