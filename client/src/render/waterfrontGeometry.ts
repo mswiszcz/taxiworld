@@ -422,10 +422,7 @@ function clipTriangle(subject: Vec2[], clip: [Vec2, Vec2, Vec2]): Vec2[] {
   return polygon;
 }
 
-function roadFootprints(
-  layers: readonly (BufferGeometry | undefined)[],
-  cellSize: number,
-) {
+function roadFootprints(layers: readonly (BufferGeometry | undefined)[], cellSize: number) {
   const grid = new SpatialGrid<{ ring: Ring; box: [number, number, number, number] }>(cellSize);
   for (const layer of layers) {
     if (!layer) continue;

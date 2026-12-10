@@ -862,6 +862,41 @@ function smashableCandidates(site: PropSite): Candidate<SmashableProp>[] {
         const kerb = road.width / 2 + BIN_KERB;
         add("bin", offset(point, angle, 0, kerb), angle, hashUnit(osmId, 400 + i));
       });
+      if (road.kind === "minor" && road.deadEnd && road.points.length >= 2) {
+        const ends: [Vec2, Vec2][] = [
+          [road.points[0]!, road.points[1]!],
+          [road.points[road.points.length - 1]!, road.points[road.points.length - 2]!],
+        ];
+        ends.forEach(([end, prev], e) => {
+          const connected = site.roads.some(({ item: other }) => {
+            if (other === road) return false;
+            const reach = other.width / 2 + road.width / 2 + 4;
+            return other.points.some(
+              (b, i) =>
+                i > 0 && distance(end, closestPointOnSegment(end, other.points[i - 1]!, b)) < reach,
+            );
+          });
+          if (connected) return;
+          const angle = Math.atan2(end[1] - prev[1], end[0] - prev[0]);
+          const startAlong = road.width / 2 + 1.0;
+          for (let along = startAlong; along <= road.width / 2 + 3.5; along += BOLLARD_STEP) {
+            const row = [-BOLLARD_GAP, 0, BOLLARD_GAP].map((lateral) =>
+              offset(end, angle, along, lateral),
+            );
+            if (
+              row.some(
+                (point) =>
+                  onCarriageway(site.roads, point, SMASHABLE_RADIUS.bollard) ||
+                  !site.isClear(point, SMASHABLE_RADIUS.bollard + 0.3),
+              )
+            ) {
+              continue;
+            }
+            for (const point of row) add("bollard", point, angle, hashUnit(osmId, 350 + e) * 0.15);
+            break;
+          }
+        });
+      }
     }
   }
   return candidates;

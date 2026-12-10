@@ -116,7 +116,12 @@ describe("buildTerrain", () => {
   });
 
   describe("with water", () => {
-    const river = ring(0, -60, 30);
+    const river: Vec2[] = [
+      [-100, -90],
+      [100, -90],
+      [100, -30],
+      [-100, -30],
+    ];
     const pond = ring(60, 60, 12);
     const { terrain } = buildTerrain(bounds, slope, [river, pond], 3, []);
     const sampler = TerrainSampler.fromCity(terrain);

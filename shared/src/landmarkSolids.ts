@@ -45,6 +45,15 @@ export const LANDMARK_SOLIDS: readonly LandmarkSolid[] = [
     max: [3, 12],
     height: 58,
   },
+  {
+    landmark: "piccadilly-circus",
+    model: "eros_fountain",
+    at: { lat: 51.50992, lon: -0.134082 },
+    heading: -30,
+    min: [-4.25, -4.25],
+    max: [4.25, 4.25],
+    height: 9.6,
+  },
 ];
 
 export function solidFootprint(solid: LandmarkSolid, project: (point: LatLon) => Vec2): Vec2[] {

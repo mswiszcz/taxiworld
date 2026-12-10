@@ -130,8 +130,9 @@ describe("applyEffects", () => {
   });
 
   it("leaves the caller's spec intact", () => {
+    const originalMaxSpeed = spec.maxSpeed;
     under({ kind: "overdrive", remaining: 1 }, { kind: "juggernaut", remaining: 1 });
-    expect(spec.maxSpeed).toBe(38);
+    expect(spec.maxSpeed).toBe(originalMaxSpeed);
   });
 });
 

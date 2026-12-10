@@ -166,6 +166,7 @@ it.each([["london", true]] as const)(
       bridgeSpans(
         city.roads.filter((r) => r.bridge),
         surface.terrainHeight,
+        city.roads.filter((r) => !r.bridge && r.kind !== "pedestrian"),
       ),
       (x, y) => (waterfront.sample(x, y, bank) ? bank.height : surface.surfaceHeight(x, y)),
     ).filter((edge) => edge.open);
@@ -212,6 +213,7 @@ it.each(["london"] as const)(
     const spans = bridgeSpans(
       city.roads.filter((r) => r.bridge),
       surface.terrainHeight,
+      city.roads.filter((r) => !r.bridge && r.kind !== "pedestrian"),
     );
     const bank = { height: 0, gx: 0, gy: 0 };
     const grade = (x: number, y: number): number =>

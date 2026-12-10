@@ -16,8 +16,7 @@ export function renderDebugSvg(city: CityData, markers: readonly DebugMarker[] =
   );
 
   for (const area of city.areas) {
-    const fill =
-      area.kind === "water" ? "#8eb8d0" : area.kind === "park" ? "#a3c585" : "#ddd6c9";
+    const fill = area.kind === "water" ? "#8eb8d0" : area.kind === "park" ? "#a3c585" : "#ddd6c9";
     parts.push(`<polygon points="${polyPts(area.polygon)}" fill="${fill}" opacity="0.85"/>`);
   }
 
@@ -90,7 +89,10 @@ export function renderDebugSvg(city: CityData, markers: readonly DebugMarker[] =
     );
   }
 
-  for (const { label, point: [x, y] } of markers) {
+  for (const {
+    label,
+    point: [x, y],
+  } of markers) {
     parts.push(
       `<circle cx="${x}" cy="${-y}" r="4" fill="none" stroke="#e63946" stroke-width="1.2"/>`,
       `<text x="${x + 5}" y="${-y + 3}" font-size="8" font-family="monospace" fill="#e63946">${label}</text>`,

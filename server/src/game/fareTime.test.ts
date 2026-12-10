@@ -30,11 +30,13 @@ describe("fareTimeLimit", () => {
   });
 
   describe("with any fare length", () => {
-    it("never gives less than 8 s + d / 12", () => {
+    it("never gives less than expected drive seconds", () => {
       for (const length of [150, 600, 2500]) {
         const end: Vec2 = [length, 0];
         const limit = fareTimeLimit(graphOf([START, end]), START, end);
-        expect(limit).toBeGreaterThanOrEqual(length / 12 + 8);
+        expect(limit).toBeGreaterThanOrEqual(
+          length / FARE_TIME.cruiseSpeed + FARE_TIME.overheadSeconds,
+        );
       }
     });
   });

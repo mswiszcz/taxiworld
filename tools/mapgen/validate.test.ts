@@ -7,6 +7,12 @@ const ring = (cx: number, cy: number, half: number): Vec2[] => square(cx, cy, ha
 
 const BOUNDS = { minX: -500, minY: -500, maxX: 500, maxY: 500 };
 const RIVER = ring(300, 300, 100);
+const THROUGH_RIVER: Vec2[] = [
+  [200, -500],
+  [400, -500],
+  [400, 500],
+  [200, 500],
+];
 
 function buildCity(overrides: Partial<CityData> = {}): CityData {
   return {
@@ -261,10 +267,13 @@ describe("validateCity props", () => {
 
   describe("when a bank sits under the water", () => {
     it("reports the lowest bank of the body", () => {
-      const terrain = waterTerrain(BOUNDS, RIVER, -1);
-      expect(validateCity(buildCity({ terrain }), true)).toEqual([
-        "Water body 0 bank at 196,204 is 0.0 m, under its -1.0 m water plus 1.5 m",
-      ]);
+      const terrain = waterTerrain(BOUNDS, THROUGH_RIVER, -1);
+      expect(
+        validateCity(
+          buildCity({ areas: [{ kind: "water", polygon: THROUGH_RIVER }], terrain }),
+          true,
+        ),
+      ).toEqual(["Water body 0 bank at 196,-500 is 0.0 m, under its -1.0 m water plus 1.5 m"]);
     });
 
     describe("with a small pool", () => {
@@ -298,10 +307,13 @@ describe("validateCity props", () => {
     describe("when the deck skims the water", () => {
       it("reports it", () => {
         const roads = [...buildCity().roads, bridge];
-        const terrain = waterTerrain(BOUNDS, RIVER, -2);
-        expect(validateCity(buildCity({ roads, terrain }), true)).toEqual([
-          "Bridge deck at 200,306 is under 3.5 m above the water",
-        ]);
+        const terrain = waterTerrain(BOUNDS, THROUGH_RIVER, -2);
+        expect(
+          validateCity(
+            buildCity({ areas: [{ kind: "water", polygon: THROUGH_RIVER }], roads, terrain }),
+            true,
+          ),
+        ).toEqual(["Bridge deck at 200,306 is under 3.5 m above the water"]);
       });
     });
   });

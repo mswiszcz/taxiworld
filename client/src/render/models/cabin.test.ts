@@ -262,7 +262,10 @@ async function realCab(id: CarId) {
     seats: model.getObjectByName("passenger_seat")!.children.map((seat) => seat.position),
     windows: extents(glass),
     roofLine: extents(glass.filter((p) => p.y > roof - ROOF_BAND)),
-    headliner: boxes.length > 0 ? boxes.reduce((top, box) => (box.max.y > top.max.y ? box : top)) : undefined,
+    headliner:
+      boxes.length > 0
+        ? boxes.reduce((top, box) => (box.max.y > top.max.y ? box : top))
+        : undefined,
   };
 }
 

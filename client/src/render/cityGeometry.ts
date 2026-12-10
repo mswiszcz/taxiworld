@@ -12,6 +12,7 @@ import {
   Vector3,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import polygonClipping, { type Polygon } from "polygon-clipping";
 import {
   BRIDGE,
   BUMP_SHOULDER_H,
@@ -390,9 +391,15 @@ export function buildCityGeometry(
   const plazas = new PolygonGrid(
     city.areas.filter((area) => area.kind === "plaza").map((area) => area.polygon),
   );
-  const parks = new PolygonGrid(
-    city.areas.filter((area) => area.kind === "park").map((area) => area.polygon),
-  );
+  const parkPolygons = city.areas
+    .filter((area) => area.kind === "park")
+    .flatMap((area) => {
+      let ring = cleanRing(area.polygon);
+      if (ring.length < 3 || ringArea(ring) < 1) return [];
+      if (signedArea(ring) < 0) ring = ring.reverse();
+      return clipParkPolygon(ring, decor.cutouts).map(({ outer }) => outer);
+    });
+  const parks = new PolygonGrid(parkPolygons);
   const water = city.areas.filter((area) => area.kind === "water");
   const wet = waterBoxes(water);
   const river = city.bounds ? throughRiver(water, city.bounds) : undefined;
@@ -446,7 +453,16 @@ export function buildCityGeometry(
     wallAdMounts: buildings.wallAdMounts,
     drawnTops: buildings.drawnTops,
     sliceRings: buildings.sliceRings,
-    areas: buildAreas(city.areas, surface, roadIndex, plazas, river, city.bounds),
+    areas: buildAreas(
+      city.areas,
+      surface,
+      roadIndex,
+      plazas,
+      parks,
+      river,
+      city.bounds,
+      decor.cutouts,
+    ),
     grass: grassGeometry(
       city.areas,
       (x, y) => surface.surfaceHeight(x, y) + AREA_LIFT,
@@ -454,6 +470,7 @@ export function buildCityGeometry(
         !insideWaterBoxes(x, y, wet) &&
         !plazas.contains(x, y) &&
         !buildingPolys.contains(x, y) &&
+        !insideCutouts(x, y, decor.cutouts) &&
         !roadIndex.insideOther(x, y, undefined, 2.2) &&
         !insideAnyRamp(x, y, ramps),
     ),
@@ -1842,6 +1859,8 @@ class RibbonBuilder {
   private indices: number[] = [];
   private tierStarts: number[] = [];
   private uvs: number[] = [];
+  private explicitNormalIndices: number[] = [];
+  private explicitNormalValues: number[] = [];
   private lastRibbon = Infinity;
 
   constructor(
@@ -1984,7 +2003,8 @@ class RibbonBuilder {
       const scale = Math.min(KERB_MITER_LIMIT, 1 / Math.max(cos, 0.25));
       const dx = nx * scale;
       const dy = ny * scale;
-      const effW = maxReachAt ? maxReachAt(curr[0], curr[1], dx, dy, width) : width;
+      const maxWidth = cos < 0.25 ? width * 0.5 : width;
+      const effW = maxReachAt ? maxReachAt(curr[0], curr[1], dx, dy, maxWidth) : maxWidth;
       const ox = curr[0] + dx * effW;
       const oy = curr[1] + dy * effW;
       const gutterH = heightAt(curr[0], curr[1]);
@@ -2001,12 +2021,20 @@ class RibbonBuilder {
       pushVertex(curr[0], gutterH - depth, -curr[1], KERB_FACE_GUTTER);
     }
 
+    const validTopTri = (p0: Vec2, p1: Vec2, p2: Vec2): boolean =>
+      (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0]) > 1e-5;
+
     const segs = closed ? n : n - 1;
     for (let i = 0; i < segs; i++) {
       const ni = (i + 1) % n;
       const aTop = base + i * 4;
       const cTop = base + ni * 4;
-      this.indices.push(aTop, aTop + 1, cTop, aTop + 1, cTop + 1, cTop);
+      const oi = outPts[i]!;
+      const ii = line[i]!;
+      const on = outPts[ni]!;
+      const inPt = line[ni]!;
+      if (validTopTri(oi, ii, on)) this.indices.push(aTop, aTop + 1, cTop);
+      if (validTopTri(ii, inPt, on)) this.indices.push(aTop + 1, cTop + 1, cTop);
       const aFace = aTop + 2;
       const cFace = cTop + 2;
       this.indices.push(aFace, aFace + 1, cFace, aFace + 1, cFace + 1, cFace);
@@ -2088,6 +2116,13 @@ class RibbonBuilder {
     const base = this.positions.length / 3;
     const weights = surfaceWeights(surface);
     for (const [x, y] of ring) {
+      const eps = 0.5;
+      const dhdx = (heightAt(x + eps, y) - heightAt(x - eps, y)) / (2 * eps);
+      const dhdy = (heightAt(x, y + eps) - heightAt(x, y - eps)) / (2 * eps);
+      const invLen = 1 / Math.hypot(dhdx, 1, dhdy);
+      const v = this.positions.length / 3;
+      this.explicitNormalIndices.push(v);
+      this.explicitNormalValues.push(-dhdx * invLen, invLen, dhdy * invLen);
       this.positions.push(x, heightAt(x, y) + lift, -y);
       this.colors.push(color.r, color.g, color.b);
       if (this.textured) this.surfaces.push(...weights);
@@ -2205,6 +2240,19 @@ class RibbonBuilder {
       });
     }
     geometry.computeVertexNormals();
+    if (this.explicitNormalIndices.length > 0) {
+      const normalAttr = geometry.getAttribute("normal");
+      for (let i = 0; i < this.explicitNormalIndices.length; i++) {
+        const idx = this.explicitNormalIndices[i]!;
+        const base = i * 3;
+        normalAttr.setXYZ(
+          idx,
+          this.explicitNormalValues[base]!,
+          this.explicitNormalValues[base + 1]!,
+          this.explicitNormalValues[base + 2]!,
+        );
+      }
+    }
     geometry.computeBoundingSphere();
     return geometry;
   }
@@ -2213,9 +2261,9 @@ class RibbonBuilder {
 export const AREA_LIFT = 0.06;
 const AREA_COLORS = { plaza: "#C2BBB1", park: "#698C4E", parkEdge: "#B3ACA0" } as const;
 const AREA_MAX_EDGE = 8;
-const AREA_MIN_EDGE = 3;
+const AREA_MIN_EDGE = 1.2;
 const AREA_ERR = 0.015;
-const AREA_MAX_DEPTH = 6;
+const AREA_MAX_DEPTH = 7;
 const PARK_EDGE_WIDTH = 0.28;
 const PARK_EDGE_STEP = 8;
 const PARK_EDGE_LIFT = AREA_LIFT + 0.015;
@@ -2408,7 +2456,7 @@ function addAdaptiveTriangle(
   );
 }
 
-function isPlazaBasin(ring: readonly Vec2[], plazas: PolygonGrid): boolean {
+function borderedByGrid(ring: readonly Vec2[], grid: PolygonGrid): boolean {
   let cx = 0;
   let cy = 0;
   for (const [x, y] of ring) {
@@ -2417,16 +2465,39 @@ function isPlazaBasin(ring: readonly Vec2[], plazas: PolygonGrid): boolean {
   }
   cx /= ring.length;
   cy /= ring.length;
-  if (plazas.contains(cx, cy)) return true;
+  if (grid.contains(cx, cy)) return true;
   let hits = 0;
   for (const [x, y] of ring) {
     const dx = x - cx;
     const dy = y - cy;
     const len = Math.hypot(dx, dy);
     if (len < 1e-4) continue;
-    if (plazas.contains(x + (dx / len) * 0.8, y + (dy / len) * 0.8)) hits++;
+    if (grid.contains(x + (dx / len) * 0.8, y + (dy / len) * 0.8)) hits++;
   }
   return ring.length > 0 && hits * 2 >= ring.length;
+}
+
+function isPavedBasin(
+  ring: readonly Vec2[],
+  plazas: PolygonGrid,
+  parks: PolygonGrid,
+  bounds: CityData["bounds"] | undefined,
+): boolean {
+  if (ring.length < 3 || Math.abs(signedArea(ring)) >= 1500) return false;
+  if (bounds) {
+    const eps = 0.5;
+    for (const [x, y] of ring) {
+      if (
+        x <= bounds.minX + eps ||
+        x >= bounds.maxX - eps ||
+        y <= bounds.minY + eps ||
+        y >= bounds.maxY - eps
+      ) {
+        return false;
+      }
+    }
+  }
+  return borderedByGrid(ring, plazas) || !borderedByGrid(ring, parks);
 }
 
 function addLakeBanks(
@@ -2434,6 +2505,7 @@ function addLakeBanks(
   areas: readonly Area[],
   river: Area | undefined,
   plazas: PolygonGrid,
+  parks: PolygonGrid,
   surface: CitySurface,
   bounds: CityData["bounds"] | undefined,
   plazaOnly: boolean,
@@ -2579,7 +2651,7 @@ function addLakeBanks(
     if (area.kind !== "water" || area === river) continue;
     let ring = cleanRing(area.polygon);
     if (ring.length < 3 || ringArea(ring) < 1) continue;
-    if (isPlazaBasin(ring, plazas) !== plazaOnly) continue;
+    if (isPavedBasin(ring, plazas, parks, bounds) !== plazaOnly) continue;
     if (signedArea(ring) < 0) ring = ring.reverse();
     if (!started) {
       builder.tier();
@@ -2614,16 +2686,82 @@ function addLakeBanks(
   }
 }
 
+const CUTOUT_AREA_MARGIN = 0.6;
+
+function cutoutWorldPolygon(cutout: LandmarkCutout, margin = CUTOUT_AREA_MARGIN): Polygon {
+  const [ox, oy] = cutout.origin;
+  const { fx, fy } = cutout;
+  const lx = -fy;
+  const ly = fx;
+  const u0 = cutout.min[0] - margin;
+  const u1 = cutout.max[0] + margin;
+  const v0 = cutout.min[1] - margin;
+  const v1 = cutout.max[1] + margin;
+  const at = (u: number, v: number): Vec2 => [ox + u * fx + v * lx, oy + u * fy + v * ly];
+  const ring: Vec2[] = [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)];
+  return [[...ring, ring[0]!]];
+}
+
+function clipParkPolygon(
+  ring: Vec2[],
+  cutouts: readonly LandmarkCutout[] | undefined,
+  margin = CUTOUT_AREA_MARGIN,
+): { outer: Vec2[]; holes: Vec2[][] }[] {
+  if (!cutouts || cutouts.length === 0) return [{ outer: ring, holes: [] }];
+  const cutoutPolys = cutouts.map((cutout) => cutoutWorldPolygon(cutout, margin));
+  const closed: Polygon = [[...ring, ring[0]!]];
+  return polygonClipping.difference(closed, ...cutoutPolys).flatMap((poly) => {
+    const [outerRaw, ...holesRaw] = poly;
+    if (!outerRaw || outerRaw.length < 4) return [];
+    let outer = cleanRing(outerRaw.slice(0, -1) as Vec2[]);
+    if (outer.length < 3 || ringArea(outer) < 1) return [];
+    if (signedArea(outer) < 0) outer = outer.reverse();
+    const holes = holesRaw.flatMap((raw) => {
+      let hole = cleanRing(raw.slice(0, -1) as Vec2[]);
+      if (hole.length < 3 || ringArea(hole) < 1) return [];
+      if (signedArea(hole) > 0) hole = hole.reverse();
+      return [hole];
+    });
+    return [{ outer, holes }];
+  });
+}
+
+function insideCutouts(
+  x: number,
+  y: number,
+  cutouts: readonly LandmarkCutout[] | undefined,
+  margin = CUTOUT_AREA_MARGIN,
+): boolean {
+  if (!cutouts || cutouts.length === 0) return false;
+  for (const { origin, fx, fy, min, max } of cutouts) {
+    const dx = x - origin[0];
+    const dy = y - origin[1];
+    const u = dx * fx + dy * fy;
+    const v = dx * -fy + dy * fx;
+    if (
+      u >= min[0] - margin &&
+      u <= max[0] + margin &&
+      v >= min[1] - margin &&
+      v <= max[1] + margin
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function buildAreas(
   areas: readonly Area[],
   surface: CitySurface,
   roadIndex: DrivableSegmentIndex,
   plazas: PolygonGrid,
+  parks: PolygonGrid,
   river?: Area,
   bounds?: CityData["bounds"],
+  cutouts?: readonly LandmarkCutout[],
 ): BufferGeometry | undefined {
   const builder = new RibbonBuilder(true);
-  addLakeBanks(builder, areas, river, plazas, surface, bounds, false);
+  addLakeBanks(builder, areas, river, plazas, parks, surface, bounds, false);
   const waters = waterBoxes(areas);
   const parkRings: { ring: Vec2[]; waters: WaterBox[] }[] = [];
   for (const kind of ["park", "plaza"] as const) {
@@ -2636,32 +2774,40 @@ function buildAreas(
       let ring = cleanRing(area.polygon);
       if (ring.length < 3 || ringArea(ring) < 1) continue;
       if (signedArea(ring) < 0) ring = ring.reverse();
-      const xs = ring.map((p) => p[0]);
-      const ys = ring.map((p) => p[1]);
-      const [minX, maxX, minY, maxY] = [
-        Math.min(...xs),
-        Math.max(...xs),
-        Math.min(...ys),
-        Math.max(...ys),
-      ];
-      const nearWaters = waters.filter(
-        (w) => w.minX <= maxX && w.maxX >= minX && w.minY <= maxY && w.maxY >= minY,
-      );
-      if (kind === "park") parkRings.push({ ring, waters: nearWaters });
-      const faces = ShapeUtils.triangulateShape(
-        ring.map(([x, y]) => new Vector2(x, y)),
-        [],
-      );
-      for (const [i0, i1, i2] of faces) {
-        addAdaptiveTriangle(
-          builder,
-          [ring[i0!]!, ring[i1!]!, ring[i2!]!],
-          nearWaters,
-          lift,
-          surface.surfaceHeight,
-          color,
-          surf,
+      const pieces =
+        kind === "park" ? clipParkPolygon(ring, cutouts) : [{ outer: ring, holes: [] as Vec2[][] }];
+      for (const piece of pieces) {
+        const xs = piece.outer.map((p) => p[0]);
+        const ys = piece.outer.map((p) => p[1]);
+        const [minX, maxX, minY, maxY] = [
+          Math.min(...xs),
+          Math.max(...xs),
+          Math.min(...ys),
+          Math.max(...ys),
+        ];
+        const nearWaters = waters.filter(
+          (w) => w.minX <= maxX && w.maxX >= minX && w.minY <= maxY && w.maxY >= minY,
         );
+        if (kind === "park") {
+          parkRings.push({ ring: piece.outer, waters: nearWaters });
+          for (const hole of piece.holes) parkRings.push({ ring: hole, waters: nearWaters });
+        }
+        const allVerts = [...piece.outer, ...piece.holes.flat()];
+        const faces = ShapeUtils.triangulateShape(
+          piece.outer.map(([x, y]) => new Vector2(x, y)),
+          piece.holes.map((hole) => hole.map(([x, y]) => new Vector2(x, y))),
+        );
+        for (const [i0, i1, i2] of faces) {
+          addAdaptiveTriangle(
+            builder,
+            [allVerts[i0!]!, allVerts[i1!]!, allVerts[i2!]!],
+            nearWaters,
+            lift,
+            surface.surfaceHeight,
+            color,
+            surf,
+          );
+        }
       }
     }
   }
@@ -2689,6 +2835,7 @@ function buildAreas(
         const skip =
           (nearWaters.length > 0 && insideWaterBoxes(midX, midY, nearWaters)) ||
           plazas.contains(midX, midY) ||
+          insideCutouts(midX, midY, cutouts, CUTOUT_AREA_MARGIN + 0.15) ||
           roadIndex.insideOther(midX, midY, undefined, 0.35);
         if (skip) {
           flushRun();
@@ -2700,7 +2847,7 @@ function buildAreas(
       flushRun();
     }
   }
-  addLakeBanks(builder, areas, river, plazas, surface, bounds, true);
+  addLakeBanks(builder, areas, river, plazas, parks, surface, bounds, true);
   return builder.build();
 }
 
@@ -4978,10 +5125,7 @@ export function bumpSignParts(): { body: BufferGeometry; faces: BufferGeometry }
   return { body: part(1), faces: part(7) };
 }
 
-function buildRamps(
-  ramps: readonly RampProp[],
-  groundAt: HeightAt,
-): BufferGeometry | undefined {
+function buildRamps(ramps: readonly RampProp[], groundAt: HeightAt): BufferGeometry | undefined {
   if (ramps.length === 0) return undefined;
   const buf = emptyRampBuffers();
   for (const ramp of ramps) {

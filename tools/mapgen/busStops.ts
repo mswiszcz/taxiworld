@@ -45,7 +45,11 @@ function cumLengths(pts: readonly Vec2[]): number[] {
   return out;
 }
 
-function pointAt(pts: readonly Vec2[], lengths: readonly number[], s: number): { pt: Vec2; dir: Vec2 } {
+function pointAt(
+  pts: readonly Vec2[],
+  lengths: readonly number[],
+  s: number,
+): { pt: Vec2; dir: Vec2 } {
   const total = lengths.at(-1) ?? 0;
   const clamped = Math.max(0, Math.min(total, s));
   let i = 1;
@@ -171,13 +175,17 @@ export function extractStreetElements(
     buildings.some((ring) => {
       if (pointInPolygon(p[0], p[1], ring as Vec2[])) return true;
       for (let i = 0; i < ring.length; i++) {
-        if (dist(p, closestPointOnSegment(p, ring[i]!, ring[(i + 1) % ring.length]!)) < STOP_BUILDING_CLEAR) {
+        if (
+          dist(p, closestPointOnSegment(p, ring[i]!, ring[(i + 1) % ring.length]!)) <
+          STOP_BUILDING_CLEAR
+        ) {
           return true;
         }
       }
       return false;
     });
-  const inWater = (p: Vec2): boolean => water.some((ring) => pointInPolygon(p[0], p[1], ring as Vec2[]));
+  const inWater = (p: Vec2): boolean =>
+    water.some((ring) => pointInPolygon(p[0], p[1], ring as Vec2[]));
   const onShortcut = (p: Vec2): boolean =>
     shortcuts.some((s) => {
       for (let i = 1; i < s.path.length; i++) {
@@ -207,7 +215,8 @@ export function extractStreetElements(
       const sMax = e.sOffset + e.totalLength - e.trimEnd - STOP_JUNCTION_CLEAR;
       if (sMax <= sMin) continue;
       const s = Math.max(sMin, Math.min(sMax, proj.s));
-      if (roadCrossings[e.roadIndex]!.some((cs) => Math.abs(cs - s) < STOP_CROSSING_CLEAR)) continue;
+      if (roadCrossings[e.roadIndex]!.some((cs) => Math.abs(cs - s) < STOP_CROSSING_CLEAR))
+        continue;
 
       const { pt, dir: tangent } = pointAt(rawPts, lengths, s);
       const cross = tangent[0] * (raw.pt[1] - pt[1]) - tangent[1] * (raw.pt[0] - pt[0]);

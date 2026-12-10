@@ -143,9 +143,18 @@ describe("createWaterLevel", () => {
     const lake: Area = { kind: "water", polygon: square(0, 0, 20, 20) };
     const basinResolver = createWaterLevel(grid, heights, [plaza, basin], 99);
     const lakeResolver = createWaterLevel(grid, heights, [lake], 99);
-    // Corner (16, 16) sits around h=5.8 on sloped grid vs min inside ~3.6; basin level sits within 0.15m of maxGround.
+    // Corner (16, 16) sits around h=5.8 on sloped grid vs min inside ~3.6; basin level sits cleanly above maxGround.
     expect(basinResolver(basin.polygon)).toBeGreaterThan(5.0);
     expect(lakeResolver(lake.polygon)).toBe(0);
+  });
+
+  it("raises interior paved basins without a plaza area while leaving park ponds low", () => {
+    const basin: Area = { kind: "water", polygon: square(6, 6, 16, 16) };
+    const park: Area = { kind: "park", polygon: square(0, 0, 20, 20) };
+    const urbanResolver = createWaterLevel(grid, heights, [basin], 99);
+    const parkResolver = createWaterLevel(grid, heights, [park, basin], 99);
+    expect(urbanResolver(basin.polygon)).toBeGreaterThan(meshHeight(grid, heights, 16, 16));
+    expect(parkResolver(basin.polygon)).toBeLessThan(5.0);
   });
 });
 

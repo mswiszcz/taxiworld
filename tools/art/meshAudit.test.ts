@@ -119,7 +119,10 @@ describe("meshAudit", () => {
       ["wheel_fl", 1.2, 0.98],
       ["wheel_fr", 1.2, -0.82],
     ] as const) {
-      const wheel = new Mesh(new BoxGeometry(0.6, 0.6, 0.25), new MeshStandardMaterial({ name: "tyre" }));
+      const wheel = new Mesh(
+        new BoxGeometry(0.6, 0.6, 0.25),
+        new MeshStandardMaterial({ name: "tyre" }),
+      );
       wheel.name = name;
       wheel.position.set(x, 0.3, z);
       car.add(wheel);
@@ -173,10 +176,7 @@ describe("meshAudit", () => {
     const scene = makeCleanCar();
     const body = scene.getObjectByName("body") as Group;
     const oldPaint = body.children[0] as Mesh;
-    const paint = new Mesh(
-      withUv1(new BoxGeometry(4.0, 1.4, 1.8, 2, 2, 2)),
-      oldPaint.material,
-    );
+    const paint = new Mesh(withUv1(new BoxGeometry(4.0, 1.4, 1.8, 2, 2, 2)), oldPaint.material);
     paint.name = "body";
     paint.position.set(0, 0.9, 0);
     const idx = paint.geometry.getIndex()!;

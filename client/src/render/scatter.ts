@@ -530,6 +530,10 @@ const FRONTAGE_REACH = 24;
 const FRONTAGE_PROBE = 1;
 const WALL_BENCH_MIN = 5;
 const FRONTAGE_GAP = 1.3;
+const WALL_CLEARANCE: Partial<Record<ScatterKind, number>> = {
+  cafe_set: 1.05,
+  parasol: 1.25,
+};
 const FRONTAGE_KEEP = 0.55;
 const CAFE_FRONTAGE_SHARE = 0.35;
 const MID_ROW_MIN = 11;
@@ -1057,7 +1061,46 @@ class Placer implements FurnitureSite, DressingSite, ForecourtSite {
     if (this.onShortcut(shape, position, reach)) return false;
     if (this.onStep(shape)) return false;
     if (this.crownTouchesWall(kind, position)) return false;
+    if (this.bodyTouchesWall(kind, position)) return false;
+    if (this.inNarrowMedian(x, y)) return false;
     return !this.inRampCorridor(x, y, radius);
+  }
+
+  private inNarrowMedian(x: number, y: number): boolean {
+    const reach = 4 + this.widestHalf;
+    const nearby: {
+      road: Road;
+      edge: number;
+      ux: number;
+      uy: number;
+      nx: number;
+      ny: number;
+    }[] = [];
+    for (const [a, b, half, road] of this.roads.near(x, y, reach)) {
+      if (road.kind === "pedestrian" || road.bridge) continue;
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len < 1e-6) continue;
+      const [ux, uy] = direction(a, b);
+      const proj = (x - a[0]) * ux + (y - a[1]) * uy;
+      if (proj < -1 || proj > len + 1) continue;
+      const [cx, cy] = closestPointOnSegment(x, y, a, b);
+      const dx = x - cx;
+      const dy = y - cy;
+      const dist = Math.hypot(dx, dy);
+      const edge = dist - half;
+      if (edge < 0 || edge > 4 || dist < 1e-6) continue;
+      nearby.push({ road, edge, ux, uy, nx: dx / dist, ny: dy / dist });
+    }
+    for (let i = 0; i < nearby.length; i++) {
+      const a = nearby[i]!;
+      for (let j = i + 1; j < nearby.length; j++) {
+        const b = nearby[j]!;
+        if (b.road === a.road) continue;
+        if (Math.abs(a.ux * b.ux + a.uy * b.uy) <= 0.85) continue;
+        if (a.nx * b.nx + a.ny * b.ny < -0.5 && a.edge + b.edge <= 4) return true;
+      }
+    }
+    return false;
   }
 
   private onStep({ from, to, radius }: GroundShape): boolean {
@@ -1078,6 +1121,15 @@ class Placer implements FurnitureSite, DressingSite, ForecourtSite {
     for (const [a, b] of this.walls.near(position[0], position[1], reach)) {
       if (distanceToSegment(position[0], position[1], a, b) < reach - CROWN_WALL_OVERLAP)
         return true;
+    }
+    return false;
+  }
+
+  private bodyTouchesWall(kind: ScatterKind, position: Vec2): boolean {
+    const clearance = WALL_CLEARANCE[kind];
+    if (clearance === undefined) return false;
+    for (const [a, b] of this.walls.near(position[0], position[1], clearance)) {
+      if (distanceToSegment(position[0], position[1], a, b) < clearance) return true;
     }
     return false;
   }
@@ -1536,8 +1588,7 @@ function fillOpenSpaces(
         placer.place("parasol", [x, y], h);
         placer.place("cafe_set", [x + ax * 2.1, y + ay * 2.1], h);
         placer.place("cafe_set", [x - ax * 2.1, y - ay * 2.1], h + Math.PI);
-        const side = hash2(x, y, 216) < 0.45 ? "flower_cart" : "flower_planter";
-        placer.place(side, [x + px * 2.6, y + py * 2.6], h);
+        placer.place("flower_planter", [x + px * 2.6, y + py * 2.6], h);
       } else if (v < 0.85) {
         placer.place("planter", [x, y], h);
         placer.place("bench", [x + ax * 2.2, y + ay * 2.2], h + Math.PI);

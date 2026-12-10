@@ -77,8 +77,8 @@ describe("applyGroundDetail", () => {
     it("darkens puddles, lowers their roughness floor, and adds grazing sheen and soap storm uniforms", () => {
       const fragment = patchedFragment(true);
       expect(fragment).toContain("float puddle = smoothstep(0.06, 0.30, broad)");
-      expect(fragment).toContain("puddle * 0.46");
-      expect(fragment).toContain(", 0.18, 1.0);");
+      expect(fragment).toContain("puddle * 0.34");
+      expect(fragment).toContain(", 0.30, 1.0);");
       expect(fragment).toContain("roadFresnel");
       expect(fragment).toContain("uniform vec2 uSoap;");
       expect(fragment).toContain("soapFoam");

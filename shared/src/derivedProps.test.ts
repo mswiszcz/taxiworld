@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BlockadeProp, CityData, Prop } from "./city.ts";
 import { applyCityEvents } from "./cityEvents.ts";
-import {
-  BLOCKADE_CONE_SETBACK,
-  blockadeConeProps,
-  derivedSmashableProps,
-} from "./derivedProps.ts";
+import { BLOCKADE_CONE_SETBACK, blockadeConeProps, derivedSmashableProps } from "./derivedProps.ts";
 
 function city(
   props: Prop[],

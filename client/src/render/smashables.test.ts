@@ -80,9 +80,7 @@ describe("Smashables", () => {
 
     it("renders a plain body and a textured face", () => {
       expect(smashables.root.children).toHaveLength(2);
-      expect(
-        smashables.root.children.map((child) => (child as InstancedMesh).material),
-      ).toEqual([
+      expect(smashables.root.children.map((child) => (child as InstancedMesh).material)).toEqual([
         materials.plain,
         materials.sign,
       ]);

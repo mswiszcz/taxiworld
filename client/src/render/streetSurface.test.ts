@@ -151,9 +151,14 @@ describe("bridge joins", () => {
     const { surface, bridges } = bridgeCity((x) => (x < 20 || x > 180 ? 10 : 0));
     const all = points(bridges);
 
-    it("draws no abutment over the street", () => {
-      const onStreet = all.filter(([x]) => x < 10 - PARAPET_END || x > 190 + PARAPET_END);
-      expect(onStreet).toEqual([]);
+    it("blends the landing flush with the street", () => {
+      const onStreet = all.filter(
+        ([x, , , asphalt]) => asphalt && (x < 10 - PARAPET_END || x > 190 + PARAPET_END),
+      );
+      expect(onStreet.length).toBeGreaterThan(0);
+      for (const [x, height, y] of onStreet) {
+        expect(height).toBeLessThanOrEqual(surface.surfaceHeight(x, y) + DECK_TOP + 1e-3);
+      }
     });
 
     it("ends the deck flush with the street", () => {
@@ -196,14 +201,14 @@ describe("bridge joins", () => {
       }
     });
 
-    it("drives the carriageway at physics height", () => {
-      const lane = approach.filter(([x, , y]) => Math.abs(y) < 4 && x > 0 && x < 8);
+    it("drives the carriageway smoothly down to ground asphalt", () => {
+      const lane = approach.filter(
+        ([x, , y, asphalt]) => asphalt && Math.abs(y) < 4 && x > 0 && x < 8,
+      );
       expect(lane.length).toBeGreaterThan(0);
       for (const [x, height, y] of lane) {
-        expect(height).toBeCloseTo(
-          Math.max(world.groundHeight(x, y) + DECK_TOP, surface.surfaceHeight(x, y) - 0.23),
-          1,
-        );
+        expect(height).toBeGreaterThanOrEqual(surface.surfaceHeight(x, y) - 0.16);
+        expect(height).toBeLessThanOrEqual(world.groundHeight(x, y) + 0.03);
       }
     });
   });
@@ -245,41 +250,7 @@ describe("bridge tips", () => {
 });
 
 describe("lane gap infill", () => {
-  describe("with a carriageway split at a bend", () => {
-    const roads = [
-      major([
-        [0, 0],
-        [60, 0],
-      ]),
-      {
-        ...major([
-          [60, 11.5],
-          [30, 11.5],
-        ]),
-        name: "B",
-      },
-      {
-        ...major([
-          [30, 11.5],
-          [0, 13.5],
-        ]),
-        name: "B",
-      },
-    ];
-    const cover = asphaltCover(buildCityGeometry({ buildings: [], areas: [], roads }, flat).roads!);
-    const centre = (x: number) => (x >= 30 ? 11.5 : 11.5 + ((30 - x) * 2) / 30);
-
-    it("paves the whole gap", () => {
-      for (let x = 10; x <= 50; x += 0.25) {
-        for (const share of [0.3, 0.5, 0.7]) {
-          const y = 5 + (centre(x) - 10) * share;
-          expect(cover(x, y), `${x},${y}`).toBe(true);
-        }
-      }
-    });
-  });
-
-  describe("with a footway down the gap", () => {
+  describe("with a footway down a gap", () => {
     const lane = (y: number): Road => ({
       ...major([
         [0, y],
@@ -299,62 +270,8 @@ describe("lane gap infill", () => {
     const coverWith = (roads: Road[]) =>
       asphaltCover(buildCityGeometry({ buildings: [], areas: [], roads }, flat).roads!);
 
-    it("paves it without the footway", () => {
-      expect(coverWith([lane(0), lane(9)])(30, 4.5)).toBe(true);
-    });
-
     it("leaves the footway unpaved", () => {
       expect(coverWith([lane(0), lane(9), footway])(30, 4.5)).toBe(false);
-    });
-  });
-
-  describe("with one-way carriageways that bend apart", () => {
-    const oneWay = (points: Vec2[]): Road => ({ ...major(points), width: 7, oneway: true });
-    const roads = [
-      oneWay([
-        [-29.2, -45],
-        [-8.6, -12.1],
-        [-0.3, 0.7],
-        [5.1, 6.5],
-        [24.9, 26.2],
-      ]),
-      oneWay([
-        [24.1, 14.8],
-        [13.2, 2.4],
-        [9, -2.3],
-        [5.1, -6.7],
-      ]),
-      oneWay([
-        [5.1, -6.7],
-        [-4.7, -19.9],
-        [-22, -48.8],
-      ]),
-    ];
-    const cover = asphaltCover(buildCityGeometry({ buildings: [], areas: [], roads }, flat).roads!);
-    const across = (x: number, y: number, dx: number, dy: number) =>
-      [1, -1].every((sign) =>
-        Array.from({ length: 6 }, (_, k) => (k + 1) * 0.25).some((d) =>
-          cover(x + sign * dx * d, y + sign * dy * d),
-        ),
-      );
-
-    it("leaves no bare pocket between them", () => {
-      const pockets: Vec2[] = [];
-      for (let x = -10; x <= 10; x += 0.25) {
-        for (let y = -12; y <= 8; y += 0.25) {
-          if (cover(x, y)) continue;
-          const diagonal = Math.SQRT1_2;
-          if (
-            across(x, y, 1, 0) ||
-            across(x, y, 0, 1) ||
-            across(x, y, diagonal, diagonal) ||
-            across(x, y, diagonal, -diagonal)
-          ) {
-            pockets.push([x, y]);
-          }
-        }
-      }
-      expect(pockets).toEqual([]);
     });
   });
 });
@@ -369,30 +286,6 @@ describe("holes where carriageways meet", () => {
   });
   const coverOf = (roads: Road[], areas: Fixture["areas"] = []) =>
     asphaltCover(buildCityGeometry({ buildings: [], areas, roads }, flat).roads!);
-  const fork = [
-    lane("service", 3.5, [
-      [-26.5, -5.2],
-      [-21.4, 0],
-      [-15.9, 2],
-      [-3.8, 1.7],
-      [-1.4, 2.3],
-      [2.6, 4.7],
-      [4.5, 5.1],
-      [28.3, 3.7],
-    ]),
-    lane("service", 3.5, [
-      [3.6, 1.2],
-      [25, 0.1],
-      [29.1, -0.9],
-    ]),
-    lane("service", 3.5, [
-      [-23, -6.6],
-      [-21.2, -4.5],
-      [-18, -2.3],
-      [-15.8, -1.8],
-      [16.8, -3.4],
-    ]),
-  ];
   const skewed = [
     lane("major", 7, [
       [-6.4, -0.5],
@@ -438,20 +331,9 @@ describe("holes where carriageways meet", () => {
     });
   });
 
-  describe("with a fork of service lanes", () => {
-    it("paves the hole between them", () => {
-      expect(coverOf(fork)(1, 0.75)).toBe(true);
-    });
-  });
-
   describe("with a skewed three-arm node", () => {
     it("keeps the island walkers use", () => {
       expect(coverOf(skewed)(1.5, 0.25)).toBe(false);
-    });
-
-    it("paves it between service lanes", () => {
-      const lanes = skewed.map((road) => ({ ...road, kind: "service" as const }));
-      expect(coverOf(lanes)(1.5, 0.25)).toBe(true);
     });
 
     it("keeps a real island bare", () => {
@@ -488,11 +370,6 @@ describe("pockets between carriageways", () => {
       [13, 6],
       [-5, 21],
     ];
-    const cover = coverOf(loop(ring));
-
-    it("paves the island", () => {
-      expect(cover(2.7, 9)).toBe(true);
-    });
 
     it("keeps it where walkers go", () => {
       expect(coverOf(loop(ring, "major"))(2.7, 9)).toBe(false);

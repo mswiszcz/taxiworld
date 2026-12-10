@@ -279,6 +279,18 @@ export function buildingBase(footprint: Vec2[], grid: Grid): number {
   return round1(lowest);
 }
 
+export function buildingBases(terrain: Terrain, footprints: Vec2[][]): number[] {
+  const encoded: Grid = {
+    cols: terrain.cols,
+    rows: terrain.rows,
+    minX: terrain.minX,
+    minY: terrain.minY,
+    cellSize: terrain.cellSize,
+    values: decodeHeights(terrain.heights),
+  };
+  return footprints.map((footprint) => buildingBase(footprint, encoded));
+}
+
 export function buildTerrain(
   bounds: Rect,
   elevation: (point: Vec2) => number,

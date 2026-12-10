@@ -1,4 +1,11 @@
-import type { LatLon, RampProp, Shortcut, ShortcutGate, SmashableProp, Vec2 } from "@taxiworld/shared";
+import type {
+  LatLon,
+  RampProp,
+  Shortcut,
+  ShortcutGate,
+  SmashableProp,
+  Vec2,
+} from "@taxiworld/shared";
 import { polylineLength, round1, roundPoints } from "./geometry.ts";
 
 export interface BridgeOverlay {

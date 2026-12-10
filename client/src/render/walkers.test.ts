@@ -230,12 +230,12 @@ describe("Walkers", () => {
 
   describe("with many crossings", () => {
     it("jaywalks about one in forty", () => {
-      const starts = crossingChoices(3);
+      const starts = crossingChoices(5);
       const share = starts.filter((zebra) => !zebra).length / starts.length;
       expect(starts.length).toBeGreaterThan(700);
       expect(share).toBeGreaterThan(JAYWALK_SHARE * 0.6);
       expect(share).toBeLessThan(JAYWALK_SHARE * 1.4);
-    });
+    }, 20_000);
   });
 
   describe("when a car is near a crossing", () => {

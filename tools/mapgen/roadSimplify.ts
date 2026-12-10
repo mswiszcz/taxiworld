@@ -30,7 +30,12 @@ export interface SimplifyInput {
 }
 
 const RANK: Record<RoadKind, number> = { pedestrian: 0, service: 1, minor: 2, major: 3 };
-const LANE_WIDTH: Record<RoadKind, number> = { major: 3.5, minor: 3.25, service: 2.75, pedestrian: 3 };
+const LANE_WIDTH: Record<RoadKind, number> = {
+  major: 3.5,
+  minor: 3.25,
+  service: 2.75,
+  pedestrian: 3,
+};
 const MAX_DUAL_GAP = 16.0;
 const MIN_DUAL_OVERLAP = 8.0;
 const CLUSTER_EDGE_LEN = 16.0;
@@ -290,9 +295,7 @@ function mergeDegreeTwo(
     if (!other || !sameChainProps(e, other, matchLanes)) return undefined;
     if (matchWidth && Math.abs(e.width - other.width) > 0.05) return undefined;
     if (e.oneway) {
-      const aligned = atEnd
-        ? samePt(other.points[0]!, pt)
-        : samePt(other.points.at(-1)!, pt);
+      const aligned = atEnd ? samePt(other.points[0]!, pt) : samePt(other.points.at(-1)!, pt);
       if (!aligned) return undefined;
     }
     return other;
@@ -486,10 +489,7 @@ function collapseDualPass(
 
       // Require both endpoints (and midpoint) of b to lie perpendicularly abreast of a
       // (alongDist <= 2.5) so continuing end-to-end segments of the same street aren't retired.
-      const alongDist = (
-        pt: Vec2,
-        hit: { point: Vec2; tangent: Vec2 },
-      ): number =>
+      const alongDist = (pt: Vec2, hit: { point: Vec2; tangent: Vec2 }): number =>
         Math.abs((pt[0] - hit.point[0]) * hit.tangent[0] + (pt[1] - hit.point[1]) * hit.tangent[1]);
       const hitB0 = closestOnPolyline(b.points[0]!, a.points);
       const hitB1 = closestOnPolyline(b.points.at(-1)!, a.points);
@@ -652,8 +652,13 @@ function collapseDualPass(
           (d0A <= 1.5 && d1B <= 1.5 && d0B > 2.5 && d1A > 2.5) ||
           (d0B <= 1.5 && d1A <= 1.5 && d0A > 2.5 && d1B > 2.5);
         const len = dist(p0, p1) || 1;
-        const hitMid = closestOnPolyline([(p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5], target.points);
-        const par = Math.abs(((p1[0] - p0[0]) / len) * hitMid.tangent[0] + ((p1[1] - p0[1]) / len) * hitMid.tangent[1]);
+        const hitMid = closestOnPolyline(
+          [(p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5],
+          target.points,
+        );
+        const par = Math.abs(
+          ((p1[0] - p0[0]) / len) * hitMid.tangent[0] + ((p1[1] - p0[1]) / len) * hitMid.tangent[1],
+        );
         if (crosses && par < 0.72 && (!e.name || !target.name || e.name === target.name)) {
           dropCrossConnector = true;
           break;
@@ -741,7 +746,8 @@ function reconnectPlazaBreaks(
               const pathPts = roundPoints([end, hit.point]);
               if (
                 samplePolylinePoints(pathPts, 2).every(
-                  (sp, idx, arr) => idx === 0 || idx === arr.length - 1 || !blocked.contains(sp[0], sp[1]),
+                  (sp, idx, arr) =>
+                    idx === 0 || idx === arr.length - 1 || !blocked.contains(sp[0], sp[1]),
                 )
               ) {
                 connectedPts = pathPts;
@@ -760,7 +766,12 @@ function reconnectPlazaBreaks(
       if (!connectedPts && plazaIndex.contains(end[0] + ux * 2, end[1] + uy * 2)) {
         let bestDist = 42;
         for (const target of out) {
-          if (target === e || target.bridge || target.kind === "pedestrian" || target.kind === "service") {
+          if (
+            target === e ||
+            target.bridge ||
+            target.kind === "pedestrian" ||
+            target.kind === "service"
+          ) {
             continue;
           }
           const hit = closestOnPolyline([end[0] + ux * 20, end[1] + uy * 20], target.points);
@@ -772,7 +783,8 @@ function reconnectPlazaBreaks(
               const pathPts = roundPoints([end, [round1(hit.point[0]), round1(hit.point[1])]]);
               if (
                 samplePolylinePoints(pathPts, 2).every(
-                  (sp, idx, arr) => idx === 0 || idx === arr.length - 1 || !blocked.contains(sp[0], sp[1]),
+                  (sp, idx, arr) =>
+                    idx === 0 || idx === arr.length - 1 || !blocked.contains(sp[0], sp[1]),
                 )
               ) {
                 bestDist = d;
@@ -848,8 +860,13 @@ function consolidateIntersections(
     if (e.bridge || e.kind === "service") continue;
     const ia = idxOf.get(keyOf(e.points[0]!));
     const ib = idxOf.get(keyOf(e.points.at(-1)!));
-    if (ia !== undefined && ib !== undefined && ia !== ib && polylineLength(e.points) <= CLUSTER_EDGE_LEN) {
-      if ((nodes.get(jKeys[ia]!)!.level) === (nodes.get(jKeys[ib]!)!.level)) unite(ia, ib);
+    if (
+      ia !== undefined &&
+      ib !== undefined &&
+      ia !== ib &&
+      polylineLength(e.points) <= CLUSTER_EDGE_LEN
+    ) {
+      if (nodes.get(jKeys[ia]!)!.level === nodes.get(jKeys[ib]!)!.level) unite(ia, ib);
     }
   }
   for (let i = 0; i < jKeys.length; i++) {
@@ -1088,7 +1105,9 @@ function dedupeDuplicateEdges(edges: GraphEdge[], blockedBetween?: PolyIndex): G
     if (k0 === k1 && polylineLength(e.points) < 25) continue;
     const pairKey = k0 < k1 ? `${k0}|${k1}` : `${k1}|${k0}`;
     const group = byPair.get(pairKey) ?? [];
-    const dup = group.find((other) => (other.level ?? 0) === (e.level ?? 0) && sameCorridor(e, other));
+    const dup = group.find(
+      (other) => (other.level ?? 0) === (e.level ?? 0) && sameCorridor(e, other),
+    );
     if (dup) {
       if (e.oneway && dup.oneway) {
         const lenA = polylineLength(dup.points);
@@ -1368,10 +1387,12 @@ function snapSurfaceBridgeLandings(
         const epDeg = deg.get(keyOf(ep)) ?? 0;
         const nb = atStart ? e.points[1]! : e.points.at(-2)!;
         const len = dist(nb, ep) || 1;
-        const dot = ((be[0] - ep[0]) / (d || 1)) * ((ep[0] - nb[0]) / len) +
+        const dot =
+          ((be[0] - ep[0]) / (d || 1)) * ((ep[0] - nb[0]) / len) +
           ((be[1] - ep[1]) / (d || 1)) * ((ep[1] - nb[1]) / len);
         const matchesName = Boolean(bName && e.name && e.name === bName);
-        if (!matchesName && !(epDeg === 1 && dot > 0.35) && !(e.kind === "major" && d <= 12)) continue;
+        if (!matchesName && !(epDeg === 1 && dot > 0.35) && !(e.kind === "major" && d <= 12))
+          continue;
         if (!best || d < best.d) best = { edge: e, atStart, d };
       }
     }
@@ -1590,7 +1611,8 @@ function collapseSlipTriangles(edges: GraphEdge[], blockedBetween: PolyIndex): G
         const pa = ptOf.get(ka)!;
         const pb = ptOf.get(ab.to)!;
         const pc = ptOf.get(bc.to)!;
-        const area = Math.abs((pb[0] - pa[0]) * (pc[1] - pa[1]) - (pb[1] - pa[1]) * (pc[0] - pa[0])) * 0.5;
+        const area =
+          Math.abs((pb[0] - pa[0]) * (pc[1] - pa[1]) - (pb[1] - pa[1]) * (pc[0] - pa[0])) * 0.5;
         if (area >= 450) continue;
         const cx = (pa[0] + pb[0] + pc[0]) / 3;
         const cy = (pa[1] + pb[1] + pc[1]) / 3;
@@ -1652,7 +1674,10 @@ function contractSmallTriangles(
           const area =
             Math.abs((pb[0] - pa[0]) * (pc[1] - pa[1]) - (pb[1] - pa[1]) * (pc[0] - pa[0])) * 0.5;
           if (area >= maxArea) continue;
-          const c: Vec2 = [round1((pa[0] + pb[0] + pc[0]) / 3), round1((pa[1] + pb[1] + pc[1]) / 3)];
+          const c: Vec2 = [
+            round1((pa[0] + pb[0] + pc[0]) / 3),
+            round1((pa[1] + pb[1] + pc[1]) / 3),
+          ];
           if (blockedBetween.contains(c[0], c[1])) continue;
           usedVerts.add(ka);
           usedVerts.add(kb);
@@ -1686,7 +1711,8 @@ function contractSmallTriangles(
       }
       if (r1) {
         pts[pts.length - 1] = r1;
-        while (pts.length > 2 && dist(pts[pts.length - 2]!, r1) < 4.0) pts.splice(pts.length - 2, 1);
+        while (pts.length > 2 && dist(pts[pts.length - 2]!, r1) < 4.0)
+          pts.splice(pts.length - 2, 1);
       }
       const clean = roundPoints(pts);
       if (clean.length >= 2 && polylineLength(clean) >= 0.5) {

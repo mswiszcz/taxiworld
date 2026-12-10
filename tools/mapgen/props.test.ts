@@ -116,24 +116,37 @@ describe("generateProps", () => {
     });
   });
 
-  describe("with a plaza and fountain", () => {
-    it("aims a plaza ramp across the fountain toward dry ground", () => {
+  describe("with a plaza and splash pool", () => {
+    it("aims a plaza ramp across a small splash pool toward dry ground", () => {
+      const plaza = rect(0, 0, 140, 60);
+      const pool: Area = { kind: "water", polygon: rect(0, 0, 6, 3.2) };
+      const [ramp] = ramps(
+        generateProps(
+          site({
+            areas: sourced([{ kind: "plaza", polygon: plaza }, pool]),
+          }),
+        ),
+      );
+      expect(ramp).toBeDefined();
+      expect(ramp!.style).toBe("plaza");
+      // Lip aims toward the pool centre at [0, 0]
+      const toPoolX = -ramp!.position[0];
+      const toPoolY = -ramp!.position[1];
+      const dot = toPoolX * Math.cos(ramp!.heading) + toPoolY * Math.sin(ramp!.heading);
+      expect(dot).toBeGreaterThan(0);
+    });
+
+    it("refuses to launch a plaza ramp into a solid fountain monument", () => {
       const plaza = rect(0, 0, 140, 60);
       const fountain: Area = { kind: "water", polygon: rect(0, 0, 16, 16) };
-      const [ramp] = ramps(
+      const generated = ramps(
         generateProps(
           site({
             areas: sourced([{ kind: "plaza", polygon: plaza }, fountain]),
           }),
         ),
       );
-      expect(ramp).toBeDefined();
-      expect(ramp!.style).toBe("plaza");
-      // Lip aims toward the fountain centre at [0, 0]
-      const toFountainX = -ramp!.position[0];
-      const toFountainY = -ramp!.position[1];
-      const dot = toFountainX * Math.cos(ramp!.heading) + toFountainY * Math.sin(ramp!.heading);
-      expect(dot).toBeGreaterThan(0);
+      expect(generated).toEqual([]);
     });
   });
 
@@ -445,6 +458,30 @@ describe("generateProps", () => {
       expect(placed.map((p) => p.kind)).toEqual(expect.arrayContaining(["bin", "bollard"]));
       for (const { kind, position } of placed) {
         expect(Math.abs(position[0])).toBeGreaterThanOrEqual(7 + SMASHABLE_RADIUS[kind]);
+      }
+    });
+
+    it("places bollards at minor dead-end forecourts", () => {
+      const mainRoad = road(
+        [
+          [-200, -100],
+          [-200, 100],
+        ],
+        { kind: "major", width: 12 },
+      );
+      const culdesac = road(
+        [
+          [-200, 0],
+          [-120, 0],
+        ],
+        { kind: "minor", width: 8, deadEnd: true },
+      );
+      const placed = generateProps(site({ roads: sourced([mainRoad, culdesac]) })).filter(
+        (p) => p.kind === "bollard",
+      );
+      expect(placed).toHaveLength(3);
+      for (const bollard of placed) {
+        expect(bollard.position[0]).toBeGreaterThan(-120 + 4);
       }
     });
 

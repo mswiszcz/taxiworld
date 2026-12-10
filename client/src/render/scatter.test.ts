@@ -617,7 +617,12 @@ describe("plants", () => {
     it("keeps hedges away from the stop", () => {
       const park = square(0, 12, 600);
       const items = scatterStreetLife(
-        { ...emptyScatterCity, roads: [avenue], areas: [{ kind: "park", polygon: park }] },
+        {
+          ...emptyScatterCity,
+          roads: [avenue],
+          areas: [{ kind: "park", polygon: park }],
+          busStops: [{ position: [150, 8], heading: 0, shelter: true }],
+        },
         openWorld,
       );
       const stops = items.filter((item) => item.kind === "bus_stop");
@@ -843,5 +848,52 @@ describe("props beside a side road", () => {
     const reach = rails.map(({ position: [x] }) => Math.abs(x - 105) - 0.8 - 0.2);
     expect(rails.length).toBeGreaterThan(0);
     expect(Math.min(...reach)).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("frontage cafe clearance to side walls", () => {
+  it("keeps cafe_set >= 1.05 m and parasol >= 1.25 m from every building wall", () => {
+    const road: Road = {
+      kind: "minor",
+      width: 8,
+      bridge: false,
+      points: [
+        [0, 0],
+        [120, 0],
+      ],
+    };
+    const buildings: Building[] = [
+      { height: 10, base: 0, footprint: square(0, 11, 120) },
+      { height: 10, base: 0, footprint: square(0, -131, 120) },
+      // Projecting wing intruding sideways within 0.6 m of a candidate frontage spot
+      ...Array.from({ length: 12 }, (_, k) => ({
+        height: 10,
+        base: 0,
+        footprint: square(10 + k * 8, 9.2, 2),
+      })),
+    ];
+    const items = scatterStreetLife(
+      { ...emptyScatterCity, roads: [road], buildings },
+      openWorld,
+      1,
+    );
+    for (const item of items) {
+      if (item.kind !== "cafe_set" && item.kind !== "parasol") continue;
+      const minGap = Math.min(
+        ...buildings.map((b) =>
+          Math.min(
+            ...b.footprint.map((a, i) =>
+              distanceToSegment(
+                item.position[0],
+                item.position[1],
+                a,
+                b.footprint[(i + 1) % b.footprint.length]!,
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(minGap).toBeGreaterThanOrEqual(item.kind === "parasol" ? 1.25 : 1.05);
+    }
   });
 });

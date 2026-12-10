@@ -104,30 +104,47 @@ export function waterSurfaceLevel(
 }
 
 const PLAZA_BASIN_MAX_AREA = 1500;
-const PLAZA_BASIN_CLEARANCE = 0.15;
+const PLAZA_BASIN_LIFT = 0.02;
 
-function isPlazaWater(ring: readonly Vec2[], plazas: readonly Area[]): boolean {
-  if (ring.length < 3 || plazas.length === 0) return false;
-  const size = Math.abs(signedArea(ring));
-  if (size <= 0 || size >= PLAZA_BASIN_MAX_AREA) return false;
-  const [cx, cy] = ringCentroid(ring);
-  if (plazas.some((plaza) => pointInPolygon(cx, cy, plaza.polygon))) return true;
+function borderedBy(ring: readonly Vec2[], centre: Vec2, areas: readonly Area[]): boolean {
+  if (areas.some((area) => pointInPolygon(centre[0], centre[1], area.polygon))) return true;
   let hits = 0;
   for (const [x, y] of ring) {
-    const dx = x - cx;
-    const dy = y - cy;
+    const dx = x - centre[0];
+    const dy = y - centre[1];
     const len = Math.hypot(dx, dy);
     if (len < 1e-4) continue;
     const ox = x + (dx / len) * 0.8;
     const oy = y + (dy / len) * 0.8;
-    if (plazas.some((plaza) => pointInPolygon(ox, oy, plaza.polygon))) hits++;
+    if (areas.some((area) => pointInPolygon(ox, oy, area.polygon))) hits++;
   }
   return hits * 2 >= ring.length;
 }
 
+function isPavedBasin(
+  ring: readonly Vec2[],
+  grid: TerrainGrid,
+  plazas: readonly Area[],
+  parks: readonly Area[],
+): boolean {
+  if (ring.length < 3) return false;
+  const size = Math.abs(signedArea(ring));
+  if (size <= 0 || size >= PLAZA_BASIN_MAX_AREA) return false;
+  const maxX = grid.minX + (grid.cols - 1) * grid.cellSize;
+  const maxY = grid.minY + (grid.rows - 1) * grid.cellSize;
+  const eps = 0.5;
+  for (const [x, y] of ring) {
+    if (x <= grid.minX + eps || x >= maxX - eps || y <= grid.minY + eps || y >= maxY - eps) {
+      return false;
+    }
+  }
+  const centre = ringCentroid(ring);
+  return borderedBy(ring, centre, plazas) || !borderedBy(ring, centre, parks);
+}
+
 /**
- * Water elevation resolver with per-polygon caching: raises plaza-enclosed fountain basins cleanly above
- * uphill sloped perimeter plaza ground so terrain triangles never clip into the pool or stone curb.
+ * Water elevation resolver with per-polygon caching: raises paved fountain basins cleanly above
+ * uphill sloped perimeter ground so terrain triangles never clip into the pool or stone curb.
  */
 export function createWaterLevel(
   grid: TerrainGrid,
@@ -136,12 +153,13 @@ export function createWaterLevel(
   fallback: number,
 ): (polygon: readonly Vec2[]) => number {
   const plazas = areas.filter((area) => area.kind === "plaza");
+  const parks = areas.filter((area) => area.kind === "park");
   const cache = new WeakMap<readonly Vec2[], number>();
   return (polygon) => {
     const hit = cache.get(polygon);
     if (hit !== undefined) return hit;
     let level = waterSurfaceLevel(grid, heights, polygon, fallback);
-    if (isPlazaWater(polygon, plazas)) {
+    if (isPavedBasin(polygon, grid, plazas, parks)) {
       let maxGround = -Infinity;
       for (let i = 0; i < polygon.length; i++) {
         const a = polygon[i]!;
@@ -153,7 +171,7 @@ export function createWaterLevel(
         );
       }
       if (Number.isFinite(maxGround)) {
-        level = Math.max(level, maxGround - PLAZA_BASIN_CLEARANCE);
+        level = Math.max(level, maxGround + PLAZA_BASIN_LIFT);
       }
     }
     cache.set(polygon, level);

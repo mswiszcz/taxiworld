@@ -45,6 +45,7 @@ export interface PavementSegment {
   half: number;
   road: number;
   sidewalk: boolean;
+  carriageway: boolean;
   weight: number;
   mouths: readonly number[];
 }
@@ -99,6 +100,7 @@ const VARIANT_SPAN = 1 << 16;
 export const SIDEWALK_KINDS: ReadonlySet<RoadKind> = new Set(["major", "minor", "pedestrian"]);
 const MAJOR_WEIGHT = 1.2;
 const ROAD_CLEARANCE = 0.8;
+const MEDIAN_MAX_GAP = 4;
 const WALL_GAP = 0.6;
 const SAMPLES_PER_SEGMENT = 50_000;
 const SLOTS_PER_GROUP = 4;
@@ -133,6 +135,21 @@ export function crowdLod(distance: number, nearDistance = NEAR_DISTANCE): CrowdL
 function distanceToSegment(x: number, y: number, s: PavementSegment): number {
   const t = Math.min(s.length, Math.max(0, (x - s.ax) * s.tx + (y - s.ay) * s.ty));
   return Math.hypot(x - (s.ax + s.tx * t), y - (s.ay + s.ty * t));
+}
+
+function segmentGapVector(
+  x: number,
+  y: number,
+  s: PavementSegment,
+): { gap: number; nx: number; ny: number } | undefined {
+  const proj = (x - s.ax) * s.tx + (y - s.ay) * s.ty;
+  if (proj < -1 || proj > s.length + 1) return undefined;
+  const t = Math.min(s.length, Math.max(0, proj));
+  const dx = x - (s.ax + s.tx * t);
+  const dy = y - (s.ay + s.ty * t);
+  const dist = Math.hypot(dx, dy);
+  if (dist < 1e-6) return undefined;
+  return { gap: dist - s.half, nx: dx / dist, ny: dy / dist };
 }
 
 export class CrowdSpots {
@@ -171,6 +188,7 @@ export class CrowdSpots {
           half: road.width / 2,
           road: roadIndex,
           sidewalk,
+          carriageway: road.kind !== "pedestrian" && !road.bridge,
           weight: road.kind === "major" ? MAJOR_WEIGHT : 1,
           mouths: mouths.filter((s) => s > 0 && s < length),
         });
@@ -277,10 +295,35 @@ export class CrowdSpots {
     }
   }
 
+  private pinchedByRoad(segment: number, x: number, y: number): boolean {
+    const seg = this.segments[segment]!;
+    if (!seg.carriageway) return false;
+    const here = segmentGapVector(x, y, seg);
+    if (!here || here.gap < 0) return false;
+    const { cell } = this.options;
+    const nearby = this.grid.get(`${Math.floor(x / cell)},${Math.floor(y / cell)}`);
+    if (!nearby) return false;
+    for (const index of nearby) {
+      const other = this.segments[index]!;
+      if (!other.carriageway || other.road === seg.road) continue;
+      if (Math.abs(seg.tx * other.tx + seg.ty * other.ty) <= 0.85) continue;
+      const there = segmentGapVector(x, y, other);
+      if (!there || there.gap < 0) continue;
+      if (
+        here.nx * there.nx + here.ny * there.ny < -0.5 &&
+        here.gap + there.gap <= MEDIAN_MAX_GAP
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private walkable(segment: number, s: number, offset: number): boolean {
     const { x, y } = this.point(segment, s, offset, this.probe);
     return (
       !this.onRoad(x, y) &&
+      !this.pinchedByRoad(segment, x, y) &&
       !this.site.onAsphalt(x, y) &&
       this.site.isFree(x, y) &&
       !this.site.isObstructed(x, y)

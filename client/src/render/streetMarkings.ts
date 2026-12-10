@@ -287,12 +287,7 @@ function edgeStopLine(
   };
 }
 
-function emitApproachLine(
-  frame: RoadLine,
-  s: number,
-  side: -1 | 1,
-  kind: ArmLine,
-): MarkingStrip[] {
+function emitApproachLine(frame: RoadLine, s: number, side: -1 | 1, kind: ArmLine): MarkingStrip[] {
   const total = frame.lengths.at(-1)!;
   if (s < 0.1 || s > total - 0.1) return [];
   if (kind === "stop") {
@@ -392,6 +387,7 @@ function lineMarkings(
     }
     return strips;
   }
+  if (road.deadEnd) return [];
   return dashes(road, line, lengths, from, to, anchors);
 }
 
@@ -482,7 +478,10 @@ export function roadMarkings(
 
     const edgeCrossings: number[] = [];
     const emitZebraAt = (centreS: number, side: -1 | 1, addStopBehind: boolean): number => {
-      if (centreS - ZEBRA_LENGTH / 2 < usableStart + 0.3 || centreS + ZEBRA_LENGTH / 2 > usableEnd - 0.3) {
+      if (
+        centreS - ZEBRA_LENGTH / 2 < usableStart + 0.3 ||
+        centreS + ZEBRA_LENGTH / 2 > usableEnd - 0.3
+      ) {
         return 0;
       }
       const [tx0, ty0] = tangentAt(edgeLine, lengths, Math.max(0, centreS - ZEBRA_LENGTH));
@@ -493,7 +492,8 @@ export function roadMarkings(
       const [tx, ty] = tangentAt(edgeLine, lengths, centreS);
       if (
         crossings.some(
-          (other) => Math.hypot(other.centre[0] - point[0], other.centre[1] - point[1]) < ZEBRA_SPACING,
+          (other) =>
+            Math.hypot(other.centre[0] - point[0], other.centre[1] - point[1]) < ZEBRA_SPACING,
         )
       ) {
         return 0;
@@ -503,14 +503,11 @@ export function roadMarkings(
       const vMax = road.width / 2;
       const flows: KerbFlows = road.oneway ? [1, 1] : [-1, 1];
       const shift = lookShift(vMin, vMax, flows);
-      const { strips: zStrips, spanMin, spanMax } = zebraSpan(
-        road,
-        point,
-        tx,
-        ty,
-        vMin + shift,
-        vMax - shift,
-      );
+      const {
+        strips: zStrips,
+        spanMin,
+        spanMax,
+      } = zebraSpan(road, point, tx, ty, vMin + shift, vMax - shift);
       paint(TIER.crossing, ...zStrips);
       const zoneMid = (spanMin + spanMax) / 2;
       zones.push({
@@ -551,7 +548,8 @@ export function roadMarkings(
       if (lineKind && usableEnd - usableStart >= 6.0) {
         const lineS = boundary + side * JUNCTION_SETBACK;
         paint(TIER.stop, ...emitApproachLine(frame, lineS, side, lineKind));
-        endBlock = JUNCTION_SETBACK + (lineKind === "stop" ? STOP_LINE_WIDTH : GIVE_WAY_DEPTH) + 0.5;
+        endBlock =
+          JUNCTION_SETBACK + (lineKind === "stop" ? STOP_LINE_WIDTH : GIVE_WAY_DEPTH) + 0.5;
       }
 
       if (
@@ -587,7 +585,9 @@ export function roadMarkings(
         );
         const arrowS = boundary + side * (clearance + 10);
         if (arrowS > usableStart + 4 && arrowS < usableEnd - 4) {
-          decals.push(...laneArrows(frame, boundary, clearance, side, turnsFor(travel, exits), alwaysClear));
+          decals.push(
+            ...laneArrows(frame, boundary, clearance, side, turnsFor(travel, exits), alwaysClear),
+          );
         }
       }
     }

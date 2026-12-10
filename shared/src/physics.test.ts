@@ -408,6 +408,34 @@ describe("stepCar", () => {
     });
   });
 
+  describe("with a plaza fountain basin on the way", () => {
+    const basin: Vec2[] = [
+      [30, -10],
+      [50, -10],
+      [50, 10],
+      [30, 10],
+    ];
+    const plaza: Vec2[] = [
+      [-20, -40],
+      [80, -40],
+      [80, 40],
+      [-20, 40],
+    ];
+    const fountainWorld = emptyCity({
+      areas: [
+        { kind: "plaza", polygon: plaza },
+        { kind: "water", polygon: basin },
+      ],
+    });
+
+    it("blocks the car at the fountain curb rim", () => {
+      expect(fountainWorld.insideBuilding(40, 0)).toBe(true);
+      const { car, results } = drive(fountainWorld, { throttle: 1 }, 4);
+      expect(results.some((r) => r.hitWall)).toBe(true);
+      expect(car.x).toBeLessThan(30);
+    });
+  });
+
   describe("with a river through the map", () => {
     const bounds = { minX: -60, minY: -60, maxX: 60, maxY: 60 };
     const river: CityData["areas"] = [
@@ -1794,11 +1822,23 @@ describe("bridge building clearance", () => {
     [90, 10],
   ];
 
-  it("lets a cab drive across a bridge over a low undercroft while keeping ground walls solid", () => {
+  it("skips under-deck buildings overlapping a drivable bridge deck", () => {
     const world = emptyCity({
       terrain,
       roads: [bridge],
-      buildings: [{ base: 0, height: 4, footprint: undercroft }],
+      buildings: [
+        { base: 0, height: 4, footprint: undercroft },
+        {
+          base: 0,
+          height: 4,
+          footprint: [
+            [94, 24],
+            [106, 24],
+            [106, 36],
+            [94, 36],
+          ],
+        },
+      ],
     });
     expect(world.isBlocked(100, 0, 1.5)).toBe(false);
 
@@ -1808,11 +1848,13 @@ describe("bridge building clearance", () => {
     expect(crossed.x).toBeGreaterThan(120);
     expect(bridgeResults.some((r) => r.hitWall)).toBe(false);
 
-    const onGround = createCarState([50, 0], 0);
+    const onGround = createCarState([50, 0], 0, world);
     onGround.z = 0;
     const { car: groundCar, results: groundResults } = drive(world, { throttle: 1 }, 3, onGround);
-    expect(groundCar.x).toBeLessThan(90);
-    expect(groundResults.some((r) => r.hitWall)).toBe(true);
+    expect(groundCar.x).toBeGreaterThan(110);
+    expect(groundResults.some((r) => r.hitWall)).toBe(false);
+    expect(world.insideBuilding(100, 30)).toBe(true);
+    expect(world.isBlocked(94, 30, 1.5)).toBe(true);
   });
 
   it("ignores tall encroaching buildings overlapping a drivable bridge deck", () => {

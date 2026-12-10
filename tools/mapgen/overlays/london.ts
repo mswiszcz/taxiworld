@@ -3,6 +3,9 @@ import type { CityOverlay, DebugMarker, LandmarkEstate } from "../overlay.ts";
 export const LONDON_KEEP_WAYS: readonly number[] = [
   4244999, // Downing Street
   31117149, // Richmond Terrace
+  184276460, // Belvedere Road (County Hall canyon, south link)
+  507442567, // Belvedere Road (County Hall canyon, north bend)
+  507442568, // Belvedere Road (County Hall canyon)
 ];
 
 export const LONDON_PROTECTED_DEAD_ENDS: readonly string[] = ["Downing Street", "Richmond Terrace"];

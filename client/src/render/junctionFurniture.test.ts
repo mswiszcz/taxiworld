@@ -422,7 +422,17 @@ describe("street name plates", () => {
 
 describe("zebra guard rails", () => {
   const starts = Array.from({ length: 60 }, (_, k) => k * 10 + 300);
-  const roads = (x: number) => [eastWest(undefined, "minor", x), northSouth(undefined, "minor", x)];
+  const roads = (x: number) => [
+    eastWest(undefined, "major", x),
+    road(
+      "minor",
+      [
+        [x, -200],
+        [x, 0],
+      ],
+      { width: 16 },
+    ),
+  ];
   const rolled = (at: number) => hasZebra(findJunctions(roads(at)).get(`${at},0`)!);
   const at = starts.find(rolled)!;
   const plainAt = starts.find((x) => !rolled(x))!;
@@ -440,7 +450,7 @@ describe("zebra guard rails", () => {
 
     it("stops a run at an obstruction on the kerb", () => {
       const run = (list: ScatterItem[]) =>
-        list.filter((item) => item.position[0] > at + 5 && item.position[1] > 0);
+        list.filter((item) => item.position[0] > at + 11 && item.position[1] > 0);
       const whole = run(items).sort((a, b) => a.position[0] - b.position[0]);
       expect(whole.length).toBeGreaterThanOrEqual(3);
       const blocker = whole[1]!.position;
@@ -452,7 +462,7 @@ describe("zebra guard rails", () => {
 
     describe("with a shortcut mouth near a rail end", () => {
       const eastRun = items
-        .filter((item) => item.position[0] > at + 5 && item.position[1] > 0)
+        .filter((item) => item.position[0] > at + 11 && item.position[1] > 0)
         .sort((a, b) => a.position[0] - b.position[0]);
       const mouthX = eastRun[1]!.position[0] + 4.5;
       const shortcuts = [
@@ -560,7 +570,18 @@ describe("zebra guard rails", () => {
   });
 
   describe("on a tree-lined major road", () => {
-    const major = (x: number) => [eastWest("A", "major", x), northSouth("B", "major", x)];
+    const major = (x: number) => [
+      road(
+        "major",
+        [
+          [0, 0],
+          [x, 0],
+          [x + 200, 0],
+        ],
+        { name: "A" },
+      ),
+      northSouth("B", "major", x),
+    ];
     const crownsOverRails = (x: number) => {
       const items = furnish(major(x));
       const pieces = rails(items);
@@ -640,8 +661,8 @@ describe("zebra guard rails", () => {
   describe("with a building close behind the pavement", () => {
     it("leaves two metres to walk", () => {
       const shopfront: Vec2[] = [
-        [at - 60, 6.2],
-        [at + 60, 6.2],
+        [at - 60, 8.2],
+        [at + 60, 8.2],
         [at + 60, 20],
         [at - 60, 20],
       ];
@@ -684,8 +705,16 @@ describe("kerbside furniture on a long major road", () => {
 
   describe("beside a bus stop", () => {
     it("keeps clear of it", () => {
-      const stops = items.filter((item) => item.kind === "bus_stop");
-      const furniture = items.filter(
+      const withStop = scatterStreetLife(
+        {
+          ...emptyScatterCity,
+          roads: [avenue],
+          busStops: [{ position: [200, 8], heading: 0, shelter: true }],
+        },
+        openWorld,
+      );
+      const stops = withStop.filter((item) => item.kind === "bus_stop");
+      const furniture = withStop.filter(
         (item) => item.kind === "bike_rack" || item.kind === "banner_pole",
       );
       expect(stops.length).toBeGreaterThan(0);

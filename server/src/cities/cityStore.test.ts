@@ -160,10 +160,7 @@ describe("CityStore", () => {
       const { store } = await storeWith();
       const runtime = await store.runtime("london", TEST_DAY);
       expect(runtime?.events).toEqual([shut]);
-      expect(runtime?.data.props).toEqual([
-        ...shut.ends,
-        ...shut.ends.flatMap(blockadeConeProps),
-      ]);
+      expect(runtime?.data.props).toEqual([...shut.ends, ...shut.ends.flatMap(blockadeConeProps)]);
     });
 
     it("drops the oldest of three days", async () => {

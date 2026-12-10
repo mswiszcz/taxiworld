@@ -43,6 +43,14 @@ function thrownBy(chunks: ChunkPool, act: () => void): Chunk[] {
   return emit.mock.calls.flatMap(([batch]) => batch);
 }
 
+function seededRandom(seed = 1): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 2 ** 32;
+  };
+}
+
 function smashRig(groundAt: (x: number, y: number) => number = () => 0, items: ScatterItem[] = []) {
   const setBroken = vi.fn();
   const setGrowth = vi.fn();
@@ -66,6 +74,7 @@ function smashRig(groundAt: (x: number, y: number) => number = () => 0, items: S
     shake,
     chunks,
     vfx: 1,
+    random: seededRandom(),
   });
   return { smash, chunks, hit, crunch, shake, debrisPuff, setBroken, setGrowth };
 }

@@ -18,6 +18,7 @@ export interface Road {
   bridge: boolean;
   parapets?: false;
   oneway?: true;
+  deadEnd?: true;
   lanesForward?: number;
   lanesBackward?: number;
   level?: number;

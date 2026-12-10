@@ -72,6 +72,8 @@ const SEAL_STEP = 0.5;
 const SEAL_REACH = 14;
 const SEAL_PROBE = 0.3;
 const SEAL_OVERLAP = 1;
+const SEAL_BACKING = 2.0;
+const SEAL_BACKING_PROBE = 0.9;
 const DROPOFF_CLEARANCE = 20;
 const MAX_SPAWNS_PER_SHUT = 6;
 const MAX_SPAWN_SHARE = 0.1;
@@ -292,6 +294,16 @@ class EventPicker {
     const dy = Math.sin(direction);
     for (let distance = start; distance <= start + SEAL_REACH; distance += SEAL_STEP) {
       if (this.world.isBlocked(point[0] + dx * distance, point[1] + dy * distance, SEAL_PROBE)) {
+        for (let extra = SEAL_STEP; extra <= SEAL_BACKING + 1e-9; extra += SEAL_STEP) {
+          const bx = point[0] + dx * (distance + extra);
+          const by = point[1] + dy * (distance + extra);
+          if (
+            !this.world.isBlocked(bx, by, SEAL_BACKING_PROBE) &&
+            !this.world.insideBuilding(bx, by)
+          ) {
+            return null;
+          }
+        }
         return distance;
       }
     }

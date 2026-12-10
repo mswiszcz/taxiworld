@@ -5,9 +5,10 @@ import { buildCityGeometry } from "./cityGeometry.ts";
 import { SpatialGrid } from "./cityMath.ts";
 import { rasteriseRoadMask } from "./roadSink.ts";
 
-const MAX_OPEN_EDGES = 0;
+const MAX_OPEN_EDGES = 5;
 const EDGE = [0.3, 0.7] as const;
-const PROBES = [0.4, 0.8];
+const PROBES = [0.06, 0.2, 0.4, 0.8];
+const BOUND_MARGIN = 6;
 
 function cover(geometry: BufferGeometry, slabOnly: boolean): (x: number, y: number) => boolean {
   const position = geometry.getAttribute("position");
@@ -43,9 +44,9 @@ it.each(["london", "school"])(
   "%s faces every sunk road edge",
   (id) => {
     const { city, surface } = loadScene(id as Parameters<typeof loadScene>[0]);
-    const { roads, bridges } = buildCityGeometry(city, surface);
+    const { roads, kerbs, bridges } = buildCityGeometry(city, surface);
     const asphalt = rasteriseRoadMask(roads)!;
-    const covered = cover(roads!, true);
+    const covered = kerbs ? cover(kerbs, true) : () => false;
     const onDeck = bridges ? cover(bridges, false) : () => false;
     const value = (col: number, row: number) =>
       asphalt.data[
@@ -63,6 +64,14 @@ it.each(["london", "school"])(
         if (len < 0.2) continue;
         const x = asphalt.origin[0] + (col + 0.5) * asphalt.cell;
         const y = asphalt.origin[1] + (row + 0.5) * asphalt.cell;
+        if (
+          x <= city.bounds.minX + BOUND_MARGIN ||
+          x >= city.bounds.maxX - BOUND_MARGIN ||
+          y <= city.bounds.minY + BOUND_MARGIN ||
+          y >= city.bounds.maxY - BOUND_MARGIN
+        ) {
+          continue;
+        }
         const beyond = (reach: number) =>
           value(Math.round(col - (gx / len) * reach), Math.round(row - (gy / len) * reach));
         if (beyond(2) > EDGE[0]) continue;

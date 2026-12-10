@@ -283,7 +283,7 @@ const centreLine: Driver = (car) => ({
   steer: clampSteer(2 * headingError(car, [car.x + 20, slalom.start.position[1]])),
 });
 
-const DRIFT_SPEED = 26;
+const DRIFT_SPEED = 25;
 
 const drifter: Driver = (car, run) => {
   const target = lessonTarget(run);
@@ -293,8 +293,8 @@ const drifter: Driver = (car, run) => {
   return {
     ...IDLE_INPUT,
     throttle: speed > DRIFT_SPEED ? 0 : 1,
-    steer: clampSteer(1.5 * error),
-    handbrake: Math.abs(error) > 0.1 && speed > 12,
+    steer: clampSteer(1.75 * error),
+    handbrake: Math.abs(error) > 0.06 && speed > 12,
   };
 };
 

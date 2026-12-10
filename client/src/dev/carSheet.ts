@@ -1,10 +1,4 @@
-import {
-  CAR_IDS,
-  defaultPersona,
-  partNode,
-  type CarId,
-  type PartSlot,
-} from "@taxiworld/shared";
+import { CAR_IDS, defaultPersona, partNode, type CarId, type PartSlot } from "@taxiworld/shared";
 import {
   Box3,
   CanvasTexture,
@@ -252,7 +246,9 @@ async function renderCar(carId: CarId): Promise<SheetMetrics> {
     rig = buildCar(carId, { persona: driverPersona, kit: personaKit }, "plain", stockLook, "live");
     scene.add(rig.root);
     // Flush async PersonaFigure attachment microtasks before capturing panels
-    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
 
     const doorObj = rig.root.getObjectByName("door_l");
     let doorSideZ = -1;
@@ -330,7 +326,11 @@ async function renderCar(carId: CarId): Promise<SheetMetrics> {
       renderPanel(
         { x: idx * WHEEL_W, y: BIG_H * 2, w: WHEEL_W, h: WHEEL_H },
         label,
-        new Vector3(targetX + endSign * rig!.halfLength * 0.1, targetY + 0.08, sideZ * (rig!.halfWidth + dist)),
+        new Vector3(
+          targetX + endSign * rig!.halfLength * 0.1,
+          targetY + 0.08,
+          sideZ * (rig!.halfWidth + dist),
+        ),
         new Vector3(targetX, targetY, targetZ),
         34,
       );
@@ -341,14 +341,22 @@ async function renderCar(carId: CarId): Promise<SheetMetrics> {
     renderPanel(
       { x: 0, y: row4Y, w: BIG_W, h: BIG_H },
       "11. HOOD",
-      new Vector3(rig.halfLength + diag * 0.4, rig.height * 1.15 + diag * 0.32, doorSideZ * diag * 0.15),
+      new Vector3(
+        rig.halfLength + diag * 0.4,
+        rig.height * 1.15 + diag * 0.32,
+        doorSideZ * diag * 0.15,
+      ),
       new Vector3(rig.halfLength * 0.48, rig.height * 0.48, 0),
       38,
     );
     renderPanel(
       { x: BIG_W, y: row4Y, w: BIG_W, h: BIG_H },
       "12. TRUNK / BED",
-      new Vector3(-rig.halfLength - diag * 0.4, rig.height * 1.18 + diag * 0.32, doorSideZ * diag * 0.15),
+      new Vector3(
+        -rig.halfLength - diag * 0.4,
+        rig.height * 1.18 + diag * 0.32,
+        doorSideZ * diag * 0.15,
+      ),
       new Vector3(-rig.halfLength * 0.48, rig.height * 0.5, 0),
       38,
     );
@@ -366,7 +374,11 @@ async function renderCar(carId: CarId): Promise<SheetMetrics> {
     renderPanel(
       { x: BIG_W, y: BIG_H, w: BIG_W, h: BIG_H },
       "5. DOOR OPEN + DRIVER",
-      new Vector3(rig.halfLength * 0.55, rig.height * 0.85 + 0.3, doorSideZ * (rig.halfWidth + diag * 0.48)),
+      new Vector3(
+        rig.halfLength * 0.55,
+        rig.height * 0.85 + 0.3,
+        doorSideZ * (rig.halfWidth + diag * 0.48),
+      ),
       new Vector3(0, rig.height * 0.52, doorSideZ * rig.halfWidth * 0.25),
       42,
     );
@@ -387,7 +399,9 @@ async function renderCar(carId: CarId): Promise<SheetMetrics> {
     // 6. Max body kit + slammed stance
     rig = buildCar(carId, { persona: driverPersona, kit: personaKit }, "plain", maxKitLook, "live");
     scene.add(rig.root);
-    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
     stepRig(rig, PARKED, 6);
     renderPanel(
       { x: BIG_W * 2, y: BIG_H, w: BIG_W, h: BIG_H },

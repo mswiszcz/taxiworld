@@ -268,11 +268,7 @@ export function auditGenericScene(file: string, scene: Object3D): string[] {
  * - Detached kit parts, door, or license plate (`minSurfaceGap > limit`)
  */
 function isCoreBodyMesh(mesh: Mesh): boolean {
-  return (
-    mesh.name === "body" ||
-    mesh.parent?.name === "body" ||
-    mesh.name.startsWith("body_")
-  );
+  return mesh.name === "body" || mesh.parent?.name === "body" || mesh.name.startsWith("body_");
 }
 
 function quantKey(v: Vector3): string {

@@ -68,7 +68,7 @@ import {
 import { extractStreetElements } from "./busStops.ts";
 import { simplifyRoadNetwork } from "./roadSimplify.ts";
 import { generateProps, keepsDistance, type Sourced } from "./props.ts";
-import { buildTerrain } from "./terrain.ts";
+import { buildTerrain, buildingBases } from "./terrain.ts";
 import { createSiteChecks, insidePolygons } from "./validate.ts";
 
 export const OSM_ATTRIBUTION = "© OpenStreetMap contributors, ODbL";
@@ -79,10 +79,16 @@ const LEVEL_HEIGHT = 3.2;
 const SPAWN_SPACING = 35;
 const PASSAGE_MIN_RUN = 6;
 const STUB_MAX_LENGTH = 100;
-const CARVE_KINDS: ReadonlySet<RoadKind> = new Set(["major", "minor"]);
 const CARVE_SIDEWALK = 1.4;
 const CARVE_INNER_CLEARANCE = 0.9;
 const CARVE_MIN_OVERLAP = 0.25;
+const CARVE_ZERO_MIN_OVERLAP = 0.001;
+const DEAD_END_BOUND_MARGIN = 15;
+const DEAD_END_WALL_CLEAR = 4.0;
+const DEAD_END_CORRIDOR_MARGIN = 2.0;
+const DEAD_END_MAX_PULLBACK = 12;
+const DEAD_END_MIN_LENGTH = 14;
+const DEAD_END_PULLBACK_STEP = 0.5;
 const MAX_LANDMARKS = 50;
 const LANDMARK_SPACING = 70;
 const NO_SMASH_CLEARANCE = 10;
@@ -319,9 +325,15 @@ function areaRings(element: OsmElement, project: Project): { rings: Vec2[][]; un
   return { rings, unclosed };
 }
 
-export function toPolygon(ring: Vec2[], rect: Rect, minArea: number): Vec2[] | null {
+export function toPolygon(
+  ring: Vec2[],
+  rect: Rect,
+  minArea: number,
+  tolerance = SIMPLIFY_TOLERANCE,
+): Vec2[] | null {
   const clipped = clipPolygon(ring, rect);
-  const polygon = openRing(roundPoints(simplifyRing(clipped, SIMPLIFY_TOLERANCE)));
+  const simplified = tolerance > 0 ? simplifyRing(clipped, tolerance) : clipped;
+  const polygon = openRing(roundPoints(simplified));
   if (polygon.length < 3 || Math.abs(signedArea(polygon)) < minArea) return null;
   return counterClockwise(polygon);
 }
@@ -519,53 +531,215 @@ function boxOfRing(ring: readonly Vec2[]): {
   };
 }
 
-export function carveRoads(
-  footprints: readonly Footprint[],
+function overlapsArea(
+  subject: Polygon,
+  candidates: readonly (Polygon & object)[] | readonly Polygon[],
+  minArea: number,
+): boolean {
+  if (candidates.length === 0) return false;
+  return (
+    polygonsArea(
+      polygonClipping.intersection(
+        subject,
+        polygonClipping.union(candidates[0]!, ...candidates.slice(1)),
+      ),
+    ) > minArea
+  );
+}
+
+function indexedLayoutPolygons(roads: readonly Road[], bounds: Rect, offset: number) {
+  if (roads.length === 0) return [];
+  return roadLayoutPolygons(buildRoadLayout(roads, bounds), offset).map((ring) => ({
+    ring: [[...ring, ring[0]!]] as Polygon,
+    ...boxOfRing(ring),
+  }));
+}
+
+export function carveRoads<T extends { footprint: Vec2[] }>(
+  footprints: readonly T[],
   roads: readonly Road[],
   bounds: Rect,
-): Footprint[] {
-  const carveInput = roads.filter((r) => !r.bridge && CARVE_KINDS.has(r.kind));
-  const layout = buildRoadLayout(carveInput, bounds);
-  const outerPolys = roadLayoutPolygons(layout, CARVE_SIDEWALK).map((ring) => ({
-    ring: [[...ring, ring[0]!]] as Polygon,
-    ...boxOfRing(ring),
-  }));
-  const innerPolys = roadLayoutPolygons(layout, CARVE_INNER_CLEARANCE).map((ring) => ({
-    ring: [[...ring, ring[0]!]] as Polygon,
-    ...boxOfRing(ring),
-  }));
+  tolerance = SIMPLIFY_TOLERANCE,
+): T[] {
+  const majorMinor = roads.filter((r) => !r.bridge && (r.kind === "major" || r.kind === "minor"));
+  const service = roads.filter((r) => !r.bridge && r.kind === "service");
+  const mmOuter = indexedLayoutPolygons(majorMinor, bounds, CARVE_SIDEWALK);
+  const mmZero = indexedLayoutPolygons(majorMinor, bounds, 0);
+  const mmInner = indexedLayoutPolygons(majorMinor, bounds, CARVE_INNER_CLEARANCE);
+  const svcOuter = indexedLayoutPolygons(service, bounds, CARVE_SIDEWALK);
+  const svcZero = indexedLayoutPolygons(service, bounds, 0);
 
-  return footprints.flatMap((item) => {
-    const box = boxOfRing(item.footprint);
-    const nearOuter = outerPolys
-      .filter(
-        (p) => p.minX <= box.maxX && p.maxX >= box.minX && p.minY <= box.maxY && p.maxY >= box.minY,
-      )
-      .map((p) => p.ring);
-    const nearInner = innerPolys
-      .filter(
-        (p) => p.minX <= box.maxX && p.maxX >= box.minX && p.minY <= box.maxY && p.maxY >= box.minY,
-      )
-      .map((p) => p.ring);
-    const subject: Polygon = [[...item.footprint, item.footprint[0]!]];
-    if (
-      nearInner.length === 0 ||
-      polygonsArea(
-        polygonClipping.intersection(
-          subject,
-          polygonClipping.union(nearInner[0]!, ...nearInner.slice(1)),
-        ),
-      ) <= CARVE_MIN_OVERLAP
-    ) {
-      return [item];
+  const carveList = (
+    items: readonly T[],
+    outer: ReturnType<typeof indexedLayoutPolygons>,
+    zero: ReturnType<typeof indexedLayoutPolygons>,
+    inner: ReturnType<typeof indexedLayoutPolygons>,
+    edgeOnly: boolean,
+  ): T[] => {
+    if (outer.length === 0) return [...items];
+    return items.flatMap((item) => {
+      const box = boxOfRing(item.footprint);
+      const hitsBox = (p: { minX: number; minY: number; maxX: number; maxY: number }) =>
+        p.minX <= box.maxX && p.maxX >= box.minX && p.minY <= box.maxY && p.maxY >= box.minY;
+      const nearOuter = outer.filter(hitsBox).map((p) => p.ring);
+      if (nearOuter.length === 0) return [item];
+      const nearZero = zero.filter(hitsBox).map((p) => p.ring);
+      const nearInner = inner.filter(hitsBox).map((p) => p.ring);
+      const subject: Polygon = [[...item.footprint, item.footprint[0]!]];
+      const touchesCarriageway = overlapsArea(subject, nearZero, CARVE_ZERO_MIN_OVERLAP);
+      const crowdsMajorMinor = overlapsArea(subject, nearInner, CARVE_MIN_OVERLAP);
+      if (!touchesCarriageway && !crowdsMajorMinor) return [item];
+      const trimmed = polygonClipping
+        .difference(subject, ...nearOuter)
+        .flatMap((polygon) => withoutHoles(polygon))
+        .flatMap(({ ring }) => {
+          const footprint = toPolygon(
+            openRing(ring as Vec2[]),
+            bounds,
+            MIN_BUILDING_AREA,
+            tolerance,
+          );
+          return footprint ? [{ ...item, footprint }] : [];
+        });
+      if (edgeOnly && trimmed.length !== 1) return [item];
+      return trimmed;
+    });
+  };
+
+  const afterMajorMinor = carveList(footprints, mmOuter, mmZero, mmInner, false);
+  return carveList(afterMajorMinor, svcOuter, svcZero, [], true);
+}
+
+function pointSegDistance(p: Vec2, a: Vec2, b: Vec2): { dist: number; closest: Vec2 } {
+  const closest = closestPointOnSegment(p, a, b);
+  return { dist: Math.hypot(p[0] - closest[0], p[1] - closest[1]), closest };
+}
+
+function polylineLength(points: readonly Vec2[]): number {
+  let len = 0;
+  for (let i = 1; i < points.length; i++) {
+    len += Math.hypot(points[i]![0] - points[i - 1]![0], points[i]![1] - points[i - 1]![1]);
+  }
+  return len;
+}
+
+function pullBackTip(points: Vec2[], atStart: boolean, amount: number): boolean {
+  let rem = amount;
+  while (rem > 1e-6 && points.length >= 2) {
+    const tipIdx = atStart ? 0 : points.length - 1;
+    const nextIdx = atStart ? 1 : points.length - 2;
+    const tip = points[tipIdx]!;
+    const next = points[nextIdx]!;
+    const segLen = Math.hypot(next[0] - tip[0], next[1] - tip[1]);
+    if (segLen <= rem + 0.05) {
+      if (points.length === 2) return false;
+      if (atStart) points.shift();
+      else points.pop();
+      rem -= segLen;
+    } else {
+      const t = rem / segLen;
+      points[tipIdx] = [
+        Math.round((tip[0] + (next[0] - tip[0]) * t) * 100) / 100,
+        Math.round((tip[1] + (next[1] - tip[1]) * t) * 100) / 100,
+      ];
+      return true;
     }
-    return polygonClipping
-      .difference(subject, ...nearOuter)
-      .flatMap((polygon) => withoutHoles(polygon))
-      .flatMap(({ ring }) => {
-        const footprint = toPolygon(openRing(ring as Vec2[]), bounds, MIN_BUILDING_AREA);
-        return footprint ? [{ ...item, footprint }] : [];
-      });
+  }
+  return false;
+}
+
+export function finishDeadEnds(
+  roads: readonly Road[],
+  footprints: readonly Vec2[][],
+  bounds: Rect,
+): Road[] {
+  const nonPed = roads.filter((r) => r.kind !== "pedestrian" && r.points.length >= 2);
+  const bridgeEnds = roads
+    .filter((r) => r.bridge && r.points.length >= 2)
+    .flatMap((r) => [r.points[0]!, r.points.at(-1)!]);
+  const buildingBoxes = footprints.map((ring) => ({ ring, ...boxOfRing(ring) }));
+  const insideBounds = ([x, y]: Vec2) =>
+    x > bounds.minX + DEAD_END_BOUND_MARGIN &&
+    x < bounds.maxX - DEAD_END_BOUND_MARGIN &&
+    y > bounds.minY + DEAD_END_BOUND_MARGIN &&
+    y < bounds.maxY - DEAD_END_BOUND_MARGIN;
+
+  const isInteriorDeadEnd = (road: Road, tip: Vec2): boolean => {
+    if (!insideBounds(tip)) return false;
+    if (bridgeEnds.some((be) => Math.hypot(be[0] - tip[0], be[1] - tip[1]) < 5)) return false;
+    for (const other of nonPed) {
+      if (other === road) continue;
+      const reach = other.width / 2 + road.width / 2 + 2;
+      for (let i = 1; i < other.points.length; i++) {
+        if (pointSegDistance(tip, other.points[i - 1]!, other.points[i]!).dist < reach) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+
+  const hasWallAhead = (tip: Vec2, ux: number, uy: number, halfWidth: number): boolean => {
+    const need = halfWidth + DEAD_END_WALL_CLEAR;
+    const reach = need + 1;
+    const latLimit = halfWidth + DEAD_END_CORRIDOR_MARGIN;
+    for (const { ring, minX, minY, maxX, maxY } of buildingBoxes) {
+      if (
+        tip[0] + reach < minX ||
+        tip[0] - reach > maxX ||
+        tip[1] + reach < minY ||
+        tip[1] - reach > maxY
+      ) {
+        continue;
+      }
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i]!;
+        const b = ring[(i + 1) % ring.length]!;
+        const { dist, closest } = pointSegDistance(tip, a, b);
+        if (dist >= need) continue;
+        const vx = closest[0] - tip[0];
+        const vy = closest[1] - tip[1];
+        const fwd = vx * ux + vy * uy;
+        const lat = Math.abs(vx * -uy + vy * ux);
+        if (fwd > -halfWidth && lat < latLimit) return true;
+      }
+    }
+    return false;
+  };
+
+  return roads.map((road) => {
+    if (road.bridge || (road.kind !== "major" && road.kind !== "minor") || road.points.length < 2) {
+      return road;
+    }
+    const points = road.points.map((p): Vec2 => [p[0], p[1]]);
+    let interiorDeadEnd = false;
+    for (const atStart of [true, false]) {
+      const tip = atStart ? points[0]! : points.at(-1)!;
+      if (!isInteriorDeadEnd(road, tip)) continue;
+      interiorDeadEnd = true;
+      let pulled = 0;
+      while (
+        pulled < DEAD_END_MAX_PULLBACK &&
+        polylineLength(points) - DEAD_END_PULLBACK_STEP >= DEAD_END_MIN_LENGTH
+      ) {
+        const currTip = atStart ? points[0]! : points.at(-1)!;
+        const neighbor = atStart ? points[1]! : points.at(-2)!;
+        const dx = currTip[0] - neighbor[0];
+        const dy = currTip[1] - neighbor[1];
+        const len = Math.hypot(dx, dy);
+        if (len < 1e-6) break;
+        if (!hasWallAhead(currTip, dx / len, dy / len, road.width / 2)) break;
+        if (!pullBackTip(points, atStart, DEAD_END_PULLBACK_STEP)) break;
+        pulled += DEAD_END_PULLBACK_STEP;
+      }
+    }
+    if (!interiorDeadEnd) return road;
+    const isDeadEndMinor = road.kind === "minor" && !road.oneway;
+    return {
+      ...road,
+      points,
+      ...(isDeadEndMinor ? { deadEnd: true as const } : {}),
+    };
   });
 }
 
@@ -786,7 +960,12 @@ export function convertCity(
       return [{ road, line: trimPolyline(lineOf(element.id), start, end), osmId: element.id }];
     }
     const line = projectLine(element.geometry, project);
-    if (isYes(tags.tunnel) && !isArchway(tags) && VEHICULAR_HIGHWAYS.has(tags.highway ?? "")) {
+    const highwayKind = ROAD_KINDS[tags.highway ?? ""];
+    if (
+      !isArchway(tags) &&
+      VEHICULAR_HIGHWAYS.has(tags.highway ?? "") &&
+      (isYes(tags.tunnel) || (isYes(tags.covered) && highwayKind === "major"))
+    ) {
       const clipped = clipPolyline(line, bounds);
       tunnelLines.push(...clipped.map((p) => roundPoints(p)));
     }
@@ -910,7 +1089,7 @@ export function convertCity(
     resolved.map((building) => building.footprint),
   );
   const perimeter = buildPerimeter(bounds, roads, water);
-  const { terrain, bases, rawMin, rawMax } = buildTerrain(
+  const { terrain, rawMin, rawMax } = buildTerrain(
     bounds,
     (point) => elevation(unproject(point)),
     water,
@@ -918,21 +1097,45 @@ export function convertCity(
     resolved.map((building) => building.footprint),
   );
   const sampler = TerrainSampler.fromCity(terrain);
-  const demotedRoads = demoteFlatBridges(
+  const rawDemoted = demoteFlatBridges(
     perimeter.roads.map((r) => r.item),
     (x, y) => sampler.heightAt(x, y),
   ).flatMap((road) => {
     const points = dedupeConsecutive(road.points);
     return points.length >= 2 ? [{ ...road, points }] : [];
   });
-  const buildings: Building[] = resolved.map((building, k) => ({ ...building, base: bases[k]! }));
-  const carvedAreas = resolveCityAreas(areas, demotedRoads, bounds);
+  const finishedRoads = finishDeadEnds(
+    rawDemoted,
+    resolved.map((b) => b.footprint),
+    bounds,
+  );
+  const carvedFinal = carveRoads(resolved, finishedRoads, bounds, 0);
+  const withParty = partyWalls(carvedFinal.map((b) => b.footprint));
+  const finalResolved = withParty.map(({ footprint, party }, i) => {
+    const piece = carvedFinal[i]!;
+    return {
+      height: piece.height,
+      footprint,
+      ...(party.length > 0 ? { party } : {}),
+      ...(piece.landmark ? { landmark: piece.landmark } : {}),
+      ...(piece.role ? { role: piece.role } : {}),
+    };
+  });
+  const finalBases = buildingBases(
+    terrain,
+    finalResolved.map((b) => b.footprint),
+  );
+  const buildings: Building[] = finalResolved.map((building, k) => ({
+    ...building,
+    base: finalBases[k]!,
+  }));
+  const carvedAreas = resolveCityAreas(areas, finishedRoads, bounds);
   const carvedCityAreas = carvedAreas.map((a) => a.item);
   const { isFree, isClear, isAirClear, isSpawnSite } = createSiteChecks({
     bounds,
     buildings,
     areas: carvedCityAreas,
-    roads: demotedRoads,
+    roads: finishedRoads,
     terrain,
     props: perimeter.blockades,
     perimeter: perimeter.lines,
@@ -941,7 +1144,7 @@ export function convertCity(
   const { busStops, signals, roadsWithCrossings } = extractStreetElements(
     elements,
     project,
-    demotedRoads,
+    finishedRoads,
     buildings.map((b) => b.footprint),
     water,
     shortcuts,

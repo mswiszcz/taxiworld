@@ -1,11 +1,14 @@
-import type { Area, Building, CityData, LatLon, Vec2 } from "@taxiworld/shared";
+import type { Building, CityData, LatLon, Vec2 } from "@taxiworld/shared";
 import {
   DISTRICT_BBOXES,
   LANDMARK_SOLIDS,
+  fountainSpots,
   pointInPolygon,
   projectLatLon,
   type DistrictId,
+  type FountainSpot,
 } from "@taxiworld/shared";
+export { fountainSpots, type FountainSpot };
 import {
   FootprintIndex,
   bboxCentre,
@@ -14,7 +17,6 @@ import {
   direction,
   longestEdgeAngle,
   pointAlong,
-  ringCentroid,
   signedArea,
 } from "./cityMath.ts";
 import type { FacadeKind } from "./facades.ts";
@@ -162,44 +164,6 @@ function headingOf(spec: LandmarkSpec, building: Building | undefined): number {
   return (spec.heading ?? 0) * DEG;
 }
 
-export interface FountainSpot {
-  position: Vec2;
-  scale: number;
-  water: Area;
-}
-
-const FOUNTAIN_MAX_AREA = 1500;
-const FOUNTAIN_REFERENCE_SPAN = 14;
-
-function borderedByPlaza(ring: readonly Vec2[], centre: Vec2, plazas: readonly Area[]): boolean {
-  if (plazas.some((plaza) => pointInPolygon(centre[0], centre[1], plaza.polygon))) return true;
-  let hits = 0;
-  for (const [x, y] of ring) {
-    const dx = x - centre[0];
-    const dy = y - centre[1];
-    const len = Math.hypot(dx, dy);
-    if (len < 1e-4) continue;
-    const ox = x + (dx / len) * 0.8;
-    const oy = y + (dy / len) * 0.8;
-    if (plazas.some((plaza) => pointInPolygon(ox, oy, plaza.polygon))) hits++;
-  }
-  return ring.length > 0 && hits * 2 >= ring.length;
-}
-
-export function fountainSpots(areas: readonly Area[]): FountainSpot[] {
-  const plazas = areas.filter((area) => area.kind === "plaza");
-  return areas.flatMap((area) => {
-    if (area.kind !== "water") return [];
-    const size = Math.abs(signedArea(area.polygon));
-    if (size > FOUNTAIN_MAX_AREA || size < 20) return [];
-    const centre = ringCentroid(area.polygon);
-    if (!borderedByPlaza(area.polygon, centre, plazas)) return [];
-    const span = Math.sqrt(size);
-    const scale = Math.min(1.6, Math.max(0.6, span / FOUNTAIN_REFERENCE_SPAN));
-    return [{ position: centre, scale, water: area }];
-  });
-}
-
 function solidSpec(model: string): LandmarkSpec {
   const { landmark, at, heading } = LANDMARK_SOLIDS.find((solid) => solid.model === model)!;
   return { landmark, model, at, heading, hide: true };
@@ -309,12 +273,7 @@ export const LONDON_LANDMARKS: readonly LandmarkSpec[] = [
     hide: true,
     centre: true,
   },
-  {
-    landmark: "piccadilly-circus",
-    model: "eros_fountain",
-    at: { lat: 51.50992, lon: -0.134082 },
-    heading: -30,
-  },
+  solidSpec("eros_fountain"),
   {
     landmark: "chinatown",
     model: "chinatown_gate",

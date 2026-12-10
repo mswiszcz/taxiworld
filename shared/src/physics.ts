@@ -3,6 +3,7 @@ import type { AdSlot, CityData, Prop, Road, SmashableKind, Vec2 } from "./city.t
 import { decksOf, type Deck } from "./bridgeDecks.ts";
 import { blockadeCorners } from "./perimeter.ts";
 import { CAR_WIDTH_SHARE, DEEP_WATER_M2, ITEMS, TICK_DT, TRAFFIC_FLING } from "./constants.ts";
+import { fountainCurbPolygon, fountainSpots } from "./fountains.ts";
 import type { CarSpec } from "./roster.ts";
 import { TerrainSampler, type SurfacePoint } from "./terrain.ts";
 import { Waterfront, throughRiver } from "./waterfront.ts";
@@ -471,6 +472,12 @@ export class CollisionWorld {
     }
     for (const line of city.perimeter ?? []) {
       for (let i = 1; i < line.length; i++) this.addWall(line[i - 1]!, line[i]!);
+    }
+    for (const spot of fountainSpots(city.areas)) {
+      const curb = fountainCurbPolygon(spot.water.polygon);
+      if (curb.length < 3) continue;
+      this.buildingPolygons.push(curb);
+      forEachEdge(curb, (a, b) => this.addWall(a, b));
     }
     for (const area of city.areas.filter((a) => a.kind === "water")) {
       const xs = area.polygon.map((p) => p[0]);

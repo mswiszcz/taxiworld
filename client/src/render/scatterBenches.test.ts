@@ -212,7 +212,17 @@ describe("benches beside a street", () => {
         [8000, 0],
       ],
     };
-    const items = scatterStreetLife({ ...terrace(15), roads: [long] }, openWorld);
+    const items = scatterStreetLife(
+      {
+        ...terrace(15),
+        roads: [long],
+        busStops: [
+          { position: [200, 8], heading: 0, shelter: true },
+          { position: [600, 8], heading: 0, shelter: true },
+        ],
+      },
+      openWorld,
+    );
     const stops = items.filter(({ kind }) => kind === "bus_stop");
 
     it("keeps the boarding zone clear", () => {

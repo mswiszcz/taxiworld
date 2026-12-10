@@ -13,6 +13,7 @@ import {
   carveRoads,
   classifyRoad,
   convertCity,
+  finishDeadEnds,
   landmarkRank,
   selectLandmarks,
   slugify,
@@ -69,7 +70,7 @@ describe("classifyRoad", () => {
 
     it("narrows the default width", () => {
       expect(classifyRoad({ highway: "primary", oneway: "yes" })?.width).toBe(7);
-      expect(classifyRoad({ highway: "residential", oneway: "yes" })?.width).toBe(4.5);
+      expect(classifyRoad({ highway: "residential", oneway: "yes" })?.width).toBe(5);
     });
 
     it("keeps a tagged width", () => {
@@ -122,8 +123,10 @@ describe("classifyRoad", () => {
   });
 
   describe("when a yard runs through a building passage", () => {
-    it.each(["service", "pedestrian"])("skips the %s", (highway) => {
-      expect(classifyRoad({ highway, tunnel: "building_passage" })).toBeNull();
+    it.each(["service", "pedestrian"])("keeps the %s archway", (highway) => {
+      expect(classifyRoad({ highway, tunnel: "building_passage" })).toMatchObject({
+        bridge: false,
+      });
     });
   });
 
@@ -190,7 +193,7 @@ describe("carveRoads", () => {
     const pieces = carve(block(0, 0, 10));
     expect(pieces).toHaveLength(2);
     for (const footprint of pieces) {
-      expect(Math.min(...footprint.map(([, y]) => Math.abs(y)))).toBe(4);
+      expect(Math.min(...footprint.map(([, y]) => Math.abs(y)))).toBe(5.4);
     }
   });
 
@@ -202,7 +205,7 @@ describe("carveRoads", () => {
 
   describe("when the wall stands at the kerb", () => {
     it("keeps the building whole", () => {
-      const kerbside = block(0, 14.05, 10);
+      const kerbside = block(0, 15.45, 10);
       expect(carve(kerbside)).toEqual([kerbside.footprint]);
     });
   });
@@ -211,14 +214,38 @@ describe("carveRoads", () => {
     it("cuts it back to the kerb", () => {
       const [footprint, ...rest] = carve(block(0, 13.7, 10));
       expect(rest).toHaveLength(0);
-      expect(Math.min(...footprint!.map(([, y]) => y))).toBeCloseTo(4);
+      expect(Math.min(...footprint!.map(([, y]) => y))).toBeCloseTo(5.4);
     });
   });
 
   describe("with a service road", () => {
-    it("keeps the building whole", () => {
+    it("keeps a straddling archway building whole", () => {
       const yard = block(0, 0, 10);
       expect(carve(yard, { ...street, kind: "service" })).toEqual([yard.footprint]);
+    });
+
+    it("cuts an encroaching building edge back to the kerb", () => {
+      const edge = block(0, 13.7, 10);
+      const [footprint, ...rest] = carve(edge, { ...street, kind: "service" });
+      expect(rest).toHaveLength(0);
+      expect(Math.min(...footprint!.map(([, y]) => y))).toBeCloseTo(5.4);
+    });
+  });
+
+  describe("when only a sharp corner clips the carriageway", () => {
+    it("still cuts the building back to the kerb", () => {
+      const corner: ReturnType<typeof block> = {
+        osmId: 2,
+        height: 20,
+        footprint: [
+          [0, 3.7],
+          [-2, 16],
+          [2, 16],
+        ],
+      };
+      const pieces = carve(corner);
+      expect(pieces).toHaveLength(1);
+      expect(Math.min(...pieces[0]!.map(([, y]) => y))).toBeCloseTo(5.4);
     });
   });
 
@@ -686,6 +713,8 @@ describe("convertCity", () => {
         kind: "major",
         width: 12,
         bridge: false,
+        lanesForward: 2,
+        lanesBackward: 2,
         name: "High Street",
         points: [
           [-200, 0],
@@ -735,7 +764,7 @@ describe("convertCity with a landmark solid", () => {
 
   describe("when the landmark is featured", () => {
     it("adds its solids as buildings", () => {
-      expect(heightsOf(["St Martin-in-the-Fields"]).sort()).toEqual([16, 58]);
+      expect(heightsOf(["St Martin-in-the-Fields"]).sort()).toEqual([58]);
     });
   });
 
@@ -794,5 +823,89 @@ describe("convertCity with a street under a building", () => {
       expect(closed.roads).toHaveLength(2);
       expect(built(closed, 0, 0)).toBe(true);
     });
+  });
+
+  describe("when a covered major road continues past a short stub", () => {
+    it("prunes the dangling stub at the covered portal", () => {
+      const result = convertCity(
+        [
+          buildWay(10, { highway: "primary", name: "Main Road" }, [
+            [-180, 0],
+            [-60, 0],
+          ]),
+          buildWay(11, { highway: "primary", name: "Cross Road" }, [
+            [-60, -150],
+            [-60, 150],
+          ]),
+          buildWay(12, { highway: "primary", name: "Main Road" }, [
+            [-60, 0],
+            [-20, 0],
+          ]),
+          buildWay(13, { highway: "primary", name: "Main Road", covered: "yes" }, [
+            [-20, 0],
+            [60, 0],
+          ]),
+          buildWay(20, { building: "yes", height: "20" }, square(10, 0, 15)),
+        ],
+        buildConfig(200),
+        () => 10,
+      ).city;
+      expect(
+        result.roads.some((r) => r.name === "Main Road" && r.points.some(([x]) => x > -55)),
+      ).toBe(false);
+    });
+  });
+});
+
+describe("finishDeadEnds", () => {
+  const bounds = { minX: -500, minY: -500, maxX: 500, maxY: 500 };
+
+  it("pulls back interior dead-end tips from facing walls and marks minor dead ends", () => {
+    const avenue: Road = {
+      kind: "major",
+      width: 12,
+      bridge: false,
+      points: [
+        [-200, -100],
+        [-200, 100],
+      ],
+    };
+    const culdesac: Road = {
+      kind: "minor",
+      width: 8,
+      bridge: false,
+      points: [
+        [-200, 0],
+        [-105, 0],
+      ],
+    };
+    const facingWall = square(-92, 0, 8).slice(0, 4);
+    const [outAvenue, outCuldesac] = finishDeadEnds([avenue, culdesac], [facingWall], bounds);
+    expect(outAvenue!.deadEnd).toBeUndefined();
+    expect(outCuldesac!.deadEnd).toBe(true);
+    expect(outCuldesac!.points.at(-1)![0]).toBeLessThanOrEqual(-108);
+  });
+
+  it("does not mark boundary-terminated roads as deadEnd", () => {
+    const trunk: Road = {
+      kind: "major",
+      width: 12,
+      bridge: false,
+      points: [
+        [-495, 0],
+        [0, 0],
+      ],
+    };
+    const edgeRoad: Road = {
+      kind: "minor",
+      width: 8,
+      bridge: false,
+      points: [
+        [0, 0],
+        [495, 0],
+      ],
+    };
+    const [, outEdge] = finishDeadEnds([trunk, edgeRoad], [], bounds);
+    expect(outEdge!.deadEnd).toBeUndefined();
   });
 });
