@@ -2,18 +2,18 @@ import { Group, InstancedMesh, Matrix4, Texture, Vector3 } from "three";
 import { describe, expect, it, vi } from "vitest";
 import { PARODY_CREATIVES } from "@taxiworld/shared";
 import type { TextureLoad } from "./adView.ts";
-import { BusAdLayer, deckerBusMatrix } from "./busAds.ts";
+import { BusAdLayer } from "./busAds.ts";
 
 describe("BusAdLayer", () => {
   const okLoad: TextureLoad = () => Promise.resolve(new Texture());
 
-  it("mounts left-to-right side banners on both flanks of a traffic bus", async () => {
+  it("mounts left-to-right side banners on both flanks of a double-decker bus", async () => {
     const root = new Group();
     const load = vi.fn(okLoad);
     const busAds = new BusAdLayer(root, { loader: load });
     const creative = PARODY_CREATIVES.billboard[3 % PARODY_CREATIVES.billboard.length]!;
     busAds.begin();
-    busAds.push(new Matrix4(), 3, "traffic");
+    busAds.push(new Matrix4(), 3);
     busAds.end();
 
     const frameMesh = root.getObjectByName("bus_ad_frames") as InstancedMesh;
@@ -39,11 +39,11 @@ describe("BusAdLayer", () => {
     busAds.dispose();
   });
 
-  it("supports player doubleDecker buses and resets counts on begin/end", () => {
+  it("supports transformed double-decker buses and resets counts on begin/end", () => {
     const root = new Group();
     const busAds = new BusAdLayer(root, { loader: okLoad });
     busAds.begin();
-    busAds.push(deckerBusMatrix(10, 20, 0, Math.PI / 4), 0, "decker");
+    busAds.push(new Matrix4().makeRotationY(Math.PI / 4).setPosition(10, 0, -20), 0);
     busAds.end();
 
     const face = root.getObjectByName(`bus_ad:${PARODY_CREATIVES.billboard[0]}`) as InstancedMesh;
@@ -57,21 +57,18 @@ describe("BusAdLayer", () => {
     busAds.dispose();
   });
 
-  it("applies non-uniform squash-and-stretch scale to deckerBusMatrix and ad banners", () => {
+  it("applies non-uniform squash-and-stretch scale to ad banners", () => {
     const root = new Group();
     const busAds = new BusAdLayer(root, { loader: okLoad });
-    const busMatrix = deckerBusMatrix(10, 20, 0, 0, new Matrix4(), 1.25, 0.7);
+    const unitMatrix = new Matrix4().setPosition(10, 0, -20);
+    const busMatrix = new Matrix4().makeScale(1.25, 0.7, 1.25).setPosition(10, 0, -20);
     const xAxis = new Vector3();
     const yAxis = new Vector3();
     const zAxis = new Vector3();
-    busMatrix.extractBasis(xAxis, yAxis, zAxis);
-    expect(xAxis.length()).toBeCloseTo(1.25);
-    expect(yAxis.length()).toBeCloseTo(0.7);
-    expect(zAxis.length()).toBeCloseTo(1.25);
 
     busAds.begin();
-    busAds.push(deckerBusMatrix(10, 20, 0, 0), 0, "decker");
-    busAds.push(busMatrix, 0, "decker");
+    busAds.push(unitMatrix, 0);
+    busAds.push(busMatrix, 0);
     busAds.end();
 
     const face = root.getObjectByName(`bus_ad:${PARODY_CREATIVES.billboard[0]}`) as InstancedMesh;
@@ -92,7 +89,7 @@ describe("BusAdLayer", () => {
     const root = new Group();
     const busAds = new BusAdLayer(root, { loader: () => Promise.reject(new Error("offline")) });
     busAds.begin();
-    busAds.push(new Matrix4(), 1, "traffic");
+    busAds.push(new Matrix4(), 1);
     busAds.end();
     await new Promise((resolve) => setTimeout(resolve, 0));
     busAds.dispose();

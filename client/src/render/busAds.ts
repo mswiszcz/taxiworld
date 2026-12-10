@@ -17,8 +17,6 @@ import { serverUrl } from "../net/serverUrl.ts";
 import type { TextureLoad } from "./adView.ts";
 import { InstanceLayer } from "./instanceLayer.ts";
 
-export type BusKind = "traffic" | "decker";
-
 export interface BusAdOptions {
   loader?: TextureLoad;
   creatives?: readonly string[];
@@ -30,9 +28,6 @@ interface BusSpec {
 }
 
 const UP = new Vector3(0, 1, 0);
-const BUS_POS = new Vector3();
-const BUS_ROT = new Quaternion();
-const BUS_SCALE = new Vector3();
 const FRAME_COLOR = 0x222630;
 const PLACEHOLDER_COLOR = 0xf2e8cf;
 const WHITE = 0xffffff;
@@ -72,10 +67,7 @@ function makeSpec(
   };
 }
 
-const BUS_SPECS: Readonly<Record<BusKind, BusSpec>> = {
-  traffic: makeSpec(4.4, 1.1, -0.3, 2.02, 1.198, 1.216),
-  decker: makeSpec(3.12, 0.78, 0, 2.27, 1.216, 1.232),
-};
+const BUS_AD_SPEC = makeSpec(4.4, 1.1, -0.3, 2.02, 1.198, 1.216);
 
 export class BusAdLayer {
   private readonly parent: Object3D;
@@ -114,9 +106,9 @@ export class BusAdLayer {
     for (const layer of this.layers.values()) layer.begin();
   }
 
-  push(busMatrix: Matrix4, busId: number, kind: BusKind = "traffic"): void {
+  push(busMatrix: Matrix4, busId: number): void {
     if (this.disposed || this.creatives.length === 0) return;
-    const spec = BUS_SPECS[kind];
+    const spec = BUS_AD_SPEC;
     for (const local of spec.frame) {
       this.frames.pushMatrix(this.scratch.multiplyMatrices(busMatrix, local));
     }
@@ -188,20 +180,4 @@ export class BusAdLayer {
     this.textures.set(creativeId, pending);
     return pending;
   }
-}
-
-export function deckerBusMatrix(
-  x: number,
-  y: number,
-  z: number,
-  yaw: number,
-  target = new Matrix4(),
-  scaleXZ = 1,
-  scaleY = 1,
-): Matrix4 {
-  return target.compose(
-    BUS_POS.set(x, z, -y),
-    BUS_ROT.setFromAxisAngle(UP, yaw),
-    BUS_SCALE.set(scaleXZ, scaleY, scaleXZ),
-  );
 }

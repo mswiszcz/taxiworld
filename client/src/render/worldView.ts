@@ -84,14 +84,13 @@ import { Figures, type Figure, type FigureDetail } from "./figures.ts";
 import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
 import { withVertexAo } from "./vertexAo.ts";
 import { InstanceLayer } from "./instanceLayer.ts";
-import { BusAdLayer, deckerBusMatrix } from "./busAds.ts";
+import { BusAdLayer } from "./busAds.ts";
 import { JuggernautMorph, type MorphPose } from "./juggernautMorph.ts";
 import { TrafficBrakes } from "./trafficBrake.ts";
-import { DOUBLE_DECKER_SCALE } from "./cabSize.ts";
 import { buildCar, glassMaterial, takeGlass } from "./models/car.ts";
 import { isModelLoaded, loadModelFile } from "./models/library.ts";
 import { applySharedStaticShadow } from "./staticShadow.ts";
-import { busGeometry, glowGeometry } from "./models/effects.ts";
+import { glowGeometry } from "./models/effects.ts";
 import {
   bakeCabParts,
   bakedMaterial,
@@ -207,7 +206,7 @@ const SAME_LEVEL = 1.2;
 const PARCEL_HEIGHT = 1.4;
 const PARCEL_RING = 2.6;
 const CAB_FOOTPRINT: Footprint = { length: 4.4, width: 2.1 };
-const BUS_FOOTPRINT: Footprint = { length: 5.6, width: 2.4 };
+const DOUBLE_DECKER_FOOTPRINT: Footprint = { length: 9.3, width: 2.4 };
 const PERSON_FOOTPRINT: Footprint = { length: 0.8 * FIGURE_SCALE, width: 0.8 * FIGURE_SCALE };
 const CROWD_CONTACT_RANGE = 40;
 const HEAD_RISE = FIGURE_HEIGHT - PASSENGER_HEIGHT;
@@ -360,6 +359,7 @@ export class WorldView {
   private readonly trafficWheelSets = new Map<TrafficVariant, WheelSet>();
   private readonly wheels: Record<TrafficFile, InstanceLayer>;
   private readonly wheelTurns = new TrafficWheels();
+  private readonly juggernautWheels = new TrafficWheels();
   private readonly nearTraffic = new NearestCars(WHEELED_CARS);
   private readonly wheelMatrix = new Matrix4();
   private readonly cabPlacement: Placed = { x: 0, y: 0, heading: 0 };
@@ -372,7 +372,6 @@ export class WorldView {
   private readonly emblems = new Map<EmblemKind, InstanceLayer>();
   private readonly parcels: InstanceLayer;
   private readonly parcelRings: InstanceLayer;
-  private readonly buses: InstanceLayer;
   private readonly busAds: BusAdLayer;
   private readonly busAdMatrix = new Matrix4();
   private readonly immuneRings: InstanceLayer;
@@ -381,6 +380,8 @@ export class WorldView {
   private readonly kerbGroups = new Map<number, Vec2[]>();
   private readonly bodies = new Map<number, BodyDynamics>();
   private readonly tilts = new Map<number, TiltFollower>();
+  private readonly busTilts = new Map<number, TiltFollower>();
+  private readonly activeBuses = new Set<number>();
   private readonly morphs = new Map<number, JuggernautMorph>();
   private sampleAbove = 0;
   private readonly groundBelow: HeightAt = (x, y) => this.ground.height(x, y, this.sampleAbove);
@@ -438,6 +439,7 @@ export class WorldView {
             castShadow: true,
             colored: true,
             braking: true,
+            name: `traffic:${variant}`,
           }),
         ];
       }),
@@ -518,7 +520,6 @@ export class WorldView {
       );
       this.emblems.set(kind, this.layer(emblemGeometry(), material, {}));
     }
-    this.buses = this.layer(busGeometry(), bakedMaterial, { castShadow: true });
     this.busAds = new BusAdLayer(this.root);
     const immuneRing = new RingGeometry(2.7, 3.25, 40);
     immuneRing.rotateX(-Math.PI / 2);
@@ -569,9 +570,14 @@ export class WorldView {
     this.halos.begin(frame.eye);
     this.busAds.begin();
 
+    this.activeBuses.clear();
     for (const cab of frame.remotes) this.drawCab(cab, frame, false);
     this.pruneBodies(frame.remotes);
     if (frame.own) this.drawCab(frame.own, frame, true);
+    this.juggernautWheels.keep(this.activeBuses);
+    for (const net of this.busTilts.keys()) {
+      if (!this.activeBuses.has(net)) this.busTilts.delete(net);
+    }
     this.drawTraffic(frame);
     this.collectCars(frame);
     this.drawCustomers(frame);
@@ -606,6 +612,7 @@ export class WorldView {
     this.pendingCars.clear();
     this.standInCars.clear();
     this.morphs.clear();
+    this.busTilts.clear();
     this.disposed = true;
     for (const batch of this.cabBatches.values()) disposeBatch(batch);
     this.cabBatches.clear();
@@ -648,7 +655,7 @@ export class WorldView {
     const yaw = cab.heading + this.spinAngle(cab.effects, frame.time);
     const juggernaut = cab.effects.includes("juggernaut");
     const morph = cab.morph ?? this.morphFor(cab.net, juggernaut, frame.dt);
-    const baseFootprint = morph.busVisible ? BUS_FOOTPRINT : CAB_FOOTPRINT;
+    const baseFootprint = morph.busVisible ? this.busFootprint() : CAB_FOOTPRINT;
     this.shadowFootprint.length = baseFootprint.length * morph.scaleXZ;
     this.shadowFootprint.width = baseFootprint.width * morph.scaleXZ;
     this.shadows.push(
@@ -676,17 +683,26 @@ export class WorldView {
       this.halos.push(body, this.lampsOf(cab.car), cab.braking);
     }
     if (morph.busVisible) {
-      const busMatrix = deckerBusMatrix(
-        cab.x,
-        cab.y,
-        cab.z,
-        yaw,
-        this.busAdMatrix,
-        morph.scaleXZ,
-        morph.scaleY,
-      );
-      this.buses.pushMatrix(busMatrix);
-      this.busAds.push(busMatrix, cab.net, "decker");
+      this.activeBuses.add(cab.net);
+      const busMatrix = this.busTransform(cab, yaw, morph, frame.dt, frame.time);
+      const wheels = this.trafficWheelSets.get("bus")!;
+      const wheeled = wheels.spots.length > 0;
+      this.traffic.get("bus")!.pushMatrix(busMatrix, "#ffffff", Boolean(cab.braking), wheeled);
+      this.busAds.push(busMatrix, cab.net);
+      if (wheeled) {
+        this.drawWheels(
+          cab.net,
+          cab.x,
+          cab.y,
+          yaw,
+          wheels,
+          busMatrix,
+          frame.dt,
+          this.wheels.traffic,
+          this.juggernautWheels,
+        );
+      }
+      this.halos.push(busMatrix, this.trafficLamps.get("bus")!, cab.braking);
     }
     if (!own && morph.swapped) {
       this.particles.burst(
@@ -764,6 +780,45 @@ export class WorldView {
     const pixels = projectedHeight(distance, lens.fov, lens.height, SEATED_HEIGHT);
     if (this.driverLevels.level(cab.net, pixels) === "none") return;
     this.drivers.add(parsedPersona(cab.persona), this.driverMatrix.multiplyMatrices(body, seat));
+  }
+
+  private busFootprint(): Footprint {
+    const trafficBus = this.trafficFootprints.get("bus");
+    return trafficBus && trafficBus.length > 0 ? trafficBus : DOUBLE_DECKER_FOOTPRINT;
+  }
+
+  private busTransform(
+    cab: CabPose,
+    yaw: number,
+    morph: MorphPose,
+    dt: number,
+    time: number,
+  ): Matrix4 {
+    let tilt = this.busTilts.get(cab.net);
+    if (!tilt) {
+      tilt = new TiltFollower();
+      this.busTilts.set(cab.net, tilt);
+    }
+    this.sampleAbove = cab.z;
+    const airborne = cab.z - this.world.groundHeight(cab.x, cab.y, cab.z) > AIR_GAP;
+    const hoverLift =
+      !airborne && cab.effects.includes("hover")
+        ? ITEMS.hover.hoverLift + Math.sin(time * 8 + cab.net) * 0.08
+        : 0;
+    const ground = wheelGround(
+      this.groundBelow,
+      cab.x,
+      cab.y,
+      cab.z,
+      yaw,
+      this.trafficAxles.get("bus") ?? DEFAULT_AXLES,
+      tilt.ground,
+    );
+    const { busAdMatrix: matrix, step } = this;
+    matrix.makeTranslation(cab.x, cab.z + hoverLift, -cab.y);
+    matrix.multiply(step.makeRotationY(yaw));
+    applyTilt(matrix, tilt.step(ground, airborne, dt), step);
+    return matrix.multiply(step.makeScale(morph.scaleXZ, morph.scaleY, morph.scaleXZ));
   }
 
   private leaning(
@@ -991,12 +1046,14 @@ export class WorldView {
     this.wheelTurns.keep(near);
     const matrix = this.trafficMatrix;
     if (own) {
-      const scale = own.effects.includes("juggernaut") ? DOUBLE_DECKER_SCALE : 1;
+      const bus = own.morph?.busVisible ?? own.effects.includes("juggernaut");
+      const base = bus ? this.busFootprint() : CAB_FOOTPRINT;
+      const scale = own.morph?.scaleXZ ?? 1;
       this.cabPlacement.x = own.x;
       this.cabPlacement.y = own.y;
       this.cabPlacement.heading = own.heading + this.spinAngle(own.effects, frame.time);
-      this.cabFootprint.length = CAB_FOOTPRINT.length * scale;
-      this.cabFootprint.width = CAB_FOOTPRINT.width * scale;
+      this.cabFootprint.length = base.length * scale;
+      this.cabFootprint.width = base.width * scale;
     }
     for (const [id, pose] of traffic) {
       const look = trafficLook(id);
@@ -1016,9 +1073,18 @@ export class WorldView {
       const wheels = this.trafficWheelSets.get(look.variant)!;
       const wheeled = near.has(id) && wheels.spots.length > 0;
       this.traffic.get(look.variant)!.pushMatrix(matrix, look.color, braking, wheeled);
-      if (look.variant === "bus") this.busAds.push(matrix, id, "traffic");
+      if (look.variant === "bus") this.busAds.push(matrix, id);
       if (wheeled)
-        this.drawWheels(id, pose, wheels, matrix, dt, this.wheels[trafficFile(look.variant)]);
+        this.drawWheels(
+          id,
+          pose.x,
+          pose.y,
+          pose.heading,
+          wheels,
+          matrix,
+          dt,
+          this.wheels[trafficFile(look.variant)],
+        );
       this.halos.push(matrix, this.trafficLamps.get(look.variant)!, braking);
       this.shadows.push(pose.x + shove.x, pose.y + shove.y, z, pose.heading, footprint);
     }
@@ -1040,21 +1106,16 @@ export class WorldView {
 
   private drawWheels(
     id: number,
-    pose: Pose,
+    x: number,
+    y: number,
+    heading: number,
     wheels: WheelSet,
     body: Matrix4,
     dt: number,
     layer: InstanceLayer,
+    turns: TrafficWheels = this.wheelTurns,
   ): void {
-    const { spin, steer } = this.wheelTurns.turn(
-      id,
-      pose.x,
-      pose.y,
-      pose.heading,
-      wheels.radius,
-      wheels.wheelbase,
-      dt,
-    );
+    const { spin, steer } = turns.turn(id, x, y, heading, wheels.radius, wheels.wheelbase, dt);
     const { step } = this;
     for (const spot of wheels.spots) {
       const yaw = (spot.front ? steer : 0) + (spot.right ? Math.PI : 0);

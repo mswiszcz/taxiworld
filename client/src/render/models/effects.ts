@@ -6,20 +6,7 @@ import {
   Group,
   SphereGeometry,
 } from "three";
-import { bakeGeometry, ball, box, paint } from "./parts.ts";
-
-export function busGeometry(): BufferGeometry {
-  const root = new Group();
-  const red = paint("#c8102e", 0.45, 0.1);
-  const glass = paint("#1e2a36", 0.2, 0.3);
-  root.add(box([5.6, 1.5, 2.4], red, [0, 1.15, 0]));
-  root.add(box([5.4, 0.55, 2.42], glass, [0, 1.6, 0]));
-  root.add(box([5.6, 1.45, 2.4], red, [0, 2.65, 0]));
-  root.add(box([5.4, 0.55, 2.42], glass, [0, 2.95, 0]));
-  root.add(box([5.6, 0.12, 2.4], paint("#f4f1ea", 0.6), [0, 3.42, 0]));
-  root.add(box([0.06, 0.4, 1.8], paint("#ffd23f", 0.4), [2.83, 3.05, 0]));
-  return bakeGeometry(root);
-}
+import { bakeGeometry, ball, paint } from "./parts.ts";
 
 export function umbrellaGeometry(radius = 3.4, panels = 8): BufferGeometry {
   const dome = new SphereGeometry(radius, panels * 2, 6, 0, Math.PI * 2, 0, Math.PI / 2.2);

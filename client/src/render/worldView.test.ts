@@ -1249,25 +1249,57 @@ describe("WorldView remote car models", () => {
     for (const mesh of standIn) expect(mesh.parent).toBeNull();
   });
 
-  it("hides the remote cab mesh while morphed into the Juggernaut bus and restores it afterward", () => {
+  it("renders Juggernaut via the sculpted traffic bus layer with wheels and ads, then restores cab", () => {
+    vi.mocked(modelNode).mockImplementation(fixtureTrafficNode);
     const world = view();
     const normalRemote = { ...cab, net: 2 };
     const juggernautRemote: CabPose = { ...normalRemote, effects: ["juggernaut"] };
+    const trafficBus = world.root.getObjectByName("traffic:bus") as InstancedMesh;
+    const busAdFrames = world.root.getObjectByName("bus_ad_frames") as InstancedMesh;
+    const wheelCount = () => {
+      let count = 0;
+      world.root.traverse((object) => {
+        if (object instanceof InstancedMesh && object.name === "trafficWheels")
+          count += object.count;
+      });
+      return count;
+    };
 
     world.update(frame({ remotes: [normalRemote] }));
     expect(world.drawnCabs).toBe(1);
+    expect(trafficBus.count).toBe(0);
 
-    // Step past the squash-out phase so the morph swaps into the bus
+    // Step past the squash-out phase so the morph swaps into the sculpted double-decker
     for (let i = 1; i <= 15; i++) {
       world.update(frame({ time: i * (1 / 30), dt: 1 / 30, remotes: [juggernautRemote] }));
     }
     expect(world.drawnCabs).toBe(0);
+    expect(trafficBus.count).toBe(1);
+    expect(trafficBus.visible).toBe(true);
+    expect(wheelCount()).toBe(4);
+    expect(busAdFrames.count).toBe(2);
     expect(world.juggernautTagLift(juggernautRemote.net)).toBeGreaterThan(0.5);
 
+    // Shares the single traffic:bus instanced mesh with AI traffic buses
+    const aiBusId = 4;
+    expect(trafficLook(aiBusId).variant).toBe("bus");
+    world.update(
+      frame({
+        time: 16 * (1 / 30),
+        dt: 1 / 30,
+        remotes: [juggernautRemote],
+        traffic: new Map([[aiBusId, { x: 15, y: 0, z: 0, heading: 0 }]]),
+      }),
+    );
+    expect(trafficBus.count).toBe(2);
+    expect(busAdFrames.count).toBe(4);
+
     // Wear off juggernaut and step back into cab form
-    for (let i = 16; i <= 35; i++) {
+    for (let i = 17; i <= 40; i++) {
       world.update(frame({ time: i * (1 / 30), dt: 1 / 30, remotes: [normalRemote] }));
     }
     expect(world.drawnCabs).toBe(1);
+    expect(trafficBus.count).toBe(0);
+    expect(trafficBus.visible).toBe(false);
   });
 });

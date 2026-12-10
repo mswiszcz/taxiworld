@@ -60,6 +60,8 @@ describe("JuggernautMorph", () => {
     expect(settled.scaleY).toBe(1);
     expect(settled.arrowLift).toBeCloseTo(JUGGERNAUT_ARROW_LIFT, 2);
     expect(settled.tagLift).toBeCloseTo(JUGGERNAUT_TAG_LIFT, 2);
+    expect(3.1 + JUGGERNAUT_ARROW_LIFT).toBeGreaterThan(5.2);
+    expect(3.4 + JUGGERNAUT_TAG_LIFT).toBeGreaterThan(5.2);
   });
 
   it("morphs back to cab with bounce and returns arrowLift to zero when deactivated", () => {

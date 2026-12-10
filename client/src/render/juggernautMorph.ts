@@ -1,5 +1,5 @@
-export const JUGGERNAUT_ARROW_LIFT = 1.65;
-export const JUGGERNAUT_TAG_LIFT = 1.4;
+export const JUGGERNAUT_ARROW_LIFT = 2.65;
+export const JUGGERNAUT_TAG_LIFT = 2.3;
 export const SQUASH_OUT_SECONDS = 0.16;
 
 export type MorphForm = "cab" | "bus";
