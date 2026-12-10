@@ -824,6 +824,38 @@ export class Match {
         }
         return;
       }
+      case "parachute": {
+        const fromZ = this.groundHeight2d(event.fromX, event.fromY);
+        const toZ = this.groundHeight2d(event.toX, event.toY);
+        this.scene?.effects.shockwave(event.fromX, fromZ, -event.fromY, 6);
+        if (event.mode === "drop") this.scene?.effects.dropoffBurst(event.toX, toZ, -event.toY);
+        else this.scene?.effects.pickupBurst(event.toX, toZ, -event.toY);
+        this.scene?.effects.confetti(event.toX, toZ + 1.5, -event.toY, 0.7);
+        this.wordAtCab(event.net, "parachute", event.net);
+        if (mine) {
+          this.scene?.camera.kick(0.25, 0.3);
+          this.audio.sound.cue("whoosh");
+        }
+        return;
+      }
+      case "goldenFlare": {
+        const z = this.groundHeight2d(event.x, event.y);
+        this.scene?.effects.shockwave(event.x, z, -event.y, 12);
+        this.scene?.effects.confetti(event.x, z + 2, -event.y, 0.8);
+        this.scene?.effects.coinPop(event.x, z + 1.6, -event.y);
+        this.wordAtCab(event.net, "goldenHail", event.net);
+        if (mine) this.audio.sound.cheer();
+        return;
+      }
+      case "midasCoins": {
+        const z = this.groundHeight2d(event.x, event.y);
+        this.scene?.effects.coinPop(event.x, z + 1.2, -event.y);
+        if (mine) {
+          this.shiftCoins += event.coins;
+          this.audio.sound.blip(1.8);
+        }
+        return;
+      }
       case "spun":
         this.wordAtCab(event.net, event.cause, event.net);
         if (mine) {
@@ -883,8 +915,13 @@ export class Match {
           this.audio.sound.cue("whoosh");
         } else if (event.item === "escort") {
           this.audio.sound.cue("horn");
-        } else if (event.item === "hover") {
+        } else if (event.item === "hover" || event.item === "parachute") {
           this.audio.sound.cue("whoosh");
+        } else if (event.item === "goldenHail") {
+          this.audio.sound.cheer();
+        } else if (event.item === "midas") {
+          this.wordAtCab(event.net, "midas", event.net);
+          this.audio.sound.blip(1.4);
         } else {
           this.audio.sound.blip(0.6);
         }

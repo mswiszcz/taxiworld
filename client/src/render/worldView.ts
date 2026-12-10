@@ -754,6 +754,11 @@ export class WorldView {
       const pulse = 1 + Math.sin(frame.time * 7 + cab.net) * 0.08;
       this.parcelRings.push(cab.x, cab.z + 0.14, -cab.y, 0, 1.15 * pulse, ITEM_COLORS.hover);
     }
+    if (cab.effects.includes("midas")) {
+      const pulse = 1 + Math.sin(frame.time * 9 + cab.net) * 0.1;
+      this.parcelRings.push(cab.x, cab.z + 0.2, -cab.y, 0, 1.15 * pulse, ITEM_COLORS.midas);
+      this.parcelRings.push(cab.x, cab.z + 0.7, -cab.y, 0, 1.05 * pulse, ITEM_COLORS.midas);
+    }
     if (cab.tier === "royal") {
       const pulse = 1 + Math.sin(frame.time * 5 + cab.net) * 0.12;
       this.glows.push(cab.x, cab.z + 0.08, -cab.y, 0, pulse);

@@ -164,6 +164,9 @@ export const ITEM_IDS = [
   "escort",
   "pinball",
   "hover",
+  "parachute",
+  "goldenHail",
+  "midas",
 ] as const;
 export type ItemId = (typeof ITEM_IDS)[number];
 
@@ -229,6 +232,36 @@ export const ITEMS = {
     waterSpeedFactor: 1.15,
     hoverLift: 0.35,
   },
+  parachute: {
+    name: "Parachute Express",
+    tier: "uncommon",
+    dropoffRange: 110,
+    pickupRange: 75,
+    styleBonus: 5,
+    nitroRefill: 0.35,
+    pickupNitroRefill: 0.2,
+  },
+  goldenHail: {
+    name: "Golden Hail",
+    tier: "uncommon",
+    spawnAhead: 32,
+    reserveSeconds: 4,
+    megaBonus: 15,
+  },
+  midas: {
+    name: "Midas Smash",
+    tier: "uncommon",
+    seconds: 8,
+    goldTip: 2,
+    smashCoins: 2,
+    shaveCoins: 2,
+    shakedownCoins: 4,
+    trailIntervalSeconds: 0.7,
+    trailLifetimeSeconds: 6,
+    trailPickupRadius: 3.5,
+    trailMinSpeed: 6,
+    trailCoins: 1,
+  },
 } as const satisfies Record<
   ItemId,
   { name: string; tier: ItemTier; [key: string]: string | number }
@@ -250,6 +283,9 @@ export const ITEM_COLORS: Record<ItemId, string> = {
   escort: "#2563eb",
   pinball: "#ec4899",
   hover: "#10b981",
+  parachute: "#38bdf8",
+  goldenHail: "#f59e0b",
+  midas: "#eab308",
 };
 
 export const PROP_RESPAWN_SECONDS = 30;

@@ -250,6 +250,69 @@ export class CustomerPool {
     return index === -1 ? null : this.waiting.splice(index, 1)[0]!;
   }
 
+  takeBestInRange(
+    x: number,
+    y: number,
+    radius: number,
+    net: number,
+    now: number,
+    allowed?: readonly PassengerKind[],
+  ): Customer | null {
+    let bestIndex = -1;
+    let bestRank = 3;
+    let bestDist = Infinity;
+    this.waiting.forEach((customer, index) => {
+      if (reservedForOther(customer, net, now)) return;
+      if (!isAllowed(customer.passenger, allowed)) return;
+      const dist = distance(customer.position, [x, y]);
+      if (dist > radius) return;
+      const rank = customer.passenger === "vip" ? 0 : customer.surge ? 1 : 2;
+      if (rank < bestRank || (rank === bestRank && dist < bestDist)) {
+        bestRank = rank;
+        bestDist = dist;
+        bestIndex = index;
+      }
+    });
+    return bestIndex === -1 ? null : this.waiting.splice(bestIndex, 1)[0]!;
+  }
+
+  spawnVipAt(
+    position: Vec2,
+    reservedFor: number,
+    now: number,
+    reserveSeconds: number,
+  ): Customer | null {
+    const all: Destination[] = [];
+    this.landmarks.forEach((landmark, index) => {
+      const dropoff = this.dropoffs[index];
+      if (!dropoff) return;
+      all.push({ landmark, index, distance: distance(position, dropoff) });
+    });
+    if (all.length === 0) return null;
+    const far = all.filter((dest) => dest.distance >= CUSTOMERS.minFareDistance);
+    const chosen =
+      far.length > 0
+        ? this.pick(far)
+        : all.reduce((best, dest) => (dest.distance > best.distance ? dest : best));
+    const customer: Customer = {
+      id: this.nextId++,
+      position: [position[0], position[1]],
+      stop: null,
+      destination: chosen.landmark,
+      destinationIndex: chosen.index,
+      distance: chosen.distance,
+      reservedFor,
+      reservedUntil: now + reserveSeconds,
+      expiresAt: now + CUSTOMERS.lifetimeMax,
+      carried: null,
+      passenger: "vip",
+      later: [],
+      surge: true,
+    };
+    this.waiting.push(customer);
+    return customer;
+  }
+
   nearestAvailable(
     x: number,
     y: number,

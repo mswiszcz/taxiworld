@@ -1,4 +1,4 @@
-import { ITEMS, PARCELS, TICK_DT, hasEffect, speedOf, type ItemId } from "@taxiworld/shared";
+import { ITEMS, PARCELS, POACH, TICK_DT, hasEffect, speedOf, type ItemId } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import { buildTestCity, seededRandom } from "../test/fixtures.ts";
 import {
@@ -392,6 +392,155 @@ describe("using items", () => {
 
       const expiredEvents = run(sim, 0.3);
       expect(ofKind(expiredEvents, "splash")).toHaveLength(1);
+    });
+  });
+
+  describe("with Parachute Express", () => {
+    it("completes dropoff at full speed within range, grants style bonus, and keeps item if too far", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a");
+      const fare = carrying(sim, cab);
+      const [dx, dy] = fare.destination.position;
+
+      // Too far: item is preserved without wasted activation
+      park(cab, [dx - ITEMS.parachute.dropoffRange - 30, dy]);
+      cab.car.vx = 25;
+      const farEvents = use(sim, cab, "parachute");
+      expect(cab.item).toBe("parachute");
+      expect(cab.fare).toBe(fare);
+      expect(ofKind(farEvents, "parachute")).toEqual([]);
+
+      // Inside range while moving fast: ejector drop completes fare and refills nitro
+      park(cab, [dx - ITEMS.parachute.dropoffRange + 15, dy]);
+      cab.car.vx = 25;
+      cab.car.nitro = 0.2;
+      const dropEvents = use(sim, cab, "parachute");
+      expect(cab.item).toBeNull();
+      expect(cab.fare).toBeNull();
+      expect(cab.car.nitro).toBeGreaterThan(0.5);
+      expect(ofKind(dropEvents, "parachute")).toEqual([
+        expect.objectContaining({
+          kind: "parachute",
+          net: cab.net,
+          mode: "drop",
+          toX: dx,
+          toY: dy,
+        }),
+      ]);
+      expect(ofKind(dropEvents, "dropoff")).toEqual([
+        expect.objectContaining({ net: cab.net, bonus: ITEMS.parachute.styleBonus }),
+      ]);
+    });
+
+    it("airdrops a waiting customer (preferring VIP) into an empty moving cab", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a");
+      const regular = waitingCustomer(sim, cab.net);
+      const vip = sim.customers.spawnVipAt(
+        [regular.position[0] + 15, regular.position[1]],
+        cab.net,
+        sim.now,
+        5,
+      )!;
+      park(cab, [regular.position[0] - 10, regular.position[1]]);
+      cab.car.vx = 20;
+
+      const events = use(sim, cab, "parachute");
+      expect(cab.fare?.customerId).toBe(vip.id);
+      expect(cab.fare?.passenger).toBe("vip");
+      expect(ofKind(events, "parachute")).toEqual([
+        expect.objectContaining({ kind: "parachute", net: cab.net, mode: "pickup" }),
+      ]);
+      expect(ofKind(events, "pickup")).toHaveLength(1);
+    });
+  });
+
+  describe("with Golden Hail", () => {
+    it("spawns a 2x Surge VIP ahead when empty", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a");
+      park(cab, [0, 0], 0);
+      const beforeIds = new Set(sim.customers.all.map((c) => c.id));
+
+      const events = use(sim, cab, "goldenHail");
+      const spawned = sim.customers.all.find((c) => !beforeIds.has(c.id));
+      expect(spawned).toBeDefined();
+      expect(spawned!.passenger).toBe("vip");
+      expect(spawned!.surge).toBe(true);
+      expect(spawned!.position[0]).toBeGreaterThan(10);
+      expect(ofKind(events, "goldenFlare")).toEqual([
+        expect.objectContaining({ kind: "goldenFlare", net: cab.net, upgraded: false }),
+      ]);
+    });
+
+    it("upgrades an active fare to Golden Surge and flags the cab as VIP", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a");
+      const fare = carrying(sim, cab);
+      fare.passenger = "regular";
+      expect(fare.surge).toBe(false);
+
+      const events = use(sim, cab, "goldenHail");
+      expect(fare.surge).toBe(true);
+      expect(fare.golden).toBe(true);
+      expect(sim.carView(cab).vip).toBe(true);
+      expect(ofKind(events, "goldenFlare")).toEqual([
+        expect.objectContaining({ kind: "goldenFlare", net: cab.net, upgraded: true }),
+      ]);
+    });
+  });
+
+  describe("with Midas Smash", () => {
+    it("grants bonus Cab Coins and gold tips on prop smash & shakedown and drops trail coins for rivals", () => {
+      const { sim } = setup({}, [{ kind: "bin", position: [12, 0], heading: 0 }]);
+      const cab = join(sim, "a");
+      const rival = join(sim, "b");
+      carrying(sim, cab);
+      park(cab, [8, 0], 0);
+      park(rival, [-100, -100], 0);
+      cab.car.vx = 25;
+      use(sim, cab, "midas");
+
+      const smashEvents = run(sim, 0.35);
+      expect(ofKind(smashEvents, "propBroken")).toHaveLength(1);
+      expect(ofKind(smashEvents, "midasCoins")).toContainEqual(
+        expect.objectContaining({ net: cab.net, coins: ITEMS.midas.smashCoins }),
+      );
+      expect(cab.wallet).toBeGreaterThanOrEqual(ITEMS.midas.smashCoins);
+      expect(cab.fare!.tips).toBeGreaterThanOrEqual(ITEMS.midas.goldTip);
+
+      // Shakedown grants extra coins + gold tip
+      const walletBefore = cab.wallet;
+      const boostLeft = cab.car.nitro;
+      expect(boostLeft).toBeGreaterThanOrEqual(0);
+      park(cab, [0, 0], 0);
+      park(rival, [3.2, 0], 0);
+      cab.car.vx = 22;
+      cab.car.nitro = 1;
+      send(sim, "a", { throttle: 1, nitro: true });
+      const shakedownEvents = run(sim, 0.2);
+      expect(ofKind(shakedownEvents, "shakedown")).toEqual([
+        expect.objectContaining({
+          net: cab.net,
+          victim: rival.net,
+          money: POACH.shakedownMoney + ITEMS.midas.goldTip,
+          coins: POACH.shakedownCoins + ITEMS.midas.shakedownCoins,
+        }),
+      ]);
+      expect(cab.wallet).toBeGreaterThan(walletBefore + POACH.shakedownCoins);
+
+      // Drive to spawn a Midas coin drop and let rival drive over it
+      park(cab, [0, 0], 0);
+      cab.car.vx = 20;
+      cab.lastMidasDropAt = -Infinity;
+      const rx = cab.car.x - 3;
+      const ry = cab.car.y;
+      sim.step();
+      park(rival, [rx, ry], 0);
+      const trailEvents = sim.step();
+      expect(ofKind(trailEvents, "midasCoins")).toContainEqual(
+        expect.objectContaining({ net: rival.net, coins: ITEMS.midas.trailCoins }),
+      );
     });
   });
 });

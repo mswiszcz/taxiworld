@@ -332,6 +332,23 @@ export class BotPilot {
         return cab.fare !== null || near(25);
       case "hover":
         return cab.fare !== null && (this.route?.remaining ?? 0) > 100;
+      case "parachute":
+        return (
+          (cab.fare !== null &&
+            gap(cab.fare.destination.position, x, y) <= ITEMS.parachute.dropoffRange) ||
+          (cab.fare === null &&
+            world.customers.some(
+              (customer) => gap(customer.position, x, y) <= ITEMS.parachute.pickupRange,
+            ))
+        );
+      case "goldenHail":
+        return cab.fare !== null
+          ? !cab.fare.surge
+          : !world.customers.some(
+              (customer) => customer.passenger === "vip" && gap(customer.position, x, y) <= 50,
+            );
+      case "midas":
+        return cab.fare !== null || near(35);
     }
   }
 }

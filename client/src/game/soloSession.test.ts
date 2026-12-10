@@ -327,4 +327,65 @@ describe("SoloSession", () => {
     const events = session.step(IDLE_INPUT, true, 1 / 30);
     expect(events.some((e) => e.kind === "splash")).toBe(false);
   });
+
+  it("parachute drops off at speed within range and stays unused when out of range", () => {
+    const session = createSession("solo");
+    const customer = session.customerViews()[0]!;
+    session.car.x = customer.x;
+    session.car.y = customer.y;
+    session.car.vx = 0;
+    session.car.vy = 0;
+    session.step(IDLE_INPUT, false, 1 / 30);
+    expect(session.fare).not.toBeNull();
+
+    const [destX, destY] = session.fare!.destination;
+    session.item = "parachute";
+    session.car.x = destX - ITEMS.parachute.dropoffRange - 30;
+    session.car.y = destY;
+    session.car.vx = 25;
+    session.step(IDLE_INPUT, true, 1 / 30);
+    expect(session.item).toBe("parachute");
+    expect(session.fare).not.toBeNull();
+
+    session.car.x = destX - ITEMS.parachute.dropoffRange + 15;
+    session.car.y = destY;
+    session.car.vx = 25;
+    const dropEvents = session.step(IDLE_INPUT, true, 1 / 30);
+    expect(session.item).toBeNull();
+    expect(session.fare).toBeNull();
+    expect(dropEvents).toContainEqual(expect.objectContaining({ kind: "dropoff" }));
+    expect(session.fares).toBe(1);
+  });
+
+  it("goldenHail spawns a VIP ahead when empty and midas boosts prop smash tips", () => {
+    const session = createSession("solo", {
+      props: [{ kind: "bin", position: [12, 0], heading: 0 }],
+    });
+    const before = new Set(session.customerViews().map((c) => c.id));
+    session.item = "goldenHail";
+    session.car.x = 0;
+    session.car.y = 0;
+    session.car.heading = 0;
+    session.step(IDLE_INPUT, true, 1 / 30);
+    const vip = session.customerViews().find((c) => !before.has(c.id));
+    expect(vip?.passenger).toBe("vip");
+
+    // Pick up customer and test Midas Smash gold tip bonus on prop smash
+    session.car.x = vip!.x;
+    session.car.y = vip!.y;
+    session.car.vx = 0;
+    session.car.vy = 0;
+    session.step(IDLE_INPUT, false, 1 / 30);
+    expect(session.fare).not.toBeNull();
+
+    session.item = "midas";
+    session.car.x = 8;
+    session.car.y = 0;
+    session.car.vx = 25;
+    session.car.heading = 0;
+    const midasEvents = session.step(IDLE_INPUT, true, 1 / 30);
+    expect(midasEvents.some((e) => e.kind === "itemUsed")).toBe(true);
+    for (let i = 0; i < 6; i++) session.step(IDLE_INPUT, false, 1 / 30);
+    expect(session.fare!.tips).toBeGreaterThanOrEqual(TIPS.smash.amount + ITEMS.midas.goldTip);
+  });
 });

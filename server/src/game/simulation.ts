@@ -320,6 +320,8 @@ export class Simulation implements ItemContext {
   readonly world: CollisionWorld;
   private readonly surge: SurgeDirector;
   private restores: { index: number; at: number }[] = [];
+  private midasDrops: { x: number; y: number; owner: number; expiresAt: number; coins: number }[] =
+    [];
   private readonly byId = new Map<string, Cab>();
   private readonly byNet = new Map<number, Cab>();
   private readonly pilots = new Map<number, BotPilot>();
@@ -442,6 +444,7 @@ export class Simulation implements ItemContext {
       lastPoachAt: -Infinity,
       boostAttackUntil: -Infinity,
       lastSmashRefillAt: -Infinity,
+      lastMidasDropAt: -Infinity,
       revengeTarget: null,
       revengeUntil: -Infinity,
       firstShiftEligible: Boolean(profile.firstShiftEligible),
@@ -615,6 +618,7 @@ export class Simulation implements ItemContext {
     }
     this.collectParcels();
     this.collectCoins();
+    this.stepMidasDrops();
     this.attractCustomers();
     this.items.step(TICK_DT);
     const slowestFirst = [...this.byNet.values()].sort((a, b) => speedOf(a.car) - speedOf(b.car));
@@ -643,6 +647,95 @@ export class Simulation implements ItemContext {
     cab.vaultSlam = true;
     cab.vaultLaunched = true;
     cab.boostAttackUntil = this.now + POACH.boostGraceSeconds;
+  }
+
+  parachute(cab: Cab): boolean {
+    if (!cab.onShift || cab.parked) return false;
+    if (cab.fare) {
+      const [dx, dy] = this.options.city.dropoffs[cab.fare.destinationIndex]!;
+      if (Math.hypot(dx - cab.car.x, dy - cab.car.y) > ITEMS.parachute.dropoffRange) return false;
+      cab.fare.bonus = roundCents(cab.fare.bonus + ITEMS.parachute.styleBonus);
+      this.events.push({
+        kind: "parachute",
+        net: cab.net,
+        mode: "drop",
+        fromX: cab.car.x,
+        fromY: cab.car.y,
+        toX: dx,
+        toY: dy,
+      });
+      this.tryDropoff(cab, Infinity);
+      cab.car.nitro = Math.min(1, cab.car.nitro + ITEMS.parachute.nitroRefill);
+      return true;
+    }
+    if (this.outOfOwnTime(cab)) return false;
+    const customer = this.customers.takeBestInRange(
+      cab.car.x,
+      cab.car.y,
+      ITEMS.parachute.pickupRange,
+      cab.net,
+      this.now,
+      this.allowedPassengers(cab),
+    );
+    if (!customer) return false;
+    const [fromX, fromY] = customer.position;
+    this.boardCustomer(cab, customer);
+    cab.car.nitro = Math.min(1, cab.car.nitro + ITEMS.parachute.pickupNitroRefill);
+    this.events.push({
+      kind: "parachute",
+      net: cab.net,
+      mode: "pickup",
+      fromX,
+      fromY,
+      toX: cab.car.x,
+      toY: cab.car.y,
+    });
+    return true;
+  }
+
+  goldenHail(cab: Cab): boolean {
+    if (!cab.onShift || cab.parked) return false;
+    if (cab.fare) {
+      if (!cab.fare.surge) cab.fare.surge = true;
+      else if (!cab.fare.megaSurge) cab.fare.megaSurge = true;
+      else cab.fare.bonus = roundCents(cab.fare.bonus + ITEMS.goldenHail.megaBonus);
+      cab.fare.golden = true;
+      this.events.push({
+        kind: "goldenFlare",
+        net: cab.net,
+        x: cab.car.x,
+        y: cab.car.y,
+        upgraded: true,
+      });
+      return true;
+    }
+    const spot = this.clearSpotAhead(cab.car.x, cab.car.y, cab.car.heading);
+    const customer = this.customers.spawnVipAt(
+      spot,
+      cab.net,
+      this.now,
+      ITEMS.goldenHail.reserveSeconds,
+    );
+    if (!customer) return false;
+    this.events.push({
+      kind: "goldenFlare",
+      net: cab.net,
+      x: customer.position[0],
+      y: customer.position[1],
+      upgraded: false,
+    });
+    return true;
+  }
+
+  private clearSpotAhead(x: number, y: number, heading: number): Vec2 {
+    const fx = Math.cos(heading);
+    const fy = Math.sin(heading);
+    for (const dist of [ITEMS.goldenHail.spawnAhead, 22, 12]) {
+      const px = x + fx * dist;
+      const py = y + fy * dist;
+      if (!this.world.insideBuilding(px, py) && !this.world.isInWater(px, py)) return [px, py];
+    }
+    return [x, y];
   }
 
   private vaultSlam(cab: Cab): void {
@@ -676,10 +769,14 @@ export class Simulation implements ItemContext {
     }
     const broken: number[] = [];
     this.world.smashAt(cab.car.x, cab.car.y, 0, radius, broken);
+    const midas = hasEffect(cab.effects, "midas");
     for (const prop of broken) {
       this.restores.push({ index: prop, at: this.now + PROP_RESPAWN_SECONDS });
       this.events.push({ kind: "propBroken", net: cab.net, prop });
-      this.paySmashTip(cab, smashTip);
+      this.paySmashTip(cab, smashTip + (midas ? ITEMS.midas.goldTip : 0));
+    }
+    if (broken.length > 0 && midas) {
+      this.awardMidasCoins(cab, ITEMS.midas.smashCoins * broken.length, cab.car.x, cab.car.y);
     }
     if (broken.length > 0 && this.now - cab.lastSmashRefillAt >= SMASH_REFILL_COOLDOWN_SECONDS) {
       this.refillNitro(cab);
@@ -725,7 +822,7 @@ export class Simulation implements ItemContext {
       onShift: cab.onShift,
       parked: cab.parked,
       airborne: car.airborne,
-      vip: cab.fare?.passenger === "vip",
+      vip: cab.fare?.passenger === "vip" || Boolean(cab.fare?.golden),
       immune: isImmune(cab, this.now),
       boosting: isBoostAttacking(cab, this.now),
       tier: cabTier(cab.streak),
@@ -875,6 +972,7 @@ export class Simulation implements ItemContext {
       vaultSlam: false,
       vaultLaunched: false,
       lastPinballTipAt: -Infinity,
+      lastMidasDropAt: -Infinity,
       boostAttackUntil: -Infinity,
       revengeTarget: null,
       revengeUntil: -Infinity,
@@ -1019,6 +1117,7 @@ export class Simulation implements ItemContext {
     const { x, y, vx, vy } = cab.car;
     const juggernaut = hasEffect(cab.effects, "juggernaut");
     const pinball = hasEffect(cab.effects, "pinball");
+    const midas = hasEffect(cab.effects, "midas");
     const result = stepCar(cab.car, input, spec, this.world, TICK_DT);
     if (
       cab.car.boosting ||
@@ -1041,7 +1140,7 @@ export class Simulation implements ItemContext {
     }
     if (cab.shortcuts) this.runShortcuts(cab, cab.shortcuts, { x, y }, result);
     cab.effects = tickEffects(cab.effects, TICK_DT);
-    if (result.smashed.length > 0) this.smash(cab, result.smashed);
+    if (result.smashed.length > 0) this.smash(cab, result.smashed, midas);
     if (result.splashed) this.splash(cab);
     return result;
   }
@@ -1081,7 +1180,7 @@ export class Simulation implements ItemContext {
     cab.car.nitro = Math.min(1, cab.car.nitro + ITEMS.pinball.nitroRefill);
   }
 
-  private smash(cab: Cab, props: number[]): void {
+  private smash(cab: Cab, props: number[], midas = false): void {
     for (const index of props) {
       this.restores.push({ index, at: this.now + PROP_RESPAWN_SECONDS });
     }
@@ -1090,8 +1189,15 @@ export class Simulation implements ItemContext {
       this.refillNitro(cab);
       cab.lastSmashRefillAt = this.now;
     }
+    if (midas) {
+      this.awardMidasCoins(cab, ITEMS.midas.smashCoins * props.length, cab.car.x, cab.car.y);
+    }
     if (!cab.fare || tipFactor(cab.fare) === 0) return;
-    this.payFareTip(cab, cab.fare, cab.tips.pay("smash", this.now));
+    const award = cab.tips.pay("smash", this.now);
+    const boosted = midas
+      ? { ...award, amount: roundCents(award.amount + ITEMS.midas.goldTip * props.length) }
+      : award;
+    this.payFareTip(cab, cab.fare, boosted);
   }
 
   private shortcutTracker(profile: CabProfile): ShortcutTracker | null {
@@ -1234,8 +1340,20 @@ export class Simulation implements ItemContext {
   }
 
   private shakedown(attacker: Cab, victim: Cab): void {
-    attacker.money = roundCents(attacker.money + POACH.shakedownMoney);
-    this.earnCoins(attacker, POACH.shakedownCoins);
+    const midas = hasEffect(attacker.effects, "midas");
+    const bonusMoney = midas ? ITEMS.midas.goldTip : 0;
+    const bonusCoins = midas ? ITEMS.midas.shakedownCoins : 0;
+    attacker.money = roundCents(attacker.money + POACH.shakedownMoney + bonusMoney);
+    this.earnCoins(attacker, POACH.shakedownCoins + bonusCoins);
+    if (midas) {
+      this.events.push({
+        kind: "midasCoins",
+        net: attacker.net,
+        x: victim.car.x,
+        y: victim.car.y,
+        coins: bonusCoins,
+      });
+    }
     this.refillNitro(attacker);
     victim.lastPoachedAt = this.now;
     attacker.lastPoachAt = this.now;
@@ -1245,8 +1363,8 @@ export class Simulation implements ItemContext {
       kind: "shakedown",
       net: attacker.net,
       victim: victim.net,
-      money: POACH.shakedownMoney,
-      coins: POACH.shakedownCoins,
+      money: POACH.shakedownMoney + bonusMoney,
+      coins: POACH.shakedownCoins + bonusCoins,
     });
   }
 
@@ -1390,7 +1508,15 @@ export class Simulation implements ItemContext {
       collidedObstacles: collided,
     });
     style.forEach(() => this.refillNitro(cab));
-    for (const award of awards) this.payFareTip(cab, cab.fare!, award);
+    const midas = hasEffect(cab.effects, "midas");
+    for (const award of awards) {
+      let next = award;
+      if (midas && award.tip === "nearMiss") {
+        this.awardMidasCoins(cab, ITEMS.midas.shaveCoins, cab.car.x, cab.car.y);
+        next = { ...award, amount: roundCents(award.amount + ITEMS.midas.goldTip) };
+      }
+      this.payFareTip(cab, cab.fare!, next);
+    }
   }
 
   private payFareTip(cab: Cab, fare: Fare, award: TipAward, shortcut?: string): void {
@@ -1423,8 +1549,7 @@ export class Simulation implements ItemContext {
       this.events.push({ kind: "scare", net: cab.net, bonus: fare.bonus });
     }
     const { landmarks } = this.options.city.data;
-    const sightMult =
-      cab.spec.perk?.id === "sightseer" ? CAB_PERKS.sightseerSightMultiplier : 1;
+    const sightMult = cab.spec.perk?.id === "sightseer" ? CAB_PERKS.sightseerSightMultiplier : 1;
     const sightTip = roundCents(TOURIST.sightTip * sightMult);
     for (const landmark of sight(fare, landmarks, [cab.car.x, cab.car.y], sightMult)) {
       this.events.push({
@@ -1454,6 +1579,47 @@ export class Simulation implements ItemContext {
     cab.wallet += amount;
     cab.stats.coins += amount;
     this.checkMission(cab);
+  }
+
+  private awardMidasCoins(cab: Cab, coins: number, x: number, y: number): void {
+    this.earnCoins(cab, coins);
+    this.events.push({ kind: "midasCoins", net: cab.net, x, y, coins });
+  }
+
+  private stepMidasDrops(): void {
+    this.midasDrops = this.midasDrops.filter((drop) => drop.expiresAt > this.now);
+    for (const cab of this.byNet.values()) {
+      if (
+        !cab.onShift ||
+        cab.parked ||
+        !hasEffect(cab.effects, "midas") ||
+        speedOf(cab.car) < ITEMS.midas.trailMinSpeed ||
+        this.now - cab.lastMidasDropAt < ITEMS.midas.trailIntervalSeconds
+      ) {
+        continue;
+      }
+      cab.lastMidasDropAt = this.now;
+      if (this.midasDrops.length >= 24) this.midasDrops.shift();
+      this.midasDrops.push({
+        x: cab.car.x - Math.cos(cab.car.heading) * 3,
+        y: cab.car.y - Math.sin(cab.car.heading) * 3,
+        owner: cab.net,
+        expiresAt: this.now + ITEMS.midas.trailLifetimeSeconds,
+        coins: ITEMS.midas.trailCoins,
+      });
+    }
+    if (this.midasDrops.length === 0) return;
+    for (const cab of this.byNet.values()) {
+      if (!cab.onShift || cab.parked) continue;
+      for (let i = this.midasDrops.length - 1; i >= 0; i--) {
+        const drop = this.midasDrops[i]!;
+        if (drop.owner === cab.net) continue;
+        if (Math.hypot(drop.x - cab.car.x, drop.y - cab.car.y) > ITEMS.midas.trailPickupRadius)
+          continue;
+        this.midasDrops.splice(i, 1);
+        this.awardMidasCoins(cab, drop.coins, drop.x, drop.y);
+      }
+    }
   }
 
   private checkMission(cab: Cab): void {
@@ -1560,6 +1726,14 @@ export class Simulation implements ItemContext {
       this.allowedPassengers(cab),
     );
     if (!customer) return;
+    this.boardCustomer(cab, customer);
+    if (driftStop) {
+      cab.car.vx = 0;
+      cab.car.vy = 0;
+    }
+  }
+
+  private boardCustomer(cab: Cab, customer: Customer): void {
     const activeSurge = this.surge.surgeAt(customer.position, this.now);
     if (activeSurge) {
       customer.surge = true;
@@ -1572,10 +1746,6 @@ export class Simulation implements ItemContext {
       this.options.city.data.landmarks,
       [cab.car.x, cab.car.y],
     );
-    if (driftStop) {
-      cab.car.vx = 0;
-      cab.car.vy = 0;
-    }
     this.events.push({
       kind: "pickup",
       net: cab.net,

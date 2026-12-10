@@ -698,12 +698,23 @@ export class SoloRun {
         return;
       }
       case "itemUsed":
-        this.audio.sound.blip(0.6);
+        this.audio.sound.blip(event.item === "midas" ? 1.4 : 0.6);
+        if (event.item === "parachute" || event.item === "hover") {
+          this.audio.sound.cue("whoosh");
+        } else if (event.item === "goldenHail") {
+          this.audio.sound.cheer();
+          ready.scene.effects.confetti(
+            session.car.x,
+            this.drawnHeight(session.car.x, session.car.y) + 1.5,
+            -session.car.y,
+            0.7,
+          );
+        }
         hud.shout({
           main: `${itemName(event.item).toUpperCase()}!`,
           tag: "BOOST ACTIVE",
           icon: itemIcon(event.item, "hud-shout-icon"),
-          tone: "item-uncommon",
+          tone: `item-${ITEMS[event.item].tier}`,
           durationMs: 1600,
         });
         return;
