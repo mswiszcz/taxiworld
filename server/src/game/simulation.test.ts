@@ -31,6 +31,7 @@ import {
   applyDistrict,
   baseFare,
   cabBuildSchema,
+  distanceToPolyline,
   encodeBuild,
   encodePersona,
   personaSchema,
@@ -67,7 +68,6 @@ import {
 import type { Cab } from "./cab.ts";
 import type { Customer } from "./customers.ts";
 import { INPUT_QUEUE } from "./inputQueue.ts";
-import { distanceToPolyline } from "./roadNetwork.ts";
 import { fareTimeLimit } from "./fareTime.ts";
 import { Simulation, createCityRuntime, rateFare } from "./simulation.ts";
 import { SnapshotFrame } from "./snapshots.ts";

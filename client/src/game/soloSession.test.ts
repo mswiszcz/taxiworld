@@ -4,14 +4,17 @@ import {
   CollisionWorld,
   DRIFT_STOP_SPEED,
   IDLE_INPUT,
+  INTEREST_RADIUS,
   ITEMS,
   PICKUP_RADIUS,
   RoadGraph,
+  TICK_DT,
   TIPS,
   type CityData,
   type Landmark,
   type Vec2,
 } from "@taxiworld/shared";
+import type { TrafficPose } from "../render/trafficPoses.ts";
 import {
   ROOKIE_SHIFT_SECONDS,
   SOLO_BOT_COUNT,
@@ -414,6 +417,107 @@ describe("SoloSession", () => {
     const dt = 1 / 30;
     session.step({ throttle: 1, steer: 1, handbrake: true, nitro: false }, true, dt);
     expect(session.car.driftCharge).toBeGreaterThan(dt * 1.4);
+  });
+
+  it("spawns moving AI traffic clear of rookie start and emits lift-only poses within radius", () => {
+    const session = createSession("rookie");
+    const golden = session.customerViews().find((c) => c.id === 1)!;
+    expect(session.traffic.cars.length).toBeGreaterThan(0);
+
+    for (const trafficCar of session.traffic.cars) {
+      expect(
+        Math.hypot(trafficCar.state.x - session.car.x, trafficCar.state.y - session.car.y),
+      ).toBeGreaterThan(50);
+      expect(
+        Math.hypot(trafficCar.state.x - golden.x, trafficCar.state.y - golden.y),
+      ).toBeGreaterThan(50);
+    }
+
+    const tracked = session.traffic.cars[0]!;
+    const before = { x: tracked.state.x, y: tracked.state.y };
+    for (let i = 0; i < 30; i++) session.step(IDLE_INPUT, false, TICK_DT);
+    expect(Math.hypot(tracked.state.x - before.x, tracked.state.y - before.y)).toBeGreaterThan(1);
+
+    const poses = new Map<number, TrafficPose>();
+    const knocked = new Set<number>();
+    session.fillTrafficPoses(poses, knocked);
+    expect(poses.size).toBeGreaterThan(0);
+    for (const [id, pose] of poses) {
+      expect(Math.hypot(pose.x - session.car.x, pose.y - session.car.y)).toBeLessThanOrEqual(
+        INTEREST_RADIUS + 1e-6,
+      );
+      expect(pose.z).toBe(0);
+      expect(pose.deck).toBe(false);
+      expect(knocked.has(id)).toBe(false);
+    }
+  });
+
+  it("handles traffic collisions, juggernaut flings with smash tips, and vault slams", () => {
+    const session = createSession("solo");
+    const customer = session.customerViews()[0]!;
+    session.car.x = customer.x;
+    session.car.y = customer.y;
+    session.car.vx = 0;
+    session.car.vy = 0;
+    session.step(IDLE_INPUT, false, TICK_DT);
+    expect(session.fare).not.toBeNull();
+
+    // Direct high-speed collision knocks the traffic car and marks it in fillTrafficPoses
+    const hitTarget = session.traffic.cars[0]!;
+    hitTarget.knock = null;
+    session.car.x = hitTarget.state.x - 2.2;
+    session.car.y = hitTarget.state.y;
+    session.car.z = hitTarget.state.z;
+    session.car.heading = 0;
+    session.car.vx = 24;
+    session.car.vy = 0;
+    session.step(IDLE_INPUT, false, TICK_DT);
+    expect(hitTarget.knock).not.toBeNull();
+    session.step(IDLE_INPUT, false, TICK_DT);
+
+    const poses = new Map<number, TrafficPose>();
+    const knocked = new Set<number>();
+    session.fillTrafficPoses(poses, knocked);
+    expect(knocked.has(hitTarget.id)).toBe(true);
+    expect(poses.get(hitTarget.id)!.z).toBeGreaterThan(0);
+
+    // Juggernaut flings traffic and awards a smash tip while carrying
+    const jugTarget = session.traffic.cars[1]!;
+    jugTarget.knock = null;
+    session.item = "juggernaut";
+    session.car.x = jugTarget.state.x - 2.2;
+    session.car.y = jugTarget.state.y;
+    session.car.z = jugTarget.state.z;
+    session.car.heading = 0;
+    session.car.vx = 24;
+    session.car.vy = 0;
+    const tipsBefore = session.fare!.tips;
+    session.step(IDLE_INPUT, true, TICK_DT);
+    expect(jugTarget.knock).not.toBeNull();
+    expect(session.fare!.tips).toBeGreaterThan(tipsBefore);
+
+    // Vault landing flings nearby traffic outward
+    const vaultTarget = session.traffic.cars[2]!;
+    vaultTarget.knock = null;
+    session.item = "vault";
+    session.car.x = vaultTarget.state.x;
+    session.car.y = vaultTarget.state.y;
+    session.car.vx = 0;
+    session.car.vy = 0;
+    session.step(IDLE_INPUT, true, TICK_DT);
+    while (session.car.vz > 0 || session.car.z > 1.5) {
+      session.step(IDLE_INPUT, false, TICK_DT);
+    }
+    session.car.x = vaultTarget.state.x - 4;
+    session.car.y = vaultTarget.state.y;
+    session.car.vx = 0;
+    session.car.vy = 0;
+    let guard = 0;
+    while (session.car.airborne && guard++ < 30) session.step(IDLE_INPUT, false, TICK_DT);
+    expect(vaultTarget.knock).not.toBeNull();
+    expect(Math.hypot(vaultTarget.state.vx, vaultTarget.state.vy)).toBeGreaterThan(
+      ITEMS.vault.slamFling * 0.5,
+    );
   });
 
   it("spawns Chaos Orbs unfenced and allows solo AI bots to claim them", () => {

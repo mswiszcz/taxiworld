@@ -1,22 +1,23 @@
+import { CHAOS_ORB_CONFIG } from "./chaosOrb.ts";
 import {
-  CHAOS_ORB_CONFIG,
+  ITEMS,
+  TRAFFIC_CONTACT_BODY,
+  TRAFFIC_FLING,
+  TRAFFIC_METRES_PER_CAR,
+  type TrafficRoadKind,
+} from "./constants.ts";
+import {
   createCarState,
   DECK_STEP,
   flungVelocity,
-  ITEMS,
-  MAX_TRAFFIC_RADIUS,
-  TRAFFIC_CONTACT_BODY,
-  TRAFFIC_FLING,
   resolveCarPair,
   speedOf,
-  TRAFFIC_METRES_PER_CAR,
-  trafficBodies,
-  type ContactBody,
-  type TrafficRoadKind,
   type CarState,
   type CollisionWorld,
-  type TrafficView,
-} from "@taxiworld/shared";
+  type ContactBody,
+} from "./physics.ts";
+import type { TrafficView } from "./protocol.ts";
+import { MAX_TRAFFIC_RADIUS, trafficBodies } from "./traffic.ts";
 import { polylineLength, type LaneEntry, type RoadNetwork } from "./roadNetwork.ts";
 
 export const TRAFFIC_MIN_SPEED = 8;
@@ -183,6 +184,7 @@ export class Traffic {
     maxCars: number,
     private readonly random: () => number,
     private readonly world: Pick<CollisionWorld, "groundHeight" | "terrainHeight" | "resolveWalls">,
+    avoid: readonly Positioned[] = [],
   ) {
     let total = 0;
     this.paths = network.lanes.map((lane, index) => {
@@ -204,7 +206,7 @@ export class Traffic {
       return;
     }
     const count = trafficCount(total, maxCars);
-    for (let id = 0; id < count; id++) this.cars.push(this.spawn(id));
+    for (let id = 0; id < count; id++) this.cars.push(this.spawn(id, avoid));
     this.baseCount = this.cars.length;
     this.nextId = count;
   }
@@ -311,6 +313,10 @@ export class Traffic {
     car.knock = knock;
   }
 
+  isOnBridge(car: TrafficCar): boolean {
+    return this.network.lanes[car.lane]!.bridge;
+  }
+
   snapshot(): TrafficView[] {
     return this.cars.map((car) => ({
       id: car.id,
@@ -319,7 +325,7 @@ export class Traffic {
       heading: car.state.heading,
       lift: car.knock?.lift ?? 0,
       knocked: car.knock !== null,
-      deck: this.network.lanes[car.lane]!.bridge,
+      deck: this.isOnBridge(car),
     }));
   }
 
@@ -447,7 +453,7 @@ export class Traffic {
     }
   }
 
-  private spawn(id: number): TrafficCar {
+  private spawn(id: number, avoid: readonly Positioned[] = []): TrafficCar {
     const cruise = TRAFFIC_MIN_SPEED + this.random() * (TRAFFIC_MAX_SPEED - TRAFFIC_MIN_SPEED);
     const car: TrafficCar = {
       id,
@@ -462,7 +468,7 @@ export class Traffic {
       knock: null,
       state: createCarState([0, 0]),
     };
-    this.drop(car, []);
+    this.drop(car, avoid);
     return car;
   }
 

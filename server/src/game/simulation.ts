@@ -27,6 +27,7 @@ import {
   RECONNECT_GRACE_SECONDS,
   RUSH_HOUR,
   RoadGraph,
+  RoadNetwork,
   SPEED_BONUS,
   SPLASH_PENALTY_SECONDS,
   STOPPED_SPEED,
@@ -35,7 +36,9 @@ import {
   TICK_RATE,
   TIPS,
   TOURIST,
+  TRAFFIC_BODY,
   TRAFFIC_MAX_CARS,
+  Traffic,
   VERTICAL_CLEARANCE,
   WALLET,
   WORLD_BOT_FILL,
@@ -52,6 +55,7 @@ import {
   dropoffPoints,
   emptyShiftStats,
   hasEffect,
+  headingAlongNearestRoad,
   carContact,
   isBlockade,
   isPassengerUnlocked,
@@ -83,6 +87,7 @@ import {
   type CityId,
   type CoinSite,
   type DriftBoostTier,
+  type EscortSource,
   type FareRating,
   type GameEvent,
   type GarageTier,
@@ -138,13 +143,11 @@ import {
   rammer,
 } from "./poaching.ts";
 import { Standings, cabTier, dropOneTier, licenceGrade, streakBonus } from "./rank.ts";
-import { RoadNetwork, headingAlongNearestRoad } from "./roadNetwork.ts";
 import { PartyRound } from "./rounds.ts";
 import { farthestPoint, innerSpawnPoints } from "./spawns.ts";
 import { ShortcutTracker } from "./shortcuts.ts";
 import { SurgeDirector, type ActiveSurge } from "./surge.ts";
 import { TipTracker, fareComboMultiplier, type TipAward } from "./tips.ts";
-import { TRAFFIC_BODY, Traffic, type EscortSource } from "./traffic.ts";
 
 const SHIFT_SPAWN_EDGE_MARGIN = 150;
 const CONTESTED_PICKUP_RADIUS = 60;

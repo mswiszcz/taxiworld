@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Vec2 } from "@taxiworld/shared";
+import { insideStretch, type Vec2 } from "@taxiworld/shared";
 import { SOUTH_ROAD_Y, buildTestCity, stretchEvent } from "../test/fixtures.ts";
 import { fareTimeLimit, routeLength } from "./fareTime.ts";
-import { insideStretch } from "./roadNetwork.ts";
 import { createCityRuntime, type CityRuntime } from "./simulation.ts";
 
 const WEST: Vec2 = [-100, SOUTH_ROAD_Y];

@@ -4,6 +4,8 @@ export * from "./city.ts";
 export * from "./protocol.ts";
 export * from "./physics.ts";
 export * from "./traffic.ts";
+export * from "./roadNetwork.ts";
+export * from "./trafficSim.ts";
 export * from "./effects.ts";
 export * from "./terrain.ts";
 export * from "./coins.ts";

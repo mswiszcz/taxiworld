@@ -9,6 +9,7 @@ import {
   DROPOFF_RADIUS,
   FARE_COMBO,
   IDLE_INPUT,
+  INTEREST_RADIUS,
   ITEMS,
   LICENCE_GRADES,
   PASSENGERS,
@@ -16,6 +17,8 @@ import {
   SPEED_BONUS,
   SPLASH_PENALTY_SECONDS,
   TIPS,
+  TRAFFIC_MAX_CARS,
+  VERTICAL_CLEARANCE,
   addEffect,
   advanceAlongPath,
   applyEffects,
@@ -27,12 +30,16 @@ import {
   encodePersona,
   forwardSpeedOf,
   hasEffect,
+  isBlockade,
   nameFromSeed,
   randomPersona,
   resolveCarPair,
+  RoadNetwork,
   speedOf,
   stepCar,
   tickEffects,
+  Traffic,
+  trafficCuts,
   wrapAngle,
   type ActiveEffect,
   type CarId,
@@ -42,10 +49,12 @@ import {
   type ChaosOrbSnapshot,
   type ChaosOrbStepOutcome,
   type CityData,
+  type CityEvent,
   type CityId,
   type CollisionWorld,
   type CustomerView,
   type DriveInput,
+  type EscortSource,
   type FareRating,
   type ItemId,
   type LicenceGrade,
@@ -55,6 +64,7 @@ import {
   type SelfState,
   type Vec2,
 } from "@taxiworld/shared";
+import type { TrafficPose } from "../render/trafficPoses.ts";
 
 export type SoloMode = "rookie" | "solo";
 export type SoloPrompt = "pickup" | "nitro" | "dropoff" | null;
@@ -330,6 +340,7 @@ export class SoloSession {
   readonly mode: SoloMode;
   readonly dropoffs: Vec2[];
   readonly bots: SoloBotState[] = [];
+  readonly traffic: Traffic;
   readonly effects: ActiveEffect[] = [];
 
   time = 0;
@@ -366,6 +377,7 @@ export class SoloSession {
     spec: CarSpec,
     mode: SoloMode,
     private readonly random: () => number = Math.random,
+    events: readonly CityEvent[] = [],
   ) {
     this.spec = spec;
     this.mode = mode;
@@ -381,6 +393,21 @@ export class SoloSession {
     const start = findRookieStart(city, world, graph, this.dropoffs, spec.radius);
     this.car = createCarState(start.spawn, start.heading, world);
     this.car.nitro = 1;
+
+    const network = new RoadNetwork(
+      city.roads,
+      [...city.props.filter(isBlockade), ...trafficCuts(events)],
+      events,
+      city.bounds,
+    );
+    const avoid =
+      mode === "rookie"
+        ? [
+            { x: start.spawn[0], y: start.spawn[1] },
+            { x: start.customerPos[0], y: start.customerPos[1] },
+          ]
+        : [{ x: start.spawn[0], y: start.spawn[1] }];
+    this.traffic = new Traffic(network, TRAFFIC_MAX_CARS, this.random, this.world, avoid);
 
     if (mode === "rookie") {
       this.customers.push({
@@ -407,6 +434,7 @@ export class SoloSession {
   }
 
   devSpawnOrb(kind: ChaosOrbKind): boolean {
+    this.traffic.setDensityScale(1);
     const res = this.chaosOrb.forceSpawn(kind, this.time, [this.car.x, this.car.y]);
     if (!res) return false;
     this.queuedEvents.push({ kind: "chaosOrbSpawned", orb: res.orb, landmark: res.landmark });
@@ -414,6 +442,7 @@ export class SoloSession {
   }
 
   devTriggerOrb(kind: ChaosOrbKind): boolean {
+    this.traffic.setDensityScale(1);
     const claim = this.chaosOrb.forceClaim(
       kind,
       { net: 0, name: "You", x: this.car.x, y: this.car.y },
@@ -436,6 +465,30 @@ export class SoloSession {
 
   clearChaosOrb(): void {
     this.chaosOrb.clear(this.time);
+    this.traffic.setDensityScale(1);
+  }
+
+  fillTrafficPoses(
+    into: Map<number, TrafficPose>,
+    knocked: Set<number>,
+    radius = INTEREST_RADIUS,
+  ): void {
+    into.clear();
+    knocked.clear();
+    const radiusSq = radius * radius;
+    for (const car of this.traffic.cars) {
+      const dx = car.state.x - this.car.x;
+      const dy = car.state.y - this.car.y;
+      if (dx * dx + dy * dy > radiusSq) continue;
+      into.set(car.id, {
+        x: car.state.x,
+        y: car.state.y,
+        z: car.knock?.lift ?? 0,
+        heading: car.state.heading,
+        deck: this.traffic.isOnBridge(car),
+      });
+      if (car.knock !== null) knocked.add(car.id);
+    }
   }
 
   get currentPrompt(): SoloPrompt {
@@ -508,6 +561,7 @@ export class SoloSession {
     if (!this.finished) return;
     const { spec, input: effectiveInput } = applyEffects(this.spec, input, this.effects);
     stepCar(this.car, effectiveInput, spec, this.world, dt);
+    this.stepTraffic(dt);
   }
 
   step(input: DriveInput, useItem: boolean, dt: number): SoloEvent[] {
@@ -589,7 +643,8 @@ export class SoloSession {
     }
 
     this.stepBots(dt);
-    this.resolveCollisions(effectiveSpec, dt);
+    this.stepTraffic(dt);
+    this.resolveCollisions(effectiveSpec, dt, events);
     this.collectParcels(events, dt);
     this.collectChaosOrbs(events);
     this.updateStyleTips(result, dt, events);
@@ -946,7 +1001,10 @@ export class SoloSession {
       events.push({ kind: "chaosOrbSpawned", orb: outcome.orb, landmark: outcome.landmark });
       return;
     }
-    if (outcome.kind === "ended") return;
+    if (outcome.kind === "ended") {
+      if (outcome.orb === "rushHour") this.traffic.setDensityScale(1);
+      return;
+    }
 
     events.push({
       kind: "chaosOrbStarted",
@@ -968,6 +1026,7 @@ export class SoloSession {
         }
         break;
       case "rushHour":
+        this.traffic.setDensityScale(CHAOS_ORB_CONFIG.rushHourTrafficScale);
         if (outcome.claimerNet === 0) addEffect(this.effects, "juggernaut", outcome.duration);
         else if (claimerBot) addEffect(claimerBot.effects, "juggernaut", outcome.duration);
         break;
@@ -1183,9 +1242,53 @@ export class SoloSession {
       bot.state.vx += nx * ITEMS.vault.slamFling;
       bot.state.vy += ny * ITEMS.vault.slamFling;
     }
+    for (const trafficCar of this.traffic.cars) {
+      const dx = trafficCar.state.x - this.car.x;
+      const dy = trafficCar.state.y - this.car.y;
+      if (dx * dx + dy * dy > ITEMS.vault.slamRadius * ITEMS.vault.slamRadius) continue;
+      this.traffic.flingOutward(trafficCar, this.car.x, this.car.y, ITEMS.vault.slamFling);
+    }
   }
 
-  private resolveCollisions(effectiveSpec: CarSpec, dt: number): void {
+  private stepTraffic(dt: number): void {
+    const cabs = [this.car, ...this.bots.map((bot) => bot.state)];
+    const escorts: EscortSource[] = hasEffect(this.effects, "escort")
+      ? [{ x: this.car.x, y: this.car.y, heading: this.car.heading }]
+      : [];
+    this.traffic.step(dt, cabs, escorts);
+  }
+
+  private pinballDeflect(fromX: number, fromY: number): void {
+    const dx = this.car.x - fromX;
+    const dy = this.car.y - fromY;
+    const dist = Math.hypot(dx, dy);
+    const nx = dist > 1e-6 ? dx / dist : -Math.cos(this.car.heading);
+    const ny = dist > 1e-6 ? dy / dist : -Math.sin(this.car.heading);
+    const dot = this.car.vx * nx + this.car.vy * ny;
+    if (dot < 0) {
+      this.car.vx -= (1 + ITEMS.pinball.wallRestitution) * dot * nx;
+      this.car.vy -= (1 + ITEMS.pinball.wallRestitution) * dot * ny;
+    }
+    const maxSpeed = this.spec.maxSpeed * ITEMS.pinball.maxBounceSpeedFactor;
+    const speed = Math.hypot(this.car.vx, this.car.vy);
+    if (speed > 1e-3) {
+      const target = Math.min(maxSpeed, Math.max(ITEMS.pinball.minBounceSpeed, speed));
+      const scale = target / speed;
+      this.car.vx *= scale;
+      this.car.vy *= scale;
+    } else {
+      this.car.vx = nx * ITEMS.pinball.minBounceSpeed;
+      this.car.vy = ny * ITEMS.pinball.minBounceSpeed;
+    }
+    this.car.heading = Math.atan2(this.car.vy, this.car.vx);
+    this.car.nitro = Math.min(1, this.car.nitro + ITEMS.pinball.nitroRefill);
+  }
+
+  private resolveCollisions(effectiveSpec: CarSpec, dt: number, events: SoloEvent[]): void {
+    const hover = hasEffect(this.effects, "hover");
+    const overdrive = hasEffect(this.effects, "overdrive");
+    const juggernaut = hasEffect(this.effects, "juggernaut");
+    const pinball = hasEffect(this.effects, "pinball");
     for (let i = 0; i < this.bots.length; i++) {
       const bot = this.bots[i]!;
       const botSpec = CARS[bot.car];
@@ -1197,6 +1300,39 @@ export class SoloSession {
         const otherSpec = CARS[other.car];
         if (carContact(bot.state, botSpec, other.state, otherSpec)) {
           resolveCarPair(bot.state, botSpec, other.state, otherSpec, dt);
+        }
+      }
+    }
+    for (const trafficCar of this.traffic.cars) {
+      if (Math.abs(this.car.z - trafficCar.state.z) <= VERTICAL_CLEARANCE) {
+        const { x, y, vx, vy } = this.car;
+        if (this.traffic.hit(trafficCar, this.car, effectiveSpec)) {
+          if (overdrive) {
+            this.car.x = x;
+            this.car.y = y;
+            this.car.vx = vx;
+            this.car.vy = vy;
+          } else if (juggernaut) {
+            this.traffic.flingOutward(trafficCar, x, y, ITEMS.shockwave.flingSpeed);
+            this.car.vx = vx;
+            this.car.vy = vy;
+            if (this.fare) {
+              this.awardTip("smash", roundCents(ITEMS.juggernaut.smashTip * this.combo), events);
+            }
+          } else if (pinball) {
+            this.traffic.flingOutward(trafficCar, x, y, ITEMS.pinball.trafficFling);
+            this.pinballDeflect(trafficCar.state.x, trafficCar.state.y);
+            if (!hover) this.world.resolveShore(this.car, x, y, effectiveSpec.radius);
+          } else if (!hover) {
+            this.world.resolveShore(this.car, x, y, effectiveSpec.radius);
+          }
+        }
+      }
+      for (const bot of this.bots) {
+        if (Math.abs(bot.state.z - trafficCar.state.z) > VERTICAL_CLEARANCE) continue;
+        const { x, y } = bot.state;
+        if (this.traffic.hit(trafficCar, bot.state, CARS[bot.car])) {
+          this.world.resolveShore(bot.state, x, y, CARS[bot.car].radius);
         }
       }
     }

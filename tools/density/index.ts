@@ -1,12 +1,12 @@
 import {
   CollisionWorld,
+  RoadNetwork,
   TICK_DT,
   TRAFFIC_MAX_CARS,
+  Traffic,
   isBlockade,
   mulberry32,
 } from "@taxiworld/shared";
-import { RoadNetwork } from "../../server/src/game/roadNetwork.ts";
-import { Traffic } from "../../server/src/game/traffic.ts";
 import { PointIndex, countVisible, type Sited } from "../../client/src/dev/density/count.ts";
 import { samplePoses } from "../../client/src/dev/density/poses.ts";
 import { SHARE_GOAL, TARGETS, shares, type Counts } from "../../client/src/dev/density/targets.ts";

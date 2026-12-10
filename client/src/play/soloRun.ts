@@ -13,6 +13,7 @@ import {
   tunedSpec,
   type CarSpec,
   type CityData,
+  type CityEvent,
   type CollisionWorld,
   type CustomerView,
   type DriveInput,
@@ -85,6 +86,8 @@ import { PASSENGER_HEX } from "../render/models/people.ts";
 import { personaBadge } from "../render/persona/badge.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
 import { RouteRibbon } from "../render/routeRibbon.ts";
+import type { TrafficPose } from "../render/trafficPoses.ts";
+import { BumpWatch, type Bump } from "../render/vfx/comicWords.ts";
 import type { CabPose } from "../render/worldView.ts";
 import { BoostTint } from "../ui/boostTint.ts";
 import { el, setText } from "../ui/dom.ts";
@@ -112,7 +115,6 @@ const TOP_SPEED_FACTOR = 1.25;
 const BUZZ_SHORT = 25;
 const BUZZ_LONG = 60;
 const NO_STAMPS: ReadonlySet<number> = new Set<number>();
-const NO_TRAFFIC = new Map();
 const GOOD_GRADES: ReadonlySet<LicenceGrade> = new Set(["S", "A", "B"]);
 const POP = ["#ff5a3c", "#ffd23f", "#ffffff", "#3dff7a"];
 
@@ -130,6 +132,7 @@ export interface SoloRunCallbacks {
 
 interface Ready {
   city: CityData;
+  events: readonly CityEvent[];
   world: CollisionWorld;
   graph: RoadGraph;
   spec: CarSpec;
@@ -177,6 +180,10 @@ export class SoloRun {
   private readonly cue = el("div", { class: "solo-cue ink", hidden: true, "aria-live": "polite" });
   private readonly botLooks = new Map<number, CabLook>();
   private readonly remotePoses: CabPose[] = [];
+  private readonly trafficPoses = new Map<number, TrafficPose>();
+  private readonly knockedTraffic = new Set<number>();
+  private readonly bumps = new BumpWatch();
+  private readonly bumpHits: Bump[] = [];
   private readonly minimapCabs: { net: number; x: number; y: number; bot: boolean }[] = [];
 
   private mode: SoloMode;
@@ -234,7 +241,6 @@ export class SoloRun {
         "Westminster",
         undefined,
         this.setup.loadout.car,
-        { traffic: false },
       );
     } catch (error) {
       console.error(error);
@@ -263,7 +269,7 @@ export class SoloRun {
         : cabBuild(this.setup.loadout.car, this.setup.loadout.body, {}, undefined),
     );
 
-    const session = new SoloSession(city, world, graph, spec, this.mode);
+    const session = new SoloSession(city, world, graph, spec, this.mode, undefined, level.events);
     this.session = session;
     for (const bot of session.bots) {
       const botLook = cabLook(cabBuild(bot.car, "hackney", {}, undefined));
@@ -403,6 +409,7 @@ export class SoloRun {
 
     this.ready = {
       city,
+      events: level.events,
       world,
       graph,
       spec,
@@ -525,7 +532,15 @@ export class SoloRun {
     ready.scene.camera.releaseCar();
     ready.scene.worldView.holdCheer(false);
     this.shiftEndDrift = undefined;
-    this.session = new SoloSession(ready.city, ready.world, ready.graph, ready.spec, this.mode);
+    this.session = new SoloSession(
+      ready.city,
+      ready.world,
+      ready.graph,
+      ready.spec,
+      this.mode,
+      undefined,
+      ready.events,
+    );
     this.routeRevision = -1;
     this.passengerColor = undefined;
     this.passengerName = undefined;
@@ -1009,6 +1024,7 @@ export class SoloRun {
     const forward = forwardSpeedOf({ vx: car.vx, vy: car.vy, heading: pose.heading });
     const speed = speedOf(car);
     const braking = this.lastInput.handbrake || (this.lastInput.throttle < 0 && forward > 0.5);
+    const reversing = this.lastInput.throttle < 0 && forward < -0.5;
 
     const juggernaut = ownEffects.includes("juggernaut");
     const morphPose = morph.update(juggernaut, dt);
@@ -1022,7 +1038,7 @@ export class SoloRun {
         forward,
         steer: this.lastInput.steer,
         braking,
-        reversing: this.lastInput.throttle < 0 && forward < -0.5,
+        reversing,
         airborne: car.airborne,
         drifting: car.drifting,
       },
@@ -1048,6 +1064,7 @@ export class SoloRun {
       persona: this.setup.loadout.persona,
       look: cab.look,
       braking,
+      reversing,
       immune: false,
       frame: cab.rig.body.matrixWorld,
       morph: morphPose,
@@ -1065,6 +1082,7 @@ export class SoloRun {
 
     const customers = session.customerViews();
     const parcels = session.parcelViews();
+    session.fillTrafficPoses(this.trafficPoses, this.knockedTraffic);
     worldView.update({
       eye: stage.camera.position,
       lens: { fov: stage.camera.fov, height: stage.height },
@@ -1072,7 +1090,7 @@ export class SoloRun {
       dt,
       own,
       remotes: this.remotePoses,
-      traffic: NO_TRAFFIC,
+      traffic: this.trafficPoses,
       customers,
       stampCustomers: NO_STAMPS,
       carrying: Boolean(session.fare),
@@ -1081,11 +1099,19 @@ export class SoloRun {
       parcels,
     });
 
-    const smashers = smashersFrom({ ...own, z: car.z }, this.remotePoses, NO_TRAFFIC, (x, y) =>
-      ready.world.groundHeight(x, y),
+    const smashers = smashersFrom(
+      { ...own, z: car.z },
+      this.remotePoses,
+      this.trafficPoses,
+      (x, y) => ready.world.groundHeight(x, y),
+      this.knockedTraffic,
     );
     scene.words.focus(pose.x, pose.y);
     props.sync(smashers, this.time, stage.camera.position);
+    for (const bump of this.bumps.update(smashers, this.bumpHits)) {
+      scene.words.hit({ ...bump, kind: "bump" }, this.time);
+      if (bump.own) feel.bump(bump, pose, this.time);
+    }
     smash.update(this.time, dt, smashers, stage.camera.position);
 
     const position: Vec2 = [pose.x, pose.y];

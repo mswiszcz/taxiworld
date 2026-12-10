@@ -1,13 +1,6 @@
-import {
-  TRAFFIC_METRES_PER_CAR,
-  blockadeSpan,
-  segmentsCross,
-  type BlockadeProp,
-  type CityData,
-  type Road,
-  type TrafficRoadKind,
-  type Vec2,
-} from "@taxiworld/shared";
+import type { BlockadeProp, CityData, Road, Vec2 } from "./city.ts";
+import { TRAFFIC_METRES_PER_CAR, type TrafficRoadKind } from "./constants.ts";
+import { blockadeSpan, segmentsCross } from "./perimeter.ts";
 
 const isTrafficKind = (kind: string): kind is TrafficRoadKind =>
   Object.hasOwn(TRAFFIC_METRES_PER_CAR, kind);

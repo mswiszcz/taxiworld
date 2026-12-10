@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { BlockadeProp, Road, Vec2 } from "@taxiworld/shared";
-import { RoadNetwork } from "./roadNetwork.ts";
+import { RoadNetwork, type BlockadeProp, type Road, type Vec2 } from "@taxiworld/shared";
 
 function road(points: Vec2[], oneway = false): Road {
   return { kind: "major", width: 12, bridge: false, points, ...(oneway ? { oneway: true } : {}) };

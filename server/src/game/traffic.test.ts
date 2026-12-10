@@ -10,31 +10,31 @@ import {
   resolveCarPair,
   speedOf,
   TRAFFIC_CONTACT_BODY,
+  RoadNetwork,
   SHUT_MAX_LENGTH,
+  TRAFFIC_BODY,
   TRAFFIC_MAX_CARS,
   TRAFFIC_METRES_PER_CAR,
+  TRAFFIC_SPACING,
+  Traffic,
+  carsOn,
+  insideStretch,
   isBlockade,
   isShutEvent,
+  polylineLength,
   trafficBodies,
+  trafficCount,
   trafficCuts,
   type Building,
   type CityData,
   type CarState,
+  type Kinematic,
   type Road,
+  type TrafficCar,
   type Vec2,
 } from "@taxiworld/shared";
 import { CarPredictor } from "../../../client/src/net/prediction.ts";
 import { stretchEvent } from "../test/fixtures.ts";
-import { RoadNetwork, insideStretch, polylineLength } from "./roadNetwork.ts";
-import {
-  TRAFFIC_BODY,
-  TRAFFIC_SPACING,
-  Traffic,
-  carsOn,
-  trafficCount,
-  type Kinematic,
-  type TrafficCar,
-} from "./traffic.ts";
 
 const SIDE = 250;
 const RATIO_SEEDS = [1, 2, 3, 4];
