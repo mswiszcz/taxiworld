@@ -174,11 +174,13 @@ CAB_SPECS: dict[str, CabSpec] = {
     "ecar": CabSpec(
         stem="SM_Vehicle_Land_Sedan_EV",
         paint="#D5DAE2",
-        scale=(1.0, 1.0, 1.0),
+        scale=(1.0, 1.04, 1.01),
         door_prefix="_Door_RL",
         electric=True,
-        disc_rims=True,
-        band_z=0.73,
+        disc_rims=False,
+        extra="ecar_cladding",
+        body_tris=3350,
+        band_z=0.88,
     ),
     "cabrio": CabSpec(
         stem="SM_Vehicle_Land_Sports",

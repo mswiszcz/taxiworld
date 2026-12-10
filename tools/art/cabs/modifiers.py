@@ -57,32 +57,39 @@ def _boxify_cruiser(bm):
 
 
 def _boxify_ecar(bm):
-    """Square up Shoreditch Volt's droopy hood, fastback rear, pinched corners & sloped tumblehome."""
+    """Square up Shoreditch Volt's droopy hood, fastback rear, pinched corners & athletic haunches."""
 
     def smoothstep(e0, e1, t):
         u = min(max((t - e0) / (e1 - e0), 0.0), 1.0)
         return u * u * (3.0 - 2.0 * u)
 
     for v in bm.verts:
-        front_t = smoothstep(0.95, 2.35, v.co.x)
-        upper_f = smoothstep(0.58, 0.90, v.co.z)
-        v.co.z += 0.13 * front_t * upper_f
+        front_t = smoothstep(0.85, 2.28, v.co.x)
+        upper_f = smoothstep(0.52, 0.90, v.co.z)
+        v.co.z += 0.115 * front_t * upper_f
         front_corner = (
-            smoothstep(1.65, 2.40, v.co.x) * smoothstep(0.45, 0.90, abs(v.co.y)) * smoothstep(0.38, 0.92, v.co.z)
+            smoothstep(1.55, 2.40, v.co.x) * smoothstep(0.40, 0.90, abs(v.co.y)) * smoothstep(0.36, 0.94, v.co.z)
         )
-        v.co.x += 0.07 * front_corner
+        v.co.x += 0.085 * front_corner
+        v.co.x += 0.045 * smoothstep(1.85, 2.45, v.co.x) * smoothstep(0.55, 0.92, v.co.z)
 
         rear_t = smoothstep(-1.10, -2.35, v.co.x)
-        upper_r = smoothstep(0.68, 1.15, v.co.z)
-        v.co.z += 0.08 * rear_t * upper_r
-        fastback_t = smoothstep(-0.70, -2.10, v.co.x) * smoothstep(0.85, 1.48, v.co.z)
+        upper_r = smoothstep(0.66, 1.15, v.co.z)
+        v.co.z += 0.095 * rear_t * upper_r
+        fastback_t = smoothstep(-0.75, -2.10, v.co.x) * smoothstep(0.85, 1.46, v.co.z)
         v.co.z += 0.040 * fastback_t
 
         if abs(v.co.y) > 0.35:
             sign_y = 1.0 if v.co.y > 0 else -1.0
-            corner_t = smoothstep(1.35, 2.35, abs(v.co.x)) * smoothstep(0.42, 0.80, v.co.z)
-            shoulder_t = smoothstep(0.92, 1.48, v.co.z) * smoothstep(0.35, 0.72, abs(v.co.y))
-            v.co.y += sign_y * (0.080 * corner_t + 0.095 * shoulder_t)
+            corner_t = smoothstep(1.25, 2.35, abs(v.co.x)) * smoothstep(0.38, 0.86, v.co.z)
+            shoulder_t = smoothstep(0.86, 1.46, v.co.z) * smoothstep(0.35, 0.72, abs(v.co.y))
+            haunch_t = (
+                smoothstep(0.85, 1.65, abs(v.co.x))
+                * smoothstep(0.36, 0.72, v.co.z)
+                * (1.0 - smoothstep(0.96, 1.18, v.co.z))
+                * smoothstep(0.55, 0.88, abs(v.co.y))
+            )
+            v.co.y += sign_y * (0.090 * corner_t + 0.105 * shoulder_t + 0.045 * haunch_t)
 
 
 def _unify_float_side_paint(bm, slot_names, body_bbox=None):
@@ -742,3 +749,99 @@ def _add_extras(bm, slot_names, spec: CabSpec, bbox, metrics_hints):
                 "trim",
                 slot_names,
             )
+    elif spec.extra == "ecar_cladding":
+        bvh = BVHTree.FromBMesh(bm)
+
+        def _loft_strip(stations, slot_name):
+            sbm = bmesh.new()
+            s_rings = [
+                [
+                    sbm.verts.new((x0, sy, z0)),
+                    sbm.verts.new((x1, sy, z0)),
+                    sbm.verts.new((x1, sy, z1)),
+                    sbm.verts.new((x0, sy, z1)),
+                ]
+                for sy, x0, x1, z0, z1 in stations
+            ]
+            for i in range(len(s_rings) - 1):
+                r0, r1 = s_rings[i], s_rings[i + 1]
+                for j in range(4):
+                    jn = (j + 1) % 4
+                    sbm.faces.new([r0[j], r0[jn], r1[jn], r1[j]])
+            sbm.faces.new(s_rings[-1])
+            sbm.faces.new(list(reversed(s_rings[0])))
+            bmesh.ops.recalc_face_normals(sbm, faces=sbm.faces)
+            _append_bm(bm, sbm, slot_name, slot_names)
+
+        # 1. Lower EV battery-pack rocker skirts + 2. Slim wheel-arch flare lips
+        for side in (1, -1):
+            sill_hits = [
+                bvh.ray_cast((sx, side * (fender_hw + 0.6), sz), (0.0, -side, 0.0), fender_hw + 1.0)[0]
+                for sx in (-0.85, -0.35, 0.15, 0.65, 1.05)
+                for sz in (0.28, 0.34)
+            ]
+            sill_ys = [abs(h.y) for h in sill_hits if h is not None and abs(h.y) > fender_hw * 0.60]
+            sill_y = (sum(sill_ys) / len(sill_ys)) if sill_ys else fender_hw * 0.94
+            _append_bm(
+                bm,
+                box((2.10, 0.065, 0.085), (0.10, side * (sill_y - 0.020), 0.255), bevel=0.014),
+                "trim",
+                slot_names,
+            )
+
+            for ax in (1.666, -1.477):
+                arch_hits = [
+                    bvh.ray_cast((ax, side * (fender_hw + 0.6), 0.78), (0.0, -side, 0.0), fender_hw + 1.0)[0],
+                    bvh.ray_cast((ax - 0.30, side * (fender_hw + 0.6), 0.62), (0.0, -side, 0.0), fender_hw + 1.0)[0],
+                    bvh.ray_cast((ax + 0.30, side * (fender_hw + 0.6), 0.62), (0.0, -side, 0.0), fender_hw + 1.0)[0],
+                ]
+                arch_ys = [abs(h.y) for h in arch_hits if h is not None and abs(h.y) > fender_hw * 0.60]
+                arch_y = (sum(arch_ys) / len(arch_ys)) if arch_ys else fender_hw * 0.95
+                r_in, r_out, az = 0.405, 0.452, 0.385
+                flare_out, flare_in = [], []
+                for k in range(9):
+                    ang = math.pi * (1.0 - k / 8.0)
+                    ca, sa = math.cos(ang), math.sin(ang)
+                    flare_out.append((ax + ca * r_out, max(0.24, az + sa * r_out)))
+                for k in range(8, -1, -1):
+                    ang = math.pi * (1.0 - k / 8.0)
+                    ca, sa = math.cos(ang), math.sin(ang)
+                    flare_in.append((ax + ca * r_in, max(0.24, az + sa * r_in)))
+                _append_bm(
+                    bm,
+                    extrude_contour(flare_out + flare_in, 0.040, center=(0.0, side * (arch_y - 0.008), 0.0), axis="Y"),
+                    "trim",
+                    slot_names,
+                )
+
+        # 3. Contoured EV front chin splitter + lower intake grille hugging exact nose curvature
+        chin_ys = (-0.76, -0.56, -0.34, 0.0, 0.34, 0.56, 0.76)
+        chin_stations = []
+        for fy in chin_ys:
+            h = bvh.ray_cast((x_max + 0.5, fy, 0.29), (-1.0, 0.0, 0.0), 2.0)[0]
+            hx = h.x if h is not None else (x_max - 0.06 - 0.16 * (abs(fy) ** 2))
+            taper = 0.015 if abs(fy) > 0.70 else 0.0
+            chin_stations.append((fy, hx - 0.15, hx + 0.018, 0.195 + taper, 0.265 - taper))
+        _loft_strip(chin_stations, "trim")
+
+        grille_ys = (-0.54, -0.34, 0.0, 0.34, 0.54)
+        grille_stations = []
+        chrome_stations = []
+        for fy in grille_ys:
+            h = bvh.ray_cast((x_max + 0.5, fy, 0.36), (-1.0, 0.0, 0.0), 2.0)[0]
+            hx = h.x if h is not None else (x_max - 0.06 - 0.14 * (abs(fy) ** 2))
+            grille_stations.append((fy, hx - 0.07, hx + 0.012, 0.315, 0.410))
+            if abs(fy) <= 0.46:
+                chrome_stations.append((fy, hx - 0.03, hx + 0.018, 0.354, 0.372))
+        _loft_strip(grille_stations, "trim")
+        _loft_strip(chrome_stations, "chrome")
+
+        # 4. Contoured lower rear diffuser valance hugging exact tail curvature
+        tail_ys = (-0.74, -0.54, -0.32, 0.0, 0.32, 0.54, 0.74)
+        rear_stations = []
+        for ry in tail_ys:
+            h = bvh.ray_cast((x_min - 0.5, ry, 0.30), (1.0, 0.0, 0.0), 2.0)[0]
+            hx = h.x if h is not None else (x_min + 0.06 + 0.16 * (abs(ry) ** 2))
+            taper = 0.018 if abs(ry) > 0.68 else 0.0
+            rear_stations.append((ry, hx - 0.018, hx + 0.15, 0.205 + taper, 0.315 - taper))
+        _loft_strip(rear_stations, "trim")
