@@ -13,7 +13,7 @@ status: in progress
 
 Audit and shader-first overhaul plan to close the visual gap between the live renderer (`tools/art/captures/2026-12-09T23-56-33-74c058d2/`) and the GDD target frames (`docs/gdd/reference/london-pickup.png`, `ny-downtown-rush.png`, `sf-big-air.png`, `sf-dropoff.png`) and asset boards (`docs/gdd/reference/boards/`).
 
-Related docs: [[Art Direction]], [[GFX Phase 3 Plan]], [[Graphics Gap]], [[Low-Poly Fidelity Plan]], [[Vehicles and Characters]], [[City and Landmarks]], [[UI and VFX]].
+Related docs: [[Art Direction]], [[GFX Phase 3 Plan]], [[GFX Phase 4 Plan]], [[Graphics Gap]], [[Low-Poly Fidelity Plan]], [[Vehicles and Characters]], [[City and Landmarks]], [[UI and VFX]].
 
 ---
 
@@ -149,9 +149,10 @@ _Files: `client/src/render/post/postSettings.ts`, `client/src/render/post/bloomP
   - [x] Facade interior-mapping parallax, lower mip bias (`0.85`), lit windows, per-plot townhouse colour variation, cleaner walls & deeper pavement grounding (`facadeAtlas.ts`, `occlusion.ts`) — _Milestone 3A done & GPU-verified (`+0` tris)_
   - [x] Ground-floor chunky 3D shopfront kits (`trim_shop_{cafe,bakery,bistro,pub}` <= 178 tris via `tools/art/street_trims.py` + `streetTrims.ts` / `streetTrimView.ts` with UV arcade signage `CAFE`/`BAKERY`/`BISTRO`/`THE CROWN`, mutually exclusive with `trim_portico`, active across `desktop`/`phone`/`low`), chunky 2-over-2 facade windows (`tools/art/facade_kit.py`), wet-road glare clamp (`groundDetail.ts`), shaded street lighting (`stage.ts`, `stylizedLighting.ts`, `toneCurve.ts`), grounded bridge traffic (`cameraActors.ts`), and 8 clustered low-poly tree GLBs (`146–152` tris near / `96` tris far via `tools/art/trees.py`)
   - [x] Bright cherry-blossom trees + foliage wind sway (`streetLife.ts`, `scatter.ts`), mowed park lawns & lit shadowed swaying park grass (`groundDetail.ts`, `grass.ts`, `cityView.ts`), and vibrant shadowed `toonWater.ts` (`staticShadow.ts`, `CITY_PACK_VERSION = 12`) — _Milestone 3B Option B + Milestone 3C done & GPU-verified (`tools/art/captures/gfx-p3c-r1/`: `corner-desktop` `1,428,751` tris, `pickup-desktop` `1,329,262` tris, `traffic-desktop` `1,389,386` tris, `water-desktop` `1,158,845` tris / `0.79 ms`, `corner-low` `520,660` tris / `0.55 ms`, `water-low` `445,374` tris / `0.43 ms`)_
-- [ ] **Phase 4 — Characters, Cab Model Polish, Camera & HUD**
-  - Chunky hero driver + pedestrian proportions, `withVertexAo` on `crowdMaterial.ts`
-  - Cab rear/wheel-arch polish, lower/wider Dutch-rolling chase camera, arcade HUD polish
+- [ ] **Phase 4 — Characters, Cab Model Polish, Camera & HUD** _(See [[GFX Phase 4 Plan]])_
+  - Milestone 4A: Wire `withVertexAo`, `withStylizedWrap`, `withHeroRim`, and static shadows on `crowdMaterial.ts` + tighter, lower Dutch-rolling arcade chase camera (`framings.ts`, `chaseCamera.ts`)
+  - Milestone 4B: Chunky toy-hero proportions, hair/accessory silhouettes, and dynamic jump poses (`pack_crowd.py`, `crowd_anims.py`)
+  - Milestone 4C: Chunky `cabbie` rear/taillight/wheel-arch & framed open-door polish (`tools/art/cabs/`), readable hero driver (`cabin.ts`, `persona/pose.ts`), and comic popup polish
 
 ---
 

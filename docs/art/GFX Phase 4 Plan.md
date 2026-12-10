@@ -1,0 +1,77 @@
+---
+title: GFX Phase 4 Plan
+tags:
+  - art
+  - rendering
+  - characters
+  - vehicles
+  - camera
+  - plan
+date: 2026-12-10
+status: proposed
+---
+
+# GFX Phase 4 Plan — Hero Cab, Characters & Arcade Framing
+
+Phases 1–3 upgraded the world lighting, static shadows, shopfronts, trees, parks, and Thames riverfront. Comparing our latest captures ([pickup-desktop.png](file:///Users/mswiszcz/Labs/Taxiworld/tools/art/captures/gfx-p3c-r1/base/base/pickup-desktop.png), [corner-desktop.png](file:///Users/mswiszcz/Labs/Taxiworld/tools/art/captures/gfx-p3c-r1/base/base/corner-desktop.png), [live-cruise.png](file:///Users/mswiszcz/Labs/Taxiworld/tools/art/captures/gfx-p3c-r1/shots/shots/live-cruise.png)) against the GDD concept frames ([london-pickup.png](file:///Users/mswiszcz/Labs/Taxiworld/docs/gdd/reference/london-pickup.png), [ny-downtown-rush.png](file:///Users/mswiszcz/Labs/Taxiworld/docs/gdd/reference/ny-downtown-rush.png), [sf-big-air.png](file:///Users/mswiszcz/Labs/Taxiworld/docs/gdd/reference/sf-big-air.png), [sf-dropoff.png](file:///Users/mswiszcz/Labs/Taxiworld/docs/gdd/reference/sf-dropoff.png)) and asset boards ([vehicle-taxi-driver.png](file:///Users/mswiszcz/Labs/Taxiworld/docs/gdd/reference/boards/vehicle-taxi-driver.png), [character-driver.png](file:///Users/mswiszcz/Labs/Taxiworld/docs/gdd/reference/boards/character-driver.png)), the **hero subject right in the center of the frame** is now the main remaining gap.
+
+Related docs: [[GFX Overhaul]], [[Art Direction]], [[GFX Phase 3 Plan]], [[Vehicles and Characters]], [[Low-Poly Fidelity Plan]], [[UI and VFX]].
+
+---
+
+## Why Phase 4 Matters
+
+Three things still separate live gameplay from our key art:
+
+1. **Jumping fares & pedestrians read as thin mannequins:** Crowd characters (`ped_*.glb`) look tall and slender with small bare heads, receive no building shadows or hero sky rim (`crowdMaterial.ts`), and lack bold hair, accessory, and jump silhouettes ([london-pickup.png](file:///Users/mswiszcz/Labs/Taxiworld/docs/gdd/reference/london-pickup.png)).
+2. **Default hero cab (`cabbie`) feels flat at rear & door-open views:** Compared to [vehicle-taxi-driver.png](file:///Users/mswiszcz/Labs/Taxiworld/docs/gdd/reference/boards/vehicle-taxi-driver.png), `cabbie` has thin flush taillights, a narrow rear bumper/stance, a **pitch-black interior slab when swinging the rear door open** (`pickup-desktop.png`), and a driver barely legible through the cabin glass.
+3. **Polite, high chase camera framing:** The default camera (`CHASE_FRAMINGS.close` at `height: 3.2`, `distance: 9`, `BASE_FOV: 50°`) looks downward at empty road instead of putting the taxi large and low while letting landmarks and sky own the upper 60% of the screen like [ny-downtown-rush.png](file:///Users/mswiszcz/Labs/Taxiworld/docs/gdd/reference/ny-downtown-rush.png) and [sf-dropoff.png](file:///Users/mswiszcz/Labs/Taxiworld/docs/gdd/reference/sf-dropoff.png).
+
+---
+
+## Keeping Poki Triangle Budget Flat
+
+Every milestone in Phase 4 holds scene triangles flat (`+0` to neutral) on `low`, `phone`, and `desktop`:
+
+| Phase 4 Change                                      | `low` (Poki Chromebooks / budget phones)      | `phone` (mid mobile)             | `desktop` (PC / Mac)             | Triangle Impact |
+| --------------------------------------------------- | --------------------------------------------- | -------------------------------- | -------------------------------- | --------------- |
+| Dynamic arcade chase camera & framing               | Lower/closer hero framing, `3°–4°` roll       | Same                             | Same                             | **+0 tris**     |
+| Crowd shader (`wrap`, `heroRim`, `ao`, shadows)     | Wrap + rim lighting on existing crowd meshes  | + static building shadows        | + static building shadows        | **+0 tris**     |
+| Chunky toy-hero crowd proportions (`pack_crowd.py`) | Re-proportioned meshes inside existing budget | Same                             | Same                             | **+0 tris**     |
+| Hero `cabbie` door inner frame, taillights & driver | Re-proportioned geometry inside cab budget    | + expressive driver reaction arm | + expressive driver reaction arm | **neutral**     |
+
+---
+
+## Suggested Order of Work (3 Milestones)
+
+### 1. Milestone 4A — Dynamic Arcade Camera & Crowd Lighting Quick-Win _(`+0` tris, zero Blender risk)_
+
+- **Light & ground every pedestrian and jumping passenger (`client/src/render/models/crowdMaterial.ts`):**
+  - Wire `withVertexAo` ([vertexAo.ts](file:///Users/mswiszcz/Labs/Taxiworld/client/src/render/vertexAo.ts)), `withStylizedWrap` + `withHeroRim` ([stylizedLighting.ts](file:///Users/mswiszcz/Labs/Taxiworld/client/src/render/stylizedLighting.ts)), and `applySharedStaticShadowMaterial` ([staticShadow.ts](file:///Users/mswiszcz/Labs/Taxiworld/client/src/render/staticShadow.ts)) onto `crowdMaterial` so figures stop floating brightly in street shade and pick up sky rim separation cleanly.
+- **Hero-first chase framing (`client/src/game/framings.ts`, `client/src/render/chaseCamera.ts`):**
+  - Tune `CHASE_FRAMINGS.close` toward closer, lower arcade framing (`distance: 9 -> 7.4`, `height: 3.2 -> 2.35`, `lookHeight: 1 -> 1.55`) and widen `chaseCamera.ts` feel (`BASE_FOV: 50 -> 58`, `MAX_FOV: 56 -> 66`, `KICK_FOV: 9 -> 12`, `MAX_ROLL: 3° -> 4°`) so the taxi reads large in the lower third while Big Ben, shopfronts, and sky command the upper screen.
+  - Keep reduced-motion (`prefers-reduced-motion: reduce`) guards and existing boom collision tests green.
+
+### 2. Milestone 4B — Chunky Toy-Hero Pedestrians & Jumping Fares _(`+0` tris)_
+
+- **Toy-hero proportions & silhouettes (`tools/art/pack_crowd.py`, `tools/art/crowd_anims.py`):**
+  - Sculpt-warp the source character meshes during `pack_crowd.py` export around the existing 18-bone `crowd_anims.CANON` skeleton (`~1.28×` head + hair scale around the neck pivot, chunkier hands/shoes/shoulders `~1.12×`, clean cap/sunglasses/hair readability) while staying strictly within the `crowd figure` and `crowd figure far` triangle budgets (`budgets.json`).
+  - Swap the bald pickup-showcase passenger hair in `cameraActors.ts` / `pack_crowd.py` and sharpen jump/cheer arm silhouettes in `crowd_anims.py` so jumping fares pop like the orange-shirted backpack passenger in [london-pickup.png](file:///Users/mswiszcz/Labs/Taxiworld/docs/gdd/reference/london-pickup.png).
+
+### 3. Milestone 4C — Hero Cab (`cabbie`) Silhouette, Open Door & Expressive Driver _(neutral tris)_
+
+- **Chunky arcade `cabbie` rework (`tools/art/cabs/` via `.agents/skills/3d-asset-pipeline/SKILL.md`):**
+  - Replace the dark interior slab inside the swinging rear door (`specs.py`, `builder.py`, `interior.py`) with an extruded warm-charcoal inner door card and clear window aperture so `pickup-desktop.png` shows a real framed door.
+  - Widen the recessed optical taillights, strengthen rear bumper/spoiler chunkiness and tyre/wheel-arch stance toward [vehicle-taxi-driver.png](file:///Users/mswiszcz/Labs/Taxiworld/docs/gdd/reference/boards/vehicle-taxi-driver.png) while keeping `body_tris` (`~3,680`) and total triangles within [budgets.json](file:///Users/mswiszcz/Labs/Taxiworld/tools/art/budgets.json).
+  - Verify via `npm run art:audit`, `npm run art:inspect`, and `npm run art:inspect:game`.
+- **Expressive hero driver & arcade popup polish (`client/src/render/models/cabin.ts`, `client/src/render/persona/pose.ts`, `client/src/render/models/car.ts`):**
+  - Raise and frame the seated driver so cap, sunglasses, and yellow/red racer jacket clearly read through the rear and side cab glass.
+  - Trigger cheerful driver arm-wave / fist-pump poses on pickups and big air jumps matching [london-pickup.png](file:///Users/mswiszcz/Labs/Taxiworld/docs/gdd/reference/london-pickup.png) and [sf-big-air.png](file:///Users/mswiszcz/Labs/Taxiworld/docs/gdd/reference/sf-big-air.png), plus crisp starburst comic popup styling for pickup/dropoff callouts.
+
+---
+
+### How We Verify Each Milestone
+
+- Follow `.agents/skills/3d-asset-pipeline/SKILL.md` for all cab and character GLB changes (`art:check`, `art:audit`, `art:rig-audit`, `art:inspect`, `art:inspect:game`).
+- Run `npm run typecheck`, `npm run build -w client`, and targeted Vitest suites (`chaseCamera`, `crowdMaterial`, `crowdRig`, `car`, `cabin`, `figure`, `rivals`, `worldView`, `tools/art/check.test.ts`).
+- Capture before/after AMD Vulkan GPU screenshots on `corner`, `pickup`, `traffic`, `air` (`desktop` & `low`) plus live driving + boost/drift states, holding triangle counts at or below Phase 3 baselines with `0` console/WebGL errors.
