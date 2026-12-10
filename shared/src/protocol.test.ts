@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { MAX_MESSAGE_BYTES } from "./constants.ts";
+import { ITEM_IDS, MAX_MESSAGE_BYTES } from "./constants.ts";
+import { EFFECT_KINDS } from "./effects.ts";
 import { PARODY_CREATIVES, type AdAssignment } from "./ads.ts";
 import { defaultPersona, encodePersona } from "./persona.ts";
 import {
@@ -197,6 +198,23 @@ describe("snapshot encoding", () => {
     const wire = JSON.parse(JSON.stringify(encodeSnapshot(snapshot())));
     wire.p = [[2, -4, 8.5, 99]];
     expect(decodeSnapshot(wire).parcels[0]).toMatchObject({ item: "juggernaut" });
+  });
+
+  it("round-trips every ItemId and EffectKind", () => {
+    const baseCar = snapshot().cars[0]!;
+    const allEffects = [...EFFECT_KINDS];
+    const original = snapshot({
+      cars: [{ ...baseCar, effects: allEffects }],
+      parcels: ITEM_IDS.map((item, i) => ({ id: i + 1, x: i * 10, y: -i * 5, item })),
+      self: {
+        ...snapshot().self,
+        effects: allEffects.map((kind, i) => ({ kind, remaining: i + 1 })),
+      },
+    });
+    const decoded = decodeSnapshot(JSON.parse(JSON.stringify(encodeSnapshot(original))));
+    expect(decoded.parcels.map((parcel) => parcel.item)).toEqual([...ITEM_IDS]);
+    expect(decoded.cars[0]!.effects).toEqual(allEffects);
+    expect(decoded.self.effects).toEqual(original.self.effects);
   });
 
   it("round-trips an active surge zone and surge customer", () => {

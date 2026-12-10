@@ -1,7 +1,16 @@
 import type { DriveInput } from "./physics.ts";
 import type { CarSpec } from "./roster.ts";
 
-export const EFFECT_KINDS = ["juggernaut", "magnet", "overdrive", "freezeClock", "spin"] as const;
+export const EFFECT_KINDS = [
+  "juggernaut",
+  "magnet",
+  "overdrive",
+  "freezeClock",
+  "spin",
+  "escort",
+  "pinball",
+  "hover",
+] as const;
 export type EffectKind = (typeof EFFECT_KINDS)[number];
 
 export interface ActiveEffect {
@@ -38,10 +47,12 @@ export function applyEffects(
     modified.acceleration *= OVERDRIVE_ACCELERATION_FACTOR;
   }
   if (hasEffect(effects, "juggernaut")) modified.mass *= DOUBLE_DECKER_MASS_FACTOR;
+  if (hasEffect(effects, "hover")) driven = { ...driven, hover: true };
+  if (hasEffect(effects, "pinball")) driven = { ...driven, pinball: true };
   const spin = remainingOf(effects, "spin");
   if (spin > 0) {
     driven = {
-      ...input,
+      ...driven,
       throttle: 0,
       handbrake: true,
       nitro: false,

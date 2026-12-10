@@ -575,7 +575,15 @@ export type GameEvent =
       revenge?: number;
     }
   | { kind: "shakedown"; net: number; victim: number; money: number; coins: number }
-  | { kind: "shockwave"; net: number; x: number; y: number; radius: number }
+  | {
+      kind: "shockwave";
+      net: number;
+      x: number;
+      y: number;
+      radius: number;
+      cause?: "shockwave" | "vault";
+    }
+  | { kind: "pinballBounce"; net: number; x: number; y: number }
   | { kind: "parcel"; net: number; item: ItemId }
   | { kind: "itemUsed"; net: number; item: ItemId }
   | { kind: "coin"; net: number; site: number; coin: number; amount: number }

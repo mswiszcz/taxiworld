@@ -50,6 +50,30 @@ describe("applyEffects", () => {
     });
   });
 
+  describe("with hover", () => {
+    it("enables hover input while leaving spec untouched", () => {
+      const result = under({ kind: "hover", remaining: 1 });
+      expect(result.input.hover).toBe(true);
+      expect(result.spec.maxSpeed).toBe(spec.maxSpeed);
+    });
+  });
+
+  describe("with pinball", () => {
+    it("enables pinball input while leaving spec untouched", () => {
+      const result = under({ kind: "pinball", remaining: 1 });
+      expect(result.input.pinball).toBe(true);
+      expect(result.spec.maxSpeed).toBe(spec.maxSpeed);
+    });
+  });
+
+  describe("with escort", () => {
+    it("leaves spec and input untouched", () => {
+      const result = under({ kind: "escort", remaining: 1 });
+      expect(result.spec.maxSpeed).toBe(spec.maxSpeed);
+      expect(result.input).toEqual(flooring);
+    });
+  });
+
   describe("with a spin-out", () => {
     it("cuts throttle and forces handbrake", () => {
       const { input } = under({ kind: "spin", remaining: 1 });

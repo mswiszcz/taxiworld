@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   CARS,
   CollisionWorld,
+  ITEMS,
   NITRO,
   TICK_DT,
   TICK_RATE,
+  VERTICAL_CLEARANCE,
   applyEffects,
   createCarState,
   encodeHeights,
@@ -631,5 +633,73 @@ describe("CarPredictor drift mini-turbo determinism", () => {
     expect(predictor.state.vy).toBeCloseTo(end.car.vy, 6);
     expect(predictor.state.driftCharge).toBe(0);
     expect(Math.hypot(predictor.offset.x, predictor.offset.y)).toBeLessThan(1e-6);
+  });
+});
+
+describe("CarPredictor wave 1 superpowers", () => {
+  it("applyVault launches airborne, clears offset.z, and passes over ground traffic", () => {
+    const flatWorld = new CollisionWorld({
+      bounds: { minX: -2000, minY: -2000, maxX: 2000, maxY: 2000 },
+      buildings: [],
+      areas: [],
+      roads: [],
+    });
+    const predictor = new CarPredictor(spec, flatWorld, {
+      ...snapshotOf(createCarState([0, 0])),
+      vx: 15,
+    });
+    predictor.offset.z = 1.5;
+    predictor.applyVault();
+    expect(predictor.state.airborne).toBe(true);
+    expect(predictor.state.vz).toBeGreaterThanOrEqual(ITEMS.vault.vz);
+    expect(predictor.offset.z).toBe(0);
+
+    predictor.setTraffic([
+      {
+        id: 1,
+        x: 9,
+        y: 0,
+        z: 0,
+        heading: 0,
+        turn: 0,
+        vx: 0,
+        vy: 0,
+        slowing: 0,
+        lift: 0,
+        knocked: false,
+      },
+    ]);
+    for (let i = 1; i <= 20; i++) {
+      predictor.applyInput(i, input({ throttle: 1, steer: 0 }));
+      if (predictor.state.z > VERTICAL_CLEARANCE) {
+        expect(predictor.contacts).toEqual([]);
+      }
+    }
+    expect(predictor.state.x).toBeGreaterThan(12);
+  });
+
+  it("skips resolveShore when hover is active", () => {
+    const riverWorld = new CollisionWorld({
+      bounds: { minX: -500, minY: -500, maxX: 500, maxY: 500 },
+      buildings: [],
+      areas: [
+        {
+          kind: "water",
+          polygon: [
+            [10, -100],
+            [110, -100],
+            [110, 100],
+            [10, 100],
+          ],
+        },
+      ],
+      roads: [],
+    });
+    const start = { ...snapshotOf(createCarState([8, 0])), vx: 20 };
+    const predictor = new CarPredictor(spec, riverWorld, start, [{ kind: "hover", remaining: 5 }]);
+    for (let i = 1; i <= 20; i++) {
+      predictor.applyInput(i, input({ throttle: 1, steer: 0 }));
+    }
+    expect(predictor.state.x).toBeGreaterThan(15);
   });
 });

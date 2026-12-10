@@ -13,6 +13,7 @@ import {
   type BridgeSpan,
   type BridgeStation,
   NITRO,
+  applyVaultImpulse,
   createCarState,
   forwardSpeedOf,
   resolveCarPair,
@@ -21,7 +22,7 @@ import {
   type CarState,
   type DriveInput,
 } from "./physics.ts";
-import { CAR_WIDTH_SHARE, TRAFFIC_FLING } from "./constants.ts";
+import { CAR_WIDTH_SHARE, ITEMS, TRAFFIC_FLING } from "./constants.ts";
 import { CARS } from "./roster.ts";
 import { distanceToSegment } from "./perimeter.ts";
 import { encodeHeights } from "./terrain.ts";
@@ -1814,5 +1815,90 @@ describe("drift mini-turbo", () => {
     const heldResults = drive(world, { throttle: 0, handbrake: true }, 3, heldCar).results;
     expect(heldResults.every((r) => r.driftBoost === 0)).toBe(true);
     expect(heldCar.driftCharge).toBe(0);
+  });
+});
+
+describe("wave 1 superpowers", () => {
+  it("applyVaultImpulse launches airborne with capped forward boost", () => {
+    const car = createCarState([0, 0]);
+    car.vx = spec.maxSpeed;
+    applyVaultImpulse(car, spec);
+    expect(car.airborne).toBe(true);
+    expect(car.vz).toBeGreaterThanOrEqual(ITEMS.vault.vz);
+    expect(forwardSpeedOf(car)).toBeGreaterThan(spec.maxSpeed);
+    expect(forwardSpeedOf(car)).toBeLessThanOrEqual(
+      spec.maxSpeed * ITEMS.vault.maxLaunchSpeedFactor + 1e-6,
+    );
+  });
+
+  it("lets hover cross deep water without splashing, drag, or shore pushback", () => {
+    const river: Vec2[] = [
+      [20, -100],
+      [120, -100],
+      [120, 100],
+      [20, 100],
+    ];
+    const fountain: Vec2[] = [
+      [-60, -10],
+      [-40, -10],
+      [-40, 10],
+      [-60, 10],
+    ];
+    const waterWorld = emptyCity({
+      areas: [
+        { kind: "water", polygon: river },
+        { kind: "water", polygon: fountain },
+      ],
+    });
+    const wet = createCarState([-50, 0]);
+    wet.vx = 20;
+    const hoverWading = createCarState([-50, 0]);
+    hoverWading.vx = 20;
+    stepCar(wet, { ...IDLE_INPUT }, spec, waterWorld, DT);
+    stepCar(hoverWading, { ...IDLE_INPUT, hover: true }, spec, waterWorld, DT);
+    expect(hoverWading.vx).toBeGreaterThan(wet.vx);
+
+    const crossing = createCarState([18, 0]);
+    crossing.vx = spec.maxSpeed;
+    const { car, results } = drive(waterWorld, { throttle: 1, hover: true }, 2.5, crossing);
+    expect(car.x).toBeGreaterThan(50);
+    expect(results.some((r) => r.splashed)).toBe(false);
+    expect(forwardSpeedOf(car)).toBeGreaterThan(spec.maxSpeed);
+  });
+
+  it("bounces off walls with minBounceSpeed, heading alignment, and nitro refill under pinball", () => {
+    const walled = emptyCity({
+      buildings: [
+        {
+          height: 20,
+          base: 0,
+          footprint: [
+            [12, -20],
+            [32, -20],
+            [32, 20],
+            [12, 20],
+          ],
+        },
+      ],
+    });
+    const car = createCarState([8, 0]);
+    car.vx = 10;
+    car.nitro = 0.2;
+    let bounced = false;
+    for (let i = 0; i < 30; i++) {
+      const r = stepCar(car, { ...IDLE_INPUT, throttle: 1, pinball: true }, spec, walled, DT);
+      if (r.hitWall) {
+        bounced = true;
+        break;
+      }
+    }
+    expect(bounced).toBe(true);
+    expect(car.vx).toBeLessThan(0);
+    expect(speedOf(car)).toBeGreaterThanOrEqual(ITEMS.pinball.minBounceSpeed - 1e-6);
+    expect(speedOf(car)).toBeLessThanOrEqual(
+      spec.maxSpeed * ITEMS.pinball.maxBounceSpeedFactor + 1e-6,
+    );
+    expect(car.heading).toBeCloseTo(Math.atan2(car.vy, car.vx), 6);
+    expect(car.nitro).toBeGreaterThan(0.2);
   });
 });

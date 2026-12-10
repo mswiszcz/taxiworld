@@ -21,6 +21,9 @@ export type HitKind =
   | "wall"
   | "landing"
   | "shockwave"
+  | "vault"
+  | "vaultSlam"
+  | "pinball"
   | "cone"
   | "barrier";
 
@@ -47,6 +50,9 @@ const WORDS: Record<HitKind, { texts: readonly string[]; fill: string; burst: st
   wall: { texts: ["CLANG!"], fill: WHITE, burst: PURPLE },
   landing: { texts: ["THUMP!"], fill: TAXI, burst: ORANGE },
   shockwave: { texts: ["BOOM!"], fill: WHITE, burst: ORANGE },
+  vault: { texts: ["VAULT!", "BOING!"], fill: WHITE, burst: "#a855f7" },
+  vaultSlam: { texts: ["SLAM!"], fill: TAXI, burst: "#a855f7" },
+  pinball: { texts: ["BOING!", "PING!", "ZING!"], fill: WHITE, burst: "#ec4899" },
   cone: { texts: ["CONE!"], fill: WHITE, burst: ORANGE },
   barrier: { texts: ["BARRIER!"], fill: TAXI, burst: STOP },
 };

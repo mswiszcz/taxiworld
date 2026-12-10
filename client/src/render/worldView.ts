@@ -647,7 +647,13 @@ export class WorldView {
       if (cab.frame) this.halos.push(cab.frame, this.lampsOf(cab.car), cab.braking);
     } else {
       const batch = this.remoteBatch(cab);
-      const body = this.leaning(cab, yaw, juggernaut ? DOUBLE_DECKER_SCALE : 1, frame.dt);
+      const body = this.leaning(
+        cab,
+        yaw,
+        juggernaut ? DOUBLE_DECKER_SCALE : 1,
+        frame.dt,
+        frame.time,
+      );
       for (const layer of batch.layers) layer.pushMatrix(body);
       this.glassLayer(cab.car, cab.look.windowTint)?.pushMatrix(body);
       const seats = this.cabSeats.get(cab.car) ?? [];
@@ -683,6 +689,28 @@ export class WorldView {
         ITEM_COLORS.magnet,
       );
     }
+    if (cab.effects.includes("escort")) {
+      const strobe = Math.floor(frame.time * 8) % 2 === 0 ? "#ef4444" : ITEM_COLORS.escort;
+      const pulse = 1 + Math.sin(frame.time * 8 + cab.net) * 0.1;
+      this.parcelRings.push(cab.x, cab.z + 2.35, -cab.y, 0, 0.35 * pulse, strobe);
+      this.parcelRings.push(
+        cab.x,
+        this.ground.height(cab.x, cab.y) + 0.16,
+        -cab.y,
+        0,
+        1.25 * pulse,
+        ITEM_COLORS.escort,
+      );
+    }
+    if (cab.effects.includes("pinball")) {
+      const pulse = 1 + Math.sin(frame.time * 10 + cab.net) * 0.1;
+      this.parcelRings.push(cab.x, cab.z + 0.55, -cab.y, 0, 1.15 * pulse, ITEM_COLORS.pinball);
+      this.parcelRings.push(cab.x, cab.z + 0.95, -cab.y, 0, 1.05 * pulse, ITEM_COLORS.pinball);
+    }
+    if (cab.effects.includes("hover")) {
+      const pulse = 1 + Math.sin(frame.time * 7 + cab.net) * 0.08;
+      this.parcelRings.push(cab.x, cab.z + 0.14, -cab.y, 0, 1.15 * pulse, ITEM_COLORS.hover);
+    }
     if (cab.tier === "royal") {
       const pulse = 1 + Math.sin(frame.time * 5 + cab.net) * 0.12;
       this.glows.push(cab.x, cab.z + 0.08, -cab.y, 0, pulse);
@@ -700,7 +728,7 @@ export class WorldView {
     this.drivers.add(parsedPersona(cab.persona), this.driverMatrix.multiplyMatrices(body, seat));
   }
 
-  private leaning(cab: CabPose, yaw: number, scale: number, dt: number): Matrix4 {
+  private leaning(cab: CabPose, yaw: number, scale: number, dt: number, time: number): Matrix4 {
     let body = this.bodies.get(cab.net);
     let tilt = this.tilts.get(cab.net);
     if (!body || !tilt) {
@@ -711,6 +739,10 @@ export class WorldView {
     }
     this.sampleAbove = cab.z;
     const airborne = cab.z - this.world.groundHeight(cab.x, cab.y, cab.z) > AIR_GAP;
+    const hoverLift =
+      !airborne && cab.effects.includes("hover")
+        ? ITEMS.hover.hoverLift + Math.sin(time * 8 + cab.net) * 0.08
+        : 0;
     const pose = body.update(
       {
         forward: forwardSpeedOf(cab),
@@ -732,7 +764,7 @@ export class WorldView {
     );
     const pivot = BODY_PIVOT * scale;
     const { cabMatrix: matrix, step } = this;
-    matrix.makeTranslation(cab.x, cab.z, -cab.y);
+    matrix.makeTranslation(cab.x, cab.z + hoverLift, -cab.y);
     matrix.multiply(step.makeRotationY(yaw));
     applyTilt(matrix, tilt.step(ground, airborne, dt), step);
     matrix.multiply(step.makeTranslation(0, pivot + pose.heave, 0));

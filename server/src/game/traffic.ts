@@ -2,6 +2,7 @@ import {
   createCarState,
   DECK_STEP,
   flungVelocity,
+  ITEMS,
   MAX_TRAFFIC_RADIUS,
   TRAFFIC_CONTACT_BODY,
   TRAFFIC_FLING,
@@ -88,6 +89,18 @@ export interface Positioned {
   x: number;
   y: number;
 }
+
+export interface EscortSource extends Positioned {
+  heading: number;
+}
+
+interface EscortShift {
+  ox: number;
+  oy: number;
+  yielding: boolean;
+}
+
+const NO_SHIFT: EscortShift = { ox: 0, oy: 0, yielding: false };
 
 export interface Kinematic extends Positioned {
   vx: number;
@@ -187,16 +200,24 @@ export class Traffic {
     for (let id = 0; id < count; id++) this.cars.push(this.spawn(id));
   }
 
-  step(dt: number, cabs: readonly Kinematic[] = []): void {
+  step(dt: number, cabs: readonly Kinematic[] = [], escorts: readonly EscortSource[] = []): void {
     const groups = this.groupByLane();
+    const shifts = new Map<TrafficCar, EscortShift>();
     for (const car of this.cars) {
       if (car.knock) {
         this.tumble(car, car.knock, dt, cabs);
         continue;
       }
+      const shift = escorts.length > 0 ? this.escortShift(car, escorts) : NO_SHIFT;
+      if (shift.yielding) shifts.set(car, shift);
       car.speed = this.nextSpeed(car, groups, cabs, dt);
-      car.waited = car.speed > TRAFFIC_SPACING.creep ? 0 : car.waited + dt;
-      if (car.waited > TRAFFIC_SPACING.giveUp) this.drop(car, cabs);
+      if (shift.yielding) {
+        car.speed *= Math.exp(-3 * dt);
+        car.waited = 0;
+      } else {
+        car.waited = car.speed > TRAFFIC_SPACING.creep ? 0 : car.waited + dt;
+        if (car.waited > TRAFFIC_SPACING.giveUp) this.drop(car, cabs);
+      }
     }
     for (const car of this.cars) {
       if (car.knock) continue;
@@ -209,7 +230,7 @@ export class Traffic {
         }
         this.enter(car, car.next);
       }
-      if (!car.knock) this.steer(car, dt);
+      if (!car.knock) this.steer(car, dt, shifts.get(car) ?? NO_SHIFT);
     }
     this.jostle();
   }
@@ -652,13 +673,42 @@ export class Traffic {
     return { x, y, z, heading: Math.atan2(dy, dx) };
   }
 
-  private steer(car: TrafficCar, dt: number): void {
+  private escortShift(car: TrafficCar, escorts: readonly EscortSource[]): EscortShift {
+    let bestDist = Infinity;
+    let bestShift = NO_SHIFT;
+    for (const escort of escorts) {
+      const dx = car.state.x - escort.x;
+      const dy = car.state.y - escort.y;
+      const fx = Math.cos(escort.heading);
+      const fy = Math.sin(escort.heading);
+      const ahead = dx * fx + dy * fy;
+      if (ahead < -6 || ahead > ITEMS.escort.range) continue;
+      const side = -dx * fy + dy * fx;
+      if (Math.abs(side) > ITEMS.escort.halfWidth) continue;
+      const dist = Math.hypot(dx, dy);
+      if (dist >= bestDist) continue;
+      bestDist = dist;
+      const sign = side >= 0 ? 1 : -1;
+      const nx = -fy * sign;
+      const ny = fx * sign;
+      bestShift = {
+        ox: nx * ITEMS.escort.kerbShift,
+        oy: ny * ITEMS.escort.kerbShift,
+        yielding: true,
+      };
+    }
+    return bestShift;
+  }
+
+  private steer(car: TrafficCar, dt: number, shift: EscortShift = NO_SHIFT): void {
     const { state } = car;
     const here = this.ahead(car, 0);
     if (Math.hypot(here.x - state.x, here.y - state.y) > RESYNC) return this.place(car);
     const target = this.ahead(car, LOOKAHEAD);
-    const gap = Math.hypot(target.x - state.x, target.y - state.y);
-    const error = angleTo(state.heading, Math.atan2(target.y - state.y, target.x - state.x));
+    const tx = target.x + shift.ox;
+    const ty = target.y + shift.oy;
+    const gap = Math.hypot(tx - state.x, ty - state.y);
+    const error = angleTo(state.heading, Math.atan2(ty - state.y, tx - state.x));
     const step = YAW_RATE * dt;
     state.heading = angleTo(0, state.heading + clamp(error, -step, step));
     const pace = Math.max(0, car.speed + (gap - LOOKAHEAD) * CATCH_UP);
@@ -667,6 +717,17 @@ export class Traffic {
     state.vy = Math.sin(state.heading) * speed;
     state.x += state.vx * dt;
     state.y += state.vy * dt;
+    if (shift.yielding) {
+      const gx = here.x + shift.ox - state.x;
+      const gy = here.y + shift.oy - state.y;
+      const dist = Math.hypot(gx, gy);
+      const stepSide = Math.min(dist, ITEMS.escort.sideSpeed * dt);
+      if (dist > 1e-6) {
+        state.x += (gx / dist) * stepSide;
+        state.y += (gy / dist) * stepSide;
+      }
+      this.world.resolveWalls(state, TRAFFIC_BODY.radius);
+    }
     const lane = this.network.lanes[car.lane]!;
     state.z = lane.bridge
       ? this.world.groundHeight(state.x, state.y)

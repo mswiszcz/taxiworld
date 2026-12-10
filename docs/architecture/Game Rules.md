@@ -334,13 +334,17 @@ Weights interpolate linearly; the item is uniform within its tier.
 
 - `useItem` uses the held item on the next tick (`itemUsed` event) and only on shift.
 
-| Item               | Tier     | Effect                                                                                                                              |
-| ------------------ | -------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Juggernaut Bus     | rare     | `juggernaut` 7 s: mass x4, immovable in bumps, smashes traffic/props without slowing, +£3 smash tip, poach-proof.                   |
-| Fare & Coin Magnet | common   | `magnet` 8 s: coin reach 25 m, drive-by pickup/dropoff within 22 m at any speed.                                                    |
-| Shockwave Blast    | uncommon | Instant: flings traffic and rival cabs within 35 m, breaks props, poaches rivals in range (`cause: shockwave`).                     |
-| Overdrive Ghost    | uncommon | `overdrive` 6 s: max speed x1.45, acceleration x2.2, nitro held full, phases through traffic with near-miss tips.                   |
-| Freeze Clock       | rare     | `freezeClock` 8 s: pauses active fare timer (and unshared party shift clock; synchronized wave clock keeps ticking), style tips x2. |
+| Item               | Tier     | Effect                                                                                                                                     |
+| ------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Juggernaut Bus     | rare     | `juggernaut` 7 s: mass x4, immovable in bumps, smashes traffic/props without slowing, +£3 smash tip, poach-proof.                          |
+| Fare & Coin Magnet | common   | `magnet` 8 s: coin reach 25 m, drive-by pickup/dropoff within 22 m at any speed.                                                           |
+| Shockwave Blast    | uncommon | Instant: flings traffic and rival cabs within 35 m, breaks props, poaches rivals in range (`cause: shockwave`).                            |
+| Overdrive Ghost    | uncommon | `overdrive` 6 s: max speed x1.45, acceleration x2.2, nitro held full, phases through traffic with near-miss tips.                          |
+| Freeze Clock       | rare     | `freezeClock` 8 s: pauses active fare timer (and unshared party shift clock; synchronized wave clock keeps ticking), style tips x2.        |
+| Rocket Vault       | common   | Instant: launches airborne (`vz = 15 m/s`, forward boost up to 1.35× max speed) to clear traffic; slams on landing (18 m blast, no poach). |
+| Blue-Light Escort  | common   | `escort` 8 s: traffic within 55 m ahead slows and pulls to the kerb; expands traffic Close Shave reach (+2.5 m).                           |
+| Pinball Bumper     | common   | `pinball` 7 s: walls and traffic ricochet with speed >= 22 m/s, fling traffic, preserve combo & Nervous bonus, refill nitro, +£2 tip.      |
+| Hydro-Hover        | uncommon | `hover` 8 s: skim across deep water at up to 1.15× max speed with no splash penalty, shore pushback, or shallow-water drag.                |
 
 ### Effects on physics
 
@@ -348,10 +352,11 @@ Weights interpolate linearly; the item is uniform within its tier.
 
 | Effect       | Modifier                                                                       |
 | ------------ | ------------------------------------------------------------------------------ |
-| `turbo`      | `maxSpeed × 1.3`, `acceleration × 2`                                           |
 | `juggernaut` | `mass x 4`                                                                     |
 | `overdrive`  | max speed x1.45, acceleration x2.2                                             |
 | `spin`       | throttle 0, handbrake on, steer = ±1 following sign(sin(remaining × 2π × 1.5)) |
+| `pinball`    | wall restitution 1.25, zero wall friction, bounce speed clamped, nitro refill  |
+| `hover`      | deep water splash & shore resolution skipped, water speed cap ×1.15            |
 
 Effects tick down at the end of each tick and are re-applied rather than stacked when gained again (the longer remaining time wins).
 
@@ -369,6 +374,7 @@ Each kind multiplies the tips by its `tipFactor`: a Thrill-Seeker's tips are dou
 | Smash (`smash`)          | The cab breaks one or more street props (stall, bin, bollard) or ad slots (billboard, post) in a tick; one tip per tick.                                                                                                                                                                                                                                                                                                                                                                                                         | 0.5  |
 | Poach (`poach`)          | See [[#Poaching]].                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 10   |
 | Shortcut (`shortcut`)    | A clean run through one of London's named shortcuts, with a fare aboard. See [[#Shortcuts]].                                                                                                                                                                                                                                                                                                                                                                                                                                     | 4    |
+| Pinball (`pinball`)      | Wall, traffic, or cab ricochet while `pinball` is active (0.45 s cooldown).                                                                                                                                                                                                                                                                                                                                                                                                                                                      | 2    |
 
 ### Combo
 
@@ -517,7 +523,7 @@ Server-only tuning in `server/src/game/bots.ts`.
 - Steering (`server/src/game/botRoute.ts`): the bot tracks how far along its route it is (the nearest point of the route within the next 20 m; progress never goes back) and aims at the point 0.4 s ahead on the route, at least 5 m and at most 12 m. Steer = clamp(2 × angle error). Facing more than 2 rad away from the aim point below 11 m/s, it reverses with opposite lock.
 - Speed: 0.85 × max speed, 11 m/s while the aim point is more than 0.6 rad off, and never more than it can brake from (assumed braking 18 m/s²) for every corner ahead and for the stop. A corner is a route point where the direction 8 m before and 8 m after differ by at least 0.15 rad; its speed is 11 m/s × √(π/2 ÷ turn), so 11 m/s for a right angle. It stops 4.5 m from a customer or 6 m from a destination, creeping at 1.5 m/s or more until then, and at the stop it brakes forward and backward motion alike, then holds the handbrake once below 0.7 m/s.
 - Stuck (below 1.5 m/s, or below half the wanted speed when that is lower, for 1.2 s; never while stopped at a goal): for 1 s it backs out with opposite lock, or drives forward when it was stuck reversing in a three-point turn, then re-plans.
-- Items: Juggernaut when chasing or carrying near a rival; Magnet when carrying or near a customer; Shockwave with a rival within 35 m; Overdrive when carrying with >120 m of route left; Freeze Clock when carrying; anything held for 15 s.
+- Items: Juggernaut when chasing or carrying near a rival; Magnet when carrying or near a customer; Shockwave with a rival within 35 m; Overdrive when carrying with >120 m of route left; Freeze Clock when carrying; Rocket Vault when carrying at speed (>8 m/s) or approaching a rival; Blue-Light Escort when carrying; Pinball Bumper when carrying or near a rival; Hydro-Hover when carrying with >100 m of route left; anything held for 15 s.
 
 ## Collisions
 

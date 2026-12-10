@@ -1,10 +1,13 @@
 import {
   DECK_STEP,
   TICK_DT,
+  VERTICAL_CLEARANCE,
   applyEffects,
+  applyVaultImpulse,
   createCarState,
   firstCarContact,
   flungVelocity,
+  hasEffect,
   resolveCarPair,
   stepCar,
   tickEffects,
@@ -142,6 +145,11 @@ export class CarPredictor {
     return result;
   }
 
+  applyVault(): void {
+    applyVaultImpulse(this.car, this.spec);
+    this.offset.z = 0;
+  }
+
   reconcile(server: ServerCarState, lastInputSeq: number, effects: readonly ActiveEffect[]): void {
     const acked = this.pending.filter((entry) => entry.seq <= lastInputSeq);
     this.pending = this.pending.filter((entry) => entry.seq > lastInputSeq);
@@ -180,6 +188,7 @@ export class CarPredictor {
   }
 
   private step(input: DriveInput, ticksAhead: number, touched?: TrafficContact[]): StepResult {
+    const hover = hasEffect(this.effects, "hover");
     const driven = applyEffects(this.spec, input, this.effects);
     const result = stepCar(this.car, driven.input, driven.spec, this.world, TICK_DT);
     this.effects = tickEffects(this.effects, TICK_DT);
@@ -187,7 +196,7 @@ export class CarPredictor {
     const body = applyEffects(this.spec, input, this.effects).spec;
     const { x, y } = this.car;
     this.meetTraffic(body, Math.min(ticksAhead * TICK_DT, TRAFFIC_CONTACT.lead), touched);
-    this.world.resolveShore(this.car, x, y, body.radius);
+    if (!hover) this.world.resolveShore(this.car, x, y, body.radius);
     return result;
   }
 
@@ -204,8 +213,10 @@ export class CarPredictor {
   }
 
   private meetTraffic(body: ContactBody, ahead: number, touched?: TrafficContact[]): void {
+    if (hasEffect(this.effects, "overdrive")) return;
     for (const car of this.traffic) {
       if (car.lift > TRAFFIC_CONTACT.airborne || this.knocked.has(car.id)) continue;
+      if (Math.abs(this.car.z - car.z) > VERTICAL_CLEARANCE) continue;
       const bodies = trafficBodies(car.id);
       const reach = body.radius + bodies.heavy.radius;
       const { x, y } = trafficAhead(car, ahead);

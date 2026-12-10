@@ -35,11 +35,13 @@ import {
   TIPS,
   TOURIST,
   TRAFFIC_MAX_CARS,
+  VERTICAL_CLEARANCE,
   WALLET,
   WORLD_BOT_FILL,
   advanceGoal,
   applyCityEvents,
   applyEffects,
+  applyVaultImpulse,
   baseFare,
   withFlatBridgesDemoted,
   coinSites,
@@ -135,7 +137,7 @@ import { farthestPoint, innerSpawnPoints } from "./spawns.ts";
 import { ShortcutTracker } from "./shortcuts.ts";
 import { SurgeDirector, type ActiveSurge } from "./surge.ts";
 import { TipTracker, fareComboMultiplier, type TipAward } from "./tips.ts";
-import { TRAFFIC_BODY, Traffic } from "./traffic.ts";
+import { TRAFFIC_BODY, Traffic, type EscortSource } from "./traffic.ts";
 
 const SHIFT_SPAWN_EDGE_MARGIN = 150;
 const CONTESTED_PICKUP_RADIUS = 60;
@@ -433,6 +435,9 @@ export class Simulation implements ItemContext {
       item: null,
       itemRequested: false,
       effects: [],
+      vaultSlam: false,
+      vaultLaunched: false,
+      lastPinballTipAt: -Infinity,
       lastPoachedAt: -Infinity,
       lastPoachAt: -Infinity,
       boostAttackUntil: -Infinity,
@@ -590,9 +595,16 @@ export class Simulation implements ItemContext {
     this.pilotBots();
     for (const cab of this.byNet.values()) this.useRequestedItem(cab);
     for (const cab of this.byNet.values()) if (this.solid(cab)) this.drive(cab);
+    const escorts: EscortSource[] = [];
+    for (const cab of this.byNet.values()) {
+      if (this.solid(cab) && hasEffect(cab.effects, "escort")) {
+        escorts.push({ x: cab.car.x, y: cab.car.y, heading: cab.car.heading });
+      }
+    }
     this.traffic.step(
       TICK_DT,
       [...this.byNet.values()].filter((cab) => this.solid(cab)).map((cab) => cab.car),
+      escorts,
     );
     this.restoreProps();
     const collisions = this.collide();
@@ -623,12 +635,43 @@ export class Simulation implements ItemContext {
 
   shockwave(cab: Cab): void {
     const { radius, flingSpeed, smashTip } = ITEMS.shockwave;
-    this.events.push({ kind: "shockwave", net: cab.net, x: cab.car.x, y: cab.car.y, radius });
+    this.radialBlast(cab, radius, flingSpeed, flingSpeed, smashTip, true, "shockwave");
+  }
+
+  vault(cab: Cab): void {
+    applyVaultImpulse(cab.car, cab.spec);
+    cab.vaultSlam = true;
+    cab.vaultLaunched = true;
+    cab.boostAttackUntil = this.now + POACH.boostGraceSeconds;
+  }
+
+  private vaultSlam(cab: Cab): void {
+    const { slamRadius, slamFling, smashTip } = ITEMS.vault;
+    this.radialBlast(cab, slamRadius, slamFling, slamFling * 0.7, smashTip, false, "vault");
+  }
+
+  private radialBlast(
+    cab: Cab,
+    radius: number,
+    trafficFlingSpeed: number,
+    rivalFlingSpeed: number,
+    smashTip: number,
+    poachRivals: boolean,
+    cause: "shockwave" | "vault",
+  ): void {
+    this.events.push({
+      kind: "shockwave",
+      net: cab.net,
+      x: cab.car.x,
+      y: cab.car.y,
+      radius,
+      ...(cause === "vault" && { cause }),
+    });
     for (const trafficCar of this.traffic.cars) {
       const dx = trafficCar.state.x - cab.car.x;
       const dy = trafficCar.state.y - cab.car.y;
       if (Math.hypot(dx, dy) > radius) continue;
-      this.traffic.flingOutward(trafficCar, cab.car.x, cab.car.y, flingSpeed);
+      this.traffic.flingOutward(trafficCar, cab.car.x, cab.car.y, trafficFlingSpeed);
       this.paySmashTip(cab, smashTip);
     }
     const broken: number[] = [];
@@ -650,9 +693,9 @@ export class Simulation implements ItemContext {
       if (gap > radius) continue;
       const nx = gap > 1e-6 ? dx / gap : 1;
       const ny = gap > 1e-6 ? dy / gap : 0;
-      rival.car.vx += nx * flingSpeed;
-      rival.car.vy += ny * flingSpeed;
-      if (canPoach(cab, this.now) && canBePoached(rival, this.now)) {
+      rival.car.vx += nx * rivalFlingSpeed;
+      rival.car.vy += ny * rivalFlingSpeed;
+      if (poachRivals && canPoach(cab, this.now) && canBePoached(rival, this.now)) {
         this.poach(cab, rival, "shockwave");
       }
     }
@@ -829,6 +872,9 @@ export class Simulation implements ItemContext {
       fare: null,
       item: null,
       effects: [],
+      vaultSlam: false,
+      vaultLaunched: false,
+      lastPinballTipAt: -Infinity,
       boostAttackUntil: -Infinity,
       revengeTarget: null,
       revengeUntil: -Infinity,
@@ -972,11 +1018,13 @@ export class Simulation implements ItemContext {
     const { spec, input } = applyEffects(cab.spec, cab.input, cab.effects);
     const { x, y, vx, vy } = cab.car;
     const juggernaut = hasEffect(cab.effects, "juggernaut");
+    const pinball = hasEffect(cab.effects, "pinball");
     const result = stepCar(cab.car, input, spec, this.world, TICK_DT);
     if (
       cab.car.boosting ||
       result.driftBoost > 0 ||
       juggernaut ||
+      pinball ||
       hasEffect(cab.effects, "overdrive")
     ) {
       cab.boostAttackUntil = this.now + POACH.boostGraceSeconds;
@@ -986,11 +1034,51 @@ export class Simulation implements ItemContext {
       cab.car.vy = vy;
     }
     if (hasEffect(cab.effects, "overdrive")) cab.car.nitro = 1;
+    if (pinball && result.hitWall) this.onPinballBounce(cab);
+    if (cab.vaultSlam && result.landed) {
+      cab.vaultSlam = false;
+      this.vaultSlam(cab);
+    }
     if (cab.shortcuts) this.runShortcuts(cab, cab.shortcuts, { x, y }, result);
     cab.effects = tickEffects(cab.effects, TICK_DT);
     if (result.smashed.length > 0) this.smash(cab, result.smashed);
     if (result.splashed) this.splash(cab);
     return result;
+  }
+
+  private onPinballBounce(cab: Cab): void {
+    if (this.now - cab.lastPinballTipAt < ITEMS.pinball.tipCooldownSeconds) return;
+    cab.lastPinballTipAt = this.now;
+    this.events.push({ kind: "pinballBounce", net: cab.net, x: cab.car.x, y: cab.car.y });
+    if (cab.fare && tipFactor(cab.fare) > 0) {
+      this.payFareTip(cab, cab.fare, cab.tips.pay("pinball", this.now));
+    }
+  }
+
+  private pinballDeflect(cab: Cab, fromX: number, fromY: number): void {
+    const dx = cab.car.x - fromX;
+    const dy = cab.car.y - fromY;
+    const dist = Math.hypot(dx, dy);
+    const nx = dist > 1e-6 ? dx / dist : -Math.cos(cab.car.heading);
+    const ny = dist > 1e-6 ? dy / dist : -Math.sin(cab.car.heading);
+    const dot = cab.car.vx * nx + cab.car.vy * ny;
+    if (dot < 0) {
+      cab.car.vx -= (1 + ITEMS.pinball.wallRestitution) * dot * nx;
+      cab.car.vy -= (1 + ITEMS.pinball.wallRestitution) * dot * ny;
+    }
+    const maxSpeed = cab.spec.maxSpeed * ITEMS.pinball.maxBounceSpeedFactor;
+    const speed = Math.hypot(cab.car.vx, cab.car.vy);
+    if (speed > 1e-3) {
+      const target = Math.min(maxSpeed, Math.max(ITEMS.pinball.minBounceSpeed, speed));
+      const scale = target / speed;
+      cab.car.vx *= scale;
+      cab.car.vy *= scale;
+    } else {
+      cab.car.vx = nx * ITEMS.pinball.minBounceSpeed;
+      cab.car.vy = ny * ITEMS.pinball.minBounceSpeed;
+    }
+    cab.car.heading = Math.atan2(cab.car.vy, cab.car.vx);
+    cab.car.nitro = Math.min(1, cab.car.nitro + ITEMS.pinball.nitroRefill);
   }
 
   private smash(cab: Cab, props: number[]): void {
@@ -1045,6 +1133,8 @@ export class Simulation implements ItemContext {
   private splash(cab: Cab): void {
     const position = this.nearestSpawnPoint(cab.car);
     cab.car = createCarState(position, this.roadHeading(position), this.world);
+    cab.vaultSlam = false;
+    cab.vaultLaunched = false;
     if (cab.onShift) {
       if (this.isSharedClock(cab)) {
         if (cab.fare) cab.fare.timeLeft = Math.max(0, cab.fare.timeLeft - SPLASH_PENALTY_SECONDS);
@@ -1071,13 +1161,18 @@ export class Simulation implements ItemContext {
         if (!this.solid(b)) continue;
         const reach = a.spec.radius + b.spec.radius;
         if (Math.abs(a.car.x - b.car.x) >= reach || Math.abs(a.car.y - b.car.y) >= reach) continue;
+        if (Math.abs(a.car.z - b.car.z) > VERTICAL_CLEARANCE) continue;
         const closing = closingSpeed(a.car, b.car);
         const { attacker, victim } = rammer(a, b);
         const { x: ax, y: ay } = a.car;
         const { x: bx, y: by } = b.car;
         if (!this.bump(a, b, masses)) continue;
-        this.world.resolveShore(a.car, ax, ay, masses.get(a.net)!.radius);
-        this.world.resolveShore(b.car, bx, by, masses.get(b.net)!.radius);
+        if (!hasEffect(a.effects, "hover")) {
+          this.world.resolveShore(a.car, ax, ay, masses.get(a.net)!.radius);
+        }
+        if (!hasEffect(b.effects, "hover")) {
+          this.world.resolveShore(b.car, bx, by, masses.get(b.net)!.radius);
+        }
         collisions.get(a.net)!.add(`cab:${b.net}`);
         collisions.get(b.net)!.add(`cab:${a.net}`);
         const isCrown = this.standings.crown === victim;
@@ -1086,8 +1181,17 @@ export class Simulation implements ItemContext {
         } else if (ramShakedowns(attacker, victim, closing, this.now)) {
           this.shakedown(attacker, victim);
         }
+        for (const [cab, other] of [
+          [a, b],
+          [b, a],
+        ] as const) {
+          if (!hasEffect(cab.effects, "pinball")) continue;
+          this.pinballDeflect(cab, other.car.x, other.car.y);
+          this.onPinballBounce(cab);
+        }
       }
       for (const trafficCar of this.traffic.cars) {
+        if (Math.abs(a.car.z - trafficCar.state.z) > VERTICAL_CLEARANCE) continue;
         const { x, y, vx, vy } = a.car;
         const body = masses.get(a.net)!;
         if (!this.traffic.hit(trafficCar, a.car, body)) continue;
@@ -1105,7 +1209,14 @@ export class Simulation implements ItemContext {
           this.paySmashTip(a, ITEMS.juggernaut.smashTip);
           continue;
         }
-        this.world.resolveShore(a.car, x, y, body.radius);
+        if (hasEffect(a.effects, "pinball")) {
+          this.traffic.flingOutward(trafficCar, x, y, ITEMS.pinball.trafficFling);
+          this.pinballDeflect(a, trafficCar.state.x, trafficCar.state.y);
+          if (!hasEffect(a.effects, "hover")) this.world.resolveShore(a.car, x, y, body.radius);
+          this.onPinballBounce(a);
+          continue;
+        }
+        if (!hasEffect(a.effects, "hover")) this.world.resolveShore(a.car, x, y, body.radius);
         collisions.get(a.net)!.add(`traffic:${trafficCar.id}`);
       }
     }
@@ -1225,19 +1336,26 @@ export class Simulation implements ItemContext {
     this.rewardTip(attacker, award);
   }
 
-  private obstaclesAround(cab: Cab): Obstacle[] {
+  private obstaclesAround(cab: Cab, trafficDistance: number): Obstacle[] {
     const obstacles: Obstacle[] = [];
-    const near = (car: CarBody, body: BodyShape) => {
-      const reach = cab.spec.radius + body.radius + TIPS.nearMiss.distance;
+    const near = (car: CarBody, body: BodyShape, dist: number) => {
+      const reach = cab.spec.radius + body.radius + dist;
       return Math.abs(car.x - cab.car.x) < reach && Math.abs(car.y - cab.car.y) < reach;
     };
     for (const other of this.byNet.values()) {
-      if (other === cab || this.benched.has(other) || !near(other.car, other.spec)) continue;
+      if (
+        other === cab ||
+        this.benched.has(other) ||
+        !near(other.car, other.spec, TIPS.nearMiss.distance)
+      )
+        continue;
       obstacles.push({ key: `cab:${other.net}`, car: other.car, body: other.spec });
     }
     for (const { id, state } of this.traffic.cars) {
       const body = trafficBodies(id).heavy;
-      if (near(state, body)) obstacles.push({ key: `traffic:${id}`, car: state, body });
+      if (near(state, body, trafficDistance)) {
+        obstacles.push({ key: `traffic:${id}`, car: state, body });
+      }
     }
     return obstacles;
   }
@@ -1246,19 +1364,25 @@ export class Simulation implements ItemContext {
     if (
       touchedTraffic(collided) &&
       !hasEffect(cab.effects, "juggernaut") &&
-      !hasEffect(cab.effects, "overdrive")
+      !hasEffect(cab.effects, "overdrive") &&
+      !hasEffect(cab.effects, "pinball")
     )
       cab.tips.resetCombo();
+    const trafficDistance =
+      TIPS.nearMiss.distance + (hasEffect(cab.effects, "escort") ? ITEMS.escort.nearMissBonus : 0);
     const near = new Set<string>();
-    for (const { key, car, body } of this.obstaclesAround(cab)) {
-      if (carContact(cab.car, cab.spec, car, body, TIPS.nearMiss.distance)) near.add(key);
+    for (const { key, car, body } of this.obstaclesAround(cab, trafficDistance)) {
+      const dist = key.startsWith("traffic:") ? trafficDistance : TIPS.nearMiss.distance;
+      if (carContact(cab.car, cab.spec, car, body, dist)) near.add(key);
     }
+    const launched = cab.lastStep.launched || cab.vaultLaunched;
+    cab.vaultLaunched = false;
     const { style, awards } = cab.tips.observe({
       now: this.now,
       dt: TICK_DT,
       car: cab.car,
       speed: speedOf(cab.car),
-      launched: cab.lastStep.launched,
+      launched,
       landed: cab.lastStep.landed,
       airTime: cab.lastStep.airTime,
       carryingFare: tipFactor(cab.fare) > 0,
@@ -1289,10 +1413,10 @@ export class Simulation implements ItemContext {
     const fare = cab.fare;
     if (!fare) return;
     const { hitWall, splashed, landed, airTime } = cab.lastStep;
+    const pinball = hasEffect(cab.effects, "pinball");
     const shaken =
       cab.spec.perk?.id !== "silentSneak" &&
-      (touchedTraffic(collided) ||
-        hitWall ||
+      ((!pinball && (touchedTraffic(collided) || hitWall)) ||
         splashed ||
         (landed && airTime >= TIPS.air.minAirSeconds));
     if (shaken && scare(fare, this.now)) {

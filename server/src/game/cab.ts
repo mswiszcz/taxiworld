@@ -93,6 +93,9 @@ export interface Cab {
   item: ItemId | null;
   itemRequested: boolean;
   effects: ActiveEffect[];
+  vaultSlam: boolean;
+  vaultLaunched: boolean;
+  lastPinballTipAt: number;
   lastPoachedAt: number;
   lastPoachAt: number;
   boostAttackUntil: number;

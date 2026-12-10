@@ -299,6 +299,7 @@ export class Match {
   private musicScene: MusicScene = "silent";
   private partyClockLow = false;
   private lastRemoteBump = -Infinity;
+  private lastHoverWakeAt = -Infinity;
   private lastLowSecond: number | undefined;
   private lastFareChimed = false;
 
@@ -796,9 +797,25 @@ export class Match {
       case "shockwave": {
         const z = this.groundHeight2d(event.x, event.y);
         this.scene?.effects.shockwave(event.x, z, -event.y, event.radius);
-        if (mine) {
+        if (event.cause === "vault") {
+          this.wordAtCab(event.net, "vaultSlam", event.net);
+          if (mine) {
+            this.scene?.camera.kick(0.35, 0.7);
+            this.audio.sound.cue("slam");
+          }
+        } else if (mine) {
           this.scene?.camera.kick(0.4, 0.8);
           this.audio.sound.impact("bump", 1);
+        }
+        return;
+      }
+      case "pinballBounce": {
+        const z = this.groundHeight2d(event.x, event.y);
+        this.scene?.effects.shockwave(event.x, z, -event.y, 5);
+        this.wordAtCab(event.net, "pinball", event.net);
+        if (mine) {
+          this.scene?.camera.kick(0.2, 0.3);
+          this.audio.sound.blip(1.9);
         }
         return;
       }
@@ -834,6 +851,40 @@ export class Match {
           this.audio.sound.blip(1.5);
         }
         return;
+      case "itemUsed": {
+        if (event.item === "vault") {
+          const at = this.cabPosition(event.net);
+          if (at) {
+            const z = this.groundHeight2d(at[0], at[1]);
+            this.scene?.effects.shockwave(at[0], z, -at[1], 8);
+          }
+          this.wordAtCab(event.net, "vault", event.net);
+        }
+        if (!mine) return;
+        hud.flashItem();
+        this.touch?.flashItem();
+        const tier = ITEMS[event.item].tier;
+        hud.shout({
+          main: itemName(event.item).toUpperCase(),
+          value: "ACTIVE!",
+          tag: tier.toUpperCase(),
+          icon: itemIcon(event.item, "hud-shout-icon"),
+          tone: `item-${tier}`,
+          durationMs: 1800,
+        });
+        if (event.item === "vault") {
+          this.predictor?.applyVault();
+          this.scene?.camera.kick(0.35, 0.5);
+          this.audio.sound.cue("whoosh");
+        } else if (event.item === "escort") {
+          this.audio.sound.cue("horn");
+        } else if (event.item === "hover") {
+          this.audio.sound.cue("whoosh");
+        } else {
+          this.audio.sound.blip(0.6);
+        }
+        return;
+      }
     }
     if (!mine) return;
     switch (event.kind) {
@@ -949,21 +1000,6 @@ export class Match {
         hud.resetCombo(true);
         hud.impulseSpeedo(-65);
         return;
-      case "itemUsed": {
-        hud.flashItem();
-        this.touch?.flashItem();
-        const tier = ITEMS[event.item].tier;
-        hud.shout({
-          main: itemName(event.item).toUpperCase(),
-          value: "ACTIVE!",
-          tag: tier.toUpperCase(),
-          icon: itemIcon(event.item, "hud-shout-icon"),
-          tone: `item-${tier}`,
-          durationMs: 1800,
-        });
-        this.audio.sound.blip(0.6);
-        return;
-      }
       case "missionDone": {
         hud.celebrateMission();
         const missionText = this.snapshot?.self.mission?.text ?? "Mission";
@@ -1575,8 +1611,20 @@ export class Match {
     const state = this.predictor?.state;
     const braking = this.lastInput.handbrake || (this.lastInput.throttle < 0 && forward > 0.5);
     const bodyScale = ownEffects.includes("juggernaut") ? DOUBLE_DECKER_SCALE : 1;
+    const hovering = !(state?.airborne ?? false) && ownEffects.includes("hover");
+    const renderPose = hovering
+      ? { ...pose, z: pose.z + ITEMS.hover.hoverLift + Math.sin(this.time * 8) * 0.08 }
+      : pose;
+    if (
+      hovering &&
+      this.world?.isInWater(pose.x, pose.y) &&
+      this.time - this.lastHoverWakeAt >= 0.18
+    ) {
+      this.lastHoverWakeAt = this.time;
+      this.scene?.effects.splash(pose);
+    }
     ownCab.place(
-      pose,
+      renderPose,
       dt,
       {
         forward,

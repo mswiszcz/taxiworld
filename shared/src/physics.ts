@@ -2,7 +2,7 @@ import { AD_FACES, AD_FRAMES, adSlotProp } from "./ads.ts";
 import type { AdSlot, CityData, Prop, Road, SmashableKind, Vec2 } from "./city.ts";
 import { decksOf, type Deck } from "./bridgeDecks.ts";
 import { blockadeCorners } from "./perimeter.ts";
-import { CAR_WIDTH_SHARE, DEEP_WATER_M2, TICK_DT, TRAFFIC_FLING } from "./constants.ts";
+import { CAR_WIDTH_SHARE, DEEP_WATER_M2, ITEMS, TICK_DT, TRAFFIC_FLING } from "./constants.ts";
 import type { CarSpec } from "./roster.ts";
 import { TerrainSampler, type SurfacePoint } from "./terrain.ts";
 import { Waterfront, throughRiver } from "./waterfront.ts";
@@ -25,12 +25,16 @@ export interface CarState {
   nitro: number;
 }
 
+export const VERTICAL_CLEARANCE = 2.0;
+
 export interface DriveInput {
   throttle: number;
   steer: number;
   handbrake: boolean;
   nitro: boolean;
   spinning?: boolean;
+  hover?: boolean;
+  pinball?: boolean;
 }
 
 export interface StepResult {
@@ -769,7 +773,7 @@ export class CollisionWorld {
     }
   };
 
-  resolveShore(car: CarState, x: number, y: number, radius: number): boolean {
+  resolveShore(car: CarState, x: number, y: number, radius: number, pinball = false): boolean {
     const river = this.waterfront?.river.polygon;
     if (!river || this.waterAt(x, y)?.polygon === river) return false;
     const dx = car.x - x;
@@ -829,28 +833,40 @@ export class CollisionWorld {
     }
     const intoBank = car.vx * normalX + car.vy * normalY;
     if (intoBank < 0) {
-      car.vx -= normalX * intoBank * 1.2;
-      car.vy -= normalY * intoBank * 1.2;
+      if (pinball) {
+        const vt = car.vy * normalX - car.vx * normalY;
+        car.vx = -ITEMS.pinball.wallRestitution * intoBank * normalX - vt * normalY;
+        car.vy = -ITEMS.pinball.wallRestitution * intoBank * normalY + vt * normalX;
+      } else {
+        car.vx -= normalX * intoBank * 1.2;
+        car.vy -= normalY * intoBank * 1.2;
+      }
     }
     return true;
   }
 
-  resolveWalls(car: CarState, radius: number, prevX = car.x, prevY = car.y): boolean {
+  resolveWalls(
+    car: CarState,
+    radius: number,
+    prevX = car.x,
+    prevY = car.y,
+    pinball = false,
+  ): boolean {
     const onDeck = this.groundAt(car.x, car.y, car.z, this.scratch).onDeck;
     let hit = false;
     for (const wall of this.walls.near(car.x, car.y, radius)) {
       if (onDeck && wall.top !== undefined && car.z >= wall.top - 0.5) continue;
-      hit = pushOff(car, wall, radius) || hit;
+      hit = pushOff(car, wall, radius, pinball) || hit;
     }
     for (const rail of this.rails.near(car.x, car.y, radius)) {
       const { t } = distanceToSegment(car.x, car.y, rail);
       const height = rail.ha + (rail.hb - rail.ha) * t;
       if (car.z < height - BRIDGE.railBelow || car.z > height + BRIDGE.railAbove) continue;
-      hit = pushOff(car, rail, radius) || hit;
+      hit = pushOff(car, rail, radius, pinball) || hit;
     }
     for (const ramp of this.ramps.near(car.x, car.y, radius)) {
       if (ramp.bump) continue;
-      hit = this.resolveRampWall(car, ramp, radius, prevX, prevY) || hit;
+      hit = this.resolveRampWall(car, ramp, radius, prevX, prevY, pinball) || hit;
     }
     return hit;
   }
@@ -861,6 +877,7 @@ export class CollisionWorld {
     radius: number,
     prevX: number,
     prevY: number,
+    pinball = false,
   ): boolean {
     const dx = car.x - ramp.cx;
     const dy = car.y - ramp.cy;
@@ -948,22 +965,17 @@ export class CollisionWorld {
     car.x += nx * push;
     car.y += ny * push;
     const vn = car.vx * nx + car.vy * ny;
-    if (vn < 0) {
-      const vt = car.vy * nx - car.vx * ny;
-      const scraped = Math.sign(vt) * Math.max(0, Math.abs(vt) + WALL_FRICTION * vn);
-      car.vx = -WALL_RESTITUTION * vn * nx - scraped * ny;
-      car.vy = -WALL_RESTITUTION * vn * ny + scraped * nx;
-    }
+    bounceOffWall(car, nx, ny, pinball);
     return vn <= 0.1;
   }
 
   smashAt(x: number, y: number, lift: number, radius: number, out: number[]): number[] {
-    for (const prop of this.smashables.at(x, y)) {
-      if (this.broken.has(prop.index) || lift < prop.floor || lift >= prop.clearance) continue;
-      if (distanceToSegment(x, y, prop).distance >= radius + prop.radius) continue;
+    this.smashables.forEachNear(x, y, radius, (prop) => {
+      if (this.broken.has(prop.index) || lift < prop.floor || lift >= prop.clearance) return;
+      if (distanceToSegment(x, y, prop).distance >= radius + prop.radius) return;
       this.broken.add(prop.index);
       out.push(prop.index);
-    }
+    });
     return out;
   }
 
@@ -1103,6 +1115,24 @@ export class CollisionWorld {
 
 const groundScratch: Ground = { height: 0, gx: 0, gy: 0, onDeck: false };
 
+/** Launches a cab upward and forward for the Rocket Vault superpower. */
+export function applyVaultImpulse(car: CarState, spec: CarSpec): void {
+  const fx = Math.cos(car.heading);
+  const fy = Math.sin(car.heading);
+  const forward = car.vx * fx + car.vy * fy;
+  const lateral = -car.vx * fy + car.vy * fx;
+  const cap = spec.maxSpeed * ITEMS.vault.maxLaunchSpeedFactor;
+  const nextForward = Math.min(
+    cap,
+    Math.max(forward + ITEMS.vault.forwardBoost, ITEMS.vault.forwardBoost),
+  );
+  car.vx = nextForward * fx - lateral * fy;
+  car.vy = nextForward * fy + lateral * fx;
+  car.vz = Math.max(car.vz, ITEMS.vault.vz);
+  car.airborne = true;
+  car.airTime = Math.max(car.airTime, TICK_DT);
+}
+
 export function stepCar(
   car: CarState,
   input: DriveInput,
@@ -1121,9 +1151,10 @@ export function stepCar(
   if (grounded) {
     const ground = world.groundAt(car.x, car.y, car.z, groundScratch);
     const slope = ground.gx * fx + ground.gy * fy;
-    const cap = spec.maxSpeed * clamp(1 - slope * SLOPE_SPEED_LOSS, MIN_SPEED_CAP, MAX_OVERSPEED);
+    let cap = spec.maxSpeed * clamp(1 - slope * SLOPE_SPEED_LOSS, MIN_SPEED_CAP, MAX_OVERSPEED);
+    if (input.hover && world.isInWater(car.x, car.y)) cap *= ITEMS.hover.waterSpeedFactor;
     forward = applyThrottle(forward, input, spec, cap, dt);
-    const limit = car.boosting ? spec.maxSpeed * MAX_OVERSPEED : cap;
+    const limit = car.boosting ? Math.max(cap, spec.maxSpeed * MAX_OVERSPEED) : cap;
     if (car.boosting) {
       forward = Math.max(forward, Math.min(limit, forward + spec.nitroThrust * dt));
       car.nitro = Math.max(0, car.nitro - dt / NITRO.burnSeconds);
@@ -1158,19 +1189,38 @@ export function stepCar(
   const previousY = car.y;
   car.x += car.vx * dt;
   car.y += car.vy * dt;
-  let hitWall = world.resolveShore(car, previousX, previousY, spec.radius);
+  let hitWall = input.hover
+    ? false
+    : world.resolveShore(car, previousX, previousY, spec.radius, input.pinball);
   const beforeWallsX = car.x;
   const beforeWallsY = car.y;
-  hitWall = world.resolveWalls(car, spec.radius, previousX, previousY) || hitWall;
+  hitWall = world.resolveWalls(car, spec.radius, previousX, previousY, input.pinball) || hitWall;
   if (world.isBlocked(car.x, car.y, spec.radius * 0.5, car.z)) {
     car.x = previousX;
     car.y = previousY;
-    car.vx *= -0.2;
-    car.vy *= -0.2;
+    const bounce = input.pinball ? -ITEMS.pinball.wallRestitution : -0.2;
+    car.vx *= bounce;
+    car.vy *= bounce;
+    hitWall = true;
   }
-  clampToBounds(car, world.bounds, spec.radius);
-  if (car.x !== beforeWallsX || car.y !== beforeWallsY) {
-    hitWall = world.resolveShore(car, previousX, previousY, spec.radius) || hitWall;
+  clampToBounds(car, world.bounds, spec.radius, input.pinball);
+  if (!input.hover && (car.x !== beforeWallsX || car.y !== beforeWallsY)) {
+    hitWall = world.resolveShore(car, previousX, previousY, spec.radius, input.pinball) || hitWall;
+  }
+  if (hitWall && input.pinball) {
+    const speed = Math.hypot(car.vx, car.vy);
+    if (speed > 1e-3) {
+      const target = clamp(
+        speed,
+        ITEMS.pinball.minBounceSpeed,
+        spec.maxSpeed * ITEMS.pinball.maxBounceSpeedFactor,
+      );
+      const scale = target / speed;
+      car.vx *= scale;
+      car.vy *= scale;
+      car.heading = Math.atan2(car.vy, car.vx);
+    }
+    car.nitro = Math.min(1, car.nitro + ITEMS.pinball.nitroRefill);
   }
 
   const ground = world.groundAt(car.x, car.y, car.z, groundScratch);
@@ -1211,12 +1261,12 @@ export function stepCar(
     car.vy *= SMASH_SLOWDOWN;
   }
 
-  if (!car.airborne && world.isWading(car.x, car.y, car.z)) {
+  if (!car.airborne && !input.hover && world.isWading(car.x, car.y, car.z)) {
     const drag = Math.exp(-SHALLOW_WATER_DRAG * dt);
     car.vx *= drag;
     car.vy *= drag;
   }
-  const splashed = !car.airborne && world.isSubmerged(car.x, car.y, car.z);
+  const splashed = !car.airborne && !input.hover && world.isSubmerged(car.x, car.y, car.z);
   let driftBoost: DriftBoostTier = 0;
   if (hitWall || splashed || car.airborne || input.spinning) {
     car.driftCharge = 0;
@@ -1682,7 +1732,10 @@ function findBridgeApproach(
   const rawClear = hasJunction ? distToJunction - (maxOtherHalf + 1.5) : BRIDGE.abutment;
   const minSkew = bankHalf * Math.abs(outward[0] * best.d0[1] - outward[1] * best.d0[0]) + 1.5;
   const clearLen = hasJunction
-    ? Math.min(BRIDGE.abutment, Math.max(Math.min(distToJunction - 1, Math.max(4, minSkew)), rawClear))
+    ? Math.min(
+        BRIDGE.abutment,
+        Math.max(Math.min(distToJunction - 1, Math.max(4, minSkew)), rawClear),
+      )
     : BRIDGE.abutment;
   if (clearLen <= 0.5) return null;
 
@@ -1864,8 +1917,14 @@ function spanOf(
           px = -px;
           py = -py;
         }
-        const tipLeft: Vec2 = [tipMid[0] + px * approach.halfWidth, tipMid[1] + py * approach.halfWidth];
-        const tipRight: Vec2 = [tipMid[0] - px * approach.halfWidth, tipMid[1] - py * approach.halfWidth];
+        const tipLeft: Vec2 = [
+          tipMid[0] + px * approach.halfWidth,
+          tipMid[1] + py * approach.halfWidth,
+        ];
+        const tipRight: Vec2 = [
+          tipMid[0] - px * approach.halfWidth,
+          tipMid[1] - py * approach.halfWidth,
+        ];
         return [
           { left, right, height },
           { left: tipLeft, right: tipRight, height: lowestAcross(tipLeft, tipRight, heightAt) },
@@ -2083,7 +2142,18 @@ function distanceToLine(p: Vec2, line: readonly Vec2[]): number {
   return best;
 }
 
-function pushOff(car: CarState, wall: Segment, radius: number): boolean {
+function bounceOffWall(car: CarState, nx: number, ny: number, pinball: boolean): void {
+  const vn = car.vx * nx + car.vy * ny;
+  if (vn >= 0) return;
+  const restitution = pinball ? ITEMS.pinball.wallRestitution : WALL_RESTITUTION;
+  const friction = pinball ? 0 : WALL_FRICTION;
+  const vt = car.vy * nx - car.vx * ny;
+  const scraped = Math.sign(vt) * Math.max(0, Math.abs(vt) + friction * vn);
+  car.vx = -restitution * vn * nx - scraped * ny;
+  car.vy = -restitution * vn * ny + scraped * nx;
+}
+
+function pushOff(car: CarState, wall: Segment, radius: number, pinball = false): boolean {
   const { distance, cx, cy } = distanceToSegment(car.x, car.y, wall);
   const gap = distance - wall.halfWidth;
   if (gap >= radius) return false;
@@ -2099,24 +2169,24 @@ function pushOff(car: CarState, wall: Segment, radius: number): boolean {
   }
   car.x += nx * (radius - gap);
   car.y += ny * (radius - gap);
-  const vn = car.vx * nx + car.vy * ny;
-  if (vn < 0) {
-    const vt = car.vy * nx - car.vx * ny;
-    const scraped = Math.sign(vt) * Math.max(0, Math.abs(vt) + WALL_FRICTION * vn);
-    car.vx = -WALL_RESTITUTION * vn * nx - scraped * ny;
-    car.vy = -WALL_RESTITUTION * vn * ny + scraped * nx;
-  }
+  bounceOffWall(car, nx, ny, pinball);
   return true;
 }
 
-function clampToBounds(car: CarState, bounds: CityData["bounds"], radius: number): void {
+function clampToBounds(
+  car: CarState,
+  bounds: CityData["bounds"],
+  radius: number,
+  pinball = false,
+): void {
+  const restitution = pinball ? ITEMS.pinball.wallRestitution : WALL_RESTITUTION;
   const clampAxis = (value: number, min: number, max: number, velocity: "vx" | "vy"): number => {
     if (value < min + radius) {
-      car[velocity] = Math.abs(car[velocity]) * WALL_RESTITUTION;
+      car[velocity] = Math.abs(car[velocity]) * restitution;
       return min + radius;
     }
     if (value > max - radius) {
-      car[velocity] = -Math.abs(car[velocity]) * WALL_RESTITUTION;
+      car[velocity] = -Math.abs(car[velocity]) * restitution;
       return max - radius;
     }
     return value;

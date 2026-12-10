@@ -324,6 +324,14 @@ export class BotPilot {
         return cab.fare !== null && (this.route?.remaining ?? 0) > TURBO_DISTANCE;
       case "freezeClock":
         return cab.fare !== null;
+      case "vault":
+        return (cab.fare !== null && speedOf(cab.car) > 8) || near(20, true);
+      case "escort":
+        return cab.fare !== null;
+      case "pinball":
+        return cab.fare !== null || near(25);
+      case "hover":
+        return cab.fare !== null && (this.route?.remaining ?? 0) > 100;
     }
   }
 }

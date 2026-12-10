@@ -107,6 +107,7 @@ export interface ItemContext {
   cabs(): Iterable<Cab>;
   cab(net: number): Cab | undefined;
   shockwave(cab: Cab): void;
+  vault(cab: Cab): void;
   emit(event: GameEvent): void;
 }
 
@@ -139,6 +140,18 @@ export class ItemSystem {
         return true;
       case "freezeClock":
         addEffect(cab.effects, "freezeClock", ITEMS.freezeClock.seconds);
+        return true;
+      case "vault":
+        this.context.vault(cab);
+        return true;
+      case "escort":
+        addEffect(cab.effects, "escort", ITEMS.escort.seconds);
+        return true;
+      case "pinball":
+        addEffect(cab.effects, "pinball", ITEMS.pinball.seconds);
+        return true;
+      case "hover":
+        addEffect(cab.effects, "hover", ITEMS.hover.seconds);
         return true;
     }
   }

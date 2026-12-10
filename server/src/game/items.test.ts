@@ -1,6 +1,6 @@
-import { ITEMS, PARCELS, hasEffect, speedOf, type ItemId } from "@taxiworld/shared";
+import { ITEMS, PARCELS, TICK_DT, hasEffect, speedOf, type ItemId } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
-import { seededRandom } from "../test/fixtures.ts";
+import { buildTestCity, seededRandom } from "../test/fixtures.ts";
 import {
   carrying,
   join,
@@ -13,7 +13,7 @@ import {
 } from "../test/simulation.ts";
 import type { Cab } from "./cab.ts";
 import { ParcelField, parcelTarget, rollItem, tierWeights } from "./items.ts";
-import type { Simulation } from "./simulation.ts";
+import { createCityRuntime, type Simulation } from "./simulation.ts";
 
 function use(sim: Simulation, cab: Cab, item: ItemId) {
   cab.item = item;
@@ -235,6 +235,163 @@ describe("using items", () => {
       sim.step();
       expect(bus.car.x).toBe(0);
       expect(rammer.car.vx).toBeLessThan(0);
+    });
+  });
+
+  describe("with Rocket Vault", () => {
+    it("launches airborne, clears traffic, pays air tip, and slams on landing without poaching", () => {
+      const { sim } = setup({}, [{ kind: "bin", position: [20, 0], heading: 0 }]);
+      const cab = join(sim, "a");
+      const rival = join(sim, "b");
+      carrying(sim, cab);
+      carrying(sim, rival);
+      park(cab, [0, 0]);
+      cab.car.vx = 14;
+      const trafficCar = sim.traffic.cars[0]!;
+      Object.assign(trafficCar, { knock: null });
+      Object.assign(trafficCar.state, { x: 10, y: 0, z: 0, vx: 0, vy: 0, heading: 0 });
+
+      use(sim, cab, "vault");
+      expect(cab.car.airborne).toBe(true);
+      expect(cab.car.vz).toBeGreaterThan(13);
+
+      const events = [];
+      let landed = false;
+      for (let i = 0; i < 60; i++) {
+        if (i === 12) park(rival, [cab.car.x + 6, cab.car.y]);
+        const tickEvents = sim.step();
+        events.push(...tickEvents);
+        if (!cab.car.airborne) {
+          landed = true;
+          break;
+        }
+      }
+      expect(landed).toBe(true);
+      expect(trafficCar.knock).toBeNull();
+      expect(ofKind(events, "tip").some((event) => event.tip === "air")).toBe(true);
+      expect(ofKind(events, "shockwave")).toEqual([
+        expect.objectContaining({
+          net: cab.net,
+          radius: ITEMS.vault.slamRadius,
+          cause: "vault",
+        }),
+      ]);
+      expect(ofKind(events, "propBroken")).toHaveLength(1);
+      expect(ofKind(events, "poach")).toEqual([]);
+      expect(rival.fare).not.toBeNull();
+    });
+  });
+
+  describe("with Blue-Light Escort", () => {
+    it("parts traffic ahead to the kerb and earns a Close Shave tip", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a");
+      carrying(sim, cab);
+      const trafficCar = sim.traffic.cars.find((car) => !car.knock)!;
+      trafficCar.speed = 10;
+      const h = trafficCar.state.heading;
+      const fx = Math.cos(h);
+      const fy = Math.sin(h);
+      const startPos: [number, number] = [
+        trafficCar.state.x - fx * 18,
+        trafficCar.state.y - fy * 18,
+      ];
+      park(cab, startPos, h);
+      cab.car.vx = fx * 28;
+      cab.car.vy = fy * 28;
+      const initialX = trafficCar.state.x;
+      const initialY = trafficCar.state.y;
+
+      use(sim, cab, "escort");
+      send(sim, "a", { throttle: 1 });
+      const events = run(sim, 1.5);
+      const lateralShift = Math.abs(
+        -(trafficCar.state.x - initialX) * fy + (trafficCar.state.y - initialY) * fx,
+      );
+      expect(lateralShift).toBeGreaterThan(0.5);
+      expect(trafficCar.speed).toBeLessThan(10);
+      expect(ofKind(events, "tip").some((event) => event.tip === "nearMiss")).toBe(true);
+    });
+  });
+
+  describe("with Pinball Bumper", () => {
+    it("bounces off walls and traffic without breaking combo or scaring Nervous passengers, paying throttled tips", () => {
+      const base = buildTestCity();
+      const cityData = {
+        ...base,
+        buildings: [
+          {
+            height: 20,
+            base: 0,
+            footprint: [
+              [12, -20],
+              [32, -20],
+              [32, 20],
+              [12, 20],
+            ] as [number, number][],
+          },
+        ],
+      };
+      const { sim } = setup({ city: { ...createCityRuntime("london", cityData), hotspots: [] } });
+      const cab = join(sim, "a");
+      const fare = carrying(sim, cab);
+      fare.passenger = "nervous";
+      fare.bonus = 20;
+      cab.tips.pay("drift", sim.now);
+      expect(cab.tips.currentCombo(sim.now)).toBe(1);
+
+      park(cab, [8, 0]);
+      cab.car.vx = 18;
+      use(sim, cab, "pinball");
+      send(sim, "a", { throttle: 1 });
+      const wallEvents = run(sim, 0.35);
+      expect(ofKind(wallEvents, "pinballBounce").length).toBeGreaterThanOrEqual(1);
+      expect(ofKind(wallEvents, "scare")).toEqual([]);
+      expect(fare.bonus).toBe(20);
+
+      // Hit a traffic car on its lane and verify bounce, fling, preserved combo, and throttled tips
+      const placeBehind = (target: (typeof sim.traffic.cars)[number], speed = 24) => {
+        target.knock = null;
+        const h = target.state.heading;
+        park(cab, [target.state.x - Math.cos(h) * 4.2, target.state.y - Math.sin(h) * 4.2], h);
+        cab.car.vx = Math.cos(h) * speed;
+        cab.car.vy = Math.sin(h) * speed;
+      };
+      const trafficCar = sim.traffic.cars[0]!;
+      placeBehind(trafficCar);
+      const hitEvents = [];
+      for (let i = 0; i < Math.ceil(ITEMS.pinball.tipCooldownSeconds / TICK_DT) + 2; i++) {
+        hitEvents.push(...sim.step());
+      }
+      expect(trafficCar.knock).not.toBeNull();
+      expect(cab.tips.currentCombo(sim.now)).toBeGreaterThanOrEqual(1);
+      expect(ofKind(hitEvents, "scare")).toEqual([]);
+
+      // Throttled tip test: two immediate bounces within cooldown only emit one pinballBounce
+      placeBehind(sim.traffic.cars[1]!);
+      const first = sim.step();
+      expect(ofKind(first, "pinballBounce")).toHaveLength(1);
+      placeBehind(sim.traffic.cars[2]!);
+      const second = sim.step();
+      expect(ofKind(second, "pinballBounce")).toHaveLength(0);
+    });
+  });
+
+  describe("with Hydro-Hover", () => {
+    it("skims across deep water without splashing and splashes once it expires", () => {
+      const { sim } = setup();
+      const cab = join(sim, "a");
+      const fare = carrying(sim, cab);
+      park(cab, [150, 150]);
+      cab.car.vx = 15;
+      cab.effects.push({ kind: "hover", remaining: 0.3 });
+      const timeBefore = fare.timeLeft;
+      const hoveringEvents = run(sim, 0.2);
+      expect(ofKind(hoveringEvents, "splash")).toEqual([]);
+      expect(fare.timeLeft).toBeCloseTo(timeBefore - 0.2, 4);
+
+      const expiredEvents = run(sim, 0.3);
+      expect(ofKind(expiredEvents, "splash")).toHaveLength(1);
     });
   });
 });

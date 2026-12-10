@@ -75,6 +75,7 @@ export const TIPS = {
   smash: { label: "Smash", amount: 0.5 },
   poach: { label: "Poach", amount: 10 },
   shortcut: { label: "Shortcut", amount: 4 },
+  pinball: { label: "Pinball", amount: 2 },
 } as const;
 export type TipKind = keyof typeof TIPS;
 
@@ -153,7 +154,17 @@ export const ITEM_TIER_WEIGHTS: Record<ItemTier, { richest: number; poorest: num
   rare: { richest: 0.05, poorest: 0.35 },
 };
 
-export const ITEM_IDS = ["juggernaut", "magnet", "shockwave", "overdrive", "freezeClock"] as const;
+export const ITEM_IDS = [
+  "juggernaut",
+  "magnet",
+  "shockwave",
+  "overdrive",
+  "freezeClock",
+  "vault",
+  "escort",
+  "pinball",
+  "hover",
+] as const;
 export type ItemId = (typeof ITEM_IDS)[number];
 
 export const ITEMS = {
@@ -180,6 +191,44 @@ export const ITEMS = {
     accelFactor: 2.2,
   },
   freezeClock: { name: "Freeze Clock", tier: "rare", seconds: 8, tipMultiplier: 2 },
+  vault: {
+    name: "Rocket Vault",
+    tier: "common",
+    vz: 15,
+    forwardBoost: 10,
+    maxLaunchSpeedFactor: 1.35,
+    slamRadius: 18,
+    slamFling: 24,
+    smashTip: 1.5,
+  },
+  escort: {
+    name: "Blue-Light Escort",
+    tier: "common",
+    seconds: 8,
+    range: 55,
+    halfWidth: 14,
+    kerbShift: 4.5,
+    sideSpeed: 10,
+    nearMissBonus: 2.5,
+  },
+  pinball: {
+    name: "Pinball Bumper",
+    tier: "common",
+    seconds: 7,
+    wallRestitution: 1.25,
+    minBounceSpeed: 22,
+    maxBounceSpeedFactor: 1.35,
+    trafficFling: 24,
+    nitroRefill: 0.2,
+    tipCooldownSeconds: 0.45,
+  },
+  hover: {
+    name: "Hydro-Hover",
+    tier: "uncommon",
+    seconds: 8,
+    waterSpeedFactor: 1.15,
+    hoverLift: 0.35,
+  },
 } as const satisfies Record<
   ItemId,
   { name: string; tier: ItemTier; [key: string]: string | number }
@@ -197,6 +246,10 @@ export const ITEM_COLORS: Record<ItemId, string> = {
   shockwave: "#facc15",
   overdrive: "#ff7a1a",
   freezeClock: "#60a5fa",
+  vault: "#a855f7",
+  escort: "#2563eb",
+  pinball: "#ec4899",
+  hover: "#10b981",
 };
 
 export const PROP_RESPAWN_SECONDS = 30;

@@ -32,7 +32,8 @@ export function isBoostAttacking(cab: Cab, now: number): boolean {
     now <= cab.boostAttackUntil ||
     cab.car.boosting ||
     hasEffect(cab.effects, "juggernaut") ||
-    hasEffect(cab.effects, "overdrive")
+    hasEffect(cab.effects, "overdrive") ||
+    hasEffect(cab.effects, "pinball")
   );
 }
 
