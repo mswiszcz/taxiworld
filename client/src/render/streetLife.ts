@@ -366,6 +366,10 @@ export class StreetLife {
     return this.placements[id]!.size;
   }
 
+  placementPosition(id: number): Vector3 | undefined {
+    return this.placements[id]?.position;
+  }
+
   animate(time: number): void {
     this.foliageTime.value = time;
   }

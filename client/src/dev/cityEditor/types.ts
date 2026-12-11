@@ -48,6 +48,7 @@ export type EditorSelection =
   | { kind: "bridgeVertex"; editorId: string; vertexIndex: number }
   | { kind: "autoBridge"; roadIndex: number }
   | { kind: "streetAdd"; editorId: string }
+  | { kind: "autoStreetProp"; index: number }
   | { kind: "streetExclude"; editorId: string }
   | { kind: "podium" }
   | { kind: "orb"; editorId: string }
@@ -79,6 +80,8 @@ export interface EditorSnapSettings {
   ground: boolean;
   road: boolean;
   grid: number;
+  rotateDeg: number;
+  showGrid: boolean;
 }
 
 export interface RoadSnapHit {

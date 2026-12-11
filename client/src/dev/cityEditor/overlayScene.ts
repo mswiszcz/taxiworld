@@ -7,6 +7,7 @@ import {
   bridgeMidpoint,
   bridgeSpans,
   coinSites,
+  isStreetPropExcluded,
   pickCityEvents,
   resolveChaosPedestal,
   type CityData,
@@ -19,6 +20,7 @@ import {
   type Vec2,
 } from "@taxiworld/shared";
 import {
+  Box3,
   BoxGeometry,
   BufferGeometry,
   CanvasTexture,
@@ -26,11 +28,13 @@ import {
   ConeGeometry,
   CylinderGeometry,
   DoubleSide,
+  Float32BufferAttribute,
   Group,
   IcosahedronGeometry,
   InstancedMesh,
   Line,
   LineBasicMaterial,
+  LineSegments,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
@@ -53,10 +57,12 @@ import { TransformControls } from "three/examples/jsm/controls/TransformControls
 import { PODIUM_SLOTS, podiumKeepouts, resolvePodiumAnchor } from "../../game/podiumLayout.ts";
 import { loadModel } from "../../render/assets.ts";
 import { buildBridgesGeometry, buildRampsGeometry } from "../../render/cityGeometry.ts";
+import { SpatialGrid } from "../../render/cityMath.ts";
 import { CityView, type CityAssets } from "../../render/cityView.ts";
 import { MOOD_VISUALS } from "../../render/moods.ts";
 import { PassTimer } from "../../render/passTimer.ts";
 import type { QualityProfile } from "../../render/quality.ts";
+import type { ScatterItem } from "../../render/scatter.ts";
 import { SMASHABLE_MODELS } from "../../render/smashables.ts";
 import { Stage } from "../../render/stage.ts";
 import {
@@ -79,6 +85,7 @@ import {
   EditorState,
   isBaseBridgeExcluded,
   isBasePropExcluded,
+  snapAngleRad,
   snapPointToGrid,
   snapToNearestRoad,
 } from "./state.ts";
@@ -86,7 +93,6 @@ import type { EditorLayer, EditorSelection, GizmoMode } from "./types.ts";
 
 const round1 = (n: number): number => Math.round(n * 10) / 10;
 const round2 = (n: number): number => Math.round(n * 100) / 100;
-const round3 = (n: number): number => Math.round(n * 1000) / 1000;
 
 export interface OverlayCallbacks {
   onSelectionChange: () => void;
@@ -109,12 +115,19 @@ export class EditorOverlayScene {
   cityView: CityView;
 
   private readonly overlayRoot = new Group();
+  private readonly gridRoot = new Group();
+  private gridLines: LineSegments | null = null;
+  private gridBuiltStep = 0;
   private readonly layerGroups = new Map<EditorLayer, Group>();
   private readonly gizmoTarget = new Object3D();
   private readonly raycaster = new Raycaster();
   private readonly ndc = new Vector2();
   private readonly hitVec = new Vector3();
   private readonly hitPlane = new Plane(new Vector3(0, 1, 0), 0);
+
+  private readonly basePropToCityViewIndex = new Map<number, number>();
+  private readonly scatterBoxCache = new Map<string, Box3>();
+  private autoStreetGrid = new SpatialGrid<{ index: number; box: Box3 }>(32);
 
   private readonly rampMaterials: Material[];
   private readonly ownedTextures: { dispose(): void }[] = [];
@@ -154,6 +167,8 @@ export class EditorOverlayScene {
     this.world = new CollisionWorld(effective);
     this.cityView = this.createCityView(effective);
     this.stage.scene.add(this.cityView.root);
+    this.indexAutoStreetProps();
+    this.syncCityViewSuppressedProps();
     this.dressing = dressingStats(this.cityView.root);
     if (options.cameraParams.mood) {
       this.setMood(options.cameraParams.mood);
@@ -192,6 +207,7 @@ export class EditorOverlayScene {
       new MeshStandardMaterial({ map: bumpSignTex, roughness: 0.45, side: DoubleSide }),
     ];
 
+    this.stage.scene.add(this.gridRoot);
     this.stage.scene.add(this.overlayRoot);
     this.stage.scene.add(this.gizmoTarget);
 
@@ -235,6 +251,7 @@ export class EditorOverlayScene {
 
     this.bindTransformEvents();
     this.bindPointerEvents();
+    this.syncGridVisual();
     this.rebuildAllOverlays();
   }
 
@@ -274,7 +291,81 @@ export class EditorOverlayScene {
     this.overlaysVisible = visible;
     this.transform.enabled = visible;
     this.transform.getHelper().visible = visible;
+    this.syncGridVisual();
     this.syncLayerVisibility();
+  }
+
+  syncGridVisual(): void {
+    const show = this.overlaysVisible && this.state.snap.showGrid;
+    this.gridRoot.visible = show;
+    if (!show) return;
+
+    const step = this.state.snap.grid > 0 ? this.state.snap.grid : 2;
+    if (this.gridBuiltStep === step && this.gridLines) return;
+
+    if (this.gridLines) {
+      this.gridLines.geometry.dispose();
+      (this.gridLines.material as Material).dispose();
+      this.gridRoot.remove(this.gridLines);
+      this.gridLines = null;
+    }
+
+    const majorStep = step * 5;
+    const half = Math.max(60, Math.min(240, majorStep * 8));
+    const halfLines = Math.round(half / step);
+    const totalLines = (halfLines * 2 + 1) * 2;
+    const positions = new Float32Array(totalLines * 6);
+    const colors = new Float32Array(totalLines * 6);
+
+    const minorR = 0.58;
+    const minorG = 0.64;
+    const minorB = 0.72;
+    const majorR = 0.22;
+    const majorG = 0.74;
+    const majorB = 0.97;
+
+    let offset = 0;
+    const pushSegment = (x0: number, z0: number, x1: number, z1: number, major: boolean): void => {
+      positions[offset] = x0;
+      positions[offset + 1] = 0;
+      positions[offset + 2] = z0;
+      positions[offset + 3] = x1;
+      positions[offset + 4] = 0;
+      positions[offset + 5] = z1;
+
+      const r = major ? majorR : minorR;
+      const g = major ? majorG : minorG;
+      const b = major ? majorB : minorB;
+      colors[offset] = r;
+      colors[offset + 1] = g;
+      colors[offset + 2] = b;
+      colors[offset + 3] = r;
+      colors[offset + 4] = g;
+      colors[offset + 5] = b;
+      offset += 6;
+    };
+
+    const extent = halfLines * step;
+    for (let i = -halfLines; i <= halfLines; i++) {
+      const coord = i * step;
+      const isMajor = i % 5 === 0;
+      pushSegment(-extent, coord, extent, coord, isMajor);
+      pushSegment(coord, -extent, coord, extent, isMajor);
+    }
+
+    const geo = new BufferGeometry();
+    geo.setAttribute("position", new Float32BufferAttribute(positions, 3));
+    geo.setAttribute("color", new Float32BufferAttribute(colors, 3));
+    const mat = new LineBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.48,
+      depthWrite: false,
+    });
+    this.gridLines = new LineSegments(geo, mat);
+    this.gridLines.frustumCulled = false;
+    this.gridRoot.add(this.gridLines);
+    this.gridBuiltStep = step;
   }
 
   look(): Look {
@@ -308,7 +399,7 @@ export class EditorOverlayScene {
   syncLayerVisibility(): void {
     for (const [id, group] of this.layerGroups) {
       const layerShown = this.state.visibleLayers.has(id);
-      if (id === "ramps" || id === "bumps") {
+      if (id === "ramps" || id === "bumps" || id === "props" || id === "streetProps") {
         group.visible = layerShown;
         group.traverse((obj) => {
           if (obj.userData.editorOverlayOnly) {
@@ -328,6 +419,8 @@ export class EditorOverlayScene {
     this.cityView.dispose();
     this.world = new CollisionWorld(effective);
     this.cityView = this.createCityView(effective);
+    this.indexAutoStreetProps();
+    this.syncCityViewSuppressedProps();
     if (this.activeMood) {
       this.cityView.setMood(MOOD_VISUALS[this.activeMood]);
     }
@@ -343,6 +436,7 @@ export class EditorOverlayScene {
   }
 
   rebuildAllOverlays(): void {
+    this.syncCityViewSuppressedProps();
     for (const id of this.layerGroups.keys()) {
       this.rebuildLayer(id, false);
     }
@@ -353,6 +447,9 @@ export class EditorOverlayScene {
   rebuildLayer(layer: EditorLayer, refreshPickables = true): void {
     const group = this.layerGroups.get(layer);
     if (!group) return;
+    if (layer === "props" || layer === "streetProps" || layer === "streetExclusions") {
+      this.syncCityViewSuppressedProps();
+    }
     this.clearGroup(group);
 
     switch (layer) {
@@ -417,6 +514,18 @@ export class EditorOverlayScene {
   }
 
   focusSelected(): void {
+    const sel = this.state.selection;
+    if (sel?.kind === "autoStreetProp") {
+      const item = this.getAutoStreetItem(sel.index);
+      if (!item) return;
+      this.camera.focusOn(
+        item.position[0],
+        item.position[1],
+        this.getAutoStreetHeight(sel.index),
+        this.surfaceHeightAt,
+      );
+      return;
+    }
     const pose = this.state.selectionPose(this.state.effectiveCity(), this.world);
     if (!pose) return;
     this.camera.focusOn(pose.position[0], pose.position[1], pose.height, this.surfaceHeightAt);
@@ -425,6 +534,22 @@ export class EditorOverlayScene {
   renderFrame(dt: number, nowSec = performance.now() / 1000): void {
     const focus = this.camera.step(dt, this.surfaceHeightAt);
     this.stage.focus(focus);
+    if (this.gridRoot.visible) {
+      const step = this.state.snap.grid > 0 ? this.state.snap.grid : 2;
+      const majorStep = step * 5;
+      const selPos =
+        this.state.selection?.kind === "autoStreetProp"
+          ? this.getAutoStreetItem(this.state.selection.index)?.position
+          : this.state.selection
+            ? this.state.selectionPose(this.state.effectiveCity(), this.world)?.position
+            : undefined;
+      const ax = selPos ? selPos[0] : focus.x;
+      const ay = selPos ? selPos[1] : -focus.z;
+      const snapX = Math.round(ax / majorStep) * majorStep;
+      const snapY = Math.round(ay / majorStep) * majorStep;
+      const gridY = this.groundAt(ax, ay) + 0.08;
+      this.gridRoot.position.set(snapX, gridY, -snapY);
+    }
     if (this.moodRain) {
       this.moodRain.update(
         nowSec,
@@ -444,6 +569,10 @@ export class EditorOverlayScene {
     this.camera.dispose();
     this.transform.dispose();
     this.moodRain?.dispose();
+    if (this.gridLines) {
+      this.gridLines.geometry.dispose();
+      (this.gridLines.material as Material).dispose();
+    }
     for (const group of this.layerGroups.values()) {
       this.clearGroup(group);
     }
@@ -454,16 +583,116 @@ export class EditorOverlayScene {
   }
 
   private createCityView(city: CityData): CityView {
+    this.basePropToCityViewIndex.clear();
+    const viewProps: Prop[] = [];
+    this.state.baseCity.props.forEach((prop, baseIdx) => {
+      if (prop.editorId || prop.kind === "ramp" || prop.kind === "blockade") return;
+      this.basePropToCityViewIndex.set(baseIdx, viewProps.length);
+      viewProps.push(prop);
+    });
+    const cityForView: CityData = { ...city, props: viewProps };
+    delete cityForView.streetProps;
+    const visualForView = this.visualCity ? { ...this.visualCity } : undefined;
+    if (visualForView) {
+      delete visualForView.streetProps;
+    }
+    const viewWorld = new CollisionWorld(cityForView);
     return new CityView(
-      { ...city, props: city.props.filter((prop) => prop.kind !== "ramp") },
-      this.world,
+      cityForView,
+      viewWorld,
       this.assets,
       this.quality,
       this.stage.renderer.capabilities.maxTextureSize,
       this.dayEvents,
       true,
-      { ownsAssets: false, ...(this.visualCity ? { visualCity: this.visualCity } : {}) },
+      { ownsAssets: false, ...(visualForView ? { visualCity: visualForView } : {}) },
     );
+  }
+
+  syncCityViewSuppressedProps(): void {
+    for (const [baseIdx, viewIdx] of this.basePropToCityViewIndex) {
+      const prop = this.state.baseCity.props[baseIdx];
+      if (!prop) continue;
+      this.cityView.setPropBroken(viewIdx, isBasePropExcluded(prop, this.state.edits));
+    }
+    const excludes = this.state.edits.streetProps.exclude;
+    const items = this.cityView.streetLife.items;
+    for (let id = 0; id < items.length; id++) {
+      this.cityView.streetLife.setBroken(id, isStreetPropExcluded(items[id]!, excludes));
+    }
+  }
+
+  getAutoStreetItem(index: number): ScatterItem | undefined {
+    return this.cityView.streetLife.items[index];
+  }
+
+  getAutoStreetHeight(index: number): number {
+    const pos = this.cityView.streetLife.placementPosition(index);
+    if (pos) return pos.y;
+    const item = this.getAutoStreetItem(index);
+    return item ? this.groundAt(item.position[0], item.position[1]) : 0;
+  }
+
+  private indexAutoStreetProps(): void {
+    this.autoStreetGrid = new SpatialGrid(32);
+    const items = this.cityView.streetLife.items;
+    const fallbackBox = new Box3(new Vector3(-0.6, 0, -0.6), new Vector3(0.6, 2.0, 0.6));
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]!;
+      const pos = this.cityView.streetLife.placementPosition(i);
+      if (!pos) continue;
+      let local = this.scatterBoxCache.get(item.kind);
+      if (!local) {
+        const model = this.assets.models.get(item.kind);
+        local = model ? new Box3().setFromObject(model) : fallbackBox.clone();
+        if (local.isEmpty()) local.copy(fallbackBox);
+        this.scatterBoxCache.set(item.kind, local);
+      }
+      const size = this.cityView.streetLife.sizeOf(i);
+      const pad = 0.25;
+      const rx = Math.max(
+        0.55,
+        Math.max(Math.abs(local.min.x), Math.abs(local.max.x)) * size + pad,
+      );
+      const rz = Math.max(
+        0.55,
+        Math.max(Math.abs(local.min.z), Math.abs(local.max.z)) * size + pad,
+      );
+      const r = Math.max(rx, rz);
+      const hMin = local.min.y * size;
+      const hMax = Math.max(hMin + 1.0, local.max.y * size + 0.15);
+      const box = new Box3(
+        new Vector3(pos.x - r, pos.y + hMin, pos.z - r),
+        new Vector3(pos.x + r, pos.y + hMax, pos.z + r),
+      );
+      this.autoStreetGrid.insertBox(pos.x - r, -pos.z - r, pos.x + r, -pos.z + r, {
+        index: i,
+        box,
+      });
+    }
+  }
+
+  private pickAutoStreetProp(maxDist: number): { index: number; distance: number } | null {
+    const limit = Math.min(220, maxDist);
+    const seen = new Set<number>();
+    const hitPoint = new Vector3();
+    let best: { index: number; distance: number } | null = null;
+    const ray = this.raycaster.ray;
+    for (let d = 0; d <= limit; d += 24) {
+      const wx = ray.origin.x + ray.direction.x * d;
+      const wy = -(ray.origin.z + ray.direction.z * d);
+      this.autoStreetGrid.forEachNear(wx, wy, 20, (entry) => {
+        if (seen.has(entry.index)) return;
+        seen.add(entry.index);
+        if (this.cityView.streetLife.isBroken(entry.index)) return;
+        if (!ray.intersectBox(entry.box, hitPoint)) return;
+        const dist = hitPoint.distanceTo(ray.origin);
+        if (dist < (best?.distance ?? limit)) {
+          best = { index: entry.index, distance: dist };
+        }
+      });
+    }
+    return best;
   }
 
   private syncGizmoAxes(): void {
@@ -555,6 +784,16 @@ export class EditorOverlayScene {
           rotY: item.heading,
         };
       }
+      case "autoStreetProp": {
+        const item = this.getAutoStreetItem(sel.index);
+        if (!item || this.cityView.streetLife.isBroken(sel.index)) return null;
+        return {
+          x: item.position[0],
+          y: item.position[1],
+          z: this.getAutoStreetHeight(sel.index),
+          rotY: item.heading,
+        };
+      }
       case "streetExclude": {
         const zone = edits.streetProps.exclude.find((p) => p.editorId === sel.editorId);
         if (!zone) return null;
@@ -627,6 +866,16 @@ export class EditorOverlayScene {
         this.state.beginEdit();
         if (this.state.selection?.kind === "autoProp") {
           this.state.promoteAutoPropToEdit(this.state.selection.index, true);
+          this.syncCityViewSuppressedProps();
+          this.rebuildLayer("props");
+        } else if (this.state.selection?.kind === "autoStreetProp") {
+          const item = this.getAutoStreetItem(this.state.selection.index);
+          if (item) {
+            this.state.promoteAutoStreetPropToEdit(item, true);
+            this.syncCityViewSuppressedProps();
+            this.rebuildLayer("streetProps");
+            this.rebuildLayer("streetExclusions");
+          }
         }
         this.scaleStart = null;
         if (this.gizmoMode === "scale" && this.state.selection?.kind === "addProp") {
@@ -674,7 +923,7 @@ export class EditorOverlayScene {
       const rawY = -this.gizmoTarget.position.z;
       const rawZ = this.gizmoTarget.position.y;
       let [nx, ny] = snapPointToGrid([rawX, rawY], this.state.snap.grid);
-      let heading = round3(this.gizmoTarget.rotation.y);
+      let heading = snapAngleRad(this.gizmoTarget.rotation.y, this.state.snap.rotateDeg);
 
       if (this.gizmoMode === "translate" && this.state.snap.road) {
         const hit = snapToNearestRoad(this.state.effectiveCity(), [nx, ny], 20);
@@ -682,6 +931,14 @@ export class EditorOverlayScene {
           [nx, ny] = hit.position;
           heading = hit.heading;
           this.gizmoTarget.position.set(nx, this.groundAt(nx, ny), -ny);
+          this.gizmoTarget.rotation.y = heading;
+        }
+      } else {
+        if (this.gizmoMode === "translate") {
+          this.gizmoTarget.position.set(nx, rawZ, -ny);
+        }
+        if (this.gizmoMode === "rotate" && sel.kind !== "podium") {
+          this.gizmoTarget.rotation.y = heading;
         }
       }
 
@@ -733,13 +990,17 @@ export class EditorOverlayScene {
             if (!draft.podium) return;
             draft.podium.position = [round1(nx), round1(ny)];
             if (this.gizmoMode === "rotate") {
-              draft.podium.heading = round3(
-                Math.atan2(
-                  Math.cos(this.gizmoTarget.rotation.y),
-                  -Math.sin(this.gizmoTarget.rotation.y),
-                ),
+              const rawHeading = Math.atan2(
+                Math.cos(this.gizmoTarget.rotation.y),
+                -Math.sin(this.gizmoTarget.rotation.y),
               );
+              const snappedHeading = snapAngleRad(rawHeading, this.state.snap.rotateDeg);
+              draft.podium.heading = snappedHeading;
               delete draft.podium.lookAt;
+              this.gizmoTarget.rotation.y = Math.atan2(
+                -Math.cos(snappedHeading),
+                Math.sin(snappedHeading),
+              );
             }
             rebuildTarget = "podium";
             break;
@@ -851,7 +1112,7 @@ export class EditorOverlayScene {
     if (this.state.tool.mode !== "place") return;
     const preset = this.state.tool.preset;
     let [x, y] = snapPointToGrid(rawPoint, this.state.snap.grid);
-    let heading = (this.camera.params.yaw * Math.PI) / 180;
+    let heading = snapAngleRad((this.camera.params.yaw * Math.PI) / 180, this.state.snap.rotateDeg);
     let roadWidth = 8;
     let streetName: string | undefined;
 
@@ -934,41 +1195,67 @@ export class EditorOverlayScene {
     );
     this.raycaster.setFromCamera(this.ndc, this.stage.camera);
     const hits = this.raycaster.intersectObjects(this.pickables, true);
-    if (hits.length === 0) {
-      if (this.state.selection !== null) {
-        this.state.selection = null;
-        this.syncSelectionGizmo();
-        this.callbacks.onSelectionChange();
-      }
-      return;
-    }
+    let overlayPick: { selection: EditorSelection; distance: number } | null = null;
 
     for (const hit of hits) {
       let cur: Object3D | null = hit.object;
       while (cur) {
         if (cur.userData.autoParcelInstanced && hit.instanceId !== undefined) {
-          this.state.selection = { kind: "autoParcel", spawnIndex: hit.instanceId };
-          this.syncSelectionGizmo();
-          this.callbacks.onSelectionChange();
-          return;
+          overlayPick = {
+            selection: { kind: "autoParcel", spawnIndex: hit.instanceId },
+            distance: hit.distance,
+          };
+          break;
         }
         if (cur.userData.autoCoinInstanced && hit.instanceId !== undefined) {
           const site = this.autoCoinSites[hit.instanceId];
           if (site) {
-            this.state.selection = { kind: "autoCoin", siteIndex: site.index };
-            this.syncSelectionGizmo();
-            this.callbacks.onSelectionChange();
-            return;
+            overlayPick = {
+              selection: { kind: "autoCoin", siteIndex: site.index },
+              distance: hit.distance,
+            };
+            break;
           }
         }
         if (cur.userData.selection) {
-          this.state.selection = cur.userData.selection as EditorSelection;
-          this.syncSelectionGizmo();
-          this.callbacks.onSelectionChange();
-          return;
+          overlayPick = {
+            selection: cur.userData.selection as EditorSelection,
+            distance: hit.distance,
+          };
+          break;
         }
         cur = cur.parent;
       }
+      if (overlayPick) break;
+    }
+
+    const streetPick = this.state.visibleLayers.has("streetProps")
+      ? this.pickAutoStreetProp(overlayPick ? overlayPick.distance : 220)
+      : null;
+
+    if (streetPick && (!overlayPick || streetPick.distance < overlayPick.distance)) {
+      this.state.selection = { kind: "autoStreetProp", index: streetPick.index };
+      this.syncSelectionGizmo();
+      this.rebuildLayer("streetProps");
+      this.callbacks.onSelectionChange();
+      return;
+    }
+
+    if (overlayPick) {
+      const prevWasAutoStreet = this.state.selection?.kind === "autoStreetProp";
+      this.state.selection = overlayPick.selection;
+      this.syncSelectionGizmo();
+      if (prevWasAutoStreet) this.rebuildLayer("streetProps");
+      this.callbacks.onSelectionChange();
+      return;
+    }
+
+    if (this.state.selection !== null) {
+      const prevWasAutoStreet = this.state.selection.kind === "autoStreetProp";
+      this.state.selection = null;
+      this.syncSelectionGizmo();
+      if (prevWasAutoStreet) this.rebuildLayer("streetProps");
+      this.callbacks.onSelectionChange();
     }
   }
 
@@ -1178,6 +1465,7 @@ export class EditorOverlayScene {
         hit.position.set(prop.position[0], z + 0.8, -prop.position[1]);
         hit.rotation.y = prop.heading;
         hit.userData.ownedGeo = true;
+        hit.userData.editorOverlayOnly = true;
         hit.userData.selection = { kind: "addProp", editorId: prop.editorId };
         group.add(hit);
       }
@@ -1187,12 +1475,22 @@ export class EditorOverlayScene {
       if (prop.editorId || prop.kind === "ramp") return;
       const excluded = isBasePropExcluded(prop, this.state.edits);
       const z = this.groundAt(prop.position[0], prop.position[1]);
+      if (prop.kind === "blockade" && !excluded) {
+        const barGeo = new BoxGeometry(0.6, 1.0, prop.width);
+        const bar = new Mesh(barGeo, blockadeMat);
+        bar.position.set(prop.position[0], z + 0.5, -prop.position[1]);
+        bar.rotation.y = prop.heading;
+        bar.userData.ownedGeo = true;
+        bar.userData.selection = { kind: "autoProp", index };
+        group.add(bar);
+      }
       const width = prop.kind === "blockade" ? prop.width : 1.3;
       const hitGeo = new BoxGeometry(1.2, 1.4, width);
       const hit = new Mesh(hitGeo, excluded ? exclMat : autoMat);
       hit.position.set(prop.position[0], z + 0.7, -prop.position[1]);
       hit.rotation.y = prop.heading;
       hit.userData.ownedGeo = true;
+      hit.userData.editorOverlayOnly = true;
       hit.userData.selection = { kind: "autoProp", index };
       group.add(hit);
     });
@@ -1201,6 +1499,9 @@ export class EditorOverlayScene {
   private buildStreetPropsLayer(group: Group): void {
     const proxyMat = this.ownedMat(
       new MeshBasicMaterial({ color: "#34d399", wireframe: true, transparent: true, opacity: 0.6 }),
+    );
+    const autoHighlightMat = this.ownedMat(
+      new MeshBasicMaterial({ color: "#38bdf8", wireframe: true, transparent: true, opacity: 0.9 }),
     );
     for (const item of this.state.edits.streetProps.add) {
       const z = this.groundAt(item.position[0], item.position[1]);
@@ -1216,8 +1517,23 @@ export class EditorOverlayScene {
       const hit = new Mesh(hitGeo, proxyMat);
       hit.position.set(item.position[0], z + 1.0, -item.position[1]);
       hit.userData.ownedGeo = true;
+      hit.userData.editorOverlayOnly = true;
       hit.userData.selection = { kind: "streetAdd", editorId: item.editorId };
       group.add(hit);
+    }
+
+    if (this.state.selection?.kind === "autoStreetProp") {
+      const idx = this.state.selection.index;
+      const item = this.getAutoStreetItem(idx);
+      if (item && !this.cityView.streetLife.isBroken(idx)) {
+        const z = this.getAutoStreetHeight(idx);
+        const box = new Mesh(new BoxGeometry(1.5, 2.4, 1.5), autoHighlightMat);
+        box.position.set(item.position[0], z + 1.2, -item.position[1]);
+        box.rotation.y = item.heading;
+        box.userData.ownedGeo = true;
+        box.userData.editorOverlayOnly = true;
+        group.add(box);
+      }
     }
   }
 

@@ -16,6 +16,7 @@ import {
   type RampProp,
   type Road,
   type RoadKind,
+  type ScatterKind,
   type SmashableProp,
   type StreetPropPlacement,
   type Vec2,
@@ -505,6 +506,18 @@ export function resolveParcelSpots(
             ),
         );
   return [...kept, ...manual];
+}
+
+export function isStreetPropExcluded(
+  prop: { kind: ScatterKind; position: Vec2 },
+  excludes: readonly PropExclusionZone[],
+): boolean {
+  return excludes.some(
+    (zone) =>
+      (!zone.kinds?.length || zone.kinds.includes(prop.kind)) &&
+      Math.hypot(prop.position[0] - zone.position[0], prop.position[1] - zone.position[1]) <=
+        zone.radius,
+  );
 }
 
 export type EditorProp = (RampProp | SmashableProp | BlockadeProp) & { editorId: string };

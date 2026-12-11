@@ -4,6 +4,7 @@ import {
   applyCityEdits,
   cityEditsSchema,
   emptyCityEdits,
+  isStreetPropExcluded,
   resolveParcelSpots,
   type CityEdits,
 } from "./cityEdits.ts";
@@ -245,5 +246,23 @@ describe("district filtering of editor overrides", () => {
       expect(d.orbSpawns?.map((o) => o.name)).toEqual(["Inside"]);
       expect(d.parcelSpawns).toBeUndefined();
     }
+  });
+});
+
+describe("isStreetPropExcluded", () => {
+  it("matches exclusion radius and optional kinds filter", () => {
+    const zones = [
+      {
+        editorId: "z1",
+        position: [10, 20] as [number, number],
+        radius: 1,
+        kinds: ["bench" as const],
+      },
+      { editorId: "z2", position: [-5, 5] as [number, number], radius: 2 },
+    ];
+    expect(isStreetPropExcluded({ kind: "bench", position: [10.4, 20.3] }, zones)).toBe(true);
+    expect(isStreetPropExcluded({ kind: "tree_round", position: [10.4, 20.3] }, zones)).toBe(false);
+    expect(isStreetPropExcluded({ kind: "lamp_post", position: [-4, 5] }, zones)).toBe(true);
+    expect(isStreetPropExcluded({ kind: "lamp_post", position: [-10, 5] }, zones)).toBe(false);
   });
 });

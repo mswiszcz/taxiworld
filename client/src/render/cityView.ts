@@ -20,6 +20,7 @@ import {
 } from "three";
 import {
   decodeHeights,
+  isStreetPropExcluded,
   pointInPolygon,
   propAdSlot,
   type Area,
@@ -901,11 +902,13 @@ export class CityView {
       world.waterfront?.sample(x, y, streetGround)
         ? streetGround.height
         : this.surface.surfaceHeight(x, y) - this.sink.depth(x, y);
+    const streetExcludes = city.streetProps?.exclude ?? [];
     const items = pack
       ? pack.streetItems.filter(
           (item) =>
             !shut.contains(item.position[0], item.position[1], RADIUS[item.kind]) &&
-            !inPodiumKeepout(item.position[0], item.position[1], RADIUS[item.kind], podiumZones),
+            !inPodiumKeepout(item.position[0], item.position[1], RADIUS[item.kind], podiumZones) &&
+            !isStreetPropExcluded(item, streetExcludes),
         )
       : placeStreetLife(visual, plan, world, shut, geometry!, settings.density, dressed);
     const scatterModels = new Map<string, BakedModel>();
@@ -924,12 +927,13 @@ export class CityView {
     if (pack) {
       lamps = pack.waterfrontLamps.filter(
         (lamp) =>
-          !inPodiumKeepout(lamp.position[0], lamp.position[1], RADIUS[lamp.kind], podiumZones),
+          !inPodiumKeepout(lamp.position[0], lamp.position[1], RADIUS[lamp.kind], podiumZones) &&
+          !isStreetPropExcluded(lamp, streetExcludes),
       );
       standing = pack.waterfrontStanding;
     } else {
       const roads = new RoadIndex(city.roads);
-      ({ lamps, standing } = waterfrontProps(geometry!.parapetRuns, {
+      const rawWaterfront = waterfrontProps(geometry!.parapetRuns, {
         lampSpacing: LAMP_SPACING,
         density: settings.density,
         piers: settings.piers,
@@ -944,7 +948,12 @@ export class CityView {
         streetLamps: items
           .filter(({ kind }) => kind === "lamp_post")
           .map(({ position }) => position),
-      }));
+      });
+      lamps =
+        streetExcludes.length === 0
+          ? rawWaterfront.lamps
+          : rawWaterfront.lamps.filter((lamp) => !isStreetPropExcluded(lamp, streetExcludes));
+      standing = rawWaterfront.standing;
     }
     this.streetLife = new StreetLife(
       [...items, ...lamps],

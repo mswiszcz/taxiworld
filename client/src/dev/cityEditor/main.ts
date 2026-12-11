@@ -169,6 +169,7 @@ async function start(): Promise<void> {
             return;
           }
           state.markSaved();
+          scene.rebuildCityView();
           ui.refresh();
           ui.toast(
             `Saved ${baseCityId}.edits.json & ${baseCityId}.json (${data.cityHash ?? ""})`,

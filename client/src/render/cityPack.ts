@@ -17,6 +17,7 @@ import {
   CollisionWorld,
   SCHOOL_LEVEL_ID,
   decodeHeights,
+  isStreetPropExcluded,
   type CityData,
   type CityPackQuality,
   type Vec2,
@@ -607,7 +608,7 @@ export function bakeCityPack(
       ? streetGround.height
       : surface.surfaceHeight(x, y);
   const roads = new RoadIndex(city.roads);
-  const { lamps, standing } = waterfrontProps(geometry.parapetRuns, {
+  const rawWaterfront = waterfrontProps(geometry.parapetRuns, {
     lampSpacing: LAMP_SPACING,
     density: settings.density,
     piers: settings.piers,
@@ -621,6 +622,12 @@ export function bakeCityPack(
       inPodiumKeepout(x, y, 0.5, podiumZones),
     streetLamps: items.filter(({ kind }) => kind === "lamp_post").map(({ position }) => position),
   });
+  const streetExcludes = city.streetProps?.exclude ?? [];
+  const lamps =
+    streetExcludes.length === 0
+      ? rawWaterfront.lamps
+      : rawWaterfront.lamps.filter((lamp) => !isStreetPropExcluded(lamp, streetExcludes));
+  const standing = rawWaterfront.standing;
 
   const arena = new BinaryArena();
   const facadePalette: [number, number][] = [];

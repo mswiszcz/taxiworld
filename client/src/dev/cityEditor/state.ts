@@ -88,6 +88,12 @@ export function snapPointToGrid(point: Vec2, grid: number): Vec2 {
   return [round2(Math.round(point[0] / grid) * grid), round2(Math.round(point[1] / grid) * grid)];
 }
 
+export function snapAngleRad(angleRad: number, stepDeg: number): number {
+  if (stepDeg <= 0) return round3(angleRad);
+  const stepRad = (stepDeg * Math.PI) / 180;
+  return round3(Math.round(angleRad / stepRad) * stepRad);
+}
+
 export function isBasePropExcluded(prop: Prop, edits: CityEdits): boolean {
   return edits.excludeProps.some(
     (excl) =>
@@ -118,7 +124,7 @@ export class EditorState {
   tool: EditorTool = { mode: "select" };
   bridgeDraft: Vec2[] = [];
   visibleLayers: Set<EditorLayer>;
-  snap: EditorSnapSettings = { ground: true, road: false, grid: 0 };
+  snap: EditorSnapSettings = { ground: true, road: false, grid: 0, rotateDeg: 15, showGrid: true };
   dirty = false;
   undoStack: CityEdits[] = [];
   redoStack: CityEdits[] = [];
@@ -500,6 +506,102 @@ export class EditorState {
     return cloned;
   }
 
+  promoteAutoStreetPropToEdit(
+    item: { kind: ScatterKind; position: Vec2; heading: number },
+    live = false,
+  ): StreetPropPlacement {
+    const editorId = nextEditorId("street");
+    const exclId = nextEditorId("excl-street");
+    const cloned: StreetPropPlacement = {
+      editorId,
+      kind: item.kind,
+      position: [round1(item.position[0]), round1(item.position[1])],
+      heading: round3(item.heading),
+    };
+    const applyPromotion = (draft: CityEdits) => {
+      draft.streetProps.exclude.push({
+        editorId: exclId,
+        position: [round2(item.position[0]), round2(item.position[1])],
+        radius: 0.6,
+        kinds: [item.kind],
+      });
+      draft.streetProps.add.push(cloned);
+    };
+    if (live) {
+      this.beginEdit();
+      this.mutateInPlace(applyPromotion);
+    } else {
+      const next = structuredClone(this.edits);
+      applyPromotion(next);
+      this.commitEdits(next);
+    }
+    this.selection = { kind: "streetAdd", editorId };
+    return cloned;
+  }
+
+  suppressAutoStreetProp(item: { kind: ScatterKind; position: Vec2; heading: number }): boolean {
+    const next = structuredClone(this.edits);
+    next.streetProps.exclude.push({
+      editorId: nextEditorId("excl-street"),
+      position: [round2(item.position[0]), round2(item.position[1])],
+      radius: 0.6,
+      kinds: [item.kind],
+    });
+    this.commitEdits(next);
+    this.selection = null;
+    return true;
+  }
+
+  duplicateAutoStreetProp(item: {
+    kind: ScatterKind;
+    position: Vec2;
+    heading: number;
+  }): StreetPropPlacement {
+    return this.addStreetProp(
+      [item.position[0] + 3, item.position[1] + 3],
+      item.heading,
+      item.kind,
+    );
+  }
+
+  updatePropFields(
+    target: { kind: "addProp"; editorId: string } | { kind: "autoProp"; index: number },
+    patch: { x?: number; y?: number; heading?: number; width?: number; smashKind?: SmashableKind },
+  ): EditorProp | null {
+    let editorId: string;
+    if (target.kind === "autoProp") {
+      const promoted = this.promoteAutoPropToEdit(target.index, false);
+      if (!promoted) return null;
+      editorId = promoted.editorId;
+    } else {
+      editorId = target.editorId;
+    }
+
+    const next = structuredClone(this.edits);
+    const prop = next.addProps.find((p) => p.editorId === editorId);
+    if (!prop) return null;
+    if (patch.x !== undefined && Number.isFinite(patch.x)) {
+      prop.position = [round1(patch.x), prop.position[1]];
+    }
+    if (patch.y !== undefined && Number.isFinite(patch.y)) {
+      prop.position = [prop.position[0], round1(patch.y)];
+    }
+    if (patch.heading !== undefined && Number.isFinite(patch.heading)) {
+      prop.heading = round3(patch.heading);
+    }
+    if (patch.width !== undefined && Number.isFinite(patch.width) && patch.width > 0) {
+      if (prop.kind === "blockade" || prop.kind === "ramp") {
+        prop.width = round1(patch.width);
+      }
+    }
+    if (patch.smashKind !== undefined && prop.kind !== "ramp" && prop.kind !== "blockade") {
+      prop.kind = patch.smashKind;
+    }
+    this.commitEdits(next);
+    this.selection = { kind: "addProp", editorId };
+    return prop;
+  }
+
   updateRampDimensions(
     target: { kind: "addProp"; editorId: string } | { kind: "autoProp"; index: number },
     patch: { length?: number; width?: number; height?: number; style?: RampStyle },
@@ -697,6 +799,19 @@ export class EditorState {
         const editorId = nextEditorId(src.kind);
         next.addProps.push({
           ...src,
+          editorId,
+          position: [round1(src.position[0] + 3), round1(src.position[1] + 3)],
+        });
+        this.commitEdits(next);
+        this.selection = { kind: "addProp", editorId };
+        return true;
+      }
+      case "autoProp": {
+        const src = this.baseCity.props[sel.index];
+        if (!src) return false;
+        const editorId = nextEditorId(src.kind);
+        next.addProps.push({
+          ...structuredClone(src),
           editorId,
           position: [round1(src.position[0] + 3), round1(src.position[1] + 3)],
         });
@@ -920,6 +1035,7 @@ export class EditorState {
         };
       }
       case "autoCoin":
+      case "autoStreetProp":
         return null;
     }
   }

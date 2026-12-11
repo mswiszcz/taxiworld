@@ -40,6 +40,15 @@ import {
 
 const RAD_TO_DEG = 180 / Math.PI;
 const DEG_TO_RAD = Math.PI / 180;
+const SMASHABLE_KINDS: readonly SmashableKind[] = [
+  "stall",
+  "bin",
+  "bollard",
+  "cone",
+  "barrier",
+  "bump_sign",
+  "road_end_sign",
+];
 
 export interface EditorUiActions {
   onSelectCity: (cityId: string) => void;
@@ -291,6 +300,19 @@ export function mountEditorUi(
     state.snap.road = roadSnapCheck.checked;
   });
 
+  const gridToggleBtn = el(
+    "button",
+    { type: "button", class: "ce-btn", title: "Toggle 3D grid [G]" },
+    "Grid [G]",
+  ) as HTMLButtonElement;
+  gridToggleBtn.setAttribute("aria-pressed", String(state.snap.showGrid));
+  const setGridShown = (shown: boolean): void => {
+    state.snap.showGrid = shown;
+    gridToggleBtn.setAttribute("aria-pressed", String(shown));
+    scene.syncGridVisual();
+  };
+  gridToggleBtn.addEventListener("click", () => setGridShown(!state.snap.showGrid));
+
   const gridSelect = el(
     "select",
     { class: "ce-select", title: "Grid snap" },
@@ -306,6 +328,29 @@ export function mountEditorUi(
   ) as HTMLSelectElement;
   gridSelect.addEventListener("change", () => {
     state.snap.grid = Number(gridSelect.value);
+    if (state.snap.grid > 0 && !state.snap.showGrid) {
+      setGridShown(true);
+      return;
+    }
+    scene.syncGridVisual();
+  });
+
+  const rotateSnapSelect = el(
+    "select",
+    { class: "ce-select", title: "Rotation snap" },
+    ...[0, 5, 15, 45, 90].map((deg) => {
+      const opt = el(
+        "option",
+        { value: String(deg) },
+        deg === 0 ? "Rot: Off" : `Rot: ${deg}°`,
+      ) as HTMLOptionElement;
+      opt.selected = state.snap.rotateDeg === deg;
+      return opt;
+    }),
+  ) as HTMLSelectElement;
+  rotateSnapSelect.addEventListener("change", () => {
+    state.snap.rotateDeg = Number(rotateSnapSelect.value);
+    renderInspector();
   });
 
   const moodSelect = el(
@@ -430,7 +475,9 @@ export function mountEditorUi(
       { class: "ce-group" },
       el("label", { class: "ce-check" }, groundSnapCheck, "Ground"),
       el("label", { class: "ce-check" }, roadSnapCheck, "Road"),
+      gridToggleBtn,
       gridSelect,
+      rotateSnapSelect,
     ),
     el("div", { class: "ce-sep" }),
     moodSelect,
@@ -482,7 +529,7 @@ export function mountEditorUi(
     el(
       "span",
       { class: "ce-muted" },
-      "Drag: Look · WASD+QE: Fly · Shift: Boost · 1/2/3: Gizmo · H: Hide UI · F: Focus · Cmd+D: Dup · Del: Remove · Cmd+S: Save",
+      "Drag: Look · WASD+QE: Fly · Shift: Boost · 1/2/3: Gizmo · G: Grid · H: Hide UI · F: Focus · Cmd+D: Dup · Del: Remove · Cmd+S: Save",
     ),
     dirtyStatus,
   );
@@ -900,8 +947,28 @@ export function mountEditorUi(
       return;
     }
 
+    const rotStep = state.snap.rotateDeg > 0 ? state.snap.rotateDeg : 5;
     const blocks: HTMLElement[] = [];
     const actionsRow = el("div", { class: "ce-row", style: "margin-top:8px;flex-wrap:wrap" });
+
+    const duplicateCurrentSelection = (): boolean => {
+      if (sel.kind === "autoStreetProp") {
+        const item = scene.getAutoStreetItem(sel.index);
+        if (!item) return false;
+        state.duplicateAutoStreetProp(item);
+        return true;
+      }
+      return state.duplicateSelected();
+    };
+
+    const deleteCurrentSelection = (): boolean => {
+      if (sel.kind === "autoStreetProp") {
+        const item = scene.getAutoStreetItem(sel.index);
+        return item ? state.suppressAutoStreetProp(item) : false;
+      }
+      const anchor = sel.kind === "autoCoin" ? scene.getAutoCoinAnchor(sel.siteIndex) : undefined;
+      return state.suppressSelected(anchor);
+    };
 
     const addCommonActions = (opts: {
       canSnap?: boolean;
@@ -915,7 +982,19 @@ export function mountEditorUi(
       if (opts.canSnap) {
         const snapBtn = el("button", { type: "button", class: "ce-btn" }, "Snap to Road");
         snapBtn.addEventListener("click", () => {
-          const pose = state.selectionPose(state.effectiveCity(), scene.world);
+          const pose =
+            sel.kind === "autoStreetProp"
+              ? (() => {
+                  const item = scene.getAutoStreetItem(sel.index);
+                  return item
+                    ? {
+                        position: item.position,
+                        height: scene.getAutoStreetHeight(sel.index),
+                        heading: item.heading,
+                      }
+                    : null;
+                })()
+              : state.selectionPose(state.effectiveCity(), scene.world);
           if (!pose) return;
           const hit = snapToNearestRoad(state.effectiveCity(), pose.position, 40);
           if (!hit) {
@@ -924,17 +1003,16 @@ export function mountEditorUi(
           }
           const layer = applySnapToSelection(sel, hit);
           if (layer) {
-            scene.rebuildLayer(layer);
-            scene.syncSelectionGizmo();
+            scene.rebuildAllOverlays();
             refresh();
           }
         });
         actionsRow.append(snapBtn);
       }
       if (opts.canDup) {
-        const dupBtn = el("button", { type: "button", class: "ce-btn" }, "Dup [D]");
+        const dupBtn = el("button", { type: "button", class: "ce-btn" }, "Dup [Cmd+D]");
         dupBtn.addEventListener("click", () => {
-          if (state.duplicateSelected()) {
+          if (duplicateCurrentSelection()) {
             scene.rebuildAllOverlays();
             refresh();
           }
@@ -947,8 +1025,7 @@ export function mountEditorUi(
         opts.deleteLabel ?? "Delete [Del]",
       );
       delBtn.addEventListener("click", () => {
-        const anchor = sel.kind === "autoCoin" ? scene.getAutoCoinAnchor(sel.siteIndex) : undefined;
-        if (state.suppressSelected(anchor)) {
+        if (deleteCurrentSelection()) {
           scene.rebuildAllOverlays();
           refresh();
         }
@@ -960,6 +1037,31 @@ export function mountEditorUi(
       target: EditorSelection,
       hit: NonNullable<ReturnType<typeof snapToNearestRoad>>,
     ): EditorLayer | null => {
+      if (target.kind === "autoProp") {
+        const updated = state.updatePropFields(target, {
+          x: hit.position[0],
+          y: hit.position[1],
+          heading: hit.heading,
+        });
+        if (!updated) return null;
+        return updated.kind === "ramp" ? (updated.style === "bump" ? "bumps" : "ramps") : "props";
+      }
+      if (target.kind === "autoStreetProp") {
+        const item = scene.getAutoStreetItem(target.index);
+        if (!item) return null;
+        state.beginEdit();
+        const promoted = state.promoteAutoStreetPropToEdit(item, true);
+        state.mutateInPlace((draft) => {
+          const entry = draft.streetProps.add.find((p) => p.editorId === promoted.editorId);
+          if (entry) {
+            entry.position = hit.position;
+            entry.heading = hit.heading;
+          }
+        });
+        state.endEdit();
+        return "streetProps";
+      }
+
       let layer: EditorLayer | null = null;
       const next = structuredClone(state.edits);
       switch (target.kind) {
@@ -1134,7 +1236,7 @@ export function mountEditorUi(
               if (p) p.position[1] = v;
             }),
           ),
-          numField("Heading°", prop.heading * RAD_TO_DEG, 5, (v) =>
+          numField("Heading°", prop.heading * RAD_TO_DEG, rotStep, (v) =>
             updateAndRebuild(layer, (d) => {
               const p = d.addProps.find((x) => x.editorId === sel.editorId);
               if (p) p.heading = v * DEG_TO_RAD;
@@ -1160,6 +1262,19 @@ export function mountEditorUi(
               ),
             ),
           );
+        } else {
+          blocks.push(
+            el(
+              "div",
+              { class: "ce-row" },
+              selectField<SmashableKind>("Kind", prop.kind, SMASHABLE_KINDS, (v) =>
+                updateAndRebuild("props", (d) => {
+                  const p = d.addProps.find((x) => x.editorId === sel.editorId);
+                  if (p && p.kind !== "ramp" && p.kind !== "blockade") p.kind = v;
+                }),
+              ),
+            ),
+          );
         }
         addCommonActions({ canSnap: true, canDup: true });
         break;
@@ -1168,41 +1283,60 @@ export function mountEditorUi(
       case "autoProp": {
         const prop = state.baseCity.props[sel.index];
         if (!prop) break;
+        const patchAutoProp = (patch: {
+          x?: number;
+          y?: number;
+          heading?: number;
+          width?: number;
+          smashKind?: SmashableKind;
+        }) => {
+          if (state.updatePropFields(sel, patch)) {
+            scene.rebuildAllOverlays();
+            refresh();
+          }
+        };
+        const poseRow = el(
+          "div",
+          { class: "ce-row" },
+          numField("X", prop.position[0], 0.5, (v) => patchAutoProp({ x: v })),
+          numField("Y", prop.position[1], 0.5, (v) => patchAutoProp({ y: v })),
+          numField("Heading°", prop.heading * RAD_TO_DEG, rotStep, (v) =>
+            patchAutoProp({ heading: v * DEG_TO_RAD }),
+          ),
+        );
         if (prop.kind === "ramp") {
           appendRampControls(
             prop,
             sel,
             prop.style === "bump" ? "Auto Speed Bump" : "Auto Ramp",
-            el(
-              "p",
-              { class: "ce-muted" },
-              `Position: ${prop.position[0].toFixed(1)}, ${prop.position[1].toFixed(1)} · Heading: ${(prop.heading * RAD_TO_DEG).toFixed(1)}°`,
-            ),
+            poseRow,
           );
-          addCommonActions({ deleteLabel: "Suppress" });
+          addCommonActions({ canSnap: true, canDup: true, deleteLabel: "Suppress" });
           break;
         }
-        const promoteBtn = el(
-          "button",
-          { type: "button", class: "ce-btn ce-btn--primary" },
-          "Promote to Editable",
-        );
-        promoteBtn.addEventListener("click", () => {
-          if (state.promoteAutoPropToEdit(sel.index)) {
-            scene.rebuildAllOverlays();
-            refresh();
-          }
-        });
-        blocks.push(
-          el("div", { class: "ce-row" }, el("strong", {}, `Auto ${prop.kind}`)),
-          el(
-            "p",
-            { class: "ce-muted" },
-            `Position: ${prop.position[0].toFixed(1)}, ${prop.position[1].toFixed(1)} · Heading: ${(prop.heading * RAD_TO_DEG).toFixed(1)}°`,
-          ),
-          el("div", { class: "ce-row" }, promoteBtn),
-        );
-        addCommonActions({ deleteLabel: "Suppress" });
+        blocks.push(el("div", { class: "ce-row" }, el("strong", {}, `Auto ${prop.kind}`)), poseRow);
+        if (prop.kind === "blockade") {
+          blocks.push(
+            el(
+              "div",
+              { class: "ce-row" },
+              numField("Width", prop.width, 0.5, (v) => {
+                if (v > 0) patchAutoProp({ width: v });
+              }),
+            ),
+          );
+        } else {
+          blocks.push(
+            el(
+              "div",
+              { class: "ce-row" },
+              selectField<SmashableKind>("Kind", prop.kind, SMASHABLE_KINDS, (v) =>
+                patchAutoProp({ smashKind: v }),
+              ),
+            ),
+          );
+        }
+        addCommonActions({ canSnap: true, canDup: true, deleteLabel: "Suppress" });
         break;
       }
 
@@ -1337,7 +1471,7 @@ export function mountEditorUi(
                 if (x) x.position[1] = v;
               }),
             ),
-            numField("Heading°", sp.heading * RAD_TO_DEG, 5, (v) =>
+            numField("Heading°", sp.heading * RAD_TO_DEG, rotStep, (v) =>
               updateAndRebuild("streetProps", (d) => {
                 const x = d.streetProps.add.find((i) => i.editorId === sel.editorId);
                 if (x) x.heading = v * DEG_TO_RAD;
@@ -1346,6 +1480,52 @@ export function mountEditorUi(
           ),
         );
         addCommonActions({ canSnap: true, canDup: true });
+        break;
+      }
+
+      case "autoStreetProp": {
+        const item = scene.getAutoStreetItem(sel.index);
+        if (!item) break;
+        const patchAutoStreet = (patch: {
+          kind?: ScatterKind;
+          x?: number;
+          y?: number;
+          heading?: number;
+        }) => {
+          state.beginEdit();
+          const promoted = state.promoteAutoStreetPropToEdit(item, true);
+          state.mutateInPlace((draft) => {
+            const entry = draft.streetProps.add.find((p) => p.editorId === promoted.editorId);
+            if (!entry) return;
+            if (patch.kind !== undefined) entry.kind = patch.kind;
+            if (patch.x !== undefined) entry.position[0] = patch.x;
+            if (patch.y !== undefined) entry.position[1] = patch.y;
+            if (patch.heading !== undefined) entry.heading = patch.heading;
+          });
+          state.endEdit();
+          scene.rebuildAllOverlays();
+          refresh();
+        };
+        blocks.push(
+          el("div", { class: "ce-row" }, el("strong", {}, `Auto Street Prop: ${item.kind}`)),
+          el(
+            "div",
+            { class: "ce-row" },
+            selectField<ScatterKind>("Kind", item.kind, SCATTER_KINDS, (v) =>
+              patchAutoStreet({ kind: v }),
+            ),
+          ),
+          el(
+            "div",
+            { class: "ce-row" },
+            numField("X", item.position[0], 0.5, (v) => patchAutoStreet({ x: v })),
+            numField("Y", item.position[1], 0.5, (v) => patchAutoStreet({ y: v })),
+            numField("Heading°", item.heading * RAD_TO_DEG, rotStep, (v) =>
+              patchAutoStreet({ heading: v * DEG_TO_RAD }),
+            ),
+          ),
+        );
+        addCommonActions({ canSnap: true, canDup: true, deleteLabel: "Delete [Del]" });
         break;
       }
 
@@ -1441,7 +1621,7 @@ export function mountEditorUi(
                 if (d.podium) d.podium.position[1] = v;
               }),
             ),
-            numField("Heading°", (cur.heading ?? 0) * RAD_TO_DEG, 5, (v) =>
+            numField("Heading°", (cur.heading ?? 0) * RAD_TO_DEG, rotStep, (v) =>
               updateAndRebuild("podium", (d) => {
                 if (d.podium) {
                   d.podium.heading = v * DEG_TO_RAD;
@@ -1561,7 +1741,7 @@ export function mountEditorUi(
                 if (c) c.position[1] = v;
               }),
             ),
-            numField("Heading°", coin.heading * RAD_TO_DEG, 5, (v) =>
+            numField("Heading°", coin.heading * RAD_TO_DEG, rotStep, (v) =>
               updateAndRebuild("coins", (d) => {
                 const c = d.coinSpawns.manual.find((x) => x.editorId === sel.editorId);
                 if (c) c.heading = v * DEG_TO_RAD;
@@ -1691,7 +1871,7 @@ export function mountEditorUi(
                 if (e) e.position[1] = v;
               }),
             ),
-            numField("Heading°", ev.heading * RAD_TO_DEG, 5, (v) =>
+            numField("Heading°", ev.heading * RAD_TO_DEG, rotStep, (v) =>
               updateAndRebuild("events", (d) => {
                 const e = d.eventSpawns.manual.find((x) => x.editorId === sel.editorId);
                 if (e) e.heading = v * DEG_TO_RAD;
@@ -1772,6 +1952,16 @@ export function mountEditorUi(
     }
     if ((event.metaKey || event.ctrlKey) && event.code === "KeyD") {
       event.preventDefault();
+      const sel = state.selection;
+      if (sel?.kind === "autoStreetProp") {
+        const item = scene.getAutoStreetItem(sel.index);
+        if (item) {
+          state.duplicateAutoStreetProp(item);
+          scene.rebuildAllOverlays();
+          refresh();
+        }
+        return;
+      }
       if (state.duplicateSelected()) {
         scene.rebuildAllOverlays();
         refresh();
@@ -1796,7 +1986,10 @@ export function mountEditorUi(
     }
     if (isTyping(event.target)) return;
 
-    if (event.code === "KeyH" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    if (event.code === "KeyG" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      setGridShown(!state.snap.showGrid);
+    } else if (event.code === "KeyH" && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
       setCleanView(!cleanView);
     } else if (event.code === "Tab") {
@@ -1832,6 +2025,14 @@ export function mountEditorUi(
       const sel = state.selection;
       if (!sel) return;
       event.preventDefault();
+      if (sel.kind === "autoStreetProp") {
+        const item = scene.getAutoStreetItem(sel.index);
+        if (item && state.suppressAutoStreetProp(item)) {
+          scene.rebuildAllOverlays();
+          refresh();
+        }
+        return;
+      }
       const anchor = sel.kind === "autoCoin" ? scene.getAutoCoinAnchor(sel.siteIndex) : undefined;
       if (state.suppressSelected(anchor)) {
         scene.rebuildAllOverlays();

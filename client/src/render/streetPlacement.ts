@@ -1,4 +1,4 @@
-import type { CollisionWorld } from "@taxiworld/shared";
+import { isStreetPropExcluded, type CollisionWorld } from "@taxiworld/shared";
 import type { CityGeometry } from "./cityGeometry.ts";
 import { ShutZones } from "./eventLayout.ts";
 import { podiumKeepouts } from "../game/podiumLayout.ts";
@@ -44,19 +44,7 @@ export function placeStreetLife(
   );
   const excludes = city.streetProps?.exclude ?? [];
   const filtered =
-    excludes.length === 0
-      ? items
-      : items.filter(
-          (item) =>
-            !excludes.some(
-              (zone) =>
-                (!zone.kinds?.length || zone.kinds.includes(item.kind)) &&
-                Math.hypot(
-                  item.position[0] - zone.position[0],
-                  item.position[1] - zone.position[1],
-                ) <= zone.radius,
-            ),
-        );
+    excludes.length === 0 ? items : items.filter((item) => !isStreetPropExcluded(item, excludes));
   const added: ScatterItem[] = (city.streetProps?.add ?? [])
     .filter((prop) => !shut.contains(prop.position[0], prop.position[1], 0.5))
     .map((prop) => ({

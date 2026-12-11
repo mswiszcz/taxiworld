@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CollisionWorld, emptyCityEdits, type CityData } from "@taxiworld/shared";
-import { EditorState, snapToNearestRoad } from "./state.ts";
+import { EditorState, snapAngleRad, snapToNearestRoad } from "./state.ts";
 
 function fixtureCity(): CityData {
   return {
@@ -55,6 +55,11 @@ function fixtureCity(): CityData {
         length: 8,
         width: 7,
         height: 1.25,
+      },
+      {
+        kind: "bin",
+        position: [12, 8],
+        heading: 0.25,
       },
     ],
     perimeter: [],
@@ -153,5 +158,61 @@ describe("EditorState", () => {
     expect(state.undo()).toBe(true);
     expect(state.edits.excludeProps).toHaveLength(0);
     expect(state.edits.addProps.some((p) => p.editorId === promotedId)).toBe(false);
+  });
+
+  it("snaps angles cleanly to degree increments", () => {
+    expect(snapAngleRad(0.2, 15)).toBeCloseTo(Math.PI / 12, 3);
+    expect(snapAngleRad(0.9, 45)).toBeCloseTo(Math.PI / 4, 3);
+    expect(snapAngleRad(1.1, 0)).toBeCloseTo(1.1, 3);
+  });
+
+  it("promotes, edits, duplicates, and suppresses auto street props and auto gameplay props", () => {
+    const state = new EditorState(fixtureCity(), emptyCityEdits());
+
+    // Promote auto street prop
+    const promotedStreet = state.promoteAutoStreetPropToEdit({
+      kind: "bench",
+      position: [15.2, -30.4],
+      heading: 0.5,
+    });
+    expect(state.edits.streetProps.exclude).toHaveLength(1);
+    expect(state.edits.streetProps.exclude[0]).toMatchObject({
+      position: [15.2, -30.4],
+      radius: 0.6,
+      kinds: ["bench"],
+    });
+    expect(state.selection).toEqual({ kind: "streetAdd", editorId: promotedStreet.editorId });
+
+    // Suppress auto street prop directly
+    expect(
+      state.suppressAutoStreetProp({
+        kind: "lamp_post",
+        position: [-4, 8],
+        heading: 1.2,
+      }),
+    ).toBe(true);
+    expect(state.edits.streetProps.exclude).toHaveLength(2);
+    expect(state.selection).toBeNull();
+
+    // Duplicate auto street prop
+    const dupStreet = state.duplicateAutoStreetProp({
+      kind: "tree_round",
+      position: [0, 0],
+      heading: 0,
+    });
+    expect(dupStreet.position).toEqual([3, 3]);
+    expect(dupStreet.kind).toBe("tree_round");
+
+    // Edit and duplicate auto gameplay prop (bin at index 2)
+    const updatedBin = state.updatePropFields(
+      { kind: "autoProp", index: 2 },
+      { x: 14.5, smashKind: "stall" },
+    );
+    expect(updatedBin).toMatchObject({ kind: "stall", position: [14.5, 8] });
+    expect(state.edits.excludeProps).toHaveLength(1);
+
+    state.selection = { kind: "autoProp", index: 2 };
+    expect(state.duplicateSelected()).toBe(true);
+    expect(state.edits.addProps.at(-1)).toMatchObject({ kind: "bin", position: [15, 11] });
   });
 });
