@@ -39,8 +39,8 @@ export const DROPOFF_RADIUS = 14;
 export const STOPPED_SPEED = 4.5;
 export const DRIFT_STOP_SPEED = 7.5;
 export const STOP_ZONE = {
-  brakeMultiplier: 2,
-  handbrakeDrag: 4.5,
+  brakeMultiplier: 1.25,
+  handbrakeDrag: 1.6,
   antiReverseHoldSeconds: 0.4,
 } as const;
 

@@ -26,7 +26,7 @@ import {
   type HeightAt,
   type SweptCarPose,
 } from "./physics.ts";
-import { CAR_WIDTH_SHARE, ITEMS, PINBALL_EFFECT, TRAFFIC_FLING } from "./constants.ts";
+import { CAR_WIDTH_SHARE, ITEMS, PINBALL_EFFECT, STOP_ZONE, TRAFFIC_FLING } from "./constants.ts";
 import { CARS } from "./roster.ts";
 import { distanceToSegment } from "./perimeter.ts";
 import { encodeHeights } from "./terrain.ts";
@@ -140,16 +140,19 @@ describe("stepCar", () => {
       expect(forwardSpeedOf(car)).toBeLessThanOrEqual(0);
     });
 
-    it("brakes twice as hard and holds zero against reverse inside a stop zone", () => {
+    it("brakes harder and holds zero against reverse inside a stop zone", () => {
       const world = emptyCity();
       const outside = { ...createCarState([0, 0]), vx: 30 };
       const inside = { ...createCarState([0, 0]), vx: 30 };
       stepCar(outside, { ...IDLE_INPUT, throttle: -1 }, spec, world, DT);
       stepCar(inside, { ...IDLE_INPUT, throttle: -1, inStopZone: true }, spec, world, DT);
-      expect(30 - forwardSpeedOf(inside)).toBeCloseTo(2 * (30 - forwardSpeedOf(outside)), 5);
+      expect(30 - forwardSpeedOf(inside)).toBeCloseTo(
+        STOP_ZONE.brakeMultiplier * (30 - forwardSpeedOf(outside)),
+        5,
+      );
 
       // Braking through zero in a stop zone holds at 0 during the anti-reverse window
-      const stopping = { ...createCarState([0, 0]), vx: 2 };
+      const stopping = { ...createCarState([0, 0]), vx: 1 };
       stepCar(stopping, { ...IDLE_INPUT, throttle: -1, inStopZone: true }, spec, world, DT);
       expect(forwardSpeedOf(stopping)).toBe(0);
       for (let i = 0; i < 6; i++) {
@@ -170,7 +173,11 @@ describe("stepCar", () => {
       const handbrakeIn = { ...createCarState([0, 0]), vx: 24 };
       stepCar(handbrakeOut, { ...IDLE_INPUT, handbrake: true }, spec, world, DT);
       stepCar(handbrakeIn, { ...IDLE_INPUT, handbrake: true, inStopZone: true }, spec, world, DT);
-      expect(forwardSpeedOf(handbrakeIn)).toBeLessThan(forwardSpeedOf(handbrakeOut) - 1.5);
+      expect(forwardSpeedOf(handbrakeOut) - forwardSpeedOf(handbrakeIn)).toBeCloseTo(
+        24 * Math.exp(-0.5 * DT) * (Math.exp(-0.9 * DT) - Math.exp(-STOP_ZONE.handbrakeDrag * DT)),
+        5,
+      );
+      expect(forwardSpeedOf(handbrakeIn)).toBeLessThan(forwardSpeedOf(handbrakeOut) - 0.3);
 
       const gasOut = { ...createCarState([0, 0]), vx: 20 };
       const gasIn = { ...createCarState([0, 0]), vx: 20 };
