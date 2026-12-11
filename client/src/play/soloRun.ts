@@ -1174,7 +1174,6 @@ export class SoloRun {
           }),
         );
         this.comboAudio.record(event.combo, this.time);
-        this.audio.sound.tipChime(event.combo);
         buzz(BUZZ_SHORT);
         if (event.reason === "air" || event.reason === "drift") {
           this.chatter.react(event.reason, Boolean(session.fare), this.time, this.frame);

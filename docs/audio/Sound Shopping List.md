@@ -271,7 +271,7 @@ Workflow (requires `ELEVENLABS_API_KEY` in env or `.env`):
   - `wet-spray.mp3` (`wetSprayLoop`) — wet tarmac tyre spray driven by active mood `wetness`, speed, and drift slip.
 - **Gameplay foley one-shots:** `close-shave.mp3` (stereo-panned near-miss whoosh), `turbo-bov.mp3` (boost release hiss), `nitro-empty.mp3` (empty-tank valve sputter), `traffic-honk.mp3` (rate-limited spatialized traffic honk on hits and near-misses), `combo-break.mp3` (shattered combo sting), `heavy-slam.mp3` (`slam` cue), `poach-steal.mp3` (poach stinger), `pinball-boing.mp3` (pinball bounce), `electric-zap.mp3` (Drift Storm activation & arc hits).
 - **24 Quick-Chat emote clips (`EMOTE_SFX`):** dedicated `emote-<id>.mp3` for every `QuickChatId` (full volume for self, spatialized up to `65 m` for rivals/bots).
-- **WebAudio tonal UI cues:** clean procedural synthesis in `sound.ts` for rising 3-2-1 countdown gantry pips (`beep`) and major-chord `go`, pentatonic stunt `tipChime(combo)`, cyan/gold `driftTier(1 | 2)` lock cues, `nitroReady()` double sparkle chirp, and descending two-step `fail` dip.
+- **WebAudio tonal UI cues:** clean procedural synthesis in `sound.ts` for rising 3-2-1 countdown gantry pips (`beep`) and major-chord `go`, cyan/gold `driftTier(1 | 2)` lock cues, `nitroReady()` double sparkle chirp, and descending two-step `fail` dip.
 
 ## Rejected packs
 

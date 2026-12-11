@@ -695,7 +695,7 @@ describe("Sound", () => {
       expect(urls.filter((url) => url === SFX.trafficHonk[0]!.url)).toHaveLength(1);
     });
 
-    it("climbs countdown pips across 3-2-1, resets on go, and scales pentatonic tipChimes with combo", () => {
+    it("climbs countdown pips across 3-2-1, resets on go, and synthesizes driftTier and nitroReady cues", () => {
       const { context, sound } = setup([]);
 
       sound.cue("beep");
@@ -713,12 +713,6 @@ describe("Sound", () => {
       context.currentTime += 0.3;
       sound.cue("beep");
       expect(context.oscillators.at(-2)!.frequency.value).toBe(f1);
-
-      sound.tipChime(1);
-      const lowTip = context.oscillators.at(-3)!.frequency.value;
-      sound.tipChime(5);
-      const highTip = context.oscillators.at(-3)!.frequency.value;
-      expect(highTip).toBeGreaterThan(lowTip);
 
       const beforeSynths = context.oscillators.length;
       sound.driftTier(1);

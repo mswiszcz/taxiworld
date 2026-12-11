@@ -40,7 +40,6 @@ const NITRO_EMPTY_COOLDOWN_S = 0.45;
 const TRAFFIC_HONK_COOLDOWN_S = 1.4;
 const COUNTDOWN_PIP_WINDOW_S = 1.8;
 const COUNTDOWN_PIP_FREQS = [523.25, 587.33, 659.25] as const;
-const TIP_PENTATONIC = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5] as const;
 const WIND_START_RATIO = 0.55;
 const LANDING_WIND_MUTE_S = 0.45;
 
@@ -792,19 +791,6 @@ export class Sound {
         return;
       }
     }
-  }
-
-  /** Plays a pentatonic style-tip chime that climbs cleanly with the active stunt combo. */
-  tipChime(combo: number): void {
-    const context = this.buses?.context;
-    if (!context) return;
-    const now = context.currentTime;
-    const idx = Math.min(TIP_PENTATONIC.length - 1, Math.max(0, Math.round(combo) - 1));
-    const freq = TIP_PENTATONIC[idx]!;
-    const out = this.out("tipChime");
-    this.tone("triangle", freq, now, 0.24, 0.28, out);
-    this.tone("sine", freq * 2, now, 0.18, 0.14, out);
-    this.tone("sine", freq * 3, now, 0.09, 0.06, out);
   }
 
   /** Plays a crisp cyan (tier 1) or golden (tier 2) harmonic lock when a drift boost tier arms. */
