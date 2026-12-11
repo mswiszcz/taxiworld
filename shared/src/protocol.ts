@@ -43,6 +43,7 @@ import {
 import { CAR_IDS, type CarId, type CarSpec } from "./roster.ts";
 import { defaultPersona, personaSchema } from "./persona.ts";
 import { QUICK_CHAT_IDS, type QuickChatId } from "./quickChat.ts";
+import { PARTY_MOOD_CHOICES, type CityMood } from "./moods.ts";
 
 export const inputSchema = z.object({
   t: z.literal("input"),
@@ -72,6 +73,7 @@ export const partySettingsSchema = z
     sharedClock: z.literal(SHARED_CLOCK_CHOICES).nullable(),
     locked: z.boolean(),
     gps: z.boolean(),
+    mood: z.enum(PARTY_MOOD_CHOICES).optional(),
   })
   .refine((settings) => settings.maps.length === settings.rounds, {
     message: "Pick one map per round",
@@ -810,6 +812,7 @@ export interface WelcomeMessage {
   passport: StampView[] | null;
   hotDrop?: boolean;
   chargedStart?: ItemId;
+  mood?: CityMood;
 }
 
 export interface PartyMemberView {

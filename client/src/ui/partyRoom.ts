@@ -1,10 +1,12 @@
 import {
   PARTY,
   PARTY_MAPS,
+  PARTY_MOOD_CHOICES,
   RANDOM_MAP,
   SHARED_CLOCK_CHOICES,
   type PartyBotLevel,
   type PartyMapChoice,
+  type PartyMoodChoice,
   type PartySettings,
   type PartyStateMessage,
 } from "@taxiworld/shared";
@@ -18,6 +20,7 @@ import {
   mapHint,
   mapName,
   memberRows,
+  moodName,
   rulesSummary,
   timerHint,
   timerName,
@@ -25,6 +28,7 @@ import {
   withGps,
   withLocked,
   withMap,
+  withMood,
   withRounds,
   withSharedClock,
   type GameProgress,
@@ -311,6 +315,28 @@ function timerRow(props: PartyRoomProps, actions: PartyRoomActions): HTMLElement
   );
 }
 
+function moodRow(props: PartyRoomProps, actions: PartyRoomActions): HTMLElement {
+  const { settings } = props.state;
+  const current: PartyMoodChoice = settings.mood ?? "random";
+  const id = "party-room-mood";
+  const select = el(
+    "select",
+    { id, class: "party-room-select", "data-focus": id },
+    ...PARTY_MOOD_CHOICES.map((choice) =>
+      el("option", { value: choice, selected: choice === current }, moodName(choice)),
+    ),
+  );
+  select.addEventListener("change", () =>
+    actions.settings(withMood(settings, select.value as PartyMoodChoice)),
+  );
+  return el(
+    "div",
+    { class: "party-room-map" },
+    el("label", { for: id, class: "party-room-label" }, "Sky / Mood"),
+    select,
+  );
+}
+
 interface CheckSetting {
   focus: string;
   label: string;
@@ -354,6 +380,7 @@ function settingsSection(
         "div",
         { class: "party-room-readonly-grid" },
         readOnlyRow("Timer", timerName(settings.sharedClock)),
+        readOnlyRow("Sky / Mood", moodName(settings.mood)),
         readOnlyRow("Bots", BOT_LABELS[settings.bots]),
         readOnlyRow("GPS", settings.gps ? "On" : "Off"),
         settings.locked && readOnlyRow("Access", "Locked"),
@@ -407,6 +434,7 @@ function settingsSection(
         ),
         botsRow(props, actions),
         timerRow(props, actions),
+        moodRow(props, actions),
         checkRow(actions, {
           focus: "lock",
           label: "Lock room",

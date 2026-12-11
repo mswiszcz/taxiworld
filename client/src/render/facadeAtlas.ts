@@ -4,6 +4,7 @@ import {
   MeshStandardMaterial,
   SRGBColorSpace,
   Vector2,
+  Vector3,
   type Texture,
 } from "three";
 import type { Vec2 } from "@taxiworld/shared";
@@ -320,7 +321,13 @@ export function facadeMaterial(
     hazed = false,
     detail = "full",
     quake,
-  }: { hazed?: boolean; detail?: "full" | "medium" | "low"; quake?: { value: Vector2 } } = {},
+    mood,
+  }: {
+    hazed?: boolean;
+    detail?: "full" | "medium" | "low";
+    quake?: { value: Vector2 };
+    mood?: { value: Vector3 };
+  } = {},
 ): MeshStandardMaterial {
   const material = new MeshStandardMaterial({
     vertexColors: true,
@@ -376,6 +383,7 @@ export function facadeMaterial(
     shader.uniforms.surfaceAnisotropy = { value: Math.max(1, walls.anisotropy) };
     shader.uniforms.uHazeEnabled = { value: hazed ? 1 : 0 };
     shader.uniforms.uQuake = quake ?? { value: new Vector2(0, 0) };
+    shader.uniforms.uFacadeMood = mood ?? { value: new Vector3(0, 1, 1) };
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
@@ -417,6 +425,7 @@ if (uQuake.y > 0.001) {
         uniform sampler2D roofSurfaces;
         uniform float surfaceAnisotropy;
         uniform float uHazeEnabled;
+        uniform vec3 uFacadeMood;
         varying float vHaze;
         ${channelMasks()}
         ${surfaceTable("metres")}
@@ -574,7 +583,7 @@ if (uQuake.y > 0.001) {
           float roomShade = mix(0.48, 1.0, smoothstep(0.12, 0.88, roomUv.y)) * (1.0 - 0.32 * abs(roomUv.x - 0.5)) * (1.0 - 0.38 * blind) * (1.0 - 0.34 * drape);
           float roomLamp = 0.55 + 0.45 * exp(-pow((roomUv.x - 0.5) * 2.2, 2.0) - pow((roomUv.y - 0.62) * 2.6, 2.0));
           float isGround = step(cell.y, 1.0);
-          float litChance = row == ${ATLAS_ROWS.glass.toFixed(1)} ? 0.11 : mix(0.24, 0.32, isGround);
+          float litChance = clamp((row == ${ATLAS_ROWS.glass.toFixed(1)} ? 0.11 : mix(0.24, 0.32, isGround)) + uFacadeMood.x, 0.0, 0.92);
           float litFlag = step(1.0 - litChance, winRoll);
           vec3 darkGlass = texel.rgb * vec3(0.40, 0.46, 0.58) * (0.78 + 0.34 * roomShade);
           vec3 warmTone = mix(vec3(1.0, 0.72, 0.28), vec3(1.0, 0.85, 0.50), fract(winRoll * 19.31));
@@ -627,9 +636,9 @@ if (uQuake.y > 0.001) {
           float diag = fract(glassCellUv.x * 1.15 + glassCellUv.y * 0.85);
           float glint = smoothstep(0.62, 0.74, diag) * (1.0 - smoothstep(0.74, 0.84, diag)) * clamp(bounce.y * 0.7 + 0.45, 0.0, 1.0);
           float unlitKeep = 1.0 - glassLit * 0.38;
-          totalEmissiveRadiance += sky * fresnel * glassMask * 0.34 * unlitKeep
-            + vec3(0.75, 0.90, 1.0) * glint * glassMask * 0.32 * unlitKeep
-            + glassRoomColor * glassLit * 0.58;
+          totalEmissiveRadiance += sky * fresnel * glassMask * 0.34 * unlitKeep * uFacadeMood.z
+            + vec3(0.75, 0.90, 1.0) * glint * glassMask * 0.32 * unlitKeep * uFacadeMood.z
+            + glassRoomColor * glassLit * 0.58 * uFacadeMood.y;
         }`,
       )
       .replace(

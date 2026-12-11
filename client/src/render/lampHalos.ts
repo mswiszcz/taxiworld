@@ -199,6 +199,7 @@ export class LampHalos {
   private readonly scale = new Vector3();
   private readonly color = new Color();
   private eye: Vector3 | undefined;
+  private moodScale = 1;
 
   constructor(
     private readonly parent: Object3D,
@@ -207,6 +208,10 @@ export class LampHalos {
     this.mesh = this.create(INITIAL_CAPACITY);
     this.mesh.visible = true;
     this.cones = this.createCones(INITIAL_CAPACITY);
+  }
+
+  setMoodScale(scale: number): void {
+    this.moodScale = Math.max(0.1, scale);
   }
 
   begin(eye?: Vector3): void {
@@ -220,7 +225,7 @@ export class LampHalos {
       const style = STYLES[lamp.kind];
       const braked = braking && lamp.kind === "tail";
       const size = style.size * (braked ? BRAKING.grow : 1);
-      const strength = braked ? BRAKING.strength : style.strength;
+      const strength = (braked ? BRAKING.strength : style.strength) * this.moodScale;
       this.position.copy(lamp.at).applyMatrix4(body);
       if (this.eye && this.position.distanceToSquared(this.eye) > FADE.far * FADE.far) continue;
       this.axis.set(FACING[lamp.kind], 0, 0).transformDirection(body);
@@ -262,12 +267,13 @@ export class LampHalos {
     const style = CONES[kind];
     const reverseCone = reversing && kind === "tail";
     const length =
-      style.length * (braked ? BRAKING_CONE.grow : 1) * (reverseCone ? REVERSE_CONE.grow : 1);
-    let strength = reverseCone
-      ? REVERSE_CONE.strength
-      : braked
-        ? BRAKING_CONE.strength
-        : style.strength;
+      style.length *
+      (kind === "head" ? 1 + Math.max(0, this.moodScale - 1) * 0.25 : 1) *
+      (braked ? BRAKING_CONE.grow : 1) *
+      (reverseCone ? REVERSE_CONE.grow : 1);
+    let strength =
+      (reverseCone ? REVERSE_CONE.strength : braked ? BRAKING_CONE.strength : style.strength) *
+      this.moodScale;
     const coneColor = reverseCone ? REVERSE_CONE.color : STYLES[kind].color;
     this.coneDir.copy(this.axis).setY(0);
     if (this.coneDir.lengthSq() < 1e-6) return;

@@ -1,4 +1,4 @@
-import { PUBLIC_ROUND, type CityId, type PublicCityId } from "@taxiworld/shared";
+import { PUBLIC_ROUND, pickPublicMood, type CityId, type PublicCityId } from "@taxiworld/shared";
 import type { CabProfile } from "./cab.ts";
 import type { HostClient, HostedWorldOptions, WorldHandle, WorldHost } from "./host/types.ts";
 
@@ -59,9 +59,12 @@ export class Lobby {
   }
 
   private openWorld(cityId: CityId, day: string): WorldHandle {
+    const waveIndex = this.nextWorldId - 1;
+    const mood = pickPublicMood(waveIndex);
     const world = this.host.open(`${cityId}-${this.nextWorldId++}`, cityId, {
       ...this.worldOptions,
       day,
+      mood,
       adBonus: true,
       onEmpty: (empty) => this.closeWorld(empty),
       onLost: (lost) => {

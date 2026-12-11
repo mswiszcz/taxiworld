@@ -574,6 +574,7 @@ export class SoloRun {
     this.lastScaleMode = "normal";
     ready.scene.cityView.setSoapRoads(0, 0);
     ready.scene.cityView.setEarthquake(0, 0);
+    ready.scene.setMood("sunny", 0);
     ready.scene.camera.releaseCar();
     ready.scene.worldView.holdCheer(false);
     this.shiftEndDrift = undefined;

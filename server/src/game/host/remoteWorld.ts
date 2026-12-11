@@ -220,8 +220,8 @@ export class RemoteWorld implements WorldHandle {
       this.lost("unavailable");
       return;
     }
-    const { day, botTarget, party, adBonus } = this.options;
-    const options = { day, botTarget, party, adBonus };
+    const { day, botTarget, party, mood, adBonus } = this.options;
+    const options = { day, botTarget, party, adBonus, ...(mood !== undefined && { mood }) };
     this.deps.enqueue({ t: "create", wid: this.id, city: this.cityId, options, events });
     for (const item of held) this.deps.enqueue(item);
   }

@@ -2,6 +2,7 @@ import { MathUtils, Vector3 } from "three";
 import {
   CARS,
   CHAOS_ORBS,
+  DEFAULT_CITY_MOOD,
   FINAL_COUNTDOWN_SECONDS,
   IDLE_INPUT,
   ITEMS,
@@ -29,6 +30,7 @@ import {
   type CarSpec,
   type CityData,
   type CityEventsResponse,
+  type CityMood,
   type CollisionWorld,
   type AdAssignment,
   type CityId,
@@ -349,6 +351,8 @@ export class Match {
   private resultsDue = false;
   private watchedPodiumAd = false;
   private rushAnnounced = false;
+  private mood: CityMood = DEFAULT_CITY_MOOD;
+  private rushMoodBlend = 0;
   private lastStreakTier: CabTier = "plain";
   private passengerIntroContinue: (() => void) | undefined;
   private musicScene: MusicScene = "silent";
@@ -794,6 +798,9 @@ export class Match {
     this.scene?.cityView.ads.resetReports();
     this.scene?.cityView.ads.apply(message.ads);
     this.coinRun?.reset();
+    this.mood = message.mood ?? DEFAULT_CITY_MOOD;
+    if (!message.resumed) this.rushMoodBlend = 0;
+    this.scene?.setMood(this.mood, this.rushMoodBlend);
     this.show?.welcome(message.resumed);
     if (message.resumed) return;
     this.disposePodium();
@@ -2879,6 +2886,15 @@ export class Match {
     const standing = partyRows && partyRank(partyRows);
     const mode = this.hudMode(self);
     const rushHour = mode.onShift && (self?.timeLeft ?? Infinity) <= RUSH_HOUR.seconds;
+    const rushTarget = rushHour ? 1 : 0;
+    if (this.rushMoodBlend !== rushTarget) {
+      const step = 0.15 * dt;
+      this.rushMoodBlend =
+        this.rushMoodBlend < rushTarget
+          ? Math.min(rushTarget, this.rushMoodBlend + step)
+          : Math.max(rushTarget, this.rushMoodBlend - step);
+      this.scene?.setMood(this.mood, this.rushMoodBlend);
+    }
     if (rushHour && !this.rushAnnounced && (self?.timeLeft ?? 0) > 0) {
       this.rushAnnounced = true;
       hud.shout({

@@ -54,6 +54,7 @@ import { ROAD_LIFT, WATER_LIFT, buildCityGeometry, type CitySurface } from "./ci
 import { CITY_QUALITY } from "./cityQuality.ts";
 import { cachedFacadeAtlas, facadeAtlas, facadeMaterial, loadFacadeMaps } from "./facadeAtlas.ts";
 import { applyGroundDetail, loadSurfacePack } from "./groundDetail.ts";
+import type { MoodVisual } from "./moods.ts";
 import { partitionByChunk } from "./groundChunks.ts";
 import { OcclusionCuller } from "./occlusionCull.ts";
 import { GROUND_LAYERS, groundOcclusionGeometry } from "./groundOcclusion.ts";
@@ -323,6 +324,8 @@ export class CityView {
   private readonly lastCullPos = new Vector3(Infinity, Infinity, Infinity);
   private readonly soapUniform = { value: new Vector2(0, 0) };
   private readonly quakeUniform = { value: new Vector2(0, 0) };
+  private readonly facadeMoodUniform = { value: new Vector3(0, 1, 1) };
+  private readonly wetnessUniform = { value: 0 };
   private readonly grassTime = { value: 0 };
 
   constructor(
@@ -543,6 +546,7 @@ export class CityView {
     const buildingMaterial = facadeMaterial(facadeTextures, {
       detail: facadeDetail,
       quake: this.quakeUniform,
+      mood: this.facadeMoodUniform,
     });
     this.staticShadow.apply(buildingMaterial);
     const buildingChunks: TransformedChunk[] = pack
@@ -686,6 +690,7 @@ export class CityView {
         underRoad: "footways",
         wetRoads: true,
         soap: this.soapUniform,
+        wetness: this.wetnessUniform,
       });
       this.staticShadow.apply(roadMaterial);
       mountBatch(
@@ -747,6 +752,7 @@ export class CityView {
           hazed: true,
           detail: facadeDetail,
           quake: this.quakeUniform,
+          mood: this.facadeMoodUniform,
         });
         this.staticShadow.apply(hazeMaterial);
         mountTransformedBatch(
@@ -769,6 +775,7 @@ export class CityView {
           hazed: true,
           detail: facadeDetail,
           quake: this.quakeUniform,
+          mood: this.facadeMoodUniform,
         });
         this.staticShadow.apply(hazeMaterial);
         this.add(outskirts, hazeMaterial, { cast: false, receive: false });
@@ -1113,6 +1120,17 @@ export class CityView {
 
   setEarthquake(intensity: number, time: number): void {
     this.quakeUniform.value.set(time, Math.max(0, intensity));
+  }
+
+  setMood(
+    visual: Pick<MoodVisual, "windowLitBoost" | "windowGlowScale" | "glassSkyScale" | "wetness">,
+  ): void {
+    this.facadeMoodUniform.value.set(
+      visual.windowLitBoost,
+      visual.windowGlowScale,
+      visual.glassSkyScale,
+    );
+    this.wetnessUniform.value = visual.wetness;
   }
 
   animate(time: number, camera: Vector3): void {

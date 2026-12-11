@@ -1,4 +1,5 @@
 import { CITIES, type CityId, type PublicCityId } from "./constants.ts";
+import { RANDOM_MOOD, type PartyMoodChoice } from "./moods.ts";
 
 export const PARTY = {
   maxHumans: 8,
@@ -93,6 +94,7 @@ export interface PartySettings {
   sharedClock: SharedClockSeconds | null;
   locked: boolean;
   gps: boolean;
+  mood?: PartyMoodChoice;
 }
 
 export const DEFAULT_PARTY_SETTINGS: PartySettings = {
@@ -102,6 +104,7 @@ export const DEFAULT_PARTY_SETTINGS: PartySettings = {
   sharedClock: 180,
   locked: false,
   gps: true,
+  mood: RANDOM_MOOD,
 };
 
 function pickIndex(random: () => number, length: number): number {

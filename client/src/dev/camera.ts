@@ -22,6 +22,7 @@ import { speedBlurStrength } from "../render/post/speedBlur.ts";
 import { PassTimer, type PassTimes } from "../render/passTimer.ts";
 import { createPersonaKit } from "../render/persona/kit.ts";
 import { selectQuality, type QualityProfile } from "../render/quality.ts";
+import { MOOD_VISUALS } from "../render/moods.ts";
 import { Stage } from "../render/stage.ts";
 import { fxMeshes, type MeshCost } from "./fxMeshes.ts";
 import type { PoolReport } from "../render/vfx/fxDirector.ts";
@@ -188,6 +189,11 @@ async function start(): Promise<void> {
     { visualCity: base },
   );
   stage.scene.add(cityView.root);
+  if (params.mood) {
+    const visual = MOOD_VISUALS[params.mood];
+    stage.setMood(visual);
+    cityView.setMood(visual);
+  }
   stage.attachStaticShadow(
     cityView.staticShadow,
     () => cityView.bakeStaticShadows(stage.renderer, stage.scene),

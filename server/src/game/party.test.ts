@@ -1180,4 +1180,25 @@ describe("Party record", () => {
       restarted.close();
     });
   });
+
+  describe("round mood selection", () => {
+    it("passes an explicit host mood to the created round world", async () => {
+      const { world } = await startedParty(1, { mood: "dusk" });
+      expect(world.options.mood).toBe("dusk");
+    });
+
+    it("resolves random mood using random() to a concrete city mood", async () => {
+      const { party, host } = await hostParty();
+      seat(party, "guest");
+      party.handle("host", {
+        t: "partySettings",
+        settings: settings({ rounds: 1, maps: ["london-soho"], mood: "random" }),
+      });
+      rolls = [0.76];
+      party.handle("host", { t: "startParty" });
+      await settle();
+      expect(worlds.at(-1)!.options.mood).toBe("wet");
+      expect(host.inbox.last("partyState")?.phase).toBe("countdown");
+    });
+  });
 });

@@ -14,6 +14,7 @@ import {
   type CityEventsResponse,
   SCHOOL_LEVEL_ID,
   type CarId,
+  type CityMood,
   type DistrictId,
   type LevelId,
 } from "@taxiworld/shared";
@@ -28,6 +29,7 @@ import { scheduleKtx2Release } from "../render/ktx2.ts";
 import { loadLibrary } from "../render/models/library.ts";
 import { PassTimer } from "../render/passTimer.ts";
 import { deviceTraits, selectQuality, type QualityProfile } from "../render/quality.ts";
+import { blendMoodVisual } from "../render/moods.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
 import { Stage } from "../render/stage.ts";
 import { loadPackAtlas } from "../render/packAtlas.ts";
@@ -529,6 +531,13 @@ export class LevelScene {
     this.streetParticles.reset();
     this.worldView.particles.expire();
     this.words.expire();
+  }
+
+  setMood(mood: CityMood, rushBlend = 0): void {
+    const visual = blendMoodVisual(mood, rushBlend);
+    this.stage.setMood(visual);
+    this.cityView.setMood(visual);
+    this.worldView.setMood(visual);
   }
 
   dispose(): void {

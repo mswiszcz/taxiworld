@@ -1,4 +1,4 @@
-import type { CityId, GameplayMessage } from "@taxiworld/shared";
+import type { CityId, CityMood, GameplayMessage } from "@taxiworld/shared";
 import type { CabProfile } from "../cab.ts";
 import type { PartyMode, RoundResult } from "../simulation.ts";
 import type { WorldClient } from "../world.ts";
@@ -15,6 +15,7 @@ export interface HostedWorldOptions {
   day: string;
   botTarget?: number;
   party?: PartyMode;
+  mood?: CityMood;
   adBonus: boolean;
   onEmpty?(world: WorldHandle): void;
   onRoundEnd?(world: WorldHandle, result: RoundResult): void;

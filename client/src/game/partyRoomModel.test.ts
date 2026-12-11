@@ -307,5 +307,16 @@ describe("party presets and summary", () => {
         gps: false,
       }),
     ).toBe("2 rounds · Personal clocks · Mixed maps · No bots · GPS off · Locked");
+    expect(
+      rulesSummary({
+        rounds: 1,
+        maps: ["london"],
+        bots: "few",
+        sharedClock: 180,
+        locked: false,
+        gps: true,
+        mood: "dusk",
+      }),
+    ).toBe("1 round · 3:00 shared · All of Central London · Few bots · Soho Dusk (Neon)");
   });
 });

@@ -332,6 +332,38 @@ describe("LampHalos", () => {
       expect(mesh().visible).toBe(false);
     });
   });
+
+  describe("with a mood scale", () => {
+    const flat: Pick<DrawnGround, "at"> = {
+      at: (_x, _y, _z, out) => {
+        out.height = 0;
+        out.gx = 0;
+        out.gy = 0;
+        out.onDeck = false;
+        return out;
+      },
+    };
+
+    it("scales halo intensity and lengthens headlight cones", () => {
+      const base = layer(flat);
+      base.halos.begin();
+      base.halos.push(new Matrix4(), [HEAD]);
+      base.halos.end();
+
+      const dusk = layer(flat);
+      dusk.halos.setMoodScale(2.4);
+      dusk.halos.begin();
+      dusk.halos.push(new Matrix4(), [HEAD]);
+      dusk.halos.end();
+
+      expect(dusk.mesh().instanceColor!.getX(0)).toBeGreaterThan(
+        base.mesh().instanceColor!.getX(0),
+      );
+      const baseLen = new Vector3().setFromMatrixColumn(halosMatrix(base.cones(), 0), 1).length();
+      const duskLen = new Vector3().setFromMatrixColumn(halosMatrix(dusk.cones(), 0), 1).length();
+      expect(duskLen).toBeGreaterThan(baseLen);
+    });
+  });
 });
 
 function halosMatrix(mesh: InstancedMesh, index: number): Matrix4 {

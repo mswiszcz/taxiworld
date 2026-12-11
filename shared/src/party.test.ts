@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CITIES } from "./constants.ts";
+import { RANDOM_MOOD } from "./moods.ts";
 import {
   DEFAULT_PARTY_SETTINGS,
   PARTY,
@@ -98,6 +99,7 @@ describe("DEFAULT_PARTY_SETTINGS", () => {
       sharedClock: 180,
       locked: false,
       gps: true,
+      mood: RANDOM_MOOD,
     });
   });
 });

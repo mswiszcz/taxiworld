@@ -17,6 +17,7 @@ The exact rules the [[Server]] simulation enforces, implementing [[Game Design D
 - One world holds at most `MAX_PLAYERS_PER_WORLD` = **60** humans. Parked (disconnected) humans count toward the cap during their grace period; bots never do.
 - A joining player goes to the **fullest** live wave of the city that opened within `PUBLIC_ROUND.joinWindowSeconds` = **15 s** and still has room; otherwise a fresh public wave opens (waves past 15 s stay closed to new arrivals). A world with no humans left stops and is dropped.
 - Bots fill every world to `WORLD_BOT_FILL` = **30** cabs: bots = max(0, 30 − humans). One bot leaves per human above that, and returns when a human leaves.
+- Public waves rotate London's sky/lighting mood (`PUBLIC_MOOD_ROTATION` in `shared/src/moods.ts`: `"sunny"` → `"dusk"` → `"sunset"` → `"wet"`) per newly opened wave (`Lobby.openWorld`), sent on `welcome.mood`. During Act 3 Rush Hour (final 30 s), the client subtly warms `sunny`/`wet` toward sunset and boosts window/lamp glow on `sunset`/`dusk`.
 
 ## Shifts
 
@@ -749,6 +750,7 @@ Private party rules, from the design in [[Game Design Document#Private parties]]
 - Bots: `off` adds none; `few` (the default) fills to `fewBotsCabs` = **6** cabs in total; `busy` fills to the top of the map's suggested range. `partyBotTarget` is the total cab count, and bots are `max(0, target − humans)`. With 6 or more humans, `few` adds no bots.
 - Suggested cabs (`PARTY_MAPS`): districts **2–8**, All of Central London **4–12**. So `busy` is 8 cabs on a district and 12 on London.
 - Timer (`sharedClock`): `null` (the default) gives every human a **personal clock**. A number from `SHARED_CLOCK_CHOICES` (60, 90, 120, 180, 240 or 300 s) gives everyone one **shared clock** of that length, see [[#Shared clock]].
+- Sky / Mood (`mood`): `"random"` (the default, picking uniformly from `CITY_MOODS` per round) or an explicit `CityMood` (`"sunny"`, `"sunset"`, `"dusk"`, `"wet"`).
 - GPS (`gps`): a host checkbox, default **on**. Off hides the route ribbon, the guide arrow and the road route on the minimap for everyone in the party; the drop-off beacon, the minimap flag and the straight-line distance stay. See [[Navigation#GPS]].
 - Every cab, human or bot, waits held still at its own spread-out spawn until GO. Humans get the farthest-apart points first.
 

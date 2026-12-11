@@ -1,6 +1,7 @@
 import {
   AD_ROTATION_MS,
   AD_SAMPLE_MS,
+  DEFAULT_CITY_MOOD,
   MAX_PLAYERS_PER_WORLD,
   PARODY_CREATIVES,
   PUBLIC_ROUND,
@@ -9,6 +10,7 @@ import {
   adSlotProp,
   type AdAssignment,
   type AdSlot,
+  type CityMood,
   type GameplayMessage,
   type ServerMessage,
 } from "@taxiworld/shared";
@@ -43,6 +45,7 @@ export type WorldOptions = Pick<
   SimulationOptions,
   "random" | "botTarget" | "party" | "adBonus" | "chaosOrbBots"
 > & {
+  mood?: CityMood;
   onEmpty?: (world: World) => void;
   onRoundEnd?: (world: World, result: RoundResult) => void;
   clock?: () => number;
@@ -52,6 +55,7 @@ export type WorldOptions = Pick<
 
 export class World {
   readonly simulation: Simulation;
+  readonly mood: CityMood;
   private readonly clients = new Map<string, WorldClient>();
   private readonly clock: () => number;
   private readonly slots: Map<number, AdSlot>;
@@ -73,8 +77,9 @@ export class World {
     shifts: ShiftSink,
     private readonly options: WorldOptions = {},
   ) {
-    const { clock = Date.now, ...simulationOptions } = options;
+    const { clock = Date.now, mood = DEFAULT_CITY_MOOD, ...simulationOptions } = options;
     this.clock = clock;
+    this.mood = mood;
     this.simulation = new Simulation({ city, shifts, ...simulationOptions });
     this.slots = new Map(city.data.adSlots.map((slot) => [slot.id, slot]));
     this.adRound = this.currentAdRound();
@@ -121,6 +126,7 @@ export class World {
       passport: cab.passport && stampViews(cab.passport),
       ...(hotDrop && { hotDrop: true }),
       ...(chargedStart && { chargedStart }),
+      mood: this.mood,
     });
   }
 

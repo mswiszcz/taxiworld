@@ -52,6 +52,13 @@ describe("parseCameraParams", () => {
     expect(() => parseCameraParams("?shot=nonexistent")).toThrow(/"shot"/);
   });
 
+  it("reads and serializes a valid mood parameter", () => {
+    const params = parseCameraParams("?shot=corner&mood=dusk");
+    expect(params.mood).toBe("dusk");
+    expect(parseCameraParams(cameraSearch(params))).toEqual(params);
+    expect(() => parseCameraParams("?mood=midnight")).toThrow(/"mood"/);
+  });
+
   describe("with an fx stage", () => {
     it("keeps it when shared", () => {
       const staged = parseCameraParams("?shot=corner&fx=drift");

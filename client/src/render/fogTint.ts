@@ -59,8 +59,9 @@ export function wallHazedFog(chunk: string, haze: number, aerial: Rgb, mie: Rgb 
   return chunk.replace(
     FOG_MIX,
     `vec3 fogTint = fogColor;
+    float fogLuma = clamp( dot( fogColor, vec3( 0.25, 0.55, 0.20 ) ) / 0.56, 0.28, 1.0 );
     vec3 fogViewDir = normalize( vFogWorldDelta + vec3( 0.0, 0.0, 1e-5 ) );
-    float fogMie = pow( max( dot( fogViewDir, normalize( ${SUN_DIR_GLSL} ) ), 0.0 ), ${MIE.power.toFixed(1)} ) * ${MIE.strength.toFixed(2)};
+    float fogMie = pow( max( dot( fogViewDir, normalize( ${SUN_DIR_GLSL} ) ), 0.0 ), ${MIE.power.toFixed(1)} ) * ${MIE.strength.toFixed(2)} * fogLuma;
     fogTint = mix( fogTint, vec3( ${mie.map((value) => value.toFixed(4)).join(", ")} ), fogMie );
     float fogHeight = exp( - max( vFogWorldY - ${HEIGHT_FOG.baseY.toFixed(1)}, 0.0 ) * ${HEIGHT_FOG.falloff.toFixed(4)} );
     #ifndef FOG_EXP2
@@ -77,7 +78,7 @@ export function wallHazedFog(chunk: string, haze: number, aerial: Rgb, mie: Rgb 
       fogTint *= mix( ${haze.toFixed(3)}, 1.0, fogFlat );
       float aerial = ${AERIAL.strength.toFixed(3)} * smoothstep( ${AERIAL.near.toFixed(1)}, ${AERIAL.far.toFixed(1)}, vFogDepth );
       aerial *= 1.0 - saturate( max( totalEmissiveRadiance.r, max( totalEmissiveRadiance.g, totalEmissiveRadiance.b ) ) );
-      gl_FragColor.rgb = mix( gl_FragColor.rgb, vec3( ${aerial.map((value) => value.toFixed(4)).join(", ")} ), aerial );
+      gl_FragColor.rgb = mix( gl_FragColor.rgb, vec3( ${aerial.map((value) => value.toFixed(4)).join(", ")} ) * fogLuma, aerial );
     #endif
     gl_FragColor.rgb = mix( gl_FragColor.rgb, fogTint, fogFactor );`,
   );

@@ -1,12 +1,15 @@
 import {
+  CITY_MOODS,
   PARTY,
   PARTY_ERRORS,
+  RANDOM_MOOD,
   RECONNECT_GRACE_SECONDS,
   isPartyMessage,
   partyBotTarget,
   realSecondsRemaining,
   resolveRoundMap,
   type CityId,
+  type CityMood,
   type ClientMessage,
   type PartyClientMessage,
   type PartyErrorCode,
@@ -58,6 +61,7 @@ export interface RoundWorldOptions {
   day: string;
   botTarget: number;
   party: PartyMode;
+  mood?: CityMood;
   onRoundEnd(world: RoundWorld, result: RoundResult): void;
   onLost(world: RoundWorld): void;
 }
@@ -358,10 +362,16 @@ export class Party {
     const map = this.map!;
     const mode = partyRoundMode(this.settings);
     const day = this.deps.today();
+    const choice = this.settings.mood ?? RANDOM_MOOD;
+    const mood: CityMood =
+      choice === RANDOM_MOOD
+        ? CITY_MOODS[Math.floor(this.deps.random() * CITY_MOODS.length)]!
+        : choice;
     const world = await this.deps.createWorld(`party-${this.code}-${round + 1}`, map, {
       day,
       botTarget: partyBotTarget(this.settings.bots, map),
       party: mode,
+      mood,
       onRoundEnd: (ended, result) => this.roundEnded(ended, result),
       onLost: (lost) => this.worldLost(lost),
     });

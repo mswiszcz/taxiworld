@@ -329,6 +329,7 @@ export class SchoolRun {
       this.ready.smash.reset();
       this.ready.boarding.clear();
       this.ready.scene.expireEffects();
+      this.ready.scene.setMood("sunny", 0);
       this.ready.scene.camera.reset();
     }
     const focused = document.activeElement;

@@ -56,6 +56,7 @@ export class InProcessWorldHost implements WorldHost {
     return new World(id, runtime, options.day, shifts, {
       botTarget: options.botTarget,
       party: options.party,
+      mood: options.mood,
       chaosOrbBots,
       adBonus: options.adBonus ? adBonus : undefined,
       ads,

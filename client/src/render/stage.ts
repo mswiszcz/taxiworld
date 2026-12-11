@@ -30,11 +30,13 @@ import { UNTIMED, type PassTiming } from "./passTimer.ts";
 import { PostChain } from "./post/postChain.ts";
 import { postSettings } from "./post/postSettings.ts";
 import { SpeedFeel } from "./post/speedBlur.ts";
-import type { QualityProfile } from "./quality.ts";
+import type { PostLevel, QualityProfile } from "./quality.ts";
 import { FAR_BEYOND_FOG, FOG_NEAR, horizonFog } from "./sky.ts";
+import { gradedToneMapped } from "./toneCurve.ts";
 import { hazeWalls } from "./fogTint.ts";
+import { MOOD_VISUALS, type MoodVisual } from "./moods.ts";
 import { SUN_DIRECTION, snapToShadowTexels } from "./shadowSnap.ts";
-import { applySkyShader, updateSkyTime } from "./skyShader.ts";
+import { applySkyShader, setSkyMood, updateSkyTime } from "./skyShader.ts";
 import { setSkyReflection } from "./models/parts.ts";
 import type { StaticShadowFocus } from "./staticShadow.ts";
 
@@ -145,12 +147,17 @@ function configureRenderer(renderer: WebGLRenderer, quality: QualityProfile): vo
   renderer.shadowMap.type = PCFShadowMap;
 }
 
-function configureLighting(scene: Scene, sun: DirectionalLight, quality: QualityProfile): void {
+function configureLighting(
+  scene: Scene,
+  sun: DirectionalLight,
+  fill: HemisphereLight,
+  quality: QualityProfile,
+): void {
   hazeWalls(quality.post);
   const horizon = horizonFog(quality.post);
   scene.background = horizon;
   scene.fog = new Fog(horizon, FOG_NEAR, quality.fogFar);
-  scene.add(new HemisphereLight(FILL.sky, FILL.ground, FILL.intensity));
+  scene.add(fill);
 
   sun.castShadow = quality.shadowMapSize > 0;
   sun.shadow.mapSize.set(quality.shadowMapSize, quality.shadowMapSize);
@@ -174,6 +181,8 @@ export class Stage {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(65, 1, 1);
   private readonly sun = new DirectionalLight(SUN.color, SUN.intensity);
+  private readonly fill = new HemisphereLight(FILL.sky, FILL.ground, FILL.intensity);
+  private moodVisual: MoodVisual = MOOD_VISUALS.sunny;
   private post: PostChain | undefined;
   private readonly speedFeel = new SpeedFeel();
   private readonly dprControl: AdaptiveDpr;
@@ -234,8 +243,9 @@ export class Stage {
       targetMs: TARGET_FRAME_MS[quality.name],
     });
     this.camera.far = quality.fogFar + FAR_BEYOND_FOG;
-    configureLighting(this.scene, this.sun, quality);
+    configureLighting(this.scene, this.sun, this.fill, quality);
     this.baseFogColor.copy(horizonFog(quality.post));
+    setSkyMood(this.moodVisual);
 
     this.post = settings && new PostChain(this.renderer, this.scene, this.camera, settings);
     this.fpsGuardrail = new FpsGuardrail({
@@ -390,10 +400,7 @@ export class Stage {
       this.post?.dispose();
       this.post = undefined;
       hazeWalls("off");
-      const horizon = horizonFog("off");
-      this.baseFogColor.copy(horizon);
-      this.scene.background = horizon;
-      this.scene.fog = new Fog(horizon, FOG_NEAR, this.quality.fogFar);
+      this.applyMoodFog("off");
       this.onGuardrail?.("disablePost");
     } else if (guardrail === "disableShadows") {
       this.renderer.shadowMap.enabled = false;
@@ -407,6 +414,26 @@ export class Stage {
     this.renderer.setSize(this.size.width, this.size.height, false);
     this.post?.setSize(this.size.width, this.size.height, next);
     this.onDprChange?.(prev, next, frameMs);
+  }
+
+  setMood(visual: MoodVisual): void {
+    this.moodVisual = visual;
+    this.sun.color.set(visual.sunColor);
+    this.sun.intensity = visual.sunIntensity;
+    this.fill.color.set(visual.fillSky);
+    this.fill.groundColor.set(visual.fillGround);
+    this.fill.intensity = visual.fillIntensity;
+    this.scene.environmentIntensity = visual.envIntensity;
+    setSkyMood(visual);
+    this.applyMoodFog(this.post ? "full" : "off");
+  }
+
+  private applyMoodFog(post: PostLevel): void {
+    const base = new Color(this.moodVisual.fogColor);
+    const fog = post === "off" ? gradedToneMapped(base) : base;
+    this.baseFogColor.copy(fog);
+    this.scene.background = fog;
+    this.scene.fog = new Fog(fog, FOG_NEAR, this.quality.fogFar * this.moodVisual.fogFarScale);
   }
 
   render(): void {

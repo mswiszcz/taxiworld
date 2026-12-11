@@ -1,4 +1,13 @@
-import { CAR_IDS, CITIES, isDayKey, type CarId, type CityId } from "@taxiworld/shared";
+import {
+  CAR_IDS,
+  CITIES,
+  CITY_MOODS,
+  isCityMood,
+  isDayKey,
+  type CarId,
+  type CityId,
+  type CityMood,
+} from "@taxiworld/shared";
 import type { DeviceTraits, QualityProfile } from "../render/quality.ts";
 import type { ProbeBox } from "./lookMetrics.ts";
 
@@ -110,6 +119,7 @@ export interface CameraParams {
   exhaust?: number;
   blur?: number;
   day?: string;
+  mood?: CityMood;
   cab?: CabPlacement;
   landmark?: string;
   profile: ProfileName;
@@ -170,6 +180,15 @@ function dayParam(query: URLSearchParams): string | undefined {
   return raw !== null && isDayKey(raw) ? raw : undefined;
 }
 
+function moodParam(query: URLSearchParams): CityMood | undefined {
+  const raw = query.get("mood");
+  if (raw === null || raw.trim() === "") return undefined;
+  if (!isCityMood(raw)) {
+    throw new Error(`Camera parameter "mood" must be one of ${CITY_MOODS.join(", ")}`);
+  }
+  return raw;
+}
+
 function cabParam(query: URLSearchParams): CabPlacement | undefined {
   const raw = query.get("cab");
   if (raw === null) return undefined;
@@ -211,6 +230,7 @@ export function parseCameraParams(search: string): CameraParams {
   if (cab && shot !== "free") throw new Error(`Camera shot "${shot}" places its own cab`);
   const view = shot === "free" ? CAMERA_DEFAULTS : SHOTS[shot];
   const day = dayParam(query);
+  const mood = moodParam(query);
   const blur = numberParam(query, "blur", 0);
   const landmark = landmarkParam(query);
   if (landmark && shot !== "free")
@@ -223,6 +243,7 @@ export function parseCameraParams(search: string): CameraParams {
     ...(exhaust === 0 ? {} : { exhaust }),
     ...(blur > 0 ? { blur: clamp(blur, [0, 1]) } : {}),
     ...(day ? { day } : {}),
+    ...(mood ? { mood } : {}),
     ...(cab ? { cab } : {}),
     ...(landmark ? { landmark } : {}),
     profile: choice(query, "profile", PROFILE_NAMES, CAMERA_DEFAULTS.profile),
@@ -253,6 +274,7 @@ export function cameraSearch(params: CameraParams): string {
   if (params.exhaust) query.set("exhaust", String(params.exhaust));
   if (params.blur) query.set("blur", round(params.blur));
   if (params.day) query.set("day", params.day);
+  if (params.mood) query.set("mood", params.mood);
   if (params.cab) {
     const { x, y, heading } = params.cab;
     query.set("cab", [x, y, heading].map(round).join(","));

@@ -86,6 +86,7 @@ import {
 } from "./crowdMotion.ts";
 import { Figures, type Figure, type FigureDetail } from "./figures.ts";
 import { LampHalos, carLamps, type CarLamp } from "./lampHalos.ts";
+import type { MoodVisual } from "./moods.ts";
 import { withVertexAo } from "./vertexAo.ts";
 import { InstanceLayer } from "./instanceLayer.ts";
 import { BusAdLayer } from "./busAds.ts";
@@ -1770,6 +1771,10 @@ export class WorldView {
     const layer = new InstanceLayer(this.root, geometry, material, options);
     this.layers.push(layer);
     return layer;
+  }
+
+  setMood(visual: Pick<MoodVisual, "lampScale">): void {
+    this.halos.setMoodScale(visual.lampScale);
   }
 
   private own<T extends Material>(material: T): T {

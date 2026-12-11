@@ -1,10 +1,13 @@
 import {
   CARS,
+  CITY_MOOD_LABELS,
   PARTY,
   PARTY_MAPS,
   RANDOM_MAP,
+  RANDOM_MOOD,
   type PartyBotLevel,
   type PartyMapChoice,
+  type PartyMoodChoice,
   type PartySettings,
   type PartyStateMessage,
   type SharedClockSeconds,
@@ -109,6 +112,7 @@ export function rulesSummary(settings: PartySettings): string {
   const bots =
     settings.bots === "off" ? "No bots" : settings.bots === "few" ? "Few bots" : "Busy bots";
   const parts = [rounds, clock, summaryMap(settings.maps), bots];
+  if (settings.mood && settings.mood !== RANDOM_MOOD) parts.push(moodName(settings.mood));
   if (!settings.gps) parts.push("GPS off");
   if (settings.locked) parts.push("Locked");
   return parts.join(" · ");
@@ -157,6 +161,14 @@ export function withLocked(settings: PartySettings, locked: boolean): PartySetti
 
 export function withGps(settings: PartySettings, gps: boolean): PartySettings {
   return { ...settings, gps };
+}
+
+export function withMood(settings: PartySettings, mood: PartyMoodChoice): PartySettings {
+  return { ...settings, mood };
+}
+
+export function moodName(choice: PartyMoodChoice | undefined): string {
+  return !choice || choice === RANDOM_MOOD ? "Random" : CITY_MOOD_LABELS[choice];
 }
 
 export function mapName(choice: PartyMapChoice): string {

@@ -1,6 +1,12 @@
 import { MeshBasicMaterial, ShaderLib, Vector3 } from "three";
 import { describe, expect, it } from "vitest";
-import { applySkyShader, patchSkyFragmentShader, patchSkyVertexShader } from "./skyShader.ts";
+import { MOOD_VISUALS } from "./moods.ts";
+import {
+  applySkyShader,
+  patchSkyFragmentShader,
+  patchSkyVertexShader,
+  setSkyMood,
+} from "./skyShader.ts";
 
 const SUN = new Vector3(-0.58, 0.34, 0.42).normalize();
 
@@ -45,5 +51,21 @@ describe("applySkyShader", () => {
     expect(shader.uniforms.uSkyTime!.value).toBe(0);
     expect(shader.vertexShader).toContain("uSkyTime");
     expect(shader.fragmentShader).toContain("sunDisc");
+    expect(shader.uniforms.uSkyHalo!.value).toBe(MOOD_VISUALS.sunny.skyHaloStrength);
+  });
+
+  it("updates shared sky mood uniforms via setSkyMood", () => {
+    const material = new MeshBasicMaterial();
+    applySkyShader(material, SUN);
+    const shader = {
+      uniforms: {} as Record<string, { value: unknown }>,
+      vertexShader: ShaderLib.basic.vertexShader,
+      fragmentShader: ShaderLib.basic.fragmentShader,
+    };
+    material.onBeforeCompile!(shader as never, undefined as never);
+    setSkyMood(MOOD_VISUALS.dusk);
+    expect(shader.uniforms.uSkyHalo!.value).toBe(MOOD_VISUALS.dusk.skyHaloStrength);
+    setSkyMood(MOOD_VISUALS.sunny);
+    expect(shader.uniforms.uSkyHalo!.value).toBe(MOOD_VISUALS.sunny.skyHaloStrength);
   });
 });

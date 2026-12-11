@@ -136,6 +136,18 @@ describe("Lobby", () => {
     expect(messages[0]).toMatchObject({ t: "welcome", hotDrop: true });
   });
 
+  it("rotates public wave moods across sunny, dusk, sunset, and wet", async () => {
+    quietLobby();
+    const moods: unknown[] = [];
+    for (let i = 0; i < 4; i++) {
+      const { messages, client } = hostRecorder();
+      await lobby.join("london", TEST_DAY, profileFor(`w${i}`), client);
+      moods.push((messages[0] as Extract<ServerMessage, { t: "welcome" }>).mood);
+      await vi.advanceTimersByTimeAsync((PUBLIC_ROUND.joinWindowSeconds + 1) * 1000);
+    }
+    expect(moods).toEqual(["sunny", "dusk", "sunset", "wet"]);
+  });
+
   describe("when reconnecting within the grace period", () => {
     it("resumes the parked cab", async () => {
       quietLobby();
@@ -219,6 +231,7 @@ describe("World", () => {
       day: TEST_DAY,
       tickRate: TICK_RATE,
       resumed: false,
+      mood: "sunny",
       roster: [
         {
           net: 1,
