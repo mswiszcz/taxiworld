@@ -258,7 +258,7 @@ def bake_vertex_ao(roots, distance=AO_DISTANCE, samples=AO_SAMPLES, strength=AO_
     bake_vertex_ao_groups(groups, distance, samples, strength)
 
 
-def bake_vertex_ao_groups(groups, distance=AO_DISTANCE, samples=AO_SAMPLES, strength=AO_STRENGTH):
+def bake_vertex_ao_groups(groups, distance=AO_DISTANCE, samples=AO_SAMPLES, strength=AO_STRENGTH, crease_safe=False):
     """Like `bake_vertex_ao` for (targets, occluders) pairs of mesh lists: only the targets receive `_ao`, and
     only the occluders (which include the targets) block light. Use it for parts that never coexist."""
     scene = bpy.context.scene
@@ -271,6 +271,29 @@ def bake_vertex_ao_groups(groups, distance=AO_DISTANCE, samples=AO_SAMPLES, stre
     scene.world.light_settings.distance = distance
     everything = [obj for obj in scene.objects if obj.type == "MESH"]
     visibility = {obj: obj.hide_render for obj in everything}
+    # Temporarily replace `glass` slots with Transparent BSDF during AO baking so windows never cast
+    # pitch-black opaque AO onto door frames, pillars, or cabin interiors.
+    glass_swaps = []
+    trans_mat = None
+    if crease_safe:
+        trans_mat = bpy.data.materials.new("_ao_transparent_glass")
+        trans_mat.use_nodes = True
+        nt = trans_mat.node_tree
+        nt.nodes.clear()
+        out_n = nt.nodes.new("ShaderNodeOutputMaterial")
+        tr_n = nt.nodes.new("ShaderNodeBsdfTransparent")
+        nt.links.new(tr_n.outputs[0], out_n.inputs[0])
+        seen_meshes = set()
+        for obj in everything:
+            mesh = obj.data
+            if mesh in seen_meshes:
+                continue
+            seen_meshes.add(mesh)
+            for idx, mat in enumerate(mesh.materials):
+                if mat and mat.name == "glass":
+                    glass_swaps.append((mesh, idx, mat))
+                    mesh.materials[idx] = trans_mat
+    bake_domain = "CORNER" if crease_safe else "POINT"
     for targets, occluders in groups:
         visible = set(occluders) | set(targets)
         for obj in everything:
@@ -280,7 +303,7 @@ def bake_vertex_ao_groups(groups, distance=AO_DISTANCE, samples=AO_SAMPLES, stre
             plane.hide_render = False
         meshes = list(dict.fromkeys(obj.data for obj in targets))
         for mesh in meshes:
-            mesh.color_attributes.new("ao_bake", "FLOAT_COLOR", "POINT")
+            mesh.color_attributes.new("ao_bake", "FLOAT_COLOR", bake_domain)
             mesh.color_attributes.active_color = mesh.color_attributes["ao_bake"]
         bpy.ops.object.select_all(action="DESELECT")
         for obj in targets:
@@ -288,24 +311,38 @@ def bake_vertex_ao_groups(groups, distance=AO_DISTANCE, samples=AO_SAMPLES, stre
         bpy.context.view_layer.objects.active = targets[0]
         bpy.ops.object.bake(type="AO", target="VERTEX_COLORS", use_clear=True)
         for mesh in meshes:
-            store_ao(mesh, strength)
+            store_ao(mesh, strength, from_corner=crease_safe)
         if plane:
             bpy.data.objects.remove(plane)
+    for mesh, idx, mat in glass_swaps:
+        mesh.materials[idx] = mat
+    if trans_mat is not None:
+        bpy.data.materials.remove(trans_mat)
     for obj, hidden in visibility.items():
         obj.hide_render = hidden
 
 
 def bake_kit_ao(root):
-    """AO for a root with part variants: the stock kit together, each variant over the stock kit minus its slot."""
+    """AO for a root with part variants: the stock kit together, each variant over the stock kit minus its slot.
+
+    Bakes `door_l` separately from `body` (so flush/inset door seams never self-occlude) and reduces face-corner
+    AO via per-vertex max into the compact `POINT` `_ao` attribute so sharp door/jamb creases never darken outer panels.
+    """
     meshes = [obj for obj in descendants(root) if obj.type == "MESH"]
     keys = {obj: part_key(obj) for obj in meshes}
     fitted_stock = [obj for obj in meshes if stock(obj)]
-    groups = [(fitted_stock, fitted_stock)]
+    doors = [obj for obj in fitted_stock if obj.name == "door_l"]
+    non_doors = [obj for obj in fitted_stock if obj.name != "door_l"]
+    groups = [(non_doors, non_doors)]
+    if doors:
+        # Bake hinged door_l with wheels/ground but without body jamb occlusion
+        door_occ = [obj for obj in non_doors if obj.name != "body"] + doors
+        groups.append((doors, door_occ))
     for slot, variant in sorted({key for key in keys.values() if key and key[1] > 0}):
         fitted = [obj for obj in meshes if keys[obj] == (slot, variant)]
         others = [obj for obj in fitted_stock if not keys[obj] or keys[obj][0] != slot]
         groups.append((fitted, others + fitted))
-    bake_vertex_ao_groups(groups)
+    bake_vertex_ao_groups(groups, crease_safe=True)
 
 
 def arc(centre, radius, start=math.pi, stop=0.0, steps=6):
@@ -388,12 +425,25 @@ def big_wing(builder, x, z, width, wing_mat, post_mat):
         builder.add(box((0.48, 0.04, 0.22), (x - 0.02, y, z + 0.34)), wing_mat)
 
 
-def store_ao(mesh, strength):
+def store_ao(mesh, strength, from_corner=False):
     baked = mesh.color_attributes["ao_bake"]
     values = [0.0] * (len(baked.data) * 4)
     baked.data.foreach_get("color", values)
+    if AO_ATTRIBUTE in mesh.attributes:
+        mesh.attributes.remove(mesh.attributes[AO_ATTRIBUTE])
     ao = mesh.attributes.new(AO_ATTRIBUTE, "FLOAT", "POINT")
-    ao.data.foreach_set("value", [1 - strength * (1 - min(1.0, values[i])) for i in range(0, len(values), 4)])
+    if from_corner:
+        v_max = [0.0] * len(mesh.vertices)
+        v_seen = [False] * len(mesh.vertices)
+        for li, loop in enumerate(mesh.loops):
+            vi = loop.vertex_index
+            val = min(1.0, values[li * 4])
+            if not v_seen[vi] or val > v_max[vi]:
+                v_max[vi] = val
+                v_seen[vi] = True
+        ao.data.foreach_set("value", [1 - strength * (1 - (v if seen else 1.0)) for v, seen in zip(v_max, v_seen)])
+    else:
+        ao.data.foreach_set("value", [1 - strength * (1 - min(1.0, values[i])) for i in range(0, len(values), 4)])
     mesh.color_attributes.remove(baked)
 
 
