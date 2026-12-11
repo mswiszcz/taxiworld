@@ -1243,7 +1243,8 @@ export class CityView {
   }
 
   rebuildDeadEndStrips(
-    city: Pick<CityData, "bounds" | "perimeter" | "closureRibbons" | "roads" | "props">,
+    city: Pick<CityData, "bounds" | "perimeter" | "closureRibbons" | "roads" | "props"> &
+      Partial<Pick<CityData, "buildings" | "areas">>,
     events: readonly CityEvent[] = [],
   ): void {
     if (this.deadEndStrips) {

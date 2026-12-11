@@ -66,7 +66,7 @@ describe("DeadEndStrips", () => {
 });
 
 describe("visiblePerimeterLines", () => {
-  it("keeps open park edges and suppresses segments behind pulled-back strips or crossing sealed roads", () => {
+  it("splits cleanly at ribbon landings on rect, keeps playable flanks intact, and suppresses the sealed pocket between them", () => {
     const city: Pick<CityData, "bounds" | "perimeter" | "closureRibbons" | "roads"> = {
       bounds: { minX: -100, minY: -100, maxX: 100, maxY: 100 },
       // East side x=95 runs CCW from y=-95 to y=95 (inward normal points -X).
@@ -78,82 +78,19 @@ describe("visiblePerimeterLines", () => {
       ],
       closureRibbons: [
         [
-          [40, 20],
-          [40, 60],
+          [75, -12],
+          [95, -20],
         ],
-      ],
-      roads: [
-        // Angled pulled-back sealed road crossing the perimeter near y=-40.
-        {
-          name: "Sealed Branch",
-          kind: "minor",
-          width: 10,
-          bridge: false,
-          points: [
-            [20, -40],
-            [110, -40],
-          ],
-        },
-      ],
-    };
-    const pulledBlockade: BlockadeProp = {
-      kind: "blockade",
-      position: [40, 0],
-      heading: Math.PI,
-      width: 24, // spans y=-12..12 at x=40
-    };
-
-    const kept = visiblePerimeterLines(city, [pulledBlockade]);
-    const hasY = (targetY: number) =>
-      kept.some((poly) =>
-        poly.some((p, i) => {
-          if (i === 0) return false;
-          const prev = poly[i - 1]!;
-          const minY = Math.min(prev[1], p[1]);
-          const maxY = Math.max(prev[1], p[1]);
-          return targetY >= minY && targetY <= maxY;
-        }),
-      );
-
-    // Open park edge at y=-75 and y=80 must stay visible as perimeter yellow tape.
-    expect(hasY(-75)).toBe(true);
-    expect(hasY(80)).toBe(true);
-    // Segments behind pulled blockade (y=0), behind flank ribbon (y=40), and across sealed road (y=-40) must be suppressed.
-    expect(hasY(0)).toBe(false);
-    expect(hasY(40)).toBe(false);
-    expect(hasY(-40)).toBe(false);
-  });
-
-  it("drops short building-to-building perimeter gaps across sealed roads while preserving joins next to outer blockades", () => {
-    const city: Pick<CityData, "bounds" | "perimeter" | "closureRibbons" | "roads"> = {
-      bounds: { minX: -100, minY: -100, maxX: 100, maxY: 100 },
-      perimeter: [
-        // Short 24 m gap between buildings straddling a pulled-back sealed road at y=-40.
         [
-          [95, -52],
-          [95, -28],
-        ],
-        // Long perimeter segment abutting an outer blockade spanning y=-7..7 at x=95.
-        [
-          [95, 7],
-          [95, 55],
+          [75, 12],
+          [95, 20],
         ],
       ],
       roads: [
         {
           name: "Sealed Branch",
-          kind: "minor",
-          width: 10,
-          bridge: false,
-          points: [
-            [20, -40],
-            [110, -40],
-          ],
-        },
-        {
-          name: "Outer Road",
           kind: "major",
-          width: 10,
+          width: 12,
           bridge: false,
           points: [
             [20, 0],
@@ -162,17 +99,138 @@ describe("visiblePerimeterLines", () => {
         },
       ],
     };
+    const pulledBlockade: BlockadeProp = {
+      kind: "blockade",
+      position: [75, 0],
+      heading: Math.PI,
+      width: 24, // spans y=-12..12 at x=75, sealed out to [95, -20] and [95, 20]
+    };
+
+    const kept = visiblePerimeterLines(city, [pulledBlockade]);
+    // Exactly two playable halves: [-95 -> -20] and [20 -> 95], meeting the ribbon landings with 0 m gap!
+    expect(kept).toHaveLength(2);
+    expect(kept[0]![0]).toEqual([95, -95]);
+    expect(kept[0]!.at(-1)).toEqual([95, -20]);
+    expect(kept[1]![0]).toEqual([95, 20]);
+    expect(kept[1]!.at(-1)).toEqual([95, 95]);
+  });
+
+  it("suppresses perimeter stubs enclosed between buildings and a pulled-back blockade while preserving joins next to outer blockades", () => {
+    const city: Pick<CityData, "bounds" | "perimeter" | "closureRibbons" | "roads" | "buildings"> =
+      {
+        bounds: { minX: -100, minY: -100, maxX: 100, maxY: 100 },
+        perimeter: [
+          // Short gap between buildings straddling a pulled-back sealed street at y=-40.
+          [
+            [95, -50],
+            [95, -30],
+          ],
+          // Segment abutting an outer blockade spanning y=-7..7 at x=95.
+          [
+            [95, 7],
+            [95, 55],
+          ],
+        ],
+        buildings: [
+          {
+            base: 0,
+            height: 12,
+            footprint: [
+              [60, -70],
+              [98, -70],
+              [98, -48],
+              [60, -48],
+            ],
+          },
+          {
+            base: 0,
+            height: 12,
+            footprint: [
+              [60, -32],
+              [98, -32],
+              [98, -10],
+              [60, -10],
+            ],
+          },
+        ],
+        roads: [
+          {
+            name: "Sealed Branch",
+            kind: "minor",
+            width: 10,
+            bridge: false,
+            points: [
+              [20, -40],
+              [110, -40],
+            ],
+          },
+          {
+            name: "Outer Road",
+            kind: "major",
+            width: 10,
+            bridge: false,
+            points: [
+              [20, 0],
+              [110, 0],
+            ],
+          },
+        ],
+      };
+    const pulledBlockade: BlockadeProp = {
+      kind: "blockade",
+      position: [62, -40],
+      heading: Math.PI,
+      width: 18, // spans y=-49..-31 right between the two buildings
+    };
     const outerBlockade: BlockadeProp = {
       kind: "blockade",
       position: [95, 0],
       heading: Math.PI,
-      width: 14, // covers y=-7..7 right on rect East side x=95
+      width: 14,
     };
 
-    const kept = visiblePerimeterLines(city, [outerBlockade]);
-    // Short gap at y=-52..-28 is completely dropped; flanking segment next to outerBlockade stays intact!
+    const kept = visiblePerimeterLines(city, [pulledBlockade, outerBlockade]);
+    // Sealed stub [-50..-30] is completely suppressed; playable segment next to outerBlockade stays intact.
     expect(kept).toHaveLength(1);
     expect(kept[0]![0]).toEqual([95, 7]);
     expect(kept[0]!.at(-1)).toEqual([95, 55]);
+  });
+
+  it("preserves open park edges and curved grazing roads when no barrier seals off the perimeter", () => {
+    const city: Pick<CityData, "bounds" | "perimeter" | "closureRibbons" | "roads"> = {
+      bounds: { minX: -300, minY: -300, maxX: 300, maxY: 300 },
+      // South side y=-295 runs CCW from x=-295 to x=295 (inward normal +Y).
+      perimeter: [
+        [
+          [-260, -295],
+          [260, -295],
+        ],
+      ],
+      roads: [
+        // Grazing curved bend inside the perimeter without a barrier separating it from the park edge.
+        {
+          name: "Curved Lane",
+          kind: "minor",
+          width: 8,
+          bridge: false,
+          points: [
+            [-40, -240],
+            [0, -288],
+            [40, -240],
+          ],
+        },
+      ],
+    };
+    const farPulledBlockade: BlockadeProp = {
+      kind: "blockade",
+      position: [-260, 260],
+      heading: 0,
+      width: 14,
+    };
+
+    const kept = visiblePerimeterLines(city, [farPulledBlockade]);
+    expect(kept).toHaveLength(1);
+    expect(kept[0]![0]).toEqual([-260, -295]);
+    expect(kept[0]!.at(-1)).toEqual([260, -295]);
   });
 });

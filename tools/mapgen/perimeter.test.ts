@@ -438,4 +438,110 @@ describe("buildSmartClosures", () => {
     expect(result.blockades[0]!.position[0]).toBeCloseTo(0, 1);
     expect(result.blockades[0]!.position[1]).toBeLessThan(-44);
   });
+
+  it("prefers pinching a flank ribbon to a close adjacent building corner over angling forward across a plaza", () => {
+    const roads: Road[] = [
+      road([
+        [-40, -40],
+        [40, -40],
+      ]),
+      road([
+        [40, -40],
+        [40, 0],
+        [40, 40],
+      ]),
+      road([
+        [40, 40],
+        [-40, 40],
+      ]),
+      road([
+        [-40, 40],
+        [-40, -40],
+      ]),
+      road([
+        [40, 0],
+        [100, 0],
+      ]),
+    ];
+    // South flank pinches directly; north flank has an adjacent corner just behind stripEnd
+    // and a further building ahead across a plaza gap.
+    const buildings = [
+      {
+        footprint: [
+          [46, -20],
+          [80, -20],
+          [80, -7],
+          [46, -7],
+        ] as Vec2[],
+      },
+      {
+        footprint: [
+          [40.5, 8.5],
+          [46.5, 8.5],
+          [46.5, 16],
+          [40.5, 16],
+        ] as Vec2[],
+      },
+      {
+        footprint: [
+          [55, 12],
+          [68, 12],
+          [68, 22],
+          [55, 22],
+        ] as Vec2[],
+      },
+    ];
+    const result = buildSmartClosures({ bounds: BOUNDS, roads, water: [], buildings });
+    expect(result.blockades).toHaveLength(1);
+    expect(result.ribbons).toHaveLength(1);
+    const [, target] = result.ribbons[0]!;
+    // Ribbon attaches to the adjacent northwest building corner (~x=45), not across the plaza (x>=55).
+    expect(target![0]).toBeLessThan(48);
+    expect(target![1]).toBeLessThan(12);
+  });
+
+  it("falls back to an outer perimeter blockade when a pulled-back flank cannot reach an anchor", () => {
+    const bigBounds = { minX: -200, minY: -200, maxX: 200, maxY: 200 };
+    // Inner loop on x=-40..40 plus a parallel 2-core cross-street at y=16 that blocks north-flank rays.
+    const roads: Road[] = [
+      road([
+        [-40, -40],
+        [40, -40],
+      ]),
+      road([
+        [40, -40],
+        [40, 0],
+        [40, 16],
+        [40, 40],
+      ]),
+      road([
+        [40, 40],
+        [-40, 40],
+      ]),
+      road([
+        [-40, 40],
+        [-40, -40],
+      ]),
+      // Closed parallel loop at y=16..40 blocking north-flank ribbon rays past y=16.
+      road([
+        [40, 16],
+        [150, 16],
+        [150, 40],
+        [40, 40],
+      ]),
+      // Boundary stub going east along y=0 (cannot reach north rect=195 due to y=16 road).
+      road([
+        [40, 0],
+        [200, 0],
+      ]),
+    ];
+    // South flank reaches rect=-195? Wait: 0 -> -195 is > 75m! So neither south nor north can anchor cleanly.
+    const result = buildSmartClosures({ bounds: bigBounds, roads, water: [] });
+    expect(result.blockades).toHaveLength(1);
+    expect(result.blockades[0]!.position[0]).toBeCloseTo(195, 1);
+    expect(result.ribbons).toEqual([]);
+    expect(
+      uncoveredCrossings({ roads: result.roads, props: result.blockades, bounds: bigBounds }),
+    ).toEqual([]);
+  });
 });

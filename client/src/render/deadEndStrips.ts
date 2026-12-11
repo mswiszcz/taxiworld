@@ -24,7 +24,7 @@ import {
   blockadeSpan,
   distanceToSegment,
   innerRect,
-  perimeterSides,
+  segmentsCross,
   type BlockadeProp,
   type CityData,
   type Rect,
@@ -46,12 +46,12 @@ export const RIBBON_TILE_WIDTH = 3.2;
 export const RIBBON_SCROLL_SPEED = 0.57;
 
 const PERIMETER_RECT_TOL = 1.5;
-const PERIMETER_STEP = 8.0;
-const PERIMETER_RAY_MAX = 180;
-const PERIMETER_ROAD_PAD = 2.0;
-const PERIMETER_SHORT_GAP = 36;
-const PERIMETER_SEALED_SIDEWALK_PAD = 10.0;
-const PERIMETER_MIN_FRAGMENT = 3.5;
+const PERIMETER_BFS_STEP = 2.0;
+const PERIMETER_SLICE_STEP = 4.0;
+const PERIMETER_CLUSTER_PAD = 35;
+const PERIMETER_RECT_SNAP = 150;
+const PERIMETER_BARRIER_PAD = 0.35;
+const PERIMETER_MIN_FRAGMENT = 1.5;
 
 const GROUND_CORE_HALF = 0.22;
 const GROUND_HALO_HALF = 0.72;
@@ -514,33 +514,87 @@ function isOnRect(p: Vec2, rect: Rect): boolean {
   );
 }
 
-function rayHitsSegment(origin: Vec2, dir: Vec2, a: Vec2, b: Vec2, maxDist: number): boolean {
-  const vx = b[0] - a[0];
-  const vy = b[1] - a[1];
-  const det = dir[0] * -vy - dir[1] * -vx;
-  if (Math.abs(det) < 1e-9) return false;
-  const rx = a[0] - origin[0];
-  const ry = a[1] - origin[1];
-  const t = (rx * -vy - ry * -vx) / det;
-  const u = (dir[0] * ry - dir[1] * rx) / det;
-  return t > 1.0 && t < maxDist && u >= -0.02 && u <= 1.02;
+interface PolyBox {
+  ring: readonly Vec2[];
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
 }
 
-function segmentHit(a: Vec2, b: Vec2, c: Vec2, d: Vec2): Vec2 | null {
-  const dax = b[0] - a[0];
-  const day = b[1] - a[1];
-  const dbx = d[0] - c[0];
-  const dby = d[1] - c[1];
-  const det = dax * -dby - day * -dbx;
-  if (Math.abs(det) < 1e-9) return null;
-  const rx = c[0] - a[0];
-  const ry = c[1] - a[1];
-  const t = (rx * -dby - ry * -dbx) / det;
-  const u = (dax * ry - day * rx) / det;
-  if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
-    return [a[0] + dax * t, a[1] + day * t];
+interface BarrierSeg {
+  a: Vec2;
+  b: Vec2;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+interface ClusterBox {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  seeds: Vec2[];
+}
+
+interface ClusterGrid {
+  box: ClusterBox;
+  cols: number;
+  rows: number;
+  blocked: Uint8Array;
+  reached: Uint8Array;
+}
+
+function pointInRing(x: number, y: number, ring: readonly Vec2[]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i]![0];
+    const yi = ring[i]![1];
+    const xj = ring[j]![0];
+    const yj = ring[j]![1];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) {
+      inside = !inside;
+    }
   }
-  return null;
+  return inside;
+}
+
+function boxFromPoints(pts: readonly Vec2[]): {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+} {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const [x, y] of pts) {
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+function expandClusterBox(
+  minX: number,
+  maxX: number,
+  minY: number,
+  maxY: number,
+  rect: Rect,
+): { minX: number; maxX: number; minY: number; maxY: number } {
+  const snapX = Math.min(PERIMETER_RECT_SNAP, (rect.maxX - rect.minX) * 0.4);
+  const snapY = Math.min(PERIMETER_RECT_SNAP, (rect.maxY - rect.minY) * 0.4);
+  return {
+    minX: minX - rect.minX < snapX ? rect.minX : Math.max(rect.minX, minX - PERIMETER_CLUSTER_PAD),
+    maxX: rect.maxX - maxX < snapX ? rect.maxX : Math.min(rect.maxX, maxX + PERIMETER_CLUSTER_PAD),
+    minY: minY - rect.minY < snapY ? rect.minY : Math.max(rect.minY, minY - PERIMETER_CLUSTER_PAD),
+    maxY: rect.maxY - maxY < snapY ? rect.maxY : Math.min(rect.maxY, maxY + PERIMETER_CLUSTER_PAD),
+  };
 }
 
 function polylineLength(line: readonly Vec2[]): number {
@@ -552,109 +606,345 @@ function polylineLength(line: readonly Vec2[]): number {
 }
 
 export function visiblePerimeterLines(
-  city: Pick<CityData, "bounds" | "perimeter" | "closureRibbons" | "roads">,
+  city: Pick<CityData, "bounds" | "perimeter" | "closureRibbons" | "roads"> &
+    Partial<Pick<CityData, "buildings" | "areas">>,
   permanentBlockades: readonly BlockadeProp[],
 ): Vec2[][] {
   if (city.perimeter.length === 0) return [];
   const rect = innerRect(city.bounds);
-  const sides = perimeterSides(rect);
+  const pulled = permanentBlockades.filter((b) => !b.interior && !isOnRect(b.position, rect));
+  const ribbons = city.closureRibbons ?? [];
+  if (pulled.length === 0 && ribbons.length === 0) {
+    return city.perimeter.map((line) => line.map((pt) => [pt[0], pt[1]] as Vec2));
+  }
 
-  const outerSpans: [Vec2, Vec2][] = [];
-  const blockers: [Vec2, Vec2][] = [];
+  const barriers: BarrierSeg[] = [];
+  const addBarrier = (seg: [Vec2, Vec2]) => {
+    const [a, b] = widenSpan(seg, PERIMETER_BARRIER_PAD);
+    barriers.push({
+      a,
+      b,
+      minX: Math.min(a[0], b[0]),
+      minY: Math.min(a[1], b[1]),
+      maxX: Math.max(a[0], b[0]),
+      maxY: Math.max(a[1], b[1]),
+    });
+  };
   for (const blockade of permanentBlockades) {
     if (blockade.interior) continue;
-    if (isOnRect(blockade.position, rect)) {
-      outerSpans.push(widenSpan(blockadeSpan(blockade), 2.5));
-    } else {
-      blockers.push(widenSpan(blockadeSpan(blockade), PERIMETER_ROAD_PAD));
-    }
+    addBarrier(blockadeSpan(blockade));
   }
-  for (const ribbon of city.closureRibbons ?? []) {
-    for (let i = 1; i < ribbon.length; i++) {
-      blockers.push([ribbon[i - 1]!, ribbon[i]!]);
+  for (const line of ribbons) {
+    for (let i = 1; i < line.length; i++) {
+      addBarrier([line[i - 1]!, line[i]!]);
     }
   }
 
-  const sealedHits: { pt: Vec2; radius: number }[] = [];
-  for (const road of city.roads) {
-    if (road.kind === "pedestrian") continue;
-    const radius = road.width / 2 + PERIMETER_SEALED_SIDEWALK_PAD;
-    for (let i = 1; i < road.points.length; i++) {
-      const a = road.points[i - 1]!;
-      const b = road.points[i]!;
-      for (const side of sides) {
-        const hit = segmentHit(a, b, side.start, side.end);
-        if (!hit) continue;
-        const coveredByOuter = outerSpans.some(
-          ([o0, o1]) => distanceToSegment(hit[0], hit[1], o0, o1) <= 2.5,
-        );
-        if (!coveredByOuter) sealedHits.push({ pt: hit, radius });
+  const polys: PolyBox[] = [];
+  for (const bldg of city.buildings ?? []) {
+    if (bldg.footprint.length >= 3)
+      polys.push({ ring: bldg.footprint, ...boxFromPoints(bldg.footprint) });
+  }
+  for (const area of city.areas ?? []) {
+    if (area.kind === "water" && area.polygon.length >= 3) {
+      polys.push({ ring: area.polygon, ...boxFromPoints(area.polygon) });
+    }
+  }
+
+  const attachedRibbon = new Set<number>();
+  const clusters: ClusterBox[] = [];
+  for (const blockade of pulled) {
+    const [sa, sb] = blockadeSpan(blockade);
+    let minX = Math.min(sa[0], sb[0]);
+    let maxX = Math.max(sa[0], sb[0]);
+    let minY = Math.min(sa[1], sb[1]);
+    let maxY = Math.max(sa[1], sb[1]);
+    ribbons.forEach((ribbon, idx) => {
+      if (ribbon.length === 0) return;
+      const r0 = ribbon[0]!;
+      const r1 = ribbon.at(-1)!;
+      const touchesSpan =
+        Math.hypot(r0[0] - sa[0], r0[1] - sa[1]) <= 2.0 ||
+        Math.hypot(r0[0] - sb[0], r0[1] - sb[1]) <= 2.0 ||
+        Math.hypot(r1[0] - sa[0], r1[1] - sa[1]) <= 2.0 ||
+        Math.hypot(r1[0] - sb[0], r1[1] - sb[1]) <= 2.0;
+      if (!touchesSpan) return;
+      attachedRibbon.add(idx);
+      for (const p of ribbon) {
+        if (p[0] < minX) minX = p[0];
+        if (p[0] > maxX) maxX = p[0];
+        if (p[1] < minY) minY = p[1];
+        if (p[1] > maxY) maxY = p[1];
+      }
+    });
+    const expanded = expandClusterBox(minX, maxX, minY, maxY, rect);
+    const nx = Math.cos(blockade.heading);
+    const ny = Math.sin(blockade.heading);
+    clusters.push({
+      ...expanded,
+      seeds: [
+        [blockade.position[0] + nx * 2.5, blockade.position[1] + ny * 2.5],
+        [blockade.position[0] + nx * 5.0, blockade.position[1] + ny * 5.0],
+      ],
+    });
+  }
+  ribbons.forEach((ribbon, idx) => {
+    if (attachedRibbon.has(idx) || ribbon.length < 2) return;
+    const box = boxFromPoints(ribbon);
+    clusters.push({
+      ...expandClusterBox(box.minX, box.maxX, box.minY, box.maxY, rect),
+      seeds: [],
+    });
+  });
+
+  let merged = true;
+  while (merged) {
+    merged = false;
+    for (let i = 0; i < clusters.length; i++) {
+      for (let j = i + 1; j < clusters.length; j++) {
+        const a = clusters[i]!;
+        const b = clusters[j]!;
+        if (a.minX <= b.maxX && a.maxX >= b.minX && a.minY <= b.maxY && a.maxY >= b.minY) {
+          a.minX = Math.min(a.minX, b.minX);
+          a.maxX = Math.max(a.maxX, b.maxX);
+          a.minY = Math.min(a.minY, b.minY);
+          a.maxY = Math.max(a.maxY, b.maxY);
+          a.seeds.push(...b.seeds);
+          clusters.splice(j, 1);
+          merged = true;
+          break;
+        }
+      }
+      if (merged) break;
+    }
+  }
+
+  const grids: ClusterGrid[] = clusters.map((box) => {
+    const cols = Math.max(1, Math.ceil((box.maxX - box.minX) / PERIMETER_BFS_STEP));
+    const rows = Math.max(1, Math.ceil((box.maxY - box.minY) / PERIMETER_BFS_STEP));
+    const localPolys = polys.filter(
+      (p) => p.maxX >= box.minX && p.minX <= box.maxX && p.maxY >= box.minY && p.minY <= box.maxY,
+    );
+    const localBarriers = barriers.filter(
+      (b) =>
+        b.maxX >= box.minX - PERIMETER_BFS_STEP &&
+        b.minX <= box.maxX + PERIMETER_BFS_STEP &&
+        b.maxY >= box.minY - PERIMETER_BFS_STEP &&
+        b.minY <= box.maxY + PERIMETER_BFS_STEP,
+    );
+
+    const blocked = new Uint8Array(cols * rows);
+    for (const p of localPolys) {
+      const c0 = Math.max(0, Math.floor((p.minX - box.minX) / PERIMETER_BFS_STEP));
+      const c1 = Math.min(cols - 1, Math.floor((p.maxX - box.minX) / PERIMETER_BFS_STEP));
+      const r0 = Math.max(0, Math.floor((p.minY - box.minY) / PERIMETER_BFS_STEP));
+      const r1 = Math.min(rows - 1, Math.floor((p.maxY - box.minY) / PERIMETER_BFS_STEP));
+      for (let r = r0; r <= r1; r++) {
+        const y = box.minY + (r + 0.5) * PERIMETER_BFS_STEP;
+        for (let c = c0; c <= c1; c++) {
+          const idx = r * cols + c;
+          if (blocked[idx]) continue;
+          const x = box.minX + (c + 0.5) * PERIMETER_BFS_STEP;
+          if (pointInRing(x, y, p.ring)) blocked[idx] = 1;
+        }
       }
     }
+
+    const reached = new Uint8Array(cols * rows);
+    const queue = new Int32Array(cols * rows);
+    let qh = 0;
+    let qt = 0;
+    const pushCell = (c: number, r: number) => {
+      if (c < 0 || c >= cols || r < 0 || r >= rows) return;
+      const idx = r * cols + c;
+      if (blocked[idx] || reached[idx]) return;
+      reached[idx] = 1;
+      queue[qt++] = idx;
+    };
+
+    if (box.minX > rect.minX + 1) for (let r = 0; r < rows; r++) pushCell(0, r);
+    if (box.maxX < rect.maxX - 1) for (let r = 0; r < rows; r++) pushCell(cols - 1, r);
+    if (box.minY > rect.minY + 1) for (let c = 0; c < cols; c++) pushCell(c, 0);
+    if (box.maxY < rect.maxY - 1) for (let c = 0; c < cols; c++) pushCell(c, rows - 1);
+    for (const [sx, sy] of box.seeds) {
+      pushCell(
+        Math.floor((sx - box.minX) / PERIMETER_BFS_STEP),
+        Math.floor((sy - box.minY) / PERIMETER_BFS_STEP),
+      );
+    }
+
+    const dirs: readonly [number, number][] = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ];
+    while (qh < qt) {
+      const idx = queue[qh++]!;
+      const c = idx % cols;
+      const r = (idx - c) / cols;
+      const x0 = box.minX + (c + 0.5) * PERIMETER_BFS_STEP;
+      const y0 = box.minY + (r + 0.5) * PERIMETER_BFS_STEP;
+      for (const [dc, dr] of dirs) {
+        const nc = c + dc;
+        const nr = r + dr;
+        if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
+        const nidx = nr * cols + nc;
+        if (blocked[nidx] || reached[nidx]) continue;
+        const x1 = box.minX + (nc + 0.5) * PERIMETER_BFS_STEP;
+        const y1 = box.minY + (nr + 0.5) * PERIMETER_BFS_STEP;
+        const segMinX = Math.min(x0, x1);
+        const segMaxX = Math.max(x0, x1);
+        const segMinY = Math.min(y0, y1);
+        const segMaxY = Math.max(y0, y1);
+        let hit = false;
+        for (const b of localBarriers) {
+          if (
+            b.maxX < segMinX - 0.3 ||
+            b.minX > segMaxX + 0.3 ||
+            b.maxY < segMinY - 0.3 ||
+            b.minY > segMaxY + 0.3
+          ) {
+            continue;
+          }
+          if (
+            segmentsCross([x0, y0], [x1, y1], b.a, b.b) ||
+            distanceToSegment(x1, y1, b.a, b.b) < 0.25 ||
+            distanceToSegment((x0 + x1) * 0.5, (y0 + y1) * 0.5, b.a, b.b) < 0.25
+          ) {
+            hit = true;
+            break;
+          }
+        }
+        if (hit) continue;
+        reached[nidx] = 1;
+        queue[qt++] = nidx;
+      }
+    }
+    return { box, cols, rows, blocked, reached };
+  });
+
+  const ribbonRectPts: Vec2[] = [];
+  for (const ribbon of ribbons) {
+    if (ribbon.length === 0) continue;
+    for (const pt of [ribbon[0]!, ribbon.at(-1)!]) {
+      if (isOnRect(pt, rect)) ribbonRectPts.push(pt);
+    }
   }
 
-  const isSuppressed = (mid: Vec2, inwardNormal: Vec2): boolean => {
-    for (const [sa, sb] of blockers) {
-      if (rayHitsSegment(mid, inwardNormal, sa, sb, PERIMETER_RAY_MAX)) return true;
+  const classifyProbe = (px: number, py: number): "reached" | "blocked" | "sealed" => {
+    for (const g of grids) {
+      if (px < g.box.minX || px > g.box.maxX || py < g.box.minY || py > g.box.maxY) continue;
+      const c = Math.max(
+        0,
+        Math.min(g.cols - 1, Math.floor((px - g.box.minX) / PERIMETER_BFS_STEP)),
+      );
+      const r = Math.max(
+        0,
+        Math.min(g.rows - 1, Math.floor((py - g.box.minY) / PERIMETER_BFS_STEP)),
+      );
+      const idx = r * g.cols + c;
+      if (g.reached[idx]) return "reached";
+      return g.blocked[idx] ? "blocked" : "sealed";
     }
-    const [mx, my] = mid;
-    for (const sh of sealedHits) {
-      if (Math.hypot(mx - sh.pt[0], my - sh.pt[1]) <= sh.radius) return true;
-    }
-    return false;
+    return "reached";
+  };
+
+  const classifySlice = (mid: Vec2, normal: Vec2): "reached" | "wall" | "sealed" => {
+    const c1 = classifyProbe(mid[0] + normal[0] * 0.8, mid[1] + normal[1] * 0.8);
+    const c2 = classifyProbe(mid[0] + normal[0] * 1.8, mid[1] + normal[1] * 1.8);
+    if (c1 === "reached" || c2 === "reached") return "reached";
+    if (c1 === "blocked" && c2 === "blocked") return "wall";
+    return "sealed";
+  };
+
+  const touchesRibbonRectPt = (poly: readonly Vec2[]): boolean => {
+    const a = poly[0]!;
+    const b = poly.at(-1)!;
+    return ribbonRectPts.some(
+      (rp) =>
+        Math.hypot(rp[0] - a[0], rp[1] - a[1]) <= 1.5 ||
+        Math.hypot(rp[0] - b[0], rp[1] - b[1]) <= 1.5,
+    );
   };
 
   const kept: Vec2[][] = [];
   for (const line of city.perimeter) {
-    const lineLen = polylineLength(line);
-    if (
-      lineLen <= PERIMETER_SHORT_GAP &&
-      sealedHits.some((sh) =>
-        line.some(
-          (_, i) =>
-            i > 0 && distanceToSegment(sh.pt[0], sh.pt[1], line[i - 1]!, line[i]!) <= sh.radius,
-        ),
-      )
-    ) {
-      continue;
-    }
-
     const lineKept: Vec2[][] = [];
     let current: Vec2[] | null = null;
     let hadSuppressed = false;
     for (let i = 1; i < line.length; i++) {
       const a = line[i - 1]!;
       const b = line[i]!;
-      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const len = Math.hypot(dx, dy);
       if (len < 0.2) {
         current = null;
         continue;
       }
       // perimeterLines runs CCW around the city rect, so left normal points inward.
-      const normal: Vec2 = [-(b[1] - a[1]) / len, (b[0] - a[0]) / len];
-      const steps = Math.max(1, Math.ceil(len / PERIMETER_STEP));
-      for (let k = 0; k < steps; k++) {
-        const t0 = k / steps;
-        const t1 = (k + 1) / steps;
-        const p0: Vec2 = [a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0];
-        const p1: Vec2 = [a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1];
-        const mid: Vec2 = [(p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5];
-        if (isSuppressed(mid, normal)) {
-          hadSuppressed = true;
-          current = null;
-          continue;
+      const normal: Vec2 = [-dy / len, dx / len];
+      const lenSq = len * len;
+      const splitTs = [0, 1];
+      for (const rp of ribbonRectPts) {
+        if (distanceToSegment(rp[0], rp[1], a, b) < PERIMETER_RECT_TOL) {
+          const t = ((rp[0] - a[0]) * dx + (rp[1] - a[1]) * dy) / lenSq;
+          if (t > 0.001 && t < 0.999) splitTs.push(t);
         }
-        const tail = current?.at(-1);
-        if (current && tail && Math.hypot(tail[0] - p0[0], tail[1] - p0[1]) < 1e-4) {
-          current.push(p1);
-        } else {
-          current = [p0, p1];
-          lineKept.push(current);
+      }
+      splitTs.sort((u, v) => u - v);
+      const uniqueTs: number[] = [splitTs[0]!];
+      for (let tIdx = 1; tIdx < splitTs.length; tIdx++) {
+        if (splitTs[tIdx]! - uniqueTs.at(-1)! > 1e-4) uniqueTs.push(splitTs[tIdx]!);
+      }
+
+      for (let s = 1; s < uniqueTs.length; s++) {
+        const t0Seg = uniqueTs[s - 1]!;
+        const t1Seg = uniqueTs[s]!;
+        const p0: Vec2 = [a[0] + dx * t0Seg, a[1] + dy * t0Seg];
+        const p1: Vec2 = [a[0] + dx * t1Seg, a[1] + dy * t1Seg];
+        const segLen = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+        if (segLen < 0.1) continue;
+        const steps = Math.max(1, Math.ceil(segLen / PERIMETER_SLICE_STEP));
+        const slices: { q0: Vec2; q1: Vec2; kind: "reached" | "wall" | "sealed" }[] = [];
+        for (let k = 0; k < steps; k++) {
+          const kt0 = k / steps;
+          const kt1 = (k + 1) / steps;
+          const q0: Vec2 = [p0[0] + (p1[0] - p0[0]) * kt0, p0[1] + (p1[1] - p0[1]) * kt0];
+          const q1: Vec2 = [p0[0] + (p1[0] - p0[0]) * kt1, p0[1] + (p1[1] - p0[1]) * kt1];
+          const mid: Vec2 = [(q0[0] + q1[0]) * 0.5, (q0[1] + q1[1]) * 0.5];
+          slices.push({ q0, q1, kind: classifySlice(mid, normal) });
+        }
+        for (let k = 0; k < slices.length; k++) {
+          const sl = slices[k]!;
+          const keep =
+            sl.kind === "reached" ||
+            (sl.kind === "wall" &&
+              (slices[k - 1]?.kind === "reached" || slices[k + 1]?.kind === "reached"));
+          if (!keep) {
+            hadSuppressed = true;
+            current = null;
+            continue;
+          }
+          const tail = current?.at(-1);
+          if (current && tail && Math.hypot(tail[0] - sl.q0[0], tail[1] - sl.q0[1]) < 1e-4) {
+            current.push(sl.q1);
+          } else {
+            current = [sl.q0, sl.q1];
+            lineKept.push(current);
+          }
         }
       }
     }
     for (const poly of lineKept) {
-      if (hadSuppressed && polylineLength(poly) < PERIMETER_MIN_FRAGMENT) continue;
+      if (
+        hadSuppressed &&
+        polylineLength(poly) < PERIMETER_MIN_FRAGMENT &&
+        !touchesRibbonRectPt(poly)
+      ) {
+        continue;
+      }
       kept.push(poly);
     }
   }

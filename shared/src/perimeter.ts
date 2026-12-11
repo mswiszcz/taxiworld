@@ -459,6 +459,7 @@ const CLOSURE_PROTECTED_RADIUS = 12;
 const CLOSURE_MIN_PULLBACK_SAVING = 10;
 const CLOSURE_MAX_STRIP_STRETCH = 5.5;
 const CLOSURE_MAX_RIBBON_REACH = 75;
+const CLOSURE_BACKWARD_WALL_REACH = 12;
 const CLOSURE_WALL_EMBED = 0.4;
 const CLOSURE_CORE_CLEARANCE = 1.4;
 const CLOSURE_BORDER_TOL = 0.8;
@@ -893,28 +894,43 @@ function findAngledRibbonTarget(
   existingSpans: readonly [Vec2, Vec2][],
   coreEdges: readonly ClosureEdge[],
 ): Vec2 | null {
-  const angles = [0, Math.PI / 6, Math.PI / 4, Math.PI / 3, Math.PI / 2];
+  const candidates: { angle: number; reach: number; startAt: number; allowRect: boolean }[] = [
+    ...[0, Math.PI / 12, Math.PI / 6, Math.PI / 4, Math.PI / 3, Math.PI / 2].map((angle) => ({
+      angle,
+      reach: CLOSURE_MAX_RIBBON_REACH,
+      startAt: 1,
+      allowRect: true,
+    })),
+    ...[-Math.PI / 6, -Math.PI / 4].map((angle) => ({
+      angle,
+      reach: CLOSURE_BACKWARD_WALL_REACH,
+      startAt: 0.5,
+      allowRect: false,
+    })),
+  ];
+
   let bestPt: Vec2 | null = null;
-  let bestDist = Infinity;
-  for (const angle of angles) {
+  let bestScore = Infinity;
+  for (const { angle, reach, startAt, allowRect } of candidates) {
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
     const dir: Vec2 = [
       lateral[0] * cos + intoClosed[0] * sin,
       lateral[1] * cos + intoClosed[1] * sin,
     ];
-    const safeLimit = rayCoreRoadClearLimit(origin, dir, CLOSURE_MAX_RIBBON_REACH, coreEdges, 1);
+    const safeLimit = rayCoreRoadClearLimit(origin, dir, reach, coreEdges, startAt);
     if (safeLimit < 1.5) continue;
     const wallHit = rayPolysHit(origin, dir, safeLimit, wallBoxes);
-    const rectHit = rayRectHit(origin, dir, safeLimit, rect);
+    const rectHit = allowRect ? rayRectHit(origin, dir, safeLimit, rect) : null;
     const spanHit = raySpansHit(origin, dir, safeLimit, existingSpans);
-    const candidates = [wallHit, rectHit, spanHit].filter(
-      (v): v is number => v !== null && v > 0.5,
+    const hits = [wallHit, rectHit, spanHit].filter(
+      (v): v is number => v !== null && v > 0.5 && v <= reach,
     );
-    if (candidates.length === 0) continue;
-    const hit = Math.min(...candidates);
-    if (hit < bestDist) {
-      bestDist = hit;
+    if (hits.length === 0) continue;
+    const hit = Math.min(...hits);
+    const score = hit * (1 + 0.75 * Math.abs(Math.sin(angle)));
+    if (score < bestScore) {
+      bestScore = score;
       const extend = hit === wallHit ? Math.min(safeLimit, hit + CLOSURE_WALL_EMBED) : hit;
       bestPt = [round1(origin[0] + dir[0] * extend), round1(origin[1] + dir[1] * extend)];
     }
@@ -1105,7 +1121,8 @@ export function buildSmartClosures({
             existingSpans,
             coreEdges,
           );
-          if (target && ptDist(stripEnd, target) >= 1.0) {
+          if (!target) return false;
+          if (ptDist(stripEnd, target) >= 1.0) {
             newRibbons.push([stripEnd, target]);
           }
         }
