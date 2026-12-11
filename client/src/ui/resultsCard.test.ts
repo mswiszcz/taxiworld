@@ -504,10 +504,21 @@ describe("resultsView", () => {
     const closeBtn = dom.all.find((node) => node.className === "results-lightbox-close");
     const lbTitle = dom.all.find((node) => node.className.includes("results-lightbox-title"));
     const modeBtns = dom.all.filter((node) => node.className.includes("results-lightbox-mode-btn"));
+    const filterBtns = dom.all.filter((node) =>
+      node.className.includes("results-lightbox-filter-btn"),
+    );
     const saveBtn = dom.all.find((node) => node.className === "results-lightbox-save");
     const statusEl = dom.all.find((node) => node.className === "results-lightbox-status");
     expect(lightbox?.hidden).toBe(true);
     expect(modeBtns).toHaveLength(2);
+    expect(filterBtns).toHaveLength(5);
+    expect(filterBtns.map((b) => b.textContent)).toEqual([
+      "Arcade",
+      "Golden",
+      "Diorama",
+      "Action",
+      "Raw",
+    ]);
     expect(saveBtn).toBeDefined();
     polaroidBtns[0]!.click();
     expect(lightbox?.hidden).toBe(false);
@@ -515,9 +526,16 @@ describe("resultsView", () => {
     expect(closeBtn?.focus).toHaveBeenCalledTimes(1);
     expect(modeBtns[0]!.getAttribute("aria-pressed")).toBe("true");
     expect(modeBtns[1]!.getAttribute("aria-pressed")).toBe("false");
+    expect(filterBtns[0]!.getAttribute("aria-pressed")).toBe("true");
+    expect(filterBtns[1]!.getAttribute("aria-pressed")).toBe("false");
     modeBtns[1]!.click();
     expect(modeBtns[0]!.getAttribute("aria-pressed")).toBe("false");
     expect(modeBtns[1]!.getAttribute("aria-pressed")).toBe("true");
+    filterBtns[1]!.click();
+    expect(filterBtns[0]!.getAttribute("aria-pressed")).toBe("false");
+    expect(filterBtns[1]!.getAttribute("aria-pressed")).toBe("true");
+    filterBtns[4]!.click();
+    expect(filterBtns[4]!.getAttribute("aria-pressed")).toBe("true");
     expect(statusEl?.textContent).toBe("");
     swapBtn!.click();
     expect(lbTitle?.textContent).toBe("GREETINGS FROM BIG BEN!");

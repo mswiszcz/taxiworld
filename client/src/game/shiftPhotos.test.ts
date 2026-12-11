@@ -41,18 +41,25 @@ function makeMockCanvasFactory() {
 }
 
 describe("ShiftPhotoAlbum", () => {
-  it("skips capture and canvas allocation cleanly on low quality profile", () => {
+  it("captures clean 1280x720 snapshots and tags qualityName on low quality profile", () => {
     const { created, createCanvas } = makeMockCanvasFactory();
     const album = new ShiftPhotoAlbum({ qualityName: "low", createCanvas });
+    const glCanvas = { width: 1280, height: 720 } as unknown as CanvasImageSource;
 
-    expect(album.enabled).toBe(false);
-    expect(album.captureSize).toEqual({ width: 0, height: 0 });
+    expect(album.enabled).toBe(true);
+    expect(album.captureSize).toEqual(PHOTO_CAPTURE_SIZES.low);
+    expect(album.captureSize).toEqual({ width: 1280, height: 720 });
     expect(album.hasPending()).toBe(false);
-    expect(album.queue(speedCamPhotoRequest(96, "Whitehall"))).toBe(false);
-    expect(album.hasPending()).toBe(false);
-    expect(album.captureFromCanvas({} as CanvasImageSource)).toBeUndefined();
-    expect(album.list()).toEqual([]);
-    expect(created).toHaveLength(0);
+    expect(album.queue(speedCamPhotoRequest(96, "Whitehall"))).toBe(true);
+    expect(album.hasPending()).toBe(true);
+
+    const shot = album.captureFromCanvas(glCanvas);
+    expect(shot).toBeDefined();
+    expect(shot?.qualityName).toBe("low");
+    expect(album.list()).toHaveLength(1);
+    expect(created).toHaveLength(1);
+    expect(created[0]!.width).toBe(1280);
+    expect(created[0]!.height).toBe(720);
   });
 
   it("captures desktop snapshots at 1920x1080 with high-quality smoothing and without calling toDataURL", () => {
@@ -106,18 +113,19 @@ describe("ShiftPhotoAlbum", () => {
     );
   });
 
-  it("center cover-crops non-16:9 source canvases without distortion", () => {
+  it("center cover-crops non-16:9 source canvases on phone at 1920x1080 without distortion", () => {
     const { created, createCanvas } = makeMockCanvasFactory();
     const album = new ShiftPhotoAlbum({ qualityName: "phone", createCanvas });
-    expect(album.captureSize).toEqual({ width: 1280, height: 720 });
+    expect(album.captureSize).toEqual({ width: 1920, height: 1080 });
 
     const wideSource = { width: 2560, height: 1080 } as unknown as CanvasImageSource;
     expect(album.queue(speedCamPhotoRequest(88, "Strand"))).toBe(true);
-    album.captureFromCanvas(wideSource);
+    const shot = album.captureFromCanvas(wideSource);
 
+    expect(shot?.qualityName).toBe("phone");
     expect(created).toHaveLength(1);
-    expect(created[0]!.width).toBe(1280);
-    expect(created[0]!.height).toBe(720);
+    expect(created[0]!.width).toBe(1920);
+    expect(created[0]!.height).toBe(1080);
     // 1080 * (16/9) = 1920 wide crop centered inside 2560 -> sx = 320
     expect(created[0]!.drawImage).toHaveBeenCalledWith(
       wideSource,
@@ -127,8 +135,8 @@ describe("ShiftPhotoAlbum", () => {
       1080,
       0,
       0,
-      1280,
-      720,
+      1920,
+      1080,
     );
   });
 

@@ -1,6 +1,6 @@
 import { PerspectiveCamera, Scene, type WebGLRenderer } from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SKY_RENDER_ORDER, warmRenderer } from "./stage.ts";
+import { DESKTOP_PHOTO_FOG_FAR, SKY_RENDER_ORDER, warmRenderer } from "./stage.ts";
 
 const WARM_WAIT_MS = 5000;
 
@@ -45,5 +45,11 @@ describe("warmRenderer", () => {
 describe("SKY_RENDER_ORDER", () => {
   it("draws the transparent sky sphere before transparent world overlays", () => {
     expect(SKY_RENDER_ORDER).toBeLessThan(0);
+  });
+});
+
+describe("DESKTOP_PHOTO_FOG_FAR", () => {
+  it("matches desktop horizon visibility during clean photo capture", () => {
+    expect(DESKTOP_PHOTO_FOG_FAR).toBe(850);
   });
 });

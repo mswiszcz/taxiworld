@@ -503,16 +503,16 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 - **Problem (Evidence):**
   - High-speed drifts past icons (Big Ben, London Eye) and cheeky speed-trap moments create natural humor and social clippability that currently evaporate at the end of a round.
 - **Target Files:**
-  - `tools/art/speed_cameras.py`, `client/public/models/speed_camera.glb`, `client/src/game/speedCameras.ts`, `client/src/render/speedCameraView.ts`, `client/src/game/shiftPhotos.ts`, `client/src/game/photoShareCard.ts`, `client/src/play/match.ts`, `client/src/play/soloRun.ts`, `client/src/render/stage.ts`, `client/src/render/worldView.ts`, `client/src/audio/sound.ts`, `client/src/ui/resultsCard.ts`, `client/src/ui/hud.ts`
+  - `tools/art/speed_cameras.py`, `client/public/models/speed_camera.glb`, `client/src/game/speedCameras.ts`, `client/src/render/speedCameraView.ts`, `client/src/game/shiftPhotos.ts`, `client/src/game/photoGrade.ts`, `client/src/game/photoShareCard.ts`, `client/src/render/post/trailerPost.ts`, `client/src/play/match.ts`, `client/src/play/soloRun.ts`, `client/src/render/stage.ts`, `client/src/render/worldView.ts`, `client/src/audio/sound.ts`, `client/src/ui/resultsCard.ts`, `client/src/ui/hud.ts`
 - **Exact Changes:**
   1. Place client-local bright yellow UK **GATSO speed cameras** (`speed_camera.glb`: non-destructible wall-mounted cantilever brackets at `5.0 m` height on tall roadside buildings and outboard bridge parapet posts outside solid rails) along straightaways/landmark approaches that trigger a double strobe flash + shutter SFX + `"CAUGHT! 96 MPH"` tip when blasted past above `65 mph`, plus happy-customer landmark drop-off **Postcard** moments on Speedy deliveries.
-  2. Capture shots via a dedicated `Stage.renderCleanSnapshot()` pass at native `1920×1080` (`desktop`) / `1280×720` (`phone`) with all in-world 3D UI hidden (GPS `RouteRibbon`, `GuideArrow`, beacons, pickup rings, coins, comic words, and `WorldView.hideUiForCapture()` customer pins/rings/emblems/parcels) and radial speed-blur cleared.
-  3. Pin the best **1–2 comic Polaroid/tabloid shots** beside the Results Card / Podium (`R1-06`) and open a full-res `1920×1280` social Share Card / `1920×1080` Clean export lightbox (`photoShareCard.ts`) with one-click Web Share, Clipboard Copy, and Save PNG.
+  2. Capture shots via a dedicated `Stage.renderCleanSnapshot()` pass at native `1920×1080` (`desktop`/`phone`) and `1280×720` (`low`) with desktop `850 m` horizon fog, all in-world 3D UI hidden (GPS `RouteRibbon`, `GuideArrow`, beacons, pickup rings, coins, comic words, and `WorldView.hideUiForCapture()` customer pins/rings/emblems/parcels), and radial speed-blur cleared.
+  3. Grade the 1–2 captured photos once at shift-end through `TrailerPostProcessor` (`photoGrade.ts`, default `Arcade` tuned per device profile, immediately disposing the ephemeral WebGL2 context) and pin the comic Polaroids beside the Results Card / Podium (`R1-06`), opening a full-res `1920×1280` social Share Card / `1920×1080` Clean export lightbox (`photoShareCard.ts`) with `Arcade`/`Golden`/`Diorama`/`Action`/`Raw` look presets and one-click Web Share, Clipboard Copy, and Save PNG.
 - **Guardrails (Zero GPU Stutter & Offline Only):**
-  - **Never call `canvas.toDataURL()` mid-drive**; capture via an offscreen 2D canvas blit (`ShiftPhotoAlbum`) from the clean pre-frame render pass, skip `adaptDpr` for 2 frames after capture, and composite share cards strictly client-side in 2D Canvas with zero outbound links.
-  - Keep max 2 photos in client memory only (zero server upload/storage cost); disable cleanly on `low` quality profiles.
+  - **Never call `canvas.toDataURL()` mid-drive**; capture via an offscreen 2D canvas blit (`ShiftPhotoAlbum`) from the clean pre-frame render pass, skip `adaptDpr` for 2 frames after capture, run `TrailerPostProcessor` once at shift-end in an immediately-disposed WebGL2 context, and composite share cards strictly client-side in 2D Canvas with zero server load or outbound links.
+  - Keep max 2 photos in client memory only (zero server upload/storage cost).
 - **Verification:**
-  - Client unit test for photo trigger gating, memory cap (max 2 shots), and offscreen downscale cleanly skipped when `quality.name === "low"`.
+  - Client unit tests for photo trigger gating, memory cap (max 2 shots), desktop `850 m` fog boost, per-profile `photoGrade` presets, and Share Card / Lightbox actions.
 
 ---
 

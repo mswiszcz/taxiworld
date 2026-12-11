@@ -17,6 +17,8 @@ export interface ShareCardContext {
   rank?: number;
   ranked?: number;
   solo?: boolean;
+  sourceCanvas?: HTMLCanvasElement;
+  alreadyGraded?: boolean;
 }
 
 export interface SpeedVerdict {
@@ -516,14 +518,25 @@ function drawStatChip(
   return x - 14;
 }
 
-function renderCleanMode(target: HTMLCanvasElement, photo: ShiftPhoto): void {
+function renderCleanMode(
+  target: HTMLCanvasElement,
+  photo: ShiftPhoto,
+  context: ShareCardContext,
+): void {
   if (target.width !== CLEAN_PHOTO_WIDTH) target.width = CLEAN_PHOTO_WIDTH;
   if (target.height !== CLEAN_PHOTO_HEIGHT) target.height = CLEAN_PHOTO_HEIGHT;
   if (typeof target.getContext !== "function") return;
   const ctx = target.getContext("2d");
   if (!ctx) return;
 
-  drawCoverPhoto(ctx, photo.canvas, 0, 0, CLEAN_PHOTO_WIDTH, CLEAN_PHOTO_HEIGHT);
+  drawCoverPhoto(
+    ctx,
+    context.sourceCanvas ?? photo.canvas,
+    0,
+    0,
+    CLEAN_PHOTO_WIDTH,
+    CLEAN_PHOTO_HEIGHT,
+  );
 
   // Tasteful minimal corner watermark on clean mode
   const tag = "TAXIWORLD · LONDON";
@@ -554,7 +567,7 @@ export function renderShareCard(
   mode: ShareCardMode = "card",
 ): HTMLCanvasElement {
   if (mode === "clean") {
-    renderCleanMode(target, photo);
+    renderCleanMode(target, photo, context);
     return target;
   }
 
@@ -608,9 +621,9 @@ export function renderShareCard(
   ctx.save();
   roundedRectPath(ctx, frameX, frameY, frameW, frameH, 16);
   ctx.clip();
-  drawCoverPhoto(ctx, photo.canvas, frameX, frameY, frameW, frameH);
+  drawCoverPhoto(ctx, context.sourceCanvas ?? photo.canvas, frameX, frameY, frameW, frameH);
 
-  // Subtle edge vignette so the subject pops
+  // Subtle edge vignette so the subject pops (softer when TrailerPostProcessor already graded)
   const vig = ctx.createRadialGradient(
     frameX + frameW / 2,
     frameY + frameH / 2,
@@ -620,7 +633,7 @@ export function renderShareCard(
     frameW * 0.65,
   );
   vig.addColorStop(0, "rgba(0, 0, 0, 0)");
-  vig.addColorStop(1, "rgba(16, 15, 18, 0.24)");
+  vig.addColorStop(1, context.alreadyGraded ? "rgba(16, 15, 18, 0.10)" : "rgba(16, 15, 18, 0.24)");
   ctx.fillStyle = vig;
   ctx.fillRect(frameX, frameY, frameW, frameH);
 

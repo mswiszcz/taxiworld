@@ -1,6 +1,8 @@
 import "../styles.css";
 import { EMPTY_PROGRESS } from "@taxiworld/shared";
+import { PHOTO_FILTER_IDS, type TrailerPresetId } from "../game/photoGrade.ts";
 import { PHOTO_CAPTURE_HEIGHT, PHOTO_CAPTURE_WIDTH, type ShiftPhoto } from "../game/shiftPhotos.ts";
+import type { QualityProfile } from "../render/quality.ts";
 import { el } from "../ui/dom.ts";
 import { resultsView, type ResultsCard, type ResultsExtras } from "../ui/resultsCard.ts";
 
@@ -29,6 +31,13 @@ async function mount(): Promise<void> {
   const scenario = params.get("scenario") ?? "podium";
   const openLightbox = params.get("lightbox") === "1";
   const cleanLightbox = params.get("clean") === "1";
+  const rawFilter = params.get("filter") as TrailerPresetId | null;
+  const initialFilter = rawFilter && PHOTO_FILTER_IDS.includes(rawFilter) ? rawFilter : undefined;
+  const rawQuality = params.get("quality");
+  const qualityName: QualityProfile["name"] | undefined =
+    rawQuality === "desktop" || rawQuality === "phone" || rawQuality === "low"
+      ? rawQuality
+      : undefined;
 
   const hudRoot = document.getElementById("hudRoot")!;
   const modalRoot = document.getElementById("modalRoot")!;
@@ -60,6 +69,7 @@ async function mount(): Promise<void> {
       cameraId: 4,
       driverName: "Mati",
       cabName: "London Cruiser",
+      qualityName,
       canvas: speedCanvas,
     },
     {
@@ -74,6 +84,7 @@ async function mount(): Promise<void> {
       earnedFormatted: "£64",
       driverName: "Mati",
       cabName: "London Cruiser",
+      qualityName,
       canvas: postCanvas,
     },
   ];
@@ -201,6 +212,7 @@ async function mount(): Promise<void> {
       guest: false,
       driverName: "Mati",
       cabName: "London Cruiser",
+      initialFilter,
       photos: twoPhotos,
       shop: { balance: 140, owned: new Set(), progress: { ...EMPTY_PROGRESS, rep: 120 } },
     };

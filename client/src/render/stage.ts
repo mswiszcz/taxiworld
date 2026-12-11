@@ -185,12 +185,15 @@ function configureLighting(
   scene.add(sun, sun.target);
 }
 
+export const DESKTOP_PHOTO_FOG_FAR = 850;
+
 export interface CleanSnapshotOptions {
   width: number;
   height: number;
   hideObjects?: readonly Object3D[];
   beforeCapture?: () => (() => void) | void;
   clearSpeedFeel?: boolean;
+  minFogFar?: number;
   onFrame: (canvas: HTMLCanvasElement) => void;
 }
 
@@ -555,6 +558,14 @@ export class Stage {
     const prevAspect = this.camera.aspect;
     const prevBlur = this.currentSpeedBlur;
     const prevGrade = this.currentBoostGrade;
+    const fog = this.scene.fog instanceof Fog ? this.scene.fog : undefined;
+    const prevFogFar = fog?.far;
+    const prevCamFar = this.camera.far;
+    const prevSkyScale = this.sky ? this.sky.scale.clone() : undefined;
+    const targetFogFar = Math.max(
+      240,
+      (options.minFogFar ?? DESKTOP_PHOTO_FOG_FAR) * this.moodVisual.fogFarScale,
+    );
     const hideObjects = options.hideObjects ?? [];
     const savedVis = hideObjects.map((obj) => obj.visible);
     let restoreCustom: (() => void) | undefined;
@@ -565,6 +576,15 @@ export class Stage {
       if (options.clearSpeedFeel !== false) {
         this.post?.setSpeedBlur(0);
         this.post?.setBoostGrade(0);
+      }
+      if (fog && targetFogFar > fog.far) {
+        fog.far = targetFogFar;
+        this.camera.far = targetFogFar + FAR_BEYOND_FOG;
+        if (this.sky && prevSkyScale) {
+          const ratio =
+            (this.camera.far - SKY_INSIDE_FAR) / Math.max(1, prevCamFar - SKY_INSIDE_FAR);
+          this.sky.scale.copy(prevSkyScale).multiplyScalar(ratio);
+        }
       }
       this.renderer.setPixelRatio(1);
       this.renderer.setSize(targetW, targetH, false);
@@ -584,6 +604,9 @@ export class Stage {
       for (let i = 0; i < hideObjects.length; i++) {
         hideObjects[i]!.visible = savedVis[i]!;
       }
+      if (fog && prevFogFar !== undefined) fog.far = prevFogFar;
+      this.camera.far = prevCamFar;
+      if (this.sky && prevSkyScale) this.sky.scale.copy(prevSkyScale);
       this.post?.setSpeedBlur(prevBlur);
       this.post?.setBoostGrade(prevGrade);
       this.renderer.setPixelRatio(prevDpr);

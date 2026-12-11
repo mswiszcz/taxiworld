@@ -9,8 +9,8 @@ export const PHOTO_CAPTURE_SIZES: Record<
   { width: number; height: number }
 > = {
   desktop: { width: 1920, height: 1080 },
-  phone: { width: 1280, height: 720 },
-  low: { width: 0, height: 0 },
+  phone: { width: 1920, height: 1080 },
+  low: { width: 1280, height: 720 },
 };
 
 const HERO_LANDMARK_IDS = new Set([
@@ -50,6 +50,7 @@ export interface ShiftPhotoRequest {
 
 export interface ShiftPhoto extends ShiftPhotoRequest {
   id: number;
+  qualityName?: QualityProfile["name"];
   canvas: HTMLCanvasElement;
 }
 
@@ -153,7 +154,7 @@ function captureSnapshot(
 
 /**
  * Stores up to 2 client-local shift snapshots per shift using offscreen 2D canvas blits
- * from a clean high-resolution render pass. Disabled completely on the `"low"` quality profile.
+ * from a clean high-resolution render pass across all quality profiles.
  */
 export class ShiftPhotoAlbum {
   private readonly qualityName: QualityProfile["name"];
@@ -168,7 +169,7 @@ export class ShiftPhotoAlbum {
   }
 
   get enabled(): boolean {
-    return this.qualityName !== "low";
+    return true;
   }
 
   get captureSize(): { width: number; height: number } {
@@ -244,6 +245,7 @@ export class ShiftPhotoAlbum {
     const shot: ShiftPhoto = {
       ...request,
       id: this.nextId++,
+      qualityName: this.qualityName,
       canvas,
     };
     if (replaceIndex !== undefined) {

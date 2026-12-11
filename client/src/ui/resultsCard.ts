@@ -35,6 +35,14 @@ import { PODIUM_SLOTS, podiumDisplayOrder } from "../game/podiumLayout.ts";
 import { doubleCoinsGoalLabel, nextCab, podiumBoostGoalLabel } from "../game/nextCab.ts";
 import { digitToSlot } from "../game/quickChatWheel.ts";
 import {
+  DEFAULT_PHOTO_FILTER,
+  PHOTO_FILTER_IDS,
+  PHOTO_FILTER_LABELS,
+  gradePhotoCanvas,
+  gradePhotoCanvases,
+  type TrailerPresetId,
+} from "../game/photoGrade.ts";
+import {
   SHARE_CARD_HEIGHT,
   SHARE_CARD_WIDTH,
   canCopyPngToClipboard,
@@ -46,7 +54,7 @@ import {
   type ShareCardContext,
   type ShareCardMode,
 } from "../game/photoShareCard.ts";
-import type { ShiftPhoto } from "../game/shiftPhotos.ts";
+import { PHOTO_CAPTURE_HEIGHT, PHOTO_CAPTURE_WIDTH, type ShiftPhoto } from "../game/shiftPhotos.ts";
 import { isTouchMode } from "../input/touchMode.ts";
 import { platform } from "../platform/index.ts";
 import { shiftPayoutLines, type Payout } from "../game/wallet.ts";
@@ -76,6 +84,7 @@ export interface ResultsCard {
   guest: boolean;
   driverName?: string;
   cabName?: string;
+  initialFilter?: TrailerPresetId;
   photos?: readonly ShiftPhoto[];
   shop: { balance: number; owned: ReadonlySet<string>; progress?: OwnerProgress };
 }
@@ -537,8 +546,39 @@ export function resultsView(
   let showPhoto: ((idx: number) => void) | undefined;
   let activePhotoIdx = 0;
   let activeMode: ShareCardMode = "card";
+  let activeFilter: TrailerPresetId = results.initialFilter ?? DEFAULT_PHOTO_FILTER;
+  const gradedCache = new Map<string, HTMLCanvasElement>();
+  const gradedFor = (photo: ShiftPhoto, filter: TrailerPresetId): HTMLCanvasElement => {
+    if (filter === "raw") return photo.canvas;
+    const key = `${photo.id}:${filter}`;
+    const hit = gradedCache.get(key);
+    if (hit) return hit;
+    const graded = gradePhotoCanvas(photo.canvas, filter, {
+      qualityName: photo.qualityName,
+      width: PHOTO_CAPTURE_WIDTH,
+      height: PHOTO_CAPTURE_HEIGHT,
+    });
+    if (graded !== photo.canvas) gradedCache.set(key, graded);
+    return graded;
+  };
 
   if (hasPhotos) {
+    const batchGraded = gradePhotoCanvases(
+      pinnedPhotos.map((photo) => ({
+        key: `${photo.id}:${activeFilter}`,
+        source: photo.canvas,
+        preset: activeFilter,
+        qualityName: photo.qualityName,
+        width: PHOTO_CAPTURE_WIDTH,
+        height: PHOTO_CAPTURE_HEIGHT,
+      })),
+    );
+    for (const [key, graded] of batchGraded) {
+      if (!pinnedPhotos.some((p) => p.canvas === graded)) {
+        gradedCache.set(key, graded);
+      }
+    }
+
     const shareContext: ShareCardContext = {
       driverName: results.driverName,
       cabName: results.cabName,
@@ -587,6 +627,26 @@ export function resultsView(
       cleanModeBtn,
     );
 
+    const filterButtons = new Map<TrailerPresetId, HTMLButtonElement>();
+    const filterStrip = el(
+      "div",
+      { class: "results-lightbox-filters", role: "group", "aria-label": "Photo look" },
+      ...PHOTO_FILTER_IDS.map((filterId) => {
+        const isCurrent = filterId === activeFilter;
+        const btn = el(
+          "button",
+          {
+            type: "button",
+            class: `results-lightbox-filter-btn${isCurrent ? " is-active" : ""}`,
+            "aria-pressed": String(isCurrent),
+          },
+          PHOTO_FILTER_LABELS[filterId],
+        ) as HTMLButtonElement;
+        filterButtons.set(filterId, btn);
+        return btn;
+      }),
+    );
+
     const lbShare = canNativeSharePng()
       ? (el(
           "button",
@@ -625,6 +685,7 @@ export function resultsView(
         modeSwitch,
       ),
       lbFrame,
+      filterStrip,
       el(
         "div",
         { class: "results-lightbox-foot" },
@@ -647,7 +708,21 @@ export function resultsView(
       cardModeBtn.setAttribute("aria-pressed", String(activeMode === "card"));
       cleanModeBtn.classList.toggle("is-active", activeMode === "clean");
       cleanModeBtn.setAttribute("aria-pressed", String(activeMode === "clean"));
-      renderShareCard(lbCanvas, photo, shareContext, activeMode);
+      for (const [id, btn] of filterButtons) {
+        const selected = id === activeFilter;
+        btn.classList.toggle("is-active", selected);
+        btn.setAttribute("aria-pressed", String(selected));
+      }
+      renderShareCard(
+        lbCanvas,
+        photo,
+        {
+          ...shareContext,
+          sourceCanvas: gradedFor(photo, activeFilter),
+          alreadyGraded: activeFilter !== "raw",
+        },
+        activeMode,
+      );
     };
 
     showPhoto = (idx: number) => {
@@ -672,6 +747,15 @@ export function resultsView(
     };
     cardModeBtn.addEventListener("click", () => setMode("card"));
     cleanModeBtn.addEventListener("click", () => setMode("clean"));
+
+    for (const [filterId, btn] of filterButtons) {
+      btn.addEventListener("click", () => {
+        if (activeFilter === filterId) return;
+        activeFilter = filterId;
+        setText(lbStatus, "");
+        renderLightboxCanvas();
+      });
+    }
 
     lbCopy?.addEventListener("click", () => {
       setText(lbStatus, "Copying…");
@@ -760,7 +844,7 @@ export function resultsView(
             width: String(THUMB_WIDTH),
             height: String(THUMB_HEIGHT),
           }) as HTMLCanvasElement;
-          drawSnapshot(canvas, photo.canvas);
+          drawSnapshot(canvas, gradedFor(photo, activeFilter));
 
           const tapeText = photo.kind === "speedcam" ? "SPEED CAM" : "DROP-OFF SNAP";
           const trigger = el(
@@ -1117,6 +1201,13 @@ export function resultsView(
       if (onWindowKeyDown && typeof window !== "undefined") {
         window.removeEventListener("keydown", onWindowKeyDown, true);
       }
+      for (const cached of gradedCache.values()) {
+        if (!pinnedPhotos.some((p) => p.canvas === cached)) {
+          cached.width = 0;
+          cached.height = 0;
+        }
+      }
+      gradedCache.clear();
     },
   };
 }

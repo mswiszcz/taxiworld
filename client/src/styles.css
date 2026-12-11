@@ -4049,7 +4049,7 @@ dialog:not([open]) {
   border: 3px solid var(--res-ink);
   border-radius: 8px;
   margin: 0 auto;
-  max-height: min(65vh, 520px);
+  max-height: min(60vh, 490px);
   max-width: 100%;
   overflow: hidden;
   position: relative;
@@ -4057,6 +4057,45 @@ dialog:not([open]) {
 
 .results-lightbox-frame.is-clean {
   aspect-ratio: 16 / 9;
+}
+
+.results-lightbox-filters {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+}
+
+.results-lightbox-filter-btn {
+  appearance: none;
+  background: var(--res-cream);
+  border: 2.5px solid var(--res-ink);
+  border-radius: 999px;
+  box-shadow: 0 2px 0 var(--res-ink);
+  color: var(--res-ink-soft);
+  cursor: pointer;
+  font: 900 11px/1 var(--body);
+  letter-spacing: 0.05em;
+  padding: 5px 12px;
+  text-transform: uppercase;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease,
+    transform 0.12s ease,
+    box-shadow 0.12s ease;
+}
+
+.results-lightbox-filter-btn:hover {
+  box-shadow: 0 3px 0 var(--res-ink);
+  color: var(--res-ink);
+  transform: translateY(-1px);
+}
+
+.results-lightbox-filter-btn.is-active {
+  background: var(--res-ink);
+  box-shadow: 0 2px 0 var(--res-taxi);
+  color: var(--res-taxi);
 }
 
 .results-lightbox-canvas {
@@ -5093,12 +5132,22 @@ dialog:not([open]) {
 
   .results-lightbox-frame {
     aspect-ratio: 3 / 2;
-    height: min(210px, 56vh);
+    height: min(185px, 50vh);
     max-height: none;
   }
 
   .results-lightbox-frame.is-clean {
     aspect-ratio: 16 / 9;
+  }
+
+  .results-lightbox-filters {
+    gap: 4px;
+  }
+
+  .results-lightbox-filter-btn {
+    border-width: 2px;
+    font-size: 9.5px;
+    padding: 3.5px 9px;
   }
 
   .results-lightbox-title {
