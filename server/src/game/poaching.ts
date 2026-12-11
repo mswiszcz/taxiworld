@@ -1,5 +1,5 @@
 import { CAB_PERKS, POACH, VIP, hasEffect, type CarState } from "@taxiworld/shared";
-import type { Cab } from "./cab.ts";
+import type { Cab, Fare } from "./cab.ts";
 
 function normal(from: CarState, to: CarState): [number, number] {
   const dx = to.x - from.x;
@@ -17,14 +17,54 @@ export function closingSpeed(a: CarState, b: CarState): number {
   return speedToward(a, b) + speedToward(b, a);
 }
 
-export function rammer(a: Cab, b: Cab): { attacker: Cab; victim: Cab } {
+export function rammer(a: Cab, b: Cab, now?: number): { attacker: Cab; victim: Cab } {
+  if (now !== undefined) {
+    const minSpeed = POACH.minSideswipeSpeed * 0.5;
+    const aBoost = isBoostAttacking(a, now) && Math.hypot(a.car.vx, a.car.vy) >= minSpeed;
+    const bBoost = isBoostAttacking(b, now) && Math.hypot(b.car.vx, b.car.vy) >= minSpeed;
+    if (aBoost !== bBoost) {
+      return aBoost ? { attacker: a, victim: b } : { attacker: b, victim: a };
+    }
+  }
   return speedToward(a.car, b.car) >= speedToward(b.car, a.car)
     ? { attacker: a, victim: b }
     : { attacker: b, victim: a };
 }
 
+export interface RamImpact {
+  closing: number;
+  relative: number;
+  attackerSpeed: number;
+}
+
+export function ramImpact(attacker: CarState, victim: CarState): RamImpact {
+  return {
+    closing: closingSpeed(attacker, victim),
+    relative: Math.hypot(attacker.vx - victim.vx, attacker.vy - victim.vy),
+    attackerSpeed: Math.hypot(attacker.vx, attacker.vy),
+  };
+}
+
+function fastEnoughForRam(attacker: Cab, impact: RamImpact, factor: number): boolean {
+  if (hasEffect(attacker.effects, "juggernaut") || hasEffect(attacker.effects, "kaiju")) {
+    return true;
+  }
+  if (impact.closing >= POACH.minClosingSpeed * factor) return true;
+  const swipeThreshold = POACH.minSideswipeSpeed * factor;
+  return impact.attackerSpeed >= swipeThreshold && impact.relative >= swipeThreshold;
+}
+
 export function carriesVip(cab: Cab): boolean {
-  return cab.fare?.passenger === "vip";
+  return cab.fare?.passenger === "vip" || cab.fareQueue.some((fare) => fare.passenger === "vip");
+}
+
+export function poachableFare(victim: Cab, isCrown: boolean): Fare | null {
+  if (victim.fare?.passenger === "vip") return victim.fare;
+  for (let i = victim.fareQueue.length - 1; i >= 0; i--) {
+    if (victim.fareQueue[i]!.passenger === "vip") return victim.fareQueue[i]!;
+  }
+  if (!isCrown) return null;
+  return victim.fareQueue.at(-1) ?? victim.fare;
 }
 
 export function isBoostAttacking(cab: Cab, now: number): boolean {
@@ -49,7 +89,11 @@ export function isDropoffShielded(cab: Cab, now: number): boolean {
   return cab.fare !== null && now < cab.fare.dropoffShieldUntil;
 }
 
-export function isImmune(cab: Cab, now: number): boolean {
+export function isImmune(
+  cab: Cab,
+  now: number,
+  targetFare: Fare | null = poachableFare(cab, true) ?? cab.fare,
+): boolean {
   if (
     hasEffect(cab.effects, "juggernaut") ||
     hasEffect(cab.effects, "kaiju") ||
@@ -57,14 +101,16 @@ export function isImmune(cab: Cab, now: number): boolean {
   )
     return true;
   if (now - cab.lastPoachedAt < POACH.victimCooldownSeconds) return true;
-  if (!cab.fare) return false;
+  if (!targetFare) return false;
   if (isDropoffShielded(cab, now)) return true;
-  const immunity = carriesVip(cab) ? VIP.pickupImmunitySeconds : POACH.pickupImmunitySeconds;
-  return cab.fare.aboardSeconds < immunity;
+  const immunity =
+    targetFare.passenger === "vip" ? VIP.pickupImmunitySeconds : POACH.pickupImmunitySeconds;
+  return targetFare.aboardSeconds < immunity;
 }
 
-export function canBePoached(victim: Cab, now: number): boolean {
-  return victim.fare !== null && !isImmune(victim, now);
+export function canBePoached(victim: Cab, now: number, isCrown = true): boolean {
+  const target = poachableFare(victim, isCrown);
+  return target !== null && !isImmune(victim, now, target);
 }
 
 export function canPoach(attacker: Cab, now: number): boolean {
@@ -75,34 +121,28 @@ export function canPoach(attacker: Cab, now: number): boolean {
 export function ramPoaches(
   attacker: Cab,
   victim: Cab,
-  closing: number,
+  impact: RamImpact,
   now: number,
   isCrown = false,
 ): boolean {
   if (!isBoostAttacking(attacker, now)) return false;
   if (!carriesVip(victim) && !isCrown) return false;
-  const perkFactor =
-    attacker.spec.perk?.id === "batteringRam" ? CAB_PERKS.batteringRamClosingFactor : 1;
-  const threshold =
-    POACH.minClosingSpeed * perkFactor * (carriesVip(victim) ? VIP.closingSpeedFactor : 1);
-  const hardEnough =
-    closing >= threshold ||
-    hasEffect(attacker.effects, "juggernaut") ||
-    hasEffect(attacker.effects, "kaiju");
-  return hardEnough && canPoach(attacker, now) && canBePoached(victim, now);
+  const factor =
+    (attacker.spec.perk?.id === "batteringRam" ? CAB_PERKS.batteringRamClosingFactor : 1) *
+    (carriesVip(victim) ? VIP.closingSpeedFactor : 1);
+  return (
+    fastEnoughForRam(attacker, impact, factor) &&
+    canPoach(attacker, now) &&
+    canBePoached(victim, now, isCrown)
+  );
 }
 
-export function ramShakedowns(attacker: Cab, victim: Cab, closing: number, now: number): boolean {
+export function ramShakedowns(attacker: Cab, victim: Cab, impact: RamImpact, now: number): boolean {
   if (!isBoostAttacking(attacker, now)) return false;
   if (!victim.onShift || victim.parked) return false;
-  const perkFactor =
+  const factor =
     attacker.spec.perk?.id === "batteringRam" ? CAB_PERKS.batteringRamClosingFactor : 1;
-  const threshold = POACH.minClosingSpeed * perkFactor;
-  const hardEnough =
-    closing >= threshold ||
-    hasEffect(attacker.effects, "juggernaut") ||
-    hasEffect(attacker.effects, "kaiju");
-  if (!hardEnough) return false;
+  if (!fastEnoughForRam(attacker, impact, factor)) return false;
   if (!canPoach(attacker, now)) return false;
   if (hasEffect(victim.effects, "juggernaut") || hasEffect(victim.effects, "kaiju")) return false;
   if (isDropoffShielded(victim, now)) return false;

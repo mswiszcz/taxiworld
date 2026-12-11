@@ -1,4 +1,4 @@
-import { PASSENGERS, type PassengerKind } from "@taxiworld/shared";
+import { PASSENGERS, type PassengerKind, type QueuedFareView } from "@taxiworld/shared";
 
 export function knownPassenger(passenger: PassengerKind): PassengerKind {
   return Object.hasOwn(PASSENGERS, passenger) ? passenger : "regular";
@@ -34,23 +34,48 @@ function groupReadout(stopsLeft: number): string {
   return "Last stop";
 }
 
+function queueSummary(
+  queued: readonly QueuedFareView[],
+  landmarkName?: (index: number) => string | undefined,
+): string {
+  const count = queued.length;
+  const next = queued[0]!;
+  const label = passengerLabel(next.passenger);
+  const place = landmarkName?.(next.destination);
+  const tag = label ? `${label} ` : "";
+  return place
+    ? `+${count} queued · Next: ${tag}${place}`
+    : `+${count} queued${label ? ` (${label})` : ""}`;
+}
+
 export function fareReadout(
   fare: { passenger: PassengerKind; bonus: number; stopsLeft: number },
   money: (amount: number) => string,
+  queued?: readonly QueuedFareView[],
+  landmarkName?: (index: number) => string | undefined,
 ): string | undefined {
   const kind = knownPassenger(fare.passenger);
+  let base: string | undefined;
   switch (kind) {
     case "regular":
-      return undefined;
+      base = undefined;
+      break;
     case "nervous":
-      return `Calm bonus ${money(fare.bonus)}`;
+      base = `Calm bonus ${money(fare.bonus)}`;
+      break;
     case "tourist":
-      return `Sightseeing ${money(fare.bonus)}`;
+      base = `Sightseeing ${money(fare.bonus)}`;
+      break;
     case "group":
-      return groupReadout(fare.stopsLeft);
+      base = groupReadout(fare.stopsLeft);
+      break;
     default:
-      return PASSENGERS[kind].pitch;
+      base = PASSENGERS[kind].pitch;
+      break;
   }
+  if (!queued || queued.length === 0) return base;
+  const suffix = queueSummary(queued, landmarkName);
+  return base ? `${base} · ${suffix}` : suffix;
 }
 
 export function scareToast(bonus: number, money: (amount: number) => string): string {

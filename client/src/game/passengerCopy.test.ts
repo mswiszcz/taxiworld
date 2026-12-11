@@ -42,6 +42,28 @@ describe("fareReadout", () => {
     ] as const)("returns undefined for %s", (_, passenger) => {
       expect(fareReadout({ passenger, bonus: 9, stopsLeft: 2 }, money)).toBeUndefined();
     });
+    it("appends queued passengers in the back seat", () => {
+      const names = ["Tower", "Big Ben"];
+      expect(
+        fareReadout(
+          { passenger: "regular", bonus: 0, stopsLeft: 0 },
+          money,
+          [{ destination: 1, passenger: "vip", stops: 1 }],
+          (i) => names[i],
+        ),
+      ).toBe("+1 queued · Next: VIP Big Ben");
+      expect(
+        fareReadout(
+          { passenger: "nervous", bonus: 12, stopsLeft: 0 },
+          money,
+          [
+            { destination: 1, passenger: "vip", stops: 1 },
+            { destination: 0, passenger: "regular", stops: 1 },
+          ],
+          (i) => names[i],
+        ),
+      ).toBe("Calm bonus £12 · +2 queued · Next: VIP Big Ben");
+    });
   });
 });
 

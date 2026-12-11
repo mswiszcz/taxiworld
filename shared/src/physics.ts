@@ -7,6 +7,7 @@ import {
   DEEP_WATER_M2,
   ITEMS,
   PINBALL_EFFECT,
+  STOP_ZONE,
   TICK_DT,
   TRAFFIC_FLING,
 } from "./constants.ts";
@@ -31,6 +32,7 @@ export interface CarState {
   driftCharge: number;
   boosting: boolean;
   nitro: number;
+  brakeHold?: number;
 }
 
 export const VERTICAL_CLEARANCE = 2.0;
@@ -47,6 +49,7 @@ export interface DriveInput {
   gravityFactor?: number;
   nitroRegenFactor?: number;
   tubeExpress?: boolean;
+  inStopZone?: boolean;
 }
 
 export interface StepResult {
@@ -277,6 +280,7 @@ export function createCarState(position: Vec2, heading = 0, world?: CollisionWor
     driftCharge: 0,
     boosting: false,
     nitro: 1,
+    brakeHold: 0,
   };
 }
 
@@ -1204,7 +1208,12 @@ export function stepCar(
     const coasting =
       input.throttle === 0 && !input.pinball && !input.soapy && !input.spinning && !car.boosting;
     const cap = spec.maxSpeed * clamp(1 - slope * SLOPE_SPEED_LOSS, MIN_SPEED_CAP, MAX_OVERSPEED);
-    forward = applyThrottle(forward, input, spec, cap, dt);
+    let brakeHold = input.throttle < 0 ? Math.max(0, (car.brakeHold ?? 0) - dt) : 0;
+    const throttleResult = applyThrottle(forward, input, spec, cap, dt, brakeHold);
+    forward = throttleResult.forward;
+    brakeHold = throttleResult.brakeHold;
+    if (throttleResult.clampedZero) lateral = 0;
+    car.brakeHold = brakeHold;
     const limit = car.boosting ? Math.max(cap, spec.maxSpeed * MAX_OVERSPEED) : cap;
     if (car.boosting) {
       forward = Math.max(forward, Math.min(limit, forward + spec.nitroThrust * dt));
@@ -1242,6 +1251,7 @@ export function stepCar(
     const handbrakeBoost = input.handbrake ? 1.2 : 1;
     car.heading += input.steer * spec.turnRate * steerAuthority * handbrakeBoost * dt;
   } else {
+    car.brakeHold = 0;
     car.heading += input.steer * spec.turnRate * 0.25 * dt;
   }
 
@@ -1372,25 +1382,43 @@ function applyThrottle(
   spec: CarSpec,
   cap: number,
   dt: number,
-): number {
+  brakeHold: number,
+): { forward: number; brakeHold: number; clampedZero: boolean } {
   let v = forward;
+  let hold = brakeHold;
+  let clampedZero = false;
+  const zoneBrake = input.inStopZone ? STOP_ZONE.brakeMultiplier : 1;
   const braking =
-    spec.braking * Math.min(BRAKE_MAX_MULTIPLIER, 1 + Math.abs(v) / BRAKE_SPEED_SCALE);
+    spec.braking * zoneBrake * Math.min(BRAKE_MAX_MULTIPLIER, 1 + Math.abs(v) / BRAKE_SPEED_SCALE);
   if (input.throttle > 0) {
     v =
       v < 0
         ? Math.min(spec.acceleration * input.throttle * dt, v + braking * input.throttle * dt)
         : Math.max(v, Math.min(cap, v + spec.acceleration * input.throttle * dt));
   } else if (input.throttle < 0) {
-    v =
-      v > 0
-        ? Math.max(spec.acceleration * 0.6 * input.throttle * dt, v + braking * input.throttle * dt)
-        : v + spec.acceleration * 0.6 * input.throttle * dt;
+    if (v > 0) {
+      const next = v + braking * input.throttle * dt;
+      if (input.inStopZone && next <= 0) {
+        v = 0;
+        hold = STOP_ZONE.antiReverseHoldSeconds;
+        clampedZero = true;
+      } else {
+        v = Math.max(spec.acceleration * 0.6 * input.throttle * dt, next);
+      }
+    } else if (hold > 0) {
+      v = 0;
+      clampedZero = true;
+    } else {
+      v += spec.acceleration * 0.6 * input.throttle * dt;
+    }
   } else {
     v *= Math.exp(-0.5 * dt);
   }
-  if (input.handbrake) v *= Math.exp(-0.9 * dt);
-  return Math.max(-spec.reverseSpeed, v);
+  if (input.handbrake) {
+    const drag = input.inStopZone ? STOP_ZONE.handbrakeDrag : 0.9;
+    v *= Math.exp(-drag * dt);
+  }
+  return { forward: Math.max(-spec.reverseSpeed, v), brakeHold: hold, clampedZero };
 }
 
 function burnsNitro(car: CarState, input: DriveInput, grounded: boolean): boolean {

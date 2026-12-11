@@ -9,6 +9,7 @@ import type {
   CrownTuple,
   CustomerTuple,
   ParcelTuple,
+  QueuedFareView,
   SelfState,
   SnapshotMessage,
   SurgeTuple,
@@ -39,6 +40,7 @@ const SELF_HAS_COMBO = 32;
 const SELF_REVENGE_DEFINED = 64;
 const SELF_REVENGE_VALUE = 128;
 const SELF_HAS_COIN_BOOST = 256;
+const SELF_HAS_QUEUE = 512;
 
 const TIER_NAMES: readonly CabTier[] = CAB_TIERS.map((entry) => entry.tier);
 const textEncoder = new TextEncoder();
@@ -305,7 +307,8 @@ export function encodeBinarySnapshot(message: SnapshotMessage): Uint8Array<Array
     (s.combo !== undefined ? SELF_HAS_COMBO : 0) |
     (s.revengeTarget !== undefined ? SELF_REVENGE_DEFINED : 0) |
     (s.revengeTarget !== null && s.revengeTarget !== undefined ? SELF_REVENGE_VALUE : 0) |
-    (s.coinBoost !== undefined ? SELF_HAS_COIN_BOOST : 0);
+    (s.coinBoost !== undefined ? SELF_HAS_COIN_BOOST : 0) |
+    (s.queued && s.queued.length > 0 ? SELF_HAS_QUEUE : 0);
 
   writer.u32(s.net);
   writer.i32(s.timeLeft * 100);
@@ -341,6 +344,15 @@ export function encodeBinarySnapshot(message: SnapshotMessage): Uint8Array<Array
     writer.u8(Math.max(0, PASSENGER_KINDS.indexOf(s.fare.passenger)));
     writer.i32(s.fare.bonus * 100);
     writer.u8(s.fare.stopsLeft);
+  }
+
+  if (s.queued && s.queued.length > 0) {
+    writer.u8(s.queued.length);
+    for (const entry of s.queued) {
+      writer.i32(entry.destination);
+      writer.u8(Math.max(0, PASSENGER_KINDS.indexOf(entry.passenger)));
+      writer.u8(entry.stops);
+    }
   }
 
   if (s.mission !== null) {
@@ -530,6 +542,19 @@ export function decodeBinarySnapshot(data: ArrayBuffer | Uint8Array): SnapshotMe
         }
       : null;
 
+  let queued: QueuedFareView[] | undefined;
+  if ((selfFlags & SELF_HAS_QUEUE) !== 0) {
+    const queueCount = reader.u8();
+    queued = [];
+    for (let i = 0; i < queueCount; i++) {
+      queued.push({
+        destination: reader.i32(),
+        passenger: PASSENGER_KINDS[reader.u8()] ?? "regular",
+        stops: reader.u8(),
+      });
+    }
+  }
+
   const mission: SelfState["mission"] =
     (selfFlags & SELF_HAS_MISSION) !== 0
       ? {
@@ -550,6 +575,7 @@ export function decodeBinarySnapshot(data: ArrayBuffer | Uint8Array): SnapshotMe
     poaches,
     onShift: (selfFlags & SELF_ON_SHIFT) !== 0,
     fare,
+    ...(queued !== undefined && { queued }),
     item,
     effects,
     streak,

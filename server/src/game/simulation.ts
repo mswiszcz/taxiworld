@@ -24,6 +24,7 @@ import {
   NEXT_SHIFT_SECONDS,
   NITRO,
   PARTY,
+  PASSENGERS,
   PASSENGER_KINDS,
   PICKUP_RADIUS,
   PINBALL_EFFECT,
@@ -39,6 +40,7 @@ import {
   SIREN_PLOW_FLING_SPEED,
   SPEED_BONUS,
   SPLASH_PENALTY_SECONDS,
+  STOP_ZONE,
   STOPPED_SPEED,
   SURGE,
   TICK_DT,
@@ -128,7 +130,14 @@ import {
   type ViewpointApproach,
 } from "@taxiworld/shared";
 import { BotPilot, BOT_PLANS_PER_TICK, type BotWorld } from "./bots.ts";
-import type { Cab, CabProfile, Fare } from "./cab.ts";
+import {
+  emptySeats,
+  seatsForFare,
+  seatsUsed,
+  type Cab,
+  type CabProfile,
+  type Fare,
+} from "./cab.ts";
 import { ChaosOrbDirector, type ChaosOrbStepOutcome } from "./chaosOrb.ts";
 import { CoinField, coinTarget } from "./coins.ts";
 import { InputQueue } from "./inputQueue.ts";
@@ -162,11 +171,12 @@ import {
 import {
   canBePoached,
   canPoach,
-  closingSpeed,
   hasDropoffShield,
   isBoostAttacking,
   isDropoffShielded,
   isImmune,
+  poachableFare,
+  ramImpact,
   ramPoaches,
   ramShakedowns,
   rammer,
@@ -385,6 +395,7 @@ export class Simulation implements ItemContext {
   private traps: StreetTrap[] = [];
   private nextTrapId = 1;
   private wingShoves = new Map<string, number>();
+  private pairPhases = new Map<number, number>();
   private readonly byId = new Map<string, Cab>();
   private readonly byNet = new Map<number, Cab>();
   private readonly pilots = new Map<number, BotPilot>();
@@ -513,6 +524,7 @@ export class Simulation implements ItemContext {
       crowdSamples: 0,
       streak: 0,
       fare: null,
+      fareQueue: [],
       tips: new TipTracker(),
       shortcuts: this.shortcutTracker(profile),
       item: null,
@@ -662,6 +674,7 @@ export class Simulation implements ItemContext {
         this.traps = [];
         this.midasDrops = [];
         this.wingShoves.clear();
+        this.pairPhases.clear();
         this.chaosOrb.clear(this.now);
         this.resetChaosWorld();
         return true;
@@ -718,6 +731,7 @@ export class Simulation implements ItemContext {
       this.traps = [];
       this.midasDrops = [];
       this.wingShoves.clear();
+      this.pairPhases.clear();
       this.surge.reset(this.now);
       this.chaosOrb.reset(this.now);
       this.resetChaosWorld();
@@ -1027,7 +1041,10 @@ export class Simulation implements ItemContext {
       onShift: cab.onShift,
       parked: cab.parked,
       airborne: car.airborne,
-      vip: cab.fare?.passenger === "vip" || Boolean(cab.fare?.golden),
+      vip:
+        cab.fare?.passenger === "vip" ||
+        Boolean(cab.fare?.golden) ||
+        cab.fareQueue.some((fare) => fare.passenger === "vip" || Boolean(fare.golden)),
       immune: isImmune(cab, this.now),
       boosting: isBoostAttacking(cab, this.now),
       tier: cabTier(cab.streak),
@@ -1055,6 +1072,13 @@ export class Simulation implements ItemContext {
         bonus: cab.fare.bonus,
         stopsLeft: cab.fare.later.length,
       },
+      ...(cab.fareQueue.length > 0 && {
+        queued: cab.fareQueue.map((queued) => ({
+          destination: queued.destinationIndex,
+          passenger: queued.passenger,
+          stops: seatsForFare(queued),
+        })),
+      }),
       item: cab.item,
       effects: cab.effects.map((effect) => ({ ...effect })),
       streak: cab.streak,
@@ -1189,6 +1213,7 @@ export class Simulation implements ItemContext {
       crowdSamples: 0,
       streak: 0,
       fare: null,
+      fareQueue: [],
       item: null,
       effects: [],
       vaultSlam: false,
@@ -1351,7 +1376,8 @@ export class Simulation implements ItemContext {
     const pinball = hasEffect(cab.effects, "pinball");
     const midas = hasEffect(cab.effects, "midas");
     const royalEscort = hasEffect(cab.effects, "royalEscort");
-    const result = stepCar(cab.car, input, spec, this.world, TICK_DT);
+    const stepInput = this.inStopZone(cab) ? { ...input, inStopZone: true } : input;
+    const result = stepCar(cab.car, stepInput, spec, this.world, TICK_DT);
     if (
       cab.car.boosting ||
       result.driftBoost > 0 ||
@@ -1686,6 +1712,10 @@ export class Simulation implements ItemContext {
       this.trafficGrid.insert(trafficCar.state.x, trafficCar.state.y, trafficCar);
     }
 
+    for (const [key, until] of this.pairPhases) {
+      if (this.now >= until) this.pairPhases.delete(key);
+    }
+
     for (let i = 0; i < cabs.length; i++) {
       const a = cabs[i]!;
       if (!this.solid(a)) continue;
@@ -1693,11 +1723,14 @@ export class Simulation implements ItemContext {
       const ay0 = a.car.y;
       this.cabGrid.query3x3(ax0, ay0, ({ cab: b, index: j }) => {
         if (j <= i) return;
+        if (this.isPairPhased(a.net, b.net)) return;
         const reach = a.spec.radius + b.spec.radius;
         if (Math.abs(a.car.x - b.car.x) >= reach || Math.abs(a.car.y - b.car.y) >= reach) return;
         if (Math.abs(a.car.z - b.car.z) > VERTICAL_CLEARANCE) return;
-        const closing = closingSpeed(a.car, b.car);
-        const { attacker, victim } = rammer(a, b);
+        const { attacker, victim } = rammer(a, b, this.now);
+        const impact = ramImpact(attacker.car, victim.car);
+        const attackerPre = { vx: attacker.car.vx, vy: attacker.car.vy };
+        const victimPre = { vx: victim.car.vx, vy: victim.car.vy };
         const { x: ax, y: ay } = a.car;
         const { x: bx, y: by } = b.car;
         if (!this.bump(a, b, masses)) return;
@@ -1706,11 +1739,17 @@ export class Simulation implements ItemContext {
         collisions.get(a.net)!.add(`cab:${b.net}`);
         collisions.get(b.net)!.add(`cab:${a.net}`);
         const isCrown = this.standings.crown === victim;
-        if (ramPoaches(attacker, victim, closing, this.now, isCrown)) {
-          if (!this.interceptRoyalEscort(victim, attacker)) this.poach(attacker, victim, "ram");
-        } else if (ramShakedowns(attacker, victim, closing, this.now)) {
-          if (!this.interceptRoyalEscort(victim, attacker)) this.shakedown(attacker, victim);
-        } else if (closing > 4) {
+        if (ramPoaches(attacker, victim, impact, this.now, isCrown)) {
+          if (!this.interceptRoyalEscort(victim, attacker)) {
+            this.poach(attacker, victim, "ram");
+            this.applyPlowThrough(attacker, victim, attackerPre, victimPre);
+          }
+        } else if (ramShakedowns(attacker, victim, impact, this.now)) {
+          if (!this.interceptRoyalEscort(victim, attacker)) {
+            this.shakedown(attacker, victim);
+            this.applyPlowThrough(attacker, victim, attackerPre, victimPre);
+          }
+        } else if (impact.closing > 4) {
           const alt = (this.tick + victim.net) % 10 < 7;
           this.emitBotEmote(victim, alt ? "beep" : "sorry", 0.45);
           this.emitBotEmote(
@@ -1769,6 +1808,45 @@ export class Simulation implements ItemContext {
       });
     }
     return collisions;
+  }
+
+  private pairKey(a: number, b: number): number {
+    return a < b ? a * 1_048_576 + b : b * 1_048_576 + a;
+  }
+
+  private isPairPhased(a: number, b: number): boolean {
+    const until = this.pairPhases.get(this.pairKey(a, b));
+    return until !== undefined && this.now < until;
+  }
+
+  private applyPlowThrough(
+    attacker: Cab,
+    victim: Cab,
+    attackerPre: { vx: number; vy: number },
+    victimPre: { vx: number; vy: number },
+  ): void {
+    const preSpeed = Math.hypot(attackerPre.vx, attackerPre.vy);
+    const dirX = preSpeed > 1e-3 ? attackerPre.vx / preSpeed : Math.cos(attacker.car.heading);
+    const dirY = preSpeed > 1e-3 ? attackerPre.vy / preSpeed : Math.sin(attacker.car.heading);
+    const retained = Math.max(speedOf(attacker.car), preSpeed * POACH.attackerSpeedRetain);
+    attacker.car.vx = dirX * retained;
+    attacker.car.vy = dirY * retained;
+
+    const px = -dirY;
+    const py = dirX;
+    const side =
+      (victim.car.x - attacker.car.x) * px + (victim.car.y - attacker.car.y) * py >= 0 ? 1 : -1;
+    let vx = victimPre.vx * POACH.victimSpeedRetain + px * side * POACH.victimLateralShove;
+    let vy = victimPre.vy * POACH.victimSpeedRetain + py * side * POACH.victimLateralShove;
+    const vSpeed = Math.hypot(vx, vy);
+    const vCap = victim.spec.maxSpeed;
+    if (vSpeed > vCap && vSpeed > 1e-6) {
+      vx = (vx / vSpeed) * vCap;
+      vy = (vy / vSpeed) * vCap;
+    }
+    victim.car.vx = vx;
+    victim.car.vy = vy;
+    this.pairPhases.set(this.pairKey(attacker.net, victim.net), this.now + POACH.pairPhaseSeconds);
   }
 
   private bump(a: Cab, b: Cab, masses: Map<number, { radius: number; mass: number }>): boolean {
@@ -1840,7 +1918,9 @@ export class Simulation implements ItemContext {
   }
 
   private poach(attacker: Cab, victim: Cab, cause: "ram" | "shockwave"): void {
-    const fare = victim.fare!;
+    const isCrown = this.standings.crown === victim;
+    const fare = this.takePoachedFare(victim, cause === "shockwave" || isCrown);
+    if (!fare) return;
     const revenge =
       attacker.revengeTarget === victim.net && this.now <= attacker.revengeUntil
         ? POACH.revengeBounty
@@ -1848,10 +1928,14 @@ export class Simulation implements ItemContext {
     if (revenge > 0) attacker.revengeTarget = null;
     victim.revengeTarget = attacker.net;
     victim.revengeUntil = this.now + POACH.revengeWindowSeconds;
-    const instant = cause === "ram" && attacker.fare === null && attacker.timeLeft > CLOCK_EPSILON;
+    const instant =
+      cause === "ram" &&
+      attacker.timeLeft > CLOCK_EPSILON &&
+      seatsForFare(fare) <= emptySeats(attacker);
+    const queued = instant && attacker.fare !== null;
     let customerId: number;
     if (instant) {
-      attacker.fare = {
+      const boarded: Fare = {
         customerId: fare.customerId,
         destination: fare.destination,
         destinationIndex: fare.destinationIndex,
@@ -1878,6 +1962,8 @@ export class Simulation implements ItemContext {
         dropoffShieldTriggered: false,
         dropoffShieldUntil: -Infinity,
       };
+      if (queued) attacker.fareQueue.push(boarded);
+      else attacker.fare = boarded;
       customerId = fare.customerId;
     } else {
       const dx = attacker.car.x - victim.car.x;
@@ -1902,14 +1988,13 @@ export class Simulation implements ItemContext {
       });
       customerId = customer.id;
     }
-    victim.fare = null;
     victim.tips.resetCombo();
     victim.streak = dropOneTier(victim.streak);
     victim.lastPoachedAt = this.now;
     attacker.lastPoachAt = this.now;
     const award = attacker.tips.pay("poach", this.now);
     const tip = award.amount;
-    const bounty = this.standings.crown === victim ? POACH.crownBounty : 0;
+    const bounty = isCrown ? POACH.crownBounty : 0;
     attacker.money = roundCents(attacker.money + tip + bounty + revenge);
     this.events.push({
       kind: "poach",
@@ -1920,6 +2005,7 @@ export class Simulation implements ItemContext {
       bounty,
       cause,
       ...(instant && { instant: true }),
+      ...(queued && { queued: true }),
       ...(revenge > 0 && { revenge }),
     });
     attacker.stats.poaches++;
@@ -1927,6 +2013,41 @@ export class Simulation implements ItemContext {
     this.rewardTip(attacker, award);
     this.emitBotEmote(attacker, (this.tick + attacker.net) % 3 === 0 ? "laugh" : "yoink", 0.85);
     this.emitBotEmote(victim, (this.tick + victim.net) % 2 === 0 ? "rip" : "beep", 0.9);
+  }
+
+  private takePoachedFare(victim: Cab, isCrown: boolean): Fare | null {
+    const target = poachableFare(victim, isCrown);
+    if (!target) return null;
+    if (victim.fare === target) {
+      if (victim.fareQueue.length > 0) this.promoteQueuedFare(victim);
+      else victim.fare = null;
+      return target;
+    }
+    const index = victim.fareQueue.indexOf(target);
+    if (index !== -1) victim.fareQueue.splice(index, 1);
+    return target;
+  }
+
+  private promoteQueuedFare(cab: Cab): Fare | null {
+    const next = cab.fareQueue.shift();
+    if (!next) {
+      cab.fare = null;
+      return null;
+    }
+    const destinationPoint = this.options.city.dropoffs[next.destinationIndex]!;
+    const limit =
+      fareTimeLimit(this.options.city.graph, [cab.car.x, cab.car.y], destinationPoint) *
+      PASSENGERS[next.passenger].timeFactor;
+    next.timeLimit = limit;
+    next.timeLeft = limit;
+    next.tips = 0;
+    next.dropoffShieldTriggered = false;
+    next.dropoffShieldUntil = -Infinity;
+    if (next.passenger === "tourist") {
+      next.seen = new Set(landmarksNear(this.options.city.data.landmarks, [cab.car.x, cab.car.y]));
+    }
+    cab.fare = next;
+    return next;
   }
 
   private obstaclesAround(cab: Cab, trafficDistance: number): Obstacle[] {
@@ -2403,19 +2524,20 @@ export class Simulation implements ItemContext {
       const before = this.events.length;
       this.tryDropoff(cab, magnet ? ITEMS.magnet.fareRadius : DROPOFF_RADIUS);
       if (
-        driftStop &&
         this.events.slice(before).some((event) => event.kind === "dropoff" && event.net === cab.net)
       ) {
-        cab.car.vx = 0;
-        cab.car.vy = 0;
+        if (driftStop) {
+          cab.car.vx = 0;
+          cab.car.vy = 0;
+        }
+        if (driftStop || cab.input.throttle < 0) {
+          cab.car.brakeHold = STOP_ZONE.antiReverseHoldSeconds;
+        }
       }
       return;
     }
     if (cab.timeLeft <= CLOCK_EPSILON || this.inPickupCutoff(cab)) return;
-    const radius = magnet
-      ? ITEMS.magnet.fareRadius
-      : PICKUP_RADIUS *
-        (cab.spec.perk?.id === "silentSneak" ? CAB_PERKS.silentSneakPickupFactor : 1);
+    const radius = magnet ? ITEMS.magnet.fareRadius : this.pickupRadiusOf(cab);
     const customer = this.customers.takeNearest(
       cab.car.x,
       cab.car.y,
@@ -2430,6 +2552,34 @@ export class Simulation implements ItemContext {
       cab.car.vx = 0;
       cab.car.vy = 0;
     }
+    if (driftStop || cab.input.throttle < 0) {
+      cab.car.brakeHold = STOP_ZONE.antiReverseHoldSeconds;
+    }
+  }
+
+  private pickupRadiusOf(cab: Cab): number {
+    return (
+      PICKUP_RADIUS * (cab.spec.perk?.id === "silentSneak" ? CAB_PERKS.silentSneakPickupFactor : 1)
+    );
+  }
+
+  private inStopZone(cab: Cab): boolean {
+    if (!cab.onShift || cab.parked || cab.car.airborne) return false;
+    if (cab.fare) {
+      const dropoff = this.options.city.dropoffs[cab.fare.destinationIndex];
+      return dropoff !== null && dropoff !== undefined
+        ? Math.hypot(dropoff[0] - cab.car.x, dropoff[1] - cab.car.y) <= DROPOFF_RADIUS
+        : false;
+    }
+    if (cab.timeLeft <= CLOCK_EPSILON || this.inPickupCutoff(cab)) return false;
+    return this.customers.hasAvailableNear(
+      cab.car.x,
+      cab.car.y,
+      this.pickupRadiusOf(cab),
+      cab.net,
+      this.now,
+      this.allowedPassengers(cab),
+    );
   }
 
   private boardCustomer(cab: Cab, customer: Customer): void {
@@ -2555,9 +2705,16 @@ export class Simulation implements ItemContext {
       cab.stats.speedy++;
       if (shared) this.refillNitro(cab);
     }
-    const continues = fare.later.length > 0;
-    if (continues) nextLeg(fare, (from, to) => this.legTime(from, to));
-    else this.endFare(cab);
+    const groupContinues = fare.later.length > 0;
+    let promoted: Fare | null = null;
+    if (groupContinues) {
+      nextLeg(fare, (from, to) => this.legTime(from, to));
+    } else if (cab.fareQueue.length > 0) {
+      promoted = this.promoteQueuedFare(cab);
+    } else {
+      this.endFare(cab);
+    }
+    const nextFare = groupContinues ? fare : promoted;
     this.events.push({
       kind: "dropoff",
       net: cab.net,
@@ -2567,8 +2724,8 @@ export class Simulation implements ItemContext {
       passenger: fare.passenger,
       tips,
       bonus,
-      stopsLeft: continues ? fare.later.length + 1 : 0,
-      next: continues ? fare.destinationIndex : null,
+      stopsLeft: nextFare ? seatsUsed(cab) : 0,
+      next: nextFare ? nextFare.destinationIndex : null,
       landmark,
       ...(comboMult > 1 && { comboMult }),
       ...(streak > 0 && { streakBonus: streak }),
@@ -2584,7 +2741,7 @@ export class Simulation implements ItemContext {
         0.6,
       );
     }
-    if (continues) return;
+    if (groupContinues) return;
     cab.stats.fares++;
     this.checkMission(cab);
   }
@@ -2631,10 +2788,13 @@ export class Simulation implements ItemContext {
     if (cab.fare) {
       cab.carryingSeconds += TICK_DT;
       cab.fare.aboardSeconds += TICK_DT;
+      for (const queued of cab.fareQueue) queued.aboardSeconds += TICK_DT;
       cab.fare.timeLeft -= TICK_DT * clockRate;
       if (cab.fare.timeLeft <= CLOCK_EPSILON) {
         cab.streak = dropOneTier(cab.streak);
-        this.endFare(cab);
+        cab.tips.resetCombo();
+        if (cab.fareQueue.length > 0) this.promoteQueuedFare(cab);
+        else cab.fare = null;
         this.events.push({ kind: "fareFailed", net: cab.net });
       }
     }
@@ -2676,6 +2836,7 @@ export class Simulation implements ItemContext {
 
   private endFare(cab: Cab): void {
     cab.fare = null;
+    cab.fareQueue = [];
     cab.tips.resetCombo();
   }
 

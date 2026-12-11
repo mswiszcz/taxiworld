@@ -154,6 +154,14 @@ describe("poachNotice", () => {
         tone: "good",
       });
     });
+
+    it("notes back-seat stacking on a queued yoink", () => {
+      const notice = poachNotice({ ...poach, instant: true, queued: true }, 1, names);
+      expect(notice).toEqual({
+        lines: ["YOINKED! +£3.00", "QUEUED IN BACK SEAT"],
+        tone: "good",
+      });
+    });
   });
 
   describe("when you are the victim", () => {

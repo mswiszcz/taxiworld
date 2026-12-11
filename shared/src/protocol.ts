@@ -316,6 +316,12 @@ export interface ChaosOrbView {
   claimerName?: string;
 }
 
+export interface QueuedFareView {
+  destination: number;
+  passenger: PassengerKind;
+  stops: number;
+}
+
 export interface SelfState {
   net: number;
   timeLeft: number;
@@ -333,6 +339,7 @@ export interface SelfState {
     bonus: number;
     stopsLeft: number;
   };
+  queued?: QueuedFareView[];
   item: ItemId | null;
   effects: ActiveEffect[];
   streak: number;
@@ -715,6 +722,7 @@ export type GameEvent =
       bounty: number;
       cause: "ram" | "shockwave";
       instant?: boolean;
+      queued?: boolean;
       revenge?: number;
     }
   | { kind: "shakedown"; net: number; victim: number; money: number; coins: number }

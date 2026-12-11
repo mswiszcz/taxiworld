@@ -121,7 +121,7 @@ export class Boarding {
   }
 
   poach(victim: number, attacker: number, customerId: number, time: number, instant = false): void {
-    const riders = this.riders.poach(victim, attacker, { customerId, tint: RIDER_TINT });
+    const riders = this.riders.poach(victim, attacker, { customerId, tint: RIDER_TINT }, instant);
     const from = this.deps.cabPose(victim);
     if (!from) return;
     if (instant) {

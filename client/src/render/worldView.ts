@@ -16,6 +16,7 @@ import {
 import {
   ITEM_COLORS,
   ITEMS,
+  PICKUP_VISUAL_RADIUS,
   PINBALL_EFFECT,
   forwardSpeedOf,
   type Area,
@@ -220,7 +221,6 @@ export interface WorldViewFrame {
 const SPIN_RATE = 14;
 const SAME_LEVEL = 1.2;
 const PARCEL_HEIGHT = 1.4;
-const PARCEL_RING = 2.6;
 const CAB_FOOTPRINT: Footprint = { length: 4.4, width: 2.1 };
 const DOUBLE_DECKER_FOOTPRINT: Footprint = { length: 9.3, width: 2.4 };
 const PERSON_FOOTPRINT: Footprint = { length: 0.8 * FIGURE_SCALE, width: 0.8 * FIGURE_SCALE };
@@ -837,7 +837,7 @@ export class WorldView {
     }
     if (cab.effects.includes("magnet")) {
       const pulse = 1 + Math.sin(frame.time * 6 + cab.net) * 0.08;
-      const scale = (ITEMS.magnet.coinRadius / PARCEL_RING) * pulse;
+      const scale = (ITEMS.magnet.coinRadius / PICKUP_VISUAL_RADIUS) * pulse;
       this.customerRings.push(
         cab.x,
         this.ground.height(cab.x, cab.y) + 0.18,

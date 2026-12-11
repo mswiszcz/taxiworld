@@ -1,14 +1,17 @@
 import { MathUtils, Vector3 } from "three";
 import {
+  CAB_PERKS,
   CARS,
   CHAOS_ORBS,
   DEFAULT_CITY_MOOD,
+  DROPOFF_RADIUS,
   FINAL_COUNTDOWN_SECONDS,
   IDLE_INPUT,
   ITEMS,
   PARTY,
   PARTY_MAPS,
   PASSENGERS,
+  PICKUP_RADIUS,
   POACH,
   QUICK_CHAT_COOLDOWN_SECONDS,
   RUSH_HOUR,
@@ -893,11 +896,14 @@ export class Match {
     const traffic = this.trafficTrack?.observe(snapshot.tick, snapshot.traffic) ?? [];
     if (own && this.world && this.spec) {
       const server = { ...own, nitro: snapshot.self.nitro, boosting: snapshot.self.boosting };
+      const stopZone = this.stopZoneFor(snapshot);
       if (this.predictor) {
         this.predictor.setTraffic(traffic);
+        this.predictor.setStopZone(stopZone);
         this.predictor.reconcile(server, snapshot.self.lastInputSeq, snapshot.self.effects);
       } else {
         this.predictor = new CarPredictor(this.spec, this.world, server, snapshot.self.effects);
+        this.predictor.setStopZone(stopZone);
         this.ownMorph?.reset(snapshot.self.effects.some((effect) => effect.kind === "juggernaut"));
         this.scene?.camera.reset();
         this.onDrivable?.();
@@ -925,6 +931,23 @@ export class Match {
     if (this.ownCab && snapshot.self.tier !== this.ownCab.tier) {
       this.ownCab.rebuild(snapshot.self.tier);
     }
+  }
+
+  private stopZoneFor(snapshot: Snapshot): ((x: number, y: number) => boolean) | undefined {
+    const self = snapshot.self;
+    if (!self.onShift) return undefined;
+    if (self.fare) {
+      const dropoff = this.dropoffs[self.fare.destination];
+      if (!dropoff) return undefined;
+      return (x, y) => Math.hypot(dropoff[0] - x, dropoff[1] - y) <= DROPOFF_RADIUS;
+    }
+    if (self.timeLeft <= 0) return undefined;
+    const radius =
+      PICKUP_RADIUS *
+      (this.spec?.perk?.id === "silentSneak" ? CAB_PERKS.silentSneakPickupFactor : 1);
+    const available = unheldCustomers(snapshot.customers, this.poachHolds, this.time);
+    if (available.length === 0) return undefined;
+    return (x, y) => available.some((c) => Math.hypot(c.x - x, c.y - y) <= radius);
   }
 
   private prepareCab(entry: RosterEntry): void {
@@ -1003,14 +1026,19 @@ export class Match {
           this.show?.react(this.time, "poach", false, this.snapshot?.tick);
         }
         if (mine || event.victim === this.selfNet) {
-          this.feel?.triggerHitstop(0.042, this.time);
+          if (mine) {
+            this.scene?.camera.kick(0.75, 0.35);
+            this.feel?.punch("boost", 0.85);
+          } else {
+            this.feel?.triggerHitstop(0.02, this.time);
+          }
           const poachCar = this.predictor?.state;
           if (poachCar) {
             this.scene?.effects.impactFlash(
               poachCar.x,
               poachCar.y,
               this.drawnHeight(poachCar.x, poachCar.y, poachCar.z),
-              "#ff4d5e",
+              mine ? "#ffd60a" : "#ff4d5e",
               1.3,
             );
           }
@@ -1268,9 +1296,11 @@ export class Match {
         this.announcePickup(event);
         this.effectAtCab((x, y, z) => this.scene?.effects.pickupBurst(x, y, z));
         this.feel?.punch("pickup", 0.85);
+        if (this.lastInput.throttle < 0 || this.lastInput.handbrake) this.predictor?.holdBrake();
         buzz(BUZZ_SHORT);
         return;
       case "dropoff": {
+        if (this.lastInput.throttle < 0 || this.lastInput.handbrake) this.predictor?.holdBrake();
         const landmark = this.city?.landmarks[event.landmark];
         this.show?.dropoff(this.time, event, landmark?.id);
         this.audio.sound.cheer();
@@ -1667,7 +1697,7 @@ export class Match {
         const poachTotal = event.tip + event.bounty + (event.revenge ?? 0);
         this.hud?.tip({
           key: "poach",
-          title: event.instant ? "YOINKED" : "POACH",
+          title: event.queued ? "YOINKED +1" : event.instant ? "YOINKED" : "POACH",
           value: `+${formatMoney(poachTotal)}`,
           combo: 0,
         });
@@ -1723,7 +1753,7 @@ export class Match {
   }
 
   private animateRiders(event: GameEvent, mine: boolean): void {
-    if (event.kind === "fareFailed") this.boarding?.riders.leave(event.net);
+    if (event.kind === "fareFailed") this.boarding?.riders.leaveActive(event.net);
     if (event.kind === "pickup") {
       const customer = this.snapshot?.customers.find((c) => c.id === event.customerId);
       this.boarding?.board(event.net, event.customerId, event.stops, customer, this.time);
@@ -2995,7 +3025,10 @@ export class Match {
     waiting: number,
   ): void {
     const fare = self?.fare;
-    if (!fare) {
+    if (fare) {
+      this.passengerColor = PASSENGER_HEX[fare.passenger];
+      this.passengerName = nameFromSeed(fare.customerId);
+    } else {
       this.passengerColor = undefined;
       this.passengerName = undefined;
     }
@@ -3060,7 +3093,9 @@ export class Match {
             rating: ratingLabel(ratingWindow(fare.timeLeft, fare.timeLimit)),
             passenger: fare.passenger,
             label: passengerLabel(fare.passenger),
-            readout: fareReadout(fare, formatMoney),
+            readout: fareReadout(fare, formatMoney, self?.queued, (index) =>
+              this.landmarkName(index),
+            ),
           }
         : undefined,
       objective:

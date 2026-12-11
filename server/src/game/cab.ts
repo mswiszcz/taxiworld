@@ -1,20 +1,21 @@
-import type {
-  ActiveEffect,
-  CabBody,
-  CarId,
-  CarSpec,
-  CarState,
-  DriveInput,
-  Goal,
-  HotShiftMedalId,
-  Platform,
-  ItemId,
-  Landmark,
-  PassengerKind,
-  QuickChatId,
-  ShiftStats,
-  StepResult,
-  Vec2,
+import {
+  CAB_SEATS,
+  type ActiveEffect,
+  type CabBody,
+  type CarId,
+  type CarSpec,
+  type CarState,
+  type DriveInput,
+  type Goal,
+  type HotShiftMedalId,
+  type Platform,
+  type ItemId,
+  type Landmark,
+  type PassengerKind,
+  type QuickChatId,
+  type ShiftStats,
+  type StepResult,
+  type Vec2,
 } from "@taxiworld/shared";
 import type { Leg } from "./customers.ts";
 import type { InputQueue } from "./inputQueue.ts";
@@ -94,6 +95,7 @@ export interface Cab {
   crowdSamples: number;
   streak: number;
   fare: Fare | null;
+  fareQueue: Fare[];
   tips: TipTracker;
   shortcuts: ShortcutTracker | null;
   item: ItemId | null;
@@ -116,4 +118,18 @@ export interface Cab {
   coinBoostShifts: number;
   rep: number;
   hotShiftMedals: Set<HotShiftMedalId>;
+}
+
+export function seatsForFare(fare: Pick<Fare, "later">): number {
+  return 1 + fare.later.length;
+}
+
+export function seatsUsed(cab: Pick<Cab, "fare" | "fareQueue">): number {
+  let used = cab.fare ? seatsForFare(cab.fare) : 0;
+  for (const queued of cab.fareQueue) used += seatsForFare(queued);
+  return used;
+}
+
+export function emptySeats(cab: Pick<Cab, "fare" | "fareQueue">): number {
+  return Math.max(0, CAB_SEATS - seatsUsed(cab));
 }

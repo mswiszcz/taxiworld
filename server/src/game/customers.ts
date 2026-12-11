@@ -238,6 +238,17 @@ export class CustomerPool {
     }
   }
 
+  hasAvailableNear(
+    x: number,
+    y: number,
+    radius: number,
+    net: number,
+    now: number,
+    allowed?: readonly PassengerKind[],
+  ): boolean {
+    return this.nearestIndex(x, y, radius, net, now, allowed) !== -1;
+  }
+
   takeNearest(
     x: number,
     y: number,

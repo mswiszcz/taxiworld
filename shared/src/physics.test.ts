@@ -136,6 +136,45 @@ describe("stepCar", () => {
         stepCar(car, { ...IDLE_INPUT, throttle: -1 }, spec, world, DT);
       expect(forwardSpeedOf(car)).toBeLessThanOrEqual(0);
     });
+
+    it("brakes twice as hard and holds zero against reverse inside a stop zone", () => {
+      const world = emptyCity();
+      const outside = { ...createCarState([0, 0]), vx: 30 };
+      const inside = { ...createCarState([0, 0]), vx: 30 };
+      stepCar(outside, { ...IDLE_INPUT, throttle: -1 }, spec, world, DT);
+      stepCar(inside, { ...IDLE_INPUT, throttle: -1, inStopZone: true }, spec, world, DT);
+      expect(30 - forwardSpeedOf(inside)).toBeCloseTo(2 * (30 - forwardSpeedOf(outside)), 5);
+
+      // Braking through zero in a stop zone holds at 0 during the anti-reverse window
+      const stopping = { ...createCarState([0, 0]), vx: 2 };
+      stepCar(stopping, { ...IDLE_INPUT, throttle: -1, inStopZone: true }, spec, world, DT);
+      expect(forwardSpeedOf(stopping)).toBe(0);
+      for (let i = 0; i < 6; i++) {
+        stepCar(stopping, { ...IDLE_INPUT, throttle: -1, inStopZone: true }, spec, world, DT);
+      }
+      expect(forwardSpeedOf(stopping)).toBe(0);
+
+      // Once the anti-reverse hold expires, holding brake reverses normally
+      for (let i = 0; i < 12; i++) {
+        stepCar(stopping, { ...IDLE_INPUT, throttle: -1, inStopZone: true }, spec, world, DT);
+      }
+      expect(forwardSpeedOf(stopping)).toBeLessThan(0);
+    });
+
+    it("scrubs speed faster with handbrake in a stop zone without slowing full throttle", () => {
+      const world = emptyCity();
+      const handbrakeOut = { ...createCarState([0, 0]), vx: 24 };
+      const handbrakeIn = { ...createCarState([0, 0]), vx: 24 };
+      stepCar(handbrakeOut, { ...IDLE_INPUT, handbrake: true }, spec, world, DT);
+      stepCar(handbrakeIn, { ...IDLE_INPUT, handbrake: true, inStopZone: true }, spec, world, DT);
+      expect(forwardSpeedOf(handbrakeIn)).toBeLessThan(forwardSpeedOf(handbrakeOut) - 1.5);
+
+      const gasOut = { ...createCarState([0, 0]), vx: 20 };
+      const gasIn = { ...createCarState([0, 0]), vx: 20 };
+      stepCar(gasOut, { ...IDLE_INPUT, throttle: 1 }, spec, world, DT);
+      stepCar(gasIn, { ...IDLE_INPUT, throttle: 1, inStopZone: true }, spec, world, DT);
+      expect(forwardSpeedOf(gasIn)).toBeCloseTo(forwardSpeedOf(gasOut), 6);
+    });
   });
 
   it("does not turn while stationary", () => {

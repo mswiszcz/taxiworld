@@ -714,4 +714,25 @@ describe("CarPredictor wave 1 superpowers", () => {
     expressPredictor.applyInput(1, input({ throttle: 1, steer: 0 }));
     expect(expressPredictor.contacts.some((c) => c.knocked)).toBe(true);
   });
+
+  it("matches server zone braking and anti-reverse hold when setStopZone is active", () => {
+    const cityWorld = new CollisionWorld({
+      bounds: { minX: -500, minY: -500, maxX: 500, maxY: 500 },
+      buildings: [],
+      areas: [],
+      roads: [],
+    });
+    const start = { ...createCarState([0, 0], 0, cityWorld), vx: 25 };
+    const server = { ...start };
+    const predictor = new CarPredictor(spec, cityWorld, snapshotOf(start));
+    predictor.setStopZone((x, y) => Math.hypot(x, y) <= 30);
+    const brake = input({ throttle: -1, steer: 0 });
+    for (let seq = 1; seq <= 20; seq++) {
+      predictor.applyInput(seq, brake);
+      stepCar(server, { ...brake, inStopZone: true }, spec, cityWorld, TICK_DT);
+    }
+    expect(predictor.state.x).toBeCloseTo(server.x, 4);
+    expect(predictor.state.vx).toBeCloseTo(server.vx, 4);
+    expect(predictor.state.vx).toBe(0);
+  });
 });

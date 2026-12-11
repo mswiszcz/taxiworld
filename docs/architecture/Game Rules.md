@@ -180,10 +180,11 @@ A bot carrying a group goes to the current leg. Its goal is valid only while the
 
 ## Pickup
 
-A cab picks up the **nearest** available waiting customer within `PICKUP_RADIUS` (**9 m**; **22 m** under Fare & Coin Magnet (at any speed)) when all hold:
+A cab picks up the **nearest** available waiting customer within `PICKUP_RADIUS` (**9 m**; rendered visually at `PICKUP_VISUAL_RADIUS` = **5 m** to leave a generous 4 m lucky buffer; **22 m** under Fare & Coin Magnet at any speed) when all hold:
 
-- on shift, not parked, with no fare;
+- on shift, not parked, with no fare (street pickups require an empty cab; extra seats fill via poaching);
 - speed < `STOPPED_SPEED` (**4.5 m/s**), or speed < `DRIFT_STOP_SPEED` (**7.5 m/s**) while the handbrake is held (a drift-stop; velocity snaps to 0 on pickup);
+- **Zone brake assist:** while actively braking (`throttle < 0`) or holding the handbrake inside an eligible pickup or drop-off ring (`inStopZone`), braking force doubles (`STOP_ZONE.brakeMultiplier` = **2×**), handbrake drag sharpens (`STOP_ZONE.handbrakeDrag` = **4.5**), and braking to zero engages an anti-reverse hold (`STOP_ZONE.antiReverseHoldSeconds` = **0.4 s**) so the cab stops crisply without accidentally backing out of the ring. Driving through at full throttle is unaffected.
 - on the ground (`car.airborne` is false; `z` is absolute height, see [[Terrain and Physics]]);
 - not out of its own time: an unshared clock at zero takes no pickups (`outOfOwnTime` in `server/src/game/simulation.ts`);
 - not in the final **3 s** (`CUSTOMERS.pickupCutoffSeconds`): once an on-shift cab's `timeLeft <= 3 s`, street pickups are blocked, waiting customers are hidden in snapshots, and customer replenishment pauses when every active cab is in cutoff.
@@ -294,13 +295,15 @@ The richest cab on shift with money > 0 wears the crown. It changes hands only w
 
 Takedowns are **boost-only**. A cab is boost-attacking (`isBoostAttacking` in `server/src/game/poaching.ts`) while its nitro is burning, for `POACH.boostGraceSeconds` = **0.75 s** after a boost (nitro), a drift boost, Juggernaut, or Overdrive was active (`boostAttackUntil` on the cab, stamped in `stepCab`), or while Juggernaut or Overdrive is active. An unboosted ram never poaches and never shakes down.
 
-A boosted ram **steals the passenger outright** (`ramPoaches`) when, on the tick two cabs collide:
+A boosted ram **steals a passenger outright** (`ramPoaches`) when, on the tick two cabs collide:
 
-- the attacker is the cab driving harder toward the other (larger velocity component along the line between centres), and is boost-attacking;
-- the victim carries a VIP passenger or wears the [[#Crown]] — a regular fare is never fully stolen by a ram;
-- closing speed (sum of both cabs' velocity components toward each other, measured before the collision is resolved) ≥ **12 m/s** (× `VIP.closingSpeedFactor` for a VIP), or the attacker drives a Juggernaut;
+- the attacker is the boost-attacking cab (or driving harder toward the other when both/neither are fast boost-attacking);
+- the victim carries a VIP passenger (active or queued) or wears the [[#Crown]] — a regular fare is never fully stolen by a ram;
+- closing speed ≥ **12 m/s** (× `VIP.closingSpeedFactor` for a VIP), OR a high-speed boost sideswipe (both attacker speed and relative speed ≥ `POACH.minSideswipeSpeed` = **18 m/s**, scaled by perk/VIP factors), OR the attacker drives a Juggernaut/Kaiju;
 - the attacker is on shift and not parked; a bot attacker has not poached in the last **30 s**;
-- the victim carries a passenger that has been aboard long enough (**3 s**, more for a VIP), has no Juggernaut active, and was not poached in the last **6 s** — see [[#Immunity shield]].
+- the targeted passenger on the victim has been aboard long enough (**3 s**, **1 s** for a VIP), and the victim has no Juggernaut/Kaiju/Tube Express, drop-off shield, or recent **6 s** poach cooldown — see [[#Immunity shield]].
+
+**Plow-through & pair-phasing:** When a boost-poach or boost-shakedown connects cleanly (not intercepted by Royal Escort), the attacker retains at least `POACH.attackerSpeedRetain` (**85 %**) of its pre-impact forward speed instead of bouncing to a stop, the victim retains `POACH.victimSpeedRetain` (**65 %**) speed plus a lateral shove (`POACH.victimLateralShove` = **11 m/s**), and cab-vs-cab collision between that pair phases for `POACH.pairPhaseSeconds` (**0.4 s**) so the attacker slices cleanly past without a next-tick double slam.
 
 A boosted ram that does not fully steal instead **shakes the victim down** (`ramShakedowns`, `Simulation.shakedown`): closing ≥ 12 m/s (or Juggernaut attacker), attacker on shift and not parked (bots still respect their 30 s cooldown), victim on shift and not parked, victim without Juggernaut, and at least `POACH.shakedownCooldownSeconds` = **6 s** since the victim was last poached or shaken down. The attacker gains `POACH.shakedownMoney` = **£12** and `POACH.shakedownCoins` = **5** Cab Coins, refills nitro, and marks the victim as its Revenge target; the victim keeps its passenger, tips, combo and streak tier. Event: `shakedown { net, victim, money, coins }`.
 
@@ -310,11 +313,12 @@ A boosted ram that does not fully steal instead **shakes the victim down** (`ram
 
 Effect:
 
-- **Instant Yoink:** When `cause === "ram"`, the attacker carries no fare (`attacker.fare === null`), and the attacker still has shift clock time left (`!outOfOwnTime(attacker)`), the stolen passenger transfers directly into the attacker's cab (`instant: true`, bypassing street drop & poach hold) with a new fare from the current position to the same destination.
-- Otherwise, the passenger jumps out **4 m** from the victim towards the attacker as a waiting customer with the same destination, fare time and remaining time, and the attacker gets **1.5 s** priority on them.
-- The victim loses the fare's tips, its combo, and one streak tier, and marks the attacker as its **Revenge target** for `POACH.revengeWindowSeconds` = **45 s** (`SelfState.revengeTarget`, highlighted with a `REVENGE +£25` name tag and red/gold minimap dot).
+- **3-Seat Instant Yoink & Queued Legs:** Every cab has `CAB_SEATS` = **3** uniform passenger seats (a solo fare uses 1 seat; a Group uses `1 + later.length` seats). When `cause === "ram"`, the attacker still has shift clock time left (`!outOfOwnTime(attacker)`), and the stolen fare fits in the attacker's empty seats, it transfers directly into the attacker's cab (`instant: true`). If the attacker is empty, it becomes the active fare immediately; if the attacker already carries a fare, it stacks into the back-seat queue (`queued: true`, paused timer, `CarView.vip` immediately lights up if a VIP is queued) and promotes with a fresh route timer (keeping combo and streak) when the active fare finishes.
+- **Single-Seat Steal:** When a stacked victim is poached, only one fare is stolen (VIP first, otherwise the last queued fare); any non-stolen fare stays aboard (promoting to active if the active fare was taken).
+- Otherwise (Shockwave, no room left in the 3 seats, or shift clock expired), the passenger jumps out **4 m** from the victim towards the attacker as a waiting customer with the same destination, fare time and remaining time, and the attacker gets **1.5 s** priority on them.
+- The victim loses the stolen fare's tips, its combo, and one streak tier, and marks the attacker as its **Revenge target** for `POACH.revengeWindowSeconds` = **45 s** (`SelfState.revengeTarget`, highlighted with a `REVENGE +£25` name tag and red/gold minimap dot).
 - The attacker gets a **Poach** tip of `TIPS.poach.amount` (**£10**) × its combo multiplier ([[#Combo]]), the **£10** crown bounty when the victim wore the crown, and `POACH.revengeBounty` (**£25**) if the victim was the attacker's active Revenge target. All are paid straight into the attacker's money. `poaches` increments.
-- Event: `poach { net, victim, customerId, tip, bounty, cause, instant?, revenge? }`.
+- Event: `poach { net, victim, customerId, tip, bounty, cause, instant?, queued?, revenge? }`.
 
 A VIP passenger changes the ram threshold and the pickup immunity, and the released passenger keeps its kind and unpaid legs ([[#Passenger types]]).
 

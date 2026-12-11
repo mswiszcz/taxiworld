@@ -5,7 +5,7 @@ import {
   Matrix4,
   type Object3D,
 } from "three";
-import { GROUP } from "@taxiworld/shared";
+import { CAB_SEATS, GROUP } from "@taxiworld/shared";
 import { idleMotion, motionRows } from "./crowdMotion.ts";
 import { dressed, figureLayer } from "./figures.ts";
 import type { InstanceLayer, PoseRows } from "./instanceLayer.ts";
@@ -34,28 +34,67 @@ export function riderIds(customerId: number, stops: number): number[] {
   return Array.from({ length: count }, (_, seat) => customerId + seat * RIDER_ID_STRIDE);
 }
 
+function fareKey(customerId: number): number {
+  return ((customerId % RIDER_ID_STRIDE) + RIDER_ID_STRIDE) % RIDER_ID_STRIDE;
+}
+
 export class Riders {
-  private readonly seats = new Map<number, Passenger[]>();
+  private readonly seats = new Map<number, Passenger[][]>();
 
   board(net: number, passengers: Passenger[]): void {
-    this.seats.set(net, [...passengers]);
+    this.seats.set(net, passengers.length > 0 ? [[...passengers]] : []);
   }
 
   aboard(net: number): number {
-    return this.seats.get(net)?.length ?? 0;
+    const groups = this.seats.get(net);
+    if (!groups) return 0;
+    let total = 0;
+    for (const group of groups) total += group.length;
+    return total;
   }
 
   leave(net: number, count = Infinity): Passenger[] {
-    const aboard = this.seats.get(net) ?? [];
-    const leaving = aboard.splice(Math.max(0, aboard.length - count));
-    if (aboard.length === 0) this.seats.delete(net);
+    const groups = this.seats.get(net);
+    if (!groups || groups.length === 0) return [];
+    const leaving: Passenger[] = [];
+    let remaining = count;
+    while (remaining > 0 && groups.length > 0) {
+      const group = groups[0]!;
+      const take = Math.min(group.length, remaining);
+      leaving.push(...group.splice(group.length - take, take));
+      remaining -= take;
+      if (group.length === 0) groups.shift();
+    }
+    if (groups.length === 0) this.seats.delete(net);
     return leaving;
   }
 
-  poach(victim: number, attacker: number, fallback: Passenger): Passenger[] {
-    const moved = this.leave(victim);
+  leaveActive(net: number): Passenger[] {
+    const groups = this.seats.get(net);
+    if (!groups || groups.length === 0) return [];
+    const leaving = groups.shift()!;
+    if (groups.length === 0) this.seats.delete(net);
+    return leaving;
+  }
+
+  poach(victim: number, attacker: number, fallback: Passenger, instant = true): Passenger[] {
+    const groups = this.seats.get(victim);
+    let moved: Passenger[] = [];
+    if (groups && groups.length > 0) {
+      const targetKey = fareKey(fallback.customerId);
+      const match = groups.findIndex((group) =>
+        group.some((rider) => fareKey(rider.customerId) === targetKey),
+      );
+      moved = match !== -1 ? groups.splice(match, 1)[0]! : groups.pop()!;
+      if (groups.length === 0) this.seats.delete(victim);
+    }
     const passengers = moved.length > 0 ? moved : [fallback];
-    this.seats.set(attacker, passengers);
+    if (instant) {
+      const existing = this.seats.get(attacker) ?? [];
+      const room = Math.max(0, CAB_SEATS - this.aboard(attacker));
+      const added = passengers.slice(0, room);
+      if (added.length > 0) this.seats.set(attacker, [...existing, added]);
+    }
     return passengers;
   }
 
@@ -65,9 +104,15 @@ export class Riders {
 
   seated(net: number, hasFare: boolean, jumping: ReadonlySet<number>): Seating {
     if (!hasFare) return [];
-    return (this.seats.get(net) ?? []).map((passenger) =>
-      jumping.has(passenger.customerId) ? undefined : passenger,
-    );
+    const groups = this.seats.get(net);
+    if (!groups) return [];
+    const result: (Passenger | undefined)[] = [];
+    for (const group of groups) {
+      for (const passenger of group) {
+        result.push(jumping.has(passenger.customerId) ? undefined : passenger);
+      }
+    }
+    return result;
   }
 }
 

@@ -78,6 +78,7 @@ export interface PoachFacts {
   tip: number;
   bounty: number;
   instant?: boolean;
+  queued?: boolean;
   revenge?: number;
 }
 
@@ -89,6 +90,7 @@ export function poachNotice(
   if (event.net === selfNet) {
     const verb = event.instant ? "YOINKED" : "POACHED";
     const lines = [`${verb}! +${formatMoney(event.tip)}`];
+    if (event.queued) lines.push("QUEUED IN BACK SEAT");
     if (event.bounty > 0) lines.push(`+${formatMoney(event.bounty)} BOUNTY`);
     if (event.revenge && event.revenge > 0) lines.push(`+${formatMoney(event.revenge)} REVENGE`);
     return { lines, tone: "good" };

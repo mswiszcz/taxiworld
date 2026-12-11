@@ -20,6 +20,7 @@ import {
   SIREN_PLOW_FLING_SPEED,
   SPEED_BONUS,
   SPLASH_PENALTY_SECONDS,
+  STOP_ZONE,
   TIPS,
   TRAFFIC_MAX_CARS,
   VERTICAL_CLEARANCE,
@@ -672,7 +673,9 @@ export class SoloSession {
 
       const applied = applyEffects(this.spec, input, this.effects);
       effectiveSpec = applied.spec;
-      result = stepCar(this.car, applied.input, effectiveSpec, this.world, dt);
+      const inStopZone = this.inStopZone();
+      const stepInput = inStopZone ? { ...applied.input, inStopZone } : applied.input;
+      result = stepCar(this.car, stepInput, effectiveSpec, this.world, dt);
     }
 
     if (hasEffect(this.effects, "royalEscort")) {
@@ -1132,7 +1135,10 @@ export class SoloSession {
         const picked = this.customers.find(
           (customer) => Math.hypot(customer.x - this.car.x, customer.y - this.car.y) <= pickupRange,
         );
-        if (picked) this.boardCustomer(picked, events);
+        if (picked) {
+          this.boardCustomer(picked, events);
+          if (!magnetized) this.car.brakeHold = STOP_ZONE.antiReverseHoldSeconds;
+        }
       }
       return;
     }
@@ -1155,7 +1161,23 @@ export class SoloSession {
     );
     if (dist <= DROPOFF_RADIUS && stopOk) {
       this.completeDropoff(events);
+      if (!magnetized) this.car.brakeHold = STOP_ZONE.antiReverseHoldSeconds;
     }
+  }
+
+  private inStopZone(): boolean {
+    if (this.car.airborne) return false;
+    if (this.fare) {
+      return (
+        Math.hypot(this.fare.destination[0] - this.car.x, this.fare.destination[1] - this.car.y) <=
+        DROPOFF_RADIUS
+      );
+    }
+    if (this.inPickupCutoff()) return false;
+    const radius = this.pickupRadius;
+    return this.customers.some(
+      (customer) => Math.hypot(customer.x - this.car.x, customer.y - this.car.y) <= radius,
+    );
   }
 
   private updateClock(dt: number, events: SoloEvent[]): void {

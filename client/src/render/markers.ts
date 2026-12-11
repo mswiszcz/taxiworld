@@ -26,7 +26,12 @@ import {
   type Object3D,
   type Texture,
 } from "three";
-import { CHAOS_ORBS, DROPOFF_RADIUS, type ChaosOrbKind } from "@taxiworld/shared";
+import {
+  CHAOS_ORBS,
+  DROPOFF_RADIUS,
+  PICKUP_VISUAL_RADIUS,
+  type ChaosOrbKind,
+} from "@taxiworld/shared";
 import { REFLECTION, reflectSky } from "./models/parts.ts";
 import { withHeroRim, withStylizedWrap } from "./stylizedLighting.ts";
 import { bakedAo, withVertexAo } from "./vertexAo.ts";
@@ -80,7 +85,7 @@ const GUIDE_GREEN = { color: "#3be37a", emissive: "#13a64a" } as const;
 const GUIDE_YELLOW = { color: "#ffc21a", emissive: "#e39a00" } as const;
 const BEACON_GREEN_ACCENT = "#3be37a";
 const BEACON_YELLOW_ACCENT = "#ffc21a";
-const PICKUP_RADIUS = 2.4;
+const PICKUP_RING_RADIUS = PICKUP_VISUAL_RADIUS;
 const FROZEN_TIME = 0.37;
 export const DISPLAY_FONT = '"Lilita One", "Arial Black", system-ui, sans-serif';
 
@@ -872,7 +877,7 @@ export class PickupRing {
   private layout: PickupGlowLayout;
 
   constructor(
-    private readonly radius = PICKUP_RADIUS,
+    private readonly radius = PICKUP_RING_RADIUS,
     private readonly effects: MarkerEffects = FULL_EFFECTS,
     private colorblind = false,
   ) {

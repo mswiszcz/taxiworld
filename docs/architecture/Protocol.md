@@ -130,6 +130,7 @@ interface SelfState {
     bonus; // calm bonus left (nervous), sightseeing money so far (tourist), else 0
     stopsLeft; // drop-offs after this one (group only)
   };
+  queued?: { destination: number; passenger: PassengerKind; stops: number }[]; // back-seat poached queue (omitted when empty)
   item: ItemId | null;
   effects: { kind: EffectKind; remaining: number }[];
   streak: number;
@@ -168,7 +169,7 @@ All events carry `net`, the cab they are about. Clients receive their own events
 | `scare`         | `bonus` (calm bonus left)                                                                                                                                                                                                                                              |
 | `sight`         | `landmark` (index), `amount` (sightseeing tip paid), `bonus` (sightseeing money so far)                                                                                                                                                                                |
 | `splash`        | –                                                                                                                                                                                                                                                                      |
-| `poach`         | `victim`, `customerId`, `tip`, `bounty`, `cause` (`ram` \| `shockwave`)                                                                                                                                                                                                |
+| `poach`         | `victim`, `customerId`, `tip`, `bounty`, `cause` (`ram` \| `shockwave`), `instant?`, `queued?`, `revenge?`                                                                                                                                                             |
 | `shakedown`     | `victim`, `money`, `coins` — boost-only takedown on a regular cab: the victim keeps its passenger, tips, combo and streak; the attacker gains the money and Cab Coins                                                                                                  |
 | `shockwave`     | `x`, `y`, `radius`, `cause?` (`"shockwave"` \| `"vault"`) — radial blast from Shockwave Blast or Rocket Vault landing                                                                                                                                                  |
 | `pinballBounce` | `x`, `y` — ricochet burst emitted while the Pinball Bomb `pinball` effect is active                                                                                                                                                                                    |

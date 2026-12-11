@@ -141,4 +141,34 @@ describe("Boarding.poach", () => {
     target.poach(CAB, 1, group.id, LATER);
     expect(target.animate(LATER + 0.1).hidden).toEqual(new Set(riderIds(group.id, 3)));
   });
+
+  it("stacks an instant yoink into a spare seat and alights the front fare first", () => {
+    const target = boarding();
+    const vip: CustomerView = { ...customer, id: 19, passenger: "vip", stops: 1 };
+    target.board(CAB, customer.id, 1, customer, 0);
+    target.board(1, vip.id, 1, vip, 0);
+    target.animate(LATER);
+    target.poach(1, CAB, vip.id, LATER, true);
+    target.animate(LATER * 2);
+    expect(seatedIds(target)).toEqual([customer.id, vip.id]);
+
+    target.alight(CAB, LATER * 2, 1);
+    expect(seatedIds(target)).toEqual([vip.id]);
+  });
+
+  it("removes only the poached fare from a stacked victim", () => {
+    const target = boarding();
+    const vip: CustomerView = { ...customer, id: 19, passenger: "vip", stops: 1 };
+    target.board(1, customer.id, 1, customer, 0);
+    target.board(2, vip.id, 1, vip, 0);
+    target.animate(LATER);
+    target.poach(2, 1, vip.id, LATER, true);
+    target.animate(LATER * 2);
+    target.poach(1, CAB, vip.id, LATER * 2, true);
+    target.animate(LATER * 3);
+    expect(target.riders.seated(1, true, new Set()).map((r) => r?.customerId)).toEqual([
+      customer.id,
+    ]);
+    expect(seatedIds(target)).toEqual([vip.id]);
+  });
 });

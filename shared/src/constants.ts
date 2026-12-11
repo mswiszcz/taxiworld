@@ -32,10 +32,17 @@ export const TRAFFIC_CONTACT_BODY = {
 export const CAR_WIDTH_SHARE = 0.46;
 export const TRAFFIC_FLING = { base: 1.3, perKick: 0.06, maxSpeed: 45 } as const;
 
+export const CAB_SEATS = 3;
 export const PICKUP_RADIUS = 9;
+export const PICKUP_VISUAL_RADIUS = 5;
 export const DROPOFF_RADIUS = 14;
 export const STOPPED_SPEED = 4.5;
 export const DRIFT_STOP_SPEED = 7.5;
+export const STOP_ZONE = {
+  brakeMultiplier: 2,
+  handbrakeDrag: 4.5,
+  antiReverseHoldSeconds: 0.4,
+} as const;
 
 export const FARE_BASE = 5;
 export const FARE_PER_METER = 0.02;
@@ -104,6 +111,7 @@ export const SURGE = {
 
 export const POACH = {
   minClosingSpeed: 12,
+  minSideswipeSpeed: 18,
   pickupImmunitySeconds: 3,
   victimCooldownSeconds: 6,
   jumpOutDistance: 4,
@@ -118,6 +126,10 @@ export const POACH = {
   boostGraceSeconds: 0.75,
   dropoffShieldRadius: 100,
   dropoffShieldSeconds: 3,
+  attackerSpeedRetain: 0.85,
+  victimSpeedRetain: 0.65,
+  victimLateralShove: 11,
+  pairPhaseSeconds: 0.4,
 } as const;
 
 export const PARCELS = {

@@ -1,4 +1,5 @@
 import {
+  CAB_SEATS,
   NERVOUS,
   POACH,
   PICKUP_RADIUS,
@@ -11,7 +12,16 @@ import {
 } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import { buildTestCity, buildTestRuntime, regularCustomers } from "../test/fixtures.ts";
-import { carrying, dropoffOf, join, ofKind, park, run, setup } from "../test/simulation.ts";
+import {
+  carrying,
+  deliver,
+  dropoffOf,
+  join,
+  ofKind,
+  park,
+  run,
+  setup,
+} from "../test/simulation.ts";
 import type { Cab } from "./cab.ts";
 import type { Leg } from "./customers.ts";
 import type { Simulation } from "./simulation.ts";
@@ -97,6 +107,7 @@ describe("poaching", () => {
       const { sim, attacker, victim } = vipDuel();
       ram(sim, attacker, victim, 15);
       expect(sim.selfState(victim).revengeTarget).toBe(attacker.net);
+      run(sim, POACH.pairPhaseSeconds + TICK_DT);
       attacker.fare!.aboardSeconds = POACH.pickupImmunitySeconds + 1;
       const [revengePoach] = ofKind(ram(sim, victim, attacker, 15), "poach");
       expect(revengePoach).toMatchObject({
@@ -125,9 +136,11 @@ describe("poaching", () => {
       expect(gap).toBeCloseTo(POACH.jumpOutDistance, 0);
     });
 
-    it("keeps destination and fare time when attacker already carries a fare", () => {
+    it("keeps destination and fare time when attacker has all seats full", () => {
       const { sim, attacker, victim, fare } = vipDuel();
-      carrying(sim, attacker);
+      const active = carrying(sim, attacker);
+      attacker.fareQueue.push({ ...active, customerId: active.customerId + 100 });
+      attacker.fareQueue.push({ ...active, customerId: active.customerId + 101 });
       const timeLeft = fare.timeLeft;
       const [poach] = ofKind(ram(sim, attacker, victim, 15), "poach");
       expect(poach!.instant).toBeUndefined();
@@ -160,12 +173,15 @@ describe("poaching", () => {
       ]);
     });
 
-    it("lets the attacker pick up first after dropping their own fare", () => {
+    it("lets a full attacker pick up first after emptying their cab", () => {
       const { sim, attacker, victim } = vipDuel();
-      carrying(sim, attacker);
+      const active = carrying(sim, attacker);
+      attacker.fareQueue.push({ ...active, customerId: active.customerId + 100 });
+      attacker.fareQueue.push({ ...active, customerId: active.customerId + 101 });
       const [poach] = ofKind(ram(sim, attacker, victim, 15), "poach");
       const customer = sim.customers.all.find((c) => c.id === poach!.customerId)!;
       attacker.fare = null;
+      attacker.fareQueue = [];
       park(attacker, [customer.position[0] + 2, customer.position[1]]);
       sim.step();
       expect((attacker.fare as { customerId: number } | null)?.customerId).toBe(customer.id);
@@ -530,6 +546,103 @@ describe("poaching", () => {
       sim.step();
       expect(victim.fare?.dropoffShieldTriggered).toBe(true);
       expect(sim.carView(victim).immune).toBe(true);
+    });
+  });
+
+  describe("with plow-through momentum and pair-phasing", () => {
+    it("preserves a light attacker's forward speed when yoinking a stopped heavy cab", () => {
+      const { sim } = setup();
+      const victim = join(sim, "victim", { car: "pickup" });
+      const attacker = join(sim, "attacker", { car: "hatch" });
+      regularCustomers(sim);
+      const fare = carrying(sim, victim);
+      Object.assign(fare, { passenger: "vip", aboardSeconds: 5 });
+      attacker.fare = null;
+
+      const [poach] = ofKind(ram(sim, attacker, victim, 36), "poach");
+      expect(poach?.instant).toBe(true);
+      expect(attacker.car.vx).toBeGreaterThanOrEqual(36 * POACH.attackerSpeedRetain - 1);
+      expect(Math.abs(victim.car.vy)).toBeGreaterThan(5);
+
+      // Next tick stays phased through the victim instead of re-colliding to a halt
+      const vxAfterPoach = attacker.car.vx;
+      sim.step();
+      expect(attacker.car.vx).toBeGreaterThan(vxAfterPoach * 0.8);
+    });
+
+    it("poaches a VIP on a high-speed parallel boost sideswipe", () => {
+      const { sim, attacker, victim } = vipDuel();
+      park(victim, [0, 0]);
+      victim.car.vx = 10;
+      park(attacker, [0, -1.9]);
+      attacker.car.vx = 35;
+      attacker.car.vy = 0.5;
+      attacker.boostAttackUntil = sim.now + POACH.boostGraceSeconds;
+      attacker.car.boosting = true;
+      const [poach] = ofKind(sim.step(), "poach");
+      expect(poach?.instant).toBe(true);
+    });
+  });
+
+  describe("with 3-seat queued poach stacking", () => {
+    it("stacks a yoinked VIP into an empty back seat and promotes on dropoff", () => {
+      const { sim, attacker, victim, fare: vipFare } = vipDuel();
+      const regular = carrying(sim, attacker);
+      attacker.tips.pay("drift", sim.now);
+
+      const [poach] = ofKind(ram(sim, attacker, victim, 15), "poach");
+      expect(poach).toMatchObject({ instant: true, queued: true, customerId: vipFare.customerId });
+      expect(attacker.fare?.customerId).toBe(regular.customerId);
+      expect(attacker.fareQueue).toHaveLength(1);
+      expect(attacker.fareQueue[0]?.customerId).toBe(vipFare.customerId);
+      expect(sim.carView(attacker).vip).toBe(true);
+      expect(sim.selfState(attacker).queued).toEqual([
+        { destination: vipFare.destinationIndex, passenger: "vip", stops: 1 },
+      ]);
+
+      // Queued VIP timer stays paused while active regular fare ticks down
+      const queuedTimeBefore = attacker.fareQueue[0]!.timeLeft;
+      run(sim, 1);
+      expect(attacker.fareQueue[0]!.timeLeft).toBe(queuedTimeBefore);
+      expect(attacker.fareQueue[0]!.aboardSeconds).toBeGreaterThan(0.9);
+
+      // Delivering the active regular fare promotes the VIP, keeps combo, and sets stopsLeft = 1
+      const [dropoff] = ofKind(deliver(sim, attacker), "dropoff");
+      expect(dropoff).toMatchObject({
+        stopsLeft: 1,
+        next: vipFare.destinationIndex,
+      });
+      expect((attacker.fare as { customerId: number } | null)?.customerId).toBe(vipFare.customerId);
+      expect(attacker.fareQueue).toEqual([]);
+      expect(attacker.stats.fares).toBe(1);
+      expect(attacker.tips.currentCombo(sim.now)).toBeGreaterThan(1);
+    });
+
+    it("only steals the queued VIP from a stacked victim, leaving their regular fare aboard", () => {
+      const { sim, attacker, victim, fare: vipFare } = vipDuel();
+      const victimRegular = carrying(sim, attacker);
+      // Give victim [regular (active), vip (queued)]
+      victim.fare = victimRegular;
+      victim.fareQueue = [{ ...vipFare, aboardSeconds: 5 }];
+      attacker.fare = null;
+
+      const [poach] = ofKind(ram(sim, attacker, victim, 15), "poach");
+      expect(poach).toMatchObject({ instant: true, customerId: vipFare.customerId });
+      expect(victim.fare?.customerId).toBe(victimRegular.customerId);
+      expect(victim.fareQueue).toEqual([]);
+      expect((attacker.fare as { customerId: number } | null)?.customerId).toBe(vipFare.customerId);
+    });
+
+    it("caps stacked poaches at CAB_SEATS seats", () => {
+      const { sim, attacker, victim } = vipDuel();
+      const first = carrying(sim, attacker);
+      attacker.fareQueue.push({ ...first, customerId: first.customerId + 10 });
+      expect(CAB_SEATS).toBe(3);
+
+      // Seat 3 fits via instant yoink
+      const [poach3] = ofKind(ram(sim, attacker, victim, 15), "poach");
+      expect(poach3).toMatchObject({ instant: true, queued: true });
+      expect(attacker.fareQueue).toHaveLength(2);
     });
   });
 });

@@ -91,6 +91,10 @@ describe("binarySnapshot", () => {
           bonus: 40.5,
           stopsLeft: 2,
         },
+        queued: [
+          { destination: 3, passenger: "vip", stops: 1 },
+          { destination: 9, passenger: "regular", stops: 1 },
+        ],
         item: "overdrive",
         effects: [
           { kind: "overdrive", remaining: 5.25 },

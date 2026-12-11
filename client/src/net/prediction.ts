@@ -1,5 +1,6 @@
 import {
   DECK_STEP,
+  STOP_ZONE,
   TICK_DT,
   VERTICAL_CLEARANCE,
   applyEffects,
@@ -98,6 +99,7 @@ export class CarPredictor {
   private knocked = new Map<number, number>();
   private ackedKnocks: ReadonlyMap<number, number> = new Map();
   private touched: TrafficContact[] = [];
+  private stopZone: ((x: number, y: number) => boolean) | undefined;
   readonly offset: CorrectionOffset = { x: 0, y: 0, z: 0, heading: 0 };
 
   constructor(
@@ -136,6 +138,14 @@ export class CarPredictor {
 
   setTraffic(traffic: readonly TrafficBody[]): void {
     this.traffic = traffic;
+  }
+
+  setStopZone(zone: ((x: number, y: number) => boolean) | undefined): void {
+    this.stopZone = zone;
+  }
+
+  holdBrake(): void {
+    this.car.brakeHold = STOP_ZONE.antiReverseHoldSeconds;
   }
 
   applyInput(seq: number, input: DriveInput): StepResult {
@@ -189,7 +199,9 @@ export class CarPredictor {
 
   private step(input: DriveInput, ticksAhead: number, touched?: TrafficContact[]): StepResult {
     const driven = applyEffects(this.spec, input, this.effects);
-    const result = stepCar(this.car, driven.input, driven.spec, this.world, TICK_DT);
+    const inStopZone = driven.input.inStopZone ?? this.stopZone?.(this.car.x, this.car.y) ?? false;
+    const stepInput = inStopZone ? { ...driven.input, inStopZone } : driven.input;
+    const result = stepCar(this.car, stepInput, driven.spec, this.world, TICK_DT);
     this.effects = tickEffects(this.effects, TICK_DT);
     this.forgetKnocks();
     const body = applyEffects(this.spec, input, this.effects).spec;
@@ -275,6 +287,7 @@ export class CarPredictor {
       driftCharge: server.drifting ? hidden.driftCharge : 0,
       nitro: server.nitro,
       boosting: server.boosting,
+      brakeHold: hidden.brakeHold ?? 0,
     };
   }
 

@@ -11,7 +11,13 @@ import {
   type Object3D,
 } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { HAIR_COLORS, SKIN_TONES, mulberry32, type PassengerKind } from "@taxiworld/shared";
+import {
+  HAIR_COLORS,
+  PICKUP_VISUAL_RADIUS,
+  SKIN_TONES,
+  mulberry32,
+  type PassengerKind,
+} from "@taxiworld/shared";
 import type { ZoneColours } from "../instanceLayer.ts";
 import { RIG_BONES } from "./crowdRig.ts";
 import {
@@ -344,7 +350,7 @@ export function warmFigureGeometries(): void {
 }
 
 export function customerRingGeometry(): BufferGeometry {
-  const ring = new RingGeometry(2.2, 2.8, 32);
+  const ring = new RingGeometry(PICKUP_VISUAL_RADIUS - 0.55, PICKUP_VISUAL_RADIUS, 40);
   ring.rotateX(-Math.PI / 2);
   return ring;
 }
