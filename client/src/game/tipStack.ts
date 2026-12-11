@@ -2,6 +2,40 @@ export const TIP_LIFETIME = 2.4;
 export const TIP_LIMIT = 4;
 export const COMBO_WINDOW = 3;
 
+export type ComboTier = "none" | "warm" | "fire" | "overdrive" | "unstoppable";
+export type ComboAudioTier = "fire" | "overdrive" | "unstoppable";
+
+export const COMBO_TIERS = {
+  warm: 2,
+  fire: 5,
+  overdrive: 8,
+  unstoppable: 11,
+} as const;
+
+const COMBO_TIER_RANK: Record<ComboTier, number> = {
+  none: 0,
+  warm: 1,
+  fire: 2,
+  overdrive: 3,
+  unstoppable: 4,
+};
+
+export function comboTierOf(combo: number): ComboTier {
+  if (combo >= COMBO_TIERS.unstoppable) return "unstoppable";
+  if (combo >= COMBO_TIERS.overdrive) return "overdrive";
+  if (combo >= COMBO_TIERS.fire) return "fire";
+  if (combo >= COMBO_TIERS.warm) return "warm";
+  return "none";
+}
+
+export function comboTierRank(tier: ComboTier): number {
+  return COMBO_TIER_RANK[tier];
+}
+
+export function isComboAudioTier(tier: ComboTier): tier is ComboAudioTier {
+  return tier === "fire" || tier === "overdrive" || tier === "unstoppable";
+}
+
 export interface TipPanel {
   key: string;
   title: string;
@@ -51,9 +85,13 @@ export class ComboMeter {
   private combo = 0;
   private lastTip = -Infinity;
 
-  record(combo: number, now: number): void {
+  record(combo: number, now: number): ComboTier | null {
+    const prevCombo = this.shown(now) > 0 ? this.combo : combo > this.combo ? this.combo : 0;
+    const prevTier = comboTierOf(prevCombo);
     this.combo = combo;
     this.lastTip = now;
+    const nextTier = comboTierOf(this.shown(now));
+    return comboTierRank(nextTier) > comboTierRank(prevTier) ? nextTier : null;
   }
 
   reset(): void {

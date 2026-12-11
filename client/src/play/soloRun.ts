@@ -72,7 +72,7 @@ import {
   remainingRoute,
 } from "../game/navigation.ts";
 import { NitroGauge } from "../game/nitro.ts";
-import { ComboMeter } from "../game/tipStack.ts";
+import { ComboMeter, isComboAudioTier } from "../game/tipStack.ts";
 import { dropoffLabel, objective } from "../game/objective.ts";
 import { parsedPersona } from "../game/parsedPersona.ts";
 import { driftSteerSign, driftStopInput, driftStopped } from "../game/shiftEnd.ts";
@@ -1006,6 +1006,13 @@ export class SoloRun {
     }
   }
 
+  private recordCombo(combo: number): void {
+    const entered = this.comboAudio.record(combo, this.time);
+    if (entered && isComboAudioTier(entered)) {
+      this.audio.sound.comboTier(entered);
+    }
+  }
+
   private shatterCombo(hud: Hud): void {
     const broke = this.comboAudio.shown(this.time) > 1;
     this.comboAudio.reset();
@@ -1174,7 +1181,7 @@ export class SoloRun {
             stunts: event.stunts,
           }),
         );
-        this.comboAudio.record(event.combo, this.time);
+        this.recordCombo(event.combo);
         buzz(BUZZ_SHORT);
         if (event.reason === "air" || event.reason === "stunt" || event.reason === "drift") {
           this.chatter.react(event.reason, Boolean(session.fare), this.time, this.frame);

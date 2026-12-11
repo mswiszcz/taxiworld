@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { COMBO_WINDOW, ComboMeter, TIP_LIFETIME, TipStack } from "./tipStack.ts";
+import { COMBO_WINDOW, comboTierOf, ComboMeter, TIP_LIFETIME, TipStack } from "./tipStack.ts";
 
 const panel = (key: string, value = "+£1.00", combo = 1) => ({
   key,
@@ -101,6 +101,35 @@ describe("ComboMeter", () => {
       expect(meter.remaining(10 + COMBO_WINDOW / 2)).toBeCloseTo(0.5);
       expect(meter.remaining(10 + COMBO_WINDOW)).toBe(0);
       expect(meter.remaining(10 + COMBO_WINDOW + 1)).toBe(0);
+    });
+  });
+
+  describe("combo tiers", () => {
+    it("maps combo counts to none, warm, fire, overdrive, and unstoppable", () => {
+      expect(comboTierOf(1)).toBe("none");
+      expect(comboTierOf(2)).toBe("warm");
+      expect(comboTierOf(4)).toBe("warm");
+      expect(comboTierOf(5)).toBe("fire");
+      expect(comboTierOf(7)).toBe("fire");
+      expect(comboTierOf(8)).toBe("overdrive");
+      expect(comboTierOf(10)).toBe("overdrive");
+      expect(comboTierOf(11)).toBe("unstoppable");
+      expect(comboTierOf(16)).toBe("unstoppable");
+    });
+
+    it("returns a tier only when escalating into a higher tier and resets cleanly", () => {
+      const meter = new ComboMeter();
+      expect(meter.record(1, 10)).toBeNull();
+      expect(meter.record(2, 11)).toBe("warm");
+      expect(meter.record(3, 12)).toBeNull();
+      expect(meter.record(5, 13)).toBe("fire");
+      // Even if the 3s HUD window ticks out, 5 -> 6 does not re-trigger fire
+      expect(meter.record(6, 13 + COMBO_WINDOW + 0.5)).toBeNull();
+      expect(meter.record(8, 17)).toBe("overdrive");
+      expect(meter.record(11, 18)).toBe("unstoppable");
+
+      meter.reset();
+      expect(meter.record(5, 19)).toBe("fire");
     });
   });
 });

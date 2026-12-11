@@ -1,6 +1,7 @@
 import type { QuickChatId } from "@taxiworld/shared";
 import type { CarId } from "../../../shared/src/roster.ts";
 import type { HornVariant } from "../game/cabLook.ts";
+import type { ComboAudioTier } from "../game/tipStack.ts";
 import { Gearbox } from "./gearbox.ts";
 import { audioEngine, type AudioBuses, type AudioEngine } from "./audioEngine.ts";
 import { bark } from "./bark.ts";
@@ -8,6 +9,7 @@ import { dbToGain, mixStore, type MixStore } from "./mix.ts";
 import type { SoundId } from "./mixFile.ts";
 import {
   clipGain,
+  COMBO_TIER_SFX,
   EMOTE_SFX,
   ENGINE_LOOPS,
   HORN_SFX,
@@ -85,6 +87,7 @@ const FALLBACK_LEVEL: Partial<Record<SoundId, number>> = {
   turboBov: -22,
   nitroEmpty: -22,
   trafficHonk: -21,
+  comboTier: -20,
   comboBreak: -21,
   slam: -19,
   poach: -20,
@@ -310,6 +313,7 @@ export class Sound {
   private nitroBurnLoop: EngineLoopVoice | undefined;
   private windRushLoop: EngineLoopVoice | undefined;
   private wetSprayLoop: EngineLoopVoice | undefined;
+  private comboTierVoice: EngineLoopVoice | undefined;
   private engineLoops: EngineLoopVoice[] | undefined;
   private slipstreamOsc1: OscillatorNode | undefined;
   private slipstreamOsc2: OscillatorNode | undefined;
@@ -965,10 +969,30 @@ export class Sound {
     this.tone("sawtooth", 390 * rate, now, 0.18, 0.12, this.out("trafficHonk", spatial));
   }
 
+  /** Plays the tier-entry ignition sound when crossing into Fire, Overdrive, or Unstoppable. */
+  comboTier(tier: ComboAudioTier): void {
+    const context = this.buses?.context;
+    if (!context) return;
+    this.stopComboTierVoice();
+    const voice = this.clipPool(COMBO_TIER_SFX[tier], "comboTier", 1, 1, undefined, (done) => {
+      if (this.comboTierVoice?.source === done.source) this.comboTierVoice = undefined;
+    });
+    if (voice) {
+      this.comboTierVoice = { source: voice.source, gain: voice.gain };
+      return;
+    }
+    const now = context.currentTime;
+    const out = this.out("comboTier");
+    const [startHz, endHz] =
+      tier === "unstoppable" ? [420, 2800] : tier === "overdrive" ? [340, 2200] : [220, 1400];
+    this.sweep(now, 0.35, 0.24, startHz, endHz, out);
+  }
+
   /** Plays a deflating sting when an active style combo breaks. */
   comboBreak(): void {
     const context = this.buses?.context;
     if (!context) return;
+    this.stopComboTierVoice();
     if (this.clip("comboBreak")) return;
     this.burst(context.currentTime, 0.24, 0.16, "bandpass", 1800, this.out("comboBreak"));
   }
@@ -1053,6 +1077,7 @@ export class Sound {
     this.windRushLoop = undefined;
     this.stopLoopVoice(this.wetSprayLoop);
     this.wetSprayLoop = undefined;
+    this.stopComboTierVoice();
     this.stopEngineLoops();
     this.lastThrottle = 0;
     this.lastBurbleAt = 0;
@@ -1226,6 +1251,20 @@ export class Sound {
     }
     source.start(0, clip.loopStart);
     return { source, gain, filter };
+  }
+
+  private stopComboTierVoice(): void {
+    const voice = this.comboTierVoice;
+    if (!voice) return;
+    this.comboTierVoice = undefined;
+    voice.source.onended = null;
+    try {
+      voice.source.stop();
+    } catch {
+      // Ignore if already stopped.
+    }
+    voice.source.disconnect();
+    voice.gain.disconnect();
   }
 
   private stopLoopVoice(voice: EngineLoopVoice | undefined): void {

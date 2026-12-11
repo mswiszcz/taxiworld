@@ -27,7 +27,15 @@ import type { NitroView } from "../game/nitro.ts";
 import type { MinimapMode } from "../game/minimapMode.ts";
 import type { Objective } from "../game/objective.ts";
 import { clockBonusLabel, tickToward } from "../game/presentation.ts";
-import { ComboMeter, TipStack, type TipEntry, type TipPanel } from "../game/tipStack.ts";
+import {
+  comboTierOf,
+  comboTierRank,
+  ComboMeter,
+  TipStack,
+  type ComboTier,
+  type TipEntry,
+  type TipPanel,
+} from "../game/tipStack.ts";
 import type { MissionCard } from "../game/wallet.ts";
 import { isTouchMode } from "../input/touchMode.ts";
 import { el, setText } from "./dom.ts";
@@ -52,6 +60,12 @@ const BURST_MS = 1600;
 const NITRO_CELLS = 5;
 const NO_FARE_COLOR = "#9aa0ab";
 const REVERSED_GRADES = [...LICENCE_GRADES].reverse();
+const COMBO_TIER_LABELS: Record<Exclude<ComboTier, "none">, string> = {
+  warm: "Combo",
+  fire: "On Fire!",
+  overdrive: "Overdrive!",
+  unstoppable: "Unstoppable!",
+};
 
 export type ToastTone = "good" | "bad" | "info";
 
@@ -253,17 +267,32 @@ export class Hud {
   private readonly tipNodes = new Map<number, HTMLElement>();
   private readonly tips = new TipStack();
   private readonly comboMeter = new ComboMeter();
-  private readonly comboLabel = el("span", { class: "hud-combo-label ink" }, "Combo");
+  private readonly comboLabel = el(
+    "span",
+    { class: "hud-combo-label ink" },
+    COMBO_TIER_LABELS.warm,
+  );
   private readonly comboValue = el("span", { class: "hud-combo-value ink" });
+  private readonly comboBurst = el("span", { class: "hud-combo-burst", "aria-hidden": "true" });
+  private readonly comboFx = el(
+    "span",
+    { class: "hud-combo-fx", "aria-hidden": "true" },
+    el("span", { class: "hud-combo-arc" }),
+    ...Array.from({ length: 6 }, (_, i) =>
+      el("span", { class: "hud-combo-mote", style: `--i:${i}` }),
+    ),
+  );
   private readonly comboFuseFill = el("span", { class: "hud-combo-fuse-fill" });
   private readonly combo = el(
     "div",
     { class: "hud-combo", hidden: true, "aria-hidden": "true" },
-    el("div", { class: "hud-combo-main" }, this.comboLabel, this.comboValue),
+    this.comboBurst,
+    el("div", { class: "hud-combo-main" }, this.comboLabel, this.comboValue, this.comboFx),
     el("span", { class: "hud-combo-fuse-track" }, this.comboFuseFill),
     el("span", { class: "hud-combo-streaks" }),
   );
   private shownCombo = 0;
+  private shownComboTier: ComboTier = "none";
   private comboGen = 0;
   private lastFuseTransform = "";
   private readonly action = el(
@@ -871,15 +900,21 @@ export class Hud {
       );
       this.schedule(() => {
         if (gen !== this.comboGen) return;
-        this.comboMeter.reset();
-        this.shownCombo = 0;
-        this.combo.hidden = true;
+        this.clearShownCombo();
       }, 390);
       return;
     }
+    this.clearShownCombo();
+  }
+
+  private clearShownCombo(): void {
     this.comboMeter.reset();
     this.shownCombo = 0;
+    this.shownComboTier = "none";
     this.combo.hidden = true;
+    this.combo.classList.remove("is-tier-up", "is-bump");
+    delete this.combo.dataset.heat;
+    setText(this.comboLabel, COMBO_TIER_LABELS.warm);
   }
 
   burst(lines: readonly string[], tone: ToastTone): void {
@@ -1225,12 +1260,27 @@ export class Hud {
     const combo = this.comboMeter.shown(this.now);
     if (combo !== this.shownCombo) {
       const prev = this.shownCombo;
+      const prevTier = this.shownComboTier;
+      const tier = comboTierOf(combo);
       this.shownCombo = combo;
+      this.shownComboTier = tier;
       this.combo.hidden = combo === 0;
-      if (combo > 0) {
-        this.combo.dataset.heat = combo >= 6 ? "max" : combo >= 4 ? "hot" : "warm";
+      if (combo > 0 && tier !== "none") {
+        this.combo.dataset.heat = tier;
+        setText(this.comboLabel, COMBO_TIER_LABELS[tier]);
         setText(this.comboValue, `×${combo}`);
-        if (combo > prev) {
+        const tieredUp = comboTierRank(tier) > comboTierRank(prevTier) && tier !== "warm";
+        if (tieredUp) {
+          springAnimate(
+            this.combo,
+            (s) => ({
+              transform: `rotate(-5deg) scale(${(0.62 + s * 0.38).toFixed(3)})`,
+            }),
+            { duration: 460, stiffness: 390, damping: 12 },
+          );
+          restart(this.combo, "is-tier-up");
+          restart(this.combo, "is-bump");
+        } else if (combo > prev) {
           springAnimate(
             this.combo,
             (s) => ({
@@ -1240,6 +1290,10 @@ export class Hud {
           );
           restart(this.combo, "is-bump");
         }
+      } else {
+        this.combo.classList.remove("is-tier-up", "is-bump");
+        delete this.combo.dataset.heat;
+        setText(this.comboLabel, COMBO_TIER_LABELS.warm);
       }
     }
     if (combo === 0) return;

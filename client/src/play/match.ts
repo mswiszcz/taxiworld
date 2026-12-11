@@ -114,7 +114,7 @@ import {
 import { inGameplay } from "../game/gameplay.ts";
 import { dropoffFollowUp, fareReadout, passengerLabel } from "../game/passengerCopy.ts";
 import { fareQuote } from "../game/presentation.ts";
-import { ComboMeter } from "../game/tipStack.ts";
+import { ComboMeter, isComboAudioTier } from "../game/tipStack.ts";
 import {
   CLOSE_RANGE,
   Navigator,
@@ -1921,7 +1921,7 @@ export class Match {
           value: `+${formatMoney(event.amount)}`,
           combo: event.combo,
         });
-        this.comboAudio.record(event.combo, this.time);
+        this.recordCombo(event.combo);
         this.show?.react(this.time, "wreck", true, this.snapshot?.tick);
         return;
       case "driftStack":
@@ -1970,7 +1970,7 @@ export class Match {
             stunts: event.stunts,
           }),
         );
-        this.comboAudio.record(event.combo, this.time);
+        this.recordCombo(event.combo);
         buzz(BUZZ_SHORT);
         if (
           event.tip === "air" ||
@@ -2779,6 +2779,13 @@ export class Match {
     this.scene?.camera.kick(0.35, 0.2);
     this.feel?.punch("boost", 0.7);
     this.audio.sound.cue("whoosh");
+  }
+
+  private recordCombo(combo: number): void {
+    const entered = this.comboAudio.record(combo, this.time);
+    if (entered && isComboAudioTier(entered)) {
+      this.audio.sound.comboTier(entered);
+    }
   }
 
   private shatterCombo(hud: Hud | undefined): void {

@@ -1,5 +1,6 @@
 import type { QuickChatId } from "@taxiworld/shared";
 import type { HornVariant } from "../game/cabLook.ts";
+import type { ComboAudioTier } from "../game/tipStack.ts";
 import { audioEngine, type AudioEngine } from "./audioEngine.ts";
 import { dbToGain } from "./mix.ts";
 import { cachedMusic } from "./musicCache.ts";
@@ -177,6 +178,12 @@ export const HORN_SFX: Record<HornVariant, readonly SfxClip[]> = {
   tuk: clips("horn-tuk"),
 };
 
+export const COMBO_TIER_SFX: Record<ComboAudioTier, readonly SfxClip[]> = {
+  fire: clips("combo-fire"),
+  overdrive: clips("combo-overdrive"),
+  unstoppable: clips("combo-unstoppable"),
+};
+
 export const EMOTE_SFX: Record<QuickChatId, readonly SfxClip[]> = {
   yoink: clips("emote-yoink"),
   rip: clips("emote-rip"),
@@ -225,6 +232,7 @@ export const SFX_URLS: readonly string[] = [
   ...new Set([
     ...Object.values(SFX).flatMap((entries) => entries.map((entry) => entry.url)),
     ...Object.values(HORN_SFX).flatMap((entries) => entries.map((entry) => entry.url)),
+    ...Object.values(COMBO_TIER_SFX).flatMap((entries) => entries.map((entry) => entry.url)),
     ...Object.values(EMOTE_SFX).flatMap((entries) => entries.map((entry) => entry.url)),
     ...ENGINE_LOOPS.map((entry) => entry.url),
     ...[SCREECH_LOOP, NITRO_BURN_LOOP, WIND_RUSH_LOOP, WET_SPRAY_LOOP].flatMap((entry) =>

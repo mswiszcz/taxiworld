@@ -59,6 +59,7 @@ const SOUND_LABELS: Record<SoundId, string> = {
   nitroEmpty: "Nitro empty sputter",
   nitroReady: "Nitro ready chirp",
   driftTier: "Drift tier lock",
+  comboTier: "Combo tier-up",
   comboBreak: "Combo break",
   poach: "Poach / yoink",
   pinball: "Pinball bounce",
@@ -154,6 +155,8 @@ function soundPreview(id: SoundId, sound: () => Sound): (() => void) | undefined
       return () => sound().driftTier(2);
     case "slipstream":
       return () => sound().slingshot();
+    case "comboTier":
+      return () => sound().comboTier("fire");
     case "comboBreak":
       return () => sound().comboBreak();
     case "poach":

@@ -116,6 +116,10 @@ SFX_SPECS: tuple[SfxSpec, ...] = (
     SfxSpec("emote-fart", "Short punchy comical cartoon raspberry fart poot sound effect, playful arcade slapstick emote, crisp and dry", 0.7),
     SfxSpec("emote-pig", "Playful comical cartoon pig double oink snort sound effect, bright arcade emote, crisp and dry", 0.8),
     SfxSpec("emote-chicken", "Comical frantic cartoon chicken bawk-bawk cluck squawk sound effect, playful arcade taunt emote, crisp and dry", 0.9),
+    # Combo tier-up ignitions
+    SfxSpec("combo-fire", "Instant explosive flame flash bang right at zero seconds erupting immediately into a fierce high-speed roaring flamethrower wind rush and rapid energetic snapping fire crackles racing forward for two seconds, fast aggressive arcade pace, zero slow swell, pure fire, no voices, no crowd, no brass, no music", 2.1),
+    SfxSpec("combo-overdrive", "Immediate punchy sonic boom crack right at the start launching straight into a fierce high-speed stuttering plasma energy rush and crisp rapid electric crackling zips tapering briskly at two seconds, fast adrenaline street-arcade pace, zero wind-up, no voices, no brass, no music", 2.1),
+    SfxSpec("combo-unstoppable", "Immediate explosive sub-bass punch and sharp crack right at the start launching straight into a thrilling high-tempo cascading kinetic energy rush with bright blazing spark bursts and roaring speed-wind lasting over two seconds, exhilarating fast arcade racing pace, zero slow drone, no voices, no trumpets, no crowd", 2.3),
 )
 
 

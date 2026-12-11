@@ -29,6 +29,7 @@ export const SOUND_IDS = [
   "nitroEmpty",
   "nitroReady",
   "driftTier",
+  "comboTier",
   "comboBreak",
   "poach",
   "pinball",

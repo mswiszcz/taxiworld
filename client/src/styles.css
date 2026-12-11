@@ -2065,6 +2065,8 @@ html.colorblind .hud-fare[data-rating="slow"] .hud-fare-rating {
   display: flex;
   gap: 7px;
   line-height: 0.92;
+  position: relative;
+  z-index: 1;
 }
 
 .hud-combo-label {
@@ -2073,6 +2075,7 @@ html.colorblind .hud-fare[data-rating="slow"] .hud-fare-rating {
   font-size: clamp(24px, min(3.6vw, 4.8vh), 44px);
   font-style: italic;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .hud-combo-value {
@@ -2080,23 +2083,221 @@ html.colorblind .hud-fare[data-rating="slow"] .hud-fare-rating {
   color: var(--taxi);
   font-size: clamp(38px, min(5.4vw, 7.6vh), 72px);
   font-style: italic;
+  white-space: nowrap;
 }
 
-.hud-combo[data-heat="hot"] .hud-combo-label {
-  color: #ff5b2e;
+.hud-combo-burst {
+  --combo-burst-color: rgba(255, 118, 36, 0.72);
+  background: radial-gradient(circle, var(--combo-burst-color) 0%, transparent 72%);
+  border-radius: 999px;
+  height: 110px;
+  left: -14px;
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  top: -30px;
+  transform: scale(0.45);
+  width: 240px;
+  z-index: 0;
 }
 
-.hud-combo[data-heat="hot"] .hud-combo-value {
-  color: #ffe26b;
+.hud-combo-fx {
+  inset: -14px -10px -6px;
+  opacity: 0;
+  overflow: visible;
+  pointer-events: none;
+  position: absolute;
+  z-index: 2;
 }
 
-.hud-combo[data-heat="max"] .hud-combo-label {
-  color: #ff4fd8;
+.hud-combo-arc,
+.hud-combo-mote {
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
 }
 
-.hud-combo[data-heat="max"] .hud-combo-value {
-  color: #fff275;
-  filter: drop-shadow(0 0 12px rgba(255, 196, 46, 0.75));
+.hud-combo-mote {
+  left: calc(8% + var(--i, 0) * 16%);
+  top: 46%;
+}
+
+.hud-combo.is-tier-up .hud-combo-burst {
+  animation: combo-tier-burst 0.56s cubic-bezier(0.18, 0.9, 0.3, 1) forwards;
+}
+
+.hud-combo[data-heat="fire"] {
+  --combo-burst-color: rgba(255, 102, 24, 0.84);
+}
+
+.hud-combo[data-heat="fire"] .hud-combo-label {
+  color: #ff5e1f;
+}
+
+.hud-combo[data-heat="fire"] .hud-combo-value {
+  color: #fff176;
+}
+
+.hud-combo[data-heat="fire"] .hud-combo-main {
+  animation: combo-fire-flicker 0.65s ease-in-out infinite alternate;
+}
+
+.hud-combo[data-heat="fire"].is-tier-up .hud-combo-main {
+  animation:
+    combo-enter-fire 0.48s cubic-bezier(0.2, 1.5, 0.4, 1),
+    combo-fire-flicker 0.65s ease-in-out 0.48s infinite alternate;
+}
+
+.hud-combo[data-heat="fire"] .hud-combo-fx {
+  opacity: 1;
+}
+
+.hud-combo[data-heat="fire"] .hud-combo-arc {
+  background: radial-gradient(ellipse at 50% 85%, rgba(255, 115, 24, 0.55), transparent 72%);
+  bottom: -4px;
+  height: 28px;
+  left: 6%;
+  opacity: 1;
+  width: 88%;
+}
+
+.hud-combo[data-heat="fire"] .hud-combo-mote {
+  background: radial-gradient(circle, #fff8b5 0%, #ff7a18 55%, transparent 100%);
+  border-radius: 999px;
+  height: 9px;
+  width: 6px;
+  animation: combo-ember-rise 0.9s ease-out infinite;
+  animation-delay: calc(var(--i, 0) * -0.15s);
+}
+
+.hud-combo[data-heat="fire"] .hud-combo-fuse-fill {
+  background: linear-gradient(90deg, #ff2e17, #ff7a18, #fff078);
+}
+
+.hud-combo[data-heat="overdrive"] {
+  --combo-burst-color: rgba(56, 224, 255, 0.84);
+}
+
+.hud-combo[data-heat="overdrive"] .hud-combo-label {
+  color: #38f2ff;
+}
+
+.hud-combo[data-heat="overdrive"] .hud-combo-value {
+  color: #f0fbff;
+}
+
+.hud-combo[data-heat="overdrive"] .hud-combo-main {
+  animation: combo-overdrive-buzz 0.22s steps(2, end) infinite;
+}
+
+.hud-combo[data-heat="overdrive"].is-tier-up .hud-combo-main {
+  animation:
+    combo-enter-overdrive 0.44s cubic-bezier(0.2, 1.5, 0.4, 1),
+    combo-overdrive-buzz 0.22s steps(2, end) 0.44s infinite;
+}
+
+.hud-combo[data-heat="overdrive"] .hud-combo-fx {
+  opacity: 1;
+}
+
+.hud-combo[data-heat="overdrive"] .hud-combo-arc {
+  background: linear-gradient(
+    90deg,
+    transparent,
+    #a855f7 22%,
+    #67e8f9 55%,
+    #ffffff 78%,
+    transparent
+  );
+  clip-path: polygon(
+    0% 56%,
+    16% 24%,
+    28% 66%,
+    46% 18%,
+    60% 62%,
+    78% 12%,
+    90% 50%,
+    100% 30%,
+    84% 72%,
+    66% 36%,
+    50% 82%,
+    34% 40%,
+    18% 78%
+  );
+  height: 18px;
+  left: -4%;
+  top: 42%;
+  width: 108%;
+  animation: combo-lightning-flash 0.55s steps(3, end) infinite;
+}
+
+.hud-combo[data-heat="overdrive"] .hud-combo-mote {
+  background: linear-gradient(90deg, #38f2ff, #ffffff);
+  border-radius: 2px;
+  height: 3px;
+  width: 12px;
+  animation: combo-spark-snap 0.48s linear infinite;
+  animation-delay: calc(var(--i, 0) * -0.08s);
+}
+
+.hud-combo[data-heat="overdrive"] .hud-combo-fuse-fill {
+  background: linear-gradient(90deg, #7c3aed, #22d3ee, #ffffff);
+}
+
+.hud-combo[data-heat="unstoppable"] {
+  --combo-burst-color: rgba(255, 224, 92, 0.9);
+}
+
+.hud-combo[data-heat="unstoppable"] .hud-combo-label {
+  color: #ff5cf4;
+}
+
+.hud-combo[data-heat="unstoppable"] .hud-combo-value {
+  color: #fff6a1;
+}
+
+.hud-combo[data-heat="unstoppable"] .hud-combo-main {
+  animation: combo-supernova-pulse 0.8s ease-in-out infinite alternate;
+}
+
+.hud-combo[data-heat="unstoppable"].is-tier-up .hud-combo-main {
+  animation:
+    combo-enter-unstoppable 0.52s cubic-bezier(0.2, 1.5, 0.4, 1),
+    combo-supernova-pulse 0.8s ease-in-out 0.52s infinite alternate;
+}
+
+.hud-combo[data-heat="unstoppable"] .hud-combo-fx {
+  opacity: 1;
+}
+
+.hud-combo[data-heat="unstoppable"] .hud-combo-arc {
+  background: linear-gradient(
+    115deg,
+    transparent 24%,
+    rgba(255, 255, 255, 0.78) 48%,
+    rgba(255, 232, 118, 0.55) 58%,
+    transparent 76%
+  );
+  background-position: -120% 0;
+  background-repeat: no-repeat;
+  background-size: 55% 100%;
+  inset: 0;
+  opacity: 0.95;
+  animation: combo-shine-sweep 1.25s ease-in-out infinite;
+}
+
+.hud-combo[data-heat="unstoppable"] .hud-combo-mote {
+  background: radial-gradient(circle, #ffffff 0%, #ffe45e 55%, #ff4fd8 100%);
+  clip-path: polygon(50% 0%, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0% 50%, 38% 38%);
+  height: 14px;
+  top: calc(16% + (var(--i, 0) - 2) * 10%);
+  width: 14px;
+  animation: combo-star-twinkle 0.85s ease-in-out infinite;
+  animation-delay: calc(var(--i, 0) * -0.14s);
+}
+
+.hud-combo[data-heat="unstoppable"] .hud-combo-fuse-fill {
+  background: linear-gradient(90deg, #ff3dd8, #ffbe18, #fff7b2);
 }
 
 .hud-combo-fuse-track {
@@ -2133,9 +2334,22 @@ html.colorblind .hud-fare[data-rating="slow"] .hud-fare-rating {
   width: 100%;
 }
 
-.hud-combo[data-heat="hot"] .hud-combo-streaks,
-.hud-combo[data-heat="max"] .hud-combo-streaks {
+.hud-combo[data-heat="fire"] .hud-combo-streaks,
+.hud-combo[data-heat="overdrive"] .hud-combo-streaks,
+.hud-combo[data-heat="unstoppable"] .hud-combo-streaks {
   opacity: 1;
+}
+
+.hud-combo[data-heat="overdrive"] .hud-combo-streaks {
+  background:
+    linear-gradient(90deg, transparent, #67e8f9) 10% 20% / 78% 3px no-repeat,
+    linear-gradient(90deg, transparent, #a855f7) 0 80% / 94% 4px no-repeat;
+}
+
+.hud-combo[data-heat="unstoppable"] .hud-combo-streaks {
+  background:
+    linear-gradient(90deg, transparent, #fff7b2) 8% 20% / 84% 3px no-repeat,
+    linear-gradient(90deg, transparent, #ff4fd8) 0 80% / 98% 4px no-repeat;
 }
 
 .hud-board-wrap {
@@ -6522,6 +6736,158 @@ html.touch .menu-option span {
   }
 }
 
+@keyframes combo-tier-burst {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.45);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.85);
+  }
+}
+
+@keyframes combo-enter-fire {
+  0% {
+    filter: brightness(1.75) drop-shadow(0 0 20px rgba(255, 110, 20, 0.95));
+    transform: scale(1.22);
+  }
+  100% {
+    filter: brightness(1) drop-shadow(0 0 8px rgba(255, 110, 20, 0.6));
+    transform: scale(1);
+  }
+}
+
+@keyframes combo-enter-overdrive {
+  0% {
+    filter: brightness(1.8) drop-shadow(-4px 0 0 rgba(56, 242, 255, 0.95))
+      drop-shadow(4px 0 0 rgba(168, 85, 247, 0.95));
+    transform: translateX(-3px) scale(1.2);
+  }
+  40% {
+    transform: translateX(3px) scale(1.06);
+  }
+  100% {
+    filter: brightness(1) drop-shadow(0 0 12px rgba(56, 242, 255, 0.75));
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes combo-enter-unstoppable {
+  0% {
+    filter: brightness(1.9) drop-shadow(0 0 26px rgba(255, 235, 110, 0.98));
+    transform: scale(1.28);
+  }
+  100% {
+    filter: brightness(1) drop-shadow(0 0 14px rgba(255, 196, 46, 0.85));
+    transform: scale(1);
+  }
+}
+
+@keyframes combo-fire-flicker {
+  0% {
+    filter: drop-shadow(0 -2px 8px rgba(255, 94, 31, 0.7))
+      drop-shadow(0 0 14px rgba(255, 196, 46, 0.45));
+    transform: translateY(0);
+  }
+  100% {
+    filter: drop-shadow(0 -4px 14px rgba(255, 62, 12, 0.95))
+      drop-shadow(0 0 18px rgba(255, 224, 92, 0.75));
+    transform: translateY(-1.5px);
+  }
+}
+
+@keyframes combo-ember-rise {
+  0% {
+    opacity: 0;
+    transform: translate(0, 6px) scale(0.6);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc((var(--i, 0) - 2.5) * 4px), -28px) scale(0.2);
+  }
+}
+
+@keyframes combo-overdrive-buzz {
+  0% {
+    filter: drop-shadow(0 0 10px rgba(56, 242, 255, 0.85))
+      drop-shadow(0 0 18px rgba(168, 85, 247, 0.55));
+    transform: translate(-0.8px, 0);
+  }
+  100% {
+    filter: drop-shadow(0 0 14px rgba(103, 232, 249, 0.95))
+      drop-shadow(0 0 20px rgba(192, 132, 252, 0.75));
+    transform: translate(0.8px, -0.8px);
+  }
+}
+
+@keyframes combo-lightning-flash {
+  0%,
+  58%,
+  100% {
+    opacity: 0;
+    transform: scaleX(0.96);
+  }
+  14%,
+  42% {
+    opacity: 0.95;
+    transform: scaleX(1.03);
+  }
+}
+
+@keyframes combo-spark-snap {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) rotate(calc((var(--i, 0) - 2.5) * 24deg)) scaleX(0.4);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc((var(--i, 0) - 2.5) * 10px), calc((var(--i, 0) - 2.5) * -6px))
+      rotate(calc((var(--i, 0) - 2.5) * 24deg)) scaleX(1.25);
+  }
+}
+
+@keyframes combo-supernova-pulse {
+  0% {
+    filter: drop-shadow(0 0 12px rgba(255, 214, 70, 0.75))
+      drop-shadow(0 0 22px rgba(255, 79, 216, 0.5));
+    transform: scale(1);
+  }
+  100% {
+    filter: drop-shadow(0 0 18px rgba(255, 242, 117, 0.98))
+      drop-shadow(0 0 28px rgba(255, 79, 216, 0.82));
+    transform: scale(1.03);
+  }
+}
+
+@keyframes combo-shine-sweep {
+  0% {
+    background-position: -120% 0;
+  }
+  65%,
+  100% {
+    background-position: 220% 0;
+  }
+}
+
+@keyframes combo-star-twinkle {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.3) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.05) rotate(35deg);
+  }
+}
+
 @keyframes burst {
   0% {
     opacity: 0;
@@ -6945,7 +7311,9 @@ html.touch .menu-option span {
     --dial-heat: 0 !important;
   }
 
-  .hud-speedlines {
+  .hud-speedlines,
+  .hud-combo-fx,
+  .hud-combo-burst {
     display: none;
   }
 

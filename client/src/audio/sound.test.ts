@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AudioBuses, AudioEngine } from "./audioEngine.ts";
 import { MixStore, mixStore } from "./mix.ts";
 import {
+  COMBO_TIER_SFX,
   EMOTE_SFX,
   ENGINE_LOOPS,
   HORN_SFX,
@@ -761,6 +762,35 @@ describe("Sound", () => {
       const beforeBurst = context.oscillators.length;
       sound.slingshot();
       expect(context.oscillators.length).toBeGreaterThan(beforeBurst);
+    });
+
+    it("plays decoded comboTier clips, stops previous tier voices on escalate or break, and falls back to sweep", async () => {
+      const loaded = setup();
+      await flush();
+
+      loaded.sound.comboTier("fire");
+      const firstSource = loaded.context.sources.at(-1)!;
+      expect(firstSource.buffer?.url).toBe(COMBO_TIER_SFX.fire[0]!.url);
+      expect(firstSource.stopped).toBe(false);
+
+      loaded.sound.comboTier("overdrive");
+      const secondSource = loaded.context.sources.at(-1)!;
+      expect(firstSource.stopped).toBe(true);
+      expect(secondSource.buffer?.url).toBe(COMBO_TIER_SFX.overdrive[0]!.url);
+      expect(secondSource.stopped).toBe(false);
+
+      loaded.sound.comboBreak();
+      expect(secondSource.stopped).toBe(true);
+
+      loaded.sound.comboTier("unstoppable");
+      expect(loaded.context.sources.at(-1)!.buffer?.url).toBe(COMBO_TIER_SFX.unstoppable[0]!.url);
+
+      const unloaded = setup([]);
+      const beforeSources = unloaded.context.sources.length;
+      const beforeFilters = unloaded.context.filters.length;
+      unloaded.sound.comboTier("fire");
+      expect(unloaded.context.sources.length).toBeGreaterThan(beforeSources);
+      expect(unloaded.context.filters.length).toBeGreaterThan(beforeFilters);
     });
   });
 });

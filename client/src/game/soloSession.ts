@@ -435,6 +435,7 @@ export class SoloSession {
   private usedNitroOnGolden = false;
   private vaultAirborne = false;
   private combo = 1;
+  private comboCount = 0;
   private driftAccum = 0;
   private driftTipCooldown = 0;
   private lastDriftArcAt = -Infinity;
@@ -864,11 +865,12 @@ export class SoloSession {
     if (!this.fare) return;
     this.fare.tips = roundCents(this.fare.tips + amount);
     this.combo = Math.min(FARE_COMBO.maxMultiplier, roundCents(this.combo + FARE_COMBO.step));
+    this.comboCount += 1;
     events.push({
       kind: "tip",
       reason,
       amount,
-      combo: this.combo,
+      combo: this.comboCount,
       ...(stunts !== undefined && stunts > 0 && { stunts }),
     });
   }
@@ -1146,6 +1148,7 @@ export class SoloSession {
       golden: picked.golden,
     };
     this.combo = 1;
+    this.comboCount = 0;
     this.fillCustomers();
     events.push({
       kind: "pickup",
@@ -1178,6 +1181,7 @@ export class SoloSession {
     if (fare.golden) this.goldenFareDone = true;
     this.fare = null;
     this.combo = 1;
+    this.comboCount = 0;
     events.push({
       kind: "dropoff",
       fareMoney,
@@ -1213,6 +1217,7 @@ export class SoloSession {
       const wasGolden = this.fare.golden;
       this.fare = null;
       this.combo = 1;
+      this.comboCount = 0;
       if (wasGolden) this.goldenFareDone = true;
       events.push({ kind: "fareFailed" });
       return;
