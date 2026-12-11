@@ -62,6 +62,7 @@ class CarMetrics:
     rear_plate_x: float | None = None
     spoiler_at: tuple | None = None
     has_stock_spoiler: bool = False
+    has_stock_mirrors: bool = False
     electric: bool = False
     open_top: bool = False
     disc_rims: bool = False
@@ -455,8 +456,19 @@ def mirrors(root, m: CarMetrics, mats):
     my = m.mirror_mount_y if m.mirror_mount_y is not None else (hw * 0.90)
     out_y = max(my + 0.10, hw + 0.06)
 
-    # Variant 0: Empty stock mirrors (FBX sculpted side mirrors remain crisp on body)
-    empty("mirrors_0", root)
+    # Variant 0: Chunky toy stock side mirrors on procedural player cabs, or empty when FBX/built-in
+    if m.has_stock_mirrors:
+        stock_m = Builder()
+        stock_out = max(out_y, 1.02)
+        for side in (1, -1):
+            base = (mx + 0.03, side * (my - 0.05), mz - 0.01)
+            head = (mx - 0.03, side * stock_out, mz + 0.035)
+            stock_m.add(beam(base, head, 0.022), mats["trim"])
+            stock_m.add(box((0.10, 0.13, 0.085), head, bevel=0.015), mats["trim"])
+            stock_m.add(box((0.012, 0.10, 0.062), (head[0] - 0.048, head[1], head[2])), mats["chrome"])
+        stock_m.object("mirrors_0", root)
+    else:
+        empty("mirrors_0", root)
 
     # Variant 1: Aero Teardrop Bullet Mirrors
     aero = Builder()

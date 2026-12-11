@@ -68,45 +68,63 @@ def _add_solid_quad(bm, corners, thickness, mat_name, slot_names, dir_vec=Vector
 
 
 def _add_arched_side_quarter(bm, slot_names, side, hw, x_back, x_front, z_floor, z_belt, wheel_x, arch_r, arch_z):
-    """Build a sculpted rear quarter panel with an 11-point semicircular arch and smooth waist transition."""
+    """Build a sculpted rear quarter panel from convex radial quads (zero bridged arch triangles!)."""
     thickness = 0.052
+    y_center = side * (hw - thickness / 2.0)
     arc_pts = []
     for k in range(9):
         ang = math.pi * (1.0 - k / 8.0)  # pi (rear of arch) -> 0 (front of arch)
         ax = wheel_x + math.cos(ang) * arch_r
         az = max(z_floor + 0.01, arch_z + math.sin(ang) * arch_r)
         arc_pts.append((ax, az))
-    pts = [
-        (x_back, z_floor),
-        *arc_pts,
-        (x_front, z_floor),
-        (x_front, 0.80),
-        (x_front - 0.14, 0.94),
-        (x_back + 0.04, z_belt),
-        (x_back, z_belt - 0.04),
-    ]
-    y_center = side * (hw - thickness / 2.0)
-    q_bm = extrude_contour(pts, thickness, center=(0.0, y_center, 0.0), axis="Y", bevel=0.0)
-    _append_bm(bm, q_bm, "paint", slot_names)
+
+    def _top_z(x):
+        if x >= x_front - 0.14:
+            t = max(0.0, min(1.0, (x_front - x) / 0.14))
+            return 0.80 + t * 0.14
+        return 0.94 + max(0.0, min(1.0, (x_front - 0.14 - x) / max(0.01, x_front - 0.14 - x_back))) * (z_belt - 0.94)
+
+    # Rear cheek behind arch
+    if arc_pts[0][0] > x_back + 0.01:
+        p0 = [(x_back, z_floor), (arc_pts[0][0], z_floor), (arc_pts[0][0], _top_z(arc_pts[0][0])), (x_back, z_belt - 0.02)]
+        q_bm = extrude_contour(p0, thickness, center=(0.0, y_center, 0.0), axis="Y", bevel=0.0)
+        bmesh.ops.recalc_face_normals(q_bm, faces=q_bm.faces)
+        _append_bm(bm, q_bm, "paint", slot_names)
+
+    # Convex radial quads over wheel arch
+    for k in range(len(arc_pts) - 1):
+        ax0, az0 = arc_pts[k]
+        ax1, az1 = arc_pts[k + 1]
+        tz0 = max(az0 + 0.02, _top_z(ax0))
+        tz1 = max(az1 + 0.02, _top_z(ax1))
+        q_bm = extrude_contour([(ax0, az0), (ax1, az1), (ax1, tz1), (ax0, tz0)], thickness, center=(0.0, y_center, 0.0), axis="Y", bevel=0.0)
+        bmesh.ops.recalc_face_normals(q_bm, faces=q_bm.faces)
+        _append_bm(bm, q_bm, "paint", slot_names)
+
+    # Front cheek ahead of arch
+    if x_front > arc_pts[-1][0] + 0.01:
+        p1 = [(arc_pts[-1][0], z_floor), (x_front, z_floor), (x_front, 0.80), (arc_pts[-1][0], _top_z(arc_pts[-1][0]))]
+        q_bm = extrude_contour(p1, thickness, center=(0.0, y_center, 0.0), axis="Y", bevel=0.0)
+        bmesh.ops.recalc_face_normals(q_bm, faces=q_bm.faces)
+        _append_bm(bm, q_bm, "paint", slot_names)
 
 
 def _add_arch_flare(bm, slot_names, side, hw, wheel_x, arch_r, arch_z):
-    """Add smooth dark trim wheel-arch flare bordering the rear tire cutout."""
-    outer_arc = []
-    inner_arc = []
+    """Add smooth dark trim wheel-arch flare from convex quad segments."""
     r_out = arch_r + 0.042
     r_in = arch_r - 0.012
+    outer_arc = []
+    inner_arc = []
     for k in range(9):
         ang = math.pi * (1.0 - k / 8.0)
         ca, sa = math.cos(ang), math.sin(ang)
         outer_arc.append((wheel_x + ca * r_out, max(0.30, arch_z + sa * r_out)))
-    for k in range(8, -1, -1):
-        ang = math.pi * (1.0 - k / 8.0)
-        ca, sa = math.cos(ang), math.sin(ang)
         inner_arc.append((wheel_x + ca * r_in, max(0.30, arch_z + sa * r_in)))
-    flare_pts = outer_arc + inner_arc
-    f_bm = extrude_contour(flare_pts, 0.044, center=(0.0, side * (hw - 0.004), 0.0), axis="Y", bevel=0.0)
-    _append_bm(bm, f_bm, "trim", slot_names)
+    for k in range(len(outer_arc) - 1):
+        q_pts = [inner_arc[k], inner_arc[k + 1], outer_arc[k + 1], outer_arc[k]]
+        f_bm = extrude_contour(q_pts, 0.044, center=(0.0, side * (hw - 0.004), 0.0), axis="Y", bevel=0.0)
+        bmesh.ops.recalc_face_normals(f_bm, faces=f_bm.faces)
+        _append_bm(bm, f_bm, "trim", slot_names)
 
 
 def _add_handlebar_mesh(mats):
@@ -572,6 +590,8 @@ def build_tuktuk_assembly(spec: CabSpec, mats: dict, root):
     bm.free()
     for s in slot_names:
         body_mesh.materials.append(mats[s])
+    for poly in body_mesh.polygons:
+        poly.use_smooth = False
     body_mesh.validate(verbose=False)
     body_obj = bpy.data.objects.new("body", body_mesh)
     bpy.context.scene.collection.objects.link(body_obj)
@@ -583,6 +603,8 @@ def build_tuktuk_assembly(spec: CabSpec, mats: dict, root):
     door_bm.free()
     for s in door_slots:
         door_mesh.materials.append(mats[s])
+    for poly in door_mesh.polygons:
+        poly.use_smooth = False
     door_mesh.validate(verbose=False)
     door_obj = bpy.data.objects.new("door_l", door_mesh)
     bpy.context.scene.collection.objects.link(door_obj)
@@ -590,6 +612,8 @@ def build_tuktuk_assembly(spec: CabSpec, mats: dict, root):
     door_obj.parent = root
 
     sw_mesh = _add_handlebar_mesh(mats)
+    for poly in sw_mesh.polygons:
+        poly.use_smooth = False
     sw_obj = bpy.data.objects.new("steering_wheel", sw_mesh)
     bpy.context.scene.collection.objects.link(sw_obj)
     sw_obj.location = (0.74, 0.0, 1.06)

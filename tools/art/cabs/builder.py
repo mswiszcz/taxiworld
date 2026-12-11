@@ -55,6 +55,7 @@ from cabs.modifiers import (  # noqa: E402
     _unify_float_side_paint,
 )
 from cabs.specs import CAB_SPECS, CabSpec  # noqa: E402
+from cabs.toy_cabs import build_toy_cab  # noqa: E402
 from cabs.tuktuk import build_tuktuk_assembly  # noqa: E402
 
 
@@ -283,6 +284,7 @@ def _compute_metrics(spec: CabSpec, body_mesh, spots, fender_hw, sign_at, plate_
             rear_plate_x=rear_plate_x,
             spoiler_at=tail_edge,
             has_stock_spoiler=spec.has_stock_spoiler,
+            has_stock_mirrors=(spec.procedural and bool(spec.stem)),
             electric=spec.electric,
             open_top=spec.open_top,
             disc_rims=spec.disc_rims,
@@ -316,11 +318,16 @@ def _compute_metrics(spec: CabSpec, body_mesh, spots, fender_hw, sign_at, plate_
 def build_cab(name: str):
     spec = CAB_SPECS[name]
     mats = cab_materials(spec)
-    if spec.procedural and name == "tuktuk":
+    if spec.procedural:
         root = empty(name)
-        body_obj, _, _, placed_spots, fender_hw, sign_at, plate_pos, driver_seat_pos = build_tuktuk_assembly(
-            spec, mats, root
-        )
+        if name == "tuktuk":
+            body_obj, _, _, placed_spots, fender_hw, sign_at, plate_pos, driver_seat_pos = build_tuktuk_assembly(
+                spec, mats, root
+            )
+        else:
+            body_obj, _, _, placed_spots, fender_hw, sign_at, plate_pos, driver_seat_pos = build_toy_cab(
+                name, spec, mats, root
+            )
         empty("driver_seat", root, driver_seat_pos)
         empty("authored_interior", root)
         m, tail_pt = _compute_metrics(spec, body_obj.data, placed_spots, fender_hw, sign_at, plate_pos)

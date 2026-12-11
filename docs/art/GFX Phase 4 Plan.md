@@ -79,13 +79,9 @@ Every milestone in Phase 4 holds scene triangles flat (`+0` to neutral) on `low`
 
 ### 3. Milestone 4C — Hero Cab (`cabbie`) Silhouette, Open Door & Expressive Driver _(neutral tris)_
 
-- **Chunky arcade `cabbie` rework (`tools/art/cabs/` via `.agents/skills/3d-asset-pipeline/SKILL.md`):**
-  - Replace the dark interior slab inside the swinging rear door (`specs.py`, `builder.py`, `interior.py`) with an extruded warm-charcoal inner door card and clear window aperture so `pickup-desktop.png` shows a real framed door.
-  - Widen the recessed optical taillights, strengthen rear bumper/spoiler chunkiness and tyre/wheel-arch stance toward [vehicle-taxi-driver.png](file:///Users/mswiszcz/Labs/Taxiworld/docs/gdd/reference/boards/vehicle-taxi-driver.png) while keeping `body_tris` (`~3,680`) and total triangles within [budgets.json](file:///Users/mswiszcz/Labs/Taxiworld/tools/art/budgets.json).
-  - Verify via `npm run art:audit`, `npm run art:inspect`, and `npm run art:inspect:game`.
-- **Expressive hero driver & arcade popup polish (`client/src/render/models/cabin.ts`, `client/src/render/persona/pose.ts`, `client/src/render/models/car.ts`):**
-  - Raise and frame the seated driver so cap, sunglasses, and yellow/red racer jacket clearly read through the rear and side cab glass.
-  - Trigger cheerful driver arm-wave / fist-pump poses on pickups and big air jumps matching [london-pickup.png](file:///Users/mswiszcz/Labs/Taxiworld/docs/gdd/reference/london-pickup.png) and [sf-big-air.png](file:///Users/mswiszcz/Labs/Taxiworld/docs/gdd/reference/sf-big-air.png), plus crisp starburst comic popup styling for pickup/dropoff callouts.
+- **Milestone 4C — Crafted Toy Low-Poly 12-Cab Rebuild _(Done — all 12 GLBs rebuilt in pure `bpy`/`bmesh`)_:**
+  - Replaced all 11 remaining legacy FBX-derived player cabs plus flat-shaded `tuktuk` using `tools/art/cabs/toy_builder.py`, `toy_cabs.py`, `tuktuk.py`, `car_parts.py` (`mirrors_0` stock toy mirrors), `specs.py`, and `builder.py` matching the 12 calibrated reference boards in `docs/gdd/reference/boards/cabs/`.
+  - Every cab passed `npm run art:audit`, `npm run art:check`, `python3 tools/art/intake_test.py` (188/188), `car.test.ts` (235/235), `cabin.test.ts` (66/66), `cabEffects.anchors.test.ts` (67/67), `cabSize.test.ts` (8/8), `meshAudit.test.ts` (10/10), `check.test.ts` (5/5), plus dual Blender (`art:inspect`) and live Three.js (`art:inspect:game`) contact-sheet visual review.
 
 ---
 

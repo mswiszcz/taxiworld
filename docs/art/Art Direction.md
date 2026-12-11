@@ -50,6 +50,11 @@ Per-asset fidelity: the model boards in `docs/gdd/reference/boards/` (taxi and d
 - **Two-tier rule (Target A vs. Target B):** Street crowds and gameplay passengers strictly follow **Target A** (`london-pickup.png` / `sf-dropoff.png`) for Chromebook/Poki performance and distance clarity. Reserve **Target B** (`docs/gdd/reference/boards/character-driver.png`) richer sculpted detail (layered hair spikes, nuanced eye/brow planes) strictly for close-up hero driver UI/garage contexts.
 - **Behaviour:** Drivers lean an arm out of the window and fist-pump on tips. Pedestrians cheer near the cab after a tip or dropoff and leap clear of cars; only customers hail the cab, and the customer runs and leaps into the cab on pickup.
 
+## Vehicles (Crafted Toy Low-Poly)
+
+- **Locked cab style:** All 12 player cabs (`cabbie`, `roadster`, `cruiser`, `hatch`, `float`, `cart`, `tuktuk`, `icecream`, `ecar`, `cabrio`, `limo`, `pickup`) are sculpted procedurally in pure `bpy`/`bmesh` (`tools/art/cabs/toy_builder.py`, `toy_cabs.py`, `tuktuk.py`) matching the calibrated reference boards in `docs/gdd/reference/boards/cabs/`.
+- **Visual rules:** Flat-shaded planar/bevelled facets (`use_smooth = False`), `#FFC42E` taxi yellow, 2-row checker belt stripe (`UV1`), thick painted pillars, solid blue-grey glass planes, octagonal wheel arches with opaque dark wheelhouses, chunky stock wing mirrors (`mirrors_0`), pure boxy yellow transit van silhouette for `icecream` (no cone/hatch/awning), strictly 3-wheeled `tuktuk`, and open-top `cabrio` with zero glass or roof behind `driver_seat`.
+
 ## Assets pipeline
 
 - Models are authored as **Blender Python scripts** (`tools/art/*.py`), run headless (`Blender --background --factory-startup --python <script> -- <out.glb>`), exported to `client/public/models/*.glb`. Scripts are the source of truth; GLBs are committed build output.
