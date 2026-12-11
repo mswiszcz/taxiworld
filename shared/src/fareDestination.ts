@@ -10,6 +10,8 @@ export interface FareDestinationOptions {
   dropoffs: readonly (Vec2 | null)[];
   graph: Pick<RoadGraph, "path">;
   preferredIndex?: number;
+  preferredDestinations?: readonly number[];
+  preferredGravity?: number;
   timeLeft?: number;
   carMaxSpeed?: number;
   random: () => number;
@@ -141,6 +143,8 @@ export function pickFareDestination(options: FareDestinationOptions): FareDestin
     dropoffs,
     graph,
     preferredIndex,
+    preferredDestinations,
+    preferredGravity = 1,
     timeLeft,
     carMaxSpeed,
     random,
@@ -200,8 +204,39 @@ export function pickFareDestination(options: FareDestinationOptions): FareDestin
     }
   }
 
+  const preferredSet =
+    preferredDestinations && preferredDestinations.length > 0
+      ? new Set(preferredDestinations)
+      : null;
+  const preferSubset = preferredSet !== null && random() < preferredGravity;
+
   if (!lastMinute) {
+    if (preferSubset) {
+      const subset = candidates.filter(
+        (candidate) => preferredSet.has(candidate.index) && candidate.distance >= normalMin,
+      );
+      if (subset.length > 0) {
+        return pickNormalDestination(subset, normalMin, preferred, random);
+      }
+    }
     return pickNormalDestination(candidates, normalMin, preferred, random);
+  }
+  if (preferSubset) {
+    const subset = candidates.filter((candidate) => preferredSet.has(candidate.index));
+    if (subset.length > 0) {
+      const subsetChoice = pickLastMinuteDestination(
+        subset,
+        normalMin,
+        lastMinuteMin,
+        maxRoute,
+        random,
+        timeLeft,
+        finalRide,
+        carMaxSpeed,
+        true,
+      );
+      if (subsetChoice) return subsetChoice;
+    }
   }
   return pickLastMinuteDestination(
     candidates,
@@ -212,7 +247,7 @@ export function pickFareDestination(options: FareDestinationOptions): FareDestin
     timeLeft,
     finalRide,
     carMaxSpeed,
-  );
+  )!;
 }
 
 function pickNormalDestination(
@@ -317,7 +352,8 @@ function pickLastMinuteDestination(
   timeLeft: number,
   finalRide: boolean,
   carMaxSpeed?: number,
-): FareDestinationChoice {
+  strictFittingOnly = false,
+): FareDestinationChoice | null {
   if (finalRide) {
     const fitting = candidates.filter(
       (candidate) =>
@@ -371,6 +407,8 @@ function pickLastMinuteDestination(
     })[0]!;
     return toChoice(best);
   }
+
+  if (strictFittingOnly) return null;
 
   const eligible = candidates.filter((candidate) => candidate.distance >= lastMinuteMin);
   const pool = [...(eligible.length > 0 ? eligible : candidates)]

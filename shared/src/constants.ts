@@ -4,7 +4,7 @@ export const SNAPSHOT_RATE = 15;
 export const MAX_MESSAGE_BYTES = 1024;
 
 export const MAX_PLAYERS_PER_WORLD = 60;
-export const WORLD_BOT_FILL = 30;
+export const WORLD_BOT_FILL = MAX_PLAYERS_PER_WORLD;
 export const RECONNECT_GRACE_SECONDS = 10;
 export const INTEREST_RADIUS = 250;
 export const LIVE_BOARD_SIZE = 5;
@@ -106,7 +106,47 @@ export const SURGE = {
   megaMultiplier: 3,
   megaAtSeconds: 75,
   spawnShare: 0.6,
-  botPullRadius: 400,
+  botPullRadius: 1800,
+} as const;
+
+export const CORRIDOR = {
+  act2AtSeconds: SURGE.megaAtSeconds,
+  finaleAtSeconds: PUBLIC_ROUND.seconds - RUSH_HOUR.seconds,
+  minPairDistance: 600,
+  maxPairDistance: 1500,
+  hubRadius: 240,
+  pickupShare: 0.55,
+  destinationGravity: 0.7,
+  finaleGravity: 0.85,
+  finalePickupMinDistance: 350,
+  finalePickupMaxDistance: 950,
+} as const;
+
+export const PACK_START = {
+  minClusters: 4,
+  maxClusters: 5,
+  minClusterSpacing: 400,
+  clusterRadius: 170,
+  minCabSpacing: 10,
+} as const;
+
+export const RIVAL_DIRECTOR = {
+  relocateIntervalSeconds: 3,
+  relocateBeyondMeters: 650,
+  relocateMinFromHuman: INTEREST_RADIUS + 40,
+  relocateMaxFromHuman: 540,
+  relocateMaxPerPulse: 2,
+  relocateCooldownSeconds: 20,
+  matchWindowSeconds: 20,
+  matchMaxBots: 2,
+  matchMinDistance: 100,
+  matchMaxDistance: 420,
+  globalEventNearRadius: 450,
+  surgeFarShare: 0.55,
+  chaosOrbFarShare: 0.5,
+  hunterShare: 0.25,
+  hunterChaseRadius: 160,
+  hunterChaseRestSeconds: 5,
 } as const;
 
 export const POACH = {
@@ -422,6 +462,9 @@ export const CITY_HOTSPOTS: Record<CityId, readonly string[]> = {
     "london-waterloo",
     "leicester-square",
     "covent-garden-market",
+    "parliament-square",
+    "piccadilly-circus",
+    "london-eye",
   ],
   "london-westminster": ["parliament-square", "big-ben", "westminster-abbey", "london-eye"],
   "london-covent-garden": [

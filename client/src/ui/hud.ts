@@ -98,7 +98,7 @@ export interface HudFrame {
   speedLines: number;
   tier?: CabTier | undefined;
   rushHour?: boolean | undefined;
-  surge?: { landmark: string; timeLeft: number; mega?: boolean } | undefined;
+  surge?: { landmark: string; timeLeft: number; mega?: boolean; finale?: boolean } | undefined;
   chaosOrb?:
     | {
         icon: string;
@@ -468,8 +468,12 @@ export class Hud {
     this.lastStreakTier = tier;
     this.surgeBanner.hidden = !frame.surge;
     if (frame.surge) {
-      this.surgeBanner.classList.toggle("is-mega", Boolean(frame.surge.mega));
-      const multLabel = frame.surge.mega ? "👑 3× MEGA SURGE" : "⚡ 2× SURGE";
+      this.surgeBanner.classList.toggle("is-mega", Boolean(frame.surge.mega || frame.surge.finale));
+      const multLabel = frame.surge.finale
+        ? "🔥 RUSH FINALE"
+        : frame.surge.mega
+          ? "👑 3× MEGA SURGE"
+          : "⚡ 2× SURGE";
       setText(
         this.surgeBanner,
         `${multLabel} · ${frame.surge.landmark} · ${Math.max(1, Math.ceil(frame.surge.timeLeft))}s`,

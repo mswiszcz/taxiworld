@@ -270,6 +270,15 @@ describe("snapshot encoding", () => {
     expect(encoded.z).toEqual([2, 24.5, 1]);
     expect(decodeSnapshot(encoded)).toEqual(original);
   });
+
+  it("round-trips a rush finale surge zone", () => {
+    const original = snapshot({
+      surge: { landmark: 4, remaining: 29.8, finale: true },
+    });
+    const encoded = encodeSnapshot(original);
+    expect(encoded.z).toEqual([4, 29.8, 2]);
+    expect(decodeSnapshot(encoded)).toEqual(original);
+  });
 });
 
 describe("effect bits", () => {

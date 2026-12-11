@@ -406,4 +406,51 @@ describe("pickFareDestination", () => {
       expect(choice?.index).toBe(0);
     });
   });
+
+  describe("preferredDestinations gravity", () => {
+    it("prefers a listed destination when valid and falls back if none fit constraints", () => {
+      const graph = new RoadGraph([
+        road([
+          [0, 0],
+          [1200, 0],
+        ]),
+      ]);
+      const landmarks = [
+        landmark("near", [220, 0]),
+        landmark("corridorHub", [600, 0]),
+        landmark("tooFar", [1050, 0]),
+      ];
+      const dropoffs: Vec2[] = [
+        [220, 0],
+        [600, 0],
+        [1050, 0],
+      ];
+
+      const corridorChoice = pickFareDestination({
+        position: [0, 0],
+        heading: 0,
+        landmarks,
+        dropoffs,
+        graph,
+        preferredDestinations: [1],
+        preferredGravity: 1,
+        random: () => 0,
+      });
+      expect(corridorChoice?.index).toBe(1);
+
+      // In last-minute mode when preferred destination exceeds maxRoute, falls back to fitting landmark
+      const fallbackChoice = pickFareDestination({
+        position: [0, 0],
+        heading: 0,
+        landmarks,
+        dropoffs,
+        graph,
+        preferredDestinations: [2],
+        preferredGravity: 1,
+        timeLeft: 18,
+        random: () => 0,
+      });
+      expect(fallbackChoice?.index).toBe(0);
+    });
+  });
 });

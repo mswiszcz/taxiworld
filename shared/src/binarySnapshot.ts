@@ -272,7 +272,7 @@ export function encodeBinarySnapshot(message: SnapshotMessage): Uint8Array<Array
   if (message.z) {
     writer.i32(message.z[0]);
     writer.i32(message.z[1] * 10);
-    writer.u8(message.z.length > 2 ? 1 : 0);
+    writer.u8(message.z[2] ?? 0);
   }
 
   if (message.o) {
@@ -463,8 +463,8 @@ export function decodeBinarySnapshot(data: ArrayBuffer | Uint8Array): SnapshotMe
     if ((sectionFlags & SECTION_SURGE_VALUE) !== 0) {
       const landmark = reader.i32();
       const remaining = reader.i32() / 10;
-      const mega = reader.u8();
-      z = mega ? [landmark, remaining, 1] : [landmark, remaining];
+      const kind = reader.u8();
+      z = kind === 1 || kind === 2 ? [landmark, remaining, kind] : [landmark, remaining];
     } else {
       z = null;
     }

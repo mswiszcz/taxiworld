@@ -32,7 +32,7 @@ export const CHAOS_ORB_CONFIG = {
   earthquakeClaimerNitro: 0.35,
   earthquakeClaimerBoost: 5,
   earthquakeAirTipMultiplier: 2,
-  botPullRadius: 380,
+  botPullRadius: 1800,
 } as const;
 
 export interface ChaosOrbSpec {

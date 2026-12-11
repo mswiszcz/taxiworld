@@ -3060,7 +3060,7 @@ export class Match {
     if (surge && surgeLandmark) {
       const [sx, sy] = surgeLandmark.position;
       this.surgeBeacon?.show(sx, sy, this.drawnHeight(sx, sy), {
-        kicker: "⚡ 2× SURGE",
+        kicker: surge.finale ? "🔥 RUSH FINALE" : surge.mega ? "👑 3× MEGA SURGE" : "⚡ 2× SURGE",
         title: surgeLandmark.name.toUpperCase(),
       });
     } else {
@@ -3728,6 +3728,7 @@ export class Match {
             landmark: this.landmarkName(this.snapshot.surge.landmark) ?? "Surge Zone",
             timeLeft: this.snapshot.surge.remaining,
             mega: this.snapshot.surge.mega,
+            finale: this.snapshot.surge.finale,
           }
         : undefined,
       chaosOrb: this.snapshot?.chaosOrb

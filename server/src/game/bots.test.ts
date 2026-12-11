@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import {
+  BASH,
   TICK_RATE,
+  WORLD_BOT_FILL,
   applyDistrict,
   type CityData,
   type DriveInput,
@@ -8,7 +10,7 @@ import {
   type Vec2,
 } from "@taxiworld/shared";
 import { describe, expect, it, vi } from "vitest";
-import { BotPilot } from "./bots.ts";
+import { BotPilot, botAcceptsFarOrb, botAcceptsFarSurge, isHunterBot } from "./bots.ts";
 import type { Cab } from "./cab.ts";
 import type { Customer } from "./customers.ts";
 import { createCityRuntime, Simulation } from "./simulation.ts";
@@ -375,6 +377,137 @@ describe("bots", () => {
         1 / 30,
       ).input;
       expect(input.throttle).toBe(-1);
+    });
+  });
+
+  describe("60-cab fill, late-joiner eviction, Hunter bots, and city-wide pull", () => {
+    it("fills public worlds to 60 cabs and lets late-joining humans replace off-screen idle bots", () => {
+      const sim = new Simulation({
+        city: buildTestRuntime(),
+        shifts: { record: () => {} },
+        random: seededRandom(),
+      });
+      expect([...sim.cabs()]).toHaveLength(WORLD_BOT_FILL);
+      expect(WORLD_BOT_FILL).toBe(60);
+
+      // Advance past hot-drop threshold into the 15s late-join window
+      run(sim, 5);
+      const allBots = [...sim.cabs()];
+      const crownBot = allBots[0]!;
+      crownBot.money = 500;
+      sim.step();
+
+      const lateHuman = join(sim, "late-human");
+      expect([...sim.cabs()]).toHaveLength(WORLD_BOT_FILL);
+      expect(sim.cab(crownBot.net)).toBeDefined();
+      expect(lateHuman.car.nitro).toBe(1);
+    });
+
+    it("lets Hunter bots chase beyond 60 m and trigger Bash inside lockRange", () => {
+      const { sim } = setup({ botTarget: 0 });
+      const { graph, dropoffs } = buildTestRuntime();
+      const prey = join(sim, "prey");
+      carrying(sim, prey);
+      let hunter = join(sim, "hunter-0", { bot: true });
+      for (let i = 1; i < 20 && !isHunterBot(hunter.net); i++) {
+        hunter = join(sim, `hunter-${i}`, { bot: true });
+      }
+      expect(isHunterBot(hunter.net)).toBe(true);
+      park(hunter, [-100, -400], 0);
+      park(prey, [20, -400], 0); // 120 m away (> 60 m normal radius, <= 160 m hunter radius)
+
+      const pilot = new BotPilot(seededRandom());
+      const farDecision = pilot.decide(
+        hunter,
+        {
+          now: 10,
+          graph,
+          dropoffs,
+          customers: [],
+          crownNet: prey.net,
+          cabs: () => [hunter, prey],
+          takePlanSlot: () => true,
+        },
+        1 / 30,
+      );
+      expect(farDecision.input.nitro).toBe(true);
+      expect(farDecision.useBash).toBe(false);
+
+      park(prey, [-90, -400], 0); // inside BASH.lockRange (14 m)
+      hunter.car.nitro = BASH.nitroCost;
+      const closeDecision = pilot.decide(
+        hunter,
+        {
+          now: 10.1,
+          graph,
+          dropoffs,
+          customers: [],
+          crownNet: prey.net,
+          cabs: () => [hunter, prey],
+          takePlanSlot: () => true,
+        },
+        1 / 30,
+      );
+      expect(closeDecision.useBash).toBe(true);
+    });
+
+    it("pulls participating bots city-wide toward distant Chaos Orbs and Surge zones", () => {
+      const { sim } = setup({ botTarget: 0 });
+      const { graph, dropoffs } = buildTestRuntime();
+      let bot = join(sim, "far-bot-0", { bot: true });
+      for (let i = 1; i < 30 && !(botAcceptsFarOrb(bot.net) && botAcceptsFarSurge(bot.net)); i++) {
+        bot = join(sim, `far-bot-${i}`, { bot: true });
+      }
+      expect(botAcceptsFarOrb(bot.net) && botAcceptsFarSurge(bot.net)).toBe(true);
+
+      park(bot, [-400, -400], Math.PI / 2); // facing north along the road out of [-400, -400]
+      const pilot = new BotPilot(seededRandom());
+      // Chaos Orb at +400, +400 is ~1131 m away (> old 380 m radius, <= 1800 m)
+      const orbDecision = pilot.decide(
+        bot,
+        {
+          now: 5,
+          graph,
+          dropoffs,
+          customers: [],
+          chaosOrb: { position: [400, 400], live: true },
+          cabs: () => [bot],
+          takePlanSlot: () => true,
+        },
+        1 / 30,
+      );
+      expect(orbDecision.input.nitro).toBe(true);
+
+      // Surge at +400, +400 (~1131 m away) pulls participating bot over a nearer regular customer at [300, -300] (~707 m)
+      const surgePilot = new BotPilot(seededRandom());
+      const normalCustomer = {
+        ...waitingCustomer(sim),
+        id: 901,
+        position: [300, -300] as Vec2,
+        surge: false,
+      };
+      const surgeCustomer = {
+        ...waitingCustomer(sim),
+        id: 902,
+        position: [400, 400] as Vec2,
+        surge: true,
+      };
+      park(bot, [-400, -400], Math.PI / 2);
+      const surgeDecision = surgePilot.decide(
+        bot,
+        {
+          now: 6,
+          graph,
+          dropoffs,
+          customers: [normalCustomer, surgeCustomer],
+          surge: { position: [400, 400], radius: 120 },
+          cabs: () => [bot],
+          takePlanSlot: () => true,
+        },
+        1 / 30,
+      );
+      // Route to [400, 400] starts north (angle ~ 0), whereas [300, -300] turns east (steer < 0)
+      expect(Math.abs(surgeDecision.input.steer)).toBeLessThan(0.1);
     });
   });
 

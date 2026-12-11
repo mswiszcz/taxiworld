@@ -125,7 +125,7 @@ describe("binarySnapshot", () => {
     const encoded = encodeBinarySnapshot(rich);
     expect(decodeBinarySnapshot(encoded)).toEqual(rich);
 
-    // Verify null z, 4-tuple o, traps h, and null revengeTarget round-trip cleanly.
+    // Verify null z, finale z ([landmark, remaining, 2]), 4-tuple o, traps h, and null revengeTarget round-trip cleanly.
     const withNulls: SnapshotMessage = {
       ...rich,
       z: null,
@@ -137,6 +137,12 @@ describe("binarySnapshot", () => {
       s: { ...rich.s, revengeTarget: null },
     };
     expect(decodeBinarySnapshot(encodeBinarySnapshot(withNulls))).toEqual(withNulls);
+
+    const withFinale: SnapshotMessage = {
+      ...rich,
+      z: [5, 29.5, 2],
+    };
+    expect(decodeBinarySnapshot(encodeBinarySnapshot(withFinale))).toEqual(withFinale);
   });
 
   it("handles non-zero Uint8Array byteOffset and rejects malformed buffers", () => {

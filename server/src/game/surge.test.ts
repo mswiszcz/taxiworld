@@ -57,4 +57,29 @@ describe("SurgeDirector", () => {
       ),
     ).toBe(false);
   });
+
+  it("triggers Rush Hour Finale at finaleAtSeconds using pickLandmark and resets cleanly", () => {
+    const runtime = buildTestRuntime();
+    const director = new SurgeDirector(runtime, true, () => 0, {
+      finaleAtSeconds: 150,
+      finaleDurationSeconds: 30,
+      pickLandmark: (kind) => (kind === "finale" ? 1 : 0),
+    });
+
+    director.step(149);
+    expect(director.active(149)?.finale).toBeUndefined();
+
+    director.step(150);
+    const finale = director.active(150);
+    expect(finale).not.toBeNull();
+    expect(finale!.landmark).toBe(1);
+    expect(finale!.finale).toBe(true);
+    expect(finale!.mega).toBe(false);
+    expect(finale!.remaining).toBeCloseTo(30);
+
+    director.reset(180);
+    expect(director.active(180)).toBeNull();
+    director.step(180 + 150);
+    expect(director.active(180 + 150)?.finale).toBe(true);
+  });
 });

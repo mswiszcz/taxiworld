@@ -307,6 +307,7 @@ export interface SurgeView {
   landmark: number;
   remaining: number;
   mega?: boolean;
+  finale?: boolean;
 }
 
 export interface ChaosOrbView {
@@ -418,7 +419,7 @@ export type CoinTuple = [site: number, mask: number];
 export type BoardTuple = [net: number, money: number];
 export type CrownTuple = [net: number, x: number, y: number];
 export type SurgeTuple =
-  [landmark: number, remaining: number] | [landmark: number, remaining: number, mega: 1];
+  [landmark: number, remaining: number] | [landmark: number, remaining: number, kind: 1 | 2];
 export type ChaosOrbTuple =
   | [kind: number, phase: number, landmark: number, remaining: number]
   | [kind: number, phase: number, landmark: number, remaining: number, claimerNet: number]
@@ -594,9 +595,11 @@ export function encodeSnapshot(snapshot: Snapshot): SnapshotMessage {
     ...(snapshot.surge !== undefined && {
       z:
         snapshot.surge &&
-        (snapshot.surge.mega
-          ? [snapshot.surge.landmark, Math.round(snapshot.surge.remaining * 10) / 10, 1]
-          : [snapshot.surge.landmark, Math.round(snapshot.surge.remaining * 10) / 10]),
+        (snapshot.surge.finale
+          ? [snapshot.surge.landmark, Math.round(snapshot.surge.remaining * 10) / 10, 2]
+          : snapshot.surge.mega
+            ? [snapshot.surge.landmark, Math.round(snapshot.surge.remaining * 10) / 10, 1]
+            : [snapshot.surge.landmark, Math.round(snapshot.surge.remaining * 10) / 10]),
     }),
     ...(snapshot.chaosOrb !== undefined && {
       o: encodeChaosOrb(snapshot.chaosOrb),
@@ -656,7 +659,7 @@ export function decodeSnapshot(message: SnapshotMessage): Snapshot {
       ? {
           landmark: message.z[0],
           remaining: message.z[1],
-          ...(message.z[2] ? { mega: true } : {}),
+          ...(message.z[2] === 1 ? { mega: true } : message.z[2] === 2 ? { finale: true } : {}),
         }
       : null,
     ...(message.o !== undefined && {

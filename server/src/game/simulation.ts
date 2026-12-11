@@ -5,6 +5,7 @@ import {
   CAR_IDS,
   CHAOS_ORB_CONFIG,
   COINS,
+  CORRIDOR,
   cabBuild,
   encodeBuild,
   encodePersona,
@@ -25,6 +26,7 @@ import {
   MISSIONS,
   NEXT_SHIFT_SECONDS,
   NITRO,
+  PACK_START,
   PARTY,
   PASSENGERS,
   PASSENGER_KINDS,
@@ -152,6 +154,7 @@ import {
 } from "./cab.ts";
 import { ChaosOrbDirector, type ChaosOrbStepOutcome } from "./chaosOrb.ts";
 import { CoinField, coinTarget } from "./coins.ts";
+import { CorridorDirector } from "./corridor.ts";
 import { InputQueue } from "./inputQueue.ts";
 import {
   CAB_CLEARANCE,
@@ -197,8 +200,14 @@ import {
 } from "./poaching.ts";
 import { PoseHistory } from "./poseHistory.ts";
 import { Standings, cabTier, dropOneTier, licenceGrade, streakBonus } from "./rank.ts";
+import { RivalDirector } from "./rivalDirector.ts";
 import { PartyRound } from "./rounds.ts";
-import { farthestPoint, innerSpawnPoints } from "./spawns.ts";
+import {
+  farthestPoint,
+  innerSpawnPoints,
+  pickClusterSpawn,
+  selectClusterCenters,
+} from "./spawns.ts";
 import { ShortcutTracker } from "./shortcuts.ts";
 import { SurgeDirector, type ActiveSurge } from "./surge.ts";
 import { COMBO_WINDOW_SECONDS, TipTracker, fareComboMultiplier, type TipAward } from "./tips.ts";
@@ -422,7 +431,11 @@ export class Simulation implements ItemContext {
   readonly traffic: Traffic;
   readonly world: CollisionWorld;
   private readonly surge: SurgeDirector;
+  private readonly corridor: CorridorDirector;
+  private readonly rivalDirector = new RivalDirector();
   private readonly chaosOrb: ChaosOrbDirector;
+  private readonly packCenters: Vec2[];
+  private nextPackCenter = 0;
   private restores: { index: number; at: number }[] = [];
   private midasDrops: { x: number; y: number; owner: number; expiresAt: number; money: number }[] =
     [];
@@ -486,7 +499,30 @@ export class Simulation implements ItemContext {
     this.items = new ItemSystem(this);
     this.world = new CollisionWorld(data);
     this.traffic = new Traffic(options.city.network, TRAFFIC_MAX_CARS, this.random, this.world);
-    this.surge = new SurgeDirector(options.city, !options.party, this.random);
+    this.corridor = new CorridorDirector(
+      options.city,
+      !options.party && !options.hotShift,
+      this.random,
+    );
+    this.surge = new SurgeDirector(
+      options.city,
+      !options.party,
+      this.random,
+      this.corridor.enabled
+        ? {
+            finaleAtSeconds: CORRIDOR.finaleAtSeconds,
+            finaleDurationSeconds: RUSH_HOUR.seconds,
+            pickLandmark: (kind) => this.corridor.surgeLandmarkFor(kind),
+          }
+        : {},
+    );
+    this.packCenters = this.corridor.enabled
+      ? selectClusterCenters(
+          [...this.corridor.clusterHubPositions(), ...this.shiftSpawns],
+          PACK_START.maxClusters,
+          PACK_START.minClusterSpacing,
+        )
+      : [];
     this.chaosOrb = new ChaosOrbDirector({ ...options.city, data }, this.random, {
       botsCanClaim: this.chaosOrbBots,
     });
@@ -811,6 +847,8 @@ export class Simulation implements ItemContext {
       this.cabMotion.clear();
       this.poseHistory.clear();
       this.surge.reset(this.now);
+      this.corridor.reset(this.now);
+      this.rivalDirector.reset();
       this.chaosOrb.reset(this.now);
       this.resetChaosWorld();
     }
@@ -876,6 +914,7 @@ export class Simulation implements ItemContext {
     this.stepEarthquake();
     this.planSlots = BOT_PLANS_PER_TICK;
     this.startDueRound();
+    if (this.corridor.enabled && this.humans > 0) this.relocateIdleBots();
     this.pilotBots();
     for (const cab of this.byNet.values()) this.useRequestedItem(cab);
     for (const cab of this.byNet.values()) this.useRequestedBash(cab);
@@ -1291,7 +1330,7 @@ export class Simulation implements ItemContext {
   private beginShift(
     cab: Cab,
     seconds: number,
-    position = this.hotShiftSpawn ?? this.randomShiftSpawn(),
+    position = this.hotShiftSpawn ?? this.pickPublicSpawn(cab),
   ): void {
     Object.assign(cab, {
       car: createCarState(position, this.roadHeading(position), this.world),
@@ -1340,6 +1379,49 @@ export class Simulation implements ItemContext {
     return spawns[Math.floor(this.random() * spawns.length)] ?? [0, 0];
   }
 
+  private pickPublicSpawn(cab: Cab): Vec2 {
+    if (!this.corridor.enabled || this.packCenters.length === 0) return this.randomShiftSpawn();
+    const humanHubs = !cab.profile.bot ? this.corridor.activeHubPositions(this.now) : [];
+    const pool = humanHubs.length > 0 ? humanHubs : this.packCenters;
+    const center = pool[this.nextPackCenter++ % pool.length]!;
+    const taken: Vec2[] = [];
+    for (const other of this.byNet.values()) {
+      if (other !== cab && other.onShift) taken.push([other.car.x, other.car.y]);
+    }
+    return (
+      pickClusterSpawn(
+        this.clearSpawns(),
+        center,
+        taken,
+        PACK_START.clusterRadius,
+        PACK_START.minCabSpacing,
+        this.random,
+      ) ?? this.randomShiftSpawn()
+    );
+  }
+
+  private relocateIdleBots(): void {
+    const bots: Cab[] = [];
+    const humans: Cab[] = [];
+    for (const cab of this.byNet.values()) {
+      if (cab.profile.bot) bots.push(cab);
+      else humans.push(cab);
+    }
+    const orders = this.rivalDirector.planRelocations(
+      bots,
+      humans,
+      this.standings.crown?.net ?? null,
+      this.clearSpawns(),
+      this.corridor.activeHubPositions(this.now),
+      this.now,
+      this.random,
+    );
+    for (const { bot, position } of orders) {
+      bot.car = createCarState(position, this.roadHeading(position), this.world);
+      this.pilots.get(bot.net)?.resetRoute();
+    }
+  }
+
   private clearSpawns(): Vec2[] {
     const clear = this.shiftSpawns.filter(
       (point) => !this.customers.waitingWithin(point, CAB_CLEARANCE),
@@ -1351,7 +1433,16 @@ export class Simulation implements ItemContext {
     const wanted = Math.max(0, this.botTarget - this.humans);
     const bots = [...this.byNet.values()].filter((cab) => cab.profile.bot);
     for (let count = bots.length; count < wanted; count++) this.addBot();
-    for (const bot of bots.slice(wanted).reverse()) this.leave(bot.profile.id);
+    const excess = bots.length - wanted;
+    if (excess > 0) {
+      const humans = [...this.byNet.values()].filter((cab) => !cab.profile.bot);
+      const ordered = this.rivalDirector.selectEvictionOrder(
+        bots,
+        humans,
+        this.standings.crown?.net ?? null,
+      );
+      for (const bot of ordered.slice(0, excess)) this.leave(bot.profile.id);
+    }
   }
 
   private botName(): string {
@@ -1394,9 +1485,10 @@ export class Simulation implements ItemContext {
       graph: this.options.city.graph,
       dropoffs: this.options.city.dropoffs,
       customers: this.customers.all,
-      surge: surge && { position: surge.position, radius: SURGE.radius },
+      surge: surge && !surge.finale ? { position: surge.position, radius: SURGE.radius } : null,
       chaosOrb: this.chaosOrbBots ? this.chaosOrb.raceTarget(this.now) : null,
       crownNet: this.standings.crown?.net ?? null,
+      corridorHubs: this.corridor.activeHubPositions(this.now),
       cabs: () => this.byNet.values(),
       takePlanSlot: () => this.planSlots-- > 0,
     };
@@ -1418,6 +1510,7 @@ export class Simulation implements ItemContext {
       const decision = pilot.decide(cab, world, TICK_DT);
       cab.input = decision.input;
       cab.itemRequested = decision.useItem;
+      if (decision.useBash) cab.bashRequested = true;
       if (decision.emote) this.emitBotEmote(cab, decision.emote, 1);
     }
   }
@@ -3233,7 +3326,14 @@ export class Simulation implements ItemContext {
   }
 
   private boardCustomer(cab: Cab, customer: Customer): void {
-    if (!customer.carried && !cab.profile.bot) {
+    const matchedDest =
+      !customer.carried && cab.profile.bot
+        ? this.rivalDirector.consumeMatchedDestination(cab.net, this.now)
+        : null;
+    if (!customer.carried && (!cab.profile.bot || matchedDest !== null)) {
+      const corridorPref = !cab.profile.bot
+        ? this.corridor.preferredDestinationsFor(customer.position, this.now)
+        : null;
       const choice = pickFareDestination({
         position: customer.position,
         heading: cab.car.heading,
@@ -3241,6 +3341,14 @@ export class Simulation implements ItemContext {
         dropoffs: this.options.city.dropoffs,
         graph: this.options.city.graph,
         preferredIndex: customer.destinationIndex,
+        ...(matchedDest !== null
+          ? { preferredDestinations: [matchedDest], preferredGravity: 1 }
+          : corridorPref
+            ? {
+                preferredDestinations: corridorPref.indices,
+                preferredGravity: corridorPref.gravity,
+              }
+            : {}),
         timeLeft: cab.timeLeft,
         carMaxSpeed: cab.spec.maxSpeed,
         random: this.random,
@@ -3288,6 +3396,14 @@ export class Simulation implements ItemContext {
     }
     if (this.contested(cab, customer.position)) cab.contestedPickups++;
     cab.fare = openFare(customer, () => this.fareTimeFor(customer));
+    if (!cab.profile.bot && this.corridor.enabled) {
+      this.rivalDirector.recordHumanPickup(
+        [cab.car.x, cab.car.y],
+        cab.fare.destinationIndex,
+        [...this.byNet.values()],
+        this.now,
+      );
+    }
     this.events.push({
       kind: "pickup",
       net: cab.net,
@@ -3629,12 +3745,17 @@ export class Simulation implements ItemContext {
     const allInCutoff =
       activeCabs.length > 0 && activeCabs.every((cab) => this.inPickupCutoff(cab));
     if (!allInCutoff) {
+      const activeSurge = this.surge.active(this.now);
       this.customers.replenish(
         target,
         watchers,
         this.now,
-        this.surge.active(this.now)?.position ?? null,
+        activeSurge && !activeSurge.finale ? activeSurge.position : null,
         this.worldAllowedPassengers(),
+        this.corridor.pickupZones(this.now),
+        this.corridor.enabled
+          ? (position) => this.corridor.preferredDestinationsFor(position, this.now)
+          : undefined,
       );
     }
     this.customers.trim(target, everyone, INTEREST_RADIUS, this.now);

@@ -1,9 +1,12 @@
 import {
+  BASH,
   CHAOS_ORB_CONFIG,
+  CORRIDOR,
   IDLE_INPUT,
   ITEMS,
   PICKUP_RADIUS,
   POACH,
+  RIVAL_DIRECTOR,
   SURGE,
   forwardSpeedOf,
   speedOf,
@@ -28,7 +31,7 @@ const BOT_CHASE_REST_SECONDS = 10;
 export const BOT_ITEM_PATIENCE_SECONDS = 15;
 export const BOT_STUCK_SECONDS = 1.2;
 export const BOT_REVERSE_SECONDS = 1;
-export const BOT_PLANS_PER_TICK = 4;
+export const BOT_PLANS_PER_TICK = 8;
 const BOT_SWITCH_CUSTOMER_RATIO = 0.6;
 const ROAM_REACHED = 8;
 const REPLAN_DRIFT = 3;
@@ -60,6 +63,7 @@ export interface BotWorld {
   readonly surge?: { position: Vec2; radius: number } | null;
   readonly chaosOrb?: { position: Vec2; live: boolean } | null;
   readonly crownNet?: number | null;
+  readonly corridorHubs?: readonly Vec2[];
   cabs(): Iterable<Cab>;
   takePlanSlot(): boolean;
 }
@@ -74,7 +78,20 @@ type Goal =
 export interface BotDecision {
   input: DriveInput;
   useItem: boolean;
+  useBash?: boolean;
   emote?: QuickChatId;
+}
+
+export function isHunterBot(net: number): boolean {
+  return (Math.imul(net, 2654435761) >>> 0) % 100 < RIVAL_DIRECTOR.hunterShare * 100;
+}
+
+export function botAcceptsFarSurge(net: number): boolean {
+  return (Math.imul(net, 2246822519) >>> 0) % 100 < RIVAL_DIRECTOR.surgeFarShare * 100;
+}
+
+export function botAcceptsFarOrb(net: number): boolean {
+  return (Math.imul(net, 3266489917) >>> 0) % 100 < RIVAL_DIRECTOR.chaosOrbFarShare * 100;
 }
 
 function isFullPoachable(cab: Cab, world: BotWorld): boolean {
@@ -117,8 +134,16 @@ export class BotPilot {
     return {
       input,
       useItem: this.wantsItem(cab, world),
+      useBash: this.wantsBash(cab, world),
       emote: this.pickAmbientEmote(cab, world),
     };
+  }
+
+  resetRoute(): void {
+    this.goal = null;
+    this.route = null;
+    this.plannedFor = null;
+    this.nextGoalAt = 0;
   }
 
   private pickAmbientEmote(cab: Cab, world: BotWorld): QuickChatId | undefined {
@@ -189,7 +214,7 @@ export class BotPilot {
       this.chaosOrbGoal(cab, world) ??
       this.chaseGoal(cab, world) ??
       this.customerGoal(cab, world) ??
-      this.roamGoal(cab, world.graph.nodes)
+      this.roamGoal(cab, world.graph.nodes, world.corridorHubs)
     );
   }
 
@@ -204,20 +229,24 @@ export class BotPilot {
   private chaosOrbGoal(cab: Cab, world: BotWorld): Goal | null {
     const orb = world.chaosOrb;
     if (!orb || this.orbUnreachable(orb.position, world.now)) return null;
-    if (gap(orb.position, cab.car.x, cab.car.y) > CHAOS_ORB_CONFIG.botPullRadius) return null;
+    const dist = gap(orb.position, cab.car.x, cab.car.y);
+    if (dist > CHAOS_ORB_CONFIG.botPullRadius) return null;
+    if (dist > RIVAL_DIRECTOR.globalEventNearRadius && !botAcceptsFarOrb(cab.net)) return null;
     return { kind: "chaosOrb", position: orb.position };
   }
 
   private chaseGoal(cab: Cab, world: BotWorld): Goal | null {
+    const hunter = isHunterBot(cab.net);
+    const chaseRadius = hunter ? RIVAL_DIRECTOR.hunterChaseRadius : BOT_CHASE_RADIUS;
+    const restSeconds = hunter ? RIVAL_DIRECTOR.hunterChaseRestSeconds : BOT_CHASE_REST_SECONDS;
     const chasing = this.goal?.kind === "chase" && world.now < this.chaseUntil;
-    if (!chasing && world.now < this.chaseUntil + BOT_CHASE_REST_SECONDS) return null;
+    if (!chasing && world.now < this.chaseUntil + restSeconds) return null;
     if (world.now - cab.lastPoachAt < POACH.botCooldownSeconds) return null;
     const { x, y } = cab.car;
     for (const other of world.cabs()) {
       if (other === cab || !isFullPoachable(other, world)) continue;
       const position: Vec2 = [other.car.x, other.car.y];
-      if (gap(position, x, y) > BOT_CHASE_RADIUS || !world.graph.isClear([x, y], position))
-        continue;
+      if (gap(position, x, y) > chaseRadius || !world.graph.isClear([x, y], position)) continue;
       if (!chasing) this.chaseUntil = world.now + BOT_CHASE_SECONDS;
       return { kind: "chase", net: other.net, position };
     }
@@ -228,6 +257,7 @@ export class BotPilot {
     const current = this.goal?.kind === "customer" ? this.goal.customerId : null;
     let nearest: Customer | null = null;
     let best = Infinity;
+    const allowFarSurge = botAcceptsFarSurge(cab.net);
     for (const customer of world.customers) {
       if (reservedForOther(customer, cab.net, world.now)) continue;
       if ((this.unreachable.get(customer.id) ?? -Infinity) > world.now) continue;
@@ -236,6 +266,7 @@ export class BotPilot {
       if (
         world.surge &&
         distance <= SURGE.botPullRadius &&
+        (distance <= RIVAL_DIRECTOR.globalEventNearRadius || allowFarSurge) &&
         (customer.surge ||
           gap(customer.position, world.surge.position[0], world.surge.position[1]) <=
             world.surge.radius)
@@ -250,10 +281,17 @@ export class BotPilot {
     return nearest && { kind: "customer", customerId: nearest.id, position: nearest.position };
   }
 
-  private roamGoal(cab: Cab, nodes: readonly Vec2[]): Goal {
+  private roamGoal(cab: Cab, nodes: readonly Vec2[], corridorHubs?: readonly Vec2[]): Goal {
     const { x, y } = cab.car;
     if (this.goal?.kind === "roam" && gap(this.goal.position, x, y) > ROAM_REACHED) {
       return this.goal;
+    }
+    if (corridorHubs && corridorHubs.length > 0 && nodes.length > 0 && this.random() < 0.7) {
+      const hub = corridorHubs[Math.floor(this.random() * corridorHubs.length)]!;
+      const hubNodes = nodes.filter((node) => gap(node, hub[0], hub[1]) <= CORRIDOR.hubRadius);
+      if (hubNodes.length > 0) {
+        return { kind: "roam", position: hubNodes[Math.floor(this.random() * hubNodes.length)]! };
+      }
     }
     const node = nodes[Math.floor(this.random() * nodes.length)] ?? [x, y];
     return { kind: "roam", position: node };
@@ -362,6 +400,16 @@ export class BotPilot {
     if (this.slowSeconds < BOT_STUCK_SECONDS) return false;
     this.slowSeconds = 0;
     return true;
+  }
+
+  private wantsBash(cab: Cab, world: BotWorld): boolean {
+    if (this.goal?.kind !== "chase" || !cab.onShift || cab.parked) return false;
+    if (cab.car.nitro < BASH.nitroCost || world.now < cab.bashCooldownUntil) return false;
+    for (const other of world.cabs()) {
+      if (other.net !== this.goal.net) continue;
+      return gap([other.car.x, other.car.y], cab.car.x, cab.car.y) <= BASH.lockRange;
+    }
+    return false;
   }
 
   private wantsItem(cab: Cab, world: BotWorld): boolean {

@@ -150,7 +150,7 @@ export class SnapshotFrame {
     this.surge = surge && [
       surge.landmark,
       Math.round(surge.remaining * 10) / 10,
-      ...(surge.mega ? ([1] as const) : ([] as const)),
+      ...(surge.finale ? ([2] as const) : surge.mega ? ([1] as const) : ([] as const)),
     ];
     const chaosOrb = simulation.activeChaosOrb();
     this.chaosOrb = chaosOrb

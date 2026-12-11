@@ -1,5 +1,6 @@
 import {
   CAB_PERKS,
+  CORRIDOR,
   CUSTOMERS,
   GROUP,
   INTEREST_RADIUS,
@@ -13,6 +14,10 @@ import {
   type Vec2,
   type ViewpointApproach,
 } from "@taxiworld/shared";
+
+export type CorridorPickupZone =
+  | { kind: "hubs"; centers: readonly Vec2[]; radius: number }
+  | { kind: "ring"; center: Vec2; minRadius: number; maxRadius: number };
 
 export interface CarriedFare {
   timeLimit: number;
@@ -208,13 +213,22 @@ export class CustomerPool {
     now: number,
     surgeCenter: Vec2 | null = null,
     allowed?: readonly PassengerKind[],
+    corridorPickup: CorridorPickupZone | null = null,
+    preferredDestinations?: (
+      position: Vec2,
+    ) => { indices: readonly number[]; gravity: number } | null,
   ): void {
     if (this.stops.length === 0) return;
     const occupied = new Set(this.waiting.map((customer) => customer.stop));
     while (this.waiting.length < target) {
-      const { stop, destination } = this.chooseStop(watchers, occupied, surgeCenter);
+      const { stop, destination } = this.chooseStop(
+        watchers,
+        occupied,
+        surgeCenter,
+        corridorPickup,
+      );
       occupied.add(stop);
-      this.spawnAt(stop, now, destination, surgeCenter, allowed, watchers);
+      this.spawnAt(stop, now, destination, surgeCenter, allowed, watchers, preferredDestinations);
     }
   }
 
@@ -489,6 +503,7 @@ export class CustomerPool {
     watchers: readonly Watcher[],
     occupied: ReadonlySet<Stop | null>,
     surgeCenter: Vec2 | null = null,
+    corridorPickup: CorridorPickupZone | null = null,
   ): { stop: Stop; destination?: Destination } {
     const roll = this.random();
     if (surgeCenter && roll < SURGE.spawnShare) {
@@ -498,6 +513,23 @@ export class CustomerPool {
       if (surgeStops.length > 0) {
         const unseenSurge = surgeStops.filter(unseen(watchers));
         const pool = unseenSurge.length > 0 ? unseenSurge : surgeStops;
+        const free = pool.filter((stop) => !occupied.has(stop));
+        return { stop: this.pick(free.length > 0 ? free : pool) };
+      }
+    }
+    if (corridorPickup && this.random() < CORRIDOR.pickupShare) {
+      const corridorStops = this.stops.filter((stop) => {
+        if (corridorPickup.kind === "hubs") {
+          return corridorPickup.centers.some(
+            (center) => distance(stop.position, center) <= corridorPickup.radius,
+          );
+        }
+        const gap = distance(stop.position, corridorPickup.center);
+        return gap >= corridorPickup.minRadius && gap <= corridorPickup.maxRadius;
+      });
+      if (corridorStops.length > 0) {
+        const unseenCorridor = corridorStops.filter(unseen(watchers));
+        const pool = unseenCorridor.length > 0 ? unseenCorridor : corridorStops;
         const free = pool.filter((stop) => !occupied.has(stop));
         return { stop: this.pick(free.length > 0 ? free : pool) };
       }
@@ -531,8 +563,24 @@ export class CustomerPool {
     surgeCenter: Vec2 | null = null,
     allowed?: readonly PassengerKind[],
     watchers?: readonly Watcher[],
+    preferredDestinations?: (
+      position: Vec2,
+    ) => { indices: readonly number[]; gravity: number } | null,
   ): void {
-    const { landmark, index, distance: fareDistance } = destination ?? this.pick(stop.destinations);
+    let chosenDestination = destination;
+    if (!chosenDestination && preferredDestinations) {
+      const pref = preferredDestinations(stop.position);
+      if (pref && pref.indices.length > 0 && this.random() < pref.gravity) {
+        const preferredSet = new Set(pref.indices);
+        const matching = stop.destinations.filter((dest) => preferredSet.has(dest.index));
+        if (matching.length > 0) chosenDestination = this.pick(matching);
+      }
+    }
+    const {
+      landmark,
+      index,
+      distance: fareDistance,
+    } = chosenDestination ?? this.pick(stop.destinations);
     const lifetime =
       CUSTOMERS.lifetimeMin + this.random() * (CUSTOMERS.lifetimeMax - CUSTOMERS.lifetimeMin);
     let rolled = pickPassenger(this.random(), allowed);
