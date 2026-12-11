@@ -13,6 +13,7 @@ const TICK_MS = TICK_DT * 1000;
 export interface QueuedInput {
   seq: number;
   input: DriveInput;
+  viewTick?: number;
 }
 
 export class InputQueue {
@@ -25,10 +26,14 @@ export class InputQueue {
   private standing = 0;
   private held = 0;
 
-  push({ seq, throttle, steer, handbrake, nitro }: InputMessage): void {
+  push({ seq, throttle, steer, handbrake, nitro, viewTick }: InputMessage): void {
     if (seq <= this.newest) return;
     this.newest = seq;
-    this.queued.push({ seq, input: { throttle, steer, handbrake, nitro } });
+    this.queued.push({
+      seq,
+      input: { throttle, steer, handbrake, nitro },
+      ...(viewTick !== undefined && { viewTick }),
+    });
     if (this.queued.length > INPUT_QUEUE.cap) this.drop(0, 1);
   }
 

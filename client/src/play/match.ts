@@ -2266,7 +2266,7 @@ export class Match {
     music.setPaused(this.hud?.modal.open ?? false);
     this.runCountdown(now);
     const predStart = import.meta.env.DEV && this.devBridge ? performance.now() : 0;
-    this.stepPrediction(dt, this.countingDown(now));
+    this.stepPrediction(now, dt, this.countingDown(now));
     if (import.meta.env.DEV && this.devBridge) {
       const predMs = performance.now() - predStart;
       this.devBridge.recordTickPhases({ predMs, bakeMs: 0, cullMs: 0 }, now);
@@ -2323,7 +2323,7 @@ export class Match {
     if (!beat) this.countdownDone = true;
   }
 
-  private stepPrediction(dt: number, locked: boolean): void {
+  private stepPrediction(now: number, dt: number, locked: boolean): void {
     const predictor = this.predictor;
     if (!predictor || this.status.kind !== "open") {
       this.accumulator = 0;
@@ -2353,7 +2353,14 @@ export class Match {
       )) {
         this.showTrafficHit(bump, predictor.state);
       }
-      this.link?.send({ t: "input", seq: this.seq, ...input });
+      const rawViewTick = this.cabBuffer.tickAt(now - INTERPOLATION_DELAY_MS);
+      const viewTick = rawViewTick !== undefined ? Math.round(rawViewTick * 100) / 100 : undefined;
+      this.link?.send({
+        t: "input",
+        seq: this.seq,
+        ...input,
+        ...(viewTick !== undefined && { viewTick }),
+      });
       this.lastInput = input;
       if (!this.setup.party) this.reportFirstDrive(input.throttle);
     }

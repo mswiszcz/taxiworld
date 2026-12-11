@@ -27,6 +27,32 @@ describe("routeRawGameplay", () => {
     });
   });
 
+  it("preserves optional viewTick when valid", () => {
+    expect(
+      routeRawGameplay(
+        JSON.stringify({
+          t: "input",
+          seq: 7,
+          throttle: 1,
+          steer: 0,
+          handbrake: false,
+          nitro: true,
+          viewTick: 12.34,
+        }),
+      ),
+    ).toEqual({
+      message: {
+        t: "input",
+        seq: 7,
+        throttle: 1,
+        steer: 0,
+        handbrake: false,
+        nitro: true,
+        viewTick: 12.34,
+      },
+    });
+  });
+
   describe("with invalid input", () => {
     it.each([
       ["broken JSON", "{"],
@@ -58,6 +84,30 @@ describe("routeRawGameplay", () => {
       [
         "missing nitro boolean",
         JSON.stringify({ t: "input", seq: 1, throttle: 0, steer: 0, handbrake: false }),
+      ],
+      [
+        "a negative viewTick",
+        JSON.stringify({
+          t: "input",
+          seq: 1,
+          throttle: 0,
+          steer: 0,
+          handbrake: false,
+          nitro: false,
+          viewTick: -1,
+        }),
+      ],
+      [
+        "a non-numeric viewTick",
+        JSON.stringify({
+          t: "input",
+          seq: 1,
+          throttle: 0,
+          steer: 0,
+          handbrake: false,
+          nitro: false,
+          viewTick: "bad",
+        }),
       ],
     ])("refuses %s", (_label, raw) => {
       expect(routeRawGameplay(raw)).toEqual({ bad: "Message does not match the protocol" });

@@ -52,6 +52,7 @@ export const inputSchema = z.object({
   steer: z.number().min(-1).max(1),
   handbrake: z.boolean(),
   nitro: z.boolean(),
+  viewTick: z.number().finite().nonnegative().optional(),
 });
 export type InputMessage = z.infer<typeof inputSchema>;
 

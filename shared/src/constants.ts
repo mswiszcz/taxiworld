@@ -112,6 +112,10 @@ export const SURGE = {
 export const POACH = {
   minClosingSpeed: 12,
   minSideswipeSpeed: 18,
+  minChaseSpeed: 28,
+  minChaseClosing: 4,
+  attackHitboxSlack: 0.25,
+  maxLagCompSeconds: 0.25,
   pickupImmunitySeconds: 3,
   victimCooldownSeconds: 6,
   jumpOutDistance: 4,

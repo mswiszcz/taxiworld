@@ -43,6 +43,23 @@ export class InterpolationBuffer<K, T extends Pose> {
     this.frames = [];
   }
 
+  tickAt(renderTime: number): number | undefined {
+    const first = this.frames[0];
+    const last = this.frames.at(-1);
+    if (!first || !last) return undefined;
+    if (renderTime <= first.time) return first.tick;
+    if (renderTime >= last.time) {
+      const leadSeconds = Math.min(renderTime - last.time, EXTRAPOLATION_MS) / 1000;
+      return last.tick + leadSeconds / TICK_DT;
+    }
+    let index = 1;
+    while (this.frames[index]!.time < renderTime) index++;
+    const from = this.frames[index - 1]!;
+    const to = this.frames[index]!;
+    const t = (renderTime - from.time) / (to.time - from.time);
+    return from.tick + (to.tick - from.tick) * t;
+  }
+
   sample(renderTime: number): Map<K, T> {
     const first = this.frames[0];
     const last = this.frames.at(-1);

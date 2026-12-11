@@ -1,7 +1,15 @@
-import { CAB_PERKS, POACH, VIP, hasEffect, type CarState } from "@taxiworld/shared";
+import {
+  CAB_PERKS,
+  POACH,
+  VIP,
+  hasEffect,
+  type CarBody,
+  type CarState,
+  type SweptCarContact,
+} from "@taxiworld/shared";
 import type { Cab, Fare } from "./cab.ts";
 
-function normal(from: CarState, to: CarState): [number, number] {
+function normal(from: CarBody, to: CarBody): [number, number] {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
   const length = Math.hypot(dx, dy);
@@ -35,6 +43,7 @@ export interface RamImpact {
   closing: number;
   relative: number;
   attackerSpeed: number;
+  approach?: number;
 }
 
 export function ramImpact(attacker: CarState, victim: CarState): RamImpact {
@@ -45,11 +54,49 @@ export function ramImpact(attacker: CarState, victim: CarState): RamImpact {
   };
 }
 
+export function ramImpactAt(
+  attackerPose: CarBody,
+  attackerVel: Pick<CarState, "vx" | "vy">,
+  victimPose: CarBody,
+  victimVel: Pick<CarState, "vx" | "vy">,
+  nx: number,
+  ny: number,
+): RamImpact {
+  const dvx = attackerVel.vx - victimVel.vx;
+  const dvy = attackerVel.vy - victimVel.vy;
+  const normalClosing = dvx * nx + dvy * ny;
+  const dx = victimPose.x - attackerPose.x;
+  const dy = victimPose.y - attackerPose.y;
+  const len = Math.hypot(dx, dy);
+  const cx = len > 1e-6 ? dx / len : nx;
+  const cy = len > 1e-6 ? dy / len : ny;
+  const centreClosing = dvx * cx + dvy * cy;
+  const approach = Math.max(
+    attackerVel.vx * nx + attackerVel.vy * ny,
+    attackerVel.vx * cx + attackerVel.vy * cy,
+  );
+  return {
+    closing: Math.max(normalClosing, centreClosing),
+    relative: Math.hypot(dvx, dvy),
+    attackerSpeed: Math.hypot(attackerVel.vx, attackerVel.vy),
+    approach,
+  };
+}
+
 function fastEnoughForRam(attacker: Cab, impact: RamImpact, factor: number): boolean {
+  const movingToward =
+    impact.attackerSpeed > 0.5 && (impact.approach === undefined || impact.approach > 0);
   if (hasEffect(attacker.effects, "juggernaut") || hasEffect(attacker.effects, "kaiju")) {
+    return movingToward;
+  }
+  if (movingToward && impact.closing >= POACH.minClosingSpeed * factor) return true;
+  if (
+    movingToward &&
+    impact.attackerSpeed >= POACH.minChaseSpeed &&
+    impact.closing >= POACH.minChaseClosing * factor
+  ) {
     return true;
   }
-  if (impact.closing >= POACH.minClosingSpeed * factor) return true;
   const swipeThreshold = POACH.minSideswipeSpeed * factor;
   return impact.attackerSpeed >= swipeThreshold && impact.relative >= swipeThreshold;
 }
@@ -147,4 +194,65 @@ export function ramShakedowns(attacker: Cab, victim: Cab, impact: RamImpact, now
   if (hasEffect(victim.effects, "juggernaut") || hasEffect(victim.effects, "kaiju")) return false;
   if (isDropoffShielded(victim, now)) return false;
   return now - victim.lastPoachedAt >= POACH.shakedownCooldownSeconds;
+}
+
+export interface TakedownChoice {
+  attacker: Cab;
+  victim: Cab;
+  kind: "poach" | "shakedown";
+  impact: RamImpact;
+}
+
+function isUnstoppable(cab: Cab): boolean {
+  return (
+    hasEffect(cab.effects, "juggernaut") ||
+    hasEffect(cab.effects, "kaiju") ||
+    hasEffect(cab.effects, "tubeExpress")
+  );
+}
+
+export function chooseTakedown(
+  a: Cab,
+  b: Cab,
+  contact: Pick<SweptCarContact, "nx" | "ny" | "aAt" | "bAt">,
+  aVel: Pick<CarState, "vx" | "vy">,
+  bVel: Pick<CarState, "vx" | "vy">,
+  now: number,
+  crown: Cab | null,
+): TakedownChoice | null {
+  const impactAB = ramImpactAt(contact.aAt, aVel, contact.bAt, bVel, contact.nx, contact.ny);
+  const impactBA = ramImpactAt(contact.bAt, bVel, contact.aAt, aVel, -contact.nx, -contact.ny);
+  const aKind = ramPoaches(a, b, impactAB, now, crown === b)
+    ? "poach"
+    : ramShakedowns(a, b, impactAB, now)
+      ? "shakedown"
+      : null;
+  const bKind = ramPoaches(b, a, impactBA, now, crown === a)
+    ? "poach"
+    : ramShakedowns(b, a, impactBA, now)
+      ? "shakedown"
+      : null;
+  if (!aKind && !bKind) return null;
+  const aChoice: TakedownChoice | null = aKind
+    ? { attacker: a, victim: b, kind: aKind, impact: impactAB }
+    : null;
+  const bChoice: TakedownChoice | null = bKind
+    ? { attacker: b, victim: a, kind: bKind, impact: impactBA }
+    : null;
+  if (!aChoice) return bChoice;
+  if (!bChoice) return aChoice;
+
+  const aUnstop = isUnstoppable(a);
+  const bUnstop = isUnstoppable(b);
+  if (aUnstop !== bUnstop) return aUnstop ? aChoice : bChoice;
+
+  const aApproach = aVel.vx * contact.nx + aVel.vy * contact.ny;
+  const bApproach = -(bVel.vx * contact.nx + bVel.vy * contact.ny);
+  if (Math.abs(aApproach - bApproach) > 1e-6) return aApproach > bApproach ? aChoice : bChoice;
+
+  if (aKind !== bKind) return aKind === "poach" ? aChoice : bChoice;
+  if (Math.abs(impactAB.attackerSpeed - impactBA.attackerSpeed) > 1e-6) {
+    return impactAB.attackerSpeed >= impactBA.attackerSpeed ? aChoice : bChoice;
+  }
+  return aChoice;
 }

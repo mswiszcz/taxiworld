@@ -149,10 +149,10 @@ stateDiagram-v2
 
 - Half length is the body's `radius` (the cabbie is 2.2 m). Half width is the body's `halfWidth` when it has one, else `CAR_WIDTH_SHARE` (0.46) × `radius`, so the cabbie is 1.01 m half width, about 2.0 m across. The client draws the cab with a 4.4 m × 2.1 m footprint (`CAB_FOOTPRINT`, `render/worldView.ts`), close to that width. Only the traffic bus has a `halfWidth` ([[Server#Traffic]]). The body types are `BodyShape` (`radius`, optional `halfWidth`) and `ContactBody` (a shape with a `mass`).
 - The axis runs from `radius − half width` behind the centre to the same distance ahead.
-- `carContact`, `firstCarContact` and `resolveCarPair` take the two bodies, not two radii.
+- `carContact`, `firstCarContact` and `resolveCarPair` take the two bodies, not two radii. `sweptCarContact` and `resolveSweptCarPair` extend this to continuous 3D swept capsule-vs-capsule collision detection (`SweptCarPose`) across linear position, height (`zClearance`, defaulting to `VERTICAL_CLEARANCE` = 2.0 m), and heading interpolation, returning earliest time-of-impact `u ∈ [0, 1]` and poses at impact so high-speed or multi-substep server cab-vs-cab collisions never tunnel.
 - Two cars touch when the distance between their closest axis points is under the sum of the two half widths plus `slack`. The contact normal runs from one closest point to the other.
 - Where the axes cross, the contact uses the circle rule instead: normal from centre to centre, overlap = sum of the radii − centre distance.
-- The `z` check of `resolveCarPair` (1.2 m) is unchanged. Walls (`resolveWalls`), the shore (`resolveShore`) and the wall and water test of a moving car (`isBlocked`) still take the circle `radius`.
+- The `z` check of `resolveCarPair` (1.2 m) is unchanged for traffic and client prediction; server cab-vs-cab collision uses `resolveSweptCarPair` with `VERTICAL_CLEARANCE` (2.0 m). Walls (`resolveWalls`), the shore (`resolveShore`) and the wall and water test of a moving car (`isBlocked`) still take the circle `radius`.
 
 ## Performance
 

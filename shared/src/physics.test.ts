@@ -17,11 +17,14 @@ import {
   createCarState,
   forwardSpeedOf,
   resolveCarPair,
+  resolveSweptCarPair,
   speedOf,
   stepCar,
+  sweptCarContact,
   type CarState,
   type DriveInput,
   type HeightAt,
+  type SweptCarPose,
 } from "./physics.ts";
 import { CAR_WIDTH_SHARE, ITEMS, PINBALL_EFFECT, TRAFFIC_FLING } from "./constants.ts";
 import { CARS } from "./roster.ts";
@@ -889,6 +892,82 @@ describe("resolveCarPair", () => {
     const b = createCarState([3, 1], -1.2);
     expect(resolveCarPair(a, spec, b, spec)).toBe(true);
     expect([a.heading, b.heading]).toEqual([0.3, -1.2]);
+  });
+});
+
+describe("sweptCarContact", () => {
+  const pose = (
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    heading = 0,
+    z0 = 0,
+    z1 = z0,
+  ): SweptCarPose => ({ x0, y0, z0, heading0: heading, x1, y1, z1, heading1: heading });
+  const R = { radius: spec.radius };
+
+  describe("when a fast striker crosses completely past a target", () => {
+    it("catches a T-bone pass-through with separated endpoints", () => {
+      const a = pose(-10, 0, 10, 0, 0);
+      const b = pose(0, 0, 0, 0, Math.PI / 2);
+      const hit = sweptCarContact(a, R, b, R);
+      expect(hit).not.toBeNull();
+      expect(hit!.u).toBeGreaterThan(0.2);
+      expect(hit!.u).toBeLessThan(0.5);
+      expect(hit!.nx).toBeCloseTo(1, 1);
+    });
+
+    it("catches a head-on pass-through", () => {
+      const a = pose(-10, 0, 10, 0, 0);
+      const b = pose(10, 0, -10, 0, Math.PI);
+      const hit = sweptCarContact(a, R, b, R);
+      expect(hit).not.toBeNull();
+      expect(hit!.u).toBeLessThan(0.5);
+    });
+  });
+
+  describe("when passing cleanly to the side", () => {
+    it("returns null", () => {
+      const a = pose(-10, 0, 10, 0, 0);
+      const b = pose(0, 3, 0, 3, 0);
+      expect(sweptCarContact(a, R, b, R)).toBeNull();
+    });
+  });
+
+  describe("when cars differ in height", () => {
+    it("hits within vertical clearance and clears above it", () => {
+      const a = pose(-6, 0, 6, 0, 0, 0, 0);
+      expect(sweptCarContact(a, R, pose(0, 0, 0, 0, 0, 1.9, 1.9), R)).not.toBeNull();
+      expect(sweptCarContact(a, R, pose(0, 0, 0, 0, 0, 2.2, 2.2), R)).toBeNull();
+    });
+
+    it("catches a landing intersection mid-tick", () => {
+      const a = pose(-6, 0, 6, 0, 0, 3, 0);
+      const b = pose(0, 0, 0, 0, 0, 0, 0);
+      const hit = sweptCarContact(a, R, b, R);
+      expect(hit).not.toBeNull();
+      expect(hit!.u).toBeGreaterThanOrEqual(1 / 3 - 1e-6);
+    });
+  });
+});
+
+describe("resolveSweptCarPair", () => {
+  it("bounces and separates cars that tunneled past each other", () => {
+    const a = { ...createCarState([10, 0]), vx: 300 };
+    const b = createCarState([0, 0], Math.PI / 2);
+    const hit = resolveSweptCarPair(
+      a,
+      { x0: -10, y0: 0, z0: 0, heading0: 0, x1: 10, y1: 0, z1: 0, heading1: 0 },
+      spec,
+      b,
+      { x0: 0, y0: 0, z0: 0, heading0: Math.PI / 2, x1: 0, y1: 0, z1: 0, heading1: Math.PI / 2 },
+      spec,
+    );
+    expect(hit).not.toBeNull();
+    expect(b.vx).toBeGreaterThan(0);
+    expect(a.vx).toBeLessThan(300);
+    expect(carContact(a, spec, b, spec)).toBeNull();
   });
 });
 

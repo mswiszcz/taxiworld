@@ -1,9 +1,13 @@
 import {
   CAB_SEATS,
+  CARS,
+  CAR_WIDTH_SHARE,
+  KAIJU_RADIUS_FACTOR,
   NERVOUS,
   POACH,
   PICKUP_RADIUS,
   TICK_DT,
+  TICK_RATE,
   TIPS,
   VIP,
   addEffect,
@@ -20,11 +24,12 @@ import {
   ofKind,
   park,
   run,
+  send,
   setup,
 } from "../test/simulation.ts";
 import type { Cab } from "./cab.ts";
 import type { Leg } from "./customers.ts";
-import type { Simulation } from "./simulation.ts";
+import { createCityRuntime, type Simulation } from "./simulation.ts";
 
 function ram(
   sim: Simulation,
@@ -643,6 +648,305 @@ describe("poaching", () => {
       const [poach3] = ofKind(ram(sim, attacker, victim, 15), "poach");
       expect(poach3).toMatchObject({ instant: true, queued: true });
       expect(attacker.fareQueue).toHaveLength(2);
+    });
+  });
+
+  describe("with swept collision and takedown selection", () => {
+    it("catches a high-speed pass-through with zero endpoint overlap", () => {
+      const { sim } = setup();
+      const victim = join(sim, "victim", { car: "tuktuk" });
+      const attacker = join(sim, "attacker", { car: "tuktuk" });
+      regularCustomers(sim);
+      const fare = carrying(sim, victim);
+      Object.assign(fare, { passenger: "vip", aboardSeconds: 5 });
+      attacker.fare = null;
+
+      addEffect(attacker.effects, "hyper", 2);
+      addEffect(victim.effects, "hyper", 2);
+      park(victim, [1.8, 0], Math.PI);
+      victim.car.vx = -111;
+      park(attacker, [-1.8, 0], 0);
+      attacker.car.vx = 111;
+      attacker.boostAttackUntil = sim.now + POACH.boostGraceSeconds;
+      attacker.car.boosting = true;
+      const [poach] = ofKind(sim.step(), "poach");
+      expect(poach).toMatchObject({ net: attacker.net, victim: victim.net, instant: true });
+      expect(victim.fare).toBeNull();
+    });
+
+    it("catches a multi-step InputQueue catch-up tunnel past the victim", () => {
+      const { sim, attacker, victim } = vipDuel();
+      send(sim, attacker.profile.id, { throttle: 1, nitro: true });
+      sim.step();
+      sim.step();
+      sim.step();
+
+      park(victim, [0, 0], Math.PI / 2);
+      park(attacker, [-4.5, 0], 0);
+      attacker.car.vx = 55;
+      attacker.car.nitro = 1;
+      for (let i = 0; i < 3; i++) {
+        send(sim, attacker.profile.id, { throttle: 1, nitro: true });
+      }
+      const [poach] = ofKind(sim.step(), "poach");
+      expect(poach).toMatchObject({ net: attacker.net, victim: victim.net, instant: true });
+    });
+
+    it("does not phantom-collide on a 0-step input grace tick", () => {
+      const { sim, attacker, victim } = vipDuel();
+      park(attacker, [-10, 0]);
+      send(sim, attacker.profile.id, { throttle: 1, nitro: true });
+      sim.step();
+
+      park(attacker, [-5, 0]);
+      attacker.car.vx = 250;
+      park(victim, [-10, 0]);
+      const events = sim.step();
+      expect(ofKind(events, "poach")).toEqual([]);
+      expect(attacker.car.x).toBe(-5);
+    });
+
+    it("does not sweep-collide across the city on a splash teleport", () => {
+      const { sim, attacker, victim } = vipDuel();
+      park(victim, [150, -100]);
+      park(attacker, [150, 99], Math.PI / 2);
+      attacker.car.vy = 60;
+      attacker.boostAttackUntil = sim.now + POACH.boostGraceSeconds;
+      attacker.car.boosting = true;
+      const events = sim.step();
+      expect(ofKind(events, "splash")).toHaveLength(1);
+      expect(ofKind(events, "poach")).toEqual([]);
+      expect(ofKind(events, "shakedown")).toEqual([]);
+    });
+
+    it("poaches a fleeing crown cab on a high-speed boost tail-chase", () => {
+      const { sim, attacker, victim } = duel();
+      victim.money = 100;
+      sim.step();
+      park(victim, [0, 0]);
+      victim.car.vx = 45;
+      park(attacker, [-4.4, 0]);
+      attacker.car.vx = 54;
+      attacker.boostAttackUntil = sim.now + POACH.boostGraceSeconds;
+      attacker.car.boosting = true;
+      const [poach] = ofKind(sim.step(), "poach");
+      expect(poach).toMatchObject({
+        net: attacker.net,
+        victim: victim.net,
+        bounty: POACH.crownBounty,
+      });
+    });
+
+    it("lets a slow Juggernaut beat a faster boosting VIP carrier head-on", () => {
+      const { sim, attacker, victim } = vipDuel();
+      addEffect(attacker.effects, "juggernaut", 5);
+      park(attacker, [-4.3, 0], 0);
+      attacker.car.vx = 6;
+      park(victim, [0, 0], Math.PI);
+      victim.car.vx = -15;
+      victim.boostAttackUntil = sim.now + POACH.boostGraceSeconds;
+      victim.car.boosting = true;
+      const [poach] = ofKind(sim.step(), "poach");
+      expect(poach).toMatchObject({ net: attacker.net, victim: victim.net });
+    });
+
+    it("lets a human boost-attacker beat a boosting bot on poach cooldown", () => {
+      const { sim } = setup({ botTarget: 2 });
+      const human = join(sim, "human");
+      const bot = [...sim.cabs()].find((cab) => cab.profile.bot)!;
+      regularCustomers(sim);
+      const fare = carrying(sim, bot);
+      Object.assign(fare, { passenger: "vip", aboardSeconds: 5 });
+      bot.lastPoachAt = sim.now;
+      bot.boostAttackUntil = sim.now + POACH.boostGraceSeconds;
+      bot.car.boosting = true;
+      park(bot, [0, 0], Math.PI);
+      bot.car.vx = -20;
+
+      park(human, [-4.3, 0], 0);
+      human.car.vx = 18;
+      human.boostAttackUntil = sim.now + POACH.boostGraceSeconds;
+      human.car.boosting = true;
+      const [poach] = ofKind(sim.step(), "poach");
+      expect(poach).toMatchObject({ net: human.net, victim: bot.net });
+    });
+
+    it("connects with Kaiju expanded radius beyond normal spec radius", () => {
+      const { sim, attacker, victim } = vipDuel();
+      addEffect(attacker.effects, "kaiju", 5);
+      const kaijuRadius = attacker.spec.radius * KAIJU_RADIUS_FACTOR;
+      const sideGap = (kaijuRadius + victim.spec.radius) * CAR_WIDTH_SHARE - 0.15;
+      park(victim, [0, 0], 0);
+      park(attacker, [0, -sideGap], 0);
+      attacker.car.vx = 25;
+      attacker.car.vy = 2;
+      const [poach] = ofKind(sim.step(), "poach");
+      expect(poach).toMatchObject({ net: attacker.net, victim: victim.net });
+    });
+
+    it("grants attackHitboxSlack only to boost attacks within 0.25 m", () => {
+      const side = (CARS.cabbie.radius + CARS.cabbie.radius) * CAR_WIDTH_SHARE;
+      const nearMissSide = side + 0.2;
+
+      const { sim: boostSim, attacker: bAtt, victim: bVic } = vipDuel();
+      park(bVic, [0, 0], 0);
+      park(bAtt, [0, -nearMissSide], 0);
+      bAtt.car.vx = 25;
+      bAtt.boostAttackUntil = boostSim.now + POACH.boostGraceSeconds;
+      bAtt.car.boosting = true;
+      expect(ofKind(boostSim.step(), "poach")).toHaveLength(1);
+
+      const { sim: plainSim, attacker: pAtt, victim: pVic } = vipDuel();
+      park(pVic, [0, 0], 0);
+      park(pAtt, [0, -nearMissSide], 0);
+      pAtt.car.vx = 25;
+      expect(ofKind(plainSim.step(), "poach")).toEqual([]);
+
+      const { sim: farSim, attacker: fAtt, victim: fVic } = vipDuel();
+      park(fVic, [0, 0], 0);
+      park(fAtt, [0, -(side + 1.0)], 0);
+      fAtt.car.vx = 25;
+      fAtt.boostAttackUntil = farSim.now + POACH.boostGraceSeconds;
+      fAtt.car.boosting = true;
+      expect(ofKind(farSim.step(), "poach")).toEqual([]);
+    });
+
+    it("resolves multi-cab pileups in chronological contact order regardless of join order", () => {
+      const { sim } = setup();
+      const bystander = join(sim, "bystander", { car: "tuktuk" });
+      const victim = join(sim, "victim", { car: "tuktuk" });
+      const attacker = join(sim, "attacker", { car: "tuktuk" });
+      regularCustomers(sim);
+      const fare = carrying(sim, victim);
+      Object.assign(fare, { passenger: "vip", aboardSeconds: 5 });
+      attacker.fare = null;
+
+      send(sim, attacker.profile.id, { throttle: 1, nitro: true });
+      sim.step();
+      sim.step();
+      sim.step();
+
+      addEffect(attacker.effects, "hyper", 2);
+      park(attacker, [-6, 0], 0);
+      attacker.car.vx = 111;
+      attacker.car.nitro = 1;
+      park(victim, [-2, 0], Math.PI / 2);
+      park(bystander, [2, 0], Math.PI / 2);
+      for (let i = 0; i < 3; i++) {
+        send(sim, attacker.profile.id, { throttle: 1, nitro: true });
+      }
+
+      const [poach] = ofKind(sim.step(), "poach");
+      expect(poach).toMatchObject({ net: attacker.net, victim: victim.net });
+    });
+  });
+
+  describe("with server lag-compensated viewTick boost-rams", () => {
+    it("poaches a moving victim at their viewTick pose, shoves them, and starts pair-phasing", () => {
+      const { sim, attacker, victim } = vipDuel();
+      park(victim, [0, 0], 0);
+      victim.car.vx = 45;
+      run(sim, 3 * TICK_DT);
+      const targetTick = sim.tick;
+      const victimSpotX = victim.car.x;
+      run(sim, 4 * TICK_DT);
+
+      const victimPreVx = victim.car.vx;
+      park(attacker, [victimSpotX, -4.0], Math.PI / 2);
+      attacker.car.vy = 25;
+      attacker.car.nitro = 1;
+      send(sim, attacker.profile.id, { throttle: 1, nitro: true, viewTick: targetTick });
+      const [poach] = ofKind(sim.step(), "poach");
+      expect(poach).toMatchObject({ net: attacker.net, victim: victim.net, instant: true });
+      expect(Math.abs(victim.car.vx - victimPreVx)).toBeGreaterThan(3);
+
+      park(attacker, [victim.car.x, victim.car.y - 1.5], Math.PI / 2);
+      attacker.car.vy = 25;
+      sim.step();
+      expect(attacker.car.vy).toBeGreaterThan(20);
+    });
+
+    it("clamps viewTick to maxLagCompSeconds", () => {
+      const { sim, attacker, victim } = vipDuel();
+      park(victim, [0, 0], 0);
+      victim.car.vx = 40;
+      run(sim, 2 * TICK_DT);
+      const staleTick = sim.tick;
+      const staleX = victim.car.x;
+      run(sim, (POACH.maxLagCompSeconds + 0.15) * TICK_RATE * TICK_DT);
+
+      park(attacker, [staleX, -4.5], Math.PI / 2);
+      attacker.car.vy = 25;
+      attacker.car.nitro = 1;
+      send(sim, attacker.profile.id, { throttle: 1, nitro: true, viewTick: staleTick });
+      expect(ofKind(sim.step(), "poach")).toEqual([]);
+    });
+
+    it("blocks lag-compensated hits through a building wall", () => {
+      const base = buildTestCity();
+      const walled = createCityRuntime("london", {
+        ...base,
+        buildings: [
+          {
+            footprint: [
+              [-1, -20],
+              [1, -20],
+              [1, 20],
+              [-1, 20],
+            ],
+            base: 0,
+            height: 10,
+          },
+        ],
+      });
+      const { sim } = setup({ city: walled });
+      const victim = join(sim, "victim");
+      const attacker = join(sim, "attacker");
+      regularCustomers(sim);
+      const fare = carrying(sim, victim);
+      Object.assign(fare, { passenger: "vip", aboardSeconds: 5 });
+      attacker.fare = null;
+
+      park(victim, [-2.5, 0], 0);
+      run(sim, 2 * TICK_DT);
+      const viewTick = sim.tick;
+      park(victim, [-2.5, 100], 0);
+      run(sim, 2 * TICK_DT);
+
+      park(attacker, [2.5, -2], Math.PI / 2);
+      attacker.car.vy = 20;
+      attacker.car.nitro = 1;
+      send(sim, attacker.profile.id, { throttle: 1, nitro: true, viewTick });
+      expect(ofKind(sim.step(), "poach")).toEqual([]);
+    });
+
+    it("skips lag compensation when the victim splashed since viewTick or attacker is unboosted", () => {
+      const { sim, attacker, victim } = vipDuel();
+      park(victim, [150, 99], Math.PI / 2);
+      victim.car.vy = 40;
+      run(sim, 2 * TICK_DT);
+      const viewTick = sim.tick;
+      park(victim, [150, 150], Math.PI / 2);
+      run(sim, 2 * TICK_DT);
+
+      park(attacker, [150, 98], Math.PI / 2);
+      attacker.car.vy = 25;
+      attacker.car.nitro = 1;
+      send(sim, attacker.profile.id, { throttle: 1, nitro: true, viewTick });
+      expect(ofKind(sim.step(), "poach")).toEqual([]);
+
+      const { sim: sim2, attacker: a2, victim: v2 } = vipDuel();
+      park(v2, [0, 0], 0);
+      v2.car.vx = 30;
+      run(sim2, 2 * TICK_DT);
+      const vt2 = sim2.tick;
+      const vx2 = v2.car.x;
+      run(sim2, 3 * TICK_DT);
+
+      park(a2, [vx2, -4.5], Math.PI / 2);
+      a2.car.vy = 25;
+      send(sim2, a2.profile.id, { throttle: 1, nitro: false, viewTick: vt2 });
+      expect(ofKind(sim2.step(), "poach")).toEqual([]);
     });
   });
 });

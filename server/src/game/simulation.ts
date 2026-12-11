@@ -86,18 +86,20 @@ import {
   pickMission,
   randomName,
   randomPersona,
-  resolveCarPair,
+  resolveSweptCarPair,
   samplePathAt,
   shiftPayout,
   shiftRep,
   speedOf,
   stepCar,
+  sweptCarContact,
   tierForRep,
   tickEffects,
   trafficBodies,
   trafficCuts,
   unlockedPassengersForTier,
   viewpointApproaches,
+  wrapAngle,
   type BodyShape,
   type CarBody,
   type CarView,
@@ -125,6 +127,8 @@ import {
   type SelfState,
   type StatKey,
   type StepResult,
+  type SweptCarContact,
+  type SweptCarPose,
   type TipKind,
   type TrafficCar,
   type TrapKind,
@@ -174,16 +178,18 @@ import {
 import {
   canBePoached,
   canPoach,
+  chooseTakedown,
   hasDropoffShield,
   isBoostAttacking,
   isDropoffShielded,
   isImmune,
   poachableFare,
-  ramImpact,
+  ramImpactAt,
   ramPoaches,
   ramShakedowns,
   rammer,
 } from "./poaching.ts";
+import { PoseHistory } from "./poseHistory.ts";
 import { Standings, cabTier, dropOneTier, licenceGrade, streakBonus } from "./rank.ts";
 import { PartyRound } from "./rounds.ts";
 import { farthestPoint, innerSpawnPoints } from "./spawns.ts";
@@ -377,6 +383,24 @@ interface StreetTrap {
   trafficHits: Map<number, number>;
 }
 
+interface CabMotionSegment extends SweptCarPose {
+  vx: number;
+  vy: number;
+  dt: number;
+  boostAttack: boolean;
+  viewTick?: number;
+}
+
+interface SegmentHit {
+  contact: SweptCarContact;
+  uGlobal: number;
+  aSeg: CabMotionSegment;
+  bSeg: CabMotionSegment;
+  aSlice: SweptCarPose;
+  bSlice: SweptCarPose;
+  subDt: number;
+}
+
 const TRAP_TRAFFIC_COOLDOWN_SECONDS = 2;
 const WING_SHOVE_COOLDOWN_SECONDS = 0.45;
 const BOT_EMOTE_COOLDOWN_SECONDS = 5.5;
@@ -400,6 +424,8 @@ export class Simulation implements ItemContext {
   private nextTrapId = 1;
   private wingShoves = new Map<string, number>();
   private pairPhases = new Map<number, number>();
+  private cabMotion = new Map<number, CabMotionSegment[]>();
+  private readonly poseHistory = new PoseHistory();
   private readonly byId = new Map<string, Cab>();
   private readonly byNet = new Map<number, Cab>();
   private readonly pilots = new Map<number, BotPilot>();
@@ -685,6 +711,8 @@ export class Simulation implements ItemContext {
         this.midasDrops = [];
         this.wingShoves.clear();
         this.pairPhases.clear();
+        this.cabMotion.clear();
+        this.poseHistory.clear();
         this.chaosOrb.clear(this.now);
         this.resetChaosWorld();
         return true;
@@ -742,6 +770,8 @@ export class Simulation implements ItemContext {
       this.midasDrops = [];
       this.wingShoves.clear();
       this.pairPhases.clear();
+      this.cabMotion.clear();
+      this.poseHistory.clear();
       this.surge.reset(this.now);
       this.chaosOrb.reset(this.now);
       this.resetChaosWorld();
@@ -772,6 +802,8 @@ export class Simulation implements ItemContext {
     this.traps = [];
     this.midasDrops = [];
     this.wingShoves.clear();
+    this.cabMotion.clear();
+    this.poseHistory.clear();
     const { countdownSeconds, hardCapSeconds } = this.options.party;
     const go = this.tick + Math.round(countdownSeconds * TICK_RATE);
     const listed = [...new Set(humans)].filter((id) => {
@@ -808,6 +840,7 @@ export class Simulation implements ItemContext {
     this.startDueRound();
     this.pilotBots();
     for (const cab of this.byNet.values()) this.useRequestedItem(cab);
+    this.cabMotion.clear();
     for (const cab of this.byNet.values()) if (this.solid(cab)) this.drive(cab);
     this.updateDropoffShields();
     const escorts: EscortSource[] = [];
@@ -846,6 +879,16 @@ export class Simulation implements ItemContext {
     if (this.tick % TICK_RATE === 0) this.sampleCrowds();
     this.standings.update(this.byNet.values());
     this.refill();
+    this.poseHistory.record(
+      this.tick,
+      [...this.byNet.values()]
+        .filter((cab) => this.solid(cab))
+        .map((cab) => ({
+          net: cab.net,
+          car: cab.car,
+          body: applyEffects(cab.spec, IDLE_INPUT, cab.effects).spec,
+        })),
+    );
     const events = this.events;
     this.events = [];
     return events;
@@ -1362,18 +1405,85 @@ export class Simulation implements ItemContext {
     if (cab.onShift) this.items.use(cab);
   }
 
+  private stationarySegment(cab: Cab): CabMotionSegment {
+    return {
+      x0: cab.car.x,
+      y0: cab.car.y,
+      z0: cab.car.z,
+      heading0: cab.car.heading,
+      x1: cab.car.x,
+      y1: cab.car.y,
+      z1: cab.car.z,
+      heading1: cab.car.heading,
+      vx: cab.car.vx,
+      vy: cab.car.vy,
+      dt: 0,
+      boostAttack: isBoostAttacking(cab, this.now),
+    };
+  }
+
   private drive(cab: Cab): void {
     const due = this.pilots.has(cab.net) ? null : cab.inputs.take();
     if (!due) {
+      const { x, y, z, heading } = cab.car;
       cab.lastStep = this.stepCab(cab);
+      this.cabMotion.set(
+        cab.net,
+        cab.lastStep.splashed
+          ? [this.stationarySegment(cab)]
+          : [
+              {
+                x0: x,
+                y0: y,
+                z0: z,
+                heading0: heading,
+                x1: cab.car.x,
+                y1: cab.car.y,
+                z1: cab.car.z,
+                heading1: cab.car.heading,
+                vx: cab.car.vx,
+                vy: cab.car.vy,
+                dt: TICK_DT,
+                boostAttack: isBoostAttacking(cab, this.now),
+              },
+            ],
+      );
+      return;
+    }
+    if (due.length === 0) {
+      cab.lastStep = STILL_STEP;
+      this.cabMotion.set(cab.net, [this.stationarySegment(cab)]);
       return;
     }
     cab.lastStep = STILL_STEP;
-    for (const { seq, input } of due) {
+    let segs: CabMotionSegment[] = [];
+    for (const { seq, input, viewTick } of due) {
       cab.input = input;
       cab.lastInputSeq = seq;
-      cab.lastStep = mergeSteps(cab.lastStep, this.stepCab(cab));
+      const { x, y, z, heading } = cab.car;
+      const step = this.stepCab(cab);
+      cab.lastStep = mergeSteps(cab.lastStep, step);
+      if (step.splashed) {
+        segs = [this.stationarySegment(cab)];
+      } else {
+        segs.push({
+          x0: x,
+          y0: y,
+          z0: z,
+          heading0: heading,
+          x1: cab.car.x,
+          y1: cab.car.y,
+          z1: cab.car.z,
+          heading1: cab.car.heading,
+          vx: cab.car.vx,
+          vy: cab.car.vy,
+          dt: TICK_DT,
+          boostAttack: isBoostAttacking(cab, this.now),
+          ...(viewTick !== undefined && { viewTick }),
+        });
+      }
     }
+    this.cabMotion.set(cab.net, segs);
   }
 
   private stepCab(cab: Cab): StepResult {
@@ -1727,40 +1837,83 @@ export class Simulation implements ItemContext {
       if (this.now >= until) this.pairPhases.delete(key);
     }
 
+    const hits: {
+      a: Cab;
+      b: Cab;
+      aBody: BodyShape & { mass: number };
+      bBody: BodyShape & { mass: number };
+      hit: SegmentHit;
+    }[] = [];
+
     for (let i = 0; i < cabs.length; i++) {
       const a = cabs[i]!;
       if (!this.solid(a)) continue;
       const ax0 = a.car.x;
       const ay0 = a.car.y;
+      const aBody = masses.get(a.net)!;
+      const aSegs = this.motionOf(a);
       this.cabGrid.query3x3(ax0, ay0, ({ cab: b, index: j }) => {
         if (j <= i) return;
         if (this.isPairPhased(a.net, b.net)) return;
-        const reach = a.spec.radius + b.spec.radius;
-        if (Math.abs(a.car.x - b.car.x) >= reach || Math.abs(a.car.y - b.car.y) >= reach) return;
-        if (Math.abs(a.car.z - b.car.z) > VERTICAL_CLEARANCE) return;
+        const bBody = masses.get(b.net)!;
+        const hit = this.earliestSegmentContact(
+          aSegs,
+          aBody,
+          this.motionOf(b),
+          bBody,
+          0,
+          VERTICAL_CLEARANCE,
+        );
+        if (hit) hits.push({ a, b, aBody, bBody, hit });
+      });
+    }
+
+    hits.sort((x, y) => x.hit.uGlobal - y.hit.uGlobal || x.a.net - y.a.net || x.b.net - y.b.net);
+
+    const modifiedCabs = new Set<number>();
+    const resolvedPairs = new Set<number>();
+
+    for (const { a, b, aBody, bBody, hit } of hits) {
+      if (this.isPairPhased(a.net, b.net)) continue;
+      const recheck = modifiedCabs.has(a.net) || modifiedCabs.has(b.net);
+      const aPose = recheck ? this.stationaryPose(a) : hit.aSlice;
+      const bPose = recheck ? this.stationaryPose(b) : hit.bSlice;
+      const resolveDt = recheck ? 0 : hit.subDt;
+      const aPre = { vx: a.car.vx, vy: a.car.vy };
+      const bPre = { vx: b.car.vx, vy: b.car.vy };
+      const { x: ax, y: ay } = a.car;
+      const { x: bx, y: by } = b.car;
+      const contact = this.bumpSwept(a, b, aPose, bPose, masses, resolveDt);
+      if (!contact) continue;
+      const aPinball = hasEffect(a.effects, "pinball");
+      const bPinball = hasEffect(b.effects, "pinball");
+      this.world.resolveShore(a.car, ax, ay, aBody.radius, aPinball);
+      this.world.resolveWalls(a.car, aBody.radius, ax, ay, aPinball);
+      this.world.resolveShore(b.car, bx, by, bBody.radius, bPinball);
+      this.world.resolveWalls(b.car, bBody.radius, bx, by, bPinball);
+      modifiedCabs.add(a.net);
+      modifiedCabs.add(b.net);
+      resolvedPairs.add(this.pairKey(a.net, b.net));
+      collisions.get(a.net)!.add(`cab:${b.net}`);
+      collisions.get(b.net)!.add(`cab:${a.net}`);
+
+      const takedown = chooseTakedown(a, b, contact, aPre, bPre, this.now, this.standings.crown);
+      if (takedown) {
+        const attackerPre = takedown.attacker === a ? aPre : bPre;
+        const victimPre = takedown.victim === a ? aPre : bPre;
+        if (!this.interceptRoyalEscort(takedown.victim, takedown.attacker)) {
+          if (takedown.kind === "poach") this.poach(takedown.attacker, takedown.victim, "ram");
+          else this.shakedown(takedown.attacker, takedown.victim);
+          this.applyPlowThrough(takedown.attacker, takedown.victim, attackerPre, victimPre);
+        }
+      } else {
         const { attacker, victim } = rammer(a, b, this.now);
-        const impact = ramImpact(attacker.car, victim.car);
-        const attackerPre = { vx: attacker.car.vx, vy: attacker.car.vy };
-        const victimPre = { vx: victim.car.vx, vy: victim.car.vy };
-        const { x: ax, y: ay } = a.car;
-        const { x: bx, y: by } = b.car;
-        if (!this.bump(a, b, masses)) return;
-        this.world.resolveShore(a.car, ax, ay, masses.get(a.net)!.radius);
-        this.world.resolveShore(b.car, bx, by, masses.get(b.net)!.radius);
-        collisions.get(a.net)!.add(`cab:${b.net}`);
-        collisions.get(b.net)!.add(`cab:${a.net}`);
-        const isCrown = this.standings.crown === victim;
-        if (ramPoaches(attacker, victim, impact, this.now, isCrown)) {
-          if (!this.interceptRoyalEscort(victim, attacker)) {
-            this.poach(attacker, victim, "ram");
-            this.applyPlowThrough(attacker, victim, attackerPre, victimPre);
-          }
-        } else if (ramShakedowns(attacker, victim, impact, this.now)) {
-          if (!this.interceptRoyalEscort(victim, attacker)) {
-            this.shakedown(attacker, victim);
-            this.applyPlowThrough(attacker, victim, attackerPre, victimPre);
-          }
-        } else if (impact.closing > 4) {
+        const [aPoseAt, bPoseAt, attackerPre, victimPre, nx, ny] =
+          attacker === a
+            ? [contact.aAt, contact.bAt, aPre, bPre, contact.nx, contact.ny]
+            : [contact.bAt, contact.aAt, bPre, aPre, -contact.nx, -contact.ny];
+        const impact = ramImpactAt(aPoseAt, attackerPre, bPoseAt, victimPre, nx, ny);
+        if (impact.closing > 4) {
           const alt = (this.tick + victim.net) % 10 < 7;
           this.emitBotEmote(victim, alt ? "beep" : "sorry", 0.45);
           this.emitBotEmote(
@@ -1769,15 +1922,131 @@ export class Simulation implements ItemContext {
             0.3,
           );
         }
-        for (const [cab, other] of [
-          [a, b],
-          [b, a],
-        ] as const) {
-          if (!hasEffect(cab.effects, "pinball")) continue;
-          this.pinballDeflect(cab, other.car.x, other.car.y);
-          this.onPinballBounce(cab);
+      }
+      for (const [cab, other] of [
+        [a, b],
+        [b, a],
+      ] as const) {
+        if (!hasEffect(cab.effects, "pinball")) continue;
+        this.pinballDeflect(cab, other.car.x, other.car.y);
+        this.onPinballBounce(cab);
+      }
+    }
+
+    const maxLagTicks = Math.round(POACH.maxLagCompSeconds * TICK_RATE);
+    for (const a of cabs) {
+      if (!this.solid(a) || !canPoach(a, this.now)) continue;
+      const aSegs = modifiedCabs.has(a.net) ? [this.stationarySegment(a)] : this.motionOf(a);
+      if (!isBoostAttacking(a, this.now) && !aSegs.some((seg) => seg.boostAttack)) continue;
+      const aBody = masses.get(a.net)!;
+      for (const b of cabs) {
+        if (b === a || !this.solid(b)) continue;
+        const pair = this.pairKey(a.net, b.net);
+        if (resolvedPairs.has(pair) || this.isPairPhased(a.net, b.net)) continue;
+        const isCrown = this.standings.crown === b;
+        const poachable = canBePoached(b, this.now, isCrown);
+        const shakeable =
+          b.onShift &&
+          !b.parked &&
+          !hasEffect(b.effects, "juggernaut") &&
+          !hasEffect(b.effects, "kaiju") &&
+          !isDropoffShielded(b, this.now) &&
+          this.now - b.lastPoachedAt >= POACH.shakedownCooldownSeconds;
+        if (!poachable && !shakeable) continue;
+
+        let chosen: { attacker: Cab; victim: Cab; kind: "poach" | "shakedown" } | null = null;
+        const bSegs = modifiedCabs.has(b.net) ? [this.stationarySegment(b)] : this.motionOf(b);
+        const slackHit = this.earliestSegmentContact(
+          aSegs,
+          aBody,
+          bSegs,
+          masses.get(b.net)!,
+          POACH.attackHitboxSlack,
+          VERTICAL_CLEARANCE,
+        );
+        if (
+          slackHit &&
+          !this.world.sightBlocked(
+            slackHit.contact.aAt.x,
+            slackHit.contact.aAt.y,
+            slackHit.contact.bAt.x,
+            slackHit.contact.bAt.y,
+          )
+        ) {
+          chosen = chooseTakedown(
+            a,
+            b,
+            slackHit.contact,
+            slackHit.aSeg,
+            slackHit.bSeg,
+            this.now,
+            this.standings.crown,
+          );
         }
-      });
+
+        if (!chosen && !a.profile.bot) {
+          for (const seg of aSegs) {
+            if (!seg.boostAttack || seg.viewTick === undefined || seg.viewTick <= 0) continue;
+            if (seg.viewTick >= this.tick) continue;
+            const targetTick = Math.min(
+              this.tick - 1,
+              Math.max(seg.viewTick, this.tick - maxLagTicks),
+            );
+            if (targetTick <= 0) continue;
+            if (
+              b.lastStep.splashed ||
+              this.poseHistory.teleportedSince(b.net, targetTick, this.tick - 1)
+            ) {
+              continue;
+            }
+            const hist = this.poseHistory.segmentAt(b.net, targetTick);
+            if (!hist) continue;
+            const contact = sweptCarContact(
+              seg,
+              aBody,
+              hist.pose,
+              hist.body,
+              POACH.attackHitboxSlack,
+              VERTICAL_CLEARANCE,
+            );
+            if (!contact) continue;
+            if (
+              this.world.sightBlocked(contact.aAt.x, contact.aAt.y, contact.bAt.x, contact.bAt.y)
+            ) {
+              continue;
+            }
+            const impact = ramImpactAt(contact.aAt, seg, contact.bAt, hist, contact.nx, contact.ny);
+            const kind = ramPoaches(a, b, impact, this.now, isCrown)
+              ? "poach"
+              : ramShakedowns(a, b, impact, this.now)
+                ? "shakedown"
+                : null;
+            if (kind) {
+              chosen = { attacker: a, victim: b, kind };
+              break;
+            }
+          }
+        }
+
+        if (!chosen) continue;
+        resolvedPairs.add(pair);
+        collisions.get(a.net)!.add(`cab:${b.net}`);
+        collisions.get(b.net)!.add(`cab:${a.net}`);
+        if (!this.interceptRoyalEscort(chosen.victim, chosen.attacker)) {
+          const attackerPre = { vx: chosen.attacker.car.vx, vy: chosen.attacker.car.vy };
+          const victimPre = { vx: chosen.victim.car.vx, vy: chosen.victim.car.vy };
+          if (chosen.kind === "poach") this.poach(chosen.attacker, chosen.victim, "ram");
+          else this.shakedown(chosen.attacker, chosen.victim);
+          this.applyPlowThrough(chosen.attacker, chosen.victim, attackerPre, victimPre);
+        }
+      }
+    }
+
+    for (let i = 0; i < cabs.length; i++) {
+      const a = cabs[i]!;
+      if (!this.solid(a)) continue;
+      const ax0 = a.car.x;
+      const ay0 = a.car.y;
       this.trafficGrid.query3x3(ax0, ay0, (trafficCar) => {
         if (hasEffect(a.effects, "overdrive") || hasEffect(a.effects, "hyperGrip")) return;
         if (Math.abs(a.car.z - trafficCar.state.z) > VERTICAL_CLEARANCE) return;
@@ -1860,7 +2129,108 @@ export class Simulation implements ItemContext {
     this.pairPhases.set(this.pairKey(attacker.net, victim.net), this.now + POACH.pairPhaseSeconds);
   }
 
-  private bump(a: Cab, b: Cab, masses: Map<number, { radius: number; mass: number }>): boolean {
+  private motionOf(cab: Cab): CabMotionSegment[] {
+    return this.cabMotion.get(cab.net) ?? [this.stationarySegment(cab)];
+  }
+
+  private stationaryPose(cab: Cab): SweptCarPose {
+    return {
+      x0: cab.car.x,
+      y0: cab.car.y,
+      z0: cab.car.z,
+      heading0: cab.car.heading,
+      x1: cab.car.x,
+      y1: cab.car.y,
+      z1: cab.car.z,
+      heading1: cab.car.heading,
+    };
+  }
+
+  private slicePose(seg: SweptCarPose, u0: number, u1: number): SweptCarPose {
+    if (u0 <= 1e-9 && u1 >= 1 - 1e-9) return seg;
+    const dh = wrapAngle(seg.heading1 - seg.heading0);
+    return {
+      x0: seg.x0 + (seg.x1 - seg.x0) * u0,
+      y0: seg.y0 + (seg.y1 - seg.y0) * u0,
+      z0: seg.z0 + (seg.z1 - seg.z0) * u0,
+      heading0: seg.heading0 + dh * u0,
+      x1: seg.x0 + (seg.x1 - seg.x0) * u1,
+      y1: seg.y0 + (seg.y1 - seg.y0) * u1,
+      z1: seg.z0 + (seg.z1 - seg.z0) * u1,
+      heading1: seg.heading0 + dh * u1,
+    };
+  }
+
+  private earliestSegmentContact(
+    aSegs: readonly CabMotionSegment[],
+    aShape: BodyShape,
+    bSegs: readonly CabMotionSegment[],
+    bShape: BodyShape,
+    slack: number,
+    zClearance: number,
+  ): SegmentHit | null {
+    if (aSegs.length === 1 && bSegs.length === 1) {
+      const aSeg = aSegs[0]!;
+      const bSeg = bSegs[0]!;
+      const contact = sweptCarContact(aSeg, aShape, bSeg, bShape, slack, zClearance);
+      if (!contact) return null;
+      return {
+        contact,
+        uGlobal: contact.u,
+        aSeg,
+        bSeg,
+        aSlice: aSeg,
+        bSlice: bSeg,
+        subDt: Math.max(aSeg.dt, bSeg.dt),
+      };
+    }
+    const breaks = [0, 1];
+    for (let k = 1; k < aSegs.length; k++) breaks.push(k / aSegs.length);
+    for (let m = 1; m < bSegs.length; m++) breaks.push(m / bSegs.length);
+    breaks.sort((x, y) => x - y);
+
+    for (let i = 0; i < breaks.length - 1; i++) {
+      const t0 = breaks[i]!;
+      const t1 = breaks[i + 1]!;
+      if (t1 - t0 <= 1e-9) continue;
+      const mid = (t0 + t1) / 2;
+      const aIdx = Math.min(aSegs.length - 1, Math.floor(mid * aSegs.length));
+      const bIdx = Math.min(bSegs.length - 1, Math.floor(mid * bSegs.length));
+      const aSeg = aSegs[aIdx]!;
+      const bSeg = bSegs[bIdx]!;
+      const aSlice = this.slicePose(
+        aSeg,
+        Math.max(0, t0 * aSegs.length - aIdx),
+        Math.min(1, t1 * aSegs.length - aIdx),
+      );
+      const bSlice = this.slicePose(
+        bSeg,
+        Math.max(0, t0 * bSegs.length - bIdx),
+        Math.min(1, t1 * bSegs.length - bIdx),
+      );
+      const contact = sweptCarContact(aSlice, aShape, bSlice, bShape, slack, zClearance);
+      if (!contact) continue;
+      return {
+        contact,
+        uGlobal: t0 + contact.u * (t1 - t0),
+        aSeg,
+        bSeg,
+        aSlice,
+        bSlice,
+        subDt: Math.max(aSeg.dt, bSeg.dt) * (t1 - t0),
+      };
+    }
+    return null;
+  }
+
+  private bumpSwept(
+    a: Cab,
+    b: Cab,
+    aPose: SweptCarPose,
+    bPose: SweptCarPose,
+    masses: Map<number, { radius: number; mass: number }>,
+    dt: number,
+  ): SweptCarContact | null {
     const aHeavy =
       hasEffect(a.effects, "juggernaut") ||
       hasEffect(a.effects, "kaiju") ||
@@ -1869,11 +2239,40 @@ export class Simulation implements ItemContext {
       hasEffect(b.effects, "juggernaut") ||
       hasEffect(b.effects, "kaiju") ||
       hasEffect(b.effects, "tubeExpress");
-    if (aHeavy === bHeavy)
-      return resolveCarPair(a.car, masses.get(a.net)!, b.car, masses.get(b.net)!);
+    if (aHeavy === bHeavy) {
+      return resolveSweptCarPair(
+        a.car,
+        aPose,
+        masses.get(a.net)!,
+        b.car,
+        bPose,
+        masses.get(b.net)!,
+        dt,
+        VERTICAL_CLEARANCE,
+      );
+    }
     const [heavy, other] = aHeavy ? [a, b] : [b, a];
+    const [heavyPose, otherPose] = aHeavy ? [aPose, bPose] : [bPose, aPose];
     const immovable = { radius: masses.get(heavy.net)!.radius, mass: TRAFFIC_BODY.mass };
-    return resolveCarPair(other.car, masses.get(other.net)!, { ...heavy.car }, immovable);
+    const contact = resolveSweptCarPair(
+      other.car,
+      otherPose,
+      masses.get(other.net)!,
+      { ...heavy.car },
+      heavyPose,
+      immovable,
+      dt,
+      VERTICAL_CLEARANCE,
+    );
+    if (!contact) return null;
+    if (!aHeavy) return contact;
+    return {
+      ...contact,
+      nx: -contact.nx,
+      ny: -contact.ny,
+      aAt: contact.bAt,
+      bAt: contact.aAt,
+    };
   }
 
   private interceptRoyalEscort(victim: Cab, attacker: Cab): boolean {

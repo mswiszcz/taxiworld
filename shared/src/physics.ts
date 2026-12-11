@@ -1497,6 +1497,22 @@ function closestOnAxes(a: Axis, b: Axis): { s: number; t: number } {
   return { s, t };
 }
 
+function capsuleAxesGap(
+  a: CarBody,
+  aShape: BodyShape,
+  b: CarBody,
+  bShape: BodyShape,
+): { px: number; py: number; qx: number; qy: number; gap: number } {
+  const aAxis = carAxis(a, aShape);
+  const bAxis = carAxis(b, bShape);
+  const { s, t } = closestOnAxes(aAxis, bAxis);
+  const px = aAxis.x + aAxis.dx * s;
+  const py = aAxis.y + aAxis.dy * s;
+  const qx = bAxis.x + bAxis.dx * t;
+  const qy = bAxis.y + bAxis.dy * t;
+  return { px, py, qx, qy, gap: Math.hypot(qx - px, qy - py) };
+}
+
 export function carContact(
   a: CarBody,
   aShape: BodyShape,
@@ -1508,14 +1524,7 @@ export function carContact(
   if (Math.abs(b.x - a.x) >= reach || Math.abs(b.y - a.y) >= reach) return null;
   const aWidth = halfWidthOf(aShape);
   const bWidth = halfWidthOf(bShape);
-  const aAxis = carAxis(a, aShape);
-  const bAxis = carAxis(b, bShape);
-  const { s, t } = closestOnAxes(aAxis, bAxis);
-  const px = aAxis.x + aAxis.dx * s;
-  const py = aAxis.y + aAxis.dy * s;
-  const qx = bAxis.x + bAxis.dx * t;
-  const qy = bAxis.y + bAxis.dy * t;
-  const gap = Math.hypot(qx - px, qy - py);
+  const { px, py, qx, qy, gap } = capsuleAxesGap(a, aShape, b, bShape);
   if (gap >= aWidth + bWidth + slack) return null;
   if (gap < 1e-6) {
     const centres = Math.hypot(b.x - a.x, b.y - a.y);
@@ -1538,6 +1547,148 @@ export function carContact(
     x: (px + nx * aWidth + qx - nx * bWidth) / 2,
     y: (py + ny * aWidth + qy - ny * bWidth) / 2,
   };
+}
+
+export interface SweptCarPose {
+  x0: number;
+  y0: number;
+  z0: number;
+  heading0: number;
+  x1: number;
+  y1: number;
+  z1: number;
+  heading1: number;
+}
+
+export interface SweptCarContact extends CarContact {
+  u: number;
+  aAt: CarBody & { z: number };
+  bAt: CarBody & { z: number };
+}
+
+const INV_PHI = (Math.sqrt(5) - 1) / 2;
+const SWEPT_MIN_ITERS = 14;
+const SWEPT_TOI_ITERS = 10;
+
+function poseAt(seg: SweptCarPose, u: number): CarBody & { z: number } {
+  return {
+    x: seg.x0 + (seg.x1 - seg.x0) * u,
+    y: seg.y0 + (seg.y1 - seg.y0) * u,
+    z: seg.z0 + (seg.z1 - seg.z0) * u,
+    heading: seg.heading0 + wrapAngle(seg.heading1 - seg.heading0) * u,
+  };
+}
+
+function zOverlapInterval(
+  a: SweptCarPose,
+  b: SweptCarPose,
+  zClearance: number,
+): [number, number] | null {
+  const dz0 = b.z0 - a.z0;
+  const ddz = b.z1 - a.z1 - dz0;
+  if (Math.abs(ddz) <= 1e-9) {
+    return Math.abs(dz0) <= zClearance ? [0, 1] : null;
+  }
+  const t1 = (-zClearance - dz0) / ddz;
+  const t2 = (zClearance - dz0) / ddz;
+  const lo = Math.max(0, Math.min(t1, t2));
+  const hi = Math.min(1, Math.max(t1, t2));
+  return lo <= hi ? [lo, hi] : null;
+}
+
+function bisectFirstContact(
+  a: SweptCarPose,
+  aShape: BodyShape,
+  b: SweptCarPose,
+  bShape: BodyShape,
+  slack: number,
+  loStart: number,
+  hiStart: number,
+  hiContact: CarContact,
+): SweptCarContact {
+  let lo = loStart;
+  let hi = hiStart;
+  let hit = hiContact;
+  for (let i = 0; i < SWEPT_TOI_ITERS; i++) {
+    const mid = (lo + hi) / 2;
+    const contact = carContact(poseAt(a, mid), aShape, poseAt(b, mid), bShape, slack);
+    if (contact) {
+      hi = mid;
+      hit = contact;
+    } else {
+      lo = mid;
+    }
+  }
+  return { ...hit, u: hi, aAt: poseAt(a, hi), bAt: poseAt(b, hi) };
+}
+
+export function sweptCarContact(
+  a: SweptCarPose,
+  aShape: BodyShape,
+  b: SweptCarPose,
+  bShape: BodyShape,
+  slack = 0,
+  zClearance = VERTICAL_CLEARANCE,
+): SweptCarContact | null {
+  const zInterval = zOverlapInterval(a, b, zClearance);
+  if (!zInterval) return null;
+  const [zLo, zHi] = zInterval;
+  const aLo = poseAt(a, zLo);
+  const aHi = poseAt(a, zHi);
+  const bLo = poseAt(b, zLo);
+  const bHi = poseAt(b, zHi);
+  const reach = aShape.radius + bShape.radius + slack;
+  if (
+    Math.max(aLo.x, aHi.x) + reach <= Math.min(bLo.x, bHi.x) ||
+    Math.max(bLo.x, bHi.x) + reach <= Math.min(aLo.x, aHi.x) ||
+    Math.max(aLo.y, aHi.y) + reach <= Math.min(bLo.y, bHi.y) ||
+    Math.max(bLo.y, bHi.y) + reach <= Math.min(aLo.y, aHi.y)
+  ) {
+    return null;
+  }
+  const rx0 = bLo.x - aLo.x;
+  const ry0 = bLo.y - aLo.y;
+  const dvx = bHi.x - aHi.x - rx0;
+  const dvy = bHi.y - aHi.y - ry0;
+  const vv = dvx * dvx + dvy * dvy;
+  const s = vv > 1e-12 ? clamp(-(rx0 * dvx + ry0 * dvy) / vv, 0, 1) : 0;
+  const minDx = rx0 + dvx * s;
+  const minDy = ry0 + dvy * s;
+  if (minDx * minDx + minDy * minDy >= reach * reach) return null;
+
+  const cLo = carContact(aLo, aShape, bLo, bShape, slack);
+  if (cLo) return { ...cLo, u: zLo, aAt: aLo, bAt: bLo };
+  if (zHi - zLo <= 1e-9) return null;
+
+  const cHi = carContact(aHi, aShape, bHi, bShape, slack);
+  if (cHi) return bisectFirstContact(a, aShape, b, bShape, slack, zLo, zHi, cHi);
+
+  const gapAt = (u: number) => capsuleAxesGap(poseAt(a, u), aShape, poseAt(b, u), bShape).gap;
+  let lo = zLo;
+  let hi = zHi;
+  let x1 = hi - INV_PHI * (hi - lo);
+  let x2 = lo + INV_PHI * (hi - lo);
+  let f1 = gapAt(x1);
+  let f2 = gapAt(x2);
+  for (let i = 0; i < SWEPT_MIN_ITERS; i++) {
+    if (f1 < f2) {
+      hi = x2;
+      x2 = x1;
+      f2 = f1;
+      x1 = hi - INV_PHI * (hi - lo);
+      f1 = gapAt(x1);
+    } else {
+      lo = x1;
+      x1 = x2;
+      f1 = f2;
+      x2 = lo + INV_PHI * (hi - lo);
+      f2 = gapAt(x2);
+    }
+  }
+  const uMin = (lo + hi) / 2;
+  const cMin = carContact(poseAt(a, uMin), aShape, poseAt(b, uMin), bShape, slack);
+  if (!cMin) return null;
+  return bisectFirstContact(a, aShape, b, bShape, slack, zLo, uMin, cMin);
 }
 
 type CarMotion = CarBody & Pick<CarState, "vx" | "vy">;
@@ -1592,13 +1743,60 @@ export function resolveCarPair(
   travel(a, rewind);
   travel(b, rewind);
   const rest = rewind > 0 ? carContact(a, aSpec, b, bSpec) : touch;
-  if (!rest) return true;
-  const total = aSpec.mass + bSpec.mass;
-  a.x -= rest.nx * rest.overlap * (bSpec.mass / total);
-  a.y -= rest.ny * rest.overlap * (bSpec.mass / total);
-  b.x += rest.nx * rest.overlap * (aSpec.mass / total);
-  b.y += rest.ny * rest.overlap * (aSpec.mass / total);
+  if (rest) separateCars(a, aSpec.mass, b, bSpec.mass, rest);
   return true;
+}
+
+export function resolveSweptCarPair(
+  a: CarState,
+  aPose: SweptCarPose,
+  aSpec: ContactBody,
+  b: CarState,
+  bPose: SweptCarPose,
+  bSpec: ContactBody,
+  dt = TICK_DT,
+  zClearance = VERTICAL_CLEARANCE,
+): SweptCarContact | null {
+  const touch = sweptCarContact(aPose, aSpec, bPose, bSpec, 0, zClearance);
+  if (!touch) return null;
+  if (touch.u === 0) {
+    const endContact = carContact(a, aSpec, b, bSpec);
+    if (endContact) {
+      bounce(a, aSpec.mass, b, bSpec.mass, endContact);
+      separateCars(a, aSpec.mass, b, bSpec.mass, endContact);
+      return {
+        ...endContact,
+        u: 0,
+        aAt: { x: a.x, y: a.y, z: a.z, heading: a.heading },
+        bAt: { x: b.x, y: b.y, z: b.z, heading: b.heading },
+      };
+    }
+  }
+  a.x = touch.aAt.x;
+  a.y = touch.aAt.y;
+  b.x = touch.bAt.x;
+  b.y = touch.bAt.y;
+  bounce(a, aSpec.mass, b, bSpec.mass, touch);
+  const rem = (1 - touch.u) * dt;
+  travel(a, rem);
+  travel(b, rem);
+  const rest = carContact(a, aSpec, b, bSpec);
+  if (rest) separateCars(a, aSpec.mass, b, bSpec.mass, rest);
+  return touch;
+}
+
+function separateCars(
+  a: CarState,
+  aMass: number,
+  b: CarState,
+  bMass: number,
+  contact: CarContact,
+): void {
+  const total = aMass + bMass;
+  a.x -= contact.nx * contact.overlap * (bMass / total);
+  a.y -= contact.ny * contact.overlap * (bMass / total);
+  b.x += contact.nx * contact.overlap * (aMass / total);
+  b.y += contact.ny * contact.overlap * (aMass / total);
 }
 
 function travel(car: CarState, seconds: number): void {

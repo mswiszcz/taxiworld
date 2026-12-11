@@ -143,4 +143,14 @@ describe("InterpolationBuffer", () => {
       expect(new InterpolationBuffer<string, Pose>().sample(0).size).toBe(0);
     });
   });
+
+  describe("with tickAt", () => {
+    it("interpolates, clamps, and extrapolates without mutating buffered frames", () => {
+      const buffer = bufferWith([0, [["a", pose(0)]], 10], [100, [["a", pose(10)]], 13]);
+      expect(buffer.tickAt(-50)).toBe(10);
+      expect(buffer.tickAt(50)).toBeCloseTo(11.5);
+      expect(buffer.tickAt(500)).toBeCloseTo(13 + (EXTRAPOLATION_MS / 1000) * TICK_RATE);
+      expect(buffer.sample(50).get("a")?.x).toBeCloseTo(5);
+    });
+  });
 });

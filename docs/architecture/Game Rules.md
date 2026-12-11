@@ -293,19 +293,23 @@ The richest cab on shift with money > 0 wears the crown. It changes hands only w
 
 ## Poaching
 
-Takedowns are **boost-only**. A cab is boost-attacking (`isBoostAttacking` in `server/src/game/poaching.ts`) while its nitro is burning, for `POACH.boostGraceSeconds` = **0.75 s** after a boost (nitro), a drift boost, Juggernaut, or Overdrive was active (`boostAttackUntil` on the cab, stamped in `stepCab`), or while Juggernaut or Overdrive is active. An unboosted ram never poaches and never shakes down.
+Takedowns are **boost-only**. A cab is boost-attacking (`isBoostAttacking` in `server/src/game/poaching.ts`) while its nitro is burning, for `POACH.boostGraceSeconds` = **0.75 s** after a boost (nitro), a drift boost, Juggernaut, Kaiju, Siren Plow, Pinball, Tube Express, or Overdrive was active (`boostAttackUntil` on the cab, stamped in `stepCab`), or while those powers are active. An unboosted ram never poaches and never shakes down.
+
+Cab-vs-cab collisions use **3D swept capsule CCD** (`sweptCarContact` and `resolveSweptCarPair` in `shared/src/physics.ts`) across every driving substep of the tick (respecting `VERTICAL_CLEARANCE` = **2.0 m**, resolving multi-cab pileups in chronological contact order, clamping post-bump positions against shore and walls, and guarding against 0-step grace ticks and splash teleports). Both directions are evaluated (`chooseTakedown` using contact-point impact velocities `ramImpactAt`) so an ineligible or slower cab never blocks a valid attacker (unstoppable > higher approach into the contact normal > poach > speed).
 
 A boosted ram **steals a passenger outright** (`ramPoaches`) when, on the tick two cabs collide:
 
-- the attacker is the boost-attacking cab (or driving harder toward the other when both/neither are fast boost-attacking);
+- the attacker is boost-attacking and moving toward the victim (or driving a Juggernaut/Kaiju while moving);
 - the victim carries a VIP passenger (active or queued) or wears the [[#Crown]] — a regular fare is never fully stolen by a ram;
-- closing speed ≥ **12 m/s** (× `VIP.closingSpeedFactor` for a VIP), OR a high-speed boost sideswipe (both attacker speed and relative speed ≥ `POACH.minSideswipeSpeed` = **18 m/s**, scaled by perk/VIP factors), OR the attacker drives a Juggernaut/Kaiju;
+- closing speed ≥ **12 m/s** (× `VIP.closingSpeedFactor` for a VIP), OR high-speed boost tail-chase (attacker speed ≥ `POACH.minChaseSpeed` = **28 m/s** with closing ≥ `POACH.minChaseClosing` = **4 m/s**, scaled by perk/VIP factors), OR high-speed boost sideswipe (both attacker speed and relative speed ≥ `POACH.minSideswipeSpeed` = **18 m/s**, scaled by perk/VIP factors), OR the attacker drives a moving Juggernaut/Kaiju;
 - the attacker is on shift and not parked; a bot attacker has not poached in the last **30 s**;
 - the targeted passenger on the victim has been aboard long enough (**3 s**, **1 s** for a VIP), and the victim has no Juggernaut/Kaiju/Tube Express, drop-off shield, or recent **6 s** poach cooldown — see [[#Immunity shield]].
 
+**Boost-attack slack & lag compensation:** For eligible boost-attack takedowns (never normal bumps), the server grants `POACH.attackHitboxSlack` = **0.25 m** capsule margin when sight-unblocked, and for human attackers sending `viewTick` (`PoseHistory`, capped at `POACH.maxLagCompSeconds` = **0.25 s**), rewinds non-teleported targets to the client's rendered interpolation tick (also sight-checked) so fast moving targets match what the driver sees on screen.
+
 **Plow-through & pair-phasing:** When a boost-poach or boost-shakedown connects cleanly (not intercepted by Royal Escort), the attacker retains at least `POACH.attackerSpeedRetain` (**85 %**) of its pre-impact forward speed instead of bouncing to a stop, the victim retains `POACH.victimSpeedRetain` (**65 %**) speed plus a lateral shove (`POACH.victimLateralShove` = **11 m/s**), and cab-vs-cab collision between that pair phases for `POACH.pairPhaseSeconds` (**0.4 s**) so the attacker slices cleanly past without a next-tick double slam.
 
-A boosted ram that does not fully steal instead **shakes the victim down** (`ramShakedowns`, `Simulation.shakedown`): closing ≥ 12 m/s (or Juggernaut attacker), attacker on shift and not parked (bots still respect their 30 s cooldown), victim on shift and not parked, victim without Juggernaut, and at least `POACH.shakedownCooldownSeconds` = **6 s** since the victim was last poached or shaken down. The attacker gains `POACH.shakedownMoney` = **£12** and `POACH.shakedownCoins` = **5** Cab Coins, refills nitro, and marks the victim as its Revenge target; the victim keeps its passenger, tips, combo and streak tier. Event: `shakedown { net, victim, money, coins }`.
+A boosted ram that does not fully steal instead **shakes the victim down** (`ramShakedowns`, `Simulation.shakedown`): closing ≥ 12 m/s (or high-speed chase/sideswipe or moving Juggernaut attacker), attacker on shift and not parked (bots still respect their 30 s cooldown), victim on shift and not parked, victim without Juggernaut/Kaiju or drop-off shield, and at least `POACH.shakedownCooldownSeconds` = **6 s** since the victim was last poached or shaken down. The attacker gains `POACH.shakedownMoney` = **£12** and `POACH.shakedownCoins` = **5** Cab Coins, refills nitro, and marks the victim as its Revenge target; the victim keeps its passenger, tips, combo and streak tier. Event: `shakedown { net, victim, money, coins }`.
 
 ### Immunity shield
 
