@@ -691,11 +691,12 @@ With post on (desktop), the canvas is created without antialiasing and the compo
 
 ## Dev panel
 
-Dev builds only (`import.meta.env.DEV`): `main.ts` imports `dev/devTools.ts` dynamically, so production bundles hold none of it. Press `` ` `` (Backquote, not bound to any game control) or click the **DEV** button in the bottom-left corner to show or hide it over the running game. The panel (`dev/devPanel.ts`) has three tabs (`Inspect`, `Perf`, `Audio`) and installs global `Alt+1`–`Alt+4` hotkeys plus `window.__taxiworld` helpers.
+Dev builds only (`import.meta.env.DEV`): `main.ts` imports `dev/devTools.ts` dynamically, so production bundles hold none of it. Press `` ` `` (Backquote, not bound to any game control) or click the **DEV** button in the bottom-left corner to show or hide it over the running game. The panel (`dev/devPanel.ts`) has four tabs (`Inspect`, `Perf`, `Powers`, `Audio`) and installs global `Alt+1`–`Alt+5` hotkeys plus `window.__taxiworld` helpers.
 
 **Inspect** (`dev/sceneToolsPanel.ts`, `dev/wireframe.ts`, `dev/screenshot.ts`, `dev/positionInfo.ts`):
 
 - **Mesh wire view** (`Alt+1` or toggle button). Traverses active scene meshes (`Mesh`, `InstancedMesh`, `BatchedMesh`, `SkinnedMesh`, skipping the sky sphere) and flips `material.wireframe` in place so VAT crowd and custom `onBeforeCompile` shaders stay intact. When active, the corner button shows `DEV · WIRE`.
+- **Mood rotation** (`Alt+5` Next Mood, direct `Sunny` / `Soho Dusk` / `Sunset` / `Wet` buttons, `Rush Warmth` preview toggle, and 5s `Auto-rotate` toggle). Switches the active `LevelScene` mood live across Match, Solo, and School scenes without waiting for a server rotation.
 - **Screenshot with coordinates** (`Alt+2` Save PNG, or Copy PNG). Captures the WebGL canvas inside the post-render hook (so it works with `preserveDrawingBuffer: false`) and optionally stamps a bottom coordinate banner (`city/profile`, camera world metres/yaw/pitch/FOV, cab pose, nearest landmark & road, WGS84 lat/lon, `--views` string, and `/dev/camera.html` query).
 - **Position info for agents** (`Alt+3` Copy Position, plus Copy Camera URL and Copy JSON). Reports camera `(x, y, z, h, yaw, pitch, fov)` and `three` coordinates, cab pose/heading/speed, nearest landmark & road, inverse-projected lat/lon, a `/dev/camera.html?...` URL, and a `spot:...` string accepted by `tools/art/captureViews.ts`.
 
@@ -703,7 +704,7 @@ Dev builds only (`import.meta.env.DEV`): `main.ts` imports `dev/devTools.ts` dyn
 
 - **FPS / GPU stats** (`Alt+4` pins or hides the floating bottom-left HUD strip). Shows live 1s/10s FPS, frame ms and p95, a 90-frame sparkline, draw calls, triangles/lines/points, DPR and drawing buffer size, `EXT_disjoint_timer_query_webgl2` pass timings (`scene`, `bloom`, `output`), Three.js memory/world counts, JS heap (where exposed), and GPU renderer capabilities (`gpuReport`).
 
-**Console helpers.** In addition to `window.__taxiworld.stats()` and `loadTimings`, `devTools.ts` attaches `position()`, `wireframe(on?)`, and `screenshot({ overlay? })`.
+**Console helpers.** In addition to `window.__taxiworld.stats()` and `loadTimings`, `devTools.ts` attaches `position()`, `wireframe(on?)`, `screenshot({ overlay? })`, `mood(mood?, rushBlend?)`, and `nextMood()`.
 
 **Audio mixer** (`dev/audioMixerPanel.ts` view, `dev/mixerRows.ts` rows and save). One row per entry of `mix.json` ([[#Mix levels]]): label, slider (−60 to +12 dB, 0.5 dB steps), number field and a play button. Play previews the effect through a separate `Sound`, or the sting through `music.sting`. The engine, screech, songs and panic loop have no preview: drive or wait for the scene. Changes apply live while driving. After a slider or button is used the panel drops focus, so the driving keys work again.
 

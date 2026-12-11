@@ -1,6 +1,8 @@
 import { Group, type Texture } from "three";
 import {
   CollisionWorld,
+  DEFAULT_CITY_MOOD,
+  PUBLIC_MOOD_ROTATION,
   applyCityEvents,
   applyDistrict,
   coinSites,
@@ -383,8 +385,11 @@ export class LevelScene {
   private devRegistered = false;
   private countedActive = false;
   private disposed = false;
+  private currentMood: CityMood = DEFAULT_CITY_MOOD;
+  private currentRushBlend = 0;
   devCab?: () => DevCabPose | undefined;
   devPowers?: DevPowerController;
+  onDevMoodChange?: (mood: CityMood, rushBlend: number) => void;
 
   constructor(
     {
@@ -534,6 +539,8 @@ export class LevelScene {
   }
 
   setMood(mood: CityMood, rushBlend = 0): void {
+    this.currentMood = mood;
+    this.currentRushBlend = rushBlend;
     const visual = blendMoodVisual(mood, rushBlend);
     this.stage.setMood(visual);
     this.cityView.setMood(visual);
@@ -587,6 +594,20 @@ export class LevelScene {
           surfaceHeight: (x, y) => this.cityView.surface.surfaceHeight(x, y),
           cab: () => this.devCab?.(),
           powers: () => this.devPowers,
+          mood: () => ({
+            get: () => ({ mood: this.currentMood, rushBlend: this.currentRushBlend }),
+            set: (mood, rushBlend = this.currentRushBlend) => {
+              this.setMood(mood, rushBlend);
+              this.onDevMoodChange?.(mood, rushBlend);
+            },
+            next: () => {
+              const index = PUBLIC_MOOD_ROTATION.indexOf(this.currentMood);
+              const nextMood = PUBLIC_MOOD_ROTATION[(index + 1) % PUBLIC_MOOD_ROTATION.length]!;
+              this.setMood(nextMood, this.currentRushBlend);
+              this.onDevMoodChange?.(nextMood, this.currentRushBlend);
+              return nextMood;
+            },
+          }),
           passTimer: () => this.passTimer?.times,
           worldCounts: () => ({
             cabsDrawn: this.worldView.drawnCabs,

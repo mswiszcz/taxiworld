@@ -124,6 +124,14 @@
   gap: 6px;
 }
 
+.dev-actions + .dev-actions {
+  margin-top: 6px;
+}
+
+.dev-actions + .dev-check {
+  margin-top: 6px;
+}
+
 .dev-btn {
   align-items: center;
   background: rgba(18, 11, 51, 0.85);

@@ -1,4 +1,4 @@
-import type { ChaosOrbKind, ItemId } from "@taxiworld/shared";
+import type { ChaosOrbKind, CityMood, ItemId } from "@taxiworld/shared";
 import { mixStore } from "../audio/mix.ts";
 import { music } from "../audio/musicPlayer.ts";
 import { Sound } from "../audio/sound.ts";
@@ -65,6 +65,9 @@ export function mountDevTools(): void {
     } else if (event.code === "Digit4") {
       event.preventDefault();
       perf.toggleHud();
+    } else if (event.code === "Digit5") {
+      event.preventDefault();
+      scene.actions.nextMood();
     }
   });
 
@@ -92,5 +95,12 @@ export function mountDevTools(): void {
     spawnOrb: (orb: ChaosOrbKind) => devBridge.powers()?.spawnOrb(orb),
     triggerOrb: (orb: ChaosOrbKind) => devBridge.powers()?.triggerOrb(orb),
     clearPowers: () => devBridge.powers()?.clear(),
+    mood: (mood?: CityMood, rushBlend?: number) => {
+      if (mood === undefined && rushBlend === undefined) return devBridge.mood()?.get();
+      const current = devBridge.mood()?.get();
+      if (!current) return undefined;
+      return devBridge.setMood(mood ?? current.mood, rushBlend);
+    },
+    nextMood: () => devBridge.nextMood(),
   });
 }

@@ -1,14 +1,17 @@
+import { CITY_MOOD_LABELS, PUBLIC_MOOD_ROTATION, type CityMood } from "@taxiworld/shared";
 import { el, setText } from "../ui/dom.ts";
 import type { DevBridge } from "./devBridge.ts";
 import { formatPositionText, type PositionReport } from "./positionInfo.ts";
 import { copyScreenshot, downloadScreenshot } from "./screenshot.ts";
 
 const REFRESH_MS = 250;
+const AUTO_ROTATE_MS = 5000;
 
 export interface SceneToolsResult {
   element: HTMLElement;
   actions: {
     toggleWireframe(): boolean;
+    nextMood(): CityMood | undefined;
     saveScreenshot(): Promise<void>;
     copyPosition(): Promise<void>;
   };
@@ -44,6 +47,27 @@ export function sceneToolsPanel(
   onToast: (message: string, ok?: boolean) => void,
 ): SceneToolsResult {
   const wireBtn = el("button", { type: "button", class: "dev-btn", "aria-pressed": "false" });
+  const moodButtons = PUBLIC_MOOD_ROTATION.map((mood) => ({
+    mood,
+    button: el(
+      "button",
+      { type: "button", class: "dev-btn", "data-mood": mood, "aria-pressed": "false" },
+      CITY_MOOD_LABELS[mood],
+    ),
+  }));
+  const nextMoodBtn = el(
+    "button",
+    { type: "button", class: "dev-btn", title: "Next Mood (Alt+5)" },
+    "Next Mood ",
+    el("kbd", { class: "dev-kbd" }, "Alt+5"),
+  );
+  const rushWarmthBtn = el(
+    "button",
+    { type: "button", class: "dev-btn", "aria-pressed": "false" },
+    "Rush Warmth",
+  );
+  const autoRotateCheck = el("input", { type: "checkbox" });
+  let autoRotateTimer: ReturnType<typeof setInterval> | undefined;
   const overlayCheck = el("input", { type: "checkbox" });
   overlayCheck.checked = true;
   const savePngBtn = el(
@@ -88,8 +112,31 @@ export function sceneToolsPanel(
     );
   };
 
+  const stopAutoRotate = (): void => {
+    if (autoRotateTimer !== undefined) {
+      clearInterval(autoRotateTimer);
+      autoRotateTimer = undefined;
+    }
+    autoRotateCheck.checked = false;
+  };
+
+  const syncMoodControls = (): void => {
+    const state = bridge.mood()?.get();
+    const hasMood = state !== undefined;
+    if (!hasMood && autoRotateTimer !== undefined) stopAutoRotate();
+    for (const { mood, button } of moodButtons) {
+      button.disabled = !hasMood;
+      button.setAttribute("aria-pressed", String(state?.mood === mood));
+    }
+    nextMoodBtn.disabled = !hasMood;
+    rushWarmthBtn.disabled = !hasMood;
+    rushWarmthBtn.setAttribute("aria-pressed", String((state?.rushBlend ?? 0) >= 0.5));
+    autoRotateCheck.disabled = !hasMood;
+  };
+
   const refresh = (): void => {
     syncWireButton();
+    syncMoodControls();
     const report = bridge.positionReport(window.location.origin);
     setText(readout, summarizeReport(report));
     const hasScene = report !== undefined;
@@ -122,6 +169,39 @@ export function sceneToolsPanel(
     const on = bridge.toggleWireframe();
     onToast(`Mesh wireframe ${on ? "ON" : "OFF"}`, true);
     return on;
+  };
+
+  const selectMood = (mood: CityMood): void => {
+    const state = bridge.setMood(mood);
+    if (!state) {
+      onToast("No active city scene", false);
+      return;
+    }
+    syncMoodControls();
+    onToast(`Mood: ${CITY_MOOD_LABELS[state.mood]}`, true);
+  };
+
+  const nextMood = (): CityMood | undefined => {
+    const next = bridge.nextMood();
+    if (!next) {
+      onToast("No active city scene", false);
+      return undefined;
+    }
+    syncMoodControls();
+    onToast(`Mood: ${CITY_MOOD_LABELS[next]}`, true);
+    return next;
+  };
+
+  const toggleRushWarmth = (): void => {
+    const state = bridge.mood()?.get();
+    if (!state) {
+      onToast("No active city scene", false);
+      return;
+    }
+    const nextBlend = state.rushBlend >= 0.5 ? 0 : 1;
+    bridge.setMood(state.mood, nextBlend);
+    syncMoodControls();
+    onToast(`Rush warmth ${nextBlend > 0 ? "ON" : "OFF"}`, true);
   };
 
   const saveScreenshot = async (): Promise<void> => {
@@ -194,6 +274,36 @@ export function sceneToolsPanel(
   wireBtn.addEventListener("click", () => {
     toggleWireframe();
   });
+  for (const { mood, button } of moodButtons) {
+    button.addEventListener("click", () => {
+      selectMood(mood);
+    });
+  }
+  nextMoodBtn.addEventListener("click", () => {
+    nextMood();
+  });
+  rushWarmthBtn.addEventListener("click", () => {
+    toggleRushWarmth();
+  });
+  autoRotateCheck.addEventListener("change", () => {
+    if (!autoRotateCheck.checked) {
+      stopAutoRotate();
+      return;
+    }
+    if (!bridge.mood()) {
+      stopAutoRotate();
+      onToast("No active city scene", false);
+      return;
+    }
+    if (autoRotateTimer !== undefined) clearInterval(autoRotateTimer);
+    autoRotateTimer = setInterval(() => {
+      if (!bridge.mood()) {
+        stopAutoRotate();
+        return;
+      }
+      nextMood();
+    }, AUTO_ROTATE_MS);
+  });
   savePngBtn.addEventListener("click", () => void saveScreenshot());
   copyPngBtn.addEventListener("click", () => void handleCopyScreenshot());
   copyPosBtn.addEventListener("click", () => void copyPosition());
@@ -208,6 +318,14 @@ export function sceneToolsPanel(
       { class: "dev-section" },
       el("h3", {}, "Mesh View"),
       el("div", { class: "dev-actions" }, wireBtn),
+    ),
+    el(
+      "section",
+      { class: "dev-section" },
+      el("h3", {}, "Mood Rotation"),
+      el("div", { class: "dev-actions" }, ...moodButtons.map((entry) => entry.button)),
+      el("div", { class: "dev-actions" }, nextMoodBtn, rushWarmthBtn),
+      el("label", { class: "dev-check" }, autoRotateCheck, el("span", {}, "Auto-rotate (5s)")),
     ),
     el(
       "section",
@@ -239,6 +357,7 @@ export function sceneToolsPanel(
     element,
     actions: {
       toggleWireframe,
+      nextMood,
       saveScreenshot,
       copyPosition,
     },

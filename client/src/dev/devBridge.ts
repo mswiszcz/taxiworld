@@ -1,4 +1,11 @@
-import type { ChaosOrbKind, ChaosOrbView, CityData, EffectKind, ItemId } from "@taxiworld/shared";
+import type {
+  ChaosOrbKind,
+  ChaosOrbView,
+  CityData,
+  CityMood,
+  EffectKind,
+  ItemId,
+} from "@taxiworld/shared";
 import { Vector2, type PerspectiveCamera, type Scene, type WebGLRenderer } from "three";
 import type { PassTimes } from "../render/passTimer.ts";
 import type { ProfileName } from "./cameraParams.ts";
@@ -39,6 +46,17 @@ export interface DevPowerController {
   state(): DevPowerState | undefined;
 }
 
+export interface DevMoodState {
+  mood: CityMood;
+  rushBlend: number;
+}
+
+export interface DevMoodController {
+  get(): DevMoodState;
+  set(mood: CityMood, rushBlend?: number): void;
+  next(): CityMood;
+}
+
 export interface DevSceneHandle {
   kind: "level" | "garage";
   canvas: HTMLCanvasElement;
@@ -50,6 +68,7 @@ export interface DevSceneHandle {
   surfaceHeight?: (x: number, y: number) => number;
   cab?: () => DevCabPose | undefined;
   powers?: () => DevPowerController | undefined;
+  mood?: () => DevMoodController | undefined;
   passTimer?: () => PassTimes | undefined;
   worldCounts?: () => WorldCounts;
 }
@@ -195,6 +214,26 @@ export class DevBridge {
 
   powers(): DevPowerController | undefined {
     return this.active()?.powers?.();
+  }
+
+  mood(): DevMoodController | undefined {
+    return this.active()?.mood?.();
+  }
+
+  setMood(mood: CityMood, rushBlend?: number): DevMoodState | undefined {
+    const ctrl = this.mood();
+    if (!ctrl) return undefined;
+    ctrl.set(mood, rushBlend);
+    this.notify();
+    return ctrl.get();
+  }
+
+  nextMood(): CityMood | undefined {
+    const ctrl = this.mood();
+    if (!ctrl) return undefined;
+    const next = ctrl.next();
+    this.notify();
+    return next;
   }
 
   register(handle: DevSceneHandle): () => void {

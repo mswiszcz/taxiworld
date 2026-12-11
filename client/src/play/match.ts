@@ -366,6 +366,7 @@ export class Match {
   private rushAnnounced = false;
   private mood: CityMood = DEFAULT_CITY_MOOD;
   private rushMoodBlend = 0;
+  private devRushOverride: number | undefined;
   private lastStreakTier: CabTier = "plain";
   private passengerIntroContinue: (() => void) | undefined;
   private musicScene: MusicScene = "silent";
@@ -502,6 +503,13 @@ export class Match {
               }
             : undefined;
         },
+      };
+      scene.onDevMoodChange = (mood, rushBlend) => {
+        this.mood = mood;
+        if (rushBlend !== this.rushMoodBlend) {
+          this.devRushOverride = rushBlend;
+          this.rushMoodBlend = rushBlend;
+        }
       };
     }
     const markerEffects = {
@@ -834,6 +842,7 @@ export class Match {
     this.scene?.cityView.ads.apply(message.ads);
     this.coinRun?.reset();
     this.mood = message.mood ?? DEFAULT_CITY_MOOD;
+    this.devRushOverride = undefined;
     if (!message.resumed) this.rushMoodBlend = 0;
     this.scene?.setMood(this.mood, this.rushMoodBlend);
     this.show?.welcome(message.resumed);
@@ -2989,7 +2998,7 @@ export class Match {
     const standing = partyRows && partyRank(partyRows);
     const mode = this.hudMode(self);
     const rushHour = mode.onShift && (self?.timeLeft ?? Infinity) <= RUSH_HOUR.seconds;
-    const rushTarget = rushHour ? 1 : 0;
+    const rushTarget = this.devRushOverride ?? (rushHour ? 1 : 0);
     if (this.rushMoodBlend !== rushTarget) {
       const step = 0.15 * dt;
       this.rushMoodBlend =
