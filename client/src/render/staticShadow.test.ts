@@ -19,6 +19,7 @@ import {
   LOCAL_REBAKE_DISTANCE,
   LOCAL_STATIC_EXTENT,
   SHARED_UNIFORMS,
+  STATIC_FAR_SHADOW_SIZE,
   STATIC_SHADOW_EXTENT,
   STATIC_SHADOW_REBAKE,
   STATIC_SHADOW_SIZE,
@@ -183,6 +184,12 @@ describe("StaticSunShadow", () => {
     expect(shader.uniforms.uStaticShadowMatrix).toBe(shadow.uniforms.uStaticShadowMatrix);
     expect(shader.uniforms.uStaticShadowActive).toBe(shadow.uniforms.uStaticShadowActive);
     expect(shader.uniforms.uStaticShadowBias).toBe(shadow.uniforms.uStaticShadowBias);
+    expect(shader.uniforms.uFarStaticShadowMap).toBe(shadow.uniforms.uFarStaticShadowMap);
+    expect(shader.uniforms.uFarStaticShadowMatrix).toBe(shadow.uniforms.uFarStaticShadowMatrix);
+    expect(shader.uniforms.uFarStaticShadowActive).toBe(shadow.uniforms.uFarStaticShadowActive);
+    expect(shader.uniforms.uFarStaticShadowBias).toBe(shadow.uniforms.uFarStaticShadowBias);
+    expect(shader.fragmentShader).toContain("sampleFarStaticShadow(");
+    expect(shader.fragmentShader).toContain("mix(farShadow, localPcf, localWeight)");
     shadow.dispose();
   });
 
@@ -427,5 +434,85 @@ describe("StaticSunShadow", () => {
     cone.geometry.dispose();
     solid.geometry.dispose();
     shadow.dispose();
+  });
+
+  it("bakes a city-wide far cascade once, skips it on rolling rebakes, and resets on invalidate/dispose", () => {
+    const shadow = new StaticSunShadow(
+      BOUNDS,
+      STATIC_SHADOW_SIZE.desktop,
+      0,
+      STATIC_SHADOW_EXTENT.desktop,
+      STATIC_SHADOW_REBAKE.desktop,
+      STATIC_FAR_SHADOW_SIZE.desktop,
+    );
+    expect(shadow.farCamera).toBeDefined();
+    expect(shadow.farTarget).toBeDefined();
+    expect(shadow.needsFarBake).toBe(true);
+    expect(shadow.uniforms.uFarStaticShadowActive.value).toBe(0);
+
+    // Every corner of the city bounds box projects inside the far cascade frustum.
+    for (const x of [BOUNDS.minX, BOUNDS.maxX]) {
+      for (const y of [-40, 160]) {
+        for (const z of [-BOUNDS.maxY, -BOUNDS.minY]) {
+          const projected = new Vector3(x, y, z).project(shadow.farCamera!);
+          const eps = 1e-6;
+          expect(projected.x).toBeGreaterThanOrEqual(-1 - eps);
+          expect(projected.x).toBeLessThanOrEqual(1 + eps);
+          expect(projected.y).toBeGreaterThanOrEqual(-1 - eps);
+          expect(projected.y).toBeLessThanOrEqual(1 + eps);
+          expect(projected.z).toBeGreaterThanOrEqual(-1 - eps);
+          expect(projected.z).toBeLessThanOrEqual(1 + eps);
+        }
+      }
+    }
+
+    const renderedTargets: unknown[] = [];
+    let currentTarget: unknown = null;
+    const renderer = {
+      getContext: () => ({ isContextLost: () => false }),
+      getRenderTarget: () => null,
+      getClearColor: () => {},
+      getClearAlpha: () => 1,
+      setRenderTarget: (target: unknown) => {
+        currentTarget = target;
+      },
+      setClearColor: () => {},
+      render: () => {
+        renderedTargets.push(currentTarget);
+      },
+    } as unknown as WebGLRenderer;
+
+    const scene = new Scene();
+    // Explicit CityView path: bakeFar first (architectural casters), then bake (local casters).
+    shadow.updateFocus(new Vector3(0, 0, 0));
+    shadow.bakeFar(renderer, scene);
+    expect(shadow.needsFarBake).toBe(false);
+    expect(shadow.uniforms.uFarStaticShadowActive.value).toBe(1);
+    expect(SHARED_UNIFORMS.uFarStaticShadowActive.value).toBe(1);
+    expect(SHARED_UNIFORMS.uFarStaticShadowMap.value).toBe(shadow.farTarget!.texture);
+    shadow.bake(renderer, scene);
+    expect(renderedTargets).toEqual([shadow.farTarget, shadow.target]);
+
+    // Rolling local rebake must only re-render the local target, never the city-wide far target.
+    renderedTargets.length = 0;
+    shadow.updateFocus(new Vector3(STATIC_SHADOW_REBAKE.desktop + 5, 0, 0));
+    expect(shadow.needsBake).toBe(true);
+    expect(shadow.needsFarBake).toBe(false);
+    shadow.bake(renderer, scene);
+    expect(renderedTargets).toEqual([shadow.target]);
+
+    // Context-loss invalidation marks both cascades stale so the next bake restores both.
+    renderedTargets.length = 0;
+    shadow.invalidate();
+    expect(shadow.needsBake).toBe(true);
+    expect(shadow.needsFarBake).toBe(true);
+    shadow.bake(renderer, scene);
+    expect(renderedTargets).toEqual([shadow.farTarget, shadow.target]);
+
+    const farTexture = shadow.farTarget!.texture;
+    shadow.dispose();
+    expect(shadow.uniforms.uFarStaticShadowActive.value).toBe(0);
+    expect(SHARED_UNIFORMS.uFarStaticShadowActive.value).toBe(0);
+    expect(SHARED_UNIFORMS.uFarStaticShadowMap.value).not.toBe(farTexture);
   });
 });

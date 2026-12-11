@@ -119,6 +119,7 @@ import { setShoreUvs } from "./shoreField.ts";
 import { shoreTexture, toonWaterMaterial, waterNoiseTexture, type ToonWater } from "./toonWater.ts";
 import { withStylizedWrap } from "./stylizedLighting.ts";
 import {
+  STATIC_FAR_SHADOW_SIZE,
   STATIC_SHADOW_EXTENT,
   STATIC_SHADOW_REBAKE,
   STATIC_SHADOW_SIZE,
@@ -318,6 +319,7 @@ export class CityView {
   private eventCrowd: EventCrowd | undefined;
   readonly staticShadow: StaticSunShadow;
   private readonly staticCasters = new Set<Object3D>();
+  private readonly farStaticCasters = new Set<Object3D>();
   private readonly occluder: OcclusionCuller;
   private buildingBatch: BatchedMesh | undefined;
   private buildingCount = 0;
@@ -369,6 +371,7 @@ export class CityView {
       0,
       STATIC_SHADOW_EXTENT[quality.name],
       STATIC_SHADOW_REBAKE[quality.name],
+      STATIC_FAR_SHADOW_SIZE[quality.name],
     );
     const heights = decodeHeights(city.terrain.heights);
     const grid = city.terrain;
@@ -562,6 +565,7 @@ export class CityView {
     if (this.buildingBatch) {
       this.buildingCount = buildingChunks.length;
       this.staticCasters.add(this.buildingBatch);
+      this.farStaticCasters.add(this.buildingBatch);
     }
 
     if (pack?.batches.areas || geometry?.areas) {
@@ -732,7 +736,10 @@ export class CityView {
         cast: false,
         receive: true,
       });
-      if (bridges) this.staticCasters.add(bridges);
+      if (bridges) {
+        this.staticCasters.add(bridges);
+        this.farStaticCasters.add(bridges);
+      }
     }
 
     const waterMaterial = this.water.material;
@@ -848,7 +855,9 @@ export class CityView {
         bumpSign,
       ];
       for (const material of rampMaterials) this.staticShadow.apply(material);
-      this.staticCasters.add(this.add(rampsMesh, rampMaterials, { cast: false, receive: true }));
+      const ramps = this.add(rampsMesh, rampMaterials, { cast: false, receive: true });
+      this.staticCasters.add(ramps);
+      this.farStaticCasters.add(ramps);
     }
 
     this.landmarks = new LandmarkView(
@@ -868,6 +877,7 @@ export class CityView {
     );
     this.root.add(this.landmarks.root);
     this.staticCasters.add(this.landmarks.root);
+    this.farStaticCasters.add(this.landmarks.root);
 
     const shut = new ShutZones(events);
     const podiumZones = podiumKeepouts(visual);
@@ -1097,7 +1107,6 @@ export class CityView {
     const savedRootVisible = new Map<Object3D, boolean>();
     for (const child of this.root.children) {
       savedRootVisible.set(child, child.visible);
-      child.visible = this.staticCasters.has(child);
     }
     let savedBuildingVisible: boolean[] | undefined;
     if (this.buildingBatch && this.buildingCount > 0) {
@@ -1108,6 +1117,15 @@ export class CityView {
       }
     }
     try {
+      if (this.staticShadow.needsFarBake) {
+        for (const child of this.root.children) {
+          child.visible = this.farStaticCasters.has(child);
+        }
+        this.staticShadow.bakeFar(renderer, scene);
+      }
+      for (const child of this.root.children) {
+        child.visible = this.staticCasters.has(child);
+      }
       this.staticShadow.bake(renderer, scene);
     } finally {
       if (this.buildingBatch && savedBuildingVisible) {
