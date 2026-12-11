@@ -39,6 +39,15 @@ export function parseCityEditorRoute(url: string | undefined): CityEditorRoute |
   };
 }
 
+export function legacyCameraRedirectUrl(url: string | undefined): string | null {
+  if (!url) return null;
+  const qIndex = url.indexOf("?");
+  const pathOnly = qIndex >= 0 ? url.slice(0, qIndex) : url;
+  if (pathOnly !== "/dev/camera.html") return null;
+  const query = qIndex >= 0 ? url.slice(qIndex) : "";
+  return `/dev/city-editor.html${query}`;
+}
+
 export interface CityEditorSaveRequest {
   method: string | undefined;
   contentType: string | undefined;
@@ -87,6 +96,16 @@ export function cityEditorPlugin(dataDir: string, rootDir: string): Plugin {
     name: "taxiworld-city-editor",
     apply: "serve",
     configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        const redirectTarget = legacyCameraRedirectUrl(request.url);
+        if (redirectTarget) {
+          response.statusCode = 302;
+          response.setHeader("Location", redirectTarget);
+          response.end();
+          return;
+        }
+        next();
+      });
       server.middlewares.use(CITY_EDITOR_API_PREFIX, (request, response) => {
         handleRequest(request, response, dataDir, rootDir).catch((error: unknown) => {
           if (!response.headersSent) {

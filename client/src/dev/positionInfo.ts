@@ -266,7 +266,7 @@ export function buildPositionReport(input: PositionReportInput): PositionReport 
       pitch: camera.pitch,
       fov: camera.fov,
     });
-    cameraUrl = `${base}/dev/camera.html?${cameraQuery}`;
+    cameraUrl = `${base}/dev/city-editor.html?${cameraQuery}`;
     if (cab) {
       const cabQuery = cameraSearch({
         city: city.id,
@@ -279,7 +279,7 @@ export function buildPositionReport(input: PositionReportInput): PositionReport 
         fov: camera.fov,
         cab: { x: cab.x, y: cab.y, heading: cab.headingDeg },
       });
-      cabCameraUrl = `${base}/dev/camera.html?${cabQuery}`;
+      cabCameraUrl = `${base}/dev/city-editor.html?${cabQuery}`;
     }
   }
 
@@ -364,7 +364,7 @@ export function formatOverlayLines(report: PositionReport): string[] {
   const parts3: string[] = [];
   if (report.captureView) parts3.push(`VIEW ${report.captureView}`);
   if (report.cameraUrl) {
-    const queryIndex = report.cameraUrl.indexOf("/dev/camera.html");
+    const queryIndex = report.cameraUrl.indexOf("/dev/city-editor.html");
     parts3.push(queryIndex >= 0 ? report.cameraUrl.slice(queryIndex) : report.cameraUrl);
   }
   if (parts3.length > 0) lines.push(parts3.join("  |  "));

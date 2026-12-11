@@ -10,38 +10,38 @@ import {
   type CityId,
 } from "@taxiworld/shared";
 import { InstancedMesh, Mesh, Vector3, type Object3D, type Texture } from "three";
-import { ChaseCamera } from "../render/chaseCamera.ts";
-import { CityView, EVENT_DRESSING, loadCityAssets } from "../render/cityView.ts";
-import { loadFacadeTiles } from "../render/facadeAtlas.ts";
-import { releaseKtx2 } from "../render/ktx2.ts";
-import { loadPackAtlas } from "../render/packAtlas.ts";
-import { loadVehicleAtlas } from "../render/vehicleAtlas.ts";
-import { loadLibrary } from "../render/models/library.ts";
-import { waterSurface } from "../render/waterSurface.ts";
-import { speedBlurStrength } from "../render/post/speedBlur.ts";
-import { PassTimer, type PassTimes } from "../render/passTimer.ts";
-import { createPersonaKit } from "../render/persona/kit.ts";
-import { selectQuality, type QualityProfile } from "../render/quality.ts";
-import { MOOD_VISUALS } from "../render/moods.ts";
-import { Stage } from "../render/stage.ts";
-import { RainStreaks } from "../render/vfx/rainStreaks.ts";
-import { streetParticleBudget } from "../render/vfx/streetEnvironment.ts";
-import { fxMeshes, type MeshCost } from "./fxMeshes.ts";
-import type { PoolReport } from "../render/vfx/fxDirector.ts";
+import { ChaseCamera } from "../../render/chaseCamera.ts";
+import { CityView, EVENT_DRESSING, loadCityAssets } from "../../render/cityView.ts";
+import { loadFacadeTiles } from "../../render/facadeAtlas.ts";
+import { releaseKtx2 } from "../../render/ktx2.ts";
+import { loadLibrary } from "../../render/models/library.ts";
+import { MOOD_VISUALS } from "../../render/moods.ts";
+import { loadPackAtlas } from "../../render/packAtlas.ts";
+import { PassTimer, type PassTimes } from "../../render/passTimer.ts";
+import { createPersonaKit } from "../../render/persona/kit.ts";
+import { speedBlurStrength } from "../../render/post/speedBlur.ts";
+import { selectQuality, type QualityProfile } from "../../render/quality.ts";
+import { Stage } from "../../render/stage.ts";
+import { loadVehicleAtlas } from "../../render/vehicleAtlas.ts";
+import type { PoolReport } from "../../render/vfx/fxDirector.ts";
+import { RainStreaks } from "../../render/vfx/rainStreaks.ts";
+import { streetParticleBudget } from "../../render/vfx/streetEnvironment.ts";
+import { waterSurface } from "../../render/waterSurface.ts";
+import { BoostTint } from "../../ui/boostTint.ts";
+import { landmarkMask } from "../cameraLandmark.ts";
+import { maskLayer, readFrame, readMask } from "../cameraLook.ts";
 import {
+  PROBES,
+  PROBE_FRAME,
+  PROFILE_DEVICES,
   cameraSearch,
   fly,
-  parseCameraParams,
-  PROBE_FRAME,
-  PROBES,
-  PROFILE_DEVICES,
   steer,
   type CameraParams,
   type ProbeName,
-} from "./cameraParams.ts";
-import { BoostTint } from "../ui/boostTint.ts";
-import { landmarkMask } from "./cameraLandmark.ts";
-import { maskLayer, readFrame, readMask } from "./cameraLook.ts";
+} from "../cameraParams.ts";
+import { isTyping } from "../devPanel.ts";
+import { fxMeshes, type MeshCost } from "../fxMeshes.ts";
 import {
   lookStats,
   maskCover,
@@ -50,36 +50,38 @@ import {
   type LookStats,
   type ProbeColour,
   type ScreenBox,
-} from "./lookMetrics.ts";
+} from "../lookMetrics.ts";
 
-const CITY_FILES = import.meta.glob<CityData>("../../../shared/data/*.json", { import: "default" });
+const CITY_FILES = import.meta.glob<CityData>("../../../../shared/data/*.json", {
+  import: "default",
+});
 const FLY_SPEED = 30;
 const BOOST = 4;
 const DRAG_DEGREES_PER_PIXEL = 0.2;
 const SHADOW_FOCUS_AHEAD = 40;
-const SETTLE_FRAMES = 3;
+export const SETTLE_FRAMES = 3;
 const STILL = { speed: 0, forward: 0, lateral: 0 };
 const CHASE_STEP = 1 / 60;
 
-interface LandmarkLook {
+export interface LandmarkLook {
   whole?: ScreenBox;
   visible?: ScreenBox;
   visibleShare: number;
 }
 
-interface Look extends LookStats {
+export interface Look extends LookStats {
   cab?: ScreenBox;
   landmark?: LandmarkLook;
   probes?: Partial<Record<ProbeName, ProbeColour>>;
 }
 
-interface DressingStats {
+export interface DressingStats {
   meshes: number;
   triangles: number;
   shadowCasters: number;
 }
 
-interface CameraStats {
+export interface CameraStats {
   calls: number;
   triangles: number;
   dressing: DressingStats;
@@ -89,7 +91,7 @@ interface CameraStats {
   gpu: PassTimes | undefined;
 }
 
-interface CameraState {
+export interface CameraState {
   ready: boolean;
   error?: string;
   params?: CameraParams;
@@ -103,12 +105,30 @@ declare global {
   }
 }
 
-window.__camera = { ready: false };
-
-function loadCity(city: CityId): Promise<CityData> {
-  const load = CITY_FILES[`../../../shared/data/${levelDataId(city)}.json`];
+export function loadCityStatic(city: CityId): Promise<CityData> {
+  const load = CITY_FILES[`../../../../shared/data/${levelDataId(city)}.json`];
   if (!load) throw new Error(`No city file for "${city}"`);
   return load();
+}
+
+export function dressingStats(root: Object3D): DressingStats {
+  const stats = { meshes: 0, triangles: 0, shadowCasters: 0 };
+  root.traverse((object) => {
+    if (!(object instanceof Mesh) || object.name !== EVENT_DRESSING) return;
+    stats.meshes += 1;
+    const copies = object instanceof InstancedMesh ? object.count : 1;
+    stats.triangles += (copies * object.geometry.getAttribute("position").count) / 3;
+    if (object.castShadow) stats.shadowCasters += 1;
+  });
+  return stats;
+}
+
+export function buildCameraUrlSearch(params: CameraParams, uiParam: string | null): string {
+  const query = new URLSearchParams(cameraSearch(params));
+  if (uiParam === "0" || uiParam === "1") {
+    query.set("ui", uiParam);
+  }
+  return query.toString();
 }
 
 function lookDirection(params: CameraParams, out: Vector3): Vector3 {
@@ -121,33 +141,20 @@ function lookDirection(params: CameraParams, out: Vector3): Vector3 {
   );
 }
 
-function dressingStats(root: Object3D): DressingStats {
-  const stats = { meshes: 0, triangles: 0, shadowCasters: 0 };
-  root.traverse((object) => {
-    if (!(object instanceof Mesh) || object.name !== EVENT_DRESSING) return;
-    stats.meshes += 1;
-    const copies = object instanceof InstancedMesh ? object.count : 1;
-    stats.triangles += (copies * object.geometry.getAttribute("position").count) / 3;
-    if (object.castShadow) stats.shadowCasters += 1;
-  });
-  return stats;
-}
-
-function keyboard(): Set<string> {
-  const held = new Set<string>();
-  window.addEventListener("keydown", (event) => held.add(event.code));
-  window.addEventListener("keyup", (event) => held.delete(event.code));
-  window.addEventListener("blur", () => held.clear());
-  return held;
-}
-
 function axis(held: Set<string>, positive: string, negative: string): number {
   return (held.has(positive) ? 1 : 0) - (held.has(negative) ? 1 : 0);
 }
 
-async function start(): Promise<void> {
-  let params = parseCameraParams(window.location.search);
-  window.__camera.params = params;
+export interface CaptureCameraModeOptions {
+  headlessUi: boolean;
+  uiParam: string | null;
+}
+
+export async function runCaptureCameraMode(
+  initialParams: CameraParams,
+  opts: CaptureCameraModeOptions,
+): Promise<void> {
+  let params = initialParams;
   const quality: QualityProfile = selectQuality(PROFILE_DEVICES[params.profile]);
   const shot = params.shot;
   let base: CityData;
@@ -156,7 +163,7 @@ async function start(): Promise<void> {
   let packVehicleAtlas: Texture | undefined;
   try {
     [base, assets, , , vehicleAtlas, packVehicleAtlas] = await Promise.all([
-      loadCity(params.city),
+      loadCityStatic(params.city),
       loadCityAssets(quality, Infinity),
       loadFacadeTiles(quality.facadeTile),
       (shot || params.day || params.cab) && loadLibrary(quality),
@@ -166,15 +173,17 @@ async function start(): Promise<void> {
   } finally {
     releaseKtx2();
   }
+
   const district = applyDistrict(base, params.city);
   const events = params.day && !isDistrict(params.city) ? pickCityEvents(base, params.day) : [];
-  const capture = shot && (await import("./cameraActors.ts"));
+  const capture = shot && (await import("../cameraActors.ts"));
   const city = applyCityEvents(withFlatBridgesDemoted(district), events);
 
   const canvas = document.createElement("canvas");
-  canvas.className = "camera-canvas";
+  canvas.className = "ce-camera-canvas";
   const tint = new BoostTint(quality.post === "off");
   document.body.replaceChildren(canvas, tint.root);
+
   const world = new CollisionWorld(city);
   const stage = new Stage(canvas, quality);
   const timer = PassTimer.create(stage.renderer);
@@ -232,7 +241,7 @@ async function start(): Promise<void> {
   }
   const parked =
     params.cab &&
-    (await import("./cameraActors.ts")).parkedCab(
+    (await import("../cameraActors.ts")).parkedCab(
       world,
       cityView.drawn,
       params.cab,
@@ -292,13 +301,22 @@ async function start(): Promise<void> {
   place();
   cityView.bakeStaticShadows(stage.renderer, stage.scene);
 
-  const held = keyboard();
+  const held = new Set<string>();
+  window.addEventListener("keydown", (event) => {
+    if (isTyping(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
+    held.add(event.code);
+  });
+  window.addEventListener("keyup", (event) => held.delete(event.code));
+  window.addEventListener("blur", () => held.clear());
+
   let dragging = false;
   canvas.addEventListener("pointerdown", (event) => {
     dragging = true;
     canvas.setPointerCapture(event.pointerId);
   });
-  canvas.addEventListener("pointerup", () => (dragging = false));
+  canvas.addEventListener("pointerup", () => {
+    dragging = false;
+  });
   canvas.addEventListener("pointermove", (event) => {
     if (!dragging) return;
     params = steer(
@@ -309,11 +327,47 @@ async function start(): Promise<void> {
   });
   window.addEventListener("resize", () => stage.resize());
 
+  const openEditor = (): void => {
+    const next = new URL("/dev/city-editor.html", window.location.origin);
+    const editorSearch = cameraSearch({
+      city: params.city,
+      profile: params.profile,
+      x: params.x,
+      y: params.y,
+      h: params.h,
+      yaw: params.yaw,
+      pitch: params.pitch,
+      fov: params.fov,
+      ...(params.mood ? { mood: params.mood } : {}),
+      ...(params.day ? { day: params.day } : {}),
+    });
+    next.search = editorSearch;
+    window.location.href = next.toString();
+  };
+
+  if (!opts.headlessUi) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "ce-show-ui";
+    btn.title = "Open this camera view in City Editor [H]";
+    btn.textContent = "Open Editor [H]";
+    btn.addEventListener("click", openEditor);
+    document.body.append(btn);
+    window.addEventListener("keydown", (event) => {
+      if (isTyping(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.code === "KeyH") {
+        event.preventDefault();
+        openEditor();
+      }
+    });
+  }
+
   const draw = (now: number): void => {
     place();
     cityView.animate(capture ? capture.CAPTURE_TIME : now / 1000, stage.camera.position);
     stage.render();
   };
+
   window.__camera.look = (): Look => {
     draw(performance.now());
     const frame = readFrame(stage.renderer);
@@ -342,7 +396,7 @@ async function start(): Promise<void> {
   place();
   const staged =
     actors && params.fx && capture
-      ? (await import("./cameraFx.ts")).stageFx(params.fx, {
+      ? (await import("../cameraFx.ts")).stageFx(params.fx, {
           quality,
           world,
           ground: cityView.drawn,
@@ -369,13 +423,15 @@ async function start(): Promise<void> {
     window.addEventListener("pagehide", () => staged.dispose(), { once: true });
   }
   await stage.warm([]);
+
   let frames = 0;
   let last = performance.now();
-  let shown = cameraSearch(params);
+  let shown = buildCameraUrlSearch(params, opts.uiParam);
   const frame = (now: number): void => {
     const step = Math.min(0.1, (now - last) / 1000);
     last = now;
-    const speed = FLY_SPEED * step * (held.has("ShiftLeft") ? BOOST : 1);
+    const boost = held.has("ShiftLeft") || held.has("ShiftRight") ? BOOST : 1;
+    const speed = FLY_SPEED * step * boost;
     const forward = axis(held, "KeyW", "KeyS");
     const right = axis(held, "KeyD", "KeyA");
     const up = axis(held, "KeyE", "KeyQ");
@@ -390,7 +446,7 @@ async function start(): Promise<void> {
       fxPools: staged?.pools() ?? [],
       gpu: timer?.times,
     };
-    const search = cameraSearch(params);
+    const search = buildCameraUrlSearch(params, opts.uiParam);
     if (search !== shown) {
       shown = search;
       history.replaceState(null, "", `?${search}`);
@@ -400,12 +456,6 @@ async function start(): Promise<void> {
     if (frames === SETTLE_FRAMES) window.__camera.ready = true;
     requestAnimationFrame(frame);
   };
+
   requestAnimationFrame(frame);
 }
-
-start().catch((error: unknown) => {
-  const message = error instanceof Error ? error.message : String(error);
-  window.__camera.error = message;
-  document.body.textContent = message;
-  console.error(error);
-});

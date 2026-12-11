@@ -30,7 +30,7 @@ const SHOTS = {
   water: { x: 244, y: -537, h: 11, yaw: 90, pitch: -19, fov: 50 },
 } as const;
 export type CameraShot = keyof typeof SHOTS;
-const SHOT_NAMES = Object.keys(SHOTS) as CameraShot[];
+export const SHOT_NAMES = Object.keys(SHOTS) as CameraShot[];
 
 export const FX_STAGES = [
   "drift",
@@ -135,7 +135,7 @@ export interface CameraParams {
   fov: number;
 }
 
-const PROFILE_NAMES: readonly ProfileName[] = ["desktop", "phone", "low"];
+export const PROFILE_NAMES: readonly ProfileName[] = ["desktop", "phone", "low"];
 
 export const CAMERA_DEFAULTS: CameraParams = {
   city: "london",

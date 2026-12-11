@@ -86,7 +86,9 @@ try {
                 query: values.query,
                 tag: values.tag,
               };
-              return { entry: { name: captureName(spec), ...spec }, query: captureQuery(spec) };
+              const query = captureQuery(spec);
+              query.set("ui", "0");
+              return { entry: { name: captureName(spec), ...spec }, query };
             }),
           ),
         ),
@@ -97,11 +99,12 @@ try {
     entry: { name, shot: "free", fx: "none", profile: "desktop" },
     query: new URLSearchParams({
       profile: "desktop",
+      ui: "0",
       ...Object.fromEntries(Object.entries(camera).map(([key, value]) => [key, String(value)])),
     }),
   }));
   for (const { entry, query } of [...targets, ...views]) {
-    browser("open", `${values.url}/dev/camera.html?${query}`);
+    browser("open", `${values.url}/dev/city-editor.html?${query}`);
     await waitForCamera();
     const measured = evaluate("{ look: window.__camera.look(), stats: window.__camera.stats }");
     browser("screenshot", join(out, `${entry.name}.png`));

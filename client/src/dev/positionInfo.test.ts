@@ -177,7 +177,7 @@ describe("buildPositionReport and formatters", () => {
       originUrl: "http://localhost:5173",
     });
 
-    expect(report.cameraUrl).toContain("http://localhost:5173/dev/camera.html?");
+    expect(report.cameraUrl).toContain("http://localhost:5173/dev/city-editor.html?");
     expect(report.cameraUrl).toContain("city=london");
     expect(report.cabCameraUrl).toContain("cab=42%2C-490%2C90");
     expect(report.captureView).toMatch(/^spot:/);

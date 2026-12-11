@@ -317,12 +317,21 @@ export function sceneToolsPanel(
       onToast("City editor is only available in city scenes.", false);
       return;
     }
-    const url = new URL("/dev/city-editor.html", window.location.origin);
-    url.searchParams.set("city", report.city);
-    url.searchParams.set("x", String(report.camera.x));
-    url.searchParams.set("y", String(report.camera.y));
-    url.searchParams.set("yaw", String(report.camera.yaw));
-    window.open(url.toString(), "_blank", "noopener");
+    const targetUrl =
+      report.cameraUrl ??
+      (() => {
+        const url = new URL("/dev/city-editor.html", window.location.origin);
+        url.searchParams.set("city", report.city);
+        url.searchParams.set("profile", report.profile);
+        url.searchParams.set("x", String(report.camera.x));
+        url.searchParams.set("y", String(report.camera.y));
+        url.searchParams.set("h", String(report.camera.h));
+        url.searchParams.set("yaw", String(report.camera.yaw));
+        url.searchParams.set("pitch", String(report.camera.pitch));
+        url.searchParams.set("fov", String(report.camera.fov));
+        return url.toString();
+      })();
+    window.open(targetUrl, "_blank", "noopener");
   });
 
   const element = el(

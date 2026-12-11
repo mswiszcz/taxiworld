@@ -19,6 +19,13 @@ import {
 } from "@taxiworld/shared";
 import { ELIZABETH_TOWER_AT, resolvePodiumAnchor } from "../../game/podiumLayout.ts";
 import { el, setText } from "../../ui/dom.ts";
+import {
+  PROFILE_NAMES,
+  SHOT_NAMES,
+  cameraSearch,
+  type CameraShot,
+  type ProfileName,
+} from "../cameraParams.ts";
 import { isTyping } from "../devPanel.ts";
 import { EditorOverlayScene } from "./overlayScene.ts";
 import { EditorState, snapToNearestRoad } from "./state.ts";
@@ -36,8 +43,15 @@ const DEG_TO_RAD = Math.PI / 180;
 
 export interface EditorUiActions {
   onSelectCity: (cityId: string) => void;
+  onSelectProfile: (profile: ProfileName) => void;
+  onSelectShot: (shot: CameraShot) => void;
   onSave: () => Promise<void>;
   onBake: () => Promise<void>;
+}
+
+export interface EditorUiOptions {
+  initialMood?: CityMood;
+  readOnlyReason?: string;
 }
 
 export interface EditorUiHandle {
@@ -169,9 +183,11 @@ export function mountEditorUi(
   state: EditorState,
   scene: EditorOverlayScene,
   actions: EditorUiActions,
+  options: EditorUiOptions = {},
 ): EditorUiHandle {
-  let currentMood: CityMood = "sunny";
+  let currentMood: CityMood = options.initialMood ?? "sunny";
   let leftCollapsed = false;
+  let cleanView = false;
 
   const citySelect = el(
     "select",
@@ -183,6 +199,40 @@ export function mountEditorUi(
     }),
   ) as HTMLSelectElement;
   citySelect.addEventListener("change", () => actions.onSelectCity(citySelect.value));
+
+  const profileSelect = el(
+    "select",
+    { class: "ce-select", title: "Quality profile" },
+    ...PROFILE_NAMES.map((profile) => {
+      const opt = el("option", { value: profile }, `Profile: ${profile}`) as HTMLOptionElement;
+      opt.selected = profile === scene.camera.params.profile;
+      return opt;
+    }),
+  ) as HTMLSelectElement;
+  profileSelect.addEventListener("change", () => {
+    const nextProfile = profileSelect.value as ProfileName;
+    if (state.dirty && !window.confirm(`Discard unsaved changes in "${cityId}"?`)) {
+      profileSelect.value = scene.camera.params.profile;
+      return;
+    }
+    actions.onSelectProfile(nextProfile);
+  });
+
+  const shotSelect = el(
+    "select",
+    { class: "ce-select", title: "Capture preset" },
+    el("option", { value: "free" }, "Shot: Free"),
+    ...SHOT_NAMES.map((shot) => el("option", { value: shot }, `Shot: ${shot}`)),
+  ) as HTMLSelectElement;
+  shotSelect.addEventListener("change", () => {
+    const value = shotSelect.value;
+    if (value === "free") return;
+    if (state.dirty && !window.confirm(`Discard unsaved changes in "${cityId}"?`)) {
+      shotSelect.value = "free";
+      return;
+    }
+    actions.onSelectShot(value as CameraShot);
+  });
 
   const camButtons: Record<CameraMode, HTMLButtonElement> = {
     fly: el("button", { type: "button", class: "ce-btn" }, "3D Fly") as HTMLButtonElement,
@@ -206,17 +256,17 @@ export function mountEditorUi(
   const moveBtn = el(
     "button",
     { type: "button", class: "ce-btn" },
-    "Move [W]",
+    "Move [1]",
   ) as HTMLButtonElement;
   const rotateBtn = el(
     "button",
     { type: "button", class: "ce-btn" },
-    "Rotate [E]",
+    "Rotate [2]",
   ) as HTMLButtonElement;
   const scaleBtn = el(
     "button",
     { type: "button", class: "ce-btn" },
-    "Resize [R]",
+    "Resize [3]",
   ) as HTMLButtonElement;
   const setGizmo = (mode: GizmoMode): void => {
     scene.setGizmoMode(mode);
@@ -269,8 +319,25 @@ export function mountEditorUi(
   ) as HTMLSelectElement;
   moodSelect.addEventListener("change", () => {
     currentMood = moodSelect.value as CityMood;
+    scene.camera.params = { ...scene.camera.params, mood: currentMood };
     scene.setMood(currentMood);
   });
+
+  const copyUrlBtn = el(
+    "button",
+    { type: "button", class: "ce-btn", title: "Copy shareable camera URL" },
+    "Copy URL",
+  ) as HTMLButtonElement;
+  const hideUiBtn = el(
+    "button",
+    { type: "button", class: "ce-btn", title: "Toggle clean camera view [H]" },
+    "Hide UI [H]",
+  ) as HTMLButtonElement;
+  const showUiBtn = el(
+    "button",
+    { type: "button", class: "ce-show-ui", hidden: true, title: "Show City Editor UI [H]" },
+    "Show Editor [H]",
+  ) as HTMLButtonElement;
 
   const undoBtn = el("button", { type: "button", class: "ce-btn" }, "Undo") as HTMLButtonElement;
   const redoBtn = el("button", { type: "button", class: "ce-btn" }, "Redo") as HTMLButtonElement;
@@ -289,11 +356,30 @@ export function mountEditorUi(
     { type: "button", class: "ce-btn" },
     "Bake Packs",
   ) as HTMLButtonElement;
+  if (options.readOnlyReason) {
+    saveBtn.disabled = true;
+    saveBtn.title = options.readOnlyReason;
+    bakeBtn.disabled = true;
+    bakeBtn.title = options.readOnlyReason;
+  }
   const railToggleBtn = el(
     "button",
     { type: "button", class: "ce-btn", title: "Toggle left rail" },
     "Layers",
   ) as HTMLButtonElement;
+
+  copyUrlBtn.addEventListener("click", () => {
+    const query = cameraSearch(scene.camera.params);
+    const shareUrl = `${window.location.origin}${window.location.pathname}?${query}`;
+    if (!navigator.clipboard) {
+      toast(shareUrl, true);
+      return;
+    }
+    void navigator.clipboard.writeText(shareUrl).then(
+      () => toast("Copied camera URL", true),
+      () => toast("Clipboard copy failed", false),
+    );
+  });
 
   undoBtn.addEventListener("click", () => {
     if (state.undo()) {
@@ -311,8 +397,20 @@ export function mountEditorUi(
     scene.rebuildCityView();
     toast("Rebuilt full 3D city mesh", true);
   });
-  saveBtn.addEventListener("click", () => void actions.onSave());
-  bakeBtn.addEventListener("click", () => void actions.onBake());
+  saveBtn.addEventListener("click", () => {
+    if (options.readOnlyReason) {
+      toast(options.readOnlyReason, false);
+      return;
+    }
+    void actions.onSave();
+  });
+  bakeBtn.addEventListener("click", () => {
+    if (options.readOnlyReason) {
+      toast(options.readOnlyReason, false);
+      return;
+    }
+    void actions.onBake();
+  });
 
   const topbar = el(
     "header",
@@ -320,6 +418,8 @@ export function mountEditorUi(
     railToggleBtn,
     el("span", { class: "ce-brand" }, "CITY EDITOR"),
     citySelect,
+    profileSelect,
+    shotSelect,
     el("div", { class: "ce-sep" }),
     el("div", { class: "ce-group" }, camButtons.fly, camButtons.topdown, camButtons.podium),
     el("div", { class: "ce-sep" }),
@@ -334,6 +434,8 @@ export function mountEditorUi(
     ),
     el("div", { class: "ce-sep" }),
     moodSelect,
+    copyUrlBtn,
+    hideUiBtn,
     el("div", { class: "ce-sep" }),
     el("div", { class: "ce-group" }, undoBtn, redoBtn, rebuildBtn, saveBtn, bakeBtn),
   );
@@ -380,7 +482,7 @@ export function mountEditorUi(
     el(
       "span",
       { class: "ce-muted" },
-      "RMB: Orbit · WASD+QE: Fly · Shift: Boost · F: Focus · D: Dup · Del: Remove · Cmd+S: Save",
+      "Drag: Look · WASD+QE: Fly · Shift: Boost · 1/2/3: Gizmo · H: Hide UI · F: Focus · Cmd+D: Dup · Del: Remove · Cmd+S: Save",
     ),
     dirtyStatus,
   );
@@ -1661,7 +1763,19 @@ export function mountEditorUi(
   const onKeyDown = (event: KeyboardEvent): void => {
     if ((event.metaKey || event.ctrlKey) && event.code === "KeyS") {
       event.preventDefault();
+      if (options.readOnlyReason) {
+        toast(options.readOnlyReason, false);
+        return;
+      }
       void actions.onSave();
+      return;
+    }
+    if ((event.metaKey || event.ctrlKey) && event.code === "KeyD") {
+      event.preventDefault();
+      if (state.duplicateSelected()) {
+        scene.rebuildAllOverlays();
+        refresh();
+      }
       return;
     }
     if ((event.metaKey || event.ctrlKey) && event.code === "KeyZ") {
@@ -1682,25 +1796,38 @@ export function mountEditorUi(
     }
     if (isTyping(event.target)) return;
 
-    if (event.code === "KeyW" && event.shiftKey) {
-      return;
-    }
-    if (event.code === "Tab") {
+    if (event.code === "KeyH" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      setCleanView(!cleanView);
+    } else if (event.code === "Tab") {
       event.preventDefault();
       setCameraMode(scene.camera.mode === "topdown" ? "fly" : "topdown");
-    } else if (event.code === "KeyW" && !event.ctrlKey && !event.metaKey && state.selection) {
+    } else if (
+      event.code === "Digit1" &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      state.selection
+    ) {
       setGizmo("translate");
-    } else if (event.code === "KeyE" && !event.ctrlKey && !event.metaKey && state.selection) {
+    } else if (
+      event.code === "Digit2" &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      state.selection
+    ) {
       setGizmo("rotate");
-    } else if (event.code === "KeyR" && !event.ctrlKey && !event.metaKey && state.selection) {
+    } else if (
+      event.code === "Digit3" &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      state.selection
+    ) {
       setGizmo("scale");
-    } else if (event.code === "KeyF") {
+    } else if (event.code === "KeyF" && !event.ctrlKey && !event.metaKey && !event.altKey) {
       scene.focusSelected();
-    } else if (event.code === "KeyD" && !event.metaKey && !event.ctrlKey) {
-      if (state.duplicateSelected()) {
-        scene.rebuildAllOverlays();
-        refresh();
-      }
     } else if (event.code === "Delete" || event.code === "Backspace") {
       const sel = state.selection;
       if (!sel) return;
@@ -1731,7 +1858,17 @@ export function mountEditorUi(
   window.addEventListener("keydown", onKeyDown);
 
   const shell = el("div", { class: "ce-shell" }, topbar, leftRail, rightRail, statusbar, toastEl);
-  document.body.append(shell);
+  const setCleanView = (next: boolean): void => {
+    cleanView = next;
+    shell.hidden = cleanView;
+    showUiBtn.hidden = !cleanView;
+    hideUiBtn.setAttribute("aria-pressed", String(cleanView));
+    scene.setOverlaysVisible(!cleanView);
+  };
+  hideUiBtn.addEventListener("click", () => setCleanView(!cleanView));
+  showUiBtn.addEventListener("click", () => setCleanView(false));
+
+  document.body.append(shell, showUiBtn);
   setCameraMode("fly");
   setGizmo("translate");
   refresh();
@@ -1748,6 +1885,7 @@ export function mountEditorUi(
     dispose: () => {
       window.removeEventListener("keydown", onKeyDown);
       shell.remove();
+      showUiBtn.remove();
     },
   };
 }

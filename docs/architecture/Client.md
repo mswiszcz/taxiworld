@@ -685,8 +685,8 @@ Dev builds only (`import.meta.env.DEV`): `main.ts` imports `dev/devTools.ts` dyn
 
 - **Mesh wire view** (`Alt+1` or toggle button). Traverses active scene meshes (`Mesh`, `InstancedMesh`, `BatchedMesh`, `SkinnedMesh`, skipping the sky sphere) and flips `material.wireframe` in place so VAT crowd and custom `onBeforeCompile` shaders stay intact. When active, the corner button shows `DEV · WIRE`.
 - **Mood rotation** (`Alt+5` Next Mood, direct `Sunny London` / `Golden Rush` / `Storm Drift` buttons, `Rush Warmth` preview toggle, and 5s `Auto-rotate` toggle). Switches the active `LevelScene` mood live across Match, Solo, and School scenes without waiting for a server rotation.
-- **Screenshot with coordinates** (`Alt+2` Save PNG, or Copy PNG). Captures the WebGL canvas inside the post-render hook (so it works with `preserveDrawingBuffer: false`) and optionally stamps a bottom coordinate banner (`city/profile`, camera world metres/yaw/pitch/FOV, cab pose, nearest landmark & road, WGS84 lat/lon, `--views` string, and `/dev/camera.html` query).
-- **Position info for agents** (`Alt+3` Copy Position, plus Copy Camera URL and Copy JSON). Reports camera `(x, y, z, h, yaw, pitch, fov)` and `three` coordinates, cab pose/heading/speed, nearest landmark & road, inverse-projected lat/lon, a `/dev/camera.html?...` URL, and a `spot:...` string accepted by `tools/art/captureViews.ts`.
+- **Screenshot with coordinates** (`Alt+2` Save PNG, or Copy PNG). Captures the WebGL canvas inside the post-render hook (so it works with `preserveDrawingBuffer: false`) and optionally stamps a bottom coordinate banner (`city/profile`, camera world metres/yaw/pitch/FOV, cab pose, nearest landmark & road, WGS84 lat/lon, `--views` string, and `/dev/city-editor.html` query).
+- **Position info for agents** (`Alt+3` Copy Position, plus Copy Camera URL and Copy JSON). Reports camera `(x, y, z, h, yaw, pitch, fov)` and `three` coordinates, cab pose/heading/speed, nearest landmark & road, inverse-projected lat/lon, a `/dev/city-editor.html?...` URL, and a `spot:...` string accepted by `tools/art/captureViews.ts`.
 
 **Capture** (`dev/capturePanel.ts`, `dev/freeCamera.ts`, `dev/trailerPost.ts`, `dev/mediaCapture.ts`):
 
@@ -710,9 +710,9 @@ Dev builds only (`import.meta.env.DEV`): `main.ts` imports `dev/devTools.ts` dyn
 
 ## Dev camera
 
-`client/dev/camera.html` (script `src/dev/camera.ts`) renders a city through the real `CityView` and `Stage` from a camera set by the URL. It needs no server, database or Redis. Vite imports `shared/data/<city>.json` directly. The default view shows static city scenery. The optional London capture presets add game cabs, traffic and people through the production rig and `WorldView`.
+`client/dev/city-editor.html` (entries `src/dev/cityEditor/main.ts` and `src/dev/cityEditor/cameraSession.ts`, with `/dev/camera.html` redirecting 302 with query params intact) merges the standalone dev camera into the City Editor and renders a city through the real `CityView` and `Stage` from a camera set by the URL. It needs no server, database or Redis for camera viewing (`loadCityStatic` falls back when the editor endpoint is unavailable). Passing `?ui=0` or any capture/staging parameter (`shot`, `cab`, `landmark`, unless `?ui=1` is set) boots directly in clean camera/capture mode; optional London capture presets add game cabs, traffic and people through the production rig and `WorldView`.
 
-Open `http://localhost:5173/dev/camera.html?city=london-soho&profile=desktop&x=0&y=0&h=40&yaw=0&pitch=-20&fov=65` while `npm run dev` (or `npm run dev -w client`) runs.
+Open `http://localhost:5173/dev/city-editor.html?city=london-soho&profile=desktop&x=0&y=0&h=40&yaw=0&pitch=-20&fov=65` while `npm run dev` (or `npm run dev -w client`) runs.
 
 `?shot=shortcut` frames Somerset Court's entrance: one cab with no traffic, about 26 m from the shortcut's first gate. Use `?shot=corner`, `?shot=pickup` or `?shot=traffic` for the internal photo references, `?shot=fare` for a cab with a seated passenger and a rival carrying one, and `?shot=air` for a cab in the air off the big ramp at (−49, −606), framed from the side with the building behind, and `?shot=water` for a cab in the Thames beside Westminster Bridge. Each uses the full London city, fixed actor poses and ambience time, and the same lighting and quality profile as gameplay. Add `&profile=phone` or `&profile=low` to compare profiles. Camera query parameters override the preset framing and are carried forward when the camera moves. In a capture preset, camera height is relative to the upper driveable surface so the traffic shot can sit above the bridge deck. See [[Production Quality Backlog#First graphics deliverable]].
 
@@ -721,10 +721,11 @@ Open `http://localhost:5173/dev/camera.html?city=london-soho&profile=desktop&x=0
 | `city`     | a city id from `CITIES`                                            | `london`  | unknown id → error                              |
 | `profile`  | `desktop`, `phone` or `low` (see [[#Quality profile]])             | `desktop` | unknown name → error                            |
 | `x`, `y`   | camera position in world metres (east, north)                      | `0`, `0`  | not a number → error                            |
-| `h`        | camera height in metres above the terrain at `x`, `y`              | `40`      | clamped to 0.5–600                              |
+| `h`        | camera height in metres above the surface at `x`, `y`              | `40`      | clamped to 0.5–600                              |
 | `yaw`      | look direction in degrees, 0 = east, counter-clockwise             | `0`       | wrapped to −180..180                            |
 | `pitch`    | degrees above the horizon; negative looks down                     | `-20`     | clamped to −89..89                              |
 | `fov`      | vertical field of view in degrees                                  | `65`      | clamped to 15–120                               |
+| `ui`       | force clean camera (`0`) or editor UI (`1`)                        | auto      | `0`, `1`                                        |
 | `fx`       | a staged effect, see [[#Staged effects]]                           | none      | needs a `shot`                                  |
 | `landmark` | a London landmark id (`big-ben`, `london-eye`, …), shown as a mask | none      | not with a `shot`                               |
 | `cab`      | `x,y,heading`: a parked cab in metres and degrees                  | none      | not with a `shot`; heading wrapped to −180..180 |
@@ -735,11 +736,11 @@ Parsing and the fly maths live in `src/dev/cameraParams.ts`, with tests.
 
 Example: the Elizabeth Tower mask (`big-ben`) with a parked cab at (−150, −280) heading 90° (illustrative coordinates):
 
-`http://localhost:5173/dev/camera.html?city=london&profile=desktop&landmark=big-ben&cab=-150,-280,90`
+`http://localhost:5173/dev/city-editor.html?city=london&profile=desktop&landmark=big-ben&cab=-150,-280,90`
 
 - **Captures**: `npm run art:capture` and `npm run art:diff` script the preset × fx × profile matrix and compare runs, see [[Improvement Loop#Phase 0 baseline scorecard]]. `tools/art/capture.ts` loops over `--shots`, `--fx`, `--cars`, `--exhausts`, `--blurs` and `--profiles`; `--query` adds camera parameters to every load (for example `x=97&y=-425&h=30&yaw=180` to view a stage from afar) and `--tag` names those files; `--size 390x844` sets the browser frame (a portrait phone). `--views "name:x/y/h/yaw/pitch/fov;..."` adds desktop captures at free camera spots (world metres, degrees; the name may use only letters, digits, `_` and `-`), parsed by `parseViews` in `tools/art/captureViews.ts`. Use it to judge a change where the placement data says it stands. It writes the PNGs and `metrics.json`; `npm run remote:capture` runs it on the homelab box.
-- **Agents** drive it by URL alone: open the URL, wait for `window.__camera.ready` (or `window.__camera.error`, which holds the parse or load error), then take the screenshot. Load each view fresh: headless Chrome drops to `about:blank` after a while. Run the browser on the homelab box, not on the Mac: [[Remote Offload]].
-- **Humans** fly with WASD, Q/E down/up, Shift ×4, and drag with the mouse to look. The URL follows the camera (`history.replaceState`), so copying it shares the spot.
+- **Agents** drive it by URL alone (`?ui=0` for headless captures): open the URL, wait for `window.__camera.ready` (or `window.__camera.error`, which holds the parse or load error), then take the screenshot. Load each view fresh: headless Chrome drops to `about:blank` after a while. Run the browser on the homelab box, not on the Mac: [[Remote Offload]].
+- **Humans** fly with WASD, Q/E down/up, Shift ×4, and drag with the mouse to look (or press `H` / click **Hide UI [H]** to toggle between the editor overlays and an unobstructed camera view). The URL follows the camera (`history.replaceState`), so copying it shares the spot.
 
 ### Staged effects
 
@@ -792,11 +793,11 @@ Production builds leave it out: `vite build` only takes `index.html` as input, a
 
 ## Dev city editor
 
-`client/dev/city-editor.html` (entry `src/dev/cityEditor/main.ts`) is an interactive 3D editor served during `npm run dev` (also reachable via **Open City Editor** in the in-game Dev Panel's Inspect tab, carrying the current city and camera pose). Like `camera.html`, it is excluded from production `vite build`.
+`client/dev/city-editor.html` (entry `src/dev/cityEditor/main.ts`) is the unified Dev Camera & interactive 3D City Editor served during `npm run dev` (also reachable via **Open City Editor** in the in-game Dev Panel's Inspect tab, carrying the exact city and camera pose). Like `crowd.html`, it is excluded from production `vite build`. Legacy `/dev/camera.html` requests redirect (`302`) here with query parameters preserved.
 
-- **Scene & gizmos** (`src/dev/cityEditor/overlayScene.ts`, `cameraController.ts`): renders the live `CityView`, `Stage`, and `TransformControls` (`Move`/`Rotate`, ground/road/grid snapping) with three camera modes (`3D Fly`, `Top-Down`, `Podium Shot`), per-layer visibility toggles, ramp jump trajectory arcs, live bridge geometry & vertex handles, and `podium_set.glb` + keepout rings.
-- **State & overrides** (`src/dev/cityEditor/state.ts`): supports 60-step undo/redo, promoting auto-generated props to editable copies, suppressing/restoring auto props, bridges, coin sites, and parcel spawns, and editing all manual spawn categories (ramps, speed bumps, gameplay & decorative street props + exclusion zones, end-game stage, bridges, Chaos Orbs, coins, gifts, and city events).
-- **Save & bake endpoint** (`src/dev/cityEditorEndpoint.ts`, wired in `client/vite.config.ts` with `apply: "serve"`): serves `GET/POST /__dev/city-editor/:city` (same-origin, 4 MB cap, Zod `cityEditsSchema` validation) to write `shared/data/<city>.edits.json` and apply edits into `shared/data/<city>.json`, plus `POST /__dev/city-editor/:city/bake` to run `tools/citybake/index.ts --force <city>`.
+- **Scene, camera & gizmos** (`src/dev/cityEditor/overlayScene.ts`, `cameraController.ts`, `cameraSession.ts`): renders the live `CityView`, `Stage`, `RainStreaks`, `PassTimer`, and `TransformControls` (`Move [1]`/`Rotate [2]`/`Resize [3]`, ground/road/grid snapping) using the shared `cameraParams.ts` fly/steer controls (`WASD`+`Q/E`, `Shift ×4`, mouse drag look) across three camera modes (`3D Fly`, `Top-Down`, `Podium Shot`), profile & capture shot switchers, `H` clean camera toggle, per-layer visibility toggles, ramp jump trajectory arcs, live bridge geometry & vertex handles, and `podium_set.glb` + keepout rings.
+- **State & overrides** (`src/dev/cityEditor/state.ts`): supports 60-step undo/redo (`Cmd+Z`/`Cmd+Shift+Z`/`Cmd+Y`, `Cmd+D` duplicate), promoting auto-generated props to editable copies, suppressing/restoring auto props, bridges, coin sites, and parcel spawns, and editing all manual spawn categories (ramps, speed bumps, gameplay & decorative street props + exclusion zones, end-game stage, bridges, Chaos Orbs, coins, gifts, and city events).
+- **Save & bake endpoint** (`src/dev/cityEditorEndpoint.ts`, wired in `client/vite.config.ts` with `apply: "serve"`): serves `GET/POST /__dev/city-editor/:city` (same-origin, 4 MB cap, Zod `cityEditsSchema` validation) to write `shared/data/<city>.edits.json` and apply edits into `shared/data/<city>.json`, `POST /__dev/city-editor/:city/bake` to run `tools/citybake/index.ts --force <city>`, and `302` redirects from `/dev/camera.html` → `/dev/city-editor.html`.
 
 ## Crowd test page
 

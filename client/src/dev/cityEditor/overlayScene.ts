@@ -55,6 +55,7 @@ import { loadModel } from "../../render/assets.ts";
 import { buildBridgesGeometry, buildRampsGeometry } from "../../render/cityGeometry.ts";
 import { CityView, type CityAssets } from "../../render/cityView.ts";
 import { MOOD_VISUALS } from "../../render/moods.ts";
+import { PassTimer } from "../../render/passTimer.ts";
 import type { QualityProfile } from "../../render/quality.ts";
 import { SMASHABLE_MODELS } from "../../render/smashables.ts";
 import { Stage } from "../../render/stage.ts";
@@ -67,7 +68,13 @@ import {
   speedBumpSignTexture,
   speedBumpTexture,
 } from "../../render/textures.ts";
+import { RainStreaks } from "../../render/vfx/rainStreaks.ts";
+import { streetParticleBudget } from "../../render/vfx/streetEnvironment.ts";
+import { readFrame } from "../cameraLook.ts";
+import type { CameraParams } from "../cameraParams.ts";
+import { lookStats } from "../lookMetrics.ts";
 import { EditorCameraController } from "./cameraController.ts";
+import { dressingStats, type CameraStats, type DressingStats, type Look } from "./cameraSession.ts";
 import {
   EditorState,
   isBaseBridgeExcluded,
@@ -88,6 +95,12 @@ export interface OverlayCallbacks {
   onToast: (msg: string, ok?: boolean) => void;
 }
 
+export interface OverlaySceneOptions {
+  cameraParams: CameraParams;
+  dayEvents?: CityEvent[];
+  visualCity?: CityData;
+}
+
 export class EditorOverlayScene {
   readonly stage: Stage;
   readonly camera: EditorCameraController;
@@ -105,6 +118,13 @@ export class EditorOverlayScene {
 
   private readonly rampMaterials: Material[];
   private readonly ownedTextures: { dispose(): void }[] = [];
+  private readonly passTimer: PassTimer | undefined;
+  private readonly dayEvents: CityEvent[];
+  private readonly visualCity: CityData | undefined;
+  private dressing: DressingStats;
+  private moodRain: RainStreaks | undefined;
+  private activeMood: CityMood | undefined;
+  private overlaysVisible = true;
   private podiumSetModel: Object3D | undefined;
   private previewAutoEvents = false;
   private gizmoMode: GizmoMode = "translate";
@@ -120,8 +140,13 @@ export class EditorOverlayScene {
     private readonly assets: CityAssets,
     readonly state: EditorState,
     private readonly callbacks: OverlayCallbacks,
+    options: OverlaySceneOptions,
   ) {
+    this.dayEvents = options.dayEvents ?? [];
+    this.visualCity = options.visualCity;
     this.stage = new Stage(canvas, quality);
+    this.passTimer = PassTimer.create(this.stage.renderer);
+    if (this.passTimer) this.stage.measurePasses(this.passTimer);
     this.stage.setSky(assets.sky);
     this.camera = new EditorCameraController(canvas, this.stage.camera);
 
@@ -129,6 +154,10 @@ export class EditorOverlayScene {
     this.world = new CollisionWorld(effective);
     this.cityView = this.createCityView(effective);
     this.stage.scene.add(this.cityView.root);
+    this.dressing = dressingStats(this.cityView.root);
+    if (options.cameraParams.mood) {
+      this.setMood(options.cameraParams.mood);
+    }
     this.stage.attachStaticShadow(
       this.cityView.staticShadow,
       () => this.cityView.bakeStaticShadows(this.stage.renderer, this.stage.scene),
@@ -169,7 +198,9 @@ export class EditorOverlayScene {
     this.transform = new TransformControls(this.stage.camera, canvas);
     this.transform.setSize(0.85);
     this.stage.scene.add(this.transform.getHelper());
-    this.camera.setGizmoDraggingGuard(() => this.transform.dragging);
+    this.camera.setGizmoDraggingGuard(
+      () => this.transform.dragging || this.transform.axis !== null,
+    );
 
     const layerIds: EditorLayer[] = [
       "ramps",
@@ -191,9 +222,8 @@ export class EditorOverlayScene {
       this.overlayRoot.add(group);
     }
 
-    const defaultSpawn = effective.spawnPoints[0] ?? [0, 0];
-    this.camera.initFromSearch(window.location.search, defaultSpawn, (x, y) => this.groundAt(x, y));
-    this.camera.applyToCamera();
+    this.camera.init(options.cameraParams);
+    this.camera.applyToCamera(this.surfaceHeightAt);
 
     void loadModel("podium_set")
       .then((model) => {
@@ -212,6 +242,10 @@ export class EditorOverlayScene {
     return this.world.groundHeight(x, y);
   };
 
+  surfaceHeightAt = (x: number, y: number): number => {
+    return this.cityView.surface.surfaceHeight(x, y);
+  };
+
   rampBaseGroundAt = (x: number, y: number): number => {
     const sample = this.world.groundAt(x, y);
     if (sample.onDeck) return this.cityView.surface.deckHeight(x, y) - 0.15;
@@ -219,9 +253,45 @@ export class EditorOverlayScene {
   };
 
   setMood(mood: CityMood): void {
+    this.activeMood = mood;
     const visual = MOOD_VISUALS[mood];
     this.stage.setMood(visual);
     this.cityView.setMood(visual);
+
+    const rainCount = streetParticleBudget(this.quality.name, false).rain;
+    if (visual.rainIntensity > 0 && rainCount > 0) {
+      if (!this.moodRain) {
+        this.moodRain = new RainStreaks({ count: rainCount });
+        this.stage.scene.add(this.moodRain.mesh);
+      }
+      this.moodRain.setIntensity(visual.rainIntensity);
+    } else if (this.moodRain) {
+      this.moodRain.setIntensity(0);
+    }
+  }
+
+  setOverlaysVisible(visible: boolean): void {
+    this.overlaysVisible = visible;
+    this.transform.enabled = visible;
+    this.transform.getHelper().visible = visible;
+    this.syncLayerVisibility();
+  }
+
+  look(): Look {
+    this.renderFrame(0, performance.now() / 1000);
+    return lookStats(readFrame(this.stage.renderer));
+  }
+
+  stats(): CameraStats {
+    return {
+      calls: this.stage.renderer.info.render.calls,
+      triangles: this.stage.renderer.info.render.triangles,
+      dressing: this.dressing,
+      fxInstances: 0,
+      fxMeshes: [],
+      fxPools: [],
+      gpu: this.passTimer?.times,
+    };
   }
 
   setPreviewAutoEvents(on: boolean): void {
@@ -237,7 +307,17 @@ export class EditorOverlayScene {
 
   syncLayerVisibility(): void {
     for (const [id, group] of this.layerGroups) {
-      group.visible = this.state.visibleLayers.has(id);
+      const layerShown = this.state.visibleLayers.has(id);
+      if (id === "ramps" || id === "bumps") {
+        group.visible = layerShown;
+        group.traverse((obj) => {
+          if (obj.userData.editorOverlayOnly) {
+            obj.visible = this.overlaysVisible;
+          }
+        });
+      } else {
+        group.visible = this.overlaysVisible && layerShown;
+      }
     }
     this.collectPickables();
   }
@@ -248,7 +328,11 @@ export class EditorOverlayScene {
     this.cityView.dispose();
     this.world = new CollisionWorld(effective);
     this.cityView = this.createCityView(effective);
+    if (this.activeMood) {
+      this.cityView.setMood(MOOD_VISUALS[this.activeMood]);
+    }
     this.stage.scene.add(this.cityView.root);
+    this.dressing = dressingStats(this.cityView.root);
     this.stage.attachStaticShadow(
       this.cityView.staticShadow,
       () => this.cityView.bakeStaticShadows(this.stage.renderer, this.stage.scene),
@@ -335,19 +419,31 @@ export class EditorOverlayScene {
   focusSelected(): void {
     const pose = this.state.selectionPose(this.state.effectiveCity(), this.world);
     if (!pose) return;
-    this.camera.focusOn(pose.position[0], pose.position[1], pose.height);
+    this.camera.focusOn(pose.position[0], pose.position[1], pose.height, this.surfaceHeightAt);
   }
 
-  renderFrame(dt: number): void {
-    const focus = this.camera.step(dt, this.groundAt);
+  renderFrame(dt: number, nowSec = performance.now() / 1000): void {
+    const focus = this.camera.step(dt, this.surfaceHeightAt);
     this.stage.focus(focus);
+    if (this.moodRain) {
+      this.moodRain.update(
+        nowSec,
+        focus.x,
+        focus.y,
+        focus.z,
+        this.world.groundHeight(focus.x, -focus.z),
+      );
+    }
+    this.cityView.animate(nowSec, this.stage.camera.position);
     this.cityView.cull(this.stage.camera);
     this.stage.render();
   }
 
   dispose(): void {
     this.disposed = true;
+    this.camera.dispose();
     this.transform.dispose();
+    this.moodRain?.dispose();
     for (const group of this.layerGroups.values()) {
       this.clearGroup(group);
     }
@@ -364,9 +460,9 @@ export class EditorOverlayScene {
       this.assets,
       this.quality,
       this.stage.renderer.capabilities.maxTextureSize,
-      [],
+      this.dayEvents,
       true,
-      { ownsAssets: false },
+      { ownsAssets: false, ...(this.visualCity ? { visualCity: this.visualCity } : {}) },
     );
   }
 
@@ -708,6 +804,10 @@ export class EditorOverlayScene {
     });
 
     this.canvas.addEventListener("pointerup", (event) => {
+      if (!this.overlaysVisible) {
+        this.pointerDownPos = null;
+        return;
+      }
       if (event.button !== 0 || event.altKey || this.transform.dragging) return;
       if (!this.pointerDownPos) return;
       const dist = Math.hypot(
@@ -751,7 +851,7 @@ export class EditorOverlayScene {
     if (this.state.tool.mode !== "place") return;
     const preset = this.state.tool.preset;
     let [x, y] = snapPointToGrid(rawPoint, this.state.snap.grid);
-    let heading = (this.camera.pose.yaw * Math.PI) / 180;
+    let heading = (this.camera.params.yaw * Math.PI) / 180;
     let roadWidth = 8;
     let streetName: string | undefined;
 
@@ -950,6 +1050,7 @@ export class EditorOverlayScene {
       mesh.rotation.y = ramp.heading;
       mesh.userData.selection = selection;
       mesh.userData.ownedGeo = true;
+      mesh.userData.editorOverlayOnly = true;
       group.add(mesh);
     };
 
@@ -1014,6 +1115,7 @@ export class EditorOverlayScene {
       const line = new Line(lineGeo, lineMat);
       line.userData.ownedGeo = true;
       line.userData.ownedMat = true;
+      line.userData.editorOverlayOnly = true;
       group.add(line);
     }
   }

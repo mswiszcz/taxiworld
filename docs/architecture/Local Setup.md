@@ -27,7 +27,7 @@ tags:
 
 ## Dev camera
 
-To look at a city without the server: `npm run dev -w client`, then open `http://localhost:5173/dev/camera.html?city=london&x=0&y=0&h=40&yaw=0&pitch=-20`. It needs no `.env`, Postgres or Redis. Fly with WASD, Q/E and mouse drag; the URL follows the camera. Parameters and the agent workflow: [[Client#Dev camera]].
+To look at a city without the server: `npm run dev -w client`, then open `http://localhost:5173/dev/city-editor.html?city=london&x=0&y=0&h=40&yaw=0&pitch=-20` (legacy `/dev/camera.html` redirects there). It needs no `.env`, Postgres or Redis. Fly with WASD, Q/E and mouse drag; press `H` to hide UI/overlays; the URL follows the camera. Parameters and the agent workflow: [[Client#Dev camera]].
 
 ## The Poki build locally
 

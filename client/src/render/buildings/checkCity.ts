@@ -140,5 +140,5 @@ export function cameraUrl(
     yaw: degrees(Math.atan2(y - ey, x - ex)),
     pitch: degrees(Math.atan2(-VIEW_RISE, VIEW_DISTANCE)),
   });
-  return `/dev/camera.html?${params}`;
+  return `/dev/city-editor.html?${params}`;
 }
