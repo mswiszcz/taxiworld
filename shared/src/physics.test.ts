@@ -2167,7 +2167,7 @@ describe("cantilevered bridges and deck-mounted ramps", () => {
     expect(car.x).toBeGreaterThan(95);
   });
 
-  it("lets two opposing cantilevered half-bridges with matching cantileverHeight be jumped both ways at 90 mph", () => {
+  it("lets two opposing cantilevered half-bridges with matching cantileverHeight be jumped both ways at 108 mph", () => {
     const banks: HeightAt = (x) => (Math.abs(x) >= 130 ? 22 : 16.7);
     const river: Vec2[] = [
       [-130, -150],
@@ -2246,18 +2246,18 @@ describe("cantilevered bridges and deck-mounted ramps", () => {
       return { splashed, hitWall, endX: car.x };
     };
 
-    const east90 = runCrossing(1, 90);
-    expect(east90.splashed).toBe(false);
-    expect(east90.hitWall).toBe(false);
-    expect(east90.endX).toBeGreaterThan(125);
+    const east108 = runCrossing(1, 108);
+    expect(east108.splashed).toBe(false);
+    expect(east108.hitWall).toBe(false);
+    expect(east108.endX).toBeGreaterThan(125);
 
-    const west90 = runCrossing(-1, 90);
-    expect(west90.splashed).toBe(false);
-    expect(west90.hitWall).toBe(false);
-    expect(west90.endX).toBeLessThan(-125);
+    const west108 = runCrossing(-1, 108);
+    expect(west108.splashed).toBe(false);
+    expect(west108.hitWall).toBe(false);
+    expect(west108.endX).toBeLessThan(-125);
 
-    expect(runCrossing(1, 60).splashed).toBe(true);
-    expect(runCrossing(-1, 60).splashed).toBe(true);
+    expect(runCrossing(1, 72).splashed).toBe(true);
+    expect(runCrossing(-1, 72).splashed).toBe(true);
   });
 
   it("caps cantilevered pedestrian abutments at 5 m, removes flare, and stops clear of crossing streets", () => {

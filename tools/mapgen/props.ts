@@ -1,4 +1,5 @@
 import {
+  AIR_GRAVITY,
   DEEP_WATER_M2,
   SMASHABLE_RADIUS,
   TICK_DT,
@@ -44,7 +45,6 @@ const MAX_KICKERS = 36;
 const RAMP_SPACING = 45;
 const KICKER_SPACING = 85;
 const BUMP_AREA_SPACING = 35;
-const GRAVITY = 22;
 const MIN_RAMP_AREA = 900;
 const MEDIUM_AREA = 5_000;
 const LARGE_AREA = 15_000;
@@ -221,7 +221,7 @@ function checkFlight(
   for (let step = 0; step < 120; step++) {
     t += TICK_DT;
     d += vHoriz * TICK_DT;
-    vz -= GRAVITY * TICK_DT;
+    vz -= AIR_GRAVITY * TICK_DT;
     z += vz * TICK_DT;
     const pt: Vec2 = [ramp.position[0] + d * cos, ramp.position[1] + d * sin];
     if (!isAirClear(pt, opts.corridorRadius)) return null;
@@ -345,7 +345,7 @@ function fountainRamps(
         ) {
           continue;
         }
-        const fCruise = checkFlight(ramp, heading, 30, heightAt, site.isClear, isAirClear, {
+        const fCruise = checkFlight(ramp, heading, 36, heightAt, site.isClear, isAirClear, {
           corridorRadius: 2.7,
           landingRadius: 3.0,
           rolloutDistance: 28,
@@ -354,7 +354,7 @@ function fountainRamps(
           measureExtra: false,
         });
         if (!fCruise || fCruise.landDist < length / 2 + gap + span + 1) continue;
-        const fFast = checkFlight(ramp, heading, 38, heightAt, site.isClear, isAirClear, {
+        const fFast = checkFlight(ramp, heading, 46, heightAt, site.isClear, isAirClear, {
           corridorRadius: 2.7,
           landingRadius: 3.0,
           rolloutDistance: 30,
@@ -442,7 +442,7 @@ function areaRamps(
           continue;
         }
 
-        const fMed = checkFlight(ramp, heading, 24, heightAt, site.isClear, isAirClear, {
+        const fMed = checkFlight(ramp, heading, 29, heightAt, site.isClear, isAirClear, {
           corridorRadius: 2.7,
           landingRadius: 3.2,
           rolloutDistance: 28,
@@ -451,7 +451,7 @@ function areaRamps(
           measureExtra: false,
         });
         if (!fMed) continue;
-        const fFast = checkFlight(ramp, heading, 38, heightAt, site.isClear, isAirClear, {
+        const fFast = checkFlight(ramp, heading, 46, heightAt, site.isClear, isAirClear, {
           corridorRadius: 2.7,
           landingRadius: 3.2,
           rolloutDistance: 30,
@@ -651,8 +651,8 @@ function speedBumps(
         splayCheck: false,
         measureExtra: false,
       };
-      if (!checkFlight(ramp, heading, 24, heightAt, site.isClear, isAirClear, medOpts)) continue;
-      if (!checkFlight(ramp, heading + Math.PI, 24, heightAt, site.isClear, isAirClear, medOpts)) {
+      if (!checkFlight(ramp, heading, 29, heightAt, site.isClear, isAirClear, medOpts)) continue;
+      if (!checkFlight(ramp, heading + Math.PI, 29, heightAt, site.isClear, isAirClear, medOpts)) {
         continue;
       }
 
@@ -664,12 +664,12 @@ function speedBumps(
         splayCheck: false,
         measureExtra: true,
       };
-      const fwdFast = checkFlight(ramp, heading, 36, heightAt, site.isClear, isAirClear, fastOpts);
+      const fwdFast = checkFlight(ramp, heading, 43, heightAt, site.isClear, isAirClear, fastOpts);
       if (!fwdFast) continue;
       const bwdFast = checkFlight(
         ramp,
         heading + Math.PI,
-        36,
+        43,
         heightAt,
         site.isClear,
         isAirClear,

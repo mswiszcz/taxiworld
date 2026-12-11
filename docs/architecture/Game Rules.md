@@ -795,7 +795,7 @@ Lesson rules are in `shared/src/school.ts`. Lesson layouts, limits and threshold
 | Lesson                        | Time limit | Score                                      | Maximum | 1 star | 2 stars | 3 stars |
 | ----------------------------- | ---------- | ------------------------------------------ | ------- | ------ | ------- | ------- |
 | Drift Slalom (`drift-slalom`) | 40 s       | Gates hit while drifting                   | 10      | 4      | 7       | 10      |
-| Bridge Jump (`bridge-jump`)   | 30 s       | Landing distance past the lip, to 0.1 m    | 200 m   | 25 m   | 27 m    | 42 m    |
+| Bridge Jump (`bridge-jump`)   | 30 s       | Landing distance past the lip, to 0.1 m    | 200 m   | 18 m   | 20 m    | 32 m    |
 | Three Fares (`three-fares`)   | 60 s       | Seconds left at the last dropoff, to 0.1 s | 60 s    | 0 s    | 27 s    | 36.75 s |
 
 ### Drift Slalom
@@ -814,7 +814,7 @@ Lesson rules are in `shared/src/school.ts`. Lesson layouts, limits and threshold
 - The run arms on the first physics launch. Its score is set on the next landing.
 - Distance is the car's centre measured along the heading from the lip, to 0.1 m, capped at 200 m.
 - A landing less than 1 m past the lip does not end the run. The run waits for another launch.
-- The 1-star threshold is the channel's far edge (17 m past the lip) plus the 5 m car length.
+- The 1-star threshold (18 m) clears the channel's far edge (17 m past the lip).
 
 ### Three Fares
 

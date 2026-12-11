@@ -196,6 +196,7 @@ interface Smashable {
 
 const CELL_SIZE = 32;
 const GRAVITY = 22;
+export const AIR_GRAVITY = 32;
 export const NITRO = {
   burnSeconds: 4,
   igniteMin: 0.1,
@@ -1286,7 +1287,7 @@ export function stepCar(
   }
 
   const ground = world.groundAt(car.x, car.y, car.z, groundScratch);
-  const gravity = GRAVITY * (input.gravityFactor ?? 1);
+  const gravity = AIR_GRAVITY * (input.gravityFactor ?? 1);
   let launched = false;
   let landed = false;
   let airTime = 0;
