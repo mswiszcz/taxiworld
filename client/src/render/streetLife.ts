@@ -1,5 +1,6 @@
 import {
   BatchedMesh,
+  BufferAttribute,
   Group,
   Matrix4,
   MeshBasicMaterial,
@@ -16,7 +17,7 @@ import { PACK_PROP_MODELS } from "./propAtlas.ts";
 import { PropGrid } from "./propHits.ts";
 import { farModelName, type ScatterItem } from "./scatter.ts";
 import { SIGNAL_LAMPS, signalAspect, type SignalAspect, type SignalPlan } from "./signals.ts";
-import { NEAR_ONLY, propVariation } from "./vegetation.ts";
+import { FOLIAGE_MODELS, NEAR_ONLY, propVariation } from "./vegetation.ts";
 import { withStylizedWrap } from "./stylizedLighting.ts";
 import { withTintMask, withVertexAo } from "./vertexAo.ts";
 import type { WaterfrontProp } from "./waterfrontProps.ts";
@@ -121,23 +122,47 @@ function applyFoliageSway(material: MeshStandardMaterial, time: { value: number 
     prevCompile.call(material, shader, renderer);
     shader.uniforms.uFoliageTime = time;
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nuniform float uFoliageTime;")
+      .replace(
+        "#include <common>",
+        "#include <common>\nattribute float foliageSway;\nuniform float uFoliageTime;",
+      )
       .replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
-        #ifdef USE_TINT_MASK
+        if (foliageSway > 0.0) {
           vec4 swayWp = vec4(transformed, 1.0);
           #ifdef USE_BATCHING
             swayWp = batchingMatrix * swayWp;
           #endif
           swayWp = modelMatrix * swayWp;
-          float swayAmp = 0.045 * tintMask * smoothstep(0.4, 2.2, position.y);
+          float swayAmp = 0.045 * foliageSway * smoothstep(0.4, 2.2, position.y);
           float swayWave = sin(uFoliageTime * 1.7 + swayWp.x * 0.35 + swayWp.z * 0.25);
           transformed.x += swayWave * swayAmp;
           transformed.z += swayWave * swayAmp * 0.6;
-        #endif`,
+        }`,
       );
   };
+}
+
+function attachFoliageSway(
+  mesh: BatchedMesh,
+  ids: ReadonlyMap<string, number>,
+  geometries: ReadonlyMap<string, BufferGeometry>,
+): void {
+  const position = mesh.geometry.getAttribute("position");
+  if (!position) return;
+  const sway = new Float32Array(position.count);
+  for (const [kind, id] of ids) {
+    if (!FOLIAGE_MODELS.has(kind)) continue;
+    const { vertexStart, vertexCount } = mesh.getGeometryRangeAt(id);
+    const mask = geometries.get(kind)?.getAttribute("tintMask");
+    if (mask) {
+      for (let i = 0; i < vertexCount; i++) sway[vertexStart + i] = mask.getX(i);
+    } else {
+      sway.fill(1, vertexStart, vertexStart + vertexCount);
+    }
+  }
+  mesh.geometry.setAttribute("foliageSway", new BufferAttribute(sway, 1));
 }
 
 function layer(
@@ -165,6 +190,7 @@ function layer(
     applyFoliageSway(solidMaterial, foliageTime);
   }
   const solid = batchFor(solids, kinds.filter((kind) => solids.has(kind)).length, solidMaterial);
+  if (pack && foliageTime) attachFoliageSway(solid.mesh, solid.ids, solids);
   const glow = batchFor(
     glows,
     kinds.filter((kind) => glows.has(kind)).length + extraGlows,

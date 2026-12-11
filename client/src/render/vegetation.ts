@@ -22,6 +22,21 @@ export const isSolid = (kind: ScatterKind): kind is SolidKind => !GROUND_COVER.h
 
 export const NEAR_ONLY: ReadonlySet<ScatterKind> = new Set([...GROUND_COVER, "rock", "rock_flat"]);
 
+const TREE_KINDS = [
+  "tree_round",
+  "tree_tall",
+  "tree_small",
+  "tree_autumn",
+] as const satisfies readonly ScatterKind[];
+
+export const FOLIAGE_MODELS: ReadonlySet<string> = new Set([
+  ...TREE_KINDS,
+  ...TREE_KINDS.map((kind) => `${kind}_far`),
+  "bush",
+  "hedge",
+  ...GROUND_COVER_KINDS,
+]);
+
 const HUE_TINTED: ReadonlySet<ScatterKind> = new Set([
   "tree_round",
   "tree_tall",
@@ -35,14 +50,7 @@ const VALUE_TINTED: ReadonlySet<ScatterKind> = new Set([
   "rock",
   "rock_flat",
 ]);
-const SCALED: ReadonlySet<ScatterKind> = new Set([
-  "tree_round",
-  "tree_tall",
-  "tree_small",
-  "tree_autumn",
-  "bush",
-  ...NEAR_ONLY,
-]);
+const SCALED: ReadonlySet<ScatterKind> = new Set([...TREE_KINDS, "bush", ...NEAR_ONLY]);
 
 const ACCENT_TINTED: ReadonlySet<ScatterKind> = new Set(["parasol"]);
 const ACCENTS = ["#FF8A00", "#E2231A", "#1FB8B0", "#F29BB4", "#FFC21A", "#7B3FD0"].map(

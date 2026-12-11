@@ -8,6 +8,8 @@ import {
   MeshStandardMaterial,
   Texture,
   Vector3,
+  type WebGLProgramParametersWithUniforms,
+  type WebGLRenderer,
 } from "three";
 import { describe, expect, it } from "vitest";
 import type { BakedModel } from "./modelBake.ts";
@@ -383,6 +385,72 @@ describe("StreetLife", () => {
       const { solid, glow } = build([tree, lamp]);
       expect(solid.sortObjects).toBe(false);
       expect(glow.sortObjects).toBe(false);
+    });
+  });
+
+  describe("foliage sway", () => {
+    function masked(values: readonly number[]): BufferGeometry {
+      const result = geometry(values.length);
+      result.setAttribute("tintMask", new BufferAttribute(Float32Array.from(values), 1));
+      return result;
+    }
+
+    function valuesFor(mesh: BatchedMesh, instance: number, attribute: string): number[] {
+      const attr = mesh.geometry.getAttribute(attribute);
+      const { vertexStart, vertexCount } = mesh.getGeometryRangeAt(mesh.getGeometryIdAt(instance));
+      return Array.from({ length: vertexCount }, (_, i) => attr.getX(vertexStart + i));
+    }
+
+    it("sways only foliage crowns and shrubs, never lamps, parasols, or tree trunks", () => {
+      const treeGeom = masked([0, 0, 1, 1]);
+      const farTreeGeom = masked([0, 1]);
+      const lampGeom = masked([1, 1, 1]);
+      const parasolGeom = masked([0, 1, 1]);
+      const bushGeom = masked([1, 1]);
+      const maskedModels = new Map<string, BakedModel>([
+        ["tree_round", { solid: treeGeom, glow: undefined }],
+        ["tree_round_far", { solid: farTreeGeom, glow: undefined }],
+        ["lamp_post", { solid: lampGeom, glow: geometry(3) }],
+        ["parasol", { solid: parasolGeom, glow: undefined }],
+        ["bush", { solid: bushGeom, glow: undefined }],
+      ]);
+      const items: ScatterItem[] = [
+        tree,
+        lamp,
+        { kind: "parasol", position: [6, 0], heading: 0 },
+        { kind: "bush", position: [9, 0], heading: 0 },
+      ];
+      const life = new StreetLife(items, maskedModels, atlases, () => 0, {
+        radius: 300,
+        shadows: false,
+        lodDistance: 80,
+      });
+      const solid = batch(life, atlases.pack, false);
+
+      expect(valuesFor(solid, 0, "foliageSway")).toEqual([0, 0, 1, 1]);
+      expect(valuesFor(solid, 1, "foliageSway")).toEqual([0, 0, 0]);
+      expect(valuesFor(solid, 2, "foliageSway")).toEqual([0, 0, 0]);
+      expect(valuesFor(solid, 2, "tintMask")).toEqual([0, 1, 1]);
+      expect(valuesFor(solid, 3, "foliageSway")).toEqual([1, 1]);
+
+      // Far tree LOD also keeps trunk anchored and sways only the crown.
+      life.update(eye(120));
+      expect(valuesFor(solid, 0, "foliageSway")).toEqual([0, 1]);
+
+      // Input cached geometries are not mutated.
+      expect(lampGeom.getAttribute("foliageSway")).toBeUndefined();
+
+      // The pack vertex shader drives sway from foliageSway (not tintMask) and reads animate().
+      const shader = {
+        uniforms: {} as Record<string, { value: unknown }>,
+        vertexShader: "#include <common>\n#include <begin_vertex>\n",
+        fragmentShader: "",
+      } as unknown as WebGLProgramParametersWithUniforms;
+      (solid.material as MeshStandardMaterial).onBeforeCompile(shader, {} as WebGLRenderer);
+      life.animate(3.5);
+      expect(shader.uniforms.uFoliageTime?.value).toBe(3.5);
+      expect(shader.vertexShader).toContain("foliageSway");
+      expect(shader.vertexShader).not.toContain("tintMask");
     });
   });
 });
