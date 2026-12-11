@@ -825,20 +825,21 @@ export class Hud {
     extras: ResultsExtras = {},
     buttons?: HTMLElement[],
   ): void {
-    const againLabel = results.hotShift
-      ? isTouchMode()
-        ? "Retry Hot Shift"
-        : "Retry Hot Shift (Enter)"
-      : isTouchMode()
-        ? "Next round"
-        : "Next round (Enter)";
-    const again = el("button", { type: "button", class: "btn btn-primary" }, againLabel);
-    const exit = el("button", { type: "button", class: "btn" }, "Back to garage");
+    const touch = isTouchMode();
+    const againText = results.hotShift ? "Retry Hot Shift" : "Next round!";
+    const again = el(
+      "button",
+      { type: "button", class: "btn btn-primary" },
+      el("span", {}, againText),
+      !touch && el("span", { class: "results-keycap", "aria-hidden": "true" }, "ENTER"),
+    );
+    const exit = el("button", { type: "button", class: "btn" }, "Garage");
     again.addEventListener("click", actions.resume);
     exit.addEventListener("click", actions.exit);
     const view = resultsView(results, buttons ?? [again, exit], cues, extras);
     this.modal.show(view.card, view.focus, view.dispose, {
       podium: Boolean(results.podium && results.podium.length > 0),
+      results: true,
     });
   }
 

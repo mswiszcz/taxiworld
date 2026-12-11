@@ -770,9 +770,9 @@
       }
 
       .checker-rail {
-        height: 12px;
+        height: 14px;
         width: 100%;
-        background: repeating-linear-gradient(90deg, var(--taxi) 0 18px, var(--ink) 18px 36px);
+        background: repeating-conic-gradient(var(--ink) 0% 25%, var(--taxi) 0% 50%) 0 0 / 14px 14px;
         border-bottom: 3px solid var(--ink);
       }
 
@@ -1410,7 +1410,8 @@
         box-shadow: 0 5px 0 var(--ink);
       }
       .stage.is-mobile .checker-rail {
-        height: 7px;
+        height: 10px;
+        background-size: 10px 10px;
         border-bottom-width: 2px;
       }
       .stage.is-mobile .dock-grid {
@@ -1589,7 +1590,8 @@
           box-shadow: 0 5px 0 var(--ink);
         }
         .checker-rail {
-          height: 7px;
+          height: 10px;
+          background-size: 10px 10px;
           border-bottom-width: 2px;
         }
         .dock-grid {

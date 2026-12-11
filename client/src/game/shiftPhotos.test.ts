@@ -3,9 +3,6 @@ import {
   MAX_SHIFT_PHOTOS,
   PHOTO_CAPTURE_HEIGHT,
   PHOTO_CAPTURE_WIDTH,
-  POLAROID_FRAME,
-  POLAROID_HEIGHT,
-  POLAROID_WIDTH,
   ShiftPhotoAlbum,
   postcardPhotoRequest,
   speedCamPhotoRequest,
@@ -16,45 +13,14 @@ function makeMockCanvasFactory() {
     width: number;
     height: number;
     drawImage: ReturnType<typeof vi.fn>;
-    fillText: ReturnType<typeof vi.fn>;
     toDataURL: ReturnType<typeof vi.fn>;
   }> = [];
 
   const createCanvas = (width: number, height: number) => {
     const drawImage = vi.fn();
-    const fillText = vi.fn();
     const toDataURL = vi.fn();
-    const ctx = {
-      fillStyle: "",
-      strokeStyle: "",
-      lineWidth: 1,
-      font: "",
-      textAlign: "left",
-      textBaseline: "alphabetic",
-      fillRect: vi.fn(),
-      strokeRect: vi.fn(),
-      beginPath: vi.fn(),
-      moveTo: vi.fn(),
-      lineTo: vi.fn(),
-      quadraticCurveTo: vi.fn(),
-      roundRect: vi.fn(),
-      rect: vi.fn(),
-      fill: vi.fn(),
-      stroke: vi.fn(),
-      save: vi.fn(),
-      restore: vi.fn(),
-      translate: vi.fn(),
-      rotate: vi.fn(),
-      fillText,
-      drawImage,
-    };
-    const record = {
-      width,
-      height,
-      drawImage,
-      fillText,
-      toDataURL,
-    };
+    const ctx = { drawImage };
+    const record = { width, height, drawImage, toDataURL };
     created.push(record);
     return Object.assign(record, {
       getContext: () => ctx,
@@ -76,7 +42,7 @@ describe("ShiftPhotoAlbum", () => {
     expect(created).toHaveLength(0);
   });
 
-  it("blits source canvas at 320x180 without calling toDataURL", () => {
+  it("blits source canvas at 640x360 without calling toDataURL", () => {
     const { created, createCanvas } = makeMockCanvasFactory();
     const album = new ShiftPhotoAlbum({ qualityName: "desktop", createCanvas });
     const glCanvas = { toDataURL: vi.fn() } as unknown as CanvasImageSource & {
@@ -90,13 +56,13 @@ describe("ShiftPhotoAlbum", () => {
     expect(glCanvas.toDataURL).not.toHaveBeenCalled();
 
     expect(created).toHaveLength(1);
-    expect(created[0]!.width).toBe(POLAROID_WIDTH);
-    expect(created[0]!.height).toBe(POLAROID_HEIGHT);
+    expect(created[0]!.width).toBe(PHOTO_CAPTURE_WIDTH);
+    expect(created[0]!.height).toBe(PHOTO_CAPTURE_HEIGHT);
     expect(created[0]!.toDataURL).not.toHaveBeenCalled();
     expect(created[0]!.drawImage).toHaveBeenCalledWith(
       glCanvas,
-      POLAROID_FRAME,
-      POLAROID_FRAME,
+      0,
+      0,
       PHOTO_CAPTURE_WIDTH,
       PHOTO_CAPTURE_HEIGHT,
     );

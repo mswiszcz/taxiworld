@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Taxiworld End-Round Live Component Preview</title>
+  </head>
+  <body>
+    <div class="match">
+      <div
+        id="backdrop"
+        style="
+          position: absolute;
+          inset: 0;
+          background: url(&quot;./assets/westminster-stage.jpg&quot;) 50% 44% / cover no-repeat;
+        "
+      ></div>
+      <div class="hud is-podium" id="hudRoot" style="position: absolute; inset: 0">
+        <div class="hud-flight-pill" id="flightPill" hidden>WESTMINSTER PODIUM · #1</div>
+        <div class="hud-modal is-results is-podium" id="modalRoot"></div>
+      </div>
+    </div>
+    <script type="module" src="/src/dev/resultsPreview.ts"></script>
+  </body>
+</html>

@@ -22,6 +22,8 @@ interface MockElement {
   classList: {
     toggle: (name: string, force?: boolean) => boolean;
     contains: (name: string) => boolean;
+    add: (name: string) => void;
+    remove: (name: string) => void;
   };
   setAttribute: (k: string, v: string) => void;
   getAttribute: (k: string) => string | null;
@@ -58,12 +60,19 @@ function setupMockDom() {
         contains(name) {
           return classes.has(name) || node.className.split(/\s+/).includes(name);
         },
+        add(name) {
+          classes.add(name);
+        },
+        remove(name) {
+          classes.delete(name);
+        },
       },
       setAttribute(k, v) {
         if (k === "class") {
           node.className = v;
           for (const cls of v.split(/\s+/).filter(Boolean)) classes.add(cls);
         }
+        if (k === "hidden") node.hidden = true;
         attrs.set(k, v);
       },
       getAttribute(k) {
@@ -457,6 +466,23 @@ describe("resultsView", () => {
     ]);
     expect(nextBtn.disabled).toBe(false);
     expect(view.focus).toBe(nextBtn);
+
+    // Clicking a Polaroid opens the interactive lightbox, switches between shots, and closing restores focus
+    const polaroidBtns = dom.all.filter((node) => node.className.includes("results-polaroid-btn"));
+    const lightbox = dom.all.find((node) => node.className === "results-lightbox");
+    const swapBtn = dom.all.find((node) => node.className === "results-lightbox-swap");
+    const closeBtn = dom.all.find((node) => node.className === "results-lightbox-close");
+    const lbTitle = dom.all.find((node) => node.className.includes("results-lightbox-title"));
+    expect(lightbox?.hidden).toBe(true);
+    polaroidBtns[0]!.click();
+    expect(lightbox?.hidden).toBe(false);
+    expect(lbTitle?.textContent).toBe("CAUGHT! 96 MPH");
+    expect(closeBtn?.focus).toHaveBeenCalledTimes(1);
+    swapBtn!.click();
+    expect(lbTitle?.textContent).toBe("GREETINGS FROM BIG BEN!");
+    closeBtn!.click();
+    expect(lightbox?.hidden).toBe(true);
+    expect(polaroidBtns[0]!.focus).toHaveBeenCalledTimes(1);
     view.dispose();
   });
 

@@ -1,5 +1,4 @@
 import {
-  CARS,
   EMPTY_PROGRESS,
   HOT_SHIFT_MEDALS,
   ITEMS,
@@ -32,11 +31,11 @@ import {
 import { easeOut, resultsDone, resultsReveal, type ResultsStage } from "../game/presentation.ts";
 import { PODIUM_SLOTS, podiumDisplayOrder } from "../game/podiumLayout.ts";
 import { doubleCoinsGoalLabel, nextCab, podiumBoostGoalLabel } from "../game/nextCab.ts";
-import { POLAROID_HEIGHT, POLAROID_WIDTH, type ShiftPhoto } from "../game/shiftPhotos.ts";
+import { PHOTO_CAPTURE_HEIGHT, PHOTO_CAPTURE_WIDTH, type ShiftPhoto } from "../game/shiftPhotos.ts";
 import { platform } from "../platform/index.ts";
 import { shiftPayoutLines, type Payout } from "../game/wallet.ts";
 import { el, setText } from "./dom.ts";
-import { videoIcon } from "./icons.ts";
+import { coinIcon, starIcon, videoIcon, zoomIcon } from "./icons.ts";
 
 export interface ResultsCard {
   money: number;
@@ -215,16 +214,33 @@ export function chooseRewardedCta(
   return "none";
 }
 
-function walletLines(payout: Payout, repEarned?: number): HTMLElement[] {
+function walletNodes(payout: Payout, repEarned?: number): HTMLElement[] {
+  const breakdown = payout.lines.map((line) => `+${line.amount} ${line.label}`).join(" · ");
   return [
-    ...payout.lines.map((line) =>
-      el("span", { class: "results-wallet-line ink" }, `+${line.amount} ${line.label}`),
+    el(
+      "span",
+      {
+        class: "results-stat-chip results-wallet-total",
+        ...(breakdown ? { title: breakdown } : {}),
+      },
+      el(
+        "span",
+        { class: "results-stat-val is-coins num" },
+        coinIcon("results-coin-icon"),
+        `+${payout.total}`,
+      ),
+      el("span", { class: "results-stat-lbl" }, "Coins"),
     ),
-    el("span", { class: "results-wallet-total ink" }, `Total ${formatCoins(payout.total)}`),
     ...(repEarned !== undefined && repEarned > 0
-      ? [el("span", { class: "results-rep-pill" }, `+${repEarned} Rep`)]
+      ? [el("span", { class: "results-rep-pill num" }, `+${repEarned} REP`)]
       : []),
   ];
+}
+
+function drawSnapshot(target: HTMLCanvasElement, source: HTMLCanvasElement): void {
+  const ctx = typeof target.getContext === "function" ? target.getContext("2d") : null;
+  if (!ctx) return;
+  ctx.drawImage(source, 0, 0, PHOTO_CAPTURE_WIDTH, PHOTO_CAPTURE_HEIGHT);
 }
 
 export function resultsView(
@@ -233,31 +249,51 @@ export function resultsView(
   cues: ResultsCues,
   extras: ResultsExtras = {},
 ): ResultsView {
-  const value = (stage: ResultsStage) => el("dd", { class: `ink results-${stage}` });
-  const money = value("money");
-  const fares = value("fares");
-  const poaches = value("poaches");
-  const rank = value("rank");
-  const stat = (label: string, node: HTMLElement) =>
-    el("div", { class: "results-stat" }, el("dt", {}, label), node);
-  const stats = {
-    money: stat("Earned", money),
-    rank: stat("Rank", rank),
-    fares: stat("Fares", fares),
-    poaches: stat("Poaches", poaches),
+  const solo = results.solo;
+  const hasPodium = Boolean(results.podium && results.podium.length > 0);
+  const pinnedPhotos = results.photos?.slice(0, 2) ?? [];
+  const hasPhotos = pinnedPhotos.length > 0;
+
+  const money = el("span", { class: "results-money ink num" });
+  const fares = el("span", { class: "results-stat-val results-fares num" });
+  const poaches = el("span", { class: "results-stat-val results-poaches num" });
+  const rank = el("span", {
+    class: `results-rank num${results.rank > 3 ? " is-off-podium" : ""}`,
+  });
+
+  const stats: Record<Exclude<ResultsStage, "grade">, HTMLElement> = {
+    money: el("div", { class: "results-stat results-stat-money" }, money),
+    rank: el(
+      "span",
+      { class: "results-stat results-stat-rank", ...(solo ? { hidden: true } : {}) },
+      rank,
+    ),
+    fares: el(
+      "span",
+      { class: "results-stat results-stat-chip" },
+      fares,
+      el("span", { class: "results-stat-lbl" }, "Fares"),
+    ),
+    poaches: el(
+      "span",
+      { class: "results-stat results-stat-chip" },
+      poaches,
+      el("span", { class: "results-stat-lbl" }, "Poaches"),
+    ),
   };
+
   const grade = el(
     "div",
-    { class: "results-grade" },
+    { class: `results-grade${hasPhotos ? "" : " is-docked"}`, "aria-hidden": "true" },
     el("span", { class: "grade-burst", "aria-hidden": "true" }),
     el(
-      "span",
-      { class: `grade-big grade-${results.grade} ink`, "aria-hidden": "true" },
-      results.grade,
+      "div",
+      { class: "results-grade-disc" },
+      el("span", { class: `grade-big grade-${results.grade} ink` }, results.grade),
+      el("span", { class: "results-grade-label" }, "Licence"),
     ),
-    el("span", { class: "results-grade-label ink" }, "Licence"),
   );
-  const solo = results.solo;
+
   const bonusExtras = {
     firstShiftBonus: results.firstShiftBonus,
     coinBoostBonus: results.coinBoostBonus,
@@ -268,15 +304,39 @@ export function resultsView(
     "div",
     { class: "results-wallet", "aria-hidden": "true" },
     ...(solo
-      ? [el("span", { class: "results-wallet-line ink" }, "Practice mode · 0 Cab Coins")]
-      : walletLines(payout, results.repEarned)),
+      ? [el("span", { class: "results-wallet-line" }, "Practice mode · 0 Cab Coins")]
+      : walletNodes(payout, results.repEarned)),
   );
+
   const callout = resultsCallout(results);
-  const calloutBox = el(
-    "p",
-    { class: "results-callout ink", "data-tone": callout.tone, "aria-hidden": "true" },
-    callout.text,
-  );
+  const calloutBox = solo
+    ? null
+    : el(
+        "p",
+        { class: "results-callout", "data-tone": callout.tone, "aria-hidden": "true" },
+        el("span", { class: "results-callout-dot", "aria-hidden": "true" }),
+        el("span", {}, callout.text),
+      );
+
+  const soloPitch = solo
+    ? el(
+        "p",
+        { class: "results-callout results-solo-pitch", "data-tone": "near" },
+        el("span", { class: "results-callout-dot", "aria-hidden": "true" }),
+        el(
+          "span",
+          {},
+          solo.mode === "rookie"
+            ? "Live London waves award Cab Coins, REP & new passengers."
+            : "Play Live London rounds to earn Cab Coins & climb the leaderboard.",
+        ),
+      )
+    : null;
+
+  const testDriveNote = results.testDrive
+    ? el("p", { class: "results-testdrive-note" }, "Buy this cab in the Garage!")
+    : null;
+
   const goalBox = el("div", { class: "results-goal", "aria-hidden": "true" });
   const renderGoal = (balance: number) => {
     if (solo) {
@@ -292,7 +352,7 @@ export function resultsView(
         "div",
         { class: "results-goal-head" },
         el("span", {}, goal.label),
-        el("span", { class: "results-goal-meta" }, goal.meta),
+        el("span", { class: "results-goal-meta num" }, goal.meta),
       ),
       el(
         "div",
@@ -315,17 +375,26 @@ export function resultsView(
       : results.guest
         ? [keepPrompt, loginHint].filter(Boolean).join(" · ")
         : "Saved to your London leaderboard.";
-  const notice = el("p", { class: "results-notice ink", role: "status" });
+  const notice = el("p", { class: "results-notice", role: "status" });
 
   let disposed = false;
-  const challengePill = el("p", { class: "results-challenges-pill", hidden: true });
+  const challengeLabel = el("span", {});
+  const challengePill = el(
+    "p",
+    {
+      class: `results-challenges-pill${pinnedPhotos.length >= 2 ? " is-floating" : ""}`,
+      hidden: true,
+    },
+    starIcon("results-challenge-icon"),
+    challengeLabel,
+  );
   if (extras.challenges) {
     void extras.challenges.then((data) => {
       if (disposed || !data) return;
       const doneCount = data.daily.goals.filter((goal) => goal.done).length;
       if (doneCount <= 0) return;
       challengePill.hidden = false;
-      setText(challengePill, `✓ ${doneCount} daily challenge${doneCount === 1 ? "" : "s"} done!`);
+      setText(challengeLabel, `${doneCount} daily challenge${doneCount === 1 ? "" : "s"} done!`);
     });
   }
 
@@ -343,7 +412,7 @@ export function resultsView(
       ...bonusExtras,
       adBonus: payout.total,
     });
-    wallet.replaceChildren(...walletLines(doubled, results.repEarned));
+    wallet.replaceChildren(...walletNodes(doubled, results.repEarned));
     renderGoal(walletBalance);
     return doubled;
   };
@@ -407,9 +476,110 @@ export function resultsView(
     { class: "sr-only" },
     `Earned ${formatMoney(results.money)}, ${results.fares} fares, ${results.poaches} poaches, rank ${formatRank(results.rank, results.ranked)}, licence grade ${results.grade}. ${callout.text} ${spokenWallet}: ${spokenCoins(payout.total)} in total.`,
   );
-  const hasPodium = Boolean(results.podium && results.podium.length > 0);
-  const pinnedPhotos = results.photos?.slice(0, 2) ?? [];
-  const hasPhotos = pinnedPhotos.length > 0;
+
+  // Full-screen interactive Polaroid Lightbox (created only when photos exist)
+  let lightbox: HTMLElement | undefined;
+  let openLightbox: ((index: number, trigger: HTMLElement) => void) | undefined;
+  let closeLightbox: (() => void) | undefined;
+  let onWindowKeyDown: ((event: KeyboardEvent) => void) | undefined;
+
+  if (hasPhotos) {
+    let activePhotoIdx = 0;
+    const lbTape = el("span", { class: "results-polaroid-tape", "aria-hidden": "true" });
+    const lbCanvas = el("canvas", {
+      class: "results-lightbox-canvas",
+      width: String(PHOTO_CAPTURE_WIDTH),
+      height: String(PHOTO_CAPTURE_HEIGHT),
+    }) as HTMLCanvasElement;
+    const lbBadge = el("span", { class: "results-polaroid-badge num" });
+    const lbFrame = el("div", { class: "results-lightbox-frame" }, lbCanvas, lbBadge);
+    const lbTitle = el("span", { class: "results-lightbox-title" });
+    const lbSub = el("span", { class: "results-lightbox-sub" });
+    const lbSwap =
+      pinnedPhotos.length > 1
+        ? el("button", { type: "button", class: "results-lightbox-swap" }, "Next shot (1/2)")
+        : null;
+    const lbClose = el("button", { type: "button", class: "results-lightbox-close" }, "Close");
+    const lbCard = el(
+      "div",
+      { class: "results-lightbox-card" },
+      lbTape,
+      lbFrame,
+      el(
+        "div",
+        { class: "results-lightbox-foot" },
+        el("div", { class: "results-lightbox-copy" }, lbTitle, lbSub),
+        el("div", { class: "results-lightbox-actions" }, lbSwap, lbClose),
+      ),
+    );
+    lightbox = el(
+      "div",
+      { class: "results-lightbox", hidden: true, role: "dialog", "aria-label": "Enlarged photo" },
+      el("div", { class: "results-lightbox-flash", "aria-hidden": "true" }),
+      lbCard,
+    );
+    const showPhoto = (idx: number) => {
+      const photo = pinnedPhotos[idx];
+      if (!photo) return;
+      activePhotoIdx = idx;
+      drawSnapshot(lbCanvas, photo.canvas);
+      lbTape.className = `results-polaroid-tape is-${photo.kind}`;
+      setText(lbTape, photo.kind === "speedcam" ? "SPEED CAM" : "DROP-OFF SNAP");
+      lbBadge.className = `results-polaroid-badge is-${photo.kind} num`;
+      setText(lbBadge, photo.badge);
+      lbTitle.className = `results-lightbox-title is-${photo.kind}`;
+      setText(lbTitle, photo.headline);
+      setText(lbSub, photo.subline);
+      if (lbSwap) {
+        setText(lbSwap, `Next shot (${idx + 1}/${pinnedPhotos.length})`);
+      }
+    };
+    let returnFocus: HTMLElement | undefined;
+    closeLightbox = () => {
+      if (!lightbox || lightbox.hidden) return;
+      lightbox.hidden = true;
+      lightbox.classList.remove("is-flashing");
+      (returnFocus ?? primary)?.focus();
+      returnFocus = undefined;
+    };
+    openLightbox = (index, trigger) => {
+      if (!lightbox) return;
+      returnFocus = trigger;
+      showPhoto(index);
+      lightbox.hidden = false;
+      lightbox.classList.remove("is-flashing");
+      void lightbox.offsetWidth;
+      lightbox.classList.add("is-flashing");
+      lbClose.focus();
+    };
+    lbSwap?.addEventListener("click", () => {
+      showPhoto((activePhotoIdx + 1) % pinnedPhotos.length);
+    });
+    lbClose.addEventListener("click", closeLightbox);
+    lightbox.addEventListener("click", (event) => {
+      if (event.target === lightbox) closeLightbox?.();
+    });
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      onWindowKeyDown = (event: KeyboardEvent) => {
+        if (!lightbox || lightbox.hidden) return;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          closeLightbox?.();
+        } else if (
+          pinnedPhotos.length > 1 &&
+          (event.key === "ArrowRight" || event.key === "ArrowLeft")
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          const delta = event.key === "ArrowRight" ? 1 : pinnedPhotos.length - 1;
+          showPhoto((activePhotoIdx + delta) % pinnedPhotos.length);
+        }
+      };
+      window.addEventListener("keydown", onWindowKeyDown, true);
+    }
+  }
+
   const photosPanel = hasPhotos
     ? el(
         "div",
@@ -417,21 +587,62 @@ export function resultsView(
         ...pinnedPhotos.map((photo, index) => {
           const canvas = el("canvas", {
             class: "results-polaroid-canvas",
-            width: String(POLAROID_WIDTH),
-            height: String(POLAROID_HEIGHT),
+            width: String(PHOTO_CAPTURE_WIDTH),
+            height: String(PHOTO_CAPTURE_HEIGHT),
           }) as HTMLCanvasElement;
-          const ctx = typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
-          if (ctx) ctx.drawImage(photo.canvas, 0, 0, POLAROID_WIDTH, POLAROID_HEIGHT);
-          return el(
+          drawSnapshot(canvas, photo.canvas);
+
+          const tapeText = photo.kind === "speedcam" ? "SPEED CAM" : "DROP-OFF SNAP";
+          const trigger = el(
+            "button",
+            {
+              type: "button",
+              class: "results-polaroid-btn",
+              "aria-label": `Inspect shift photo: ${photo.headline}`,
+            },
+            el(
+              "span",
+              { class: `results-polaroid-tape is-${photo.kind}`, "aria-hidden": "true" },
+              tapeText,
+            ),
+            el(
+              "div",
+              { class: "results-polaroid-frame" },
+              canvas,
+              el("span", { class: `results-polaroid-badge is-${photo.kind} num` }, photo.badge),
+              el(
+                "span",
+                { class: "results-polaroid-zoom", "aria-hidden": "true" },
+                zoomIcon("results-zoom-icon"),
+                "Zoom",
+              ),
+            ),
+            el(
+              "div",
+              { class: "results-polaroid-foot" },
+              el("span", { class: "results-polaroid-title" }, photo.headline),
+              el("span", { class: "results-polaroid-sub" }, photo.subline),
+            ),
+          );
+          trigger.addEventListener("click", () => openLightbox?.(index, trigger));
+
+          const figure = el(
             "figure",
             { class: `results-polaroid is-shot-${index} is-kind-${photo.kind}` },
-            el("span", { class: "results-polaroid-pin", "aria-hidden": "true" }),
-            canvas,
+            trigger,
             el("figcaption", { class: "sr-only" }, `${photo.headline} — ${photo.subline}`),
+          );
+          return el(
+            "div",
+            { class: `results-polaroid-slot ${index === 0 ? "is-left" : "is-right"}` },
+            figure,
+            index === 0 ? grade : null,
+            index === 1 ? challengePill : null,
           );
         }),
       )
     : undefined;
+
   const podiumStrip =
     results.podium && results.podium.length > 0
       ? el(
@@ -443,14 +654,14 @@ export function resultsView(
             return el(
               "div",
               { class: `podium-chip is-rank-${place}${self ? " is-self" : ""}` },
-              el("span", { class: "podium-medal ink" }, slot.medal),
+              el("span", { class: "podium-medal" }, slot.medal),
               el("span", { class: "podium-driver" }, self ? `${entry.name} (YOU)` : entry.name),
-              el("span", { class: "podium-car muted" }, CARS[entry.car].name),
-              el("span", { class: "podium-money ink" }, formatMoney(entry.money)),
+              el("span", { class: "podium-money num" }, formatMoney(entry.money)),
             );
           }),
         )
       : undefined;
+
   const hotShiftMedals = results.hotShift
     ? (() => {
         const earned = new Set(results.hotShift.medals);
@@ -476,13 +687,91 @@ export function resultsView(
         );
       })()
     : null;
+
+  const titleText = solo
+    ? solo.mode === "rookie"
+      ? "Ready for London!"
+      : "Solo shift complete!"
+    : results.hotShift
+      ? "Hot Shift complete!"
+      : results.testDrive
+        ? "Test drive complete!"
+        : "Shift complete!";
+
+  const subButtons = [rewardButton, ...rest].filter((b): b is HTMLElement => Boolean(b));
+  const subRow =
+    subButtons.length > 0
+      ? el(
+          "div",
+          { class: `results-actions-sub${subButtons.length === 1 ? " is-single" : ""}` },
+          ...subButtons,
+        )
+      : null;
+
+  const topBand = el(
+    "header",
+    { class: "results-top-band" },
+    podiumStrip,
+    calloutBox,
+    soloPitch,
+    testDriveNote,
+  );
+
+  const dock = el(
+    "footer",
+    { class: "results-dock" },
+    el("div", { class: "results-checker-rail", "aria-hidden": "true" }),
+    el(
+      "div",
+      { class: "results-dock-grid" },
+      el(
+        "div",
+        { class: "results-dock-score" },
+        !hasPhotos ? grade : null,
+        el(
+          "div",
+          { class: "results-score-stack" },
+          el(
+            "div",
+            { class: "results-title-row" },
+            el("h2", { id: "results-title", class: "results-title" }, titleText),
+            stats.rank,
+          ),
+          stats.money,
+        ),
+      ),
+      el(
+        "div",
+        { class: "results-dock-mid" },
+        el(
+          "div",
+          { class: "results-stat-strip" },
+          stats.fares,
+          stats.poaches,
+          wallet,
+          hotShiftMedals,
+          pinnedPhotos.length < 2 ? challengePill : null,
+        ),
+        goalBox,
+        el(
+          "div",
+          { class: "results-dock-foot" },
+          footnoteText && el("p", { class: "results-footnote" }, footnoteText),
+          ctaKind !== "none" && notice,
+        ),
+      ),
+      el("div", { class: "results-dock-actions results-actions" }, primary, subRow),
+    ),
+  );
+
   const card = el(
     "div",
     {
       class: [
-        "panel modal-card results-card",
+        "results-card",
         hasPodium ? "results-card-podium" : "",
-        hasPhotos ? "has-photos" : "",
+        hasPhotos ? "has-photos" : "no-photos",
+        pinnedPhotos.length === 1 ? "has-single-photo" : "",
       ]
         .filter(Boolean)
         .join(" "),
@@ -491,68 +780,10 @@ export function resultsView(
       "aria-labelledby": "results-title",
     },
     summary,
-    podiumStrip,
-    el(
-      "div",
-      { class: "results-col-main" },
-      el(
-        "div",
-        { class: "results-head" },
-        el(
-          "p",
-          { class: "results-kicker ink", "aria-hidden": "true" },
-          solo
-            ? solo.mode === "rookie"
-              ? "Rookie run"
-              : "Solo practice"
-            : results.hotShift
-              ? `Daily Hot Shift · ${results.hotShift.day}`
-              : "Meter off",
-        ),
-        el(
-          "h2",
-          { id: "results-title", class: "results-title ink" },
-          solo
-            ? solo.mode === "rookie"
-              ? "Ready for London!"
-              : "Solo shift complete!"
-            : results.hotShift
-              ? "Hot Shift complete!"
-              : results.testDrive
-                ? "Test drive complete!"
-                : "Shift complete!",
-        ),
-      ),
-      hotShiftMedals,
-      results.testDrive &&
-        el("p", { class: "results-testdrive-note ink" }, "Buy this cab in the Garage!"),
-      solo &&
-        el(
-          "p",
-          { class: "results-solo-pitch ink" },
-          solo.mode === "rookie"
-            ? "Live London waves award Cab Coins, REP & new passengers."
-            : "Play Live London rounds to earn Cab Coins & climb the leaderboard.",
-        ),
-      el(
-        "div",
-        { class: "results-body", "aria-hidden": "true" },
-        grade,
-        el("dl", { class: "results" }, stats.money, stats.rank, stats.fares, stats.poaches),
-      ),
-      calloutBox,
-      goalBox,
-    ),
-    el(
-      "div",
-      { class: "results-col-cta" },
-      wallet,
-      challengePill,
-      el("div", { class: "results-actions" }, primary, rewardButton, ...rest),
-      ctaKind !== "none" && notice,
-      footnoteText && el("p", { class: "muted results-footnote" }, footnoteText),
-    ),
+    topBand,
     photosPanel,
+    dock,
+    lightbox,
   );
 
   const reduced =
@@ -609,6 +840,9 @@ export function resultsView(
     dispose: () => {
       disposed = true;
       cancelAnimationFrame(frame);
+      if (onWindowKeyDown && typeof window !== "undefined") {
+        window.removeEventListener("keydown", onWindowKeyDown, true);
+      }
     },
   };
 }

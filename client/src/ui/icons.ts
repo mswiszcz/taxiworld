@@ -5,6 +5,10 @@ const SVG = "http://www.w3.org/2000/svg";
 const CROWN = "M3 18h18l-1.5-10-4.5 4-3-7-3 7-4.5-4z M3 20h18v2H3z";
 const VIDEO =
   "M3 6h12a1 1 0 0 1 1 1v3l5-3v10l-5-3v3a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z";
+const STAR =
+  "M12 2l2.9 6.26L22 9.27l-5 4.87 1.18 6.86L12 17.77 5.82 21 7 14.14 2 9.27l7.1-1.01L12 2z";
+const ZOOM =
+  "M10.5 3a7.5 7.5 0 1 0 4.65 13.38l4.23 4.24 1.77-1.77-4.24-4.23A7.5 7.5 0 0 0 10.5 3zm0 2.5a5 5 0 1 1 0 10 5 5 0 0 1 0-10z";
 
 const ITEM_PATHS: Record<ItemId, string> = {
   juggernaut:
@@ -77,6 +81,35 @@ const PASSENGER_PATHS: Record<PassengerKind, string> = {
 
 export function videoIcon(className: string): SVGSVGElement {
   return icon(VIDEO, className);
+}
+
+export function starIcon(className: string): SVGSVGElement {
+  return icon(STAR, className);
+}
+
+export function zoomIcon(className: string): SVGSVGElement {
+  return icon(ZOOM, className);
+}
+
+export function coinIcon(className: string): SVGSVGElement {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", className);
+  svg.setAttribute("aria-hidden", "true");
+  const outer = document.createElementNS(SVG, "circle");
+  outer.setAttribute("cx", "12");
+  outer.setAttribute("cy", "12");
+  outer.setAttribute("r", "10");
+  outer.setAttribute("fill", "#ffc42e");
+  outer.setAttribute("stroke", "#161518");
+  outer.setAttribute("stroke-width", "2.5");
+  const inner = document.createElementNS(SVG, "circle");
+  inner.setAttribute("cx", "12");
+  inner.setAttribute("cy", "12");
+  inner.setAttribute("r", "5");
+  inner.setAttribute("fill", "#ffe169");
+  svg.append(outer, inner);
+  return svg;
 }
 
 export function passengerIcon(kind: PassengerKind, className: string): SVGSVGElement {
