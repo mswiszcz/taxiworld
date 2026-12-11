@@ -16,11 +16,12 @@ const OVERLAYS: Partial<Record<string, CityOverlay>> = {
 
 const args = process.argv.slice(2);
 const debugSvg = args.includes("--debug-svg");
+const skipEdits = args.includes("--no-edits");
 const cityId = args.find((a) => !a.startsWith("-"));
 const config = cityId ? CITIES[cityId] : undefined;
 if (!config) {
   console.error(
-    `Usage: npm run mapgen -- <city> [--debug-svg]  (known: ${Object.keys(CITIES).join(", ")})`,
+    `Usage: npm run mapgen -- <city> [--debug-svg] [--no-edits]  (known: ${Object.keys(CITIES).join(", ")})`,
   );
   process.exit(1);
 }
@@ -87,13 +88,15 @@ if (errors.length > 0) {
 }
 
 const editsFile = join(outDir, `${config.id}.edits.json`);
-const rawEdits = await readFile(editsFile, "utf8").then(
-  (text) => cityEditsSchema.parse(JSON.parse(text)),
-  (error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return undefined;
-    throw error;
-  },
-);
+const rawEdits = skipEdits
+  ? undefined
+  : await readFile(editsFile, "utf8").then(
+      (text) => cityEditsSchema.parse(JSON.parse(text)),
+      (error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return undefined;
+        throw error;
+      },
+    );
 const finalCity = rawEdits ? applyCityEdits(city, rawEdits) : city;
 const finalJson = rawEdits ? JSON.stringify(finalCity) : json;
 if (rawEdits) {
