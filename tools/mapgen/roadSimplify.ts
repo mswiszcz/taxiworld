@@ -1,5 +1,6 @@
 import {
   MIN_ROAD_WIDTH,
+  PERIMETER_INSET,
   pointInPolygon,
   segmentsCross,
   type EndCapKind,
@@ -2161,6 +2162,137 @@ function stitchBoundaryPairs(
   return [...surfaceEdges, ...added];
 }
 
+/**
+ * Nudges non-exit road vertices strictly inside `innerRect` (with carriageway + sidewalk
+ * clearance) before building footprints are carved, so curved loop/interior streets never graze
+ * into the perimeter strip and get sliced across by the yellow outer wall.
+ */
+function pullGrazingRoadsInsidePerimeter(
+  surfaceEdges: GraphEdge[],
+  pedRoads: Sourced<Road>[],
+  bridgeEdges: readonly GraphEdge[],
+  waterIndex: PolyIndex,
+  bounds: Rect,
+): void {
+  const deg = new Map<string, number>();
+  for (const e of surfaceEdges) {
+    if (e.points.length < 2) continue;
+    deg.set(keyOf(e.points[0]!), (deg.get(keyOf(e.points[0]!)) ?? 0) + 1);
+    deg.set(keyOf(e.points.at(-1)!), (deg.get(keyOf(e.points.at(-1)!)) ?? 0) + 1);
+  }
+
+  const exitTipKeys = new Set<string>();
+  for (const e of surfaceEdges) {
+    if (e.points.length < 2) continue;
+    for (const end of [e.points[0]!, e.points.at(-1)!]) {
+      const k = keyOf(end);
+      if ((deg.get(k) ?? 0) === 1 && boundarySideOf(end, bounds) !== undefined) {
+        exitTipKeys.add(k);
+      }
+    }
+  }
+  const bridgeEndKeys = new Set<string>();
+  for (const b of bridgeEdges) {
+    if (b.points.length < 2) continue;
+    bridgeEndKeys.add(keyOf(b.points[0]!));
+    bridgeEndKeys.add(keyOf(b.points.at(-1)!));
+  }
+
+  const origCoords = new Map<string, Vec2>();
+  const maxMargin = new Map<string, number>();
+  const incidents = new Map<
+    string,
+    { edge: GraphEdge; pointIdx: number; neighborIndices: number[] }[]
+  >();
+
+  for (const e of surfaceEdges) {
+    if (e.bridge) continue;
+    const margin = PERIMETER_INSET + e.width / 2 + 2.5;
+    for (let i = 0; i < e.points.length; i++) {
+      const p = e.points[i]!;
+      const k = keyOf(p);
+      if (exitTipKeys.has(k) || bridgeEndKeys.has(k)) continue;
+      if (!origCoords.has(k)) origCoords.set(k, [p[0], p[1]]);
+      maxMargin.set(k, Math.max(maxMargin.get(k) ?? 0, margin));
+      const neighborIndices: number[] = [];
+      if (i > 0) neighborIndices.push(i - 1);
+      if (i + 1 < e.points.length) neighborIndices.push(i + 1);
+      const list = incidents.get(k);
+      if (list) list.push({ edge: e, pointIdx: i, neighborIndices });
+      else incidents.set(k, [{ edge: e, pointIdx: i, neighborIndices }]);
+    }
+  }
+
+  const moved = new Map<string, Vec2>();
+  for (const [k, [x, y]] of origCoords) {
+    const m = maxMargin.get(k)!;
+    const nx = round1(Math.max(bounds.minX + m, Math.min(bounds.maxX - m, x)));
+    const ny = round1(Math.max(bounds.minY + m, Math.min(bounds.maxY - m, y)));
+    if (nx === x && ny === y) continue;
+    const nextPt: Vec2 = [nx, ny];
+    if (waterIndex.contains(nx, ny)) continue;
+
+    const refs = incidents.get(k) ?? [];
+    let valid = true;
+    for (const ref of refs) {
+      for (const nIdx of ref.neighborIndices) {
+        const otherPt = ref.edge.points[nIdx]!;
+        if (dist(otherPt, nextPt) < 2.0) {
+          valid = false;
+          break;
+        }
+        if (!segmentClearCorridor(otherPt, nextPt, waterIndex, 1.0, 0.5)) {
+          valid = false;
+          break;
+        }
+        for (const otherEdge of surfaceEdges) {
+          for (let j = 1; j < otherEdge.points.length; j++) {
+            const sa = otherEdge.points[j - 1]!;
+            const sb = otherEdge.points[j]!;
+            if (otherEdge === ref.edge && (j === ref.pointIdx || j - 1 === ref.pointIdx)) continue;
+            if (samePt(sa, otherPt) || samePt(sb, otherPt)) continue;
+            if (
+              samePt(sa, ref.edge.points[ref.pointIdx]!) ||
+              samePt(sb, ref.edge.points[ref.pointIdx]!)
+            ) {
+              continue;
+            }
+            if (segmentsCross(otherPt, nextPt, sa, sb)) {
+              valid = false;
+              break;
+            }
+          }
+          if (!valid) break;
+        }
+        if (!valid) break;
+      }
+      if (!valid) break;
+    }
+    if (!valid) continue;
+
+    moved.set(k, nextPt);
+    for (const ref of refs) {
+      ref.edge.points[ref.pointIdx] = nextPt;
+    }
+  }
+
+  if (moved.size === 0) return;
+  for (const e of surfaceEdges) {
+    e.points = roundPoints(e.points);
+  }
+  for (const ped of pedRoads) {
+    if (ped.item.bridge) continue;
+    let changed = false;
+    const nextPts = ped.item.points.map((p) => {
+      const replacement = moved.get(keyOf(p));
+      if (!replacement) return p;
+      changed = true;
+      return replacement;
+    });
+    if (changed) ped.item.points = roundPoints(nextPts);
+  }
+}
+
 interface DeadEndTip {
   edge: GraphEdge;
   atStart: boolean;
@@ -2775,6 +2907,7 @@ export function simplifyRoadNetwork({
     nextId,
   );
   graph = splitAtSharedNodes(graph, nextId);
+  pullGrazingRoadsInsidePerimeter(graph, pedRoads, bridgeGraph, makePolyIndex(water), bounds);
 
   const bridged = bridgeDeadEndCuts(
     graph,

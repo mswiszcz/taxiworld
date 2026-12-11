@@ -1124,4 +1124,64 @@ describe("arcade dead-end reconnection", () => {
     });
     expect(closures.blockades).toEqual([]);
   });
+
+  it("nudges continuous curved streets grazing the 5 m perimeter strip cleanly inside innerRect", () => {
+    const bounds = { minX: -200, minY: -200, maxX: 200, maxY: 200 };
+    const rect = innerRect(bounds);
+    const sourced = (r: Road, osmId: number) => ({ item: r, osmId });
+    const roads = [
+      sourced(
+        road(
+          [
+            [-100, -160],
+            [0, -199], // grazes 1 m inside South bounds (-200), outside innerRect (-195)
+            [100, -160],
+          ],
+          { kind: "minor", width: 6, name: "Palace Street" },
+        ),
+        1,
+      ),
+      sourced(
+        road(
+          [
+            [100, -160],
+            [100, 100],
+            [-100, 100],
+            [-100, -160],
+          ],
+          { kind: "minor", width: 6, name: "Loop Street" },
+        ),
+        2,
+      ),
+    ];
+
+    const out = simplifyRoadNetwork({
+      roads,
+      tunnelLines: [],
+      pedestrianLines: [],
+      connectiveLines: [],
+      buildings: [],
+      parks: [],
+      plazas: [],
+      water: [],
+      bounds,
+    });
+
+    const palace = out.find((r) => r.item.name === "Palace Street")!;
+    expect(palace).toBeDefined();
+    for (const [, y] of palace.item.points) {
+      expect(y).toBeGreaterThanOrEqual(rect.minY + palace.item.width / 2 + 1.5);
+    }
+
+    const closures = buildSmartClosures({
+      bounds,
+      roads: out.map((r) => r.item),
+      water: [],
+    });
+    expect(closures.blockades).toEqual([]);
+    const minSouthPerimY = Math.min(
+      ...closures.perimeter.flatMap((line) => line.map(([, y]) => y)),
+    );
+    expect(minSouthPerimY).toBe(rect.minY);
+  });
 });
