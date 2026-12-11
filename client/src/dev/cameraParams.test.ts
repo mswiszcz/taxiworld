@@ -53,8 +53,8 @@ describe("parseCameraParams", () => {
   });
 
   it("reads and serializes a valid mood parameter", () => {
-    const params = parseCameraParams("?shot=corner&mood=dusk");
-    expect(params.mood).toBe("dusk");
+    const params = parseCameraParams("?shot=corner&mood=wet");
+    expect(params.mood).toBe("wet");
     expect(parseCameraParams(cameraSearch(params))).toEqual(params);
     expect(() => parseCameraParams("?mood=midnight")).toThrow(/"mood"/);
   });

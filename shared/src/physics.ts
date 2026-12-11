@@ -46,6 +46,7 @@ export interface DriveInput {
   pinball?: boolean;
   soapy?: boolean;
   driftChargeFactor?: number;
+  driftNitroFactor?: number;
   gravityFactor?: number;
   nitroRegenFactor?: number;
   tubeExpress?: boolean;
@@ -1357,7 +1358,9 @@ export function stepCar(
       if (curForward > 0) {
         const addSpeed = tier === 2 ? DRIFT_BOOST.tier2Speed : DRIFT_BOOST.tier1Speed;
         const cap = spec.maxSpeed * (tier === 2 ? DRIFT_BOOST.tier2Cap : DRIFT_BOOST.tier1Cap);
-        const addNitro = tier === 2 ? DRIFT_BOOST.tier2Nitro : DRIFT_BOOST.tier1Nitro;
+        const addNitro =
+          (tier === 2 ? DRIFT_BOOST.tier2Nitro : DRIFT_BOOST.tier1Nitro) *
+          (input.driftNitroFactor ?? 1);
         const nextForward = Math.max(curForward, Math.min(cap, curForward + addSpeed));
         car.vx = nextForward * hx - curLateral * hy;
         car.vy = nextForward * hy + curLateral * hx;

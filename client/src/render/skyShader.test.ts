@@ -5,6 +5,7 @@ import {
   applySkyShader,
   patchSkyFragmentShader,
   patchSkyVertexShader,
+  setSkyLightning,
   setSkyMood,
 } from "./skyShader.ts";
 
@@ -24,12 +25,13 @@ describe("patchSkyVertexShader", () => {
 });
 
 describe("patchSkyFragmentShader", () => {
-  it("adds a halo, corona and HDR disc around the sun", () => {
+  it("adds mood-controlled sun disc, corona, night stars, and storm lightning", () => {
     const patched = patchSkyFragmentShader(ShaderLib.basic.fragmentShader, SUN);
-    expect(patched).toContain("float sunDot = dot(skyDir,");
-    expect(patched).toContain("sunDisc");
-    expect(patched).toContain("* 4.0;");
+    expect(patched).toContain("float sunDot = dot(skyDir, normalize(uSkySunDir));");
+    expect(patched).toContain("sunDisc * 4.0 * uSunDiscScale;");
     expect(patched).toContain("pow(max(sunDot, 0.0), 90.0)");
+    expect(patched).toContain("uniform float uStarStrength;");
+    expect(patched).toContain("uniform float uLightning;");
   });
 
   it("throws when an anchor is missing", () => {
@@ -38,12 +40,12 @@ describe("patchSkyFragmentShader", () => {
 });
 
 describe("applySkyShader", () => {
-  it("wires the time uniform and a stable cache key", () => {
+  it("wires time, sun, star, and lightning uniforms with a stable cache key", () => {
     const material = new MeshBasicMaterial();
     applySkyShader(material, SUN);
     expect(material.customProgramCacheKey()).toBe("sky-sphere");
     const shader = {
-      uniforms: {} as Record<string, { value: number }>,
+      uniforms: {} as Record<string, { value: unknown }>,
       vertexShader: ShaderLib.basic.vertexShader,
       fragmentShader: ShaderLib.basic.fragmentShader,
     };
@@ -52,9 +54,11 @@ describe("applySkyShader", () => {
     expect(shader.vertexShader).toContain("uSkyTime");
     expect(shader.fragmentShader).toContain("sunDisc");
     expect(shader.uniforms.uSkyHalo!.value).toBe(MOOD_VISUALS.sunny.skyHaloStrength);
+    expect(shader.uniforms.uSunDiscScale!.value).toBe(1);
+    expect(shader.uniforms.uStarStrength!.value).toBe(0);
   });
 
-  it("updates shared sky mood uniforms via setSkyMood", () => {
+  it("updates shared sky mood and lightning uniforms", () => {
     const material = new MeshBasicMaterial();
     applySkyShader(material, SUN);
     const shader = {
@@ -63,9 +67,16 @@ describe("applySkyShader", () => {
       fragmentShader: ShaderLib.basic.fragmentShader,
     };
     material.onBeforeCompile!(shader as never, undefined as never);
-    setSkyMood(MOOD_VISUALS.dusk);
-    expect(shader.uniforms.uSkyHalo!.value).toBe(MOOD_VISUALS.dusk.skyHaloStrength);
+    setSkyMood(MOOD_VISUALS.wet);
+    expect(shader.uniforms.uSkyHalo!.value).toBe(MOOD_VISUALS.wet.skyHaloStrength);
+    expect(shader.uniforms.uSunDiscScale!.value).toBe(MOOD_VISUALS.wet.sunDiscScale);
+    expect(shader.uniforms.uSkyDesat!.value).toBe(MOOD_VISUALS.wet.skyDesat);
+    setSkyLightning(0.4);
+    expect(shader.uniforms.uLightning!.value).toBe(0.4);
+    setSkyLightning(0);
     setSkyMood(MOOD_VISUALS.sunny);
     expect(shader.uniforms.uSkyHalo!.value).toBe(MOOD_VISUALS.sunny.skyHaloStrength);
+    expect(shader.uniforms.uSunDiscScale!.value).toBe(1);
+    expect(shader.uniforms.uSkyDesat!.value).toBe(0);
   });
 });

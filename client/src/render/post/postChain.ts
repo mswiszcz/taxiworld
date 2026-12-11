@@ -18,6 +18,7 @@ import { foldSpeedBlur } from "./speedBlur.ts";
 export class PostChain {
   timing: PassTiming = UNTIMED;
   private readonly composer: EffectComposer;
+  private readonly bloom: BloomPass;
   private readonly output = new OutputPass();
 
   constructor(renderer: WebGLRenderer, scene: Scene, camera: Camera, settings: PostSettings) {
@@ -28,9 +29,15 @@ export class PostChain {
     });
     this.composer = new EffectComposer(renderer, target);
     this.add("scene", new RenderPass(scene, camera));
-    this.add("bloom", new BloomPass(size.clone(), settings.bloom));
+    this.bloom = new BloomPass(size.clone(), settings.bloom);
+    this.add("bloom", this.bloom);
     foldSpeedBlur(this.output);
     this.add("output", this.output);
+  }
+
+  setBloom(strength: number, threshold: number): void {
+    this.bloom.strength = strength;
+    this.bloom.threshold = threshold;
   }
 
   setSize(width: number, height: number, pixelRatio: number): void {

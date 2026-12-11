@@ -266,11 +266,13 @@ export class LampHalos {
   private pushCone(body: Matrix4, kind: LampKind, braked: boolean, reversing: boolean): void {
     const style = CONES[kind];
     const reverseCone = reversing && kind === "tail";
+    const extra = Math.max(0, this.moodScale - 1);
     const length =
       style.length *
-      (kind === "head" ? 1 + Math.max(0, this.moodScale - 1) * 0.25 : 1) *
+      (kind === "head" ? 1 + extra * 0.42 : 1 + extra * 0.25) *
       (braked ? BRAKING_CONE.grow : 1) *
       (reverseCone ? REVERSE_CONE.grow : 1);
+    const width = style.width * (kind === "head" ? 1 + extra * 0.14 : 1 + extra * 0.1);
     let strength =
       (reverseCone ? REVERSE_CONE.strength : braked ? BRAKING_CONE.strength : style.strength) *
       this.moodScale;
@@ -311,14 +313,14 @@ export class LampHalos {
       this.coneSide.crossVectors(this.coneDir, this.coneNormal).normalize();
       this.coneForward.crossVectors(this.coneNormal, this.coneSide).normalize();
       this.matrix.makeBasis(
-        this.coneSide.multiplyScalar(style.width),
+        this.coneSide.multiplyScalar(width),
         this.coneForward.multiplyScalar(length),
         this.coneNormal,
       );
     } else {
       this.coneSide.crossVectors(this.coneDir, UP).normalize();
       this.matrix.makeBasis(
-        this.coneSide.multiplyScalar(style.width),
+        this.coneSide.multiplyScalar(width),
         this.coneDir.multiplyScalar(length),
         UP,
       );

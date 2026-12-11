@@ -17,6 +17,7 @@ export class Lobby {
   private readonly openedAt = new Map<string, number>();
   private readonly worldOptions: Pick<HostedWorldOptions, "botTarget">;
   private readonly clock: () => number;
+  private readonly moodWaveOffset: number;
   private nextWorldId = 1;
 
   constructor(
@@ -26,6 +27,7 @@ export class Lobby {
     const { clock = Date.now, ...worldOptions } = options;
     this.clock = clock;
     this.worldOptions = worldOptions;
+    this.moodWaveOffset = Math.floor(clock() / (PUBLIC_ROUND.seconds * 1000));
   }
 
   async join(
@@ -90,7 +92,7 @@ export class Lobby {
   }
 
   private openWorld(cityId: CityId, day: string): WorldHandle {
-    const waveIndex = this.nextWorldId - 1;
+    const waveIndex = this.moodWaveOffset + this.nextWorldId - 1;
     const mood = pickPublicMood(waveIndex);
     const world = this.host.open(`${cityId}-${this.nextWorldId++}`, cityId, {
       ...this.worldOptions,

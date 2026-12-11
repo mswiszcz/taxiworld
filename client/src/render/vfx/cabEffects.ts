@@ -7,6 +7,7 @@ import {
   type CabAnchors,
 } from "../cabAnchors.ts";
 import { ChunkPool } from "../chunks.ts";
+import type { MoodVisual } from "../moods.ts";
 import type { Particles } from "../particles.ts";
 import type { QualityProfile } from "../quality.ts";
 import type { Chunk } from "../shatter.ts";
@@ -70,6 +71,10 @@ const DUST_PER_DEBT = 2;
 const DUST_GRAVITY = 16;
 const DRIFT_DUST = new Color("#a89a80");
 const DRIFT_DUST_HOT = new Color("#cbb489");
+const WET_SPRAY = new Color("#d8efff");
+const WET_DROPLET = new Color("#eef8ff");
+const WET_ROOSTERTAIL_RATE = 10;
+const WET_ROOSTERTAIL_MIN_SPEED = 12;
 const ROAD_CHUNK = "#7d8088";
 const CHUNK_MIN = 4;
 const CHUNK_BASE = 6;
@@ -232,6 +237,8 @@ export class CabEffects {
   private dustDebt = 0;
   private sparkDebt = 0;
   private soapDebt = 0;
+  private sprayDebt = 0;
+  private wetness = 0;
   private shaveTrail = 0;
   private shaveSide: 1 | -1 = 1;
   private shaveSparkDebt = 0;
@@ -341,6 +348,11 @@ export class CabEffects {
     this.flameTips = singleExhaust(this.cab) ? this.exhausts.slice(0, 1) : this.exhausts;
   }
 
+  setMood(visual: Pick<MoodVisual, "wetness" | "underglowScale">): void {
+    this.wetness = visual.wetness;
+    this.glow.setMoodBoost(visual.underglowScale);
+  }
+
   get flamePop(): number {
     return this.flame.pop;
   }
@@ -418,6 +430,9 @@ export class CabEffects {
     const dustRate = fx.dustRate * this.smokeScale;
     const load = smokeRate + (dustRate * DUST_PER_DEBT) / SMOKE_CLUMP;
     const life = Math.min(1, this.smokeCeiling / load) ** SMOKE_LIFE_FALLOFF;
+    const wet = this.wetness >= 0.5;
+    const smokeTone = wet ? WET_SPRAY : SMOKE;
+    const gritTone = wet ? WET_DROPLET : fx.driftTier === 2 ? DRIFT_DUST_HOT : DRIFT_DUST;
     this.smokeDebt = smoking ? this.smokeDebt + smokeRate * dt : 0;
     while (this.smokeDebt >= 1) {
       this.smokeDebt -= 1;
@@ -434,14 +449,43 @@ export class CabEffects {
           point.x + (this.random() - 0.5) * 0.6,
           point.y + this.random() * 0.1,
           point.z + (this.random() - 0.5) * 0.6,
-          (this.random() - 0.5) * 2 - cos * 1.5,
-          0.6 + this.random() * 0.8,
-          (this.random() - 0.5) * 2 + sin * 1.5,
-          SMOKE,
-          (0.6 + this.random() * 0.3) * life,
-          0.7,
+          (this.random() - 0.5) * (wet ? 2.8 : 2) - cos * (wet ? 2.8 : 1.5),
+          (wet ? 1.1 : 0.6) + this.random() * (wet ? 1.3 : 0.8),
+          (this.random() - 0.5) * (wet ? 2.8 : 2) + sin * (wet ? 2.8 : 1.5),
+          smokeTone,
+          (wet ? 0.42 + this.random() * 0.25 : 0.6 + this.random() * 0.3) * life,
+          wet ? 0.58 : 0.7,
         );
       }
+    }
+
+    const speed = fx.speed ?? 0;
+    const spraying =
+      this.wetness >= 0.85 &&
+      !fx.airborne &&
+      speed >= WET_ROOSTERTAIL_MIN_SPEED &&
+      this.director.ask(this.smokePool);
+    if (spraying) {
+      const speedScale = Math.min(1.6, speed / 24);
+      this.sprayDebt += WET_ROOSTERTAIL_RATE * speedScale * this.smokeScale * dt;
+      while (this.sprayDebt >= 1) {
+        this.sprayDebt -= 1;
+        const side = this.random() < 0.5 ? LEFT : RIGHT;
+        const point = this.wheels[side]!;
+        this.puff(
+          point.x + (this.random() - 0.5) * 0.35,
+          point.y + 0.12,
+          point.z + (this.random() - 0.5) * 0.35,
+          -cos * (3.2 + this.random() * 2.4) + (this.random() - 0.5) * 1.4,
+          1.2 + this.random() * 1.4,
+          sin * (3.2 + this.random() * 2.4) + (this.random() - 0.5) * 1.4,
+          WET_SPRAY,
+          0.32 + this.random() * 0.2,
+          0.42 + this.random() * 0.2,
+        );
+      }
+    } else {
+      this.sprayDebt = 0;
     }
 
     const lateral = fx.lateralSpeed ?? 0;
@@ -462,7 +506,7 @@ export class CabEffects {
           -cos * back - sin * (outSign * out + jitter),
           2.0 + this.random() * 1.6,
           sin * back - cos * (outSign * out + jitter),
-          fx.driftTier === 2 ? DRIFT_DUST_HOT : DRIFT_DUST,
+          gritTone,
           0.3 + this.random() * 0.2,
           0.15 + this.random() * 0.15,
           DUST_FLAT,

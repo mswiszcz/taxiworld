@@ -172,15 +172,15 @@ describe("sceneToolsPanel mood rotation", () => {
     nextMoodBtn.click();
     expect(getState()?.mood).toBe("wet");
     expect(actions.nextMood()).toBe("sunny");
-    expect(actions.nextMood()).toBe("dusk");
+    expect(actions.nextMood()).toBe("sunset");
 
     const rushWarmthBtn = nodes.find((n) => n.children.includes("Rush Warmth"))!;
     expect(rushWarmthBtn.getAttribute("aria-pressed")).toBe("false");
     rushWarmthBtn.click();
-    expect(getState()).toEqual({ mood: "dusk", rushBlend: 1 });
+    expect(getState()).toEqual({ mood: "sunset", rushBlend: 1 });
     expect(rushWarmthBtn.getAttribute("aria-pressed")).toBe("true");
     rushWarmthBtn.click();
-    expect(getState()).toEqual({ mood: "dusk", rushBlend: 0 });
+    expect(getState()).toEqual({ mood: "sunset", rushBlend: 0 });
     expect(rushWarmthBtn.getAttribute("aria-pressed")).toBe("false");
     expect(toasts.length).toBeGreaterThanOrEqual(5);
   });
@@ -199,13 +199,13 @@ describe("sceneToolsPanel mood rotation", () => {
     autoRotateCheck.dispatchChange(true);
 
     vi.advanceTimersByTime(5000);
-    expect(getState()?.mood).toBe("dusk");
-    vi.advanceTimersByTime(5000);
     expect(getState()?.mood).toBe("sunset");
+    vi.advanceTimersByTime(5000);
+    expect(getState()?.mood).toBe("wet");
 
     autoRotateCheck.dispatchChange(false);
     vi.advanceTimersByTime(10000);
-    expect(getState()?.mood).toBe("sunset");
+    expect(getState()?.mood).toBe("wet");
 
     autoRotateCheck.dispatchChange(true);
     setState(undefined);

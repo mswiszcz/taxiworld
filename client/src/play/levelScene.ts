@@ -416,6 +416,7 @@ export class LevelScene {
     const tStage = performance.now();
     this.city = city;
     this.stage = new Stage(undefined, quality);
+    this.stage.setReducedMotion(this.reducedMotion);
     if (import.meta.env.DEV) {
       this.passTimer = PassTimer.create(this.stage.renderer);
       if (this.passTimer) this.stage.measurePasses(this.passTimer);
@@ -551,6 +552,8 @@ export class LevelScene {
     this.stage.setMood(visual);
     this.cityView.setMood(visual);
     this.worldView.setMood(visual);
+    this.effects.setMood(visual);
+    this.streetParticles.setMood(visual);
   }
 
   dispose(): void {

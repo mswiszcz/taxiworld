@@ -64,6 +64,7 @@ export class GroundGlow {
   private readonly colorUniform = new Color();
   private flashStrength = 0;
   private flashShift = 0;
+  private moodBoost = 1;
 
   constructor(private readonly reducedMotion: boolean) {
     const geometry = new PlaneGeometry(1, 1);
@@ -88,6 +89,10 @@ export class GroundGlow {
     this.mesh.receiveShadow = false;
     this.mesh.renderOrder = GROUND_LAYERS.route + 1;
     this.mesh.visible = false;
+  }
+
+  setMoodBoost(scale: number): void {
+    this.moodBoost = Math.max(0.5, scale);
   }
 
   get hasFlash(): boolean {
@@ -129,9 +134,10 @@ export class GroundGlow {
     }
 
     if (this.reducedMotion) sustainAlpha *= CALM_ALPHA;
+    sustainAlpha *= this.moodBoost;
 
     const flashAlpha = Math.min(1, this.flashStrength);
-    const totalAlpha = Math.min(1, sustainAlpha + flashAlpha * 0.85);
+    const totalAlpha = Math.min(1.35, sustainAlpha + flashAlpha * 0.85);
     if (!state.active || totalAlpha <= MIN_ALPHA) {
       this.mesh.visible = false;
       this.mesh.material.uniforms.uAlpha!.value = 0;

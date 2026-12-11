@@ -1,6 +1,7 @@
 import {
   CARS,
   CHAOS_ORBS,
+  CITY_MOOD_META,
   FINAL_COUNTDOWN_SECONDS,
   IDLE_INPUT,
   ITEMS,
@@ -11,12 +12,14 @@ import {
   forwardSpeedOf,
   lateralSpeedOf,
   nameFromSeed,
+  pickPublicMood,
   resolveChaosPedestal,
   speedOf,
   type CarSpec,
   type CityData,
   type CityEvent,
   type CityId,
+  type CityMood,
   type CollisionWorld,
   type CustomerView,
   type DriveInput,
@@ -253,6 +256,8 @@ export class SoloRun {
   private quakeIntensity = 0;
   private quakePulse = 0;
   private lastScaleMode: ScaleMode = "normal";
+  private moodIndex: number;
+  private mood: CityMood;
   private disposed = false;
 
   private readonly drawnHeight = (x: number, y: number, z = Infinity): number =>
@@ -264,6 +269,8 @@ export class SoloRun {
     private readonly callbacks: SoloRunCallbacks,
   ) {
     this.mode = setup.mode;
+    this.moodIndex = setup.mode === "solo" ? 1 : 0;
+    this.mood = pickPublicMood(this.moodIndex);
     const wheelSlots = resolveQuickChatWheel(
       setup.shop?.emoteWheel ?? setup.loadout.emoteWheel,
       setup.shop ? new Set(setup.shop.owned) : undefined,
@@ -305,6 +312,7 @@ export class SoloRun {
     const { city, quality, world } = level;
     world.resetBroken();
     const scene = new LevelScene(level, world, this.setup.kit);
+    scene.setMood(this.mood, 0);
     const graph = new RoadGraph(
       city.roads,
       (x, y, radius) => world.isBlocked(x, y, radius) || world.isInWater(x, y),
@@ -317,7 +325,16 @@ export class SoloRun {
         : cabBuild(this.setup.loadout.car, this.setup.loadout.body, {}, undefined),
     );
 
-    const session = new SoloSession(city, world, graph, spec, this.mode, undefined, level.events);
+    const session = new SoloSession(
+      city,
+      world,
+      graph,
+      spec,
+      this.mode,
+      undefined,
+      level.events,
+      this.mood,
+    );
     this.session = session;
     for (const bot of session.bots) {
       const botLook = cabLook(cabBuild(bot.car, "hackney", {}, undefined));
@@ -371,6 +388,10 @@ export class SoloRun {
                 chaosOrb: this.session.activeChaosOrb(),
               }
             : undefined,
+      };
+      scene.onDevMoodChange = (mood) => {
+        this.mood = mood;
+        this.session?.setMood(mood);
       };
     }
 
@@ -536,6 +557,19 @@ export class SoloRun {
     await nextPaint();
     if (this.disposed) return;
     this.reveal();
+    this.announceMood();
+  }
+
+  private announceMood(): void {
+    const meta = CITY_MOOD_META[this.mood];
+    if (!meta.perk) return;
+    this.ready?.hud.shout({
+      main: `${meta.icon} ${meta.banner}`,
+      value: meta.perk,
+      tag: meta.tag,
+      tone: "bonus",
+      durationMs: 2200,
+    });
   }
 
   dispose(): void {
@@ -619,7 +653,9 @@ export class SoloRun {
     this.lastScaleMode = "normal";
     ready.scene.cityView.setSoapRoads(0, 0);
     ready.scene.cityView.setEarthquake(0, 0);
-    ready.scene.setMood("sunny", 0);
+    this.moodIndex += 1;
+    this.mood = pickPublicMood(this.moodIndex);
+    ready.scene.setMood(this.mood, 0);
     ready.scene.camera.releaseCar();
     ready.scene.worldView.holdCheer(false);
     this.shiftEndDrift = undefined;
@@ -631,6 +667,7 @@ export class SoloRun {
       this.mode,
       undefined,
       ready.events,
+      this.mood,
     );
     this.routeRevision = -1;
     this.passengerColor = undefined;
@@ -653,6 +690,7 @@ export class SoloRun {
     this.boostTint?.set(0);
     this.cue.hidden = true;
     music.setScene("shift");
+    this.announceMood();
   }
 
   private readonly tick = (now: number): void => {

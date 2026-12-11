@@ -315,8 +315,8 @@ describe("party presets and summary", () => {
         sharedClock: 180,
         locked: false,
         gps: true,
-        mood: "dusk",
+        mood: "sunset",
       }),
-    ).toBe("1 round · 3:00 shared · All of Central London · Few bots · Soho Dusk (Neon)");
+    ).toBe("1 round · 3:00 shared · All of Central London · Few bots · Golden Rush");
   });
 });

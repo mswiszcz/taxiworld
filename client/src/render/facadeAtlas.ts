@@ -4,7 +4,7 @@ import {
   MeshStandardMaterial,
   SRGBColorSpace,
   Vector2,
-  Vector3,
+  Vector4,
   type Texture,
 } from "three";
 import type { Vec2 } from "@taxiworld/shared";
@@ -326,7 +326,7 @@ export function facadeMaterial(
     hazed?: boolean;
     detail?: "full" | "medium" | "low";
     quake?: { value: Vector2 };
-    mood?: { value: Vector3 };
+    mood?: { value: Vector4 };
   } = {},
 ): MeshStandardMaterial {
   const material = new MeshStandardMaterial({
@@ -383,7 +383,7 @@ export function facadeMaterial(
     shader.uniforms.surfaceAnisotropy = { value: Math.max(1, walls.anisotropy) };
     shader.uniforms.uHazeEnabled = { value: hazed ? 1 : 0 };
     shader.uniforms.uQuake = quake ?? { value: new Vector2(0, 0) };
-    shader.uniforms.uFacadeMood = mood ?? { value: new Vector3(0, 1, 1) };
+    shader.uniforms.uFacadeMood = mood ?? { value: new Vector4(0, 1, 1, 0) };
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
@@ -425,7 +425,7 @@ if (uQuake.y > 0.001) {
         uniform sampler2D roofSurfaces;
         uniform float surfaceAnisotropy;
         uniform float uHazeEnabled;
-        uniform vec3 uFacadeMood;
+        uniform vec4 uFacadeMood;
         varying float vHaze;
         ${channelMasks()}
         ${surfaceTable("metres")}
@@ -587,6 +587,17 @@ if (uQuake.y > 0.001) {
           float litFlag = step(1.0 - litChance, winRoll);
           vec3 darkGlass = texel.rgb * vec3(0.40, 0.46, 0.58) * (0.78 + 0.34 * roomShade);
           vec3 warmTone = mix(vec3(1.0, 0.72, 0.28), vec3(1.0, 0.85, 0.50), fract(winRoll * 19.31));
+          if (uFacadeMood.w > 0.01) {
+            float neonRoll = fract(winRoll * 41.73);
+            float neonChance = 0.65 * isGround;
+            if (neonRoll > 1.0 - neonChance) {
+              float neonPick = fract(winRoll * 73.19);
+              vec3 neonCol = neonPick < 0.36
+                ? vec3(0.16, 0.92, 1.0)
+                : (neonPick < 0.72 ? vec3(1.0, 0.22, 0.72) : vec3(1.0, 0.78, 0.18));
+              warmTone = mix(warmTone, neonCol, uFacadeMood.w);
+            }
+          }
           vec3 litBase = mix(darkGlass, warmTone * (0.28 + 0.28 * roomShade * roomLamp), 0.68);
           texel.rgb = mix(texel.rgb, mix(darkGlass, litBase, litFlag), glassMask);
           glassLit = litFlag * glassMask;

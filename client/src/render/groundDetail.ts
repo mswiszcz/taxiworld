@@ -1,4 +1,4 @@
-import { RepeatWrapping, Vector2, type MeshStandardMaterial, type Texture } from "three";
+import { RepeatWrapping, Vector2, Vector4, type MeshStandardMaterial, type Texture } from "three";
 import type { TextureLoad } from "./adView.ts";
 import { loadKtx2 } from "./ktx2.ts";
 import type { QualityProfile } from "./quality.ts";
@@ -44,6 +44,7 @@ export interface GroundDetailOptions {
   wetRoads?: boolean;
   soap?: { value: Vector2 };
   wetness?: { value: number };
+  wetSheen?: { value: Vector4 };
 }
 
 export type Surface = "asphalt" | "slab" | "plaza" | "grass" | "none";
@@ -92,6 +93,7 @@ export function applyGroundDetail(
     wetRoads,
     soap,
     wetness,
+    wetSheen,
   } = options;
   material.customProgramCacheKey = () =>
     `ground-detail-${Boolean(triplanar)}-${Boolean(riverMask)}-${Boolean(roadMask)}-${underRoad}-${Boolean(stoneCourses)}-${Boolean(wetRoads)}`;
@@ -100,6 +102,7 @@ export function applyGroundDetail(
     if (wetRoads) {
       shader.uniforms.uSoap = soap ?? { value: new Vector2(0, 0) };
       shader.uniforms.uWetness = wetness ?? { value: 0 };
+      shader.uniforms.uWetSheen = wetSheen ?? { value: new Vector4(0.92, 0.91, 0.88, 0) };
     }
     if (riverMask) {
       shader.uniforms.riverMask = { value: riverMask.texture };
@@ -133,7 +136,7 @@ export function applyGroundDetail(
         "#include <common>",
         `#include <common>
         uniform sampler2D groundDetail;
-        ${wetRoads ? "uniform vec2 uSoap; uniform float uWetness;" : ""}
+        ${wetRoads ? "uniform vec2 uSoap; uniform float uWetness; uniform vec4 uWetSheen;" : ""}
         ${riverMask ? "uniform sampler2D riverMask; uniform vec2 riverOrigin; uniform vec2 riverSize;" : ""}
         ${roadMask ? "uniform mat4 projectionMatrix; uniform sampler2D roadMask; uniform vec2 roadOrigin; uniform vec2 roadSize; uniform float roadCut;" : ""}
         varying vec4 vSurface;
@@ -207,6 +210,7 @@ export function applyGroundDetail(
         ${
           wetRoads
             ? `float puddle = smoothstep(mix(${WET_PUDDLE_FROM.toFixed(2)}, -0.28, uWetness), mix(${WET_PUDDLE_TO.toFixed(2)}, 0.04, uWetness), broad) * vSurface.x;
+        ${triplanar ? "puddle *= step(0.5, gn.y);" : ""}
         diffuseColor.rgb *= 1.0 - puddle * (${WET_PUDDLE_DARKEN.toFixed(2)} + 0.12 * uWetness);
         float soapAmount = uSoap.x * vSurface.x;
         float soapFoam = 0.0;
@@ -246,8 +250,13 @@ export function applyGroundDetail(
         if (vSurface.x > 0.01) {
           float roadNdotV = saturate(dot(normalize(normal), normalize(vViewPosition)));
           float roadFresnel = pow(1.0 - roadNdotV, 3.6);
-          vec3 roadSheen = vec3(0.92, 0.91, 0.88);
-          totalEmissiveRadiance += roadSheen * roadFresnel * (0.015 + puddle * (0.05 + 0.13 * uWetness) + 0.03 * uWetness) * vSurface.x;
+          vec3 roadSheen = uWetSheen.rgb;
+          if (uWetSheen.w > 0.01) {
+            float neonWave = sin(vGroundPos.x * 0.16 + vGroundPos.z * 0.11) * 0.5 + 0.5;
+            vec3 neonRefl = mix(vec3(0.18, 0.88, 1.0), vec3(1.0, 0.24, 0.74), neonWave);
+            roadSheen = mix(roadSheen, neonRefl, uWetSheen.w * (0.45 + 0.45 * puddle));
+          }
+          totalEmissiveRadiance += roadSheen * roadFresnel * (0.015 + puddle * (0.05 + 0.18 * uWetness) + 0.04 * uWetness) * vSurface.x;
           if (uSoap.x > 0.001) {
             vec3 irid = 0.5 + 0.5 * cos(vec3(0.0, 2.1, 4.2) + vGroundPos.x * 0.35 + vGroundPos.z * 0.35 + uSoap.y * 2.4);
             totalEmissiveRadiance += mix(vec3(0.65, 0.92, 1.0), irid, 0.55) * roadFresnel * (0.14 + soapFoam * 0.22) * uSoap.x * vSurface.x;

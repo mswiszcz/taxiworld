@@ -1,5 +1,5 @@
 import { mulberry32, type CityData } from "@taxiworld/shared";
-import { BatchedMesh, Matrix4, MeshLambertMaterial, Points, Vector3 } from "three";
+import { BatchedMesh, Matrix4, Mesh, MeshLambertMaterial, Points, Vector3 } from "three";
 import { describe, expect, it, vi } from "vitest";
 import { FLYER_CREATIVES } from "./flyerAtlas.ts";
 import { flyerGeometry, leafGeometry, trashGeometry } from "./streetLitter.ts";
@@ -61,7 +61,7 @@ describe("StreetParticles", () => {
     calm.dispose();
   });
 
-  it("uses 3 non-shadow-casting drawables on desktop and 2 on phone", () => {
+  it("uses 4 non-shadow-casting drawables on desktop and 3 on phone (rain hidden until active)", () => {
     const desktop = new StreetParticles({
       city: BARE_CITY,
       items: [],
@@ -71,10 +71,20 @@ describe("StreetParticles", () => {
       random: mulberry32(3),
       flyerLoader: silentLoader,
     });
-    expect(desktop.root.children).toHaveLength(3);
+    expect(desktop.root.children).toHaveLength(4);
     expect(desktop.root.children[0]).toBeInstanceOf(BatchedMesh);
     expect(desktop.root.children[1]).toBeInstanceOf(BatchedMesh);
     expect(desktop.root.children[2]).toBeInstanceOf(Points);
+    expect(desktop.root.children[3]).toBeInstanceOf(Mesh);
+    expect(desktop.root.children[3]!.visible).toBe(false);
+    desktop.setMood({ rainIntensity: 1, starStrength: 0 });
+    expect(desktop.root.children[2]!.visible).toBe(false);
+    expect(desktop.root.children[3]!.visible).toBe(true);
+    desktop.setMood({ rainIntensity: 0, starStrength: 1 });
+    expect(desktop.root.children[2]!.visible).toBe(false);
+    expect(desktop.root.children[3]!.visible).toBe(false);
+    desktop.setMood({ rainIntensity: 0, starStrength: 0 });
+    expect(desktop.root.children[2]!.visible).toBe(true);
     for (const child of desktop.root.children) {
       expect(child.castShadow).toBe(false);
       expect(child.receiveShadow).toBe(false);
@@ -90,9 +100,11 @@ describe("StreetParticles", () => {
       random: mulberry32(4),
       flyerLoader: silentLoader,
     });
-    expect(phone.root.children).toHaveLength(2);
+    expect(phone.root.children).toHaveLength(3);
     expect(phone.root.children[0]).toBeInstanceOf(BatchedMesh);
     expect(phone.root.children[1]).toBeInstanceOf(BatchedMesh);
+    expect(phone.root.children[2]).toBeInstanceOf(Mesh);
+    expect(phone.root.children[2]!.visible).toBe(false);
     phone.dispose();
   });
 

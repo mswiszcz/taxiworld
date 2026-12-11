@@ -1,9 +1,11 @@
 import {
   DECK_STEP,
+  DEFAULT_CITY_MOOD,
   STOP_ZONE,
   TICK_DT,
   VERTICAL_CLEARANCE,
   applyEffects,
+  applyMoodPhysics,
   applyVaultImpulse,
   createCarState,
   firstCarContact,
@@ -17,6 +19,7 @@ import {
   type CarSpec,
   type CarState,
   type CarView,
+  type CityMood,
   type CollisionWorld,
   type ContactBody,
   type DriveInput,
@@ -94,6 +97,7 @@ export type ServerCarState = Pick<
 export class CarPredictor {
   private car: CarState;
   private effects: ActiveEffect[];
+  private mood: CityMood;
   private pending: PendingInput[] = [];
   private traffic: readonly TrafficBody[] = [];
   private knocked = new Map<number, number>();
@@ -107,9 +111,15 @@ export class CarPredictor {
     private readonly world: CollisionWorld,
     start: ServerCarState,
     effects: readonly ActiveEffect[] = [],
+    mood: CityMood = DEFAULT_CITY_MOOD,
   ) {
     this.car = this.fromServer(start, createCarState([start.x, start.y], start.heading, world));
     this.effects = copyEffects(effects);
+    this.mood = mood;
+  }
+
+  setMood(mood: CityMood): void {
+    this.mood = mood;
   }
 
   get state(): Readonly<CarState> {
@@ -198,7 +208,8 @@ export class CarPredictor {
   }
 
   private step(input: DriveInput, ticksAhead: number, touched?: TrafficContact[]): StepResult {
-    const driven = applyEffects(this.spec, input, this.effects);
+    const effected = applyEffects(this.spec, input, this.effects);
+    const driven = applyMoodPhysics(effected.spec, effected.input, this.mood);
     const inStopZone = driven.input.inStopZone ?? this.stopZone?.(this.car.x, this.car.y) ?? false;
     const stepInput = inStopZone ? { ...driven.input, inStopZone } : driven.input;
     const result = stepCar(this.car, stepInput, driven.spec, this.world, TICK_DT);

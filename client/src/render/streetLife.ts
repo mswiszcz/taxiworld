@@ -370,6 +370,14 @@ export class StreetLife {
     this.foliageTime.value = time;
   }
 
+  setMoodGlow(boost: number): void {
+    const scalar = Math.max(1, boost);
+    for (const layer of [this.props, this.pack]) {
+      const mat = layer.glow.material;
+      if (mat instanceof MeshBasicMaterial) mat.color.setScalar(scalar);
+    }
+  }
+
   isBroken(id: number): boolean {
     return this.broken.has(id);
   }

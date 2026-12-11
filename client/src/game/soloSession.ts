@@ -6,6 +6,7 @@ import {
   CHAOS_ORB_CONFIG,
   CUSTOMERS,
   ChaosOrbDirector,
+  DEFAULT_CITY_MOOD,
   DRIFT_STOP_SPEED,
   DROPOFF_RADIUS,
   FARE_COMBO,
@@ -26,6 +27,7 @@ import {
   VERTICAL_CLEARANCE,
   addEffect,
   applyEffects,
+  applyMoodPhysics,
   applyVaultImpulse,
   baseFare,
   carContact,
@@ -61,6 +63,7 @@ import {
   type CityData,
   type CityEvent,
   type CityId,
+  type CityMood,
   type CollisionWorld,
   type CustomerView,
   type DriveInput,
@@ -439,6 +442,7 @@ export class SoloSession {
   private parcelIndex = 0;
   private readonly pickupRadius: number;
   private readonly chaosOrb: ChaosOrbDirector;
+  private mood: CityMood;
   private nextQuakeTremorAt = Infinity;
   private readonly queuedEvents: SoloEvent[] = [];
 
@@ -450,9 +454,11 @@ export class SoloSession {
     mode: SoloMode,
     private readonly random: () => number = Math.random,
     events: readonly CityEvent[] = [],
+    mood: CityMood = DEFAULT_CITY_MOOD,
   ) {
     this.spec = spec;
     this.mode = mode;
+    this.mood = mood;
     this.timeLeft = mode === "rookie" ? ROOKIE_SHIFT_SECONDS : SOLO_SHIFT_SECONDS;
     this.pickupRadius =
       PICKUP_RADIUS * (spec.perk?.id === "silentSneak" ? CAB_PERKS.silentSneakPickupFactor : 1);
@@ -499,6 +505,10 @@ export class SoloSession {
       this.random,
       { botsCanClaim: true, enabled: mode === "solo" },
     );
+  }
+
+  setMood(mood: CityMood): void {
+    this.mood = mood;
   }
 
   activeChaosOrb(): ChaosOrbSnapshot | null {
@@ -646,7 +656,12 @@ export class SoloSession {
 
   driftStep(input: DriveInput, dt: number): void {
     if (!this.finished) return;
-    const { spec, input: effectiveInput } = applyEffects(this.spec, input, this.effects);
+    const effected = applyEffects(this.spec, input, this.effects);
+    const { spec, input: effectiveInput } = applyMoodPhysics(
+      effected.spec,
+      effected.input,
+      this.mood,
+    );
     stepCar(this.car, effectiveInput, spec, this.world, dt);
     this.stepTraffic(dt);
   }
@@ -676,7 +691,8 @@ export class SoloSession {
       this.effects.length = 0;
       this.effects.push(...activeEffects);
 
-      const applied = applyEffects(this.spec, input, this.effects);
+      const effected = applyEffects(this.spec, input, this.effects);
+      const applied = applyMoodPhysics(effected.spec, effected.input, this.mood);
       effectiveSpec = applied.spec;
       const inStopZone = this.inStopZone();
       const stepInput = inStopZone ? { ...applied.input, inStopZone } : applied.input;

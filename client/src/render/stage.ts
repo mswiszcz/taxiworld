@@ -36,7 +36,7 @@ import { gradedToneMapped } from "./toneCurve.ts";
 import { hazeWalls } from "./fogTint.ts";
 import { MOOD_VISUALS, type MoodVisual } from "./moods.ts";
 import { SUN_DIRECTION, snapToShadowTexels } from "./shadowSnap.ts";
-import { applySkyShader, setSkyMood, updateSkyTime } from "./skyShader.ts";
+import { applySkyShader, setSkyLightning, setSkyMood, updateSkyTime } from "./skyShader.ts";
 import { setSkyReflection } from "./models/parts.ts";
 import type { StaticShadowFocus } from "./staticShadow.ts";
 
@@ -60,6 +60,15 @@ const TARGET_FRAME_MS: Record<QualityProfile["name"], number> = {
   phone: 33.3,
   low: 33.3,
 };
+
+function stormLightning(seconds: number): number {
+  const period = 8.7;
+  const phase = ((seconds % period) + period) % period;
+  if (phase > 0.45) return 0;
+  const first = Math.exp(-(((phase - 0.05) / 0.045) ** 2));
+  const second = 0.65 * Math.exp(-(((phase - 0.22) / 0.06) ** 2));
+  return Math.min(0.48, (first + second) * 0.48);
+}
 
 function skySphere(panorama: Texture): Mesh<SphereGeometry, MeshBasicMaterial> {
   const sphere = new Mesh(
@@ -183,6 +192,7 @@ export class Stage {
   private readonly sun = new DirectionalLight(SUN.color, SUN.intensity);
   private readonly fill = new HemisphereLight(FILL.sky, FILL.ground, FILL.intensity);
   private moodVisual: MoodVisual = MOOD_VISUALS.sunny;
+  private reducedMotion = false;
   private post: PostChain | undefined;
   private readonly speedFeel = new SpeedFeel();
   private readonly dprControl: AdaptiveDpr;
@@ -417,6 +427,14 @@ export class Stage {
     this.onDprChange?.(prev, next, frameMs);
   }
 
+  setReducedMotion(reduced: boolean): void {
+    this.reducedMotion = reduced;
+    if (reduced) {
+      setSkyLightning(0);
+      this.fill.intensity = this.moodVisual.fillIntensity;
+    }
+  }
+
   setMood(visual: MoodVisual): void {
     this.moodVisual = visual;
     this.sun.color.set(visual.sunColor);
@@ -425,7 +443,9 @@ export class Stage {
     this.fill.groundColor.set(visual.fillGround);
     this.fill.intensity = visual.fillIntensity;
     this.scene.environmentIntensity = visual.envIntensity;
+    this.post?.setBloom(visual.bloomStrength, visual.bloomThreshold);
     setSkyMood(visual);
+    if (visual.lightning <= 0 || this.reducedMotion) setSkyLightning(0);
     this.applyMoodFog(this.post ? "full" : "off");
   }
 
@@ -434,7 +454,9 @@ export class Stage {
     const fog = post === "off" ? gradedToneMapped(base) : base;
     this.baseFogColor.copy(fog);
     this.scene.background = fog;
-    this.scene.fog = new Fog(fog, FOG_NEAR, this.quality.fogFar * this.moodVisual.fogFarScale);
+    const fogFar = Math.max(240, this.quality.fogFar * this.moodVisual.fogFarScale);
+    const fogNear = Math.min(FOG_NEAR * this.moodVisual.fogNearScale, Math.max(40, fogFar - 70));
+    this.scene.fog = new Fog(fog, fogNear, fogFar);
   }
 
   addAfterRender(listener: () => void): () => void {
@@ -446,6 +468,14 @@ export class Stage {
     const nowSeconds = performance.now() / 1000;
     updateSkyTime(nowSeconds);
     this.post?.setTime(nowSeconds);
+    if (this.moodVisual.lightning > 0 && !this.reducedMotion) {
+      const flash = stormLightning(nowSeconds) * this.moodVisual.lightning;
+      setSkyLightning(flash);
+      this.fill.intensity = this.moodVisual.fillIntensity + flash * 0.65;
+    } else {
+      setSkyLightning(0);
+      this.fill.intensity = this.moodVisual.fillIntensity;
+    }
     if (this.staticShadow?.needsBake) {
       const bakeStart = performance.now();
       this.bakeStaticShadow?.();

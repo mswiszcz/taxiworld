@@ -14,6 +14,7 @@ import { riderArc, riderDoor } from "../game/riderMotion.ts";
 import type { Pose } from "../net/interpolation.ts";
 import { wheelGround } from "../render/groundTilt.ts";
 import { buildCar, PARKED } from "../render/models/car.ts";
+import type { MoodVisual } from "../render/moods.ts";
 import type { Passenger } from "../render/passengers.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
 import type { DrawnGround } from "../render/roadSink.ts";
@@ -216,6 +217,10 @@ export function cameraActors(
     rival: tableau.rival && placed(world, tableau.rival),
     focus: new Vector3(cab.x, cab.z, -cab.y),
     faceCamera: () => actors.update(frame),
+    setMood: (visual: Pick<MoodVisual, "lampScale" | "underglowScale">) => {
+      actors.setMood(visual);
+      actors.update(frame);
+    },
     cheer: (onCheer: NonNullable<WorldView["onCheer"]>) => {
       actors.cheer(CAPTURE_TIME);
       actors.onCheer = onCheer;
@@ -299,5 +304,34 @@ export function parkedCab(
     jumpers: [],
     parcels: [],
   });
-  return { root: new Group().add(rig.root, crowd.root), pose };
+  return {
+    root: new Group().add(rig.root, crowd.root),
+    pose,
+    setMood: (visual: Pick<MoodVisual, "lampScale" | "underglowScale">) => {
+      crowd.setMood(visual);
+      crowd.update({
+        time: CAPTURE_TIME,
+        dt: 0,
+        own: {
+          ...pose,
+          net: 0,
+          vx: 0,
+          vy: 0,
+          car: "cabbie",
+          persona: encodePersona(defaultPersona("male")),
+          tier: "plain",
+          effects: [],
+          look: DEFAULT_LOOK,
+          frame: rig.body.matrixWorld,
+        },
+        remotes: [],
+        traffic: new Map(),
+        customers: [],
+        hiddenCustomers: new Set(),
+        carrying: false,
+        jumpers: [],
+        parcels: [],
+      });
+    },
+  };
 }

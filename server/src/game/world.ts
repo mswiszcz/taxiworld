@@ -79,7 +79,7 @@ export class World {
     const { clock = Date.now, mood = DEFAULT_CITY_MOOD, ...simulationOptions } = options;
     this.clock = clock;
     this.mood = mood;
-    this.simulation = new Simulation({ city, shifts, ...simulationOptions });
+    this.simulation = new Simulation({ city, shifts, mood, ...simulationOptions });
     this.slots = new Map(city.data.adSlots.map((slot) => [slot.id, slot]));
     this.adRound = this.currentAdRound();
     this.adVersion = this.catalogVersion();

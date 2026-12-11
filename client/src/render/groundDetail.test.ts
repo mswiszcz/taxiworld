@@ -84,6 +84,19 @@ describe("applyGroundDetail", () => {
       expect(fragment).toContain("uniform vec2 uSoap;");
       expect(fragment).toContain("soapFoam");
     });
+
+    it("gates puddles to upward-facing decks when combined with triplanar bridge shading", () => {
+      const material = new MeshStandardMaterial();
+      applyGroundDetail(material, new Texture(), { triplanar: true, wetRoads: true });
+      const shader = {
+        uniforms: {} as Record<string, { value: unknown }>,
+        vertexShader: ShaderLib.standard.vertexShader,
+        fragmentShader: ShaderLib.standard.fragmentShader,
+      };
+      material.onBeforeCompile!(shader as never, undefined as never);
+      expect(shader.fragmentShader).toContain("puddle *= step(0.5, gn.y);");
+      expect(shader.fragmentShader).toContain("uniform vec4 uWetSheen;");
+    });
   });
 
   describe("without wet roads", () => {

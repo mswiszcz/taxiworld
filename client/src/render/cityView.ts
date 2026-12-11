@@ -8,6 +8,7 @@ import {
   MeshStandardMaterial,
   Vector2,
   Vector3,
+  Vector4,
   type BatchedMesh,
   type BufferGeometry,
   type Camera,
@@ -327,8 +328,9 @@ export class CityView {
   private readonly lastCullPos = new Vector3(Infinity, Infinity, Infinity);
   private readonly soapUniform = { value: new Vector2(0, 0) };
   private readonly quakeUniform = { value: new Vector2(0, 0) };
-  private readonly facadeMoodUniform = { value: new Vector3(0, 1, 1) };
+  private readonly facadeMoodUniform = { value: new Vector4(0, 1, 1, 0) };
   private readonly wetnessUniform = { value: 0 };
+  private readonly wetSheenUniform = { value: new Vector4(0.92, 0.91, 0.88, 0) };
   private readonly grassTime = { value: 0 };
 
   constructor(
@@ -696,6 +698,7 @@ export class CityView {
         wetRoads: true,
         soap: this.soapUniform,
         wetness: this.wetnessUniform,
+        wetSheen: this.wetSheenUniform,
       });
       this.staticShadow.apply(roadMaterial);
       mountBatch(
@@ -729,8 +732,17 @@ export class CityView {
       );
     }
     if (pack?.batches.bridges || geometry?.bridges) {
-      const bridgeMaterial = new MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
-      applyGroundDetail(bridgeMaterial, groundSurfaces, { triplanar: true });
+      const bridgeMaterial = reflectSky(
+        new MeshStandardMaterial({ vertexColors: true, roughness: 0.84 }),
+        0.3,
+      );
+      applyGroundDetail(bridgeMaterial, groundSurfaces, {
+        triplanar: true,
+        wetRoads: true,
+        soap: this.soapUniform,
+        wetness: this.wetnessUniform,
+        wetSheen: this.wetSheenUniform,
+      });
       this.staticShadow.apply(bridgeMaterial);
       const bridges = mountBatch("bridges", geometry?.bridges, bridgeMaterial, {
         cast: false,
@@ -1156,14 +1168,36 @@ export class CityView {
   }
 
   setMood(
-    visual: Pick<MoodVisual, "windowLitBoost" | "windowGlowScale" | "glassSkyScale" | "wetness">,
+    visual: Pick<
+      MoodVisual,
+      | "windowLitBoost"
+      | "windowGlowScale"
+      | "glassSkyScale"
+      | "windowNeonAccent"
+      | "signGlow"
+      | "adGlow"
+      | "streetGlow"
+      | "wetness"
+      | "wetSheenColor"
+      | "wetNeonMix"
+    >,
   ): void {
     this.facadeMoodUniform.value.set(
       visual.windowLitBoost,
       visual.windowGlowScale,
       visual.glassSkyScale,
+      visual.windowNeonAccent,
     );
     this.wetnessUniform.value = visual.wetness;
+    this.wetSheenUniform.value.set(
+      visual.wetSheenColor[0],
+      visual.wetSheenColor[1],
+      visual.wetSheenColor[2],
+      visual.wetNeonMix,
+    );
+    this.trims.setMoodGlow(visual.signGlow);
+    this.ads?.setMoodGlow(visual.adGlow);
+    this.streetLife.setMoodGlow(visual.streetGlow);
   }
 
   animate(time: number, camera: Vector3): void {

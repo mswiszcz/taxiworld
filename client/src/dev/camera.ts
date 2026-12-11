@@ -24,6 +24,8 @@ import { createPersonaKit } from "../render/persona/kit.ts";
 import { selectQuality, type QualityProfile } from "../render/quality.ts";
 import { MOOD_VISUALS } from "../render/moods.ts";
 import { Stage } from "../render/stage.ts";
+import { RainStreaks } from "../render/vfx/rainStreaks.ts";
+import { streetParticleBudget } from "../render/vfx/streetEnvironment.ts";
 import { fxMeshes, type MeshCost } from "./fxMeshes.ts";
 import type { PoolReport } from "../render/vfx/fxDirector.ts";
 import {
@@ -222,6 +224,7 @@ async function start(): Promise<void> {
       params.exhaust ?? 0,
     );
   if (actors) {
+    if (params.mood) actors.setMood(MOOD_VISUALS[params.mood]);
     stage.scene.add(actors.root);
     cityView.staticShadow.applyToTree(actors.root);
     maskLayer(actors.cab);
@@ -236,8 +239,18 @@ async function start(): Promise<void> {
       { roads: city.roads, areas: city.areas, events, streetLife: cityView.streetLife },
     );
   if (parked) {
+    if (params.mood) parked.setMood(MOOD_VISUALS[params.mood]);
     stage.scene.add(parked.root);
     cityView.staticShadow.applyToTree(parked.root);
+  }
+  const moodRainCount = params.mood ? streetParticleBudget(quality.name, false).rain : 0;
+  const moodRain =
+    params.mood && MOOD_VISUALS[params.mood].rainIntensity > 0 && moodRainCount > 0
+      ? new RainStreaks({ count: moodRainCount })
+      : undefined;
+  if (moodRain && params.mood) {
+    moodRain.setIntensity(MOOD_VISUALS[params.mood].rainIntensity);
+    stage.scene.add(moodRain.mesh);
   }
   const chase =
     parked &&
@@ -269,6 +282,10 @@ async function start(): Promise<void> {
     );
     stage.focus(actors ? actors.focus : focus);
     actors?.faceCamera();
+    if (moodRain) {
+      const anchor = actors ? actors.focus : focus;
+      moodRain.update(1.25, anchor.x, anchor.y, anchor.z, world.groundHeight(anchor.x, -anchor.z));
+    }
   };
 
   place();

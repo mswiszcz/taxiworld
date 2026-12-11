@@ -3,6 +3,7 @@ import {
   CAB_PERKS,
   CARS,
   CHAOS_ORBS,
+  CITY_MOOD_META,
   DEFAULT_CITY_MOOD,
   DROPOFF_RADIUS,
   FINAL_COUNTDOWN_SECONDS,
@@ -507,6 +508,7 @@ export class Match {
       };
       scene.onDevMoodChange = (mood, rushBlend) => {
         this.mood = mood;
+        this.predictor?.setMood(mood);
         if (rushBlend !== this.rushMoodBlend) {
           this.devRushOverride = rushBlend;
           this.rushMoodBlend = rushBlend;
@@ -857,6 +859,7 @@ export class Match {
     this.rushAnnounced = false;
     this.lastStreakTier = "plain";
     this.ownMorph?.reset(false);
+    const moodMeta = CITY_MOOD_META[this.mood];
     if (message.chargedStart) {
       this.hud?.shout({
         main: "CHARGED START!",
@@ -866,6 +869,7 @@ export class Match {
         tone: "pickup",
         durationMs: 2600,
       });
+      if (moodMeta.perk) this.hud?.toast(`${moodMeta.icon} ${moodMeta.banner} · ${moodMeta.perk}`);
     } else if (message.hotDrop) {
       this.hud?.shout({
         main: "HOT DROP!",
@@ -873,6 +877,15 @@ export class Match {
         tag: "WAVE LIVE",
         sub: "GO CATCH THE LEADERS!",
         tone: "pickup",
+        durationMs: 2200,
+      });
+      if (moodMeta.perk) this.hud?.toast(`${moodMeta.icon} ${moodMeta.banner} · ${moodMeta.perk}`);
+    } else if (moodMeta.perk) {
+      this.hud?.shout({
+        main: `${moodMeta.icon} ${moodMeta.banner}`,
+        value: moodMeta.perk,
+        tag: moodMeta.tag,
+        tone: "bonus",
         durationMs: 2200,
       });
     }
@@ -904,7 +917,13 @@ export class Match {
         this.predictor.setStopZone(stopZone);
         this.predictor.reconcile(server, snapshot.self.lastInputSeq, snapshot.self.effects);
       } else {
-        this.predictor = new CarPredictor(this.spec, this.world, server, snapshot.self.effects);
+        this.predictor = new CarPredictor(
+          this.spec,
+          this.world,
+          server,
+          snapshot.self.effects,
+          this.mood,
+        );
         this.predictor.setStopZone(stopZone);
         this.ownMorph?.reset(snapshot.self.effects.some((effect) => effect.kind === "juggernaut"));
         this.scene?.camera.reset();

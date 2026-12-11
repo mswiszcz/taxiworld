@@ -6,6 +6,7 @@ import type { ScatterItem } from "../scatter.ts";
 export interface StreetParticleBudget {
   litter: number;
   dust: number;
+  rain: number;
   radius: number;
   wakeRange: number;
 }
@@ -17,12 +18,12 @@ export function streetParticleBudget(
   reducedMotion: boolean,
 ): StreetParticleBudget {
   if (reducedMotion || profile === "low") {
-    return { litter: 0, dust: 0, radius: 0, wakeRange: 0 };
+    return { litter: 0, dust: 0, rain: 0, radius: 0, wakeRange: 0 };
   }
   if (profile === "phone") {
-    return { litter: 28, dust: 0, radius: 38, wakeRange: 44 };
+    return { litter: 28, dust: 0, rain: 180, radius: 38, wakeRange: 44 };
   }
-  return { litter: 64, dust: 110, radius: 46, wakeRange: 52 };
+  return { litter: 64, dust: 110, rain: 360, radius: 46, wakeRange: 52 };
 }
 
 interface PolygonBox {

@@ -1182,8 +1182,8 @@ describe("Party record", () => {
 
   describe("round mood selection", () => {
     it("passes an explicit host mood to the created round world", async () => {
-      const { world } = await startedParty(1, { mood: "dusk" });
-      expect(world.options.mood).toBe("dusk");
+      const { world } = await startedParty(1, { mood: "sunset" });
+      expect(world.options.mood).toBe("sunset");
     });
 
     it("resolves random mood using random() to a concrete city mood", async () => {

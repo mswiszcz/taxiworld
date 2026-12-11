@@ -62,6 +62,7 @@ import {
   advanceGoal,
   applyCityEvents,
   applyEffects,
+  applyMoodPhysics,
   applyVaultImpulse,
   baseFare,
   withFlatBridgesDemoted,
@@ -105,6 +106,7 @@ import {
   type CityData,
   type CityEvent,
   type CityId,
+  type CityMood,
   type CoinSite,
   type DriftBoostTier,
   type EscortSource,
@@ -298,6 +300,7 @@ export interface SimulationOptions {
   adBonus?: AdBonusIssuer;
   random?: () => number;
   botTarget?: number;
+  mood?: CityMood;
   party?: PartyMode;
   hotShift?: HotShiftMode;
   chaosOrbBots?: boolean;
@@ -404,6 +407,7 @@ export class Simulation implements ItemContext {
   private readonly shiftSpawns: Vec2[];
   private readonly hotShiftSpawn: Vec2 | null = null;
   private readonly botTarget: number;
+  private readonly mood: CityMood;
   private readonly chaosOrbBots: boolean;
   private readonly benched = new Set<Cab>();
   private readonly benchedAway = new Set<Cab>();
@@ -422,6 +426,7 @@ export class Simulation implements ItemContext {
       ? mulberry32(options.hotShift.seed)
       : (options.random ?? Math.random);
     this.botTarget = options.hotShift ? 0 : (options.botTarget ?? WORLD_BOT_FILL);
+    this.mood = options.mood ?? "sunny";
     this.chaosOrbBots = options.chaosOrbBots ?? process.env.CHAOS_ORB_BOTS_ENABLED !== "false";
     const { data, hotspots } = options.city;
     this.customers = new CustomerPool(
@@ -1373,7 +1378,8 @@ export class Simulation implements ItemContext {
 
   private stepCab(cab: Cab): StepResult {
     if (cab.tubeExpress) return this.stepTubeExpress(cab);
-    const { spec, input } = applyEffects(cab.spec, cab.input, cab.effects);
+    const effected = applyEffects(cab.spec, cab.input, cab.effects);
+    const { spec, input } = applyMoodPhysics(effected.spec, effected.input, this.mood);
     const { x, y, vx, vy } = cab.car;
     const juggernaut = hasEffect(cab.effects, "juggernaut");
     const heavySmash =

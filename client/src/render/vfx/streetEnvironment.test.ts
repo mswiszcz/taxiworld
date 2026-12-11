@@ -2,19 +2,21 @@ import { describe, expect, it } from "vitest";
 import { StreetEnvironment, streetParticleBudget } from "./streetEnvironment.ts";
 
 describe("streetParticleBudget", () => {
-  it("gives desktop both reactive litter and GPU dust motes", () => {
+  it("gives desktop reactive litter, GPU dust motes, and GPU rain streaks", () => {
     expect(streetParticleBudget("desktop", false)).toEqual({
       litter: 64,
       dust: 110,
+      rain: 360,
       radius: 46,
       wakeRange: 52,
     });
   });
 
-  it("gives phone only reduced litter and no dust motes", () => {
+  it("gives phone reduced litter and rain streaks with no dust motes", () => {
     expect(streetParticleBudget("phone", false)).toEqual({
       litter: 28,
       dust: 0,
+      rain: 180,
       radius: 38,
       wakeRange: 44,
     });
@@ -24,6 +26,7 @@ describe("streetParticleBudget", () => {
     expect(streetParticleBudget("low", false)).toEqual({
       litter: 0,
       dust: 0,
+      rain: 0,
       radius: 0,
       wakeRange: 0,
     });
@@ -33,12 +36,14 @@ describe("streetParticleBudget", () => {
     expect(streetParticleBudget("desktop", true)).toEqual({
       litter: 0,
       dust: 0,
+      rain: 0,
       radius: 0,
       wakeRange: 0,
     });
     expect(streetParticleBudget("phone", true)).toEqual({
       litter: 0,
       dust: 0,
+      rain: 0,
       radius: 0,
       wakeRange: 0,
     });

@@ -135,16 +135,34 @@ describe("Lobby", () => {
     expect(messages[0]).toMatchObject({ t: "welcome", hotDrop: true });
   });
 
-  it("rotates public wave moods across sunny, dusk, sunset, and wet", async () => {
-    quietLobby();
+  it("rotates public wave moods across sunny, sunset, and wet", async () => {
+    host = new InProcessWorldHost({
+      loadCity: async () => runtime,
+      shifts: noShifts,
+      random: seededRandom(),
+    });
+    let now = 0;
+    lobby = new Lobby(host, { botTarget: 0, clock: () => now });
     const moods: unknown[] = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 3; i++) {
       const { messages, client } = hostRecorder();
       await lobby.join("london", TEST_DAY, profileFor(`w${i}`), client);
       moods.push((messages[0] as Extract<ServerMessage, { t: "welcome" }>).mood);
-      await vi.advanceTimersByTimeAsync((PUBLIC_ROUND.joinWindowSeconds + 1) * 1000);
+      now += (PUBLIC_ROUND.joinWindowSeconds + 1) * 1000;
     }
-    expect(moods).toEqual(["sunny", "dusk", "sunset", "wet"]);
+    expect(moods).toEqual(["sunny", "sunset", "wet"]);
+  });
+
+  it("offsets the initial public wave mood by round window so fresh lobbies vary", async () => {
+    host = new InProcessWorldHost({
+      loadCity: async () => runtime,
+      shifts: noShifts,
+      random: seededRandom(),
+    });
+    lobby = new Lobby(host, { botTarget: 0, clock: () => PUBLIC_ROUND.seconds * 1000 });
+    const { messages, client } = hostRecorder();
+    await lobby.join("london", TEST_DAY, profileFor("evening"), client);
+    expect((messages[0] as Extract<ServerMessage, { t: "welcome" }>).mood).toBe("sunset");
   });
 
   describe("when reconnecting within the grace period", () => {

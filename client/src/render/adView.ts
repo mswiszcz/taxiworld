@@ -264,6 +264,7 @@ export class AdView {
   private readonly atlases: Record<AtlasKey, AdAtlas>;
   private readonly textures = new Map<string, Promise<Texture | undefined>>();
   private readonly faceGroups: FaceGroup[] = [];
+  private readonly faceMaterials: { material: MeshStandardMaterial; base: number }[] = [];
   private readonly slotFaces = new Map<
     number,
     { kind: AdSlotKind; atlas: AtlasKey; uvRect: InstancedBufferAttribute; indices: number[] }
@@ -493,24 +494,26 @@ export class AdView {
         atlas.placeholderRect,
       );
       this.own(geometry);
+      const baseEmissive = kind === "wall" ? WALL_AD_FLOOR : 0;
       const material = this.own(
         applyAtlasUv(
           new MeshStandardMaterial({
             color: WHITE,
             roughness: 0.6,
             map: atlas.texture,
+            emissive: WHITE,
+            emissiveMap: atlas.texture,
+            emissiveIntensity: baseEmissive,
             ...(kind === "wall"
               ? {
                   ...WALL_OFFSET,
                   side: DoubleSide,
-                  emissive: WHITE,
-                  emissiveMap: atlas.texture,
-                  emissiveIntensity: WALL_AD_FLOOR,
                 }
               : {}),
           }),
         ),
       );
+      this.faceMaterials.push({ material, base: baseEmissive });
       const mesh = instancedMesh(
         geometry,
         material,
@@ -557,6 +560,7 @@ export class AdView {
         }),
       ),
     );
+    this.faceMaterials.push({ material, base: BUS_STOP_AD_FLOOR });
     const mesh = instancedMesh(
       geometry,
       material,
@@ -574,6 +578,13 @@ export class AdView {
       void this.ensureCreative("portrait", creativeId, false);
     });
     uvRect.needsUpdate = true;
+  }
+
+  setMoodGlow(boost: number): void {
+    const extra = Math.max(0, boost);
+    for (const { material, base } of this.faceMaterials) {
+      material.emissiveIntensity = base + extra;
+    }
   }
 
   private syncFaces(): void {

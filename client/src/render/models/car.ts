@@ -137,6 +137,14 @@ function memo<Key, Value>(cache: Map<Key, Value>, key: Key, make: () => Value): 
   return value;
 }
 const headlights = new Map<string, MeshStandardMaterial>();
+let cabMoodGlow = 1;
+
+export function setCabMoodGlow(scale: number): void {
+  cabMoodGlow = Math.max(0.5, scale);
+  for (const material of headlights.values()) {
+    material.emissiveIntensity = HEADLIGHT_GLOW * cabMoodGlow;
+  }
+}
 
 export function glassMaterial(tint: string | undefined): MeshStandardMaterial {
   return memo(glasses, tint ?? "", () => {
@@ -184,7 +192,7 @@ function headlight(tint: string | undefined): MeshStandardMaterial {
         name: "light_head",
         color: tint ?? "#fff6d8",
         emissive: tint ?? "#fff0c0",
-        emissiveIntensity: HEADLIGHT_GLOW,
+        emissiveIntensity: HEADLIGHT_GLOW * cabMoodGlow,
         roughness: 0.3,
         flatShading: true,
       }),
@@ -813,13 +821,15 @@ export function buildCar(
   const chassis = onChassis(model);
   chassis.position.y = BODY_PIVOT + stanceDrop;
   let underglowMat: MeshBasicMaterial | undefined;
+  let underglowBase: Color | undefined;
   const spectrumUnderglow = look.underglow === "spectrum";
   if (use === "live" && look.underglow && typeof document !== "undefined") {
     const glowGeometry = new PlaneGeometry(halfLength * 2.15, halfWidth * 2.25);
     glowGeometry.rotateX(-Math.PI / 2);
+    underglowBase = new Color(spectrumUnderglow ? UNDERGLOW_DEFAULT : look.underglow);
     underglowMat = new MeshBasicMaterial({
       map: underglowTexture(),
-      color: spectrumUnderglow ? UNDERGLOW_DEFAULT : look.underglow,
+      color: underglowBase.clone().multiplyScalar(cabMoodGlow),
       transparent: true,
       opacity: 0.85,
       blending: AdditiveBlending,
@@ -922,12 +932,19 @@ export function buildCar(
       const sz = 1 + pose.squash * 0.5 - pose.stretchX * 0.45 - pose.stretchY * 0.35;
       chassis.scale.set(sx, sy, sz);
 
-      if (underglowMat && spectrumUnderglow) {
-        glowTime += dt;
-        underglowMat.color.setHSL((glowTime * SPECTRUM_RATE) % 1, 0.95, 0.56);
+      if (underglowMat) {
+        if (spectrumUnderglow) {
+          glowTime += dt;
+          underglowMat.color
+            .setHSL((glowTime * SPECTRUM_RATE) % 1, 0.95, 0.56)
+            .multiplyScalar(cabMoodGlow);
+        } else if (underglowBase) {
+          underglowMat.color.copy(underglowBase).multiplyScalar(cabMoodGlow);
+        }
       }
 
-      brake.emissiveIntensity = frame.braking ? BRAKE_GLOW : BRAKE_IDLE;
+      const brakeBoost = Math.max(1, 0.7 + cabMoodGlow * 0.3);
+      brake.emissiveIntensity = (frame.braking ? BRAKE_GLOW : BRAKE_IDLE) * brakeBoost;
       reverse.emissiveIntensity = frame.reversing ? REVERSE_GLOW : 0;
 
       doorTime += dt;

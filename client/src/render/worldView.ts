@@ -92,7 +92,7 @@ import { InstanceLayer } from "./instanceLayer.ts";
 import { BusAdLayer } from "./busAds.ts";
 import { JuggernautMorph, type MorphPose, type ScaleMode } from "./juggernautMorph.ts";
 import { TrafficBrakes } from "./trafficBrake.ts";
-import { buildCar, glassMaterial, takeGlass } from "./models/car.ts";
+import { buildCar, glassMaterial, setCabMoodGlow, takeGlass } from "./models/car.ts";
 import { isModelLoaded, loadModelFile } from "./models/library.ts";
 import { applySharedStaticShadowMaterial } from "./staticShadow.ts";
 import { glowGeometry } from "./models/effects.ts";
@@ -1792,8 +1792,9 @@ export class WorldView {
     return layer;
   }
 
-  setMood(visual: Pick<MoodVisual, "lampScale">): void {
+  setMood(visual: Pick<MoodVisual, "lampScale" | "underglowScale">): void {
     this.halos.setMoodScale(visual.lampScale);
+    setCabMoodGlow(visual.underglowScale);
   }
 
   private own<T extends Material>(material: T): T {

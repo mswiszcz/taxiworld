@@ -1,5 +1,6 @@
 import {
   CanvasTexture,
+  Color,
   Group,
   MeshStandardMaterial,
   SRGBColorSpace,
@@ -59,6 +60,37 @@ export function createShopSignTexture(): CanvasTexture | undefined {
   return texture;
 }
 
+export function createShopSignEmissiveTexture(): CanvasTexture | undefined {
+  if (typeof document === "undefined") return undefined;
+  const canvas = document.createElement("canvas");
+  canvas.width = SIGN_WIDTH;
+  canvas.height = SIGN_HEIGHT;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return undefined;
+
+  ctx.fillStyle = "#000000";
+  ctx.fillRect(0, 0, SIGN_WIDTH, SIGN_HEIGHT);
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = "900 32px Impact, 'Arial Black', sans-serif";
+  const neonGlow = ["#2ce8ff", "#ff4a7a", "#ffd147", "#ff8d3b"];
+  SIGN_BANDS.forEach((band, index) => {
+    ctx.strokeStyle = neonGlow[index % neonGlow.length]!;
+    ctx.lineWidth = 4;
+    ctx.strokeRect(10, band.y + 5, SIGN_WIDTH - 20, 40);
+    ctx.fillStyle = neonGlow[index % neonGlow.length]!;
+    ctx.fillText(band.label, SIGN_WIDTH / 2, band.y + 26);
+  });
+
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  texture.flipY = false;
+  texture.anisotropy = 4;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 export class StreetTrimView {
   readonly root = new Group();
   private readonly layers = new Map<TrimPiece, InstanceLayer>();
@@ -69,11 +101,15 @@ export class StreetTrimView {
     flatShading: true,
   });
   private readonly signTexture = createShopSignTexture();
+  private readonly signEmissiveTexture = createShopSignEmissiveTexture();
   private readonly shopMaterial = new MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.82,
     flatShading: true,
     map: this.signTexture ?? null,
+    emissive: new Color("#ffffff"),
+    emissiveMap: this.signEmissiveTexture ?? null,
+    emissiveIntensity: 0,
   });
   private last: [number, number] | undefined;
 
@@ -116,6 +152,10 @@ export class StreetTrimView {
     return [...this.layers.values()].reduce((sum, layer) => sum + layer.drawn, 0);
   }
 
+  setMoodGlow(intensity: number): void {
+    this.shopMaterial.emissiveIntensity = Math.max(0, intensity);
+  }
+
   update(camera: Vector3): void {
     const [x, y] = [camera.x, -camera.z];
     if (this.last && Math.hypot(x - this.last[0], y - this.last[1]) < REFRESH) return;
@@ -138,6 +178,7 @@ export class StreetTrimView {
     this.material.dispose();
     this.shopMaterial.dispose();
     this.signTexture?.dispose();
+    this.signEmissiveTexture?.dispose();
     this.root.clear();
   }
 }
