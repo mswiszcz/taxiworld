@@ -4134,6 +4134,21 @@ export class Simulation implements ItemContext {
       if (cab.profile.bot && botBuses >= botCap) continue;
       const portal = this.liveEvent.busPortalNear(cab.car.x, cab.car.y, this.now);
       if (!portal) continue;
+      let converted = 0;
+      if (cab.fare || cab.fareQueue.length > 0) {
+        const carriedFares = [...(cab.fare ? [cab.fare] : []), ...cab.fareQueue];
+        for (const fare of carriedFares) {
+          const legs = [fare.destinationIndex, ...fare.later.map((leg) => leg.destinationIndex)];
+          for (const dest of legs) {
+            if (cab.tourDestinations.length >= LIVE_EVENT_CONFIG.tourBusCapacity) break;
+            cab.tourDestinations.push(dest);
+            converted++;
+          }
+          if (cab.tourDestinations.length >= LIVE_EVENT_CONFIG.tourBusCapacity) break;
+        }
+        cab.fare = null;
+        cab.fareQueue = [];
+      }
       addEffect(cab.effects, "tourBus", LIVE_EVENT_CONFIG.tourBusSeconds);
       cab.car.nitro = Math.min(1, cab.car.nitro + 0.5);
       if (cab.profile.bot) botBuses++;
@@ -4141,6 +4156,7 @@ export class Simulation implements ItemContext {
         kind: "busPortalEntered",
         net: cab.net,
         portalId: portal.id,
+        ...(converted > 0 && { converted }),
       });
     }
   }

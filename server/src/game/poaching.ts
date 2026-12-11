@@ -233,6 +233,7 @@ export function ramPoaches(
   now: number,
   isCrown = false,
 ): boolean {
+  if (isTourBus(attacker)) return false;
   if (!isBoostAttacking(attacker, now)) return false;
   if (!carriesHotPotato(victim) && !carriesRobber(victim) && !carriesVip(victim) && !isCrown) {
     return false;

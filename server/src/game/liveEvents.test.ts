@@ -757,7 +757,7 @@ describe("Live Events in Simulation", () => {
     expect(sim.activeLiveEvent()?.hotPotatoes).toBeUndefined();
   });
 
-  it("runs Tourist Flood Hop-On/Hop-Off end-to-end: preserves active fare then blocks new regular fares, scoops up to 8 routed Tourists, drive-through Hop-Off pays Crowd Multiplier & scoops waiting Tourists in one sweep, supports steal/shakedown/auto-unload", () => {
+  it("runs Tourist Flood Hop-On/Hop-Off end-to-end: converts active/group fares on portal entry, blocks new regular pickups & poaches, scoops up to 8 routed Tourists, drive-through Hop-Off pays Crowd Multiplier & scoops waiting Tourists in one sweep, supports steal/shakedown/auto-unload", () => {
     const city = createCityRuntime("london", buildTestCity());
     const { sim } = setup({ city });
     const busA = join(sim, "busA");
@@ -767,8 +767,15 @@ describe("Live Events in Simulation", () => {
     park(busB, [0, 380]);
     park(regularCab, [300, 380]);
 
-    // Give busA an active regular fare BEFORE entering the Bus Portal
+    // Give busA an active multi-stop group fare BEFORE entering the Bus Portal
     const existingFare = carrying(sim, busA);
+    const laterDest = existingFare.destinationIndex === 0 ? 1 : 0;
+    existingFare.later.push({
+      destination: city.data.landmarks[laterDest]!,
+      destinationIndex: laterDest,
+      distance: 200,
+    });
+    const expectedConverted = [existingFare.destinationIndex, laterDest];
 
     expect(sim.forceLiveEvent("touristFlood")).toBe(true);
     const eventView = sim.activeLiveEvent();
@@ -790,25 +797,34 @@ describe("Live Events in Simulation", () => {
     expect(sim.customers.all.some((c) => c.id === kerbTourists[0]!.id)).toBe(true);
     park(regularCab, [300, 380]);
 
-    // 2. Opt-in Red Bus Portal morphs busA into a Double-Decker WITHOUT erasing existingFare
-    const portal = eventView!.busPortals![0]!;
+    // 2. Opt-in Red Bus Portal morphs busA into a Double-Decker and immediately converts active group fare to Tourists
+    const portal =
+      eventView!.busPortals!.find((p) =>
+        expectedConverted.every((idx) => {
+          const d = city.dropoffs[idx]!;
+          return Math.hypot(p.x - d[0], p.y - d[1]) > LIVE_EVENT_CONFIG.tourHopOffRadius + 5;
+        }),
+      ) ?? eventView!.busPortals![0]!;
     busA.car.nitro = 0.2;
     park(busA, [portal.x + 1, portal.y]);
     const portalEvents = sim.step();
     expect(ofKind(portalEvents, "busPortalEntered")).toEqual([
-      { kind: "busPortalEntered", net: busA.net, portalId: portal.id },
+      { kind: "busPortalEntered", net: busA.net, portalId: portal.id, converted: 2 },
     ]);
     expect(hasEffect(busA.effects, "tourBus")).toBe(true);
     expect(busA.car.nitro).toBeCloseTo(0.7, 2);
-    expect(busA.fare?.customerId).toBe(existingFare.customerId);
-    // Pre-existing regular fare still delivers cleanly while tourBus is active
-    const existingDrop = city.dropoffs[existingFare.destinationIndex]!;
-    park(busA, [existingDrop[0], existingDrop[1]]);
-    const finishExisting = sim.step();
-    expect(ofKind(finishExisting, "dropoff").some((e) => e.net === busA.net)).toBe(true);
     expect(busA.fare).toBeNull();
+    expect(busA.fareQueue).toHaveLength(0);
+    expect(busA.tourDestinations).toEqual(expectedConverted);
+    expect(sim.selfState(busA).tourists).toBe(2);
+    expect(sim.selfState(busA).tourStops).toEqual(
+      expect.arrayContaining([
+        { landmark: existingFare.destinationIndex, count: 1 },
+        { landmark: laterDest, count: 1 },
+      ]),
+    );
 
-    // 2b. Once fare === null, a Tour Bus CANNOT accidentally pick up a new regular kerb fare!
+    // 2b. A Tour Bus CANNOT pick up new regular kerb fares AND CANNOT poach a rival's VIP fare!
     const regularKerb = sim.customers.all.find((c) => !c.role);
     expect(regularKerb).toBeDefined();
     park(busA, [...regularKerb!.position]);
@@ -816,11 +832,24 @@ describe("Live Events in Simulation", () => {
     expect(busA.fare).toBeNull();
     expect(sim.customers.all.some((c) => c.id === regularKerb!.id)).toBe(true);
 
-    // Portal stays reusable for busB!
+    const vipFare = carrying(sim, regularCab);
+    vipFare.passenger = "vip";
+    vipFare.aboardSeconds = 10;
+    const poachAttempt = ramCab(sim, busA, regularCab);
+    expect(ofKind(poachAttempt, "poach")).toHaveLength(0);
+    expect(busA.fare).toBeNull();
+    expect(regularCab.fare?.customerId).toBe(vipFare.customerId);
+    regularCab.fare = null;
+    busA.tourDestinations = [];
+
+    // Portal stays reusable for busB (empty fare -> no converted field)!
     park(busB, [portal.x + 1, portal.y]);
     const portalBEvents = sim.step();
-    expect(ofKind(portalBEvents, "busPortalEntered")).toHaveLength(1);
+    expect(ofKind(portalBEvents, "busPortalEntered")).toEqual([
+      { kind: "busPortalEntered", net: busB.net, portalId: portal.id },
+    ]);
     expect(hasEffect(busB.effects, "tourBus")).toBe(true);
+    expect(busB.tourDestinations).toHaveLength(0);
     park(busB, [0, 380]);
 
     // 3. Drive-through Hop-On loads routed Tourists onto top deck (busA scoops while cruising at 22 m/s)

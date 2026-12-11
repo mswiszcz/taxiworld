@@ -220,12 +220,15 @@ export class BotPilot {
       }
       case "chase": {
         const target = [...world.cabs()].find((other) => other.net === goal.net);
+        const bus = isTourBus(cab);
         const canStealTour =
           target &&
-          isTourBus(cab) &&
+          bus &&
           cab.tourDestinations.length < LIVE_EVENT_CONFIG.tourBusCapacity &&
           carriesTourists(target);
-        if (!target || (!isFullPoachable(target, world) && !canStealTour) || cab.fare) return false;
+        if (!target || (!(!bus && isFullPoachable(target, world)) && !canStealTour) || cab.fare) {
+          return false;
+        }
         if (world.now >= this.chaseUntil) return false;
         goal.position = [target.car.x, target.car.y];
         return true;
@@ -381,12 +384,13 @@ export class BotPilot {
     if (!chasing && world.now < this.chaseUntil + restSeconds) return null;
     if (world.now - cab.lastPoachAt < POACH.botCooldownSeconds) return null;
     const { x, y } = cab.car;
+    const bus = isTourBus(cab);
     for (const other of world.cabs()) {
       const canStealTour =
-        isTourBus(cab) &&
+        bus &&
         cab.tourDestinations.length < LIVE_EVENT_CONFIG.tourBusCapacity &&
         carriesTourists(other);
-      if (other === cab || (!isFullPoachable(other, world) && !canStealTour)) continue;
+      if (other === cab || (!(!bus && isFullPoachable(other, world)) && !canStealTour)) continue;
       const position: Vec2 = [other.car.x, other.car.y];
       const isHotTarget =
         carriesHotPotato(other) ||

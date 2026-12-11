@@ -1022,7 +1022,7 @@ export type GameEvent =
   | { kind: "liveEventStarted"; event: LiveEventKind; landmark: number; sites?: number[] }
   | { kind: "sirenPicked"; net: number; sirenId: number }
   | { kind: "getawayGadget"; net: number; item: ItemId }
-  | { kind: "busPortalEntered"; net: number; portalId: number }
+  | { kind: "busPortalEntered"; net: number; portalId: number; converted?: number }
   | {
       kind: "tourScoop";
       net: number;

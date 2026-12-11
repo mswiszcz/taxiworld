@@ -1308,11 +1308,18 @@ export class Match {
       case "busPortalEntered":
         this.burstAtCab(event.net, ["#ef4444", "#ffffff", "#ffd60a"], 28);
         if (mine) {
+          const converted = event.converted ?? 0;
           hud.shout({
             main: "🚌 DOUBLE-DECKER!",
-            value: `${LIVE_EVENT_CONFIG.tourBusSeconds}s`,
+            value:
+              converted > 0
+                ? `${converted} ${converted === 1 ? "RIDER" : "RIDERS"} → TOUR!`
+                : `${LIVE_EVENT_CONFIG.tourBusSeconds}s`,
             tag: "HOP-ON · HOP-OFF",
-            sub: "DRIVE BY CYAN TOURISTS · SWEEP THEIR STOPS!",
+            sub:
+              converted > 0
+                ? "YOUR FARE JOINED THE TOUR · SWEEP THEIR STOPS & SCOOP MORE!"
+                : "DRIVE BY CYAN TOURISTS · SWEEP THEIR STOPS!",
             tone: "item-rare",
             durationMs: 2500,
           });
@@ -2333,6 +2340,7 @@ export class Match {
 
   private animateRiders(event: GameEvent, mine: boolean): void {
     if (event.kind === "fareFailed") this.boarding?.riders.leaveActive(event.net);
+    if (event.kind === "busPortalEntered") this.boarding?.riders.leave(event.net);
     if (event.kind === "pickup") {
       const customer = this.snapshot?.customers.find((c) => c.id === event.customerId);
       this.boarding?.board(event.net, event.customerId, event.stops, customer, this.time);
