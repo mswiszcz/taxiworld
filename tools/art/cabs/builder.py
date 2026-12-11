@@ -220,8 +220,8 @@ def _compute_metrics(spec: CabSpec, body_mesh, spots, fender_hw, sign_at, plate_
 
     rear_trunk_zs = [v.co.z for v in body_mesh.vertices if x_min + 0.08 <= v.co.x <= x_min + 0.48 and abs(v.co.y) < fender_hw * 0.6 and v.co.z > wheel_radius * 1.4]
     deck = max(rear_trunk_zs) if rear_trunk_zs else belt
-    if spec.stem == "SM_Vehicle_Land_Hatchback":
-        tail_edge = (x_min + 0.48, roof + 0.04)
+    if spec.stem == "SM_Vehicle_Land_Hatchback" or spec.extra == "hatch_interior":
+        tail_edge = (x_min + 0.56, roof + 0.02)
     elif spec.stem == "SM_Vehicle_Land_SUV":
         tail_edge = (x_min + 0.22, roof + 0.02)
     elif spec.stem == "SM_Vehicle_Land_Van":

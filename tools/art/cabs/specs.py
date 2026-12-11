@@ -99,7 +99,7 @@ CAB_SPECS: dict[str, CabSpec] = {
         has_stock_spoiler=False,
         procedural=True,
         body_tris=3680,
-        band_z=0.78,
+        band_z=0.76,
     ),
     "roadster": CabSpec(
         stem="SM_Vehicle_Land_Muscle_01",
@@ -109,7 +109,7 @@ CAB_SPECS: dict[str, CabSpec] = {
         has_stock_spoiler=True,
         procedural=True,
         body_tris=3680,
-        band_z=0.72,
+        band_z=0.67,
     ),
     "cruiser": CabSpec(
         stem="SM_Vehicle_Land_Sedan_02",
@@ -121,7 +121,7 @@ CAB_SPECS: dict[str, CabSpec] = {
         extra="promo_cruiser",
         procedural=True,
         body_tris=2950,
-        band_z=0.78,
+        band_z=0.74,
     ),
     "hatch": CabSpec(
         stem="SM_Vehicle_Land_SUV",
@@ -132,7 +132,7 @@ CAB_SPECS: dict[str, CabSpec] = {
         extra="hatch_interior",
         procedural=True,
         body_tris=3050,
-        band_z=0.78,
+        band_z=0.71,
     ),
     "float": CabSpec(
         stem="SM_Vehicle_Land_Farm_Truck",
@@ -146,7 +146,7 @@ CAB_SPECS: dict[str, CabSpec] = {
         extra="float_crewcab",
         procedural=True,
         body_tris=3200,
-        band_z=0.74,
+        band_z=0.77,
     ),
     "cart": CabSpec(
         stem="SM_Vehicle_Land_Airport_PassengerCar",
@@ -158,7 +158,7 @@ CAB_SPECS: dict[str, CabSpec] = {
         extra="cart_canopy",
         procedural=True,
         body_tris=2600,
-        band_z=0.58,
+        band_z=0.62,
     ),
     "tuktuk": CabSpec(
         stem="",
@@ -168,7 +168,7 @@ CAB_SPECS: dict[str, CabSpec] = {
         trike=True,
         procedural=True,
         body_tris=3200,
-        band_z=0.68,
+        band_z=0.74,
     ),
     "icecream": CabSpec(
         stem="SM_Vehicle_Land_Van",
@@ -177,7 +177,7 @@ CAB_SPECS: dict[str, CabSpec] = {
         door_prefix="_Door_FL_01",
         procedural=True,
         body_tris=3500,
-        band_z=0.82,
+        band_z=0.80,
     ),
     "ecar": CabSpec(
         stem="SM_Vehicle_Land_Sedan_EV",
@@ -189,7 +189,7 @@ CAB_SPECS: dict[str, CabSpec] = {
         extra="ecar_cladding",
         procedural=True,
         body_tris=3350,
-        band_z=0.76,
+        band_z=0.70,
     ),
     "cabrio": CabSpec(
         stem="SM_Vehicle_Land_Sports",
@@ -200,7 +200,7 @@ CAB_SPECS: dict[str, CabSpec] = {
         has_stock_spoiler=False,
         procedural=True,
         body_tris=3680,
-        band_z=0.72,
+        band_z=0.69,
     ),
     "limo": CabSpec(
         stem="SM_Vehicle_Land_Sedan_02",
@@ -212,7 +212,7 @@ CAB_SPECS: dict[str, CabSpec] = {
         extra="limo_front",
         procedural=True,
         body_tris=3150,
-        band_z=0.78,
+        band_z=0.77,
     ),
     "pickup": CabSpec(
         stem="SM_Vehicle_Land_PickupTruck",
@@ -222,7 +222,7 @@ CAB_SPECS: dict[str, CabSpec] = {
         extra="pickup_rollbar",
         procedural=True,
         body_tris=3360,
-        band_z=0.88,
+        band_z=0.87,
     ),
 }
 

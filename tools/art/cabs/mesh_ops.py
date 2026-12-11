@@ -60,11 +60,11 @@ def cab_materials(spec: CabSpec):
         "wafer": material("wafer", "#C98B4B", 0.9),
         "scoop": material("scoop", "#FFF3E0", 0.7),
         "flake": material("flake", "#5A3A22", 0.8),
-        "canvas": material("canvas", "#3E4A36", 0.95),
-        "cream": material("cream", "#FFF8EA", 0.45),
+        "canvas": material("canvas", "#353A42", 0.90),
+        "cream": material("cream", "#FFF6E3", 0.42),
         "crate_red": material("crate_red", "#D63A32", 0.7),
-        "gold_trim": material("gold_trim", "#E0A82E", 0.25, 0.8),
-        "accent_cyan": material("accent_cyan", "#35D6FF", 0.3, emission="#35D6FF", strength=0.6),
+        "gold_trim": material("gold_trim", "#CFC3A4", 0.28, 0.72),
+        "accent_cyan": material("accent_cyan", "#30D8FF", 0.25, emission="#30D8FF", strength=0.75),
     }
     return ensure_kit_materials(mats)
 

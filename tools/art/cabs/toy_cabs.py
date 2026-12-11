@@ -1,5 +1,6 @@
 """Crafted Toy Low-Poly player cab blueprints (1:1 matched to docs/gdd/reference/boards/cabs/)."""
 
+from cabs.sculpt_cabs import SCULPTED_CABS, build_sculpted_cab
 from cabs.specs import CabSpec
 from cabs.toy_builder import BodyDims, ToyCabBuilder
 
@@ -594,6 +595,8 @@ _CAB_DIMS_BUILDERS = {
 
 def build_toy_cab(name: str, spec: CabSpec, mats: dict, root):
     """Build a Crafted Toy Low-Poly cab assembly compatible with cabs.builder.build_cab."""
+    if name in SCULPTED_CABS:
+        return build_sculpted_cab(name, spec, mats, root)
     dims = _CAB_DIMS_BUILDERS[name]()
     tb = ToyCabBuilder(name, spec, mats, dims)
     tb.build_lower_body()
