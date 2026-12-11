@@ -65,6 +65,10 @@ export class ModalLayer {
     return !this.root.hidden;
   }
 
+  get isPodium(): boolean {
+    return this.open && this.root.classList.contains("is-podium");
+  }
+
   showMenu(menu: PauseMenu): void {
     const resume = el("button", { type: "button", class: "btn btn-primary" }, "Resume");
     const exit = el("button", { type: "button", class: "btn" }, this.context.exit);

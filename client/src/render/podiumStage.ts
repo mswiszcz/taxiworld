@@ -37,6 +37,7 @@ import {
   type PodiumSlot,
   type PodiumSpectatorSlot,
 } from "../game/podiumLayout.ts";
+import type { EmoteTarget } from "../play/playerEmotes.ts";
 import { loadModel } from "./assets.ts";
 import { toScene } from "./coords.ts";
 import { idleMotion, type ClipName } from "./crowdMotion.ts";
@@ -147,6 +148,7 @@ interface CrowdMemberState {
 }
 
 export interface MountedWinner {
+  net: number;
   slot: PodiumSlot;
   playerRoot: Group;
   carRoot: Group;
@@ -303,6 +305,7 @@ export class PodiumStage {
   private readonly worldTarget = new Vector3();
   private readonly podiumFocus = new Vector3();
   private readonly worldSample = new Vector3();
+  private readonly emoteWorldPos = new Vector3();
   private readonly flightDuration: number;
   private readonly usedStreetFlight: boolean;
   private readonly winnerEntries: readonly PodiumEntry[];
@@ -413,6 +416,7 @@ export class PodiumStage {
       const look = cabLook(parsed.success ? parsed.data : undefined);
 
       const winner: MountedWinner = {
+        net: entry.net,
         slot,
         playerRoot,
         carRoot,
@@ -506,6 +510,45 @@ export class PodiumStage {
     return (
       this.arrived || !this.flight?.streetFlight || this.currentFlightDist <= WORLD_HIDE_DISTANCE
     );
+  }
+
+  hasWinner(net: number): boolean {
+    return this.winners.some((winner) => winner.net === net);
+  }
+
+  winnerPan(net: number): number {
+    const winner = this.winners.find((candidate) => candidate.net === net);
+    if (!winner) return 0;
+    if (winner.slot.rank === 2) return -0.35;
+    if (winner.slot.rank === 3) return 0.35;
+    return 0;
+  }
+
+  reactEmote(net: number): void {
+    const winner = this.winners.find((candidate) => candidate.net === net);
+    if (!winner) return;
+    winner.figure?.celebrate();
+    if (!this.reducedMotion) {
+      winner.hopTimer = Math.max(winner.hopTimer, 0.28);
+    }
+  }
+
+  collectEmoteTargets(out: EmoteTarget[]): void {
+    this.root.updateMatrixWorld(true);
+    for (const winner of this.winners) {
+      const headHeight = winner.playerRoot.position.y + (winner.slot.rank === 1 ? 2.05 : 1.9);
+      this.emoteWorldPos.set(winner.slot.x, headHeight, winner.slot.z);
+      this.root.localToWorld(this.emoteWorldPos);
+      out.push({
+        net: winner.net,
+        x: this.emoteWorldPos.x,
+        y: -this.emoteWorldPos.z,
+        z: this.emoteWorldPos.y,
+        side: winner.slot.rank === 2 ? "left" : "right",
+        sideOffset: winner.slot.rank === 1 ? 0.35 : 0.45,
+        scale: 0.72,
+      });
+    }
   }
 
   private localGroundY(

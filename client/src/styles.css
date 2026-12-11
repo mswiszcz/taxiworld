@@ -3473,6 +3473,113 @@ dialog:not([open]) {
 }
 
 /* ── BOTTOM CHUNKY CAB-STRIPE ARCADE DOCK ── */
+.results-bottom-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+  position: relative;
+  width: 100%;
+  z-index: 20;
+}
+
+.results-emote-bar {
+  align-items: center;
+  align-self: center;
+  background: var(--res-asphalt);
+  border: 3.5px solid var(--res-ink);
+  border-radius: 999px;
+  box-shadow:
+    0 5px 0 var(--res-ink),
+    0 12px 24px rgba(0, 0, 0, 0.45);
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+  max-width: 100%;
+  padding: 6px 12px;
+  pointer-events: auto;
+}
+
+.results-emote-tag {
+  color: var(--res-taxi);
+  font: italic 400 13px/1 var(--display);
+  letter-spacing: 0.06em;
+  margin-right: 2px;
+}
+
+.results-emote-btn {
+  align-items: center;
+  appearance: none;
+  background: #1b1240;
+  border: 2.5px solid var(--res-ink);
+  border-radius: 50%;
+  box-shadow: 0 3px 0 var(--res-ink);
+  color: #ffffff;
+  cursor: pointer;
+  display: inline-flex;
+  height: 44px;
+  justify-content: center;
+  padding: 0;
+  position: relative;
+  transition:
+    transform 0.08s ease,
+    border-color 0.08s ease,
+    background 0.08s ease;
+  width: 44px;
+}
+
+.results-emote-btn:hover,
+.results-emote-btn:focus-visible {
+  background: #2f1f73;
+  border-color: var(--emote-accent, var(--res-taxi));
+  box-shadow:
+    0 0 0 2px var(--emote-accent, var(--res-taxi)),
+    0 3px 0 var(--res-ink);
+  outline: none;
+  transform: translateY(-2px) scale(1.1);
+}
+
+.results-emote-btn:active {
+  transform: translateY(1px) scale(0.95);
+}
+
+.results-emote-btn.is-fired {
+  animation: results-emote-pop 0.24s cubic-bezier(0.2, 1.7, 0.4, 1);
+}
+
+@keyframes results-emote-pop {
+  0% {
+    transform: scale(0.88);
+  }
+  50% {
+    transform: translateY(-4px) scale(1.2);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.results-emote-svg {
+  display: block;
+  filter: drop-shadow(0 2px 0 rgba(10, 6, 30, 0.35));
+  height: 32px;
+  pointer-events: none;
+  width: 32px;
+}
+
+.results-emote-key {
+  background: var(--res-ink);
+  border-radius: 999px;
+  bottom: -4px;
+  color: var(--res-taxi);
+  font: 800 9.5px/1 var(--body);
+  padding: 2px 4px;
+  pointer-events: none;
+  position: absolute;
+  right: -3px;
+}
+
 .results-dock {
   background: var(--res-asphalt);
   border: 4px solid var(--res-ink);
@@ -4316,9 +4423,14 @@ dialog:not([open]) {
   vertical-align: middle;
 }
 
-.hud.is-podium > :not(.hud-modal) {
+.hud.is-podium > :not(.hud-modal, .speech-bubbles, .quick-chat-wheel) {
   opacity: 0;
   pointer-events: none;
+  visibility: hidden;
+}
+
+.hud.is-podium.is-podium-flight > .speech-bubbles {
+  opacity: 0;
   visibility: hidden;
 }
 
@@ -4456,6 +4568,7 @@ dialog:not([open]) {
   .hud-end-countdown.is-pop,
   .grade-burst,
   .results-lightbox.is-flashing .results-lightbox-flash,
+  .results-emote-btn.is-fired,
   .is-staged .results-polaroid-slot,
   .is-staged .results-dock {
     animation: none;
@@ -4502,6 +4615,25 @@ dialog:not([open]) {
 
   .results-dock-actions {
     width: 100%;
+  }
+
+  .results-emote-bar {
+    gap: 5px;
+    padding: 5px 9px;
+  }
+
+  .results-emote-tag {
+    display: none;
+  }
+
+  .results-emote-btn {
+    height: 38px;
+    width: 38px;
+  }
+
+  .results-emote-svg {
+    height: 28px;
+    width: 28px;
   }
 }
 
@@ -4655,6 +4787,38 @@ dialog:not([open]) {
     border-radius: 13px;
     border-width: 3px;
     box-shadow: 0 5px 0 var(--res-ink);
+  }
+
+  .results-bottom-stack {
+    gap: 4px;
+  }
+
+  .results-emote-bar {
+    border-width: 2.5px;
+    box-shadow: 0 3px 0 var(--res-ink);
+    gap: 4px;
+    padding: 3px 7px;
+  }
+
+  .results-emote-tag {
+    display: none;
+  }
+
+  .results-emote-btn {
+    border-width: 2px;
+    box-shadow: 0 2px 0 var(--res-ink);
+    height: 34px;
+    width: 34px;
+  }
+
+  .results-emote-svg {
+    height: 24px;
+    width: 24px;
+  }
+
+  .results-emote-key {
+    font-size: 8px;
+    padding: 1px 3px;
   }
 
   .results-checker-rail {

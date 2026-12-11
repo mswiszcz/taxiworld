@@ -20,6 +20,7 @@ export interface EmoteTarget {
   z: number;
   side?: "left" | "right";
   sideOffset?: number;
+  scale?: number;
 }
 
 export class PlayerEmotes {
@@ -93,7 +94,9 @@ export class PlayerEmotes {
         tone: "emote",
         x: ((this.projected.x + 1) / 2) * view.width,
         y: ((1 - this.projected.y) / 2) * view.height,
-        scale: Math.min(1.15, Math.max(0.75, 1.25 - distance / EMOTE_MAX_DISTANCE)),
+        scale:
+          Math.min(1.15, Math.max(0.75, 1.25 - distance / EMOTE_MAX_DISTANCE)) *
+          (target.scale ?? 1),
       });
     }
     this.bubbles.update(out);

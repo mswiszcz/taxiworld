@@ -110,6 +110,12 @@ SFX_SPECS: tuple[SfxSpec, ...] = (
     SfxSpec("horn-tuk", "Nimble high-pitched tuk-tuk scooter double beep-beep horn, crisp exterior, dry", 0.6),
     # Arcade event & countdown cues
     SfxSpec("last-fare", "Bright brass final lap boxing ring bell ding for overtime last fare, crisp resonant metallic single bell strike, dry", 0.9),
+    # New Quick-Chat emote SFX
+    SfxSpec("emote-tooth", "Comedic cartoon baby tooth pop-out plink followed by a bright sparkling magic chime ding, playful arcade emote sound effect, crisp and dry", 0.8),
+    SfxSpec("emote-cry", "Short comical cartoon crying sob wah-wah-wah sound effect, playful arcade game emote, crisp and dry, no background music", 1.0),
+    SfxSpec("emote-fart", "Short punchy comical cartoon raspberry fart poot sound effect, playful arcade slapstick emote, crisp and dry", 0.7),
+    SfxSpec("emote-pig", "Playful comical cartoon pig double oink snort sound effect, bright arcade emote, crisp and dry", 0.8),
+    SfxSpec("emote-chicken", "Comical frantic cartoon chicken bawk-bawk cluck squawk sound effect, playful arcade taunt emote, crisp and dry", 0.9),
 )
 
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CAR_IDS, CARS, EMPTY_PROGRESS } from "@taxiworld/shared";
+import { CAR_IDS, CARS, DEFAULT_QUICK_CHAT_WHEEL, EMPTY_PROGRESS } from "@taxiworld/shared";
 import {
   chooseRewardedCta,
   closestGoal,
@@ -116,8 +116,17 @@ function setupMockDom() {
     createElement: (tag: string) => make(tag),
     createElementNS: (_ns: string, tag: string) => make(tag),
   } as unknown as Document;
+  const windowListeners = new Map<string, Set<(event: unknown) => void>>();
   globalThis.window = {
     matchMedia: () => ({ matches: true }),
+    addEventListener(event: string, fn: (e: unknown) => void) {
+      const set = windowListeners.get(event) ?? new Set();
+      set.add(fn);
+      windowListeners.set(event, set);
+    },
+    removeEventListener(event: string, fn: (e: unknown) => void) {
+      windowListeners.get(event)?.delete(fn);
+    },
   } as unknown as Window & typeof globalThis;
   globalThis.requestAnimationFrame = () => 1;
   globalThis.cancelAnimationFrame = () => {};
@@ -125,6 +134,27 @@ function setupMockDom() {
   return {
     all,
     make,
+    dispatchWindowKey(code: string, key = code, target: unknown = null) {
+      let defaultPrevented = false;
+      const event = {
+        code,
+        key,
+        metaKey: false,
+        ctrlKey: false,
+        altKey: false,
+        target,
+        get defaultPrevented() {
+          return defaultPrevented;
+        },
+        preventDefault() {
+          defaultPrevented = true;
+        },
+        stopPropagation() {},
+      };
+      for (const fn of [...(windowListeners.get("keydown") ?? [])]) {
+        fn(event);
+      }
+    },
     restore() {
       globalThis.document = prevDoc;
       globalThis.window = prevWin;
@@ -497,5 +527,84 @@ describe("resultsView", () => {
     expect(view.card.className).not.toContain("has-photos");
     expect(dom.all.some((node) => node.className.includes("results-photos"))).toBe(false);
     view.dispose();
+  });
+
+  it("renders the podium emote spam bar only for top-3 winners and handles clicks and 1-8 shortcuts", () => {
+    dom = setupMockDom();
+    const nextBtn = dom.make("button");
+    const picked: string[] = [];
+    let wheelOpen = false;
+    const podium = [
+      { net: 1, name: "Ace", money: 250, car: "roadster" as const, build: "b", persona: "p" },
+      { net: 2, name: "Bea", money: 190, car: "limo" as const, build: "b", persona: "p" },
+      { net: 3, name: "Cal", money: 140, car: "hatch" as const, build: "b", persona: "p" },
+    ];
+
+    const winnerView = resultsView(
+      makeResults({
+        selfNet: 2,
+        podium,
+        photos: [
+          {
+            id: 1,
+            kind: "speedcam",
+            score: 88,
+            headline: "CAUGHT! 88 MPH",
+            subline: "WHITEHALL",
+            badge: "88 MPH",
+            stamp: "CAUGHT!",
+            canvas: {} as HTMLCanvasElement,
+          },
+        ],
+      }),
+      [nextBtn as unknown as HTMLElement],
+      { tick: () => {}, slam: () => {} },
+      {
+        podiumEmotes: {
+          slots: DEFAULT_QUICK_CHAT_WHEEL,
+          onPick: (emote) => picked.push(emote),
+          isWheelOpen: () => wheelOpen,
+        },
+      },
+    );
+
+    const emoteButtons = dom.all.filter((node) => node.className.includes("results-emote-btn"));
+    expect(emoteButtons).toHaveLength(8);
+
+    emoteButtons[0]!.click();
+    expect(picked).toEqual([DEFAULT_QUICK_CHAT_WHEEL[0]]);
+
+    dom.dispatchWindowKey("Digit4", "4");
+    expect(picked).toEqual([DEFAULT_QUICK_CHAT_WHEEL[0], DEFAULT_QUICK_CHAT_WHEEL[3]]);
+
+    // Ignored while T quick-chat wheel is open
+    wheelOpen = true;
+    dom.dispatchWindowKey("Digit2", "2");
+    expect(picked).toHaveLength(2);
+    wheelOpen = false;
+
+    // Ignored while Polaroid lightbox is open
+    const polaroidBtn = dom.all.find((node) => node.className.includes("results-polaroid-btn"));
+    polaroidBtn!.click();
+    dom.dispatchWindowKey("Digit2", "2");
+    expect(picked).toHaveLength(2);
+
+    winnerView.dispose();
+
+    // Off-podium (#4) and missing selfNet do NOT render the emote bar
+    dom.all.length = 0;
+    const fourthView = resultsView(
+      makeResults({ selfNet: 4, podium }),
+      [nextBtn as unknown as HTMLElement],
+      { tick: () => {}, slam: () => {} },
+      {
+        podiumEmotes: {
+          slots: DEFAULT_QUICK_CHAT_WHEEL,
+          onPick: (emote) => picked.push(emote),
+        },
+      },
+    );
+    expect(dom.all.some((node) => node.className.includes("results-emote-bar"))).toBe(false);
+    fourthView.dispose();
   });
 });

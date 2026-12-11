@@ -552,6 +552,157 @@ export const QUICK_CHAT_ICON_SHAPES: Readonly<Record<QuickChatId, readonly SvgSh
     roundStroke("M20 35.2 Q24 37.5 28.5 34.5", FEATURE, "2.4"),
     flatPath("M24 5.5 L25.2 8.2 L28 9.2 L25.2 10.2 L24 13 L22.8 10.2 L20 9.2 L22.8 8.2 Z", TAXI),
   ],
+  tooth: [
+    // Soft sky-blue outer backing tint so white tooth pops cleanly on cream speech bubbles too
+    flatPath(
+      "M15.5 8.5 C19.5 8.5, 22 10.6, 24 10.6 C26 10.6, 28.5 8.5, 32.5 8.5 C38.8 8.5, 42 14, 40.5 21.5 C39.4 27, 37.5 30, 36.6 37.5 C36 42.2, 32.4 43.8, 29.8 42.5 C27.8 41.5, 26.8 34.5, 24 34.5 C21.2 34.5, 20.2 41.5, 18.2 42.5 C15.6 43.8, 12 42.2, 11.4 37.5 C10.5 30, 8.6 27, 7.5 21.5 C6 14, 9.2 8.5, 15.5 8.5 Z",
+      "#dbeafe",
+    ),
+    // Glossy milky-white rounded baby molar body
+    flatPath(
+      "M16 10 C19.6 10, 22 12, 24 12 C26 12, 28.4 10, 32 10 C37.6 10, 40.4 14.8, 39 21.5 C38 26.4, 36.2 29.6, 35.4 36.5 C34.9 40.5, 31.8 42, 29.6 40.8 C27.8 39.8, 27 33, 24 33 C21 33, 20.2 39.8, 18.4 40.8 C16.2 42, 13.1 40.5, 12.6 36.5 C11.8 29.6, 10 26.4, 9 21.5 C7.6 14.8, 10.4 10, 16 10 Z",
+      WHITE,
+    ),
+    // Soft sky-blue cel-shadow crescent on right & twin roots
+    flatPath(
+      "M34.2 11.2 C37.8 12.8, 39.8 16.5, 39 21.5 C38 26.4, 36.2 29.6, 35.4 36.5 C34.9 40.5, 31.8 42, 29.6 40.8 C27.8 39.8, 27 33, 24 33 C22.4 33, 21.2 35.2, 20.2 37.5 C21.2 34.4, 22.4 31, 24.5 31 C27.5 31, 28.8 37.6, 30.8 38.4 C32.2 38.9, 33.2 37.6, 33.5 35 C34.2 28.8, 35.8 25.4, 36.5 21 C37.2 16.8, 36 13.2, 34.2 11.2 Z",
+      "#bfdbfe",
+    ),
+    // Crisp crown highlight & cute cheeky face
+    shape("ellipse", {
+      cx: "16",
+      cy: "15.5",
+      rx: "3.8",
+      ry: "2",
+      fill: "#f0f9ff",
+      transform: "rotate(-22 16 15.5)",
+    }),
+    shape("circle", { cx: "19", cy: "22.2", r: "2", fill: FEATURE }),
+    shape("circle", { cx: "29", cy: "22.2", r: "2", fill: FEATURE }),
+    shape("ellipse", { cx: "16", cy: "25.4", rx: "2.3", ry: "1.3", fill: "#fbcfe8" }),
+    shape("ellipse", { cx: "32", cy: "25.4", rx: "2.3", ry: "1.3", fill: "#fbcfe8" }),
+    roundStroke("M21 25.8 Q24 28.4 27 25.8", FEATURE, "2.2"),
+    // Sparkling mint-cyan + gold 4-point tooth fairy glints
+    flatPath(
+      "M40 5.5 L41.3 8.5 L44.3 9.8 L41.3 11.1 L40 14.1 L38.7 11.1 L35.7 9.8 L38.7 8.5 Z",
+      CYAN,
+    ),
+    flatPath("M8.5 6.5 L9.5 8.8 L11.8 9.8 L9.5 10.8 L8.5 13.1 L7.5 10.8 L5.2 9.8 L7.5 8.8 Z", TAXI),
+  ],
+  cry: [
+    // Borderless Taxiworld yellow round face + flat bottom-right shadow crescent
+    shape("circle", { cx: "24", cy: "23.5", r: "18.5", fill: TAXI }),
+    flatPath("M37 10.4 A18.5 18.5 0 0 1 11 36.6 A19 19 0 0 0 37 10.4 Z", TAXI_SHADE),
+    // Upturned worried brows
+    roundStroke("M11.8 14.8 Q15.5 13.8 19.2 11.8", FEATURE, "2.5"),
+    roundStroke("M36.2 14.8 Q32.5 13.8 28.8 11.8", FEATURE, "2.5"),
+    // Gushing cyan waterfall tear streams pouring down both cheeks
+    flatPath("M11 20.5 L18.5 20.5 L18 42.5 C16.4 44.5, 11.6 44.5, 10 42.5 Z", CYAN),
+    flatPath("M29.5 20.5 L37 20.5 L38 42.5 C36.4 44.5, 31.6 44.5, 30 42.5 Z", CYAN),
+    flatPath("M11.6 21.5 L14 21.5 L13.4 42.2 L10.8 41.5 Z", "#8be9ff"),
+    flatPath("M30.4 21.5 L32.8 21.5 L32.8 42.2 L30.6 41.5 Z", "#8be9ff"),
+    flatPath("M16.2 21.5 L18.5 21.5 L18 42.5 L15.6 42.8 Z", CYAN_DEEP),
+    flatPath("M34.8 21.5 L37 21.5 L38 42.5 L35.2 42.8 Z", CYAN_DEEP),
+    // Bottom splash droplets
+    shape("circle", { cx: "7.5", cy: "42", r: "2.1", fill: CYAN }),
+    shape("circle", { cx: "40.5", cy: "42", r: "2.1", fill: CYAN }),
+    // Scrunched shut crying eyes
+    roundStroke("M10.8 19.5 Q14.8 16.5 18.8 19.8", FEATURE, "3.1"),
+    roundStroke("M29.2 19.8 Q33.2 16.5 37.2 19.5", FEATURE, "3.1"),
+    // Wide open wailing mouth + coral tongue
+    flatPath(
+      "M17.5 32.5 C17.5 26.8, 30.5 26.8, 30.5 32.5 C30.5 37.2, 27.8 39, 24 39 C20.2 39, 17.5 37.2, 17.5 32.5 Z",
+      MOUTH,
+    ),
+    flatPath("M20 35.8 Q24 32.2 28 35.8 Q26.2 38.8 24 38.8 Q21.8 38.8 20 35.8 Z", TONGUE),
+  ],
+  fart: [
+    // Bold comic speed/toot whoosh streaks shooting from left
+    roundStroke("M4.5 16.5 Q11.5 15.2 17.5 18.2", "#84cc16", "3.2"),
+    roundStroke("M3.2 24.5 Q10.5 24.5 16.2 24.5", "#a3e635", "3.6"),
+    roundStroke("M5.5 32.5 Q12 33.4 17.8 30.5", "#84cc16", "3.2"),
+    // Small trailing puff dots
+    shape("circle", { cx: "11.5", cy: "11.2", r: "2.5", fill: "#bef264" }),
+    shape("circle", { cx: "10.5", cy: "37.8", r: "2.2", fill: "#84cc16" }),
+    // Puffy multi-lobe lime toot cloud on the right + bottom-right cel shade
+    flatPath(
+      "M22.5 12 C27 9, 34 10.5, 36.2 15.2 C41.5 15.4, 45 20, 44 25.4 C45.2 31.2, 40.5 37, 34.5 36.2 C31.5 40.2, 24.5 40.4, 21 36.5 C16.5 36.5, 13.8 32.2, 15.5 28 C12.8 24.8, 13.5 19.5, 17.4 17.6 C17.8 14.2, 19.8 12.2, 22.5 12 Z",
+      "#d9f99d",
+    ),
+    flatPath(
+      "M40.5 18.2 C43.2 20.4, 44.2 23.4, 43.8 26.2 C44.8 31.6, 40.2 36.8, 34.5 36.2 C31.5 40.2, 24.5 40.4, 21 36.5 C18.2 36.5, 15.8 34.6, 15 32.2 C18.8 34.4, 24.5 34.5, 29.8 32.8 C36.5 30.6, 41 24.8, 40.5 18.2 Z",
+      "#84cc16",
+    ),
+    // Crisp top cloud highlights + swirl curl inside puff
+    shape("ellipse", {
+      cx: "27.5",
+      cy: "16.2",
+      rx: "5.2",
+      ry: "2.6",
+      fill: "#f7fee7",
+      transform: "rotate(-12 27.5 16.2)",
+    }),
+    roundStroke(
+      "M26.5 23.5 C29.5 20.5, 34.5 21.5, 34.2 25.5 C34 29, 29.5 30.5, 27 28.5",
+      "#4d7c0f",
+      "2.6",
+    ),
+  ],
+  pig: [
+    // Perky triangular piggy ears + deep pink inner folds
+    flatPath("M8.5 18.5 L9.5 6.5 L20 12.2 Z", "#ff8fab"),
+    flatPath("M39.5 18.5 L38.5 6.5 L28 12.2 Z", "#f472b6"),
+    flatPath("M11 16 L11.5 9.2 L17.6 13 Z", "#e11d74"),
+    flatPath("M37 16 L36.5 9.2 L30.4 13 Z", "#db2777"),
+    // Plump pink piggy head + cel-shade crescent
+    shape("ellipse", { cx: "24", cy: "26.2", rx: "18.2", ry: "16.6", fill: "#ff8fab" }),
+    flatPath("M37.5 15.2 A18.2 16.6 0 0 1 11.2 38.2 A18.8 17.2 0 0 0 37.5 15.2 Z", "#f472b6"),
+    // Bright cartoon eyes with white catchlights
+    shape("circle", { cx: "16.2", cy: "21", r: "2.8", fill: FEATURE }),
+    shape("circle", { cx: "31.8", cy: "21", r: "2.8", fill: FEATURE }),
+    shape("circle", { cx: "15.4", cy: "20", r: "1", fill: WHITE }),
+    shape("circle", { cx: "31", cy: "20", r: "1", fill: WHITE }),
+    // Wide glossy piggy snout + underside cel shade + nostrils
+    shape("ellipse", { cx: "24", cy: "30.5", rx: "9.4", ry: "6.4", fill: "#ffc2d4" }),
+    flatPath(
+      "M15.4 32.8 C17.6 35.8, 30.4 35.8, 32.6 32.8 C30.4 37.4, 17.6 37.4, 15.4 32.8 Z",
+      "#f472b6",
+    ),
+    shape("ellipse", { cx: "20.6", cy: "30.4", rx: "1.7", ry: "2.3", fill: FEATURE }),
+    shape("ellipse", { cx: "27.4", cy: "30.4", rx: "1.7", ry: "2.3", fill: FEATURE }),
+    // Rosy cheek glints + cheeky smile
+    shape("ellipse", { cx: "11.5", cy: "27.8", rx: "2.4", ry: "1.4", fill: "#fb7185" }),
+    shape("ellipse", { cx: "36.5", cy: "27.8", rx: "2.4", ry: "1.4", fill: "#fb7185" }),
+    roundStroke("M20.5 39 Q24 41.2 27.5 39", FEATURE, "2.2"),
+  ],
+  chicken: [
+    // Bold red 3-lobe rooster comb on top
+    flatPath(
+      "M17 14.8 C15.2 9.2, 19.5 6.2, 22.8 9.2 C24 5.2, 29.8 5.2, 30.2 9.8 C34.2 8, 37.2 11.8, 33.6 15.8 Z",
+      STOP,
+    ),
+    flatPath("M29 8.2 C33.4 8, 36.8 11.8, 33.6 15.8 L27.8 15.2 Z", STOP_SHADE),
+    // Plump white cartoon chicken head + right cel shadow
+    flatPath(
+      "M24 12.6 C33.8 12.6, 39.2 19.2, 39.2 28.4 C39.2 37.4, 32.8 43, 24 43 C15.2 43, 8.8 37.4, 8.8 28.4 C8.8 19.2, 14.2 12.6, 24 12.6 Z",
+      WHITE,
+    ),
+    flatPath(
+      "M34.2 16.4 C37.5 19.6, 39.2 23.8, 39.2 28.4 C39.2 37.4, 32.8 43, 24 43 C20 43, 16.5 41.8, 13.8 39.6 C19.8 41.4, 27.6 39.4, 32.2 33.8 C35.6 29.6, 36.6 22.6, 34.2 16.4 Z",
+      BONE_SHADE,
+    ),
+    // Floppy red wattle beneath beak
+    flatPath("M20.6 32.6 C19.4 37.2, 21.8 40.4, 24 40.4 C26.2 40.4, 28.6 37.2, 27.4 32.6 Z", STOP),
+    flatPath("M24.2 33 L27.4 32.6 C28.6 37.2, 26.2 40.4, 24 40.4 Z", STOP_SHADE),
+    // Wide goofy cartoon eyes + catchlights
+    shape("circle", { cx: "16.4", cy: "24.2", r: "3.1", fill: FEATURE }),
+    shape("circle", { cx: "31.6", cy: "24.2", r: "3.1", fill: FEATURE }),
+    shape("circle", { cx: "15.4", cy: "23.1", r: "1.1", fill: WHITE }),
+    shape("circle", { cx: "30.6", cy: "23.1", r: "1.1", fill: WHITE }),
+    // Crisp triangular orange beak + gold upper highlight
+    flatPath("M18 28.2 L30 28.2 L24 35.5 Z", ORANGE),
+    flatPath("M19 28.2 L29 28.2 L24 31.8 Z", TAXI),
+  ],
   mine: [
     shape("polygon", {
       points:

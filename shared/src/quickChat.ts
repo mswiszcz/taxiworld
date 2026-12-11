@@ -21,6 +21,11 @@ export const QUICK_CHAT_IDS = [
   "rocket",
   "cash",
   "goat",
+  "tooth",
+  "cry",
+  "fart",
+  "pig",
+  "chicken",
   // 8 unlockable comic text stickers
   "mine",
   "ez",
@@ -60,6 +65,11 @@ export const QUICK_CHAT_EMOTES: readonly QuickChatEmote[] = [
   { id: "rocket", label: "Send it!", accent: "#38bdf8", price: 140, kind: "icon" },
   { id: "cash", label: "Ka-ching!", accent: "#3be37a", price: 160, kind: "icon" },
   { id: "goat", label: "G.O.A.T.", accent: "#facc15", price: 220, kind: "icon" },
+  { id: "tooth", label: "Milky tooth", accent: "#7dd3fc", price: 100, kind: "icon" },
+  { id: "cry", label: "Cry", accent: "#38bdf8", price: 80, kind: "icon" },
+  { id: "fart", label: "Pffft!", accent: "#a3e635", price: 100, kind: "icon" },
+  { id: "pig", label: "Oink!", accent: "#f472b6", price: 120, kind: "icon" },
+  { id: "chicken", label: "Bawk!", accent: "#fb923c", price: 120, kind: "icon" },
   { id: "mine", label: "MINE!", accent: "#ffd60a", price: 80, kind: "sticker" },
   { id: "ez", label: "EZ", accent: "#4ade80", price: 100, kind: "sticker" },
   { id: "bruh", label: "BRUH", accent: "#a78bfa", price: 100, kind: "sticker" },
@@ -137,4 +147,5 @@ export function sanitiseQuickChatWheel(
 }
 
 export const QUICK_CHAT_COOLDOWN_SECONDS = 1.2;
+export const PODIUM_EMOTE_COOLDOWN_SECONDS = 0.25;
 export const QUICK_CHAT_DURATION_SECONDS = 2.6;

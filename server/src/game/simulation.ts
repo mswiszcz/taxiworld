@@ -29,6 +29,7 @@ import {
   PICKUP_RADIUS,
   PINBALL_EFFECT,
   POACH,
+  PODIUM_EMOTE_COOLDOWN_SECONDS,
   PROP_RESPAWN_SECONDS,
   PUBLIC_ROUND,
   QUICK_CHAT_COOLDOWN_SECONDS,
@@ -663,7 +664,10 @@ export class Simulation implements ItemContext {
   requestEmote(id: string, emote: QuickChatId): void {
     const cab = this.byId.get(id);
     if (!cab || cab.parked) return;
-    if (this.now - cab.lastEmoteAt < QUICK_CHAT_COOLDOWN_SECONDS) return;
+    const onPodium = !cab.onShift && this.isPodiumWinner(cab.net);
+    if (!cab.onShift && !onPodium) return;
+    const cooldown = onPodium ? PODIUM_EMOTE_COOLDOWN_SECONDS : QUICK_CHAT_COOLDOWN_SECONDS;
+    if (this.now - cab.lastEmoteAt < cooldown) return;
     if (
       cab.profile.ownedEmotes &&
       QUICK_CHAT_MAP[emote].price > 0 &&
@@ -673,6 +677,13 @@ export class Simulation implements ItemContext {
     }
     cab.lastEmoteAt = this.now;
     this.events.push({ kind: "emote", net: cab.net, emote });
+  }
+
+  isPodiumWinner(net: number): boolean {
+    if (!this.isPublicRound() || !this.waveFinished.has(net)) return false;
+    const cab = this.byNet.get(net);
+    if (cab?.onShift) return false;
+    return this.publicPodium().some((entry) => entry.net === net);
   }
 
   private emitBotEmote(cab: Cab, emote: QuickChatId, chance = 1): void {

@@ -31,6 +31,7 @@ import {
   podiumCameraFrame,
   resolvePodiumAnchor,
 } from "../game/podiumLayout.ts";
+import type { EmoteTarget } from "../play/playerEmotes.ts";
 import { PodiumStage } from "./podiumStage.ts";
 
 vi.mock(import("./models/library.ts"), async (original) => ({
@@ -558,6 +559,54 @@ describe("PodiumStage", () => {
     podium.update(1 / 60, camera, 1280, 720);
     expect(camera.position.distanceTo(arrivalPos)).toBeLessThan(0.05);
     expect(Math.abs(camera.fov - arrivalFov)).toBeLessThan(0.1);
+
+    podium.dispose();
+  });
+
+  it("exposes top-3 winner checks, stereo pan, hop reaction, and world emote targets", () => {
+    const anchor = resolvePodiumAnchor(
+      {
+        origin: { lat: 51.50599, lon: -0.12599 },
+        landmarks: [{ id: "big-ben", name: "Big Ben", position: [100.2, -560.5] }],
+        spawnPoints: [[0, 0]],
+      },
+      () => 2.3,
+    );
+
+    const podium = new PodiumStage(
+      [
+        entry(11, "Ace", "roadster", 240),
+        entry(22, "Bea", "limo", 180),
+        entry(33, "Cal", "hatch", 120),
+      ],
+      anchor,
+      undefined,
+      false,
+    );
+
+    expect(podium.hasWinner(11)).toBe(true);
+    expect(podium.hasWinner(22)).toBe(true);
+    expect(podium.hasWinner(33)).toBe(true);
+    expect(podium.hasWinner(44)).toBe(false);
+
+    expect(podium.winnerPan(22)).toBe(-0.35);
+    expect(podium.winnerPan(11)).toBe(0);
+    expect(podium.winnerPan(33)).toBe(0.35);
+    expect(podium.winnerPan(44)).toBe(0);
+
+    podium.reactEmote(44);
+    expect(podium.winners.every((winner) => winner.hopTimer === 0)).toBe(true);
+    podium.reactEmote(22);
+    expect(podium.winners[0]!.hopTimer).toBe(0);
+    expect(podium.winners[1]!.hopTimer).toBeGreaterThan(0);
+    expect(podium.winners[2]!.hopTimer).toBe(0);
+
+    const targets: EmoteTarget[] = [];
+    podium.collectEmoteTargets(targets);
+    expect(targets).toHaveLength(3);
+    expect(targets.map((target) => target.net)).toEqual([11, 22, 33]);
+    expect(targets.map((target) => target.side)).toEqual(["right", "left", "right"]);
+    expect(targets.every((target) => target.scale === 0.72)).toBe(true);
 
     podium.dispose();
   });

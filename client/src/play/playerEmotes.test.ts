@@ -144,4 +144,27 @@ describe("PlayerEmotes", () => {
     expect(emotes.hasRecent(1, "laugh", 5.2)).toBe(false);
     expect(emotes.hasRecent(1, "rip", 6)).toBe(false);
   });
+
+  it("applies optional target.scale multiplier to bubble scale", () => {
+    const emotes = new PlayerEmotes();
+    const view = viewAt();
+
+    emotes.show(1, "tooth", 1);
+    emotes.show(2, "cry", 1);
+    emotes.update(1.5, view, [
+      { net: 1, x: 0, y: -2, z: 2 },
+      { net: 2, x: 0, y: 2, z: 2, scale: 0.5 },
+    ]);
+
+    const root = emotes.root as unknown as FakeElement;
+    expect(root.children).toHaveLength(2);
+    const scaleOf = (node: FakeElement | undefined): number => {
+      const match = /scale\(([\d.]+)\)/.exec(node?.style.transform ?? "");
+      return Number(match?.[1] ?? 0);
+    };
+    const baseScale = scaleOf(root.children[0]);
+    const halfScale = scaleOf(root.children[1]);
+    expect(baseScale).toBeGreaterThan(0.5);
+    expect(halfScale).toBeCloseTo(baseScale * 0.5, 1);
+  });
 });

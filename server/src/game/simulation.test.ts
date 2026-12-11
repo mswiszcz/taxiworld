@@ -13,6 +13,7 @@ import {
   NEXT_SHIFT_SECONDS,
   NITRO,
   PICKUP_RADIUS,
+  PODIUM_EMOTE_COOLDOWN_SECONDS,
   PUBLIC_ROUND,
   QUICK_CHAT_COOLDOWN_SECONDS,
   RUSH_HOUR,
@@ -1982,6 +1983,72 @@ describe("createCityRuntime", () => {
       for (let i = 1; i < burstEmotes.length; i++) {
         expect(burstEmotes[i]!.time - burstEmotes[i - 1]!.time).toBeGreaterThanOrEqual(5.45);
       }
+    });
+
+    it("lets only top-3 winners spam emotes on the podium and broadcasts them to all podium viewers", () => {
+      const { sim } = setup();
+      const first = join(sim, "a", { ownedEmotes: ["tooth"] });
+      const second = join(sim, "b");
+      const third = join(sim, "c");
+      const fourth = join(sim, "d");
+      const stillDriving = join(sim, "e");
+
+      park(first, [0, 0]);
+      park(second, [700, 0]);
+      park(third, [1400, 0]);
+      park(fourth, [2100, 0]);
+      park(stillDriving, [2800, 0]);
+
+      first.money = 400;
+      second.money = 300;
+      third.money = 200;
+      fourth.money = 100;
+      stillDriving.money = 50;
+
+      for (const cab of [first, second, third, fourth]) {
+        cab.timeLeft = 1 / TICK_RATE / 2;
+      }
+      stillDriving.timeLeft = 30;
+      const overs = ofKind(sim.step(), "shiftOver");
+      expect(overs).toHaveLength(4);
+      expect(sim.isPodiumWinner(first.net)).toBe(true);
+      expect(sim.isPodiumWinner(second.net)).toBe(true);
+      expect(sim.isPodiumWinner(third.net)).toBe(true);
+      expect(sim.isPodiumWinner(fourth.net)).toBe(false);
+      expect(sim.isPodiumWinner(stillDriving.net)).toBe(false);
+
+      // Top-3 winner can emote on podium and is visible to all off-shift podium viewers (>600m away),
+      // while not leaking to faraway drivers still on shift
+      sim.requestEmote("a", "tooth");
+      const firstEmotes = ofKind(sim.step(), "emote");
+      expect(firstEmotes).toEqual([{ kind: "emote", net: first.net, emote: "tooth" }]);
+      expect(eventVisible(firstEmotes[0]!, second, sim)).toBe(true);
+      expect(eventVisible(firstEmotes[0]!, third, sim)).toBe(true);
+      expect(eventVisible(firstEmotes[0]!, fourth, sim)).toBe(true);
+      expect(eventVisible(firstEmotes[0]!, stillDriving, sim)).toBe(false);
+
+      // Blocked before PODIUM_EMOTE_COOLDOWN_SECONDS, then allowed rapidly for top-3
+      sim.requestEmote("a", "yoink");
+      expect(ofKind(sim.step(), "emote")).toEqual([]);
+      run(sim, PODIUM_EMOTE_COOLDOWN_SECONDS + 0.05);
+      sim.requestEmote("a", "yoink");
+      expect(ofKind(sim.step(), "emote")).toEqual([
+        { kind: "emote", net: first.net, emote: "yoink" },
+      ]);
+
+      // Unowned paid emote is still blocked on podium
+      run(sim, PODIUM_EMOTE_COOLDOWN_SECONDS + 0.05);
+      sim.requestEmote("a", "cry");
+      expect(ofKind(sim.step(), "emote")).toEqual([]);
+
+      // #2 and #3 can emote, #4 cannot
+      sim.requestEmote("b", "laugh");
+      sim.requestEmote("c", "fire");
+      sim.requestEmote("d", "tea");
+      expect(ofKind(sim.step(), "emote")).toEqual([
+        { kind: "emote", net: second.net, emote: "laugh" },
+        { kind: "emote", net: third.net, emote: "fire" },
+      ]);
     });
   });
 });

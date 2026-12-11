@@ -5,6 +5,7 @@ import {
   CHAOS_ORBS,
   CITY_MOOD_META,
   DEFAULT_CITY_MOOD,
+  DEFAULT_QUICK_CHAT_WHEEL,
   DROPOFF_RADIUS,
   FINAL_COUNTDOWN_SECONDS,
   IDLE_INPUT,
@@ -14,6 +15,7 @@ import {
   PASSENGERS,
   PICKUP_RADIUS,
   POACH,
+  PODIUM_EMOTE_COOLDOWN_SECONDS,
   QUICK_CHAT_COOLDOWN_SECONDS,
   RUSH_HOUR,
   SURGE,
@@ -81,7 +83,7 @@ import { audioEngine } from "../audio/audioEngine.ts";
 import { PANIC_ENTER_SECONDS, type MusicScene } from "../audio/musicDirector.ts";
 import { music } from "../audio/musicPlayer.ts";
 import { screechIntensity } from "../audio/sound.ts";
-import { spatialCue } from "../audio/spatial.ts";
+import { NEAR_CUTOFF, spatialCue } from "../audio/spatial.ts";
 import { boardRows, type BoardRow } from "../game/board.ts";
 import { cityEventsLine } from "../game/cityEventsLine.ts";
 import type { CabLook } from "../game/cabLook.ts";
@@ -190,7 +192,7 @@ import { Minimap } from "../ui/minimap.ts";
 import { NameTags, type TagState } from "../ui/nameTags.ts";
 import { WorldPopups } from "../ui/popups.ts";
 import { QuickChatWheel } from "../ui/quickChatWheel.ts";
-import type { ResultsExtras } from "../ui/resultsCard.ts";
+import type { PodiumEmoteControls, ResultsExtras } from "../ui/resultsCard.ts";
 import { TouchControls } from "../ui/touchControls.ts";
 import { Boarding } from "./boarding.ts";
 import { hailTarget } from "./chatter.ts";
@@ -290,6 +292,8 @@ export class Match {
   private readonly emoteTargetScratch: EmoteTarget[] = [];
   private readonly emotes = new PlayerEmotes();
   private quickChat: QuickChatWheel | undefined;
+  private emoteWheelSlots: QuickChatId[] = [...DEFAULT_QUICK_CHAT_WHEEL];
+  private readonly localEmoteEchoes: { emote: QuickChatId; at: number }[] = [];
   private lastEmoteAt = -Infinity;
   private props: PropBreaks | undefined;
   private city: CityData | undefined;
@@ -599,6 +603,7 @@ export class Match {
       this.setup.shop?.emoteWheel ?? this.loadout.emoteWheel,
       this.shop?.owned,
     );
+    this.emoteWheelSlots = wheelSlots;
     this.quickChat = new QuickChatWheel({
       slots: wheelSlots,
       onPick: (emote) => this.sendEmote(emote),
@@ -1312,6 +1317,21 @@ export class Match {
         return;
       }
       case "emote": {
+        if (this.podium) {
+          if (!this.podium.hasWinner(event.net)) return;
+          if (mine && this.consumeLocalEmoteEcho(event.emote)) return;
+          this.emotes.show(event.net, event.emote, this.time);
+          this.podium.reactEmote(event.net);
+          if (!mine) {
+            this.audio.sound.emote(event.emote, {
+              gain: 0.85,
+              pan: this.podium.winnerPan(event.net),
+              cutoff: NEAR_CUTOFF,
+            });
+          }
+          return;
+        }
+        if (mine && this.consumeLocalEmoteEcho(event.emote)) return;
         if (!mine || !this.emotes.hasRecent(event.net, event.emote, this.time)) {
           this.emotes.show(event.net, event.emote, this.time);
           if (!mine) {
@@ -1676,8 +1696,18 @@ export class Match {
   private resultsExtras(event: Extract<GameEvent, { kind: "shiftOver" }>): ResultsExtras {
     const token = this.session.token;
     const challenges = this.setup.party ? undefined : fetchChallenges(token).catch(() => undefined);
+    const podiumEmotes: PodiumEmoteControls | undefined =
+      !this.setup.party &&
+      event.podium &&
+      event.podium.slice(0, 3).some((entry) => entry.net === this.selfNet)
+        ? {
+            slots: this.emoteWheelSlots,
+            onPick: (emote) => this.sendEmote(emote),
+            isWheelOpen: () => Boolean(this.quickChat?.open),
+          }
+        : undefined;
     const portalBuild = import.meta.env.VITE_PLATFORM === "poki";
-    if (!portalBuild) return { challenges };
+    if (!portalBuild) return { challenges, podiumEmotes };
     const claim = claimableBonus(event.bonus, platform.adsAvailable);
     const podiumBoostClaim =
       claim && !this.setup.party
@@ -1719,7 +1749,7 @@ export class Match {
             },
           }
         : undefined;
-    return { challenges, podiumBoost: podiumBoostClaim, testDrive };
+    return { challenges, podiumBoost: podiumBoostClaim, testDrive, podiumEmotes };
   }
 
   private setMusicScene(scene: MusicScene): void {
@@ -2024,6 +2054,9 @@ export class Match {
   private disposePodium(): void {
     this.podium?.dispose();
     this.podium = undefined;
+    this.emotes.clear();
+    this.localEmoteEchoes.length = 0;
+    this.quickChat?.close();
     if (this.savedCameraNear !== undefined && this.scene) {
       this.scene.stage.camera.near = this.savedCameraNear;
       this.scene.stage.camera.updateProjectionMatrix();
@@ -2095,6 +2128,16 @@ export class Match {
       stage.focus(podium.worldOrigin, 0);
     }
     stage.render();
+    if (!podium.isFlying) {
+      const emoteTargets = this.emoteTargetScratch;
+      emoteTargets.length = 0;
+      podium.collectEmoteTargets(emoteTargets);
+      this.emotes.update(
+        this.time,
+        { camera: stage.camera, width: stage.width, height: stage.height },
+        emoteTargets,
+      );
+    }
     if (!this.loading && !adBreakActive() && dt < 0.1) stage.adaptDpr(dt * 1000);
     const slip = podium.driftSlip;
     this.audio.sound.drive({
@@ -2173,7 +2216,9 @@ export class Match {
     } else if (command === "useItem") {
       if (this.snapshot?.self.item && !hud.modal.open) this.link?.send({ t: "useItem" });
     } else if (command === "quickChat") {
-      if (!hud.modal.open && !this.resultsDue && !this.podium) this.quickChat?.onKeyDownT();
+      if ((!hud.modal.open && !this.resultsDue && !this.podium) || this.canPodiumEmote()) {
+        this.quickChat?.onKeyDownT();
+      }
     }
   }
 
@@ -2184,12 +2229,37 @@ export class Match {
     if (broke) this.audio.sound.comboBreak();
   }
 
+  private canPodiumEmote(): boolean {
+    return Boolean(
+      this.podium &&
+      !this.podium.isFlying &&
+      this.podium.hasWinner(this.selfNet) &&
+      this.hud?.modal.isPodium &&
+      !this.hud.modal.root.querySelector(".results-lightbox:not([hidden])"),
+    );
+  }
+
+  private consumeLocalEmoteEcho(emote: QuickChatId): boolean {
+    while (this.localEmoteEchoes.length > 0 && this.time - this.localEmoteEchoes[0]!.at > 1.5) {
+      this.localEmoteEchoes.shift();
+    }
+    const idx = this.localEmoteEchoes.findIndex((entry) => entry.emote === emote);
+    if (idx < 0) return false;
+    this.localEmoteEchoes.splice(idx, 1);
+    return true;
+  }
+
   private sendEmote(emote: QuickChatId): void {
     if (!this.predictor || this.disposed) return;
-    if (this.time - this.lastEmoteAt < QUICK_CHAT_COOLDOWN_SECONDS) return;
+    const onPodium = Boolean(this.podium);
+    if (onPodium && !this.canPodiumEmote()) return;
+    const cooldown = onPodium ? PODIUM_EMOTE_COOLDOWN_SECONDS : QUICK_CHAT_COOLDOWN_SECONDS;
+    if (this.time - this.lastEmoteAt < cooldown) return;
     this.lastEmoteAt = this.time;
+    this.localEmoteEchoes.push({ emote, at: this.time });
     this.link?.send({ t: "emote", emote });
     this.emotes.show(this.selfNet, emote, this.time);
+    if (onPodium) this.podium?.reactEmote(this.selfNet);
     this.audio.sound.emote(emote);
   }
 

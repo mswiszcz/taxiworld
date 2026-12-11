@@ -368,7 +368,7 @@ describe("emote wheel editor helpers", () => {
     expect(lockedWheelEmotes(wheel, new Set(["cooked"]))).toEqual(["innit"]);
 
     const items = emoteCollection(wheel, new Set(["cooked"]));
-    expect(items).toHaveLength(24);
+    expect(items).toHaveLength(29);
     expect(items.find((e) => e.id === "cooked")).toMatchObject({ owned: true, slotIndex: 1 });
     expect(items.find((e) => e.id === "innit")).toMatchObject({ owned: false, slotIndex: 2 });
     expect(items.find((e) => e.id === "mvp")).toMatchObject({ owned: false, slotIndex: undefined });

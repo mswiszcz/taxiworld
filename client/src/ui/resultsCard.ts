@@ -2,6 +2,7 @@ import {
   EMPTY_PROGRESS,
   HOT_SHIFT_MEDALS,
   ITEMS,
+  QUICK_CHAT_MAP,
   nextLicenceGrade,
   nextTierForRep,
   tierForRep,
@@ -13,6 +14,7 @@ import {
   type LicenceGrade,
   type OwnerProgress,
   type PodiumEntry,
+  type QuickChatId,
 } from "@taxiworld/shared";
 import {
   doubleCoinsNotice,
@@ -31,11 +33,14 @@ import {
 import { easeOut, resultsDone, resultsReveal, type ResultsStage } from "../game/presentation.ts";
 import { PODIUM_SLOTS, podiumDisplayOrder } from "../game/podiumLayout.ts";
 import { doubleCoinsGoalLabel, nextCab, podiumBoostGoalLabel } from "../game/nextCab.ts";
+import { digitToSlot } from "../game/quickChatWheel.ts";
 import { PHOTO_CAPTURE_HEIGHT, PHOTO_CAPTURE_WIDTH, type ShiftPhoto } from "../game/shiftPhotos.ts";
+import { isTouchMode } from "../input/touchMode.ts";
 import { platform } from "../platform/index.ts";
 import { shiftPayoutLines, type Payout } from "../game/wallet.ts";
 import { el, setText } from "./dom.ts";
 import { coinIcon, starIcon, videoIcon, zoomIcon } from "./icons.ts";
+import { quickChatIcon } from "./quickChatIcons.ts";
 
 export interface ResultsCard {
   money: number;
@@ -73,11 +78,18 @@ export interface ResultsTestDrive {
   run: () => Promise<"started" | "unavailable" | "failed">;
 }
 
+export interface PodiumEmoteControls {
+  slots: readonly QuickChatId[];
+  onPick: (emote: QuickChatId) => void;
+  isWheelOpen?: () => boolean;
+}
+
 export interface ResultsExtras {
   doubleCoins?: () => Promise<DoubleCoinsOutcome>;
   podiumBoost?: () => Promise<PodiumBoostOutcome>;
   testDrive?: ResultsTestDrive;
   challenges?: Promise<ChallengesResponse | undefined>;
+  podiumEmotes?: PodiumEmoteControls;
 }
 
 export interface ResultsView {
@@ -481,10 +493,10 @@ export function resultsView(
   let lightbox: HTMLElement | undefined;
   let openLightbox: ((index: number, trigger: HTMLElement) => void) | undefined;
   let closeLightbox: (() => void) | undefined;
-  let onWindowKeyDown: ((event: KeyboardEvent) => void) | undefined;
+  let showPhoto: ((idx: number) => void) | undefined;
+  let activePhotoIdx = 0;
 
   if (hasPhotos) {
-    let activePhotoIdx = 0;
     const lbTape = el("span", { class: "results-polaroid-tape", "aria-hidden": "true" });
     const lbCanvas = el("canvas", {
       class: "results-lightbox-canvas",
@@ -518,7 +530,7 @@ export function resultsView(
       el("div", { class: "results-lightbox-flash", "aria-hidden": "true" }),
       lbCard,
     );
-    const showPhoto = (idx: number) => {
+    showPhoto = (idx: number) => {
       const photo = pinnedPhotos[idx];
       if (!photo) return;
       activePhotoIdx = idx;
@@ -545,7 +557,7 @@ export function resultsView(
     openLightbox = (index, trigger) => {
       if (!lightbox) return;
       returnFocus = trigger;
-      showPhoto(index);
+      showPhoto?.(index);
       lightbox.hidden = false;
       lightbox.classList.remove("is-flashing");
       void lightbox.offsetWidth;
@@ -553,31 +565,12 @@ export function resultsView(
       lbClose.focus();
     };
     lbSwap?.addEventListener("click", () => {
-      showPhoto((activePhotoIdx + 1) % pinnedPhotos.length);
+      showPhoto?.((activePhotoIdx + 1) % pinnedPhotos.length);
     });
     lbClose.addEventListener("click", closeLightbox);
     lightbox.addEventListener("click", (event) => {
       if (event.target === lightbox) closeLightbox?.();
     });
-    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-      onWindowKeyDown = (event: KeyboardEvent) => {
-        if (!lightbox || lightbox.hidden) return;
-        if (event.key === "Escape") {
-          event.preventDefault();
-          event.stopPropagation();
-          closeLightbox?.();
-        } else if (
-          pinnedPhotos.length > 1 &&
-          (event.key === "ArrowRight" || event.key === "ArrowLeft")
-        ) {
-          event.preventDefault();
-          event.stopPropagation();
-          const delta = event.key === "ArrowRight" ? 1 : pinnedPhotos.length - 1;
-          showPhoto((activePhotoIdx + delta) % pinnedPhotos.length);
-        }
-      };
-      window.addEventListener("keydown", onWindowKeyDown, true);
-    }
   }
 
   const photosPanel = hasPhotos
@@ -764,6 +757,110 @@ export function resultsView(
     ),
   );
 
+  const selfOnPodium = Boolean(
+    hasPodium &&
+    results.selfNet !== undefined &&
+    results.podium!.slice(0, 3).some((entry) => entry.net === results.selfNet),
+  );
+  const podiumEmoteControls =
+    selfOnPodium && extras.podiumEmotes && extras.podiumEmotes.slots.length > 0
+      ? extras.podiumEmotes
+      : undefined;
+  const touchMode =
+    typeof document !== "undefined" && Boolean(document.documentElement) && isTouchMode();
+  let emoteBar: HTMLElement | undefined;
+  let triggerEmoteSlot: ((index: number) => void) | undefined;
+
+  if (podiumEmoteControls) {
+    const emoteButtons = podiumEmoteControls.slots.map((id, index) => {
+      const emote = QUICK_CHAT_MAP[id];
+      const btn = el(
+        "button",
+        {
+          type: "button",
+          class: "results-emote-btn",
+          "aria-label": `${emote.label} (${index + 1})`,
+        },
+        quickChatIcon(id, "results-emote-svg"),
+        !touchMode &&
+          el("span", { class: "results-emote-key", "aria-hidden": "true" }, String(index + 1)),
+      ) as HTMLButtonElement;
+      btn.style.setProperty("--emote-accent", emote.accent);
+      btn.addEventListener("click", () => triggerEmoteSlot?.(index));
+      return btn;
+    });
+
+    triggerEmoteSlot = (index: number) => {
+      const id = podiumEmoteControls.slots[index];
+      const btn = emoteButtons[index];
+      if (!id || !btn) return;
+      podiumEmoteControls.onPick(id);
+      btn.classList?.remove?.("is-fired");
+      void (btn as { offsetWidth?: number }).offsetWidth;
+      btn.classList?.add?.("is-fired");
+    };
+
+    emoteBar = el(
+      "div",
+      { class: "results-emote-bar", role: "group", "aria-label": "Podium emotes" },
+      el("span", { class: "results-emote-tag", "aria-hidden": "true" }, "EMOTE"),
+      ...emoteButtons,
+    );
+  }
+
+  let onWindowKeyDown: ((event: KeyboardEvent) => void) | undefined;
+  if (
+    (lightbox || emoteBar) &&
+    typeof window !== "undefined" &&
+    typeof window.addEventListener === "function"
+  ) {
+    onWindowKeyDown = (event: KeyboardEvent) => {
+      if (lightbox && !lightbox.hidden) {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          closeLightbox?.();
+        } else if (
+          pinnedPhotos.length > 1 &&
+          (event.key === "ArrowRight" || event.key === "ArrowLeft")
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          const delta = event.key === "ArrowRight" ? 1 : pinnedPhotos.length - 1;
+          showPhoto?.((activePhotoIdx + delta) % pinnedPhotos.length);
+        }
+        return;
+      }
+      if (!emoteBar || !triggerEmoteSlot || !podiumEmoteControls) return;
+      if (
+        event.defaultPrevented ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        podiumEmoteControls.isWheelOpen?.()
+      ) {
+        return;
+      }
+      const target = event.target as { tagName?: string; isContentEditable?: boolean } | null;
+      if (
+        target &&
+        (target.isContentEditable ||
+          target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT")
+      ) {
+        return;
+      }
+      const slot = digitToSlot(event.code);
+      if (slot === undefined || slot >= podiumEmoteControls.slots.length) return;
+      event.preventDefault();
+      triggerEmoteSlot(slot);
+    };
+    window.addEventListener("keydown", onWindowKeyDown, true);
+  }
+
+  const bottomStack = el("div", { class: "results-bottom-stack" }, emoteBar, dock);
+
   const card = el(
     "div",
     {
@@ -782,7 +879,7 @@ export function resultsView(
     summary,
     topBand,
     photosPanel,
-    dock,
+    bottomStack,
     lightbox,
   );
 

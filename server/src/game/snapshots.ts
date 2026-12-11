@@ -85,6 +85,9 @@ export function eventVisible(event: GameEvent, viewer: Cab, simulation: Simulati
   if (event.kind === "shakedown" && withinInterest(viewer, simulation.cab(event.victim)))
     return true;
   if (event.kind === "trapHit" && event.owner === viewer.net) return true;
+  if (event.kind === "emote" && !viewer.onShift && simulation.isPodiumWinner(event.net)) {
+    return true;
+  }
   return withinInterest(viewer, simulation.cab(event.net));
 }
 
