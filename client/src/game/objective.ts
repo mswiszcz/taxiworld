@@ -11,6 +11,19 @@ export function dropoffLabel(name: string, metres: number | undefined): DropoffL
   return { kicker: `DROP-OFF · ${formatDistance(metres).toUpperCase()}`, title };
 }
 
+export function tourHopOffLabel(
+  name: string,
+  count: number,
+  metres: number | undefined,
+): DropoffLabel {
+  const title = name.toUpperCase();
+  if (metres === undefined) return { kicker: `🚌 HOP-OFF ×${count}`, title };
+  return {
+    kicker: `🚌 HOP-OFF ×${count} · ${formatDistance(metres).toUpperCase()}`,
+    title,
+  };
+}
+
 export interface ObjectiveFacts {
   onShift: boolean;
   destination: string | undefined;

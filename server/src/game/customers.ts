@@ -300,6 +300,7 @@ export class CustomerPool {
     durationSeconds: number;
     forcedDestination?: { landmark: Landmark; index: number; position: Vec2 };
     hotPotatoItem?: HotPotatoItem;
+    touristDestinations?: readonly number[];
   }): Customer[] {
     const {
       center,
@@ -342,9 +343,25 @@ export class CustomerPool {
         destinationIndex = forcedDestination.index;
         fareDistance = distance(position, forcedDestination.position);
       } else if (role === "tourist") {
-        destination = this.landmarks[landmarkIndex] ?? this.landmarks[0];
-        destinationIndex = this.landmarks[landmarkIndex] ? landmarkIndex : 0;
-        fareDistance = 0;
+        const destCandidates = (options.touristDestinations ?? []).filter(
+          (idx) => idx !== landmarkIndex && this.landmarks[idx] && this.dropoffs[idx],
+        );
+        if (destCandidates.length > 0) {
+          const destIdx = destCandidates[i % destCandidates.length]!;
+          destination = this.landmarks[destIdx]!;
+          destinationIndex = destIdx;
+          fareDistance = distance(position, this.dropoffs[destIdx]!);
+        } else {
+          const alt = this.landmarks.findIndex(
+            (_l, idx) => idx !== landmarkIndex && this.dropoffs[idx],
+          );
+          const chosenIdx = alt !== -1 ? alt : this.landmarks[landmarkIndex] ? landmarkIndex : 0;
+          destination = this.landmarks[chosenIdx] ?? this.landmarks[0];
+          destinationIndex = chosenIdx;
+          fareDistance = this.dropoffs[chosenIdx]
+            ? distance(position, this.dropoffs[chosenIdx]!)
+            : 0;
+        }
       } else if (role === "robber") {
         const escape = pickHeistEscapeLandmark(
           { data: { landmarks: [...this.landmarks] }, dropoffs: this.dropoffs },
@@ -448,16 +465,20 @@ export class CustomerPool {
     now: number,
     durationSeconds: number,
     spilledFrom?: number,
+    destinationIndex?: number,
   ): Customer | null {
-    const landmark = this.landmarks[0];
+    const destIdx =
+      destinationIndex !== undefined && this.landmarks[destinationIndex] ? destinationIndex : 0;
+    const landmark = this.landmarks[destIdx] ?? this.landmarks[0];
     if (!landmark) return null;
+    const dropoff = this.dropoffs[destIdx];
     const customer: Customer = {
       id: this.nextId++,
       position: [position[0], position[1]],
       stop: null,
       destination: landmark,
-      destinationIndex: 0,
-      distance: 0,
+      destinationIndex: destIdx,
+      distance: dropoff ? distance(position, dropoff) : 0,
       reservedFor: null,
       reservedUntil: 0,
       expiresAt: now + durationSeconds,

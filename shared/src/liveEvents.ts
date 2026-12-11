@@ -166,8 +166,13 @@ export const LIVE_EVENTS: Record<LiveEventKind, LiveEventSpec> = {
       "victoria-memorial",
       "piccadilly-circus",
       "london-eye",
+      "national-theatre",
+      "somerset-house",
+      "two-temple-place",
+      "westminster-abbey",
+      "royal-academy",
     ],
-    calloutSub: "Hit a Red Bus Portal · Scoop Tourists · Unload at Tour Hubs!",
+    calloutSub: "Hit a Red Bus Portal · Hop-On Tourists · Sweep Their Stops!",
   },
 };
 
@@ -196,6 +201,11 @@ export const TOUR_HUB_LANDMARKS = [
   "victoria-memorial",
   "piccadilly-circus",
   "london-eye",
+  "national-theatre",
+  "somerset-house",
+  "two-temple-place",
+  "westminster-abbey",
+  "royal-academy",
 ] as const;
 
 export const GETAWAY_GADGETS = [
@@ -249,24 +259,33 @@ export const LIVE_EVENT_CONFIG = {
   botHotPotatoChaseRadius: 100,
   touristFloodDurationSeconds: 40,
   tourBusSeconds: 30,
-  tourBusCapacity: 6,
+  tourBusCapacity: 8,
   tourBusPortalRadius: 6,
   tourBusPortalMinSpacing: 260,
-  tourBusScoopRadius: 12,
-  tourBusScoopSpeed: 20,
+  tourBusScoopRadius: 14,
+  tourBusScoopSpeed: 28,
+  tourHopOffRadius: 18,
+  tourHopOffSpeed: 32,
   tourSightRadius: 55,
   tourSightCooldownSeconds: 10,
-  tourSightPayPerRider: 4,
-  tourHubRadius: 16,
-  tourHubMinSpacing: 450,
-  tourUnloadPayPerRider: 22,
-  tourAutoUnloadPerRider: 10,
+  tourSightPayPerRider: 2,
+  tourHubRadius: 18,
+  tourHubMinSpacing: 280,
+  tourUnloadPayPerRider: 10,
+  tourCrowdBonusPerRider: 0.12,
+  tourAutoUnloadPerRider: 5,
   tourStealMax: 2,
-  tourBusSpillMoney: 20,
+  tourBusSpillMoney: 25,
   touristsPerSite: 6,
   touristRadius: 95,
-  touristRefillAfterSeconds: 18,
+  touristRefillIntervalSeconds: 4,
+  touristRefillMinPerSite: 3,
+  touristRefillBusClearance: 30,
+  touristRouteMinDistance: 350,
+  touristRouteMaxDistance: 1000,
   botTouristDelaySeconds: 4,
+  botTourBusCapShare: 0.3,
+  botTourBusMax: 14,
   orbStaggerGapSeconds: 2,
 } as const;
 
@@ -298,16 +317,15 @@ export function scaleLiveEvent(kind: LiveEventKind, cabCount: number): LiveEvent
     };
   }
   if (category === "touristFlood") {
-    const siteCount = cabs >= 36 ? 5 : cabs >= 18 ? 3 : cabs >= 10 ? 2 : 1;
-    const busPortalCount = cabs >= 36 ? 7 : cabs >= 18 ? 5 : cabs >= 10 ? 3 : 2;
-    const tourHubCount = cabs >= 36 ? 4 : cabs >= 18 ? 3 : cabs >= 10 ? 2 : 1;
+    const siteCount = cabs >= 36 ? 8 : cabs >= 18 ? 5 : cabs >= 10 ? 4 : 3;
+    const busPortalCount = cabs >= 36 ? 8 : cabs >= 18 ? 5 : cabs >= 10 ? 4 : 2;
     return {
       siteCount,
       countPerSite: LIVE_EVENT_CONFIG.touristsPerSite,
       sirenCount: 0,
       maxPoliceCabs: 0,
       busPortalCount,
-      tourHubCount,
+      tourHubCount: siteCount,
     };
   }
   if (category === "heist") {
@@ -344,6 +362,62 @@ export function hotPotatoJackpot(passes: number): number {
 
 export function hotPotatoReunionBonus(jackpotA: number, jackpotB: number): number {
   return Math.max(LIVE_EVENT_CONFIG.hotPotatoReunionMinBonus, jackpotA + jackpotB);
+}
+
+export function tourHopOffPayout(
+  ridersDropped: number,
+  totalAboardBeforeDrop: number,
+): { earned: number; crowdMult: number } {
+  const dropped = Math.max(0, Math.floor(ridersDropped));
+  if (dropped === 0) return { earned: 0, crowdMult: 1 };
+  const aboard = Math.max(dropped, Math.floor(totalAboardBeforeDrop));
+  const crowdMult =
+    Math.round((1 + LIVE_EVENT_CONFIG.tourCrowdBonusPerRider * Math.max(0, aboard - 1)) * 100) /
+    100;
+  const earned = Math.round(dropped * LIVE_EVENT_CONFIG.tourUnloadPayPerRider * crowdMult);
+  return { earned, crowdMult };
+}
+
+export function pickTourSiteRoutes(
+  sites: readonly EventSite[],
+  random: () => number,
+): Map<number, number[]> {
+  const routes = new Map<number, number[]>();
+  if (sites.length < 2) {
+    for (const site of sites) routes.set(site.landmark, []);
+    return routes;
+  }
+  const minDist = LIVE_EVENT_CONFIG.touristRouteMinDistance;
+  const maxDist = LIVE_EVENT_CONFIG.touristRouteMaxDistance;
+  for (const site of sites) {
+    const others = sites
+      .filter((other) => other.landmark !== site.landmark)
+      .map((other) => ({
+        landmark: other.landmark,
+        dist: Math.hypot(
+          other.position[0] - site.position[0],
+          other.position[1] - site.position[1],
+        ),
+      }));
+    const desired = others.length >= 5 ? 3 : Math.min(2, others.length);
+    const inBand = others.filter((o) => o.dist >= minDist && o.dist <= maxDist);
+    const farEnough = others.filter((o) => o.dist > maxDist);
+    const closer = others.filter((o) => o.dist < minDist).sort((a, b) => b.dist - a.dist);
+    const picked: number[] = [];
+    const drawFrom = (bucket: { landmark: number; dist: number }[]) => {
+      const pool = [...bucket];
+      while (picked.length < desired && pool.length > 0) {
+        const idx = Math.floor(random() * pool.length);
+        const entry = pool.splice(idx, 1)[0]!;
+        if (!picked.includes(entry.landmark)) picked.push(entry.landmark);
+      }
+    };
+    drawFrom(inBand);
+    drawFrom(farEnough);
+    drawFrom(closer);
+    routes.set(site.landmark, picked);
+  }
+  return routes;
 }
 
 export function pickLiveEventKind(roll: number, exclude?: LiveEventKind | null): LiveEventKind {
@@ -485,9 +559,43 @@ export function resolveTourHubs(
     const point = city.dropoffs[index];
     if (point && !seen.has(index)) fallback.push({ landmark: index, position: point });
   });
-  const pool = preferred.length > 0 ? preferred : fallback;
-  const chosen = pickSpacedSites(pool, count, LIVE_EVENT_CONFIG.tourHubMinSpacing, random);
-  if (chosen.length === 0 && pool.length > 0) return [pool[0]!];
+  const chosen: EventSite[] = [];
+  const pickedIds = new Set<number>();
+  const fillFrom = (candidates: readonly EventSite[], minSpacing: number) => {
+    const pool = candidates.filter((c) => !pickedIds.has(c.landmark));
+    if (chosen.length === 0 && pool.length > 0 && count > 0) {
+      const first = pool.splice(Math.floor(random() * pool.length), 1)[0]!;
+      chosen.push(first);
+      pickedIds.add(first.landmark);
+    }
+    while (chosen.length < count && pool.length > 0) {
+      const spaced =
+        minSpacing > 0
+          ? pool.filter((entry) =>
+              chosen.every(
+                (picked) =>
+                  Math.hypot(
+                    entry.position[0] - picked.position[0],
+                    entry.position[1] - picked.position[1],
+                  ) >= minSpacing,
+              ),
+            )
+          : pool;
+      if (spaced.length === 0) break;
+      const pick = spaced[Math.floor(random() * spaced.length)]!;
+      chosen.push(pick);
+      pickedIds.add(pick.landmark);
+      const idx = pool.indexOf(pick);
+      if (idx !== -1) pool.splice(idx, 1);
+    }
+  };
+  const primary = preferred.length > 0 ? preferred : fallback;
+  const secondary = preferred.length > 0 ? fallback : [];
+  for (const spacing of [LIVE_EVENT_CONFIG.tourHubMinSpacing, 160, 0]) {
+    fillFrom(primary, spacing);
+    if (secondary.length > 0) fillFrom(secondary, spacing);
+    if (chosen.length >= count) break;
+  }
   return chosen;
 }
 

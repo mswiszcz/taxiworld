@@ -155,7 +155,8 @@ interface SelfState {
   revengeTarget?: number | null;
   coinBoost?: number;
   bashCooldown?: number; // seconds remaining on Bash cooldown (bit 1024 in binary snapshot)
-  tourists?: number; // top-deck Tourist Flood riders (0..6, bit 2048 in binary snapshot)
+  tourists?: number; // top-deck Tourist Flood riders (0..8, bit 2048 in binary snapshot)
+  tourStops?: { landmark: number; count: number }[]; // onboard Hop-Off stop breakdown for own Tour Bus (bit 4096 in binary snapshot)
   mission: null | { id; text; progress; target; reward; done }; // this shift's mission
 }
 ```
@@ -191,9 +192,9 @@ All events carry `net`, the cab they are about. Clients receive their own events
 | `sirenPicked`      | `sirenId` — cab drove through a street Police Siren pickup (`policeSiren` 35 s)                                                                                                                                                                                                  |
 | `getawayGadget`    | `item` (`ItemId`) — own-only notice when boarding/hijacking a robber grants a free getaway gadget                                                                                                                                                                                |
 | `busPortalEntered` | `portalId` — cab drove through a Tourist Flood Red Bus Portal (`tourBus` 30 s)                                                                                                                                                                                                   |
-| `tourScoop`        | `count`, `capacity` — own-only notice when a Tour Bus scoops a kerb Tourist onto its top deck                                                                                                                                                                                    |
+| `tourScoop`        | `count`, `capacity`, `destination`, `x?`, `y?` — emitted within `INTEREST_RADIUS` when a Tour Bus scoops a kerb Tourist onto its top deck (triggers leaping Hop-On jumper)                                                                                                       |
 | `tourSight`        | `landmark`, `riders`, `amount` — own-only landmark photo burst payout while cruising with Tourists                                                                                                                                                                               |
-| `tourUnload`       | `landmark?`, `riders`, `earned`, `auto?` — Tour Bus unloaded Tourists at a Tour Hub (or auto-cashed out on timer end)                                                                                                                                                            |
+| `tourUnload`       | `landmark?`, `riders`, `earned`, `remaining?`, `crowdMult?`, `auto?` — Tour Bus hopped off matching riders at a Tour Stop (or auto-cashed out on timer end; triggers leaping Hop-Off jumpers)                                                                                    |
 | `tourSteal`        | `victim`, `stolen`, `total`, `tip` — Tour Bus boost-rammed a rival Tour Bus and stole up to 2 Tourists directly                                                                                                                                                                  |
 | `shakedown`        | `victim`, `money`, `coins` — boost-only takedown on a regular cab: the victim keeps its passenger, tips, combo and streak; the attacker gains the money and Cab Coins                                                                                                            |
 | `bash`             | `target?`, `x`, `y`, `dx`, `dy` — cab launched a committed Bash lunge; delivered to `target` as well as viewers within `INTEREST_RADIUS` for lunge VFX and incoming warning                                                                                                      |

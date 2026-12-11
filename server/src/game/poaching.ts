@@ -141,7 +141,7 @@ export function isTourBus(cab: Cab): boolean {
 }
 
 export function carriesTourists(cab: Cab): boolean {
-  return isTourBus(cab) && cab.tourists > 0;
+  return isTourBus(cab) && cab.tourDestinations.length > 0;
 }
 
 export function poachableFare(victim: Cab, isCrown: boolean): Fare | null {

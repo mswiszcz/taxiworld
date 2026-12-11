@@ -86,7 +86,6 @@ export function eventVisible(event: GameEvent, viewer: Cab, simulation: Simulati
     event.kind === "wreck" ||
     event.kind === "driftStack" ||
     event.kind === "getawayGadget" ||
-    event.kind === "tourScoop" ||
     event.kind === "tourSight"
   )
     return false;

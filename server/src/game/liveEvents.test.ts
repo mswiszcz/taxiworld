@@ -9,6 +9,7 @@ import {
   hotPotatoReunionBonus,
   resolvePolicePrecinct,
   scaleLiveEvent,
+  tourHopOffPayout,
   type CityData,
   type Vec2,
 } from "@taxiworld/shared";
@@ -234,23 +235,47 @@ describe("LiveEventDirector", () => {
       event: "hotPotato",
     });
 
-    // Tourist Flood band (0.85) places reusable Bus Portals from busStops, Tour Hubs, refills at +18s, persists while tourBus active
+    // Tourist Flood band (0.85) scales to 8 stops & 8 portals for 60 cabs, assigns per-site routes, refills every 4s, persists while tourBus active
+    const floodPlan60 = scaleLiveEvent("touristFlood", 60);
+    expect(floodPlan60).toMatchObject({
+      siteCount: 8,
+      busPortalCount: 8,
+      tourHubCount: 8,
+      countPerSite: LIVE_EVENT_CONFIG.touristsPerSite,
+    });
+    expect(tourHopOffPayout(3, 6)).toEqual({ earned: 48, crowdMult: 1.6 });
+    expect(tourHopOffPayout(1, 1)).toEqual({ earned: 10, crowdMult: 1 });
+
     const tourDir = new LiveEventDirector(multiCity, true, () => 0.85);
+    expect(tourDir.botTourBusCap(50)).toBe(LIVE_EVENT_CONFIG.botTourBusMax);
     tourDir.step(LIVE_EVENT_CONFIG.startAtSeconds, false, [], false, 60);
     expect(tourDir.view(LIVE_EVENT_CONFIG.startAtSeconds)?.kind).toBe("touristFlood");
     const tourLiveAt = LIVE_EVENT_CONFIG.startAtSeconds + LIVE_EVENT_CONFIG.telegraphSeconds;
     const tourStart = tourDir.step(tourLiveAt, false, [], false, 60);
     expect(tourStart?.kind).toBe("started");
     expect(tourDir.busPortals(tourLiveAt).length).toBeGreaterThanOrEqual(4);
-    expect(tourDir.tourHubs().length).toBeGreaterThanOrEqual(2);
-    const tourRefill = tourDir.step(
-      tourLiveAt + LIVE_EVENT_CONFIG.touristRefillAfterSeconds,
+    expect(tourDir.tourHubs().length).toBe(tourDir.sites().length);
+    for (const site of tourDir.sites()) {
+      const dests = tourDir.tourDestinationsForSite(site.landmark);
+      expect(dests.length).toBeGreaterThanOrEqual(2);
+      expect(dests).not.toContain(site.landmark);
+    }
+    const tourRefill1 = tourDir.step(
+      tourLiveAt + LIVE_EVENT_CONFIG.touristRefillIntervalSeconds,
       false,
       [],
       false,
       60,
     );
-    expect(tourRefill?.kind).toBe("refill");
+    expect(tourRefill1?.kind).toBe("refill");
+    const tourRefill2 = tourDir.step(
+      tourLiveAt + LIVE_EVENT_CONFIG.touristRefillIntervalSeconds * 2,
+      false,
+      [],
+      false,
+      60,
+    );
+    expect(tourRefill2?.kind).toBe("refill");
     const tourEndAt = tourLiveAt + LIVE_EVENT_CONFIG.touristFloodDurationSeconds;
     expect(tourDir.step(tourEndAt, false, [], true, 60)).toBeNull();
     expect(tourDir.busPortals(tourEndAt)).toHaveLength(0);
@@ -732,7 +757,7 @@ describe("Live Events in Simulation", () => {
     expect(sim.activeLiveEvent()?.hotPotatoes).toBeUndefined();
   });
 
-  it("runs Tourist Flood end-to-end: opt-in Bus Portal preserves active fare, scoops up to 6 Tourists, pays landmark photo bursts, supports bus-on-bus steal & bus spill, unloads at Tour Hub, and auto-unloads on expiry", () => {
+  it("runs Tourist Flood Hop-On/Hop-Off end-to-end: preserves active fare then blocks new regular fares, scoops up to 8 routed Tourists, drive-through Hop-Off pays Crowd Multiplier & scoops waiting Tourists in one sweep, supports steal/shakedown/auto-unload", () => {
     const city = createCityRuntime("london", buildTestCity());
     const { sim } = setup({ city });
     const busA = join(sim, "busA");
@@ -749,10 +774,14 @@ describe("Live Events in Simulation", () => {
     const eventView = sim.activeLiveEvent();
     expect(eventView?.kind).toBe("touristFlood");
     expect(eventView?.busPortals?.length).toBeGreaterThanOrEqual(1);
-    expect(eventView?.tourHubs?.length).toBeGreaterThanOrEqual(1);
+    expect(eventView?.tourHubs?.length).toBeGreaterThanOrEqual(2);
 
     const kerbTourists = sim.customers.all.filter((c) => c.role === "tourist");
-    expect(kerbTourists).toHaveLength(LIVE_EVENT_CONFIG.touristsPerSite);
+    expect(kerbTourists.length).toBeGreaterThanOrEqual(LIVE_EVENT_CONFIG.touristsPerSite * 2);
+    // Every kerb Tourist has a real destination landmark from the active Tour Stops
+    for (const t of kerbTourists) {
+      expect(eventView!.tourHubs).toContain(t.destinationIndex);
+    }
 
     // 1. Regular non-bus cab CANNOT pick up kerb tourists as a normal fare
     park(regularCab, [...kerbTourists[0]!.position]);
@@ -772,6 +801,21 @@ describe("Live Events in Simulation", () => {
     expect(hasEffect(busA.effects, "tourBus")).toBe(true);
     expect(busA.car.nitro).toBeCloseTo(0.7, 2);
     expect(busA.fare?.customerId).toBe(existingFare.customerId);
+    // Pre-existing regular fare still delivers cleanly while tourBus is active
+    const existingDrop = city.dropoffs[existingFare.destinationIndex]!;
+    park(busA, [existingDrop[0], existingDrop[1]]);
+    const finishExisting = sim.step();
+    expect(ofKind(finishExisting, "dropoff").some((e) => e.net === busA.net)).toBe(true);
+    expect(busA.fare).toBeNull();
+
+    // 2b. Once fare === null, a Tour Bus CANNOT accidentally pick up a new regular kerb fare!
+    const regularKerb = sim.customers.all.find((c) => !c.role);
+    expect(regularKerb).toBeDefined();
+    park(busA, [...regularKerb!.position]);
+    sim.step();
+    expect(busA.fare).toBeNull();
+    expect(sim.customers.all.some((c) => c.id === regularKerb!.id)).toBe(true);
+
     // Portal stays reusable for busB!
     park(busB, [portal.x + 1, portal.y]);
     const portalBEvents = sim.step();
@@ -779,57 +823,70 @@ describe("Live Events in Simulation", () => {
     expect(hasEffect(busB.effects, "tourBus")).toBe(true);
     park(busB, [0, 380]);
 
-    // 3. Drive-by scooping loads kerb Tourists onto top deck (busA takes 4 tourists)
-    for (let i = 0; i < 4; i++) {
-      const t = kerbTourists[i]!;
-      park(busA, [t.position[0] + 2, t.position[1]]);
-      busA.car.vx = 10; // cruising below 20 m/s scoop speed
+    // 3. Drive-through Hop-On loads routed Tourists onto top deck (busA scoops while cruising at 22 m/s)
+    const remainingKerb = sim.customers.all.filter((c) => c.role === "tourist");
+    for (const t of remainingKerb) {
+      if (busA.tourDestinations.length >= 6) break;
+      park(busA, [t.position[0] + 4, t.position[1]]);
+      busA.car.vx = 22; // cruising below 28 m/s scoop speed
       const scoopEvents = sim.step();
-      expect(ofKind(scoopEvents, "tourScoop")).toContainEqual(
-        expect.objectContaining({ net: busA.net, capacity: LIVE_EVENT_CONFIG.tourBusCapacity }),
-      );
-      if (busA.tourists >= 4) break;
+      const scooped = ofKind(scoopEvents, "tourScoop").filter((e) => e.net === busA.net);
+      if (scooped.length > 0) {
+        expect(scooped[0]).toMatchObject({
+          net: busA.net,
+          capacity: LIVE_EVENT_CONFIG.tourBusCapacity,
+          destination: expect.any(Number),
+          x: expect.any(Number),
+          y: expect.any(Number),
+        });
+      }
     }
-    expect(busA.tourists).toBeGreaterThanOrEqual(4);
-    const loadedCount = busA.tourists;
-    expect(sim.selfState(busA).tourists).toBe(loadedCount);
+    expect(busA.tourDestinations.length).toBeGreaterThanOrEqual(4);
+    const loadedCount = busA.tourDestinations.length;
+    const selfA = sim.selfState(busA);
+    expect(selfA.tourists).toBe(loadedCount);
+    expect(selfA.tourStops?.reduce((sum, s) => sum + s.count, 0)).toBe(loadedCount);
 
-    // 4. Landmark Photo Burst pays £4 x riders within 55m and respects 10s cooldown
-    const sightPos = city.dropoffs[0]!;
+    // 4. Landmark Photo Burst pays £2 x riders within 55m and respects 10s cooldown
+    // Pick a landmark NOT in busA.tourDestinations (or park > 18m away so Hop-Off doesn't consume it)
+    const sightIdx = 0;
+    const sightPos = city.dropoffs[sightIdx]!;
     const moneyBeforeSight = busA.money;
-    park(busA, [sightPos[0] + 20, sightPos[1]]);
+    busA.tourSights.clear();
+    park(busA, [sightPos[0] + 35, sightPos[1]]);
     const sightEvents = sim.step();
     const [sight] = ofKind(sightEvents, "tourSight");
     expect(sight).toMatchObject({
       net: busA.net,
-      landmark: 0,
+      landmark: sightIdx,
       riders: loadedCount,
       amount: LIVE_EVENT_CONFIG.tourSightPayPerRider * loadedCount,
     });
     expect(busA.money).toBeCloseTo(moneyBeforeSight + sight!.amount, 2);
-    // Immediate repeat tick is blocked by cooldown
     const repeatSightEvents = sim.step();
     expect(ofKind(repeatSightEvents, "tourSight")).toHaveLength(0);
 
-    // 5. Bus-on-Bus boost-ram steals up to 2 Tourists directly onto busB's top deck
-    busA.fare = null;
+    // 5. Bus-on-Bus boost-ram steals up to 2 real destination entries onto busB
     busA.lastPoachedAt = -100;
-    const beforeBusA = busA.tourists;
+    const beforeBusA = busA.tourDestinations.length;
+    const expectedStolenDests = busA.tourDestinations.slice(-LIVE_EVENT_CONFIG.tourStealMax);
     const stealEvents = ramCab(sim, busB, busA);
     const [tourSteal] = ofKind(stealEvents, "tourSteal");
     expect(tourSteal).toMatchObject({
       net: busB.net,
       victim: busA.net,
-      stolen: Math.min(LIVE_EVENT_CONFIG.tourStealMax, beforeBusA),
+      stolen: LIVE_EVENT_CONFIG.tourStealMax,
     });
-    expect(busB.tourists).toBe(tourSteal!.stolen);
-    expect(busA.tourists).toBe(beforeBusA - tourSteal!.stolen);
+    expect(busB.tourDestinations).toEqual(expectedStolenDests);
+    expect(busA.tourDestinations).toHaveLength(beforeBusA - LIVE_EVENT_CONFIG.tourStealMax);
 
-    // 6. Regular cab boost-ramming loaded busA triggers £20 tourSpill and spills 1 kerb Tourist
+    // 6. Regular cab boost-ramming loaded busA pays £25 shakedown + full Nitro (1.0) & spills 1 Tourist keeping its destination
     run(sim, 0.5);
     busA.lastPoachedAt = -100;
-    const beforeSpill = busA.tourists;
-    const kerbBeforeSpill = sim.customers.all.filter((c) => c.role === "tourist").length;
+    regularCab.car.nitro = 0.1;
+    const spilledDest = busA.tourDestinations.at(-1)!;
+    const beforeSpill = busA.tourDestinations.length;
+    const idsBeforeSpill = new Set(sim.customers.all.map((c) => c.id));
     const shakeEvents = ramCab(sim, regularCab, busA);
     expect(ofKind(shakeEvents, "tourSpill")).toContainEqual(
       expect.objectContaining({
@@ -838,33 +895,57 @@ describe("Live Events in Simulation", () => {
         money: LIVE_EVENT_CONFIG.tourBusSpillMoney,
       }),
     );
-    expect(busA.tourists).toBe(beforeSpill - 1);
-    expect(sim.customers.all.filter((c) => c.role === "tourist").length).toBe(kerbBeforeSpill + 1);
+    expect(regularCab.car.nitro).toBe(1);
+    expect(busA.tourDestinations).toHaveLength(beforeSpill - 1);
+    const spawnedSpill = sim.customers.all.find(
+      (c) => c.role === "tourist" && !idsBeforeSpill.has(c.id),
+    );
+    expect(spawnedSpill?.destinationIndex).toBe(spilledDest);
 
-    // 7. Stopping at a Tour Hub unloads busB's riders for full hub payout + full nitro + streak +1
-    const hubIdx = eventView!.tourHubs![0]!;
-    const hubPos = city.dropoffs[hubIdx]!;
+    // 7. Drive-through Hop-Off at cruising speed (25 m/s) unloads ONLY matching riders with Crowd Multiplier,
+    // keeps other-destination riders aboard, skips sight double-dip, AND scoops a waiting Tourist in the SAME tick!
+    const stopA = eventView!.tourHubs![0]!;
+    const stopB = eventView!.tourHubs![1]!;
+    const stopAPos = city.dropoffs[stopA]!;
+    busB.tourDestinations = [stopA, stopA, stopA, stopB, stopB, stopB, stopB, stopB]; // 8/8 FULL!
+    busB.tourSights.clear();
     busB.car.nitro = 0.1;
     const streakBefore = busB.streak;
-    const ridersB = busB.tourists;
-    park(busB, [hubPos[0] + 4, hubPos[1]]);
-    const unloadEvents = sim.step();
-    const [unload] = ofKind(unloadEvents, "tourUnload");
+    // Place a waiting Tourist right beside stopA bound for stopB
+    const waitingAtA = sim.customers.spawnTouristAt(
+      [stopAPos[0] + 6, stopAPos[1]],
+      sim.now,
+      30,
+      undefined,
+      stopB,
+    );
+    expect(waitingAtA).not.toBeNull();
+    park(busB, [stopAPos[0] + 8, stopAPos[1]]);
+    busB.car.vx = 25; // cruising at 25 m/s — no stopping required!
+    const hopOffEvents = sim.step();
+    const [unload] = ofKind(hopOffEvents, "tourUnload");
+    const expectedPayout = tourHopOffPayout(3, 8);
     expect(unload).toMatchObject({
       net: busB.net,
-      landmark: hubIdx,
-      riders: ridersB,
+      landmark: stopA,
+      riders: 3,
+      earned: expectedPayout.earned,
+      remaining: 5,
+      crowdMult: expectedPayout.crowdMult,
     });
     expect(unload!.auto).toBeUndefined();
-    expect(unload!.earned).toBeGreaterThanOrEqual(
-      LIVE_EVENT_CONFIG.tourUnloadPayPerRider * ridersB,
-    );
-    expect(busB.tourists).toBe(0);
-    expect(busB.car.nitro).toBe(1);
+    expect(busB.car.nitro).toBe(1); // >= 3 riders dropped refills Nitro to 1.0
     expect(busB.streak).toBe(streakBefore + 1);
+    // No sight double-dip on stopA in the same sweep
+    expect(
+      ofKind(hopOffEvents, "tourSight").some((e) => e.net === busB.net && e.landmark === stopA),
+    ).toBe(false);
+    // Waiting Tourist at stopA hopped on in the exact same tick into the freshly freed seat!
+    expect(ofKind(hopOffEvents, "tourScoop").some((e) => e.net === busB.net)).toBe(true);
+    expect(busB.tourDestinations).toEqual([stopB, stopB, stopB, stopB, stopB, stopB]);
 
-    // 8. When tourBus timer expires while busA still carries tourists, auto-unload pays £10 x riders
-    busA.tourists = 2;
+    // 8. When tourBus timer expires while busA still carries tourists, auto-unload pays £5 x riders
+    busA.tourDestinations = [stopA, stopB];
     busA.effects = [{ kind: "tourBus", remaining: 0.01 }];
     park(busA, [-300, 380]);
     const expireEvents = sim.step();
@@ -873,8 +954,28 @@ describe("Live Events in Simulation", () => {
       net: busA.net,
       riders: 2,
       earned: LIVE_EVENT_CONFIG.tourAutoUnloadPerRider * 2,
+      remaining: 0,
       auto: true,
     });
-    expect(busA.tourists).toBe(0);
+    expect(busA.tourDestinations).toHaveLength(0);
+
+    // 9. Rolling refill skips Tour Stops while an active Tour Bus is within 30m, then refills once clear
+    const stop0 = eventView!.tourHubs![0]!;
+    const stop1 = eventView!.tourHubs![1]!;
+    const stop0Pos = city.dropoffs[stop0]!;
+    const stop1Pos = city.dropoffs[stop1]!;
+    sim.customers.clearEventCustomers();
+    busA.effects = [{ kind: "tourBus", remaining: 20 }];
+    busB.effects = [{ kind: "tourBus", remaining: 20 }];
+    park(busB, [stop0Pos[0] + 10, stop0Pos[1]]);
+    park(busA, [stop1Pos[0] + 10, stop1Pos[1]]);
+    run(sim, LIVE_EVENT_CONFIG.touristRefillIntervalSeconds + 0.2);
+    expect(sim.customers.all.filter((c) => c.role === "tourist")).toHaveLength(0);
+    // Move busB clear (> 30m) of stop0 and advance to the next rolling refill tick
+    park(busB, [-300, 380]);
+    run(sim, LIVE_EVENT_CONFIG.touristRefillIntervalSeconds + 0.2);
+    expect(sim.customers.all.filter((c) => c.role === "tourist").length).toBeGreaterThanOrEqual(
+      LIVE_EVENT_CONFIG.touristsPerSite,
+    );
   });
 });

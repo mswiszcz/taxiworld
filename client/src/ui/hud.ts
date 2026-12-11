@@ -116,6 +116,7 @@ export interface HudFrame {
         isTouristFlood?: boolean;
         isTourBus?: boolean;
         tourists?: number;
+        nextTourStop?: { name: string; count: number; stopCount: number };
         fugitiveCount: number;
         color: string;
       }
@@ -502,11 +503,16 @@ export class Hud {
       } else if (ev.isTouristFlood) {
         if (ev.isTourBus) {
           const load = ev.tourists ?? 0;
-          text = `🚌 TOUR BUS · ${load}/${LIVE_EVENT_CONFIG.tourBusCapacity} ON DECK · UNLOAD AT RED HUB!`;
+          const cap = LIVE_EVENT_CONFIG.tourBusCapacity;
+          if (ev.nextTourStop) {
+            text = `🚌 TOUR BUS · ${load}/${cap} ABOARD · NEXT: ${ev.nextTourStop.name.toUpperCase()} (×${ev.nextTourStop.count})`;
+          } else {
+            text = `🚌 TOUR BUS · ${load}/${cap} ABOARD · SWEEP PAST CYAN TOURISTS!`;
+          }
         } else if (ev.timeLeft > 0) {
           text = `🚌 TOURIST FLOOD · HIT A RED BUS PORTAL · ${secs}s`;
         } else {
-          text = `🚌 TOURIST FLOOD · DOUBLE-DECKERS EN ROUTE TO HUBS!`;
+          text = `🚌 TOURIST FLOOD · DOUBLE-DECKERS ON ROUTE!`;
         }
       } else if (ev.isHotPotato && ev.hotPotatoes && ev.hotPotatoes.length >= 2) {
         const minister = ev.hotPotatoes.find((hp) => hp.item === "minister");

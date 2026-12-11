@@ -1,6 +1,5 @@
 import {
   BASH,
-  BONUS_POOL,
   CAB_PERKS,
   CARS,
   CAR_IDS,
@@ -115,6 +114,7 @@ import {
   sweptCarContact,
   tierForRep,
   tickEffects,
+  tourHopOffPayout,
   trafficBodies,
   trafficCuts,
   viewpointApproaches,
@@ -166,6 +166,7 @@ import {
   emptySeats,
   seatsForFare,
   seatsUsed,
+  tourStopLoads,
   type Cab,
   type CabProfile,
   type Fare,
@@ -633,6 +634,22 @@ export class Simulation implements ItemContext {
     return count;
   }
 
+  private botTourBusCount(): number {
+    let count = 0;
+    for (const cab of this.byNet.values()) {
+      if (cab.profile.bot && cab.onShift && !cab.parked && isTourBus(cab)) count++;
+    }
+    return count;
+  }
+
+  private activeBotCount(): number {
+    let count = 0;
+    for (const cab of this.byNet.values()) {
+      if (cab.profile.bot && cab.onShift && !cab.parked) count++;
+    }
+    return count;
+  }
+
   private hasActiveTourBuses(): boolean {
     for (const cab of this.byNet.values()) {
       if (cab.onShift && !cab.parked && isTourBus(cab)) return true;
@@ -689,8 +706,8 @@ export class Simulation implements ItemContext {
   private tourBusLoadViews(): TourBusLoadView[] {
     const out: TourBusLoadView[] = [];
     for (const cab of this.byNet.values()) {
-      if (cab.onShift && !cab.parked && isTourBus(cab) && cab.tourists > 0) {
-        out.push({ net: cab.net, count: cab.tourists });
+      if (cab.onShift && !cab.parked && isTourBus(cab) && cab.tourDestinations.length > 0) {
+        out.push({ net: cab.net, count: cab.tourDestinations.length });
       }
     }
     return out;
@@ -785,7 +802,7 @@ export class Simulation implements ItemContext {
       coinBoostShifts: profile.coinBoostShifts ?? 0,
       rep: profile.rep ?? 0,
       hotShiftMedals: new Set(profile.hotShiftMedals ?? []),
-      tourists: 0,
+      tourDestinations: [],
       tourSights: new Map(),
     };
     this.byId.set(profile.id, cab);
@@ -933,7 +950,7 @@ export class Simulation implements ItemContext {
         cab.bashTargetNet = null;
         cab.vaultSlam = false;
         cab.tubeExpress = null;
-        cab.tourists = 0;
+        cab.tourDestinations = [];
         cab.tourSights.clear();
         this.traps = [];
         this.midasDrops = [];
@@ -1114,6 +1131,7 @@ export class Simulation implements ItemContext {
     this.collectParcels();
     this.collectSirens();
     this.collectBusPortals();
+    this.stepTourBusHopOff();
     this.scoopTourists();
     this.stepTourBusSights();
     this.collectChaosOrb();
@@ -1233,20 +1251,19 @@ export class Simulation implements ItemContext {
     if (cab.fare) {
       return this.options.city.dropoffs[cab.fare.destinationIndex] ?? cab.fare.destination.position;
     }
-    if (isTourBus(cab) && cab.tourists > 0) {
-      const hubs = this.liveEvent.tourHubs();
-      if (hubs.length > 0) {
-        let bestHub = hubs[0]!.position;
-        let bestDist = Math.hypot(bestHub[0] - cab.car.x, bestHub[1] - cab.car.y);
-        for (const hub of hubs) {
-          const d = Math.hypot(hub.position[0] - cab.car.x, hub.position[1] - cab.car.y);
-          if (d < bestDist) {
-            bestDist = d;
-            bestHub = hub.position;
-          }
+    if (isTourBus(cab) && cab.tourDestinations.length > 0) {
+      let bestStop: Vec2 | undefined;
+      let bestDist = Infinity;
+      for (const destIdx of cab.tourDestinations) {
+        const point = this.options.city.dropoffs[destIdx];
+        if (!point) continue;
+        const d = Math.hypot(point[0] - cab.car.x, point[1] - cab.car.y);
+        if (d < bestDist) {
+          bestDist = d;
+          bestStop = point;
         }
-        return bestHub;
       }
+      if (bestStop) return bestStop;
     }
     const activeEvent = this.liveEvent.activeState();
     if (activeEvent && activeEvent.phase === "active") {
@@ -1424,7 +1441,10 @@ export class Simulation implements ItemContext {
         );
         return bashCooldown > 0 ? { bashCooldown } : {};
       })(),
-      ...(cab.tourists > 0 && { tourists: cab.tourists }),
+      ...(cab.tourDestinations.length > 0 && {
+        tourists: cab.tourDestinations.length,
+        tourStops: tourStopLoads(cab.tourDestinations),
+      }),
       mission: cab.mission && {
         id: cab.mission.goal.id,
         text: cab.mission.goal.text,
@@ -1572,7 +1592,7 @@ export class Simulation implements ItemContext {
       boostAttackUntil: -Infinity,
       revengeTarget: null,
       revengeUntil: -Infinity,
-      tourists: 0,
+      tourDestinations: [],
       tourSights: new Map(),
     });
     cab.tips.resetCombo();
@@ -1709,7 +1729,9 @@ export class Simulation implements ItemContext {
               grabEventVips: this.liveEvent.botsCanGrabEventVips(this.now),
               grabRobbers: canBotGrabRobber,
               grabHotPotato: this.liveEvent.botsCanGrabHotPotato(this.now),
-              grabTourists: this.liveEvent.botsCanGrabTourists(this.now),
+              grabTourists:
+                this.liveEvent.botsCanGrabTourists(this.now) &&
+                this.botTourBusCount() < this.liveEvent.botTourBusCap(this.activeBotCount()),
               hotPotatoNet: hotPotatoNets[0] ?? null,
               hotPotatoNets,
               busPortals: this.liveEvent
@@ -2744,7 +2766,10 @@ export class Simulation implements ItemContext {
       if (policeOnRobber) this.arrestRobber(attacker, victim);
       else this.poach(attacker, victim, "ram");
     } else if (carriesTourists(victim)) {
-      if (isTourBus(attacker) && attacker.tourists < LIVE_EVENT_CONFIG.tourBusCapacity) {
+      if (
+        isTourBus(attacker) &&
+        attacker.tourDestinations.length < LIVE_EVENT_CONFIG.tourBusCapacity
+      ) {
         this.stealTourists(attacker, victim);
       } else {
         this.spillTourBus(attacker, victim);
@@ -3054,15 +3079,15 @@ export class Simulation implements ItemContext {
   private stealTourists(attacker: Cab, victim: Cab): void {
     const stolen = Math.min(
       LIVE_EVENT_CONFIG.tourStealMax,
-      victim.tourists,
-      LIVE_EVENT_CONFIG.tourBusCapacity - attacker.tourists,
+      victim.tourDestinations.length,
+      LIVE_EVENT_CONFIG.tourBusCapacity - attacker.tourDestinations.length,
     );
     if (stolen <= 0) {
       this.spillTourBus(attacker, victim);
       return;
     }
-    victim.tourists -= stolen;
-    attacker.tourists += stolen;
+    const taken = victim.tourDestinations.splice(victim.tourDestinations.length - stolen, stolen);
+    attacker.tourDestinations.push(...taken);
     victim.tips.resetCombo();
     victim.lastPoachedAt = this.now;
     attacker.lastPoachAt = this.now;
@@ -3076,8 +3101,8 @@ export class Simulation implements ItemContext {
       kind: "tourSteal",
       net: attacker.net,
       victim: victim.net,
-      stolen,
-      total: attacker.tourists,
+      stolen: taken.length,
+      total: attacker.tourDestinations.length,
       tip,
     });
     this.emitBotEmote(attacker, "yoink", 0.85);
@@ -3087,8 +3112,8 @@ export class Simulation implements ItemContext {
   private spillTourBus(attacker: Cab, victim: Cab): void {
     const money = LIVE_EVENT_CONFIG.tourBusSpillMoney;
     attacker.money = roundCents(attacker.money + money);
-    if (victim.tourists > 0) {
-      victim.tourists--;
+    if (victim.tourDestinations.length > 0) {
+      const spilledDest = victim.tourDestinations.pop();
       const dx = attacker.car.x - victim.car.x;
       const dy = attacker.car.y - victim.car.y;
       const len = Math.hypot(dx, dy) || 1;
@@ -3098,9 +3123,9 @@ export class Simulation implements ItemContext {
       ];
       const active = this.liveEvent.activeState();
       const ttl = active ? Math.max(12, active.phaseEndsAt - this.now) : 15;
-      this.customers.spawnTouristAt(dropPos, this.now, ttl, victim.net);
+      this.customers.spawnTouristAt(dropPos, this.now, ttl, victim.net, spilledDest);
     }
-    this.refillNitro(attacker);
+    attacker.car.nitro = 1;
     victim.lastPoachedAt = this.now;
     attacker.lastPoachAt = this.now;
     this.events.push({
@@ -3782,8 +3807,22 @@ export class Simulation implements ItemContext {
           });
         }
       } else if (spec.category === "touristFlood") {
-        const minTarget = Math.ceil(outcome.plan.countPerSite / 2);
+        const minTarget = LIVE_EVENT_CONFIG.touristRefillMinPerSite;
+        const clearance = LIVE_EVENT_CONFIG.touristRefillBusClearance;
         for (const site of outcome.sites) {
+          let busNear = false;
+          for (const cab of this.byNet.values()) {
+            if (
+              cab.onShift &&
+              !cab.parked &&
+              isTourBus(cab) &&
+              Math.hypot(cab.car.x - site.position[0], cab.car.y - site.position[1]) <= clearance
+            ) {
+              busNear = true;
+              break;
+            }
+          }
+          if (busNear) continue;
           const present = this.customers.countEventRoleNear(
             "tourist",
             site.position,
@@ -3799,6 +3838,7 @@ export class Simulation implements ItemContext {
             eventKind: outcome.event,
             now: this.now,
             durationSeconds: remaining,
+            touristDestinations: this.liveEvent.tourDestinationsForSite(site.landmark),
           });
         }
       }
@@ -3861,6 +3901,7 @@ export class Simulation implements ItemContext {
           eventKind: outcome.event,
           now: this.now,
           durationSeconds: LIVE_EVENT_CONFIG.touristFloodDurationSeconds,
+          touristDestinations: this.liveEvent.tourDestinationsForSite(site.landmark),
         });
       }
     } else {
@@ -3917,6 +3958,8 @@ export class Simulation implements ItemContext {
 
   private collectBusPortals(): void {
     if (this.liveEvent.busPortals(this.now).length === 0) return;
+    let botBuses = this.botTourBusCount();
+    const botCap = this.liveEvent.botTourBusCap(this.activeBotCount());
     for (const cab of this.byNet.values()) {
       if (
         !cab.onShift ||
@@ -3927,15 +3970,68 @@ export class Simulation implements ItemContext {
       ) {
         continue;
       }
+      if (cab.profile.bot && botBuses >= botCap) continue;
       const portal = this.liveEvent.busPortalNear(cab.car.x, cab.car.y, this.now);
       if (!portal) continue;
       addEffect(cab.effects, "tourBus", LIVE_EVENT_CONFIG.tourBusSeconds);
       cab.car.nitro = Math.min(1, cab.car.nitro + 0.5);
+      if (cab.profile.bot) botBuses++;
       this.events.push({
         kind: "busPortalEntered",
         net: cab.net,
         portalId: portal.id,
       });
+    }
+  }
+
+  private stepTourBusHopOff(): void {
+    const dropoffs = this.options.city.dropoffs;
+    for (const cab of this.byNet.values()) {
+      if (
+        !cab.onShift ||
+        cab.parked ||
+        cab.car.airborne ||
+        !isTourBus(cab) ||
+        cab.tourDestinations.length === 0
+      ) {
+        continue;
+      }
+      const magnet = hasEffect(cab.effects, "magnet");
+      if (!magnet && speedOf(cab.car) > LIVE_EVENT_CONFIG.tourHopOffSpeed) continue;
+      const radius = magnet
+        ? Math.max(ITEMS.magnet.fareRadius, LIVE_EVENT_CONFIG.tourHopOffRadius)
+        : LIVE_EVENT_CONFIG.tourHopOffRadius;
+      const uniqueStops = new Set(cab.tourDestinations);
+      for (const destIdx of uniqueStops) {
+        const point = dropoffs[destIdx];
+        if (!point) continue;
+        if (Math.hypot(point[0] - cab.car.x, point[1] - cab.car.y) > radius) continue;
+        const totalBefore = cab.tourDestinations.length;
+        const kept: number[] = [];
+        let dropped = 0;
+        for (const d of cab.tourDestinations) {
+          if (d === destIdx) dropped++;
+          else kept.push(d);
+        }
+        if (dropped <= 0) continue;
+        cab.tourDestinations = kept;
+        const { earned, crowdMult } = tourHopOffPayout(dropped, totalBefore);
+        cab.money = roundCents(cab.money + earned);
+        cab.car.nitro = dropped >= 3 ? 1 : Math.min(1, cab.car.nitro + 0.35);
+        cab.streak++;
+        cab.stats.fares++;
+        cab.tourSights.set(destIdx, this.now);
+        this.events.push({
+          kind: "tourUnload",
+          net: cab.net,
+          landmark: destIdx,
+          riders: dropped,
+          earned,
+          remaining: kept.length,
+          crowdMult,
+        });
+        this.checkMission(cab);
+      }
     }
   }
 
@@ -3946,7 +4042,7 @@ export class Simulation implements ItemContext {
         cab.parked ||
         cab.car.airborne ||
         !isTourBus(cab) ||
-        cab.tourists >= LIVE_EVENT_CONFIG.tourBusCapacity
+        cab.tourDestinations.length >= LIVE_EVENT_CONFIG.tourBusCapacity
       ) {
         continue;
       }
@@ -3955,7 +4051,7 @@ export class Simulation implements ItemContext {
       const radius = magnet
         ? Math.max(ITEMS.magnet.fareRadius, LIVE_EVENT_CONFIG.tourBusScoopRadius)
         : LIVE_EVENT_CONFIG.tourBusScoopRadius;
-      while (cab.tourists < LIVE_EVENT_CONFIG.tourBusCapacity) {
+      while (cab.tourDestinations.length < LIVE_EVENT_CONFIG.tourBusCapacity) {
         const tourist = this.customers.takeNearestTourist(
           cab.car.x,
           cab.car.y,
@@ -3964,12 +4060,15 @@ export class Simulation implements ItemContext {
           this.now,
         );
         if (!tourist) break;
-        cab.tourists++;
+        cab.tourDestinations.push(tourist.destinationIndex);
         this.events.push({
           kind: "tourScoop",
           net: cab.net,
-          count: cab.tourists,
+          count: cab.tourDestinations.length,
           capacity: LIVE_EVENT_CONFIG.tourBusCapacity,
+          destination: tourist.destinationIndex,
+          x: Math.round(tourist.position[0] * 100) / 100,
+          y: Math.round(tourist.position[1] * 100) / 100,
         });
       }
     }
@@ -3978,7 +4077,8 @@ export class Simulation implements ItemContext {
   private stepTourBusSights(): void {
     const dropoffs = this.options.city.dropoffs;
     for (const cab of this.byNet.values()) {
-      if (!cab.onShift || cab.parked || !isTourBus(cab) || cab.tourists <= 0) continue;
+      const aboard = cab.tourDestinations.length;
+      if (!cab.onShift || cab.parked || !isTourBus(cab) || aboard <= 0) continue;
       for (let idx = 0; idx < dropoffs.length; idx++) {
         const point = dropoffs[idx];
         if (!point) continue;
@@ -3990,13 +4090,13 @@ export class Simulation implements ItemContext {
           continue;
         }
         cab.tourSights.set(idx, this.now);
-        const earned = roundCents(LIVE_EVENT_CONFIG.tourSightPayPerRider * cab.tourists);
+        const earned = roundCents(LIVE_EVENT_CONFIG.tourSightPayPerRider * aboard);
         cab.money = roundCents(cab.money + earned);
         this.events.push({
           kind: "tourSight",
           net: cab.net,
           landmark: idx,
-          riders: cab.tourists,
+          riders: aboard,
           amount: earned,
         });
         break;
@@ -4004,53 +4104,21 @@ export class Simulation implements ItemContext {
     }
   }
 
-  private tryTourHubUnload(cab: Cab, radius: number): boolean {
-    if (cab.tourists <= 0) return false;
-    const hubs = this.liveEvent.tourHubs();
-    const hub = hubs.find(
-      (candidate) =>
-        Math.hypot(candidate.position[0] - cab.car.x, candidate.position[1] - cab.car.y) <= radius,
-    );
-    if (!hub) return false;
-    const baseStreak = streakBonus(cab.streak);
-    const streak =
-      cab.spec.perk?.id === "comboCaddy"
-        ? roundCents(baseStreak * CAB_PERKS.comboCaddyStreakFactor)
-        : baseStreak;
-    const rushBonus = this.inRushHour(cab) ? RUSH_HOUR.fareBonus : 0;
-    const poolMult = Math.min(BONUS_POOL.maxMultiplier, 1 + streak + rushBonus);
-    const count = cab.tourists;
-    const earned = roundCents(LIVE_EVENT_CONFIG.tourUnloadPayPerRider * count * poolMult);
-    cab.money = roundCents(cab.money + earned);
-    cab.car.nitro = 1;
-    cab.streak++;
-    cab.stats.fares++;
-    cab.tourists = 0;
-    this.events.push({
-      kind: "tourUnload",
-      net: cab.net,
-      landmark: hub.landmark,
-      riders: count,
-      earned,
-    });
-    this.checkMission(cab);
-    return true;
-  }
-
   private autoUnloadTourists(cab: Cab): void {
-    const count = cab.tourists;
+    const count = cab.tourDestinations.length;
     if (count <= 0) return;
     const earned = roundCents(LIVE_EVENT_CONFIG.tourAutoUnloadPerRider * count);
     cab.money = roundCents(cab.money + earned);
-    cab.tourists = 0;
+    const landmark = cab.tourDestinations[0] ?? this.liveEvent.tourHubs()[0]?.landmark ?? 0;
+    cab.tourDestinations = [];
     cab.tourSights.clear();
-    const landmark = this.liveEvent.tourHubs()[0]?.landmark ?? 0;
     this.events.push({
       kind: "tourUnload",
       net: cab.net,
       landmark,
       riders: count,
       earned,
+      remaining: 0,
       auto: true,
     });
   }
@@ -4125,21 +4193,6 @@ export class Simulation implements ItemContext {
     if (!magnet && !(speed < STOPPED_SPEED || (cab.input.handbrake && speed < DRIFT_STOP_SPEED)))
       return;
     const driftStop = !magnet && speed >= STOPPED_SPEED;
-    if (cab.tourists > 0) {
-      const hubRadius = magnet
-        ? Math.max(ITEMS.magnet.fareRadius, LIVE_EVENT_CONFIG.tourHubRadius)
-        : LIVE_EVENT_CONFIG.tourHubRadius;
-      if (this.tryTourHubUnload(cab, hubRadius)) {
-        if (driftStop) {
-          cab.car.vx = 0;
-          cab.car.vy = 0;
-        }
-        if (driftStop || cab.input.throttle < 0) {
-          cab.car.brakeHold = STOP_ZONE.antiReverseHoldSeconds;
-        }
-        if (!cab.fare) return;
-      }
-    }
     const botRobberCapped =
       cab.profile.bot && this.botRobberCount() >= this.liveEvent.botRobberCap();
     if (cab.fare) {
@@ -4157,6 +4210,7 @@ export class Simulation implements ItemContext {
         }
         return;
       }
+      if (isTourBus(cab)) return;
       if (
         cab.fare.role !== "arrested" &&
         emptySeats(cab) > 0 &&
@@ -4189,6 +4243,7 @@ export class Simulation implements ItemContext {
       }
       return;
     }
+    if (isTourBus(cab)) return;
     if (cab.timeLeft <= CLOCK_EPSILON || this.inPickupCutoff(cab)) return;
     const radius = magnet ? ITEMS.magnet.fareRadius : this.pickupRadiusOf(cab);
     const customer = this.customers.takeNearest(
@@ -4219,18 +4274,6 @@ export class Simulation implements ItemContext {
 
   private inStopZone(cab: Cab): boolean {
     if (!cab.onShift || cab.parked || cab.car.airborne) return false;
-    if (cab.tourists > 0) {
-      const hubs = this.liveEvent.tourHubs();
-      if (
-        hubs.some(
-          (hub) =>
-            Math.hypot(hub.position[0] - cab.car.x, hub.position[1] - cab.car.y) <=
-            LIVE_EVENT_CONFIG.tourHubRadius,
-        )
-      ) {
-        return true;
-      }
-    }
     if (cab.fare) {
       const dropoff = this.options.city.dropoffs[cab.fare.destinationIndex];
       if (
@@ -4240,6 +4283,7 @@ export class Simulation implements ItemContext {
       ) {
         return true;
       }
+      if (isTourBus(cab)) return false;
       if (
         cab.fare.role !== "arrested" &&
         emptySeats(cab) > 0 &&
@@ -4258,6 +4302,7 @@ export class Simulation implements ItemContext {
       }
       return false;
     }
+    if (isTourBus(cab)) return false;
     if (cab.timeLeft <= CLOCK_EPSILON || this.inPickupCutoff(cab)) return false;
     return this.customers.hasAvailableNear(
       cab.car.x,
@@ -4522,7 +4567,7 @@ export class Simulation implements ItemContext {
       }
     }
     if (!cab.onShift) return;
-    if (cab.tourists > 0 && !isTourBus(cab)) this.autoUnloadTourists(cab);
+    if (cab.tourDestinations.length > 0 && !isTourBus(cab)) this.autoUnloadTourists(cab);
     cab.shiftSeconds += TICK_DT;
     const clockRate =
       cab.timeLeft <= FINAL_COUNTDOWN_SECONDS ? countdownClockRate(cab.timeLeft) : 1;
@@ -4639,7 +4684,7 @@ export class Simulation implements ItemContext {
     const party = this.options.party !== undefined;
     const payout = shiftPayout(grade, fullShift && !party ? rank : 0, ranked, stats.fares);
     cab.onShift = false;
-    cab.tourists = 0;
+    cab.tourDestinations = [];
     cab.tourSights.clear();
     this.endFare(cab);
     stats.money = cab.money;

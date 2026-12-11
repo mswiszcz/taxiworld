@@ -347,6 +347,11 @@ export interface TourBusLoadView {
   count: number;
 }
 
+export interface TourStopLoad {
+  landmark: number;
+  count: number;
+}
+
 export interface LiveEventView {
   kind: LiveEventKind;
   phase: LiveEventPhase;
@@ -413,6 +418,7 @@ export interface SelfState {
   coinBoost?: number;
   bashCooldown?: number;
   tourists?: number;
+  tourStops?: TourStopLoad[];
   mission: null | {
     id: string;
     text: string;
@@ -988,7 +994,15 @@ export type GameEvent =
   | { kind: "sirenPicked"; net: number; sirenId: number }
   | { kind: "getawayGadget"; net: number; item: ItemId }
   | { kind: "busPortalEntered"; net: number; portalId: number }
-  | { kind: "tourScoop"; net: number; count: number; capacity: number }
+  | {
+      kind: "tourScoop";
+      net: number;
+      count: number;
+      capacity: number;
+      destination: number;
+      x?: number;
+      y?: number;
+    }
   | { kind: "tourSight"; net: number; landmark: number; riders: number; amount: number }
   | {
       kind: "tourUnload";
@@ -996,6 +1010,8 @@ export type GameEvent =
       landmark?: number;
       riders: number;
       earned: number;
+      remaining?: number;
+      crowdMult?: number;
       auto?: boolean;
     }
   | {

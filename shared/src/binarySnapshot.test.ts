@@ -217,6 +217,10 @@ describe("binarySnapshot", () => {
       s: {
         ...rich.s,
         tourists: 5,
+        tourStops: [
+          { landmark: 1, count: 3 },
+          { landmark: 3, count: 2 },
+        ],
       },
     };
     expect(decodeBinarySnapshot(encodeBinarySnapshot(withTouristFlood))).toEqual(withTouristFlood);

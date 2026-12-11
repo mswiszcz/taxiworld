@@ -222,7 +222,7 @@ export class BotPilot {
         const canStealTour =
           target &&
           isTourBus(cab) &&
-          cab.tourists < LIVE_EVENT_CONFIG.tourBusCapacity &&
+          cab.tourDestinations.length < LIVE_EVENT_CONFIG.tourBusCapacity &&
           carriesTourists(target);
         if (!target || (!isFullPoachable(target, world) && !canStealTour) || cab.fare) return false;
         if (world.now >= this.chaseUntil) return false;
@@ -245,11 +245,14 @@ export class BotPilot {
         return (
           cab.fare === null &&
           carriesTourists(cab) &&
-          Boolean(
-            world.liveEvent?.tourHubs?.some(
-              (hub) => gap(hub, goal.position[0], goal.position[1]) < 1,
-            ),
-          )
+          cab.tourDestinations.some((destIdx) => {
+            const point = world.dropoffs[destIdx];
+            return (
+              point !== null &&
+              point !== undefined &&
+              gap(point, goal.position[0], goal.position[1]) < 1
+            );
+          })
         );
       case "chaosOrb":
         return (
@@ -277,25 +280,31 @@ export class BotPilot {
     );
   }
 
+  private nearestOnboardTourStop(cab: Cab, world: BotWorld): Vec2 | null {
+    let best: Vec2 | null = null;
+    let bestDist = Infinity;
+    for (const destIdx of cab.tourDestinations) {
+      const point = world.dropoffs[destIdx];
+      if (!point) continue;
+      const d = gap(point, cab.car.x, cab.car.y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = point;
+      }
+    }
+    return best;
+  }
+
   private tourBusGoal(cab: Cab, world: BotWorld): Goal | null {
     if (!isTourBus(cab)) return null;
-    const hubs = world.liveEvent?.tourHubs;
+    const count = cab.tourDestinations.length;
     const tourEffect = cab.effects.find((e) => e.kind === "tourBus");
-    const shouldUnload =
-      cab.tourists >= 4 || (cab.tourists > 0 && (tourEffect?.remaining ?? 0) <= 8);
-    if (shouldUnload && hubs && hubs.length > 0) {
-      let bestHub = hubs[0]!;
-      let bestDist = gap(bestHub, cab.car.x, cab.car.y);
-      for (const hub of hubs) {
-        const d = gap(hub, cab.car.x, cab.car.y);
-        if (d < bestDist) {
-          bestDist = d;
-          bestHub = hub;
-        }
-      }
-      return { kind: "tourHub", position: bestHub };
+    const shouldUnload = count >= 5 || (count > 0 && (tourEffect?.remaining ?? 0) <= 10);
+    if (shouldUnload) {
+      const stop = this.nearestOnboardTourStop(cab, world);
+      if (stop) return { kind: "tourHub", position: stop };
     }
-    if (cab.tourists < LIVE_EVENT_CONFIG.tourBusCapacity) {
+    if (count < LIVE_EVENT_CONFIG.tourBusCapacity) {
       let best: Customer | null = null;
       let bestDist: number = LIVE_EVENT_CONFIG.botPullRadius;
       for (const customer of world.customers) {
@@ -309,17 +318,22 @@ export class BotPilot {
       }
       if (best) return { kind: "customer", customerId: best.id, position: best.position };
     }
-    if (cab.tourists > 0 && hubs && hubs.length > 0) {
-      let bestHub = hubs[0]!;
-      let bestDist = gap(bestHub, cab.car.x, cab.car.y);
-      for (const hub of hubs) {
-        const d = gap(hub, cab.car.x, cab.car.y);
+    if (count > 0) {
+      const stop = this.nearestOnboardTourStop(cab, world);
+      if (stop) return { kind: "tourHub", position: stop };
+    }
+    const sites = world.liveEvent?.sites;
+    if (sites && sites.length > 0) {
+      let bestSite = sites[0]!;
+      let bestDist = gap(bestSite, cab.car.x, cab.car.y);
+      for (const site of sites) {
+        const d = gap(site, cab.car.x, cab.car.y);
         if (d < bestDist) {
           bestDist = d;
-          bestHub = hub;
+          bestSite = site;
         }
       }
-      return { kind: "tourHub", position: bestHub };
+      if (bestDist > ROAM_REACHED) return { kind: "roam", position: bestSite };
     }
     return null;
   }
@@ -328,7 +342,7 @@ export class BotPilot {
     if (isTourBus(cab) || !world.liveEvent?.grabTourists) return null;
     const portals = world.liveEvent.busPortals;
     if (!portals || portals.length === 0) return null;
-    if (cab.net % 5 >= 2) return null;
+    if (cab.net % 10 >= 3) return null;
     let bestPortal: Vec2 | null = null;
     let bestDist: number = LIVE_EVENT_CONFIG.botPullRadius;
     for (const portal of portals) {
@@ -369,7 +383,7 @@ export class BotPilot {
     for (const other of world.cabs()) {
       const canStealTour =
         isTourBus(cab) &&
-        cab.tourists < LIVE_EVENT_CONFIG.tourBusCapacity &&
+        cab.tourDestinations.length < LIVE_EVENT_CONFIG.tourBusCapacity &&
         carriesTourists(other);
       if (other === cab || (!isFullPoachable(other, world) && !canStealTour)) continue;
       const position: Vec2 = [other.car.x, other.car.y];
@@ -388,6 +402,7 @@ export class BotPilot {
   }
 
   private customerGoal(cab: Cab, world: BotWorld): Goal | null {
+    if (isTourBus(cab)) return null;
     const current = this.goal?.kind === "customer" ? this.goal.customerId : null;
     let nearest: Customer | null = null;
     let best = Infinity;
@@ -512,6 +527,12 @@ export class BotPilot {
       (goal.kind === "chaosOrb" && world.chaosOrb?.live)
     )
       return cruise;
+    if (goal.kind === "tourHub") {
+      return Math.min(cruise, LIVE_EVENT_CONFIG.tourHopOffSpeed * 0.85);
+    }
+    if (goal.kind === "customer" && isTourBus(cab)) {
+      return Math.min(cruise, LIVE_EVENT_CONFIG.tourBusScoopSpeed * 0.85);
+    }
     const stopAt = STOP_AT[goal.kind];
     const target = this.approachBlocked ? this.route.end : goal.position;
     if (gap(target, cab.car.x, cab.car.y) <= stopAt) return 0;

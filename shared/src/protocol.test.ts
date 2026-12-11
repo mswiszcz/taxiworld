@@ -386,6 +386,10 @@ describe("snapshot encoding", () => {
       self: {
         ...snapshot().self,
         tourists: 4,
+        tourStops: [
+          { landmark: 1, count: 3 },
+          { landmark: 3, count: 1 },
+        ],
       },
     });
     const encoded = encodeSnapshot(original);

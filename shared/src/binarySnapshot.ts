@@ -19,6 +19,7 @@ import type {
   SirenTuple,
   SnapshotMessage,
   TourBusLoadTuple,
+  TourStopLoad,
   TrafficTuple,
   TrapTuple,
 } from "./protocol.ts";
@@ -56,6 +57,7 @@ const SELF_HAS_COIN_BOOST = 256;
 const SELF_HAS_QUEUE = 512;
 const SELF_HAS_BASH_COOLDOWN = 1024;
 const SELF_HAS_TOURISTS = 2048;
+const SELF_HAS_TOUR_STOPS = 4096;
 
 const FARE_ROLE_HOT_POTATO_BRIEFCASE = FARE_ROLES.length + 1;
 
@@ -413,7 +415,8 @@ export function encodeBinarySnapshot(message: SnapshotMessage): Uint8Array<Array
     (s.coinBoost !== undefined ? SELF_HAS_COIN_BOOST : 0) |
     (s.queued && s.queued.length > 0 ? SELF_HAS_QUEUE : 0) |
     (s.bashCooldown !== undefined && s.bashCooldown > 0 ? SELF_HAS_BASH_COOLDOWN : 0) |
-    (s.tourists !== undefined && s.tourists > 0 ? SELF_HAS_TOURISTS : 0);
+    (s.tourists !== undefined && s.tourists > 0 ? SELF_HAS_TOURISTS : 0) |
+    (s.tourStops && s.tourStops.length > 0 ? SELF_HAS_TOUR_STOPS : 0);
 
   writer.u32(s.net);
   writer.i32(s.timeLeft * 100);
@@ -437,6 +440,13 @@ export function encodeBinarySnapshot(message: SnapshotMessage): Uint8Array<Array
     writer.u16(Math.round(s.bashCooldown * 100));
   }
   if (s.tourists !== undefined && s.tourists > 0) writer.u8(s.tourists);
+  if (s.tourStops && s.tourStops.length > 0) {
+    writer.u8(s.tourStops.length);
+    for (const stop of s.tourStops) {
+      writer.i32(stop.landmark);
+      writer.u8(stop.count);
+    }
+  }
 
   writer.u8(s.effects.length);
   for (const effect of s.effects) {
@@ -748,6 +758,14 @@ export function decodeBinarySnapshot(data: ArrayBuffer | Uint8Array): SnapshotMe
   const coinBoost = (selfFlags & SELF_HAS_COIN_BOOST) !== 0 ? reader.u16() : undefined;
   const bashCooldown = (selfFlags & SELF_HAS_BASH_COOLDOWN) !== 0 ? reader.u16() / 100 : undefined;
   const tourists = (selfFlags & SELF_HAS_TOURISTS) !== 0 ? reader.u8() : undefined;
+  let tourStops: TourStopLoad[] | undefined;
+  if ((selfFlags & SELF_HAS_TOUR_STOPS) !== 0) {
+    const stopCount = reader.u8();
+    tourStops = [];
+    for (let i = 0; i < stopCount; i++) {
+      tourStops.push({ landmark: reader.i32(), count: reader.u8() });
+    }
+  }
 
   const effectCount = reader.u8();
   const effects: ActiveEffect[] = [];
@@ -840,6 +858,7 @@ export function decodeBinarySnapshot(data: ArrayBuffer | Uint8Array): SnapshotMe
     ...(coinBoost !== undefined && { coinBoost }),
     ...(bashCooldown !== undefined && { bashCooldown }),
     ...(tourists !== undefined && { tourists }),
+    ...(tourStops !== undefined && { tourStops }),
     mission,
   };
 

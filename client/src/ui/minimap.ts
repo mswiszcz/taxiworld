@@ -114,6 +114,8 @@ export interface MinimapState {
         hotPotatoes?: readonly HotPotatoCarrierView[];
         busPortals?: readonly BusPortalView[];
         tourHubs?: readonly Vec2[];
+        tourStops?: readonly { position: Vec2; count: number }[];
+        hideSiteZones?: boolean;
       }
     | undefined;
   chaosOrb?: { position: Vec2; color: string; live: boolean } | undefined;
@@ -310,16 +312,22 @@ export class Minimap {
     }
     if (state.liveEvent) {
       const ev = state.liveEvent;
-      const sites = ev.sites && ev.sites.length > 0 ? ev.sites : [ev.position];
-      for (const site of sites) {
-        this.liveEventZone(
-          toMap(site),
-          (ev.radius / frame.metresPerPixel) * depthScale(frame, site),
-          ev.color,
-          state.time ?? 0,
-        );
+      if (!ev.hideSiteZones) {
+        const sites = ev.sites && ev.sites.length > 0 ? ev.sites : [ev.position];
+        for (const site of sites) {
+          this.liveEventZone(
+            toMap(site),
+            (ev.radius / frame.metresPerPixel) * depthScale(frame, site),
+            ev.color,
+            state.time ?? 0,
+          );
+        }
       }
-      if (ev.tourHubs) {
+      if (ev.tourStops && ev.tourStops.length > 0) {
+        for (const stop of ev.tourStops) {
+          this.tourHubMarker(toMap(stop.position), state.time ?? 0, stop.count);
+        }
+      } else if (ev.tourHubs) {
         for (const hub of ev.tourHubs) {
           this.tourHubMarker(toMap(hub), state.time ?? 0);
         }
@@ -1015,22 +1023,29 @@ export class Minimap {
     });
   }
 
-  private tourHubMarker(point: Vec2, time: number): void {
+  private tourHubMarker(point: Vec2, time: number, count?: number): void {
     const pulse = 1 + Math.sin(time * 4.5) * 0.16;
     this.marker(point, this.markerScale, (context) => {
       context.save();
       context.beginPath();
-      context.arc(0, 0, 11 * pulse, 0, Math.PI * 2);
+      context.arc(0, 0, 11.5 * pulse, 0, Math.PI * 2);
       context.strokeStyle = GOLD;
       context.lineWidth = 2.6;
       context.stroke();
       context.beginPath();
-      context.arc(0, 0, 6.5, 0, Math.PI * 2);
+      context.arc(0, 0, 7.5, 0, Math.PI * 2);
       context.fillStyle = "#ef4444";
       context.fill();
       context.lineWidth = 2;
       context.strokeStyle = GOLD;
       context.stroke();
+      if (count !== undefined && count > 0) {
+        context.fillStyle = "#ffffff";
+        context.font = "800 9px system-ui, sans-serif";
+        context.textAlign = "center";
+        context.textBaseline = "middle";
+        context.fillText(String(count), 0, 0.5);
+      }
       context.restore();
     });
   }

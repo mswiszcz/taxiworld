@@ -161,8 +161,17 @@ export class Navigator {
     landmarks: readonly Landmark[],
     dropoffs: readonly Vec2[],
     routed: boolean,
+    overrideDestination?: number,
   ): Guidance | undefined {
-    const target = navigationTarget(self, landmarks, dropoffs);
+    const target =
+      navigationTarget(self, landmarks, dropoffs) ??
+      (overrideDestination !== undefined
+        ? (() => {
+            const landmark = landmarks[overrideDestination];
+            const pos = dropoffs[overrideDestination];
+            return landmark && pos && { position: pos, landmark };
+          })()
+        : undefined);
     if (!target || !this.graph || !routed) {
       this.setRoute(undefined);
       return target && { target, route: undefined, along: 0 };

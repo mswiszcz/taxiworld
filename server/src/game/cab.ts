@@ -18,6 +18,7 @@ import {
   type QuickChatId,
   type ShiftStats,
   type StepResult,
+  type TourStopLoad,
   type Vec2,
 } from "@taxiworld/shared";
 import type { Leg } from "./customers.ts";
@@ -136,7 +137,7 @@ export interface Cab {
   coinBoostShifts: number;
   rep: number;
   hotShiftMedals: Set<HotShiftMedalId>;
-  tourists: number;
+  tourDestinations: number[];
   tourSights: Map<number, number>;
 }
 
@@ -152,4 +153,15 @@ export function seatsUsed(cab: Pick<Cab, "fare" | "fareQueue">): number {
 
 export function emptySeats(cab: Pick<Cab, "fare" | "fareQueue">): number {
   return Math.max(0, CAB_SEATS - seatsUsed(cab));
+}
+
+export function tourStopLoads(destinations: readonly number[]): TourStopLoad[] {
+  if (destinations.length === 0) return [];
+  const counts = new Map<number, number>();
+  for (const landmark of destinations) {
+    counts.set(landmark, (counts.get(landmark) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0] - b[0])
+    .map(([landmark, count]) => ({ landmark, count }));
 }

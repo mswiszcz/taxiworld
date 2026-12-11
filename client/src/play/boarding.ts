@@ -22,6 +22,12 @@ const ALIGHT_CHEER = 1.5;
 const ALIGHT_SPACING = 0.8;
 const RIDER_STAGGER = 0.15;
 const RIDER_TINT = "#ffd23f";
+const TOURIST_TINT = "#06b6d4";
+const TOUR_HOP_ON_SECONDS = 0.48;
+const TOUR_HOP_ON_HEIGHT = 2.1;
+const TOUR_HOP_OFF_SECONDS = 0.45;
+const TOUR_HOP_OFF_HEIGHT = 1.6;
+const TOUR_HOP_OFF_STAGGER = 0.09;
 
 interface BoardingDeps {
   world: Pick<CollisionWorld, "isInWater" | "insideBuilding" | "isBlocked">;
@@ -50,6 +56,7 @@ interface Jumper {
 export class Boarding {
   readonly riders = new Riders();
   private jumpers: Jumper[] = [];
+  private tourJumperSeq = 1;
 
   constructor(private readonly deps: BoardingDeps) {}
 
@@ -164,6 +171,59 @@ export class Boarding {
         tint: rider.tint,
       });
     });
+  }
+
+  tourHopOn(net: number, from: Vec2, time: number): void {
+    const cab = this.deps.cabPose(net);
+    if (!cab) return;
+    const side = riderSide(cab, from);
+    const id = -(this.tourJumperSeq++ * 10);
+    this.jumpers.push({
+      customerId: id,
+      from: [from[0], from[1]],
+      to: () => {
+        const moving = this.deps.cabPose(net);
+        return moving && riderDoor(moving, side);
+      },
+      started: time,
+      seconds: TOUR_HOP_ON_SECONDS,
+      height: TOUR_HOP_ON_HEIGHT,
+      linger: 0,
+      tint: TOURIST_TINT,
+      transfer: "board",
+    });
+  }
+
+  tourHopOff(net: number, count: number, time: number): void {
+    const cab = this.deps.cabPose(net);
+    if (!cab || count <= 0) return;
+    const { world } = this.deps;
+    const clear = ([x, y]: Vec2) =>
+      !world.isInWater(x, y) && !world.insideBuilding(x, y) && !world.isBlocked(x, y, 0.35);
+    const port = riderDoor(cab, 1, ALIGHT_DISTANCE + 0.6);
+    const starboard = riderDoor(cab, -1, ALIGHT_DISTANCE + 0.6);
+    const side = clear(port) ? 1 : clear(starboard) ? -1 : 1;
+    const landing = side === 1 ? port : starboard;
+    const back: Vec2 = [
+      -Math.cos(cab.heading) * ALIGHT_SPACING,
+      -Math.sin(cab.heading) * ALIGHT_SPACING,
+    ];
+    const shown = Math.min(4, Math.max(1, Math.floor(count)));
+    const baseId = this.tourJumperSeq++ * 10;
+    for (let index = 0; index < shown; index++) {
+      const spot: Vec2 = [landing[0] + back[0] * index, landing[1] + back[1] * index];
+      this.jumpers.push({
+        customerId: -(baseId + index + 1),
+        from: riderDoor(cab, side),
+        to: () => spot,
+        started: time + index * TOUR_HOP_OFF_STAGGER,
+        seconds: TOUR_HOP_OFF_SECONDS,
+        height: TOUR_HOP_OFF_HEIGHT,
+        linger: ALIGHT_CHEER,
+        tint: TOURIST_TINT,
+        transfer: "alight",
+      });
+    }
   }
 
   clear(): void {

@@ -2,6 +2,7 @@ import {
   LIVE_EVENTS,
   LIVE_EVENT_CONFIG,
   pickLiveEventKind,
+  pickTourSiteRoutes,
   resolveEventSites,
   resolvePolicePrecinct,
   resolveTourHubs,
@@ -35,10 +36,12 @@ export interface LiveEventState {
   sites: EventSite[];
   precinct: number | null;
   tourHubs: EventSite[];
+  tourRoutesBySite: Map<number, number[]>;
   plan: LiveEventScalePlan;
   startedAt: number;
   phaseEndsAt: number;
   refilled: boolean;
+  nextTouristRefillAt: number;
   sirenSlots: SirenSlot[];
   busPortals: BusPortalView[];
 }
@@ -115,6 +118,21 @@ export class LiveEventDirector {
 
   tourHubs(): readonly EventSite[] {
     return this.state?.phase === "active" ? this.state.tourHubs : [];
+  }
+
+  tourDestinationsForSite(siteLandmark: number): readonly number[] {
+    return this.state?.tourRoutesBySite.get(siteLandmark) ?? [];
+  }
+
+  botTourBusCap(botCount: number): number {
+    if (botCount <= 0) return 0;
+    return Math.max(
+      1,
+      Math.min(
+        LIVE_EVENT_CONFIG.botTourBusMax,
+        Math.ceil(botCount * LIVE_EVENT_CONFIG.botTourBusCapShare),
+      ),
+    );
   }
 
   maxPoliceCabs(): number {
@@ -220,23 +238,30 @@ export class LiveEventDirector {
     cabCount = 1,
   ): LiveEventStepOutcome | null {
     const plan = scaleLiveEvent(kind, cabCount);
-    const sites = resolveEventSites(
-      this.city,
-      kind,
-      this.desiredSiteCount(kind, plan.siteCount),
-      this.random,
-    );
-    const primary = sites[0];
-    if (!primary) return null;
     const spec = LIVE_EVENTS[kind];
-    const precinct =
-      spec.category === "heist"
-        ? (resolvePolicePrecinct(this.city, primary.landmark)?.landmark ?? null)
-        : null;
     const tourHubs =
       spec.category === "touristFlood"
         ? resolveTourHubs(this.city, plan.tourHubCount, this.random)
         : [];
+    const sites =
+      spec.category === "touristFlood"
+        ? tourHubs
+        : resolveEventSites(
+            this.city,
+            kind,
+            this.desiredSiteCount(kind, plan.siteCount),
+            this.random,
+          );
+    const primary = sites[0];
+    if (!primary) return null;
+    const precinct =
+      spec.category === "heist"
+        ? (resolvePolicePrecinct(this.city, primary.landmark)?.landmark ?? null)
+        : null;
+    const tourRoutesBySite =
+      spec.category === "touristFlood"
+        ? pickTourSiteRoutes(tourHubs, this.random)
+        : new Map<number, number[]>();
     const duration = this.durationFor(spec.category);
     const sirenSlots =
       spec.category === "heist" ? this.placeSirens(sites, plan.sirenCount, stops) : [];
@@ -254,10 +279,15 @@ export class LiveEventDirector {
       sites,
       precinct,
       tourHubs,
+      tourRoutesBySite,
       plan,
       startedAt: now,
       phaseEndsAt: now + duration,
       refilled: false,
+      nextTouristRefillAt:
+        spec.category === "touristFlood"
+          ? now + LIVE_EVENT_CONFIG.touristRefillIntervalSeconds
+          : Infinity,
       sirenSlots,
       busPortals,
     };
@@ -289,26 +319,33 @@ export class LiveEventDirector {
       }
       const kind = pickLiveEventKind(this.random(), this.lastKind);
       const plan = scaleLiveEvent(kind, cabCount);
-      const sites = resolveEventSites(
-        this.city,
-        kind,
-        this.desiredSiteCount(kind, plan.siteCount),
-        this.random,
-      );
+      const spec = LIVE_EVENTS[kind];
+      const tourHubs =
+        spec.category === "touristFlood"
+          ? resolveTourHubs(this.city, plan.tourHubCount, this.random)
+          : [];
+      const sites =
+        spec.category === "touristFlood"
+          ? tourHubs
+          : resolveEventSites(
+              this.city,
+              kind,
+              this.desiredSiteCount(kind, plan.siteCount),
+              this.random,
+            );
       const primary = sites[0];
       if (!primary) {
         this.firedThisWave = true;
         return null;
       }
-      const spec = LIVE_EVENTS[kind];
       const precinct =
         spec.category === "heist"
           ? (resolvePolicePrecinct(this.city, primary.landmark)?.landmark ?? null)
           : null;
-      const tourHubs =
+      const tourRoutesBySite =
         spec.category === "touristFlood"
-          ? resolveTourHubs(this.city, plan.tourHubCount, this.random)
-          : [];
+          ? pickTourSiteRoutes(tourHubs, this.random)
+          : new Map<number, number[]>();
       this.lastKind = kind;
       this.firedThisWave = true;
       this.state = {
@@ -319,10 +356,12 @@ export class LiveEventDirector {
         sites,
         precinct,
         tourHubs,
+        tourRoutesBySite,
         plan,
         startedAt: now,
         phaseEndsAt: now + LIVE_EVENT_CONFIG.telegraphSeconds,
         refilled: false,
+        nextTouristRefillAt: Infinity,
         sirenSlots: [],
         busPortals: [],
       };
@@ -330,13 +369,22 @@ export class LiveEventDirector {
     }
 
     if (this.state.phase === "active" && now < this.state.phaseEndsAt) {
+      const category = LIVE_EVENTS[this.state.kind].category;
+      if (category === "touristFlood") {
+        if (now >= this.state.nextTouristRefillAt) {
+          this.state.nextTouristRefillAt = now + LIVE_EVENT_CONFIG.touristRefillIntervalSeconds;
+          return {
+            kind: "refill",
+            event: this.state.kind,
+            sites: this.state.sites,
+            plan: this.state.plan,
+          };
+        }
+        return null;
+      }
       if (!this.state.refilled) {
-        const category = LIVE_EVENTS[this.state.kind].category;
         const elapsed = now - this.state.startedAt;
-        if (
-          (category === "vipGathering" && elapsed >= LIVE_EVENT_CONFIG.vipRefillAfterSeconds) ||
-          (category === "touristFlood" && elapsed >= LIVE_EVENT_CONFIG.touristRefillAfterSeconds)
-        ) {
+        if (category === "vipGathering" && elapsed >= LIVE_EVENT_CONFIG.vipRefillAfterSeconds) {
           this.state.refilled = true;
           return {
             kind: "refill",
@@ -364,6 +412,7 @@ export class LiveEventDirector {
           stops,
         );
       } else if (spec.category === "touristFlood") {
+        this.state.nextTouristRefillAt = now + LIVE_EVENT_CONFIG.touristRefillIntervalSeconds;
         this.state.busPortals = this.placeBusPortals(
           this.state.plan.busPortalCount,
           stops,

@@ -172,3 +172,20 @@ describe("Boarding.poach", () => {
     expect(seatedIds(target)).toEqual([vip.id]);
   });
 });
+
+describe("Boarding tour hop-on / hop-off", () => {
+  it("animates leaping cyan jumpers with negative synthetic IDs that never hide positive kerb customers", () => {
+    const target = boarding();
+    target.tourHopOn(CAB, [10, 4], 1);
+    const mid = target.animate(1.2);
+    expect(mid.figures).toHaveLength(1);
+    expect(mid.figures[0]?.tint).toBe("#06b6d4");
+    expect(mid.figures[0]!.id).toBeLessThan(0);
+    expect(mid.hidden.has(customer.id)).toBe(false);
+
+    target.tourHopOff(CAB, 6, 2);
+    const out = target.animate(2.2);
+    expect(out.figures).toHaveLength(4); // capped at 4 simultaneous leaping disembark jumpers
+    expect(out.figures.every((f) => f.tint === "#06b6d4" && f.id < 0)).toBe(true);
+  });
+});

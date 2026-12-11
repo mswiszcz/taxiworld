@@ -244,13 +244,29 @@ describe("Navigator", () => {
   const corner: Landmark = { id: "corner", name: "Corner", position: [200, 200] };
 
   describe("without a fare", () => {
-    it("guides nowhere", () => {
+    it("guides nowhere without an override destination", () => {
       const nav = new Navigator();
       nav.useGraph(grid);
       expect(
         nav.update(0, [100, 2], { fare: null }, [corner], [corner.position], true),
       ).toBeUndefined();
       expect(nav.route).toBeUndefined();
+    });
+
+    it("routes to an override destination (Tour Bus Hop-Off) when fare is null", () => {
+      const nav = new Navigator();
+      nav.useGraph(grid);
+      const guidance = nav.update(
+        0,
+        [100, 2],
+        { fare: null },
+        [corner],
+        [corner.position],
+        true,
+        0,
+      );
+      expect(guidance?.target.landmark).toBe(corner);
+      expect(guidance?.route?.points.at(-1)).toEqual([200, 200]);
     });
   });
 

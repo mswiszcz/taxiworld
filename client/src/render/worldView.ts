@@ -1304,11 +1304,12 @@ export class WorldView {
       const { x, y, z } = riderIds(waiting.id, waiting.stops).map((id, member) =>
         this.drawWaiting(id, spots[member] ?? spots[0]!, coatTint, mood, face, facing, frame.time),
       )[0]!;
+      const suppressRegularCue = Boolean(frame.isTourBus && !isTourist);
       const showEventCue = isTourist || Boolean(waiting.role && frame.canBoardEvent);
-      if (cue.ring || showEventCue) {
+      if (!suppressRegularCue && (cue.ring || showEventCue)) {
         this.customerRings.push(x, z + 0.18, -y, 0, isTourist && frame.isTourBus ? 1.25 : 1, tint);
       }
-      if (cue.marker || showEventCue) {
+      if (!suppressRegularCue && (cue.marker || showEventCue)) {
         const emblem =
           isRobber || isHotPotato || isTourist ? undefined : emblemFor(waiting.passenger);
         if (emblem) {

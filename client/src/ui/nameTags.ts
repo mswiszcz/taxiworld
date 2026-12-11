@@ -1,4 +1,4 @@
-import type { CabTier } from "@taxiworld/shared";
+import { LIVE_EVENT_CONFIG, type CabTier } from "@taxiworld/shared";
 import { el } from "./dom.ts";
 import { crownIcon } from "./icons.ts";
 
@@ -68,7 +68,13 @@ export class NameTags {
         ...(state.bot ? [el("span", { class: "name-tag-bot" }, "BOT")] : []),
         ...(hotLabel ? [el("span", { class: "name-tag-hot-potato" }, hotLabel)] : []),
         ...(state.tourBusCount
-          ? [el("span", { class: "name-tag-tour-bus" }, `🚌 ${state.tourBusCount}/6`)]
+          ? [
+              el(
+                "span",
+                { class: "name-tag-tour-bus" },
+                `🚌 ${state.tourBusCount}/${LIVE_EVENT_CONFIG.tourBusCapacity}`,
+              ),
+            ]
           : []),
         ...(state.revenge ? [el("span", { class: "name-tag-revenge" }, "REVENGE +£25")] : []),
         ...(state.bashPrompt ? [el("span", { class: "name-tag-bash" }, state.bashPrompt)] : []),
