@@ -123,4 +123,56 @@ describe("visiblePerimeterLines", () => {
     expect(hasY(40)).toBe(false);
     expect(hasY(-40)).toBe(false);
   });
+
+  it("drops short building-to-building perimeter gaps across sealed roads while preserving joins next to outer blockades", () => {
+    const city: Pick<CityData, "bounds" | "perimeter" | "closureRibbons" | "roads"> = {
+      bounds: { minX: -100, minY: -100, maxX: 100, maxY: 100 },
+      perimeter: [
+        // Short 24 m gap between buildings straddling a pulled-back sealed road at y=-40.
+        [
+          [95, -52],
+          [95, -28],
+        ],
+        // Long perimeter segment abutting an outer blockade spanning y=-7..7 at x=95.
+        [
+          [95, 7],
+          [95, 55],
+        ],
+      ],
+      roads: [
+        {
+          name: "Sealed Branch",
+          kind: "minor",
+          width: 10,
+          bridge: false,
+          points: [
+            [20, -40],
+            [110, -40],
+          ],
+        },
+        {
+          name: "Outer Road",
+          kind: "major",
+          width: 10,
+          bridge: false,
+          points: [
+            [20, 0],
+            [110, 0],
+          ],
+        },
+      ],
+    };
+    const outerBlockade: BlockadeProp = {
+      kind: "blockade",
+      position: [95, 0],
+      heading: Math.PI,
+      width: 14, // covers y=-7..7 right on rect East side x=95
+    };
+
+    const kept = visiblePerimeterLines(city, [outerBlockade]);
+    // Short gap at y=-52..-28 is completely dropped; flanking segment next to outerBlockade stays intact!
+    expect(kept).toHaveLength(1);
+    expect(kept[0]![0]).toEqual([95, 7]);
+    expect(kept[0]!.at(-1)).toEqual([95, 55]);
+  });
 });

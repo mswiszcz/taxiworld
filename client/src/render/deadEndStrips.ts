@@ -24,6 +24,7 @@ import {
   blockadeSpan,
   distanceToSegment,
   innerRect,
+  perimeterSides,
   type BlockadeProp,
   type CityData,
   type Rect,
@@ -48,6 +49,9 @@ const PERIMETER_RECT_TOL = 1.5;
 const PERIMETER_STEP = 8.0;
 const PERIMETER_RAY_MAX = 180;
 const PERIMETER_ROAD_PAD = 2.0;
+const PERIMETER_SHORT_GAP = 36;
+const PERIMETER_SEALED_SIDEWALK_PAD = 10.0;
+const PERIMETER_MIN_FRAGMENT = 3.5;
 
 const GROUND_CORE_HALF = 0.22;
 const GROUND_HALO_HALF = 0.72;
@@ -522,14 +526,29 @@ function rayHitsSegment(origin: Vec2, dir: Vec2, a: Vec2, b: Vec2, maxDist: numb
   return t > 1.0 && t < maxDist && u >= -0.02 && u <= 1.02;
 }
 
-interface DrivableRoadSeg {
-  a: Vec2;
-  b: Vec2;
-  reach: number;
-  minX: number;
-  maxX: number;
-  minY: number;
-  maxY: number;
+function segmentHit(a: Vec2, b: Vec2, c: Vec2, d: Vec2): Vec2 | null {
+  const dax = b[0] - a[0];
+  const day = b[1] - a[1];
+  const dbx = d[0] - c[0];
+  const dby = d[1] - c[1];
+  const det = dax * -dby - day * -dbx;
+  if (Math.abs(det) < 1e-9) return null;
+  const rx = c[0] - a[0];
+  const ry = c[1] - a[1];
+  const t = (rx * -dby - ry * -dbx) / det;
+  const u = (dax * ry - day * rx) / det;
+  if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
+    return [a[0] + dax * t, a[1] + day * t];
+  }
+  return null;
+}
+
+function polylineLength(line: readonly Vec2[]): number {
+  let total = 0;
+  for (let i = 1; i < line.length; i++) {
+    total += Math.hypot(line[i]![0] - line[i - 1]![0], line[i]![1] - line[i - 1]![1]);
+  }
+  return total;
 }
 
 export function visiblePerimeterLines(
@@ -538,10 +557,15 @@ export function visiblePerimeterLines(
 ): Vec2[][] {
   if (city.perimeter.length === 0) return [];
   const rect = innerRect(city.bounds);
+  const sides = perimeterSides(rect);
 
+  const outerSpans: [Vec2, Vec2][] = [];
   const blockers: [Vec2, Vec2][] = [];
   for (const blockade of permanentBlockades) {
-    if (!blockade.interior && !isOnRect(blockade.position, rect)) {
+    if (blockade.interior) continue;
+    if (isOnRect(blockade.position, rect)) {
+      outerSpans.push(widenSpan(blockadeSpan(blockade), 2.5));
+    } else {
       blockers.push(widenSpan(blockadeSpan(blockade), PERIMETER_ROAD_PAD));
     }
   }
@@ -551,22 +575,21 @@ export function visiblePerimeterLines(
     }
   }
 
-  const roadSegs: DrivableRoadSeg[] = [];
+  const sealedHits: { pt: Vec2; radius: number }[] = [];
   for (const road of city.roads) {
     if (road.kind === "pedestrian") continue;
-    const reach = road.width / 2 + PERIMETER_ROAD_PAD;
+    const radius = road.width / 2 + PERIMETER_SEALED_SIDEWALK_PAD;
     for (let i = 1; i < road.points.length; i++) {
       const a = road.points[i - 1]!;
       const b = road.points[i]!;
-      roadSegs.push({
-        a,
-        b,
-        reach,
-        minX: Math.min(a[0], b[0]) - reach,
-        maxX: Math.max(a[0], b[0]) + reach,
-        minY: Math.min(a[1], b[1]) - reach,
-        maxY: Math.max(a[1], b[1]) + reach,
-      });
+      for (const side of sides) {
+        const hit = segmentHit(a, b, side.start, side.end);
+        if (!hit) continue;
+        const coveredByOuter = outerSpans.some(
+          ([o0, o1]) => distanceToSegment(hit[0], hit[1], o0, o1) <= 2.5,
+        );
+        if (!coveredByOuter) sealedHits.push({ pt: hit, radius });
+      }
     }
   }
 
@@ -575,16 +598,30 @@ export function visiblePerimeterLines(
       if (rayHitsSegment(mid, inwardNormal, sa, sb, PERIMETER_RAY_MAX)) return true;
     }
     const [mx, my] = mid;
-    for (const seg of roadSegs) {
-      if (mx < seg.minX || mx > seg.maxX || my < seg.minY || my > seg.maxY) continue;
-      if (distanceToSegment(mx, my, seg.a, seg.b) <= seg.reach) return true;
+    for (const sh of sealedHits) {
+      if (Math.hypot(mx - sh.pt[0], my - sh.pt[1]) <= sh.radius) return true;
     }
     return false;
   };
 
   const kept: Vec2[][] = [];
   for (const line of city.perimeter) {
+    const lineLen = polylineLength(line);
+    if (
+      lineLen <= PERIMETER_SHORT_GAP &&
+      sealedHits.some((sh) =>
+        line.some(
+          (_, i) =>
+            i > 0 && distanceToSegment(sh.pt[0], sh.pt[1], line[i - 1]!, line[i]!) <= sh.radius,
+        ),
+      )
+    ) {
+      continue;
+    }
+
+    const lineKept: Vec2[][] = [];
     let current: Vec2[] | null = null;
+    let hadSuppressed = false;
     for (let i = 1; i < line.length; i++) {
       const a = line[i - 1]!;
       const b = line[i]!;
@@ -603,6 +640,7 @@ export function visiblePerimeterLines(
         const p1: Vec2 = [a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1];
         const mid: Vec2 = [(p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5];
         if (isSuppressed(mid, normal)) {
+          hadSuppressed = true;
           current = null;
           continue;
         }
@@ -611,9 +649,13 @@ export function visiblePerimeterLines(
           current.push(p1);
         } else {
           current = [p0, p1];
-          kept.push(current);
+          lineKept.push(current);
         }
       }
+    }
+    for (const poly of lineKept) {
+      if (hadSuppressed && polylineLength(poly) < PERIMETER_MIN_FRAGMENT) continue;
+      kept.push(poly);
     }
   }
   return kept;

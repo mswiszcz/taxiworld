@@ -320,6 +320,7 @@ export class CityView {
   readonly streetLife: StreetLife;
   private readonly trims: StreetTrimView;
   private readonly ambience: Ambience;
+  private readonly bloomEnabled: boolean;
   private deadEndStrips: DeadEndStrips | undefined;
   private eventCrowd: EventCrowd | undefined;
   readonly staticShadow: StaticSunShadow;
@@ -363,6 +364,7 @@ export class CityView {
     const { pack, ownsAssets = true } = options;
     const visual = options.visualCity ?? city;
     const settings = CITY_QUALITY[quality.name];
+    this.bloomEnabled = quality.post === "full";
     const shadows = quality.shadowMapSize > 0;
     const minorShadows = quality.name === "desktop" && shadows;
     const cullDistance = {
@@ -1058,15 +1060,7 @@ export class CityView {
     this.propPositions = this.smashables.positions;
     this.root.add(this.smashables.root);
     this.staticShadow.applyToTree(this.smashables.root);
-    this.addClosures(
-      city,
-      events,
-      models,
-      { painted, packed },
-      minorShadows,
-      ownsAssets,
-      quality.post === "full",
-    );
+    this.addClosures(city, events, models, { painted, packed }, minorShadows, ownsAssets);
     this.addEventDressing(events, painted, FIGURE_CAPS[quality.name], minorShadows);
     const visibleAdSlots = city.adSlots.filter(
       (slot) =>
@@ -1248,6 +1242,25 @@ export class CityView {
     this.root.clear();
   }
 
+  rebuildDeadEndStrips(
+    city: Pick<CityData, "bounds" | "perimeter" | "closureRibbons" | "roads" | "props">,
+    events: readonly CityEvent[] = [],
+  ): void {
+    if (this.deadEndStrips) {
+      this.root.remove(this.deadEndStrips.root);
+      this.deadEndStrips.dispose();
+    }
+    const permanent = permanentBlockades(city.props, events);
+    const ribbons = [...(city.closureRibbons ?? []), ...visiblePerimeterLines(city, permanent)];
+    this.deadEndStrips = new DeadEndStrips(
+      permanent,
+      ribbons,
+      (x, y) => this.drawn.height(x, y),
+      this.bloomEnabled,
+    );
+    this.root.add(this.deadEndStrips.root);
+  }
+
   private addClosures(
     city: CityData,
     events: readonly CityEvent[],
@@ -1255,7 +1268,6 @@ export class CityView {
     materials: { painted: Material; packed: Material },
     shadows: boolean,
     ownsAssets: boolean,
-    bloom: boolean,
   ): void {
     const baked = new Map<ClosureModel, BufferGeometry>();
     const bakeOne = ownsAssets ? bakeSingle : cachedBakeSingle;
@@ -1271,15 +1283,7 @@ export class CityView {
         this.add(chunk, material, { cast: shadows, receive: true });
       }
     }
-    const permanent = permanentBlockades(city.props, events);
-    const ribbons = [...(city.closureRibbons ?? []), ...visiblePerimeterLines(city, permanent)];
-    this.deadEndStrips = new DeadEndStrips(
-      permanent,
-      ribbons,
-      (x, y) => this.drawn.height(x, y),
-      bloom,
-    );
-    this.root.add(this.deadEndStrips.root);
+    this.rebuildDeadEndStrips(city, events);
     if (ownsAssets) {
       for (const geometry of baked.values()) geometry.dispose();
     }

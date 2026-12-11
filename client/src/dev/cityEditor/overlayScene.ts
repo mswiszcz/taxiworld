@@ -10,6 +10,7 @@ import {
   isStreetPropExcluded,
   pickCityEvents,
   resolveChaosPedestal,
+  type BlockadeProp,
   type CityData,
   type CityEvent,
   type CityId,
@@ -126,6 +127,7 @@ export class EditorOverlayScene {
   private readonly hitPlane = new Plane(new Vector3(0, 1, 0), 0);
 
   private readonly basePropToCityViewIndex = new Map<number, number>();
+  private lastBlockadeKey = "";
   private readonly scatterBoxCache = new Map<string, Box3>();
   private autoStreetGrid = new SpatialGrid<{ index: number; box: Box3 }>(32);
 
@@ -582,6 +584,29 @@ export class EditorOverlayScene {
     this.stage.dispose();
   }
 
+  private static blockadesKey(blockades: readonly BlockadeProp[]): string {
+    return blockades
+      .map((b) => `${b.position[0]},${b.position[1]},${b.heading},${b.width}`)
+      .join(";");
+  }
+
+  private activeBlockades(): BlockadeProp[] {
+    const out: BlockadeProp[] = [];
+    for (const prop of this.state.baseCity.props) {
+      if (
+        prop.kind === "blockade" &&
+        !prop.editorId &&
+        !isBasePropExcluded(prop, this.state.edits)
+      ) {
+        out.push(prop);
+      }
+    }
+    for (const prop of this.state.edits.addProps) {
+      if (prop.kind === "blockade") out.push(prop);
+    }
+    return out;
+  }
+
   private createCityView(city: CityData): CityView {
     this.basePropToCityViewIndex.clear();
     const viewProps: Prop[] = [];
@@ -590,6 +615,9 @@ export class EditorOverlayScene {
       this.basePropToCityViewIndex.set(baseIdx, viewProps.length);
       viewProps.push(prop);
     });
+    const activeBlockades = this.activeBlockades();
+    viewProps.push(...activeBlockades);
+    this.lastBlockadeKey = EditorOverlayScene.blockadesKey(activeBlockades);
     const cityForView: CityData = { ...city, props: viewProps };
     delete cityForView.streetProps;
     const visualForView = this.visualCity ? { ...this.visualCity } : undefined;
@@ -614,6 +642,15 @@ export class EditorOverlayScene {
       const prop = this.state.baseCity.props[baseIdx];
       if (!prop) continue;
       this.cityView.setPropBroken(viewIdx, isBasePropExcluded(prop, this.state.edits));
+    }
+    const activeBlockades = this.activeBlockades();
+    const key = EditorOverlayScene.blockadesKey(activeBlockades);
+    if (key !== this.lastBlockadeKey) {
+      this.lastBlockadeKey = key;
+      this.cityView.rebuildDeadEndStrips(
+        { ...this.state.baseCity, props: activeBlockades },
+        this.dayEvents,
+      );
     }
     const excludes = this.state.edits.streetProps.exclude;
     const items = this.cityView.streetLife.items;
@@ -1433,20 +1470,17 @@ export class EditorOverlayScene {
         opacity: 0.75,
       }),
     );
-    const blockadeMat = this.ownedMat(
-      new MeshStandardMaterial({ color: "#f59e0b", roughness: 0.6 }),
-    );
-
     for (const prop of edited) {
       const z = this.groundAt(prop.position[0], prop.position[1]);
       if (prop.kind === "blockade") {
-        const barGeo = new BoxGeometry(0.6, 1.0, prop.width);
-        const bar = new Mesh(barGeo, blockadeMat);
-        bar.position.set(prop.position[0], z + 0.5, -prop.position[1]);
-        bar.rotation.y = prop.heading;
-        bar.userData.ownedGeo = true;
-        bar.userData.selection = { kind: "addProp", editorId: prop.editorId };
-        group.add(bar);
+        const hitGeo = new BoxGeometry(1.2, 1.4, prop.width);
+        const hit = new Mesh(hitGeo, proxyMat);
+        hit.position.set(prop.position[0], z + 0.7, -prop.position[1]);
+        hit.rotation.y = prop.heading;
+        hit.userData.ownedGeo = true;
+        hit.userData.editorOverlayOnly = true;
+        hit.userData.selection = { kind: "addProp", editorId: prop.editorId };
+        group.add(hit);
       } else {
         const modelName =
           prop.kind === "bump_sign" || prop.kind === "road_end_sign"
@@ -1475,15 +1509,6 @@ export class EditorOverlayScene {
       if (prop.editorId || prop.kind === "ramp") return;
       const excluded = isBasePropExcluded(prop, this.state.edits);
       const z = this.groundAt(prop.position[0], prop.position[1]);
-      if (prop.kind === "blockade" && !excluded) {
-        const barGeo = new BoxGeometry(0.6, 1.0, prop.width);
-        const bar = new Mesh(barGeo, blockadeMat);
-        bar.position.set(prop.position[0], z + 0.5, -prop.position[1]);
-        bar.rotation.y = prop.heading;
-        bar.userData.ownedGeo = true;
-        bar.userData.selection = { kind: "autoProp", index };
-        group.add(bar);
-      }
       const width = prop.kind === "blockade" ? prop.width : 1.3;
       const hitGeo = new BoxGeometry(1.2, 1.4, width);
       const hit = new Mesh(hitGeo, excluded ? exclMat : autoMat);
