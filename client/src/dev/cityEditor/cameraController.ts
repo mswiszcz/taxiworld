@@ -147,6 +147,23 @@ export class EditorCameraController {
     };
   }
 
+  teleportTo(x: number, y: number): void {
+    if (this.mode === "podium") {
+      this.mode = "fly";
+      this.params = {
+        ...this.savedFlyParams,
+        x,
+        y,
+      };
+      return;
+    }
+    this.params = {
+      ...this.params,
+      x,
+      y,
+    };
+  }
+
   step(dt: number, surfaceHeightAt: SurfaceHeightFn): Vector3 {
     if (this.mode === "podium") {
       this.camera.getWorldDirection(this.dir);

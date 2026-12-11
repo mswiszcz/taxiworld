@@ -472,3 +472,54 @@ body {
   border-radius: 3px;
   color: var(--ce-muted);
 }
+
+.ce-minimap {
+  position: fixed;
+  right: 294px;
+  bottom: 38px;
+  width: 244px;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.ce-minimap[hidden] {
+  display: none;
+}
+
+.ce-minimap-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--ce-border);
+  background: rgba(15, 23, 42, 0.92);
+}
+
+.ce-minimap-title {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--ce-accent);
+  margin-right: auto;
+}
+
+.ce-minimap-zoom {
+  font-family: var(--ce-mono);
+  font-size: 10px;
+  color: var(--ce-muted);
+}
+
+.ce-minimap-btn {
+  padding: 2px 6px;
+  font-size: 10px;
+}
+
+.ce-minimap-canvas {
+  display: block;
+  width: 240px;
+  height: 240px;
+  margin: 0 auto;
+  cursor: crosshair;
+  touch-action: none;
+}

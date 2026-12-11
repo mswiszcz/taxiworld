@@ -27,6 +27,7 @@ import {
   type ProfileName,
 } from "../cameraParams.ts";
 import { isTyping } from "../devPanel.ts";
+import { EditorMinimap } from "./minimap.ts";
 import { EditorOverlayScene } from "./overlayScene.ts";
 import { EditorState, snapToNearestRoad } from "./state.ts";
 import {
@@ -66,6 +67,7 @@ export interface EditorUiOptions {
 export interface EditorUiHandle {
   refresh: () => void;
   refreshInspector: () => void;
+  updateMinimap: (force?: boolean) => void;
   setCursor: (x: number, y: number, z: number) => void;
   toast: (message: string, ok?: boolean) => void;
   dispose: () => void;
@@ -373,6 +375,11 @@ export function mountEditorUi(
     { type: "button", class: "ce-btn", title: "Copy shareable camera URL" },
     "Copy URL",
   ) as HTMLButtonElement;
+  const mapToggleBtn = el(
+    "button",
+    { type: "button", class: "ce-btn", title: "Toggle minimap [M]", "aria-pressed": "true" },
+    "Map [M]",
+  ) as HTMLButtonElement;
   const hideUiBtn = el(
     "button",
     { type: "button", class: "ce-btn", title: "Toggle clean camera view [H]" },
@@ -482,6 +489,7 @@ export function mountEditorUi(
     el("div", { class: "ce-sep" }),
     moodSelect,
     copyUrlBtn,
+    mapToggleBtn,
     hideUiBtn,
     el("div", { class: "ce-sep" }),
     el("div", { class: "ce-group" }, undoBtn, redoBtn, rebuildBtn, saveBtn, bakeBtn),
@@ -529,7 +537,7 @@ export function mountEditorUi(
     el(
       "span",
       { class: "ce-muted" },
-      "Drag: Look · WASD+QE: Fly · Shift: Boost · 1/2/3: Gizmo · G: Grid · H: Hide UI · F: Focus · Cmd+D: Dup · Del: Remove · Cmd+S: Save",
+      "Drag: Look · WASD+QE: Fly · Shift: Boost · 1/2/3: Gizmo · G: Grid · M: Map · H: Hide UI · F: Focus · Cmd+D: Dup · Del: Remove · Cmd+S: Save",
     ),
     dirtyStatus,
   );
@@ -1989,6 +1997,9 @@ export function mountEditorUi(
     if (event.code === "KeyG" && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
       setGridShown(!state.snap.showGrid);
+    } else if (event.code === "KeyM" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      setMinimapVisible(!minimap.isVisible());
     } else if (event.code === "KeyH" && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
       setCleanView(!cleanView);
@@ -2058,7 +2069,48 @@ export function mountEditorUi(
   };
   window.addEventListener("keydown", onKeyDown);
 
-  const shell = el("div", { class: "ce-shell" }, topbar, leftRail, rightRail, statusbar, toastEl);
+  const selectedWorldPos = (): Vec2 | undefined => {
+    const sel = state.selection;
+    if (!sel) return undefined;
+    if (sel.kind === "autoStreetProp") {
+      return scene.getAutoStreetItem(sel.index)?.position;
+    }
+    return state.selectionPose(state.effectiveCity(), scene.world)?.position;
+  };
+
+  const minimap = new EditorMinimap(state, {
+    onTeleport: (x, y) => {
+      scene.camera.teleportTo(x, y);
+      if (scene.camera.mode === "podium") {
+        camButtons.fly.setAttribute("aria-pressed", "true");
+        camButtons.topdown.setAttribute("aria-pressed", "false");
+        camButtons.podium.setAttribute("aria-pressed", "false");
+      }
+      scene.camera.applyToCamera(scene.surfaceHeightAt);
+    },
+    onClose: () => setMinimapVisible(false),
+  });
+  const setMinimapVisible = (visible: boolean): void => {
+    minimap.setVisible(visible);
+    mapToggleBtn.setAttribute("aria-pressed", String(visible));
+    if (visible) minimap.draw(scene.camera.params, selectedWorldPos(), true);
+  };
+  mapToggleBtn.addEventListener("click", () => setMinimapVisible(!minimap.isVisible()));
+
+  const updateMinimap = (force = false): void => {
+    minimap.draw(scene.camera.params, selectedWorldPos(), force);
+  };
+
+  const shell = el(
+    "div",
+    { class: "ce-shell" },
+    topbar,
+    leftRail,
+    rightRail,
+    minimap.root,
+    statusbar,
+    toastEl,
+  );
   const setCleanView = (next: boolean): void => {
     cleanView = next;
     shell.hidden = cleanView;
@@ -2073,18 +2125,25 @@ export function mountEditorUi(
   setCameraMode("fly");
   setGizmo("translate");
   refresh();
+  updateMinimap(true);
 
   return {
-    refresh,
+    refresh: () => {
+      refresh();
+      updateMinimap(true);
+    },
     refreshInspector: () => {
       renderInspector();
       setText(dirtyStatus, state.dirty ? "● Unsaved" : "Saved");
       dirtyStatus.className = state.dirty ? "ce-dirty" : "ce-muted";
+      updateMinimap(true);
     },
+    updateMinimap,
     setCursor,
     toast,
     dispose: () => {
       window.removeEventListener("keydown", onKeyDown);
+      minimap.dispose();
       shell.remove();
       showUiBtn.remove();
     },

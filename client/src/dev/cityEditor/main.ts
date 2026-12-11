@@ -218,6 +218,7 @@ async function start(): Promise<void> {
     const dt = Math.min(0.1, Math.max(0.001, (now - last) / 1000));
     last = now;
     scene.renderFrame(dt, now / 1000);
+    ui.updateMinimap();
     window.__camera.stats = scene.stats();
     if (scene.camera.mode === "fly") {
       const nextSearch = buildCameraUrlSearch(scene.camera.params, uiParam);
