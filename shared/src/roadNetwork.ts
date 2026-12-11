@@ -98,6 +98,52 @@ export function polylineLength(points: Vec2[]): number {
   return length;
 }
 
+const MAJOR_ROAD_SPAWN_TOLERANCE = 1;
+
+export function mainStreetSpawns(points: readonly Vec2[], roads: readonly Road[]): Vec2[] {
+  const majors: {
+    points: readonly Vec2[];
+    minX: number;
+    minY: number;
+    maxX: number;
+    maxY: number;
+  }[] = [];
+  for (const road of roads) {
+    if (road.kind !== "major" || road.deadEnd || road.cantilever || road.points.length < 2) {
+      continue;
+    }
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const [x, y] of road.points) {
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+    majors.push({
+      points: road.points,
+      minX: minX - MAJOR_ROAD_SPAWN_TOLERANCE,
+      minY: minY - MAJOR_ROAD_SPAWN_TOLERANCE,
+      maxX: maxX + MAJOR_ROAD_SPAWN_TOLERANCE,
+      maxY: maxY + MAJOR_ROAD_SPAWN_TOLERANCE,
+    });
+  }
+  if (majors.length === 0) return [...points];
+  const onMajor = points.filter(([x, y]) =>
+    majors.some(
+      (road) =>
+        x >= road.minX &&
+        x <= road.maxX &&
+        y >= road.minY &&
+        y <= road.maxY &&
+        distanceToPolyline(x, y, road.points) <= MAJOR_ROAD_SPAWN_TOLERANCE,
+    ),
+  );
+  return onMajor.length > 0 ? onMajor : [...points];
+}
+
 export function headingAlongNearestRoad(roads: Road[], position: Vec2): number {
   let best = Infinity;
   let heading = 0;

@@ -334,12 +334,13 @@ describe("CabFeel ground dust", () => {
 });
 
 describe("CabFeel closeShave and hitstop", () => {
-  it("triggers closeShave VFX and pickup punch without jolting the camera", () => {
+  it("triggers closeShave VFX without camera kick, jolt, or body punch", () => {
     const closeShave = vi.fn();
+    const kick = vi.fn();
     const jolt = vi.fn();
     const punch = vi.fn();
     const scene = {
-      camera: { kick: vi.fn(), jolt },
+      camera: { kick, jolt },
       effects: {
         teleported: vi.fn(),
         scrape: vi.fn(),
@@ -360,10 +361,41 @@ describe("CabFeel closeShave and hitstop", () => {
     feel.onPunch = punch;
 
     const grazed = { x: 0, y: 2, z: 0 };
-    feel.closeShave(pose, grazed);
+    feel.closeShave(pose, grazed, 1);
     expect(closeShave).toHaveBeenCalledWith(pose, grazed);
+    expect(kick).not.toHaveBeenCalled();
     expect(jolt).not.toHaveBeenCalled();
-    expect(punch).toHaveBeenCalledWith("pickup", 0.55);
+    expect(punch).not.toHaveBeenCalled();
+  });
+
+  it("suppresses boost-onset camera kick after closeShave or mid-hold nitro refill", () => {
+    const { feel, kick } = feelFor();
+    const punch = vi.fn();
+    feel.onPunch = punch;
+
+    feel.closeShave(pose, { x: 0, y: 2, z: 0 }, 1);
+    feel.update(pose, { ...cruising, boosting: true, boostHeld: true }, DT, 1.1, 0);
+    expect(kick).not.toHaveBeenCalled();
+    expect(punch).not.toHaveBeenCalled();
+
+    // Holding boost through empty tank into a refill without a fare also stays smooth
+    for (let i = 0; i < 30; i++) {
+      feel.update(pose, { ...cruising, boosting: false, boostHeld: true }, DT, 2 + i * DT, 0);
+    }
+    feel.update(pose, { ...cruising, boosting: true, boostHeld: true }, DT, 3, 0);
+    expect(kick).not.toHaveBeenCalled();
+
+    // Releasing boost and pressing fresh after afterglow still kicks normally
+    for (let i = 0; i < 30; i++) {
+      feel.update(pose, { ...cruising, boosting: false, boostHeld: false }, DT, 4 + i * DT, 0);
+    }
+    feel.update(pose, { ...cruising, boosting: true, boostHeld: true }, DT, 5, 0);
+    expect(kick).toHaveBeenCalledTimes(1);
+
+    // Turbo Tea onset right after a close shave still kicks
+    feel.closeShave(pose, { x: 0, y: 2, z: 0 }, 6);
+    feel.update(pose, { ...cruising, overdrive: true }, DT, 6.1, 0);
+    expect(kick).toHaveBeenCalledTimes(2);
   });
 
   it("holds pose during heavy impact hitstop then resumes, and skips under reducedMotion", () => {

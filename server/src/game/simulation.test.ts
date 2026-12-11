@@ -44,6 +44,7 @@ import {
   type GameEvent,
   type InputMessage,
   type Prop,
+  type Vec2,
 } from "@taxiworld/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -85,6 +86,29 @@ describe("Simulation", () => {
       const { sim } = setup();
       const cab = join(sim, "a");
       expect(buildTestCity().spawnPoints).toContainEqual([cab.car.x, cab.car.y]);
+    });
+
+    it("always spawns on a main street when major-road spawns exist", () => {
+      const base = buildTestCity();
+      const majorSpawns: Vec2[] = [
+        [-200, -400],
+        [0, -400],
+        [200, -400],
+      ];
+      const minorSpawns: Vec2[] = [
+        [-200, 400],
+        [0, 400],
+        [200, 400],
+      ];
+      const city = createCityRuntime("london", {
+        ...base,
+        spawnPoints: [...minorSpawns, ...majorSpawns],
+      });
+      for (let seed = 1; seed <= 20; seed++) {
+        const { sim } = setup({ city, random: seededRandom(seed) });
+        const cab = join(sim, "a");
+        expect(majorSpawns).toContainEqual([cab.car.x, cab.car.y]);
+      }
     });
 
     it("faces along the nearest road", () => {

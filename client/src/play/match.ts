@@ -1392,7 +1392,7 @@ export class Match {
               this.lastTraffic.values(),
               this.remotes.values(),
             );
-            this.feel?.closeShave(this.ownCab?.drawnPose(car) ?? car, grazed);
+            this.feel?.closeShave(this.ownCab?.drawnPose(car) ?? car, grazed, this.time);
           }
         } else {
           this.feel?.punch("pickup", 0.45);
@@ -1741,7 +1741,6 @@ export class Match {
       });
       this.audio.sound.blip(1.5);
       this.audio.sound.coin(0);
-      this.scene?.camera.kick(6, 0.4);
       buzz(BUZZ_SHORT);
     }
     if (event.victim === this.selfNet) {
@@ -2505,6 +2504,7 @@ export class Match {
         airborne: state?.airborne ?? false,
         airTime: state?.airTime ?? 0,
         boosting: state?.boosting ?? false,
+        boostHeld: this.lastInput.nitro,
         overdrive,
         braking,
         electric: isElectricCar(this.loadout.car),

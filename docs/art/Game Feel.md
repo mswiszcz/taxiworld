@@ -89,7 +89,7 @@ Close, Far and Further lean with the cab's lateral acceleration (the suspension'
 
 ## Boost onset kick
 
-On the frame a nitro burn ignites or Turbo Tea starts (`CabFx.onset`), `CabFeel` calls the chase camera's existing `kick(1, 0.35)`. The kick is momentary: it adds up to 9° (`KICK_FOV`) and decays at 3.5/s (`KICK_DECAY`), on top of the 50° to 56° speed range, so near top speed the field of view briefly peaks at about 65° and settles back within a second. A burn that resumes within 0.3 s of release does not ignite again, so it does not kick. With reduced motion there is no kick at all: `ChaseCamera.kick` ignores the call, field of view and shake both. The rest of the onset ([[UI and VFX#Boost onset]]) fires on the same frame.
+On the frame a nitro burn ignites from a fresh press or Turbo Tea starts (`CabFx.onset`), `CabFeel` calls the chase camera's existing `kick(1, 0.35)` (`ChaseCamera.kick` clamps both inputs to `[0, 1]`). The kick is momentary: it adds up to 11° (`KICK_FOV`) and decays at 3.5/s (`KICK_DECAY`), on top of the speed FOV range, settling back within a second. A burn that resumes within 0.3 s of release does not ignite again, so it does not kick. Close passes never jump the camera or hop the body: `CabFeel.closeShave` plays only its golden spark/trail VFX (no body punch), `onShakedown` applies no FOV kick, and nitro ignitions triggered by a mid-hold refill or within 0.6 s of a Close Shave suppress the boost-onset camera kick and punch (Turbo Tea onset still kicks). With reduced motion there is no kick at all: `ChaseCamera.kick` ignores the call, field of view and shake both. The rest of the onset ([[UI and VFX#Boost onset]]) fires on the same frame.
 
 ## Collisions
 

@@ -310,6 +310,14 @@ describe("ChaseCamera impacts", () => {
       chase.kick(1, 0);
       expect(run(FRAME).fov).toBeGreaterThan(fov + 5);
     });
+
+    it("caps oversized fov kicks at one full kick", () => {
+      const normal = settled();
+      normal.chase.kick(1, 0);
+      const oversized = settled();
+      oversized.chase.kick(6, 0);
+      expect(oversized.run(FRAME).fov).toBeCloseTo(normal.run(FRAME).fov, 6);
+    });
   });
 
   describe("with reduced motion", () => {

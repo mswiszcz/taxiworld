@@ -20,6 +20,7 @@ export interface CabFxInput {
   airborne: boolean;
   airTime: number;
   boosting: boolean;
+  boostHeld?: boolean;
   overdrive: boolean;
   onGround?: boolean;
   braking?: boolean;

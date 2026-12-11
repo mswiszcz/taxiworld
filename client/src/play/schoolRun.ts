@@ -628,6 +628,7 @@ export class SchoolRun {
         airborne: car.airborne,
         airTime: car.airTime,
         boosting: car.boosting,
+        boostHeld: input.nitro,
         overdrive: false,
         braking,
         electric: isElectricCar(spec.id),

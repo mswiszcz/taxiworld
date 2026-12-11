@@ -16,6 +16,7 @@ const DRIFT_TURBO_KICK: [number, number] = [0.65, 0.22];
 const WALL_WORD_AHEAD = 2;
 const BIG_LANDING = 0.8;
 const TAKEOFF_MIN_SPEED = 12;
+const CLOSE_SHAVE_BOOST_QUIET_SECONDS = 0.6;
 
 export interface VehiclePoint {
   x: number;
@@ -59,6 +60,10 @@ export class CabFeel {
   private frozenPose: Pose | undefined;
   private lastVelocity: { vx: number; vy: number } | undefined;
   private wasAirborne = false;
+  private wasBoosting = false;
+  private wasBoostHeld = false;
+  private wasOverdrive = false;
+  private quietNitroKickUntil = -Infinity;
   private airTime = 0;
   onPunch?: (kind: PunchKind, strength?: number) => void;
 
@@ -97,9 +102,18 @@ export class CabFeel {
     if (heavy) this.triggerHitstop(0.026, time);
   }
 
-  closeShave(pose: Pose, grazed: { x: number; y: number; z: number } | undefined): void {
+  closeShave(
+    pose: Pose,
+    grazed: { x: number; y: number; z: number } | undefined,
+    time?: number,
+  ): void {
     this.scene.effects.closeShave?.(pose, grazed);
-    if (!this.scene.reducedMotion) this.onPunch?.("pickup", 0.55);
+    if (time !== undefined) {
+      this.quietNitroKickUntil = Math.max(
+        this.quietNitroKickUntil,
+        time + CLOSE_SHAVE_BOOST_QUIET_SECONDS,
+      );
+    }
   }
 
   boostCues(fx: CabFx, speedShare: number, dt: number): BoostCues {
@@ -122,6 +136,10 @@ export class CabFeel {
       this.scene.effects.teleported();
       this.hitstop.reset();
       this.frozenPose = undefined;
+      this.wasBoosting = false;
+      this.wasBoostHeld = false;
+      this.wasOverdrive = false;
+      this.quietNitroKickUntil = -Infinity;
     }
     this.lastPose = pose;
     if (input.onGround === undefined) {
@@ -131,6 +149,11 @@ export class CabFeel {
       };
     }
     const fx = this.tracker.update(input, dt);
+    const overdriveOnset = input.overdrive && !this.wasOverdrive;
+    const midHoldRefill = this.wasBoostHeld && !this.wasBoosting && Boolean(input.boostHeld);
+    this.wasOverdrive = input.overdrive;
+    this.wasBoostHeld = Boolean(input.boostHeld);
+    this.wasBoosting = input.boosting;
     if (input.airborne && !this.wasAirborne && Math.abs(input.speed) > TAKEOFF_MIN_SPEED) {
       if (!this.scene.reducedMotion) this.onPunch?.("jump", 0.7);
     }
@@ -151,7 +174,9 @@ export class CabFeel {
         Math.min(1, fx.landedAfter * 0.6),
       );
     }
-    if (fx.onset) {
+    const suppressNitroKick =
+      fx.ignited && !overdriveOnset && (midHoldRefill || time < this.quietNitroKickUntil);
+    if (fx.onset && !suppressNitroKick) {
       this.scene.camera.kick(...BOOST_KICK);
       if (!this.scene.reducedMotion) this.onPunch?.("boost", 1);
     }

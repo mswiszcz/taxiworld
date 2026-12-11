@@ -1430,6 +1430,7 @@ export class SoloRun {
         airborne: car.airborne,
         airTime: car.airTime,
         boosting: car.boosting,
+        boostHeld: this.lastInput.nitro,
         overdrive,
         braking,
         electric: isElectricCar(this.setup.loadout.car),

@@ -78,6 +78,7 @@ import {
   isBlockade,
   isPassengerUnlocked,
   levelDataId,
+  mainStreetSpawns,
   mulberry32,
   pathLength,
   pickFareDestination,
@@ -435,7 +436,11 @@ export class Simulation implements ItemContext {
       .filter((landmark) => hotspots.includes(landmark.id))
       .map((landmark) => landmark.position);
     this.coins = new CoinField(options.city.coinSites, hotspotSpots, this.random);
-    this.shiftSpawns = innerSpawnPoints(data.spawnPoints, data.bounds, SHIFT_SPAWN_EDGE_MARGIN);
+    this.shiftSpawns = innerSpawnPoints(
+      mainStreetSpawns(data.spawnPoints, data.roads),
+      data.bounds,
+      SHIFT_SPAWN_EDGE_MARGIN,
+    );
     if (options.hotShift) {
       const spawnRand = mulberry32((options.hotShift.seed ^ 0x9e3779b9) >>> 0);
       this.hotShiftSpawn = this.shiftSpawns[Math.floor(spawnRand() * this.shiftSpawns.length)] ??

@@ -36,6 +36,7 @@ import {
   forwardSpeedOf,
   hasEffect,
   isBlockade,
+  mainStreetSpawns,
   nameFromSeed,
   pathLength,
   pickFareDestination,
@@ -331,8 +332,12 @@ export function findRookieStart(
   dropoffs: readonly Vec2[],
   carRadius: number,
 ): { spawn: Vec2; heading: number; customerPos: Vec2; destinationIndex: number } {
+  const majorSpawns = mainStreetSpawns(city.spawnPoints, city.roads);
+  const majorSet = new Set(majorSpawns);
+  const otherSpawns = city.spawnPoints.filter((point) => !majorSet.has(point));
   const candidates: Vec2[] = [
-    ...city.spawnPoints,
+    ...majorSpawns,
+    ...otherSpawns,
     ...graph.nodes.filter((_, i) => i % Math.max(1, Math.floor(graph.nodes.length / 20)) === 0),
   ];
   for (const spawn of candidates) {
@@ -361,7 +366,7 @@ export function findRookieStart(
       return { spawn, heading, customerPos, destinationIndex };
     }
   }
-  const fallbackSpawn: Vec2 = city.spawnPoints[0] ?? graph.nodes[0] ?? [0, 0];
+  const fallbackSpawn: Vec2 = majorSpawns[0] ?? city.spawnPoints[0] ?? graph.nodes[0] ?? [0, 0];
   const heading = headingsForSpawn(city, graph, fallbackSpawn)[0] ?? 0;
   const fallbackCustomer: Vec2 = [
     fallbackSpawn[0] + Math.cos(heading) * 35,

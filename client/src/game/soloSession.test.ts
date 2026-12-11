@@ -623,4 +623,15 @@ describe("SoloSession", () => {
     expect(session.fare).not.toBeNull();
     expect(session.fare!.destinationIndex).toBe(2);
   });
+
+  it("spawns on a main street even when minor-road spawn points come first", () => {
+    const session = createSession("solo", {
+      spawnPoints: [
+        [180, 120],
+        [-120, -120],
+        [0, 0],
+      ],
+    });
+    expect([session.car.x, session.car.y]).toEqual([0, 0]);
+  });
 });

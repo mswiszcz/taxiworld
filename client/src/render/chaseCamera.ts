@@ -129,8 +129,8 @@ export class ChaseCamera {
 
   kick(fov: number, shake: number): void {
     if (this.calm.matches) return;
-    this.fovKick = Math.max(this.fovKick, fov);
-    this.shake = Math.max(this.shake, shake);
+    this.fovKick = Math.max(this.fovKick, MathUtils.clamp(fov, 0, 1));
+    this.shake = Math.max(this.shake, MathUtils.clamp(shake, 0, 1));
   }
 
   jolt(x: number, y: number): void {
