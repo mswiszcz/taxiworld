@@ -191,6 +191,7 @@ export class Stage {
   private timing: PassTiming = UNTIMED;
   beforeRender?: () => void;
   afterRender?: () => void;
+  private readonly afterRenderListeners = new Set<() => void>();
   onShadowBake?: (ms: number) => void;
   onCull?: (ms: number) => void;
   onDprChange?: (from: number, to: number, frameMs: number) => void;
@@ -436,6 +437,11 @@ export class Stage {
     this.scene.fog = new Fog(fog, FOG_NEAR, this.quality.fogFar * this.moodVisual.fogFarScale);
   }
 
+  addAfterRender(listener: () => void): () => void {
+    this.afterRenderListeners.add(listener);
+    return () => this.afterRenderListeners.delete(listener);
+  }
+
   render(): void {
     const nowSeconds = performance.now() / 1000;
     updateSkyTime(nowSeconds);
@@ -458,6 +464,7 @@ export class Stage {
     if (this.post) this.post.render();
     else this.timing.time("scene", () => this.renderer.render(this.scene, this.camera));
     this.afterRender?.();
+    for (const listener of this.afterRenderListeners) listener();
   }
 
   renderScene(scene: Scene, camera: Camera): void {
@@ -471,6 +478,7 @@ export class Stage {
   }
 
   dispose(): void {
+    this.afterRenderListeners.clear();
     this.canvas.removeEventListener("webglcontextlost", this.handleContextLost);
     this.canvas.removeEventListener("webglcontextrestored", this.handleContextRestored);
     this.post?.dispose();

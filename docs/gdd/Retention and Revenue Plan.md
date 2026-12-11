@@ -85,7 +85,7 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 | `R1-04` | P1 · Core Addiction | Podium High-Intent Rewarded Boost ("Next Round 2× Coins + Superpower" / Solo Overtime) | RV/session (+40–80%)           | `M`    | `R1-03`                   | [x] done (`a9ebada7`) |
 | `R1-05` | P1 · Core Addiction | Rework Unrewarding Tuning Sidegrades into Expressive Kits                              | Coin sink satisfaction         | `S`    | —                         | [ ] todo              |
 | `R1-06` | P1 · Core Addiction | Top-3 3D Podium Between Synchronized Waves                                             | Cosmetic sink, RV CTR, replay  | `M`    | `R1-03`                   | [x] done              |
-| `R1-07` | P1 · Core Addiction | London Speed Cameras ("Photo Radar") & Landmark Drop-Off Postcards                     | Clippability, charm, Passport  | `S`    | `R1-06`                   | [ ] todo              |
+| `R1-07` | P1 · Core Addiction | London Speed Cameras ("Photo Radar") & Landmark Drop-Off Postcards                     | Clippability, charm, Passport  | `S`    | `R1-06`                   | [x] done              |
 | `R1-08` | P1 · Core Addiction | Quake-Style Landmark Chaos Orbs (Server-Wide Events)                                   | .io convergence, chaos, replay | `M`    | `R1-03`                   | [x] done (`91167d1e`) |
 | `R2-01` | P2 · D1–D30 Meta    | 7-Day Login Streak Calendar                                                            | D1 & D7 retention              | `M`    | —                         | [ ] todo              |
 | `R2-02` | P2 · D1–D30 Meta    | 30-Tier Seasonal Track ("London Rush Pass")                                            | D7–D30 retention, IAP          | `L`    | `R0-05`                   | [ ] todo              |
@@ -509,14 +509,14 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 
 ---
 
-### - [ ] **R1-07 · London Speed Cameras ("Photo Radar") & Landmark Drop-Off Postcards**
+### - [x] **R1-07 · London Speed Cameras ("Photo Radar") & Landmark Drop-Off Postcards**
 
 - **Problem (Evidence):**
   - High-speed drifts past icons (Big Ben, London Eye) and cheeky speed-trap moments create natural humor and social clippability that currently evaporate at the end of a round.
 - **Target Files:**
-  - `client/src/play/match.ts`, `client/src/render/stage.ts`, `client/src/ui/resultsCard.ts`, `client/src/ui/hud.ts`
+  - `tools/art/speed_cameras.py`, `client/public/models/speed_camera.glb`, `client/src/game/speedCameras.ts`, `client/src/render/speedCameraView.ts`, `client/src/game/shiftPhotos.ts`, `client/src/play/match.ts`, `client/src/play/soloRun.ts`, `client/src/render/stage.ts`, `client/src/audio/sound.ts`, `client/src/ui/resultsCard.ts`, `client/src/ui/hud.ts`
 - **Exact Changes:**
-  1. Place client-local bright yellow UK **GATSO speed cameras** along straightaways/landmark approaches that trigger a camera flash + shutter SFX + `"CAUGHT! 96 MPH"` tip when blasted past above threshold speed, plus happy-customer landmark drop-off **Postcard** moments on Speedy deliveries.
+  1. Place client-local bright yellow UK **GATSO speed cameras** (`speed_camera.glb`: non-destructible wall-mounted cantilever brackets at `5.0 m` height on tall roadside buildings and outboard bridge parapet posts outside solid rails) along straightaways/landmark approaches that trigger a double strobe flash + shutter SFX + `"CAUGHT! 96 MPH"` tip when blasted past above `65 mph`, plus happy-customer landmark drop-off **Postcard** moments on Speedy deliveries.
   2. Pin the best **1–2 comic Polaroid/tabloid shots** beside the Results Card / Podium (`R1-06`).
 - **Guardrails (Zero GPU Stutter & Offline Only):**
   - **Never call `canvas.toDataURL()` mid-drive**; capture via an offscreen 2D canvas blit inside `stage.afterRender` (`ctx.drawImage(glCanvas, 0, 0, 320, 180)`) and composite comic overlays in 2D Canvas.

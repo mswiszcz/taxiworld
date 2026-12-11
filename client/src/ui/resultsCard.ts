@@ -31,6 +31,7 @@ import { easeOut, resultsDone, resultsReveal, type ResultsStage } from "../game/
 import { PODIUM_SLOTS, podiumDisplayOrder } from "../game/podiumLayout.ts";
 import { doubleCoinsGoalLabel, nextCab, podiumBoostGoalLabel } from "../game/nextCab.ts";
 import { resultsPassportLine, type ShiftPassport } from "../game/passportCopy.ts";
+import { POLAROID_HEIGHT, POLAROID_WIDTH, type ShiftPhoto } from "../game/shiftPhotos.ts";
 import { platform } from "../platform/index.ts";
 import { shiftPayoutLines, type Payout } from "../game/wallet.ts";
 import { el, setText } from "./dom.ts";
@@ -56,6 +57,7 @@ export interface ResultsCard {
   selfNet?: number;
   guest: boolean;
   passport: ShiftPassport | undefined;
+  photos?: readonly ShiftPhoto[];
   shop: { balance: number; owned: ReadonlySet<string>; progress?: OwnerProgress };
 }
 
@@ -403,6 +405,30 @@ export function resultsView(
     `Earned ${formatMoney(results.money)}, ${results.fares} fares, ${results.poaches} poaches, rank ${formatRank(results.rank, results.ranked)}, licence grade ${results.grade}. ${callout.text} ${spokenWallet}: ${spokenCoins(payout.total)} in total.${passportLine ? ` ${passportLine}.` : ""}`,
   );
   const hasPodium = Boolean(results.podium && results.podium.length > 0);
+  const pinnedPhotos = results.photos?.slice(0, 2) ?? [];
+  const hasPhotos = pinnedPhotos.length > 0;
+  const photosPanel = hasPhotos
+    ? el(
+        "div",
+        { class: "results-photos", role: "region", "aria-label": "Shift snapshots" },
+        ...pinnedPhotos.map((photo, index) => {
+          const canvas = el("canvas", {
+            class: "results-polaroid-canvas",
+            width: String(POLAROID_WIDTH),
+            height: String(POLAROID_HEIGHT),
+          }) as HTMLCanvasElement;
+          const ctx = typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
+          if (ctx) ctx.drawImage(photo.canvas, 0, 0, POLAROID_WIDTH, POLAROID_HEIGHT);
+          return el(
+            "figure",
+            { class: `results-polaroid is-shot-${index} is-kind-${photo.kind}` },
+            el("span", { class: "results-polaroid-pin", "aria-hidden": "true" }),
+            canvas,
+            el("figcaption", { class: "sr-only" }, `${photo.headline} — ${photo.subline}`),
+          );
+        }),
+      )
+    : undefined;
   const podiumStrip =
     results.podium && results.podium.length > 0
       ? el(
@@ -425,9 +451,13 @@ export function resultsView(
   const card = el(
     "div",
     {
-      class: hasPodium
-        ? "panel modal-card results-card results-card-podium"
-        : "panel modal-card results-card",
+      class: [
+        "panel modal-card results-card",
+        hasPodium ? "results-card-podium" : "",
+        hasPhotos ? "has-photos" : "",
+      ]
+        .filter(Boolean)
+        .join(" "),
       role: "dialog",
       "aria-modal": "true",
       "aria-labelledby": "results-title",
@@ -487,6 +517,7 @@ export function resultsView(
       ctaKind !== "none" && notice,
       footnoteText && el("p", { class: "muted results-footnote" }, footnoteText),
     ),
+    photosPanel,
   );
 
   const reduced =

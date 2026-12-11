@@ -146,6 +146,13 @@ import { loadModel } from "../render/assets.ts";
 import { toScene } from "../render/coords.ts";
 import { Fauna } from "../render/fauna/fauna.ts";
 import { ChaosOrbBeacon, DestinationBeacon, GuideArrow, PickupRing } from "../render/markers.ts";
+import { SpeedCameraView } from "../render/speedCameraView.ts";
+import {
+  ShiftPhotoAlbum,
+  postcardPhotoRequest,
+  speedCamPhotoRequest,
+} from "../game/shiftPhotos.ts";
+import { SpeedCameraTracker, planSpeedCameras } from "../game/speedCameras.ts";
 import { cabSize } from "../render/models/car.ts";
 import { PASSENGER_HEX } from "../render/models/people.ts";
 import { createPodiumStreetFlight, podiumWorldCameraPose } from "../game/podiumFlight.ts";
@@ -312,6 +319,10 @@ export class Match {
   private beacon: DestinationBeacon | undefined;
   private surgeBeacon: DestinationBeacon | undefined;
   private chaosBeacon: ChaosOrbBeacon | undefined;
+  private speedCameras: SpeedCameraTracker | undefined;
+  private speedCameraView: SpeedCameraView | undefined;
+  private shiftPhotos: ShiftPhotoAlbum | undefined;
+  private removePhotoCapture: (() => void) | undefined;
   private podium: PodiumStage | undefined;
   private podiumSceneHidden = false;
   private podiumWorldHidden = false;
@@ -511,6 +522,21 @@ export class Match {
         if (!this.disposed) chaosBeacon.setModels(models);
       })
       .catch(() => undefined);
+    const cameraSites = planSpeedCameras(city, world);
+    this.speedCameras = new SpeedCameraTracker(cameraSites);
+    const speedCameraView = (this.speedCameraView = new SpeedCameraView(
+      cameraSites,
+      markerEffects,
+    ));
+    void loadModel("speed_camera")
+      .then((models) => {
+        if (!this.disposed) speedCameraView.setModels(models);
+      })
+      .catch(() => undefined);
+    this.shiftPhotos = new ShiftPhotoAlbum({ qualityName: quality.name });
+    this.removePhotoCapture = scene.stage.addAfterRender(() => {
+      this.shiftPhotos?.captureFromCanvas(scene.stage.canvas);
+    });
     const pickupRing = (this.pickupRing = new PickupRing(
       undefined,
       markerEffects,
@@ -607,6 +633,7 @@ export class Match {
       beacon.root,
       surgeBeacon.root,
       chaosBeacon.root,
+      speedCameraView.root,
       pickupRing.root,
       scene.effects.root,
       this.coinRun.view.root,
@@ -732,6 +759,10 @@ export class Match {
     this.beacon?.dispose();
     this.surgeBeacon?.dispose();
     this.chaosBeacon?.dispose();
+    this.removePhotoCapture?.();
+    this.removePhotoCapture = undefined;
+    this.speedCameraView?.dispose();
+    this.shiftPhotos?.clear();
     this.arrow.dispose();
     this.pickupRing?.dispose();
     this.fauna?.dispose();
@@ -814,6 +845,8 @@ export class Match {
     this.shiftFresh = 0;
     this.shiftGold = 0;
     this.shiftCoins = 0;
+    this.speedCameras?.reset();
+    this.shiftPhotos?.clear();
     this.rushAnnounced = false;
     this.lastStreakTier = "plain";
     this.ownMorph?.reset(false);
@@ -1231,7 +1264,22 @@ export class Match {
         }
         this.show?.dropoff(this.time, event, stampText, landmark?.id);
         this.audio.sound.cheer();
-        if (event.rating === "speedy") this.audio.sound.speedyBonus();
+        if (event.rating === "speedy") {
+          this.audio.sound.speedyBonus();
+          const dropLandmarkName = landmark?.name ?? "London";
+          if (
+            this.shiftPhotos?.queue(
+              postcardPhotoRequest(
+                dropLandmarkName,
+                landmark?.id,
+                formatMoney(event.earned),
+                event.earned,
+              ),
+            )
+          ) {
+            this.audio.sound.cameraShutter(0.55);
+          }
+        }
         const ratingSub =
           event.rating === "speedy"
             ? "NAILED IT!"
@@ -1494,6 +1542,7 @@ export class Match {
               coins: this.shiftCoins,
             }
           : undefined,
+        photos: this.shiftPhotos?.list(),
         shop,
       },
       {
@@ -1743,6 +1792,8 @@ export class Match {
     this.shiftFresh = 0;
     this.shiftGold = 0;
     this.shiftCoins = 0;
+    this.speedCameras?.reset();
+    this.shiftPhotos?.clear();
     this.rushAnnounced = false;
     this.lastStreakTier = "plain";
     this.ownMorph?.reset(false);
@@ -2552,6 +2603,22 @@ export class Match {
     const cues = mode.onShift ? rawCues : { grade: 0, speedLines: 0, hudBoost: false };
     if (!mode.onShift) stage.resetSpeedFeel();
     this.boostTint?.set(cues.grade);
+    if (mode.onShift && this.speedCameras) {
+      const flash = this.speedCameras.update(pose.x, pose.y, pose.z, toMph(speed), this.time);
+      if (flash) {
+        this.speedCameraView?.triggerFlash(flash.site.id, this.time);
+        this.audio.sound.cameraShutter();
+        hud.cameraFlash();
+        hud.tip({
+          key: "speedcam",
+          title: `CAUGHT! ${flash.mph} MPH`,
+          value: flash.label,
+          combo: 0,
+        });
+        this.shiftPhotos?.queue(speedCamPhotoRequest(flash.mph, flash.label));
+      }
+    }
+    this.speedCameraView?.update(this.time);
     stage.focus(ownRig.root.position);
     if (import.meta.env.DEV && this.devBridge) {
       const devRenderStart = performance.now();

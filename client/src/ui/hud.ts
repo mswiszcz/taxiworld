@@ -252,6 +252,12 @@ export class Hud {
     "aria-hidden": "true",
     hidden: true,
   });
+  private readonly cameraFlashNode = el("div", {
+    class: "hud-camera-flash",
+    "aria-hidden": "true",
+    hidden: true,
+  });
+  private cameraFlashTimer: number | undefined;
   private readonly endPulse = el("div", {
     class: "hud-end-pulse",
     "aria-hidden": "true",
@@ -343,6 +349,7 @@ export class Hud {
       "div",
       { class: "hud" },
       this.speedLines,
+      this.cameraFlashNode,
       this.endPulse,
       options.tags,
       this.banner,
@@ -608,6 +615,17 @@ export class Hud {
 
   flashItem(): void {
     restart(this.item, "is-flash");
+  }
+
+  cameraFlash(): void {
+    this.clearTimer(this.cameraFlashTimer);
+    this.cameraFlashNode.hidden = false;
+    restart(this.cameraFlashNode, "is-flashing");
+    this.cameraFlashTimer = this.schedule(() => {
+      this.cameraFlashNode.hidden = true;
+      this.cameraFlashNode.classList.remove("is-flashing");
+      this.cameraFlashTimer = undefined;
+    }, 340);
   }
 
   setPrompt(text: string | undefined): void {

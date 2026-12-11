@@ -427,6 +427,12 @@
       "assets": ["chaos_orbs.glb"],
       "trisPerRoot": 900,
       "attributes": ["_ao"]
+    },
+    "speed camera": {
+      "assets": ["speed_camera.glb"],
+      "trisPerRoot": 900,
+      "nodes": ["flash_lens*"],
+      "attributes": ["_ao"]
     }
   },
   "groups": {

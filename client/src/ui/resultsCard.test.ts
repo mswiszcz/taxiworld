@@ -390,4 +390,87 @@ describe("resultsView", () => {
     expect(selfChip?.textContent).toContain("Bea (YOU)");
     view.dispose();
   });
+
+  it("pins up to 2 Polaroid/postcard snapshots alongside results & podium without disabling Next round", () => {
+    dom = setupMockDom();
+    const nextBtn = dom.make("button");
+    nextBtn.setAttribute("class", "btn btn-primary");
+    nextBtn.textContent = "Next round";
+
+    const fakeCanvas = {} as HTMLCanvasElement;
+    const photos = [
+      {
+        id: 1,
+        kind: "speedcam" as const,
+        score: 96,
+        headline: "CAUGHT! 96 MPH",
+        subline: "WHITEHALL · PHOTO RADAR",
+        badge: "96 MPH",
+        stamp: "CAUGHT!",
+        canvas: fakeCanvas,
+      },
+      {
+        id: 2,
+        kind: "postcard" as const,
+        score: 285,
+        headline: "GREETINGS FROM BIG BEN!",
+        subline: "SPEEDY DROP-OFF · +£85",
+        badge: "SPEEDY!",
+        stamp: "LONDON",
+        canvas: fakeCanvas,
+      },
+      {
+        id: 3,
+        kind: "speedcam" as const,
+        score: 70,
+        headline: "CAUGHT! 70 MPH",
+        subline: "STRAND · PHOTO RADAR",
+        badge: "70 MPH",
+        stamp: "CAUGHT!",
+        canvas: fakeCanvas,
+      },
+    ];
+
+    const view = resultsView(
+      makeResults({
+        selfNet: 1,
+        podium: [
+          { net: 1, name: "Ace", money: 250, car: "roadster", build: "b", persona: "p" },
+          { net: 2, name: "Bea", money: 190, car: "limo", build: "b", persona: "p" },
+          { net: 3, name: "Cal", money: 140, car: "hatch", build: "b", persona: "p" },
+        ],
+        photos,
+      }),
+      [nextBtn as unknown as HTMLElement],
+      { tick: () => {}, slam: () => {} },
+    );
+
+    expect(view.card.className).toContain("has-photos");
+    expect(view.card.className).toContain("results-card-podium");
+    const polaroids = dom.all.filter((node) => node.className.includes("results-polaroid "));
+    expect(polaroids).toHaveLength(2);
+    const captions = dom.all
+      .filter((node) => node.tag === "figcaption")
+      .map((node) => node.textContent);
+    expect(captions).toEqual([
+      "CAUGHT! 96 MPH — WHITEHALL · PHOTO RADAR",
+      "GREETINGS FROM BIG BEN! — SPEEDY DROP-OFF · +£85",
+    ]);
+    expect(nextBtn.disabled).toBe(false);
+    expect(view.focus).toBe(nextBtn);
+    view.dispose();
+  });
+
+  it("omits the snapshots container when no photos were captured", () => {
+    dom = setupMockDom();
+    const nextBtn = dom.make("button");
+    const view = resultsView(makeResults({ photos: [] }), [nextBtn as unknown as HTMLElement], {
+      tick: () => {},
+      slam: () => {},
+    });
+
+    expect(view.card.className).not.toContain("has-photos");
+    expect(dom.all.some((node) => node.className.includes("results-photos"))).toBe(false);
+    view.dispose();
+  });
 });

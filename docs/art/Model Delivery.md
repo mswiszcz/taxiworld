@@ -117,6 +117,14 @@ npm run art:orbs
 
 Builds the 5 active Chaos Orb power-up pickup models in one packed glTF (`client/public/models/chaos_orbs.glb`): `orb_pinballBomb`, `orb_rushHour`, `orb_hyperLondon`, `orb_soapStorm`, and `orb_earthquake`. Each root stays ≤ 900 tris, carries baked `_ao` vertex occlusion (no bottom ground-plane occlusion because the orbs float mid-air), uses flat-shaded faceted `bmesh` meshes with glowing `glow_*` highlight parts (`MeshBasicMaterial` on client hydration), and includes a tilted orbiting `halo*` ring child spun independently by `ChaosOrbBeacon`.
 
+## Speed Cameras (`tools/art/speed_cameras.py`)
+
+```sh
+npm run art:speed-cameras
+```
+
+Builds the 2 non-destructible UK GATSO speed-trap models in `client/public/models/speed_camera.glb` (`speed camera` family in `tools/art/budgets.json`, `<= 900` tris/root, baked `_ao`): `speed_camera_wall` (cantilevered bracket mounted at `5.0 m` on tall roadside building walls) and `speed_camera_parapet` (tall stanchion clamped strictly outboard of bridge parapet collision rails, overhanging at `4.74 m`). Each root includes a dedicated `flash_lens_*` child mesh so `SpeedCameraView` can trigger per-camera double-strobe flashes without touching `StreetLife` or `CollisionWorld`.
+
 ## Verification
 
 - `npm run art:audit` runs `tools/art/meshAudit.ts` across all car GLBs (envelope containment for interior/trim/glass vs paint, surface-to-surface attachment gaps for kit parts/doors/plates, trim collapse spikes, and `uv1` bounds).

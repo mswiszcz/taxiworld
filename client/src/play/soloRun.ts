@@ -95,6 +95,13 @@ import {
   type ScaleMode,
 } from "../render/juggernautMorph.ts";
 import { ChaosOrbBeacon, DestinationBeacon, GuideArrow, PickupRing } from "../render/markers.ts";
+import { SpeedCameraView } from "../render/speedCameraView.ts";
+import {
+  ShiftPhotoAlbum,
+  postcardPhotoRequest,
+  speedCamPhotoRequest,
+} from "../game/shiftPhotos.ts";
+import { SpeedCameraTracker, planSpeedCameras } from "../game/speedCameras.ts";
 import { cabSize } from "../render/models/car.ts";
 import { PASSENGER_HEX } from "../render/models/people.ts";
 import { personaBadge } from "../render/persona/badge.ts";
@@ -162,6 +169,10 @@ interface Ready {
   minimap: Minimap;
   beacon: DestinationBeacon;
   chaosBeacon: ChaosOrbBeacon;
+  speedCameras: SpeedCameraTracker;
+  speedCameraView: SpeedCameraView;
+  shiftPhotos: ShiftPhotoAlbum;
+  removePhotoCapture: () => void;
   pickupRing: PickupRing;
   routeRibbon: RouteRibbon;
   touch: TouchControls;
@@ -219,6 +230,7 @@ export class SoloRun {
   private passengerColor: string | undefined;
   private passengerName: string | undefined;
   private fareLandmarkId: string | undefined;
+  private fareLandmarkName: string | undefined;
   private lastInput: DriveInput = IDLE_INPUT;
   private pendingUseItem = false;
   private finished = false;
@@ -366,6 +378,18 @@ export class SoloRun {
         if (!this.disposed) chaosBeacon.setModels(models);
       })
       .catch(() => undefined);
+    const cameraSites = planSpeedCameras(city, world);
+    const speedCameras = new SpeedCameraTracker(cameraSites);
+    const speedCameraView = new SpeedCameraView(cameraSites, markerEffects);
+    void loadModel("speed_camera")
+      .then((models) => {
+        if (!this.disposed) speedCameraView.setModels(models);
+      })
+      .catch(() => undefined);
+    const shiftPhotos = new ShiftPhotoAlbum({ qualityName: quality.name });
+    const removePhotoCapture = scene.stage.addAfterRender(() => {
+      shiftPhotos.captureFromCanvas(scene.stage.canvas);
+    });
     const pickupRing = new PickupRing(undefined, markerEffects, this.colorblind);
     const feel = new CabFeel(scene, this.audio.sound, music);
     feel.onPunch = (kind, strength) => cab.rig.punch(kind, strength);
@@ -430,6 +454,7 @@ export class SoloRun {
       routeRibbon.mesh,
       beacon.root,
       chaosBeacon.root,
+      speedCameraView.root,
       pickupRing.root,
       scene.effects.root,
       smash.chunks.mesh,
@@ -458,6 +483,10 @@ export class SoloRun {
       minimap,
       beacon,
       chaosBeacon,
+      speedCameras,
+      speedCameraView,
+      shiftPhotos,
+      removePhotoCapture,
       pickupRing,
       routeRibbon,
       touch,
@@ -518,12 +547,16 @@ export class SoloRun {
     this.ready?.routeRibbon.dispose();
     this.ready?.beacon.dispose();
     this.ready?.chaosBeacon.dispose();
+    this.ready?.removePhotoCapture();
+    this.ready?.speedCameraView.dispose();
+    this.ready?.shiftPhotos.clear();
     this.ready?.pickupRing.dispose();
     this.arrow.dispose();
     this.quickChat.dispose();
     this.emotes.clear();
     this.chatter.hush();
     this.fareLandmarkId = undefined;
+    this.fareLandmarkName = undefined;
     this.ready?.minimap.dispose();
     this.ready?.scene.dispose();
   }
@@ -594,6 +627,9 @@ export class SoloRun {
     this.passengerColor = undefined;
     this.passengerName = undefined;
     this.fareLandmarkId = undefined;
+    this.fareLandmarkName = undefined;
+    ready.speedCameras.reset();
+    ready.shiftPhotos.clear();
     this.quickChat.close();
     this.emotes.clear();
     this.chatter.hush();
@@ -796,6 +832,7 @@ export class SoloRun {
         this.passengerColor = PASSENGER_HEX[event.passenger];
         this.passengerName = nameFromSeed(event.customerId);
         this.fareLandmarkId = ready.city.landmarks[session.fare?.destinationIndex ?? 0]?.id;
+        this.fareLandmarkName = event.destination;
         const customer: CustomerView = {
           id: event.customerId,
           x: car.x,
@@ -839,11 +876,23 @@ export class SoloRun {
           undefined,
           this.fareLandmarkId,
         );
+        const dropLandmarkId = this.fareLandmarkId;
+        const dropLandmarkName = this.fareLandmarkName ?? "London";
         this.fareLandmarkId = undefined;
+        this.fareLandmarkName = undefined;
         this.audio.sound.cue("kaching");
         this.audio.sound.cue("doorClose");
         this.audio.sound.cheer();
-        if (event.rating === "speedy") this.audio.sound.speedyBonus();
+        if (event.rating === "speedy") {
+          this.audio.sound.speedyBonus();
+          if (
+            ready.shiftPhotos.queue(
+              postcardPhotoRequest(dropLandmarkName, dropLandmarkId, formatMoney(total), total),
+            )
+          ) {
+            this.audio.sound.cameraShutter(0.55);
+          }
+        }
         scene.effects.dropoffBurst(car.x, car.z, -car.y);
         scene.effects.confetti(car.x, car.z, -car.y, event.rating === "speedy" ? 1 : 0.6);
         ready.feel.punch("pickup", 0.85);
@@ -862,6 +911,7 @@ export class SoloRun {
         this.passengerColor = undefined;
         this.passengerName = undefined;
         this.fareLandmarkId = undefined;
+        this.fareLandmarkName = undefined;
         this.chatter.hush();
         boarding.alight(SELF, this.time, 0);
         hud.toast("Too slow! Your customer bailed.", "bad");
@@ -1151,6 +1201,7 @@ export class SoloRun {
         walletEarned: 0,
         guest: false,
         passport: undefined,
+        photos: ready.shiftPhotos.list(),
         shop: {
           balance: shopState?.balance ?? 0,
           owned: new Set(shopState?.owned ?? []),
@@ -1509,6 +1560,22 @@ export class SoloRun {
     const cues = session.finished ? { grade: 0, speedLines: 0, hudBoost: false } : rawCues;
     if (session.finished) stage.resetSpeedFeel();
     this.boostTint?.set(cues.grade);
+    if (!session.finished) {
+      const flash = ready.speedCameras.update(pose.x, pose.y, pose.z, toMph(speed), this.time);
+      if (flash) {
+        ready.speedCameraView.triggerFlash(flash.site.id, this.time);
+        this.audio.sound.cameraShutter();
+        hud.cameraFlash();
+        hud.tip({
+          key: "speedcam",
+          title: `CAUGHT! ${flash.mph} MPH`,
+          value: flash.label,
+          combo: 0,
+        });
+        ready.shiftPhotos.queue(speedCamPhotoRequest(flash.mph, flash.label));
+      }
+    }
+    ready.speedCameraView.update(this.time);
     stage.focus(cab.rig.root.position);
     stage.render();
     if (!paused && dt < 0.1) stage.adaptDpr(dt * 1000);

@@ -1,0 +1,140 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  MAX_SHIFT_PHOTOS,
+  PHOTO_CAPTURE_HEIGHT,
+  PHOTO_CAPTURE_WIDTH,
+  POLAROID_FRAME,
+  POLAROID_HEIGHT,
+  POLAROID_WIDTH,
+  ShiftPhotoAlbum,
+  postcardPhotoRequest,
+  speedCamPhotoRequest,
+} from "./shiftPhotos.ts";
+
+function makeMockCanvasFactory() {
+  const created: Array<{
+    width: number;
+    height: number;
+    drawImage: ReturnType<typeof vi.fn>;
+    fillText: ReturnType<typeof vi.fn>;
+    toDataURL: ReturnType<typeof vi.fn>;
+  }> = [];
+
+  const createCanvas = (width: number, height: number) => {
+    const drawImage = vi.fn();
+    const fillText = vi.fn();
+    const toDataURL = vi.fn();
+    const ctx = {
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      font: "",
+      textAlign: "left",
+      textBaseline: "alphabetic",
+      fillRect: vi.fn(),
+      strokeRect: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      quadraticCurveTo: vi.fn(),
+      roundRect: vi.fn(),
+      rect: vi.fn(),
+      fill: vi.fn(),
+      stroke: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      translate: vi.fn(),
+      rotate: vi.fn(),
+      fillText,
+      drawImage,
+    };
+    const record = {
+      width,
+      height,
+      drawImage,
+      fillText,
+      toDataURL,
+    };
+    created.push(record);
+    return Object.assign(record, {
+      getContext: () => ctx,
+    }) as unknown as HTMLCanvasElement;
+  };
+
+  return { created, createCanvas };
+}
+
+describe("ShiftPhotoAlbum", () => {
+  it("skips capture and canvas allocation cleanly on low quality profile", () => {
+    const { created, createCanvas } = makeMockCanvasFactory();
+    const album = new ShiftPhotoAlbum({ qualityName: "low", createCanvas });
+
+    expect(album.enabled).toBe(false);
+    expect(album.queue(speedCamPhotoRequest(96, "Whitehall"))).toBe(false);
+    expect(album.captureFromCanvas({} as CanvasImageSource)).toBeUndefined();
+    expect(album.list()).toEqual([]);
+    expect(created).toHaveLength(0);
+  });
+
+  it("blits source canvas at 320x180 without calling toDataURL", () => {
+    const { created, createCanvas } = makeMockCanvasFactory();
+    const album = new ShiftPhotoAlbum({ qualityName: "desktop", createCanvas });
+    const glCanvas = { toDataURL: vi.fn() } as unknown as CanvasImageSource & {
+      toDataURL: ReturnType<typeof vi.fn>;
+    };
+
+    expect(album.queue(speedCamPhotoRequest(96, "Whitehall"))).toBe(true);
+    const captured = album.captureFromCanvas(glCanvas);
+    expect(captured).toBeDefined();
+    expect(captured?.headline).toBe("CAUGHT! 96 MPH");
+    expect(glCanvas.toDataURL).not.toHaveBeenCalled();
+
+    expect(created).toHaveLength(1);
+    expect(created[0]!.width).toBe(POLAROID_WIDTH);
+    expect(created[0]!.height).toBe(POLAROID_HEIGHT);
+    expect(created[0]!.toDataURL).not.toHaveBeenCalled();
+    expect(created[0]!.drawImage).toHaveBeenCalledWith(
+      glCanvas,
+      POLAROID_FRAME,
+      POLAROID_FRAME,
+      PHOTO_CAPTURE_WIDTH,
+      PHOTO_CAPTURE_HEIGHT,
+    );
+  });
+
+  it("caps stored photos at 2, prioritizes higher scores, and keeps speedcam + postcard variety", () => {
+    const { created, createCanvas } = makeMockCanvasFactory();
+    const album = new ShiftPhotoAlbum({ qualityName: "phone", createCanvas });
+    const glCanvas = {} as CanvasImageSource;
+
+    expect(album.queue(speedCamPhotoRequest(72, "Strand"))).toBe(true);
+    album.captureFromCanvas(glCanvas);
+
+    expect(album.queue(speedCamPhotoRequest(88, "Pall Mall"))).toBe(true);
+    album.captureFromCanvas(glCanvas);
+
+    // Slower speedcam is rejected when 2 faster/equal shots already exist
+    expect(album.queue(speedCamPhotoRequest(68, "Jermyn Street"))).toBe(false);
+
+    // Faster speedcam replaces the slowest speedcam (72 MPH), reusing its canvas
+    expect(album.queue(speedCamPhotoRequest(104, "Westminster Bridge"))).toBe(true);
+    album.captureFromCanvas(glCanvas);
+
+    expect(album.list()).toHaveLength(MAX_SHIFT_PHOTOS);
+    expect(album.list().map((p) => p.headline)).toEqual(["CAUGHT! 104 MPH", "CAUGHT! 88 MPH"]);
+    expect(created).toHaveLength(MAX_SHIFT_PHOTOS);
+
+    // First Speedy landmark postcard replaces the lower-scored speedcam to keep both kinds
+    expect(album.queue(postcardPhotoRequest("Big Ben", "big-ben", "£85", 85))).toBe(true);
+    album.captureFromCanvas(glCanvas);
+
+    expect(album.list()).toHaveLength(MAX_SHIFT_PHOTOS);
+    expect(album.list().map((p) => p.kind)).toEqual(["speedcam", "postcard"]);
+    expect(album.list()[1]!.headline).toBe("GREETINGS FROM BIG BEN!");
+    expect(created).toHaveLength(MAX_SHIFT_PHOTOS);
+
+    album.clear();
+    expect(album.list()).toEqual([]);
+    expect(created.every((c) => c.width === 0 && c.height === 0)).toBe(true);
+  });
+});

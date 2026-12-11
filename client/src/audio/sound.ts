@@ -668,6 +668,20 @@ export class Sound {
     this.clip("cheer", 1, 1 + (Math.random() - 0.5) * 0.1);
   }
 
+  /** Mechanical GATSO shutter + strobe chirp for speed traps and drop-off postcards. */
+  cameraShutter(volume = 1): void {
+    const context = this.buses?.context;
+    if (!context || context.state !== "running") return;
+    const now = context.currentTime;
+    const level = Math.min(1, Math.max(0, volume));
+    if (!(level > 0)) return;
+    const out = this.buses!.sfx;
+    this.burst(now, 0.022, 0.34 * level, "bandpass", 2400, out);
+    this.burst(now + 0.048, 0.026, 0.28 * level, "bandpass", 3400, out);
+    const chirp = this.tone("triangle", 1900, now + 0.01, 0.06, 0.07 * level, out);
+    chirp.frequency.exponentialRampToValueAtTime(2600, now + 0.06);
+  }
+
   dispose(): void {
     this.stopWaiting();
     this.engineLow?.stop();
