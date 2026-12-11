@@ -4,6 +4,8 @@ import {
   QuickChatState,
   WHEEL_DEAD_ZONE_PX,
   WHEEL_SLOTS,
+  WHEEL_VIRTUAL_RADIUS_PX,
+  advanceVirtualPointer,
   digitToSlot,
   resolveQuickChatWheel,
   slotFromOffset,
@@ -43,45 +45,63 @@ describe("quickChatWheel geometry", () => {
     expect(digitToSlot("Digit8")).toBe(7);
     expect(digitToSlot("Numpad5")).toBe(4);
     expect(digitToSlot("Digit9")).toBeUndefined();
-    expect(digitToSlot("KeyT")).toBeUndefined();
+    expect(digitToSlot("KeyQ")).toBeUndefined();
+  });
+
+  it("clamps the virtual pointer to the virtual radius for quick reversals", () => {
+    const clamped = advanceVirtualPointer(0, 0, 500, 0);
+    expect(clamped.x).toBeCloseTo(WHEEL_VIRTUAL_RADIUS_PX);
+    expect(clamped.y).toBeCloseTo(0);
+
+    // A short flick back left moves cleanly back toward center instead of fighting 500 px of overshoot.
+    const reversed = advanceVirtualPointer(clamped.x, clamped.y, -80, 0);
+    expect(reversed.x).toBeCloseTo(WHEEL_VIRTUAL_RADIUS_PX - 80);
+    expect(slotFromOffset(reversed.x, reversed.y)).toBe(6);
   });
 });
 
 describe("QuickChatState", () => {
-  it("fires and closes when holding T, hovering a slice, and releasing T", () => {
+  it("fires and closes when holding Q, moving past the dead zone, and releasing Q", () => {
     const state = new QuickChatState();
-    state.onKeyDownT();
+    state.onKeyDown();
     expect(state.open).toBe(true);
-    state.hover(3);
-    expect(state.onKeyUpT()).toBe(DEFAULT_QUICK_CHAT_WHEEL[3]);
+    expect(state.vx).toBe(0);
+    expect(state.vy).toBe(0);
+
+    expect(state.moveDelta(24, 24)).toBe(3);
+    expect(state.onKeyUp()).toBe(DEFAULT_QUICK_CHAT_WHEEL[3]);
+    expect(state.open).toBe(false);
+    expect(state.vx).toBe(0);
+    expect(state.vy).toBe(0);
+  });
+
+  it("closes immediately without latching when Q is tapped without selecting a slice", () => {
+    const state = new QuickChatState();
+    state.onKeyDown();
+    expect(state.moveDelta(4, 4)).toBeUndefined();
+    expect(state.onKeyUp()).toBeUndefined();
     expect(state.open).toBe(false);
   });
 
-  it("latches open when T is tapped without hovering, then closes on pick or second T", () => {
+  it("reverses cleanly across center after a wide sweep and supports click/digit picks", () => {
     const state = new QuickChatState();
-    state.onKeyDownT();
-    expect(state.onKeyUpT()).toBeUndefined();
-    expect(state.open).toBe(true);
-    expect(state.latched).toBe(true);
-
-    // Clicking or pressing digit picks and closes
-    expect(state.pick(6)).toBe(DEFAULT_QUICK_CHAT_WHEEL[6]);
+    state.onKeyDown();
+    expect(state.moveDelta(400, 0)).toBe(2);
+    expect(state.moveDelta(-100, 0)).toBe(6);
+    expect(state.pickHovered()).toBe(DEFAULT_QUICK_CHAT_WHEEL[6]);
     expect(state.open).toBe(false);
 
-    // Second T tap closes latched wheel
-    state.onKeyDownT();
-    state.onKeyUpT();
-    expect(state.open).toBe(true);
-    state.onKeyDownT();
+    state.onKeyDown();
+    expect(state.pick(4)).toBe(DEFAULT_QUICK_CHAT_WHEEL[4]);
     expect(state.open).toBe(false);
   });
 
   it("picks from custom 8-slot wheel loadouts and resolves ownership when available", () => {
     const custom: QuickChatId[] = ["cooked", "innit", "ez", "mvp", "goat", "rocket", "cash", "tea"];
     const state = new QuickChatState(custom);
-    state.onKeyDownT();
-    state.hover(0);
-    expect(state.onKeyUpT()).toBe("cooked");
+    state.onKeyDown();
+    state.moveDelta(0, -30);
+    expect(state.onKeyUp()).toBe("cooked");
     expect(state.pick(1)).toBe("innit");
 
     expect(resolveQuickChatWheel(custom, new Set(["cooked"]))[0]).toBe("cooked");

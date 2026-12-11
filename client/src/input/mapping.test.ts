@@ -48,8 +48,8 @@ describe("keyboardControls", () => {
     expect(actionForKey("KeyZ")).toBeUndefined();
   });
 
-  it("maps Q to the item", () => {
-    expect(keyboardControls(keys("KeyQ")).itemHeld).toBe(true);
+  it("maps E to the item", () => {
+    expect(keyboardControls(keys("KeyE")).itemHeld).toBe(true);
   });
 
   it("maps C to the camera", () => {
@@ -68,8 +68,9 @@ describe("keyboardControls", () => {
     expect(actionForKey("KeyN")).toBe("minimap");
   });
 
-  it("maps T to quick chat", () => {
-    expect(actionForKey("KeyT")).toBe("quickChat");
+  it("maps Q to quick chat and leaves T unbound", () => {
+    expect(actionForKey("KeyQ")).toBe("quickChat");
+    expect(actionForKey("KeyT")).toBeUndefined();
   });
 });
 

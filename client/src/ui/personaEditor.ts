@@ -314,7 +314,7 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
     const wheelHead = el(
       "div",
       { class: "persona-wheel-head" },
-      el("h3", { class: "persona-group-title" }, "Your Wheel (Press T)"),
+      el("h3", { class: "persona-group-title" }, "Your Wheel (Hold Q)"),
       el("div", { class: "persona-wheel-actions" }, testBtn, resetBtn),
     );
     const hint = el(

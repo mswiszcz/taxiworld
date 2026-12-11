@@ -7,7 +7,7 @@ const TIPS = [
   "Drift, jump and near-miss traffic for style tips.",
   "Ram a rival cab to poach their passenger.",
   "The richest cab wears the crown. Poach it for a bounty.",
-  "Grab a parcel for an item, then press Q to use it.",
+  "Grab a parcel for an item, then press E to use it.",
   "Taxis don't swim. Use the bridges.",
   "Hold Shift to burn nitro.",
 ];

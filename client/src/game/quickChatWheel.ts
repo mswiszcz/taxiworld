@@ -7,7 +7,8 @@ import {
 } from "@taxiworld/shared";
 
 export const WHEEL_SLOTS = QUICK_CHAT_WHEEL_SIZE;
-export const WHEEL_DEAD_ZONE_PX = 24;
+export const WHEEL_DEAD_ZONE_PX = 14;
+export const WHEEL_VIRTUAL_RADIUS_PX = 56;
 
 const ALL_EMOTES: ReadonlySet<string> = new Set(QUICK_CHAT_IDS);
 
@@ -45,39 +46,61 @@ export function digitToSlot(code: string): number | undefined {
   return Number(match[1]) - 1;
 }
 
+export function advanceVirtualPointer(
+  x: number,
+  y: number,
+  dx: number,
+  dy: number,
+  maxRadius = WHEEL_VIRTUAL_RADIUS_PX,
+): { x: number; y: number } {
+  const nx = x + dx;
+  const ny = y + dy;
+  const dist = Math.hypot(nx, ny);
+  if (dist <= maxRadius || dist === 0) return { x: nx, y: ny };
+  const scale = maxRadius / dist;
+  return { x: nx * scale, y: ny * scale };
+}
+
 export class QuickChatState {
   open = false;
   hovered: number | undefined = undefined;
-  held = false;
-  latched = false;
+  vx = 0;
+  vy = 0;
   private slots: readonly QuickChatId[];
 
   constructor(slots: readonly QuickChatId[] = DEFAULT_QUICK_CHAT_WHEEL) {
     this.slots = slots.length === WHEEL_SLOTS ? [...slots] : [...DEFAULT_QUICK_CHAT_WHEEL];
   }
 
-  onKeyDownT(): void {
-    if (!this.open) {
-      this.open = true;
-      this.held = true;
-      this.latched = false;
-      this.hovered = undefined;
-      return;
-    }
-    if (this.latched) {
-      this.close();
-    }
+  onKeyDown(): void {
+    if (this.open) return;
+    this.open = true;
+    this.hovered = undefined;
+    this.vx = 0;
+    this.vy = 0;
   }
 
-  onKeyUpT(): QuickChatId | undefined {
-    if (!this.open || !this.held) return undefined;
-    this.held = false;
-    if (this.hovered !== undefined) {
-      const picked = this.slots[this.hovered];
-      this.close();
-      return picked;
-    }
-    this.latched = true;
+  onKeyUp(): QuickChatId | undefined {
+    if (!this.open) return undefined;
+    const hovered = this.hovered;
+    const picked = hovered !== undefined ? this.slots[hovered] : undefined;
+    this.close();
+    return picked;
+  }
+
+  moveDelta(dx: number, dy: number): number | undefined {
+    if (!this.open) return undefined;
+    const next = advanceVirtualPointer(this.vx, this.vy, dx, dy);
+    this.vx = next.x;
+    this.vy = next.y;
+    this.hovered = slotFromOffset(this.vx, this.vy);
+    return this.hovered;
+  }
+
+  pickHovered(): QuickChatId | undefined {
+    if (!this.open) return undefined;
+    if (this.hovered !== undefined) return this.pick(this.hovered);
+    this.close();
     return undefined;
   }
 
@@ -97,8 +120,8 @@ export class QuickChatState {
 
   close(): void {
     this.open = false;
-    this.held = false;
-    this.latched = false;
     this.hovered = undefined;
+    this.vx = 0;
+    this.vy = 0;
   }
 }

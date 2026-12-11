@@ -1157,7 +1157,7 @@ export class Hud {
         ? [
             itemIcon(item, "hud-item-icon"),
             el("span", { class: "hud-item-name ink" }, itemName(item)),
-            el("kbd", { class: "hud-item-key" }, "Q / Y"),
+            el("kbd", { class: "hud-item-key" }, "E / Y"),
           ]
         : []),
     );

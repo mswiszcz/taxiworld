@@ -30,14 +30,14 @@ const KEY_BINDINGS: Readonly<Record<string, Action>> = {
   ShiftRight: "nitro",
   Enter: "startShift",
   NumpadEnter: "startShift",
-  KeyQ: "useItem",
+  KeyE: "useItem",
   Escape: "menu",
   KeyP: "menu",
   KeyM: "fullMap",
   KeyN: "minimap",
   KeyC: "camera",
   KeyG: "guideArrow",
-  KeyT: "quickChat",
+  KeyQ: "quickChat",
 };
 
 export const GAMEPAD_BUTTONS = {

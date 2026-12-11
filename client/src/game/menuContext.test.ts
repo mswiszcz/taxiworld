@@ -6,11 +6,13 @@ const actions = (rows: [string, string][]) => rows.map(([action]) => action);
 describe("controlRows", () => {
   describe("with the match menu", () => {
     it("lists every match key", () => {
-      expect(actions(controlRows(MATCH_MENU, false))).toEqual([
+      const rows = controlRows(MATCH_MENU, false);
+      expect(actions(rows)).toEqual([
         "Drive",
         "Handbrake",
         "Nitro",
         "Use item",
+        "Quick chat",
         "Next shift",
         "Menu",
         "Camera view",
@@ -18,6 +20,10 @@ describe("controlRows", () => {
         "Minimap mode",
         "Full map",
       ]);
+      expect(Object.fromEntries(rows)).toMatchObject({
+        "Use item": "E · Y",
+        "Quick chat": "Hold Q",
+      });
     });
 
     it("lists the item button on touch", () => {

@@ -10,7 +10,8 @@ export interface MenuSettings {
   touchLayout?: TouchLayout;
 }
 
-export type MenuFeature = "items" | "nextShift" | "retry" | "gps" | "guideArrow" | "minimap";
+export type MenuFeature =
+  "items" | "quickChat" | "nextShift" | "retry" | "gps" | "guideArrow" | "minimap";
 export type MenuSetting = "view" | "gps" | "guideArrow" | "colorblind" | "sound" | "touchLayout";
 
 export const PARTY_GPS_NOTE = "Off for this party";
@@ -34,7 +35,7 @@ interface SettingRow {
 }
 
 export const MATCH_MENU: MenuContext = {
-  features: ["items", "nextShift", "gps", "guideArrow", "minimap"],
+  features: ["items", "quickChat", "nextShift", "gps", "guideArrow", "minimap"],
   note: "The meter keeps running for everyone else.",
   exit: "Back to garage",
 };
@@ -46,7 +47,7 @@ export const SCHOOL_MENU: MenuContext = {
 };
 
 export const SOLO_MENU: MenuContext = {
-  features: ["items", "gps", "guideArrow", "minimap"],
+  features: ["items", "quickChat", "gps", "guideArrow", "minimap"],
   note: "Practice mode · 0 Cab Coins.",
   exit: "Back to garage",
 };
@@ -55,7 +56,8 @@ const KEYBOARD_CONTROLS: readonly ControlRow[] = [
   { action: "Drive", keys: "W A S D / arrows · RT/LT + stick" },
   { action: "Handbrake", keys: "Space · B" },
   { action: "Nitro", keys: "Hold Shift · X" },
-  { action: "Use item", keys: "Q · Y", needs: "items" },
+  { action: "Use item", keys: "E · Y", needs: "items" },
+  { action: "Quick chat", keys: "Hold Q", needs: "quickChat" },
   { action: "Next shift", keys: "Enter · Start", needs: "nextShift" },
   { action: "Retry lesson", keys: "R", needs: "retry" },
   { action: "Menu", keys: "Esc / P" },

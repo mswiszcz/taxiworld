@@ -605,6 +605,20 @@ export class Match {
     this.quickChat = new QuickChatWheel({
       slots: wheelSlots,
       onPick: (emote) => this.sendEmote(emote),
+      canOpen: () =>
+        Boolean(this.hud) &&
+        !this.disposed &&
+        !adBreakActive() &&
+        !this.passengerIntroContinue &&
+        !(
+          import.meta.env.DEV &&
+          (Boolean(this.scene?.devFrozen) || Boolean(this.scene?.devCameraOwnsInput))
+        ) &&
+        ((!this.hud!.modal.open && !this.resultsDue && !this.podium) || this.canPodiumEmote()),
+      onHoverChange: () => this.audio.sound.cue("tick"),
+      isCoolingDown: () =>
+        this.time - this.lastEmoteAt <
+        (this.podium ? PODIUM_EMOTE_COOLDOWN_SECONDS : QUICK_CHAT_COOLDOWN_SECONDS),
     });
     this.hud.layer(this.popups.root, this.emotes.root, this.quickChat.root);
     const coinStart = performance.now();
@@ -1226,7 +1240,7 @@ export class Match {
             main: itemName(event.item).toUpperCase(),
             value: "GOT IT!",
             tag: tier.toUpperCase(),
-            sub: isTouchMode() ? "TAP ITEM" : "PRESS Q TO USE",
+            sub: isTouchMode() ? "TAP ITEM" : "PRESS E TO USE",
             icon: itemIcon(event.item, "hud-shout-icon"),
             tone: `item-${tier}`,
             durationMs: 2100,
@@ -2228,10 +2242,6 @@ export class Match {
       if (!this.snapshot?.self.onShift) this.startShift();
     } else if (command === "useItem") {
       if (this.snapshot?.self.item && !hud.modal.open) this.link?.send({ t: "useItem" });
-    } else if (command === "quickChat") {
-      if ((!hud.modal.open && !this.resultsDue && !this.podium) || this.canPodiumEmote()) {
-        this.quickChat?.onKeyDownT();
-      }
     }
   }
 

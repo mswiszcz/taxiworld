@@ -673,7 +673,7 @@ describe("resultsView", () => {
     dom.dispatchWindowKey("Digit4", "4");
     expect(picked).toEqual([DEFAULT_QUICK_CHAT_WHEEL[0], DEFAULT_QUICK_CHAT_WHEEL[3]]);
 
-    // Ignored while T quick-chat wheel is open
+    // Ignored while Q quick-chat wheel is open
     wheelOpen = true;
     dom.dispatchWindowKey("Digit2", "2");
     expect(picked).toHaveLength(2);

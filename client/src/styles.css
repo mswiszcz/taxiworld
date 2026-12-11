@@ -920,11 +920,13 @@ html.colorblind .rating-slow .dropoff-rating-stamp {
 
 .quick-chat-wheel {
   align-items: center;
+  cursor: none;
   display: flex;
   inset: 0;
   justify-content: center;
   pointer-events: auto;
   position: absolute;
+  user-select: none;
   z-index: 4;
 }
 
@@ -933,7 +935,7 @@ html.colorblind .rating-slow .dropoff-rating-stamp {
 }
 
 .quick-chat-ring {
-  animation: quick-wheel-in 0.14s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+  animation: quick-wheel-in 0.045s ease-out both;
   background: radial-gradient(
     circle,
     rgba(22, 15, 58, 0.42) 0 44px,
@@ -946,6 +948,47 @@ html.colorblind .rating-slow .dropoff-rating-stamp {
   width: 360px;
 }
 
+.quick-chat-wedge {
+  background: conic-gradient(
+    from -22.5deg,
+    color-mix(in srgb, var(--hub-accent, var(--taxi)) 34%, transparent) 0deg 45deg,
+    transparent 45deg 360deg
+  );
+  border-radius: 50%;
+  inset: 0;
+  -webkit-mask-image: radial-gradient(
+    circle,
+    transparent 0 44px,
+    #000 45px 180px,
+    transparent 181px
+  );
+  mask-image: radial-gradient(circle, transparent 0 44px, #000 45px 180px, transparent 181px);
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  transform: rotate(calc(var(--active-slot, 0) * 45deg));
+}
+
+.quick-chat-ring.has-active .quick-chat-wedge {
+  opacity: 1;
+}
+
+.quick-chat-reticle {
+  background: #ffffff;
+  border: 2px solid var(--outline);
+  border-radius: 50%;
+  box-shadow: 0 0 8px var(--hub-accent, var(--taxi));
+  height: 10px;
+  left: 50%;
+  pointer-events: none;
+  position: absolute;
+  top: 50%;
+  transform: translate(calc(-50% + var(--cursor-x, 0px)), calc(-50% + var(--cursor-y, 0px)));
+  width: 10px;
+  will-change: transform;
+  z-index: 3;
+}
+
 .quick-chat-slot {
   align-items: center;
   background: rgba(27, 18, 64, 0.94);
@@ -953,30 +996,34 @@ html.colorblind .rating-slow .dropoff-rating-stamp {
   border-radius: 50%;
   box-shadow: 0 4px 0 rgba(10, 6, 30, 0.45);
   color: #ffffff;
-  cursor: pointer;
   display: flex;
   height: 78px;
   justify-content: center;
   left: 50%;
   padding: 0;
+  pointer-events: none;
   position: absolute;
   top: 50%;
   transform: translate(calc(-50% + var(--slot-x, 0px)), calc(-50% + var(--slot-y, 0px)));
-  transition:
-    transform 0.08s ease,
-    border-color 0.08s ease,
-    background 0.08s ease;
   width: 78px;
+  will-change: transform;
 }
 
-.quick-chat-slot.is-active,
-.quick-chat-slot:hover {
+.quick-chat-slot.is-active {
   background: #2f1f73;
   border-color: var(--slot-accent, var(--taxi));
   box-shadow:
     0 0 0 3px var(--slot-accent, var(--taxi)),
     0 4px 0 rgba(10, 6, 30, 0.5);
   transform: translate(calc(-50% + var(--slot-x, 0px)), calc(-50% + var(--slot-y, 0px))) scale(1.16);
+}
+
+.quick-chat-wheel.is-cooldown .quick-chat-slot {
+  opacity: 0.55;
+}
+
+.quick-chat-wheel.is-cooldown .quick-chat-hub {
+  border-color: rgba(255, 255, 255, 0.35);
 }
 
 .quick-chat-glyph {
@@ -1012,12 +1059,12 @@ html.colorblind .rating-slow .dropoff-rating-stamp {
   border-radius: 50%;
   box-shadow: 0 4px 0 rgba(10, 6, 30, 0.5);
   color: var(--taxi);
-  cursor: pointer;
   display: flex;
   height: 88px;
   justify-content: center;
   left: 50%;
   padding: 0;
+  pointer-events: none;
   position: absolute;
   top: 50%;
   transform: translate(-50%, -50%);
@@ -1068,8 +1115,8 @@ html.colorblind .rating-slow .dropoff-rating-stamp {
 
 @keyframes quick-wheel-in {
   from {
-    opacity: 0;
-    transform: scale(0.86);
+    opacity: 0.7;
+    transform: scale(0.94);
   }
   to {
     opacity: 1;

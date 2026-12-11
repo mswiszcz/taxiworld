@@ -279,6 +279,17 @@ export class SoloRun {
     this.quickChat = new QuickChatWheel({
       slots: wheelSlots,
       onPick: (emote) => this.sendEmote(emote),
+      canOpen: () =>
+        Boolean(this.ready) &&
+        !this.disposed &&
+        !this.finished &&
+        !(
+          import.meta.env.DEV &&
+          (Boolean(this.ready?.scene.devFrozen) || Boolean(this.ready?.scene.devCameraOwnsInput))
+        ) &&
+        !this.ready!.hud.modal.open,
+      onHoverChange: () => this.audio.sound.cue("tick"),
+      isCoolingDown: () => this.time - this.lastEmoteAt < QUICK_CHAT_COOLDOWN_SECONDS,
     });
   }
 
@@ -866,10 +877,6 @@ export class SoloRun {
       if (session.item && !ready.hud.modal.open && !this.finished) {
         this.pendingUseItem = true;
       }
-    } else if (command === "quickChat") {
-      if (!ready.hud.modal.open && !this.finished) {
-        this.quickChat.onKeyDownT();
-      }
     }
   }
 
@@ -1056,7 +1063,7 @@ export class SoloRun {
           main: itemName(event.item).toUpperCase(),
           value: "GOT IT!",
           tag: tier.toUpperCase(),
-          sub: isTouchMode() ? "TAP ITEM" : "PRESS Q TO USE",
+          sub: isTouchMode() ? "TAP ITEM" : "PRESS E TO USE",
           icon: itemIcon(event.item, "hud-shout-icon"),
           tone: `item-${tier}`,
           durationMs: 2100,
