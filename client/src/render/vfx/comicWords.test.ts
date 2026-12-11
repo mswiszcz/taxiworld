@@ -75,10 +75,12 @@ describe("propHitKind", () => {
     expect(propHitKind("phone_box")).toBe("smash");
   });
 
-  it("names cones and barriers", () => {
+  it("names cones and barriers and provides bash and clash words", () => {
     expect(comicWord(propHitKind("cone"), 3).text).toBe("CONE!");
     expect(comicWord(propHitKind("barrier"), 3).text).toBe("BARRIER!");
     expect(comicWord(propHitKind("bump_sign"), 3).text).toBe("SIGN!");
+    expect(["WHAM!", "SMASH!"]).toContain(comicWord("bash", 1).text);
+    expect(["CLASH!", "CLANG!"]).toContain(comicWord("clash", 1).text);
   });
 });
 

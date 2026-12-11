@@ -111,6 +111,7 @@ describe("binarySnapshot", () => {
         combo: 3,
         revengeTarget: 7,
         coinBoost: 2,
+        bashCooldown: 2.35,
         mission: {
           id: "earn-250",
           text: "Earn £250 in fares",

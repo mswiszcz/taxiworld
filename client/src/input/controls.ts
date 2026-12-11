@@ -13,6 +13,7 @@ import {
 const COMMANDS: ReadonlySet<Action> = new Set([
   "startShift",
   "useItem",
+  "bash",
   "menu",
   "minimap",
   "fullMap",
@@ -26,6 +27,7 @@ export class Controls {
   private readonly commands: Action[] = [];
   private readonly padStart = new EdgeTrigger();
   private readonly padItem = new EdgeTrigger();
+  private readonly padBash = new EdgeTrigger();
   private readonly padCamera = new EdgeTrigger();
 
   constructor(
@@ -45,6 +47,8 @@ export class Controls {
     if (this.padStart.consume()) this.commands.push("startShift");
     this.padItem.update(pad.itemHeld);
     if (this.padItem.consume()) this.commands.push("useItem");
+    this.padBash.update(pad.bashHeld);
+    if (this.padBash.consume()) this.commands.push("bash");
     this.padCamera.update(pad.cameraHeld);
     if (this.padCamera.consume()) this.commands.push("camera");
     return this.sources.reduce(

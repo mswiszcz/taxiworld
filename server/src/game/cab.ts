@@ -100,6 +100,13 @@ export interface Cab {
   shortcuts: ShortcutTracker | null;
   item: ItemId | null;
   itemRequested: boolean;
+  bashRequested: boolean;
+  bashViewTick: number | undefined;
+  bashCooldownUntil: number;
+  bashActiveUntil: number;
+  bashTargetNet: number | null;
+  bashDirX: number;
+  bashDirY: number;
   effects: ActiveEffect[];
   vaultSlam: boolean;
   vaultLaunched: boolean;

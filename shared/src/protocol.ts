@@ -150,6 +150,7 @@ export type HelloRequest = z.input<typeof helloSchema>;
 export const gameplayMessageSchema = z.discriminatedUnion("t", [
   z.object({ t: z.literal("startShift"), profile: pokiShiftUpdateSchema.optional() }),
   z.object({ t: z.literal("useItem") }),
+  z.object({ t: z.literal("bash"), viewTick: z.number().finite().nonnegative().optional() }),
   z.object({ t: z.literal("emote"), emote: z.enum(QUICK_CHAT_IDS) }),
   z.object({
     t: z.literal("devPower"),
@@ -354,6 +355,7 @@ export interface SelfState {
   combo?: number;
   revengeTarget?: number | null;
   coinBoost?: number;
+  bashCooldown?: number;
   mission: null | {
     id: string;
     text: string;
@@ -566,6 +568,8 @@ export function encodeSelf(self: SelfState): SelfState {
     ...self,
     timeLeft: cm(self.timeLeft),
     nitro: fourDecimals(self.nitro),
+    ...(self.bashCooldown !== undefined &&
+      self.bashCooldown > 0 && { bashCooldown: cm(self.bashCooldown) }),
     fare: self.fare && {
       ...self.fare,
       timeLeft: cm(self.fare.timeLeft),
@@ -727,6 +731,8 @@ export type GameEvent =
       revenge?: number;
     }
   | { kind: "shakedown"; net: number; victim: number; money: number; coins: number }
+  | { kind: "bash"; net: number; target?: number; x: number; y: number; dx: number; dy: number }
+  | { kind: "bashClash"; net: number; other: number; x: number; y: number }
   | {
       kind: "shockwave";
       net: number;

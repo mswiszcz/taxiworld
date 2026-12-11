@@ -1,9 +1,12 @@
 import {
+  BASH,
   DECK_STEP,
   DEFAULT_CITY_MOOD,
   STOP_ZONE,
   TICK_DT,
+  TICK_RATE,
   VERTICAL_CLEARANCE,
+  applyBashImpulse,
   applyEffects,
   applyMoodPhysics,
   applyVaultImpulse,
@@ -104,6 +107,7 @@ export class CarPredictor {
   private ackedKnocks: ReadonlyMap<number, number> = new Map();
   private touched: TrafficContact[] = [];
   private stopZone: ((x: number, y: number) => boolean) | undefined;
+  private bashTicks = 0;
   readonly offset: CorrectionOffset = { x: 0, y: 0, z: 0, heading: 0 };
 
   constructor(
@@ -170,6 +174,12 @@ export class CarPredictor {
     this.offset.z = 0;
   }
 
+  applyBash(dirX: number, dirY: number, nitroCost: number): void {
+    applyBashImpulse(this.car, this.spec, dirX, dirY);
+    this.bashTicks = Math.max(1, Math.round(BASH.durationSeconds * TICK_RATE));
+    if (nitroCost > 0) this.car.nitro = Math.max(0, this.car.nitro - nitroCost);
+  }
+
   reconcile(server: ServerCarState, lastInputSeq: number, effects: readonly ActiveEffect[]): void {
     const acked = this.pending.filter((entry) => entry.seq <= lastInputSeq);
     this.pending = this.pending.filter((entry) => entry.seq > lastInputSeq);
@@ -211,7 +221,12 @@ export class CarPredictor {
     const effected = applyEffects(this.spec, input, this.effects);
     const driven = applyMoodPhysics(effected.spec, effected.input, this.mood);
     const inStopZone = driven.input.inStopZone ?? this.stopZone?.(this.car.x, this.car.y) ?? false;
-    const stepInput = inStopZone ? { ...driven.input, inStopZone } : driven.input;
+    const bashing = this.bashTicks > 0;
+    if (this.bashTicks > 0) this.bashTicks--;
+    const stepInput =
+      inStopZone || bashing
+        ? { ...driven.input, ...(inStopZone && { inStopZone }), ...(bashing && { bashing }) }
+        : driven.input;
     const result = stepCar(this.car, stepInput, driven.spec, this.world, TICK_DT);
     this.effects = tickEffects(this.effects, TICK_DT);
     this.forgetKnocks();

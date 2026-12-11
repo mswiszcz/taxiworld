@@ -84,6 +84,10 @@ export function eventVisible(event: GameEvent, viewer: Cab, simulation: Simulati
   if (event.kind === "shakedown" && event.victim === viewer.net) return true;
   if (event.kind === "shakedown" && withinInterest(viewer, simulation.cab(event.victim)))
     return true;
+  if (event.kind === "bash" && event.target === viewer.net) return true;
+  if (event.kind === "bashClash" && event.other === viewer.net) return true;
+  if (event.kind === "bashClash" && withinInterest(viewer, simulation.cab(event.other)))
+    return true;
   if (event.kind === "trapHit" && event.owner === viewer.net) return true;
   if (event.kind === "emote" && !viewer.onShift && simulation.isPodiumWinner(event.net)) {
     return true;

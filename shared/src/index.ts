@@ -1,4 +1,5 @@
 export * from "./constants.ts";
+export * from "./bash.ts";
 export * from "./countdown.ts";
 export * from "./roster.ts";
 export * from "./city.ts";

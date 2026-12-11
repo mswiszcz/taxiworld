@@ -41,6 +41,7 @@ const SELF_REVENGE_DEFINED = 64;
 const SELF_REVENGE_VALUE = 128;
 const SELF_HAS_COIN_BOOST = 256;
 const SELF_HAS_QUEUE = 512;
+const SELF_HAS_BASH_COOLDOWN = 1024;
 
 const TIER_NAMES: readonly CabTier[] = CAB_TIERS.map((entry) => entry.tier);
 const textEncoder = new TextEncoder();
@@ -308,7 +309,8 @@ export function encodeBinarySnapshot(message: SnapshotMessage): Uint8Array<Array
     (s.revengeTarget !== undefined ? SELF_REVENGE_DEFINED : 0) |
     (s.revengeTarget !== null && s.revengeTarget !== undefined ? SELF_REVENGE_VALUE : 0) |
     (s.coinBoost !== undefined ? SELF_HAS_COIN_BOOST : 0) |
-    (s.queued && s.queued.length > 0 ? SELF_HAS_QUEUE : 0);
+    (s.queued && s.queued.length > 0 ? SELF_HAS_QUEUE : 0) |
+    (s.bashCooldown !== undefined && s.bashCooldown > 0 ? SELF_HAS_BASH_COOLDOWN : 0);
 
   writer.u32(s.net);
   writer.i32(s.timeLeft * 100);
@@ -328,6 +330,9 @@ export function encodeBinarySnapshot(message: SnapshotMessage): Uint8Array<Array
   if (s.combo !== undefined) writer.u16(s.combo);
   if (s.revengeTarget !== null && s.revengeTarget !== undefined) writer.u32(s.revengeTarget);
   if (s.coinBoost !== undefined) writer.u16(s.coinBoost);
+  if (s.bashCooldown !== undefined && s.bashCooldown > 0) {
+    writer.u16(Math.round(s.bashCooldown * 100));
+  }
 
   writer.u8(s.effects.length);
   for (const effect of s.effects) {
@@ -518,6 +523,7 @@ export function decodeBinarySnapshot(data: ArrayBuffer | Uint8Array): SnapshotMe
         : null
       : undefined;
   const coinBoost = (selfFlags & SELF_HAS_COIN_BOOST) !== 0 ? reader.u16() : undefined;
+  const bashCooldown = (selfFlags & SELF_HAS_BASH_COOLDOWN) !== 0 ? reader.u16() / 100 : undefined;
 
   const effectCount = reader.u8();
   const effects: ActiveEffect[] = [];
@@ -589,6 +595,7 @@ export function decodeBinarySnapshot(data: ArrayBuffer | Uint8Array): SnapshotMe
     ...(combo !== undefined && { combo }),
     ...(revengeTarget !== undefined && { revengeTarget }),
     ...(coinBoost !== undefined && { coinBoost }),
+    ...(bashCooldown !== undefined && { bashCooldown }),
     mission,
   };
 

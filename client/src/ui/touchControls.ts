@@ -5,12 +5,19 @@ import { el } from "./dom.ts";
 import { controlIcon, itemIcon } from "./icons.ts";
 
 const ACTION_BUTTONS: readonly [
-  Exclude<TouchButton, "item" | "pause" | "left" | "right" | "brake">,
+  Exclude<TouchButton, "item" | "bash" | "pause" | "left" | "right" | "brake">,
   string,
 ][] = [
   ["drift", "Drift"],
   ["nitro", "Nitro"],
 ];
+
+export interface TouchBashState {
+  visible: boolean;
+  ready: boolean;
+  yoink: boolean;
+  cooldown: number;
+}
 
 export interface TouchOptions {
   items?: boolean;
@@ -29,11 +36,19 @@ export class TouchControls {
     tabindex: -1,
     "aria-label": "Use item",
   });
+  private readonly bash = el("button", {
+    type: "button",
+    class: "touch-btn touch-bash",
+    tabindex: -1,
+    hidden: true,
+    "aria-label": "Bash or Yoink",
+  });
   private readonly buttons = new Map<TouchButton, HTMLElement>();
   private readonly pause: HTMLButtonElement;
   private readonly portrait = window.matchMedia("(orientation: portrait)");
   private itemShown: ItemId | null | undefined;
   private nitroReady: boolean | undefined;
+  private bashKey = "";
 
   constructor(
     private readonly pad: TouchPad,
@@ -53,7 +68,9 @@ export class TouchControls {
       ),
     );
     this.bindButton("item", this.item);
+    this.bindButton("bash", this.bash);
     this.setItem(null);
+    this.setBashState({ visible: false, ready: false, yoink: false, cooldown: 0 });
     const left = this.button(
       "left",
       "touch-btn touch-left",
@@ -80,7 +97,14 @@ export class TouchControls {
       { class: "touch-controls" },
       this.zone,
       steerPad,
-      el("div", { class: "touch-buttons" }, brake, ...actions, ...(items ? [this.item] : [])),
+      el(
+        "div",
+        { class: "touch-buttons" },
+        brake,
+        ...actions,
+        this.bash,
+        ...(items ? [this.item] : []),
+      ),
       this.pause,
     );
     this.setLayout(this.pad.layout);
@@ -136,6 +160,24 @@ export class TouchControls {
     if (!nitro) return;
     nitro.classList.toggle("is-disabled", !ready);
     nitro.setAttribute("aria-disabled", String(!ready));
+  }
+
+  setBashState(state: TouchBashState): void {
+    const label =
+      state.cooldown > 0 ? `${Math.ceil(state.cooldown)}s` : state.yoink ? "Yoink!" : "Bash!";
+    const key = `${state.visible}|${state.ready}|${state.yoink}|${label}`;
+    if (key === this.bashKey) return;
+    this.bashKey = key;
+    this.bash.hidden = !state.visible;
+    this.bash.classList.toggle("is-ready", state.ready);
+    this.bash.classList.toggle("is-yoink", state.yoink);
+    this.bash.classList.toggle("is-disabled", !state.ready);
+    this.bash.setAttribute("aria-disabled", String(!state.ready));
+    this.bash.setAttribute("aria-label", state.yoink ? "Yoink passenger" : "Bash rival");
+    this.bash.replaceChildren(
+      controlIcon("bash", "touch-icon"),
+      el("span", { class: "touch-label" }, label),
+    );
   }
 
   flashItem(): void {

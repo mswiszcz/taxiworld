@@ -661,6 +661,82 @@ export class CabEffects {
     this.impactFlash(at.x, at.y, at.z, "#fff2b3", Math.min(1.25, 0.65 + closing / 25));
   }
 
+  /** Emits directional lunge streaks, warm flash, and tight ground ring for a Bash lunge. */
+  bashLunge(pose: CabPoseFx, dx: number, dy: number): void {
+    const aim = Math.atan2(-dy, -dx);
+    this.sparkBurst(
+      { x: pose.x, y: pose.y, z: pose.z, vx: dx * 12, vy: dy * 12 },
+      {
+        aim,
+        cone: 0.55,
+        pace: 18,
+        count: 14,
+        life: [0.16, 0.14],
+        rise: [0.8, 1.8],
+        thickness: 1.8,
+        stretch: 1.4,
+      },
+    );
+    if (this.director.ask(this.ringPool)) {
+      this.groundAt(pose.x, pose.y, pose.z, this.ground);
+      this.rings.emit(pose.x, pose.y, pose.z, 2.6, "#ff8a00", this.ground.gx, this.ground.gy);
+    }
+    this.glow.flash("#ff8a00", 0.9, 0.08);
+  }
+
+  /** Emits heavy crash sparks, impact star/halo, and ground shock ring on a Yoink/Shakedown hit. */
+  bashImpact(
+    at: { x: number; y: number; z: number; vx?: number; vy?: number },
+    closing: number,
+    isPoach: boolean,
+  ): void {
+    const point: SparkPoint = { x: at.x, y: at.y, z: at.z, vx: at.vx ?? 0, vy: at.vy ?? 0 };
+    const color = isPoach ? "#ffd60a" : "#ff8a00";
+    this.sparkBurst(point, {
+      aim: 0,
+      cone: Math.PI,
+      pace: Math.max(closing, 22),
+      count: isPoach ? 26 : 20,
+      life: [0.22, 0.22],
+      rise: [1.5, 3.8],
+      thickness: 2,
+      stretch: 1.3,
+    });
+    this.impactFlash(at.x, at.y, at.z, color, isPoach ? 1.5 : 1.25);
+    if (this.director.ask(this.ringPool)) {
+      this.groundAt(at.x, at.y, at.z, this.ground);
+      this.rings.emit(
+        at.x,
+        at.y,
+        at.z,
+        isPoach ? 5.5 : 4.2,
+        isPoach ? "#ffd60a" : "#ff4d5e",
+        this.ground.gx,
+        this.ground.gy,
+      );
+    }
+  }
+
+  /** Emits a twin-tone electric spark explosion & ring when two Bash lunges collide in a Clash. */
+  bashClash(at: { x: number; y: number; z: number }): void {
+    const point: SparkPoint = { x: at.x, y: at.y, z: at.z, vx: 0, vy: 0 };
+    this.sparkBurst(point, {
+      aim: 0,
+      cone: Math.PI,
+      pace: 30,
+      count: 32,
+      life: [0.24, 0.24],
+      rise: [2, 4.5],
+      thickness: 2.2,
+      stretch: 1.4,
+    });
+    this.impactFlash(at.x, at.y, at.z, "#38bdf8", 1.65);
+    if (this.director.ask(this.ringPool)) {
+      this.groundAt(at.x, at.y, at.z, this.ground);
+      this.rings.emit(at.x, at.y, at.z, 6.5, "#38bdf8", this.ground.gx, this.ground.gy);
+    }
+  }
+
   closeShave(pose: CabPoseFx, grazed?: { x: number; y: number; z: number }): void {
     const cos = Math.cos(pose.heading);
     const sin = Math.sin(pose.heading);

@@ -212,11 +212,13 @@ describe("TouchPad arcade layout", () => {
     expect(verticalOnly.poll()).toMatchObject({ steer: 0, throttle: 1 });
   });
 
-  it("maps drift to handbrake and nitro to nitroHeld", () => {
+  it("maps drift to handbrake, nitro to nitroHeld, and bash tap to bash command", () => {
     const pad = arcadePad();
     pad.press(5, "drift");
     pad.press(6, "nitro");
+    pad.press(7, "bash");
     expect(pad.poll()).toMatchObject({ handbrake: true, nitroHeld: true });
+    expect(pad.takeCommands()).toEqual(["bash"]);
   });
 
   it("falls back to stick behaviour in stick layout", () => {

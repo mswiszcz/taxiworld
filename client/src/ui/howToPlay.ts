@@ -1,4 +1,5 @@
 import {
+  BASH,
   CAB_TIERS,
   DEEP_WATER_M2,
   FARE_BASE,
@@ -104,10 +105,11 @@ export function howToPlay(tier?: GarageTier): HTMLElement {
     ),
     section(
       "Poaching and Takedowns",
-      `Takedowns are boost-only: ram while boosting (Nitro, a drift boost, Juggernaut Bus, or Overdrive), hard enough. A plain unboosted bump never takes a passenger or shakes a cab down.`,
-      `Boost-ram a regular cab and you Shakedown it: +${formatMoney(POACH.shakedownMoney)} and +${POACH.shakedownCoins} Cab Coins, and a nitro refill — but its passenger, tips, combo and streak stay put.`,
-      `Boost-ram a cab carrying a Gold VIP, or the crown holder (the richest cab on shift), and you steal the passenger outright: a Poach tip, plus ${formatMoney(POACH.crownBounty)} bounty for the crown.`,
-      `Orbiting glowing blue shields around a cab mean it cannot be taken right now: fresh pickups, cabs within ${POACH.dropoffShieldRadius} m of their drop-off (${POACH.dropoffShieldSeconds} s shield), recently poached cabs, and Juggernaut Bus cabs are immune. Wait for the shields to fade.`,
+      `Bash / Yoink (${key("F / A", "YOINK")}): costs ${Math.round(BASH.nitroCost * 100)}% Nitro (3 s cooldown, refunded on a hit) to lunge toward a nearby rival ahead or alongside you — or shunt with steering.`,
+      `Mutual Bash Clash: if two drivers Bash into each other at the same time, both bounce apart in a Clash and nobody loses their VIP! You can also dodge a lunge by braking, drifting, or burning Nitro.`,
+      `Takedowns also trigger on high-speed boost rams (Nitro, drift boost, Juggernaut Bus, or Overdrive). A plain unboosted bump never takes a passenger or shakes a cab down.`,
+      `Takedown a regular cab for a Shakedown (+${formatMoney(POACH.shakedownMoney)}, +${POACH.shakedownCoins} Cab Coins, Nitro refill). Takedown a Gold VIP or Crown holder to Yoink the fare outright!`,
+      `Orbiting glowing blue shields around a cab mean it cannot be taken right now: fresh pickups, cabs within ${POACH.dropoffShieldRadius} m of their drop-off (${POACH.dropoffShieldSeconds} s shield), recently poached cabs, and Juggernaut Bus cabs are immune.`,
     ),
     section(
       "Items",

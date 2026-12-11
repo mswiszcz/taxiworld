@@ -136,6 +136,24 @@ export const POACH = {
   pairPhaseSeconds: 0.4,
 } as const;
 
+export const BASH = {
+  cooldownSeconds: 3,
+  nitroCost: 0.15,
+  durationSeconds: 0.35,
+  lockRange: 14,
+  lungeImpulse: 18,
+  minLungeSpeed: 26,
+  maxLungeSpeedFactor: 1.35,
+  aimLeadSeconds: 0.18,
+  minTargetCos: -0.35,
+  clashBounceSpeed: 18,
+  clashPhaseSeconds: 0.45,
+  victimLateralShove: 18,
+  victimSpeedRetain: 0.55,
+  victimHopVz: 3.0,
+  batteringRamRangeBonus: 2.5,
+} as const;
+
 export const PARCELS = {
   base: 20,
   perCab: 0.4,

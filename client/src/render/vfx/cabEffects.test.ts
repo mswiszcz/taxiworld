@@ -1232,5 +1232,22 @@ describe("CabEffects reservations", () => {
       expect(liveCost(effects.root, { calls: 0, triangles: 0 }).calls).toBe(0);
       effects.dispose();
     });
+
+    it("emits bash lunge, impact, and clash sparks, flashes, and shock rings", () => {
+      const effects = effectsOn(DESKTOP);
+      effects.bashLunge(pose, 1, 0);
+      effects.update(pose, quiet, STEP, camera, 900);
+      expect(effects.rings.count).toBeGreaterThan(0);
+
+      effects.bashImpact({ x: 2, y: 0, z: 0 }, 28, true);
+      effects.update(pose, quiet, STEP, camera, 900);
+      expect(effects.count).toBeGreaterThan(0);
+      expect(poolOf(effects, "flashes").state).toBe("reserved");
+
+      effects.bashClash({ x: 3, y: 1, z: 0 });
+      effects.update(pose, quiet, STEP, camera, 900);
+      expect(effects.rings.count).toBeGreaterThanOrEqual(2);
+      effects.dispose();
+    });
   });
 });

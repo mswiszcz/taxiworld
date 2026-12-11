@@ -68,8 +68,11 @@ describe("keyboardControls", () => {
     expect(actionForKey("KeyN")).toBe("minimap");
   });
 
-  it("maps Q to quick chat and leaves T unbound", () => {
+  it("maps Q to quick chat, F to bash, A button on gamepad to bash, and leaves T unbound", () => {
     expect(actionForKey("KeyQ")).toBe("quickChat");
+    expect(actionForKey("KeyF")).toBe("bash");
+    expect(keyboardControls(keys("KeyF")).bashHeld).toBe(true);
+    expect(gamepadControls(pad([0], { [GAMEPAD_BUTTONS.a]: 1 })).bashHeld).toBe(true);
     expect(actionForKey("KeyT")).toBeUndefined();
   });
 });

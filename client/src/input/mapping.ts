@@ -9,6 +9,7 @@ export type Action =
   | "nitro"
   | "startShift"
   | "useItem"
+  | "bash"
   | "menu"
   | "minimap"
   | "fullMap"
@@ -31,6 +32,7 @@ const KEY_BINDINGS: Readonly<Record<string, Action>> = {
   Enter: "startShift",
   NumpadEnter: "startShift",
   KeyE: "useItem",
+  KeyF: "bash",
   Escape: "menu",
   KeyP: "menu",
   KeyM: "fullMap",
@@ -61,6 +63,7 @@ export interface ControlState {
   nitroHeld: boolean;
   startHeld: boolean;
   itemHeld: boolean;
+  bashHeld: boolean;
   cameraHeld: boolean;
 }
 
@@ -81,6 +84,7 @@ export const NEUTRAL_CONTROLS: ControlState = {
   nitroHeld: false,
   startHeld: false,
   itemHeld: false,
+  bashHeld: false,
   cameraHeld: false,
 };
 
@@ -98,6 +102,7 @@ export function keyboardControls(held: ReadonlySet<Action>): ControlState {
     nitroHeld: held.has("nitro"),
     startHeld: held.has("startShift"),
     itemHeld: held.has("useItem"),
+    bashHeld: held.has("bash"),
     cameraHeld: held.has("camera"),
   };
 }
@@ -120,6 +125,7 @@ export function gamepadControls(pad: GamepadReading): ControlState {
     nitroHeld: pressed(GAMEPAD_BUTTONS.x),
     startHeld: pressed(GAMEPAD_BUTTONS.start),
     itemHeld: pressed(GAMEPAD_BUTTONS.y),
+    bashHeld: pressed(GAMEPAD_BUTTONS.a),
     cameraHeld: pressed(GAMEPAD_BUTTONS.view),
   };
 }
@@ -133,6 +139,7 @@ export function mergeControls(a: ControlState, b: ControlState): ControlState {
     nitroHeld: a.nitroHeld || b.nitroHeld,
     startHeld: a.startHeld || b.startHeld,
     itemHeld: a.itemHeld || b.itemHeld,
+    bashHeld: a.bashHeld || b.bashHeld,
     cameraHeld: a.cameraHeld || b.cameraHeld,
   };
 }

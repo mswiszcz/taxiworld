@@ -6,9 +6,14 @@ export const STEER_CURVE = 1.4;
 
 export type TouchLayout = "arcade" | "stick";
 
-export type TouchButton = "left" | "right" | "brake" | "drift" | "nitro" | "item" | "pause";
+export type TouchButton =
+  "left" | "right" | "brake" | "drift" | "nitro" | "item" | "bash" | "pause";
 
-const BUTTON_COMMANDS: Partial<Record<TouchButton, Action>> = { item: "useItem", pause: "menu" };
+const BUTTON_COMMANDS: Partial<Record<TouchButton, Action>> = {
+  item: "useItem",
+  bash: "bash",
+  pause: "menu",
+};
 
 export interface Stick {
   originX: number;

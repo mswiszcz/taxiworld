@@ -51,6 +51,7 @@ export interface DriveInput {
   nitroRegenFactor?: number;
   tubeExpress?: boolean;
   inStopZone?: boolean;
+  bashing?: boolean;
 }
 
 export interface StepResult {
@@ -1212,7 +1213,12 @@ export function stepCar(
     const ground = world.groundAt(car.x, car.y, car.z, groundScratch);
     const slope = ground.gx * fx + ground.gy * fy;
     const coasting =
-      input.throttle === 0 && !input.pinball && !input.soapy && !input.spinning && !car.boosting;
+      input.throttle === 0 &&
+      !input.pinball &&
+      !input.soapy &&
+      !input.spinning &&
+      !input.bashing &&
+      !car.boosting;
     const cap = spec.maxSpeed * clamp(1 - slope * SLOPE_SPEED_LOSS, MIN_SPEED_CAP, MAX_OVERSPEED);
     let brakeHold = input.throttle < 0 ? Math.max(0, (car.brakeHold ?? 0) - dt) : 0;
     const throttleResult = applyThrottle(forward, input, spec, cap, dt, brakeHold);
@@ -1234,7 +1240,13 @@ export function stepCar(
       forward = Math.abs(forward) <= Math.abs(slopeDelta) ? 0 : forward - slopeDelta;
     }
     const sliding = car.drifting && Math.abs(input.steer) > 0.3;
-    const grip = input.handbrake ? spec.driftGrip : sliding ? spec.driftGrip * 1.3 : spec.grip;
+    const grip = input.bashing
+      ? spec.driftGrip * 0.2
+      : input.handbrake
+        ? spec.driftGrip
+        : sliding
+          ? spec.driftGrip * 1.3
+          : spec.grip;
     const gripped = lateral * (1 - Math.exp(-grip * dt));
     lateral -= gripped;
     forward += Math.sign(forward) * Math.abs(gripped) * DRIFT_SPEED_RETENTION;

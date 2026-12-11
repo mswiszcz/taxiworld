@@ -1,4 +1,5 @@
 import {
+  BASH,
   CAB_PERKS,
   CARS,
   CAR_IDS,
@@ -62,10 +63,13 @@ import {
   addEffect,
   advanceGoal,
   applyCityEvents,
+  applyBashImpulse,
   applyEffects,
   applyMoodPhysics,
   applyVaultImpulse,
   baseFare,
+  bashLockRange,
+  bashLungeDirection,
   withFlatBridgesDemoted,
   coinSites,
   createCarState,
@@ -90,6 +94,7 @@ import {
   resolveParcelSpots,
   resolveSweptCarPair,
   samplePathAt,
+  selectBashTarget,
   shiftPayout,
   shiftRep,
   speedOf,
@@ -102,6 +107,7 @@ import {
   unlockedPassengersForTier,
   viewpointApproaches,
   wrapAngle,
+  type BashCandidate,
   type BodyShape,
   type CarBody,
   type CarView,
@@ -180,8 +186,10 @@ import {
 import {
   canBePoached,
   canPoach,
+  carriesVip,
   chooseTakedown,
   hasDropoffShield,
+  isBashing,
   isBoostAttacking,
   isDropoffShielded,
   isImmune,
@@ -567,6 +575,13 @@ export class Simulation implements ItemContext {
       shortcuts: this.shortcutTracker(profile),
       item: null,
       itemRequested: false,
+      bashRequested: false,
+      bashViewTick: undefined,
+      bashCooldownUntil: -Infinity,
+      bashActiveUntil: -Infinity,
+      bashTargetNet: null,
+      bashDirX: 0,
+      bashDirY: 0,
       effects: [],
       vaultSlam: false,
       vaultLaunched: false,
@@ -661,6 +676,13 @@ export class Simulation implements ItemContext {
     if (cab && !cab.parked) cab.itemRequested = true;
   }
 
+  requestBash(id: string, viewTick?: number): void {
+    const cab = this.byId.get(id);
+    if (!cab || !cab.onShift || cab.parked || this.benched.has(cab)) return;
+    cab.bashRequested = true;
+    cab.bashViewTick = viewTick;
+  }
+
   requestEmote(id: string, emote: QuickChatId): void {
     const cab = this.byId.get(id);
     if (!cab || cab.parked) return;
@@ -717,6 +739,11 @@ export class Simulation implements ItemContext {
       case "clear":
         cab.effects = [];
         cab.item = null;
+        cab.bashRequested = false;
+        cab.bashViewTick = undefined;
+        cab.bashCooldownUntil = -Infinity;
+        cab.bashActiveUntil = -Infinity;
+        cab.bashTargetNet = null;
         cab.vaultSlam = false;
         cab.tubeExpress = null;
         this.traps = [];
@@ -852,6 +879,7 @@ export class Simulation implements ItemContext {
     this.startDueRound();
     this.pilotBots();
     for (const cab of this.byNet.values()) this.useRequestedItem(cab);
+    for (const cab of this.byNet.values()) this.useRequestedBash(cab);
     this.cabMotion.clear();
     for (const cab of this.byNet.values()) if (this.solid(cab)) this.drive(cab);
     this.updateDropoffShields();
@@ -1157,6 +1185,13 @@ export class Simulation implements ItemContext {
       ...(combo > 0 && { combo }),
       ...(revengeTarget !== null && { revengeTarget }),
       ...(cab.coinBoostShifts > 0 && { coinBoost: cab.coinBoostShifts }),
+      ...(() => {
+        const bashCooldown = Math.max(
+          0,
+          Math.round((cab.bashCooldownUntil - this.now) * 100) / 100,
+        );
+        return bashCooldown > 0 ? { bashCooldown } : {};
+      })(),
       mission: cab.mission && {
         id: cab.mission.goal.id,
         text: cab.mission.goal.text,
@@ -1280,6 +1315,13 @@ export class Simulation implements ItemContext {
       fare: null,
       fareQueue: [],
       item: null,
+      bashRequested: false,
+      bashViewTick: undefined,
+      bashCooldownUntil: -Infinity,
+      bashActiveUntil: -Infinity,
+      bashTargetNet: null,
+      bashDirX: 0,
+      bashDirY: 0,
       effects: [],
       vaultSlam: false,
       vaultLaunched: false,
@@ -1417,6 +1459,113 @@ export class Simulation implements ItemContext {
     if (cab.onShift) this.items.use(cab);
   }
 
+  private useRequestedBash(cab: Cab): void {
+    if (!cab.bashRequested) return;
+    cab.bashRequested = false;
+    const viewTick = cab.bashViewTick;
+    cab.bashViewTick = undefined;
+    if (
+      !cab.onShift ||
+      cab.parked ||
+      this.benched.has(cab) ||
+      cab.car.airborne ||
+      cab.tubeExpress
+    ) {
+      return;
+    }
+    if (this.now < cab.bashCooldownUntil) return;
+    const freeNitro =
+      hasEffect(cab.effects, "overdrive") ||
+      hasEffect(cab.effects, "juggernaut") ||
+      hasEffect(cab.effects, "kaiju");
+    if (!freeNitro && cab.car.nitro < BASH.nitroCost) return;
+    if (!freeNitro) cab.car.nitro = Math.max(0, cab.car.nitro - BASH.nitroCost);
+
+    const maxLagTicks = Math.round(POACH.maxLagCompSeconds * TICK_RATE);
+    const targetTick =
+      !cab.profile.bot && viewTick !== undefined && viewTick > 0 && viewTick < this.tick
+        ? Math.min(this.tick - 1, Math.max(Math.floor(viewTick), this.tick - maxLagTicks))
+        : 0;
+    const candidates: BashCandidate[] = [];
+    for (const other of this.byNet.values()) {
+      if (other === cab || !other.onShift || other.parked || !this.solid(other)) continue;
+      let pose = other.car;
+      let vel: { vx: number; vy: number } = other.car;
+      if (
+        targetTick > 0 &&
+        !other.lastStep.splashed &&
+        !this.poseHistory.teleportedSince(other.net, targetTick, this.tick - 1)
+      ) {
+        const hist = this.poseHistory.segmentAt(other.net, targetTick);
+        if (hist) {
+          pose = {
+            ...other.car,
+            x: hist.pose.x1,
+            y: hist.pose.y1,
+            z: hist.pose.z1,
+            heading: hist.pose.heading1,
+          };
+          vel = hist;
+        }
+      }
+      const isCrown = this.standings.crown === other;
+      const canPoachOther = canPoach(cab, this.now) && canBePoached(other, this.now, isCrown);
+      const canShakedownOther =
+        canPoach(cab, this.now) &&
+        !hasEffect(other.effects, "juggernaut") &&
+        !hasEffect(other.effects, "kaiju") &&
+        !isDropoffShielded(other, this.now) &&
+        this.now - other.lastPoachedAt >= POACH.shakedownCooldownSeconds;
+      const immune =
+        (hasEffect(other.effects, "juggernaut") ||
+          hasEffect(other.effects, "kaiju") ||
+          hasEffect(other.effects, "tubeExpress") ||
+          isDropoffShielded(other, this.now)) &&
+        !canPoachOther;
+      candidates.push({
+        net: other.net,
+        x: pose.x,
+        y: pose.y,
+        z: pose.z,
+        vx: vel.vx,
+        vy: vel.vy,
+        vip: carriesVip(other),
+        crown: isCrown,
+        revenge: cab.revengeTarget === other.net && this.now <= cab.revengeUntil,
+        immune,
+        canPoach: canPoachOther,
+        canShakedown: canShakedownOther,
+      });
+    }
+
+    const target = selectBashTarget(
+      cab.car,
+      candidates,
+      bashLockRange(cab.spec),
+      (ax, ay, bx, by) => this.world.sightBlocked(ax, ay, bx, by),
+    );
+    const [dx, dy] = bashLungeDirection(
+      { x: cab.car.x, y: cab.car.y, heading: cab.car.heading, steer: cab.input.steer },
+      target,
+    );
+    applyBashImpulse(cab.car, cab.spec, dx, dy);
+    cab.bashCooldownUntil = this.now + BASH.cooldownSeconds;
+    cab.bashActiveUntil = this.now + BASH.durationSeconds;
+    cab.boostAttackUntil = Math.max(cab.boostAttackUntil, this.now + BASH.durationSeconds);
+    cab.bashTargetNet = target?.net ?? null;
+    cab.bashDirX = dx;
+    cab.bashDirY = dy;
+    this.events.push({
+      kind: "bash",
+      net: cab.net,
+      ...(target && { target: target.net }),
+      x: cab.car.x,
+      y: cab.car.y,
+      dx,
+      dy,
+    });
+  }
+
   private stationarySegment(cab: Cab): CabMotionSegment {
     return {
       x0: cab.car.x,
@@ -1509,7 +1658,11 @@ export class Simulation implements ItemContext {
     const pinball = hasEffect(cab.effects, "pinball");
     const midas = hasEffect(cab.effects, "midas");
     const royalEscort = hasEffect(cab.effects, "royalEscort");
-    const stepInput = this.inStopZone(cab) ? { ...input, inStopZone: true } : input;
+    const stepInput = {
+      ...input,
+      ...(this.inStopZone(cab) && { inStopZone: true }),
+      ...(isBashing(cab, this.now) && { bashing: true }),
+    };
     const result = stepCar(cab.car, stepInput, spec, this.world, TICK_DT);
     if (
       cab.car.boosting ||
@@ -1814,6 +1967,10 @@ export class Simulation implements ItemContext {
     cab.car = createCarState(position, this.roadHeading(position), this.world);
     cab.vaultSlam = false;
     cab.vaultLaunched = false;
+    cab.bashRequested = false;
+    cab.bashViewTick = undefined;
+    cab.bashActiveUntil = -Infinity;
+    cab.bashTargetNet = null;
     cab.tubeExpress = null;
     cab.effects = cab.effects.filter((effect) => effect.kind !== "tubeExpress");
     if (cab.onShift) {
@@ -1909,30 +2066,41 @@ export class Simulation implements ItemContext {
       collisions.get(a.net)!.add(`cab:${b.net}`);
       collisions.get(b.net)!.add(`cab:${a.net}`);
 
-      const takedown = chooseTakedown(a, b, contact, aPre, bPre, this.now, this.standings.crown);
-      if (takedown) {
-        const attackerPre = takedown.attacker === a ? aPre : bPre;
-        const victimPre = takedown.victim === a ? aPre : bPre;
-        if (!this.interceptRoyalEscort(takedown.victim, takedown.attacker)) {
-          if (takedown.kind === "poach") this.poach(takedown.attacker, takedown.victim, "ram");
-          else this.shakedown(takedown.attacker, takedown.victim);
-          this.applyPlowThrough(takedown.attacker, takedown.victim, attackerPre, victimPre);
-        }
+      if (this.shouldResolveBashClash(a, b)) {
+        this.resolveBashClash(a, b, contact.nx, contact.ny, masses);
       } else {
-        const { attacker, victim } = rammer(a, b, this.now);
-        const [aPoseAt, bPoseAt, attackerPre, victimPre, nx, ny] =
-          attacker === a
-            ? [contact.aAt, contact.bAt, aPre, bPre, contact.nx, contact.ny]
-            : [contact.bAt, contact.aAt, bPre, aPre, -contact.nx, -contact.ny];
-        const impact = ramImpactAt(aPoseAt, attackerPre, bPoseAt, victimPre, nx, ny);
-        if (impact.closing > 4) {
-          const alt = (this.tick + victim.net) % 10 < 7;
-          this.emitBotEmote(victim, alt ? "beep" : "sorry", 0.45);
-          this.emitBotEmote(
-            attacker,
-            (this.tick + attacker.net) % 2 === 0 ? "sorry" : "laugh",
-            0.3,
-          );
+        const takedown = chooseTakedown(a, b, contact, aPre, bPre, this.now, this.standings.crown);
+        if (takedown) {
+          const attackerPre = takedown.attacker === a ? aPre : bPre;
+          const victimPre = takedown.victim === a ? aPre : bPre;
+          if (!this.interceptRoyalEscort(takedown.victim, takedown.attacker)) {
+            const bashing = isBashing(takedown.attacker, this.now);
+            if (takedown.kind === "poach") this.poach(takedown.attacker, takedown.victim, "ram");
+            else this.shakedown(takedown.attacker, takedown.victim);
+            this.applyPlowThrough(
+              takedown.attacker,
+              takedown.victim,
+              attackerPre,
+              victimPre,
+              bashing,
+            );
+          }
+        } else {
+          const { attacker, victim } = rammer(a, b, this.now);
+          const [aPoseAt, bPoseAt, attackerPre, victimPre, nx, ny] =
+            attacker === a
+              ? [contact.aAt, contact.bAt, aPre, bPre, contact.nx, contact.ny]
+              : [contact.bAt, contact.aAt, bPre, aPre, -contact.nx, -contact.ny];
+          const impact = ramImpactAt(aPoseAt, attackerPre, bPoseAt, victimPre, nx, ny);
+          if (impact.closing > 4) {
+            const alt = (this.tick + victim.net) % 10 < 7;
+            this.emitBotEmote(victim, alt ? "beep" : "sorry", 0.45);
+            this.emitBotEmote(
+              attacker,
+              (this.tick + attacker.net) % 2 === 0 ? "sorry" : "laugh",
+              0.3,
+            );
+          }
         }
       }
       for (const [cab, other] of [
@@ -1967,6 +2135,7 @@ export class Simulation implements ItemContext {
         if (!poachable && !shakeable) continue;
 
         let chosen: { attacker: Cab; victim: Cab; kind: "poach" | "shakedown" } | null = null;
+        let clashContact: { nx: number; ny: number } | null = null;
         const bSegs = modifiedCabs.has(b.net) ? [this.stationarySegment(b)] : this.motionOf(b);
         const slackHit = this.earliestSegmentContact(
           aSegs,
@@ -1985,18 +2154,22 @@ export class Simulation implements ItemContext {
             slackHit.contact.bAt.y,
           )
         ) {
-          chosen = chooseTakedown(
-            a,
-            b,
-            slackHit.contact,
-            slackHit.aSeg,
-            slackHit.bSeg,
-            this.now,
-            this.standings.crown,
-          );
+          if (this.shouldResolveBashClash(a, b)) {
+            clashContact = { nx: slackHit.contact.nx, ny: slackHit.contact.ny };
+          } else {
+            chosen = chooseTakedown(
+              a,
+              b,
+              slackHit.contact,
+              slackHit.aSeg,
+              slackHit.bSeg,
+              this.now,
+              this.standings.crown,
+            );
+          }
         }
 
-        if (!chosen && !a.profile.bot) {
+        if (!chosen && !clashContact && !a.profile.bot) {
           for (const seg of aSegs) {
             if (!seg.boostAttack || seg.viewTick === undefined || seg.viewTick <= 0) continue;
             if (seg.viewTick >= this.tick) continue;
@@ -2027,6 +2200,10 @@ export class Simulation implements ItemContext {
             ) {
               continue;
             }
+            if (this.shouldResolveBashClash(a, b)) {
+              clashContact = { nx: contact.nx, ny: contact.ny };
+              break;
+            }
             const impact = ramImpactAt(contact.aAt, seg, contact.bAt, hist, contact.nx, contact.ny);
             const kind = ramPoaches(a, b, impact, this.now, isCrown)
               ? "poach"
@@ -2040,16 +2217,24 @@ export class Simulation implements ItemContext {
           }
         }
 
+        if (clashContact) {
+          resolvedPairs.add(pair);
+          collisions.get(a.net)!.add(`cab:${b.net}`);
+          collisions.get(b.net)!.add(`cab:${a.net}`);
+          this.resolveBashClash(a, b, clashContact.nx, clashContact.ny, masses);
+          continue;
+        }
         if (!chosen) continue;
         resolvedPairs.add(pair);
         collisions.get(a.net)!.add(`cab:${b.net}`);
         collisions.get(b.net)!.add(`cab:${a.net}`);
         if (!this.interceptRoyalEscort(chosen.victim, chosen.attacker)) {
+          const bashing = isBashing(chosen.attacker, this.now);
           const attackerPre = { vx: chosen.attacker.car.vx, vy: chosen.attacker.car.vy };
           const victimPre = { vx: chosen.victim.car.vx, vy: chosen.victim.car.vy };
           if (chosen.kind === "poach") this.poach(chosen.attacker, chosen.victim, "ram");
           else this.shakedown(chosen.attacker, chosen.victim);
-          this.applyPlowThrough(chosen.attacker, chosen.victim, attackerPre, victimPre);
+          this.applyPlowThrough(chosen.attacker, chosen.victim, attackerPre, victimPre, bashing);
         }
       }
     }
@@ -2111,12 +2296,71 @@ export class Simulation implements ItemContext {
     return until !== undefined && this.now < until;
   }
 
+  private isUnstoppableCab(cab: Cab): boolean {
+    return (
+      hasEffect(cab.effects, "juggernaut") ||
+      hasEffect(cab.effects, "kaiju") ||
+      hasEffect(cab.effects, "tubeExpress")
+    );
+  }
+
+  private shouldResolveBashClash(a: Cab, b: Cab): boolean {
+    if (!isBashing(a, this.now) || !isBashing(b, this.now)) return false;
+    return this.isUnstoppableCab(a) === this.isUnstoppableCab(b);
+  }
+
+  private resolveBashClash(
+    a: Cab,
+    b: Cab,
+    nx: number,
+    ny: number,
+    masses: Map<number, { radius: number; mass: number }>,
+  ): void {
+    a.bashActiveUntil = -Infinity;
+    b.bashActiveUntil = -Infinity;
+    a.boostAttackUntil = -Infinity;
+    b.boostAttackUntil = -Infinity;
+    const dx = a.car.x - b.car.x;
+    const dy = a.car.y - b.car.y;
+    const dist = Math.hypot(dx, dy);
+    const sepX = dist > 1e-4 ? dx / dist : -nx;
+    const sepY = dist > 1e-4 ? dy / dist : -ny;
+    const ax0 = a.car.x;
+    const ay0 = a.car.y;
+    const bx0 = b.car.x;
+    const by0 = b.car.y;
+    a.car.vx = sepX * BASH.clashBounceSpeed;
+    a.car.vy = sepY * BASH.clashBounceSpeed;
+    b.car.vx = -sepX * BASH.clashBounceSpeed;
+    b.car.vy = -sepY * BASH.clashBounceSpeed;
+    const aBody = masses.get(a.net);
+    const bBody = masses.get(b.net);
+    if (aBody) {
+      this.world.resolveShore(a.car, ax0, ay0, aBody.radius, hasEffect(a.effects, "pinball"));
+      this.world.resolveWalls(a.car, aBody.radius, ax0, ay0, hasEffect(a.effects, "pinball"));
+    }
+    if (bBody) {
+      this.world.resolveShore(b.car, bx0, by0, bBody.radius, hasEffect(b.effects, "pinball"));
+      this.world.resolveWalls(b.car, bBody.radius, bx0, by0, hasEffect(b.effects, "pinball"));
+    }
+    this.pairPhases.set(this.pairKey(a.net, b.net), this.now + BASH.clashPhaseSeconds);
+    this.events.push({
+      kind: "bashClash",
+      net: a.net,
+      other: b.net,
+      x: (a.car.x + b.car.x) / 2,
+      y: (a.car.y + b.car.y) / 2,
+    });
+  }
+
   private applyPlowThrough(
     attacker: Cab,
     victim: Cab,
     attackerPre: { vx: number; vy: number },
     victimPre: { vx: number; vy: number },
+    bash = false,
   ): void {
+    if (bash) attacker.bashActiveUntil = -Infinity;
     const preSpeed = Math.hypot(attackerPre.vx, attackerPre.vy);
     const dirX = preSpeed > 1e-3 ? attackerPre.vx / preSpeed : Math.cos(attacker.car.heading);
     const dirY = preSpeed > 1e-3 ? attackerPre.vy / preSpeed : Math.sin(attacker.car.heading);
@@ -2128,8 +2372,10 @@ export class Simulation implements ItemContext {
     const py = dirX;
     const side =
       (victim.car.x - attacker.car.x) * px + (victim.car.y - attacker.car.y) * py >= 0 ? 1 : -1;
-    let vx = victimPre.vx * POACH.victimSpeedRetain + px * side * POACH.victimLateralShove;
-    let vy = victimPre.vy * POACH.victimSpeedRetain + py * side * POACH.victimLateralShove;
+    const retain = bash ? BASH.victimSpeedRetain : POACH.victimSpeedRetain;
+    const shove = bash ? BASH.victimLateralShove : POACH.victimLateralShove;
+    let vx = victimPre.vx * retain + px * side * shove;
+    let vy = victimPre.vy * retain + py * side * shove;
     const vSpeed = Math.hypot(vx, vy);
     const vCap = victim.spec.maxSpeed;
     if (vSpeed > vCap && vSpeed > 1e-6) {
@@ -2138,6 +2384,10 @@ export class Simulation implements ItemContext {
     }
     victim.car.vx = vx;
     victim.car.vy = vy;
+    if (bash) {
+      victim.car.vz = Math.max(victim.car.vz, BASH.victimHopVz);
+      victim.car.airborne = true;
+    }
     this.pairPhases.set(this.pairKey(attacker.net, victim.net), this.now + POACH.pairPhaseSeconds);
   }
 

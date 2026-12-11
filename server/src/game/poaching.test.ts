@@ -1,4 +1,5 @@
 import {
+  BASH,
   CAB_SEATS,
   CARS,
   CAR_WIDTH_SHARE,
@@ -947,6 +948,97 @@ describe("poaching", () => {
       a2.car.vy = 25;
       send(sim2, a2.profile.id, { throttle: 1, nitro: false, viewTick: vt2 });
       expect(ofKind(sim2.step(), "poach")).toEqual([]);
+    });
+  });
+
+  describe("with the dedicated Bash / Yoink button", () => {
+    it("lunges sideways or from behind into a VIP rival, yoinks them, refunds nitro, and enforces cooldown", () => {
+      const { sim, attacker, victim, fare } = vipDuel();
+      park(victim, [0, 0], 0);
+      victim.car.vx = 22;
+      park(attacker, [0, -6.5], 0);
+      attacker.car.vx = 22;
+      attacker.car.nitro = 0.5;
+
+      sim.requestBash(attacker.profile.id);
+      const bashEvents: GameEvent[] = [];
+      const poachEvents: GameEvent[] = [];
+      for (let i = 0; i < 12; i++) {
+        const events = sim.step();
+        bashEvents.push(...ofKind(events, "bash"));
+        poachEvents.push(...ofKind(events, "poach"));
+      }
+
+      expect(bashEvents).toHaveLength(1);
+      expect(bashEvents[0]).toMatchObject({ net: attacker.net, target: victim.net });
+      expect(poachEvents).toHaveLength(1);
+      expect(poachEvents[0]).toMatchObject({
+        net: attacker.net,
+        victim: victim.net,
+        customerId: fare.customerId,
+        instant: true,
+      });
+      // Nitro cost (0.15) is refunded via styleRefill on poach, and bash cooldown remains active.
+      expect(attacker.car.nitro).toBeGreaterThanOrEqual(0.5);
+      expect(sim.selfState(attacker).bashCooldown).toBeGreaterThan(2);
+
+      // Immediate second bash within 3 s cooldown is ignored.
+      sim.requestBash(attacker.profile.id);
+      expect(ofKind(sim.step(), "bash")).toEqual([]);
+    });
+
+    it("spends nitro and cools down on a whiff when victim physically dodges out of range", () => {
+      const { sim, attacker, victim } = vipDuel();
+      park(victim, [40, 0], 0);
+      park(attacker, [0, 0], 0);
+      attacker.car.nitro = 0.5;
+
+      sim.requestBash(attacker.profile.id);
+      const events = sim.step();
+      expect(ofKind(events, "bash")).toHaveLength(1);
+      expect(ofKind(events, "poach")).toEqual([]);
+      expect(attacker.car.nitro).toBeCloseTo(0.5 - BASH.nitroCost, 1);
+
+      // Blocked when nitro is below cost after cooldown expires.
+      run(sim, BASH.cooldownSeconds + TICK_DT);
+      attacker.car.nitro = BASH.nitroCost * 0.5;
+      sim.requestBash(attacker.profile.id);
+      expect(ofKind(sim.step(), "bash")).toEqual([]);
+    });
+
+    it("resolves simultaneous Mutual Bash into a Clash where neither driver loses their VIP", () => {
+      const { sim } = setup();
+      const red = join(sim, "red");
+      const blue = join(sim, "blue");
+      regularCustomers(sim);
+      const redFare = carrying(sim, red);
+      Object.assign(redFare, { passenger: "vip", aboardSeconds: 5 });
+      const blueFare = carrying(sim, blue);
+      Object.assign(blueFare, { passenger: "vip", aboardSeconds: 5 });
+
+      park(red, [-5, 0], 0);
+      red.car.vx = 20;
+      red.car.nitro = 1;
+      park(blue, [5, 0], Math.PI);
+      blue.car.vx = -20;
+      blue.car.nitro = 1;
+
+      sim.requestBash(red.profile.id);
+      sim.requestBash(blue.profile.id);
+      const clashes: GameEvent[] = [];
+      const poaches: GameEvent[] = [];
+      for (let i = 0; i < 10; i++) {
+        const events = sim.step();
+        clashes.push(...ofKind(events, "bashClash"));
+        poaches.push(...ofKind(events, "poach"));
+      }
+
+      expect(clashes).toHaveLength(1);
+      expect(poaches).toEqual([]);
+      expect(red.fare?.customerId).toBe(redFare.customerId);
+      expect(blue.fare?.customerId).toBe(blueFare.customerId);
+      expect(red.car.vx).toBeLessThan(-5);
+      expect(blue.car.vx).toBeGreaterThan(5);
     });
   });
 });

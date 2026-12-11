@@ -18,6 +18,8 @@ export type HitKind =
   | "bump"
   | "poach"
   | "shakedown"
+  | "bash"
+  | "clash"
   | "wall"
   | "landing"
   | "shockwave"
@@ -54,6 +56,8 @@ const WORDS: Record<HitKind, { texts: readonly string[]; fill: string; burst: st
   bump: { texts: ["BONK!", "WHAM!", "THUD!"], fill: TAXI, burst: PURPLE },
   poach: { texts: ["POW!"], fill: WHITE, burst: STOP },
   shakedown: { texts: ["SHAKEDOWN!"], fill: WHITE, burst: STOP },
+  bash: { texts: ["WHAM!", "SMASH!"], fill: TAXI, burst: STOP },
+  clash: { texts: ["CLASH!", "CLANG!"], fill: WHITE, burst: "#2fd0ff" },
   wall: { texts: ["CLANG!"], fill: WHITE, burst: PURPLE },
   landing: { texts: ["THUMP!"], fill: TAXI, burst: ORANGE },
   shockwave: { texts: ["BOOM!"], fill: WHITE, burst: ORANGE },
@@ -121,7 +125,7 @@ const POP_SECONDS = 0.14;
 const FADE_FROM = 0.55;
 const RISE = 1.6;
 const WOBBLE = 0.14;
-const PRIORITY: Partial<Record<HitKind, number>> = { poach: 1 };
+const PRIORITY: Partial<Record<HitKind, number>> = { poach: 1, clash: 1 };
 
 export interface WordFrame {
   alive: boolean;

@@ -83,9 +83,20 @@ export function ramImpactAt(
   };
 }
 
-function fastEnoughForRam(attacker: Cab, impact: RamImpact, factor: number): boolean {
+function fastEnoughForRam(
+  attacker: Cab,
+  impact: RamImpact,
+  factor: number,
+  bashing = false,
+): boolean {
   const movingToward =
     impact.attackerSpeed > 0.5 && (impact.approach === undefined || impact.approach > 0);
+  if (bashing) {
+    return (
+      impact.attackerSpeed > 0.5 &&
+      (impact.approach === undefined || impact.approach > 0 || impact.relative >= 4)
+    );
+  }
   if (hasEffect(attacker.effects, "juggernaut") || hasEffect(attacker.effects, "kaiju")) {
     return movingToward;
   }
@@ -114,8 +125,13 @@ export function poachableFare(victim: Cab, isCrown: boolean): Fare | null {
   return victim.fareQueue.at(-1) ?? victim.fare;
 }
 
+export function isBashing(cab: Cab, now: number): boolean {
+  return now <= cab.bashActiveUntil;
+}
+
 export function isBoostAttacking(cab: Cab, now: number): boolean {
   return (
+    isBashing(cab, now) ||
     now <= cab.boostAttackUntil ||
     cab.car.boosting ||
     hasEffect(cab.effects, "juggernaut") ||
@@ -177,8 +193,9 @@ export function ramPoaches(
   const factor =
     (attacker.spec.perk?.id === "batteringRam" ? CAB_PERKS.batteringRamClosingFactor : 1) *
     (carriesVip(victim) ? VIP.closingSpeedFactor : 1);
+  const bashing = isBashing(attacker, now);
   return (
-    fastEnoughForRam(attacker, impact, factor) &&
+    fastEnoughForRam(attacker, impact, factor, bashing) &&
     canPoach(attacker, now) &&
     canBePoached(victim, now, isCrown)
   );
@@ -189,7 +206,8 @@ export function ramShakedowns(attacker: Cab, victim: Cab, impact: RamImpact, now
   if (!victim.onShift || victim.parked) return false;
   const factor =
     attacker.spec.perk?.id === "batteringRam" ? CAB_PERKS.batteringRamClosingFactor : 1;
-  if (!fastEnoughForRam(attacker, impact, factor)) return false;
+  const bashing = isBashing(attacker, now);
+  if (!fastEnoughForRam(attacker, impact, factor, bashing)) return false;
   if (!canPoach(attacker, now)) return false;
   if (hasEffect(victim.effects, "juggernaut") || hasEffect(victim.effects, "kaiju")) return false;
   if (isDropoffShielded(victim, now)) return false;

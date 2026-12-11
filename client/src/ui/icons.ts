@@ -38,6 +38,7 @@ const ITEM_PATHS: Record<ItemId, string> = {
 const CONTROL_PATHS = {
   drift: "M4 18c0-7 5-12 12-12h2V3l4 4.5L18 12V9h-2c-5 0-9 4-9 9z",
   nitro: "M3 5l7 7-7 7V5z M12 5l7 7-7 7V5z",
+  bash: "M13 2l2 5h5l-4 3.5L18 16l-5-2.5L8 16l2-5.5L6 7h5z",
   pause: "M6 4h4v16H6z M14 4h4v16h-4z",
 } as const;
 

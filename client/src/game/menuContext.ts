@@ -56,6 +56,7 @@ const KEYBOARD_CONTROLS: readonly ControlRow[] = [
   { action: "Drive", keys: "W A S D / arrows · RT/LT + stick" },
   { action: "Handbrake", keys: "Space · B" },
   { action: "Nitro", keys: "Hold Shift · X" },
+  { action: "Bash / Yoink", keys: "F · A", needs: "items" },
   { action: "Use item", keys: "E · Y", needs: "items" },
   { action: "Quick chat", keys: "Hold Q", needs: "quickChat" },
   { action: "Next shift", keys: "Enter · Start", needs: "nextShift" },
@@ -72,6 +73,7 @@ const TOUCH_CONTROLS: readonly ControlRow[] = [
   { action: "Brake / reverse", keys: "Hold BRAKE" },
   { action: "Handbrake", keys: "Hold DRIFT" },
   { action: "Nitro", keys: "Hold NITRO" },
+  { action: "Bash / Yoink", keys: "Tap YOINK", needs: "items" },
   { action: "Use item", keys: "Tap ITEM", needs: "items" },
   { action: "Menu", keys: "Pause button, top right" },
 ];

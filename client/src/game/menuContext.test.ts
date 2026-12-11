@@ -11,6 +11,7 @@ describe("controlRows", () => {
         "Drive",
         "Handbrake",
         "Nitro",
+        "Bash / Yoink",
         "Use item",
         "Quick chat",
         "Next shift",
@@ -21,6 +22,7 @@ describe("controlRows", () => {
         "Full map",
       ]);
       expect(Object.fromEntries(rows)).toMatchObject({
+        "Bash / Yoink": "F · A",
         "Use item": "E · Y",
         "Quick chat": "Hold Q",
       });

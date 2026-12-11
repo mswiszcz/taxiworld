@@ -5422,6 +5422,34 @@ html.colorblind .name-tag-revenge {
   color: #1b1b1f;
 }
 
+.name-tag.is-bash-lock {
+  border-color: var(--taxi);
+  box-shadow: 0 0 0 2px #ff8a00;
+}
+
+.name-tag-bash {
+  background: linear-gradient(180deg, #ffe066, var(--taxi));
+  border-radius: 4px;
+  color: #1b1b1f;
+  font: 800 10px var(--body);
+  letter-spacing: 0.05em;
+  padding: 0 5px;
+}
+
+.name-tag.is-bash-threat {
+  border-color: #ff4d5e;
+  box-shadow: 0 0 0 2px #ff4d5e;
+}
+
+.name-tag-threat {
+  background: #ff4d5e;
+  border-radius: 4px;
+  color: #fff;
+  font: 800 10px var(--body);
+  letter-spacing: 0.05em;
+  padding: 0 5px;
+}
+
 .name-tag-crown,
 .hud-board-crown {
   fill: var(--taxi);
@@ -5634,6 +5662,40 @@ html.touch .touch-controls {
 
 .touch-item:not(.is-empty) .touch-icon {
   fill: var(--taxi);
+}
+
+.touch-bash {
+  background: linear-gradient(180deg, rgba(255, 138, 0, 0.94), rgba(214, 58, 42, 0.94));
+  bottom: 94px;
+  box-shadow:
+    0 0 0 3px var(--taxi),
+    0 4px 0 3px var(--outline);
+  height: 74px;
+  right: 192px;
+  width: 74px;
+}
+
+.touch-bash.is-yoink {
+  background: linear-gradient(180deg, #ffe066, var(--taxi) 55%, #ff8a00);
+  color: var(--outline);
+  text-shadow: none;
+}
+
+.touch-bash.is-ready:not(.is-pressed) {
+  animation: touch-flash 1.1s ease-in-out infinite;
+}
+
+.touch-bash.is-disabled {
+  animation: none;
+  box-shadow: 0 4px 0 var(--outline);
+  filter: grayscale(0.85);
+  opacity: 0.55;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .touch-bash.is-ready:not(.is-pressed) {
+    animation: none;
+  }
 }
 
 .touch-pause {

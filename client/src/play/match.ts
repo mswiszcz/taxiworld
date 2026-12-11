@@ -1,5 +1,6 @@
 import { MathUtils, Vector3, type Object3D } from "three";
 import {
+  BASH,
   CAB_PERKS,
   CARS,
   CHAOS_ORBS,
@@ -22,14 +23,19 @@ import {
   RoadGraph,
   TICK_DT,
   adsLoadedMessages,
+  bashLockRange,
+  bashLungeDirection,
   cabTierBonus,
   dropoffPoints,
+  hasEffect,
   nameFromSeed,
   resolveChaosPedestal,
+  selectBashTarget,
   forwardSpeedOf,
   lateralSpeedOf,
   speedOf,
   tierForRep,
+  type BashCandidate,
   type CabTier,
   type CarId,
   type CarSpec,
@@ -388,6 +394,9 @@ export class Match {
   private lastRemoteBump = -Infinity;
   private ownMorph: JuggernautMorph | undefined;
   private lastLowSecond: number | undefined;
+  private lockedBashTarget: BashCandidate | null = null;
+  private localBashCooldownUntil = -Infinity;
+  private incomingBashThreat: { net: number; until: number } | null = null;
   private devBridge: import("../dev/devBridge.ts").DevBridge | undefined;
 
   constructor(
@@ -944,6 +953,9 @@ export class Match {
     this.shiftPhotos?.clear();
     this.rushAnnounced = false;
     this.lastStreakTier = "plain";
+    this.lockedBashTarget = null;
+    this.localBashCooldownUntil = -Infinity;
+    this.incomingBashThreat = null;
     this.ownMorph?.reset(false);
     const moodMeta = CITY_MOOD_META[this.mood];
     if (message.chargedStart) {
@@ -1135,29 +1147,69 @@ export class Match {
         if (event.victim === this.selfNet) {
           this.show?.react(this.time, "poach", false, this.snapshot?.tick);
         }
-        if (mine || event.victim === this.selfNet) {
-          if (mine) {
-            this.scene?.camera.kick(0.75, 0.35);
-            this.feel?.punch("boost", 0.85);
-          } else {
-            this.feel?.triggerHitstop(0.02, this.time);
-          }
-          const poachCar = this.predictor?.state;
-          if (poachCar) {
-            this.scene?.effects.impactFlash(
-              poachCar.x,
-              poachCar.y,
-              this.drawnHeight(poachCar.x, poachCar.y, poachCar.z),
-              mine ? "#ffd60a" : "#ff4d5e",
-              1.3,
-            );
-          }
-        }
+        this.emitCrashImpact(event.net, event.victim, true);
         return;
       case "shakedown":
         this.onShakedown(event);
         this.wordAtCab(event.victim, "shakedown", event.net);
+        this.emitCrashImpact(event.net, event.victim, false);
         return;
+      case "bash": {
+        if (!mine) {
+          const z = this.drawnHeight(event.x, event.y);
+          this.scene?.effects.bashLunge(
+            { x: event.x, y: event.y, z, heading: Math.atan2(event.dy, event.dx) },
+            event.dx,
+            event.dy,
+          );
+          const listener = this.predictor?.state;
+          if (listener) {
+            const cue = spatialCue(
+              event.x - listener.x,
+              event.y - listener.y,
+              Math.cos(listener.heading),
+              Math.sin(listener.heading),
+            );
+            if (cue && cue.gain > 0.08) this.audio.sound.cue("whoosh");
+          }
+        }
+        if (event.target === this.selfNet) {
+          this.incomingBashThreat = {
+            net: event.net,
+            until: this.time + BASH.durationSeconds + 0.25,
+          };
+          this.audio.sound.blip(1.8);
+          hud.toast("INCOMING BASH!", "bad");
+        }
+        return;
+      }
+      case "bashClash": {
+        const z = this.drawnHeight(event.x, event.y);
+        this.scene?.effects.bashClash({ x: event.x, y: event.y, z });
+        this.scene?.words.hit(
+          {
+            kind: "clash",
+            seed: event.net * 31 + event.other,
+            source: event.net,
+            own: mine || event.other === this.selfNet,
+            x: event.x,
+            y: event.y,
+            z: z + 1.8,
+          },
+          this.time,
+        );
+        if (mine || event.other === this.selfNet) {
+          hud.burst(["CLASH!", "Both cabs bounced clear!"], "good");
+          this.feel?.triggerHitstop(0.045, this.time);
+          this.feel?.punch("impact", 1);
+          this.scene?.camera.kick(0.65, 0.7);
+          this.scene?.camera.jolt(0.65, 0.45);
+          this.audio.sound.impact("bump", 1);
+          this.audio.sound.cue("slam");
+          buzz(BUZZ_LONG);
+        }
+        return;
+      }
       case "shockwave": {
         const z = this.groundHeight2d(event.x, event.y);
         this.scene?.effects.shockwave(event.x, z, -event.y, event.radius);
@@ -1903,9 +1955,39 @@ export class Match {
     }
     if (event.victim === this.selfNet) {
       this.hud?.toast(notice.lines[0]!, "bad");
-      this.scene?.camera.jolt(0.5, 0.3);
       this.audio.sound.blip(0.5);
       buzz(BUZZ_LONG);
+    }
+  }
+
+  private emitCrashImpact(attackerNet: number, victimNet: number, isPoach: boolean): void {
+    const attackerPose = this.cabPose(attackerNet);
+    const victimPose = this.cabPose(victimNet);
+    const anchor =
+      attackerPose && victimPose
+        ? { x: (attackerPose.x + victimPose.x) / 2, y: (attackerPose.y + victimPose.y) / 2 }
+        : (victimPose ?? attackerPose ?? this.predictor?.state);
+    if (anchor) {
+      this.scene?.effects.bashImpact(
+        { x: anchor.x, y: anchor.y, z: this.drawnHeight(anchor.x, anchor.y) },
+        28,
+        isPoach,
+      );
+    }
+    if (attackerNet === this.selfNet) {
+      this.feel?.triggerHitstop(0.035, this.time);
+      this.feel?.punch("impact", 0.9);
+      this.scene?.camera.kick(0.75, 0.45);
+      this.scene?.camera.jolt(0.45, 0.3);
+      this.audio.sound.impact("bump", 0.95);
+      this.audio.sound.cue("slam");
+    } else if (victimNet === this.selfNet) {
+      this.feel?.triggerHitstop(0.045, this.time);
+      this.feel?.punch("impact", 1);
+      this.scene?.camera.kick(0.55, 0.65);
+      this.scene?.camera.jolt(0.75, 0.45);
+      this.audio.sound.impact("bump", 1);
+      this.audio.sound.cue("slam");
     }
   }
 
@@ -2004,6 +2086,9 @@ export class Match {
     this.shiftPhotos?.clear();
     this.rushAnnounced = false;
     this.lastStreakTier = "plain";
+    this.lockedBashTarget = null;
+    this.localBashCooldownUntil = -Infinity;
+    this.incomingBashThreat = null;
     this.ownMorph?.reset(false);
     const sendStart = () => {
       if (!this.disposed && !this.snapshot?.self.onShift) {
@@ -2289,7 +2374,56 @@ export class Match {
       if (!this.snapshot?.self.onShift) this.startShift();
     } else if (command === "useItem") {
       if (this.snapshot?.self.item && !hud.modal.open) this.link?.send({ t: "useItem" });
+    } else if (command === "bash") {
+      this.triggerBash(hud);
     }
+  }
+
+  private bashCooldownRemaining(self: SelfState | undefined): number {
+    return Math.max(0, self?.bashCooldown ?? 0, this.localBashCooldownUntil - this.time);
+  }
+
+  private hasFreeBashNitro(): boolean {
+    const effects = this.predictor?.activeEffects;
+    return Boolean(
+      effects &&
+      (hasEffect(effects, "overdrive") ||
+        hasEffect(effects, "juggernaut") ||
+        hasEffect(effects, "kaiju")),
+    );
+  }
+
+  private triggerBash(hud: Hud): void {
+    const self = this.snapshot?.self;
+    if (hud.modal.open || !self?.onShift || !this.predictor || this.predictor.state.airborne) {
+      return;
+    }
+    if (this.bashCooldownRemaining(self) > 0) return;
+    const freeNitro = this.hasFreeBashNitro();
+    if (!freeNitro && this.predictor.state.nitro < BASH.nitroCost) {
+      this.audio.sound.nitroEmpty?.();
+      return;
+    }
+    const [dx, dy] = bashLungeDirection(
+      { ...this.predictor.state, steer: this.lastInput.steer },
+      this.lockedBashTarget,
+    );
+    this.predictor.applyBash(dx, dy, freeNitro ? 0 : BASH.nitroCost);
+    this.localBashCooldownUntil = this.time + BASH.cooldownSeconds;
+    const rawViewTick = this.cabBuffer.tickAt(performance.now() - INTERPOLATION_DELAY_MS);
+    const viewTick = rawViewTick !== undefined ? Math.round(rawViewTick * 100) / 100 : undefined;
+    this.link?.send({ t: "bash", ...(viewTick !== undefined && { viewTick }) });
+    this.scene?.effects.bashLunge(
+      {
+        ...this.predictor.state,
+        z: this.drawnHeight(this.predictor.state.x, this.predictor.state.y, this.predictor.state.z),
+      },
+      dx,
+      dy,
+    );
+    this.scene?.camera.kick(0.35, 0.2);
+    this.feel?.punch("boost", 0.7);
+    this.audio.sound.cue("whoosh");
   }
 
   private shatterCombo(hud: Hud | undefined): void {
@@ -3193,6 +3327,7 @@ export class Match {
       throttle: this.predictor ? this.lastInput.throttle : 0,
       handbrake: this.predictor ? this.lastInput.handbrake : false,
     };
+    this.updateLockedBashTarget(remotes, self);
     this.tags.update(this.tagStates(remotes, stage));
     this.popups.update(this.time, {
       camera: stage.camera,
@@ -3368,12 +3503,61 @@ export class Match {
     );
   }
 
+  private updateLockedBashTarget(
+    remotes: ReadonlyMap<number, RemoteCab>,
+    self: SelfState | undefined,
+  ): void {
+    if (!self?.onShift || !this.predictor || !this.spec || !this.world) {
+      this.lockedBashTarget = null;
+      return;
+    }
+    const crownNet = this.snapshot?.crown?.net;
+    const revengeNet = self.revengeTarget;
+    const candidates: BashCandidate[] = [];
+    for (const cab of remotes.values()) {
+      if (!cab.onShift || cab.parked) continue;
+      const crown = cab.net === crownNet;
+      const revenge = revengeNet !== undefined && cab.net === revengeNet;
+      const canPoach = (cab.vip || crown) && !cab.immune;
+      const canShakedown =
+        !cab.immune && !cab.effects.includes("juggernaut") && !cab.effects.includes("kaiju");
+      candidates.push({
+        net: cab.net,
+        x: cab.x,
+        y: cab.y,
+        z: cab.z,
+        vx: cab.vx,
+        vy: cab.vy,
+        vip: cab.vip,
+        crown,
+        revenge,
+        immune: cab.immune,
+        canPoach,
+        canShakedown,
+      });
+    }
+    this.lockedBashTarget = selectBashTarget(
+      this.predictor.state,
+      candidates,
+      bashLockRange(this.spec),
+      (ax, ay, bx, by) => this.world!.sightBlocked(ax, ay, bx, by),
+    );
+  }
+
   private tagStates(remotes: ReadonlyMap<number, RemoteCab>, stage: Stage): TagState[] {
     const camera = stage.camera;
     const width = stage.width;
     const height = stage.height;
     const crownNet = this.snapshot?.crown?.net;
     const revengeNet = this.snapshot?.self.revengeTarget;
+    const bashReady =
+      this.bashCooldownRemaining(this.snapshot?.self) <= 0 &&
+      (this.hasFreeBashNitro() || (this.predictor?.state.nitro ?? 0) >= BASH.nitroCost);
+    const touch = isTouchMode();
+    const threatNet =
+      this.incomingBashThreat && this.time < this.incomingBashThreat.until
+        ? this.incomingBashThreat.net
+        : undefined;
     const states = this.tagStateScratch;
     states.length = 0;
     for (const cab of remotes.values()) {
@@ -3390,12 +3574,24 @@ export class Match {
       ) {
         continue;
       }
+      const locked = bashReady && this.lockedBashTarget?.net === cab.net;
+      const bashPrompt = locked
+        ? touch
+          ? this.lockedBashTarget!.canPoach
+            ? "YOINK!"
+            : "BASH!"
+          : this.lockedBashTarget!.canPoach
+            ? "[F] YOINK!"
+            : "[F] BASH!"
+        : undefined;
       states.push({
         net: cab.net,
         name: cab.name,
         bot: cab.bot,
         crown: cab.net === crownNet,
         revenge: revengeNet !== undefined && cab.net === revengeNet,
+        ...(bashPrompt !== undefined && { bashPrompt }),
+        ...(threatNet === cab.net && { bashWarning: true }),
         tier: cab.tier,
         x: ((this.projected.x + 1) / 2) * width,
         y: ((1 - this.projected.y) / 2) * height,
@@ -3603,6 +3799,16 @@ export class Match {
     hud.setBanner(this.bannerText());
     this.touch?.setItem(self?.item ?? null);
     this.touch?.setNitroReady(nitro ? nitro.ready : true);
+    const bashCooldown = this.bashCooldownRemaining(self);
+    const hasBashNitro =
+      this.hasFreeBashNitro() || (this.predictor?.state.nitro ?? 0) >= BASH.nitroCost;
+    const bashTarget = this.lockedBashTarget;
+    this.touch?.setBashState({
+      visible: Boolean(self?.onShift && (bashTarget !== null || bashCooldown > 0)),
+      ready: bashCooldown <= 0 && hasBashNitro && bashTarget !== null,
+      yoink: Boolean(bashTarget?.canPoach),
+      cooldown: bashCooldown,
+    });
   }
 
   private hudMode(self: SelfState | undefined): HudMode {
