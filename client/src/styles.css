@@ -3951,33 +3951,79 @@ dialog:not([open]) {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  max-height: 92%;
-  padding: 14px 14px 16px;
+  max-height: 94%;
+  padding: 12px 14px 14px;
   position: relative;
-  width: min(760px, 92%);
+  width: min(820px, 94vw);
+}
+
+.results-lightbox-head {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.results-lightbox-mode {
+  background: var(--res-cream);
+  border: 2.5px solid var(--res-ink);
+  border-radius: 10px;
+  box-shadow: 0 3px 0 var(--res-ink);
+  display: inline-flex;
+  flex: none;
+  gap: 3px;
+  padding: 3px;
+}
+
+.results-lightbox-mode-btn {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--res-ink-soft);
+  cursor: pointer;
+  font: 900 11.5px/1 var(--body);
+  letter-spacing: 0.06em;
+  padding: 6px 11px;
+  text-transform: uppercase;
+  transition:
+    background 0.14s ease,
+    color 0.14s ease;
+}
+
+.results-lightbox-mode-btn.is-active {
+  background: var(--res-ink);
+  color: var(--res-taxi);
 }
 
 .results-lightbox-frame {
-  aspect-ratio: 16 / 9;
-  background: #222222;
+  aspect-ratio: 3 / 2;
+  background: #161518;
   border: 3px solid var(--res-ink);
   border-radius: 8px;
+  margin: 0 auto;
+  max-height: min(65vh, 520px);
+  max-width: 100%;
   overflow: hidden;
   position: relative;
-  width: 100%;
+}
+
+.results-lightbox-frame.is-clean {
+  aspect-ratio: 16 / 9;
 }
 
 .results-lightbox-canvas {
   display: block;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   width: 100%;
 }
 
 .results-lightbox-foot {
   align-items: center;
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px;
   justify-content: space-between;
 }
 
@@ -3990,8 +4036,11 @@ dialog:not([open]) {
 
 .results-lightbox-title {
   color: var(--res-ink);
-  font: italic 400 24px/1.05 var(--display);
+  font: italic 400 22px/1.05 var(--display);
+  overflow: hidden;
+  text-overflow: ellipsis;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .results-lightbox-title.is-speedcam {
@@ -4000,44 +4049,102 @@ dialog:not([open]) {
 
 .results-lightbox-sub {
   color: var(--res-ink-soft);
-  font: 800 11.5px/1.2 var(--body);
+  font: 800 11px/1.2 var(--body);
   letter-spacing: 0.06em;
+  overflow: hidden;
+  text-overflow: ellipsis;
   text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.results-lightbox-status {
+  color: var(--res-cash-dark);
+  flex: 1 1 160px;
+  font: 800 12px/1.2 var(--body);
+  min-height: 15px;
 }
 
 .results-lightbox-actions {
   align-items: center;
   display: inline-flex;
   flex: none;
+  flex-wrap: wrap;
   gap: 8px;
+  margin-left: auto;
+}
+
+.results-action-icon {
+  fill: currentColor;
+  flex: none;
+  height: 14px;
+  width: 14px;
+}
+
+.results-lightbox-share,
+.results-lightbox-copy-btn,
+.results-lightbox-save,
+.results-lightbox-swap,
+.results-lightbox-close {
+  align-items: center;
+  appearance: none;
+  border: 3px solid var(--res-ink);
+  border-radius: 10px;
+  box-shadow: 0 4px 0 var(--res-ink);
+  cursor: pointer;
+  display: inline-flex;
+  flex: none;
+  font: italic 400 15px/1 var(--display);
+  gap: 6px;
+  padding: 8px 13px;
+  text-transform: uppercase;
+  transition:
+    transform 0.12s ease,
+    box-shadow 0.12s ease;
+}
+
+.results-lightbox-share:hover,
+.results-lightbox-copy-btn:hover,
+.results-lightbox-save:hover,
+.results-lightbox-swap:hover,
+.results-lightbox-close:hover {
+  box-shadow: 0 5px 0 var(--res-ink);
+  transform: translateY(-1px);
+}
+
+.results-lightbox-share:active,
+.results-lightbox-copy-btn:active,
+.results-lightbox-save:active,
+.results-lightbox-swap:active,
+.results-lightbox-close:active {
+  box-shadow: 0 1px 0 var(--res-ink);
+  transform: translateY(3px);
+}
+
+.results-lightbox-share {
+  background: var(--res-cash-bright);
+  color: var(--res-ink);
+}
+
+.results-lightbox-copy-btn {
+  background: var(--res-cream);
+  color: var(--res-ink);
+}
+
+.results-lightbox-save {
+  background: var(--res-taxi);
+  color: var(--res-ink);
 }
 
 .results-lightbox-swap {
-  appearance: none;
-  background: var(--res-taxi);
-  border: 3px solid var(--res-ink);
-  border-radius: 10px;
-  box-shadow: 0 4px 0 var(--res-ink);
+  background: var(--res-taxi-bright);
   color: var(--res-ink);
-  cursor: pointer;
-  flex: none;
-  font: italic 400 15px/1 var(--display);
-  padding: 8px 13px;
-  text-transform: uppercase;
 }
 
 .results-lightbox-close {
-  appearance: none;
   background: var(--res-crimson);
-  border: 3px solid var(--res-ink);
-  border-radius: 10px;
-  box-shadow: 0 4px 0 var(--res-ink);
   color: #ffffff;
-  cursor: pointer;
-  flex: none;
-  font: italic 400 17px/1 var(--display);
-  padding: 8px 16px;
-  text-transform: uppercase;
+  font-size: 16px;
+  padding: 8px 15px;
 }
 
 /* Staged reveal choreography */
@@ -4922,34 +5029,61 @@ dialog:not([open]) {
   }
 
   .results-lightbox {
-    padding: 12px;
+    padding: 8px;
   }
 
   .results-lightbox-card {
-    gap: 7px;
-    max-height: 94%;
-    padding: 8px 9px 10px;
-    width: min(520px, 86vw);
+    gap: 6px;
+    max-height: 98%;
+    padding: 8px 10px 9px;
+    width: min(620px, 94vw);
+  }
+
+  .results-lightbox-mode-btn {
+    font-size: 9.5px;
+    padding: 4px 8px;
   }
 
   .results-lightbox-frame {
-    aspect-ratio: auto;
-    height: min(230px, 60vh);
+    aspect-ratio: 3 / 2;
+    height: min(210px, 56vh);
+    max-height: none;
+  }
+
+  .results-lightbox-frame.is-clean {
+    aspect-ratio: 16 / 9;
   }
 
   .results-lightbox-title {
-    font-size: 17px;
+    font-size: 16px;
   }
 
   .results-lightbox-sub {
     font-size: 9.5px;
   }
 
+  .results-lightbox-status {
+    font-size: 10px;
+  }
+
+  .results-lightbox-actions {
+    gap: 5px;
+  }
+
+  .results-action-icon {
+    height: 11px;
+    width: 11px;
+  }
+
+  .results-lightbox-share,
+  .results-lightbox-copy-btn,
+  .results-lightbox-save,
   .results-lightbox-swap,
   .results-lightbox-close {
     border-width: 2.5px;
-    font-size: 13px;
-    padding: 6px 10px;
+    font-size: 12px;
+    gap: 4px;
+    padding: 5px 9px;
   }
 }
 

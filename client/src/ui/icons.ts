@@ -9,6 +9,11 @@ const STAR =
   "M12 2l2.9 6.26L22 9.27l-5 4.87 1.18 6.86L12 17.77 5.82 21 7 14.14 2 9.27l7.1-1.01L12 2z";
 const ZOOM =
   "M10.5 3a7.5 7.5 0 1 0 4.65 13.38l4.23 4.24 1.77-1.77-4.24-4.23A7.5 7.5 0 0 0 10.5 3zm0 2.5a5 5 0 1 1 0 10 5 5 0 0 1 0-10z";
+const SHARE =
+  "M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z";
+const COPY =
+  "M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z";
+const DOWNLOAD = "M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z";
 
 const ITEM_PATHS: Record<ItemId, string> = {
   juggernaut:
@@ -89,6 +94,18 @@ export function starIcon(className: string): SVGSVGElement {
 
 export function zoomIcon(className: string): SVGSVGElement {
   return icon(ZOOM, className);
+}
+
+export function shareIcon(className: string): SVGSVGElement {
+  return icon(SHARE, className);
+}
+
+export function copyIcon(className: string): SVGSVGElement {
+  return icon(COPY, className);
+}
+
+export function downloadIcon(className: string): SVGSVGElement {
+  return icon(DOWNLOAD, className);
 }
 
 export function coinIcon(className: string): SVGSVGElement {

@@ -12,7 +12,11 @@ function loadImageCanvas(url: string): Promise<HTMLCanvasElement> {
     const img = new Image();
     img.onload = () => {
       const ctx = canvas.getContext("2d");
-      if (ctx) ctx.drawImage(img, 0, 0, PHOTO_CAPTURE_WIDTH, PHOTO_CAPTURE_HEIGHT);
+      if (ctx) {
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(img, 0, 0, PHOTO_CAPTURE_WIDTH, PHOTO_CAPTURE_HEIGHT);
+      }
       resolve(canvas);
     };
     img.onerror = () => resolve(canvas);
@@ -24,6 +28,7 @@ async function mount(): Promise<void> {
   const params = new URLSearchParams(window.location.search);
   const scenario = params.get("scenario") ?? "podium";
   const openLightbox = params.get("lightbox") === "1";
+  const cleanLightbox = params.get("clean") === "1";
 
   const hudRoot = document.getElementById("hudRoot")!;
   const modalRoot = document.getElementById("modalRoot")!;
@@ -50,6 +55,11 @@ async function mount(): Promise<void> {
       subline: "WHITEHALL · PHOTO RADAR",
       badge: "94 MPH",
       stamp: "CAUGHT!",
+      location: "WHITEHALL",
+      mph: 94,
+      cameraId: 4,
+      driverName: "Mati",
+      cabName: "London Cruiser",
       canvas: speedCanvas,
     },
     {
@@ -60,6 +70,10 @@ async function mount(): Promise<void> {
       subline: "SPEEDY DROP-OFF · +£64",
       badge: "SPEEDY!",
       stamp: "LONDON",
+      location: "BIG BEN",
+      earnedFormatted: "£64",
+      driverName: "Mati",
+      cabName: "London Cruiser",
       canvas: postCanvas,
     },
   ];
@@ -185,6 +199,8 @@ async function mount(): Promise<void> {
       podium: basePodium,
       selfNet: 1,
       guest: false,
+      driverName: "Mati",
+      cabName: "London Cruiser",
       photos: twoPhotos,
       shop: { balance: 140, owned: new Set(), progress: { ...EMPTY_PROGRESS, rep: 120 } },
     };
@@ -208,6 +224,10 @@ async function mount(): Promise<void> {
   if (openLightbox) {
     const firstPolaroid = view.card.querySelector<HTMLButtonElement>(".results-polaroid-btn");
     firstPolaroid?.click();
+    if (cleanLightbox) {
+      const buttons = view.card.querySelectorAll<HTMLButtonElement>(".results-lightbox-mode-btn");
+      buttons[1]?.click();
+    }
   }
 }
 

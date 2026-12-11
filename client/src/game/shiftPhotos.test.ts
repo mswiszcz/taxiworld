@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   MAX_SHIFT_PHOTOS,
   PHOTO_CAPTURE_HEIGHT,
+  PHOTO_CAPTURE_SIZES,
   PHOTO_CAPTURE_WIDTH,
   ShiftPhotoAlbum,
   postcardPhotoRequest,
@@ -14,13 +15,22 @@ function makeMockCanvasFactory() {
     height: number;
     drawImage: ReturnType<typeof vi.fn>;
     toDataURL: ReturnType<typeof vi.fn>;
+    ctx: {
+      drawImage: ReturnType<typeof vi.fn>;
+      imageSmoothingEnabled: boolean;
+      imageSmoothingQuality: string;
+    };
   }> = [];
 
   const createCanvas = (width: number, height: number) => {
     const drawImage = vi.fn();
     const toDataURL = vi.fn();
-    const ctx = { drawImage };
-    const record = { width, height, drawImage, toDataURL };
+    const ctx = {
+      drawImage,
+      imageSmoothingEnabled: false,
+      imageSmoothingQuality: "low",
+    };
+    const record = { width, height, drawImage, toDataURL, ctx };
     created.push(record);
     return Object.assign(record, {
       getContext: () => ctx,
@@ -36,29 +46,57 @@ describe("ShiftPhotoAlbum", () => {
     const album = new ShiftPhotoAlbum({ qualityName: "low", createCanvas });
 
     expect(album.enabled).toBe(false);
+    expect(album.captureSize).toEqual({ width: 0, height: 0 });
+    expect(album.hasPending()).toBe(false);
     expect(album.queue(speedCamPhotoRequest(96, "Whitehall"))).toBe(false);
+    expect(album.hasPending()).toBe(false);
     expect(album.captureFromCanvas({} as CanvasImageSource)).toBeUndefined();
     expect(album.list()).toEqual([]);
     expect(created).toHaveLength(0);
   });
 
-  it("blits source canvas at 640x360 without calling toDataURL", () => {
+  it("captures desktop snapshots at 1920x1080 with high-quality smoothing and without calling toDataURL", () => {
     const { created, createCanvas } = makeMockCanvasFactory();
     const album = new ShiftPhotoAlbum({ qualityName: "desktop", createCanvas });
-    const glCanvas = { toDataURL: vi.fn() } as unknown as CanvasImageSource & {
+    const glCanvas = {
+      width: 1920,
+      height: 1080,
+      toDataURL: vi.fn(),
+    } as unknown as CanvasImageSource & {
+      width: number;
+      height: number;
       toDataURL: ReturnType<typeof vi.fn>;
     };
 
-    expect(album.queue(speedCamPhotoRequest(96, "Whitehall"))).toBe(true);
+    expect(album.captureSize).toEqual(PHOTO_CAPTURE_SIZES.desktop);
+    expect(
+      album.queue(
+        speedCamPhotoRequest(96, "Whitehall", {
+          cameraId: 4,
+          driverName: "Mati",
+          cabName: "London Cruiser",
+        }),
+      ),
+    ).toBe(true);
+    expect(album.hasPending()).toBe(true);
+
     const captured = album.captureFromCanvas(glCanvas);
+    expect(album.hasPending()).toBe(false);
     expect(captured).toBeDefined();
     expect(captured?.headline).toBe("CAUGHT! 96 MPH");
+    expect(captured?.location).toBe("WHITEHALL");
+    expect(captured?.mph).toBe(96);
+    expect(captured?.cameraId).toBe(4);
+    expect(captured?.driverName).toBe("Mati");
+    expect(captured?.cabName).toBe("London Cruiser");
     expect(glCanvas.toDataURL).not.toHaveBeenCalled();
 
     expect(created).toHaveLength(1);
     expect(created[0]!.width).toBe(PHOTO_CAPTURE_WIDTH);
     expect(created[0]!.height).toBe(PHOTO_CAPTURE_HEIGHT);
     expect(created[0]!.toDataURL).not.toHaveBeenCalled();
+    expect(created[0]!.ctx.imageSmoothingEnabled).toBe(true);
+    expect(created[0]!.ctx.imageSmoothingQuality).toBe("high");
     expect(created[0]!.drawImage).toHaveBeenCalledWith(
       glCanvas,
       0,
@@ -68,10 +106,36 @@ describe("ShiftPhotoAlbum", () => {
     );
   });
 
+  it("center cover-crops non-16:9 source canvases without distortion", () => {
+    const { created, createCanvas } = makeMockCanvasFactory();
+    const album = new ShiftPhotoAlbum({ qualityName: "phone", createCanvas });
+    expect(album.captureSize).toEqual({ width: 1280, height: 720 });
+
+    const wideSource = { width: 2560, height: 1080 } as unknown as CanvasImageSource;
+    expect(album.queue(speedCamPhotoRequest(88, "Strand"))).toBe(true);
+    album.captureFromCanvas(wideSource);
+
+    expect(created).toHaveLength(1);
+    expect(created[0]!.width).toBe(1280);
+    expect(created[0]!.height).toBe(720);
+    // 1080 * (16/9) = 1920 wide crop centered inside 2560 -> sx = 320
+    expect(created[0]!.drawImage).toHaveBeenCalledWith(
+      wideSource,
+      320,
+      0,
+      1920,
+      1080,
+      0,
+      0,
+      1280,
+      720,
+    );
+  });
+
   it("caps stored photos at 2, prioritizes higher scores, and keeps speedcam + postcard variety", () => {
     const { created, createCanvas } = makeMockCanvasFactory();
     const album = new ShiftPhotoAlbum({ qualityName: "phone", createCanvas });
-    const glCanvas = {} as CanvasImageSource;
+    const glCanvas = { width: 1280, height: 720 } as unknown as CanvasImageSource;
 
     expect(album.queue(speedCamPhotoRequest(72, "Strand"))).toBe(true);
     album.captureFromCanvas(glCanvas);
@@ -97,6 +161,7 @@ describe("ShiftPhotoAlbum", () => {
     expect(album.list()).toHaveLength(MAX_SHIFT_PHOTOS);
     expect(album.list().map((p) => p.kind)).toEqual(["speedcam", "postcard"]);
     expect(album.list()[1]!.headline).toBe("GREETINGS FROM BIG BEN!");
+    expect(album.list()[1]!.earnedFormatted).toBe("£85");
     expect(created).toHaveLength(MAX_SHIFT_PHOTOS);
 
     album.clear();

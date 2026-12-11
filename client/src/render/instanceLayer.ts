@@ -77,6 +77,14 @@ export class InstanceLayer {
     return this.count;
   }
 
+  get visible(): boolean {
+    return this.mesh.visible;
+  }
+
+  set visible(value: boolean) {
+    this.mesh.visible = value;
+  }
+
   begin(): void {
     this.count = 0;
   }

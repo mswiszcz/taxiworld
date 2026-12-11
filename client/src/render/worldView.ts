@@ -524,13 +524,14 @@ export class WorldView {
     this.customerRings = this.layer(
       customerRingGeometry(),
       this.own(new MeshBasicMaterial({ transparent: true, opacity: 0.75, depthWrite: false })),
-      { colored: true },
+      { colored: true, name: "customerRings" },
     );
     this.customerMarkers = this.layer(
       customerMarkerGeometry(),
       this.own(customerMarkerMaterial()),
       {
         colored: true,
+        name: "customerMarkers",
       },
     );
     const parcelMap = cachedParcelTexture();
@@ -544,12 +545,12 @@ export class WorldView {
           depthWrite: false,
         }),
       ),
-      { colored: true },
+      { colored: true, name: "parcels" },
     );
     this.parcelRings = this.layer(
       customerRingGeometry(),
       this.own(new MeshBasicMaterial({ transparent: true, opacity: 0.8, depthWrite: false })),
-      { colored: true },
+      { colored: true, name: "parcelRings" },
     );
     for (const kind of EMBLEM_KINDS) {
       const emblemMap = cachedEmblemTexture(kind);
@@ -561,7 +562,7 @@ export class WorldView {
           side: DoubleSide,
         }),
       );
-      this.emblems.set(kind, this.layer(emblemGeometry(), material, {}));
+      this.emblems.set(kind, this.layer(emblemGeometry(), material, { name: `emblem:${kind}` }));
     }
     this.busAds = new BusAdLayer(this.root, { lowQuality: this.fullBuildLimit <= 4 });
     this.immuneRings = this.layer(immuneOrbitRingGeometry(), this.own(immuneOrbitRingMaterial()), {
@@ -1674,6 +1675,24 @@ export class WorldView {
   setMood(visual: Pick<MoodVisual, "lampScale" | "underglowScale">): void {
     this.halos.setMoodScale(visual.lampScale);
     setCabMoodGlow(visual.underglowScale);
+  }
+
+  /** Hides diegetic 3D UI overlays (customer pins/rings/emblems, parcels) for clean photo capture. */
+  hideUiForCapture(): () => void {
+    const uiLayers: InstanceLayer[] = [
+      this.customerRings,
+      this.customerMarkers,
+      ...this.emblems.values(),
+      this.parcelRings,
+      this.parcels,
+    ];
+    const saved = uiLayers.map((layer) => layer.visible);
+    for (const layer of uiLayers) layer.visible = false;
+    return () => {
+      for (let i = 0; i < uiLayers.length; i++) {
+        uiLayers[i]!.visible = saved[i]!;
+      }
+    };
   }
 
   private own<T extends Material>(material: T): T {

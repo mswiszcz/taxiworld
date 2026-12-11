@@ -18,6 +18,7 @@ import {
   Vector3,
   WebGLRenderer,
   WebGLRenderTarget,
+  type Object3D,
   type Texture,
 } from "three";
 import "./flatNormals.ts";
@@ -184,6 +185,15 @@ function configureLighting(
   scene.add(sun, sun.target);
 }
 
+export interface CleanSnapshotOptions {
+  width: number;
+  height: number;
+  hideObjects?: readonly Object3D[];
+  beforeCapture?: () => (() => void) | void;
+  clearSpeedFeel?: boolean;
+  onFrame: (canvas: HTMLCanvasElement) => void;
+}
+
 export class Stage {
   readonly canvas: HTMLCanvasElement;
   readonly renderer: WebGLRenderer;
@@ -219,6 +229,8 @@ export class Stage {
   private size = { width: 1, height: 1 };
   private baseFogColor = new Color();
   private frozenTime: number | undefined;
+  private currentSpeedBlur = 0;
+  private currentBoostGrade = 0;
   devLockQuality = false;
   private readonly handleContextLost = (event: Event): void => {
     event.preventDefault();
@@ -391,10 +403,12 @@ export class Stage {
   }
 
   setSpeedBlur(strength: number): void {
+    this.currentSpeedBlur = strength;
     this.post?.setSpeedBlur(strength);
   }
 
   setBoostGrade(grade: number): void {
+    this.currentBoostGrade = grade;
     this.post?.setBoostGrade(grade);
   }
 
@@ -512,6 +526,63 @@ export class Stage {
       this.sky?.position.copy(this.camera.position);
       if (this.post) this.post.render();
       else this.renderer.render(this.scene, this.camera);
+    }
+  }
+
+  /**
+   * Renders a clean, UI-free high-resolution snapshot immediately before `stage.render()`,
+   * restoring all visibility, post-processing, and viewport state before returning.
+   */
+  renderCleanSnapshot(options: CleanSnapshotOptions): void {
+    if (this.renderer.getContext().isContextLost()) return;
+    const maxSize = Math.max(1, this.renderer.capabilities.maxTextureSize || 4096);
+    const targetW = Math.max(1, Math.min(Math.round(options.width), maxSize));
+    const targetH = Math.max(1, Math.min(Math.round(options.height), maxSize));
+    if (this.staticShadow?.needsBake) {
+      this.bakeStaticShadow?.();
+    }
+    const prevWidth = this.size.width;
+    const prevHeight = this.size.height;
+    const prevDpr = this.renderer.getPixelRatio();
+    const prevAspect = this.camera.aspect;
+    const prevBlur = this.currentSpeedBlur;
+    const prevGrade = this.currentBoostGrade;
+    const hideObjects = options.hideObjects ?? [];
+    const savedVis = hideObjects.map((obj) => obj.visible);
+    let restoreCustom: (() => void) | undefined;
+    try {
+      for (const obj of hideObjects) obj.visible = false;
+      const cleanup = options.beforeCapture?.();
+      if (typeof cleanup === "function") restoreCustom = cleanup;
+      if (options.clearSpeedFeel !== false) {
+        this.post?.setSpeedBlur(0);
+        this.post?.setBoostGrade(0);
+      }
+      this.renderer.setPixelRatio(1);
+      this.renderer.setSize(targetW, targetH, false);
+      this.post?.setSize(targetW, targetH, 1);
+      this.camera.aspect = targetW / targetH;
+      this.camera.updateProjectionMatrix();
+      const nowSeconds = this.frozenTime ?? performance.now() / 1000;
+      updateSkyTime(nowSeconds);
+      this.post?.setTime(nowSeconds);
+      this.cullCity?.(this.camera);
+      this.sky?.position.copy(this.camera.position);
+      if (this.post) this.post.render();
+      else this.renderer.render(this.scene, this.camera);
+      options.onFrame(this.canvas);
+    } finally {
+      restoreCustom?.();
+      for (let i = 0; i < hideObjects.length; i++) {
+        hideObjects[i]!.visible = savedVis[i]!;
+      }
+      this.post?.setSpeedBlur(prevBlur);
+      this.post?.setBoostGrade(prevGrade);
+      this.renderer.setPixelRatio(prevDpr);
+      this.renderer.setSize(prevWidth, prevHeight, false);
+      this.post?.setSize(prevWidth, prevHeight, prevDpr);
+      this.camera.aspect = prevAspect;
+      this.camera.updateProjectionMatrix();
     }
   }
 

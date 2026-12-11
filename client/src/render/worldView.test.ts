@@ -1436,3 +1436,49 @@ describe("WorldView crowd focus", () => {
     expect(xs.every((x) => x > 0)).toBe(true);
   });
 });
+
+describe("WorldView.hideUiForCapture", () => {
+  it("hides customer rings, markers, emblems, and parcels during capture and restores prior visibility", () => {
+    const world = view();
+    const thrill: CustomerView = { ...customer(1), passenger: "thrill" };
+    const regular = customer(2);
+    world.update(
+      frame({
+        customers: [thrill, regular],
+        parcels: [{ id: 1, x: 4, y: 0, item: "overdrive" }],
+      }),
+    );
+
+    const isUiName = (name: string) =>
+      name === "customerRings" ||
+      name === "customerMarkers" ||
+      name === "parcels" ||
+      name === "parcelRings" ||
+      name.startsWith("emblem:");
+
+    const uiMeshes = () => {
+      const names: string[] = [];
+      world.root.traverse((obj) => {
+        if (obj instanceof InstancedMesh && isUiName(obj.name) && obj.visible) {
+          names.push(obj.name);
+        }
+      });
+      return names.sort();
+    };
+
+    const visibleBefore = uiMeshes();
+    expect(visibleBefore).toEqual([
+      "customerMarkers",
+      "customerRings",
+      "emblem:thrill",
+      "parcelRings",
+      "parcels",
+    ]);
+
+    const restore = world.hideUiForCapture();
+    expect(uiMeshes()).toEqual([]);
+
+    restore();
+    expect(uiMeshes()).toEqual(visibleBefore);
+  });
+});

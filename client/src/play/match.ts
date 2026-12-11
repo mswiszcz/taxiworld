@@ -1,4 +1,4 @@
-import { MathUtils, Vector3 } from "three";
+import { MathUtils, Vector3, type Object3D } from "three";
 import {
   CAB_PERKS,
   CARS,
@@ -321,7 +321,8 @@ export class Match {
   private speedCameras: SpeedCameraTracker | undefined;
   private speedCameraView: SpeedCameraView | undefined;
   private shiftPhotos: ShiftPhotoAlbum | undefined;
-  private removePhotoCapture: (() => void) | undefined;
+  private photoHideObjects: Object3D[] = [];
+  private skipAdaptDprFrames = 0;
   private podium: PodiumStage | undefined;
   private podiumSceneHidden = false;
   private podiumWorldHidden = false;
@@ -555,9 +556,6 @@ export class Match {
       })
       .catch(() => undefined);
     this.shiftPhotos = new ShiftPhotoAlbum({ qualityName: quality.name });
-    this.removePhotoCapture = scene.stage.addAfterRender(() => {
-      this.shiftPhotos?.captureFromCanvas(scene.stage.canvas);
-    });
     const pickupRing = (this.pickupRing = new PickupRing(
       undefined,
       markerEffects,
@@ -670,6 +668,16 @@ export class Match {
       this.smash.shards.mesh,
       scene.words.root,
     );
+    this.photoHideObjects = [
+      this.arrow.root,
+      this.routeRibbon.mesh,
+      beacon.root,
+      surgeBeacon.root,
+      chaosBeacon.root,
+      pickupRing.root,
+      this.coinRun.view.root,
+      scene.words.root,
+    ];
     if (import.meta.env.DEV) {
       scene.devNavObjects.push(
         this.arrow.root,
@@ -793,8 +801,7 @@ export class Match {
     this.beacon?.dispose();
     this.surgeBeacon?.dispose();
     this.chaosBeacon?.dispose();
-    this.removePhotoCapture?.();
-    this.removePhotoCapture = undefined;
+    this.photoHideObjects.length = 0;
     this.speedCameraView?.dispose();
     this.shiftPhotos?.clear();
     this.arrow.dispose();
@@ -1378,6 +1385,10 @@ export class Match {
                 landmark?.id,
                 formatMoney(event.earned),
                 event.earned,
+                {
+                  driverName: this.ownDriverName,
+                  cabName: this.spec?.name,
+                },
               ),
             )
           ) {
@@ -1670,6 +1681,8 @@ export class Match {
         podium,
         selfNet: this.selfNet,
         guest: this.session.user.guest,
+        driverName: this.ownDriverName,
+        cabName: this.spec?.name,
         photos: this.shiftPhotos?.list(),
         shop,
       },
@@ -2852,7 +2865,13 @@ export class Match {
           value: flash.label,
           combo: 0,
         });
-        this.shiftPhotos?.queue(speedCamPhotoRequest(flash.mph, flash.label));
+        this.shiftPhotos?.queue(
+          speedCamPhotoRequest(flash.mph, flash.label, {
+            cameraId: flash.site.id + 1,
+            driverName: this.ownDriverName,
+            cabName: this.spec?.name,
+          }),
+        );
       }
     }
     this.speedCameraView?.update(this.time);
@@ -2860,8 +2879,13 @@ export class Match {
     if (import.meta.env.DEV && this.devBridge) {
       const devRenderStart = performance.now();
       this.devBridge.recordTickPhases({ worldMs: devRenderStart - devWorldStart }, now);
+      this.capturePendingPhoto(stage, scene);
       stage.render();
-      if (!this.loading && !adBreakActive() && dt < 0.1) stage.adaptDpr(dt * 1000);
+      if (this.skipAdaptDprFrames > 0) {
+        this.skipAdaptDprFrames -= 1;
+      } else if (!this.loading && !adBreakActive() && dt < 0.1) {
+        stage.adaptDpr(dt * 1000);
+      }
       const devHudStart = performance.now();
       this.afterRenderFrame(
         stage,
@@ -2896,8 +2920,13 @@ export class Match {
       );
       return;
     }
+    this.capturePendingPhoto(stage, scene);
     stage.render();
-    if (!this.loading && !adBreakActive() && dt < 0.1) stage.adaptDpr(dt * 1000);
+    if (this.skipAdaptDprFrames > 0) {
+      this.skipAdaptDprFrames -= 1;
+    } else if (!this.loading && !adBreakActive() && dt < 0.1) {
+      stage.adaptDpr(dt * 1000);
+    }
     this.afterRenderFrame(
       stage,
       hud,
@@ -2920,6 +2949,23 @@ export class Match {
       hailing,
       worldView,
     );
+  }
+
+  private get ownDriverName(): string {
+    return this.roster.get(this.selfNet)?.name ?? this.session.user.username;
+  }
+
+  private capturePendingPhoto(stage: Stage, scene: LevelScene): void {
+    if (!this.shiftPhotos?.hasPending()) return;
+    const { width, height } = this.shiftPhotos.captureSize;
+    stage.renderCleanSnapshot({
+      width,
+      height,
+      hideObjects: this.photoHideObjects,
+      beforeCapture: () => scene.worldView.hideUiForCapture(),
+      onFrame: (canvas) => this.shiftPhotos?.captureFromCanvas(canvas),
+    });
+    this.skipAdaptDprFrames = 2;
   }
 
   private afterRenderFrame(

@@ -503,17 +503,113 @@ describe("resultsView", () => {
     const swapBtn = dom.all.find((node) => node.className === "results-lightbox-swap");
     const closeBtn = dom.all.find((node) => node.className === "results-lightbox-close");
     const lbTitle = dom.all.find((node) => node.className.includes("results-lightbox-title"));
+    const modeBtns = dom.all.filter((node) => node.className.includes("results-lightbox-mode-btn"));
+    const saveBtn = dom.all.find((node) => node.className === "results-lightbox-save");
+    const statusEl = dom.all.find((node) => node.className === "results-lightbox-status");
     expect(lightbox?.hidden).toBe(true);
+    expect(modeBtns).toHaveLength(2);
+    expect(saveBtn).toBeDefined();
     polaroidBtns[0]!.click();
     expect(lightbox?.hidden).toBe(false);
     expect(lbTitle?.textContent).toBe("CAUGHT! 96 MPH");
     expect(closeBtn?.focus).toHaveBeenCalledTimes(1);
+    expect(modeBtns[0]!.getAttribute("aria-pressed")).toBe("true");
+    expect(modeBtns[1]!.getAttribute("aria-pressed")).toBe("false");
+    modeBtns[1]!.click();
+    expect(modeBtns[0]!.getAttribute("aria-pressed")).toBe("false");
+    expect(modeBtns[1]!.getAttribute("aria-pressed")).toBe("true");
+    expect(statusEl?.textContent).toBe("");
     swapBtn!.click();
     expect(lbTitle?.textContent).toBe("GREETINGS FROM BIG BEN!");
     closeBtn!.click();
     expect(lightbox?.hidden).toBe(true);
     expect(polaroidBtns[0]!.focus).toHaveBeenCalledTimes(1);
     view.dispose();
+  });
+
+  it("supports Copy and Save PNG actions inside the photo lightbox", async () => {
+    dom = setupMockDom();
+    const prevClipboardItem = (globalThis as Record<string, unknown>).ClipboardItem;
+    const prevNavigator = globalThis.navigator;
+    const write = vi.fn().mockResolvedValue(undefined);
+    const createdBlobs: string[] = [];
+    const prevCreateObjectUrl = URL.createObjectURL;
+    const prevRevokeObjectUrl = URL.revokeObjectURL;
+
+    (globalThis as Record<string, unknown>).ClipboardItem = class MockClipboardItem {
+      constructor(public readonly items: Record<string, unknown>) {}
+    };
+    Object.defineProperty(globalThis, "navigator", {
+      value: { clipboard: { write } },
+      configurable: true,
+    });
+    URL.createObjectURL = vi.fn(() => {
+      createdBlobs.push("blob:mock");
+      return "blob:mock";
+    });
+    URL.revokeObjectURL = vi.fn();
+
+    try {
+      const nextBtn = dom.make("button");
+      const view = resultsView(
+        makeResults({
+          photos: [
+            {
+              id: 1,
+              kind: "speedcam",
+              score: 99,
+              headline: "CAUGHT! 99 MPH",
+              subline: "WHITEHALL · PHOTO RADAR",
+              badge: "99 MPH",
+              stamp: "CAUGHT!",
+              location: "WHITEHALL",
+              mph: 99,
+              canvas: {} as HTMLCanvasElement,
+            },
+          ],
+        }),
+        [nextBtn as unknown as HTMLElement],
+        { tick: () => {}, slam: () => {} },
+      );
+
+      // Attach a working toBlob to the lightbox canvas
+      const lbCanvas = dom.all.find(
+        (node) => node.className === "results-lightbox-canvas",
+      ) as unknown as {
+        toBlob?: (cb: (b: Blob | null) => void, type?: string) => void;
+      };
+      lbCanvas.toBlob = (cb) => cb(new Blob(["png"], { type: "image/png" }));
+
+      const polaroidBtn = dom.all.find((node) => node.className.includes("results-polaroid-btn"));
+      const copyBtn = dom.all.find((node) => node.className === "results-lightbox-copy-btn");
+      const saveBtn = dom.all.find((node) => node.className === "results-lightbox-save");
+      const statusEl = dom.all.find((node) => node.className === "results-lightbox-status");
+      expect(copyBtn).toBeDefined();
+      expect(saveBtn).toBeDefined();
+
+      polaroidBtn!.click();
+      copyBtn!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(statusEl?.textContent).toBe("Copied! Paste into Discord, X, or chat");
+
+      saveBtn!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(createdBlobs).toEqual(["blob:mock"]);
+      expect(statusEl?.textContent).toBe("Saved PNG!");
+
+      view.dispose();
+    } finally {
+      (globalThis as Record<string, unknown>).ClipboardItem = prevClipboardItem;
+      Object.defineProperty(globalThis, "navigator", {
+        value: prevNavigator,
+        configurable: true,
+      });
+      URL.createObjectURL = prevCreateObjectUrl;
+      URL.revokeObjectURL = prevRevokeObjectUrl;
+    }
   });
 
   it("omits the snapshots container when no photos were captured", () => {

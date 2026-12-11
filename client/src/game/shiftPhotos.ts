@@ -1,8 +1,17 @@
 import type { QualityProfile } from "../render/quality.ts";
 
 export const MAX_SHIFT_PHOTOS = 2;
-export const PHOTO_CAPTURE_WIDTH = 640;
-export const PHOTO_CAPTURE_HEIGHT = 360;
+export const PHOTO_CAPTURE_WIDTH = 1920;
+export const PHOTO_CAPTURE_HEIGHT = 1080;
+
+export const PHOTO_CAPTURE_SIZES: Record<
+  QualityProfile["name"],
+  { width: number; height: number }
+> = {
+  desktop: { width: 1920, height: 1080 },
+  phone: { width: 1280, height: 720 },
+  low: { width: 0, height: 0 },
+};
 
 const HERO_LANDMARK_IDS = new Set([
   "big-ben",
@@ -16,6 +25,13 @@ const HERO_LANDMARK_IDS = new Set([
 
 export type ShiftPhotoKind = "speedcam" | "postcard";
 
+export interface ShiftPhotoMeta {
+  cameraId?: number;
+  driverName?: string;
+  cabName?: string;
+  capturedAt?: number;
+}
+
 export interface ShiftPhotoRequest {
   kind: ShiftPhotoKind;
   score: number;
@@ -23,6 +39,13 @@ export interface ShiftPhotoRequest {
   subline: string;
   badge: string;
   stamp: string;
+  location?: string;
+  mph?: number;
+  cameraId?: number;
+  driverName?: string;
+  cabName?: string;
+  earnedFormatted?: string;
+  capturedAt?: number;
 }
 
 export interface ShiftPhoto extends ShiftPhotoRequest {
@@ -35,7 +58,11 @@ export interface ShiftPhotoAlbumOptions {
   createCanvas?: (width: number, height: number) => HTMLCanvasElement;
 }
 
-export function speedCamPhotoRequest(mph: number, locationLabel: string): ShiftPhotoRequest {
+export function speedCamPhotoRequest(
+  mph: number,
+  locationLabel: string,
+  meta: ShiftPhotoMeta = {},
+): ShiftPhotoRequest {
   const rounded = Math.round(mph);
   const place = locationLabel.trim().toUpperCase() || "LONDON SPEED TRAP";
   return {
@@ -45,6 +72,12 @@ export function speedCamPhotoRequest(mph: number, locationLabel: string): ShiftP
     subline: `${place} · PHOTO RADAR`,
     badge: `${rounded} MPH`,
     stamp: "CAUGHT!",
+    location: place,
+    mph: rounded,
+    cameraId: meta.cameraId,
+    driverName: meta.driverName,
+    cabName: meta.cabName,
+    capturedAt: meta.capturedAt ?? Date.now(),
   };
 }
 
@@ -53,6 +86,7 @@ export function postcardPhotoRequest(
   landmarkId: string | undefined,
   earnedFormatted: string,
   earnedAmount: number,
+  meta: ShiftPhotoMeta = {},
 ): ShiftPhotoRequest {
   const name = landmarkName.trim() || "London";
   const heroBonus = landmarkId && HERO_LANDMARK_IDS.has(landmarkId) ? 200 : 0;
@@ -63,6 +97,12 @@ export function postcardPhotoRequest(
     subline: `SPEEDY DROP-OFF · +${earnedFormatted}`,
     badge: "SPEEDY!",
     stamp: "LONDON",
+    location: name.toUpperCase(),
+    earnedFormatted,
+    cameraId: meta.cameraId,
+    driverName: meta.driverName,
+    cabName: meta.cabName,
+    capturedAt: meta.capturedAt ?? Date.now(),
   };
 }
 
@@ -73,19 +113,47 @@ function defaultCreateCanvas(width: number, height: number): HTMLCanvasElement {
   return canvas;
 }
 
-function captureSnapshot(target: HTMLCanvasElement, sourceCanvas: CanvasImageSource): boolean {
-  if (target.width !== PHOTO_CAPTURE_WIDTH) target.width = PHOTO_CAPTURE_WIDTH;
-  if (target.height !== PHOTO_CAPTURE_HEIGHT) target.height = PHOTO_CAPTURE_HEIGHT;
+function captureSnapshot(
+  target: HTMLCanvasElement,
+  sourceCanvas: CanvasImageSource,
+  width: number,
+  height: number,
+): boolean {
+  if (width <= 0 || height <= 0) return false;
+  if (target.width !== width) target.width = width;
+  if (target.height !== height) target.height = height;
   const ctx = target.getContext("2d");
   if (!ctx) return false;
-  // Offscreen WebGL canvas blit at 640x360 (never calls canvas.toDataURL())
-  ctx.drawImage(sourceCanvas, 0, 0, PHOTO_CAPTURE_WIDTH, PHOTO_CAPTURE_HEIGHT);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  // Offscreen WebGL canvas blit with aspect-preserving center cover-crop (never calls canvas.toDataURL())
+  const src = sourceCanvas as { width?: number; height?: number };
+  const sw = src.width ?? 0;
+  const sh = src.height ?? 0;
+  if (sw > 0 && sh > 0 && Math.abs(sw / sh - width / height) > 0.01) {
+    const targetAspect = width / height;
+    const srcAspect = sw / sh;
+    let sx = 0;
+    let sy = 0;
+    let cropW = sw;
+    let cropH = sh;
+    if (srcAspect > targetAspect) {
+      cropW = sh * targetAspect;
+      sx = (sw - cropW) / 2;
+    } else {
+      cropH = sw / targetAspect;
+      sy = (sh - cropH) / 2;
+    }
+    ctx.drawImage(sourceCanvas, sx, sy, cropW, cropH, 0, 0, width, height);
+  } else {
+    ctx.drawImage(sourceCanvas, 0, 0, width, height);
+  }
   return true;
 }
 
 /**
  * Stores up to 2 client-local shift snapshots per shift using offscreen 2D canvas blits
- * inside `stage.afterRender`. Disabled completely on the `"low"` quality profile.
+ * from a clean high-resolution render pass. Disabled completely on the `"low"` quality profile.
  */
 export class ShiftPhotoAlbum {
   private readonly qualityName: QualityProfile["name"];
@@ -101,6 +169,14 @@ export class ShiftPhotoAlbum {
 
   get enabled(): boolean {
     return this.qualityName !== "low";
+  }
+
+  get captureSize(): { width: number; height: number } {
+    return PHOTO_CAPTURE_SIZES[this.qualityName];
+  }
+
+  hasPending(): boolean {
+    return this.enabled && this.pending !== undefined;
   }
 
   private replaceIndexFor(request: ShiftPhotoRequest): number | undefined {
@@ -152,13 +228,14 @@ export class ShiftPhotoAlbum {
       return undefined;
     }
 
+    const { width, height } = this.captureSize;
     const canvas =
       replaceIndex !== undefined
         ? this.photos[replaceIndex]!.canvas
-        : this.createCanvas(PHOTO_CAPTURE_WIDTH, PHOTO_CAPTURE_HEIGHT);
+        : this.createCanvas(width, height);
 
     try {
-      const ok = captureSnapshot(canvas, sourceCanvas);
+      const ok = captureSnapshot(canvas, sourceCanvas, width, height);
       if (!ok) return undefined;
     } catch {
       return undefined;

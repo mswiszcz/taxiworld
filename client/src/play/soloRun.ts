@@ -28,7 +28,7 @@ import {
   type ShopState,
   type Vec2,
 } from "@taxiworld/shared";
-import { MathUtils, Vector3 } from "three";
+import { MathUtils, Vector3, type Object3D } from "three";
 import {
   loadColorblind,
   loadGps,
@@ -176,7 +176,7 @@ interface Ready {
   speedCameras: SpeedCameraTracker;
   speedCameraView: SpeedCameraView;
   shiftPhotos: ShiftPhotoAlbum;
-  removePhotoCapture: () => void;
+  photoHideObjects: Object3D[];
   pickupRing: PickupRing;
   routeRibbon: RouteRibbon;
   touch: TouchControls;
@@ -248,6 +248,7 @@ export class SoloRun {
   private lastMinimapAt = -Infinity;
   private lastMinimapMode: MinimapMode | undefined;
   private minimapStyle: MinimapStyle = loadMinimapMode();
+  private skipAdaptDprFrames = 0;
   private lastLowSecond: number | undefined;
   private lastEmoteAt = -Infinity;
   private lastCueText: string | undefined;
@@ -420,9 +421,6 @@ export class SoloRun {
       })
       .catch(() => undefined);
     const shiftPhotos = new ShiftPhotoAlbum({ qualityName: quality.name });
-    const removePhotoCapture = scene.stage.addAfterRender(() => {
-      shiftPhotos.captureFromCanvas(scene.stage.canvas);
-    });
     const pickupRing = new PickupRing(undefined, markerEffects, this.colorblind);
     const feel = new CabFeel(scene, this.audio.sound, music);
     feel.onPunch = (kind, strength) => cab.rig.punch(kind, strength);
@@ -528,7 +526,14 @@ export class SoloRun {
       speedCameras,
       speedCameraView,
       shiftPhotos,
-      removePhotoCapture,
+      photoHideObjects: [
+        this.arrow.root,
+        routeRibbon.mesh,
+        beacon.root,
+        chaosBeacon.root,
+        pickupRing.root,
+        scene.words.root,
+      ],
       pickupRing,
       routeRibbon,
       touch,
@@ -602,7 +607,7 @@ export class SoloRun {
     this.ready?.routeRibbon.dispose();
     this.ready?.beacon.dispose();
     this.ready?.chaosBeacon.dispose();
-    this.ready?.removePhotoCapture();
+    if (this.ready) this.ready.photoHideObjects.length = 0;
     this.ready?.speedCameraView.dispose();
     this.ready?.shiftPhotos.clear();
     this.ready?.pickupRing.dispose();
@@ -993,7 +998,9 @@ export class SoloRun {
           this.audio.sound.speedyBonus();
           if (
             ready.shiftPhotos.queue(
-              postcardPhotoRequest(dropLandmarkName, dropLandmarkId, formatMoney(total), total),
+              postcardPhotoRequest(dropLandmarkName, dropLandmarkId, formatMoney(total), total, {
+                cabName: ready.spec.name,
+              }),
             )
           ) {
             this.audio.sound.cameraShutter(0.55);
@@ -1334,6 +1341,7 @@ export class SoloRun {
         payout: 0,
         walletEarned: 0,
         guest: false,
+        cabName: ready.spec.name,
         photos: ready.shiftPhotos.list(),
         shop: {
           balance: shopState?.balance ?? 0,
@@ -1715,13 +1723,33 @@ export class SoloRun {
           value: flash.label,
           combo: 0,
         });
-        ready.shiftPhotos.queue(speedCamPhotoRequest(flash.mph, flash.label));
+        ready.shiftPhotos.queue(
+          speedCamPhotoRequest(flash.mph, flash.label, {
+            cameraId: flash.site.id + 1,
+            cabName: ready.spec.name,
+          }),
+        );
       }
     }
     ready.speedCameraView.update(this.time);
     scene.focusDevShadow(cab.rig.root.position);
+    if (ready.shiftPhotos.hasPending()) {
+      const { width, height } = ready.shiftPhotos.captureSize;
+      stage.renderCleanSnapshot({
+        width,
+        height,
+        hideObjects: ready.photoHideObjects,
+        beforeCapture: () => worldView.hideUiForCapture(),
+        onFrame: (canvas) => ready.shiftPhotos.captureFromCanvas(canvas),
+      });
+      this.skipAdaptDprFrames = 2;
+    }
     stage.render();
-    if (!paused && dt < 0.1) stage.adaptDpr(dt * 1000);
+    if (this.skipAdaptDprFrames > 0) {
+      this.skipAdaptDprFrames -= 1;
+    } else if (!paused && dt < 0.1) {
+      stage.adaptDpr(dt * 1000);
+    }
 
     this.chatter.update(
       this.time,

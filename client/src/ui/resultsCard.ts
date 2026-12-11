@@ -34,12 +34,24 @@ import { easeOut, resultsDone, resultsReveal, type ResultsStage } from "../game/
 import { PODIUM_SLOTS, podiumDisplayOrder } from "../game/podiumLayout.ts";
 import { doubleCoinsGoalLabel, nextCab, podiumBoostGoalLabel } from "../game/nextCab.ts";
 import { digitToSlot } from "../game/quickChatWheel.ts";
-import { PHOTO_CAPTURE_HEIGHT, PHOTO_CAPTURE_WIDTH, type ShiftPhoto } from "../game/shiftPhotos.ts";
+import {
+  SHARE_CARD_HEIGHT,
+  SHARE_CARD_WIDTH,
+  canCopyPngToClipboard,
+  canNativeSharePng,
+  copyPhotoCardToClipboard,
+  downloadPhotoCard,
+  renderShareCard,
+  sharePhotoCard,
+  type ShareCardContext,
+  type ShareCardMode,
+} from "../game/photoShareCard.ts";
+import type { ShiftPhoto } from "../game/shiftPhotos.ts";
 import { isTouchMode } from "../input/touchMode.ts";
 import { platform } from "../platform/index.ts";
 import { shiftPayoutLines, type Payout } from "../game/wallet.ts";
 import { el, setText } from "./dom.ts";
-import { coinIcon, starIcon, videoIcon, zoomIcon } from "./icons.ts";
+import { coinIcon, copyIcon, downloadIcon, shareIcon, starIcon, videoIcon } from "./icons.ts";
 import { quickChatIcon } from "./quickChatIcons.ts";
 
 export interface ResultsCard {
@@ -62,6 +74,8 @@ export interface ResultsCard {
   podium?: readonly PodiumEntry[];
   selfNet?: number;
   guest: boolean;
+  driverName?: string;
+  cabName?: string;
   photos?: readonly ShiftPhoto[];
   shop: { balance: number; owned: ReadonlySet<string>; progress?: OwnerProgress };
 }
@@ -114,6 +128,8 @@ export type RewardedCtaKind = "podiumBoost" | "doubleCoins" | "testDrive" | "non
 
 const TICK_SECONDS = 0.07;
 const DOUBLE_COINS_MIN_PAYOUT = 30;
+const THUMB_WIDTH = 960;
+const THUMB_HEIGHT = 540;
 
 export function resultsCallout(results: ResultsCard): ResultsCallout {
   const tierUp =
@@ -252,7 +268,32 @@ function walletNodes(payout: Payout, repEarned?: number): HTMLElement[] {
 function drawSnapshot(target: HTMLCanvasElement, source: HTMLCanvasElement): void {
   const ctx = typeof target.getContext === "function" ? target.getContext("2d") : null;
   if (!ctx) return;
-  ctx.drawImage(source, 0, 0, PHOTO_CAPTURE_WIDTH, PHOTO_CAPTURE_HEIGHT);
+  const dw = target.width || THUMB_WIDTH;
+  const dh = target.height || THUMB_HEIGHT;
+  const src = source as { width?: number; height?: number };
+  const sw = src.width ?? 0;
+  const sh = src.height ?? 0;
+  if (sw <= 0 || sh <= 0) return;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  const targetAspect = dw / dh;
+  const srcAspect = sw / sh;
+  if (Math.abs(srcAspect - targetAspect) > 0.01) {
+    let sx = 0;
+    let sy = 0;
+    let cw = sw;
+    let ch = sh;
+    if (srcAspect > targetAspect) {
+      cw = sh * targetAspect;
+      sx = (sw - cw) / 2;
+    } else {
+      ch = sw / targetAspect;
+      sy = (sh - ch) / 2;
+    }
+    ctx.drawImage(source, sx, sy, cw, ch, 0, 0, dw, dh);
+  } else {
+    ctx.drawImage(source, 0, 0, dw, dh);
+  }
 }
 
 export function resultsView(
@@ -489,39 +530,106 @@ export function resultsView(
     `Earned ${formatMoney(results.money)}, ${results.fares} fares, ${results.poaches} poaches, rank ${formatRank(results.rank, results.ranked)}, licence grade ${results.grade}. ${callout.text} ${spokenWallet}: ${spokenCoins(payout.total)} in total.`,
   );
 
-  // Full-screen interactive Polaroid Lightbox (created only when photos exist)
+  // Full-screen interactive Polaroid Share Lightbox (created only when photos exist)
   let lightbox: HTMLElement | undefined;
   let openLightbox: ((index: number, trigger: HTMLElement) => void) | undefined;
   let closeLightbox: (() => void) | undefined;
   let showPhoto: ((idx: number) => void) | undefined;
   let activePhotoIdx = 0;
+  let activeMode: ShareCardMode = "card";
 
   if (hasPhotos) {
-    const lbTape = el("span", { class: "results-polaroid-tape", "aria-hidden": "true" });
+    const shareContext: ShareCardContext = {
+      driverName: results.driverName,
+      cabName: results.cabName,
+      grade: results.grade,
+      money: results.money,
+      rank: results.rank,
+      ranked: results.ranked,
+      solo: Boolean(solo),
+    };
     const lbCanvas = el("canvas", {
       class: "results-lightbox-canvas",
-      width: String(PHOTO_CAPTURE_WIDTH),
-      height: String(PHOTO_CAPTURE_HEIGHT),
+      width: String(SHARE_CARD_WIDTH),
+      height: String(SHARE_CARD_HEIGHT),
     }) as HTMLCanvasElement;
-    const lbBadge = el("span", { class: "results-polaroid-badge num" });
-    const lbFrame = el("div", { class: "results-lightbox-frame" }, lbCanvas, lbBadge);
+    const lbFrame = el("div", { class: "results-lightbox-frame" }, lbCanvas);
     const lbTitle = el("span", { class: "results-lightbox-title" });
     const lbSub = el("span", { class: "results-lightbox-sub" });
+    const lbStatus = el("span", {
+      class: "results-lightbox-status",
+      role: "status",
+      "aria-live": "polite",
+    });
+
+    const cardModeBtn = el(
+      "button",
+      {
+        type: "button",
+        class: "results-lightbox-mode-btn is-active",
+        "aria-pressed": "true",
+      },
+      "Card",
+    ) as HTMLButtonElement;
+    const cleanModeBtn = el(
+      "button",
+      {
+        type: "button",
+        class: "results-lightbox-mode-btn",
+        "aria-pressed": "false",
+      },
+      "Clean",
+    ) as HTMLButtonElement;
+    const modeSwitch = el(
+      "div",
+      { class: "results-lightbox-mode", role: "group", "aria-label": "Export layout" },
+      cardModeBtn,
+      cleanModeBtn,
+    );
+
+    const lbShare = canNativeSharePng()
+      ? (el(
+          "button",
+          { type: "button", class: "results-lightbox-share" },
+          shareIcon("results-action-icon"),
+          "Share",
+        ) as HTMLButtonElement)
+      : null;
+    const lbCopy = canCopyPngToClipboard()
+      ? (el(
+          "button",
+          { type: "button", class: "results-lightbox-copy-btn" },
+          copyIcon("results-action-icon"),
+          "Copy",
+        ) as HTMLButtonElement)
+      : null;
+    const lbSave = el(
+      "button",
+      { type: "button", class: "results-lightbox-save" },
+      downloadIcon("results-action-icon"),
+      "Save PNG",
+    ) as HTMLButtonElement;
     const lbSwap =
       pinnedPhotos.length > 1
-        ? el("button", { type: "button", class: "results-lightbox-swap" }, "Next shot (1/2)")
+        ? el("button", { type: "button", class: "results-lightbox-swap" }, "Next (1/2)")
         : null;
     const lbClose = el("button", { type: "button", class: "results-lightbox-close" }, "Close");
+
     const lbCard = el(
       "div",
       { class: "results-lightbox-card" },
-      lbTape,
+      el(
+        "div",
+        { class: "results-lightbox-head" },
+        el("div", { class: "results-lightbox-copy" }, lbTitle, lbSub),
+        modeSwitch,
+      ),
       lbFrame,
       el(
         "div",
         { class: "results-lightbox-foot" },
-        el("div", { class: "results-lightbox-copy" }, lbTitle, lbSub),
-        el("div", { class: "results-lightbox-actions" }, lbSwap, lbClose),
+        lbStatus,
+        el("div", { class: "results-lightbox-actions" }, lbShare, lbCopy, lbSave, lbSwap, lbClose),
       ),
     );
     lightbox = el(
@@ -530,27 +638,96 @@ export function resultsView(
       el("div", { class: "results-lightbox-flash", "aria-hidden": "true" }),
       lbCard,
     );
+
+    const renderLightboxCanvas = () => {
+      const photo = pinnedPhotos[activePhotoIdx];
+      if (!photo) return;
+      lbFrame.classList.toggle("is-clean", activeMode === "clean");
+      cardModeBtn.classList.toggle("is-active", activeMode === "card");
+      cardModeBtn.setAttribute("aria-pressed", String(activeMode === "card"));
+      cleanModeBtn.classList.toggle("is-active", activeMode === "clean");
+      cleanModeBtn.setAttribute("aria-pressed", String(activeMode === "clean"));
+      renderShareCard(lbCanvas, photo, shareContext, activeMode);
+    };
+
     showPhoto = (idx: number) => {
       const photo = pinnedPhotos[idx];
       if (!photo) return;
       activePhotoIdx = idx;
-      drawSnapshot(lbCanvas, photo.canvas);
-      lbTape.className = `results-polaroid-tape is-${photo.kind}`;
-      setText(lbTape, photo.kind === "speedcam" ? "SPEED CAM" : "DROP-OFF SNAP");
-      lbBadge.className = `results-polaroid-badge is-${photo.kind} num`;
-      setText(lbBadge, photo.badge);
+      setText(lbStatus, "");
       lbTitle.className = `results-lightbox-title is-${photo.kind}`;
       setText(lbTitle, photo.headline);
       setText(lbSub, photo.subline);
       if (lbSwap) {
-        setText(lbSwap, `Next shot (${idx + 1}/${pinnedPhotos.length})`);
+        setText(lbSwap, `Next (${idx + 1}/${pinnedPhotos.length})`);
       }
+      renderLightboxCanvas();
     };
+
+    const setMode = (mode: ShareCardMode) => {
+      if (activeMode === mode) return;
+      activeMode = mode;
+      setText(lbStatus, "");
+      renderLightboxCanvas();
+    };
+    cardModeBtn.addEventListener("click", () => setMode("card"));
+    cleanModeBtn.addEventListener("click", () => setMode("clean"));
+
+    lbCopy?.addEventListener("click", () => {
+      setText(lbStatus, "Copying…");
+      void copyPhotoCardToClipboard(lbCanvas)
+        .then((ok) => {
+          if (disposed) return;
+          setText(
+            lbStatus,
+            ok ? "Copied! Paste into Discord, X, or chat" : "Copy unavailable — use Save PNG",
+          );
+        })
+        .catch(() => {
+          if (!disposed) setText(lbStatus, "Copy unavailable — use Save PNG");
+        });
+    });
+
+    lbSave.addEventListener("click", () => {
+      const photo = pinnedPhotos[activePhotoIdx];
+      if (!photo) return;
+      setText(lbStatus, "Saving PNG…");
+      void downloadPhotoCard(lbCanvas, photo, activeMode)
+        .then(() => {
+          if (!disposed) setText(lbStatus, "Saved PNG!");
+        })
+        .catch(() => {
+          if (!disposed) setText(lbStatus, "Couldn't save PNG right now");
+        });
+    });
+
+    lbShare?.addEventListener("click", () => {
+      const photo = pinnedPhotos[activePhotoIdx];
+      if (!photo) return;
+      setText(lbStatus, "Opening share sheet…");
+      void sharePhotoCard(lbCanvas, photo, shareContext, activeMode)
+        .then(async (outcome) => {
+          if (disposed) return;
+          if (outcome === "shared") {
+            setText(lbStatus, "Shared!");
+          } else if (outcome === "cancelled") {
+            setText(lbStatus, "");
+          } else {
+            await downloadPhotoCard(lbCanvas, photo, activeMode);
+            if (!disposed) setText(lbStatus, "Saved PNG!");
+          }
+        })
+        .catch(() => {
+          if (!disposed) setText(lbStatus, "Couldn't share — try Copy or Save PNG");
+        });
+    });
+
     let returnFocus: HTMLElement | undefined;
     closeLightbox = () => {
       if (!lightbox || lightbox.hidden) return;
       lightbox.hidden = true;
       lightbox.classList.remove("is-flashing");
+      setText(lbStatus, "");
       (returnFocus ?? primary)?.focus();
       returnFocus = undefined;
     };
@@ -580,8 +757,8 @@ export function resultsView(
         ...pinnedPhotos.map((photo, index) => {
           const canvas = el("canvas", {
             class: "results-polaroid-canvas",
-            width: String(PHOTO_CAPTURE_WIDTH),
-            height: String(PHOTO_CAPTURE_HEIGHT),
+            width: String(THUMB_WIDTH),
+            height: String(THUMB_HEIGHT),
           }) as HTMLCanvasElement;
           drawSnapshot(canvas, photo.canvas);
 
@@ -591,7 +768,7 @@ export function resultsView(
             {
               type: "button",
               class: "results-polaroid-btn",
-              "aria-label": `Inspect shift photo: ${photo.headline}`,
+              "aria-label": `Inspect and share shift photo: ${photo.headline}`,
             },
             el(
               "span",
@@ -606,8 +783,8 @@ export function resultsView(
               el(
                 "span",
                 { class: "results-polaroid-zoom", "aria-hidden": "true" },
-                zoomIcon("results-zoom-icon"),
-                "Zoom",
+                shareIcon("results-zoom-icon"),
+                "Share",
               ),
             ),
             el(
