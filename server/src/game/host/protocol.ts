@@ -12,7 +12,7 @@ export type RoundRequestId = number;
 
 export type WorkerWorldOptions = Pick<
   HostedWorldOptions,
-  "day" | "botTarget" | "party" | "mood" | "adBonus"
+  "day" | "botTarget" | "party" | "mood" | "hotShift" | "adBonus"
 >;
 
 export interface WorkerInit {

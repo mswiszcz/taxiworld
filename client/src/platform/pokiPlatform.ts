@@ -55,6 +55,7 @@ export function pokiPlatform(sdk: PokiSDK, fallback: Platform): Platform {
     gameplayStop: () => gameplay.stop(),
 
     adsAvailable: true,
+    supportsIap: false,
     midgameAt: "nextShift",
     midgame: async () => {
       if (played) await adBreak(() => sdk.commercialBreak(), undefined);

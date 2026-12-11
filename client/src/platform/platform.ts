@@ -12,9 +12,11 @@ export interface Platform {
   gameplayStop(): void;
 
   readonly adsAvailable: boolean;
+  readonly supportsIap: boolean;
   readonly midgameAt: MidgameAt;
   midgame(): Promise<void>;
   rewarded(): Promise<boolean>;
+  purchaseProduct?(sku: string): Promise<boolean>;
   onAdPlaying(listener: (playing: boolean) => void): Unsubscribe;
 
   readonly allowsOwnAccounts: boolean;

@@ -87,9 +87,9 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 | `R1-06` | P1 · Core Addiction | Top-3 3D Podium Between Synchronized Waves                                             | Cosmetic sink, RV CTR, replay  | `M`    | `R1-03`                   | [x] done              |
 | `R1-07` | P1 · Core Addiction | London Speed Cameras ("Photo Radar") & Landmark Drop-Off Postcards                     | Clippability, charm, Passport  | `S`    | `R1-06`                   | [x] done              |
 | `R1-08` | P1 · Core Addiction | Quake-Style Landmark Chaos Orbs (Server-Wide Events)                                   | .io convergence, chaos, replay | `M`    | `R1-03`                   | [x] done (`91167d1e`) |
-| `R2-01` | P2 · D1–D30 Meta    | 7-Day Login Streak Calendar                                                            | D1 & D7 retention              | `M`    | —                         | [ ] todo              |
-| `R2-02` | P2 · D1–D30 Meta    | 30-Tier Seasonal Track ("London Rush Pass")                                            | D7–D30 retention, IAP          | `L`    | `R0-05`                   | [ ] todo              |
-| `R2-03` | P2 · D1–D30 Meta    | Daily Seeded "Hot Shift" Mode                                                          | Daily habit, D7 retention      | `M`    | —                         | [ ] todo              |
+| `R2-01` | P2 · D1–D30 Meta    | 7-Day Login Streak Calendar                                                            | D1 & D7 retention              | `M`    | —                         | [x] done              |
+| `R2-02` | P2 · D1–D30 Meta    | 30-Tier Seasonal Track ("London Rush Pass")                                            | D7–D30 retention, IAP          | `L`    | `R0-05`                   | [x] done              |
+| `R2-03` | P2 · D1–D30 Meta    | Daily Seeded "Hot Shift" Mode                                                          | Daily habit, D7 retention      | `M`    | —                         | [x] done              |
 | `R2-04` | P2 · Post-Release   | City #2 (Month +1) — New York (High-Speed Grid & Billboard Chaos)                      | Poki Re-Feature #1, US eCPM    | `L`    | `R4-01`                   | [ ] todo              |
 | `R2-05` | P2 · Post-Release   | City #3 (Month +2) — Rio de Janeiro (Tropical Beach Stunt Playground)                  | Poki Re-Feature #2, LatAm/BR   | `L`    | `R2-04`                   | [ ] todo              |
 | `R3-01` | P3 · Scale & Margin | Deterministic Client Traffic + Delta-Only Knocked Snapshots                            | −50–65% WS bandwidth           | `L`    | —                         | [ ] todo              |
@@ -556,7 +556,7 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 > [!info] Goal
 > Lift **D1 Retention past 25%+** and **D7 Retention past 8–12%**, while building the exact SKU hooks needed for **Discord Activities & Steam / Non-Poki IAP**.
 
-### - [ ] **R2-01 · 7-Day Login Streak Calendar**
+### - [x] **R2-01 · 7-Day Login Streak Calendar**
 
 - **Problem (Evidence):**
   - Returning on Day 2 or Day 7 currently offers only the static 1-spin Daily Mystery Wheel (`shared/src/wheel.ts`) with no escalating multi-day reward hook.
@@ -573,7 +573,7 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 
 ---
 
-### - [ ] **R2-02 · 30-Tier Seasonal Track ("London Rush Pass")**
+### - [x] **R2-02 · 30-Tier Seasonal Track ("London Rush Pass")**
 
 - **Problem (Evidence):**
   - Street Rep in `shared/src/progression.ts` caps at **Tier 5 (`4,500 Rep`)** — reachable in ~25–35 shifts (~1–2 days of enthusiastic play). Once maxed, long-term players have zero track left.
@@ -592,7 +592,7 @@ A **2×** improvement across load rate, playtime, and retention unlocks **homepa
 
 ---
 
-### - [ ] **R2-03 · Daily Seeded "Hot Shift" Mode**
+### - [x] **R2-03 · Daily Seeded "Hot Shift" Mode**
 
 - **Problem (Evidence):**
   - Every public shift is random, so friends and communities lack a shared daily competition ("Wordle / Trackmania Track of the Day" hook).

@@ -57,6 +57,7 @@ export class InProcessWorldHost implements WorldHost {
       botTarget: options.botTarget,
       party: options.party,
       mood: options.mood,
+      hotShift: options.hotShift,
       chaosOrbBots,
       adBonus: options.adBonus ? adBonus : undefined,
       ads,

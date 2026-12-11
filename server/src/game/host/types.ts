@@ -1,6 +1,6 @@
 import type { CityId, CityMood, GameplayMessage } from "@taxiworld/shared";
 import type { CabProfile } from "../cab.ts";
-import type { PartyMode, RoundResult } from "../simulation.ts";
+import type { HotShiftMode, PartyMode, RoundResult } from "../simulation.ts";
 import type { WorldClient } from "../world.ts";
 
 export type LostReason = "unavailable" | "crashed";
@@ -16,6 +16,7 @@ export interface HostedWorldOptions {
   botTarget?: number;
   party?: PartyMode;
   mood?: CityMood;
+  hotShift?: HotShiftMode;
   adBonus: boolean;
   onEmpty?(world: WorldHandle): void;
   onRoundEnd?(world: WorldHandle, result: RoundResult): void;

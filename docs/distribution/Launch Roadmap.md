@@ -160,9 +160,9 @@ flowchart TD
 
 ### 4B. Retention Meta, Viral Loops & Multi-City Expansion (Tier 3)
 
-- [ ] **7-Day Login Streak Calendar (`R2-01`):** Escalating UTC daily coin/cosmetic/booster rewards surfaced once per UTC day on Garage entry (never blocking Shift 1 cold drop).
-- [ ] **30-Tier Seasonal Track — "London Rush Pass" (`R2-02`):** 60-day track fed by Shift Rep + Challenges; free single track on Poki (`supportsIap: false`), Free + `$4.99–$7.99` Premium IAP on Discord/Steam (`supportsIap: true`).
-- [ ] **Daily Seeded "Hot Shift" Mode (`R2-03`):** `YYYY-MM-DD` deterministic spawn, customer sequence, and traffic with Bronze/Silver/Gold/Ace daily payouts and leaderboard.
+- [x] **7-Day Login Streak Calendar (`R2-01`):** Escalating UTC daily coin/cosmetic/booster rewards surfaced once per UTC day on Garage entry (never blocking Shift 1 cold drop).
+- [x] **30-Tier Seasonal Track — "London Rush Pass" (`R2-02`):** 60-day track fed by Shift Rep + Challenges; free single track on Poki (`supportsIap: false`), Free + `$4.99–$7.99` Premium IAP on Discord/Steam (`supportsIap: true`).
+- [x] **Daily Seeded "Hot Shift" Mode (`R2-03`):** `YYYY-MM-DD` deterministic spawn, customer sequence, and traffic with Bronze/Silver/Gold/Ace daily payouts and leaderboard.
 - [ ] **Party Chaos Presets & 1-Click Shareable Results Card:** Add host mutator presets (_All Tuk-Tuks_, _2× Speed_, _Chaos Orbs Overdrive_, _All-VIP_) in `shared/src/party.ts` for streamers, TikTok/Shorts clips, and Discord Voice parties.
 - [ ] **Self-Sent Traffic Engine (100% Poki Rev-Share):** Post 15 s stunt/poach/Chaos-Orb Shorts & TikToks linking directly to the Poki game page (earns **100% rev-share** on self-referred traffic vs 50% organic and boosts Poki homepage ranking).
 - [ ] **Month +1 City #2 — New York (`R2-04`):** Compact Midtown grid (`~1.2–1.4 km²`, `<= 6 MB .twcity.br`), reusable multi-city plumbing + on-demand per-city atlas + weekly live-city rotation (`London ↔ New York`) → Poki Re-Feature #1.

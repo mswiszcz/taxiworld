@@ -71,16 +71,21 @@ export const GARAGE_TAB_ICONS: Record<GarageTab, string> = {
 
 export const PANEL_LABELS: Record<PanelEntry, string> = {
   challenges: "Challenges",
+  pass: "Rush Pass",
+  hotShift: "Hot Shift",
   passport: "Passport",
   leaderboard: "Leaderboard",
 };
 
 export const PANEL_ICONS: Record<PanelEntry, string> = {
   challenges: "M6 21V4M6 4h12l-2 4 2 4H6",
+  pass: "M12 2l3.1 6.3L22 9.3l-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z",
+  hotShift: "M13 2L4 14h7l-1 8 9-12h-7z",
   passport: "M6 3h11v18H6zM12 9.5a2.5 2.5 0 1 0 0 .1M9 16h6",
   leaderboard: "M4 20V12h5v8M10 20V6h5v14M16 20v-6h5v6",
 };
 
+export const STREAK_ICON = "M7 4v3M17 4v3M4 9h16M5 6h14v14H5zM9 14l2 2 4-4";
 export const SCHOOL_ICON = "M3 9l9-5 9 5-9 5zM7 11v5c3 2 7 2 10 0v-5";
 export const WHEEL_ICON =
   "M12 2a10 10 0 1 0 0 20a10 10 0 0 0 0-20zm0 7a3 3 0 1 0 0 6a3 3 0 0 0 0-6zM12 2v5M12 17v5M2 12h5M17 12h5";

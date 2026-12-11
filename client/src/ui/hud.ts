@@ -825,11 +825,14 @@ export class Hud {
     extras: ResultsExtras = {},
     buttons?: HTMLElement[],
   ): void {
-    const again = el(
-      "button",
-      { type: "button", class: "btn btn-primary" },
-      isTouchMode() ? "Next round" : "Next round (Enter)",
-    );
+    const againLabel = results.hotShift
+      ? isTouchMode()
+        ? "Retry Hot Shift"
+        : "Retry Hot Shift (Enter)"
+      : isTouchMode()
+        ? "Next round"
+        : "Next round (Enter)";
+    const again = el("button", { type: "button", class: "btn btn-primary" }, againLabel);
     const exit = el("button", { type: "button", class: "btn" }, "Back to garage");
     again.addEventListener("click", actions.resume);
     exit.addEventListener("click", actions.exit);

@@ -582,11 +582,11 @@ describe("home", () => {
   });
 
   describe("with a party invite", () => {
-    it("drops solo and friends from home and leaderboard from rewardTabs", () => {
+    it("drops solo and friends from home and hotShift and leaderboard from rewardTabs", () => {
       const party = context({ party: true });
       const view = menuView(party, homeState());
       expect(view.home).toEqual(["drive", "garage", "rewards"]);
-      expect(view.rewardTabs).toEqual(["challenges", "passport"]);
+      expect(view.rewardTabs).toEqual(["challenges", "pass", "passport"]);
     });
 
     it("skips absent entries", () => {
@@ -604,7 +604,7 @@ describe("home", () => {
     it("drops leaderboard from rewardTabs", () => {
       const noBoard = context({ leaderboard: false });
       const view = menuView(noBoard, { ...homeState("rewards"), panel: "leaderboard" });
-      expect(view.rewardTabs).toEqual(["challenges", "passport"]);
+      expect(view.rewardTabs).toEqual(["challenges", "pass", "hotShift", "passport"]);
       expect(menuView(noBoard, { ...view, level: "panel" } as never)).toBeDefined();
       const entered = drive(noBoard, { ...homeState("rewards"), panel: "leaderboard" }, "act");
       expect(menuView(noBoard, entered).panel).toBe("challenges");
@@ -652,7 +652,11 @@ describe("home", () => {
 
   it("cycles Rewards & Goals tabs with left/right and Q/E and returns to home(rewards) on back", () => {
     const start = drive(ctx, homeState("rewards"), "act");
-    const passport = drive(ctx, start, "right");
+    const pass = drive(ctx, start, "right");
+    expect(menuView(ctx, pass).panel).toBe("pass");
+    const hotShift = drive(ctx, pass, "nextChip");
+    expect(menuView(ctx, hotShift).panel).toBe("hotShift");
+    const passport = drive(ctx, hotShift, "nextChip");
     expect(menuView(ctx, passport).panel).toBe("passport");
     const board = drive(ctx, passport, "nextChip");
     expect(menuView(ctx, board).panel).toBe("leaderboard");
@@ -663,13 +667,18 @@ describe("home", () => {
     expect(drive(ctx, backLeft, "back")).toMatchObject({ level: "home", entry: "rewards" });
   });
 
-  it("switches Rewards & Goals tab directly via pick panel and launches school via pick school", () => {
+  it("switches Rewards & Goals tab directly via pick panel and launches school/hotShift", () => {
     const picked = drive(ctx, homeState("rewards"), { pick: "panel", panel: "passport" });
     expect(menuView(ctx, picked)).toMatchObject({ level: "panel", panel: "passport" });
     expect(step(ctx, picked, { pick: "school" })).toMatchObject({
       action: { kind: "start", mode: "school" },
       cues: ["click"],
     });
+    expect(step(ctx, picked, { pick: "hotShift" })).toMatchObject({
+      action: { kind: "start", mode: "hotShift" },
+      cues: ["click"],
+    });
+    expect(step(context({ party: true }), picked, { pick: "hotShift" }).action).toBeUndefined();
     expect(step(context({ school: false }), picked, { pick: "school" }).action).toBeUndefined();
   });
 

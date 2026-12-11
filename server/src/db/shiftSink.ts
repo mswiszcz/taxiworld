@@ -1,6 +1,11 @@
 import {
-  activeChallenges,
+  HOT_SHIFT_MEDALS,
   PASSPORT,
+  RUSH_PASS_CHALLENGE_XP,
+  RUSH_PASS_HOT_SHIFT_MEDAL_XP,
+  activeChallenges,
+  currentRushSeason,
+  hotShiftEarnedMedals,
   periodKey,
   type ChallengePeriod,
   type CityId,
@@ -9,9 +14,11 @@ import type { Pool } from "pg";
 import type { AdPerksStore } from "../game/adPerksStore.ts";
 import { shiftWalletRef, type ShiftOutcome, type ShiftSink } from "../game/progress.ts";
 import { ChallengeRepository } from "./challenges.ts";
+import { HotShiftRepository } from "./hotShift.ts";
 import { MetricsRepository } from "./metrics.ts";
 import { PassportRepository } from "./passport.ts";
 import { ProgressionRepository } from "./progression.ts";
+import { RushPassRepository } from "./rushPass.ts";
 import { ShiftRepository } from "./shifts.ts";
 import { inTransaction, lockOwner, type Queryable } from "./transaction.ts";
 import { UserRepository } from "./users.ts";
@@ -32,6 +39,8 @@ export class DatabaseShiftSink implements ShiftSink {
   private readonly challenges: ChallengeRepository;
   private readonly passport: PassportRepository;
   private readonly progression: ProgressionRepository;
+  private readonly rushPass: RushPassRepository;
+  private readonly hotShift: HotShiftRepository;
   private readonly users: UserRepository;
   private readonly inFlight = new Set<Promise<void>>();
 
@@ -47,6 +56,8 @@ export class DatabaseShiftSink implements ShiftSink {
     this.challenges = new ChallengeRepository(pool);
     this.passport = new PassportRepository(pool);
     this.progression = new ProgressionRepository(pool);
+    this.rushPass = new RushPassRepository(pool);
+    this.hotShift = new HotShiftRepository(pool);
     this.users = new UserRepository(pool);
   }
 
@@ -94,12 +105,38 @@ export class DatabaseShiftSink implements ShiftSink {
   private async persist(client: Queryable, shift: ShiftOutcome): Promise<void> {
     const outcome = await this.resolveOwner(client, shift);
     if (!(await this.metrics.recordShift(client, outcome))) return;
+    const seasonId = currentRushSeason(outcome.playedAt).seasonId;
     if (!outcome.party) {
       await this.passport.save(client, outcome.ownerId, outcome.city, outcome.stamps);
       await this.payStamps(client, outcome);
-      await this.progression.recordShift(client, outcome.ownerId, outcome);
+      const rep = await this.progression.recordShift(client, outcome.ownerId, outcome);
+      await this.rushPass.addXp(client, outcome.ownerId, seasonId, rep);
     }
-    if (!outcome.guest && outcome.money > 0) {
+    if (outcome.hotShiftDay) {
+      await this.hotShift.recordAttempt(client, outcome);
+      const earnedMedals = hotShiftEarnedMedals(outcome.money);
+      for (const medalId of earnedMedals) {
+        const newlyAwarded = await this.hotShift.awardMedal(
+          client,
+          outcome.ownerId,
+          outcome.hotShiftDay,
+          medalId,
+        );
+        if (!newlyAwarded) continue;
+        const spec = HOT_SHIFT_MEDALS.find((m) => m.id === medalId);
+        if (spec && spec.coins > 0) {
+          await this.wallet.credit(
+            client,
+            outcome.ownerId,
+            spec.coins,
+            "hotShift",
+            `${outcome.hotShiftDay}:${medalId}`,
+          );
+        }
+        await this.rushPass.addXp(client, outcome.ownerId, seasonId, RUSH_PASS_HOT_SHIFT_MEDAL_XP);
+      }
+    }
+    if (!outcome.guest && outcome.money > 0 && !outcome.hotShiftDay) {
       await this.shifts.record({ ...outcome, userId: outcome.ownerId }, client);
     }
     const earned = outcome.walletEarned + outcome.payout;
@@ -142,6 +179,12 @@ export class DatabaseShiftSink implements ShiftSink {
           goal.reward,
           "challenge",
           `${key}:${goal.id}`,
+        );
+        await this.rushPass.addXp(
+          client,
+          outcome.ownerId,
+          seasonId,
+          RUSH_PASS_CHALLENGE_XP[period],
         );
       }
     }

@@ -34,6 +34,7 @@ export interface ShiftOutcome {
   firstShiftBonus?: number;
   coinBoostBonus?: number;
   party: boolean;
+  hotShiftDay?: string;
   playedAt: Date;
   metrics: ShiftMetrics;
   stamps: StampView[];

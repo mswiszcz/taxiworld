@@ -2130,3 +2130,232 @@ html.touch .garage-chip {
 .garage-panel .leaderboard-panel h2 {
   font-size: 18px;
 }
+
+.rush-header {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+}
+
+.rush-header-top,
+.rush-tier-row {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rush-season-title {
+  font-size: 14px;
+  margin: 0;
+}
+
+.rush-days-left {
+  color: var(--taxi);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.rush-tier-badge {
+  font-size: 13px;
+}
+
+.rush-xp-text {
+  font-size: 12px;
+}
+
+.rush-xp-bar {
+  width: 100%;
+}
+
+.rush-premium-banner {
+  align-items: center;
+  background: linear-gradient(135deg, rgba(255, 194, 26, 0.16), rgba(255, 110, 48, 0.14));
+  border: 1px solid rgba(255, 194, 26, 0.45);
+  border-radius: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+}
+
+.rush-premium-banner p {
+  font-size: 12px;
+  margin: 2px 0 0;
+}
+
+.rush-tiers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.rush-tier-card {
+  align-items: center;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 56px 1fr;
+  padding: 8px 10px;
+}
+
+.rush-tier-card.is-unlocked {
+  border-color: rgba(255, 194, 26, 0.35);
+}
+
+.rush-tier-card.is-finale {
+  border-color: rgba(255, 194, 26, 0.65);
+}
+
+.rush-tier-num {
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.rush-tier-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rush-slot {
+  align-items: center;
+  background: rgba(0, 0, 0, 0.22);
+  border-radius: 8px;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  padding: 6px 8px;
+}
+
+.rush-slot.is-premium {
+  border: 1px solid rgba(255, 194, 26, 0.28);
+}
+
+.rush-slot-track {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  width: 54px;
+}
+
+.rush-slot-reward {
+  align-items: center;
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+}
+
+.rush-slot-label {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.rush-slot-state {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.rush-slot-state.is-claimed {
+  color: var(--go);
+}
+
+.rush-slot-state.is-locked {
+  color: var(--muted);
+}
+
+.rush-claim-btn {
+  font-size: 12px;
+  padding: 4px 10px;
+}
+
+.hot-shift-summary {
+  align-items: center;
+  background: rgba(255, 194, 26, 0.1);
+  border: 1px solid rgba(255, 194, 26, 0.35);
+  border-radius: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+}
+
+.hot-shift-seed {
+  font-size: 13px;
+  font-weight: 800;
+  margin: 0;
+}
+
+.hot-shift-best {
+  font-size: 12px;
+  margin: 2px 0 0;
+}
+
+.hot-shift-medals {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+.hot-shift-medal {
+  align-items: center;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 6px;
+  text-align: center;
+}
+
+.hot-shift-medal.is-earned {
+  border-color: var(--taxi);
+  background: rgba(255, 194, 26, 0.14);
+}
+
+.hot-shift-medal-icon {
+  font-size: 18px;
+}
+
+.hot-shift-medal-target {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.hot-shift-medal-reward {
+  color: var(--taxi);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.hot-shift-medal.is-earned .hot-shift-medal-reward {
+  color: var(--go);
+}
+
+@media (max-width: 520px) {
+  .hot-shift-medals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

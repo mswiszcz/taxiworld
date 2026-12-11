@@ -6,6 +6,7 @@ import type {
   CarState,
   DriveInput,
   Goal,
+  HotShiftMedalId,
   Platform,
   ItemId,
   Landmark,
@@ -38,6 +39,7 @@ export interface CabProfile {
   coinBoostShifts?: number;
   startItem?: ItemId;
   binary?: boolean;
+  hotShiftMedals?: readonly HotShiftMedalId[];
 }
 
 export interface Fare {
@@ -115,4 +117,5 @@ export interface Cab {
   passport: Map<string, boolean> | null;
   stamps: Map<string, boolean>;
   rep: number;
+  hotShiftMedals: Set<HotShiftMedalId>;
 }

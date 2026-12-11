@@ -1,9 +1,12 @@
 import { CARS, LESSON_IDS, SCHOOL } from "@taxiworld/shared";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ChallengeRepository } from "../db/challenges.ts";
+import { HotShiftRepository } from "../db/hotShift.ts";
 import { LoadoutRepository } from "../db/loadouts.ts";
 import { PassportRepository } from "../db/passport.ts";
+import { RushPassRepository } from "../db/rushPass.ts";
 import { SchoolRepository } from "../db/school.ts";
+import { StreakRepository } from "../db/streak.ts";
 import { inTransaction } from "../db/transaction.ts";
 import { UserRepository } from "../db/users.ts";
 import { WalletRepository } from "../db/wallet.ts";
@@ -59,6 +62,9 @@ function handOver(): Promise<void> {
         passport: new PassportRepository(database.pool),
         loadouts,
         wheel: new WheelRepository(database.pool),
+        streak: new StreakRepository(database.pool),
+        rushPass: new RushPassRepository(database.pool),
+        hotShift: new HotShiftRepository(database.pool),
       },
       GUEST,
       userId,
@@ -196,6 +202,47 @@ describe("handing over a guest's loadout", () => {
     expect(await wheel.state(userId, "2026-12-07")).toEqual({
       freeAvailable: false,
       adSpinsLeft: 1,
+    });
+  });
+
+  it("transfers streak, rush pass XP/claims, and hot shift scores/medals from guest to account", async () => {
+    const streak = new StreakRepository(database.pool);
+    const rushPass = new RushPassRepository(database.pool);
+    const hotShift = new HotShiftRepository(database.pool);
+
+    await streak.claim(database.pool, GUEST, "2026-12-11");
+    await rushPass.addXp(database.pool, GUEST, "london-rush-s1", 200);
+    await rushPass.recordClaim(database.pool, GUEST, "london-rush-s1", 1, "free");
+    await hotShift.recordAttempt(database.pool, {
+      hotShiftDay: "2026-12-11",
+      ownerId: GUEST,
+      displayName: "GuestCab",
+      car: "cabbie",
+      money: 400,
+      fares: 5,
+      grade: "C",
+      playedAt: new Date("2026-12-11T10:00:00Z"),
+    });
+    await hotShift.awardMedal(database.pool, GUEST, "2026-12-11", "bronze");
+    await hotShift.awardMedal(database.pool, GUEST, "2026-12-11", "silver");
+
+    await handOver();
+
+    expect(await streak.state(userId, "2026-12-11")).toMatchObject({
+      activeDayIndex: 0,
+      claimedToday: true,
+    });
+    expect(await streak.load(GUEST)).toBeNull();
+
+    expect(await rushPass.state(userId, new Date("2026-12-11T12:00:00Z"))).toMatchObject({
+      xp: 200,
+      claimedFree: [1],
+    });
+
+    expect(await hotShift.status(userId, "2026-12-11")).toMatchObject({
+      bestMoney: 400,
+      attempts: 1,
+      medals: ["bronze", "silver"],
     });
   });
 });

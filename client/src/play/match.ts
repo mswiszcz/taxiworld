@@ -244,6 +244,7 @@ export interface MatchSetup {
   shop?: ShopState | null;
   testDrive?: boolean;
   fromRookie?: boolean;
+  hotShift?: boolean;
   party?: {
     startTick: number | null;
     board: () => BoardRow[];
@@ -394,7 +395,9 @@ export class Match {
   }
 
   private get place(): string {
-    return this.setup.party ? PARTY_MAPS[this.setup.city].name : PUBLIC_PLACE;
+    return this.setup.party || this.setup.hotShift
+      ? PARTY_MAPS[this.setup.city].name
+      : PUBLIC_PLACE;
   }
 
   async start(): Promise<void> {
@@ -405,7 +408,11 @@ export class Match {
       });
     }
     const loading = new LoadingScreen(
-      this.setup.party ? { kicker: "Party map", name: this.place } : undefined,
+      this.setup.party
+        ? { kicker: "Party map", name: this.place }
+        : this.setup.hotShift
+          ? { kicker: "Daily Hot Shift", name: this.place }
+          : undefined,
     );
     this.loading = loading;
     this.container.replaceChildren(loading.root);
@@ -1470,7 +1477,8 @@ export class Match {
     if (!shop) return;
     this.quickChat?.close();
     if (import.meta.env.VITE_PLATFORM !== "poki") {
-      shop.balance = resultsBalance(shop.balance, event, this.shiftCoins);
+      shop.balance =
+        resultsBalance(shop.balance, event, this.shiftCoins) + (event.hotShift?.medalCoins ?? 0);
       if (shop.progress) {
         shop.progress = {
           ...shop.progress,
@@ -1539,6 +1547,7 @@ export class Match {
         firstShiftBonus: event.firstShiftBonus,
         coinBoostBonus: event.coinBoostBonus,
         testDrive: event.testDrive ?? this.setup.testDrive,
+        hotShift: event.hotShift,
         podium,
         selfNet: this.selfNet,
         guest: this.session.user.guest,

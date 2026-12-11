@@ -21,13 +21,16 @@ import { CityStore } from "./cities/cityStore.ts";
 import { todayFrom, type Today } from "./cities/days.ts";
 import { BatchedMetricsSink, CachedLeaderboard } from "./db/batchedMetrics.ts";
 import { ChallengeRepository } from "./db/challenges.ts";
+import { HotShiftRepository } from "./db/hotShift.ts";
 import { LoadoutRepository } from "./db/loadouts.ts";
 import { MetricsRepository } from "./db/metrics.ts";
 import { PassportRepository } from "./db/passport.ts";
 import { ProgressionRepository } from "./db/progression.ts";
+import { RushPassRepository } from "./db/rushPass.ts";
 import { SchoolRepository } from "./db/school.ts";
 import { DatabaseShiftSink } from "./db/shiftSink.ts";
 import { ShiftRepository } from "./db/shifts.ts";
+import { StreakRepository } from "./db/streak.ts";
 import { UserRepository } from "./db/users.ts";
 import { WalletRepository } from "./db/wallet.ts";
 import { WheelRepository } from "./db/wheel.ts";
@@ -51,12 +54,15 @@ import { registerPassportRoutes } from "./http/passport.ts";
 import { registerAdCreativeRoutes } from "./http/adCreatives.ts";
 import { registerAdModerationRoutes } from "./http/adModeration.ts";
 import { registerGameSocket } from "./http/gameSocket.ts";
+import { registerHotShiftAuthRoutes, registerHotShiftPublicRoutes } from "./http/hotShift.ts";
 import { registerMetricsRoutes } from "./http/metrics.ts";
 import { originMatcher } from "./http/origins.ts";
 import { registerPartyRoutes } from "./http/parties.ts";
 import { registerPublicRoutes } from "./http/public.ts";
+import { registerRushPassRoutes } from "./http/rushPass.ts";
 import { registerSchoolRoutes } from "./http/school.ts";
 import { registerShopRoutes } from "./http/shop.ts";
+import { registerStreakRoutes } from "./http/streak.ts";
 import { registerWalletRoutes } from "./http/wallet.ts";
 import { registerWheelRoutes } from "./http/wheel.ts";
 
@@ -117,6 +123,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const passport = new PassportRepository(options.pool);
   const progression = new ProgressionRepository(options.pool);
   const wheel = new WheelRepository(options.pool);
+  const streak = new StreakRepository(options.pool);
+  const rushPass = new RushPassRepository(options.pool);
+  const hotShift = new HotShiftRepository(options.pool);
   const adAdmins = options.adAdmins ?? [];
   const advertisers = new AdvertiserRepository(options.pool);
   const campaigns = new AdCampaignRepository(options.pool);
@@ -230,6 +239,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     worlds: worldHost,
     today,
   });
+  registerHotShiftPublicRoutes(app, { hotShift, today });
   if (sessions && adBonusStore && adPerks) {
     registerAuthRoutes(app, {
       pool: options.pool,
@@ -242,6 +252,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       loadouts,
       wheel,
       progression,
+      streak,
+      rushPass,
+      hotShift,
       adPerks,
       ownAccounts,
     });
@@ -267,6 +280,25 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
       metrics,
       today,
     });
+    registerStreakRoutes(app, {
+      pool: options.pool,
+      sessions,
+      wallet,
+      loadouts,
+      streak,
+      adPerks,
+      today,
+    });
+    registerRushPassRoutes(app, {
+      pool: options.pool,
+      sessions,
+      wallet,
+      loadouts,
+      rushPass,
+      adPerks,
+      today,
+    });
+    registerHotShiftAuthRoutes(app, { sessions, hotShift, today });
     registerChallengeRoutes(app, { sessions, challenges });
     registerPassportRoutes(app, { sessions, passport, cities, today });
     registerSchoolRoutes(app, { pool: options.pool, sessions, school, wallet, progression });
@@ -282,6 +314,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     today,
     wallet,
     adPerks,
+    hotShift,
     leanMode,
     maxCcu: options.maxCcu,
     ...(workerPool && { frames: workerPool.metrics }),

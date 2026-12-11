@@ -246,9 +246,10 @@ describe("pokiPlatform", () => {
     });
   });
 
-  describe("without Poki accounts", () => {
-    it("plays as a guest", () => {
+  describe("without Poki accounts or IAP", () => {
+    it("plays as a guest with supportsIap disabled", () => {
       expect(fakeSdk().platform.allowsOwnAccounts).toBe(false);
+      expect(fakeSdk().platform.supportsIap).toBe(false);
     });
   });
 });

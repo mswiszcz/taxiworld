@@ -3480,6 +3480,154 @@ dialog:not([open]) {
   margin: 0;
 }
 
+.streak-modal {
+  background: linear-gradient(180deg, rgba(20, 24, 48, 0.98), rgba(11, 14, 30, 0.98));
+  border: 3px solid var(--outline);
+  border-radius: 16px;
+  box-shadow:
+    0 0 0 2px var(--taxi),
+    0 10px 0 2px var(--outline);
+  max-width: 560px;
+  text-align: center;
+}
+
+.streak-modal[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.streak-modal::backdrop {
+  backdrop-filter: blur(4px);
+  background: rgba(10, 6, 30, 0.72);
+}
+
+.streak-grace-note {
+  background: rgba(255, 194, 26, 0.16);
+  border: 1px solid rgba(255, 194, 26, 0.45);
+  border-radius: 999px;
+  color: var(--taxi);
+  font-size: 12px;
+  font-weight: 700;
+  margin: 0 auto;
+  padding: 3px 12px;
+}
+
+.streak-grid {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+}
+
+.streak-day {
+  align-items: center;
+  background: rgba(255, 255, 255, 0.05);
+  border: 2px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 6px;
+}
+
+.streak-day.is-jackpot {
+  grid-column: span 2;
+}
+
+.streak-day.is-claimed {
+  border-color: rgba(61, 255, 122, 0.55);
+  background: rgba(61, 255, 122, 0.1);
+}
+
+.streak-day.is-today {
+  border-color: var(--taxi);
+  box-shadow: 0 0 0 2px rgba(255, 194, 26, 0.3);
+  background: rgba(255, 194, 26, 0.14);
+}
+
+.streak-day-num {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.streak-day-icon {
+  font-size: 20px;
+  line-height: 1.1;
+}
+
+.streak-day-label {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.streak-day-status {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.streak-day.is-today .streak-day-status {
+  color: var(--taxi);
+  font-weight: 800;
+}
+
+.streak-day.is-claimed .streak-day-status {
+  color: var(--go);
+  font-weight: 800;
+}
+
+.streak-result {
+  color: #ffe066;
+  font: 400 16px var(--display);
+  margin: 2px 0 0;
+  min-height: 1.4em;
+}
+
+.streak-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+
+@media (max-width: 520px) {
+  .streak-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.results-hotshift-medals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.results-hotshift-medal {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 10px;
+}
+
+.results-hotshift-medal.is-earned {
+  background: rgba(255, 194, 26, 0.16);
+  border-color: var(--taxi);
+  color: var(--taxi);
+}
+
+.results-hotshift-medal.is-new {
+  box-shadow: 0 0 0 2px rgba(61, 255, 122, 0.4);
+  color: var(--go);
+}
+
 .hud-banners {
   align-items: center;
   display: flex;

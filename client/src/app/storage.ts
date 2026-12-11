@@ -26,6 +26,7 @@ const SEEN_PASSENGER_INTROS_KEY = "taxiworld.seenPassengerIntros";
 const NEW_PASSENGER_PICKUPS_KEY = "taxiworld.newPassengerPickups";
 const SOLO_INTRO_KEY = "taxiworld.soloIntroDone";
 const TOUCH_LAYOUT_KEY = "taxiworld:touchLayout";
+const STREAK_AUTO_SHOWN_KEY = "taxiworld.streakAutoShownDay";
 
 export type Session = AuthResponse;
 
@@ -196,4 +197,13 @@ export function loadSoloIntroDone(): boolean {
 
 export function saveSoloIntroDone(done: boolean): void {
   write(SOLO_INTRO_KEY, done);
+}
+
+export function loadStreakAutoShownDay(): string | null {
+  const value = read(STREAK_AUTO_SHOWN_KEY);
+  return typeof value === "string" ? value : null;
+}
+
+export function saveStreakAutoShownDay(day: string): void {
+  write(STREAK_AUTO_SHOWN_KEY, day);
 }

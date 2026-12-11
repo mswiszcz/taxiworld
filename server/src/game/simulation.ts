@@ -24,6 +24,7 @@ import {
   NEXT_SHIFT_SECONDS,
   NITRO,
   PARTY,
+  PASSENGER_KINDS,
   PICKUP_RADIUS,
   PINBALL_EFFECT,
   POACH,
@@ -68,9 +69,13 @@ import {
   hasEffect,
   headingAlongNearestRoad,
   carContact,
+  hotShiftEarnedMedals,
+  hotShiftMedalCoins,
+  hotShiftNewlyEarnedMedals,
   isBlockade,
   isPassengerUnlocked,
   levelDataId,
+  mulberry32,
   passportPage,
   pathLength,
   pickFareDestination,
@@ -105,6 +110,7 @@ import {
   type FareRating,
   type GameEvent,
   type GarageTier,
+  type HotShiftShiftSummary,
   type InputMessage,
   type ItemId,
   type LicenceGrade,
@@ -274,6 +280,11 @@ export interface PartyMode {
   sharedClock: boolean;
 }
 
+export interface HotShiftMode {
+  day: string;
+  seed: number;
+}
+
 export interface SimulationOptions {
   city: CityRuntime;
   shifts: ShiftSink;
@@ -281,6 +292,7 @@ export interface SimulationOptions {
   random?: () => number;
   botTarget?: number;
   party?: PartyMode;
+  hotShift?: HotShiftMode;
   chaosOrbBots?: boolean;
 }
 
@@ -344,6 +356,7 @@ interface BankedShift {
   payout: number;
   firstShiftBonus?: number;
   coinBoostBonus?: number;
+  hotShift?: HotShiftShiftSummary;
   outcome?: ShiftOutcome;
 }
 
@@ -385,6 +398,7 @@ export class Simulation implements ItemContext {
   private readonly pilots = new Map<number, BotPilot>();
   private readonly random: () => number;
   private readonly shiftSpawns: Vec2[];
+  private readonly hotShiftSpawn: Vec2 | null = null;
   private readonly botTarget: number;
   private readonly chaosOrbBots: boolean;
   private readonly page: string[];
@@ -401,8 +415,10 @@ export class Simulation implements ItemContext {
   private events: GameEvent[] = [];
 
   constructor(private readonly options: SimulationOptions) {
-    this.random = options.random ?? Math.random;
-    this.botTarget = options.botTarget ?? WORLD_BOT_FILL;
+    this.random = options.hotShift
+      ? mulberry32(options.hotShift.seed)
+      : (options.random ?? Math.random);
+    this.botTarget = options.hotShift ? 0 : (options.botTarget ?? WORLD_BOT_FILL);
     this.chaosOrbBots = options.chaosOrbBots ?? process.env.CHAOS_ORB_BOTS_ENABLED !== "false";
     const { data, hotspots } = options.city;
     this.page = passportPage(data.landmarks, options.city.dropoffs);
@@ -419,6 +435,11 @@ export class Simulation implements ItemContext {
       .map((landmark) => landmark.position);
     this.coins = new CoinField(options.city.coinSites, hotspotSpots, this.random);
     this.shiftSpawns = innerSpawnPoints(data.spawnPoints, data.bounds, SHIFT_SPAWN_EDGE_MARGIN);
+    if (options.hotShift) {
+      const spawnRand = mulberry32((options.hotShift.seed ^ 0x9e3779b9) >>> 0);
+      this.hotShiftSpawn = this.shiftSpawns[Math.floor(spawnRand() * this.shiftSpawns.length)] ??
+        data.spawnPoints[0] ?? [0, 0];
+    }
     this.items = new ItemSystem(this);
     this.world = new CollisionWorld(data);
     this.traffic = new Traffic(options.city.network, TRAFFIC_MAX_CARS, this.random, this.world);
@@ -525,6 +546,7 @@ export class Simulation implements ItemContext {
       passport: this.passportFor(profile),
       stamps: new Map(),
       rep: profile.rep ?? 0,
+      hotShiftMedals: new Set(profile.hotShiftMedals ?? []),
     };
     this.byId.set(profile.id, cab);
     this.byNet.set(cab.net, cab);
@@ -538,6 +560,7 @@ export class Simulation implements ItemContext {
       }
       if (
         !profile.bot &&
+        !this.options.hotShift &&
         this.now >= PUBLIC_ROUND.hotDropThresholdSeconds &&
         this.now < this.roundEnd
       ) {
@@ -1153,7 +1176,11 @@ export class Simulation implements ItemContext {
     cab.car = createCarState(position, cab.car.heading, this.world);
   }
 
-  private beginShift(cab: Cab, seconds: number, position = this.randomShiftSpawn()): void {
+  private beginShift(
+    cab: Cab,
+    seconds: number,
+    position = this.hotShiftSpawn ?? this.randomShiftSpawn(),
+  ): void {
     Object.assign(cab, {
       car: createCarState(position, this.roadHeading(position), this.world),
       onShift: true,
@@ -1246,11 +1273,13 @@ export class Simulation implements ItemContext {
   }
 
   allowedPassengers(cab: Cab): PassengerKind[] {
+    if (this.options.hotShift) return [...PASSENGER_KINDS];
     return unlockedPassengersForTier(this.passengerTier(cab));
   }
 
   private worldAllowedPassengers(): PassengerKind[] | undefined {
     if (this.options.party) return undefined;
+    if (this.options.hotShift) return [...PASSENGER_KINDS];
     const humanTiers = [...this.byNet.values()]
       .filter((cab) => !cab.profile.bot)
       .map((cab) => tierForRep(cab.rep).tier);
@@ -2668,10 +2697,8 @@ export class Simulation implements ItemContext {
   }
 
   private endShift(cab: Cab): void {
-    const { grade, rank, ranked, payout, firstShiftBonus, coinBoostBonus, outcome } = this.bank(
-      cab,
-      true,
-    );
+    const { grade, rank, ranked, payout, firstShiftBonus, coinBoostBonus, hotShift, outcome } =
+      this.bank(cab, true);
     const bonus = outcome && this.adBonusFor(cab, outcome);
     const repEarned =
       outcome && !outcome.party
@@ -2706,6 +2733,7 @@ export class Simulation implements ItemContext {
       ...(cab.profile.testDrive && { testDrive: true }),
       ...(repEarned > 0 && { repEarned, tierBefore, tierAfter }),
       ...(podium && podium.length > 0 && { podium }),
+      ...(hotShift && { hotShift }),
       ...(outcome && {
         shiftRef: shiftWalletRef(outcome),
         stats: outcome.stats,
@@ -2737,6 +2765,15 @@ export class Simulation implements ItemContext {
     if (firstShiftBonus > 0) cab.firstShiftEligible = false;
     const coinBoostBonus = qualifiesPerks && cab.coinBoostShifts > 0 ? cab.wallet + payout : 0;
     if (qualifiesPerks && cab.coinBoostShifts > 0) cab.coinBoostShifts--;
+    const hotShiftDay = this.options.hotShift?.day;
+    let hotShift: HotShiftShiftSummary | undefined;
+    if (hotShiftDay) {
+      const medals = hotShiftEarnedMedals(cab.money);
+      const newMedals = hotShiftNewlyEarnedMedals(cab.money, [...cab.hotShiftMedals]);
+      for (const m of newMedals) cab.hotShiftMedals.add(m);
+      const medalCoins = hotShiftMedalCoins(newMedals);
+      hotShift = { day: hotShiftDay, medals, newMedals, medalCoins };
+    }
     this.round?.record(profile.id, cab.money, stats.fares, grade);
     const outcome: ShiftOutcome = {
       ownerId: profile.id,
@@ -2758,6 +2795,7 @@ export class Simulation implements ItemContext {
       ...(firstShiftBonus > 0 && { firstShiftBonus }),
       ...(coinBoostBonus > 0 && { coinBoostBonus }),
       party,
+      ...(hotShiftDay && { hotShiftDay }),
       playedAt: new Date(),
       stamps: stampViews(cab.stamps),
       metrics: {
@@ -2774,6 +2812,7 @@ export class Simulation implements ItemContext {
       payout,
       ...(firstShiftBonus > 0 && { firstShiftBonus }),
       ...(coinBoostBonus > 0 && { coinBoostBonus }),
+      ...(hotShift && { hotShift }),
       outcome,
     };
   }
@@ -2788,7 +2827,7 @@ export class Simulation implements ItemContext {
         position: [cab.car.x, cab.car.y],
         heading: cab.car.heading,
         allowedPassengers: this.allowedPassengers(cab),
-        ...(cab.spec.perk?.id === "vipMagnet" && { vipBias: true }),
+        ...(!this.options.hotShift && cab.spec.perk?.id === "vipMagnet" && { vipBias: true }),
       };
       everyone.push(watcher.position);
       watchers.push(watcher);

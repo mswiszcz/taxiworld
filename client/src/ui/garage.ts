@@ -17,6 +17,8 @@ import {
   type CityId,
   type CosmeticId,
   type CosmeticLoadout,
+  type RushPassClaimResponse,
+  type RushPassTrack,
   type ShopState,
   type StyleKind,
 } from "@taxiworld/shared";
@@ -113,7 +115,14 @@ export interface GarageOptions {
   personaDock?: HTMLElement;
   onClosePersona?: () => void;
   portalAds?: boolean;
+  supportsIap?: boolean;
   onOpenWheel?: () => void;
+  onOpenStreak?: () => void;
+  onClaimRushPass?: (
+    tier: number,
+    track: RushPassTrack,
+  ) => Promise<RushPassClaimResponse | undefined>;
+  onUnlockPremium?: () => void;
   onClaimCoinBoost?: () => Promise<number | undefined>;
   onTestDrive?: (car: CarId) => Promise<void>;
 }
@@ -126,6 +135,8 @@ export interface Garage {
     wheelFree?: boolean;
     coinBoostShifts?: number;
     challengeReady?: boolean;
+    streakClaimable?: boolean;
+    passClaimable?: boolean;
   }): void;
   focus(): void;
   home(): void;
@@ -400,8 +411,13 @@ export function garage(options: GarageOptions): Garage {
     party: options.party,
     school: options.school,
     portalAds: options.portalAds,
+    supportsIap: options.supportsIap,
     onPickTab: (panel) => apply({ pick: "panel", panel }),
     onOpenWheel: options.onOpenWheel,
+    onOpenStreak: options.onOpenStreak,
+    onClaimRushPass: options.onClaimRushPass,
+    onUnlockPremium: options.onUnlockPremium,
+    onPlayHotShift: () => apply({ pick: "hotShift" }),
     onClaimCoinBoost: options.onClaimCoinBoost
       ? async () => {
           if (busy || !options.onClaimCoinBoost) return;
@@ -424,6 +440,8 @@ export function garage(options: GarageOptions): Garage {
   let wheelFree = false;
   let coinBoostShifts = 0;
   let challengeReady = false;
+  let streakClaimable = false;
+  let passClaimable = false;
   let testDriveCar: CarId | undefined;
   const boostBadge = el("span", { class: "perk-active-badge", hidden: true });
   const homePerks = el("div", { class: "home-card-perks", hidden: true }, boostBadge);
@@ -819,7 +837,13 @@ export function garage(options: GarageOptions): Garage {
     }
     homePerks.hidden = !showBoostBadge;
 
-    const notes = homeNotifications({ shop, wheelFree, challengeReady });
+    const notes = homeNotifications({
+      shop,
+      wheelFree,
+      challengeReady,
+      streakClaimable,
+      passClaimable,
+    });
     const garageDot = homeDots.get("garage");
     if (garageDot) garageDot.hidden = !notes.garage;
     const rewardsDot = homeDots.get("rewards");
@@ -845,6 +869,8 @@ export function garage(options: GarageOptions): Garage {
       wheelFree,
       coinBoostShifts,
       challengeReady,
+      streakClaimable,
+      passClaimable,
       busy: busy || launching,
     });
   }
@@ -1357,6 +1383,8 @@ export function garage(options: GarageOptions): Garage {
       if (perks.wheelFree !== undefined) wheelFree = perks.wheelFree;
       if (perks.coinBoostShifts !== undefined) coinBoostShifts = perks.coinBoostShifts;
       if (perks.challengeReady !== undefined) challengeReady = perks.challengeReady;
+      if (perks.streakClaimable !== undefined) streakClaimable = perks.streakClaimable;
+      if (perks.passClaimable !== undefined) passClaimable = perks.passClaimable;
       renderPerks();
     },
     focus() {

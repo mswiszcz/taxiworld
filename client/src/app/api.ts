@@ -21,12 +21,19 @@ import type {
   SchoolState,
   StyleKind,
   CreatePartyResponse,
+  HotShiftLeaderboardEntry,
+  HotShiftStatus,
   LeaderboardEntry,
   LeaderboardPeriod,
   PartyLookupResponse,
   PassportResponse,
+  RushPassClaimResponse,
+  RushPassState,
+  RushPassTrack,
   ShopItemId,
   ShopState,
+  StreakClaimResponse,
+  StreakState,
   TuningSlot,
   WheelSpinMode,
   WheelSpinResponse,
@@ -391,6 +398,44 @@ export function spinWheel(token: string, mode: WheelSpinMode): Promise<WheelSpin
     return Promise.resolve(result);
   }
   return post("/api/wheel/spin", token, { mode });
+}
+
+export function fetchStreak(token: string): Promise<StreakState> {
+  if (isLocalPoki()) return Promise.resolve(pokiProfile.streak());
+  return request("/api/streak", {}, token);
+}
+
+export function claimStreak(token: string): Promise<StreakClaimResponse> {
+  if (isLocalPoki()) return Promise.resolve(pokiProfile.claimStreak());
+  return post("/api/streak/claim", token, {});
+}
+
+export function fetchRushPass(token: string): Promise<RushPassState> {
+  if (isLocalPoki()) return Promise.resolve(pokiProfile.rushPass());
+  return request("/api/rush-pass", {}, token);
+}
+
+export function claimRushPass(
+  token: string,
+  tier: number,
+  track: RushPassTrack,
+): Promise<RushPassClaimResponse> {
+  if (isLocalPoki()) return Promise.resolve(pokiProfile.claimRushPass(tier, track));
+  return post("/api/rush-pass/claim", token, { tier, track });
+}
+
+export function fetchHotShift(token: string): Promise<HotShiftStatus> {
+  if (isLocalPoki()) return Promise.resolve(pokiProfile.hotShift());
+  return request("/api/hot-shift", {}, token);
+}
+
+export function fetchHotShiftLeaderboard(
+  day?: string,
+  limit = 20,
+): Promise<HotShiftLeaderboardEntry[]> {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (day) params.set("day", day);
+  return request(`/api/hot-shift/leaderboard?${params.toString()}`);
 }
 
 export function postFirstDrive(

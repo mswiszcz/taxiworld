@@ -229,4 +229,65 @@ describe("LocalProfileStore", () => {
     now += td.expiresInSeconds * 1000 + 1;
     expect(store.perks().testDriveCar).toBeNull();
   });
+
+  it("tracks 7-day UTC streak, Rush Pass XP/claims, and Hot Shift medals offline", () => {
+    let now = Date.parse("2026-12-10T12:00:00Z");
+    const store = new LocalProfileStore({
+      storage: memoryStorage(),
+      now: () => now,
+      random: () => 0,
+      uuid: () => "12345678",
+    });
+
+    // Streak Day 1 -> 100 coins, repeat claim blocked
+    const s1 = store.claimStreak();
+    expect(s1.claimedDayIndex).toBe(0);
+    expect(s1.shop.balance).toBe(100);
+    expect(() => store.claimStreak()).toThrowError(ApiError);
+
+    // Next UTC day -> Day 2 decal
+    now += 86_400_000;
+    const s2 = store.claimStreak();
+    expect(s2.claimedDayIndex).toBe(1);
+    expect(s2.shop.owned).toContain("graphicBolt");
+
+    // Hot Shift shift awards progressive medals & Rush Pass XP
+    store.applyShift(
+      {
+        ...shiftOverEvent({
+          shiftRef: "hs-1",
+          money: 380,
+          walletEarned: 0,
+          payout: 0,
+          repEarned: 200,
+        }),
+        hotShift: {
+          day: "2026-12-11",
+          medals: ["bronze", "silver"],
+          newMedals: ["bronze", "silver"],
+          medalCoins: 115,
+        },
+      },
+      "london-westminster",
+      [],
+    );
+    expect(store.hotShift()).toMatchObject({
+      day: "2026-12-11",
+      bestMoney: 380,
+      attempts: 1,
+      medals: ["bronze", "silver"],
+    });
+    expect(store.shopState().balance).toBe(215);
+    expect(store.shiftUpdate("london-westminster", "cabbie").hotShiftMedals).toEqual([
+      "bronze",
+      "silver",
+    ]);
+
+    const pass = store.rushPass();
+    expect(pass.tier).toBeGreaterThanOrEqual(2);
+    const claimed = store.claimRushPass(1, "free");
+    expect(claimed.reward).toMatchObject({ kind: "coins", amount: 75 });
+    expect(() => store.claimRushPass(1, "free")).toThrowError(ApiError);
+    expect(() => store.claimRushPass(1, "premium")).toThrowError(ApiError);
+  });
 });

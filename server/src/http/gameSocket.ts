@@ -5,6 +5,7 @@ import {
   encodePersona,
   ownsCar,
   sanitisePersona,
+  type CityId,
   type HelloMessage,
   type PokiShiftUpdate,
   type PublicCityId,
@@ -15,6 +16,7 @@ import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest }
 import type { WebSocket } from "ws";
 import type { Identity, SessionStore } from "../auth/sessions.ts";
 import { isAcceptedDay, type Today } from "../cities/days.ts";
+import type { HotShiftRepository } from "../db/hotShift.ts";
 import type { UserRepository } from "../db/users.ts";
 import type { WalletRepository } from "../db/wallet.ts";
 import type { AdPerksStore } from "../game/adPerksStore.ts";
@@ -58,6 +60,7 @@ export interface GameSocketDeps {
   today: Today;
   wallet?: WalletRepository;
   adPerks?: AdPerksStore;
+  hotShift?: HotShiftRepository;
   frames?: FrameMetrics;
   leanMode?: boolean;
   maxCcu?: number;
@@ -104,6 +107,7 @@ class GameConnection implements HostClient {
   private world: WorldHandle | null = null;
   private party: Party | null = null;
   private publicJoin: { city: PublicCityId; day: string; profile: CabProfile } | null = null;
+  private hotShiftJoin: { city: CityId; day: string; profile: CabProfile } | null = null;
   private requeueing = false;
   private userId: string | null = null;
   private badMessages = 0;
@@ -158,12 +162,18 @@ class GameConnection implements HostClient {
   private receive(raw: string, isBinary: boolean): void {
     if (this.phase === "closed" || this.exceedsRate()) return;
     if (!isBinary && this.phase === "playing" && this.world && this.userId) {
-      if (this.publicJoin && raw.includes("startShift")) {
+      if ((this.publicJoin || this.hotShiftJoin) && raw.includes("startShift")) {
         const parsed = parseClientMessage(raw);
         if (parsed?.t === "startShift") {
           const cab = this.world.find(this.userId);
-          if (cab && !cab.onShift && !this.publicJoin.profile.testDrive) {
-            void this.requeuePublicWave(parsed.profile);
+          if (
+            cab &&
+            !cab.onShift &&
+            !this.publicJoin?.profile.testDrive &&
+            !this.hotShiftJoin?.profile.testDrive
+          ) {
+            if (this.hotShiftJoin) void this.requeueHotShift(parsed.profile);
+            else void this.requeuePublicWave(parsed.profile);
             return;
           }
         }
@@ -208,6 +218,7 @@ class GameConnection implements HostClient {
         ...(this.binarySnapshots && { binary: true }),
       };
       if (message.party !== undefined) await this.joinParty(message.party, profile);
+      else if (message.hotShift) await this.joinHotShift(message.city, message.day, profile);
       else await this.joinCity(message.city, message.day, profile);
       return;
     }
@@ -222,13 +233,17 @@ class GameConnection implements HostClient {
       this.lost("unavailable");
       return;
     }
-    const isPublic = message.party === undefined;
-    const [{ loadout, owned, rep }, passport, hasFirstShift, coinBoostShifts] = await Promise.all([
-      this.deps.loadouts.load(player.id, message.car),
-      isPublic ? this.loadPassport(player.id, message.city) : null,
-      isPublic && this.deps.wallet ? this.deps.wallet.hasFirstShiftBonus(player.id) : true,
-      isPublic && this.deps.adPerks ? this.deps.adPerks.getCoinBoost(player.id) : 0,
-    ]);
+    const isParty = message.party !== undefined;
+    const isHotShift = message.hotShift === true;
+    const isPublic = !isParty && !isHotShift;
+    const [{ loadout, owned, rep }, passport, hasFirstShift, coinBoostShifts, hotShiftMedals] =
+      await Promise.all([
+        this.deps.loadouts.load(player.id, message.car),
+        !isParty ? this.loadPassport(player.id, message.city) : null,
+        isPublic && this.deps.wallet ? this.deps.wallet.hasFirstShiftBonus(player.id) : true,
+        isPublic && this.deps.adPerks ? this.deps.adPerks.getCoinBoost(player.id) : 0,
+        isHotShift && this.deps.hotShift ? this.deps.hotShift.medals(player.id, message.day) : null,
+      ]);
     if (this.phase !== "authenticating") return;
     let testDrive = false;
     if (!ownsCar(owned, message.car)) {
@@ -253,9 +268,11 @@ class GameConnection implements HostClient {
       ...(testDrive && { testDrive: true }),
       ...(isPublic && !hasFirstShift && { firstShiftEligible: true }),
       ...(coinBoostShifts > 0 && { coinBoostShifts }),
+      ...(hotShiftMedals && hotShiftMedals.length > 0 && { hotShiftMedals }),
       ...(this.binarySnapshots && { binary: true }),
     };
     if (message.party !== undefined) await this.joinParty(message.party, profile);
+    else if (message.hotShift) await this.joinHotShift(message.city, message.day, profile);
     else await this.joinCity(message.city, message.day, profile);
   }
 
@@ -276,7 +293,7 @@ class GameConnection implements HostClient {
     return true;
   }
 
-  private async loadPassport(ownerId: string, city: PublicCityId): Promise<StampView[]> {
+  private async loadPassport(ownerId: string, city: CityId): Promise<StampView[]> {
     try {
       return await this.deps.passport.load(ownerId, city);
     } catch (error) {
@@ -324,6 +341,82 @@ class GameConnection implements HostClient {
     this.publicJoin = { city, day, profile: baseProfile };
     this.world = world;
     this.phase = "playing";
+  }
+
+  private async joinHotShift(city: CityId, day: string, profile: CabProfile): Promise<void> {
+    if (!isAcceptedDay(day, this.deps.today())) {
+      this.lost("unavailable");
+      return;
+    }
+    const baseProfile: CabProfile = { ...profile, startItem: undefined, firstShiftEligible: false };
+    const world = await this.deps.lobby.joinHotShift(city, day, baseProfile, this);
+    if (this.phase !== "authenticating") {
+      world?.disconnect(profile.id);
+      return;
+    }
+    if (!world) {
+      this.lost("unavailable");
+      return;
+    }
+    this.hotShiftJoin = { city, day, profile: baseProfile };
+    this.world = world;
+    this.phase = "playing";
+  }
+
+  private async requeueHotShift(pokiUpdate?: PokiShiftUpdate): Promise<void> {
+    const joined = this.hotShiftJoin;
+    const oldWorld = this.world;
+    const userId = this.userId;
+    if (!joined || !oldWorld || !userId || this.requeueing || this.phase !== "playing") return;
+    this.requeueing = true;
+    try {
+      let nextProfile: CabProfile;
+      if (this.deps.leanMode) {
+        nextProfile = pokiUpdate
+          ? {
+              ...applyPokiShiftUpdate(joined.profile, pokiUpdate),
+              firstShiftEligible: false,
+              startItem: undefined,
+            }
+          : { ...joined.profile, firstShiftEligible: false, startItem: undefined };
+      } else {
+        const [{ rep }, passport, medals] = await Promise.all([
+          this.deps.loadouts.load(userId, joined.profile.car),
+          this.loadPassport(userId, joined.city),
+          this.deps.hotShift ? this.deps.hotShift.medals(userId, joined.day) : [],
+        ]);
+        if (this.phase !== "playing") return;
+        nextProfile = {
+          ...joined.profile,
+          firstShiftEligible: false,
+          startItem: undefined,
+          hotShiftMedals: medals,
+          ...(rep !== undefined && { rep }),
+          ...(passport !== null && { passport }),
+        };
+      }
+      this.hotShiftJoin = { ...joined, profile: nextProfile };
+      oldWorld.disconnect(userId);
+      const nextWorld = await this.deps.lobby.joinHotShift(
+        joined.city,
+        joined.day,
+        nextProfile,
+        this,
+      );
+      if (this.phase !== "playing") {
+        nextWorld?.disconnect(userId);
+        return;
+      }
+      if (!nextWorld) {
+        this.lost("unavailable");
+        return;
+      }
+      this.world = nextWorld;
+    } catch (error) {
+      this.log.error({ err: error, userId }, "hot shift requeue failed");
+    } finally {
+      this.requeueing = false;
+    }
   }
 
   private async requeuePublicWave(pokiUpdate?: PokiShiftUpdate): Promise<void> {

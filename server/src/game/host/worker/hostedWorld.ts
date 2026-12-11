@@ -31,6 +31,7 @@ export class HostedWorld extends World {
       botTarget: options.botTarget,
       party: options.party,
       mood: options.mood,
+      hotShift: options.hotShift,
       adBonus: options.adBonus ? services.adBonus : undefined,
       ads: services.ads,
       log: services.log,

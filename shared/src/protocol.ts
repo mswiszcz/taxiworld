@@ -44,6 +44,7 @@ import { CAR_IDS, type CarId, type CarSpec } from "./roster.ts";
 import { defaultPersona, personaSchema } from "./persona.ts";
 import { QUICK_CHAT_IDS, type QuickChatId } from "./quickChat.ts";
 import { PARTY_MOOD_CHOICES, type CityMood } from "./moods.ts";
+import { HOT_SHIFT_CITY, HOT_SHIFT_MEDAL_IDS, type HotShiftShiftSummary } from "./hotShift.ts";
 
 export const inputSchema = z.object({
   t: z.literal("input"),
@@ -104,6 +105,7 @@ export const pokiShiftUpdateSchema = z.object({
   coinBoostShifts: z.number().int().min(0).max(20).default(0),
   startItem: z.enum(ITEM_IDS).optional(),
   testDrive: z.boolean().optional(),
+  hotShiftMedals: z.array(z.enum(HOT_SHIFT_MEDAL_IDS)).max(4).optional(),
 });
 export type PokiShiftUpdate = z.infer<typeof pokiShiftUpdateSchema>;
 
@@ -132,6 +134,14 @@ export const helloSchema = z.union([
     ...helloFields,
     city: z.enum(PUBLIC_CITIES),
     day: z.string().regex(DAY_KEY_PATTERN),
+    hotShift: z.undefined().optional(),
+    party: z.undefined().optional(),
+  }),
+  z.object({
+    ...helloFields,
+    city: z.literal(HOT_SHIFT_CITY),
+    day: z.string().regex(DAY_KEY_PATTERN),
+    hotShift: z.literal(true),
     party: z.undefined().optional(),
   }),
   z.object({
@@ -139,6 +149,7 @@ export const helloSchema = z.union([
     party: partyCodeSchema,
     city: z.undefined().optional(),
     day: z.undefined().optional(),
+    hotShift: z.undefined().optional(),
   }),
 ]);
 export type HelloMessage = z.infer<typeof helloSchema>;
@@ -778,6 +789,7 @@ export type GameEvent =
       shiftRef?: string;
       stats?: ShiftStats;
       stamps?: StampView[];
+      hotShift?: HotShiftShiftSummary;
     }
   | { kind: "propBroken"; net: number; prop: number }
   | { kind: "propRestored"; prop: number }
@@ -811,6 +823,7 @@ export interface WelcomeMessage {
   ads: AdAssignment[];
   passport: StampView[] | null;
   hotDrop?: boolean;
+  hotShift?: boolean;
   chargedStart?: ItemId;
   mood?: CityMood;
 }

@@ -5,24 +5,36 @@ import {
   COSMETIC_IDS,
   EMPTY_PROGRESS,
   GUEST_NAME_PATTERN,
+  HOT_SHIFT_CITY,
+  HOT_SHIFT_MEDALS,
+  HOT_SHIFT_MEDAL_IDS,
   LESSONS,
   LESSON_IDS,
   OFFENSIVE_NAME_ERROR,
   PASSPORT,
   PODIUM_BOOST,
+  RUSH_PASS_CHALLENGE_XP,
+  RUSH_PASS_HOT_SHIFT_MEDAL_XP,
+  RUSH_PASS_MAX_TIER,
+  RUSH_PASS_TIERS,
   SCHOOL,
   SCHOOL_STAR_REP,
+  STREAK_REWARDS,
   TUNING_PARTS,
   WALLET,
   WHEEL_MAX_AD_SPINS,
   WHEEL_SLICES,
   activeChallenges,
   advanceGoal,
+  currentRushSeason,
   dayKey,
   defaultPersona,
   encodePersona,
   fitsCar,
   formatUnlockError,
+  hotShiftMedalCoins,
+  hotShiftNewlyEarnedMedals,
+  hotShiftNextMedal,
   isCar,
   isLessonId,
   isOffensiveName,
@@ -38,6 +50,8 @@ import {
   pickWheelSlice,
   plateError,
   randomName,
+  resolveStreakState,
+  rushPassProgress,
   sanitisePersona,
   shopPrice,
   starsFor,
@@ -54,9 +68,12 @@ import {
   type CityId,
   type CosmeticId,
   type GameEvent,
+  type HotShiftMedalId,
+  type HotShiftStatus,
   type ItemId,
   type LessonResultResponse,
   type LessonStars,
+  type LicenceGrade,
   type OwnerProgress,
   type PartLoadout,
   type PartSlot,
@@ -64,10 +81,18 @@ import {
   type PodiumBoostResponse,
   type PokiHelloProfile,
   type PokiShiftUpdate,
+  type RushPassClaimResponse,
+  type RushPassRewardResult,
+  type RushPassState,
+  type RushPassTrack,
   type SchoolState,
   type ShopItemId,
   type ShopState,
   type StampView,
+  type StreakClaimResponse,
+  type StreakRecord,
+  type StreakRewardResult,
+  type StreakState,
   type StyleKind,
   type StyleLoadout,
   type TuningLoadout,
@@ -92,6 +117,21 @@ export interface StorageLike {
   setItem(key: string, value: string): void;
 }
 
+export interface LocalRushPassSeason {
+  xp: number;
+  premiumUnlocked: boolean;
+  claimedFree: number[];
+  claimedPremium: number[];
+}
+
+export interface LocalHotShiftState {
+  day: string;
+  bestMoney: number;
+  bestGrade: LicenceGrade | null;
+  attempts: number;
+  medals: HotShiftMedalId[];
+}
+
 export interface LocalProfileV1 {
   v: 1;
   id: string;
@@ -109,6 +149,9 @@ export interface LocalProfileV1 {
   schoolStars: LessonStars;
   challenges: Record<string, Record<string, { progress: number; done: boolean }>>;
   wheel: { day: string; freeUsed: boolean; adSpins: number };
+  streak: StreakRecord | null;
+  rushPass: Record<string, LocalRushPassSeason>;
+  hotShift: LocalHotShiftState | null;
   perks: {
     coinBoostShifts: number;
     testDrive: { car: CarId; expiresAt: number } | null;
@@ -404,6 +447,122 @@ export class LocalProfileStore {
     };
   }
 
+  streak(): StreakState {
+    const data = this.profile();
+    return resolveStreakState(data.streak, dayKey(new Date(this.now())));
+  }
+
+  claimStreak(): StreakClaimResponse {
+    const data = this.profile();
+    const today = dayKey(new Date(this.now()));
+    const current = resolveStreakState(data.streak, today);
+    if (!current.canClaim) throw new ApiError(409, "Daily streak already claimed today");
+    const dayIndex = current.activeDayIndex;
+    const rewardDef = STREAK_REWARDS[dayIndex]!;
+    data.streak = { dayIndex, lastClaimedDate: today };
+    let reward: StreakRewardResult;
+    if (rewardDef.kind === "coins") {
+      data.wallet += rewardDef.amount;
+      reward = { kind: "coins", amount: rewardDef.amount, label: rewardDef.label };
+    } else if (rewardDef.kind === "boost") {
+      data.perks.coinBoostShifts += rewardDef.shifts;
+      reward = { kind: "boost", shifts: rewardDef.shifts, label: rewardDef.label };
+    } else if (!data.owned.includes(rewardDef.item)) {
+      data.owned.push(rewardDef.item);
+      reward = { kind: "cosmetic", item: rewardDef.item, name: COSMETICS[rewardDef.item].name };
+    } else {
+      data.wallet += rewardDef.fallbackCoins;
+      reward = {
+        kind: "coins",
+        amount: rewardDef.fallbackCoins,
+        label: `${rewardDef.fallbackCoins} Coins`,
+      };
+    }
+    this.save(data);
+    return {
+      claimedDayIndex: dayIndex,
+      reward,
+      state: resolveStreakState(data.streak, today),
+      shop: this.shopState(),
+      ...(rewardDef.kind === "boost" ? { coinBoostShifts: data.perks.coinBoostShifts } : {}),
+    };
+  }
+
+  rushPass(): RushPassState {
+    const data = this.profile();
+    return this.buildRushPassState(data);
+  }
+
+  claimRushPass(tier: number, track: RushPassTrack): RushPassClaimResponse {
+    if (!Number.isInteger(tier) || tier < 1 || tier > RUSH_PASS_MAX_TIER) {
+      throw new ApiError(400, "Invalid Rush Pass tier");
+    }
+    const data = this.profile();
+    const at = new Date(this.now());
+    const season = currentRushSeason(at);
+    const entry = this.seasonEntry(data, season.seasonId);
+    const progress = rushPassProgress(entry.xp);
+    if (tier > progress.tier) throw new ApiError(403, "Tier not unlocked yet");
+    if (track === "premium" && !entry.premiumUnlocked) {
+      throw new ApiError(403, "Premium Rush Pass required");
+    }
+    const claimed = track === "free" ? entry.claimedFree : entry.claimedPremium;
+    if (claimed.includes(tier)) throw new ApiError(409, "Reward already claimed");
+    claimed.push(tier);
+    claimed.sort((a, b) => a - b);
+
+    const rewardDef = RUSH_PASS_TIERS[tier - 1]![track];
+    let reward: RushPassRewardResult;
+    if (rewardDef.kind === "coins") {
+      data.wallet += rewardDef.amount;
+      reward = { kind: "coins", amount: rewardDef.amount, label: rewardDef.label };
+    } else if (rewardDef.kind === "boost") {
+      data.perks.coinBoostShifts += rewardDef.shifts;
+      reward = { kind: "boost", shifts: rewardDef.shifts, label: rewardDef.label };
+    } else {
+      const itemId = rewardDef.kind === "cosmetic" ? rewardDef.item : rewardDef.car;
+      const itemName =
+        rewardDef.kind === "cosmetic" ? COSMETICS[rewardDef.item].name : CARS[rewardDef.car].name;
+      if (!data.owned.includes(itemId)) {
+        data.owned.push(itemId);
+        reward = { kind: "item", item: itemId, name: itemName };
+      } else {
+        data.wallet += rewardDef.fallbackCoins;
+        reward = {
+          kind: "coins",
+          amount: rewardDef.fallbackCoins,
+          label: `${rewardDef.fallbackCoins} Coins`,
+        };
+      }
+    }
+    this.save(data);
+    return {
+      tier,
+      track,
+      reward,
+      state: this.buildRushPassState(data),
+      shop: this.shopState(),
+      ...(rewardDef.kind === "boost" ? { coinBoostShifts: data.perks.coinBoostShifts } : {}),
+    };
+  }
+
+  hotShift(): HotShiftStatus {
+    const data = this.profile();
+    const today = dayKey(new Date(this.now()));
+    const current = data.hotShift?.day === today ? data.hotShift : null;
+    const bestMoney = current?.bestMoney ?? 0;
+    return {
+      day: today,
+      city: HOT_SHIFT_CITY,
+      bestMoney,
+      bestGrade: current?.bestGrade ?? null,
+      attempts: current?.attempts ?? 0,
+      medals: current ? [...current.medals] : [],
+      nextMedal: hotShiftNextMedal(bestMoney),
+      allMedals: HOT_SHIFT_MEDALS,
+    };
+  }
+
   perks(): AdPerksState {
     const data = this.pruneExpiredPerks(this.profile());
     return {
@@ -477,6 +636,8 @@ export class LocalProfileStore {
     }
 
     data.progress.rep += event.repEarned ?? 0;
+    const season = this.seasonEntry(data, currentRushSeason(new Date(this.now())).seasonId);
+    season.xp += event.repEarned ?? 0;
     data.progress.shifts += 1;
     data.progress.bestGrade = maxGrade(data.progress.bestGrade, event.grade);
     if (event.stats) {
@@ -488,11 +649,34 @@ export class LocalProfileStore {
       data.progress.poaches += event.stats.poaches;
       data.progress.smashes += event.stats.smashes;
       data.progress.speedy += event.stats.speedy;
-      data.wallet += this.advanceChallenges(data, event.stats);
+      const challengeOutcome = this.advanceChallenges(data, event.stats);
+      data.wallet += challengeOutcome.reward;
+      season.xp += challengeOutcome.xp;
     } else {
       data.progress.fares += event.fares;
       data.progress.poaches += event.poaches;
       data.progress.money += Math.max(0, Math.floor(event.money));
+    }
+    if (event.hotShift) {
+      const hsDay = event.hotShift.day;
+      const existing =
+        data.hotShift?.day === hsDay
+          ? data.hotShift
+          : { day: hsDay, bestMoney: 0, bestGrade: null, attempts: 0, medals: [] };
+      const newMedals = hotShiftNewlyEarnedMedals(event.money, existing.medals);
+      if (newMedals.length > 0) {
+        data.wallet += hotShiftMedalCoins(newMedals);
+        season.xp += newMedals.length * RUSH_PASS_HOT_SHIFT_MEDAL_XP;
+      }
+      data.hotShift = {
+        day: hsDay,
+        attempts: existing.attempts + 1,
+        bestMoney: Math.max(existing.bestMoney, event.money),
+        bestGrade: existing.bestGrade ? maxGrade(existing.bestGrade, event.grade) : event.grade,
+        medals: HOT_SHIFT_MEDAL_IDS.filter(
+          (id) => existing.medals.includes(id) || newMedals.includes(id),
+        ),
+      };
     }
 
     this.save(data);
@@ -525,6 +709,11 @@ export class LocalProfileStore {
       gold,
     }));
     const testDrive = data.perks.testDrive?.car === car;
+    const today = dayKey(new Date(this.now()));
+    const hotShiftMedals =
+      data.hotShift?.day === today && data.hotShift.medals.length > 0
+        ? [...data.hotShift.medals]
+        : undefined;
     return {
       rep: data.progress.rep,
       loadout: {
@@ -537,6 +726,7 @@ export class LocalProfileStore {
       coinBoostShifts: data.perks.coinBoostShifts,
       ...(data.perks.startItem ? { startItem: data.perks.startItem } : {}),
       ...(testDrive ? { testDrive: true } : {}),
+      ...(hotShiftMedals ? { hotShiftMedals } : {}),
     };
   }
 
@@ -590,10 +780,11 @@ export class LocalProfileStore {
   private advanceChallenges(
     data: LocalProfileV1,
     stats: NonNullable<Extract<GameEvent, { kind: "shiftOver" }>["stats"]>,
-  ): number {
+  ): { reward: number; xp: number } {
     const at = new Date(this.now());
     const activeKeys = new Set<string>();
     let reward = 0;
+    let xp = 0;
     for (const period of PERIODS) {
       const key = periodKey(period, at);
       activeKeys.add(key);
@@ -603,13 +794,39 @@ export class LocalProfileStore {
         const progress = advanceGoal(goal, entry.progress, stats);
         const newlyDone = !entry.done && progress >= goal.target;
         saved[goal.id] = { progress, done: entry.done || newlyDone };
-        if (newlyDone) reward += goal.reward;
+        if (newlyDone) {
+          reward += goal.reward;
+          xp += RUSH_PASS_CHALLENGE_XP[period];
+        }
       }
     }
     for (const key of Object.keys(data.challenges)) {
       if (!activeKeys.has(key)) delete data.challenges[key];
     }
-    return reward;
+    return { reward, xp };
+  }
+
+  private seasonEntry(data: LocalProfileV1, seasonId: string): LocalRushPassSeason {
+    return (data.rushPass[seasonId] ??= {
+      xp: 0,
+      premiumUnlocked: false,
+      claimedFree: [],
+      claimedPremium: [],
+    });
+  }
+
+  private buildRushPassState(data: LocalProfileV1): RushPassState {
+    const season = currentRushSeason(new Date(this.now()));
+    const entry = this.seasonEntry(data, season.seasonId);
+    return {
+      ...season,
+      xp: entry.xp,
+      ...rushPassProgress(entry.xp),
+      premiumUnlocked: entry.premiumUnlocked,
+      claimedFree: [...entry.claimedFree],
+      claimedPremium: [...entry.claimedPremium],
+      tiers: RUSH_PASS_TIERS,
+    };
   }
 
   private computedProgress(data: LocalProfileV1): OwnerProgress {
@@ -662,6 +879,9 @@ export class LocalProfileStore {
       schoolStars: emptySchoolStars(),
       challenges: {},
       wheel: { day: dayKey(new Date(this.now())), freeUsed: false, adSpins: 0 },
+      streak: null,
+      rushPass: {},
+      hotShift: null,
       perks: {
         coinBoostShifts: 0,
         testDrive: null,
@@ -702,6 +922,9 @@ export class LocalProfileStore {
         schoolStars: { ...emptySchoolStars(), ...(parsed.schoolStars ?? {}) },
         challenges: parsed.challenges ?? {},
         wheel: parsed.wheel ?? { day: dayKey(new Date(this.now())), freeUsed: false, adSpins: 0 },
+        streak: parsed.streak ?? null,
+        rushPass: parsed.rushPass ?? {},
+        hotShift: parsed.hotShift ?? null,
         perks: {
           coinBoostShifts: parsed.perks?.coinBoostShifts ?? 0,
           testDrive: parsed.perks?.testDrive ?? null,

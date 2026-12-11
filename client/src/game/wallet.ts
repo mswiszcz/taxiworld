@@ -42,6 +42,7 @@ export interface ShiftBonusLines {
   adBonus?: number;
   firstShiftBonus?: number;
   coinBoostBonus?: number;
+  medalCoins?: number;
 }
 
 export function shiftPayoutLines(
@@ -53,14 +54,16 @@ export function shiftPayoutLines(
     adBonus = 0,
     firstShiftBonus = 0,
     coinBoostBonus = 0,
+    medalCoins = 0,
   } = typeof extras === "number" ? { adBonus: extras } : extras;
   const lines: PayoutLine[] = [{ label: WALLET.currency, amount: walletEarned }];
   if (payout > 0) lines.push({ label: "shift bonus", amount: payout });
   if (firstShiftBonus > 0) lines.push({ label: "first shift bonus", amount: firstShiftBonus });
   if (coinBoostBonus > 0) lines.push({ label: "2× coin boost", amount: coinBoostBonus });
+  if (medalCoins > 0) lines.push({ label: "Daily Medal Bonus", amount: medalCoins });
   if (adBonus > 0) lines.push({ label: "ad bonus", amount: adBonus });
   return {
     lines,
-    total: walletEarned + payout + firstShiftBonus + coinBoostBonus + adBonus,
+    total: walletEarned + payout + firstShiftBonus + coinBoostBonus + medalCoins + adBonus,
   };
 }

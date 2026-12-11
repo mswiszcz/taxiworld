@@ -1,6 +1,7 @@
 import {
   CAR_IDS,
   CARS,
+  HOT_SHIFT_CITY,
   LESSONS,
   LESSON_IDS,
   PARTY,
@@ -195,6 +196,7 @@ function showLanding(notice?: string): void {
       drive: async (name, loadout, shop) => play(await sessionFor(name), loadout, shop),
       solo: async (_name, loadout, shop) => startSolo(loadout, shop, "solo"),
       school: async (name, loadout) => openSchool(await sessionFor(name), loadout),
+      hotShift: async (name, loadout, shop) => playHotShift(await sessionFor(name), loadout, shop),
       friends: async (name, loadout) => {
         const session = await sessionFor(name);
         const party = await createParty(session.token);
@@ -525,6 +527,73 @@ async function play(
                   profile: pokiProfile.helloProfile(
                     "london",
                     driveLoadout.car,
+                    session.user.username,
+                  ),
+                }
+              : {}),
+          }),
+        }),
+    },
+  );
+  mount(container, "silent", () => match.dispose());
+  void match.start();
+}
+
+async function playHotShift(
+  session: Session,
+  loadout: Loadout,
+  shop: ShopState | null,
+  renewed = false,
+): Promise<void> {
+  const entryGeneration = generation;
+  const { Match } = await import("./play/match.ts");
+  if (entryGeneration !== generation) return;
+  const container = document.createElement("div");
+  container.className = "match";
+  const carLocked = (message: string) => {
+    resetCar();
+    showLanding(message);
+  };
+  const match = new Match(
+    container,
+    session,
+    loadout,
+    kit,
+    {
+      exit: () => showLanding(),
+      unauthorized: () =>
+        sessionExpired(session, renewed, "Hot Shift", (fresh) =>
+          playHotShift(fresh, loadout, shop, true),
+        ),
+      carLocked,
+    },
+    {
+      city: HOT_SHIFT_CITY,
+      hotShift: true,
+      shop:
+        shop ?? (import.meta.env.VITE_PLATFORM === "poki" ? pokiProfile.shopState() : undefined),
+      connect: (handlers, day) =>
+        new GameSocket(gameSocketUrl(), {
+          ...handlers,
+          ended: (code) => {
+            if (code === CLOSE_REPLACED) showLanding(ANOTHER_TAB_NOTICE);
+            if (code === CLOSE_CAR_LOCKED) carLocked(CAR_LOCKED_NOTICE);
+          },
+          hello: () => ({
+            t: "hello",
+            token: session.token,
+            city: HOT_SHIFT_CITY,
+            day,
+            hotShift: true,
+            car: loadout.car,
+            persona: loadout.persona,
+            body: loadout.body,
+            platform: platform.id,
+            ...(import.meta.env.VITE_PLATFORM === "poki"
+              ? {
+                  profile: pokiProfile.helloProfile(
+                    HOT_SHIFT_CITY,
+                    loadout.car,
                     session.user.username,
                   ),
                 }

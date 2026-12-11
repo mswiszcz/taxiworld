@@ -6,7 +6,12 @@ const noop = () => undefined;
 const unsubscribed = () => noop;
 
 type WebFlags =
-  "allowsOwnAccounts" | "inviteLink" | "touchDevice" | "ownsFullscreen" | "billboards";
+  | "allowsOwnAccounts"
+  | "supportsIap"
+  | "inviteLink"
+  | "touchDevice"
+  | "ownsFullscreen"
+  | "billboards";
 
 export const withoutSdk: Omit<Platform, WebFlags> = {
   id: "web",
@@ -26,6 +31,7 @@ export const withoutSdk: Omit<Platform, WebFlags> = {
 export const webPlatform: Platform = {
   ...withoutSdk,
   allowsOwnAccounts: false,
+  supportsIap: true,
   inviteLink: async (code) => new URL(partyPath(code), window.location.origin).toString(),
   get touchDevice() {
     return isTouchMode();
@@ -37,6 +43,7 @@ export const webPlatform: Platform = {
 export const offlinePortalPlatform: Platform = {
   ...withoutSdk,
   allowsOwnAccounts: false,
+  supportsIap: false,
   inviteLink: async () => null,
   get touchDevice() {
     return isTouchMode();

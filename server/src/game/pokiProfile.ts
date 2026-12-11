@@ -76,6 +76,7 @@ export function sanitizePokiProfile(
     ...(profile.coinBoostShifts > 0 && { coinBoostShifts: profile.coinBoostShifts }),
     ...(profile.startItem && { startItem: profile.startItem }),
     ...(profile.testDrive && { testDrive: true }),
+    ...(profile.hotShiftMedals && { hotShiftMedals: profile.hotShiftMedals }),
   };
 }
 
@@ -88,6 +89,7 @@ export function applyPokiShiftUpdate(base: CabProfile, update: PokiShiftUpdate):
     firstShiftEligible: update.firstShiftEligible,
     coinBoostShifts: update.coinBoostShifts,
     startItem: update.startItem,
+    ...(update.hotShiftMedals && { hotShiftMedals: update.hotShiftMedals }),
     ...(update.testDrive ? { testDrive: true } : { testDrive: false }),
   };
 }

@@ -43,7 +43,7 @@ export interface WorldClient {
 // after the call. onEmpty is skipped on that tick and fires on any later tick with no humans.
 export type WorldOptions = Pick<
   SimulationOptions,
-  "random" | "botTarget" | "party" | "adBonus" | "chaosOrbBots"
+  "random" | "botTarget" | "party" | "hotShift" | "adBonus" | "chaosOrbBots"
 > & {
   mood?: CityMood;
   onEmpty?: (world: World) => void;
@@ -104,6 +104,7 @@ export class World {
     const cab = resumed ?? this.simulation.join(profile);
     const hotDrop =
       !this.options.party &&
+      !this.options.hotShift &&
       !resumed &&
       this.simulation.roundElapsed >= PUBLIC_ROUND.hotDropThresholdSeconds;
     const chargedStart =
@@ -125,6 +126,7 @@ export class World {
       ads: this.ads,
       passport: cab.passport && stampViews(cab.passport),
       ...(hotDrop && { hotDrop: true }),
+      ...(this.options.hotShift && { hotShift: true }),
       ...(chargedStart && { chargedStart }),
       mood: this.mood,
     });

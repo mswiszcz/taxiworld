@@ -1,6 +1,7 @@
 import {
   CARS,
   EMPTY_PROGRESS,
+  HOT_SHIFT_MEDALS,
   ITEMS,
   nextLicenceGrade,
   nextTierForRep,
@@ -9,6 +10,7 @@ import {
   type CarId,
   type ChallengesResponse,
   type GarageTier,
+  type HotShiftShiftSummary,
   type LicenceGrade,
   type OwnerProgress,
   type PodiumEntry,
@@ -52,6 +54,7 @@ export interface ResultsCard {
   firstShiftBonus?: number;
   coinBoostBonus?: number;
   testDrive?: boolean;
+  hotShift?: HotShiftShiftSummary;
   solo?: { mode: "rookie" | "solo" };
   podium?: readonly PodiumEntry[];
   selfNet?: number;
@@ -260,6 +263,7 @@ export function resultsView(
   const bonusExtras = {
     firstShiftBonus: results.firstShiftBonus,
     coinBoostBonus: results.coinBoostBonus,
+    medalCoins: results.hotShift?.medalCoins,
   };
   const payout = shiftPayoutLines(results.walletEarned, results.payout, bonusExtras);
   const wallet = el(
@@ -308,9 +312,11 @@ export function resultsView(
   const loginHint = guestLoginHint(platform);
   const footnoteText = solo
     ? "Practice mode does not award Cab Coins or leaderboard score."
-    : results.guest
-      ? [keepPrompt, loginHint].filter(Boolean).join(" · ")
-      : "Saved to your London leaderboard.";
+    : results.hotShift
+      ? "Saved to today's Daily Hot Shift leaderboard."
+      : results.guest
+        ? [keepPrompt, loginHint].filter(Boolean).join(" · ")
+        : "Saved to your London leaderboard.";
   const notice = el("p", { class: "results-notice ink", role: "status" });
 
   let disposed = false;
@@ -448,6 +454,31 @@ export function resultsView(
           }),
         )
       : undefined;
+  const hotShiftMedals = results.hotShift
+    ? (() => {
+        const earned = new Set(results.hotShift.medals);
+        const fresh = new Set(results.hotShift.newMedals);
+        return el(
+          "div",
+          { class: "results-hotshift-medals", "aria-label": "Daily Hot Shift medals" },
+          ...HOT_SHIFT_MEDALS.map((medal) =>
+            el(
+              "span",
+              {
+                class: [
+                  "results-hotshift-medal",
+                  earned.has(medal.id) ? "is-earned" : "",
+                  fresh.has(medal.id) ? "is-new" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" "),
+              },
+              `${medal.name}${fresh.has(medal.id) ? " NEW!" : ""}`,
+            ),
+          ),
+        );
+      })()
+    : null;
   const card = el(
     "div",
     {
@@ -473,7 +504,13 @@ export function resultsView(
         el(
           "p",
           { class: "results-kicker ink", "aria-hidden": "true" },
-          solo ? (solo.mode === "rookie" ? "Rookie run" : "Solo practice") : "Meter off",
+          solo
+            ? solo.mode === "rookie"
+              ? "Rookie run"
+              : "Solo practice"
+            : results.hotShift
+              ? `Daily Hot Shift · ${results.hotShift.day}`
+              : "Meter off",
         ),
         el(
           "h2",
@@ -482,11 +519,14 @@ export function resultsView(
             ? solo.mode === "rookie"
               ? "Ready for London!"
               : "Solo shift complete!"
-            : results.testDrive
-              ? "Test drive complete!"
-              : "Shift complete!",
+            : results.hotShift
+              ? "Hot Shift complete!"
+              : results.testDrive
+                ? "Test drive complete!"
+                : "Shift complete!",
         ),
       ),
+      hotShiftMedals,
       results.testDrive &&
         el("p", { class: "results-testdrive-note ink" }, "Buy this cab in the Garage!"),
       solo &&

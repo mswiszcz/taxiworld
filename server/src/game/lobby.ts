@@ -1,4 +1,10 @@
-import { PUBLIC_ROUND, pickPublicMood, type CityId, type PublicCityId } from "@taxiworld/shared";
+import {
+  PUBLIC_ROUND,
+  hotShiftSeed,
+  pickPublicMood,
+  type CityId,
+  type PublicCityId,
+} from "@taxiworld/shared";
 import type { CabProfile } from "./cab.ts";
 import type { HostClient, HostedWorldOptions, WorldHandle, WorldHost } from "./host/types.ts";
 
@@ -44,6 +50,31 @@ export class Lobby {
         )
         .sort((a, b) => b.humans - a.humans)[0] ??
       this.openWorld(cityId, day);
+    world.add(profile, client);
+    return world;
+  }
+
+  async joinHotShift(
+    cityId: CityId,
+    day: string,
+    profile: CabProfile,
+    client: HostClient,
+  ): Promise<WorldHandle | null> {
+    if (!(await this.host.hasCity(cityId, day))) return null;
+    const world = this.host.open(`${cityId}-hotshift-${this.nextWorldId++}`, cityId, {
+      day,
+      botTarget: 0,
+      adBonus: false,
+      hotShift: { day, seed: hotShiftSeed(day, cityId) },
+      onEmpty: (empty) => this.closeWorld(empty),
+      onLost: (lost) => {
+        this.worlds.delete(lost.id);
+        this.openedAt.delete(lost.id);
+      },
+    });
+    this.worlds.set(world.id, world);
+    this.openedAt.set(world.id, this.clock());
+    world.start();
     world.add(profile, client);
     return world;
   }

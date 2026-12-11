@@ -43,6 +43,18 @@ interface LeaderboardEntryRow {
   playedAt: string;
 }
 
+interface HotShiftScoreRow {
+  day: string;
+  ownerId: string;
+  displayName: string;
+  car: CarId;
+  money: number;
+  fares: number;
+  grade: LicenceGrade;
+  attempts: number;
+  playedAt: string;
+}
+
 export function ownerSampleHit(ownerId: string, sampleRate: number): boolean {
   if (sampleRate >= 1) return true;
   if (sampleRate <= 0) return false;
@@ -73,9 +85,11 @@ export class BatchedMetricsSink implements ShiftSink {
   private shiftQueue: ShiftOutcome[] = [];
   private clientQueue: ClientMetricEntry[] = [];
   private leaderboardQueue: LeaderboardEntryRow[] = [];
+  private hotShiftQueue: HotShiftScoreRow[] = [];
   private flushedShifts = 0;
   private flushedClients = 0;
   private flushedLeaderboard = 0;
+  private flushedHotShift = 0;
   private flushErrors = 0;
   private inFlight: Promise<void> | null = null;
   private stopped = false;
@@ -103,18 +117,32 @@ export class BatchedMetricsSink implements ShiftSink {
     if (this.enableLeaderboard && !outcome.party && outcome.money > 0) {
       const playedAt = outcome.playedAt.toISOString();
       const displayName = outcome.displayName ?? "Cabby";
-      for (const period of ["all", "day", "week"] as const) {
-        this.leaderboardQueue.push({
-          city: outcome.city,
-          periodKey: leaderboardPeriodKey(period, outcome.playedAt),
+      if (outcome.hotShiftDay) {
+        this.hotShiftQueue.push({
+          day: outcome.hotShiftDay,
           ownerId: outcome.ownerId,
           displayName,
           car: outcome.car,
           money: outcome.money,
           fares: outcome.fares,
           grade: outcome.grade,
+          attempts: 1,
           playedAt,
         });
+      } else {
+        for (const period of ["all", "day", "week"] as const) {
+          this.leaderboardQueue.push({
+            city: outcome.city,
+            periodKey: leaderboardPeriodKey(period, outcome.playedAt),
+            ownerId: outcome.ownerId,
+            displayName,
+            car: outcome.car,
+            money: outcome.money,
+            fares: outcome.fares,
+            grade: outcome.grade,
+            playedAt,
+          });
+        }
       }
     }
     if (this.pendingCount() >= this.maxBatchSize) void this.flush();
@@ -166,25 +194,34 @@ export class BatchedMetricsSink implements ShiftSink {
       shiftQueue: this.shiftQueue.length,
       clientQueue: this.clientQueue.length,
       leaderboardQueue: this.leaderboardQueue.length,
+      hotShiftQueue: this.hotShiftQueue.length,
       flushedShifts: this.flushedShifts,
       flushedClients: this.flushedClients,
       flushedLeaderboard: this.flushedLeaderboard,
+      flushedHotShift: this.flushedHotShift,
       flushErrors: this.flushErrors,
       sampleRate: this.sampleRate,
     };
   }
 
   private pendingCount(): number {
-    return this.shiftQueue.length + this.clientQueue.length + this.leaderboardQueue.length;
+    return (
+      this.shiftQueue.length +
+      this.clientQueue.length +
+      this.leaderboardQueue.length +
+      this.hotShiftQueue.length
+    );
   }
 
   private async drain(): Promise<void> {
     const shifts = this.shiftQueue;
     const clients = this.clientQueue;
     const leaders = this.leaderboardQueue;
+    const hotShifts = this.hotShiftQueue;
     this.shiftQueue = [];
     this.clientQueue = [];
     this.leaderboardQueue = [];
+    this.hotShiftQueue = [];
 
     if (shifts.length > 0) {
       try {
@@ -211,6 +248,15 @@ export class BatchedMetricsSink implements ShiftSink {
       } catch (err: unknown) {
         this.flushErrors++;
         this.log.error({ err, count: leaders.length }, "failed to flush leaderboard_scores batch");
+      }
+    }
+    if (hotShifts.length > 0) {
+      try {
+        await this.flushHotShift(hotShifts);
+        this.flushedHotShift += hotShifts.length;
+      } catch (err: unknown) {
+        this.flushErrors++;
+        this.log.error({ err, count: hotShifts.length }, "failed to flush hot_shift_scores batch");
       }
     }
   }
@@ -294,6 +340,65 @@ export class BatchedMetricsSink implements ShiftSink {
         deduped.map((r) => r.money),
         deduped.map((r) => r.fares),
         deduped.map((r) => r.grade),
+        deduped.map((r) => r.playedAt),
+      ],
+    );
+  }
+
+  private async flushHotShift(rows: HotShiftScoreRow[]): Promise<void> {
+    const best = new Map<string, HotShiftScoreRow>();
+    for (const row of rows) {
+      const key = `${row.day}:${row.ownerId}`;
+      const prev = best.get(key);
+      if (!prev) {
+        best.set(key, { ...row });
+      } else {
+        const attempts = prev.attempts + row.attempts;
+        const winner = row.money > prev.money ? row : prev;
+        best.set(key, { ...winner, attempts });
+      }
+    }
+    const deduped = [...best.values()];
+    await this.pool.query(
+      `INSERT INTO hot_shift_scores (
+         day, owner_id, display_name, car, money, fares, grade, attempts, played_at
+       )
+       SELECT * FROM UNNEST(
+         $1::text[], $2::text[], $3::text[], $4::text[],
+         $5::numeric[], $6::int4[], $7::text[], $8::int4[], $9::timestamptz[]
+       )
+       ON CONFLICT (day, owner_id) DO UPDATE SET
+         attempts = hot_shift_scores.attempts + EXCLUDED.attempts,
+         display_name = CASE
+           WHEN EXCLUDED.money > hot_shift_scores.money THEN EXCLUDED.display_name
+           ELSE hot_shift_scores.display_name
+         END,
+         car = CASE
+           WHEN EXCLUDED.money > hot_shift_scores.money THEN EXCLUDED.car
+           ELSE hot_shift_scores.car
+         END,
+         fares = CASE
+           WHEN EXCLUDED.money > hot_shift_scores.money THEN EXCLUDED.fares
+           ELSE hot_shift_scores.fares
+         END,
+         grade = CASE
+           WHEN EXCLUDED.money > hot_shift_scores.money THEN EXCLUDED.grade
+           ELSE hot_shift_scores.grade
+         END,
+         played_at = CASE
+           WHEN EXCLUDED.money > hot_shift_scores.money THEN EXCLUDED.played_at
+           ELSE hot_shift_scores.played_at
+         END,
+         money = GREATEST(hot_shift_scores.money, EXCLUDED.money)`,
+      [
+        deduped.map((r) => r.day),
+        deduped.map((r) => r.ownerId),
+        deduped.map((r) => r.displayName),
+        deduped.map((r) => r.car),
+        deduped.map((r) => r.money),
+        deduped.map((r) => r.fares),
+        deduped.map((r) => r.grade),
+        deduped.map((r) => r.attempts),
         deduped.map((r) => r.playedAt),
       ],
     );

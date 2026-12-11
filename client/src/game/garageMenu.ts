@@ -47,7 +47,7 @@ export type HomeEntry = (typeof HOME_ENTRIES)[number];
 export const GARAGE_TABS = ["cabs", "customise", "persona"] as const;
 export type GarageTab = (typeof GARAGE_TABS)[number];
 
-export const REWARD_TABS = ["challenges", "passport", "leaderboard"] as const;
+export const REWARD_TABS = ["challenges", "pass", "hotShift", "passport", "leaderboard"] as const;
 export type PanelEntry = (typeof REWARD_TABS)[number];
 
 export const CATEGORIES = ["bodyKit", "wheels", "paint", "decals", "extras", "tuning"] as const;
@@ -158,6 +158,7 @@ export type Intent =
   | { pick: "garageTab"; tab: GarageTab }
   | { pick: "panel"; panel: PanelEntry }
   | { pick: "school" }
+  | { pick: "hotShift" }
   | { pick: "category"; category: Category }
   | { pick: "chip" | "tile"; index: number };
 
@@ -233,12 +234,16 @@ export function homeNotifications(input: {
   shop: ShopState;
   wheelFree: boolean;
   challengeReady: boolean;
+  streakClaimable?: boolean;
+  passClaimable?: boolean;
 }): HomeNotifications {
   const owned = new Set(input.shop.owned);
   const next = nextCab(input.shop.balance, owned, input.shop.progress);
   return {
     garage: next?.short === 0,
-    rewards: input.wheelFree || input.challengeReady,
+    rewards: Boolean(
+      input.wheelFree || input.challengeReady || input.streakClaimable || input.passClaimable,
+    ),
   };
 }
 
@@ -251,6 +256,7 @@ function homeEntries({ party, solo, friends }: MenuContext): HomeEntry[] {
 
 function rewardTabs({ party, leaderboard }: MenuContext): PanelEntry[] {
   const absent = new Set<PanelEntry>();
+  if (party) absent.add("hotShift");
   if (party || leaderboard === false) absent.add("leaderboard");
   return REWARD_TABS.filter((tab) => !absent.has(tab));
 }
@@ -614,7 +620,7 @@ function next(context: MenuContext, state: MenuState, intent: Intent): MenuState
       const panel = view.rewardTabs.includes(intent.panel) ? intent.panel : view.rewardTabs[0]!;
       return { ...state, entry: "rewards", level: "panel", panel };
     }
-    if (intent.pick === "school") return state;
+    if (intent.pick === "school" || intent.pick === "hotShift") return state;
     if (intent.pick === "category") {
       return intent.category === state.category && state.level === "rail"
         ? state
@@ -750,6 +756,16 @@ function move(context: MenuContext, state: MenuState, intent: Intent): Step {
     if (intent.pick === "school") {
       return !context.party && context.school
         ? { state, request: undefined, action: { kind: "start", mode: "school" }, cues: ["click"] }
+        : idle(state);
+    }
+    if (intent.pick === "hotShift") {
+      return !context.party
+        ? {
+            state,
+            request: undefined,
+            action: { kind: "start", mode: "hotShift" },
+            cues: ["click"],
+          }
         : idle(state);
     }
   }

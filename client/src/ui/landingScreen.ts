@@ -1,23 +1,38 @@
 import {
+  RUSH_PASS_SKU,
+  STREAK_REWARDS,
   WHEEL_SLICES,
   cabBuild,
+  dayKey,
   randomCabName,
+  rushPassClaimableCount,
   type CarId,
   type CosmeticLoadout,
   type ShopState,
+  type StreakState,
   type WheelState,
 } from "@taxiworld/shared";
 import {
   buyItem,
   claimAdCoinBoost,
   claimAdTestDrive,
+  claimRushPass,
+  claimStreak,
   fetchChallenges,
   fetchPerks,
+  fetchRushPass,
+  fetchStreak,
   fetchWheel,
   savePersona,
   spinWheel,
 } from "../app/api.ts";
-import { saveLoadout, type Loadout, type Session } from "../app/storage.ts";
+import {
+  loadStreakAutoShownDay,
+  saveLoadout,
+  saveStreakAutoShownDay,
+  type Loadout,
+  type Session,
+} from "../app/storage.ts";
 import { validateGuestName } from "../app/validation.ts";
 import { enterPlayMode } from "../input/touchMode.ts";
 import { cabLook } from "../game/cabLook.ts";
@@ -39,6 +54,7 @@ import { errorMessage, garage } from "./garage.ts";
 import type { PersonaEditor } from "./personaEditor.ts";
 import { personaImage } from "./portrait.ts";
 import { privacyNotice } from "./privacy.ts";
+import { shouldAutoOpenStreak, type StreakModal } from "./streakModal.ts";
 import type { WheelModal } from "./wheelModal.ts";
 
 export type LandingAction = (
@@ -53,6 +69,7 @@ export interface LandingCallbacks {
   friends?: LandingAction;
   joinParty?: (code: string, name: string | undefined, loadout: Loadout) => Promise<void>;
   school?: LandingAction;
+  hotShift?: LandingAction;
   onTestDrive?: (car: CarId, shop: ShopState | null) => void;
   authenticated: (session: Session) => void;
   logout: () => void;
@@ -302,6 +319,17 @@ export function renderLandingScreen(
     slices: WHEEL_SLICES,
   };
   let wheelModal: WheelModal | undefined;
+  let streakState: StreakState = {
+    today: dayKey(new Date()),
+    activeDayIndex: 0,
+    claimedToday: false,
+    canClaim: false,
+    graceUsed: false,
+    reset: false,
+    lastClaimedDate: null,
+    rewards: STREAK_REWARDS,
+  };
+  let streakModal: StreakModal | undefined;
   let coinBoostShifts = 0;
 
   let friendsDriver: string | undefined;
@@ -421,6 +449,44 @@ export function renderLandingScreen(
     return wheelLoad;
   }
 
+  let streakLoad: Promise<StreakModal | undefined> | undefined;
+  function loadStreakModal(): Promise<StreakModal | undefined> {
+    streakLoad ??= (async () => {
+      const { createStreakModal } = await import("./streakModal.ts");
+      const modal = createStreakModal({
+        initialState: streakState,
+        claim: async () => {
+          if (!session) return "error";
+          try {
+            return await claimStreak(session.token);
+          } catch {
+            return "error";
+          }
+        },
+        onReward: (response) => {
+          shopState = response.shop;
+          shop.receive(response.shop);
+          if (response.coinBoostShifts !== undefined) {
+            coinBoostShifts = response.coinBoostShifts;
+            shop.setPerks({ coinBoostShifts });
+          }
+        },
+        onStateChange: (next) => {
+          streakState = next;
+          shop.setPerks({ streakClaimable: next.canClaim });
+        },
+      });
+      if (disposed) {
+        modal.dispose();
+        return undefined;
+      }
+      streakModal = modal;
+      shop.element.append(modal.dialog);
+      return modal;
+    })();
+    return streakLoad;
+  }
+
   const personaDock = el("div", { class: "persona-panel", hidden: true });
   const shop = garage({
     session,
@@ -447,9 +513,39 @@ export function renderLandingScreen(
     personaDock,
     onClosePersona: () => editor?.close(),
     portalAds,
+    supportsIap: platform.supportsIap,
     onOpenWheel: () => {
       if (!session) return;
       void loadWheelModal().then((modal) => modal?.open(wheelState));
+    },
+    onOpenStreak: () => {
+      if (!session) return;
+      void loadStreakModal().then((modal) => modal?.open(streakState));
+    },
+    onClaimRushPass: async (tier, track) => {
+      if (!session) return undefined;
+      try {
+        const res = await claimRushPass(session.token, tier, track);
+        shopState = res.shop;
+        shop.receive(res.shop);
+        if (res.coinBoostShifts !== undefined) coinBoostShifts = res.coinBoostShifts;
+        shop.setPerks({
+          coinBoostShifts,
+          passClaimable: rushPassClaimableCount(res.state, platform.supportsIap) > 0,
+        });
+        return res;
+      } catch (error) {
+        alertLine.textContent = errorMessage(error);
+        return undefined;
+      }
+    },
+    onUnlockPremium: () => {
+      if (!platform.supportsIap) return;
+      if (platform.purchaseProduct) {
+        void platform.purchaseProduct(RUSH_PASS_SKU);
+      } else {
+        alertLine.textContent = "Premium Rush Pass IAP checkout is coming soon.";
+      }
     },
     onClaimCoinBoost: async () => {
       if (!session || !portalAds) return undefined;
@@ -502,17 +598,39 @@ export function renderLandingScreen(
       fetchWheel(session.token).catch(() => undefined),
       fetchPerks(session.token).catch(() => undefined),
       fetchChallenges(session.token).catch(() => undefined),
-    ]).then(([wheel, perks, challenges]) => {
+      fetchStreak(session.token).catch(() => undefined),
+      fetchRushPass(session.token).catch(() => undefined),
+    ]).then(([wheel, perks, challenges, streak, rushPass]) => {
+      if (disposed) return;
       if (wheel) wheelState = wheel;
       if (perks) coinBoostShifts = perks.coinBoostShifts;
+      if (streak) streakState = streak;
       const challengeReady = Boolean(
         challenges && [...challenges.daily.goals, ...challenges.weekly.goals].some((g) => g.done),
+      );
+      const passClaimable = Boolean(
+        rushPass && rushPassClaimableCount(rushPass, platform.supportsIap) > 0,
       );
       shop.setPerks({
         wheelFree: wheel?.freeAvailable,
         coinBoostShifts: perks?.coinBoostShifts,
         challengeReady,
+        streakClaimable: streak?.canClaim ?? false,
+        passClaimable,
       });
+      if (
+        streak &&
+        shouldAutoOpenStreak({
+          state: streak,
+          party: Boolean(options.party),
+          lastAutoShownDay: loadStreakAutoShownDay(),
+        })
+      ) {
+        saveStreakAutoShownDay(streak.today);
+        void loadStreakModal().then((modal) => {
+          if (!disposed) modal?.open(streak);
+        });
+      }
     });
   }
   shop.element.append(...[auth?.dialog, privacy.dialog].filter((dialog) => dialog !== undefined));
@@ -533,6 +651,7 @@ export function renderLandingScreen(
       disposed = true;
       friendsModal?.dispose();
       wheelModal?.dispose();
+      streakModal?.dispose();
       shop.dispose();
       preview?.dispose();
     },
