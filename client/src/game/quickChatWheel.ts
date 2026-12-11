@@ -1,7 +1,22 @@
-import { QUICK_CHAT_EMOTES, QUICK_CHAT_IDS, type QuickChatId } from "@taxiworld/shared";
+import {
+  DEFAULT_QUICK_CHAT_WHEEL,
+  QUICK_CHAT_IDS,
+  QUICK_CHAT_WHEEL_SIZE,
+  sanitiseQuickChatWheel,
+  type QuickChatId,
+} from "@taxiworld/shared";
 
-export const WHEEL_SLOTS = QUICK_CHAT_EMOTES.length;
+export const WHEEL_SLOTS = QUICK_CHAT_WHEEL_SIZE;
 export const WHEEL_DEAD_ZONE_PX = 24;
+
+const ALL_EMOTES: ReadonlySet<string> = new Set(QUICK_CHAT_IDS);
+
+export function resolveQuickChatWheel(
+  wheel: readonly QuickChatId[] | null | undefined,
+  owned?: ReadonlySet<string>,
+): QuickChatId[] {
+  return sanitiseQuickChatWheel(wheel, owned ?? ALL_EMOTES);
+}
 
 export function slotFromOffset(
   dx: number,
@@ -35,6 +50,11 @@ export class QuickChatState {
   hovered: number | undefined = undefined;
   held = false;
   latched = false;
+  private slots: readonly QuickChatId[];
+
+  constructor(slots: readonly QuickChatId[] = DEFAULT_QUICK_CHAT_WHEEL) {
+    this.slots = slots.length === WHEEL_SLOTS ? [...slots] : [...DEFAULT_QUICK_CHAT_WHEEL];
+  }
 
   onKeyDownT(): void {
     if (!this.open) {
@@ -53,7 +73,7 @@ export class QuickChatState {
     if (!this.open || !this.held) return undefined;
     this.held = false;
     if (this.hovered !== undefined) {
-      const picked = QUICK_CHAT_IDS[this.hovered];
+      const picked = this.slots[this.hovered];
       this.close();
       return picked;
     }
@@ -70,7 +90,7 @@ export class QuickChatState {
 
   pick(index: number): QuickChatId | undefined {
     if (index < 0 || index >= WHEEL_SLOTS) return undefined;
-    const picked = QUICK_CHAT_IDS[index];
+    const picked = this.slots[index];
     this.close();
     return picked;
   }

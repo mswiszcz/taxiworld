@@ -1,6 +1,7 @@
-import { QUICK_CHAT_EMOTES, type QuickChatId } from "@taxiworld/shared";
+import { DEFAULT_QUICK_CHAT_WHEEL, QUICK_CHAT_MAP, type QuickChatId } from "@taxiworld/shared";
 import {
   QuickChatState,
+  WHEEL_SLOTS,
   digitToSlot,
   slotFromOffset,
   slotPosition,
@@ -11,12 +12,14 @@ import { quickChatIcon } from "./quickChatIcons.ts";
 const SLOT_RADIUS_PX = 134;
 
 export interface QuickChatWheelOptions {
+  slots?: readonly QuickChatId[];
   onPick: (emote: QuickChatId) => void;
 }
 
 export class QuickChatWheel {
   readonly root: HTMLElement;
-  private readonly state = new QuickChatState();
+  private readonly wheelSlots: readonly QuickChatId[];
+  private readonly state: QuickChatState;
   private readonly slots: HTMLButtonElement[];
   private readonly hub: HTMLButtonElement;
   private readonly hubGlyph: HTMLElement;
@@ -24,7 +27,13 @@ export class QuickChatWheel {
   private hubEmote: QuickChatId | undefined;
 
   constructor(private readonly options: QuickChatWheelOptions) {
-    this.slots = QUICK_CHAT_EMOTES.map((emote, index) => {
+    this.wheelSlots =
+      options.slots && options.slots.length === WHEEL_SLOTS
+        ? [...options.slots]
+        : [...DEFAULT_QUICK_CHAT_WHEEL];
+    this.state = new QuickChatState(this.wheelSlots);
+    this.slots = this.wheelSlots.map((id, index) => {
+      const emote = QUICK_CHAT_MAP[id];
       const pos = slotPosition(index, SLOT_RADIUS_PX);
       const button = el(
         "button",
@@ -120,7 +129,8 @@ export class QuickChatWheel {
     this.slots.forEach((slot, index) => {
       slot.classList.toggle("is-active", index === hovered);
     });
-    const emote = hovered !== undefined ? QUICK_CHAT_EMOTES[hovered] : undefined;
+    const hoveredId = hovered !== undefined ? this.wheelSlots[hovered] : undefined;
+    const emote = hoveredId !== undefined ? QUICK_CHAT_MAP[hoveredId] : undefined;
     const nextEmote = emote?.id;
     if (nextEmote !== this.hubEmote) {
       this.hubEmote = nextEmote;

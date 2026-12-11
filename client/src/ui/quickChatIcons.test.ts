@@ -5,6 +5,7 @@ import { QUICK_CHAT_ICON_SHAPES, quickChatIcon } from "./quickChatIcons.ts";
 class FakeSvgElement {
   readonly attrs = new Map<string, string>();
   readonly children: FakeSvgElement[] = [];
+  textContent = "";
 
   constructor(
     readonly namespaceURI: string,
@@ -58,7 +59,10 @@ describe("quickChatIcons", () => {
       expect(svg.getAttribute("aria-hidden")).toBe("true");
       expect(svg.children.length).toBe(shapes.length);
       const sig = svg.children
-        .map((c) => `${c.tagName}:${c.getAttribute("d") ?? c.getAttribute("cx") ?? ""}`)
+        .map(
+          (c) =>
+            `${c.tagName}:${c.getAttribute("d") ?? c.getAttribute("points") ?? c.getAttribute("cx") ?? ""}:${c.textContent}`,
+        )
         .join("|");
       signatures.add(sig);
     }

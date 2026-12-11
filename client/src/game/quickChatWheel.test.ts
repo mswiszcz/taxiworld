@@ -1,10 +1,11 @@
-import { QUICK_CHAT_IDS } from "@taxiworld/shared";
+import { DEFAULT_QUICK_CHAT_WHEEL, type QuickChatId } from "@taxiworld/shared";
 import { describe, expect, it } from "vitest";
 import {
   QuickChatState,
   WHEEL_DEAD_ZONE_PX,
   WHEEL_SLOTS,
   digitToSlot,
+  resolveQuickChatWheel,
   slotFromOffset,
   slotPosition,
 } from "./quickChatWheel.ts";
@@ -52,7 +53,7 @@ describe("QuickChatState", () => {
     state.onKeyDownT();
     expect(state.open).toBe(true);
     state.hover(3);
-    expect(state.onKeyUpT()).toBe(QUICK_CHAT_IDS[3]);
+    expect(state.onKeyUpT()).toBe(DEFAULT_QUICK_CHAT_WHEEL[3]);
     expect(state.open).toBe(false);
   });
 
@@ -64,7 +65,7 @@ describe("QuickChatState", () => {
     expect(state.latched).toBe(true);
 
     // Clicking or pressing digit picks and closes
-    expect(state.pick(6)).toBe(QUICK_CHAT_IDS[6]);
+    expect(state.pick(6)).toBe(DEFAULT_QUICK_CHAT_WHEEL[6]);
     expect(state.open).toBe(false);
 
     // Second T tap closes latched wheel
@@ -73,5 +74,18 @@ describe("QuickChatState", () => {
     expect(state.open).toBe(true);
     state.onKeyDownT();
     expect(state.open).toBe(false);
+  });
+
+  it("picks from custom 8-slot wheel loadouts and resolves ownership when available", () => {
+    const custom: QuickChatId[] = ["cooked", "innit", "ez", "mvp", "goat", "rocket", "cash", "tea"];
+    const state = new QuickChatState(custom);
+    state.onKeyDownT();
+    state.hover(0);
+    expect(state.onKeyUpT()).toBe("cooked");
+    expect(state.pick(1)).toBe("innit");
+
+    expect(resolveQuickChatWheel(custom, new Set(["cooked"]))[0]).toBe("cooked");
+    expect(resolveQuickChatWheel(custom, new Set(["cooked"]))).not.toContain("innit");
+    expect(resolveQuickChatWheel(custom)).toEqual(custom);
   });
 });

@@ -4,11 +4,13 @@ import {
   PASSENGER_KINDS,
   encodePersona,
   personaSchema,
+  quickChatWheelSchema,
   randomPersona,
   type AuthResponse,
   type CabBody,
   type CarId,
   type PassengerKind,
+  type QuickChatId,
 } from "@taxiworld/shared";
 import type { TouchLayout } from "../input/touchPad.ts";
 import { normalizeAudioSettings, type AudioSettings } from "../audio/audioSettings.ts";
@@ -35,6 +37,7 @@ export interface Loadout {
   persona: string;
   body: CabBody;
   personaUnsaved?: boolean;
+  emoteWheel?: QuickChatId[];
 }
 
 const DEFAULT_LOADOUT = { car: "cabbie", body: "hackney" } as const;
@@ -81,14 +84,26 @@ export function loadLoadout(): Loadout {
   const value = read(LOADOUT_KEY) as Partial<Loadout> | undefined;
   const car = CAR_IDS.find((id) => id === value?.car) ?? DEFAULT_LOADOUT.car;
   const body = CAB_BODIES.find((id) => id === value?.body) ?? DEFAULT_LOADOUT.body;
+  const parsedWheel = quickChatWheelSchema.safeParse(value?.emoteWheel);
+  const emoteWheel = parsedWheel.success ? parsedWheel.data : undefined;
   const stored = value?.persona;
   const persona =
     typeof stored === "string" && personaSchema.safeParse(stored).success ? stored : undefined;
-  if (persona)
-    return value?.personaUnsaved === true
-      ? { car, persona, body, personaUnsaved: true }
-      : { car, persona, body };
-  const loadout = { car, persona: encodePersona(randomPersona(Math.random)), body };
+  if (persona) {
+    return {
+      car,
+      persona,
+      body,
+      ...(value?.personaUnsaved === true && { personaUnsaved: true }),
+      ...(emoteWheel && { emoteWheel }),
+    };
+  }
+  const loadout: Loadout = {
+    car,
+    persona: encodePersona(randomPersona(Math.random)),
+    body,
+    ...(emoteWheel && { emoteWheel }),
+  };
   saveLoadout(loadout);
   return loadout;
 }

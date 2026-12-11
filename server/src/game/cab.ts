@@ -11,6 +11,7 @@ import type {
   ItemId,
   Landmark,
   PassengerKind,
+  QuickChatId,
   ShiftStats,
   StampView,
   StepResult,
@@ -40,6 +41,7 @@ export interface CabProfile {
   startItem?: ItemId;
   binary?: boolean;
   hotShiftMedals?: readonly HotShiftMedalId[];
+  ownedEmotes?: readonly QuickChatId[];
 }
 
 export interface Fare {

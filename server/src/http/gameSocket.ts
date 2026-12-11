@@ -3,6 +3,7 @@ import {
   cabBody,
   encodeBinarySnapshot,
   encodePersona,
+  isQuickChatId,
   ownsCar,
   sanitisePersona,
   type CityId,
@@ -264,6 +265,7 @@ class GameConnection implements HostClient {
       platform: this.portal ? (message.platform ?? "web") : "web",
       loadout,
       passport,
+      ownedEmotes: [...owned].filter(isQuickChatId),
       ...(rep !== undefined && { rep }),
       ...(testDrive && { testDrive: true }),
       ...(isPublic && !hasFirstShift && { firstShiftEligible: true }),
@@ -380,7 +382,7 @@ class GameConnection implements HostClient {
             }
           : { ...joined.profile, firstShiftEligible: false, startItem: undefined };
       } else {
-        const [{ rep }, passport, medals] = await Promise.all([
+        const [{ owned, rep }, passport, medals] = await Promise.all([
           this.deps.loadouts.load(userId, joined.profile.car),
           this.loadPassport(userId, joined.city),
           this.deps.hotShift ? this.deps.hotShift.medals(userId, joined.day) : [],
@@ -388,6 +390,7 @@ class GameConnection implements HostClient {
         if (this.phase !== "playing") return;
         nextProfile = {
           ...joined.profile,
+          ownedEmotes: [...owned].filter(isQuickChatId),
           firstShiftEligible: false,
           startItem: undefined,
           hotShiftMedals: medals,
@@ -436,7 +439,7 @@ class GameConnection implements HostClient {
           : { ...joined.profile, firstShiftEligible: false, startItem: undefined };
         baseProfile = { ...nextProfile, startItem: undefined };
       } else {
-        const [{ rep }, passport, coinBoostShifts, consumedItem] = await Promise.all([
+        const [{ owned, rep }, passport, coinBoostShifts, consumedItem] = await Promise.all([
           this.deps.loadouts.load(userId, joined.profile.car),
           this.loadPassport(userId, joined.city),
           this.deps.adPerks ? this.deps.adPerks.getCoinBoost(userId) : 0,
@@ -446,6 +449,7 @@ class GameConnection implements HostClient {
         if (this.phase !== "playing") return;
         baseProfile = {
           ...joined.profile,
+          ownedEmotes: [...owned].filter(isQuickChatId),
           firstShiftEligible: false,
           coinBoostShifts,
           startItem: undefined,

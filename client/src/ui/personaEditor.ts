@@ -1,21 +1,29 @@
 import {
+  DEFAULT_QUICK_CHAT_WHEEL,
   PERSONA_BODIES,
   PERSONA_ITEMS,
+  QUICK_CHAT_MAP,
   REQUIRED_SLOTS,
   SKIN_TONES,
+  isQuickChatId,
+  ownsQuickChat,
   randomPersona,
   type Persona,
   type PersonaBody,
   type PersonaItemId,
   type PersonaSlot,
+  type QuickChatId,
 } from "@taxiworld/shared";
 import type { PersonaFocus } from "../game/garageFocus.ts";
 import {
   EDITOR_TABS,
   TAB_LABELS,
+  assignWheelSlot,
   colourPalette,
   colourTrait,
+  emoteCollection,
   lockedItems,
+  lockedWheelEmotes,
   setBody,
   setTrait,
   slotFocus,
@@ -24,19 +32,24 @@ import {
   tabSlots,
   takeOff,
   wear,
+  type EditorEmote,
   type EditorItem,
   type EditorTab,
 } from "../game/personaEditor.ts";
 import { el, setText } from "./dom.ts";
+import { lockIcon } from "./garageLabels.ts";
+import { quickChatIcon } from "./quickChatIcons.ts";
 import "./personaEditor.css";
+
+export type PersonaShopItemId = PersonaItemId | QuickChatId;
 
 export interface PersonaEditorOptions {
   owned(): ReadonlySet<string>;
   balance(): number | undefined;
   guest: boolean;
-  buy(item: PersonaItemId): Promise<void>;
+  buy(item: PersonaShopItemId): Promise<void>;
   register?: () => void;
-  done(persona: Persona): void;
+  done(persona: Persona, emoteWheel: QuickChatId[]): void;
   onOpen(focus: PersonaFocus): void;
   onPreview(persona: Persona): void;
   onFocus(focus: PersonaFocus): void;
@@ -45,7 +58,7 @@ export interface PersonaEditorOptions {
 
 export interface PersonaEditor {
   element: HTMLElement;
-  open(persona: Persona): void;
+  open(persona: Persona, emoteWheel?: readonly QuickChatId[]): void;
   close(): void;
   refresh(): void;
   isOpen(): boolean;
@@ -105,8 +118,10 @@ function swatches(
 
 export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
   let draft: Persona;
+  let draftWheel: QuickChatId[] = [...DEFAULT_QUICK_CHAT_WHEEL];
+  let activeSlot = 0;
   let tab: EditorTab = "body";
-  let busy: PersonaItemId | undefined;
+  let busy: PersonaShopItemId | undefined;
   let error = "";
 
   const balanceLine = el("span", { class: "persona-balance" });
@@ -208,12 +223,122 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
     ];
   }
 
+  function wheelSlotButton(
+    id: QuickChatId,
+    index: number,
+    owned: ReadonlySet<string>,
+  ): HTMLButtonElement {
+    const emote = QUICK_CHAT_MAP[id];
+    const unlocked = ownsQuickChat(id, owned);
+    const node = button(
+      {
+        class: "persona-wheel-slot",
+        "data-key": `wheel-slot:${index}`,
+        "aria-pressed": String(index === activeSlot),
+        "aria-label": `Slot ${index + 1}: ${emote.label}${unlocked ? "" : ` (locked, ${emote.price} cabcoins)`}`,
+      },
+      () => {
+        activeSlot = index;
+        render();
+      },
+      el("span", { class: "persona-wheel-key", "aria-hidden": "true" }, String(index + 1)),
+      unlocked
+        ? undefined
+        : el("span", { class: "persona-emote-lock", "aria-hidden": "true" }, lockIcon()),
+      quickChatIcon(id, "persona-emote-svg"),
+      el("span", { class: "persona-emote-label" }, emote.label),
+    );
+    node.style.setProperty("--emote-accent", emote.accent);
+    return node;
+  }
+
+  function emoteTileButton(item: EditorEmote): HTMLButtonElement {
+    const assignedHere = item.slotIndex === activeSlot;
+    const badge =
+      item.slotIndex !== undefined
+        ? el("span", { class: "persona-emote-slot-tag" }, `#${item.slotIndex + 1}`)
+        : !item.owned
+          ? el("span", { class: "persona-emote-cost" }, lockIcon(), String(item.price))
+          : undefined;
+    const node = button(
+      {
+        class: `persona-emote-tile${item.owned ? "" : " is-locked"}${item.slotIndex !== undefined ? " is-equipped" : ""}`,
+        "data-key": `emote:${item.id}`,
+        "aria-pressed": String(assignedHere),
+        "aria-label": `${item.label}${item.owned ? (item.slotIndex !== undefined ? `, slot ${item.slotIndex + 1}` : ", owned") : `, locked ${item.price} cabcoins`}`,
+      },
+      () => {
+        draftWheel = assignWheelSlot(draftWheel, activeSlot, item.id);
+        render();
+      },
+      badge,
+      quickChatIcon(item.id, "persona-emote-svg"),
+      el("span", { class: "persona-emote-label" }, item.label),
+    );
+    node.style.setProperty("--emote-accent", item.accent);
+    return node;
+  }
+
+  function emotesContent(): HTMLElement[] {
+    const owned = options.owned();
+    const all = emoteCollection(draftWheel, owned);
+    const icons = all.filter((item) => item.kind === "icon");
+    const stickers = all.filter((item) => item.kind === "sticker");
+    const isDefault = draftWheel.every((id, i) => id === DEFAULT_QUICK_CHAT_WHEEL[i]);
+    const resetBtn = button(
+      {
+        class: "persona-wheel-reset",
+        "data-key": "emote-reset",
+        disabled: isDefault,
+      },
+      () => {
+        draftWheel = [...DEFAULT_QUICK_CHAT_WHEEL];
+        render();
+      },
+      "Reset",
+    );
+    const wheelHead = el(
+      "div",
+      { class: "persona-wheel-head" },
+      el("h3", { class: "persona-group-title" }, "Your Wheel (Press T)"),
+      resetBtn,
+    );
+    const hint = el(
+      "p",
+      { class: "persona-wheel-hint" },
+      `Slot ${activeSlot + 1} selected · Pick an emote below to assign or swap.`,
+    );
+    const wheelSection = el(
+      "section",
+      { class: "persona-group" },
+      wheelHead,
+      hint,
+      el(
+        "div",
+        { class: "persona-wheel-grid" },
+        ...draftWheel.map((id, index) => wheelSlotButton(id, index, owned)),
+      ),
+    );
+    return [
+      wheelSection,
+      group(
+        `Icons (${icons.filter((e) => e.owned).length}/${icons.length})`,
+        el("div", { class: "persona-emote-grid" }, ...icons.map(emoteTileButton)),
+      ),
+      group(
+        `Text Stickers (${stickers.filter((e) => e.owned).length}/${stickers.length})`,
+        el("div", { class: "persona-emote-grid" }, ...stickers.map(emoteTileButton)),
+      ),
+    ];
+  }
+
   function tabContent(): HTMLElement[] {
     if (tab === "body") return bodyContent();
+    if (tab === "emotes") return emotesContent();
     return tabSlots(tab, draft.body).map(slotGroup);
   }
 
-  async function buy(item: PersonaItemId): Promise<void> {
+  async function buy(item: PersonaShopItemId): Promise<void> {
     if (busy !== undefined) return;
     busy = item;
     error = "";
@@ -227,8 +352,16 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
     render();
   }
 
-  function buyButton(id: PersonaItemId): HTMLButtonElement {
-    const { name, price } = PERSONA_ITEMS[id];
+  function itemMeta(id: PersonaShopItemId): { name: string; price: number } {
+    if (isQuickChatId(id)) {
+      const emote = QUICK_CHAT_MAP[id];
+      return { name: emote.label, price: emote.price };
+    }
+    return PERSONA_ITEMS[id];
+  }
+
+  function buyButton(id: PersonaShopItemId): HTMLButtonElement {
+    const { name, price } = itemMeta(id);
     const coins = options.balance();
     const short = typeof coins === "number" && coins < price;
     return button(
@@ -243,9 +376,9 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
     );
   }
 
-  function lockedContent(locked: PersonaItemId[]): Node[] {
+  function lockedContent(locked: PersonaShopItemId[]): Node[] {
     if (locked.length === 0) return [];
-    const names = locked.map((id) => PERSONA_ITEMS[id].name).join(", ");
+    const names = locked.map((id) => itemMeta(id).name).join(", ");
     return [
       el("p", { class: "persona-locked-line" }, `Locked: ${names}.`),
       el("div", { class: "persona-buy-row" }, ...locked.map(buyButton)),
@@ -277,7 +410,7 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
   const done = button(
     { class: "persona-done" },
     () => {
-      options.done(draft);
+      options.done(draft, [...draftWheel]);
       close();
     },
     "Done",
@@ -298,7 +431,11 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
   }
 
   function renderFooter(): void {
-    const locked = lockedItems(draft, options.owned());
+    const owned = options.owned();
+    const locked: PersonaShopItemId[] = [
+      ...lockedItems(draft, owned),
+      ...lockedWheelEmotes(draftWheel, owned),
+    ];
     done.disabled = locked.length > 0;
     lockedBox.replaceChildren(...lockedContent(locked));
     setText(alertLine, error);
@@ -356,8 +493,16 @@ export function personaEditor(options: PersonaEditorOptions): PersonaEditor {
     ),
   );
 
-  function open(persona: Persona): void {
+  function open(
+    persona: Persona,
+    emoteWheel: readonly QuickChatId[] = DEFAULT_QUICK_CHAT_WHEEL,
+  ): void {
     draft = persona;
+    draftWheel =
+      emoteWheel.length === DEFAULT_QUICK_CHAT_WHEEL.length
+        ? [...emoteWheel]
+        : [...DEFAULT_QUICK_CHAT_WHEEL];
+    activeSlot = 0;
     tab = "body";
     error = "";
     element.hidden = false;

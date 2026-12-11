@@ -179,6 +179,7 @@ import type { CabPose, WorldView } from "../render/worldView.ts";
 import { personaBadge } from "../render/persona/badge.ts";
 import type { PersonaKit } from "../render/persona/kit.ts";
 import { parsedPersona } from "../game/parsedPersona.ts";
+import { resolveQuickChatWheel } from "../game/quickChatWheel.ts";
 import { adBreak, adBreakActive, midgameThen } from "../ui/adBreak.ts";
 import { el } from "../ui/dom.ts";
 import { Hud } from "../ui/hud.ts";
@@ -593,7 +594,14 @@ export class Match {
     if (standbyHit) scene.stage.resize();
 
     scene.cityView.ads.onShown = (ads) => this.sendAdsLoaded(ads);
-    this.quickChat = new QuickChatWheel({ onPick: (emote) => this.sendEmote(emote) });
+    const wheelSlots = resolveQuickChatWheel(
+      this.setup.shop?.emoteWheel ?? this.loadout.emoteWheel,
+      this.shop?.owned,
+    );
+    this.quickChat = new QuickChatWheel({
+      slots: wheelSlots,
+      onPick: (emote) => this.sendEmote(emote),
+    });
     this.hud.layer(this.popups.root, this.emotes.root, this.quickChat.root);
     const coinStart = performance.now();
     this.coinRun = new CoinRun({

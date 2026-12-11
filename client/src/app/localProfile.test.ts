@@ -168,6 +168,23 @@ describe("LocalProfileStore", () => {
     expect(unequipped.cosmetics.cabbie.paint).toBeUndefined();
 
     expect(() => store.buy("cabbie")).toThrowError(ApiError);
+    expect(() => store.buy("yoink")).toThrowError(ApiError);
+
+    const boughtEmote = store.buy("cooked");
+    expect(boughtEmote.owned).toContain("cooked");
+    expect(() => store.equip("cooked", "cabbie")).toThrowError(ApiError);
+    const withWheel = store.setEmoteWheel([
+      "cooked",
+      "innit",
+      "laugh",
+      "fire",
+      "sorry",
+      "beep",
+      "crown",
+      "tea",
+    ]);
+    expect(withWheel.emoteWheel?.[0]).toBe("cooked");
+    expect(withWheel.emoteWheel).not.toContain("innit");
     expect(() => store.equip("hornDuck", "cabbie")).toThrowError(ApiError);
     expect(() => store.setPlate("TAXI1")).not.toThrow();
     expect(store.shopState().plate).toBe("TAXI1");

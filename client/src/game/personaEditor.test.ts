@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CLOTHING_COLORS,
+  DEFAULT_QUICK_CHAT_WHEEL,
   HAIR_COLORS,
   PERSONA_ITEMS,
   PERSONA_SLOTS,
@@ -15,9 +16,12 @@ import type { PersonaFocus } from "./garageFocus.ts";
 import {
   EDITOR_TABS,
   type PersonaTrait,
+  assignWheelSlot,
   colourPalette,
   colourTrait,
+  emoteCollection,
   lockedItems,
+  lockedWheelEmotes,
   setBody,
   setTrait,
   slotFocus,
@@ -146,8 +150,8 @@ describe("wear", () => {
 });
 
 describe("tabSlots", () => {
-  it("exposes 6 tabs without face", () => {
-    expect(EDITOR_TABS).toEqual(["body", "hair", "top", "bottom", "shoes", "extras"]);
+  it("exposes 7 tabs including emotes", () => {
+    expect(EDITOR_TABS).toEqual(["body", "hair", "top", "bottom", "shoes", "extras", "emotes"]);
   });
 
   it("offers the beard beside hair on the male body", () => {
@@ -321,6 +325,7 @@ describe("tabFocus", () => {
       bottom: "personaBottom",
       shoes: "personaShoes",
       extras: "personaHead",
+      emotes: "persona",
     });
   });
 });
@@ -337,5 +342,35 @@ describe("slotFocus", () => {
       bottom: "personaBottom",
       shoes: "personaShoes",
     });
+  });
+});
+
+describe("emote wheel editor helpers", () => {
+  it("replaces a slot with an unassigned emote and swaps when picking an already-slotted emote", () => {
+    const start = [...DEFAULT_QUICK_CHAT_WHEEL];
+    const replaced = assignWheelSlot(start, 0, "cooked");
+    expect(replaced[0]).toBe("cooked");
+    expect(start[0]).toBe("yoink");
+
+    const swapped = assignWheelSlot(replaced, 0, "tea");
+    expect(swapped[0]).toBe("tea");
+    expect(swapped[7]).toBe("cooked");
+    expect(new Set(swapped).size).toBe(8);
+  });
+
+  it("tracks locked wheel emotes and collection ownership/slot assignment", () => {
+    const wheel = assignWheelSlot(
+      assignWheelSlot(DEFAULT_QUICK_CHAT_WHEEL, 1, "cooked"),
+      2,
+      "innit",
+    );
+    expect(lockedWheelEmotes(wheel, NONE)).toEqual(["cooked", "innit"]);
+    expect(lockedWheelEmotes(wheel, new Set(["cooked"]))).toEqual(["innit"]);
+
+    const items = emoteCollection(wheel, new Set(["cooked"]));
+    expect(items).toHaveLength(24);
+    expect(items.find((e) => e.id === "cooked")).toMatchObject({ owned: true, slotIndex: 1 });
+    expect(items.find((e) => e.id === "innit")).toMatchObject({ owned: false, slotIndex: 2 });
+    expect(items.find((e) => e.id === "mvp")).toMatchObject({ owned: false, slotIndex: undefined });
   });
 });

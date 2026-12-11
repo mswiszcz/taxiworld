@@ -31,6 +31,7 @@ import {
   PROP_RESPAWN_SECONDS,
   PUBLIC_ROUND,
   QUICK_CHAT_COOLDOWN_SECONDS,
+  QUICK_CHAT_MAP,
   RECONNECT_GRACE_SECONDS,
   RUSH_HOUR,
   RoadGraph,
@@ -631,6 +632,13 @@ export class Simulation implements ItemContext {
     const cab = this.byId.get(id);
     if (!cab || cab.parked) return;
     if (this.now - cab.lastEmoteAt < QUICK_CHAT_COOLDOWN_SECONDS) return;
+    if (
+      cab.profile.ownedEmotes &&
+      QUICK_CHAT_MAP[emote].price > 0 &&
+      !cab.profile.ownedEmotes.includes(emote)
+    ) {
+      return;
+    }
     cab.lastEmoteAt = this.now;
     this.events.push({ kind: "emote", net: cab.net, emote });
   }

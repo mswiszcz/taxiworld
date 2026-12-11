@@ -4,11 +4,9 @@ import {
   cabBody,
   encodePersona,
   fitsCar,
-  isCar,
+  isCosmeticId,
   isOffensiveName,
   isPartSlot,
-  isPersonaItem,
-  isShopItemId,
   plateError,
   type CabBody,
   type CarId,
@@ -28,7 +26,7 @@ import type { Loadout } from "./progress.ts";
 export function sanitizePokiLoadout(raw: PokiShiftUpdate["loadout"], car: CarId): Loadout {
   const cosmetics: CosmeticLoadout = {};
   for (const [kind, item] of Object.entries(raw.cosmetics)) {
-    if (!isShopItemId(item) || isPersonaItem(item) || isCar(item)) continue;
+    if (!isCosmeticId(item)) continue;
     const spec = COSMETICS[item];
     if (spec.kind !== kind) continue;
     if (isPartSlot(spec.kind) && !fitsCar(item as CosmeticId, car)) continue;

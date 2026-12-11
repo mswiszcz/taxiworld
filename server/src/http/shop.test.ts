@@ -119,6 +119,7 @@ describe("GET /api/shop", () => {
       },
       plate: null,
       persona: null,
+      emoteWheel: null,
       progress: EMPTY_PROGRESS,
     });
   });
@@ -615,6 +616,42 @@ describe("POST /api/shop/unequip", () => {
     expect((await post("/api/shop/unequip", { slot: "wings", car: "cabbie" })).statusCode).toBe(
       400,
     );
+  });
+});
+
+describe("unlockable emotes and PUT /api/emotes/wheel", () => {
+  it("buys an unlockable emote, refuses free emotes and car equip, and saves a sanitised 8-slot wheel", async () => {
+    expect((await buy("yoink")).statusCode).toBe(400);
+    await fund(userId, shopPrice("cooked"));
+    const bought = await buy("cooked");
+    expect(bought.statusCode).toBe(200);
+    expect(bought.json().owned).toContain("cooked");
+
+    // Emotes cannot be equipped as car cosmetics
+    expect((await post("/api/shop/equip", { item: "cooked", car: "cabbie" })).statusCode).toBe(400);
+
+    // Invalid slot count rejected
+    const bad = await app.inject({
+      method: "PUT",
+      url: "/api/emotes/wheel",
+      payload: { slots: ["cooked", "yoink"] },
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(bad.statusCode).toBe(400);
+
+    // Owned emote is kept; unowned emote ("innit") is sanitised to a free starter
+    const saved = await app.inject({
+      method: "PUT",
+      url: "/api/emotes/wheel",
+      payload: { slots: ["cooked", "innit", "laugh", "fire", "sorry", "beep", "crown", "tea"] },
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(saved.statusCode).toBe(200);
+    const wheel: string[] = saved.json().emoteWheel;
+    expect(wheel).toHaveLength(8);
+    expect(wheel[0]).toBe("cooked");
+    expect(wheel).not.toContain("innit");
+    expect(new Set(wheel).size).toBe(8);
   });
 });
 

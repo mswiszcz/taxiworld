@@ -2,6 +2,7 @@ import type { ChallengePeriod, Goal } from "./challenges.ts";
 import type { ItemId } from "./constants.ts";
 import type { PartLoadout, ShopItemId, StyleLoadout } from "./cosmetics.ts";
 import type { OwnerProgress } from "./progression.ts";
+import type { QuickChatId } from "./quickChat.ts";
 import type { CarId } from "./roster.ts";
 
 export interface ShopState {
@@ -11,6 +12,7 @@ export interface ShopState {
   parts: Record<CarId, PartLoadout>;
   plate: string | null;
   persona: string | null;
+  emoteWheel?: QuickChatId[] | null;
   progress: OwnerProgress;
 }
 

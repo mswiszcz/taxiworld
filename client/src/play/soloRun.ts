@@ -43,6 +43,7 @@ import { PANIC_ENTER_SECONDS } from "../audio/musicDirector.ts";
 import { music } from "../audio/musicPlayer.ts";
 import { screechIntensity } from "../audio/sound.ts";
 import { cabLook, type CabLook } from "../game/cabLook.ts";
+import { resolveQuickChatWheel } from "../game/quickChatWheel.ts";
 import { loadView, nextView, saveView, VIEW_LABELS, type CameraView } from "../game/cameraView.ts";
 import { dialMaxMph, toMph } from "../game/dial.ts";
 import { ratingWindow } from "../game/fare.ts";
@@ -207,7 +208,7 @@ export class SoloRun {
   private readonly tags = new NameTags();
   private readonly chatter = new Chatter();
   private readonly emotes = new PlayerEmotes();
-  private readonly quickChat = new QuickChatWheel({ onPick: (emote) => this.sendEmote(emote) });
+  private readonly quickChat: QuickChatWheel;
   private readonly projected = new Vector3();
   private readonly cue = el("div", { class: "solo-cue ink", hidden: true, "aria-live": "polite" });
   private readonly botLooks = new Map<number, CabLook>();
@@ -261,6 +262,14 @@ export class SoloRun {
     private readonly callbacks: SoloRunCallbacks,
   ) {
     this.mode = setup.mode;
+    const wheelSlots = resolveQuickChatWheel(
+      setup.shop?.emoteWheel ?? setup.loadout.emoteWheel,
+      setup.shop ? new Set(setup.shop.owned) : undefined,
+    );
+    this.quickChat = new QuickChatWheel({
+      slots: wheelSlots,
+      onPick: (emote) => this.sendEmote(emote),
+    });
   }
 
   async start(): Promise<void> {

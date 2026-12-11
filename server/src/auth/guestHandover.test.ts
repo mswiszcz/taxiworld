@@ -160,12 +160,24 @@ describe("handing over a guest's loadout", () => {
 
   it("fills the account's gaps from the guest", async () => {
     await dress(GUEST, guestLook);
+    await loadouts.setPersona(GUEST, "g");
+    await loadouts.setEmoteWheel(GUEST, [
+      "tea",
+      "yoink",
+      "rip",
+      "laugh",
+      "fire",
+      "sorry",
+      "beep",
+      "crown",
+    ]);
     await handOver();
     expect(await loadouts.state(userId)).toMatchObject({
       cosmetics: { cabbie: { horn: "hornDuck" } },
       parts: { cabbie: { hood: "hoodScoop" } },
       plate: "GUEST 1",
       persona: "g",
+      emoteWheel: ["tea", "yoink", "rip", "laugh", "fire", "sorry", "beep", "crown"],
     });
   });
 

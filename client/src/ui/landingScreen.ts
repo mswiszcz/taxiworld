@@ -6,8 +6,10 @@ import {
   dayKey,
   randomCabName,
   rushPassClaimableCount,
+  sanitiseQuickChatWheel,
   type CarId,
   type CosmeticLoadout,
+  type QuickChatId,
   type ShopState,
   type StreakState,
   type WheelState,
@@ -23,6 +25,7 @@ import {
   fetchRushPass,
   fetchStreak,
   fetchWheel,
+  saveEmoteWheel,
   savePersona,
   spinWheel,
 } from "../app/api.ts";
@@ -42,6 +45,7 @@ import type { ScreenAction } from "../game/garageMenu.ts";
 import { chosenAction, type LandingChoice } from "../game/landingChoice.ts";
 import { parsedPersona } from "../game/parsedPersona.ts";
 import { PersonaSync, type PersonaSession } from "../game/personaSync.ts";
+import { resolveQuickChatWheel } from "../game/quickChatWheel.ts";
 import { platform } from "../platform/index.ts";
 import { GaragePreview } from "../render/garagePreview.ts";
 import { personaBadge } from "../render/persona/badge.ts";
@@ -194,6 +198,7 @@ export function renderLandingScreen(
   let preview: GaragePreview | undefined;
   let shopState: ShopState | null = null;
   let shopSettled = false;
+  let wheelEdited = false;
   let shown = loadout.car;
   let trying: CosmeticLoadout | undefined;
   let disposed = false;
@@ -294,10 +299,19 @@ export function renderLandingScreen(
     }
   }
 
+  function currentWheel(): QuickChatId[] {
+    return resolveQuickChatWheel(
+      loadout.emoteWheel ?? shopState?.emoteWheel,
+      shopState ? new Set(shopState.owned) : undefined,
+    );
+  }
+
   function carryOut(action: ScreenAction): void {
     if (action.kind === "start") return void start(action.mode);
     if (action.kind === "persona")
-      return void loadEditor().then((ed) => ed?.open(parsedPersona(loadout.persona)));
+      return void loadEditor().then((ed) =>
+        ed?.open(parsedPersona(loadout.persona), currentWheel()),
+      );
     if (action.kind === "body") loadout.body = action.body;
     else {
       shown = action.car;
@@ -386,7 +400,20 @@ export function renderLandingScreen(
               register();
             }
           : undefined,
-        done: (persona) => sync.done(persona),
+        done: (persona, emoteWheel) => {
+          sync.done(persona);
+          wheelEdited = true;
+          loadout.emoteWheel = [...emoteWheel];
+          saveLoadout(loadout);
+          if (session) {
+            void saveEmoteWheel(session.token, emoteWheel)
+              .then((updated) => shop.receive(updated))
+              .catch(() => {
+                alertLine.textContent =
+                  "Could not save your emote wheel. It is kept on this device.";
+              });
+          }
+        },
         onOpen: (focus) => {
           shop.setPersonaOpen(true);
           preview?.showPersona(parsedPersona(loadout.persona));
@@ -580,7 +607,19 @@ export function renderLandingScreen(
       if (shown === loadout.car) shown = car;
       loadout.car = car;
       update();
-      if (state) sync.shop(state);
+      if (state) {
+        sync.shop(state);
+        if (!wheelEdited) {
+          const ownedSet = new Set(state.owned);
+          if (state.emoteWheel) {
+            loadout.emoteWheel = sanitiseQuickChatWheel(state.emoteWheel, ownedSet);
+            saveLoadout(loadout);
+          } else if (loadout.emoteWheel) {
+            loadout.emoteWheel = sanitiseQuickChatWheel(loadout.emoteWheel, ownedSet);
+            saveLoadout(loadout);
+          }
+        }
+      }
       editor?.refresh();
     },
     onTryOn: (cosmetics) => {

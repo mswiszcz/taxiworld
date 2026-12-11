@@ -1,7 +1,11 @@
 import {
   CARS,
   COSMETICS,
+  PERSONA_ITEMS,
+  QUICK_CHAT_MAP,
   isCar,
+  isPersonaItem,
+  isQuickChatId,
   type CabBody,
   type CosmeticId,
   type CosmeticKind,
@@ -200,6 +204,8 @@ const SVG = "http://www.w3.org/2000/svg";
 
 export function itemName(item: ShopItemId): string {
   if (isCar(item)) return CARS[item].name;
+  if (isPersonaItem(item)) return PERSONA_ITEMS[item].name;
+  if (isQuickChatId(item)) return QUICK_CHAT_MAP[item].label;
   return COSMETICS[item as CosmeticId].name;
 }
 

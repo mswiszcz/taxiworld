@@ -185,6 +185,148 @@
   color: var(--outline);
 }
 
+.persona-wheel-head {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.persona-wheel-head .persona-group-title {
+  margin: 0;
+}
+
+.persona-wheel-reset {
+  font-size: 12px;
+  min-height: 30px;
+  min-width: 0;
+  padding: 4px 10px;
+}
+
+.persona-wheel-hint {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 0 0 8px;
+}
+
+.persona-wheel-grid,
+.persona-emote-grid {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.persona-wheel-slot,
+.persona-emote-tile {
+  align-items: center;
+  flex-direction: column;
+  gap: 3px;
+  justify-content: flex-end;
+  min-height: 78px;
+  min-width: 0;
+  padding: 18px 4px 6px;
+  position: relative;
+}
+
+.persona-wheel-slot[aria-pressed="true"],
+.persona-emote-tile[aria-pressed="true"] {
+  background: linear-gradient(180deg, #3c2694, #25156b);
+  border-color: var(--taxi);
+  box-shadow:
+    0 0 0 2px var(--taxi),
+    0 4px 0 var(--outline);
+  color: var(--ink);
+}
+
+.persona-emote-tile.is-equipped:not([aria-pressed="true"]) {
+  border-color: var(--emote-accent, var(--line));
+}
+
+.persona-emote-tile.is-locked {
+  background: linear-gradient(180deg, #2d1f6e, #181048);
+}
+
+.persona-emote-tile.is-locked .persona-emote-svg {
+  opacity: 0.78;
+}
+
+.persona-emote-svg {
+  display: block;
+  filter: drop-shadow(0 2px 0 rgba(10, 6, 30, 0.35));
+  flex: none;
+  height: 38px;
+  width: 38px;
+}
+
+.persona-emote-label {
+  font: 700 10px / 1.1 var(--body);
+  letter-spacing: 0.02em;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.persona-wheel-key,
+.persona-emote-slot-tag,
+.persona-emote-cost,
+.persona-emote-lock {
+  align-items: center;
+  background: var(--outline);
+  border-radius: 999px;
+  color: var(--taxi);
+  display: inline-flex;
+  font: 700 10px / 1 var(--body);
+  font-variant-numeric: tabular-nums;
+  gap: 2px;
+  padding: 2px 5px;
+  pointer-events: none;
+  position: absolute;
+}
+
+.persona-wheel-key {
+  left: 4px;
+  top: 4px;
+}
+
+.persona-emote-slot-tag {
+  background: var(--taxi);
+  color: var(--outline);
+  right: 4px;
+  top: 4px;
+}
+
+.persona-emote-cost {
+  color: var(--taxi);
+  right: 4px;
+  top: 4px;
+}
+
+.persona-emote-lock {
+  color: var(--taxi);
+  padding: 3px;
+  right: 4px;
+  top: 4px;
+}
+
+.persona-emote-cost svg,
+.persona-emote-lock svg {
+  fill: none;
+  height: 10px;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.2;
+  width: 10px;
+}
+
+.persona-button:focus-visible {
+  outline: 3px solid var(--taxi);
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .persona-dock:not([hidden]) {
     animation: garage-from-right 0.2s ease-out;
@@ -237,6 +379,17 @@
     font-size: 12px;
     gap: 6px 10px;
     padding: 6px 10px 8px;
+  }
+
+  .persona-emote-svg {
+    height: 32px;
+    width: 32px;
+  }
+
+  .persona-wheel-slot,
+  .persona-emote-tile {
+    min-height: 64px;
+    padding: 6px 3px 5px;
   }
 }
 

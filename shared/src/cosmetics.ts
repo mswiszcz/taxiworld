@@ -1,5 +1,6 @@
 import partNodePattern from "./partNode.json" with { type: "json" };
 import { PERSONA_ITEM_IDS, PERSONA_ITEMS, isPersonaItem, type PersonaItemId } from "./persona.ts";
+import { QUICK_CHAT_IDS, QUICK_CHAT_MAP, isQuickChatId, type QuickChatId } from "./quickChat.ts";
 import { CAR_IDS, CARS, type CarId } from "./roster.ts";
 
 export const BASE_STYLE_KINDS = [
@@ -1349,16 +1350,21 @@ export function fitsCar(id: CosmeticId, car: CarId): boolean {
   return COSMETICS[id].cars?.includes(car) ?? true;
 }
 
-export type ShopItemId = CosmeticId | PersonaItemId | CarId;
+export type ShopItemId = CosmeticId | PersonaItemId | CarId | QuickChatId;
 
 export const SHOP_ITEM_IDS: readonly ShopItemId[] = [
   ...COSMETIC_IDS,
   ...PERSONA_ITEM_IDS,
   ...CAR_IDS,
+  ...QUICK_CHAT_IDS,
 ];
 
 export function isShopItemId(value: string): value is ShopItemId {
   return (SHOP_ITEM_IDS as readonly string[]).includes(value);
+}
+
+export function isCosmeticId(value: string): value is CosmeticId {
+  return Object.hasOwn(COSMETICS, value);
 }
 
 export function isCar(id: ShopItemId): id is CarId {
@@ -1372,5 +1378,6 @@ export function ownsCar(owned: ReadonlySet<string>, car: CarId): boolean {
 export function shopPrice(id: ShopItemId): number {
   if (isCar(id)) return CARS[id].price;
   if (isPersonaItem(id)) return PERSONA_ITEMS[id].price;
+  if (isQuickChatId(id)) return QUICK_CHAT_MAP[id].price;
   return COSMETICS[id].price;
 }

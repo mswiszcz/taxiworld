@@ -1917,6 +1917,29 @@ describe("createCityRuntime", () => {
       expect(ofKind(sim.step(), "emote")).toEqual([]);
     });
 
+    it("enforces ownership of paid unlockable emotes when ownedEmotes is set on the profile", () => {
+      const { sim } = setup();
+      const sender = join(sim, "sender", { ownedEmotes: ["cooked"] });
+      park(sender, [0, 0]);
+
+      // Unowned paid emote is ignored
+      sim.requestEmote("sender", "innit");
+      expect(ofKind(sim.step(), "emote")).toEqual([]);
+
+      // Owned paid emote succeeds
+      sim.requestEmote("sender", "cooked");
+      expect(ofKind(sim.step(), "emote")).toEqual([
+        { kind: "emote", net: sender.net, emote: "cooked" },
+      ]);
+
+      // Free starter emote succeeds after cooldown
+      run(sim, QUICK_CHAT_COOLDOWN_SECONDS + 0.1);
+      sim.requestEmote("sender", "tea");
+      expect(ofKind(sim.step(), "emote")).toEqual([
+        { kind: "emote", net: sender.net, emote: "tea" },
+      ]);
+    });
+
     it("emits bot quick-chat emotes near players and respects the bot emote cooldown", () => {
       const { sim } = setup({ botTarget: 2 });
       const human = join(sim, "human");

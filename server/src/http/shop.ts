@@ -7,11 +7,13 @@ import {
   fitsCar,
   formatUnlockError,
   isCar,
+  isCosmeticId,
   isPartSlot,
-  isPersonaItem,
   isShopItemId,
   personaSchema,
+  quickChatWheelSchema,
   sanitisePersona,
+  sanitiseQuickChatWheel,
   shopPrice,
   unlockStatus,
   type CosmeticId,
@@ -33,6 +35,7 @@ const unequipSchema = z.union([
   z.strictObject({ kind: z.enum(STYLE_KINDS), car: z.enum(CAR_IDS) }),
 ]);
 const personaBodySchema = z.object({ persona: personaSchema });
+const emoteWheelBodySchema = z.object({ slots: quickChatWheelSchema });
 
 export interface ShopDeps {
   sessions: SessionStore;
@@ -83,7 +86,7 @@ export function registerShopRoutes(
     const parsed = equipSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]!.message });
     const { item, car } = parsed.data;
-    if (!isShopItemId(item) || isPersonaItem(item) || isCar(item)) {
+    if (!isCosmeticId(item)) {
       return reply.code(400).send({ error: "Unknown item" });
     }
     const part = isPartSlot(COSMETICS[item].kind);
@@ -115,6 +118,15 @@ export function registerShopRoutes(
     if (!parsed.success) return reply.code(400).send({ error: "Send a persona" });
     const owned = new Set(await loadouts.owned(ownerId));
     await loadouts.setPersona(ownerId, encodePersona(sanitisePersona(parsed.data.persona, owned)));
+    return loadouts.state(ownerId);
+  });
+
+  app.put("/api/emotes/wheel", writeRoute, async (request, reply) => {
+    const ownerId = sessionOf(request).identity.id;
+    const parsed = emoteWheelBodySchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "Send 8 emotes" });
+    const owned = new Set(await loadouts.owned(ownerId));
+    await loadouts.setEmoteWheel(ownerId, sanitiseQuickChatWheel(parsed.data.slots, owned));
     return loadouts.state(ownerId);
   });
 }

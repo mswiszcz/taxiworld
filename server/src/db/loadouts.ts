@@ -1,8 +1,9 @@
 import {
   CAR_IDS,
   COSMETICS,
-  isCar,
-  isPersonaItem,
+  QUICK_CHAT_WHEEL_SIZE,
+  isCosmeticId,
+  isQuickChatId,
   isShopItemId,
   plateError,
   shopPrice,
@@ -11,6 +12,7 @@ import {
   type CosmeticKind,
   type PartLoadout,
   type PartSlot,
+  type QuickChatId,
   type ShopItemId,
   type ShopState,
   type StyleKind,
@@ -32,9 +34,7 @@ class BuyRejected extends Error {
 }
 
 function cosmeticFor(kind: CosmeticKind, item: string): CosmeticId | null {
-  return isShopItemId(item) && !isPersonaItem(item) && !isCar(item) && COSMETICS[item].kind === kind
-    ? item
-    : null;
+  return isCosmeticId(item) && COSMETICS[item].kind === kind ? item : null;
 }
 
 function perCar<T>(): Record<CarId, T> {
@@ -66,16 +66,27 @@ export class LoadoutRepository implements LoadoutSource {
   }
 
   async state(ownerId: string): Promise<ShopState> {
-    const [balance, owned, cosmetics, parts, plate, persona, progress] = await Promise.all([
-      this.wallet.balance(ownerId),
-      this.owned(ownerId),
-      this.cosmetics(ownerId),
-      this.parts(ownerId),
-      this.plate(ownerId),
-      this.persona(ownerId),
-      this.progression.load(ownerId),
-    ]);
-    return { balance, owned, cosmetics, parts, plate: plate ?? null, persona, progress };
+    const [balance, owned, cosmetics, parts, plate, persona, emoteWheel, progress] =
+      await Promise.all([
+        this.wallet.balance(ownerId),
+        this.owned(ownerId),
+        this.cosmetics(ownerId),
+        this.parts(ownerId),
+        this.plate(ownerId),
+        this.persona(ownerId),
+        this.emoteWheel(ownerId),
+        this.progression.load(ownerId),
+      ]);
+    return {
+      balance,
+      owned,
+      cosmetics,
+      parts,
+      plate: plate ?? null,
+      persona,
+      emoteWheel,
+      progress,
+    };
   }
 
   async owned(ownerId: string): Promise<ShopItemId[]> {
@@ -146,6 +157,14 @@ export class LoadoutRepository implements LoadoutSource {
     );
   }
 
+  async setEmoteWheel(ownerId: string, slots: readonly QuickChatId[]): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO emote_wheels (owner_id, slots) VALUES ($1, $2)
+       ON CONFLICT (owner_id) DO UPDATE SET slots = EXCLUDED.slots, updated_at = now()`,
+      [ownerId, slots],
+    );
+  }
+
   async unequip(ownerId: string, target: EquipTarget): Promise<void> {
     if ("kind" in target) {
       await this.pool.query(
@@ -196,6 +215,13 @@ export class LoadoutRepository implements LoadoutSource {
       [guestId, userId],
     );
     await client.query("DELETE FROM personas WHERE owner_id = $1", [guestId]);
+    await client.query(
+      `INSERT INTO emote_wheels (owner_id, slots, updated_at)
+       SELECT $2, slots, updated_at FROM emote_wheels WHERE owner_id = $1
+       ON CONFLICT DO NOTHING`,
+      [guestId, userId],
+    );
+    await client.query("DELETE FROM emote_wheels WHERE owner_id = $1", [guestId]);
   }
 
   private async cosmetics(ownerId: string): Promise<Record<CarId, StyleLoadout>> {
@@ -239,5 +265,15 @@ export class LoadoutRepository implements LoadoutSource {
       [ownerId],
     );
     return rows[0]?.persona ?? null;
+  }
+
+  private async emoteWheel(ownerId: string): Promise<QuickChatId[] | null> {
+    const { rows } = await this.pool.query<{ slots: string[] }>(
+      "SELECT slots FROM emote_wheels WHERE owner_id = $1",
+      [ownerId],
+    );
+    const slots = rows[0]?.slots;
+    if (!Array.isArray(slots) || slots.length !== QUICK_CHAT_WHEEL_SIZE) return null;
+    return slots.every(isQuickChatId) ? slots : null;
   }
 }

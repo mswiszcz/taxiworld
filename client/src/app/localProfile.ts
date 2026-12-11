@@ -13,6 +13,7 @@ import {
   OFFENSIVE_NAME_ERROR,
   PASSPORT,
   PODIUM_BOOST,
+  QUICK_CHAT_WHEEL_SIZE,
   RUSH_PASS_CHALLENGE_XP,
   RUSH_PASS_HOT_SHIFT_MEDAL_XP,
   RUSH_PASS_MAX_TIER,
@@ -35,11 +36,12 @@ import {
   hotShiftNewlyEarnedMedals,
   hotShiftNextMedal,
   isCar,
+  isCosmeticId,
   isLessonId,
   isOffensiveName,
   isPartSlot,
-  isPersonaItem,
   isPossibleScore,
+  isQuickChatId,
   isShopItemId,
   maxGrade,
   periodEnd,
@@ -47,10 +49,12 @@ import {
   personaSchema,
   pickWheelSlice,
   plateError,
+  quickChatWheelSchema,
   randomName,
   resolveStreakState,
   rushPassProgress,
   sanitisePersona,
+  sanitiseQuickChatWheel,
   shopPrice,
   starsFor,
   unlockStatus,
@@ -79,6 +83,7 @@ import {
   type PodiumBoostResponse,
   type PokiHelloProfile,
   type PokiShiftUpdate,
+  type QuickChatId,
   type RushPassClaimResponse,
   type RushPassRewardResult,
   type RushPassState,
@@ -138,6 +143,7 @@ export interface LocalProfileV1 {
   parts: Record<CarId, PartLoadout>;
   plate: string | null;
   persona: string;
+  emoteWheel?: QuickChatId[] | null;
   progress: OwnerProgress;
   firstShiftClaimed: boolean;
   passport: Partial<Record<CityId, Record<string, boolean>>>;
@@ -246,6 +252,7 @@ export class LocalProfileStore {
       parts: structuredClone(data.parts),
       plate: data.plate,
       persona: data.persona,
+      emoteWheel: data.emoteWheel ? [...data.emoteWheel] : null,
       progress: this.computedProgress(data),
     };
   }
@@ -270,7 +277,7 @@ export class LocalProfileStore {
   }
 
   equip(rawItem: string, car: CarId | undefined): ShopState {
-    if (!isShopItemId(rawItem) || isPersonaItem(rawItem) || isCar(rawItem)) {
+    if (!isCosmeticId(rawItem)) {
       throw new ApiError(400, "Unknown item");
     }
     if (!car) throw new ApiError(400, "Choose a car for this item");
@@ -313,6 +320,15 @@ export class LocalProfileStore {
     if (!parsed.success) throw new ApiError(400, "Send a persona");
     const data = this.profile();
     data.persona = encodePersona(sanitisePersona(parsed.data, new Set(data.owned)));
+    this.save(data);
+    return this.shopState();
+  }
+
+  setEmoteWheel(slots: readonly QuickChatId[]): ShopState {
+    const parsed = quickChatWheelSchema.safeParse(slots);
+    if (!parsed.success) throw new ApiError(400, "Send 8 emotes");
+    const data = this.profile();
+    data.emoteWheel = sanitiseQuickChatWheel(parsed.data, new Set(data.owned));
     this.save(data);
     return this.shopState();
   }
@@ -859,6 +875,7 @@ export class LocalProfileStore {
       parts: perCar<PartLoadout>(),
       plate: null,
       persona: encodePersona(defaultPersona("male")),
+      emoteWheel: null,
       progress: { ...EMPTY_PROGRESS },
       firstShiftClaimed: false,
       passport: {},
@@ -901,6 +918,14 @@ export class LocalProfileStore {
           typeof parsed.persona === "string"
             ? parsed.persona
             : encodePersona(defaultPersona("male")),
+        emoteWheel:
+          Array.isArray(parsed.emoteWheel) &&
+          parsed.emoteWheel.length === QUICK_CHAT_WHEEL_SIZE &&
+          parsed.emoteWheel.every(
+            (item): item is QuickChatId => typeof item === "string" && isQuickChatId(item),
+          )
+            ? parsed.emoteWheel
+            : null,
         progress: { ...EMPTY_PROGRESS, ...(parsed.progress ?? {}) },
         firstShiftClaimed: parsed.firstShiftClaimed === true,
         passport: parsed.passport ?? {},

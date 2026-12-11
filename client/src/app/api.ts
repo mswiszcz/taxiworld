@@ -27,6 +27,7 @@ import type {
   LeaderboardPeriod,
   PartyLookupResponse,
   PassportResponse,
+  QuickChatId,
   RushPassClaimResponse,
   RushPassState,
   RushPassTrack,
@@ -294,6 +295,11 @@ export function buyItem(token: string, item: ShopItemId): Promise<ShopState> {
 export function savePersona(token: string, persona: string): Promise<ShopState> {
   if (isLocalPoki()) return Promise.resolve(pokiProfile.setPersona(persona));
   return request("/api/persona", { method: "PUT", body: JSON.stringify({ persona }) }, token);
+}
+
+export function saveEmoteWheel(token: string, slots: readonly QuickChatId[]): Promise<ShopState> {
+  if (isLocalPoki()) return Promise.resolve(pokiProfile.setEmoteWheel(slots));
+  return request("/api/emotes/wheel", { method: "PUT", body: JSON.stringify({ slots }) }, token);
 }
 
 export function equipItem(token: string, item: ShopItemId, car: CarId): Promise<ShopState> {

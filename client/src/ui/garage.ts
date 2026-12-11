@@ -194,6 +194,7 @@ const EMPTY_SHOP: ShopState = {
   parts: perCar(),
   plate: null,
   persona: null,
+  emoteWheel: null,
   progress: EMPTY_PROGRESS,
 };
 
