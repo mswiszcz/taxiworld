@@ -47,6 +47,7 @@ const BURST_SECONDS = {
   clash: 0.1,
   splash: 0.2,
   cheer: 0.3,
+  shield: 0,
   all: 0,
 };
 const SCRAPE_SPEED = 25;
@@ -84,6 +85,7 @@ export interface FxContext {
   car: CarId;
   exhaust: number;
   cheer: (onCheer: NonNullable<WorldView["onCheer"]>) => void;
+  shield?: () => void;
   water: (x: number, y: number) => number;
   camera: PerspectiveCamera;
   height: number;
@@ -333,6 +335,9 @@ function stageProps(
       return [];
     case "cheer":
       context.cheer((id, x, y, z, distance) => effects.pops.offer(id, x, y, z, distance));
+      return [];
+    case "shield":
+      context.shield?.();
       return [];
     default:
       return [];

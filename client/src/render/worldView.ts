@@ -8,7 +8,6 @@ import {
   Matrix4,
   MeshBasicMaterial,
   MeshStandardMaterial,
-  RingGeometry,
   type BufferGeometry,
   type Material,
   type Texture,
@@ -96,6 +95,16 @@ import { buildCar, glassMaterial, takeGlass } from "./models/car.ts";
 import { isModelLoaded, loadModelFile } from "./models/library.ts";
 import { applySharedStaticShadowMaterial } from "./staticShadow.ts";
 import { glowGeometry } from "./models/effects.ts";
+import {
+  IMMUNE_SHIELD_COUNT,
+  immuneOrbitRingGeometry,
+  immuneOrbitRingMaterial,
+  immuneOrbitRingScale,
+  immuneShieldGeometry,
+  immuneShieldMaterials,
+  immuneShieldOrbit,
+  writeImmuneShieldMatrix,
+} from "./models/immuneShield.ts";
 import {
   bakeCabParts,
   bakedMaterial,
@@ -408,6 +417,8 @@ export class WorldView {
   private readonly busAds: BusAdLayer;
   private readonly busAdMatrix = new Matrix4();
   private readonly immuneRings: InstanceLayer;
+  private readonly immuneShields: InstanceLayer;
+  private readonly immuneShieldMatrix = new Matrix4();
   private readonly glows: InstanceLayer;
   private readonly royalEscorts: InstanceLayer;
   private readonly royalEscortMatrix = new Matrix4();
@@ -560,21 +571,14 @@ export class WorldView {
       this.emblems.set(kind, this.layer(emblemGeometry(), material, {}));
     }
     this.busAds = new BusAdLayer(this.root, { lowQuality: this.fullBuildLimit <= 4 });
-    const immuneRing = new RingGeometry(2.7, 3.25, 40);
-    immuneRing.rotateX(-Math.PI / 2);
-    this.immuneRings = this.layer(
-      immuneRing,
-      this.own(
-        new MeshBasicMaterial({
-          color: "#37d8ff",
-          transparent: true,
-          opacity: 0.65,
-          depthWrite: false,
-          blending: AdditiveBlending,
-          side: DoubleSide,
-        }),
-      ),
-      { name: "immuneRings" },
+    this.immuneRings = this.layer(immuneOrbitRingGeometry(), this.own(immuneOrbitRingMaterial()), {
+      name: "immuneRings",
+    });
+    const [shieldBody, shieldTrim] = immuneShieldMaterials();
+    this.immuneShields = this.layer(
+      immuneShieldGeometry(),
+      [this.own(shieldBody), this.own(shieldTrim)],
+      { initialCapacity: IMMUNE_SHIELD_COUNT * 4, name: "immuneShields" },
     );
     const glowMap = cachedRadialTexture("rgba(190,140,255,0.95)", "rgba(120,60,255,0)");
     this.glows = this.layer(
@@ -807,9 +811,29 @@ export class WorldView {
       );
     }
     if (cab.immune) {
-      const pulse = 1 + Math.sin(frame.time * 5 + cab.net) * 0.12;
-      this.immuneRings.push(cab.x, cab.z + 0.15, -cab.y, frame.time * 1.2, pulse);
-      this.immuneRings.push(cab.x, cab.z + 1.1, -cab.y, -frame.time * 0.9, pulse * 0.85);
+      const orbit = immuneShieldOrbit(baseFootprint, morph);
+      this.immuneRings.push(
+        cab.x,
+        cab.z + orbit.height,
+        -cab.y,
+        0,
+        immuneOrbitRingScale(orbit, frame.time, cab.net, this.reducedMotion),
+      );
+      for (let i = 0; i < IMMUNE_SHIELD_COUNT; i++) {
+        this.immuneShields.pushMatrix(
+          writeImmuneShieldMatrix(
+            this.immuneShieldMatrix,
+            cab.x,
+            cab.y,
+            cab.z,
+            cab.net,
+            i,
+            orbit,
+            frame.time,
+            this.reducedMotion,
+          ),
+        );
+      }
     }
     if (cab.effects.includes("magnet")) {
       const pulse = 1 + Math.sin(frame.time * 6 + cab.net) * 0.08;
@@ -1759,7 +1783,7 @@ export class WorldView {
 
   private layer(
     geometry: BufferGeometry,
-    material: Material,
+    material: Material | Material[],
     options: ConstructorParameters<typeof InstanceLayer>[3],
   ): InstanceLayer {
     this.owned.push(geometry);

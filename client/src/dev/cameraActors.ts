@@ -222,6 +222,11 @@ export function cameraActors(
       actors.update(frame);
       actors.onCheer = undefined;
     },
+    shield: () => {
+      if (frame.own) frame.own.immune = true;
+      for (const remote of frame.remotes) remote.immune = true;
+      actors.update(frame);
+    },
   };
 }
 

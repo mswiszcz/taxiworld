@@ -1349,6 +1349,35 @@ describe("WorldView remote car models", () => {
     expect(slickMesh.count).toBe(0);
     expect(springMesh.count).toBe(0);
   });
+
+  it("orbits four 3D shields around an immune cab and hides them when immunity ends", () => {
+    const world = view();
+    const shields = world.root.getObjectByName("immuneShields") as InstancedMesh;
+    const rings = world.root.getObjectByName("immuneRings") as InstancedMesh;
+    expect(shields).toBeDefined();
+    expect(rings).toBeDefined();
+
+    world.update(frame({ time: 1, own: { ...cab, x: 5, y: 8, immune: true } }));
+    expect(shields.count).toBe(4);
+    expect(shields.visible).toBe(true);
+    expect(rings.count).toBe(1);
+    expect(rings.visible).toBe(true);
+
+    const first = new Matrix4();
+    const next = new Matrix4();
+    shields.getMatrixAt(0, first);
+    world.update(frame({ time: 2, own: { ...cab, x: 5, y: 8, immune: true } }));
+    shields.getMatrixAt(0, next);
+    const posA = new Vector3().setFromMatrixPosition(first);
+    const posB = new Vector3().setFromMatrixPosition(next);
+    expect(posA.distanceTo(posB)).toBeGreaterThan(1);
+
+    world.update(frame({ time: 3, own: { ...cab, x: 5, y: 8, immune: false } }));
+    expect(shields.count).toBe(0);
+    expect(shields.visible).toBe(false);
+    expect(rings.count).toBe(0);
+    expect(rings.visible).toBe(false);
+  });
 });
 
 describe("WorldView crowd focus", () => {

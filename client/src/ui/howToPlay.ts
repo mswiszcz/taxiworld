@@ -107,7 +107,7 @@ export function howToPlay(tier?: GarageTier): HTMLElement {
       `Takedowns are boost-only: ram while boosting (Nitro, a drift boost, Juggernaut Bus, or Overdrive), hard enough. A plain unboosted bump never takes a passenger or shakes a cab down.`,
       `Boost-ram a regular cab and you Shakedown it: +${formatMoney(POACH.shakedownMoney)} and +${POACH.shakedownCoins} Cab Coins, and a nitro refill — but its passenger, tips, combo and streak stay put.`,
       `Boost-ram a cab carrying a Gold VIP, or the crown holder (the richest cab on shift), and you steal the passenger outright: a Poach tip, plus ${formatMoney(POACH.crownBounty)} bounty for the crown.`,
-      `A glowing blue immunity shield ring around a cab means it cannot be taken right now: fresh pickups, cabs within ${POACH.dropoffShieldRadius} m of their drop-off (${POACH.dropoffShieldSeconds} s shield), recently poached cabs, and Juggernaut Bus cabs are immune. Wait for the ring to fade.`,
+      `Orbiting glowing blue shields around a cab mean it cannot be taken right now: fresh pickups, cabs within ${POACH.dropoffShieldRadius} m of their drop-off (${POACH.dropoffShieldSeconds} s shield), recently poached cabs, and Juggernaut Bus cabs are immune. Wait for the shields to fade.`,
     ),
     section(
       "Items",

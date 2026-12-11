@@ -334,6 +334,7 @@ async function start(): Promise<void> {
           exhaust: params.exhaust ?? 0,
           rival: actors.rival,
           cheer: actors.cheer,
+          shield: actors.shield,
           water: waterSurface(city.areas, cityView.surface, city.terrain.waterLevel),
           camera: stage.camera,
           height: stage.height,
