@@ -1,5 +1,4 @@
 import {
-  BASH,
   CHAOS_ORB_CONFIG,
   CORRIDOR,
   IDLE_INPUT,
@@ -8,6 +7,8 @@ import {
   PICKUP_RADIUS,
   POACH,
   RIVAL_DIRECTOR,
+  bashLockRange,
+  canStartBash,
   forwardSpeedOf,
   speedOf,
   wrapAngle,
@@ -564,10 +565,11 @@ export class BotPilot {
 
   private wantsBash(cab: Cab, world: BotWorld): boolean {
     if (this.goal?.kind !== "chase" || !cab.onShift || cab.parked) return false;
-    if (cab.car.nitro < BASH.nitroCost || world.now < cab.bashCooldownUntil) return false;
+    if (!canStartBash(cab.car) || world.now < cab.bashCooldownUntil) return false;
+    const range = bashLockRange(cab.spec);
     for (const other of world.cabs()) {
       if (other.net !== this.goal.net) continue;
-      return gap([other.car.x, other.car.y], cab.car.x, cab.car.y) <= BASH.lockRange;
+      return gap([other.car.x, other.car.y], cab.car.x, cab.car.y) <= range;
     }
     return false;
   }

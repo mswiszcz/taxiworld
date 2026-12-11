@@ -218,20 +218,22 @@ describe("poaching", () => {
       victim.effects.push({ kind: "juggernaut", remaining: 3 });
       const events = ram(sim, attacker, victim, 15);
       expect(ofKind(events, "poach")).toEqual([]);
-      expect(ofKind(events, "shakedown")).toEqual([]);
+      expect(ofKind(events, "bashShove")).toEqual([]);
     });
 
     it("spares a recently poached carrier", () => {
-      const { sim, attacker, victim } = duel();
-      ram(sim, attacker, victim, 15);
-      carrying(sim, victim);
+      const { sim, attacker, victim } = vipDuel();
+      expect(ofKind(ram(sim, attacker, victim, 15), "poach")).toHaveLength(1);
+      const next = carrying(sim, victim);
+      next.passenger = "vip";
+      next.aboardSeconds = 5;
       expect(ofKind(ram(sim, attacker, victim, 15), "poach")).toEqual([]);
       run(sim, POACH.victimCooldownSeconds);
       victim.fare = null;
-      carrying(sim, victim);
-      const events = ram(sim, attacker, victim, 15);
-      expect(ofKind(events, "poach")).toEqual([]);
-      expect(ofKind(events, "shakedown")).toHaveLength(1);
+      const after = carrying(sim, victim);
+      after.passenger = "vip";
+      after.aboardSeconds = 5;
+      expect(ofKind(ram(sim, attacker, victim, 15), "poach")).toHaveLength(1);
     });
   });
 
@@ -358,54 +360,29 @@ describe("poaching", () => {
     });
   });
 
-  describe("with boost-only takedowns", () => {
-    it("never poaches or shakes down on an unboosted ram", () => {
+  describe("with boost-only poaching and Bash shoves", () => {
+    it("never poaches or shoves on an unboosted ram", () => {
       const { sim, attacker, victim } = vipDuel();
       const events = ram(sim, attacker, victim, 15, false);
       expect(ofKind(events, "poach")).toEqual([]);
-      expect(ofKind(events, "shakedown")).toEqual([]);
+      expect(ofKind(events, "bashShove")).toEqual([]);
       expect(victim.fare).not.toBeNull();
     });
 
-    it("shakes down a regular cab and pays money and coins", () => {
+    it("does not farm money or emit bashShove when boost-ramming a regular cab", () => {
       const { sim, attacker, victim, fare } = duel();
       fare.tips = 4;
       victim.streak = 4;
       victim.tips.pay("nearMiss", sim.now);
       const events = ram(sim, attacker, victim, 15);
       expect(ofKind(events, "poach")).toEqual([]);
-      expect(ofKind(events, "shakedown")).toEqual([
-        {
-          kind: "shakedown",
-          net: attacker.net,
-          victim: victim.net,
-          money: POACH.shakedownMoney,
-          coins: POACH.shakedownCoins,
-        },
-      ]);
-      expect(attacker.money).toBe(POACH.shakedownMoney);
-      expect(attacker.wallet).toBe(POACH.shakedownCoins);
+      expect(ofKind(events, "bashShove")).toEqual([]);
+      expect(attacker.money).toBe(0);
+      expect(attacker.wallet).toBe(0);
       expect(victim.fare?.customerId).toBe(fare.customerId);
       expect(victim.fare?.tips).toBe(4);
       expect(victim.streak).toBe(4);
       expect(victim.tips.pay("drift", sim.now).combo).toBeGreaterThan(1);
-      expect(sim.selfState(victim).revengeTarget).toBe(attacker.net);
-    });
-
-    it("does not shake down twice inside the shakedown cooldown", () => {
-      const { sim, attacker, victim } = duel();
-      expect(ofKind(ram(sim, attacker, victim, 15), "shakedown")).toHaveLength(1);
-      expect(ofKind(ram(sim, attacker, victim, 15), "shakedown")).toEqual([]);
-      run(sim, POACH.shakedownCooldownSeconds);
-      expect(ofKind(ram(sim, attacker, victim, 15), "shakedown")).toHaveLength(1);
-    });
-
-    it("shakes down at any speed from a juggernaut", () => {
-      const { sim, attacker, victim } = duel();
-      attacker.effects.push({ kind: "juggernaut", remaining: 3 });
-      const events = ram(sim, attacker, victim, 3, false);
-      expect(ofKind(events, "poach")).toEqual([]);
-      expect(ofKind(events, "shakedown")).toHaveLength(1);
     });
 
     it("shows immune and boosting on the car view", () => {
@@ -430,12 +407,12 @@ describe("poaching", () => {
   });
 
   describe("with Big Tex (Battering Ram)", () => {
-    it("shakes down and poaches crowns at 9.5 m/s where normal cabs fail", () => {
+    it("poaches crowns at 9.5 m/s where normal cabs fail", () => {
       const { sim: normalSim, attacker: normalAttacker, victim: normalVictim } = duel();
       normalVictim.money = 100;
       normalSim.step();
       expect(ofKind(ram(normalSim, normalAttacker, normalVictim, 9.5), "poach")).toEqual([]);
-      expect(ofKind(ram(normalSim, normalAttacker, normalVictim, 9.5), "shakedown")).toEqual([]);
+      expect(ofKind(ram(normalSim, normalAttacker, normalVictim, 9.5), "bashShove")).toEqual([]);
 
       const { sim } = setup();
       const victim = join(sim, "v");
@@ -450,7 +427,7 @@ describe("poaching", () => {
   });
 
   describe("with the 100m drop-off approach shield", () => {
-    it("activates a 3s shield within 100m of the dropoff, blocks poaches/shakedowns, and triggers once per leg", () => {
+    it("activates a 3s shield within 100m of the dropoff, blocks poaches/shoves/zaps, and triggers once per leg", () => {
       const { sim, attacker, victim, fare } = vipDuel();
       const [dx, dy] = dropoffOf(victim);
       park(victim, [dx - (POACH.dropoffShieldRadius - 10), dy]);
@@ -466,22 +443,23 @@ describe("poaching", () => {
       attacker.car.boosting = true;
       const ramEvents = sim.step();
       expect(ofKind(ramEvents, "poach")).toEqual([]);
-      expect(ofKind(ramEvents, "shakedown")).toEqual([]);
+      expect(ofKind(ramEvents, "bashShove")).toEqual([]);
       expect(victim.fare).not.toBeNull();
 
-      // Drift Storm arc shakedown is blocked
+      // Drift Storm arc zap is blocked during the shield
       addEffect(attacker.effects, "driftStorm", 5);
       attacker.car.drifting = true;
       park(attacker, [victim.car.x - 5, victim.car.y]);
-      expect(ofKind(sim.step(), "shakedown")).toEqual([]);
+      expect(ofKind(sim.step(), "driftArc")).toEqual([]);
 
-      // Regular fare shakedown is also blocked during the shield
+      // Explicit Bash shove on regular fare is also blocked during the shield
       fare.passenger = "regular";
       attacker.effects = [];
       park(attacker, [victim.car.x - 4.3, victim.car.y]);
       attacker.car.vx = 15;
-      attacker.boostAttackUntil = sim.now + POACH.boostGraceSeconds;
-      expect(ofKind(sim.step(), "shakedown")).toEqual([]);
+      sim.requestBash(attacker.profile.id);
+      const bashEvents = run(sim, 0.25);
+      expect(ofKind(bashEvents, "bashShove")).toEqual([]);
 
       // Leaving and re-entering 100m after the 3s shield expires does not re-trigger
       fare.passenger = "vip";
@@ -702,7 +680,7 @@ describe("poaching", () => {
       const events = sim.step();
       expect(ofKind(events, "splash")).toHaveLength(1);
       expect(ofKind(events, "poach")).toEqual([]);
-      expect(ofKind(events, "shakedown")).toEqual([]);
+      expect(ofKind(events, "bashShove")).toEqual([]);
     });
 
     it("poaches a fleeing crown cab on a high-speed boost tail-chase", () => {
@@ -937,13 +915,13 @@ describe("poaching", () => {
   });
 
   describe("with the dedicated Bash / Yoink button", () => {
-    it("lunges sideways or from behind into a VIP rival, yoinks them, refunds nitro, and enforces cooldown", () => {
+    it("is free of nitro cost, lunges into a VIP rival to yoink them, and enforces 3 s cooldown", () => {
       const { sim, attacker, victim, fare } = vipDuel();
       park(victim, [0, 0], 0);
       victim.car.vx = 22;
       park(attacker, [0, -6.5], 0);
       attacker.car.vx = 22;
-      attacker.car.nitro = 0.5;
+      attacker.car.nitro = 0;
 
       sim.requestBash(attacker.profile.id);
       const bashEvents: GameEvent[] = [];
@@ -963,8 +941,7 @@ describe("poaching", () => {
         customerId: fare.customerId,
         instant: true,
       });
-      // Nitro cost (0.15) is refunded via styleRefill on poach, and bash cooldown remains active.
-      expect(attacker.car.nitro).toBeGreaterThanOrEqual(0.5);
+      expect(attacker.car.nitro).toBeGreaterThan(0);
       expect(sim.selfState(attacker).bashCooldown).toBeGreaterThan(2);
 
       // Immediate second bash within 3 s cooldown is ignored.
@@ -972,23 +949,74 @@ describe("poaching", () => {
       expect(ofKind(sim.step(), "bash")).toEqual([]);
     });
 
-    it("spends nitro and cools down on a whiff when victim physically dodges out of range", () => {
+    it("rejects stationary or < 20 mph Bash requests without triggering cooldown", () => {
+      const { sim, attacker, victim } = duel();
+      park(victim, [6, 0], 0);
+      park(attacker, [0, 0], 0);
+      attacker.car.vx = BASH.minSpeed - 0.5;
+
+      sim.requestBash(attacker.profile.id);
+      expect(ofKind(sim.step(), "bash")).toEqual([]);
+      expect(sim.selfState(attacker).bashCooldown).toBeUndefined();
+
+      attacker.car.vx = BASH.minSpeed;
+      sim.requestBash(attacker.profile.id);
+      expect(ofKind(sim.step(), "bash")).toHaveLength(1);
+      expect(sim.selfState(attacker).bashCooldown).toBeGreaterThan(2);
+    });
+
+    it("shoves a regular cab hard and airborne without paying money or coins", () => {
+      const { sim, attacker, victim, fare } = duel();
+      fare.tips = 4;
+      victim.streak = 4;
+      park(victim, [10, 0], 0);
+      victim.car.vx = 18;
+      park(attacker, [0, 0], 0);
+      attacker.car.vx = 20;
+      attacker.car.nitro = 0;
+
+      sim.requestBash(attacker.profile.id);
+      const events: GameEvent[] = [];
+      let peakVz = -Infinity;
+      let peakSpeed = 0;
+      let sawAirborne = false;
+      for (let i = 0; i < 14; i++) {
+        events.push(...sim.step());
+        peakVz = Math.max(peakVz, victim.car.vz);
+        peakSpeed = Math.max(peakSpeed, Math.hypot(victim.car.vx, victim.car.vy));
+        sawAirborne ||= victim.car.airborne;
+      }
+      expect(ofKind(events, "bash")).toHaveLength(1);
+      expect(ofKind(events, "bashShove")).toEqual([
+        { kind: "bashShove", net: attacker.net, victim: victim.net },
+      ]);
+      expect(attacker.money).toBe(0);
+      expect(attacker.wallet).toBe(0);
+      expect(victim.fare?.customerId).toBe(fare.customerId);
+      expect(victim.streak).toBe(4);
+      expect(sawAirborne).toBe(true);
+      expect(peakVz).toBeGreaterThanOrEqual(BASH.victimHopVz - 1);
+      expect(peakSpeed).toBeGreaterThan(22);
+    });
+
+    it("cools down on a whiff when victim physically dodges out of range", () => {
       const { sim, attacker, victim } = vipDuel();
       park(victim, [40, 0], 0);
       park(attacker, [0, 0], 0);
-      attacker.car.nitro = 0.5;
+      attacker.car.vx = BASH.minSpeed + 5;
+      attacker.car.nitro = 0;
 
       sim.requestBash(attacker.profile.id);
       const events = sim.step();
       expect(ofKind(events, "bash")).toHaveLength(1);
       expect(ofKind(events, "poach")).toEqual([]);
-      expect(attacker.car.nitro).toBeCloseTo(0.5 - BASH.nitroCost, 1);
+      expect(sim.selfState(attacker).bashCooldown).toBeGreaterThan(2);
 
-      // Blocked when nitro is below cost after cooldown expires.
+      // Allowed again after 3 s cooldown even at 0 nitro.
       run(sim, BASH.cooldownSeconds + TICK_DT);
-      attacker.car.nitro = BASH.nitroCost * 0.5;
+      attacker.car.vx = BASH.minSpeed + 5;
       sim.requestBash(attacker.profile.id);
-      expect(ofKind(sim.step(), "bash")).toEqual([]);
+      expect(ofKind(sim.step(), "bash")).toHaveLength(1);
     });
 
     it("resolves simultaneous Mutual Bash into a Clash where neither driver loses their VIP", () => {

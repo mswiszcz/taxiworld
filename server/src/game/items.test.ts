@@ -3,7 +3,6 @@ import {
   ITEMS,
   PARCELS,
   PINBALL_EFFECT,
-  POACH,
   TICK_DT,
   addEffect,
   hasEffect,
@@ -375,6 +374,7 @@ describe("using items", () => {
       const victim = join(sim, "a");
       const attacker = join(sim, "b");
       const fare = carrying(sim, victim);
+      fare.passenger = "vip";
       fare.aboardSeconds = 10;
       park(victim, [0, 0], 0);
       use(sim, victim, "royalEscort");
@@ -595,7 +595,7 @@ describe("using items", () => {
   });
 
   describe("with Midas Smash", () => {
-    it("grants live match £ and gold tips on prop smash & shakedown and drops cash for rivals", () => {
+    it("grants live match £ and gold tips on prop smash and drops cash for rivals", () => {
       const { sim } = setup({}, [{ kind: "bin", position: [12, 0], heading: 0 }]);
       const cab = join(sim, "a");
       const rival = join(sim, "b");
@@ -613,25 +613,6 @@ describe("using items", () => {
       );
       expect(cab.money).toBeGreaterThanOrEqual(beforeMoney + ITEMS.midas.smashMoney);
       expect(cab.fare!.tips).toBeGreaterThanOrEqual(ITEMS.midas.goldTip);
-
-      // Shakedown grants extra match £ + midasCash event
-      park(cab, [0, 0], 0);
-      park(rival, [3.2, 0], 0);
-      cab.car.vx = 22;
-      cab.car.nitro = 1;
-      send(sim, "a", { throttle: 1, nitro: true });
-      const shakedownEvents = run(sim, 0.2);
-      expect(ofKind(shakedownEvents, "shakedown")).toEqual([
-        expect.objectContaining({
-          net: cab.net,
-          victim: rival.net,
-          money: POACH.shakedownMoney + ITEMS.midas.shakedownMoney,
-          coins: POACH.shakedownCoins,
-        }),
-      ]);
-      expect(ofKind(shakedownEvents, "midasCash")).toContainEqual(
-        expect.objectContaining({ net: cab.net, money: ITEMS.midas.shakedownMoney }),
-      );
 
       // Drive to spawn a Midas cash drop and let rival drive over it
       park(cab, [0, 0], 0);

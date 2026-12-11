@@ -605,7 +605,7 @@ describe("Live Events in Simulation", () => {
     ]);
     expect(c.fare?.bonus).toBe(hotPotatoJackpot(2));
 
-    // 6. Carrier counterplay: C boost-ramming B (non-VIP/regular) pays £15, refills full nitro, shoves hard, keeps Hot Potato
+    // 6. Carrier counterplay: C boost-ramming B (non-VIP/regular) refills full nitro, shoves hard, keeps Hot Potato
     run(sim, 0.5);
     const clearFares = (cab: ReturnType<typeof join>) => {
       cab.fare = null;
@@ -615,14 +615,13 @@ describe("Live Events in Simulation", () => {
     b.lastPoachedAt = -100;
     const cBeforeMoney = c.money;
     const counterEvents = ramCab(sim, c, b, 18, 0.2);
-    expect(ofKind(counterEvents, "shakedown")).toContainEqual(
+    expect(ofKind(counterEvents, "bashShove")).toContainEqual(
       expect.objectContaining({
         net: c.net,
         victim: b.net,
-        money: LIVE_EVENT_CONFIG.hotPotatoCarrierShakedownMoney,
       }),
     );
-    expect(c.money).toBe(cBeforeMoney + LIVE_EVENT_CONFIG.hotPotatoCarrierShakedownMoney);
+    expect(c.money).toBe(cBeforeMoney);
     expect(c.car.nitro).toBe(1);
     expect(Math.hypot(b.car.vx, b.car.vy)).toBeGreaterThanOrEqual(
       LIVE_EVENT_CONFIG.hotPotatoCarrierShove - 1,
@@ -733,7 +732,7 @@ describe("Live Events in Simulation", () => {
     expect(sim.activeLiveEvent()?.hotPotatoes).toBeUndefined();
   });
 
-  it("runs Tourist Flood end-to-end: opt-in Bus Portal preserves active fare, scoops up to 6 Tourists, pays landmark photo bursts, supports bus-on-bus steal & cab shakedown, unloads at Tour Hub, and auto-unloads on expiry", () => {
+  it("runs Tourist Flood end-to-end: opt-in Bus Portal preserves active fare, scoops up to 6 Tourists, pays landmark photo bursts, supports bus-on-bus steal & bus spill, unloads at Tour Hub, and auto-unloads on expiry", () => {
     const city = createCityRuntime("london", buildTestCity());
     const { sim } = setup({ city });
     const busA = join(sim, "busA");
@@ -826,17 +825,17 @@ describe("Live Events in Simulation", () => {
     expect(busB.tourists).toBe(tourSteal!.stolen);
     expect(busA.tourists).toBe(beforeBusA - tourSteal!.stolen);
 
-    // 6. Regular cab boost-ramming loaded busA triggers £20 shakedown and spills 1 kerb Tourist
+    // 6. Regular cab boost-ramming loaded busA triggers £20 tourSpill and spills 1 kerb Tourist
     run(sim, 0.5);
     busA.lastPoachedAt = -100;
     const beforeSpill = busA.tourists;
     const kerbBeforeSpill = sim.customers.all.filter((c) => c.role === "tourist").length;
     const shakeEvents = ramCab(sim, regularCab, busA);
-    expect(ofKind(shakeEvents, "shakedown")).toContainEqual(
+    expect(ofKind(shakeEvents, "tourSpill")).toContainEqual(
       expect.objectContaining({
         net: regularCab.net,
         victim: busA.net,
-        money: LIVE_EVENT_CONFIG.tourBusShakedownMoney,
+        money: LIVE_EVENT_CONFIG.tourBusSpillMoney,
       }),
     );
     expect(busA.tourists).toBe(beforeSpill - 1);

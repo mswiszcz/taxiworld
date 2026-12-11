@@ -97,8 +97,11 @@ export function eventVisible(event: GameEvent, viewer: Cab, simulation: Simulati
   if (event.kind === "poach" && withinInterest(viewer, simulation.cab(event.victim))) return true;
   if (event.kind === "arrest" && event.victim === viewer.net) return true;
   if (event.kind === "arrest" && withinInterest(viewer, simulation.cab(event.victim))) return true;
-  if (event.kind === "shakedown" && event.victim === viewer.net) return true;
-  if (event.kind === "shakedown" && withinInterest(viewer, simulation.cab(event.victim)))
+  if (event.kind === "bashShove" && event.victim === viewer.net) return true;
+  if (event.kind === "bashShove" && withinInterest(viewer, simulation.cab(event.victim)))
+    return true;
+  if (event.kind === "tourSpill" && event.victim === viewer.net) return true;
+  if (event.kind === "tourSpill" && withinInterest(viewer, simulation.cab(event.victim)))
     return true;
   if (event.kind === "bash" && event.target === viewer.net) return true;
   if (event.kind === "bashClash" && event.other === viewer.net) return true;

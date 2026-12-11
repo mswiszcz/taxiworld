@@ -433,12 +433,29 @@ describe("bots", () => {
       expect(farDecision.input.nitro).toBe(true);
       expect(farDecision.useBash).toBe(false);
 
-      park(prey, [-90, -400], 0); // inside BASH.lockRange (14 m)
-      hunter.car.nitro = BASH.nitroCost;
-      const closeDecision = pilot.decide(
+      park(prey, [-90, -400], 0); // inside BASH.lockRange (18 m)
+      hunter.car.nitro = 0;
+      hunter.car.vx = 0;
+      const slowDecision = pilot.decide(
         hunter,
         {
           now: 10.1,
+          graph,
+          dropoffs,
+          customers: [],
+          crownNet: prey.net,
+          cabs: () => [hunter, prey],
+          takePlanSlot: () => true,
+        },
+        1 / 30,
+      );
+      expect(slowDecision.useBash).toBe(false);
+
+      hunter.car.vx = BASH.minSpeed;
+      const closeDecision = pilot.decide(
+        hunter,
+        {
+          now: 10.2,
           graph,
           dropoffs,
           customers: [],

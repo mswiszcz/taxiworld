@@ -982,7 +982,8 @@ export type GameEvent =
       queued?: boolean;
       revenge?: number;
     }
-  | { kind: "shakedown"; net: number; victim: number; money: number; coins: number }
+  | { kind: "bashShove"; net: number; victim: number }
+  | { kind: "tourSpill"; net: number; victim: number; money: number }
   | { kind: "liveEventStarted"; event: LiveEventKind; landmark: number; sites?: number[] }
   | { kind: "sirenPicked"; net: number; sirenId: number }
   | { kind: "getawayGadget"; net: number; item: ItemId }

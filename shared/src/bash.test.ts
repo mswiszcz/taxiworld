@@ -6,6 +6,7 @@ import {
   applyBashImpulse,
   bashLockRange,
   bashLungeDirection,
+  canStartBash,
   selectBashTarget,
   type BashCandidate,
 } from "./bash.ts";
@@ -23,7 +24,7 @@ function cand(overrides: Partial<BashCandidate> = {}): BashCandidate {
     revenge: false,
     immune: false,
     canPoach: false,
-    canShakedown: true,
+    canShove: true,
     ...overrides,
   };
 }
@@ -41,9 +42,20 @@ describe("bash targeting and physics", () => {
   });
 
   it("prioritizes poachable VIP/Crown and revenge rivals over closer regular rivals", () => {
-    const closeRegular = cand({ net: 2, x: 3, y: 0, canPoach: false, canShakedown: true });
+    const closeRegular = cand({ net: 2, x: 3, y: 0, canPoach: false, canShove: true });
     const fartherVip = cand({ net: 3, x: 10, y: 2, vip: true, canPoach: true });
     expect(selectBashTarget(self, [closeRegular, fartherVip], BASH.lockRange)?.net).toBe(3);
+  });
+
+  it("requires > 20 mph and grounded cab to start Bash", () => {
+    const car = createCarState([0, 0]);
+    expect(canStartBash(car)).toBe(false);
+    car.vx = BASH.minSpeed - 0.5;
+    expect(canStartBash(car)).toBe(false);
+    car.vx = BASH.minSpeed;
+    expect(canStartBash(car)).toBe(true);
+    car.airborne = true;
+    expect(canStartBash(car)).toBe(false);
   });
 
   it("rejects targets occluded by walls and honors batteringRam range bonus", () => {

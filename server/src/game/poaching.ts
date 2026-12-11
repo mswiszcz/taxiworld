@@ -252,23 +252,32 @@ export function ramPoaches(
   );
 }
 
-export function ramShakedowns(attacker: Cab, victim: Cab, impact: RamImpact, now: number): boolean {
-  if (!isBoostAttacking(attacker, now)) return false;
+export function ramShoves(attacker: Cab, victim: Cab, impact: RamImpact, now: number): boolean {
+  const bashing = isBashing(attacker, now);
+  const eventRam =
+    isBoostAttacking(attacker, now) && (carriesTourists(victim) || carriesHotPotato(attacker));
+  if (!bashing && !eventRam) return false;
   if (!victim.onShift || victim.parked) return false;
   const factor =
     attacker.spec.perk?.id === "batteringRam" ? CAB_PERKS.batteringRamClosingFactor : 1;
-  const bashing = isBashing(attacker, now);
   if (!fastEnoughForRam(attacker, impact, factor, bashing)) return false;
   if (!canPoach(attacker, now)) return false;
-  if (hasEffect(victim.effects, "juggernaut") || hasEffect(victim.effects, "kaiju")) return false;
+  if (
+    hasEffect(victim.effects, "juggernaut") ||
+    hasEffect(victim.effects, "kaiju") ||
+    hasEffect(victim.effects, "tubeExpress")
+  ) {
+    return false;
+  }
   if (isDropoffShielded(victim, now)) return false;
-  return now - victim.lastPoachedAt >= POACH.shakedownCooldownSeconds;
+  if (!bashing) return now - victim.lastPoachedAt >= POACH.victimCooldownSeconds;
+  return true;
 }
 
 export interface TakedownChoice {
   attacker: Cab;
   victim: Cab;
-  kind: "poach" | "shakedown";
+  kind: "poach" | "shove";
   impact: RamImpact;
 }
 
@@ -293,13 +302,13 @@ export function chooseTakedown(
   const impactBA = ramImpactAt(contact.bAt, bVel, contact.aAt, aVel, -contact.nx, -contact.ny);
   const aKind = ramPoaches(a, b, impactAB, now, crown === b)
     ? "poach"
-    : ramShakedowns(a, b, impactAB, now)
-      ? "shakedown"
+    : ramShoves(a, b, impactAB, now)
+      ? "shove"
       : null;
   const bKind = ramPoaches(b, a, impactBA, now, crown === a)
     ? "poach"
-    : ramShakedowns(b, a, impactBA, now)
-      ? "shakedown"
+    : ramShoves(b, a, impactBA, now)
+      ? "shove"
       : null;
   if (!aKind && !bKind) return null;
   const aChoice: TakedownChoice | null = aKind

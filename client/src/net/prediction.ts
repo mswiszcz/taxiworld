@@ -181,10 +181,9 @@ export class CarPredictor {
     this.offset.z = 0;
   }
 
-  applyBash(dirX: number, dirY: number, nitroCost: number): void {
+  applyBash(dirX: number, dirY: number): void {
     applyBashImpulse(this.car, this.spec, dirX, dirY);
     this.bashTicks = Math.max(1, Math.round(BASH.durationSeconds * TICK_RATE));
-    if (nitroCost > 0) this.car.nitro = Math.max(0, this.car.nitro - nitroCost);
   }
 
   reconcile(server: ServerCarState, lastInputSeq: number, effects: readonly ActiveEffect[]): void {

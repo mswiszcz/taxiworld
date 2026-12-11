@@ -19,6 +19,7 @@ import {
   type GarageTier,
 } from "@taxiworld/shared";
 import { NORMAL_FRACTION, SPEEDY_FRACTION } from "../game/fare.ts";
+import { toMph } from "../game/dial.ts";
 import { formatMoney } from "../game/format.ts";
 import { isTouchMode } from "../input/touchMode.ts";
 import { el } from "./dom.ts";
@@ -95,10 +96,9 @@ export function howToPlay(_tier?: GarageTier): HTMLElement {
     ),
     section(
       "Poaching and Takedowns",
-      `Bash / Yoink (${key("F / A", "YOINK")}): costs ${Math.round(BASH.nitroCost * 100)}% Nitro (3 s cooldown, refunded on a hit) to lunge toward a nearby rival ahead or alongside you — or shunt with steering.`,
+      `Bash / Yoink (${key("F / A", "YOINK")}): free when moving over ${toMph(BASH.minSpeed)} mph (${BASH.cooldownSeconds} s cooldown) — lunges to shove a nearby rival out of your lane, or Yoinks a Gold VIP or Crown holder's fare outright!`,
       `Mutual Bash Clash: if two drivers Bash into each other at the same time, both bounce apart in a Clash and nobody loses their VIP! You can also dodge a lunge by braking, drifting, or burning Nitro.`,
-      `Takedowns also trigger on high-speed boost rams (Nitro, drift boost, Juggernaut Bus, or Overdrive). A plain unboosted bump never takes a passenger or shakes a cab down.`,
-      `Takedown a regular cab for a Shakedown (+${formatMoney(POACH.shakedownMoney)}, +${POACH.shakedownCoins} Cab Coins, Nitro refill). Takedown a Gold VIP or Crown holder to Yoink the fare outright!`,
+      `High-speed boost rams (Nitro, drift boost, Juggernaut Bus, or Overdrive) also Yoink VIPs and Crown holders. A plain unboosted bump never steals a fare.`,
       `Orbiting glowing blue shields around a cab mean it cannot be taken right now: fresh pickups, cabs within ${POACH.dropoffShieldRadius} m of their drop-off (${POACH.dropoffShieldSeconds} s shield), recently poached cabs, and Juggernaut Bus cabs are immune.`,
     ),
     section(

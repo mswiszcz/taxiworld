@@ -28,8 +28,8 @@ import {
   bashLockRange,
   bashLungeDirection,
   cabTierBonus,
+  canStartBash,
   dropoffPoints,
-  hasEffect,
   nameFromSeed,
   resolveChaosPedestal,
   selectBashTarget,
@@ -99,12 +99,10 @@ import { claimableBonus, podiumBoost } from "../game/doubleCoins.ts";
 import { FirstDrive } from "../game/firstDrive.ts";
 import {
   arrestNotice,
-  formatCoins,
   formatMoney,
   itemName,
   poachNotice,
   ratingLabel,
-  shakedownNotice,
   tipPanel,
 } from "../game/format.ts";
 import { inGameplay } from "../game/gameplay.ts";
@@ -1233,10 +1231,28 @@ export class Match {
         }
         this.emitCrashImpact(event.net, event.victim, true);
         return;
-      case "shakedown":
-        this.onShakedown(event);
-        this.wordAtCab(event.victim, "shakedown", event.net);
+      case "bashShove":
+        this.wordAtCab(event.victim, "bash", event.net);
         this.emitCrashImpact(event.net, event.victim, false);
+        if (mine) buzz(BUZZ_SHORT);
+        else if (event.victim === this.selfNet) buzz(BUZZ_LONG);
+        return;
+      case "tourSpill":
+        this.emitCrashImpact(event.net, event.victim, false);
+        this.wordAtCab(event.victim, "bash", event.net);
+        if (mine) {
+          hud.tip({
+            key: "tourSpill",
+            title: "🚌 BUS HIT!",
+            value: `+${formatMoney(event.money)}`,
+            combo: 0,
+          });
+          this.audio.sound.coin(0);
+          buzz(BUZZ_SHORT);
+        } else if (event.victim === this.selfNet) {
+          hud.toast(`${this.roster.name(event.net)} knocked a Tourist off your bus!`, "bad");
+          buzz(BUZZ_SHORT);
+        }
         return;
       case "arrest":
         this.onArrest(event);
@@ -1836,7 +1852,6 @@ export class Match {
           combo: event.combo,
         });
         this.comboAudio.record(event.combo, this.time);
-        this.audio.sound.tipChime(event.combo);
         this.show?.react(this.time, "wreck", true, this.snapshot?.tick);
         return;
       case "driftStack":
@@ -1846,7 +1861,6 @@ export class Match {
           value: `+${formatMoney(event.bonus)}`,
           combo: 0,
         });
-        this.audio.sound.tipChime(event.stacks);
         this.show?.react(this.time, "driftStack", true, this.snapshot?.tick);
         return;
       case "fareFailed":
@@ -1886,7 +1900,6 @@ export class Match {
           }),
         );
         this.comboAudio.record(event.combo, this.time);
-        this.audio.sound.tipChime(event.combo);
         buzz(BUZZ_SHORT);
         if (
           event.tip === "air" ||
@@ -2182,34 +2195,6 @@ export class Match {
       this.time,
       Boolean(event.instant),
     );
-  }
-
-  private onShakedown(event: Extract<GameEvent, { kind: "shakedown" }>): void {
-    const notice = shakedownNotice(event, this.selfNet, (net) => this.roster.name(net));
-    if (!notice) return;
-    this.hud?.burst(notice.lines, notice.tone);
-    if (event.net === this.selfNet) {
-      this.hud?.tip({
-        key: "shakedown",
-        title: "SHAKEDOWN!",
-        value: `+${formatMoney(event.money)}`,
-        combo: 0,
-      });
-      this.hud?.tip({
-        key: "shakedownCoins",
-        title: "SHAKEDOWN!",
-        value: `+${formatCoins(event.coins)}`,
-        combo: 0,
-      });
-      this.audio.sound.blip(1.5);
-      this.audio.sound.coin(0);
-      buzz(BUZZ_SHORT);
-    }
-    if (event.victim === this.selfNet) {
-      this.hud?.toast(notice.lines[0]!, "bad");
-      this.audio.sound.blip(0.5);
-      buzz(BUZZ_LONG);
-    }
   }
 
   private onArrest(event: Extract<GameEvent, { kind: "arrest" }>): void {
@@ -2671,32 +2656,22 @@ export class Match {
     return Math.max(0, self?.bashCooldown ?? 0, this.localBashCooldownUntil - this.time);
   }
 
-  private hasFreeBashNitro(): boolean {
-    const effects = this.predictor?.activeEffects;
-    return Boolean(
-      effects &&
-      (hasEffect(effects, "overdrive") ||
-        hasEffect(effects, "juggernaut") ||
-        hasEffect(effects, "kaiju")),
-    );
-  }
-
   private triggerBash(hud: Hud): void {
     const self = this.snapshot?.self;
-    if (hud.modal.open || !self?.onShift || !this.predictor || this.predictor.state.airborne) {
+    if (
+      hud.modal.open ||
+      !self?.onShift ||
+      !this.predictor ||
+      !canStartBash(this.predictor.state)
+    ) {
       return;
     }
     if (this.bashCooldownRemaining(self) > 0) return;
-    const freeNitro = this.hasFreeBashNitro();
-    if (!freeNitro && this.predictor.state.nitro < BASH.nitroCost) {
-      this.audio.sound.nitroEmpty?.();
-      return;
-    }
     const [dx, dy] = bashLungeDirection(
       { ...this.predictor.state, steer: this.lastInput.steer },
       this.lockedBashTarget,
     );
-    this.predictor.applyBash(dx, dy, freeNitro ? 0 : BASH.nitroCost);
+    this.predictor.applyBash(dx, dy);
     this.localBashCooldownUntil = this.time + BASH.cooldownSeconds;
     const rawViewTick = this.cabBuffer.tickAt(performance.now() - INTERPOLATION_DELAY_MS);
     const viewTick = rawViewTick !== undefined ? Math.round(rawViewTick * 100) / 100 : undefined;
@@ -3935,8 +3910,11 @@ export class Match {
       const crown = cab.net === crownNet;
       const revenge = revengeNet !== undefined && cab.net === revengeNet;
       const canPoach = (cab.vip || crown) && !cab.immune;
-      const canShakedown =
-        !cab.immune && !cab.effects.includes("juggernaut") && !cab.effects.includes("kaiju");
+      const canShove =
+        !cab.immune &&
+        !cab.effects.includes("juggernaut") &&
+        !cab.effects.includes("kaiju") &&
+        !cab.effects.includes("tubeExpress");
       candidates.push({
         net: cab.net,
         x: cab.x,
@@ -3949,7 +3927,7 @@ export class Match {
         revenge,
         immune: cab.immune,
         canPoach,
-        canShakedown,
+        canShove,
       });
     }
     this.lockedBashTarget = selectBashTarget(
@@ -3970,7 +3948,7 @@ export class Match {
     const tourBuses = this.snapshot?.liveEvent?.tourBuses ?? [];
     const bashReady =
       this.bashCooldownRemaining(this.snapshot?.self) <= 0 &&
-      (this.hasFreeBashNitro() || (this.predictor?.state.nitro ?? 0) >= BASH.nitroCost);
+      Boolean(this.predictor && canStartBash(this.predictor.state));
     const touch = isTouchMode();
     const threatNet =
       this.incomingBashThreat && this.time < this.incomingBashThreat.until
@@ -4254,12 +4232,11 @@ export class Match {
     this.touch?.setItem(self?.item ?? null);
     this.touch?.setNitroReady(nitro ? nitro.ready : true);
     const bashCooldown = this.bashCooldownRemaining(self);
-    const hasBashNitro =
-      this.hasFreeBashNitro() || (this.predictor?.state.nitro ?? 0) >= BASH.nitroCost;
+    const bashFastEnough = Boolean(this.predictor && canStartBash(this.predictor.state));
     const bashTarget = this.lockedBashTarget;
     this.touch?.setBashState({
       visible: Boolean(self?.onShift && (bashTarget !== null || bashCooldown > 0)),
-      ready: bashCooldown <= 0 && hasBashNitro && bashTarget !== null,
+      ready: bashCooldown <= 0 && bashFastEnough && bashTarget !== null,
       yoink: Boolean(bashTarget?.canPoach),
       cooldown: bashCooldown,
     });

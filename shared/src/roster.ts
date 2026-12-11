@@ -310,7 +310,8 @@ export const CARS: Record<CarId, CarSpec> = {
     perk: {
       id: "batteringRam",
       name: "Battering Ram",
-      description: "Boost-poach & shakedown rivals at 25% lower closing speed (9 m/s).",
+      description:
+        "Yoink rivals at 25% lower closing speed (9 m/s), +2.5 m Bash range & +20% harder Bash shove.",
     },
   },
 };

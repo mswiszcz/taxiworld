@@ -127,6 +127,7 @@ export interface Cab {
   lastSmashRefillAt: number;
   lastMidasDropAt: number;
   lastDriftArcAt: number;
+  lastDriftZapAt: number;
   lastEmoteAt: number;
   tubeExpress: { path: Vec2[]; traveled: number; total: number; speed: number } | null;
   revengeTarget: number | null;

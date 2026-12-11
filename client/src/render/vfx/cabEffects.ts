@@ -684,7 +684,7 @@ export class CabEffects {
     this.glow.flash("#ff8a00", 0.9, 0.08);
   }
 
-  /** Emits heavy crash sparks, impact star/halo, and ground shock ring on a Yoink/Shakedown hit. */
+  /** Emits heavy crash sparks, impact star/halo, and ground shock ring on a Yoink/Bash hit. */
   bashImpact(
     at: { x: number; y: number; z: number; vx?: number; vy?: number },
     closing: number,

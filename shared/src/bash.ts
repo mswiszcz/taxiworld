@@ -14,7 +14,12 @@ export interface BashCandidate {
   revenge: boolean;
   immune: boolean;
   canPoach: boolean;
-  canShakedown: boolean;
+  canShove: boolean;
+}
+
+/** Whether the cab is grounded and moving faster than the minimum Bash speed (> 20 mph). */
+export function canStartBash(car: Pick<CarState, "vx" | "vy" | "airborne">): boolean {
+  return !car.airborne && Math.hypot(car.vx, car.vy) >= BASH.minSpeed;
 }
 
 /** Max Bash lock-on distance for a cab, accounting for the Big Tex batteringRam perk. */
@@ -38,7 +43,7 @@ export function selectBashTarget(
   let bestScore = -Infinity;
 
   for (const cand of candidates) {
-    if (cand.immune || (!cand.canPoach && !cand.canShakedown)) continue;
+    if (cand.immune || (!cand.canPoach && !cand.canShove)) continue;
     if (Math.abs(cand.z - self.z) > VERTICAL_CLEARANCE) continue;
     const dx = cand.x - self.x;
     const dy = cand.y - self.y;

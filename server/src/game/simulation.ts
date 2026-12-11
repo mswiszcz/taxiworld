@@ -78,6 +78,7 @@ import {
   applyVaultImpulse,
   bashLockRange,
   bashLungeDirection,
+  canStartBash,
   withFlatBridgesDemoted,
   coinSites,
   createCarState,
@@ -218,7 +219,7 @@ import {
   poachableFare,
   ramImpactAt,
   ramPoaches,
-  ramShakedowns,
+  ramShoves,
   rammer,
   type RamImpact,
   type TakedownChoice,
@@ -775,6 +776,7 @@ export class Simulation implements ItemContext {
       lastSmashRefillAt: -Infinity,
       lastMidasDropAt: -Infinity,
       lastDriftArcAt: -Infinity,
+      lastDriftZapAt: -Infinity,
       lastEmoteAt: -Infinity,
       tubeExpress: null,
       revengeTarget: null,
@@ -1564,6 +1566,7 @@ export class Simulation implements ItemContext {
       ankleBiteHits: new Map(),
       lastMidasDropAt: -Infinity,
       lastDriftArcAt: -Infinity,
+      lastDriftZapAt: -Infinity,
       lastEmoteAt: -Infinity,
       tubeExpress: null,
       boostAttackUntil: -Infinity,
@@ -1759,18 +1762,12 @@ export class Simulation implements ItemContext {
       !cab.onShift ||
       cab.parked ||
       this.benched.has(cab) ||
-      cab.car.airborne ||
+      !canStartBash(cab.car) ||
       cab.tubeExpress
     ) {
       return;
     }
     if (this.now < cab.bashCooldownUntil) return;
-    const freeNitro =
-      hasEffect(cab.effects, "overdrive") ||
-      hasEffect(cab.effects, "juggernaut") ||
-      hasEffect(cab.effects, "kaiju");
-    if (!freeNitro && cab.car.nitro < BASH.nitroCost) return;
-    if (!freeNitro) cab.car.nitro = Math.max(0, cab.car.nitro - BASH.nitroCost);
 
     const maxLagTicks = Math.round(POACH.maxLagCompSeconds * TICK_RATE);
     const targetTick =
@@ -1801,12 +1798,12 @@ export class Simulation implements ItemContext {
       }
       const isCrown = this.standings.crown === other;
       const canPoachOther = canPoach(cab, this.now) && canBePoached(other, this.now, isCrown);
-      const canShakedownOther =
+      const canShoveOther =
         canPoach(cab, this.now) &&
         !hasEffect(other.effects, "juggernaut") &&
         !hasEffect(other.effects, "kaiju") &&
-        !isDropoffShielded(other, this.now) &&
-        this.now - other.lastPoachedAt >= POACH.shakedownCooldownSeconds;
+        !hasEffect(other.effects, "tubeExpress") &&
+        !isDropoffShielded(other, this.now);
       const immune =
         (hasEffect(other.effects, "juggernaut") ||
           hasEffect(other.effects, "kaiju") ||
@@ -1825,7 +1822,7 @@ export class Simulation implements ItemContext {
         revenge: cab.revengeTarget === other.net && this.now <= cab.revengeUntil,
         immune,
         canPoach: canPoachOther,
-        canShakedown: canShakedownOther,
+        canShove: canShoveOther,
       });
     }
 
@@ -2521,14 +2518,18 @@ export class Simulation implements ItemContext {
         if (resolvedPairs.has(pair) || this.isPairPhased(a.net, b.net)) continue;
         const isCrown = this.standings.crown === b;
         const poachable = canBePoached(b, this.now, isCrown);
-        const shakeable =
+        const bashingA = isBashing(a, this.now);
+        const shoveable =
+          (bashingA ||
+            (isBoostAttacking(a, this.now) && (carriesTourists(b) || carriesHotPotato(a)))) &&
           b.onShift &&
           !b.parked &&
           !hasEffect(b.effects, "juggernaut") &&
           !hasEffect(b.effects, "kaiju") &&
+          !hasEffect(b.effects, "tubeExpress") &&
           !isDropoffShielded(b, this.now) &&
-          this.now - b.lastPoachedAt >= POACH.shakedownCooldownSeconds;
-        if (!poachable && !shakeable) continue;
+          (bashingA || this.now - b.lastPoachedAt >= POACH.victimCooldownSeconds);
+        if (!poachable && !shoveable) continue;
 
         let chosen: TakedownChoice | null = null;
         let clashContact: { nx: number; ny: number } | null = null;
@@ -2603,8 +2604,8 @@ export class Simulation implements ItemContext {
             const impact = ramImpactAt(contact.aAt, seg, contact.bAt, hist, contact.nx, contact.ny);
             const kind = ramPoaches(a, b, impact, this.now, isCrown)
               ? "poach"
-              : ramShakedowns(a, b, impact, this.now)
-                ? "shakedown"
+              : ramShoves(a, b, impact, this.now)
+                ? "shove"
                 : null;
             if (kind) {
               chosen = { attacker: a, victim: b, kind, impact };
@@ -2719,7 +2720,7 @@ export class Simulation implements ItemContext {
   private executeTakedown(
     attacker: Cab,
     victim: Cab,
-    kind: "poach" | "shakedown",
+    kind: "poach" | "shove",
     impact: RamImpact,
     attackerPre: { vx: number; vy: number },
     victimPre: { vx: number; vy: number },
@@ -2728,10 +2729,10 @@ export class Simulation implements ItemContext {
     const target = kind === "poach" ? poachableFare(victim, isCrown) : null;
     const policeOnRobber = isPoliceCab(attacker) && target?.role === "robber";
     if (policeOnRobber && (carriesArrested(attacker) || emptySeats(attacker) <= 0)) {
-      if (ramShakedowns(attacker, victim, impact, this.now)) {
+      if (ramShoves(attacker, victim, impact, this.now)) {
         if (!this.interceptRoyalEscort(victim, attacker)) {
           const bashing = isBashing(attacker, this.now);
-          this.shakedown(attacker, victim);
+          this.bashShove(attacker, victim);
           this.applyPlowThrough(attacker, victim, attackerPre, victimPre, bashing);
         }
       }
@@ -2746,10 +2747,10 @@ export class Simulation implements ItemContext {
       if (isTourBus(attacker) && attacker.tourists < LIVE_EVENT_CONFIG.tourBusCapacity) {
         this.stealTourists(attacker, victim);
       } else {
-        this.shakedownTourBus(attacker, victim);
+        this.spillTourBus(attacker, victim);
       }
     } else {
-      this.shakedown(attacker, victim);
+      this.bashShove(attacker, victim);
     }
     this.applyPlowThrough(attacker, victim, attackerPre, victimPre, bashing);
   }
@@ -2840,15 +2841,18 @@ export class Simulation implements ItemContext {
     const side =
       (victim.car.x - attacker.car.x) * px + (victim.car.y - attacker.car.y) * py >= 0 ? 1 : -1;
     const retain = bash ? BASH.victimSpeedRetain : POACH.victimSpeedRetain;
+    const bashShoveSpeed =
+      BASH.victimLateralShove *
+      (attacker.spec.perk?.id === "batteringRam" ? BASH.batteringRamShoveFactor : 1);
     const shove = bash
-      ? BASH.victimLateralShove
+      ? bashShoveSpeed
       : carriesHotPotato(attacker)
         ? LIVE_EVENT_CONFIG.hotPotatoCarrierShove
         : POACH.victimLateralShove;
     let vx = victimPre.vx * retain + px * side * shove;
     let vy = victimPre.vy * retain + py * side * shove;
     const vSpeed = Math.hypot(vx, vy);
-    const vCap = victim.spec.maxSpeed;
+    const vCap = bash ? victim.spec.maxSpeed * BASH.victimMaxSpeedFactor : victim.spec.maxSpeed;
     if (vSpeed > vCap && vSpeed > 1e-6) {
       vx = (vx / vSpeed) * vCap;
       vy = (vy / vSpeed) * vCap;
@@ -3018,6 +3022,9 @@ export class Simulation implements ItemContext {
     const ny = dist > 1e-6 ? dy / dist : Math.sin(victim.car.heading);
     attacker.car.vx = nx * ITEMS.royalEscort.bounceSpeed;
     attacker.car.vy = ny * ITEMS.royalEscort.bounceSpeed;
+    attacker.bashActiveUntil = -Infinity;
+    attacker.boostAttackUntil = -Infinity;
+    this.pairPhases.set(this.pairKey(attacker.net, victim.net), this.now + POACH.pairPhaseSeconds);
     addEffect(attacker.effects, "spin", ITEMS.royalEscort.spinSeconds);
     this.events.push({ kind: "spun", net: attacker.net, cause: "royalEscort" });
     this.events.push({
@@ -3030,39 +3037,18 @@ export class Simulation implements ItemContext {
     return true;
   }
 
-  private shakedown(attacker: Cab, victim: Cab): void {
-    const carrierBoost = carriesHotPotato(attacker);
-    const baseMoney = carrierBoost
-      ? LIVE_EVENT_CONFIG.hotPotatoCarrierShakedownMoney
-      : POACH.shakedownMoney;
-    const midas = hasEffect(attacker.effects, "midas");
-    const bonusMoney = midas ? ITEMS.midas.shakedownMoney : 0;
-    attacker.money = roundCents(attacker.money + baseMoney + bonusMoney);
-    this.earnCoins(attacker, POACH.shakedownCoins);
-    if (midas) {
-      this.events.push({
-        kind: "midasCash",
-        net: attacker.net,
-        x: victim.car.x,
-        y: victim.car.y,
-        money: bonusMoney,
-      });
+  private bashShove(attacker: Cab, victim: Cab): void {
+    if (carriesHotPotato(attacker)) {
+      attacker.car.nitro = 1;
+      victim.lastPoachedAt = this.now;
     }
-    if (carrierBoost) attacker.car.nitro = 1;
-    else this.refillNitro(attacker);
-    victim.lastPoachedAt = this.now;
-    attacker.lastPoachAt = this.now;
-    victim.revengeTarget = attacker.net;
-    victim.revengeUntil = this.now + POACH.revengeWindowSeconds;
     this.events.push({
-      kind: "shakedown",
+      kind: "bashShove",
       net: attacker.net,
       victim: victim.net,
-      money: baseMoney + bonusMoney,
-      coins: POACH.shakedownCoins,
     });
-    this.emitBotEmote(attacker, (this.tick + attacker.net) % 2 === 0 ? "yoink" : "laugh", 0.75);
-    this.emitBotEmote(victim, (this.tick + victim.net) % 2 === 0 ? "beep" : "rip", 0.8);
+    this.emitBotEmote(attacker, "laugh", 0.35);
+    this.emitBotEmote(victim, "beep", 0.45);
   }
 
   private stealTourists(attacker: Cab, victim: Cab): void {
@@ -3072,7 +3058,7 @@ export class Simulation implements ItemContext {
       LIVE_EVENT_CONFIG.tourBusCapacity - attacker.tourists,
     );
     if (stolen <= 0) {
-      this.shakedown(attacker, victim);
+      this.spillTourBus(attacker, victim);
       return;
     }
     victim.tourists -= stolen;
@@ -3098,21 +3084,9 @@ export class Simulation implements ItemContext {
     this.emitBotEmote(victim, "beep", 0.9);
   }
 
-  private shakedownTourBus(attacker: Cab, victim: Cab): void {
-    const baseMoney = LIVE_EVENT_CONFIG.tourBusShakedownMoney;
-    const midas = hasEffect(attacker.effects, "midas");
-    const bonusMoney = midas ? ITEMS.midas.shakedownMoney : 0;
-    attacker.money = roundCents(attacker.money + baseMoney + bonusMoney);
-    this.earnCoins(attacker, POACH.shakedownCoins);
-    if (midas) {
-      this.events.push({
-        kind: "midasCash",
-        net: attacker.net,
-        x: victim.car.x,
-        y: victim.car.y,
-        money: bonusMoney,
-      });
-    }
+  private spillTourBus(attacker: Cab, victim: Cab): void {
+    const money = LIVE_EVENT_CONFIG.tourBusSpillMoney;
+    attacker.money = roundCents(attacker.money + money);
     if (victim.tourists > 0) {
       victim.tourists--;
       const dx = attacker.car.x - victim.car.x;
@@ -3129,14 +3103,11 @@ export class Simulation implements ItemContext {
     this.refillNitro(attacker);
     victim.lastPoachedAt = this.now;
     attacker.lastPoachAt = this.now;
-    victim.revengeTarget = attacker.net;
-    victim.revengeUntil = this.now + POACH.revengeWindowSeconds;
     this.events.push({
-      kind: "shakedown",
+      kind: "tourSpill",
       net: attacker.net,
       victim: victim.net,
-      money: baseMoney + bonusMoney,
-      coins: POACH.shakedownCoins,
+      money,
     });
     this.emitBotEmote(attacker, "yoink", 0.8);
     this.emitBotEmote(victim, "beep", 0.85);
@@ -3478,8 +3449,9 @@ export class Simulation implements ItemContext {
           rival.parked ||
           this.benched.has(rival) ||
           hasEffect(rival.effects, "juggernaut") ||
+          hasEffect(rival.effects, "kaiju") ||
           isDropoffShielded(rival, this.now) ||
-          this.now - rival.lastPoachedAt < POACH.shakedownCooldownSeconds
+          this.now - rival.lastDriftZapAt < 3
         ) {
           continue;
         }
@@ -3491,7 +3463,24 @@ export class Simulation implements ItemContext {
       }
       if (bestRival) {
         cab.lastDriftArcAt = this.now;
-        if (!this.interceptRoyalEscort(bestRival, cab)) this.shakedown(cab, bestRival);
+        if (!this.interceptRoyalEscort(bestRival, cab)) {
+          bestRival.lastDriftZapAt = this.now;
+          const dx = bestRival.car.x - cab.car.x;
+          const dy = bestRival.car.y - cab.car.y;
+          const len = Math.hypot(dx, dy) || 1;
+          bestRival.car.vx += (dx / len) * 16;
+          bestRival.car.vy += (dy / len) * 16;
+          bestRival.car.vz = Math.max(bestRival.car.vz, 3.5);
+          bestRival.car.airborne = true;
+          this.refillNitro(cab);
+          if (cab.fare && tipFactor(cab.fare) > 0) {
+            this.payFareTip(cab, cab.fare, {
+              tip: "nearMiss",
+              amount: ITEMS.driftStorm.arcTip,
+              combo: cab.tips.currentCombo(this.now),
+            });
+          }
+        }
         this.events.push({
           kind: "driftArc",
           net: cab.net,
