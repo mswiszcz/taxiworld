@@ -35,18 +35,19 @@ Presentation layer that makes a shift feel like an arcade run: the cab body on s
 
 ## Cab body dynamics
 
-`BodyDynamics` turns what the renderer already has (forward speed, heading, height, airborne, drifting) into a body pose. It differentiates only when the pose actually changes (the predictor steps at 30 Hz, the screen at 60+), smooths the accelerations, then drives three springs.
+`BodyDynamics` turns what the renderer already has (forward speed, heading, height, airborne, drifting, boosting) into a bouncy, cartoony body pose. It differentiates only when the pose actually changes (the predictor steps at 30 Hz, the screen at 60+), smooths the accelerations, then drives softer, slightly underdamped springs (`CAB_BODY`, `ROLL_SPRING`, `PITCH_SPRING`, `HEAVE_SPRING`).
 
-| Channel | Source                                    | Look                                        |
-| ------- | ----------------------------------------- | ------------------------------------------- |
-| Roll    | lateral acceleration (speed × yaw rate)   | leans out of turns, extra 0.05 rad drifting |
-| Pitch   | longitudinal acceleration                 | squats on throttle, dives on brakes         |
-| Heave   | vertical acceleration; landing fall speed | bounces over kerbs and slope changes        |
-| Squash  | heave compression                         | squash-and-stretch on landing               |
+| Channel | Source                                            | Look                                                                                                        |
+| ------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Roll    | lateral acceleration (speed × yaw rate)           | leans out of turns, extra 0.07 rad drifting                                                                 |
+| Pitch   | longitudinal acceleration + sustained boost squat | squats on throttle/nitro (`+0.055 rad` sustained), dives on brakes                                          |
+| Wheelie | ballistic `punch("boost")` rear-axle hop          | front tyres pop off the road on nitro ignition, then drop back into a spongey heave/squash touchdown bounce |
+| Heave   | vertical acceleration; landing & wheelie bounce   | bounces over kerbs, slope changes, and nitro wheelie touchdowns                                             |
+| Squash  | heave compression                                 | squash-and-stretch on landings and wheelie touchdowns                                                       |
 
 Teleports (respawn, splash, reconciliation snaps) are ignored: a jump of more than 3 m or 1.2 rad in one sample resets the history.
 
-`buildCar` moves everything except wheels and steering pivots onto a `chassis` group pivoting 0.55 m above the ground, so wheels stay planted while the body moves. The own cab also gets:
+`buildCar` moves everything except wheels and steering pivots onto a `chassis` group pivoting 0.55 m above the ground, so wheels stay planted while the body moves, while `model` itself pivots around the rear axle (`axles.rear`) for the nitro wheelie hop (`WHEELIE_SCALE[carId]`, from `0.6×` on `limo` up to `1.25×` on `tuktuk`). The own cab also gets:
 
 - **Steering** smoothed at rate 10/s (keyboard steering no longer snaps).
 - **Wheel blur**: a translucent motion-blur disc per wheel fades in from 16 to 30 rad/s; above 55 % the rim and hub meshes hide.

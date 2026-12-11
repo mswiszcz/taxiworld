@@ -317,6 +317,15 @@ export class CarPredictor {
   private fromServer(server: ServerCarState, hidden: CarState): CarState {
     const ground = this.world.groundAt(server.x, server.y, server.z);
     const airborne = server.airborne;
+    let driftDir: -1 | 0 | 1 = 0;
+    if (server.drifting) {
+      if (hidden.driftDir) {
+        driftDir = hidden.driftDir;
+      } else {
+        const lat = -server.vx * Math.sin(server.heading) + server.vy * Math.cos(server.heading);
+        driftDir = Math.abs(lat) > 0.5 ? (lat < 0 ? 1 : -1) : 0;
+      }
+    }
     return {
       ...hidden,
       x: server.x,
@@ -330,6 +339,9 @@ export class CarPredictor {
       airTime: airborne ? hidden.airTime : 0,
       drifting: server.drifting,
       driftCharge: server.drifting ? hidden.driftCharge : 0,
+      driftDir,
+      driftCounter: server.drifting ? (hidden.driftCounter ?? 0) : 0,
+      driftNeutral: server.drifting ? (hidden.driftNeutral ?? 0) : 0,
       nitro: server.nitro,
       boosting: server.boosting,
       brakeHold: hidden.brakeHold ?? 0,

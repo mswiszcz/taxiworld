@@ -2161,6 +2161,111 @@ describe("drift mini-turbo", () => {
   });
 });
 
+describe("NFS drift mode", () => {
+  const world = emptyCity();
+
+  function kickDrift(dir: -1 | 1 = 1): CarState {
+    const car = createCarState([0, 0]);
+    drive(world, { throttle: 1 }, 2.5, car);
+    drive(world, { throttle: 1, steer: dir, handbrake: true }, 0.1, car);
+    return car;
+  }
+
+  it("enters drift mode on a quick handbrake tap and keeps drifting on gas", () => {
+    const car = kickDrift(1);
+    expect(car.driftDir).toBe(1);
+    expect(car.drifting).toBe(true);
+
+    // Release handbrake and hold gentle steering — drift continues without spinning out.
+    drive(world, { throttle: 1, steer: 0.4, handbrake: false }, 1.2, car);
+    expect(car.driftDir).toBe(1);
+    expect(car.drifting).toBe(true);
+    expect(car.driftCharge).toBeGreaterThan(DRIFT_BOOST.tier1Seconds);
+  });
+
+  it("lets counter-steering widen the arc while brief taps stay in drift", () => {
+    const inward = kickDrift(1);
+    drive(world, { throttle: 1, steer: 1, handbrake: false }, 0.6, inward);
+
+    const counter = kickDrift(1);
+    drive(world, { throttle: 1, steer: -0.6, handbrake: false }, 0.2, counter);
+    expect(counter.driftDir).toBe(1);
+    expect(counter.drifting).toBe(true);
+    drive(world, { throttle: 1, steer: 0.3, handbrake: false }, 0.4, counter);
+    expect(counter.driftDir).toBe(1);
+    expect(counter.heading).toBeLessThan(inward.heading);
+  });
+
+  it("exits cleanly on sustained counter-steer and fires drift mini-turbo", () => {
+    const car = kickDrift(1);
+    drive(world, { throttle: 1, steer: 0.8, handbrake: false }, 1.0, car);
+    expect(car.driftCharge).toBeGreaterThanOrEqual(DRIFT_BOOST.tier1Seconds);
+
+    const results = drive(world, { throttle: 1, steer: -1, handbrake: false }, 0.6, car).results;
+    expect(car.driftDir).toBe(0);
+    expect(results.some((r) => r.driftBoost >= 1)).toBe(true);
+  });
+
+  it("exits cleanly on sustained neutral steer and fires drift mini-turbo", () => {
+    const car = kickDrift(1);
+    drive(world, { throttle: 1, steer: 0.8, handbrake: false }, 1.0, car);
+
+    const results = drive(world, { throttle: 1, steer: 0, handbrake: false }, 0.9, car).results;
+    expect(car.driftDir).toBe(0);
+    expect(results.some((r) => r.driftBoost >= 1)).toBe(true);
+  });
+
+  it("snaps out on fresh nitro ignition mid-drift and triggers mini-turbo", () => {
+    const car = kickDrift(1);
+    drive(world, { throttle: 1, steer: 0.8, handbrake: false }, 1.0, car);
+    car.nitro = 0.6;
+
+    const r = stepCar(
+      car,
+      { ...IDLE_INPUT, throttle: 1, steer: 0.5, nitro: true },
+      spec,
+      world,
+      DT,
+    );
+    expect(car.driftDir).toBe(0);
+    expect(car.drifting).toBe(false);
+    expect(car.boosting).toBe(true);
+    expect(r.driftBoost).toBeGreaterThanOrEqual(1);
+  });
+
+  it("charges drift mini-turbo slower when counter-steering than when carving into the turn", () => {
+    const carving = kickDrift(1);
+    drive(world, { throttle: 1, steer: 0.8, handbrake: false }, 0.25, carving);
+
+    const widening = kickDrift(1);
+    drive(world, { throttle: 1, steer: -0.6, handbrake: false }, 0.25, widening);
+
+    expect(widening.driftCharge).toBeLessThan(carving.driftCharge);
+  });
+
+  it("transitions smoothly to the opposite drift direction with handbrake + opposite steer", () => {
+    const car = kickDrift(1);
+    expect(car.driftDir).toBe(1);
+
+    drive(world, { throttle: 1, steer: -1, handbrake: true }, 0.1, car);
+    expect(car.driftDir).toBe(-1);
+    expect(car.drifting).toBe(true);
+  });
+
+  it("does not enter NFS drift mode inside a stop zone", () => {
+    const car = createCarState([0, 0]);
+    drive(world, { throttle: 1 }, 2.5, car);
+    stepCar(
+      car,
+      { ...IDLE_INPUT, throttle: 1, steer: 1, handbrake: true, inStopZone: true },
+      spec,
+      world,
+      DT,
+    );
+    expect(car.driftDir).toBe(0);
+  });
+});
+
 describe("wave 1 superpowers", () => {
   it("applyVaultImpulse launches airborne with capped forward boost", () => {
     const car = createCarState([0, 0]);

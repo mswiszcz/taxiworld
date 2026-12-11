@@ -95,6 +95,47 @@ describe("TipTracker", () => {
       expect(landed.style).toEqual(["air", "stunt"]);
       expect(landed.awards.map((award) => award.tip)).toEqual(["air", "stunt"]);
     });
+
+    it("ticks live drift tips every 1.5s during a sustained drift without double-paying on exit", () => {
+      const tracker = new TipTracker();
+      const step = (now: number, dt: number, isDrifting: boolean, carryingFare = true) =>
+        tracker.observe(
+          observation({
+            now,
+            dt,
+            car: isDrifting ? drifting : createCarState([0, 0]),
+            carryingFare,
+          }),
+        );
+
+      // First tick at 1.5 s (0.75 + 0.75)
+      expect(step(0.75, 0.75, true).awards).toEqual([]);
+      const firstTick = step(1.5, 0.75, true);
+      expect(firstTick.awards.map((a) => [a.tip, a.combo])).toEqual([["drift", 1]]);
+
+      // Second tick at 3.0 s, then exit at 3.1 s (< 0.8 s remainder -> no extra exit tip)
+      expect(step(2.25, 0.75, true).awards).toEqual([]);
+      const secondTick = step(3.0, 0.75, true);
+      expect(secondTick.awards.map((a) => [a.tip, a.combo])).toEqual([["drift", 2]]);
+      expect(step(3.1, 0.1, true).awards).toEqual([]);
+      expect(step(3.2, 0.1, false).awards).toEqual([]);
+    });
+
+    it("awards a final exit tip when remainder after a live tick is >= 0.8s, and refills without a fare", () => {
+      const tracker = new TipTracker();
+      const first = tracker.observe(
+        observation({ now: 1.5, dt: 1.5, car: drifting, carryingFare: false }),
+      );
+      expect(first.style).toEqual(["drift"]);
+      expect(first.awards).toEqual([]);
+
+      tracker.observe(observation({ now: 2.4, dt: 0.9, car: drifting, carryingFare: true }));
+      const exit = tracker.observe(
+        observation({ now: 2.5, dt: 0.1, car: createCarState([0, 0]), carryingFare: true }),
+      );
+      expect(exit.style).toEqual(["drift"]);
+      expect(exit.awards.map((a) => a.tip)).toEqual(["drift"]);
+    });
   });
 });
 

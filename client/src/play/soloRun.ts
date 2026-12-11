@@ -1651,6 +1651,7 @@ export class SoloRun {
       reversing,
       airborne: car.airborne,
       drifting: car.drifting,
+      boosting: car.boosting,
       stunt: car.stunt,
       stuntProgress: car.stuntProgress,
     };

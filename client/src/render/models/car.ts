@@ -80,6 +80,20 @@ const LIVERY_UV_SPAN: Record<CarId, number> = {
   limo: 6.76,
   pickup: 5.91,
 };
+const WHEELIE_SCALE: Record<CarId, number> = {
+  tuktuk: 1.25,
+  cart: 1.15,
+  pickup: 1.15,
+  hatch: 1.1,
+  cabbie: 1.05,
+  roadster: 1.0,
+  cruiser: 1.0,
+  cabrio: 1.0,
+  ecar: 0.95,
+  icecream: 0.9,
+  float: 0.85,
+  limo: 0.6,
+};
 const BODY_PIVOT = 0.55;
 const BLUR_FROM = 16;
 const BLUR_FULL = 30;
@@ -210,6 +224,7 @@ export interface CarFrame {
   reversing: boolean;
   airborne: boolean;
   drifting: boolean;
+  boosting?: boolean;
   stunt?: AirStuntKind;
   stuntProgress?: number;
   ground: WheelGround;
@@ -224,6 +239,7 @@ export const PARKED: CarFrame = {
   reversing: false,
   airborne: false,
   drifting: false,
+  boosting: false,
   ground: LEVEL_GROUND,
 };
 
@@ -926,9 +942,11 @@ export function buildCar(
       if (steering) steering.rotation.x = -steerShown * STEERING_TURN;
 
       const ground = tilt.step(frame.ground, frame.airborne, dt);
-      model.position.y = ground.lift;
-      model.rotation.set(ground.roll, 0, ground.pitch);
       const pose = suspension.update(frame, dt);
+      const wheelie = pose.wheelie * WHEELIE_SCALE[carId];
+      model.position.x = axles.rear * (1 - Math.cos(wheelie));
+      model.position.y = ground.lift - axles.rear * Math.sin(wheelie);
+      model.rotation.set(ground.roll, 0, ground.pitch + wheelie);
       const stunt = stuntRotation(frame.stunt, frame.stuntProgress ?? 0);
       chassis.rotation.set(pose.roll + stunt.roll, stunt.yaw, pose.pitch + stunt.pitch);
       chassis.position.y = BODY_PIVOT + stanceDrop + pose.heave;

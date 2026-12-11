@@ -179,5 +179,39 @@ describe("BodyDynamics", () => {
       expect(Math.abs(settled.stretchX)).toBeLessThan(0.002);
       expect(Math.abs(settled.stretchY)).toBeLessThan(0.002);
     });
+
+    it("lifts the nose and pops a front-wheel hop on boost, then bounces on touchdown", () => {
+      const body = new BodyDynamics();
+      body.punch("boost", 1);
+      const poses = drive(body, 1.5, (t) => ({ forward: 25, boosting: t < 0.8 }));
+      expect(poses[0]!.pitch).toBeGreaterThan(0);
+      const peakWheelie = Math.max(...poses.map((pose) => pose.wheelie));
+      expect(peakWheelie).toBeGreaterThan(0.08);
+
+      const touchdownIndex = poses.findIndex((pose, i) => i > 3 && pose.wheelie === 0);
+      expect(touchdownIndex).toBeGreaterThan(5);
+      expect(touchdownIndex).toBeLessThan(35);
+      const postTouch = poses.slice(touchdownIndex, touchdownIndex + 25);
+      expect(Math.min(...postTouch.map((pose) => pose.heave))).toBeLessThan(-0.015);
+      expect(Math.max(...postTouch.map((pose) => pose.squash))).toBeGreaterThan(0.015);
+      expect(poses.at(-1)!.wheelie).toBe(0);
+    });
+
+    it("sustains rear-squat pitch while boosting on the ground", () => {
+      const poses = drive(new BodyDynamics(), 1.0, () => ({ forward: 25, boosting: true }));
+      expect(poses.at(-1)!.pitch).toBeGreaterThan(0.03);
+    });
+
+    it("decays wheelie cleanly when going airborne mid-hop", () => {
+      const body = new BodyDynamics();
+      body.punch("boost", 1);
+      const poses = drive(body, 0.8, (t) => ({
+        forward: 25,
+        airborne: t >= 0.08,
+        z: t >= 0.08 ? 1 : 0,
+      }));
+      expect(poses.at(-1)!.wheelie).toBeLessThan(0.005);
+      expect(poses.at(-1)!.heave).toBeCloseTo(0, 2);
+    });
   });
 });

@@ -134,15 +134,15 @@ Exact numbers: [[Game Rules#Passenger types]].
 
 Tips are the style reward. They pay only while carrying (except Poach), build up on the fare, and are lost if the fare fails or is stolen.
 
-| Tip         | Earned by                                                         |
-| ----------- | ----------------------------------------------------------------- |
-| Drift       | Holding a drift                                                   |
-| Close Shave | Passing very close to a car at speed without touching             |
-| Air Time    | Real air off a crest or ramp                                      |
-| Smash       | Breaking a food cart, bin or bollard                              |
-| Shortcut    | Running one of London's named shortcuts clean, with a fare aboard |
-| Slingshot   | Drafting behind a rival cab until the wind-tunnel launches        |
-| Poach       | Stealing a rival's passenger (see [[#Multiplayer (.io)]])         |
+| Tip         | Earned by                                                                      |
+| ----------- | ------------------------------------------------------------------------------ |
+| Drift       | Kicking into and holding a slide (ticks bonus tips every 1.5 s on long drifts) |
+| Close Shave | Passing very close to a car at speed without touching                          |
+| Air Time    | Real air off a crest or ramp                                                   |
+| Smash       | Breaking a food cart, bin or bollard                                           |
+| Shortcut    | Running one of London's named shortcuts clean, with a fare aboard              |
+| Slingshot   | Drafting behind a rival cab until the wind-tunnel launches                     |
+| Poach       | Stealing a rival's passenger (see [[#Multiplayer (.io)]])                      |
 
 - Labels come from `TIPS` in `shared/src/constants.ts`.
 - With Wrecking Crew (`menace`), Smash tips pay triple and traffic hits advance your combo instead of breaking it.
@@ -338,7 +338,7 @@ Desktop and mobile web are both first-class (**current design**). Keyboard, game
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | Throttle / brake | Analogue on gamepad and touch; brake turns into reverse                                                                               |
 | Steer            | Analogue on gamepad and touch                                                                                                         |
-| Handbrake        | Starts drifts                                                                                                                         |
+| Handbrake        | Kicks into NFS-style drift mode (release to ride the slide with throttle & steer) or brakes hard in stop zones                        |
 | Nitro            | Hold to burn for extra speed, paid from the nitro meter. Drifts, close shaves, air time and smashes refill it ([[Game Rules#Nitro]]). |
 | Use item         | Fires the held parcel item                                                                                                            |
 | Next shift       | Enter / Start / tap                                                                                                                   |

@@ -758,4 +758,33 @@ describe("CarPredictor wave 1 superpowers", () => {
     expect(predictor.state.y).toBeCloseTo(server.y, 4);
     expect(predictor.state.driftCharge).toBeCloseTo(server.driftCharge, 4);
   });
+
+  it("reconciles mid-NFS-drift smoothly across server acks", () => {
+    const cityWorld = new CollisionWorld({
+      bounds: { minX: -500, minY: -500, maxX: 500, maxY: 500 },
+      buildings: [],
+      areas: [],
+      roads: [],
+    });
+    const initial = { ...createCarState([0, 0], 0, cityWorld), vx: 28 };
+    const predictor = new CarPredictor(spec, cityWorld, snapshotOf(initial));
+    const server = { ...initial };
+    const expected = { ...initial };
+    const seqInputs: DriveInput[] = [
+      input({ throttle: 1, steer: 1, handbrake: true }),
+      input({ throttle: 1, steer: 1, handbrake: true }),
+      input({ throttle: 1, steer: 1, handbrake: true }),
+      ...Array.from({ length: 20 }, () => input({ throttle: 1, steer: 0.4, handbrake: false })),
+    ];
+    seqInputs.forEach((step, idx) => {
+      predictor.applyInput(idx + 1, step);
+      if (idx < 10) stepCar(server, step, spec, cityWorld, TICK_DT);
+      stepCar(expected, step, spec, cityWorld, TICK_DT);
+    });
+    predictor.reconcile(snapshotOf(server), 10, []);
+    expect(predictor.state.drifting).toBe(expected.drifting);
+    expect(predictor.state.driftDir).toBe(expected.driftDir);
+    expect(predictor.state.x).toBeCloseTo(expected.x, 4);
+    expect(predictor.state.y).toBeCloseTo(expected.y, 4);
+  });
 });

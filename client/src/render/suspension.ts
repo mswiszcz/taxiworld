@@ -41,6 +41,7 @@ export interface BodyInput {
   z: number;
   airborne: boolean;
   drifting: boolean;
+  boosting?: boolean;
 }
 
 export type PunchKind = "boost" | "jump" | "land" | "pickup" | "impact";
@@ -52,6 +53,7 @@ export interface BodyPose {
   squash: number;
   stretchX: number;
   stretchY: number;
+  wheelie: number;
 }
 
 export interface BodyTuning {
@@ -63,28 +65,34 @@ export interface BodyTuning {
 }
 
 export const CAB_BODY: BodyTuning = {
-  rollPerAccel: 0.0075,
-  pitchPerAccel: 0.006,
-  driftRoll: 0.05,
-  maxRoll: 0.16,
-  maxPitch: 0.09,
+  rollPerAccel: 0.0095,
+  pitchPerAccel: 0.0085,
+  driftRoll: 0.07,
+  maxRoll: 0.21,
+  maxPitch: 0.14,
 };
 
-const ROLL_SPRING: SpringSettings = { stiffness: 90, damping: 9 };
-const PITCH_SPRING: SpringSettings = { stiffness: 110, damping: 10 };
-const HEAVE_SPRING: SpringSettings = { stiffness: 160, damping: 9 };
-const STRETCH_X_SPRING: SpringSettings = { stiffness: 220, damping: 14 };
-const STRETCH_Y_SPRING: SpringSettings = { stiffness: 250, damping: 15 };
+const ROLL_SPRING: SpringSettings = { stiffness: 58, damping: 6.2 };
+const PITCH_SPRING: SpringSettings = { stiffness: 68, damping: 6.5 };
+const HEAVE_SPRING: SpringSettings = { stiffness: 105, damping: 6.4 };
+const STRETCH_X_SPRING: SpringSettings = { stiffness: 170, damping: 10.5 };
+const STRETCH_Y_SPRING: SpringSettings = { stiffness: 190, damping: 11 };
 const MAX_STRETCH_X = 0.12;
 const MAX_STRETCH_Y_UP = 0.14;
 const MAX_STRETCH_Y_DOWN = 0.16;
 const MAX_ACCEL = 30;
 const MAX_VERTICAL_ACCEL = 40;
-const HEAVE_PER_ACCEL = 0.004;
-const MAX_HEAVE = 0.14;
+const HEAVE_PER_ACCEL = 0.005;
+const MAX_HEAVE = 0.18;
 const LANDING_GAIN = 0.2;
 const MAX_LANDING_KICK = 1.6;
-const SQUASH_PER_METRE = 0.9;
+const SQUASH_PER_METRE = 1.05;
+const MAX_SQUASH = 0.18;
+const BOOST_SQUAT_PITCH = 0.055;
+const WHEELIE_IMPULSE = 1.69;
+const WHEELIE_GRAVITY = 10.5;
+const MAX_WHEELIE = 0.2;
+const WHEELIE_AIR_DECAY = 10;
 const TELEPORT_METRES = 3;
 const TELEPORT_YAW = 1.2;
 const STALE_SECONDS = 0.25;
@@ -107,6 +115,8 @@ export class BodyDynamics {
   private lateral = 0;
   private longitudinal = 0;
   private vertical = 0;
+  private wheelieAngle = 0;
+  private wheelieVelocity = 0;
 
   constructor(private readonly tuning: BodyTuning = CAB_BODY) {}
 
@@ -117,10 +127,12 @@ export class BodyDynamics {
     const rollTarget = input.airborne
       ? 0
       : clamp(this.lateral * tuning.rollPerAccel + lean, tuning.maxRoll);
+    const boostSquat = input.boosting && !input.airborne ? BOOST_SQUAT_PITCH : 0;
     const pitchTarget = input.airborne
       ? 0
-      : clamp(this.longitudinal * tuning.pitchPerAccel, tuning.maxPitch);
+      : clamp(this.longitudinal * tuning.pitchPerAccel + boostSquat, tuning.maxPitch);
     const heaveTarget = input.airborne ? 0 : clamp(-this.vertical * HEAVE_PER_ACCEL, MAX_HEAVE);
+    this.stepWheelie(input.airborne, dt);
     const roll = this.roll.step(rollTarget, dt);
     const pitch = this.pitch.step(pitchTarget, dt);
     const heave = clamp(this.heave.step(heaveTarget, dt), MAX_HEAVE * 1.5);
@@ -133,9 +145,10 @@ export class BodyDynamics {
       roll: clamp(roll, tuning.maxRoll * 1.4),
       pitch: clamp(pitch, tuning.maxPitch * 1.4),
       heave,
-      squash: clamp(-heave * SQUASH_PER_METRE, 0.14),
+      squash: clamp(-heave * SQUASH_PER_METRE, MAX_SQUASH),
       stretchX,
       stretchY,
+      wheelie: this.wheelieAngle,
     };
   }
 
@@ -145,8 +158,9 @@ export class BodyDynamics {
     switch (kind) {
       case "boost":
         this.stretchX.impulse(1.4 * s);
-        this.stretchY.impulse(-0.8 * s);
-        this.pitch.impulse(-0.6 * s);
+        this.stretchY.impulse(-0.9 * s);
+        this.pitch.impulse(0.85 * s);
+        this.wheelieVelocity = Math.max(this.wheelieVelocity, WHEELIE_IMPULSE * s);
         return;
       case "jump":
         this.stretchY.impulse(1.2 * s);
@@ -183,6 +197,39 @@ export class BodyDynamics {
     this.lateral = 0;
     this.longitudinal = 0;
     this.vertical = 0;
+    this.wheelieAngle = 0;
+    this.wheelieVelocity = 0;
+  }
+
+  private stepWheelie(airborne: boolean, dt: number): void {
+    if (!(dt > 0)) return;
+    if (airborne) {
+      this.wheelieAngle *= Math.exp(-WHEELIE_AIR_DECAY * dt);
+      this.wheelieVelocity = 0;
+      return;
+    }
+    if (this.wheelieAngle <= 0 && this.wheelieVelocity <= 0) return;
+    const steps = Math.ceil(dt / MAX_STEP);
+    const h = dt / steps;
+    for (let i = 0; i < steps; i++) {
+      this.wheelieVelocity -= WHEELIE_GRAVITY * h;
+      this.wheelieAngle += this.wheelieVelocity * h;
+      if (this.wheelieAngle > MAX_WHEELIE) {
+        this.wheelieAngle = MAX_WHEELIE;
+        this.wheelieVelocity = Math.min(0, this.wheelieVelocity);
+      }
+      if (this.wheelieAngle <= 0) {
+        const impact = Math.min(1.2, Math.abs(this.wheelieVelocity) / WHEELIE_IMPULSE);
+        this.wheelieAngle = 0;
+        this.wheelieVelocity = 0;
+        if (impact > 0.15) {
+          this.heave.impulse(-0.65 * impact);
+          this.pitch.impulse(-0.55 * impact);
+          this.stretchY.impulse(-0.85 * impact);
+        }
+        break;
+      }
+    }
   }
 
   private sample(input: BodyInput, dt: number): void {

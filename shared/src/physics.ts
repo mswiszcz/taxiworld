@@ -40,6 +40,9 @@ export interface CarState {
   airTime: number;
   drifting: boolean;
   driftCharge: number;
+  driftDir?: -1 | 0 | 1;
+  driftCounter?: number;
+  driftNeutral?: number;
   boosting: boolean;
   nitro: number;
   brakeHold?: number;
@@ -314,6 +317,30 @@ function pickAirStunt(input: DriveInput): AirStuntKind {
   if (input.throttle <= AIR_STUNT.brakeThreshold) return "backflip";
   return "spin360";
 }
+
+export const NFS_DRIFT = {
+  entrySteerMin: 0.15,
+  entrySlipMin: 5.0,
+  steerInTurnFactor: 0.72,
+  handbrakeTurnFactor: 1.2,
+  neutralTurnFactor: 0.3,
+  counterTurnFactor: 0.05,
+  gripFactor: 0.65,
+  slipBlend: 4.5,
+  slipRatioIn: 0.34,
+  slipRatioNeutral: 0.22,
+  slipRatioCounter: 0.16,
+  slipFloorMargin: 1.2,
+  counterSteerThreshold: -0.3,
+  counterExitSeconds: 0.35,
+  counterDecayRate: 2.5,
+  neutralSteerBand: 0.12,
+  neutralExitSeconds: 0.65,
+  neutralDecayRate: 3.0,
+  chargeRateIn: 1.0,
+  chargeRateNeutral: 0.25,
+  chargeRateCounter: 0.45,
+} as const;
 const SLOPE_GRAVITY = 0.7;
 const SLOPE_SPEED_LOSS = 1.5;
 const AUTO_HOLD_SPEED = 0.5;
@@ -362,6 +389,9 @@ export function createCarState(position: Vec2, heading = 0, world?: CollisionWor
     airTime: 0,
     drifting: false,
     driftCharge: 0,
+    driftDir: 0,
+    driftCounter: 0,
+    driftNeutral: 0,
     boosting: false,
     nitro: 1,
     brakeHold: 0,
@@ -1287,6 +1317,7 @@ export function stepCar(
   const grounded = !car.airborne;
   const freshHandbrake = input.handbrake && !car.prevHandbrake;
   car.prevHandbrake = input.handbrake;
+  const wasBoosting = car.boosting;
   car.boosting = burnsNitro(car, input);
   if (!car.boosting) {
     car.nitro = Math.min(1, car.nitro + NITRO.regenPerSecond * (input.nitroRegenFactor ?? 1) * dt);
@@ -1302,6 +1333,11 @@ export function stepCar(
   let stuntLanding: StuntLandingTier = 0;
   let stuntSloppy = false;
   let stuntsLanded = 0;
+
+  let driftDir: -1 | 0 | 1 = car.driftDir ?? 0;
+  let driftCounter = car.driftCounter ?? 0;
+  let driftNeutral = car.driftNeutral ?? 0;
+  let exitedByNitro = false;
 
   if (grounded) {
     const ground = world.groundAt(car.x, car.y, car.z, groundScratch);
@@ -1338,17 +1374,90 @@ export function stepCar(
     } else if (forward !== 0 && Math.sign(slopeDelta) === Math.sign(forward)) {
       forward = Math.abs(forward) <= Math.abs(slopeDelta) ? 0 : forward - slopeDelta;
     }
-    const sliding = car.drifting && Math.abs(input.steer) > 0.3;
-    const grip = input.bashing
-      ? spec.driftGrip * 0.2
-      : input.handbrake
-        ? spec.driftGrip
-        : sliding
-          ? spec.driftGrip * 1.3
-          : spec.grip;
-    const gripped = lateral * (1 - Math.exp(-grip * dt));
-    lateral -= gripped;
-    forward += Math.sign(forward) * Math.abs(gripped) * DRIFT_SPEED_RETENTION;
+
+    const canDriftMode =
+      !input.spinning &&
+      !input.inStopZone &&
+      !input.bashing &&
+      forward >= DRIFT_MIN_SPEED &&
+      input.throttle >= 0;
+    if (canDriftMode && input.handbrake && Math.abs(input.steer) >= NFS_DRIFT.entrySteerMin) {
+      const wanted = Math.sign(input.steer) as -1 | 1;
+      if (driftDir !== wanted) {
+        driftDir = wanted;
+        driftCounter = 0;
+        driftNeutral = 0;
+        const speed = Math.hypot(forward, lateral);
+        const targetLat =
+          -driftDir * Math.max(Math.abs(lateral), Math.min(NFS_DRIFT.entrySlipMin, speed * 0.45));
+        if (Math.sign(lateral) !== -driftDir || Math.abs(lateral) < Math.abs(targetLat)) {
+          lateral = targetLat;
+          forward = Math.sqrt(Math.max(0, speed * speed - lateral * lateral));
+        }
+      }
+    }
+
+    if (driftDir !== 0) {
+      const nitroSnap = car.boosting && !wasBoosting && !input.handbrake;
+      const liftedThrottle = input.throttle === 0 && !input.handbrake;
+      if (!canDriftMode || liftedThrottle || nitroSnap) {
+        if (nitroSnap) exitedByNitro = true;
+        driftDir = 0;
+        driftCounter = 0;
+        driftNeutral = 0;
+      } else if (!input.handbrake) {
+        const steerInto = input.steer * driftDir;
+        if (steerInto <= NFS_DRIFT.counterSteerThreshold) {
+          driftCounter += dt;
+        } else {
+          driftCounter = Math.max(0, driftCounter - dt * NFS_DRIFT.counterDecayRate);
+        }
+        if (Math.abs(input.steer) <= NFS_DRIFT.neutralSteerBand) {
+          driftNeutral += dt;
+        } else {
+          driftNeutral = Math.max(0, driftNeutral - dt * NFS_DRIFT.neutralDecayRate);
+        }
+        if (
+          driftCounter >= NFS_DRIFT.counterExitSeconds ||
+          driftNeutral >= NFS_DRIFT.neutralExitSeconds
+        ) {
+          driftDir = 0;
+          driftCounter = 0;
+          driftNeutral = 0;
+        }
+      }
+    }
+
+    if (driftDir !== 0) {
+      const steerInto = input.steer * driftDir;
+      const grip = spec.driftGrip * NFS_DRIFT.gripFactor;
+      const gripped = lateral * (1 - Math.exp(-grip * dt));
+      lateral -= gripped;
+      forward += Math.sign(forward) * Math.abs(gripped) * DRIFT_SPEED_RETENTION;
+      const slipRatio =
+        steerInto >= 0
+          ? NFS_DRIFT.slipRatioNeutral +
+            steerInto * (NFS_DRIFT.slipRatioIn - NFS_DRIFT.slipRatioNeutral)
+          : NFS_DRIFT.slipRatioNeutral +
+            steerInto * (NFS_DRIFT.slipRatioNeutral - NFS_DRIFT.slipRatioCounter);
+      const targetLat =
+        -driftDir * Math.max(DRIFT_LATERAL_SPEED + NFS_DRIFT.slipFloorMargin, forward * slipRatio);
+      lateral += (targetLat - lateral) * (1 - Math.exp(-NFS_DRIFT.slipBlend * dt));
+    } else {
+      const sliding = car.drifting && Math.abs(input.steer) > 0.3;
+      const grip = input.bashing
+        ? spec.driftGrip * 0.2
+        : input.handbrake
+          ? spec.driftGrip
+          : sliding
+            ? spec.driftGrip * 1.3
+            : spec.grip;
+      const gripped = lateral * (1 - Math.exp(-grip * dt));
+      lateral -= gripped;
+      forward += Math.sign(forward) * Math.abs(gripped) * DRIFT_SPEED_RETENTION;
+      if (exitedByNitro) lateral *= Math.exp(-spec.grip * 3 * dt);
+    }
+
     forward = clamp(
       forward,
       -spec.reverseSpeed * MAX_OVERSPEED,
@@ -1365,10 +1474,24 @@ export function stepCar(
     }
 
     const steerAuthority = Math.min(Math.abs(forward) / 8, 1) * Math.sign(forward);
-    const handbrakeBoost = input.handbrake ? 1.2 : 1;
-    car.heading += input.steer * spec.turnRate * steerAuthority * handbrakeBoost * dt;
+    if (driftDir !== 0) {
+      const steerInto = input.steer * driftDir;
+      const intoMax = input.handbrake ? NFS_DRIFT.handbrakeTurnFactor : NFS_DRIFT.steerInTurnFactor;
+      const turnFactor =
+        steerInto >= 0
+          ? NFS_DRIFT.neutralTurnFactor + steerInto * (intoMax - NFS_DRIFT.neutralTurnFactor)
+          : NFS_DRIFT.neutralTurnFactor +
+            steerInto * (NFS_DRIFT.neutralTurnFactor - NFS_DRIFT.counterTurnFactor);
+      car.heading += driftDir * turnFactor * spec.turnRate * steerAuthority * dt;
+    } else {
+      const handbrakeBoost = input.handbrake ? 1.2 : 1;
+      car.heading += input.steer * spec.turnRate * steerAuthority * handbrakeBoost * dt;
+    }
   } else {
     car.brakeHold = 0;
+    driftDir = 0;
+    driftCounter = 0;
+    driftNeutral = 0;
     car.heading += input.steer * spec.turnRate * 0.25 * dt;
     if (car.boosting) {
       const airLimit = spec.maxSpeed * MAX_OVERSPEED;
@@ -1419,7 +1542,10 @@ export function stepCar(
   car.vx = forward * fx - lateral * fy;
   car.vy = forward * fy + lateral * fx;
   car.drifting =
-    grounded && Math.abs(lateral) > DRIFT_LATERAL_SPEED && Math.abs(forward) > DRIFT_MIN_SPEED;
+    !exitedByNitro &&
+    grounded &&
+    Math.abs(lateral) > DRIFT_LATERAL_SPEED &&
+    Math.abs(forward) > DRIFT_MIN_SPEED;
 
   const previousX = car.x;
   const previousY = car.y;
@@ -1541,15 +1667,35 @@ export function stepCar(
     car.vy *= drag;
   }
   const splashed = !car.airborne && world.isSubmerged(car.x, car.y, car.z);
+  if (hitWall || splashed || car.airborne || input.spinning) {
+    driftDir = 0;
+    driftCounter = 0;
+    driftNeutral = 0;
+  }
+  car.driftDir = driftDir;
+  car.driftCounter = driftCounter;
+  car.driftNeutral = driftNeutral;
+
   let driftBoost: DriftBoostTier = 0;
   if (hitWall || splashed || car.airborne || input.spinning) {
     car.driftCharge = 0;
   } else if (car.drifting && forward >= DRIFT_MIN_SPEED) {
-    car.driftCharge += dt * (input.driftChargeFactor ?? 1);
+    let chargeFactor = input.driftChargeFactor ?? 1;
+    if (driftDir !== 0) {
+      const steerInto = input.steer * driftDir;
+      const nfsRate =
+        steerInto > 0.1
+          ? NFS_DRIFT.chargeRateIn
+          : steerInto < -0.1
+            ? NFS_DRIFT.chargeRateCounter
+            : NFS_DRIFT.chargeRateNeutral;
+      chargeFactor *= nfsRate;
+    }
+    car.driftCharge += dt * chargeFactor;
   } else if (car.driftCharge > 0) {
     const tier = driftBoostTier(car.driftCharge);
     car.driftCharge = 0;
-    if (tier > 0 && !input.handbrake && input.throttle >= 0) {
+    if (tier > 0 && !input.handbrake && input.throttle >= 0 && !input.inStopZone) {
       const hx = Math.cos(car.heading);
       const hy = Math.sin(car.heading);
       const curForward = car.vx * hx + car.vy * hy;

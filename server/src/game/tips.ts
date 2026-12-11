@@ -88,7 +88,12 @@ export class TipTracker {
   private observeDrift({ car, dt }: TipObservation): TipKind[] {
     if (car.drifting) {
       this.driftSeconds += dt;
-      return [];
+      const earned: TipKind[] = [];
+      while (this.driftSeconds >= TIPS.drift.tickSeconds) {
+        this.driftSeconds -= TIPS.drift.tickSeconds;
+        earned.push("drift");
+      }
+      return earned;
     }
     const held = this.driftSeconds;
     this.driftSeconds = 0;

@@ -3241,6 +3241,7 @@ export class Match {
       reversing,
       airborne: state?.airborne ?? false,
       drifting: state?.drifting ?? false,
+      boosting: state?.boosting ?? false,
       stunt: state?.stunt,
       stuntProgress: state?.stuntProgress,
     };
